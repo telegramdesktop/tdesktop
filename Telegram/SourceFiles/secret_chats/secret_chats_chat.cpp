@@ -146,6 +146,8 @@ void Chat::resume() {
 	case State::Ready:
 		if (_state.rekeyState == RekeyState::Committing) {
 			finishRekeyCommit();
+		} else if (_state.rekeyState == RekeyState::Accepting) {
+			continueRekeyAccept();
 		}
 		checkStillExists();
 		resendUnsent();
@@ -637,6 +639,27 @@ void Chat::processEnvelope(
 				date,
 				decrypted->version);
 		}
+	} else if (_state.rekeyState == RekeyState::Accepted
+		&& fingerprint == _state.rekeyKeyFingerprint) {
+		if (const auto decrypted = tryDecrypt(
+			_state.rekeyKey,
+			sealed)) {
+			LOG(
+				("SecretChats Info: "
+				"peer uses the new key of rekey %1 in chat "
+				"%2."
+				).arg(
+					_state.rekeyExchangeId
+				).arg(_state.rawId));
+			adoptRekeyKey();
+			maybeSendNoop();
+			handleDecrypted(
+				decrypted->object,
+				date,
+				decrypted->version);
+			++_state.keyInCount;
+			maybeDropOldKey();
+		}
 	} else if (allowPark) {
 		if (_unknownKeyParked.size() >= kMaxUnknownKeyParked) {
 			_unknownKeyParked.erase(begin(_unknownKeyParked));
@@ -1080,10 +1103,16 @@ void Chat::applyInboundAction(
 		applyDeleteMessages(data.vrandom_ids().v);
 	}, [&](const SecretApi::MTPDdecryptedMessageActionFlushHistory &) {
 		applyFlushHistory();
+	}, [&](const SecretApi::MTPDdecryptedMessageActionRequestKey &data) {
+		applyRekeyRequest(data.vexchange_id().v, qba(data.vg_a()));
 	}, [&](const SecretApi::MTPDdecryptedMessageActionAcceptKey &data) {
 		applyRekeyAccept(
 			data.vexchange_id().v,
 			qba(data.vg_b()),
+			uint64(data.vkey_fingerprint().v));
+	}, [&](const SecretApi::MTPDdecryptedMessageActionCommitKey &data) {
+		applyRekeyCommit(
+			data.vexchange_id().v,
 			uint64(data.vkey_fingerprint().v));
 	}, [&](const SecretApi::MTPDdecryptedMessageActionReadMessages &) {
 	},

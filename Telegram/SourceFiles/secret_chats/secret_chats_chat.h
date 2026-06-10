@@ -110,6 +110,13 @@ private:
 		int64 exchangeId,
 		const QByteArray &gb,
 		uint64 fingerprint);
+	void applyRekeyRequest(int64 exchangeId, const QByteArray &ga);
+	void continueRekeyAccept();
+	void acceptRekeyWith(
+		const DhConfig &config,
+		bytes::const_span random);
+	void applyRekeyCommit(int64 exchangeId, uint64 fingerprint);
+	void maybeSendNoop();
 	void abortRekey(const QString &reason);
 	void adoptRekeyKey();
 	void finishRekeyCommit();
