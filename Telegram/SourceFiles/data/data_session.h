@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 class Image;
 class HistoryItem;
 class QMimeData;
+class SecretChatData;
 struct WebPageCollage;
 struct WebPageStickerSet;
 struct WebPageAuction;
@@ -277,9 +278,12 @@ public:
 	[[nodiscard]] not_null<UserData*> user(UserId id);
 	[[nodiscard]] not_null<ChatData*> chat(ChatId id);
 	[[nodiscard]] not_null<ChannelData*> channel(ChannelId id);
+	[[nodiscard]] not_null<SecretChatData*> secretChat(SecretChatId id);
 	[[nodiscard]] not_null<UserData*> user(PeerId id) = delete;
 	[[nodiscard]] not_null<ChatData*> chat(PeerId id) = delete;
 	[[nodiscard]] not_null<ChannelData*> channel(PeerId id) = delete;
+	[[nodiscard]] auto secretChat(PeerId id)
+		-> not_null<SecretChatData*> = delete;
 
 	[[nodiscard]] PeerData *peerLoaded(PeerId id) const;
 	[[nodiscard]] PeerData *peerLoaded(UserId id) const = delete;

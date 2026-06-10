@@ -58,6 +58,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_saved_messages.h"
 #include "data/data_saved_music.h"
 #include "data/data_saved_sublist.h"
+#include "data/data_secret_chat.h"
 #include "data/data_send_action.h"
 #include "data/data_stories.h"
 #include "data/data_streaming.h"
@@ -688,6 +689,8 @@ not_null<PeerData*> Session::peer(PeerId id) {
 			return std::make_unique<ChatData>(this, id);
 		} else if (peerIsChannel(id)) {
 			return std::make_unique<ChannelData>(this, id);
+		} else if (peerIsSecretChat(id)) {
+			return std::make_unique<SecretChatData>(this, id);
 		}
 		Unexpected("Peer id type.");
 	}();
@@ -704,6 +707,10 @@ not_null<ChatData*> Session::chat(ChatId id) {
 
 not_null<ChannelData*> Session::channel(ChannelId id) {
 	return peer(peerFromChannel(id))->asChannel();
+}
+
+not_null<SecretChatData*> Session::secretChat(SecretChatId id) {
+	return peer(peerFromSecretChat(id))->asSecretChat();
 }
 
 PeerData *Session::peerLoaded(PeerId id) const {

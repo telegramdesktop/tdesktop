@@ -97,7 +97,10 @@ bool operator>=(PeerIdZero, ChatIdType<Shift>) = delete;
 using UserId = ChatIdType<0>;
 using ChatId = ChatIdType<1>;
 using ChannelId = ChatIdType<2>;
+using SecretChatId = ChatIdType<3>;
 using FakeChatId = ChatIdType<0x7F>;
+
+inline constexpr auto kSecretChatIdSignFlag = BareId(1) << 47;
 
 struct PeerIdHelper {
 	BareId value = 0;
@@ -187,6 +190,10 @@ bool operator>=(PeerIdZero, PeerId) = delete;
 	return id.is<ChannelId>();
 }
 
+[[nodiscard]] inline constexpr bool peerIsSecretChat(PeerId id) noexcept {
+	return id.is<SecretChatId>();
+}
+
 [[nodiscard]] inline constexpr PeerId peerFromUser(UserId userId) noexcept {
 	return userId;
 }
@@ -198,6 +205,11 @@ bool operator>=(PeerIdZero, PeerId) = delete;
 [[nodiscard]] inline constexpr PeerId peerFromChannel(
 		ChannelId channelId) noexcept {
 	return channelId;
+}
+
+[[nodiscard]] inline constexpr PeerId peerFromSecretChat(
+		SecretChatId secretChatId) noexcept {
+	return secretChatId;
 }
 
 [[nodiscard]] inline constexpr PeerId peerFromUser(MTPlong userId) noexcept {
@@ -223,6 +235,26 @@ bool operator>=(PeerIdZero, PeerId) = delete;
 
 [[nodiscard]] inline constexpr ChannelId peerToChannel(PeerId id) noexcept {
 	return id.to<ChannelId>();
+}
+
+[[nodiscard]] inline constexpr SecretChatId peerToSecretChat(
+		PeerId id) noexcept {
+	return id.to<SecretChatId>();
+}
+
+[[nodiscard]] inline constexpr SecretChatId secretChatIdFromRawId(
+		int32 rawId) noexcept {
+	const auto wide = int64(rawId);
+	return (wide < 0)
+		? SecretChatId(BareId(-wide) | kSecretChatIdSignFlag)
+		: SecretChatId(BareId(wide));
+}
+
+[[nodiscard]] inline constexpr int32 rawIdFromSecretChatId(
+		SecretChatId id) noexcept {
+	return (id.bare & kSecretChatIdSignFlag)
+		? int32(-int64(id.bare & (kSecretChatIdSignFlag - 1)))
+		: int32(id.bare);
 }
 
 [[nodiscard]] inline MTPlong peerToBareMTPInt(PeerId id) {
