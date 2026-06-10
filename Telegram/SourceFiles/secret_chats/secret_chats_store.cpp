@@ -15,7 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace SecretChats {
 namespace {
 
-constexpr auto kStateVersion = qint32(3);
+constexpr auto kStateVersion = qint32(4);
 constexpr auto kHistoryVersion = qint32(3);
 
 enum class StateFlag : qint32 {
@@ -46,6 +46,47 @@ enum class RecordFlag : qint32 {
 		return true;
 	}
 	return false;
+}
+
+[[nodiscard]] bool ValidRekeyStateValue(qint32 value) {
+	switch (RekeyState(value)) {
+	case RekeyState::None:
+	case RekeyState::Requested:
+	case RekeyState::Accepting:
+	case RekeyState::Accepted:
+	case RekeyState::Committing:
+		return true;
+	}
+	return false;
+}
+
+[[nodiscard]] RekeyState NormalizedRekeyState(
+		RekeyState state,
+		const ChatState &fields) {
+	const auto broken = [&] {
+		switch (state) {
+		case RekeyState::None:
+			return false;
+		case RekeyState::Requested:
+			return (fields.rekeyExponent.size() != kKeySize)
+				|| fields.rekeyGaOrB.isEmpty();
+		case RekeyState::Accepting:
+			return fields.rekeyGaOrB.isEmpty();
+		case RekeyState::Accepted:
+		case RekeyState::Committing:
+			return (fields.rekeyKey.size() != kKeySize);
+		}
+		Unexpected("State in NormalizedRekeyState.");
+	}();
+	if (broken) {
+		LOG(("SecretChats Error: chat %1 rekey state %2 had no data, "
+			"reset."
+			).arg(
+				fields.rawId
+			).arg(int(state)));
+		return RekeyState::None;
+	}
+	return state;
 }
 
 } // namespace
@@ -117,6 +158,18 @@ QByteArray SerializeState(const ChatState &state) {
 				<< qint32(pending.date)
 				<< pending.object;
 		}
+		stream
+			<< state.oldKey
+			<< quint64(state.oldKeyFingerprint)
+			<< qint32(state.keyCreatedAt)
+			<< qint32(state.keyOutCount)
+			<< qint32(state.keyInCount)
+			<< qint32(state.rekeyState)
+			<< qint64(state.rekeyExchangeId)
+			<< state.rekeyExponent
+			<< state.rekeyGaOrB
+			<< state.rekeyKey
+			<< quint64(state.rekeyKeyFingerprint);
 	}
 	return result;
 }
@@ -237,13 +290,43 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 				pending));
 		}
 	}
+	auto oldKey = QByteArray();
+	auto oldKeyFingerprint = quint64(0);
+	auto keyCreatedAt = qint32(0);
+	auto keyOutCount = qint32(0);
+	auto keyInCount = qint32(0);
+	auto rekeyState = qint32(0);
+	auto rekeyExchangeId = qint64(0);
+	auto rekeyExponent = QByteArray();
+	auto rekeyGaOrB = QByteArray();
+	auto rekeyKey = QByteArray();
+	auto rekeyKeyFingerprint = quint64(0);
+	if (version >= 4) {
+		stream
+			>> oldKey
+			>> oldKeyFingerprint
+			>> keyCreatedAt
+			>> keyOutCount
+			>> keyInCount
+			>> rekeyState
+			>> rekeyExchangeId
+			>> rekeyExponent
+			>> rekeyGaOrB
+			>> rekeyKey
+			>> rekeyKeyFingerprint;
+	}
 	if (stream.status() != QDataStream::Ok
 		|| !rawId
 		|| !userId
 		|| !ValidStateValue(stateValue)
+		|| !ValidRekeyStateValue(rekeyState)
 		|| (!key.isEmpty() && key.size() != kKeySize)
 		|| (!keyHash.isEmpty() && keyHash.size() != kKeyHashSize)
-		|| (!exponent.isEmpty() && exponent.size() != kKeySize)) {
+		|| (!exponent.isEmpty() && exponent.size() != kKeySize)
+		|| (!oldKey.isEmpty() && oldKey.size() != kKeySize)
+		|| (!rekeyExponent.isEmpty()
+			&& rekeyExponent.size() != kKeySize)
+		|| (!rekeyKey.isEmpty() && rekeyKey.size() != kKeySize)) {
 		return std::nullopt;
 	}
 	auto result = ChatState();
@@ -273,6 +356,19 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 	result.key = key;
 	result.keyFingerprint = keyFingerprint;
 	result.keyHash = keyHash;
+	result.oldKey = oldKey;
+	result.oldKeyFingerprint = oldKeyFingerprint;
+	result.keyCreatedAt = keyCreatedAt;
+	result.keyOutCount = keyOutCount;
+	result.keyInCount = keyInCount;
+	result.rekeyExchangeId = rekeyExchangeId;
+	result.rekeyExponent = rekeyExponent;
+	result.rekeyGaOrB = rekeyGaOrB;
+	result.rekeyKey = rekeyKey;
+	result.rekeyKeyFingerprint = rekeyKeyFingerprint;
+	result.rekeyState = NormalizedRekeyState(
+		RekeyState(rekeyState),
+		result);
 	result.dhPrime = dhPrime;
 	result.dhG = dhG;
 	result.dhVersion = dhVersion;

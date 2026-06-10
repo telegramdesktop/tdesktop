@@ -17,6 +17,14 @@ enum class State : qint32 {
 	Closed = 4,
 };
 
+enum class RekeyState : qint32 {
+	None = 0,
+	Requested = 1,
+	Accepting = 2,
+	Accepted = 3, // Waiting for commitKey or first use.
+	Committing = 4, // We sent commitKey but didn't adopt the new key yet.
+};
+
 struct OutboxOp {
 	int32 seq = 0;
 	uint64 randomId = 0;
@@ -64,6 +72,19 @@ struct ChatState {
 	QByteArray key;
 	uint64 keyFingerprint = 0;
 	QByteArray keyHash;
+
+	QByteArray oldKey;
+	uint64 oldKeyFingerprint = 0;
+	TimeId keyCreatedAt = 0;
+	int32 keyOutCount = 0;
+	int32 keyInCount = 0;
+
+	RekeyState rekeyState = RekeyState::None;
+	int64 rekeyExchangeId = 0;
+	QByteArray rekeyExponent;
+	QByteArray rekeyGaOrB;
+	QByteArray rekeyKey;
+	uint64 rekeyKeyFingerprint = 0;
 
 	QByteArray dhPrime;
 	int32 dhG = 0;

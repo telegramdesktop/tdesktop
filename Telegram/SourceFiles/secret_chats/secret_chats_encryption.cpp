@@ -75,6 +75,15 @@ struct AesParams {
 
 } // namespace
 
+void WipeAndClear(QByteArray &secret) {
+	if (!secret.isEmpty()) {
+		bytes::set_with_const(
+			bytes::make_detached_span(secret),
+			gsl::byte());
+	}
+	secret = {};
+}
+
 uint64 KeyFingerprint(bytes::const_span key) {
 	Expects(key.size() == kKeySize);
 

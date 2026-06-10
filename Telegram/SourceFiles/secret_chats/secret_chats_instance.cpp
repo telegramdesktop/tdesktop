@@ -408,6 +408,11 @@ void Instance::acceptRequested(const MTPDencryptedChatRequested &data) {
 		state.folderId = folderId;
 		state.myLayer = SecretApi::details::kCurrentLayer;
 		state.hisLayer = kAssumedPeerLayer;
+		state.dhPrime = QByteArray(
+			reinterpret_cast<const char*>(config.p.data()),
+			config.p.size());
+		state.dhG = config.g;
+		state.dhVersion = config.version;
 		state.key = LeftPaddedKey(std::move(computed));
 		state.keyFingerprint = KeyFingerprint(
 			bytes::make_span(

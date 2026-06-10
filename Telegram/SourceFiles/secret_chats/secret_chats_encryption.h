@@ -18,6 +18,8 @@ inline constexpr auto kMsgKeySize = 16;
 
 inline constexpr auto kEnvelopeSize = 8 + kMsgKeySize;
 
+void WipeAndClear(QByteArray &secret);
+
 [[nodiscard]] uint64 KeyFingerprint(bytes::const_span key);
 
 [[nodiscard]] QByteArray KeyVisualizationHash(bytes::const_span key);

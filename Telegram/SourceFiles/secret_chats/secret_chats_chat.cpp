@@ -269,6 +269,9 @@ void Chat::becomeReady() {
 
 	_state.state = State::Ready;
 	_state.keyHash = KeyVisualizationHash(bytes::make_span(_state.key));
+	_state.keyCreatedAt = base::unixtime::now();
+	_state.keyOutCount = 0;
+	_state.keyInCount = 0;
 	clearHandshake();
 	persist();
 	syncPeer();
@@ -565,17 +568,13 @@ void Chat::wipeOutbox() {
 			op); item && item->isSending()) {
 			item->sendFailed();
 		}
-		bytes::set_with_const(
-			bytes::make_detached_span(op.wrapper),
-			gsl::byte());
+		WipeAndClear(op.wrapper);
 	}
 	_state.outbox.clear();
 	_sendRetries.clear();
 	_parkedEnvelopes.clear();
 	for (auto &[seq, pending] : _state.pendingInbound) {
-		bytes::set_with_const(
-			bytes::make_detached_span(pending.object),
-			gsl::byte());
+		WipeAndClear(pending.object);
 	}
 	_state.pendingInbound.clear();
 }
@@ -1244,8 +1243,7 @@ void Chat::markClosed() {
 	}
 	_state.state = State::Closed;
 	_state.discardPending = false;
-	_state.key = {};
-	_state.keyFingerprint = 0;
+	wipeKeys();
 	clearHandshake();
 	wipeOutbox();
 	persist();
@@ -1259,8 +1257,7 @@ void Chat::discard(bool deleteHistory) {
 	_state.state = State::Closed;
 	_state.discardPending = true;
 	_state.discardWithHistory = deleteHistory;
-	_state.key = {};
-	_state.keyFingerprint = 0;
+	wipeKeys();
 	clearHandshake();
 	wipeOutbox();
 	persist();
@@ -1318,16 +1315,25 @@ void Chat::checkStillExists() {
 }
 
 void Chat::clearHandshake() {
-	if (!_state.exponent.isEmpty()) {
-		bytes::set_with_const(
-			bytes::make_detached_span(_state.exponent),
-			gsl::byte());
-	}
-	_state.dhPrime = {};
-	_state.dhG = 0;
-	_state.dhVersion = 0;
-	_state.exponent = {};
+	WipeAndClear(_state.exponent);
 	_state.gaOrB = {};
+}
+
+void Chat::wipeKeys() {
+	WipeAndClear(_state.key);
+	_state.keyFingerprint = 0;
+	WipeAndClear(_state.oldKey);
+	_state.oldKeyFingerprint = 0;
+	clearRekey();
+}
+
+void Chat::clearRekey() {
+	_state.rekeyState = RekeyState::None;
+	_state.rekeyExchangeId = 0;
+	WipeAndClear(_state.rekeyExponent);
+	_state.rekeyGaOrB = {};
+	WipeAndClear(_state.rekeyKey);
+	_state.rekeyKeyFingerprint = 0;
 }
 
 void Chat::persist() {

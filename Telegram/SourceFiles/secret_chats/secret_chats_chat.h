@@ -88,6 +88,8 @@ private:
 	void sendDiscard();
 	void checkStillExists();
 	void clearHandshake();
+	void wipeKeys();
+	void clearRekey();
 	void persist();
 	void syncPeer();
 	void materializeHistory();
