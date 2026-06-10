@@ -69,7 +69,7 @@ constexpr auto kMaxNotifyCheckDelay = 24 * 3600 * crl::time(1000);
 } // namespace
 
 DefaultNotify DefaultNotifyType(not_null<const PeerData*> peer) {
-	return peer->isUser()
+	return (peer->isUser() || peer->isSecretChat())
 		? DefaultNotify::User
 		: (peer->isChat() || peer->isMegagroup())
 		? DefaultNotify::Group
@@ -91,7 +91,7 @@ NotifySettings::NotifySettings(not_null<Session*> owner)
 }
 
 void NotifySettings::request(not_null<PeerData*> peer) {
-	if (peer->notify().settingsUnknown()) {
+	if (peer->notify().settingsUnknown() && !peer->isSecretChat()) {
 		const auto channel = peer->asChannel();
 		peer->session().api().requestNotifySettings(
 			(channel && channel->isCommunity())
@@ -99,11 +99,8 @@ void NotifySettings::request(not_null<PeerData*> peer) {
 				: MTP_inputNotifyPeer(peer->input()));
 	}
 	if (defaultSettings(peer).settingsUnknown()) {
-		peer->session().api().requestNotifySettings(peer->isUser()
-			? MTP_inputNotifyUsers()
-			: (peer->isChat() || peer->isMegagroup())
-			? MTP_inputNotifyChats()
-			: MTP_inputNotifyBroadcasts());
+		peer->session().api().requestNotifySettings(
+			DefaultNotifyToMTP(DefaultNotifyType(peer)));
 	}
 }
 
