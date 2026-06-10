@@ -975,7 +975,7 @@ topBarInfo: IconButton(topBarSearch) {
 	iconOver: icon {{ "top_bar_profile", menuIconFgOver }};
 }
 topBarInfoActive: icon {{ "top_bar_profile", windowActiveTextFg }};
-topBarSecretChatIcon: icon {{ "emoji/premium_lock", boxTextFgGood }};
+topBarSecretChatIcon: icon {{ "emoji/premium_lock", secretChatFg }};
 topBarActionSkip: 10px;
 topBarActionButtonLargeRadius: 8px;
 

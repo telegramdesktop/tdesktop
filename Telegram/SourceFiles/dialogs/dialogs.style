@@ -397,8 +397,8 @@ dialogsChannelIcon: ThreeStateIcon {
 	active: icon {{ "dialogs/dialogs_channel", dialogsChatIconFgActive, point(3px, 4px) }};
 }
 dialogsSecretChatIcon: ThreeStateIcon {
-	icon: icon {{ "emoji/premium_lock", boxTextFgGood }};
-	over: icon {{ "emoji/premium_lock", boxTextFgGood }};
+	icon: icon {{ "emoji/premium_lock", secretChatFg }};
+	over: icon {{ "emoji/premium_lock", secretChatFg }};
 	active: icon {{ "emoji/premium_lock", dialogsChatIconFgActive }};
 }
 dialogsArchiveUserpic: icon {{ "archive_userpic", historyPeerUserpicFg }};

@@ -746,7 +746,7 @@ void TopBarWidget::paintTopBar(QPainter &p) {
 		namewidth -= badgeWidth;
 
 		p.setPen(namePeer->isSecretChat()
-			? st::boxTextFgGood
+			? st::secretChatFg
 			: st::dialogsNameFg);
 		_title.draw(p, {
 			.position = { nameleft, nametop },
