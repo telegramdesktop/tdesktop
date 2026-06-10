@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/options.h"
 #include "base/qt_signal_producer.h"
 #include "base/qthelp_regex.h"
+#include "base/qthelp_url.h"
 #include "base/timer.h"
 #include "base/unixtime.h"
 #include "boxes/abstract_box.h"
@@ -59,6 +60,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "inline_bots/bot_attach_web_view.h"
 #include "iv/editor/iv_editor_session.h"
 #include "iv/editor/iv_editor_window.h"
+#include "iv/iv_data.h"
 #include "iv/iv_delegate_impl.h"
 #include "iv/iv_instance.h"
 #include "lang/lang_cloud_manager.h"
@@ -119,7 +121,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QStandardPaths>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QScreen>
-
 #include <ksandbox.h>
 
 namespace Core {
