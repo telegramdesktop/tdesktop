@@ -621,9 +621,13 @@ Main::Session &HistoryInner::session() const {
 void HistoryInner::setupSharingDisallowed() {
 	Expects(_peer != nullptr);
 
-	_sharingDisallowed = Data::AllowsForwardingValue(
-		_peer
-	) | rpl::map(!rpl::mappers::_1);
+	if (_peer->isSecretChat()) {
+		_sharingDisallowed = rpl::single(true);
+	} else {
+		_sharingDisallowed = Data::AllowsForwardingValue(
+			_peer
+		) | rpl::map(!rpl::mappers::_1);
+	}
 
 	const auto clearIfRestricted = [=] {
 		if (hasSelectRestriction() && !getSelectedItems().empty()) {

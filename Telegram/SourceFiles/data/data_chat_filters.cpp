@@ -346,7 +346,11 @@ bool ChatFilter::contains(
 		bool ignoreFakeUnread) const {
 	const auto flag = [&] {
 		const auto peer = history->peer;
-		if (const auto user = peer->asUser()) {
+		if (const auto user = peer->secretChatUser()) {
+			return user->isContact()
+				? Flag::Contacts
+				: Flag::NonContacts;
+		} else if (const auto user = peer->asUser()) {
 			return user->isBot()
 				? Flag::Bots
 				: user->isContact()
