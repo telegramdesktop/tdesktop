@@ -1,0 +1,382 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#include "secret_chats/secret_chats_instance.h"
+
+#include "api/api_updates.h"
+#include "apiwrap.h"
+#include "base/random.h"
+#include "base/unixtime.h"
+#include "data/data_secret_chat.h"
+#include "data/data_session.h"
+#include "data/data_user.h"
+#include "main/main_session.h"
+#include "mtproto/mtproto_dh_utils.h"
+#include "secret_chats/secret_chats_chat.h"
+#include "secret_chats/secret_chats_encryption.h"
+#include "secret_chats/secret_chats_store.h"
+#include "secret_scheme.h"
+#include "storage/storage_account.h"
+
+namespace SecretChats {
+namespace {
+
+constexpr auto kQtsGapWait = crl::time(700);
+constexpr auto kReceivedQueueDelay = crl::time(1000);
+
+constexpr auto kAssumedPeerLayer = 73;
+
+} // namespace
+
+Instance::Instance(not_null<Main::Session*> session)
+: _session(session)
+, _qts(session->local().secretChatsQts())
+, _qtsGapTimer([=] { checkQtsGap(); })
+, _receivedQueueTimer([=] { sendReceivedQueue(); }) {
+}
+
+Instance::~Instance() = default;
+
+void Instance::start() {
+	auto &local = _session->local();
+	for (const auto id : local.secretChatsIds()) {
+		const auto serialized = local.readSecretChatState(id);
+		auto state = serialized.isEmpty()
+			? std::nullopt
+			: DeserializeState(serialized);
+		if (!state) {
+			LOG(
+				("SecretChats Error: could not read chat %1, "
+					"removing."
+				).arg(rawIdFromSecretChatId(id)));
+			local.removeSecretChat(id);
+			continue;
+		}
+		LOG(
+			("SecretChats Info: loaded chat %1, state %2, "
+				"fingerprint %3."
+			).arg(
+				state->rawId
+			).arg(
+				int(state->state)
+			).arg(state->keyFingerprint));
+		emplaceChat(std::move(*state))->resume();
+	}
+}
+
+void Instance::startChat(
+		not_null<UserData*> user,
+		Fn<void(not_null<SecretChatData*>)> done,
+		Fn<void(const QString &)> fail) {
+	withDhConfig(
+		[=](const DhConfig &config, bytes::const_span random) {
+		auto modexp = MTP::CreateModExp(
+			config.g,
+			config.p,
+			random);
+
+		auto state = ChatState();
+		do {
+			state.rawId = base::RandomValue<int32>();
+		} while (!state.rawId || chatByRawId(state.rawId));
+		state.userId = peerToUser(user->id);
+		state.userAccessHash = user->accessHash();
+		state.state = State::Requesting;
+		state.out = true;
+		state.date = base::unixtime::now();
+		state.myLayer = SecretApi::details::kCurrentLayer;
+		state.hisLayer = kAssumedPeerLayer;
+		state.dhPrime = QByteArray(
+			reinterpret_cast<const char*>(config.p.data()),
+			config.p.size());
+		state.dhG = config.g;
+		state.dhVersion = config.version;
+		state.exponent = QByteArray(
+			reinterpret_cast<const char*>(
+				modexp.randomPower.data()),
+			modexp.randomPower.size());
+		state.gaOrB = QByteArray(
+			reinterpret_cast<const char*>(modexp.modexp.data()),
+			modexp.modexp.size());
+		bytes::set_with_const(modexp.randomPower, gsl::byte());
+
+		const auto chat = emplaceChat(std::move(state));
+		chat->sendRequest();
+		done(chat->peer());
+	},
+		fail);
+}
+
+void Instance::discard(
+		not_null<SecretChatData*> peer,
+		bool deleteHistory) {
+	if (const auto chat = chatByRawId(peer->rawId())) {
+		chat->discard(deleteHistory);
+	}
+}
+
+void Instance::handleUpdate(const MTPDupdateEncryption &data) {
+	const auto &chat = data.vchat();
+	chat.match([&](const MTPDencryptedChatRequested &data) {
+		acceptRequested(data);
+	}, [&](const MTPDencryptedChatEmpty &data) {
+	}, [&](const auto &data) {
+		if (const auto existing = chatByRawId(data.vid().v)) {
+			existing->apply(chat);
+		} else {
+			LOG(("SecretChats Info: update for unknown chat %1."
+				).arg(data.vid().v));
+		}
+	});
+}
+
+void Instance::handleUpdate(const MTPDupdateNewEncryptedMessage &data) {
+	const auto qts = data.vqts().v;
+	if (_qts >= 0 && qts <= _qts) {
+		return;
+	} else if (_qts >= 0 && qts != _qts + 1) {
+		_pendingMessages.emplace(qts, data.vmessage());
+		if (!_qtsGapTimer.isActive()) {
+			_qtsGapTimer.callOnce(kQtsGapWait);
+		}
+		return;
+	}
+	processMessage(data.vmessage());
+	advanceQts(qts);
+	while (!_pendingMessages.empty()
+		&& _pendingMessages.begin()->first == _qts + 1) {
+		processMessage(_pendingMessages.begin()->second);
+		advanceQts(_pendingMessages.begin()->first);
+		_pendingMessages.erase(_pendingMessages.begin());
+	}
+	if (_pendingMessages.empty()) {
+		_qtsGapTimer.cancel();
+	}
+}
+
+void Instance::handleUpdate(const MTPDupdateEncryptedChatTyping &data) {
+}
+
+void Instance::handleUpdate(const MTPDupdateEncryptedMessagesRead &data) {
+}
+
+void Instance::seedQts(int32 qts) {
+	if (_qts < 0 && qts > 0) {
+		_qts = qts;
+		_session->local().writeSecretChatsQts(qts);
+	}
+}
+
+void Instance::applyDifference(
+		const QVector<MTPEncryptedMessage> &messages,
+		int32 stateQts) {
+	for (const auto &message : messages) {
+		processMessage(message);
+	}
+	if (stateQts > 0 && stateQts > _qts) {
+		advanceQts(stateQts);
+	}
+	while (!_pendingMessages.empty()
+		&& _pendingMessages.begin()->first <= _qts) {
+		_pendingMessages.erase(_pendingMessages.begin());
+	}
+	if (_pendingMessages.empty()) {
+		_qtsGapTimer.cancel();
+	}
+}
+
+void Instance::saveState(const ChatState &state) {
+	_session->local().writeSecretChatState(
+		state.id(),
+		SerializeState(state));
+}
+
+Chat *Instance::chatByRawId(int32 rawId) const {
+	const auto i = _chats.find(secretChatIdFromRawId(rawId));
+	return (i != end(_chats)) ? i->second.get() : nullptr;
+}
+
+not_null<Chat*> Instance::emplaceChat(ChatState &&state) {
+	const auto id = state.id();
+	const auto i = _chats.emplace(
+		id,
+		std::make_unique<Chat>(this, std::move(state))).first;
+	return i->second.get();
+}
+
+void Instance::withDhConfig(
+		DhConfigUser done,
+		Fn<void(const QString &)> fail) {
+	_dhWaiters.emplace_back(std::move(done), std::move(fail));
+	if (!_dhRequestId) {
+		requestDhConfig();
+	}
+}
+
+void Instance::requestDhConfig() {
+	Expects(!_dhWaiters.empty());
+
+	_dhRequestId = _session->api().request(
+		MTPmessages_GetDhConfig(
+			MTP_int(_dhConfig.version),
+			MTP_int(MTP::ModExpFirst::kRandomPowerSize)
+		)).done([=](const MTPmessages_DhConfig &result) {
+		_dhRequestId = 0;
+		const auto random = result.match([&](
+				const MTPDmessages_dhConfig &data)
+			-> bytes::const_span {
+			auto prime = bytes::make_vector(data.vp().v);
+			if (!MTP::IsPrimeAndGood(prime, data.vg().v)) {
+				LOG(
+					("SecretChats Error: "
+						"bad p/g in dhConfig."));
+				return {};
+			}
+			_dhConfig.g = data.vg().v;
+			_dhConfig.p = std::move(prime);
+			_dhConfig.version = data.vversion().v;
+			return bytes::make_span(data.vrandom().v);
+		}, [&](const MTPDmessages_dhConfigNotModified &data)
+		-> bytes::const_span {
+			if (!_dhConfig.g || _dhConfig.p.empty()) {
+				LOG(
+					("SecretChats Error: "
+						"dhConfigNotModified "
+						"on zero."));
+				return {};
+			}
+			return bytes::make_span(data.vrandom().v);
+		});
+		if (random.size() != MTP::ModExpFirst::kRandomPowerSize) {
+			const auto waiters = base::take(_dhWaiters);
+			for (const auto &[done, fail] : waiters) {
+				fail(u"Bad DH config received."_q);
+			}
+			return;
+		}
+
+		Assert(!_dhWaiters.empty());
+		const auto [done, fail] = std::move(_dhWaiters.front());
+		_dhWaiters.erase(_dhWaiters.begin());
+		done(_dhConfig, random);
+		if (!_dhWaiters.empty()) {
+			requestDhConfig();
+		}
+	}).fail([=](const MTP::Error &error) {
+		_dhRequestId = 0;
+		const auto waiters = base::take(_dhWaiters);
+		for (const auto &[done, fail] : waiters) {
+			fail(error.type());
+		}
+	}).send();
+}
+
+void Instance::acceptRequested(const MTPDencryptedChatRequested &data) {
+	const auto rawId = data.vid().v;
+	if (chatByRawId(rawId)) {
+		return;
+	} else if (UserId(data.vparticipant_id()) != _session->userId()) {
+		LOG(
+			("SecretChats Error: "
+			"encryptedChatRequested %1 for another "
+			"participant.").arg(
+			rawId));
+		return;
+	} else if (UserId(data.vadmin_id()) == _session->userId()) {
+		LOG(("SecretChats Error: "
+			"encryptedChatRequested %1 from self.").arg(rawId));
+		return;
+	}
+	const auto accessHash = data.vaccess_hash().v;
+	const auto date = data.vdate().v;
+	const auto adminId = UserId(data.vadmin_id());
+	const auto folderId = data.vfolder_id().value_or_empty();
+	const auto ga = data.vg_a().v;
+	withDhConfig(
+		[=](const DhConfig &config, bytes::const_span random) {
+		if (chatByRawId(rawId)) {
+			return;
+		}
+		auto modexp = MTP::CreateModExp(config.g, config.p, random);
+
+		auto computed = MTP::CreateAuthKey(
+			bytes::make_span(ga),
+			modexp.randomPower,
+			config.p);
+		if (computed.empty()) {
+			LOG(
+				("SecretChats Error: "
+					"bad g_a in request %1.").arg(
+				rawId));
+			return;
+		}
+
+		auto state = ChatState();
+		state.rawId = rawId;
+		state.accessHash = accessHash;
+		state.userId = adminId;
+		state.state = State::Accepting;
+		state.out = false;
+		state.date = date;
+		state.folderId = folderId;
+		state.myLayer = SecretApi::details::kCurrentLayer;
+		state.hisLayer = kAssumedPeerLayer;
+		state.key = LeftPaddedKey(std::move(computed));
+		state.keyFingerprint = KeyFingerprint(
+			bytes::make_span(
+			state.key));
+		state.gaOrB = QByteArray(
+			reinterpret_cast<const char*>(modexp.modexp.data()),
+			modexp.modexp.size());
+		bytes::set_with_const(modexp.randomPower, gsl::byte());
+
+		const auto chat = emplaceChat(std::move(state));
+		chat->sendAccept();
+	},
+		[=](const QString &error) {
+		LOG(("SecretChats Error: dhConfig for request %1 failed: %2"
+			).arg(rawId).arg(error));
+	});
+}
+
+void Instance::processMessage(const MTPEncryptedMessage &message) {
+	const auto chatId = message.match([](const auto &data) {
+		return data.vchat_id().v;
+	});
+	DEBUG_LOG(("SecretChats Info: dropping encrypted message in chat %1."
+		).arg(chatId));
+}
+
+void Instance::advanceQts(int32 qts) {
+	_qts = qts;
+
+	_session->local().writeSecretChatsQts(qts);
+	if (!_receivedQueueTimer.isActive()) {
+		_receivedQueueTimer.callOnce(kReceivedQueueDelay);
+	}
+}
+
+void Instance::checkQtsGap() {
+	if (_pendingMessages.empty()) {
+		return;
+	}
+	_pendingMessages.clear();
+	_session->updates().getDifference();
+}
+
+void Instance::sendReceivedQueue() {
+	if (_qts < 0 || _qts == _ackedQts) {
+		return;
+	}
+	_ackedQts = _qts;
+	_session->api().request(
+		MTPmessages_ReceivedQueue(
+			MTP_int(_qts)
+		)).send();
+}
+
+} // namespace SecretChats

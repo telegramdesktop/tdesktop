@@ -54,6 +54,10 @@ class FaqSuggestions;
 class RecentSearches;
 } // namespace Settings
 
+namespace SecretChats {
+class Instance;
+} // namespace SecretChats
+
 namespace HistoryView::Reactions {
 class CachedIconFactory;
 } // namespace HistoryView::Reactions
@@ -172,6 +176,9 @@ public:
 	}
 	[[nodiscard]] Data::EphemeralMessages &ephemeralMessages() const {
 		return *_ephemeralMessages;
+	}
+	[[nodiscard]] SecretChats::Instance &secretChats() const {
+		return *_secretChats;
 	}
 	[[nodiscard]] Data::TopPeers &topPeers() const {
 		return *_topPeers;
@@ -347,6 +354,7 @@ private:
 	const std::unique_ptr<Data::ScheduledMessages> _scheduledMessages;
 	const std::unique_ptr<Data::WelcomeMessages> _welcomeMessages;
 	const std::unique_ptr<Data::EphemeralMessages> _ephemeralMessages;
+	const std::unique_ptr<SecretChats::Instance> _secretChats;
 	const std::unique_ptr<Data::SponsoredMessages> _sponsoredMessages;
 	const std::unique_ptr<Data::TopPeers> _topPeers;
 	const std::unique_ptr<Data::TopPeers> _topBotApps;

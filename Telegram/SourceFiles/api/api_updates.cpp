@@ -71,6 +71,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/mtp_instance.h"
 #include "mtproto/mtproto_config.h"
 #include "mtproto/mtproto_dc_options.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "storage/storage_account.h"
 #include "storage/storage_facade.h"
 #include "storage/storage_shared_media.h"
@@ -390,6 +391,9 @@ void Updates::setState(int32 pts, int32 date, int32 qts, int32 seq) {
 	if (qts && _updatesQts < qts) {
 		_updatesQts = qts;
 	}
+	if (qts > 0) {
+		session().secretChats().seedQts(qts);
+	}
 	if (seq && seq != _updatesSeq) {
 		_updatesSeq = seq;
 		if (_bySeqTimer.isActive()) {
@@ -600,6 +604,9 @@ void Updates::differenceDone(const MTPupdates_Difference &result) {
 			d.vtopics());
 
 		const auto &s = d.vintermediate_state().c_updates_state();
+		session().secretChats().applyDifference(
+			d.vnew_encrypted_messages().v,
+			s.vqts().v);
 		setState(s.vpts().v, s.vdate().v, s.vqts().v, s.vseq().v);
 
 		_ptsWaiter.setRequesting(false);
@@ -618,6 +625,9 @@ void Updates::differenceDone(const MTPupdates_Difference &result) {
 			d.vother_updates(),
 			d.vtopics());
 
+		session().secretChats().applyDifference(
+			d.vnew_encrypted_messages().v,
+			d.vstate().c_updates_state().vqts().v);
 		stateDone(d.vstate());
 	} break;
 	case mtpc_updates_differenceTooLong: {
@@ -811,13 +821,14 @@ void Updates::getDifference() {
 
 	_ptsWaiter.setRequesting(true);
 
+	const auto secretChatsQts = session().secretChats().qts();
 	api().request(MTPupdates_GetDifference(
 		MTP_flags(0),
 		MTP_int(_ptsWaiter.current()),
 		MTPint(), // pts_limit
 		MTPint(), // pts_total_limit
 		MTP_int(_updatesDate),
-		MTP_int(_updatesQts),
+		MTP_int((secretChatsQts >= 0) ? secretChatsQts : _updatesQts),
 		MTPint() // qts_limit
 	)).done([=](const MTPupdates_Difference &result) {
 		differenceDone(result);
@@ -2471,15 +2482,23 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 	} break;
 
 	case mtpc_updateNewEncryptedMessage: {
+		session().secretChats().handleUpdate(
+			update.c_updateNewEncryptedMessage());
 	} break;
 
 	case mtpc_updateEncryptedChatTyping: {
+		session().secretChats().handleUpdate(
+			update.c_updateEncryptedChatTyping());
 	} break;
 
 	case mtpc_updateEncryption: {
+		session().secretChats().handleUpdate(
+			update.c_updateEncryption());
 	} break;
 
 	case mtpc_updateEncryptedMessagesRead: {
+		session().secretChats().handleUpdate(
+			update.c_updateEncryptedMessagesRead());
 	} break;
 
 	case mtpc_updatePhoneCall:

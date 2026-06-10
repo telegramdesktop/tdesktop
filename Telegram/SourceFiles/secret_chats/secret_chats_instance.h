@@ -1,0 +1,95 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#pragma once
+
+#include "base/timer.h"
+
+class UserData;
+class SecretChatData;
+
+namespace Main {
+class Session;
+} // namespace Main
+
+namespace SecretChats {
+
+class Chat;
+struct ChatState;
+
+class Instance final {
+public:
+	explicit Instance(not_null<Main::Session*> session);
+	~Instance();
+
+	[[nodiscard]] Main::Session &session() const {
+		return *_session;
+	}
+
+	void start();
+
+	void startChat(
+		not_null<UserData*> user,
+		Fn<void(not_null<SecretChatData*>)> done,
+		Fn<void(const QString &)> fail);
+	void discard(not_null<SecretChatData*> peer, bool deleteHistory);
+
+	void handleUpdate(const MTPDupdateEncryption &data);
+	void handleUpdate(const MTPDupdateNewEncryptedMessage &data);
+	void handleUpdate(const MTPDupdateEncryptedChatTyping &data);
+	void handleUpdate(const MTPDupdateEncryptedMessagesRead &data);
+
+	[[nodiscard]] int32 qts() const {
+		return _qts;
+	}
+	void seedQts(int32 qts);
+	void applyDifference(
+		const QVector<MTPEncryptedMessage> &messages,
+		int32 stateQts);
+
+	void saveState(const ChatState &state);
+
+private:
+	struct DhConfig {
+		int32 version = 0;
+		int32 g = 0;
+		bytes::vector p;
+	};
+	using DhConfigUser = Fn<void(
+		const DhConfig &config,
+		bytes::const_span random)>;
+
+	[[nodiscard]] Chat *chatByRawId(int32 rawId) const;
+	not_null<Chat*> emplaceChat(ChatState &&state);
+
+	void withDhConfig(DhConfigUser done, Fn<void(const QString &)> fail);
+	void requestDhConfig();
+	void acceptRequested(const MTPDencryptedChatRequested &data);
+
+	void processMessage(const MTPEncryptedMessage &message);
+	void advanceQts(int32 qts);
+	void checkQtsGap();
+	void sendReceivedQueue();
+
+	const not_null<Main::Session*> _session;
+
+	base::flat_map<SecretChatId, std::unique_ptr<Chat>> _chats;
+
+	DhConfig _dhConfig;
+	std::vector<std::pair<DhConfigUser, Fn<void(
+		const QString &)>>> _dhWaiters;
+	mtpRequestId _dhRequestId = 0;
+
+	int32 _qts = -1;
+	int32 _ackedQts = -1;
+	base::flat_map<int32, MTPEncryptedMessage> _pendingMessages;
+	base::Timer _qtsGapTimer;
+	base::Timer _receivedQueueTimer;
+
+};
+
+} // namespace SecretChats

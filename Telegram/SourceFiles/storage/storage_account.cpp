@@ -105,7 +105,7 @@ enum { // Local Storage Keys
 	lskMediaLastPlaybackPositions = 0x1c, // no data
 	lskBotStorages = 0x1d, // data: PeerId botId
 	lskPrefs = 0x1e, // no data
-	lskWalletKey = 0x1f, // no data, legacy wallet record
+	lskSecretChats = 0x1f, // data: quint64 index key
 	lskWalletEngineKey = 0x20, // no data, legacy single-file storage
 	lskWalletEngineStorages = 0x21, // data: QString key
 };
@@ -306,6 +306,11 @@ base::flat_set<QString> Account::collectGoodNames() const {
 	for (const auto &[key, value] : _walletEngineStoragesMap) {
 		push(value);
 	}
+	for (const auto &[key, value] : _secretChatsMap) {
+		push(value.state);
+		push(value.history);
+	}
+	push(_secretChatsIndexKey);
 	for (const auto &value : keys) {
 		push(value);
 	}
@@ -373,9 +378,9 @@ Account::ReadMapResult Account::readMapWith(
 	quint64 roundPlaceholderKey = 0;
 	quint64 inlineBotsDownloadsKey = 0;
 	auto mediaLastPlaybackPositionsKey = quint64(0);
-	quint64 walletLegacyKey = 0;
 	auto walletEngineLegacyKey = quint64(0);
 	base::flat_map<QString, FileKey> walletEngineStoragesMap;
+	auto secretChatsIndexKey = quint64(0);
 	QByteArray webviewStorageTokenBots, webviewStorageTokenOther;
 	while (!map.stream.atEnd()) {
 		quint32 keyType;
@@ -497,9 +502,6 @@ Account::ReadMapResult Account::readMapWith(
 		case lskMediaLastPlaybackPositions: {
 			map.stream >> mediaLastPlaybackPositionsKey;
 		} break;
-		case lskWalletKey: {
-			map.stream >> walletLegacyKey;
-		} break;
 		case lskWalletEngineKey: {
 			map.stream >> walletEngineLegacyKey;
 		} break;
@@ -532,6 +534,9 @@ Account::ReadMapResult Account::readMapWith(
 				botStoragesMap.emplace(peerId, key);
 				botStoragesNotReadMap.emplace(peerId, true);
 			}
+		} break;
+		case lskSecretChats: {
+			map.stream >> secretChatsIndexKey;
 		} break;
 		default:
 			LOG(("App Error: unknown key type in encrypted map: %1").arg(keyType));
@@ -576,6 +581,7 @@ Account::ReadMapResult Account::readMapWith(
 	_inlineBotsDownloadsKey = inlineBotsDownloadsKey;
 	_mediaLastPlaybackPositionsKey = mediaLastPlaybackPositionsKey;
 	_walletEngineStoragesMap = walletEngineStoragesMap;
+	_secretChatsIndexKey = secretChatsIndexKey;
 	_oldMapVersion = mapData.version;
 	_webviewStorageIdBots.token = webviewStorageTokenBots;
 	_webviewStorageIdOther.token = webviewStorageTokenOther;
@@ -584,10 +590,6 @@ Account::ReadMapResult Account::readMapWith(
 		writeMapDelayed();
 	} else {
 		_mapChanged = false;
-	}
-	if (walletLegacyKey) {
-		ClearKey(walletLegacyKey, _basePath);
-		writeMapDelayed();
 	}
 	if (walletEngineLegacyKey) {
 		ClearKey(walletEngineLegacyKey, _basePath);
@@ -601,6 +603,9 @@ Account::ReadMapResult Account::readMapWith(
 	}
 	if (_locationsKey) {
 		readLocations();
+	}
+	if (_secretChatsIndexKey) {
+		readSecretChats();
 	}
 	if (_legacyBackgroundKeyDay || _legacyBackgroundKeyNight) {
 		Local::moveLegacyBackground(
@@ -714,6 +719,8 @@ void Account::writeMap() {
 			mapSize += sizeof(quint64) + Serialize::stringSize(key);
 		}
 	}
+	if (_secretChatsIndexKey) mapSize += sizeof(quint32)
+		+ sizeof(quint64);
 
 	EncryptedDescriptor mapData(mapSize);
 	if (!self.isEmpty()) {
@@ -813,6 +820,10 @@ void Account::writeMap() {
 			mapData.stream << quint64(value) << SerializePeerId(key);
 		}
 	}
+	if (_secretChatsIndexKey) {
+		mapData.stream << quint32(lskSecretChats);
+		mapData.stream << quint64(_secretChatsIndexKey);
+	}
 	map.writeEncrypted(mapData, _localKey);
 
 	_mapChanged = false;
@@ -832,6 +843,9 @@ void Account::reset() {
 	_draftsNotReadMap.clear();
 	_botStoragesMap.clear();
 	_botStoragesNotReadMap.clear();
+	_secretChatsMap.clear();
+	_secretChatsIndexKey = 0;
+	_secretChatsQts = -1;
 	_prefsKey = _locationsKey = _trustedPeersKey = 0;
 	_trustedPeers.clear();
 	_trustedPayPerMessage.clear();
@@ -3472,6 +3486,38 @@ void Account::writeBotStorage(PeerId botId, const QByteArray &serialized) {
 	file.writeEncrypted(data, _localKey);
 
 	_botStoragesNotReadMap.remove(botId);
+}
+
+std::vector<SecretChatId> Account::secretChatsIds() const {
+	auto result = std::vector<SecretChatId>();
+	result.reserve(_secretChatsMap.size());
+	for (const auto &[id, keys] : _secretChatsMap) {
+		result.push_back(id);
+	}
+	return result;
+}
+
+void Account::writeSecretChatsQts(int32 qts) {
+	if (_secretChatsQts == qts) {
+		return;
+	}
+	_secretChatsQts = qts;
+	writeSecretChatsIndex();
+}
+
+void Account::removeSecretChat(SecretChatId id) {
+	const auto i = _secretChatsMap.find(id);
+	if (i == _secretChatsMap.cend()) {
+		return;
+	}
+	if (i->second.state) {
+		ClearKey(i->second.state, _basePath);
+	}
+	if (i->second.history) {
+		ClearKey(i->second.history, _basePath);
+	}
+	_secretChatsMap.erase(i);
+	writeSecretChatsIndex();
 }
 
 QByteArray Account::readBotStorage(PeerId botId) {

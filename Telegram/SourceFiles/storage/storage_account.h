@@ -259,6 +259,17 @@ public:
 	[[nodiscard]] std::vector<QString> walletEngineStorageKeys(
 		const QString &prefix) const;
 
+	[[nodiscard]] std::vector<SecretChatId> secretChatsIds() const;
+	[[nodiscard]] int32 secretChatsQts() const {
+		return _secretChatsQts;
+	}
+	void writeSecretChatsQts(int32 qts);
+	void writeSecretChatState(
+		SecretChatId id,
+		const QByteArray &serialized);
+	[[nodiscard]] QByteArray readSecretChatState(SecretChatId id) const;
+	void removeSecretChat(SecretChatId id);
+
 	[[nodiscard]] bool encrypt(
 		const void *src,
 		void *dst,
@@ -351,6 +362,9 @@ private:
 	void readTrustedPeers();
 	void writeTrustedPeers();
 
+	void readSecretChats();
+	void writeSecretChatsIndex();
+
 	void readMediaLastPlaybackPositions();
 	void writeMediaLastPlaybackPositions();
 
@@ -385,6 +399,12 @@ private:
 		base::flat_map<Data::DraftKey, MessageDraftSource>> _draftSources;
 	base::flat_map<PeerId, FileKey> _botStoragesMap;
 	base::flat_map<PeerId, bool> _botStoragesNotReadMap;
+
+	struct SecretChatKeys {
+		FileKey state = 0;
+		FileKey history = 0;
+	};
+	base::flat_map<SecretChatId, SecretChatKeys> _secretChatsMap;
 
 	QMultiMap<MediaKey, Core::FileLocation> _fileLocations;
 	QMap<QString, QPair<MediaKey, Core::FileLocation>> _fileLocationPairs;
@@ -424,6 +444,9 @@ private:
 	FileKey _mediaLastPlaybackPositionsKey = 0;
 	FileKey _giftMarketAttributesKey = 0;
 	base::flat_map<QString, FileKey> _walletEngineStoragesMap;
+	FileKey _secretChatsIndexKey = 0;
+
+	int32 _secretChatsQts = -1;
 
 	qint64 _cacheTotalSizeLimit = 0;
 	qint64 _cacheBigFileTotalSizeLimit = 0;
