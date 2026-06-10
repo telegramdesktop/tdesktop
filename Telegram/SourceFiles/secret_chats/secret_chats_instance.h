@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/bytes.h"
 #include "base/timer.h"
+#include "secret_chats/secret_chats_encryption.h"
 
 class UserData;
 class SecretChatData;
@@ -84,6 +85,10 @@ public:
 
 	[[nodiscard]] Chat *chatByRawId(int32 rawId) const;
 
+	void registerFileSecret(uint64 fileId, FileSecret secret);
+	[[nodiscard]] std::optional<FileSecret> fileSecret(
+		uint64 fileId) const;
+
 	void testDropNext(int32 rawId) {
 		_testDropNext = rawId;
 	}
@@ -107,6 +112,8 @@ private:
 	std::vector<std::pair<DhConfigUser, Fn<void(
 		const QString &)>>> _dhWaiters;
 	mtpRequestId _dhRequestId = 0;
+
+	base::flat_map<uint64, FileSecret> _fileSecrets;
 
 	int32 _qts = -1;
 	int32 _ackedQts = -1;

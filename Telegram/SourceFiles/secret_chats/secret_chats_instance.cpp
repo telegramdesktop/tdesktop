@@ -283,6 +283,19 @@ Chat *Instance::chatByRawId(int32 rawId) const {
 	return (i != end(_chats)) ? i->second.get() : nullptr;
 }
 
+void Instance::registerFileSecret(uint64 fileId, FileSecret secret) {
+	Expects(secret.valid());
+
+	_fileSecrets[fileId] = std::move(secret);
+}
+
+std::optional<FileSecret> Instance::fileSecret(uint64 fileId) const {
+	const auto i = _fileSecrets.find(fileId);
+	return (i != end(_fileSecrets))
+		? std::make_optional(i->second)
+		: std::nullopt;
+}
+
 not_null<Chat*> Instance::emplaceChat(ChatState &&state) {
 	const auto id = state.id();
 	const auto i = _chats.emplace(
