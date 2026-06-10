@@ -135,7 +135,7 @@ void StatusLabel::refresh() {
 	auto statusText = [&]() -> TextWithEntities {
 		using namespace Ui::Text;
 		auto currentTime = base::unixtime::now();
-		if (auto user = _peer->asUser()) {
+		if (auto user = _peer->asOneOnOne()) {
 			const auto result = Data::OnlineTextFull(user, currentTime);
 			const auto showOnline = Data::OnlineTextActive(
 				user,
