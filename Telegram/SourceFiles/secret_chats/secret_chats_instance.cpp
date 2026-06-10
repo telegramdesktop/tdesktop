@@ -191,11 +191,18 @@ void Instance::sendFile(
 			).arg(peer->rawId()));
 		return;
 	}
-	auto plain = file->content;
-	if (plain.isEmpty() && !file->filepath.isEmpty()) {
-		auto disk = QFile(file->filepath);
-		if (disk.open(QIODevice::ReadOnly)) {
-			plain = disk.readAll();
+	auto plain = QByteArray();
+	if (file->type == SendMediaType::Photo) {
+		for (const auto &part : file->fileparts) {
+			plain.append(part);
+		}
+	} else {
+		plain = file->content;
+		if (plain.isEmpty() && !file->filepath.isEmpty()) {
+			auto disk = QFile(file->filepath);
+			if (disk.open(QIODevice::ReadOnly)) {
+				plain = disk.readAll();
+			}
 		}
 	}
 	if (plain.isEmpty()) {
@@ -243,6 +250,7 @@ void Instance::sendFile(
 	file->filesize = encrypted.size();
 	file->bigFileThresholdOverride = kEncryptedBigFileThreshold;
 	if (file->type == SendMediaType::Photo) {
+		file->fileparts.clear();
 		file->setFileData(encrypted);
 	} else {
 		file->content = encrypted;
