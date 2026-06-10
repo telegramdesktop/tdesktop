@@ -79,6 +79,23 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 	syncPeer();
 	materializeHistory();
 	restoreHistory();
+
+	data->itemRemoved(
+	) | rpl::filter([=](not_null<const HistoryItem*> item) {
+		return (item->history()->peer == _peer);
+	}) | rpl::on_next([=](not_null<const HistoryItem*> item) {
+		dropRecordOfRemovedItem(item->id.bare);
+	}, _lifetime);
+}
+
+void Chat::dropRecordOfRemovedItem(int64 msgId) {
+	const auto i = ranges::find(_history, msgId, &HistoryRecord::msgId);
+	if (i != end(_history)
+		&& i->destroyAt > 0
+		&& i->destroyAt <= base::unixtime::now()) {
+		_history.erase(i);
+		persistHistory();
+	}
 }
 
 Chat::~Chat() {
@@ -910,7 +927,7 @@ void Chat::restoreHistory() {
 		}
 		_randomIdToMsgId[record.randomId] = record.msgId;
 
-		history->addNewLocalMessage(
+		const auto item = history->addNewLocalMessage(
 			{
 				.id = MsgId(record.msgId),
 				.flags = record.out
@@ -925,6 +942,9 @@ void Chat::restoreHistory() {
 			},
 			TextWithEntities{ record.text },
 			MTP_messageMediaEmpty());
+		if (record.destroyAt > 0) {
+			item->applyTTL(record.destroyAt);
+		}
 		if (record.unread) {
 			++unread;
 		}
@@ -938,6 +958,15 @@ void Chat::persistHistory() {
 
 void Chat::rememberItem(uint64 randomId, int64 msgId) {
 	_randomIdToMsgId[randomId] = msgId;
+}
+
+void Chat::startDestroyCountdown(HistoryRecord &record, TimeId destroyAt) {
+	record.destroyAt = destroyAt;
+	if (const auto item = session().data().message(
+			_peer->id,
+			MsgId(record.msgId))) {
+		item->applyTTL(destroyAt);
+	}
 }
 
 HistoryItem *Chat::itemByRandomId(uint64 randomId) const {
@@ -1045,10 +1074,18 @@ void Chat::readHistory() {
 	history->updateChatListEntry();
 
 	auto changed = false;
+	const auto now = base::unixtime::now();
 	for (auto &record : _history) {
 		if (record.unread) {
 			record.unread = false;
 			changed = true;
+			if (!record.ttlChange
+				&& record.ttl > 0
+				&& !record.destroyAt) {
+				startDestroyCountdown(
+					record,
+					now + record.ttl);
+			}
 		}
 	}
 	if (changed) {
@@ -1065,6 +1102,22 @@ void Chat::readHistory() {
 }
 
 void Chat::applyMessagesRead(TimeId maxDate) {
+	auto changed = false;
+	const auto now = base::unixtime::now();
+	for (auto &record : _history) {
+		if (record.out
+			&& !record.ttlChange
+			&& record.ttl > 0
+			&& !record.destroyAt
+			&& record.date <= maxDate) {
+			startDestroyCountdown(record, now + record.ttl);
+			changed = true;
+		}
+	}
+	if (changed) {
+		persistHistory();
+	}
+
 	const auto history = session().data().historyLoaded(_peer);
 	if (!history) {
 		return;

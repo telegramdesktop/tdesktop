@@ -83,6 +83,7 @@ struct HistoryRecord {
 	bool unread = false;
 	bool ttlChange = false;
 	int32 ttl = 0;
+	TimeId destroyAt = 0;
 	TimeId date = 0;
 	QString text;
 };

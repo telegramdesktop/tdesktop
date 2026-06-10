@@ -146,6 +146,8 @@ private:
 		bool out,
 		int32 ttl,
 		TimeId date);
+	void startDestroyCountdown(HistoryRecord &record, TimeId destroyAt);
+	void dropRecordOfRemovedItem(int64 msgId);
 	void restoreHistory();
 	void persistHistory();
 	void ackHisInSeqNo(int32 hisInSeqNo);
@@ -169,6 +171,8 @@ private:
 	std::vector<HistoryRecord> _history;
 
 	TimeId _readTillDate = 0;
+
+	rpl::lifetime _lifetime;
 
 };
 
