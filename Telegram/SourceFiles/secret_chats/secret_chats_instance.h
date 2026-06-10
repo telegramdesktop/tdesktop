@@ -47,6 +47,7 @@ public:
 		not_null<SecretChatData*> peer,
 		const std::vector<int64> &msgIds);
 	void clearHistory(not_null<SecretChatData*> peer, bool revoke);
+	void setTTL(not_null<SecretChatData*> peer, int32 ttl);
 
 	void readHistory(not_null<SecretChatData*> peer);
 

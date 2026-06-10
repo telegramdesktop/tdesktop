@@ -158,6 +158,12 @@ void Instance::clearHistory(not_null<SecretChatData*> peer, bool revoke) {
 	}
 }
 
+void Instance::setTTL(not_null<SecretChatData*> peer, int32 ttl) {
+	if (const auto chat = chatByRawId(peer->rawId())) {
+		chat->setTTL(ttl);
+	}
+}
+
 void Instance::sendText(
 		not_null<SecretChatData*> peer,
 		const TextWithEntities &text) {

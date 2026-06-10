@@ -57,6 +57,7 @@ public:
 	void sendText(const TextWithEntities &text);
 	void deleteMessages(const std::vector<int64> &msgIds);
 	void flushHistory(bool revoke);
+	void setTTL(int32 ttl);
 
 	void handleEncrypted(const QByteArray &data, TimeId date);
 
@@ -115,6 +116,7 @@ private:
 	void applyInboundText(
 		const PendingInbound &message,
 		uint64 randomId,
+		int32 ttl,
 		const QString &text);
 	void applyInboundAction(
 		const PendingInbound &message,
@@ -130,8 +132,20 @@ private:
 		uint64 randomId,
 		bool out,
 		bool unread,
+		int32 ttl,
 		TimeId date,
 		const QString &text);
+	void applyTTL(bool out, int32 ttl, TimeId date);
+	void addTtlChangeMessage(
+		int64 msgId,
+		bool out,
+		int32 ttl,
+		TimeId date);
+	void showTtlChangeMessage(
+		int64 msgId,
+		bool out,
+		int32 ttl,
+		TimeId date);
 	void restoreHistory();
 	void persistHistory();
 	void ackHisInSeqNo(int32 hisInSeqNo);

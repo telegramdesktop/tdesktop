@@ -10587,7 +10587,13 @@ Ui::PinnedBar *HistoryWidget::visiblePinnedBar() const {
 }
 
 void HistoryWidget::checkMessagesTTL() {
-	if (!_peer || !_peer->messagesTTL()) {
+	const auto secretChat = _peer ? _peer->asSecretChat() : nullptr;
+	const auto shown = _peer
+		&& (_peer->messagesTTL()
+			|| (secretChat
+				&& secretChat->state()
+					== SecretChatState::Ready));
+	if (!shown) {
 		if (_ttlInfo) {
 			_ttlInfo = nullptr;
 			updateControlsGeometry();
@@ -11712,6 +11718,9 @@ void HistoryWidget::handlePeerUpdate() {
 	bool resize = false;
 	updateSendRestriction();
 	updateHistoryGeometry();
+	if (_peer->isSecretChat()) {
+		checkMessagesTTL();
+	}
 	if (_peer->isChat() && _peer->asChat()->noParticipantInfo()) {
 		session().api().requestFullPeer(_peer);
 	} else if (_peer->isUser()

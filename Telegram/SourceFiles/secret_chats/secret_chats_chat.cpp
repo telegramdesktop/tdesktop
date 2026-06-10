@@ -18,11 +18,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_helpers.h"
+#include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "mtproto/mtproto_dh_utils.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_scheme.h"
+#include "ui/text/format_values.h"
 
 namespace SecretChats {
 
@@ -279,6 +281,7 @@ void Chat::sendText(const TextWithEntities &text) {
 		randomId,
 		true,
 		false,
+		_state.ttl,
 		base::unixtime::now(),
 		text.text);
 
@@ -342,6 +345,75 @@ void Chat::deleteMessages(const std::vector<int64> &msgIds) {
 			SecretApi::MTP_decryptedMessageActionDeleteMessages(
 			MTP_vector<MTPlong>(randomIds)));
 	}
+}
+
+void Chat::setTTL(int32 ttl) {
+	if (_state.state != State::Ready || _state.ttl == ttl || ttl < 0) {
+		return;
+	}
+	applyTTL(true, ttl, base::unixtime::now());
+	sendServiceAction(
+		SecretApi::MTP_decryptedMessageActionSetMessageTTL(
+			MTP_int(ttl)));
+}
+
+void Chat::applyTTL(bool out, int32 ttl, TimeId date) {
+	_state.ttl = ttl;
+	persist();
+	syncPeer();
+	addTtlChangeMessage(++_state.lastMsgId, out, ttl, date);
+}
+
+void Chat::addTtlChangeMessage(
+		int64 msgId,
+		bool out,
+		int32 ttl,
+		TimeId date) {
+	_history.push_back({
+		.msgId = msgId,
+		.out = out,
+		.ttlChange = true,
+		.ttl = ttl,
+		.date = date,
+	});
+	persistHistory();
+	showTtlChangeMessage(msgId, out, ttl, date);
+}
+
+void Chat::showTtlChangeMessage(
+		int64 msgId,
+		bool out,
+		int32 ttl,
+		TimeId date) {
+	auto text = !ttl
+		? (out
+			? tr::lng_action_ttl_removed_you(tr::now)
+			: tr::lng_action_ttl_removed(
+				tr::now,
+				lt_from,
+				user()->name()))
+		: (out
+			? tr::lng_action_ttl_changed_you(
+				tr::now,
+				lt_duration,
+				Ui::FormatTTL(ttl))
+			: tr::lng_action_ttl_changed(
+				tr::now,
+				lt_from,
+				user()->name(),
+				lt_duration,
+				Ui::FormatTTL(ttl)));
+	history()->addNewLocalMessage(
+		history()->makeMessage(
+			{
+				.id = MsgId(msgId),
+				.flags = MessageFlag::Local,
+				.from = out
+					? session().userPeerId()
+					: user()->id,
+				.date = date,
+			},
+			PreparedServiceText{ { std::move(text) } }));
 }
 
 void Chat::flushHistory(bool revoke) {
@@ -732,26 +804,26 @@ void Chat::applyInbound(const PendingInbound &message) {
 		applyInboundText(
 			message,
 			data.vrandom_id().v,
-			qs(
-			data.vmessage()));
+			data.vttl().v,
+			qs(data.vmessage()));
 	}, [&](const SecretApi::MTPDdecryptedMessage46 &data) {
 		applyInboundText(
 			message,
 			data.vrandom_id().v,
-			qs(
-			data.vmessage()));
+			data.vttl().v,
+			qs(data.vmessage()));
 	}, [&](const SecretApi::MTPDdecryptedMessage23 &data) {
 		applyInboundText(
 			message,
 			data.vrandom_id().v,
-			qs(
-			data.vmessage()));
+			data.vttl().v,
+			qs(data.vmessage()));
 	}, [&](const SecretApi::MTPDdecryptedMessage8 &data) {
 		applyInboundText(
 			message,
 			data.vrandom_id().v,
-			qs(
-			data.vmessage()));
+			0,
+			qs(data.vmessage()));
 	}, [&](const SecretApi::MTPDdecryptedMessageService &data) {
 		applyInboundAction(
 			message,
@@ -768,6 +840,7 @@ void Chat::applyInbound(const PendingInbound &message) {
 void Chat::applyInboundText(
 		const PendingInbound &message,
 		uint64 randomId,
+		int32 ttl,
 		const QString &text) {
 	if (text.isEmpty()) {
 		return;
@@ -777,7 +850,14 @@ void Chat::applyInboundText(
 		return;
 	}
 	const auto msgId = ++_state.lastMsgId;
-	addTextMessage(msgId, randomId, false, true, message.date, text);
+	addTextMessage(
+		msgId,
+		randomId,
+		false,
+		true,
+		std::max(ttl, 0),
+		message.date,
+		text);
 }
 
 void Chat::addTextMessage(
@@ -785,6 +865,7 @@ void Chat::addTextMessage(
 		uint64 randomId,
 		bool out,
 		bool unread,
+		int32 ttl,
 		TimeId date,
 		const QString &text) {
 	rememberItem(randomId, msgId);
@@ -793,6 +874,7 @@ void Chat::addTextMessage(
 		.randomId = randomId,
 		.out = out,
 		.unread = unread,
+		.ttl = ttl,
 		.date = date,
 		.text = text,
 	});
@@ -818,6 +900,14 @@ void Chat::restoreHistory() {
 	const auto history = this->history();
 	auto unread = 0;
 	for (const auto &record : _history) {
+		if (record.ttlChange) {
+			showTtlChangeMessage(
+				record.msgId,
+				record.out,
+				record.ttl,
+				record.date);
+			continue;
+		}
 		_randomIdToMsgId[record.randomId] = record.msgId;
 
 		history->addNewLocalMessage(
@@ -876,6 +966,12 @@ void Chat::applyInboundAction(
 	},
 		[&](const SecretApi::MTPDdecryptedMessageActionResend &data) {
 		serveResend(data.vstart_seq_no().v, data.vend_seq_no().v);
+	}, [&](
+		const SecretApi::MTPDdecryptedMessageActionSetMessageTTL
+			&data) {
+		if (data.vttl_seconds().v >= 0) {
+			applyTTL(false, data.vttl_seconds().v, message.date);
+		}
 	}, [&](const SecretApi::MTPDdecryptedMessageActionDeleteMessages
 		&data) {
 		applyDeleteMessages(data.vrandom_ids().v);

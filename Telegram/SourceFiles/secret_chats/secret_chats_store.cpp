@@ -16,7 +16,7 @@ namespace SecretChats {
 namespace {
 
 constexpr auto kStateVersion = qint32(3);
-constexpr auto kHistoryVersion = qint32(1);
+constexpr auto kHistoryVersion = qint32(2);
 
 enum class StateFlag : qint32 {
 	Out = (1 << 0),
@@ -33,6 +33,7 @@ enum class OpFlag : qint32 {
 enum class RecordFlag : qint32 {
 	Out = (1 << 0),
 	Unread = (1 << 1),
+	TtlChange = (1 << 2),
 };
 
 [[nodiscard]] bool ValidStateValue(qint32 value) {
@@ -294,7 +295,10 @@ QByteArray SerializeHistory(const std::vector<HistoryRecord> &history) {
 				<< quint64(record.randomId)
 				<< ((record.out ? qint32(RecordFlag::Out) : 0)
 					| (record.unread ? qint32(
-						RecordFlag::Unread) : 0))
+						RecordFlag::Unread) : 0)
+					| (record.ttlChange ? qint32(
+						RecordFlag::TtlChange) : 0))
+				<< qint32(record.ttl)
 				<< qint32(record.date)
 				<< record.text;
 		}
@@ -313,7 +317,8 @@ std::vector<HistoryRecord> DeserializeHistory(const QByteArray &serialized) {
 	auto count = qint32();
 	stream >> version >> count;
 	if (stream.status() != QDataStream::Ok
-		|| version != kHistoryVersion
+		|| version < 1
+		|| version > kHistoryVersion
 		|| count < 0) {
 		LOG(("SecretChats Error: could not parse a history blob."));
 		return result;
@@ -322,13 +327,13 @@ std::vector<HistoryRecord> DeserializeHistory(const QByteArray &serialized) {
 	for (auto i = qint32(0); i != count; ++i) {
 		auto record = HistoryRecord();
 		auto flags = qint32();
+		auto ttl = qint32();
 		auto date = qint32();
-		stream
-			>> record.msgId
-			>> record.randomId
-			>> flags
-			>> date
-			>> record.text;
+		stream >> record.msgId >> record.randomId >> flags;
+		if (version >= 2) {
+			stream >> ttl;
+		}
+		stream >> date >> record.text;
 		if (stream.status() != QDataStream::Ok) {
 			LOG(
 				("SecretChats Error: could not parse history "
@@ -337,6 +342,9 @@ std::vector<HistoryRecord> DeserializeHistory(const QByteArray &serialized) {
 		}
 		record.out = (flags & qint32(RecordFlag::Out)) != 0;
 		record.unread = (flags & qint32(RecordFlag::Unread)) != 0;
+		record.ttlChange = (flags & qint32(
+			RecordFlag::TtlChange)) != 0;
+		record.ttl = ttl;
 		record.date = date;
 		result.push_back(std::move(record));
 	}
