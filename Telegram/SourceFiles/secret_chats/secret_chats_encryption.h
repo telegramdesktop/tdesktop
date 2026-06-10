@@ -18,6 +18,9 @@ inline constexpr auto kMsgKeySize = 16;
 
 inline constexpr auto kEnvelopeSize = 8 + kMsgKeySize;
 
+inline constexpr auto kFileKeySize = 32;
+inline constexpr auto kFileIvSize = 32;
+
 void WipeAndClear(QByteArray &secret);
 
 [[nodiscard]] uint64 KeyFingerprint(bytes::const_span key);
@@ -48,5 +51,43 @@ enum class DecryptError {
 	bytes::const_span key,
 	bytes::const_span data)
 -> base::expected<QByteArray, DecryptError>;
+
+struct FileSecret {
+	QByteArray key;
+	QByteArray iv;
+	int64 size = 0;
+
+	[[nodiscard]] bool valid() const {
+		return (key.size() == kFileKeySize)
+			&& (iv.size() == kFileIvSize)
+			&& (size > 0);
+	}
+};
+
+[[nodiscard]] FileSecret GenerateFileSecret(int64 size);
+
+[[nodiscard]] int32 FileFingerprint(const FileSecret &secret);
+
+class FileEncryptor final {
+public:
+	explicit FileEncryptor(const FileSecret &secret);
+	~FileEncryptor();
+
+	[[nodiscard]] QByteArray feed(bytes::const_span chunk);
+	[[nodiscard]] QByteArray finish(bytes::const_span chunk);
+
+private:
+	bytes::array<kFileKeySize> _key;
+	bytes::array<kFileIvSize> _iv;
+
+};
+
+[[nodiscard]] QByteArray EncryptFile(
+	const FileSecret &secret,
+	bytes::const_span data);
+
+[[nodiscard]] std::optional<QByteArray> DecryptFile(
+	const FileSecret &secret,
+	bytes::const_span data);
 
 } // namespace SecretChats

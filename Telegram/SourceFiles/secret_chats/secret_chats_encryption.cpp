@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/openssl_help.h"
 #include "base/random.h"
+#include "core/utils.h"
 #include "mtproto/mtproto_auth_key.h"
 
 namespace SecretChats {
@@ -209,6 +210,109 @@ base::expected<QByteArray, DecryptError> DecryptV2(
 	}
 	auto result = QByteArray(plain.constData() + 4, length);
 	bytes::set_with_const(bytes::make_detached_span(plain), gsl::byte());
+	return result;
+}
+
+FileSecret GenerateFileSecret(int64 size) {
+	Expects(size > 0);
+
+	auto result = FileSecret{
+		.key = QByteArray(kFileKeySize, Qt::Uninitialized),
+		.iv = QByteArray(kFileIvSize, Qt::Uninitialized),
+		.size = size,
+	};
+	base::RandomFill(result.key.data(), result.key.size());
+	base::RandomFill(result.iv.data(), result.iv.size());
+	return result;
+}
+
+int32 FileFingerprint(const FileSecret &secret) {
+	Expects(secret.key.size() == kFileKeySize);
+	Expects(secret.iv.size() == kFileIvSize);
+
+	auto md5 = HashMd5();
+	md5.feed(secret.key.constData(), secret.key.size());
+	md5.feed(secret.iv.constData(), secret.iv.size());
+	const auto digest = reinterpret_cast<const uchar*>(md5.result());
+	auto result = int32();
+	for (auto i = 0; i != 4; ++i) {
+		result |= int32(digest[i] ^ digest[i + 4]) << (i * 8);
+	}
+	return result;
+}
+
+FileEncryptor::FileEncryptor(const FileSecret &secret) {
+	Expects(secret.key.size() == kFileKeySize);
+	Expects(secret.iv.size() == kFileIvSize);
+
+	bytes::copy(_key, bytes::make_span(secret.key));
+	bytes::copy(_iv, bytes::make_span(secret.iv));
+}
+
+FileEncryptor::~FileEncryptor() {
+	bytes::set_with_const(_key, gsl::byte());
+	bytes::set_with_const(_iv, gsl::byte());
+}
+
+QByteArray FileEncryptor::feed(bytes::const_span chunk) {
+	Expects(chunk.size() % 16 == 0);
+
+	if (chunk.empty()) {
+		return QByteArray();
+	}
+	auto result = QByteArray(chunk.size(), Qt::Uninitialized);
+	MTP::aesIgeEncryptRaw(
+		chunk.data(),
+		result.data(),
+		chunk.size(),
+		_key.data(),
+		_iv.data());
+	const auto iv = bytes::make_span(_iv);
+	bytes::copy(
+		iv.subspan(0, 16),
+		bytes::make_span(result).subspan(result.size() - 16));
+	bytes::copy(iv.subspan(16, 16), chunk.subspan(chunk.size() - 16));
+	return result;
+}
+
+QByteArray FileEncryptor::finish(bytes::const_span chunk) {
+	const auto padding = (16 - (chunk.size() % 16)) % 16;
+	if (!padding) {
+		return feed(chunk);
+	}
+	auto padded = QByteArray(chunk.size() + padding, Qt::Uninitialized);
+	memcpy(padded.data(), chunk.data(), chunk.size());
+	memset(padded.data() + chunk.size(), 0, padding);
+	auto result = feed(bytes::make_span(padded));
+	bytes::set_with_const(bytes::make_detached_span(padded), gsl::byte());
+	return result;
+}
+
+QByteArray EncryptFile(const FileSecret &secret, bytes::const_span data) {
+	Expects(int64(data.size()) == secret.size);
+
+	return FileEncryptor(secret).finish(data);
+}
+
+std::optional<QByteArray> DecryptFile(
+		const FileSecret &secret,
+		bytes::const_span data) {
+	const auto padding = int64(data.size()) - secret.size;
+	if (!secret.valid()
+		|| data.empty()
+		|| (data.size() % 16 != 0)
+		|| padding < 0
+		|| padding >= 16) {
+		return std::nullopt;
+	}
+	auto result = QByteArray(data.size(), Qt::Uninitialized);
+	MTP::aesIgeDecryptRaw(
+		data.data(),
+		result.data(),
+		data.size(),
+		secret.key.constData(),
+		secret.iv.constData());
+	result.resize(secret.size);
 	return result;
 }
 
