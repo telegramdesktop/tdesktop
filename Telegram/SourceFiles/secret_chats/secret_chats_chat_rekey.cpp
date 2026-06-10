@@ -1,0 +1,203 @@
+#include "secret_chats/secret_chats_chat_rekey.h"
+
+#include "base/call_delayed.h"
+#include "base/random.h"
+#include "base/unixtime.h"
+#include "main/main_session.h"
+#include "mtproto/mtproto_dh_utils.h"
+#include "secret_chats/secret_chats_chat.h"
+#include "secret_chats/secret_chats_encryption.h"
+#include "secret_chats/secret_chats_instance.h"
+#include "secret_scheme.h"
+
+namespace SecretChats {
+void Chat::maybeRekey() {
+	if (_state.state != State::Ready
+		|| _state.rekeyState != RekeyState::None
+		|| !_state.oldKey.isEmpty()
+		|| _rekeyConfigPending
+		|| _state.hisLayer < kRekeyMinLayer) {
+		return;
+	}
+	const auto used = _state.keyOutCount + _state.keyInCount;
+	const auto age = base::unixtime::now() - _state.keyCreatedAt;
+	const auto due = (_state.keyOutCount > 0
+			&& (used > kRekeyAfterUses || age > kRekeyAfterAge))
+		|| (_state.keyInCount >= kRekeyInboundFallback);
+	if (due) {
+		initiateRekey();
+	}
+}
+
+void Chat::initiateRekey() {
+	if (_state.state != State::Ready
+		|| _state.rekeyState != RekeyState::None
+		|| _rekeyConfigPending) {
+		return;
+	}
+	_rekeyConfigPending = true;
+	const auto owner = _owner;
+	const auto rawId = _state.rawId;
+	owner->withDhConfig(
+		[=](
+			const DhConfig &config, bytes::const_span random) {
+		if (const auto chat = owner->chatByRawId(rawId)) {
+			chat->continueRekeyInitiation(config, random);
+		}
+	},
+		[=](const QString &error) {
+		LOG(
+			("SecretChats Error: dhConfig "
+				"for rekey in chat %1 failed: %2"
+			).arg(
+				rawId
+			).arg(error));
+		if (const auto chat = owner->chatByRawId(rawId)) {
+			chat->_rekeyConfigPending = false;
+		}
+	});
+}
+
+void Chat::continueRekeyInitiation(
+		const DhConfig &config,
+		bytes::const_span random) {
+	_rekeyConfigPending = false;
+	if (_state.state != State::Ready
+		|| _state.rekeyState != RekeyState::None) {
+		return;
+	}
+	rememberDhParams(config);
+	auto modexp = MTP::CreateModExp(
+		_state.dhG,
+		bytes::make_span(_state.dhPrime),
+		random);
+	_state.rekeyExchangeId = base::RandomValue<int64>();
+	_state.rekeyExponent = QByteArray(
+		reinterpret_cast<const char*>(modexp.randomPower.data()),
+		modexp.randomPower.size());
+	_state.rekeyGaOrB = QByteArray(
+		reinterpret_cast<const char*>(modexp.modexp.data()),
+		modexp.modexp.size());
+	_state.rekeyState = RekeyState::Requested;
+	bytes::set_with_const(modexp.randomPower, gsl::byte());
+
+	LOG(("SecretChats Info: requesting rekey %1 in chat %2."
+		).arg(
+			_state.rekeyExchangeId
+		).arg(_state.rawId));
+	sendServiceAction(
+		SecretApi::MTP_decryptedMessageActionRequestKey(
+			MTP_long(_state.rekeyExchangeId),
+			MTP_bytes(_state.rekeyGaOrB)));
+}
+
+void Chat::rememberDhParams(const DhConfig &config) {
+	if (!_state.dhPrime.isEmpty()) {
+		return;
+	}
+	_state.dhPrime = QByteArray(
+		reinterpret_cast<const char*>(config.p.data()),
+		config.p.size());
+	_state.dhG = config.g;
+	_state.dhVersion = config.version;
+}
+
+void Chat::applyRekeyAccept(
+		int64 exchangeId,
+		const QByteArray &gb,
+		uint64 fingerprint) {
+	if (_state.rekeyState != RekeyState::Requested
+		|| _state.rekeyExchangeId != exchangeId) {
+		LOG(
+			("SecretChats Info: "
+			"acceptKey for unknown exchange %1 in chat %2, "
+			"ignoring."
+			).arg(
+				exchangeId
+			).arg(_state.rawId));
+		return;
+	}
+	auto computed = MTP::CreateAuthKey(
+		bytes::make_span(gb),
+		bytes::make_span(_state.rekeyExponent),
+		bytes::make_span(_state.dhPrime));
+	if (computed.empty()) {
+		abortRekey(u"Bad g_b in acceptKey."_q);
+		return;
+	}
+	auto key = LeftPaddedKey(std::move(computed));
+	const auto computedFingerprint = KeyFingerprint(
+		bytes::make_span(
+		key));
+	if (computedFingerprint != fingerprint) {
+		WipeAndClear(key);
+		abortRekey(u"Key fingerprint mismatch in acceptKey."_q);
+		return;
+	}
+	_state.rekeyKey = std::move(key);
+	_state.rekeyKeyFingerprint = computedFingerprint;
+	_state.rekeyState = RekeyState::Committing;
+	WipeAndClear(_state.rekeyExponent);
+	_state.rekeyGaOrB = {};
+
+	sendServiceAction(
+		SecretApi::MTP_decryptedMessageActionCommitKey(
+			MTP_long(exchangeId),
+			MTP_long(computedFingerprint)));
+	finishRekeyCommit();
+}
+
+void Chat::finishRekeyCommit() {
+	Expects(_state.rekeyState == RekeyState::Committing);
+
+	LOG(
+		("SecretChats Info: committed rekey %1 in chat %2, "
+			"fingerprint %3."
+		).arg(
+			_state.rekeyExchangeId
+		).arg(
+			_state.rawId
+		).arg(_state.rekeyKeyFingerprint));
+	adoptRekeyKey();
+}
+
+void Chat::adoptRekeyKey() {
+	Expects(_state.rekeyKey.size() == kKeySize);
+
+	WipeAndClear(_state.oldKey);
+	_state.oldKey = _state.key;
+	_state.oldKeyFingerprint = _state.keyFingerprint;
+	_state.key = base::take(_state.rekeyKey);
+	_state.keyFingerprint = std::exchange(_state.rekeyKeyFingerprint, 0);
+	_state.keyCreatedAt = base::unixtime::now();
+	_state.keyOutCount = 0;
+	_state.keyInCount = 0;
+	clearRekey();
+	persist();
+	retryUnknownKeyParked();
+}
+
+void Chat::abortRekey(const QString &reason) {
+	LOG(("SecretChats Error: rekey %1 aborted in chat %2: %3"
+		).arg(
+			_state.rekeyExchangeId
+		).arg(
+			_state.rawId
+		).arg(reason));
+	const auto exchangeId = _state.rekeyExchangeId;
+	clearRekey();
+	sendServiceAction(
+		SecretApi::MTP_decryptedMessageActionAbortKey(
+			MTP_long(exchangeId)));
+}
+
+void Chat::clearRekey() {
+	_state.rekeyState = RekeyState::None;
+	_state.rekeyExchangeId = 0;
+	WipeAndClear(_state.rekeyExponent);
+	_state.rekeyGaOrB = {};
+	WipeAndClear(_state.rekeyKey);
+	_state.rekeyKeyFingerprint = 0;
+}
+
+} // namespace SecretChats

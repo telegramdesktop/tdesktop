@@ -36,6 +36,7 @@ constexpr auto kWrapperRandomBytes = 15;
 constexpr auto kMaxParkedEnvelopes = 64;
 constexpr auto kMaxUnknownKeyParked = 16;
 
+
 [[nodiscard]] QByteArray BuildWrapper(
 		ChatState &state,
 		int xIn,
@@ -143,9 +144,13 @@ void Chat::resume() {
 	case State::Waiting: break;
 	case State::Accepting: sendAccept(); break;
 	case State::Ready:
+		if (_state.rekeyState == RekeyState::Committing) {
+			finishRekeyCommit();
+		}
 		checkStillExists();
 		resendUnsent();
 		drainPendingInbound();
+		maybeRekey();
 		break;
 	case State::Closed:
 		if (_state.discardPending) {
@@ -458,9 +463,11 @@ void Chat::clearMaterializedHistory() {
 }
 
 void Chat::enqueueAndSend(OutboxOp &&op) {
+	++_state.keyOutCount;
 	_state.outbox.push_back(std::move(op));
 	persist();
 	sendOp(_state.outbox.back());
+	maybeRekey();
 }
 
 void Chat::sendOp(const OutboxOp &op) {
@@ -870,6 +877,7 @@ void Chat::processInbound(PendingInbound &&message) {
 
 	applyInbound(message);
 	persist();
+	maybeRekey();
 }
 
 void Chat::applyInbound(const PendingInbound &message) {
@@ -1072,6 +1080,11 @@ void Chat::applyInboundAction(
 		applyDeleteMessages(data.vrandom_ids().v);
 	}, [&](const SecretApi::MTPDdecryptedMessageActionFlushHistory &) {
 		applyFlushHistory();
+	}, [&](const SecretApi::MTPDdecryptedMessageActionAcceptKey &data) {
+		applyRekeyAccept(
+			data.vexchange_id().v,
+			qba(data.vg_b()),
+			uint64(data.vkey_fingerprint().v));
 	}, [&](const SecretApi::MTPDdecryptedMessageActionReadMessages &) {
 	},
 		[&](const SecretApi::MTPDdecryptedMessageActionNoop &) {
@@ -1385,15 +1398,6 @@ void Chat::wipeKeys() {
 	WipeAndClear(_state.oldKey);
 	_state.oldKeyFingerprint = 0;
 	clearRekey();
-}
-
-void Chat::clearRekey() {
-	_state.rekeyState = RekeyState::None;
-	_state.rekeyExchangeId = 0;
-	WipeAndClear(_state.rekeyExponent);
-	_state.rekeyGaOrB = {};
-	WipeAndClear(_state.rekeyKey);
-	_state.rekeyKeyFingerprint = 0;
 }
 
 void Chat::persist() {

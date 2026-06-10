@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/bytes.h"
 #include "base/timer.h"
 
 class UserData;
@@ -21,6 +22,12 @@ namespace SecretChats {
 
 class Chat;
 struct ChatState;
+
+struct DhConfig {
+	int32 version = 0;
+	int32 g = 0;
+	bytes::vector p;
+};
 
 class Instance final {
 public:
@@ -70,24 +77,20 @@ public:
 	void saveHistory(SecretChatId id, const QByteArray &serialized);
 	[[nodiscard]] QByteArray loadHistory(SecretChatId id);
 
+	using DhConfigUser = Fn<void(
+		const DhConfig &config,
+		bytes::const_span random)>;
+	void withDhConfig(DhConfigUser done, Fn<void(const QString &)> fail);
+
+	[[nodiscard]] Chat *chatByRawId(int32 rawId) const;
+
 	void testDropNext(int32 rawId) {
 		_testDropNext = rawId;
 	}
 
 private:
-	struct DhConfig {
-		int32 version = 0;
-		int32 g = 0;
-		bytes::vector p;
-	};
-	using DhConfigUser = Fn<void(
-		const DhConfig &config,
-		bytes::const_span random)>;
-
-	[[nodiscard]] Chat *chatByRawId(int32 rawId) const;
 	not_null<Chat*> emplaceChat(ChatState &&state);
 
-	void withDhConfig(DhConfigUser done, Fn<void(const QString &)> fail);
 	void requestDhConfig();
 	void acceptRequested(const MTPDencryptedChatRequested &data);
 

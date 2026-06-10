@@ -2296,6 +2296,8 @@ PRIVATE
     profile/profile_cover_drop_area.h
     secret_chats/secret_chats_chat.cpp
     secret_chats/secret_chats_chat.h
+    secret_chats/secret_chats_chat_rekey.cpp
+    secret_chats/secret_chats_chat_rekey.h
     secret_chats/secret_chats_encryption.cpp
     secret_chats/secret_chats_encryption.h
     secret_chats/secret_chats_instance.cpp
