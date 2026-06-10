@@ -1,0 +1,463 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#include "secret_chats/secret_chats_media.h"
+
+#include "data/data_document.h"
+#include "data/data_photo.h"
+#include "data/data_session.h"
+#include "main/main_session.h"
+#include "secret_chats/secret_chats_instance.h"
+#include "secret_chats/secret_chats_store.h"
+#include "ui/image/image_location.h"
+
+namespace SecretChats {
+namespace {
+
+constexpr auto kMaxInlineThumbSize = 128 * 1024;
+constexpr auto kMaxDimension = 10'000;
+
+[[nodiscard]] MTPDocumentAttribute ConvertVideo(
+		int32 duration,
+		int32 w,
+		int32 h,
+		bool round) {
+	using Flag = MTPDdocumentAttributeVideo::Flag;
+	return MTP_documentAttributeVideo(
+		MTP_flags(round ? Flag::f_round_message : Flag(0)),
+		MTP_double(duration),
+		MTP_int(w),
+		MTP_int(h),
+		MTPint(),
+		MTPdouble(),
+		MTPstring());
+}
+
+[[nodiscard]] MTPDocumentAttribute ConvertAudio(
+		bool voice,
+		int32 duration,
+		const QString &title,
+		const QString &performer,
+		const QByteArray &waveform) {
+	using Flag = MTPDdocumentAttributeAudio::Flag;
+	const auto flags = (voice ? Flag::f_voice : Flag(0))
+		| (title.isEmpty() ? Flag(0) : Flag::f_title)
+		| (performer.isEmpty() ? Flag(0) : Flag::f_performer)
+		| (waveform.isEmpty() ? Flag(0) : Flag::f_waveform);
+	return MTP_documentAttributeAudio(
+		MTP_flags(flags),
+		MTP_int(duration),
+		MTP_string(title),
+		MTP_string(performer),
+		MTP_bytes(waveform));
+}
+
+[[nodiscard]] MTPInputStickerSet ConvertStickerSet(
+		const SecretApi::MTPInputStickerSet &set) {
+	return set.match([&](
+			const SecretApi::MTPDinputStickerSetShortName &data) {
+		return MTP_inputStickerSetShortName(
+			MTP_string(qs(data.vshort_name())));
+	}, [&](const SecretApi::MTPDinputStickerSetEmpty &) {
+		return MTP_inputStickerSetEmpty();
+	});
+}
+
+[[nodiscard]] QVector<MTPDocumentAttribute> ConvertAttributes(
+		const QVector<SecretApi::MTPDocumentAttribute> &list) {
+	auto result = QVector<MTPDocumentAttribute>();
+	result.reserve(list.size());
+	for (const auto &attribute : list) {
+		attribute.match([&](
+				const SecretApi::
+					MTPDdocumentAttributeImageSize
+					&data) {
+			result.push_back(
+				MTP_documentAttributeImageSize(
+					MTP_int(data.vw().v),
+					MTP_int(data.vh().v)));
+		}, [&](const SecretApi::MTPDdocumentAttributeAnimated &) {
+			result.push_back(MTP_documentAttributeAnimated());
+		}, [&](const SecretApi::MTPDdocumentAttributeSticker23 &) {
+			result.push_back(
+				MTP_documentAttributeSticker(
+					MTP_flags(0),
+					MTP_string(),
+					MTP_inputStickerSetEmpty(),
+					MTPMaskCoords()));
+		}, [&](const SecretApi::MTPDdocumentAttributeSticker &data) {
+			result.push_back(
+				MTP_documentAttributeSticker(
+					MTP_flags(0),
+					MTP_string(qs(data.valt())),
+					ConvertStickerSet(data.vstickerset()),
+					MTPMaskCoords()));
+		}, [&](const SecretApi::MTPDdocumentAttributeVideo23 &data) {
+			result.push_back(
+				ConvertVideo(
+					data.vduration().v,
+					data.vw().v,
+					data.vh().v,
+					false));
+		}, [&](const SecretApi::MTPDdocumentAttributeVideo &data) {
+			result.push_back(
+				ConvertVideo(
+					data.vduration().v,
+					data.vw().v,
+					data.vh().v,
+					data.is_round_message()));
+		}, [&](const SecretApi::MTPDdocumentAttributeAudio23 &data) {
+			result.push_back(
+				ConvertAudio(
+					true,
+					data.vduration().v,
+					QString(),
+					QString(),
+					QByteArray()));
+		}, [&](const SecretApi::MTPDdocumentAttributeAudio45 &data) {
+			result.push_back(
+				ConvertAudio(
+					false,
+					data.vduration().v,
+					qs(data.vtitle()),
+					qs(data.vperformer()),
+					QByteArray()));
+		}, [&](const SecretApi::MTPDdocumentAttributeAudio &data) {
+			auto audio = ConvertAudio(
+				data.is_voice(),
+				data.vduration().v,
+				qs(data.vtitle().value_or_empty()),
+				qs(data.vperformer().value_or_empty()),
+				data.vwaveform().value_or_empty());
+			result.push_back(std::move(audio));
+		}, [&](const SecretApi::MTPDdocumentAttributeFilename &data) {
+			result.push_back(
+				MTP_documentAttributeFilename(
+					MTP_string(qs(data.vfile_name()))));
+		});
+	}
+	return result;
+}
+
+[[nodiscard]] QString RewriteBadMime(const QString &mime) {
+	return (mime == u"application/x-tgsticker"_q
+		|| mime == u"application/x-tgsdice"_q)
+		? u"application/x-bad-tgsticker"_q
+		: mime;
+}
+
+struct FileFields {
+	QByteArray thumb;
+	int32 thumbW = 0;
+	int32 thumbH = 0;
+	QString mime;
+	int64 size = 0;
+	QByteArray key;
+	QByteArray iv;
+	QVector<MTPDocumentAttribute> attributes;
+	QString caption;
+	int32 photoW = 0;
+	int32 photoH = 0;
+	bool photo = false;
+};
+
+[[nodiscard]] bool ValidFileFields(
+		const EnvelopeFile &file,
+		const FileFields &fields) {
+	return file.valid()
+		&& (fields.size > 0)
+		&& (fields.thumb.size() <= kMaxInlineThumbSize)
+		&& (fields.thumbW >= 0)
+		&& (fields.thumbH >= 0)
+		&& (fields.thumbW <= kMaxDimension)
+		&& (fields.thumbH <= kMaxDimension)
+		&& (fields.photoW >= 0)
+		&& (fields.photoH >= 0)
+		&& (fields.photoW <= kMaxDimension)
+		&& (fields.photoH <= kMaxDimension);
+}
+
+[[nodiscard]] std::optional<MaterializedMedia> MaterializeFile(
+		not_null<Main::Session*> session,
+		const EnvelopeFile &file,
+		const FileFields &fields,
+		TimeId date) {
+	if (!ValidFileFields(file, fields)) {
+		LOG(("SecretChats Error: bad media file fields for %1."
+			).arg(file.id));
+		return std::nullopt;
+	}
+	auto secret = FileSecret{
+		.key = fields.key,
+		.iv = fields.iv,
+		.size = fields.size,
+	};
+	if (!secret.valid()) {
+		LOG(("SecretChats Error: bad media key for file %1.").arg(
+			file.id));
+		return std::nullopt;
+	} else if (FileFingerprint(secret) != file.fingerprint) {
+		LOG(("SecretChats Error: media fingerprint mismatch for file "
+			"%1."
+			).arg(file.id));
+		return std::nullopt;
+	}
+	session->secretChats().registerFileSecret(file.id, std::move(secret));
+
+	auto result = MaterializedMedia{ .caption = fields.caption };
+	if (fields.photo) {
+		const auto location = ImageWithLocation{
+			.location = ImageLocation(
+				DownloadLocation{ StorageFileLocation(
+					file.dcId,
+					session->userId(),
+					MTP_inputEncryptedFileLocation(
+						MTP_long(file.id),
+						MTP_long(file.accessHash))) },
+				fields.photoW,
+				fields.photoH),
+			.bytesCount = int(file.size),
+		};
+		result.photo = session->data().photo(
+			file.id,
+			file.accessHash,
+			QByteArray(),
+			date,
+			file.dcId,
+			false,
+			fields.thumb,
+			ImageWithLocation(),
+			ImageWithLocation(),
+			location,
+			ImageWithLocation(),
+			ImageWithLocation(),
+			crl::time(0));
+	} else {
+		result.document = session->data().document(
+			file.id,
+			file.accessHash,
+			QByteArray(),
+			date,
+			fields.attributes,
+			RewriteBadMime(fields.mime),
+			InlineImageLocation{ .bytes = fields.thumb },
+			ImageWithLocation(),
+			ImageWithLocation(),
+			false,
+			file.dcId,
+			file.size);
+		result.document->setIsSecretFile();
+	}
+	return result;
+}
+
+[[nodiscard]] std::optional<MaterializedMedia> MaterializeExternal(
+		not_null<Main::Session*> session,
+		const SecretApi::
+			MTPDdecryptedMessageMediaExternalDocument &data) {
+	if (!data.vid().v || !data.vdc_id().v || data.vsize().v <= 0) {
+		return std::nullopt;
+	}
+	const auto document = session->data().document(
+		data.vid().v,
+		data.vaccess_hash().v,
+		QByteArray(),
+		data.vdate().v,
+		ConvertAttributes(data.vattributes().v),
+		RewriteBadMime(qs(data.vmime_type())),
+		InlineImageLocation(),
+		ImageWithLocation(),
+		ImageWithLocation(),
+		false,
+		data.vdc_id().v,
+		data.vsize().v);
+	return MaterializedMedia{ .document = document };
+}
+
+} // namespace
+
+std::optional<MaterializedMedia> MaterializeMedia(
+		not_null<Main::Session*> session,
+		const EnvelopeFile &file,
+		const SecretApi::MTPDecryptedMessageMedia &media,
+		TimeId date) {
+	auto fields = FileFields();
+	auto unsupported = false;
+	media.match([&](
+		const SecretApi::MTPDdecryptedMessageMediaPhoto &data) {
+		fields = {
+			.thumb = qba(data.vthumb()),
+			.thumbW = data.vthumb_w().v,
+			.thumbH = data.vthumb_h().v,
+			.size = data.vsize().v,
+			.key = qba(data.vkey()),
+			.iv = qba(data.viv()),
+			.caption = qs(data.vcaption()),
+			.photoW = data.vw().v,
+			.photoH = data.vh().v,
+			.photo = true,
+		};
+	}, [&](const SecretApi::MTPDdecryptedMessageMediaPhoto8 &data) {
+		fields = {
+			.thumb = qba(data.vthumb()),
+			.thumbW = data.vthumb_w().v,
+			.thumbH = data.vthumb_h().v,
+			.size = data.vsize().v,
+			.key = qba(data.vkey()),
+			.iv = qba(data.viv()),
+			.photoW = data.vw().v,
+			.photoH = data.vh().v,
+			.photo = true,
+		};
+	}, [&](const SecretApi::MTPDdecryptedMessageMediaDocument &data) {
+		fields = {
+			.thumb = qba(data.vthumb()),
+			.thumbW = data.vthumb_w().v,
+			.thumbH = data.vthumb_h().v,
+			.mime = qs(data.vmime_type()),
+			.size = int64(data.vsize().v),
+			.key = qba(data.vkey()),
+			.iv = qba(data.viv()),
+			.attributes = ConvertAttributes(data.vattributes().v),
+			.caption = qs(data.vcaption()),
+		};
+	}, [&](const SecretApi::MTPDdecryptedMessageMediaDocument46 &data) {
+		fields = {
+			.thumb = qba(data.vthumb()),
+			.thumbW = data.vthumb_w().v,
+			.thumbH = data.vthumb_h().v,
+			.mime = qs(data.vmime_type()),
+			.size = data.vsize().v,
+			.key = qba(data.vkey()),
+			.iv = qba(data.viv()),
+			.attributes = ConvertAttributes(data.vattributes().v),
+			.caption = qs(data.vcaption()),
+		};
+	}, [&](const SecretApi::MTPDdecryptedMessageMediaDocument8 &data) {
+		fields = {
+			.thumb = qba(data.vthumb()),
+			.thumbW = data.vthumb_w().v,
+			.thumbH = data.vthumb_h().v,
+			.mime = qs(data.vmime_type()),
+			.size = data.vsize().v,
+			.key = qba(data.vkey()),
+			.iv = qba(data.viv()),
+			.attributes = { MTP_documentAttributeFilename(
+				MTP_string(qs(data.vfile_name()))) },
+		};
+	}, [&](const SecretApi::MTPDdecryptedMessageMediaVideo &data) {
+		fields = {
+			.thumb = qba(data.vthumb()),
+			.thumbW = data.vthumb_w().v,
+			.thumbH = data.vthumb_h().v,
+			.mime = qs(data.vmime_type()),
+			.size = data.vsize().v,
+			.key = qba(data.vkey()),
+			.iv = qba(data.viv()),
+			.attributes = { ConvertVideo(
+				data.vduration().v,
+				data.vw().v,
+				data.vh().v,
+				false) },
+			.caption = qs(data.vcaption()),
+		};
+	}, [&](const SecretApi::MTPDdecryptedMessageMediaVideo23 &data) {
+		fields = {
+			.thumb = qba(data.vthumb()),
+			.thumbW = data.vthumb_w().v,
+			.thumbH = data.vthumb_h().v,
+			.mime = qs(data.vmime_type()),
+			.size = data.vsize().v,
+			.key = qba(data.vkey()),
+			.iv = qba(data.viv()),
+			.attributes = { ConvertVideo(
+				data.vduration().v,
+				data.vw().v,
+				data.vh().v,
+				false) },
+		};
+	}, [&](const SecretApi::MTPDdecryptedMessageMediaVideo8 &data) {
+		fields = {
+			.thumb = qba(data.vthumb()),
+			.thumbW = data.vthumb_w().v,
+			.thumbH = data.vthumb_h().v,
+			.mime = u"video/mp4"_q,
+			.size = data.vsize().v,
+			.key = qba(data.vkey()),
+			.iv = qba(data.viv()),
+			.attributes = { ConvertVideo(
+				data.vduration().v,
+				data.vw().v,
+				data.vh().v,
+				false) },
+		};
+	}, [&](const SecretApi::MTPDdecryptedMessageMediaAudio &data) {
+		fields = {
+			.mime = qs(data.vmime_type()),
+			.size = data.vsize().v,
+			.key = qba(data.vkey()),
+			.iv = qba(data.viv()),
+			.attributes = { ConvertAudio(
+				true,
+				data.vduration().v,
+				QString(),
+				QString(),
+				QByteArray()) },
+		};
+	}, [&](const SecretApi::MTPDdecryptedMessageMediaAudio8 &data) {
+		fields = {
+			.mime = u"audio/ogg"_q,
+			.size = data.vsize().v,
+			.key = qba(data.vkey()),
+			.iv = qba(data.viv()),
+			.attributes = { ConvertAudio(
+				true,
+				data.vduration().v,
+				QString(),
+				QString(),
+				QByteArray()) },
+		};
+	}, [&](const auto &) { unsupported = true; });
+	if (unsupported) {
+		const auto external = (media.type()
+			== SecretApi::
+				mtpc_decryptedMessageMediaExternalDocument);
+		if (!external) {
+			return std::nullopt;
+		}
+		return MaterializeExternal(
+			session,
+			media.c_decryptedMessageMediaExternalDocument());
+	}
+	return MaterializeFile(session, file, fields, date);
+}
+
+QByteArray SerializeMedia(const SecretApi::MTPDecryptedMessageMedia &media) {
+	auto serialized = mtpBuffer();
+	media.write(serialized);
+	return QByteArray(
+		reinterpret_cast<const char*>(serialized.constData()),
+		serialized.size() * sizeof(mtpPrime));
+}
+
+std::optional<SecretApi::MTPDecryptedMessageMedia> ParseMedia(
+		const QByteArray &serialized) {
+	if (serialized.isEmpty() || (serialized.size() % 4 != 0)) {
+		return std::nullopt;
+	}
+	const auto prime = reinterpret_cast<const mtpPrime*>(
+		serialized.constData());
+	auto from = prime;
+	const auto end = prime + serialized.size() / sizeof(mtpPrime);
+	auto result = SecretApi::MTPDecryptedMessageMedia();
+	if (!result.read(from, end)) {
+		return std::nullopt;
+	}
+	return result;
+}
+
+} // namespace SecretChats

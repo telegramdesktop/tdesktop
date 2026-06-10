@@ -2296,12 +2296,16 @@ PRIVATE
     profile/profile_cover_drop_area.h
     secret_chats/secret_chats_chat.cpp
     secret_chats/secret_chats_chat.h
+    secret_chats/secret_chats_chat_media.cpp
+    secret_chats/secret_chats_chat_media.h
     secret_chats/secret_chats_chat_rekey.cpp
     secret_chats/secret_chats_chat_rekey.h
     secret_chats/secret_chats_encryption.cpp
     secret_chats/secret_chats_encryption.h
     secret_chats/secret_chats_instance.cpp
     secret_chats/secret_chats_instance.h
+    secret_chats/secret_chats_media.cpp
+    secret_chats/secret_chats_media.h
     secret_chats/secret_chats_store.cpp
     secret_chats/secret_chats_store.h
     settings/business/settings_away_message.cpp

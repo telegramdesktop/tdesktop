@@ -15,8 +15,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace SecretChats {
 namespace {
 
-constexpr auto kStateVersion = qint32(4);
-constexpr auto kHistoryVersion = qint32(3);
+constexpr auto kStateVersion = qint32(5);
+constexpr auto kHistoryVersion = qint32(4);
 
 enum class StateFlag : qint32 {
 	Out = (1 << 0),
@@ -156,7 +156,12 @@ QByteArray SerializeState(const ChatState &state) {
 				<< qint32(pending.ack)
 				<< qint32(pending.version)
 				<< qint32(pending.date)
-				<< pending.object;
+				<< pending.object
+				<< quint64(pending.file.id)
+				<< quint64(pending.file.accessHash)
+				<< qint64(pending.file.size)
+				<< qint32(pending.file.dcId)
+				<< qint32(pending.file.fingerprint);
 		}
 		stream
 			<< state.oldKey
@@ -284,6 +289,26 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 				>> date
 				>> pending.object;
 			pending.date = date;
+			if (version >= 5) {
+				auto fileId = quint64();
+				auto fileAccessHash = quint64();
+				auto fileSize = qint64();
+				auto fileDcId = qint32();
+				auto fileFingerprint = qint32();
+				stream
+					>> fileId
+					>> fileAccessHash
+					>> fileSize
+					>> fileDcId
+					>> fileFingerprint;
+				pending.file = {
+					.id = fileId,
+					.accessHash = fileAccessHash,
+					.size = fileSize,
+					.dcId = fileDcId,
+					.fingerprint = fileFingerprint,
+				};
+			}
 			pendingInbound.emplace(
 				pending.seq,
 				std::move(
@@ -397,7 +422,13 @@ QByteArray SerializeHistory(const std::vector<HistoryRecord> &history) {
 				<< qint32(record.ttl)
 				<< qint32(record.destroyAt)
 				<< qint32(record.date)
-				<< record.text;
+				<< record.text
+				<< record.mediaTl
+				<< quint64(record.file.id)
+				<< quint64(record.file.accessHash)
+				<< qint64(record.file.size)
+				<< qint32(record.file.dcId)
+				<< qint32(record.file.fingerprint);
 		}
 	}
 	return result;
@@ -435,6 +466,27 @@ std::vector<HistoryRecord> DeserializeHistory(const QByteArray &serialized) {
 			stream >> destroyAt;
 		}
 		stream >> date >> record.text;
+		if (version >= 4) {
+			auto fileId = quint64();
+			auto fileAccessHash = quint64();
+			auto fileSize = qint64();
+			auto fileDcId = qint32();
+			auto fileFingerprint = qint32();
+			stream
+				>> record.mediaTl
+				>> fileId
+				>> fileAccessHash
+				>> fileSize
+				>> fileDcId
+				>> fileFingerprint;
+			record.file = {
+				.id = fileId,
+				.accessHash = fileAccessHash,
+				.size = fileSize,
+				.dcId = fileDcId,
+				.fingerprint = fileFingerprint,
+			};
+		}
 		if (stream.status() != QDataStream::Ok) {
 			LOG(
 				("SecretChats Error: could not parse history "

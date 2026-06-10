@@ -462,9 +462,25 @@ void Instance::processMessage(const MTPEncryptedMessage &message) {
 		return;
 	}
 	message.match([&](const MTPDencryptedMessage &data) {
-		chat->handleEncrypted(qba(data.vbytes()), data.vdate().v);
+		const auto file = data.vfile().match([](
+				const MTPDencryptedFile &data) {
+			return EnvelopeFile{
+				.id = data.vid().v,
+				.accessHash = uint64(data.vaccess_hash().v),
+				.size = int64(data.vsize().v),
+				.dcId = data.vdc_id().v,
+				.fingerprint = data.vkey_fingerprint().v,
+			};
+		}, [](const MTPDencryptedFileEmpty &) {
+			return EnvelopeFile();
+		});
+		chat->handleEncrypted(
+			qba(
+			data.vbytes()),
+			data.vdate().v,
+			file);
 	}, [&](const MTPDencryptedMessageService &data) {
-		chat->handleEncrypted(qba(data.vbytes()), data.vdate().v);
+		chat->handleEncrypted(qba(data.vbytes()), data.vdate().v, {});
 	});
 }
 

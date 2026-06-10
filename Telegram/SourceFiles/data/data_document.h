@@ -315,6 +315,9 @@ public:
 	void setStoryMedia(bool value);
 	[[nodiscard]] bool storyMedia() const;
 
+	void setIsSecretFile();
+	[[nodiscard]] bool isSecretFile() const;
+
 	void setRemoteLocation(
 		int32 dc,
 		uint64 access,
@@ -394,6 +397,7 @@ private:
 		StoryDocument = 0x1000,
 		SilentVideo = 0x2000,
 		FileSaveForbidden = 0x4000,
+		SecretFile = 0x4000,
 	};
 	using Flags = base::flags<Flag>;
 	friend constexpr bool is_flag_type(Flag) { return true; };

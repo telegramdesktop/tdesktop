@@ -25,6 +25,18 @@ enum class RekeyState : qint32 {
 	Committing = 4, // We sent commitKey but didn't adopt the new key yet.
 };
 
+struct EnvelopeFile {
+	uint64 id = 0;
+	uint64 accessHash = 0;
+	int64 size = 0;
+	int32 dcId = 0;
+	int32 fingerprint = 0;
+
+	[[nodiscard]] bool valid() const {
+		return (id != 0) && (dcId != 0) && (size > 0);
+	}
+};
+
 struct OutboxOp {
 	int32 seq = 0;
 	uint64 randomId = 0;
@@ -40,6 +52,7 @@ struct PendingInbound {
 	int32 seq = 0;
 	int32 ack = 0;
 	int32 version = 2;
+	EnvelopeFile file;
 };
 
 struct ChatState {
@@ -107,6 +120,8 @@ struct HistoryRecord {
 	TimeId destroyAt = 0;
 	TimeId date = 0;
 	QString text;
+	QByteArray mediaTl;
+	EnvelopeFile file;
 };
 
 [[nodiscard]] QByteArray SerializeState(const ChatState &state);

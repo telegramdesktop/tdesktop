@@ -23,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/mtproto_dh_utils.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_instance.h"
+#include "secret_chats/secret_chats_media.h"
 #include "secret_scheme.h"
 #include "ui/text/format_values.h"
 
@@ -590,14 +591,16 @@ void Chat::wipeOutbox() {
 	_state.pendingInbound.clear();
 }
 
-void Chat::handleEncrypted(const QByteArray &data, TimeId date) {
-	processEnvelope(data, date, true);
-}
-
-void Chat::processEnvelope(
+void Chat::handleEncrypted(
 		const QByteArray &data,
 		TimeId date,
-		bool allowPark) {
+		const EnvelopeFile &file) {
+	processEnvelope({ data, date, file }, true);
+}
+
+void Chat::processEnvelope(ParkedEnvelope &&envelope, bool allowPark) {
+	const auto &data = envelope.data;
+	const auto date = envelope.date;
 	if (_state.state == State::Closed) {
 		return;
 	} else if (_state.state != State::Ready) {
@@ -610,7 +613,7 @@ void Chat::processEnvelope(
 		}
 		LOG(("SecretChats Info: parked an early message in chat %1."
 			).arg(_state.rawId));
-		_parkedEnvelopes.push_back({ data, date });
+		_parkedEnvelopes.push_back(std::move(envelope));
 		return;
 	} else if (data.size() < kEnvelopeSize + 16) {
 		LOG(("SecretChats Error: too short envelope in chat %1."
@@ -625,7 +628,8 @@ void Chat::processEnvelope(
 			handleDecrypted(
 				decrypted->object,
 				date,
-				decrypted->version);
+				decrypted->version,
+				envelope.file);
 			if (_state.keyFingerprint == fingerprint) {
 				++_state.keyInCount;
 				maybeDropOldKey();
@@ -639,7 +643,8 @@ void Chat::processEnvelope(
 			handleDecrypted(
 				decrypted->object,
 				date,
-				decrypted->version);
+				decrypted->version,
+				envelope.file);
 		}
 	} else if (_state.rekeyState == RekeyState::Accepted
 		&& fingerprint == _state.rekeyKeyFingerprint) {
@@ -658,7 +663,8 @@ void Chat::processEnvelope(
 			handleDecrypted(
 				decrypted->object,
 				date,
-				decrypted->version);
+				decrypted->version,
+				envelope.file);
 			if (_state.keyFingerprint == fingerprint) {
 				++_state.keyInCount;
 				maybeDropOldKey();
@@ -672,7 +678,7 @@ void Chat::processEnvelope(
 			("SecretChats Info: unknown key fingerprint in chat "
 				"%1, parked."
 			).arg(_state.rawId));
-		_unknownKeyParked.push_back({ data, date });
+		_unknownKeyParked.push_back(std::move(envelope));
 	} else {
 		LOG(("SecretChats Error: unknown key fingerprint in chat %1."
 			).arg(_state.rawId));
@@ -704,8 +710,8 @@ auto Chat::tryDecrypt(const QByteArray &key, bytes::const_span sealed) const
 }
 
 void Chat::retryUnknownKeyParked() {
-	for (const auto &[data, date] : base::take(_unknownKeyParked)) {
-		processEnvelope(data, date, false);
+	for (auto &envelope : base::take(_unknownKeyParked)) {
+		processEnvelope(std::move(envelope), false);
 	}
 }
 
@@ -724,15 +730,16 @@ void Chat::processParked() {
 	if (_parkedEnvelopes.empty()) {
 		return;
 	}
-	for (const auto &[data, date] : base::take(_parkedEnvelopes)) {
-		handleEncrypted(data, date);
+	for (auto &envelope : base::take(_parkedEnvelopes)) {
+		processEnvelope(std::move(envelope), true);
 	}
 }
 
 void Chat::handleDecrypted(
 		const QByteArray &object,
 		TimeId date,
-		int version) {
+		int version,
+		const EnvelopeFile &file) {
 	Expects(object.size() % 4 == 0);
 
 	const auto prime = reinterpret_cast<const mtpPrime*>(
@@ -847,6 +854,7 @@ void Chat::handleDecrypted(
 		.seq = outRaw,
 		.ack = inRaw,
 		.version = version,
+		.file = file,
 	};
 	if (outRaw > _state.inSeqNo) {
 		if (_state.pendingInbound.size() >= 32) {
@@ -919,29 +927,33 @@ void Chat::applyInbound(const PendingInbound &message) {
 		return;
 	}
 	parsed.match([&](const SecretApi::MTPDdecryptedMessage &data) {
-		applyInboundText(
+		applyInboundMessage(
 			message,
 			data.vrandom_id().v,
 			data.vttl().v,
-			qs(data.vmessage()));
+			qs(data.vmessage()),
+			data.vmedia());
 	}, [&](const SecretApi::MTPDdecryptedMessage46 &data) {
-		applyInboundText(
+		applyInboundMessage(
 			message,
 			data.vrandom_id().v,
 			data.vttl().v,
-			qs(data.vmessage()));
+			qs(data.vmessage()),
+			data.vmedia());
 	}, [&](const SecretApi::MTPDdecryptedMessage23 &data) {
-		applyInboundText(
+		applyInboundMessage(
 			message,
 			data.vrandom_id().v,
 			data.vttl().v,
-			qs(data.vmessage()));
+			qs(data.vmessage()),
+			&data.vmedia());
 	}, [&](const SecretApi::MTPDdecryptedMessage8 &data) {
-		applyInboundText(
+		applyInboundMessage(
 			message,
 			data.vrandom_id().v,
 			0,
-			qs(data.vmessage()));
+			qs(data.vmessage()),
+			&data.vmedia());
 	}, [&](const SecretApi::MTPDdecryptedMessageService &data) {
 		applyInboundAction(
 			message,
@@ -953,6 +965,22 @@ void Chat::applyInbound(const PendingInbound &message) {
 			data.vrandom_id().v,
 			data.vaction());
 	});
+}
+
+void Chat::applyInboundMessage(
+		const PendingInbound &message,
+		uint64 randomId,
+		int32 ttl,
+		const QString &text,
+		const SecretApi::MTPDecryptedMessageMedia *media) {
+	const auto empty = media
+		&& (media->type()
+			== SecretApi::mtpc_decryptedMessageMediaEmpty);
+	if (!media || empty) {
+		applyInboundText(message, randomId, ttl, text);
+	} else {
+		applyInboundMedia(message, randomId, ttl, *media);
+	}
 }
 
 void Chat::applyInboundText(
@@ -1028,21 +1056,25 @@ void Chat::restoreHistory() {
 		}
 		_randomIdToMsgId[record.randomId] = record.msgId;
 
-		const auto item = history->addNewLocalMessage(
-			{
-				.id = MsgId(record.msgId),
-				.flags = record.out
+		const auto item = record.mediaTl.isEmpty()
+			? history->addNewLocalMessage(
+				{
+					.id = MsgId(record.msgId),
+					.flags = record.out
 					? MessageFlags(MessageFlag::Outgoing)
-					: MessageFlags(record.unread
-					? MessageFlag::ClientSideUnread
-						: MessageFlag()),
-				.from = record.out
-					? session().userPeerId()
-					: user()->id,
-				.date = record.date,
-			},
-			TextWithEntities{ record.text },
-			MTP_messageMediaEmpty());
+						: MessageFlags(
+							record.unread
+							? MessageFlag::
+							ClientSideUnread
+							: MessageFlag()),
+					.from = record.out
+						? session().userPeerId()
+						: user()->id,
+					.date = record.date,
+				},
+				TextWithEntities{ record.text },
+				MTP_messageMediaEmpty()).get()
+			: materializeMediaItem(record);
 		if (record.destroyAt > 0) {
 			item->applyTTL(record.destroyAt);
 		}

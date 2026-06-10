@@ -62,7 +62,10 @@ public:
 	void setTTL(int32 ttl);
 	void initiateRekey();
 
-	void handleEncrypted(const QByteArray &data, TimeId date);
+	void handleEncrypted(
+		const QByteArray &data,
+		TimeId date,
+		const EnvelopeFile &file);
 
 	void readHistory();
 
@@ -139,10 +142,13 @@ private:
 		int version = 2;
 	};
 
-	void processEnvelope(
-		const QByteArray &data,
-		TimeId date,
-		bool allowPark);
+	struct ParkedEnvelope {
+		QByteArray data;
+		TimeId date = 0;
+		EnvelopeFile file;
+	};
+
+	void processEnvelope(ParkedEnvelope &&envelope, bool allowPark);
 	[[nodiscard]] auto tryDecrypt(
 		const QByteArray &key,
 		bytes::const_span sealed) const -> std::optional<Decrypted>;
@@ -152,15 +158,27 @@ private:
 	void handleDecrypted(
 		const QByteArray &object,
 		TimeId date,
-		int version);
+		int version,
+		const EnvelopeFile &file);
 	void processInbound(PendingInbound &&message);
 	void drainPendingInbound();
 	void applyInbound(const PendingInbound &message);
+	void applyInboundMessage(
+		const PendingInbound &message,
+		uint64 randomId,
+		int32 ttl,
+		const QString &text,
+		const SecretApi::MTPDecryptedMessageMedia *media);
 	void applyInboundText(
 		const PendingInbound &message,
 		uint64 randomId,
 		int32 ttl,
 		const QString &text);
+	void applyInboundMedia(
+		const PendingInbound &message,
+		uint64 randomId,
+		int32 ttl,
+		const SecretApi::MTPDecryptedMessageMedia &media);
 	void applyInboundAction(
 		const PendingInbound &message,
 		uint64 randomId,
@@ -179,6 +197,16 @@ private:
 		int32 ttl,
 		TimeId date,
 		const QString &text);
+	void addMediaMessage(
+		int64 msgId,
+		uint64 randomId,
+		bool out,
+		bool unread,
+		int32 ttl,
+		TimeId date,
+		const SecretApi::MTPDecryptedMessageMedia &media,
+		const EnvelopeFile &file);
+	HistoryItem *materializeMediaItem(const HistoryRecord &record);
 	void applyTTL(bool out, int32 ttl, TimeId date);
 	void addTtlChangeMessage(
 		int64 msgId,
@@ -207,8 +235,8 @@ private:
 
 	base::flat_map<uint64, int> _sendRetries;
 
-	std::vector<std::pair<QByteArray, TimeId>> _parkedEnvelopes;
-	std::vector<std::pair<QByteArray, TimeId>> _unknownKeyParked;
+	std::vector<ParkedEnvelope> _parkedEnvelopes;
+	std::vector<ParkedEnvelope> _unknownKeyParked;
 
 	base::flat_set<uint64> _seenRandomIds;
 
