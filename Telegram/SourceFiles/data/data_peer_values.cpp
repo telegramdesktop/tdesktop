@@ -215,7 +215,7 @@ inline auto DefaultRestrictionValue(
 		bool forbidInForums) {
 	if (const auto secretChat = peer->asSecretChat()) {
 		using namespace rpl::mappers;
-		if (!(rights & ChatRestriction::SendOther)) {
+		if (!(rights & kSecretChatSendRights)) {
 			return rpl::single(false);
 		}
 		return PeerFlagsValue(

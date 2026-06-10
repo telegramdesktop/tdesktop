@@ -77,6 +77,15 @@ enum class ChatRestriction {
 inline constexpr bool is_flag_type(ChatRestriction) { return true; }
 using ChatRestrictions = base::flags<ChatRestriction>;
 
+inline constexpr auto kSecretChatSendRights = ChatRestrictions()
+	| ChatRestriction::SendOther
+	| ChatRestriction::SendPhotos
+	| ChatRestriction::SendVideos
+	| ChatRestriction::SendFiles
+	| ChatRestriction::SendMusic
+	| ChatRestriction::SendVoiceMessages
+	| ChatRestriction::SendVideoMessages;
+
 struct ChatAdminRightsInfo {
 	ChatAdminRightsInfo() = default;
 	explicit ChatAdminRightsInfo(ChatAdminRights flags) : flags(flags) {
