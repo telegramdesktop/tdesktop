@@ -545,11 +545,16 @@ void Updates::applyChannelTopMessageHint(
 
 void Updates::stateDone(const MTPupdates_State &state) {
 	const auto &d = state.c_updates_state();
+	const auto wasQts = session().secretChats().qts();
 	setState(d.vpts().v, d.vdate().v, d.vqts().v, d.vseq().v);
 
 	_lastUpdateTime = crl::now();
 	_noUpdatesTimer.callOnce(kNoUpdatesTimeout);
 	_ptsWaiter.setRequesting(false);
+
+	if (wasQts >= 0 && wasQts < d.vqts().v) {
+		getDifference();
+	}
 
 	if (_repeatStartPending && !simRestricted()) {
 		repeatStart();

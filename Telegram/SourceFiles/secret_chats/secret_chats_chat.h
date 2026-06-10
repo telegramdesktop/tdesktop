@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "secret_chats/secret_chats_store.h"
+#include "secret_scheme.h"
 
 class History;
 class HistoryItem;
@@ -55,6 +56,8 @@ public:
 
 	void sendText(const TextWithEntities &text);
 
+	void handleEncrypted(const QByteArray &data, TimeId date);
+
 private:
 	[[nodiscard]] Main::Session &session() const;
 	[[nodiscard]] not_null<History*> history() const;
@@ -89,12 +92,48 @@ private:
 	[[nodiscard]] HistoryItem *outboxItem(const OutboxOp &op) const;
 	void wipeOutbox();
 
+	struct InboundMessage {
+		QByteArray object;
+		TimeId date = 0;
+		int32 seq = 0;
+		int32 ack = 0;
+		int version = 2;
+	};
+
+	void processParked();
+	void handleDecrypted(
+		const QByteArray &object,
+		TimeId date,
+		int version);
+	void processInbound(InboundMessage &&message);
+	void applyInbound(const InboundMessage &message);
+	void applyInboundText(
+		const InboundMessage &message,
+		uint64 randomId,
+		const QString &text);
+	void applyInboundAction(
+		const InboundMessage &message,
+		uint64 randomId,
+		const SecretApi::MTPDecryptedMessageAction &action);
+	void ackHisInSeqNo(int32 hisInSeqNo);
+	void requestResend(int32 fromRaw, int32 tillRaw);
+	void serveResend(int32 startWire, int32 endWire);
+	void maybeServeEarlyResend(const InboundMessage &message);
+
 	const not_null<Instance*> _owner;
 	ChatState _state;
 	SecretChatData *_peer = nullptr;
 	mtpRequestId _requestId = 0;
 
 	base::flat_map<uint64, int> _sendRetries;
+
+	std::vector<std::pair<QByteArray, TimeId>> _parkedEnvelopes;
+
+	base::flat_map<int32, InboundMessage> _pendingInbound;
+
+	base::flat_set<uint64> _seenRandomIds;
+
+	int32 _resendRequestedTill = -1;
 
 };
 

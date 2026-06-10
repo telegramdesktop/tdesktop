@@ -23,6 +23,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_scheme.h"
 
 namespace SecretChats {
+
+using NotifyLayerAction = SecretApi::MTPDdecryptedMessageActionNotifyLayer;
+
 namespace {
 
 constexpr auto kWrapperRandomBytes = 15;
@@ -253,6 +256,7 @@ void Chat::becomeReady() {
 		).arg(_state.keyFingerprint));
 
 	sendNotifyLayer();
+	processParked();
 }
 
 void Chat::sendNotifyLayer() {
@@ -425,6 +429,437 @@ void Chat::wipeOutbox() {
 	}
 	_state.outbox.clear();
 	_sendRetries.clear();
+	_parkedEnvelopes.clear();
+	_pendingInbound.clear();
+}
+
+void Chat::handleEncrypted(const QByteArray &data, TimeId date) {
+	if (_state.state == State::Closed) {
+		return;
+	} else if (_state.state != State::Ready) {
+		LOG(("SecretChats Info: parked an early message in chat %1."
+			).arg(_state.rawId));
+		_parkedEnvelopes.push_back({ data, date });
+		return;
+	} else if (data.size() < kEnvelopeSize + 16) {
+		LOG(("SecretChats Error: too short envelope in chat %1."
+			).arg(_state.rawId));
+		return;
+	}
+	auto fingerprint = uint64();
+	memcpy(&fingerprint, data.constData(), 8);
+	if (fingerprint != _state.keyFingerprint) {
+		LOG(("SecretChats Error: unknown key fingerprint in chat %1."
+			).arg(_state.rawId));
+		return;
+	}
+	const auto sealed = bytes::make_span(data).subspan(8);
+	const auto key = bytes::make_span(_state.key);
+
+	const auto v2 = DecryptV2(key, sealed, !_state.out);
+	if (v2) {
+		handleDecrypted(*v2, date, 2);
+		return;
+	}
+
+	const auto triedV1 = (v2.error() == DecryptError::BadMsgKey)
+		&& (_state.mtprotoV2Watermark != 0);
+	if (triedV1) {
+		if (const auto v1 = DecryptV1(key, sealed)) {
+			handleDecrypted(*v1, date, 1);
+			return;
+		}
+	}
+
+	LOG(("SecretChats Error: "
+		"could not decrypt a message in chat %1 (v2 error %2%3)."
+		).arg(
+			_state.rawId
+		).arg(
+			int(v2.error())
+		).arg(triedV1 ? u", v1 tried too"_q : QString()));
+}
+
+void Chat::processParked() {
+	if (_parkedEnvelopes.empty()) {
+		return;
+	}
+	for (const auto &[data, date] : base::take(_parkedEnvelopes)) {
+		handleEncrypted(data, date);
+	}
+}
+
+void Chat::handleDecrypted(
+		const QByteArray &object,
+		TimeId date,
+		int version) {
+	Expects(object.size() % 4 == 0);
+
+	const auto prime = reinterpret_cast<const mtpPrime*>(
+		object.constData());
+	const auto end = prime + object.size() / sizeof(mtpPrime);
+
+	if (object.size() >= 4
+		&& *prime == SecretApi::mtpc_decryptedMessageService8) {
+		auto from = prime;
+		auto bare = SecretApi::MTPDecryptedMessage();
+		if (bare.read(
+			from,
+			end,
+			SecretApi::mtpc_decryptedMessageService8)) {
+			const auto &fields
+				= bare.c_decryptedMessageService8();
+			fields.vaction().match(
+				[&](
+					const NotifyLayerAction
+						&
+					data) {
+				processInbound({
+					.object = object,
+					.date = date,
+					.seq = -1,
+					.version = version,
+				});
+			},
+				[&](const auto &) {
+				LOG(
+					("SecretChats Error: "
+					"unexpected bare service action in "
+					"chat %1."
+					).arg(_state.rawId));
+			});
+			return;
+		}
+	}
+
+	auto from = prime;
+	auto wrapper = SecretApi::MTPDecryptedMessageLayer();
+	if (!wrapper.read(from, end)) {
+		LOG(
+			("SecretChats Error: could not parse a message in "
+				"chat %1."
+			).arg(_state.rawId));
+		sendNotifyLayer();
+		return;
+	}
+	const auto &fields = wrapper.c_decryptedMessageLayer();
+	const auto randomBytes = fields.vrandom_bytes().v.size();
+	const auto layer = fields.vlayer().v;
+	if (randomBytes < 15 || randomBytes > 255) {
+		LOG(("SecretChats Error: bad random_bytes size %1 in chat %2."
+			).arg(
+				randomBytes
+			).arg(_state.rawId));
+		return;
+	} else if (layer < 17) {
+		LOG(("SecretChats Error: bad layer %1 in chat %2."
+			).arg(
+				layer
+			).arg(_state.rawId));
+		return;
+	}
+
+	const auto inSeqNo = fields.vin_seq_no().v;
+	const auto outSeqNo = fields.vout_seq_no().v;
+	if ((inSeqNo % 2) != (1 - xIn()) || (outSeqNo % 2) != xIn()) {
+		failAndDiscard(u"Bad seq_no parity."_q);
+		return;
+	} else if (inSeqNo < 0 || outSeqNo < 0) {
+		failAndDiscard(u"Negative seq_no."_q);
+		return;
+	}
+	const auto inRaw = inSeqNo / 2;
+	const auto outRaw = outSeqNo / 2;
+	if (outRaw < _state.inSeqNo) {
+		DEBUG_LOG(("SecretChats Info: dropping old seq %1 in chat %2."
+			).arg(
+				outRaw
+			).arg(_state.rawId));
+		return;
+	} else if (inRaw < _state.hisInSeqNo) {
+		failAndDiscard(u"in_seq_no is not monotonic."_q);
+		return;
+	} else if (inRaw > _state.outSeqNo) {
+		failAndDiscard(u"in_seq_no is bigger than my out count."_q);
+		return;
+	} else if (version == 1
+		&& _state.mtprotoV2Watermark >= 0
+		&& outRaw >= _state.mtprotoV2Watermark) {
+		LOG(
+			("SecretChats Error: 1.0 above the 2.0 watermark in "
+				"chat %1."
+			).arg(_state.rawId));
+		return;
+	}
+
+	if (layer > _state.hisLayer) {
+		_state.hisLayer = layer;
+		syncPeer();
+	}
+
+	auto serialized = mtpBuffer();
+	fields.vmessage().write(serialized);
+	auto message = InboundMessage{
+		.object = QByteArray(
+			reinterpret_cast<const char*>(serialized.constData()),
+			serialized.size() * sizeof(mtpPrime)),
+		.date = date,
+		.seq = outRaw,
+		.ack = inRaw,
+		.version = version,
+	};
+	if (outRaw > _state.inSeqNo) {
+		LOG(("SecretChats Info: gap %1..%2 in chat %3, queued."
+			).arg(
+				_state.inSeqNo
+			).arg(
+				outRaw
+			).arg(_state.rawId));
+		maybeServeEarlyResend(message);
+		const auto requestTill = outRaw - 1;
+		if (requestTill > _resendRequestedTill) {
+			requestResend(
+				std::max(
+					_state.inSeqNo,
+					_resendRequestedTill + 1),
+				requestTill);
+			_resendRequestedTill = requestTill;
+		}
+		_pendingInbound[outRaw] = std::move(message);
+		return;
+	}
+	processInbound(std::move(message));
+	while (!_pendingInbound.empty()
+		&& _pendingInbound.begin()->first == _state.inSeqNo) {
+		auto next = std::move(_pendingInbound.begin()->second);
+		_pendingInbound.erase(_pendingInbound.begin());
+		processInbound(std::move(next));
+	}
+}
+
+void Chat::processInbound(InboundMessage &&message) {
+	if (message.seq >= 0) {
+		Assert(message.seq == _state.inSeqNo);
+		++_state.inSeqNo;
+		if (message.version == 2 && _state.mtprotoV2Watermark < 0) {
+			_state.mtprotoV2Watermark = message.seq;
+		}
+
+		if (message.ack < _state.hisInSeqNo) {
+			failAndDiscard(
+				u"in_seq_no decreased along the stream."_q);
+			return;
+		}
+		ackHisInSeqNo(message.ack);
+	}
+
+	applyInbound(message);
+	persist();
+}
+
+void Chat::applyInbound(const InboundMessage &message) {
+	const auto prime = reinterpret_cast<const mtpPrime*>(
+		message.object.constData());
+	auto from = prime;
+	const auto end = prime + message.object.size() / sizeof(mtpPrime);
+	auto parsed = SecretApi::MTPDecryptedMessage();
+	if (!parsed.read(from, end)) {
+		LOG(("SecretChats Error: could not parse content in chat %1."
+			).arg(_state.rawId));
+		return;
+	}
+	parsed.match([&](const SecretApi::MTPDdecryptedMessage &data) {
+		applyInboundText(
+			message,
+			data.vrandom_id().v,
+			qs(
+			data.vmessage()));
+	}, [&](const SecretApi::MTPDdecryptedMessage46 &data) {
+		applyInboundText(
+			message,
+			data.vrandom_id().v,
+			qs(
+			data.vmessage()));
+	}, [&](const SecretApi::MTPDdecryptedMessage23 &data) {
+		applyInboundText(
+			message,
+			data.vrandom_id().v,
+			qs(
+			data.vmessage()));
+	}, [&](const SecretApi::MTPDdecryptedMessage8 &data) {
+		applyInboundText(
+			message,
+			data.vrandom_id().v,
+			qs(
+			data.vmessage()));
+	}, [&](const SecretApi::MTPDdecryptedMessageService &data) {
+		applyInboundAction(
+			message,
+			data.vrandom_id().v,
+			data.vaction());
+	}, [&](const SecretApi::MTPDdecryptedMessageService8 &data) {
+		applyInboundAction(
+			message,
+			data.vrandom_id().v,
+			data.vaction());
+	});
+}
+
+void Chat::applyInboundText(
+		const InboundMessage &message,
+		uint64 randomId,
+		const QString &text) {
+	if (text.isEmpty()) {
+		return;
+	} else if (!_seenRandomIds.emplace(randomId).second) {
+		LOG(("SecretChats Info: duplicate random_id in chat %1."
+			).arg(_state.rawId));
+		return;
+	}
+	const auto msgId = ++_state.lastMsgId;
+	history()->addNewLocalMessage(
+		{
+			.id = MsgId(msgId),
+			.flags = MessageFlag::ClientSideUnread,
+			.from = user()->id,
+			.date = message.date,
+		},
+		TextWithEntities{ text },
+		MTP_messageMediaEmpty());
+}
+
+void Chat::applyInboundAction(
+		const InboundMessage &message,
+		uint64 randomId,
+		const SecretApi::MTPDecryptedMessageAction &action) {
+	if (!_seenRandomIds.emplace(randomId).second) {
+		LOG(("SecretChats Info: duplicate random_id in chat %1."
+			).arg(_state.rawId));
+		return;
+	}
+	action.match(
+		[&](
+			const NotifyLayerAction
+				&data) {
+		if (data.vlayer().v > _state.hisLayer) {
+			_state.hisLayer = data.vlayer().v;
+			syncPeer();
+		}
+	},
+		[&](const SecretApi::MTPDdecryptedMessageActionResend &data) {
+		serveResend(data.vstart_seq_no().v, data.vend_seq_no().v);
+	},
+		[&](const SecretApi::MTPDdecryptedMessageActionNoop &) {
+	},
+		[&](const auto &data) {
+		LOG(("SecretChats Info: unhandled action %1 in chat %2."
+			).arg(
+				int(action.type())
+			).arg(_state.rawId));
+	});
+}
+
+void Chat::requestResend(int32 fromRaw, int32 tillRaw) {
+	Expects(fromRaw <= tillRaw);
+
+	LOG(("SecretChats Info: requesting resend %1..%2 in chat %3."
+		).arg(
+			fromRaw
+		).arg(
+			tillRaw
+		).arg(_state.rawId));
+	const auto randomId = allocateRandomId();
+	const auto message = SecretApi::MTP_decryptedMessageService(
+		MTP_long(randomId),
+		SecretApi::MTP_decryptedMessageActionResend(
+			MTP_int(2 * fromRaw + xIn()),
+			MTP_int(2 * tillRaw + xIn())));
+	const auto seq = _state.outSeqNo;
+	auto wrapper = BuildWrapper(_state, xIn(), message);
+	enqueueAndSend({
+		.seq = seq,
+		.randomId = randomId,
+		.service = true,
+		.wrapper = std::move(wrapper),
+	});
+}
+
+void Chat::serveResend(int32 startWire, int32 endWire) {
+	const auto parity = 1 - xIn();
+	if ((startWire % 2) != parity
+		|| (endWire % 2) != parity
+		|| startWire > endWire
+		|| startWire < 0) {
+		failAndDiscard(u"Bad resend request bounds."_q);
+		return;
+	}
+	const auto fromRaw = startWire / 2;
+	const auto tillRaw = endWire / 2;
+	if (tillRaw - fromRaw >= 1000) {
+		failAndDiscard(u"Too large resend request."_q);
+		return;
+	}
+	LOG(("SecretChats Info: serving resend %1..%2 in chat %3."
+		).arg(
+			fromRaw
+		).arg(
+			tillRaw
+		).arg(_state.rawId));
+	for (auto seq = fromRaw; seq <= tillRaw; ++seq) {
+		const auto i = ranges::find(
+			_state.outbox,
+			seq,
+			&OutboxOp::seq);
+		if (i == end(_state.outbox)) {
+			failAndDiscard(u"Cannot serve a resend request."_q);
+			return;
+		}
+		sendOp(*i);
+	}
+}
+
+void Chat::maybeServeEarlyResend(const InboundMessage &message) {
+	const auto prime = reinterpret_cast<const mtpPrime*>(
+		message.object.constData());
+	auto from = prime;
+	const auto end = prime + message.object.size() / sizeof(mtpPrime);
+	auto parsed = SecretApi::MTPDecryptedMessage();
+	if (!parsed.read(from, end)) {
+		return;
+	}
+	parsed.match(
+		[&](const SecretApi::MTPDdecryptedMessageService &data) {
+		data.vaction().match([&](
+				const SecretApi::
+					MTPDdecryptedMessageActionResend
+					&) {
+			applyInboundAction(
+				message,
+				data.vrandom_id().v,
+				data.vaction());
+		}, [](const auto &) {
+		});
+	},
+		[](const auto &) {
+	});
+}
+
+void Chat::ackHisInSeqNo(int32 hisInSeqNo) {
+	if (hisInSeqNo <= _state.hisInSeqNo) {
+		return;
+	}
+	_state.hisInSeqNo = hisInSeqNo;
+
+	for (auto i = begin(_state.outbox); i != end(_state.outbox);) {
+		if (i->sent && i->seq < hisInSeqNo) {
+			bytes::set_with_const(
+				bytes::make_detached_span(i->wrapper),
+				gsl::byte());
+			i = _state.outbox.erase(i);
+		} else {
+			++i;
+		}
+	}
 }
 
 void Chat::applyDiscarded(const MTPDencryptedChatDiscarded &data) {

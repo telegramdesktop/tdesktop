@@ -359,8 +359,18 @@ void Instance::processMessage(const MTPEncryptedMessage &message) {
 	const auto chatId = message.match([](const auto &data) {
 		return data.vchat_id().v;
 	});
-	DEBUG_LOG(("SecretChats Info: dropping encrypted message in chat %1."
-		).arg(chatId));
+	const auto chat = chatByRawId(chatId);
+	if (!chat) {
+		LOG(("SecretChats Info: message for unknown chat %1, "
+			"dropping."
+			).arg(chatId));
+		return;
+	}
+	message.match([&](const MTPDencryptedMessage &data) {
+		chat->handleEncrypted(qba(data.vbytes()), data.vdate().v);
+	}, [&](const MTPDencryptedMessageService &data) {
+		chat->handleEncrypted(qba(data.vbytes()), data.vdate().v);
+	});
 }
 
 void Instance::advanceQts(int32 qts) {
