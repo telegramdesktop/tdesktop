@@ -1105,6 +1105,18 @@ void Chat::restoreHistory() {
 	if (_history.empty()) {
 		return;
 	}
+	const auto dropped = ranges::remove_if(
+		_history,
+		[](const HistoryRecord &record) {
+			return record.out
+				&& !record.ttlChange
+				&& !record.mediaTl.isEmpty()
+				&& !record.file.valid();
+		});
+	if (dropped != end(_history)) {
+		_history.erase(dropped, end(_history));
+		persistHistory();
+	}
 	const auto history = this->history();
 	auto unread = 0;
 	for (const auto &record : _history) {
