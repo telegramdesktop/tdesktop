@@ -1015,7 +1015,9 @@ EmptyPainter::EmptyPainter(not_null<History*> history)
 : _history(history)
 , _header(st::msgMinWidth)
 , _text(st::msgMinWidth) {
-	if (NeedAboutGroup(_history)) {
+	if (_history->peer->isSecretChat()) {
+		fillAboutSecretChat();
+	} else if (NeedAboutGroup(_history)) {
 		fillAboutGroup();
 	}
 }
@@ -1048,6 +1050,20 @@ void EmptyPainter::fillAboutGroup() {
 	};
 	SetText(_header, tr::lng_group_about_header(tr::now));
 	SetText(_text, tr::lng_group_about_text(tr::now));
+	for (const auto &text : phrases) {
+		_phrases.emplace_back(st::msgMinWidth);
+		SetText(_phrases.back(), text);
+	}
+}
+
+void EmptyPainter::fillAboutSecretChat() {
+	const auto phrases = {
+		tr::lng_secret_chat_about1(tr::now),
+		tr::lng_secret_chat_about2(tr::now),
+		tr::lng_secret_chat_about3(tr::now),
+		tr::lng_secret_chat_about4(tr::now),
+	};
+	SetText(_header, tr::lng_secret_chat_about_header(tr::now));
 	for (const auto &text : phrases) {
 		_phrases.emplace_back(st::msgMinWidth);
 		SetText(_phrases.back(), text);
