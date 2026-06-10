@@ -1382,7 +1382,10 @@ void ApiWrap::requestWallPaper(
 }
 
 void ApiWrap::requestFullPeer(not_null<PeerData*> peer) {
-	if (_fullPeerRequests.contains(peer)) {
+	if (const auto user = peer->secretChatUser()) {
+		requestFullPeer(user);
+		return;
+	} else if (_fullPeerRequests.contains(peer)) {
 		return;
 	} else if (!peer->isUser() && !peer->barSettings().has_value()) {
 		requestPeerSettings(peer);
@@ -5183,6 +5186,11 @@ void ApiWrap::sendMessage(
 		bool commandOnly) {
 	const auto history = message.action.history;
 	const auto peer = history->peer;
+	if (peer->isSecretChat()) {
+		LOG(("SecretChats Error: sendMessage reached a secret "
+			"chat."));
+		return;
+	}
 	const auto &textWithTags = message.textWithTags;
 	const auto finish = std::make_shared<Fn<void(bool)>>(std::move(finished));
 	const auto report = [=](bool sent) {

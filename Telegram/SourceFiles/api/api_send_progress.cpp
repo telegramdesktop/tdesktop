@@ -66,6 +66,7 @@ void SendProgressManager::update(
 		int progress) {
 	const auto peer = history->peer;
 	if (peer->isSelf()
+		|| peer->isSecretChat()
 		|| (peer->isChannel()
 			&& !peer->isMegagroup()
 			&& type != SendProgressType::Speaking)) {

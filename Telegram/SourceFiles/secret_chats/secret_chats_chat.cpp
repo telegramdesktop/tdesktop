@@ -33,6 +33,7 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 	_peer = data->secretChat(_state.id());
 	_peer->setUser(user);
 	syncPeer();
+	materializeHistory();
 }
 
 Chat::~Chat() {
@@ -307,6 +308,15 @@ void Chat::syncPeer() {
 	if (const auto history = session().data().historyLoaded(_peer)) {
 		history->updateChatListEntry();
 	}
+}
+
+void Chat::materializeHistory() {
+	const auto history = session().data().history(_peer->id);
+	history->setupLocalOnlyEntry();
+	if (_state.date > 0 && !history->chatListTimeId()) {
+		history->setChatListTimeId(_state.date);
+	}
+	history->updateChatListExistence();
 }
 
 } // namespace SecretChats

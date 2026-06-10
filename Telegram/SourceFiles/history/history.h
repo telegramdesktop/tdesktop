@@ -484,6 +484,7 @@ public:
 	void updateCommunityRegistration();
 	void communityChatsListDateChanged(TimeId wasDate);
 	[[nodiscard]] bool isLinkedCommunityMember() const;
+	void setupLocalOnlyEntry();
 
 	// Interface for Data::Histories.
 	void setInboxReadTill(MsgId upTo);

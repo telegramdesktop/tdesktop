@@ -61,6 +61,7 @@ private:
 	void clearHandshake();
 	void persist();
 	void syncPeer();
+	void materializeHistory();
 
 	const not_null<Instance*> _owner;
 	ChatState _state;

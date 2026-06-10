@@ -2598,6 +2598,15 @@ void History::clearFolder() {
 	setFolderPointer(nullptr);
 }
 
+void History::setupLocalOnlyEntry() {
+	clearFolder();
+	setLastServerMessage(nullptr);
+	if (!unreadCountKnown()) {
+		setUnreadCount(0);
+	}
+	_loadedAtBottom = true;
+}
+
 void History::setFolderPointer(Data::Folder *folder) {
 	if (_folder == folder) {
 		return;
@@ -3562,6 +3571,8 @@ bool History::shouldBeInChatList() const {
 		; broadcast && broadcast->inNews()) {
 		return false;
 	} else if (isPinnedDialog(FilterId())) {
+		return true;
+	} else if (peer->isSecretChat()) {
 		return true;
 	} else if (const auto channel = peer->asChannel()) {
 		if (!channel->amIn()) {
