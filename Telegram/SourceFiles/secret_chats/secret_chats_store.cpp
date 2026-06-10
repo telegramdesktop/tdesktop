@@ -145,7 +145,13 @@ QByteArray SerializeState(const ChatState &state) {
 				<< ((op.service ? qint32(OpFlag::Service) : 0)
 					| (op.sent ? qint32(
 						OpFlag::Sent) : 0))
-				<< op.wrapper;
+				<< op.wrapper
+				<< qint32(op.file.kind)
+				<< quint64(op.file.id)
+				<< quint64(op.file.accessHash)
+				<< qint32(op.file.parts)
+				<< qint32(op.file.fingerprint)
+				<< qint32(op.file.big ? 1 : 0);
 		}
 		stream
 			<< qint32(state.resendRequestedTill)
@@ -262,6 +268,24 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 				>> msgId
 				>> opFlags
 				>> wrapper;
+			auto file = OutboxFile();
+			if (version >= 5) {
+				auto kind = qint32();
+				auto big = qint32();
+				stream
+					>> kind
+					>> file.id
+					>> file.accessHash
+					>> file.parts
+					>> file.fingerprint
+					>> big;
+				file.kind = (kind >= 0
+					&& kind <= qint32(
+					OutboxFileKind::Remote))
+					? OutboxFileKind(kind)
+					: OutboxFileKind::None;
+				file.big = (big != 0);
+			}
 			outbox.push_back({
 				.seq = seq,
 				.randomId = randomId,
@@ -270,6 +294,7 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 					OpFlag::Service)) != 0,
 				.sent = (opFlags & qint32(OpFlag::Sent)) != 0,
 				.wrapper = wrapper,
+				.file = file,
 			});
 		}
 	}

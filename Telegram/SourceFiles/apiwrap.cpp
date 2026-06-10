@@ -4843,6 +4843,10 @@ void ApiWrap::sendUploadedPhoto(
 		FullMsgId localId,
 		Api::RemoteFileInfo info,
 		Api::SendOptions options) {
+	if (peerIsSecretChat(localId.peer)) {
+		_session->secretChats().sendUploadedFile(localId, info);
+		return;
+	}
 	if (const auto item = _session->data().message(localId)) {
 		const auto media = Api::PrepareUploadedPhoto(item, std::move(info));
 		if (const auto groupId = item->groupId()) {
@@ -4857,6 +4861,10 @@ void ApiWrap::sendUploadedDocument(
 		FullMsgId localId,
 		Api::RemoteFileInfo info,
 		Api::SendOptions options) {
+	if (peerIsSecretChat(localId.peer)) {
+		_session->secretChats().sendUploadedFile(localId, info);
+		return;
+	}
 	if (const auto item = _session->data().message(localId)) {
 		if (!item->media() || !item->media()->document()) {
 			return;

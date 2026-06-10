@@ -37,6 +37,21 @@ struct EnvelopeFile {
 	}
 };
 
+enum class OutboxFileKind : qint32 {
+	None = 0,
+	Uploaded = 1,
+	Remote = 2,
+};
+
+struct OutboxFile {
+	OutboxFileKind kind = OutboxFileKind::None;
+	uint64 id = 0;
+	uint64 accessHash = 0;
+	int32 parts = 0;
+	int32 fingerprint = 0;
+	bool big = false;
+};
+
 struct OutboxOp {
 	int32 seq = 0;
 	uint64 randomId = 0;
@@ -44,6 +59,7 @@ struct OutboxOp {
 	bool service = false;
 	bool sent = false;
 	QByteArray wrapper;
+	OutboxFile file;
 };
 
 struct PendingInbound {

@@ -8,6 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/bytes.h"
+#include "secret_chats/secret_chats_chat_media.h"
+#include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_store.h"
 #include "secret_scheme.h"
 
@@ -16,6 +18,10 @@ class HistoryItem;
 class UserData;
 class SecretChatData;
 struct TextWithEntities;
+
+namespace Api {
+struct RemoteFileInfo;
+} // namespace Api
 
 namespace Main {
 class Session;
@@ -57,6 +63,13 @@ public:
 	void discard(bool deleteHistory);
 
 	void sendText(const TextWithEntities &text);
+	[[nodiscard]] FullMsgId sendFile(
+		uint64 fileId,
+		const FileSecret &secret,
+		const SecretApi::MTPDecryptedMessageMedia &media,
+		const TextWithEntities &caption,
+		const MTPMessageMedia &previewMedia);
+	void sendUploadedFile(int64 msgId, const Api::RemoteFileInfo &info);
 	void deleteMessages(const std::vector<int64> &msgIds);
 	void flushHistory(bool revoke);
 	void setTTL(int32 ttl);
@@ -132,10 +145,19 @@ private:
 	void sendOp(const OutboxOp &op);
 	void resendUnsent();
 	void applySent(uint64 randomId, TimeId date);
+	void applySentFile(
+		uint64 randomId,
+		TimeId date,
+		const MTPEncryptedFile &file);
 	void failSent(uint64 randomId, const MTP::Error &error);
 	[[nodiscard]] OutboxOp *opByRandomId(uint64 randomId);
 	[[nodiscard]] HistoryItem *outboxItem(const OutboxOp &op) const;
 	void wipeOutbox();
+
+	void enqueueUploadedFile(
+		int64 msgId,
+		const PendingUpload &pending,
+		const Api::RemoteFileInfo &info);
 
 	struct Decrypted {
 		QByteArray object;
@@ -243,6 +265,8 @@ private:
 	base::flat_map<uint64, int64> _randomIdToMsgId;
 
 	std::vector<HistoryRecord> _history;
+
+	base::flat_map<int64, PendingUpload> _pendingUploads;
 
 	TimeId _readTillDate = 0;
 

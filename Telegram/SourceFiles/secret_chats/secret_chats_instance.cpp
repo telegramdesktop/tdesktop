@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "secret_chats/secret_chats_instance.h"
 
+#include "api/api_common.h"
 #include "api/api_updates.h"
 #include "apiwrap.h"
 #include "base/random.h"
@@ -18,9 +19,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/mtproto_dh_utils.h"
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_encryption.h"
+#include "secret_chats/secret_chats_media.h"
 #include "secret_chats/secret_chats_store.h"
 #include "secret_scheme.h"
+#include "storage/file_upload.h"
+#include "storage/localimageloader.h"
 #include "storage/storage_account.h"
+#include "ui/text/text_utilities.h"
 
 namespace SecretChats {
 namespace {
@@ -29,6 +34,7 @@ constexpr auto kQtsGapWait = crl::time(700);
 constexpr auto kReceivedQueueDelay = crl::time(1000);
 
 constexpr auto kAssumedPeerLayer = 73;
+constexpr auto kEncryptedBigFileThreshold = int64(10) * 1024 * 1024;
 
 } // namespace
 
@@ -174,6 +180,92 @@ void Instance::sendText(
 		return;
 	}
 	chat->sendText(text);
+}
+
+void Instance::sendFile(
+		not_null<SecretChatData*> peer,
+		std::shared_ptr<FilePrepareResult> file) {
+	const auto chat = chatByRawId(peer->rawId());
+	if (!chat || chat->state().state != State::Ready) {
+		LOG(("SecretChats Error: sendFile into a not-ready chat %1."
+			).arg(peer->rawId()));
+		return;
+	}
+	auto plain = file->content;
+	if (plain.isEmpty() && !file->filepath.isEmpty()) {
+		auto disk = QFile(file->filepath);
+		if (disk.open(QIODevice::ReadOnly)) {
+			plain = disk.readAll();
+		}
+	}
+	if (plain.isEmpty()) {
+		LOG(("SecretChats Error: empty file for chat "
+			"%1.").arg(peer->rawId()));
+		return;
+	}
+	const auto secret = GenerateFileSecret(plain.size());
+	auto caption = TextWithEntities{
+		file->caption.text,
+		TextUtilities::ConvertTextTagsToEntities(file->caption.tags),
+	};
+	const auto media = BuildOutgoingMedia(*file, secret, caption.text);
+	if (!media) {
+		LOG(("SecretChats Error: could not build media for chat %1."
+			).arg(peer->rawId()));
+		return;
+	}
+	if (file->type == SendMediaType::Photo
+		&& !file->photoThumbs.empty()) {
+		_session->data().processPhoto(file->photo, file->photoThumbs);
+	}
+	const auto previewMedia = MTPMessageMedia([&] {
+		if (file->type == SendMediaType::Photo) {
+			using Flag = MTPDmessageMediaPhoto::Flag;
+			return MTP_messageMediaPhoto(
+				MTP_flags(Flag::f_photo),
+				file->photo,
+				MTPint(),
+				MTPDocument());
+		}
+		using Flag = MTPDmessageMediaDocument::Flag;
+		return MTP_messageMediaDocument(
+			MTP_flags(Flag::f_document),
+			file->document,
+			MTPVector<MTPDocument>(),
+			MTPPhoto(),
+			MTPint(),
+			MTPint());
+	}());
+
+	auto encrypted = EncryptFile(secret, bytes::make_span(plain));
+	bytes::set_with_const(bytes::make_detached_span(plain), gsl::byte());
+	file->filepath = QString();
+	file->filesize = encrypted.size();
+	file->bigFileThresholdOverride = kEncryptedBigFileThreshold;
+	if (file->type == SendMediaType::Photo) {
+		file->setFileData(encrypted);
+	} else {
+		file->content = encrypted;
+	}
+
+	const auto itemId = chat->sendFile(
+		file->id,
+		secret,
+		*media,
+		caption,
+		previewMedia);
+	_session->uploader().upload(itemId, file);
+}
+
+void Instance::sendUploadedFile(
+		FullMsgId localId,
+		const Api::RemoteFileInfo &info) {
+	const auto rawId = rawIdFromSecretChatId(
+		peerToSecretChat(
+		localId.peer));
+	if (const auto chat = chatByRawId(rawId)) {
+		chat->sendUploadedFile(localId.msg.bare, info);
+	}
 }
 
 void Instance::handleUpdate(const MTPDupdateEncryption &data) {

@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_histories.h"
 #include "data/data_media_types.h"
 #include "data/data_photo.h"
+#include "data/data_secret_chat.h"
 #include "data/data_session.h"
 #include "data/data_user.h" // UserData::name
 #include "history/history.h"
@@ -34,6 +35,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "mainwidget.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "storage/file_upload.h"
 #include "storage/localimageloader.h"
 #include "ui/chat/attach/attach_prepare.h"
@@ -1405,6 +1407,12 @@ void AddConfirmedLocalPlaceholder(const ConfirmedLocalFile &local) {
 void SendConfirmedFile(
 		not_null<Main::Session*> session,
 		const std::shared_ptr<FilePrepareResult> &file) {
+	if (const auto peer = session->data().peerLoaded(file->to.peer)) {
+		if (const auto secret = peer->asSecretChat()) {
+			session->secretChats().sendFile(secret, file);
+			return;
+		}
+	}
 	const auto welcomeTemplate = file->to.options.welcomeTemplate;
 	if (welcomeTemplate && file->to.replaceMediaOf) {
 		return;

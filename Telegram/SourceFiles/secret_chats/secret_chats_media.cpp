@@ -13,13 +13,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_store.h"
+#include "storage/localimageloader.h"
 #include "ui/image/image_location.h"
+
+#include <QtCore/QBuffer>
 
 namespace SecretChats {
 namespace {
 
 constexpr auto kMaxInlineThumbSize = 128 * 1024;
 constexpr auto kMaxDimension = 10'000;
+constexpr auto kThumbSide = 90;
+constexpr auto kThumbQuality = 55;
 
 [[nodiscard]] MTPDocumentAttribute ConvertVideo(
 		int32 duration,
@@ -278,13 +283,8 @@ struct FileFields {
 	return MaterializedMedia{ .document = document };
 }
 
-} // namespace
-
-std::optional<MaterializedMedia> MaterializeMedia(
-		not_null<Main::Session*> session,
-		const EnvelopeFile &file,
-		const SecretApi::MTPDecryptedMessageMedia &media,
-		TimeId date) {
+[[nodiscard]] std::optional<FileFields> ReadFileFields(
+		const SecretApi::MTPDecryptedMessageMedia &media) {
 	auto fields = FileFields();
 	auto unsupported = false;
 	media.match([&](
@@ -422,7 +422,18 @@ std::optional<MaterializedMedia> MaterializeMedia(
 				QByteArray()) },
 		};
 	}, [&](const auto &) { unsupported = true; });
-	if (unsupported) {
+	return unsupported ? std::nullopt : std::make_optional(fields);
+}
+
+} // namespace
+
+std::optional<MaterializedMedia> MaterializeMedia(
+		not_null<Main::Session*> session,
+		const EnvelopeFile &file,
+		const SecretApi::MTPDecryptedMessageMedia &media,
+		TimeId date) {
+	const auto fields = ReadFileFields(media);
+	if (!fields) {
 		const auto external = (media.type()
 			== SecretApi::
 				mtpc_decryptedMessageMediaExternalDocument);
@@ -433,7 +444,174 @@ std::optional<MaterializedMedia> MaterializeMedia(
 			session,
 			media.c_decryptedMessageMediaExternalDocument());
 	}
-	return MaterializeFile(session, file, fields, date);
+	return MaterializeFile(session, file, *fields, date);
+}
+
+namespace {
+
+struct InlineThumb {
+	QByteArray bytes;
+	int32 w = 0;
+	int32 h = 0;
+};
+
+[[nodiscard]] InlineThumb MakeInlineThumb(QImage image) {
+	if (image.isNull()) {
+		return {};
+	}
+	if (image.width() > kThumbSide || image.height() > kThumbSide) {
+		image = image.scaled(
+			kThumbSide,
+			kThumbSide,
+			Qt::KeepAspectRatio,
+			Qt::SmoothTransformation);
+	}
+	auto bytes = QByteArray();
+	auto buffer = QBuffer(&bytes);
+	buffer.open(QIODevice::WriteOnly);
+	if (!image.save(&buffer, "JPG", kThumbQuality)) {
+		return {};
+	}
+	return { bytes, image.width(), image.height() };
+}
+
+[[nodiscard]] InlineThumb OutgoingThumb(const FilePrepareResult &prepared) {
+	if (!prepared.thumb.isNull()) {
+		return MakeInlineThumb(prepared.thumb);
+	}
+	const auto i = prepared.photoThumbs.find('y');
+	const auto j = prepared.photoThumbs.find('m');
+	const auto chosen = (i != end(prepared.photoThumbs))
+		? i
+		: (j != end(prepared.photoThumbs))
+		? j
+		: end(prepared.photoThumbs);
+	return (chosen != end(prepared.photoThumbs))
+		? MakeInlineThumb(chosen->second.image)
+		: InlineThumb();
+}
+
+[[nodiscard]] auto ConvertAttributesToSecret(
+	const QVector<MTPDocumentAttribute> &list)
+-> QVector<SecretApi::MTPDocumentAttribute> {
+	auto result = QVector<SecretApi::MTPDocumentAttribute>();
+	result.reserve(list.size());
+	for (const auto &attribute : list) {
+		attribute.match([&](
+			const MTPDdocumentAttributeImageSize &data) {
+			result.push_back(
+				SecretApi::MTP_documentAttributeImageSize(
+					MTP_int(data.vw().v),
+					MTP_int(data.vh().v)));
+		}, [&](const MTPDdocumentAttributeAnimated &) {
+			result.push_back(
+				SecretApi::MTP_documentAttributeAnimated());
+		}, [&](const MTPDdocumentAttributeSticker &data) {
+			result.push_back(
+				SecretApi::MTP_documentAttributeSticker(
+				MTP_string(qs(data.valt())),
+				SecretApi::MTP_inputStickerSetEmpty()));
+		}, [&](const MTPDdocumentAttributeVideo &data) {
+			using Flag
+				= SecretApi::MTPDdocumentAttributeVideo::Flag;
+			result.push_back(
+				SecretApi::MTP_documentAttributeVideo(
+					MTP_flags(data.is_round_message()
+						? Flag::f_round_message
+						: Flag(0)),
+					MTP_int(int(data.vduration().v)),
+					MTP_int(data.vw().v),
+					MTP_int(data.vh().v)));
+		}, [&](const MTPDdocumentAttributeAudio &data) {
+			using Flag
+				= SecretApi::MTPDdocumentAttributeAudio::Flag;
+			const auto flags
+				= (data.is_voice() ? Flag::f_voice : Flag(
+				0))
+				| (data.vtitle() ? Flag::f_title : Flag(0))
+				| (data.vperformer()
+					? Flag::f_performer
+					: Flag(
+					0))
+				| (data.vwaveform() ? Flag::f_waveform : Flag(
+					0));
+			result.push_back(
+				SecretApi::MTP_documentAttributeAudio(
+				MTP_flags(flags),
+				MTP_int(data.vduration().v),
+				MTP_string(
+					qs(
+					data.vtitle().value_or_empty())),
+				MTP_string(
+					qs(
+					data.vperformer().value_or_empty())),
+				MTP_bytes(
+					data.vwaveform().value_or_empty())));
+		}, [&](const MTPDdocumentAttributeFilename &data) {
+			result.push_back(
+				SecretApi::MTP_documentAttributeFilename(
+					MTP_string(qs(data.vfile_name()))));
+		}, [&](const auto &) {
+		});
+	}
+	return result;
+}
+
+} // namespace
+
+std::optional<SecretApi::MTPDecryptedMessageMedia> BuildOutgoingMedia(
+		const FilePrepareResult &prepared,
+		const FileSecret &secret,
+		const QString &caption) {
+	Expects(secret.valid());
+
+	const auto thumb = OutgoingThumb(prepared);
+	if (prepared.type == SendMediaType::Photo) {
+		auto width = 0;
+		auto height = 0;
+		prepared.photo.match(
+			[&](const MTPDphoto &data) {
+			for (const auto &size : data.vsizes().v) {
+				size.match([&](const MTPDphotoSize &data) {
+					if (data.vw().v
+						* data.vh().v
+						>= width
+						* height) {
+						width = data.vw().v;
+						height = data.vh().v;
+					}
+				}, [](const auto &) {
+				});
+			}
+		},
+			[](const auto &) {
+		});
+		return SecretApi::MTP_decryptedMessageMediaPhoto(
+			MTP_bytes(thumb.bytes),
+			MTP_int(thumb.w),
+			MTP_int(thumb.h),
+			MTP_int(width),
+			MTP_int(height),
+			MTP_int(int(secret.size)),
+			MTP_bytes(secret.key),
+			MTP_bytes(secret.iv),
+			MTP_string(caption));
+	}
+	auto attributes = QVector<SecretApi::MTPDocumentAttribute>();
+	prepared.document.match([&](const MTPDdocument &data) {
+		attributes = ConvertAttributesToSecret(data.vattributes().v);
+	}, [](const auto &) {
+	});
+	return SecretApi::MTP_decryptedMessageMediaDocument(
+		MTP_bytes(thumb.bytes),
+		MTP_int(thumb.w),
+		MTP_int(thumb.h),
+		MTP_string(prepared.filemime),
+		MTP_long(secret.size),
+		MTP_bytes(secret.key),
+		MTP_bytes(secret.iv),
+		MTP_vector<SecretApi::MTPDocumentAttribute>(attributes),
+		MTP_string(caption));
 }
 
 QByteArray SerializeMedia(const SecretApi::MTPDecryptedMessageMedia &media) {
@@ -458,6 +636,26 @@ std::optional<SecretApi::MTPDecryptedMessageMedia> ParseMedia(
 		return std::nullopt;
 	}
 	return result;
+}
+
+bool RegisterFileSecret(
+		not_null<Main::Session*> session,
+		uint64 fileId,
+		const SecretApi::MTPDecryptedMessageMedia &media) {
+	const auto fields = ReadFileFields(media);
+	if (!fields) {
+		return false;
+	}
+	auto secret = FileSecret{
+		.key = fields->key,
+		.iv = fields->iv,
+		.size = fields->size,
+	};
+	if (!secret.valid()) {
+		return false;
+	}
+	session->secretChats().registerFileSecret(fileId, std::move(secret));
+	return true;
 }
 
 } // namespace SecretChats

@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "secret_chats/secret_chats_chat.h"
 
+#include "api/api_common.h"
 #include "apiwrap.h"
 #include "base/random.h"
 #include "base/unixtime.h"
@@ -21,6 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "mtproto/mtproto_dh_utils.h"
+#include "secret_chats/secret_chats_chat_helpers.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_media.h"
@@ -33,12 +35,43 @@ using NotifyLayerAction = SecretApi::MTPDdecryptedMessageActionNotifyLayer;
 
 namespace {
 
+using ChatHelpers::BuildWrapper;
+
+
 constexpr auto kWrapperRandomBytes = 15;
 constexpr auto kMaxParkedEnvelopes = 64;
 constexpr auto kMaxUnknownKeyParked = 16;
 
 
-[[nodiscard]] QByteArray BuildWrapper(
+[[nodiscard]] MTPInputEncryptedFile InputEncryptedFile(
+		const OutboxFile &file) {
+	switch (file.kind) {
+	case OutboxFileKind::Remote:
+		return MTP_inputEncryptedFile(
+			MTP_long(file.id),
+			MTP_long(file.accessHash));
+	case OutboxFileKind::Uploaded:
+		return file.big
+			? MTP_inputEncryptedFileBigUploaded(
+				MTP_long(file.id),
+				MTP_int(file.parts),
+				MTP_int(file.fingerprint))
+			: MTP_inputEncryptedFileUploaded(
+				MTP_long(file.id),
+				MTP_int(file.parts),
+				MTP_string(),
+				MTP_int(file.fingerprint));
+	case OutboxFileKind::None:
+		break;
+	}
+	return MTP_inputEncryptedFileEmpty();
+}
+
+} // namespace
+
+namespace ChatHelpers {
+
+QByteArray BuildWrapper(
 		ChatState &state,
 		int xIn,
 		const SecretApi::MTPDecryptedMessage &message) {
@@ -65,7 +98,7 @@ constexpr auto kMaxUnknownKeyParked = 16;
 		serialized.size() * sizeof(mtpPrime));
 }
 
-} // namespace
+} // namespace ChatHelpers
 
 Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 : _owner(owner)
@@ -494,6 +527,35 @@ void Chat::sendOp(const OutboxOp &op) {
 	};
 
 	const auto history = this->history();
+	if (op.file.kind != OutboxFileKind::None) {
+		const auto fileDone = [=](
+			const MTPmessages_SentEncryptedMessage
+						      &result) {
+			result.match(
+				[&](const MTPDmessages_sentEncryptedFile
+						&data) {
+					applySentFile(
+						randomId,
+						data.vdate().v,
+						data.vfile());
+				},
+				[&](const MTPDmessages_sentEncryptedMessage
+						&data) {
+					applySent(randomId, data.vdate().v);
+				});
+		};
+		history->sendRequestId = session().api().request(
+			MTPmessages_SendEncryptedFile(
+				MTP_flags(0),
+				inputChat(),
+				MTP_long(randomId),
+				MTP_bytes(data),
+				InputEncryptedFile(op.file))
+		).done(fileDone).fail(fail).afterRequest(
+			history->sendRequestId
+		).send();
+		return;
+	}
 	history->sendRequestId = op.service
 		? session().api().request(
 			MTPmessages_SendEncryptedService(

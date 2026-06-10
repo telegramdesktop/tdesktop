@@ -12,9 +12,11 @@
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
+#include "history/history_item_helpers.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
+#include "secret_chats/secret_chats_chat_helpers.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_media.h"
@@ -22,12 +24,156 @@
 
 namespace SecretChats {
 
-MessageFlags MediaFlags(const HistoryRecord &record) {
-	return record.out
-		? MessageFlags(MessageFlag::Outgoing)
-		: MessageFlags(record.unread
-			? MessageFlag::ClientSideUnread
-			: MessageFlag());
+using ChatHelpers::BuildWrapper;
+
+FullMsgId Chat::sendFile(
+		uint64 fileId,
+		const FileSecret &secret,
+		const SecretApi::MTPDecryptedMessageMedia &media,
+		const TextWithEntities &caption,
+		const MTPMessageMedia &previewMedia) {
+	Expects(_state.state == State::Ready);
+	Expects(secret.valid());
+
+	const auto randomId = allocateRandomId();
+	const auto msgId = ++_state.lastMsgId;
+	const auto date = base::unixtime::now();
+	rememberItem(randomId, msgId);
+	_history.push_back({
+		.msgId = msgId,
+		.randomId = randomId,
+		.out = true,
+		.ttl = _state.ttl,
+		.date = date,
+		.mediaTl = SerializeMedia(media),
+	});
+	persistHistory();
+	history()->addNewLocalMessage(
+		{
+			.id = MsgId(msgId),
+			.flags = NewMessageFlags(_peer),
+			.from = session().userPeerId(),
+			.date = date,
+		},
+		caption,
+		previewMedia);
+
+	_pendingUploads[msgId] = {
+		.randomId = randomId,
+		.fileId = fileId,
+		.fingerprint = FileFingerprint(secret),
+		.mediaTl = SerializeMedia(media),
+	};
+	return { _peer->id, MsgId(msgId) };
+}
+
+void Chat::sendUploadedFile(int64 msgId, const Api::RemoteFileInfo &info) {
+	const auto i = _pendingUploads.find(msgId);
+	if (i == end(_pendingUploads)) {
+		return;
+	}
+	const auto pending = i->second;
+	_pendingUploads.erase(i);
+	if (_state.state != State::Ready) {
+		LOG(
+			("SecretChats Error: upload finished for not-ready "
+				"chat %1."
+			).arg(_state.rawId));
+		return;
+	}
+	enqueueUploadedFile(msgId, pending, info);
+}
+
+void Chat::enqueueUploadedFile(
+		int64 msgId,
+		const PendingUpload &pending,
+		const Api::RemoteFileInfo &info) {
+	const auto media = ParseMedia(pending.mediaTl);
+	if (!media) {
+		LOG(("SecretChats Error: lost media for upload in chat %1."
+			).arg(_state.rawId));
+		return;
+	}
+	auto file = OutboxFile{
+		.kind = OutboxFileKind::Uploaded,
+		.id = pending.fileId,
+		.fingerprint = pending.fingerprint,
+	};
+	info.file.match([&](const MTPDinputFile &data) {
+		file.parts = data.vparts().v;
+	}, [&](const MTPDinputFileBig &data) {
+		file.parts = data.vparts().v;
+		file.big = true;
+	}, [&](const MTPDinputFileStoryDocument &) {
+		LOG(("SecretChats Error: story document upload in chat %1."
+			).arg(_state.rawId));
+	});
+
+	const auto message = SecretApi::MTP_decryptedMessage(
+		MTP_flags(SecretApi::MTPDdecryptedMessage::Flag::f_media),
+		MTP_long(pending.randomId),
+		MTP_int(_state.ttl),
+		MTP_string(),
+		*media,
+		MTPVector<SecretApi::MTPMessageEntity>(),
+		MTPstring(),
+		MTPlong(),
+		MTPlong());
+	const auto seq = _state.outSeqNo;
+	auto wrapper = BuildWrapper(_state, xIn(), message);
+	enqueueAndSend({
+		.seq = seq,
+		.randomId = pending.randomId,
+		.msgId = msgId,
+		.wrapper = std::move(wrapper),
+		.file = file,
+	});
+}
+
+void Chat::applySentFile(
+		uint64 randomId,
+		TimeId date,
+		const MTPEncryptedFile &file) {
+	const auto op = opByRandomId(randomId);
+	if (!op) {
+		return;
+	}
+	op->sent = true;
+	file.match(
+		[&](const MTPDencryptedFile &data) {
+		op->file = {
+			.kind = OutboxFileKind::Remote,
+			.id = data.vid().v,
+			.accessHash = uint64(data.vaccess_hash().v),
+		};
+		const auto envelope = EnvelopeFile{
+			.id = data.vid().v,
+			.accessHash = uint64(data.vaccess_hash().v),
+			.size = int64(data.vsize().v),
+			.dcId = data.vdc_id().v,
+			.fingerprint = data.vkey_fingerprint().v,
+		};
+		const auto i = ranges::find(
+			_history,
+			op->msgId,
+			&HistoryRecord::msgId);
+		if (i != end(_history)) {
+			i->file = envelope;
+			persistHistory();
+			if (const auto media = ParseMedia(i->mediaTl)) {
+				RegisterFileSecret(
+					&session(),
+					envelope.id,
+					*media);
+			}
+		}
+	},
+		[&](const MTPDencryptedFileEmpty &) {
+	});
+	persist();
+	if (const auto item = outboxItem(*op)) {
+		item->markSent();
+	}
 }
 
 void Chat::applyInboundMedia(
@@ -95,7 +241,11 @@ HistoryItem *Chat::materializeMediaItem(const HistoryRecord &record) {
 	}
 	auto fields = HistoryItemCommonFields{
 		.id = MsgId(record.msgId),
-		.flags = MediaFlags(record),
+		.flags = record.out
+			? MessageFlags(MessageFlag::Outgoing)
+			: MessageFlags(record.unread
+				? MessageFlag::ClientSideUnread
+				: MessageFlag()),
 		.from = record.out ? session().userPeerId() : user()->id,
 		.date = record.date,
 	};

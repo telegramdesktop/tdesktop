@@ -1,11 +1,16 @@
 #pragma once
 
-#include "data/data_types.h"
+#include "base/basic_types.h"
+
+#include <QtCore/QByteArray>
 
 namespace SecretChats {
 
-struct HistoryRecord;
-
-[[nodiscard]] MessageFlags MediaFlags(const HistoryRecord &record);
+struct PendingUpload {
+	uint64 randomId = 0;
+	uint64 fileId = 0;
+	int32 fingerprint = 0;
+	QByteArray mediaTl;
+};
 
 } // namespace SecretChats

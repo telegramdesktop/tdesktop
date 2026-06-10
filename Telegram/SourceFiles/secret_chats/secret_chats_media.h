@@ -7,10 +7,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "secret_chats/secret_chats_encryption.h"
 #include "secret_scheme.h"
 
 class PhotoData;
 class DocumentData;
+struct FilePrepareResult;
 
 namespace Main {
 class Session;
@@ -37,5 +39,16 @@ struct MaterializedMedia {
 
 [[nodiscard]] std::optional<SecretApi::MTPDecryptedMessageMedia> ParseMedia(
 	const QByteArray &serialized);
+
+[[nodiscard]] auto BuildOutgoingMedia(
+	const FilePrepareResult &prepared,
+	const FileSecret &secret,
+	const QString &caption)
+-> std::optional<SecretApi::MTPDecryptedMessageMedia>;
+
+bool RegisterFileSecret(
+	not_null<Main::Session*> session,
+	uint64 fileId,
+	const SecretApi::MTPDecryptedMessageMedia &media);
 
 } // namespace SecretChats

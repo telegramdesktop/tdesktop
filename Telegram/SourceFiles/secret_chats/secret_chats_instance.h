@@ -14,6 +14,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 class UserData;
 class SecretChatData;
 struct TextWithEntities;
+struct FilePrepareResult;
+
+namespace Api {
+struct RemoteFileInfo;
+} // namespace Api
 
 namespace Main {
 class Session;
@@ -51,6 +56,12 @@ public:
 	void sendText(
 		not_null<SecretChatData*> peer,
 		const TextWithEntities &text);
+	void sendFile(
+		not_null<SecretChatData*> peer,
+		std::shared_ptr<FilePrepareResult> file);
+	void sendUploadedFile(
+		FullMsgId localId,
+		const Api::RemoteFileInfo &info);
 	void deleteMessages(
 		not_null<SecretChatData*> peer,
 		const std::vector<int64> &msgIds);
