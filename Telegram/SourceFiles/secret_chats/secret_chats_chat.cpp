@@ -33,6 +33,8 @@ using NotifyLayerAction = SecretApi::MTPDdecryptedMessageActionNotifyLayer;
 namespace {
 
 constexpr auto kWrapperRandomBytes = 15;
+constexpr auto kMaxParkedEnvelopes = 64;
+constexpr auto kMaxUnknownKeyParked = 16;
 
 [[nodiscard]] QByteArray BuildWrapper(
 		ChatState &state,
@@ -580,9 +582,23 @@ void Chat::wipeOutbox() {
 }
 
 void Chat::handleEncrypted(const QByteArray &data, TimeId date) {
+	processEnvelope(data, date, true);
+}
+
+void Chat::processEnvelope(
+		const QByteArray &data,
+		TimeId date,
+		bool allowPark) {
 	if (_state.state == State::Closed) {
 		return;
 	} else if (_state.state != State::Ready) {
+		if (_parkedEnvelopes.size() >= kMaxParkedEnvelopes) {
+			LOG(
+				("SecretChats Error: early queue overflow in "
+					"chat %1."
+				).arg(_state.rawId));
+			return;
+		}
 		LOG(("SecretChats Info: parked an early message in chat %1."
 			).arg(_state.rawId));
 		_parkedEnvelopes.push_back({ data, date });
@@ -594,29 +610,55 @@ void Chat::handleEncrypted(const QByteArray &data, TimeId date) {
 	}
 	auto fingerprint = uint64();
 	memcpy(&fingerprint, data.constData(), 8);
-	if (fingerprint != _state.keyFingerprint) {
+	const auto sealed = bytes::make_span(data).subspan(8);
+	if (fingerprint == _state.keyFingerprint) {
+		if (const auto decrypted = tryDecrypt(_state.key, sealed)) {
+			handleDecrypted(
+				decrypted->object,
+				date,
+				decrypted->version);
+			++_state.keyInCount;
+			maybeDropOldKey();
+		}
+	} else if (!_state.oldKey.isEmpty()
+		&& fingerprint == _state.oldKeyFingerprint) {
+		if (const auto decrypted = tryDecrypt(
+			_state.oldKey,
+			sealed)) {
+			handleDecrypted(
+				decrypted->object,
+				date,
+				decrypted->version);
+		}
+	} else if (allowPark) {
+		if (_unknownKeyParked.size() >= kMaxUnknownKeyParked) {
+			_unknownKeyParked.erase(begin(_unknownKeyParked));
+		}
+		LOG(
+			("SecretChats Info: unknown key fingerprint in chat "
+				"%1, parked."
+			).arg(_state.rawId));
+		_unknownKeyParked.push_back({ data, date });
+	} else {
 		LOG(("SecretChats Error: unknown key fingerprint in chat %1."
 			).arg(_state.rawId));
-		return;
 	}
-	const auto sealed = bytes::make_span(data).subspan(8);
-	const auto key = bytes::make_span(_state.key);
+}
 
-	const auto v2 = DecryptV2(key, sealed, !_state.out);
+auto Chat::tryDecrypt(const QByteArray &key, bytes::const_span sealed) const
+-> std::optional<Decrypted> {
+	const auto keySpan = bytes::make_span(key);
+	const auto v2 = DecryptV2(keySpan, sealed, !_state.out);
 	if (v2) {
-		handleDecrypted(*v2, date, 2);
-		return;
+		return Decrypted{ *v2, 2 };
 	}
-
 	const auto triedV1 = (v2.error() == DecryptError::BadMsgKey)
 		&& (_state.mtprotoV2Watermark != 0);
 	if (triedV1) {
-		if (const auto v1 = DecryptV1(key, sealed)) {
-			handleDecrypted(*v1, date, 1);
-			return;
+		if (const auto v1 = DecryptV1(keySpan, sealed)) {
+			return Decrypted{ *v1, 1 };
 		}
 	}
-
 	LOG(("SecretChats Error: "
 		"could not decrypt a message in chat %1 (v2 error %2%3)."
 		).arg(
@@ -624,6 +666,24 @@ void Chat::handleEncrypted(const QByteArray &data, TimeId date) {
 		).arg(
 			int(v2.error())
 		).arg(triedV1 ? u", v1 tried too"_q : QString()));
+	return std::nullopt;
+}
+
+void Chat::retryUnknownKeyParked() {
+	for (const auto &[data, date] : base::take(_unknownKeyParked)) {
+		processEnvelope(data, date, false);
+	}
+}
+
+void Chat::maybeDropOldKey() {
+	if (_state.oldKey.isEmpty() || !_state.pendingInbound.empty()) {
+		return;
+	}
+	LOG(("SecretChats Info: dropped the old key in chat %1."
+		).arg(_state.rawId));
+	WipeAndClear(_state.oldKey);
+	_state.oldKeyFingerprint = 0;
+	persist();
 }
 
 void Chat::processParked() {

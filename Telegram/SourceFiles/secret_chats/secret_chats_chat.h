@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/bytes.h"
 #include "secret_chats/secret_chats_store.h"
 #include "secret_scheme.h"
 
@@ -107,6 +108,20 @@ private:
 	[[nodiscard]] HistoryItem *outboxItem(const OutboxOp &op) const;
 	void wipeOutbox();
 
+	struct Decrypted {
+		QByteArray object;
+		int version = 2;
+	};
+
+	void processEnvelope(
+		const QByteArray &data,
+		TimeId date,
+		bool allowPark);
+	[[nodiscard]] auto tryDecrypt(
+		const QByteArray &key,
+		bytes::const_span sealed) const -> std::optional<Decrypted>;
+	void retryUnknownKeyParked();
+	void maybeDropOldKey();
 	void processParked();
 	void handleDecrypted(
 		const QByteArray &object,
@@ -166,6 +181,7 @@ private:
 	base::flat_map<uint64, int> _sendRetries;
 
 	std::vector<std::pair<QByteArray, TimeId>> _parkedEnvelopes;
+	std::vector<std::pair<QByteArray, TimeId>> _unknownKeyParked;
 
 	base::flat_set<uint64> _seenRandomIds;
 
