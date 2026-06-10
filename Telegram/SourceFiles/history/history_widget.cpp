@@ -6705,18 +6705,18 @@ void HistoryWidget::deleteSecretChat() {
 		return;
 	}
 	const auto session = &this->session();
-	controller()->show(
-		Ui::MakeConfirmBox({
-			.text = tr::lng_secret_chat_delete_sure(tr::now),
-			.confirmed = [=](Fn<void()> &&close) {
-				close();
-				Core::App().closeChatFromWindows(secretChat);
-				session->secretChats().deleteChat(secretChat);
-			},
-			.confirmText = tr::lng_secret_chat_delete_button(
-				tr::now),
-			.confirmStyle = &st::attentionBoxButton,
-		}));
+	const auto controller = this->controller();
+	auto box = Ui::MakeConfirmBox({
+		.text = tr::lng_secret_chat_delete_sure(tr::now),
+		.confirmed = [=](Fn<void()> &&close) {
+			close();
+			Core::App().closeChatFromWindows(secretChat);
+			session->secretChats().deleteChat(secretChat, false);
+		},
+		.confirmText = tr::lng_secret_chat_delete_button(tr::now),
+		.confirmStyle = &st::attentionBoxButton,
+	});
+	controller->show(std::move(box));
 }
 
 void HistoryWidget::sendBotStartCommand(bool commandOnly) {

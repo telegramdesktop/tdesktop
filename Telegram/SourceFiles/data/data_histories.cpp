@@ -1023,6 +1023,9 @@ void Histories::deleteMessages(const MessageIdsList &ids, bool revoke) {
 	base::flat_map<not_null<History*>, QVector<MTPint>> idsByPeer;
 	base::flat_map<not_null<PeerData*>, QVector<MTPint>> scheduledIdsByPeer;
 	base::flat_map<BusinessShortcutId, QVector<MTPint>> quickIdsByShortcut;
+	auto secretIdsByPeer = base::flat_map<
+		not_null<SecretChatData*>,
+		std::vector<int64>>();
 	base::flat_set<not_null<DocumentData*>> savedMusic;
 	for (const auto &itemId : ids) {
 		if (const auto item = _owner->message(itemId)) {
@@ -1067,12 +1070,19 @@ void Histories::deleteMessages(const MessageIdsList &ids, bool revoke) {
 			if (item->isRegular()) {
 				history->rememberDeletedMessage(itemId.msg);
 				idsByPeer[history].push_back(MTP_int(itemId.msg));
+			} else if (const auto secret
+			= history->peer->asSecretChat()) {
+				secretIdsByPeer[secret].push_back(
+					itemId.msg.bare);
 			}
 		}
 	}
 
 	for (const auto &[history, ids] : idsByPeer) {
 		history->owner().histories().deleteMessages(history, ids, revoke);
+	}
+	for (const auto &[peer, msgIds] : secretIdsByPeer) {
+		peer->session().secretChats().deleteMessages(peer, msgIds);
 	}
 	for (const auto &[peer, ids] : scheduledIdsByPeer) {
 		peer->session().api().request(MTPmessages_DeleteScheduledMessages(

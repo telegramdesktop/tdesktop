@@ -119,15 +119,20 @@ void Instance::discard(
 	}
 }
 
-void Instance::deleteChat(not_null<SecretChatData*> peer) {
+void Instance::deleteChat(
+		not_null<SecretChatData*> peer,
+		bool revokeHistory) {
 	const auto id = peer->secretChatId();
 	const auto i = _chats.find(id);
 	if (i != end(_chats)) {
 		if (i->second->state().state != State::Closed) {
+			using Flag = MTPmessages_DiscardEncryption::Flag;
 			_session->api().request(
 				MTPmessages_DiscardEncryption(
 				MTP_flags(
-					MTPmessages_DiscardEncryption::Flag(
+					revokeHistory
+						? Flag::f_delete_history
+						: Flag(
 					0)),
 				MTP_int(peer->rawId())
 			)).send();
@@ -137,6 +142,20 @@ void Instance::deleteChat(not_null<SecretChatData*> peer) {
 	peer->setState(SecretChatState::Closed);
 	_session->local().removeSecretChat(id);
 	_session->data().deleteConversationLocally(peer);
+}
+
+void Instance::deleteMessages(
+		not_null<SecretChatData*> peer,
+		const std::vector<int64> &msgIds) {
+	if (const auto chat = chatByRawId(peer->rawId())) {
+		chat->deleteMessages(msgIds);
+	}
+}
+
+void Instance::clearHistory(not_null<SecretChatData*> peer, bool revoke) {
+	if (const auto chat = chatByRawId(peer->rawId())) {
+		chat->flushHistory(revoke);
+	}
 }
 
 void Instance::sendText(

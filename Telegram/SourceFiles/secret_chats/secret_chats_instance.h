@@ -38,11 +38,15 @@ public:
 		Fn<void(not_null<SecretChatData*>)> done,
 		Fn<void(const QString &)> fail);
 	void discard(not_null<SecretChatData*> peer, bool deleteHistory);
-	void deleteChat(not_null<SecretChatData*> peer);
+	void deleteChat(not_null<SecretChatData*> peer, bool revokeHistory);
 
 	void sendText(
 		not_null<SecretChatData*> peer,
 		const TextWithEntities &text);
+	void deleteMessages(
+		not_null<SecretChatData*> peer,
+		const std::vector<int64> &msgIds);
+	void clearHistory(not_null<SecretChatData*> peer, bool revoke);
 
 	void readHistory(not_null<SecretChatData*> peer);
 

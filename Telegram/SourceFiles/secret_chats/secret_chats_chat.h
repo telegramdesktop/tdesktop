@@ -55,6 +55,8 @@ public:
 	void discard(bool deleteHistory);
 
 	void sendText(const TextWithEntities &text);
+	void deleteMessages(const std::vector<int64> &msgIds);
+	void flushHistory(bool revoke);
 
 	void handleEncrypted(const QByteArray &data, TimeId date);
 
@@ -90,6 +92,8 @@ private:
 	void materializeHistory();
 
 	void sendNotifyLayer();
+	void sendServiceAction(
+		const SecretApi::MTPDecryptedMessageAction &action);
 
 	void enqueueAndSend(OutboxOp &&op);
 	void sendOp(const OutboxOp &op);

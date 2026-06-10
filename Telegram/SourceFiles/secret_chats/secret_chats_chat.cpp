@@ -264,19 +264,9 @@ void Chat::becomeReady() {
 }
 
 void Chat::sendNotifyLayer() {
-	const auto randomId = allocateRandomId();
-	const auto message = SecretApi::MTP_decryptedMessageService(
-		MTP_long(randomId),
+	sendServiceAction(
 		SecretApi::MTP_decryptedMessageActionNotifyLayer(
 			MTP_int(SecretApi::details::kCurrentLayer)));
-	const auto seq = _state.outSeqNo;
-	auto wrapper = BuildWrapper(_state, xIn(), message);
-	enqueueAndSend({
-		.seq = seq,
-		.randomId = randomId,
-		.service = true,
-		.wrapper = std::move(wrapper),
-	});
 }
 
 void Chat::sendText(const TextWithEntities &text) {
@@ -310,6 +300,60 @@ void Chat::sendText(const TextWithEntities &text) {
 		.msgId = msgId,
 		.wrapper = std::move(wrapper),
 	});
+}
+
+void Chat::sendServiceAction(
+		const SecretApi::MTPDecryptedMessageAction &action) {
+	Expects(_state.state == State::Ready);
+
+	const auto randomId = allocateRandomId();
+	const auto message = SecretApi::MTP_decryptedMessageService(
+		MTP_long(randomId),
+		action);
+	const auto seq = _state.outSeqNo;
+	auto wrapper = BuildWrapper(_state, xIn(), message);
+	enqueueAndSend({
+		.seq = seq,
+		.randomId = randomId,
+		.service = true,
+		.wrapper = std::move(wrapper),
+	});
+}
+
+void Chat::deleteMessages(const std::vector<int64> &msgIds) {
+	auto randomIds = QVector<MTPlong>();
+	for (const auto msgId : msgIds) {
+		const auto i = ranges::find(
+			_history,
+			msgId,
+			&HistoryRecord::msgId);
+		if (i == end(_history)) {
+			continue;
+		}
+		randomIds.push_back(MTP_long(i->randomId));
+		_history.erase(i);
+	}
+	if (randomIds.isEmpty()) {
+		return;
+	}
+	persistHistory();
+	if (_state.state == State::Ready) {
+		sendServiceAction(
+			SecretApi::MTP_decryptedMessageActionDeleteMessages(
+			MTP_vector<MTPlong>(randomIds)));
+	}
+}
+
+void Chat::flushHistory(bool revoke) {
+	if (revoke && _state.state == State::Ready) {
+		sendServiceAction(
+			SecretApi::MTP_decryptedMessageActionFlushHistory());
+	}
+	_history.clear();
+	persistHistory();
+	if (const auto history = session().data().historyLoaded(_peer)) {
+		history->clear(History::ClearType::ClearHistory);
+	}
 }
 
 void Chat::enqueueAndSend(OutboxOp &&op) {
@@ -955,20 +999,10 @@ void Chat::requestResend(int32 fromRaw, int32 tillRaw) {
 		).arg(
 			tillRaw
 		).arg(_state.rawId));
-	const auto randomId = allocateRandomId();
-	const auto message = SecretApi::MTP_decryptedMessageService(
-		MTP_long(randomId),
+	sendServiceAction(
 		SecretApi::MTP_decryptedMessageActionResend(
 			MTP_int(2 * fromRaw + xIn()),
 			MTP_int(2 * tillRaw + xIn())));
-	const auto seq = _state.outSeqNo;
-	auto wrapper = BuildWrapper(_state, xIn(), message);
-	enqueueAndSend({
-		.seq = seq,
-		.randomId = randomId,
-		.service = true,
-		.wrapper = std::move(wrapper),
-	});
 }
 
 void Chat::serveResend(int32 startWire, int32 endWire) {
