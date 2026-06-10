@@ -119,6 +119,26 @@ void Instance::discard(
 	}
 }
 
+void Instance::deleteChat(not_null<SecretChatData*> peer) {
+	const auto id = peer->secretChatId();
+	const auto i = _chats.find(id);
+	if (i != end(_chats)) {
+		if (i->second->state().state != State::Closed) {
+			_session->api().request(
+				MTPmessages_DiscardEncryption(
+				MTP_flags(
+					MTPmessages_DiscardEncryption::Flag(
+					0)),
+				MTP_int(peer->rawId())
+			)).send();
+		}
+		_chats.erase(i);
+	}
+	peer->setState(SecretChatState::Closed);
+	_session->local().removeSecretChat(id);
+	_session->data().deleteConversationLocally(peer);
+}
+
 void Instance::sendText(
 		not_null<SecretChatData*> peer,
 		const TextWithEntities &text) {

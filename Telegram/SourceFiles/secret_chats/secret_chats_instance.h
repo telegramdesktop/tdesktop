@@ -38,6 +38,7 @@ public:
 		Fn<void(not_null<SecretChatData*>)> done,
 		Fn<void(const QString &)> fail);
 	void discard(not_null<SecretChatData*> peer, bool deleteHistory);
+	void deleteChat(not_null<SecretChatData*> peer);
 
 	void sendText(
 		not_null<SecretChatData*> peer,

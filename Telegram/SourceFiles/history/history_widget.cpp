@@ -166,6 +166,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "menu/menu_send.h"
 #include "menu/menu_timecode_action.h"
 #include "mtproto/mtproto_config.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "settings/business/settings_quick_replies.h"
 #include "settings/settings_credits_graphics.h"
 #include "storage/file_upload.h"
@@ -341,6 +342,10 @@ HistoryWidget::HistoryWidget(
 	this,
 	tr::lng_channel_mute(tr::now, tr::upper),
 	st::historyComposeButton)
+, _discardSecretChat(
+	this,
+	tr::lng_secret_chat_delete_button(tr::now).toUpper(),
+	st::historyUnblock)
 , _reportMessages(this, QString(), st::historyComposeButton)
 , _attachToggle(this, st::historyAttach)
 , _tabbedSelectorToggle(this, st::historyAttachEmoji)
@@ -504,6 +509,7 @@ HistoryWidget::HistoryWidget(
 			toggleMuteUnmute();
 		}
 	});
+	_discardSecretChat->addClickHandler([=] { deleteSecretChat(); });
 	setupGiftToChannelButton();
 	setupDirectMessageButton();
 	_reportMessages->addClickHandler([=] { reportSelectedMessages(); });
@@ -708,6 +714,7 @@ HistoryWidget::HistoryWidget(
 	_botStart->hide();
 	_joinChannel->hide();
 	_muteUnmute->hide();
+	_discardSecretChat->hide();
 	_reportMessages->hide();
 
 	initVoiceRecordBar();
@@ -4615,7 +4622,8 @@ void HistoryWidget::updateControlsVisibility() {
 				|| isBlocked()
 				|| isJoinChannel()
 				|| isMuteUnmute()
-				|| isReportMessages()))) {
+				|| isReportMessages()
+				|| isDiscardedSecretChat()))) {
 		const auto toggle = [&](Ui::FlatButton *shown) {
 			const auto toggleOne = [&](not_null<Ui::FlatButton*> button) {
 				if (button.get() != shown) {
@@ -4630,6 +4638,7 @@ void HistoryWidget::updateControlsVisibility() {
 			toggleOne(_muteUnmute);
 			toggleOne(_botStart);
 			toggleOne(_unblock);
+			toggleOne(_discardSecretChat);
 		};
 		if (isChoosingTheme()) {
 			_chooseTheme->show();
@@ -4637,6 +4646,8 @@ void HistoryWidget::updateControlsVisibility() {
 			toggle(nullptr);
 		} else if (isReportMessages()) {
 			toggle(_reportMessages);
+		} else if (isDiscardedSecretChat()) {
+			toggle(_discardSecretChat);
 		} else if (isBlocked()) {
 			toggle(_unblock);
 		} else if (isJoinChannel()) {
@@ -4707,6 +4718,7 @@ void HistoryWidget::updateControlsVisibility() {
 		_botStart->hide();
 		_joinChannel->hide();
 		_muteUnmute->hide();
+		_discardSecretChat->hide();
 		_reportMessages->hide();
 		_send->show();
 		updateSendButtonType();
@@ -4847,6 +4859,7 @@ void HistoryWidget::updateControlsVisibility() {
 		_botStart->hide();
 		_joinChannel->hide();
 		_muteUnmute->hide();
+		_discardSecretChat->hide();
 		_reportMessages->hide();
 		_attachToggle->hide();
 		if (_silent) {
@@ -6685,6 +6698,27 @@ void HistoryWidget::unblockUser() {
 	}
 }
 
+void HistoryWidget::deleteSecretChat() {
+	const auto secretChat = _peer ? _peer->asSecretChat() : nullptr;
+	if (!secretChat) {
+		updateControlsVisibility();
+		return;
+	}
+	const auto session = &this->session();
+	controller()->show(
+		Ui::MakeConfirmBox({
+			.text = tr::lng_secret_chat_delete_sure(tr::now),
+			.confirmed = [=](Fn<void()> &&close) {
+				close();
+				Core::App().closeChatFromWindows(secretChat);
+				session->secretChats().deleteChat(secretChat);
+			},
+			.confirmText = tr::lng_secret_chat_delete_button(
+				tr::now),
+			.confirmStyle = &st::attentionBoxButton,
+		}));
+}
+
 void HistoryWidget::sendBotStartCommand(bool commandOnly) {
 	if (!_peer
 		|| !_peer->isUser()
@@ -7400,6 +7434,11 @@ bool HistoryWidget::isReportMessages() const {
 
 bool HistoryWidget::isBlocked() const {
 	return _peer && _peer->isUser() && _peer->asUser()->isBlocked();
+}
+
+bool HistoryWidget::isDiscardedSecretChat() const {
+	const auto secretChat = _peer ? _peer->asSecretChat() : nullptr;
+	return secretChat && (secretChat->state() == SecretChatState::Closed);
 }
 
 bool HistoryWidget::isJoinChannel() const {
@@ -8134,9 +8173,6 @@ void HistoryWidget::moveFieldControls() {
 		_kbScroll->setGeometryToLeft(0, bottom, width(), keyboardHeight);
 	}
 
-// (_botMenu) (_attachToggle|_replaceMedia) (_sendAs) ---- _inlineResults ------------------------------ _tabbedPanel ------ _fieldBarCancel
-// (_attachDocument|_attachPhoto) _field (_ttlInfo) (_scheduled) (_giftToUser) (_silent|_cmdStart|_kbShow) (_toggleSuggestPost) (_kbHide|_tabbedSelectorToggle) _send
-// (_botStart|_unblock|_joinChannel|_muteUnmute|_reportMessages)
 
 	auto buttonsBottom = bottom - _attachToggle->height();
 	auto left = st::historySendRight;
@@ -8221,6 +8257,7 @@ void HistoryWidget::moveFieldControls() {
 	_unblock->setGeometry(fullWidthButtonRect);
 	_joinChannel->setGeometry(fullWidthButtonRect);
 	_muteUnmute->setGeometry(fullWidthButtonRect);
+	_discardSecretChat->setGeometry(fullWidthButtonRect);
 	_reportMessages->setGeometry(fullWidthButtonRect);
 	if (_sendRestriction) {
 		_sendRestriction->setGeometry(fullWidthButtonRect);
@@ -9243,7 +9280,8 @@ void HistoryWidget::updateHistoryGeometry(
 				|| isBlocked()
 				|| isJoinChannel()
 				|| isMuteUnmute()
-				|| isReportMessages()))) {
+				|| isReportMessages()
+				|| isDiscardedSecretChat()))) {
 		newScrollHeight -= _unblock->height();
 	} else {
 		if (editingMessage() || _canSendMessages) {

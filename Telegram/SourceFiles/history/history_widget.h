@@ -517,6 +517,7 @@ private:
 	void unblockUser();
 	void sendBotStartCommand(bool commandOnly = false);
 	void joinChannel();
+	void deleteSecretChat();
 
 	void supportInitAutocomplete();
 	void supportInsertText(const QString &text);
@@ -808,6 +809,7 @@ private:
 	[[nodiscard]] bool isJoinChannel() const;
 	[[nodiscard]] bool isMuteUnmute() const;
 	[[nodiscard]] bool isReportMessages() const;
+	[[nodiscard]] bool isDiscardedSecretChat() const;
 	bool updateCmdStartShown();
 	void updateSendButtonType();
 	[[nodiscard]] bool showRecordButton() const;
@@ -971,6 +973,7 @@ private:
 	object_ptr<Ui::FlatButton> _botStart;
 	object_ptr<HistoryView::ChannelBarButton> _joinChannel;
 	object_ptr<HistoryView::ChannelBarButton> _muteUnmute;
+	object_ptr<Ui::FlatButton> _discardSecretChat;
 	QPointer<Ui::IconButton> _giftToChannel;
 	QPointer<Ui::IconButton> _directMessage;
 	rpl::lifetime _directMessageLifetime;
