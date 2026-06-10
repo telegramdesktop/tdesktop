@@ -1041,14 +1041,19 @@ QString ChooseRecipientBoxController::savedMessagesChatStatus() const {
 auto ChooseRecipientBoxController::createRow(
 		not_null<History*> history) -> std::unique_ptr<Row> {
 	const auto peer = history->peer;
-	const auto skip = _filter
-		? !_filter(history)
-		: ((peer->isBroadcast() && !Data::CanSendAnything(peer))
-			|| peer->isRepliesChat()
-			|| peer->isVerifyCodes()
-			|| (peer->isUser() && (_moneyRestrictionError
-				? !peer->asUser()->canSendIgnoreMoneyRestrictions()
-				: !Data::CanSendAnything(peer))));
+	const auto cannotSendToUser = [&] {
+		return _moneyRestrictionError
+			? !peer->asUser()->canSendIgnoreMoneyRestrictions()
+			: !Data::CanSendAnything(peer);
+	};
+	const auto skip = peer->isSecretChat()
+		|| (_filter
+			? !_filter(history)
+			: ((peer->isBroadcast()
+				&& !Data::CanSendAnything(peer))
+				|| peer->isRepliesChat()
+				|| peer->isVerifyCodes()
+				|| (peer->isUser() && cannotSendToUser())));
 	if (skip) {
 		return nullptr;
 	}

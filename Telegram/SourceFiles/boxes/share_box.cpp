@@ -2491,7 +2491,9 @@ void FastShareMessage(
 	const auto requiredRight = item->requiredSendRight();
 	const auto requiresInline = item->requiresSendInlineRight();
 	auto filterCallback = [=](not_null<Data::Thread*> thread) {
-		if (const auto user = thread->peer()->asUser()) {
+		if (thread->peer()->isSecretChat()) {
+			return false;
+		} else if (const auto user = thread->peer()->asUser()) {
 			if (user->canSendIgnoreMoneyRestrictions()) {
 				return true;
 			}

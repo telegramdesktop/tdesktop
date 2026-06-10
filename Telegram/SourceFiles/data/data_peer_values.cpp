@@ -638,7 +638,10 @@ rpl::producer<QImage> PeerUserpicImageValue(
 }
 
 const AllowedReactions &PeerAllowedReactions(not_null<PeerData*> peer) {
-	if (const auto chat = peer->asChat()) {
+	if (peer->isSecretChat()) {
+		static const auto result = AllowedReactions();
+		return result;
+	} else if (const auto chat = peer->asChat()) {
 		return chat->allowedReactions();
 	} else if (const auto channel = peer->asChannel()) {
 		return channel->allowedReactions();
