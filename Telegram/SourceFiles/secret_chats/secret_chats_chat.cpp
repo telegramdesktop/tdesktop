@@ -11,8 +11,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/random.h"
 #include "base/unixtime.h"
 #include "data/data_secret_chat.h"
+#include "data/data_send_action.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
+#include "history/view/history_view_element.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_helpers.h"
@@ -281,6 +283,7 @@ void Chat::sendText(const TextWithEntities &text) {
 
 	const auto randomId = allocateRandomId();
 	const auto msgId = ++_state.lastMsgId;
+	rememberItem(randomId, msgId);
 	history()->addNewLocalMessage(
 		{
 			.id = MsgId(msgId),
@@ -732,6 +735,7 @@ void Chat::applyInboundText(
 		return;
 	}
 	const auto msgId = ++_state.lastMsgId;
+	rememberItem(randomId, msgId);
 	history()->addNewLocalMessage(
 		{
 			.id = MsgId(msgId),
@@ -743,6 +747,17 @@ void Chat::applyInboundText(
 		MTP_messageMediaEmpty());
 }
 
+void Chat::rememberItem(uint64 randomId, int64 msgId) {
+	_randomIdToMsgId[randomId] = msgId;
+}
+
+HistoryItem *Chat::itemByRandomId(uint64 randomId) const {
+	const auto i = _randomIdToMsgId.find(randomId);
+	return (i != end(_randomIdToMsgId))
+		? session().data().message(_peer->id, MsgId(i->second))
+		: nullptr;
+}
+
 void Chat::applyInboundAction(
 		const PendingInbound &message,
 		uint64 randomId,
@@ -752,8 +767,7 @@ void Chat::applyInboundAction(
 			).arg(_state.rawId));
 		return;
 	}
-	action.match(
-		[&](
+	action.match([&](
 			const NotifyLayerAction
 				&data) {
 		if (data.vlayer().v > _state.hisLayer) {
@@ -763,6 +777,12 @@ void Chat::applyInboundAction(
 	},
 		[&](const SecretApi::MTPDdecryptedMessageActionResend &data) {
 		serveResend(data.vstart_seq_no().v, data.vend_seq_no().v);
+	}, [&](const SecretApi::MTPDdecryptedMessageActionDeleteMessages
+		&data) {
+		applyDeleteMessages(data.vrandom_ids().v);
+	}, [&](const SecretApi::MTPDdecryptedMessageActionFlushHistory &) {
+		applyFlushHistory();
+	}, [&](const SecretApi::MTPDdecryptedMessageActionReadMessages &) {
 	},
 		[&](const SecretApi::MTPDdecryptedMessageActionNoop &) {
 	},
@@ -772,6 +792,78 @@ void Chat::applyInboundAction(
 				int(action.type())
 			).arg(_state.rawId));
 	});
+}
+
+void Chat::applyDeleteMessages(const QVector<MTPlong> &randomIds) {
+	for (const auto &randomId : randomIds) {
+		if (const auto item = itemByRandomId(randomId.v)) {
+			item->destroy();
+		}
+	}
+}
+
+void Chat::applyFlushHistory() {
+	if (const auto history = session().data().historyLoaded(_peer)) {
+		history->clear(History::ClearType::DeleteChat);
+	}
+	_randomIdToMsgId.clear();
+}
+
+void Chat::readHistory() {
+	const auto history = session().data().historyLoaded(_peer);
+	if (!history) {
+		return;
+	}
+
+	auto till = (HistoryItem*)nullptr;
+	for (const auto &block : history->blocks) {
+		for (const auto &view : block->messages) {
+			const auto item = view->data();
+			if (item->out()) {
+				continue;
+			}
+			item->markClientSideAsRead();
+			if (!till || item->date() >= till->date()) {
+				till = item;
+			}
+		}
+	}
+	if (!till) {
+		return;
+	}
+	history->setUnreadCount(0);
+	history->setInboxReadTill(till->id);
+	history->updateChatListEntry();
+	if (till->date() <= _readTillDate) {
+		return;
+	}
+	_readTillDate = till->date();
+	session().api().request(
+		MTPmessages_ReadEncryptedHistory(
+			inputChat(),
+			MTP_int(_readTillDate))).send();
+}
+
+void Chat::applyMessagesRead(TimeId maxDate) {
+	const auto history = session().data().historyLoaded(_peer);
+	if (!history) {
+		return;
+	}
+
+	auto till = MsgId(0);
+	for (const auto &block : history->blocks) {
+		for (const auto &view : block->messages) {
+			const auto item = view->data();
+			if (item->out()
+				&& item->date() <= maxDate
+				&& item->id > till) {
+				till = item->id;
+			}
+		}
+	}
+	if (till) {
+		history->outboxRead(till);
+	}
 }
 
 void Chat::requestResend(int32 fromRaw, int32 tillRaw) {
@@ -1006,6 +1098,25 @@ void Chat::materializeHistory() {
 		history->setChatListTimeId(_state.date);
 	}
 	history->updateChatListExistence();
+}
+
+void Chat::sendTyping(bool typing) {
+	if (_state.state != State::Ready) {
+		return;
+	}
+	session().api().request(
+		MTPmessages_SetEncryptedTyping(
+			inputChat(),
+			MTP_bool(typing))).send();
+}
+
+void Chat::applyTyping() {
+	session().data().sendActionManager().registerFor(
+		history(),
+		MsgId(0),
+		user(),
+		MTP_sendMessageTypingAction(),
+		base::unixtime::now());
 }
 
 } // namespace SecretChats

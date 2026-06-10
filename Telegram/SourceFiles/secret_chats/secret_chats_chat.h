@@ -58,6 +58,14 @@ public:
 
 	void handleEncrypted(const QByteArray &data, TimeId date);
 
+	void readHistory();
+
+	void applyMessagesRead(TimeId maxDate);
+
+	void sendTyping(bool typing);
+
+	void applyTyping();
+
 private:
 	[[nodiscard]] Main::Session &session() const;
 	[[nodiscard]] not_null<History*> history() const;
@@ -108,6 +116,10 @@ private:
 		const PendingInbound &message,
 		uint64 randomId,
 		const SecretApi::MTPDecryptedMessageAction &action);
+	void applyDeleteMessages(const QVector<MTPlong> &randomIds);
+	void applyFlushHistory();
+	[[nodiscard]] HistoryItem *itemByRandomId(uint64 randomId) const;
+	void rememberItem(uint64 randomId, int64 msgId);
 	void ackHisInSeqNo(int32 hisInSeqNo);
 	void requestResend(int32 fromRaw, int32 tillRaw);
 	void serveResend(int32 startWire, int32 endWire);
@@ -123,6 +135,10 @@ private:
 	std::vector<std::pair<QByteArray, TimeId>> _parkedEnvelopes;
 
 	base::flat_set<uint64> _seenRandomIds;
+
+	base::flat_map<uint64, int64> _randomIdToMsgId;
+
+	TimeId _readTillDate = 0;
 
 };
 

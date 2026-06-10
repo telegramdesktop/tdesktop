@@ -171,9 +171,27 @@ void Instance::handleUpdate(const MTPDupdateNewEncryptedMessage &data) {
 }
 
 void Instance::handleUpdate(const MTPDupdateEncryptedChatTyping &data) {
+	if (const auto chat = chatByRawId(data.vchat_id().v)) {
+		chat->applyTyping();
+	}
 }
 
 void Instance::handleUpdate(const MTPDupdateEncryptedMessagesRead &data) {
+	if (const auto chat = chatByRawId(data.vchat_id().v)) {
+		chat->applyMessagesRead(data.vmax_date().v);
+	}
+}
+
+void Instance::readHistory(not_null<SecretChatData*> peer) {
+	if (const auto chat = chatByRawId(peer->rawId())) {
+		chat->readHistory();
+	}
+}
+
+void Instance::sendTyping(not_null<SecretChatData*> peer, bool typing) {
+	if (const auto chat = chatByRawId(peer->rawId())) {
+		chat->sendTyping(typing);
+	}
 }
 
 void Instance::seedQts(int32 qts) {

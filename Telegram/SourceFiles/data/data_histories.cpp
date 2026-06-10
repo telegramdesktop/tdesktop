@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_forum_topic.h"
 #include "data/data_saved_music.h"
 #include "data/data_saved_sublist.h"
+#include "data/data_secret_chat.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "history/view/history_view_element.h"
@@ -34,6 +35,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_helpers.h"
 #include "iv/iv_rich_page.h"
 #include "main/main_session.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "window/notifications_manager.h"
 
 namespace Data {
@@ -185,7 +187,8 @@ void Histories::clearAll() {
 
 void Histories::readInbox(not_null<History*> history) {
 	DEBUG_LOG(("Reading: readInbox called."));
-	if (history->peer->isSecretChat()) {
+	if (const auto secret = history->peer->asSecretChat()) {
+		secret->session().secretChats().readHistory(secret);
 		return;
 	} else if (history->lastServerMessageKnown()) {
 		const auto last = history->lastServerMessage();

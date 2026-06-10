@@ -43,6 +43,10 @@ public:
 		not_null<SecretChatData*> peer,
 		const TextWithEntities &text);
 
+	void readHistory(not_null<SecretChatData*> peer);
+
+	void sendTyping(not_null<SecretChatData*> peer, bool typing);
+
 	void handleUpdate(const MTPDupdateEncryption &data);
 	void handleUpdate(const MTPDupdateNewEncryptedMessage &data);
 	void handleUpdate(const MTPDupdateEncryptedChatTyping &data);

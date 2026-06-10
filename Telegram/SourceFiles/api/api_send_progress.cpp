@@ -11,9 +11,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/unixtime.h"
 #include "data/data_peer.h"
 #include "data/data_peer_values.h"
+#include "data/data_secret_chat.h"
 #include "data/data_user.h"
 #include "history/history.h"
 #include "main/main_session.h"
+#include "secret_chats/secret_chats_instance.h"
 
 namespace Api {
 namespace {
@@ -65,8 +67,14 @@ void SendProgressManager::update(
 		SendProgressType type,
 		int progress) {
 	const auto peer = history->peer;
-	if (peer->isSelf()
-		|| peer->isSecretChat()
+	if (const auto secret = peer->asSecretChat()) {
+		if (type == SendProgressType::Typing) {
+			secret->session().secretChats().sendTyping(
+				secret,
+				progress >= 0);
+		}
+		return;
+	} else if (peer->isSelf()
 		|| (peer->isChannel()
 			&& !peer->isMegagroup()
 			&& type != SendProgressType::Speaking)) {
