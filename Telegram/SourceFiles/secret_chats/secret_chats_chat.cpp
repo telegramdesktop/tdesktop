@@ -438,10 +438,17 @@ void Chat::flushHistory(bool revoke) {
 		sendServiceAction(
 			SecretApi::MTP_decryptedMessageActionFlushHistory());
 	}
+	clearMaterializedHistory();
+}
+
+void Chat::clearMaterializedHistory() {
+	_randomIdToMsgId.clear();
 	_history.clear();
 	persistHistory();
 	if (const auto history = session().data().historyLoaded(_peer)) {
 		history->clear(History::ClearType::ClearHistory);
+		history->setupLocalOnlyEntry();
+		history->updateChatListEntry();
 	}
 }
 
@@ -1039,12 +1046,7 @@ void Chat::applyDeleteMessages(const QVector<MTPlong> &randomIds) {
 }
 
 void Chat::applyFlushHistory() {
-	if (const auto history = session().data().historyLoaded(_peer)) {
-		history->clear(History::ClearType::DeleteChat);
-	}
-	_randomIdToMsgId.clear();
-	_history.clear();
-	persistHistory();
+	clearMaterializedHistory();
 }
 
 void Chat::readHistory() {

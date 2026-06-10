@@ -124,6 +124,7 @@ private:
 		const SecretApi::MTPDecryptedMessageAction &action);
 	void applyDeleteMessages(const QVector<MTPlong> &randomIds);
 	void applyFlushHistory();
+	void clearMaterializedHistory();
 	[[nodiscard]] HistoryItem *itemByRandomId(uint64 randomId) const;
 	void rememberItem(uint64 randomId, int64 msgId);
 

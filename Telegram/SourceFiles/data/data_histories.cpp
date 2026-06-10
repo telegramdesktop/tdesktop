@@ -427,9 +427,6 @@ void Histories::requestDialogEntry(
 			return;
 		}
 	} else if (history->peer->isSecretChat()) {
-		if (callback) {
-			callback();
-		}
 		return;
 	}
 	const auto i = _dialogRequests.find(history);
