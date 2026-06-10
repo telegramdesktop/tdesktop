@@ -268,6 +268,9 @@ public:
 		SecretChatId id,
 		const QByteArray &serialized);
 	[[nodiscard]] QByteArray readSecretChatState(SecretChatId id) const;
+	void writeSecretChatHistory(
+		SecretChatId id, const QByteArray &serialized);
+	[[nodiscard]] QByteArray readSecretChatHistory(SecretChatId id) const;
 	void removeSecretChat(SecretChatId id);
 
 	[[nodiscard]] bool encrypt(

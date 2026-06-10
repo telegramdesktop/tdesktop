@@ -3505,6 +3505,59 @@ void Account::writeSecretChatsQts(int32 qts) {
 	writeSecretChatsIndex();
 }
 
+void Account::writeSecretChatHistory(
+		SecretChatId id,
+		const QByteArray &serialized) {
+	const auto i = _secretChatsMap.find(id);
+	if (i == _secretChatsMap.cend()) {
+		return;
+	} else if (serialized.isEmpty()) {
+		if (i->second.history) {
+			ClearKey(i->second.history, _basePath);
+			i->second.history = 0;
+			writeSecretChatsIndex();
+		}
+		return;
+	}
+	const auto registering = !i->second.history;
+	if (registering) {
+		i->second.history = GenerateKey(_basePath);
+	}
+	auto data = EncryptedDescriptor(Serialize::bytearraySize(serialized));
+	data.stream << serialized;
+	auto file = FileWriteDescriptor(i->second.history, _basePath);
+	file.writeEncrypted(data, _localKey);
+
+	if (registering) {
+		writeSecretChatsIndex();
+	}
+}
+
+QByteArray Account::readSecretChatHistory(SecretChatId id) const {
+	const auto i = _secretChatsMap.find(id);
+	if (i == _secretChatsMap.cend() || !i->second.history) {
+		return {};
+	}
+	auto history = FileReadDescriptor();
+	if (!ReadEncryptedFile(
+			history,
+		i->second.history,
+		_basePath,
+		_localKey)) {
+		LOG(("App Error: could not read secret chat history %1."
+			).arg(rawIdFromSecretChatId(id)));
+		return {};
+	}
+	auto result = QByteArray();
+	history.stream >> result;
+	if (history.stream.status() != QDataStream::Ok) {
+		LOG(("App Error: could not parse secret chat history %1."
+			).arg(rawIdFromSecretChatId(id)));
+		return {};
+	}
+	return result;
+}
+
 void Account::removeSecretChat(SecretChatId id) {
 	const auto i = _secretChatsMap.find(id);
 	if (i == _secretChatsMap.cend()) {

@@ -120,6 +120,16 @@ private:
 	void applyFlushHistory();
 	[[nodiscard]] HistoryItem *itemByRandomId(uint64 randomId) const;
 	void rememberItem(uint64 randomId, int64 msgId);
+
+	void addTextMessage(
+		int64 msgId,
+		uint64 randomId,
+		bool out,
+		bool unread,
+		TimeId date,
+		const QString &text);
+	void restoreHistory();
+	void persistHistory();
 	void ackHisInSeqNo(int32 hisInSeqNo);
 	void requestResend(int32 fromRaw, int32 tillRaw);
 	void serveResend(int32 startWire, int32 endWire);
@@ -137,6 +147,8 @@ private:
 	base::flat_set<uint64> _seenRandomIds;
 
 	base::flat_map<uint64, int64> _randomIdToMsgId;
+
+	std::vector<HistoryRecord> _history;
 
 	TimeId _readTillDate = 0;
 

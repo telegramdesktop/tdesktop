@@ -61,6 +61,8 @@ public:
 		int32 stateQts);
 
 	void saveState(const ChatState &state);
+	void saveHistory(SecretChatId id, const QByteArray &serialized);
+	[[nodiscard]] QByteArray loadHistory(SecretChatId id);
 
 	void testDropNext(int32 rawId) {
 		_testDropNext = rawId;

@@ -76,8 +76,22 @@ struct ChatState {
 	}
 };
 
+struct HistoryRecord {
+	int64 msgId = 0;
+	uint64 randomId = 0;
+	bool out = false;
+	bool unread = false;
+	TimeId date = 0;
+	QString text;
+};
+
 [[nodiscard]] QByteArray SerializeState(const ChatState &state);
 [[nodiscard]] std::optional<ChatState> DeserializeState(
+	const QByteArray &serialized);
+
+[[nodiscard]] QByteArray SerializeHistory(
+	const std::vector<HistoryRecord> &history);
+[[nodiscard]] std::vector<HistoryRecord> DeserializeHistory(
 	const QByteArray &serialized);
 
 } // namespace SecretChats

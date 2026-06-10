@@ -16,6 +16,7 @@ namespace SecretChats {
 namespace {
 
 constexpr auto kStateVersion = qint32(3);
+constexpr auto kHistoryVersion = qint32(1);
 
 enum class StateFlag : qint32 {
 	Out = (1 << 0),
@@ -27,6 +28,11 @@ enum class StateFlag : qint32 {
 enum class OpFlag : qint32 {
 	Service = (1 << 0),
 	Sent = (1 << 1),
+};
+
+enum class RecordFlag : qint32 {
+	Out = (1 << 0),
+	Unread = (1 << 1),
 };
 
 [[nodiscard]] bool ValidStateValue(qint32 value) {
@@ -271,6 +277,69 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 	result.dhVersion = dhVersion;
 	result.exponent = exponent;
 	result.gaOrB = gaOrB;
+	return result;
+}
+
+QByteArray SerializeHistory(const std::vector<HistoryRecord> &history) {
+	auto result = QByteArray();
+	{
+		auto buffer = QBuffer(&result);
+		buffer.open(QIODevice::WriteOnly);
+		auto stream = QDataStream(&buffer);
+		stream.setVersion(QDataStream::Qt_5_1);
+		stream << qint32(kHistoryVersion) << qint32(history.size());
+		for (const auto &record : history) {
+			stream
+				<< qint64(record.msgId)
+				<< quint64(record.randomId)
+				<< ((record.out ? qint32(RecordFlag::Out) : 0)
+					| (record.unread ? qint32(
+						RecordFlag::Unread) : 0))
+				<< qint32(record.date)
+				<< record.text;
+		}
+	}
+	return result;
+}
+
+std::vector<HistoryRecord> DeserializeHistory(const QByteArray &serialized) {
+	auto result = std::vector<HistoryRecord>();
+	if (serialized.isEmpty()) {
+		return result;
+	}
+	auto stream = QDataStream(serialized);
+	stream.setVersion(QDataStream::Qt_5_1);
+	auto version = qint32();
+	auto count = qint32();
+	stream >> version >> count;
+	if (stream.status() != QDataStream::Ok
+		|| version != kHistoryVersion
+		|| count < 0) {
+		LOG(("SecretChats Error: could not parse a history blob."));
+		return result;
+	}
+	result.reserve(count);
+	for (auto i = qint32(0); i != count; ++i) {
+		auto record = HistoryRecord();
+		auto flags = qint32();
+		auto date = qint32();
+		stream
+			>> record.msgId
+			>> record.randomId
+			>> flags
+			>> date
+			>> record.text;
+		if (stream.status() != QDataStream::Ok) {
+			LOG(
+				("SecretChats Error: could not parse history "
+					"entries."));
+			return {};
+		}
+		record.out = (flags & qint32(RecordFlag::Out)) != 0;
+		record.unread = (flags & qint32(RecordFlag::Unread)) != 0;
+		record.date = date;
+		result.push_back(std::move(record));
+	}
 	return result;
 }
 

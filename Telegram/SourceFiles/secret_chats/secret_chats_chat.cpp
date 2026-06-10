@@ -76,6 +76,7 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 	_peer->setUser(user);
 	syncPeer();
 	materializeHistory();
+	restoreHistory();
 }
 
 Chat::~Chat() {
@@ -283,16 +284,13 @@ void Chat::sendText(const TextWithEntities &text) {
 
 	const auto randomId = allocateRandomId();
 	const auto msgId = ++_state.lastMsgId;
-	rememberItem(randomId, msgId);
-	history()->addNewLocalMessage(
-		{
-			.id = MsgId(msgId),
-			.flags = NewMessageFlags(_peer),
-			.from = session().userPeerId(),
-			.date = base::unixtime::now(),
-		},
-		text,
-		MTP_messageMediaEmpty());
+	addTextMessage(
+		msgId,
+		randomId,
+		true,
+		false,
+		base::unixtime::now(),
+		text.text);
 
 	const auto message = SecretApi::MTP_decryptedMessage(
 		MTP_flags(SecretApi::MTPDdecryptedMessage::Flag(0)),
@@ -735,16 +733,73 @@ void Chat::applyInboundText(
 		return;
 	}
 	const auto msgId = ++_state.lastMsgId;
+	addTextMessage(msgId, randomId, false, true, message.date, text);
+}
+
+void Chat::addTextMessage(
+		int64 msgId,
+		uint64 randomId,
+		bool out,
+		bool unread,
+		TimeId date,
+		const QString &text) {
 	rememberItem(randomId, msgId);
+	_history.push_back({
+		.msgId = msgId,
+		.randomId = randomId,
+		.out = out,
+		.unread = unread,
+		.date = date,
+		.text = text,
+	});
+	persistHistory();
 	history()->addNewLocalMessage(
 		{
 			.id = MsgId(msgId),
-			.flags = MessageFlag::ClientSideUnread,
-			.from = user()->id,
-			.date = message.date,
+			.flags = out
+				? NewMessageFlags(_peer)
+				: MessageFlags(MessageFlag::ClientSideUnread),
+			.from = out ? session().userPeerId() : user()->id,
+			.date = date,
 		},
 		TextWithEntities{ text },
 		MTP_messageMediaEmpty());
+}
+
+void Chat::restoreHistory() {
+	_history = DeserializeHistory(_owner->loadHistory(_state.id()));
+	if (_history.empty()) {
+		return;
+	}
+	const auto history = this->history();
+	auto unread = 0;
+	for (const auto &record : _history) {
+		_randomIdToMsgId[record.randomId] = record.msgId;
+
+		history->addNewLocalMessage(
+			{
+				.id = MsgId(record.msgId),
+				.flags = record.out
+					? MessageFlags(MessageFlag::Outgoing)
+					: MessageFlags(record.unread
+					? MessageFlag::ClientSideUnread
+						: MessageFlag()),
+				.from = record.out
+					? session().userPeerId()
+					: user()->id,
+				.date = record.date,
+			},
+			TextWithEntities{ record.text },
+			MTP_messageMediaEmpty());
+		if (record.unread) {
+			++unread;
+		}
+	}
+	history->setUnreadCount(unread);
+}
+
+void Chat::persistHistory() {
+	_owner->saveHistory(_state.id(), SerializeHistory(_history));
 }
 
 void Chat::rememberItem(uint64 randomId, int64 msgId) {
@@ -795,10 +850,22 @@ void Chat::applyInboundAction(
 }
 
 void Chat::applyDeleteMessages(const QVector<MTPlong> &randomIds) {
+	auto changed = false;
 	for (const auto &randomId : randomIds) {
 		if (const auto item = itemByRandomId(randomId.v)) {
 			item->destroy();
 		}
+		const auto i = ranges::find(
+			_history,
+			uint64(randomId.v),
+			&HistoryRecord::randomId);
+		if (i != end(_history)) {
+			_history.erase(i);
+			changed = true;
+		}
+	}
+	if (changed) {
+		persistHistory();
 	}
 }
 
@@ -807,6 +874,8 @@ void Chat::applyFlushHistory() {
 		history->clear(History::ClearType::DeleteChat);
 	}
 	_randomIdToMsgId.clear();
+	_history.clear();
+	persistHistory();
 }
 
 void Chat::readHistory() {
@@ -834,6 +903,17 @@ void Chat::readHistory() {
 	history->setUnreadCount(0);
 	history->setInboxReadTill(till->id);
 	history->updateChatListEntry();
+
+	auto changed = false;
+	for (auto &record : _history) {
+		if (record.unread) {
+			record.unread = false;
+			changed = true;
+		}
+	}
+	if (changed) {
+		persistHistory();
+	}
 	if (till->date() <= _readTillDate) {
 		return;
 	}

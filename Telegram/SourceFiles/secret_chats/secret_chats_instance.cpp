@@ -225,6 +225,14 @@ void Instance::saveState(const ChatState &state) {
 		SerializeState(state));
 }
 
+void Instance::saveHistory(SecretChatId id, const QByteArray &serialized) {
+	_session->local().writeSecretChatHistory(id, serialized);
+}
+
+QByteArray Instance::loadHistory(SecretChatId id) {
+	return _session->local().readSecretChatHistory(id);
+}
+
 Chat *Instance::chatByRawId(int32 rawId) const {
 	const auto i = _chats.find(secretChatIdFromRawId(rawId));
 	return (i != end(_chats)) ? i->second.get() : nullptr;
