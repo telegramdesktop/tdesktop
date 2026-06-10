@@ -92,33 +92,26 @@ private:
 	[[nodiscard]] HistoryItem *outboxItem(const OutboxOp &op) const;
 	void wipeOutbox();
 
-	struct InboundMessage {
-		QByteArray object;
-		TimeId date = 0;
-		int32 seq = 0;
-		int32 ack = 0;
-		int version = 2;
-	};
-
 	void processParked();
 	void handleDecrypted(
 		const QByteArray &object,
 		TimeId date,
 		int version);
-	void processInbound(InboundMessage &&message);
-	void applyInbound(const InboundMessage &message);
+	void processInbound(PendingInbound &&message);
+	void drainPendingInbound();
+	void applyInbound(const PendingInbound &message);
 	void applyInboundText(
-		const InboundMessage &message,
+		const PendingInbound &message,
 		uint64 randomId,
 		const QString &text);
 	void applyInboundAction(
-		const InboundMessage &message,
+		const PendingInbound &message,
 		uint64 randomId,
 		const SecretApi::MTPDecryptedMessageAction &action);
 	void ackHisInSeqNo(int32 hisInSeqNo);
 	void requestResend(int32 fromRaw, int32 tillRaw);
 	void serveResend(int32 startWire, int32 endWire);
-	void maybeServeEarlyResend(const InboundMessage &message);
+	void maybeServeEarlyResend(const PendingInbound &message);
 
 	const not_null<Instance*> _owner;
 	ChatState _state;
@@ -129,11 +122,7 @@ private:
 
 	std::vector<std::pair<QByteArray, TimeId>> _parkedEnvelopes;
 
-	base::flat_map<int32, InboundMessage> _pendingInbound;
-
 	base::flat_set<uint64> _seenRandomIds;
-
-	int32 _resendRequestedTill = -1;
 
 };
 

@@ -15,7 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace SecretChats {
 namespace {
 
-constexpr auto kStateVersion = qint32(2);
+constexpr auto kStateVersion = qint32(3);
 
 enum class StateFlag : qint32 {
 	Out = (1 << 0),
@@ -99,6 +99,17 @@ QByteArray SerializeState(const ChatState &state) {
 						OpFlag::Sent) : 0))
 				<< op.wrapper;
 		}
+		stream
+			<< qint32(state.resendRequestedTill)
+			<< qint32(state.pendingInbound.size());
+		for (const auto &[seq, pending] : state.pendingInbound) {
+			stream
+				<< qint32(pending.seq)
+				<< qint32(pending.ack)
+				<< qint32(pending.version)
+				<< qint32(pending.date)
+				<< pending.object;
+		}
 	}
 	return result;
 }
@@ -165,6 +176,8 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 		: qint32(-1);
 	auto lastMsgId = qint64(0);
 	auto outbox = std::vector<OutboxOp>();
+	auto resendRequestedTill = qint32(-1);
+	auto pendingInbound = base::flat_map<int32, PendingInbound>();
 	if (version >= 2) {
 		auto count = qint32();
 		stream >> mtprotoV2Watermark >> lastMsgId >> count;
@@ -193,6 +206,28 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 				.sent = (opFlags & qint32(OpFlag::Sent)) != 0,
 				.wrapper = wrapper,
 			});
+		}
+	}
+	if (version >= 3) {
+		auto count = qint32();
+		stream >> resendRequestedTill >> count;
+		if (stream.status() != QDataStream::Ok || count < 0) {
+			return std::nullopt;
+		}
+		for (auto i = qint32(0); i != count; ++i) {
+			auto pending = PendingInbound();
+			auto date = qint32();
+			stream
+				>> pending.seq
+				>> pending.ack
+				>> pending.version
+				>> date
+				>> pending.object;
+			pending.date = date;
+			pendingInbound.emplace(
+				pending.seq,
+				std::move(
+				pending));
 		}
 	}
 	if (stream.status() != QDataStream::Ok
@@ -225,7 +260,9 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 	result.hisInSeqNo = hisInSeqNo;
 	result.mtprotoV2Watermark = mtprotoV2Watermark;
 	result.lastMsgId = lastMsgId;
+	result.resendRequestedTill = resendRequestedTill;
 	result.outbox = std::move(outbox);
+	result.pendingInbound = std::move(pendingInbound);
 	result.key = key;
 	result.keyFingerprint = keyFingerprint;
 	result.keyHash = keyHash;

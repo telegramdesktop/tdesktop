@@ -121,6 +121,7 @@ void Chat::resume() {
 	case State::Ready:
 		checkStillExists();
 		resendUnsent();
+		drainPendingInbound();
 		break;
 	case State::Closed:
 		if (_state.discardPending) {
@@ -430,7 +431,12 @@ void Chat::wipeOutbox() {
 	_state.outbox.clear();
 	_sendRetries.clear();
 	_parkedEnvelopes.clear();
-	_pendingInbound.clear();
+	for (auto &[seq, pending] : _state.pendingInbound) {
+		bytes::set_with_const(
+			bytes::make_detached_span(pending.object),
+			gsl::byte());
+	}
+	_state.pendingInbound.clear();
 }
 
 void Chat::handleEncrypted(const QByteArray &data, TimeId date) {
@@ -599,7 +605,7 @@ void Chat::handleDecrypted(
 
 	auto serialized = mtpBuffer();
 	fields.vmessage().write(serialized);
-	auto message = InboundMessage{
+	auto message = PendingInbound{
 		.object = QByteArray(
 			reinterpret_cast<const char*>(serialized.constData()),
 			serialized.size() * sizeof(mtpPrime)),
@@ -609,6 +615,10 @@ void Chat::handleDecrypted(
 		.version = version,
 	};
 	if (outRaw > _state.inSeqNo) {
+		if (_state.pendingInbound.size() >= 32) {
+			failAndDiscard(u"Pending queue overflow."_q);
+			return;
+		}
 		LOG(("SecretChats Info: gap %1..%2 in chat %3, queued."
 			).arg(
 				_state.inSeqNo
@@ -617,27 +627,32 @@ void Chat::handleDecrypted(
 			).arg(_state.rawId));
 		maybeServeEarlyResend(message);
 		const auto requestTill = outRaw - 1;
-		if (requestTill > _resendRequestedTill) {
+		if (requestTill > _state.resendRequestedTill) {
 			requestResend(
 				std::max(
 					_state.inSeqNo,
-					_resendRequestedTill + 1),
+					_state.resendRequestedTill + 1),
 				requestTill);
-			_resendRequestedTill = requestTill;
+			_state.resendRequestedTill = requestTill;
 		}
-		_pendingInbound[outRaw] = std::move(message);
+		_state.pendingInbound[outRaw] = std::move(message);
+		persist();
 		return;
 	}
 	processInbound(std::move(message));
-	while (!_pendingInbound.empty()
-		&& _pendingInbound.begin()->first == _state.inSeqNo) {
-		auto next = std::move(_pendingInbound.begin()->second);
-		_pendingInbound.erase(_pendingInbound.begin());
+	drainPendingInbound();
+}
+
+void Chat::drainPendingInbound() {
+	while (!_state.pendingInbound.empty()
+		&& _state.pendingInbound.begin()->first == _state.inSeqNo) {
+		auto next = std::move(_state.pendingInbound.begin()->second);
+		_state.pendingInbound.erase(_state.pendingInbound.begin());
 		processInbound(std::move(next));
 	}
 }
 
-void Chat::processInbound(InboundMessage &&message) {
+void Chat::processInbound(PendingInbound &&message) {
 	if (message.seq >= 0) {
 		Assert(message.seq == _state.inSeqNo);
 		++_state.inSeqNo;
@@ -657,7 +672,7 @@ void Chat::processInbound(InboundMessage &&message) {
 	persist();
 }
 
-void Chat::applyInbound(const InboundMessage &message) {
+void Chat::applyInbound(const PendingInbound &message) {
 	const auto prime = reinterpret_cast<const mtpPrime*>(
 		message.object.constData());
 	auto from = prime;
@@ -706,7 +721,7 @@ void Chat::applyInbound(const InboundMessage &message) {
 }
 
 void Chat::applyInboundText(
-		const InboundMessage &message,
+		const PendingInbound &message,
 		uint64 randomId,
 		const QString &text) {
 	if (text.isEmpty()) {
@@ -729,7 +744,7 @@ void Chat::applyInboundText(
 }
 
 void Chat::applyInboundAction(
-		const InboundMessage &message,
+		const PendingInbound &message,
 		uint64 randomId,
 		const SecretApi::MTPDecryptedMessageAction &action) {
 	if (!_seenRandomIds.emplace(randomId).second) {
@@ -818,7 +833,7 @@ void Chat::serveResend(int32 startWire, int32 endWire) {
 	}
 }
 
-void Chat::maybeServeEarlyResend(const InboundMessage &message) {
+void Chat::maybeServeEarlyResend(const PendingInbound &message) {
 	const auto prime = reinterpret_cast<const mtpPrime*>(
 		message.object.constData());
 	auto from = prime;

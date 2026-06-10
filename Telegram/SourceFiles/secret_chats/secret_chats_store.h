@@ -26,6 +26,14 @@ struct OutboxOp {
 	QByteArray wrapper;
 };
 
+struct PendingInbound {
+	QByteArray object;
+	TimeId date = 0;
+	int32 seq = 0;
+	int32 ack = 0;
+	int32 version = 2;
+};
+
 struct ChatState {
 	int32 rawId = 0;
 	uint64 accessHash = 0;
@@ -48,7 +56,10 @@ struct ChatState {
 
 	int64 lastMsgId = 0;
 
+	int32 resendRequestedTill = -1;
+
 	std::vector<OutboxOp> outbox;
+	base::flat_map<int32, PendingInbound> pendingInbound;
 
 	QByteArray key;
 	uint64 keyFingerprint = 0;

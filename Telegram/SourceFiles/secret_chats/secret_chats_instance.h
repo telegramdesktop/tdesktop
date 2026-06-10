@@ -58,6 +58,10 @@ public:
 
 	void saveState(const ChatState &state);
 
+	void testDropNext(int32 rawId) {
+		_testDropNext = rawId;
+	}
+
 private:
 	struct DhConfig {
 		int32 version = 0;
@@ -91,6 +95,7 @@ private:
 
 	int32 _qts = -1;
 	int32 _ackedQts = -1;
+	int32 _testDropNext = 0;
 	base::flat_map<int32, MTPEncryptedMessage> _pendingMessages;
 	base::Timer _qtsGapTimer;
 	base::Timer _receivedQueueTimer;

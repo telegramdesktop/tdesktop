@@ -359,6 +359,12 @@ void Instance::processMessage(const MTPEncryptedMessage &message) {
 	const auto chatId = message.match([](const auto &data) {
 		return data.vchat_id().v;
 	});
+	if (_testDropNext && _testDropNext == chatId) {
+		_testDropNext = 0;
+		LOG(("SecretChats Info: TEST dropped a message in chat %1."
+			).arg(chatId));
+		return;
+	}
 	const auto chat = chatByRawId(chatId);
 	if (!chat) {
 		LOG(("SecretChats Info: message for unknown chat %1, "
