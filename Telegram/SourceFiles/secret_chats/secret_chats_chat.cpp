@@ -595,6 +595,11 @@ void Chat::applySent(uint64 randomId, TimeId date) {
 	}
 }
 
+void Chat::failUploadedFile(int64 msgId) {
+	_pendingUploads.remove(msgId);
+	dropSendingMedia(msgId);
+}
+
 void Chat::failSent(uint64 randomId, const MTP::Error &error) {
 	LOG(("SecretChats Error: send %1 in chat %2 failed: %3."
 		).arg(

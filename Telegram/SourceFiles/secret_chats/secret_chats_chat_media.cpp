@@ -137,42 +137,65 @@ void Chat::applySentFile(
 	const auto op = opByRandomId(randomId);
 	if (!op) {
 		return;
-	}
-	op->sent = true;
-	file.match(
-		[&](const MTPDencryptedFile &data) {
-		op->file = {
-			.kind = OutboxFileKind::Remote,
-			.id = data.vid().v,
-			.accessHash = uint64(data.vaccess_hash().v),
-		};
-		const auto envelope = EnvelopeFile{
-			.id = data.vid().v,
-			.accessHash = uint64(data.vaccess_hash().v),
-			.size = int64(data.vsize().v),
-			.dcId = data.vdc_id().v,
-			.fingerprint = data.vkey_fingerprint().v,
-		};
+	} else if (file.type() == mtpc_encryptedFileEmpty) {
+		LOG(("SecretChats Error: empty file sent in chat "
+			"%1.").arg(_state.rawId));
+		const auto msgId = op->msgId;
 		const auto i = ranges::find(
-			_history,
-			op->msgId,
-			&HistoryRecord::msgId);
-		if (i != end(_history)) {
-			i->file = envelope;
-			persistHistory();
-			if (const auto media = ParseMedia(i->mediaTl)) {
-				RegisterFileSecret(
-					&session(),
-					envelope.id,
-					*media);
-			}
+			_state.outbox,
+			randomId,
+			&OutboxOp::randomId);
+		if (i != end(_state.outbox)) {
+			_state.outbox.erase(i);
 		}
-	},
-		[&](const MTPDencryptedFileEmpty &) {
-	});
+		persist();
+		dropSendingMedia(msgId);
+		return;
+	}
+	const auto &data = file.c_encryptedFile();
+	op->sent = true;
+	op->file = {
+		.kind = OutboxFileKind::Remote,
+		.id = data.vid().v,
+		.accessHash = uint64(data.vaccess_hash().v),
+	};
+	const auto envelope = EnvelopeFile{
+		.id = data.vid().v,
+		.accessHash = uint64(data.vaccess_hash().v),
+		.size = int64(data.vsize().v),
+		.dcId = data.vdc_id().v,
+		.fingerprint = data.vkey_fingerprint().v,
+	};
+	const auto i = ranges::find(
+		_history,
+		op->msgId,
+		&HistoryRecord::msgId);
+	if (i != end(_history)) {
+		i->file = envelope;
+		persistHistory();
+		if (const auto media = ParseMedia(i->mediaTl)) {
+			RegisterFileSecret(&session(), envelope.id, *media);
+		}
+	}
 	persist();
 	if (const auto item = outboxItem(*op)) {
 		item->markSent();
+	}
+}
+
+void Chat::dropSendingMedia(int64 msgId) {
+	if (const auto item = session().data().message(
+		_peer->id,
+		MsgId(
+		msgId))) {
+		if (item->isSending()) {
+			item->sendFailed();
+		}
+	}
+	const auto i = ranges::find(_history, msgId, &HistoryRecord::msgId);
+	if (i != end(_history)) {
+		_history.erase(i);
+		persistHistory();
 	}
 }
 

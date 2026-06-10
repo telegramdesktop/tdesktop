@@ -62,6 +62,7 @@ public:
 	void sendUploadedFile(
 		FullMsgId localId,
 		const Api::RemoteFileInfo &info);
+	void failUploadedFile(FullMsgId localId);
 	void deleteMessages(
 		not_null<SecretChatData*> peer,
 		const std::vector<int64> &msgIds);

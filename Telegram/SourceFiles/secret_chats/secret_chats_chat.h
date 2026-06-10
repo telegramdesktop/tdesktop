@@ -70,6 +70,7 @@ public:
 		const TextWithEntities &caption,
 		const MTPMessageMedia &previewMedia);
 	void sendUploadedFile(int64 msgId, const Api::RemoteFileInfo &info);
+	void failUploadedFile(int64 msgId);
 	void deleteMessages(const std::vector<int64> &msgIds);
 	void flushHistory(bool revoke);
 	void setTTL(int32 ttl);
@@ -158,6 +159,7 @@ private:
 		int64 msgId,
 		const PendingUpload &pending,
 		const Api::RemoteFileInfo &info);
+	void dropSendingMedia(int64 msgId);
 
 	struct Decrypted {
 		QByteArray object;

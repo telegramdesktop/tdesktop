@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "media/media_video_encode.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "storage/file_download.h"
 #include "storage/localimageloader.h"
 #include "storage/storage_account.h"
@@ -271,12 +272,20 @@ void Uploader::processDocumentProgress(FullMsgId itemId) {
 }
 
 void Uploader::processPhotoFailed(FullMsgId itemId) {
+	if (peerIsSecretChat(itemId.peer)) {
+		session().secretChats().failUploadedFile(itemId);
+		return;
+	}
 	if (const auto item = session().data().message(itemId)) {
 		sendProgressUpdate(item, Api::SendProgressType::UploadPhoto, -1);
 	}
 }
 
 void Uploader::processDocumentFailed(FullMsgId itemId) {
+	if (peerIsSecretChat(itemId.peer)) {
+		session().secretChats().failUploadedFile(itemId);
+		return;
+	}
 	if (const auto item = session().data().message(itemId)) {
 		const auto media = item->media();
 		const auto document = media ? media->document() : nullptr;

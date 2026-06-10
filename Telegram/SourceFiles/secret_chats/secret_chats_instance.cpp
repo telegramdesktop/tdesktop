@@ -276,6 +276,15 @@ void Instance::sendUploadedFile(
 	}
 }
 
+void Instance::failUploadedFile(FullMsgId localId) {
+	const auto rawId = rawIdFromSecretChatId(
+		peerToSecretChat(
+		localId.peer));
+	if (const auto chat = chatByRawId(rawId)) {
+		chat->failUploadedFile(localId.msg.bare);
+	}
+}
+
 void Instance::handleUpdate(const MTPDupdateEncryption &data) {
 	const auto &chat = data.vchat();
 	chat.match([&](const MTPDencryptedChatRequested &data) {
