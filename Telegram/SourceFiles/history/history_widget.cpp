@@ -9128,9 +9128,7 @@ Data::SendError HistoryWidget::computeSendRestriction() const {
 				return Data::SendError(
 					tr::lng_secret_chat_closed(tr::now));
 			case SecretChatState::Ready:
-				return Data::SendError(
-					u"Sending messages is not "
-						u"implemented yet."_q);
+				return Data::SendError();
 			}
 		}
 		return Data::SendError(u"Secret chat is not ready."_q);
