@@ -4714,6 +4714,22 @@ void HistoryItem::sendFailed() {
 		Data::HistoryUpdate::Flag::ClientSideMessages);
 }
 
+void HistoryItem::markSent() {
+	const auto all = MessageFlag::BeingSent | MessageFlag::SendingFailed;
+	const auto was = (_flags & all);
+	if (!was) {
+		return;
+	}
+	_flags &= ~all;
+	_history->owner().notifyItemDataChange(this);
+	_history->updateChatListEntry();
+	if (was & MessageFlag::SendingFailed) {
+		_history->session().changes().historyUpdated(
+			_history,
+			Data::HistoryUpdate::Flag::ClientSideMessages);
+	}
+}
+
 bool HistoryItem::needCheck() const {
 	return (out() && !isEmpty())
 		|| (!isRegular() && _history->peer->isSelf());

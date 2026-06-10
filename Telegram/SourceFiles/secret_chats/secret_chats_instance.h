@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 class UserData;
 class SecretChatData;
+struct TextWithEntities;
 
 namespace Main {
 class Session;
@@ -37,6 +38,10 @@ public:
 		Fn<void(not_null<SecretChatData*>)> done,
 		Fn<void(const QString &)> fail);
 	void discard(not_null<SecretChatData*> peer, bool deleteHistory);
+
+	void sendText(
+		not_null<SecretChatData*> peer,
+		const TextWithEntities &text);
 
 	void handleUpdate(const MTPDupdateEncryption &data);
 	void handleUpdate(const MTPDupdateNewEncryptedMessage &data);

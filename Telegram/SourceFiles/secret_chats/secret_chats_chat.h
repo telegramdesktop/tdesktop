@@ -10,12 +10,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_store.h"
 
 class History;
+class HistoryItem;
 class UserData;
 class SecretChatData;
+struct TextWithEntities;
 
 namespace Main {
 class Session;
 } // namespace Main
+
+namespace MTP {
+class Error;
+} // namespace MTP
 
 namespace SecretChats {
 
@@ -47,8 +53,17 @@ public:
 	void apply(const MTPEncryptedChat &chat);
 	void discard(bool deleteHistory);
 
+	void sendText(const TextWithEntities &text);
+
 private:
 	[[nodiscard]] Main::Session &session() const;
+	[[nodiscard]] not_null<History*> history() const;
+
+	[[nodiscard]] int xIn() const {
+		return _state.out ? 0 : 1;
+	}
+	[[nodiscard]] MTPInputEncryptedChat inputChat() const;
+	[[nodiscard]] uint64 allocateRandomId() const;
 
 	void applyWaiting(const MTPDencryptedChatWaiting &data);
 	void applyReady(const MTPDencryptedChat &data);
@@ -63,10 +78,23 @@ private:
 	void syncPeer();
 	void materializeHistory();
 
+	void sendNotifyLayer();
+
+	void enqueueAndSend(OutboxOp &&op);
+	void sendOp(const OutboxOp &op);
+	void resendUnsent();
+	void applySent(uint64 randomId, TimeId date);
+	void failSent(uint64 randomId, const MTP::Error &error);
+	[[nodiscard]] OutboxOp *opByRandomId(uint64 randomId);
+	[[nodiscard]] HistoryItem *outboxItem(const OutboxOp &op) const;
+	void wipeOutbox();
+
 	const not_null<Instance*> _owner;
 	ChatState _state;
 	SecretChatData *_peer = nullptr;
 	mtpRequestId _requestId = 0;
+
+	base::flat_map<uint64, int> _sendRetries;
 
 };
 

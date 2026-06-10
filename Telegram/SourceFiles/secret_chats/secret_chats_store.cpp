@@ -15,13 +15,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace SecretChats {
 namespace {
 
-constexpr auto kStateVersion = qint32(1);
+constexpr auto kStateVersion = qint32(2);
 
 enum class StateFlag : qint32 {
 	Out = (1 << 0),
 	DiscardPending = (1 << 1),
 	MtprotoV2Seen = (1 << 2),
 	DiscardWithHistory = (1 << 3),
+};
+
+enum class OpFlag : qint32 {
+	Service = (1 << 0),
+	Sent = (1 << 1),
 };
 
 [[nodiscard]] bool ValidStateValue(qint32 value) {
@@ -54,8 +59,6 @@ QByteArray SerializeState(const ChatState &state) {
 		const auto flags = (state.out ? qint32(StateFlag::Out) : 0)
 			| (state.discardPending ? qint32(
 				StateFlag::DiscardPending) : 0)
-			| (state.mtprotoV2Seen ? qint32(
-				StateFlag::MtprotoV2Seen) : 0)
 			| (state.discardWithHistory
 				? qint32(StateFlag::DiscardWithHistory)
 				: 0);
@@ -82,7 +85,20 @@ QByteArray SerializeState(const ChatState &state) {
 			<< qint32(state.dhG)
 			<< qint32(state.dhVersion)
 			<< state.exponent
-			<< state.gaOrB;
+			<< state.gaOrB
+			<< qint32(state.mtprotoV2Watermark)
+			<< qint64(state.lastMsgId)
+			<< qint32(state.outbox.size());
+		for (const auto &op : state.outbox) {
+			stream
+				<< qint32(op.seq)
+				<< quint64(op.randomId)
+				<< qint64(op.msgId)
+				<< ((op.service ? qint32(OpFlag::Service) : 0)
+					| (op.sent ? qint32(
+						OpFlag::Sent) : 0))
+				<< op.wrapper;
+		}
 	}
 	return result;
 }
@@ -93,7 +109,9 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 
 	auto version = qint32();
 	stream >> version;
-	if (stream.status() != QDataStream::Ok || version != kStateVersion) {
+	if (stream.status() != QDataStream::Ok
+		|| version < 1
+		|| version > kStateVersion) {
 		return std::nullopt;
 	}
 	auto rawId = qint32();
@@ -141,6 +159,42 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 		>> dhVersion
 		>> exponent
 		>> gaOrB;
+
+	auto mtprotoV2Watermark = (flags & qint32(StateFlag::MtprotoV2Seen))
+		? qint32(0)
+		: qint32(-1);
+	auto lastMsgId = qint64(0);
+	auto outbox = std::vector<OutboxOp>();
+	if (version >= 2) {
+		auto count = qint32();
+		stream >> mtprotoV2Watermark >> lastMsgId >> count;
+		if (stream.status() != QDataStream::Ok || count < 0) {
+			return std::nullopt;
+		}
+		outbox.reserve(count);
+		for (auto i = qint32(0); i != count; ++i) {
+			auto seq = qint32();
+			auto randomId = quint64();
+			auto msgId = qint64();
+			auto opFlags = qint32();
+			auto wrapper = QByteArray();
+			stream
+				>> seq
+				>> randomId
+				>> msgId
+				>> opFlags
+				>> wrapper;
+			outbox.push_back({
+				.seq = seq,
+				.randomId = randomId,
+				.msgId = msgId,
+				.service = (opFlags & qint32(
+					OpFlag::Service)) != 0,
+				.sent = (opFlags & qint32(OpFlag::Sent)) != 0,
+				.wrapper = wrapper,
+			});
+		}
+	}
 	if (stream.status() != QDataStream::Ok
 		|| !rawId
 		|| !userId
@@ -161,8 +215,6 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 		StateFlag::DiscardPending)) != 0;
 	result.discardWithHistory
 		= (flags & qint32(StateFlag::DiscardWithHistory)) != 0;
-	result.mtprotoV2Seen = (flags & qint32(
-		StateFlag::MtprotoV2Seen)) != 0;
 	result.date = date;
 	result.folderId = folderId;
 	result.myLayer = myLayer;
@@ -171,6 +223,9 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 	result.inSeqNo = inSeqNo;
 	result.outSeqNo = outSeqNo;
 	result.hisInSeqNo = hisInSeqNo;
+	result.mtprotoV2Watermark = mtprotoV2Watermark;
+	result.lastMsgId = lastMsgId;
+	result.outbox = std::move(outbox);
 	result.key = key;
 	result.keyFingerprint = keyFingerprint;
 	result.keyHash = keyHash;

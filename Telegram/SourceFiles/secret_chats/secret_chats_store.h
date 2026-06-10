@@ -17,6 +17,15 @@ enum class State : qint32 {
 	Closed = 4,
 };
 
+struct OutboxOp {
+	int32 seq = 0;
+	uint64 randomId = 0;
+	int64 msgId = 0;
+	bool service = false;
+	bool sent = false;
+	QByteArray wrapper;
+};
+
 struct ChatState {
 	int32 rawId = 0;
 	uint64 accessHash = 0;
@@ -26,7 +35,6 @@ struct ChatState {
 	bool out = false;
 	bool discardPending = false;
 	bool discardWithHistory = false;
-	bool mtprotoV2Seen = false;
 	TimeId date = 0;
 	int32 folderId = 0;
 	int32 myLayer = 0;
@@ -35,6 +43,13 @@ struct ChatState {
 	int32 inSeqNo = 0;
 	int32 outSeqNo = 0;
 	int32 hisInSeqNo = 0;
+
+	int32 mtprotoV2Watermark = -1;
+
+	int64 lastMsgId = 0;
+
+	std::vector<OutboxOp> outbox;
+
 	QByteArray key;
 	uint64 keyFingerprint = 0;
 	QByteArray keyHash;

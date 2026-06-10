@@ -119,6 +119,18 @@ void Instance::discard(
 	}
 }
 
+void Instance::sendText(
+		not_null<SecretChatData*> peer,
+		const TextWithEntities &text) {
+	const auto chat = chatByRawId(peer->rawId());
+	if (!chat || chat->state().state != State::Ready) {
+		LOG(("SecretChats Error: sendText into a not-ready chat %1."
+			).arg(peer->rawId()));
+		return;
+	}
+	chat->sendText(text);
+}
+
 void Instance::handleUpdate(const MTPDupdateEncryption &data) {
 	const auto &chat = data.vchat();
 	chat.match([&](const MTPDencryptedChatRequested &data) {
