@@ -1364,7 +1364,8 @@ Manager::DisplayOptions Manager::getNotificationOptions(
 	result.hideNameAndPhoto = hideEverything
 		|| (view > Core::Settings::NotifyView::ShowName);
 	result.hideMessageText = hideEverything
-		|| (view > Core::Settings::NotifyView::ShowPreview);
+		|| (view > Core::Settings::NotifyView::ShowPreview)
+		|| (peer && peer->isSecretChat());
 	result.hideMarkAsRead = result.hideMessageText
 		|| (type != Data::ItemNotificationType::Message)
 		|| !item
