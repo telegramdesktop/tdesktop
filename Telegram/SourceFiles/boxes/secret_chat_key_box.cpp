@@ -1,0 +1,138 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#include "boxes/secret_chat_key_box.h"
+
+#include "data/data_secret_chat.h"
+#include "data/data_user.h"
+#include "lang/lang_keys.h"
+#include "ui/layers/generic_box.h"
+#include "ui/text/text_utilities.h"
+#include "ui/widgets/labels.h"
+#include "ui/wrap/padding_wrap.h"
+
+#include "styles/style_boxes.h"
+#include "styles/style_layers.h"
+
+namespace {
+
+constexpr auto kIdenticonGrid = 12;
+constexpr auto kHexLines = 4;
+constexpr auto kHexLineBytes = 8;
+
+[[nodiscard]] QImage GenerateIdenticon(const QByteArray &keyHash, int size) {
+	const auto colors = std::array<QColor, 4>{
+		QColor(0xFF, 0xFF, 0xFF),
+		QColor(0xD5, 0xE6, 0xF3),
+		QColor(0x2D, 0x57, 0x75),
+		QColor(0x2F, 0x99, 0xC9),
+	};
+	const auto ratio = style::DevicePixelRatio();
+	auto result = QImage(
+		QSize(size, size) * ratio,
+		QImage::Format_ARGB32_Premultiplied);
+	result.setDevicePixelRatio(ratio);
+	result.fill(colors[0]);
+	if (keyHash.size() * 4 < kIdenticonGrid * kIdenticonGrid) {
+		return result;
+	}
+	auto p = QPainter(&result);
+	const auto data = reinterpret_cast<const uchar*>(keyHash.constData());
+	const auto edge = [&](int index) {
+		return (index * size) / kIdenticonGrid;
+	};
+	for (auto row = 0; row != kIdenticonGrid; ++row) {
+		for (auto column = 0; column != kIdenticonGrid; ++column) {
+			const auto cell = row * kIdenticonGrid + column;
+			const auto value
+				= (data[cell / 4] >> ((cell % 4) * 2)) & 0x03;
+			p.fillRect(
+				edge(column),
+				edge(row),
+				edge(column + 1) - edge(column),
+				edge(row + 1) - edge(row),
+				colors[value]);
+		}
+	}
+	p.end();
+	return result;
+}
+
+[[nodiscard]] QString HexText(const QByteArray &keyHash) {
+	auto lines = QStringList();
+	for (auto i = 0; i != kHexLines; ++i) {
+		const auto line = keyHash.mid(
+			i * kHexLineBytes,
+			kHexLineBytes);
+		lines.push_back(QString::fromLatin1(line.toHex()));
+	}
+	return lines.join('\n');
+}
+
+} // namespace
+
+void SecretChatKeyBox(
+		not_null<Ui::GenericBox*> box,
+		not_null<SecretChatData*> chat) {
+	box->setTitle(tr::lng_secret_chat_key_title());
+	box->setWidth(st::boxWideWidth);
+
+	const auto size = st::secretChatKeyImageSize;
+	const auto image = box->addRow(
+		object_ptr<Ui::FixedHeightWidget>(box, size),
+		st::secretChatKeyImagePadding);
+	const auto identicon = image->lifetime().make_state<QImage>();
+	chat->keyHashValue(
+	) | rpl::on_next([=](const QByteArray &keyHash) {
+		*identicon = GenerateIdenticon(keyHash, size);
+		image->update();
+	}, image->lifetime());
+	image->paintRequest(
+	) | rpl::on_next([=] {
+		auto p = QPainter(image);
+		p.drawImage((image->width() - size) / 2, 0, *identicon);
+	}, image->lifetime());
+
+	box->addRow(
+		object_ptr<Ui::FlatLabel>(
+			box,
+			chat->keyHashValue() | rpl::map(
+				[](const QByteArray &keyHash) {
+				return Ui::Text::Wrapped(
+					{ HexText(keyHash) },
+					EntityType::Code);
+			}),
+			st::secretChatKeyHexLabel),
+		st::secretChatKeyHexPadding);
+
+	const auto name = chat->user()
+		? chat->user()->shortName()
+		: QString();
+	auto about = tr::lng_secret_chat_key_about(
+		tr::now,
+		lt_user,
+		tr::bold(name),
+		tr::marked);
+	about.append(u"\n\n"_q).append(
+		tr::lng_secret_chat_key_about_verify(
+			tr::now,
+			lt_user,
+			tr::bold(name),
+			tr::marked));
+	about.append(u"\n\n"_q).append(
+		tr::lng_secret_chat_key_link(
+			tr::now,
+			tr::url(u"https://telegram.org/faq#secret-chats"_q)));
+	box->addRow(
+		object_ptr<Ui::FlatLabel>(
+			box,
+			rpl::single(std::move(about)),
+			st::secretChatKeyAboutLabel),
+		st::secretChatKeyAboutPadding);
+
+	box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+}

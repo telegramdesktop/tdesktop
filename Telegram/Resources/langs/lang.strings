@@ -9898,6 +9898,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_secret_chat_joined" = "{user} joined your secret chat";
 "lng_secret_chat_created" = "You joined the secret chat";
 "lng_secret_chat_closed" = "Secret chat cancelled";
+"lng_secret_chat_key_title" = "Encryption Key";
+"lng_secret_chat_key_about" = "This image and text were derived from the encryption key for this secret chat with {user}.";
+"lng_secret_chat_key_about_verify" = "If they look the same on {user}'s device, end-to-end encryption is guaranteed.";
+"lng_secret_chat_key_link" = "Learn more at telegram.org";
 
 "lng_agent_add_key" = "Add Your AI API key";
 "lng_agent_add_key_about" = "This chatbot works only if you have an active subscription for an AI service.";
