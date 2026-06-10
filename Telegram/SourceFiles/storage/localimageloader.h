@@ -213,6 +213,8 @@ struct FilePrepareResult {
 	QByteArray thumbmd5;
 	QImage thumb;
 
+	int64 bigFileThresholdOverride = 0;
+
 	QImage goodThumbnail;
 	QByteArray goodThumbnailBytes;
 
