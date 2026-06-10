@@ -9891,6 +9891,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_dictation_enhancing" = "Enhancing…";
 "lng_dictation_all_styles" = "All Styles";
 "lng_dictation_original" = "Restore Original";
+"lng_secret_chat_start" = "Start Secret Chat";
+"lng_secret_chat_start_sure" = "Are you sure you want to start a secret chat with {user}?";
+"lng_secret_chat_start_button" = "Start";
+"lng_secret_chat_waiting" = "Waiting for {user} to get online...";
+"lng_secret_chat_joined" = "{user} joined your secret chat";
+"lng_secret_chat_created" = "You joined the secret chat";
+"lng_secret_chat_closed" = "Secret chat cancelled";
 
 "lng_agent_add_key" = "Add Your AI API key";
 "lng_agent_add_key_about" = "This chatbot works only if you have an active subscription for an AI service.";

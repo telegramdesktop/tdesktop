@@ -8,6 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/ui/dialogs_message_view.h"
 
 #include "core/ui_integration.h"
+#include "data/data_secret_chat.h"
+#include "data/data_user.h"
 #include "dialogs/ui/dialogs_layout.h"
 #include "dialogs/ui/dialogs_topics_view.h"
 #include "dialogs/dialogs_three_state_icon.h"
@@ -182,11 +184,54 @@ bool MessageView::prepared(
 }
 
 void MessageView::prepare(
+		not_null<const SecretChatData*> secretChat,
+		Fn<void()> customEmojiRepaint) {
+	const auto state = secretChat->state();
+	const auto version = secretChat->user()->nameVersion();
+	if (_secretChatStateCached == int(state)
+		&& _secretChatNameVersionCached == version) {
+		return;
+	}
+	_secretChatStateCached = int(state);
+	_secretChatNameVersionCached = version;
+	_textCachedFor = nullptr;
+	_topics = nullptr;
+	_senderCache = { st::dialogsTextWidthMin };
+	_imagesCache.clear();
+	_leftIcon = nullptr;
+	_hasPlainLinkAtBegin = false;
+	const auto text = [&] {
+		switch (state) {
+		case SecretChatState::Pending:
+			return tr::lng_secret_chat_waiting(
+				tr::now,
+				lt_user,
+				secretChat->user()->shortName());
+		case SecretChatState::Ready:
+			return secretChat->out()
+				? tr::lng_secret_chat_joined(
+					tr::now,
+					lt_user,
+					secretChat->user()->shortName())
+				: tr::lng_secret_chat_created(tr::now);
+		case SecretChatState::Closed:
+			return tr::lng_secret_chat_closed(tr::now);
+		}
+		Unexpected("State in MessageView::prepare.");
+	}();
+	_textCache.setMarkedText(
+		st::dialogsTextStyle,
+		Text::Colorized(text),
+		DialogTextOptions());
+}
+
+void MessageView::prepare(
 		not_null<const HistoryItem*> item,
 		Data::Forum *forum,
 		Data::SavedMessages *monoforum,
 		Fn<void()> customEmojiRepaint,
 		ToPreviewOptions options) {
+	_secretChatStateCached = _secretChatNameVersionCached = -1;
 	if (!forum && !monoforum) {
 		_topics = nullptr;
 	} else if (!_topics

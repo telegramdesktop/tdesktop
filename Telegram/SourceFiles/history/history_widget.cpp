@@ -86,6 +86,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_photo_media.h"
 #include "data/data_poll.h"
 #include "data/data_premium_limits.h" // Data::PremiumLimits.
+#include "data/data_secret_chat.h"
 #include "data/data_session.h"
 #include "data/data_todo_list.h"
 #include "data/data_user.h"
@@ -9114,6 +9115,26 @@ int HistoryWidget::countAutomaticScrollTop() {
 }
 
 Data::SendError HistoryWidget::computeSendRestriction() const {
+	if (const auto secretChat = _peer ? _peer->asSecretChat() : nullptr) {
+		if (secretChat->valid()) {
+			switch (secretChat->state()) {
+			case SecretChatState::Pending:
+				return Data::SendError(
+					tr::lng_secret_chat_waiting(
+					tr::now,
+					lt_user,
+					secretChat->user()->shortName()));
+			case SecretChatState::Closed:
+				return Data::SendError(
+					tr::lng_secret_chat_closed(tr::now));
+			case SecretChatState::Ready:
+				return Data::SendError(
+					u"Sending messages is not "
+						u"implemented yet."_q);
+			}
+		}
+		return Data::SendError(u"Secret chat is not ready."_q);
+	}
 	if (!_canSendMessages
 		&& _peer->amMonoforumAdmin()
 		&& !_peer->asChannel()->monoforumDisabled()) {
