@@ -372,9 +372,9 @@ Account::ReadMapResult Account::readMapWith(
 	quint64 searchSuggestionsKey = 0;
 	quint64 roundPlaceholderKey = 0;
 	quint64 inlineBotsDownloadsKey = 0;
-	quint64 mediaLastPlaybackPositionsKey = 0;
+	auto mediaLastPlaybackPositionsKey = quint64(0);
 	quint64 walletLegacyKey = 0;
-	quint64 walletEngineLegacyKey = 0;
+	auto walletEngineLegacyKey = quint64(0);
 	base::flat_map<QString, FileKey> walletEngineStoragesMap;
 	QByteArray webviewStorageTokenBots, webviewStorageTokenOther;
 	while (!map.stream.atEnd()) {
