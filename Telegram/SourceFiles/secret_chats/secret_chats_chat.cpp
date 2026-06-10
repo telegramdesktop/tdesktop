@@ -1114,6 +1114,8 @@ void Chat::applyInboundAction(
 		applyRekeyCommit(
 			data.vexchange_id().v,
 			uint64(data.vkey_fingerprint().v));
+	}, [&](const SecretApi::MTPDdecryptedMessageActionAbortKey &data) {
+		applyRekeyAbort(data.vexchange_id().v);
 	}, [&](const SecretApi::MTPDdecryptedMessageActionReadMessages &) {
 	},
 		[&](const SecretApi::MTPDdecryptedMessageActionNoop &) {

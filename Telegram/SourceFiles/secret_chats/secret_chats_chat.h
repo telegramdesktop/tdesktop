@@ -111,6 +111,10 @@ private:
 		const QByteArray &gb,
 		uint64 fingerprint);
 	void applyRekeyRequest(int64 exchangeId, const QByteArray &ga);
+	void acceptRekeyReusingExponent(
+		int64 exchangeId,
+		const QByteArray &ga);
+	void applyRekeyAbort(int64 exchangeId);
 	void continueRekeyAccept();
 	void acceptRekeyWith(
 		const DhConfig &config,

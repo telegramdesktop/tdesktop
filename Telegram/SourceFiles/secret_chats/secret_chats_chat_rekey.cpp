@@ -192,7 +192,38 @@ void Chat::abortRekey(const QString &reason) {
 }
 
 void Chat::applyRekeyRequest(int64 exchangeId, const QByteArray &ga) {
-	if (_state.rekeyState != RekeyState::None) {
+	if (_state.rekeyState == RekeyState::Requested) {
+		if (exchangeId < _state.rekeyExchangeId) {
+			LOG(("SecretChats Info: "
+				"rekey collision, ours %1 wins over %2 in "
+				"chat %3."
+				).arg(
+					_state.rekeyExchangeId
+				).arg(
+					exchangeId
+				).arg(_state.rawId));
+		} else if (exchangeId == _state.rekeyExchangeId) {
+			LOG(("SecretChats Info: "
+				"rekey collision with equal ids %1 in chat "
+				"%2, both lost."
+				).arg(
+					exchangeId
+				).arg(_state.rawId));
+			clearRekey();
+			persist();
+		} else {
+			LOG(("SecretChats Info: "
+				"rekey collision, theirs %1 wins over %2 in "
+				"chat %3."
+				).arg(
+					exchangeId
+				).arg(
+					_state.rekeyExchangeId
+				).arg(_state.rawId));
+			acceptRekeyReusingExponent(exchangeId, ga);
+		}
+		return;
+	} else if (_state.rekeyState != RekeyState::None) {
 		LOG(
 			("SecretChats Info: "
 			"requestKey %1 during exchange %2 in chat %3, "
@@ -212,6 +243,63 @@ void Chat::applyRekeyRequest(int64 exchangeId, const QByteArray &ga) {
 			exchangeId
 		).arg(_state.rawId));
 	continueRekeyAccept();
+}
+
+void Chat::acceptRekeyReusingExponent(
+		int64 exchangeId,
+		const QByteArray &ga) {
+	Expects(_state.rekeyState == RekeyState::Requested);
+
+	auto exponent = base::take(_state.rekeyExponent);
+	const auto gb = base::take(_state.rekeyGaOrB);
+	auto computed = MTP::CreateAuthKey(
+		bytes::make_span(ga),
+		bytes::make_span(exponent),
+		bytes::make_span(_state.dhPrime));
+	WipeAndClear(exponent);
+	_state.rekeyExchangeId = exchangeId;
+	if (computed.empty()) {
+		abortRekey(u"Bad g_a in requestKey."_q);
+		return;
+	}
+	_state.rekeyKey = LeftPaddedKey(std::move(computed));
+	_state.rekeyKeyFingerprint = KeyFingerprint(
+		bytes::make_span(_state.rekeyKey));
+	_state.rekeyState = RekeyState::Accepted;
+
+	LOG(("SecretChats Info: accepted rekey %1 in chat %2, fingerprint %3."
+		).arg(
+			_state.rekeyExchangeId
+		).arg(
+			_state.rawId
+		).arg(_state.rekeyKeyFingerprint));
+
+	sendServiceAction(
+		SecretApi::MTP_decryptedMessageActionAcceptKey(
+			MTP_long(_state.rekeyExchangeId),
+			MTP_bytes(gb),
+			MTP_long(_state.rekeyKeyFingerprint)));
+}
+
+void Chat::applyRekeyAbort(int64 exchangeId) {
+	const auto abortable = (_state.rekeyState == RekeyState::Requested)
+		|| (_state.rekeyState == RekeyState::Accepting)
+		|| (_state.rekeyState == RekeyState::Accepted);
+	if (!abortable || _state.rekeyExchangeId != exchangeId) {
+		LOG(("SecretChats Info: "
+			"abortKey for unknown exchange %1 in chat %2, "
+			"ignoring."
+			).arg(
+				exchangeId
+			).arg(_state.rawId));
+		return;
+	}
+	LOG(("SecretChats Info: peer aborted rekey %1 in chat %2."
+		).arg(
+			exchangeId
+		).arg(_state.rawId));
+	clearRekey();
+	persist();
 }
 
 void Chat::continueRekeyAccept() {
