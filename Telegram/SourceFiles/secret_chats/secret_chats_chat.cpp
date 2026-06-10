@@ -626,8 +626,10 @@ void Chat::processEnvelope(
 				decrypted->object,
 				date,
 				decrypted->version);
-			++_state.keyInCount;
-			maybeDropOldKey();
+			if (_state.keyFingerprint == fingerprint) {
+				++_state.keyInCount;
+				maybeDropOldKey();
+			}
 		}
 	} else if (!_state.oldKey.isEmpty()
 		&& fingerprint == _state.oldKeyFingerprint) {
@@ -657,8 +659,10 @@ void Chat::processEnvelope(
 				decrypted->object,
 				date,
 				decrypted->version);
-			++_state.keyInCount;
-			maybeDropOldKey();
+			if (_state.keyFingerprint == fingerprint) {
+				++_state.keyInCount;
+				maybeDropOldKey();
+			}
 		}
 	} else if (allowPark) {
 		if (_unknownKeyParked.size() >= kMaxUnknownKeyParked) {
