@@ -92,6 +92,9 @@ TranslateTracker::~TranslateTracker() {
 
 void TranslateTracker::setup() {
 	const auto peer = _history->peer;
+	if (peer->isSecretChat()) {
+		return;
+	}
 	peer->updateFull();
 
 	const auto channel = peer->asChannel();

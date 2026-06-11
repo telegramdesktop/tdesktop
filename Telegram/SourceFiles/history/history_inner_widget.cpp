@@ -3511,7 +3511,9 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 					},
 					&st::menuIconCopy);
 			}
-			if (item && !Ui::SkipTranslate(session, selectedText.rich)) {
+			if (item
+				&& !_peer->isSecretChat()
+				&& !Ui::SkipTranslate(session, selectedText.rich)) {
 				const auto peer = item->history()->peer;
 				_menu->addAction(tr::lng_context_translate_selected({}), [=] {
 					_controller->show(Box(
@@ -3678,7 +3680,9 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 					},
 					&st::menuIconCopy);
 			}
-			if (item && !Ui::SkipTranslate(session, selectedText.rich)) {
+			if (item
+				&& !_peer->isSecretChat()
+				&& !Ui::SkipTranslate(session, selectedText.rich)) {
 				const auto peer = item->history()->peer;
 				_menu->addAction(tr::lng_context_translate_selected({}), [=] {
 					const auto text = getSelectedText().rich;
@@ -3797,7 +3801,10 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 								.append('\n')
 								.append(item->originalText()))
 							: item->originalText();
+						const auto secret = _peer
+							->isSecretChat();
 						if (!translate.text.isEmpty()
+							&& !secret
 							&& !Ui::SkipTranslate(session, translate)) {
 							_menu->addAction(tr::lng_context_translate(tr::now), [=] {
 								const auto item = session->data().message(itemId);
