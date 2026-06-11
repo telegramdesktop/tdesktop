@@ -305,6 +305,25 @@ void Instance::sendSticker(
 	chat->sendSticker(_session->data().processDocument(document), *media);
 }
 
+void Instance::sendSticker(
+		not_null<SecretChatData*> peer,
+		not_null<DocumentData*> document) {
+	const auto chat = chatByRawId(peer->rawId());
+	if (!chat || chat->state().state != State::Ready) {
+		LOG(("SecretChats Error: sendSticker into a not-ready chat "
+			"%1."
+			).arg(peer->rawId()));
+		return;
+	}
+	const auto media = BuildExternalDocument(document);
+	if (!media) {
+		LOG(("SecretChats Error: bad sticker for chat "
+			"%1.").arg(peer->rawId()));
+		return;
+	}
+	chat->sendSticker(document, *media);
+}
+
 void Instance::sendUploadedFile(
 		FullMsgId localId,
 		const Api::RemoteFileInfo &info) {

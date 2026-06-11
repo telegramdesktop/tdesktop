@@ -1995,6 +1995,10 @@ MTPInputDocument DocumentData::mtpInput() const {
 	return MTP_inputDocumentEmpty();
 }
 
+int32 DocumentData::dcId() const {
+	return _dc;
+}
+
 QByteArray DocumentData::fileReference() const {
 	return _fileReference;
 }

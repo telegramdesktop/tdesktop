@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/timer.h"
 #include "secret_chats/secret_chats_encryption.h"
 
+class DocumentData;
 class HistoryItem;
 class UserData;
 class SecretChatData;
@@ -63,6 +64,9 @@ public:
 	void sendSticker(
 		not_null<SecretChatData*> peer,
 		const MTPDocument &document);
+	void sendSticker(
+		not_null<SecretChatData*> peer,
+		not_null<DocumentData*> document);
 	void sendUploadedFile(
 		FullMsgId localId,
 		const Api::RemoteFileInfo &info);

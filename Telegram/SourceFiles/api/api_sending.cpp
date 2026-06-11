@@ -722,6 +722,11 @@ void SendExistingDocument(
 		MessageToSend &&message,
 		not_null<DocumentData*> document,
 		std::optional<MsgId> localMessageId) {
+	const auto peer = message.action.history->peer;
+	if (const auto secret = peer->asSecretChat()) {
+		peer->session().secretChats().sendSticker(secret, document);
+		return;
+	}
 	const auto spoiler = message.action.options.mediaSpoiler;
 	const auto inputMedia = [=] {
 		return PrepareExistingDocument(document, spoiler);

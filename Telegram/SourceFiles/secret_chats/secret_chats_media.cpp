@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "secret_chats/secret_chats_media.h"
 
+#include "data/stickers/data_stickers_set.h"
 #include "data/data_document.h"
 #include "data/data_photo.h"
 #include "data/data_session.h"
@@ -630,6 +631,45 @@ std::optional<SecretApi::MTPDecryptedMessageMedia> BuildExternalDocument(
 		MTP_int(data.vdc_id().v),
 		MTP_vector<SecretApi::MTPDocumentAttribute>(
 			ConvertAttributesToSecret(data.vattributes().v)));
+}
+
+std::optional<SecretApi::MTPDecryptedMessageMedia> BuildExternalDocument(
+		not_null<DocumentData*> document) {
+	const auto input = document->mtpInput();
+	if (input.type() != mtpc_inputDocument) {
+		return std::nullopt;
+	}
+	const auto &reference = input.c_inputDocument();
+	auto attributes = QVector<MTPDocumentAttribute>();
+	if (const auto sticker = document->sticker()) {
+		attributes.push_back(
+			MTP_documentAttributeSticker(
+				MTP_flags(0),
+				MTP_string(sticker->alt),
+				Data::InputStickerSet(sticker->set),
+				MTPMaskCoords()));
+	}
+	if (!document->dimensions.isEmpty()) {
+		attributes.push_back(
+			MTP_documentAttributeImageSize(
+				MTP_int(document->dimensions.width()),
+				MTP_int(document->dimensions.height())));
+	}
+	return BuildExternalDocument(
+		MTP_document(
+			MTP_flags(0),
+			reference.vid(),
+			reference.vaccess_hash(),
+			reference.vfile_reference(),
+			MTP_int(document->date),
+			MTP_string(document->mimeString()),
+			MTP_long(document->size),
+			MTP_vector<MTPPhotoSize>(),
+			MTPVector<MTPVideoSize>(),
+			MTP_int(document->dcId()),
+			MTP_vector<MTPDocumentAttribute>(
+				std::move(
+				attributes))));
 }
 
 QByteArray SerializeMedia(const SecretApi::MTPDecryptedMessageMedia &media) {
