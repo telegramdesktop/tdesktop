@@ -56,6 +56,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/reactions/history_view_reactions_selector.h"
 #include "history/view/history_view_group_call_bar.h"
 #include "history/history.h"
+#include "history/history_item.h"
 #include "history/history_item_helpers.h"
 #include "info/statistics/info_statistics_widget.h"
 #include "info/info_controller.h"
@@ -84,6 +85,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/platform_file_utilities.h"
 #include "platform/platform_overlay_widget.h"
 #include "platform/platform_text_recognition.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "storage/file_download.h"
 #include "storage/storage_account.h"
 #include "ui/boxes/confirm_box.h"
@@ -1864,7 +1866,12 @@ void OverlayWidget::updateControls() {
 		return dNow;
 	}();
 	_dateText = d.isValid() ? Ui::FormatDateTime(d) : QString();
-	const auto destroyAt = _message ? _message->mediaDestroyAt() : TimeId();
+	const auto mediaDestroyAt = _message
+		? _message->mediaDestroyAt()
+		: TimeId();
+	const auto destroyAt = mediaDestroyAt
+		? mediaDestroyAt
+		: (_message ? _message->ttlDestroyAt() : TimeId());
 	if (destroyAt > 0) {
 		const auto left = std::max(
 			destroyAt - base::unixtime::now(),
@@ -1872,7 +1879,7 @@ void OverlayWidget::updateControls() {
 		const auto ttl = tr::lng_mediaview_ttl_in(
 			tr::now,
 			lt_time,
-			tr::lng_seconds_tiny(tr::now, lt_count, left));
+			Ui::FormatTTLTiny(left));
 		_dateText += u" \u00B7 %1"_q.arg(ttl);
 		_ttlTimer.callOnce(crl::time(1000));
 	} else {
@@ -8269,6 +8276,7 @@ void OverlayWidget::setContext(
 		_history = _message->history();
 		_peer = _history->peer;
 		markTimedMediaRead();
+		SecretChats::OpenTimedMedia(_message);
 		_topicRootId = _peer->isForum() ? item->topicRootId : MsgId();
 		_monoforumPeerId = _peer->amMonoforumAdmin()
 			? item->monoforumPeerId
