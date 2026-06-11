@@ -21,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_user.h"
 #include "history/history.h"
 #include "history/history_item.h"
+#include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "mtproto/mtproto_dh_utils.h"
 #include "secret_chats/secret_chats_chat.h"
@@ -225,6 +226,12 @@ void OpenTimedMedia(not_null<HistoryItem*> item) {
 			secret,
 			item->id);
 	}
+}
+
+QString LogoutWarningText(Main::Session *session) {
+	return (session && session->secretChats().hasChats())
+		? tr::lng_secret_chat_logout_warning(tr::now)
+		: QString();
 }
 
 void Instance::sendText(

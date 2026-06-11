@@ -6491,6 +6491,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_mediaview_delete" = "Delete";
 "lng_secret_chat_send_ttl" = "Self-destruct timer";
 "lng_secret_chat_send_ttl_set" = "Self-destruct: {duration}";
+"lng_secret_chat_logout_warning" = "Your secret chats will be lost: their encryption keys exist only on this device.";
 "lng_mediaview_save_to_profile" = "Post to Profile";
 "lng_mediaview_pin_story_done" = "Story pinned";
 "lng_mediaview_pin_story_about" = "Now it will be always shown on the top.";

@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/view/media_view_open_common.h"
 #include "mtproto/mtproto_config.h"
 #include "platform/platform_window_title.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "settings/settings_common.h"
 #include "storage/storage_account.h"
 #include "ui/boxes/confirm_box.h"
@@ -39,10 +40,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_logout_box.h"
 #include "window/window_session_controller.h"
 
-#include "styles/style_layers.h"
-
-#include <QtGui/QWindow>
 #include <QtGui/QScreen>
+#include <QtGui/QWindow>
+
+#include "styles/style_layers.h"
 
 namespace Window {
 namespace {
@@ -627,6 +628,9 @@ QString LogoutConfirmationText(Main::Account *account) {
 			loss.add(Wallet::WalletLossOnLogout(one.get()));
 		}
 		append(Wallet::WalletLossWarning(loss));
+	}
+	if (account && account->sessionExists()) {
+		append(SecretChats::LogoutWarningText(&account->session()));
 	}
 	return result;
 }

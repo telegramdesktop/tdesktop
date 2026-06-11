@@ -34,6 +34,8 @@ struct ChatState;
 
 void OpenTimedMedia(not_null<HistoryItem*> item);
 
+[[nodiscard]] QString LogoutWarningText(Main::Session *session);
+
 struct DhConfig {
 	int32 version = 0;
 	int32 g = 0;
@@ -120,6 +122,9 @@ public:
 	void withDhConfig(DhConfigUser done, Fn<void(const QString &)> fail);
 
 	[[nodiscard]] Chat *chatByRawId(int32 rawId) const;
+	[[nodiscard]] bool hasChats() const {
+		return !_chats.empty();
+	}
 
 	void registerFileSecret(uint64 fileId, FileSecret secret);
 	[[nodiscard]] std::optional<FileSecret> fileSecret(
