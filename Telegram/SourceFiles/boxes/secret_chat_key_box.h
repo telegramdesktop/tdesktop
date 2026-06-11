@@ -13,6 +13,8 @@ namespace Ui {
 class GenericBox;
 } // namespace Ui
 
+[[nodiscard]] QImage SecretChatKeyImage(const QByteArray &keyHash, int size);
+
 void SecretChatKeyBox(
 	not_null<Ui::GenericBox*> box,
 	not_null<SecretChatData*> chat);

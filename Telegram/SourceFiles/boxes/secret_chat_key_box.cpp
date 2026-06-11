@@ -24,7 +24,20 @@ constexpr auto kIdenticonGrid = 12;
 constexpr auto kHexLines = 4;
 constexpr auto kHexLineBytes = 8;
 
-[[nodiscard]] QImage GenerateIdenticon(const QByteArray &keyHash, int size) {
+[[nodiscard]] QString HexText(const QByteArray &keyHash) {
+	auto lines = QStringList();
+	for (auto i = 0; i != kHexLines; ++i) {
+		const auto line = keyHash.mid(
+			i * kHexLineBytes,
+			kHexLineBytes);
+		lines.push_back(QString::fromLatin1(line.toHex()));
+	}
+	return lines.join('\n');
+}
+
+} // namespace
+
+QImage SecretChatKeyImage(const QByteArray &keyHash, int size) {
 	const auto colors = std::array<QColor, 4>{
 		QColor(0xFF, 0xFF, 0xFF),
 		QColor(0xD5, 0xE6, 0xF3),
@@ -62,19 +75,6 @@ constexpr auto kHexLineBytes = 8;
 	return result;
 }
 
-[[nodiscard]] QString HexText(const QByteArray &keyHash) {
-	auto lines = QStringList();
-	for (auto i = 0; i != kHexLines; ++i) {
-		const auto line = keyHash.mid(
-			i * kHexLineBytes,
-			kHexLineBytes);
-		lines.push_back(QString::fromLatin1(line.toHex()));
-	}
-	return lines.join('\n');
-}
-
-} // namespace
-
 void SecretChatKeyBox(
 		not_null<Ui::GenericBox*> box,
 		not_null<SecretChatData*> chat) {
@@ -88,7 +88,7 @@ void SecretChatKeyBox(
 	const auto identicon = image->lifetime().make_state<QImage>();
 	chat->keyHashValue(
 	) | rpl::on_next([=](const QByteArray &keyHash) {
-		*identicon = GenerateIdenticon(keyHash, size);
+		*identicon = SecretChatKeyImage(keyHash, size);
 		image->update();
 	}, image->lifetime());
 	image->paintRequest(

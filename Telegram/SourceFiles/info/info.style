@@ -585,6 +585,7 @@ infoIconReport: icon {{ "info/info_report", attentionButtonFg }};
 infoIconBlock: icon {{ "info/info_block", attentionButtonFg }};
 infoIconMembers: icon {{ "info/info_members", infoIconFg }};
 infoIconEncryptionKey: icon {{ "menu/lock", infoIconFg, point(4px, 4px) }};
+infoSecretChatKeySize: 24px;
 infoSharedMediaButtonIconPosition: point(20px, 3px);
 infoGroupMembersIconPosition: point(20px, 10px);
 

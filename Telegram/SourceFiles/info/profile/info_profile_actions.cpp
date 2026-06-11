@@ -3308,7 +3308,7 @@ void ActionsFiller::fillSecretChatActions(
 		not_null<SecretChatData*> chat) {
 	startBlock();
 	const auto controller = _controller->parentController();
-	AddActionButton(
+	const auto button = AddActionButton(
 		_wrap,
 		tr::lng_secret_chat_key_title(),
 		chat->keyHashValue() | rpl::map(
@@ -3319,7 +3319,31 @@ void ActionsFiller::fillSecretChatActions(
 			Box(
 			SecretChatKeyBox,
 			chat)); },
-		&st::infoIconEncryptionKey);
+		&st::infoIconEncryptionKey)->entity();
+
+	const auto size = st::infoSecretChatKeySize;
+	const auto preview = Ui::CreateChild<Ui::RpWidget>(button);
+	preview->resize(size, size);
+	preview->setAttribute(Qt::WA_TransparentForMouseEvents);
+	preview->show();
+	const auto image = preview->lifetime().make_state<QImage>();
+	chat->keyHashValue(
+	) | rpl::on_next([=](const QByteArray &keyHash) {
+		*image = SecretChatKeyImage(keyHash, size);
+		preview->update();
+	}, preview->lifetime());
+	button->sizeValue(
+	) | rpl::on_next([=](QSize buttonSize) {
+		preview->moveToRight(
+			st::settingsButtonRightSkip,
+			(buttonSize.height() - size) / 2,
+			buttonSize.width());
+	}, preview->lifetime());
+	preview->paintRequest(
+	) | rpl::on_next([=] {
+		auto p = QPainter(preview);
+		p.drawImage(0, 0, *image);
+	}, preview->lifetime());
 }
 
 void ActionsFiller::fill() {
