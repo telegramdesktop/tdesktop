@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/timer.h"
 #include "secret_chats/secret_chats_encryption.h"
 
+class HistoryItem;
 class UserData;
 class SecretChatData;
 struct TextWithEntities;
@@ -73,6 +74,9 @@ public:
 	void setTTL(not_null<SecretChatData*> peer, int32 ttl);
 
 	void readHistory(not_null<SecretChatData*> peer);
+	void readHistoryTill(
+		not_null<SecretChatData*> peer,
+		not_null<HistoryItem*> till);
 
 	void sendTyping(not_null<SecretChatData*> peer, bool typing);
 

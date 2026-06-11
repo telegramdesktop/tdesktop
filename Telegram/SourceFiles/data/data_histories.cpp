@@ -222,6 +222,10 @@ void Histories::readInbox(not_null<History*> history) {
 void Histories::readInboxTill(not_null<HistoryItem*> item) {
 	const auto shown = item;
 	const auto history = item->history();
+	if (const auto secret = history->peer->asSecretChat()) {
+		secret->session().secretChats().readHistoryTill(secret, item);
+		return;
+	}
 	if (!item->isRegular()) {
 		readClientSideMessage(item);
 		auto view = item->mainView();

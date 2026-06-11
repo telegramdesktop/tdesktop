@@ -1326,31 +1326,34 @@ void Chat::readHistory() {
 	if (!history) {
 		return;
 	}
-
 	auto till = (HistoryItem*)nullptr;
 	for (const auto &block : history->blocks) {
 		for (const auto &view : block->messages) {
 			const auto item = view->data();
-			if (item->out()) {
-				continue;
-			}
-			item->markClientSideAsRead();
-			if (!till || item->date() >= till->date()) {
+			if (!item->out()
+				&& (!till
+					|| item->date() >= till->date())) {
 				till = item;
 			}
 		}
 	}
-	if (!till) {
-		return;
+	if (till) {
+		readHistoryTill(till);
 	}
-	history->setUnreadCount(0);
-	history->setInboxReadTill(till->id);
-	history->updateChatListEntry();
+}
 
+void Chat::readHistoryTill(not_null<HistoryItem*> till) {
+	readUpToDate(till->date(), till->id);
+}
+
+void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
 	auto changed = false;
+	auto remaining = 0;
 	const auto now = base::unixtime::now();
 	for (auto &record : _history) {
-		if (record.unread) {
+		if (!record.unread) {
+			continue;
+		} else if (record.date <= maxDate) {
 			record.unread = false;
 			changed = true;
 			if (!record.ttlChange
@@ -1360,19 +1363,38 @@ void Chat::readHistory() {
 					record,
 					now + record.ttl);
 			}
+		} else {
+			++remaining;
 		}
+	}
+	if (const auto history = session().data().historyLoaded(_peer)) {
+		for (const auto &block : history->blocks) {
+			for (const auto &view : block->messages) {
+				const auto item = view->data();
+				if (!item->out()
+					&& item->date() <= maxDate
+					&& item->unread(history)) {
+					item->markClientSideAsRead();
+				}
+			}
+		}
+		history->setUnreadCount(remaining);
+		if (tillId) {
+			history->setInboxReadTill(tillId);
+		}
+		history->updateChatListEntry();
 	}
 	if (changed) {
 		persistHistory();
 	}
-	if (till->date() <= _readTillDate) {
-		return;
+	if (maxDate > _readTillDate) {
+		_readTillDate = maxDate;
+		session().api().request(
+			MTPmessages_ReadEncryptedHistory(
+				inputChat(),
+				MTP_int(maxDate)
+			)).send();
 	}
-	_readTillDate = till->date();
-	session().api().request(
-		MTPmessages_ReadEncryptedHistory(
-			inputChat(),
-			MTP_int(_readTillDate))).send();
 }
 
 void Chat::applyMessagesRead(TimeId maxDate) {

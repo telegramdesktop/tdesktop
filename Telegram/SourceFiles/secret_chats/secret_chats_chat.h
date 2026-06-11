@@ -88,6 +88,7 @@ public:
 		const EnvelopeFile &file);
 
 	void readHistory();
+	void readHistoryTill(not_null<HistoryItem*> till);
 
 	void applyMessagesRead(TimeId maxDate);
 
@@ -255,6 +256,7 @@ private:
 	void dropRecordOfRemovedItem(int64 msgId);
 	void restoreHistory();
 	void persistHistory();
+	void readUpToDate(TimeId maxDate, MsgId tillId);
 	void ackHisInSeqNo(int32 hisInSeqNo);
 	void requestResend(int32 fromRaw, int32 tillRaw);
 	void serveResend(int32 startWire, int32 endWire);

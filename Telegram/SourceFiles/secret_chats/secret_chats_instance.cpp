@@ -382,6 +382,14 @@ void Instance::readHistory(not_null<SecretChatData*> peer) {
 	}
 }
 
+void Instance::readHistoryTill(
+		not_null<SecretChatData*> peer,
+		not_null<HistoryItem*> till) {
+	if (const auto chat = chatByRawId(peer->rawId())) {
+		chat->readHistoryTill(till);
+	}
+}
+
 void Instance::sendTyping(not_null<SecretChatData*> peer, bool typing) {
 	if (const auto chat = chatByRawId(peer->rawId())) {
 		chat->sendTyping(typing);
