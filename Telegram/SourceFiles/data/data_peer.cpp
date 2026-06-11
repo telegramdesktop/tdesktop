@@ -841,7 +841,10 @@ bool PeerData::canEditMessagesIndefinitely() const {
 }
 
 bool PeerData::canExportChatHistory(const Data::ForumTopic *topic) const {
-	if (isRepliesChat() || isVerifyCodes() || !allowsForwarding()) {
+	if (isSecretChat()
+		|| isRepliesChat()
+		|| isVerifyCodes()
+		|| !allowsForwarding()) {
 		return false;
 	} else if (const auto channel = asChannel()) {
 		if (!channel->amParticipant() && channel->invitePeekExpires()) {
@@ -1919,7 +1922,9 @@ void PeerData::processTopics(const MTPVector<MTPForumTopic> &topics) {
 }
 
 bool PeerData::allowsForwarding() const {
-	if (const auto user = asUser()) {
+	if (isSecretChat()) {
+		return true;
+	} else if (const auto user = asUser()) {
 		return user->allowsForwarding();
 	} else if (const auto channel = asChannel()) {
 		return channel->allowsForwarding();
