@@ -210,6 +210,12 @@ void Instance::setTTL(not_null<SecretChatData*> peer, int32 ttl) {
 	}
 }
 
+void Instance::openTimedMedia(not_null<SecretChatData*> peer, MsgId msgId) {
+	if (const auto chat = chatByRawId(peer->rawId())) {
+		chat->openTimedMedia(msgId);
+	}
+}
+
 void Instance::sendText(
 		not_null<SecretChatData*> peer,
 		const TextWithEntities &text,
@@ -316,7 +322,8 @@ void Instance::sendFile(
 		previewMedia,
 		previewDocument,
 		groupedId,
-		replyTo);
+		replyTo,
+		int32(file->to.options.ttlSeconds));
 	_session->uploader().upload(itemId, file);
 }
 

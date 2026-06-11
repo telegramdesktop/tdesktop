@@ -773,6 +773,62 @@ std::shared_ptr<FilePrepareResult> PrepareExistingDocument(
 	return result;
 }
 
+bool CoveredMedia(
+		const SecretApi::MTPDecryptedMessageMedia &media,
+		int32 ttl) {
+	if (ttl <= 0) {
+		return false;
+	}
+	const auto shortTtl = (ttl <= 60);
+	const auto byAttributes
+		= [&](
+			const QVector<
+				SecretApi::
+					MTPDocumentAttribute> &attributes) {
+		auto covered = false;
+		for (const auto &attribute : attributes) {
+			attribute.match([&](
+					const SecretApi::
+						MTPDdocumentAttributeVideo
+						&data) {
+				covered
+					= covered
+					|| data.is_round_message()
+					|| shortTtl;
+			}, [&](const SecretApi::
+				MTPDdocumentAttributeVideo23 &) {
+				covered = covered || shortTtl;
+			}, [&](const SecretApi::
+				MTPDdocumentAttributeAnimated &) {
+				covered = covered || shortTtl;
+			}, [](const auto &) {
+			});
+		}
+		return covered;
+	};
+	return media.match([&](
+			const SecretApi::MTPDdecryptedMessageMediaPhoto &) {
+		return shortTtl;
+	}, [&](const SecretApi::MTPDdecryptedMessageMediaPhoto8 &) {
+		return shortTtl;
+	}, [&](const SecretApi::MTPDdecryptedMessageMediaVideo &) {
+		return shortTtl;
+	}, [&](const SecretApi::MTPDdecryptedMessageMediaVideo8 &) {
+		return shortTtl;
+	}, [&](const SecretApi::MTPDdecryptedMessageMediaVideo23 &) {
+		return shortTtl;
+	}, [&](const SecretApi::MTPDdecryptedMessageMediaDocument &data) {
+		return byAttributes(data.vattributes().v);
+	}, [&](const SecretApi::MTPDdecryptedMessageMediaDocument46 &data) {
+		return byAttributes(data.vattributes().v);
+	}, [&](
+			const SecretApi::
+				MTPDdecryptedMessageMediaExternalDocument
+			&data) {
+		return byAttributes(data.vattributes().v);
+	}, [](const auto &) { return false; });
+}
+
 QByteArray SerializeMedia(const SecretApi::MTPDecryptedMessageMedia &media) {
 	auto serialized = mtpBuffer();
 	media.write(serialized);

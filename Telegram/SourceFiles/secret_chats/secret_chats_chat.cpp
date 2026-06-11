@@ -1608,7 +1608,10 @@ void Chat::applyInboundAction(
 				MTPDdecryptedMessageActionScreenshotMessages
 				&) {
 		addScreenshotMessage(++_state.lastMsgId, message.date);
-	}, [&](const SecretApi::MTPDdecryptedMessageActionReadMessages &) {
+	}, [&](
+		const SecretApi::MTPDdecryptedMessageActionReadMessages
+			&data) {
+		applyContentRead(data.vrandom_ids().v);
 	},
 		[&](const SecretApi::MTPDdecryptedMessageActionNoop &) {
 	},
@@ -1669,6 +1672,66 @@ void Chat::readHistoryTill(not_null<HistoryItem*> till) {
 	readUpToDate(till->date(), till->id);
 }
 
+bool Chat::isCovered(const HistoryRecord &record) const {
+	if (record.ttl <= 0 || record.mediaTl.isEmpty()) {
+		return false;
+	}
+	const auto media = ParseMedia(record.mediaTl);
+	return media && CoveredMedia(*media, record.ttl);
+}
+
+bool Chat::mediaCovered(MsgId msgId) const {
+	const auto i = ranges::find(
+		_history,
+		msgId.bare,
+		&HistoryRecord::msgId);
+	return (i != end(_history)) && isCovered(*i);
+}
+
+void Chat::openTimedMedia(MsgId msgId) {
+	const auto i = ranges::find(
+		_history,
+		msgId.bare,
+		&HistoryRecord::msgId);
+	if (i == end(_history)
+		|| i->out
+		|| i->ttl <= 0
+		|| i->destroyAt
+		|| i->mediaTl.isEmpty()) {
+		return;
+	}
+	startDestroyCountdown(*i, base::unixtime::now() + i->ttl);
+	persistHistory();
+	if (_state.state == State::Ready) {
+		sendServiceAction(
+			SecretApi::MTP_decryptedMessageActionReadMessages(
+			MTP_vector<MTPlong>(
+				QVector<MTPlong>{ MTP_long(
+				i->randomId) })));
+	}
+}
+
+void Chat::applyContentRead(const QVector<MTPlong> &randomIds) {
+	auto changed = false;
+	const auto now = base::unixtime::now();
+	for (const auto &randomId : randomIds) {
+		const auto i = ranges::find(
+			_history,
+			uint64(randomId.v),
+			&HistoryRecord::randomId);
+		if (i != end(_history)
+			&& i->out
+			&& i->ttl > 0
+			&& !i->destroyAt) {
+			startDestroyCountdown(*i, now + i->ttl);
+			changed = true;
+		}
+	}
+	if (changed) {
+		persistHistory();
+	}
+}
+
 void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
 	auto changed = false;
 	auto remaining = 0;
@@ -1681,7 +1744,8 @@ void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
 			changed = true;
 			if (!record.ttlChange
 				&& record.ttl > 0
-				&& !record.destroyAt) {
+				&& !record.destroyAt
+				&& !isCovered(record)) {
 				startDestroyCountdown(
 					record,
 					now + record.ttl);
@@ -1733,7 +1797,8 @@ void Chat::applyMessagesRead(TimeId maxDate) {
 		}
 		if (!record.ttlChange
 			&& record.ttl > 0
-			&& !record.destroyAt) {
+			&& !record.destroyAt
+			&& !isCovered(record)) {
 			startDestroyCountdown(record, now + record.ttl);
 			changed = true;
 		}

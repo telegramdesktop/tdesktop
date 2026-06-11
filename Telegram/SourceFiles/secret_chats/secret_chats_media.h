@@ -35,6 +35,10 @@ struct MaterializedMedia {
 	const SecretApi::MTPDecryptedMessageMedia &media,
 	TimeId date);
 
+[[nodiscard]] bool CoveredMedia(
+	const SecretApi::MTPDecryptedMessageMedia &media,
+	int32 ttl);
+
 [[nodiscard]] QByteArray SerializeMedia(
 	const SecretApi::MTPDecryptedMessageMedia &media);
 

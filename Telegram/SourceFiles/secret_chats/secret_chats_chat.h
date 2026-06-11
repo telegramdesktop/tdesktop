@@ -77,7 +77,8 @@ public:
 		const MTPMessageMedia &previewMedia,
 		DocumentData *previewDocument,
 		uint64 groupedId,
-		MsgId replyTo);
+		MsgId replyTo,
+		int32 ttlOverride);
 	void sendUploadedFile(int64 msgId, const Api::RemoteFileInfo &info);
 	void failUploadedFile(int64 msgId);
 	void sendSticker(
@@ -96,6 +97,11 @@ public:
 
 	void readHistory();
 	void readHistoryTill(not_null<HistoryItem*> till);
+	void openTimedMedia(MsgId msgId);
+	[[nodiscard]] bool mediaCovered(MsgId msgId) const;
+	[[nodiscard]] const std::vector<HistoryRecord> &records() const {
+		return _history;
+	}
 
 	void applyMessagesRead(TimeId maxDate);
 
@@ -240,6 +246,7 @@ private:
 		uint64 randomId,
 		const SecretApi::MTPDecryptedMessageAction &action);
 	void applyDeleteMessages(const QVector<MTPlong> &randomIds);
+	void applyContentRead(const QVector<MTPlong> &randomIds);
 	void applyFlushHistory();
 	void clearMaterializedHistory();
 	[[nodiscard]] HistoryItem *itemByRandomId(uint64 randomId) const;
@@ -289,6 +296,7 @@ private:
 	void addScreenshotMessage(int64 msgId, TimeId date);
 	void showScreenshotMessage(int64 msgId, TimeId date);
 	void startDestroyCountdown(HistoryRecord &record, TimeId destroyAt);
+	[[nodiscard]] bool isCovered(const HistoryRecord &record) const;
 	void dropRecordOfRemovedItem(int64 msgId);
 	void restoreHistory();
 	void persistHistory();

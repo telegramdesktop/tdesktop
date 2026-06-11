@@ -36,13 +36,15 @@ FullMsgId Chat::sendFile(
 		const MTPMessageMedia &previewMedia,
 		DocumentData *previewDocument,
 		uint64 groupedId,
-		MsgId replyTo) {
+		MsgId replyTo,
+		int32 ttlOverride) {
 	Expects(_state.state == State::Ready);
 	Expects(secret.valid());
 
 	const auto randomId = allocateRandomId();
 	const auto msgId = ++_state.lastMsgId;
 	const auto date = base::unixtime::now();
+	const auto ttl = (ttlOverride > 0) ? ttlOverride : _state.ttl;
 	const auto replyToRandomId = replyRandomIdFor(replyTo);
 	const auto entities = EntitiesToSecret(
 		caption.entities,
@@ -53,7 +55,7 @@ FullMsgId Chat::sendFile(
 		.msgId = msgId,
 		.randomId = randomId,
 		.out = true,
-		.ttl = _state.ttl,
+		.ttl = ttl,
 		.date = date,
 		.entitiesTl = entitiesTl,
 		.mediaTl = SerializeMedia(media),
@@ -94,6 +96,7 @@ FullMsgId Chat::sendFile(
 		.randomId = randomId,
 		.fileId = fileId,
 		.fingerprint = FileFingerprint(secret),
+		.ttl = ttl,
 		.mediaTl = SerializeMedia(media),
 		.entitiesTl = entitiesTl,
 		.groupedId = groupedId,
@@ -154,7 +157,7 @@ void Chat::enqueueUploadedFile(
 				? Flag::f_reply_to_random_id
 				: Flag(0))),
 		MTP_long(pending.randomId),
-		MTP_int(_state.ttl),
+		MTP_int(pending.ttl),
 		MTP_string(),
 		*media,
 		MTP_vector<SecretApi::MTPMessageEntity>(entities),
