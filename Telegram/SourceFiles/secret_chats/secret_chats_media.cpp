@@ -614,6 +614,24 @@ std::optional<SecretApi::MTPDecryptedMessageMedia> BuildOutgoingMedia(
 		MTP_string(caption));
 }
 
+std::optional<SecretApi::MTPDecryptedMessageMedia> BuildExternalDocument(
+		const MTPDocument &document) {
+	if (document.type() != mtpc_document) {
+		return std::nullopt;
+	}
+	const auto &data = document.c_document();
+	return SecretApi::MTP_decryptedMessageMediaExternalDocument(
+		MTP_long(data.vid().v),
+		MTP_long(data.vaccess_hash().v),
+		MTP_int(data.vdate().v),
+		MTP_string(qs(data.vmime_type())),
+		MTP_int(int(data.vsize().v)),
+		SecretApi::MTP_photoSizeEmpty(MTP_string(QString())),
+		MTP_int(data.vdc_id().v),
+		MTP_vector<SecretApi::MTPDocumentAttribute>(
+			ConvertAttributesToSecret(data.vattributes().v)));
+}
+
 QByteArray SerializeMedia(const SecretApi::MTPDecryptedMessageMedia &media) {
 	auto serialized = mtpBuffer();
 	media.write(serialized);

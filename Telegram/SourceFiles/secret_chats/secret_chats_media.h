@@ -46,6 +46,9 @@ struct MaterializedMedia {
 	const QString &caption)
 -> std::optional<SecretApi::MTPDecryptedMessageMedia>;
 
+[[nodiscard]] auto BuildExternalDocument(const MTPDocument &document)
+-> std::optional<SecretApi::MTPDecryptedMessageMedia>;
+
 bool RegisterFileSecret(
 	not_null<Main::Session*> session,
 	uint64 fileId,

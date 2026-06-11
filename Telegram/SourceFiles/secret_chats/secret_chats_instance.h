@@ -59,6 +59,9 @@ public:
 	void sendFile(
 		not_null<SecretChatData*> peer,
 		std::shared_ptr<FilePrepareResult> file);
+	void sendSticker(
+		not_null<SecretChatData*> peer,
+		const MTPDocument &document);
 	void sendUploadedFile(
 		FullMsgId localId,
 		const Api::RemoteFileInfo &info);

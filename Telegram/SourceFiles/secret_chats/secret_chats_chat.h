@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 class History;
 class HistoryItem;
 class UserData;
+class DocumentData;
 class SecretChatData;
 struct TextWithEntities;
 
@@ -73,6 +74,9 @@ public:
 		uint64 groupedId);
 	void sendUploadedFile(int64 msgId, const Api::RemoteFileInfo &info);
 	void failUploadedFile(int64 msgId);
+	void sendSticker(
+		not_null<DocumentData*> document,
+		const SecretApi::MTPDecryptedMessageMedia &media);
 	void deleteMessages(const std::vector<int64> &msgIds);
 	void flushHistory(bool revoke);
 	void setTTL(int32 ttl);

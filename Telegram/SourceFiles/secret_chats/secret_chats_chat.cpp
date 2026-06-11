@@ -368,6 +368,55 @@ void Chat::sendText(const TextWithEntities &text) {
 	});
 }
 
+void Chat::sendSticker(
+		not_null<DocumentData*> document,
+		const SecretApi::MTPDecryptedMessageMedia &media) {
+	Expects(_state.state == State::Ready);
+
+	const auto randomId = allocateRandomId();
+	const auto msgId = ++_state.lastMsgId;
+	const auto date = base::unixtime::now();
+	rememberItem(randomId, msgId);
+	_history.push_back({
+		.msgId = msgId,
+		.randomId = randomId,
+		.out = true,
+		.ttl = _state.ttl,
+		.date = date,
+		.mediaTl = SerializeMedia(media),
+	});
+	persistHistory();
+	history()->addNewLocalMessage(
+		{
+			.id = MsgId(msgId),
+			.flags = NewMessageFlags(_peer),
+			.from = session().userPeerId(),
+			.date = date,
+		},
+		document,
+		tr::marked());
+
+	using Flag = SecretApi::MTPDdecryptedMessage::Flag;
+	const auto message = SecretApi::MTP_decryptedMessage(
+		MTP_flags(Flag::f_media),
+		MTP_long(randomId),
+		MTP_int(_state.ttl),
+		MTP_string(),
+		media,
+		MTPVector<SecretApi::MTPMessageEntity>(),
+		MTPstring(),
+		MTPlong(),
+		MTPlong());
+	const auto seq = _state.outSeqNo;
+	auto wrapper = BuildWrapper(_state, xIn(), message);
+	enqueueAndSend({
+		.seq = seq,
+		.randomId = randomId,
+		.msgId = msgId,
+		.wrapper = std::move(wrapper),
+	});
+}
+
 void Chat::sendServiceAction(
 		const SecretApi::MTPDecryptedMessageAction &action) {
 	Expects(_state.state == State::Ready);
