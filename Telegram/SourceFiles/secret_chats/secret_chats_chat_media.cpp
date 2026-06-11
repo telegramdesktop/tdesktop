@@ -264,7 +264,7 @@ void Chat::applyInboundMedia(
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		uint64 groupedId,
 		uint64 replyToRandomId) {
-	if (!_seenRandomIds.emplace(randomId).second) {
+	if (!rememberRandomId(randomId)) {
 		LOG(("SecretChats Info: duplicate random_id in chat %1."
 			).arg(_state.rawId));
 		return;

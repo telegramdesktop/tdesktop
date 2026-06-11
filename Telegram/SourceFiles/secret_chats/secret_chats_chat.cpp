@@ -46,6 +46,7 @@ using ChatHelpers::RecordEntities;
 
 
 constexpr auto kWrapperRandomBytes = 15;
+constexpr auto kSeenRandomIdsLimit = 8192;
 constexpr auto kMaxParkedEnvelopes = 64;
 constexpr auto kMaxUnknownKeyParked = 16;
 
@@ -1365,7 +1366,7 @@ void Chat::applyInboundText(
 		uint64 replyToRandomId) {
 	if (text.isEmpty()) {
 		return;
-	} else if (!_seenRandomIds.emplace(randomId).second) {
+	} else if (!rememberRandomId(randomId)) {
 		LOG(("SecretChats Info: duplicate random_id in chat %1."
 			).arg(_state.rawId));
 		return;
@@ -1492,6 +1493,7 @@ void Chat::restoreHistory() {
 			continue;
 		}
 		_randomIdToMsgId[record.randomId] = record.msgId;
+		rememberRandomId(record.randomId);
 
 		const auto replyTo = recordReplyTo(record);
 		constexpr auto unreadFlag = MessageFlag::ClientSideUnread;
@@ -1560,11 +1562,24 @@ HistoryItem *Chat::itemByRandomId(uint64 randomId) const {
 		: nullptr;
 }
 
+bool Chat::rememberRandomId(uint64 randomId) {
+	if (_seenRandomIds.contains(randomId)
+		|| _olderSeenRandomIds.contains(randomId)) {
+		return false;
+	}
+	if (_seenRandomIds.size() >= kSeenRandomIdsLimit) {
+		_olderSeenRandomIds = std::move(_seenRandomIds);
+		_seenRandomIds.clear();
+	}
+	_seenRandomIds.emplace(randomId);
+	return true;
+}
+
 void Chat::applyInboundAction(
 		const PendingInbound &message,
 		uint64 randomId,
 		const SecretApi::MTPDecryptedMessageAction &action) {
-	if (!_seenRandomIds.emplace(randomId).second) {
+	if (!rememberRandomId(randomId)) {
 		LOG(("SecretChats Info: duplicate random_id in chat %1."
 			).arg(_state.rawId));
 		return;

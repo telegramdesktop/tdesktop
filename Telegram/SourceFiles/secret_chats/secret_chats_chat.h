@@ -245,6 +245,7 @@ private:
 		const PendingInbound &message,
 		uint64 randomId,
 		const SecretApi::MTPDecryptedMessageAction &action);
+	bool rememberRandomId(uint64 randomId);
 	void applyDeleteMessages(const QVector<MTPlong> &randomIds);
 	void applyContentRead(const QVector<MTPlong> &randomIds);
 	void applyFlushHistory();
@@ -318,6 +319,7 @@ private:
 	std::vector<ParkedEnvelope> _unknownKeyParked;
 
 	base::flat_set<uint64> _seenRandomIds;
+	base::flat_set<uint64> _olderSeenRandomIds;
 
 	base::flat_map<uint64, int64> _randomIdToMsgId;
 
