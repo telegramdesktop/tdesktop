@@ -228,6 +228,14 @@ void DeleteMessagesBox::prepare() {
 				appendDetails({
 					tr::lng_delete_for_me_chat_hint(tr::now, lt_count, count)
 				});
+			} else if (peer->isSecretChat()) {
+				appendDetails(
+					{
+						tr::lng_delete_for_both_hint(
+							tr::now,
+							lt_count,
+							count)
+					});
 			} else if (!peer->isSelf()
 				&& (!peer->isUser() || !peer->asUser()->isInaccessible())) {
 				if (const auto user = peer->asUser(); user && user->isBot()) {
@@ -347,7 +355,7 @@ auto DeleteMessagesBox::revokeText(not_null<PeerData*> peer) const
 	if (peer == _wipeHistoryPeer) {
 		if (!peer->canRevokeFullHistory()) {
 			return std::nullopt;
-		} else if (const auto user = peer->asUser()) {
+		} else if (const auto user = peer->asOneOnOne()) {
 			result.checkbox = tr::lng_delete_for_other_check(
 				tr::now,
 				lt_user,
