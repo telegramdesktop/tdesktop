@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/call_delayed.h"
 #include "boxes/send_files_box.h"
 #include "chat_helpers/tabbed_selector.h"
+#include "core/application.h"
 #include "core/file_utilities.h"
 #include "core/mime_type.h"
 #include "data/data_changes.h"
@@ -26,6 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_user.h"
 #include "history/view/controls/history_view_compose_controls.h"
 #include "history/view/history_view_list_widget.h"
+#include "history/view/history_view_service_message.h"
 #include "history/view/history_view_top_bar_widget.h"
 #include "history/history.h"
 #include "history/history_drag_area.h"
@@ -36,8 +38,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_instance.h"
 #include "storage/localimageloader.h"
 #include "storage/storage_media_prepare.h"
+#include "ui/boxes/confirm_box.h"
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/chat/chat_theme.h"
+#include "ui/widgets/buttons.h"
 #include "ui/widgets/elastic_scroll.h"
 #include "ui/widgets/shadow.h"
 #include "ui/ui_utility.h"
@@ -47,6 +51,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_boxes.h"
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
+#include "styles/style_layers.h"
 #include "styles/style_window.h"
 
 namespace HistoryView {
@@ -206,6 +211,11 @@ SecretWidget::SecretWidget(
 	) | rpl::on_next([=] {
 		refreshUnreadCountBadge(_history->unreadCount());
 	}, lifetime());
+
+	session().changes().peerFlagsValue(
+		_peer,
+		Data::PeerUpdate::Flag::Rights
+	) | rpl::on_next([=] { refreshDeleteChatButton(); }, lifetime());
 
 	setupComposeControls();
 	setupDragArea();
@@ -692,6 +702,52 @@ void SecretWidget::sendingFilesConfirmed(
 	finishSending();
 }
 
+void SecretWidget::refreshDeleteChatButton() {
+	const auto secret = _peer->asSecretChat();
+	const auto closed = (secret->state() == SecretChatState::Closed);
+	if (!closed) {
+		if (_deleteChat) {
+			_deleteChat = nullptr;
+			_composeControls->show();
+			updateControlsGeometry();
+		}
+		return;
+	} else if (_deleteChat) {
+		return;
+	}
+	const auto atMax = (_scroll->scrollTopMax() == _scroll->scrollTop());
+	_deleteChat = std::make_unique<Ui::FlatButton>(
+		this,
+		tr::lng_secret_chat_delete_button(tr::now).toUpper(),
+		st::historyUnblock);
+	_deleteChat->setClickedCallback([=] { confirmDeleteChat(); });
+	if (!animatingShow()) {
+		_deleteChat->show();
+		_composeControls->hide();
+	}
+	updateControlsGeometry();
+	if (atMax) {
+		listScrollTo(_scroll->scrollTopMax());
+	}
+}
+
+void SecretWidget::confirmDeleteChat() {
+	const auto secret = _peer->asSecretChat();
+	const auto session = &this->session();
+	const auto controller = this->controller();
+	auto box = Ui::MakeConfirmBox({
+		.text = tr::lng_secret_chat_delete_sure(tr::now),
+		.confirmed = [=](Fn<void()> &&close) {
+			close();
+			Core::App().closeChatFromWindows(secret);
+			session->secretChats().deleteChat(secret, false);
+		},
+		.confirmText = tr::lng_secret_chat_delete_button(tr::now),
+		.confirmStyle = &st::attentionBoxButton,
+	});
+	controller->show(std::move(box));
+}
+
 void SecretWidget::setupDragArea() {
 	const auto filter = [=](const auto &d) {
 		return !_composeControls->isRecording()
@@ -728,7 +784,11 @@ QPixmap SecretWidget::grabForShowAnimation(
 	if (params.withTopBarShadow) {
 		_topBarShadow->hide();
 	}
-	_composeControls->showForGrab();
+	if (_deleteChat) {
+		_composeControls->hide();
+	} else {
+		_composeControls->showForGrab();
+	}
 	auto result = Ui::GrabWidget(this);
 	if (params.withTopBarShadow) {
 		_topBarShadow->show();
@@ -1008,6 +1068,13 @@ void SecretWidget::listOpenDocument(
 void SecretWidget::listPaintEmpty(
 	QPainter &p,
 	const Ui::ChatPaintContext &context) {
+	if (!_inner->isEmpty()) {
+		_emptyPainter = nullptr;
+		return;
+	} else if (!_emptyPainter) {
+		_emptyPainter = std::make_unique<EmptyPainter>(_history);
+	}
+	_emptyPainter->paint(p, context.st, width(), _scroll->height());
 }
 
 QString SecretWidget::listElementAuthorRank(not_null<const Element*> view) {
@@ -1099,7 +1166,14 @@ void SecretWidget::updateControlsGeometry() {
 	_topBarShadow->resize(contentWidth, st::lineWidth);
 
 	const auto top = _topBar->height();
-	const auto bottom = height() - _composeControls->heightCurrent();
+	auto bottom = height();
+	if (_deleteChat) {
+		_deleteChat->resizeToWidth(contentWidth);
+		bottom -= _deleteChat->height();
+		_deleteChat->move(0, bottom);
+	} else {
+		bottom -= _composeControls->heightCurrent();
+	}
 	const auto scrollHeight = bottom - top;
 	const auto scrollSize = QSize(contentWidth, scrollHeight);
 	if (_scroll->size() != scrollSize) {
@@ -1232,7 +1306,14 @@ void SecretWidget::showAnimatedHook(
 
 void SecretWidget::showFinishedHook() {
 	_topBar->setAnimatingMode(false);
-	_composeControls->showFinished();
+	if (_deleteChat) {
+		if (Ui::InFocusChain(this)) {
+			_inner->setFocus();
+		}
+		_composeControls->hide();
+	} else {
+		_composeControls->showFinished();
+	}
 	_inner->showFinished();
 }
 

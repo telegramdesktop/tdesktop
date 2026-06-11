@@ -26,6 +26,7 @@ struct MessageToSend;
 namespace Ui {
 class ElasticScroll;
 class PlainShadow;
+class FlatButton;
 struct PreparedList;
 struct PreparedBundle;
 } // namespace Ui
@@ -40,6 +41,7 @@ class Element;
 class TopBarWidget;
 class SecretMemento;
 class ComposeControls;
+class EmptyPainter;
 class SendActionPainter;
 
 class SecretWidget final
@@ -187,6 +189,8 @@ private:
 
 	void setupComposeControls();
 	void setupDragArea();
+	void refreshDeleteChatButton();
+	void confirmDeleteChat();
 	void finishSending();
 	[[nodiscard]] Api::SendAction prepareSendAction(
 		Api::SendOptions options) const;
@@ -229,6 +233,8 @@ private:
 	object_ptr<TopBarWidget> _topBar;
 	object_ptr<Ui::PlainShadow> _topBarShadow;
 	std::unique_ptr<ComposeControls> _composeControls;
+	std::unique_ptr<Ui::FlatButton> _deleteChat;
+	std::unique_ptr<EmptyPainter> _emptyPainter;
 	std::unique_ptr<Ui::ElasticScroll> _scroll;
 
 	FullMsgId _lastShownAt;

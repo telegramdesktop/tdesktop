@@ -68,6 +68,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_poll.h"
 #include "data/data_premium_limits.h" // Data::PremiumLimits.
 #include "data/data_saved_sublist.h"
+#include "data/data_secret_chat.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "data/data_web_page.h"
@@ -6173,9 +6174,14 @@ void ComposeControls::updateOuterGeometry(QRect rect) {
 
 void ComposeControls::updateMessagesTTLShown() {
 	const auto peer = _history ? _history->peer.get() : nullptr;
-	const auto shown = _features.ttlInfo
+	const auto secret = peer ? peer->asSecretChat() : nullptr;
+	const auto shown
+		= _features.ttlInfo
 		&& peer
-		&& (peer->messagesTTL() > 0);
+		&& (peer->messagesTTL() > 0
+			|| (secret
+				&& secret->state()
+					== SecretChatState::Ready));
 	if (!shown && _ttlInfo) {
 		_ttlInfo = nullptr;
 		updateControlsVisibility();
@@ -6774,6 +6780,7 @@ void ComposeControls::initWebpageProcess() {
 			_preview->checkNow(false);
 			updateFieldPlaceholder();
 			updateSendButtonType();
+			updateMessagesTTLShown();
 		}
 		if (flags & Data::PeerUpdate::Flag::Notifications) {
 			updateSilentBroadcast();
