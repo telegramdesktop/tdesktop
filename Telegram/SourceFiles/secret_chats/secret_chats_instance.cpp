@@ -12,6 +12,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "base/random.h"
 #include "base/unixtime.h"
+#include "data/data_document.h"
+#include "data/data_document_media.h"
+#include "data/data_file_origin.h"
 #include "data/data_secret_chat.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
@@ -22,10 +25,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_media.h"
 #include "secret_chats/secret_chats_store.h"
 #include "secret_scheme.h"
+#include "storage/file_download.h"
 #include "storage/file_upload.h"
 #include "storage/localimageloader.h"
 #include "storage/storage_account.h"
 #include "ui/text/text_utilities.h"
+
+#include <QtCore/QDir>
 
 namespace SecretChats {
 namespace {
@@ -37,6 +43,14 @@ constexpr auto kAssumedPeerLayer = 73;
 constexpr auto kEncryptedBigFileThreshold = int64(10) * 1024 * 1024;
 
 } // namespace
+
+struct Instance::ExistingDocumentSend {
+	not_null<SecretChatData*> peer;
+	not_null<DocumentData*> document;
+	std::shared_ptr<Data::DocumentMedia> media;
+	TextWithTags caption;
+	QString tempPath;
+};
 
 Instance::Instance(not_null<Main::Session*> session)
 : _session(session)
@@ -202,7 +216,8 @@ void Instance::sendText(
 
 void Instance::sendFile(
 		not_null<SecretChatData*> peer,
-		std::shared_ptr<FilePrepareResult> file) {
+		std::shared_ptr<FilePrepareResult> file,
+		DocumentData *previewDocument) {
 	const auto chat = chatByRawId(peer->rawId());
 	if (!chat || chat->state().state != State::Ready) {
 		LOG(("SecretChats Error: sendFile into a not-ready chat %1."
@@ -282,6 +297,7 @@ void Instance::sendFile(
 		*media,
 		caption,
 		previewMedia,
+		previewDocument,
 		groupedId);
 	_session->uploader().upload(itemId, file);
 }
@@ -322,6 +338,97 @@ void Instance::sendSticker(
 		return;
 	}
 	chat->sendSticker(document, *media);
+}
+
+void Instance::sendExistingDocument(
+		not_null<SecretChatData*> peer,
+		not_null<DocumentData*> document,
+		TextWithTags caption) {
+	if (const auto sticker
+		= document->sticker(); sticker
+		&& sticker->set) {
+		sendSticker(peer, document);
+		return;
+	}
+	const auto chat = chatByRawId(peer->rawId());
+	if (!chat || chat->state().state != State::Ready) {
+		LOG(
+			("SecretChats Error: sendExistingDocument into a "
+				"not-ready "
+			"chat %1.").arg(peer->rawId()));
+		return;
+	}
+
+	auto send = std::make_unique<ExistingDocumentSend>(
+		ExistingDocumentSend{
+			.peer = peer,
+			.document = document,
+			.media = document->createMediaView(),
+			.caption = std::move(caption),
+		});
+	if (!_existingDocumentTracking) {
+		_existingDocumentTracking = true;
+		_session->downloaderTaskFinished(
+		) | rpl::on_next([=] {
+			checkExistingDocumentSends();
+		}, _lifetime);
+	}
+	const auto raw = send.get();
+	_existingDocumentSends.push_back(std::move(send));
+	if (document->size > Storage::kMaxFileInMemory) {
+		raw->tempPath = QDir::temp().filePath(
+			u"tdesktop_secret_send_%1"_q.arg(
+				base::RandomValue<uint64>()));
+		document->save(document->stickerOrGifOrigin(), raw->tempPath);
+	} else {
+		document->save(document->stickerOrGifOrigin(), QString());
+	}
+	checkExistingDocumentSends();
+}
+
+void Instance::checkExistingDocumentSends() {
+	for (auto i = begin(_existingDocumentSends)
+		; i != end(_existingDocumentSends);) {
+		if (tryFinishExistingDocumentSend(**i)) {
+			i = _existingDocumentSends.erase(i);
+		} else {
+			++i;
+		}
+	}
+}
+
+bool Instance::tryFinishExistingDocumentSend(ExistingDocumentSend &send) {
+	const auto document = send.document;
+	auto plain = send.media->bytes();
+	if (plain.isEmpty()) {
+		const auto path = document->filepath(true);
+		if (!path.isEmpty()) {
+			auto disk = QFile(path);
+			if (disk.open(QIODevice::ReadOnly)) {
+				plain = disk.readAll();
+			}
+		}
+	}
+	if (plain.isEmpty()) {
+		if (document->loading()) {
+			return false;
+		}
+		LOG(("SecretChats Error: could not load document %1 to send."
+			).arg(document->id));
+	} else {
+		sendFile(
+			send.peer,
+			PrepareExistingDocument(
+				document,
+				plain,
+				std::move(
+				send.caption)),
+			document);
+	}
+	if (!send.tempPath.isEmpty()) {
+		QFile(send.tempPath).remove();
+	}
+	return true;
 }
 
 void Instance::sendUploadedFile(

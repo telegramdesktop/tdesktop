@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 class PhotoData;
 class DocumentData;
 struct FilePrepareResult;
+struct TextWithTags;
 
 namespace Main {
 class Session;
@@ -51,6 +52,11 @@ struct MaterializedMedia {
 
 [[nodiscard]] auto BuildExternalDocument(not_null<DocumentData*> document)
 -> std::optional<SecretApi::MTPDecryptedMessageMedia>;
+
+[[nodiscard]] std::shared_ptr<FilePrepareResult> PrepareExistingDocument(
+	not_null<DocumentData*> document,
+	const QByteArray &content,
+	TextWithTags caption);
 
 bool RegisterFileSecret(
 	not_null<Main::Session*> session,

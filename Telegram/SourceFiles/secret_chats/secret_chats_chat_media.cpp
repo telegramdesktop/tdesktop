@@ -32,6 +32,7 @@ FullMsgId Chat::sendFile(
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		const TextWithEntities &caption,
 		const MTPMessageMedia &previewMedia,
+		DocumentData *previewDocument,
 		uint64 groupedId) {
 	Expects(_state.state == State::Ready);
 	Expects(secret.valid());
@@ -50,16 +51,26 @@ FullMsgId Chat::sendFile(
 		.groupedId = groupedId,
 	});
 	persistHistory();
-	history()->addNewLocalMessage(
-		{
-			.id = MsgId(msgId),
-			.flags = NewMessageFlags(_peer),
-			.from = session().userPeerId(),
-			.date = date,
-			.groupedId = groupedId,
-		},
-		caption,
-		previewMedia);
+	auto fields = HistoryItemCommonFields{
+		.id = MsgId(msgId),
+		.flags = NewMessageFlags(_peer),
+		.from = session().userPeerId(),
+		.date = date,
+		.groupedId = groupedId,
+	};
+	if (previewDocument) {
+		history()->addNewLocalMessage(
+			std::move(fields),
+			previewDocument,
+			caption);
+	} else {
+		history(
+		)->addNewLocalMessage(
+			std::move(
+			fields),
+			caption,
+			previewMedia);
+	}
 
 	_pendingUploads[msgId] = {
 		.randomId = randomId,

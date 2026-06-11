@@ -16,6 +16,7 @@ class HistoryItem;
 class UserData;
 class SecretChatData;
 struct TextWithEntities;
+struct TextWithTags;
 struct FilePrepareResult;
 
 namespace Api {
@@ -60,13 +61,18 @@ public:
 		const TextWithEntities &text);
 	void sendFile(
 		not_null<SecretChatData*> peer,
-		std::shared_ptr<FilePrepareResult> file);
+		std::shared_ptr<FilePrepareResult> file,
+		DocumentData *previewDocument = nullptr);
 	void sendSticker(
 		not_null<SecretChatData*> peer,
 		const MTPDocument &document);
 	void sendSticker(
 		not_null<SecretChatData*> peer,
 		not_null<DocumentData*> document);
+	void sendExistingDocument(
+		not_null<SecretChatData*> peer,
+		not_null<DocumentData*> document,
+		TextWithTags caption);
 	void sendUploadedFile(
 		FullMsgId localId,
 		const Api::RemoteFileInfo &info);
@@ -117,10 +123,16 @@ public:
 	}
 
 private:
+	struct ExistingDocumentSend;
+
 	not_null<Chat*> emplaceChat(ChatState &&state);
 
 	void requestDhConfig();
 	void acceptRequested(const MTPDencryptedChatRequested &data);
+
+	void checkExistingDocumentSends();
+	[[nodiscard]] bool tryFinishExistingDocumentSend(
+		ExistingDocumentSend &send);
 
 	void processMessage(const MTPEncryptedMessage &message);
 	void advanceQts(int32 qts);
@@ -137,6 +149,11 @@ private:
 	mtpRequestId _dhRequestId = 0;
 
 	base::flat_map<uint64, FileSecret> _fileSecrets;
+
+	std::vector<
+		std::unique_ptr<
+		ExistingDocumentSend>> _existingDocumentSends;
+	bool _existingDocumentTracking = false;
 
 	int32 _qts = -1;
 	int32 _ackedQts = -1;

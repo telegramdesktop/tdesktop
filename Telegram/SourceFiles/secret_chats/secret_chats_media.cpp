@@ -7,8 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "secret_chats/secret_chats_media.h"
 
+#include "base/random.h"
 #include "data/stickers/data_stickers_set.h"
 #include "data/data_document.h"
+#include "data/data_document_media.h"
 #include "data/data_photo.h"
 #include "data/data_session.h"
 #include "main/main_session.h"
@@ -558,6 +560,69 @@ struct InlineThumb {
 	return result;
 }
 
+[[nodiscard]] QVector<MTPDocumentAttribute> ExistingDocumentAttributes(
+		not_null<DocumentData*> document) {
+	auto result = QVector<MTPDocumentAttribute>();
+	const auto dimensions = document->dimensions;
+	const auto pushImageSize = [&] {
+		if (!dimensions.isEmpty()) {
+			result.push_back(
+				MTP_documentAttributeImageSize(
+					MTP_int(dimensions.width()),
+					MTP_int(dimensions.height())));
+		}
+	};
+	if (const auto sticker = document->sticker()) {
+		result.push_back(
+			MTP_documentAttributeSticker(
+				MTP_flags(0),
+				MTP_string(sticker->alt),
+				Data::InputStickerSet(sticker->set),
+				MTPMaskCoords()));
+		pushImageSize();
+		return result;
+	}
+	if (const auto name = document->filename(); !name.isEmpty()) {
+		result.push_back(
+			MTP_documentAttributeFilename(
+			MTP_string(
+			name)));
+	}
+	const auto duration = int32(document->duration() / 1000);
+	if (document->isAnimation()) {
+		if (duration > 0
+			&& document->mimeString() == u"video/mp4"_q
+			&& !dimensions.isEmpty()) {
+			result.push_back(
+				ConvertVideo(
+					duration,
+					dimensions.width(),
+					dimensions.height(),
+					false));
+		}
+		pushImageSize();
+		result.push_back(MTP_documentAttributeAnimated());
+	} else if (document->isVideoFile() || document->isVideoMessage()) {
+		result.push_back(
+			ConvertVideo(
+				duration,
+				dimensions.width(),
+				dimensions.height(),
+				document->isVideoMessage()));
+	} else if (document->isVoiceMessage()) {
+		result.push_back(ConvertAudio(true, duration, {}, {}, {}));
+	} else if (const auto song = document->song()) {
+		result.push_back(
+			ConvertAudio(
+				false,
+				duration,
+				song->title,
+				song->performer,
+				{}));
+	}
+	return result;
+}
+
 } // namespace
 
 std::optional<SecretApi::MTPDecryptedMessageMedia> BuildOutgoingMedia(
@@ -640,21 +705,7 @@ std::optional<SecretApi::MTPDecryptedMessageMedia> BuildExternalDocument(
 		return std::nullopt;
 	}
 	const auto &reference = input.c_inputDocument();
-	auto attributes = QVector<MTPDocumentAttribute>();
-	if (const auto sticker = document->sticker()) {
-		attributes.push_back(
-			MTP_documentAttributeSticker(
-				MTP_flags(0),
-				MTP_string(sticker->alt),
-				Data::InputStickerSet(sticker->set),
-				MTPMaskCoords()));
-	}
-	if (!document->dimensions.isEmpty()) {
-		attributes.push_back(
-			MTP_documentAttributeImageSize(
-				MTP_int(document->dimensions.width()),
-				MTP_int(document->dimensions.height())));
-	}
+	auto attributes = ExistingDocumentAttributes(document);
 	return BuildExternalDocument(
 		MTP_document(
 			MTP_flags(0),
@@ -670,6 +721,42 @@ std::optional<SecretApi::MTPDecryptedMessageMedia> BuildExternalDocument(
 			MTP_vector<MTPDocumentAttribute>(
 				std::move(
 				attributes))));
+}
+
+std::shared_ptr<FilePrepareResult> PrepareExistingDocument(
+		not_null<DocumentData*> document,
+		const QByteArray &content,
+		TextWithTags caption) {
+	auto result = MakePreparedFile({
+		.id = base::RandomValue<uint64>(),
+		.type = SendMediaType::File,
+		.caption = std::move(caption),
+	});
+	result->filename = document->filename();
+	result->filemime = document->mimeString();
+	result->filesize = content.size();
+	result->content = content;
+
+	result->document = MTP_document(
+		MTP_flags(0),
+		MTP_long(base::RandomValue<uint64>()),
+		MTP_long(0),
+		MTP_bytes(QByteArray()),
+		MTP_int(document->date),
+		MTP_string(document->mimeString()),
+		MTP_long(content.size()),
+		MTP_vector<MTPPhotoSize>(),
+		MTPVector<MTPVideoSize>(),
+		MTP_int(0),
+		MTP_vector<MTPDocumentAttribute>(
+			ExistingDocumentAttributes(document)));
+
+	if (const auto media = document->activeMediaView()) {
+		if (const auto thumbnail = media->thumbnail()) {
+			result->thumb = thumbnail->original();
+		}
+	}
+	return result;
 }
 
 QByteArray SerializeMedia(const SecretApi::MTPDecryptedMessageMedia &media) {

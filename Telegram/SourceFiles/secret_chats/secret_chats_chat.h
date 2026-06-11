@@ -71,6 +71,7 @@ public:
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		const TextWithEntities &caption,
 		const MTPMessageMedia &previewMedia,
+		DocumentData *previewDocument,
 		uint64 groupedId);
 	void sendUploadedFile(int64 msgId, const Api::RemoteFileInfo &info);
 	void failUploadedFile(int64 msgId);
