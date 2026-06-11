@@ -33,6 +33,7 @@ struct ComposeFeatures {
 	bool autocompleteCommands : 1 = true;
 	bool suggestStickersByEmoji : 1 = true;
 	bool commonTabbedPanel : 1 = true;
+	bool webpagePreview : 1 = true;
 	bool recordMediaMessage : 1 = true;
 	bool editMessageStars : 1 = false;
 	bool emojiOnlyPanel : 1 = false;

@@ -7,17 +7,24 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_secret_section.h"
 
+#include "api/api_common.h"
+#include "api/api_send_progress.h"
+#include "apiwrap.h"
 #include "data/data_changes.h"
 #include "data/data_message_reactions.h"
 #include "data/data_peer.h"
+#include "data/data_secret_chat.h"
 #include "data/data_send_action.h"
 #include "data/data_session.h"
+#include "data/data_user.h"
+#include "history/view/controls/history_view_compose_controls.h"
 #include "history/view/history_view_list_widget.h"
 #include "history/view/history_view_top_bar_widget.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "menu/menu_send.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/widgets/elastic_scroll.h"
 #include "ui/widgets/shadow.h"
@@ -88,6 +95,28 @@ SecretWidget::SecretWidget(
 , _peer(history->peer)
 , _topBar(this, controller)
 , _topBarShadow(this)
+, _composeControls(std::make_unique<ComposeControls>(
+	this,
+	ComposeControlsDescriptor{
+		.show = controller->uiShow(),
+		.mode = ComposeControls::Mode::Normal,
+		.sendMenuDetails = [] {
+			return SendMenu::Details{
+				.type = SendMenu::Type::Disabled
+			};
+		},
+		.regularWindow = controller,
+		.section = this,
+		.stickerOrEmojiChosen = controller->stickerOrEmojiChosen(),
+		.features = {
+			.attachments = false,
+			.attachBotsMenu = false,
+			.inlineBots = false,
+			.commonTabbedPanel = false,
+			.webpagePreview = false,
+			.recordMediaMessage = false,
+		},
+	}))
 , _scroll(std::make_unique<Ui::ElasticScroll>(
 	this,
 	controller->chatStyle()->value(lifetime(), st::historyScroll)))
@@ -139,16 +168,209 @@ SecretWidget::SecretWidget(
 		}
 	}, _inner->lifetime());
 
+	_inner->replyToMessageRequested(
+	) | rpl::on_next([=](ListWidget::ReplyToMessageRequest request) {
+		const auto still = session().data().message(
+			request.to.messageId);
+		if (!still || still->isService()) {
+			return;
+		}
+		auto to = request.to;
+		to.quote = {};
+		to.quoteOffset = 0;
+		replyToMessage(to);
+		_composeControls->focus();
+	}, _inner->lifetime());
+
 	session().changes().historyUpdates(
 		_history,
 		Data::HistoryUpdate::Flag::OutboxRead
 	) | rpl::on_next([=] { _inner->update(); }, lifetime());
 
+	setupComposeControls();
 	updateControlsGeometry();
 	orderWidgets();
 }
 
 SecretWidget::~SecretWidget() = default;
+
+void SecretWidget::setupComposeControls() {
+	auto writeRestriction
+		= session().changes().peerFlagsValue(
+		_peer,
+		Data::PeerUpdate::Flag::Rights
+	) | rpl::map(
+		[=] {
+		const auto secret = _peer->asSecretChat();
+		const auto error = [&]() -> Data::SendError {
+			if (!secret->valid()) {
+				return Data::SendError(
+					u"Secret chat is not ready."_q);
+			}
+			switch (secret->state()) {
+			case SecretChatState::Pending:
+				return Data::SendError(
+					tr::lng_secret_chat_waiting(
+						tr::now,
+						lt_user,
+						secret->user()->shortName()));
+			case SecretChatState::Closed:
+				return Data::SendError(
+					tr::lng_secret_chat_closed(
+					tr::now));
+			case SecretChatState::Ready:
+				return Data::SendError();
+			}
+			Unexpected("State in secret chat write restriction.");
+		}();
+		return error
+			? Controls::WriteRestriction{
+				.text = *error,
+				.type = Controls::
+					WriteRestrictionType::
+					Rights,
+			}
+			: Controls::WriteRestriction();
+	});
+
+	_composeControls->setHistory({
+		.history = _history.get(),
+		.sendActionFactory = [=] { return prepareSendAction({}); },
+		.writeRestriction = std::move(writeRestriction),
+	});
+
+	_composeControls->height(
+	) | rpl::on_next(
+		[=] {
+		const auto wasMax
+			= (_scroll->scrollTopMax() == _scroll->scrollTop());
+		updateControlsGeometry();
+		if (wasMax) {
+			listScrollTo(_scroll->scrollTopMax());
+		}
+	},
+		lifetime());
+
+	_composeControls->cancelRequests(
+	) | rpl::on_next([=] { listCancelRequest(); }, lifetime());
+
+	_composeControls->sendRequests(
+	) | rpl::on_next([=](Api::SendOptions options) {
+		send(options);
+	}, lifetime());
+
+	_composeControls->scrollToMaxRequests(
+	) | rpl::on_next([=] {
+		listScrollTo(_scroll->scrollTopMax());
+	}, lifetime());
+
+	_composeControls->jumpToItemRequests(
+	) | rpl::on_next([=](FullReplyTo to) {
+		if (const auto item = session().data().message(
+			to.messageId)) {
+			showAtPosition(item->position());
+		}
+	}, lifetime());
+
+	rpl::merge(
+		_composeControls->scrollKeyEvents(),
+		_inner->scrollKeyEvents()
+	) | rpl::on_next([=](not_null<QKeyEvent*> e) {
+		_scroll->keyPressEvent(e);
+	}, lifetime());
+
+	_composeControls->replyNextRequests(
+	) | rpl::on_next(
+		[=](ComposeControls::ReplyNextRequest &&data) {
+		using Direction
+			= ComposeControls::ReplyNextRequest::Direction;
+		_inner->replyNextMessage(
+			data.replyId,
+			data.direction == Direction::Next);
+	},
+		lifetime());
+
+	_composeControls->sendActionUpdates(
+	) | rpl::on_next(
+		[=](ComposeControls::SendActionUpdate &&data) {
+		if (!data.cancel) {
+			session().sendProgressManager().update(
+				_history,
+				data.type,
+				data.progress);
+		} else {
+			session().sendProgressManager().cancel(
+				_history,
+				data.type);
+		}
+	},
+		lifetime());
+
+	_composeControls->viewportEvents(
+	) | rpl::on_next([=](not_null<QEvent*> e) {
+		_scroll->viewportEvent(e);
+	}, lifetime());
+
+	_composeControls->finishAnimating();
+}
+
+void SecretWidget::finishSending() {
+	_composeControls->hidePanelsAnimated();
+	doSetInnerFocus();
+	showAtEnd();
+	refreshTopBarActiveChat();
+}
+
+Api::SendAction SecretWidget::prepareSendAction(
+		Api::SendOptions options) const {
+	auto result = Api::SendAction(_history, options);
+	result.replyTo = replyTo();
+	return result;
+}
+
+FullReplyTo SecretWidget::replyTo() const {
+	auto result = _composeControls->replyingToMessage();
+	result.quote = {};
+	result.quoteOffset = 0;
+	return result;
+}
+
+void SecretWidget::replyToMessage(FullReplyTo id) {
+	_composeControls->replyToMessage(std::move(id));
+	refreshTopBarActiveChat();
+}
+
+void SecretWidget::send() {
+	if (_composeControls->getTextWithAppliedMarkdown().text.isEmpty()) {
+		return;
+	}
+	send({});
+}
+
+void SecretWidget::send(Api::SendOptions options) {
+	auto message = Api::MessageToSend(prepareSendAction(options));
+	message.textWithTags = _composeControls->getTextWithAppliedMarkdown();
+
+	auto request = SendingErrorRequest{
+		.text = &message.textWithTags,
+	};
+	request.messagesCount = ComputeSendingMessagesCount(
+		_history,
+		request);
+	if (const auto error = GetErrorForSending(_peer, request)) {
+		controller()->showToast(*error);
+		return;
+	}
+
+	session().api().sendMessage(std::move(message));
+
+	_composeControls->clear();
+	session().sendProgressManager().update(
+		_history,
+		Api::SendProgressType::Typing,
+		-1);
+	finishSending();
+}
 
 Dialogs::RowDescriptor SecretWidget::activeChat() const {
 	const auto messageId = _lastShownAt
@@ -163,6 +385,7 @@ QPixmap SecretWidget::grabForShowAnimation(
 	if (params.withTopBarShadow) {
 		_topBarShadow->hide();
 	}
+	_composeControls->showForGrab();
 	auto result = Ui::GrabWidget(this);
 	if (params.withTopBarShadow) {
 		_topBarShadow->show();
@@ -246,6 +469,9 @@ void SecretWidget::listCancelRequest() {
 			|| !_inner->getSelectedText().rich.text.isEmpty())) {
 		clearSelected();
 		return;
+	} else if (_composeControls->handleCancelRequest()) {
+		refreshTopBarActiveChat();
+		return;
 	}
 	controller()->showBackFromStack();
 }
@@ -255,6 +481,7 @@ void SecretWidget::listDeleteRequest() {
 }
 
 void SecretWidget::listTryProcessKeyInput(not_null<QKeyEvent*> e) {
+	_composeControls->tryProcessKeyInput(e);
 }
 
 rpl::producer<Data::MessagesSlice> SecretWidget::listSource(
@@ -464,6 +691,7 @@ void SecretWidget::resizeEvent(QResizeEvent *e) {
 	if (!width() || !height()) {
 		return;
 	}
+	_composeControls->resizeToWidth(width());
 	recountChatWidth();
 	updateControlsGeometry();
 }
@@ -487,7 +715,7 @@ void SecretWidget::updateControlsGeometry() {
 	_topBarShadow->resize(contentWidth, st::lineWidth);
 
 	const auto top = _topBar->height();
-	const auto bottom = height();
+	const auto bottom = height() - _composeControls->heightCurrent();
 	const auto scrollHeight = bottom - top;
 	const auto scrollSize = QSize(contentWidth, scrollHeight);
 	if (_scroll->size() != scrollSize) {
@@ -508,6 +736,9 @@ void SecretWidget::updateControlsGeometry() {
 		}
 		updateInnerVisibleArea();
 	}
+
+	_composeControls->move(0, bottom);
+	_composeControls->setAutocompleteBoundingRect(_scroll->geometry());
 
 	_cornerButtons.updatePositions();
 }
@@ -550,6 +781,7 @@ void SecretWidget::updateAdaptiveLayout() {
 void SecretWidget::orderWidgets() {
 	_topBar->raise();
 	_topBarShadow->raise();
+	_composeControls->raisePanels();
 }
 
 void SecretWidget::refreshTopBarActiveChat() {
@@ -558,8 +790,10 @@ void SecretWidget::refreshTopBarActiveChat() {
 	const auto state = EntryState{
 		.key = Key{ _history },
 		.section = EntryState::Section::History,
+		.currentReplyTo = replyTo(),
 	};
 	_topBar->setActiveChat(state, _history->sendActionPainter());
+	_composeControls->setCurrentDialogsEntryState(state);
 	controller()->setDialogsEntryState(state);
 }
 
@@ -603,10 +837,12 @@ void SecretWidget::showAnimatedHook(
 	if (params.withTopBarShadow) {
 		_topBarShadow->show();
 	}
+	_composeControls->showStarted();
 }
 
 void SecretWidget::showFinishedHook() {
 	_topBar->setAnimatingMode(false);
+	_composeControls->showFinished();
 	_inner->showFinished();
 }
 
@@ -615,7 +851,11 @@ void SecretWidget::checkActivation() {
 }
 
 void SecretWidget::doSetInnerFocus() {
-	_inner->setFocus();
+	if (!_inner->getSelectedText().rich.text.isEmpty()
+		|| !_inner->getSelectedItems().empty()
+		|| !_composeControls->focus()) {
+		_inner->setFocus();
+	}
 }
 
 SecretMemento::SecretMemento(not_null<History*> history)

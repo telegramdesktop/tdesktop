@@ -4288,7 +4288,7 @@ void ComposeControls::applyDraft(FieldHistoryAction fieldHistoryAction) {
 		_header->replyToMessage({});
 		if (_preview) {
 			_preview->apply({ .removed = true });
-			_preview->setDisabled(false);
+			_preview->setDisabled(!_features.webpagePreview);
 		}
 		_canReplaceMedia = _canAddMedia = false;
 		_photoEditMedia = nullptr;
@@ -4351,6 +4351,9 @@ void ComposeControls::applyDraft(FieldHistoryAction fieldHistoryAction) {
 					_photoEditMedia || canEditVideo);
 				if (_preview) {
 					_preview->setDisabled(media && !media->webpage());
+					_preview->setDisabled(
+						(media && !media->webpage())
+						|| !_features.webpagePreview);
 				}
 				return true;
 			}
@@ -4384,7 +4387,7 @@ void ComposeControls::applyDraft(FieldHistoryAction fieldHistoryAction) {
 		}
 		_header->editMessage({}, {});
 		if (_preview) {
-			_preview->setDisabled(false);
+			_preview->setDisabled(!_features.webpagePreview);
 		}
 		if (_draftWriter.take(draftBinding(), true)) {
 			registerDraftSource();
@@ -6741,6 +6744,9 @@ void ComposeControls::initWebpageProcess() {
 	_preview = std::make_unique<Controls::WebpageProcessor>(
 		_history,
 		_field);
+	if (!_features.webpagePreview) {
+		_preview->setDisabled(true);
+	}
 
 	_preview->parsedValue(
 	) | rpl::on_next([=](Controls::WebpageParsed parsed) {

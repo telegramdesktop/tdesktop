@@ -171,7 +171,10 @@ Fn<void()> VoiceDraft::clearCallback() const {
 
 std::unique_ptr<VoiceDraft> VoiceRecordBar::createVoiceDraft(bool restore) {
 	const auto peer = currentPeer();
-	if (!peer || !_draftKey || groupEphemeralReply()) {
+	if (!peer
+		|| peer->isSecretChat()
+		|| !_draftKey
+		|| groupEphemeralReply()) {
 		return nullptr;
 	}
 	const auto key = _draftKey();

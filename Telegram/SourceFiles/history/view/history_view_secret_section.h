@@ -10,10 +10,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_messages.h"
 #include "history/view/history_view_corner_buttons.h"
 #include "history/view/history_view_list_widget.h"
+#include "history/history_item_helpers.h"
 #include "window/section_memento.h"
 #include "window/section_widget.h"
 
 class History;
+
+namespace Api {
+struct SendOptions;
+struct SendAction;
+struct MessageToSend;
+} // namespace Api
 
 namespace Ui {
 class ElasticScroll;
@@ -25,6 +32,7 @@ namespace HistoryView {
 class Element;
 class TopBarWidget;
 class SecretMemento;
+class ComposeControls;
 class SendActionPainter;
 
 class SecretWidget final
@@ -165,6 +173,15 @@ private:
 		Data::MessagePosition position,
 		FullMsgId originItemId = {});
 
+	void setupComposeControls();
+	void finishSending();
+	[[nodiscard]] Api::SendAction prepareSendAction(
+		Api::SendOptions options) const;
+	[[nodiscard]] FullReplyTo replyTo() const;
+	void replyToMessage(FullReplyTo id);
+	void send();
+	void send(Api::SendOptions options);
+
 	const not_null<History*> _history;
 	const not_null<PeerData*> _peer;
 
@@ -172,6 +189,7 @@ private:
 	QPointer<ListWidget> _inner;
 	object_ptr<TopBarWidget> _topBar;
 	object_ptr<Ui::PlainShadow> _topBarShadow;
+	std::unique_ptr<ComposeControls> _composeControls;
 	std::unique_ptr<Ui::ElasticScroll> _scroll;
 
 	FullMsgId _lastShownAt;
