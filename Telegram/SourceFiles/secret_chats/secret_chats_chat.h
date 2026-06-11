@@ -61,6 +61,7 @@ public:
 	void notifyNameChanged();
 	void refreshServiceMessages();
 	void captureUserSnapshot();
+	void captureNotifySettings();
 
 	void sendRequest();
 	void sendAccept();
@@ -131,6 +132,7 @@ private:
 	void persist();
 	void syncPeer();
 	void materializeHistory();
+	void restoreNotifySettings();
 
 	void sendNotifyLayer();
 	void sendServiceAction(

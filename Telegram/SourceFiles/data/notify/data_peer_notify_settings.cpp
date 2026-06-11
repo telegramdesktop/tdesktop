@@ -39,7 +39,9 @@ namespace {
 	});
 }
 
-[[nodiscard]] MTPNotificationSound SerializeSound(
+} // namespace
+
+MTPNotificationSound SerializeSound(
 		const std::optional<NotifySound> &sound) {
 	return !sound
 		? MTPNotificationSound()
@@ -53,8 +55,6 @@ namespace {
 			MTP_string(sound->data))
 		: MTP_notificationSoundDefault();
 }
-
-} // namespace
 
 int MuteValue::until() const {
 	constexpr auto kMax = std::numeric_limits<int>::max();

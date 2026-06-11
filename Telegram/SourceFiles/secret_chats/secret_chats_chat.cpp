@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "base/random.h"
 #include "base/unixtime.h"
+#include "data/notify/data_notify_settings.h"
 #include "data/data_changes.h"
 #include "data/data_document.h"
 #include "data/data_media_types.h"
@@ -142,6 +143,7 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 	_peer = data->secretChat(_state.id());
 	_peer->setUser(user);
 	syncPeer();
+	restoreNotifySettings();
 	materializeHistory();
 	restoreHistory();
 	captureUserSnapshot();
@@ -161,6 +163,11 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 		notifyNameChanged();
 		refreshServiceMessages();
 	}, _lifetime);
+
+	session().changes().peerUpdates(
+		_peer,
+		Data::PeerUpdate::Flag::Notifications
+	) | rpl::on_next([=] { captureNotifySettings(); }, _lifetime);
 }
 
 void Chat::notifyNameChanged() {
@@ -186,6 +193,50 @@ void Chat::captureUserSnapshot() {
 	_state.userFirstName = user->firstName;
 	_state.userLastName = user->lastName;
 	persist();
+}
+
+void Chat::captureNotifySettings() {
+	const auto &notify = _peer->notify();
+	if (notify.settingsUnknown()) {
+		return;
+	}
+	const auto muteUntil = notify.muteUntil();
+	const auto sound = notify.sound();
+	if (_state.notifyKnown
+		&& _state.notifyMuteUntil == muteUntil
+		&& _state.notifySound == sound) {
+		return;
+	}
+	_state.notifyKnown = true;
+	_state.notifyMuteUntil = muteUntil;
+	_state.notifySound = sound;
+	persist();
+}
+
+void Chat::restoreNotifySettings() {
+	if (!_state.notifyKnown) {
+		return;
+	}
+	using Flag = MTPDpeerNotifySettings::Flag;
+	const auto flags
+		= (_state.notifyMuteUntil ? Flag::f_mute_until : Flag(
+		0))
+		| (_state.notifySound ? Flag::f_other_sound : Flag(0));
+	session().data().notifySettings().apply(
+		_peer,
+		MTP_peerNotifySettings(
+		MTP_flags(flags),
+		MTPBool(),
+		MTPBool(),
+		MTP_int(_state.notifyMuteUntil.value_or(0)),
+		MTPNotificationSound(),
+		MTPNotificationSound(),
+		Data::SerializeSound(_state.notifySound),
+		MTPBool(),
+		MTPBool(),
+		MTPNotificationSound(),
+		MTPNotificationSound(),
+		MTPNotificationSound()));
 }
 
 void Chat::dropRecordOfRemovedItem(int64 msgId) {

@@ -15,7 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace SecretChats {
 namespace {
 
-constexpr auto kStateVersion = qint32(7);
+constexpr auto kStateVersion = qint32(8);
 constexpr auto kHistoryVersion = qint32(9);
 
 enum class StateFlag : qint32 {
@@ -35,6 +35,13 @@ enum class RecordFlag : qint32 {
 	Unread = (1 << 1),
 	TtlChange = (1 << 2),
 	Screenshot = (1 << 3),
+};
+
+enum class NotifyFlag : qint32 {
+	Known = (1 << 0),
+	HasMuteUntil = (1 << 1),
+	HasSound = (1 << 2),
+	SoundNone = (1 << 3),
 };
 
 [[nodiscard]] bool ValidStateValue(qint32 value) {
@@ -187,6 +194,21 @@ QByteArray SerializeState(const ChatState &state) {
 		stream
 			<< state.userFirstName
 			<< state.userLastName;
+		const auto &sound = state.notifySound;
+		const auto notifyFlags = (state.notifyKnown
+				? qint32(NotifyFlag::Known)
+				: 0)
+			| (state.notifyMuteUntil ? qint32(
+				NotifyFlag::HasMuteUntil) : 0)
+			| (sound ? qint32(NotifyFlag::HasSound) : 0)
+			| ((sound && sound->none) ? qint32(
+				NotifyFlag::SoundNone) : 0);
+		stream
+			<< notifyFlags
+			<< qint32(state.notifyMuteUntil.value_or(0))
+			<< quint64(sound ? sound->id : 0)
+			<< (sound ? sound->title : QString())
+			<< (sound ? sound->data : QString());
 	}
 	return result;
 }
@@ -380,6 +402,19 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 	if (version >= 7) {
 		stream >> userFirstName >> userLastName;
 	}
+	auto notifyFlags = qint32(0);
+	auto notifyMuteUntil = qint32(0);
+	auto notifySoundId = quint64(0);
+	auto notifySoundTitle = QString();
+	auto notifySoundData = QString();
+	if (version >= 8) {
+		stream
+			>> notifyFlags
+			>> notifyMuteUntil
+			>> notifySoundId
+			>> notifySoundTitle
+			>> notifySoundData;
+	}
 	if (stream.status() != QDataStream::Ok
 		|| !rawId
 		|| !userId
@@ -401,6 +436,19 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 	result.userAccessHash = userAccessHash;
 	result.userFirstName = userFirstName;
 	result.userLastName = userLastName;
+	result.notifyKnown = (notifyFlags & qint32(NotifyFlag::Known)) != 0;
+	if (notifyFlags & qint32(NotifyFlag::HasMuteUntil)) {
+		result.notifyMuteUntil = TimeId(notifyMuteUntil);
+	}
+	if (notifyFlags & qint32(NotifyFlag::HasSound)) {
+		result.notifySound = Data::NotifySound{
+			.title = notifySoundTitle,
+			.data = notifySoundData,
+			.id = notifySoundId,
+			.none = (notifyFlags & qint32(
+				NotifyFlag::SoundNone)) != 0,
+		};
+	}
 	result.state = State(stateValue);
 	result.out = (flags & qint32(StateFlag::Out)) != 0;
 	result.discardPending = (flags & qint32(

@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "data/notify/data_peer_notify_settings.h"
+
 namespace SecretChats {
 
 enum class State : qint32 {
@@ -95,6 +97,10 @@ struct ChatState {
 
 	int64 lastMsgId = 0;
 	int64 outboxReadTillId = 0;
+
+	bool notifyKnown = false;
+	std::optional<TimeId> notifyMuteUntil;
+	std::optional<Data::NotifySound> notifySound;
 
 	int32 resendRequestedTill = -1;
 
