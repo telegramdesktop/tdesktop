@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "base/random.h"
 #include "base/unixtime.h"
+#include "data/data_changes.h"
 #include "data/data_secret_chat.h"
 #include "data/data_send_action.h"
 #include "data/data_session.h"
@@ -123,6 +124,11 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 	}) | rpl::on_next([=](not_null<const HistoryItem*> item) {
 		dropRecordOfRemovedItem(item->id.bare);
 	}, _lifetime);
+
+	session().changes().peerUpdates(
+		user,
+		Data::PeerUpdate::Flag::Name
+	) | rpl::on_next([=] { refreshTtlChangeMessages(); }, _lifetime);
 }
 
 void Chat::dropRecordOfRemovedItem(int64 msgId) {
@@ -499,7 +505,24 @@ void Chat::showTtlChangeMessage(
 		bool out,
 		int32 ttl,
 		TimeId date) {
-	auto text = !ttl
+	history()->addNewLocalMessage(
+		history()->makeMessage(
+			{
+				.id = MsgId(msgId),
+				.flags =
+					MessageFlag::Local
+						| MessageFlag::HasFromId,
+				.from =
+					out
+						? session().userPeerId()
+						: user()->id,
+				.date = date,
+			},
+			PreparedServiceText{ { ttlChangeText(out, ttl) } }));
+}
+
+QString Chat::ttlChangeText(bool out, int32 ttl) const {
+	return !ttl
 		? (out
 			? tr::lng_action_ttl_removed_you(tr::now)
 			: tr::lng_action_ttl_removed(
@@ -517,18 +540,22 @@ void Chat::showTtlChangeMessage(
 				user()->name(),
 				lt_duration,
 				Ui::FormatTTL(ttl)));
-	history()->addNewLocalMessage(
-		history()->makeMessage(
-			{
-				.id = MsgId(msgId),
-				.flags = MessageFlag::Local
-					| MessageFlag::HasFromId,
-				.from = out
-					? session().userPeerId()
-					: user()->id,
-				.date = date,
-			},
-			PreparedServiceText{ { std::move(text) } }));
+}
+
+void Chat::refreshTtlChangeMessages() {
+	const auto data = &session().data();
+	for (const auto &record : _history) {
+		if (!record.ttlChange || record.out) {
+			continue;
+		}
+		const auto item = data->message(_peer, MsgId(record.msgId));
+		if (item) {
+			item->updateServiceText(
+				PreparedServiceText{ { ttlChangeText(
+					record.out,
+					record.ttl) } });
+		}
+	}
 }
 
 void Chat::flushHistory(bool revoke) {

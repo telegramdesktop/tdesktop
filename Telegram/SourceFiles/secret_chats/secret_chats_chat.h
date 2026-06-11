@@ -58,6 +58,7 @@ public:
 
 	void resume();
 	void showInChatList();
+	void refreshTtlChangeMessages();
 
 	void sendRequest();
 	void sendAccept();
@@ -253,6 +254,7 @@ private:
 		bool out,
 		int32 ttl,
 		TimeId date);
+	[[nodiscard]] QString ttlChangeText(bool out, int32 ttl) const;
 	void startDestroyCountdown(HistoryRecord &record, TimeId destroyAt);
 	void dropRecordOfRemovedItem(int64 msgId);
 	void restoreHistory();
