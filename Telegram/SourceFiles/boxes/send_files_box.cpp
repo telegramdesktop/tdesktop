@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/event_filter.h"
 #include "boxes/premium_limits_box.h"
 #include "boxes/premium_preview_box.h"
+#include "boxes/secret_chat_ttl_box.h"
 #include "boxes/send_credits_box.h"
 #include "boxes/send_files_box_reply_header.h"
 #include "boxes/send_files_box_undo.h"
@@ -62,6 +63,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/compose_ai_button_factory.h"
 #include "ui/controls/emoji_button.h"
 #include "ui/effects/scroll_content_shadow.h"
+#include "ui/text/format_values.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/fields/number_input.h"
 #include "ui/widgets/menu/menu_multiline_action.h"
@@ -1581,12 +1583,16 @@ QImage SendFilesBox::preparePriceTagBg(QSize size) const {
 
 void SendFilesBox::addMenuButton() {
 	const auto details = _sendMenuDetails();
-	if (!hasSendMenu(details) && !canArchiveAll() && !hasArchives()) {
+	if (!hasSendMenu(details)
+		&& !_toPeer->isSecretChat()
+		&& !canArchiveAll()
+		&& !hasArchives()) {
 		return;
 	}
 
 	const auto top = addTopButton(_st.files.menu);
-	top->setClickedCallback([=] {
+	top->setClickedCallback(
+		[=] {
 		const auto &tabbed = _st.tabbed;
 		_menu = base::make_unique_q<Ui::PopupMenu>(top, tabbed.menu);
 		_menu->setForcedOrigin(Ui::PanelAnimation::Origin::TopRight);
@@ -1610,13 +1616,38 @@ void SendFilesBox::addMenuButton() {
 			_sendMenuCallback,
 			&_st.tabbed.icons,
 			position);
-		if (result == SendMenu::FillMenuResult::Failed || _menu->empty()) {
-			_menu = nullptr;
-			return true;
+		if (!_toPeer->isSecretChat()) {
+			if (result == SendMenu::FillMenuResult::Failed
+				|| _menu->empty(
+			)) {
+				_menu = nullptr;
+				return true;
+			}
+		} else {
+			_menu->addAction(
+				(_secretTtl
+					? tr::lng_secret_chat_send_ttl_set(
+						tr::now,
+						lt_duration,
+						Ui::FormatTTLTiny(_secretTtl))
+					: tr::lng_secret_chat_send_ttl(
+						tr::now)),
+				[=] { editSecretTtl(); },
+				&st::menuIconTimer);
 		}
 		_menu->popup(position);
 		return true;
 	});
+}
+
+void SendFilesBox::editSecretTtl() {
+	_show->showBox(
+		Box(
+			SecretChatSendTtlBox,
+			_secretTtl,
+			crl::guard(
+			this,
+			[=](TimeId ttl) { _secretTtl = ttl; })));
 }
 
 void SendFilesBox::initSendWay() {
@@ -3097,6 +3128,9 @@ void SendFilesBox::send(
 		options.fromStickerSet = !_caption->isHidden()
 			&& ChatHelpers::HasEmojiFromPack(_caption.data());
 		options.invertCaption = _invertCaption;
+		if (_secretTtl > 0) {
+			options.ttlSeconds = _secretTtl;
+		}
 		if (options.price > 0) {
 			for (auto &file : _list.files) {
 				file.spoiler = false;

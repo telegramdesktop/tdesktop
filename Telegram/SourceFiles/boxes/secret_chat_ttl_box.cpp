@@ -172,3 +172,94 @@ void SecretChatTtlBox(
 		});
 	}
 }
+
+void SecretChatSendTtlBox(
+		not_null<Ui::GenericBox*> box,
+		TimeId current,
+		Fn<void(TimeId)> save) {
+	box->setTitle(tr::lng_secret_chat_send_ttl());
+	box->setWidth(st::boxWideWidth);
+
+	const auto content = box->addRow(
+		object_ptr<Ui::FixedHeightWidget>(
+			box,
+			st::historyMessagesTTLPickerHeight));
+
+	const auto seconds = CreateWheel(
+		content,
+		61,
+		std::clamp(current, TimeId(0), TimeId(60)),
+		u"s"_q);
+
+	content->sizeValue(
+	) | rpl::on_next([=](const QSize &s) {
+		seconds->setGeometry(0, 0, s.width(), s.height());
+	}, content->lifetime());
+
+	const auto itemHeight = st::historyMessagesTTLPickerItemHeight;
+	content->paintRequest(
+	) | rpl::on_next(
+		[=](const QRect &clip) {
+		auto p = QPainter(content);
+		p.fillRect(clip, Qt::transparent);
+		const auto lineRect = QRect(
+			0,
+			content->height() / 2,
+			content->width(),
+			st::defaultInputField.borderActive);
+		p.fillRect(
+			lineRect.translated(0, itemHeight / 2),
+			st::activeLineFg);
+		p.fillRect(
+			lineRect.translated(0, -itemHeight / 2),
+			st::activeLineFg);
+	},
+		content->lifetime());
+
+	base::install_event_filter(
+		content,
+		[=](not_null<QEvent*> e) {
+		const auto type = e->type();
+		if (type == QEvent::Wheel) {
+			seconds->handleWheelEvent(
+				static_cast<QWheelEvent*>(
+				e.get()));
+		} else if (type == QEvent::MouseButtonPress
+			|| type == QEvent::MouseMove
+			|| type == QEvent::MouseButtonRelease) {
+			seconds->handleMouseEvent(
+				static_cast<QMouseEvent*>(
+				e.get()));
+		}
+		return base::EventFilterResult::Continue;
+	});
+	base::install_event_filter(
+		box,
+		[=](not_null<QEvent*> e) {
+		if (e->type() == QEvent::KeyPress) {
+			seconds->handleKeyEvent(
+				static_cast<QKeyEvent*>(
+				e.get()));
+		}
+		return base::EventFilterResult::Continue;
+	});
+
+	box->addButton(
+		tr::lng_settings_save(),
+		[=] {
+		const auto ttl = seconds->index();
+		const auto onstack = save;
+		box->closeBox();
+		onstack(ttl);
+	});
+	box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
+	if (current > 0) {
+		box->addLeftButton(
+			tr::lng_manage_messages_ttl_disable(),
+			[=] {
+			const auto onstack = save;
+			box->closeBox();
+			onstack(0);
+		});
+	}
+}

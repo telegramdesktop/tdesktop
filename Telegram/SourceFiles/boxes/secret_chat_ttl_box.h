@@ -15,3 +15,8 @@ void SecretChatTtlBox(
 	not_null<Ui::GenericBox*> box,
 	TimeId current,
 	Fn<void(TimeId)> save);
+
+void SecretChatSendTtlBox(
+	not_null<Ui::GenericBox*> box,
+	TimeId current,
+	Fn<void(TimeId)> save);
