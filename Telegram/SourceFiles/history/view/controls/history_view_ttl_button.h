@@ -7,12 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "base/unique_qptr.h"
 #include "ui/widgets/icon_button_with_text.h"
 
 namespace Ui {
 class Show;
-class PopupMenu;
 } // namespace Ui
 
 namespace HistoryView::Controls {
@@ -38,11 +36,11 @@ public:
 	[[nodiscard]] int width() const;
 
 private:
-	void showSecretChatMenu();
+	void showSecretChatTtlBox();
 
+	const std::shared_ptr<Ui::Show> _show;
 	const not_null<PeerData*> _peer;
 	Ui::IconButtonWithText _button;
-	base::unique_qptr<Ui::PopupMenu> _menu;
 
 };
 

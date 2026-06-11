@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/controls/history_view_ttl_button.h"
 
+#include "boxes/secret_chat_ttl_box.h"
 #include "data/data_changes.h"
 #include "data/data_peer.h"
 #include "data/data_secret_chat.h"
@@ -14,39 +15,25 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "menu/menu_ttl_validator.h"
 #include "secret_chats/secret_chats_instance.h"
+#include "ui/layers/generic_box.h"
+#include "ui/layers/show.h"
 #include "ui/text/format_values.h"
 #include "ui/widgets/popup_menu.h"
 
 #include "styles/style_chat_helpers.h"
 
 namespace HistoryView::Controls {
-namespace {
-
-constexpr auto kSecretChatTTLSecondsMax = 30;
-
-[[nodiscard]] std::vector<TimeId> SecretChatTTLValues() {
-	auto result = std::vector<TimeId>();
-	for (auto i = 1; i <= kSecretChatTTLSecondsMax; ++i) {
-		result.push_back(i);
-	}
-	result.push_back(60);
-	result.push_back(3600);
-	result.push_back(86400);
-	result.push_back(7 * 86400);
-	return result;
-}
-
-} // namespace
 
 TTLButton::TTLButton(
 	not_null<Ui::RpWidget*> parent,
 	std::shared_ptr<Ui::Show> show,
 	not_null<PeerData*> peer)
-: _peer(peer)
+: _show(show)
+, _peer(peer)
 , _button(parent, st::historyMessagesTTL) {
 
 	if (peer->isSecretChat()) {
-		_button.setClickedCallback([=] { showSecretChatMenu(); });
+		_button.setClickedCallback([=] { showSecretChatTtlBox(); });
 	} else {
 		const auto validator = TTLMenu::TTLValidator(
 			std::move(
@@ -67,28 +54,21 @@ TTLButton::TTLButton(
 	) | rpl::on_next([=] {
 		_button.setText(peer->messagesTTL()
 			? Ui::FormatTTLBadge(peer->messagesTTL())
-			: QString());
+			: tr::lng_secret_chat_ttl_off(tr::now));
 	}, _button.lifetime());
 }
 
-void TTLButton::showSecretChatMenu() {
+void TTLButton::showSecretChatTtlBox() {
 	const auto secretChat = _peer->asSecretChat();
 	if (!secretChat || secretChat->state() != SecretChatState::Ready) {
 		return;
 	}
-	_menu = base::make_unique_q<Ui::PopupMenu>(&_button);
 	const auto set = [=](TimeId period) {
 		secretChat->session().secretChats().setTTL(
 			secretChat,
 			period);
 	};
-	_menu->addAction(
-		tr::lng_manage_messages_ttl_disable(tr::now),
-		[=] { set(0); });
-	for (const auto period : SecretChatTTLValues()) {
-		_menu->addAction(Ui::FormatTTL(period), [=] { set(period); });
-	}
-	_menu->popup(QCursor::pos());
+	_show->showBox(Box(SecretChatTtlBox, secretChat->messagesTTL(), set));
 }
 
 void TTLButton::show() {
