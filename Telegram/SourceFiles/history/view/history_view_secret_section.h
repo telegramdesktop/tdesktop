@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/section_widget.h"
 
 class History;
+enum class SendMediaType;
 
 namespace Api {
 struct SendOptions;
@@ -25,9 +26,15 @@ struct MessageToSend;
 namespace Ui {
 class ElasticScroll;
 class PlainShadow;
+struct PreparedList;
+struct PreparedBundle;
 } // namespace Ui
 
 namespace HistoryView {
+
+namespace Controls {
+struct VoiceToSend;
+} // namespace Controls
 
 class Element;
 class TopBarWidget;
@@ -71,6 +78,9 @@ public:
 	void setInternalState(
 		const QRect &geometry,
 		not_null<SecretMemento*> memento);
+
+	bool confirmSendingFiles(const QStringList &files) override;
+	bool confirmSendingFiles(not_null<const QMimeData*> data) override;
 
 	bool floatPlayerHandleWheelEvent(QEvent *e) override;
 	QRect floatPlayerAvailableRect() override;
@@ -174,6 +184,7 @@ private:
 		FullMsgId originItemId = {});
 
 	void setupComposeControls();
+	void setupDragArea();
 	void finishSending();
 	[[nodiscard]] Api::SendAction prepareSendAction(
 		Api::SendOptions options) const;
@@ -181,6 +192,32 @@ private:
 	void replyToMessage(FullReplyTo id);
 	void send();
 	void send(Api::SendOptions options);
+	void sendVoice(const Controls::VoiceToSend &data);
+	void sendExistingDocument(
+		not_null<DocumentData*> document,
+		Api::MessageToSend messageToSend);
+	void chooseAttach(std::optional<bool> overrideSendImagesAsPhotos);
+	void uploadFile(const QByteArray &fileContent, SendMediaType type);
+	bool confirmSendingFiles(
+		QImage &&image,
+		QByteArray &&content,
+		std::optional<bool> overrideSendImagesAsPhotos = std::nullopt,
+		const QString &insertTextOnCancel = QString());
+	bool confirmSendingFiles(
+		const QStringList &files,
+		const QString &insertTextOnCancel);
+	bool confirmSendingFiles(
+		Ui::PreparedList &&list,
+		const QString &insertTextOnCancel = QString());
+	bool confirmSendingFiles(
+		not_null<const QMimeData*> data,
+		std::optional<bool> overrideSendImagesAsPhotos,
+		const QString &insertTextOnCancel = QString());
+	bool showSendingFilesError(const Ui::PreparedList &list) const;
+	bool showSendingFilesError(const Ui::PreparedBundle &bundle) const;
+	void sendingFilesConfirmed(
+		std::shared_ptr<Ui::PreparedBundle> bundle,
+		Api::SendOptions options);
 
 	const not_null<History*> _history;
 	const not_null<PeerData*> _peer;
@@ -198,6 +235,7 @@ private:
 	int _lastScrollTop = 0;
 	bool _skipScrollEvent = false;
 	bool _synteticScrollEvent = false;
+	bool _choosingAttach = false;
 
 };
 

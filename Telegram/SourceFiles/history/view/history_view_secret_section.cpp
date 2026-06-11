@@ -9,8 +9,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_common.h"
 #include "api/api_send_progress.h"
+#include "api/api_sending.h"
 #include "apiwrap.h"
+#include "base/call_delayed.h"
+#include "boxes/send_files_box.h"
+#include "chat_helpers/tabbed_selector.h"
+#include "core/file_utilities.h"
+#include "core/mime_type.h"
 #include "data/data_changes.h"
+#include "data/data_document.h"
 #include "data/data_message_reactions.h"
 #include "data/data_peer.h"
 #include "data/data_secret_chat.h"
@@ -21,10 +28,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_list_widget.h"
 #include "history/view/history_view_top_bar_widget.h"
 #include "history/history.h"
+#include "history/history_drag_area.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "menu/menu_send.h"
+#include "storage/localimageloader.h"
+#include "storage/storage_media_prepare.h"
+#include "ui/chat/attach/attach_prepare.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/widgets/elastic_scroll.h"
 #include "ui/widgets/shadow.h"
@@ -32,6 +43,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_adaptive.h"
 #include "window/window_session_controller.h"
 
+#include "styles/style_boxes.h"
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_window.h"
@@ -109,12 +121,10 @@ SecretWidget::SecretWidget(
 		.section = this,
 		.stickerOrEmojiChosen = controller->stickerOrEmojiChosen(),
 		.features = {
-			.attachments = false,
 			.attachBotsMenu = false,
 			.inlineBots = false,
 			.commonTabbedPanel = false,
 			.webpagePreview = false,
-			.recordMediaMessage = false,
 		},
 	}))
 , _scroll(std::make_unique<Ui::ElasticScroll>(
@@ -188,6 +198,7 @@ SecretWidget::SecretWidget(
 	) | rpl::on_next([=] { _inner->update(); }, lifetime());
 
 	setupComposeControls();
+	setupDragArea();
 	updateControlsGeometry();
 	orderWidgets();
 }
@@ -257,6 +268,60 @@ void SecretWidget::setupComposeControls() {
 	_composeControls->sendRequests(
 	) | rpl::on_next([=](Api::SendOptions options) {
 		send(options);
+	}, lifetime());
+
+	_composeControls->sendVoiceRequests(
+	) | rpl::on_next([=](const ComposeControls::VoiceToSend &data) {
+		sendVoice(data);
+	}, lifetime());
+
+	_composeControls->attachRequests(
+	) | rpl::filter([=] {
+		return !_choosingAttach;
+	}) | rpl::on_next([=](std::optional<bool> overrideCompress) {
+		_choosingAttach = true;
+		base::call_delayed(
+			st::historyAttach.ripple.hideDuration,
+			this,
+			[=] { chooseAttach(overrideCompress); });
+	}, lifetime());
+
+	_composeControls->setSendAsFileConfirmed(
+		crl::guard(
+			this,
+			[=](
+				std::shared_ptr<Ui::PreparedBundle> bundle,
+				Api::SendOptions options) {
+			sendingFilesConfirmed(std::move(bundle), options);
+		}));
+
+	_composeControls->fileChosen(
+	) | rpl::on_next([=](ChatHelpers::FileChosen data) {
+		controller()->hideLayer(anim::type::normal);
+		auto messageToSend = Api::MessageToSend(
+			prepareSendAction(data.options));
+		messageToSend.textWithTags = base::take(data.caption);
+		sendExistingDocument(data.document, std::move(messageToSend));
+	}, lifetime());
+
+	_composeControls->setMimeDataHook([=](
+			not_null<const QMimeData*> data,
+			Ui::InputField::MimeAction action) {
+		if (action == Ui::InputField::MimeAction::Check) {
+			return Core::CanSendFiles(data);
+		} else if (action == Ui::InputField::MimeAction::Insert) {
+			return confirmSendingFiles(
+				data,
+				std::nullopt,
+				Core::ReadMimeText(data));
+		}
+		Unexpected("action in MimeData hook.");
+	});
+
+	_composeControls->lockShowStarts(
+	) | rpl::on_next([=] {
+		_cornerButtons.updateJumpDownVisibility();
+		_cornerButtons.updateUnreadThingsVisibility();
 	}, lifetime());
 
 	_composeControls->scrollToMaxRequests(
@@ -370,6 +435,274 @@ void SecretWidget::send(Api::SendOptions options) {
 		Api::SendProgressType::Typing,
 		-1);
 	finishSending();
+}
+
+void SecretWidget::sendVoice(const Controls::VoiceToSend &data) {
+	auto action = prepareSendAction(data.options);
+	session().api().sendVoiceMessage(
+		data.bytes,
+		data.waveform,
+		data.duration,
+		data.video,
+		data.videoSource,
+		std::move(action));
+
+	_composeControls->cancelReplyMessage();
+	_composeControls->clearListenState(data.preview);
+	finishSending();
+}
+
+void SecretWidget::sendExistingDocument(
+		not_null<DocumentData*> document,
+		Api::MessageToSend messageToSend) {
+	Api::SendExistingDocument(
+		std::move(messageToSend),
+		document,
+		std::nullopt);
+	_composeControls->cancelReplyMessage();
+	finishSending();
+}
+
+void SecretWidget::chooseAttach(
+		std::optional<bool> overrideSendImagesAsPhotos) {
+	_choosingAttach = false;
+	if (const auto error = Data::AnyFileRestrictionError(_peer)) {
+		controller()->showToast(*error);
+		return;
+	}
+
+	const auto filter = (overrideSendImagesAsPhotos == true)
+		? FileDialog::PhotoVideoFilesFilter()
+		: FileDialog::AllOrImagesFilter();
+	FileDialog::GetOpenPaths(
+		this,
+		tr::lng_choose_files(
+		tr::now),
+		filter,
+		crl::guard(
+			this,
+			[=](FileDialog::OpenResult &&result) {
+			if (result.paths.isEmpty()
+				&& result.remoteContent.isEmpty()) {
+				return;
+			}
+
+			if (!result.remoteContent.isEmpty()) {
+				auto read = Images::Read({
+					.content = result.remoteContent,
+				});
+				if (!read.image.isNull() && !read.animated) {
+					confirmSendingFiles(
+						std::move(read.image),
+						std::move(
+							result.remoteContent),
+						overrideSendImagesAsPhotos);
+				} else {
+					uploadFile(
+						result.remoteContent,
+						SendMediaType::File);
+				}
+			} else {
+				const auto user
+					= controller()->session().user();
+				const auto premium = user->isPremium();
+				auto list = Storage::PrepareMediaList(
+					result.paths,
+					st::sendMediaPreviewSize,
+					premium);
+				list.overrideSendImagesAsPhotos
+					= overrideSendImagesAsPhotos;
+				confirmSendingFiles(std::move(list));
+			}
+		}),
+		nullptr);
+}
+
+void SecretWidget::uploadFile(
+		const QByteArray &fileContent,
+		SendMediaType type) {
+	session().api().sendFile(fileContent, type, prepareSendAction({}));
+}
+
+bool SecretWidget::confirmSendingFiles(const QStringList &files) {
+	return confirmSendingFiles(files, QString());
+}
+
+bool SecretWidget::confirmSendingFiles(not_null<const QMimeData*> data) {
+	return confirmSendingFiles(data, std::nullopt);
+}
+
+bool SecretWidget::confirmSendingFiles(
+		const QStringList &files,
+		const QString &insertTextOnCancel) {
+	const auto premium = controller()->session().user()->isPremium();
+	return confirmSendingFiles(
+		Storage::PrepareMediaList(
+			files,
+			st::sendMediaPreviewSize,
+			premium),
+		insertTextOnCancel);
+}
+
+bool SecretWidget::confirmSendingFiles(
+		QImage &&image,
+		QByteArray &&content,
+		std::optional<bool> overrideSendImagesAsPhotos,
+		const QString &insertTextOnCancel) {
+	if (image.isNull()) {
+		return false;
+	}
+
+	auto list = Storage::PrepareMediaFromImage(
+		std::move(image),
+		std::move(content),
+		st::sendMediaPreviewSize);
+	list.overrideSendImagesAsPhotos = overrideSendImagesAsPhotos;
+	return confirmSendingFiles(std::move(list), insertTextOnCancel);
+}
+
+bool SecretWidget::confirmSendingFiles(
+		not_null<const QMimeData*> data,
+		std::optional<bool> overrideSendImagesAsPhotos,
+		const QString &insertTextOnCancel) {
+	const auto hasImage = data->hasImage();
+	const auto premium = controller()->session().user()->isPremium();
+
+	if (const auto urls = Core::ReadMimeUrls(data); !urls.empty()) {
+		auto list = Storage::PrepareMediaList(
+			urls,
+			st::sendMediaPreviewSize,
+			premium);
+		if (list.error != Ui::PreparedList::Error::NonLocalUrl) {
+			if (list.error == Ui::PreparedList::Error::None
+				|| !hasImage) {
+				const auto emptyTextOnCancel = QString();
+				list.overrideSendImagesAsPhotos
+					= overrideSendImagesAsPhotos;
+				confirmSendingFiles(
+					std::move(
+					list),
+					emptyTextOnCancel);
+				return true;
+			}
+		}
+	}
+
+	if (auto read = Core::ReadMimeImage(data)) {
+		confirmSendingFiles(
+			std::move(read.image),
+			std::move(read.content),
+			overrideSendImagesAsPhotos,
+			insertTextOnCancel);
+		return true;
+	}
+	return false;
+}
+
+bool SecretWidget::confirmSendingFiles(
+		Ui::PreparedList &&list,
+		const QString &insertTextOnCancel) {
+	if (_composeControls->confirmMediaEdit(list)) {
+		return true;
+	} else if (showSendingFilesError(list)) {
+		return false;
+	}
+
+	auto box = Box<SendFilesBox>(
+		controller(),
+		std::move(list),
+		_composeControls->getTextWithAppliedMarkdown(),
+		_peer,
+		Api::SendType::Normal,
+		SendMenu::Details{ .type = SendMenu::Type::Disabled });
+	box->setReplyTo(_composeControls->replyingToMessage());
+
+	const auto confirm = [=](
+			std::shared_ptr<Ui::PreparedBundle> bundle,
+			Api::SendOptions options,
+			FullReplyTo currentReplyTo) {
+		if (!currentReplyTo.messageId
+			&& _composeControls->replyingToMessage().messageId) {
+			_composeControls->cancelReplyMessage();
+		}
+		sendingFilesConfirmed(std::move(bundle), options);
+	};
+	box->setConfirmedCallback(crl::guard(this, confirm));
+	box->setCancelledCallback(
+		_composeControls->restoreTextCallback(
+			insertTextOnCancel));
+	box->takeTextWithTagsRequests() | rpl::on_next([=](
+		TextWithTags &&text) {
+		_composeControls->setText(std::move(text));
+	}, box->lifetime());
+
+	controller()->show(std::move(box));
+
+	return true;
+}
+
+bool SecretWidget::showSendingFilesError(
+		const Ui::PreparedList &list) const {
+	return Data::ShowSendError(
+		controller()->uiShow(),
+		_peer,
+		list,
+		std::nullopt);
+}
+
+bool SecretWidget::showSendingFilesError(
+		const Ui::PreparedBundle &bundle) const {
+	return Data::ShowSendError(controller()->uiShow(), _peer, bundle);
+}
+
+void SecretWidget::sendingFilesConfirmed(
+		std::shared_ptr<Ui::PreparedBundle> bundle,
+		Api::SendOptions options) {
+	if (showSendingFilesError(*bundle)) {
+		return;
+	}
+
+	const auto compress = bundle->way.sendImagesAsPhotos();
+	const auto type
+		= compress ? SendMediaType::Photo : SendMediaType::File;
+	auto action = prepareSendAction(options);
+	action.clearDraft = false;
+	auto &api = session().api();
+	for (auto &group : bundle->groups) {
+		const auto album = (group.type != Ui::AlbumType::None)
+			? std::make_shared<SendingAlbum>()
+			: nullptr;
+		api.sendFiles(std::move(group.list), type, album, action);
+	}
+	if (_composeControls->replyingToMessage().messageId
+		== action.replyTo.messageId) {
+		_composeControls->cancelReplyMessage();
+		refreshTopBarActiveChat();
+	}
+	finishSending();
+}
+
+void SecretWidget::setupDragArea() {
+	const auto filter = [=](const auto &d) {
+		return !_composeControls->isRecording()
+			&& Data::CanSendAnyOf(
+				_peer,
+				Data::FilesSendRestrictions());
+	};
+	const auto areas = DragArea::SetupDragAreaToContainer(
+		this,
+		filter,
+		nullptr,
+		[=] { updateControlsGeometry(); });
+
+	const auto droppedCallback = [=](bool overrideSendImagesAsPhotos) {
+		return [=](const QMimeData *data) {
+			confirmSendingFiles(data, overrideSendImagesAsPhotos);
+			Window::ActivateWindow(controller());
+		};
+	};
+	areas.document->setDroppedCallback(droppedCallback(false));
+	areas.photo->setDroppedCallback(droppedCallback(true));
 }
 
 Dialogs::RowDescriptor SecretWidget::activeChat() const {
