@@ -2307,6 +2307,8 @@ PRIVATE
     secret_chats/secret_chats_chat_rekey.h
     secret_chats/secret_chats_encryption.cpp
     secret_chats/secret_chats_encryption.h
+    secret_chats/secret_chats_entities.cpp
+    secret_chats/secret_chats_entities.h
     secret_chats/secret_chats_instance.cpp
     secret_chats/secret_chats_instance.h
     secret_chats/secret_chats_media.cpp

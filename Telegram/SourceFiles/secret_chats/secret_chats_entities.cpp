@@ -1,0 +1,335 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#include "secret_chats/secret_chats_entities.h"
+
+#include "data/stickers/data_custom_emoji.h"
+#include "ui/basic_click_handlers.h"
+
+namespace SecretChats {
+namespace {
+
+constexpr auto kNewEntitiesLayer = 101;
+constexpr auto kSpoilerAndCustomEmojiLayer = 144;
+
+[[nodiscard]] bool IsFormattingEntity(const EntityInText &entity) {
+	switch (entity.type()) {
+	case EntityType::Bold:
+	case EntityType::Italic:
+	case EntityType::Underline:
+	case EntityType::StrikeOut:
+	case EntityType::Code:
+	case EntityType::Pre:
+	case EntityType::Blockquote:
+	case EntityType::Spoiler:
+	case EntityType::CustomUrl:
+	case EntityType::CustomEmoji:
+		return true;
+	}
+	return false;
+}
+
+} // namespace
+
+QVector<SecretApi::MTPMessageEntity> EntitiesToSecret(
+		const EntitiesInText &entities,
+		int32 layer) {
+	auto result = QVector<SecretApi::MTPMessageEntity>();
+	result.reserve(entities.size());
+	for (const auto &entity : entities) {
+		if (entity.length() <= 0) {
+			continue;
+		}
+		const auto offset = MTP_int(entity.offset());
+		const auto length = MTP_int(entity.length());
+		switch (entity.type()) {
+		case EntityType::Mention:
+			result.push_back(
+				SecretApi::MTP_messageEntityMention(
+					offset,
+					length));
+			break;
+		case EntityType::Hashtag:
+			result.push_back(
+				SecretApi::MTP_messageEntityHashtag(
+					offset,
+					length));
+			break;
+		case EntityType::Url:
+			result.push_back(
+				SecretApi::MTP_messageEntityUrl(
+					offset,
+					length));
+			break;
+		case EntityType::Email:
+			result.push_back(
+				SecretApi::MTP_messageEntityEmail(
+					offset,
+					length));
+			break;
+		case EntityType::Bold:
+			result.push_back(
+				SecretApi::MTP_messageEntityBold(
+					offset,
+					length));
+			break;
+		case EntityType::Italic:
+			result.push_back(
+				SecretApi::MTP_messageEntityItalic(
+					offset,
+					length));
+			break;
+		case EntityType::Code:
+			result.push_back(
+				SecretApi::MTP_messageEntityCode(
+					offset,
+					length));
+			break;
+		case EntityType::Pre:
+			result.push_back(
+				SecretApi::MTP_messageEntityPre(
+					offset,
+					length,
+					MTP_string(entity.data())));
+			break;
+		case EntityType::CustomUrl: {
+			const auto external
+				= UrlClickHandler::ExternalUrlFromInternalUrl(
+				entity.data());
+			result.push_back(
+				SecretApi::MTP_messageEntityTextUrl(
+				offset,
+				length,
+				MTP_string(
+					external.isEmpty()
+						? entity.data()
+						: external)));
+		} break;
+		case EntityType::Underline:
+			if (layer >= kNewEntitiesLayer) {
+				result.push_back(
+					SecretApi::MTP_messageEntityUnderline(
+						offset,
+						length));
+			}
+			break;
+		case EntityType::StrikeOut:
+			if (layer >= kNewEntitiesLayer) {
+				result.push_back(
+					SecretApi::MTP_messageEntityStrike(
+						offset,
+						length));
+			}
+			break;
+		case EntityType::Spoiler:
+			if (layer >= kSpoilerAndCustomEmojiLayer) {
+				result.push_back(
+					SecretApi::MTP_messageEntitySpoiler(
+						offset,
+						length));
+			}
+			break;
+		case EntityType::CustomEmoji:
+			if (layer >= kSpoilerAndCustomEmojiLayer) {
+				if (const auto id
+					= Data::ParseCustomEmojiData(
+						entity.data())) {
+					using SecretApi::
+						MTP_messageEntityCustomEmoji;
+					result.push_back(
+						MTP_messageEntityCustomEmoji(
+							offset,
+							length,
+							MTP_long(id)));
+				}
+			}
+			break;
+		}
+	}
+	return result;
+}
+
+EntitiesInText EntitiesFromSecret(
+		const QVector<SecretApi::MTPMessageEntity> &entities) {
+	auto result = EntitiesInText();
+	result.reserve(entities.size());
+	for (const auto &entity : entities) {
+		entity.match([&](
+			const SecretApi::MTPDmessageEntityUnknown &) {
+		}, [&](const SecretApi::MTPDmessageEntityMention &d) {
+			result.push_back({
+				EntityType::Mention,
+				d.voffset().v,
+				d.vlength().v,
+			});
+		}, [&](const SecretApi::MTPDmessageEntityHashtag &d) {
+			result.push_back({
+				EntityType::Hashtag,
+				d.voffset().v,
+				d.vlength().v,
+			});
+		}, [&](const SecretApi::MTPDmessageEntityBotCommand &d) {
+			result.push_back({
+				EntityType::BotCommand,
+				d.voffset().v,
+				d.vlength().v,
+			});
+		}, [&](const SecretApi::MTPDmessageEntityUrl &d) {
+			result.push_back({
+				EntityType::Url,
+				d.voffset().v,
+				d.vlength().v,
+			});
+		}, [&](const SecretApi::MTPDmessageEntityEmail &d) {
+			result.push_back({
+				EntityType::Email,
+				d.voffset().v,
+				d.vlength().v,
+			});
+		}, [&](const SecretApi::MTPDmessageEntityBold &d) {
+			result.push_back({
+				EntityType::Bold,
+				d.voffset().v,
+				d.vlength().v,
+			});
+		}, [&](const SecretApi::MTPDmessageEntityItalic &d) {
+			result.push_back({
+				EntityType::Italic,
+				d.voffset().v,
+				d.vlength().v,
+			});
+		}, [&](const SecretApi::MTPDmessageEntityCode &d) {
+			result.push_back({
+				EntityType::Code,
+				d.voffset().v,
+				d.vlength().v,
+			});
+		}, [&](const SecretApi::MTPDmessageEntityPre &d) {
+			result.push_back({
+				EntityType::Pre,
+				d.voffset().v,
+				d.vlength().v,
+				qs(d.vlanguage()),
+			});
+		}, [&](const SecretApi::MTPDmessageEntityTextUrl &d) {
+			result.push_back({
+				EntityType::CustomUrl,
+				d.voffset().v,
+				d.vlength().v,
+				qs(d.vurl()),
+			});
+		}, [&](const SecretApi::MTPDmessageEntityMentionName &) {
+		}, [&](const SecretApi::MTPDmessageEntityPhone &d) {
+			result.push_back({
+				EntityType::Phone,
+				d.voffset().v,
+				d.vlength().v,
+			});
+		}, [&](const SecretApi::MTPDmessageEntityCashtag &d) {
+			result.push_back({
+				EntityType::Cashtag,
+				d.voffset().v,
+				d.vlength().v,
+			});
+		}, [&](const SecretApi::MTPDmessageEntityBankCard &d) {
+			result.push_back({
+				EntityType::BankCard,
+				d.voffset().v,
+				d.vlength().v,
+			});
+		}, [&](const SecretApi::MTPDmessageEntityUnderline &d) {
+			result.push_back({
+				EntityType::Underline,
+				d.voffset().v,
+				d.vlength().v,
+			});
+		}, [&](const SecretApi::MTPDmessageEntityStrike &d) {
+			result.push_back({
+				EntityType::StrikeOut,
+				d.voffset().v,
+				d.vlength().v,
+			});
+		}, [&](const SecretApi::MTPDmessageEntityBlockquote &d) {
+			result.push_back({
+				EntityType::Blockquote,
+				d.voffset().v,
+				d.vlength().v,
+			});
+		}, [&](const SecretApi::MTPDmessageEntitySpoiler &d) {
+			result.push_back({
+				EntityType::Spoiler,
+				d.voffset().v,
+				d.vlength().v,
+			});
+		}, [&](const SecretApi::MTPDmessageEntityCustomEmoji &d) {
+			result.push_back(
+				{
+					EntityType::CustomEmoji,
+					d.voffset().v,
+					d.vlength().v,
+					Data::SerializeCustomEmojiId(
+						d.vdocument_id().v),
+				});
+		});
+	}
+	return result;
+}
+
+EntitiesInText InboundEntities(
+		const QString &text,
+		const QVector<SecretApi::MTPMessageEntity> &entities) {
+	auto result = TextUtilities::ParseEntities(
+		text,
+		TextParseLinks
+			| TextParseMentions
+			| TextParseHashtags
+			| TextParseBotCommands).entities;
+	for (const auto &entity : EntitiesFromSecret(entities)) {
+		if (IsFormattingEntity(entity)
+			&& (entity.offset() >= 0)
+			&& (entity.length() > 0)
+			&& (entity.offset() <= text.size())
+			&& (entity.length() <= text.size()
+				- entity.offset())) {
+			result.push_back(entity);
+		}
+	}
+	ranges::stable_sort(result, std::less<>(), &EntityInText::offset);
+	return result;
+}
+
+QByteArray SerializeEntities(
+		const QVector<SecretApi::MTPMessageEntity> &entities) {
+	if (entities.isEmpty()) {
+		return QByteArray();
+	}
+	const auto boxed = MTPVector<SecretApi::MTPMessageEntity>(
+		MTP_vector<SecretApi::MTPMessageEntity>(entities));
+	auto serialized = mtpBuffer();
+	boxed.write(serialized);
+	return QByteArray(
+		reinterpret_cast<const char*>(serialized.constData()),
+		serialized.size() * sizeof(mtpPrime));
+}
+
+QVector<SecretApi::MTPMessageEntity> ParseEntities(
+		const QByteArray &serialized) {
+	if (serialized.isEmpty() || (serialized.size() % 4 != 0)) {
+		return {};
+	}
+	const auto prime = reinterpret_cast<const mtpPrime*>(
+		serialized.constData());
+	auto from = prime;
+	const auto end = prime + serialized.size() / sizeof(mtpPrime);
+	auto result = MTPVector<SecretApi::MTPMessageEntity>();
+	if (!result.read(from, end)) {
+		return {};
+	}
+	return result.v;
+}
+
+} // namespace SecretChats

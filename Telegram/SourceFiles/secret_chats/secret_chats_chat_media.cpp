@@ -18,6 +18,7 @@
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_chat_helpers.h"
 #include "secret_chats/secret_chats_encryption.h"
+#include "secret_chats/secret_chats_entities.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_media.h"
 #include "storage/storage_account.h"
