@@ -33,6 +33,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "menu/menu_send.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "storage/localimageloader.h"
 #include "storage/storage_media_prepare.h"
 #include "ui/chat/attach/attach_prepare.h"
@@ -196,6 +197,15 @@ SecretWidget::SecretWidget(
 		_history,
 		Data::HistoryUpdate::Flag::OutboxRead
 	) | rpl::on_next([=] { _inner->update(); }, lifetime());
+
+	rpl::single(rpl::empty) | rpl::then(
+		session().changes().historyUpdates(
+			_history,
+			Data::HistoryUpdate::Flag::UnreadView
+		) | rpl::to_empty
+	) | rpl::on_next([=] {
+		refreshUnreadCountBadge(_history->unreadCount());
+	}, lifetime());
 
 	setupComposeControls();
 	setupDragArea();
@@ -872,6 +882,11 @@ void SecretWidget::listSelectionChanged(SelectedItems &&items) {
 }
 
 void SecretWidget::listMarkReadTill(not_null<HistoryItem*> item) {
+	if (item->id <= _history->inboxReadTillId()) {
+		return;
+	}
+	const auto secret = _peer->asSecretChat();
+	session().secretChats().readHistoryTill(secret, item);
 }
 
 void SecretWidget::listMarkContentsRead(
@@ -881,6 +896,33 @@ void SecretWidget::listMarkContentsRead(
 MessagesBarData SecretWidget::listMessagesBar(
 		const std::vector<not_null<Element*>> &elements,
 		bool markLastAsRead) {
+	if (elements.empty()) {
+		return {};
+	}
+	const auto till = _history->inboxReadTillId();
+	const auto hidden = (till < 2);
+	auto readTill = (HistoryItem*)nullptr;
+	for (auto i = 0, count = int(elements.size()); i != count; ++i) {
+		const auto item = elements[i]->data();
+		if (!item->out() && item->id > till) {
+			if (markLastAsRead) {
+				item->markClientSideAsRead();
+				readTill = item;
+			} else {
+				return {
+					.bar = {
+						.element = elements[i],
+						.hidden = hidden,
+						.focus = true,
+					},
+					.text = tr::lng_unread_bar_some(),
+				};
+			}
+		}
+	}
+	if (readTill) {
+		listMarkReadTill(readTill);
+	}
 	return {};
 }
 
@@ -900,6 +942,10 @@ bool SecretWidget::listElementHideReply(not_null<const Element*> view) {
 bool SecretWidget::listElementShownUnread(not_null<const Element*> view) {
 	const auto item = view->data();
 	return item->unread(item->history());
+}
+
+bool SecretWidget::listElementCanReadTill(not_null<const Element*> view) {
+	return !view->data()->isService();
 }
 
 bool SecretWidget::listIsGoodForAroundPosition(
@@ -1003,6 +1049,10 @@ bool SecretWidget::cornerButtonsIgnoreVisibility() {
 }
 
 std::optional<bool> SecretWidget::cornerButtonsDownShown() {
+	if (_composeControls->isLockPresent()
+		|| _composeControls->isTTLButtonShown()) {
+		return false;
+	}
 	const auto top = _scroll->scrollTop() + st::historyToDownShownAfter;
 	if (top < _scroll->scrollTopMax() || _cornerButtons.replyReturn()) {
 		return true;
@@ -1013,7 +1063,8 @@ std::optional<bool> SecretWidget::cornerButtonsDownShown() {
 }
 
 bool SecretWidget::cornerButtonsUnreadMayBeShown() {
-	return true;
+	return !_composeControls->isLockPresent()
+		&& !_composeControls->isTTLButtonShown();
 }
 
 bool SecretWidget::cornerButtonsHas(CornerButtonType type) {
@@ -1128,6 +1179,12 @@ void SecretWidget::refreshTopBarActiveChat() {
 	_topBar->setActiveChat(state, _history->sendActionPainter());
 	_composeControls->setCurrentDialogsEntryState(state);
 	controller()->setDialogsEntryState(state);
+}
+
+void SecretWidget::refreshUnreadCountBadge(std::optional<int> count) {
+	if (count.has_value()) {
+		_cornerButtons.updateJumpDownVisibility(count);
+	}
 }
 
 void SecretWidget::confirmDeleteSelected() {

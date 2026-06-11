@@ -177,6 +177,10 @@ Api::ReadMetricTag ListDelegate::listReadMetricTag(
 	return { .surface = ChatReadSurface(item->history()->peer) };
 }
 
+bool ListDelegate::listElementCanReadTill(not_null<const Element*> view) {
+	return view->data()->isRegular();
+}
+
 WindowListDelegate::WindowListDelegate(
 	not_null<Window::SessionController*> window,
 	PlainMode plainMode)
@@ -3564,7 +3568,7 @@ void ListWidget::checkActivation() {
 		const auto bottom = itemTop(view) + view->height();
 		if (_visibleBottom + _itemsRevealHeight >= bottom) {
 			const auto item = view->data();
-			if (item->isRegular()) {
+			if (delegate()->listElementCanReadTill(view)) {
 				delegate()->listMarkReadTill(item);
 				return;
 			}
@@ -3739,7 +3743,7 @@ void ListWidget::paintEvent(QPaintEvent *e) {
 		}
 		const auto isSponsored = item->isSponsored();
 		const auto isUnread = _delegate->listElementShownUnread(view)
-			&& item->isRegular();
+			&& _delegate->listElementCanReadTill(view);
 		const auto withReaction = context.reactionInfo
 			&& item->hasUnreadReaction();
 		const auto yShown = [&](int y) {

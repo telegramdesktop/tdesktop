@@ -179,6 +179,7 @@ public:
 		not_null<Element*> view) = 0;
 	virtual bool listElementHideReply(not_null<const Element*> view) = 0;
 	virtual bool listElementShownUnread(not_null<const Element*> view) = 0;
+	virtual bool listElementCanReadTill(not_null<const Element*> view);
 	virtual bool listIsGoodForAroundPosition(
 		not_null<const Element*> view) = 0;
 	virtual void listSendBotCommand(

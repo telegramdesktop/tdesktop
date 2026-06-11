@@ -112,6 +112,7 @@ public:
 		not_null<Element*> view) override;
 	bool listElementHideReply(not_null<const Element*> view) override;
 	bool listElementShownUnread(not_null<const Element*> view) override;
+	bool listElementCanReadTill(not_null<const Element*> view) override;
 	bool listIsGoodForAroundPosition(
 		not_null<const Element*> view) override;
 	void listSendBotCommand(
@@ -168,6 +169,7 @@ private:
 	void doSetInnerFocus() override;
 
 	void onScroll();
+	void refreshUnreadCountBadge(std::optional<int> count);
 	void updateInnerVisibleArea();
 	void updateControlsGeometry();
 	void updateAdaptiveLayout();
