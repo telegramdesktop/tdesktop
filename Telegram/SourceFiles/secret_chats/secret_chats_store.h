@@ -76,6 +76,8 @@ struct ChatState {
 	uint64 accessHash = 0;
 	UserId userId = 0;
 	uint64 userAccessHash = 0;
+	QString userFirstName;
+	QString userLastName;
 	State state = State::Requesting;
 	bool out = false;
 	bool discardPending = false;

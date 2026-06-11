@@ -102,6 +102,7 @@ void Instance::start() {
 				).arg(_chats.size()));
 			for (const auto &[id, chat] : _chats) {
 				chat->showInChatList();
+				chat->captureUserSnapshot();
 				chat->notifyNameChanged();
 				chat->refreshTtlChangeMessages();
 			}

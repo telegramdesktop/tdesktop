@@ -60,6 +60,7 @@ public:
 	void showInChatList();
 	void notifyNameChanged();
 	void refreshTtlChangeMessages();
+	void captureUserSnapshot();
 
 	void sendRequest();
 	void sendAccept();

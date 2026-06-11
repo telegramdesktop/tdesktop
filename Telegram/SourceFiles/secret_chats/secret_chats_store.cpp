@@ -15,7 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace SecretChats {
 namespace {
 
-constexpr auto kStateVersion = qint32(6);
+constexpr auto kStateVersion = qint32(7);
 constexpr auto kHistoryVersion = qint32(6);
 
 enum class StateFlag : qint32 {
@@ -183,6 +183,9 @@ QByteArray SerializeState(const ChatState &state) {
 			<< quint64(state.rekeyKeyFingerprint);
 		stream
 			<< qint64(state.outboxReadTillId);
+		stream
+			<< state.userFirstName
+			<< state.userLastName;
 	}
 	return result;
 }
@@ -371,6 +374,11 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 	if (version >= 6) {
 		stream >> outboxReadTillId;
 	}
+	auto userFirstName = QString();
+	auto userLastName = QString();
+	if (version >= 7) {
+		stream >> userFirstName >> userLastName;
+	}
 	if (stream.status() != QDataStream::Ok
 		|| !rawId
 		|| !userId
@@ -390,6 +398,8 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 	result.accessHash = accessHash;
 	result.userId = UserId(BareId(userId));
 	result.userAccessHash = userAccessHash;
+	result.userFirstName = userFirstName;
+	result.userLastName = userLastName;
 	result.state = State(stateValue);
 	result.out = (flags & qint32(StateFlag::Out)) != 0;
 	result.discardPending = (flags & qint32(

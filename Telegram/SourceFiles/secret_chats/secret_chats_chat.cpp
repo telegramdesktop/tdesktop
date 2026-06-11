@@ -107,16 +107,30 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 	const auto data = &session().data();
 	const auto user = data->user(_state.userId);
 	if (!user->isMinimalLoaded()) {
-		LOG(("SecretChats Info: user %1 of chat %2 is not loaded yet."
-			).arg(
-				_state.userId.bare
-			).arg(_state.rawId));
+		if (_state.userAccessHash && !user->accessHash()) {
+			user->setAccessHash(_state.userAccessHash);
+		}
+		if (!_state.userFirstName.isEmpty()
+			|| !_state.userLastName.isEmpty()) {
+			user->setName(
+				_state.userFirstName,
+				_state.userLastName,
+				QString(),
+				QString());
+		} else {
+			LOG(("SecretChats Info: user %1 of chat %2 is not "
+				"loaded yet."
+				).arg(
+					_state.userId.bare
+				).arg(_state.rawId));
+		}
 	}
 	_peer = data->secretChat(_state.id());
 	_peer->setUser(user);
 	syncPeer();
 	materializeHistory();
 	restoreHistory();
+	captureUserSnapshot();
 
 	data->itemRemoved(
 	) | rpl::filter([=](not_null<const HistoryItem*> item) {
@@ -129,6 +143,7 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 		user,
 		Data::PeerUpdate::Flag::Name
 	) | rpl::on_next([=] {
+		captureUserSnapshot();
 		notifyNameChanged();
 		refreshTtlChangeMessages();
 	}, _lifetime);
@@ -136,6 +151,27 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 
 void Chat::notifyNameChanged() {
 	session().changes().peerUpdated(_peer, Data::PeerUpdate::Flag::Name);
+}
+
+void Chat::captureUserSnapshot() {
+	const auto user = this->user();
+	if (!user->isMinimalLoaded()) {
+		return;
+	}
+	const auto accessHash = user->accessHash();
+	const auto hashChanged = accessHash
+		&& (_state.userAccessHash != accessHash);
+	if (!hashChanged
+		&& _state.userFirstName == user->firstName
+		&& _state.userLastName == user->lastName) {
+		return;
+	}
+	if (hashChanged) {
+		_state.userAccessHash = accessHash;
+	}
+	_state.userFirstName = user->firstName;
+	_state.userLastName = user->lastName;
+	persist();
 }
 
 void Chat::dropRecordOfRemovedItem(int64 msgId) {
