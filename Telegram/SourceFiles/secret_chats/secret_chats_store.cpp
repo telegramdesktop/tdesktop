@@ -16,7 +16,7 @@ namespace SecretChats {
 namespace {
 
 constexpr auto kStateVersion = qint32(7);
-constexpr auto kHistoryVersion = qint32(8);
+constexpr auto kHistoryVersion = qint32(9);
 
 enum class StateFlag : qint32 {
 	Out = (1 << 0),
@@ -34,6 +34,7 @@ enum class RecordFlag : qint32 {
 	Out = (1 << 0),
 	Unread = (1 << 1),
 	TtlChange = (1 << 2),
+	Screenshot = (1 << 3),
 };
 
 [[nodiscard]] bool ValidStateValue(qint32 value) {
@@ -453,6 +454,9 @@ QByteArray SerializeHistory(const std::vector<HistoryRecord> &history) {
 		stream.setVersion(QDataStream::Qt_5_1);
 		stream << qint32(kHistoryVersion) << qint32(history.size());
 		for (const auto &record : history) {
+			const auto screenshot = record.screenshot
+				? qint32(RecordFlag::Screenshot)
+				: 0;
 			stream
 				<< qint64(record.msgId)
 				<< quint64(record.randomId)
@@ -460,7 +464,8 @@ QByteArray SerializeHistory(const std::vector<HistoryRecord> &history) {
 					| (record.unread ? qint32(
 						RecordFlag::Unread) : 0)
 					| (record.ttlChange ? qint32(
-						RecordFlag::TtlChange) : 0))
+						RecordFlag::TtlChange) : 0)
+					| screenshot)
 				<< qint32(record.ttl)
 				<< qint32(record.destroyAt)
 				<< qint32(record.date)
@@ -555,6 +560,8 @@ std::vector<HistoryRecord> DeserializeHistory(const QByteArray &serialized) {
 		record.unread = (flags & qint32(RecordFlag::Unread)) != 0;
 		record.ttlChange = (flags & qint32(
 			RecordFlag::TtlChange)) != 0;
+		record.screenshot = (flags & qint32(
+			RecordFlag::Screenshot)) != 0;
 		record.ttl = ttl;
 		record.destroyAt = destroyAt;
 		record.date = date;

@@ -59,7 +59,7 @@ public:
 	void resume();
 	void showInChatList();
 	void notifyNameChanged();
-	void refreshTtlChangeMessages();
+	void refreshServiceMessages();
 	void captureUserSnapshot();
 
 	void sendRequest();
@@ -284,6 +284,8 @@ private:
 		int32 ttl,
 		TimeId date);
 	[[nodiscard]] QString ttlChangeText(bool out, int32 ttl) const;
+	void addScreenshotMessage(int64 msgId, TimeId date);
+	void showScreenshotMessage(int64 msgId, TimeId date);
 	void startDestroyCountdown(HistoryRecord &record, TimeId destroyAt);
 	void dropRecordOfRemovedItem(int64 msgId);
 	void restoreHistory();

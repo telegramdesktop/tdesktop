@@ -105,7 +105,7 @@ void Instance::start() {
 				chat->showInChatList();
 				chat->captureUserSnapshot();
 				chat->notifyNameChanged();
-				chat->refreshTtlChangeMessages();
+				chat->refreshServiceMessages();
 			}
 		}, _lifetime);
 	}

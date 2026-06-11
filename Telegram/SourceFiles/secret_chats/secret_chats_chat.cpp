@@ -159,7 +159,7 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 	) | rpl::on_next([=] {
 		captureUserSnapshot();
 		notifyNameChanged();
-		refreshTtlChangeMessages();
+		refreshServiceMessages();
 	}, _lifetime);
 }
 
@@ -622,18 +622,50 @@ QString Chat::ttlChangeText(bool out, int32 ttl) const {
 				Ui::FormatTTL(ttl)));
 }
 
-void Chat::refreshTtlChangeMessages() {
+void Chat::addScreenshotMessage(int64 msgId, TimeId date) {
+	_history.push_back({
+		.msgId = msgId,
+		.screenshot = true,
+		.date = date,
+	});
+	persistHistory();
+	showScreenshotMessage(msgId, date);
+}
+
+void Chat::showScreenshotMessage(int64 msgId, TimeId date) {
+	history()->addNewLocalMessage(
+		history()->makeMessage(
+			{
+				.id = MsgId(msgId),
+				.flags =
+					MessageFlag::Local
+						| MessageFlag::HasFromId,
+				.from = user()->id,
+				.date = date,
+			},
+			PreparedServiceText{ { tr::lng_action_took_screenshot(
+			tr::now,
+			lt_from,
+			user()->name()) } }));
+}
+
+void Chat::refreshServiceMessages() {
 	const auto data = &session().data();
 	for (const auto &record : _history) {
-		if (!record.ttlChange || record.out) {
+		const auto refresh = record.screenshot
+			|| (record.ttlChange && !record.out);
+		if (!refresh) {
 			continue;
 		}
 		const auto item = data->message(_peer, MsgId(record.msgId));
 		if (item) {
 			item->updateServiceText(
-				PreparedServiceText{ { ttlChangeText(
-					record.out,
-					record.ttl) } });
+				PreparedServiceText{ { record.screenshot
+				? tr::lng_action_took_screenshot(
+					tr::now,
+					lt_from,
+					user()->name())
+				: ttlChangeText(record.out, record.ttl) } });
 		}
 	}
 }
@@ -1404,6 +1436,9 @@ void Chat::restoreHistory() {
 				record.ttl,
 				record.date);
 			continue;
+		} else if (record.screenshot) {
+			showScreenshotMessage(record.msgId, record.date);
+			continue;
 		}
 		_randomIdToMsgId[record.randomId] = record.msgId;
 
@@ -1517,6 +1552,11 @@ void Chat::applyInboundAction(
 			uint64(data.vkey_fingerprint().v));
 	}, [&](const SecretApi::MTPDdecryptedMessageActionAbortKey &data) {
 		applyRekeyAbort(data.vexchange_id().v);
+	}, [&](
+			const SecretApi::
+				MTPDdecryptedMessageActionScreenshotMessages
+				&) {
+		addScreenshotMessage(++_state.lastMsgId, message.date);
 	}, [&](const SecretApi::MTPDdecryptedMessageActionReadMessages &) {
 	},
 		[&](const SecretApi::MTPDdecryptedMessageActionNoop &) {
