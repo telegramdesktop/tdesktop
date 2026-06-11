@@ -2359,7 +2359,8 @@ void ApiWrap::sendNotifySettingsUpdates() {
 }
 
 void ApiWrap::saveDraftToCloudDelayed(not_null<Data::Thread*> thread) {
-	if (ShouldSkipPlainDraftCloudSave(_session, thread)) {
+	if (thread->peer()->isSecretChat()
+		|| ShouldSkipPlainDraftCloudSave(_session, thread)) {
 		return;
 	}
 	const auto [i, inserted] = _draftSaves.emplace(
