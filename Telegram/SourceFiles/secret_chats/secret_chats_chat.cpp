@@ -1223,6 +1223,9 @@ void Chat::restoreHistory() {
 		}
 	}
 	history->setUnreadCount(unread);
+	if (_state.outboxReadTillId > 0) {
+		history->outboxRead(MsgId(_state.outboxReadTillId));
+	}
 }
 
 void Chat::persistHistory() {
@@ -1406,13 +1409,18 @@ void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
 
 void Chat::applyMessagesRead(TimeId maxDate) {
 	auto changed = false;
+	auto readTillId = int64(0);
 	const auto now = base::unixtime::now();
 	for (auto &record : _history) {
-		if (record.out
-			&& !record.ttlChange
+		if (!record.out || record.date > maxDate) {
+			continue;
+		}
+		if (record.msgId > readTillId) {
+			readTillId = record.msgId;
+		}
+		if (!record.ttlChange
 			&& record.ttl > 0
-			&& !record.destroyAt
-			&& record.date <= maxDate) {
+			&& !record.destroyAt) {
 			startDestroyCountdown(record, now + record.ttl);
 			changed = true;
 		}
@@ -1420,25 +1428,13 @@ void Chat::applyMessagesRead(TimeId maxDate) {
 	if (changed) {
 		persistHistory();
 	}
-
-	const auto history = session().data().historyLoaded(_peer);
-	if (!history) {
-		return;
-	}
-
-	auto till = MsgId(0);
-	for (const auto &block : history->blocks) {
-		for (const auto &view : block->messages) {
-			const auto item = view->data();
-			if (item->out()
-				&& item->date() <= maxDate
-				&& item->id > till) {
-				till = item->id;
-			}
+	if (readTillId > _state.outboxReadTillId) {
+		_state.outboxReadTillId = readTillId;
+		persist();
+		if (const auto history = session().data().historyLoaded(
+			_peer)) {
+			history->outboxRead(MsgId(readTillId));
 		}
-	}
-	if (till) {
-		history->outboxRead(till);
 	}
 }
 

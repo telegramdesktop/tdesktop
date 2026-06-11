@@ -92,6 +92,7 @@ struct ChatState {
 	int32 mtprotoV2Watermark = -1;
 
 	int64 lastMsgId = 0;
+	int64 outboxReadTillId = 0;
 
 	int32 resendRequestedTill = -1;
 

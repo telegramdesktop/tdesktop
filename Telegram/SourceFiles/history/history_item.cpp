@@ -4768,6 +4768,9 @@ bool HistoryItem::unread(not_null<Data::Thread*> thread) const {
 		return true;
 	}
 
+	if (_history->peer->isSecretChat() && out()) {
+		return (id > _history->outboxReadTillId());
+	}
 	return out() || (_flags & MessageFlag::ClientSideUnread);
 }
 

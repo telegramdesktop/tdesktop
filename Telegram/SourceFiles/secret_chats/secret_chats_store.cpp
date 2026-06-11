@@ -15,7 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace SecretChats {
 namespace {
 
-constexpr auto kStateVersion = qint32(5);
+constexpr auto kStateVersion = qint32(6);
 constexpr auto kHistoryVersion = qint32(5);
 
 enum class StateFlag : qint32 {
@@ -181,6 +181,8 @@ QByteArray SerializeState(const ChatState &state) {
 			<< state.rekeyGaOrB
 			<< state.rekeyKey
 			<< quint64(state.rekeyKeyFingerprint);
+		stream
+			<< qint64(state.outboxReadTillId);
 	}
 	return result;
 }
@@ -365,6 +367,10 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 			>> rekeyKey
 			>> rekeyKeyFingerprint;
 	}
+	auto outboxReadTillId = qint64(0);
+	if (version >= 6) {
+		stream >> outboxReadTillId;
+	}
 	if (stream.status() != QDataStream::Ok
 		|| !rawId
 		|| !userId
@@ -400,6 +406,7 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 	result.hisInSeqNo = hisInSeqNo;
 	result.mtprotoV2Watermark = mtprotoV2Watermark;
 	result.lastMsgId = lastMsgId;
+	result.outboxReadTillId = outboxReadTillId;
 	result.resendRequestedTill = resendRequestedTill;
 	result.outbox = std::move(outbox);
 	result.pendingInbound = std::move(pendingInbound);
