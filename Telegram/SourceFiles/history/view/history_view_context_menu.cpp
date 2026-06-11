@@ -827,8 +827,9 @@ bool AddReplyToMessageAction(
 		: request.item;
 	const auto topic = item ? item->topic() : nullptr;
 	const auto peer = item ? item->history()->peer.get() : nullptr;
+	const auto secret = peer && peer->isSecretChat();
 	if (!item
-		|| !CanReplyToItem(item)
+		|| (secret ? item->isService() : !CanReplyToItem(item))
 		|| (context != Context::History
 			&& context != Context::Replies
 			&& context != Context::Monoforum)) {
@@ -845,7 +846,7 @@ bool AddReplyToMessageAction(
 	const auto todoListTaskId = request.link
 		? request.link->property(kTodoListItemIdProperty).toInt()
 		: 0;
-	const auto &quote = request.quote;
+	const auto quote = secret ? SelectedQuote() : request.quote;
 	auto text = (todoListTaskId
 		? tr::lng_context_reply_to_task
 		: !quote
@@ -1928,6 +1929,7 @@ void FillContextMenuItems(
 	}
 	if (request.overSelection
 		&& view
+		&& !view->history()->peer->isSecretChat()
 		&& !Ui::SkipTranslate(
 			&list->session(),
 			list->getSelectedText().rich)) {
@@ -2013,6 +2015,7 @@ void FillContextMenuItems(
 					.append(item->originalText()))
 				: item->originalText();
 			if ((!item->translation() || !item->history()->translatedTo())
+				&& !item->history()->peer->isSecretChat()
 				&& !translate.text.isEmpty()
 				&& !Ui::SkipTranslate(&list->session(), translate)) {
 				result->addAction(tr::lng_context_translate(tr::now), [=] {
