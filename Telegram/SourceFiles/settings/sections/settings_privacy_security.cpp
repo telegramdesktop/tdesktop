@@ -796,6 +796,29 @@ void BuildSecuritySection(
 
 	builder.addSkip();
 	builder.addDividerText(tr::lng_settings_sessions_about());
+
+	builder.addSkip();
+	const auto authorizations = &session->api().authorizations();
+	const auto acceptSecretChats = builder.addButton({
+		.id = u"security/accept_secret_chats"_q,
+		.title = tr::lng_settings_accept_secret_chats(),
+		.st = &st::settingsButtonNoIcon,
+		.toggled = authorizations->secretChatsDisabledHereValue()
+			| rpl::map(!rpl::mappers::_1),
+		.keywords = { u"secret"_q, u"accept"_q, u"encrypted"_q },
+		.highlight = { .rippleShape = true },
+	});
+	if (acceptSecretChats) {
+		acceptSecretChats->toggledChanges(
+		) | rpl::filter([=](bool value) {
+			return (value
+				== authorizations->secretChatsDisabledHere());
+		}) | rpl::on_next([=](bool value) {
+			authorizations->toggleSecretChatsDisabledHere(!value);
+		}, acceptSecretChats->lifetime());
+	}
+	builder.addSkip();
+	builder.addDividerText(tr::lng_settings_accept_secret_chats_about());
 }
 
 void BuildPrivacySection(SectionBuilder &builder) {

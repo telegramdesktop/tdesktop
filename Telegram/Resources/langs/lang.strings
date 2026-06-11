@@ -949,6 +949,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_settings_passcode_title" = "Local passcode";
 "lng_settings_sessions_title" = "Active sessions";
 "lng_settings_sessions_about" = "Manage your sessions on all your devices.";
+"lng_settings_accept_secret_chats" = "Accept secret chats on this device";
+"lng_settings_accept_secret_chats_about" = "Turn this off if you do not want to receive new secret chats on this device. Existing secret chats will keep working.";
 "lng_settings_archive_title" = "Archive Settings";
 "lng_settings_new_unknown" = "New chats from unknown users";
 "lng_settings_auto_archive" = "Archive and Mute";
