@@ -724,6 +724,7 @@ void SendExistingDocument(
 		std::optional<MsgId> localMessageId) {
 	const auto peer = message.action.history->peer;
 	if (const auto secret = peer->asSecretChat()) {
+		peer->session().api().sendAction(message.action);
 		peer->session().secretChats().sendExistingDocument(
 			secret,
 			document,
@@ -1420,6 +1421,12 @@ void SendConfirmedFile(
 		const std::shared_ptr<FilePrepareResult> &file) {
 	if (const auto peer = session->data().peerLoaded(file->to.peer)) {
 		if (const auto secret = peer->asSecretChat()) {
+			auto action = SendAction(
+				session->data().history(peer),
+				file->to.options);
+			action.clearDraft = false;
+			action.replyTo = file->to.replyTo;
+			session->api().sendAction(action);
 			session->secretChats().sendFile(secret, file);
 			return;
 		}
