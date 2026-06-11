@@ -102,6 +102,8 @@ public:
 
 	void applyTyping();
 
+	void injectViaBotForTest(const QString &botName, const QString &text);
+
 private:
 	[[nodiscard]] Main::Session &session() const;
 	[[nodiscard]] not_null<History*> history() const;

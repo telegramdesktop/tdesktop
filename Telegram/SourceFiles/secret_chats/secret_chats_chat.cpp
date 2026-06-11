@@ -1141,6 +1141,30 @@ void Chat::processInbound(PendingInbound &&message) {
 	maybeRekey();
 }
 
+void Chat::injectViaBotForTest(const QString &botName, const QString &text) {
+	using Flag = SecretApi::MTPDdecryptedMessage::Flag;
+	const auto message = SecretApi::MTPDecryptedMessage(
+		SecretApi::MTP_decryptedMessage(
+			MTP_flags(Flag::f_via_bot_name),
+			MTP_long(allocateRandomId()),
+			MTP_int(0),
+			MTP_string(text),
+			SecretApi::MTPDecryptedMessageMedia(),
+			MTPVector<SecretApi::MTPMessageEntity>(),
+			MTP_string(botName),
+			MTPlong(),
+			MTPlong()));
+	auto serialized = mtpBuffer();
+	message.write(serialized);
+	applyInbound({
+		.object = QByteArray(
+			reinterpret_cast<const char*>(serialized.constData()),
+			serialized.size() * sizeof(mtpPrime)),
+		.date = base::unixtime::now(),
+	});
+	persist();
+}
+
 void Chat::applyInbound(const PendingInbound &message) {
 	const auto prime = reinterpret_cast<const mtpPrime*>(
 		message.object.constData());
