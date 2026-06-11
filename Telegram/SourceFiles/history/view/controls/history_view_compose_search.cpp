@@ -1175,7 +1175,7 @@ ComposeSearch::Inner::Inner(
 
 	_bottomBar->buttonCalendarToggleOn(_topBar->fromValue(
 	) | rpl::map([=](PeerData *from) {
-		return !from;
+		return !from && !_history->peer->isSecretChat();
 	}));
 
 	_bottomBar->buttonFromToggleOn(rpl::combine(
