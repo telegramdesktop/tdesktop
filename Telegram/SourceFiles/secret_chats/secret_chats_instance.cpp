@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "secret_chats/secret_chats_instance.h"
 
+#include "api/api_authorizations.h"
 #include "api/api_common.h"
 #include "api/api_updates.h"
 #include "apiwrap.h"
@@ -109,6 +110,8 @@ void Instance::start() {
 			}
 		}, _lifetime);
 	}
+
+	_session->api().authorizations().reload();
 }
 
 void Instance::startChat(
@@ -690,6 +693,17 @@ void Instance::acceptRequested(const MTPDencryptedChatRequested &data) {
 	} else if (UserId(data.vadmin_id()) == _session->userId()) {
 		LOG(("SecretChats Error: "
 			"encryptedChatRequested %1 from self.").arg(rawId));
+		return;
+	} else if (_session->api()
+			   .authorizations()
+			   .secretChatsDisabledHere()) {
+		LOG(("SecretChats Info: declined request %1, accepting is "
+			"disabled."
+			).arg(rawId));
+		_session->api().request(
+			MTPmessages_DiscardEncryption(
+				MTP_flags(0),
+				MTP_int(rawId))).send();
 		return;
 	}
 	const auto accessHash = data.vaccess_hash().v;
