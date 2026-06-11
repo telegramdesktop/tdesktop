@@ -86,7 +86,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_photo_media.h"
 #include "data/data_poll.h"
 #include "data/data_premium_limits.h" // Data::PremiumLimits.
-#include "data/data_secret_chat.h"
 #include "data/data_session.h"
 #include "data/data_todo_list.h"
 #include "data/data_user.h"
@@ -166,7 +165,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "menu/menu_send.h"
 #include "menu/menu_timecode_action.h"
 #include "mtproto/mtproto_config.h"
-#include "secret_chats/secret_chats_instance.h"
 #include "settings/business/settings_quick_replies.h"
 #include "settings/settings_credits_graphics.h"
 #include "storage/file_upload.h"
@@ -342,10 +340,6 @@ HistoryWidget::HistoryWidget(
 	this,
 	tr::lng_channel_mute(tr::now, tr::upper),
 	st::historyComposeButton)
-, _discardSecretChat(
-	this,
-	tr::lng_secret_chat_delete_button(tr::now).toUpper(),
-	st::historyUnblock)
 , _reportMessages(this, QString(), st::historyComposeButton)
 , _attachToggle(this, st::historyAttach)
 , _tabbedSelectorToggle(this, st::historyAttachEmoji)
@@ -509,7 +503,6 @@ HistoryWidget::HistoryWidget(
 			toggleMuteUnmute();
 		}
 	});
-	_discardSecretChat->addClickHandler([=] { deleteSecretChat(); });
 	setupGiftToChannelButton();
 	setupDirectMessageButton();
 	_reportMessages->addClickHandler([=] { reportSelectedMessages(); });
@@ -714,7 +707,6 @@ HistoryWidget::HistoryWidget(
 	_botStart->hide();
 	_joinChannel->hide();
 	_muteUnmute->hide();
-	_discardSecretChat->hide();
 	_reportMessages->hide();
 
 	initVoiceRecordBar();
@@ -4622,8 +4614,7 @@ void HistoryWidget::updateControlsVisibility() {
 				|| isBlocked()
 				|| isJoinChannel()
 				|| isMuteUnmute()
-				|| isReportMessages()
-				|| isDiscardedSecretChat()))) {
+				|| isReportMessages()))) {
 		const auto toggle = [&](Ui::FlatButton *shown) {
 			const auto toggleOne = [&](not_null<Ui::FlatButton*> button) {
 				if (button.get() != shown) {
@@ -4638,7 +4629,6 @@ void HistoryWidget::updateControlsVisibility() {
 			toggleOne(_muteUnmute);
 			toggleOne(_botStart);
 			toggleOne(_unblock);
-			toggleOne(_discardSecretChat);
 		};
 		if (isChoosingTheme()) {
 			_chooseTheme->show();
@@ -4646,8 +4636,6 @@ void HistoryWidget::updateControlsVisibility() {
 			toggle(nullptr);
 		} else if (isReportMessages()) {
 			toggle(_reportMessages);
-		} else if (isDiscardedSecretChat()) {
-			toggle(_discardSecretChat);
 		} else if (isBlocked()) {
 			toggle(_unblock);
 		} else if (isJoinChannel()) {
@@ -4718,7 +4706,6 @@ void HistoryWidget::updateControlsVisibility() {
 		_botStart->hide();
 		_joinChannel->hide();
 		_muteUnmute->hide();
-		_discardSecretChat->hide();
 		_reportMessages->hide();
 		_send->show();
 		updateSendButtonType();
@@ -4859,7 +4846,6 @@ void HistoryWidget::updateControlsVisibility() {
 		_botStart->hide();
 		_joinChannel->hide();
 		_muteUnmute->hide();
-		_discardSecretChat->hide();
 		_reportMessages->hide();
 		_attachToggle->hide();
 		if (_silent) {
@@ -6615,9 +6601,7 @@ void HistoryWidget::sendScheduled(Api::SendOptions initialOptions) {
 SendMenu::Details HistoryWidget::sendMenuDetails() const {
 	const auto ephemeralReply = session().ephemeralMessages()
 		.isEphemeralBotReply(replyTo().messageId);
-	const auto type = (!_peer
-		|| ephemeralReply
-		|| _peer->isSecretChat())
+	const auto type = (!_peer || ephemeralReply)
 		? SendMenu::Type::Disabled
 		: _peer->starsPerMessageChecked()
 		? SendMenu::Type::SilentOnly
@@ -6698,27 +6682,6 @@ void HistoryWidget::unblockUser() {
 	} else {
 		updateControlsVisibility();
 	}
-}
-
-void HistoryWidget::deleteSecretChat() {
-	const auto secretChat = _peer ? _peer->asSecretChat() : nullptr;
-	if (!secretChat) {
-		updateControlsVisibility();
-		return;
-	}
-	const auto session = &this->session();
-	const auto controller = this->controller();
-	auto box = Ui::MakeConfirmBox({
-		.text = tr::lng_secret_chat_delete_sure(tr::now),
-		.confirmed = [=](Fn<void()> &&close) {
-			close();
-			Core::App().closeChatFromWindows(secretChat);
-			session->secretChats().deleteChat(secretChat, false);
-		},
-		.confirmText = tr::lng_secret_chat_delete_button(tr::now),
-		.confirmStyle = &st::attentionBoxButton,
-	});
-	controller->show(std::move(box));
 }
 
 void HistoryWidget::sendBotStartCommand(bool commandOnly) {
@@ -7436,11 +7399,6 @@ bool HistoryWidget::isReportMessages() const {
 
 bool HistoryWidget::isBlocked() const {
 	return _peer && _peer->isUser() && _peer->asUser()->isBlocked();
-}
-
-bool HistoryWidget::isDiscardedSecretChat() const {
-	const auto secretChat = _peer ? _peer->asSecretChat() : nullptr;
-	return secretChat && (secretChat->state() == SecretChatState::Closed);
 }
 
 bool HistoryWidget::isJoinChannel() const {
@@ -8175,7 +8133,6 @@ void HistoryWidget::moveFieldControls() {
 		_kbScroll->setGeometryToLeft(0, bottom, width(), keyboardHeight);
 	}
 
-
 	auto buttonsBottom = bottom - _attachToggle->height();
 	auto left = st::historySendRight;
 	if (_botMenu) {
@@ -8259,7 +8216,6 @@ void HistoryWidget::moveFieldControls() {
 	_unblock->setGeometry(fullWidthButtonRect);
 	_joinChannel->setGeometry(fullWidthButtonRect);
 	_muteUnmute->setGeometry(fullWidthButtonRect);
-	_discardSecretChat->setGeometry(fullWidthButtonRect);
 	_reportMessages->setGeometry(fullWidthButtonRect);
 	if (_sendRestriction) {
 		_sendRestriction->setGeometry(fullWidthButtonRect);
@@ -9154,24 +9110,6 @@ int HistoryWidget::countAutomaticScrollTop() {
 }
 
 Data::SendError HistoryWidget::computeSendRestriction() const {
-	if (const auto secretChat = _peer ? _peer->asSecretChat() : nullptr) {
-		if (secretChat->valid()) {
-			switch (secretChat->state()) {
-			case SecretChatState::Pending:
-				return Data::SendError(
-					tr::lng_secret_chat_waiting(
-					tr::now,
-					lt_user,
-					secretChat->user()->shortName()));
-			case SecretChatState::Closed:
-				return Data::SendError(
-					tr::lng_secret_chat_closed(tr::now));
-			case SecretChatState::Ready:
-				return Data::SendError();
-			}
-		}
-		return Data::SendError(u"Secret chat is not ready."_q);
-	}
 	if (!_canSendMessages
 		&& _peer->amMonoforumAdmin()
 		&& !_peer->asChannel()->monoforumDisabled()) {
@@ -9282,8 +9220,7 @@ void HistoryWidget::updateHistoryGeometry(
 				|| isBlocked()
 				|| isJoinChannel()
 				|| isMuteUnmute()
-				|| isReportMessages()
-				|| isDiscardedSecretChat()))) {
+				|| isReportMessages()))) {
 		newScrollHeight -= _unblock->height();
 	} else {
 		if (editingMessage() || _canSendMessages) {
@@ -10587,13 +10524,7 @@ Ui::PinnedBar *HistoryWidget::visiblePinnedBar() const {
 }
 
 void HistoryWidget::checkMessagesTTL() {
-	const auto secretChat = _peer ? _peer->asSecretChat() : nullptr;
-	const auto shown = _peer
-		&& (_peer->messagesTTL()
-			|| (secretChat
-				&& secretChat->state()
-					== SecretChatState::Ready));
-	if (!shown) {
+	if (!_peer || !_peer->messagesTTL()) {
 		if (_ttlInfo) {
 			_ttlInfo = nullptr;
 			updateControlsGeometry();
@@ -11276,14 +11207,7 @@ void HistoryWidget::processReply(bool passive) {
 			&& !IsServerMsgId(_processingReplyTo.messageId.msg))) {
 		return processCancel();
 	}
-	if (_peer->isSecretChat()) {
-		_processingReplyTo.quote = {};
-		_processingReplyTo.quoteOffset = 0;
-	}
 	if (!_processingReplyItem) {
-		if (_peer->isSecretChat()) {
-			return processCancel();
-		}
 		_replyTo = base::take(_processingReplyTo);
 		_pendingReplyPassive = passive;
 		const auto id = _replyTo.messageId;
@@ -11318,9 +11242,7 @@ void HistoryWidget::processReply(bool passive) {
 		return;
 	}
 	cancelSuggestPost();
-	if (_peer->isSecretChat()
-		? _processingReplyItem->isService()
-		: !CanReplyToItem(_processingReplyItem)) {
+	if (!CanReplyToItem(_processingReplyItem)) {
 		return processCancel();
 	} else if (const auto forum = _peer->forum()
 		; forum && _processingReplyItem->history() == _history) {
@@ -11727,9 +11649,6 @@ void HistoryWidget::handlePeerUpdate() {
 	bool resize = false;
 	updateSendRestriction();
 	updateHistoryGeometry();
-	if (_peer->isSecretChat()) {
-		checkMessagesTTL();
-	}
 	if (_peer->isChat() && _peer->asChat()->noParticipantInfo()) {
 		session().api().requestFullPeer(_peer);
 	} else if (_peer->isUser()

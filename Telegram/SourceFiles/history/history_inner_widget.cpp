@@ -621,13 +621,9 @@ Main::Session &HistoryInner::session() const {
 void HistoryInner::setupSharingDisallowed() {
 	Expects(_peer != nullptr);
 
-	if (_peer->isSecretChat()) {
-		_sharingDisallowed = rpl::single(true);
-	} else {
-		_sharingDisallowed = Data::AllowsForwardingValue(
-			_peer
-		) | rpl::map(!rpl::mappers::_1);
-	}
+	_sharingDisallowed = Data::AllowsForwardingValue(
+		_peer
+	) | rpl::map(!rpl::mappers::_1);
 
 	const auto clearIfRestricted = [=] {
 		if (hasSelectRestriction() && !getSelectedItems().empty()) {
@@ -3397,19 +3393,13 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 	};
 
 	const auto addReplyAction = [&](HistoryItem *item) {
-		if (!item) {
-			return;
-		} else if (_peer->isSecretChat()
-			? item->isService()
-			: !CanReplyToItem(item)) {
+		if (!item || !CanReplyToItem(item)) {
 			return;
 		}
 		const auto canSendReply = CanSendReply(item);
 		const auto canReply = canSendReply || item->allowsForward();
 		if (canReply) {
-			const auto selected = _peer->isSecretChat()
-				? HistoryView::SelectedQuote()
-				: selectedQuote(item);
+			const auto selected = selectedQuote(item);
 			auto text = (selected
 				? tr::lng_context_quote_and_reply
 				: todoListTaskId
@@ -3517,9 +3507,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 					},
 					&st::menuIconCopy);
 			}
-			if (item
-				&& !_peer->isSecretChat()
-				&& !Ui::SkipTranslate(session, selectedText.rich)) {
+			if (item && !Ui::SkipTranslate(session, selectedText.rich)) {
 				const auto peer = item->history()->peer;
 				_menu->addAction(tr::lng_context_translate_selected({}), [=] {
 					_controller->show(Box(
@@ -3686,9 +3674,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 					},
 					&st::menuIconCopy);
 			}
-			if (item
-				&& !_peer->isSecretChat()
-				&& !Ui::SkipTranslate(session, selectedText.rich)) {
+			if (item && !Ui::SkipTranslate(session, selectedText.rich)) {
 				const auto peer = item->history()->peer;
 				_menu->addAction(tr::lng_context_translate_selected({}), [=] {
 					const auto text = getSelectedText().rich;
@@ -3807,10 +3793,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 								.append('\n')
 								.append(item->originalText()))
 							: item->originalText();
-						const auto secret = _peer
-							->isSecretChat();
 						if (!translate.text.isEmpty()
-							&& !secret
 							&& !Ui::SkipTranslate(session, translate)) {
 							_menu->addAction(tr::lng_context_translate(tr::now), [=] {
 								const auto item = session->data().message(itemId);
