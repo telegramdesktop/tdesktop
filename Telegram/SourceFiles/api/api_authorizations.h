@@ -28,6 +28,7 @@ public:
 
 		bool incomplete = false;
 		bool callsDisabled = false;
+		bool secretChatsDisabled = false;
 		int apiId = 0;
 		TimeId activeTime = 0;
 		QString name, active, info, ip, location, system, platform;
@@ -69,6 +70,14 @@ public:
 	[[nodiscard]] bool callsDisabledHere() const;
 	[[nodiscard]] rpl::producer<bool> callsDisabledHereValue() const;
 
+	void toggleSecretChatsDisabledHere(bool disabled) {
+		toggleSecretChatsDisabled(0, disabled);
+	}
+	void toggleSecretChatsDisabled(uint64 hash, bool disabled);
+	[[nodiscard]] bool secretChatsDisabledHere() const;
+	[[nodiscard]] rpl::producer<
+		bool> secretChatsDisabledHereValue() const;
+
 	[[nodiscard]] static QString ActiveDateString(TimeId active);
 
 private:
@@ -80,6 +89,7 @@ private:
 	};
 
 	void refreshCallsDisabledHereFromCloud();
+	void refreshSecretChatsDisabledHereFromCloud();
 	void removeExpiredUnreviewed();
 	void reconcileAuthorizations(
 		const MTPaccount_Authorizations &result,
@@ -113,11 +123,15 @@ private:
 	rpl::variable<int> _ttlDays = 0;
 
 	base::flat_map<uint64, mtpRequestId> _toggleCallsDisabledRequests;
+	base::flat_map<
+		uint64,
+		mtpRequestId> _toggleSecretChatsDisabledRequests;
 	base::flat_map<std::pair<uint64, uint64>, ReviewRequest> _reviewRequests;
 	base::flat_map<std::pair<uint64, uint64>, TimeId> _reviewed;
 	rpl::variable<bool> _reviewing = false;
 	base::Timer _reviewTimer;
 	rpl::variable<bool> _callsDisabledHere;
+	rpl::variable<bool> _secretChatsDisabledHere;
 
 	crl::time _lastReceived = 0;
 	rpl::lifetime _lifetime;
