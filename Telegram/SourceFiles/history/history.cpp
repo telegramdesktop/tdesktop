@@ -4535,7 +4535,9 @@ bool History::nonEmptyCountMoreThan(int count) const {
 }
 
 bool History::hasOrphanMediaGroupPart() const {
-	if (loadedAtTop() || !loadedAtBottom()) {
+	if (peer->isSecretChat()) {
+		return false;
+	} else if (loadedAtTop() || !loadedAtBottom()) {
 		return false;
 	} else if (blocks.size() != 1) {
 		return false;
