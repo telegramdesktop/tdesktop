@@ -32,7 +32,7 @@ namespace {
 			+ unit,
 			style::al_center);
 	};
-	return Ui::CreateChild<Ui::VerticalDrumPicker>(
+	const auto result = Ui::CreateChild<Ui::VerticalDrumPicker>(
 		parent,
 		Ui::VerticalDrumPicker::DefaultPaintCallback(
 			st::boxTextFont,
@@ -40,8 +40,9 @@ namespace {
 			std::move(paint)),
 		count,
 		itemHeight,
-		startIndex,
-		true);
+		startIndex);
+	result->setAttribute(Qt::WA_TransparentForMouseEvents);
+	return result;
 }
 
 } // namespace
@@ -104,6 +105,41 @@ void SecretChatTtlBox(
 	},
 		content->lifetime());
 
+	struct State {
+		Ui::VerticalDrumPicker *active = nullptr;
+	};
+	const auto state = box->lifetime().make_state<State>();
+	const auto pickerAt = [=](int x) {
+		return (x < minutes->x())
+			? hours
+			: (x < seconds->x())
+			? minutes
+			: seconds;
+	};
+	base::install_event_filter(
+		content,
+		[=](not_null<QEvent*> e) {
+		const auto type = e->type();
+		if (type == QEvent::Wheel) {
+			const auto w = static_cast<QWheelEvent*>(e.get());
+			pickerAt(int(w->position().x()))->handleWheelEvent(w);
+		} else if (type == QEvent::MouseButtonPress) {
+			const auto m = static_cast<QMouseEvent*>(e.get());
+			state->active = pickerAt(int(m->position().x()));
+			state->active->handleMouseEvent(m);
+		} else if (type == QEvent::MouseMove
+			|| type == QEvent::MouseButtonRelease) {
+			const auto m = static_cast<QMouseEvent*>(e.get());
+			const auto picker = state->active
+				? state->active
+				: pickerAt(int(m->position().x())).get();
+			picker->handleMouseEvent(m);
+			if (type == QEvent::MouseButtonRelease) {
+				state->active = nullptr;
+			}
+		}
+		return base::EventFilterResult::Continue;
+	});
 	base::install_event_filter(
 		box,
 		[=](not_null<QEvent*> e) {
