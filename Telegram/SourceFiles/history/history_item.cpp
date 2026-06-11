@@ -5234,10 +5234,12 @@ ItemPreview HistoryItem::toPreview(ToPreviewOptions options) const {
 		}
 		return {};
 	};
-	const auto sender = [&]() -> std::optional<QString> {
+	const auto sender
+		= [&]() -> std::optional<QString> {
 		if (options.hideSender || isPostHidingAuthor() || isEmpty()) {
 			return {};
-		} else if (!_history->peer->isUser() || isGuestChatBotMessage()) {
+		} else if (!_history->peer->asOneOnOne()
+			|| isGuestChatBotMessage()) {
 			if (const auto from = displayFrom()) {
 				return fromSender(from);
 			}
