@@ -11276,7 +11276,14 @@ void HistoryWidget::processReply(bool passive) {
 			&& !IsServerMsgId(_processingReplyTo.messageId.msg))) {
 		return processCancel();
 	}
+	if (_peer->isSecretChat()) {
+		_processingReplyTo.quote = {};
+		_processingReplyTo.quoteOffset = 0;
+	}
 	if (!_processingReplyItem) {
+		if (_peer->isSecretChat()) {
+			return processCancel();
+		}
 		_replyTo = base::take(_processingReplyTo);
 		_pendingReplyPassive = passive;
 		const auto id = _replyTo.messageId;
@@ -11311,7 +11318,9 @@ void HistoryWidget::processReply(bool passive) {
 		return;
 	}
 	cancelSuggestPost();
-	if (!CanReplyToItem(_processingReplyItem)) {
+	if (_peer->isSecretChat()
+		? _processingReplyItem->isService()
+		: !CanReplyToItem(_processingReplyItem)) {
 		return processCancel();
 	} else if (const auto forum = _peer->forum()
 		; forum && _processingReplyItem->history() == _history) {

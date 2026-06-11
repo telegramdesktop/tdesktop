@@ -3397,13 +3397,19 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 	};
 
 	const auto addReplyAction = [&](HistoryItem *item) {
-		if (!item || !CanReplyToItem(item)) {
+		if (!item) {
+			return;
+		} else if (_peer->isSecretChat()
+			? item->isService()
+			: !CanReplyToItem(item)) {
 			return;
 		}
 		const auto canSendReply = CanSendReply(item);
 		const auto canReply = canSendReply || item->allowsForward();
 		if (canReply) {
-			const auto selected = selectedQuote(item);
+			const auto selected = _peer->isSecretChat()
+				? HistoryView::SelectedQuote()
+				: selectedQuote(item);
 			auto text = (selected
 				? tr::lng_context_quote_and_reply
 				: todoListTaskId
