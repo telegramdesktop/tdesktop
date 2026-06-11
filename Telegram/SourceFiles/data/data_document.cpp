@@ -1911,7 +1911,7 @@ bool DocumentData::useStreamingLoader() const {
 }
 
 bool DocumentData::canBeStreamed() const {
-	return hasRemoteLocation() && supportsStreaming();
+	return hasRemoteLocation() && !isSecretFile() && supportsStreaming();
 }
 
 void DocumentData::setInappPlaybackFailed() {
@@ -1957,7 +1957,7 @@ auto DocumentData::createStreamingLoader(
 			return result;
 		}
 	}
-	return hasRemoteLocation()
+	return (hasRemoteLocation() && !isSecretFile())
 		? std::make_unique<Media::Streaming::LoaderMtproto>(
 			&session().downloader(),
 			StorageFileLocation(
