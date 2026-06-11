@@ -1548,6 +1548,20 @@ void MainWidget::showHistory(
 		return;
 	}
 
+	if (peerId) {
+		if (const auto peer = session().data().peerLoaded(peerId)) {
+			if (peer->isSecretChat()) {
+				_controller->showSecretChat(
+					session().data().history(peer),
+					(showAtMsgId > 0)
+						? showAtMsgId
+						: MsgId(),
+					params);
+				return;
+			}
+		}
+	}
+
 	if (peerId && params.activation != anim::activation::background) {
 		Core::App().hideMediaView();
 		// firstShow() lays out the new chat window before the message jump.

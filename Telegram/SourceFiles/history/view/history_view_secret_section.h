@@ -249,7 +249,9 @@ private:
 
 class SecretMemento final : public Window::SectionMemento {
 public:
-	explicit SecretMemento(not_null<History*> history);
+	explicit SecretMemento(
+		not_null<History*> history,
+		MsgId highlightId = 0);
 
 	object_ptr<Window::SectionWidget> createWidget(
 		QWidget *parent,
@@ -260,12 +262,16 @@ public:
 	[[nodiscard]] not_null<History*> history() const {
 		return _history;
 	}
+	[[nodiscard]] MsgId highlightId() const {
+		return _highlightId;
+	}
 	[[nodiscard]] not_null<ListMemento*> list() {
 		return &_list;
 	}
 
 private:
 	const not_null<History*> _history;
+	const MsgId _highlightId = 0;
 	ListMemento _list;
 
 };

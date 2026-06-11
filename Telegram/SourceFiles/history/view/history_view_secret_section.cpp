@@ -1275,6 +1275,14 @@ void SecretWidget::saveState(not_null<SecretMemento*> memento) {
 
 void SecretWidget::restoreState(not_null<SecretMemento*> memento) {
 	_inner->restoreState(memento->list());
+	if (const auto highlight = memento->highlightId()) {
+		const auto item = session().data().message(
+			_peer->id,
+			highlight);
+		if (item) {
+			showAtPosition(item->position());
+		}
+	}
 }
 
 void SecretWidget::showAtEnd() {
@@ -1329,8 +1337,9 @@ void SecretWidget::doSetInnerFocus() {
 	}
 }
 
-SecretMemento::SecretMemento(not_null<History*> history)
-: _history(history) {
+SecretMemento::SecretMemento(not_null<History*> history, MsgId highlightId)
+: _history(history)
+, _highlightId(highlightId) {
 }
 
 object_ptr<Window::SectionWidget> SecretMemento::createWidget(

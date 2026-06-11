@@ -267,6 +267,10 @@ public:
 		not_null<Data::SavedSublist*> sublist,
 		MsgId itemId = 0,
 		const SectionShow &params = SectionShow());
+	void showSecretChat(
+		not_null<History*> history,
+		MsgId itemId = 0,
+		const SectionShow &params = SectionShow());
 	void showThread(
 		not_null<Data::Thread*> thread,
 		MsgId itemId = 0,
