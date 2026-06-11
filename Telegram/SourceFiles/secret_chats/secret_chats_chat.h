@@ -209,6 +209,7 @@ private:
 		int32 ttl,
 		const QString &text,
 		const QVector<SecretApi::MTPMessageEntity> &entities,
+		const QString &viaBotName,
 		const SecretApi::MTPDecryptedMessageMedia *media,
 		uint64 groupedId,
 		uint64 replyToRandomId);
@@ -218,6 +219,7 @@ private:
 		int32 ttl,
 		const QString &text,
 		const QVector<SecretApi::MTPMessageEntity> &entities,
+		const QString &viaBotName,
 		uint64 replyToRandomId);
 	void applyInboundMedia(
 		const PendingInbound &message,
@@ -225,6 +227,7 @@ private:
 		int32 ttl,
 		const QString &text,
 		const QVector<SecretApi::MTPMessageEntity> &entities,
+		const QString &viaBotName,
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		uint64 groupedId,
 		uint64 replyToRandomId);
@@ -250,6 +253,7 @@ private:
 		TimeId date,
 		const QString &text,
 		const QVector<SecretApi::MTPMessageEntity> &entities,
+		const QString &viaBotName,
 		uint64 replyToRandomId);
 	void addMediaMessage(
 		int64 msgId,
@@ -262,6 +266,7 @@ private:
 		const EnvelopeFile &file,
 		const QString &text,
 		const QVector<SecretApi::MTPMessageEntity> &entities,
+		const QString &viaBotName,
 		uint64 groupedId,
 		uint64 replyToRandomId);
 	HistoryItem *materializeMediaItem(const HistoryRecord &record);

@@ -413,6 +413,7 @@ void Chat::sendText(const TextWithEntities &text, MsgId replyTo) {
 		base::unixtime::now(),
 		text.text,
 		entities,
+		QString(),
 		replyToRandomId);
 
 	using Flag = SecretApi::MTPDdecryptedMessage::Flag;
@@ -1158,6 +1159,7 @@ void Chat::applyInbound(const PendingInbound &message) {
 			data.vttl().v,
 			qs(data.vmessage()),
 			data.ventities().value_or_empty(),
+			qs(data.vvia_bot_name().value_or_empty()),
 			data.vmedia(),
 			data.vgrouped_id().value_or_empty(),
 			data.vreply_to_random_id().value_or_empty());
@@ -1168,6 +1170,7 @@ void Chat::applyInbound(const PendingInbound &message) {
 			data.vttl().v,
 			qs(data.vmessage()),
 			data.ventities().value_or_empty(),
+			qs(data.vvia_bot_name().value_or_empty()),
 			data.vmedia(),
 			0,
 			data.vreply_to_random_id().value_or_empty());
@@ -1178,6 +1181,7 @@ void Chat::applyInbound(const PendingInbound &message) {
 			data.vttl().v,
 			qs(data.vmessage()),
 			{},
+			QString(),
 			&data.vmedia(),
 			0,
 			0);
@@ -1188,6 +1192,7 @@ void Chat::applyInbound(const PendingInbound &message) {
 			0,
 			qs(data.vmessage()),
 			{},
+			QString(),
 			&data.vmedia(),
 			0,
 			0);
@@ -1210,6 +1215,7 @@ void Chat::applyInboundMessage(
 		int32 ttl,
 		const QString &text,
 		const QVector<SecretApi::MTPMessageEntity> &entities,
+		const QString &viaBotName,
 		const SecretApi::MTPDecryptedMessageMedia *media,
 		uint64 groupedId,
 		uint64 replyToRandomId) {
@@ -1226,6 +1232,7 @@ void Chat::applyInboundMessage(
 			ttl,
 			text,
 			entities,
+			viaBotName,
 			replyToRandomId);
 	} else {
 		applyInboundMedia(
@@ -1234,6 +1241,7 @@ void Chat::applyInboundMessage(
 			ttl,
 			text,
 			entities,
+			viaBotName,
 			*media,
 			groupedId,
 			replyToRandomId);
@@ -1246,6 +1254,7 @@ void Chat::applyInboundText(
 		int32 ttl,
 		const QString &text,
 		const QVector<SecretApi::MTPMessageEntity> &entities,
+		const QString &viaBotName,
 		uint64 replyToRandomId) {
 	if (text.isEmpty()) {
 		return;
@@ -1264,6 +1273,7 @@ void Chat::applyInboundText(
 		message.date,
 		text,
 		entities,
+		viaBotName,
 		replyToRandomId);
 }
 
@@ -1276,6 +1286,7 @@ void Chat::addTextMessage(
 		TimeId date,
 		const QString &text,
 		const QVector<SecretApi::MTPMessageEntity> &entities,
+		const QString &viaBotName,
 		uint64 replyToRandomId) {
 	rememberItem(randomId, msgId);
 	_history.push_back({
@@ -1288,6 +1299,7 @@ void Chat::addTextMessage(
 		.text = text,
 		.entitiesTl = SerializeEntities(entities),
 		.replyToRandomId = replyToRandomId,
+		.viaBotName = viaBotName,
 	});
 	persistHistory();
 	const auto &record = _history.back();
@@ -1306,6 +1318,7 @@ void Chat::addTextMessage(
 			.from = out ? session().userPeerId() : user()->id,
 			.replyTo = replyTo,
 			.date = date,
+			.viaBotName = viaBotName,
 		},
 		TextWithEntities{
 			text,
@@ -1392,6 +1405,7 @@ void Chat::restoreHistory() {
 						: user()->id,
 					.replyTo = replyTo,
 					.date = record.date,
+					.viaBotName = record.viaBotName,
 				},
 				TextWithEntities{
 					record.text,

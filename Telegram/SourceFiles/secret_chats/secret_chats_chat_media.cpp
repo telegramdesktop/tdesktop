@@ -256,6 +256,7 @@ void Chat::applyInboundMedia(
 		int32 ttl,
 		const QString &text,
 		const QVector<SecretApi::MTPMessageEntity> &entities,
+		const QString &viaBotName,
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		uint64 groupedId,
 		uint64 replyToRandomId) {
@@ -276,6 +277,7 @@ void Chat::applyInboundMedia(
 		message.file,
 		text,
 		entities,
+		viaBotName,
 		groupedId,
 		replyToRandomId);
 }
@@ -291,6 +293,7 @@ void Chat::addMediaMessage(
 		const EnvelopeFile &file,
 		const QString &text,
 		const QVector<SecretApi::MTPMessageEntity> &entities,
+		const QString &viaBotName,
 		uint64 groupedId,
 		uint64 replyToRandomId) {
 	rememberItem(randomId, msgId);
@@ -307,6 +310,7 @@ void Chat::addMediaMessage(
 		.file = file,
 		.groupedId = groupedId,
 		.replyToRandomId = replyToRandomId,
+		.viaBotName = viaBotName,
 	});
 	persistHistory();
 	materializeMediaItem(_history.back());
@@ -344,6 +348,7 @@ HistoryItem *Chat::materializeMediaItem(const HistoryRecord &record) {
 		.from = record.out ? session().userPeerId() : user()->id,
 		.replyTo = replyTo,
 		.date = record.date,
+		.viaBotName = record.viaBotName,
 		.groupedId = record.groupedId,
 	};
 	const auto history = this->history();
