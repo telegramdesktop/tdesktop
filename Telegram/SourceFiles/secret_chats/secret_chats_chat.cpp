@@ -1213,10 +1213,13 @@ void Chat::applyInboundMessage(
 		const SecretApi::MTPDecryptedMessageMedia *media,
 		uint64 groupedId,
 		uint64 replyToRandomId) {
-	const auto empty = media
-		&& (media->type()
-			== SecretApi::mtpc_decryptedMessageMediaEmpty);
-	if (!media || empty) {
+	using SecretApi::mtpc_decryptedMessageMediaEmpty;
+	using SecretApi::mtpc_decryptedMessageMediaWebPage;
+	const auto textOnly = media
+		&& ((media->type() == mtpc_decryptedMessageMediaEmpty)
+			|| (media->type()
+				== mtpc_decryptedMessageMediaWebPage));
+	if (!media || textOnly) {
 		applyInboundText(
 			message,
 			randomId,
