@@ -144,6 +144,7 @@ struct HistoryRecord {
 	EnvelopeFile file;
 	uint64 groupedId = 0;
 	uint64 replyToRandomId = 0;
+	QString viaBotName;
 };
 
 [[nodiscard]] QByteArray SerializeState(const ChatState &state);
