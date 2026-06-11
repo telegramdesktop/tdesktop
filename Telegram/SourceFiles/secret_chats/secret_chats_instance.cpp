@@ -19,6 +19,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_secret_chat.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
+#include "history/history.h"
+#include "history/history_item.h"
 #include "main/main_session.h"
 #include "mtproto/mtproto_dh_utils.h"
 #include "secret_chats/secret_chats_chat.h"
@@ -213,6 +215,15 @@ void Instance::setTTL(not_null<SecretChatData*> peer, int32 ttl) {
 void Instance::openTimedMedia(not_null<SecretChatData*> peer, MsgId msgId) {
 	if (const auto chat = chatByRawId(peer->rawId())) {
 		chat->openTimedMedia(msgId);
+	}
+}
+
+void OpenTimedMedia(not_null<HistoryItem*> item) {
+	const auto history = item->history();
+	if (const auto secret = history->peer->asSecretChat()) {
+		history->session().secretChats().openTimedMedia(
+			secret,
+			item->id);
 	}
 }
 

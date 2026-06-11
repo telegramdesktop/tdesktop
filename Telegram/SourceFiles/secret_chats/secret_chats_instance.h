@@ -32,6 +32,8 @@ namespace SecretChats {
 class Chat;
 struct ChatState;
 
+void OpenTimedMedia(not_null<HistoryItem*> item);
+
 struct DhConfig {
 	int32 version = 0;
 	int32 g = 0;

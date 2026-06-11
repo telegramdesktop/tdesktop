@@ -45,6 +45,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_poll.h" // PollData::publicVotes.
 #include "data/data_saved_messages.h"
 #include "data/data_saved_sublist.h"
+#include "data/data_secret_chat.h"
 #include "data/data_session.h"
 #include "data/data_stories.h"
 #include "data/data_todo_list.h"
@@ -75,6 +76,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "payments/payments_checkout_process.h" // CheckoutProcess::Start.
 #include "payments/payments_non_panel_process.h" // ProcessNonPanelPaymentFormFactory.
 #include "platform/platform_notifications_manager.h"
+#include "secret_chats/secret_chats_chat.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "settings/settings_credits_graphics.h" // ShowRefundInfoBox.
 #include "spellcheck/spellcheck_highlight_syntax.h"
 #include "storage/file_upload.h"
@@ -3584,7 +3587,17 @@ bool HistoryItem::forbidsSaving() const {
 	} else if (const auto invoice = _media ? _media->invoice() : nullptr) {
 		return HasExtendedMedia(*invoice);
 	}
-	return false;
+	return isSecretCoveredMedia();
+}
+
+bool HistoryItem::isSecretCoveredMedia() const {
+	const auto secret = _history->peer->asSecretChat();
+	if (!secret || !_media) {
+		return false;
+	}
+	const auto chat = _history->session().secretChats().chatByRawId(
+		secret->rawId());
+	return chat && chat->mediaCovered(id);
 }
 
 bool HistoryItem::allowsMediaDownloadControls() const {
