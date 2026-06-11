@@ -5228,6 +5228,10 @@ void ApiWrap::sendMessage(
 			_session->user()).flags;
 		TextUtilities::PrepareForSending(left, prepareFlags);
 
+		auto replyTo
+			= (message.action.replyTo.messageId.peer == peer->id)
+			? message.action.replyTo.messageId.msg
+			: MsgId();
 		static constexpr auto kSecretLengthLimit = 4096;
 		auto sending = tr::marked();
 		while (TextUtilities::CutPart(
@@ -5238,7 +5242,8 @@ void ApiWrap::sendMessage(
 			if (!sending.empty()) {
 				_session->secretChats().sendText(
 					secret,
-					sending);
+					sending,
+					base::take(replyTo));
 			}
 		}
 		return;

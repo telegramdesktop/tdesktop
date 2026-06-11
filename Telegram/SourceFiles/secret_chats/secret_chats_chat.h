@@ -66,7 +66,7 @@ public:
 	void apply(const MTPEncryptedChat &chat);
 	void discard(bool deleteHistory);
 
-	void sendText(const TextWithEntities &text);
+	void sendText(const TextWithEntities &text, MsgId replyTo);
 	[[nodiscard]] FullMsgId sendFile(
 		uint64 fileId,
 		const FileSecret &secret,
@@ -74,12 +74,14 @@ public:
 		const TextWithEntities &caption,
 		const MTPMessageMedia &previewMedia,
 		DocumentData *previewDocument,
-		uint64 groupedId);
+		uint64 groupedId,
+		MsgId replyTo);
 	void sendUploadedFile(int64 msgId, const Api::RemoteFileInfo &info);
 	void failUploadedFile(int64 msgId);
 	void sendSticker(
 		not_null<DocumentData*> document,
-		const SecretApi::MTPDecryptedMessageMedia &media);
+		const SecretApi::MTPDecryptedMessageMedia &media,
+		MsgId replyTo);
 	void deleteMessages(const std::vector<int64> &msgIds);
 	void flushHistory(bool revoke);
 	void setTTL(int32 ttl);
@@ -203,18 +205,21 @@ private:
 		int32 ttl,
 		const QString &text,
 		const SecretApi::MTPDecryptedMessageMedia *media,
-		uint64 groupedId);
+		uint64 groupedId,
+		uint64 replyToRandomId);
 	void applyInboundText(
 		const PendingInbound &message,
 		uint64 randomId,
 		int32 ttl,
-		const QString &text);
+		const QString &text,
+		uint64 replyToRandomId);
 	void applyInboundMedia(
 		const PendingInbound &message,
 		uint64 randomId,
 		int32 ttl,
 		const SecretApi::MTPDecryptedMessageMedia &media,
-		uint64 groupedId);
+		uint64 groupedId,
+		uint64 replyToRandomId);
 	void applyInboundAction(
 		const PendingInbound &message,
 		uint64 randomId,
@@ -224,6 +229,9 @@ private:
 	void clearMaterializedHistory();
 	[[nodiscard]] HistoryItem *itemByRandomId(uint64 randomId) const;
 	void rememberItem(uint64 randomId, int64 msgId);
+	[[nodiscard]] uint64 replyRandomIdFor(MsgId replyTo) const;
+	[[nodiscard]] FullReplyTo recordReplyTo(
+		const HistoryRecord &record) const;
 
 	void addTextMessage(
 		int64 msgId,
@@ -232,7 +240,8 @@ private:
 		bool unread,
 		int32 ttl,
 		TimeId date,
-		const QString &text);
+		const QString &text,
+		uint64 replyToRandomId);
 	void addMediaMessage(
 		int64 msgId,
 		uint64 randomId,
@@ -242,7 +251,8 @@ private:
 		TimeId date,
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		const EnvelopeFile &file,
-		uint64 groupedId);
+		uint64 groupedId,
+		uint64 replyToRandomId);
 	HistoryItem *materializeMediaItem(const HistoryRecord &record);
 	void applyTTL(bool out, int32 ttl, TimeId date);
 	void addTtlChangeMessage(

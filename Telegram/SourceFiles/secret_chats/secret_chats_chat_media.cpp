@@ -33,13 +33,15 @@ FullMsgId Chat::sendFile(
 		const TextWithEntities &caption,
 		const MTPMessageMedia &previewMedia,
 		DocumentData *previewDocument,
-		uint64 groupedId) {
+		uint64 groupedId,
+		MsgId replyTo) {
 	Expects(_state.state == State::Ready);
 	Expects(secret.valid());
 
 	const auto randomId = allocateRandomId();
 	const auto msgId = ++_state.lastMsgId;
 	const auto date = base::unixtime::now();
+	const auto replyToRandomId = replyRandomIdFor(replyTo);
 	rememberItem(randomId, msgId);
 	_history.push_back({
 		.msgId = msgId,
@@ -49,12 +51,19 @@ FullMsgId Chat::sendFile(
 		.date = date,
 		.mediaTl = SerializeMedia(media),
 		.groupedId = groupedId,
+		.replyToRandomId = replyToRandomId,
 	});
 	persistHistory();
+	const auto itemReplyTo = recordReplyTo(_history.back());
 	auto fields = HistoryItemCommonFields{
 		.id = MsgId(msgId),
-		.flags = NewMessageFlags(_peer) | MessageFlag::HasFromId,
+		.flags = NewMessageFlags(_peer)
+			| MessageFlag::HasFromId
+			| (itemReplyTo
+				? MessageFlag::HasReplyInfo
+				: MessageFlag()),
 		.from = session().userPeerId(),
+		.replyTo = itemReplyTo,
 		.date = date,
 		.groupedId = groupedId,
 	};
@@ -78,6 +87,7 @@ FullMsgId Chat::sendFile(
 		.fingerprint = FileFingerprint(secret),
 		.mediaTl = SerializeMedia(media),
 		.groupedId = groupedId,
+		.replyToRandomId = replyToRandomId,
 	};
 	return { _peer->id, MsgId(msgId) };
 }
@@ -127,14 +137,17 @@ void Chat::enqueueUploadedFile(
 	using Flag = SecretApi::MTPDdecryptedMessage::Flag;
 	const auto message = SecretApi::MTP_decryptedMessage(
 		MTP_flags(Flag::f_media
-			| (pending.groupedId ? Flag::f_grouped_id : Flag(0))),
+			| (pending.groupedId ? Flag::f_grouped_id : Flag(0))
+			| (pending.replyToRandomId
+				? Flag::f_reply_to_random_id
+				: Flag(0))),
 		MTP_long(pending.randomId),
 		MTP_int(_state.ttl),
 		MTP_string(),
 		*media,
 		MTPVector<SecretApi::MTPMessageEntity>(),
 		MTPstring(),
-		MTPlong(),
+		MTP_long(pending.replyToRandomId),
 		MTP_long(pending.groupedId));
 	const auto seq = _state.outSeqNo;
 	auto wrapper = BuildWrapper(_state, xIn(), message);
@@ -221,7 +234,8 @@ void Chat::applyInboundMedia(
 		uint64 randomId,
 		int32 ttl,
 		const SecretApi::MTPDecryptedMessageMedia &media,
-		uint64 groupedId) {
+		uint64 groupedId,
+		uint64 replyToRandomId) {
 	if (!_seenRandomIds.emplace(randomId).second) {
 		LOG(("SecretChats Info: duplicate random_id in chat %1."
 			).arg(_state.rawId));
@@ -237,7 +251,8 @@ void Chat::applyInboundMedia(
 		message.date,
 		media,
 		message.file,
-		groupedId);
+		groupedId,
+		replyToRandomId);
 }
 
 void Chat::addMediaMessage(
@@ -249,7 +264,8 @@ void Chat::addMediaMessage(
 		TimeId date,
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		const EnvelopeFile &file,
-		uint64 groupedId) {
+		uint64 groupedId,
+		uint64 replyToRandomId) {
 	rememberItem(randomId, msgId);
 	_history.push_back({
 		.msgId = msgId,
@@ -261,6 +277,7 @@ void Chat::addMediaMessage(
 		.mediaTl = SerializeMedia(media),
 		.file = file,
 		.groupedId = groupedId,
+		.replyToRandomId = replyToRandomId,
 	});
 	persistHistory();
 	materializeMediaItem(_history.back());
@@ -283,15 +300,20 @@ HistoryItem *Chat::materializeMediaItem(const HistoryRecord &record) {
 				record.msgId
 			).arg(_state.rawId));
 	}
+	const auto replyTo = recordReplyTo(record);
 	auto fields = HistoryItemCommonFields{
 		.id = MsgId(record.msgId),
 		.flags = MessageFlag::HasFromId
+			| (replyTo
+				? MessageFlag::HasReplyInfo
+				: MessageFlag())
 			| (record.out
 				? MessageFlags(MessageFlag::Outgoing)
 				: MessageFlags(record.unread
 					? MessageFlag::ClientSideUnread
 					: MessageFlag())),
 		.from = record.out ? session().userPeerId() : user()->id,
+		.replyTo = replyTo,
 		.date = record.date,
 		.groupedId = record.groupedId,
 	};

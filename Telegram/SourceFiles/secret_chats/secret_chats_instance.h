@@ -58,21 +58,25 @@ public:
 
 	void sendText(
 		not_null<SecretChatData*> peer,
-		const TextWithEntities &text);
+		const TextWithEntities &text,
+		MsgId replyTo);
 	void sendFile(
 		not_null<SecretChatData*> peer,
 		std::shared_ptr<FilePrepareResult> file,
 		DocumentData *previewDocument = nullptr);
 	void sendSticker(
 		not_null<SecretChatData*> peer,
-		const MTPDocument &document);
+		const MTPDocument &document,
+		MsgId replyTo);
 	void sendSticker(
 		not_null<SecretChatData*> peer,
-		not_null<DocumentData*> document);
+		not_null<DocumentData*> document,
+		MsgId replyTo);
 	void sendExistingDocument(
 		not_null<SecretChatData*> peer,
 		not_null<DocumentData*> document,
-		TextWithTags caption);
+		TextWithTags caption,
+		MsgId replyTo);
 	void sendUploadedFile(
 		FullMsgId localId,
 		const Api::RemoteFileInfo &info);

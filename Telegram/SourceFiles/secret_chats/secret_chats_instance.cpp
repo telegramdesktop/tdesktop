@@ -49,6 +49,7 @@ struct Instance::ExistingDocumentSend {
 	not_null<DocumentData*> document;
 	std::shared_ptr<Data::DocumentMedia> media;
 	TextWithTags caption;
+	MsgId replyTo;
 	QString tempPath;
 };
 
@@ -206,14 +207,15 @@ void Instance::setTTL(not_null<SecretChatData*> peer, int32 ttl) {
 
 void Instance::sendText(
 		not_null<SecretChatData*> peer,
-		const TextWithEntities &text) {
+		const TextWithEntities &text,
+		MsgId replyTo) {
 	const auto chat = chatByRawId(peer->rawId());
 	if (!chat || chat->state().state != State::Ready) {
 		LOG(("SecretChats Error: sendText into a not-ready chat %1."
 			).arg(peer->rawId()));
 		return;
 	}
-	chat->sendText(text);
+	chat->sendText(text, replyTo);
 }
 
 void Instance::sendFile(
@@ -293,6 +295,9 @@ void Instance::sendFile(
 
 	const auto album = file->album.lock();
 	const auto groupedId = album ? album->groupId : uint64(0);
+	const auto replyTo = (file->to.replyTo.messageId.peer == peer->id)
+		? file->to.replyTo.messageId.msg
+		: MsgId();
 	const auto itemId = chat->sendFile(
 		file->id,
 		secret,
@@ -300,13 +305,15 @@ void Instance::sendFile(
 		caption,
 		previewMedia,
 		previewDocument,
-		groupedId);
+		groupedId,
+		replyTo);
 	_session->uploader().upload(itemId, file);
 }
 
 void Instance::sendSticker(
 		not_null<SecretChatData*> peer,
-		const MTPDocument &document) {
+		const MTPDocument &document,
+		MsgId replyTo) {
 	const auto chat = chatByRawId(peer->rawId());
 	if (!chat || chat->state().state != State::Ready) {
 		LOG(("SecretChats Error: sendSticker into a not-ready chat "
@@ -320,12 +327,16 @@ void Instance::sendSticker(
 			"%1.").arg(peer->rawId()));
 		return;
 	}
-	chat->sendSticker(_session->data().processDocument(document), *media);
+	chat->sendSticker(
+		_session->data().processDocument(document),
+		*media,
+		replyTo);
 }
 
 void Instance::sendSticker(
 		not_null<SecretChatData*> peer,
-		not_null<DocumentData*> document) {
+		not_null<DocumentData*> document,
+		MsgId replyTo) {
 	const auto chat = chatByRawId(peer->rawId());
 	if (!chat || chat->state().state != State::Ready) {
 		LOG(("SecretChats Error: sendSticker into a not-ready chat "
@@ -339,17 +350,18 @@ void Instance::sendSticker(
 			"%1.").arg(peer->rawId()));
 		return;
 	}
-	chat->sendSticker(document, *media);
+	chat->sendSticker(document, *media, replyTo);
 }
 
 void Instance::sendExistingDocument(
 		not_null<SecretChatData*> peer,
 		not_null<DocumentData*> document,
-		TextWithTags caption) {
+		TextWithTags caption,
+		MsgId replyTo) {
 	if (const auto sticker
 		= document->sticker(); sticker
 		&& sticker->set) {
-		sendSticker(peer, document);
+		sendSticker(peer, document, replyTo);
 		return;
 	}
 	const auto chat = chatByRawId(peer->rawId());
@@ -367,6 +379,7 @@ void Instance::sendExistingDocument(
 			.document = document,
 			.media = document->createMediaView(),
 			.caption = std::move(caption),
+			.replyTo = replyTo,
 		});
 	if (!_existingDocumentTracking) {
 		_existingDocumentTracking = true;
@@ -418,14 +431,14 @@ bool Instance::tryFinishExistingDocumentSend(ExistingDocumentSend &send) {
 		LOG(("SecretChats Error: could not load document %1 to send."
 			).arg(document->id));
 	} else {
-		sendFile(
-			send.peer,
-			PrepareExistingDocument(
-				document,
-				plain,
-				std::move(
-				send.caption)),
-			document);
+		const auto prepared = PrepareExistingDocument(
+			document,
+			plain,
+			std::move(send.caption));
+		prepared->to.replyTo.messageId = FullMsgId(
+			send.peer->id,
+			send.replyTo);
+		sendFile(send.peer, prepared, document);
 	}
 	if (!send.tempPath.isEmpty()) {
 		QFile(send.tempPath).remove();

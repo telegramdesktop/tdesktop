@@ -347,11 +347,12 @@ void Chat::sendNotifyLayer() {
 			MTP_int(SecretApi::details::kCurrentLayer)));
 }
 
-void Chat::sendText(const TextWithEntities &text) {
+void Chat::sendText(const TextWithEntities &text, MsgId replyTo) {
 	Expects(_state.state == State::Ready);
 
 	const auto randomId = allocateRandomId();
 	const auto msgId = ++_state.lastMsgId;
+	const auto replyToRandomId = replyRandomIdFor(replyTo);
 	addTextMessage(
 		msgId,
 		randomId,
@@ -359,17 +360,21 @@ void Chat::sendText(const TextWithEntities &text) {
 		false,
 		_state.ttl,
 		base::unixtime::now(),
-		text.text);
+		text.text,
+		replyToRandomId);
 
+	using Flag = SecretApi::MTPDdecryptedMessage::Flag;
 	const auto message = SecretApi::MTP_decryptedMessage(
-		MTP_flags(SecretApi::MTPDdecryptedMessage::Flag(0)),
+		MTP_flags(replyToRandomId
+			? Flag::f_reply_to_random_id
+			: Flag(0)),
 		MTP_long(randomId),
 		MTP_int(_state.ttl),
 		MTP_string(text.text),
 		SecretApi::MTPDecryptedMessageMedia(),
 		MTPVector<SecretApi::MTPMessageEntity>(),
 		MTPstring(),
-		MTPlong(),
+		MTP_long(replyToRandomId),
 		MTPlong());
 	const auto seq = _state.outSeqNo;
 	auto wrapper = BuildWrapper(_state, xIn(), message);
@@ -383,12 +388,14 @@ void Chat::sendText(const TextWithEntities &text) {
 
 void Chat::sendSticker(
 		not_null<DocumentData*> document,
-		const SecretApi::MTPDecryptedMessageMedia &media) {
+		const SecretApi::MTPDecryptedMessageMedia &media,
+		MsgId replyTo) {
 	Expects(_state.state == State::Ready);
 
 	const auto randomId = allocateRandomId();
 	const auto msgId = ++_state.lastMsgId;
 	const auto date = base::unixtime::now();
+	const auto replyToRandomId = replyRandomIdFor(replyTo);
 	rememberItem(randomId, msgId);
 	_history.push_back({
 		.msgId = msgId,
@@ -397,15 +404,20 @@ void Chat::sendSticker(
 		.ttl = _state.ttl,
 		.date = date,
 		.mediaTl = SerializeMedia(media),
+		.replyToRandomId = replyToRandomId,
 	});
 	persistHistory();
+	const auto itemReplyTo = recordReplyTo(_history.back());
 	history()->addNewLocalMessage(
 		{
 			.id = MsgId(msgId),
-			.flags =
-				NewMessageFlags(_peer)
-					| MessageFlag::HasFromId,
+			.flags = NewMessageFlags(_peer)
+				| MessageFlag::HasFromId
+				| (itemReplyTo
+					? MessageFlag::HasReplyInfo
+					: MessageFlag()),
 			.from = session().userPeerId(),
+			.replyTo = itemReplyTo,
 			.date = date,
 		},
 		document,
@@ -413,14 +425,19 @@ void Chat::sendSticker(
 
 	using Flag = SecretApi::MTPDdecryptedMessage::Flag;
 	const auto message = SecretApi::MTP_decryptedMessage(
-		MTP_flags(Flag::f_media),
+		MTP_flags(
+			Flag::f_media
+			| (replyToRandomId
+				? Flag::f_reply_to_random_id
+				: Flag(
+				0))),
 		MTP_long(randomId),
 		MTP_int(_state.ttl),
 		MTP_string(),
 		media,
 		MTPVector<SecretApi::MTPMessageEntity>(),
 		MTPstring(),
-		MTPlong(),
+		MTP_long(replyToRandomId),
 		MTPlong());
 	const auto seq = _state.outSeqNo;
 	auto wrapper = BuildWrapper(_state, xIn(), message);
@@ -1086,7 +1103,8 @@ void Chat::applyInbound(const PendingInbound &message) {
 			data.vttl().v,
 			qs(data.vmessage()),
 			data.vmedia(),
-			data.vgrouped_id().value_or_empty());
+			data.vgrouped_id().value_or_empty(),
+			data.vreply_to_random_id().value_or_empty());
 	}, [&](const SecretApi::MTPDdecryptedMessage46 &data) {
 		applyInboundMessage(
 			message,
@@ -1094,7 +1112,8 @@ void Chat::applyInbound(const PendingInbound &message) {
 			data.vttl().v,
 			qs(data.vmessage()),
 			data.vmedia(),
-			0);
+			0,
+			data.vreply_to_random_id().value_or_empty());
 	}, [&](const SecretApi::MTPDdecryptedMessage23 &data) {
 		applyInboundMessage(
 			message,
@@ -1102,6 +1121,7 @@ void Chat::applyInbound(const PendingInbound &message) {
 			data.vttl().v,
 			qs(data.vmessage()),
 			&data.vmedia(),
+			0,
 			0);
 	}, [&](const SecretApi::MTPDdecryptedMessage8 &data) {
 		applyInboundMessage(
@@ -1110,6 +1130,7 @@ void Chat::applyInbound(const PendingInbound &message) {
 			0,
 			qs(data.vmessage()),
 			&data.vmedia(),
+			0,
 			0);
 	}, [&](const SecretApi::MTPDdecryptedMessageService &data) {
 		applyInboundAction(
@@ -1130,14 +1151,26 @@ void Chat::applyInboundMessage(
 		int32 ttl,
 		const QString &text,
 		const SecretApi::MTPDecryptedMessageMedia *media,
-		uint64 groupedId) {
+		uint64 groupedId,
+		uint64 replyToRandomId) {
 	const auto empty = media
 		&& (media->type()
 			== SecretApi::mtpc_decryptedMessageMediaEmpty);
 	if (!media || empty) {
-		applyInboundText(message, randomId, ttl, text);
+		applyInboundText(
+			message,
+			randomId,
+			ttl,
+			text,
+			replyToRandomId);
 	} else {
-		applyInboundMedia(message, randomId, ttl, *media, groupedId);
+		applyInboundMedia(
+			message,
+			randomId,
+			ttl,
+			*media,
+			groupedId,
+			replyToRandomId);
 	}
 }
 
@@ -1145,7 +1178,8 @@ void Chat::applyInboundText(
 		const PendingInbound &message,
 		uint64 randomId,
 		int32 ttl,
-		const QString &text) {
+		const QString &text,
+		uint64 replyToRandomId) {
 	if (text.isEmpty()) {
 		return;
 	} else if (!_seenRandomIds.emplace(randomId).second) {
@@ -1161,7 +1195,8 @@ void Chat::applyInboundText(
 		true,
 		std::max(ttl, 0),
 		message.date,
-		text);
+		text,
+		replyToRandomId);
 }
 
 void Chat::addTextMessage(
@@ -1171,7 +1206,8 @@ void Chat::addTextMessage(
 		bool unread,
 		int32 ttl,
 		TimeId date,
-		const QString &text) {
+		const QString &text,
+		uint64 replyToRandomId) {
 	rememberItem(randomId, msgId);
 	_history.push_back({
 		.msgId = msgId,
@@ -1181,21 +1217,53 @@ void Chat::addTextMessage(
 		.ttl = ttl,
 		.date = date,
 		.text = text,
+		.replyToRandomId = replyToRandomId,
 	});
 	persistHistory();
+	const auto replyTo = recordReplyTo(_history.back());
 	history()->addNewLocalMessage(
 		{
 			.id = MsgId(msgId),
 			.flags = MessageFlag::HasFromId
+				| (replyTo
+					? MessageFlag::HasReplyInfo
+					: MessageFlag())
 				| (out
 					? NewMessageFlags(_peer)
 					: MessageFlags(
 					MessageFlag::ClientSideUnread)),
 			.from = out ? session().userPeerId() : user()->id,
+			.replyTo = replyTo,
 			.date = date,
 		},
 		TextWithEntities{ text },
 		MTP_messageMediaEmpty());
+}
+
+uint64 Chat::replyRandomIdFor(MsgId replyTo) const {
+	if (!replyTo) {
+		return 0;
+	}
+	const auto i = ranges::find(
+		_history,
+		replyTo.bare,
+		&HistoryRecord::msgId);
+	return (i != end(_history)) ? i->randomId : 0;
+}
+
+FullReplyTo Chat::recordReplyTo(const HistoryRecord &record) const {
+	if (!record.replyToRandomId) {
+		return {};
+	}
+	const auto i = _randomIdToMsgId.find(record.replyToRandomId);
+	if (i == end(_randomIdToMsgId)) {
+		return {};
+	}
+	const auto id = FullMsgId(_peer->id, MsgId(i->second));
+	if (!session().data().message(id)) {
+		return {};
+	}
+	return { .messageId = id };
 }
 
 void Chat::restoreHistory() {
@@ -1228,12 +1296,16 @@ void Chat::restoreHistory() {
 		}
 		_randomIdToMsgId[record.randomId] = record.msgId;
 
+		const auto replyTo = recordReplyTo(record);
 		constexpr auto unreadFlag = MessageFlag::ClientSideUnread;
 		const auto item = record.mediaTl.isEmpty()
 			? history->addNewLocalMessage(
 				{
 					.id = MsgId(record.msgId),
 					.flags = MessageFlag::HasFromId
+						| (replyTo
+						? MessageFlag::HasReplyInfo
+							: MessageFlag())
 						| (record.out
 							? MessageFlags(
 							MessageFlag::Outgoing)
@@ -1244,6 +1316,7 @@ void Chat::restoreHistory() {
 					.from = record.out
 						? session().userPeerId()
 						: user()->id,
+					.replyTo = replyTo,
 					.date = record.date,
 				},
 				TextWithEntities{ record.text },
