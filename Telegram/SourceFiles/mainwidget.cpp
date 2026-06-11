@@ -52,6 +52,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_chat_section.h"
 #include "history/view/history_view_pinned_section.h"
 #include "history/view/history_view_scheduled_section.h"
+#include "history/view/history_view_secret_section.h"
 #include "history/view/history_view_service_message.h"
 #include "history/history_drag_area.h"
 #include "history/history_item_helpers.h" // GetErrorForSending.
@@ -90,12 +91,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_top_bar_wrap.h"
 #include "window/window_undo_toast.h"
 
+#include <QtCore/QCoreApplication>
+#include <QtCore/QMimeData>
+
 #include "styles/style_chat.h"
 #include "styles/style_dialogs.h"
 #include "styles/style_window.h"
-
-#include <QtCore/QCoreApplication>
-#include <QtCore/QMimeData>
 
 namespace {
 
@@ -903,7 +904,9 @@ void MainWidget::searchMessages(
 		return;
 	}
 	auto tags = Data::SearchTagsFromQuery(query);
-	const auto key = (tags.empty() || inChat.sublist())
+	const auto secretChat = inChat.history()
+		&& inChat.history()->peer->isSecretChat();
+	const auto key = (tags.empty() || inChat.sublist() || secretChat)
 		? inChat
 		: session().data().history(session().user());
 	const auto id = windowId();
@@ -916,6 +919,7 @@ void MainWidget::searchMessages(
 		&& (id.type != Window::SeparateType::News)
 		&& (id.type != Window::SeparateType::Archive || key.folder())
 		&& (id.type != Window::SeparateType::Forum || matches)
+		&& !secretChat
 		&& (!ForceComposeSearchOneColumn.value()
 			|| !isOneColumn()
 			|| (inChat.peer()
@@ -941,6 +945,10 @@ void MainWidget::searchMessages(
 					.history = sublist->owningHistory(),
 					.sublist = sublist,
 				}));
+		} else if (secretChat) {
+			controller()->showSection(
+				std::make_shared<HistoryView::SecretMemento>(
+					inChat.history()));
 		}
 		if ((!_mainSection
 			|| !_mainSection->searchInChatEmbedded(query, key, searchFrom))

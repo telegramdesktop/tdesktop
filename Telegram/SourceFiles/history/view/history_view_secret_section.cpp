@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "history/view/controls/history_view_compose_controls.h"
+#include "history/view/controls/history_view_compose_search.h"
 #include "history/view/history_view_list_widget.h"
 #include "history/view/history_view_service_message.h"
 #include "history/view/history_view_top_bar_widget.h"
@@ -163,6 +164,8 @@ SecretWidget::SecretWidget(
 	}, _topBar->lifetime());
 	_topBar->clearSelectionRequest(
 	) | rpl::on_next([=] { clearSelected(); }, _topBar->lifetime());
+	_topBar->searchRequest(
+	) | rpl::on_next([=] { searchRequested(); }, _topBar->lifetime());
 
 	controller->adaptive().value(
 	) | rpl::on_next([=] { updateAdaptiveLayout(); }, lifetime());
@@ -196,6 +199,9 @@ SecretWidget::SecretWidget(
 		to.quoteOffset = 0;
 		replyToMessage(to);
 		_composeControls->focus();
+		if (_composeSearch) {
+			_composeSearch->hideAnimated();
+		}
 	}, _inner->lifetime());
 
 	session().changes().historyUpdates(
@@ -771,6 +777,62 @@ void SecretWidget::setupDragArea() {
 	areas.photo->setDroppedCallback(droppedCallback(true));
 }
 
+void SecretWidget::searchRequested() {
+	if (!_composeSearch) {
+		createComposeSearch(QString());
+	}
+}
+
+void SecretWidget::createComposeSearch(const QString &query) {
+	const auto update = [=] {
+		if (_composeSearch) {
+			_composeControls->hide();
+		} else if (!_deleteChat) {
+			_composeControls->show();
+		}
+		updateControlsGeometry();
+	};
+	_composeSearch = std::make_unique<ComposeSearch>(
+		this,
+		controller(),
+		_history,
+		nullptr,
+		query);
+
+	update();
+	doSetInnerFocus();
+
+	using Activation = ComposeSearch::Activation;
+	_composeSearch->activations(
+	) | rpl::on_next([=](Activation activation) {
+		showAtPosition(activation.item->position());
+	}, _composeSearch->lifetime());
+
+	_composeSearch->destroyRequests(
+	) | rpl::take(1) | rpl::on_next([=] {
+		_composeSearch = nullptr;
+
+		update();
+		doSetInnerFocus();
+	}, _composeSearch->lifetime());
+}
+
+bool SecretWidget::searchInChatEmbedded(
+		QString query,
+		Dialogs::Key chat,
+		PeerData *searchFrom) {
+	const auto history = chat.history();
+	if (!history || history != _history) {
+		return false;
+	} else if (_composeSearch) {
+		_composeSearch->setQuery(query);
+		_composeSearch->setInnerFocus();
+		return true;
+	}
+	createComposeSearch(query);
+	return true;
+}
+
 Dialogs::RowDescriptor SecretWidget::activeChat() const {
 	const auto messageId = _lastShownAt
 		? _lastShownAt
@@ -867,6 +929,24 @@ bool SecretWidget::listScrollTo(int top, bool syntetic) {
 }
 
 void SecretWidget::listCancelRequest() {
+	if (_composeSearch) {
+		const auto hasSelection = [&] {
+			if (!_inner) {
+				return false;
+			}
+			if (!_inner->getSelectedItems().empty()) {
+				return true;
+			}
+			const auto selectedText = _inner->getSelectedText();
+			return !selectedText.rich.text.isEmpty();
+		};
+		if (hasSelection()) {
+			clearSelected();
+		} else {
+			_composeSearch->hideAnimated();
+		}
+		return;
+	}
 	if (_inner
 		&& (!_inner->getSelectedItems().empty()
 			|| !_inner->getSelectedText().rich.text.isEmpty())) {
@@ -936,6 +1016,9 @@ void SecretWidget::listSelectionChanged(SelectedItems &&items) {
 		}
 	}
 	_topBar->showSelected(state);
+	if ((state.count > 0) && _composeSearch) {
+		_composeSearch->hideAnimated();
+	}
 	if (items.empty()) {
 		doSetInnerFocus();
 	}
@@ -1330,7 +1413,11 @@ void SecretWidget::checkActivation() {
 }
 
 void SecretWidget::doSetInnerFocus() {
-	if (!_inner->getSelectedText().rich.text.isEmpty()
+	if (_composeSearch
+		&& _inner->getSelectedText().rich.text.isEmpty()
+		&& _inner->getSelectedItems().empty()) {
+		_composeSearch->setInnerFocus();
+	} else if (!_inner->getSelectedText().rich.text.isEmpty()
 		|| !_inner->getSelectedItems().empty()
 		|| !_composeControls->focus()) {
 		_inner->setFocus();
