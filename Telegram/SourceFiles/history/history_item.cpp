@@ -322,6 +322,7 @@ struct HistoryItem::CreateConfig {
 	ReplyFields reply;
 
 	UserId viaBotId = 0;
+	QString viaBotName;
 	UserId viaBusinessBotId = 0;
 	PeerId guestChatViaFrom = 0;
 	int viewsCount = -1;
@@ -5301,7 +5302,7 @@ void HistoryItem::createComponents(CreateConfig &&config) {
 		|| config.reply.richQuote) {
 		mask |= HistoryMessageReply::Bit();
 	}
-	if (config.viaBotId) {
+	if (config.viaBotId || !config.viaBotName.isEmpty()) {
 		mask |= HistoryMessageVia::Bit();
 	}
 	if (config.guestChatViaFrom) {
@@ -5399,7 +5400,11 @@ void HistoryItem::createComponents(CreateConfig &&config) {
 		reply->updateData(this);
 	}
 	if (const auto via = Get<HistoryMessageVia>()) {
-		via->create(&_history->owner(), config.viaBotId);
+		if (config.viaBotId) {
+			via->create(&_history->owner(), config.viaBotId);
+		} else {
+			via->create(config.viaBotName);
+		}
 	}
 	if (const auto guestChat = Get<HistoryMessageGuestChat>()) {
 		guestChat->create(&_history->owner(), config.guestChatViaFrom);
@@ -5624,6 +5629,7 @@ void HistoryItem::createComponentsHelper(HistoryItemCommonFields &&fields) {
 	const auto &replyTo = fields.replyTo;
 	auto config = CreateConfig();
 	config.viaBotId = fields.viaBotId;
+	config.viaBotName = fields.viaBotName;
 	config.scheduleRepeatPeriod = fields.scheduleRepeatPeriod;
 	if (fields.flags & MessageFlag::HasReplyInfo) {
 		config.reply.messageId = replyTo.messageId.msg;

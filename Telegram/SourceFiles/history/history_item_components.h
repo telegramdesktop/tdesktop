@@ -87,9 +87,11 @@ enum class SuggestionActions : uchar {
 
 struct HistoryMessageVia : RuntimeComponent<HistoryMessageVia, HistoryItem> {
 	void create(not_null<Data::Session*> owner, UserId userId);
+	void create(const QString &botUsername);
 	void resize(int32 availw) const;
 
 	UserData *bot = nullptr;
+	QString username;
 	mutable QString text;
 	mutable int width = 0;
 	mutable int maxWidth = 0;
