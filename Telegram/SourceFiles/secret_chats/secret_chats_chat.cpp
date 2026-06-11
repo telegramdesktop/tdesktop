@@ -128,7 +128,14 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 	session().changes().peerUpdates(
 		user,
 		Data::PeerUpdate::Flag::Name
-	) | rpl::on_next([=] { refreshTtlChangeMessages(); }, _lifetime);
+	) | rpl::on_next([=] {
+		notifyNameChanged();
+		refreshTtlChangeMessages();
+	}, _lifetime);
+}
+
+void Chat::notifyNameChanged() {
+	session().changes().peerUpdated(_peer, Data::PeerUpdate::Flag::Name);
 }
 
 void Chat::dropRecordOfRemovedItem(int64 msgId) {

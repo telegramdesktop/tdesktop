@@ -58,6 +58,7 @@ public:
 
 	void resume();
 	void showInChatList();
+	void notifyNameChanged();
 	void refreshTtlChangeMessages();
 
 	void sendRequest();
