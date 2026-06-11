@@ -9,5 +9,8 @@ namespace SecretChats::ChatHelpers {
 		ChatState &state,
 		int xIn,
 		const SecretApi::MTPDecryptedMessage &message);
+[[nodiscard]] EntitiesInText RecordEntities(
+		const HistoryRecord &record,
+		const QString &text);
 
 } // namespace SecretChats::ChatHelpers

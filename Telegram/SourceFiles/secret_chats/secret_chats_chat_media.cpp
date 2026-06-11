@@ -26,6 +26,7 @@
 namespace SecretChats {
 
 using ChatHelpers::BuildWrapper;
+using ChatHelpers::RecordEntities;
 
 FullMsgId Chat::sendFile(
 		uint64 fileId,
@@ -43,6 +44,10 @@ FullMsgId Chat::sendFile(
 	const auto msgId = ++_state.lastMsgId;
 	const auto date = base::unixtime::now();
 	const auto replyToRandomId = replyRandomIdFor(replyTo);
+	const auto entities = EntitiesToSecret(
+		caption.entities,
+		entityLayer());
+	const auto entitiesTl = SerializeEntities(entities);
 	rememberItem(randomId, msgId);
 	_history.push_back({
 		.msgId = msgId,
@@ -50,11 +55,16 @@ FullMsgId Chat::sendFile(
 		.out = true,
 		.ttl = _state.ttl,
 		.date = date,
+		.entitiesTl = entitiesTl,
 		.mediaTl = SerializeMedia(media),
 		.groupedId = groupedId,
 		.replyToRandomId = replyToRandomId,
 	});
 	persistHistory();
+	const auto shownCaption = TextWithEntities{
+		caption.text,
+		RecordEntities(_history.back(), caption.text),
+	};
 	const auto itemReplyTo = recordReplyTo(_history.back());
 	auto fields = HistoryItemCommonFields{
 		.id = MsgId(msgId),
@@ -72,13 +82,11 @@ FullMsgId Chat::sendFile(
 		history()->addNewLocalMessage(
 			std::move(fields),
 			previewDocument,
-			caption);
+			shownCaption);
 	} else {
-		history(
-		)->addNewLocalMessage(
-			std::move(
-			fields),
-			caption,
+		history()->addNewLocalMessage(
+			std::move(fields),
+			shownCaption,
 			previewMedia);
 	}
 
@@ -87,6 +95,7 @@ FullMsgId Chat::sendFile(
 		.fileId = fileId,
 		.fingerprint = FileFingerprint(secret),
 		.mediaTl = SerializeMedia(media),
+		.entitiesTl = entitiesTl,
 		.groupedId = groupedId,
 		.replyToRandomId = replyToRandomId,
 	};
@@ -135,9 +144,11 @@ void Chat::enqueueUploadedFile(
 			).arg(_state.rawId));
 	});
 
+	const auto entities = ParseEntities(pending.entitiesTl);
 	using Flag = SecretApi::MTPDdecryptedMessage::Flag;
 	const auto message = SecretApi::MTP_decryptedMessage(
 		MTP_flags(Flag::f_media
+			| (entities.isEmpty() ? Flag(0) : Flag::f_entities)
 			| (pending.groupedId ? Flag::f_grouped_id : Flag(0))
 			| (pending.replyToRandomId
 				? Flag::f_reply_to_random_id
@@ -146,7 +157,7 @@ void Chat::enqueueUploadedFile(
 		MTP_int(_state.ttl),
 		MTP_string(),
 		*media,
-		MTPVector<SecretApi::MTPMessageEntity>(),
+		MTP_vector<SecretApi::MTPMessageEntity>(entities),
 		MTPstring(),
 		MTP_long(pending.replyToRandomId),
 		MTP_long(pending.groupedId));
@@ -243,6 +254,8 @@ void Chat::applyInboundMedia(
 		const PendingInbound &message,
 		uint64 randomId,
 		int32 ttl,
+		const QString &text,
+		const QVector<SecretApi::MTPMessageEntity> &entities,
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		uint64 groupedId,
 		uint64 replyToRandomId) {
@@ -261,6 +274,8 @@ void Chat::applyInboundMedia(
 		message.date,
 		media,
 		message.file,
+		text,
+		entities,
 		groupedId,
 		replyToRandomId);
 }
@@ -274,6 +289,8 @@ void Chat::addMediaMessage(
 		TimeId date,
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		const EnvelopeFile &file,
+		const QString &text,
+		const QVector<SecretApi::MTPMessageEntity> &entities,
 		uint64 groupedId,
 		uint64 replyToRandomId) {
 	rememberItem(randomId, msgId);
@@ -284,6 +301,8 @@ void Chat::addMediaMessage(
 		.unread = unread,
 		.ttl = ttl,
 		.date = date,
+		.text = text,
+		.entitiesTl = SerializeEntities(entities),
 		.mediaTl = SerializeMedia(media),
 		.file = file,
 		.groupedId = groupedId,
@@ -328,9 +347,15 @@ HistoryItem *Chat::materializeMediaItem(const HistoryRecord &record) {
 		.groupedId = record.groupedId,
 	};
 	const auto history = this->history();
-	const auto caption = materialized
-		? TextWithEntities{ materialized->caption }
-		: tr::marked();
+	const auto captionText = !record.text.isEmpty()
+		? record.text
+		: materialized
+		? materialized->caption
+		: QString();
+	const auto caption = TextWithEntities{
+		captionText,
+		RecordEntities(record, captionText),
+	};
 	return !materialized
 		? history->addNewLocalMessage(
 			std::move(fields),

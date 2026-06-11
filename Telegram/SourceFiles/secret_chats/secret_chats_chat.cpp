@@ -28,6 +28,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/mtproto_dh_utils.h"
 #include "secret_chats/secret_chats_chat_helpers.h"
 #include "secret_chats/secret_chats_encryption.h"
+#include "secret_chats/secret_chats_entities.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_media.h"
 #include "secret_scheme.h"
@@ -40,6 +41,7 @@ using NotifyLayerAction = SecretApi::MTPDdecryptedMessageActionNotifyLayer;
 namespace {
 
 using ChatHelpers::BuildWrapper;
+using ChatHelpers::RecordEntities;
 
 
 constexpr auto kWrapperRandomBytes = 15;
@@ -100,6 +102,15 @@ QByteArray BuildWrapper(
 	return QByteArray(
 		reinterpret_cast<const char*>(serialized.constData()),
 		serialized.size() * sizeof(mtpPrime));
+}
+
+EntitiesInText RecordEntities(
+		const HistoryRecord &record,
+		const QString &text) {
+	const auto wire = ParseEntities(record.entitiesTl);
+	return record.out
+		? EntitiesFromSecret(wire)
+		: InboundEntities(text, wire);
 }
 
 } // namespace ChatHelpers
@@ -392,6 +403,7 @@ void Chat::sendText(const TextWithEntities &text, MsgId replyTo) {
 	const auto randomId = allocateRandomId();
 	const auto msgId = ++_state.lastMsgId;
 	const auto replyToRandomId = replyRandomIdFor(replyTo);
+	const auto entities = EntitiesToSecret(text.entities, entityLayer());
 	addTextMessage(
 		msgId,
 		randomId,
@@ -400,18 +412,22 @@ void Chat::sendText(const TextWithEntities &text, MsgId replyTo) {
 		_state.ttl,
 		base::unixtime::now(),
 		text.text,
+		entities,
 		replyToRandomId);
 
 	using Flag = SecretApi::MTPDdecryptedMessage::Flag;
 	const auto message = SecretApi::MTP_decryptedMessage(
-		MTP_flags(replyToRandomId
-			? Flag::f_reply_to_random_id
-			: Flag(0)),
+		MTP_flags(
+			(entities.isEmpty() ? Flag(0) : Flag::f_entities)
+			| (replyToRandomId
+				? Flag::f_reply_to_random_id
+				: Flag(
+				0))),
 		MTP_long(randomId),
 		MTP_int(_state.ttl),
 		MTP_string(text.text),
 		SecretApi::MTPDecryptedMessageMedia(),
-		MTPVector<SecretApi::MTPMessageEntity>(),
+		MTP_vector<SecretApi::MTPMessageEntity>(entities),
 		MTPstring(),
 		MTP_long(replyToRandomId),
 		MTPlong());
@@ -1141,6 +1157,7 @@ void Chat::applyInbound(const PendingInbound &message) {
 			data.vrandom_id().v,
 			data.vttl().v,
 			qs(data.vmessage()),
+			data.ventities().value_or_empty(),
 			data.vmedia(),
 			data.vgrouped_id().value_or_empty(),
 			data.vreply_to_random_id().value_or_empty());
@@ -1150,6 +1167,7 @@ void Chat::applyInbound(const PendingInbound &message) {
 			data.vrandom_id().v,
 			data.vttl().v,
 			qs(data.vmessage()),
+			data.ventities().value_or_empty(),
 			data.vmedia(),
 			0,
 			data.vreply_to_random_id().value_or_empty());
@@ -1159,6 +1177,7 @@ void Chat::applyInbound(const PendingInbound &message) {
 			data.vrandom_id().v,
 			data.vttl().v,
 			qs(data.vmessage()),
+			{},
 			&data.vmedia(),
 			0,
 			0);
@@ -1168,6 +1187,7 @@ void Chat::applyInbound(const PendingInbound &message) {
 			data.vrandom_id().v,
 			0,
 			qs(data.vmessage()),
+			{},
 			&data.vmedia(),
 			0,
 			0);
@@ -1189,6 +1209,7 @@ void Chat::applyInboundMessage(
 		uint64 randomId,
 		int32 ttl,
 		const QString &text,
+		const QVector<SecretApi::MTPMessageEntity> &entities,
 		const SecretApi::MTPDecryptedMessageMedia *media,
 		uint64 groupedId,
 		uint64 replyToRandomId) {
@@ -1201,12 +1222,15 @@ void Chat::applyInboundMessage(
 			randomId,
 			ttl,
 			text,
+			entities,
 			replyToRandomId);
 	} else {
 		applyInboundMedia(
 			message,
 			randomId,
 			ttl,
+			text,
+			entities,
 			*media,
 			groupedId,
 			replyToRandomId);
@@ -1218,6 +1242,7 @@ void Chat::applyInboundText(
 		uint64 randomId,
 		int32 ttl,
 		const QString &text,
+		const QVector<SecretApi::MTPMessageEntity> &entities,
 		uint64 replyToRandomId) {
 	if (text.isEmpty()) {
 		return;
@@ -1235,6 +1260,7 @@ void Chat::applyInboundText(
 		std::max(ttl, 0),
 		message.date,
 		text,
+		entities,
 		replyToRandomId);
 }
 
@@ -1246,6 +1272,7 @@ void Chat::addTextMessage(
 		int32 ttl,
 		TimeId date,
 		const QString &text,
+		const QVector<SecretApi::MTPMessageEntity> &entities,
 		uint64 replyToRandomId) {
 	rememberItem(randomId, msgId);
 	_history.push_back({
@@ -1256,10 +1283,12 @@ void Chat::addTextMessage(
 		.ttl = ttl,
 		.date = date,
 		.text = text,
+		.entitiesTl = SerializeEntities(entities),
 		.replyToRandomId = replyToRandomId,
 	});
 	persistHistory();
-	const auto replyTo = recordReplyTo(_history.back());
+	const auto &record = _history.back();
+	const auto replyTo = recordReplyTo(record);
 	history()->addNewLocalMessage(
 		{
 			.id = MsgId(msgId),
@@ -1275,7 +1304,10 @@ void Chat::addTextMessage(
 			.replyTo = replyTo,
 			.date = date,
 		},
-		TextWithEntities{ text },
+		TextWithEntities{
+			text,
+			RecordEntities(record, text),
+		},
 		MTP_messageMediaEmpty());
 }
 
@@ -1358,7 +1390,10 @@ void Chat::restoreHistory() {
 					.replyTo = replyTo,
 					.date = record.date,
 				},
-				TextWithEntities{ record.text },
+				TextWithEntities{
+					record.text,
+					RecordEntities(record, record.text),
+				},
 				MTP_messageMediaEmpty()).get()
 			: materializeMediaItem(record);
 		if (record.destroyAt > 0) {

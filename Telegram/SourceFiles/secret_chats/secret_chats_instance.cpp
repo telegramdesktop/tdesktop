@@ -30,6 +30,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/localimageloader.h"
 #include "storage/storage_account.h"
 #include "ui/text/text_utilities.h"
+#include "ui/item_text_options.h"
 
 #include <QtCore/QDir>
 
@@ -253,6 +254,11 @@ void Instance::sendFile(
 		file->caption.text,
 		TextUtilities::ConvertTextTagsToEntities(file->caption.tags),
 	};
+	const auto prepareFlags = Ui::ItemTextOptions(
+		_session->data().history(peer),
+		_session->user()).flags;
+	TextUtilities::PrepareForSending(caption, prepareFlags);
+	TextUtilities::Trim(caption);
 	const auto media = BuildOutgoingMedia(*file, secret, caption.text);
 	if (!media) {
 		LOG(("SecretChats Error: could not build media for chat %1."

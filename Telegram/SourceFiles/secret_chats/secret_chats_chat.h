@@ -109,6 +109,9 @@ private:
 	[[nodiscard]] int xIn() const {
 		return _state.out ? 0 : 1;
 	}
+	[[nodiscard]] int32 entityLayer() const {
+		return std::max(_state.hisLayer, 73);
+	}
 	[[nodiscard]] MTPInputEncryptedChat inputChat() const;
 	[[nodiscard]] uint64 allocateRandomId() const;
 
@@ -205,6 +208,7 @@ private:
 		uint64 randomId,
 		int32 ttl,
 		const QString &text,
+		const QVector<SecretApi::MTPMessageEntity> &entities,
 		const SecretApi::MTPDecryptedMessageMedia *media,
 		uint64 groupedId,
 		uint64 replyToRandomId);
@@ -213,11 +217,14 @@ private:
 		uint64 randomId,
 		int32 ttl,
 		const QString &text,
+		const QVector<SecretApi::MTPMessageEntity> &entities,
 		uint64 replyToRandomId);
 	void applyInboundMedia(
 		const PendingInbound &message,
 		uint64 randomId,
 		int32 ttl,
+		const QString &text,
+		const QVector<SecretApi::MTPMessageEntity> &entities,
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		uint64 groupedId,
 		uint64 replyToRandomId);
@@ -242,6 +249,7 @@ private:
 		int32 ttl,
 		TimeId date,
 		const QString &text,
+		const QVector<SecretApi::MTPMessageEntity> &entities,
 		uint64 replyToRandomId);
 	void addMediaMessage(
 		int64 msgId,
@@ -252,6 +260,8 @@ private:
 		TimeId date,
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		const EnvelopeFile &file,
+		const QString &text,
+		const QVector<SecretApi::MTPMessageEntity> &entities,
 		uint64 groupedId,
 		uint64 replyToRandomId);
 	HistoryItem *materializeMediaItem(const HistoryRecord &record);
