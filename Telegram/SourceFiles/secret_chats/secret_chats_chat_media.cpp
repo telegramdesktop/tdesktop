@@ -53,7 +53,7 @@ FullMsgId Chat::sendFile(
 	persistHistory();
 	auto fields = HistoryItemCommonFields{
 		.id = MsgId(msgId),
-		.flags = NewMessageFlags(_peer),
+		.flags = NewMessageFlags(_peer) | MessageFlag::HasFromId,
 		.from = session().userPeerId(),
 		.date = date,
 		.groupedId = groupedId,
@@ -285,11 +285,12 @@ HistoryItem *Chat::materializeMediaItem(const HistoryRecord &record) {
 	}
 	auto fields = HistoryItemCommonFields{
 		.id = MsgId(record.msgId),
-		.flags = record.out
-			? MessageFlags(MessageFlag::Outgoing)
-			: MessageFlags(record.unread
-				? MessageFlag::ClientSideUnread
-				: MessageFlag()),
+		.flags = MessageFlag::HasFromId
+			| (record.out
+				? MessageFlags(MessageFlag::Outgoing)
+				: MessageFlags(record.unread
+					? MessageFlag::ClientSideUnread
+					: MessageFlag())),
 		.from = record.out ? session().userPeerId() : user()->id,
 		.date = record.date,
 		.groupedId = record.groupedId,

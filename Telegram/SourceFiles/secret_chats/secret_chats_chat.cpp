@@ -389,7 +389,9 @@ void Chat::sendSticker(
 	history()->addNewLocalMessage(
 		{
 			.id = MsgId(msgId),
-			.flags = NewMessageFlags(_peer),
+			.flags =
+				NewMessageFlags(_peer)
+					| MessageFlag::HasFromId,
 			.from = session().userPeerId(),
 			.date = date,
 		},
@@ -519,7 +521,8 @@ void Chat::showTtlChangeMessage(
 		history()->makeMessage(
 			{
 				.id = MsgId(msgId),
-				.flags = MessageFlag::Local,
+				.flags = MessageFlag::Local
+					| MessageFlag::HasFromId,
 				.from = out
 					? session().userPeerId()
 					: user()->id,
@@ -1149,9 +1152,11 @@ void Chat::addTextMessage(
 	history()->addNewLocalMessage(
 		{
 			.id = MsgId(msgId),
-			.flags = out
-				? NewMessageFlags(_peer)
-				: MessageFlags(MessageFlag::ClientSideUnread),
+			.flags = MessageFlag::HasFromId
+				| (out
+					? NewMessageFlags(_peer)
+					: MessageFlags(
+					MessageFlag::ClientSideUnread)),
 			.from = out ? session().userPeerId() : user()->id,
 			.date = date,
 		},
@@ -1189,17 +1194,19 @@ void Chat::restoreHistory() {
 		}
 		_randomIdToMsgId[record.randomId] = record.msgId;
 
+		constexpr auto unreadFlag = MessageFlag::ClientSideUnread;
 		const auto item = record.mediaTl.isEmpty()
 			? history->addNewLocalMessage(
 				{
 					.id = MsgId(record.msgId),
-					.flags = record.out
-					? MessageFlags(MessageFlag::Outgoing)
-						: MessageFlags(
-							record.unread
-							? MessageFlag::
-							ClientSideUnread
-							: MessageFlag()),
+					.flags = MessageFlag::HasFromId
+						| (record.out
+							? MessageFlags(
+							MessageFlag::Outgoing)
+							: MessageFlags(
+								record.unread
+								? unreadFlag
+							: MessageFlag())),
 					.from = record.out
 						? session().userPeerId()
 						: user()->id,
