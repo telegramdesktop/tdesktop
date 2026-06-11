@@ -48,7 +48,7 @@ const Full &Defaults() {
 }
 
 Source SourceFromPeer(not_null<PeerData*> peer) {
-	if (peer->isUser()) {
+	if (peer->isUser() || peer->isSecretChat()) {
 		return Source::User;
 	} else if (peer->isChat() || peer->isMegagroup()) {
 		return Source::Group;
