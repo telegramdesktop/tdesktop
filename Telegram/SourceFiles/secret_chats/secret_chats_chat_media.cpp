@@ -210,6 +210,15 @@ void Chat::applySentFile(
 	persist();
 	if (const auto item = outboxItem(*op)) {
 		item->markSent();
+		if (const auto media = item->media()) {
+			if (const auto photo = media->photo()) {
+				photo->uploadingData = nullptr;
+			} else if (const auto document = media->document()) {
+				document->status = FileReady;
+				document->uploadingData = nullptr;
+			}
+			session().data().requestItemRepaint(item);
+		}
 	}
 }
 
