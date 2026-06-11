@@ -3378,6 +3378,7 @@ void Session::checkTTLs() {
 		for (const auto &item : expired) {
 			item->destroy();
 		}
+		sendHistoryChangeNotifications();
 	}
 	scheduleNextTTLs();
 }

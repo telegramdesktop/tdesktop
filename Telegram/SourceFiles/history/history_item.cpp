@@ -4606,9 +4606,13 @@ void HistoryItem::applyTTL(TimeId destroyAt) {
 		return;
 	} else if (base::unixtime::now() >= _ttlDestroyAt) {
 		const auto session = &_history->session();
-		crl::on_main(session, [session, id = fullId()]{
+		crl::on_main(
+			session,
+			[session, id = fullId()]{
 			if (const auto item = session->data().message(id)) {
 				session->data().destroyMessageWithCacheCleanup(item);
+				session->data()
+					.sendHistoryChangeNotifications();
 			}
 		});
 	} else {
