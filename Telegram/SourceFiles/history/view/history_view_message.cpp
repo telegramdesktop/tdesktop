@@ -5922,7 +5922,8 @@ bool Message::hasFromName() const {
 				}
 			}
 			return false;
-		} else if (!peer->isUser() || item->isGuestChatBotMessage()) {
+		} else if (!peer->asOneOnOne()
+			|| item->isGuestChatBotMessage()) {
 			if (const auto media = this->media()) {
 				return !media->hideFromName();
 			}
