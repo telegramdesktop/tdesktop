@@ -138,6 +138,7 @@ struct HistoryRecord {
 	QString text;
 	QByteArray mediaTl;
 	EnvelopeFile file;
+	uint64 groupedId = 0;
 };
 
 [[nodiscard]] QByteArray SerializeState(const ChatState &state);

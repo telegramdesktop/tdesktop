@@ -999,28 +999,32 @@ void Chat::applyInbound(const PendingInbound &message) {
 			data.vrandom_id().v,
 			data.vttl().v,
 			qs(data.vmessage()),
-			data.vmedia());
+			data.vmedia(),
+			data.vgrouped_id().value_or_empty());
 	}, [&](const SecretApi::MTPDdecryptedMessage46 &data) {
 		applyInboundMessage(
 			message,
 			data.vrandom_id().v,
 			data.vttl().v,
 			qs(data.vmessage()),
-			data.vmedia());
+			data.vmedia(),
+			0);
 	}, [&](const SecretApi::MTPDdecryptedMessage23 &data) {
 		applyInboundMessage(
 			message,
 			data.vrandom_id().v,
 			data.vttl().v,
 			qs(data.vmessage()),
-			&data.vmedia());
+			&data.vmedia(),
+			0);
 	}, [&](const SecretApi::MTPDdecryptedMessage8 &data) {
 		applyInboundMessage(
 			message,
 			data.vrandom_id().v,
 			0,
 			qs(data.vmessage()),
-			&data.vmedia());
+			&data.vmedia(),
+			0);
 	}, [&](const SecretApi::MTPDdecryptedMessageService &data) {
 		applyInboundAction(
 			message,
@@ -1039,14 +1043,15 @@ void Chat::applyInboundMessage(
 		uint64 randomId,
 		int32 ttl,
 		const QString &text,
-		const SecretApi::MTPDecryptedMessageMedia *media) {
+		const SecretApi::MTPDecryptedMessageMedia *media,
+		uint64 groupedId) {
 	const auto empty = media
 		&& (media->type()
 			== SecretApi::mtpc_decryptedMessageMediaEmpty);
 	if (!media || empty) {
 		applyInboundText(message, randomId, ttl, text);
 	} else {
-		applyInboundMedia(message, randomId, ttl, *media);
+		applyInboundMedia(message, randomId, ttl, *media, groupedId);
 	}
 }
 

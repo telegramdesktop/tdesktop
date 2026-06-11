@@ -11,6 +11,7 @@ struct PendingUpload {
 	uint64 fileId = 0;
 	int32 fingerprint = 0;
 	QByteArray mediaTl;
+	uint64 groupedId = 0;
 };
 
 } // namespace SecretChats

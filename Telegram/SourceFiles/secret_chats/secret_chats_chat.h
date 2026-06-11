@@ -68,7 +68,8 @@ public:
 		const FileSecret &secret,
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		const TextWithEntities &caption,
-		const MTPMessageMedia &previewMedia);
+		const MTPMessageMedia &previewMedia,
+		uint64 groupedId);
 	void sendUploadedFile(int64 msgId, const Api::RemoteFileInfo &info);
 	void failUploadedFile(int64 msgId);
 	void deleteMessages(const std::vector<int64> &msgIds);
@@ -192,7 +193,8 @@ private:
 		uint64 randomId,
 		int32 ttl,
 		const QString &text,
-		const SecretApi::MTPDecryptedMessageMedia *media);
+		const SecretApi::MTPDecryptedMessageMedia *media,
+		uint64 groupedId);
 	void applyInboundText(
 		const PendingInbound &message,
 		uint64 randomId,
@@ -202,7 +204,8 @@ private:
 		const PendingInbound &message,
 		uint64 randomId,
 		int32 ttl,
-		const SecretApi::MTPDecryptedMessageMedia &media);
+		const SecretApi::MTPDecryptedMessageMedia &media,
+		uint64 groupedId);
 	void applyInboundAction(
 		const PendingInbound &message,
 		uint64 randomId,
@@ -229,7 +232,8 @@ private:
 		int32 ttl,
 		TimeId date,
 		const SecretApi::MTPDecryptedMessageMedia &media,
-		const EnvelopeFile &file);
+		const EnvelopeFile &file,
+		uint64 groupedId);
 	HistoryItem *materializeMediaItem(const HistoryRecord &record);
 	void applyTTL(bool out, int32 ttl, TimeId date);
 	void addTtlChangeMessage(

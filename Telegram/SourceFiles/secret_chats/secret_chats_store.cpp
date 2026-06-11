@@ -16,7 +16,7 @@ namespace SecretChats {
 namespace {
 
 constexpr auto kStateVersion = qint32(5);
-constexpr auto kHistoryVersion = qint32(4);
+constexpr auto kHistoryVersion = qint32(5);
 
 enum class StateFlag : qint32 {
 	Out = (1 << 0),
@@ -453,7 +453,8 @@ QByteArray SerializeHistory(const std::vector<HistoryRecord> &history) {
 				<< quint64(record.file.accessHash)
 				<< qint64(record.file.size)
 				<< qint32(record.file.dcId)
-				<< qint32(record.file.fingerprint);
+				<< qint32(record.file.fingerprint)
+				<< quint64(record.groupedId);
 		}
 	}
 	return result;
@@ -511,6 +512,9 @@ std::vector<HistoryRecord> DeserializeHistory(const QByteArray &serialized) {
 				.dcId = fileDcId,
 				.fingerprint = fileFingerprint,
 			};
+		}
+		if (version >= 5) {
+			stream >> record.groupedId;
 		}
 		if (stream.status() != QDataStream::Ok) {
 			LOG(

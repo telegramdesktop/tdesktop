@@ -256,12 +256,15 @@ void Instance::sendFile(
 		file->content = encrypted;
 	}
 
+	const auto album = file->album.lock();
+	const auto groupedId = album ? album->groupId : uint64(0);
 	const auto itemId = chat->sendFile(
 		file->id,
 		secret,
 		*media,
 		caption,
-		previewMedia);
+		previewMedia,
+		groupedId);
 	_session->uploader().upload(itemId, file);
 }
 

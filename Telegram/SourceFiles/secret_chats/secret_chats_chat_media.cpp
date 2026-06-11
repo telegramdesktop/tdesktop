@@ -31,7 +31,8 @@ FullMsgId Chat::sendFile(
 		const FileSecret &secret,
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		const TextWithEntities &caption,
-		const MTPMessageMedia &previewMedia) {
+		const MTPMessageMedia &previewMedia,
+		uint64 groupedId) {
 	Expects(_state.state == State::Ready);
 	Expects(secret.valid());
 
@@ -46,6 +47,7 @@ FullMsgId Chat::sendFile(
 		.ttl = _state.ttl,
 		.date = date,
 		.mediaTl = SerializeMedia(media),
+		.groupedId = groupedId,
 	});
 	persistHistory();
 	history()->addNewLocalMessage(
@@ -54,6 +56,7 @@ FullMsgId Chat::sendFile(
 			.flags = NewMessageFlags(_peer),
 			.from = session().userPeerId(),
 			.date = date,
+			.groupedId = groupedId,
 		},
 		caption,
 		previewMedia);
@@ -63,6 +66,7 @@ FullMsgId Chat::sendFile(
 		.fileId = fileId,
 		.fingerprint = FileFingerprint(secret),
 		.mediaTl = SerializeMedia(media),
+		.groupedId = groupedId,
 	};
 	return { _peer->id, MsgId(msgId) };
 }
@@ -109,8 +113,10 @@ void Chat::enqueueUploadedFile(
 			).arg(_state.rawId));
 	});
 
+	using Flag = SecretApi::MTPDdecryptedMessage::Flag;
 	const auto message = SecretApi::MTP_decryptedMessage(
-		MTP_flags(SecretApi::MTPDdecryptedMessage::Flag::f_media),
+		MTP_flags(Flag::f_media
+			| (pending.groupedId ? Flag::f_grouped_id : Flag(0))),
 		MTP_long(pending.randomId),
 		MTP_int(_state.ttl),
 		MTP_string(),
@@ -118,7 +124,7 @@ void Chat::enqueueUploadedFile(
 		MTPVector<SecretApi::MTPMessageEntity>(),
 		MTPstring(),
 		MTPlong(),
-		MTPlong());
+		MTP_long(pending.groupedId));
 	const auto seq = _state.outSeqNo;
 	auto wrapper = BuildWrapper(_state, xIn(), message);
 	enqueueAndSend({
@@ -203,7 +209,8 @@ void Chat::applyInboundMedia(
 		const PendingInbound &message,
 		uint64 randomId,
 		int32 ttl,
-		const SecretApi::MTPDecryptedMessageMedia &media) {
+		const SecretApi::MTPDecryptedMessageMedia &media,
+		uint64 groupedId) {
 	if (!_seenRandomIds.emplace(randomId).second) {
 		LOG(("SecretChats Info: duplicate random_id in chat %1."
 			).arg(_state.rawId));
@@ -218,7 +225,8 @@ void Chat::applyInboundMedia(
 		std::max(ttl, 0),
 		message.date,
 		media,
-		message.file);
+		message.file,
+		groupedId);
 }
 
 void Chat::addMediaMessage(
@@ -229,7 +237,8 @@ void Chat::addMediaMessage(
 		int32 ttl,
 		TimeId date,
 		const SecretApi::MTPDecryptedMessageMedia &media,
-		const EnvelopeFile &file) {
+		const EnvelopeFile &file,
+		uint64 groupedId) {
 	rememberItem(randomId, msgId);
 	_history.push_back({
 		.msgId = msgId,
@@ -240,6 +249,7 @@ void Chat::addMediaMessage(
 		.date = date,
 		.mediaTl = SerializeMedia(media),
 		.file = file,
+		.groupedId = groupedId,
 	});
 	persistHistory();
 	materializeMediaItem(_history.back());
@@ -271,6 +281,7 @@ HistoryItem *Chat::materializeMediaItem(const HistoryRecord &record) {
 				: MessageFlag()),
 		.from = record.out ? session().userPeerId() : user()->id,
 		.date = record.date,
+		.groupedId = record.groupedId,
 	};
 	const auto history = this->history();
 	const auto caption = materialized
