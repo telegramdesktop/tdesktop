@@ -184,7 +184,9 @@ std::optional<SearchRequest> PrepareSearchRequest(
 		MsgId messageId,
 		Data::LoadDirection direction) {
 	const auto filter = PrepareSearchFilter(type);
-	if (query.isEmpty() && filter.type() == mtpc_inputMessagesFilterEmpty) {
+	if (peer->isSecretChat()
+		|| (query.isEmpty()
+			&& filter.type() == mtpc_inputMessagesFilterEmpty)) {
 		return std::nullopt;
 	} else if (topicRootId && type == Storage::SharedMediaType::ChatPhoto) {
 		return std::nullopt;

@@ -492,7 +492,8 @@ Data::MessagesSlice ScheduledMessages::list(
 
 void ScheduledMessages::request(not_null<History*> history) {
 	const auto peer = history->peer;
-	if (peer->isBroadcast() && !Data::CanSendAnything(peer)) {
+	if (peer->isSecretChat()
+		|| (peer->isBroadcast() && !Data::CanSendAnything(peer))) {
 		return;
 	}
 	auto &request = _requests[history];

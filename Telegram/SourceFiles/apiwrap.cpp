@@ -1510,7 +1510,7 @@ void ApiWrap::gotUserFull(
 void ApiWrap::requestPeerSettings(not_null<PeerData*> peer) {
 	if (!_requestedPeerSettings.emplace(peer).second) {
 		return;
-	} else if (peer->isMonoforum()) {
+	} else if (peer->isMonoforum() || peer->isSecretChat()) {
 		peer->setBarSettings(PeerBarSettings());
 		_requestedPeerSettings.erase(peer);
 		return;
