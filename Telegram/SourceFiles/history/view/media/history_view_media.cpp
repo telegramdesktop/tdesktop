@@ -537,7 +537,8 @@ ClickHandlerPtr Media::spoilerTagLink(
 
 void Media::createSpoilerLink(not_null<MediaSpoiler*> spoiler) {
 	const auto weak = base::make_weak(this);
-	spoiler->link = std::make_shared<LambdaClickHandler>([weak, spoiler](
+	spoiler->link
+		= std::make_shared<LambdaClickHandler>([weak, spoiler](
 			const ClickContext &context) {
 		const auto button = context.button;
 		const auto media = weak.get();
@@ -546,7 +547,8 @@ void Media::createSpoilerLink(not_null<MediaSpoiler*> spoiler) {
 		}
 		const auto view = media->parent();
 		const auto item = view->data();
-		if (item->isTtlCoveredMedia()) {
+		if (item->isTtlCoveredMedia()
+			|| item->isSecretCoveredMedia()) {
 			if (const auto photo = media->getPhoto()) {
 				view->delegate()->elementOpenPhoto(photo, item->fullId());
 			} else if (const auto document = media->getDocument()) {
