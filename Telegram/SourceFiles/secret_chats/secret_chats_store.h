@@ -139,6 +139,7 @@ struct HistoryRecord {
 	TimeId destroyAt = 0;
 	TimeId date = 0;
 	QString text;
+	QByteArray entitiesTl;
 	QByteArray mediaTl;
 	EnvelopeFile file;
 	uint64 groupedId = 0;
