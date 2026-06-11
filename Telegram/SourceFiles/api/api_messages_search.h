@@ -61,6 +61,7 @@ public:
 private:
 	using TLMessages = MTPmessages_Messages;
 	void searchRequest();
+	void searchLocal();
 	void searchReceived(
 		const TLMessages &result,
 		mtpRequestId requestId,

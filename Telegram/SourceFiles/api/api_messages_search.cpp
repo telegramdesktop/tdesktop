@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_message_reaction_id.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
+#include "history/view/history_view_element.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "main/main_session.h"
@@ -114,6 +115,10 @@ void MessagesSearch::searchMore() {
 }
 
 void MessagesSearch::searchRequest() {
+	if (_history->peer->isSecretChat()) {
+		searchLocal();
+		return;
+	}
 	const auto nextToken = RequestToToken(_request);
 	if (!_offsetId) {
 		const auto it = _cacheOfStartByToken.find(nextToken);
@@ -174,6 +179,41 @@ void MessagesSearch::searchRequest() {
 		_history,
 		Data::Histories::RequestType::History,
 		std::move(callback));
+}
+
+void MessagesSearch::searchLocal() {
+	auto found = FoundMessages{ 0, {}, RequestToToken(_request) };
+	const auto query = _request.query.trimmed();
+	if (!query.isEmpty()) {
+		const auto below = _offsetId;
+		for (const auto &block : ranges::views::reverse(
+			_history->blocks)) {
+			for (const auto &view : ranges::views::reverse(
+				block->messages)) {
+				const auto item = view->data();
+				if (item->isService()) {
+					continue;
+				}
+				const auto &text = item->originalText().text;
+				if (!text.contains(
+					query,
+					Qt::CaseInsensitive)) {
+					continue;
+				}
+				++found.total;
+				if ((!below || item->id < below)
+					&& found.messages.size()
+						< kSearchPerPage) {
+					found.messages.push_back(
+						item->fullId());
+				}
+			}
+		}
+	}
+	_offsetId = found.messages.empty()
+		? MsgId()
+		: found.messages.back().msg;
+	_messagesFounds.fire(std::move(found));
 }
 
 void MessagesSearch::searchReceived(
