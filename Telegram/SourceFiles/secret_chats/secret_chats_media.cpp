@@ -79,18 +79,24 @@ constexpr auto kThumbQuality = 55;
 		const QVector<SecretApi::MTPDocumentAttribute> &list) {
 	auto result = QVector<MTPDocumentAttribute>();
 	result.reserve(list.size());
+	auto sticker = false;
+	auto goodImageSize = false;
 	for (const auto &attribute : list) {
 		attribute.match([&](
 				const SecretApi::
 					MTPDdocumentAttributeImageSize
 					&data) {
-			result.push_back(
-				MTP_documentAttributeImageSize(
+			if (data.vw().v > 0 && data.vh().v > 0) {
+				goodImageSize = true;
+				result.push_back(
+					MTP_documentAttributeImageSize(
 					MTP_int(data.vw().v),
 					MTP_int(data.vh().v)));
+			}
 		}, [&](const SecretApi::MTPDdocumentAttributeAnimated &) {
 			result.push_back(MTP_documentAttributeAnimated());
 		}, [&](const SecretApi::MTPDdocumentAttributeSticker23 &) {
+			sticker = true;
 			result.push_back(
 				MTP_documentAttributeSticker(
 					MTP_flags(0),
@@ -98,6 +104,7 @@ constexpr auto kThumbQuality = 55;
 					MTP_inputStickerSetEmpty(),
 					MTPMaskCoords()));
 		}, [&](const SecretApi::MTPDdocumentAttributeSticker &data) {
+			sticker = true;
 			result.push_back(
 				MTP_documentAttributeSticker(
 					MTP_flags(0),
@@ -147,6 +154,13 @@ constexpr auto kThumbQuality = 55;
 				MTP_documentAttributeFilename(
 					MTP_string(qs(data.vfile_name()))));
 		});
+	}
+	if (sticker && !goodImageSize) {
+		constexpr auto kDefaultStickerSide = 512;
+		result.push_back(
+			MTP_documentAttributeImageSize(
+				MTP_int(kDefaultStickerSide),
+				MTP_int(kDefaultStickerSide)));
 	}
 	return result;
 }
