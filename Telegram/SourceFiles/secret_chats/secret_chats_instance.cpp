@@ -289,18 +289,26 @@ void Instance::sendFile(
 		&& !file->photoThumbs.empty()) {
 		_session->data().processPhoto(file->photo, file->photoThumbs);
 	}
+	const auto ttl = file->to.options.ttlSeconds
+		? int32(file->to.options.ttlSeconds)
+		: chat->state().ttl;
+	const auto covered = CoveredMedia(*media, ttl);
 	const auto previewMedia = MTPMessageMedia([&] {
 		if (file->type == SendMediaType::Photo) {
 			using Flag = MTPDmessageMediaPhoto::Flag;
 			return MTP_messageMediaPhoto(
-				MTP_flags(Flag::f_photo),
+				MTP_flags(Flag::f_photo
+					| (covered
+						? Flag::f_spoiler
+						: Flag())),
 				file->photo,
 				MTPint(),
 				MTPDocument());
 		}
 		using Flag = MTPDmessageMediaDocument::Flag;
 		return MTP_messageMediaDocument(
-			MTP_flags(Flag::f_document),
+			MTP_flags(Flag::f_document
+				| (covered ? Flag::f_spoiler : Flag())),
 			file->document,
 			MTPVector<MTPDocument>(),
 			MTPPhoto(),
