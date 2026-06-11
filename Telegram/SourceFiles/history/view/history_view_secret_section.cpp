@@ -1,0 +1,638 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#include "history/view/history_view_secret_section.h"
+
+#include "data/data_changes.h"
+#include "data/data_message_reactions.h"
+#include "data/data_peer.h"
+#include "data/data_send_action.h"
+#include "data/data_session.h"
+#include "history/view/history_view_list_widget.h"
+#include "history/view/history_view_top_bar_widget.h"
+#include "history/history.h"
+#include "history/history_item.h"
+#include "lang/lang_keys.h"
+#include "main/main_session.h"
+#include "ui/chat/chat_theme.h"
+#include "ui/widgets/elastic_scroll.h"
+#include "ui/widgets/shadow.h"
+#include "ui/ui_utility.h"
+#include "window/window_adaptive.h"
+#include "window/window_session_controller.h"
+
+#include "styles/style_chat.h"
+#include "styles/style_chat_helpers.h"
+#include "styles/style_window.h"
+
+namespace HistoryView {
+namespace {
+
+[[nodiscard]] Data::MessagesSlice BuildLocalSlice(
+		not_null<History*> history,
+		Data::MessagePosition aroundId,
+		int limitBefore,
+		int limitAfter) {
+	auto ids = std::vector<FullMsgId>();
+	for (const auto &block : history->blocks) {
+		for (const auto &view : block->messages) {
+			ids.push_back(view->data()->fullId());
+		}
+	}
+	const auto count = int(ids.size());
+	const auto resolveAroundIndex = [&] {
+		if (!count) {
+			return 0;
+		} else if (aroundId == Data::MinMessagePosition) {
+			return 0;
+		} else if (aroundId == Data::MaxMessagePosition
+			|| aroundId == Data::UnreadMessagePosition) {
+			return count - 1;
+		}
+		const auto msg = aroundId.fullId.msg;
+		const auto first = ranges::lower_bound(
+			ids,
+			msg,
+			ranges::less(),
+			&FullMsgId::msg);
+		return std::clamp(int(first - begin(ids)), 0, count - 1);
+	};
+	const auto aroundIndex = resolveAroundIndex();
+	const auto from = std::max(aroundIndex - limitBefore, 0);
+	const auto till = std::min(aroundIndex + limitAfter + 1, count);
+
+	auto result = Data::MessagesSlice();
+	result.fullCount = count;
+	result.skippedBefore = from;
+	result.skippedAfter = count - till;
+	result.ids.assign(begin(ids) + from, begin(ids) + till);
+	if (count) {
+		result.nearestToAround = ids[aroundIndex];
+	}
+	return result;
+}
+
+} // namespace
+
+SecretWidget::SecretWidget(
+	QWidget *parent,
+	not_null<Window::SessionController*> controller,
+	not_null<History*> history)
+: Window::SectionWidget(parent, controller, history->peer)
+, WindowListDelegate(controller)
+, _history(history)
+, _peer(history->peer)
+, _topBar(this, controller)
+, _topBarShadow(this)
+, _scroll(std::make_unique<Ui::ElasticScroll>(
+	this,
+	controller->chatStyle()->value(lifetime(), st::historyScroll)))
+, _cornerButtons(
+	_scroll.get(),
+	controller->chatStyle(),
+	static_cast<HistoryView::CornerButtonsDelegate*>(this)) {
+	controller->chatStyle()->paletteChanged(
+	) | rpl::on_next([=] { _scroll->updateBars(); }, _scroll->lifetime());
+
+	Window::ChatThemeValueFromPeer(
+		controller,
+		_peer
+	) | rpl::on_next([=](std::shared_ptr<Ui::ChatTheme> &&theme) {
+		_theme = std::move(theme);
+		controller->setChatStyleTheme(_theme);
+	}, lifetime());
+
+	refreshTopBarActiveChat();
+
+	_topBar->move(0, 0);
+	_topBar->resizeToWidth(width());
+	_topBar->show();
+
+	_topBar->deleteSelectionRequest(
+	) | rpl::on_next([=] {
+		confirmDeleteSelected();
+	}, _topBar->lifetime());
+	_topBar->clearSelectionRequest(
+	) | rpl::on_next([=] { clearSelected(); }, _topBar->lifetime());
+
+	controller->adaptive().value(
+	) | rpl::on_next([=] { updateAdaptiveLayout(); }, lifetime());
+
+	_inner = _scroll->setOwnedWidget(
+		object_ptr<ListWidget>(
+			this,
+			&controller->session(),
+			static_cast<ListDelegate*>(this)));
+	_scroll->move(0, _topBar->height());
+	_scroll->show();
+	_scroll->scrolls(
+	) | rpl::on_next([=] { onScroll(); }, lifetime());
+
+	_inner->showMessageRequested(
+	) | rpl::on_next([=](auto fullId) {
+		if (const auto item = session().data().message(fullId)) {
+			showAtPosition(item->position());
+		}
+	}, _inner->lifetime());
+
+	session().changes().historyUpdates(
+		_history,
+		Data::HistoryUpdate::Flag::OutboxRead
+	) | rpl::on_next([=] { _inner->update(); }, lifetime());
+
+	updateControlsGeometry();
+	orderWidgets();
+}
+
+SecretWidget::~SecretWidget() = default;
+
+Dialogs::RowDescriptor SecretWidget::activeChat() const {
+	const auto messageId = _lastShownAt
+		? _lastShownAt
+		: FullMsgId(_peer->id, ShowAtUnreadMsgId);
+	return { _history, messageId };
+}
+
+QPixmap SecretWidget::grabForShowAnimation(
+		const Window::SectionSlideParams &params) {
+	_topBar->updateControlsVisibility();
+	if (params.withTopBarShadow) {
+		_topBarShadow->hide();
+	}
+	auto result = Ui::GrabWidget(this);
+	if (params.withTopBarShadow) {
+		_topBarShadow->show();
+	}
+	return result;
+}
+
+bool SecretWidget::showInternal(
+		not_null<Window::SectionMemento*> memento,
+		const Window::SectionShow &params) {
+	if (const auto own = dynamic_cast<SecretMemento*>(memento.get())) {
+		if (own->history() == _history) {
+			restoreState(own);
+			return true;
+		}
+	}
+	return false;
+}
+
+bool SecretWidget::sameTypeAs(not_null<Window::SectionMemento*> memento) {
+	return dynamic_cast<SecretMemento*>(memento.get()) != nullptr;
+}
+
+std::shared_ptr<Window::SectionMemento> SecretWidget::createMemento() {
+	auto result = std::make_shared<SecretMemento>(_history);
+	saveState(result.get());
+	return result;
+}
+
+bool SecretWidget::showMessage(
+		PeerId peerId,
+		const Window::SectionShow &params,
+		MsgId messageId) {
+	if (peerId != _peer->id) {
+		return false;
+	}
+	const auto item = session().data().message(_peer->id, messageId);
+	if (!item) {
+		return false;
+	}
+	showAtPosition(item->position());
+	return true;
+}
+
+void SecretWidget::setInternalState(
+		const QRect &geometry,
+		not_null<SecretMemento*> memento) {
+	setGeometry(geometry);
+	Ui::SendPendingMoveResizeEvents(this);
+	restoreState(memento);
+}
+
+bool SecretWidget::floatPlayerHandleWheelEvent(QEvent *e) {
+	return _scroll->viewportEvent(e);
+}
+
+QRect SecretWidget::floatPlayerAvailableRect() {
+	return mapToGlobal(_scroll->geometry());
+}
+
+Context SecretWidget::listContext() {
+	return Context::History;
+}
+
+bool SecretWidget::listScrollTo(int top, bool syntetic) {
+	top = std::clamp(top, 0, _scroll->scrollTopMax());
+	const auto scrolled = (_scroll->scrollTop() != top);
+	_synteticScrollEvent = syntetic;
+	if (scrolled) {
+		_scroll->scrollToY(top);
+	} else if (syntetic) {
+		updateInnerVisibleArea();
+	}
+	_synteticScrollEvent = false;
+	return scrolled;
+}
+
+void SecretWidget::listCancelRequest() {
+	if (_inner
+		&& (!_inner->getSelectedItems().empty()
+			|| !_inner->getSelectedText().rich.text.isEmpty())) {
+		clearSelected();
+		return;
+	}
+	controller()->showBackFromStack();
+}
+
+void SecretWidget::listDeleteRequest() {
+	confirmDeleteSelected();
+}
+
+void SecretWidget::listTryProcessKeyInput(not_null<QKeyEvent*> e) {
+}
+
+rpl::producer<Data::MessagesSlice> SecretWidget::listSource(
+		Data::MessagePosition aroundId,
+		int limitBefore,
+		int limitAfter) {
+	const auto history = _history;
+	auto refreshes = rpl::merge(
+		session().data().newItemAdded() | rpl::filter([=](
+				not_null<HistoryItem*> item) {
+			return (item->history() == history);
+		}) | rpl::to_empty,
+		session().data().itemRemoved() | rpl::filter([=](
+				not_null<const HistoryItem*> item) {
+			return (item->history() == history);
+		}) | rpl::to_empty);
+	return rpl::single(rpl::empty) | rpl::then(
+		std::move(refreshes)
+	) | rpl::map(
+		[=] {
+		return BuildLocalSlice(
+			history,
+			aroundId,
+			limitBefore,
+			limitAfter);
+	});
+}
+
+bool SecretWidget::listAllowsMultiSelect() {
+	return true;
+}
+
+bool SecretWidget::listIsItemGoodForSelection(not_null<HistoryItem*> item) {
+	return !item->isService();
+}
+
+bool SecretWidget::listIsLessInOrder(
+		not_null<HistoryItem*> first,
+		not_null<HistoryItem*> second) {
+	return first->id < second->id;
+}
+
+void SecretWidget::listSelectionChanged(SelectedItems &&items) {
+	auto state = HistoryView::TopBarWidget::SelectedState{};
+	state.count = items.size();
+	for (const auto &item : items) {
+		if (item.canDelete) {
+			++state.canDeleteCount;
+		}
+	}
+	_topBar->showSelected(state);
+	if (items.empty()) {
+		doSetInnerFocus();
+	}
+}
+
+void SecretWidget::listMarkReadTill(not_null<HistoryItem*> item) {
+}
+
+void SecretWidget::listMarkContentsRead(
+	const base::flat_set<not_null<HistoryItem*>> &items) {
+}
+
+MessagesBarData SecretWidget::listMessagesBar(
+		const std::vector<not_null<Element*>> &elements,
+		bool markLastAsRead) {
+	return {};
+}
+
+void SecretWidget::listContentRefreshed() {
+}
+
+void SecretWidget::listUpdateDateLink(
+		ClickHandlerPtr &link,
+		not_null<Element*> view) {
+	link = nullptr;
+}
+
+bool SecretWidget::listElementHideReply(not_null<const Element*> view) {
+	return false;
+}
+
+bool SecretWidget::listElementShownUnread(not_null<const Element*> view) {
+	const auto item = view->data();
+	return item->unread(item->history());
+}
+
+bool SecretWidget::listIsGoodForAroundPosition(
+		not_null<const Element*> view) {
+	return !view->data()->isService();
+}
+
+void SecretWidget::listSendBotCommand(
+	const QString &command,
+	const FullMsgId &context) {
+}
+
+void SecretWidget::listSearch(
+	const QString &query,
+	const FullMsgId &context) {
+}
+
+void SecretWidget::listHandleViaClick(not_null<UserData*> bot) {
+}
+
+not_null<Ui::ChatTheme*> SecretWidget::listChatTheme() {
+	return _theme.get();
+}
+
+CopyRestrictionType SecretWidget::listCopyRestrictionType(
+		HistoryItem *item) {
+	return CopyRestrictionType::None;
+}
+
+CopyRestrictionType SecretWidget::listCopyMediaRestrictionType(
+		not_null<HistoryItem*> item) {
+	return CopyRestrictionType::None;
+}
+
+CopyRestrictionType SecretWidget::listSelectRestrictionType() {
+	return CopyRestrictionType::None;
+}
+
+auto SecretWidget::listAllowedReactionsValue()
+-> rpl::producer<Data::AllowedReactions> {
+	return rpl::single(Data::AllowedReactions());
+}
+
+void SecretWidget::listShowPremiumToast(not_null<DocumentData*> document) {
+}
+
+void SecretWidget::listOpenPhoto(
+		not_null<PhotoData*> photo,
+		FullMsgId context) {
+	controller()->openPhoto(photo, { context });
+}
+
+void SecretWidget::listOpenDocument(
+		not_null<DocumentData*> document,
+		FullMsgId context,
+		bool showInMediaView) {
+	controller()->openDocument(document, showInMediaView, { context });
+}
+
+void SecretWidget::listPaintEmpty(
+	QPainter &p,
+	const Ui::ChatPaintContext &context) {
+}
+
+QString SecretWidget::listElementAuthorRank(not_null<const Element*> view) {
+	return QString();
+}
+
+bool SecretWidget::listElementHideTopicButton(
+		not_null<const Element*> view) {
+	return true;
+}
+
+History *SecretWidget::listTranslateHistory() {
+	return nullptr;
+}
+
+void SecretWidget::listAddTranslatedItems(
+	not_null<TranslateTracker*> tracker) {
+}
+
+Ui::ElasticScroll *SecretWidget::listScrollArea() const {
+	return _scroll.get();
+}
+
+void SecretWidget::cornerButtonsShowAtPosition(
+		Data::MessagePosition position) {
+	showAtPosition(position);
+}
+
+Data::Thread *SecretWidget::cornerButtonsThread() {
+	return _history;
+}
+
+FullMsgId SecretWidget::cornerButtonsCurrentId() {
+	return _lastShownAt;
+}
+
+bool SecretWidget::cornerButtonsIgnoreVisibility() {
+	return animatingShow();
+}
+
+std::optional<bool> SecretWidget::cornerButtonsDownShown() {
+	const auto top = _scroll->scrollTop() + st::historyToDownShownAfter;
+	if (top < _scroll->scrollTopMax() || _cornerButtons.replyReturn()) {
+		return true;
+	} else if (_inner->loadedAtBottomKnown()) {
+		return !_inner->loadedAtBottom();
+	}
+	return std::nullopt;
+}
+
+bool SecretWidget::cornerButtonsUnreadMayBeShown() {
+	return true;
+}
+
+bool SecretWidget::cornerButtonsHas(CornerButtonType type) {
+	return (type == CornerButtonType::Down);
+}
+
+void SecretWidget::resizeEvent(QResizeEvent *e) {
+	if (!width() || !height()) {
+		return;
+	}
+	recountChatWidth();
+	updateControlsGeometry();
+}
+
+void SecretWidget::recountChatWidth() {
+	auto layout = (width() < st::adaptiveChatWideWidth)
+		? Window::Adaptive::ChatLayout::Normal
+		: Window::Adaptive::ChatLayout::Wide;
+	controller()->adaptive().setChatLayout(layout);
+}
+
+void SecretWidget::updateControlsGeometry() {
+	const auto contentWidth = width();
+
+	const auto newScrollDelta = _scroll->isHidden()
+		? std::nullopt
+		: _scroll->scrollTop()
+		? base::make_optional(takeTopDelta())
+		: 0;
+	_topBar->resizeToWidth(contentWidth);
+	_topBarShadow->resize(contentWidth, st::lineWidth);
+
+	const auto top = _topBar->height();
+	const auto bottom = height();
+	const auto scrollHeight = bottom - top;
+	const auto scrollSize = QSize(contentWidth, scrollHeight);
+	if (_scroll->size() != scrollSize) {
+		_skipScrollEvent = true;
+		_scroll->resize(scrollSize);
+		_inner->resizeToWidth(scrollSize.width(), _scroll->height());
+		_skipScrollEvent = false;
+	}
+	_scroll->move(0, top);
+	if (!_scroll->isHidden()) {
+		const auto newScrollTop
+			= (newScrollDelta
+			&& _scroll->scrollTop())
+			? (_scroll->scrollTop() + *newScrollDelta)
+			: std::optional<int>();
+		if (newScrollTop) {
+			_scroll->scrollToY(*newScrollTop);
+		}
+		updateInnerVisibleArea();
+	}
+
+	_cornerButtons.updatePositions();
+}
+
+void SecretWidget::paintEvent(QPaintEvent *e) {
+	if (animatingShow()) {
+		SectionWidget::paintEvent(e);
+		return;
+	} else if (controller()->contentOverlapped(this, e)) {
+		return;
+	}
+
+	const auto aboveHeight = _topBar->height();
+	const auto bg = e->rect().intersected(
+		QRect(0, aboveHeight, width(), height() - aboveHeight));
+	SectionWidget::PaintBackground(controller(), _theme.get(), this, bg);
+}
+
+void SecretWidget::onScroll() {
+	if (_skipScrollEvent) {
+		return;
+	}
+	updateInnerVisibleArea();
+}
+
+void SecretWidget::updateInnerVisibleArea() {
+	const auto scrollTop = _scroll->scrollTop();
+	_inner->setVisibleTopBottom(scrollTop, scrollTop + _scroll->height());
+	_cornerButtons.updateJumpDownVisibility();
+	_cornerButtons.updateUnreadThingsVisibility();
+	_lastScrollTop = scrollTop;
+}
+
+void SecretWidget::updateAdaptiveLayout() {
+	_topBarShadow->moveToLeft(
+		controller()->adaptive().isOneColumn() ? 0 : st::lineWidth,
+		_topBar->height());
+}
+
+void SecretWidget::orderWidgets() {
+	_topBar->raise();
+	_topBarShadow->raise();
+}
+
+void SecretWidget::refreshTopBarActiveChat() {
+	using namespace Dialogs;
+
+	const auto state = EntryState{
+		.key = Key{ _history },
+		.section = EntryState::Section::History,
+	};
+	_topBar->setActiveChat(state, _history->sendActionPainter());
+	controller()->setDialogsEntryState(state);
+}
+
+void SecretWidget::confirmDeleteSelected() {
+	ConfirmDeleteSelectedItems(_inner);
+}
+
+void SecretWidget::clearSelected() {
+	_inner->cancelSelection();
+}
+
+void SecretWidget::saveState(not_null<SecretMemento*> memento) {
+	_inner->saveState(memento->list());
+}
+
+void SecretWidget::restoreState(not_null<SecretMemento*> memento) {
+	_inner->restoreState(memento->list());
+}
+
+void SecretWidget::showAtEnd() {
+	showAtPosition(Data::MaxMessagePosition);
+}
+
+void SecretWidget::showAtPosition(
+		Data::MessagePosition position,
+		FullMsgId originItemId) {
+	_lastShownAt = position.fullId;
+	controller()->setActiveChatEntry(activeChat());
+	_inner->showAtPosition(
+		position,
+		{},
+		_cornerButtons.doneJumpFrom(
+			position.fullId,
+			originItemId,
+			false));
+}
+
+void SecretWidget::showAnimatedHook(
+		const Window::SectionSlideParams &params) {
+	_topBar->setAnimatingMode(true);
+	if (params.withTopBarShadow) {
+		_topBarShadow->show();
+	}
+}
+
+void SecretWidget::showFinishedHook() {
+	_topBar->setAnimatingMode(false);
+	_inner->showFinished();
+}
+
+void SecretWidget::checkActivation() {
+	_inner->checkActivation();
+}
+
+void SecretWidget::doSetInnerFocus() {
+	_inner->setFocus();
+}
+
+SecretMemento::SecretMemento(not_null<History*> history)
+: _history(history) {
+}
+
+object_ptr<Window::SectionWidget> SecretMemento::createWidget(
+		QWidget *parent,
+		not_null<Window::SessionController*> controller,
+		Window::Column column,
+		const QRect &geometry) {
+	if (column == Window::Column::Third) {
+		return nullptr;
+	}
+	auto result = object_ptr<SecretWidget>(parent, controller, _history);
+	result->setInternalState(geometry, this);
+	return result;
+}
+
+} // namespace HistoryView
