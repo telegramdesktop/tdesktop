@@ -1583,7 +1583,13 @@ void Chat::materializeHistory() {
 	if (_state.date > 0 && !history->chatListTimeId()) {
 		history->setChatListTimeId(_state.date);
 	}
-	history->updateChatListExistence();
+	if (session().data().chatsListLoaded()) {
+		history->updateChatListExistence();
+	}
+}
+
+void Chat::showInChatList() {
+	session().data().history(_peer->id)->updateChatListExistence();
 }
 
 void Chat::sendTyping(bool typing) {

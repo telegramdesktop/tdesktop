@@ -72,6 +72,24 @@ void Instance::start() {
 			).arg(state->keyFingerprint));
 		emplaceChat(std::move(*state))->resume();
 	}
+
+	auto &data = _session->data();
+	if (!data.chatsListLoaded()) {
+		LOG(("SecretChats Info: deferring %1 chats until dialogs "
+			"load."
+			).arg(_chats.size()));
+		data.chatsListLoadedEvents(
+		) | rpl::filter([](Data::Folder *folder) {
+			return (folder == nullptr);
+		}) | rpl::take(1) | rpl::on_next([=] {
+			LOG(("SecretChats Info: dialogs loaded, "
+				"revealing %1 chats."
+				).arg(_chats.size()));
+			for (const auto &[id, chat] : _chats) {
+				chat->showInChatList();
+			}
+		}, _lifetime);
+	}
 }
 
 void Instance::startChat(

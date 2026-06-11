@@ -56,6 +56,7 @@ public:
 	[[nodiscard]] not_null<UserData*> user() const;
 
 	void resume();
+	void showInChatList();
 
 	void sendRequest();
 	void sendAccept();

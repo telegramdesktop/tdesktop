@@ -134,6 +134,8 @@ private:
 	base::Timer _qtsGapTimer;
 	base::Timer _receivedQueueTimer;
 
+	rpl::lifetime _lifetime;
+
 };
 
 } // namespace SecretChats
