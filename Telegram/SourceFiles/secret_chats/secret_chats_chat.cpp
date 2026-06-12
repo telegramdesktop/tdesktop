@@ -178,7 +178,15 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 	session().changes().historyUpdates(
 		session().data().history(_peer->id),
 		Data::HistoryUpdate::Flag::Folder
-	) | rpl::on_next([=] { captureFolder(); }, _lifetime);
+			| Data::HistoryUpdate::Flag::IsPinned
+	) | rpl::on_next([=](const Data::HistoryUpdate &update) {
+		if (update.flags & Data::HistoryUpdate::Flag::Folder) {
+			captureFolder();
+		}
+		if (update.flags & Data::HistoryUpdate::Flag::IsPinned) {
+			capturePinned();
+		}
+	}, _lifetime);
 }
 
 void Chat::notifyNameChanged() {
@@ -240,6 +248,16 @@ void Chat::captureFolder() {
 		return;
 	}
 	_state.folderId = folderId;
+	persist();
+}
+
+void Chat::capturePinned() {
+	const auto history = session().data().history(_peer->id);
+	const auto pinned = history->isPinnedDialog(FilterId());
+	if (_state.pinned == pinned) {
+		return;
+	}
+	_state.pinned = pinned;
 	persist();
 }
 
@@ -2180,6 +2198,9 @@ void Chat::showInChatList() {
 
 	if (const auto folder = history->folder()) {
 		folder->updateChatListSortPosition();
+	}
+	if (_state.pinned && !history->isPinnedDialog(FilterId())) {
+		session().data().setChatPinned(history, FilterId(), true);
 	}
 }
 

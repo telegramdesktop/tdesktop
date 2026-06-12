@@ -15,7 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace SecretChats {
 namespace {
 
-constexpr auto kStateVersion = qint32(8);
+constexpr auto kStateVersion = qint32(9);
 constexpr auto kHistoryVersion = qint32(9);
 
 enum class StateFlag : qint32 {
@@ -216,6 +216,8 @@ QByteArray SerializeState(const ChatState &state) {
 			<< quint64(sound ? sound->id : 0)
 			<< (sound ? sound->title : QString())
 			<< (sound ? sound->data : QString());
+		stream
+			<< qint32(state.pinned ? 1 : 0);
 	}
 	return result;
 }
@@ -422,6 +424,10 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 			>> notifySoundTitle
 			>> notifySoundData;
 	}
+	auto pinned = qint32(0);
+	if (version >= 9) {
+		stream >> pinned;
+	}
 	if (stream.status() != QDataStream::Ok
 		|| !rawId
 		|| !userId
@@ -443,6 +449,7 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 	result.userAccessHash = userAccessHash;
 	result.userFirstName = userFirstName;
 	result.userLastName = userLastName;
+	result.pinned = (pinned != 0);
 	result.notifyKnown = (notifyFlags & qint32(NotifyFlag::Known)) != 0;
 	if (notifyFlags & qint32(NotifyFlag::HasMuteUntil)) {
 		result.notifyMuteUntil = TimeId(notifyMuteUntil);

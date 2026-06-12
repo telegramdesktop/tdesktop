@@ -64,6 +64,7 @@ public:
 	void ensureUserLoaded();
 	void captureNotifySettings();
 	void captureFolder();
+	void capturePinned();
 
 	void sendRequest();
 	void sendAccept();
