@@ -927,7 +927,9 @@ void Filler::addDeleteChat() {
 		return;
 	}
 	_addAction({
-		.text = ((_peer->isUser() || _sublist)
+		.text = ((_peer->isUser()
+			|| _peer->isSecretChat()
+			|| _sublist)
 			? tr::lng_profile_delete_conversation(tr::now)
 			: tr::lng_profile_clear_and_exit(tr::now)),
 		.handler = (_sublist

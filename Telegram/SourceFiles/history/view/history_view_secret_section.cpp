@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_sending.h"
 #include "apiwrap.h"
 #include "base/call_delayed.h"
+#include "boxes/moderate_messages_box.h"
 #include "boxes/send_files_box.h"
 #include "chat_helpers/tabbed_selector.h"
 #include "core/application.h"
@@ -738,20 +739,7 @@ void SecretWidget::refreshDeleteChatButton() {
 }
 
 void SecretWidget::confirmDeleteChat() {
-	const auto secret = _peer->asSecretChat();
-	const auto session = &this->session();
-	const auto controller = this->controller();
-	auto box = Ui::MakeConfirmBox({
-		.text = tr::lng_secret_chat_delete_sure(tr::now),
-		.confirmed = [=](Fn<void()> &&close) {
-			close();
-			Core::App().closeChatFromWindows(secret);
-			session->secretChats().deleteChat(secret, false);
-		},
-		.confirmText = tr::lng_secret_chat_delete_button(tr::now),
-		.confirmStyle = &st::attentionBoxButton,
-	});
-	controller->show(std::move(box));
+	controller()->show(Box(DeleteChatBox, _peer, nullptr));
 }
 
 void SecretWidget::setupDragArea() {
