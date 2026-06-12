@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/labels.h"
 #include "ui/wrap/padding_wrap.h"
+#include "ui/ui_utility.h"
 
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
@@ -25,14 +26,23 @@ constexpr auto kHexLines = 4;
 constexpr auto kHexLineBytes = 8;
 
 [[nodiscard]] QString HexText(const QByteArray &keyHash) {
-	auto lines = QStringList();
-	for (auto i = 0; i != kHexLines; ++i) {
-		const auto line = keyHash.mid(
-			i * kHexLineBytes,
-			kHexLineBytes);
-		lines.push_back(QString::fromLatin1(line.toHex()));
+	const auto hex = QString::fromLatin1(
+		keyHash.left(kHexLines * kHexLineBytes).toHex()).toUpper();
+	auto result = QString();
+	const auto pairs = kHexLines * kHexLineBytes;
+	for (auto i = 0; i != pairs; ++i) {
+		if (i != 0) {
+			if (!(i % kHexLineBytes)) {
+				result.append('\n');
+			} else if (!(i % 4)) {
+				result.append(u"  "_q);
+			} else {
+				result.append(' ');
+			}
+		}
+		result.append(hex.mid(i * 2, 2));
 	}
-	return lines.join('\n');
+	return result;
 }
 
 } // namespace
@@ -97,17 +107,26 @@ void SecretChatKeyBox(
 		p.drawImage((image->width() - size) / 2, 0, *identicon);
 	}, image->lifetime());
 
-	box->addRow(
-		object_ptr<Ui::FlatLabel>(
-			box,
-			chat->keyHashValue() | rpl::map(
-				[](const QByteArray &keyHash) {
-				return Ui::Text::Wrapped(
-					{ HexText(keyHash) },
-					EntityType::Code);
-			}),
-			st::secretChatKeyHexLabel),
+	const auto hexStyle = box->lifetime().make_state<style::FlatLabel>(
+		st::secretChatKeyHexLabel);
+	hexStyle->style.font = hexStyle->style.font->monospace();
+	const auto hexWrap = box->addRow(
+		object_ptr<Ui::RpWidget>(box),
 		st::secretChatKeyHexPadding);
+	const auto hexLabel = Ui::CreateChild<Ui::FlatLabel>(
+		hexWrap,
+		chat->keyHashValue() | rpl::map(
+			[](const QByteArray &keyHash) {
+			return HexText(keyHash);
+		}),
+		*hexStyle);
+	rpl::combine(
+		hexWrap->widthValue(),
+		hexLabel->sizeValue()
+	) | rpl::on_next([=](int width, QSize size) {
+		hexWrap->resize(width, size.height());
+		hexLabel->moveToLeft((width - size.width()) / 2, 0);
+	}, hexLabel->lifetime());
 
 	const auto name = chat->user()
 		? chat->user()->shortName()

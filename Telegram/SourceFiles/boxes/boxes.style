@@ -869,6 +869,7 @@ secretChatKeyImageSize: 180px;
 secretChatKeyImagePadding: margins(22px, 16px, 22px, 8px);
 secretChatKeyHexLabel: FlatLabel(boxLabel) {
 	align: align(top);
+	textFg: windowSubTextFg;
 }
 secretChatKeyHexPadding: margins(22px, 8px, 22px, 8px);
 secretChatKeyAboutLabel: FlatLabel(boxLabel) {
