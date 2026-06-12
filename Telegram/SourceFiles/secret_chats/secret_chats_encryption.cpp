@@ -77,9 +77,20 @@ struct AesParams {
 } // namespace
 
 void WipeAndClear(QByteArray &secret) {
-	if (!secret.isEmpty()) {
+	if (!secret.isEmpty() && secret.isDetached()) {
 		bytes::set_with_const(
 			bytes::make_detached_span(secret),
+			gsl::byte());
+	}
+	secret = {};
+}
+
+void WipeAndClear(QString &secret) {
+	if (!secret.isEmpty() && secret.isDetached()) {
+		bytes::set_with_const(
+			bytes::make_span(
+				reinterpret_cast<gsl::byte*>(secret.data()),
+				secret.size() * sizeof(QChar)),
 			gsl::byte());
 	}
 	secret = {};

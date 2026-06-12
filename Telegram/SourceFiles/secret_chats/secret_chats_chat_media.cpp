@@ -111,16 +111,18 @@ void Chat::sendUploadedFile(int64 msgId, const Api::RemoteFileInfo &info) {
 	if (i == end(_pendingUploads)) {
 		return;
 	}
-	const auto pending = i->second;
+	auto pending = std::move(i->second);
 	_pendingUploads.erase(i);
-	if (_state.state != State::Ready) {
+	if (_state.state == State::Ready) {
+		enqueueUploadedFile(msgId, pending, info);
+	} else {
 		LOG(
 			("SecretChats Error: upload finished for not-ready "
 				"chat %1."
 			).arg(_state.rawId));
-		return;
 	}
-	enqueueUploadedFile(msgId, pending, info);
+	WipeAndClear(pending.mediaTl);
+	WipeAndClear(pending.entitiesTl);
 }
 
 void Chat::enqueueUploadedFile(
@@ -192,6 +194,7 @@ void Chat::applySentFile(
 			randomId,
 			&OutboxOp::randomId);
 		if (i != end(_state.outbox)) {
+			WipeAndClear(i->wrapper);
 			_state.outbox.erase(i);
 		}
 		persist();
@@ -249,6 +252,7 @@ void Chat::dropSendingMedia(int64 msgId) {
 	}
 	const auto i = ranges::find(_history, msgId, &HistoryRecord::msgId);
 	if (i != end(_history)) {
+		WipeRecord(*i);
 		_history.erase(i);
 		persistHistory();
 	}

@@ -99,6 +99,13 @@ enum class NotifyFlag : qint32 {
 
 } // namespace
 
+void WipeRecord(HistoryRecord &record) {
+	WipeAndClear(record.text);
+	WipeAndClear(record.entitiesTl);
+	WipeAndClear(record.mediaTl);
+	WipeAndClear(record.viaBotName);
+}
+
 QByteArray SerializeState(const ChatState &state) {
 	auto result = QByteArray();
 	result.reserve(128

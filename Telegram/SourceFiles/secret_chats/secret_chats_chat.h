@@ -91,6 +91,7 @@ public:
 	void flushHistory(bool revoke);
 	void setTTL(int32 ttl);
 	void initiateRekey();
+	void wipePlaintext();
 
 	void handleEncrypted(
 		const QByteArray &data,

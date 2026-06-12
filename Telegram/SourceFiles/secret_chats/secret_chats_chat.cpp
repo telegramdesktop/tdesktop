@@ -255,6 +255,7 @@ void Chat::dropRecordOfRemovedItem(int64 msgId) {
 	if (i != end(_history)
 		&& i->destroyAt > 0
 		&& i->destroyAt <= base::unixtime::now()) {
+		WipeRecord(*i);
 		_history.erase(i);
 		persistHistory();
 	}
@@ -596,6 +597,7 @@ void Chat::deleteMessages(const std::vector<int64> &msgIds) {
 			continue;
 		}
 		randomIds.push_back(MTP_long(i->randomId));
+		WipeRecord(*i);
 		_history.erase(i);
 	}
 	if (randomIds.isEmpty()) {
@@ -742,6 +744,9 @@ void Chat::flushHistory(bool revoke) {
 
 void Chat::clearMaterializedHistory() {
 	_randomIdToMsgId.clear();
+	for (auto &record : _history) {
+		WipeRecord(record);
+	}
 	_history.clear();
 	persistHistory();
 	if (const auto history = session().data().historyLoaded(_peer)) {
@@ -849,7 +854,12 @@ void Chat::applySent(uint64 randomId, TimeId date) {
 }
 
 void Chat::failUploadedFile(int64 msgId) {
-	_pendingUploads.remove(msgId);
+	if (const auto i = _pendingUploads.find(msgId)
+		; i != end(_pendingUploads)) {
+		WipeAndClear(i->second.mediaTl);
+		WipeAndClear(i->second.entitiesTl);
+		_pendingUploads.erase(i);
+	}
 	dropSendingMedia(msgId);
 }
 
@@ -909,6 +919,19 @@ void Chat::wipeOutbox() {
 		WipeAndClear(pending.object);
 	}
 	_state.pendingInbound.clear();
+}
+
+void Chat::wipePlaintext() {
+	wipeOutbox();
+	for (auto &record : _history) {
+		WipeRecord(record);
+	}
+	_history.clear();
+	for (auto &[msgId, pending] : _pendingUploads) {
+		WipeAndClear(pending.mediaTl);
+		WipeAndClear(pending.entitiesTl);
+	}
+	_pendingUploads.clear();
 }
 
 void Chat::handleEncrypted(
@@ -1231,6 +1254,7 @@ void Chat::processInbound(PendingInbound &&message) {
 	}
 
 	applyInbound(message);
+	WipeAndClear(message.object);
 	persist();
 	maybeRekey();
 }
@@ -1485,6 +1509,9 @@ void Chat::restoreHistory() {
 				&& !record.file.valid();
 		});
 	if (dropped != end(_history)) {
+		for (auto i = dropped; i != end(_history); ++i) {
+			WipeRecord(*i);
+		}
 		_history.erase(dropped, end(_history));
 		persistHistory();
 	}
@@ -1659,6 +1686,7 @@ void Chat::applyDeleteMessages(const QVector<MTPlong> &randomIds) {
 			uint64(randomId.v),
 			&HistoryRecord::randomId);
 		if (i != end(_history)) {
+			WipeRecord(*i);
 			_history.erase(i);
 			changed = true;
 		}

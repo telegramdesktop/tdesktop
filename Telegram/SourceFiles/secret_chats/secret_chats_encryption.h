@@ -22,6 +22,7 @@ inline constexpr auto kFileKeySize = 32;
 inline constexpr auto kFileIvSize = 32;
 
 void WipeAndClear(QByteArray &secret);
+void WipeAndClear(QString &secret);
 
 [[nodiscard]] uint64 KeyFingerprint(bytes::const_span key);
 

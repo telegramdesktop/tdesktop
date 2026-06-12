@@ -154,6 +154,8 @@ struct HistoryRecord {
 	QString viaBotName;
 };
 
+void WipeRecord(HistoryRecord &record);
+
 [[nodiscard]] QByteArray SerializeState(const ChatState &state);
 [[nodiscard]] std::optional<ChatState> DeserializeState(
 	const QByteArray &serialized);
