@@ -688,6 +688,15 @@ std::optional<FileSecret> Instance::fileSecret(uint64 fileId) const {
 		: std::nullopt;
 }
 
+void Instance::releaseFileSecret(uint64 fileId) {
+	const auto i = _fileSecrets.find(fileId);
+	if (i != end(_fileSecrets)) {
+		WipeAndClear(i->second.key);
+		WipeAndClear(i->second.iv);
+		_fileSecrets.erase(i);
+	}
+}
+
 not_null<Chat*> Instance::emplaceChat(ChatState &&state) {
 	const auto id = state.id();
 	const auto i = _chats.emplace(

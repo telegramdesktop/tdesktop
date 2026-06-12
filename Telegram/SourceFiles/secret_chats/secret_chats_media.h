@@ -39,6 +39,9 @@ struct MaterializedMedia {
 	const SecretApi::MTPDecryptedMessageMedia &media,
 	int32 ttl);
 
+[[nodiscard]] bool MediaIsPhoto(
+	const SecretApi::MTPDecryptedMessageMedia &media);
+
 [[nodiscard]] QByteArray SerializeMedia(
 	const SecretApi::MTPDecryptedMessageMedia &media);
 

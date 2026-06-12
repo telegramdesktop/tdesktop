@@ -854,6 +854,15 @@ bool CoveredMedia(
 	}, [](const auto &) { return false; });
 }
 
+bool MediaIsPhoto(const SecretApi::MTPDecryptedMessageMedia &media) {
+	return media.match([](
+		const SecretApi::MTPDdecryptedMessageMediaPhoto &) {
+		return true;
+	}, [](const SecretApi::MTPDdecryptedMessageMediaPhoto8 &) {
+		return true;
+	}, [](const auto &) { return false; });
+}
+
 QByteArray SerializeMedia(const SecretApi::MTPDecryptedMessageMedia &media) {
 	auto serialized = mtpBuffer();
 	media.write(serialized);

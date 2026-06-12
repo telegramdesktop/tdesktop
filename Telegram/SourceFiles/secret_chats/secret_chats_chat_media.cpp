@@ -252,6 +252,7 @@ void Chat::dropSendingMedia(int64 msgId) {
 	}
 	const auto i = ranges::find(_history, msgId, &HistoryRecord::msgId);
 	if (i != end(_history)) {
+		scrubRecordMedia(*i);
 		WipeRecord(*i);
 		_history.erase(i);
 		persistHistory();

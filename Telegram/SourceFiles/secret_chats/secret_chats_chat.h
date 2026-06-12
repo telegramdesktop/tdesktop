@@ -302,6 +302,7 @@ private:
 	void showScreenshotMessage(int64 msgId, TimeId date);
 	void startDestroyCountdown(HistoryRecord &record, TimeId destroyAt);
 	[[nodiscard]] bool isCovered(const HistoryRecord &record) const;
+	void scrubRecordMedia(const HistoryRecord &record);
 	void dropRecordOfRemovedItem(int64 msgId);
 	void restoreHistory();
 	void persistHistory();

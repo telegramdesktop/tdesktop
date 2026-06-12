@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/notify/data_notify_settings.h"
 #include "data/data_changes.h"
 #include "data/data_document.h"
+#include "data/data_document_media.h"
 #include "data/data_media_types.h"
 #include "data/data_photo.h"
 #include "data/data_secret_chat.h"
@@ -255,6 +256,7 @@ void Chat::dropRecordOfRemovedItem(int64 msgId) {
 	if (i != end(_history)
 		&& i->destroyAt > 0
 		&& i->destroyAt <= base::unixtime::now()) {
+		scrubRecordMedia(*i);
 		WipeRecord(*i);
 		_history.erase(i);
 		persistHistory();
@@ -597,6 +599,7 @@ void Chat::deleteMessages(const std::vector<int64> &msgIds) {
 			continue;
 		}
 		randomIds.push_back(MTP_long(i->randomId));
+		scrubRecordMedia(*i);
 		WipeRecord(*i);
 		_history.erase(i);
 	}
@@ -745,6 +748,7 @@ void Chat::flushHistory(bool revoke) {
 void Chat::clearMaterializedHistory() {
 	_randomIdToMsgId.clear();
 	for (auto &record : _history) {
+		scrubRecordMedia(record);
 		WipeRecord(record);
 	}
 	_history.clear();
@@ -924,6 +928,7 @@ void Chat::wipeOutbox() {
 void Chat::wipePlaintext() {
 	wipeOutbox();
 	for (auto &record : _history) {
+		scrubRecordMedia(record);
 		WipeRecord(record);
 	}
 	_history.clear();
@@ -1686,6 +1691,7 @@ void Chat::applyDeleteMessages(const QVector<MTPlong> &randomIds) {
 			uint64(randomId.v),
 			&HistoryRecord::randomId);
 		if (i != end(_history)) {
+			scrubRecordMedia(*i);
 			WipeRecord(*i);
 			_history.erase(i);
 			changed = true;
@@ -1731,6 +1737,41 @@ bool Chat::isCovered(const HistoryRecord &record) const {
 	}
 	const auto media = ParseMedia(record.mediaTl);
 	return media && CoveredMedia(*media, record.ttl);
+}
+
+void Chat::scrubRecordMedia(const HistoryRecord &record) {
+	if (!record.file.valid()) {
+		return;
+	}
+	const auto media = ParseMedia(record.mediaTl);
+	if (!media) {
+		return;
+	}
+	auto &data = session().data();
+	if (MediaIsPhoto(*media)) {
+		const auto photo = data.photo(record.file.id);
+		photo->cancel();
+		const auto sizes = {
+			Data::PhotoSize::Small,
+			Data::PhotoSize::Thumbnail,
+			Data::PhotoSize::Large,
+		};
+		for (const auto size : sizes) {
+			if (const auto key = photo->location(
+				size).file().cacheKey()) {
+				data.cache().remove(key);
+			}
+		}
+	} else {
+		const auto document = data.document(record.file.id);
+		document->cancel();
+		if (const auto active = document->activeMediaView()) {
+			active->setBytes(QByteArray());
+		}
+		data.cache().remove(document->cacheKey());
+		data.cache().remove(document->goodThumbnailCacheKey());
+	}
+	_owner->releaseFileSecret(record.file.id);
 }
 
 bool Chat::mediaCovered(MsgId msgId) const {

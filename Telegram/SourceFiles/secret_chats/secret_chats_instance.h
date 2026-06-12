@@ -131,6 +131,7 @@ public:
 	void registerFileSecret(uint64 fileId, FileSecret secret);
 	[[nodiscard]] std::optional<FileSecret> fileSecret(
 		uint64 fileId) const;
+	void releaseFileSecret(uint64 fileId);
 
 	void testDropNext(int32 rawId) {
 		_testDropNext = rawId;
