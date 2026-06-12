@@ -257,6 +257,12 @@ struct FileFields {
 
 	auto result = MaterializedMedia{ .caption = fields.caption };
 	if (fields.photo) {
+		auto photoW = fields.photoW;
+		auto photoH = fields.photoH;
+		if ((!photoW || !photoH) && thumbLocation.location.valid()) {
+			photoW = thumbLocation.location.width();
+			photoH = thumbLocation.location.height();
+		}
 		const auto location = ImageWithLocation{
 			.location = ImageLocation(
 				DownloadLocation{ StorageFileLocation(
@@ -265,8 +271,8 @@ struct FileFields {
 					MTP_inputEncryptedFileLocation(
 						MTP_long(file.id),
 						MTP_long(file.accessHash))) },
-				fields.photoW,
-				fields.photoH),
+				photoW,
+				photoH),
 			.bytesCount = int(file.size),
 		};
 		result.photo = session->data().photo(
