@@ -212,7 +212,8 @@ Photo::Photo(
 	? std::make_unique<MediaSpoiler>()
 	: nullptr)
 , _sensitiveSpoiler(realParent->isMediaSensitive() ? 1 : 0)
-, _ttlCover(realParent->isTtlCoveredMedia() ? 1 : 0) {
+, _ttlCover(realParent->isTtlCoveredMedia() ? 1 : 0)
+, _secretCover(realParent->isSecretCoveredMedia() ? 1 : 0) {
 	create(realParent->fullId());
 }
 
@@ -495,9 +496,15 @@ void Photo::draw(QPainter &p, const PaintContext &context) const {
 	const auto ttlCovered = _ttlCover
 		&& _spoiler
 		&& !_spoiler->revealed;
+	const auto secretCovered = _secretCover
+		&& _spoiler
+		&& !_spoiler->revealed;
 	const auto paintInCenter = !_sensitiveSpoiler
 		&& !mediaEditor
-		&& (radial || (!loaded && !_data->loading()) || ttlCovered);
+		&& (radial
+			|| (!loaded && !_data->loading())
+			|| ttlCovered
+			|| secretCovered);
 	if (paintInCenter || showEnlarge) {
 		p.setPen(Qt::NoPen);
 		if (context.selected()) {
@@ -533,6 +540,8 @@ void Photo::draw(QPainter &p, const PaintContext &context) const {
 		} else if (ttlCovered) {
 			paintTtlFire(p, inner);
 			PaintTtlSingleViewBadge(p, inner, _realParent, context);
+		} else if (secretCovered) {
+			PaintTtlFireIcon(p, inner);
 		} else {
 			sti->historyFileThumbDownload.paintInCenter(p, inner);
 		}

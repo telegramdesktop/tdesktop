@@ -309,6 +309,7 @@ private:
 	bool _inlineOverCap : 1 = false;
 	const bool _sensitiveSpoiler : 1 = false;
 	const bool _ttlCover : 1 = false;
+	const bool _secretCover : 1 = false;
 	const bool _hasVideoCover : 1 = false;
 
 };

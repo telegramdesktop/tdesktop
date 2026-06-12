@@ -224,6 +224,7 @@ Gif::Gif(
 , _videoTimestamp(::Media::View::ExtractVideoTimestamp(realParent))
 , _sensitiveSpoiler(realParent->isMediaSensitive())
 , _ttlCover(realParent->isTtlCoveredMedia())
+, _secretCover(realParent->isSecretCoveredMedia())
 , _hasVideoCover(realParent->media() && realParent->media()->videoCover()) {
 	const auto media = _parent->data()->media();
 	if (_data->isVideoMessage() && media && media->ttlSeconds()) {
@@ -646,10 +647,11 @@ float64 Gif::revealedProgress() const {
 	const auto isRound = _data->isVideoMessage();
 	const auto inTTLViewer = _parent->delegate()->elementContext()
 		== Context::TTLViewer;
-	return ((isRound || _ttlCover)
+	return (((isRound || _ttlCover)
 		&& item->media()
 		&& item->media()->ttlSeconds()
 		&& !inTTLViewer)
+		|| (isRound && _secretCover && !inTTLViewer))
 		? 0.
 		: (!isRound && _spoiler)
 		? _spoiler->revealAnimation.value(_spoiler->revealed ? 1. : 0.)
@@ -982,6 +984,7 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 		}
 
 		p.setOpacity(radialOpacity);
+		const auto secretCovered = _secretCover && (revealed < 1.);
 		const auto icon = [&]() -> const style::icon * {
 			switch (currentAction(true)) {
 			case Action::None:
@@ -1001,6 +1004,8 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 				sti->historyFileThumbRadialFg,
 				context.paused);
 			PaintTtlSingleViewBadge(p, inner, _realParent, context);
+		} else if (secretCovered && !radial && !_data->loading()) {
+			PaintTtlFireIcon(p, inner);
 		} else if (icon) {
 			icon->paintInCenter(p, inner);
 		}

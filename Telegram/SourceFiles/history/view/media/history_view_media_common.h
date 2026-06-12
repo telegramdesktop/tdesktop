@@ -68,6 +68,7 @@ void PaintTtlSingleViewBadge(
 	QRect inner,
 	not_null<HistoryItem*> item,
 	const Ui::ChatPaintContext &context);
+void PaintTtlFireIcon(QPainter &p, QRect inner);
 
 [[nodiscard]] std::unique_ptr<Media> CreateAttach(
 	not_null<Element*> parent,
