@@ -18,6 +18,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_store.h"
 #include "storage/localimageloader.h"
 #include "ui/image/image_location.h"
+#include "ui/image/image_location_factory.h"
+#include "ui/image/image_prepare.h"
 
 #include <QtCore/QBuffer>
 
@@ -28,6 +30,7 @@ constexpr auto kMaxInlineThumbSize = 128 * 1024;
 constexpr auto kMaxDimension = 10'000;
 constexpr auto kThumbSide = 90;
 constexpr auto kThumbQuality = 55;
+constexpr auto kMaxThumbDecodeSide = 320;
 
 [[nodiscard]] MTPDocumentAttribute ConvertVideo(
 		int32 duration,
@@ -230,6 +233,28 @@ struct FileFields {
 	}
 	session->secretChats().registerFileSecret(file.id, std::move(secret));
 
+	auto inlineThumb = QByteArray();
+	auto thumbLocation = ImageWithLocation();
+	if (!fields.thumb.isEmpty()) {
+		if (!Images::FromInlineBytes(fields.thumb).isNull()) {
+			inlineThumb = fields.thumb;
+		} else {
+			const auto image = Images::Read({
+				.content = fields.thumb,
+				.maxSize = {
+					kMaxThumbDecodeSide,
+					kMaxThumbDecodeSide
+				},
+			}).image;
+			if (!image.isNull()) {
+				thumbLocation = Images::FromImageInMemory(
+					image,
+					"JPG",
+					fields.thumb);
+			}
+		}
+	}
+
 	auto result = MaterializedMedia{ .caption = fields.caption };
 	if (fields.photo) {
 		const auto location = ImageWithLocation{
@@ -251,8 +276,8 @@ struct FileFields {
 			date,
 			file.dcId,
 			false,
-			fields.thumb,
-			ImageWithLocation(),
+			inlineThumb,
+			thumbLocation,
 			ImageWithLocation(),
 			location,
 			ImageWithLocation(),
@@ -266,8 +291,8 @@ struct FileFields {
 			date,
 			fields.attributes,
 			RewriteBadMime(fields.mime),
-			InlineImageLocation{ .bytes = fields.thumb },
-			ImageWithLocation(),
+			InlineImageLocation{ .bytes = inlineThumb },
+			thumbLocation,
 			ImageWithLocation(),
 			false,
 			file.dcId,
