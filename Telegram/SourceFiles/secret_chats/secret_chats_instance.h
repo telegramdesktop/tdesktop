@@ -33,6 +33,7 @@ class Chat;
 struct ChatState;
 
 void OpenTimedMedia(not_null<HistoryItem*> item);
+[[nodiscard]] int32 TimedMediaTtl(not_null<HistoryItem*> item);
 
 [[nodiscard]] QString LogoutWarningText(Main::Session *session);
 

@@ -229,6 +229,17 @@ void OpenTimedMedia(not_null<HistoryItem*> item) {
 	}
 }
 
+int32 TimedMediaTtl(not_null<HistoryItem*> item) {
+	const auto history = item->history();
+	if (const auto secret = history->peer->asSecretChat()) {
+		const auto chat
+			= history->session().secretChats().chatByRawId(
+			secret->rawId());
+		return chat ? chat->mediaTtl(item->id) : 0;
+	}
+	return 0;
+}
+
 QString LogoutWarningText(Main::Session *session) {
 	return (session && session->secretChats().hasChats())
 		? tr::lng_secret_chat_logout_warning(tr::now)

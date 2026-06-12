@@ -1713,6 +1713,14 @@ bool Chat::mediaCovered(MsgId msgId) const {
 	return (i != end(_history)) && isCovered(*i);
 }
 
+int32 Chat::mediaTtl(MsgId msgId) const {
+	const auto i = ranges::find(
+		_history,
+		msgId.bare,
+		&HistoryRecord::msgId);
+	return (i != end(_history)) ? i->ttl : 0;
+}
+
 void Chat::openTimedMedia(MsgId msgId) {
 	const auto i = ranges::find(
 		_history,

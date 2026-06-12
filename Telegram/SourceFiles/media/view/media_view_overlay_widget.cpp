@@ -106,6 +106,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/tooltip.h"
 #include "ui/wrap/padding_wrap.h"
+#include "ui/arc_angles.h"
 #include "ui/cached_round_corners.h"
 #include "ui/item_text_options.h"
 #include "ui/painter.h"
@@ -1373,7 +1374,10 @@ void OverlayWidget::refreshTtlBadge(TimeId destroyAt) {
 			st::dialogsStoriesTooltip);
 		_ttlTooltip->toggleFast(true);
 	} else {
-		const auto ttl = media ? media->ttlSeconds() : crl::time();
+		const auto secretTtl = SecretChats::TimedMediaTtl(_message);
+		const auto ttl = secretTtl
+			? secretTtl
+			: (media ? media->ttlSeconds() : crl::time());
 		_ttlBadge = Ui::MakeTtlCountdownBadge(_body, destroyAt, ttl);
 	}
 	updateTtlBadgePosition();

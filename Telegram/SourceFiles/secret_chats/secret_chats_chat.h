@@ -101,6 +101,7 @@ public:
 	void readHistoryTill(not_null<HistoryItem*> till);
 	void openTimedMedia(MsgId msgId);
 	[[nodiscard]] bool mediaCovered(MsgId msgId) const;
+	[[nodiscard]] int32 mediaTtl(MsgId msgId) const;
 	[[nodiscard]] const std::vector<HistoryRecord> &records() const {
 		return _history;
 	}
