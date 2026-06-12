@@ -562,7 +562,7 @@ void Photo::draw(QPainter &p, const PaintContext &context) const {
 			return spoilerTagBackground();
 		});
 	}
-	if (ttlCovered && !mediaEditor) {
+	if ((ttlCovered || secretCovered) && !mediaEditor) {
 		PaintTtlLabel(
 			p,
 			QPoint(paintx, painty),

@@ -1059,14 +1059,25 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 		const auto sponsoredSkip = !_data->isVideoFile()
 			&& _realParent->isSponsored();
 		if ((!isRound || !inWebPage) && !sponsoredSkip && !mediaEditor) {
-			if (ttlCovered) {
+			if (ttlCovered || (_secretCover && (revealed < 1.))) {
 				PaintTtlLabel(p, QPoint(), width(), _realParent, context);
 			} else {
 				drawCornerStatus(p, context, QPoint());
 			}
 		}
 	} else if (!skipDrawingSurrounding) {
-		if (isRound && !mediaEditor) {
+		if (isRound
+			&& _secretCover
+			&& (revealed < 1.)
+			&& !mediaEditor) {
+			PaintTtlLabel(
+				p,
+				rect.topLeft(),
+				width(),
+				_realParent,
+				context);
+			ensureTranscribeButton();
+		} else if (isRound && !mediaEditor) {
 			const auto mediaUnread = item->hasUnreadMediaFlag();
 			const auto statusText = _seeking
 				? Ui::FormatDurationText(1 + int64(base::SafeRound(

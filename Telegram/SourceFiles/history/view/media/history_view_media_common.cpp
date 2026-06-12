@@ -42,6 +42,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/chat_style.h"
 #include "ui/layers/generic_box.h"
+#include "ui/text/format_values.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/wrap/slide_wrap.h"
@@ -174,14 +175,15 @@ void PaintTtlLabel(
 	if (!media || media->ttlSecondsSingleView()) {
 		return;
 	}
-	const auto destroyAt = item->mediaDestroyAt();
+	const auto destroyAt = TtlMediaDestroyAt(item);
+	const auto secretTtl = SecretChats::TimedMediaTtl(item);
 	const auto seconds = (destroyAt > 0)
 		? std::max(destroyAt - base::unixtime::now(), TimeId(0))
-		: TimeId(media->ttlSeconds());
+		: TimeId(secretTtl ? secretTtl : media->ttlSeconds());
 	if (seconds <= 0) {
 		return;
 	}
-	const auto text = tr::lng_seconds_tiny(tr::now, lt_count, seconds);
+	const auto text = Ui::FormatTTLTiny(seconds);
 	const auto sti = context.imageStyle();
 	const auto padding = st::msgDateImgPadding;
 	const auto width = st::normalFont->width(text) + 2 * padding.x();
