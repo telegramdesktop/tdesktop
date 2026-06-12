@@ -130,14 +130,25 @@ void Account::readSecretChats() {
 			tombstones[rawId] = (deleteHistory == 1);
 		}
 	}
+	auto dhVerified = QByteArray();
+	if (version >= 3) {
+		index.stream >> dhVerified;
+		if (!CheckStreamStatus(index.stream)) {
+			LOG(("App Error: could not parse secret chats DH "
+				"verdict."));
+			return;
+		}
+	}
 	_secretChatsMap = std::move(map);
 	_secretChatsTombstones = std::move(tombstones);
+	_secretChatsDhVerified = std::move(dhVerified);
 	_secretChatsQts = qts;
 }
 
 void Account::writeSecretChatsIndex() {
 	if (_secretChatsMap.empty()
 		&& _secretChatsTombstones.empty()
+		&& _secretChatsDhVerified.isEmpty()
 		&& _secretChatsQts < 0) {
 		if (_secretChatsIndexKey) {
 			ClearKey(_secretChatsIndexKey, _basePath);
@@ -153,7 +164,8 @@ void Account::writeSecretChatsIndex() {
 	}
 	const auto size = sizeof(qint32) * 4
 		+ _secretChatsMap.size() * sizeof(quint64) * 3
-		+ _secretChatsTombstones.size() * sizeof(qint32) * 2;
+		+ _secretChatsTombstones.size() * sizeof(qint32) * 2
+		+ Serialize::bytearraySize(_secretChatsDhVerified);
 	auto data = EncryptedDescriptor(size);
 	data.stream
 		<< qint32(kSecretChatsIndexVersion)
@@ -169,6 +181,7 @@ void Account::writeSecretChatsIndex() {
 	for (const auto &[rawId, deleteHistory] : _secretChatsTombstones) {
 		data.stream << qint32(rawId) << qint32(deleteHistory ? 1 : 0);
 	}
+	data.stream << _secretChatsDhVerified;
 	auto file = FileWriteDescriptor(_secretChatsIndexKey, _basePath);
 	file.writeEncrypted(data, _localKey);
 }

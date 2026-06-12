@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_common.h"
 #include "api/api_updates.h"
 #include "apiwrap.h"
+#include "base/openssl_help.h"
 #include "base/random.h"
 #include "base/unixtime.h"
 #include "data/data_document.h"
@@ -727,13 +728,27 @@ void Instance::requestDhConfig() {
 				const MTPDmessages_dhConfig &data)
 			-> bytes::const_span {
 			auto prime = bytes::make_vector(data.vp().v);
-			if (!MTP::IsPrimeAndGood(prime, data.vg().v)) {
-				LOG(
-					("SecretChats Error: "
+			const auto g = data.vg().v;
+			const auto digest = openssl::Sha256(
+				bytes::object_as_span(&g),
+				prime);
+			const auto hash = QByteArray(
+				reinterpret_cast<const char*>(digest.data()),
+				digest.size());
+			auto &local = _session->local();
+			if (local.secretChatsDhVerified() != hash) {
+				const auto started = crl::now();
+				if (!MTP::IsPrimeAndGood(prime, g)) {
+					LOG(("SecretChats Error: "
 						"bad p/g in dhConfig."));
-				return {};
+					return {};
+				}
+				LOG(("SecretChats Info: "
+					"verified DH config in %1ms."
+					).arg(crl::now() - started));
+				local.setSecretChatsDhVerified(hash);
 			}
-			_dhConfig.g = data.vg().v;
+			_dhConfig.g = g;
 			_dhConfig.p = std::move(prime);
 			_dhConfig.version = data.vversion().v;
 			return bytes::make_span(data.vrandom().v);

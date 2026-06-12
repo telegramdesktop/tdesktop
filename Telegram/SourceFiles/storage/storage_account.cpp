@@ -3584,6 +3584,13 @@ void Account::removeSecretChatTombstone(int32 rawId) {
 	}
 }
 
+void Account::setSecretChatsDhVerified(const QByteArray &hash) {
+	if (_secretChatsDhVerified != hash) {
+		_secretChatsDhVerified = hash;
+		writeSecretChatsIndex();
+	}
+}
+
 QByteArray Account::readBotStorage(PeerId botId) {
 	if (!_botStoragesNotReadMap.remove(botId)) {
 		return {};
