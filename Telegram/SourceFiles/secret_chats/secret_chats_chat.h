@@ -68,6 +68,7 @@ public:
 	void sendAccept();
 	void apply(const MTPEncryptedChat &chat);
 	void discard(bool deleteHistory);
+	void abortLostUpdates();
 
 	void sendText(const TextWithEntities &text, MsgId replyTo);
 	[[nodiscard]] FullMsgId sendFile(

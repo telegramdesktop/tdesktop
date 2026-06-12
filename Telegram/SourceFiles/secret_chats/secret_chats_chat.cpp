@@ -1974,6 +1974,13 @@ void Chat::failAndDiscard(const QString &reason) {
 	discard(false);
 }
 
+void Chat::abortLostUpdates() {
+	if (_state.state != State::Closed) {
+		failAndDiscard(
+			u"Lost encrypted updates (difference too long)."_q);
+	}
+}
+
 void Chat::sendDiscard() {
 	using Flag = MTPmessages_DiscardEncryption::Flag;
 	session().api().request(

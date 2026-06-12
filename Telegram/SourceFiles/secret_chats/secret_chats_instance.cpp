@@ -606,6 +606,19 @@ void Instance::applyDifference(
 	}
 }
 
+void Instance::abortOnLostUpdates() {
+	LOG(("SecretChats Error: difference too long, discarding %1 chats."
+		).arg(_chats.size()));
+	for (const auto &[id, chat] : _chats) {
+		chat->abortLostUpdates();
+	}
+	_pendingMessages.clear();
+	_qtsGapTimer.cancel();
+	_qts = -1;
+	_ackedQts = -1;
+	_session->local().writeSecretChatsQts(-1);
+}
+
 void Instance::saveState(const ChatState &state) {
 	_session->local().writeSecretChatState(
 		state.id(),

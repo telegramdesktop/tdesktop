@@ -111,6 +111,7 @@ public:
 	void applyDifference(
 		const QVector<MTPEncryptedMessage> &messages,
 		int32 stateQts);
+	void abortOnLostUpdates();
 
 	void saveState(const ChatState &state);
 	void saveHistory(SecretChatId id, const QByteArray &serialized);
