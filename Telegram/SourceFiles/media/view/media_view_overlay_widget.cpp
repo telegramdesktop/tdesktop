@@ -9637,6 +9637,9 @@ void OverlayWidget::updateHeader() {
 		} else if ((_history && _history->peer->isBroadcast())
 			|| (channel && !channel->isMegagroup())) {
 			_headerText = tr::lng_mediaview_channel_photo(tr::now);
+		} else if (_peer && _peer->asOneOnOne()) {
+			_headerText = tr::lng_mediaview_profile_photo(
+				tr::now);
 		} else if (_peer) {
 			_headerText = tr::lng_mediaview_group_photo(tr::now);
 		} else {
