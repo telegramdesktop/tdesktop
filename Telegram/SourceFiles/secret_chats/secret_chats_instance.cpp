@@ -116,6 +116,15 @@ void Instance::start() {
 	}
 
 	_session->api().authorizations().reload();
+
+	for (const auto &[rawId, deleteHistory]
+		: _session->local().secretChatTombstones()) {
+		LOG(
+			("SecretChats Info: resuming discard of chat "
+				"%1.").arg(
+			rawId));
+		sendTombstonedDiscard(rawId, deleteHistory);
+	}
 }
 
 void Instance::startChat(
@@ -176,22 +185,38 @@ void Instance::deleteChat(
 	const auto i = _chats.find(id);
 	if (i != end(_chats)) {
 		if (i->second->state().state != State::Closed) {
-			using Flag = MTPmessages_DiscardEncryption::Flag;
-			_session->api().request(
-				MTPmessages_DiscardEncryption(
-				MTP_flags(
-					revokeHistory
-						? Flag::f_delete_history
-						: Flag(
-					0)),
-				MTP_int(peer->rawId())
-			)).send();
+			discardWithTombstone(peer->rawId(), revokeHistory);
 		}
 		_chats.erase(i);
 	}
 	peer->setState(SecretChatState::Closed);
 	_session->local().removeSecretChat(id);
 	_session->data().deleteConversationLocally(peer);
+}
+
+void Instance::discardWithTombstone(int32 rawId, bool deleteHistory) {
+	_session->local().addSecretChatTombstone(rawId, deleteHistory);
+	sendTombstonedDiscard(rawId, deleteHistory);
+}
+
+void Instance::sendTombstonedDiscard(int32 rawId, bool deleteHistory) {
+	using Flag = MTPmessages_DiscardEncryption::Flag;
+	const auto flags = MTP_flags(
+		deleteHistory ? Flag::f_delete_history : Flag(0));
+	_session->api().request(
+		MTPmessages_DiscardEncryption(
+			flags,
+			MTP_int(rawId))).done([=] {
+		_session->local().removeSecretChatTombstone(rawId);
+	}).fail([=](const MTP::Error &error) {
+		LOG(("SecretChats Error: discardEncryption for %1 failed: %2."
+			).arg(
+				rawId
+			).arg(error.type()));
+		if (!error.type().startsWith(u"FLOOD_WAIT"_q)) {
+			_session->local().removeSecretChatTombstone(rawId);
+		}
+	}).send();
 }
 
 void Instance::deleteMessages(
@@ -758,10 +783,7 @@ void Instance::acceptRequested(const MTPDencryptedChatRequested &data) {
 		LOG(("SecretChats Info: declined request %1, accepting is "
 			"disabled."
 			).arg(rawId));
-		_session->api().request(
-			MTPmessages_DiscardEncryption(
-				MTP_flags(0),
-				MTP_int(rawId))).send();
+		discardWithTombstone(rawId, false);
 		return;
 	}
 	const auto accessHash = data.vaccess_hash().v;

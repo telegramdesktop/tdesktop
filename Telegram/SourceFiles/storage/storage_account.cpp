@@ -3573,6 +3573,17 @@ void Account::removeSecretChat(SecretChatId id) {
 	writeSecretChatsIndex();
 }
 
+void Account::addSecretChatTombstone(int32 rawId, bool deleteHistory) {
+	_secretChatsTombstones[rawId] = deleteHistory;
+	writeSecretChatsIndex();
+}
+
+void Account::removeSecretChatTombstone(int32 rawId) {
+	if (_secretChatsTombstones.remove(rawId)) {
+		writeSecretChatsIndex();
+	}
+}
+
 QByteArray Account::readBotStorage(PeerId botId) {
 	if (!_botStoragesNotReadMap.remove(botId)) {
 		return {};

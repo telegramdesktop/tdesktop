@@ -143,6 +143,8 @@ private:
 
 	void requestDhConfig();
 	void acceptRequested(const MTPDencryptedChatRequested &data);
+	void discardWithTombstone(int32 rawId, bool deleteHistory);
+	void sendTombstonedDiscard(int32 rawId, bool deleteHistory);
 
 	void checkExistingDocumentSends();
 	[[nodiscard]] bool tryFinishExistingDocumentSend(

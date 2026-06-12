@@ -80,7 +80,8 @@ void Account::readSecretChats() {
 	auto count = qint32(0);
 	index.stream >> version >> qts >> count;
 	if (!CheckStreamStatus(index.stream)
-		|| version != kSecretChatsIndexVersion
+		|| version < 1
+		|| version > kSecretChatsIndexVersion
 		|| count < 0) {
 		LOG(("App Error: could not parse secret chats index."));
 		return;
@@ -108,12 +109,36 @@ void Account::readSecretChats() {
 				.history = FileKey(historyKey),
 			});
 	}
+	auto tombstones = base::flat_map<int32, bool>();
+	if (version >= 2) {
+		auto tombstoneCount = qint32(0);
+		index.stream >> tombstoneCount;
+		if (!CheckStreamStatus(index.stream) || tombstoneCount < 0) {
+			LOG(("App Error: could not parse secret chats "
+				"tombstones."));
+			return;
+		}
+		for (auto i = 0; i != tombstoneCount; ++i) {
+			auto rawId = qint32(0);
+			auto deleteHistory = qint32(0);
+			index.stream >> rawId >> deleteHistory;
+			if (!CheckStreamStatus(index.stream)) {
+				LOG(("App Error: could not parse secret "
+					"chats tombstones."));
+				return;
+			}
+			tombstones[rawId] = (deleteHistory == 1);
+		}
+	}
 	_secretChatsMap = std::move(map);
+	_secretChatsTombstones = std::move(tombstones);
 	_secretChatsQts = qts;
 }
 
 void Account::writeSecretChatsIndex() {
-	if (_secretChatsMap.empty() && _secretChatsQts < 0) {
+	if (_secretChatsMap.empty()
+		&& _secretChatsTombstones.empty()
+		&& _secretChatsQts < 0) {
 		if (_secretChatsIndexKey) {
 			ClearKey(_secretChatsIndexKey, _basePath);
 			_secretChatsIndexKey = 0;
@@ -126,8 +151,9 @@ void Account::writeSecretChatsIndex() {
 		_mapChanged = true;
 		writeMap();
 	}
-	const auto size = sizeof(qint32) * 3
-		+ _secretChatsMap.size() * sizeof(quint64) * 3;
+	const auto size = sizeof(qint32) * 4
+		+ _secretChatsMap.size() * sizeof(quint64) * 3
+		+ _secretChatsTombstones.size() * sizeof(qint32) * 2;
 	auto data = EncryptedDescriptor(size);
 	data.stream
 		<< qint32(kSecretChatsIndexVersion)
@@ -138,6 +164,10 @@ void Account::writeSecretChatsIndex() {
 			<< SerializePeerId(peerFromSecretChat(id))
 			<< quint64(keys.state)
 			<< quint64(keys.history);
+	}
+	data.stream << qint32(_secretChatsTombstones.size());
+	for (const auto &[rawId, deleteHistory] : _secretChatsTombstones) {
+		data.stream << qint32(rawId) << qint32(deleteHistory ? 1 : 0);
 	}
 	auto file = FileWriteDescriptor(_secretChatsIndexKey, _basePath);
 	file.writeEncrypted(data, _localKey);
