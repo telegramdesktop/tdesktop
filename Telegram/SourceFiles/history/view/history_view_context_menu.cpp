@@ -1317,7 +1317,9 @@ bool AddSelectMessageAction(
 	if (request.overSelection && !request.selectedItems.empty()) {
 		return false;
 	} else if (!item
-		|| (item->isLocal() && !item->isEphemeral())
+		|| (item->isLocal()
+			&& !item->isEphemeral()
+			&& !item->history()->peer->isSecretChat())
 		|| item->isService()
 		|| IsAnchoredEphemeral(item)
 		|| list->hasSelectRestriction()) {
