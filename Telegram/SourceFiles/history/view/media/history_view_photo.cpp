@@ -537,11 +537,9 @@ void Photo::draw(QPainter &p, const PaintContext &context) const {
 		p.setOpacity(radialOpacity);
 		if (radial || _data->loading()) {
 			sti->historyFileThumbCancel.paintInCenter(p, inner);
-		} else if (ttlCovered) {
+		} else if (ttlCovered || secretCovered) {
 			paintTtlFire(p, inner);
 			PaintTtlSingleViewBadge(p, inner, _realParent, context);
-		} else if (secretCovered) {
-			PaintTtlFireIcon(p, inner);
 		} else {
 			sti->historyFileThumbDownload.paintInCenter(p, inner);
 		}
@@ -549,7 +547,9 @@ void Photo::draw(QPainter &p, const PaintContext &context) const {
 		if (radial) {
 			QRect rinner(inner.marginsRemoved(QMargins(st::msgFileRadialLine, st::msgFileRadialLine, st::msgFileRadialLine, st::msgFileRadialLine)));
 			_animation->radial.draw(p, rinner, st::msgFileRadialLine, sti->historyFileThumbRadialFg);
-		} else if (ttlCovered && !_data->loading()) {
+		} else if ((ttlCovered
+			|| secretCovered)
+			&& !_data->loading()) {
 			paintTtlCountdown(
 				p,
 				inner,
@@ -995,12 +995,16 @@ void Photo::drawGrouped(
 	const auto ttlCovered = _ttlCover
 		&& _spoiler
 		&& !_spoiler->revealed;
+	const auto secretCovered = _secretCover
+		&& _spoiler
+		&& !_spoiler->revealed;
 	const auto paintInCenter = !_sensitiveSpoiler
 		&& !mediaEditor
 		&& (radial
 			|| (!loaded && !_data->loading())
 			|| _data->waitingForAlbum()
-			|| ttlCovered);
+			|| ttlCovered
+			|| secretCovered);
 	if (paintInCenter) {
 		const auto radialOpacity = radial
 			? _animation->radial.opacity()
@@ -1041,7 +1045,7 @@ void Photo::drawGrouped(
 			? &sti->historyFileThumbCancel
 			: nullptr;
 		p.setOpacity(backOpacity);
-		const auto ttlIdle = ttlCovered
+		const auto ttlIdle = (ttlCovered || secretCovered)
 			&& !radial
 			&& !_data->loading()
 			&& !_data->waitingForAlbum();

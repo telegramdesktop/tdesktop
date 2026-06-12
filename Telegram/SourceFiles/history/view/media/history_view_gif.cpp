@@ -995,7 +995,10 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 			}
 			Unexpected("Action in Gif::draw.");
 		}();
-		if (ttlCovered && !radial && !_data->loading()) {
+		if ((ttlCovered
+			|| secretCovered)
+			&& !radial
+			&& !_data->loading()) {
 			paintTtlFire(p, inner);
 			paintTtlCountdown(
 				p,
@@ -1004,8 +1007,6 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 				sti->historyFileThumbRadialFg,
 				context.paused);
 			PaintTtlSingleViewBadge(p, inner, _realParent, context);
-		} else if (secretCovered && !radial && !_data->loading()) {
-			PaintTtlFireIcon(p, inner);
 		} else if (icon) {
 			icon->paintInCenter(p, inner);
 		}

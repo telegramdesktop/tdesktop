@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_views.h"
 #include "apiwrap.h"
 #include "base/unixtime.h"
+#include "base/unixtime.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
 #include "data/data_document.h"
@@ -36,6 +37,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/streaming/media_streaming_utility.h"
 #include "payments/payments_checkout_process.h"
 #include "payments/payments_non_panel_process.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "settings/settings_common.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/chat_style.h"
@@ -43,6 +45,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/toast/toast.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/wrap/slide_wrap.h"
+#include "ui/arc_angles.h"
 #include "ui/cached_round_corners.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
@@ -136,15 +139,27 @@ void PaintInterpolatedIcon(
 	p.restore();
 }
 
+TimeId TtlMediaDestroyAt(not_null<HistoryItem*> item) {
+	const auto media = item->mediaDestroyAt();
+	return media
+		? media
+		: item->history()->peer->isSecretChat()
+		? item->ttlDestroyAt()
+		: TimeId();
+}
+
 std::unique_ptr<Ui::TtlCountdown> MakeTtlCountdown(
 		not_null<HistoryItem*> item,
 		Fn<void()> repaint) {
 	const auto media = item->media();
-	const auto ttl = (media && !media->ttlSecondsSingleView())
+	const auto secretTtl = SecretChats::TimedMediaTtl(item);
+	const auto ttl = secretTtl
+		? crl::time(secretTtl)
+		: (media && !media->ttlSecondsSingleView())
 		? media->ttlSeconds()
 		: crl::time();
 	return Ui::MakeTtlCountdown(
-		item->mediaDestroyAt(),
+		TtlMediaDestroyAt(item),
 		ttl,
 		std::move(repaint));
 }
@@ -208,29 +223,6 @@ void PaintTtlSingleViewBadge(
 		p.drawEllipse(rect);
 	}
 	icon.paintInCenter(p, rect);
-}
-
-void PaintTtlFireIcon(QPainter &p, QRect inner) {
-	const auto ratio = style::DevicePixelRatio();
-	static auto cache = QImage();
-	if (cache.size() != inner.size() * ratio) {
-		cache = QImage(
-			inner.size() * ratio,
-			QImage::Format_ARGB32_Premultiplied);
-		cache.setDevicePixelRatio(ratio);
-		cache.fill(Qt::transparent);
-		auto q = QPainter(&cache);
-		auto svg = QSvgRenderer(
-			u":/gui/ttl/video_message_icon.svg"_q);
-		svg.render(
-			&q,
-			QRect(
-				QPoint(),
-				inner.size())
-				- Margins(
-				inner.width() / 4));
-	}
-	p.drawImage(inner.topLeft(), cache);
 }
 
 std::unique_ptr<Media> CreateAttach(

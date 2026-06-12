@@ -1870,12 +1870,9 @@ void OverlayWidget::updateControls() {
 		return dNow;
 	}();
 	_dateText = d.isValid() ? Ui::FormatDateTime(d) : QString();
-	const auto mediaDestroyAt = _message
-		? _message->mediaDestroyAt()
+	const auto destroyAt = _message
+		? HistoryView::TtlMediaDestroyAt(_message)
 		: TimeId();
-	const auto destroyAt = mediaDestroyAt
-		? mediaDestroyAt
-		: (_message ? _message->ttlDestroyAt() : TimeId());
 	if (destroyAt > 0) {
 		const auto left = std::max(
 			destroyAt - base::unixtime::now(),
