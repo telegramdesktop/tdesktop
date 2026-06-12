@@ -668,21 +668,28 @@ void Filler::addInfo() {
 			: tr::lng_context_view_topic(tr::now))
 		: (infoPeer->isChat() || infoPeer->isMegagroup())
 		? tr::lng_context_view_group(tr::now)
-		: infoPeer->isUser()
+		: infoPeer->asOneOnOne()
 		? tr::lng_context_view_profile(tr::now)
 		: (channel && channel->isCommunity())
 		? tr::lng_context_view_community(tr::now)
 		: tr::lng_context_view_channel(tr::now);
-	_addAction(text, [=] {
-		if (const auto strong = weak.get()) {
-			if (base::IsCtrlPressed()) {
-				controller->uiShow()->showBox(
-					PrepareShortInfoBox(infoPeer, controller));
-			} else {
-				controller->showPeerInfo(strong);
+	_addAction(
+		text,
+		[=] {
+			if (const auto strong = weak.get()) {
+				if (base::IsCtrlPressed()) {
+					controller->uiShow()->showBox(
+						PrepareShortInfoBox(
+							infoPeer,
+							controller));
+				} else {
+					controller->showPeerInfo(strong);
+				}
 			}
-		}
-	}, infoPeer->isUser() ? &st::menuIconProfile : &st::menuIconInfo);
+		},
+		infoPeer->asOneOnOne()
+			? &st::menuIconProfile
+			: &st::menuIconInfo);
 }
 
 void Filler::addPostStory() {
