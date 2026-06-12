@@ -585,10 +585,24 @@ void ApiWrap::toggleHistoryArchived(
 }
 
 void ApiWrap::toggleHistoriesArchived(
-		const std::vector<not_null<History*>> &histories,
+		const std::vector<not_null<History*>> &all,
 		bool archived,
 		Fn<void()> callback) {
+	auto histories = std::vector<not_null<History*>>();
+	histories.reserve(all.size());
+	for (const auto history : all) {
+		if (!history->peer->isSecretChat()) {
+			histories.push_back(history);
+		} else if (archived) {
+			history->setFolder(_session->data().folder(Data::Folder::kId));
+		} else {
+			history->clearFolder();
+		}
+	}
 	if (histories.empty()) {
+		if (!all.empty() && callback) {
+			callback();
+		}
 		return;
 	}
 	const auto archiveId = Data::Folder::kId;

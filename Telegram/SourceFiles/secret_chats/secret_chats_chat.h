@@ -63,6 +63,7 @@ public:
 	void captureUserSnapshot();
 	void ensureUserLoaded();
 	void captureNotifySettings();
+	void captureFolder();
 
 	void sendRequest();
 	void sendAccept();
@@ -142,6 +143,7 @@ private:
 	void persist();
 	void syncPeer();
 	void materializeHistory();
+	void setupLocalEntry(not_null<History*> history);
 	void restoreNotifySettings();
 
 	void sendNotifyLayer();

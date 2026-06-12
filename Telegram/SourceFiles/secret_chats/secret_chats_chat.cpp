@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_changes.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
+#include "data/data_folder.h"
 #include "data/data_media_types.h"
 #include "data/data_photo.h"
 #include "data/data_secret_chat.h"
@@ -173,6 +174,11 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 		_peer,
 		Data::PeerUpdate::Flag::Notifications
 	) | rpl::on_next([=] { captureNotifySettings(); }, _lifetime);
+
+	session().changes().historyUpdates(
+		session().data().history(_peer->id),
+		Data::HistoryUpdate::Flag::Folder
+	) | rpl::on_next([=] { captureFolder(); }, _lifetime);
 }
 
 void Chat::notifyNameChanged() {
@@ -222,6 +228,18 @@ void Chat::captureNotifySettings() {
 	_state.notifyKnown = true;
 	_state.notifyMuteUntil = muteUntil;
 	_state.notifySound = sound;
+	persist();
+}
+
+void Chat::captureFolder() {
+	const auto history = session().data().history(_peer->id);
+	const auto folderId = history->folder()
+		? qint32(Data::Folder::kId)
+		: qint32(0);
+	if (_state.folderId == folderId) {
+		return;
+	}
+	_state.folderId = folderId;
 	persist();
 }
 
@@ -755,7 +773,7 @@ void Chat::clearMaterializedHistory() {
 	persistHistory();
 	if (const auto history = session().data().historyLoaded(_peer)) {
 		history->clear(History::ClearType::ClearHistory);
-		history->setupLocalOnlyEntry();
+		setupLocalEntry(history);
 		history->updateChatListEntry();
 	}
 }
@@ -2140,17 +2158,29 @@ void Chat::syncPeer() {
 
 void Chat::materializeHistory() {
 	const auto history = session().data().history(_peer->id);
-	history->setupLocalOnlyEntry();
+	setupLocalEntry(history);
 	if (_state.date > 0 && !history->chatListTimeId()) {
 		history->setChatListTimeId(_state.date);
 	}
 	if (session().data().chatsListLoaded()) {
-		history->updateChatListExistence();
+		showInChatList();
+	}
+}
+
+void Chat::setupLocalEntry(not_null<History*> history) {
+	history->setupLocalOnlyEntry();
+	if (_state.folderId == Data::Folder::kId) {
+		history->setFolder(session().data().folder(_state.folderId));
 	}
 }
 
 void Chat::showInChatList() {
-	session().data().history(_peer->id)->updateChatListExistence();
+	const auto history = session().data().history(_peer->id);
+	history->updateChatListExistence();
+
+	if (const auto folder = history->folder()) {
+		folder->updateChatListSortPosition();
+	}
 }
 
 void Chat::sendTyping(bool typing) {
