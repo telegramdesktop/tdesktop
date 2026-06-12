@@ -148,6 +148,9 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 	materializeHistory();
 	restoreHistory();
 	captureUserSnapshot();
+	if (data->chatsListLoaded()) {
+		ensureUserLoaded();
+	}
 
 	data->itemRemoved(
 	) | rpl::filter([=](not_null<const HistoryItem*> item) {
@@ -173,6 +176,13 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 
 void Chat::notifyNameChanged() {
 	session().changes().peerUpdated(_peer, Data::PeerUpdate::Flag::Name);
+}
+
+void Chat::ensureUserLoaded() {
+	const auto user = this->user();
+	if (!user->isFullLoaded() && user->accessHash()) {
+		user->updateFull();
+	}
 }
 
 void Chat::captureUserSnapshot() {

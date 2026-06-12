@@ -61,6 +61,7 @@ public:
 	void notifyNameChanged();
 	void refreshServiceMessages();
 	void captureUserSnapshot();
+	void ensureUserLoaded();
 	void captureNotifySettings();
 
 	void sendRequest();
