@@ -52,6 +52,7 @@ constexpr auto kWrapperRandomBytes = 15;
 constexpr auto kSeenRandomIdsLimit = 8192;
 constexpr auto kMaxParkedEnvelopes = 64;
 constexpr auto kMaxUnknownKeyParked = 16;
+constexpr auto kMaxInboundTextLength = 64 * 1024;
 
 
 [[nodiscard]] MTPInputEncryptedFile InputEncryptedFile(
@@ -1403,6 +1404,12 @@ void Chat::applyInboundMessage(
 		const SecretApi::MTPDecryptedMessageMedia *media,
 		uint64 groupedId,
 		uint64 replyToRandomId) {
+	if (text.size() > kMaxInboundTextLength) {
+		LOG(("SecretChats Error: dropped an over-long message in "
+			"chat %1."
+			).arg(_state.rawId));
+		return;
+	}
 	using SecretApi::mtpc_decryptedMessageMediaEmpty;
 	using SecretApi::mtpc_decryptedMessageMediaWebPage;
 	const auto textOnly = media
