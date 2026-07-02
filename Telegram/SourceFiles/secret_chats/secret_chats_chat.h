@@ -144,7 +144,7 @@ private:
 	void clearRekey();
 	void persist();
 	void syncPeer();
-	void materializeHistory();
+	void registerChatListEntry();
 	void setupLocalEntry(not_null<History*> history);
 	void restoreNotifySettings();
 

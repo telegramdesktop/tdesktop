@@ -155,7 +155,7 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 	_peer->setUser(user);
 	syncPeer();
 	restoreNotifySettings();
-	materializeHistory();
+	registerChatListEntry();
 	loadHistoryRecords();
 	materializeStartupItems();
 	restoreOutbox();
@@ -2386,7 +2386,7 @@ void Chat::syncPeer() {
 	}
 }
 
-void Chat::materializeHistory() {
+void Chat::registerChatListEntry() {
 	const auto history = session().data().history(_peer->id);
 	setupLocalEntry(history);
 	if (_state.date > 0 && !history->chatListTimeId()) {
