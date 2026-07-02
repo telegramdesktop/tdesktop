@@ -1334,13 +1334,18 @@ void Chat::processInbound(PendingInbound &&message) {
 	maybeRekey();
 }
 
-void Chat::injectViaBotForTest(const QString &botName, const QString &text) {
+void Chat::injectViaBotForTest(
+		const QString &botName,
+		const QString &text,
+		int32 ttl) {
 	using Flag = SecretApi::MTPDdecryptedMessage::Flag;
 	const auto message = SecretApi::MTPDecryptedMessage(
 		SecretApi::MTP_decryptedMessage(
-			MTP_flags(Flag::f_via_bot_name),
+			MTP_flags(botName.isEmpty()
+				? Flag(0)
+				: Flag::f_via_bot_name),
 			MTP_long(allocateRandomId()),
-			MTP_int(0),
+			MTP_int(ttl),
 			MTP_string(text),
 			SecretApi::MTPDecryptedMessageMedia(),
 			MTPVector<SecretApi::MTPMessageEntity>(),

@@ -119,7 +119,10 @@ public:
 
 	void applyTyping();
 
-	void injectViaBotForTest(const QString &botName, const QString &text);
+	void injectViaBotForTest(
+		const QString &botName,
+		const QString &text,
+		int32 ttl = 0);
 
 private:
 	[[nodiscard]] Main::Session &session() const;
