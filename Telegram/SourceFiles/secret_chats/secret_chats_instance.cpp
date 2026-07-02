@@ -614,6 +614,12 @@ void Instance::readHistoryTill(
 	}
 }
 
+void Instance::ensureFullyMaterialized(not_null<SecretChatData*> peer) {
+	if (const auto chat = chatByRawId(peer->rawId())) {
+		chat->ensureFullyMaterialized();
+	}
+}
+
 void Instance::sendTyping(not_null<SecretChatData*> peer, bool typing) {
 	if (const auto chat = chatByRawId(peer->rawId())) {
 		chat->sendTyping(typing);

@@ -100,6 +100,7 @@ public:
 	void readHistoryTill(
 		not_null<SecretChatData*> peer,
 		not_null<HistoryItem*> till);
+	void ensureFullyMaterialized(not_null<SecretChatData*> peer);
 	void openTimedMedia(not_null<SecretChatData*> peer, MsgId msgId);
 
 	void sendTyping(not_null<SecretChatData*> peer, bool typing);

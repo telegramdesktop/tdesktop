@@ -156,7 +156,8 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 	syncPeer();
 	restoreNotifySettings();
 	materializeHistory();
-	restoreHistory();
+	loadHistoryRecords();
+	materializeStartupItems();
 	restoreOutbox();
 	captureUserSnapshot();
 	if (data->chatsListLoaded()) {
@@ -297,6 +298,9 @@ void Chat::restoreNotifySettings() {
 }
 
 void Chat::dropRecordOfRemovedItem(int64 msgId) {
+	if (_dematerializing) {
+		return;
+	}
 	const auto i = ranges::find(_history, msgId, &HistoryRecord::msgId);
 	if (i != end(_history)
 		&& i->destroyAt > 0
@@ -306,6 +310,7 @@ void Chat::dropRecordOfRemovedItem(int64 msgId) {
 		WipeRecord(*i);
 		_history.erase(i);
 		logRemove(msgId);
+		ensurePreviewMaterialized();
 	}
 }
 
@@ -1571,7 +1576,7 @@ FullReplyTo Chat::recordReplyTo(const HistoryRecord &record) const {
 	return { .messageId = id };
 }
 
-void Chat::restoreHistory() {
+void Chat::loadHistoryRecords() {
 	const auto payloads = _owner->loadHistory(_state.id());
 	_history.reserve(payloads.size());
 	for (const auto &payload : payloads) {
@@ -1597,60 +1602,132 @@ void Chat::restoreHistory() {
 		}
 		_history.erase(dropped, end(_history));
 	}
-	const auto history = this->history();
-	auto unread = 0;
 	for (const auto &record : _history) {
-		if (record.ttlChange) {
-			showTtlChangeMessage(
-				record.msgId,
-				record.out,
-				record.ttl,
-				record.date);
-			continue;
-		} else if (record.screenshot) {
-			showScreenshotMessage(record.msgId, record.date);
+		if (record.ttlChange || record.screenshot) {
 			continue;
 		}
 		_randomIdToMsgId[record.randomId] = record.msgId;
 		rememberRandomId(record.randomId);
+	}
+	applyHistoryCounts();
+}
 
-		const auto replyTo = recordReplyTo(record);
-		constexpr auto unreadFlag = MessageFlag::ClientSideUnread;
-		const auto item = record.mediaTl.isEmpty()
-			? history->addNewLocalMessage(
-				{
-					.id = MsgId(record.msgId),
-					.flags = MessageFlag::HasFromId
-						| (replyTo
+void Chat::materializeRecord(const HistoryRecord &record) {
+	if (record.ttlChange) {
+		showTtlChangeMessage(
+			record.msgId,
+			record.out,
+			record.ttl,
+			record.date);
+		return;
+	} else if (record.screenshot) {
+		showScreenshotMessage(record.msgId, record.date);
+		return;
+	}
+	const auto history = this->history();
+	const auto replyTo = recordReplyTo(record);
+	const auto item = record.mediaTl.isEmpty()
+		? history->addNewLocalMessage(
+			{
+				.id = MsgId(record.msgId),
+				.flags = MessageFlag::HasFromId
+					| (replyTo
 						? MessageFlag::HasReplyInfo
-							: MessageFlag())
-						| (record.out
-							? MessageFlags(
-							MessageFlag::Outgoing)
-							: MessageFlags(
-								record.unread
-								? unreadFlag
+						: MessageFlag())
+					| (record.out
+					? MessageFlags(MessageFlag::Outgoing)
+						: MessageFlags(record.unread
+							? MessageFlag::
+							ClientSideUnread
 							: MessageFlag())),
-					.from = record.out
-						? session().userPeerId()
-						: user()->id,
-					.replyTo = replyTo,
-					.date = record.date,
-					.viaBotName = record.viaBotName,
-				},
-				TextWithEntities{
-					record.text,
-					RecordEntities(record, record.text),
-				},
-				MTP_messageMediaEmpty()).get()
-			: materializeMediaItem(record);
-		if (record.destroyAt > 0) {
-			item->applyTTL(record.destroyAt);
-		}
-		if (record.unread) {
-			++unread;
+				.from = record.out
+					? session().userPeerId()
+					: user()->id,
+				.replyTo = replyTo,
+				.date = record.date,
+				.viaBotName = record.viaBotName,
+			},
+			TextWithEntities{
+				record.text,
+				RecordEntities(record, record.text),
+			},
+			MTP_messageMediaEmpty()).get()
+		: materializeMediaItem(record);
+	if (record.destroyAt > 0) {
+		item->applyTTL(record.destroyAt);
+	}
+}
+
+void Chat::materializeStartupItems() {
+	if (_history.empty()) {
+		_fullyMaterialized = true;
+		return;
+	}
+	const auto lastMsgId = _history.back().msgId;
+	auto materialized = 0;
+	for (const auto &record : _history) {
+		if (record.destroyAt > 0 || record.msgId == lastMsgId) {
+			materializeRecord(record);
+			++materialized;
 		}
 	}
+	applyHistoryCounts();
+	if (materialized == int(_history.size())) {
+		_fullyMaterialized = true;
+	}
+}
+
+void Chat::materializeFullHistory() {
+	for (const auto &record : _history) {
+		materializeRecord(record);
+	}
+	applyHistoryCounts();
+	_fullyMaterialized = true;
+}
+
+void Chat::ensurePreviewMaterialized() {
+	if (_fullyMaterialized || _history.empty()) {
+		return;
+	}
+	const auto &last = _history.back();
+	if (!session().data().message(_peer->id, MsgId(last.msgId))) {
+		materializeRecord(last);
+		applyHistoryCounts();
+	}
+}
+
+void Chat::ensureFullyMaterialized() {
+	if (_fullyMaterialized) {
+		return;
+	}
+	dematerializeHistory();
+	materializeFullHistory();
+}
+
+void Chat::dematerializeHistory() {
+	const auto history = session().data().historyLoaded(_peer);
+	if (!history) {
+		return;
+	}
+	auto items = std::vector<not_null<HistoryItem*>>();
+	for (const auto &block : history->blocks) {
+		for (const auto &view : block->messages) {
+			items.push_back(view->data());
+		}
+	}
+	_dematerializing = true;
+	for (const auto item : items) {
+		item->destroy();
+	}
+	_dematerializing = false;
+}
+
+void Chat::applyHistoryCounts() {
+	const auto history = this->history();
+	const auto count = ranges::count_if(
+		_history,
+		[](const HistoryRecord &record) { return record.unread; });
+	const auto unread = int(count);
 	history->setUnreadCount(unread);
 	if (_state.outboxReadTillId > 0) {
 		history->outboxRead(MsgId(_state.outboxReadTillId));
@@ -1854,6 +1931,7 @@ void Chat::applyInboundAction(
 }
 
 void Chat::applyDeleteMessages(const QVector<MTPlong> &randomIds) {
+	auto removed = false;
 	for (const auto &randomId : randomIds) {
 		if (const auto item = itemByRandomId(randomId.v)) {
 			item->destroy();
@@ -1869,7 +1947,12 @@ void Chat::applyDeleteMessages(const QVector<MTPlong> &randomIds) {
 			WipeRecord(*i);
 			_history.erase(i);
 			logRemove(msgId);
+			removed = true;
 		}
+	}
+	if (removed) {
+		ensurePreviewMaterialized();
+		applyHistoryCounts();
 	}
 }
 
@@ -1878,23 +1961,16 @@ void Chat::applyFlushHistory() {
 }
 
 void Chat::readHistory() {
-	const auto history = session().data().historyLoaded(_peer);
-	if (!history) {
-		return;
-	}
-	auto till = (HistoryItem*)nullptr;
-	for (const auto &block : history->blocks) {
-		for (const auto &view : block->messages) {
-			const auto item = view->data();
-			if (!item->out()
-				&& (!till
-					|| item->date() >= till->date())) {
-				till = item;
-			}
+	auto tillDate = TimeId(0);
+	auto tillId = int64(0);
+	for (const auto &record : _history) {
+		if (!record.out && record.date >= tillDate) {
+			tillDate = record.date;
+			tillId = record.msgId;
 		}
 	}
-	if (till) {
-		readHistoryTill(till);
+	if (tillId) {
+		readUpToDate(tillDate, MsgId(tillId));
 	}
 }
 

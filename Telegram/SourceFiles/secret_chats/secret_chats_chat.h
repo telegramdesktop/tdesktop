@@ -102,6 +102,7 @@ public:
 
 	void readHistory();
 	void readHistoryTill(not_null<HistoryItem*> till);
+	void ensureFullyMaterialized();
 	void openTimedMedia(MsgId msgId);
 	[[nodiscard]] bool mediaCovered(MsgId msgId) const;
 	[[nodiscard]] int32 mediaTtl(MsgId msgId) const;
@@ -307,7 +308,13 @@ private:
 	[[nodiscard]] bool isCovered(const HistoryRecord &record) const;
 	void scrubRecordMedia(const HistoryRecord &record);
 	void dropRecordOfRemovedItem(int64 msgId);
-	void restoreHistory();
+	void loadHistoryRecords();
+	void materializeRecord(const HistoryRecord &record);
+	void materializeStartupItems();
+	void materializeFullHistory();
+	void ensurePreviewMaterialized();
+	void dematerializeHistory();
+	void applyHistoryCounts();
 	void restoreOutbox();
 	void logAppend(const HistoryRecord &record);
 	void logUpdate(const HistoryRecord &record);
@@ -343,6 +350,8 @@ private:
 	base::flat_map<uint64, int64> _randomIdToMsgId;
 
 	std::vector<HistoryRecord> _history;
+	bool _fullyMaterialized = false;
+	bool _dematerializing = false;
 
 	base::flat_map<int64, PendingUpload> _pendingUploads;
 

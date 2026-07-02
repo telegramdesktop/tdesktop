@@ -142,6 +142,10 @@ SecretWidget::SecretWidget(
 	_scroll.get(),
 	controller->chatStyle(),
 	static_cast<HistoryView::CornerButtonsDelegate*>(this)) {
+	if (const auto secret = _peer->asSecretChat()) {
+		session().secretChats().ensureFullyMaterialized(secret);
+	}
+
 	controller->chatStyle()->paletteChanged(
 	) | rpl::on_next([=] { _scroll->updateBars(); }, _scroll->lifetime());
 
