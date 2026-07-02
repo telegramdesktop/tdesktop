@@ -109,6 +109,9 @@ public:
 	[[nodiscard]] const std::vector<HistoryRecord> &records() const {
 		return _history;
 	}
+	[[nodiscard]] const std::vector<OutboxOp> &outboxOps() const {
+		return _state.outbox;
+	}
 
 	void applyMessagesRead(TimeId maxDate);
 
