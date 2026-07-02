@@ -25,6 +25,8 @@
 
 namespace SecretChats {
 
+using ChatHelpers::kMaxInboundTtl;
+
 using ChatHelpers::BuildWrapper;
 using ChatHelpers::RecordEntities;
 
@@ -282,7 +284,7 @@ void Chat::applyInboundMedia(
 		randomId,
 		false,
 		true,
-		std::max(ttl, 0),
+		std::clamp(ttl, 0, kMaxInboundTtl),
 		message.date,
 		media,
 		message.file,

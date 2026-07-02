@@ -44,6 +44,8 @@ using NotifyLayerAction = SecretApi::MTPDdecryptedMessageActionNotifyLayer;
 
 namespace {
 
+using ChatHelpers::kMaxInboundTtl;
+
 using ChatHelpers::BuildWrapper;
 using ChatHelpers::RecordEntities;
 
@@ -53,6 +55,7 @@ constexpr auto kSeenRandomIdsLimit = 8192;
 constexpr auto kMaxParkedEnvelopes = 64;
 constexpr auto kMaxUnknownKeyParked = 16;
 constexpr auto kMaxInboundTextLength = 64 * 1024;
+
 
 
 [[nodiscard]] MTPInputEncryptedFile InputEncryptedFile(
@@ -664,6 +667,7 @@ void Chat::setTTL(int32 ttl) {
 }
 
 void Chat::applyTTL(bool out, int32 ttl, TimeId date) {
+	ttl = std::clamp(ttl, 0, kMaxInboundTtl);
 	_state.ttl = ttl;
 	persist();
 	syncPeer();
@@ -1466,7 +1470,7 @@ void Chat::applyInboundText(
 		randomId,
 		false,
 		true,
-		std::max(ttl, 0),
+		std::clamp(ttl, 0, kMaxInboundTtl),
 		message.date,
 		text,
 		entities,
