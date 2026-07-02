@@ -31,6 +31,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/settings_recent_searches.h"
 #include "storage/cache/storage_cache_types.h"
 #include "storage/details/storage_file_utilities.h"
+#include "storage/details/storage_secret_chat_log.h"
 #include "storage/details/storage_settings_scheme.h"
 #include "storage/localstorage.h"
 #include "storage/serialize_common.h"
@@ -308,7 +309,11 @@ base::flat_set<QString> Account::collectGoodNames() const {
 	}
 	for (const auto &[key, value] : _secretChatsMap) {
 		push(value.state);
-		push(value.history);
+		if (value.historyLog) {
+			auto name = ToFilePart(value.historyLog);
+			result.emplace(name);
+			result.emplace(name + 'c');
+		}
 	}
 	push(_secretChatsIndexKey);
 	for (const auto &value : keys) {
@@ -837,6 +842,7 @@ void Account::reset() {
 	_voiceDrafts = nullptr;
 	ScheduleRemoveFolder(VoiceDrafts::Path(_basePath));
 
+	_secretChatLogs.clear();
 	auto names = collectGoodNames();
 	_draftsMap.clear();
 	_draftCursorsMap.clear();
@@ -3505,57 +3511,40 @@ void Account::writeSecretChatsQts(int32 qts) {
 	writeSecretChatsIndex();
 }
 
+not_null<details::SecretChatLog*> Account::secretChatLog(
+		SecretChatId id,
+		SecretChatKeys &keys) {
+	Expects(_localKey != nullptr);
+
+	auto &log = _secretChatLogs[id];
+	if (!log) {
+		if (!keys.historyLog) {
+			keys.historyLog = GenerateKey(_basePath);
+			writeSecretChatsIndex();
+		}
+		log = std::make_unique<details::SecretChatLog>(
+			_basePath + ToFilePart(keys.historyLog),
+			EncryptionKey(bytes::make_vector(_localKey->data())));
+	}
+	return log.get();
+}
+
 void Account::writeSecretChatHistory(
 		SecretChatId id,
-		const QByteArray &serialized) {
+		const details::SecretChatLogOp &op) {
 	const auto i = _secretChatsMap.find(id);
 	if (i == _secretChatsMap.cend()) {
 		return;
-	} else if (serialized.isEmpty()) {
-		if (i->second.history) {
-			ClearKey(i->second.history, _basePath);
-			i->second.history = 0;
-			writeSecretChatsIndex();
-		}
-		return;
 	}
-	const auto registering = !i->second.history;
-	if (registering) {
-		i->second.history = GenerateKey(_basePath);
-	}
-	auto data = EncryptedDescriptor(Serialize::bytearraySize(serialized));
-	data.stream << serialized;
-	auto file = FileWriteDescriptor(i->second.history, _basePath);
-	file.writeEncrypted(data, _localKey);
-
-	if (registering) {
-		writeSecretChatsIndex();
-	}
+	secretChatLog(id, i->second)->write({ op });
 }
 
-QByteArray Account::readSecretChatHistory(SecretChatId id) const {
+std::vector<QByteArray> Account::readSecretChatHistory(SecretChatId id) {
 	const auto i = _secretChatsMap.find(id);
-	if (i == _secretChatsMap.cend() || !i->second.history) {
+	if (i == _secretChatsMap.cend() || !i->second.historyLog) {
 		return {};
 	}
-	auto history = FileReadDescriptor();
-	if (!ReadEncryptedFile(
-			history,
-		i->second.history,
-		_basePath,
-		_localKey)) {
-		LOG(("App Error: could not read secret chat history %1."
-			).arg(rawIdFromSecretChatId(id)));
-		return {};
-	}
-	auto result = QByteArray();
-	history.stream >> result;
-	if (history.stream.status() != QDataStream::Ok) {
-		LOG(("App Error: could not parse secret chat history %1."
-			).arg(rawIdFromSecretChatId(id)));
-		return {};
-	}
-	return result;
+	return secretChatLog(id, i->second)->readAll();
 }
 
 void Account::removeSecretChat(SecretChatId id) {
@@ -3563,11 +3552,12 @@ void Account::removeSecretChat(SecretChatId id) {
 	if (i == _secretChatsMap.cend()) {
 		return;
 	}
+	_secretChatLogs.erase(id);
 	if (i->second.state) {
 		ClearKey(i->second.state, _basePath);
 	}
-	if (i->second.history) {
-		ClearKey(i->second.history, _basePath);
+	if (i->second.historyLog) {
+		ClearKey(i->second.historyLog, _basePath);
 	}
 	_secretChatsMap.erase(i);
 	writeSecretChatsIndex();

@@ -62,7 +62,7 @@ FullMsgId Chat::sendFile(
 		.groupedId = groupedId,
 		.replyToRandomId = replyToRandomId,
 	});
-	persistHistory();
+	logAppend(_history.back());
 	const auto shownCaption = TextWithEntities{
 		caption.text,
 		RecordEntities(_history.back(), caption.text),
@@ -221,7 +221,7 @@ void Chat::applySentFile(
 		&HistoryRecord::msgId);
 	if (i != end(_history)) {
 		i->file = envelope;
-		persistHistory();
+		logUpdate(*i);
 		if (const auto media = ParseMedia(i->mediaTl)) {
 			RegisterFileSecret(&session(), envelope.id, *media);
 		}
@@ -255,7 +255,7 @@ void Chat::dropSendingMedia(int64 msgId) {
 		scrubRecordMedia(*i);
 		WipeRecord(*i);
 		_history.erase(i);
-		persistHistory();
+		logRemove(msgId);
 	}
 }
 
@@ -321,7 +321,7 @@ void Chat::addMediaMessage(
 		.replyToRandomId = replyToRandomId,
 		.viaBotName = viaBotName,
 	});
-	persistHistory();
+	logAppend(_history.back());
 	materializeMediaItem(_history.back());
 }
 

@@ -308,7 +308,10 @@ private:
 	void scrubRecordMedia(const HistoryRecord &record);
 	void dropRecordOfRemovedItem(int64 msgId);
 	void restoreHistory();
-	void persistHistory();
+	void logAppend(const HistoryRecord &record);
+	void logUpdate(const HistoryRecord &record);
+	void logRemove(int64 msgId);
+	void logClear();
 	void readUpToDate(TimeId maxDate, MsgId tillId);
 	void ackHisInSeqNo(int32 hisInSeqNo);
 	void requestResend(int32 fromRaw, int32 tillRaw);

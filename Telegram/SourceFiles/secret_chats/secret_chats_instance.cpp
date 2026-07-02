@@ -30,6 +30,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_media.h"
 #include "secret_chats/secret_chats_store.h"
 #include "secret_scheme.h"
+#include "storage/details/storage_secret_chat_log.h"
 #include "storage/file_download.h"
 #include "storage/file_upload.h"
 #include "storage/localimageloader.h"
@@ -663,11 +664,13 @@ void Instance::saveState(const ChatState &state) {
 		SerializeState(state));
 }
 
-void Instance::saveHistory(SecretChatId id, const QByteArray &serialized) {
-	_session->local().writeSecretChatHistory(id, serialized);
+void Instance::logHistory(
+		SecretChatId id,
+		const Storage::details::SecretChatLogOp &op) {
+	_session->local().writeSecretChatHistory(id, op);
 }
 
-QByteArray Instance::loadHistory(SecretChatId id) {
+std::vector<QByteArray> Instance::loadHistory(SecretChatId id) {
 	return _session->local().readSecretChatHistory(id);
 }
 

@@ -161,11 +161,6 @@ void WipeRecord(HistoryRecord &record);
 [[nodiscard]] std::optional<ChatState> DeserializeState(
 	const QByteArray &serialized);
 
-[[nodiscard]] QByteArray SerializeHistory(
-	const std::vector<HistoryRecord> &history);
-[[nodiscard]] std::vector<HistoryRecord> DeserializeHistory(
-	const QByteArray &serialized);
-
 [[nodiscard]] QByteArray SerializeRecord(const HistoryRecord &record);
 [[nodiscard]] std::optional<HistoryRecord> DeserializeRecord(
 	const QByteArray &payload);

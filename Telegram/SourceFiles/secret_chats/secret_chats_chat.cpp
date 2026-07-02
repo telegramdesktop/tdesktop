@@ -35,6 +35,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_media.h"
 #include "secret_scheme.h"
+#include "storage/details/storage_secret_chat_log.h"
 #include "ui/text/format_values.h"
 
 namespace SecretChats {
@@ -295,7 +296,7 @@ void Chat::dropRecordOfRemovedItem(int64 msgId) {
 		scrubRecordMedia(*i);
 		WipeRecord(*i);
 		_history.erase(i);
-		persistHistory();
+		logRemove(msgId);
 	}
 }
 
@@ -563,7 +564,7 @@ void Chat::sendSticker(
 		.mediaTl = SerializeMedia(media),
 		.replyToRandomId = replyToRandomId,
 	});
-	persistHistory();
+	logAppend(_history.back());
 	const auto itemReplyTo = recordReplyTo(_history.back());
 	history()->addNewLocalMessage(
 		{
@@ -638,11 +639,11 @@ void Chat::deleteMessages(const std::vector<int64> &msgIds) {
 		scrubRecordMedia(*i);
 		WipeRecord(*i);
 		_history.erase(i);
+		logRemove(msgId);
 	}
 	if (randomIds.isEmpty()) {
 		return;
 	}
-	persistHistory();
 	if (_state.state == State::Ready) {
 		sendServiceAction(
 			SecretApi::MTP_decryptedMessageActionDeleteMessages(
@@ -679,7 +680,7 @@ void Chat::addTtlChangeMessage(
 		.ttl = ttl,
 		.date = date,
 	});
-	persistHistory();
+	logAppend(_history.back());
 	showTtlChangeMessage(msgId, out, ttl, date);
 }
 
@@ -731,7 +732,7 @@ void Chat::addScreenshotMessage(int64 msgId, TimeId date) {
 		.screenshot = true,
 		.date = date,
 	});
-	persistHistory();
+	logAppend(_history.back());
 	showScreenshotMessage(msgId, date);
 }
 
@@ -788,7 +789,7 @@ void Chat::clearMaterializedHistory() {
 		WipeRecord(record);
 	}
 	_history.clear();
-	persistHistory();
+	logClear();
 	if (const auto history = session().data().historyLoaded(_peer)) {
 		history->clear(History::ClearType::ClearHistory);
 		setupLocalEntry(history);
@@ -1484,7 +1485,7 @@ void Chat::addTextMessage(
 		.replyToRandomId = replyToRandomId,
 		.viaBotName = viaBotName,
 	});
-	persistHistory();
+	logAppend(_history.back());
 	const auto &record = _history.back();
 	const auto replyTo = recordReplyTo(record);
 	history()->addNewLocalMessage(
@@ -1537,7 +1538,13 @@ FullReplyTo Chat::recordReplyTo(const HistoryRecord &record) const {
 }
 
 void Chat::restoreHistory() {
-	_history = DeserializeHistory(_owner->loadHistory(_state.id()));
+	const auto payloads = _owner->loadHistory(_state.id());
+	_history.reserve(payloads.size());
+	for (const auto &payload : payloads) {
+		if (auto record = DeserializeRecord(payload)) {
+			_history.push_back(std::move(*record));
+		}
+	}
 	if (_history.empty()) {
 		return;
 	}
@@ -1551,10 +1558,10 @@ void Chat::restoreHistory() {
 		});
 	if (dropped != end(_history)) {
 		for (auto i = dropped; i != end(_history); ++i) {
+			logRemove(i->msgId);
 			WipeRecord(*i);
 		}
 		_history.erase(dropped, end(_history));
-		persistHistory();
 	}
 	const auto history = this->history();
 	auto unread = 0;
@@ -1616,8 +1623,45 @@ void Chat::restoreHistory() {
 	}
 }
 
-void Chat::persistHistory() {
-	_owner->saveHistory(_state.id(), SerializeHistory(_history));
+void Chat::logAppend(const HistoryRecord &record) {
+	_owner->logHistory(
+		_state.id(),
+		{
+			.type = Storage::details::SecretChatLogOp::Type::
+				Append,
+			.key = record.msgId,
+			.payload = SerializeRecord(record),
+		});
+}
+
+void Chat::logUpdate(const HistoryRecord &record) {
+	_owner->logHistory(
+		_state.id(),
+		{
+			.type = Storage::details::SecretChatLogOp::Type::
+				Update,
+			.key = record.msgId,
+			.payload = SerializeRecord(record),
+		});
+}
+
+void Chat::logRemove(int64 msgId) {
+	_owner->logHistory(
+		_state.id(),
+		{
+			.type = Storage::details::SecretChatLogOp::Type::
+				Remove,
+			.key = msgId,
+		});
+}
+
+void Chat::logClear() {
+	_owner->logHistory(
+		_state.id(),
+		{
+			.type = Storage::details::SecretChatLogOp::Type::
+				Clear,
+		});
 }
 
 void Chat::rememberItem(uint64 randomId, int64 msgId) {
@@ -1717,7 +1761,6 @@ void Chat::applyInboundAction(
 }
 
 void Chat::applyDeleteMessages(const QVector<MTPlong> &randomIds) {
-	auto changed = false;
 	for (const auto &randomId : randomIds) {
 		if (const auto item = itemByRandomId(randomId.v)) {
 			item->destroy();
@@ -1727,14 +1770,12 @@ void Chat::applyDeleteMessages(const QVector<MTPlong> &randomIds) {
 			uint64(randomId.v),
 			&HistoryRecord::randomId);
 		if (i != end(_history)) {
+			const auto msgId = i->msgId;
 			scrubRecordMedia(*i);
 			WipeRecord(*i);
 			_history.erase(i);
-			changed = true;
+			logRemove(msgId);
 		}
-	}
-	if (changed) {
-		persistHistory();
 	}
 }
 
@@ -1839,7 +1880,7 @@ void Chat::openTimedMedia(MsgId msgId) {
 		return;
 	}
 	startDestroyCountdown(*i, base::unixtime::now() + i->ttl);
-	persistHistory();
+	logUpdate(*i);
 	if (_state.state == State::Ready) {
 		sendServiceAction(
 			SecretApi::MTP_decryptedMessageActionReadMessages(
@@ -1850,7 +1891,6 @@ void Chat::openTimedMedia(MsgId msgId) {
 }
 
 void Chat::applyContentRead(const QVector<MTPlong> &randomIds) {
-	auto changed = false;
 	const auto now = base::unixtime::now();
 	for (const auto &randomId : randomIds) {
 		const auto i = ranges::find(
@@ -1862,16 +1902,12 @@ void Chat::applyContentRead(const QVector<MTPlong> &randomIds) {
 			&& i->ttl > 0
 			&& !i->destroyAt) {
 			startDestroyCountdown(*i, now + i->ttl);
-			changed = true;
+			logUpdate(*i);
 		}
-	}
-	if (changed) {
-		persistHistory();
 	}
 }
 
 void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
-	auto changed = false;
 	auto remaining = 0;
 	const auto now = base::unixtime::now();
 	for (auto &record : _history) {
@@ -1879,7 +1915,6 @@ void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
 			continue;
 		} else if (record.date <= maxDate) {
 			record.unread = false;
-			changed = true;
 			if (!record.ttlChange
 				&& record.ttl > 0
 				&& !record.destroyAt
@@ -1888,6 +1923,7 @@ void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
 					record,
 					now + record.ttl);
 			}
+			logUpdate(record);
 		} else {
 			++remaining;
 		}
@@ -1909,9 +1945,6 @@ void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
 		}
 		history->updateChatListEntry();
 	}
-	if (changed) {
-		persistHistory();
-	}
 	if (maxDate > _readTillDate) {
 		_readTillDate = maxDate;
 		session().api().request(
@@ -1923,7 +1956,6 @@ void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
 }
 
 void Chat::applyMessagesRead(TimeId maxDate) {
-	auto changed = false;
 	auto readTillId = int64(0);
 	const auto now = base::unixtime::now();
 	for (auto &record : _history) {
@@ -1938,11 +1970,8 @@ void Chat::applyMessagesRead(TimeId maxDate) {
 			&& !record.destroyAt
 			&& !isCovered(record)) {
 			startDestroyCountdown(record, now + record.ttl);
-			changed = true;
+			logUpdate(record);
 		}
-	}
-	if (changed) {
-		persistHistory();
 	}
 	if (readTillId > _state.outboxReadTillId) {
 		_state.outboxReadTillId = readTillId;

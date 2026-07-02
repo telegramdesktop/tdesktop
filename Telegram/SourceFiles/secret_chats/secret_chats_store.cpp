@@ -16,7 +16,6 @@ namespace SecretChats {
 namespace {
 
 constexpr auto kStateVersion = qint32(9);
-constexpr auto kHistoryVersion = qint32(9);
 constexpr auto kRecordVersion = qint32(1);
 
 enum class StateFlag : qint32 {
@@ -505,131 +504,6 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 	result.dhVersion = dhVersion;
 	result.exponent = exponent;
 	result.gaOrB = gaOrB;
-	return result;
-}
-
-QByteArray SerializeHistory(const std::vector<HistoryRecord> &history) {
-	auto result = QByteArray();
-	{
-		auto buffer = QBuffer(&result);
-		buffer.open(QIODevice::WriteOnly);
-		auto stream = QDataStream(&buffer);
-		stream.setVersion(QDataStream::Qt_5_1);
-		stream << qint32(kHistoryVersion) << qint32(history.size());
-		for (const auto &record : history) {
-			const auto screenshot = record.screenshot
-				? qint32(RecordFlag::Screenshot)
-				: 0;
-			stream
-				<< qint64(record.msgId)
-				<< quint64(record.randomId)
-				<< ((record.out ? qint32(RecordFlag::Out) : 0)
-					| (record.unread ? qint32(
-						RecordFlag::Unread) : 0)
-					| (record.ttlChange ? qint32(
-						RecordFlag::TtlChange) : 0)
-					| screenshot)
-				<< qint32(record.ttl)
-				<< qint32(record.destroyAt)
-				<< qint32(record.date)
-				<< record.text
-				<< record.mediaTl
-				<< quint64(record.file.id)
-				<< quint64(record.file.accessHash)
-				<< qint64(record.file.size)
-				<< qint32(record.file.dcId)
-				<< qint32(record.file.fingerprint)
-				<< quint64(record.groupedId)
-				<< quint64(record.replyToRandomId)
-				<< record.entitiesTl
-				<< record.viaBotName;
-		}
-	}
-	return result;
-}
-
-std::vector<HistoryRecord> DeserializeHistory(const QByteArray &serialized) {
-	auto result = std::vector<HistoryRecord>();
-	if (serialized.isEmpty()) {
-		return result;
-	}
-	auto stream = QDataStream(serialized);
-	stream.setVersion(QDataStream::Qt_5_1);
-	auto version = qint32();
-	auto count = qint32();
-	stream >> version >> count;
-	if (stream.status() != QDataStream::Ok
-		|| version < 1
-		|| version > kHistoryVersion
-		|| count < 0) {
-		LOG(("SecretChats Error: could not parse a history blob."));
-		return result;
-	}
-	result.reserve(count);
-	for (auto i = qint32(0); i != count; ++i) {
-		auto record = HistoryRecord();
-		auto flags = qint32();
-		auto ttl = qint32();
-		auto destroyAt = qint32();
-		auto date = qint32();
-		stream >> record.msgId >> record.randomId >> flags;
-		if (version >= 2) {
-			stream >> ttl;
-		}
-		if (version >= 3) {
-			stream >> destroyAt;
-		}
-		stream >> date >> record.text;
-		if (version >= 4) {
-			auto fileId = quint64();
-			auto fileAccessHash = quint64();
-			auto fileSize = qint64();
-			auto fileDcId = qint32();
-			auto fileFingerprint = qint32();
-			stream
-				>> record.mediaTl
-				>> fileId
-				>> fileAccessHash
-				>> fileSize
-				>> fileDcId
-				>> fileFingerprint;
-			record.file = {
-				.id = fileId,
-				.accessHash = fileAccessHash,
-				.size = fileSize,
-				.dcId = fileDcId,
-				.fingerprint = fileFingerprint,
-			};
-		}
-		if (version >= 5) {
-			stream >> record.groupedId;
-		}
-		if (version >= 6) {
-			stream >> record.replyToRandomId;
-		}
-		if (version >= 7) {
-			stream >> record.entitiesTl;
-		}
-		if (version >= 8) {
-			stream >> record.viaBotName;
-		}
-		if (stream.status() != QDataStream::Ok) {
-			LOG(
-				("SecretChats Error: could not parse history "
-					"entries."));
-			return {};
-		}
-		record.out = (flags & qint32(RecordFlag::Out)) != 0;
-		record.unread = (flags & qint32(RecordFlag::Unread)) != 0;
-		record.ttlChange = (flags & qint32(
-			RecordFlag::TtlChange)) != 0;
-		record.screenshot = (flags & qint32(
-			RecordFlag::Screenshot)) != 0;
-		record.ttl = ttl;
-		record.destroyAt = destroyAt;
-		record.date = date;
-		result.push_back(std::move(record));
-	}
 	return result;
 }
 

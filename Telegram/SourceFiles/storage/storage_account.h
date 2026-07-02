@@ -44,6 +44,8 @@ namespace Storage {
 namespace details {
 struct ReadSettingsContext;
 struct FileReadDescriptor;
+struct SecretChatLogOp;
+class SecretChatLog;
 } // namespace details
 
 class EncryptionKey;
@@ -269,8 +271,10 @@ public:
 		const QByteArray &serialized);
 	[[nodiscard]] QByteArray readSecretChatState(SecretChatId id) const;
 	void writeSecretChatHistory(
-		SecretChatId id, const QByteArray &serialized);
-	[[nodiscard]] QByteArray readSecretChatHistory(SecretChatId id) const;
+		SecretChatId id,
+		const details::SecretChatLogOp &op);
+	[[nodiscard]] std::vector<QByteArray> readSecretChatHistory(
+		SecretChatId id);
 	void removeSecretChat(SecretChatId id);
 
 	[[nodiscard]] auto secretChatTombstones() const
@@ -417,9 +421,16 @@ private:
 
 	struct SecretChatKeys {
 		FileKey state = 0;
-		FileKey history = 0;
+		FileKey historyLog = 0;
 	};
+	[[nodiscard]] not_null<details::SecretChatLog*> secretChatLog(
+		SecretChatId id,
+		SecretChatKeys &keys);
+
 	base::flat_map<SecretChatId, SecretChatKeys> _secretChatsMap;
+	base::flat_map<
+		SecretChatId,
+		std::unique_ptr<details::SecretChatLog>> _secretChatLogs;
 	base::flat_map<int32, bool> _secretChatsTombstones;
 	QByteArray _secretChatsDhVerified;
 

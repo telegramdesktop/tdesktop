@@ -4,6 +4,6 @@
 
 namespace Storage {
 
-constexpr auto kSecretChatsIndexVersion = qint32(3);
+constexpr auto kSecretChatsIndexVersion = qint32(4);
 
 } // namespace Storage

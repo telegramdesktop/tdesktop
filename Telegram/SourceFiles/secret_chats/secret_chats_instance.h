@@ -27,6 +27,10 @@ namespace Main {
 class Session;
 } // namespace Main
 
+namespace Storage::details {
+struct SecretChatLogOp;
+} // namespace Storage::details
+
 namespace SecretChats {
 
 class Chat;
@@ -115,8 +119,10 @@ public:
 	void abortOnLostUpdates();
 
 	void saveState(const ChatState &state);
-	void saveHistory(SecretChatId id, const QByteArray &serialized);
-	[[nodiscard]] QByteArray loadHistory(SecretChatId id);
+	void logHistory(
+		SecretChatId id,
+		const Storage::details::SecretChatLogOp &op);
+	[[nodiscard]] std::vector<QByteArray> loadHistory(SecretChatId id);
 
 	using DhConfigUser = Fn<void(
 		const DhConfig &config,
