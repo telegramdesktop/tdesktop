@@ -17,7 +17,8 @@ namespace Storage::details {
 namespace {
 
 constexpr auto kBlockSize = int64(CtrState::kBlockSize);
-constexpr auto kMaxPayloadSize = qint32(1024 * 1024);
+
+constexpr auto kMaxPayloadSize = qint32(4 * 1024 * 1024);
 constexpr auto kCompactThreshold = int64(128);
 
 struct FrameHeader {
@@ -268,8 +269,11 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 }
 
 bool SecretChatLog::WriteFrame(File &file, const SecretChatLogOp &op) {
-	Expects(op.payload.size() <= kMaxPayloadSize);
-
+	if (op.payload.size() > kMaxPayloadSize) {
+		LOG(("SecretChats Error: oversized history log frame (%1)."
+			).arg(op.payload.size()));
+		return false;
+	}
 	const auto header = FrameHeader{
 		.op = qint32(op.type),
 		.size = qint32(op.payload.size()),
