@@ -394,6 +394,9 @@ QString ToFilePart(FileKey val) {
 }
 
 bool KeyAlreadyUsed(QString &name) {
+	if (QFileInfo::exists(name)) {
+		return true;
+	}
 	name += '0';
 	if (QFileInfo::exists(name)) {
 		return true;
@@ -403,6 +406,10 @@ bool KeyAlreadyUsed(QString &name) {
 		return true;
 	}
 	name[name.size() - 1] = 's';
+	if (QFileInfo::exists(name)) {
+		return true;
+	}
+	name[name.size() - 1] = 'c';
 	if (QFileInfo::exists(name)) {
 		return true;
 	}
@@ -426,11 +433,15 @@ FileKey GenerateKey(const QString &basePath) {
 void ClearKey(const FileKey &key, const QString &basePath) {
 	QString name;
 	name.reserve(basePath.size() + 0x11);
-	name.append(basePath).append(ToFilePart(key)).append('0');
+	name.append(basePath).append(ToFilePart(key));
+	QFile::remove(name);
+	name.append('0');
 	QFile::remove(name);
 	name[name.size() - 1] = '1';
 	QFile::remove(name);
 	name[name.size() - 1] = 's';
+	QFile::remove(name);
+	name[name.size() - 1] = 'c';
 	QFile::remove(name);
 }
 
