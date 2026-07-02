@@ -331,6 +331,9 @@ private:
 
 	base::flat_map<uint64, int> _sendRetries;
 
+	crl::time _resendWindowStart = 0;
+	int _resendServedInWindow = 0;
+
 	std::vector<ParkedEnvelope> _parkedEnvelopes;
 	std::vector<ParkedEnvelope> _unknownKeyParked;
 

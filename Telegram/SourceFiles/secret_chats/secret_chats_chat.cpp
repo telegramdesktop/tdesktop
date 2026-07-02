@@ -58,6 +58,9 @@ constexpr auto kMaxInboundTextLength = 64 * 1024;
 
 
 
+constexpr auto kResendWindow = crl::time(60 * 1000);
+constexpr auto kResendServedPerWindow = 4096;
+
 [[nodiscard]] MTPInputEncryptedFile InputEncryptedFile(
 		const OutboxFile &file) {
 	switch (file.kind) {
@@ -2102,6 +2105,17 @@ void Chat::serveResend(int32 startWire, int32 endWire) {
 	const auto tillRaw = endWire / 2;
 	if (tillRaw - fromRaw >= 1000) {
 		failAndDiscard(u"Too large resend request."_q);
+		return;
+	}
+	const auto now = crl::now();
+	if (now - _resendWindowStart > kResendWindow) {
+		_resendWindowStart = now;
+		_resendServedInWindow = 0;
+	}
+	_resendServedInWindow += (tillRaw - fromRaw + 1);
+	if (_resendServedInWindow > kResendServedPerWindow) {
+		LOG(("SecretChats Error: throttling resend flood in chat %1."
+			).arg(_state.rawId));
 		return;
 	}
 	LOG(("SecretChats Info: serving resend %1..%2 in chat %3."
