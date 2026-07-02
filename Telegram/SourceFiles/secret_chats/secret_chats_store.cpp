@@ -15,8 +15,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace SecretChats {
 namespace {
 
-constexpr auto kStateVersion = qint32(9);
+constexpr auto kStateVersion = qint32(10);
 constexpr auto kRecordVersion = qint32(1);
+constexpr auto kOutboxOpVersion = qint32(1);
 
 enum class StateFlag : qint32 {
 	Out = (1 << 0),
@@ -150,24 +151,7 @@ QByteArray SerializeState(const ChatState &state) {
 			<< state.exponent
 			<< state.gaOrB
 			<< qint32(state.mtprotoV2Watermark)
-			<< qint64(state.lastMsgId)
-			<< qint32(state.outbox.size());
-		for (const auto &op : state.outbox) {
-			stream
-				<< qint32(op.seq)
-				<< quint64(op.randomId)
-				<< qint64(op.msgId)
-				<< ((op.service ? qint32(OpFlag::Service) : 0)
-					| (op.sent ? qint32(
-						OpFlag::Sent) : 0))
-				<< op.wrapper
-				<< qint32(op.file.kind)
-				<< quint64(op.file.id)
-				<< quint64(op.file.accessHash)
-				<< qint32(op.file.parts)
-				<< qint32(op.file.fingerprint)
-				<< qint32(op.file.big ? 1 : 0);
-		}
+			<< qint64(state.lastMsgId);
 		stream
 			<< qint32(state.resendRequestedTill)
 			<< qint32(state.pendingInbound.size());
@@ -287,52 +271,61 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 	auto resendRequestedTill = qint32(-1);
 	auto pendingInbound = base::flat_map<int32, PendingInbound>();
 	if (version >= 2) {
-		auto count = qint32();
-		stream >> mtprotoV2Watermark >> lastMsgId >> count;
-		if (stream.status() != QDataStream::Ok || count < 0) {
+		stream >> mtprotoV2Watermark >> lastMsgId;
+		if (stream.status() != QDataStream::Ok) {
 			return std::nullopt;
 		}
-		outbox.reserve(count);
-		for (auto i = qint32(0); i != count; ++i) {
-			auto seq = qint32();
-			auto randomId = quint64();
-			auto msgId = qint64();
-			auto opFlags = qint32();
-			auto wrapper = QByteArray();
-			stream
-				>> seq
-				>> randomId
-				>> msgId
-				>> opFlags
-				>> wrapper;
-			auto file = OutboxFile();
-			if (version >= 5) {
-				auto kind = qint32();
-				auto big = qint32();
-				stream
-					>> kind
-					>> file.id
-					>> file.accessHash
-					>> file.parts
-					>> file.fingerprint
-					>> big;
-				file.kind = (kind >= 0
-					&& kind <= qint32(
-					OutboxFileKind::Remote))
-					? OutboxFileKind(kind)
-					: OutboxFileKind::None;
-				file.big = (big != 0);
+		if (version < 10) {
+			auto count = qint32();
+			stream >> count;
+			if (stream.status() != QDataStream::Ok || count < 0) {
+				return std::nullopt;
 			}
-			outbox.push_back({
-				.seq = seq,
-				.randomId = randomId,
-				.msgId = msgId,
-				.service = (opFlags & qint32(
-					OpFlag::Service)) != 0,
-				.sent = (opFlags & qint32(OpFlag::Sent)) != 0,
-				.wrapper = wrapper,
-				.file = file,
-			});
+			outbox.reserve(count);
+			for (auto i = qint32(0); i != count; ++i) {
+				auto seq = qint32();
+				auto randomId = quint64();
+				auto msgId = qint64();
+				auto opFlags = qint32();
+				auto wrapper = QByteArray();
+				stream
+					>> seq
+					>> randomId
+					>> msgId
+					>> opFlags
+					>> wrapper;
+				auto file = OutboxFile();
+				if (version >= 5) {
+					auto kind = qint32();
+					auto big = qint32();
+					stream
+						>> kind
+						>> file.id
+						>> file.accessHash
+						>> file.parts
+						>> file.fingerprint
+						>> big;
+					file.kind = (kind >= 0
+						&& kind <= qint32(
+							OutboxFileKind::
+								Remote))
+						? OutboxFileKind(kind)
+						: OutboxFileKind::None;
+					file.big = (big != 0);
+				}
+				outbox.push_back(
+					{
+						.seq = seq,
+						.randomId = randomId,
+						.msgId = msgId,
+						.service = (opFlags & qint32(
+						OpFlag::Service)) != 0,
+						.sent = (opFlags & qint32(
+							OpFlag::Sent)) != 0,
+						.wrapper = wrapper,
+						.file = file,
+					});
+			}
 		}
 	}
 	if (version >= 3) {
@@ -594,6 +587,73 @@ std::optional<HistoryRecord> DeserializeRecord(const QByteArray &payload) {
 		.dcId = fileDcId,
 		.fingerprint = fileFingerprint,
 	};
+	return result;
+}
+
+QByteArray SerializeOutboxOp(const OutboxOp &op) {
+	auto result = QByteArray();
+	{
+		auto buffer = QBuffer(&result);
+		buffer.open(QIODevice::WriteOnly);
+		auto stream = QDataStream(&buffer);
+		stream.setVersion(QDataStream::Qt_5_1);
+		stream
+			<< qint32(kOutboxOpVersion)
+			<< qint32(op.seq)
+			<< quint64(op.randomId)
+			<< qint64(op.msgId)
+			<< ((op.service ? qint32(OpFlag::Service) : 0)
+				| (op.sent ? qint32(OpFlag::Sent) : 0))
+			<< op.wrapper
+			<< qint32(op.file.kind)
+			<< quint64(op.file.id)
+			<< quint64(op.file.accessHash)
+			<< qint32(op.file.parts)
+			<< qint32(op.file.fingerprint)
+			<< qint32(op.file.big ? 1 : 0);
+	}
+	return result;
+}
+
+std::optional<OutboxOp> DeserializeOutboxOp(const QByteArray &payload) {
+	auto stream = QDataStream(payload);
+	stream.setVersion(QDataStream::Qt_5_1);
+	auto version = qint32();
+	stream >> version;
+	if (stream.status() != QDataStream::Ok
+		|| version < 1
+		|| version > kOutboxOpVersion) {
+		LOG(("SecretChats Error: could not parse an outbox op."));
+		return std::nullopt;
+	}
+	auto result = OutboxOp();
+	auto opFlags = qint32();
+	auto kind = qint32();
+	auto big = qint32();
+	stream
+		>> result.seq
+		>> result.randomId
+		>> result.msgId
+		>> opFlags
+		>> result.wrapper
+		>> kind
+		>> result.file.id
+		>> result.file.accessHash
+		>> result.file.parts
+		>> result.file.fingerprint
+		>> big;
+	if (stream.status() != QDataStream::Ok) {
+		LOG(("SecretChats Error: could not parse an outbox op."));
+		return std::nullopt;
+	}
+	result.service = (opFlags & qint32(OpFlag::Service)) != 0;
+	result.sent = (opFlags & qint32(OpFlag::Sent)) != 0;
+	result.file.kind = (kind >= 0
+		&& kind <= qint32(
+		OutboxFileKind::Remote))
+		? OutboxFileKind(kind)
+		: OutboxFileKind::None;
+	result.file.big = (big != 0);
 	return result;
 }
 

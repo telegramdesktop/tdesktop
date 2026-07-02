@@ -91,7 +91,11 @@ void Account::readSecretChats() {
 		auto peerIdSerialized = quint64(0);
 		auto stateKey = quint64(0);
 		auto historyLogKey = quint64(0);
+		auto outboxLogKey = quint64(0);
 		index.stream >> peerIdSerialized >> stateKey >> historyLogKey;
+		if (version >= 5) {
+			index.stream >> outboxLogKey;
+		}
 		if (!CheckStreamStatus(index.stream)) {
 			LOG(
 				("App Error: could not parse secret chats "
@@ -108,6 +112,8 @@ void Account::readSecretChats() {
 				.state = FileKey(stateKey),
 				.historyLog = ((version >= 4) ? FileKey(
 					historyLogKey) : 0),
+				.outboxLog = ((version >= 5) ? FileKey(
+					outboxLogKey) : 0),
 			});
 	}
 	auto tombstones = base::flat_map<int32, bool>();
@@ -164,7 +170,7 @@ void Account::writeSecretChatsIndex() {
 		writeMap();
 	}
 	const auto size = sizeof(qint32) * 4
-		+ _secretChatsMap.size() * sizeof(quint64) * 3
+		+ _secretChatsMap.size() * sizeof(quint64) * 4
 		+ _secretChatsTombstones.size() * sizeof(qint32) * 2
 		+ Serialize::bytearraySize(_secretChatsDhVerified);
 	auto data = EncryptedDescriptor(size);
@@ -176,7 +182,8 @@ void Account::writeSecretChatsIndex() {
 		data.stream
 			<< SerializePeerId(peerFromSecretChat(id))
 			<< quint64(keys.state)
-			<< quint64(keys.historyLog);
+			<< quint64(keys.historyLog)
+			<< quint64(keys.outboxLog);
 	}
 	data.stream << qint32(_secretChatsTombstones.size());
 	for (const auto &[rawId, deleteHistory] : _secretChatsTombstones) {

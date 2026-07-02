@@ -309,11 +309,15 @@ base::flat_set<QString> Account::collectGoodNames() const {
 	}
 	for (const auto &[key, value] : _secretChatsMap) {
 		push(value.state);
-		if (value.historyLog) {
-			auto name = ToFilePart(value.historyLog);
-			result.emplace(name);
-			result.emplace(name + 'c');
-		}
+		const auto pushLog = [&](FileKey key) {
+			if (key) {
+				auto name = ToFilePart(key);
+				result.emplace(name);
+				result.emplace(name + 'c');
+			}
+		};
+		pushLog(value.historyLog);
+		pushLog(value.outboxLog);
 	}
 	push(_secretChatsIndexKey);
 	for (const auto &value : keys) {
@@ -843,6 +847,7 @@ void Account::reset() {
 	ScheduleRemoveFolder(VoiceDrafts::Path(_basePath));
 
 	_secretChatLogs.clear();
+	_secretChatOutboxLogs.clear();
 	auto names = collectGoodNames();
 	_draftsMap.clear();
 	_draftCursorsMap.clear();
@@ -3529,6 +3534,24 @@ not_null<details::SecretChatLog*> Account::secretChatLog(
 	return log.get();
 }
 
+not_null<details::SecretChatLog*> Account::secretChatOutboxLog(
+		SecretChatId id,
+		SecretChatKeys &keys) {
+	Expects(_localKey != nullptr);
+
+	auto &log = _secretChatOutboxLogs[id];
+	if (!log) {
+		if (!keys.outboxLog) {
+			keys.outboxLog = GenerateKey(_basePath);
+			writeSecretChatsIndex();
+		}
+		log = std::make_unique<details::SecretChatLog>(
+			_basePath + ToFilePart(keys.outboxLog),
+			EncryptionKey(bytes::make_vector(_localKey->data())));
+	}
+	return log.get();
+}
+
 void Account::writeSecretChatHistory(
 		SecretChatId id,
 		const details::SecretChatLogOp &op) {
@@ -3547,17 +3570,39 @@ std::vector<QByteArray> Account::readSecretChatHistory(SecretChatId id) {
 	return secretChatLog(id, i->second)->readAll();
 }
 
+void Account::writeSecretChatOutbox(
+		SecretChatId id,
+		const details::SecretChatLogOp &op) {
+	const auto i = _secretChatsMap.find(id);
+	if (i == _secretChatsMap.cend()) {
+		return;
+	}
+	secretChatOutboxLog(id, i->second)->write({ op });
+}
+
+std::vector<QByteArray> Account::readSecretChatOutbox(SecretChatId id) {
+	const auto i = _secretChatsMap.find(id);
+	if (i == _secretChatsMap.cend() || !i->second.outboxLog) {
+		return {};
+	}
+	return secretChatOutboxLog(id, i->second)->readAll();
+}
+
 void Account::removeSecretChat(SecretChatId id) {
 	const auto i = _secretChatsMap.find(id);
 	if (i == _secretChatsMap.cend()) {
 		return;
 	}
 	_secretChatLogs.erase(id);
+	_secretChatOutboxLogs.erase(id);
 	if (i->second.state) {
 		ClearKey(i->second.state, _basePath);
 	}
 	if (i->second.historyLog) {
 		ClearKey(i->second.historyLog, _basePath);
+	}
+	if (i->second.outboxLog) {
+		ClearKey(i->second.outboxLog, _basePath);
 	}
 	_secretChatsMap.erase(i);
 	writeSecretChatsIndex();

@@ -674,6 +674,16 @@ std::vector<QByteArray> Instance::loadHistory(SecretChatId id) {
 	return _session->local().readSecretChatHistory(id);
 }
 
+void Instance::logOutbox(
+		SecretChatId id,
+		const Storage::details::SecretChatLogOp &op) {
+	_session->local().writeSecretChatOutbox(id, op);
+}
+
+std::vector<QByteArray> Instance::loadOutbox(SecretChatId id) {
+	return _session->local().readSecretChatOutbox(id);
+}
+
 Chat *Instance::chatByRawId(int32 rawId) const {
 	const auto i = _chats.find(secretChatIdFromRawId(rawId));
 	return (i != end(_chats)) ? i->second.get() : nullptr;

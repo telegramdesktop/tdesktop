@@ -123,6 +123,10 @@ public:
 		SecretChatId id,
 		const Storage::details::SecretChatLogOp &op);
 	[[nodiscard]] std::vector<QByteArray> loadHistory(SecretChatId id);
+	void logOutbox(
+		SecretChatId id,
+		const Storage::details::SecretChatLogOp &op);
+	[[nodiscard]] std::vector<QByteArray> loadOutbox(SecretChatId id);
 
 	using DhConfigUser = Fn<void(
 		const DhConfig &config,

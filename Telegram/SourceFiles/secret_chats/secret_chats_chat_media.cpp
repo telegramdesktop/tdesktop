@@ -194,6 +194,7 @@ void Chat::applySentFile(
 			randomId,
 			&OutboxOp::randomId);
 		if (i != end(_state.outbox)) {
+			outboxLogRemove(randomId);
 			WipeAndClear(i->wrapper);
 			_state.outbox.erase(i);
 		}
@@ -215,6 +216,7 @@ void Chat::applySentFile(
 		.dcId = data.vdc_id().v,
 		.fingerprint = data.vkey_fingerprint().v,
 	};
+	outboxLogUpdate(*op);
 	const auto i = ranges::find(
 		_history,
 		op->msgId,

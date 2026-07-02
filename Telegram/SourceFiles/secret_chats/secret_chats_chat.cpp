@@ -151,6 +151,7 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 	restoreNotifySettings();
 	materializeHistory();
 	restoreHistory();
+	restoreOutbox();
 	captureUserSnapshot();
 	if (data->chatsListLoaded()) {
 		ensureUserLoaded();
@@ -801,6 +802,7 @@ void Chat::clearMaterializedHistory() {
 void Chat::enqueueAndSend(OutboxOp &&op) {
 	++_state.keyOutCount;
 	_state.outbox.push_back(std::move(op));
+	outboxLogAppend(_state.outbox.back());
 	persist();
 	sendOp(_state.outbox.back());
 	maybeRekey();
@@ -889,6 +891,7 @@ void Chat::applySent(uint64 randomId, TimeId date) {
 		return;
 	}
 	op->sent = true;
+	outboxLogUpdate(*op);
 	persist();
 	if (const auto item = outboxItem(*op)) {
 		item->markSent();
@@ -953,6 +956,9 @@ void Chat::wipeOutbox() {
 			item->sendFailed();
 		}
 		WipeAndClear(op.wrapper);
+	}
+	if (!_state.outbox.empty()) {
+		outboxLogClear();
 	}
 	_state.outbox.clear();
 	_sendRetries.clear();
@@ -1671,6 +1677,65 @@ void Chat::logClear() {
 		});
 }
 
+void Chat::restoreOutbox() {
+	auto payloads = _owner->loadOutbox(_state.id());
+	if (!payloads.empty()) {
+		_state.outbox.clear();
+		_state.outbox.reserve(payloads.size());
+		for (const auto &payload : payloads) {
+			if (auto op = DeserializeOutboxOp(payload)) {
+				_state.outbox.push_back(std::move(*op));
+			}
+		}
+	} else if (!_state.outbox.empty()) {
+		for (const auto &op : _state.outbox) {
+			outboxLogAppend(op);
+		}
+		persist();
+	}
+}
+
+void Chat::outboxLogAppend(const OutboxOp &op) {
+	_owner->logOutbox(
+		_state.id(),
+		{
+			.type = Storage::details::SecretChatLogOp::Type::
+				Append,
+			.key = qint64(op.randomId),
+			.payload = SerializeOutboxOp(op),
+		});
+}
+
+void Chat::outboxLogUpdate(const OutboxOp &op) {
+	_owner->logOutbox(
+		_state.id(),
+		{
+			.type = Storage::details::SecretChatLogOp::Type::
+				Update,
+			.key = qint64(op.randomId),
+			.payload = SerializeOutboxOp(op),
+		});
+}
+
+void Chat::outboxLogRemove(uint64 randomId) {
+	_owner->logOutbox(
+		_state.id(),
+		{
+			.type = Storage::details::SecretChatLogOp::Type::
+				Remove,
+			.key = qint64(randomId),
+		});
+}
+
+void Chat::outboxLogClear() {
+	_owner->logOutbox(
+		_state.id(),
+		{
+			.type = Storage::details::SecretChatLogOp::Type::
+				Clear,
+		});
+}
+
 void Chat::rememberItem(uint64 randomId, int64 msgId) {
 	_randomIdToMsgId[randomId] = msgId;
 }
@@ -2073,6 +2138,7 @@ void Chat::ackHisInSeqNo(int32 hisInSeqNo) {
 
 	for (auto i = begin(_state.outbox); i != end(_state.outbox);) {
 		if (i->sent && i->seq < hisInSeqNo) {
+			outboxLogRemove(i->randomId);
 			bytes::set_with_const(
 				bytes::make_detached_span(i->wrapper),
 				gsl::byte());
