@@ -200,12 +200,14 @@ void Chat::applySentFile(
 			WipeAndClear(i->wrapper);
 			_state.outbox.erase(i);
 		}
+		_sendRetries.remove(randomId);
 		persist();
 		dropSendingMedia(msgId);
 		return;
 	}
 	const auto &data = file.c_encryptedFile();
 	op->sent = true;
+	_sendRetries.remove(randomId);
 	op->file = {
 		.kind = OutboxFileKind::Remote,
 		.id = data.vid().v,
@@ -256,6 +258,7 @@ void Chat::dropSendingMedia(int64 msgId) {
 	}
 	const auto i = ranges::find(_history, msgId, &HistoryRecord::msgId);
 	if (i != end(_history)) {
+		_randomIdToMsgId.remove(i->randomId);
 		scrubRecordMedia(*i);
 		WipeRecord(*i);
 		_history.erase(i);

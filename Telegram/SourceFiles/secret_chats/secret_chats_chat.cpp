@@ -298,6 +298,7 @@ void Chat::dropRecordOfRemovedItem(int64 msgId) {
 	if (i != end(_history)
 		&& i->destroyAt > 0
 		&& i->destroyAt <= base::unixtime::now()) {
+		_randomIdToMsgId.remove(i->randomId);
 		scrubRecordMedia(*i);
 		WipeRecord(*i);
 		_history.erase(i);
@@ -905,6 +906,7 @@ void Chat::applySent(uint64 randomId, TimeId date) {
 		return;
 	}
 	op->sent = true;
+	_sendRetries.remove(randomId);
 	outboxLogUpdate(*op);
 	persist();
 	if (const auto item = outboxItem(*op)) {
@@ -1039,6 +1041,7 @@ void Chat::processEnvelope(ParkedEnvelope &&envelope, bool allowPark) {
 			if (_state.keyFingerprint == fingerprint) {
 				++_state.keyInCount;
 				maybeDropOldKey();
+				persist();
 			}
 		}
 	} else if (!_state.oldKey.isEmpty()
@@ -1074,6 +1077,7 @@ void Chat::processEnvelope(ParkedEnvelope &&envelope, bool allowPark) {
 			if (_state.keyFingerprint == fingerprint) {
 				++_state.keyInCount;
 				maybeDropOldKey();
+				persist();
 			}
 		}
 	} else if (allowPark) {
@@ -1857,6 +1861,7 @@ void Chat::applyDeleteMessages(const QVector<MTPlong> &randomIds) {
 			&HistoryRecord::randomId);
 		if (i != end(_history)) {
 			const auto msgId = i->msgId;
+			_randomIdToMsgId.remove(i->randomId);
 			scrubRecordMedia(*i);
 			WipeRecord(*i);
 			_history.erase(i);
@@ -2153,6 +2158,7 @@ void Chat::ackHisInSeqNo(int32 hisInSeqNo) {
 	for (auto i = begin(_state.outbox); i != end(_state.outbox);) {
 		if (i->sent && i->seq < hisInSeqNo) {
 			outboxLogRemove(i->randomId);
+			_sendRetries.remove(i->randomId);
 			bytes::set_with_const(
 				bytes::make_detached_span(i->wrapper),
 				gsl::byte());
