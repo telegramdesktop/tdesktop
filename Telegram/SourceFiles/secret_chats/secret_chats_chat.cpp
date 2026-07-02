@@ -409,7 +409,9 @@ void Chat::sendAccept() {
 	}).fail([=](const MTP::Error &error) {
 		_requestId = 0;
 		if (error.type() == u"ENCRYPTION_ALREADY_ACCEPTED"_q) {
-			becomeReady();
+			if (_state.state == State::Accepting) {
+				becomeReady();
+			}
 		} else {
 			LOG(("SecretChats Error: acceptEncryption "
 				"for %1 failed: %2."
@@ -452,7 +454,15 @@ void Chat::applyWaiting(const MTPDencryptedChatWaiting &data) {
 }
 
 void Chat::applyReady(const MTPDencryptedChat &data) {
-	if (_state.state == State::Ready || _state.state == State::Closed) {
+	if (_state.state == State::Closed) {
+		return;
+	} else if (_state.state == State::Ready) {
+		if (!_state.inSeqNo
+			&& _state.keyFingerprint != uint64(
+				data.vkey_fingerprint().v)) {
+			failAndDiscard(
+				u"Committed key fingerprint mismatch."_q);
+		}
 		return;
 	}
 	_state.accessHash = data.vaccess_hash().v;
