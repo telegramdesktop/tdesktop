@@ -166,4 +166,8 @@ void WipeRecord(HistoryRecord &record);
 [[nodiscard]] std::vector<HistoryRecord> DeserializeHistory(
 	const QByteArray &serialized);
 
+[[nodiscard]] QByteArray SerializeRecord(const HistoryRecord &record);
+[[nodiscard]] std::optional<HistoryRecord> DeserializeRecord(
+	const QByteArray &payload);
+
 } // namespace SecretChats

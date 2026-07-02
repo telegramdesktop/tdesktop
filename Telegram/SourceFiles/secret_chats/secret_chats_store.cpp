@@ -17,6 +17,7 @@ namespace {
 
 constexpr auto kStateVersion = qint32(9);
 constexpr auto kHistoryVersion = qint32(9);
+constexpr auto kRecordVersion = qint32(1);
 
 enum class StateFlag : qint32 {
 	Out = (1 << 0),
@@ -629,6 +630,96 @@ std::vector<HistoryRecord> DeserializeHistory(const QByteArray &serialized) {
 		record.date = date;
 		result.push_back(std::move(record));
 	}
+	return result;
+}
+
+QByteArray SerializeRecord(const HistoryRecord &record) {
+	auto result = QByteArray();
+	{
+		auto buffer = QBuffer(&result);
+		buffer.open(QIODevice::WriteOnly);
+		auto stream = QDataStream(&buffer);
+		stream.setVersion(QDataStream::Qt_5_1);
+		stream
+			<< qint32(kRecordVersion)
+			<< qint64(record.msgId)
+			<< quint64(record.randomId)
+			<< ((record.out ? qint32(RecordFlag::Out) : 0)
+				| (record.unread ? qint32(
+					RecordFlag::Unread) : 0)
+				| (record.ttlChange ? qint32(
+					RecordFlag::TtlChange) : 0)
+				| (record.screenshot ? qint32(
+					RecordFlag::Screenshot) : 0))
+			<< qint32(record.ttl)
+			<< qint32(record.destroyAt)
+			<< qint32(record.date)
+			<< record.text
+			<< record.mediaTl
+			<< quint64(record.file.id)
+			<< quint64(record.file.accessHash)
+			<< qint64(record.file.size)
+			<< qint32(record.file.dcId)
+			<< qint32(record.file.fingerprint)
+			<< quint64(record.groupedId)
+			<< quint64(record.replyToRandomId)
+			<< record.entitiesTl
+			<< record.viaBotName;
+	}
+	return result;
+}
+
+std::optional<HistoryRecord> DeserializeRecord(const QByteArray &payload) {
+	auto stream = QDataStream(payload);
+	stream.setVersion(QDataStream::Qt_5_1);
+	auto version = qint32();
+	stream >> version;
+	if (stream.status() != QDataStream::Ok
+		|| version < 1
+		|| version > kRecordVersion) {
+		LOG(("SecretChats Error: could not parse a history record."));
+		return std::nullopt;
+	}
+	auto result = HistoryRecord();
+	auto flags = qint32();
+	auto fileId = quint64();
+	auto fileAccessHash = quint64();
+	auto fileSize = qint64();
+	auto fileDcId = qint32();
+	auto fileFingerprint = qint32();
+	stream
+		>> result.msgId
+		>> result.randomId
+		>> flags
+		>> result.ttl
+		>> result.destroyAt
+		>> result.date
+		>> result.text
+		>> result.mediaTl
+		>> fileId
+		>> fileAccessHash
+		>> fileSize
+		>> fileDcId
+		>> fileFingerprint
+		>> result.groupedId
+		>> result.replyToRandomId
+		>> result.entitiesTl
+		>> result.viaBotName;
+	if (stream.status() != QDataStream::Ok) {
+		LOG(("SecretChats Error: could not parse a history record."));
+		return std::nullopt;
+	}
+	result.out = (flags & qint32(RecordFlag::Out)) != 0;
+	result.unread = (flags & qint32(RecordFlag::Unread)) != 0;
+	result.ttlChange = (flags & qint32(RecordFlag::TtlChange)) != 0;
+	result.screenshot = (flags & qint32(RecordFlag::Screenshot)) != 0;
+	result.file = {
+		.id = fileId,
+		.accessHash = fileAccessHash,
+		.size = fileSize,
+		.dcId = fileDcId,
+		.fingerprint = fileFingerprint,
+	};
 	return result;
 }
 
