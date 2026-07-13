@@ -1607,6 +1607,11 @@ void Chat::loadHistoryRecords() {
 		}
 		_history.erase(dropped, end(_history));
 	}
+	indexRandomIds();
+	applyHistoryCounts();
+}
+
+void Chat::indexRandomIds() {
 	for (const auto &record : _history) {
 		if (record.ttlChange || record.screenshot) {
 			continue;
@@ -1614,7 +1619,6 @@ void Chat::loadHistoryRecords() {
 		_randomIdToMsgId[record.randomId] = record.msgId;
 		rememberRandomId(record.randomId);
 	}
-	applyHistoryCounts();
 }
 
 void Chat::materializeRecord(const HistoryRecord &record) {
@@ -1669,9 +1673,14 @@ void Chat::materializeStartupItems() {
 		return;
 	}
 	const auto lastMsgId = _history.back().msgId;
+	const auto neededWhileClosed = [&](const HistoryRecord &record) {
+		const auto shownInDialogsRow = (record.msgId == lastMsgId);
+		const auto selfDestructTicking = (record.destroyAt > 0);
+		return shownInDialogsRow || selfDestructTicking;
+	};
 	auto materialized = 0;
 	for (const auto &record : _history) {
-		if (record.destroyAt > 0 || record.msgId == lastMsgId) {
+		if (neededWhileClosed(record)) {
 			materializeRecord(record);
 			++materialized;
 		}
@@ -1965,17 +1974,19 @@ void Chat::applyFlushHistory() {
 	clearMaterializedHistory();
 }
 
-void Chat::readHistory() {
-	auto tillDate = TimeId(0);
-	auto tillId = int64(0);
+const HistoryRecord *Chat::newestInboundRecord() const {
+	auto result = (const HistoryRecord*)nullptr;
 	for (const auto &record : _history) {
-		if (!record.out && record.date >= tillDate) {
-			tillDate = record.date;
-			tillId = record.msgId;
+		if (!record.out && (!result || record.date >= result->date)) {
+			result = &record;
 		}
 	}
-	if (tillId) {
-		readUpToDate(tillDate, MsgId(tillId));
+	return result;
+}
+
+void Chat::readHistory() {
+	if (const auto record = newestInboundRecord()) {
+		readUpToDate(record->date, MsgId(record->msgId));
 	}
 }
 

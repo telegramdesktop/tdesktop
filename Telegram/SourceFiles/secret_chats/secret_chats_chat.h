@@ -315,6 +315,8 @@ private:
 	void scrubRecordMedia(const HistoryRecord &record);
 	void dropRecordOfRemovedItem(int64 msgId);
 	void loadHistoryRecords();
+	void indexRandomIds();
+	[[nodiscard]] const HistoryRecord *newestInboundRecord() const;
 	void materializeRecord(const HistoryRecord &record);
 	void materializeStartupItems();
 	void materializeFullHistory();
