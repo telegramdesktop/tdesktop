@@ -713,6 +713,8 @@ PRIVATE
     core/core_settings_proxy.h
     core/core_syntax_highlighting.cpp
     core/core_syntax_highlighting.h
+    core/core_webview_proxy.cpp
+    core/core_webview_proxy.h
     core/crash_report_window.cpp
     core/crash_report_window.h
     core/crash_reports.cpp
