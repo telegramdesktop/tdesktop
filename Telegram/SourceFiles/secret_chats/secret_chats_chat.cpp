@@ -129,6 +129,7 @@ EntitiesInText RecordEntities(
 
 Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 : _owner(owner)
+, _api(&owner->session().api().instance())
 , _state(std::move(state)) {
 	const auto data = &session().data();
 	const auto user = data->user(_state.userId);
@@ -314,11 +315,7 @@ void Chat::dropRecordOfRemovedItem(int64 msgId) {
 	}
 }
 
-Chat::~Chat() {
-	if (_requestId) {
-		session().api().request(_requestId).cancel();
-	}
-}
+Chat::~Chat() = default;
 
 not_null<UserData*> Chat::user() const {
 	return _peer->user();
@@ -378,16 +375,14 @@ void Chat::resume() {
 void Chat::sendRequest() {
 	Expects(_state.state == State::Requesting);
 
-	_requestId = session().api().request(
+	_api.request(
 		MTPmessages_RequestEncryption(
 			user()->inputUser(),
 			MTP_int(_state.rawId),
 			MTP_bytes(_state.gaOrB)
 		)).done([=](const MTPEncryptedChat &result) {
-		_requestId = 0;
 		apply(result);
 	}).fail([=](const MTP::Error &error) {
-		_requestId = 0;
 		LOG(("SecretChats Error: requestEncryption for %1 failed: %2."
 			).arg(
 				_state.rawId
@@ -404,19 +399,16 @@ void Chat::sendAccept() {
 	Expects(_state.state == State::Accepting);
 	Expects(_state.key.size() == kKeySize);
 
-	_requestId
-		= session().api().request(
-			MTPmessages_AcceptEncryption(
+	_api.request(
+		MTPmessages_AcceptEncryption(
 			MTP_inputEncryptedChat(
 				MTP_int(_state.rawId),
 				MTP_long(_state.accessHash)),
 			MTP_bytes(_state.gaOrB),
 			MTP_long(_state.keyFingerprint)
 		)).done([=](const MTPEncryptedChat &result) {
-		_requestId = 0;
 		apply(result);
 	}).fail([=](const MTP::Error &error) {
-		_requestId = 0;
 		if (error.type() == u"ENCRYPTION_ALREADY_ACCEPTED"_q) {
 			if (_state.state == State::Accepting) {
 				becomeReady();
@@ -869,7 +861,7 @@ void Chat::sendOp(const OutboxOp &op) {
 					applySent(randomId, data.vdate().v);
 				});
 		};
-		history->sendRequestId = session().api().request(
+		history->sendRequestId = _api.request(
 			MTPmessages_SendEncryptedFile(
 				MTP_flags(0),
 				inputChat(),
@@ -882,7 +874,7 @@ void Chat::sendOp(const OutboxOp &op) {
 		return;
 	}
 	history->sendRequestId = op.service
-		? session().api().request(
+		? _api.request(
 			MTPmessages_SendEncryptedService(
 				inputChat(),
 				MTP_long(randomId),
@@ -890,7 +882,7 @@ void Chat::sendOp(const OutboxOp &op) {
 			)).done(done).fail(fail).afterRequest(
 			history->sendRequestId
 		).send()
-		: session().api().request(MTPmessages_SendEncrypted(
+		: _api.request(MTPmessages_SendEncrypted(
 			MTP_flags(MTPmessages_SendEncrypted::Flag(0)),
 			inputChat(),
 			MTP_long(randomId),
@@ -2136,7 +2128,7 @@ void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
 	}
 	if (maxDate > _readTillDate) {
 		_readTillDate = maxDate;
-		session().api().request(
+		_api.request(
 			MTPmessages_ReadEncryptedHistory(
 				inputChat(),
 				MTP_int(maxDate)
@@ -2327,7 +2319,7 @@ void Chat::abortLostUpdates() {
 
 void Chat::sendDiscard() {
 	using Flag = MTPmessages_DiscardEncryption::Flag;
-	session().api().request(
+	_api.request(
 		MTPmessages_DiscardEncryption(
 			MTP_flags(_state.discardWithHistory
 				? Flag::f_delete_history
@@ -2347,7 +2339,7 @@ void Chat::sendDiscard() {
 }
 
 void Chat::checkStillExists() {
-	session().api().request(
+	_api.request(
 		MTPmessages_SetEncryptedTyping(
 			MTP_inputEncryptedChat(
 				MTP_int(_state.rawId),
@@ -2439,7 +2431,7 @@ void Chat::sendTyping(bool typing) {
 	if (_state.state != State::Ready) {
 		return;
 	}
-	session().api().request(
+	_api.request(
 		MTPmessages_SetEncryptedTyping(
 			inputChat(),
 			MTP_bool(typing))).send();

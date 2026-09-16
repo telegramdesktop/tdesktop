@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/bytes.h"
+#include "mtproto/sender.h"
 #include "secret_chats/secret_chats_chat_media.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_store.h"
@@ -339,9 +340,9 @@ private:
 	void maybeServeEarlyResend(const PendingInbound &message);
 
 	const not_null<Instance*> _owner;
+	MTP::Sender _api;
 	ChatState _state;
 	SecretChatData *_peer = nullptr;
-	mtpRequestId _requestId = 0;
 	bool _rekeyConfigPending = false;
 
 	base::flat_map<uint64, int> _sendRetries;
