@@ -189,7 +189,7 @@ void Instance::deleteChat(
 		if (i->second->state().state != State::Closed) {
 			discardWithTombstone(peer->rawId(), revokeHistory);
 		}
-		i->second->wipePlaintext();
+		i->second->wipeSecrets();
 		_chats.erase(i);
 	}
 	peer->setState(SecretChatState::Closed);

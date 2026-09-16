@@ -993,7 +993,10 @@ void Chat::wipeOutbox() {
 	_state.pendingInbound.clear();
 }
 
-void Chat::wipePlaintext() {
+void Chat::wipeSecrets() {
+	wipeKeys();
+	clearHandshake();
+	WipeAndClear(_state.keyHash);
 	wipeOutbox();
 	for (auto &record : _history) {
 		scrubRecordMedia(record);
