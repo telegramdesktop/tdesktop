@@ -1098,8 +1098,9 @@ void Chat::processEnvelope(ParkedEnvelope &&envelope, bool allowPark) {
 	}
 }
 
-auto Chat::tryDecrypt(const QByteArray &key, bytes::const_span sealed) const
--> std::optional<Decrypted> {
+std::optional<Chat::Decrypted> Chat::tryDecrypt(
+		const QByteArray &key,
+		bytes::const_span sealed) const {
 	const auto keySpan = bytes::make_span(key);
 	const auto v2 = DecryptV2(keySpan, sealed, !_state.out);
 	if (v2) {

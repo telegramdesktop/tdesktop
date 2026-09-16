@@ -214,9 +214,9 @@ private:
 	};
 
 	void processEnvelope(ParkedEnvelope &&envelope, bool allowPark);
-	[[nodiscard]] auto tryDecrypt(
+	[[nodiscard]] std::optional<Decrypted> tryDecrypt(
 		const QByteArray &key,
-		bytes::const_span sealed) const -> std::optional<Decrypted>;
+		bytes::const_span sealed) const;
 	void retryUnknownKeyParked();
 	void maybeDropOldKey();
 	void processParked();

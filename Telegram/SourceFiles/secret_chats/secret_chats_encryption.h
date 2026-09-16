@@ -42,16 +42,14 @@ enum class DecryptError {
 	bytes::const_span object,
 	bool byCreator);
 
-[[nodiscard]] auto DecryptV2(
+[[nodiscard]] base::expected<QByteArray, DecryptError> DecryptV2(
 	bytes::const_span key,
 	bytes::const_span data,
-	bool byCreator)
--> base::expected<QByteArray, DecryptError>;
+	bool byCreator);
 
-[[nodiscard]] auto DecryptV1(
+[[nodiscard]] base::expected<QByteArray, DecryptError> DecryptV1(
 	bytes::const_span key,
-	bytes::const_span data)
--> base::expected<QByteArray, DecryptError>;
+	bytes::const_span data);
 
 struct FileSecret {
 	QByteArray key;
