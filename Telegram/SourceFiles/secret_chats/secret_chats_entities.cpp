@@ -125,6 +125,14 @@ QVector<SecretApi::MTPMessageEntity> EntitiesToSecret(
 						length));
 			}
 			break;
+		case EntityType::Blockquote:
+			if (layer >= kNewEntitiesLayer) {
+				result.push_back(SecretApi::
+						MTP_messageEntityBlockquote(
+							offset,
+							length));
+			}
+			break;
 		case EntityType::Spoiler:
 			if (layer >= kSpoilerAndCustomEmojiLayer) {
 				result.push_back(
