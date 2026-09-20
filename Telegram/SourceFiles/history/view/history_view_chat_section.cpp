@@ -5807,6 +5807,7 @@ void ChatWidget::listItemsAddedToEnd(
 	if (_replies || _sublist) {
 		readTill->markClientSideAsRead();
 		listMarkReadTill(readTill);
+		Core::App().notifications().clearIncomingFromItem(readTill);
 	} else {
 		session().data().histories().readInboxOnNewMessage(readTill);
 	}

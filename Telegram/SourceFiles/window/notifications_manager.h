@@ -131,6 +131,7 @@ public:
 	void selectAccounts(Main::Session *onlyChange, bool enabled);
 	void clearFromSession(not_null<Main::Session*> session);
 	void clearFromItem(not_null<HistoryItem*> item);
+	void clearIncomingFromItem(not_null<HistoryItem*> item);
 	void clearAll();
 	void clearAllFast();
 	void updateAll();
