@@ -109,6 +109,9 @@ void SecretChatLog::write(const std::vector<SecretChatLogOp> &ops) {
 	if (!ensureOpened()) {
 		return;
 	}
+	if (_tornTail) {
+		rewriteTornTail();
+	}
 	auto cleared = false;
 	for (const auto &op : ops) {
 		if (!WriteFrame(_file, op)) {
@@ -204,6 +207,7 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 	auto index = base::flat_map<qint64, size_t>();
 	auto body = QByteArray();
 	const auto size = _file.size();
+	auto torn = false;
 	const auto rollbackToTail = [&](int64 frameStart) {
 		return _file.seek(frameStart);
 	};
@@ -215,6 +219,7 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 			if (!rollbackToTail(frameStart)) {
 				return std::nullopt;
 			}
+			torn = true;
 			break;
 		}
 		using Type = SecretChatLogOp::Type;
@@ -237,6 +242,7 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 			if (!rollbackToTail(frameStart)) {
 				return std::nullopt;
 			}
+			torn = true;
 			break;
 		}
 		body.resize(bodySize);
@@ -244,6 +250,7 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 			if (!rollbackToTail(frameStart)) {
 				return std::nullopt;
 			}
+			torn = true;
 			break;
 		}
 		auto payload = QByteArray(body.constData(), header.size);
@@ -257,6 +264,7 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 			if (!rollbackToTail(frameStart)) {
 				return std::nullopt;
 			}
+			torn = true;
 			break;
 		}
 		++result.frames;
@@ -287,6 +295,7 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 			break;
 		}
 	}
+	_tornTail = torn;
 	return result;
 }
 
@@ -396,6 +405,14 @@ void SecretChatLog::compact(ReplayResult &&replayed) {
 void SecretChatLog::compactFromDisk() {
 	auto replayed = openAndReplay();
 	if (!replayed || replayed->frames == replayed->liveCount()) {
+		return;
+	}
+	compact(std::move(*replayed));
+}
+
+void SecretChatLog::rewriteTornTail() {
+	auto replayed = openAndReplay();
+	if (!replayed) {
 		return;
 	}
 	compact(std::move(*replayed));

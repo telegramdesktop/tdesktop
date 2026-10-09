@@ -51,6 +51,7 @@ private:
 	[[nodiscard]] bool compactRequired() const;
 	void compact(ReplayResult &&replayed);
 	void compactFromDisk();
+	void rewriteTornTail();
 
 	const QString _path;
 	const EncryptionKey _key;
@@ -59,6 +60,7 @@ private:
 	int64 _liveCount = 0;
 	bool _opened = false;
 	bool _detached = false;
+	bool _tornTail = false;
 
 };
 
