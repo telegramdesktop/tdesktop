@@ -1,0 +1,225 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#include "secret_chats/secret_chats_chat_window.h"
+
+#include "data/data_secret_chat.h"
+#include "data/data_session.h"
+#include "history/view/history_view_element.h"
+#include "history/history.h"
+#include "history/history_item.h"
+#include "main/main_session.h"
+#include "secret_chats/secret_chats_chat.h"
+
+namespace SecretChats {
+
+void Chat::materializeStartupItems() {
+	if (_history.empty()) {
+		_fullyMaterialized = true;
+		return;
+	}
+	ensurePreviewMaterialized();
+	applyHistoryCounts();
+}
+
+void Chat::materializeFullHistory() {
+	for (const auto &record : _history) {
+		materializeRecord(record);
+	}
+	applyHistoryCounts();
+	_fullyMaterialized = true;
+	if (!_history.empty()) {
+		_windowLo = 0;
+		_windowHi = int(_history.size()) - 1;
+	}
+}
+
+void Chat::ensurePreviewMaterialized() {
+	if (_fullyMaterialized || _history.empty()) {
+		return;
+	}
+	const auto &last = _history.back();
+	if (!session().data().message(_peer->id, MsgId(last.msgId))) {
+		materializeRecord(last);
+		applyHistoryCounts();
+	}
+}
+
+void Chat::ensureFullyMaterialized() {
+	if (_fullyMaterialized) {
+		return;
+	}
+	dematerializeHistory();
+	materializeFullHistory();
+}
+
+void Chat::dematerializeHistory() {
+	const auto history = session().data().historyLoaded(_peer);
+	if (!history) {
+		return;
+	}
+	auto items = std::vector<not_null<HistoryItem*>>();
+	for (const auto &block : history->blocks) {
+		for (const auto &view : block->messages) {
+			items.push_back(view->data());
+		}
+	}
+	_dematerializing = true;
+	for (const auto item : items) {
+		item->destroy();
+	}
+	_dematerializing = false;
+	_windowLo = _windowHi = -1;
+}
+
+constexpr auto kMaterializedWindowCap = 400;
+
+void Chat::buildWindow(int from, int till) {
+	dematerializeHistory();
+	for (auto i = from; i <= till; ++i) {
+		materializeRecord(_history[i]);
+	}
+	_windowLo = from;
+	_windowHi = till;
+}
+
+void Chat::rematerializeSuffix(int suffix) {
+	const auto total = int(_history.size());
+	for (auto i = suffix; i < total; ++i) {
+		materializeRecord(_history[i]);
+	}
+}
+
+bool Chat::itemExistsAt(int index) const {
+	return session().data().message(
+		_peer->id,
+		MsgId(_history[index].msgId)) != nullptr;
+}
+
+int Chat::materializedSuffixLo() const {
+	auto i = int(_history.size()) - 1;
+	while (i >= 0 && itemExistsAt(i)) {
+		--i;
+	}
+	return i + 1;
+}
+
+int Chat::recordIndexByMsgId(MsgId around) const {
+	const auto total = int(_history.size());
+	if (total <= 0 || around <= 0) {
+		return 0;
+	}
+	const auto i = ranges::lower_bound(
+		_history,
+		around.bare,
+		ranges::less(),
+		&HistoryRecord::msgId);
+	return (i == end(_history)) ? (total - 1) : int(i - begin(_history));
+}
+
+void Chat::materializeArrived(int index) {
+	const auto adjacent = (_windowHi >= 0) && (index == _windowHi + 1);
+	if (!adjacent && (index == 0 || !itemExistsAt(index - 1))) {
+		materializeRecord(_history[index]);
+		trimMaterializedSuffix();
+		return;
+	}
+	materializeRecord(_history[index]);
+	if (adjacent) {
+		_windowHi = index;
+	} else {
+		trimMaterializedSuffix();
+	}
+}
+
+void Chat::trimMaterializedSuffix() {
+	constexpr auto kSuffixCap = 100;
+	const auto total = int(_history.size());
+	auto suffix = materializedSuffixLo();
+	while (total - suffix > kSuffixCap) {
+		if (const auto item = session().data().message(
+				_peer->id,
+				MsgId(_history[suffix].msgId))) {
+			item->destroy();
+		}
+		++suffix;
+	}
+}
+
+void Chat::materializeAround(MsgId around, int before, int after) {
+	const auto total = int(_history.size());
+	if (total <= kFullMaterializeLimit || _fullyMaterialized) {
+		ensureFullyMaterialized();
+		return;
+	}
+	const auto idx = recordIndexByMsgId(around);
+	auto from = std::clamp(idx - before, 0, total - 1);
+	auto till = std::clamp(idx + after, 0, total - 1);
+	const auto sameGroup = [&](int a, int b) {
+		const auto grouped = _history[a].groupedId;
+		return grouped && (grouped == _history[b].groupedId);
+	};
+	while (from > 0 && sameGroup(from - 1, from)) {
+		--from;
+	}
+	while (till + 1 < total && sameGroup(till, till + 1)) {
+		++till;
+	}
+	if (till - from + 1 > kMaterializedWindowCap) {
+		if (idx - from >= till - idx) {
+			till = from + kMaterializedWindowCap - 1;
+		} else {
+			from = till - kMaterializedWindowCap + 1;
+		}
+	}
+	if (_windowLo >= 0 && from >= _windowLo && till <= _windowHi) {
+		return;
+	}
+	const auto suffix = materializedSuffixLo();
+	if (till >= suffix) {
+		const auto overlap = (_windowLo >= 0)
+			&& (from <= _windowHi + 1)
+			&& (till >= _windowLo);
+		auto lo = overlap ? std::min(from, _windowLo) : from;
+		lo = std::max(lo, total - kMaterializedWindowCap + 1);
+		lo = std::min(lo, idx);
+		buildWindow(lo, total - 1);
+		return;
+	}
+	const auto downNeeded = (_windowLo < 0) || (from < _windowLo);
+	const auto upNeeded = (_windowLo < 0) || (till > _windowHi);
+	if (downNeeded) {
+		// Rebuild the window to insert older records.
+		auto hi = std::max(_windowHi, till);
+		hi = std::min(hi, from + kMaterializedWindowCap - 1);
+		hi = std::max(hi, till);
+		buildWindow(from, hi);
+		rematerializeSuffix(suffix);
+	} else if (upNeeded) {
+		if (till + 1 >= suffix) {
+			for (auto i = _windowHi + 1; i <= till; ++i) {
+				materializeRecord(_history[i]);
+			}
+		} else {
+			for (auto i = suffix; i < total; ++i) {
+				auto &data = session().data();
+				if (const auto item = data.message(
+						_peer->id,
+						MsgId(_history[i].msgId))) {
+					item->destroy();
+				}
+			}
+			for (auto i = _windowHi + 1; i <= till; ++i) {
+				materializeRecord(_history[i]);
+			}
+			rematerializeSuffix(suffix);
+		}
+		_windowHi = till;
+	}
+}
+
+} // namespace SecretChats

@@ -131,6 +131,7 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 : _owner(owner)
 , _api(&owner->session().api().instance())
 , _state(std::move(state)) {
+	_ttlTimer.setCallback([=] { destroyExpiredRecords(); });
 	const auto data = &session().data();
 	const auto user = data->user(_state.userId);
 	if (!user->isMinimalLoaded()) {
@@ -159,6 +160,7 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 	registerChatListEntry();
 	loadHistoryRecords();
 	materializeStartupItems();
+	scheduleTtlCheck();
 	restoreOutbox();
 	captureUserSnapshot();
 	if (data->chatsListLoaded()) {
@@ -581,21 +583,25 @@ void Chat::sendSticker(
 		.replyToRandomId = replyToRandomId,
 	});
 	logAppend(_history.back());
-	const auto itemReplyTo = recordReplyTo(_history.back());
-	history()->addNewLocalMessage(
-		{
-			.id = MsgId(msgId),
-			.flags = NewMessageFlags(_peer)
-				| MessageFlag::HasFromId
-				| (itemReplyTo
-					? MessageFlag::HasReplyInfo
-					: MessageFlag()),
-			.from = session().userPeerId(),
-			.replyTo = itemReplyTo,
-			.date = date,
-		},
-		document,
-		tr::marked());
+	if (!_fullyMaterialized) {
+		materializeArrived(int(_history.size()) - 1);
+	} else {
+		const auto itemReplyTo = recordReplyTo(_history.back());
+		history()->addNewLocalMessage(
+			{
+				.id = MsgId(msgId),
+				.flags = NewMessageFlags(_peer)
+					| MessageFlag::HasFromId
+					| (itemReplyTo
+						? MessageFlag::HasReplyInfo
+						: MessageFlag()),
+				.from = session().userPeerId(),
+				.replyTo = itemReplyTo,
+				.date = date,
+			},
+			document,
+			tr::marked());
+	}
 
 	using Flag = SecretApi::MTPDdecryptedMessage::Flag;
 	const auto message = SecretApi::MTP_decryptedMessage(
@@ -698,6 +704,10 @@ void Chat::addTtlChangeMessage(
 		.date = date,
 	});
 	logAppend(_history.back());
+	if (!_fullyMaterialized) {
+		materializeArrived(int(_history.size()) - 1);
+		return;
+	}
 	showTtlChangeMessage(msgId, out, ttl, date);
 }
 
@@ -750,6 +760,10 @@ void Chat::addScreenshotMessage(int64 msgId, TimeId date) {
 		.date = date,
 	});
 	logAppend(_history.back());
+	if (!_fullyMaterialized) {
+		materializeArrived(int(_history.size()) - 1);
+		return;
+	}
 	showScreenshotMessage(msgId, date);
 }
 
@@ -806,6 +820,7 @@ void Chat::clearMaterializedHistory() {
 		WipeRecord(record);
 	}
 	_history.clear();
+	_windowLo = _windowHi = -1;
 	logClear();
 	if (const auto history = session().data().historyLoaded(_peer)) {
 		history->clear(History::ClearType::ClearHistory);
@@ -1526,6 +1541,10 @@ void Chat::addTextMessage(
 		.viaBotName = viaBotName,
 	});
 	logAppend(_history.back());
+	if (!_fullyMaterialized) {
+		materializeArrived(int(_history.size()) - 1);
+		return;
+	}
 	const auto &record = _history.back();
 	const auto replyTo = recordReplyTo(record);
 	history()->addNewLocalMessage(
@@ -1663,73 +1682,57 @@ void Chat::materializeRecord(const HistoryRecord &record) {
 	}
 }
 
-void Chat::materializeStartupItems() {
-	if (_history.empty()) {
-		_fullyMaterialized = true;
-		return;
-	}
-	const auto lastMsgId = _history.back().msgId;
-	const auto neededWhileClosed = [&](const HistoryRecord &record) {
-		const auto shownInDialogsRow = (record.msgId == lastMsgId);
-		const auto selfDestructTicking = (record.destroyAt > 0);
-		return shownInDialogsRow || selfDestructTicking;
-	};
-	auto materialized = 0;
+void Chat::scheduleTtlCheck() {
+	auto nearest = TimeId(0);
+	const auto now = base::unixtime::now();
 	for (const auto &record : _history) {
-		if (neededWhileClosed(record)) {
-			materializeRecord(record);
-			++materialized;
+		if (record.destroyAt > 0
+			&& (!nearest || record.destroyAt < nearest)) {
+			nearest = record.destroyAt;
 		}
 	}
-	applyHistoryCounts();
-	if (materialized == int(_history.size())) {
-		_fullyMaterialized = true;
-	}
-}
-
-void Chat::materializeFullHistory() {
-	for (const auto &record : _history) {
-		materializeRecord(record);
-	}
-	applyHistoryCounts();
-	_fullyMaterialized = true;
-}
-
-void Chat::ensurePreviewMaterialized() {
-	if (_fullyMaterialized || _history.empty()) {
+	if (!nearest) {
+		_ttlTimer.cancel();
 		return;
 	}
-	const auto &last = _history.back();
-	if (!session().data().message(_peer->id, MsgId(last.msgId))) {
-		materializeRecord(last);
+	_ttlTimer.callOnce(
+		std::max(
+			crl::time(1),
+			crl::time(std::max(nearest - now, 1)) * 1000));
+}
+
+void Chat::destroyExpiredRecords() {
+	const auto now = base::unixtime::now();
+	auto expired = std::vector<int64>();
+	for (const auto &record : _history) {
+		if (record.destroyAt > 0 && record.destroyAt <= now) {
+			expired.push_back(record.msgId);
+		}
+	}
+	for (const auto msgId : expired) {
+		if (const auto item = session().data().message(
+				_peer->id,
+				MsgId(msgId))) {
+			item->destroy();
+		} else {
+			const auto i = ranges::find(
+				_history,
+				msgId,
+				&HistoryRecord::msgId);
+			if (i != end(_history)) {
+				_randomIdToMsgId.remove(i->randomId);
+				scrubRecordMedia(*i);
+				WipeRecord(*i);
+				_history.erase(i);
+				logRemove(msgId);
+			}
+		}
+	}
+	if (!expired.empty()) {
+		ensurePreviewMaterialized();
 		applyHistoryCounts();
 	}
-}
-
-void Chat::ensureFullyMaterialized() {
-	if (_fullyMaterialized) {
-		return;
-	}
-	dematerializeHistory();
-	materializeFullHistory();
-}
-
-void Chat::dematerializeHistory() {
-	const auto history = session().data().historyLoaded(_peer);
-	if (!history) {
-		return;
-	}
-	auto items = std::vector<not_null<HistoryItem*>>();
-	for (const auto &block : history->blocks) {
-		for (const auto &view : block->messages) {
-			items.push_back(view->data());
-		}
-	}
-	_dematerializing = true;
-	for (const auto item : items) {
-		item->destroy();
-	}
-	_dematerializing = false;
+	scheduleTtlCheck();
 }
 
 void Chat::applyHistoryCounts() {
@@ -1855,6 +1858,7 @@ void Chat::startDestroyCountdown(HistoryRecord &record, TimeId destroyAt) {
 			MsgId(record.msgId))) {
 		item->applyTTL(destroyAt);
 	}
+	scheduleTtlCheck();
 }
 
 HistoryItem *Chat::itemByRandomId(uint64 randomId) const {

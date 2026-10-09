@@ -8,8 +8,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/bytes.h"
+#include "base/timer.h"
 #include "mtproto/sender.h"
 #include "secret_chats/secret_chats_chat_media.h"
+#include "secret_chats/secret_chats_chat_window.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_store.h"
 #include "secret_scheme.h"
@@ -40,6 +42,10 @@ struct DhConfig;
 
 class Chat final {
 public:
+	static constexpr auto kFullMaterializeLimit = 2000;
+
+	using WindowBounds = SecretChats::WindowBounds;
+
 	Chat(not_null<Instance*> owner, ChatState &&state);
 	~Chat();
 
@@ -104,6 +110,10 @@ public:
 	void readHistory();
 	void readHistoryTill(not_null<HistoryItem*> till);
 	void ensureFullyMaterialized();
+	void materializeAround(MsgId around, int before, int after);
+	[[nodiscard]] WindowBounds materializedWindow() const {
+		return { _windowLo, _windowHi };
+	}
 	void openTimedMedia(MsgId msgId);
 	[[nodiscard]] bool mediaCovered(MsgId msgId) const;
 	[[nodiscard]] int32 mediaTtl(MsgId msgId) const;
@@ -323,6 +333,15 @@ private:
 	void materializeFullHistory();
 	void ensurePreviewMaterialized();
 	void dematerializeHistory();
+	void buildWindow(int from, int till);
+	void rematerializeSuffix(int suffix);
+	[[nodiscard]] bool itemExistsAt(int index) const;
+	[[nodiscard]] int materializedSuffixLo() const;
+	[[nodiscard]] int recordIndexByMsgId(MsgId around) const;
+	void materializeArrived(int index);
+	void trimMaterializedSuffix();
+	void scheduleTtlCheck();
+	void destroyExpiredRecords();
 	void applyHistoryCounts();
 	void restoreOutbox();
 	void logAppend(const HistoryRecord &record);
@@ -361,6 +380,9 @@ private:
 	std::vector<HistoryRecord> _history;
 	bool _fullyMaterialized = false;
 	bool _dematerializing = false;
+	int _windowLo = -1;
+	int _windowHi = -1;
+	base::Timer _ttlTimer;
 
 	base::flat_map<int64, PendingUpload> _pendingUploads;
 

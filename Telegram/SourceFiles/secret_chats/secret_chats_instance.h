@@ -36,6 +36,12 @@ namespace SecretChats {
 class Chat;
 struct ChatState;
 
+struct SecretMaterializedWindow {
+	int fullCount = 0;
+	int from = 0;
+	int till = 0;
+};
+
 void OpenTimedMedia(not_null<HistoryItem*> item);
 [[nodiscard]] int32 TimedMediaTtl(not_null<HistoryItem*> item);
 
@@ -101,6 +107,11 @@ public:
 		not_null<SecretChatData*> peer,
 		not_null<HistoryItem*> till);
 	void ensureFullyMaterialized(not_null<SecretChatData*> peer);
+	SecretMaterializedWindow materializeAround(
+		not_null<SecretChatData*> peer,
+		MsgId around,
+		int before,
+		int after);
 	void openTimedMedia(not_null<SecretChatData*> peer, MsgId msgId);
 
 	void sendTyping(not_null<SecretChatData*> peer, bool typing);

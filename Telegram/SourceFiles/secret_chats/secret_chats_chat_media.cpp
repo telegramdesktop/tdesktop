@@ -65,34 +65,38 @@ FullMsgId Chat::sendFile(
 		.replyToRandomId = replyToRandomId,
 	});
 	logAppend(_history.back());
-	const auto shownCaption = TextWithEntities{
-		caption.text,
-		RecordEntities(_history.back(), caption.text),
-	};
-	const auto itemReplyTo = recordReplyTo(_history.back());
-	auto fields = HistoryItemCommonFields{
-		.id = MsgId(msgId),
-		.flags = NewMessageFlags(_peer)
-			| MessageFlag::HasFromId
-			| (itemReplyTo
-				? MessageFlag::HasReplyInfo
-				: MessageFlag()),
-		.from = session().userPeerId(),
-		.replyTo = itemReplyTo,
-		.date = date,
-		.groupedId = groupedId,
-		.mediaSpoiler = isCovered(_history.back()),
-	};
-	if (previewDocument) {
-		history()->addNewLocalMessage(
-			std::move(fields),
-			previewDocument,
-			shownCaption);
+	if (!_fullyMaterialized) {
+		materializeArrived(int(_history.size()) - 1);
 	} else {
-		history()->addNewLocalMessage(
-			std::move(fields),
-			shownCaption,
-			previewMedia);
+		const auto shownCaption = TextWithEntities{
+			caption.text,
+			RecordEntities(_history.back(), caption.text),
+		};
+		const auto itemReplyTo = recordReplyTo(_history.back());
+		auto fields = HistoryItemCommonFields{
+			.id = MsgId(msgId),
+			.flags = NewMessageFlags(_peer)
+				| MessageFlag::HasFromId
+				| (itemReplyTo
+					? MessageFlag::HasReplyInfo
+					: MessageFlag()),
+			.from = session().userPeerId(),
+			.replyTo = itemReplyTo,
+			.date = date,
+			.groupedId = groupedId,
+			.mediaSpoiler = isCovered(_history.back()),
+		};
+		if (previewDocument) {
+			history()->addNewLocalMessage(
+				std::move(fields),
+				previewDocument,
+				shownCaption);
+		} else {
+			history()->addNewLocalMessage(
+				std::move(fields),
+				shownCaption,
+				previewMedia);
+		}
 	}
 
 	_pendingUploads[msgId] = {
@@ -329,6 +333,10 @@ void Chat::addMediaMessage(
 		.viaBotName = viaBotName,
 	});
 	logAppend(_history.back());
+	if (!_fullyMaterialized) {
+		materializeArrived(int(_history.size()) - 1);
+		return;
+	}
 	materializeMediaItem(_history.back());
 }
 

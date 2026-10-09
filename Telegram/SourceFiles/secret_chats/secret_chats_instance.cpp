@@ -620,6 +620,23 @@ void Instance::ensureFullyMaterialized(not_null<SecretChatData*> peer) {
 	}
 }
 
+SecretMaterializedWindow Instance::materializeAround(
+		not_null<SecretChatData*> peer,
+		MsgId around,
+		int before,
+		int after) {
+	if (const auto chat = chatByRawId(peer->rawId())) {
+		chat->materializeAround(around, before, after);
+		const auto bounds = chat->materializedWindow();
+		return {
+			.fullCount = int(chat->records().size()),
+			.from = bounds.from,
+			.till = bounds.till,
+		};
+	}
+	return {};
+}
+
 void Instance::sendTyping(not_null<SecretChatData*> peer, bool typing) {
 	if (const auto chat = chatByRawId(peer->rawId())) {
 		chat->sendTyping(typing);
