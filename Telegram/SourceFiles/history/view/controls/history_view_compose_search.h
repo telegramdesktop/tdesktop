@@ -40,7 +40,8 @@ public:
 		not_null<Window::SessionController*> window,
 		not_null<History*> history,
 		PeerData *from = nullptr,
-		const QString &query = QString());
+		const QString &query = QString(),
+		Fn<void(MsgId)> materializeForJump = {});
 	~ComposeSearch();
 
 	void hideAnimated();

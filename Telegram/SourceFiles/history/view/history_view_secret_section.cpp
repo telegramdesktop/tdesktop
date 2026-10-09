@@ -796,12 +796,21 @@ void SecretWidget::createComposeSearch(const QString &query) {
 		}
 		updateControlsGeometry();
 	};
+	const auto secret = _peer->asSecretChat();
+	auto materialize = [=](MsgId msgId) {
+		session().secretChats().materializeAround(
+			secret,
+			msgId,
+			30,
+			30);
+	};
 	_composeSearch = std::make_unique<ComposeSearch>(
 		this,
 		controller(),
 		_history,
 		nullptr,
-		query);
+		query,
+		std::move(materialize));
 
 	update();
 	doSetInnerFocus();

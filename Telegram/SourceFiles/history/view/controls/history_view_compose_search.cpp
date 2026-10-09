@@ -8,22 +8,27 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/controls/history_view_compose_search.h"
 
 #include "api/api_messages_search_merged.h"
+#include "base/unixtime.h"
 #include "boxes/peer_list_box.h"
 #include "core/click_handler_types.h"
 #include "core/shortcuts.h"
 #include "core/ui_integration.h"
 #include "data/data_message_reactions.h"
 #include "data/data_saved_messages.h"
+#include "data/data_secret_chat.h"
 #include "data/data_session.h"
 #include "dialogs/ui/dialogs_layout.h"
 #include "dialogs/dialogs_key.h"
 #include "dialogs/dialogs_search_from_controllers.h" // SearchFromBox
 #include "dialogs/dialogs_search_tags.h"
+#include "history/view/controls/history_view_secret_search_record_row.h"
 #include "history/view/history_view_context_menu.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "secret_chats/secret_chats_chat.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "ui/effects/show_animation.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
@@ -129,6 +134,7 @@ public:
 
 private:
 	const not_null<History*> _history;
+	const bool _secret = false;
 	PeerListContent *_content = nullptr;
 	rpl::event_stream<FullMsgId> _showItemRequests;
 	rpl::event_stream<> _searchMoreRequests;
@@ -139,7 +145,8 @@ private:
 };
 
 ListController::ListController(not_null<History*> history)
-: _history(history) {
+: _history(history)
+, _secret(history->peer->isSecretChat()) {
 }
 
 Main::Session &ListController::session() const {
@@ -159,7 +166,9 @@ void ListController::prepare() {
 }
 
 void ListController::rowClicked(not_null<PeerListRow*> row) {
-	_showItemRequests.fire_copy(static_cast<Row*>(row.get())->fullId());
+	_showItemRequests.fire_copy(_secret
+		? FullMsgId{ _history->peer->id, MsgId(row->id()) }
+		: static_cast<Row*>(row.get())->fakeRow()->item()->fullId());
 }
 
 int ListController::customRowHeight() {
@@ -172,6 +181,13 @@ void ListController::customRowPaint(
 		not_null<PeerListRow*> row,
 		bool selected) {
 	const auto outerWidth = _content->width();
+	if (_secret) {
+		static_cast<SecretSearchRecordRow*>(row.get())->paint(
+			p,
+			QRect(0, 0, outerWidth, st::dialogsRowHeight),
+			selected);
+		return;
+	}
 	const auto fakeRow = static_cast<Row*>(row.get())->fakeRow();
 	Dialogs::Ui::RowPainter::Paint(p, fakeRow, {
 		.st = &st::defaultDialogRow,
@@ -195,6 +211,9 @@ void ListController::customRowAddRipple(
 		not_null<PeerListRow*> row,
 		QPoint point,
 		Fn<void()> updateCallback) {
+	if (_secret) {
+		return;
+	}
 	static_cast<Row*>(row.get())->fakeRow()->addRipple(
 		point,
 		QSize(_content->width(), st::dialogsRowHeight),
@@ -229,7 +248,33 @@ void ListController::addItems(gsl::span<const FullMsgId> ids, bool clear) {
 
 	const auto &owner = _history->owner();
 	const auto key = Dialogs::Key{ _history };
+	const auto secret
+		= _secret ? _history->peer->asSecretChat() : nullptr;
+	const auto chat = secret
+		? owner.session().secretChats().chatByRawId(secret->rawId())
+		: nullptr;
 	for (const auto &id : ids) {
+		if (_secret && chat) {
+			const auto &records = chat->records();
+			const auto i = ranges::find(
+				records,
+				id.msg.bare,
+				&SecretChats::HistoryRecord::msgId);
+			if (i != end(records)) {
+				auto row
+					= std::make_unique<
+						SecretSearchRecordRow>(
+					_history->peer,
+					MsgId(i->msgId),
+					i->text.isEmpty()
+						? u"[media]"_q
+						: i->text,
+					i->date,
+					i->out);
+				delegate()->peerListAppendRow(std::move(row));
+			}
+			continue;
+		}
 		if (const auto item = owner.message(id)) {
 			const auto shared = std::make_shared<Row*>(nullptr);
 			auto row = std::make_unique<Row>(
@@ -942,7 +987,8 @@ public:
 		not_null<Window::SessionController*> window,
 		not_null<History*> history,
 		PeerData *from,
-		const QString &query);
+		const QString &query,
+		Fn<void(MsgId)> materializeForJump);
 	~Inner();
 
 	void hideAnimated();
@@ -982,6 +1028,7 @@ private:
 	rpl::variable<bool> _filterAllowsFrom = true;
 	Dialogs::Key _calendarChat;
 	Fn<void(FullMsgId, Fn<void()>)> _calendarJump;
+	Fn<void(MsgId)> _materializeForJump;
 
 	rpl::event_stream<Activation> _activations;
 	rpl::event_stream<> _destroyRequests;
@@ -993,9 +1040,11 @@ ComposeSearch::Inner::Inner(
 	not_null<Window::SessionController*> window,
 	not_null<History*> history,
 	PeerData *from,
-	const QString &query)
+	const QString &query,
+	Fn<void(MsgId)> materializeForJump)
 : _window(window)
 , _history(history)
+, _materializeForJump(std::move(materializeForJump))
 , _topBar(base::make_unique_q<TopBar>(parent, window, history, from, query))
 , _bottomBar(base::make_unique_q<BottomBar>(parent, HasChooseFrom(history)))
 , _list(
@@ -1096,6 +1145,9 @@ ComposeSearch::Inner::Inner(
 			return;
 		}
 		_pendingJump.data = {};
+		if (_materializeForJump) {
+			_materializeForJump(messages[index].msg);
+		}
 		const auto item = _history->owner().message(messages[index]);
 		if (item) {
 			const auto weak = base::make_weak(_topBar.get());
@@ -1260,8 +1312,15 @@ ComposeSearch::ComposeSearch(
 	not_null<Window::SessionController*> window,
 	not_null<History*> history,
 	PeerData *from,
-	const QString &query)
-: _inner(std::make_unique<Inner>(parent, window, history, from, query)) {
+	const QString &query,
+	Fn<void(MsgId)> materializeForJump)
+: _inner(std::make_unique<Inner>(
+	parent,
+	window,
+	history,
+	from,
+	query,
+	std::move(materializeForJump))) {
 }
 
 ComposeSearch::~ComposeSearch() {

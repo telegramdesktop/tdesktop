@@ -1277,6 +1277,8 @@ PRIVATE
     history/view/controls/history_view_compose_media_edit_manager.h
     history/view/controls/history_view_compose_search.cpp
     history/view/controls/history_view_compose_search.h
+    history/view/controls/history_view_secret_search_record_row.cpp
+    history/view/controls/history_view_secret_search_record_row.h
     history/view/controls/history_view_compose_stash.cpp
     history/view/controls/history_view_compose_stash.h
     history/view/controls/history_view_compose_stash_hint.cpp

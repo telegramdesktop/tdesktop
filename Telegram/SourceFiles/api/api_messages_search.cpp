@@ -12,11 +12,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_histories.h"
 #include "data/data_message_reaction_id.h"
 #include "data/data_peer.h"
+#include "data/data_secret_chat.h"
 #include "data/data_session.h"
 #include "history/view/history_view_element.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "main/main_session.h"
+#include "secret_chats/secret_chats_chat.h"
+#include "secret_chats/secret_chats_instance.h"
 
 namespace Api {
 namespace {
@@ -184,29 +187,28 @@ void MessagesSearch::searchRequest() {
 void MessagesSearch::searchLocal() {
 	auto found = FoundMessages{ 0, {}, RequestToToken(_request) };
 	const auto query = _request.query.trimmed();
-	if (!query.isEmpty()) {
+	const auto secret = _history->peer->asSecretChat();
+	const auto chat = secret
+		? _history->session().secretChats().chatByRawId(
+			secret->rawId())
+		: nullptr;
+	if (chat && !query.isEmpty()) {
 		const auto below = _offsetId;
-		for (const auto &block : ranges::views::reverse(
-			_history->blocks)) {
-			for (const auto &view : ranges::views::reverse(
-				block->messages)) {
-				const auto item = view->data();
-				if (item->isService()) {
-					continue;
-				}
-				const auto &text = item->originalText().text;
-				if (!text.contains(
-					query,
-					Qt::CaseInsensitive)) {
-					continue;
-				}
-				++found.total;
-				if ((!below || item->id < below)
-					&& found.messages.size()
-						< kSearchPerPage) {
-					found.messages.push_back(
-						item->fullId());
-				}
+		const auto &records = chat->records();
+		for (auto i = records.rbegin(); i != records.rend(); ++i) {
+			if (i->ttlChange || i->screenshot) {
+				continue;
+			} else if (!i->text.contains(
+				query,
+				Qt::CaseInsensitive)) {
+				continue;
+			}
+			++found.total;
+			if ((!below || MsgId(i->msgId) < below)
+				&& found.messages.size() < kSearchPerPage) {
+				found.messages.push_back(
+					{ _history->peer->id, MsgId(
+						i->msgId) });
 			}
 		}
 	}
