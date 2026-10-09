@@ -13,6 +13,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QFile>
 
+#ifdef Q_OS_WIN
+#include <windows.h>
+#else // Q_OS_WIN
+#include <unistd.h>
+#endif // Q_OS_WIN
+
 namespace Storage::details {
 namespace {
 
@@ -46,6 +52,18 @@ static_assert(sizeof(FrameHeader) == kBlockSize);
 	data.append(reinterpret_cast<const char*>(&header), sizeof(header));
 	data.append(payload);
 	return base::crc32(data.constData(), data.size());
+}
+
+[[nodiscard]] bool SyncPathToDisk(const QString &path) {
+	auto file = QFile(path);
+	if (!file.open(QIODevice::ReadWrite)) {
+		return false;
+	}
+#ifdef Q_OS_WIN
+	return FlushFileBuffers(reinterpret_cast<HANDLE>(file.handle())) != 0;
+#else // Q_OS_WIN
+	return ::fsync(file.handle()) == 0;
+#endif // Q_OS_WIN
 }
 
 } // namespace
@@ -106,6 +124,10 @@ void SecretChatLog::write(const std::vector<SecretChatLogOp> &ops) {
 		}
 	}
 	_file.flush();
+	if (!SyncPathToDisk(_path)) {
+		LOG(("SecretChats Error: could not sync log '%1' to disk."
+			).arg(_path));
+	}
 	if (cleared || compactRequired()) {
 		compactFromDisk();
 	}
@@ -357,6 +379,10 @@ void SecretChatLog::compact(ReplayResult &&replayed) {
 		}
 	}
 	fresh.flush();
+	if (!SyncPathToDisk(ready)) {
+		LOG(("SecretChats Error: could not sync log '%1' to disk."
+			).arg(ready));
+	}
 	fresh.close();
 	_file.close();
 	_opened = false;
