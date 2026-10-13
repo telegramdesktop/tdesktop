@@ -2262,7 +2262,7 @@ PollData::VoteRestriction Poll::knownVoteRestriction() const {
 	}
 	if (_poll->subscribersOnly()) {
 		const auto channel = _parent->data()->history()->peer->asChannel();
-		if (channel && !channel->amIn()) {
+		if (channel && !channel->amParticipant()) {
 			return PollData::VoteRestriction::SubscribersOnly;
 		}
 	}

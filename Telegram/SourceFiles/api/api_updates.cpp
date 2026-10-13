@@ -2638,6 +2638,8 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 				if (!channel->amCreator()) {
 					session().api().chatParticipants().requestSelf(channel);
 				}
+			} else if (channel->isBroadcast() && !channel->isForbidden()) {
+				session().api().chatParticipants().requestSelf(channel);
 			}
 		}
 	} break;

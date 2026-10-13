@@ -122,6 +122,9 @@ public:
 		Fn<void(bool)> done = nullptr);
 
 	void requestSelf(not_null<ChannelData*> channel);
+	bool resolveInNews(
+		not_null<ChannelData*> channel,
+		std::optional<bool> inNews);
 
 	void requestForAdd(
 		not_null<ChannelData*> channel,
@@ -165,6 +168,19 @@ private:
 		Peers peers;
 		mtpRequestId requestId = 0;
 	};
+	struct SelfRequest {
+		mtpRequestId requestId = 0;
+		bool news = false;
+	};
+
+	void sendSelfRequest(not_null<ChannelData*> channel, bool news);
+	[[nodiscard]] bool finishSelfRequest(
+		not_null<ChannelData*> channel,
+		mtpRequestId requestId);
+	void cancelSelfRequest(not_null<ChannelData*> channel, bool newsOnly);
+	void checkNewsDelayed(not_null<ChannelData*> channel);
+	void sendNewsChecks();
+	void applyInNews(not_null<ChannelData*> channel, bool inNews);
 
 	const not_null<Main::Session*> _session;
 
@@ -183,7 +199,12 @@ private:
 		Fn<void(const TLMembers&)> callback;
 	} _forAdd;
 
-	base::flat_set<not_null<ChannelData*>> _selfParticipantRequests;
+	base::flat_map<
+		not_null<ChannelData*>,
+		SelfRequest> _selfParticipantRequests;
+	base::flat_set<not_null<ChannelData*>> _newsChecks;
+	base::flat_map<not_null<ChannelData*>, bool> _newsConfirmed;
+	base::Timer _newsChecksTimer;
 
 	using KickRequest = std::pair<
 		not_null<ChannelData*>,

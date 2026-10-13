@@ -300,7 +300,13 @@ public:
 	[[nodiscard]] std::vector<not_null<DocumentData*>> *stickersByEmoji(
 		const QString &key);
 
-	void joinChannel(not_null<ChannelData*> channel);
+	enum class JoinChannelMode {
+		Chats,
+		News,
+	};
+	void joinChannel(
+		not_null<ChannelData*> channel,
+		JoinChannelMode mode = JoinChannelMode::Chats);
 	void leaveChannel(not_null<ChannelData*> channel);
 
 	void requestNotifySettings(const MTPInputNotifyPeer &peer);

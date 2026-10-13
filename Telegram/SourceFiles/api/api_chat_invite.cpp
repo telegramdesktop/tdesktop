@@ -716,7 +716,7 @@ void CheckChatInvite(
 			if (invitePeekChannel) {
 				box->boxClosing(
 				) | rpl::filter([=] {
-					return !invitePeekChannel->amIn();
+					return !invitePeekChannel->amParticipant();
 				}) | rpl::on_next([=] {
 					if (const auto strong = weak.get()) {
 						strong->clearSectionStack(Window::SectionShow(

@@ -3480,6 +3480,9 @@ bool History::shouldBeInChatList() const {
 		return !(community->flags() & ChannelDataFlag::Forbidden)
 			&& !community->haveLeft()
 			&& (community->flags() & ChannelDataFlag::CommunityCollapsed);
+	} else if (const auto broadcast = peer->asChannel()
+		; broadcast && broadcast->inNews()) {
+		return false;
 	} else if (isPinnedDialog(FilterId())) {
 		return true;
 	} else if (const auto channel = peer->asChannel()) {

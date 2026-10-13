@@ -776,7 +776,7 @@ bool PeerData::canExportChatHistory() const {
 	if (isRepliesChat() || isVerifyCodes() || !allowsForwarding()) {
 		return false;
 	} else if (const auto channel = asChannel()) {
-		if (!channel->amIn() && channel->invitePeekExpires()) {
+		if (!channel->amParticipant() && channel->invitePeekExpires()) {
 			return false;
 		}
 	}

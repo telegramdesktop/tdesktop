@@ -1935,14 +1935,18 @@ void ApiWrap::saveStickerSets(
 	}
 }
 
-void ApiWrap::joinChannel(not_null<ChannelData*> channel) {
-	if (channel->amIn()) {
+void ApiWrap::joinChannel(
+		not_null<ChannelData*> channel,
+		JoinChannelMode mode) {
+	const auto news = (mode == JoinChannelMode::News);
+	if (news ? channel->amParticipant() : channel->amIn()) {
 		session().changes().peerUpdated(
 			channel,
 			Data::PeerUpdate::Flag::ChannelAmIn);
 	} else if (!_channelAmInRequests.contains(channel)) {
+		using JoinFlag = MTPchannels_JoinChannel::Flag;
 		const auto requestId = request(MTPchannels_JoinChannel(
-			MTP_flags(0),
+			MTP_flags(news ? JoinFlag::f_for_news : JoinFlag(0)),
 			channel->inputChannel()
 		)).done([=](const MTPmessages_ChatInviteJoinResult &result) {
 			_channelAmInRequests.remove(channel);
@@ -1953,10 +1957,14 @@ void ApiWrap::joinChannel(not_null<ChannelData*> channel) {
 				result,
 				[=](const MTPUpdates &updates) {
 					applyUpdates(updates);
-					session().data().addRecentJoinChat({
-						.fromPeerId = channel->id,
-						.joinedPeerId = channel->id,
-					});
+					if (news) {
+						chatParticipants().requestSelf(channel);
+					} else {
+						session().data().addRecentJoinChat({
+							.fromPeerId = channel->id,
+							.joinedPeerId = channel->id,
+						});
+					}
 				});
 		}).fail([=](const MTP::Error &error) {
 			const auto &type = error.type();
@@ -1967,6 +1975,8 @@ void ApiWrap::joinChannel(not_null<ChannelData*> channel) {
 				channel->privateErrorReceived();
 			} else if (type == u"CHANNELS_TOO_MUCH"_q) {
 				ShowChannelsLimitBox(channel);
+			} else if (news && type == u"USER_ALREADY_PARTICIPANT"_q) {
+				chatParticipants().requestSelf(channel);
 			} else {
 				const auto text = [&] {
 					if (type == u"INVITE_REQUEST_SENT"_q) {
@@ -1993,14 +2003,16 @@ void ApiWrap::joinChannel(not_null<ChannelData*> channel) {
 
 		_channelAmInRequests.emplace(channel, requestId);
 
-		using Flag = ChannelDataFlag;
-		chatParticipants().loadSimilarPeers(channel);
-		channel->setFlags(channel->flags() | Flag::SimilarExpanded);
+		if (!news) {
+			using Flag = ChannelDataFlag;
+			chatParticipants().loadSimilarPeers(channel);
+			channel->setFlags(channel->flags() | Flag::SimilarExpanded);
+		}
 	}
 }
 
 void ApiWrap::leaveChannel(not_null<ChannelData*> channel) {
-	if (!channel->amIn()) {
+	if (!channel->amParticipant()) {
 		session().changes().peerUpdated(
 			channel,
 			Data::PeerUpdate::Flag::ChannelAmIn);
@@ -2010,8 +2022,14 @@ void ApiWrap::leaveChannel(not_null<ChannelData*> channel) {
 		)).done([=](const MTPUpdates &result) {
 			_channelAmInRequests.remove(channel);
 			applyUpdates(result);
+			if (channel->isBroadcast() && !channel->isForbidden()) {
+				chatParticipants().requestSelf(channel);
+			}
 		}).fail([=] {
 			_channelAmInRequests.remove(channel);
+			if (channel->inNews()) {
+				chatParticipants().requestSelf(channel);
+			}
 		}).send();
 
 		_channelAmInRequests.emplace(channel, requestId);

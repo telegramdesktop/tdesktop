@@ -27,6 +27,7 @@ namespace {
 using Members = ChatParticipants::Members;
 
 constexpr auto kSmallDelayMs = crl::time(5);
+constexpr auto kNewsCheckDelay = crl::time(1000);
 
 // 1 second wait before reload members in channel after adding.
 constexpr auto kReloadChannelMembersTimeout = 1000;
@@ -37,6 +38,13 @@ constexpr auto kMaxUsersPerInvite = 100;
 // How many messages from chat history server should forward to user,
 // that was added to this chat.
 constexpr auto kForwardMessagesOnAdd = 100;
+
+[[nodiscard]] bool NewsCheckEligible(not_null<ChannelData*> channel) {
+	return channel->isBroadcast()
+		&& channel->haveLeft()
+		&& !channel->isForbidden()
+		&& !channel->isCommunity();
+}
 
 std::vector<ChatParticipant> ParseList(
 		const ChatParticipants::TLMembers &data,
@@ -421,7 +429,8 @@ QString ChatParticipant::rank() const {
 
 ChatParticipants::ChatParticipants(not_null<ApiWrap*> api)
 : _session(&api->session())
-, _api(&api->instance()) {
+, _api(&api->instance())
+, _newsChecksTimer([=] { sendNewsChecks(); }) {
 }
 
 void ChatParticipants::requestForAdd(
@@ -687,17 +696,53 @@ void ChatParticipants::Restrict(
 }
 
 void ChatParticipants::requestSelf(not_null<ChannelData*> channel) {
-	if (_selfParticipantRequests.contains(channel)) {
-		return;
+	if (NewsCheckEligible(channel)) {
+		checkNewsDelayed(channel);
+	} else if (!_selfParticipantRequests.contains(channel)) {
+		sendSelfRequest(channel, false);
 	}
+}
 
+bool ChatParticipants::resolveInNews(
+		not_null<ChannelData*> channel,
+		std::optional<bool> inNews) {
+	if (!inNews) {
+		cancelSelfRequest(channel, true);
+		_newsConfirmed.remove(channel);
+		return false;
+	}
+	// WHY: join and leave results and their pushes may carry a stale in_news,
+	// so a channel object conflicting with the last self participant answer
+	// keeps that answer and only asks the server for a fresh one.
+	const auto i = _newsConfirmed.find(channel);
+	const auto kept = (i != end(_newsConfirmed))
+		? i->second
+		: (channel->inNews() || *inNews);
+	const auto changed = (kept != channel->inNews());
+	if (kept != *inNews
+		|| (changed && _selfParticipantRequests.contains(channel))) {
+		checkNewsDelayed(channel);
+	}
+	return kept;
+}
+
+void ChatParticipants::sendSelfRequest(
+		not_null<ChannelData*> channel,
+		bool news) {
 	const auto finalize = [=](
+			bool participant,
 			UserId inviter = -1,
 			TimeId inviteDate = 0,
 			bool inviteViaRequest = false) {
 		channel->inviter = inviter;
 		channel->inviteDate = inviteDate;
 		channel->inviteViaRequest = inviteViaRequest;
+		if (news) {
+			if (NewsCheckEligible(channel)) {
+				applyInNews(channel, participant);
+			}
+			return;
+		}
 		if (const auto history = channel->owner().historyLoaded(channel)) {
 			if (history->lastMessageKnown()) {
 				history->checkLocalMessages();
@@ -707,18 +752,22 @@ void ChatParticipants::requestSelf(not_null<ChannelData*> channel) {
 			}
 		}
 	};
-	_selfParticipantRequests.emplace(channel);
-	_api.request(MTPchannels_GetParticipant(
+	const auto id = _api.request(MTPchannels_GetParticipant(
 		channel->inputChannel(),
 		MTP_inputPeerSelf()
-	)).done([=](const MTPchannels_ChannelParticipant &result) {
-		_selfParticipantRequests.erase(channel);
+	)).done([=](
+			const MTPchannels_ChannelParticipant &result,
+			mtpRequestId requestId) {
+		if (!finishSelfRequest(channel, requestId)) {
+			return;
+		}
 		result.match([&](const MTPDchannels_channelParticipant &data) {
 			channel->owner().processUsers(data.vusers());
 
 			const auto &participant = data.vparticipant();
 			participant.match([&](const MTPDchannelParticipantSelf &data) {
 				finalize(
+					true,
 					data.vinviter_id().v,
 					data.vdate().v,
 					data.is_via_request());
@@ -726,31 +775,105 @@ void ChatParticipants::requestSelf(not_null<ChannelData*> channel) {
 				if (channel->mgInfo) {
 					channel->mgInfo->creator = channel->session().user();
 				}
-				finalize(channel->session().userId(), channel->date);
+				finalize(true, channel->session().userId(), channel->date);
 			}, [&](const MTPDchannelParticipantAdmin &data) {
 				const auto inviter = data.is_self()
 					? data.vinviter_id().value_or(-1)
 					: -1;
-				finalize(inviter, data.vdate().v);
+				finalize(true, inviter, data.vdate().v);
 			}, [&](const MTPDchannelParticipantBanned &data) {
 				LOG(("API Error: Got self banned participant."));
-				finalize();
+				const auto rights = ChatRestrictionsInfo(
+					data.vbanned_rights());
+				const auto banned = data.is_left()
+					|| (rights.flags & ChatRestriction::ViewMessages);
+				finalize(!banned);
 			}, [&](const MTPDchannelParticipant &data) {
 				LOG(("API Error: Got self regular participant."));
-				finalize();
+				finalize(true);
 			}, [&](const MTPDchannelParticipantLeft &data) {
 				LOG(("API Error: Got self left participant."));
-				finalize();
+				finalize(false);
 			});
 		});
-	}).fail([=](const MTP::Error &error) {
-		_selfParticipantRequests.erase(channel);
-		if (error.type() == u"CHANNEL_PRIVATE"_q
-			|| error.type() == u"USER_BANNED_IN_CHANNEL"_q) {
-			channel->privateErrorReceived();
+	}).fail([=](const MTP::Error &error, mtpRequestId requestId) {
+		if (!finishSelfRequest(channel, requestId)) {
+			return;
 		}
-		finalize();
+		const auto &type = error.type();
+		const auto denied = (type == u"CHANNEL_PRIVATE"_q)
+			|| (type == u"USER_BANNED_IN_CHANNEL"_q);
+		if (!news) {
+			if (denied) {
+				channel->privateErrorReceived();
+			}
+			finalize(false);
+		} else if (denied || type == u"USER_NOT_PARTICIPANT"_q) {
+			finalize(false);
+		}
 	}).afterDelay(kSmallDelayMs).send();
+	_selfParticipantRequests[channel] = SelfRequest{
+		.requestId = id,
+		.news = news,
+	};
+}
+
+bool ChatParticipants::finishSelfRequest(
+		not_null<ChannelData*> channel,
+		mtpRequestId requestId) {
+	const auto i = _selfParticipantRequests.find(channel);
+	if (i == end(_selfParticipantRequests)
+		|| i->second.requestId != requestId) {
+		return false;
+	}
+	_selfParticipantRequests.erase(i);
+	return true;
+}
+
+void ChatParticipants::cancelSelfRequest(
+		not_null<ChannelData*> channel,
+		bool newsOnly) {
+	_newsChecks.remove(channel);
+	const auto i = _selfParticipantRequests.find(channel);
+	if (i != end(_selfParticipantRequests)
+		&& (i->second.news || !newsOnly)) {
+		_api.request(i->second.requestId).cancel();
+		_selfParticipantRequests.erase(i);
+	}
+}
+
+void ChatParticipants::checkNewsDelayed(not_null<ChannelData*> channel) {
+	cancelSelfRequest(channel, false);
+	_newsChecks.emplace(channel);
+	if (!_newsChecksTimer.isActive()) {
+		_newsChecksTimer.callOnce(kNewsCheckDelay);
+	}
+}
+
+void ChatParticipants::sendNewsChecks() {
+	for (const auto &channel : base::take(_newsChecks)) {
+		if (NewsCheckEligible(channel)) {
+			cancelSelfRequest(channel, false);
+			sendSelfRequest(channel, true);
+		}
+	}
+}
+
+void ChatParticipants::applyInNews(
+		not_null<ChannelData*> channel,
+		bool inNews) {
+	_newsConfirmed[channel] = inNews;
+	const auto was = channel->inNews();
+	if (inNews) {
+		channel->addFlags(ChannelDataFlag::InNews);
+	} else {
+		channel->removeFlags(ChannelDataFlag::InNews);
+	}
+	if (was != channel->inNews()) {
+		_session->changes().peerUpdated(
+			channel,
+			Data::PeerUpdate::Flag::ChannelAmIn);
+	}
 }
 
 void ChatParticipants::kick(

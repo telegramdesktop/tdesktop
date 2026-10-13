@@ -3037,7 +3037,7 @@ void SessionController::showPeer(not_null<PeerData*> peer, MsgId msgId) {
 	if (peer && peer->isChannel() && currentPeer != peer) {
 		const auto clickedChannel = peer->asChannel();
 		if (!clickedChannel->isPublic()
-			&& !clickedChannel->amIn()
+			&& !clickedChannel->amParticipant()
 			&& (!currentPeer
 				|| !currentPeer->isChannel()
 				|| currentPeer->asChannel()->discussionLink()

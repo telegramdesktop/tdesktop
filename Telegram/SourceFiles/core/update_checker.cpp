@@ -321,7 +321,7 @@ std::shared_ptr<Updater> GetUpdaterInstance() {
 		if (const auto session = account->maybeSession()) {
 			const auto channel = session->data().channelLoaded(
 				ChannelId(BareId(CanaryPrivateChannelId)));
-			if (channel && channel->amIn()) {
+			if (channel && channel->amParticipant()) {
 				return base::make_weak(session);
 			}
 		}
@@ -1199,7 +1199,7 @@ void MtpChecker::startCanary() {
 			? session->data().channelLoaded(
 				ChannelId(BareId(CanaryPrivateChannelId)))
 			: nullptr;
-		if (!channel || !channel->amIn()) {
+		if (!channel || !channel->amParticipant()) {
 			LOG(("Update Error: Canary private channel is not available."));
 			crl::on_main(this, [=] { fail(); });
 			return;
