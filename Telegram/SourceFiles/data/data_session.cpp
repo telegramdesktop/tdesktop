@@ -5802,6 +5802,15 @@ void Session::removeChatListEntry(Dialogs::Key key) {
 
 	for (const auto &filter : _chatsFilters->list()) {
 		const auto id = filter.id();
+		if (id && entry->isPinnedDialog(id)) {
+			setChatPinned(key, id, false);
+		}
+	}
+	if (entry->isPinnedDialog(FilterId())) {
+		setChatPinned(key, FilterId(), false);
+	}
+	for (const auto &filter : _chatsFilters->list()) {
+		const auto id = filter.id();
 		if (id && entry->inChatList(id)) {
 			entry->removeFromChatList(id, chatsFilters().chatsList(id));
 			_chatListEntryRefreshes.fire(ChatListEntryRefresh{
