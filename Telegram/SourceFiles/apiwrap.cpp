@@ -2036,6 +2036,29 @@ void ApiWrap::leaveChannel(not_null<ChannelData*> channel) {
 	}
 }
 
+void ApiWrap::moveChannelToNews(not_null<ChannelData*> channel) {
+	if (!channel->isBroadcast()
+		|| !channel->amIn()
+		|| channel->amCreator()
+		|| _channelAmInRequests.contains(channel)) {
+		return;
+	}
+	const auto requestId = request(MTPchannels_EditChannelNews(
+		channel->inputChannel(),
+		MTP_bool(true)
+	)).done([=](const MTPUpdates &result) {
+		_channelAmInRequests.remove(channel);
+		applyUpdates(result);
+	}).fail([=](const MTP::Error &error) {
+		_channelAmInRequests.remove(channel);
+		if (const auto show = ShowForPeer(channel)) {
+			MTP::ShowErrorFallback(show, error);
+		}
+	}).send();
+
+	_channelAmInRequests.emplace(channel, requestId);
+}
+
 void ApiWrap::requestNotifySettings(const MTPInputNotifyPeer &peer) {
 	const auto bad = peer.match([](const MTPDinputNotifyUsers &) {
 		return false;

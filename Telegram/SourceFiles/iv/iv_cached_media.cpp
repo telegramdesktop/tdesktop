@@ -942,6 +942,8 @@ public:
 
 	[[nodiscard]] bool joinVisible() const override;
 
+	[[nodiscard]] QString joinText() const override;
+
 	void open(Qt::MouseButton button) const override;
 
 	void join(Qt::MouseButton button) const override;
@@ -966,7 +968,13 @@ CachedPageChannelRuntime::CachedPageChannelRuntime(
 }
 
 bool CachedPageChannelRuntime::joinVisible() const {
-	return !_channel->amIn();
+	return !_channel->amParticipant();
+}
+
+QString CachedPageChannelRuntime::joinText() const {
+	return _channel->isBroadcast()
+		? tr::lng_iv_add_to_news(tr::now)
+		: tr::lng_iv_join_channel(tr::now);
 }
 
 void CachedPageChannelRuntime::open(Qt::MouseButton button) const {

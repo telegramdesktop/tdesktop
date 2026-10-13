@@ -22,6 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "history/view/controls/compose_controls_common.h"
+#include "history/view/controls/history_view_channel_bar.h"
 #include "history/history.h"
 #include "history/history_item_helpers.h"
 #include "lang/lang_keys.h"
@@ -235,11 +236,11 @@ void BottomControls::setupButtons() {
 			this,
 			tr::lng_bot_start(tr::now, tr::upper),
 			st::historyComposeButton);
-		_joinChannel = std::make_unique<Ui::FlatButton>(
+		_joinChannel = std::make_unique<ChannelBarButton>(
 			this,
 			tr::lng_profile_join_channel(tr::now, tr::upper),
 			st::historyComposeButton);
-		_muteUnmute = std::make_unique<Ui::FlatButton>(
+		_muteUnmute = std::make_unique<ChannelBarButton>(
 			this,
 			tr::lng_channel_mute(tr::now, tr::upper),
 			st::historyComposeButton);
@@ -259,10 +260,16 @@ void BottomControls::setupButtons() {
 			_actionRequests.fire(BottomControlsAction::BotStart);
 		});
 		_joinChannel->setClickedCallback([=] {
-			_actionRequests.fire(BottomControlsAction::JoinChannel);
+			const auto show = _controller->uiShow();
+			if (!HandleChannelBarClick(_joinChannel.get(), _history, show)) {
+				_actionRequests.fire(BottomControlsAction::JoinChannel);
+			}
 		});
 		_muteUnmute->setClickedCallback([=] {
-			_actionRequests.fire(BottomControlsAction::MuteUnmute);
+			const auto show = _controller->uiShow();
+			if (!HandleChannelBarClick(_muteUnmute.get(), _history, show)) {
+				_actionRequests.fire(BottomControlsAction::MuteUnmute);
+			}
 		});
 		_reportMessages->setClickedCallback([=] {
 			_actionRequests.fire(BottomControlsAction::Report);
@@ -433,11 +440,7 @@ void BottomControls::refreshJoinChannelText() {
 		return;
 	}
 	if (const auto channel = _peer->asChannel()) {
-		_joinChannel->setText(Ui::Text::Upper(channel->isBroadcast()
-			? tr::lng_profile_join_channel(tr::now)
-			: (channel->requestToJoin() && !channel->amCreator())
-			? tr::lng_profile_apply_to_join_group(tr::now)
-			: tr::lng_profile_join_group(tr::now)));
+		UpdateJoinBarButton(_joinChannel.get(), channel);
 	}
 }
 
@@ -470,9 +473,7 @@ void BottomControls::refreshMuteUnmuteText() {
 	if (!_muteUnmute) {
 		return;
 	}
-	_muteUnmute->setText(Ui::Text::Upper(_history->muted()
-		? tr::lng_channel_unmute(tr::now)
-		: tr::lng_channel_mute(tr::now)));
+	UpdateMuteBarButton(_muteUnmute.get(), _history);
 }
 
 void BottomControls::refreshGiftToChannelShown() {

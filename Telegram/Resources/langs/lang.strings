@@ -1920,6 +1920,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_profile_action_short_discuss" = "Discuss";
 "lng_profile_action_short_gift" = "Gift";
 "lng_profile_action_short_join" = "Join";
+"lng_profile_action_short_add_to_news" = "Add to News";
 "lng_profile_action_short_report" = "Report";
 "lng_profile_action_short_leave" = "Leave";
 "lng_profile_action_short_more" = "More";
@@ -5204,6 +5205,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_restart_button" = "Restart";
 "lng_channel_mute" = "Mute";
 "lng_channel_unmute" = "Unmute";
+"lng_channel_add_to_news" = "Add to News";
+"lng_channel_added_to_news" = "Added to News";
+"lng_channel_added_to_chats" = "Added to Chats";
+"lng_channel_add_to_chats" = "Add to Chats";
+"lng_channel_remove_from_news" = "Remove from News";
+"lng_channel_remove_from_chats" = "Remove from Chats";
+"lng_channel_notify" = "Notify";
+"lng_channel_do_not_notify" = "Do Not Notify";
+"lng_channel_remove_from_news_sure" = "Removing this private channel from News will make you lose access to its posts.";
 "lng_saved_messages" = "Saved Messages";
 "lng_saved_short" = "Save";
 "lng_saved_forward_here" = "Forward messages here for quick access";
@@ -8681,6 +8691,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_iv_click_to_view" = "Click to View";
 "lng_iv_share" = "Share";
 "lng_iv_join_channel" = "Join";
+"lng_iv_add_to_news" = "Add to News";
 "lng_iv_window_title" = "Instant View";
 "lng_iv_wrong_layout" = "Wrong layout?";
 "lng_iv_not_supported" = "This link appears to be invalid.";

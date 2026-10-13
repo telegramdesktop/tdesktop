@@ -463,8 +463,13 @@ void SessionNavigation::showPeerByLink(const PeerByLinkInfo &info) {
 						peer,
 						[=](bool) { showPeerByLinkResolved(peer, info); },
 						true);
-				} else if (info.joinChannel && peer->isChannel()) {
-					peer->session().api().joinChannel(peer->asChannel());
+				} else if (const auto channel = info.joinChannel
+						? peer->asChannel()
+						: nullptr) {
+					using Mode = ApiWrap::JoinChannelMode;
+					channel->session().api().joinChannel(
+						channel,
+						channel->isBroadcast() ? Mode::News : Mode::Chats);
 				} else {
 					showPeerByLinkResolved(peer, info);
 				}

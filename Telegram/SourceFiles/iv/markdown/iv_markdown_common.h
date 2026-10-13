@@ -86,6 +86,7 @@ public:
 	virtual ~ChannelRuntime() = default;
 
 	[[nodiscard]] virtual bool joinVisible() const = 0;
+	[[nodiscard]] virtual QString joinText() const = 0;
 	virtual void open(Qt::MouseButton button) const = 0;
 	virtual void join(Qt::MouseButton button) const = 0;
 };

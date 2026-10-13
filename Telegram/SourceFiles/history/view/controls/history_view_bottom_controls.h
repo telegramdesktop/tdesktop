@@ -30,6 +30,8 @@ class IconButton;
 
 namespace HistoryView {
 
+class ChannelBarButton;
+
 enum class BottomControlsMode {
 	History,
 	Replies,
@@ -121,9 +123,9 @@ private:
 
 	std::unique_ptr<Ui::FlatButton> _unblock;
 	std::unique_ptr<Ui::FlatButton> _botStart;
-	std::unique_ptr<Ui::FlatButton> _joinChannel;
+	std::unique_ptr<ChannelBarButton> _joinChannel;
 	std::unique_ptr<Ui::FlatButton> _joinGroup;
-	std::unique_ptr<Ui::FlatButton> _muteUnmute;
+	std::unique_ptr<ChannelBarButton> _muteUnmute;
 	std::unique_ptr<Ui::FlatButton> _reportMessages;
 	QPointer<Ui::IconButton> _giftToChannel;
 	QPointer<Ui::IconButton> _directMessage;

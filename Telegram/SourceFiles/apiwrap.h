@@ -308,6 +308,7 @@ public:
 		not_null<ChannelData*> channel,
 		JoinChannelMode mode = JoinChannelMode::Chats);
 	void leaveChannel(not_null<ChannelData*> channel);
+	void moveChannelToNews(not_null<ChannelData*> channel);
 
 	void requestNotifySettings(const MTPInputNotifyPeer &peer);
 	void updateNotifySettingsDelayed(not_null<const Data::Thread*> thread);

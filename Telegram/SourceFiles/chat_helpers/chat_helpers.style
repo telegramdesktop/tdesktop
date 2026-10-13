@@ -1091,6 +1091,14 @@ historyUnblock: FlatButton(historyComposeButton) {
 	color: attentionButtonFg;
 	overColor: attentionButtonFgOver;
 }
+historyChannelBarFg: historyComposeAreaFg;
+historyChannelBarAddIcon: icon {{ "settings/add", windowActiveTextFg }};
+historyChannelBarAddSkip: 1px;
+historyChannelBarMutedIcon: icon {{ "profile/unmute-16x16", historyChannelBarFg }};
+historyChannelBarUnmutedIcon: icon {{ "profile/mute-16x16", historyChannelBarFg }};
+historyChannelBarBellSkip: 4px;
+historyChannelBarArrowIcon: icon {{ "intro_country_dropdown", historyChannelBarFg }};
+historyChannelBarArrowSkip: 6px;
 historyContactStatusButton: FlatButton(historyComposeButton) {
 	height: 49px;
 	textTop: 16px;

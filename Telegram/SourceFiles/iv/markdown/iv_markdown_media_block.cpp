@@ -10,7 +10,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/markdown/iv_markdown_article.h"
 #include "iv/markdown/iv_markdown_article_layout_blocks.h"
 #include "iv/markdown/iv_markdown_prepare.h"
-#include "lang/lang_keys.h"
 #include "rpl/lifetime.h"
 #include "styles/palette.h"
 
@@ -362,8 +361,8 @@ void ChannelMediaBlock::rebuildLayout(int width) {
 	auto actionTextHeight = 0;
 	auto actionOuterWidth = 0;
 	auto actionOuterHeight = 0;
-	if (_joinVisible) {
-		_actionText = tr::lng_iv_join_channel(tr::now);
+	if (_joinVisible && _channelRuntime) {
+		_actionText = _channelRuntime->joinText();
 		_actionWidth = std::max(actionStyle.font->width(_actionText), 1);
 		actionTextHeight = TextLineHeight(actionStyle);
 		actionOuterWidth = _actionWidth

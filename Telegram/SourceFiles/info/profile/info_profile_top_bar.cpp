@@ -1169,16 +1169,24 @@ void TopBar::setupActions(not_null<Window::SessionController*> controller) {
 		buttons.push_back(message);
 		_actions->add(message);
 	}
-	const auto canJoin = (!sublist && !topic && channel && !channel->amIn());
+	const auto notInChats = !sublist && !topic && channel && !channel->amIn();
+	const auto canJoin = notInChats && !channel->inNews();
 	if (canJoin) {
+		const auto news = channel->isBroadcast();
+		const auto text = news
+			? tr::lng_profile_action_short_add_to_news(tr::now)
+			: tr::lng_profile_action_short_join(tr::now);
 		const auto join = Ui::CreateChild<TopBarActionButton>(
 			this,
-			tr::lng_profile_action_short_join(tr::now),
+			text,
 			st::infoProfileTopBarActionJoin);
 		join->setClickedCallback([=] {
-			channel->session().api().joinChannel(channel);
+			using Mode = ApiWrap::JoinChannelMode;
+			channel->session().api().joinChannel(
+				channel,
+				news ? Mode::News : Mode::Chats);
 		});
-		join->setAccessibleName(tr::lng_profile_action_short_join(tr::now));
+		join->setAccessibleName(text);
 		buttons.push_back(join);
 		_actions->add(join);
 	} else if (const auto channel = peer->monoforumBroadcast()) {
@@ -1448,7 +1456,7 @@ void TopBar::setupActions(not_null<Window::SessionController*> controller) {
 		return;
 	}
 	if (!topic
-		&& canJoin
+		&& notInChats
 		&& ((chat && !chat->amCreator() && !chat->hasAdminRights())
 			|| (channel
 				&& !channel->amCreator()
@@ -1468,7 +1476,7 @@ void TopBar::setupActions(not_null<Window::SessionController*> controller) {
 	if (chechMax()) {
 		return;
 	}
-	if (!canJoin && !topic && !sublist && (chat || channel)) {
+	if (!notInChats && !topic && !sublist && (chat || channel)) {
 		const auto leaveButton = Ui::CreateChild<TopBarActionButton>(
 			this,
 			tr::lng_profile_action_short_leave(tr::now),
