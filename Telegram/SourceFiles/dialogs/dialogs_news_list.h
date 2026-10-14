@@ -17,6 +17,7 @@ class HistoryItem;
 class PeerData;
 
 namespace Api {
+enum class NewsFeedType : uchar;
 class NewsFeed;
 struct NewsFeedPage;
 } // namespace Api
@@ -40,7 +41,8 @@ class NewsList final : public Ui::RpWidget {
 public:
 	NewsList(
 		QWidget *parent,
-		not_null<Window::SessionController*> controller);
+		not_null<Window::SessionController*> controller,
+		Api::NewsFeedType type);
 	~NewsList();
 
 	void start();
@@ -64,6 +66,8 @@ protected:
 	void leaveEventHook(QEvent *e) override;
 
 private:
+	friend class NewsSection;
+
 	struct Anchor {
 		Ui::NewsRow *row = nullptr;
 		int shift = 0;
@@ -96,6 +100,7 @@ private:
 	void restoreAnchor();
 	void refreshEmpty();
 
+	[[nodiscard]] bool scrollSettling() const;
 	void visibleAreaUpdated();
 	void refreshShownPeers();
 	void checkPreload();
@@ -112,6 +117,7 @@ private:
 	void open(not_null<Ui::NewsRow*> row);
 
 	const not_null<Window::SessionController*> _controller;
+	const Api::NewsFeedType _type;
 	std::unique_ptr<Api::NewsFeed> _feed;
 	Rows _rows;
 	base::flat_map<
@@ -134,6 +140,8 @@ private:
 	int _visibleBottom = 0;
 	bool _mutating = false;
 	bool _autoLoad = true;
+	bool _trailingWheel = false;
+	bool _receivedPage = false;
 	rpl::lifetime _dataLifetime;
 
 };

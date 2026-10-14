@@ -11,8 +11,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/section_memento.h"
 #include "window/section_widget.h"
 
+namespace Api {
+enum class NewsFeedType : uchar;
+} // namespace Api
+
+namespace Info::Profile {
+class TabsStrip;
+} // namespace Info::Profile
+
 namespace Ui {
 class ElasticScroll;
+class SlidingTabs;
 } // namespace Ui
 
 namespace Dialogs {
@@ -54,15 +63,25 @@ protected:
 
 private:
 	class TopBar;
+	struct List {
+		Ui::ElasticScroll *scroll = nullptr;
+		NewsList *list = nullptr;
+	};
 
+	static constexpr auto kTabsCount = 2;
+
+	void setupList(int index, Api::NewsFeedType type);
+	void showTab(int index);
 	void updateControlsGeometry();
-	void updateListVisibleArea();
+	void updateListVisibleArea(int index);
 	void closeSearch();
 	void requestClose();
 
 	const object_ptr<TopBar> _topBar;
-	const object_ptr<Ui::ElasticScroll> _scroll;
-	const not_null<NewsList*> _list;
+	const object_ptr<Info::Profile::TabsStrip> _strip;
+	const object_ptr<Ui::SlidingTabs> _body;
+	std::array<List, kTabsCount> _lists;
+	int _active = 0;
 	rpl::lifetime _protection;
 
 };

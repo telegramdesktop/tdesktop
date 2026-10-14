@@ -5218,6 +5218,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_news_title" = "News";
 "lng_news_empty" = "No posts from your channels yet.";
 "lng_news_now" = "now";
+"lng_news_for_you" = "For You";
+"lng_news_added" = "Added";
+"lng_news_for_you_empty" = "No recommended posts yet.";
 "lng_saved_messages" = "Saved Messages";
 "lng_saved_short" = "Save";
 "lng_saved_forward_here" = "Forward messages here for quick access";

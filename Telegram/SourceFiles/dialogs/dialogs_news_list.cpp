@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "ui/widgets/elastic_scroll.h"
 #include "ui/widgets/labels.h"
 #include "ui/painter.h"
 #include "window/window_session_controller.h"
@@ -49,9 +50,11 @@ constexpr auto kPreloadScreens = 2;
 
 NewsList::NewsList(
 	QWidget *parent,
-	not_null<Window::SessionController*> controller)
+	not_null<Window::SessionController*> controller,
+	Api::NewsFeedType type)
 : RpWidget(parent)
 , _controller(controller)
+, _type(type)
 , _timeTimer([=] { update(); }) {
 	setMouseTracking(true);
 
@@ -76,7 +79,7 @@ void NewsList::start() {
 	if (_feed) {
 		return;
 	}
-	_feed = std::make_unique<Api::NewsFeed>(&_controller->session());
+	_feed = std::make_unique<Api::NewsFeed>(&_controller->session(), _type);
 	_feed->pages(
 	) | rpl::on_next([=](const Api::NewsFeedPage &page) {
 		applyPage(page);
@@ -162,7 +165,10 @@ void NewsList::subscribeToUpdates() {
 
 void NewsList::applyPage(const Api::NewsFeedPage &page) {
 	const auto owner = &_controller->session().data();
-	_autoLoad = page.advanced;
+	const auto forYou = (_type == Api::NewsFeedType::ForYou);
+	const auto rowsWere = _rows.size();
+	_receivedPage = true;
+	_autoLoad = !forYou && page.advanced;
 	mutate([&] {
 		for (const auto &id : page.ids) {
 			if (const auto item = owner->message(id)) {
@@ -172,6 +178,9 @@ void NewsList::applyPage(const Api::NewsFeedPage &page) {
 				}
 				addItem(item);
 			}
+		}
+		if (forYou && _rows.size() > rowsWere) {
+			_autoLoad = true;
 		}
 		if (_rawOldest || _feed->full()) {
 			for (const auto &item : base::take(_pendingLive)) {
@@ -238,7 +247,9 @@ not_null<Ui::NewsRow*> NewsList::createRow(not_null<HistoryItem*> item) {
 }
 
 void NewsList::addLiveItem(not_null<HistoryItem*> item) {
-	if (_byItem.contains(item) || !IsLivePost(item)) {
+	if (_type == Api::NewsFeedType::ForYou
+		|| _byItem.contains(item)
+		|| !IsLivePost(item)) {
 		return;
 	} else if (!_rawOldest && !_feed->full()) {
 		if (!ranges::contains(_pendingLive, item)) {
@@ -333,6 +344,9 @@ void NewsList::refreshPeer(not_null<PeerData*> peer) {
 }
 
 void NewsList::placeRow(not_null<Ui::NewsRow*> row) {
+	if (_type == Api::NewsFeedType::ForYou) {
+		return;
+	}
 	const auto from = ranges::find(
 		_rows,
 		row.get(),
@@ -395,6 +409,7 @@ void NewsList::clearData() {
 	_pressed = nullptr;
 	_anchor = Anchor();
 	_rawOldest = Data::MessagePosition();
+	_receivedPage = false;
 	_rows.clear();
 	refreshShownPeers();
 	refreshEmpty();
@@ -453,14 +468,19 @@ void NewsList::restoreAnchor() {
 }
 
 void NewsList::refreshEmpty() {
-	const auto empty = _rows.empty() && _feed && _feed->full();
+	const auto forYou = (_type == Api::NewsFeedType::ForYou);
+	const auto empty = _rows.empty()
+		&& (forYou ? _receivedPage : (_feed && _feed->full()));
 	if (!empty) {
 		_empty.destroy();
 		return;
 	} else if (_empty) {
 		return;
 	}
-	_empty.create(this, tr::lng_news_empty(), st::dialogsEmptyLabel);
+	_empty.create(
+		this,
+		forYou ? tr::lng_news_for_you_empty() : tr::lng_news_empty(),
+		st::dialogsEmptyLabel);
 	_empty->heightValue(
 	) | rpl::on_next([=](int height) {
 		_empty->move(
@@ -474,10 +494,23 @@ void NewsList::visibleTopBottomUpdated(int visibleTop, int visibleBottom) {
 	const auto scrolled = (_visibleTop != visibleTop);
 	_visibleTop = visibleTop;
 	_visibleBottom = visibleBottom;
-	if (scrolled && !_mutating && !_anchor.row) {
+	if (scrolled && !_mutating && !_anchor.row && !scrollSettling()) {
 		_autoLoad = true;
 	}
 	visibleAreaUpdated();
+}
+
+bool NewsList::scrollSettling() const {
+	if (_type != Api::NewsFeedType::ForYou) {
+		return false;
+	} else if (_trailingWheel) {
+		return true;
+	}
+	using Movement = Ui::ElasticScroll::Movement;
+	const auto scroll = dynamic_cast<Ui::ElasticScroll*>(parentWidget());
+	const auto movement = scroll ? scroll->movement() : Movement::None;
+	return (movement == Movement::Momentum)
+		|| (movement == Movement::Returning);
 }
 
 void NewsList::visibleAreaUpdated() {
@@ -507,10 +540,16 @@ void NewsList::refreshShownPeers() {
 }
 
 void NewsList::checkPreload() {
-	if (!_autoLoad || !_feed || _feed->loading() || _feed->full()) {
+	const auto forYou = (_type == Api::NewsFeedType::ForYou);
+	if (!_autoLoad || !_feed || _feed->full()) {
+		return;
+	} else if (_feed->loading()) {
+		if (forYou) {
+			_autoLoad = false;
+		}
 		return;
 	}
-	const auto preload = kPreloadScreens * viewportHeight();
+	const auto preload = forYou ? 0 : (kPreloadScreens * viewportHeight());
 	if (_visibleBottom + preload >= height()) {
 		_autoLoad = false;
 		_feed->requestNext();

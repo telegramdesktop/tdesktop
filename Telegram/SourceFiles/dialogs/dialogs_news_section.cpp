@@ -7,9 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/dialogs_news_section.h"
 
+#include "api/api_news_feed.h"
 #include "core/application.h"
 #include "core/core_screenshot_protection.h"
 #include "dialogs/dialogs_news_list.h"
+#include "info/profile/tabs/info_profile_tabs_strip.h"
 #include "lang/lang_keys.h"
 #include "mainwidget.h"
 #include "mainwindow.h"
@@ -17,7 +19,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/elastic_scroll.h"
+#include "ui/widgets/sliding_tabs.h"
+#include "ui/wrap/vertical_layout.h"
 #include "ui/painter.h"
+#include "ui/ui_utility.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat.h"
@@ -220,9 +225,11 @@ NewsSection::NewsSection(
 	not_null<Window::SessionController*> controller)
 : SectionWidget(parent, controller)
 , _topBar(this)
-, _scroll(this)
-, _list(_scroll->setOwnedWidget(
-	object_ptr<NewsList>(this, controller)).data()) {
+, _strip(
+	this,
+	st::infoProfileTabsStrip,
+	Info::Profile::TabsStrip::WidthMode::Equal)
+, _body(this, kTabsCount, st::dialogsBg) {
 	setAttribute(Qt::WA_OpaquePaintEvent);
 
 	_topBar->backRequests(
@@ -235,38 +242,98 @@ NewsSection::NewsSection(
 		closeSearch();
 	}, lifetime());
 
-	_scroll->setCustomWheelProcess([=](not_null<QWheelEvent*>) {
-		_list->retryLoading();
-		return false;
-	});
+	setupList(0, Api::NewsFeedType::ForYou);
+	setupList(1, Api::NewsFeedType::Added);
 
-	_scroll->scrolls(
-	) | rpl::on_next([=] {
-		updateListVisibleArea();
-	}, lifetime());
+	rpl::combine(
+		tr::lng_news_for_you(tr::marked),
+		tr::lng_news_added(tr::marked)
+	) | rpl::on_next([=](
+			const TextWithEntities &forYou,
+			const TextWithEntities &added) {
+		_strip->setTabs({
+			{ .id = u"0"_q, .text = forYou },
+			{ .id = u"1"_q, .text = added },
+		});
+		_strip->setActiveTab(QString::number(_active));
+	}, _strip->lifetime());
 
-	_list->heightValue(
-	) | rpl::on_next([=] {
-		updateListVisibleArea();
-	}, lifetime());
+	_strip->activated(
+	) | rpl::on_next([=](const QString &id) {
+		showTab(id.toInt());
+	}, _strip->lifetime());
 
-	_list->scrollToRequests(
-	) | rpl::on_next([=](int top) {
-		_scroll->scrollToY(top);
-	}, lifetime());
-
+	const auto latched = _protection.make_state<bool>(false);
 	Core::App().screenshotProtection().addAmbientReason(
 		controller->widget(),
 		rpl::combine(
 			shownValue(),
-			_list->protectedShownValue()
-		) | rpl::map(rpl::mappers::_1 && rpl::mappers::_2),
+			_lists[0].list->protectedShownValue(),
+			_lists[1].list->protectedShownValue()
+		) | rpl::map([=](bool shown, bool forYou, bool added) {
+			if (shown && (forYou || added)) {
+				*latched = true;
+			}
+			return shown && *latched;
+		}),
 		_protection);
 
-	_list->start();
+	_lists[_active].list->start();
 }
 
 NewsSection::~NewsSection() = default;
+
+void NewsSection::setupList(int index, Api::NewsFeedType type) {
+	const auto tab = _body->tab(index);
+	const auto scroll = tab->add(
+		object_ptr<Ui::ElasticScroll>(tab),
+		style::margins(),
+		style::al_justify);
+	const auto list = scroll->setOwnedWidget(
+		object_ptr<NewsList>(scroll, controller(), type)).data();
+	_lists[index] = { .scroll = scroll, .list = list };
+
+	scroll->setCustomWheelProcess([=](not_null<QWheelEvent*> e) {
+		const auto phase = e->phase();
+		const auto trailing = (phase == Qt::ScrollMomentum)
+			|| (phase == Qt::ScrollEnd);
+		if (type == Api::NewsFeedType::Added || !trailing) {
+			list->_trailingWheel = false;
+			list->retryLoading();
+		} else if (!list->_trailingWheel) {
+			list->_trailingWheel = true;
+			Ui::PostponeCall(list, [=] {
+				list->_trailingWheel = false;
+			});
+		}
+		return false;
+	});
+
+	scroll->scrolls(
+	) | rpl::on_next([=] {
+		updateListVisibleArea(index);
+	}, lifetime());
+
+	list->heightValue(
+	) | rpl::on_next([=] {
+		updateListVisibleArea(index);
+	}, lifetime());
+
+	list->scrollToRequests(
+	) | rpl::on_next([=](int top) {
+		scroll->scrollToY(top);
+	}, lifetime());
+}
+
+void NewsSection::showTab(int index) {
+	if (_active == index) {
+		return;
+	}
+	_active = index;
+	_strip->setActiveTab(QString::number(index));
+	_lists[index].list->start();
+	_body->showTab(index);
+}
 
 bool NewsSection::showInternal(
 		not_null<Window::SectionMemento*> memento,
@@ -283,11 +350,11 @@ bool NewsSection::showBackInternal() {
 }
 
 bool NewsSection::floatPlayerHandleWheelEvent(QEvent *e) {
-	return _scroll->viewportEvent(e);
+	return _lists[_active].scroll->viewportEvent(e);
 }
 
 QRect NewsSection::floatPlayerAvailableRect() {
-	return mapToGlobal(_scroll->geometry());
+	return mapToGlobal(_body->geometry());
 }
 
 void NewsSection::resizeEvent(QResizeEvent *e) {
@@ -315,7 +382,9 @@ void NewsSection::keyPressEvent(QKeyEvent *e) {
 }
 
 void NewsSection::showFinishedHook() {
-	updateListVisibleArea();
+	for (auto i = 0; i != kTabsCount; ++i) {
+		updateListVisibleArea(i);
+	}
 }
 
 void NewsSection::doSetInnerFocus() {
@@ -327,24 +396,41 @@ void NewsSection::doSetInnerFocus() {
 void NewsSection::updateControlsGeometry() {
 	const auto topDelta = takeTopDelta();
 	_topBar->resizeToWidth(width());
-	_list->resizeToWidth(width());
 
-	const auto wasScrollTop = _scroll->scrollTop();
-	const auto newScrollTop = (!wasScrollTop
-		|| (topDelta < 0 && wasScrollTop < 0))
-		? wasScrollTop
-		: (wasScrollTop + topDelta);
-	const auto top = _topBar->height();
-	_scroll->setGeometry(0, top, width(), std::max(height() - top, 0));
-	if (newScrollTop != wasScrollTop) {
-		_scroll->scrollToY(newScrollTop);
+	const auto stripLeft = st::newsRowPadding.left()
+		- st::infoProfileTabsStrip.margin.left();
+	const auto stripRight = st::newsRowPadding.right()
+		- st::infoProfileTabsStrip.margin.right();
+	_strip->resizeToWidth(std::max(width() - stripLeft - stripRight, 0));
+	_strip->moveToLeft(stripLeft, _topBar->height());
+
+	const auto top = _topBar->height() + _strip->height();
+	const auto bodyHeight = std::max(height() - top, 0);
+	for (const auto &[scroll, list] : _lists) {
+		list->resizeToWidth(width());
+
+		const auto wasScrollTop = scroll->scrollTop();
+		const auto newScrollTop = (!wasScrollTop
+			|| (topDelta < 0 && wasScrollTop < 0))
+			? wasScrollTop
+			: (wasScrollTop + topDelta);
+		scroll->setFixedHeight(bodyHeight);
+		if (newScrollTop != wasScrollTop) {
+			scroll->scrollToY(newScrollTop);
+		}
 	}
-	updateListVisibleArea();
+	_body->setFixedHeight(bodyHeight);
+	_body->resizeToWidth(width());
+	_body->moveToLeft(0, top);
+	for (auto i = 0; i != kTabsCount; ++i) {
+		updateListVisibleArea(i);
+	}
 }
 
-void NewsSection::updateListVisibleArea() {
-	const auto top = _scroll->scrollTop();
-	_list->setVisibleTopBottom(top, top + _scroll->height());
+void NewsSection::updateListVisibleArea(int index) {
+	const auto &[scroll, list] = _lists[index];
+	const auto top = scroll->scrollTop();
+	list->setVisibleTopBottom(top, top + scroll->height());
 }
 
 void NewsSection::closeSearch() {

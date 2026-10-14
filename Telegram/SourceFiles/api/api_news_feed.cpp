@@ -60,13 +60,17 @@ constexpr auto kPerPage = 30;
 
 } // namespace
 
-NewsFeed::NewsFeed(not_null<Main::Session*> session)
+NewsFeed::NewsFeed(not_null<Main::Session*> session, NewsFeedType type)
 : _session(session)
+, _type(type)
 , _api(&session->mtp()) {
 }
 
 void NewsFeed::requestNext() {
 	if (_requestId || _full) {
+		return;
+	} else if (_type == NewsFeedType::ForYou) {
+		requestForYou();
 		return;
 	}
 	using Flag = MTPfeed_getFeed::Flag;
@@ -84,6 +88,19 @@ void NewsFeed::requestNext() {
 		if (result.type() == mtpc_feed_feedMessages) {
 			applyPage(result.c_feed_feedMessages());
 		}
+	}).fail([=] {
+		_requestId = 0;
+	}).send();
+}
+
+void NewsFeed::requestForYou() {
+	_requestId = _api.request(MTPfeed_GetForYou(
+		MTP_flags(0),
+		MTPstring(), // query
+		MTP_int(kPerPage)
+	)).done([=](const MTPfeed_ForYouFeed &result) {
+		_requestId = 0;
+		applyForYou(result.data());
 	}).fail([=] {
 		_requestId = 0;
 	}).send();
@@ -130,6 +147,39 @@ void NewsFeed::applyPage(const MTPDfeed_feedMessages &data) {
 			page.advanced = true;
 		}
 	}
+	_pages.fire(std::move(page));
+}
+
+void NewsFeed::applyForYou(const MTPDfeed_forYouFeed &data) {
+	const auto owner = &_session->data();
+	owner->processUsers(data.vusers());
+	owner->processChats(data.vchats());
+
+	const auto &items = data.vitems().v;
+	auto page = NewsFeedPage();
+	page.ids.reserve(items.size());
+	for (const auto &feedItem : items) {
+		feedItem.match([&](const MTPDfeedItemMessage &fields) {
+			const auto &message = fields.vmessage();
+			const auto id = FullMsgId(
+				PeerFromMessage(message),
+				IdFromMessage(message));
+			if (_delivered.contains(id)) {
+				return;
+			}
+			const auto item = owner->addNewMessage(
+				message,
+				MessageFlags(),
+				NewMessageType::Existing);
+			if (item && _delivered.emplace(item->fullId()).second) {
+				page.ids.push_back(item->fullId());
+			}
+		}, [](const auto &) {});
+	}
+	if (items.isEmpty()) {
+		_full = true;
+	}
+	page.advanced = !page.ids.empty();
 	_pages.fire(std::move(page));
 }
 
