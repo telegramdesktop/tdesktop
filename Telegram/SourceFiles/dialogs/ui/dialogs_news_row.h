@@ -155,6 +155,7 @@ private:
 	uint32 _prepared : 1 = 0;
 	uint32 _overflow : 1 = 0;
 	uint32 _textRtl : 1 = 0;
+	uint32 _textMixed : 1 = 0;
 
 };
 

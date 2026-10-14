@@ -202,16 +202,20 @@ NewsPreviewMedia BlocksPreview(
 		: own;
 }
 
+[[nodiscard]] QChar::Direction DirectionAt(const QString &text, int &index) {
+	const auto ch = text[index];
+	if (!ch.isHighSurrogate()
+		|| (index + 1 == text.size())
+		|| !text[index + 1].isLowSurrogate()) {
+		return ch.direction();
+	}
+	++index;
+	return QChar::direction(QChar::surrogateToUcs4(ch, text[index]));
+}
+
 [[nodiscard]] bool IsRtlParagraph(const QString &text) {
 	for (auto i = 0, size = int(text.size()); i != size; ++i) {
-		auto ucs4 = char32_t(text[i].unicode());
-		if (text[i].isHighSurrogate()
-			&& (i + 1 < size)
-			&& text[i + 1].isLowSurrogate()) {
-			ucs4 = QChar::surrogateToUcs4(text[i], text[i + 1]);
-			++i;
-		}
-		switch (QChar::direction(ucs4)) {
+		switch (DirectionAt(text, i)) {
 		case QChar::DirL: return false;
 		case QChar::DirR:
 		case QChar::DirAL: return true;
@@ -219,6 +223,36 @@ NewsPreviewMedia BlocksPreview(
 		}
 	}
 	return style::RightToLeft();
+}
+
+[[nodiscard]] bool IsAgainst(QChar::Direction direction, bool rtl) {
+	switch (direction) {
+	case QChar::DirL:
+	case QChar::DirEN:
+	case QChar::DirET: return rtl;
+	case QChar::DirR:
+	case QChar::DirAL: return !rtl;
+	case QChar::DirAN:
+	case QChar::DirLRE:
+	case QChar::DirLRO:
+	case QChar::DirRLE:
+	case QChar::DirRLO:
+	case QChar::DirPDF:
+	case QChar::DirLRI:
+	case QChar::DirRLI:
+	case QChar::DirFSI:
+	case QChar::DirPDI: return true;
+	default: return false;
+	}
+}
+
+[[nodiscard]] bool RunsAgainst(const QString &text, bool rtl) {
+	for (auto i = 0, size = int(text.size()); i != size; ++i) {
+		if (IsAgainst(DirectionAt(text, i), rtl)) {
+			return true;
+		}
+	}
+	return false;
 }
 
 [[nodiscard]] TextWithEntities ComputeRowText(
@@ -333,6 +367,50 @@ void FadeLineEnd(QImage &cache, int column, int extra, bool rtl) {
 	p.setCompositionMode(QPainter::CompositionMode_DestinationIn);
 	p.fillRect(QRect(rtl ? 0 : column, 0, extra, height), Qt::transparent);
 	p.fillRect(QRect(std::min(from, till), 0, fade, height), gradient);
+}
+
+void FadeInkEnd(QImage &cache, int column, int line, bool rtl) {
+	Expects(cache.format() == QImage::Format_ARGB32_Premultiplied);
+
+	const auto ratio = cache.devicePixelRatio();
+	const auto width = std::min(int(column * ratio), cache.width());
+	const auto height = std::min(int(line * ratio), cache.height());
+	auto left = width;
+	auto right = 0;
+	for (auto y = 0; y != height; ++y) {
+		const auto row = reinterpret_cast<const QRgb*>(cache.constScanLine(y));
+		for (auto x = 0; x != left; ++x) {
+			if (qAlpha(row[x])) {
+				left = x;
+				break;
+			}
+		}
+		for (auto x = width; x > right; --x) {
+			if (qAlpha(row[x - 1])) {
+				right = x;
+				break;
+			}
+		}
+	}
+	if (left >= right) {
+		return;
+	}
+	const auto band = std::min(
+		int(st::newsRowFadeWidth * ratio),
+		right - left);
+	const auto start = rtl ? left : (right - band);
+	const auto from = rtl ? (left + band) : start;
+	const auto till = rtl ? (left + 0.5) : (right - 0.5);
+	auto gradient = QLinearGradient(from / ratio, 0., till / ratio, 0.);
+	gradient.setStops({
+		{ 0., QColor(0, 0, 0, 255) },
+		{ 1., QColor(0, 0, 0, 0) },
+	});
+	auto p = QPainter(&cache);
+	p.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+	p.fillRect(
+		QRectF(start / ratio, 0., band / ratio, height / ratio),
+		gradient);
 }
 
 } // namespace
@@ -636,7 +714,10 @@ void NewsRow::prepare() {
 		text,
 		DialogTextOptions(),
 		{ .repaint = _repaint });
-	_textRtl = IsRtlParagraph(_text.toString()) ? 1 : 0;
+	const auto parsed = _text.toString();
+	const auto rtl = IsRtlParagraph(parsed);
+	_textRtl = rtl ? 1 : 0;
+	_textMixed = RunsAgainst(parsed, rtl) ? 1 : 0;
 }
 
 void NewsRow::validateTime(TimeId now) const {
@@ -750,19 +831,26 @@ void NewsRow::paintText(QPainter &p, const NewsRowPaintContext &context) {
 		&& cache->devicePixelRatio() != style::DevicePixelRatio()) {
 		*cache = QImage();
 	}
-	// WHY: the third line is elided a fade wider than the column, so its
-	// letters run through the whole fade and the renderer's ellipsis always
-	// starts past the column end, where the mask erases it.
-	const auto extra = st::dialogsTextStyle.font->elidew
-		+ st::newsRowFadeWidth;
+	// WHY: the renderer's ellipsis takes the direction of the letter it
+	// follows, so only one-direction text is elided a fade past the column,
+	// where the mask erases it; mixed text wraps and fades where its ink ends.
+	const auto mixed = (_textMixed != 0);
+	const auto extra = mixed
+		? 0
+		: (st::dialogsTextStyle.font->elidew + st::newsRowFadeWidth);
 	const auto rtl = (_textRtl != 0);
+	const auto lineHeight = _metrics.line;
 	const auto postprocess = Text::LinePostprocess{
 		.method = [=](int line) -> Fn<void(QImage&)> {
 			if (line != kMaxLines - 1) {
 				return nullptr;
 			}
 			return [=](QImage &image) {
-				FadeLineEnd(image, column, extra, rtl);
+				if (mixed) {
+					FadeInkEnd(image, column, lineHeight, rtl);
+				} else {
+					FadeLineEnd(image, column, extra, rtl);
+				}
 			};
 		},
 		.cache = cache,
@@ -779,7 +867,7 @@ void NewsRow::paintText(QPainter &p, const NewsRowPaintContext &context) {
 					: Text::LineGeometry{
 						.left = rtl ? -extra : 0,
 						.width = column + extra,
-						.elided = true,
+						.elided = !mixed,
 					};
 			},
 		},
