@@ -744,6 +744,18 @@ void MainMenu::setupMenu() {
 			controller->window().hideSettingsAndLayer();
 			Wallet::ShowWallet(session);
 		});
+		const auto news = addAction(
+			tr::lng_menu_news(),
+			{ &st::menuIconNews });
+		Ui::NewBadge::AddAfterButtonText(
+			news,
+			tr::lng_menu_news(),
+			st::mainMenuButton);
+		news->setClickedCallback([=] {
+			controller->window().hideSettingsAndLayer();
+			controller->openNews();
+			controller->removeLayerBlackout();
+		});
 	} else {
 		addAction(
 			tr::lng_profile_add_contact(),

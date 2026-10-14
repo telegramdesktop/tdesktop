@@ -1,0 +1,70 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#pragma once
+
+#include "base/object_ptr.h"
+#include "window/section_memento.h"
+#include "window/section_widget.h"
+
+namespace Ui {
+class ElasticScroll;
+} // namespace Ui
+
+namespace Dialogs {
+
+class NewsList;
+
+class NewsMemento final : public Window::SectionMemento {
+public:
+	object_ptr<Window::SectionWidget> createWidget(
+		QWidget *parent,
+		not_null<Window::SessionController*> controller,
+		Window::Column column,
+		const QRect &geometry) override;
+
+};
+
+class NewsSection final : public Window::SectionWidget {
+public:
+	NewsSection(
+		QWidget *parent,
+		not_null<Window::SessionController*> controller);
+	~NewsSection();
+
+	bool showInternal(
+		not_null<Window::SectionMemento*> memento,
+		const Window::SectionShow &params) override;
+	bool showBackInternal() override;
+
+	bool floatPlayerHandleWheelEvent(QEvent *e) override;
+	QRect floatPlayerAvailableRect() override;
+
+protected:
+	void resizeEvent(QResizeEvent *e) override;
+	void paintEvent(QPaintEvent *e) override;
+	void keyPressEvent(QKeyEvent *e) override;
+
+	void showFinishedHook() override;
+	void doSetInnerFocus() override;
+
+private:
+	class TopBar;
+
+	void updateControlsGeometry();
+	void updateListVisibleArea();
+	void closeSearch();
+	void requestClose();
+
+	const object_ptr<TopBar> _topBar;
+	const object_ptr<Ui::ElasticScroll> _scroll;
+	const not_null<NewsList*> _list;
+	rpl::lifetime _protection;
+
+};
+
+} // namespace Dialogs

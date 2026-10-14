@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 "lng_menu_contacts" = "Contacts";
 "lng_menu_calls" = "Calls";
+"lng_menu_news" = "News";
 "lng_menu_settings" = "Settings";
 "lng_menu_about" = "About";
 "lng_menu_update" = "Update";
@@ -5214,6 +5215,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_channel_notify" = "Notify";
 "lng_channel_do_not_notify" = "Do Not Notify";
 "lng_channel_remove_from_news_sure" = "Removing this private channel from News will make you lose access to its posts.";
+"lng_news_title" = "News";
+"lng_news_empty" = "No posts from your channels yet.";
+"lng_news_now" = "now";
 "lng_saved_messages" = "Saved Messages";
 "lng_saved_short" = "Save";
 "lng_saved_forward_here" = "Forward messages here for quick access";

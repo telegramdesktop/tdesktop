@@ -194,6 +194,8 @@ PRIVATE
     api/api_messages_search.h
     api/api_messages_search_merged.cpp
     api/api_messages_search_merged.h
+    api/api_news_feed.cpp
+    api/api_news_feed.h
     api/api_peer_colors.cpp
     api/api_peer_colors.h
     api/api_peer_photo.cpp
@@ -909,6 +911,8 @@ PRIVATE
     dialogs/ui/dialogs_layout.h
     dialogs/ui/dialogs_message_view.cpp
     dialogs/ui/dialogs_message_view.h
+    dialogs/ui/dialogs_news_row.cpp
+    dialogs/ui/dialogs_news_row.h
     dialogs/ui/dialogs_stories_content.cpp
     dialogs/ui/dialogs_stories_content.h
     dialogs/ui/dialogs_suggestions.cpp
@@ -939,6 +943,10 @@ PRIVATE
     dialogs/dialogs_list.h
     dialogs/dialogs_main_list.cpp
     dialogs/dialogs_main_list.h
+    dialogs/dialogs_news_list.cpp
+    dialogs/dialogs_news_list.h
+    dialogs/dialogs_news_section.cpp
+    dialogs/dialogs_news_section.h
     dialogs/dialogs_pinned_list.cpp
     dialogs/dialogs_pinned_list.h
     dialogs/dialogs_quick_action.cpp

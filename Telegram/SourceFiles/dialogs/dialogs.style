@@ -501,6 +501,18 @@ dialogsMiniPreviewSkip: 2px;
 dialogsMiniPreviewRight: 3px;
 dialogsMiniPlay: icon{{ "dialogs/dialogs_mini_play", videoPlayIconFg }};
 
+newsRowPadding: margins(10px, 8px, 10px, 8px);
+newsRowHeaderSkip: 7px;
+newsRowTextSkip: 4px;
+newsRowThumbSkip: 22px;
+newsRowFadeWidth: 18px;
+newsRowThumbBg: windowBgRipple;
+newsRowTextPalette: TextPalette(defaultTextPalette) {
+	linkFg: windowFg;
+	monoFg: windowFg;
+	spoilerFg: windowFg;
+}
+
 dialogsUnreadMediaDotEmoji: IconEmoji {
 	icon: icon{{ "dialogs/dialogs_unread_media_dot", dialogsTextFgService }};
 	padding: margins(1px, 7px, 2px, 0px);

@@ -1,0 +1,716 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#include "dialogs/dialogs_news_list.h"
+
+#include "api/api_news_feed.h"
+#include "base/unixtime.h"
+#include "data/data_changes.h"
+#include "data/data_channel.h"
+#include "data/data_groups.h"
+#include "data/data_peer.h"
+#include "data/data_peer_values.h"
+#include "data/data_session.h"
+#include "dialogs/ui/dialogs_news_row.h"
+#include "history/history.h"
+#include "history/history_item.h"
+#include "lang/lang_keys.h"
+#include "main/main_session.h"
+#include "ui/widgets/labels.h"
+#include "ui/painter.h"
+#include "window/window_session_controller.h"
+
+#include "styles/style_dialogs.h"
+
+namespace Dialogs {
+namespace {
+
+constexpr auto kPreloadScreens = 2;
+
+[[nodiscard]] bool IsNewsPost(not_null<HistoryItem*> item) {
+	return item->isRegular()
+		&& !item->isService()
+		&& item->history()->peer->isBroadcast();
+}
+
+[[nodiscard]] bool IsLivePost(not_null<HistoryItem*> item) {
+	const auto channel = item->history()->peer->asChannel();
+	return channel
+		&& channel->amParticipant()
+		&& !item->isSponsored()
+		&& IsNewsPost(item);
+}
+
+} // namespace
+
+NewsList::NewsList(
+	QWidget *parent,
+	not_null<Window::SessionController*> controller)
+: RpWidget(parent)
+, _controller(controller)
+, _timeTimer([=] { update(); }) {
+	setMouseTracking(true);
+
+	Lang::Updated(
+	) | rpl::on_next([=] {
+		mutate([&] {
+			for (const auto &row : _rows) {
+				row->invalidate();
+			}
+		});
+	}, lifetime());
+
+	_controller->session().data().sessionDataAboutToBeCleared(
+	) | rpl::on_next([=] {
+		clearData();
+	}, lifetime());
+}
+
+NewsList::~NewsList() = default;
+
+void NewsList::start() {
+	if (_feed) {
+		return;
+	}
+	_feed = std::make_unique<Api::NewsFeed>(&_controller->session());
+	_feed->pages(
+	) | rpl::on_next([=](const Api::NewsFeedPage &page) {
+		applyPage(page);
+	}, _dataLifetime);
+	subscribeToUpdates();
+	checkPreload();
+}
+
+void NewsList::retryLoading() {
+	_autoLoad = true;
+	checkPreload();
+}
+
+rpl::producer<int> NewsList::scrollToRequests() const {
+	return _scrollToRequests.events();
+}
+
+rpl::producer<bool> NewsList::protectedShownValue() const {
+	using Peers = base::flat_set<not_null<PeerData*>>;
+	return _shownPeers.value(
+	) | rpl::map([](const Peers &peers) -> rpl::producer<bool> {
+		if (peers.empty()) {
+			return rpl::single(false);
+		}
+		auto restricted = std::vector<rpl::producer<bool>>();
+		restricted.reserve(peers.size());
+		for (const auto &peer : peers) {
+			restricted.push_back(Data::AllowsForwardingValue(peer)
+				| rpl::map(!rpl::mappers::_1));
+		}
+		return rpl::combine(
+			std::move(restricted)
+		) | rpl::map([](const std::vector<bool> &values) {
+			return ranges::contains(values, true);
+		});
+	}) | rpl::flatten_latest() | rpl::distinct_until_changed();
+}
+
+void NewsList::subscribeToUpdates() {
+	const auto session = &_controller->session();
+	const auto owner = &session->data();
+
+	owner->newItemAdded(
+	) | rpl::on_next([=](not_null<HistoryItem*> item) {
+		addLiveItem(item);
+	}, _dataLifetime);
+
+	owner->itemIdChanged(
+	) | rpl::on_next([=](const Data::Session::IdChange &change) {
+		if (const auto item = owner->message(change.newId)) {
+			refreshItemId(item);
+		}
+	}, _dataLifetime);
+
+	owner->itemViewRefreshRequest(
+	) | rpl::on_next([=](not_null<const HistoryItem*> item) {
+		scheduleRefresh(item);
+	}, _dataLifetime);
+
+	owner->itemDataChanges(
+	) | rpl::on_next([=](not_null<HistoryItem*> item) {
+		scheduleRefresh(item);
+	}, _dataLifetime);
+
+	owner->itemRemoved(
+	) | rpl::on_next([=](not_null<const HistoryItem*> item) {
+		removeItem(item);
+	}, _dataLifetime);
+
+	using PeerFlag = Data::PeerUpdate::Flag;
+	session->changes().peerUpdates(
+		PeerFlag::Name | PeerFlag::Photo | PeerFlag::UnavailableReason
+	) | rpl::filter([](const Data::PeerUpdate &update) {
+		return update.peer->isBroadcast();
+	}) | rpl::on_next([=](const Data::PeerUpdate &change) {
+		if (change.flags & PeerFlag::UnavailableReason) {
+			refreshPeer(change.peer);
+		} else {
+			update();
+		}
+	}, _dataLifetime);
+}
+
+void NewsList::applyPage(const Api::NewsFeedPage &page) {
+	const auto owner = &_controller->session().data();
+	_autoLoad = page.advanced;
+	mutate([&] {
+		for (const auto &id : page.ids) {
+			if (const auto item = owner->message(id)) {
+				const auto position = item->position();
+				if (!_rawOldest || position < _rawOldest) {
+					_rawOldest = position;
+				}
+				addItem(item);
+			}
+		}
+		if (_rawOldest || _feed->full()) {
+			for (const auto &item : base::take(_pendingLive)) {
+				addLiveItem(item);
+			}
+		}
+	});
+}
+
+Ui::NewsRow *NewsList::addItem(not_null<HistoryItem*> item) {
+	if (!IsNewsPost(item)) {
+		return nullptr;
+	}
+	const auto known = _byItem.find(item);
+	if (known != end(_byItem)) {
+		const auto row = known->second;
+		return addGroupMembers(row) ? row.get() : nullptr;
+	}
+	const auto groupId = item->groupId();
+	const auto i = groupId ? _byGroup.find(groupId) : end(_byGroup);
+	const auto row = (i != end(_byGroup)) ? i->second : createRow(item);
+	addMember(row, item);
+	if (groupId) {
+		_byGroup.emplace(groupId, row);
+		addGroupMembers(row);
+	}
+	return row.get();
+}
+
+bool NewsList::addGroupMembers(not_null<Ui::NewsRow*> row) {
+	if (!row->groupId()) {
+		return false;
+	}
+	const auto &groups = row->history()->owner().groups();
+	const auto group = groups.find(row->openItem());
+	if (!group) {
+		return false;
+	}
+	auto added = false;
+	for (const auto &member : group->items) {
+		if (!_byItem.contains(member) && IsNewsPost(member)) {
+			addMember(row, member);
+			added = true;
+		}
+	}
+	return added;
+}
+
+void NewsList::addMember(
+		not_null<Ui::NewsRow*> row,
+		not_null<HistoryItem*> item) {
+	row->addItem(item);
+	_byItem.emplace(item, row);
+}
+
+not_null<Ui::NewsRow*> NewsList::createRow(not_null<HistoryItem*> item) {
+	const auto created = std::make_shared<Ui::NewsRow*>();
+	_rows.push_back(std::make_unique<Ui::NewsRow>(item, [=] {
+		repaintRow(*created);
+	}));
+	const auto result = _rows.back().get();
+	*created = result;
+	return result;
+}
+
+void NewsList::addLiveItem(not_null<HistoryItem*> item) {
+	if (_byItem.contains(item) || !IsLivePost(item)) {
+		return;
+	} else if (!_rawOldest && !_feed->full()) {
+		if (!ranges::contains(_pendingLive, item)) {
+			_pendingLive.push_back(item);
+		}
+		return;
+	}
+	const auto groupId = item->groupId();
+	if (!_feed->full()
+		&& item->position() < _rawOldest
+		&& !(groupId && _byGroup.contains(groupId))) {
+		return;
+	}
+	mutate([&] {
+		if (const auto row = addItem(item)) {
+			placeRow(row);
+		}
+	});
+}
+
+void NewsList::refreshItemId(not_null<HistoryItem*> item) {
+	const auto i = _byItem.find(item);
+	if (i == end(_byItem)) {
+		addLiveItem(item);
+		return;
+	}
+	const auto row = i->second;
+	mutate([&] {
+		row->invalidate();
+		placeRow(row);
+	});
+}
+
+void NewsList::removeItem(not_null<const HistoryItem*> item) {
+	_pendingLive.erase(
+		ranges::remove(_pendingLive, item),
+		end(_pendingLive));
+	const auto i = _byItem.find(item);
+	if (i == end(_byItem)) {
+		return;
+	}
+	const auto row = i->second;
+	_byItem.erase(i);
+	mutate([&] {
+		row->removeItem(item);
+		if (row->empty()) {
+			removeRow(row);
+		} else {
+			placeRow(row);
+		}
+	});
+}
+
+void NewsList::scheduleRefresh(not_null<const HistoryItem*> item) {
+	const auto i = _byItem.find(item);
+	if (i == end(_byItem)) {
+		return;
+	} else if (_dirtyRows.empty()) {
+		crl::on_main(this, [=] {
+			applyRefresh();
+		});
+	}
+	const auto row = i->second;
+	// A paint can come before applyRefresh(), so drop restricted content now.
+	row->revokeRestricted();
+	_dirtyRows.emplace(row);
+}
+
+void NewsList::applyRefresh() {
+	if (_dirtyRows.empty()) {
+		return;
+	}
+	mutate([&] {
+		for (const auto &row : base::take(_dirtyRows)) {
+			const auto grown = addGroupMembers(row);
+			row->invalidate();
+			if (grown) {
+				placeRow(row);
+			}
+		}
+	});
+}
+
+void NewsList::refreshPeer(not_null<PeerData*> peer) {
+	mutate([&] {
+		for (const auto &row : _rows) {
+			if (row->history()->peer == peer) {
+				row->invalidate();
+			}
+		}
+	});
+}
+
+void NewsList::placeRow(not_null<Ui::NewsRow*> row) {
+	const auto from = ranges::find(
+		_rows,
+		row.get(),
+		&std::unique_ptr<Ui::NewsRow>::get);
+	Assert(from != end(_rows));
+	const auto position = row->position();
+	const auto older = [&](const std::unique_ptr<Ui::NewsRow> &other) {
+		return other->position() < position;
+	};
+	const auto after = std::next(from);
+	const auto up = std::find_if(begin(_rows), from, older);
+	const auto down = (up != from)
+		? after
+		: std::find_if(after, end(_rows), older);
+	if (up == from && down == after) {
+		return;
+	}
+	moveAnchorFrom(from);
+	if (up != from) {
+		std::rotate(up, from, after);
+	} else {
+		std::rotate(from, after, down);
+	}
+}
+
+void NewsList::removeRow(not_null<Ui::NewsRow*> row) {
+	const auto i = ranges::find(
+		_rows,
+		row.get(),
+		&std::unique_ptr<Ui::NewsRow>::get);
+	Assert(i != end(_rows));
+	moveAnchorFrom(i);
+	if (const auto groupId = row->groupId()) {
+		const auto j = _byGroup.find(groupId);
+		if (j != end(_byGroup) && j->second == row) {
+			_byGroup.erase(j);
+		}
+	}
+	_heavyRows.remove(row);
+	_dirtyRows.remove(row);
+	if (_selected == row) {
+		_selected = nullptr;
+	}
+	if (_pressed == row) {
+		_pressed = nullptr;
+	}
+	_rows.erase(i);
+}
+
+void NewsList::clearData() {
+	_dataLifetime.destroy();
+	_feed = nullptr;
+	_timeTimer.cancel();
+	_pendingLive.clear();
+	_dirtyRows.clear();
+	_heavyRows.clear();
+	_byGroup.clear();
+	_byItem.clear();
+	_selected = nullptr;
+	_pressed = nullptr;
+	_anchor = Anchor();
+	_rawOldest = Data::MessagePosition();
+	_rows.clear();
+	refreshShownPeers();
+	refreshEmpty();
+	resizeToWidth(width());
+	update();
+}
+
+void NewsList::mutate(Fn<void()> mutation) {
+	if (_mutating) {
+		mutation();
+		return;
+	}
+	if (!_anchor.row) {
+		_anchor = findAnchor();
+	}
+	_mutating = true;
+	mutation();
+	refreshEmpty();
+	resizeToWidth(width());
+	update();
+	restoreAnchor();
+	_mutating = false;
+	visibleAreaUpdated();
+}
+
+NewsList::Anchor NewsList::findAnchor() const {
+	if (_visibleTop <= 0) {
+		return {};
+	}
+	const auto i = findRow(_visibleTop);
+	if (i == end(_rows)) {
+		return {};
+	}
+	const auto row = i->get();
+	return { .row = row, .shift = row->top() - _visibleTop };
+}
+
+void NewsList::moveAnchorFrom(Rows::const_iterator i) {
+	if (_anchor.row != i->get()) {
+		return;
+	}
+	const auto next = std::next(i);
+	if (next == _rows.cend()) {
+		_anchor = Anchor();
+		return;
+	}
+	const auto row = next->get();
+	_anchor = { .row = row, .shift = row->top() - _visibleTop };
+}
+
+void NewsList::restoreAnchor() {
+	if (const auto row = _anchor.row) {
+		_scrollToRequests.fire(row->top() - _anchor.shift);
+		_anchor = Anchor();
+	}
+}
+
+void NewsList::refreshEmpty() {
+	const auto empty = _rows.empty() && _feed && _feed->full();
+	if (!empty) {
+		_empty.destroy();
+		return;
+	} else if (_empty) {
+		return;
+	}
+	_empty.create(this, tr::lng_news_empty(), st::dialogsEmptyLabel);
+	_empty->heightValue(
+	) | rpl::on_next([=](int height) {
+		_empty->move(
+			st::dialogsEmptySkip,
+			(st::dialogsEmptyHeight - height) / 2);
+	}, _empty->lifetime());
+	_empty->show();
+}
+
+void NewsList::visibleTopBottomUpdated(int visibleTop, int visibleBottom) {
+	const auto scrolled = (_visibleTop != visibleTop);
+	_visibleTop = visibleTop;
+	_visibleBottom = visibleBottom;
+	if (scrolled && !_mutating && !_anchor.row) {
+		_autoLoad = true;
+	}
+	visibleAreaUpdated();
+}
+
+void NewsList::visibleAreaUpdated() {
+	if (_mutating || _anchor.row) {
+		return;
+	}
+	refreshShownPeers();
+	checkPreload();
+	unloadDistantRows();
+	if (underMouse()) {
+		updateSelected(mapFromGlobal(QCursor::pos()));
+	}
+}
+
+void NewsList::refreshShownPeers() {
+	auto peers = base::flat_set<not_null<PeerData*>>();
+	if (_visibleBottom > _visibleTop) {
+		for (auto i = findRow(_visibleTop); i != end(_rows); ++i) {
+			const auto row = i->get();
+			if (row->top() >= _visibleBottom) {
+				break;
+			}
+			peers.emplace(row->history()->peer);
+		}
+	}
+	_shownPeers = std::move(peers);
+}
+
+void NewsList::checkPreload() {
+	if (!_autoLoad || !_feed || _feed->loading() || _feed->full()) {
+		return;
+	}
+	const auto preload = kPreloadScreens * viewportHeight();
+	if (_visibleBottom + preload >= height()) {
+		_autoLoad = false;
+		_feed->requestNext();
+	}
+}
+
+void NewsList::unloadDistantRows() {
+	const auto distance = kPreloadScreens * viewportHeight();
+	const auto from = _visibleTop - distance;
+	const auto till = _visibleBottom + distance;
+	for (auto i = begin(_heavyRows); i != end(_heavyRows);) {
+		const auto row = *i;
+		if (row->top() + row->height() > from && row->top() < till) {
+			++i;
+		} else {
+			row->unloadHeavyPart();
+			i = _heavyRows.erase(i);
+		}
+	}
+}
+
+void NewsList::scheduleTimeUpdate(TimeId now) {
+	auto nearest = TimeId();
+	for (auto i = findRow(_visibleTop); i != end(_rows); ++i) {
+		const auto row = i->get();
+		if (row->top() >= _visibleBottom) {
+			break;
+		}
+		const auto changes = row->timeChanges(now);
+		if (changes && (!nearest || changes < nearest)) {
+			nearest = changes;
+		}
+	}
+	if (nearest) {
+		const auto delay = std::max(nearest - now, TimeId(1));
+		_timeTimer.callOnce(delay * crl::time(1000));
+	} else {
+		_timeTimer.cancel();
+	}
+}
+
+int NewsList::viewportHeight() const {
+	const auto parent = parentWidget();
+	return parent ? parent->height() : (_visibleBottom - _visibleTop);
+}
+
+int NewsList::resizeGetHeight(int newWidth) {
+	if (!_mutating && !_anchor.row && newWidth != width()) {
+		_anchor = findAnchor();
+	}
+	auto top = 0;
+	for (const auto &row : _rows) {
+		row->setTop(top);
+		top += row->resizeGetHeight(newWidth);
+	}
+	if (_empty) {
+		_empty->resizeToWidth(
+			std::max(newWidth - 2 * st::dialogsEmptySkip, 0));
+		return st::dialogsEmptyHeight;
+	}
+	return top;
+}
+
+void NewsList::resizeEvent(QResizeEvent *e) {
+	if (!_mutating && _anchor.row) {
+		restoreAnchor();
+		visibleAreaUpdated();
+	}
+}
+
+void NewsList::showEvent(QShowEvent *e) {
+	for (const auto &row : _rows) {
+		row->invalidateTime();
+	}
+	visibleAreaUpdated();
+}
+
+void NewsList::paintEvent(QPaintEvent *e) {
+	auto p = Painter(this);
+
+	const auto clip = e->rect();
+	const auto till = clip.y() + clip.height();
+	const auto last = _rows.empty() ? nullptr : _rows.back().get();
+	const auto rowsBottom = last ? (last->top() + last->height()) : 0;
+	if (till > rowsBottom) {
+		const auto from = std::max(clip.y(), rowsBottom);
+		p.fillRect(clip.x(), from, clip.width(), till - from, st::dialogsBg);
+	}
+	auto context = Ui::NewsRowPaintContext{
+		.lineCache = &_lineCache,
+		.now = crl::now(),
+		.unixtime = base::unixtime::now(),
+		.width = width(),
+		.paused = _controller->isGifPausedAtLeastFor(
+			Window::GifPauseReason::Any),
+	};
+	for (auto i = findRow(clip.y()); i != end(_rows); ++i) {
+		const auto row = i->get();
+		const auto top = row->top();
+		if (top >= till) {
+			break;
+		}
+		context.selected = _pressed ? (row == _pressed) : (row == _selected);
+		context.separator = (row != last);
+		p.translate(0, top);
+		row->paint(p, context);
+		p.translate(0, -top);
+		_heavyRows.emplace(row);
+	}
+	scheduleTimeUpdate(context.unixtime);
+}
+
+NewsList::Rows::const_iterator NewsList::findRow(int y) const {
+	return ranges::upper_bound(_rows, y, ranges::less(), [](
+			const std::unique_ptr<Ui::NewsRow> &row) {
+		return row->top() + row->height();
+	});
+}
+
+Ui::NewsRow *NewsList::rowAt(int y) const {
+	if (y < 0) {
+		return nullptr;
+	}
+	const auto i = findRow(y);
+	return (i != end(_rows)) ? i->get() : nullptr;
+}
+
+void NewsList::repaintRow(const Ui::NewsRow *row) {
+	if (row) {
+		update(0, row->top(), width(), row->height());
+	}
+}
+
+void NewsList::updateSelected(QPoint local) {
+	setSelected(rowAt(local.y()));
+	setCursor(_selected ? style::cur_pointer : style::cur_default);
+}
+
+void NewsList::setSelected(Ui::NewsRow *row) {
+	if (_selected == row) {
+		return;
+	}
+	repaintRow(_selected);
+	_selected = row;
+	repaintRow(_selected);
+}
+
+void NewsList::setPressed(Ui::NewsRow *row) {
+	if (_pressed == row) {
+		return;
+	} else if (_pressed) {
+		_pressed->stopLastRipple();
+	}
+	_pressed = row;
+}
+
+void NewsList::mouseMoveEvent(QMouseEvent *e) {
+	updateSelected(e->pos());
+}
+
+void NewsList::mousePressEvent(QMouseEvent *e) {
+	if (e->button() != Qt::LeftButton) {
+		return;
+	}
+	updateSelected(e->pos());
+	setPressed(_selected);
+	if (const auto row = _pressed) {
+		row->addRipple(
+			e->pos() - QPoint(0, row->top()),
+			QSize(width(), row->height()),
+			[=] { repaintRow(row); });
+	}
+}
+
+void NewsList::mouseReleaseEvent(QMouseEvent *e) {
+	const auto pressed = _pressed;
+	setPressed(nullptr);
+	updateSelected(e->pos());
+	if (pressed && pressed == _selected) {
+		open(pressed);
+	}
+}
+
+void NewsList::enterEventHook(QEnterEvent *e) {
+	updateSelected(mapFromGlobal(QCursor::pos()));
+}
+
+void NewsList::leaveEventHook(QEvent *e) {
+	setSelected(nullptr);
+	setCursor(style::cur_default);
+}
+
+void NewsList::open(not_null<Ui::NewsRow*> row) {
+	const auto item = row->openItem();
+	const auto peerId = item->history()->peer->id;
+	const auto msgId = item->id;
+	_controller->showPeerHistory(
+		peerId,
+		Window::SectionShow::Way::ClearStack,
+		msgId);
+}
+
+} // namespace Dialogs

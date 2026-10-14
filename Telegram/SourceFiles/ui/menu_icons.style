@@ -149,6 +149,7 @@ menuIconAntispam: icon {{ "menu/antispam", menuIconColor }};
 menuIconChatDiscuss: icon {{ "menu/chat_discuss", menuIconColor }};
 menuIconChats: icon {{ "menu/chats", menuIconColor }};
 menuIconChatsAdd: icon {{ "menu/chats_add-24x24", menuIconColor }};
+menuIconNews: icon {{ "menu/news-24x24", menuIconColor }};
 menuIconBot: icon {{ "menu/bot", menuIconColor }};
 menuIconBotCommands: icon {{ "menu/bot_commands", menuIconColor }};
 menuIconPremium: icon {{ "menu/premium", menuIconColor }};

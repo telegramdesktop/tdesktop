@@ -1,0 +1,141 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#pragma once
+
+#include "base/object_ptr.h"
+#include "base/timer.h"
+#include "data/data_messages.h"
+#include "data/data_types.h"
+#include "ui/rp_widget.h"
+
+class HistoryItem;
+class PeerData;
+
+namespace Api {
+class NewsFeed;
+struct NewsFeedPage;
+} // namespace Api
+
+namespace Ui {
+class FlatLabel;
+} // namespace Ui
+
+namespace Window {
+class SessionController;
+} // namespace Window
+
+namespace Dialogs::Ui {
+using namespace ::Ui;
+class NewsRow;
+} // namespace Dialogs::Ui
+
+namespace Dialogs {
+
+class NewsList final : public Ui::RpWidget {
+public:
+	NewsList(
+		QWidget *parent,
+		not_null<Window::SessionController*> controller);
+	~NewsList();
+
+	void start();
+	void retryLoading();
+
+	[[nodiscard]] rpl::producer<int> scrollToRequests() const;
+	[[nodiscard]] rpl::producer<bool> protectedShownValue() const;
+
+protected:
+	void visibleTopBottomUpdated(
+		int visibleTop,
+		int visibleBottom) override;
+	int resizeGetHeight(int newWidth) override;
+	void resizeEvent(QResizeEvent *e) override;
+	void showEvent(QShowEvent *e) override;
+	void paintEvent(QPaintEvent *e) override;
+	void mouseMoveEvent(QMouseEvent *e) override;
+	void mousePressEvent(QMouseEvent *e) override;
+	void mouseReleaseEvent(QMouseEvent *e) override;
+	void enterEventHook(QEnterEvent *e) override;
+	void leaveEventHook(QEvent *e) override;
+
+private:
+	struct Anchor {
+		Ui::NewsRow *row = nullptr;
+		int shift = 0;
+	};
+	using Rows = std::vector<std::unique_ptr<Ui::NewsRow>>;
+
+	void subscribeToUpdates();
+	void applyPage(const Api::NewsFeedPage &page);
+	Ui::NewsRow *addItem(not_null<HistoryItem*> item);
+	bool addGroupMembers(not_null<Ui::NewsRow*> row);
+	void addMember(
+		not_null<Ui::NewsRow*> row,
+		not_null<HistoryItem*> item);
+	[[nodiscard]] not_null<Ui::NewsRow*> createRow(
+		not_null<HistoryItem*> item);
+
+	void addLiveItem(not_null<HistoryItem*> item);
+	void refreshItemId(not_null<HistoryItem*> item);
+	void removeItem(not_null<const HistoryItem*> item);
+	void scheduleRefresh(not_null<const HistoryItem*> item);
+	void applyRefresh();
+	void refreshPeer(not_null<PeerData*> peer);
+	void placeRow(not_null<Ui::NewsRow*> row);
+	void removeRow(not_null<Ui::NewsRow*> row);
+	void clearData();
+
+	void mutate(Fn<void()> mutation);
+	[[nodiscard]] Anchor findAnchor() const;
+	void moveAnchorFrom(Rows::const_iterator i);
+	void restoreAnchor();
+	void refreshEmpty();
+
+	void visibleAreaUpdated();
+	void refreshShownPeers();
+	void checkPreload();
+	void unloadDistantRows();
+	void scheduleTimeUpdate(TimeId now);
+	[[nodiscard]] int viewportHeight() const;
+
+	[[nodiscard]] Rows::const_iterator findRow(int y) const;
+	[[nodiscard]] Ui::NewsRow *rowAt(int y) const;
+	void repaintRow(const Ui::NewsRow *row);
+	void updateSelected(QPoint local);
+	void setSelected(Ui::NewsRow *row);
+	void setPressed(Ui::NewsRow *row);
+	void open(not_null<Ui::NewsRow*> row);
+
+	const not_null<Window::SessionController*> _controller;
+	std::unique_ptr<Api::NewsFeed> _feed;
+	Rows _rows;
+	base::flat_map<
+		not_null<const HistoryItem*>,
+		not_null<Ui::NewsRow*>> _byItem;
+	base::flat_map<MessageGroupId, not_null<Ui::NewsRow*>> _byGroup;
+	base::flat_set<not_null<Ui::NewsRow*>> _heavyRows;
+	base::flat_set<not_null<Ui::NewsRow*>> _dirtyRows;
+	std::vector<not_null<HistoryItem*>> _pendingLive;
+	Data::MessagePosition _rawOldest;
+	Ui::NewsRow *_selected = nullptr;
+	Ui::NewsRow *_pressed = nullptr;
+	Anchor _anchor;
+	object_ptr<Ui::FlatLabel> _empty = { nullptr };
+	QImage _lineCache;
+	base::Timer _timeTimer;
+	rpl::event_stream<int> _scrollToRequests;
+	rpl::variable<base::flat_set<not_null<PeerData*>>> _shownPeers;
+	int _visibleTop = 0;
+	int _visibleBottom = 0;
+	bool _mutating = false;
+	bool _autoLoad = true;
+	rpl::lifetime _dataLifetime;
+
+};
+
+} // namespace Dialogs
