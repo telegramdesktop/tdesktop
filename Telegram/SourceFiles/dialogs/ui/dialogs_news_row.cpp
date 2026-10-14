@@ -298,6 +298,26 @@ NewsPreviewMedia BlocksPreview(
 	};
 }
 
+[[nodiscard]] QImage PrepareSpoilerThumbnail(
+		not_null<const Image*> image,
+		int side) {
+	const auto ratio = style::DevicePixelRatio();
+	const auto chatsListRadius = st::newsRowSpoilerBlurBaseRadius * ratio;
+	auto result = Images::Prepare(
+		image->original(),
+		CoverSize(image->size(), side) * ratio,
+		{
+			.options = Images::Option::TransparentBackground,
+			.outer = { side, side },
+		});
+	result = Images::BlurLargeImage(
+		std::move(result),
+		chatsListRadius * side / st::dialogsMiniPreview);
+	result = Images::Round(std::move(result), ImageRoundRadius::Small);
+	result.setDevicePixelRatio(ratio);
+	return result;
+}
+
 void FadeLineEnd(QImage &cache, int column, int extra, bool rtl) {
 	const auto ratio = cache.devicePixelRatio();
 	const auto height = int(std::ceil(cache.height() / ratio));
@@ -568,6 +588,7 @@ void NewsRow::unloadHeavyPart() {
 	_photoMedia = nullptr;
 	_documentMedia = nullptr;
 	_spoiler = nullptr;
+	_spoilerThumbnail = QImage();
 	_cornersCache = QImage();
 	_loading.destroy();
 }
@@ -793,16 +814,21 @@ bool NewsRow::paintPreview(QPainter &p, const NewsRowPaintContext &context) {
 		p.drawRoundedRect(rect, st::roundRadiusSmall, st::roundRadiusSmall);
 	}
 	if (const auto image = thumbnail.image) {
-		auto args = Images::PrepareArgs{
-			.options = Images::Option::RoundSmall,
-			.outer = { side, side },
-		};
-		if (thumbnail.blurred || _preview.spoiler) {
-			args = args.blurred();
+		if (_preview.spoiler) {
+			validateSpoilerThumbnail(image);
+			p.drawImage(rect.topLeft(), _spoilerThumbnail);
+		} else {
+			auto args = Images::PrepareArgs{
+				.options = Images::Option::RoundSmall,
+				.outer = { side, side },
+			};
+			if (thumbnail.blurred) {
+				args = args.blurred();
+			}
+			p.drawPixmap(
+				rect.topLeft(),
+				image->pixSingle(CoverSize(image->size(), side), args));
 		}
-		p.drawPixmap(
-			rect.topLeft(),
-			image->pixSingle(CoverSize(image->size(), side), args));
 	}
 	if (_preview.spoiler) {
 		if (!_spoiler) {
@@ -849,6 +875,19 @@ void NewsRow::paintDuration(QPainter &p, QRect thumb, int outerWidth) const {
 		badge.x() + padding.x(),
 		badge.y() + padding.y() + font->ascent,
 		text);
+}
+
+void NewsRow::validateSpoilerThumbnail(not_null<const Image*> image) {
+	const auto key = image->original().cacheKey();
+	const auto ratio = style::DevicePixelRatio();
+	const auto side = _metrics.thumb;
+	if (_spoilerThumbnailKey == key
+		&& _spoilerThumbnail.size() == QSize(side, side) * ratio
+		&& _spoilerThumbnail.devicePixelRatio() == ratio) {
+		return;
+	}
+	_spoilerThumbnail = PrepareSpoilerThumbnail(image, side);
+	_spoilerThumbnailKey = key;
 }
 
 void NewsRow::validatePreviewMedia() {

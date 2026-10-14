@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 class DocumentData;
 class History;
 class HistoryItem;
+class Image;
 class PhotoData;
 
 namespace Data {
@@ -122,6 +123,7 @@ private:
 		QPainter &p,
 		const NewsRowPaintContext &context);
 	void paintDuration(QPainter &p, QRect thumb, int outerWidth) const;
+	void validateSpoilerThumbnail(not_null<const Image*> image);
 	void validatePreviewMedia();
 	void validateLoading(bool loading);
 
@@ -137,6 +139,8 @@ private:
 	std::unique_ptr<SpoilerAnimation> _spoiler;
 	std::unique_ptr<RippleAnimation> _ripple;
 	PeerUserpicView _userpic;
+	QImage _spoilerThumbnail;
+	qint64 _spoilerThumbnailKey = 0;
 	QImage _cornersCache;
 	rpl::lifetime _loading;
 	Metrics _metrics;

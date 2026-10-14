@@ -506,6 +506,7 @@ newsRowHeaderSkip: 7px;
 newsRowTextSkip: 4px;
 newsRowThumbSkip: 22px;
 newsRowFadeWidth: 18px;
+newsRowSpoilerBlurBaseRadius: 3px;
 newsRowThumbBg: windowBgRipple;
 newsRowTextPalette: TextPalette(defaultTextPalette) {
 	linkFg: windowFg;
