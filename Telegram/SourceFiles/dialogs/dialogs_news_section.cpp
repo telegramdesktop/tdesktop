@@ -349,6 +349,10 @@ bool NewsSection::showBackInternal() {
 	return true;
 }
 
+void NewsSection::checkActivation() {
+	_lists[_active].list->checkActivation();
+}
+
 bool NewsSection::floatPlayerHandleWheelEvent(QEvent *e) {
 	return _lists[_active].scroll->viewportEvent(e);
 }

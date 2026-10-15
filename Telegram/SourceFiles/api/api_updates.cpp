@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_authorizations.h"
 #include "api/api_chat_participants.h"
 #include "api/api_global_privacy.h"
+#include "api/api_news_feed.h"
 #include "api/api_ringtones.h"
 #include "api/api_text_entities.h"
 #include "api/api_transcribes.h"
@@ -1979,6 +1980,10 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 				}
 			}
 		}
+	} break;
+
+	case mtpc_updateReadFeed: {
+		session().api().newsReadMark().apply(update.c_updateReadFeed());
 	} break;
 
 	case mtpc_updateDialogUnreadMark: {

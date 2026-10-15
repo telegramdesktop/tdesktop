@@ -2628,6 +2628,9 @@ void MainWidget::checkActivation() {
 	if (_mainSection) {
 		_mainSection->checkActivation();
 	}
+	if (_firstSection) {
+		_firstSection->checkActivation();
+	}
 }
 
 void MainWidget::showAnimated(QPixmap oldContentCache, bool back) {

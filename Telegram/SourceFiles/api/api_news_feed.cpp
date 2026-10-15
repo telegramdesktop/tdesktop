@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_news_feed.h"
 
+#include "apiwrap.h"
+#include "data/data_histories.h"
 #include "data/data_session.h"
 #include "history/history.h"
 #include "history/history_item.h"
@@ -17,6 +19,8 @@ namespace {
 
 constexpr auto kAddedFeedFilterId = 0;
 constexpr auto kPerPage = 30;
+constexpr auto kReadRetryDelay = crl::time(5000);
+constexpr auto kReadRetryDelayMax = crl::time(600'000);
 
 [[nodiscard]] Data::MessagePosition PositionFromMTP(
 		const MTPFeedPosition &position) {
@@ -56,6 +60,34 @@ constexpr auto kPerPage = 30;
 		}
 	}
 	return oldest;
+}
+
+[[nodiscard]] History *TrackedHistory(
+		not_null<Main::Session*> session,
+		PeerId peerId) {
+	const auto history = session->data().historyLoaded(peerId);
+	return (history && history->trackUnreadMessages()) ? history : nullptr;
+}
+
+void RefreshReadChannels(
+		not_null<Main::Session*> session,
+		const base::flat_set<PeerId> &channels) {
+	auto &histories = session->data().histories();
+	for (const auto peerId : channels) {
+		const auto history = TrackedHistory(session, peerId);
+		if (!history) {
+			continue;
+		}
+		histories.requestDialogEntry(history, [=] {
+			// WHY: a joined request may predate the read, so ask once more,
+			// queued, as dialogEntryApplied() drops requests in its own stack.
+			crl::on_main(session, [=] {
+				if (const auto again = TrackedHistory(session, peerId)) {
+					session->data().histories().requestDialogEntry(again);
+				}
+			});
+		});
+	}
 }
 
 } // namespace
@@ -147,6 +179,9 @@ void NewsFeed::applyPage(const MTPDfeed_feedMessages &data) {
 			page.advanced = true;
 		}
 	}
+	if (const auto read = data.vread_max_position()) {
+		_session->api().newsReadMark().applyServerMark(*read);
+	}
 	_pages.fire(std::move(page));
 }
 
@@ -181,6 +216,110 @@ void NewsFeed::applyForYou(const MTPDfeed_forYouFeed &data) {
 	}
 	page.advanced = !page.ids.empty();
 	_pages.fire(std::move(page));
+}
+
+NewsReadMark::NewsReadMark(not_null<ApiWrap*> api)
+: _session(&api->session())
+, _api(&api->instance())
+, _retryTimer([=] { send(); }) {
+}
+
+Data::MessagePosition NewsReadMark::readTill() const {
+	return std::max({ _mark, _sent.till, _pending.till });
+}
+
+rpl::producer<Data::MessagePosition> NewsReadMark::readTillChanges() const {
+	return _readTillChanges.events();
+}
+
+void NewsReadMark::applyServerMark(const MTPFeedPosition &position) {
+	applyMark(PositionFromMTP(position));
+}
+
+void NewsReadMark::apply(const MTPDupdateReadFeed &data) {
+	if (data.vfilter_id().v == kAddedFeedFilterId) {
+		applyMark(PositionFromMTP(data.vmax_position()));
+	}
+}
+
+void NewsReadMark::read(
+		Data::MessagePosition till,
+		const base::flat_set<PeerId> &channels) {
+	if (!till.fullId.peer
+		|| !IsServerMsgId(till.fullId.msg)
+		|| till.date <= 0
+		|| till <= readTill()) {
+		return;
+	}
+	_pending.till = till;
+	_pending.channels.merge(channels.begin(), channels.end());
+	send();
+	_readTillChanges.fire_copy(till);
+}
+
+void NewsReadMark::applyMark(Data::MessagePosition mark) {
+	if (!mark || mark <= _mark) {
+		return;
+	}
+	const auto was = readTill();
+	_mark = mark;
+	if (_pending.till && _pending.till <= _mark) {
+		_pending = Read();
+		_retryTimer.cancel();
+		_retryDelay = 0;
+	}
+	const auto now = readTill();
+	if (now > was) {
+		_readTillChanges.fire_copy(now);
+	}
+}
+
+void NewsReadMark::send() {
+	if (_requestId || _retryTimer.isActive()) {
+		return;
+	} else if (_pending.till <= _mark) {
+		_pending = Read();
+		return;
+	}
+	_sent = base::take(_pending);
+	_requestId = _api.request(MTPfeed_ReadFeed(
+		MTP_int(kAddedFeedFilterId),
+		PositionToMTP(_sent.till)
+	)).done([=](const MTPUpdates &result) {
+		sendDone(result);
+	}).fail([=] {
+		sendFail();
+	}).send();
+}
+
+void NewsReadMark::sendDone(const MTPUpdates &result) {
+	_mark = std::max(_mark, _sent.till);
+	const auto done = base::take(_sent);
+	_retryDelay = 0;
+	_session->api().applyUpdates(result);
+	RefreshReadChannels(_session, done.channels);
+	_requestId = 0;
+	send();
+}
+
+void NewsReadMark::sendFail() {
+	_requestId = 0;
+	const auto failed = base::take(_sent);
+	if (failed.till > _mark) {
+		_pending.till = std::max(_pending.till, failed.till);
+		_pending.channels.merge(
+			failed.channels.begin(),
+			failed.channels.end());
+	}
+	if (_pending.till <= _mark) {
+		_pending = Read();
+		_retryDelay = 0;
+		return;
+	}
+	_retryDelay = _retryDelay
+		? std::min(_retryDelay * 2, kReadRetryDelayMax)
+		: kReadRetryDelay;
+	_retryTimer.callOnce(_retryDelay);
 }
 
 } // namespace Api

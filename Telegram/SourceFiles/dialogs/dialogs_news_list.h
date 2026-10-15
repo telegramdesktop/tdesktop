@@ -47,6 +47,7 @@ public:
 
 	void start();
 	void retryLoading();
+	void checkActivation();
 
 	[[nodiscard]] rpl::producer<int> scrollToRequests() const;
 	[[nodiscard]] rpl::producer<bool> protectedShownValue() const;
@@ -105,6 +106,9 @@ private:
 	void refreshShownPeers();
 	void checkPreload();
 	void unloadDistantRows();
+	[[nodiscard]] bool markingRead() const;
+	void markSeen();
+	void readSeen();
 	void scheduleTimeUpdate(TimeId now);
 	[[nodiscard]] int viewportHeight() const;
 
@@ -126,6 +130,7 @@ private:
 	base::flat_map<MessageGroupId, not_null<Ui::NewsRow*>> _byGroup;
 	base::flat_set<not_null<Ui::NewsRow*>> _heavyRows;
 	base::flat_set<not_null<Ui::NewsRow*>> _dirtyRows;
+	base::flat_set<FullMsgId> _seenItems;
 	std::vector<not_null<HistoryItem*>> _pendingLive;
 	Data::MessagePosition _rawOldest;
 	Ui::NewsRow *_selected = nullptr;
@@ -142,6 +147,7 @@ private:
 	bool _autoLoad = true;
 	bool _trailingWheel = false;
 	bool _receivedPage = false;
+	bool _readCheckQueued = false;
 	rpl::lifetime _dataLifetime;
 
 };

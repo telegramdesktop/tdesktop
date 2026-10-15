@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_news_list.h"
 
 #include "api/api_news_feed.h"
+#include "apiwrap.h"
 #include "base/unixtime.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
@@ -20,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "mainwindow.h"
 #include "ui/widgets/elastic_scroll.h"
 #include "ui/widgets/labels.h"
 #include "ui/painter.h"
@@ -44,6 +46,10 @@ constexpr auto kPreloadScreens = 2;
 		&& channel->amParticipant()
 		&& !item->isSponsored()
 		&& IsNewsPost(item);
+}
+
+[[nodiscard]] bool IsReadPosition(const Data::MessagePosition &position) {
+	return IsServerMsgId(position.fullId.msg) && (position.date > 0);
 }
 
 } // namespace
@@ -93,6 +99,21 @@ void NewsList::retryLoading() {
 	checkPreload();
 }
 
+void NewsList::checkActivation() {
+	if (_type != Api::NewsFeedType::Added || _readCheckQueued) {
+		return;
+	}
+	_readCheckQueued = true;
+	// Slide animations show the list only to grab its snapshot.
+	crl::on_main(this, [=] {
+		_readCheckQueued = false;
+		if (_feed && !_mutating && !_anchor.row) {
+			markSeen();
+			readSeen();
+		}
+	});
+}
+
 rpl::producer<int> NewsList::scrollToRequests() const {
 	return _scrollToRequests.events();
 }
@@ -129,6 +150,7 @@ void NewsList::subscribeToUpdates() {
 
 	owner->itemIdChanged(
 	) | rpl::on_next([=](const Data::Session::IdChange &change) {
+		_seenItems.remove(FullMsgId(change.newId.peer, change.oldId));
 		if (const auto item = owner->message(change.newId)) {
 			refreshItemId(item);
 		}
@@ -161,6 +183,13 @@ void NewsList::subscribeToUpdates() {
 			update();
 		}
 	}, _dataLifetime);
+
+	if (_type == Api::NewsFeedType::Added) {
+		session->api().newsReadMark().readTillChanges(
+		) | rpl::on_next([=] {
+			checkActivation();
+		}, _dataLifetime);
+	}
 }
 
 void NewsList::applyPage(const Api::NewsFeedPage &page) {
@@ -293,6 +322,7 @@ void NewsList::removeItem(not_null<const HistoryItem*> item) {
 	}
 	const auto row = i->second;
 	_byItem.erase(i);
+	_seenItems.remove(item->fullId());
 	mutate([&] {
 		row->removeItem(item);
 		if (row->empty()) {
@@ -403,6 +433,7 @@ void NewsList::clearData() {
 	_pendingLive.clear();
 	_dirtyRows.clear();
 	_heavyRows.clear();
+	_seenItems.clear();
 	_byGroup.clear();
 	_byItem.clear();
 	_selected = nullptr;
@@ -520,6 +551,7 @@ void NewsList::visibleAreaUpdated() {
 	refreshShownPeers();
 	checkPreload();
 	unloadDistantRows();
+	checkActivation();
 	if (underMouse()) {
 		updateSelected(mapFromGlobal(QCursor::pos()));
 	}
@@ -568,6 +600,66 @@ void NewsList::unloadDistantRows() {
 			row->unloadHeavyPart();
 			i = _heavyRows.erase(i);
 		}
+	}
+}
+
+bool NewsList::markingRead() const {
+	return isVisible()
+		&& (_visibleBottom > _visibleTop)
+		&& _controller->widget()->markingAsRead()
+		&& !_controller->session().supportMode();
+}
+
+void NewsList::markSeen() {
+	if (!markingRead()) {
+		return;
+	}
+	for (auto i = findRow(_visibleTop); i != end(_rows); ++i) {
+		const auto row = i->get();
+		if (row->top() + row->height() > _visibleBottom) {
+			break;
+		}
+		for (const auto &item : row->items()) {
+			if (IsReadPosition(item->position())) {
+				_seenItems.emplace(item->fullId());
+			}
+		}
+	}
+}
+
+void NewsList::readSeen() {
+	auto &mark = _controller->session().api().newsReadMark();
+	const auto till = mark.readTill();
+	const auto covered = _feed->full() || (_rawOldest && _rawOldest <= till);
+	if (!_receivedPage || !covered) {
+		return;
+	}
+	auto barrier = Data::MessagePosition();
+	const auto enumerate = [&](auto &&callback) {
+		for (const auto &row : _rows) {
+			for (const auto &item : row->items()) {
+				const auto position = item->position();
+				if (position > till
+					&& IsReadPosition(position)
+					&& (!barrier || position < barrier)) {
+					callback(position);
+				}
+			}
+		}
+	};
+	enumerate([&](const Data::MessagePosition &position) {
+		if (!_seenItems.contains(position.fullId)) {
+			barrier = position;
+		}
+	});
+	auto target = Data::MessagePosition();
+	auto channels = base::flat_set<PeerId>();
+	enumerate([&](const Data::MessagePosition &position) {
+		target = std::max(target, position);
+		channels.emplace(position.fullId.peer);
+	});
+	if (target) {
+		mark.read(target, channels);
 	}
 }
 

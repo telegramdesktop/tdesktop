@@ -7,8 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/timer.h"
 #include "data/data_messages.h"
 #include "mtproto/sender.h"
+
+class ApiWrap;
 
 namespace Main {
 class Session;
@@ -49,6 +52,42 @@ private:
 	mtpRequestId _requestId = 0;
 	bool _full = false;
 	rpl::event_stream<NewsFeedPage> _pages;
+
+};
+
+class NewsReadMark final {
+public:
+	explicit NewsReadMark(not_null<ApiWrap*> api);
+
+	[[nodiscard]] Data::MessagePosition readTill() const;
+	[[nodiscard]] rpl::producer<Data::MessagePosition> readTillChanges() const;
+
+	void applyServerMark(const MTPFeedPosition &position);
+	void apply(const MTPDupdateReadFeed &data);
+	void read(
+		Data::MessagePosition till,
+		const base::flat_set<PeerId> &channels);
+
+private:
+	struct Read {
+		Data::MessagePosition till;
+		base::flat_set<PeerId> channels;
+	};
+
+	void applyMark(Data::MessagePosition mark);
+	void send();
+	void sendDone(const MTPUpdates &result);
+	void sendFail();
+
+	const not_null<Main::Session*> _session;
+	MTP::Sender _api;
+	Data::MessagePosition _mark;
+	Read _pending;
+	Read _sent;
+	mtpRequestId _requestId = 0;
+	base::Timer _retryTimer;
+	crl::time _retryDelay = 0;
+	rpl::event_stream<Data::MessagePosition> _readTillChanges;
 
 };
 
