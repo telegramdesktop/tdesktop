@@ -1482,6 +1482,7 @@ void MainWidget::showHistory(
 		}
 	}
 	if ((IsServerMsgId(showAtMsgId) || Data::IsScheduledMsgId(showAtMsgId))
+		&& !params.fromNews
 		&& _mainSection
 		&& _mainSection->showMessage(peerId, params, showAtMsgId)) {
 		session().data().hideShownSpoilers();
@@ -1499,7 +1500,7 @@ void MainWidget::showHistory(
 		_controller->window().activate();
 	}
 
-	if (peerId && OptionUseNewChatView.value()) {
+	if (peerId && (OptionUseNewChatView.value() || params.fromNews)) {
 		const auto history = session().data().history(peerId);
 		if (showAtMsgId == ShowAndStartBotMsgId) {
 			if (const auto user = history->peer->asUser()) {
@@ -1570,6 +1571,7 @@ void MainWidget::showHistory(
 			showAtMsgId,
 			params.highlight);
 		memento->setSilentMissingMessage(params.silentMissingMessage);
+		memento->setFromNews(params.fromNews);
 		using OriginMessage = SectionShow::OriginMessage;
 		if (const auto origin = std::get_if<OriginMessage>(&params.origin)) {
 			if (origin->id && origin->id.peer == peerId) {

@@ -225,6 +225,26 @@ void ShowChannelsLimitBox(not_null<PeerData*> peer) {
 	return result;
 }
 
+[[nodiscard]] std::optional<MsgRange> HistorySearchedRange(
+		const Api::HistoryRequestResult &result,
+		MsgRange noSkipRange,
+		MsgId messageId,
+		Data::LoadDirection direction) {
+	if (result.type() == mtpc_messages_messagesNotModified) {
+		return std::nullopt;
+	}
+	auto searched = noSkipRange;
+	if (direction == Data::LoadDirection::Before) {
+		searched.till = std::min(searched.till, messageId - 1);
+	} else if (direction == Data::LoadDirection::After) {
+		searched.from = std::max(searched.from, messageId + 1);
+	}
+	if (searched.from > searched.till) {
+		return std::nullopt;
+	}
+	return searched;
+}
+
 } // namespace
 
 namespace Api {
@@ -3763,10 +3783,16 @@ void ApiWrap::requestHistory(
 				messageId,
 				slice,
 				result);
-			history->messages().addSlice(
+			const auto searchedRange = HistorySearchedRange(
+				result,
+				parsed.noSkipRange,
+				messageId,
+				slice);
+			history->messages().addReceivedSlice(
 				std::move(parsed.messageIds),
 				parsed.noSkipRange,
-				parsed.fullCount);
+				parsed.fullCount,
+				searchedRange);
 			finish();
 		}).fail([=](const MTP::Error &error) {
 			_historyRequests.remove(key);

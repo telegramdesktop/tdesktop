@@ -746,10 +746,9 @@ void NewsList::open(not_null<Ui::NewsRow*> row) {
 	const auto item = row->openItem();
 	const auto peerId = item->history()->peer->id;
 	const auto msgId = item->id;
-	_controller->showPeerHistory(
-		peerId,
-		Window::SectionShow::Way::ClearStack,
-		msgId);
+	auto params = Window::SectionShow(Window::SectionShow::Way::ClearStack);
+	params.fromNews = true;
+	_controller->showPeerHistory(peerId, params, msgId);
 }
 
 } // namespace Dialogs

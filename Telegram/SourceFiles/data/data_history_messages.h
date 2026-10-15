@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_sparse_ids_list.h"
 
 class History;
+class HistoryItem;
 class SparseIdsSlice;
 class SparseIdsMergedSlice;
 
@@ -17,6 +18,18 @@ namespace Data {
 
 struct MessagesSlice;
 struct MessagePosition;
+
+struct HistoryReceivedSlice {
+	const std::vector<MsgId> *messageIds = nullptr;
+	std::optional<MsgRange> searchedRange;
+};
+
+struct HistoryHeldMessages {
+	MsgId target = 0;
+	MsgRange span;
+	base::flat_set<MsgId> ids;
+	base::flat_set<MsgId> excluded;
+};
 
 class HistoryMessages final {
 public:
@@ -26,6 +39,11 @@ public:
 		std::vector<MsgId> &&messageIds,
 		MsgRange noSkipRange,
 		std::optional<int> count);
+	void addReceivedSlice(
+		std::vector<MsgId> &&messageIds,
+		MsgRange noSkipRange,
+		std::optional<int> count,
+		std::optional<MsgRange> searchedRange);
 	void removeOne(MsgId messageId);
 	void removeAll();
 	void invalidateBottom();
@@ -41,12 +59,14 @@ public:
 	[[nodiscard]] rpl::producer<MsgId> oneRemoved() const;
 	[[nodiscard]] rpl::producer<> allRemoved() const;
 	[[nodiscard]] rpl::producer<> bottomInvalidated() const;
+	[[nodiscard]] rpl::producer<HistoryReceivedSlice> sliceReceived() const;
 
 private:
 	Storage::SparseIdsList _chat;
 	rpl::event_stream<MsgId> _oneRemoved;
 	rpl::event_stream<> _allRemoved;
 	rpl::event_stream<> _bottomInvalidated;
+	rpl::event_stream<HistoryReceivedSlice> _sliceReceived;
 
 };
 
@@ -62,10 +82,14 @@ private:
 	int limitBefore,
 	int limitAfter);
 
+[[nodiscard]] std::shared_ptr<HistoryHeldMessages> HoldHistoryMessages(
+	not_null<HistoryItem*> item);
+
 [[nodiscard]] rpl::producer<MessagesSlice> HistoryMessagesViewer(
 	not_null<History*> history,
 	MessagePosition aroundId,
 	int limitBefore,
-	int limitAfter);
+	int limitAfter,
+	std::shared_ptr<HistoryHeldMessages> held = nullptr);
 
 } // namespace Data

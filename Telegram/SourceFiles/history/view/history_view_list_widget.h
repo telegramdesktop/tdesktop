@@ -386,6 +386,11 @@ public:
 		Data::MessagePosition position,
 		const Window::SectionShow &params,
 		Fn<void(bool found)> done = nullptr);
+	void showAtPositionKept(
+		Data::MessagePosition position,
+		const Window::SectionShow &params,
+		Fn<void(bool found)> done);
+	[[nodiscard]] bool keepsPosition() const;
 	void refreshViewer();
 	void overrideInitialScroll(Fn<bool()> callback);
 
@@ -690,6 +695,13 @@ private:
 			return !(*this == other);
 		}
 	};
+	struct KeptPosition {
+		FullMsgId itemId;
+		int shift = 0;
+		bool bottom = false;
+		bool holding = false;
+		bool painted = false;
+	};
 	enum class Direction {
 		Up,
 		Down,
@@ -742,6 +754,12 @@ private:
 		Data::MessagePosition position,
 		const Window::SectionShow &params,
 		Fn<void(bool found)> done);
+	[[nodiscard]] Element *keptView() const;
+	[[nodiscard]] int keptRoom() const;
+	[[nodiscard]] std::optional<int> keptScrollTop() const;
+	bool applyKeptPosition();
+	void clearKeptPosition();
+	void markKeptPainted();
 
 	Ui::ChatPaintContext preparePaintContext(const QRect &clip) const;
 
@@ -1054,6 +1072,7 @@ private:
 	Ui::Animations::Simple _scrollToAnimation;
 	bool _scrollToBottomAnimation = false;
 	Fn<bool()> _overrideInitialScroll;
+	std::optional<KeptPosition> _kept;
 
 	bool _scrollInited = false;
 	bool _scrollDateShown = false;
@@ -1106,6 +1125,7 @@ private:
 	bool _firstContentShown = false;
 	bool _showFinished = false;
 	bool _resizePending = false;
+	bool _ownScroll = false;
 	std::optional<ElementChatMode> _overrideChatMode;
 
 	int _accessibilityFocusedIndex = -1;

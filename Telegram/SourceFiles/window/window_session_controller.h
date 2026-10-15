@@ -218,6 +218,7 @@ struct SectionShow {
 	bool allowDuplicateInStack = false;
 	bool slideFromBottom = false;
 	bool silentMissingMessage = false;
+	bool fromNews = false;
 	Origin origin;
 
 };

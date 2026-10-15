@@ -4005,10 +4005,15 @@ void ChatWidget::showAtPosition(
 	const auto ignore = params.silentMissingMessage
 		|| (_repliesRootId
 			&& (position.fullId.msg == _repliesRootId));
-	_inner->showAtPosition(
-		position,
-		params,
-		_cornerButtons.doneJumpFrom(position.fullId, originItemId, ignore));
+	auto done = _cornerButtons.doneJumpFrom(
+		position.fullId,
+		originItemId,
+		ignore);
+	if (params.fromNews) {
+		_inner->showAtPositionKept(position, params, std::move(done));
+	} else {
+		_inner->showAtPosition(position, params, std::move(done));
+	}
 }
 
 void ChatWidget::updateAdaptiveLayout() {
@@ -4119,6 +4124,8 @@ bool ChatWidget::showInternal(
 				&& !logMemento->highlightId()
 				&& !logMemento->sendBotStart()
 				&& !logMemento->maybeSendBotStart()) {
+				const auto wasNews = (_newsHeld != nullptr);
+				setNewsPost(FullMsgId());
 				const auto list = logMemento->list();
 				const auto toEnd = (list->aroundPosition()
 					== Data::MaxMessagePosition);
@@ -4129,6 +4136,9 @@ bool ChatWidget::showInternal(
 					showAtEnd();
 				} else {
 					showAtPosition(Data::UnreadMessagePosition);
+				}
+				if (wasNews) {
+					_inner->refreshViewer();
 				}
 			} else {
 				restoreState(logMemento);
@@ -4491,6 +4501,17 @@ void ChatWidget::unreadCountUpdated() {
 	}
 }
 
+void ChatWidget::setNewsPost(FullMsgId id) {
+	if (const auto was = base::take(_newsHeld)) {
+		was->ids.clear();
+		was->excluded.clear();
+	}
+	if (const auto post = session().data().message(id)) {
+		_newsHeld = Data::HoldHistoryMessages(post);
+		_inner->clearUnreadBar();
+	}
+}
+
 void ChatWidget::restoreState(not_null<ChatMemento*> memento) {
 	if (mode() == Mode::History) {
 		_inner->overrideInitialScroll(nullptr);
@@ -4530,6 +4551,9 @@ void ChatWidget::restoreState(not_null<ChatMemento*> memento) {
 			return true;
 		});
 	}
+	setNewsPost(memento->fromNews()
+		? ResolveHighlightId(_history, memento->highlightId())
+		: FullMsgId());
 	_inner->restoreState(memento->list());
 	if (const auto highlight = memento->highlightId()) {
 		auto params = Window::SectionShow(
@@ -4537,6 +4561,7 @@ void ChatWidget::restoreState(not_null<ChatMemento*> memento) {
 			anim::type::instant);
 		params.highlight = memento->highlight();
 		params.silentMissingMessage = memento->silentMissingMessage();
+		params.fromNews = memento->fromNews();
 		showAtPosition(Data::MessagePosition{
 			.fullId = ResolveHighlightId(_history, highlight),
 			.date = TimeId(0),
@@ -4672,18 +4697,20 @@ void ChatWidget::updateControlsGeometry() {
 		_skipScrollEvent = false;
 	}
 	if (!_scroll->isHidden()) {
-		if (wasAtBottom) {
-			_scroll->scrollToY(_scroll->scrollTopMax());
-		} else if (newScrollDelta && _scroll->scrollTop()) {
-			const auto requested = _scroll->scrollTop() + *newScrollDelta;
-			const auto target = _scroll->computeScrollToY(requested);
-			const auto now = _scroll->scrollTop();
-			// Past an edge ElasticScroll may not apply the computed target.
-			if (now >= 0 && now <= _scroll->scrollTopMax()) {
-				// Scrolling can re-enter layout and re-pin the collapse.
-				_inner->shiftScrollBaseline(target - now);
+		if (!_inner->keepsPosition()) {
+			if (wasAtBottom) {
+				_scroll->scrollToY(_scroll->scrollTopMax());
+			} else if (newScrollDelta && _scroll->scrollTop()) {
+				const auto requested = _scroll->scrollTop() + *newScrollDelta;
+				const auto target = _scroll->computeScrollToY(requested);
+				const auto now = _scroll->scrollTop();
+				// Past an edge ElasticScroll may not apply the computed target.
+				if (now >= 0 && now <= _scroll->scrollTopMax()) {
+					// Scrolling can re-enter layout and re-pin the collapse.
+					_inner->shiftScrollBaseline(target - now);
+				}
+				_scroll->scrollToY(requested);
 			}
-			_scroll->scrollToY(requested);
 		}
 		updateInnerVisibleArea();
 	}
@@ -5362,7 +5389,8 @@ rpl::producer<Data::MessagesSlice> ChatWidget::historySource(
 		_history,
 		aroundId,
 		limitBefore,
-		limitAfter
+		limitAfter,
+		_newsHeld
 	) | rpl::before_next([=](const Data::MessagesSlice &slice) {
 		markLoaded();
 		maybeUpdateLastKeyboardFromSlice(slice);
@@ -5482,9 +5510,9 @@ bool ChatWidget::listAllowsReadEffect(not_null<const Element*>) {
 MessagesBarData ChatWidget::listMessagesBar(
 		const std::vector<not_null<Element*>> &elements,
 		bool markLastAsRead) {
-	if (elements.empty()) {
-		return {};
-	} else if (_sublist && !_sublist->parentChat()) {
+	if (elements.empty()
+		|| (_sublist && !_sublist->parentChat())
+		|| (_newsHeld && !markLastAsRead)) {
 		return {};
 	}
 	const auto repliesTill = _replies
