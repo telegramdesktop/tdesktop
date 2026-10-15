@@ -337,6 +337,7 @@ private:
 	void saveHistoryScrollState(const ListMemento &state);
 	void saveState(not_null<ChatMemento*> memento);
 	void setNewsPost(FullMsgId id);
+	void cancelNewsReconcile();
 	void restoreState(not_null<ChatMemento*> memento);
 	void setReplies(std::shared_ptr<Data::RepliesList> replies);
 	void refreshReplies();

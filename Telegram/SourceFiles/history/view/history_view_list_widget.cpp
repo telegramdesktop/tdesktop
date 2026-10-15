@@ -1324,6 +1324,7 @@ void ListWidget::scrollToCurrentVoiceMessage(
 	if (!partlyAbove && !partlyBelow) {
 		return;
 	}
+	_explicitNavigations.fire_copy(toId);
 	clearKeptPosition();
 	const auto scrollTop = scrollTopForView(to);
 	if (!scrollTop) {
@@ -1512,6 +1513,9 @@ bool ListWidget::showAtPositionNow(
 		Data::MessagePosition position,
 		const Window::SectionShow &params,
 		Fn<void(bool found)> done) {
+	_explicitNavigations.fire(position.fullId.peer
+		? position.fullId
+		: FullMsgId());
 	clearKeptPosition();
 	auto scrollTop = scrollTopForPosition(position);
 	if (!scrollTop.has_value()) {
@@ -2829,6 +2833,7 @@ bool ListWidget::elementScrollToLocalY(
 	if (wanted == currentScrollTop) {
 		return true;
 	}
+	_explicitNavigations.fire(view->data()->fullId());
 	computeScrollTo(wanted, view->data()->position(), anim::type::normal);
 	return true;
 }
@@ -4290,6 +4295,7 @@ void ListWidget::keyPressEvent(QKeyEvent *e) {
 				newIndex,
 				elements,
 				barIndex);
+			_explicitNavigations.fire(item ? item->fullId() : FullMsgId());
 			if (shiftRange) {
 				extendAccessibilitySelection(
 					_accessibilityFocusedIndex,
@@ -6540,6 +6546,10 @@ rpl::producer<FullMsgId> ListWidget::showMessageRequested() const {
 	return _requestedToShowMessage.events();
 }
 
+rpl::producer<FullMsgId> ListWidget::explicitNavigations() const {
+	return _explicitNavigations.events();
+}
+
 void ListWidget::setInsertTextCallback(Fn<void(QString)> callback) {
 	_insertTextCallback = std::move(callback);
 }
@@ -7213,6 +7223,7 @@ void ListWidget::applyAccessibilityFocus(
 	const auto elements = accessibleElements();
 	const auto barIndex = accessibilityUnreadBarIndex();
 	const auto item = AccessibilityItemAtIndex(index, elements, barIndex);
+	_explicitNavigations.fire(item ? item->fullId() : FullMsgId());
 	const auto changed = (_accessibilityFocusedIndex != index)
 		|| (_accessibilityFocusedItem != item);
 	_accessibilitySelectionAnchor = nullptr;

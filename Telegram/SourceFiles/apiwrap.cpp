@@ -3759,14 +3759,19 @@ void ApiWrap::resolveJumpToHistoryTime(
 void ApiWrap::requestHistory(
 		not_null<History*> history,
 		MsgId messageId,
-		SliceType slice) {
+		SliceType slice,
+		Fn<void(const MTPmessages_Messages&)> received) {
 	const auto peer = history->peer;
 	const auto key = HistoryRequest{
 		peer,
 		messageId,
 		slice,
 	};
-	if (_historyRequests.contains(key)) {
+	const auto [i, inserted] = _historyRequests.emplace(key);
+	if (received) {
+		i->second.push_back(std::move(received));
+	}
+	if (!inserted) {
 		return;
 	}
 
@@ -3777,7 +3782,7 @@ void ApiWrap::requestHistory(
 		return request(
 			std::move(prepared)
 		).done([=](const Api::HistoryRequestResult &result) {
-			_historyRequests.remove(key);
+			const auto callbacks = _historyRequests.take(key);
 			auto parsed = Api::ParseHistoryResult(
 				peer,
 				messageId,
@@ -3788,6 +3793,11 @@ void ApiWrap::requestHistory(
 				parsed.noSkipRange,
 				messageId,
 				slice);
+			if (callbacks) {
+				for (const auto &callback : *callbacks) {
+					callback(result);
+				}
+			}
 			history->messages().addReceivedSlice(
 				std::move(parsed.messageIds),
 				parsed.noSkipRange,
@@ -3808,7 +3818,6 @@ void ApiWrap::requestHistory(
 			finish();
 		}).send();
 	});
-	_historyRequests.emplace(key);
 }
 
 void ApiWrap::requestSharedMedia(

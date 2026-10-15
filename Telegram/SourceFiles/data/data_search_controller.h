@@ -88,6 +88,11 @@ struct GlobalMediaResult {
 	Data::LoadDirection direction,
 	const HistoryRequestResult &data);
 
+[[nodiscard]] std::optional<MsgRange> HistoryRequestCoverage(
+	MsgId messageId,
+	Data::LoadDirection direction,
+	const std::vector<MsgId> &answered);
+
 class SearchController final {
 public:
 	using IdsList = Storage::SparseIdsList;

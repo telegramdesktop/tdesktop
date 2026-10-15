@@ -334,7 +334,8 @@ public:
 	void requestHistory(
 		not_null<History*> history,
 		MsgId messageId,
-		SliceType slice);
+		SliceType slice,
+		Fn<void(const MTPmessages_Messages&)> received = nullptr);
 	void requestSharedMedia(
 		not_null<PeerData*> peer,
 		MsgId topicRootId,
@@ -785,7 +786,9 @@ private:
 			const HistoryRequest&,
 			const HistoryRequest&) = default;
 	};
-	base::flat_set<HistoryRequest> _historyRequests;
+	base::flat_map<
+		HistoryRequest,
+		std::vector<Fn<void(const MTPmessages_Messages&)>>> _historyRequests;
 
 	struct GlobalMediaRequest {
 		SharedMediaType mediaType = {};

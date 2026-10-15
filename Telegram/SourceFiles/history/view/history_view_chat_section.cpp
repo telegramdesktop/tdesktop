@@ -669,6 +669,14 @@ ChatWidget::ChatWidget(
 		}
 	}, _inner->lifetime());
 
+	_inner->explicitNavigations(
+	) | rpl::filter([=](FullMsgId id) {
+		return _newsHeld
+			&& (id != FullMsgId(_history->peer->id, _newsHeld->target));
+	}) | rpl::on_next([=] {
+		cancelNewsReconcile();
+	}, _inner->lifetime());
+
 	_inner->setInsertTextCallback([=](const QString &text) {
 		if (const auto field = _composeControls->fieldForMention()) {
 			Menu::InsertTextAtCursor(field, text);
@@ -1074,6 +1082,7 @@ ChatWidget::~ChatWidget() {
 		box->closeBox();
 	}
 	_composeControls->closeSendAsFileBox();
+	cancelNewsReconcile();
 	if (_inner) {
 		_inner->setAboutView(nullptr);
 	}
@@ -3997,6 +4006,9 @@ void ChatWidget::showAtPosition(
 		Data::MessagePosition position,
 		FullMsgId originItemId,
 		const Window::SectionShow &params) {
+	if (!params.fromNews) {
+		cancelNewsReconcile();
+	}
 	if (mode() == Mode::History) {
 		_inner->overrideInitialScroll(nullptr);
 	}
@@ -4502,13 +4514,21 @@ void ChatWidget::unreadCountUpdated() {
 }
 
 void ChatWidget::setNewsPost(FullMsgId id) {
+	cancelNewsReconcile();
 	if (const auto was = base::take(_newsHeld)) {
 		was->ids.clear();
 		was->excluded.clear();
 	}
 	if (const auto post = session().data().message(id)) {
 		_newsHeld = Data::HoldHistoryMessages(post);
+		_newsHeld->reconcileAllowed = true;
 		_inner->clearUnreadBar();
+	}
+}
+
+void ChatWidget::cancelNewsReconcile() {
+	if (_newsHeld) {
+		_newsHeld->reconcileAllowed = false;
 	}
 }
 

@@ -29,6 +29,7 @@ struct HistoryHeldMessages {
 	MsgRange span;
 	base::flat_set<MsgId> ids;
 	base::flat_set<MsgId> excluded;
+	bool reconcileAllowed = false;
 };
 
 class HistoryMessages final {
@@ -74,13 +75,15 @@ private:
 	not_null<History*> history,
 	MsgId aroundId,
 	int limitBefore,
-	int limitAfter);
+	int limitAfter,
+	std::shared_ptr<HistoryHeldMessages> held = nullptr);
 
 [[nodiscard]] rpl::producer<SparseIdsMergedSlice> HistoryMergedViewer(
 	not_null<History*> history,
 	/*Universal*/MsgId universalAroundId,
 	int limitBefore,
-	int limitAfter);
+	int limitAfter,
+	std::shared_ptr<HistoryHeldMessages> held = nullptr);
 
 [[nodiscard]] std::shared_ptr<HistoryHeldMessages> HoldHistoryMessages(
 	not_null<HistoryItem*> item);

@@ -24,6 +24,43 @@ constexpr auto kFirstSharedMediaLimit = 0;
 constexpr auto kHistoryLimit = 50;
 constexpr auto kDefaultSearchTimeoutMs = crl::time(200);
 
+struct HistoryWindow {
+	int offsetId = 0;
+	int addOffset = 0;
+	int limit = 0;
+};
+
+[[nodiscard]] HistoryWindow PrepareHistoryWindow(
+		MsgId messageId,
+		Data::LoadDirection direction) {
+	const auto limit = kHistoryLimit;
+	const auto offsetId = [&] {
+		switch (direction) {
+		case Data::LoadDirection::Before:
+		case Data::LoadDirection::Around: return messageId;
+		case Data::LoadDirection::After: return messageId + 1;
+		}
+		Unexpected("Direction in PrepareSearchRequest");
+	}();
+	const auto addOffset = [&] {
+		switch (direction) {
+		case Data::LoadDirection::Before: return 0;
+		case Data::LoadDirection::Around: return -limit / 2;
+		case Data::LoadDirection::After: return -limit;
+		}
+		Unexpected("Direction in PrepareSearchRequest");
+	}();
+	const auto mtpOffsetId = int(std::clamp(
+		offsetId.bare,
+		int64(0),
+		int64(0x3FFFFFFF)));
+	return {
+		.offsetId = mtpOffsetId,
+		.addOffset = addOffset,
+		.limit = limit,
+	};
+}
+
 } // namespace
 
 MTPMessagesFilter PrepareSearchFilter(Storage::SharedMediaType type) {
@@ -295,38 +332,18 @@ HistoryRequest PrepareHistoryRequest(
 		not_null<PeerData*> peer,
 		MsgId messageId,
 		Data::LoadDirection direction) {
+	const auto window = PrepareHistoryWindow(messageId, direction);
 	const auto minId = 0;
 	const auto maxId = 0;
-	const auto limit = kHistoryLimit;
-	const auto offsetId = [&] {
-		switch (direction) {
-		case Data::LoadDirection::Before:
-		case Data::LoadDirection::Around: return messageId;
-		case Data::LoadDirection::After: return messageId + 1;
-		}
-		Unexpected("Direction in PrepareSearchRequest");
-	}();
-	const auto addOffset = [&] {
-		switch (direction) {
-		case Data::LoadDirection::Before: return 0;
-		case Data::LoadDirection::Around: return -limit / 2;
-		case Data::LoadDirection::After: return -limit;
-		}
-		Unexpected("Direction in PrepareSearchRequest");
-	}();
 	const auto hash = uint64(0);
 	const auto offsetDate = int32(0);
 
-	const auto mtpOffsetId = int(std::clamp(
-		offsetId.bare,
-		int64(0),
-		int64(0x3FFFFFFF)));
 	return MTPmessages_GetHistory(
 		peer->input(),
-		MTP_int(mtpOffsetId),
+		MTP_int(window.offsetId),
 		MTP_int(offsetDate),
-		MTP_int(addOffset),
-		MTP_int(limit),
+		MTP_int(window.addOffset),
+		MTP_int(window.limit),
 		MTP_int(maxId),
 		MTP_int(minId),
 		MTP_long(hash));
@@ -343,6 +360,31 @@ HistoryResult ParseHistoryResult(
 		messageId,
 		direction,
 		data);
+}
+
+std::optional<MsgRange> HistoryRequestCoverage(
+		MsgId messageId,
+		Data::LoadDirection direction,
+		const std::vector<MsgId> &answered) {
+	const auto window = PrepareHistoryWindow(messageId, direction);
+	const auto pivot = MsgId(window.offsetId);
+	const auto newerHalf = -window.addOffset;
+	const auto olderHalf = window.limit + window.addOffset;
+	if (pivot <= 0 || newerHalf <= 0 || olderHalf <= 0) {
+		return std::nullopt;
+	}
+	auto newer = std::vector<MsgId>();
+	auto older = std::vector<MsgId>();
+	for (const auto id : answered) {
+		((id >= pivot) ? newer : older).push_back(id);
+	}
+	const auto till = (int(newer.size()) < newerHalf)
+		? ServerMaxMsgId
+		: ranges::max(newer);
+	const auto from = (int(older.size()) < olderHalf)
+		? MsgId(0)
+		: ranges::min(older);
+	return MsgRange{ from, till };
 }
 
 SearchController::CacheEntry::CacheEntry(
