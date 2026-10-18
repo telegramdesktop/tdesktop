@@ -687,6 +687,14 @@ void Instance::saveState(const ChatState &state) {
 		SerializeState(state));
 }
 
+void Instance::logHistoryBatch(
+		SecretChatId id,
+		const std::vector<Storage::details::SecretChatLogOp> &ops) {
+	if (!ops.empty()) {
+		_session->local().writeSecretChatHistoryBatch(id, ops);
+	}
+}
+
 void Instance::logHistory(
 		SecretChatId id,
 		const Storage::details::SecretChatLogOp &op) {

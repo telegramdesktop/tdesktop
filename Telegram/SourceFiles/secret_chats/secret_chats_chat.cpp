@@ -583,7 +583,7 @@ void Chat::sendSticker(
 		.replyToRandomId = replyToRandomId,
 	});
 	logAppend(_history.back());
-	if (!_fullyMaterialized) {
+	if (arrivalWindowed()) {
 		materializeArrived(int(_history.size()) - 1);
 	} else {
 		const auto itemReplyTo = recordReplyTo(_history.back());
@@ -704,7 +704,7 @@ void Chat::addTtlChangeMessage(
 		.date = date,
 	});
 	logAppend(_history.back());
-	if (!_fullyMaterialized) {
+	if (arrivalWindowed()) {
 		materializeArrived(int(_history.size()) - 1);
 		return;
 	}
@@ -760,7 +760,7 @@ void Chat::addScreenshotMessage(int64 msgId, TimeId date) {
 		.date = date,
 	});
 	logAppend(_history.back());
-	if (!_fullyMaterialized) {
+	if (arrivalWindowed()) {
 		materializeArrived(int(_history.size()) - 1);
 		return;
 	}
@@ -1541,7 +1541,7 @@ void Chat::addTextMessage(
 		.viaBotName = viaBotName,
 	});
 	logAppend(_history.back());
-	if (!_fullyMaterialized) {
+	if (arrivalWindowed()) {
 		materializeArrived(int(_history.size()) - 1);
 		return;
 	}
@@ -2095,6 +2095,7 @@ void Chat::applyContentRead(const QVector<MTPlong> &randomIds) {
 
 void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
 	auto remaining = 0;
+	auto updates = std::vector<Storage::details::SecretChatLogOp>();
 	const auto now = base::unixtime::now();
 	for (auto &record : _history) {
 		if (!record.unread) {
@@ -2109,11 +2110,18 @@ void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
 					record,
 					now + record.ttl);
 			}
-			logUpdate(record);
+			updates.push_back({
+				.type = Storage::details::SecretChatLogOp::
+					Type::Update,
+				.key = record.msgId,
+				.payload = SerializeRecord(record),
+			});
 		} else {
 			++remaining;
 		}
 	}
+	// A single log write with one sync instead of one write per record.
+	_owner->logHistoryBatch(_state.id(), updates);
 	if (const auto history = session().data().historyLoaded(_peer)) {
 		for (const auto &block : history->blocks) {
 			for (const auto &view : block->messages) {

@@ -330,6 +330,7 @@ private:
 	[[nodiscard]] const HistoryRecord *newestInboundRecord() const;
 	void materializeRecord(const HistoryRecord &record);
 	void materializeStartupItems();
+	[[nodiscard]] bool arrivalWindowed() const;
 	void materializeFullHistory();
 	void ensurePreviewMaterialized();
 	void dematerializeHistory();
@@ -382,6 +383,7 @@ private:
 	bool _dematerializing = false;
 	int _windowLo = -1;
 	int _windowHi = -1;
+	bool _materializing = false;
 	base::Timer _ttlTimer;
 
 	base::flat_map<int64, PendingUpload> _pendingUploads;

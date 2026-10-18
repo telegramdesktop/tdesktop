@@ -131,6 +131,9 @@ public:
 	void abortOnLostUpdates();
 
 	void saveState(const ChatState &state);
+	void logHistoryBatch(
+		SecretChatId id,
+		const std::vector<Storage::details::SecretChatLogOp> &ops);
 	void logHistory(
 		SecretChatId id,
 		const Storage::details::SecretChatLogOp &op);

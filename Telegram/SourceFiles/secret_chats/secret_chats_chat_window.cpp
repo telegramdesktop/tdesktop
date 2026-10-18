@@ -19,11 +19,15 @@ namespace SecretChats {
 
 void Chat::materializeStartupItems() {
 	if (_history.empty()) {
-		_fullyMaterialized = true;
 		return;
 	}
 	ensurePreviewMaterialized();
 	applyHistoryCounts();
+}
+
+bool Chat::arrivalWindowed() const {
+	return !_fullyMaterialized
+		|| int(_history.size()) > kFullMaterializeLimit;
 }
 
 void Chat::materializeFullHistory() {
@@ -151,8 +155,16 @@ void Chat::trimMaterializedSuffix() {
 }
 
 void Chat::materializeAround(MsgId around, int before, int after) {
+	if (_materializing) {
+		return;
+	}
+	_materializing = true;
+	const auto guard = gsl::finally([&] { _materializing = false; });
 	const auto total = int(_history.size());
-	if (total <= kFullMaterializeLimit || _fullyMaterialized) {
+	if (total > kFullMaterializeLimit) {
+		_fullyMaterialized = false;
+	}
+	if (total <= kFullMaterializeLimit) {
 		ensureFullyMaterialized();
 		return;
 	}

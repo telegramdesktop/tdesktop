@@ -270,6 +270,9 @@ public:
 		SecretChatId id,
 		const QByteArray &serialized);
 	[[nodiscard]] QByteArray readSecretChatState(SecretChatId id) const;
+	void writeSecretChatHistoryBatch(
+		SecretChatId id,
+		const std::vector<Storage::details::SecretChatLogOp> &ops);
 	void writeSecretChatHistory(
 		SecretChatId id,
 		const details::SecretChatLogOp &op);

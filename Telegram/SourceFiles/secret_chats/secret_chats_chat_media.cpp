@@ -65,7 +65,7 @@ FullMsgId Chat::sendFile(
 		.replyToRandomId = replyToRandomId,
 	});
 	logAppend(_history.back());
-	if (!_fullyMaterialized) {
+	if (arrivalWindowed()) {
 		materializeArrived(int(_history.size()) - 1);
 	} else {
 		const auto shownCaption = TextWithEntities{
@@ -333,7 +333,7 @@ void Chat::addMediaMessage(
 		.viaBotName = viaBotName,
 	});
 	logAppend(_history.back());
-	if (!_fullyMaterialized) {
+	if (arrivalWindowed()) {
 		materializeArrived(int(_history.size()) - 1);
 		return;
 	}
