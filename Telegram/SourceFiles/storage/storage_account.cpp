@@ -3530,7 +3530,8 @@ not_null<details::SecretChatLog*> Account::secretChatLog(
 		}
 		log = std::make_unique<details::SecretChatLog>(
 			_basePath + ToFilePart(keys.historyLog),
-			EncryptionKey(bytes::make_vector(_localKey->data())));
+			EncryptionKey(bytes::make_vector(_localKey->data())),
+			"history:" + QByteArray::number(id.bare));
 	}
 	return log.get();
 }
@@ -3548,7 +3549,8 @@ not_null<details::SecretChatLog*> Account::secretChatOutboxLog(
 		}
 		log = std::make_unique<details::SecretChatLog>(
 			_basePath + ToFilePart(keys.outboxLog),
-			EncryptionKey(bytes::make_vector(_localKey->data())));
+			EncryptionKey(bytes::make_vector(_localKey->data())),
+			"outbox:" + QByteArray::number(id.bare));
 	}
 	return log.get();
 }

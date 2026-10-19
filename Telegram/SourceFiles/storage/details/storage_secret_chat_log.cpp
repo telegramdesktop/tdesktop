@@ -46,6 +46,7 @@ struct FrameHeader {
 
 static_assert(sizeof(FrameHeader) == kHeaderSize);
 
+
 [[nodiscard]] QString CompactPath(const QString &path) {
 	return path + 'c';
 }
@@ -80,8 +81,9 @@ static_assert(sizeof(FrameHeader) == kHeaderSize);
 
 // HKDF-Expand (RFC 5869) with the account key as PRK and a label per role.
 [[nodiscard]] QByteArray DeriveKey(
-		const EncryptionKey &key, const char *label) {
-	const auto info = QByteArray(label);
+		const EncryptionKey &key,
+		const QByteArray &label) {
+	const auto info = label;
 	auto result = QByteArray();
 	result.reserve(kMacSize * 2);
 	auto block = QByteArray();
@@ -172,11 +174,18 @@ int64 SecretChatLog::ReplayResult::liveCount() const {
 	return result;
 }
 
-SecretChatLog::SecretChatLog(const QString &path, EncryptionKey key)
+SecretChatLog::SecretChatLog(
+	const QString &path,
+	EncryptionKey key,
+	const QByteArray &role)
 : _path(path)
 , _key(std::move(key))
-, _macKey(DeriveKey(_key, "tprivate secret chat log frame mac v2"))
-, _anchorKey(DeriveKey(_key, "tprivate secret chat log anchor v2")) {
+, _macKey(DeriveKey(
+	_key,
+	"tprivate secret chat log frame mac v2 " + role))
+, _anchorKey(DeriveKey(
+	_key,
+	"tprivate secret chat log anchor v2 " + role)) {
 }
 
 SecretChatLog::~SecretChatLog() {
@@ -206,14 +215,10 @@ void SecretChatLog::write(const std::vector<SecretChatLogOp> &ops) {
 		return;
 	}
 	if (_tornTail) {
-		rewriteTornTail();
-		if (_tornTail) {
-			LOG(
-				("SecretChats Error: could not rebuild torn "
-					"tail of '%1', "
-				"dropping the batch.").arg(_path));
-			return;
-		}
+		LOG(("SecretChats Error: could not rebuild torn tail of "
+			"'%1', "
+			"dropping the batch.").arg(_path));
+		return;
 	}
 	auto cleared = false;
 	for (const auto &op : ops) {
@@ -299,6 +304,19 @@ auto SecretChatLog::openAndReplay() -> std::optional<ReplayResult> {
 		}
 		replayed = ReplayResult{ .frames = _chain.seq };
 	}
+	if (!_hadFloor
+		&& !_freshGeneration
+		&& (_chain.seq > 1)) {
+		LOG(("SecretChats Error: history log '%1' lost its anchor, "
+			"quarantining.").arg(_path));
+		if (!quarantineCurrent()) {
+			_file.close();
+			_opened = false;
+			_detached = true;
+			return std::nullopt;
+		}
+		replayed = ReplayResult{ .frames = _chain.seq };
+	}
 	_frameCount = replayed->frames;
 	_liveCount = replayed->liveCount();
 	_opened = true;
@@ -338,7 +356,12 @@ bool SecretChatLog::openFile() {
 	}
 	LOG(("SecretChats Error: could not open history log '%1', recreating."
 		).arg(_path));
-	QFile::remove(_path);
+	if (existed) {
+		QFile::remove(CorruptPath(_path));
+		QFile::rename(_path, CorruptPath(_path));
+	} else {
+		QFile::remove(_path);
+	}
 	_freshGeneration = true;
 	return _file.open(_path, File::Mode::ReadAppend, _key)
 		== File::Result::Success;
@@ -377,14 +400,7 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 			"quarantining.").arg(_path));
 		outcome = Outcome::Tamper;
 	};
-	const auto failForeign
-		= [&] {
-		LOG(
-			("SecretChats Error: history log '%1' is not a "
-				"sealed log, "
-			"discarding.").arg(_path));
-		outcome = Outcome::Foreign;
-	};
+
 	while (_file.offset() < size) {
 		const auto frameStart = _file.offset();
 		auto header = FrameHeader();
@@ -397,11 +413,9 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 			break;
 		}
 		using Type = SecretChatLogOp::Type;
-		if (!chain) {
-			if (header.op != qint32(Type::Format)) {
-				failForeign();
-				break;
-			}
+		if (!chain && (header.op != qint32(Type::Format))) {
+			failTamper();
+			break;
 		}
 		const auto type = static_cast<Type>(header.op);
 		const auto known = (header.op >= qint32(Type::Append))
@@ -472,7 +486,7 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 		if (first) {
 			auto version = qint32();
 			if (header.size != sizeof(version) + kChainSaltSize) {
-				failForeign();
+				failTamper();
 				break;
 			}
 			memcpy(
@@ -480,7 +494,7 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 				payload.constData(),
 				sizeof(version));
 			if (version != kLogFormatVersion) {
-				failForeign();
+				failTamper();
 				break;
 			}
 			chain = SecretChatLogChain{
@@ -539,14 +553,10 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 		}
 	}
 	if (!chain) {
-		outcome = Outcome::Foreign;
+		outcome = Outcome::Tamper;
 	}
 	if (outcome != Outcome::Ok) {
-		if (outcome == Outcome::Tamper) {
-			if (!quarantineCurrent()) {
-				return std::nullopt;
-			}
-		} else if (!restartFresh()) {
+		if (!quarantineCurrent()) {
 			return std::nullopt;
 		}
 		result = ReplayResult{ .frames = _chain.seq };
@@ -585,6 +595,9 @@ bool SecretChatLog::restartFresh() {
 }
 
 bool SecretChatLog::quarantineCurrent() {
+	// Windows can't rename an open file: release it first.
+	_file.close();
+	_opened = false;
 	QFile::remove(CorruptPath(_path));
 	if (QFile::exists(
 		_path)
@@ -628,9 +641,15 @@ bool SecretChatLog::WriteFrame(
 		File &file,
 		const SecretChatLogOp &op,
 		SecretChatLogChain &chain) {
-	if (op.payload.size() > kMaxPayloadSize) {
-		LOG(("SecretChats Error: oversized history log frame (%1)."
-			).arg(op.payload.size()));
+	const auto emptyOp = (op.type == SecretChatLogOp::Type::Remove)
+		|| (op.type == SecretChatLogOp::Type::Clear);
+	if (op.payload.size() > kMaxPayloadSize
+		|| (op.payload.isEmpty() != emptyOp)) {
+		LOG(("SecretChats Error: bad history log frame (size %1, op "
+			"%2)."
+			).arg(
+				op.payload.size()
+			).arg(int(op.type)));
 		return false;
 	}
 	const auto header = FrameHeader{
@@ -702,6 +721,7 @@ bool SecretChatLog::compactRequired() const {
 void SecretChatLog::compact(ReplayResult &&replayed) {
 	const auto ready = CompactPath(_path);
 	auto fresh = File();
+	QFile::remove(ready);
 	if (fresh.open(
 		ready,
 		File::Mode::Write,
@@ -758,14 +778,6 @@ void SecretChatLog::compact(ReplayResult &&replayed) {
 void SecretChatLog::compactFromDisk() {
 	auto replayed = openAndReplay();
 	if (!replayed || replayed->frames == replayed->liveCount()) {
-		return;
-	}
-	compact(std::move(*replayed));
-}
-
-void SecretChatLog::rewriteTornTail() {
-	auto replayed = openAndReplay();
-	if (!replayed) {
 		return;
 	}
 	compact(std::move(*replayed));

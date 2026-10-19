@@ -37,7 +37,10 @@ struct SecretChatLogChain {
 
 class SecretChatLog final {
 public:
-	SecretChatLog(const QString &path, EncryptionKey key);
+	SecretChatLog(
+		const QString &path,
+		EncryptionKey key,
+		const QByteArray &role = {});
 	~SecretChatLog();
 
 	[[nodiscard]] std::vector<QByteArray> readAll();
@@ -55,7 +58,6 @@ private:
 	enum class Outcome {
 		Ok,
 		Tamper,
-		Foreign,
 	};
 
 	[[nodiscard]] bool ensureOpened();
@@ -74,7 +76,6 @@ private:
 	[[nodiscard]] bool compactRequired() const;
 	void compact(ReplayResult &&replayed);
 	void compactFromDisk();
-	void rewriteTornTail();
 	void readFloor();
 	void resetAnchor();
 	[[nodiscard]] bool storeAnchor();
