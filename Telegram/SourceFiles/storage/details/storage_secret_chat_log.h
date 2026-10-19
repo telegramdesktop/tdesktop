@@ -17,11 +17,22 @@ struct SecretChatLogOp {
 		Update = 2,
 		Remove = 3,
 		Clear = 4,
+		Format = 5,
 	};
 
 	Type type = Type::Append;
 	qint64 key = 0;
 	QByteArray payload;
+};
+
+struct SecretChatLogAnchor {
+	int64 seq = 0;
+	QByteArray mac;
+};
+
+struct SecretChatLogChain {
+	QByteArray prev;
+	int64 seq = 0;
 };
 
 class SecretChatLog final {
@@ -41,26 +52,48 @@ private:
 		[[nodiscard]] int64 liveCount() const;
 	};
 
+	enum class Outcome {
+		Ok,
+		Tamper,
+		Foreign,
+	};
+
 	[[nodiscard]] bool ensureOpened();
 	std::optional<ReplayResult> openAndReplay();
 	[[nodiscard]] bool openFile();
 	[[nodiscard]] std::optional<ReplayResult> replay();
-	[[nodiscard]] static bool WriteFrame(
-		File &file, const SecretChatLogOp &op);
+	[[nodiscard]] bool restartFresh();
+	[[nodiscard]] bool quarantineCurrent();
+	[[nodiscard]] bool writeFormatFrame(
+		File &file, SecretChatLogChain &chain);
+	[[nodiscard]] bool WriteFrame(
+		File &file,
+		const SecretChatLogOp &op,
+		SecretChatLogChain &chain);
 	void applyToCounters(const SecretChatLogOp &op);
 	[[nodiscard]] bool compactRequired() const;
 	void compact(ReplayResult &&replayed);
 	void compactFromDisk();
 	void rewriteTornTail();
+	void readFloor();
+	void resetAnchor();
+	[[nodiscard]] bool storeAnchor();
 
 	const QString _path;
 	const EncryptionKey _key;
+	QByteArray _macKey;
+	QByteArray _anchorKey;
 	File _file;
+	SecretChatLogChain _chain;
+	SecretChatLogAnchor _floor;
+	bool _hadFloor = false;
+	bool _freshGeneration = false;
 	int64 _frameCount = 0;
 	int64 _liveCount = 0;
 	bool _opened = false;
 	bool _detached = false;
 	bool _tornTail = false;
+	bool _compacting = false;
 
 };
 
