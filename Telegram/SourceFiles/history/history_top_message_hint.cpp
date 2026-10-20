@@ -189,7 +189,7 @@ bool HistoryTopMessageHint::eligible() const {
 bool HistoryTopMessageHint::unavailable(MsgId id) const {
 	const auto channel = _history->peer->asChannel();
 	return (channel && (id <= channel->availableMinId()))
-		|| _history->isUnknownMessageDeleted(id);
+		|| _history->isMessageDeleted(id);
 }
 
 bool HistoryTopMessageHint::hasRegularMessageAfter(MsgId id) const {

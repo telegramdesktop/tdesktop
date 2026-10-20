@@ -517,6 +517,10 @@ void Histories::dialogEntryApplied(not_null<History*> history) {
 	}
 }
 
+bool Histories::dialogEntryQueued(not_null<History*> history) const {
+	return _dialogRequestsPending.contains(history);
+}
+
 void Histories::applyPeerDialogs(const MTPmessages_PeerDialogs &dialogs) {
 	Expects(dialogs.type() == mtpc_messages_peerDialogs);
 
@@ -1021,6 +1025,7 @@ void Histories::deleteMessages(const MessageIdsList &ids, bool revoke) {
 			}
 			remove.push_back(item);
 			if (item->isRegular()) {
+				history->rememberDeletedMessage(itemId.msg);
 				idsByPeer[history].push_back(MTP_int(itemId.msg));
 			}
 		}

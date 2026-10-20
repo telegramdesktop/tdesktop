@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/sender.h"
 
 class ApiWrap;
+class History;
 
 namespace Main {
 class Session;
@@ -28,6 +29,10 @@ struct NewsFeedPage {
 	MessageIdsList ids;
 	bool advanced = false;
 };
+
+[[nodiscard]] bool NewsFeedBefore(
+	const Data::MessagePosition &a,
+	const Data::MessagePosition &b);
 
 class NewsFeed final {
 public:
@@ -59,25 +64,47 @@ class NewsReadMark final {
 public:
 	explicit NewsReadMark(not_null<ApiWrap*> api);
 
+	[[nodiscard]] Data::MessagePosition issuedTill() const;
 	[[nodiscard]] Data::MessagePosition readTill() const;
 	[[nodiscard]] rpl::producer<Data::MessagePosition> readTillChanges() const;
+	[[nodiscard]] rpl::producer<HistoryItemsList> existingPostsLoaded() const;
 
 	void applyServerMark(const MTPFeedPosition &position);
 	void apply(const MTPDupdateReadFeed &data);
 	void read(
 		Data::MessagePosition till,
 		const base::flat_set<PeerId> &channels);
+	void dropPending();
+	void revokePending();
+	void notifyExistingPostsLoaded(HistoryItemsList items);
 
 private:
 	struct Read {
 		Data::MessagePosition till;
 		base::flat_set<PeerId> channels;
 	};
+	struct Unread {
+		MsgId inboxTill = 0;
+		std::optional<int> count;
+		bool mark = false;
+
+		friend inline bool operator==(const Unread&, const Unread&) = default;
+	};
+	using SentUnread = base::flat_map<PeerId, Unread>;
+
+	[[nodiscard]] static Unread CurrentUnread(not_null<History*> history);
 
 	void applyMark(Data::MessagePosition mark);
 	void send();
 	void sendDone(const MTPUpdates &result);
+	void requestConfirmation(Data::MessagePosition till);
+	void finishSent(Data::MessagePosition till);
 	void sendFail();
+	void requestRefresh(const base::flat_set<PeerId> &channels);
+	void refreshDone(
+		const SentUnread &sent,
+		const MTPmessages_PeerDialogs &result);
+	void finishRefresh();
 
 	const not_null<Main::Session*> _session;
 	MTP::Sender _api;
@@ -85,9 +112,11 @@ private:
 	Read _pending;
 	Read _sent;
 	mtpRequestId _requestId = 0;
+	int _refreshesLeft = 0;
 	base::Timer _retryTimer;
 	crl::time _retryDelay = 0;
 	rpl::event_stream<Data::MessagePosition> _readTillChanges;
+	rpl::event_stream<HistoryItemsList> _existingPostsLoaded;
 
 };
 

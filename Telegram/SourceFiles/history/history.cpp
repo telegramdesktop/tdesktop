@@ -677,9 +677,9 @@ not_null<HistoryItem*> History::addNewMessage(
 		MessageFlags localFlags,
 		NewMessageType type) {
 	const auto newMessage = (type == NewMessageType::Unread);
-	if (newMessage && isUnknownMessageDeleted(id)) {
+	if (newMessage && isMessageDeleted(id)) {
 		const auto &updates = session().updates();
-		LOG(("Unknown deleted message re-added. "
+		LOG(("Deleted message re-added. "
 			"Peer ID: %1, Message ID: %2, Source: %3.")
 			.arg(peer->id.value & PeerId::kChatTypeMask)
 			.arg(id.bare)
@@ -3511,7 +3511,7 @@ void History::unknownMessageDeleted(MsgId messageId) {
 	LOG(("History::unknownMessageDeleted. Peer ID: %1, Message ID: %2.")
 		.arg(peer->id.value & PeerId::kChatTypeMask)
 		.arg(messageId.bare));
-	_unknownDeletedMessages[messageId] = base::unixtime::now();
+	rememberDeletedMessage(messageId);
 	if (const auto hint = _topMessageHint.get()) {
 		hint->unknownMessageDeleted(messageId);
 	}
@@ -3520,8 +3520,12 @@ void History::unknownMessageDeleted(MsgId messageId) {
 	}
 }
 
-bool History::isUnknownMessageDeleted(MsgId messageId) const {
-	return _unknownDeletedMessages.contains(messageId);
+void History::rememberDeletedMessage(MsgId messageId) {
+	_deletedMessages[messageId] = base::unixtime::now();
+}
+
+bool History::isMessageDeleted(MsgId messageId) const {
+	return _deletedMessages.contains(messageId);
 }
 
 bool History::isServerSideUnread(not_null<const HistoryItem*> item) const {

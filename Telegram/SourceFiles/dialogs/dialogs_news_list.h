@@ -78,14 +78,18 @@ private:
 	void subscribeToUpdates();
 	void applyPage(const Api::NewsFeedPage &page);
 	Ui::NewsRow *addItem(not_null<HistoryItem*> item);
-	bool addGroupMembers(not_null<Ui::NewsRow*> row);
+	bool addGroupMembers(
+		not_null<Ui::NewsRow*> row,
+		const HistoryItem *removed = nullptr);
 	void addMember(
 		not_null<Ui::NewsRow*> row,
 		not_null<HistoryItem*> item);
 	[[nodiscard]] not_null<Ui::NewsRow*> createRow(
 		not_null<HistoryItem*> item);
 
+	[[nodiscard]] bool admitLiveItem(not_null<HistoryItem*> item);
 	void addLiveItem(not_null<HistoryItem*> item);
+	void addLiveItems(const HistoryItemsList &items);
 	void refreshItemId(not_null<HistoryItem*> item);
 	void removeItem(not_null<const HistoryItem*> item);
 	void scheduleRefresh(not_null<const HistoryItem*> item);
@@ -109,6 +113,7 @@ private:
 	[[nodiscard]] bool markingRead() const;
 	void markSeen();
 	void readSeen();
+	void dropPendingRead();
 	void scheduleTimeUpdate(TimeId now);
 	[[nodiscard]] int viewportHeight() const;
 

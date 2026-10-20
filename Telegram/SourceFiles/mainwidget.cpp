@@ -1918,6 +1918,10 @@ void MainWidget::closeFirstSection(anim::type animated) {
 	}
 }
 
+Window::SectionWidget *MainWidget::firstSection() const {
+	return _firstSection.data();
+}
+
 PeerData *MainWidget::peer() const {
 	return _history->peer();
 }

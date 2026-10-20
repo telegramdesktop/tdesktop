@@ -222,6 +222,7 @@ public:
 		std::shared_ptr<Window::SectionMemento> memento,
 		anim::type animated);
 	void closeFirstSection(anim::type animated);
+	[[nodiscard]] Window::SectionWidget *firstSection() const;
 
 	bool notify_switchInlineBotButtonReceived(const QString &query, UserData *samePeerBot, MsgId samePeerReplyTo);
 

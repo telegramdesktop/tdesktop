@@ -78,6 +78,7 @@ public:
 		not_null<History*> history,
 		Fn<void()> callback = nullptr);
 	void dialogEntryApplied(not_null<History*> history);
+	[[nodiscard]] bool dialogEntryQueued(not_null<History*> history) const;
 	void changeDialogUnreadMark(not_null<History*> history, bool unread);
 	void changeSublistUnreadMark(
 		not_null<Data::SavedSublist*> sublist,

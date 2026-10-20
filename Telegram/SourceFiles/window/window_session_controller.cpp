@@ -2388,6 +2388,20 @@ void SessionController::openNews() {
 	if (!_hasDialogs) {
 		return;
 	}
+	auto shown = (Controller*)nullptr;
+	Core::App().enumerateWindows([&](not_null<Controller*> window) {
+		const auto main = window->widget()->sessionContent();
+		if (window != _window
+			&& main
+			&& &main->session() == &session()
+			&& dynamic_cast<Dialogs::NewsSection*>(main->firstSection())) {
+			shown = window;
+		}
+	});
+	if (shown) {
+		shown->activate();
+		return;
+	}
 	content()->showFirstSection(
 		std::make_shared<Dialogs::NewsMemento>(),
 		anim::type::normal);

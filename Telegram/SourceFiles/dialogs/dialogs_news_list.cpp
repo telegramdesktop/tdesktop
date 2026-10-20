@@ -79,7 +79,9 @@ NewsList::NewsList(
 	}, lifetime());
 }
 
-NewsList::~NewsList() = default;
+NewsList::~NewsList() {
+	dropPendingRead();
+}
 
 void NewsList::start() {
 	if (_feed) {
@@ -107,10 +109,12 @@ void NewsList::checkActivation() {
 	// Slide animations show the list only to grab its snapshot.
 	crl::on_main(this, [=] {
 		_readCheckQueued = false;
-		if (_feed && !_mutating && !_anchor.row) {
+		if (!_feed || _mutating) {
+			return;
+		} else if (!_anchor.row) {
 			markSeen();
-			readSeen();
 		}
+		readSeen();
 	});
 }
 
@@ -185,9 +189,15 @@ void NewsList::subscribeToUpdates() {
 	}, _dataLifetime);
 
 	if (_type == Api::NewsFeedType::Added) {
-		session->api().newsReadMark().readTillChanges(
+		auto &mark = session->api().newsReadMark();
+		mark.readTillChanges(
 		) | rpl::on_next([=] {
 			checkActivation();
+		}, _dataLifetime);
+
+		mark.existingPostsLoaded(
+		) | rpl::on_next([=](const HistoryItemsList &items) {
+			addLiveItems(items);
 		}, _dataLifetime);
 	}
 }
@@ -202,7 +212,8 @@ void NewsList::applyPage(const Api::NewsFeedPage &page) {
 		for (const auto &id : page.ids) {
 			if (const auto item = owner->message(id)) {
 				const auto position = item->position();
-				if (!_rawOldest || position < _rawOldest) {
+				if (!_rawOldest
+					|| Api::NewsFeedBefore(position, _rawOldest)) {
 					_rawOldest = position;
 				}
 				addItem(item);
@@ -239,7 +250,9 @@ Ui::NewsRow *NewsList::addItem(not_null<HistoryItem*> item) {
 	return row.get();
 }
 
-bool NewsList::addGroupMembers(not_null<Ui::NewsRow*> row) {
+bool NewsList::addGroupMembers(
+		not_null<Ui::NewsRow*> row,
+		const HistoryItem *removed) {
 	if (!row->groupId()) {
 		return false;
 	}
@@ -250,7 +263,9 @@ bool NewsList::addGroupMembers(not_null<Ui::NewsRow*> row) {
 	}
 	auto added = false;
 	for (const auto &member : group->items) {
-		if (!_byItem.contains(member) && IsNewsPost(member)) {
+		if (member != removed
+			&& !_byItem.contains(member)
+			&& IsNewsPost(member)) {
 			addMember(row, member);
 			added = true;
 		}
@@ -275,26 +290,44 @@ not_null<Ui::NewsRow*> NewsList::createRow(not_null<HistoryItem*> item) {
 	return result;
 }
 
-void NewsList::addLiveItem(not_null<HistoryItem*> item) {
+bool NewsList::admitLiveItem(not_null<HistoryItem*> item) {
 	if (_type == Api::NewsFeedType::ForYou
 		|| _byItem.contains(item)
 		|| !IsLivePost(item)) {
-		return;
+		return false;
 	} else if (!_rawOldest && !_feed->full()) {
 		if (!ranges::contains(_pendingLive, item)) {
 			_pendingLive.push_back(item);
 		}
-		return;
+		return false;
 	}
 	const auto groupId = item->groupId();
-	if (!_feed->full()
-		&& item->position() < _rawOldest
-		&& !(groupId && _byGroup.contains(groupId))) {
+	return _feed->full()
+		|| !Api::NewsFeedBefore(item->position(), _rawOldest)
+		|| (groupId && _byGroup.contains(groupId));
+}
+
+void NewsList::addLiveItem(not_null<HistoryItem*> item) {
+	if (!admitLiveItem(item)) {
 		return;
 	}
 	mutate([&] {
 		if (const auto row = addItem(item)) {
 			placeRow(row);
+		}
+	});
+}
+
+void NewsList::addLiveItems(const HistoryItemsList &items) {
+	const auto admits = [&](not_null<HistoryItem*> item) {
+		return admitLiveItem(item);
+	};
+	if (!ranges::any_of(items, admits)) {
+		return;
+	}
+	mutate([&] {
+		for (const auto &item : items) {
+			addLiveItem(item);
 		}
 	});
 }
@@ -324,6 +357,7 @@ void NewsList::removeItem(not_null<const HistoryItem*> item) {
 	_byItem.erase(i);
 	_seenItems.remove(item->fullId());
 	mutate([&] {
+		addGroupMembers(row, item);
 		row->removeItem(item);
 		if (row->empty()) {
 			removeRow(row);
@@ -346,6 +380,12 @@ void NewsList::scheduleRefresh(not_null<const HistoryItem*> item) {
 	// A paint can come before applyRefresh(), so drop restricted content now.
 	row->revokeRestricted();
 	_dirtyRows.emplace(row);
+	if (row->groupId() && _type == Api::NewsFeedType::Added) {
+		// WHY: an album row may miss a member until applyRefresh(), so revoke
+		// the queued read now and let readSeen() wait; keep the retry backoff,
+		// as views and reactions refresh albums often.
+		_controller->session().api().newsReadMark().revokePending();
+	}
 }
 
 void NewsList::applyRefresh() {
@@ -427,6 +467,7 @@ void NewsList::removeRow(not_null<Ui::NewsRow*> row) {
 }
 
 void NewsList::clearData() {
+	dropPendingRead();
 	_dataLifetime.destroy();
 	_feed = nullptr;
 	_timeTimer.cancel();
@@ -463,6 +504,10 @@ void NewsList::mutate(Fn<void()> mutation) {
 	update();
 	restoreAnchor();
 	_mutating = false;
+	if (_feed && _type == Api::NewsFeedType::Added) {
+		// Recheck queued reads before a finishing request can send them.
+		readSeen();
+	}
 	visibleAreaUpdated();
 }
 
@@ -628,10 +673,17 @@ void NewsList::markSeen() {
 }
 
 void NewsList::readSeen() {
+	for (const auto &row : _dirtyRows) {
+		if (row->groupId()) {
+			return;
+		}
+	}
 	auto &mark = _controller->session().api().newsReadMark();
-	const auto till = mark.readTill();
-	const auto covered = _feed->full() || (_rawOldest && _rawOldest <= till);
+	const auto till = mark.issuedTill();
+	const auto covered = _feed->full()
+		|| (_rawOldest && !Api::NewsFeedBefore(till, _rawOldest));
 	if (!_receivedPage || !covered) {
+		mark.dropPending();
 		return;
 	}
 	auto barrier = Data::MessagePosition();
@@ -639,9 +691,9 @@ void NewsList::readSeen() {
 		for (const auto &row : _rows) {
 			for (const auto &item : row->items()) {
 				const auto position = item->position();
-				if (position > till
+				if (Api::NewsFeedBefore(till, position)
 					&& IsReadPosition(position)
-					&& (!barrier || position < barrier)) {
+					&& (!barrier || Api::NewsFeedBefore(position, barrier))) {
 					callback(position);
 				}
 			}
@@ -655,11 +707,17 @@ void NewsList::readSeen() {
 	auto target = Data::MessagePosition();
 	auto channels = base::flat_set<PeerId>();
 	enumerate([&](const Data::MessagePosition &position) {
-		target = std::max(target, position);
+		if (Api::NewsFeedBefore(target, position)) {
+			target = position;
+		}
 		channels.emplace(position.fullId.peer);
 	});
-	if (target) {
-		mark.read(target, channels);
+	mark.read(target, channels);
+}
+
+void NewsList::dropPendingRead() {
+	if (_feed && _type == Api::NewsFeedType::Added) {
+		_controller->session().api().newsReadMark().dropPending();
 	}
 }
 

@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_news_feed.h"
 
 #include "apiwrap.h"
+#include "data/data_channel.h"
 #include "data/data_histories.h"
 #include "data/data_session.h"
 #include "history/history.h"
@@ -21,6 +22,7 @@ constexpr auto kAddedFeedFilterId = 0;
 constexpr auto kPerPage = 30;
 constexpr auto kReadRetryDelay = crl::time(5000);
 constexpr auto kReadRetryDelayMax = crl::time(600'000);
+constexpr auto kRefreshPeersPerRequest = 100;
 
 [[nodiscard]] Data::MessagePosition PositionFromMTP(
 		const MTPFeedPosition &position) {
@@ -62,35 +64,179 @@ constexpr auto kReadRetryDelayMax = crl::time(600'000);
 	return oldest;
 }
 
+[[nodiscard]] bool IsAddedReadFeed(const MTPUpdate &update) {
+	return (update.type() == mtpc_updateReadFeed)
+		&& (update.c_updateReadFeed().vfilter_id().v == kAddedFeedFilterId);
+}
+
+[[nodiscard]] bool CarriesAddedReadFeed(const MTPUpdates &updates) {
+	return updates.match([](const MTPDupdates &data) {
+		return ranges::any_of(data.vupdates().v, IsAddedReadFeed);
+	}, [](const MTPDupdatesCombined &data) {
+		return ranges::any_of(data.vupdates().v, IsAddedReadFeed);
+	}, [](const MTPDupdateShort &data) {
+		return IsAddedReadFeed(data.vupdate());
+	}, [](const auto &) {
+		return false;
+	});
+}
+
+[[nodiscard]] Data::MessagePosition ReadMarkFromFeed(
+		const MTPfeed_FeedMessages &result) {
+	return result.match([](const MTPDfeed_feedMessages &data) {
+		const auto read = data.vread_max_position();
+		return read ? PositionFromMTP(*read) : Data::MessagePosition();
+	}, [](const MTPDfeed_feedMessagesNotModified &) {
+		return Data::MessagePosition();
+	});
+}
+
+[[nodiscard]] bool KnownDeleted(
+		not_null<Data::Session*> owner,
+		PeerId peerId,
+		MsgId id) {
+	const auto channel = owner->channelLoaded(peerToChannel(peerId));
+	if (channel && id <= channel->availableMinId()) {
+		return true;
+	}
+	const auto history = owner->historyLoaded(peerId);
+	return history && history->isMessageDeleted(id);
+}
+
+[[nodiscard]] bool KnownDeleted(
+		not_null<Data::Session*> owner,
+		const MTPMessage &message) {
+	return KnownDeleted(
+		owner,
+		PeerFromMessage(message),
+		IdFromMessage(message));
+}
+
+[[nodiscard]] HistoryItemsList AddExistingPosts(
+		not_null<Main::Session*> session,
+		const MTPDfeed_feedMessages &data) {
+	const auto owner = &session->data();
+	owner->processUsers(data.vusers());
+	owner->processChats(data.vchats());
+
+	const auto &messages = data.vmessages().v;
+	auto result = HistoryItemsList();
+	result.reserve(messages.size());
+	for (const auto &message : messages) {
+		if (KnownDeleted(owner, message)) {
+			continue;
+		} else if (const auto item = owner->addNewMessage(
+				message,
+				MessageFlags(),
+				NewMessageType::Existing)) {
+			result.push_back(item);
+		}
+	}
+	return result;
+}
+
 [[nodiscard]] History *TrackedHistory(
 		not_null<Main::Session*> session,
 		PeerId peerId) {
 	const auto history = session->data().historyLoaded(peerId);
-	return (history && history->trackUnreadMessages()) ? history : nullptr;
+	if (!history || !history->trackUnreadMessages()) {
+		return nullptr;
+	}
+	const auto channel = history->peer->asChannel();
+	return (channel && channel->isCommunity()) ? nullptr : history;
 }
 
-void RefreshReadChannels(
-		not_null<Main::Session*> session,
-		const base::flat_set<PeerId> &channels) {
-	auto &histories = session->data().histories();
-	for (const auto peerId : channels) {
-		const auto history = TrackedHistory(session, peerId);
-		if (!history) {
-			continue;
+[[nodiscard]] HistoryItemsList AppliedMessages(
+		not_null<Data::Session*> owner,
+		const MTPVector<MTPMessage> &messages) {
+	auto result = HistoryItemsList();
+	result.reserve(messages.v.size());
+	for (const auto &message : messages.v) {
+		if (const auto item = owner->message(
+				PeerFromMessage(message),
+				IdFromMessage(message))) {
+			result.push_back(item);
 		}
-		histories.requestDialogEntry(history, [=] {
-			// WHY: a joined request may predate the read, so ask once more,
-			// queued, as dialogEntryApplied() drops requests in its own stack.
-			crl::on_main(session, [=] {
-				if (const auto again = TrackedHistory(session, peerId)) {
-					session->data().histories().requestDialogEntry(again);
-				}
-			});
-		});
 	}
+	return result;
+}
+
+[[nodiscard]] base::flat_map<PeerId, MsgId> AcceptedReadFrontiers(
+		not_null<Data::Session*> owner,
+		const MTPDmessages_peerDialogs &data) {
+	auto result = base::flat_map<PeerId, MsgId>();
+	for (const auto &dialog : data.vdialogs().v) {
+		dialog.match([&](const MTPDdialog &fields) {
+			const auto peerId = peerFromMTP(fields.vpeer());
+			const auto reported = MsgId(fields.vread_inbox_max_id().v);
+			const auto history = owner->historyLoaded(peerId);
+			if (!history || history->inboxReadTillId() <= reported) {
+				result.emplace(peerId, reported);
+			}
+		}, [](const auto &) {});
+	}
+	return result;
+}
+
+[[nodiscard]] base::flat_set<PeerId> StaleUnreadCounts(
+		not_null<Data::Session*> owner,
+		const base::flat_map<PeerId, MsgId> &accepted) {
+	auto result = base::flat_set<PeerId>();
+	for (const auto &[peerId, reported] : accepted) {
+		const auto history = owner->historyLoaded(peerId);
+		if (history && history->inboxReadTillId() > reported) {
+			result.emplace(peerId);
+		}
+	}
+	return result;
+}
+
+[[nodiscard]] bool OlderThanApplied(
+		not_null<History*> history,
+		const MTPDdialog &dialog) {
+	const auto channel = history->peer->asChannel();
+	const auto pts = dialog.vpts();
+	return channel
+		&& pts
+		&& channel->ptsInited()
+		&& (channel->pts() > pts->v);
+}
+
+[[nodiscard]] bool CarriesNewerUnread(
+		not_null<History*> history,
+		const MTPDdialog &dialog) {
+	const auto reported = MsgId(dialog.vread_inbox_max_id().v);
+	const auto local = history->inboxReadTillId();
+	return (reported > local)
+		|| ((reported == local)
+			&& (!history->unreadCountKnown()
+				|| (history->unreadCount() != dialog.vunread_count().v)
+				|| (history->unreadMark() != dialog.is_unread_mark())));
+}
+
+[[nodiscard]] Data::Folder *CurrentFolder(
+		not_null<History*> history,
+		const MTPDdialog &dialog) {
+	if (history->folderKnown()) {
+		return history->folder();
+	}
+	const auto id = dialog.vfolder_id().value_or_empty();
+	return id ? history->owner().folder(id).get() : nullptr;
 }
 
 } // namespace
+
+bool NewsFeedBefore(
+		const Data::MessagePosition &a,
+		const Data::MessagePosition &b) {
+	if (a.date != b.date) {
+		return (a.date < b.date);
+	} else if (a.fullId.peer != b.fullId.peer) {
+		// The server ranks the smaller peer as newer within one second.
+		return (a.fullId.peer.value > b.fullId.peer.value);
+	}
+	return (a.fullId.msg < b.fullId.msg);
+}
 
 NewsFeed::NewsFeed(not_null<Main::Session*> session, NewsFeedType type)
 : _session(session)
@@ -192,6 +338,7 @@ void NewsFeed::applyForYou(const MTPDfeed_forYouFeed &data) {
 
 	const auto &items = data.vitems().v;
 	auto page = NewsFeedPage();
+	auto loaded = HistoryItemsList();
 	page.ids.reserve(items.size());
 	for (const auto &feedItem : items) {
 		feedItem.match([&](const MTPDfeedItemMessage &fields) {
@@ -199,14 +346,19 @@ void NewsFeed::applyForYou(const MTPDfeed_forYouFeed &data) {
 			const auto id = FullMsgId(
 				PeerFromMessage(message),
 				IdFromMessage(message));
-			if (_delivered.contains(id)) {
+			if (_delivered.contains(id)
+				|| KnownDeleted(owner, id.peer, id.msg)) {
 				return;
 			}
 			const auto item = owner->addNewMessage(
 				message,
 				MessageFlags(),
 				NewMessageType::Existing);
-			if (item && _delivered.emplace(item->fullId()).second) {
+			if (!item) {
+				return;
+			}
+			loaded.push_back(item);
+			if (_delivered.emplace(item->fullId()).second) {
 				page.ids.push_back(item->fullId());
 			}
 		}, [](const auto &) {});
@@ -214,6 +366,8 @@ void NewsFeed::applyForYou(const MTPDfeed_forYouFeed &data) {
 	if (items.isEmpty()) {
 		_full = true;
 	}
+	_session->api().newsReadMark().notifyExistingPostsLoaded(
+		std::move(loaded));
 	page.advanced = !page.ids.empty();
 	_pages.fire(std::move(page));
 }
@@ -224,12 +378,27 @@ NewsReadMark::NewsReadMark(not_null<ApiWrap*> api)
 , _retryTimer([=] { send(); }) {
 }
 
+Data::MessagePosition NewsReadMark::issuedTill() const {
+	return NewsFeedBefore(_mark, _sent.till) ? _sent.till : _mark;
+}
+
 Data::MessagePosition NewsReadMark::readTill() const {
-	return std::max({ _mark, _sent.till, _pending.till });
+	const auto issued = issuedTill();
+	return NewsFeedBefore(issued, _pending.till) ? _pending.till : issued;
 }
 
 rpl::producer<Data::MessagePosition> NewsReadMark::readTillChanges() const {
 	return _readTillChanges.events();
+}
+
+rpl::producer<HistoryItemsList> NewsReadMark::existingPostsLoaded() const {
+	return _existingPostsLoaded.events();
+}
+
+void NewsReadMark::notifyExistingPostsLoaded(HistoryItemsList items) {
+	if (!items.empty()) {
+		_existingPostsLoaded.fire(std::move(items));
+	}
 }
 
 void NewsReadMark::applyServerMark(const MTPFeedPosition &position) {
@@ -248,37 +417,50 @@ void NewsReadMark::read(
 	if (!till.fullId.peer
 		|| !IsServerMsgId(till.fullId.msg)
 		|| till.date <= 0
-		|| till <= readTill()) {
+		|| !NewsFeedBefore(issuedTill(), till)) {
+		dropPending();
 		return;
 	}
-	_pending.till = till;
-	_pending.channels.merge(channels.begin(), channels.end());
+	const auto was = readTill();
+	_pending = Read{ .till = till, .channels = channels };
 	send();
-	_readTillChanges.fire_copy(till);
+	if (NewsFeedBefore(was, till)) {
+		_readTillChanges.fire_copy(till);
+	}
+}
+
+void NewsReadMark::dropPending() {
+	_pending = Read();
+	_retryTimer.cancel();
+	_retryDelay = 0;
+}
+
+void NewsReadMark::revokePending() {
+	_pending = Read();
 }
 
 void NewsReadMark::applyMark(Data::MessagePosition mark) {
-	if (!mark || mark <= _mark) {
+	if (!mark || !NewsFeedBefore(_mark, mark)) {
 		return;
 	}
 	const auto was = readTill();
 	_mark = mark;
-	if (_pending.till && _pending.till <= _mark) {
-		_pending = Read();
-		_retryTimer.cancel();
-		_retryDelay = 0;
+	if (_pending.till && !NewsFeedBefore(_mark, _pending.till)) {
+		dropPending();
 	}
 	const auto now = readTill();
-	if (now > was) {
+	if (NewsFeedBefore(was, now)) {
 		_readTillChanges.fire_copy(now);
 	}
 }
 
 void NewsReadMark::send() {
-	if (_requestId || _retryTimer.isActive()) {
+	if (_requestId) {
 		return;
-	} else if (_pending.till <= _mark) {
-		_pending = Read();
+	} else if (!NewsFeedBefore(_mark, _pending.till)) {
+		dropPending();
+		return;
+	} else if (_retryTimer.isActive() || _refreshesLeft > 0) {
 		return;
 	}
 	_sent = base::take(_pending);
@@ -293,33 +475,188 @@ void NewsReadMark::send() {
 }
 
 void NewsReadMark::sendDone(const MTPUpdates &result) {
-	_mark = std::max(_mark, _sent.till);
 	const auto done = base::take(_sent);
-	_retryDelay = 0;
 	_session->api().applyUpdates(result);
-	RefreshReadChannels(_session, done.channels);
+	requestRefresh(done.channels);
+	if (CarriesAddedReadFeed(result)) {
+		finishSent(done.till);
+	} else {
+		requestConfirmation(done.till);
+	}
+}
+
+void NewsReadMark::requestConfirmation(Data::MessagePosition till) {
+	_requestId = _api.request(MTPfeed_GetFeed(
+		MTP_flags(0),
+		MTP_int(kAddedFeedFilterId),
+		MTPFeedPosition(),
+		MTP_int(0),
+		MTP_int(1),
+		MTPFeedPosition(),
+		MTPFeedPosition(),
+		MTP_long(0)
+	)).done([=](const MTPfeed_FeedMessages &result) {
+		if (result.type() == mtpc_feed_feedMessages) {
+			notifyExistingPostsLoaded(
+				AddExistingPosts(_session, result.c_feed_feedMessages()));
+		}
+		if (const auto mark = ReadMarkFromFeed(result)) {
+			applyMark(mark);
+			finishSent(till);
+		} else {
+			sendFail();
+		}
+	}).fail([=] {
+		sendFail();
+	}).send();
+}
+
+void NewsReadMark::finishSent(Data::MessagePosition till) {
+	if (NewsFeedBefore(_mark, till)) {
+		sendFail();
+		return;
+	}
+	_retryDelay = 0;
 	_requestId = 0;
 	send();
 }
 
 void NewsReadMark::sendFail() {
 	_requestId = 0;
-	const auto failed = base::take(_sent);
-	if (failed.till > _mark) {
-		_pending.till = std::max(_pending.till, failed.till);
-		_pending.channels.merge(
-			failed.channels.begin(),
-			failed.channels.end());
-	}
-	if (_pending.till <= _mark) {
-		_pending = Read();
-		_retryDelay = 0;
-		return;
-	}
+	_sent = Read();
+	_pending = Read();
 	_retryDelay = _retryDelay
 		? std::min(_retryDelay * 2, kReadRetryDelayMax)
 		: kReadRetryDelay;
 	_retryTimer.callOnce(_retryDelay);
+	_readTillChanges.fire_copy(readTill());
+}
+
+NewsReadMark::Unread NewsReadMark::CurrentUnread(
+		not_null<History*> history) {
+	return {
+		.inboxTill = history->inboxReadTillId(),
+		.count = (history->unreadCountKnown()
+			? std::make_optional(history->unreadCount())
+			: std::nullopt),
+		.mark = history->unreadMark(),
+	};
+}
+
+void NewsReadMark::requestRefresh(const base::flat_set<PeerId> &channels) {
+	auto histories = std::vector<not_null<History*>>();
+	for (const auto peerId : channels) {
+		if (const auto history = TrackedHistory(_session, peerId)) {
+			histories.push_back(history);
+		}
+	}
+	const auto count = int(histories.size());
+	for (auto from = 0; from < count; from += kRefreshPeersPerRequest) {
+		const auto till = std::min(from + kRefreshPeersPerRequest, count);
+		auto peers = QVector<MTPInputDialogPeer>();
+		auto sent = SentUnread();
+		peers.reserve(till - from);
+		sent.reserve(till - from);
+		for (auto i = from; i != till; ++i) {
+			const auto history = histories[i];
+			peers.push_back(MTP_inputDialogPeer(history->peer->input()));
+			sent.emplace(history->peer->id, CurrentUnread(history));
+		}
+		++_refreshesLeft;
+		_api.request(MTPmessages_GetPeerDialogs(
+			MTP_vector(std::move(peers))
+		)).done([=, sent = std::move(sent)](
+				const MTPmessages_PeerDialogs &result) {
+			refreshDone(sent, result);
+		}).fail([=] {
+			finishRefresh();
+		}).send();
+	}
+}
+
+void NewsReadMark::refreshDone(
+		const SentUnread &sent,
+		const MTPmessages_PeerDialogs &result) {
+	const auto owner = &_session->data();
+	auto &histories = owner->histories();
+	const auto &data = result.data();
+	auto freshDialogs = QVector<MTPDialog>();
+	auto freshPeers = base::flat_set<PeerId>();
+	auto partial = std::vector<not_null<const MTPDdialog*>>();
+	auto corrections = base::flat_set<PeerId>();
+	for (const auto &dialog : data.vdialogs().v) {
+		if (dialog.type() != mtpc_dialog) {
+			continue;
+		}
+		const auto &fields = dialog.c_dialog();
+		const auto peerId = peerFromMTP(fields.vpeer());
+		const auto i = sent.find(peerId);
+		const auto history = owner->historyLoaded(peerId);
+		const auto top = MsgId(fields.vtop_message().v);
+		if (i == end(sent)
+			|| !history
+			|| histories.dialogEntryQueued(history)) {
+			continue;
+		} else if (OlderThanApplied(history, fields)
+			|| (CurrentUnread(history) != i->second)) {
+			if (CarriesNewerUnread(history, fields)) {
+				corrections.emplace(peerId);
+			}
+		} else if (top && KnownDeleted(owner, peerId, top)) {
+			partial.push_back(&fields);
+		} else {
+			freshDialogs.push_back(dialog);
+			freshPeers.emplace(peerId);
+		}
+	}
+	auto surviving = QVector<MTPMessage>();
+	auto freshMessages = QVector<MTPMessage>();
+	auto existing = QVector<MTPMessage>();
+	for (const auto &message : data.vmessages().v) {
+		if (KnownDeleted(owner, message)) {
+			continue;
+		}
+		surviving.push_back(message);
+		if (freshPeers.contains(PeerFromMessage(message))) {
+			freshMessages.push_back(message);
+		} else {
+			existing.push_back(message);
+		}
+	}
+	const auto fresh = MTP_messages_peerDialogs(
+		data.vflags(),
+		MTP_vector<MTPForumTopic>(data.vtopics().value_or_empty()),
+		MTP_vector<MTPDialog>(std::move(freshDialogs)),
+		MTP_vector<MTPMessage>(std::move(freshMessages)),
+		data.vchats(),
+		data.vusers(),
+		data.vstate());
+	const auto accepted = AcceptedReadFrontiers(owner, fresh.data());
+	histories.applyPeerDialogs(fresh);
+	for (const auto fields : partial) {
+		const auto history = owner->history(peerFromMTP(fields->vpeer()));
+		history->applyDialogFields(
+			CurrentFolder(history, *fields),
+			fields->vunread_count().v,
+			fields->vread_inbox_max_id().v,
+			fields->vread_outbox_max_id().v);
+		history->setUnreadMark(fields->is_unread_mark());
+	}
+	owner->processMessages(existing, NewMessageType::Existing);
+	notifyExistingPostsLoaded(AppliedMessages(
+		owner,
+		MTP_vector<MTPMessage>(std::move(surviving))));
+	for (const auto peerId : StaleUnreadCounts(owner, accepted)) {
+		corrections.emplace(peerId);
+	}
+	requestRefresh(corrections);
+	finishRefresh();
+}
+
+void NewsReadMark::finishRefresh() {
+	if (!--_refreshesLeft && _pending.till) {
+		send();
+	}
 }
 
 } // namespace Api
