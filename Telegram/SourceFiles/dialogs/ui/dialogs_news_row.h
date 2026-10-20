@@ -63,6 +63,7 @@ struct NewsRowPaintContext {
 	TimeId date,
 	TimeId now,
 	TimeId *changes = nullptr);
+[[nodiscard]] int NewsRowHeaderHeight();
 
 class NewsRow final {
 public:

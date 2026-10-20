@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_news_list.h"
 
 #include "api/api_news_feed.h"
+#include "api/api_news_interests.h"
 #include "apiwrap.h"
 #include "base/unixtime.h"
 #include "data/data_changes.h"
@@ -17,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_peer_values.h"
 #include "data/data_session.h"
 #include "dialogs/ui/dialogs_news_row.h"
+#include "dialogs/dialogs_news_interests.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
@@ -93,6 +95,19 @@ void NewsList::start() {
 		applyPage(page);
 	}, _dataLifetime);
 	subscribeToUpdates();
+	if (_type == Api::NewsFeedType::ForYou) {
+		using Status = Api::NewsInterestsStatus;
+		auto &interests = _controller->session().api().newsInterests();
+		interests.reload();
+		interests.statusValue(
+		) | rpl::filter(
+			rpl::mappers::_1 != Status::Loading
+		) | rpl::take(1) | rpl::on_next([=](Status status) {
+			_interestsAnswered = true;
+			_interestsFailed = (status == Status::Failed);
+			decideInterests();
+		}, _dataLifetime);
+	}
 	checkPreload();
 }
 
@@ -209,8 +224,12 @@ void NewsList::applyPage(const Api::NewsFeedPage &page) {
 	_receivedPage = true;
 	_autoLoad = !forYou && page.advanced;
 	mutate([&] {
-		for (const auto &id : page.ids) {
-			if (const auto item = owner->message(id)) {
+		const auto count = int(page.ids.size());
+		for (auto index = 0; index != count; ++index) {
+			if (index == page.interests) {
+				holdInterests();
+			}
+			if (const auto item = owner->message(page.ids[index])) {
 				const auto position = item->position();
 				if (!_rawOldest
 					|| Api::NewsFeedBefore(position, _rawOldest)) {
@@ -218,6 +237,9 @@ void NewsList::applyPage(const Api::NewsFeedPage &page) {
 				}
 				addItem(item);
 			}
+		}
+		if (page.interests == count) {
+			holdInterests();
 		}
 		if (forYou && _rows.size() > rowsWere) {
 			_autoLoad = true;
@@ -227,6 +249,44 @@ void NewsList::applyPage(const Api::NewsFeedPage &page) {
 				addLiveItem(item);
 			}
 		}
+	});
+}
+
+void NewsList::holdInterests() {
+	if (_interestsState != InterestsState::None) {
+		return;
+	}
+	_interestsState = InterestsState::Pending;
+	_interestsAfter = _rows.empty() ? nullptr : _rows.back().get();
+	decideInterests();
+}
+
+void NewsList::decideInterests() {
+	if (_interestsState != InterestsState::Pending || !_interestsAnswered) {
+		return;
+	}
+	const auto &interests = _controller->session().api().newsInterests();
+	if (_interestsFailed
+		|| interests.categories().empty()
+		|| !interests.selected().empty()) {
+		_interestsState = InterestsState::Skipped;
+		_interestsAfter = nullptr;
+		return;
+	}
+	_interestsState = InterestsState::Shown;
+	mutate([&] {
+		_interests.create(this, _controller);
+		_interests->events(
+		) | rpl::filter([](not_null<QEvent*> e) {
+			return (e->type() == QEvent::Enter);
+		}) | rpl::on_next([=] {
+			setSelected(nullptr);
+		}, _interests->lifetime());
+		_interests->layoutChanges(
+		) | rpl::on_next([=] {
+			mutate([] {});
+		}, _interests->lifetime());
+		_interests->show();
 	});
 }
 
@@ -463,6 +523,9 @@ void NewsList::removeRow(not_null<Ui::NewsRow*> row) {
 	if (_pressed == row) {
 		_pressed = nullptr;
 	}
+	if (_interestsAfter == row) {
+		_interestsAfter = (i == begin(_rows)) ? nullptr : std::prev(i)->get();
+	}
 	_rows.erase(i);
 }
 
@@ -479,6 +542,11 @@ void NewsList::clearData() {
 	_byItem.clear();
 	_selected = nullptr;
 	_pressed = nullptr;
+	_interests.destroy();
+	_interestsAfter = nullptr;
+	_interestsState = InterestsState::None;
+	_interestsAnswered = false;
+	_interestsFailed = false;
 	_anchor = Anchor();
 	_rawOldest = Data::MessagePosition();
 	_receivedPage = false;
@@ -546,6 +614,7 @@ void NewsList::restoreAnchor() {
 void NewsList::refreshEmpty() {
 	const auto forYou = (_type == Api::NewsFeedType::ForYou);
 	const auto empty = _rows.empty()
+		&& !_interests
 		&& (forYou ? _receivedPage : (_feed && _feed->full()));
 	if (!empty) {
 		_empty.destroy();
@@ -751,9 +820,24 @@ int NewsList::resizeGetHeight(int newWidth) {
 		_anchor = findAnchor();
 	}
 	auto top = 0;
+	const auto placeInterests = [&] {
+		_interests->resizeToWidth(newWidth);
+		_interests->moveToLeft(0, top, newWidth);
+		top += _interests->height();
+	};
+	if (_interests && !_interestsAfter) {
+		placeInterests();
+	}
 	for (const auto &row : _rows) {
 		row->setTop(top);
 		top += row->resizeGetHeight(newWidth);
+		if (_interests && row.get() == _interestsAfter) {
+			placeInterests();
+		}
+	}
+	if (_interests) {
+		_interests->setSeparator(!_rows.empty()
+			&& _rows.back().get() != _interestsAfter);
 	}
 	if (_empty) {
 		_empty->resizeToWidth(
@@ -803,7 +887,8 @@ void NewsList::paintEvent(QPaintEvent *e) {
 			break;
 		}
 		context.selected = _pressed ? (row == _pressed) : (row == _selected);
-		context.separator = (row != last);
+		context.separator = (row != last)
+			|| (_interests && row == _interestsAfter);
 		p.translate(0, top);
 		row->paint(p, context);
 		p.translate(0, -top);
@@ -824,7 +909,7 @@ Ui::NewsRow *NewsList::rowAt(int y) const {
 		return nullptr;
 	}
 	const auto i = findRow(y);
-	return (i != end(_rows)) ? i->get() : nullptr;
+	return (i != end(_rows) && (*i)->top() <= y) ? i->get() : nullptr;
 }
 
 void NewsList::repaintRow(const Ui::NewsRow *row) {

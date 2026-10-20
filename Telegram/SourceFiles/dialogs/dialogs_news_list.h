@@ -37,6 +37,8 @@ class NewsRow;
 
 namespace Dialogs {
 
+class NewsInterestsBlock;
+
 class NewsList final : public Ui::RpWidget {
 public:
 	NewsList(
@@ -73,10 +75,18 @@ private:
 		Ui::NewsRow *row = nullptr;
 		int shift = 0;
 	};
+	enum class InterestsState : uchar {
+		None,
+		Pending,
+		Shown,
+		Skipped,
+	};
 	using Rows = std::vector<std::unique_ptr<Ui::NewsRow>>;
 
 	void subscribeToUpdates();
 	void applyPage(const Api::NewsFeedPage &page);
+	void holdInterests();
+	void decideInterests();
 	Ui::NewsRow *addItem(not_null<HistoryItem*> item);
 	bool addGroupMembers(
 		not_null<Ui::NewsRow*> row,
@@ -140,19 +150,24 @@ private:
 	Data::MessagePosition _rawOldest;
 	Ui::NewsRow *_selected = nullptr;
 	Ui::NewsRow *_pressed = nullptr;
+	Ui::NewsRow *_interestsAfter = nullptr;
 	Anchor _anchor;
 	object_ptr<Ui::FlatLabel> _empty = { nullptr };
+	object_ptr<NewsInterestsBlock> _interests = { nullptr };
 	QImage _lineCache;
 	base::Timer _timeTimer;
 	rpl::event_stream<int> _scrollToRequests;
 	rpl::variable<base::flat_set<not_null<PeerData*>>> _shownPeers;
 	int _visibleTop = 0;
 	int _visibleBottom = 0;
+	InterestsState _interestsState = InterestsState::None;
 	bool _mutating = false;
 	bool _autoLoad = true;
 	bool _trailingWheel = false;
 	bool _receivedPage = false;
 	bool _readCheckQueued = false;
+	bool _interestsAnswered = false;
+	bool _interestsFailed = false;
 	rpl::lifetime _dataLifetime;
 
 };

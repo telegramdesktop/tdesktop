@@ -23,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_invite_links.h"
 #include "api/api_media.h"
 #include "api/api_news_feed.h"
+#include "api/api_news_interests.h"
 #include "api/api_peer_colors.h"
 #include "api/api_peer_photo.h"
 #include "api/api_polls.h"
@@ -282,6 +283,7 @@ ApiWrap::ApiWrap(not_null<Main::Session*> session)
 , _views(std::make_unique<Api::ViewsManager>(this))
 , _readMetrics(std::make_unique<Api::ReadMetrics>(this))
 , _newsReadMark(std::make_unique<Api::NewsReadMark>(this))
+, _newsInterests(std::make_unique<Api::NewsInterests>(this))
 , _confirmPhone(std::make_unique<Api::ConfirmPhone>(this))
 , _peerPhoto(std::make_unique<Api::PeerPhoto>(this))
 , _stories(std::make_unique<Api::Stories>(this))
@@ -6006,6 +6008,10 @@ Api::ReadMetrics &ApiWrap::readMetrics() {
 
 Api::NewsReadMark &ApiWrap::newsReadMark() {
 	return *_newsReadMark;
+}
+
+Api::NewsInterests &ApiWrap::newsInterests() {
+	return *_newsInterests;
 }
 
 Api::ConfirmPhone &ApiWrap::confirmPhone() {

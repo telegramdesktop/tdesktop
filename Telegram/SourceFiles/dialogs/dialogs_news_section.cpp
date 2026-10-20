@@ -8,17 +8,26 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_news_section.h"
 
 #include "api/api_news_feed.h"
+#include "api/api_news_interests.h"
+#include "apiwrap.h"
 #include "core/application.h"
 #include "core/core_screenshot_protection.h"
+#include "dialogs/dialogs_news_interests.h"
 #include "dialogs/dialogs_news_list.h"
 #include "info/profile/tabs/info_profile_tabs_strip.h"
 #include "lang/lang_keys.h"
+#include "main/main_session.h"
 #include "mainwidget.h"
 #include "mainwindow.h"
+#include "ui/controls/button_context_menu.h"
 #include "ui/effects/animations.h"
+#include "ui/effects/panel_animation.h"
+#include "ui/layers/generic_box.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/elastic_scroll.h"
+#include "ui/widgets/popup_menu.h"
+#include "ui/widgets/shadow.h"
 #include "ui/widgets/sliding_tabs.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/painter.h"
@@ -28,6 +37,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 #include "styles/style_dialogs.h"
 #include "styles/style_info.h"
+#include "styles/style_menu_icons.h"
 
 namespace Dialogs {
 
@@ -37,6 +47,7 @@ public:
 
 	[[nodiscard]] rpl::producer<> backRequests() const;
 	[[nodiscard]] rpl::producer<> searchCancelRequests() const;
+	[[nodiscard]] rpl::producer<> interestsRequests() const;
 	[[nodiscard]] bool searchMode() const;
 	void toggleSearch(bool shown);
 	bool searchSetFocus();
@@ -50,14 +61,18 @@ private:
 	[[nodiscard]] int titleLeft() const;
 	[[nodiscard]] int searchTop() const;
 	void updateControlsGeometry();
+	void showMenu();
 
 	object_ptr<Ui::IconButton> _back;
 	object_ptr<Ui::IconButton> _search;
+	object_ptr<Ui::IconButton> _menuToggle;
 	object_ptr<Ui::InputField> _searchField = { nullptr };
 	object_ptr<Ui::CrossButton> _searchCancel = { nullptr };
+	base::unique_qptr<Ui::PopupMenu> _menu;
 	Ui::Animations::Simple _searchShown;
 	rpl::event_stream<> _backRequests;
 	rpl::event_stream<> _searchCancelRequests;
+	rpl::event_stream<> _interestsRequests;
 	QString _title;
 	bool _searchMode = false;
 
@@ -66,7 +81,8 @@ private:
 NewsSection::TopBar::TopBar(QWidget *parent)
 : RpWidget(parent)
 , _back(this, st::historyTopBarBack)
-, _search(this, st::topBarSearch) {
+, _search(this, st::topBarSearch)
+, _menuToggle(this, st::topBarMenuToggle) {
 	setAttribute(Qt::WA_OpaquePaintEvent);
 
 	_back->setClickedCallback([=] {
@@ -79,6 +95,10 @@ NewsSection::TopBar::TopBar(QWidget *parent)
 		toggleSearch(true);
 	});
 	_search->setAccessibleName(tr::lng_shortcuts_search(tr::now));
+	_menuToggle->setClickedCallback([=] {
+		showMenu();
+	});
+	_menuToggle->setAccessibleName(tr::lng_sr_news_menu(tr::now));
 
 	tr::lng_news_title(
 	) | rpl::on_next([=](const QString &title) {
@@ -93,6 +113,10 @@ rpl::producer<> NewsSection::TopBar::backRequests() const {
 
 rpl::producer<> NewsSection::TopBar::searchCancelRequests() const {
 	return _searchCancelRequests.events();
+}
+
+rpl::producer<> NewsSection::TopBar::interestsRequests() const {
+	return _interestsRequests.events();
 }
 
 bool NewsSection::TopBar::searchMode() const {
@@ -157,7 +181,10 @@ void NewsSection::TopBar::paintEvent(QPaintEvent *e) {
 		return;
 	}
 	const auto left = titleLeft();
-	const auto rightTaken = st::topBarMenuToggle.width + st::topBarCallSkip;
+	const auto rightTaken = _menuToggle->width()
+		+ st::topBarSkip
+		+ _search->width()
+		+ st::topBarCallSkip;
 	const auto available = std::max(
 		width() - left - rightTaken - st::topBarNameRightPadding,
 		0);
@@ -190,8 +217,9 @@ void NewsSection::TopBar::updateControlsGeometry() {
 	}
 	const auto top = searchTop();
 	_back->moveToLeft(0, 0);
+	_menuToggle->moveToRight(0, top + height());
 	_search->moveToRight(
-		st::topBarMenuToggle.width - _search->width(),
+		_menuToggle->width() + st::topBarSkip,
 		top + height());
 	if (!_searchField) {
 		return;
@@ -208,6 +236,36 @@ void NewsSection::TopBar::updateControlsGeometry() {
 	_searchCancel->moveToLeft(
 		left + fieldWidth - _searchCancel->width(),
 		_searchField->y());
+}
+
+void NewsSection::TopBar::showMenu() {
+	if (_menu) {
+		return;
+	}
+	_menu = base::make_unique_q<Ui::PopupMenu>(this, st::popupMenuWithIcons);
+	_menu->setDestroyedCallback(crl::guard(this, [=, menu = _menu.get()] {
+		if (_menu == menu) {
+			_menuToggle->setForceRippled(false);
+			Ui::SendSynteticMouseEvent(
+				_menuToggle.data(),
+				QEvent::MouseMove,
+				Qt::NoButton);
+		}
+	}));
+	_menuToggle->setForceRippled(true);
+	Ui::KeepHoveredWhileShown(_menuToggle.data(), _menu.get());
+	_menu->addAction(
+		tr::lng_news_interests(tr::now),
+		[=] { _interestsRequests.fire({}); },
+		&st::menuIconCustomize);
+	_menu->setForcedOrigin(Ui::PanelAnimation::Origin::TopRight);
+	_menu->popup(Ui::PopupMenu::ConstrainToParentScreen(
+		_menu,
+		mapToGlobal(QPoint(
+			width()
+				+ st::topBarMenuPosition.x()
+				+ Ui::BoxShadow::ExtendFor(_menu->st().shadow).right(),
+			st::topBarMenuPosition.y()))));
 }
 
 object_ptr<Window::SectionWidget> NewsMemento::createWidget(
@@ -240,6 +298,11 @@ NewsSection::NewsSection(
 	_topBar->searchCancelRequests(
 	) | rpl::on_next([=] {
 		closeSearch();
+	}, lifetime());
+
+	_topBar->interestsRequests(
+	) | rpl::on_next([=] {
+		controller->show(Box(NewsInterestsBox, controller));
 	}, lifetime());
 
 	setupList(0, Api::NewsFeedType::ForYou);
@@ -281,7 +344,9 @@ NewsSection::NewsSection(
 	_lists[_active].list->start();
 }
 
-NewsSection::~NewsSection() = default;
+NewsSection::~NewsSection() {
+	controller()->session().api().newsInterests().flush();
+}
 
 void NewsSection::setupList(int index, Api::NewsFeedType type) {
 	const auto tab = _body->tab(index);

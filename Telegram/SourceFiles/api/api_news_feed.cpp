@@ -361,6 +361,10 @@ void NewsFeed::applyForYou(const MTPDfeed_forYouFeed &data) {
 			if (_delivered.emplace(item->fullId()).second) {
 				page.ids.push_back(item->fullId());
 			}
+		}, [&](const MTPDfeedItemInterestCategories &) {
+			if (page.interests < 0) {
+				page.interests = int(page.ids.size());
+			}
 		}, [](const auto &) {});
 	}
 	if (items.isEmpty()) {

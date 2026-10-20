@@ -5221,6 +5221,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_news_for_you" = "For You";
 "lng_news_added" = "Added";
 "lng_news_for_you_empty" = "No recommended posts yet.";
+"lng_news_interests" = "Interests";
+"lng_news_interests_heading" = "What are you interested in?";
+"lng_news_interests_load_error" = "Couldn't load interests.";
+"lng_news_interests_save_error" = "Couldn't save your interests.";
 "lng_saved_messages" = "Saved Messages";
 "lng_saved_short" = "Save";
 "lng_saved_forward_here" = "Forward messages here for quick access";
@@ -8854,6 +8858,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_sr_verified_badge" = "Verified";
 "lng_sr_bot_verified_badge" = "Verified Bot";
 "lng_sr_profile_menu" = "Profile menu";
+"lng_sr_news_menu" = "News menu";
 "lng_sr_close_panel" = "Close panel";
 
 "lng_ai_compose_title" = "AI Editor";

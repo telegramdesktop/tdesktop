@@ -465,6 +465,12 @@ QString FormatNewsTime(TimeId date, TimeId now, TimeId *changes) {
 		QLocale::ShortFormat);
 }
 
+int NewsRowHeaderHeight() {
+	return std::max(
+		Emoji::GetCustomSizeNormal(),
+		st::semiboldTextStyle.font->height);
+}
+
 NewsRow::NewsRow(not_null<HistoryItem*> item, Fn<void()> repaint)
 : _history(item->history())
 , _groupId(item->groupId())
@@ -673,9 +679,7 @@ void NewsRow::unloadHeavyPart() {
 
 NewsRow::Metrics NewsRow::CountMetrics() {
 	const auto userpic = Emoji::GetCustomSizeNormal();
-	const auto header = std::max(
-		userpic,
-		st::semiboldTextStyle.font->height);
+	const auto header = NewsRowHeaderHeight();
 	const auto line = st::dialogsTextStyle.font->height;
 	const auto textTop = header + st::newsRowTextSkip;
 	return {

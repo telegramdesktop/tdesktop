@@ -513,6 +513,20 @@ newsRowTextPalette: TextPalette(defaultTextPalette) {
 	monoFg: windowFg;
 	spoilerFg: windowFg;
 }
+newsInterestsHeadingFont: semiboldFont;
+newsInterestsPillHeight: 28px;
+newsInterestsPillPadding: margins(10px, 0px, 12px, 0px);
+newsInterestsPillEmojiSkip: 6px;
+newsInterestsPillSkip: 6px;
+newsInterestsPillFont: semiboldFont;
+newsInterestsPillBg: lightButtonBgOver;
+newsInterestsPillFg: lightButtonFg;
+newsInterestsPillBgActive: activeButtonBg;
+newsInterestsPillFgActive: activeButtonFg;
+newsInterestsPillRipple: RippleAnimation(defaultRippleAnimation) {
+	color: lightButtonBgRipple;
+}
+newsInterestsPillRippleActive: activeButtonBgRipple;
 
 dialogsUnreadMediaDotEmoji: IconEmoji {
 	icon: icon{{ "dialogs/dialogs_unread_media_dot", dialogsTextFgService }};

@@ -27,6 +27,7 @@ enum class NewsFeedType : uchar {
 
 struct NewsFeedPage {
 	MessageIdsList ids;
+	int interests = -1;
 	bool advanced = false;
 };
 
