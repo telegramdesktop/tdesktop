@@ -45,8 +45,12 @@ public:
 	[[nodiscard]] QByteArray subkey(const QByteArray &identity) const;
 
 private:
-	[[nodiscard]] QByteArray wrapKey(const QByteArray &secret) const;
-	[[nodiscard]] QByteArray macKey(const QByteArray &secret) const;
+	[[nodiscard]] QByteArray wrapKey(
+		const QByteArray &secret,
+		const QByteArray &salt) const;
+	[[nodiscard]] QByteArray macKey(
+		const QByteArray &secret,
+		const QByteArray &salt) const;
 	[[nodiscard]] QByteArray elementId() const;
 	[[nodiscard]] bool writeWrapped(
 		const QByteArray &keystoreSecret,

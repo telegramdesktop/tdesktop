@@ -330,12 +330,22 @@ QByteArray SecretChatMasterKey::elementId() const {
 	return "scmk-" + Sha256(_basePath.toUtf8()).left(8).toHex();
 }
 
-QByteArray SecretChatMasterKey::wrapKey(const QByteArray &secret) const {
-	return Derive(secret, "tprivate scmk wrap " + elementId(), 32);
+QByteArray SecretChatMasterKey::wrapKey(
+		const QByteArray &secret,
+		const QByteArray &salt) const {
+	return Derive(
+		secret,
+		"tprivate scmk wrap " + elementId() + " " + salt.toHex(),
+		32);
 }
 
-QByteArray SecretChatMasterKey::macKey(const QByteArray &secret) const {
-	return Derive(secret, "tprivate scmk wrap mac " + elementId(), 32);
+QByteArray SecretChatMasterKey::macKey(
+		const QByteArray &secret,
+		const QByteArray &salt) const {
+	return Derive(
+		secret,
+		"tprivate scmk wrap mac " + elementId() + " " + salt.toHex(),
+		32);
 }
 
 QByteArray SecretChatMasterKey::subkey(const QByteArray &identity) const {
@@ -355,8 +365,8 @@ bool SecretChatMasterKey::writeWrapped(
 	const auto temp = target + u"t"_q;
 	const auto salt = RandomBytes(kSaltSize);
 	const auto iv = RandomBytes(kIvSize);
-	const auto wrap = wrapKey(keystoreSecret);
-	const auto mac = macKey(keystoreSecret);
+	const auto wrap = wrapKey(keystoreSecret, salt);
+	const auto mac = macKey(keystoreSecret, salt);
 	auto state = CtrState(ConstSpan(wrap), ConstSpan(iv));
 	auto sealed = _key;
 	state.encrypt(bytes::make_detached_span(sealed), 0);
@@ -497,7 +507,7 @@ bool SecretChatMasterKey::loadOrCreate() {
 			"are locked."));
 		return false;
 	}
-	const auto mac = macKey(*keystoreSecret);
+	const auto mac = macKey(*keystoreSecret, salt);
 	const auto expected = HmacSha256(
 		mac,
 		data.left(offset));
@@ -507,7 +517,7 @@ bool SecretChatMasterKey::loadOrCreate() {
 			"machine or damaged), secret chats are locked."));
 		return false;
 	}
-	const auto wrap = wrapKey(*keystoreSecret);
+	const auto wrap = wrapKey(*keystoreSecret, salt);
 	auto state = CtrState(ConstSpan(wrap), ConstSpan(iv));
 	auto key = sealed;
 	state.decrypt(bytes::make_detached_span(key), 0);
