@@ -35,6 +35,8 @@ constexpr auto kHeaderSize = int64(32);
 constexpr auto kMacSize = int64(32);
 constexpr auto kChainSaltSize = int64(32);
 constexpr auto kAnchorBodySize = int64(8) + kMacSize; // seq + mac
+constexpr auto kJournalEntrySize = kAnchorBodySize + kMacSize; // + tag
+constexpr auto kJournalMaxEntries = 256;
 
 struct FrameHeader {
 	qint32 op = 0;
@@ -53,6 +55,10 @@ static_assert(sizeof(FrameHeader) == kHeaderSize);
 
 [[nodiscard]] QString AnchorPath(const QString &path) {
 	return path + 'a';
+}
+
+[[nodiscard]] QString JournalPath(const QString &path) {
+	return path + 'j';
 }
 
 [[nodiscard]] QString CorruptPath(const QString &path) {
@@ -185,7 +191,8 @@ SecretChatLog::SecretChatLog(
 	"tprivate secret chat log frame mac v2 " + role))
 , _anchorKey(DeriveKey(
 	_key,
-	"tprivate secret chat log anchor v2 " + role)) {
+	"tprivate secret chat log anchor v2 " + role))
+, _journalTag(kMacSize, char(0)) {
 }
 
 SecretChatLog::~SecretChatLog() {
@@ -239,6 +246,9 @@ void SecretChatLog::write(const std::vector<SecretChatLogOp> &ops) {
 		LOG(("SecretChats Error: could not sync log '%1' to disk."
 			).arg(_path));
 	}
+	if (_chain.seq > _journalSeq) {
+		appendJournalEntry();
+	}
 	if (cleared || compactRequired()) {
 		compactFromDisk();
 	}
@@ -269,6 +279,31 @@ auto SecretChatLog::openAndReplay() -> std::optional<ReplayResult> {
 	}
 	_freshGeneration = false;
 	readFloor();
+	readJournal();
+	if (_hadFloor
+		&& _hadJournal
+		&& (_floor.seq == _journalSeq)
+		&& (_floor.mac != _journalMac)) {
+		LOG(
+			("SecretChats Error: history log '%1' anchor and "
+				"journal "
+			"disagree at %2, quarantining.").arg(
+			_path).arg(
+			_floor.seq));
+		resetAnchor();
+		_hadFloor = false;
+		_hadJournal = false;
+		if (!quarantineCurrent()) {
+			_file.close();
+			_opened = false;
+			_detached = true;
+			return std::nullopt;
+		}
+	} else if (_hadJournal
+		&& (!_hadFloor || (_journalSeq > _floor.seq))) {
+		_floor = { .seq = _journalSeq, .mac = _journalMac };
+		_hadFloor = true;
+	}
 	if (!_file.isOpen() && !openFile()) {
 		_detached = true;
 		return std::nullopt;
@@ -813,6 +848,125 @@ void SecretChatLog::resetAnchor() {
 	_hadFloor = false;
 	_floor = {};
 	QFile::remove(AnchorPath(_path));
+	QFile::remove(JournalPath(_path));
+	_hadJournal = false;
+	_journalSeq = 0;
+	_journalCount = 0;
+	_journalTag = QByteArray(kMacSize, char(0));
+}
+
+void SecretChatLog::readJournal() {
+	_hadJournal = false;
+	_journalSeq = 0;
+	_journalCount = 0;
+	_journalMac = {};
+	_journalTag = QByteArray(kMacSize, char(0));
+	auto file = QFile(JournalPath(_path));
+	if (!file.open(QIODevice::ReadOnly)) {
+		return;
+	}
+	auto seq = int64();
+	auto mac = QByteArray();
+	while (true) {
+		const auto entry = file.read(kJournalEntrySize);
+		if (entry.size() != kJournalEntrySize) {
+			break; // torn tail: the entries before it still stand
+		}
+		const auto body = entry.left(kAnchorBodySize);
+		const auto tag = HmacSha256(
+			ConstSpan(_journalTag),
+			ConstSpan(body));
+		if (entry.mid(kAnchorBodySize) != tag) {
+			break;
+		}
+		memcpy(&seq, body.constData(), sizeof(seq));
+		if (seq <= _journalSeq) {
+			break;
+		}
+		mac = body.mid(sizeof(seq), kMacSize);
+		_journalTag = tag;
+		_journalSeq = seq;
+		_journalMac = mac;
+		++_journalCount;
+	}
+	if (_journalCount > 0) {
+		_hadJournal = true;
+	}
+	if (_journalCount > kJournalMaxEntries) {
+		compactJournal();
+	}
+}
+
+void SecretChatLog::appendJournalEntry() {
+	auto file = QFile(JournalPath(_path));
+	if (!file.open(QIODevice::Append)) {
+		LOG(
+			("SecretChats Error: could not append to the journal "
+				"of '%1'."
+			).arg(_path));
+		return;
+	}
+	auto entry = QByteArray();
+	entry.resize(kJournalEntrySize);
+	memcpy(entry.data(), &_chain.seq, sizeof(_chain.seq));
+	memcpy(
+		entry.data() + sizeof(_chain.seq),
+		_chain.prev.constData(),
+		kMacSize);
+	const auto tag = HmacSha256(
+		ConstSpan(_journalTag),
+		ConstSpan(entry.left(kAnchorBodySize)));
+	memcpy(entry.data() + kAnchorBodySize, tag.constData(), kMacSize);
+	if (file.write(entry) != entry.size()) {
+		LOG(("SecretChats Error: could not write the journal of '%1'."
+			).arg(_path));
+		return;
+	}
+	_journalTag = tag;
+	_journalSeq = _chain.seq;
+	_journalMac = _chain.prev;
+	++_journalCount;
+	_hadJournal = true;
+}
+
+void SecretChatLog::compactJournal() {
+	const auto target = JournalPath(_path);
+	const auto temp = target + QLatin1Char('t');
+	{
+		auto file = QFile(temp);
+		if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+			return;
+		}
+		auto entry = QByteArray();
+		entry.resize(kJournalEntrySize);
+		auto seq = _journalSeq;
+		memcpy(entry.data(), &seq, sizeof(seq));
+		memcpy(
+			entry.data() + sizeof(seq),
+			_journalMac.constData(),
+			kMacSize);
+		auto tag = QByteArray(kMacSize, char(0));
+		const auto next = HmacSha256(
+			ConstSpan(tag),
+			ConstSpan(entry.left(kAnchorBodySize)));
+		memcpy(
+			entry.data() + kAnchorBodySize,
+			next.constData(),
+			kMacSize);
+		if (file.write(entry) != entry.size() || !SyncFile(file)) {
+			file.remove();
+			return;
+		}
+		file.close();
+	}
+	QFile::remove(target);
+	if (!QFile::rename(temp, target)) {
+		QFile::remove(temp);
+		return;
+	}
+	SyncDirectoryToDisk(_path);
+	_journalTag = QByteArray(kMacSize, char(0));
+	_journalCount = 1;
 }
 
 bool SecretChatLog::storeAnchor() {

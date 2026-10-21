@@ -77,6 +77,9 @@ private:
 	void compact(ReplayResult &&replayed);
 	void compactFromDisk();
 	void readFloor();
+	void readJournal();
+	void appendJournalEntry();
+	void compactJournal();
 	void resetAnchor();
 	[[nodiscard]] bool storeAnchor();
 
@@ -89,6 +92,11 @@ private:
 	SecretChatLogAnchor _floor;
 	bool _hadFloor = false;
 	bool _freshGeneration = false;
+	QByteArray _journalTag;
+	QByteArray _journalMac;
+	int64 _journalSeq = 0;
+	int64 _journalCount = 0;
+	bool _hadJournal = false;
 	int64 _frameCount = 0;
 	int64 _liveCount = 0;
 	bool _opened = false;
