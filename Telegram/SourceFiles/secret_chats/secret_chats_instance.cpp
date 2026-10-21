@@ -71,6 +71,13 @@ Instance::~Instance() = default;
 
 void Instance::start() {
 	auto &local = _session->local();
+	if (local.secretChatsProtection()
+		== Storage::Account::SecretChatsProtection::Locked) {
+		LOG(("SecretChats Error: master key locked, secret chats are "
+			"not "
+			"loaded this session."));
+		return;
+	}
 	for (const auto id : local.secretChatsIds()) {
 		const auto serialized = local.readSecretChatState(id);
 		auto state = serialized.isEmpty()
@@ -133,6 +140,11 @@ void Instance::startChat(
 		not_null<UserData*> user,
 		Fn<void(not_null<SecretChatData*>)> done,
 		Fn<void(const QString &)> fail) {
+	if (_session->local().secretChatsProtection()
+		== Storage::Account::SecretChatsProtection::Locked) {
+		fail(u"secret chats are locked on this machine"_q);
+		return;
+	}
 	withDhConfig(
 		[=](const DhConfig &config, bytes::const_span random) {
 		auto modexp = MTP::CreateModExp(

@@ -32,6 +32,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/cache/storage_cache_types.h"
 #include "storage/details/storage_file_utilities.h"
 #include "storage/details/storage_secret_chat_log.h"
+#include "storage/details/storage_secret_chat_master.h"
 #include "storage/details/storage_settings_scheme.h"
 #include "storage/localstorage.h"
 #include "storage/serialize_common.h"
@@ -283,6 +284,9 @@ base::flat_set<QString> Account::collectGoodNames() const {
 		"map1",
 		"maps",
 		"configs",
+		"scmk",
+		"scmkt",
+		"keysecret_scmk",
 	};
 	const auto push = [&](FileKey key) {
 		if (!key) {
@@ -3518,40 +3522,81 @@ void Account::writeSecretChatsQts(int32 qts) {
 	writeSecretChatsIndex();
 }
 
-not_null<details::SecretChatLog*> Account::secretChatLog(
+bool Account::ensureSecretChatMaster() {
+	if (!_secretChatMasterTried) {
+		_secretChatMasterTried = true;
+		auto master = std::make_unique<details::SecretChatMasterKey>(
+			_basePath,
+			CreateOsKeystore(_basePath),
+			true);
+		if (master->loadOrCreate()) {
+			_secretChatMaster = std::move(master);
+		} else {
+			LOG(("SecretChats Error: master key locked, secret "
+				"chats are "
+				"locked until the keystore returns."));
+		}
+	}
+	return _secretChatMaster != nullptr;
+}
+
+Account::SecretChatsProtection Account::secretChatsProtection() {
+	if (!ensureSecretChatMaster()) {
+		return SecretChatsProtection::Locked;
+	}
+	return (_secretChatMaster->mode()
+		== details::SecretChatMasterMode::OsKeystore)
+		? SecretChatsProtection::OsKeystore
+		: SecretChatsProtection::FileFallback;
+}
+
+[[nodiscard]] EncryptionKey SecretChatLogContainerKey(
+		details::SecretChatMasterKey &master,
+		const QByteArray &role) {
+	const auto subkey = master.subkey("container " + role);
+	auto data = bytes::vector(subkey.size());
+	memcpy(data.data(), subkey.constData(), subkey.size());
+	return EncryptionKey(std::move(data));
+}
+
+details::SecretChatLog *Account::secretChatLog(
 		SecretChatId id,
 		SecretChatKeys &keys) {
-	Expects(_localKey != nullptr);
-
+	if (!ensureSecretChatMaster()) {
+		return nullptr;
+	}
 	auto &log = _secretChatLogs[id];
 	if (!log) {
 		if (!keys.historyLog) {
 			keys.historyLog = GenerateKey(_basePath);
 			writeSecretChatsIndex();
 		}
+		const auto role = "history:" + QByteArray::number(id.bare);
 		log = std::make_unique<details::SecretChatLog>(
 			_basePath + ToFilePart(keys.historyLog),
-			EncryptionKey(bytes::make_vector(_localKey->data())),
-			"history:" + QByteArray::number(id.bare));
+			SecretChatLogContainerKey(*_secretChatMaster, role),
+			role);
 	}
 	return log.get();
 }
 
-not_null<details::SecretChatLog*> Account::secretChatOutboxLog(
+details::SecretChatLog *Account::secretChatOutboxLog(
 		SecretChatId id,
 		SecretChatKeys &keys) {
-	Expects(_localKey != nullptr);
-
+	if (!ensureSecretChatMaster()) {
+		return nullptr;
+	}
 	auto &log = _secretChatOutboxLogs[id];
 	if (!log) {
 		if (!keys.outboxLog) {
 			keys.outboxLog = GenerateKey(_basePath);
 			writeSecretChatsIndex();
 		}
+		const auto role = "outbox:" + QByteArray::number(id.bare);
 		log = std::make_unique<details::SecretChatLog>(
 			_basePath + ToFilePart(keys.outboxLog),
-			EncryptionKey(bytes::make_vector(_localKey->data())),
-			"outbox:" + QByteArray::number(id.bare));
+			SecretChatLogContainerKey(*_secretChatMaster, role),
+			role);
 	}
 	return log.get();
 }
@@ -3563,7 +3608,9 @@ void Account::writeSecretChatHistoryBatch(
 	if (i == _secretChatsMap.cend()) {
 		return;
 	}
-	secretChatLog(id, i->second)->write(ops);
+	if (const auto log = secretChatLog(id, i->second)) {
+		log->write(ops);
+	}
 }
 
 void Account::writeSecretChatHistory(
@@ -3573,7 +3620,9 @@ void Account::writeSecretChatHistory(
 	if (i == _secretChatsMap.cend()) {
 		return;
 	}
-	secretChatLog(id, i->second)->write({ op });
+	if (const auto log = secretChatLog(id, i->second)) {
+		log->write({ op });
+	}
 }
 
 std::vector<QByteArray> Account::readSecretChatHistory(SecretChatId id) {
@@ -3581,7 +3630,8 @@ std::vector<QByteArray> Account::readSecretChatHistory(SecretChatId id) {
 	if (i == _secretChatsMap.cend() || !i->second.historyLog) {
 		return {};
 	}
-	return secretChatLog(id, i->second)->readAll();
+	const auto log = secretChatLog(id, i->second);
+	return log ? log->readAll() : std::vector<QByteArray>{};
 }
 
 void Account::writeSecretChatOutbox(
@@ -3591,7 +3641,9 @@ void Account::writeSecretChatOutbox(
 	if (i == _secretChatsMap.cend()) {
 		return;
 	}
-	secretChatOutboxLog(id, i->second)->write({ op });
+	if (const auto log = secretChatOutboxLog(id, i->second)) {
+		log->write({ op });
+	}
 }
 
 std::vector<QByteArray> Account::readSecretChatOutbox(SecretChatId id) {
@@ -3599,7 +3651,8 @@ std::vector<QByteArray> Account::readSecretChatOutbox(SecretChatId id) {
 	if (i == _secretChatsMap.cend() || !i->second.outboxLog) {
 		return {};
 	}
-	return secretChatOutboxLog(id, i->second)->readAll();
+	const auto log = secretChatOutboxLog(id, i->second);
+	return log ? log->readAll() : std::vector<QByteArray>{};
 }
 
 void Account::removeSecretChat(SecretChatId id) {
