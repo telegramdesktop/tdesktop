@@ -117,6 +117,24 @@ constexpr auto kTagSize = int64(32);
 #endif // Q_OS_WIN
 }
 
+[[nodiscard]] bool ReplaceFileAtomic(
+		const QString &temp, const QString &target) {
+#ifdef Q_OS_WIN
+	const auto result = MoveFileExW(
+		reinterpret_cast<const wchar_t*>(
+			QDir::toNativeSeparators(temp).utf16()),
+		reinterpret_cast<const wchar_t*>(
+			QDir::toNativeSeparators(target).utf16()),
+		MOVEFILE_REPLACE_EXISTING);
+	return result != 0;
+#else // Q_OS_WIN
+	return ::rename(
+		temp.toUtf8().constData(),
+		target.toUtf8().constData())
+		== 0;
+#endif // Q_OS_WIN
+}
+
 } // namespace
 
 #ifdef Q_OS_MAC
@@ -375,8 +393,7 @@ bool SecretChatMasterKey::writeWrapped(
 		}
 		file.close();
 	}
-	QFile::remove(target);
-	if (!QFile::rename(temp, target)) {
+	if (!ReplaceFileAtomic(temp, target)) {
 		QFile::remove(temp);
 		LOG(("SecretChats Error: could not swap the master key "
 			"file."));
