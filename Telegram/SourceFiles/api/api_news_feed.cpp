@@ -238,10 +238,15 @@ bool NewsFeedBefore(
 	return (a.fullId.msg < b.fullId.msg);
 }
 
-NewsFeed::NewsFeed(not_null<Main::Session*> session, NewsFeedType type)
+NewsFeed::NewsFeed(
+	not_null<Main::Session*> session,
+	NewsFeedType type,
+	const QString &query)
 : _session(session)
 , _type(type)
+, _query(query)
 , _api(&session->mtp()) {
+	Expects(query.isEmpty() || type == NewsFeedType::ForYou);
 }
 
 void NewsFeed::requestNext() {
@@ -272,9 +277,10 @@ void NewsFeed::requestNext() {
 }
 
 void NewsFeed::requestForYou() {
+	using Flag = MTPfeed_getForYou::Flag;
 	_requestId = _api.request(MTPfeed_GetForYou(
-		MTP_flags(0),
-		MTPstring(), // query
+		MTP_flags(_query.isEmpty() ? Flag() : Flag::f_query),
+		MTP_string(_query),
 		MTP_int(kPerPage)
 	)).done([=](const MTPfeed_ForYouFeed &result) {
 		_requestId = 0;
@@ -373,7 +379,8 @@ void NewsFeed::applyForYou(const MTPDfeed_forYouFeed &data) {
 			}
 		});
 	}
-	if (items.isEmpty()) {
+	// A search portion without a new post ends that search.
+	if (items.isEmpty() || (!_query.isEmpty() && page.ids.empty())) {
 		_full = true;
 	}
 	_session->api().newsReadMark().notifyExistingPostsLoaded(

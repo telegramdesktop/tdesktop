@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/object_ptr.h"
+#include "base/timer.h"
 #include "window/section_memento.h"
 #include "window/section_widget.h"
 
@@ -49,6 +50,8 @@ public:
 		not_null<Window::SectionMemento*> memento,
 		const Window::SectionShow &params) override;
 	bool showBackInternal() override;
+	QPixmap grabForShowAnimation(
+		const Window::SectionSlideParams &params) override;
 	void checkActivation() override;
 
 	bool floatPlayerHandleWheelEvent(QEvent *e) override;
@@ -72,9 +75,16 @@ private:
 	static constexpr auto kTabsCount = 2;
 
 	void setupList(int index, Api::NewsFeedType type);
+	[[nodiscard]] List createList(
+		not_null<Ui::ElasticScroll*> scroll,
+		Api::NewsFeedType type);
+	void setupSearch();
 	void showTab(int index);
+	void updateSearchQuery(const QString &query);
+	void sendSearch();
+	void updateSearchVisibility();
 	void updateControlsGeometry();
-	void updateListVisibleArea(int index);
+	void updateListVisibleArea(const List &list);
 	void closeSearch();
 	void requestClose();
 
@@ -82,6 +92,9 @@ private:
 	const object_ptr<Info::Profile::TabsStrip> _strip;
 	const object_ptr<Ui::SlidingTabs> _body;
 	std::array<List, kTabsCount> _lists;
+	List _results;
+	QString _searchQuery;
+	base::Timer _searchTimer;
 	int _active = 0;
 	rpl::lifetime _protection;
 

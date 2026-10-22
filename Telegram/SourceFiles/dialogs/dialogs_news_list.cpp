@@ -89,13 +89,18 @@ void NewsList::start() {
 	if (_feed) {
 		return;
 	}
-	_feed = std::make_unique<Api::NewsFeed>(&_controller->session(), _type);
+	_feed = std::make_unique<Api::NewsFeed>(
+		&_controller->session(),
+		_type,
+		_query);
 	_feed->pages(
 	) | rpl::on_next([=](const Api::NewsFeedPage &page) {
 		applyPage(page);
 	}, _dataLifetime);
 	subscribeToUpdates();
-	if (_type == Api::NewsFeedType::ForYou) {
+	if (_type == Api::NewsFeedType::ForYou && !_query.isEmpty()) {
+		_interestsState = InterestsState::Skipped;
+	} else if (_type == Api::NewsFeedType::ForYou) {
 		using Status = Api::NewsInterestsStatus;
 		auto &interests = _controller->session().api().newsInterests();
 		interests.reload();
@@ -109,6 +114,21 @@ void NewsList::start() {
 		}, _dataLifetime);
 	}
 	checkPreload();
+}
+
+void NewsList::search(const QString &query) {
+	Expects(_type == Api::NewsFeedType::ForYou);
+
+	if (_feed && _query == query) {
+		retryLoading();
+		return;
+	}
+	clearData();
+	_query = query;
+	_autoLoad = true;
+	if (!_query.isEmpty()) {
+		start();
+	}
 }
 
 void NewsList::retryLoading() {
@@ -624,7 +644,11 @@ void NewsList::refreshEmpty() {
 	}
 	_empty.create(
 		this,
-		forYou ? tr::lng_news_for_you_empty() : tr::lng_news_empty(),
+		(!forYou
+			? tr::lng_news_empty()
+			: _query.isEmpty()
+			? tr::lng_news_for_you_empty()
+			: tr::lng_news_search_empty()),
 		st::dialogsEmptyLabel);
 	_empty->heightValue(
 	) | rpl::on_next([=](int height) {

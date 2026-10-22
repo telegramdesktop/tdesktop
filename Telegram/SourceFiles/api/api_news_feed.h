@@ -37,7 +37,10 @@ struct NewsFeedPage {
 
 class NewsFeed final {
 public:
-	NewsFeed(not_null<Main::Session*> session, NewsFeedType type);
+	NewsFeed(
+		not_null<Main::Session*> session,
+		NewsFeedType type,
+		const QString &query);
 
 	void requestNext();
 
@@ -52,6 +55,7 @@ private:
 
 	const not_null<Main::Session*> _session;
 	const NewsFeedType _type;
+	const QString _query;
 	MTP::Sender _api;
 	Data::MessagePosition _offset;
 	base::flat_set<FullMsgId> _delivered;

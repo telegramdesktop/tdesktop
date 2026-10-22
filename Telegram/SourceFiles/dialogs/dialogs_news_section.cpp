@@ -40,6 +40,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_menu_icons.h"
 
 namespace Dialogs {
+namespace {
+
+constexpr auto kSearchRequestDelay = crl::time(900);
+
+[[nodiscard]] int ShiftedScrollTop(int scrollTop, int topDelta) {
+	return (!scrollTop || (topDelta < 0 && scrollTop < 0))
+		? scrollTop
+		: (scrollTop + topDelta);
+}
+
+} // namespace
 
 class NewsSection::TopBar final : public Ui::RpWidget {
 public:
@@ -47,6 +58,8 @@ public:
 
 	[[nodiscard]] rpl::producer<> backRequests() const;
 	[[nodiscard]] rpl::producer<> searchCancelRequests() const;
+	[[nodiscard]] rpl::producer<QString> searchQueryValue() const;
+	[[nodiscard]] rpl::producer<> searchSubmits() const;
 	[[nodiscard]] rpl::producer<> interestsRequests() const;
 	[[nodiscard]] bool searchMode() const;
 	void toggleSearch(bool shown);
@@ -72,7 +85,9 @@ private:
 	Ui::Animations::Simple _searchShown;
 	rpl::event_stream<> _backRequests;
 	rpl::event_stream<> _searchCancelRequests;
+	rpl::event_stream<> _searchSubmits;
 	rpl::event_stream<> _interestsRequests;
+	rpl::variable<QString> _searchQuery;
 	QString _title;
 	bool _searchMode = false;
 
@@ -115,6 +130,14 @@ rpl::producer<> NewsSection::TopBar::searchCancelRequests() const {
 	return _searchCancelRequests.events();
 }
 
+rpl::producer<QString> NewsSection::TopBar::searchQueryValue() const {
+	return _searchQuery.value();
+}
+
+rpl::producer<> NewsSection::TopBar::searchSubmits() const {
+	return _searchSubmits.events();
+}
+
 rpl::producer<> NewsSection::TopBar::interestsRequests() const {
 	return _interestsRequests.events();
 }
@@ -139,7 +162,18 @@ void NewsSection::TopBar::toggleSearch(bool shown) {
 		_searchCancel->setClickedCallback([=] {
 			_searchCancelRequests.fire({});
 		});
+		_searchField->changes(
+		) | rpl::on_next([=] {
+			if (_searchMode) {
+				_searchQuery = _searchField->getLastText();
+			}
+		}, _searchField->lifetime());
+		_searchField->submits(
+		) | rpl::on_next([=] {
+			_searchSubmits.fire({});
+		}, _searchField->lifetime());
 	}
+	_searchQuery = shown ? _searchField->getLastText() : QString();
 	const auto callback = [=] {
 		updateControlsGeometry();
 		update();
@@ -287,7 +321,8 @@ NewsSection::NewsSection(
 	this,
 	st::infoProfileTabsStrip,
 	Info::Profile::TabsStrip::WidthMode::Equal)
-, _body(this, kTabsCount, st::dialogsBg) {
+, _body(this, kTabsCount, st::dialogsBg)
+, _searchTimer([=] { sendSearch(); }) {
 	setAttribute(Qt::WA_OpaquePaintEvent);
 
 	_topBar->backRequests(
@@ -307,6 +342,7 @@ NewsSection::NewsSection(
 
 	setupList(0, Api::NewsFeedType::ForYou);
 	setupList(1, Api::NewsFeedType::Added);
+	setupSearch();
 
 	rpl::combine(
 		tr::lng_news_for_you(tr::marked),
@@ -332,9 +368,10 @@ NewsSection::NewsSection(
 		rpl::combine(
 			shownValue(),
 			_lists[0].list->protectedShownValue(),
-			_lists[1].list->protectedShownValue()
-		) | rpl::map([=](bool shown, bool forYou, bool added) {
-			if (shown && (forYou || added)) {
+			_lists[1].list->protectedShownValue(),
+			_results.list->protectedShownValue()
+		) | rpl::map([=](bool shown, bool forYou, bool added, bool found) {
+			if (shown && (forYou || added || found)) {
 				*latched = true;
 			}
 			return shown && *latched;
@@ -350,13 +387,20 @@ NewsSection::~NewsSection() {
 
 void NewsSection::setupList(int index, Api::NewsFeedType type) {
 	const auto tab = _body->tab(index);
-	const auto scroll = tab->add(
-		object_ptr<Ui::ElasticScroll>(tab),
-		style::margins(),
-		style::al_justify);
+	_lists[index] = createList(
+		tab->add(
+			object_ptr<Ui::ElasticScroll>(tab),
+			style::margins(),
+			style::al_justify),
+		type);
+}
+
+NewsSection::List NewsSection::createList(
+		not_null<Ui::ElasticScroll*> scroll,
+		Api::NewsFeedType type) {
 	const auto list = scroll->setOwnedWidget(
 		object_ptr<NewsList>(scroll, controller(), type)).data();
-	_lists[index] = { .scroll = scroll, .list = list };
+	const auto result = List{ .scroll = scroll, .list = list };
 
 	scroll->setCustomWheelProcess([=](not_null<QWheelEvent*> e) {
 		const auto phase = e->phase();
@@ -376,17 +420,36 @@ void NewsSection::setupList(int index, Api::NewsFeedType type) {
 
 	scroll->scrolls(
 	) | rpl::on_next([=] {
-		updateListVisibleArea(index);
+		updateListVisibleArea(result);
 	}, lifetime());
 
 	list->heightValue(
 	) | rpl::on_next([=] {
-		updateListVisibleArea(index);
+		updateListVisibleArea(result);
 	}, lifetime());
 
 	list->scrollToRequests(
 	) | rpl::on_next([=](int top) {
 		scroll->scrollToY(top);
+	}, lifetime());
+
+	return result;
+}
+
+void NewsSection::setupSearch() {
+	_results = createList(
+		Ui::CreateChild<Ui::ElasticScroll>(this),
+		Api::NewsFeedType::ForYou);
+	_results.scroll->hide();
+
+	_topBar->searchQueryValue(
+	) | rpl::on_next([=](const QString &text) {
+		updateSearchQuery(text.trimmed());
+	}, lifetime());
+
+	_topBar->searchSubmits(
+	) | rpl::on_next([=] {
+		sendSearch();
 	}, lifetime());
 }
 
@@ -398,6 +461,44 @@ void NewsSection::showTab(int index) {
 	_strip->setActiveTab(QString::number(index));
 	_lists[index].list->start();
 	_body->showTab(index);
+}
+
+void NewsSection::updateSearchQuery(const QString &query) {
+	if (_searchQuery == query) {
+		if (!query.isEmpty()) {
+			_searchTimer.callOnce(kSearchRequestDelay);
+		}
+		return;
+	}
+	const auto toggled = (_searchQuery.isEmpty() != query.isEmpty());
+	_searchQuery = query;
+	_results.list->search(QString());
+	_results.scroll->scrollToY(0);
+	if (query.isEmpty()) {
+		_searchTimer.cancel();
+	} else {
+		_searchTimer.callOnce(kSearchRequestDelay);
+	}
+	if (toggled) {
+		updateSearchVisibility();
+	}
+}
+
+void NewsSection::sendSearch() {
+	_searchTimer.cancel();
+	if (!_searchQuery.isEmpty()) {
+		_results.list->search(_searchQuery);
+	}
+}
+
+void NewsSection::updateSearchVisibility() {
+	if (animatingShow()) {
+		return;
+	}
+	const auto searching = !_searchQuery.isEmpty();
+	_strip->setVisible(!searching);
+	_body->setVisible(!searching);
+	_results.scroll->setVisible(searching);
 }
 
 bool NewsSection::showInternal(
@@ -414,16 +515,27 @@ bool NewsSection::showBackInternal() {
 	return true;
 }
 
+QPixmap NewsSection::grabForShowAnimation(
+		const Window::SectionSlideParams &params) {
+	updateSearchVisibility();
+	return SectionWidget::grabForShowAnimation(params);
+}
+
 void NewsSection::checkActivation() {
 	_lists[_active].list->checkActivation();
 }
 
 bool NewsSection::floatPlayerHandleWheelEvent(QEvent *e) {
-	return _lists[_active].scroll->viewportEvent(e);
+	const auto scroll = _searchQuery.isEmpty()
+		? _lists[_active].scroll
+		: _results.scroll;
+	return scroll->viewportEvent(e);
 }
 
 QRect NewsSection::floatPlayerAvailableRect() {
-	return mapToGlobal(_body->geometry());
+	return mapToGlobal(_searchQuery.isEmpty()
+		? _body->geometry()
+		: _results.scroll->geometry());
 }
 
 void NewsSection::resizeEvent(QResizeEvent *e) {
@@ -451,9 +563,12 @@ void NewsSection::keyPressEvent(QKeyEvent *e) {
 }
 
 void NewsSection::showFinishedHook() {
-	for (auto i = 0; i != kTabsCount; ++i) {
-		updateListVisibleArea(i);
+	// showFinished() has just shown every child.
+	updateSearchVisibility();
+	for (const auto &list : _lists) {
+		updateListVisibleArea(list);
 	}
+	updateListVisibleArea(_results);
 }
 
 void NewsSection::doSetInnerFocus() {
@@ -479,10 +594,7 @@ void NewsSection::updateControlsGeometry() {
 		list->resizeToWidth(width());
 
 		const auto wasScrollTop = scroll->scrollTop();
-		const auto newScrollTop = (!wasScrollTop
-			|| (topDelta < 0 && wasScrollTop < 0))
-			? wasScrollTop
-			: (wasScrollTop + topDelta);
+		const auto newScrollTop = ShiftedScrollTop(wasScrollTop, topDelta);
 		scroll->setFixedHeight(bodyHeight);
 		if (newScrollTop != wasScrollTop) {
 			scroll->scrollToY(newScrollTop);
@@ -491,15 +603,26 @@ void NewsSection::updateControlsGeometry() {
 	_body->setFixedHeight(bodyHeight);
 	_body->resizeToWidth(width());
 	_body->moveToLeft(0, top);
-	for (auto i = 0; i != kTabsCount; ++i) {
-		updateListVisibleArea(i);
+
+	const auto resultsTop = _topBar->height();
+	const auto resultsHeight = std::max(height() - resultsTop, 0);
+	_results.list->resizeToWidth(width());
+	const auto wasScrollTop = _results.scroll->scrollTop();
+	const auto newScrollTop = ShiftedScrollTop(wasScrollTop, topDelta);
+	_results.scroll->setGeometryToLeft(0, resultsTop, width(), resultsHeight);
+	if (newScrollTop != wasScrollTop) {
+		_results.scroll->scrollToY(newScrollTop);
 	}
+
+	for (const auto &list : _lists) {
+		updateListVisibleArea(list);
+	}
+	updateListVisibleArea(_results);
 }
 
-void NewsSection::updateListVisibleArea(int index) {
-	const auto &[scroll, list] = _lists[index];
-	const auto top = scroll->scrollTop();
-	list->setVisibleTopBottom(top, top + scroll->height());
+void NewsSection::updateListVisibleArea(const List &list) {
+	const auto top = list.scroll->scrollTop();
+	list.list->setVisibleTopBottom(top, top + list.scroll->height());
 }
 
 void NewsSection::closeSearch() {

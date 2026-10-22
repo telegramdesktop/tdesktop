@@ -5221,6 +5221,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_news_for_you" = "For You";
 "lng_news_added" = "Added";
 "lng_news_for_you_empty" = "No recommended posts yet.";
+"lng_news_search_empty" = "No posts found.";
 "lng_news_interests" = "Interests";
 "lng_news_interests_heading" = "What are you interested in?";
 "lng_news_interests_load_error" = "Couldn't load interests.";

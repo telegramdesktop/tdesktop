@@ -48,6 +48,7 @@ public:
 	~NewsList();
 
 	void start();
+	void search(const QString &query);
 	void retryLoading();
 	void checkActivation();
 
@@ -138,6 +139,7 @@ private:
 	const not_null<Window::SessionController*> _controller;
 	const Api::NewsFeedType _type;
 	std::unique_ptr<Api::NewsFeed> _feed;
+	QString _query;
 	Rows _rows;
 	base::flat_map<
 		not_null<const HistoryItem*>,
