@@ -81,7 +81,15 @@ std::optional<int> ListWidget::keptScrollTop() const {
 	if (!view) {
 		return std::nullopt;
 	}
-	const auto top = itemTop(view);
+	const auto logicalTop = itemTop(view);
+	auto top = logicalTop;
+	// collapse scrolls keep the painted top still, so the hold aims there
+	for (const auto &gap : collapseGaps()) {
+		if (gap.absY > logicalTop) {
+			break;
+		}
+		top += gap.height;
+	}
 	const auto result = _kept->bottom
 		? (top + view->height() + _kept->shift - _minHeight)
 		: (top + view->marginTop() - _kept->shift);
