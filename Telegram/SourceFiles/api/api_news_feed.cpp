@@ -340,32 +340,38 @@ void NewsFeed::applyForYou(const MTPDfeed_forYouFeed &data) {
 	auto page = NewsFeedPage();
 	auto loaded = HistoryItemsList();
 	page.ids.reserve(items.size());
+	const auto deliver = [&](const MTPMessage &message) {
+		const auto id = FullMsgId(
+			PeerFromMessage(message),
+			IdFromMessage(message));
+		if (_delivered.contains(id)
+			|| KnownDeleted(owner, id.peer, id.msg)) {
+			return;
+		}
+		const auto item = owner->addNewMessage(
+			message,
+			MessageFlags(),
+			NewMessageType::Existing);
+		if (!item) {
+			return;
+		}
+		loaded.push_back(item);
+		if (_delivered.emplace(item->fullId()).second) {
+			page.ids.push_back(item->fullId());
+		}
+	};
 	for (const auto &feedItem : items) {
 		feedItem.match([&](const MTPDfeedItemMessage &fields) {
-			const auto &message = fields.vmessage();
-			const auto id = FullMsgId(
-				PeerFromMessage(message),
-				IdFromMessage(message));
-			if (_delivered.contains(id)
-				|| KnownDeleted(owner, id.peer, id.msg)) {
-				return;
-			}
-			const auto item = owner->addNewMessage(
-				message,
-				MessageFlags(),
-				NewMessageType::Existing);
-			if (!item) {
-				return;
-			}
-			loaded.push_back(item);
-			if (_delivered.emplace(item->fullId()).second) {
-				page.ids.push_back(item->fullId());
+			deliver(fields.vmessage());
+		}, [&](const MTPDfeedItemMessageGroup &fields) {
+			for (const auto &message : fields.vmessages().v) {
+				deliver(message);
 			}
 		}, [&](const MTPDfeedItemInterestCategories &) {
 			if (page.interests < 0) {
 				page.interests = int(page.ids.size());
 			}
-		}, [](const auto &) {});
+		});
 	}
 	if (items.isEmpty()) {
 		_full = true;
