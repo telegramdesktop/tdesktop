@@ -2249,7 +2249,10 @@ void SessionController::activateFirstChatsFilter() {
 	_filtersActivated = true;
 	const auto id = session().data().chatsFilters().defaultId();
 	const auto main = widget()->sessionContent();
-	if (main && !main->isMainSectionShown()) {
+	if (main && main->firstSection()) {
+		// Not the user's choice, so an open News stays over the chats list.
+		applyActiveChatsFilter(id);
+	} else if (main && !main->isMainSectionShown()) {
 		setActiveChatsFilter(
 			id,
 			SectionShow(
@@ -3562,6 +3565,14 @@ void SessionController::setActiveChatsFilter(
 	if (!isPrimary()) {
 		return;
 	}
+	applyActiveChatsFilter(id);
+	closeNews();
+	if (adaptive().isOneColumn()) {
+		clearSectionStack(params);
+	}
+}
+
+void SessionController::applyActiveChatsFilter(FilterId id) {
 	const auto changed = (activeChatsFilterCurrent() != id);
 	if (changed) {
 		resetFakeUnreadWhileOpened();
@@ -3571,10 +3582,6 @@ void SessionController::setActiveChatsFilter(
 		closeForum();
 		closeFolder();
 		closeCommunity();
-	}
-	closeNews();
-	if (adaptive().isOneColumn()) {
-		clearSectionStack(params);
 	}
 }
 
