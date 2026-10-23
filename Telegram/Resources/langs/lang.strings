@@ -5226,6 +5226,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_news_interests_heading" = "What are you interested in?";
 "lng_news_interests_load_error" = "Couldn't load interests.";
 "lng_news_interests_save_error" = "Couldn't save your interests.";
+"lng_news_rate_interesting" = "Interesting";
+"lng_news_rate_not_interested" = "Not interested";
+"lng_news_rated_interesting" = "You'll see more posts like this.";
+"lng_news_hidden_title" = "Post hidden. Tell us more?";
+"lng_news_hidden_undo" = "Undo";
+"lng_news_hidden_from_channel" = "Don't show posts from {channel}";
+"lng_news_hidden_like_this" = "Don't show posts like this";
+"lng_news_hidden_fewer" = "You'll see fewer posts like this";
+"lng_news_hidden_no_channel" = "You won't see posts from \"{channel}\"";
 "lng_saved_messages" = "Saved Messages";
 "lng_saved_short" = "Save";
 "lng_saved_forward_here" = "Forward messages here for quick access";

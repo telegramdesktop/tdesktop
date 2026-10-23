@@ -87,6 +87,8 @@ public:
 	[[nodiscard]] int height() const;
 	[[nodiscard]] int top() const;
 	void setTop(int top);
+	void setCoverHeight(int height);
+	[[nodiscard]] bool covered() const;
 
 	[[nodiscard]] TimeId timeChanges(TimeId now) const;
 
@@ -157,6 +159,7 @@ private:
 	uint32 _overflow : 1 = 0;
 	uint32 _textRtl : 1 = 0;
 	uint32 _textMixed : 1 = 0;
+	uint32 _covered : 1 = 0;
 
 };
 

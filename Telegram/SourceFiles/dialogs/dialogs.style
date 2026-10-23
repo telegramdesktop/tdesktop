@@ -527,6 +527,27 @@ newsInterestsPillRipple: RippleAnimation(defaultRippleAnimation) {
 	color: lightButtonBgRipple;
 }
 newsInterestsPillRippleActive: activeButtonBgRipple;
+newsHiddenCardPadding: margins(10px, 10px, 10px, 10px);
+newsHiddenCardRadius: 16px;
+newsHiddenCardBg: windowBgOver;
+newsHiddenCardIcon: icon {{ "menu/stealth", windowSubTextFg }};
+newsHiddenCardIconSkip: newsRowHeaderSkip;
+newsHiddenCardUndo: RoundButton(stickersUndoRemove) {
+	textBg: newsHiddenCardBg;
+	textBgOver: windowBg;
+	radius: roundRadiusLarge;
+}
+newsHiddenCardSkip: 6px;
+newsHiddenCardOptionPadding: margins(10px, 5px, 10px, 5px);
+newsHiddenCardOptionRadius: roundRadiusLarge;
+newsHiddenCardOptionSkip: newsRowHeaderSkip;
+newsHiddenCardOptionBg: windowBg;
+newsHiddenCardOptionBgOver: lightButtonBgOver;
+newsHiddenCardOptionRipple: RippleAnimation(defaultRippleAnimation) {
+	color: lightButtonBgRipple;
+}
+newsHiddenCardCheck: icon {{ "toast/check-36x36", historyPeer2UserpicBg2 }};
+newsHiddenCardCheckSkip: newsRowTextSkip;
 
 dialogsUnreadMediaDotEmoji: IconEmoji {
 	icon: icon{{ "dialogs/dialogs_unread_media_dot", dialogsTextFgService }};

@@ -185,6 +185,7 @@ menuIconStarRefShare: icon {{ "menu/stars_share", menuIconColor }};
 menuIconStarRefLink: icon {{ "settings/premium/features/feature_links2", menuIconColor }};
 menuIconTransparent: icon {{ "menu/affiliate_transparent", menuIconColor }};
 menuIconLike: icon {{ "menu/affiliate_simple", menuIconColor }};
+menuIconDislike: icon {{ "menu/affiliate_simple-flip_vertical-flip_horizontal", menuIconColor }};
 menuIconTradable: icon {{ "menu/tradable", menuIconColor }};
 menuIconUnique: icon {{ "menu/unique", menuIconColor }};
 menuIconUniqueProfile: icon {{ "settings/premium/features/feature_profile_cover", menuIconColor }};

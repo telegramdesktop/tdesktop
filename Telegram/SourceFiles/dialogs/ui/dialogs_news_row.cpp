@@ -559,6 +559,9 @@ void NewsRow::revokeRestricted() {
 }
 
 int NewsRow::resizeGetHeight(int width) {
+	if (_covered) {
+		return _height;
+	}
 	const auto metrics = CountMetrics();
 	if (_metrics != metrics) {
 		_metrics = metrics;
@@ -615,6 +618,20 @@ int NewsRow::top() const {
 
 void NewsRow::setTop(int top) {
 	_top = top;
+}
+
+void NewsRow::setCoverHeight(int height) {
+	if (height > 0) {
+		_covered = 1;
+		_height = height;
+	} else if (_covered) {
+		_covered = 0;
+		_layoutWidth = 0;
+	}
+}
+
+bool NewsRow::covered() const {
+	return (_covered != 0);
 }
 
 TimeId NewsRow::timeChanges(TimeId now) const {

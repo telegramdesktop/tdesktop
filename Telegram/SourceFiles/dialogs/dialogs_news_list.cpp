@@ -18,18 +18,23 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_peer_values.h"
 #include "data/data_session.h"
 #include "dialogs/ui/dialogs_news_row.h"
+#include "dialogs/dialogs_news_hidden_card.h"
 #include "dialogs/dialogs_news_interests.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "mainwindow.h"
+#include "ui/toast/toast.h"
 #include "ui/widgets/elastic_scroll.h"
 #include "ui/widgets/labels.h"
+#include "ui/widgets/popup_menu.h"
 #include "ui/painter.h"
 #include "window/window_session_controller.h"
 
+#include "styles/style_chat.h"
 #include "styles/style_dialogs.h"
+#include "styles/style_menu_icons.h"
 
 namespace Dialogs {
 namespace {
@@ -543,21 +548,29 @@ void NewsList::removeRow(not_null<Ui::NewsRow*> row) {
 	if (_pressed == row) {
 		_pressed = nullptr;
 	}
+	if (_menuRow == row) {
+		_menuRow = nullptr;
+	}
 	if (_interestsAfter == row) {
 		_interestsAfter = (i == begin(_rows)) ? nullptr : std::prev(i)->get();
 	}
+	_hidden.remove(row);
 	_rows.erase(i);
 }
 
 void NewsList::clearData() {
+	_menu = nullptr;
+	_menuRow = nullptr;
 	dropPendingRead();
 	_dataLifetime.destroy();
 	_feed = nullptr;
 	_timeTimer.cancel();
 	_pendingLive.clear();
+	_hidden.clear();
 	_dirtyRows.clear();
 	_heavyRows.clear();
 	_seenItems.clear();
+	_ratingRequests.clear();
 	_byGroup.clear();
 	_byItem.clear();
 	_selected = nullptr;
@@ -575,6 +588,87 @@ void NewsList::clearData() {
 	refreshEmpty();
 	resizeToWidth(width());
 	update();
+}
+
+bool NewsList::ratesRows() const {
+	return (_type == Api::NewsFeedType::ForYou) && _query.isEmpty();
+}
+
+void NewsList::rateInteresting(not_null<Ui::NewsRow*> row) {
+	if (!ratesRows() || row->covered()) {
+		return;
+	}
+	sendRating(row->history()->peer, row->openItem()->id, true);
+	_controller->showToast(Ui::Toast::Config{
+		.text = tr::lng_news_rated_interesting(tr::now, tr::marked),
+		.icon = &st::toastCheckIcon,
+	});
+}
+
+void NewsList::hideNotInteresting(not_null<Ui::NewsRow*> row) {
+	if (!ratesRows() || row->covered()) {
+		return;
+	}
+	const auto peer = row->history()->peer;
+	const auto msgId = row->openItem()->id;
+	sendRating(peer, msgId, false);
+	mutate([&] {
+		auto card = base::make_unique_q<NewsHiddenCard>(this, peer);
+		card->undoRequests(
+		) | rpl::on_next([=] {
+			undoNotInteresting(row);
+		}, card->lifetime());
+		card->events(
+		) | rpl::filter([](not_null<QEvent*> e) {
+			return (e->type() == QEvent::Enter);
+		}) | rpl::on_next([=] {
+			setSelected(nullptr);
+		}, card->lifetime());
+		_hidden.emplace(row, Hidden{
+			.card = std::move(card),
+			.peer = peer,
+			.msgId = msgId,
+		});
+		row->stopLastRipple();
+		row->unloadHeavyPart();
+		_heavyRows.remove(row);
+		if (_selected == row) {
+			setSelected(nullptr);
+		}
+		if (_pressed == row) {
+			setPressed(nullptr);
+		}
+	});
+}
+
+void NewsList::undoNotInteresting(not_null<Ui::NewsRow*> row) {
+	auto hidden = _hidden.take(row);
+	if (!hidden) {
+		return;
+	}
+	sendRating(hidden->peer, hidden->msgId, true);
+	mutate([&] {
+		hidden->card = nullptr;
+		row->setCoverHeight(0);
+	});
+}
+
+void NewsList::sendRating(
+		not_null<PeerData*> peer,
+		MsgId msgId,
+		bool interesting) {
+	auto &api = _controller->session().api();
+	// A parked Undo must not let a newer rating of the post overtake it.
+	auto &last = _ratingRequests[FullMsgId(peer->id, msgId)];
+	last = interesting
+		? api.request(MTPfeed_LikePost(
+			peer->input(),
+			MTP_int(msgId)
+		)).handleAllErrors().afterRequest(last).send()
+		: api.request(MTPfeed_DislikePost(
+			peer->input(),
+			MTP_int(msgId)
+		)).handleAllErrors().afterRequest(last).send();
 }
 
 void NewsList::mutate(Fn<void()> mutation) {
@@ -820,6 +914,8 @@ void NewsList::scheduleTimeUpdate(TimeId now) {
 		const auto row = i->get();
 		if (row->top() >= _visibleBottom) {
 			break;
+		} else if (row->covered()) {
+			continue;
 		}
 		const auto changes = row->timeChanges(now);
 		if (changes && (!nearest || changes < nearest)) {
@@ -854,6 +950,14 @@ int NewsList::resizeGetHeight(int newWidth) {
 	}
 	for (const auto &row : _rows) {
 		row->setTop(top);
+		const auto hidden = _hidden.find(row.get());
+		if (hidden != end(_hidden)) {
+			const auto card = hidden->second.card.get();
+			card->resizeToWidth(newWidth);
+			card->moveToLeft(0, top, newWidth);
+			card->show();
+			row->setCoverHeight(card->height());
+		}
 		top += row->resizeGetHeight(newWidth);
 		if (_interests && row.get() == _interestsAfter) {
 			placeInterests();
@@ -909,8 +1013,14 @@ void NewsList::paintEvent(QPaintEvent *e) {
 		const auto top = row->top();
 		if (top >= till) {
 			break;
+		} else if (row->covered()) {
+			continue;
 		}
-		context.selected = _pressed ? (row == _pressed) : (row == _selected);
+		context.selected = _menuRow
+			? (row == _menuRow)
+			: _pressed
+			? (row == _pressed)
+			: (row == _selected);
 		context.separator = (row != last)
 			|| (_interests && row == _interestsAfter);
 		p.translate(0, top);
@@ -933,7 +1043,9 @@ Ui::NewsRow *NewsList::rowAt(int y) const {
 		return nullptr;
 	}
 	const auto i = findRow(y);
-	return (i != end(_rows) && (*i)->top() <= y) ? i->get() : nullptr;
+	return (i != end(_rows) && (*i)->top() <= y && !(*i)->covered())
+		? i->get()
+		: nullptr;
 }
 
 void NewsList::repaintRow(const Ui::NewsRow *row) {
@@ -984,12 +1096,62 @@ void NewsList::mousePressEvent(QMouseEvent *e) {
 }
 
 void NewsList::mouseReleaseEvent(QMouseEvent *e) {
+	if (e->button() != Qt::LeftButton) {
+		return;
+	}
 	const auto pressed = _pressed;
 	setPressed(nullptr);
 	updateSelected(e->pos());
 	if (pressed && pressed == _selected) {
 		open(pressed);
 	}
+}
+
+void NewsList::contextMenuEvent(QContextMenuEvent *e) {
+	_menu = nullptr;
+
+	if (!ratesRows()) {
+		return;
+	} else if (e->reason() == QContextMenuEvent::Mouse) {
+		updateSelected(e->pos());
+	}
+	const auto row = _selected;
+	if (!row || row->covered()) {
+		return;
+	}
+	if (const auto pressed = _pressed) {
+		setPressed(nullptr);
+		repaintRow(pressed);
+	}
+	_menuRow = row;
+	repaintRow(row);
+
+	_menu = base::make_unique_q<Ui::PopupMenu>(
+		this,
+		st::popupMenuWithIcons);
+	_menu->addAction(tr::lng_news_rate_interesting(tr::now), [=] {
+		if (_menuRow) {
+			rateInteresting(_menuRow);
+		}
+	}, &st::menuIconLike);
+	_menu->addAction(tr::lng_news_rate_not_interested(tr::now), [=] {
+		if (_menuRow) {
+			hideNotInteresting(_menuRow);
+		}
+	}, &st::menuIconDislike);
+	const auto updateAfterMenuDestroyed = [=] {
+		repaintRow(base::take(_menuRow));
+		const auto position = mapFromGlobal(QCursor::pos());
+		if (rect().contains(position)) {
+			updateSelected(position);
+		}
+	};
+	QObject::connect(
+		_menu.get(),
+		&QObject::destroyed,
+		crl::guard(&_menuGuard, updateAfterMenuDestroyed));
+	_menu->popup(e->globalPos());
+	e->accept();
 }
 
 void NewsList::enterEventHook(QEnterEvent *e) {

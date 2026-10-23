@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/object_ptr.h"
 #include "base/timer.h"
+#include "base/unique_qptr.h"
+#include "base/weak_ptr.h"
 #include "data/data_messages.h"
 #include "data/data_types.h"
 #include "ui/rp_widget.h"
@@ -24,6 +26,7 @@ struct NewsFeedPage;
 
 namespace Ui {
 class FlatLabel;
+class PopupMenu;
 } // namespace Ui
 
 namespace Window {
@@ -37,6 +40,7 @@ class NewsRow;
 
 namespace Dialogs {
 
+class NewsHiddenCard;
 class NewsInterestsBlock;
 
 class NewsList final : public Ui::RpWidget {
@@ -66,6 +70,7 @@ protected:
 	void mouseMoveEvent(QMouseEvent *e) override;
 	void mousePressEvent(QMouseEvent *e) override;
 	void mouseReleaseEvent(QMouseEvent *e) override;
+	void contextMenuEvent(QContextMenuEvent *e) override;
 	void enterEventHook(QEnterEvent *e) override;
 	void leaveEventHook(QEvent *e) override;
 
@@ -75,6 +80,11 @@ private:
 	struct Anchor {
 		Ui::NewsRow *row = nullptr;
 		int shift = 0;
+	};
+	struct Hidden {
+		base::unique_qptr<NewsHiddenCard> card;
+		not_null<PeerData*> peer;
+		MsgId msgId = 0;
 	};
 	enum class InterestsState : uchar {
 		None,
@@ -110,6 +120,15 @@ private:
 	void removeRow(not_null<Ui::NewsRow*> row);
 	void clearData();
 
+	[[nodiscard]] bool ratesRows() const;
+	void rateInteresting(not_null<Ui::NewsRow*> row);
+	void hideNotInteresting(not_null<Ui::NewsRow*> row);
+	void undoNotInteresting(not_null<Ui::NewsRow*> row);
+	void sendRating(
+		not_null<PeerData*> peer,
+		MsgId msgId,
+		bool interesting);
+
 	void mutate(Fn<void()> mutation);
 	[[nodiscard]] Anchor findAnchor() const;
 	void moveAnchorFrom(Rows::const_iterator i);
@@ -141,6 +160,7 @@ private:
 	std::unique_ptr<Api::NewsFeed> _feed;
 	QString _query;
 	Rows _rows;
+	base::flat_map<not_null<Ui::NewsRow*>, Hidden> _hidden;
 	base::flat_map<
 		not_null<const HistoryItem*>,
 		not_null<Ui::NewsRow*>> _byItem;
@@ -148,14 +168,18 @@ private:
 	base::flat_set<not_null<Ui::NewsRow*>> _heavyRows;
 	base::flat_set<not_null<Ui::NewsRow*>> _dirtyRows;
 	base::flat_set<FullMsgId> _seenItems;
+	base::flat_map<FullMsgId, mtpRequestId> _ratingRequests;
 	std::vector<not_null<HistoryItem*>> _pendingLive;
 	Data::MessagePosition _rawOldest;
 	Ui::NewsRow *_selected = nullptr;
 	Ui::NewsRow *_pressed = nullptr;
+	Ui::NewsRow *_menuRow = nullptr;
 	Ui::NewsRow *_interestsAfter = nullptr;
 	Anchor _anchor;
 	object_ptr<Ui::FlatLabel> _empty = { nullptr };
 	object_ptr<NewsInterestsBlock> _interests = { nullptr };
+	base::unique_qptr<Ui::PopupMenu> _menu;
+	base::has_weak_ptr _menuGuard;
 	QImage _lineCache;
 	base::Timer _timeTimer;
 	rpl::event_stream<int> _scrollToRequests;

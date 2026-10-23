@@ -945,6 +945,8 @@ PRIVATE
     dialogs/dialogs_list.h
     dialogs/dialogs_main_list.cpp
     dialogs/dialogs_main_list.h
+    dialogs/dialogs_news_hidden_card.cpp
+    dialogs/dialogs_news_hidden_card.h
     dialogs/dialogs_news_interests.cpp
     dialogs/dialogs_news_interests.h
     dialogs/dialogs_news_list.cpp
