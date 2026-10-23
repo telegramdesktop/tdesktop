@@ -183,6 +183,9 @@ void SetupSwipeHandler(SwipeHandlerArgs &&args) {
 					: rawRatio,
 				0.,
 				kMaxRatio);
+			if (state->finishByTopData.updateBeforeFinish) {
+				updateRatio(ratio);
+			}
 			if (complete && (ratio >= 1) && state->finishByTopData.callback) {
 				Ui::PostponeCall(
 					widget,

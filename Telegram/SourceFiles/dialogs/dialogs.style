@@ -548,6 +548,11 @@ newsHiddenCardOptionRipple: RippleAnimation(defaultRippleAnimation) {
 }
 newsHiddenCardCheck: icon {{ "toast/check-36x36", historyPeer2UserpicBg2 }};
 newsHiddenCardCheckSkip: newsRowTextSkip;
+newsSwipeActionWidth: 100px;
+newsSwipeInterestingBg: windowSubTextFgOver;
+newsSwipeInterestingIcon: icon {{ "menu/affiliate_simple", premiumButtonFg }};
+newsSwipeNotInterestedBg: attentionButtonFg;
+newsSwipeNotInterestedIcon: icon {{ "menu/affiliate_simple-flip_vertical-flip_horizontal", premiumButtonFg }};
 
 dialogsUnreadMediaDotEmoji: IconEmoji {
 	icon: icon{{ "dialogs/dialogs_unread_media_dot", dialogsTextFgService }};

@@ -54,4 +54,10 @@ void DrawQuickAction(
 	float64 iconRatio = 1.,
 	bool twoLines = false);
 
+void DrawQuickAction(
+	QPainter &p,
+	const QRect &rect,
+	const style::icon &icon,
+	const QString &label);
+
 } // namespace Dialogs

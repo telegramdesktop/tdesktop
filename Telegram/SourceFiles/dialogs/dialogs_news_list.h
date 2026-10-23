@@ -25,9 +25,15 @@ struct NewsFeedPage;
 } // namespace Api
 
 namespace Ui {
+class ElasticScroll;
 class FlatLabel;
 class PopupMenu;
 } // namespace Ui
+
+namespace Ui::Controls {
+struct SwipeContextData;
+struct SwipeHandlerFinishData;
+} // namespace Ui::Controls
 
 namespace Window {
 class SessionController;
@@ -86,6 +92,11 @@ private:
 		not_null<PeerData*> peer;
 		MsgId msgId = 0;
 	};
+	struct Swipe {
+		Ui::NewsRow *row = nullptr;
+		float64 shift = 0.;
+		int side = 0;
+	};
 	enum class InterestsState : uchar {
 		None,
 		Pending,
@@ -128,6 +139,13 @@ private:
 		not_null<PeerData*> peer,
 		MsgId msgId,
 		bool interesting);
+
+	void setupSwipe(not_null<Ui::ElasticScroll*> scroll);
+	[[nodiscard]] Ui::Controls::SwipeHandlerFinishData startSwipe(
+		QPoint position);
+	void updateSwipe(const Ui::Controls::SwipeContextData &data);
+	void finishSwipe(FullMsgId acceptedId);
+	void paintSwipe(QPainter &p, not_null<const Ui::NewsRow*> row) const;
 
 	void mutate(Fn<void()> mutation);
 	[[nodiscard]] Anchor findAnchor() const;
@@ -174,6 +192,7 @@ private:
 	Ui::NewsRow *_selected = nullptr;
 	Ui::NewsRow *_pressed = nullptr;
 	Ui::NewsRow *_menuRow = nullptr;
+	Swipe _swipe;
 	Ui::NewsRow *_interestsAfter = nullptr;
 	Anchor _anchor;
 	object_ptr<Ui::FlatLabel> _empty = { nullptr };

@@ -393,6 +393,9 @@ void NewsSection::setupList(int index, Api::NewsFeedType type) {
 			style::margins(),
 			style::al_justify),
 		type);
+	if (type == Api::NewsFeedType::ForYou) {
+		_lists[index].list->setupSwipe(_lists[index].scroll);
+	}
 }
 
 NewsSection::List NewsSection::createList(

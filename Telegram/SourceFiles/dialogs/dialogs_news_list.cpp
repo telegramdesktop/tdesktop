@@ -20,11 +20,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/ui/dialogs_news_row.h"
 #include "dialogs/dialogs_news_hidden_card.h"
 #include "dialogs/dialogs_news_interests.h"
+#include "dialogs/dialogs_quick_action.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "mainwindow.h"
+#include "ui/controls/swipe_handler.h"
+#include "ui/controls/swipe_handler_data.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/elastic_scroll.h"
 #include "ui/widgets/labels.h"
@@ -551,6 +554,9 @@ void NewsList::removeRow(not_null<Ui::NewsRow*> row) {
 	if (_menuRow == row) {
 		_menuRow = nullptr;
 	}
+	if (_swipe.row == row) {
+		_swipe.row = nullptr;
+	}
 	if (_interestsAfter == row) {
 		_interestsAfter = (i == begin(_rows)) ? nullptr : std::prev(i)->get();
 	}
@@ -575,6 +581,7 @@ void NewsList::clearData() {
 	_byItem.clear();
 	_selected = nullptr;
 	_pressed = nullptr;
+	_swipe.row = nullptr;
 	_interests.destroy();
 	_interestsAfter = nullptr;
 	_interestsState = InterestsState::None;
@@ -669,6 +676,85 @@ void NewsList::sendRating(
 			peer->input(),
 			MTP_int(msgId)
 		)).handleAllErrors().afterRequest(last).send();
+}
+
+void NewsList::setupSwipe(not_null<Ui::ElasticScroll*> scroll) {
+	Ui::Controls::SetupSwipeHandler({
+		.widget = this,
+		.scroll = scroll,
+		.update = [=](Ui::Controls::SwipeContextData data) {
+			updateSwipe(data);
+		},
+		.init = [=](Ui::Controls::SwipeHandlerInitData data) {
+			return startSwipe(data.cursorPosition);
+		},
+	});
+}
+
+Ui::Controls::SwipeHandlerFinishData NewsList::startSwipe(QPoint position) {
+	// WHY: the handler animates a released row back with the next gesture's
+	// data, so a new row could inherit its frames until the shift is drained.
+	const auto row = (ratesRows() && !_swipe.shift)
+		? rowAt(position.y())
+		: nullptr;
+	if (!row) {
+		return {};
+	}
+	_swipe = Swipe{ .row = row };
+	const auto acceptedId = row->openItem()->fullId();
+	return {
+		.callback = [=] { finishSwipe(acceptedId); },
+		.updateBeforeFinish = true,
+	};
+}
+
+void NewsList::updateSwipe(const Ui::Controls::SwipeContextData &data) {
+	if (!_swipe.side && data.exactTranslation) {
+		_swipe.side = ((data.exactTranslation < 0) == data.inverted) ? -1 : 1;
+	}
+	const auto shift = 2. * std::abs(data.exactTranslation) * _swipe.side;
+	if (_swipe.shift == shift) {
+		return;
+	}
+	_swipe.shift = shift;
+	repaintRow(_swipe.row);
+}
+
+void NewsList::finishSwipe(FullMsgId acceptedId) {
+	const auto row = _swipe.row;
+	if (!row || !_swipe.side || row->openItem()->fullId() != acceptedId) {
+		return;
+	} else if (_swipe.side < 0) {
+		hideNotInteresting(row);
+	} else {
+		rateInteresting(row);
+	}
+}
+
+void NewsList::paintSwipe(
+		QPainter &p,
+		not_null<const Ui::NewsRow*> row) const {
+	const auto top = row->top();
+	const auto height = row->height();
+	const auto shift = _swipe.shift;
+	const auto left = (shift < 0);
+	const auto strip = left
+		? QRectF(width() + shift, top, -shift, height)
+		: QRectF(0, top, shift, height);
+	const auto block = st::newsSwipeActionWidth;
+	p.save();
+	p.setClipRect(strip, Qt::IntersectClip);
+	p.fillRect(
+		strip,
+		left ? st::newsSwipeNotInterestedBg : st::newsSwipeInterestingBg);
+	DrawQuickAction(
+		p,
+		QRect(left ? (width() - block) : 0, top, block, height),
+		left ? st::newsSwipeNotInterestedIcon : st::newsSwipeInterestingIcon,
+		(left
+			? tr::lng_news_rate_not_interested(tr::now)
+			: tr::lng_news_rate_interesting(tr::now)));
+	p.restore();
 }
 
 void NewsList::mutate(Fn<void()> mutation) {
@@ -1023,9 +1109,13 @@ void NewsList::paintEvent(QPaintEvent *e) {
 			: (row == _selected);
 		context.separator = (row != last)
 			|| (_interests && row == _interestsAfter);
-		p.translate(0, top);
+		const auto shift = (row == _swipe.row) ? _swipe.shift : 0.;
+		p.translate(shift, top);
 		row->paint(p, context);
-		p.translate(0, -top);
+		p.translate(-shift, -top);
+		if (shift) {
+			paintSwipe(p, row);
+		}
 		_heavyRows.emplace(row);
 	}
 	scheduleTimeUpdate(context.unixtime);
