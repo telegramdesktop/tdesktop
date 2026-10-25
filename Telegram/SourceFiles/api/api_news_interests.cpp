@@ -67,6 +67,26 @@ void NewsInterests::toggle(int id) {
 	_changes.fire({});
 }
 
+void NewsInterests::save(
+		base::flat_set<int> ids,
+		Fn<void()> done,
+		Fn<void()> fail) {
+	_saveTimer.cancel();
+	_sendAfter = false;
+	_selected = ids;
+	++_version;
+	_dirty = true;
+	_pendingSaves.push_back({
+		.ids = std::move(ids),
+		.done = std::move(done),
+		.fail = std::move(fail),
+	});
+	if (!_saveRequestId) {
+		send();
+	}
+	_changes.fire({});
+}
+
 void NewsInterests::flush() {
 	if (!_dirty) {
 		return;
@@ -146,31 +166,45 @@ void NewsInterests::send() {
 		_sendAfter = true;
 		return;
 	}
-	_dirty = false;
+	auto request = SaveRequest();
+	if (_pendingSaves.empty()) {
+		request.ids = _selected;
+	} else {
+		request = std::move(_pendingSaves.front());
+		_pendingSaves.erase(begin(_pendingSaves));
+	}
+	_dirty = (_selected != request.ids);
 	++_version;
 	auto ids = QVector<MTPint>();
-	ids.reserve(_selected.size());
-	for (const auto id : _selected) {
+	ids.reserve(request.ids.size());
+	for (const auto id : request.ids) {
 		ids.push_back(MTP_int(id));
 	}
 	_saveRequestId = _api.request(MTPfeed_SetInterestCategories(
 		MTP_vector<MTPint>(std::move(ids))
-	)).done([=] {
+	)).done([=, done = std::move(request.done)] {
 		sendDone();
-	}).fail([=](const MTP::Error &error) {
+		if (done) {
+			done();
+		}
+	}).fail([=, fail = std::move(request.fail)](const MTP::Error &error) {
 		sendFail(error);
+		if (fail) {
+			fail();
+		}
 	}).send();
 }
 
 void NewsInterests::sendDone() {
 	_saveRequestId = 0;
-	if (base::take(_sendAfter) && _dirty) {
+	if (!_pendingSaves.empty() || (base::take(_sendAfter) && _dirty)) {
 		send();
 	}
 	checkQuitPreventFinished();
 }
 
 void NewsInterests::sendFail(const MTP::Error &error) {
+	const auto dropped = base::take(_pendingSaves);
 	_saveRequestId = 0;
 	_saveTimer.cancel();
 	_dirty = false;
@@ -181,6 +215,11 @@ void NewsInterests::sendFail(const MTP::Error &error) {
 	_api.request(base::take(_loadRequestId)).cancel();
 	reload();
 	checkQuitPreventFinished();
+	for (const auto &request : dropped) {
+		if (request.fail) {
+			request.fail();
+		}
+	}
 }
 
 void NewsInterests::showSaveError() const {

@@ -5226,6 +5226,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_news_interests_heading" = "What are you interested in?";
 "lng_news_interests_load_error" = "Couldn't load interests.";
 "lng_news_interests_save_error" = "Couldn't save your interests.";
+"lng_news_interests_save" = "Save Interests";
+"lng_news_interests_saved" = "Interests saved.";
 "lng_news_rate_interesting" = "Interesting";
 "lng_news_rate_not_interested" = "Not interested";
 "lng_news_rated_interesting" = "You'll see more posts like this.";

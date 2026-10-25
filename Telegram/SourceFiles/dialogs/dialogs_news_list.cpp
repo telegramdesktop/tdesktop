@@ -186,6 +186,10 @@ rpl::producer<bool> NewsList::protectedShownValue() const {
 	}) | rpl::flatten_latest() | rpl::distinct_until_changed();
 }
 
+rpl::producer<int> NewsList::interestsChosenValue() const {
+	return _interestsChosen.value();
+}
+
 void NewsList::subscribeToUpdates() {
 	const auto session = &_controller->session();
 	const auto owner = &session->data();
@@ -314,7 +318,41 @@ void NewsList::decideInterests() {
 		) | rpl::on_next([=] {
 			mutate([] {});
 		}, _interests->lifetime());
+		_interests->chosenCountValue(
+		) | rpl::on_next([=](int count) {
+			const auto was = _interestsChosen.current();
+			_interestsChosen = count;
+			if ((was > 0) != (count > 0)) {
+				mutate([] {});
+			}
+		}, _interests->lifetime());
 		_interests->show();
+	});
+}
+
+void NewsList::saveInterests() {
+	const auto block = _interests.data();
+	if (!block || block->chosen().empty() || _interestsSaving) {
+		return;
+	}
+	_interestsSaving = true;
+	_controller->session().api().newsInterests().save(
+		block->chosen(),
+		crl::guard(block, [=] { interestsSaved(); }),
+		crl::guard(block, [=] { _interestsSaving = false; }));
+}
+
+void NewsList::interestsSaved() {
+	mutate([&] {
+		_interests.destroy();
+		_interestsAfter = nullptr;
+		_interestsState = InterestsState::Skipped;
+		_interestsSaving = false;
+		_interestsChosen = 0;
+	});
+	_controller->showToast(Ui::Toast::Config{
+		.text = tr::lng_news_interests_saved(tr::now, tr::marked),
+		.icon = &st::toastCheckIcon,
 	});
 }
 
@@ -587,6 +625,9 @@ void NewsList::clearData() {
 	_interestsState = InterestsState::None;
 	_interestsAnswered = false;
 	_interestsFailed = false;
+	_interestsSaving = false;
+	_interestsChosen = 0;
+	_interestsBottomPadding = 0;
 	_anchor = Anchor();
 	_rawOldest = Data::MessagePosition();
 	_receivedPage = false;
@@ -840,13 +881,21 @@ void NewsList::refreshEmpty() {
 }
 
 void NewsList::visibleTopBottomUpdated(int visibleTop, int visibleBottom) {
-	const auto scrolled = (_visibleTop != visibleTop);
+	const auto scrolled = (_visibleTop != visibleTop)
+		&& !_mutating
+		&& !_anchor.row;
 	_visibleTop = visibleTop;
 	_visibleBottom = visibleBottom;
-	if (scrolled && !_mutating && !_anchor.row && !scrollSettling()) {
+	if (scrolled && !scrollSettling()) {
 		_autoLoad = true;
 	}
-	visibleAreaUpdated();
+	if (scrolled
+		&& _interestsBottomPadding > 0
+		&& !_interestsChosen.current()) {
+		mutate([] {});
+	} else {
+		visibleAreaUpdated();
+	}
 }
 
 bool NewsList::scrollSettling() const {
@@ -1054,11 +1103,24 @@ int NewsList::resizeGetHeight(int newWidth) {
 			&& _rows.back().get() != _interestsAfter);
 	}
 	if (_empty) {
+		_interestsBottomPadding = 0;
 		_empty->resizeToWidth(
 			std::max(newWidth - 2 * st::dialogsEmptySkip, 0));
 		return st::dialogsEmptyHeight;
 	}
-	return top;
+	if (_interestsChosen.current() > 0) {
+		_interestsBottomPadding = st::newsInterestsSaveHeight
+			+ 2 * st::newsInterestsSaveBottom;
+	} else if (_interestsBottomPadding > 0) {
+		const auto desiredTop = _anchor.row
+			? (_anchor.row->top() - _anchor.shift)
+			: _visibleTop;
+		const auto needed = (desiredTop > 0)
+			? std::max(desiredTop + viewportHeight() - top, 0)
+			: 0;
+		_interestsBottomPadding = std::min(_interestsBottomPadding, needed);
+	}
+	return top + _interestsBottomPadding;
 }
 
 void NewsList::resizeEvent(QResizeEvent *e) {

@@ -511,6 +511,7 @@ bool MainWindow::hideNoQuit() {
 	if (workMode == Mode::TrayOnly || workMode == Mode::WindowAndTray) {
 		if (minimizeToTray()) {
 			if (const auto controller = sessionController()) {
+				controller->closeNews();
 				controller->clearSectionStack();
 			}
 			return true;
@@ -530,6 +531,7 @@ bool MainWindow::hideNoQuit() {
 	controller().updateIsActiveBlur();
 	updateGlobalMenu();
 	if (const auto controller = sessionController()) {
+		controller->closeNews();
 		controller->clearSectionStack();
 	}
 	return true;

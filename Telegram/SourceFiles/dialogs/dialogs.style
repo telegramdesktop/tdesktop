@@ -527,6 +527,20 @@ newsInterestsPillRipple: RippleAnimation(defaultRippleAnimation) {
 	color: lightButtonBgRipple;
 }
 newsInterestsPillRippleActive: activeButtonBgRipple;
+newsInterestsSaveHeight: 34px;
+newsInterestsSavePadding: 17px;
+newsInterestsSaveFont: semiboldFont;
+newsInterestsSaveBg: activeButtonBg;
+newsInterestsSaveBgOver: activeButtonBgOver;
+newsInterestsSaveFg: activeButtonFg;
+newsInterestsSaveRipple: RippleAnimation(defaultRippleAnimation) {
+	color: activeButtonBgRipple;
+}
+newsInterestsSaveBadgeSize: 16px;
+newsInterestsSaveBadgePadding: 4px;
+newsInterestsSaveBadgeFont: font(12px semibold);
+newsInterestsSaveBadgeSkip: 7px;
+newsInterestsSaveBottom: 19px;
 newsHiddenCardPadding: margins(10px, 10px, 10px, 10px);
 newsHiddenCardRadius: 16px;
 newsHiddenCardBg: windowBgOver;

@@ -30,6 +30,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Dialogs {
 namespace {
 
+constexpr auto kSaveShownDuration = crl::time(150);
+
 [[nodiscard]] int PillTitleLeft(bool emoji) {
 	const auto &padding = st::newsInterestsPillPadding;
 	return emoji
@@ -180,10 +182,20 @@ QImage NewsInterestsSelector::Pill::prepareRippleMask() const {
 NewsInterestsSelector::NewsInterestsSelector(
 	QWidget *parent,
 	not_null<Window::SessionController*> controller,
-	ChatHelpers::PauseReason pauseReason)
+	ChatHelpers::PauseReason pauseReason,
+	rpl::producer<base::flat_set<int>> selected,
+	Fn<void(int)> toggle)
 : RpWidget(parent)
 , _controller(controller)
-, _pauseReason(pauseReason) {
+, _pauseReason(pauseReason)
+, _toggle(std::move(toggle)) {
+	std::move(
+		selected
+	) | rpl::on_next([=](base::flat_set<int> &&ids) {
+		_selected = std::move(ids);
+		applySelected();
+	}, lifetime());
+
 	_controller->session().api().newsInterests().changes(
 	) | rpl::on_next([=] {
 		refresh();
@@ -227,21 +239,24 @@ void NewsInterestsSelector::refresh() {
 				paused);
 			const auto id = category.id;
 			pill->setClickedCallback([=] {
-				_controller->session().api().newsInterests().toggle(id);
+				_toggle(id);
 			});
 			pill->show();
 			_pills.push_back(std::move(pill));
 		}
 	}
-	const auto &selected = interests.selected();
-	for (const auto &pill : _pills) {
-		pill->setSelected(selected.contains(pill->id()));
-	}
+	applySelected();
 	if (rebuilt) {
 		if (width() > 0) {
 			resizeToWidth(width());
 		}
 		_layoutChanges.fire({});
+	}
+}
+
+void NewsInterestsSelector::applySelected() {
+	for (const auto &pill : _pills) {
+		pill->setSelected(_selected.contains(pill->id()));
 	}
 }
 
@@ -270,7 +285,15 @@ NewsInterestsBlock::NewsInterestsBlock(
 , _selector(Ui::CreateChild<NewsInterestsSelector>(
 	this,
 	controller,
-	Window::GifPauseReason::Any)) {
+	Window::GifPauseReason::Any,
+	_chosen.value(),
+	[=](int id) {
+		auto chosen = _chosen.current();
+		if (!chosen.remove(id)) {
+			chosen.emplace(id);
+		}
+		_chosen = std::move(chosen);
+	})) {
 	setAttribute(Qt::WA_OpaquePaintEvent);
 	setCursor(style::cur_default);
 
@@ -285,6 +308,18 @@ NewsInterestsBlock::NewsInterestsBlock(
 		resizeToWidth(width());
 		_layoutChanges.fire({});
 	}, lifetime());
+
+	const auto interests = &controller->session().api().newsInterests();
+	interests->changes(
+	) | rpl::on_next([=] {
+		auto chosen = base::flat_set<int>();
+		for (const auto &category : interests->categories()) {
+			if (_chosen.current().contains(category.id)) {
+				chosen.emplace(category.id);
+			}
+		}
+		_chosen = std::move(chosen);
+	}, lifetime());
 }
 
 void NewsInterestsBlock::setSeparator(bool separator) {
@@ -297,6 +332,16 @@ void NewsInterestsBlock::setSeparator(bool separator) {
 
 rpl::producer<> NewsInterestsBlock::layoutChanges() const {
 	return _layoutChanges.events();
+}
+
+const base::flat_set<int> &NewsInterestsBlock::chosen() const {
+	return _chosen.current();
+}
+
+rpl::producer<int> NewsInterestsBlock::chosenCountValue() const {
+	return _chosen.value() | rpl::map([](const base::flat_set<int> &ids) {
+		return int(ids.size());
+	});
 }
 
 int NewsInterestsBlock::resizeGetHeight(int newWidth) {
@@ -336,6 +381,141 @@ void NewsInterestsBlock::paintEvent(QPaintEvent *e) {
 	}
 }
 
+NewsInterestsSaveButton::NewsInterestsSaveButton(
+	not_null<Ui::RpWidget*> parent,
+	rpl::producer<int> count)
+: RippleButton(parent, st::newsInterestsSaveRipple)
+, _parent(parent) {
+	hide();
+	setCursor(style::cur_pointer);
+
+	tr::lng_news_interests_save(
+	) | rpl::on_next([=](const QString &text) {
+		_text = text;
+		_textWidth = st::newsInterestsSaveFont->width(_text);
+		setAccessibleName(_text);
+		updateSize();
+		update();
+	}, lifetime());
+
+	std::move(
+		count
+	) | rpl::on_next([=](int count) {
+		setCount(count);
+	}, lifetime());
+
+	_parent->sizeValue(
+	) | rpl::on_next([=] {
+		updateSize();
+	}, lifetime());
+}
+
+void NewsInterestsSaveButton::setCount(int count) {
+	const auto shown = (count > 0);
+	if (shown) {
+		_countText = QString::number(count);
+		_countWidth = st::newsInterestsSaveBadgeFont->width(_countText);
+		updateSize();
+		update();
+	}
+	if (_shown == shown) {
+		return;
+	}
+	_shown = shown;
+	if (shown) {
+		raise();
+	}
+	_shownAnimation.start(
+		[=] { updatePosition(); },
+		_shownAnimation.value(shown ? 0. : 1.),
+		shown ? 1. : 0.,
+		kSaveShownDuration);
+	updatePosition();
+}
+
+int NewsInterestsSaveButton::badgeWidth() const {
+	return std::max(
+		_countWidth + 2 * st::newsInterestsSaveBadgePadding,
+		st::newsInterestsSaveBadgeSize);
+}
+
+void NewsInterestsSaveButton::updateSize() {
+	const auto &row = st::newsRowPadding;
+	const auto natural = 2 * st::newsInterestsSavePadding
+		+ _textWidth
+		+ st::newsInterestsSaveBadgeSkip
+		+ badgeWidth();
+	const auto available = std::max(
+		_parent->width() - row.left() - row.right(),
+		0);
+	resize(std::min(natural, available), st::newsInterestsSaveHeight);
+	updatePosition();
+}
+
+void NewsInterestsSaveButton::updatePosition() {
+	const auto progress = _shownAnimation.value(_shown ? 1. : 0.);
+	const auto parentHeight = _parent->height();
+	moveToLeft(
+		(_parent->width() - width()) / 2,
+		anim::interpolate(
+			parentHeight,
+			parentHeight - height() - st::newsInterestsSaveBottom,
+			progress));
+	const auto hidden = !_shown && !_shownAnimation.animating();
+	if (hidden != isHidden()) {
+		setVisible(!hidden);
+	}
+}
+
+void NewsInterestsSaveButton::paintEvent(QPaintEvent *e) {
+	auto p = Painter(this);
+	auto hq = PainterHighQualityEnabler(p);
+
+	const auto &bg = (isOver() || isDown())
+		? st::newsInterestsSaveBgOver
+		: st::newsInterestsSaveBg;
+	const auto radius = height() / 2.;
+	p.setPen(Qt::NoPen);
+	p.setBrush(bg);
+	p.drawRoundedRect(rect(), radius, radius);
+
+	paintRipple(p, 0, 0);
+
+	const auto padding = st::newsInterestsSavePadding;
+	const auto badge = badgeWidth();
+	const auto available = std::max(
+		width() - 2 * padding - st::newsInterestsSaveBadgeSkip - badge,
+		0);
+	const auto &font = st::newsInterestsSaveFont;
+	p.setPen(st::newsInterestsSaveFg);
+	p.setFont(font);
+	p.drawTextLeft(
+		padding,
+		(height() - font->height) / 2,
+		width(),
+		(_textWidth > available) ? font->elided(_text, available) : _text);
+
+	const auto size = st::newsInterestsSaveBadgeSize;
+	const auto badgeRect = style::rtlrect(
+		width() - padding - badge,
+		(height() - size) / 2,
+		badge,
+		size,
+		width());
+	const auto badgeRadius = size / 2.;
+	p.setPen(Qt::NoPen);
+	p.setBrush(st::newsInterestsSaveFg);
+	p.drawRoundedRect(badgeRect, badgeRadius, badgeRadius);
+
+	p.setPen(bg);
+	p.setFont(st::newsInterestsSaveBadgeFont);
+	p.drawText(badgeRect, style::al_center, _countText);
+}
+
+QImage NewsInterestsSaveButton::prepareRippleMask() const {
+	return Ui::RippleAnimation::RoundRectMask(size(), height() / 2);
+}
+
 void NewsInterestsBox(
 		not_null<Ui::GenericBox*> box,
 		not_null<Window::SessionController*> controller) {
@@ -359,13 +539,23 @@ void NewsInterestsBox(
 			object_ptr<Ui::FlatLabel>(box, std::move(text), st::boxLabel),
 			st::boxPadding),
 		style::margins());
+	auto selected = rpl::single(rpl::empty) | rpl::then(
+		interests.changes()
+	) | rpl::map([=] {
+		return controller->session().api().newsInterests().selected();
+	});
+	const auto toggle = [=](int id) {
+		controller->session().api().newsInterests().toggle(id);
+	};
 	const auto pills = box->addRow(
 		object_ptr<Ui::SlideWrap<NewsInterestsSelector>>(
 			box,
 			object_ptr<NewsInterestsSelector>(
 				box,
 				controller,
-				Window::GifPauseReason::Layer),
+				Window::GifPauseReason::Layer,
+				std::move(selected),
+				toggle),
 			st::boxPadding),
 		style::margins());
 

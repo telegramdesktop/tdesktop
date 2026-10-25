@@ -61,9 +61,11 @@ public:
 	void search(const QString &query);
 	void retryLoading();
 	void checkActivation();
+	void saveInterests();
 
 	[[nodiscard]] rpl::producer<int> scrollToRequests() const;
 	[[nodiscard]] rpl::producer<bool> protectedShownValue() const;
+	[[nodiscard]] rpl::producer<int> interestsChosenValue() const;
 
 protected:
 	void visibleTopBottomUpdated(
@@ -109,6 +111,7 @@ private:
 	void applyPage(const Api::NewsFeedPage &page);
 	void holdInterests();
 	void decideInterests();
+	void interestsSaved();
 	Ui::NewsRow *addItem(not_null<HistoryItem*> item);
 	bool addGroupMembers(
 		not_null<Ui::NewsRow*> row,
@@ -203,8 +206,10 @@ private:
 	base::Timer _timeTimer;
 	rpl::event_stream<int> _scrollToRequests;
 	rpl::variable<base::flat_set<not_null<PeerData*>>> _shownPeers;
+	rpl::variable<int> _interestsChosen;
 	int _visibleTop = 0;
 	int _visibleBottom = 0;
+	int _interestsBottomPadding = 0;
 	InterestsState _interestsState = InterestsState::None;
 	bool _mutating = false;
 	bool _autoLoad = true;
@@ -213,6 +218,7 @@ private:
 	bool _readCheckQueued = false;
 	bool _interestsAnswered = false;
 	bool _interestsFailed = false;
+	bool _interestsSaving = false;
 	rpl::lifetime _dataLifetime;
 
 };

@@ -394,7 +394,15 @@ void NewsSection::setupList(int index, Api::NewsFeedType type) {
 			style::al_justify),
 		type);
 	if (type == Api::NewsFeedType::ForYou) {
-		_lists[index].list->setupSwipe(_lists[index].scroll);
+		const auto scroll = _lists[index].scroll;
+		const auto list = _lists[index].list;
+		list->setupSwipe(scroll);
+		const auto save = Ui::CreateChild<NewsInterestsSaveButton>(
+			scroll,
+			list->interestsChosenValue());
+		save->setClickedCallback([=] {
+			list->saveInterests();
+		});
 	}
 }
 

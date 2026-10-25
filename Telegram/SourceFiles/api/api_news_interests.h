@@ -42,6 +42,7 @@ public:
 
 	void reload();
 	void toggle(int id);
+	void save(base::flat_set<int> ids, Fn<void()> done, Fn<void()> fail);
 	void flush();
 	[[nodiscard]] bool isQuitPrevent();
 
@@ -52,6 +53,12 @@ public:
 	[[nodiscard]] rpl::producer<> changes() const;
 
 private:
+	struct SaveRequest {
+		base::flat_set<int> ids;
+		Fn<void()> done;
+		Fn<void()> fail;
+	};
+
 	void loadDone(const MTPfeed_InterestCategories &result);
 	void send();
 	void sendDone();
@@ -63,6 +70,7 @@ private:
 	MTP::Sender _api;
 	std::vector<NewsInterestCategory> _categories;
 	base::flat_set<int> _selected;
+	std::vector<SaveRequest> _pendingSaves;
 	base::Timer _saveTimer;
 	rpl::variable<NewsInterestsStatus> _status
 		= NewsInterestsStatus::Loading;
