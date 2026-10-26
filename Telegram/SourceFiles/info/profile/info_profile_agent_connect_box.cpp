@@ -81,8 +81,7 @@ ProviderRow::ProviderRow(
 	? session->data().customEmojiManager().create(
 		provider.iconEmojiId,
 		[=] { update(); },
-		Data::CustomEmojiSizeTag::Large,
-		st::infoAgentProviderIconSize)
+		Data::CustomEmojiSizeTag::Large)
 	: nullptr)
 , _title(st::peerListBoxItem.nameStyle, provider.title)
 , _vendor(st::defaultTextStyle, provider.vendor) {
@@ -109,22 +108,32 @@ void ProviderRow::paintEvent(QPaintEvent *e) {
 
 	const auto &st = st::peerListBoxItem;
 	const auto size = st::infoAgentProviderIconSize;
-	const auto iconLeft = st::settingsButton.iconLeft;
-	const auto iconTop = (height() - size) / 2;
+	const auto icon = QRect(
+		st::settingsButton.iconLeft,
+		(height() - size) / 2,
+		size,
+		size);
 	if (_icon && _icon->ready()) {
+		// WHY: the manager shares one instance per tag and document, so a size
+		// override is lost when another view created it first; the tag's own
+		// frame is scaled into the icon rect instead.
+		const auto frame = Data::FrameSizeFromTag(
+			Data::CustomEmojiSizeTag::Large) / style::DevicePixelRatio();
+		const auto scale = size / float64(frame);
+		auto hq = PainterHighQualityEnabler(p);
+		p.save();
+		p.translate(icon.topLeft());
+		p.scale(scale, scale);
 		_icon->paint(p, {
 			.textColor = st.nameFg->c,
 			.now = crl::now(),
-			.position = QPoint(iconLeft, iconTop),
 		});
+		p.restore();
 	} else {
 		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
 		p.setBrush(st::windowBgRipple);
-		p.drawRoundedRect(
-			QRect(iconLeft, iconTop, size, size),
-			st::roundRadiusLarge,
-			st::roundRadiusLarge);
+		p.drawRoundedRect(icon, st::roundRadiusLarge, st::roundRadiusLarge);
 	}
 
 	const auto textLeft = st::settingsButton.padding.left();
@@ -451,6 +460,10 @@ void ShowKeyStep(
 		field->setFocusFast();
 	});
 	field->setFocusFast();
+
+	if (const auto width = content->widthNoMargins(); width > 0) {
+		content->resizeToWidth(width);
+	}
 }
 
 void ShowProviderStep(
@@ -493,6 +506,10 @@ void ShowProviderStep(
 		}
 		list->resizeToWidth(list->widthNoMargins());
 	}, list->lifetime());
+
+	if (const auto width = content->widthNoMargins(); width > 0) {
+		content->resizeToWidth(width);
+	}
 }
 
 void SetupHeader(
