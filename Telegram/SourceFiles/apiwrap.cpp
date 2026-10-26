@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "apiwrap.h"
 
+#include "api/api_agent_providers.h"
 #include "api/api_ai_compose_styles.h"
 #include "api/api_attached_stickers.h"
 #include "api/api_authorizations.h"
@@ -334,7 +335,8 @@ ApiWrap::ApiWrap(not_null<Main::Session*> session)
 , _peerColors(std::make_unique<Api::PeerColors>(this))
 , _shareThemes(std::make_unique<Api::ShareThemes>(this))
 , _botInfoLocalizations(
-	std::make_unique<Api::BotInfoLocalizations>()) {
+	std::make_unique<Api::BotInfoLocalizations>())
+, _agentProviders(std::make_unique<Api::AgentProviders>(this)) {
 	crl::on_main(session, [=] {
 		// You can't use _session->lifetime() in the constructor,
 		// only queued, because it is not constructed yet.
@@ -6465,4 +6467,8 @@ Api::ShareThemes &ApiWrap::shareThemes() {
 
 Api::BotInfoLocalizations &ApiWrap::botInfoLocalizations() {
 	return *_botInfoLocalizations;
+}
+
+Api::AgentProviders &ApiWrap::agentProviders() {
+	return *_agentProviders;
 }

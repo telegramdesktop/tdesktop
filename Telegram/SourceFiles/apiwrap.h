@@ -109,6 +109,7 @@ class NewsSettings;
 class NewsVisit;
 class Usernames;
 class Websites;
+class AgentProviders;
 
 namespace details {
 
@@ -550,6 +551,7 @@ public:
 	[[nodiscard]] Api::PeerColors &peerColors();
 	[[nodiscard]] Api::ShareThemes &shareThemes();
 	[[nodiscard]] Api::BotInfoLocalizations &botInfoLocalizations();
+	[[nodiscard]] Api::AgentProviders &agentProviders();
 
 	void updatePrivacyLastSeens();
 	void refreshFavedStickers();
@@ -942,6 +944,7 @@ private:
 	const std::unique_ptr<Api::PeerColors> _peerColors;
 	const std::unique_ptr<Api::ShareThemes> _shareThemes;
 	const std::unique_ptr<Api::BotInfoLocalizations> _botInfoLocalizations;
+	const std::unique_ptr<Api::AgentProviders> _agentProviders;
 
 	mtpRequestId _wallPaperRequestId = 0;
 	QString _wallPaperSlug;

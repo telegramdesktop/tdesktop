@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_updates.h"
 
+#include "api/api_agent_providers.h"
 #include "api/api_ai_compose_styles.h"
 #include "api/api_authorizations.h"
 #include "api/api_chat_participants.h"
@@ -3256,6 +3257,11 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 			}
 		}
 		_simRestricted = restricted;
+	} break;
+
+	case mtpc_updateAgentSettings: {
+		_session->api().agentProviders().apply(
+			update.c_updateAgentSettings());
 	} break;
 
 	}

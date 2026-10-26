@@ -144,6 +144,8 @@ nice_target_sources(Telegram ${src_loc}
 PRIVATE
     ${style_files}
 
+    api/api_agent_providers.cpp
+    api/api_agent_providers.h
     api/api_ai_compose_styles.cpp
     api/api_ai_compose_styles.h
     api/api_attached_stickers.cpp
