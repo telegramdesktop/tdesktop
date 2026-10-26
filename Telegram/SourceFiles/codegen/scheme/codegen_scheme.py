@@ -96,6 +96,9 @@ generate({
 
   'dumpToText': {
     'include': 'mtproto/details/mtproto_dump_to_text.h',
+    'hiddenValues': [
+      'agent.connect.key',
+    ],
   },
 
 })

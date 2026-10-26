@@ -57,6 +57,10 @@ struct DumpToTextBuffer {
 		return add("[ERROR] (").add(problem).add(")");
 	}
 
+	void hideNextLeaf() {
+		hideLeaf = true;
+	}
+
 	void ensureLength(int32 add) {
 		if (size + add <= alloced) return;
 
@@ -74,6 +78,7 @@ struct DumpToTextBuffer {
 	char *p = nullptr;
 	int size = 0;
 	int alloced = 0;
+	bool hideLeaf = false;
 
 };
 
