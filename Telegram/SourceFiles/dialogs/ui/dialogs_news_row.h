@@ -88,6 +88,7 @@ public:
 	[[nodiscard]] int top() const;
 	void setTop(int top);
 	void setCoverHeight(int height);
+	void uncover();
 	[[nodiscard]] bool covered() const;
 
 	[[nodiscard]] TimeId timeChanges(TimeId now) const;

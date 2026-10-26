@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_news_feed.h"
 #include "api/api_news_interests.h"
 #include "apiwrap.h"
+#include "base/call_delayed.h"
 #include "base/unixtime.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
@@ -43,6 +44,8 @@ namespace Dialogs {
 namespace {
 
 constexpr auto kPreloadScreens = 2;
+constexpr auto kCollapseDelay = crl::time(3000);
+constexpr auto kCollapseDuration = crl::time(150);
 
 [[nodiscard]] bool IsNewsPost(not_null<HistoryItem*> item) {
 	return item->isRegular()
@@ -662,9 +665,16 @@ void NewsList::hideNotInteresting(not_null<Ui::NewsRow*> row) {
 	sendRating(peer, msgId, false);
 	mutate([&] {
 		auto card = base::make_unique_q<NewsHiddenCard>(this, peer);
+		const auto raw = card.get();
 		card->undoRequests(
 		) | rpl::on_next([=] {
 			undoNotInteresting(row);
+		}, card->lifetime());
+		card->confirmations(
+		) | rpl::on_next([=] {
+			base::call_delayed(kCollapseDelay, raw, [=] {
+				startCollapse(row);
+			});
 		}, card->lifetime());
 		card->events(
 		) | rpl::filter([](not_null<QEvent*> e) {
@@ -697,6 +707,38 @@ void NewsList::undoNotInteresting(not_null<Ui::NewsRow*> row) {
 	sendRating(hidden->peer, hidden->msgId, true);
 	mutate([&] {
 		hidden->card = nullptr;
+		row->uncover();
+	});
+}
+
+void NewsList::startCollapse(not_null<Ui::NewsRow*> row) {
+	const auto i = _hidden.find(row);
+	if (i == end(_hidden) || i->second.collapse.animating()) {
+		return;
+	}
+	const auto top = row->top();
+	const auto bottom = top + row->height();
+	// Not !isHidden(): Added and search results hide For You via an ancestor.
+	if (!isVisible() || bottom <= _visibleTop || top >= _visibleBottom) {
+		finishCollapse(row);
+		return;
+	}
+	const auto step = [=] {
+		const auto j = _hidden.find(row);
+		if (j == end(_hidden)) {
+			return;
+		} else if (!isVisible() || !j->second.collapse.animating()) {
+			finishCollapse(row);
+		} else {
+			mutate([] {});
+		}
+	};
+	i->second.collapse.start(step, 1., 0., kCollapseDuration);
+}
+
+void NewsList::finishCollapse(not_null<Ui::NewsRow*> row) {
+	mutate([&] {
+		_hidden.remove(row);
 		row->setCoverHeight(0);
 	});
 }
@@ -1089,9 +1131,13 @@ int NewsList::resizeGetHeight(int newWidth) {
 		if (hidden != end(_hidden)) {
 			const auto card = hidden->second.card.get();
 			card->resizeToWidth(newWidth);
-			card->moveToLeft(0, top, newWidth);
+			const auto slot = anim::interpolate(
+				0,
+				card->height(),
+				hidden->second.collapse.value(1.));
+			card->setGeometryToLeft(0, top, newWidth, slot, newWidth);
 			card->show();
-			row->setCoverHeight(card->height());
+			row->setCoverHeight(slot);
 		}
 		top += row->resizeGetHeight(newWidth);
 		if (_interests && row.get() == _interestsAfter) {
@@ -1099,8 +1145,8 @@ int NewsList::resizeGetHeight(int newWidth) {
 		}
 	}
 	if (_interests) {
-		_interests->setSeparator(!_rows.empty()
-			&& _rows.back().get() != _interestsAfter);
+		_interests->setSeparator(
+			top > _interests->y() + _interests->height());
 	}
 	if (_empty) {
 		_interestsBottomPadding = 0;
@@ -1148,6 +1194,9 @@ void NewsList::paintEvent(QPaintEvent *e) {
 		const auto from = std::max(clip.y(), rowsBottom);
 		p.fillRect(clip.x(), from, clip.width(), till - from, st::dialogsBg);
 	}
+	const auto contentBottom = std::max(
+		rowsBottom,
+		_interests ? (_interests->y() + _interests->height()) : 0);
 	auto context = Ui::NewsRowPaintContext{
 		.lineCache = &_lineCache,
 		.now = crl::now(),
@@ -1169,8 +1218,7 @@ void NewsList::paintEvent(QPaintEvent *e) {
 			: _pressed
 			? (row == _pressed)
 			: (row == _selected);
-		context.separator = (row != last)
-			|| (_interests && row == _interestsAfter);
+		context.separator = (top + row->height() < contentBottom);
 		const auto shift = (row == _swipe.row) ? _swipe.shift : 0.;
 		p.translate(shift, top);
 		row->paint(p, context);

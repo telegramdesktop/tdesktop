@@ -241,6 +241,10 @@ rpl::producer<> NewsHiddenCard::undoRequests() const {
 	return _undoRequests.events();
 }
 
+rpl::producer<> NewsHiddenCard::confirmations() const {
+	return _confirmations.events();
+}
+
 int NewsHiddenCard::resizeGetHeight(int newWidth) {
 	const auto inner = InnerRect(CardRect(newWidth));
 	const auto header = HeaderHeight();
@@ -297,6 +301,7 @@ void NewsHiddenCard::setState(State state) {
 	_fromChannel->hide();
 	_likeThis->hide();
 	update();
+	_confirmations.fire({});
 }
 
 void NewsHiddenCard::refresh() {

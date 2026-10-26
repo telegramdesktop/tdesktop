@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/weak_ptr.h"
 #include "data/data_messages.h"
 #include "data/data_types.h"
+#include "ui/effects/animations.h"
 #include "ui/rp_widget.h"
 
 class HistoryItem;
@@ -93,6 +94,7 @@ private:
 		base::unique_qptr<NewsHiddenCard> card;
 		not_null<PeerData*> peer;
 		MsgId msgId = 0;
+		Ui::Animations::Simple collapse;
 	};
 	struct Swipe {
 		Ui::NewsRow *row = nullptr;
@@ -138,6 +140,8 @@ private:
 	void rateInteresting(not_null<Ui::NewsRow*> row);
 	void hideNotInteresting(not_null<Ui::NewsRow*> row);
 	void undoNotInteresting(not_null<Ui::NewsRow*> row);
+	void startCollapse(not_null<Ui::NewsRow*> row);
+	void finishCollapse(not_null<Ui::NewsRow*> row);
 	void sendRating(
 		not_null<PeerData*> peer,
 		MsgId msgId,

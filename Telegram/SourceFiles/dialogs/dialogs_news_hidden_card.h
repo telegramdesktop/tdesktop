@@ -23,6 +23,7 @@ public:
 	NewsHiddenCard(QWidget *parent, not_null<PeerData*> peer);
 
 	[[nodiscard]] rpl::producer<> undoRequests() const;
+	[[nodiscard]] rpl::producer<> confirmations() const;
 
 protected:
 	int resizeGetHeight(int newWidth) override;
@@ -47,6 +48,7 @@ private:
 	const not_null<Option*> _fromChannel;
 	const not_null<Option*> _likeThis;
 	rpl::event_stream<> _undoRequests;
+	rpl::event_stream<> _confirmations;
 	State _state = State::Hidden;
 
 };

@@ -621,10 +621,14 @@ void NewsRow::setTop(int top) {
 }
 
 void NewsRow::setCoverHeight(int height) {
-	if (height > 0) {
-		_covered = 1;
-		_height = height;
-	} else if (_covered) {
+	Expects(height >= 0);
+
+	_covered = 1;
+	_height = height;
+}
+
+void NewsRow::uncover() {
+	if (_covered) {
 		_covered = 0;
 		_layoutWidth = 0;
 	}
