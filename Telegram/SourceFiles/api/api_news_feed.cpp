@@ -650,7 +650,7 @@ void NewsReadMark::refreshDone(
 		data.vstate());
 	const auto accepted = AcceptedReadFrontiers(owner, fresh.data());
 	histories.applyPeerDialogs(fresh);
-	for (const auto fields : partial) {
+	for (const auto &fields : partial) {
 		const auto history = owner->history(peerFromMTP(fields->vpeer()));
 		history->applyDialogFields(
 			CurrentFolder(history, *fields),
