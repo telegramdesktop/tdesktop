@@ -44,6 +44,7 @@ namespace Info::Profile {
 namespace {
 
 constexpr auto kConnectedToastDuration = 5 * crl::time(1000);
+constexpr auto kIconPlaceholderOpacity = 0.3;
 
 struct State {
 	rpl::variable<bool> keyStep;
@@ -132,7 +133,9 @@ void ProviderRow::paintEvent(QPaintEvent *e) {
 	} else {
 		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
-		p.setBrush(st::windowBgRipple);
+		p.setBrush(anim::with_alpha(
+			st::windowSubTextFg->c,
+			kIconPlaceholderOpacity));
 		p.drawRoundedRect(icon, st::roundRadiusLarge, st::roundRadiusLarge);
 	}
 

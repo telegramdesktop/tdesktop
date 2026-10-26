@@ -67,6 +67,14 @@ void AddAgentBotSections(
 
 	raw->setDuration(st::infoSlideDuration)->toggleOn(AddKeyShownValue(bot));
 
+	// Layout insertion shows even wrappers whose initial toggle is off.
+	raw->shownValue(
+	) | rpl::filter([=](bool shown) {
+		return shown && !raw->toggled();
+	}) | rpl::on_next([=] {
+		raw->finishAnimating();
+	}, raw->lifetime());
+
 	const auto agent = &bot->session().api().agentProviders();
 	agent->isAgentBotValue(
 		bot
