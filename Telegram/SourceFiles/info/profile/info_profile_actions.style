@@ -72,3 +72,32 @@ infoHoursOuter: RoundButton(defaultActiveButton) {
 infoHoursOuterMargin: margins(8px, 4px, 8px, 4px);
 infoHoursDaySkip: 6px;
 infoHoursArrowSize: 4px;
+
+infoAgentProviderIconSize: 24px;
+infoAgentConnectBack: IconButton(boxTitleClose) {
+	icon: icon {{ "box_button_back", boxTitleCloseFg }};
+	iconOver: icon {{ "box_button_back", boxTitleCloseFgOver }};
+}
+infoAgentProviderBox: Box(defaultBox) {
+	buttonHeight: 0px;
+}
+infoAgentKeyBox: collectionEditBox;
+infoAgentKeyField: InputField(defaultInputField) {
+	textMargins: margins(0px, 10px, 0px, 2px);
+	placeholderFg: placeholderFg;
+	placeholderFgActive: placeholderFgActive;
+	placeholderFgError: placeholderFgActive;
+	placeholderScale: 0.;
+	placeholderFont: boxTextFont;
+	heightMin: 36px;
+}
+infoAgentKeyError: FlatLabel(defaultFlatLabel) {
+	textFg: attentionButtonFg;
+	style: boxTextStyle;
+}
+infoAgentConnectingLabel: FlatLabel(defaultFlatLabel) {
+	textFg: activeButtonFg;
+	style: semiboldTextStyle;
+}
+infoAgentConnectingSpinnerSize: 14px;
+infoAgentConnectingSkip: 6px;

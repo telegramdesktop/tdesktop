@@ -65,6 +65,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/channel_statistics/earn/earn_format.h"
 #include "info/channel_statistics/earn/earn_icons.h"
 #include "info/channel_statistics/earn/info_channel_earn_list.h"
+#include "info/profile/info_profile_agent_section.h"
 #include "info/profile/info_profile_icon.h"
 #include "info/profile/info_profile_phone_menu.h"
 #include "info/profile/info_profile_text.h"
@@ -2824,6 +2825,9 @@ void DetailsFiller::buildBlocks() {
 	_blocks.add(makeInfo());
 	if (const auto user = _peer->asUser()) {
 		_blocks.add(makeAddAsContact(user));
+		if (user->isBot() && !_topic && !_sublist) {
+			AddAgentBotSections(_blocks, _controller, user);
+		}
 		addBotVerify();
 		if (const auto info = user->botInfo.get()) {
 			if (info->hasMainApp) {

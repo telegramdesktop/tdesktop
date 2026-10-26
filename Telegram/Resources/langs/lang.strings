@@ -9835,4 +9835,21 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_dictation_all_styles" = "All Styles";
 "lng_dictation_original" = "Restore Original";
 
+"lng_agent_add_key" = "Add Your AI API key";
+"lng_agent_add_key_about" = "This chatbot works only if you have an active subscription for an AI service.";
+"lng_agent_connect_title" = "Connect API Key";
+"lng_agent_provider_title" = "Provider";
+"lng_agent_provider_about" = "Select the AI provider you have an account with.";
+"lng_agent_key_title" = "API Key";
+"lng_agent_key_label" = "API key";
+"lng_agent_key_placeholder" = "Paste your {vendor} API key";
+"lng_agent_key_invalid" = "Invalid API key";
+"lng_agent_key_about" = "Get your API key or API token in {link}.";
+"lng_agent_key_about_link" = "your AI provider's settings";
+"lng_agent_connect_button" = "Connect {title}";
+"lng_agent_connecting" = "Connecting…";
+"lng_agent_provider_unavailable" = "{title} did not respond. Try again later.";
+"lng_agent_connected_title" = "{title} connected!";
+"lng_agent_connected_text" = "You can now use {bot}.";
+
 // Keys finished
