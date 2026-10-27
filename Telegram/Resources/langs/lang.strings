@@ -9851,5 +9851,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_agent_provider_unavailable" = "{title} did not respond. Try again later.";
 "lng_agent_connected_title" = "{title} connected!";
 "lng_agent_connected_text" = "You can now use {bot}.";
+"lng_agent_add_another" = "Add Another Provider";
+"lng_agent_delete_hint" = "Right-click a provider to delete it.";
 
 // Keys finished

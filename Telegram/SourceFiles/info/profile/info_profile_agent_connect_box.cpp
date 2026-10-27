@@ -59,13 +59,15 @@ public:
 	ProviderRow(
 		QWidget *parent,
 		not_null<Main::Session*> session,
-		const Api::AgentProvider &provider);
+		const Api::AgentProvider &provider,
+		AgentProviderRowColumns columns);
 
 	void setInteractive(bool interactive);
 
 private:
 	void paintEvent(QPaintEvent *e) override;
 
+	const AgentProviderRowColumns _columns;
 	std::unique_ptr<Ui::Text::CustomEmoji> _icon;
 	Ui::Text::String _title;
 	Ui::Text::String _vendor;
@@ -76,8 +78,10 @@ private:
 ProviderRow::ProviderRow(
 	QWidget *parent,
 	not_null<Main::Session*> session,
-	const Api::AgentProvider &provider)
+	const Api::AgentProvider &provider,
+	AgentProviderRowColumns columns)
 : RippleButton(parent, st::defaultRippleAnimation)
+, _columns(columns)
 , _icon(provider.iconEmojiId
 	? session->data().customEmojiManager().create(
 		provider.iconEmojiId,
@@ -110,7 +114,7 @@ void ProviderRow::paintEvent(QPaintEvent *e) {
 	const auto &st = st::peerListBoxItem;
 	const auto size = st::infoAgentProviderIconSize;
 	const auto icon = QRect(
-		st::settingsButton.iconLeft,
+		_columns.iconLeft,
 		(height() - size) / 2,
 		size,
 		size);
@@ -139,10 +143,8 @@ void ProviderRow::paintEvent(QPaintEvent *e) {
 		p.drawRoundedRect(icon, st::roundRadiusLarge, st::roundRadiusLarge);
 	}
 
-	const auto textLeft = st::settingsButton.padding.left();
-	const auto available = width()
-		- textLeft
-		- st::settingsButton.padding.right();
+	const auto textLeft = _columns.textLeft;
+	const auto available = width() - textLeft - _columns.textRight;
 	p.setPen(st.nameFg);
 	_title.draw(p, {
 		.position = { textLeft, st.namePosition.y() },
@@ -157,6 +159,14 @@ void ProviderRow::paintEvent(QPaintEvent *e) {
 		.availableWidth = available,
 		.elisionLines = 1,
 	});
+}
+
+[[nodiscard]] AgentProviderRowColumns BoxRowColumns() {
+	return {
+		.iconLeft = st::settingsButton.iconLeft,
+		.textLeft = st::settingsButton.padding.left(),
+		.textRight = st::settingsButton.padding.right(),
+	};
 }
 
 void ResetPage(not_null<Ui::GenericBox*> box, const style::Box &st) {
@@ -413,7 +423,11 @@ void ShowKeyStep(
 	const auto content = box->verticalLayout();
 	Ui::AddSkip(content);
 	content->add(
-		object_ptr<ProviderRow>(content, &bot->session(), provider),
+		object_ptr<ProviderRow>(
+			content,
+			&bot->session(),
+			provider,
+			BoxRowColumns()),
 		style::margins(),
 		style::al_justify
 	)->setInteractive(false);
@@ -496,7 +510,11 @@ void ShowProviderStep(
 		list->clear();
 		for (const auto &provider : providers) {
 			const auto row = list->add(
-				object_ptr<ProviderRow>(list, session, provider),
+				object_ptr<ProviderRow>(
+					list,
+					session,
+					provider,
+					BoxRowColumns()),
 				style::margins(),
 				style::al_justify);
 			row->setClickedCallback([=] {
@@ -564,6 +582,14 @@ void SetupHeader(
 }
 
 } // namespace
+
+object_ptr<Ui::RippleButton> MakeAgentProviderRow(
+		QWidget *parent,
+		not_null<Main::Session*> session,
+		const Api::AgentProvider &provider,
+		AgentProviderRowColumns columns) {
+	return object_ptr<ProviderRow>(parent, session, provider, columns);
+}
 
 void AgentConnectBox(
 		not_null<Ui::GenericBox*> box,

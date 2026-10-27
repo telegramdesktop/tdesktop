@@ -81,6 +81,7 @@ public:
 		not_null<PeerData*> peer) const;
 
 	void requestSettings();
+	void reloadSettings();
 	[[nodiscard]] const AgentSettings &settings() const;
 	[[nodiscard]] rpl::producer<AgentSettings> settingsValue() const;
 

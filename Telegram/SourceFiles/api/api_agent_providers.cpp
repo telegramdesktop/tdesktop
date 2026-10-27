@@ -84,10 +84,16 @@ rpl::producer<bool> AgentProviders::isAgentBotValue(
 }
 
 void AgentProviders::requestSettings() {
-	const auto &current = settings();
-	if (_settingsRequestId || current.loaded || current.noAccess) {
+	if (!_settingsRequestId && !settings().loaded) {
+		reloadSettings();
+	}
+}
+
+void AgentProviders::reloadSettings() {
+	if (settings().noAccess) {
 		return;
 	}
+	_api.request(base::take(_settingsRequestId)).cancel();
 	_settingsRequestId = _api.request(MTPagent_GetSettings(
 	)).done([=](const MTPagent_Settings &result) {
 		_settingsRequestId = 0;

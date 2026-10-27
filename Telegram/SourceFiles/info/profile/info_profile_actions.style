@@ -74,6 +74,9 @@ infoHoursDaySkip: 6px;
 infoHoursArrowSize: 4px;
 
 infoAgentProviderIconSize: 24px;
+infoAgentProviderIconLeft: 24px;
+infoAgentProviderCheck: icon {{ "player/player_check", infoIconFg }};
+infoAgentAddProviderIcon: icon {{ "menu/edit_stars_add", infoIconFg, point(4px, 4px) }};
 infoAgentConnectBack: IconButton(boxTitleClose) {
 	icon: icon {{ "box_button_back", boxTitleCloseFg }};
 	iconOver: icon {{ "box_button_back", boxTitleCloseFgOver }};
