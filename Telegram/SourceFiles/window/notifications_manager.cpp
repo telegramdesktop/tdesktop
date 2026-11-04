@@ -43,6 +43,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/mtproto_config.h"
 #include "platform/platform_notifications_manager.h"
 #include "storage/storage_account.h"
+#include "ui/emoji_config.h"
 #include "window/notifications_manager_default.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
@@ -117,6 +118,133 @@ base::options::toggle HideReplyButtonOption({
 
 [[nodiscard]] QString PlaceholderReactionText() {
 	static const auto result = QString::fromUtf8("\xf0\x9f\x92\xad");
+	return result;
+}
+
+struct EmojiCodeRange {
+	char32_t first = 0;
+	char32_t last = 0;
+};
+
+// Emoji_Presentation ranges from Unicode 18.0 emoji-data.txt.
+constexpr auto kEmojiPresentationRanges = std::array<EmojiCodeRange, 80>{ {
+	{ 0x231A, 0x231B }, { 0x23E9, 0x23EC },
+	{ 0x23F0, 0x23F0 }, { 0x23F3, 0x23F3 },
+	{ 0x25FD, 0x25FE }, { 0x2614, 0x2615 },
+	{ 0x2648, 0x2653 }, { 0x267F, 0x267F },
+	{ 0x2693, 0x2693 }, { 0x26A1, 0x26A1 },
+	{ 0x26AA, 0x26AB }, { 0x26BD, 0x26BE },
+	{ 0x26C4, 0x26C5 }, { 0x26CE, 0x26CE },
+	{ 0x26D4, 0x26D4 }, { 0x26EA, 0x26EA },
+	{ 0x26F2, 0x26F3 }, { 0x26F5, 0x26F5 },
+	{ 0x26FA, 0x26FA }, { 0x26FD, 0x26FD },
+	{ 0x2705, 0x2705 }, { 0x270A, 0x270B },
+	{ 0x2728, 0x2728 }, { 0x274C, 0x274C },
+	{ 0x274E, 0x274E }, { 0x2753, 0x2755 },
+	{ 0x2757, 0x2757 }, { 0x2795, 0x2797 },
+	{ 0x27B0, 0x27B0 }, { 0x27BF, 0x27BF },
+	{ 0x2B1B, 0x2B1C }, { 0x2B50, 0x2B50 },
+	{ 0x2B55, 0x2B55 }, { 0x1F004, 0x1F004 },
+	{ 0x1F0CF, 0x1F0CF }, { 0x1F18E, 0x1F18E },
+	{ 0x1F191, 0x1F19A }, { 0x1F1E6, 0x1F1FF },
+	{ 0x1F201, 0x1F201 }, { 0x1F21A, 0x1F21A },
+	{ 0x1F22F, 0x1F22F }, { 0x1F232, 0x1F236 },
+	{ 0x1F238, 0x1F23A }, { 0x1F250, 0x1F251 },
+	{ 0x1F300, 0x1F320 }, { 0x1F32D, 0x1F335 },
+	{ 0x1F337, 0x1F37C }, { 0x1F37E, 0x1F393 },
+	{ 0x1F3A0, 0x1F3CA }, { 0x1F3CF, 0x1F3D3 },
+	{ 0x1F3E0, 0x1F3F0 }, { 0x1F3F4, 0x1F3F4 },
+	{ 0x1F3F8, 0x1F43E }, { 0x1F440, 0x1F440 },
+	{ 0x1F442, 0x1F4FC }, { 0x1F4FF, 0x1F53D },
+	{ 0x1F54B, 0x1F54E }, { 0x1F550, 0x1F567 },
+	{ 0x1F57A, 0x1F57A }, { 0x1F595, 0x1F596 },
+	{ 0x1F5A4, 0x1F5A4 }, { 0x1F5FB, 0x1F64F },
+	{ 0x1F680, 0x1F6C5 }, { 0x1F6CC, 0x1F6CC },
+	{ 0x1F6D0, 0x1F6D2 }, { 0x1F6D5, 0x1F6D9 },
+	{ 0x1F6DC, 0x1F6DF }, { 0x1F6EB, 0x1F6EC },
+	{ 0x1F6F4, 0x1F6FC }, { 0x1F7E0, 0x1F7EB },
+	{ 0x1F7F0, 0x1F7F0 }, { 0x1F90C, 0x1F93A },
+	{ 0x1F93C, 0x1F945 }, { 0x1F947, 0x1F9FF },
+	{ 0x1FA70, 0x1FA7C }, { 0x1FA80, 0x1FAC6 },
+	{ 0x1FAC8, 0x1FAC8 }, { 0x1FACC, 0x1FADD },
+	{ 0x1FADF, 0x1FAEB }, { 0x1FAEF, 0x1FAFA },
+} };
+
+[[nodiscard]] bool IsEmojiPresentation(char32_t code) {
+	const auto i = ranges::upper_bound(
+		kEmojiPresentationRanges,
+		code,
+		ranges::less(),
+		&EmojiCodeRange::first);
+	return (i != begin(kEmojiPresentationRanges))
+		&& (code <= (i - 1)->last);
+}
+
+[[nodiscard]] bool IsKnownSingleEmoji(QStringView text) {
+	auto length = 0;
+	if (Ui::Emoji::Find(text, &length) && (length == text.size())) {
+		return true;
+	}
+	if (text.size() == 1) {
+		// Handle PostfixRequired emoji (©, ®, ™) that Ui::Emoji::Find
+		// rejects without U+FE0F.
+		const QChar withPostfix[2] = { text[0], QChar(Ui::Emoji::kPostfix) };
+		return Ui::Emoji::Find(withPostfix, withPostfix + 2, &length)
+			&& (length == 2);
+	}
+	return false;
+}
+
+[[nodiscard]] bool NeedsEmojiPresentationSelector(char32_t code) {
+	if (code == 0x200D
+		|| code == 0x20E3
+		|| code == 0xFE0E
+		|| code == 0xFE0F
+		|| (code >= 0x1F3FB && code <= 0x1F3FF)
+		|| (code >= 0x1F1E6 && code <= 0x1F1FF)
+		|| (code >= 0xE0020 && code <= 0xE007F)) {
+		return false;
+	}
+	return !IsEmojiPresentation(code);
+}
+
+[[nodiscard]] QString WithEmojiPresentation(const QString &text) {
+	if (text.isEmpty() || !IsKnownSingleEmoji(text)) {
+		return text;
+	}
+	const auto size = int(text.size());
+	auto result = QString();
+	auto copied = 0;
+	for (auto i = 0; i < size;) {
+		const auto unit = text[i];
+		auto step = 1;
+		auto code = char32_t(unit.unicode());
+		if (unit.isHighSurrogate()
+			&& (i + 1 < size)
+			&& text[i + 1].isLowSurrogate()) {
+			code = QChar::surrogateToUcs4(unit, text[i + 1]);
+			step = 2;
+		}
+		const auto next = i + step;
+		const auto followedByBoundary = (next == size)
+			|| (text[next] == QChar(0x200D))
+			|| (text[next] == QChar(0x20E3));
+		if (followedByBoundary && NeedsEmojiPresentationSelector(code)) {
+			if (result.isEmpty()) {
+				result.reserve(size + 2);
+			}
+			result.append(text.constData() + copied, next - copied);
+			result.append(QChar(Ui::Emoji::kPostfix));
+			copied = next;
+		}
+		i = next;
+	}
+	if (result.isEmpty()) {
+		return text;
+	}
+	if (copied < size) {
+		result.append(text.constData() + copied, size - copied);
+	}
 	return result;
 }
 
@@ -1386,12 +1514,14 @@ TextWithEntities Manager::ComposeReactionEmoji(
 		not_null<Main::Session*> session,
 		const Data::ReactionId &reaction) {
 	if (const auto emoji = std::get_if<QString>(&reaction.data)) {
-		return TextWithEntities{ *emoji };
+		return TextWithEntities{ WithEmojiPresentation(*emoji) };
 	}
 	const auto id = v::get<DocumentId>(reaction.data);
 	const auto document = session->data().document(id);
 	const auto sticker = document->sticker();
-	const auto text = sticker ? sticker->alt : PlaceholderReactionText();
+	const auto text = sticker
+		? WithEmojiPresentation(sticker->alt)
+		: PlaceholderReactionText();
 	return TextWithEntities{
 		text,
 		{
@@ -1450,7 +1580,7 @@ TextWithEntities Manager::ComposeReactionNotification(
 				lt_reaction,
 				reactionWithEntities,
 				lt_emoji,
-				tr::marked(sticker->alt),
+				tr::marked(WithEmojiPresentation(sticker->alt)),
 				tr::marked);
 		}
 		return simple(tr::lng_reaction_document);
