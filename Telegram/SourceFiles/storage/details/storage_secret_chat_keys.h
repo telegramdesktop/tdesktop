@@ -7,9 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "storage/details/storage_secret_chat_file.h"
+
 #include <QtCore/QByteArray>
 #include <QtCore/QString>
-#include <optional>
 
 namespace Storage::details {
 
@@ -22,7 +23,7 @@ public:
 		const SecretChatMasterKey &master,
 		quint64 chatId);
 
-	[[nodiscard]] std::optional<QByteArray> read() const;
+	[[nodiscard]] FileReadResult read() const;
 
 	[[nodiscard]] bool write(const QByteArray &payload);
 

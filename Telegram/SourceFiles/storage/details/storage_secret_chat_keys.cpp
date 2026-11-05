@@ -25,6 +25,7 @@ constexpr auto kKeySize = 32;
 constexpr auto kMacSize = 32;
 constexpr auto kIvSize = 16;
 constexpr auto kHeaderSize = int64(4 + 4 + 8); // magic + version + chat id
+constexpr auto kMaxKeyFileSize = int64(1024) * 1024;
 
 [[nodiscard]] bytes::const_span ConstSpan(const QByteArray &value) {
 	return bytes::const_span(
@@ -72,25 +73,37 @@ QByteArray SecretChatKeysFile::macKey() const {
 	).left(kMacSize);
 }
 
-std::optional<QByteArray> SecretChatKeysFile::read() const {
+FileReadResult SecretChatKeysFile::read() const {
 	auto file = QFile(_path);
 	if (!file.exists()) {
-		return std::nullopt;
+		return FileReadResult{ .status = FileReadStatus::Missing };
 	}
 	if (!file.open(QIODevice::ReadOnly)) {
 		LOG(("SecretChats Error: could not read the key file of chat "
 			"%1."
 			).arg(qint64(_chatId)));
-		return std::nullopt;
+		return FileReadResult{ .status = FileReadStatus::Unreadable };
 	}
 	const auto data = file.readAll();
+	const auto error = file.error();
 	file.close();
 
+	if (error != QFileDevice::NoError) {
+		LOG(("SecretChats Error: the key file of chat %1 failed to "
+			"read."
+			).arg(qint64(_chatId)));
+		return FileReadResult{ .status = FileReadStatus::Unreadable };
+	}
+	if (data.size() > kMaxKeyFileSize) {
+		LOG(("SecretChats Error: key file of chat %1 is too big."
+			).arg(qint64(_chatId)));
+		return FileReadResult{ .status = FileReadStatus::Damaged };
+	}
 	if (data.size() < kHeaderSize + kIvSize + kMacSize
 		|| memcmp(data.constData(), kMagic, 4) != 0) {
 		LOG(("SecretChats Error: key file of chat %1 is damaged."
 			).arg(qint64(_chatId)));
-		return std::nullopt;
+		return FileReadResult{ .status = FileReadStatus::Damaged };
 	}
 	auto version = qint32();
 	memcpy(&version, data.constData() + 4, sizeof(version));
@@ -105,7 +118,7 @@ std::optional<QByteArray> SecretChatKeysFile::read() const {
 			).arg(
 				version
 			).arg(qint64(chatId)));
-		return std::nullopt;
+		return FileReadResult{ .status = FileReadStatus::Damaged };
 	}
 	const auto sealedSize
 		= data.size()
@@ -117,13 +130,13 @@ std::optional<QByteArray> SecretChatKeysFile::read() const {
 	if (tag != HmacSha256(macKey(), body)) {
 		LOG(("SecretChats Error: key file of chat %1 failed its seal."
 			).arg(qint64(_chatId)));
-		return std::nullopt;
+		return FileReadResult{ .status = FileReadStatus::Damaged };
 	}
 	const auto block = qsizetype(CtrState::kBlockSize);
 	if (sealedSize <= 0 || (sealedSize % block) != 0) {
 		LOG(("SecretChats Error: key file of chat %1 has a bad size."
 			).arg(qint64(_chatId)));
-		return std::nullopt;
+		return FileReadResult{ .status = FileReadStatus::Damaged };
 	}
 	const auto iv = data.mid(kHeaderSize, kIvSize);
 	auto plain = data.mid(kHeaderSize + kIvSize, sealedSize);
@@ -132,15 +145,18 @@ std::optional<QByteArray> SecretChatKeysFile::read() const {
 	auto payloadSize = qint32();
 	memcpy(&payloadSize, plain.constData(), sizeof(payloadSize));
 	if (payloadSize < 0
-		|| payloadSize > plain.size(
-	)
-		- qsizetype(sizeof(payloadSize))) {
+		|| payloadSize > plain.size()
+			- qsizetype(
+			sizeof(payloadSize))) {
 		LOG(("SecretChats Error: key file of chat %1 has a bad "
 			"payload."
 			).arg(qint64(_chatId)));
-		return std::nullopt;
+		return FileReadResult{ .status = FileReadStatus::Damaged };
 	}
-	return plain.mid(sizeof(payloadSize), payloadSize);
+	return FileReadResult{
+		.status = FileReadStatus::Ok,
+		.data = plain.mid(sizeof(payloadSize), payloadSize),
+	};
 }
 
 bool SecretChatKeysFile::write(const QByteArray &payload) {

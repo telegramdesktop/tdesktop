@@ -80,11 +80,16 @@ void Instance::start() {
 		return;
 	}
 	for (const auto id : local.secretChatsIds()) {
-		const auto serialized = local.readSecretChatState(id);
-		auto state = serialized.isEmpty()
-			? std::nullopt
-			: DeserializeState(serialized);
-		if (!state) {
+		const auto stateRead = local.readSecretChatState(id);
+		if (stateRead.status
+			== Storage::details::FileReadStatus::Unreadable) {
+			LOG(("SecretChats Error: chat %1 is quarantined: its "
+				"state "
+				"exists but cannot be read right now.").arg(
+					rawIdFromSecretChatId(id)));
+			continue;
+		} else if (stateRead.status
+			!= Storage::details::FileReadStatus::Ok) {
 			LOG(
 				("SecretChats Error: could not read chat %1, "
 					"removing."
@@ -92,9 +97,33 @@ void Instance::start() {
 			local.removeSecretChat(id);
 			continue;
 		}
-		const auto keys = local.readSecretChatKeys(id);
-		if (!ApplyStateKeys(*state, keys)) {
+		auto state = DeserializeState(stateRead.data);
+		if (!state) {
+			LOG(("SecretChats Error: could not parse chat %1, "
+				"removing."
+				).arg(rawIdFromSecretChatId(id)));
+			local.removeSecretChat(id);
+			continue;
+		}
+		const auto keysRead = local.readSecretChatKeys(id);
+		if (keysRead.status
+			== Storage::details::FileReadStatus::Unreadable) {
+			LOG(("SecretChats Error: chat %1 is quarantined: its "
+				"key "
+				"material exists but cannot be read right "
+				"now.").arg(
+					state->rawId));
+			continue;
+		} else if (keysRead.status
+			!= Storage::details::FileReadStatus::Ok) {
 			LOG(("SecretChats Error: could not read the key "
+				"material of "
+				"chat %1, removing.").arg(state->rawId));
+			local.removeSecretChat(id);
+			continue;
+		}
+		if (!ApplyStateKeys(*state, keysRead.data)) {
+			LOG(("SecretChats Error: could not parse the key "
 				"material of "
 				"chat %1, removing.").arg(state->rawId));
 			local.removeSecretChat(id);

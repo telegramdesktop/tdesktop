@@ -3613,23 +3613,25 @@ bool Account::writeSecretChatKeys(
 	return true;
 }
 
-QByteArray Account::readSecretChatKeys(SecretChatId id) {
+details::FileReadResult Account::readSecretChatKeys(SecretChatId id) {
+	using Status = details::FileReadStatus;
+
 	const auto i = _secretChatsMap.find(id);
-	if (i == _secretChatsMap.cend()
-		|| !i->second.keysFile
-		|| !ensureSecretChatMaster()) {
-		return {};
+	if (i == _secretChatsMap.cend() || !i->second.keysFile) {
+		return { .status = Status::Missing };
+	}
+	if (!ensureSecretChatMaster()) {
+		return { .status = Status::Unreadable };
 	}
 	auto file = details::SecretChatKeysFile(
 		_basePath + ToFilePart(i->second.keysFile),
 		*_secretChatMaster,
 		id.bare);
 	auto result = file.read();
-	if (!result) {
-		return {};
+	if (result.status == Status::Ok) {
+		_secretChatKeysWritten[id] = result.data;
 	}
-	_secretChatKeysWritten[id] = *result;
-	return *result;
+	return result;
 }
 
 bool Account::ensureSecretChatMaster() {

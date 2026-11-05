@@ -7,9 +7,22 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include <QtCore/QByteArray>
 #include <QtCore/QString>
 
 namespace Storage::details {
+
+enum class FileReadStatus {
+	Ok,
+	Missing,
+	Unreadable,
+	Damaged,
+};
+
+struct FileReadResult {
+	FileReadStatus status = FileReadStatus::Missing;
+	QByteArray data;
+};
 
 [[nodiscard]] bool SyncPathToDisk(const QString &path);
 
