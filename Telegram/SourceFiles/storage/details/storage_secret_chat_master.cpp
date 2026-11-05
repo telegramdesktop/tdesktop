@@ -103,11 +103,13 @@ constexpr auto kTagSize = int64(32);
 class KeychainKeystore final : public SecretChatKeystore {
 public:
 	std::optional<QByteArray> loadOrCreate(
-			const QByteArray &element) override;
+			const QByteArray &element,
+			bool allowCreate) override;
 };
 
 inline std::optional<QByteArray> KeychainKeystore::loadOrCreate(
-		const QByteArray &element) {
+		const QByteArray &element,
+		bool allowCreate) {
 	const auto service = QByteArray("tprivate scmk");
 	UInt32 length = 0;
 	auto data = (void*)nullptr;
@@ -129,6 +131,8 @@ inline std::optional<QByteArray> KeychainKeystore::loadOrCreate(
 	} else if (find != errSecItemNotFound) {
 		LOG(("SecretChats Error: keychain find failed (%1)."
 			).arg(int(find)));
+		return std::nullopt;
+	} else if (!allowCreate) {
 		return std::nullopt;
 	}
 	const auto fresh = RandomBytes(kKeySize);
@@ -158,7 +162,8 @@ public:
 	explicit DpapiKeystore(const QString &path);
 
 	std::optional<QByteArray> loadOrCreate(
-			const QByteArray &element) override;
+			const QByteArray &element,
+			bool allowCreate) override;
 
 private:
 	QString _path;
@@ -169,7 +174,8 @@ inline DpapiKeystore::DpapiKeystore(const QString &path)
 }
 
 inline std::optional<QByteArray> DpapiKeystore::loadOrCreate(
-		const QByteArray &element) {
+		const QByteArray &element,
+		bool allowCreate) {
 	auto file = QFile(_path);
 	if (file.exists()) {
 		if (!file.open(QIODevice::ReadOnly)) {
@@ -202,6 +208,8 @@ inline std::optional<QByteArray> DpapiKeystore::loadOrCreate(
 			int(out.cbData));
 		LocalFree(out.pbData);
 		return result;
+	} else if (!allowCreate) {
+		return std::nullopt;
 	}
 	const auto fresh = RandomBytes(kKeySize);
 	const auto in = DATA_BLOB{
@@ -477,11 +485,13 @@ struct SecretServiceItems final {
 class SecretServiceKeystore final : public SecretChatKeystore {
 public:
 	std::optional<QByteArray> loadOrCreate(
-			const QByteArray &element) override;
+			const QByteArray &element,
+			bool allowCreate) override;
 };
 
 inline std::optional<QByteArray> SecretServiceKeystore::loadOrCreate(
-		const QByteArray &element) {
+		const QByteArray &element,
+		bool allowCreate) {
 	RegisterSecretServiceTypes();
 	if (!QDBusConnection::sessionBus().isConnected()) {
 		LOG(
@@ -549,6 +559,9 @@ inline std::optional<QByteArray> SecretServiceKeystore::loadOrCreate(
 		}
 		return value;
 	}
+	if (!allowCreate) {
+		return std::nullopt;
+	}
 	const auto collection = DefaultSecretServiceCollection();
 	if (collection.isEmpty()) {
 		LOG(
@@ -579,7 +592,8 @@ public:
 	explicit FallbackKeystore(const QString &basePath);
 
 	std::optional<QByteArray> loadOrCreate(
-			const QByteArray &element) override;
+			const QByteArray &element,
+			bool allowCreate) override;
 
 private:
 	QByteArray _prefix;
@@ -590,7 +604,8 @@ inline FallbackKeystore::FallbackKeystore(const QString &basePath)
 }
 
 inline std::optional<QByteArray> FallbackKeystore::loadOrCreate(
-		const QByteArray &element) {
+		const QByteArray &element,
+		bool allowCreate) {
 	return Sha256(_prefix + element);
 }
 
@@ -741,7 +756,7 @@ bool SecretChatMasterKey::loadOrCreate() {
 		file.close();
 	}
 	if (!existed || data.isEmpty()) {
-		auto keystoreSecret = _keystore->loadOrCreate(element);
+		auto keystoreSecret = _keystore->loadOrCreate(element, true);
 		auto osKeystore = _osKeystore;
 		if (!keystoreSecret) {
 			LOG(("SecretChats Warning: OS keystore failed at "
@@ -751,7 +766,9 @@ bool SecretChatMasterKey::loadOrCreate() {
 			_keystore = CreateFallbackKeystore(_basePath);
 			_osKeystore = false;
 			osKeystore = false;
-			keystoreSecret = _keystore->loadOrCreate(element);
+			keystoreSecret = _keystore->loadOrCreate(
+				element,
+				true);
 		}
 		if (!keystoreSecret || keystoreSecret->isEmpty()) {
 			return false;
@@ -811,7 +828,7 @@ bool SecretChatMasterKey::loadOrCreate() {
 	const auto fallback = (wrapType == kWrapFallback);
 	auto keystoreSecret = fallback
 		? CreateFallbackKeystore(_basePath)->loadOrCreate(element)
-		: _keystore->loadOrCreate(element);
+		: _keystore->loadOrCreate(element, false);
 	if (!keystoreSecret || keystoreSecret->isEmpty()) {
 		LOG(("SecretChats Error: keystore failed at unlock, secret "
 			"chats "

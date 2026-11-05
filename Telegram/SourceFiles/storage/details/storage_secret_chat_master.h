@@ -16,7 +16,8 @@ public:
 	virtual ~SecretChatKeystore() = default;
 
 	[[nodiscard]] virtual std::optional<QByteArray> loadOrCreate(
-		const QByteArray &element) = 0;
+		const QByteArray &element,
+		bool allowCreate = false) = 0;
 };
 
 [[nodiscard]] std::unique_ptr<SecretChatKeystore> CreateOsKeystore(
