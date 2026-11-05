@@ -75,7 +75,10 @@ details::FileReadResult Account::readSecretChatState(
 	return { .status = Status::Ok, .data = std::move(result) };
 }
 
-void Account::readSecretChats() {
+bool Account::readSecretChats() {
+	if (!_secretChatsIndexKey) {
+		return true;
+	}
 	auto index = FileReadDescriptor();
 	if (!ReadEncryptedFile(
 			index,
@@ -83,10 +86,7 @@ void Account::readSecretChats() {
 		_basePath,
 		_localKey)) {
 		LOG(("App Error: could not read secret chats index."));
-		ClearKey(_secretChatsIndexKey, _basePath);
-		_secretChatsIndexKey = 0;
-		writeMapDelayed();
-		return;
+		return false;
 	}
 	auto version = qint32(0);
 	auto qts = qint32(-1);
@@ -96,7 +96,7 @@ void Account::readSecretChats() {
 		|| version != kSecretChatsIndexVersion
 		|| count < 0) {
 		LOG(("App Error: could not parse secret chats index."));
-		return;
+		return false;
 	}
 	auto map = base::flat_map<SecretChatId, SecretChatKeys>();
 	for (auto i = 0; i != count; ++i) {
@@ -117,7 +117,7 @@ void Account::readSecretChats() {
 			LOG(
 				("App Error: could not parse secret chats "
 					"index entries."));
-			return;
+			return false;
 		}
 		const auto peerId = DeserializePeerId(peerIdSerialized);
 		if (!peerIsSecretChat(peerId)) {
@@ -138,7 +138,7 @@ void Account::readSecretChats() {
 	index.stream >> tombstoneCount;
 	if (!CheckStreamStatus(index.stream) || tombstoneCount < 0) {
 		LOG(("App Error: could not parse secret chats tombstones."));
-		return;
+		return false;
 	}
 	for (auto i = 0; i != tombstoneCount; ++i) {
 		auto rawId = qint32(0);
@@ -147,7 +147,7 @@ void Account::readSecretChats() {
 		if (!CheckStreamStatus(index.stream)) {
 			LOG(("App Error: could not parse secret chats "
 				"tombstones."));
-			return;
+			return false;
 		}
 		tombstones[rawId] = (deleteHistory == 1);
 	}
@@ -155,12 +155,13 @@ void Account::readSecretChats() {
 	index.stream >> dhVerified;
 	if (!CheckStreamStatus(index.stream)) {
 		LOG(("App Error: could not parse secret chats DH verdict."));
-		return;
+		return false;
 	}
 	_secretChatsMap = std::move(map);
 	_secretChatsTombstones = std::move(tombstones);
 	_secretChatsDhVerified = std::move(dhVerified);
 	_secretChatsQts = qts;
+	return true;
 }
 
 void Account::writeSecretChatsIndex() {

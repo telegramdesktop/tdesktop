@@ -411,7 +411,7 @@ private:
 	void readTrustedPeers();
 	void writeTrustedPeers();
 
-	void readSecretChats();
+	bool readSecretChats();
 	void writeSecretChatsIndex();
 
 	void readMediaLastPlaybackPositions();

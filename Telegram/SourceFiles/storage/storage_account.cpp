@@ -653,10 +653,11 @@ Account::ReadMapResult Account::readMapWith(
 	if (_locationsKey) {
 		readLocations();
 	}
+	auto indexReadable = true;
 	if (_secretChatsIndexKey) {
-		readSecretChats();
+		indexReadable = readSecretChats();
 	}
-	{
+	if (indexReadable) {
 		auto alive = base::flat_set<FileKey>();
 		alive.reserve(_secretChatsMap.size());
 		for (const auto &[id, keys] : _secretChatsMap) {
@@ -665,6 +666,9 @@ Account::ReadMapResult Account::readMapWith(
 			}
 		}
 		SweepSecretMediaCaches(_basePath, alive);
+	} else {
+		LOG(("SecretChats Error: skipping the media cache sweep: the "
+			"index of secret chats could not be read."));
 	}
 	if (_legacyBackgroundKeyDay || _legacyBackgroundKeyNight) {
 		Local::moveLegacyBackground(
