@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QDir>
 #include <QtCore/QFile>
+#include <QtCore/QFileDevice>
 #include <QtCore/QFileInfo>
 
 #ifndef Q_OS_WIN
@@ -25,6 +26,17 @@ namespace Storage::details {
 bool SyncPathToDisk(const QString &path) {
 	auto file = QFile(path);
 	if (!file.open(QIODevice::ReadWrite)) {
+		return false;
+	}
+#ifdef Q_OS_WIN
+	return FlushFileBuffers(reinterpret_cast<HANDLE>(file.handle())) != 0;
+#else // Q_OS_WIN
+	return ::fsync(file.handle()) == 0;
+#endif // Q_OS_WIN
+}
+
+bool SyncOpenFileToDisk(QFile &file) {
+	if (!file.flush()) {
 		return false;
 	}
 #ifdef Q_OS_WIN

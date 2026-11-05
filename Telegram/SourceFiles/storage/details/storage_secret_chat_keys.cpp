@@ -177,16 +177,22 @@ bool SecretChatKeysFile::write(const QByteArray &payload) {
 	out.append(HmacSha256(macKey(), out));
 	{
 		auto file = QFile(temp);
-		if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)
-			|| file.write(out) != out.size()
-			|| !SyncPathToDisk(temp)) {
-			file.remove();
+		if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+			LOG(("SecretChats Error: could not open the key file "
+				"of chat "
+				"%1.").arg(qint64(_chatId)));
+			return false;
+		}
+		const auto written = (file.write(out) == out.size())
+			&& SyncOpenFileToDisk(file);
+		file.close();
+		if (!written || file.error() != QFileDevice::NoError) {
+			QFile::remove(temp);
 			LOG(("SecretChats Error: could not write the key "
 				"file of chat "
 				"%1.").arg(qint64(_chatId)));
 			return false;
 		}
-		file.close();
 	}
 	if (!ReplaceFileAtomic(temp, _path)) {
 		QFile::remove(temp);
@@ -195,7 +201,12 @@ bool SecretChatKeysFile::write(const QByteArray &payload) {
 			).arg(qint64(_chatId)));
 		return false;
 	}
-	(void)SyncDirectoryToDisk(_path);
+	if (!SyncDirectoryToDisk(_path)) {
+		LOG(("SecretChats Error: could not sync the directory of the "
+			"key "
+			"file of chat %1.").arg(qint64(_chatId)));
+		return false;
+	}
 	return true;
 }
 

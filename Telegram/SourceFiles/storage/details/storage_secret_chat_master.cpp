@@ -695,15 +695,20 @@ bool SecretChatMasterKey::writeWrapped(
 	out.append(tag);
 	{
 		auto file = QFile(temp);
-		if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)
-			|| file.write(out) != out.size()
-			|| !SyncPathToDisk(temp)) {
-			file.remove();
+		if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+			LOG(("SecretChats Error: could not open the master "
+				"key file."));
+			return false;
+		}
+		const auto written = (file.write(out) == out.size())
+			&& SyncOpenFileToDisk(file);
+		file.close();
+		if (!written || file.error() != QFileDevice::NoError) {
+			QFile::remove(temp);
 			LOG(("SecretChats Error: could not write the master "
 				"key file."));
 			return false;
 		}
-		file.close();
 	}
 	if (!ReplaceFileAtomic(temp, target)) {
 		QFile::remove(temp);
@@ -711,7 +716,11 @@ bool SecretChatMasterKey::writeWrapped(
 			"file."));
 		return false;
 	}
-	(void)SyncDirectoryToDisk(_basePath);
+	if (!SyncDirectoryToDisk(target)) {
+		LOG(("SecretChats Error: could not sync the directory of the "
+			"master key file."));
+		return false;
+	}
 	return true;
 }
 

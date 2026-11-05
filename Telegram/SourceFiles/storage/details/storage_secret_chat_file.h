@@ -13,6 +13,8 @@ namespace Storage::details {
 
 [[nodiscard]] bool SyncPathToDisk(const QString &path);
 
+[[nodiscard]] bool SyncOpenFileToDisk(class QFile &file);
+
 [[nodiscard]] bool ReplaceFileAtomic(
 	const QString &temp,
 	const QString &target);
