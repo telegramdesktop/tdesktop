@@ -1588,7 +1588,10 @@ void DocumentData::clearLocalCache() {
 	if (!cache) {
 		return;
 	}
-	cache->remove(isSecretFile() ? secretFileCacheKey() : cacheKey());
+	if (isSecretFile()) {
+		cache->remove(secretFileCacheKey());
+	}
+	cache->remove(cacheKey());
 	cache->remove(goodThumbnailCacheKey());
 	for (const auto file : { &_thumbnail, &_videoThumbnail }) {
 		if (file->loader) {

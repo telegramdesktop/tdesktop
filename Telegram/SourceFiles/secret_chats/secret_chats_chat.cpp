@@ -2015,16 +2015,20 @@ bool Chat::isCovered(const HistoryRecord &record) const {
 }
 
 void Chat::scrubRecordMedia(const HistoryRecord &record) {
-	if (!record.file.valid()) {
-		return;
-	}
-	const auto media = ParseMedia(record.mediaTl);
-	if (!media) {
-		return;
-	}
 	auto &data = session().data();
 	const auto cache = data.secretChatCache(_state.id());
-	if (cache) {
+	const auto item = data.message(_peer->id, MsgId(record.msgId));
+	const auto view = item ? item->media() : nullptr;
+	const auto liveDocument = view ? view->document() : nullptr;
+	const auto livePhoto = view ? view->photo() : nullptr;
+	const auto envelopeDocument = record.file.valid()
+		? data.document(record.file.id).get()
+		: nullptr;
+	const auto envelopePhoto = record.file.valid()
+		? data.photo(record.file.id).get()
+		: nullptr;
+
+	if (cache && record.file.valid()) {
 		const auto location = StorageFileLocation(
 			record.file.dcId,
 			session().userId(),
@@ -2035,36 +2039,40 @@ void Chat::scrubRecordMedia(const HistoryRecord &record) {
 			cache->remove(key);
 		}
 	}
-	if (MediaIsPhoto(*media)) {
-		const auto photo = data.photo(record.file.id);
-		photo->cancel();
-		if (cache) {
-			// The wire thumbnail key comes from its bytes.
-			const auto thumb = MediaThumbBytes(*media);
-			if (!thumb.isEmpty()) {
-				const auto pair = inMemoryKey(
-					InMemoryLocation{ thumb });
-				cache->remove(
-					Storage::Cache::Key{
-						pair.first,
-						pair.second
-					});
-			}
-		}
-	} else {
-		const auto document = data.document(record.file.id);
-		document->cancel();
-		if (const auto active = document->activeMediaView()) {
+	if (liveDocument) {
+		liveDocument->cancel();
+		if (const auto active = liveDocument->activeMediaView()) {
 			active->setBytes(QByteArray());
 		}
 		if (cache) {
-			cache->remove(
-				Data::DocumentThumbCacheKey(
-					record.file.dcId,
-					record.file.id));
+			cache->remove(liveDocument->secretFileCacheKey());
+			cache->remove(liveDocument->cacheKey());
+			cache->remove(liveDocument->goodThumbnailCacheKey());
 		}
 	}
-	_owner->releaseFileSecret(record.file.id);
+	if (envelopeDocument && envelopeDocument != liveDocument) {
+		envelopeDocument->cancel();
+		if (const auto active = envelopeDocument->activeMediaView()) {
+			active->setBytes(QByteArray());
+		}
+		if (cache) {
+			cache->remove(envelopeDocument->secretFileCacheKey());
+			cache->remove(envelopeDocument->cacheKey());
+			cache->remove(
+				envelopeDocument->goodThumbnailCacheKey());
+		}
+	}
+	if (livePhoto) {
+		livePhoto->cancel();
+		livePhoto->clearLocalCache();
+	}
+	if (envelopePhoto && envelopePhoto != livePhoto) {
+		envelopePhoto->cancel();
+		envelopePhoto->clearLocalCache();
+	}
+	if (record.file.valid()) {
+		_owner->releaseFileSecret(record.file.id);
+	}
 }
 
 bool Chat::mediaCovered(MsgId msgId) const {
