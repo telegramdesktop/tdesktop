@@ -121,69 +121,6 @@ constexpr auto kSecretChatsIndexVersionWithMediaCache = qint32(7);
 	return u"media_"_q;
 }
 
-constexpr auto kKeysPayloadVersion = qint32(1);
-constexpr auto kKeysPayloadMagicSize = 4;
-
-[[nodiscard]] QByteArray FrameSecretChatKeysPayload(
-		quint64 generation,
-		const QByteArray &snapshot,
-		FileKey mediaCache,
-		const QByteArray &keys) {
-	auto body = QByteArray();
-	{
-		auto buffer = QBuffer(&body);
-		buffer.open(QIODevice::WriteOnly);
-		auto stream = QDataStream(&buffer);
-		stream.setVersion(QDataStream::Qt_5_1);
-		stream
-			<< kKeysPayloadVersion
-			<< quint64(generation)
-			<< snapshot
-			<< quint64(mediaCache)
-			<< keys;
-	}
-	auto result = QByteArray("TSCF", kKeysPayloadMagicSize);
-	result.append(body);
-	return result;
-}
-
-struct SecretChatKeysPayload {
-	quint64 generation = 0;
-	QByteArray snapshot;
-	FileKey mediaCache = 0;
-	QByteArray keys;
-};
-
-[[nodiscard]] bool ParseSecretChatKeysPayload(
-		const QByteArray &data,
-		SecretChatKeysPayload &result) {
-	if (!data.startsWith(QByteArray("TSCF", kKeysPayloadMagicSize))) {
-		// A payload written before the generation/snapshot framing.
-		result.keys = data;
-		return !data.isEmpty();
-	} else if (data.size() <= kKeysPayloadMagicSize) {
-		return false;
-	}
-	auto version = qint32();
-	auto generation = quint64();
-	auto snapshot = QByteArray();
-	auto mediaCache = quint64();
-	auto keys = QByteArray();
-	auto stream = QDataStream(data.mid(kKeysPayloadMagicSize));
-	stream.setVersion(QDataStream::Qt_5_1);
-	stream >> version >> generation >> snapshot >> mediaCache >> keys;
-	if (stream.status() != QDataStream::Ok
-		|| version != kKeysPayloadVersion
-		|| keys.isEmpty()) {
-		return false;
-	}
-	result.generation = generation;
-	result.snapshot = std::move(snapshot);
-	result.mediaCache = FileKey(mediaCache);
-	result.keys = std::move(keys);
-	return true;
-}
-
 auto EmptyMessageDraftSources()
 -> const base::flat_map<Data::DraftKey, MessageDraftSource> & {
 	static const auto result = base::flat_map<
@@ -3697,10 +3634,10 @@ std::optional<quint64> Account::writeSecretChatKeys(
 	const auto generation = (previous != _secretChatKeysGeneration.cend())
 		? (previous->second + 1)
 		: quint64(1);
-	const auto payload = FrameSecretChatKeysPayload(
+	const auto payload = details::FrameSecretChatKeysPayload(
 		generation,
 		stateSnapshot,
-		entry.mediaCache,
+		quint64(entry.mediaCache),
 		keys);
 	auto file = details::SecretChatKeysFile(
 		_basePath + ToFilePart(entry.keysFile),
@@ -3729,14 +3666,14 @@ bool Account::writeSecretChatMediaCacheKey(SecretChatId id) {
 	}
 	const auto snapshot = _secretChatKeysSnapshot.find(id);
 	const auto generation = _secretChatKeysGeneration.find(id);
-	const auto payload = FrameSecretChatKeysPayload(
+	const auto payload = details::FrameSecretChatKeysPayload(
 		(generation != _secretChatKeysGeneration.cend())
 			? generation->second
 			: quint64(0),
 		(snapshot != _secretChatKeysSnapshot.cend())
 			? snapshot->second
 			: QByteArray(),
-		i->second.mediaCache,
+		quint64(i->second.mediaCache),
 		keys->second);
 	auto file = details::SecretChatKeysFile(
 		_basePath + ToFilePart(i->second.keysFile),
@@ -3763,8 +3700,8 @@ Account::SecretChatKeysRead Account::readSecretChatKeys(SecretChatId id) {
 	if (result.status != Status::Ok) {
 		return { .status = result.status };
 	}
-	auto payload = SecretChatKeysPayload();
-	if (!ParseSecretChatKeysPayload(result.data, payload)) {
+	auto payload = details::SecretChatKeysPayload();
+	if (!details::ParseSecretChatKeysPayload(result.data, payload)) {
 		LOG(("SecretChats Error: key file of chat %1 has a bad "
 			"payload."
 			).arg(rawIdFromSecretChatId(id)));
@@ -3774,7 +3711,7 @@ Account::SecretChatKeysRead Account::readSecretChatKeys(SecretChatId id) {
 	_secretChatKeysSnapshot[id] = payload.snapshot;
 	_secretChatKeysGeneration[id] = payload.generation;
 	if (payload.mediaCache) {
-		i->second.mediaCache = payload.mediaCache;
+		i->second.mediaCache = FileKey(payload.mediaCache);
 	} else if (i->second.mediaCache) {
 		(void)writeSecretChatMediaCacheKey(id);
 	}
@@ -3784,7 +3721,7 @@ Account::SecretChatKeysRead Account::readSecretChatKeys(SecretChatId id) {
 		.snapshot = std::move(payload.snapshot),
 		.generation = payload.generation,
 		.mediaCache = payload.mediaCache
-			? payload.mediaCache
+			? FileKey(payload.mediaCache)
 			: i->second.mediaCache,
 	};
 }

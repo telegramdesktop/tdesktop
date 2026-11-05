@@ -13,6 +13,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/details/storage_secret_chat_master.h"
 #include "storage/storage_encryption.h"
 
+#include <QtCore/QBuffer>
+#include <QtCore/QDataStream>
 #include <QtCore/QFile>
 #include <cstring>
 
@@ -50,7 +52,64 @@ constexpr auto kMaxKeyFileSize = int64(1024) * 1024;
 		size);
 }
 
+constexpr auto kKeysPayloadVersion = qint32(1);
+constexpr auto kKeysPayloadMagicSize = 4;
+
 } // namespace
+
+QByteArray FrameSecretChatKeysPayload(
+		quint64 generation,
+		const QByteArray &snapshot,
+		quint64 mediaCache,
+		const QByteArray &keys) {
+	auto body = QByteArray();
+	{
+		auto buffer = QBuffer(&body);
+		buffer.open(QIODevice::WriteOnly);
+		auto stream = QDataStream(&buffer);
+		stream.setVersion(QDataStream::Qt_5_1);
+		stream
+			<< kKeysPayloadVersion
+			<< quint64(generation)
+			<< snapshot
+			<< quint64(mediaCache)
+			<< keys;
+	}
+	auto result = QByteArray("TSCF", kKeysPayloadMagicSize);
+	result.append(body);
+	return result;
+}
+
+bool ParseSecretChatKeysPayload(
+		const QByteArray &data,
+		SecretChatKeysPayload &result) {
+	if (!data.startsWith(QByteArray("TSCF", kKeysPayloadMagicSize))) {
+		// A payload written before the generation/snapshot framing.
+		result.keys = data;
+		return !data.isEmpty();
+	} else if (data.size() <= kKeysPayloadMagicSize) {
+		return false;
+	}
+	auto version = qint32();
+	auto generation = quint64();
+	auto snapshot = QByteArray();
+	auto mediaCache = quint64();
+	auto keys = QByteArray();
+	const auto body = data.mid(kKeysPayloadMagicSize);
+	auto stream = QDataStream(body);
+	stream.setVersion(QDataStream::Qt_5_1);
+	stream >> version >> generation >> snapshot >> mediaCache >> keys;
+	if (stream.status() != QDataStream::Ok
+		|| version != kKeysPayloadVersion
+		|| keys.isEmpty()) {
+		return false;
+	}
+	result.generation = generation;
+	result.snapshot = std::move(snapshot);
+	result.mediaCache = mediaCache;
+	result.keys = std::move(keys);
+	return true;
+}
 
 SecretChatKeysFile::SecretChatKeysFile(
 	const QString &path,

@@ -16,6 +16,23 @@ namespace Storage::details {
 
 class SecretChatMasterKey;
 
+struct SecretChatKeysPayload {
+	quint64 generation = 0;
+	QByteArray snapshot;
+	quint64 mediaCache = 0;
+	QByteArray keys;
+};
+
+[[nodiscard]] QByteArray FrameSecretChatKeysPayload(
+	quint64 generation,
+	const QByteArray &snapshot,
+	quint64 mediaCache,
+	const QByteArray &keys);
+
+[[nodiscard]] bool ParseSecretChatKeysPayload(
+	const QByteArray &data,
+	SecretChatKeysPayload &result);
+
 class SecretChatKeysFile final {
 public:
 	SecretChatKeysFile(
