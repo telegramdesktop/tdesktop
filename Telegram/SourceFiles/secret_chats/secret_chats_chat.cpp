@@ -499,7 +499,7 @@ void Chat::becomeReady() {
 	_state.keyOutCount = 0;
 	_state.keyInCount = 0;
 	clearHandshake();
-	persist();
+	const auto saved = persist();
 	syncPeer();
 
 	LOG(("SecretChats Info: chat %1 is ready, key fingerprint %2."
@@ -507,6 +507,12 @@ void Chat::becomeReady() {
 			_state.rawId
 		).arg(_state.keyFingerprint));
 
+	if (!saved) {
+		LOG(("SecretChats Error: chat %1 stays silent: its ready "
+			"state did "
+			"not reach the disk.").arg(_state.rawId));
+		return;
+	}
 	sendNotifyLayer();
 	processParked();
 }
@@ -629,7 +635,7 @@ void Chat::sendSticker(
 	});
 }
 
-void Chat::sendServiceAction(
+bool Chat::sendServiceAction(
 		const SecretApi::MTPDecryptedMessageAction &action) {
 	Expects(_state.state == State::Ready);
 
@@ -639,7 +645,7 @@ void Chat::sendServiceAction(
 		action);
 	const auto seq = _state.outSeqNo;
 	auto wrapper = BuildWrapper(_state, xIn(), message);
-	enqueueAndSend({
+	return enqueueAndSend({
 		.seq = seq,
 		.randomId = randomId,
 		.service = true,
@@ -829,13 +835,19 @@ void Chat::clearMaterializedHistory() {
 	}
 }
 
-void Chat::enqueueAndSend(OutboxOp &&op) {
+bool Chat::enqueueAndSend(OutboxOp &&op) {
 	++_state.keyOutCount;
 	_state.outbox.push_back(std::move(op));
 	outboxLogAppend(_state.outbox.back());
-	persist();
+	if (!persist()) {
+		LOG(("SecretChats Error: not sending in chat %1: the state "
+			"did not "
+			"reach the disk.").arg(_state.rawId));
+		return false;
+	}
 	sendOp(_state.outbox.back());
 	maybeRekey();
+	return true;
 }
 
 void Chat::sendOp(const OutboxOp &op) {
@@ -2402,8 +2414,8 @@ void Chat::wipeKeys() {
 	clearRekey();
 }
 
-void Chat::persist() {
-	_owner->saveState(_state);
+bool Chat::persist() {
+	return _owner->saveState(_state);
 }
 
 void Chat::syncPeer() {

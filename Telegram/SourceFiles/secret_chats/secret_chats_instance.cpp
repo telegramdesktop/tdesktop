@@ -717,10 +717,26 @@ void Instance::abortOnLostUpdates() {
 	_session->local().writeSecretChatsQts(-1);
 }
 
-void Instance::saveState(const ChatState &state) {
+bool Instance::saveState(const ChatState &state) {
 	auto &local = _session->local();
-	local.writeSecretChatKeys(state.id(), SerializeStateKeys(state));
-	local.writeSecretChatState(state.id(), SerializeState(state));
+	if (!local.writeSecretChatKeys(
+		state.id(),
+		SerializeStateKeys(
+		state))) {
+		LOG(
+			("SecretChats Error: not persisting chat %1: the key "
+				"material "
+			"did not reach the disk.").arg(state.rawId));
+		return false;
+	}
+	if (!local.writeSecretChatState(state.id(), SerializeState(state))) {
+		LOG(
+			("SecretChats Error: not persisting chat %1: the "
+				"state did not "
+			"reach the disk.").arg(state.rawId));
+		return false;
+	}
+	return true;
 }
 
 void Instance::logHistoryBatch(

@@ -31,6 +31,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/settings_recent_searches.h"
 #include "storage/cache/storage_cache_types.h"
 #include "storage/details/storage_file_utilities.h"
+#include "storage/details/storage_secret_chat_file.h"
 #include "storage/details/storage_secret_chat_keys.h"
 #include "storage/details/storage_secret_chat_log.h"
 #include "storage/details/storage_secret_chat_master.h"
@@ -3580,11 +3581,17 @@ Account::SecretChatKeys &Account::ensureSecretChatEntry(SecretChatId id) {
 	return i->second;
 }
 
-void Account::writeSecretChatKeys(
+bool Account::writeSecretChatKeys(
 		SecretChatId id,
 		const QByteArray &serialized) {
 	if (!ensureSecretChatMaster()) {
-		return;
+		LOG(
+			("SecretChats Error: could not write the keys of "
+				"chat %1: "
+			"the master key is locked.").arg(
+			rawIdFromSecretChatId(
+				id)));
+		return false;
 	}
 	auto &keys = ensureSecretChatEntry(id);
 	if (!keys.keysFile) {
@@ -3593,16 +3600,17 @@ void Account::writeSecretChatKeys(
 	}
 	const auto i = _secretChatKeysWritten.find(id);
 	if (i != _secretChatKeysWritten.cend() && i->second == serialized) {
-		return;
+		return true;
 	}
 	auto file = details::SecretChatKeysFile(
 		_basePath + ToFilePart(keys.keysFile),
 		*_secretChatMaster,
 		id.bare);
 	if (!file.write(serialized)) {
-		return;
+		return false;
 	}
 	_secretChatKeysWritten[id] = serialized;
+	return true;
 }
 
 QByteArray Account::readSecretChatKeys(SecretChatId id) {

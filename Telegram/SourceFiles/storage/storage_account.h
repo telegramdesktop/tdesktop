@@ -276,12 +276,12 @@ public:
 		return _secretChatsQts;
 	}
 	void writeSecretChatsQts(int32 qts);
-	void writeSecretChatState(
+	[[nodiscard]] bool writeSecretChatState(
 		SecretChatId id,
 		const QByteArray &serialized);
 	[[nodiscard]] QByteArray readSecretChatState(SecretChatId id) const;
 
-	void writeSecretChatKeys(
+	[[nodiscard]] bool writeSecretChatKeys(
 		SecretChatId id,
 		const QByteArray &serialized);
 	[[nodiscard]] QByteArray readSecretChatKeys(SecretChatId id);

@@ -140,10 +140,16 @@ void Chat::applyRekeyAccept(
 	WipeAndClear(_state.rekeyExponent);
 	_state.rekeyGaOrB = {};
 
-	sendServiceAction(
-		SecretApi::MTP_decryptedMessageActionCommitKey(
+	if (!sendServiceAction(SecretApi::MTP_decryptedMessageActionCommitKey(
 			MTP_long(exchangeId),
-			MTP_long(computedFingerprint)));
+			MTP_long(computedFingerprint)))) {
+		LOG(("SecretChats Error: did not commit rekey %1 in chat %2: "
+			"the "
+			"state did not reach the disk.").arg(
+				exchangeId
+			).arg(_state.rawId));
+		return;
+	}
 	finishRekeyCommit();
 }
 

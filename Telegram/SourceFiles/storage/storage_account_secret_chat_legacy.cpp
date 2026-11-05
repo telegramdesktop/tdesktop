@@ -1,6 +1,7 @@
 #include "storage/storage_account_secret_chat_legacy.h"
 
 #include "storage/details/storage_file_utilities.h"
+#include "storage/details/storage_secret_chat_file.h"
 #include "storage/serialize_common.h"
 #include "storage/serialize_peer.h"
 #include "storage/storage_account.h"
@@ -13,7 +14,7 @@ using namespace details;
 
 } // namespace
 
-void Account::writeSecretChatState(
+bool Account::writeSecretChatState(
 		SecretChatId id,
 		const QByteArray &serialized) {
 	Expects(!serialized.isEmpty());
@@ -21,8 +22,23 @@ void Account::writeSecretChatState(
 	const auto &keys = ensureSecretChatEntry(id);
 	auto data = EncryptedDescriptor(Serialize::bytearraySize(serialized));
 	data.stream << serialized;
-	auto file = FileWriteDescriptor(keys.state, _basePath);
+	auto file = FileWriteDescriptor(keys.state, _basePath, true);
 	file.writeEncrypted(data, _localKey);
+	if (!file.finish()) {
+		LOG(
+			("SecretChats Error: could not write the state of "
+				"chat %1."
+			).arg(rawIdFromSecretChatId(id)));
+		return false;
+	}
+	const auto path = _basePath + ToFilePart(keys.state) + 's';
+	if (!details::SyncPathToDisk(path)
+		|| !details::SyncDirectoryToDisk(path)) {
+		LOG(("SecretChats Error: could not sync the state of chat %1."
+			).arg(rawIdFromSecretChatId(id)));
+		return false;
+	}
+	return true;
 }
 
 QByteArray Account::readSecretChatState(SecretChatId id) const {

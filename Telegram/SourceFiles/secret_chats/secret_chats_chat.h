@@ -159,14 +159,14 @@ private:
 	void clearHandshake();
 	void wipeKeys();
 	void clearRekey();
-	void persist();
+	bool persist();
 	void syncPeer();
 	void registerChatListEntry();
 	void setupLocalEntry(not_null<History*> history);
 	void restoreNotifySettings();
 
 	void sendNotifyLayer();
-	void sendServiceAction(
+	bool sendServiceAction(
 		const SecretApi::MTPDecryptedMessageAction &action);
 
 	void maybeRekey();
@@ -193,7 +193,7 @@ private:
 	void adoptRekeyKey();
 	void finishRekeyCommit();
 
-	void enqueueAndSend(OutboxOp &&op);
+	bool enqueueAndSend(OutboxOp &&op);
 	void sendOp(const OutboxOp &op);
 	void resendUnsent();
 	void applySent(uint64 randomId, TimeId date);
