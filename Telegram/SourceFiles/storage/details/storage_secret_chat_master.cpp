@@ -46,6 +46,7 @@ constexpr auto kKeySize = int64(32);
 constexpr auto kSaltSize = int64(32);
 constexpr auto kIvSize = int64(16);
 constexpr auto kTagSize = int64(32);
+constexpr auto kMaxMasterFileSize = int64(1024) * 1024;
 
 [[nodiscard]] bytes::const_span ConstSpan(const QByteArray &value) {
 	return bytes::const_span(
@@ -754,6 +755,12 @@ bool SecretChatMasterKey::loadOrCreate() {
 		}
 		data = file.readAll();
 		file.close();
+		if (data.size() > kMaxMasterFileSize) {
+			LOG(("SecretChats Error: master key file is too big, "
+				"secret "
+				"chats are locked."));
+			return false;
+		}
 	}
 	if (!existed || data.isEmpty()) {
 		auto keystoreSecret = _keystore->loadOrCreate(element, true);
@@ -839,7 +846,7 @@ bool SecretChatMasterKey::loadOrCreate() {
 	const auto expected = HmacSha256(
 		mac,
 		data.left(offset));
-	if (tag != expected) {
+	if (!EqualBytes(tag, expected)) {
 		LOG(("SecretChats Error: master key file failed its seal "
 			"(wrong "
 			"machine or damaged), secret chats are locked."));

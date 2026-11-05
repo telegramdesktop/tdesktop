@@ -127,7 +127,7 @@ FileReadResult SecretChatKeysFile::read() const {
 		- kMacSize;
 	const auto tag = data.mid(data.size() - kMacSize, kMacSize);
 	const auto body = data.left(data.size() - kMacSize);
-	if (tag != HmacSha256(macKey(), body)) {
+	if (!EqualBytes(tag, HmacSha256(macKey(), body))) {
 		LOG(("SecretChats Error: key file of chat %1 failed its seal."
 			).arg(qint64(_chatId)));
 		return FileReadResult{ .status = FileReadStatus::Damaged };

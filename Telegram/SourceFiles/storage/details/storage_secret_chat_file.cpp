@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QFile>
 #include <QtCore/QFileDevice>
 #include <QtCore/QFileInfo>
+#include <openssl/crypto.h>
 
 #ifndef Q_OS_WIN
 #include <fcntl.h>
@@ -44,6 +45,14 @@ bool SyncOpenFileToDisk(QFile &file) {
 #else // Q_OS_WIN
 	return ::fsync(file.handle()) == 0;
 #endif // Q_OS_WIN
+}
+
+bool EqualBytes(const QByteArray &a, const QByteArray &b) {
+	return (a.size() == b.size())
+		&& (CRYPTO_memcmp(
+			a.constData(),
+			b.constData(),
+			a.size()) == 0);
 }
 
 bool ReplaceFileAtomic(const QString &temp, const QString &target) {

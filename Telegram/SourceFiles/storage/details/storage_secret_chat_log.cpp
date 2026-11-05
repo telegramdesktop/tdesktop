@@ -804,9 +804,11 @@ void SecretChatLog::readFloor() {
 		return;
 	}
 	const auto tag = data.mid(kAnchorBodySize);
-	if (tag != HmacSha256(
+	if (!EqualBytes(
+		tag,
+		HmacSha256(
 			ConstSpan(_anchorKey),
-			ConstSpan(data.left(kAnchorBodySize)))) {
+			ConstSpan(data.left(kAnchorBodySize))))) {
 		LOG(
 			("SecretChats Error: history log '%1' anchor "
 				"damaged, ignoring."

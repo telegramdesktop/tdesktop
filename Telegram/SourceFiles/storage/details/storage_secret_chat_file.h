@@ -24,9 +24,14 @@ struct FileReadResult {
 	QByteArray data;
 };
 
+
 [[nodiscard]] bool SyncPathToDisk(const QString &path);
 
 [[nodiscard]] bool SyncOpenFileToDisk(class QFile &file);
+
+[[nodiscard]] bool EqualBytes(
+	const QByteArray &a,
+	const QByteArray &b);
 
 [[nodiscard]] bool ReplaceFileAtomic(
 	const QString &temp,

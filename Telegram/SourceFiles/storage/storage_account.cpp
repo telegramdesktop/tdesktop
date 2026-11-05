@@ -3815,6 +3815,8 @@ void Account::removeSecretChat(SecretChatId id) {
 	}
 	if (i->second.keysFile) {
 		ClearKey(i->second.keysFile, _basePath);
+		QFile::remove(
+			_basePath + ToFilePart(i->second.keysFile) + 't');
 	}
 	if (i->second.mediaCache) {
 		QDir(
