@@ -12,6 +12,7 @@ namespace {
 using namespace details;
 
 
+
 } // namespace
 
 bool Account::writeSecretChatState(
@@ -93,7 +94,8 @@ bool Account::readSecretChats() {
 	auto count = qint32(0);
 	index.stream >> version >> qts >> count;
 	if (!CheckStreamStatus(index.stream)
-		|| version != kSecretChatsIndexVersion
+		|| version < kSecretChatsIndexVersionWithMediaCache
+		|| version > kSecretChatsIndexVersion
 		|| count < 0) {
 		LOG(("App Error: could not parse secret chats index."));
 		return false;
@@ -111,8 +113,10 @@ bool Account::readSecretChats() {
 			>> stateKey
 			>> historyLogKey
 			>> outboxLogKey
-			>> keysKey
-			>> mediaCacheKey;
+			>> keysKey;
+		if (version < kSecretChatsIndexVersion) {
+			index.stream >> mediaCacheKey;
+		}
 		if (!CheckStreamStatus(index.stream)) {
 			LOG(
 				("App Error: could not parse secret chats "
@@ -182,7 +186,7 @@ void Account::writeSecretChatsIndex() {
 		writeMap();
 	}
 	const auto size = sizeof(qint32) * 4
-		+ _secretChatsMap.size() * sizeof(quint64) * 6
+		+ _secretChatsMap.size() * sizeof(quint64) * 5
 		+ _secretChatsTombstones.size() * sizeof(qint32) * 2
 		+ Serialize::bytearraySize(_secretChatsDhVerified);
 	auto data = EncryptedDescriptor(size);
@@ -196,8 +200,7 @@ void Account::writeSecretChatsIndex() {
 			<< quint64(keys.state)
 			<< quint64(keys.historyLog)
 			<< quint64(keys.outboxLog)
-			<< quint64(keys.keysFile)
-			<< quint64(keys.mediaCache);
+			<< quint64(keys.keysFile);
 	}
 	data.stream << qint32(_secretChatsTombstones.size());
 	for (const auto &[rawId, deleteHistory] : _secretChatsTombstones) {

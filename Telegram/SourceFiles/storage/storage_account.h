@@ -282,6 +282,7 @@ public:
 		QByteArray keys;
 		QByteArray snapshot;
 		quint64 generation = 0;
+		FileKey mediaCache = 0;
 	};
 
 	[[nodiscard]] int32 secretChatsQts() const {
@@ -300,6 +301,7 @@ public:
 		const QByteArray &stateSnapshot);
 	[[nodiscard]] SecretChatKeysRead readSecretChatKeys(
 		SecretChatId id);
+	[[nodiscard]] bool writeSecretChatMediaCacheKey(SecretChatId id);
 
 	void writeSecretChatHistoryBatch(
 		SecretChatId id,
@@ -478,6 +480,7 @@ private:
 
 	base::flat_map<SecretChatId, SecretChatKeys> _secretChatsMap;
 	base::flat_map<SecretChatId, QByteArray> _secretChatKeysWritten;
+	base::flat_map<SecretChatId, QByteArray> _secretChatKeysSnapshot;
 	base::flat_map<SecretChatId, quint64> _secretChatKeysGeneration;
 	std::unique_ptr<details::SecretChatMasterKey> _secretChatMaster;
 	bool _secretChatMasterTried = false;

@@ -114,6 +114,9 @@ enum { // Local Storage Keys
 	lskWalletEngineStorages = 0x21, // data: QString key
 };
 
+constexpr auto kSecretChatsIndexVersion = qint32(8);
+constexpr auto kSecretChatsIndexVersionWithMediaCache = qint32(7);
+
 [[nodiscard]] QString SecretChatMediaCacheFolder() {
 	return u"media_"_q;
 }
@@ -124,6 +127,7 @@ constexpr auto kKeysPayloadMagicSize = 4;
 [[nodiscard]] QByteArray FrameSecretChatKeysPayload(
 		quint64 generation,
 		const QByteArray &snapshot,
+		FileKey mediaCache,
 		const QByteArray &keys) {
 	auto body = QByteArray();
 	{
@@ -135,6 +139,7 @@ constexpr auto kKeysPayloadMagicSize = 4;
 			<< kKeysPayloadVersion
 			<< quint64(generation)
 			<< snapshot
+			<< quint64(mediaCache)
 			<< keys;
 	}
 	auto result = QByteArray("TSCF", kKeysPayloadMagicSize);
@@ -145,6 +150,7 @@ constexpr auto kKeysPayloadMagicSize = 4;
 struct SecretChatKeysPayload {
 	quint64 generation = 0;
 	QByteArray snapshot;
+	FileKey mediaCache = 0;
 	QByteArray keys;
 };
 
@@ -161,10 +167,11 @@ struct SecretChatKeysPayload {
 	auto version = qint32();
 	auto generation = quint64();
 	auto snapshot = QByteArray();
+	auto mediaCache = quint64();
 	auto keys = QByteArray();
 	auto stream = QDataStream(data.mid(kKeysPayloadMagicSize));
 	stream.setVersion(QDataStream::Qt_5_1);
-	stream >> version >> generation >> snapshot >> keys;
+	stream >> version >> generation >> snapshot >> mediaCache >> keys;
 	if (stream.status() != QDataStream::Ok
 		|| version != kKeysPayloadVersion
 		|| keys.isEmpty()) {
@@ -172,6 +179,7 @@ struct SecretChatKeysPayload {
 	}
 	result.generation = generation;
 	result.snapshot = std::move(snapshot);
+	result.mediaCache = FileKey(mediaCache);
 	result.keys = std::move(keys);
 	return true;
 }
@@ -715,18 +723,33 @@ Account::ReadMapResult Account::readMapWith(
 	if (_secretChatsIndexKey) {
 		indexReadable = readSecretChats();
 	}
+	auto sweepSkipped = !indexReadable;
 	if (indexReadable) {
 		auto alive = base::flat_set<FileKey>();
 		alive.reserve(_secretChatsMap.size());
-		for (const auto &[id, keys] : _secretChatsMap) {
-			if (keys.mediaCache) {
-				alive.emplace(keys.mediaCache);
+		if (!ensureSecretChatMaster()) {
+			sweepSkipped = true;
+		} else {
+			for (const auto &[id, keys] : _secretChatsMap) {
+				const auto read = readSecretChatKeys(id);
+				if (read.status
+					!= details::FileReadStatus::Ok) {
+					sweepSkipped = true;
+					break;
+				}
+				if (read.mediaCache) {
+					alive.emplace(read.mediaCache);
+				}
 			}
 		}
-		SweepSecretMediaCaches(_basePath, alive);
-	} else {
+		if (!sweepSkipped) {
+			SweepSecretMediaCaches(_basePath, alive);
+		}
+	}
+	if (sweepSkipped) {
 		LOG(("SecretChats Error: skipping the media cache sweep: the "
-			"index of secret chats could not be read."));
+			"index or the key files of secret chats could not be "
+			"read."));
 	}
 	if (_legacyBackgroundKeyDay || _legacyBackgroundKeyNight) {
 		Local::moveLegacyBackground(
@@ -968,6 +991,8 @@ void Account::reset() {
 	_botStoragesNotReadMap.clear();
 	_secretChatsMap.clear();
 	_secretChatKeysWritten.clear();
+	_secretChatKeysSnapshot.clear();
+	_secretChatKeysGeneration.clear();
 	_secretChatsIndexKey = 0;
 	_secretChatsQts = -1;
 	_prefsKey = _locationsKey = _trustedPeersKey = 0;
@@ -3675,6 +3700,7 @@ std::optional<quint64> Account::writeSecretChatKeys(
 	const auto payload = FrameSecretChatKeysPayload(
 		generation,
 		stateSnapshot,
+		entry.mediaCache,
 		keys);
 	auto file = details::SecretChatKeysFile(
 		_basePath + ToFilePart(entry.keysFile),
@@ -3684,8 +3710,39 @@ std::optional<quint64> Account::writeSecretChatKeys(
 		return std::nullopt;
 	}
 	_secretChatKeysWritten[id] = keys;
+	_secretChatKeysSnapshot[id] = stateSnapshot;
 	_secretChatKeysGeneration[id] = generation;
 	return generation;
+}
+
+bool Account::writeSecretChatMediaCacheKey(SecretChatId id) {
+	if (!ensureSecretChatMaster()) {
+		return false;
+	}
+	const auto i = _secretChatsMap.find(id);
+	if (i == _secretChatsMap.cend() || !i->second.keysFile) {
+		return false;
+	}
+	const auto keys = _secretChatKeysWritten.find(id);
+	if (keys == _secretChatKeysWritten.cend() || keys->second.isEmpty()) {
+		return false;
+	}
+	const auto snapshot = _secretChatKeysSnapshot.find(id);
+	const auto generation = _secretChatKeysGeneration.find(id);
+	const auto payload = FrameSecretChatKeysPayload(
+		(generation != _secretChatKeysGeneration.cend())
+			? generation->second
+			: quint64(0),
+		(snapshot != _secretChatKeysSnapshot.cend())
+			? snapshot->second
+			: QByteArray(),
+		i->second.mediaCache,
+		keys->second);
+	auto file = details::SecretChatKeysFile(
+		_basePath + ToFilePart(i->second.keysFile),
+		*_secretChatMaster,
+		id.bare);
+	return file.write(payload);
 }
 
 Account::SecretChatKeysRead Account::readSecretChatKeys(SecretChatId id) {
@@ -3714,12 +3771,21 @@ Account::SecretChatKeysRead Account::readSecretChatKeys(SecretChatId id) {
 		return { .status = Status::Damaged };
 	}
 	_secretChatKeysWritten[id] = payload.keys;
+	_secretChatKeysSnapshot[id] = payload.snapshot;
 	_secretChatKeysGeneration[id] = payload.generation;
+	if (payload.mediaCache) {
+		i->second.mediaCache = payload.mediaCache;
+	} else if (i->second.mediaCache) {
+		(void)writeSecretChatMediaCacheKey(id);
+	}
 	return {
 		.status = Status::Ok,
 		.keys = std::move(payload.keys),
 		.snapshot = std::move(payload.snapshot),
 		.generation = payload.generation,
+		.mediaCache = payload.mediaCache
+			? payload.mediaCache
+			: i->second.mediaCache,
 	};
 }
 
@@ -3863,7 +3929,10 @@ QString Account::secretChatMediaCachePath(SecretChatId id) {
 	}
 	if (!i->second.mediaCache) {
 		i->second.mediaCache = GenerateKey(_basePath);
-		writeSecretChatsIndex();
+		if (!writeSecretChatMediaCacheKey(id)) {
+			i->second.mediaCache = 0;
+			return {};
+		}
 	}
 	return _basePath
 		+ SecretChatMediaCacheFolder()
@@ -3911,6 +3980,8 @@ void Account::removeSecretChat(SecretChatId id) {
 				i->second.mediaCache)).removeRecursively();
 	}
 	_secretChatKeysWritten.erase(id);
+	_secretChatKeysSnapshot.erase(id);
+	_secretChatKeysGeneration.erase(id);
 	_secretChatsMap.erase(i);
 	writeSecretChatsIndex();
 }
