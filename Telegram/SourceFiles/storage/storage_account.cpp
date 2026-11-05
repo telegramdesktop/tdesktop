@@ -125,6 +125,25 @@ auto EmptyMessageDraftSources()
 	return result;
 }
 
+void SweepSecretMediaCaches(
+		const QString &base,
+		const base::flat_set<FileKey> &alive) {
+	auto good = base::flat_set<QString>();
+	good.reserve(alive.size());
+	for (const auto key : alive) {
+		good.emplace(SecretChatMediaCacheFolder() + ToFilePart(key));
+	}
+	const auto entries = QDir(base).entryInfoList(
+		QDir::Dirs | QDir::NoDotAndDotDot);
+	for (const auto &entry : entries) {
+		const auto name = entry.fileName();
+		if (name.startsWith(SecretChatMediaCacheFolder())
+			&& !good.contains(name)) {
+			QDir(entry.absoluteFilePath()).removeRecursively();
+		}
+	}
+}
+
 [[nodiscard]] FileKey ComputeDataNameKey(const QString &dataName) {
 	// We dropped old test authorizations when migrated to multi auth.
 	//const auto testAddition = (cTestMode() ? u":/test/"_q : QString());
@@ -179,25 +198,6 @@ auto EmptyMessageDraftSources()
 }
 
 } // namespace
-
-void Account::sweepSecretMediaCaches(
-		const QString &base,
-		const base::flat_set<FileKey> &alive) {
-	auto good = base::flat_set<QString>();
-	good.reserve(alive.size());
-	for (const auto key : alive) {
-		good.emplace(SecretChatMediaCacheFolder() + ToFilePart(key));
-	}
-	const auto entries = QDir(base).entryInfoList(
-		QDir::Dirs | QDir::NoDotAndDotDot);
-	for (const auto &entry : entries) {
-		const auto name = entry.fileName();
-		if (name.startsWith(SecretChatMediaCacheFolder())
-			&& !good.contains(name)) {
-			QDir(entry.absoluteFilePath()).removeRecursively();
-		}
-	}
-}
 
 Account::Account(not_null<Main::Account*> owner, const QString &dataName)
 : _owner(owner)
@@ -655,6 +655,16 @@ Account::ReadMapResult Account::readMapWith(
 	if (_secretChatsIndexKey) {
 		readSecretChats();
 	}
+	{
+		auto alive = base::flat_set<FileKey>();
+		alive.reserve(_secretChatsMap.size());
+		for (const auto &[id, keys] : _secretChatsMap) {
+			if (keys.mediaCache) {
+				alive.emplace(keys.mediaCache);
+			}
+		}
+		SweepSecretMediaCaches(_basePath, alive);
+	}
 	if (_legacyBackgroundKeyDay || _legacyBackgroundKeyNight) {
 		Local::moveLegacyBackground(
 			_basePath,
@@ -888,16 +898,6 @@ void Account::reset() {
 	_secretChatLogs.clear();
 	_secretChatOutboxLogs.clear();
 	auto names = collectGoodNames();
-	auto mediaDirs = std::vector<QString>();
-	mediaDirs.reserve(_secretChatsMap.size());
-	for (const auto &[id, keys] : _secretChatsMap) {
-		if (keys.mediaCache) {
-			mediaDirs.push_back(
-				SecretChatMediaCacheFolder()
-					+ ToFilePart(
-					keys.mediaCache));
-		}
-	}
 	_draftsMap.clear();
 	_draftCursorsMap.clear();
 	_draftsNotReadMap.clear();
@@ -966,7 +966,6 @@ void Account::reset() {
 		base = _basePath,
 		temp = _tempPath,
 		names = std::move(names),
-		mediaDirs = std::move(mediaDirs),
 		wvbots,
 		wvother
 	] {
@@ -978,9 +977,8 @@ void Account::reset() {
 				QFile::remove(base + name);
 			}
 		}
-		for (const auto &dir : mediaDirs) {
-			QDir(base + dir).removeRecursively();
-		}
+		// Include media cache folders orphaned by an earlier crash.
+		SweepSecretMediaCaches(base, base::flat_set<FileKey>());
 		QDir(LegacyTempDirectory()).removeRecursively();
 		if (!wvbots.isEmpty()) {
 			QDir(wvbots).removeRecursively();

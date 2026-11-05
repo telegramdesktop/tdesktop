@@ -410,9 +410,6 @@ private:
 
 	void readSecretChats();
 	void writeSecretChatsIndex();
-	static void sweepSecretMediaCaches(
-		const QString &base,
-		const base::flat_set<FileKey> &alive);
 
 	void readMediaLastPlaybackPositions();
 	void writeMediaLastPlaybackPositions();

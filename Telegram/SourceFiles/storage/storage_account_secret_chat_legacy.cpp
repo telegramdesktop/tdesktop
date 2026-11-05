@@ -71,11 +71,6 @@ void Account::readSecretChats() {
 		|| version != kSecretChatsIndexVersion
 		|| count < 0) {
 		LOG(("App Error: could not parse secret chats index."));
-		if (version != kSecretChatsIndexVersion) {
-			sweepSecretMediaCaches(
-				_basePath,
-				base::flat_set<FileKey>());
-		}
 		return;
 	}
 	auto map = base::flat_map<SecretChatId, SecretChatKeys>();
@@ -141,15 +136,6 @@ void Account::readSecretChats() {
 	_secretChatsTombstones = std::move(tombstones);
 	_secretChatsDhVerified = std::move(dhVerified);
 	_secretChatsQts = qts;
-
-	auto alive = base::flat_set<FileKey>();
-	alive.reserve(_secretChatsMap.size());
-	for (const auto &[id, keys] : _secretChatsMap) {
-		if (keys.mediaCache) {
-			alive.emplace(keys.mediaCache);
-		}
-	}
-	sweepSecretMediaCaches(_basePath, alive);
 }
 
 void Account::writeSecretChatsIndex() {
