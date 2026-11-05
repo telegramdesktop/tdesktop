@@ -66,6 +66,8 @@ struct OutboxOp {
 
 struct PendingInbound {
 	QByteArray object;
+	QByteArray sealed;
+	uint64 keyFingerprint = 0;
 	TimeId date = 0;
 	int32 seq = 0;
 	int32 ack = 0;

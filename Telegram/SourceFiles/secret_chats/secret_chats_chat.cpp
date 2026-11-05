@@ -1008,6 +1008,7 @@ void Chat::wipeOutbox() {
 	_parkedEnvelopes.clear();
 	for (auto &[seq, pending] : _state.pendingInbound) {
 		WipeAndClear(pending.object);
+		WipeAndClear(pending.sealed);
 	}
 	_state.pendingInbound.clear();
 }
@@ -1067,7 +1068,9 @@ void Chat::processEnvelope(ParkedEnvelope &&envelope, bool allowPark) {
 				decrypted->object,
 				date,
 				decrypted->version,
-				envelope.file);
+				envelope.file,
+				fingerprint,
+				sealed);
 			if (_state.keyFingerprint == fingerprint) {
 				++_state.keyInCount;
 				maybeDropOldKey();
@@ -1083,7 +1086,9 @@ void Chat::processEnvelope(ParkedEnvelope &&envelope, bool allowPark) {
 				decrypted->object,
 				date,
 				decrypted->version,
-				envelope.file);
+				envelope.file,
+				fingerprint,
+				sealed);
 		}
 	} else if (_state.rekeyState == RekeyState::Accepted
 		&& fingerprint == _state.rekeyKeyFingerprint) {
@@ -1103,7 +1108,9 @@ void Chat::processEnvelope(ParkedEnvelope &&envelope, bool allowPark) {
 				decrypted->object,
 				date,
 				decrypted->version,
-				envelope.file);
+				envelope.file,
+				fingerprint,
+				sealed);
 			if (_state.keyFingerprint == fingerprint) {
 				++_state.keyInCount;
 				maybeDropOldKey();
@@ -1180,7 +1187,9 @@ void Chat::handleDecrypted(
 		const QByteArray &object,
 		TimeId date,
 		int version,
-		const EnvelopeFile &file) {
+		const EnvelopeFile &file,
+		uint64 keyFingerprint,
+		bytes::const_span sealed) {
 	Expects(object.size() % 4 == 0);
 
 	const auto prime = reinterpret_cast<const mtpPrime*>(
@@ -1291,6 +1300,10 @@ void Chat::handleDecrypted(
 		.object = QByteArray(
 			reinterpret_cast<const char*>(serialized.constData()),
 			serialized.size() * sizeof(mtpPrime)),
+		.sealed = QByteArray(
+			reinterpret_cast<const char*>(sealed.data()),
+			sealed.size()),
+		.keyFingerprint = keyFingerprint,
 		.date = date,
 		.seq = outRaw,
 		.ack = inRaw,
@@ -1318,6 +1331,7 @@ void Chat::handleDecrypted(
 				requestTill);
 			_state.resendRequestedTill = requestTill;
 		}
+		WipeAndClear(message.object);
 		_state.pendingInbound[outRaw] = std::move(message);
 		persist();
 		return;
@@ -1329,13 +1343,61 @@ void Chat::handleDecrypted(
 void Chat::drainPendingInbound() {
 	while (!_state.pendingInbound.empty()
 		&& _state.pendingInbound.begin()->first == _state.inSeqNo) {
-		auto next = std::move(_state.pendingInbound.begin()->second);
-		_state.pendingInbound.erase(_state.pendingInbound.begin());
+		auto i = _state.pendingInbound.begin();
+		if (!decryptPending(i->second)) {
+			LOG(
+				("SecretChats Error: could not decrypt "
+					"queued message %1 "
+				"in chat %2.").arg(
+				i->first).arg(
+				_state.rawId));
+			return;
+		}
+		auto next = std::move(i->second);
+		_state.pendingInbound.erase(i);
 		processInbound(std::move(next));
 	}
 }
 
+bool Chat::decryptPending(PendingInbound &message) const {
+	if (message.object.isEmpty() && !message.sealed.isEmpty()) {
+		const auto key = [&]() -> const QByteArray* {
+			if (message.keyFingerprint == _state.keyFingerprint) {
+				return &_state.key;
+			} else if (!_state.oldKey.isEmpty()
+				&& message.keyFingerprint
+					== _state.oldKeyFingerprint) {
+				return &_state.oldKey;
+			} else if (_state.rekeyState == RekeyState::Accepted
+				&& message.keyFingerprint
+					== _state.rekeyKeyFingerprint) {
+				return &_state.rekeyKey;
+			}
+			return nullptr;
+		}();
+		if (!key) {
+			return false;
+		}
+		const auto decrypted = tryDecrypt(
+			*key,
+			bytes::make_span(message.sealed));
+		if (!decrypted) {
+			return false;
+		}
+		message.object = decrypted->object;
+		message.version = decrypted->version;
+	}
+	return !message.object.isEmpty();
+}
+
 void Chat::processInbound(PendingInbound &&message) {
+	if (!decryptPending(message)) {
+		LOG(
+			("SecretChats Error: could not decrypt a queued "
+				"message in "
+			"chat %1.").arg(_state.rawId));
+		return;
+	}
 	if (message.seq >= 0) {
 		Assert(message.seq == _state.inSeqNo);
 		++_state.inSeqNo;

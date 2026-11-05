@@ -234,7 +234,10 @@ private:
 		const QByteArray &object,
 		TimeId date,
 		int version,
-		const EnvelopeFile &file);
+		const EnvelopeFile &file,
+		uint64 keyFingerprint,
+		bytes::const_span sealed);
+	[[nodiscard]] bool decryptPending(PendingInbound &message) const;
 	void processInbound(PendingInbound &&message);
 	void drainPendingInbound();
 	void applyInbound(const PendingInbound &message);

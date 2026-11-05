@@ -151,7 +151,9 @@ QByteArray SerializeState(const ChatState &state) {
 				<< quint64(pending.file.accessHash)
 				<< qint64(pending.file.size)
 				<< qint32(pending.file.dcId)
-				<< qint32(pending.file.fingerprint);
+				<< qint32(pending.file.fingerprint)
+				<< pending.sealed
+				<< quint64(pending.keyFingerprint);
 		}
 		stream
 			<< qint32(state.keyCreatedAt)
@@ -265,6 +267,7 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 			.dcId = fileDcId,
 			.fingerprint = fileFingerprint,
 		};
+		stream >> pending.sealed >> pending.keyFingerprint;
 		pendingInbound.emplace(pending.seq, std::move(pending));
 	}
 
