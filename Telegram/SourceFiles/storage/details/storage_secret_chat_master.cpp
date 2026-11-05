@@ -24,6 +24,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <windows.h>
 #endif // Q_OS_WIN
 
+#if defined(Q_OS_LINUX) && defined(QT_DBUS_LIB)
+#include <QtCore/QList>
+#include <QtCore/QMap>
+#include <QtDBus/QDBusArgument>
+#include <QtDBus/QDBusConnection>
+#include <QtDBus/QDBusMessage>
+#include <QtDBus/QDBusMetaType>
+#include <QtDBus/QDBusObjectPath>
+#include <QtDBus/QDBusVariant>
+#endif // Q_OS_LINUX && QT_DBUS_LIB
+
 namespace Storage::details {
 namespace {
 
@@ -224,6 +235,345 @@ inline std::optional<QByteArray> DpapiKeystore::loadOrCreate(
 
 #endif // Q_OS_WIN
 
+#if defined(Q_OS_LINUX) && defined(QT_DBUS_LIB)
+
+namespace {
+
+constexpr auto kSecretService = "org.freedesktop.secrets";
+constexpr auto kSecretServicePath = "/org/freedesktop/secrets";
+constexpr auto kServiceInterface = "org.freedesktop.Secret.Service";
+constexpr auto kCollectionInterface = "org.freedesktop.Secret.Collection";
+constexpr auto kItemInterface = "org.freedesktop.Secret.Item";
+constexpr auto kSessionInterface = "org.freedesktop.Secret.Session";
+constexpr auto kSecretServiceTimeout = 3000;
+
+struct SecretServiceSecret final {
+	QDBusObjectPath session;
+	QByteArray parameters;
+	QByteArray value;
+	QString contentType;
+};
+
+QDBusArgument &operator<<(
+		QDBusArgument &argument,
+		const SecretServiceSecret &secret) {
+	argument.beginStructure();
+	argument << secret.session
+		<< secret.parameters
+		<< secret.value
+		<< secret.contentType;
+	argument.endStructure();
+	return argument;
+}
+
+const QDBusArgument &operator>>(
+		const QDBusArgument &argument,
+		SecretServiceSecret &secret) {
+	argument.beginStructure();
+	argument >> secret.session
+		>> secret.parameters
+		>> secret.value
+		>> secret.contentType;
+	argument.endStructure();
+	return argument;
+}
+
+[[nodiscard]] QDBusMessage SecretServiceCall(
+		const QString &path,
+		const QString &interface,
+		const QString &method,
+		const QVariantList &arguments = {}) {
+	auto message = QDBusMessage::createMethodCall(
+		QString::fromLatin1(kSecretService),
+		path,
+		interface,
+		method);
+	message.setArguments(arguments);
+	const auto reply = QDBusConnection::sessionBus().call(
+		message,
+		QDBus::Block,
+		kSecretServiceTimeout);
+	if (reply.type() != QDBusMessage::ReplyMessage) {
+		LOG(("SecretChats Error: Secret Service %1 failed: %2 (%3)."
+			).arg(
+				method
+			).arg(
+				reply.errorName()
+			).arg(reply.errorMessage()));
+	}
+	return reply;
+}
+
+void RegisterSecretServiceTypes() {
+	static const auto done = [] {
+		qDBusRegisterMetaType<QMap<QString, QString>>();
+		qDBusRegisterMetaType<QList<QDBusObjectPath>>();
+		qDBusRegisterMetaType<SecretServiceSecret>();
+		return true;
+	}();
+	(void)done;
+}
+
+[[nodiscard]] QString OpenSecretServiceSession() {
+	const auto reply = SecretServiceCall(
+		QString::fromLatin1(kSecretServicePath),
+		QString::fromLatin1(kServiceInterface),
+		u"OpenSession"_q,
+		{
+			u"plain"_q,
+			QVariant::fromValue(
+				QDBusVariant(
+				QVariant(
+				QString()))),
+		});
+	if (reply.type() != QDBusMessage::ReplyMessage
+		|| reply.arguments().size() < 2) {
+		return {};
+	}
+	return qdbus_cast<QDBusObjectPath>(reply.arguments()[1]).path();
+}
+
+void CloseSecretServiceSession(const QString &path) {
+	if (path.isEmpty()) {
+		return;
+	}
+	(void)SecretServiceCall(
+		path,
+		QString::fromLatin1(kSessionInterface),
+		u"Close"_q);
+}
+
+[[nodiscard]] QMap<QString, QString> SecretServiceAttributes(
+		const QByteArray &element) {
+	auto result = QMap<QString, QString>();
+	result.insert(u"application"_q, u"tprivate"_q);
+	result.insert(u"id"_q, QString::fromUtf8(element));
+	return result;
+}
+
+struct SecretServiceItems final {
+	QList<QDBusObjectPath> unlocked;
+	QList<QDBusObjectPath> locked;
+};
+
+[[nodiscard]] std::optional<SecretServiceItems> SearchSecretServiceItems(
+		const QMap<QString, QString> &attributes) {
+	const auto reply = SecretServiceCall(
+		QString::fromLatin1(kSecretServicePath),
+		QString::fromLatin1(kServiceInterface),
+		u"SearchItems"_q,
+		{ QVariant::fromValue(attributes) });
+	if (reply.type() != QDBusMessage::ReplyMessage
+		|| reply.arguments().size() < 2) {
+		return std::nullopt;
+	}
+	auto result = SecretServiceItems();
+	result.unlocked = qdbus_cast<QList<QDBusObjectPath>>(
+		reply.arguments()[0]);
+	result.locked = qdbus_cast<QList<QDBusObjectPath>>(
+		reply.arguments()[1]);
+	return result;
+}
+
+[[nodiscard]] std::optional<QList<QDBusObjectPath>> UnlockSecretServiceItems(
+		const QList<QDBusObjectPath> &items) {
+	const auto reply = SecretServiceCall(
+		QString::fromLatin1(kSecretServicePath),
+		QString::fromLatin1(kServiceInterface),
+		u"Unlock"_q,
+		{ QVariant::fromValue(items) });
+	if (reply.type() != QDBusMessage::ReplyMessage
+		|| reply.arguments().size() < 2) {
+		return std::nullopt;
+	}
+	const auto prompt = qdbus_cast<QDBusObjectPath>(
+		reply.arguments()[1]).path();
+	if (prompt != u"/"_q) {
+		return std::nullopt;
+	}
+	return qdbus_cast<QList<QDBusObjectPath>>(reply.arguments()[0]);
+}
+
+[[nodiscard]] std::optional<QByteArray> ReadSecretServiceItem(
+		const QString &item) {
+	const auto session = OpenSecretServiceSession();
+	if (session.isEmpty()) {
+		return std::nullopt;
+	}
+	const auto reply = SecretServiceCall(
+		item,
+		QString::fromLatin1(kItemInterface),
+		u"GetSecret"_q,
+		{ QVariant::fromValue(QDBusObjectPath(session)) });
+	CloseSecretServiceSession(session);
+	if (reply.type() != QDBusMessage::ReplyMessage
+		|| reply.arguments().empty()) {
+		return std::nullopt;
+	}
+	return qdbus_cast<SecretServiceSecret>(
+		reply.arguments()[0]).value;
+}
+
+[[nodiscard]] QString DefaultSecretServiceCollection() {
+	const auto reply = SecretServiceCall(
+		QString::fromLatin1(kSecretServicePath),
+		QString::fromLatin1(kServiceInterface),
+		u"ReadAlias"_q,
+		{ u"default"_q });
+	if (reply.type() != QDBusMessage::ReplyMessage
+		|| reply.arguments().empty()) {
+		return {};
+	}
+	const auto path = qdbus_cast<QDBusObjectPath>(
+		reply.arguments()[0]).path();
+	return (path == u"/"_q) ? QString() : path;
+}
+
+[[nodiscard]] bool CreateSecretServiceItem(
+		const QString &collection,
+		const QMap<QString, QString> &attributes,
+		const QByteArray &value) {
+	auto properties = QVariantMap();
+	properties.insert(
+		u"org.freedesktop.Secret.Item.Label"_q,
+		u"tprivate secret chats"_q);
+	properties.insert(
+		u"org.freedesktop.Secret.Item.Attributes"_q,
+		QVariant::fromValue(attributes));
+	const auto session = OpenSecretServiceSession();
+	if (session.isEmpty()) {
+		return false;
+	}
+	const auto reply = SecretServiceCall(
+		collection,
+		QString::fromLatin1(kCollectionInterface),
+		u"CreateItem"_q,
+		{
+			QVariant::fromValue(properties),
+			QVariant::fromValue(SecretServiceSecret{
+				QDBusObjectPath(session),
+				QByteArray(),
+				value,
+				u"application/octet-stream"_q,
+			}),
+			false,
+		});
+	CloseSecretServiceSession(session);
+	if (reply.type() != QDBusMessage::ReplyMessage
+		|| reply.arguments().size() < 2) {
+		return false;
+	}
+	const auto item = qdbus_cast<QDBusObjectPath>(
+		reply.arguments()[0]).path();
+	const auto prompt = qdbus_cast<QDBusObjectPath>(
+		reply.arguments()[1]).path();
+	return (prompt == u"/"_q)
+		&& !item.isEmpty()
+		&& (item != u"/"_q);
+}
+
+} // namespace
+
+class SecretServiceKeystore final : public SecretChatKeystore {
+public:
+	std::optional<QByteArray> loadOrCreate(
+			const QByteArray &element) override;
+};
+
+inline std::optional<QByteArray> SecretServiceKeystore::loadOrCreate(
+		const QByteArray &element) {
+	RegisterSecretServiceTypes();
+	if (!QDBusConnection::sessionBus().isConnected()) {
+		LOG(
+			("SecretChats Error: no D-Bus session bus, "
+				"the Secret "
+			"Service is unreachable."));
+		return std::nullopt;
+	}
+	const auto attributes = SecretServiceAttributes(element);
+	const auto found = SearchSecretServiceItems(attributes);
+	if (!found) {
+		LOG(
+			("SecretChats Error: Secret Service search "
+				"failed."));
+		return std::nullopt;
+	}
+	auto items = found->unlocked;
+	if (!found->locked.isEmpty()) {
+		if (!items.isEmpty()) {
+			LOG(
+				("SecretChats Error: Secret Service "
+					"returned the same "
+				"element both unlocked and locked, "
+				"secret chats are "
+				"locked."));
+			return std::nullopt;
+		}
+		const auto unlocked = UnlockSecretServiceItems(
+			found->locked);
+		if (!unlocked) {
+			LOG(
+				("SecretChats Error: Secret Service "
+					"cannot unlock the "
+				"element without a prompt, secret "
+				"chats are locked."));
+			return std::nullopt;
+		}
+		items = *unlocked;
+	}
+	if (items.size() > 1) {
+		LOG(
+			("SecretChats Error: Secret Service returned "
+				"%1 items for "
+			"one element, secret chats are locked."
+			).arg(items.size()));
+		return std::nullopt;
+	} else if (items.size() == 1) {
+		const auto value = ReadSecretServiceItem(
+			items.front().path());
+		if (!value) {
+			LOG(
+				("SecretChats Error: Secret Service "
+					"could not read "
+				"the element, secret chats are "
+				"locked."));
+			return std::nullopt;
+		} else if (value->size() != kKeySize) {
+			LOG(
+				("SecretChats Error: Secret Service "
+					"element is %1 bytes "
+				"instead of %2, secret chats are "
+				"locked."
+				).arg(value->size()).arg(kKeySize));
+			return std::nullopt;
+		}
+		return value;
+	}
+	const auto collection = DefaultSecretServiceCollection();
+	if (collection.isEmpty()) {
+		LOG(
+			("SecretChats Error: Secret Service has no "
+				"default "
+			"collection, cannot create the element."));
+		return std::nullopt;
+	}
+	const auto fresh = RandomBytes(kKeySize);
+	if (!CreateSecretServiceItem(collection, attributes, fresh)) {
+		LOG(
+			("SecretChats Error: Secret Service could "
+				"not create the "
+			"element."));
+		return std::nullopt;
+	}
+	LOG(
+		("SecretChats Info: created the secret chats element "
+			"in the "
+		"Secret Service."));
+	return fresh;
+}
+
+#endif // Q_OS_LINUX && QT_DBUS_LIB
+
 class FallbackKeystore final : public SecretChatKeystore {
 public:
 	explicit FallbackKeystore(const QString &basePath);
@@ -250,6 +600,8 @@ std::unique_ptr<SecretChatKeystore> CreateOsKeystore(
 	return std::make_unique<KeychainKeystore>();
 #elif defined(Q_OS_WIN)
 	return std::make_unique<DpapiKeystore>(basePath);
+#elif defined(Q_OS_LINUX) && defined(QT_DBUS_LIB)
+	return std::make_unique<SecretServiceKeystore>();
 #else
 	return nullptr;
 #endif
