@@ -26,7 +26,7 @@ constexpr auto kVersion = qint32(1);
 constexpr auto kKeySize = 32;
 constexpr auto kMacSize = 32;
 constexpr auto kIvSize = 16;
-constexpr auto kHeaderSize = int64(4 + 4 + 8); // magic + version + chat id
+constexpr auto kHeaderSize = int64(4 + 4); // magic + version
 constexpr auto kMaxKeyFileSize = int64(8) * 1024 * 1024;
 
 [[nodiscard]] bytes::const_span ConstSpan(const QByteArray &value) {
@@ -83,11 +83,8 @@ QByteArray FrameSecretChatKeysPayload(
 bool ParseSecretChatKeysPayload(
 		const QByteArray &data,
 		SecretChatKeysPayload &result) {
-	if (!data.startsWith(QByteArray("TSCF", kKeysPayloadMagicSize))) {
-		// A payload written before the generation/snapshot framing.
-		result.keys = data;
-		return !data.isEmpty();
-	} else if (data.size() <= kKeysPayloadMagicSize) {
+	if (!data.startsWith(QByteArray("TSCF", kKeysPayloadMagicSize))
+		|| data.size() <= kKeysPayloadMagicSize) {
 		return false;
 	}
 	auto version = qint32();
@@ -166,24 +163,12 @@ FileReadResult SecretChatKeysFile::read() const {
 	}
 	auto version = qint32();
 	memcpy(&version, data.constData() + 4, sizeof(version));
-	auto chatId = quint64();
-	memcpy(&chatId, data.constData() + 8, sizeof(chatId));
-	if (version != kVersion || chatId != _chatId) {
-		LOG(("SecretChats Error: key file of chat %1 belongs to "
-			"another "
-			"chat or format (%2/%3)."
-			).arg(
-				qint64(_chatId)
-			).arg(
-				version
-			).arg(qint64(chatId)));
+	if (version != kVersion) {
+		LOG(("SecretChats Error: key file of chat %1 has an unknown "
+			"format %2.").arg(qint64(_chatId)).arg(version));
 		return FileReadResult{ .status = FileReadStatus::Damaged };
 	}
-	const auto sealedSize
-		= data.size()
-		- kHeaderSize
-		- kIvSize
-		- kMacSize;
+	const auto sealedSize = data.size() - kHeaderSize - kIvSize - kMacSize;
 	const auto tag = data.mid(data.size() - kMacSize, kMacSize);
 	const auto body = data.left(data.size() - kMacSize);
 	if (!EqualBytes(tag, HmacSha256(macKey(), body))) {
@@ -245,8 +230,6 @@ bool SecretChatKeysFile::write(const QByteArray &payload) {
 	out.append(
 		reinterpret_cast<const char*>(&kVersion),
 		sizeof(kVersion));
-	const auto chatId = quint64(_chatId);
-	out.append(reinterpret_cast<const char*>(&chatId), sizeof(chatId));
 	out.append(iv);
 	out.append(sealed);
 	out.append(HmacSha256(macKey(), out));
