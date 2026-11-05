@@ -98,6 +98,7 @@ struct ChatState {
 
 	int64 lastMsgId = 0;
 	int64 outboxReadTillId = 0;
+	quint64 keysGeneration = 0;
 
 	bool notifyKnown = false;
 	std::optional<TimeId> notifyMuteUntil;

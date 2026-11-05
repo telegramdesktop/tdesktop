@@ -179,7 +179,8 @@ QByteArray SerializeState(const ChatState &state) {
 			<< (sound ? sound->title : QString())
 			<< (sound ? sound->data : QString());
 		stream
-			<< qint32(state.pinned ? 1 : 0);
+			<< qint32(state.pinned ? 1 : 0)
+			<< quint64(state.keysGeneration);
 	}
 	return result;
 }
@@ -190,7 +191,8 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 
 	auto version = qint32();
 	stream >> version;
-	if (stream.status() != QDataStream::Ok || version != kStateVersion) {
+	if (stream.status() != QDataStream::Ok
+		|| version != kStateVersion) {
 		return std::nullopt;
 	}
 	auto rawId = qint32();
@@ -298,6 +300,8 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 
 	auto pinned = qint32();
 	stream >> pinned;
+	auto keysGeneration = quint64();
+	stream >> keysGeneration;
 
 	if (stream.status() != QDataStream::Ok
 		|| !rawId
@@ -314,6 +318,7 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 	result.userFirstName = userFirstName;
 	result.userLastName = userLastName;
 	result.pinned = (pinned != 0);
+	result.keysGeneration = keysGeneration;
 	result.notifyKnown = (notifyFlags & qint32(NotifyFlag::Known)) != 0;
 	if (notifyFlags & qint32(NotifyFlag::HasMuteUntil)) {
 		result.notifyMuteUntil = TimeId(notifyMuteUntil);
