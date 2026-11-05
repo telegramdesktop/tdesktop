@@ -18,23 +18,11 @@ void Account::writeSecretChatState(
 		const QByteArray &serialized) {
 	Expects(!serialized.isEmpty());
 
-	auto i = _secretChatsMap.find(id);
-	const auto registering = (i == _secretChatsMap.cend());
-	if (registering) {
-		i = _secretChatsMap.emplace(
-			id,
-			SecretChatKeys{ .state = GenerateKey(
-				_basePath) }).first;
-	}
-
+	const auto &keys = ensureSecretChatEntry(id);
 	auto data = EncryptedDescriptor(Serialize::bytearraySize(serialized));
 	data.stream << serialized;
-	auto file = FileWriteDescriptor(i->second.state, _basePath);
+	auto file = FileWriteDescriptor(keys.state, _basePath);
 	file.writeEncrypted(data, _localKey);
-
-	if (registering) {
-		writeSecretChatsIndex();
-	}
 }
 
 QByteArray Account::readSecretChatState(SecretChatId id) const {
@@ -80,8 +68,7 @@ void Account::readSecretChats() {
 	auto count = qint32(0);
 	index.stream >> version >> qts >> count;
 	if (!CheckStreamStatus(index.stream)
-		|| version < 1
-		|| version > kSecretChatsIndexVersion
+		|| version != kSecretChatsIndexVersion
 		|| count < 0) {
 		LOG(("App Error: could not parse secret chats index."));
 		return;
@@ -92,10 +79,13 @@ void Account::readSecretChats() {
 		auto stateKey = quint64(0);
 		auto historyLogKey = quint64(0);
 		auto outboxLogKey = quint64(0);
-		index.stream >> peerIdSerialized >> stateKey >> historyLogKey;
-		if (version >= 5) {
-			index.stream >> outboxLogKey;
-		}
+		auto keysKey = quint64(0);
+		index.stream
+			>> peerIdSerialized
+			>> stateKey
+			>> historyLogKey
+			>> outboxLogKey
+			>> keysKey;
 		if (!CheckStreamStatus(index.stream)) {
 			LOG(
 				("App Error: could not parse secret chats "
@@ -110,41 +100,34 @@ void Account::readSecretChats() {
 			peerToSecretChat(peerId),
 			SecretChatKeys{
 				.state = FileKey(stateKey),
-				.historyLog = ((version >= 4) ? FileKey(
-					historyLogKey) : 0),
-				.outboxLog = ((version >= 5) ? FileKey(
-					outboxLogKey) : 0),
+				.historyLog = FileKey(historyLogKey),
+				.outboxLog = FileKey(outboxLogKey),
+				.keysFile = FileKey(keysKey),
 			});
 	}
 	auto tombstones = base::flat_map<int32, bool>();
-	if (version >= 2) {
-		auto tombstoneCount = qint32(0);
-		index.stream >> tombstoneCount;
-		if (!CheckStreamStatus(index.stream) || tombstoneCount < 0) {
+	auto tombstoneCount = qint32(0);
+	index.stream >> tombstoneCount;
+	if (!CheckStreamStatus(index.stream) || tombstoneCount < 0) {
+		LOG(("App Error: could not parse secret chats tombstones."));
+		return;
+	}
+	for (auto i = 0; i != tombstoneCount; ++i) {
+		auto rawId = qint32(0);
+		auto deleteHistory = qint32(0);
+		index.stream >> rawId >> deleteHistory;
+		if (!CheckStreamStatus(index.stream)) {
 			LOG(("App Error: could not parse secret chats "
 				"tombstones."));
 			return;
 		}
-		for (auto i = 0; i != tombstoneCount; ++i) {
-			auto rawId = qint32(0);
-			auto deleteHistory = qint32(0);
-			index.stream >> rawId >> deleteHistory;
-			if (!CheckStreamStatus(index.stream)) {
-				LOG(("App Error: could not parse secret "
-					"chats tombstones."));
-				return;
-			}
-			tombstones[rawId] = (deleteHistory == 1);
-		}
+		tombstones[rawId] = (deleteHistory == 1);
 	}
 	auto dhVerified = QByteArray();
-	if (version >= 3) {
-		index.stream >> dhVerified;
-		if (!CheckStreamStatus(index.stream)) {
-			LOG(("App Error: could not parse secret chats DH "
-				"verdict."));
-			return;
-		}
+	index.stream >> dhVerified;
+	if (!CheckStreamStatus(index.stream)) {
+		LOG(("App Error: could not parse secret chats DH verdict."));
+		return;
 	}
 	_secretChatsMap = std::move(map);
 	_secretChatsTombstones = std::move(tombstones);
@@ -170,7 +153,7 @@ void Account::writeSecretChatsIndex() {
 		writeMap();
 	}
 	const auto size = sizeof(qint32) * 4
-		+ _secretChatsMap.size() * sizeof(quint64) * 4
+		+ _secretChatsMap.size() * sizeof(quint64) * 5
 		+ _secretChatsTombstones.size() * sizeof(qint32) * 2
 		+ Serialize::bytearraySize(_secretChatsDhVerified);
 	auto data = EncryptedDescriptor(size);
@@ -183,7 +166,8 @@ void Account::writeSecretChatsIndex() {
 			<< SerializePeerId(peerFromSecretChat(id))
 			<< quint64(keys.state)
 			<< quint64(keys.historyLog)
-			<< quint64(keys.outboxLog);
+			<< quint64(keys.outboxLog)
+			<< quint64(keys.keysFile);
 	}
 	data.stream << qint32(_secretChatsTombstones.size());
 	for (const auto &[rawId, deleteHistory] : _secretChatsTombstones) {

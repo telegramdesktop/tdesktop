@@ -161,6 +161,13 @@ void WipeRecord(HistoryRecord &record);
 [[nodiscard]] std::optional<ChatState> DeserializeState(
 	const QByteArray &serialized);
 
+[[nodiscard]] QByteArray SerializeStateKeys(const ChatState &state);
+[[nodiscard]] bool ApplyStateKeys(
+	ChatState &state,
+	const QByteArray &serialized);
+
+[[nodiscard]] bool HasRequiredKeyMaterial(const ChatState &state);
+
 [[nodiscard]] QByteArray SerializeRecord(const HistoryRecord &record);
 [[nodiscard]] std::optional<HistoryRecord> DeserializeRecord(
 	const QByteArray &payload);

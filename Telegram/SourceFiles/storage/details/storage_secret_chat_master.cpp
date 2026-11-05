@@ -10,15 +10,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/assertion.h"
 #include "base/openssl_help.h"
 #include "logs.h"
+#include "storage/details/storage_secret_chat_file.h"
 #include "storage/storage_encryption.h"
 
 #include <QtCore/QFile>
-#include <QtCore/QFileInfo>
-
-#ifndef Q_OS_WIN
-#include <fcntl.h>
-#include <unistd.h>
-#endif // !Q_OS_WIN
 
 #ifdef Q_OS_MAC
 #include <Security/Security.h>
@@ -88,51 +83,6 @@ constexpr auto kTagSize = int64(32);
 	return QByteArray(
 		reinterpret_cast<const char*>(random.data()),
 		size);
-}
-
-[[nodiscard]] bool SyncPathToDisk(const QString &path) {
-	auto file = QFile(path);
-	if (!file.open(QIODevice::ReadWrite)) {
-		return false;
-	}
-#ifdef Q_OS_WIN
-	return FlushFileBuffers(reinterpret_cast<HANDLE>(file.handle())) != 0;
-#else // Q_OS_WIN
-	return ::fsync(file.handle()) == 0;
-#endif // Q_OS_WIN
-}
-
-[[nodiscard]] bool SyncDirectoryToDisk(const QString &path) {
-#ifdef Q_OS_WIN
-	return true;
-#else // Q_OS_WIN
-	const auto dir = QFileInfo(path).absolutePath().toUtf8();
-	const auto fd = ::open(dir.constData(), O_RDONLY | O_DIRECTORY);
-	if (fd < 0) {
-		return false;
-	}
-	const auto result = (::fsync(fd) == 0);
-	::close(fd);
-	return result;
-#endif // Q_OS_WIN
-}
-
-[[nodiscard]] bool ReplaceFileAtomic(
-		const QString &temp, const QString &target) {
-#ifdef Q_OS_WIN
-	const auto result = MoveFileExW(
-		reinterpret_cast<const wchar_t*>(
-			QDir::toNativeSeparators(temp).utf16()),
-		reinterpret_cast<const wchar_t*>(
-			QDir::toNativeSeparators(target).utf16()),
-		MOVEFILE_REPLACE_EXISTING);
-	return result != 0;
-#else // Q_OS_WIN
-	return ::rename(
-		temp.toUtf8().constData(),
-		target.toUtf8().constData())
-		== 0;
-#endif // Q_OS_WIN
 }
 
 } // namespace
@@ -409,7 +359,7 @@ bool SecretChatMasterKey::writeWrapped(
 			"file."));
 		return false;
 	}
-	SyncDirectoryToDisk(_basePath);
+	(void)SyncDirectoryToDisk(_basePath);
 	return true;
 }
 

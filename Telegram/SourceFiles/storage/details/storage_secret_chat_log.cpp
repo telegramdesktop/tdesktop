@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/flat_map.h"
 #include "base/openssl_help.h"
 #include "logs.h"
+#include "storage/details/storage_secret_chat_file.h"
 
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
@@ -130,51 +131,6 @@ static_assert(sizeof(FrameHeader) == kHeaderSize);
 		body.constData() + payloadAndCrcSize + kMacSize,
 		int(body.size() - payloadAndCrcSize - kMacSize));
 	return HmacSha256(ConstSpan(macKey), ConstSpan(data));
-}
-
-[[nodiscard]] bool SyncPathToDisk(const QString &path) {
-	auto file = QFile(path);
-	if (!file.open(QIODevice::ReadWrite)) {
-		return false;
-	}
-#ifdef Q_OS_WIN
-	return FlushFileBuffers(reinterpret_cast<HANDLE>(file.handle())) != 0;
-#else // Q_OS_WIN
-	return ::fsync(file.handle()) == 0;
-#endif // Q_OS_WIN
-}
-
-[[nodiscard]] bool ReplaceFileAtomic(
-		const QString &temp, const QString &target) {
-#ifdef Q_OS_WIN
-	const auto result = MoveFileExW(
-		reinterpret_cast<const wchar_t*>(
-			QDir::toNativeSeparators(temp).utf16()),
-		reinterpret_cast<const wchar_t*>(
-			QDir::toNativeSeparators(target).utf16()),
-		MOVEFILE_REPLACE_EXISTING);
-	return result != 0;
-#else // Q_OS_WIN
-	return ::rename(
-		temp.toUtf8().constData(),
-		target.toUtf8().constData())
-		== 0;
-#endif // Q_OS_WIN
-}
-
-[[nodiscard]] bool SyncDirectoryToDisk(const QString &path) {
-#ifdef Q_OS_WIN
-	return true;
-#else // Q_OS_WIN
-	const auto dir = QFileInfo(path).absolutePath().toUtf8();
-	const auto fd = ::open(dir.constData(), O_RDONLY | O_DIRECTORY);
-	if (fd < 0) {
-		return false;
-	}
-	const auto result = (::fsync(fd) == 0);
-	::close(fd);
-	return result;
-#endif // Q_OS_WIN
 }
 
 [[nodiscard]] bool SyncFile(QFile &file) {
@@ -823,7 +779,7 @@ void SecretChatLog::compact(ReplayResult &&replayed) {
 		LOG(("SecretChats Error: could not swap history log '%1'."
 			).arg(_path));
 	} else {
-		SyncDirectoryToDisk(_path);
+		(void)SyncDirectoryToDisk(_path);
 	}
 	openAndReplay();
 }
@@ -982,7 +938,7 @@ void SecretChatLog::compactJournal() {
 		QFile::remove(temp);
 		return;
 	}
-	SyncDirectoryToDisk(_path);
+	(void)SyncDirectoryToDisk(_path);
 	_journalTag = QByteArray(kMacSize, char(0));
 	_journalCount = 1;
 }
@@ -1019,7 +975,7 @@ bool SecretChatLog::storeAnchor() {
 		QFile::remove(temp);
 		return false;
 	}
-	SyncDirectoryToDisk(_path);
+	(void)SyncDirectoryToDisk(_path);
 	_hadFloor = true;
 	_floor = { .seq = _chain.seq, .mac = _chain.prev };
 	return true;

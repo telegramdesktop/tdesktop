@@ -1,0 +1,207 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#include "storage/details/storage_secret_chat_keys.h"
+
+#include "base/openssl_help.h"
+#include "logs.h"
+#include "storage/details/storage_secret_chat_file.h"
+#include "storage/details/storage_secret_chat_master.h"
+#include "storage/storage_encryption.h"
+
+#include <QtCore/QFile>
+#include <cstring>
+
+namespace Storage::details {
+namespace {
+
+constexpr auto kMagic = "TSCK";
+constexpr auto kVersion = qint32(1);
+constexpr auto kKeySize = 32;
+constexpr auto kMacSize = 32;
+constexpr auto kIvSize = 16;
+constexpr auto kHeaderSize = int64(4 + 4 + 8); // magic + version + chat id
+
+[[nodiscard]] bytes::const_span ConstSpan(const QByteArray &value) {
+	return bytes::const_span(
+		reinterpret_cast<const bytes::type*>(value.constData()),
+		value.size());
+}
+
+[[nodiscard]] QByteArray HmacSha256(
+		const QByteArray &key,
+		const QByteArray &data) {
+	const auto mac = openssl::HmacSha256(ConstSpan(key), ConstSpan(data));
+	return QByteArray(
+		reinterpret_cast<const char*>(mac.data()),
+		mac.size());
+}
+
+[[nodiscard]] QByteArray RandomBytes(int64 size) {
+	auto random = bytes::vector(size);
+	bytes::set_random(random);
+	return QByteArray(
+		reinterpret_cast<const char*>(random.data()),
+		size);
+}
+
+} // namespace
+
+SecretChatKeysFile::SecretChatKeysFile(
+	const QString &path,
+	const SecretChatMasterKey &master,
+	quint64 chatId)
+: _path(path)
+, _master(master)
+, _chatId(chatId) {
+}
+
+QByteArray SecretChatKeysFile::encryptionKey() const {
+	return _master.subkey(
+		"chatstate:" + QByteArray::number(_chatId)
+	).left(kKeySize);
+}
+
+QByteArray SecretChatKeysFile::macKey() const {
+	return _master.subkey(
+		"chatstate mac:" + QByteArray::number(_chatId)
+	).left(kMacSize);
+}
+
+std::optional<QByteArray> SecretChatKeysFile::read() const {
+	auto file = QFile(_path);
+	if (!file.exists()) {
+		return std::nullopt;
+	}
+	if (!file.open(QIODevice::ReadOnly)) {
+		LOG(("SecretChats Error: could not read the key file of chat "
+			"%1."
+			).arg(qint64(_chatId)));
+		return std::nullopt;
+	}
+	const auto data = file.readAll();
+	file.close();
+
+	if (data.size() < kHeaderSize + kIvSize + kMacSize
+		|| memcmp(data.constData(), kMagic, 4) != 0) {
+		LOG(("SecretChats Error: key file of chat %1 is damaged."
+			).arg(qint64(_chatId)));
+		return std::nullopt;
+	}
+	auto version = qint32();
+	memcpy(&version, data.constData() + 4, sizeof(version));
+	auto chatId = quint64();
+	memcpy(&chatId, data.constData() + 8, sizeof(chatId));
+	if (version != kVersion || chatId != _chatId) {
+		LOG(("SecretChats Error: key file of chat %1 belongs to "
+			"another "
+			"chat or format (%2/%3)."
+			).arg(
+				qint64(_chatId)
+			).arg(
+				version
+			).arg(qint64(chatId)));
+		return std::nullopt;
+	}
+	const auto sealedSize
+		= data.size()
+		- kHeaderSize
+		- kIvSize
+		- kMacSize;
+	const auto tag = data.mid(data.size() - kMacSize, kMacSize);
+	const auto body = data.left(data.size() - kMacSize);
+	if (tag != HmacSha256(macKey(), body)) {
+		LOG(("SecretChats Error: key file of chat %1 failed its seal."
+			).arg(qint64(_chatId)));
+		return std::nullopt;
+	}
+	const auto block = qsizetype(CtrState::kBlockSize);
+	if (sealedSize <= 0 || (sealedSize % block) != 0) {
+		LOG(("SecretChats Error: key file of chat %1 has a bad size."
+			).arg(qint64(_chatId)));
+		return std::nullopt;
+	}
+	const auto iv = data.mid(kHeaderSize, kIvSize);
+	auto plain = data.mid(kHeaderSize + kIvSize, sealedSize);
+	auto state = CtrState(ConstSpan(encryptionKey()), ConstSpan(iv));
+	state.decrypt(bytes::make_detached_span(plain), 0);
+	auto payloadSize = qint32();
+	memcpy(&payloadSize, plain.constData(), sizeof(payloadSize));
+	if (payloadSize < 0
+		|| payloadSize > plain.size(
+	)
+		- qsizetype(sizeof(payloadSize))) {
+		LOG(("SecretChats Error: key file of chat %1 has a bad "
+			"payload."
+			).arg(qint64(_chatId)));
+		return std::nullopt;
+	}
+	return plain.mid(sizeof(payloadSize), payloadSize);
+}
+
+bool SecretChatKeysFile::write(const QByteArray &payload) {
+	const auto temp = _path + 't';
+	const auto iv = RandomBytes(kIvSize);
+	const auto payloadSize = qint32(payload.size());
+	auto plain = QByteArray();
+	plain.reserve(
+		sizeof(payloadSize)
+			+ payload.size()
+			+ int(
+			CtrState::kBlockSize));
+	plain.append(
+		reinterpret_cast<const char*>(&payloadSize),
+		sizeof(payloadSize));
+	plain.append(payload);
+	const auto padded = ((plain.size() + CtrState::kBlockSize - 1)
+		/ CtrState::kBlockSize) * CtrState::kBlockSize;
+	plain.append(padded - plain.size(), '\0');
+	auto sealed = plain;
+	auto state = CtrState(ConstSpan(encryptionKey()), ConstSpan(iv));
+	state.encrypt(bytes::make_detached_span(sealed), 0);
+
+	auto out = QByteArray();
+	out.reserve(kHeaderSize + kIvSize + sealed.size() + kMacSize);
+	out.append(kMagic, 4);
+	out.append(
+		reinterpret_cast<const char*>(&kVersion),
+		sizeof(kVersion));
+	const auto chatId = quint64(_chatId);
+	out.append(reinterpret_cast<const char*>(&chatId), sizeof(chatId));
+	out.append(iv);
+	out.append(sealed);
+	out.append(HmacSha256(macKey(), out));
+	{
+		auto file = QFile(temp);
+		if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)
+			|| file.write(out) != out.size()
+			|| !SyncPathToDisk(temp)) {
+			file.remove();
+			LOG(("SecretChats Error: could not write the key "
+				"file of chat "
+				"%1.").arg(qint64(_chatId)));
+			return false;
+		}
+		file.close();
+	}
+	if (!ReplaceFileAtomic(temp, _path)) {
+		QFile::remove(temp);
+		LOG(("SecretChats Error: could not swap the key file of chat "
+			"%1."
+			).arg(qint64(_chatId)));
+		return false;
+	}
+	(void)SyncDirectoryToDisk(_path);
+	return true;
+}
+
+void SecretChatKeysFile::remove() {
+	QFile::remove(_path);
+	QFile::remove(_path + 't');
+}
+
+} // namespace Storage::details

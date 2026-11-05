@@ -1,0 +1,22 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#pragma once
+
+#include <QtCore/QString>
+
+namespace Storage::details {
+
+[[nodiscard]] bool SyncPathToDisk(const QString &path);
+
+[[nodiscard]] bool ReplaceFileAtomic(
+	const QString &temp,
+	const QString &target);
+
+[[nodiscard]] bool SyncDirectoryToDisk(const QString &path);
+
+} // namespace Storage::details

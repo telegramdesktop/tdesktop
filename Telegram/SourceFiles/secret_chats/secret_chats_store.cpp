@@ -15,14 +15,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace SecretChats {
 namespace {
 
-constexpr auto kStateVersion = qint32(10);
+constexpr auto kStateVersion = qint32(1);
+constexpr auto kStateKeysVersion = qint32(1);
 constexpr auto kRecordVersion = qint32(1);
 constexpr auto kOutboxOpVersion = qint32(1);
 
 enum class StateFlag : qint32 {
 	Out = (1 << 0),
 	DiscardPending = (1 << 1),
-	MtprotoV2Seen = (1 << 2),
 	DiscardWithHistory = (1 << 3),
 };
 
@@ -109,12 +109,6 @@ void WipeRecord(HistoryRecord &record) {
 
 QByteArray SerializeState(const ChatState &state) {
 	auto result = QByteArray();
-	result.reserve(128
-		+ state.key.size()
-		+ state.keyHash.size()
-		+ state.dhPrime.size()
-		+ state.exponent.size()
-		+ state.gaOrB.size());
 	{
 		auto buffer = QBuffer(&result);
 		buffer.open(QIODevice::WriteOnly);
@@ -142,17 +136,8 @@ QByteArray SerializeState(const ChatState &state) {
 			<< qint32(state.inSeqNo)
 			<< qint32(state.outSeqNo)
 			<< qint32(state.hisInSeqNo)
-			<< state.key
-			<< quint64(state.keyFingerprint)
-			<< state.keyHash
-			<< state.dhPrime
-			<< qint32(state.dhG)
-			<< qint32(state.dhVersion)
-			<< state.exponent
-			<< state.gaOrB
 			<< qint32(state.mtprotoV2Watermark)
-			<< qint64(state.lastMsgId);
-		stream
+			<< qint64(state.lastMsgId)
 			<< qint32(state.resendRequestedTill)
 			<< qint32(state.pendingInbound.size());
 		for (const auto &[seq, pending] : state.pendingInbound) {
@@ -169,18 +154,11 @@ QByteArray SerializeState(const ChatState &state) {
 				<< qint32(pending.file.fingerprint);
 		}
 		stream
-			<< state.oldKey
-			<< quint64(state.oldKeyFingerprint)
 			<< qint32(state.keyCreatedAt)
 			<< qint32(state.keyOutCount)
 			<< qint32(state.keyInCount)
 			<< qint32(state.rekeyState)
 			<< qint64(state.rekeyExchangeId)
-			<< state.rekeyExponent
-			<< state.rekeyGaOrB
-			<< state.rekeyKey
-			<< quint64(state.rekeyKeyFingerprint);
-		stream
 			<< qint64(state.outboxReadTillId);
 		stream
 			<< state.userFirstName
@@ -212,9 +190,7 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 
 	auto version = qint32();
 	stream >> version;
-	if (stream.status() != QDataStream::Ok
-		|| version < 1
-		|| version > kStateVersion) {
+	if (stream.status() != QDataStream::Ok || version != kStateVersion) {
 		return std::nullopt;
 	}
 	auto rawId = qint32();
@@ -231,14 +207,9 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 	auto inSeqNo = qint32();
 	auto outSeqNo = qint32();
 	auto hisInSeqNo = qint32();
-	auto key = QByteArray();
-	auto keyFingerprint = quint64();
-	auto keyHash = QByteArray();
-	auto dhPrime = QByteArray();
-	auto dhG = qint32();
-	auto dhVersion = qint32();
-	auto exponent = QByteArray();
-	auto gaOrB = QByteArray();
+	auto mtprotoV2Watermark = qint32();
+	auto lastMsgId = qint64();
+	auto resendRequestedTill = qint32();
 	stream
 		>> rawId
 		>> accessHash
@@ -254,185 +225,85 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 		>> inSeqNo
 		>> outSeqNo
 		>> hisInSeqNo
-		>> key
-		>> keyFingerprint
-		>> keyHash
-		>> dhPrime
-		>> dhG
-		>> dhVersion
-		>> exponent
-		>> gaOrB;
+		>> mtprotoV2Watermark
+		>> lastMsgId
+		>> resendRequestedTill;
 
-	auto mtprotoV2Watermark = (flags & qint32(StateFlag::MtprotoV2Seen))
-		? qint32(0)
-		: qint32(-1);
-	auto lastMsgId = qint64(0);
-	auto outbox = std::vector<OutboxOp>();
-	auto resendRequestedTill = qint32(-1);
 	auto pendingInbound = base::flat_map<int32, PendingInbound>();
-	if (version >= 2) {
-		stream >> mtprotoV2Watermark >> lastMsgId;
-		if (stream.status() != QDataStream::Ok) {
-			return std::nullopt;
-		}
-		if (version < 10) {
-			auto count = qint32();
-			stream >> count;
-			if (stream.status() != QDataStream::Ok || count < 0) {
-				return std::nullopt;
-			}
-			outbox.reserve(count);
-			for (auto i = qint32(0); i != count; ++i) {
-				auto seq = qint32();
-				auto randomId = quint64();
-				auto msgId = qint64();
-				auto opFlags = qint32();
-				auto wrapper = QByteArray();
-				stream
-					>> seq
-					>> randomId
-					>> msgId
-					>> opFlags
-					>> wrapper;
-				auto file = OutboxFile();
-				if (version >= 5) {
-					auto kind = qint32();
-					auto big = qint32();
-					stream
-						>> kind
-						>> file.id
-						>> file.accessHash
-						>> file.parts
-						>> file.fingerprint
-						>> big;
-					file.kind = (kind >= 0
-						&& kind <= qint32(
-							OutboxFileKind::
-								Remote))
-						? OutboxFileKind(kind)
-						: OutboxFileKind::None;
-					file.big = (big != 0);
-				}
-				outbox.push_back(
-					{
-						.seq = seq,
-						.randomId = randomId,
-						.msgId = msgId,
-						.service = (opFlags & qint32(
-						OpFlag::Service)) != 0,
-						.sent = (opFlags & qint32(
-							OpFlag::Sent)) != 0,
-						.wrapper = wrapper,
-						.file = file,
-					});
-			}
-		}
+	auto count = qint32();
+	stream >> count;
+	if (stream.status() != QDataStream::Ok || count < 0) {
+		return std::nullopt;
 	}
-	if (version >= 3) {
-		auto count = qint32();
-		stream >> resendRequestedTill >> count;
-		if (stream.status() != QDataStream::Ok || count < 0) {
-			return std::nullopt;
-		}
-		for (auto i = qint32(0); i != count; ++i) {
-			auto pending = PendingInbound();
-			auto date = qint32();
-			stream
-				>> pending.seq
-				>> pending.ack
-				>> pending.version
-				>> date
-				>> pending.object;
-			pending.date = date;
-			if (version >= 5) {
-				auto fileId = quint64();
-				auto fileAccessHash = quint64();
-				auto fileSize = qint64();
-				auto fileDcId = qint32();
-				auto fileFingerprint = qint32();
-				stream
-					>> fileId
-					>> fileAccessHash
-					>> fileSize
-					>> fileDcId
-					>> fileFingerprint;
-				pending.file = {
-					.id = fileId,
-					.accessHash = fileAccessHash,
-					.size = fileSize,
-					.dcId = fileDcId,
-					.fingerprint = fileFingerprint,
-				};
-			}
-			pendingInbound.emplace(
-				pending.seq,
-				std::move(
-				pending));
-		}
-	}
-	auto oldKey = QByteArray();
-	auto oldKeyFingerprint = quint64(0);
-	auto keyCreatedAt = qint32(0);
-	auto keyOutCount = qint32(0);
-	auto keyInCount = qint32(0);
-	auto rekeyState = qint32(0);
-	auto rekeyExchangeId = qint64(0);
-	auto rekeyExponent = QByteArray();
-	auto rekeyGaOrB = QByteArray();
-	auto rekeyKey = QByteArray();
-	auto rekeyKeyFingerprint = quint64(0);
-	if (version >= 4) {
+	for (auto i = qint32(0); i != count; ++i) {
+		auto pending = PendingInbound();
+		auto pendingDate = qint32();
 		stream
-			>> oldKey
-			>> oldKeyFingerprint
-			>> keyCreatedAt
-			>> keyOutCount
-			>> keyInCount
-			>> rekeyState
-			>> rekeyExchangeId
-			>> rekeyExponent
-			>> rekeyGaOrB
-			>> rekeyKey
-			>> rekeyKeyFingerprint;
+			>> pending.seq
+			>> pending.ack
+			>> pending.version
+			>> pendingDate
+			>> pending.object;
+		pending.date = pendingDate;
+		auto fileId = quint64();
+		auto fileAccessHash = quint64();
+		auto fileSize = qint64();
+		auto fileDcId = qint32();
+		auto fileFingerprint = qint32();
+		stream
+			>> fileId
+			>> fileAccessHash
+			>> fileSize
+			>> fileDcId
+			>> fileFingerprint;
+		pending.file = {
+			.id = fileId,
+			.accessHash = fileAccessHash,
+			.size = fileSize,
+			.dcId = fileDcId,
+			.fingerprint = fileFingerprint,
+		};
+		pendingInbound.emplace(pending.seq, std::move(pending));
 	}
-	auto outboxReadTillId = qint64(0);
-	if (version >= 6) {
-		stream >> outboxReadTillId;
-	}
+
+	auto keyCreatedAt = qint32();
+	auto keyOutCount = qint32();
+	auto keyInCount = qint32();
+	auto rekeyState = qint32();
+	auto rekeyExchangeId = qint64();
+	auto outboxReadTillId = qint64();
+	stream
+		>> keyCreatedAt
+		>> keyOutCount
+		>> keyInCount
+		>> rekeyState
+		>> rekeyExchangeId
+		>> outboxReadTillId;
+
 	auto userFirstName = QString();
 	auto userLastName = QString();
-	if (version >= 7) {
-		stream >> userFirstName >> userLastName;
-	}
-	auto notifyFlags = qint32(0);
-	auto notifyMuteUntil = qint32(0);
-	auto notifySoundId = quint64(0);
+	stream >> userFirstName >> userLastName;
+
+	auto notifyFlags = qint32();
+	auto notifyMuteUntil = qint32();
+	auto notifySoundId = quint64();
 	auto notifySoundTitle = QString();
 	auto notifySoundData = QString();
-	if (version >= 8) {
-		stream
-			>> notifyFlags
-			>> notifyMuteUntil
-			>> notifySoundId
-			>> notifySoundTitle
-			>> notifySoundData;
-	}
-	auto pinned = qint32(0);
-	if (version >= 9) {
-		stream >> pinned;
-	}
+	stream
+		>> notifyFlags
+		>> notifyMuteUntil
+		>> notifySoundId
+		>> notifySoundTitle
+		>> notifySoundData;
+
+	auto pinned = qint32();
+	stream >> pinned;
+
 	if (stream.status() != QDataStream::Ok
 		|| !rawId
 		|| !userId
 		|| !ValidStateValue(stateValue)
-		|| !ValidRekeyStateValue(rekeyState)
-		|| (!key.isEmpty() && key.size() != kKeySize)
-		|| (!keyHash.isEmpty() && keyHash.size() != kKeyHashSize)
-		|| (!exponent.isEmpty() && exponent.size() != kKeySize)
-		|| (!oldKey.isEmpty() && oldKey.size() != kKeySize)
-		|| (!rekeyExponent.isEmpty()
-			&& rekeyExponent.size() != kKeySize)
-		|| (!rekeyKey.isEmpty() && rekeyKey.size() != kKeySize)) {
+		|| !ValidRekeyStateValue(rekeyState)) {
 		return std::nullopt;
 	}
 	auto result = ChatState();
@@ -474,30 +345,139 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 	result.lastMsgId = lastMsgId;
 	result.outboxReadTillId = outboxReadTillId;
 	result.resendRequestedTill = resendRequestedTill;
-	result.outbox = std::move(outbox);
 	result.pendingInbound = std::move(pendingInbound);
-	result.key = key;
-	result.keyFingerprint = keyFingerprint;
-	result.keyHash = keyHash;
-	result.oldKey = oldKey;
-	result.oldKeyFingerprint = oldKeyFingerprint;
 	result.keyCreatedAt = keyCreatedAt;
 	result.keyOutCount = keyOutCount;
 	result.keyInCount = keyInCount;
+	result.rekeyState = RekeyState(rekeyState);
 	result.rekeyExchangeId = rekeyExchangeId;
-	result.rekeyExponent = rekeyExponent;
-	result.rekeyGaOrB = rekeyGaOrB;
-	result.rekeyKey = rekeyKey;
-	result.rekeyKeyFingerprint = rekeyKeyFingerprint;
-	result.rekeyState = NormalizedRekeyState(
-		RekeyState(rekeyState),
-		result);
-	result.dhPrime = dhPrime;
-	result.dhG = dhG;
-	result.dhVersion = dhVersion;
-	result.exponent = exponent;
-	result.gaOrB = gaOrB;
 	return result;
+}
+
+QByteArray SerializeStateKeys(const ChatState &state) {
+	auto result = QByteArray();
+	result.reserve(64
+		+ state.key.size()
+		+ state.keyHash.size()
+		+ state.dhPrime.size()
+		+ state.exponent.size()
+		+ state.gaOrB.size()
+		+ state.oldKey.size()
+		+ state.rekeyExponent.size()
+		+ state.rekeyGaOrB.size()
+		+ state.rekeyKey.size());
+	{
+		auto buffer = QBuffer(&result);
+		buffer.open(QIODevice::WriteOnly);
+		auto stream = QDataStream(&buffer);
+		stream.setVersion(QDataStream::Qt_5_1);
+		stream
+			<< qint32(kStateKeysVersion)
+			<< state.key
+			<< quint64(state.keyFingerprint)
+			<< state.keyHash
+			<< state.dhPrime
+			<< qint32(state.dhG)
+			<< qint32(state.dhVersion)
+			<< state.exponent
+			<< state.gaOrB
+			<< state.oldKey
+			<< quint64(state.oldKeyFingerprint)
+			<< state.rekeyExponent
+			<< state.rekeyGaOrB
+			<< state.rekeyKey
+			<< quint64(state.rekeyKeyFingerprint);
+	}
+	return result;
+}
+
+bool ApplyStateKeys(ChatState &state, const QByteArray &serialized) {
+	if (serialized.isEmpty()) {
+		state.rekeyState = NormalizedRekeyState(
+			state.rekeyState,
+			state);
+		return true;
+	}
+	auto stream = QDataStream(serialized);
+	stream.setVersion(QDataStream::Qt_5_1);
+	auto version = qint32();
+	stream >> version;
+	if (stream.status() != QDataStream::Ok
+		|| version != kStateKeysVersion) {
+		return false;
+	}
+	auto key = QByteArray();
+	auto keyFingerprint = quint64();
+	auto keyHash = QByteArray();
+	auto dhPrime = QByteArray();
+	auto dhG = qint32();
+	auto dhVersion = qint32();
+	auto exponent = QByteArray();
+	auto gaOrB = QByteArray();
+	auto oldKey = QByteArray();
+	auto oldKeyFingerprint = quint64();
+	auto rekeyExponent = QByteArray();
+	auto rekeyGaOrB = QByteArray();
+	auto rekeyKey = QByteArray();
+	auto rekeyKeyFingerprint = quint64();
+	stream
+		>> key
+		>> keyFingerprint
+		>> keyHash
+		>> dhPrime
+		>> dhG
+		>> dhVersion
+		>> exponent
+		>> gaOrB
+		>> oldKey
+		>> oldKeyFingerprint
+		>> rekeyExponent
+		>> rekeyGaOrB
+		>> rekeyKey
+		>> rekeyKeyFingerprint;
+	if (stream.status() != QDataStream::Ok
+		|| (!key.isEmpty() && key.size() != kKeySize)
+		|| (!keyHash.isEmpty() && keyHash.size() != kKeyHashSize)
+		|| (!exponent.isEmpty() && exponent.size() != kKeySize)
+		|| (!oldKey.isEmpty() && oldKey.size() != kKeySize)
+		|| (!rekeyExponent.isEmpty()
+			&& rekeyExponent.size() != kKeySize)
+		|| (!rekeyKey.isEmpty() && rekeyKey.size() != kKeySize)) {
+		return false;
+	}
+	state.key = key;
+	state.keyFingerprint = keyFingerprint;
+	state.keyHash = keyHash;
+	state.dhPrime = dhPrime;
+	state.dhG = dhG;
+	state.dhVersion = dhVersion;
+	state.exponent = exponent;
+	state.gaOrB = gaOrB;
+	state.oldKey = oldKey;
+	state.oldKeyFingerprint = oldKeyFingerprint;
+	state.rekeyExponent = rekeyExponent;
+	state.rekeyGaOrB = rekeyGaOrB;
+	state.rekeyKey = rekeyKey;
+	state.rekeyKeyFingerprint = rekeyKeyFingerprint;
+	state.rekeyState = NormalizedRekeyState(state.rekeyState, state);
+	return true;
+}
+
+bool HasRequiredKeyMaterial(const ChatState &state) {
+	switch (state.state) {
+	case State::Requesting:
+	case State::Waiting:
+		return !state.exponent.isEmpty()
+			&& !state.gaOrB.isEmpty()
+			&& !state.dhPrime.isEmpty();
+	case State::Accepting:
+		return !state.key.isEmpty() && !state.gaOrB.isEmpty();
+	case State::Ready:
+		return !state.key.isEmpty();
+	case State::Closed:
+		return true;
+	}
+	Unexpected("State in HasRequiredKeyMaterial.");
 }
 
 QByteArray SerializeRecord(const HistoryRecord &record) {

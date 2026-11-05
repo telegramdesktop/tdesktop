@@ -91,6 +91,22 @@ void Instance::start() {
 			local.removeSecretChat(id);
 			continue;
 		}
+		const auto keys = local.readSecretChatKeys(id);
+		if (!ApplyStateKeys(*state, keys)) {
+			LOG(("SecretChats Error: could not read the key "
+				"material of "
+				"chat %1, removing.").arg(state->rawId));
+			local.removeSecretChat(id);
+			continue;
+		}
+		if (!HasRequiredKeyMaterial(*state)) {
+			LOG(("SecretChats Error: chat %1 is %2 without the "
+				"key "
+				"material it needs, removing."
+				).arg(state->rawId).arg(int(state->state)));
+			local.removeSecretChat(id);
+			continue;
+		}
 		LOG(
 			("SecretChats Info: loaded chat %1, state %2, "
 				"fingerprint %3."
@@ -694,9 +710,9 @@ void Instance::abortOnLostUpdates() {
 }
 
 void Instance::saveState(const ChatState &state) {
-	_session->local().writeSecretChatState(
-		state.id(),
-		SerializeState(state));
+	auto &local = _session->local();
+	local.writeSecretChatKeys(state.id(), SerializeStateKeys(state));
+	local.writeSecretChatState(state.id(), SerializeState(state));
 }
 
 void Instance::logHistoryBatch(

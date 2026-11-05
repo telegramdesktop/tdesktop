@@ -2474,9 +2474,14 @@ PRIVATE
     speech/speech_transcriber.h
     storage/details/storage_file_utilities.cpp
     storage/details/storage_file_utilities.h
+    storage/details/storage_secret_chat_file.cpp
+    storage/details/storage_secret_chat_file.h
+    storage/details/storage_secret_chat_keys.cpp
+    storage/details/storage_secret_chat_keys.h
     storage/details/storage_secret_chat_log.cpp
     storage/details/storage_secret_chat_log.h
     storage/details/storage_secret_chat_master.cpp
+    storage/details/storage_secret_chat_master.h
     storage/details/storage_settings_scheme.cpp
     storage/details/storage_settings_scheme.h
     storage/download_manager_mtproto.cpp
