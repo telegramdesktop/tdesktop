@@ -174,6 +174,7 @@ private:
 	not_null<Chat*> emplaceChat(ChatState &&state);
 
 	void requestDhConfig();
+	[[nodiscard]] bool updatesAllowed();
 	void acceptRequested(const MTPDencryptedChatRequested &data);
 	void discardWithTombstone(int32 rawId, bool deleteHistory);
 	void sendTombstonedDiscard(int32 rawId, bool deleteHistory);
@@ -206,6 +207,7 @@ private:
 
 	int32 _qts = -1;
 	int32 _ackedQts = -1;
+	bool _lockedUpdatesLogged = false;
 	int32 _testDropNext = 0;
 	base::flat_map<int32, MTPEncryptedMessage> _pendingMessages;
 	base::Timer _qtsGapTimer;

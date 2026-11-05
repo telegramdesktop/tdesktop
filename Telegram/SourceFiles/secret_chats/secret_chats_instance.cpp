@@ -614,7 +614,24 @@ void Instance::failUploadedFile(FullMsgId localId) {
 	}
 }
 
+bool Instance::updatesAllowed() {
+	if (_session->local().secretChatsProtection()
+		!= Storage::Account::SecretChatsProtection::Locked) {
+		return true;
+	}
+	if (!_lockedUpdatesLogged) {
+		_lockedUpdatesLogged = true;
+		LOG(("SecretChats Error: master key locked, ignoring secret "
+			"chat "
+			"updates until the keystore returns."));
+	}
+	return false;
+}
+
 void Instance::handleUpdate(const MTPDupdateEncryption &data) {
+	if (!updatesAllowed()) {
+		return;
+	}
 	const auto &chat = data.vchat();
 	chat.match([&](const MTPDencryptedChatRequested &data) {
 		acceptRequested(data);
@@ -630,6 +647,9 @@ void Instance::handleUpdate(const MTPDupdateEncryption &data) {
 }
 
 void Instance::handleUpdate(const MTPDupdateNewEncryptedMessage &data) {
+	if (!updatesAllowed()) {
+		return;
+	}
 	const auto qts = data.vqts().v;
 	if (_qts >= 0 && qts <= _qts) {
 		return;
@@ -654,12 +674,18 @@ void Instance::handleUpdate(const MTPDupdateNewEncryptedMessage &data) {
 }
 
 void Instance::handleUpdate(const MTPDupdateEncryptedChatTyping &data) {
+	if (!updatesAllowed()) {
+		return;
+	}
 	if (const auto chat = chatByRawId(data.vchat_id().v)) {
 		chat->applyTyping();
 	}
 }
 
 void Instance::handleUpdate(const MTPDupdateEncryptedMessagesRead &data) {
+	if (!updatesAllowed()) {
+		return;
+	}
 	if (const auto chat = chatByRawId(data.vchat_id().v)) {
 		chat->applyMessagesRead(data.vmax_date().v);
 	}
@@ -929,6 +955,9 @@ void Instance::requestDhConfig() {
 }
 
 void Instance::acceptRequested(const MTPDencryptedChatRequested &data) {
+	if (!updatesAllowed()) {
+		return;
+	}
 	const auto rawId = data.vid().v;
 	if (chatByRawId(rawId)) {
 		return;
