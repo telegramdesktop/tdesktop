@@ -911,9 +911,12 @@ void DocumentData::setDataAndCache(
 	if (const auto media = activeMediaView()) {
 		media->setBytes(data);
 	}
-	if (saveToCache() && data.size() <= Storage::kMaxFileInMemory) {
-		owner().cache().put(
-			cacheKey(),
+	const auto cache = owner().cacheFor(this);
+	if (cache
+		&& saveToCache()
+		&& data.size() <= Storage::kMaxFileInMemory) {
+		cache->put(
+			isSecretFile() ? secretFileCacheKey() : cacheKey(),
 			Storage::Cache::Database::TaggedValue(
 				base::duplicate(data),
 				tag.value_or(cacheTag())));
@@ -961,10 +964,11 @@ void DocumentData::updateThumbnails(
 			_flags &= ~Flag::PremiumSticker;
 		}
 	}
+	const auto cache = owner().cacheFor(this);
 	Data::UpdateCloudFile(
 		_thumbnail,
 		thumbnail,
-		owner().cache(),
+		cache,
 		Data::kImageCacheTag,
 		[&](Data::FileOrigin origin) { loadThumbnail(origin); },
 		[&](QImage preloaded, QByteArray) {
@@ -975,7 +979,7 @@ void DocumentData::updateThumbnails(
 	Data::UpdateCloudFile(
 		_videoThumbnail,
 		videoThumbnail,
-		owner().cache(),
+		cache,
 		Data::kAnimationCacheTag,
 		[&](Data::FileOrigin origin) { loadVideoThumbnail(origin); });
 }
@@ -1580,15 +1584,18 @@ void DocumentData::clearLocalCache() {
 	if (const auto active = activeMediaView()) {
 		active->setBytes(QByteArray());
 	}
-	auto &cache = _owner->cache();
-	cache.remove(cacheKey());
-	cache.remove(goodThumbnailCacheKey());
+	const auto cache = _owner->cacheFor(this);
+	if (!cache) {
+		return;
+	}
+	cache->remove(isSecretFile() ? secretFileCacheKey() : cacheKey());
+	cache->remove(goodThumbnailCacheKey());
 	for (const auto file : { &_thumbnail, &_videoThumbnail }) {
 		if (file->loader) {
 			file->loader->cancel();
 		}
 		if (const auto key = file->location.file().cacheKey()) {
-			cache.remove(key);
+			cache->remove(key);
 		}
 	}
 	if (const auto key = bigFileBaseCacheKey()) {
@@ -2242,6 +2249,23 @@ void DocumentData::setIsSecretFile() {
 
 bool DocumentData::isSecretFile() const {
 	return (_flags & Flag::SecretFile);
+}
+
+void DocumentData::setSecretChatId(SecretChatId chatId) {
+	_secretChatId = chatId;
+}
+
+SecretChatId DocumentData::secretChatId() const {
+	return _secretChatId;
+}
+
+Storage::Cache::Key DocumentData::secretFileCacheKey() const {
+	return StorageFileLocation(
+		_dc,
+		session().userId(),
+		MTP_inputEncryptedFileLocation(
+			MTP_long(id),
+			MTP_long(_access))).cacheKey();
 }
 
 void DocumentData::setContentUrl(const QString &url) {

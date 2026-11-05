@@ -273,6 +273,17 @@ public:
 	[[nodiscard]] Storage::Cache::Database &cache();
 	[[nodiscard]] Storage::Cache::Database &cacheBigFile();
 
+	[[nodiscard]] Storage::Cache::Database *secretChatCache(
+		SecretChatId id);
+	[[nodiscard]] Storage::Cache::Database *secretChatCacheForFile(
+		uint64 fileId);
+	[[nodiscard]] Storage::Cache::Database *cacheFor(
+		not_null<const PhotoData*> photo);
+	[[nodiscard]] Storage::Cache::Database *cacheFor(
+		not_null<const DocumentData*> document);
+	void removeSecretChatMediaCache(SecretChatId id);
+	void clearSecretChatMediaCaches();
+
 	[[nodiscard]] not_null<PeerData*> peer(PeerId id);
 	[[nodiscard]] not_null<PeerData*> peer(UserId id) = delete;
 	[[nodiscard]] not_null<UserData*> user(UserId id);
@@ -716,7 +727,8 @@ public:
 	not_null<PhotoData*> processPhoto(const MTPDphoto &data);
 	not_null<PhotoData*> processPhoto(
 		const MTPPhoto &data,
-		const PreparedPhotoThumbs &thumbs);
+		const PreparedPhotoThumbs &thumbs,
+		SecretChatId secretChatId = SecretChatId());
 	[[nodiscard]] not_null<PhotoData*> photo(
 		PhotoId id,
 		const uint64 &access,
@@ -730,7 +742,8 @@ public:
 		const ImageWithLocation &large,
 		const ImageWithLocation &videoSmall,
 		const ImageWithLocation &videoLarge,
-		crl::time videoStartTime);
+		crl::time videoStartTime,
+		SecretChatId secretChatId = SecretChatId());
 	void photoConvert(
 		not_null<PhotoData*> original,
 		const MTPPhoto &data);
@@ -741,13 +754,16 @@ public:
 	[[nodiscard]] not_null<DocumentData*> document(DocumentId id);
 	not_null<DocumentData*> processDocument(
 		const MTPDocument &data,
-		const MTPVector<MTPDocument> *qualities = nullptr);
+		const MTPVector<MTPDocument> *qualities = nullptr,
+		SecretChatId secretChatId = SecretChatId());
 	not_null<DocumentData*> processDocument(
 		const MTPDdocument &data,
-		const MTPVector<MTPDocument> *qualities = nullptr);
+		const MTPVector<MTPDocument> *qualities = nullptr,
+		SecretChatId secretChatId = SecretChatId());
 	not_null<DocumentData*> processDocument(
 		const MTPdocument &data,
-		const ImageWithLocation &thumbnail);
+		const ImageWithLocation &thumbnail,
+		SecretChatId secretChatId = SecretChatId());
 	[[nodiscard]] not_null<DocumentData*> document(
 		DocumentId id,
 		const uint64 &access,
@@ -760,7 +776,8 @@ public:
 		const ImageWithLocation &videoThumbnail,
 		bool isPremiumSticker,
 		int32 dc,
-		int64 size);
+		int64 size,
+		SecretChatId secretChatId = SecretChatId());
 	void documentConvert(
 		not_null<DocumentData*> original,
 		const MTPDocument &data);
@@ -1226,6 +1243,11 @@ private:
 
 	Storage::DatabasePointer _cache;
 	Storage::DatabasePointer _bigFileCache;
+	struct SecretChatCache {
+		QString path;
+		std::shared_ptr<Storage::Cache::Database> database;
+	};
+	base::flat_map<SecretChatId, SecretChatCache> _secretChatCaches;
 
 	TimeId _exportAvailableAt = 0;
 	base::weak_qptr<Ui::BoxContent> _exportSuggestion;

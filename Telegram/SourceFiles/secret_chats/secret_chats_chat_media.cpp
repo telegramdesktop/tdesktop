@@ -233,7 +233,11 @@ void Chat::applySentFile(
 		i->file = envelope;
 		logUpdate(*i);
 		if (const auto media = ParseMedia(i->mediaTl)) {
-			RegisterFileSecret(&session(), envelope.id, *media);
+			RegisterFileSecret(
+				&session(),
+				envelope.id,
+				*media,
+				_state.id());
 		}
 	}
 	persist();
@@ -347,7 +351,8 @@ HistoryItem *Chat::materializeMediaItem(const HistoryRecord &record) {
 			&session(),
 			record.file,
 			*media,
-			record.date)
+			record.date,
+			_state.id())
 		: std::nullopt;
 	if (!materialized) {
 		LOG(

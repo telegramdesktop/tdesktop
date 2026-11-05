@@ -326,7 +326,7 @@ void Document::validateGoodThumbnail() {
 	const auto information = _info.video;
 	const auto key = document->goodThumbnailCacheKey();
 	const auto guard = base::make_weak(&document->session());
-	document->owner().cache().get(key, [=](QByteArray value) {
+	const auto got = [=](QByteArray value) {
 		if (!value.isEmpty()) {
 			return;
 		}
@@ -358,7 +358,9 @@ void Document::validateGoodThumbnail() {
 			LOG(("App Error: Bad thumbnail data for saving to cache."));
 			bytes = "(failed)"_q;
 		}
-		crl::on_main(guard, [=] {
+		crl::on_main(
+			guard,
+			[=] {
 			if (const auto active = document->activeMediaView()) {
 				active->setGoodThumbnail(image);
 			}
@@ -368,13 +370,21 @@ void Document::validateGoodThumbnail() {
 			if (document->forbidsFileSave()) {
 				return;
 			}
-			document->owner().cache().putIfEmpty(
-				document->goodThumbnailCacheKey(),
-				Storage::Cache::Database::TaggedValue(
-					base::duplicate(bytes),
-					Data::kImageCacheTag));
+			if (const auto cache = document->owner().cacheFor(
+				document)) {
+				cache->putIfEmpty(
+					document->goodThumbnailCacheKey(),
+					Storage::Cache::Database::TaggedValue(
+						base::duplicate(bytes),
+						Data::kImageCacheTag));
+			}
 		});
-	});
+	};
+	if (const auto cache = document->owner().cacheFor(document)) {
+		cache->get(key, got);
+	} else {
+		got(QByteArray());
+	}
 }
 
 void Document::waitingCallback() {

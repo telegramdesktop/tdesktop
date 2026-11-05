@@ -58,7 +58,7 @@ void CloudImage::set(
 	UpdateCloudFile(
 		_file,
 		data,
-		session->data().cache(),
+		&session->data().cache(),
 		kImageCacheTag,
 		[=](FileOrigin origin) { load(session, origin); },
 		[=](QImage preloaded, QByteArray) {
@@ -72,7 +72,7 @@ void CloudImage::update(
 	UpdateCloudFile(
 		_file,
 		data,
-		session->data().cache(),
+		&session->data().cache(),
 		kImageCacheTag,
 		[=](FileOrigin origin) { load(session, origin); },
 		[=](QImage preloaded, QByteArray) {
@@ -162,7 +162,7 @@ void CloudImage::setToActive(
 void UpdateCloudFile(
 		CloudFile &file,
 		const ImageWithLocation &data,
-		Storage::Cache::Database &cache,
+		Storage::Cache::Database *cache,
 		uint8 cacheTag,
 		Fn<void(FileOrigin)> restartLoader,
 		Fn<void(QImage, QByteArray)> usePreloaded) {
@@ -206,9 +206,9 @@ void UpdateCloudFile(
 		: v::is<InMemoryLocation>(file.location.file().data)
 		? v::get<InMemoryLocation>(file.location.file().data).bytes
 		: QByteArray();
-	if (!cacheBytes.isEmpty()) {
+	if (!cacheBytes.isEmpty() && cache) {
 		if (const auto cacheKey = data.location.file().cacheKey()) {
-			cache.putIfEmpty(
+			cache->putIfEmpty(
 				cacheKey,
 				Storage::Cache::Database::TaggedValue(
 					std::move(cacheBytes),

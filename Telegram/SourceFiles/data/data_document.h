@@ -317,6 +317,9 @@ public:
 
 	void setIsSecretFile();
 	[[nodiscard]] bool isSecretFile() const;
+	void setSecretChatId(SecretChatId chatId);
+	[[nodiscard]] SecretChatId secretChatId() const;
+	[[nodiscard]] Storage::Cache::Key secretFileCacheKey() const;
 
 	void setRemoteLocation(
 		int32 dc,
@@ -465,6 +468,7 @@ private:
 	Core::FileLocation _location;
 	std::unique_ptr<DocumentAdditionalData> _additional;
 	mutable Flags _flags = kStreamingSupportedUnknown;
+	SecretChatId _secretChatId;
 	GoodThumbnailState _goodThumbnailState = GoodThumbnailState();
 	Core::NameType _nameType = Core::NameType();
 	std::unique_ptr<FileLoader> _loader;

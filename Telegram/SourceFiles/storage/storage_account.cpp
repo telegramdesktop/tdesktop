@@ -113,6 +113,10 @@ enum { // Local Storage Keys
 	lskWalletEngineStorages = 0x21, // data: QString key
 };
 
+[[nodiscard]] QString SecretChatMediaCacheFolder() {
+	return u"media_"_q;
+}
+
 auto EmptyMessageDraftSources()
 -> const base::flat_map<Data::DraftKey, MessageDraftSource> & {
 	static const auto result = base::flat_map<
@@ -175,6 +179,25 @@ auto EmptyMessageDraftSources()
 }
 
 } // namespace
+
+void Account::sweepSecretMediaCaches(
+		const QString &base,
+		const base::flat_set<FileKey> &alive) {
+	auto good = base::flat_set<QString>();
+	good.reserve(alive.size());
+	for (const auto key : alive) {
+		good.emplace(SecretChatMediaCacheFolder() + ToFilePart(key));
+	}
+	const auto entries = QDir(base).entryInfoList(
+		QDir::Dirs | QDir::NoDotAndDotDot);
+	for (const auto &entry : entries) {
+		const auto name = entry.fileName();
+		if (name.startsWith(SecretChatMediaCacheFolder())
+			&& !good.contains(name)) {
+			QDir(entry.absoluteFilePath()).removeRecursively();
+		}
+	}
+}
 
 Account::Account(not_null<Main::Account*> owner, const QString &dataName)
 : _owner(owner)
@@ -327,6 +350,12 @@ base::flat_set<QString> Account::collectGoodNames() const {
 		pushLog(value.outboxLog);
 		if (value.keysFile) {
 			result.emplace(ToFilePart(value.keysFile));
+		}
+		if (value.mediaCache) {
+			result.emplace(
+				SecretChatMediaCacheFolder()
+					+ ToFilePart(
+					value.mediaCache));
 		}
 	}
 	push(_secretChatsIndexKey);
@@ -859,6 +888,16 @@ void Account::reset() {
 	_secretChatLogs.clear();
 	_secretChatOutboxLogs.clear();
 	auto names = collectGoodNames();
+	auto mediaDirs = std::vector<QString>();
+	mediaDirs.reserve(_secretChatsMap.size());
+	for (const auto &[id, keys] : _secretChatsMap) {
+		if (keys.mediaCache) {
+			mediaDirs.push_back(
+				SecretChatMediaCacheFolder()
+					+ ToFilePart(
+					keys.mediaCache));
+		}
+	}
 	_draftsMap.clear();
 	_draftCursorsMap.clear();
 	_draftsNotReadMap.clear();
@@ -927,6 +966,7 @@ void Account::reset() {
 		base = _basePath,
 		temp = _tempPath,
 		names = std::move(names),
+		mediaDirs = std::move(mediaDirs),
 		wvbots,
 		wvother
 	] {
@@ -937,6 +977,9 @@ void Account::reset() {
 				&& !name.endsWith(u"configs"_q)) {
 				QFile::remove(base + name);
 			}
+		}
+		for (const auto &dir : mediaDirs) {
+			QDir(base + dir).removeRecursively();
 		}
 		QDir(LegacyTempDirectory()).removeRecursively();
 		if (!wvbots.isEmpty()) {
@@ -3716,6 +3759,32 @@ std::vector<QByteArray> Account::readSecretChatOutbox(SecretChatId id) {
 	return log ? log->readAll() : std::vector<QByteArray>{};
 }
 
+QString Account::secretChatMediaCachePath(SecretChatId id) {
+	auto i = _secretChatsMap.find(id);
+	if (i == _secretChatsMap.cend()) {
+		return {};
+	}
+	if (!i->second.mediaCache) {
+		i->second.mediaCache = GenerateKey(_basePath);
+		writeSecretChatsIndex();
+	}
+	return _basePath
+		+ SecretChatMediaCacheFolder()
+		+ ToFilePart(i->second.mediaCache)
+		+ QChar('/');
+}
+
+EncryptionKey Account::secretChatMediaCacheKey(SecretChatId id) {
+	if (!ensureSecretChatMaster()) {
+		return {};
+	}
+	const auto subkey = _secretChatMaster->subkey(
+		"media:" + QByteArray::number(id.bare));
+	auto data = bytes::vector(subkey.size());
+	memcpy(data.data(), subkey.constData(), subkey.size());
+	return EncryptionKey(std::move(data));
+}
+
 void Account::removeSecretChat(SecretChatId id) {
 	const auto i = _secretChatsMap.find(id);
 	if (i == _secretChatsMap.cend()) {
@@ -3734,6 +3803,13 @@ void Account::removeSecretChat(SecretChatId id) {
 	}
 	if (i->second.keysFile) {
 		ClearKey(i->second.keysFile, _basePath);
+	}
+	if (i->second.mediaCache) {
+		QDir(
+			_basePath
+			+ SecretChatMediaCacheFolder()
+			+ ToFilePart(
+				i->second.mediaCache)).removeRecursively();
 	}
 	_secretChatKeysWritten.erase(id);
 	_secretChatsMap.erase(i);

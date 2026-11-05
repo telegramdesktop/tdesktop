@@ -210,7 +210,8 @@ struct FileFields {
 		not_null<Main::Session*> session,
 		const EnvelopeFile &file,
 		const FileFields &fields,
-		TimeId date) {
+		TimeId date,
+		SecretChatId chatId) {
 	if (!ValidFileFields(file, fields)) {
 		LOG(("SecretChats Error: bad media file fields for %1."
 			).arg(file.id));
@@ -231,7 +232,10 @@ struct FileFields {
 			).arg(file.id));
 		return std::nullopt;
 	}
-	session->secretChats().registerFileSecret(file.id, std::move(secret));
+	session->secretChats().registerFileSecret(
+		file.id,
+		std::move(secret),
+		chatId);
 
 	auto inlineThumb = QByteArray();
 	auto thumbLocation = ImageWithLocation();
@@ -288,7 +292,8 @@ struct FileFields {
 			location,
 			ImageWithLocation(),
 			ImageWithLocation(),
-			crl::time(0));
+			crl::time(0),
+			chatId);
 	} else {
 		result.document = session->data().document(
 			file.id,
@@ -302,8 +307,8 @@ struct FileFields {
 			ImageWithLocation(),
 			false,
 			file.dcId,
-			file.size);
-		result.document->setIsSecretFile();
+			file.size,
+			chatId);
 	}
 	return result;
 }
@@ -479,7 +484,8 @@ std::optional<MaterializedMedia> MaterializeMedia(
 		not_null<Main::Session*> session,
 		const EnvelopeFile &file,
 		const SecretApi::MTPDecryptedMessageMedia &media,
-		TimeId date) {
+		TimeId date,
+		SecretChatId chatId) {
 	const auto fields = ReadFileFields(media);
 	if (!fields) {
 		const auto external = (media.type()
@@ -492,7 +498,7 @@ std::optional<MaterializedMedia> MaterializeMedia(
 			session,
 			media.c_decryptedMessageMediaExternalDocument());
 	}
-	return MaterializeFile(session, file, *fields, date);
+	return MaterializeFile(session, file, *fields, date, chatId);
 }
 
 namespace {
@@ -869,6 +875,11 @@ bool MediaIsPhoto(const SecretApi::MTPDecryptedMessageMedia &media) {
 	}, [](const auto &) { return false; });
 }
 
+QByteArray MediaThumbBytes(const SecretApi::MTPDecryptedMessageMedia &media) {
+	const auto fields = ReadFileFields(media);
+	return fields ? fields->thumb : QByteArray();
+}
+
 QByteArray SerializeMedia(const SecretApi::MTPDecryptedMessageMedia &media) {
 	auto serialized = mtpBuffer();
 	media.write(serialized);
@@ -896,7 +907,8 @@ std::optional<SecretApi::MTPDecryptedMessageMedia> ParseMedia(
 bool RegisterFileSecret(
 		not_null<Main::Session*> session,
 		uint64 fileId,
-		const SecretApi::MTPDecryptedMessageMedia &media) {
+		const SecretApi::MTPDecryptedMessageMedia &media,
+		SecretChatId chatId) {
 	const auto fields = ReadFileFields(media);
 	if (!fields) {
 		return false;
@@ -909,7 +921,10 @@ bool RegisterFileSecret(
 	if (!secret.valid()) {
 		return false;
 	}
-	session->secretChats().registerFileSecret(fileId, std::move(secret));
+	session->secretChats().registerFileSecret(
+		fileId,
+		std::move(secret),
+		chatId);
 	return true;
 }
 

@@ -1764,15 +1764,21 @@ void LocalStorage::startClearing() {
 	if (_allSelected.current()) {
 		_db->clear();
 		_dbBig->clear();
+		_session->data().clearSecretChatMediaCaches();
 		Ui::Emoji::ClearIrrelevantCache();
 		Tgw::EraseStorage(&_session->account());
 		return;
 	}
+	auto secretCleared = false;
 	for (auto i = 0; i != kChartPartsCount; ++i) {
 		if (!_selected[i]) {
 			continue;
 		}
 		const auto tag = kChartTags[i];
+		if (tag != Data::kStickerCacheTag && !secretCleared) {
+			_session->data().clearSecretChatMediaCaches();
+			secretCleared = true;
+		}
 		if (tag == kFakeMediaCacheTag) {
 			_dbBig->clear();
 		} else {

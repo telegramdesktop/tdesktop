@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "data/data_document.h"
 #include "data/data_file_origin.h"
+#include "data/data_session.h"
 #include "main/main_session.h"
 #include "mtproto/mtp_instance.h"
 #include "mtproto/mtproto_config.h"
@@ -125,6 +126,15 @@ Data::FileOrigin mtpFileLoader::fileOrigin() const {
 
 uint64 mtpFileLoader::objId() const {
 	return DownloadMtprotoTask::objectId();
+}
+
+Storage::Cache::Database *mtpFileLoader::cacheDatabase() const {
+	const auto storage = std::get_if<StorageFileLocation>(
+		&location().data);
+	return (storage
+		&& storage->type() == StorageFileLocation::Type::Encrypted)
+		? _session->data().secretChatCacheForFile(objId())
+		: FileLoader::cacheDatabase();
 }
 
 bool mtpFileLoader::readyToRequest() const {

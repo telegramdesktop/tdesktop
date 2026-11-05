@@ -2011,18 +2011,32 @@ void Chat::scrubRecordMedia(const HistoryRecord &record) {
 		return;
 	}
 	auto &data = session().data();
+	const auto cache = data.secretChatCache(_state.id());
+	if (cache) {
+		const auto location = StorageFileLocation(
+			record.file.dcId,
+			session().userId(),
+			MTP_inputEncryptedFileLocation(
+				MTP_long(record.file.id),
+				MTP_long(record.file.accessHash)));
+		if (const auto key = location.cacheKey()) {
+			cache->remove(key);
+		}
+	}
 	if (MediaIsPhoto(*media)) {
 		const auto photo = data.photo(record.file.id);
 		photo->cancel();
-		const auto sizes = {
-			Data::PhotoSize::Small,
-			Data::PhotoSize::Thumbnail,
-			Data::PhotoSize::Large,
-		};
-		for (const auto size : sizes) {
-			if (const auto key = photo->location(
-				size).file().cacheKey()) {
-				data.cache().remove(key);
+		if (cache) {
+			// The wire thumbnail key comes from its bytes.
+			const auto thumb = MediaThumbBytes(*media);
+			if (!thumb.isEmpty()) {
+				const auto pair = inMemoryKey(
+					InMemoryLocation{ thumb });
+				cache->remove(
+					Storage::Cache::Key{
+						pair.first,
+						pair.second
+					});
 			}
 		}
 	} else {
@@ -2031,8 +2045,12 @@ void Chat::scrubRecordMedia(const HistoryRecord &record) {
 		if (const auto active = document->activeMediaView()) {
 			active->setBytes(QByteArray());
 		}
-		data.cache().remove(document->cacheKey());
-		data.cache().remove(document->goodThumbnailCacheKey());
+		if (cache) {
+			cache->remove(
+				Data::DocumentThumbCacheKey(
+					record.file.dcId,
+					record.file.id));
+		}
 	}
 	_owner->releaseFileSecret(record.file.id);
 }

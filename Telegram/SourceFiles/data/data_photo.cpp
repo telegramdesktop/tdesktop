@@ -215,8 +215,12 @@ void PhotoData::clearLocalCache() {
 			file.loader->cancel();
 		}
 	}
+	const auto cache = _owner->cacheFor(this);
+	if (!cache) {
+		return;
+	}
 	for (const auto &key : keys) {
-		_owner->cache().remove(key);
+		cache->remove(key);
 	}
 }
 
@@ -314,10 +318,14 @@ void PhotoData::collectLocalData(not_null<PhotoData*> local) {
 		return;
 	}
 
+	const auto cache = _owner->cacheFor(this);
 	for (auto i = 0; i != kPhotoSizeCount; ++i) {
+		if (!cache) {
+			break;
+		}
 		if (const auto from = local->_images[i].location.file().cacheKey()) {
 			if (const auto to = _images[i].location.file().cacheKey()) {
-				_owner->cache().copyIfEmpty(from, to);
+				cache->copyIfEmpty(from, to);
 			}
 		}
 	}
@@ -428,12 +436,13 @@ void PhotoData::updateImages(
 		&& _inlineThumbnailBytes.isEmpty()) {
 		_inlineThumbnailBytes = inlineThumbnailBytes;
 	}
+	const auto cache = owner().cacheFor(this);
 	const auto update = [&](PhotoSize size, const ImageWithLocation &data) {
 		const auto index = PhotoSizeIndex(size);
 		Data::UpdateCloudFile(
 			_images[index],
 			data,
-			owner().cache(),
+			cache,
 			Data::kImageCacheTag,
 			[=](Data::FileOrigin origin) { load(size, origin); },
 			[=](QImage preloaded, QByteArray bytes) {
@@ -464,13 +473,13 @@ void PhotoData::updateImages(
 		Data::UpdateCloudFile(
 			_videoSizes->large,
 			videoLarge,
-			owner().cache(),
+			cache,
 			Data::kAnimationCacheTag,
 			[&](Data::FileOrigin origin) { loadVideo(large, origin); });
 		Data::UpdateCloudFile(
 			_videoSizes->small,
 			videoSmall,
-			owner().cache(),
+			cache,
 			Data::kAnimationCacheTag,
 			[&](Data::FileOrigin origin) { loadVideo(small, origin); });
 	}
@@ -478,6 +487,18 @@ void PhotoData::updateImages(
 
 bool PhotoData::hasAttachedStickers() const {
 	return _hasStickers;
+}
+
+bool PhotoData::isSecret() const {
+	return (_secretChatId != 0);
+}
+
+SecretChatId PhotoData::secretChatId() const {
+	return _secretChatId;
+}
+
+void PhotoData::setSecretChatId(SecretChatId chatId) {
+	_secretChatId = chatId;
 }
 
 int PhotoData::width() const {

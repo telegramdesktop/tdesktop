@@ -71,6 +71,11 @@ void Account::readSecretChats() {
 		|| version != kSecretChatsIndexVersion
 		|| count < 0) {
 		LOG(("App Error: could not parse secret chats index."));
+		if (version != kSecretChatsIndexVersion) {
+			sweepSecretMediaCaches(
+				_basePath,
+				base::flat_set<FileKey>());
+		}
 		return;
 	}
 	auto map = base::flat_map<SecretChatId, SecretChatKeys>();
@@ -80,12 +85,14 @@ void Account::readSecretChats() {
 		auto historyLogKey = quint64(0);
 		auto outboxLogKey = quint64(0);
 		auto keysKey = quint64(0);
+		auto mediaCacheKey = quint64(0);
 		index.stream
 			>> peerIdSerialized
 			>> stateKey
 			>> historyLogKey
 			>> outboxLogKey
-			>> keysKey;
+			>> keysKey
+			>> mediaCacheKey;
 		if (!CheckStreamStatus(index.stream)) {
 			LOG(
 				("App Error: could not parse secret chats "
@@ -103,6 +110,7 @@ void Account::readSecretChats() {
 				.historyLog = FileKey(historyLogKey),
 				.outboxLog = FileKey(outboxLogKey),
 				.keysFile = FileKey(keysKey),
+				.mediaCache = FileKey(mediaCacheKey),
 			});
 	}
 	auto tombstones = base::flat_map<int32, bool>();
@@ -133,6 +141,15 @@ void Account::readSecretChats() {
 	_secretChatsTombstones = std::move(tombstones);
 	_secretChatsDhVerified = std::move(dhVerified);
 	_secretChatsQts = qts;
+
+	auto alive = base::flat_set<FileKey>();
+	alive.reserve(_secretChatsMap.size());
+	for (const auto &[id, keys] : _secretChatsMap) {
+		if (keys.mediaCache) {
+			alive.emplace(keys.mediaCache);
+		}
+	}
+	sweepSecretMediaCaches(_basePath, alive);
 }
 
 void Account::writeSecretChatsIndex() {
@@ -153,7 +170,7 @@ void Account::writeSecretChatsIndex() {
 		writeMap();
 	}
 	const auto size = sizeof(qint32) * 4
-		+ _secretChatsMap.size() * sizeof(quint64) * 5
+		+ _secretChatsMap.size() * sizeof(quint64) * 6
 		+ _secretChatsTombstones.size() * sizeof(qint32) * 2
 		+ Serialize::bytearraySize(_secretChatsDhVerified);
 	auto data = EncryptedDescriptor(size);
@@ -167,7 +184,8 @@ void Account::writeSecretChatsIndex() {
 			<< quint64(keys.state)
 			<< quint64(keys.historyLog)
 			<< quint64(keys.outboxLog)
-			<< quint64(keys.keysFile);
+			<< quint64(keys.keysFile)
+			<< quint64(keys.mediaCache);
 	}
 	data.stream << qint32(_secretChatsTombstones.size());
 	for (const auto &[rawId, deleteHistory] : _secretChatsTombstones) {

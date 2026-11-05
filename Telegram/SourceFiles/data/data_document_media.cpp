@@ -509,7 +509,8 @@ void DocumentMedia::GenerateGoodThumbnail(
 		return;
 	}
 	const auto guard = base::make_weak(&document->session());
-	crl::async([=, location = std::move(location)] {
+	crl::async(
+		[=, location = std::move(location)] {
 		const auto filepath = (location && location->accessEnable())
 			? location->name()
 			: QString();
@@ -530,7 +531,9 @@ void DocumentMedia::GenerateGoodThumbnail(
 			location->accessDisable();
 		}
 		const auto cache = bytes.isEmpty() ? QByteArray("(failed)") : bytes;
-		crl::on_main(guard, [=] {
+		crl::on_main(
+			guard,
+			[=] {
 			document->setGoodThumbnailChecked(true);
 			if (const auto active = document->activeMediaView()) {
 				active->setGoodThumbnail(result);
@@ -538,11 +541,14 @@ void DocumentMedia::GenerateGoodThumbnail(
 			if (document->forbidsFileSave()) {
 				return;
 			}
-			document->owner().cache().put(
-				document->goodThumbnailCacheKey(),
-				Storage::Cache::Database::TaggedValue{
-					base::duplicate(cache),
-					kImageCacheTag });
+			if (const auto database = document->owner().cacheFor(
+				document)) {
+				database->put(
+					document->goodThumbnailCacheKey(),
+					Storage::Cache::Database::TaggedValue{
+						base::duplicate(cache),
+						kImageCacheTag });
+			}
 		});
 	});
 }
@@ -586,7 +592,11 @@ void DocumentMedia::ReadOrGenerateThumbnail(
 			});
 		}
 	};
-	document->owner().cache().get(document->goodThumbnailCacheKey(), got);
+	if (const auto database = document->owner().cacheFor(document)) {
+		database->get(document->goodThumbnailCacheKey(), got);
+	} else {
+		got(QByteArray());
+	}
 }
 
 auto DocumentIconFrameGenerator(not_null<DocumentMedia*> media)

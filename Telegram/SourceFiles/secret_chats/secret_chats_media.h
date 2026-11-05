@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "data/data_peer_id.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_scheme.h"
 
@@ -33,7 +34,8 @@ struct MaterializedMedia {
 	not_null<Main::Session*> session,
 	const EnvelopeFile &file,
 	const SecretApi::MTPDecryptedMessageMedia &media,
-	TimeId date);
+	TimeId date,
+	SecretChatId chatId);
 
 [[nodiscard]] bool CoveredMedia(
 	const SecretApi::MTPDecryptedMessageMedia &media,
@@ -43,6 +45,9 @@ struct MaterializedMedia {
 	const SecretApi::MTPDecryptedMessageMedia &media);
 
 [[nodiscard]] QByteArray SerializeMedia(
+	const SecretApi::MTPDecryptedMessageMedia &media);
+
+[[nodiscard]] QByteArray MediaThumbBytes(
 	const SecretApi::MTPDecryptedMessageMedia &media);
 
 [[nodiscard]] std::optional<SecretApi::MTPDecryptedMessageMedia> ParseMedia(
@@ -68,6 +73,7 @@ struct MaterializedMedia {
 bool RegisterFileSecret(
 	not_null<Main::Session*> session,
 	uint64 fileId,
-	const SecretApi::MTPDecryptedMessageMedia &media);
+	const SecretApi::MTPDecryptedMessageMedia &media,
+	SecretChatId chatId);
 
 } // namespace SecretChats

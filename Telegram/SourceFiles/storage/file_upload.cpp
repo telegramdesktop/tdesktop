@@ -333,10 +333,20 @@ void Uploader::upload(
 		FullMsgId itemId,
 		const std::shared_ptr<FilePrepareResult> &file) {
 	auto preparing = false;
+	const auto secret = peerIsSecretChat(itemId.peer);
+	const auto secretChatId = secret
+		? peerToSecretChat(itemId.peer)
+		: SecretChatId();
 	if (file->type == SendMediaType::Photo) {
 		const auto photo = session().data().processPhoto(
 			file->photo,
-			file->photoThumbs);
+			file->photoThumbs,
+			secretChatId);
+		if (secret) {
+			session().secretChats().registerMediaChat(
+				photo->id,
+				secretChatId);
+		}
 		photo->uploadingData = std::make_unique<Data::UploadState>(
 			file->partssize);
 	} else if (file->type == SendMediaType::File
@@ -344,13 +354,22 @@ void Uploader::upload(
 		|| file->type == SendMediaType::Audio
 		|| file->type == SendMediaType::Round) {
 		const auto document = file->thumb.isNull()
-			? session().data().processDocument(file->document)
+			? session().data().processDocument(
+				file->document,
+				nullptr,
+				secretChatId)
 			: session().data().processDocument(
 				file->document,
 				Images::FromImageInMemory(
 					file->thumb,
 					ThumbnailFormat(file->filemime),
-					file->thumbbytes));
+					file->thumbbytes),
+				secretChatId);
+		if (secret) {
+			session().secretChats().registerMediaChat(
+				document->id,
+				secretChatId);
+		}
 		document->uploadingData = std::make_unique<Data::UploadState>(
 			document->size);
 		preparing = (file->animationJob != nullptr)
@@ -368,11 +387,15 @@ void Uploader::upload(
 			}
 		}
 		if (!file->goodThumbnailBytes.isEmpty()) {
-			document->owner().cache().putIfEmpty(
-				document->goodThumbnailCacheKey(),
-				Storage::Cache::Database::TaggedValue(
-					std::move(file->goodThumbnailBytes),
-					Data::kImageCacheTag));
+			if (const auto cache = document->owner().cacheFor(
+				document)) {
+				auto &thumbnail = file->goodThumbnailBytes;
+				cache->putIfEmpty(
+					document->goodThumbnailCacheKey(),
+					Storage::Cache::Database::TaggedValue(
+						std::move(thumbnail),
+						Data::kImageCacheTag));
+			}
 		}
 		const auto wallpaper = (file->type == SendMediaType::ThemeFile)
 			&& document->isImage();

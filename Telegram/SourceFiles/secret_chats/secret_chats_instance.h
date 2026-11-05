@@ -153,9 +153,15 @@ public:
 		return !_chats.empty();
 	}
 
-	void registerFileSecret(uint64 fileId, FileSecret secret);
+	void registerFileSecret(
+		uint64 fileId,
+		FileSecret secret,
+		SecretChatId chatId);
 	[[nodiscard]] std::optional<FileSecret> fileSecret(
 		uint64 fileId) const;
+	[[nodiscard]] std::optional<SecretChatId> fileSecretChat(
+		uint64 fileId) const;
+	void registerMediaChat(uint64 fileId, SecretChatId chatId);
 	void releaseFileSecret(uint64 fileId);
 
 	void testDropNext(int32 rawId) {
@@ -191,6 +197,7 @@ private:
 	mtpRequestId _dhRequestId = 0;
 
 	base::flat_map<uint64, FileSecret> _fileSecrets;
+	base::flat_map<uint64, SecretChatId> _mediaChats;
 
 	std::vector<
 		std::unique_ptr<

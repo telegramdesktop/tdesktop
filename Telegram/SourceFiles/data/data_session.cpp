@@ -87,10 +87,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/player/media_player_instance.h" // instance()->play()
 #include "mtproto/mtproto_config.h"
 #include "passport/passport_form_controller.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "spellcheck/spellcheck_highlight_syntax.h"
+#include "storage/file_download.h"
 #include "storage/storage_account.h"
 #include "storage/storage_account_voice_drafts.h"
 #include "storage/storage_encrypted_file.h"
+#include "storage/storage_encryption.h"
 #include "tgw/tgw_storage.h"
 #include "ui/image/image_location_factory.h" // Images::FromPhotoSize
 #include "ui/text/format_values.h" // Ui::FormatPhone
@@ -99,6 +102,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_transfer_messages.h"
 #include "window/notifications_manager.h"
 
+#include <QtCore/QDir>
 #include <QtCore/QMimeData>
 
 namespace Test {
@@ -132,6 +136,7 @@ namespace {
 constexpr auto kNextForUpgradeGiftTimeout = 5 * crl::time(1000);
 constexpr auto kMaxServiceNotificationMessageSize = 4096;
 constexpr auto kUnloadHeavyPartsPages = 2;
+constexpr auto kMaxSecretMediaCacheSize = int64(256) * 1024 * 1024;
 
 using ViewElement = HistoryView::Element;
 
@@ -1903,6 +1908,79 @@ Storage::Cache::Database &Session::cache() {
 
 Storage::Cache::Database &Session::cacheBigFile() {
 	return *_bigFileCache;
+}
+
+Storage::Cache::Database *Session::secretChatCache(SecretChatId id) {
+	const auto i = _secretChatCaches.find(id);
+	if (i != _secretChatCaches.cend()) {
+		return i->second.database.get();
+	}
+	auto &local = _session->local();
+	auto key = local.secretChatMediaCacheKey(id);
+	if (key.empty()) {
+		return nullptr;
+	}
+	const auto path = local.secretChatMediaCachePath(id);
+	if (path.isEmpty()) {
+		return nullptr;
+	}
+	auto settings = Storage::Cache::Database::Settings();
+	settings.clearOnWrongKey = true;
+	settings.maxDataSize = Storage::kMaxFileInMemory;
+	settings.totalSizeLimit = kMaxSecretMediaCacheSize;
+	auto &entry = _secretChatCaches[id];
+	entry.path = path;
+	entry.database = std::make_shared<Storage::Cache::Database>(
+		path,
+		settings);
+	entry.database->open(std::move(key));
+	return entry.database.get();
+}
+
+Storage::Cache::Database *Session::secretChatCacheForFile(uint64 fileId) {
+	const auto chat = _session->secretChats().fileSecretChat(fileId);
+	return chat ? secretChatCache(*chat) : nullptr;
+}
+
+Storage::Cache::Database *Session::cacheFor(
+		not_null<const PhotoData*> photo) {
+	return photo->isSecret()
+		? secretChatCache(photo->secretChatId())
+		: &cache();
+}
+
+Storage::Cache::Database *Session::cacheFor(
+		not_null<const DocumentData*> document) {
+	if (!document->isSecretFile()) {
+		return &cache();
+	}
+	const auto chatId = document->secretChatId();
+	return chatId ? secretChatCache(chatId) : nullptr;
+}
+
+void Session::removeSecretChatMediaCache(SecretChatId id) {
+	const auto i = _secretChatCaches.find(id);
+	if (i == _secretChatCaches.cend()) {
+		return;
+	}
+	auto entry = base::take(i->second);
+	_secretChatCaches.erase(i);
+	const auto database = entry.database;
+	const auto path = entry.path;
+	database->close();
+	database->waitForCleaner([database, path] {
+		crl::on_main([database, path] {
+			QDir(path).removeRecursively();
+		});
+	});
+}
+
+void Session::clearSecretChatMediaCaches() {
+	for (const auto id : _session->local().secretChatsIds()) {
+		if (const auto database = secretChatCache(id)) {
+			database->clear();
+		}
+	}
 }
 
 void Session::suggestStartExport(TimeId availableAt) {
@@ -3898,7 +3976,8 @@ not_null<PhotoData*> Session::processPhoto(const MTPDphoto &data) {
 
 not_null<PhotoData*> Session::processPhoto(
 		const MTPPhoto &data,
-		const PreparedPhotoThumbs &thumbs) {
+		const PreparedPhotoThumbs &thumbs,
+		SecretChatId secretChatId) {
 	Expects(!thumbs.empty());
 
 	const auto find = [&](const QByteArray &levels) {
@@ -3940,7 +4019,8 @@ not_null<PhotoData*> Session::processPhoto(
 			large,
 			ImageWithLocation{},
 			ImageWithLocation{},
-			crl::time(0));
+			crl::time(0),
+			secretChatId);
 	}, [&](const MTPDphotoEmpty &data) {
 		return photo(data.vid().v);
 	});
@@ -3959,8 +4039,12 @@ not_null<PhotoData*> Session::photo(
 		const ImageWithLocation &large,
 		const ImageWithLocation &videoSmall,
 		const ImageWithLocation &videoLarge,
-		crl::time videoStartTime) {
+		crl::time videoStartTime,
+		SecretChatId secretChatId) {
 	const auto result = photo(id);
+	if (secretChatId) {
+		result->setSecretChatId(secretChatId);
+	}
 	photoApplyFields(
 		result,
 		access,
@@ -4191,9 +4275,10 @@ not_null<DocumentData*> Session::document(DocumentId id) {
 
 not_null<DocumentData*> Session::processDocument(
 		const MTPDocument &data,
-		const MTPVector<MTPDocument> *qualities) {
+		const MTPVector<MTPDocument> *qualities,
+		SecretChatId secretChatId) {
 	return data.match([&](const MTPDdocument &data) {
-		return processDocument(data, qualities);
+		return processDocument(data, qualities, secretChatId);
 	}, [&](const MTPDdocumentEmpty &data) {
 		return document(data.vid().v);
 	});
@@ -4201,8 +4286,13 @@ not_null<DocumentData*> Session::processDocument(
 
 not_null<DocumentData*> Session::processDocument(
 		const MTPDdocument &data,
-		const MTPVector<MTPDocument> *qualities) {
+		const MTPVector<MTPDocument> *qualities,
+		SecretChatId secretChatId) {
 	const auto result = document(data.vid().v);
+	if (secretChatId) {
+		result->setIsSecretFile();
+		result->setSecretChatId(secretChatId);
+	}
 	documentApplyFields(result, data);
 	if (qualities) {
 		result->setVideoQualities(qualities->v);
@@ -4212,7 +4302,8 @@ not_null<DocumentData*> Session::processDocument(
 
 not_null<DocumentData*> Session::processDocument(
 		const MTPdocument &data,
-		const ImageWithLocation &thumbnail) {
+		const ImageWithLocation &thumbnail,
+		SecretChatId secretChatId) {
 	return data.match([&](const MTPDdocument &data) {
 		return document(
 			data.vid().v,
@@ -4226,7 +4317,8 @@ not_null<DocumentData*> Session::processDocument(
 			ImageWithLocation(), // videoThumbnail
 			false, // isPremiumSticker
 			data.vdc_id().v,
-			data.vsize().v);
+			data.vsize().v,
+			secretChatId);
 	}, [&](const MTPDdocumentEmpty &data) {
 		return document(data.vid().v);
 	});
@@ -4244,8 +4336,13 @@ not_null<DocumentData*> Session::document(
 		const ImageWithLocation &videoThumbnail,
 		bool isPremiumSticker,
 		int32 dc,
-		int64 size) {
+		int64 size,
+		SecretChatId secretChatId) {
 	const auto result = document(id);
+	if (secretChatId) {
+		result->setIsSecretFile();
+		result->setSecretChatId(secretChatId);
+	}
 	documentApplyFields(
 		result,
 		access,

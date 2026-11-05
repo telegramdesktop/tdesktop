@@ -301,6 +301,9 @@ public:
 		SecretChatId id);
 	void removeSecretChat(SecretChatId id);
 
+	[[nodiscard]] QString secretChatMediaCachePath(SecretChatId id);
+	[[nodiscard]] EncryptionKey secretChatMediaCacheKey(SecretChatId id);
+
 	[[nodiscard]] auto secretChatTombstones() const
 		-> const base::flat_map<int32, bool> & {
 		return _secretChatsTombstones;
@@ -407,6 +410,9 @@ private:
 
 	void readSecretChats();
 	void writeSecretChatsIndex();
+	static void sweepSecretMediaCaches(
+		const QString &base,
+		const base::flat_set<FileKey> &alive);
 
 	void readMediaLastPlaybackPositions();
 	void writeMediaLastPlaybackPositions();
@@ -448,6 +454,7 @@ private:
 		FileKey historyLog = 0;
 		FileKey outboxLog = 0;
 		FileKey keysFile = 0;
+		FileKey mediaCache = 0;
 	};
 	[[nodiscard]] SecretChatKeys &ensureSecretChatEntry(SecretChatId id);
 	[[nodiscard]] details::SecretChatLog *secretChatLog(

@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_file_origin.h"
+#include "data/data_photo.h"
 #include "data/data_secret_chat.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
@@ -221,6 +222,7 @@ void Instance::deleteChat(
 		_chats.erase(i);
 	}
 	peer->setState(SecretChatState::Closed);
+	_session->data().removeSecretChatMediaCache(id);
 	_session->local().removeSecretChat(id);
 	_session->data().deleteConversationLocally(peer);
 }
@@ -362,7 +364,13 @@ void Instance::sendFile(
 	}
 	if (file->type == SendMediaType::Photo
 		&& !file->photoThumbs.empty()) {
-		_session->data().processPhoto(file->photo, file->photoThumbs);
+		const auto photo = _session->data().processPhoto(
+			file->photo,
+			file->photoThumbs,
+			chat->id());
+		_session->secretChats().registerMediaChat(
+			photo->id,
+			chat->id());
 	}
 	const auto ttl = file->to.options.ttlSeconds
 		? int32(file->to.options.ttlSeconds)
@@ -748,10 +756,14 @@ Chat *Instance::chatByRawId(int32 rawId) const {
 	return (i != end(_chats)) ? i->second.get() : nullptr;
 }
 
-void Instance::registerFileSecret(uint64 fileId, FileSecret secret) {
+void Instance::registerFileSecret(
+		uint64 fileId,
+		FileSecret secret,
+		SecretChatId chatId) {
 	Expects(secret.valid());
 
 	_fileSecrets[fileId] = std::move(secret);
+	_mediaChats[fileId] = chatId;
 }
 
 std::optional<FileSecret> Instance::fileSecret(uint64 fileId) const {
@@ -761,6 +773,17 @@ std::optional<FileSecret> Instance::fileSecret(uint64 fileId) const {
 		: std::nullopt;
 }
 
+std::optional<SecretChatId> Instance::fileSecretChat(uint64 fileId) const {
+	const auto i = _mediaChats.find(fileId);
+	return (i != end(_mediaChats))
+		? std::make_optional(i->second)
+		: std::nullopt;
+}
+
+void Instance::registerMediaChat(uint64 fileId, SecretChatId chatId) {
+	_mediaChats[fileId] = chatId;
+}
+
 void Instance::releaseFileSecret(uint64 fileId) {
 	const auto i = _fileSecrets.find(fileId);
 	if (i != end(_fileSecrets)) {
@@ -768,6 +791,7 @@ void Instance::releaseFileSecret(uint64 fileId) {
 		WipeAndClear(i->second.iv);
 		_fileSecrets.erase(i);
 	}
+	_mediaChats.erase(fileId);
 }
 
 not_null<Chat*> Instance::emplaceChat(ChatState &&state) {

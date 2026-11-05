@@ -155,6 +155,10 @@ public:
 
 	[[nodiscard]] bool hasAttachedStickers() const;
 
+	[[nodiscard]] bool isSecret() const;
+	[[nodiscard]] SecretChatId secretChatId() const;
+	void setSecretChatId(SecretChatId chatId);
+
 	// For now they return size of the 'large' image.
 	[[nodiscard]] int width() const;
 	[[nodiscard]] int height() const;
@@ -191,6 +195,7 @@ private:
 	uint64 _access = 0;
 	bool _hasStickers = false;
 	bool _extendedMediaPreview = false;
+	SecretChatId _secretChatId;
 
 	QByteArray _fileReference;
 	std::unique_ptr<Data::ReplyPreview> _replyPreview;

@@ -143,6 +143,10 @@ Main::Session &FileLoader::session() const {
 	return *_session;
 }
 
+Storage::Cache::Database *FileLoader::cacheDatabase() const {
+	return &_session->data().cache();
+}
+
 void FileLoader::finishWithBytes(const QByteArray &data) {
 	_data = OwningBytes(data);
 	_localStatus = LocalStatus::Loaded;
@@ -337,7 +341,7 @@ void FileLoader::loadLocal(const Storage::Cache::Key &key) {
 				std::move(image));
 		});
 	};
-	_session->data().cache().get(
+	cacheDatabase()->get(
 		key,
 		[=, callback = std::move(done)](QByteArray &&value) mutable {
 			if (!readImage || value.startsWith(kPartialPrefix)) {
@@ -367,7 +371,7 @@ bool FileLoader::tryLoadLocal() {
 
 	if (_toCache == LoadToCacheAsWell) {
 		const auto key = cacheKey();
-		if (key.low || key.high) {
+		if ((key.low || key.high) && cacheDatabase()) {
 			loadLocal(key);
 			notifyAboutProgress();
 		}
@@ -522,13 +526,18 @@ bool FileLoader::finalizeResult() {
 		if ((_toCache == LoadToCacheAsWell)
 			&& (_data.size() <= Storage::kMaxFileInMemory)
 			&& (key.low || key.high)) {
-			_session->data().cache().put(
-				cacheKey(),
-				Storage::Cache::Database::TaggedValue(
-					base::duplicate((!_fullSize || _data.size() == _fullSize)
-						? _data
-						: (QByteArray(kPartialPrefix) + _data)),
-					_cacheTag));
+			if (const auto cache = cacheDatabase()) {
+				cache->put(
+					key,
+					Storage::Cache::Database::TaggedValue(
+						base::duplicate((!_fullSize
+							|| _data.size()
+								== _fullSize)
+							? _data
+							: (QByteArray(kPartialPrefix)
+								+ _data)),
+						_cacheTag));
+			}
 		}
 	}
 	if (_decodeImageInBackground

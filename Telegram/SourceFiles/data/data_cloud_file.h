@@ -86,7 +86,7 @@ private:
 void UpdateCloudFile(
 	CloudFile &file,
 	const ImageWithLocation &data,
-	Storage::Cache::Database &cache,
+	Storage::Cache::Database *cache,
 	uint8 cacheTag,
 	Fn<void(FileOrigin)> restartLoader,
 	Fn<void(QImage, QByteArray)> usePreloaded = nullptr);
