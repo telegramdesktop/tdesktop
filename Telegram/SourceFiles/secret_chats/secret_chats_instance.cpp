@@ -80,29 +80,14 @@ void Instance::start() {
 		return;
 	}
 	for (const auto id : local.secretChatsIds()) {
+		const auto rawId = rawIdFromSecretChatId(id);
 		const auto stateRead = local.readSecretChatState(id);
 		if (stateRead.status
 			== Storage::details::FileReadStatus::Unreadable) {
 			LOG(("SecretChats Error: chat %1 is quarantined: its "
 				"state "
 				"exists but cannot be read right now.").arg(
-					rawIdFromSecretChatId(id)));
-			continue;
-		} else if (stateRead.status
-			!= Storage::details::FileReadStatus::Ok) {
-			LOG(
-				("SecretChats Error: could not read chat %1, "
-					"removing."
-				).arg(rawIdFromSecretChatId(id)));
-			local.removeSecretChat(id);
-			continue;
-		}
-		auto state = DeserializeState(stateRead.data);
-		if (!state) {
-			LOG(("SecretChats Error: could not parse chat %1, "
-				"removing."
-				).arg(rawIdFromSecretChatId(id)));
-			local.removeSecretChat(id);
+				rawId));
 			continue;
 		}
 		const auto keysRead = local.readSecretChatKeys(id);
@@ -112,13 +97,39 @@ void Instance::start() {
 				"key "
 				"material exists but cannot be read right "
 				"now.").arg(
-					state->rawId));
+				rawId));
 			continue;
 		} else if (keysRead.status
 			!= Storage::details::FileReadStatus::Ok) {
 			LOG(("SecretChats Error: could not read the key "
 				"material of "
-				"chat %1, removing.").arg(state->rawId));
+				"chat %1, removing.").arg(rawId));
+			local.removeSecretChat(id);
+			continue;
+		}
+		auto state
+			= (stateRead.status
+				== Storage::details::FileReadStatus::Ok)
+				? DeserializeState(stateRead.data)
+				: std::nullopt;
+		if (!state && !keysRead.snapshot.isEmpty()) {
+			state = DeserializeState(keysRead.snapshot);
+			if (state && state->rawId != rawId) {
+				state = std::nullopt;
+			}
+			if (state) {
+				state->keysGeneration = keysRead.generation;
+				LOG(("SecretChats Info: chat %1 recovered a "
+					"missing state "
+					"from key generation %2.").arg(
+						rawId
+					).arg(keysRead.generation));
+			}
+		}
+		if (!state) {
+			LOG(("SecretChats Error: could not parse chat %1, "
+				"removing."
+				).arg(rawId));
 			local.removeSecretChat(id);
 			continue;
 		}
