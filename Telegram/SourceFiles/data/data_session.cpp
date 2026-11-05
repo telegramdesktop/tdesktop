@@ -1934,7 +1934,44 @@ Storage::Cache::Database *Session::secretChatCache(SecretChatId id) {
 		path,
 		settings);
 	entry.database->open(std::move(key));
+	const auto database = entry.database;
+	const auto chatId = id;
+	database->statsOnMain(
+	) | rpl::on_next([=](Storage::Cache::details::Stats &&stats) {
+		updateSecretChatCacheStats(chatId, std::move(stats));
+	}, entry.lifetime);
 	return entry.database.get();
+}
+
+void Session::updateSecretChatCacheStats(
+		SecretChatId id,
+		Storage::Cache::details::Stats &&stats) {
+	const auto i = _secretChatCaches.find(id);
+	if (i == _secretChatCaches.cend()) {
+		return;
+	}
+	i->second.stats = std::move(stats);
+	recomputeSecretChatCacheStats();
+}
+
+void Session::recomputeSecretChatCacheStats() {
+	auto total = Storage::Cache::details::Stats();
+	for (const auto &[id, cache] : _secretChatCaches) {
+		total.full.count += cache.stats.full.count;
+		total.full.totalSize += cache.stats.full.totalSize;
+		total.clearing = total.clearing || cache.stats.clearing;
+		for (const auto &[tag, summary] : cache.stats.tagged) {
+			auto &to = total.tagged[tag];
+			to.count += summary.count;
+			to.totalSize += summary.totalSize;
+		}
+	}
+	_secretChatCachesStats = std::move(total);
+}
+
+auto Session::secretChatMediaCacheStatsOnMain() const
+-> rpl::producer<Storage::Cache::details::Stats> {
+	return _secretChatCachesStats.value();
 }
 
 Storage::Cache::Database *Session::secretChatCacheForFile(uint64 fileId) {
@@ -1965,6 +2002,7 @@ void Session::removeSecretChatMediaCache(SecretChatId id) {
 	}
 	auto entry = base::take(i->second);
 	_secretChatCaches.erase(i);
+	recomputeSecretChatCacheStats();
 	const auto database = entry.database;
 	const auto path = entry.path;
 	database->close();
@@ -1979,6 +2017,14 @@ void Session::clearSecretChatMediaCaches() {
 	for (const auto id : _session->local().secretChatsIds()) {
 		if (const auto database = secretChatCache(id)) {
 			database->clear();
+		}
+	}
+}
+
+void Session::clearSecretChatMediaCaches(uint8 tag) {
+	for (const auto id : _session->local().secretChatsIds()) {
+		if (const auto database = secretChatCache(id)) {
+			database->clearByTag(tag);
 		}
 	}
 }

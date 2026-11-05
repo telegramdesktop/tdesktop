@@ -67,6 +67,7 @@ private:
 	struct PendingStats {
 		Database::Stats stats;
 		Database::Stats statsBig;
+		Database::Stats statsSecret;
 	};
 
 	void setupContent();
@@ -82,7 +83,10 @@ private:
 	void finishClearing();
 	void toggleSelected(int chartIndex, bool selected, not_null<Row*> row);
 	[[nodiscard]] std::array<int64, kChartPartsCount> chartedSizes() const;
-	void update(Database::Stats &&stats, Database::Stats &&statsBig);
+	void update(
+		Database::Stats &&stats,
+		Database::Stats &&statsBig,
+		Database::Stats &&statsSecret);
 	void updateRow(
 		not_null<Ui::SlideWrap<Row>*> row,
 		const Database::TaggedSummary *data);
@@ -120,6 +124,7 @@ private:
 
 	Database::Stats _stats;
 	Database::Stats _statsBig;
+	Database::Stats _statsSecret;
 	std::optional<PendingStats> _pendingStats;
 	bool _shown = false;
 

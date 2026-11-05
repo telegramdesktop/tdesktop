@@ -283,6 +283,9 @@ public:
 		not_null<const DocumentData*> document);
 	void removeSecretChatMediaCache(SecretChatId id);
 	void clearSecretChatMediaCaches();
+	void clearSecretChatMediaCaches(uint8 tag);
+	[[nodiscard]] auto secretChatMediaCacheStatsOnMain() const
+		-> rpl::producer<Storage::Cache::details::Stats>;
 
 	[[nodiscard]] not_null<PeerData*> peer(PeerId id);
 	[[nodiscard]] not_null<PeerData*> peer(UserId id) = delete;
@@ -1246,8 +1249,15 @@ private:
 	struct SecretChatCache {
 		QString path;
 		std::shared_ptr<Storage::Cache::Database> database;
+		Storage::Cache::details::Stats stats;
+		rpl::lifetime lifetime;
 	};
+	void updateSecretChatCacheStats(
+		SecretChatId id,
+		Storage::Cache::details::Stats &&stats);
+	void recomputeSecretChatCacheStats();
 	base::flat_map<SecretChatId, SecretChatCache> _secretChatCaches;
+	rpl::variable<Storage::Cache::details::Stats> _secretChatCachesStats;
 
 	TimeId _exportAvailableAt = 0;
 	base::weak_qptr<Ui::BoxContent> _exportSuggestion;
