@@ -27,7 +27,7 @@ constexpr auto kKeySize = 32;
 constexpr auto kMacSize = 32;
 constexpr auto kIvSize = 16;
 constexpr auto kHeaderSize = int64(4 + 4 + 8); // magic + version + chat id
-constexpr auto kMaxKeyFileSize = int64(1024) * 1024;
+constexpr auto kMaxKeyFileSize = int64(8) * 1024 * 1024;
 
 [[nodiscard]] bytes::const_span ConstSpan(const QByteArray &value) {
 	return bytes::const_span(

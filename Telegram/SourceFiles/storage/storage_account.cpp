@@ -664,7 +664,9 @@ Account::ReadMapResult Account::readMapWith(
 	if (indexReadable) {
 		auto alive = base::flat_set<FileKey>();
 		alive.reserve(_secretChatsMap.size());
-		if (!ensureSecretChatMaster()) {
+		if (_secretChatsMap.empty()) {
+			SweepSecretMediaCaches(_basePath, alive);
+		} else if (!ensureSecretChatMaster()) {
 			sweepSkipped = true;
 		} else {
 			for (const auto &[id, keys] : _secretChatsMap) {
@@ -678,9 +680,9 @@ Account::ReadMapResult Account::readMapWith(
 					alive.emplace(read.mediaCache);
 				}
 			}
-		}
-		if (!sweepSkipped) {
-			SweepSecretMediaCaches(_basePath, alive);
+			if (!sweepSkipped) {
+				SweepSecretMediaCaches(_basePath, alive);
+			}
 		}
 	}
 	if (sweepSkipped) {
