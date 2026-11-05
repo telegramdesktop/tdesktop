@@ -118,6 +118,64 @@ enum { // Local Storage Keys
 	return u"media_"_q;
 }
 
+constexpr auto kKeysPayloadVersion = qint32(1);
+constexpr auto kKeysPayloadMagicSize = 4;
+
+[[nodiscard]] QByteArray FrameSecretChatKeysPayload(
+		quint64 generation,
+		const QByteArray &snapshot,
+		const QByteArray &keys) {
+	auto body = QByteArray();
+	{
+		auto buffer = QBuffer(&body);
+		buffer.open(QIODevice::WriteOnly);
+		auto stream = QDataStream(&buffer);
+		stream.setVersion(QDataStream::Qt_5_1);
+		stream
+			<< kKeysPayloadVersion
+			<< quint64(generation)
+			<< snapshot
+			<< keys;
+	}
+	auto result = QByteArray("TSCF", kKeysPayloadMagicSize);
+	result.append(body);
+	return result;
+}
+
+struct SecretChatKeysPayload {
+	quint64 generation = 0;
+	QByteArray snapshot;
+	QByteArray keys;
+};
+
+[[nodiscard]] bool ParseSecretChatKeysPayload(
+		const QByteArray &data,
+		SecretChatKeysPayload &result) {
+	if (!data.startsWith(QByteArray("TSCF", kKeysPayloadMagicSize))) {
+		// A payload written before the generation/snapshot framing.
+		result.keys = data;
+		return !data.isEmpty();
+	} else if (data.size() <= kKeysPayloadMagicSize) {
+		return false;
+	}
+	auto version = qint32();
+	auto generation = quint64();
+	auto snapshot = QByteArray();
+	auto keys = QByteArray();
+	auto stream = QDataStream(data.mid(kKeysPayloadMagicSize));
+	stream.setVersion(QDataStream::Qt_5_1);
+	stream >> version >> generation >> snapshot >> keys;
+	if (stream.status() != QDataStream::Ok
+		|| version != kKeysPayloadVersion
+		|| keys.isEmpty()) {
+		return false;
+	}
+	result.generation = generation;
+	result.snapshot = std::move(snapshot);
+	result.keys = std::move(keys);
+	return true;
+}
+
 auto EmptyMessageDraftSources()
 -> const base::flat_map<Data::DraftKey, MessageDraftSource> & {
 	static const auto result = base::flat_map<
@@ -3585,9 +3643,10 @@ Account::SecretChatKeys &Account::ensureSecretChatEntry(SecretChatId id) {
 	return i->second;
 }
 
-bool Account::writeSecretChatKeys(
+std::optional<quint64> Account::writeSecretChatKeys(
 		SecretChatId id,
-		const QByteArray &serialized) {
+		const QByteArray &keys,
+		const QByteArray &stateSnapshot) {
 	if (!ensureSecretChatMaster()) {
 		LOG(
 			("SecretChats Error: could not write the keys of "
@@ -3595,29 +3654,41 @@ bool Account::writeSecretChatKeys(
 			"the master key is locked.").arg(
 			rawIdFromSecretChatId(
 				id)));
-		return false;
+		return std::nullopt;
 	}
-	auto &keys = ensureSecretChatEntry(id);
-	if (!keys.keysFile) {
-		keys.keysFile = GenerateKey(_basePath);
+	auto &entry = ensureSecretChatEntry(id);
+	if (!entry.keysFile) {
+		entry.keysFile = GenerateKey(_basePath);
 		writeSecretChatsIndex();
 	}
 	const auto i = _secretChatKeysWritten.find(id);
-	if (i != _secretChatKeysWritten.cend() && i->second == serialized) {
-		return true;
+	if (i != _secretChatKeysWritten.cend() && i->second == keys) {
+		const auto generation = _secretChatKeysGeneration.find(id);
+		return (generation != _secretChatKeysGeneration.cend())
+			? std::make_optional(generation->second)
+			: std::make_optional(quint64(0));
 	}
+	const auto previous = _secretChatKeysGeneration.find(id);
+	const auto generation = (previous != _secretChatKeysGeneration.cend())
+		? (previous->second + 1)
+		: quint64(1);
+	const auto payload = FrameSecretChatKeysPayload(
+		generation,
+		stateSnapshot,
+		keys);
 	auto file = details::SecretChatKeysFile(
-		_basePath + ToFilePart(keys.keysFile),
+		_basePath + ToFilePart(entry.keysFile),
 		*_secretChatMaster,
 		id.bare);
-	if (!file.write(serialized)) {
-		return false;
+	if (!file.write(payload)) {
+		return std::nullopt;
 	}
-	_secretChatKeysWritten[id] = serialized;
-	return true;
+	_secretChatKeysWritten[id] = keys;
+	_secretChatKeysGeneration[id] = generation;
+	return generation;
 }
 
-details::FileReadResult Account::readSecretChatKeys(SecretChatId id) {
+Account::SecretChatKeysRead Account::readSecretChatKeys(SecretChatId id) {
 	using Status = details::FileReadStatus;
 
 	const auto i = _secretChatsMap.find(id);
@@ -3631,11 +3702,25 @@ details::FileReadResult Account::readSecretChatKeys(SecretChatId id) {
 		_basePath + ToFilePart(i->second.keysFile),
 		*_secretChatMaster,
 		id.bare);
-	auto result = file.read();
-	if (result.status == Status::Ok) {
-		_secretChatKeysWritten[id] = result.data;
+	const auto result = file.read();
+	if (result.status != Status::Ok) {
+		return { .status = result.status };
 	}
-	return result;
+	auto payload = SecretChatKeysPayload();
+	if (!ParseSecretChatKeysPayload(result.data, payload)) {
+		LOG(("SecretChats Error: key file of chat %1 has a bad "
+			"payload."
+			).arg(rawIdFromSecretChatId(id)));
+		return { .status = Status::Damaged };
+	}
+	_secretChatKeysWritten[id] = payload.keys;
+	_secretChatKeysGeneration[id] = payload.generation;
+	return {
+		.status = Status::Ok,
+		.keys = std::move(payload.keys),
+		.snapshot = std::move(payload.snapshot),
+		.generation = payload.generation,
+	};
 }
 
 bool Account::ensureSecretChatMaster() {

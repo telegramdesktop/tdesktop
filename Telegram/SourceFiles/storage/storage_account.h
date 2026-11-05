@@ -273,6 +273,17 @@ public:
 		Locked,
 	};
 	[[nodiscard]] SecretChatsProtection secretChatsProtection();
+
+	struct SecretChatKeysRead {
+		details::
+			FileReadStatus status = details::
+			FileReadStatus::
+			Missing;
+		QByteArray keys;
+		QByteArray snapshot;
+		quint64 generation = 0;
+	};
+
 	[[nodiscard]] int32 secretChatsQts() const {
 		return _secretChatsQts;
 	}
@@ -283,10 +294,11 @@ public:
 	[[nodiscard]] details::FileReadResult readSecretChatState(
 		SecretChatId id) const;
 
-	[[nodiscard]] bool writeSecretChatKeys(
+	[[nodiscard]] std::optional<quint64> writeSecretChatKeys(
 		SecretChatId id,
-		const QByteArray &serialized);
-	[[nodiscard]] details::FileReadResult readSecretChatKeys(
+		const QByteArray &keys,
+		const QByteArray &stateSnapshot);
+	[[nodiscard]] SecretChatKeysRead readSecretChatKeys(
 		SecretChatId id);
 
 	void writeSecretChatHistoryBatch(
@@ -466,6 +478,7 @@ private:
 
 	base::flat_map<SecretChatId, SecretChatKeys> _secretChatsMap;
 	base::flat_map<SecretChatId, QByteArray> _secretChatKeysWritten;
+	base::flat_map<SecretChatId, quint64> _secretChatKeysGeneration;
 	std::unique_ptr<details::SecretChatMasterKey> _secretChatMaster;
 	bool _secretChatMasterTried = false;
 	bool ensureSecretChatMaster();

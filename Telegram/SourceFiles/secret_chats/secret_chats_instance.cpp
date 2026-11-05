@@ -122,7 +122,36 @@ void Instance::start() {
 			local.removeSecretChat(id);
 			continue;
 		}
-		if (!ApplyStateKeys(*state, keysRead.data)) {
+		if (keysRead.generation > state->keysGeneration) {
+			auto recovered = DeserializeState(keysRead.snapshot);
+			if (!recovered || recovered->rawId != state->rawId) {
+				LOG(
+					("SecretChats Error: chat %1 is "
+						"quarantined: the key "
+					"file is newer than the state but "
+					"has no usable "
+					"snapshot.").arg(state->rawId));
+				continue;
+			}
+			LOG(
+				("SecretChats Info: chat %1 recovered state "
+					"%2 from key "
+				"generation %3.").arg(
+					state->rawId
+				).arg(
+					int(recovered->state)
+				).arg(keysRead.generation));
+			recovered->keysGeneration = keysRead.generation;
+			state = std::move(recovered);
+		} else if (keysRead.generation < state->keysGeneration) {
+			LOG(
+				("SecretChats Error: chat %1 is quarantined: "
+					"its state is "
+				"newer than its key file.").arg(
+				state->rawId));
+			continue;
+		}
+		if (!ApplyStateKeys(*state, keysRead.keys)) {
 			LOG(("SecretChats Error: could not parse the key "
 				"material of "
 				"chat %1, removing.").arg(state->rawId));
@@ -772,18 +801,21 @@ void Instance::abortOnLostUpdates() {
 	_session->local().writeSecretChatsQts(-1);
 }
 
-bool Instance::saveState(const ChatState &state) {
+bool Instance::saveState(ChatState &state) {
 	auto &local = _session->local();
-	if (!local.writeSecretChatKeys(
+	const auto snapshot = SerializeState(state);
+	const auto generation = local.writeSecretChatKeys(
 		state.id(),
-		SerializeStateKeys(
-		state))) {
+		SerializeStateKeys(state),
+		snapshot);
+	if (!generation) {
 		LOG(
 			("SecretChats Error: not persisting chat %1: the key "
 				"material "
 			"did not reach the disk.").arg(state.rawId));
 		return false;
 	}
+	state.keysGeneration = *generation;
 	if (!local.writeSecretChatState(state.id(), SerializeState(state))) {
 		LOG(
 			("SecretChats Error: not persisting chat %1: the "

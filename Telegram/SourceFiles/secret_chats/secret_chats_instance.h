@@ -130,7 +130,7 @@ public:
 		int32 stateQts);
 	void abortOnLostUpdates();
 
-	[[nodiscard]] bool saveState(const ChatState &state);
+	[[nodiscard]] bool saveState(ChatState &state);
 	void logHistoryBatch(
 		SecretChatId id,
 		const std::vector<Storage::details::SecretChatLogOp> &ops);
