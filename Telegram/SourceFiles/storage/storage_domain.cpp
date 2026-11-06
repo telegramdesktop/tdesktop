@@ -934,9 +934,17 @@ std::optional<PasscodeVerification> Domain::verifyPasscode(
 
 std::optional<PasscodeVerification> Domain::verifyPasscode(
 		PasscodeDerivation derived) {
-	if (!checkPasscode(std::move(derived))) {
+	Expects(_localKey != nullptr);
+
+	const auto wrap = wrapToOpen();
+	if (!wrap) {
 		return std::nullopt;
 	}
+	const auto key = derived.keyFor(*wrap);
+	if (!key || !WrapOpensLocalKey(wrap->keyEncrypted, key, _localKey)) {
+		return std::nullopt;
+	}
+	_secretChatsPasscodeSecret = SecretChatsSecretFromPasscodeKey(key);
 	auto nonce = quint64();
 	while (!nonce) {
 		nonce = base::RandomValue<quint64>();
@@ -1049,9 +1057,8 @@ SetPasscodeResult Domain::installPasscode(
 		return SetPasscodeResult::Failed;
 	}
 	const auto appLock = !keepOpenWrap || appLockEnabled();
-	const auto secretChatsSecret = appLock
-		? SecretChatsSecretFromPasscodeKey(wrapKey)
-		: QByteArray();
+	const auto secretChatsSecret = SecretChatsSecretFromPasscodeKey(
+		wrapKey);
 	if (appLock && !secretChatsAddPasscodeWrapper(secretChatsSecret)) {
 		LOG(("App Error: could not rewrap the secret chat master "
 			"key."));
@@ -1082,22 +1089,14 @@ SetPasscodeResult Domain::installPasscode(
 	*_keyData = std::move(updated);
 	_keyDataDirty = false;
 
-	if (appLock) {
-		_secretChatsPasscodeSecret = secretChatsSecret;
-		if (!secretChatsRefreshWrappers(secretChatsSecret)) {
-			LOG(("SecretChats Warning: could not drop the "
-				"previous "
-				"passcode wrapper, the next open will "
-				"retry."));
-		}
-	} else {
-		_secretChatsPasscodeSecret.clear();
-		if (!secretChatsRefreshWrappers(QByteArray())) {
-			LOG(("SecretChats Warning: could not drop the stale "
-				"passcode "
-				"wrapper after a passcode change without the "
-				"app lock."));
-		}
+	_secretChatsPasscodeSecret = secretChatsSecret;
+	if (!secretChatsRefreshWrappers(
+			appLock ? secretChatsSecret : QByteArray())) {
+		LOG(
+			("SecretChats Warning: could not drop the %1 "
+				"passcode wrapper, "
+			"the next open will retry."
+			).arg(appLock ? u"previous"_q : u"stale"_q));
 	}
 	retrySecretChatMasters();
 
@@ -1158,6 +1157,17 @@ SetPasscodeResult Domain::setAppLockEnabled(
 	}
 	auto updated = *_keyData;
 	if (enabled) {
+		if (!_secretChatsPasscodeSecret.isEmpty()
+			&& !secretChatsAddPasscodeWrapper(
+				_secretChatsPasscodeSecret)) {
+			LOG(
+				("SecretChats Error: refusing to turn the "
+					"app lock on "
+				"because the secret chat master key could "
+				"not be "
+				"rewrapped."));
+			return SetPasscodeResult::Failed;
+		}
 		dropOpenWrap(updated);
 	} else {
 		installOpenWrap(updated);
