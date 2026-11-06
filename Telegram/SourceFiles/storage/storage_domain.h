@@ -217,8 +217,6 @@ private:
 		PasscodeDerivation &derived,
 		bool keepOpenWrap);
 
-	[[nodiscard]] static QByteArray deriveSecretChatsPasscodeSecret(
-		const MTP::AuthKeyPtr &wrapKey);
 	[[nodiscard]] bool secretChatsAddPasscodeWrapper(
 		const QByteArray &newSecret);
 	[[nodiscard]] bool secretChatsRefreshWrappers(

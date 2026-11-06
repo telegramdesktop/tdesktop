@@ -930,6 +930,8 @@ void Account::reset() {
 	_botStoragesMap.clear();
 	_botStoragesNotReadMap.clear();
 	_secretChatsMap.clear();
+	_secretChatMaster.reset();
+	_secretChatMasterTried = false;
 	_secretChatKeysWritten.clear();
 	_secretChatKeysSnapshot.clear();
 	_secretChatKeysGeneration.clear();
@@ -3771,16 +3773,31 @@ bool Account::secretChatsAddPasscodeWrapper(
 	if (!QFile::exists(_basePath + u"scmk"_q)) {
 		return true;
 	}
+	if (_secretChatMaster && currentSecret.isEmpty()) {
+		if (!_secretChatMaster->addPasscodeWrapper(newSecret)) {
+			LOG(("SecretChats Error: could not add the passcode "
+				"wrapper "
+				"to the live master key."));
+			return false;
+		}
+		return true;
+	}
 	auto master = details::SecretChatMasterKey(
 		_basePath,
 		CreateOsKeystore(_basePath),
 		true);
-	if (!master.loadOrCreate(currentSecret)
-		&& !master.loadOrCreate(newSecret)) {
-		LOG(("SecretChats Error: could not open the master key to "
-			"add a "
-			"passcode wrapper."));
-		return false;
+	if (!master.loadOrCreate(currentSecret, false)
+		&& !master.loadOrCreate(newSecret, false)) {
+		if (secretChatsRequiresPasscode()) {
+			LOG(("SecretChats Error: could not open the "
+				"passcode-only "
+				"master key to add a passcode wrapper."));
+			return false;
+		}
+		LOG(("SecretChats Warning: skipping an unreachable master "
+			"key "
+			"while adding a passcode wrapper."));
+		return true;
 	}
 	if (!master.addPasscodeWrapper(newSecret)) {
 		LOG(("SecretChats Error: could not add the passcode "
@@ -3800,7 +3817,7 @@ bool Account::secretChatsRefreshWrappers(
 		_basePath,
 		CreateOsKeystore(_basePath),
 		true);
-	if (!master.loadOrCreate(passcodeSecret)) {
+	if (!master.loadOrCreate(passcodeSecret, false)) {
 		LOG(("SecretChats Error: could not refresh the master key "
 			"wrappers."));
 		return false;
@@ -3813,12 +3830,15 @@ bool Account::secretChatsAddOsKeystoreWrapper(
 		const QByteArray &currentSecret) {
 	if (!QFile::exists(_basePath + u"scmk"_q)) {
 		return true;
+	} else if (!details::SecretChatMasterKey::FileHasPasscodeWrapper(
+			_basePath)) {
+		return true;
 	}
 	auto master = details::SecretChatMasterKey(
 		_basePath,
 		CreateOsKeystore(_basePath),
 		true);
-	if (!master.loadOrCreate(currentSecret)) {
+	if (!master.loadOrCreate(currentSecret, false)) {
 		LOG(("SecretChats Error: could not open the master key to "
 			"add an "
 			"OS keystore wrapper."));

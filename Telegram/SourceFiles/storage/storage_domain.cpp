@@ -87,6 +87,22 @@ constexpr auto kMaxWrapCount = quint32(2);
 	return result;
 }
 
+[[nodiscard]] QByteArray SecretChatsSecretFromPasscodeKey(
+		const MTP::AuthKeyPtr &wrapKey) {
+	if (!wrapKey) {
+		return {};
+	}
+	constexpr auto kInfo = "tprivate scmk passcode v1";
+	const auto mac = openssl::HmacSha256(
+		wrapKey->data(),
+		bytes::const_span(
+			reinterpret_cast<const bytes::type*>(kInfo),
+			sizeof(kInfo) - 1));
+	return QByteArray(
+		reinterpret_cast<const char*>(mac.data()),
+		mac.size());
+}
+
 [[nodiscard]] bool SameWrapKey(const PasscodeWrap &a, const PasscodeWrap &b) {
 	return (a.kdf.kind == b.kdf.kind)
 		&& (a.kdf.memory == b.kdf.memory)
@@ -493,7 +509,7 @@ void Domain::migrateFromLegacy(const QByteArray &passcode) {
 		if (!wrapKey) {
 			return;
 		}
-		_secretChatsPasscodeSecret = deriveSecretChatsPasscodeSecret(
+		_secretChatsPasscodeSecret = SecretChatsSecretFromPasscodeKey(
 			wrapKey);
 		dropOpenWrap(*_keyData);
 		_keyData->committed = 1;
@@ -623,7 +639,7 @@ Domain::StartModernResult Domain::startModern(
 	} else if (derived.empty()) {
 		_secretChatsPasscodeSecret.clear();
 	} else {
-		_secretChatsPasscodeSecret = deriveSecretChatsPasscodeSecret(
+		_secretChatsPasscodeSecret = SecretChatsSecretFromPasscodeKey(
 			wrapKey);
 	}
 
@@ -991,8 +1007,7 @@ SetPasscodeResult Domain::changePasscode(
 		return installPasscode(*derived, !_keyData->passcodeWraps.empty());
 	}
 	if (!secretChatsAddOsKeystoreWrapper()
-		|| secretChatsRequirePasscode()
-		|| !secretChatsRefreshWrappers(QByteArray())) {
+		|| secretChatsRequirePasscode()) {
 		LOG(("SecretChats Error: refusing to remove the passcode "
 			"because "
 			"the secret chats would be locked."));
@@ -1010,6 +1025,12 @@ SetPasscodeResult Domain::changePasscode(
 	*_keyData = std::move(updated);
 	_keyDataDirty = false;
 
+	if (!secretChatsRefreshWrappers(QByteArray())) {
+		LOG(("SecretChats Warning: could not drop the passcode "
+			"wrapper "
+			"after removing the passcode, the next open will "
+			"retry."));
+	}
 	_secretChatsPasscodeSecret.clear();
 	retrySecretChatMasters();
 
@@ -1029,7 +1050,7 @@ SetPasscodeResult Domain::installPasscode(
 	}
 	const auto appLock = !keepOpenWrap || appLockEnabled();
 	const auto secretChatsSecret = appLock
-		? deriveSecretChatsPasscodeSecret(wrapKey)
+		? SecretChatsSecretFromPasscodeKey(wrapKey)
 		: QByteArray();
 	if (appLock && !secretChatsAddPasscodeWrapper(secretChatsSecret)) {
 		LOG(("App Error: could not rewrap the secret chat master "
@@ -1071,6 +1092,12 @@ SetPasscodeResult Domain::installPasscode(
 		}
 	} else {
 		_secretChatsPasscodeSecret.clear();
+		if (!secretChatsRefreshWrappers(QByteArray())) {
+			LOG(("SecretChats Warning: could not drop the stale "
+				"passcode "
+				"wrapper after a passcode change without the "
+				"app lock."));
+		}
 	}
 	retrySecretChatMasters();
 

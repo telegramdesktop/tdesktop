@@ -7,29 +7,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "storage/storage_domain_secret_chats.h"
 
-#include "base/openssl_help.h"
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "storage/storage_account.h"
 #include "storage/storage_domain.h"
 
 namespace Storage {
-
-QByteArray Domain::deriveSecretChatsPasscodeSecret(
-		const MTP::AuthKeyPtr &wrapKey) {
-	if (!wrapKey) {
-		return {};
-	}
-	constexpr auto kInfo = "tprivate scmk passcode v1";
-	const auto mac = openssl::HmacSha256(
-		wrapKey->data(),
-		bytes::const_span(
-			reinterpret_cast<const bytes::type*>(kInfo),
-			sizeof(kInfo) - 1));
-	return QByteArray(
-		reinterpret_cast<const char*>(mac.data()),
-		mac.size());
-}
 
 bool Domain::secretChatsAddPasscodeWrapper(
 		const QByteArray &newSecret) {

@@ -45,7 +45,8 @@ public:
 		bool osKeystore);
 
 	[[nodiscard]] bool loadOrCreate(
-		const QByteArray &passcodeSecret = QByteArray());
+		const QByteArray &passcodeSecret = QByteArray(),
+		bool allowUnwritten = true);
 
 	[[nodiscard]] SecretChatMasterMode mode() const;
 
@@ -54,9 +55,9 @@ public:
 
 	[[nodiscard]] bool addOsKeystoreWrapper();
 
-	[[nodiscard]] bool hasOsKeystoreWrapper() const;
-
 	[[nodiscard]] static std::vector<qint32> WrapperTypes(
+		const QString &basePath);
+	[[nodiscard]] static bool FileHasPasscodeWrapper(
 		const QString &basePath);
 	[[nodiscard]] static bool FileRequiresPasscode(
 		const QString &basePath);

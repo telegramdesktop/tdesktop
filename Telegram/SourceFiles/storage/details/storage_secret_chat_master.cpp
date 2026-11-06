@@ -1034,7 +1034,8 @@ bool SecretChatMasterKey::writeWrappers(
 }
 
 bool SecretChatMasterKey::loadOrCreate(
-		const QByteArray &passcodeSecret) {
+		const QByteArray &passcodeSecret,
+		bool allowUnwritten) {
 	const auto element = elementId();
 	auto missing = false;
 	auto parsed = ReadMasterFile(_basePath, missing);
@@ -1143,7 +1144,9 @@ bool SecretChatMasterKey::loadOrCreate(
 						kWrapOsKeystore,
 						secret,
 						wrapper.salt),
-					LegacyWrapperMacData(element, raw)))
+					LegacyWrapperMacData(
+						parsed->element,
+						raw)))
 			: opensWrapper(wrapper, secret);
 		if (!valid) {
 			continue;
@@ -1269,7 +1272,13 @@ bool SecretChatMasterKey::loadOrCreate(
 		}
 	}
 	if (rewrite && !writeWrappers(target)) {
-		return false;
+		if (!allowUnwritten) {
+			return false;
+		}
+		LOG(
+			("SecretChats Warning: master key opened, but its "
+				"wrapper "
+			"cleanup could not be written; it will be retried."));
 	}
 	_osSecret = osSecret.value_or(QByteArray());
 	_passcodeSecret = passcodeSecret;
@@ -1364,14 +1373,6 @@ bool SecretChatMasterKey::addOsKeystoreWrapper() {
 	return true;
 }
 
-bool SecretChatMasterKey::hasOsKeystoreWrapper() const {
-	return ranges::any_of(
-		_wrappers,
-		[](const Wrapper &wrapper) {
-			return wrapper.type == kWrapOsKeystore;
-		});
-}
-
 std::vector<qint32> SecretChatMasterKey::WrapperTypes(
 		const QString &basePath) {
 	auto missing = false;
@@ -1385,6 +1386,20 @@ std::vector<qint32> SecretChatMasterKey::WrapperTypes(
 		result.push_back(wrapper.type);
 	}
 	return result;
+}
+
+bool SecretChatMasterKey::FileHasPasscodeWrapper(const QString &basePath) {
+	auto missing = false;
+	const auto parsed = ReadMasterFile(basePath, missing);
+	if (!parsed) {
+		// A damaged file may still hold a type-3 record; fail closed.
+		return !missing;
+	}
+	return ranges::any_of(
+		parsed->wrappers,
+		[](const RawWrapper &wrapper) {
+			return wrapper.type == kWrapPasscode;
+		});
 }
 
 bool SecretChatMasterKey::FileRequiresPasscode(const QString &basePath) {
