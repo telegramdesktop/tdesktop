@@ -265,6 +265,7 @@ bool CheckPortableVersionFolder() {
 		Assert(*AlphaPrivateKey != 0);
 
 		cForceWorkingDir(portable);
+		cSetPortable(true);
 		QDir().mkpath(cWorkingDir() + u"tdata"_q);
 		cSetAlphaPrivateKey(QByteArray(AlphaPrivateKey));
 		if (!key.open(QIODevice::WriteOnly)) {
@@ -281,6 +282,7 @@ bool CheckPortableVersionFolder() {
 		return true;
 	}
 	cForceWorkingDir(portable);
+	cSetPortable(true);
 	if (!key.exists()) {
 		return true;
 	}
@@ -532,6 +534,7 @@ bool Launcher::validateCustomWorkingDir() {
 		directory.clear();
 		return false;
 	}
+	cSetPortable(false);
 	cForceWorkingDir(directory);
 	return true;
 }

@@ -36,6 +36,7 @@ inline bool rtl() {
 }
 
 DeclareSetting(bool, InstallBetaVersion);
+DeclareSetting(bool, Portable);
 DeclareSetting(uint64, AlphaVersion);
 DeclareSetting(uint64, RealAlphaVersion);
 DeclareSetting(QByteArray, AlphaPrivateKey);

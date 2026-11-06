@@ -29,6 +29,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/mtp_instance.h"
 #include "mtproto/mtproto_config.h"
 #include "settings/settings_recent_searches.h"
+#include "settings.h"
 #include "storage/cache/storage_cache_types.h"
 #include "storage/details/storage_file_utilities.h"
 #include "storage/details/storage_secret_chat_file.h"
@@ -59,6 +60,16 @@ constexpr auto kDelayedWriteTimeout = crl::time(1000);
 constexpr auto kWriteSearchSuggestionsDelay = 5 * crl::time(1000);
 constexpr auto kMaxSavedPlaybackPositions = 256;
 
+
+[[nodiscard]] std::unique_ptr<SecretChatKeystore> CreateAccountKeystore(
+		const QString &basePath) {
+#ifdef Q_OS_WIN
+	if (cPortable()) {
+		return nullptr;
+	}
+#endif // Q_OS_WIN
+	return CreateOsKeystore(basePath);
+}
 constexpr auto kStickersSerializeVersion = 4;
 
 constexpr auto kSinglePeerTypeUserOld = qint32(1);
@@ -3736,7 +3747,7 @@ bool Account::ensureSecretChatMaster() {
 		_secretChatMasterTried = true;
 		auto master = std::make_unique<details::SecretChatMasterKey>(
 			_basePath,
-			CreateOsKeystore(_basePath),
+			CreateAccountKeystore(_basePath),
 			true);
 		const auto passcodeSecret = _owner->domainLocal()
 			.secretChatsPasscodeSecret();
@@ -3784,7 +3795,7 @@ bool Account::secretChatsAddPasscodeWrapper(
 	}
 	auto master = details::SecretChatMasterKey(
 		_basePath,
-		CreateOsKeystore(_basePath),
+		CreateAccountKeystore(_basePath),
 		true);
 	if (!master.loadOrCreate(currentSecret, false)
 		&& !master.loadOrCreate(newSecret, false)) {
@@ -3815,7 +3826,7 @@ bool Account::secretChatsRefreshWrappers(
 	}
 	auto master = details::SecretChatMasterKey(
 		_basePath,
-		CreateOsKeystore(_basePath),
+		CreateAccountKeystore(_basePath),
 		true);
 	if (!master.loadOrCreate(passcodeSecret, false, true)) {
 		LOG(("SecretChats Error: could not refresh the master key "
@@ -3836,7 +3847,7 @@ bool Account::secretChatsAddOsKeystoreWrapper(
 	}
 	auto master = details::SecretChatMasterKey(
 		_basePath,
-		CreateOsKeystore(_basePath),
+		CreateAccountKeystore(_basePath),
 		true);
 	if (!master.loadOrCreate(currentSecret, false)) {
 		LOG(("SecretChats Error: could not open the master key to "
