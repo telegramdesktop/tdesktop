@@ -1035,7 +1035,8 @@ bool SecretChatMasterKey::writeWrappers(
 
 bool SecretChatMasterKey::loadOrCreate(
 		const QByteArray &passcodeSecret,
-		bool allowUnwritten) {
+		bool allowUnwritten,
+		bool dropPasscodeWrappers) {
 	const auto element = elementId();
 	auto missing = false;
 	auto parsed = ReadMasterFile(_basePath, missing);
@@ -1225,6 +1226,20 @@ bool SecretChatMasterKey::loadOrCreate(
 				kWrapPasscode,
 				passcodeSecret));
 			keepPasscode = true;
+		}
+	} else if (!dropPasscodeWrappers) {
+		for (const auto &raw : parsed->wrappers) {
+			if (raw.type != kWrapPasscode) {
+				continue;
+			}
+			target.push_back(
+				Wrapper{
+					.type = raw.type,
+					.salt = raw.salt,
+					.iv = raw.iv,
+					.sealed = raw.sealed,
+					.tag = raw.tag,
+				});
 		}
 	}
 	if (!activeOs && !keepPasscode) {

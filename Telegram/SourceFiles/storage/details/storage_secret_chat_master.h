@@ -46,7 +46,8 @@ public:
 
 	[[nodiscard]] bool loadOrCreate(
 		const QByteArray &passcodeSecret = QByteArray(),
-		bool allowUnwritten = true);
+		bool allowUnwritten = true,
+		bool dropPasscodeWrappers = false);
 
 	[[nodiscard]] SecretChatMasterMode mode() const;
 

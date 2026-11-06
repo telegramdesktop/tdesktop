@@ -1056,10 +1056,9 @@ SetPasscodeResult Domain::installPasscode(
 	if (!wrapKey) {
 		return SetPasscodeResult::Failed;
 	}
-	const auto appLock = !keepOpenWrap || appLockEnabled();
 	const auto secretChatsSecret = SecretChatsSecretFromPasscodeKey(
 		wrapKey);
-	if (appLock && !secretChatsAddPasscodeWrapper(secretChatsSecret)) {
+	if (!secretChatsAddPasscodeWrapper(secretChatsSecret)) {
 		LOG(("App Error: could not rewrap the secret chat master "
 			"key."));
 		return SetPasscodeResult::Failed;
@@ -1090,13 +1089,10 @@ SetPasscodeResult Domain::installPasscode(
 	_keyDataDirty = false;
 
 	_secretChatsPasscodeSecret = secretChatsSecret;
-	if (!secretChatsRefreshWrappers(
-			appLock ? secretChatsSecret : QByteArray())) {
-		LOG(
-			("SecretChats Warning: could not drop the %1 "
-				"passcode wrapper, "
-			"the next open will retry."
-			).arg(appLock ? u"previous"_q : u"stale"_q));
+	if (!secretChatsRefreshWrappers(secretChatsSecret)) {
+		LOG(("SecretChats Warning: could not drop the previous "
+			"passcode "
+			"wrapper, the next open will retry."));
 	}
 	retrySecretChatMasters();
 
@@ -1212,6 +1208,13 @@ void Domain::clearPasscodeAfterReset() {
 	_keyDataDirty = false;
 	_secretChatsPasscodeSecret.clear();
 	_verificationNonce = 0;
+
+	if (!secretChatsRefreshWrappers(QByteArray())) {
+		LOG(("SecretChats Warning: could not drop the passcode "
+			"wrappers "
+			"after the passcode was dropped, the next removal "
+			"will retry."));
+	}
 
 	_passcodeKeyChanged.fire({});
 }

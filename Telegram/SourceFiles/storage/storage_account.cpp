@@ -3817,7 +3817,7 @@ bool Account::secretChatsRefreshWrappers(
 		_basePath,
 		CreateOsKeystore(_basePath),
 		true);
-	if (!master.loadOrCreate(passcodeSecret, false)) {
+	if (!master.loadOrCreate(passcodeSecret, false, true)) {
 		LOG(("SecretChats Error: could not refresh the master key "
 			"wrappers."));
 		return false;
