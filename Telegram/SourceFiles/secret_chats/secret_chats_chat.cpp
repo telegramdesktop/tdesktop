@@ -1786,6 +1786,11 @@ HistoryItem *Chat::createMaterializedItem(const HistoryRecord &record) {
 }
 
 void Chat::materializeRecord(const HistoryRecord &record) {
+	history()->addCreatedLocalMessage(
+		not_null<HistoryItem*>(createMaterializedItem(record)));
+}
+
+void Chat::materializeNewRecord(const HistoryRecord &record) {
 	history()->addNewLocalMessage(
 		not_null<HistoryItem*>(createMaterializedItem(record)));
 }

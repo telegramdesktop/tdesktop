@@ -344,6 +344,7 @@ private:
 	[[nodiscard]] HistoryItem *createMaterializedItem(
 		const HistoryRecord &record);
 	void materializeRecord(const HistoryRecord &record);
+	void materializeNewRecord(const HistoryRecord &record);
 	void materializeOlderRange(int from, int tillExclusive);
 	void refreshWindowReplies();
 	void materializeStartupItems();

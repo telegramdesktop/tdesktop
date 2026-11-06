@@ -193,6 +193,7 @@ public:
 	void addCreatedLocalSliceBefore(
 		MsgId beforeId,
 		const std::vector<not_null<HistoryItem*>> &items);
+	void addCreatedLocalMessage(not_null<HistoryItem*> item);
 
 	not_null<HistoryItem*> addSponsoredMessage(
 		MsgId id,
@@ -248,6 +249,7 @@ public:
 	void setUnreadCount(int newUnreadCount, MsgId removedId = 0);
 	[[nodiscard]] MsgId pendingReadTill() const;
 	void setPendingReadTill(MsgId till);
+	void setUnreadCountSuppressed(bool suppressed);
 	void setUnreadMark(bool unread);
 	void setFakeUnreadWhileOpened(bool enabled);
 	[[nodiscard]] bool fakeUnreadWhileOpened() const;
@@ -728,6 +730,7 @@ private:
 	std::optional<int> _unreadCount;
 	MsgId _pendingReadTill = 0;
 	int _pendingReadCount = 0;
+	bool _unreadCountSuppressed = false;
 	int _unreadPollVotesCount = 0;
 	std::optional<HistoryItem*> _lastMessage;
 	std::optional<HistoryItem*> _lastServerMessage;

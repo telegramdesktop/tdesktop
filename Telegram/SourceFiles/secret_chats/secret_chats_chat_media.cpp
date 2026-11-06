@@ -341,7 +341,7 @@ void Chat::addMediaMessage(
 		materializeArrived(int(_history.size()) - 1);
 		return;
 	}
-	materializeRecord(_history.back());
+	materializeNewRecord(_history.back());
 }
 
 HistoryItem *Chat::createMaterializedMediaItem(const HistoryRecord &record) {

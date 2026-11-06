@@ -130,11 +130,11 @@ int Chat::recordIndexByMsgId(MsgId around) const {
 void Chat::materializeArrived(int index) {
 	const auto adjacent = (_windowHi >= 0) && (index == _windowHi + 1);
 	if (!adjacent && (index == 0 || !itemExistsAt(index - 1))) {
-		materializeRecord(_history[index]);
+		materializeNewRecord(_history[index]);
 		trimMaterializedSuffix();
 		return;
 	}
-	materializeRecord(_history[index]);
+	materializeNewRecord(_history[index]);
 	if (adjacent) {
 		_windowHi = index;
 	} else {
@@ -161,6 +161,11 @@ void Chat::materializeAround(MsgId around, int before, int after) {
 	}
 	_materializing = true;
 	const auto guard = gsl::finally([&] { _materializing = false; });
+	const auto unreadGuard = gsl::finally([&] {
+		history()->setUnreadCountSuppressed(false);
+		applyHistoryCounts();
+	});
+	history()->setUnreadCountSuppressed(true);
 	const auto total = int(_history.size());
 	if (total > kFullMaterializeLimit) {
 		_fullyMaterialized = false;
@@ -242,6 +247,61 @@ void Chat::materializeAround(MsgId around, int before, int after) {
 		_windowHi = newHi;
 		refreshWindowReplies();
 		return;
+	}
+	const auto tailExists = (suffix < total) && itemExistsAt(suffix);
+	if (tailExists && (till >= suffix) && (_windowLo >= 0)) {
+		const auto budget = kMaterializedWindowCap
+			+ kMaterializedSuffixCap;
+		if (_windowHi < suffix) {
+			if (from >= total - budget) {
+				const auto keepFrom = std::max(
+					from,
+					total - budget);
+				destroyRange(_windowLo, _windowHi + 1);
+				auto items
+					= std::vector<
+						not_null<
+						HistoryItem*>>();
+				items.reserve(suffix - keepFrom);
+				for (auto i = keepFrom; i < suffix; ++i) {
+					if (itemExistsAt(i)) {
+						continue;
+					}
+					items.emplace_back(
+						createMaterializedItem(
+							_history[i]));
+				}
+				if (!items.empty()) {
+					history()->addCreatedLocalSliceBefore(
+						MsgId(_history[suffix].msgId),
+						items);
+				}
+				_windowLo = keepFrom;
+				_windowHi = total - 1;
+				refreshWindowReplies();
+				return;
+			}
+		} else {
+			auto olderReady = (from >= _windowLo);
+			if (!olderReady
+				&& (from
+					+ kMaterializedWindowCap
+					- 1 >= _windowLo)) {
+				materializeOlderRange(from, _windowLo);
+				_windowLo = from;
+				olderReady = true;
+			}
+			if (olderReady && (from <= _windowHi)) {
+				const auto newLo = std::max(
+					_windowLo,
+					total - budget);
+				destroyRange(_windowLo, newLo);
+				_windowLo = newLo;
+				_windowHi = total - 1;
+				refreshWindowReplies();
+				return;
+			}
+		}
 	}
 	if (till >= suffix) {
 		const auto overlap = (_windowLo >= 0)
