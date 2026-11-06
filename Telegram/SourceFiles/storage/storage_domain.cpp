@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/mtproto_config.h"
 #include "storage/details/storage_file_utilities.h"
 #include "storage/serialize_common.h"
+#include "storage/storage_account.h"
 #include "tgw/tgw_storage.h"
 
 namespace Storage {
@@ -327,7 +328,17 @@ Domain::Domain(not_null<Main::Domain*> owner, const QString &dataName)
 , _keyData(std::make_unique<KeyData>()) {
 }
 
-Domain::~Domain() = default;
+Domain::~Domain() {
+	if (!_secretChatsPasscodeSecret.isEmpty()) {
+		OPENSSL_cleanse(
+			_secretChatsPasscodeSecret.data(),
+			_secretChatsPasscodeSecret.size());
+	}
+}
+
+QByteArray Domain::secretChatsPasscodeSecret() const {
+	return _secretChatsPasscodeSecret;
+}
 
 StartResult Domain::start(PasscodeDerivation derived) {
 	const auto modern = startModern(derived);
@@ -475,11 +486,15 @@ void Domain::migrateFromLegacy(const QByteArray &passcode) {
 		installOpenWrap(*_keyData);
 		_keyData->passcodeWraps.clear();
 		_keyData->committed = 0;
+		_secretChatsPasscodeSecret.clear();
 	} else {
 		auto fresh = prepareNewWrap(passcode);
-		if (!installPasscodeWrap(*_keyData, fresh, 1)) {
+		const auto wrapKey = installPasscodeWrap(*_keyData, fresh, 1);
+		if (!wrapKey) {
 			return;
 		}
+		_secretChatsPasscodeSecret = deriveSecretChatsPasscodeSecret(
+			wrapKey);
 		dropOpenWrap(*_keyData);
 		_keyData->committed = 1;
 	}
@@ -601,9 +616,15 @@ Domain::StartModernResult Domain::startModern(
 	_keyData->openKeyVerified = openKey && openKey->equals(_localKey);
 	openKey = nullptr;
 
-	if (_keyData->legacy) {
+	const auto wasLegacy = _keyData->legacy;
+	if (wasLegacy) {
 		_keyData->legacyPasscode = !derived.empty();
 		migrateFromLegacy(derived._passcode);
+	} else if (derived.empty()) {
+		_secretChatsPasscodeSecret.clear();
+	} else {
+		_secretChatsPasscodeSecret = deriveSecretChatsPasscodeSecret(
+			wrapKey);
 	}
 
 	// The empty start cannot tell an open wrap that holds another key from a
@@ -833,6 +854,7 @@ void Domain::startFromScratch() {
 	Tgw::EraseDomainStorage(_owner, _dataName);
 	*_keyData = KeyData();
 	_keyDataDirty = false;
+	_secretChatsPasscodeSecret.clear();
 	_verificationNonce = 0;
 	_localKey = nullptr;
 	startWithSingleAccount(
@@ -968,6 +990,14 @@ SetPasscodeResult Domain::changePasscode(
 	} else if (derived) {
 		return installPasscode(*derived, !_keyData->passcodeWraps.empty());
 	}
+	if (!secretChatsAddOsKeystoreWrapper()
+		|| secretChatsRequirePasscode()
+		|| !secretChatsRefreshWrappers(QByteArray())) {
+		LOG(("SecretChats Error: refusing to remove the passcode "
+			"because "
+			"the secret chats would be locked."));
+		return SetPasscodeResult::Failed;
+	}
 	auto updated = *_keyData;
 	updated.passcodeWraps.clear();
 	updated.committed = _keyData->committed + 1;
@@ -979,6 +1009,9 @@ SetPasscodeResult Domain::changePasscode(
 	}
 	*_keyData = std::move(updated);
 	_keyDataDirty = false;
+
+	_secretChatsPasscodeSecret.clear();
+	retrySecretChatMasters();
 
 	_verificationNonce = 0;
 	_passcodeKeyChanged.fire({});
@@ -993,7 +1026,17 @@ SetPasscodeResult Domain::installPasscode(
 	const auto wrapKey = installPasscodeWrap(staged, derived, generation);
 	if (!wrapKey) {
 		return SetPasscodeResult::Failed;
-	} else if (!writeKeyDataChecked(staged)) {
+	}
+	const auto appLock = !keepOpenWrap || appLockEnabled();
+	const auto secretChatsSecret = appLock
+		? deriveSecretChatsPasscodeSecret(wrapKey)
+		: QByteArray();
+	if (appLock && !secretChatsAddPasscodeWrapper(secretChatsSecret)) {
+		LOG(("App Error: could not rewrap the secret chat master "
+			"key."));
+		return SetPasscodeResult::Failed;
+	}
+	if (!writeKeyDataChecked(staged)) {
 		return SetPasscodeResult::Failed;
 	} else if (!wrapOnDiskOpensLocalKey(
 			staged.passcodeWraps.back(),
@@ -1017,6 +1060,19 @@ SetPasscodeResult Domain::installPasscode(
 	}
 	*_keyData = std::move(updated);
 	_keyDataDirty = false;
+
+	if (appLock) {
+		_secretChatsPasscodeSecret = secretChatsSecret;
+		if (!secretChatsRefreshWrappers(secretChatsSecret)) {
+			LOG(("SecretChats Warning: could not drop the "
+				"previous "
+				"passcode wrapper, the next open will "
+				"retry."));
+		}
+	} else {
+		_secretChatsPasscodeSecret.clear();
+	}
+	retrySecretChatMasters();
 
 	_verificationNonce = 0;
 	_passcodeKeyChanged.fire({});
@@ -1065,6 +1121,14 @@ SetPasscodeResult Domain::setAppLockEnabled(
 		|| (!enabled && hasWrap && !accepts(verification))) {
 		return SetPasscodeResult::NeedsVerification;
 	}
+	if (!enabled
+		&& (!secretChatsAddOsKeystoreWrapper()
+			|| secretChatsRequirePasscode())) {
+		LOG(("SecretChats Error: refusing to turn the app lock off "
+			"while "
+			"secret chats need the passcode."));
+		return SetPasscodeResult::Failed;
+	}
 	auto updated = *_keyData;
 	if (enabled) {
 		dropOpenWrap(updated);
@@ -1109,6 +1173,7 @@ void Domain::clearPasscodeAfterReset() {
 	}
 	*_keyData = std::move(updated);
 	_keyDataDirty = false;
+	_secretChatsPasscodeSecret.clear();
 	_verificationNonce = 0;
 
 	_passcodeKeyChanged.fire({});

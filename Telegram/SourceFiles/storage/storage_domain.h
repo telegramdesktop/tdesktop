@@ -134,6 +134,8 @@ public:
 	void writeAccounts();
 	void startFromScratch();
 
+	[[nodiscard]] QByteArray secretChatsPasscodeSecret() const;
+
 	[[nodiscard]] WalletEngineValue readWalletKeyring() const;
 	[[nodiscard]] bool writeWalletKeyring(const QByteArray &bytes) const;
 	[[nodiscard]] bool removeWalletKeyring();
@@ -215,6 +217,16 @@ private:
 		PasscodeDerivation &derived,
 		bool keepOpenWrap);
 
+	[[nodiscard]] static QByteArray deriveSecretChatsPasscodeSecret(
+		const MTP::AuthKeyPtr &wrapKey);
+	[[nodiscard]] bool secretChatsAddPasscodeWrapper(
+		const QByteArray &newSecret);
+	[[nodiscard]] bool secretChatsRefreshWrappers(
+		const QByteArray &secret);
+	[[nodiscard]] bool secretChatsAddOsKeystoreWrapper();
+	[[nodiscard]] bool secretChatsRequirePasscode() const;
+	void retrySecretChatMasters();
+
 	const not_null<Main::Domain*> _owner;
 	const QString _dataName;
 
@@ -223,6 +235,7 @@ private:
 	quint64 _verificationNonce = 0;
 	int _oldVersion = 0;
 	bool _keyDataDirty = false;
+	QByteArray _secretChatsPasscodeSecret;
 
 	rpl::event_stream<> _passcodeKeyChanged;
 

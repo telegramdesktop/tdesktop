@@ -3736,12 +3736,15 @@ bool Account::ensureSecretChatMaster() {
 			_basePath,
 			CreateOsKeystore(_basePath),
 			true);
-		if (master->loadOrCreate()) {
+		const auto passcodeSecret = _owner->domainLocal()
+			.secretChatsPasscodeSecret();
+		if (master->loadOrCreate(passcodeSecret)) {
 			_secretChatMaster = std::move(master);
 		} else {
 			LOG(("SecretChats Error: master key locked, secret "
 				"chats are "
-				"locked until the keystore returns."));
+				"locked until the keystore or the passcode "
+				"returns."));
 		}
 	}
 	return _secretChatMaster != nullptr;
@@ -3751,10 +3754,93 @@ Account::SecretChatsProtection Account::secretChatsProtection() {
 	if (!ensureSecretChatMaster()) {
 		return SecretChatsProtection::Locked;
 	}
-	return (_secretChatMaster->mode()
-		== details::SecretChatMasterMode::OsKeystore)
-		? SecretChatsProtection::OsKeystore
-		: SecretChatsProtection::FileFallback;
+	switch (_secretChatMaster->mode()) {
+	case details::SecretChatMasterMode::OsKeystore:
+		return SecretChatsProtection::OsKeystore;
+	case details::SecretChatMasterMode::Passcode:
+		return SecretChatsProtection::Passcode;
+	case details::SecretChatMasterMode::Locked:
+		return SecretChatsProtection::Locked;
+	}
+	Unexpected("Unknown secret chat master mode.");
+}
+
+bool Account::secretChatsAddPasscodeWrapper(
+		const QByteArray &currentSecret,
+		const QByteArray &newSecret) {
+	if (!QFile::exists(_basePath + u"scmk"_q)) {
+		return true;
+	}
+	auto master = details::SecretChatMasterKey(
+		_basePath,
+		CreateOsKeystore(_basePath),
+		true);
+	if (!master.loadOrCreate(currentSecret)
+		&& !master.loadOrCreate(newSecret)) {
+		LOG(("SecretChats Error: could not open the master key to "
+			"add a "
+			"passcode wrapper."));
+		return false;
+	}
+	if (!master.addPasscodeWrapper(newSecret)) {
+		LOG(("SecretChats Error: could not add the passcode "
+			"wrapper."));
+		return false;
+	}
+	retrySecretChatMaster();
+	return true;
+}
+
+bool Account::secretChatsRefreshWrappers(
+		const QByteArray &passcodeSecret) {
+	if (!QFile::exists(_basePath + u"scmk"_q)) {
+		return true;
+	}
+	auto master = details::SecretChatMasterKey(
+		_basePath,
+		CreateOsKeystore(_basePath),
+		true);
+	if (!master.loadOrCreate(passcodeSecret)) {
+		LOG(("SecretChats Error: could not refresh the master key "
+			"wrappers."));
+		return false;
+	}
+	retrySecretChatMaster();
+	return true;
+}
+
+bool Account::secretChatsAddOsKeystoreWrapper(
+		const QByteArray &currentSecret) {
+	if (!QFile::exists(_basePath + u"scmk"_q)) {
+		return true;
+	}
+	auto master = details::SecretChatMasterKey(
+		_basePath,
+		CreateOsKeystore(_basePath),
+		true);
+	if (!master.loadOrCreate(currentSecret)) {
+		LOG(("SecretChats Error: could not open the master key to "
+			"add an "
+			"OS keystore wrapper."));
+		return false;
+	}
+	if (!master.addOsKeystoreWrapper()) {
+		LOG(("SecretChats Error: could not add the OS keystore "
+			"wrapper."));
+		return false;
+	}
+	retrySecretChatMaster();
+	return true;
+}
+
+bool Account::secretChatsRequiresPasscode() const {
+	return details::SecretChatMasterKey::FileRequiresPasscode(_basePath);
+}
+
+void Account::retrySecretChatMaster() {
+	if (!_secretChatMaster) {
+		_secretChatMasterTried = false;
+	}
 }
 
 [[nodiscard]] EncryptionKey SecretChatLogContainerKey(

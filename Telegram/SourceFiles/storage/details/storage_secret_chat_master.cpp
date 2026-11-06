@@ -39,13 +39,20 @@ namespace Storage::details {
 namespace {
 
 constexpr auto kMagic = "TSCM";
-constexpr auto kVersion = qint32(1);
+constexpr auto kVersion = qint32(2);
+constexpr auto kLegacyVersion = qint32(1);
 constexpr auto kWrapOsKeystore = qint32(1);
-constexpr auto kWrapFallback = qint32(2);
+constexpr auto kWrapLegacyFallback = qint32(2);
+constexpr auto kWrapPasscode = qint32(3);
 constexpr auto kKeySize = int64(32);
 constexpr auto kSaltSize = int64(32);
 constexpr auto kIvSize = int64(16);
 constexpr auto kTagSize = int64(32);
+constexpr auto kWrapperSize = int64(
+	sizeof(qint32) + kSaltSize + kIvSize + kKeySize + kTagSize);
+constexpr auto kWrapperPayloadSize = int64(
+	kSaltSize + kIvSize + kKeySize + kTagSize);
+constexpr auto kMaxWrappers = 3;
 constexpr auto kMaxMasterFileSize = int64(1024) * 1024;
 
 [[nodiscard]] bytes::const_span ConstSpan(const QByteArray &value) {
@@ -95,6 +102,161 @@ constexpr auto kMaxMasterFileSize = int64(1024) * 1024;
 	return QByteArray(
 		reinterpret_cast<const char*>(random.data()),
 		size);
+}
+
+struct RawWrapper final {
+	qint32 type = 0;
+	QByteArray salt;
+	QByteArray iv;
+	QByteArray sealed;
+	QByteArray tag;
+};
+
+struct RawMaster final {
+	qint32 version = 0;
+	QByteArray element;
+	std::vector<RawWrapper> wrappers;
+};
+
+[[nodiscard]] qint32 ReadInt(const QByteArray &data, int offset) {
+	auto result = qint32();
+	memcpy(&result, data.constData() + offset, sizeof(result));
+	return result;
+}
+
+[[nodiscard]] std::optional<RawMaster> ParseMasterFile(
+		const QByteArray &data) {
+	if (data.size() < 8 || memcmp(data.constData(), kMagic, 4) != 0) {
+		return std::nullopt;
+	}
+	auto result = RawMaster();
+	result.version = ReadInt(data, 4);
+	if (result.version == kLegacyVersion) {
+		if (data.size() < 16) {
+			return std::nullopt;
+		}
+		auto wrapper = RawWrapper();
+		wrapper.type = ReadInt(data, 8);
+		const auto elementSize = ReadInt(data, 12);
+		if (elementSize <= 0
+			|| elementSize > 4096
+			|| data.size() != 16
+				+ elementSize
+				+ kWrapperPayloadSize) {
+			return std::nullopt;
+		}
+		auto offset = 16;
+		result.element = data.mid(offset, elementSize);
+		offset += elementSize;
+		wrapper.salt = data.mid(offset, kSaltSize);
+		offset += kSaltSize;
+		wrapper.iv = data.mid(offset, kIvSize);
+		offset += kIvSize;
+		wrapper.sealed = data.mid(offset, kKeySize);
+		offset += kKeySize;
+		wrapper.tag = data.mid(offset, kTagSize);
+		offset += kTagSize;
+		if (offset != data.size()
+			|| (wrapper.type != kWrapOsKeystore
+				&& wrapper.type != kWrapLegacyFallback)) {
+			return std::nullopt;
+		}
+		result.wrappers.push_back(std::move(wrapper));
+		return result;
+	} else if (result.version != kVersion) {
+		return std::nullopt;
+	}
+	if (data.size() < 12) {
+		return std::nullopt;
+	}
+	const auto elementSize = ReadInt(data, 8);
+	if (elementSize <= 0
+		|| elementSize > 4096
+		|| data.size() < 12 + elementSize + sizeof(qint32)) {
+		return std::nullopt;
+	}
+	auto offset = 12;
+	result.element = data.mid(offset, elementSize);
+	offset += elementSize;
+	const auto count = ReadInt(data, offset);
+	offset += sizeof(qint32);
+	if (count <= 0
+		|| count > kMaxWrappers
+		|| data.size() != offset + count * kWrapperSize) {
+		return std::nullopt;
+	}
+	result.wrappers.reserve(count);
+	for (auto i = 0; i != count; ++i) {
+		auto wrapper = RawWrapper();
+		wrapper.type = ReadInt(data, offset);
+		offset += sizeof(qint32);
+		if (wrapper.type != kWrapOsKeystore
+			&& wrapper.type != kWrapPasscode
+			&& wrapper.type != kWrapLegacyFallback) {
+			return std::nullopt;
+		}
+		wrapper.salt = data.mid(offset, kSaltSize);
+		offset += kSaltSize;
+		wrapper.iv = data.mid(offset, kIvSize);
+		offset += kIvSize;
+		wrapper.sealed = data.mid(offset, kKeySize);
+		offset += kKeySize;
+		wrapper.tag = data.mid(offset, kTagSize);
+		offset += kTagSize;
+		result.wrappers.push_back(std::move(wrapper));
+	}
+	return result;
+}
+
+[[nodiscard]] std::optional<RawMaster> ReadMasterFile(
+		const QString &basePath,
+		bool &missing) {
+	const auto target = basePath + u"scmk"_q;
+	auto file = QFile(target);
+	missing = !file.exists();
+	if (missing) {
+		return std::nullopt;
+	}
+	if (!file.open(QIODevice::ReadOnly)) {
+		LOG(
+			("SecretChats Error: could not read the master key "
+				"file."));
+		return std::nullopt;
+	}
+	const auto data = file.readAll();
+	file.close();
+	if (data.isEmpty() || data.size() > kMaxMasterFileSize) {
+		LOG(("SecretChats Error: master key file has a bad size."));
+		return std::nullopt;
+	}
+	return ParseMasterFile(data);
+}
+
+[[nodiscard]] QByteArray LegacyWrapperMacData(
+		const QByteArray &element,
+		const RawWrapper &wrapper) {
+	auto out = QByteArray();
+	out.append(kMagic, 4);
+	auto version = kLegacyVersion;
+	out.append(reinterpret_cast<const char*>(&version), sizeof(version));
+	auto type = wrapper.type;
+	out.append(reinterpret_cast<const char*>(&type), sizeof(type));
+	auto elementSize = qint32(element.size());
+	out.append(
+		reinterpret_cast<const char*>(&elementSize),
+		sizeof(elementSize));
+	out.append(element);
+	out.append(wrapper.salt);
+	out.append(wrapper.iv);
+	out.append(wrapper.sealed);
+	return out;
+}
+
+[[nodiscard]] QByteArray LegacyFallbackSecret(
+		const QString &basePath,
+		const QByteArray &element) {
+	return Sha256(
+		"tprivate scmk fallback " + basePath.toUtf8() + element);
 }
 
 } // namespace
@@ -675,34 +837,6 @@ inline void SecretServiceKeystore::remove(const QByteArray &element) {
 
 #endif // Q_OS_LINUX && QT_DBUS_LIB
 
-class FallbackKeystore final : public SecretChatKeystore {
-public:
-	explicit FallbackKeystore(const QString &basePath);
-
-	std::optional<QByteArray> loadOrCreate(
-			const QByteArray &element,
-			bool allowCreate) override;
-
-	void remove(const QByteArray &) override;
-
-private:
-	QByteArray _prefix;
-};
-
-inline FallbackKeystore::FallbackKeystore(const QString &basePath)
-: _prefix("tprivate scmk fallback " + basePath.toUtf8()) {
-}
-
-inline std::optional<QByteArray> FallbackKeystore::loadOrCreate(
-		const QByteArray &element,
-		bool allowCreate) {
-	return Sha256(_prefix + element);
-}
-
-inline void FallbackKeystore::remove(const QByteArray &) {
-	// The fallback secret is derived, nothing is stored to remove.
-}
-
 std::unique_ptr<SecretChatKeystore> CreateOsKeystore(
 		const QString &basePath) {
 #ifdef Q_OS_MAC
@@ -714,11 +848,6 @@ std::unique_ptr<SecretChatKeystore> CreateOsKeystore(
 #else
 	return nullptr;
 #endif
-}
-
-std::unique_ptr<SecretChatKeystore> CreateFallbackKeystore(
-		const QString &basePath) {
-	return std::make_unique<FallbackKeystore>(basePath);
 }
 
 QByteArray SecretChatKeystoreElement(const QString &basePath) {
@@ -738,13 +867,12 @@ SecretChatMasterKey::SecretChatMasterKey(
 	bool osKeystore)
 : _basePath(basePath)
 , _keystore(std::move(keystore))
-, _osKeystore(osKeystore) {
-	if (!_keystore) {
-		_keystore = CreateFallbackKeystore(_basePath);
-		_osKeystore = false;
-		LOG(("SecretChats Warning: no OS keystore on this platform, "
-			"secret chats use the file fallback (protection "
-			"degraded)."));
+, _osKeystore(osKeystore && _keystore != nullptr) {
+	if (!_osKeystore) {
+		LOG(
+			("SecretChats Info: no OS keystore on this platform, "
+				"secret "
+			"chats need a local passcode."));
 	}
 }
 
@@ -753,21 +881,33 @@ QByteArray SecretChatMasterKey::elementId() const {
 }
 
 QByteArray SecretChatMasterKey::wrapKey(
+		qint32 type,
 		const QByteArray &secret,
 		const QByteArray &salt) const {
-	return Derive(
-		secret,
-		"tprivate scmk wrap " + elementId() + " " + salt.toHex(),
-		32);
+	const auto info
+		= (type == kWrapPasscode)
+		? QByteArray("tprivate scmk pass wrap " + salt.toHex())
+		: QByteArray(
+			"tprivate scmk wrap "
+				+ elementId()
+				+ " "
+				+ salt.toHex());
+	return Derive(secret, info, 32);
 }
 
 QByteArray SecretChatMasterKey::macKey(
+		qint32 type,
 		const QByteArray &secret,
 		const QByteArray &salt) const {
-	return Derive(
-		secret,
-		"tprivate scmk wrap mac " + elementId() + " " + salt.toHex(),
-		32);
+	const auto info
+		= (type == kWrapPasscode)
+		? QByteArray("tprivate scmk pass wrap mac " + salt.toHex())
+		: QByteArray(
+			"tprivate scmk wrap mac "
+				+ elementId()
+				+ " "
+				+ salt.toHex());
+	return Derive(secret, info, 32);
 }
 
 QByteArray SecretChatMasterKey::subkey(const QByteArray &identity) const {
@@ -780,39 +920,88 @@ SecretChatMasterMode SecretChatMasterKey::mode() const {
 	return _mode;
 }
 
-bool SecretChatMasterKey::writeWrapped(
-		const QByteArray &keystoreSecret,
-		bool osKeystore) {
-	const auto target = _basePath + u"scmk"_q;
-	const auto temp = target + u"t"_q;
-	const auto salt = RandomBytes(kSaltSize);
-	const auto iv = RandomBytes(kIvSize);
-	const auto wrap = wrapKey(keystoreSecret, salt);
-	const auto mac = macKey(keystoreSecret, salt);
-	auto state = CtrState(ConstSpan(wrap), ConstSpan(iv));
-	auto sealed = _key;
-	state.encrypt(bytes::make_detached_span(sealed), 0);
-
+QByteArray SecretChatMasterKey::wrapperMacData(
+		const Wrapper &wrapper) const {
 	auto out = QByteArray();
 	out.append(kMagic, 4);
 	out.append(
 		reinterpret_cast<const char*>(&kVersion),
 		sizeof(kVersion));
-	const auto wrapType = osKeystore ? kWrapOsKeystore : kWrapFallback;
+	if (wrapper.type != kWrapPasscode) {
+		const auto element = elementId();
+		auto elementSize = qint32(element.size());
+		out.append(
+			reinterpret_cast<const char*>(&elementSize),
+			sizeof(elementSize));
+		out.append(element);
+	}
+	const auto type = wrapper.type;
+	out.append(reinterpret_cast<const char*>(&type), sizeof(type));
+	out.append(wrapper.salt);
+	out.append(wrapper.iv);
+	out.append(wrapper.sealed);
+	return out;
+}
+
+SecretChatMasterKey::Wrapper SecretChatMasterKey::sealWrapper(
+		qint32 type,
+		const QByteArray &secret) const {
+	Expects(type == kWrapOsKeystore || type == kWrapPasscode);
+	Expects(!_key.isEmpty());
+
+	auto wrapper = Wrapper();
+	wrapper.type = type;
+	wrapper.salt = RandomBytes(kSaltSize);
+	wrapper.iv = RandomBytes(kIvSize);
+	const auto wrap = wrapKey(type, secret, wrapper.salt);
+	const auto mac = macKey(type, secret, wrapper.salt);
+	auto state = CtrState(ConstSpan(wrap), ConstSpan(wrapper.iv));
+	wrapper.sealed = _key;
+	state.encrypt(bytes::make_detached_span(wrapper.sealed), 0);
+	wrapper.tag = HmacSha256(mac, wrapperMacData(wrapper));
+	return wrapper;
+}
+
+bool SecretChatMasterKey::opensWrapper(
+		const Wrapper &wrapper,
+		const QByteArray &secret) const {
+	const auto mac = macKey(wrapper.type, secret, wrapper.salt);
+	const auto expected = HmacSha256(mac, wrapperMacData(wrapper));
+	return EqualBytes(wrapper.tag, expected);
+}
+
+bool SecretChatMasterKey::writeWrappers(
+		const std::vector<Wrapper> &wrappers) {
+	Expects(!_key.isEmpty());
+
+	if (wrappers.empty() || wrappers.size() > kMaxWrappers) {
+		return false;
+	}
+	const auto target = _basePath + u"scmk"_q;
+	const auto temp = target + u"t"_q;
+	auto out = QByteArray();
+	out.append(kMagic, 4);
 	out.append(
-		reinterpret_cast<const char*>(&wrapType),
-		sizeof(wrapType));
+		reinterpret_cast<const char*>(
+		&kVersion),
+		sizeof(kVersion));
 	const auto element = elementId();
 	auto elementSize = qint32(element.size());
 	out.append(
 		reinterpret_cast<const char*>(&elementSize),
 		sizeof(elementSize));
 	out.append(element);
-	out.append(salt);
-	out.append(iv);
-	out.append(sealed);
-	const auto tag = HmacSha256(mac, out);
-	out.append(tag);
+	const auto count = qint32(wrappers.size());
+	out.append(reinterpret_cast<const char*>(&count), sizeof(count));
+	for (const auto &wrapper : wrappers) {
+		out.append(
+			reinterpret_cast<const char*>(&wrapper.type),
+			sizeof(wrapper.type));
+		out.append(wrapper.salt);
+		out.append(wrapper.iv);
+		out.append(wrapper.sealed);
+		out.append(wrapper.tag);
+	}
 	{
 		auto file = QFile(temp);
 		if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
@@ -844,129 +1033,373 @@ bool SecretChatMasterKey::writeWrapped(
 	return true;
 }
 
-bool SecretChatMasterKey::loadOrCreate() {
-	const auto target = _basePath + u"scmk"_q;
+bool SecretChatMasterKey::loadOrCreate(
+		const QByteArray &passcodeSecret) {
 	const auto element = elementId();
-	auto file = QFile(target);
-	auto data = QByteArray();
-	const auto existed = file.exists();
-	if (existed) {
-		if (!file.open(QIODevice::ReadOnly)) {
-			LOG(("SecretChats Error: could not read the master "
-				"key file, "
-				"secret chats are locked."));
-			return false;
+	auto missing = false;
+	auto parsed = ReadMasterFile(_basePath, missing);
+	if (!missing && !parsed) {
+		LOG(
+			("SecretChats Error: master key file is damaged, "
+				"secret chats "
+			"are locked."));
+		return false;
+	} else if (missing) {
+		auto osSecret = std::optional<QByteArray>();
+		if (_osKeystore) {
+			osSecret = _keystore->loadOrCreate(element, true);
+			if (!osSecret || osSecret->isEmpty()) {
+				LOG(
+					("SecretChats Warning: OS keystore "
+						"failed at creation."));
+				osSecret = std::nullopt;
+			}
 		}
-		data = file.readAll();
-		file.close();
-		if (data.size() > kMaxMasterFileSize) {
-			LOG(("SecretChats Error: master key file is too big, "
-				"secret "
-				"chats are locked."));
-			return false;
-		}
-	}
-	if (!existed || data.isEmpty()) {
-		auto keystoreSecret = _keystore->loadOrCreate(element, true);
-		auto osKeystore = _osKeystore;
-		if (!keystoreSecret) {
-			LOG(("SecretChats Warning: OS keystore failed at "
-				"creation, "
-				"secret chats use the file fallback "
-				"(degraded)."));
-			_keystore = CreateFallbackKeystore(_basePath);
-			_osKeystore = false;
-			osKeystore = false;
-			keystoreSecret = _keystore->loadOrCreate(
-				element,
-				true);
-		}
-		if (!keystoreSecret || keystoreSecret->isEmpty()) {
+		if ((!osSecret || osSecret->isEmpty())
+			&& passcodeSecret.isEmpty()) {
+			LOG(
+				("SecretChats Error: no OS keystore and no "
+					"passcode, "
+				"secret chats stay locked."));
 			return false;
 		}
 		_key = RandomBytes(kKeySize);
-		if (!writeWrapped(*keystoreSecret, osKeystore)) {
+		auto wrappers = std::vector<Wrapper>();
+		if (osSecret && !osSecret->isEmpty()) {
+			wrappers.push_back(
+				sealWrapper(
+				kWrapOsKeystore,
+				*osSecret));
+		}
+		if (!passcodeSecret.isEmpty()) {
+			wrappers.push_back(
+				sealWrapper(
+				kWrapPasscode,
+				passcodeSecret));
+		}
+		if (!writeWrappers(wrappers)) {
 			return false;
 		}
-		_mode = osKeystore
+		_osSecret = osSecret.value_or(QByteArray());
+		_passcodeSecret = passcodeSecret;
+		_wrappers = std::move(wrappers);
+		_mode = (!_osSecret.isEmpty())
 			? SecretChatMasterMode::OsKeystore
-			: SecretChatMasterMode::FileFallback;
+			: SecretChatMasterMode::Passcode;
 		return true;
 	}
-	if (data.size() < 12
-		|| memcmp(data.constData(), kMagic, 4) != 0) {
-		LOG(("SecretChats Error: master key file is damaged, secret "
-			"chats "
-			"are locked."));
-		return false;
-	}
-	auto version = qint32();
-	memcpy(&version, data.constData() + 4, sizeof(version));
-	auto wrapType = qint32();
-	memcpy(&wrapType, data.constData() + 8, sizeof(wrapType));
-	if (version != kVersion
-		|| (wrapType != kWrapOsKeystore
-			&& wrapType != kWrapFallback)) {
-		LOG(("SecretChats Error: unknown master key file (%1/%2), "
-			"secret "
-			"chats are locked.").arg(version).arg(wrapType));
-		return false;
-	}
-	auto elementSize = qint32();
-	memcpy(&elementSize, data.constData() + 12, sizeof(elementSize));
-	if (elementSize <= 0
-		|| data.size()
-			< 16
-				+ elementSize
-				+ kSaltSize
-				+ kIvSize
-				+ kKeySize
-				+ kTagSize) {
-		LOG(("SecretChats Error: master key file is truncated, "
-			"secret "
-			"chats are locked."));
-		return false;
-	}
-	auto offset = 16 + elementSize;
-	const auto salt = data.mid(offset, kSaltSize);
-	offset += kSaltSize;
-	const auto iv = data.mid(offset, kIvSize);
-	offset += kIvSize;
-	const auto sealed = data.mid(offset, kKeySize);
-	offset += kKeySize;
-	const auto tag = data.mid(offset, kTagSize);
 
-	const auto fallback = (wrapType == kWrapFallback);
-	auto keystoreSecret = fallback
-		? CreateFallbackKeystore(_basePath)->loadOrCreate(element)
-		: _keystore->loadOrCreate(element, false);
-	if (!keystoreSecret || keystoreSecret->isEmpty()) {
-		LOG(("SecretChats Error: keystore failed at unlock, secret "
-			"chats "
-			"are locked."));
-		return false;
+
+	auto osSecret = std::optional<QByteArray>();
+	auto hasOsWrapper = false;
+	auto hasLegacyWrapper = false;
+	for (const auto &raw : parsed->wrappers) {
+		if (raw.type == kWrapOsKeystore) {
+			hasOsWrapper = true;
+		} else if (raw.type == kWrapLegacyFallback) {
+			hasLegacyWrapper = true;
+		}
 	}
-	const auto mac = macKey(*keystoreSecret, salt);
-	const auto expected = HmacSha256(
-		mac,
-		data.left(offset));
-	if (!EqualBytes(tag, expected)) {
+	if (hasOsWrapper && _osKeystore) {
+		osSecret = _keystore->loadOrCreate(element, false);
+		if (!osSecret || osSecret->isEmpty()) {
+			LOG(
+				("SecretChats Error: OS keystore failed at "
+					"unlock, secret "
+				"chats may be locked."));
+			osSecret = std::nullopt;
+		}
+	}
+	const auto legacySecret = hasLegacyWrapper
+		? std::optional<QByteArray>(
+			LegacyFallbackSecret(_basePath, element))
+		: std::nullopt;
+
+	auto opened = false;
+	for (const auto &raw : parsed->wrappers) {
+		auto secret = QByteArray();
+		if (raw.type == kWrapOsKeystore && osSecret) {
+			secret = *osSecret;
+		} else if (raw.type == kWrapPasscode
+			&& !passcodeSecret.isEmpty()) {
+			secret = passcodeSecret;
+		} else if (raw.type == kWrapLegacyFallback && legacySecret) {
+			secret = *legacySecret;
+		} else {
+			continue;
+		}
+		auto wrapper = Wrapper{
+			.type = raw.type,
+			.salt = raw.salt,
+			.iv = raw.iv,
+			.sealed = raw.sealed,
+			.tag = raw.tag,
+		};
+		const auto valid = (parsed->version == kLegacyVersion)
+			? EqualBytes(
+				wrapper.tag,
+				HmacSha256(
+					macKey(
+						kWrapOsKeystore,
+						secret,
+						wrapper.salt),
+					LegacyWrapperMacData(element, raw)))
+			: opensWrapper(wrapper, secret);
+		if (!valid) {
+			continue;
+		}
+		const auto wrap = wrapKey(raw.type, secret, wrapper.salt);
+		auto state = CtrState(ConstSpan(wrap), ConstSpan(wrapper.iv));
+		auto key = wrapper.sealed;
+		state.decrypt(bytes::make_detached_span(key), 0);
+		if (key.size() != kKeySize) {
+			continue;
+		}
+		_key = key;
+		opened = true;
+		break;
+	}
+	if (!opened) {
 		LOG(("SecretChats Error: master key file failed its seal "
 			"(wrong "
 			"machine or damaged), secret chats are locked."));
 		return false;
 	}
-	const auto wrap = wrapKey(*keystoreSecret, salt);
-	auto state = CtrState(ConstSpan(wrap), ConstSpan(iv));
-	auto key = sealed;
-	state.decrypt(bytes::make_detached_span(key), 0);
-	_key = key;
-	if (!fallback) {
-		_mode = SecretChatMasterMode::OsKeystore;
-	} else {
-		_mode = SecretChatMasterMode::FileFallback;
+
+	auto target = std::vector<Wrapper>();
+	auto activeOs = false;
+	auto keepPasscode = false;
+	for (const auto &raw : parsed->wrappers) {
+		if (raw.type != kWrapOsKeystore) {
+			continue;
+		}
+		if (parsed->version == kLegacyVersion) {
+			if (osSecret && !osSecret->isEmpty()) {
+				target.push_back(
+					sealWrapper(
+					kWrapOsKeystore,
+					*osSecret));
+				activeOs = true;
+			}
+		} else {
+			auto wrapper = Wrapper{
+				.type = raw.type,
+				.salt = raw.salt,
+				.iv = raw.iv,
+				.sealed = raw.sealed,
+				.tag = raw.tag,
+			};
+			if (osSecret
+				&& !osSecret->isEmpty()
+				&& opensWrapper(wrapper, *osSecret)) {
+				activeOs = true;
+			}
+			target.push_back(std::move(wrapper));
+		}
+		break;
 	}
+	if (!passcodeSecret.isEmpty()) {
+		for (const auto &raw : parsed->wrappers) {
+			if (raw.type != kWrapPasscode) {
+				continue;
+			}
+			auto wrapper = Wrapper{
+				.type = raw.type,
+				.salt = raw.salt,
+				.iv = raw.iv,
+				.sealed = raw.sealed,
+				.tag = raw.tag,
+			};
+			if (opensWrapper(wrapper, passcodeSecret)) {
+				target.push_back(std::move(wrapper));
+				keepPasscode = true;
+				break;
+			}
+		}
+		if (!keepPasscode) {
+			target.push_back(
+				sealWrapper(
+				kWrapPasscode,
+				passcodeSecret));
+			keepPasscode = true;
+		}
+	}
+	if (!activeOs && !keepPasscode) {
+		if (hasLegacyWrapper && _osKeystore && _keystore) {
+			const auto fresh = _keystore->loadOrCreate(
+				element,
+				true);
+			if (fresh && !fresh->isEmpty()) {
+				osSecret = fresh;
+				target.push_back(
+					sealWrapper(
+					kWrapOsKeystore,
+					*fresh));
+				activeOs = true;
+			}
+		}
+		if (!activeOs) {
+			LOG(
+				("SecretChats Error: no strong wrapper is "
+					"available for "
+				"the master key, secret chats are locked."));
+			return false;
+		}
+	}
+
+	auto rewrite = (parsed->version != kVersion)
+		|| (target.size() != parsed->wrappers.size());
+	if (!rewrite) {
+		for (const auto &wrapper : target) {
+			const auto found
+				= ranges::any_of(
+				parsed->wrappers,
+				[&](const RawWrapper &raw) {
+					return (raw.type == wrapper.type)
+						&& (raw.salt == wrapper.salt)
+						&& (raw.iv == wrapper.iv)
+						&& (raw.sealed
+							== wrapper.sealed)
+						&& (raw.tag == wrapper.tag);
+				});
+			if (!found) {
+				rewrite = true;
+				break;
+			}
+		}
+	}
+	if (rewrite && !writeWrappers(target)) {
+		return false;
+	}
+	_osSecret = osSecret.value_or(QByteArray());
+	_passcodeSecret = passcodeSecret;
+	_wrappers = std::move(target);
+	_mode = activeOs
+		? SecretChatMasterMode::OsKeystore
+		: SecretChatMasterMode::Passcode;
 	return true;
+}
+
+bool SecretChatMasterKey::addPasscodeWrapper(
+		const QByteArray &passcodeSecret) {
+	if (_mode == SecretChatMasterMode::Locked
+		|| _key.isEmpty()
+		|| passcodeSecret.isEmpty()) {
+		return false;
+	}
+	for (const auto &wrapper : _wrappers) {
+		if (wrapper.type == kWrapPasscode
+			&& opensWrapper(wrapper, passcodeSecret)) {
+			return true;
+		}
+	}
+	auto candidate = std::vector<Wrapper>();
+	auto keptOs = false;
+	auto keptCurrent = false;
+	for (auto &wrapper : _wrappers) {
+		if (wrapper.type == kWrapOsKeystore) {
+			if (!keptOs) {
+				candidate.push_back(wrapper);
+				keptOs = true;
+			}
+		} else if (wrapper.type == kWrapPasscode) {
+			if (!keptCurrent
+				&& !_passcodeSecret.isEmpty()
+				&& opensWrapper(wrapper, _passcodeSecret)) {
+				candidate.push_back(wrapper);
+				keptCurrent = true;
+			}
+		}
+	}
+	candidate.push_back(sealWrapper(kWrapPasscode, passcodeSecret));
+	if (candidate.size() > kMaxWrappers
+		|| !writeWrappers(candidate)) {
+		return false;
+	}
+	_wrappers = std::move(candidate);
+	return true;
+}
+
+bool SecretChatMasterKey::addOsKeystoreWrapper() {
+	if (_mode == SecretChatMasterMode::Locked || _key.isEmpty()) {
+		return false;
+	}
+	for (const auto &wrapper : _wrappers) {
+		if (wrapper.type == kWrapOsKeystore
+			&& !_osSecret.isEmpty()
+			&& opensWrapper(wrapper, _osSecret)) {
+			return true;
+		}
+	}
+	if (!_osKeystore || !_keystore) {
+		return false;
+	}
+	const auto element = elementId();
+	auto secret = _keystore->loadOrCreate(element, true);
+	if (!secret || secret->isEmpty()) {
+		LOG(
+			("SecretChats Error: could not create the OS "
+				"keystore wrapper."));
+		return false;
+	}
+	auto candidate = std::vector<Wrapper>();
+	auto keptCurrent = false;
+	for (auto &wrapper : _wrappers) {
+		if (wrapper.type == kWrapPasscode
+			&& !keptCurrent
+			&& !_passcodeSecret.isEmpty()
+			&& opensWrapper(wrapper, _passcodeSecret)) {
+			candidate.push_back(wrapper);
+			keptCurrent = true;
+		}
+	}
+	candidate.push_back(sealWrapper(kWrapOsKeystore, *secret));
+	if (candidate.size() > kMaxWrappers
+		|| !writeWrappers(candidate)) {
+		return false;
+	}
+	_osSecret = *secret;
+	_wrappers = std::move(candidate);
+	_mode = SecretChatMasterMode::OsKeystore;
+	return true;
+}
+
+bool SecretChatMasterKey::hasOsKeystoreWrapper() const {
+	return ranges::any_of(
+		_wrappers,
+		[](const Wrapper &wrapper) {
+			return wrapper.type == kWrapOsKeystore;
+		});
+}
+
+std::vector<qint32> SecretChatMasterKey::WrapperTypes(
+		const QString &basePath) {
+	auto missing = false;
+	const auto parsed = ReadMasterFile(basePath, missing);
+	if (!parsed) {
+		return {};
+	}
+	auto result = std::vector<qint32>();
+	result.reserve(parsed->wrappers.size());
+	for (const auto &wrapper : parsed->wrappers) {
+		result.push_back(wrapper.type);
+	}
+	return result;
+}
+
+bool SecretChatMasterKey::FileRequiresPasscode(const QString &basePath) {
+	auto missing = false;
+	const auto parsed = ReadMasterFile(basePath, missing);
+	if (!parsed) {
+		return !missing;
+	}
+	auto hasOs = false;
+	auto hasPasscode = false;
+	for (const auto &wrapper : parsed->wrappers) {
+		hasOs = hasOs || (wrapper.type == kWrapOsKeystore);
+		hasPasscode = hasPasscode || (wrapper.type == kWrapPasscode);
+	}
+	return hasPasscode && !hasOs;
 }
 
 } // namespace Storage::details

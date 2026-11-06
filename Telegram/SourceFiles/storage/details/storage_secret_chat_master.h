@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/bytes.h"
 
+#include <vector>
+
 namespace Storage::details {
 
 class SecretChatKeystore {
@@ -25,9 +27,6 @@ public:
 [[nodiscard]] std::unique_ptr<SecretChatKeystore> CreateOsKeystore(
 	const QString &basePath);
 
-[[nodiscard]] std::unique_ptr<SecretChatKeystore> CreateFallbackKeystore(
-	const QString &basePath);
-
 [[nodiscard]] QByteArray SecretChatKeystoreElement(const QString &basePath);
 
 void RemoveSecretChatKeystoreElement(const QString &basePath);
@@ -35,7 +34,7 @@ void RemoveSecretChatKeystoreElement(const QString &basePath);
 enum class SecretChatMasterMode {
 	Locked,
 	OsKeystore,
-	FileFallback,
+	Passcode,
 };
 
 class SecretChatMasterKey final {
@@ -45,29 +44,62 @@ public:
 		std::unique_ptr<SecretChatKeystore> keystore,
 		bool osKeystore);
 
-	[[nodiscard]] bool loadOrCreate();
+	[[nodiscard]] bool loadOrCreate(
+		const QByteArray &passcodeSecret = QByteArray());
 
 	[[nodiscard]] SecretChatMasterMode mode() const;
+
+	[[nodiscard]] bool addPasscodeWrapper(
+		const QByteArray &passcodeSecret);
+
+	[[nodiscard]] bool addOsKeystoreWrapper();
+
+	[[nodiscard]] bool hasOsKeystoreWrapper() const;
+
+	[[nodiscard]] static std::vector<qint32> WrapperTypes(
+		const QString &basePath);
+	[[nodiscard]] static bool FileRequiresPasscode(
+		const QString &basePath);
 
 	[[nodiscard]] QByteArray subkey(const QByteArray &identity) const;
 
 private:
+	struct Wrapper final {
+		qint32 type = 0;
+		QByteArray salt;
+		QByteArray iv;
+		QByteArray sealed;
+		QByteArray tag;
+	};
+
 	[[nodiscard]] QByteArray wrapKey(
+		qint32 type,
 		const QByteArray &secret,
 		const QByteArray &salt) const;
 	[[nodiscard]] QByteArray macKey(
+		qint32 type,
 		const QByteArray &secret,
 		const QByteArray &salt) const;
+	[[nodiscard]] QByteArray wrapperMacData(
+		const Wrapper &wrapper) const;
+	[[nodiscard]] Wrapper sealWrapper(
+		qint32 type,
+		const QByteArray &secret) const;
+	[[nodiscard]] bool opensWrapper(
+		const Wrapper &wrapper,
+		const QByteArray &secret) const;
 	[[nodiscard]] QByteArray elementId() const;
-	[[nodiscard]] bool writeWrapped(
-		const QByteArray &keystoreSecret,
-		bool osKeystore);
+	[[nodiscard]] bool writeWrappers(
+		const std::vector<Wrapper> &wrappers);
 
 	QString _basePath;
 	std::unique_ptr<SecretChatKeystore> _keystore;
 	bool _osKeystore = false;
 	SecretChatMasterMode _mode = SecretChatMasterMode::Locked;
 	QByteArray _key;
+	QByteArray _osSecret;
+	QByteArray _passcodeSecret;
+	std::vector<Wrapper> _wrappers;
 
 };
 

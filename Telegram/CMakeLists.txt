@@ -2519,6 +2519,8 @@ PRIVATE
     storage/storage_cloud_blob.h
     storage/storage_domain.cpp
     storage/storage_domain.h
+    storage/storage_domain_secret_chats.cpp
+    storage/storage_domain_secret_chats.h
     storage/storage_facade.cpp
     storage/storage_facade.h
     storage/storage_folder_archive.cpp

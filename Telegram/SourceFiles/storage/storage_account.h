@@ -269,10 +269,20 @@ public:
 	enum class SecretChatsProtection {
 		NotReady,
 		OsKeystore,
-		FileFallback,
+		Passcode,
 		Locked,
 	};
 	[[nodiscard]] SecretChatsProtection secretChatsProtection();
+
+	[[nodiscard]] bool secretChatsAddPasscodeWrapper(
+		const QByteArray &currentSecret,
+		const QByteArray &newSecret);
+	[[nodiscard]] bool secretChatsRefreshWrappers(
+		const QByteArray &passcodeSecret);
+	[[nodiscard]] bool secretChatsAddOsKeystoreWrapper(
+		const QByteArray &currentSecret);
+	[[nodiscard]] bool secretChatsRequiresPasscode() const;
+	void retrySecretChatMaster();
 
 	struct SecretChatKeysRead {
 		details::
