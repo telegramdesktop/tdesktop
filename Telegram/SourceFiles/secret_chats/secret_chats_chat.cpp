@@ -1803,23 +1803,30 @@ void Chat::materializeOlderRange(int from, int tillExclusive) {
 }
 
 void Chat::refreshWindowReplies() {
-	if (_windowLo < 0) {
-		return;
+	const auto total = int(_history.size());
+	const auto refreshRange = [&](int from, int till) {
+		for (auto i = std::max(from, 0); i <= till; ++i) {
+			const auto &record = _history[i];
+			if (!record.replyToRandomId) {
+				continue;
+			}
+			const auto item = session().data().message(
+				_peer->id,
+				MsgId(record.msgId));
+			if (!item || item->Get<HistoryMessageReply>()) {
+				continue;
+			}
+			if (const auto replyTo = recordReplyTo(record)) {
+				item->applyReplyTo(replyTo.messageId.msg);
+			}
+		}
+	};
+	if (_windowLo >= 0) {
+		refreshRange(_windowLo, std::min(_windowHi, total - 1));
 	}
-	for (auto i = _windowLo; i <= _windowHi; ++i) {
-		const auto &record = _history[i];
-		if (!record.replyToRandomId) {
-			continue;
-		}
-		const auto item = session().data().message(
-			_peer->id,
-			MsgId(record.msgId));
-		if (!item || item->Get<HistoryMessageReply>()) {
-			continue;
-		}
-		if (const auto replyTo = recordReplyTo(record)) {
-			item->applyReplyTo(replyTo.messageId.msg);
-		}
+	const auto suffix = materializedSuffixLo();
+	if (suffix < total) {
+		refreshRange(suffix, total - 1);
 	}
 }
 
