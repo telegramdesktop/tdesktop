@@ -378,17 +378,22 @@ inline std::optional<QByteArray> DpapiKeystore::loadOrCreate(
 				).arg(_path));
 			return std::nullopt;
 		}
-		const auto wrapped = file.readAll();
+		auto wrapped = file.readAll();
 		file.close();
-		const auto in = DATA_BLOB{
+		auto in = DATA_BLOB{
 			DWORD(wrapped.size()),
 			reinterpret_cast<BYTE*>(wrapped.data()),
+		};
+		auto entropyBytes = element;
+		auto entropy = DATA_BLOB{
+			DWORD(entropyBytes.size()),
+			reinterpret_cast<BYTE*>(entropyBytes.data()),
 		};
 		auto out = DATA_BLOB{};
 		if (!CryptUnprotectData(
 				&in,
 				nullptr,
-				nullptr,
+				&entropy,
 				nullptr,
 				nullptr,
 				CRYPTPROTECT_UI_FORBIDDEN,
@@ -405,16 +410,21 @@ inline std::optional<QByteArray> DpapiKeystore::loadOrCreate(
 	} else if (!allowCreate) {
 		return std::nullopt;
 	}
-	const auto fresh = RandomBytes(kKeySize);
-	const auto in = DATA_BLOB{
+	auto fresh = RandomBytes(kKeySize);
+	auto in = DATA_BLOB{
 		DWORD(fresh.size()),
 		reinterpret_cast<BYTE*>(fresh.data()),
+	};
+	auto entropyBytes = element;
+	auto entropy = DATA_BLOB{
+		DWORD(entropyBytes.size()),
+		reinterpret_cast<BYTE*>(entropyBytes.data()),
 	};
 	auto out = DATA_BLOB{};
 	if (!CryptProtectData(
 			&in,
 			L"tprivate scmk",
-			nullptr,
+			&entropy,
 			nullptr,
 			nullptr,
 			CRYPTPROTECT_UI_FORBIDDEN,
@@ -422,12 +432,16 @@ inline std::optional<QByteArray> DpapiKeystore::loadOrCreate(
 		LOG(("SecretChats Error: DPAPI protect failed."));
 		return std::nullopt;
 	}
-	const auto wrapped = QByteArray(
+	auto wrapped = QByteArray(
 		reinterpret_cast<const char*>(out.pbData),
 		int(out.cbData));
 	LocalFree(out.pbData);
-	if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)
-		|| file.write(wrapped) != wrapped.size()) {
+	const auto written = file.open(
+			QIODevice::WriteOnly | QIODevice::Truncate)
+		&& file.write(wrapped) == wrapped.size()
+		&& SyncOpenFileToDisk(file);
+	file.close();
+	if (!written) {
 		LOG(("SecretChats Error: could not write the DPAPI "
 			"secret."));
 		return std::nullopt;
