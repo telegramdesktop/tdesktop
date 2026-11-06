@@ -219,6 +219,25 @@ void Chat::materializeAround(MsgId around, int before, int after) {
 			rematerializeSuffix(tail);
 		}
 	};
+	if ((_windowLo >= 0)
+		&& _windowHi == total - 1
+		&& suffix == _windowLo
+		&& from < _windowLo
+		&& (_windowLo - from <= kSequentialExtension)
+		&& till < _windowHi) {
+		if (_windowHi - from + 1
+			<= kMaterializedWindowCap + kMaterializedSuffixCap) {
+			materializeOlderRange(from, _windowLo);
+			_windowLo = from;
+			return;
+		}
+		const auto newHi = from + kMaterializedWindowCap - 1;
+		materializeOlderRange(from, _windowLo);
+		destroyRange(newHi + 1, total - kMaterializedSuffixCap);
+		_windowLo = from;
+		_windowHi = newHi;
+		return;
+	}
 	if (till >= suffix) {
 		const auto overlap = (_windowLo >= 0)
 			&& (from <= _windowHi + 1)
