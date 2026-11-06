@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #endif // !Q_OS_WIN
 
 #ifdef Q_OS_WIN
+#include <io.h>
 #include <windows.h>
 #endif // Q_OS_WIN
 
@@ -30,7 +31,10 @@ bool SyncPathToDisk(const QString &path) {
 		return false;
 	}
 #ifdef Q_OS_WIN
-	return FlushFileBuffers(reinterpret_cast<HANDLE>(file.handle())) != 0;
+	const auto handle = HANDLE(_get_osfhandle(file.handle()));
+	return handle != INVALID_HANDLE_VALUE
+		&& FlushFileBuffers(
+		handle) != 0;
 #else // Q_OS_WIN
 	return ::fsync(file.handle()) == 0;
 #endif // Q_OS_WIN
@@ -41,7 +45,10 @@ bool SyncOpenFileToDisk(QFile &file) {
 		return false;
 	}
 #ifdef Q_OS_WIN
-	return FlushFileBuffers(reinterpret_cast<HANDLE>(file.handle())) != 0;
+	const auto handle = HANDLE(_get_osfhandle(file.handle()));
+	return handle != INVALID_HANDLE_VALUE
+		&& FlushFileBuffers(
+		handle) != 0;
 #else // Q_OS_WIN
 	return ::fsync(file.handle()) == 0;
 #endif // Q_OS_WIN

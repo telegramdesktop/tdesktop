@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QFileInfo>
 
 #ifdef Q_OS_WIN
+#include <io.h>
 #include <windows.h>
 #else // Q_OS_WIN
 #include <fcntl.h>
@@ -136,7 +137,10 @@ static_assert(sizeof(FrameHeader) == kHeaderSize);
 [[nodiscard]] bool SyncFile(QFile &file) {
 	file.flush();
 #ifdef Q_OS_WIN
-	return FlushFileBuffers(reinterpret_cast<HANDLE>(file.handle())) != 0;
+	const auto handle = HANDLE(_get_osfhandle(file.handle()));
+	return handle != INVALID_HANDLE_VALUE
+		&& FlushFileBuffers(
+		handle) != 0;
 #else // Q_OS_WIN
 	return ::fsync(file.handle()) == 0;
 #endif // Q_OS_WIN
