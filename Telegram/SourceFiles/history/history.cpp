@@ -1984,6 +1984,23 @@ void History::addCreatedOlderSlice(
 	addToSharedMedia(items);
 }
 
+void History::addCreatedOlderLocalSlice(
+		const std::vector<not_null<HistoryItem*>> &items) {
+	if (items.empty()) {
+		return;
+	}
+	for (const auto &item : items) {
+		Expects(item->history() == this);
+		Expects(item->isLocal());
+		Expects(!item->mainView());
+	}
+	startBuildingFrontBlock(int(items.size()));
+	for (const auto &item : items) {
+		addItemToBlock(item);
+	}
+	finishBuildingFrontBlock();
+}
+
 void History::addNewerSlice(const QVector<MTPMessage> &slice) {
 	bool wasLoadedAtBottom = loadedAtBottom();
 

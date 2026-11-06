@@ -717,25 +717,32 @@ void Chat::addTtlChangeMessage(
 	showTtlChangeMessage(msgId, out, ttl, date);
 }
 
+HistoryItem *Chat::createTtlChangeMessage(
+		int64 msgId,
+		bool out,
+		int32 ttl,
+		TimeId date) {
+	return history()->makeMessage(
+		{
+			.id = MsgId(msgId),
+			.flags = MessageFlag::Local | MessageFlag::HasFromId,
+			.from = out ? session().userPeerId() : user()->id,
+			.date = date,
+		},
+		PreparedServiceText{ { ttlChangeText(out, ttl) } }).get();
+}
+
 void Chat::showTtlChangeMessage(
 		int64 msgId,
 		bool out,
 		int32 ttl,
 		TimeId date) {
 	history()->addNewLocalMessage(
-		history()->makeMessage(
-			{
-				.id = MsgId(msgId),
-				.flags =
-					MessageFlag::Local
-						| MessageFlag::HasFromId,
-				.from =
-					out
-						? session().userPeerId()
-						: user()->id,
-				.date = date,
-			},
-			PreparedServiceText{ { ttlChangeText(out, ttl) } }));
+		createTtlChangeMessage(
+			msgId,
+			out,
+			ttl,
+			date));
 }
 
 QString Chat::ttlChangeText(bool out, int32 ttl) const {
@@ -773,21 +780,22 @@ void Chat::addScreenshotMessage(int64 msgId, TimeId date) {
 	showScreenshotMessage(msgId, date);
 }
 
+HistoryItem *Chat::createScreenshotMessage(int64 msgId, TimeId date) {
+	return history()->makeMessage(
+		{
+			.id = MsgId(msgId),
+			.flags = MessageFlag::Local | MessageFlag::HasFromId,
+			.from = user()->id,
+			.date = date,
+		},
+		PreparedServiceText{ { tr::lng_action_took_screenshot(
+		tr::now,
+		lt_from,
+		user()->name()) } }).get();
+}
+
 void Chat::showScreenshotMessage(int64 msgId, TimeId date) {
-	history()->addNewLocalMessage(
-		history()->makeMessage(
-			{
-				.id = MsgId(msgId),
-				.flags =
-					MessageFlag::Local
-						| MessageFlag::HasFromId,
-				.from = user()->id,
-				.date = date,
-			},
-			PreparedServiceText{ { tr::lng_action_took_screenshot(
-			tr::now,
-			lt_from,
-			user()->name()) } }));
+	history()->addNewLocalMessage(createScreenshotMessage(msgId, date));
 }
 
 void Chat::refreshServiceMessages() {
@@ -1710,25 +1718,23 @@ void Chat::indexRandomIds() {
 	}
 }
 
-void Chat::materializeRecord(const HistoryRecord &record) {
+HistoryItem *Chat::createMaterializedItem(const HistoryRecord &record) {
 	if (record.ttlChange) {
-		showTtlChangeMessage(
+		return createTtlChangeMessage(
 			record.msgId,
 			record.out,
 			record.ttl,
 			record.date);
-		return;
 	} else if (record.screenshot) {
-		showScreenshotMessage(record.msgId, record.date);
-		return;
+		return createScreenshotMessage(record.msgId, record.date);
 	}
-	const auto history = this->history();
 	const auto replyTo = recordReplyTo(record);
 	const auto item = record.mediaTl.isEmpty()
-		? history->addNewLocalMessage(
+		? history()->makeMessage(
 			{
 				.id = MsgId(record.msgId),
-				.flags = MessageFlag::HasFromId
+				.flags = MessageFlag::Local
+					| MessageFlag::HasFromId
 					| (replyTo
 						? MessageFlag::HasReplyInfo
 						: MessageFlag())
@@ -1750,10 +1756,28 @@ void Chat::materializeRecord(const HistoryRecord &record) {
 				RecordEntities(record, record.text),
 			},
 			MTP_messageMediaEmpty()).get()
-		: materializeMediaItem(record);
+		: createMaterializedMediaItem(record);
 	if (record.destroyAt > 0) {
 		item->applyTTL(record.destroyAt);
 	}
+	return item;
+}
+
+void Chat::materializeRecord(const HistoryRecord &record) {
+	history()->addNewLocalMessage(
+		not_null<HistoryItem*>(createMaterializedItem(record)));
+}
+
+void Chat::materializeOlderRange(int from, int tillExclusive) {
+	auto items = std::vector<not_null<HistoryItem*>>();
+	items.reserve(tillExclusive - from);
+	for (auto i = from; i < tillExclusive; ++i) {
+		Assert(!itemExistsAt(i));
+		items.push_back(
+			not_null<HistoryItem*>(
+				createMaterializedItem(_history[i])));
+	}
+	history()->addCreatedOlderLocalSlice(items);
 }
 
 void Chat::scheduleTtlCheck() {

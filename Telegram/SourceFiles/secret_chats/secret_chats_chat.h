@@ -309,9 +309,15 @@ private:
 		const QString &viaBotName,
 		uint64 groupedId,
 		uint64 replyToRandomId);
-	HistoryItem *materializeMediaItem(const HistoryRecord &record);
+	[[nodiscard]] HistoryItem *createMaterializedMediaItem(
+		const HistoryRecord &record);
 	void applyTTL(bool out, int32 ttl, TimeId date);
 	void addTtlChangeMessage(
+		int64 msgId,
+		bool out,
+		int32 ttl,
+		TimeId date);
+	[[nodiscard]] HistoryItem *createTtlChangeMessage(
 		int64 msgId,
 		bool out,
 		int32 ttl,
@@ -323,6 +329,9 @@ private:
 		TimeId date);
 	[[nodiscard]] QString ttlChangeText(bool out, int32 ttl) const;
 	void addScreenshotMessage(int64 msgId, TimeId date);
+	[[nodiscard]] HistoryItem *createScreenshotMessage(
+		int64 msgId,
+		TimeId date);
 	void showScreenshotMessage(int64 msgId, TimeId date);
 	void startDestroyCountdown(HistoryRecord &record, TimeId destroyAt);
 	[[nodiscard]] bool isCovered(const HistoryRecord &record) const;
@@ -331,7 +340,10 @@ private:
 	void loadHistoryRecords();
 	void indexRandomIds();
 	[[nodiscard]] const HistoryRecord *newestInboundRecord() const;
+	[[nodiscard]] HistoryItem *createMaterializedItem(
+		const HistoryRecord &record);
 	void materializeRecord(const HistoryRecord &record);
+	void materializeOlderRange(int from, int tillExclusive);
 	void materializeStartupItems();
 	[[nodiscard]] bool arrivalWindowed() const;
 	void materializeFullHistory();

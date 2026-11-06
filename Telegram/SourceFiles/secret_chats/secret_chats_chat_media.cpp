@@ -341,10 +341,10 @@ void Chat::addMediaMessage(
 		materializeArrived(int(_history.size()) - 1);
 		return;
 	}
-	materializeMediaItem(_history.back());
+	materializeRecord(_history.back());
 }
 
-HistoryItem *Chat::materializeMediaItem(const HistoryRecord &record) {
+HistoryItem *Chat::createMaterializedMediaItem(const HistoryRecord &record) {
 	const auto media = ParseMedia(record.mediaTl);
 	auto materialized = media
 		? MaterializeMedia(
@@ -365,7 +365,8 @@ HistoryItem *Chat::materializeMediaItem(const HistoryRecord &record) {
 	const auto replyTo = recordReplyTo(record);
 	auto fields = HistoryItemCommonFields{
 		.id = MsgId(record.msgId),
-		.flags = MessageFlag::HasFromId
+		.flags = MessageFlag::Local
+			| MessageFlag::HasFromId
 			| (replyTo
 				? MessageFlag::HasReplyInfo
 				: MessageFlag())
@@ -392,19 +393,19 @@ HistoryItem *Chat::materializeMediaItem(const HistoryRecord &record) {
 		RecordEntities(record, captionText),
 	};
 	return !materialized
-		? history->addNewLocalMessage(
+		? history->makeMessage(
 			std::move(fields),
 			tr::marked(),
-			MTP_messageMediaUnsupported())
+			MTP_messageMediaUnsupported()).get()
 		: materialized->photo
-		? history->addNewLocalMessage(
+		? history->makeMessage(
 			std::move(fields),
 			not_null<PhotoData*>(materialized->photo),
-			caption)
-		: history->addNewLocalMessage(
+			caption).get()
+		: history->makeMessage(
 			std::move(fields),
 			not_null<DocumentData*>(materialized->document),
-			caption);
+			caption).get();
 }
 
 } // namespace SecretChats

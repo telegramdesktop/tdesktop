@@ -188,6 +188,9 @@ public:
 		not_null<GameData*> game);
 	not_null<HistoryItem*> addNewLocalMessage(not_null<HistoryItem*> item);
 
+	void addCreatedOlderLocalSlice(
+		const std::vector<not_null<HistoryItem*>> &items);
+
 	not_null<HistoryItem*> addSponsoredMessage(
 		MsgId id,
 		Data::SponsoredFrom from,
