@@ -1813,7 +1813,18 @@ void Chat::refreshWindowReplies() {
 			const auto item = session().data().message(
 				_peer->id,
 				MsgId(record.msgId));
-			if (!item || item->Get<HistoryMessageReply>()) {
+			if (!item) {
+				continue;
+			}
+			if (const auto reply = item->Get<
+				HistoryMessageReply>()) {
+				if (!reply->resolvedMessage
+					&& reply->messageId()
+					&& session().data().message(
+						_peer->id,
+						reply->messageId())) {
+					reply->updateData(item, true);
+				}
 				continue;
 			}
 			if (const auto replyTo = recordReplyTo(record)) {

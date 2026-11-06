@@ -2001,6 +2001,39 @@ void History::addCreatedOlderLocalSlice(
 	finishBuildingFrontBlock();
 }
 
+void History::addCreatedLocalSliceBefore(
+		MsgId beforeId,
+		const std::vector<not_null<HistoryItem*>> &items) {
+	if (items.empty()) {
+		return;
+	}
+	for (const auto &item : items) {
+		Expects(item->history() == this);
+		Expects(item->isLocal());
+		Expects(!item->mainView());
+	}
+	auto blockIndex = -1;
+	auto itemIndex = -1;
+	for (auto i = 0, l = int(blocks.size()); i != l; ++i) {
+		const auto &messages = blocks[i]->messages;
+		for (auto j = 0, m = int(messages.size()); j != m; ++j) {
+			if (messages[j]->data()->id == beforeId) {
+				blockIndex = i;
+				itemIndex = j;
+				break;
+			}
+		}
+		if (blockIndex >= 0) {
+			break;
+		}
+	}
+	Expects(blockIndex >= 0);
+
+	for (auto i = 0, l = int(items.size()); i != l; ++i) {
+		addNewInTheMiddle(items[i], blockIndex, itemIndex + i);
+	}
+}
+
 void History::addNewerSlice(const QVector<MTPMessage> &slice) {
 	bool wasLoadedAtBottom = loadedAtBottom();
 

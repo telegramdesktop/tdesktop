@@ -281,20 +281,49 @@ void Chat::materializeAround(MsgId around, int before, int after) {
 		const auto newLo = std::max(
 			_windowLo,
 			till - kMaterializedWindowCap + 1);
-		if (suffix < total) {
+		if ((suffix < total) && itemExistsAt(suffix)) {
+			auto items = std::vector<not_null<HistoryItem*>>();
+			items.reserve(till - _windowHi);
+			for (auto i = _windowHi + 1; i <= till; ++i) {
+				Assert(!itemExistsAt(i));
+				const auto item = createMaterializedItem(
+					_history[i]);
+				items.push_back(not_null<HistoryItem*>(item));
+			}
+			history()->addCreatedLocalSliceBefore(
+				MsgId(_history[suffix].msgId),
+				items);
+			if (till + 1 >= suffix) {
+				const auto mergedLo = std::max(
+					_windowLo,
+					total
+						- kMaterializedWindowCap
+						- kMaterializedSuffixCap);
+				destroyRange(_windowLo, mergedLo);
+				_windowLo = mergedLo;
+				_windowHi = total - 1;
+			} else {
+				destroyRange(_windowLo, newLo);
+				_windowLo = newLo;
+				_windowHi = till;
+			}
+		} else if (suffix < total) {
 			destroyRange(suffix, total);
 			for (auto i = _windowHi + 1; i <= till; ++i) {
 				materializeRecord(_history[i]);
 			}
 			rematerializeSuffix(suffix);
+			destroyRange(_windowLo, newLo);
+			_windowLo = newLo;
+			_windowHi = till;
 		} else {
 			for (auto i = _windowHi + 1; i <= till; ++i) {
 				materializeRecord(_history[i]);
 			}
+			destroyRange(_windowLo, newLo);
+			_windowLo = newLo;
+			_windowHi = till;
 		}
-		destroyRange(_windowLo, newLo);
-		_windowLo = newLo;
-		_windowHi = till;
 		refreshWindowReplies();
 		return;
 	}
