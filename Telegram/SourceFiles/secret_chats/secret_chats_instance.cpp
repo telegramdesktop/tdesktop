@@ -36,6 +36,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/file_upload.h"
 #include "storage/localimageloader.h"
 #include "storage/storage_account.h"
+#include "storage/storage_domain.h"
 #include "ui/text/text_utilities.h"
 #include "ui/item_text_options.h"
 
@@ -66,19 +67,29 @@ Instance::Instance(not_null<Main::Session*> session)
 , _qts(session->local().secretChatsQts())
 , _qtsGapTimer([=] { checkQtsGap(); })
 , _receivedQueueTimer([=] { sendReceivedQueue(); }) {
+	_session->domainLocal().localPasscodeChanged(
+	) | rpl::on_next([=] {
+		[[maybe_unused]] const auto unlocked = retryLocked();
+	}, _lifetime);
 }
 
 Instance::~Instance() = default;
 
 void Instance::start() {
+	if (_started) {
+		return;
+	}
+	_started = true;
 	auto &local = _session->local();
 	if (local.secretChatsProtection()
 		== Storage::Account::SecretChatsProtection::Locked) {
+		_locked = true;
 		LOG(("SecretChats Error: master key locked, secret chats are "
 			"not "
 			"loaded this session."));
 		return;
 	}
+	_locked = false;
 	for (const auto id : local.secretChatsIds()) {
 		const auto rawId = rawIdFromSecretChatId(id);
 		const auto stateRead = local.readSecretChatState(id);
@@ -220,6 +231,31 @@ void Instance::start() {
 			rawId));
 		sendTombstonedDiscard(rawId, deleteHistory);
 	}
+}
+
+bool Instance::retryLocked() {
+	if (!_locked) {
+		return true;
+	}
+	_started = false;
+	_lockedUpdatesLogged = false;
+	start();
+	_lockStateChanges.fire({});
+	return !_locked;
+}
+
+bool Instance::takeQuarantinePrompt() {
+	if (_quarantinePrompted || !_locked) {
+		return false;
+	} else if (_session->local().secretChatsIds().empty()) {
+		return false;
+	}
+	_quarantinePrompted = true;
+	return true;
+}
+
+rpl::producer<> Instance::lockStateChanges() const {
+	return _lockStateChanges.events();
 }
 
 void Instance::startChat(

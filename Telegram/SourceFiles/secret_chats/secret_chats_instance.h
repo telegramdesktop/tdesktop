@@ -63,6 +63,9 @@ public:
 	}
 
 	void start();
+	[[nodiscard]] bool retryLocked();
+	[[nodiscard]] bool takeQuarantinePrompt();
+	[[nodiscard]] rpl::producer<> lockStateChanges() const;
 
 	void startChat(
 		not_null<UserData*> user,
@@ -207,7 +210,11 @@ private:
 
 	int32 _qts = -1;
 	int32 _ackedQts = -1;
+	bool _started = false;
+	bool _locked = false;
 	bool _lockedUpdatesLogged = false;
+	bool _quarantinePrompted = false;
+	rpl::event_stream<> _lockStateChanges;
 	int32 _testDropNext = 0;
 	base::flat_map<int32, MTPEncryptedMessage> _pendingMessages;
 	base::Timer _qtsGapTimer;

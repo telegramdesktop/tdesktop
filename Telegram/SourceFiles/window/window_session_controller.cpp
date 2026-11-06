@@ -106,6 +106,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/stories/media_stories_post.h"
 #include "media/view/media_view_open_common.h"
 #include "passport/passport_form_controller.h"
+#include "secret_chats/secret_chats_box.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "settings/cloud_password/settings_cloud_password_email_confirm.h"
 #include "settings/cloud_password/settings_cloud_password_input.h"
 #include "settings/cloud_password/settings_cloud_password_start.h"
@@ -2196,6 +2198,9 @@ void SessionController::showEditPeerBox(PeerData *peer) {
 void SessionController::init() {
 	if (session().supportMode()) {
 		session().supportHelper().registerWindow(this);
+	}
+	if (_isPrimary && session().secretChats().takeQuarantinePrompt()) {
+		crl::on_main(this, [=] { SecretChats::ShowLockedBox(this); });
 	}
 	session().data().drawToReplyRequests(
 	) | rpl::on_next([=](Data::DrawToReplyRequest request) {
