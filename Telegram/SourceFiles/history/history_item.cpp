@@ -4591,6 +4591,22 @@ void HistoryItem::setReplyFields(
 	}
 }
 
+void HistoryItem::applyReplyTo(MsgId replyTo) {
+	if (const auto reply = Get<HistoryMessageReply>()) {
+		setReplyFields(replyTo, MsgId(), false);
+		return;
+	}
+	_flags |= MessageFlag::HasReplyInfo;
+	AddComponents(HistoryMessageReply::Bit());
+	const auto reply = Get<HistoryMessageReply>();
+	reply->set(
+		ReplyFields{
+			.messageId = replyTo,
+		});
+	reply->updateData(this);
+	_history->owner().requestItemViewRefresh(this);
+}
+
 void HistoryItem::updateDate(TimeId newDate) {
 	if (canUpdateDate() && _date != newDate) {
 		_date = newDate;

@@ -194,6 +194,8 @@ void Chat::materializeAround(MsgId around, int before, int after) {
 	}
 	const auto suffix = materializedSuffixLo();
 	const auto destroyRange = [&](int from, int tillExclusive) {
+		const auto wasDematerializing = _dematerializing;
+		_dematerializing = true;
 		for (auto i = from; i < tillExclusive; ++i) {
 			if (const auto item = session().data().message(
 					_peer->id,
@@ -201,6 +203,7 @@ void Chat::materializeAround(MsgId around, int before, int after) {
 				item->destroy();
 			}
 		}
+		_dematerializing = wasDematerializing;
 	};
 	const auto buildFresh = [&](int lo, int hi) {
 		buildWindow(lo, hi);
@@ -229,6 +232,7 @@ void Chat::materializeAround(MsgId around, int before, int after) {
 			<= kMaterializedWindowCap + kMaterializedSuffixCap) {
 			materializeOlderRange(from, _windowLo);
 			_windowLo = from;
+			refreshWindowReplies();
 			return;
 		}
 		const auto newHi = from + kMaterializedWindowCap - 1;
@@ -236,6 +240,7 @@ void Chat::materializeAround(MsgId around, int before, int after) {
 		destroyRange(newHi + 1, total - kMaterializedSuffixCap);
 		_windowLo = from;
 		_windowHi = newHi;
+		refreshWindowReplies();
 		return;
 	}
 	if (till >= suffix) {
@@ -266,6 +271,7 @@ void Chat::materializeAround(MsgId around, int before, int after) {
 		destroyRange(newHi + 1, _windowHi + 1);
 		_windowLo = from;
 		_windowHi = newHi;
+		refreshWindowReplies();
 		return;
 	}
 	if (!downNeeded
@@ -275,12 +281,21 @@ void Chat::materializeAround(MsgId around, int before, int after) {
 		const auto newLo = std::max(
 			_windowLo,
 			till - kMaterializedWindowCap + 1);
-		for (auto i = _windowHi + 1; i <= till; ++i) {
-			materializeRecord(_history[i]);
+		if (suffix < total) {
+			destroyRange(suffix, total);
+			for (auto i = _windowHi + 1; i <= till; ++i) {
+				materializeRecord(_history[i]);
+			}
+			rematerializeSuffix(suffix);
+		} else {
+			for (auto i = _windowHi + 1; i <= till; ++i) {
+				materializeRecord(_history[i]);
+			}
 		}
 		destroyRange(_windowLo, newLo);
 		_windowLo = newLo;
 		_windowHi = till;
+		refreshWindowReplies();
 		return;
 	}
 	buildFresh(from, till);

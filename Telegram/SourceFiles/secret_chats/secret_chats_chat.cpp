@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_element.h"
 #include "history/history.h"
 #include "history/history_item.h"
+#include "history/history_item_components.h"
 #include "history/history_item_helpers.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
@@ -300,6 +301,25 @@ void Chat::restoreNotifySettings() {
 		MTPNotificationSound()));
 }
 
+void Chat::eraseRecordAt(int index) {
+	if (index < 0 || index >= int(_history.size())) {
+		return;
+	}
+	_history.erase(begin(_history) + index);
+	if (_windowLo < 0) {
+		return;
+	}
+	if (index < _windowLo) {
+		--_windowLo;
+		--_windowHi;
+	} else if (index <= _windowHi) {
+		--_windowHi;
+		if (_windowHi < _windowLo) {
+			_windowLo = _windowHi = -1;
+		}
+	}
+}
+
 void Chat::dropRecordOfRemovedItem(int64 msgId) {
 	if (_dematerializing) {
 		return;
@@ -308,10 +328,11 @@ void Chat::dropRecordOfRemovedItem(int64 msgId) {
 	if (i != end(_history)
 		&& i->destroyAt > 0
 		&& i->destroyAt <= base::unixtime::now()) {
+		const auto index = int(i - begin(_history));
 		_randomIdToMsgId.remove(i->randomId);
 		scrubRecordMedia(*i);
 		WipeRecord(*i);
-		_history.erase(i);
+		eraseRecordAt(index);
 		logRemove(msgId);
 		ensurePreviewMaterialized();
 	}
@@ -666,7 +687,7 @@ void Chat::deleteMessages(const std::vector<int64> &msgIds) {
 		randomIds.push_back(MTP_long(i->randomId));
 		scrubRecordMedia(*i);
 		WipeRecord(*i);
-		_history.erase(i);
+		eraseRecordAt(int(i - begin(_history)));
 		logRemove(msgId);
 	}
 	if (randomIds.isEmpty()) {
@@ -1703,6 +1724,7 @@ void Chat::loadHistoryRecords() {
 			WipeRecord(*i);
 		}
 		_history.erase(dropped, end(_history));
+		_windowLo = _windowHi = -1;
 	}
 	indexRandomIds();
 	applyHistoryCounts();
@@ -1780,6 +1802,27 @@ void Chat::materializeOlderRange(int from, int tillExclusive) {
 	history()->addCreatedOlderLocalSlice(items);
 }
 
+void Chat::refreshWindowReplies() {
+	if (_windowLo < 0) {
+		return;
+	}
+	for (auto i = _windowLo; i <= _windowHi; ++i) {
+		const auto &record = _history[i];
+		if (!record.replyToRandomId) {
+			continue;
+		}
+		const auto item = session().data().message(
+			_peer->id,
+			MsgId(record.msgId));
+		if (!item || item->Get<HistoryMessageReply>()) {
+			continue;
+		}
+		if (const auto replyTo = recordReplyTo(record)) {
+			item->applyReplyTo(replyTo.messageId.msg);
+		}
+	}
+}
+
 void Chat::scheduleTtlCheck() {
 	auto nearest = TimeId(0);
 	const auto now = base::unixtime::now();
@@ -1821,7 +1864,7 @@ void Chat::destroyExpiredRecords() {
 				_randomIdToMsgId.remove(i->randomId);
 				scrubRecordMedia(*i);
 				WipeRecord(*i);
-				_history.erase(i);
+				eraseRecordAt(int(i - begin(_history)));
 				logRemove(msgId);
 			}
 		}
@@ -2057,7 +2100,7 @@ void Chat::applyDeleteMessages(const QVector<MTPlong> &randomIds) {
 			_randomIdToMsgId.remove(i->randomId);
 			scrubRecordMedia(*i);
 			WipeRecord(*i);
-			_history.erase(i);
+			eraseRecordAt(int(i - begin(_history)));
 			logRemove(msgId);
 			removed = true;
 		}

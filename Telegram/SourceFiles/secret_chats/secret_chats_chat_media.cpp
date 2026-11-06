@@ -269,7 +269,7 @@ void Chat::dropSendingMedia(int64 msgId) {
 		_randomIdToMsgId.remove(i->randomId);
 		scrubRecordMedia(*i);
 		WipeRecord(*i);
-		_history.erase(i);
+		eraseRecordAt(int(i - begin(_history)));
 		logRemove(msgId);
 	}
 }

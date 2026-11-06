@@ -336,6 +336,7 @@ private:
 	void startDestroyCountdown(HistoryRecord &record, TimeId destroyAt);
 	[[nodiscard]] bool isCovered(const HistoryRecord &record) const;
 	void scrubRecordMedia(const HistoryRecord &record);
+	void eraseRecordAt(int index);
 	void dropRecordOfRemovedItem(int64 msgId);
 	void loadHistoryRecords();
 	void indexRandomIds();
@@ -344,6 +345,7 @@ private:
 		const HistoryRecord &record);
 	void materializeRecord(const HistoryRecord &record);
 	void materializeOlderRange(int from, int tillExclusive);
+	void refreshWindowReplies();
 	void materializeStartupItems();
 	[[nodiscard]] bool arrivalWindowed() const;
 	void materializeFullHistory();
