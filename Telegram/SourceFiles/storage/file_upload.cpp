@@ -115,11 +115,10 @@ struct Uploader::Request {
 	crl::time sent = 0;
 	QByteArray bytes;
 	int queued = 0;
-	ushort part = 0;
 	uchar dcIndex = 0;
 	bool docPart = false;
-	bool bigPart = false;
 	bool nonPremiumDelayed = false;
+	bool floodDelayed = false;
 };
 
 Uploader::Entry::Entry(
@@ -228,6 +227,14 @@ Uploader::Uploader(not_null<ApiWrap*> api)
 		const auto i = _requests.find(id);
 		if (i != end(_requests)) {
 			i->second.nonPremiumDelayed = true;
+		}
+	}, _lifetime);
+
+	_api->instance().floodDelayedRequests(
+	) | rpl::on_next([=](mtpRequestId id) {
+		const auto i = _requests.find(id);
+		if (i != end(_requests)) {
+			i->second.floodDelayed = true;
 		}
 	}, _lifetime);
 }
@@ -670,6 +677,7 @@ void Uploader::stopSessions() {
 			_api->instance().killSessionsByShift(MTP::kBaseUploadDcShift + i);
 		}
 		_sentPerDcIndex.clear();
+		_activeDcIndicesCount = 0;
 		_dcIndicesWithFastRequests.clear();
 	}
 }
@@ -706,20 +714,21 @@ QByteArray Uploader::readDocPart(not_null<Entry*> entry) {
 }
 
 bool Uploader::canAddDcIndex() const {
-	const auto count = int(_sentPerDcIndex.size());
+	const auto count = _activeDcIndicesCount;
 	return (count < kMaxSessionsCount)
+		&& (count == int(_sentPerDcIndex.size()))
 		&& (count == int(_dcIndicesWithFastRequests.size()));
 }
 
 std::optional<uchar> Uploader::chooseDcIndexForNextRequest(
 		const base::flat_set<uchar> &used) {
-	for (auto i = 0, count = int(_sentPerDcIndex.size()); i != count; ++i) {
+	for (auto i = 0; i != _activeDcIndicesCount; ++i) {
 		if (!_sentPerDcIndex[i] && !used.contains(i)) {
 			return i;
 		}
 	}
 	if (canAddDcIndex()) {
-		const auto result = int(_sentPerDcIndex.size());
+		const auto result = _activeDcIndicesCount++;
 		_sentPerDcIndex.push_back(0);
 		_dcIndicesWithFastRequests.clear();
 		_latestDcIndexAdded = crl::now();
@@ -728,7 +737,7 @@ std::optional<uchar> Uploader::chooseDcIndexForNextRequest(
 		return result;
 	}
 	auto result = std::optional<int>();
-	for (auto i = 0, count = int(_sentPerDcIndex.size()); i != count; ++i) {
+	for (auto i = 0; i != _activeDcIndicesCount; ++i) {
 		if (!used.contains(i)
 			&& (!result.has_value()
 				|| _sentPerDcIndex[i] < _sentPerDcIndex[*result])) {
@@ -739,13 +748,6 @@ std::optional<uchar> Uploader::chooseDcIndexForNextRequest(
 }
 
 Uploader::Entry *Uploader::chooseEntryForNextRequest() {
-	if (!_pendingFromRemovedDcIndices.empty()) {
-		const auto itemId = _pendingFromRemovedDcIndices.front().itemId;
-		const auto i = ranges::find(_queue, itemId, &Entry::itemId);
-		Assert(i != end(_queue));
-		return &*i;
-	}
-
 	for (auto i = begin(_queue); i != end(_queue); ++i) {
 		if (i->preparing) {
 			continue;
@@ -760,9 +762,7 @@ Uploader::Entry *Uploader::chooseEntryForNextRequest() {
 
 auto Uploader::sendPart(not_null<Entry*> entry, uchar dcIndex)
 -> SendResult {
-	return !_pendingFromRemovedDcIndices.empty()
-		? sendPendingPart(entry, dcIndex)
-		: (entry->partsSent < entry->parts->size())
+	return (entry->partsSent < entry->parts->size())
 		? sendSlicedPart(entry, dcIndex)
 		: sendDocPart(entry, dcIndex);
 }
@@ -786,35 +786,6 @@ void Uploader::sendPreparedRequest(Prepared &&prepared, Request &&request) {
 	_requests.emplace(requestId, std::move(request));
 }
 
-auto Uploader::sendPendingPart(not_null<Entry*> entry, uchar dcIndex)
--> SendResult {
-	Expects(!_pendingFromRemovedDcIndices.empty());
-	Expects(_pendingFromRemovedDcIndices.front().itemId == entry->itemId);
-
-	auto request = std::move(_pendingFromRemovedDcIndices.front());
-	_pendingFromRemovedDcIndices.erase(begin(_pendingFromRemovedDcIndices));
-
-	const auto part = request.part;
-	const auto bytes = request.bytes;
-	request.dcIndex = dcIndex;
-	if (request.bigPart) {
-		sendPreparedRequest(MTPupload_SaveBigFilePart(
-			MTP_long(entry->file->id),
-			MTP_int(part),
-			MTP_int(entry->docPartsCount),
-			MTP_bytes(bytes)
-		), std::move(request));
-	} else {
-		const auto id = request.docPart ? entry->file->id : entry->partsOfId;
-		sendPreparedRequest(MTPupload_SaveFilePart(
-			MTP_long(id),
-			MTP_int(part),
-			MTP_bytes(bytes)
-		), std::move(request));
-	}
-	return SendResult::Success;
-}
-
 auto Uploader::sendDocPart(not_null<Entry*> entry, uchar dcIndex)
 -> SendResult {
 	const auto itemId = entry->itemId;
@@ -834,14 +805,12 @@ auto Uploader::sendDocPart(not_null<Entry*> entry, uchar dcIndex)
 	const auto part = entry->docPartsSent++;
 	++entry->docPartsWaiting;
 
-	const auto send = [&](auto &&request, bool big) {
+	const auto send = [&](auto &&request) {
 		sendPreparedRequest(std::move(request), {
 			.itemId = itemId,
 			.bytes = partBytes,
-			.part = part,
 			.dcIndex = dcIndex,
 			.docPart = true,
-			.bigPart = big,
 		});
 	};
 	if (entry->docSize > kUseBigFilesFrom) {
@@ -850,13 +819,13 @@ auto Uploader::sendDocPart(not_null<Entry*> entry, uchar dcIndex)
 			MTP_int(part),
 			MTP_int(entry->docPartsCount),
 			MTP_bytes(partBytes)
-		), true);
+		));
 	} else {
 		send(MTPupload_SaveFilePart(
 			MTP_long(entry->file->id),
 			MTP_int(part),
 			MTP_bytes(partBytes)
-		), false);
+		));
 	}
 	return SendResult::Success;
 }
@@ -880,7 +849,6 @@ auto Uploader::sendSlicedPart(not_null<Entry*> entry, uchar dcIndex)
 	), {
 		.itemId = itemId,
 		.bytes = partBytes,
-		.part = index,
 		.dcIndex = dcIndex,
 	});
 	return SendResult::Success;
@@ -953,21 +921,17 @@ void Uploader::unpause() {
 }
 
 void Uploader::cancelRequests(FullMsgId itemId) {
-	for (auto i = begin(_requests); i != end(_requests);) {
-		if (i->second.itemId == itemId) {
-			const auto bytes = int(i->second.bytes.size());
-			_sentPerDcIndex[i->second.dcIndex] -= bytes;
-			_api->request(i->first).cancel();
-			i = _requests.erase(i);
-		} else {
-			++i;
+	auto cancelled = std::vector<mtpRequestId>();
+	for (const auto &[requestId, request] : _requests) {
+		if (request.itemId == itemId) {
+			cancelled.push_back(requestId);
 		}
 	}
-	_pendingFromRemovedDcIndices.erase(ranges::remove(
-		_pendingFromRemovedDcIndices,
-		itemId,
-		&Request::itemId
-	), end(_pendingFromRemovedDcIndices));
+	for (const auto requestId : cancelled) {
+		// cancel before finishRequest() may kill the session
+		_api->request(requestId).cancel();
+		finishRequest(requestId);
+	}
 }
 
 void Uploader::cancelAllRequests() {
@@ -995,8 +959,51 @@ Uploader::Request Uploader::finishRequest(mtpRequestId requestId) {
 	const auto taken = _requests.take(requestId);
 	Assert(taken.has_value());
 
-	_sentPerDcIndex[taken->dcIndex] -= int(taken->bytes.size());
+	const auto dcIndex = int(taken->dcIndex);
+	_sentPerDcIndex[dcIndex] -= int(taken->bytes.size());
+	if (dcIndex >= _activeDcIndicesCount && !_sentPerDcIndex[dcIndex]) {
+		retireDcIndex(dcIndex);
+	}
 	return *taken;
+}
+
+void Uploader::classifyRequest(const Request &request) {
+	if (request.floodDelayed) {
+		DEBUG_LOG(("Uploader: Flood-delayed request, no verdict."));
+		return;
+	} else if (request.dcIndex >= _activeDcIndicesCount) {
+		return;
+	}
+	const auto now = crl::now();
+	const auto duration = now - request.sent;
+	const auto fast = (duration < kFastRequestThreshold);
+	const auto slowish = !fast;
+	const auto slow = (duration >= kSlowRequestThreshold);
+
+	if (slowish) {
+		_dcIndicesWithFastRequests.clear();
+		if (slow) {
+			const auto elapsed = (now - _latestDcIndexRemoved);
+			const auto remove = (elapsed >= kWaitForNormalizeTimeout);
+			if (remove && _activeDcIndicesCount > 1) {
+				DEBUG_LOG(("Uploader: Slow request, removing dc index."));
+				removeDcIndex();
+				_latestDcIndexRemoved = now;
+			} else {
+				DEBUG_LOG(("Uploader: Slow request, clear fast records."));
+			}
+		} else {
+			DEBUG_LOG(("Uploader: Slow-ish request, clear fast records."));
+		}
+	} else if (request.sent > _latestDcIndexAdded
+		&& (request.queued + int(request.bytes.size())
+			>= kAcceptAsFastIfTotalAtLeast)) {
+		if (_dcIndicesWithFastRequests.emplace(request.dcIndex).second) {
+			DEBUG_LOG(("Uploader: Mark %1 of %2 as fast."
+				).arg(request.dcIndex
+				).arg(_activeDcIndicesCount));
+		}
+	}
 }
 
 void Uploader::partLoaded(const MTPBool &result, mtpRequestId requestId) {
@@ -1014,35 +1021,7 @@ void Uploader::partLoaded(const MTPBool &result, mtpRequestId requestId) {
 	Assert(i != end(_queue));
 	auto &entry = *i;
 
-	const auto now = crl::now();
-	const auto duration = now - request.sent;
-	const auto fast = (duration < kFastRequestThreshold);
-	const auto slowish = !fast;
-	const auto slow = (duration >= kSlowRequestThreshold);
-
-	if (slowish) {
-		_dcIndicesWithFastRequests.clear();
-		if (slow) {
-			const auto elapsed = (now - _latestDcIndexRemoved);
-			const auto remove = (elapsed >= kWaitForNormalizeTimeout);
-			if (remove && _sentPerDcIndex.size() > 1) {
-				DEBUG_LOG(("Uploader: Slow request, removing dc index."));
-				removeDcIndex();
-				_latestDcIndexRemoved = now;
-			} else {
-				DEBUG_LOG(("Uploader: Slow request, clear fast records."));
-			}
-		} else {
-			DEBUG_LOG(("Uploader: Slow-ish request, clear fast records."));
-		}
-	} else if (request.sent > _latestDcIndexAdded
-		&& (request.queued + bytes >= kAcceptAsFastIfTotalAtLeast)) {
-		if (_dcIndicesWithFastRequests.emplace(request.dcIndex).second) {
-			DEBUG_LOG(("Uploader: Mark %1 of %2 as fast."
-				).arg(request.dcIndex
-				).arg(_sentPerDcIndex.size()));
-		}
-	}
+	classifyRequest(request);
 
 	if (request.docPart) {
 		--entry.docPartsWaiting;
@@ -1094,25 +1073,27 @@ void Uploader::partLoaded(const MTPBool &result, mtpRequestId requestId) {
 }
 
 void Uploader::removeDcIndex() {
-	Expects(_sentPerDcIndex.size() > 1);
+	Expects(_activeDcIndicesCount > 1);
 
-	const auto dcIndex = int(_sentPerDcIndex.size()) - 1;
-	for (auto i = begin(_requests); i != end(_requests);) {
-		if (i->second.dcIndex == dcIndex) {
-			const auto bytes = int(i->second.bytes.size());
-			_sentPerDcIndex[dcIndex] -= bytes;
-			_api->request(i->first).cancel();
-			_pendingFromRemovedDcIndices.push_back(std::move(i->second));
-			i = _requests.erase(i);
-		} else {
-			++i;
-		}
-	}
-	Assert(_sentPerDcIndex.back() == 0);
-	_sentPerDcIndex.pop_back();
+	const auto dcIndex = --_activeDcIndicesCount;
 	_dcIndicesWithFastRequests.remove(dcIndex);
-	_api->instance().killSessionsByShift(MTP::kBaseUploadDcShift + dcIndex);
 	DEBUG_LOG(("Uploader: Removed dc index %1.").arg(dcIndex));
+	if (!_sentPerDcIndex[dcIndex]) {
+		retireDcIndex(dcIndex);
+	}
+}
+
+void Uploader::retireDcIndex(int dcIndex) {
+	Expects(dcIndex >= _activeDcIndicesCount);
+	Expects(dcIndex < int(_sentPerDcIndex.size()));
+	Expects(!_sentPerDcIndex[dcIndex]);
+
+	_api->instance().killSessionsByShift(MTP::kBaseUploadDcShift + dcIndex);
+	DEBUG_LOG(("Uploader: Retired dc index %1.").arg(dcIndex));
+	while (int(_sentPerDcIndex.size()) > _activeDcIndicesCount
+		&& !_sentPerDcIndex.back()) {
+		_sentPerDcIndex.pop_back();
+	}
 }
 
 void Uploader::maybeFinishFront() {

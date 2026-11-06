@@ -101,6 +101,7 @@ public:
 
 	[[nodiscard]] auto nonPremiumDelayedRequests() const
 	-> rpl::producer<mtpRequestId>;
+	[[nodiscard]] rpl::producer<mtpRequestId> floodDelayedRequests() const;
 	[[nodiscard]] rpl::producer<> frozenErrorReceived() const;
 
 	void restart();
@@ -301,6 +302,7 @@ private:
 	Fn<void(ShiftedDcId shiftedDcId)> _sessionResetHandler;
 
 	rpl::event_stream<mtpRequestId> _nonPremiumDelayedRequests;
+	rpl::event_stream<mtpRequestId> _floodDelayedRequests;
 	rpl::event_stream<> _frozenErrorReceived;
 
 	base::Timer _checkDelayedTimer;
@@ -572,6 +574,10 @@ rpl::producer<ShiftedDcId> Instance::Private::restartsByTimeout() const {
 auto Instance::Private::nonPremiumDelayedRequests() const
 -> rpl::producer<mtpRequestId> {
 	return _nonPremiumDelayedRequests.events();
+}
+
+rpl::producer<mtpRequestId> Instance::Private::floodDelayedRequests() const {
+	return _floodDelayedRequests.events();
 }
 
 rpl::producer<> Instance::Private::frozenErrorReceived() const {
@@ -1665,6 +1671,7 @@ bool Instance::Private::onErrorDefault(
 		}
 
 		auto secs = 1;
+		auto floodDelay = false;
 		auto nonPremiumDelay = false;
 		if (code < 0 || code >= 500) {
 			auto body = mtpTypeId(0);
@@ -1690,8 +1697,10 @@ bool Instance::Private::onErrorDefault(
 		} else if (m1.hasMatch()) {
 			secs = m1.captured(1).toInt();
 //			if (secs >= 60) return false;
+			floodDelay = true;
 		} else if (m2.hasMatch()) {
 			secs = m2.captured(1).toInt();
+			floodDelay = true;
 			nonPremiumDelay = true;
 		} else if (m3.hasMatch()) {
 			secs = m3.captured(1).toInt();
@@ -1709,6 +1718,9 @@ bool Instance::Private::onErrorDefault(
 
 		checkDelayedRequests();
 
+		if (floodDelay) {
+			_floodDelayedRequests.fire_copy(requestId);
+		}
 		if (nonPremiumDelay) {
 			_nonPremiumDelayedRequests.fire_copy(requestId);
 		}
@@ -2106,6 +2118,10 @@ rpl::producer<ShiftedDcId> Instance::restartsByTimeout() const {
 
 rpl::producer<mtpRequestId> Instance::nonPremiumDelayedRequests() const {
 	return _private->nonPremiumDelayedRequests();
+}
+
+rpl::producer<mtpRequestId> Instance::floodDelayedRequests() const {
+	return _private->floodDelayedRequests();
 }
 
 rpl::producer<> Instance::frozenErrorReceived() const {
