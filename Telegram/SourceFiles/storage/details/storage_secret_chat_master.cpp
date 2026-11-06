@@ -106,6 +106,8 @@ public:
 	std::optional<QByteArray> loadOrCreate(
 			const QByteArray &element,
 			bool allowCreate) override;
+
+	void remove(const QByteArray &element) override;
 };
 
 inline std::optional<QByteArray> KeychainKeystore::loadOrCreate(
@@ -154,6 +156,33 @@ inline std::optional<QByteArray> KeychainKeystore::loadOrCreate(
 	return fresh;
 }
 
+inline void KeychainKeystore::remove(const QByteArray &element) {
+	const auto service = QByteArray("tprivate scmk");
+	SecKeychainItemRef item = nullptr;
+	const auto find = SecKeychainFindGenericPassword(
+		nullptr,
+		UInt32(service.size()),
+		service.constData(),
+		UInt32(element.size()),
+		element.constData(),
+		nullptr,
+		nullptr,
+		&item);
+	if (find == errSecSuccess) {
+		const auto status = SecKeychainItemDelete(item);
+		if (status != errSecSuccess) {
+			LOG(
+				("SecretChats Error: keychain delete "
+					"failed (%1)."
+				).arg(int(status)));
+		}
+		CFRelease(item);
+	} else if (find != errSecItemNotFound) {
+		LOG(("SecretChats Error: keychain delete failed (%1)."
+			).arg(int(find)));
+	}
+}
+
 #endif // Q_OS_MAC
 
 #ifdef Q_OS_WIN
@@ -165,6 +194,8 @@ public:
 	std::optional<QByteArray> loadOrCreate(
 			const QByteArray &element,
 			bool allowCreate) override;
+
+	void remove(const QByteArray &element) override;
 
 private:
 	QString _path;
@@ -240,6 +271,15 @@ inline std::optional<QByteArray> DpapiKeystore::loadOrCreate(
 		return std::nullopt;
 	}
 	return fresh;
+}
+
+inline void DpapiKeystore::remove(const QByteArray &element) {
+	(void)element;
+	if (QFile::exists(_path) && !QFile::remove(_path)) {
+		LOG(
+			("SecretChats Error: could not remove the "
+				"DPAPI secret."));
+	}
 }
 
 #endif // Q_OS_WIN
@@ -488,6 +528,8 @@ public:
 	std::optional<QByteArray> loadOrCreate(
 			const QByteArray &element,
 			bool allowCreate) override;
+
+	void remove(const QByteArray &element) override;
 };
 
 inline std::optional<QByteArray> SecretServiceKeystore::loadOrCreate(
@@ -586,6 +628,51 @@ inline std::optional<QByteArray> SecretServiceKeystore::loadOrCreate(
 	return fresh;
 }
 
+inline void SecretServiceKeystore::remove(const QByteArray &element) {
+	RegisterSecretServiceTypes();
+	if (!QDBusConnection::sessionBus().isConnected()) {
+		return;
+	}
+	const auto found = SearchSecretServiceItems(
+		SecretServiceAttributes(element));
+	if (!found) {
+		return;
+	}
+	auto items = found->unlocked;
+	if (!found->locked.isEmpty()) {
+		const auto unlocked = UnlockSecretServiceItems(
+			found->locked);
+		if (!unlocked) {
+			LOG(
+				("SecretChats Warning: Secret "
+					"Service cannot unlock "
+				"the element for removal, it stays "
+				"in the keyring."));
+		} else {
+			items += *unlocked;
+		}
+	}
+	for (const auto &item : items) {
+		const auto reply = SecretServiceCall(
+			item.path(),
+			QString::fromLatin1(kItemInterface),
+			u"Delete"_q);
+		if (reply.type() != QDBusMessage::ReplyMessage
+			|| reply.arguments().empty()) {
+			continue;
+		}
+		const auto prompt = qdbus_cast<QDBusObjectPath>(
+			reply.arguments()[0]).path();
+		if (prompt != u"/"_q) {
+			LOG(
+				("SecretChats Warning: Secret "
+					"Service removal of the "
+				"element needs a prompt, it stays in "
+				"the keyring."));
+		}
+	}
+}
+
 #endif // Q_OS_LINUX && QT_DBUS_LIB
 
 class FallbackKeystore final : public SecretChatKeystore {
@@ -595,6 +682,8 @@ public:
 	std::optional<QByteArray> loadOrCreate(
 			const QByteArray &element,
 			bool allowCreate) override;
+
+	void remove(const QByteArray &) override;
 
 private:
 	QByteArray _prefix;
@@ -608,6 +697,10 @@ inline std::optional<QByteArray> FallbackKeystore::loadOrCreate(
 		const QByteArray &element,
 		bool allowCreate) {
 	return Sha256(_prefix + element);
+}
+
+inline void FallbackKeystore::remove(const QByteArray &) {
+	// The fallback secret is derived, nothing is stored to remove.
 }
 
 std::unique_ptr<SecretChatKeystore> CreateOsKeystore(
@@ -628,6 +721,17 @@ std::unique_ptr<SecretChatKeystore> CreateFallbackKeystore(
 	return std::make_unique<FallbackKeystore>(basePath);
 }
 
+QByteArray SecretChatKeystoreElement(const QString &basePath) {
+	return "scmk-" + Sha256(basePath.toUtf8()).left(8).toHex();
+}
+
+void RemoveSecretChatKeystoreElement(const QString &basePath) {
+	const auto keystore = CreateOsKeystore(basePath);
+	if (keystore) {
+		keystore->remove(SecretChatKeystoreElement(basePath));
+	}
+}
+
 SecretChatMasterKey::SecretChatMasterKey(
 	const QString &basePath,
 	std::unique_ptr<SecretChatKeystore> keystore,
@@ -645,7 +749,7 @@ SecretChatMasterKey::SecretChatMasterKey(
 }
 
 QByteArray SecretChatMasterKey::elementId() const {
-	return "scmk-" + Sha256(_basePath.toUtf8()).left(8).toHex();
+	return SecretChatKeystoreElement(_basePath);
 }
 
 QByteArray SecretChatMasterKey::wrapKey(

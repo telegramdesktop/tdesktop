@@ -18,6 +18,8 @@ public:
 	[[nodiscard]] virtual std::optional<QByteArray> loadOrCreate(
 		const QByteArray &element,
 		bool allowCreate = false) = 0;
+
+	virtual void remove(const QByteArray &element) = 0;
 };
 
 [[nodiscard]] std::unique_ptr<SecretChatKeystore> CreateOsKeystore(
@@ -25,6 +27,10 @@ public:
 
 [[nodiscard]] std::unique_ptr<SecretChatKeystore> CreateFallbackKeystore(
 	const QString &basePath);
+
+[[nodiscard]] QByteArray SecretChatKeystoreElement(const QString &basePath);
+
+void RemoveSecretChatKeystoreElement(const QString &basePath);
 
 enum class SecretChatMasterMode {
 	Locked,

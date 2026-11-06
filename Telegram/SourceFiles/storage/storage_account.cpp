@@ -919,6 +919,7 @@ void Account::reset() {
 
 	_voiceDrafts = nullptr;
 	ScheduleRemoveFolder(VoiceDrafts::Path(_basePath));
+	RemoveSecretChatKeystoreElement(_basePath);
 
 	_secretChatLogs.clear();
 	_secretChatOutboxLogs.clear();
