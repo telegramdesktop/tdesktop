@@ -230,8 +230,10 @@ void Chat::applySentFile(
 		op->msgId,
 		&HistoryRecord::msgId);
 	if (i != end(_history)) {
+		ensurePayloadAt(int(i - begin(_history)));
 		i->file = envelope;
-		logUpdate(*i);
+		i->fileValid = envelope.valid();
+		logUpdatePayload(*i);
 		if (const auto media = ParseMedia(i->mediaTl)) {
 			RegisterFileSecret(
 				&session(),
@@ -266,6 +268,7 @@ void Chat::dropSendingMedia(int64 msgId) {
 	}
 	const auto i = ranges::find(_history, msgId, &HistoryRecord::msgId);
 	if (i != end(_history)) {
+		ensurePayloadAt(int(i - begin(_history)));
 		_randomIdToMsgId.remove(i->randomId);
 		scrubRecordMedia(*i);
 		WipeRecord(*i);

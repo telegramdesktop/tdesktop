@@ -13,7 +13,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_drafts.h"
 #include "storage/cache/storage_cache_database.h"
 #include "storage/details/storage_secret_chat_file.h"
+#include "storage/details/storage_secret_chat_log.h"
 #include "storage/details/storage_secret_chat_master.h"
+#include "storage/storage_account_secret_chat_file_history.h"
 #include "webview/webview_common.h"
 
 class History;
@@ -313,14 +315,36 @@ public:
 		SecretChatId id);
 	[[nodiscard]] bool writeSecretChatMediaCacheKey(SecretChatId id);
 
-	void writeSecretChatHistoryBatch(
-		SecretChatId id,
-		const std::vector<Storage::details::SecretChatLogOp> &ops);
-	void writeSecretChatHistory(
-		SecretChatId id,
-		const details::SecretChatLogOp &op);
-	[[nodiscard]] std::vector<QByteArray> readSecretChatHistory(
+	[[nodiscard]] std::vector<QByteArray> readSecretChatHeads(
 		SecretChatId id);
+	void replaceSecretChatHeads(
+		SecretChatId id,
+		const std::vector<QByteArray> &heads);
+	void writeSecretChatHead(
+		SecretChatId id,
+		int64 msgId,
+		const QByteArray &head);
+	[[nodiscard]] auto writeSecretChatHistoryPayload(
+		SecretChatId id,
+		int64 msgId,
+		const QByteArray &payload,
+		bool update)
+		-> std::optional<details::SecretChatLogLocation>;
+	[[nodiscard]] std::vector<QByteArray> readSecretChatHistoryPayloads(
+		SecretChatId id,
+		const std::vector<
+			std::pair<
+				int64,
+				details::SecretChatLogLocation>> &requests);
+	using SecretChatHistoryEntry = Storage::SecretChatHistoryEntry;
+	[[nodiscard]] auto readSecretChatHistoryEntries(SecretChatId id)
+		-> std::vector<SecretChatHistoryEntry>;
+	void removeSecretChatHistoryRecord(SecretChatId id, int64 msgId);
+	void clearSecretChatHistory(SecretChatId id);
+	[[nodiscard]] auto compactSecretChatHistory(
+		SecretChatId id)
+		-> std::vector<details::SecretChatLogEntry>;
+
 	void writeSecretChatOutbox(
 		SecretChatId id,
 		const details::SecretChatLogOp &op);
@@ -487,6 +511,15 @@ private:
 	[[nodiscard]] details::SecretChatLog *secretChatOutboxLog(
 		SecretChatId id,
 		SecretChatKeys &keys);
+	[[nodiscard]] details::SecretChatLog *secretChatHeadsLog(
+		SecretChatId id,
+		SecretChatKeys &keys);
+	[[nodiscard]] details::SecretChatLog *secretChatRecordKeysLog(
+		SecretChatId id,
+		SecretChatKeys &keys);
+	[[nodiscard]] base::flat_map<int64, QByteArray> &secretChatRecordKeys(
+		SecretChatId id,
+		SecretChatKeys &keys);
 
 	base::flat_map<SecretChatId, SecretChatKeys> _secretChatsMap;
 	base::flat_map<SecretChatId, QByteArray> _secretChatKeysWritten;
@@ -502,6 +535,16 @@ private:
 		SecretChatId,
 		std::unique_ptr<
 			details::SecretChatLog>> _secretChatOutboxLogs;
+	base::flat_map<
+		SecretChatId,
+		std::unique_ptr<details::SecretChatLog>> _secretChatHeadsLogs;
+	base::flat_map<
+		SecretChatId,
+		std::unique_ptr<
+			details::SecretChatLog>> _secretChatRecordKeysLogs;
+	base::flat_map<SecretChatId, base::flat_map<int64, QByteArray>>
+		_secretChatRecordKeys;
+	base::flat_set<SecretChatId> _secretChatRecordKeysLoaded;
 	base::flat_map<int32, bool> _secretChatsTombstones;
 	QByteArray _secretChatsDhVerified;
 

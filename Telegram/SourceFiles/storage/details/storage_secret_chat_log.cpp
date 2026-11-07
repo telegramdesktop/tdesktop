@@ -40,6 +40,14 @@ constexpr auto kAnchorBodySize = int64(8) + kMacSize; // seq + mac
 constexpr auto kJournalEntrySize = kAnchorBodySize + kMacSize; // + tag
 constexpr auto kJournalMaxEntries = 256;
 
+constexpr auto kCatalogStep = int64(64);
+constexpr auto kCatalogBodySize = int64(8)
+	+ int64(8)
+	+ kMacSize
+	+ int64(8)
+	+ int64(8);
+constexpr auto kCatalogEntrySize = kCatalogBodySize + kMacSize;
+
 struct FrameHeader {
 	qint32 op = 0;
 	qint32 size = 0;
@@ -61,6 +69,14 @@ static_assert(sizeof(FrameHeader) == kHeaderSize);
 
 [[nodiscard]] QString JournalPath(const QString &path) {
 	return path + 'j';
+}
+
+[[nodiscard]] QString CatalogPath(const QString &path) {
+	return path + 'i';
+}
+
+[[nodiscard]] QString CatalogTempPath(const QString &path) {
+	return path + u"it"_q;
 }
 
 [[nodiscard]] QString CorruptPath(const QString &path) {
@@ -150,8 +166,8 @@ static_assert(sizeof(FrameHeader) == kHeaderSize);
 
 int64 SecretChatLog::ReplayResult::liveCount() const {
 	auto result = int64();
-	for (const auto &[key, payload] : live) {
-		if (!payload.isEmpty()) {
+	for (const auto &entry : live) {
+		if (!entry.payload.isEmpty()) {
 			++result;
 		}
 	}
@@ -170,6 +186,9 @@ SecretChatLog::SecretChatLog(
 , _anchorKey(DeriveKey(
 	_key,
 	"tprivate secret chat log anchor v2 " + role))
+, _catalogKey(DeriveKey(
+	_key,
+	"tprivate secret chat log catalog v2 " + role))
 , _journalTag(kMacSize, char(0)) {
 }
 
@@ -184,9 +203,9 @@ std::vector<QByteArray> SecretChatLog::readAll() {
 	}
 	auto result = std::vector<QByteArray>();
 	result.reserve(replayed->live.size());
-	for (const auto &[key, payload] : replayed->live) {
-		if (!payload.isEmpty()) {
-			result.push_back(payload);
+	for (const auto &entry : replayed->live) {
+		if (!entry.payload.isEmpty()) {
+			result.push_back(entry.payload);
 		}
 	}
 	if (compactRequired()) {
@@ -195,24 +214,100 @@ std::vector<QByteArray> SecretChatLog::readAll() {
 	return result;
 }
 
-void SecretChatLog::write(const std::vector<SecretChatLogOp> &ops) {
-	if (!ensureOpened()) {
-		return;
+std::vector<SecretChatLogEntry> SecretChatLog::readAllEntries() {
+	auto replayed = openAndReplay();
+	if (!replayed) {
+		return {};
+	}
+	auto result = std::vector<SecretChatLogEntry>();
+	result.reserve(replayed->live.size());
+	for (auto &entry : replayed->live) {
+		if (!entry.payload.isEmpty()) {
+			result.push_back(std::move(entry));
+		}
+	}
+	if (_autoCompact && compactRequired()) {
+		result.clear();
+		compact(std::move(*replayed), &result);
+	}
+	return result;
+}
+
+std::optional<QByteArray> SecretChatLog::readAt(
+		const SecretChatLogLocation &location,
+		qint64 expectedKey) {
+	if (_detached || !location.valid()) {
+		return std::nullopt;
+	}
+	if (!_opened && !ensureOpenedForWrite()) {
+		return std::nullopt;
+	}
+	auto payload = QByteArray();
+	auto after = SecretChatLogLocation();
+	auto op = qint32();
+	auto key = qint64();
+	if (!readFrame(
+		location.offset,
+		location,
+		&payload,
+		&after,
+		&op,
+		&key)) {
+		return std::nullopt;
+	}
+	using Type = SecretChatLogOp::Type;
+	if ((op != qint32(Type::Append))
+		&& (op != qint32(Type::Update))) {
+		return std::nullopt;
+	}
+	if (expectedKey && (key != expectedKey)) {
+		return std::nullopt;
+	}
+	return payload;
+}
+
+std::vector<SecretChatLogLocation> SecretChatLog::write(
+		const std::vector<SecretChatLogOp> &ops) {
+	auto locations = std::vector<SecretChatLogLocation>(ops.size());
+	if (!ensureOpenedForWrite()) {
+		return locations;
 	}
 	if (_tornTail) {
 		LOG(("SecretChats Error: could not rebuild torn tail of "
 			"'%1', "
 			"dropping the batch.").arg(_path));
-		return;
+		return locations;
 	}
 	auto cleared = false;
-	for (const auto &op : ops) {
+	for (auto i = 0; i != int(ops.size()); ++i) {
+		const auto &op = ops[i];
+		const auto before = SecretChatLogLocation{
+			.offset = _file.offset(),
+			.seq = _chain.seq + 1,
+			.mac = _chain.prev,
+		};
+		if ((_frameCount > 0)
+			&& (_frameCount % kCatalogStep == 0)) {
+			appendCatalogEntry({
+				.offset = before.offset,
+				.seq = before.seq,
+				.mac = before.mac,
+				.frames = _frameCount,
+				.live = _liveCount,
+			});
+		}
 		if (!WriteFrame(_file, op, _chain)) {
 			LOG(
 				("SecretChats Error: could not append to "
 					"history log '%1'."
 				).arg(_path));
 			break;
+		}
+		const auto emptyOp
+			= (op.type == SecretChatLogOp::Type::Remove)
+			|| (op.type == SecretChatLogOp::Type::Clear);
+		if (!emptyOp) {
+			locations[i] = before;
 		}
 		applyToCounters(op);
 		if (op.type == SecretChatLogOp::Type::Clear) {
@@ -227,13 +322,46 @@ void SecretChatLog::write(const std::vector<SecretChatLogOp> &ops) {
 	if (_chain.seq > _journalSeq) {
 		appendJournalEntry();
 	}
-	if (cleared || compactRequired()) {
+	if (cleared || (_autoCompact && compactRequired())) {
 		compactFromDisk();
 	}
+	return locations;
+}
+
+void SecretChatLog::setAutoCompact(bool enabled) {
+	_autoCompact = enabled;
+}
+
+std::vector<SecretChatLogEntry> SecretChatLog::compactNow(bool force) {
+	auto written = std::vector<SecretChatLogEntry>();
+	if (!ensureOpenedForWrite()) {
+		return written;
+	}
+	const auto changed = _locationsChanged;
+	if (!force && !changed && !compactRequired()) {
+		return written;
+	}
+	auto replayed = openAndReplay();
+	if (!replayed) {
+		return written;
+	}
+	if (replayed->frames != replayed->liveCount()) {
+		compact(std::move(*replayed), &written);
+	} else {
+		written.reserve(replayed->live.size());
+		for (auto &entry : replayed->live) {
+			if (!entry.payload.isEmpty()) {
+				written.push_back(std::move(entry));
+			}
+		}
+	}
+	_locationsChanged = false;
+	return written;
 }
 
 void SecretChatLog::close() {
 	_file.close();
+	_catalogFile.close();
 	_opened = false;
 }
 
@@ -245,10 +373,56 @@ bool SecretChatLog::ensureOpened() {
 	if (!replayed) {
 		return false;
 	}
-	if (compactRequired()) {
+	if (_autoCompact && compactRequired()) {
 		compact(std::move(*replayed));
 	}
 	return _opened;
+}
+
+bool SecretChatLog::ensureOpenedForWrite() {
+	if (_opened) {
+		return true;
+	}
+	if (_detached) {
+		return false;
+	}
+	readFloor();
+	readJournal();
+	if (_hadFloor
+		&& _hadJournal
+		&& (_floor.seq == _journalSeq)
+		&& (_floor.mac != _journalMac)) {
+		return ensureOpened();
+	} else if (_hadJournal
+		&& (!_hadFloor || (_journalSeq > _floor.seq))) {
+		_floor = { .seq = _journalSeq, .mac = _journalMac };
+		_hadFloor = true;
+	}
+	if (!_file.isOpen() && !openFile()) {
+		_detached = true;
+		return false;
+	}
+	if (_file.size() == 0) {
+		return ensureOpened();
+	}
+	if (!recoverTailFromCatalog()) {
+		return ensureOpened();
+	}
+	if (!checkFloor()) {
+		return ensureOpened();
+	}
+	_opened = true;
+	if (_freshGeneration
+		|| !_hadFloor
+		|| (_chain.seq > _floor.seq)) {
+		if (!storeAnchor()) {
+			LOG(
+				("SecretChats Error: could not store the "
+					"anchor of '%1'."
+				).arg(_path));
+		}
+	}
+	return true;
 }
 
 auto SecretChatLog::openAndReplay() -> std::optional<ReplayResult> {
@@ -297,25 +471,33 @@ auto SecretChatLog::openAndReplay() -> std::optional<ReplayResult> {
 	}
 	if (_hadFloor
 		&& !_freshGeneration
-		&& ((_chain.seq < _floor.seq)
-			|| ((_chain.seq == _floor.seq)
-				&& (_chain.prev != _floor.mac)))) {
-		LOG(
-			("SecretChats Error: history log '%1' truncated "
-				"behind the "
-			"anchor (floor %2, file %3), quarantining."
-			).arg(
-				_path
-			).arg(
-				_floor.seq
-			).arg(_chain.seq));
-		if (!quarantineCurrent()) {
-			_file.close();
-			_opened = false;
-			_detached = true;
-			return std::nullopt;
+		&& !checkFloor()) {
+		if (_tornTail && (_chain.seq + 1 == _floor.seq)) {
+			LOG(
+				("SecretChats Warning: history log '%1' has "
+					"a torn floor "
+				"frame %2, healing the prefix.").arg(
+					_path
+				).arg(_floor.seq));
+			_floor = { .seq = _chain.seq, .mac = _chain.prev };
+		} else {
+			LOG(
+				("SecretChats Error: history log '%1' "
+					"truncated behind the "
+				"anchor (floor %2, file %3), quarantining."
+				).arg(
+					_path
+				).arg(
+					_floor.seq
+				).arg(_chain.seq));
+			if (!quarantineCurrent()) {
+				_file.close();
+				_opened = false;
+				_detached = true;
+				return std::nullopt;
+			}
+			replayed = ReplayResult{ .frames = _chain.seq };
 		}
-		replayed = ReplayResult{ .frames = _chain.seq };
 	}
 	if (!_hadFloor
 		&& !_freshGeneration
@@ -349,6 +531,22 @@ auto SecretChatLog::openAndReplay() -> std::optional<ReplayResult> {
 		_compacting = false;
 	}
 	return replayed;
+}
+
+bool SecretChatLog::checkFloor() const {
+	if (_freshGeneration) {
+		return true;
+	}
+	if (_hadFloor
+		&& ((_chain.seq < _floor.seq)
+			|| ((_chain.seq == _floor.seq)
+				&& !EqualBytes(_chain.prev, _floor.mac)))) {
+		return false;
+	}
+	if (!_hadFloor && (_chain.seq > 1)) {
+		return false;
+	}
+	return true;
 }
 
 bool SecretChatLog::openFile() {
@@ -387,6 +585,7 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 	auto result = ReplayResult();
 	if (_file.size() == 0) {
 		resetAnchor();
+		resetCatalog();
 		auto chain = SecretChatLogChain{};
 		if (!writeFormatFrame(_file, chain)) {
 			return std::nullopt;
@@ -533,6 +732,11 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 			failTamper();
 			break;
 		}
+		const auto before = SecretChatLogLocation{
+			.offset = frameStart,
+			.seq = header.seq,
+			.mac = chain->prev,
+		};
 		chain->prev = storedMac;
 		chain->seq = header.seq;
 		++result.frames;
@@ -543,19 +747,23 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 		case Type::Update: {
 			const auto i = index.find(header.key);
 			if (i != end(index)) {
-				result.live[i->second].second = std::move(
+				result.live[i->second].payload = std::move(
 					payload);
+				result.live[i->second].location = before;
 			} else {
 				index.emplace(header.key, result.live.size());
-				result.live.push_back(
-					{ header.key, std::move(
-					payload) });
+				result.live.push_back({
+					.key = header.key,
+					.payload = std::move(payload),
+					.location = before,
+				});
 			}
 		} break;
 		case Type::Remove: {
 			const auto i = index.find(header.key);
 			if (i != end(index)) {
-				result.live[i->second].second = QByteArray();
+				result.live[i->second].payload = QByteArray();
+				result.live[i->second].location = {};
 				index.erase(i);
 			}
 		} break;
@@ -580,11 +788,183 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 	return result;
 }
 
+bool SecretChatLog::readFrame(
+		int64 offset,
+		const SecretChatLogLocation &location,
+		QByteArray *payload,
+		SecretChatLogLocation *next,
+		qint32 *op,
+		qint64 *key) {
+	if (!_file.seek(offset)) {
+		return false;
+	}
+	auto header = FrameHeader();
+	const auto headerBytes = bytes::object_as_span(&header);
+	if (_file.read(headerBytes) != headerBytes.size()) {
+		return false;
+	}
+	using Type = SecretChatLogOp::Type;
+	const auto type = static_cast<Type>(header.op);
+	const auto known = (header.op >= qint32(Type::Append))
+		&& (header.op <= qint32(Type::Clear));
+	const auto emptyOp = (type == Type::Remove) || (type == Type::Clear);
+	const auto sane = known
+		&& (header.size >= 0)
+		&& (header.size <= kMaxPayloadSize)
+		&& (header.seq > 0)
+		&& (header.reserved == 0)
+		&& (emptyOp == !header.size)
+		&& (header.seq == location.seq);
+	if (!sane) {
+		return false;
+	}
+	const auto bodySize = BodySize(header.size);
+	if (offset + kHeaderSize + bodySize > _file.size()) {
+		return false;
+	}
+	auto body = QByteArray();
+	body.resize(bodySize);
+	if (_file.read(bytes::make_detached_span(body)) != bodySize) {
+		return false;
+	}
+	auto storedChecksum = qint32();
+	memcpy(
+		&storedChecksum,
+		body.constData() + header.size,
+		sizeof(storedChecksum));
+	auto storedMac = QByteArray(
+		body.constData() + header.size + sizeof(storedChecksum),
+		kMacSize);
+	if (storedChecksum != FrameChecksum(header, body.left(header.size))) {
+		return false;
+	}
+	const auto chain = SecretChatLogChain{
+		.prev = location.mac,
+		.seq = location.seq - 1,
+	};
+	if (storedMac != FrameMac(
+		_macKey,
+		chain,
+		header,
+		body,
+			header.size + sizeof(storedChecksum))) {
+		return false;
+	}
+	if (payload) {
+		*payload = body.left(header.size);
+	}
+	if (next) {
+		*next = {
+			.offset = offset + kHeaderSize + bodySize,
+			.seq = header.seq,
+			.mac = storedMac,
+		};
+	}
+	if (op) {
+		*op = header.op;
+	}
+	if (key) {
+		*key = header.key;
+	}
+	return true;
+}
+
+bool SecretChatLog::recoverTailFromCatalog() {
+	auto entries = readCatalog();
+	if (entries.empty()) {
+		return false;
+	}
+	for (auto i = entries.rbegin(); i != entries.rend(); ++i) {
+		const auto &entry = *i;
+		if (entry.offset < 0 || entry.offset >= _file.size()) {
+			continue;
+		}
+		const auto location = SecretChatLogLocation{
+			.offset = entry.offset,
+			.seq = entry.seq,
+			.mac = entry.mac,
+		};
+		auto payload = QByteArray();
+		auto after = SecretChatLogLocation();
+		auto op = qint32();
+		if (!readFrame(
+				entry.offset,
+				location,
+				&payload,
+				&after,
+				&op,
+				nullptr)) {
+			continue;
+		}
+		auto chain
+			= SecretChatLogChain{
+				.prev = after.mac,
+				.seq = after.seq
+			};
+		auto frames = entry.frames + 1;
+		auto live = entry.live;
+		if (op == qint32(SecretChatLogOp::Type::Append)) {
+			++live;
+		} else if (op == qint32(SecretChatLogOp::Type::Clear)) {
+			live = 0;
+		} else if (op == qint32(SecretChatLogOp::Type::Remove)) {
+			live = std::max(live - 1, int64(0));
+		}
+		auto offset = after.offset;
+		auto ok = true;
+		while (offset < _file.size()) {
+			auto next = SecretChatLogLocation();
+			auto nextOp = qint32();
+			auto nextKey = qint64();
+			const auto before = SecretChatLogLocation{
+				.offset = offset,
+				.seq = chain.seq + 1,
+				.mac = chain.prev,
+			};
+			if (!readFrame(
+					offset,
+					before,
+					&payload,
+					&next,
+					&nextOp,
+					&nextKey)) {
+				ok = false;
+				break;
+			}
+			chain = { .prev = next.mac, .seq = next.seq };
+			offset = next.offset;
+			++frames;
+			if (nextOp == qint32(SecretChatLogOp::Type::Append)) {
+				++live;
+			} else if (nextOp == qint32(
+				SecretChatLogOp::Type::Clear)) {
+				live = 0;
+			} else if (nextOp == qint32(
+				SecretChatLogOp::Type::Remove)) {
+				live = std::max(live - 1, int64(0));
+			}
+		}
+		if (!ok) {
+			continue;
+		}
+		_chain = chain;
+		_frameCount = frames;
+		_liveCount = live;
+		if (!_file.seek(_file.size())) {
+			continue;
+		}
+		return true;
+	}
+	return false;
+}
+
 bool SecretChatLog::restartFresh() {
 	_file.close();
 	QFile::remove(_path);
 	QFile::remove(CompactPath(_path));
 	resetAnchor();
+	resetCatalog();
+	_locationsChanged = true;
 	_freshGeneration = true;
 	if (!openFile()) {
 		_detached = true;
@@ -731,7 +1111,9 @@ bool SecretChatLog::compactRequired() const {
 	return stale >= std::max(_liveCount, kCompactThreshold);
 }
 
-void SecretChatLog::compact(ReplayResult &&replayed) {
+void SecretChatLog::compact(
+		ReplayResult &&replayed,
+		std::vector<SecretChatLogEntry> *written) {
 	const auto ready = CompactPath(_path);
 	auto fresh = File();
 	QFile::remove(ready);
@@ -747,20 +1129,41 @@ void SecretChatLog::compact(ReplayResult &&replayed) {
 		return;
 	}
 	auto chain = _chain;
+	auto catalog = std::vector<CatalogEntry>();
+	auto frames = int64(0);
+	auto live = int64(0);
+	const auto addCatalog = [&](int64 offset, int64 seq, QByteArray mac) {
+		if (frames % kCatalogStep == 0) {
+			catalog.push_back({
+				.offset = offset,
+				.seq = seq,
+				.mac = std::move(mac),
+				.frames = frames,
+				.live = live,
+			});
+		}
+	};
 	if (!writeFormatFrame(fresh, chain)) {
 		fresh.close();
 		QFile::remove(ready);
 		return;
 	}
-	for (const auto &[key, payload] : replayed.live) {
-		if (payload.isEmpty()) {
+	++frames;
+	for (const auto &entry : replayed.live) {
+		if (entry.payload.isEmpty()) {
 			continue;
 		}
 		const auto op = SecretChatLogOp{
 			.type = SecretChatLogOp::Type::Append,
-			.key = key,
-			.payload = payload,
+			.key = entry.key,
+			.payload = entry.payload,
 		};
+		const auto before = SecretChatLogLocation{
+			.offset = fresh.offset(),
+			.seq = chain.seq + 1,
+			.mac = chain.prev,
+		};
+		addCatalog(before.offset, before.seq, before.mac);
 		if (!WriteFrame(fresh, op, chain)) {
 			LOG(
 				("SecretChats Error: could not write history "
@@ -769,6 +1172,15 @@ void SecretChatLog::compact(ReplayResult &&replayed) {
 			fresh.close();
 			QFile::remove(ready);
 			return;
+		}
+		++frames;
+		++live;
+		if (written) {
+			written->push_back({
+				.key = entry.key,
+				.payload = entry.payload,
+				.location = before,
+			});
 		}
 	}
 	fresh.flush();
@@ -779,13 +1191,20 @@ void SecretChatLog::compact(ReplayResult &&replayed) {
 	fresh.close();
 	_file.close();
 	_opened = false;
-	if (!File::Move(ready, _path)) {
+	if (File::Move(ready, _path)) {
+		_locationsChanged = true;
+		(void)SyncDirectoryToDisk(_path);
+	} else {
 		LOG(("SecretChats Error: could not swap history log '%1'."
 			).arg(_path));
-	} else {
-		(void)SyncDirectoryToDisk(_path);
 	}
-	openAndReplay();
+	if (!rewriteCatalog(catalog)) {
+		LOG(
+			("SecretChats Error: could not rewrite the catalog "
+				"of '%1'."
+			).arg(_path));
+	}
+	(void)openAndReplay();
 }
 
 void SecretChatLog::compactFromDisk() {
@@ -984,6 +1403,174 @@ bool SecretChatLog::storeAnchor() {
 	(void)SyncDirectoryToDisk(_path);
 	_hadFloor = true;
 	_floor = { .seq = _chain.seq, .mac = _chain.prev };
+	return true;
+}
+
+void SecretChatLog::resetCatalog() {
+	_catalogFile.close();
+	_catalogTag = QByteArray(kMacSize, char(0));
+	_catalogCount = 0;
+	QFile::remove(CatalogPath(_path));
+	QFile::remove(CatalogTempPath(_path));
+}
+
+std::vector<SecretChatLog::CatalogEntry> SecretChatLog::readCatalog() {
+	_catalogTag = QByteArray(kMacSize, char(0));
+	_catalogCount = 0;
+	auto result = std::vector<CatalogEntry>();
+	auto file = File();
+	if (file.open(
+			CatalogPath(_path),
+			File::Mode::Read,
+			_key) != File::Result::Success) {
+		return result;
+	}
+	const auto size = file.size();
+	auto data = QByteArray();
+	data.resize(size);
+	if (size > 0
+		&& file.read(bytes::make_detached_span(data)) != size) {
+		return result;
+	}
+	auto offset = int64(0);
+	while (offset + kCatalogEntrySize <= size) {
+		const auto body = data.mid(offset, kCatalogBodySize);
+		const auto storedTag = data.mid(
+			offset + kCatalogBodySize,
+			kMacSize);
+		auto tagData = _catalogTag;
+		tagData.append(body);
+		const auto tag = HmacSha256(
+			ConstSpan(_catalogKey),
+			ConstSpan(tagData));
+		if (!EqualBytes(tag, storedTag)) {
+			break;
+		}
+		auto entry = CatalogEntry();
+		memcpy(&entry.offset, body.constData(), sizeof(entry.offset));
+		memcpy(&entry.seq, body.constData() + 8, sizeof(entry.seq));
+		entry.mac = body.mid(16, kMacSize);
+		memcpy(
+			&entry.frames,
+			body.constData() + 16 + kMacSize,
+			sizeof(entry.frames));
+		memcpy(
+			&entry.live,
+			body.constData() + 16 + kMacSize + 8,
+			sizeof(entry.live));
+		result.push_back(std::move(entry));
+		_catalogTag = tag;
+		++_catalogCount;
+		offset += kCatalogEntrySize;
+	}
+	return result;
+}
+
+bool SecretChatLog::openCatalogForAppend() {
+	if (_catalogFile.isOpen()) {
+		return true;
+	}
+	const auto entries = readCatalog();
+	_catalogFile.close();
+	if (!rewriteCatalog(entries)) {
+		return false;
+	}
+	return _catalogFile.open(
+		CatalogPath(_path),
+		File::Mode::ReadAppend,
+		_key) == File::Result::Success;
+}
+
+bool SecretChatLog::appendCatalogEntry(const CatalogEntry &entry) {
+	if (!openCatalogForAppend()) {
+		return false;
+	}
+	auto body = QByteArray();
+	body.resize(kCatalogBodySize);
+	memcpy(body.data(), &entry.offset, sizeof(entry.offset));
+	memcpy(body.data() + 8, &entry.seq, sizeof(entry.seq));
+	memcpy(body.data() + 16, entry.mac.constData(), kMacSize);
+	memcpy(
+		body.data() + 16 + kMacSize,
+		&entry.frames,
+		sizeof(entry.frames));
+	memcpy(
+		body.data() + 16 + kMacSize + 8,
+		&entry.live,
+		sizeof(entry.live));
+	auto tagData = _catalogTag;
+	tagData.append(body);
+	const auto tag = HmacSha256(
+		ConstSpan(
+		_catalogKey),
+		ConstSpan(
+		tagData));
+	auto data = body;
+	data.append(tag);
+	if (!_catalogFile.write(bytes::make_detached_span(data))) {
+		return false;
+	}
+	_catalogFile.flush();
+	_catalogTag = tag;
+	++_catalogCount;
+	return true;
+}
+
+bool SecretChatLog::rewriteCatalog(
+		const std::vector<CatalogEntry> &entries) {
+	const auto target = CatalogPath(_path);
+	const auto temp = CatalogTempPath(_path);
+	QFile::remove(temp);
+	auto file = File();
+	if (file.open(
+		temp,
+		File::Mode::Write,
+		_key) != File::Result::Success) {
+		return false;
+	}
+	auto tag = QByteArray(kMacSize, char(0));
+	for (const auto &entry : entries) {
+		auto body = QByteArray();
+		body.resize(kCatalogBodySize);
+		memcpy(body.data(), &entry.offset, sizeof(entry.offset));
+		memcpy(body.data() + 8, &entry.seq, sizeof(entry.seq));
+		memcpy(body.data() + 16, entry.mac.constData(), kMacSize);
+		memcpy(
+			body.data() + 16 + kMacSize,
+			&entry.frames,
+			sizeof(entry.frames));
+		memcpy(
+			body.data() + 16 + kMacSize + 8,
+			&entry.live,
+			sizeof(entry.live));
+		auto tagData = tag;
+		tagData.append(body);
+		const auto next = HmacSha256(
+			ConstSpan(_catalogKey),
+			ConstSpan(tagData));
+		auto data = body;
+		data.append(next);
+		if (!file.write(bytes::make_detached_span(data))) {
+			file.close();
+			QFile::remove(temp);
+			return false;
+		}
+		tag = next;
+	}
+	file.flush();
+	file.close();
+	if (!SyncPathToDisk(temp)) {
+		QFile::remove(temp);
+		return false;
+	}
+	_catalogFile.close();
+	if (!File::Move(temp, target)) {
+		QFile::remove(temp);
+		return false;
+	}
+	(void)SyncDirectoryToDisk(_path);
+	_catalogTag = tag;
+	_catalogCount = int64(entries.size());
 	return true;
 }
 

@@ -873,22 +873,70 @@ bool Instance::saveState(ChatState &state) {
 	return true;
 }
 
-void Instance::logHistoryBatch(
+std::vector<QByteArray> Instance::loadHeads(SecretChatId id) {
+	return _session->local().readSecretChatHeads(id);
+}
+
+void Instance::replaceHeads(
 		SecretChatId id,
-		const std::vector<Storage::details::SecretChatLogOp> &ops) {
-	if (!ops.empty()) {
-		_session->local().writeSecretChatHistoryBatch(id, ops);
+		const std::vector<QByteArray> &heads) {
+	_session->local().replaceSecretChatHeads(id, heads);
+}
+
+void Instance::writeHead(
+		SecretChatId id,
+		int64 msgId,
+		const QByteArray &head) {
+	_session->local().writeSecretChatHead(id, msgId, head);
+}
+
+auto Instance::writeHistoryPayload(
+	SecretChatId id,
+	int64 msgId,
+	const QByteArray &payload,
+	bool update)
+-> std::optional<Storage::details::SecretChatLogLocation> {
+	return _session->local().writeSecretChatHistoryPayload(
+		id,
+		msgId,
+		payload,
+		update);
+}
+
+std::vector<QByteArray> Instance::loadHistoryPayloads(
+		SecretChatId id,
+		const std::vector<std::pair<
+			int64,
+		Storage::details::SecretChatLogLocation>> &requests) {
+	return _session->local().readSecretChatHistoryPayloads(id, requests);
+}
+
+std::vector<Instance::HistoryEntry> Instance::loadHistoryEntries(
+		SecretChatId id) {
+	auto result = std::vector<HistoryEntry>();
+	for (auto &entry : _session->local().readSecretChatHistoryEntries(
+		id)) {
+		result.push_back({
+			.msgId = entry.msgId,
+			.payload = std::move(entry.payload),
+			.sealed = entry.sealed,
+			.location = entry.location,
+		});
 	}
+	return result;
 }
 
-void Instance::logHistory(
-		SecretChatId id,
-		const Storage::details::SecretChatLogOp &op) {
-	_session->local().writeSecretChatHistory(id, op);
+void Instance::removeHistoryRecord(SecretChatId id, int64 msgId) {
+	_session->local().removeSecretChatHistoryRecord(id, msgId);
 }
 
-std::vector<QByteArray> Instance::loadHistory(SecretChatId id) {
-	return _session->local().readSecretChatHistory(id);
+void Instance::clearHistory(SecretChatId id) {
+	_session->local().clearSecretChatHistory(id);
+}
+
+auto Instance::compactHistory(SecretChatId id)
+-> std::vector<Storage::details::SecretChatLogEntry> {
+	return _session->local().compactSecretChatHistory(id);
 }
 
 void Instance::logOutbox(

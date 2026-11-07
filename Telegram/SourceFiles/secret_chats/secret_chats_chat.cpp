@@ -329,6 +329,7 @@ void Chat::dropRecordOfRemovedItem(int64 msgId) {
 		&& i->destroyAt > 0
 		&& i->destroyAt <= base::unixtime::now()) {
 		const auto index = int(i - begin(_history));
+		ensurePayloadAt(index);
 		_randomIdToMsgId.remove(i->randomId);
 		scrubRecordMedia(*i);
 		WipeRecord(*i);
@@ -684,6 +685,7 @@ void Chat::deleteMessages(const std::vector<int64> &msgIds) {
 		if (i == end(_history)) {
 			continue;
 		}
+		ensurePayloadAt(int(i - begin(_history)));
 		randomIds.push_back(MTP_long(i->randomId));
 		scrubRecordMedia(*i);
 		WipeRecord(*i);
@@ -850,9 +852,17 @@ void Chat::flushHistory(bool revoke) {
 
 void Chat::clearMaterializedHistory() {
 	_randomIdToMsgId.clear();
-	for (auto &record : _history) {
-		scrubRecordMedia(record);
-		WipeRecord(record);
+	constexpr auto kChunk = 256;
+	for (auto lo = 0; lo < int(_history.size()); lo += kChunk) {
+		const auto hi = std::min(
+			lo + kChunk,
+			int(_history.size()))
+			- 1;
+		ensurePayloads(lo, hi);
+		for (auto i = lo; i <= hi; ++i) {
+			scrubRecordMedia(_history[i]);
+			WipeRecord(_history[i]);
+		}
 	}
 	_history.clear();
 	_windowLo = _windowHi = -1;
@@ -1047,9 +1057,17 @@ void Chat::wipeSecrets() {
 	clearHandshake();
 	WipeAndClear(_state.keyHash);
 	wipeOutbox();
-	for (auto &record : _history) {
-		scrubRecordMedia(record);
-		WipeRecord(record);
+	constexpr auto kChunk = 256;
+	for (auto lo = 0; lo < int(_history.size()); lo += kChunk) {
+		const auto hi = std::min(
+			lo + kChunk,
+			int(_history.size()))
+			- 1;
+		ensurePayloads(lo, hi);
+		for (auto i = lo; i <= hi; ++i) {
+			scrubRecordMedia(_history[i]);
+			WipeRecord(_history[i]);
+		}
 	}
 	_history.clear();
 	for (auto &[msgId, pending] : _pendingUploads) {
@@ -1699,37 +1717,6 @@ FullReplyTo Chat::recordReplyTo(const HistoryRecord &record) const {
 	return { .messageId = id };
 }
 
-void Chat::loadHistoryRecords() {
-	const auto payloads = _owner->loadHistory(_state.id());
-	_history.reserve(payloads.size());
-	for (const auto &payload : payloads) {
-		if (auto record = DeserializeRecord(payload)) {
-			_history.push_back(std::move(*record));
-		}
-	}
-	if (_history.empty()) {
-		return;
-	}
-	const auto dropped = ranges::remove_if(
-		_history,
-		[](const HistoryRecord &record) {
-			return record.out
-				&& !record.ttlChange
-				&& !record.mediaTl.isEmpty()
-				&& !record.file.valid();
-		});
-	if (dropped != end(_history)) {
-		for (auto i = dropped; i != end(_history); ++i) {
-			logRemove(i->msgId);
-			WipeRecord(*i);
-		}
-		_history.erase(dropped, end(_history));
-		_windowLo = _windowHi = -1;
-	}
-	indexRandomIds();
-	applyHistoryCounts();
-}
-
 void Chat::indexRandomIds() {
 	for (const auto &record : _history) {
 		if (record.ttlChange || record.screenshot) {
@@ -1741,6 +1728,9 @@ void Chat::indexRandomIds() {
 }
 
 HistoryItem *Chat::createMaterializedItem(const HistoryRecord &record) {
+	if (!record.payloadLoaded) {
+		ensurePayloadAt(recordIndexByMsgId(MsgId(record.msgId)));
+	}
 	if (record.ttlChange) {
 		return createTtlChangeMessage(
 			record.msgId,
@@ -1796,6 +1786,7 @@ void Chat::materializeNewRecord(const HistoryRecord &record) {
 }
 
 void Chat::materializeOlderRange(int from, int tillExclusive) {
+	ensurePayloads(from, tillExclusive - 1);
 	auto items = std::vector<not_null<HistoryItem*>>();
 	items.reserve(tillExclusive - from);
 	for (auto i = from; i < tillExclusive; ++i) {
@@ -1884,6 +1875,7 @@ void Chat::destroyExpiredRecords() {
 				msgId,
 				&HistoryRecord::msgId);
 			if (i != end(_history)) {
+				ensurePayloadAt(int(i - begin(_history)));
 				_randomIdToMsgId.remove(i->randomId);
 				scrubRecordMedia(*i);
 				WipeRecord(*i);
@@ -1911,45 +1903,42 @@ void Chat::applyHistoryCounts() {
 	}
 }
 
-void Chat::logAppend(const HistoryRecord &record) {
-	_owner->logHistory(
+void Chat::logAppend(HistoryRecord &record) {
+	record.payloadLoaded = true;
+	record.payloadSealed = true;
+	record.hasMedia = !record.mediaTl.isEmpty();
+	record.fileValid = record.file.valid();
+	const auto location = _owner->writeHistoryPayload(
 		_state.id(),
-		{
-			.type = Storage::details::SecretChatLogOp::Type::
-				Append,
-			.key = record.msgId,
-			.payload = SerializeRecord(record),
-		});
+		record.msgId,
+		SerializePayload(record),
+		false);
+	if (!location) {
+		LOG(("SecretChats Error: could not append the payload of "
+			"record %1."
+			).arg(record.msgId));
+		return;
+	}
+	record.payloadOffset = location->offset;
+	record.payloadSeq = location->seq;
+	record.payloadMac = location->mac;
+	writeHead(record);
 }
 
 void Chat::logUpdate(const HistoryRecord &record) {
-	_owner->logHistory(
-		_state.id(),
-		{
-			.type = Storage::details::SecretChatLogOp::Type::
-				Update,
-			.key = record.msgId,
-			.payload = SerializeRecord(record),
-		});
+	writeHead(record);
+}
+
+void Chat::logUpdatePayload(HistoryRecord &record) {
+	writeRecord(record, true);
 }
 
 void Chat::logRemove(int64 msgId) {
-	_owner->logHistory(
-		_state.id(),
-		{
-			.type = Storage::details::SecretChatLogOp::Type::
-				Remove,
-			.key = msgId,
-		});
+	removeRecordStorage(msgId);
 }
 
 void Chat::logClear() {
-	_owner->logHistory(
-		_state.id(),
-		{
-			.type = Storage::details::SecretChatLogOp::Type::
-				Clear,
-		});
+	_owner->clearHistory(_state.id());
 }
 
 void Chat::restoreOutbox() {
@@ -2120,6 +2109,7 @@ void Chat::applyDeleteMessages(const QVector<MTPlong> &randomIds) {
 			&HistoryRecord::randomId);
 		if (i != end(_history)) {
 			const auto msgId = i->msgId;
+			ensurePayloadAt(int(i - begin(_history)));
 			_randomIdToMsgId.remove(i->randomId);
 			scrubRecordMedia(*i);
 			WipeRecord(*i);
@@ -2232,7 +2222,11 @@ bool Chat::mediaCovered(MsgId msgId) const {
 		_history,
 		msgId.bare,
 		&HistoryRecord::msgId);
-	return (i != end(_history)) && isCovered(*i);
+	if (i == end(_history)) {
+		return false;
+	}
+	const_cast<Chat*>(this)->ensurePayloadAt(int(i - begin(_history)));
+	return isCovered(*i);
 }
 
 int32 Chat::mediaTtl(MsgId msgId) const {
@@ -2248,6 +2242,9 @@ void Chat::openTimedMedia(MsgId msgId) {
 		_history,
 		msgId.bare,
 		&HistoryRecord::msgId);
+	if (i != end(_history)) {
+		ensurePayloadAt(int(i - begin(_history)));
+	}
 	if (i == end(_history)
 		|| i->out
 		|| i->ttl <= 0
@@ -2284,34 +2281,46 @@ void Chat::applyContentRead(const QVector<MTPlong> &randomIds) {
 }
 
 void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
-	auto remaining = 0;
-	auto updates = std::vector<Storage::details::SecretChatLogOp>();
-	const auto now = base::unixtime::now();
-	for (auto &record : _history) {
-		if (!record.unread) {
-			continue;
-		} else if (record.date <= maxDate) {
-			record.unread = false;
-			if (!record.ttlChange
-				&& record.ttl > 0
-				&& !record.destroyAt
-				&& !isCovered(record)) {
-				startDestroyCountdown(
-					record,
-					now + record.ttl);
+	auto till = tillId ? tillId.bare : int64(0);
+	if (!till) {
+		for (const auto &record : _history) {
+			if (!record.out
+				&& !record.ttlChange
+				&& !record.screenshot
+				&& (record.date <= maxDate)) {
+				till = std::max(till, record.msgId);
 			}
-			updates.push_back({
-				.type = Storage::details::SecretChatLogOp::
-					Type::Update,
-				.key = record.msgId,
-				.payload = SerializeRecord(record),
-			});
-		} else {
-			++remaining;
 		}
 	}
-	// A single log write with one sync instead of one write per record.
-	_owner->logHistoryBatch(_state.id(), updates);
+	const auto newTill = std::max(_state.inboxReadTillId, till);
+	if (newTill > _state.inboxReadTillId) {
+		_state.inboxReadTillId = newTill;
+		_state.inboxReadKnown = true;
+		persist();
+		updateUnreadFlags();
+		const auto now = base::unixtime::now();
+		for (auto i = 0; i != int(_history.size()); ++i) {
+			auto &record = _history[i];
+			if (record.out
+				|| record.ttlChange
+				|| record.screenshot
+				|| record.msgId > newTill
+				|| record.ttl <= 0
+				|| record.destroyAt) {
+				continue;
+			}
+			ensurePayloadAt(i);
+			if (isCovered(record)) {
+				continue;
+			}
+			startDestroyCountdown(record, now + record.ttl);
+			logUpdate(record);
+		}
+	}
+	const auto count = ranges::count_if(
+		_history,
+		[](const HistoryRecord &record) { return record.unread; });
+	const auto remaining = int(count);
 	if (const auto history = session().data().historyLoaded(_peer)) {
 		for (const auto &block : history->blocks) {
 			for (const auto &view : block->messages) {

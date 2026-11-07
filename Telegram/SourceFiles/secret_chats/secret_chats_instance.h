@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/bytes.h"
 #include "base/timer.h"
 #include "secret_chats/secret_chats_encryption.h"
+#include "storage/details/storage_secret_chat_log.h"
 
 class DocumentData;
 class HistoryItem;
@@ -134,13 +135,37 @@ public:
 	void abortOnLostUpdates();
 
 	[[nodiscard]] bool saveState(ChatState &state);
-	void logHistoryBatch(
+	[[nodiscard]] std::vector<QByteArray> loadHeads(SecretChatId id);
+	void replaceHeads(
 		SecretChatId id,
-		const std::vector<Storage::details::SecretChatLogOp> &ops);
-	void logHistory(
+		const std::vector<QByteArray> &heads);
+	void writeHead(
 		SecretChatId id,
-		const Storage::details::SecretChatLogOp &op);
-	[[nodiscard]] std::vector<QByteArray> loadHistory(SecretChatId id);
+		int64 msgId,
+		const QByteArray &head);
+	[[nodiscard]] auto writeHistoryPayload(
+		SecretChatId id,
+		int64 msgId,
+		const QByteArray &payload,
+		bool update)
+		-> std::optional<Storage::details::SecretChatLogLocation>;
+	[[nodiscard]] std::vector<QByteArray> loadHistoryPayloads(
+		SecretChatId id,
+		const std::vector<std::pair<
+			int64,
+		Storage::details::SecretChatLogLocation>> &requests);
+	struct HistoryEntry {
+		int64 msgId = 0;
+		QByteArray payload;
+		bool sealed = false;
+		Storage::details::SecretChatLogLocation location;
+	};
+	[[nodiscard]] std::vector<HistoryEntry> loadHistoryEntries(
+		SecretChatId id);
+	void removeHistoryRecord(SecretChatId id, int64 msgId);
+	void clearHistory(SecretChatId id);
+	[[nodiscard]] auto compactHistory(SecretChatId id)
+		-> std::vector<Storage::details::SecretChatLogEntry>;
 	void logOutbox(
 		SecretChatId id,
 		const Storage::details::SecretChatLogOp &op);

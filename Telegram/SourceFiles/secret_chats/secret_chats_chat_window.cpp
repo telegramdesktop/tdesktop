@@ -31,6 +31,7 @@ bool Chat::arrivalWindowed() const {
 }
 
 void Chat::materializeFullHistory() {
+	ensurePayloads(0, int(_history.size()) - 1);
 	for (const auto &record : _history) {
 		materializeRecord(record);
 	}
@@ -86,6 +87,7 @@ constexpr auto kSequentialExtension = 100;
 
 void Chat::buildWindow(int from, int till) {
 	dematerializeHistory();
+	ensurePayloads(from, till);
 	for (auto i = from; i <= till; ++i) {
 		materializeRecord(_history[i]);
 	}
@@ -95,6 +97,7 @@ void Chat::buildWindow(int from, int till) {
 
 void Chat::rematerializeSuffix(int suffix) {
 	const auto total = int(_history.size());
+	ensurePayloads(suffix, total - 1);
 	for (auto i = suffix; i < total; ++i) {
 		materializeRecord(_history[i]);
 	}

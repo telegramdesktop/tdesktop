@@ -100,6 +100,8 @@ struct ChatState {
 
 	int64 lastMsgId = 0;
 	int64 outboxReadTillId = 0;
+	int64 inboxReadTillId = 0;
+	bool inboxReadKnown = false;
 	quint64 keysGeneration = 0;
 
 	bool notifyKnown = false;
@@ -156,9 +158,35 @@ struct HistoryRecord {
 	uint64 groupedId = 0;
 	uint64 replyToRandomId = 0;
 	QString viaBotName;
+
+	int64 payloadOffset = -1;
+	int64 payloadSeq = 0;
+	QByteArray payloadMac;
+	bool payloadLoaded = false;
+	bool payloadSealed = false;
+	bool hasMedia = false;
+	bool fileValid = false;
 };
 
 void WipeRecord(HistoryRecord &record);
+
+[[nodiscard]] QByteArray SerializeHead(const HistoryRecord &record);
+[[nodiscard]] std::optional<HistoryRecord> DeserializeHead(
+	const QByteArray &serialized);
+[[nodiscard]] QByteArray SerializePayload(const HistoryRecord &record);
+[[nodiscard]] bool ApplyPayload(
+	HistoryRecord &record,
+	const QByteArray &serialized);
+
+[[nodiscard]] QByteArray SealRecordPayload(
+	int64 msgId,
+	const QByteArray &key,
+	const QByteArray &plain);
+[[nodiscard]] std::optional<QByteArray> OpenRecordPayload(
+	int64 msgId,
+	const QByteArray &key,
+	const QByteArray &sealed);
+[[nodiscard]] bool IsSealedRecordPayload(const QByteArray &payload);
 
 [[nodiscard]] QByteArray SerializeState(const ChatState &state);
 [[nodiscard]] std::optional<ChatState> DeserializeState(

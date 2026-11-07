@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "storage/storage_encrypted_file.h"
 
+#include <QtCore/QByteArray>
+
 namespace Storage::details {
 
 struct SecretChatLogOp {
@@ -35,6 +37,22 @@ struct SecretChatLogChain {
 	int64 seq = 0;
 };
 
+struct SecretChatLogLocation {
+	int64 offset = -1;
+	int64 seq = 0;
+	QByteArray mac;
+
+	[[nodiscard]] bool valid() const {
+		return (offset >= 0) && (seq > 0) && (mac.size() == 32);
+	}
+};
+
+struct SecretChatLogEntry {
+	qint64 key = 0;
+	QByteArray payload;
+	SecretChatLogLocation location;
+};
+
 class SecretChatLog final {
 public:
 	SecretChatLog(
@@ -44,15 +62,35 @@ public:
 	~SecretChatLog();
 
 	[[nodiscard]] std::vector<QByteArray> readAll();
-	void write(const std::vector<SecretChatLogOp> &ops);
+	[[nodiscard]] std::vector<SecretChatLogEntry> readAllEntries();
+
+	[[nodiscard]] std::optional<QByteArray> readAt(
+		const SecretChatLogLocation &location,
+		qint64 expectedKey = 0);
+
+	[[nodiscard]] std::vector<SecretChatLogLocation> write(
+		const std::vector<SecretChatLogOp> &ops);
+
+	void setAutoCompact(bool enabled);
+	[[nodiscard]] std::vector<SecretChatLogEntry> compactNow(
+		bool force = false);
+
 	void close();
 
 private:
 	struct ReplayResult {
-		std::vector<std::pair<qint64, QByteArray>> live;
+		std::vector<SecretChatLogEntry> live;
 		int64 frames = 0;
 
 		[[nodiscard]] int64 liveCount() const;
+	};
+
+	struct CatalogEntry {
+		int64 offset = -1;
+		int64 seq = 0;
+		QByteArray mac;
+		int64 frames = 0;
+		int64 live = 0;
 	};
 
 	enum class Outcome {
@@ -60,7 +98,16 @@ private:
 		Tamper,
 	};
 
+	void resetCatalog();
+	[[nodiscard]] bool openCatalogForAppend();
+	[[nodiscard]] bool appendCatalogEntry(const CatalogEntry &entry);
+	[[nodiscard]] std::vector<CatalogEntry> readCatalog();
+	[[nodiscard]] bool rewriteCatalog(
+		const std::vector<CatalogEntry> &entries);
+	[[nodiscard]] bool recoverTailFromCatalog();
+
 	[[nodiscard]] bool ensureOpened();
+	[[nodiscard]] bool ensureOpenedForWrite();
 	std::optional<ReplayResult> openAndReplay();
 	[[nodiscard]] bool openFile();
 	[[nodiscard]] std::optional<ReplayResult> replay();
@@ -73,8 +120,17 @@ private:
 		const SecretChatLogOp &op,
 		SecretChatLogChain &chain);
 	void applyToCounters(const SecretChatLogOp &op);
+	[[nodiscard]] bool readFrame(
+		int64 offset,
+		const SecretChatLogLocation &location,
+		QByteArray *payload,
+		SecretChatLogLocation *next = nullptr,
+		qint32 *op = nullptr,
+		qint64 *key = nullptr);
 	[[nodiscard]] bool compactRequired() const;
-	void compact(ReplayResult &&replayed);
+	void compact(
+		ReplayResult &&replayed,
+		std::vector<SecretChatLogEntry> *written = nullptr);
 	void compactFromDisk();
 	void readFloor();
 	void readJournal();
@@ -82,12 +138,15 @@ private:
 	void compactJournal();
 	void resetAnchor();
 	[[nodiscard]] bool storeAnchor();
+	[[nodiscard]] bool checkFloor() const;
 
 	const QString _path;
 	const EncryptionKey _key;
 	QByteArray _macKey;
 	QByteArray _anchorKey;
+	QByteArray _catalogKey;
 	File _file;
+	File _catalogFile;
 	SecretChatLogChain _chain;
 	SecretChatLogAnchor _floor;
 	bool _hadFloor = false;
@@ -99,10 +158,14 @@ private:
 	bool _hadJournal = false;
 	int64 _frameCount = 0;
 	int64 _liveCount = 0;
+	QByteArray _catalogTag;
+	int64 _catalogCount = 0;
+	bool _autoCompact = true;
 	bool _opened = false;
 	bool _detached = false;
 	bool _tornTail = false;
 	bool _compacting = false;
+	bool _locationsChanged = false;
 
 };
 

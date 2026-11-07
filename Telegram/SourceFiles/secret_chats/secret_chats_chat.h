@@ -120,11 +120,23 @@ public:
 	[[nodiscard]] const std::vector<HistoryRecord> &records() const {
 		return _history;
 	}
+	[[nodiscard]] QString recordText(MsgId msgId);
+	void loadAllPayloadsForTest();
+	void unloadAllPayloadsForTest();
 	[[nodiscard]] const std::vector<OutboxOp> &outboxOps() const {
 		return _state.outbox;
 	}
 
 	void applyMessagesRead(TimeId maxDate);
+
+	struct SearchResult {
+		int total = 0;
+		std::vector<int64> ids;
+	};
+	[[nodiscard]] SearchResult searchLocal(
+		const QString &query,
+		MsgId below,
+		int limit);
 
 	void sendTyping(bool typing);
 
@@ -339,6 +351,17 @@ private:
 	void eraseRecordAt(int index);
 	void dropRecordOfRemovedItem(int64 msgId);
 	void loadHistoryRecords();
+	void compactPayloadLog();
+	void normalizeUnread();
+	void updateUnreadFlags();
+	void ensurePayloadAt(int index);
+	void ensurePayloads(int from, int till);
+	void unloadPayloadAt(int index);
+	void unloadPayloads();
+	void unloadPayloadOutside(int from, int till);
+	void writeHead(const HistoryRecord &record);
+	void writeRecord(HistoryRecord &record, bool updatePayload);
+	void removeRecordStorage(int64 msgId);
 	void indexRandomIds();
 	[[nodiscard]] const HistoryRecord *newestInboundRecord() const;
 	[[nodiscard]] HistoryItem *createMaterializedItem(
@@ -363,8 +386,9 @@ private:
 	void destroyExpiredRecords();
 	void applyHistoryCounts();
 	void restoreOutbox();
-	void logAppend(const HistoryRecord &record);
+	void logAppend(HistoryRecord &record);
 	void logUpdate(const HistoryRecord &record);
+	void logUpdatePayload(HistoryRecord &record);
 	void logRemove(int64 msgId);
 	void logClear();
 	void outboxLogAppend(const OutboxOp &op);

@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "storage/storage_account.h"
 
+#include "base/bytes.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "core/file_location.h"
@@ -28,6 +29,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "mtproto/mtp_instance.h"
 #include "mtproto/mtproto_config.h"
+#include "secret_chats/secret_chats_encryption.h"
+#include "secret_chats/secret_chats_store.h"
 #include "settings/settings_recent_searches.h"
 #include "settings.h"
 #include "storage/cache/storage_cache_types.h"
@@ -354,11 +357,20 @@ base::flat_set<QString> Account::collectGoodNames() const {
 		push(value.state);
 		const auto pushLog = [&](FileKey key) {
 			if (key) {
-				auto name = ToFilePart(key);
-				result.emplace(name);
-				result.emplace(name + 'c');
-				result.emplace(name + 'a');
-				result.emplace(name + 'j');
+				const auto base = ToFilePart(key);
+				const auto keep = [&](const QString &prefix) {
+					result.emplace(prefix);
+					result.emplace(prefix + 'c');
+					result.emplace(prefix + 'a');
+					result.emplace(prefix + "at");
+					result.emplace(prefix + 'j');
+					result.emplace(prefix + "jt");
+					result.emplace(prefix + 'i');
+					result.emplace(prefix + "it");
+				};
+				keep(base);
+				keep(base + 'h');
+				keep(base + 'k');
 			}
 		};
 		pushLog(value.historyLog);
@@ -3874,90 +3886,6 @@ void Account::retrySecretChatMaster() {
 	}
 }
 
-[[nodiscard]] EncryptionKey SecretChatLogContainerKey(
-		details::SecretChatMasterKey &master,
-		const QByteArray &role) {
-	const auto subkey = master.subkey("container " + role);
-	auto data = bytes::vector(subkey.size());
-	memcpy(data.data(), subkey.constData(), subkey.size());
-	return EncryptionKey(std::move(data));
-}
-
-details::SecretChatLog *Account::secretChatLog(
-		SecretChatId id,
-		SecretChatKeys &keys) {
-	if (!ensureSecretChatMaster()) {
-		return nullptr;
-	}
-	auto &log = _secretChatLogs[id];
-	if (!log) {
-		if (!keys.historyLog) {
-			keys.historyLog = GenerateKey(_basePath);
-			writeSecretChatsIndex();
-		}
-		const auto role = "history:" + QByteArray::number(id.bare);
-		log = std::make_unique<details::SecretChatLog>(
-			_basePath + ToFilePart(keys.historyLog),
-			SecretChatLogContainerKey(*_secretChatMaster, role),
-			role);
-	}
-	return log.get();
-}
-
-details::SecretChatLog *Account::secretChatOutboxLog(
-		SecretChatId id,
-		SecretChatKeys &keys) {
-	if (!ensureSecretChatMaster()) {
-		return nullptr;
-	}
-	auto &log = _secretChatOutboxLogs[id];
-	if (!log) {
-		if (!keys.outboxLog) {
-			keys.outboxLog = GenerateKey(_basePath);
-			writeSecretChatsIndex();
-		}
-		const auto role = "outbox:" + QByteArray::number(id.bare);
-		log = std::make_unique<details::SecretChatLog>(
-			_basePath + ToFilePart(keys.outboxLog),
-			SecretChatLogContainerKey(*_secretChatMaster, role),
-			role);
-	}
-	return log.get();
-}
-
-void Account::writeSecretChatHistoryBatch(
-		SecretChatId id,
-		const std::vector<details::SecretChatLogOp> &ops) {
-	const auto i = _secretChatsMap.find(id);
-	if (i == _secretChatsMap.cend()) {
-		return;
-	}
-	if (const auto log = secretChatLog(id, i->second)) {
-		log->write(ops);
-	}
-}
-
-void Account::writeSecretChatHistory(
-		SecretChatId id,
-		const details::SecretChatLogOp &op) {
-	const auto i = _secretChatsMap.find(id);
-	if (i == _secretChatsMap.cend()) {
-		return;
-	}
-	if (const auto log = secretChatLog(id, i->second)) {
-		log->write({ op });
-	}
-}
-
-std::vector<QByteArray> Account::readSecretChatHistory(SecretChatId id) {
-	const auto i = _secretChatsMap.find(id);
-	if (i == _secretChatsMap.cend() || !i->second.historyLog) {
-		return {};
-	}
-	const auto log = secretChatLog(id, i->second);
-	return log ? log->readAll() : std::vector<QByteArray>{};
-}
-
 void Account::writeSecretChatOutbox(
 		SecretChatId id,
 		const details::SecretChatLogOp &op) {
@@ -4015,10 +3943,24 @@ void Account::removeSecretChat(SecretChatId id) {
 	}
 	_secretChatLogs.erase(id);
 	_secretChatOutboxLogs.erase(id);
+	_secretChatHeadsLogs.erase(id);
+	_secretChatRecordKeysLogs.erase(id);
+	_secretChatRecordKeys.erase(id);
+	_secretChatRecordKeysLoaded.erase(id);
 	if (i->second.state) {
 		ClearKey(i->second.state, _basePath);
 	}
 	if (i->second.historyLog) {
+		const auto base = _basePath
+			+ ToFilePart(
+			i->second.historyLog);
+		for (const auto prefix : { base, base + 'h', base + 'k' }) {
+			for (const auto suffix : {
+				"", "c", "a", "at", "j", "jt", "i", "it" }) {
+				QFile::remove(prefix + suffix);
+			}
+			QFile::remove(prefix + u".corrupt"_q);
+		}
 		ClearKey(i->second.historyLog, _basePath);
 	}
 	if (i->second.outboxLog) {

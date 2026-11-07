@@ -193,23 +193,17 @@ void MessagesSearch::searchLocal() {
 			secret->rawId())
 		: nullptr;
 	if (chat && !query.isEmpty()) {
-		const auto below = _offsetId;
-		const auto &records = chat->records();
-		for (auto i = records.rbegin(); i != records.rend(); ++i) {
-			if (i->ttlChange || i->screenshot) {
-				continue;
-			} else if (!i->text.contains(
-				query,
-				Qt::CaseInsensitive)) {
-				continue;
-			}
-			++found.total;
-			if ((!below || MsgId(i->msgId) < below)
-				&& found.messages.size() < kSearchPerPage) {
-				found.messages.push_back(
-					{ _history->peer->id, MsgId(
-						i->msgId) });
-			}
+		const auto result = chat->searchLocal(
+			query,
+			_offsetId,
+			kSearchPerPage);
+		found.total = result.total;
+		found.messages.reserve(result.ids.size());
+		for (const auto msgId : result.ids) {
+			found.messages.push_back({
+				_history->peer->id,
+				MsgId(msgId),
+			});
 		}
 	}
 	_offsetId = found.messages.empty()

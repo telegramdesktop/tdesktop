@@ -7,7 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "secret_chats/secret_chats_store.h"
 
+#include "base/openssl_help.h"
 #include "secret_chats/secret_chats_encryption.h"
+#include "storage/details/storage_secret_chat_file.h"
+#include "storage/storage_encryption.h"
 
 #include <QtCore/QBuffer>
 #include <QtCore/QDataStream>
@@ -18,12 +21,28 @@ namespace {
 constexpr auto kStateVersion = qint32(1);
 constexpr auto kStateKeysVersion = qint32(1);
 constexpr auto kRecordVersion = qint32(1);
+constexpr auto kHeadVersion = qint32(1);
+constexpr auto kPayloadVersion = qint32(1);
+constexpr auto kRecordEnvelopeVersion = qint32(1);
+constexpr auto kRecordEnvelopeMagic = qint32(0x53454331); // 'SEC1'
 constexpr auto kOutboxOpVersion = qint32(1);
+constexpr auto kRecordMacSize = 32;
 
 enum class StateFlag : qint32 {
 	Out = (1 << 0),
 	DiscardPending = (1 << 1),
 	DiscardWithHistory = (1 << 3),
+	InboxReadKnown = (1 << 4),
+};
+
+enum class HeadFlag : qint32 {
+	Out = (1 << 0),
+	TtlChange = (1 << 1),
+	Screenshot = (1 << 2),
+	HasMedia = (1 << 3),
+	FileValid = (1 << 4),
+	Sealed = (1 << 5),
+	Unread = (1 << 6),
 };
 
 enum class OpFlag : qint32 {
@@ -105,6 +124,276 @@ void WipeRecord(HistoryRecord &record) {
 	WipeAndClear(record.entitiesTl);
 	WipeAndClear(record.mediaTl);
 	WipeAndClear(record.viaBotName);
+	WipeAndClear(record.payloadMac);
+	record.payloadLoaded = false;
+}
+
+namespace {
+
+[[nodiscard]] bytes::const_span ConstSpan(const QByteArray &value) {
+	return bytes::const_span(
+		reinterpret_cast<const bytes::type*>(value.constData()),
+		value.size());
+}
+
+[[nodiscard]] QByteArray Hmac(
+		const QByteArray &key,
+		const QByteArray &data) {
+	const auto mac = openssl::HmacSha256(ConstSpan(key), ConstSpan(data));
+	return QByteArray(
+		reinterpret_cast<const char*>(mac.data()),
+		mac.size());
+}
+
+[[nodiscard]] QByteArray RandomIv() {
+	auto random = bytes::vector(Storage::CtrState::kIvSize);
+	bytes::set_random(random);
+	return QByteArray(
+		reinterpret_cast<const char*>(random.data()),
+		random.size());
+}
+
+} // namespace
+
+QByteArray SealRecordPayload(
+		int64 msgId,
+		const QByteArray &key,
+		const QByteArray &plain) {
+	if (key.size() != kFileKeySize) {
+		return {};
+	}
+	const auto iv = RandomIv();
+	auto padded = QByteArray();
+	const auto plainSize = qint32(plain.size());
+	padded.reserve(sizeof(plainSize) + plain.size() + 16);
+	padded.append(
+		reinterpret_cast<const char*>(&plainSize),
+		sizeof(plainSize));
+	padded.append(plain);
+	const auto aligned = ((padded.size() + 15) / 16) * 16;
+	padded.append(aligned - padded.size(), '\0');
+	auto sealed = padded;
+	auto state = Storage::CtrState(ConstSpan(key), ConstSpan(iv));
+	state.encrypt(bytes::make_detached_span(sealed), 0);
+	auto out = QByteArray();
+	out.reserve(8 + iv.size() + sealed.size() + kRecordMacSize);
+	out.append(
+		reinterpret_cast<const char*>(&kRecordEnvelopeMagic),
+		sizeof(kRecordEnvelopeMagic));
+	out.append(
+		reinterpret_cast<const char*>(&kRecordEnvelopeVersion),
+		sizeof(kRecordEnvelopeVersion));
+	out.append(iv);
+	out.append(sealed);
+	auto macData = QByteArray();
+	macData.append(reinterpret_cast<const char*>(&msgId), sizeof(msgId));
+	macData.append(out);
+	out.append(Hmac(key, macData));
+	return out;
+}
+
+std::optional<QByteArray> OpenRecordPayload(
+		int64 msgId,
+		const QByteArray &key,
+		const QByteArray &sealedPayload) {
+	if (key.size() != kFileKeySize) {
+		return std::nullopt;
+	}
+	const auto headerSize = int(
+		sizeof(kRecordEnvelopeMagic)
+			+ sizeof(kRecordEnvelopeVersion)
+		+ Storage::CtrState::kIvSize);
+	if (sealedPayload.size() < headerSize + kRecordMacSize) {
+		return std::nullopt;
+	}
+	auto magic = qint32();
+	auto version = qint32();
+	memcpy(&magic, sealedPayload.constData(), sizeof(magic));
+	memcpy(
+		&version,
+		sealedPayload.constData() + sizeof(magic),
+		sizeof(version));
+	if (magic != kRecordEnvelopeMagic
+		|| version != kRecordEnvelopeVersion) {
+		return std::nullopt;
+	}
+	const auto body = sealedPayload.left(
+		sealedPayload.size() - kRecordMacSize);
+	const auto storedMac = sealedPayload.mid(
+		sealedPayload.size() - kRecordMacSize);
+	auto macData = QByteArray();
+	macData.append(reinterpret_cast<const char*>(&msgId), sizeof(msgId));
+	macData.append(body);
+	if (!Storage::details::EqualBytes(storedMac, Hmac(key, macData))) {
+		return std::nullopt;
+	}
+	const auto iv = body.mid(
+		sizeof(magic) + sizeof(version),
+		Storage::CtrState::kIvSize);
+	auto plain = body.mid(
+		sizeof(magic) + sizeof(version) + Storage::CtrState::kIvSize);
+	auto state = Storage::CtrState(ConstSpan(key), ConstSpan(iv));
+	state.decrypt(bytes::make_detached_span(plain), 0);
+	if (plain.size() < int(sizeof(qint32))) {
+		return std::nullopt;
+	}
+	auto payloadSize = qint32();
+	memcpy(&payloadSize, plain.constData(), sizeof(payloadSize));
+	if (payloadSize < 0
+		|| payloadSize > plain.size() - int(sizeof(payloadSize))) {
+		return std::nullopt;
+	}
+	return plain.mid(sizeof(payloadSize), payloadSize);
+}
+
+bool IsSealedRecordPayload(const QByteArray &payload) {
+	if (payload.size() < int(
+		sizeof(kRecordEnvelopeMagic) + sizeof(qint32))) {
+		return false;
+	}
+	auto magic = qint32();
+	memcpy(&magic, payload.constData(), sizeof(magic));
+	return magic == kRecordEnvelopeMagic;
+}
+
+QByteArray SerializeHead(const HistoryRecord &record) {
+	auto result = QByteArray();
+	{
+		auto buffer = QBuffer(&result);
+		buffer.open(QIODevice::WriteOnly);
+		auto stream = QDataStream(&buffer);
+		stream.setVersion(QDataStream::Qt_5_1);
+		const auto flags = (record.out ? qint32(HeadFlag::Out) : 0)
+			| (record.ttlChange ? qint32(HeadFlag::TtlChange) : 0)
+			| (record.screenshot ? qint32(
+				HeadFlag::Screenshot) : 0)
+			| (record.hasMedia ? qint32(HeadFlag::HasMedia) : 0)
+			| (record.fileValid ? qint32(HeadFlag::FileValid) : 0)
+			| (record.payloadSealed ? qint32(
+				HeadFlag::Sealed) : 0)
+			| (record.unread ? qint32(HeadFlag::Unread) : 0);
+		stream
+			<< qint32(kHeadVersion)
+			<< qint64(record.msgId)
+			<< quint64(record.randomId)
+			<< flags
+			<< qint32(record.ttl)
+			<< qint32(record.destroyAt)
+			<< qint32(record.date)
+			<< quint64(record.groupedId)
+			<< quint64(record.replyToRandomId)
+			<< qint64(record.payloadOffset)
+			<< qint64(record.payloadSeq)
+			<< record.payloadMac;
+	}
+	return result;
+}
+
+std::optional<HistoryRecord> DeserializeHead(const QByteArray &serialized) {
+	auto stream = QDataStream(serialized);
+	stream.setVersion(QDataStream::Qt_5_1);
+	auto version = qint32();
+	stream >> version;
+	if (stream.status() != QDataStream::Ok || version != kHeadVersion) {
+		LOG(("SecretChats Error: could not parse a history head."));
+		return std::nullopt;
+	}
+	auto result = HistoryRecord();
+	auto flags = qint32();
+	stream
+		>> result.msgId
+		>> result.randomId
+		>> flags
+		>> result.ttl
+		>> result.destroyAt
+		>> result.date
+		>> result.groupedId
+		>> result.replyToRandomId
+		>> result.payloadOffset
+		>> result.payloadSeq
+		>> result.payloadMac;
+	if (stream.status() != QDataStream::Ok
+		|| !result.msgId
+		|| result.payloadOffset < 0
+		|| result.payloadSeq <= 0
+		|| result.payloadMac.size() != kRecordMacSize) {
+		LOG(("SecretChats Error: could not parse a history head."));
+		return std::nullopt;
+	}
+	result.out = (flags & qint32(HeadFlag::Out)) != 0;
+	result.ttlChange = (flags & qint32(HeadFlag::TtlChange)) != 0;
+	result.screenshot = (flags & qint32(HeadFlag::Screenshot)) != 0;
+	result.hasMedia = (flags & qint32(HeadFlag::HasMedia)) != 0;
+	result.fileValid = (flags & qint32(HeadFlag::FileValid)) != 0;
+	result.payloadSealed = (flags & qint32(HeadFlag::Sealed)) != 0;
+	result.unread = (flags & qint32(HeadFlag::Unread)) != 0;
+	result.payloadLoaded = false;
+	return result;
+}
+
+QByteArray SerializePayload(const HistoryRecord &record) {
+	auto result = QByteArray();
+	{
+		auto buffer = QBuffer(&result);
+		buffer.open(QIODevice::WriteOnly);
+		auto stream = QDataStream(&buffer);
+		stream.setVersion(QDataStream::Qt_5_1);
+		stream
+			<< qint32(kPayloadVersion)
+			<< qint64(record.msgId)
+			<< record.text
+			<< record.mediaTl
+			<< quint64(record.file.id)
+			<< quint64(record.file.accessHash)
+			<< qint64(record.file.size)
+			<< qint32(record.file.dcId)
+			<< qint32(record.file.fingerprint)
+			<< record.entitiesTl
+			<< record.viaBotName;
+	}
+	return result;
+}
+
+bool ApplyPayload(HistoryRecord &record, const QByteArray &serialized) {
+	auto stream = QDataStream(serialized);
+	stream.setVersion(QDataStream::Qt_5_1);
+	auto version = qint32();
+	auto msgId = qint64();
+	stream >> version >> msgId;
+	if (stream.status() != QDataStream::Ok
+		|| version != kPayloadVersion
+		|| msgId != record.msgId) {
+		return false;
+	}
+	auto fileId = quint64();
+	auto fileAccessHash = quint64();
+	auto fileSize = qint64();
+	auto fileDcId = qint32();
+	auto fileFingerprint = qint32();
+	stream
+		>> record.text
+		>> record.mediaTl
+		>> fileId
+		>> fileAccessHash
+		>> fileSize
+		>> fileDcId
+		>> fileFingerprint
+		>> record.entitiesTl
+		>> record.viaBotName;
+	if (stream.status() != QDataStream::Ok) {
+		return false;
+	}
+	record.file = {
+		.id = fileId,
+		.accessHash = fileAccessHash,
+		.size = fileSize,
+		.dcId = fileDcId,
+		.fingerprint = fileFingerprint,
+	};
+	record.hasMedia = !record.mediaTl.isEmpty();
+	record.fileValid = record.file.valid();
+	record.payloadLoaded = true;
+	return true;
 }
 
 QByteArray SerializeState(const ChatState &state) {
@@ -119,6 +408,9 @@ QByteArray SerializeState(const ChatState &state) {
 				StateFlag::DiscardPending) : 0)
 			| (state.discardWithHistory
 				? qint32(StateFlag::DiscardWithHistory)
+				: 0)
+			| (state.inboxReadKnown
+				? qint32(StateFlag::InboxReadKnown)
 				: 0);
 		stream
 			<< qint32(kStateVersion)
@@ -182,7 +474,8 @@ QByteArray SerializeState(const ChatState &state) {
 			<< (sound ? sound->data : QString());
 		stream
 			<< qint32(state.pinned ? 1 : 0)
-			<< quint64(state.keysGeneration);
+			<< quint64(state.keysGeneration)
+			<< qint64(state.inboxReadTillId);
 	}
 	return result;
 }
@@ -305,6 +598,8 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 	stream >> pinned;
 	auto keysGeneration = quint64();
 	stream >> keysGeneration;
+	auto inboxReadTillId = qint64();
+	stream >> inboxReadTillId;
 
 	if (stream.status() != QDataStream::Ok
 		|| !rawId
@@ -341,6 +636,9 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 		StateFlag::DiscardPending)) != 0;
 	result.discardWithHistory
 		= (flags & qint32(StateFlag::DiscardWithHistory)) != 0;
+	result.inboxReadKnown = (flags & qint32(
+		StateFlag::InboxReadKnown)) != 0;
+	result.inboxReadTillId = inboxReadTillId;
 	result.date = date;
 	result.folderId = folderId;
 	result.myLayer = myLayer;
