@@ -311,6 +311,7 @@ std::vector<SecretChatLogLocation> SecretChatLog::write(
 				("SecretChats Error: could not append to "
 					"history log '%1'."
 				).arg(_path));
+			_tornTail = true;
 			break;
 		}
 		const auto emptyOp
@@ -1144,13 +1145,16 @@ bool SecretChatLog::WriteFrame(
 		body.data() + header.size + sizeof(checksum),
 		mac.constData(),
 		kMacSize);
-	chain.prev = mac;
-	chain.seq = header.seq;
 	auto frame = QByteArray();
 	frame.reserve(frameSize);
 	frame.append(reinterpret_cast<const char*>(&header), sizeof(header));
 	frame.append(body);
-	return file.write(bytes::make_detached_span(frame));
+	if (!file.write(bytes::make_detached_span(frame))) {
+		return false;
+	}
+	chain.prev = mac;
+	chain.seq = header.seq;
+	return true;
 }
 
 void SecretChatLog::applyToCounters(const SecretChatLogOp &op) {
