@@ -72,6 +72,8 @@ public:
 		const std::vector<SecretChatLogOp> &ops);
 
 	void setAutoCompact(bool enabled);
+
+	void setDurable(bool enabled);
 	[[nodiscard]] std::vector<SecretChatLogEntry> compactNow(
 		bool force = false);
 
@@ -161,6 +163,7 @@ private:
 	QByteArray _catalogTag;
 	int64 _catalogCount = 0;
 	bool _autoCompact = true;
+	bool _durable = true;
 	bool _opened = false;
 	bool _detached = false;
 	bool _tornTail = false;

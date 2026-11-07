@@ -17,9 +17,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_encryption.h"
 
 namespace Storage {
-namespace {
 
-[[nodiscard]] EncryptionKey SecretChatLogContainerKey(
+EncryptionKey Account::secretChatLogContainerKey(
 		details::SecretChatMasterKey &master,
 		const QByteArray &role) {
 	const auto subkey = master.subkey("container " + role);
@@ -27,8 +26,6 @@ namespace {
 	memcpy(data.data(), subkey.constData(), subkey.size());
 	return EncryptionKey(std::move(data));
 }
-
-} // namespace
 
 details::SecretChatLog *Account::secretChatLog(
 		SecretChatId id,
@@ -45,7 +42,7 @@ details::SecretChatLog *Account::secretChatLog(
 		const auto role = "history:" + QByteArray::number(id.bare);
 		log = std::make_unique<details::SecretChatLog>(
 			_basePath + details::ToFilePart(keys.historyLog),
-			SecretChatLogContainerKey(*_secretChatMaster, role),
+			secretChatLogContainerKey(*_secretChatMaster, role),
 			role);
 		log->setAutoCompact(false);
 	}
@@ -67,7 +64,7 @@ details::SecretChatLog *Account::secretChatOutboxLog(
 		const auto role = "outbox:" + QByteArray::number(id.bare);
 		log = std::make_unique<details::SecretChatLog>(
 			_basePath + details::ToFilePart(keys.outboxLog),
-			SecretChatLogContainerKey(*_secretChatMaster, role),
+			secretChatLogContainerKey(*_secretChatMaster, role),
 			role);
 	}
 	return log.get();
@@ -91,7 +88,7 @@ details::SecretChatLog *Account::secretChatHeadsLog(
 				+ details::ToFilePart(
 				keys.historyLog)
 				+ 'h',
-			SecretChatLogContainerKey(*_secretChatMaster, role),
+			secretChatLogContainerKey(*_secretChatMaster, role),
 			role);
 	}
 	return log.get();
@@ -115,7 +112,7 @@ details::SecretChatLog *Account::secretChatRecordKeysLog(
 				+ details::ToFilePart(
 				keys.historyLog)
 				+ 'k',
-			SecretChatLogContainerKey(*_secretChatMaster, role),
+			secretChatLogContainerKey(*_secretChatMaster, role),
 			role);
 	}
 	return log.get();
@@ -441,6 +438,7 @@ void Account::removeSecretChatHistoryRecord(SecretChatId id, int64 msgId) {
 				}});
 			}
 		}
+		removeSecretChatSearchSlot(id, msgId);
 	}
 }
 
@@ -492,6 +490,7 @@ void Account::clearSecretChatHistory(SecretChatId id) {
 				}
 			}
 		}
+		clearSecretChatSearch(id);
 	}
 }
 

@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/details/storage_secret_chat_log.h"
 #include "storage/details/storage_secret_chat_master.h"
 #include "storage/storage_account_secret_chat_file_history.h"
+#include "storage/storage_account_secret_chat_file_search.h"
 #include "webview/webview_common.h"
 
 class History;
@@ -345,6 +346,17 @@ public:
 		SecretChatId id)
 		-> std::vector<details::SecretChatLogEntry>;
 
+	using SecretChatSearchSlot = Storage::SecretChatSearchSlot;
+	[[nodiscard]] bool writeSecretChatSearchSlot(
+		SecretChatId id,
+		int64 msgId,
+		const QByteArray &slot);
+	[[nodiscard]] auto readSecretChatSearchSlots(SecretChatId id)
+		-> std::vector<SecretChatSearchSlot>;
+	void removeSecretChatSearchSlot(SecretChatId id, int64 msgId);
+	void clearSecretChatSearch(SecretChatId id);
+	[[nodiscard]] QString secretChatSearchPath(SecretChatId id) const;
+
 	void writeSecretChatOutbox(
 		SecretChatId id,
 		const details::SecretChatLogOp &op);
@@ -517,6 +529,12 @@ private:
 	[[nodiscard]] details::SecretChatLog *secretChatRecordKeysLog(
 		SecretChatId id,
 		SecretChatKeys &keys);
+	[[nodiscard]] static EncryptionKey secretChatLogContainerKey(
+		details::SecretChatMasterKey &master,
+		const QByteArray &role);
+	[[nodiscard]] details::SecretChatLog *secretChatSearchLog(
+		SecretChatId id,
+		SecretChatKeys &keys);
 	[[nodiscard]] base::flat_map<int64, QByteArray> &secretChatRecordKeys(
 		SecretChatId id,
 		SecretChatKeys &keys);
@@ -542,6 +560,10 @@ private:
 		SecretChatId,
 		std::unique_ptr<
 			details::SecretChatLog>> _secretChatRecordKeysLogs;
+	base::flat_map<
+		SecretChatId,
+		std::unique_ptr<
+			details::SecretChatLog>> _secretChatSearchLogs;
 	base::flat_map<SecretChatId, base::flat_map<int64, QByteArray>>
 		_secretChatRecordKeys;
 	base::flat_set<SecretChatId> _secretChatRecordKeysLoaded;

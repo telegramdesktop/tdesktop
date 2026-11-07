@@ -30,6 +30,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/mtp_instance.h"
 #include "mtproto/mtproto_config.h"
 #include "secret_chats/secret_chats_encryption.h"
+#include "secret_chats/secret_chats_search.h"
 #include "secret_chats/secret_chats_store.h"
 #include "settings/settings_recent_searches.h"
 #include "settings.h"
@@ -371,6 +372,7 @@ base::flat_set<QString> Account::collectGoodNames() const {
 				keep(base);
 				keep(base + 'h');
 				keep(base + 'k');
+				keep(base + 's');
 			}
 		};
 		pushLog(value.historyLog);
@@ -3945,6 +3947,7 @@ void Account::removeSecretChat(SecretChatId id) {
 	_secretChatOutboxLogs.erase(id);
 	_secretChatHeadsLogs.erase(id);
 	_secretChatRecordKeysLogs.erase(id);
+	_secretChatSearchLogs.erase(id);
 	_secretChatRecordKeys.erase(id);
 	_secretChatRecordKeysLoaded.erase(id);
 	if (i->second.state) {
@@ -3954,7 +3957,8 @@ void Account::removeSecretChat(SecretChatId id) {
 		const auto base = _basePath
 			+ ToFilePart(
 			i->second.historyLog);
-		for (const auto prefix : { base, base + 'h', base + 'k' }) {
+		for (const auto prefix : {
+			base, base + 'h', base + 'k', base + 's' }) {
 			for (const auto suffix : {
 				"", "c", "a", "at", "j", "jt", "i", "it" }) {
 				QFile::remove(prefix + suffix);

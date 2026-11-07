@@ -315,7 +315,7 @@ std::vector<SecretChatLogLocation> SecretChatLog::write(
 		}
 	}
 	_file.flush();
-	if (!SyncPathToDisk(_path)) {
+	if (_durable && !SyncPathToDisk(_path)) {
 		LOG(("SecretChats Error: could not sync log '%1' to disk."
 			).arg(_path));
 	}
@@ -330,6 +330,10 @@ std::vector<SecretChatLogLocation> SecretChatLog::write(
 
 void SecretChatLog::setAutoCompact(bool enabled) {
 	_autoCompact = enabled;
+}
+
+void SecretChatLog::setDurable(bool enabled) {
+	_durable = enabled;
 }
 
 std::vector<SecretChatLogEntry> SecretChatLog::compactNow(bool force) {

@@ -162,10 +162,25 @@ public:
 	};
 	[[nodiscard]] std::vector<HistoryEntry> loadHistoryEntries(
 		SecretChatId id);
+	[[nodiscard]] int historyEntriesLoads() const {
+		return _historyEntriesLoads;
+	}
 	void removeHistoryRecord(SecretChatId id, int64 msgId);
 	void clearHistory(SecretChatId id);
 	[[nodiscard]] auto compactHistory(SecretChatId id)
 		-> std::vector<Storage::details::SecretChatLogEntry>;
+
+	[[nodiscard]] bool writeSearchSlot(
+		SecretChatId id,
+		int64 msgId,
+		const QByteArray &slot);
+	struct SearchSlot {
+		int64 msgId = 0;
+		QByteArray slot;
+	};
+	[[nodiscard]] std::vector<SearchSlot> loadSearchSlots(
+		SecretChatId id);
+	[[nodiscard]] QString searchLogPath(SecretChatId id);
 	void logOutbox(
 		SecretChatId id,
 		const Storage::details::SecretChatLogOp &op);
@@ -236,6 +251,7 @@ private:
 	int32 _qts = -1;
 	int32 _ackedQts = -1;
 	bool _started = false;
+	int _historyEntriesLoads = 0;
 	bool _locked = false;
 	bool _lockedUpdatesLogged = false;
 	bool _quarantinePrompted = false;

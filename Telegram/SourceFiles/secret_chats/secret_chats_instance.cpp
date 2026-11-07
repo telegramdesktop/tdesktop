@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/openssl_help.h"
 #include "base/random.h"
 #include "base/unixtime.h"
+#include "core/application.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_file_origin.h"
@@ -913,6 +914,7 @@ std::vector<QByteArray> Instance::loadHistoryPayloads(
 
 std::vector<Instance::HistoryEntry> Instance::loadHistoryEntries(
 		SecretChatId id) {
+	++_historyEntriesLoads;
 	auto result = std::vector<HistoryEntry>();
 	for (auto &entry : _session->local().readSecretChatHistoryEntries(
 		id)) {
@@ -937,6 +939,29 @@ void Instance::clearHistory(SecretChatId id) {
 auto Instance::compactHistory(SecretChatId id)
 -> std::vector<Storage::details::SecretChatLogEntry> {
 	return _session->local().compactSecretChatHistory(id);
+}
+
+bool Instance::writeSearchSlot(
+		SecretChatId id,
+		int64 msgId,
+		const QByteArray &slot) {
+	return _session->local().writeSecretChatSearchSlot(id, msgId, slot);
+}
+
+std::vector<Instance::SearchSlot> Instance::loadSearchSlots(
+		SecretChatId id) {
+	auto result = std::vector<SearchSlot>();
+	for (auto &slot : _session->local().readSecretChatSearchSlots(id)) {
+		result.push_back({
+			.msgId = slot.msgId,
+			.slot = std::move(slot.slot),
+		});
+	}
+	return result;
+}
+
+QString Instance::searchLogPath(SecretChatId id) {
+	return _session->local().secretChatSearchPath(id);
 }
 
 void Instance::logOutbox(

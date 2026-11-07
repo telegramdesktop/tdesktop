@@ -164,6 +164,7 @@ struct HistoryRecord {
 	QByteArray payloadMac;
 	bool payloadLoaded = false;
 	bool payloadSealed = false;
+	bool payloadUnreadable = false;
 	bool hasMedia = false;
 	bool fileValid = false;
 };
