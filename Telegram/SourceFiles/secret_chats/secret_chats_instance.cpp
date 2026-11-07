@@ -960,16 +960,72 @@ bool Instance::writeSearchSlot(
 	return _session->local().writeSecretChatSearchSlot(id, msgId, slot);
 }
 
-std::vector<Instance::SearchSlot> Instance::loadSearchSlots(
-		SecretChatId id) {
-	auto result = std::vector<SearchSlot>();
-	for (auto &slot : _session->local().readSecretChatSearchSlots(id)) {
-		result.push_back({
+std::vector<char> Instance::writeSearchSlots(
+		SecretChatId id,
+		const std::vector<SearchSlot> &slots) {
+	auto converted
+		= std::vector<Storage::Account::SecretChatSearchSlot>();
+	converted.reserve(slots.size());
+	for (const auto &slot : slots) {
+		converted.push_back({
 			.msgId = slot.msgId,
-			.slot = std::move(slot.slot),
+			.slot = slot.slot,
 		});
 	}
+	return _session->local().writeSecretChatSearchSlots(id, converted);
+}
+
+bool Instance::packSearchLog(SecretChatId id) {
+	return _session->local().compactSecretChatSearch(id);
+}
+
+QString Instance::replayHistoryFileForTest(
+		SecretChatId id,
+		const QString &source) {
+	return _session->local().replaySecretChatHistoryFileForTest(
+		id,
+		source);
+}
+
+auto Instance::readSearchEntries(
+	SecretChatId id,
+	SearchLoadStats *stats)
+-> std::vector<Storage::details::SecretChatLogEntry> {
+	auto load = Storage::Account::SecretChatSearchLoad();
+	auto result = _session->local().readSecretChatSearchEntries(
+		id,
+		stats ? &load : nullptr);
+	if (stats) {
+		stats->keys = load.keys;
+		stats->replay = load.replay;
+		stats->entries = load.entries;
+		stats->frames = load.frames;
+		stats->records = load.records;
+	}
 	return result;
+}
+
+int Instance::openSearchSlots(
+		SecretChatId id,
+		const std::vector<
+			Storage::details::SecretChatLogEntry> &entries,
+		int from,
+		int count,
+		std::vector<SearchSlot> *result) {
+	auto opened = std::vector<Storage::Account::SecretChatSearchSlot>();
+	const auto consumed = _session->local().openSecretChatSearchSlots(
+		id,
+		entries,
+		from,
+		count,
+		&opened);
+	for (auto &entry : opened) {
+		result->push_back({
+			.msgId = entry.msgId,
+			.slot = std::move(entry.slot),
+		});
+	}
+	return consumed;
 }
 
 QString Instance::searchLogPath(SecretChatId id) {

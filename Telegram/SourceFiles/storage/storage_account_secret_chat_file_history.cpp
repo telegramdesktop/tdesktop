@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/details/storage_secret_chat_log.h"
 #include "storage/details/storage_secret_chat_master.h"
 #include "storage/storage_account.h"
+#include "storage/storage_account_secret_chat_file_limits.h"
 #include "storage/storage_encryption.h"
 
 namespace Storage {
@@ -114,6 +115,7 @@ details::SecretChatLog *Account::secretChatRecordKeysLog(
 				+ 'k',
 			secretChatLogContainerKey(*_secretChatMaster, role),
 			role);
+		log->setBatchSize(kSecretChatPackedBatch);
 	}
 	return log.get();
 }
@@ -144,6 +146,11 @@ base::flat_map<int64, QByteArray> &Account::secretChatRecordKeys(
 					std::move(
 					entry.payload));
 			}
+		}
+		if (log->recordCount() >= kSecretChatPackedMin
+			&& (log->frameCount() * kSecretChatSparseRatio
+				> log->recordCount())) {
+			(void)log->compactNow(true);
 		}
 	}
 	return result;
@@ -379,6 +386,71 @@ auto Account::readSecretChatHistoryEntries(SecretChatId id)
 			.location = entry.location,
 		});
 	}
+	return result;
+}
+
+QString Account::replaySecretChatHistoryFileForTest(
+		SecretChatId id,
+		const QString &source) {
+	auto i = _secretChatsMap.find(id);
+	if (i == _secretChatsMap.cend() || !ensureSecretChatMaster()) {
+		return u"no chat"_q;
+	}
+	if (!QFile::exists(source)) {
+		return u"missing %1"_q.arg(source);
+	}
+	const auto role = "history:" + QByteArray::number(id.bare);
+	const auto base = QDir::tempPath() + u"/tprivate_payload_replay"_q;
+	const auto cleanup = [&] {
+		for (const auto suffix : {
+			"",
+			"a",
+			"at",
+			"j",
+			"jt",
+			"i",
+			"it"
+		}) {
+			QFile::remove(base + suffix);
+		}
+	};
+	cleanup();
+	const auto copied = [&] {
+		for (const auto suffix : {
+			"",
+			"a",
+			"at",
+			"j",
+			"jt",
+			"i",
+			"it"
+		}) {
+			const auto from = source + suffix;
+			if (QFile::exists(from)) {
+				QFile::copy(from, base + suffix);
+			}
+		}
+		return QFile::exists(base);
+	}();
+	if (!copied) {
+		cleanup();
+		return u"could not copy"_q;
+	}
+	auto log = Storage::details::SecretChatLog(
+		base,
+		secretChatLogContainerKey(*_secretChatMaster, role),
+		role);
+	log.setAutoCompact(false);
+	const auto started = crl::now();
+	const auto entries = log.readAllEntries();
+	const auto elapsed = crl::now() - started;
+	const auto result = u"entries=%1 frames=%2 records=%3 ms=%4"_q
+		.arg(int(entries.size()))
+		.arg(log.frameCount())
+		.arg(log.recordCount())
+		.arg(elapsed);
+	log.close();
+	cleanup();
 	return result;
 }
 

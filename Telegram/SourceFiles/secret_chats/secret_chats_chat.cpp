@@ -140,6 +140,7 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 , _api(&owner->session().api().instance())
 , _state(std::move(state)) {
 	_ttlTimer.setCallback([=] { destroyExpiredRecords(); });
+	_searchLoadTimer.setCallback([=] { processSearchLoadChunk(); });
 	_searchBackfillTimer.setCallback([=] { backfillSearchSlotsChunk(); });
 	const auto data = &session().data();
 	const auto user = data->user(_state.userId);

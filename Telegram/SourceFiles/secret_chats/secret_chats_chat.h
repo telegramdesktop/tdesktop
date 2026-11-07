@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_search.h"
 #include "secret_chats/secret_chats_store.h"
 #include "secret_scheme.h"
+#include "storage/details/storage_secret_chat_log.h"
 
 class History;
 class HistoryItem;
@@ -144,12 +145,30 @@ public:
 		int fullLoads = 0;
 		crl::time elapsed = 0;
 	};
+	struct SearchLoadStats {
+		crl::time keys = 0;
+		crl::time replay = 0;
+		crl::time sort = 0;
+		crl::time open = 0;
+		crl::time deserialize = 0;
+		int entries = 0;
+		int opened = 0;
+		int64 frames = 0;
+		int64 records = 0;
+	};
 	[[nodiscard]] SearchResult searchLocal(
 		const QString &query,
 		MsgId below,
 		int limit);
 	[[nodiscard]] const SearchStats &lastSearchStats() const {
 		return _lastSearchStats;
+	}
+	[[nodiscard]] const SearchLoadStats &searchLoadStats() const {
+		return _searchLoadStats;
+	}
+	[[nodiscard]] crl::time searchLoadTotal() const;
+	[[nodiscard]] bool searchLoadDone() const {
+		return _searchLoadDone;
 	}
 	// Diagnostics for test hooks; the sketch never exposes text.
 	[[nodiscard]] QString searchSlotInfo(MsgId msgId) const;
@@ -159,12 +178,18 @@ public:
 	[[nodiscard]] int searchUnindexedCount() const;
 	void loadSearchIndexForTest() {
 		ensureSearchSlots();
+		while (_searchSlotsLoaded && !_searchLoadDone) {
+			processSearchLoadChunk();
+		}
 	}
 	void wipeSearchCache() {
 		wipeSearchSlots();
 	}
 	[[nodiscard]] bool searchSlotsLoadedForTest() const {
 		return _searchSlotsLoaded;
+	}
+	void clearSearchCacheForTest() {
+		invalidateSearchCache();
 	}
 
 	void sendTyping(bool typing);
@@ -391,6 +416,10 @@ private:
 		const std::vector<QByteArray> &payloads);
 
 	void ensureSearchSlots();
+	void startSearchLoad();
+	void processSearchLoadChunk();
+	void finishSearchLoad();
+	void clearSearchLoad();
 	void scheduleSearchBackfill();
 	void backfillSearchSlotsChunk();
 	void writeSearchSlot(const HistoryRecord &record);
@@ -482,8 +511,13 @@ private:
 	std::vector<SearchSlotEntry> _searchSlots;
 	SearchCache _searchCache;
 	SearchStats _lastSearchStats;
+	SearchLoadStats _searchLoadStats;
+	std::vector<Storage::details::SecretChatLogEntry> _searchPending;
+	base::Timer _searchLoadTimer;
 	base::Timer _searchBackfillTimer;
 	bool _searchSlotsLoaded = false;
+	bool _searchLoadDone = false;
+	int _searchPendingIndex = 0;
 	bool _searchBackfillDone = false;
 	int _searchBackfillIndex = -1;
 

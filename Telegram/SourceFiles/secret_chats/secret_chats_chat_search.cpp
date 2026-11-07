@@ -22,23 +22,91 @@ void Chat::ensureSearchSlots() {
 	if (_searchSlotsLoaded) {
 		return;
 	}
+	startSearchLoad();
+}
+
+void Chat::startSearchLoad() {
 	_searchSlotsLoaded = true;
-	auto loaded = _owner->loadSearchSlots(_state.id());
-	_searchSlots.reserve(loaded.size());
-	for (auto &entry : loaded) {
+	_searchLoadDone = false;
+	_searchPendingIndex = 0;
+	_searchLoadStats = SearchLoadStats();
+	auto stats = Instance::SearchLoadStats();
+	_searchPending = _owner->readSearchEntries(_state.id(), &stats);
+	_searchLoadStats.keys = stats.keys;
+	_searchLoadStats.replay = stats.replay;
+	_searchLoadStats.entries = stats.entries;
+	_searchLoadStats.frames = stats.frames;
+	_searchLoadStats.records = stats.records;
+	const auto started = crl::now();
+	std::sort(
+		_searchPending.begin(),
+		_searchPending.end(),
+		[](const auto &a, const auto &b) { return a.key < b.key; });
+	_searchLoadStats.sort = crl::now() - started;
+	_searchSlots.reserve(_searchPending.size());
+	_searchLoadTimer.callOnce(0);
+}
+
+crl::time Chat::searchLoadTotal() const {
+	return _searchLoadStats.keys
+		+ _searchLoadStats.replay
+		+ _searchLoadStats.sort
+		+ _searchLoadStats.open
+		+ _searchLoadStats.deserialize;
+}
+
+void Chat::processSearchLoadChunk() {
+	if (!_searchSlotsLoaded || _searchLoadDone) {
+		return;
+	}
+	constexpr auto kOpenChunk = 512;
+	auto opened = std::vector<Instance::SearchSlot>();
+	const auto openStarted = crl::now();
+	const auto consumed = _owner->openSearchSlots(
+		_state.id(),
+		_searchPending,
+		_searchPendingIndex,
+		kOpenChunk,
+		&opened);
+	_searchPendingIndex += consumed;
+	_searchLoadStats.open += crl::now() - openStarted;
+	const auto deserializeStarted = crl::now();
+	for (auto &entry : opened) {
 		auto slot = Search::DeserializeSlot(entry.slot);
 		if (!slot) {
 			continue;
 		}
 		_searchSlots.push_back({ entry.msgId, std::move(*slot) });
+		++_searchLoadStats.opened;
 	}
-	std::sort(
-		_searchSlots.begin(),
-		_searchSlots.end(),
-		[](const SearchSlotEntry &a, const SearchSlotEntry &b) {
-			return a.msgId < b.msgId;
-		});
+	_searchLoadStats.deserialize += crl::now() - deserializeStarted;
+	if (_searchPendingIndex >= int(_searchPending.size())) {
+		finishSearchLoad();
+	} else {
+		_searchLoadTimer.callOnce(0);
+	}
+}
+
+void Chat::finishSearchLoad() {
+	_searchLoadDone = true;
+	_searchPending.clear();
+	_searchPending.shrink_to_fit();
 	scheduleSearchBackfill();
+	if (_owner->packSearchLog(_state.id())) {
+		LOG(
+			("SecretChats Info: repacked the search sidecar of "
+				"chat %1."
+			).arg(_state.rawId));
+	}
+}
+
+void Chat::clearSearchLoad() {
+	_searchLoadTimer.cancel();
+	_searchPending.clear();
+	_searchPending.shrink_to_fit();
+	_searchPendingIndex = 0;
+	_searchLoadDone = false;
+	_searchLoadStats = SearchLoadStats();
 }
 
 void Chat::scheduleSearchBackfill() {
@@ -56,7 +124,7 @@ void Chat::scheduleSearchBackfill() {
 }
 
 void Chat::backfillSearchSlotsChunk() {
-	if (!_searchSlotsLoaded) {
+	if (!_searchSlotsLoaded || !_searchLoadDone) {
 		return;
 	}
 	_searchBackfillIndex = std::min(
@@ -64,6 +132,8 @@ void Chat::backfillSearchSlotsChunk() {
 		int(_history.size()) - 1);
 	constexpr auto kChunk = 64;
 	constexpr auto kIterations = 4096;
+	auto pending = std::vector<Instance::SearchSlot>();
+	auto built = std::vector<Search::Slot>();
 	auto processed = 0;
 	auto iterations = 0;
 	while (_searchBackfillIndex >= 0
@@ -83,11 +153,30 @@ void Chat::backfillSearchSlotsChunk() {
 		if (loaded.payloadUnreadable) {
 			continue;
 		}
-		writeSearchSlot(loaded);
+		built.push_back(
+			Search::BuildSlot(
+			loaded.text,
+			loaded.hasMedia));
+		pending.push_back({
+			.msgId = loaded.msgId,
+			.slot = Search::SerializeSlot(built.back()),
+		});
 		++processed;
 		if (!wasLoaded
 			&& !(index >= _windowLo && index <= _windowHi)) {
 			unloadPayloadAt(index);
+		}
+	}
+	if (!pending.empty()) {
+		const auto written = _owner->writeSearchSlots(
+			_state.id(),
+			pending);
+		for (auto i = 0; i != int(pending.size()); ++i) {
+			if (written[i]) {
+				updateSearchSlot(pending[i].msgId, built[i]);
+			} else {
+				dropSearchSlot(pending[i].msgId);
+			}
 		}
 	}
 	if (_searchBackfillIndex >= 0) {
@@ -171,6 +260,7 @@ void Chat::wipeSearchSlots() {
 	_searchSlots.clear();
 	_searchSlots.shrink_to_fit();
 	_searchSlotsLoaded = false;
+	clearSearchLoad();
 	_searchBackfillIndex = -1;
 	_searchBackfillDone = false;
 	_searchBackfillTimer.cancel();

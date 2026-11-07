@@ -2527,6 +2527,7 @@ PRIVATE
     storage/storage_account_secret_chat_legacy.h
     storage/storage_account_secret_chat_file_history.cpp
     storage/storage_account_secret_chat_file_history.h
+    storage/storage_account_secret_chat_file_limits.h
     storage/storage_account_secret_chat_file_search.cpp
     storage/storage_account_secret_chat_file_search.h
     storage/storage_cloud_blob.cpp
