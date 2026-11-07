@@ -2311,6 +2311,8 @@ PRIVATE
     secret_chats/secret_chats_chat_rekey.h
     secret_chats/secret_chats_chat_history.cpp
     secret_chats/secret_chats_chat_history.h
+    secret_chats/secret_chats_chat_search.cpp
+    secret_chats/secret_chats_chat_search.h
     secret_chats/secret_chats_chat_window.cpp
     secret_chats/secret_chats_chat_window.h
     secret_chats/secret_chats_encryption.cpp

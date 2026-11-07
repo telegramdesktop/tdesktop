@@ -1,0 +1,330 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#include "secret_chats/secret_chats_chat_search.h"
+
+#include "base/unixtime.h"
+#include "main/main_session.h"
+#include "secret_chats/secret_chats_chat.h"
+#include "secret_chats/secret_chats_instance.h"
+#include "secret_chats/secret_chats_search.h"
+#include "storage/storage_account.h"
+
+#include <bit>
+
+namespace SecretChats {
+
+void Chat::ensureSearchSlots() {
+	if (_searchSlotsLoaded) {
+		return;
+	}
+	_searchSlotsLoaded = true;
+	auto loaded = _owner->loadSearchSlots(_state.id());
+	_searchSlots.reserve(loaded.size());
+	for (auto &entry : loaded) {
+		auto slot = Search::DeserializeSlot(entry.slot);
+		if (!slot) {
+			continue;
+		}
+		_searchSlots.push_back({ entry.msgId, std::move(*slot) });
+	}
+	std::sort(
+		_searchSlots.begin(),
+		_searchSlots.end(),
+		[](const SearchSlotEntry &a, const SearchSlotEntry &b) {
+			return a.msgId < b.msgId;
+		});
+	scheduleSearchBackfill();
+}
+
+void Chat::scheduleSearchBackfill() {
+	if (_searchBackfillDone) {
+		return;
+	}
+	if (_searchBackfillIndex < 0) {
+		_searchBackfillIndex = int(_history.size()) - 1;
+	}
+	if (_searchBackfillIndex < 0) {
+		_searchBackfillDone = true;
+		return;
+	}
+	_searchBackfillTimer.callOnce(0);
+}
+
+void Chat::backfillSearchSlotsChunk() {
+	if (!_searchSlotsLoaded) {
+		return;
+	}
+	_searchBackfillIndex = std::min(
+		_searchBackfillIndex,
+		int(_history.size()) - 1);
+	constexpr auto kChunk = 64;
+	constexpr auto kIterations = 4096;
+	auto processed = 0;
+	auto iterations = 0;
+	while (_searchBackfillIndex >= 0
+		&& processed != kChunk
+		&& iterations != kIterations) {
+		++iterations;
+		const auto index = _searchBackfillIndex--;
+		const auto &record = _history[index];
+		if (!record.payloadSealed
+			|| record.payloadUnreadable
+			|| !searchSlotMissing(record.msgId)) {
+			continue;
+		}
+		const auto wasLoaded = record.payloadLoaded;
+		ensurePayloadAt(index);
+		const auto &loaded = _history[index];
+		if (loaded.payloadUnreadable) {
+			continue;
+		}
+		writeSearchSlot(loaded);
+		++processed;
+		if (!wasLoaded
+			&& !(index >= _windowLo && index <= _windowHi)) {
+			unloadPayloadAt(index);
+		}
+	}
+	if (_searchBackfillIndex >= 0) {
+		_searchBackfillTimer.callOnce(4);
+	} else {
+		_searchBackfillDone = true;
+	}
+}
+
+const Search::Slot *Chat::findSearchSlot(int64 msgId) const {
+	const auto i = ranges::lower_bound(
+		_searchSlots,
+		msgId,
+		ranges::less(),
+		&SearchSlotEntry::msgId);
+	return (i != end(_searchSlots) && i->msgId == msgId)
+		? &i->slot
+		: nullptr;
+}
+
+bool Chat::searchSlotMissing(int64 msgId) const {
+	return !findSearchSlot(msgId);
+}
+
+void Chat::writeSearchSlot(const HistoryRecord &record) {
+	if (record.payloadUnreadable) {
+		dropSearchSlot(record.msgId);
+		return;
+	}
+	const auto slot = Search::BuildSlot(record.text, record.hasMedia);
+	if (!_owner->writeSearchSlot(
+			_state.id(),
+			record.msgId,
+			Search::SerializeSlot(slot))) {
+		dropSearchSlot(record.msgId);
+		return;
+	}
+	updateSearchSlot(record.msgId, slot);
+}
+
+void Chat::updateSearchSlot(int64 msgId, const Search::Slot &slot) {
+	if (!_searchSlotsLoaded) {
+		return;
+	}
+	const auto i = ranges::lower_bound(
+		_searchSlots,
+		msgId,
+		ranges::less(),
+		&SearchSlotEntry::msgId);
+	if (i != end(_searchSlots) && i->msgId == msgId) {
+		i->slot = slot;
+	} else {
+		_searchSlots.insert(i, { msgId, slot });
+	}
+}
+
+void Chat::dropSearchSlot(int64 msgId) {
+	if (!_searchSlotsLoaded) {
+		return;
+	}
+	const auto i = ranges::lower_bound(
+		_searchSlots,
+		msgId,
+		ranges::less(),
+		&SearchSlotEntry::msgId);
+	if (i != end(_searchSlots) && i->msgId == msgId) {
+		Search::WipeSlot(i->slot);
+		_searchSlots.erase(i);
+	}
+}
+
+void Chat::clearSearchSlotsLocal() {
+	wipeSearchSlots();
+	invalidateSearchCache();
+}
+
+void Chat::wipeSearchSlots() {
+	for (auto &entry : _searchSlots) {
+		Search::WipeSlot(entry.slot);
+	}
+	_searchSlots.clear();
+	_searchSlots.shrink_to_fit();
+	_searchSlotsLoaded = false;
+	_searchBackfillIndex = -1;
+	_searchBackfillDone = false;
+	_searchBackfillTimer.cancel();
+	invalidateSearchCache();
+}
+
+int Chat::searchUnindexedCount() const {
+	auto result = 0;
+	for (const auto &record : _history) {
+		if (record.ttlChange || record.screenshot) {
+			continue;
+		}
+		if (searchSlotMissing(record.msgId)) {
+			++result;
+		}
+	}
+	return result;
+}
+
+QString Chat::searchSlotInfo(MsgId msgId) const {
+	const auto slot = findSearchSlot(msgId.bare);
+	if (!slot) {
+		return u"missing"_q;
+	}
+	auto bits = 0;
+	for (const auto word : slot->bloom) {
+		bits += std::popcount(word);
+	}
+	return u"v=%1 flags=%2 unique=%3 bits=%4 overflow=%5 empty=%6"_q
+		.arg(Search::kSlotVersion)
+		.arg(int(slot->flags))
+		.arg(int(slot->unique))
+		.arg(bits)
+		.arg(slot->overflow() ? 1 : 0)
+		.arg(slot->empty() ? 1 : 0);
+}
+
+void Chat::buildSearchCache(
+		const QString &trimmed,
+		const QString &folded) {
+	const auto started = crl::now();
+	const auto loadsBefore = _owner->historyEntriesLoads();
+	auto stats = SearchStats();
+	auto &cache = _searchCache;
+	cache.folded = folded;
+	cache.matches.clear();
+	const auto useFilter = int(folded.size())
+		>= Search::kShortQueryLimit;
+	auto candidates = std::vector<int>();
+	for (auto i = 0; i != int(_history.size()); ++i) {
+		const auto &record = _history[i];
+		if (record.ttlChange || record.screenshot) {
+			continue;
+		}
+		++stats.slots;
+		const auto slot = findSearchSlot(record.msgId);
+		if (slot) {
+			if (slot->empty()) {
+				continue;
+			}
+			if (useFilter
+				&& !Search::SlotMayMatch(
+				*slot,
+				folded)) {
+				continue;
+			}
+		} else {
+			if (record.payloadUnreadable) {
+				continue;
+			}
+			++stats.unindexed;
+		}
+		++stats.candidates;
+		candidates.push_back(i);
+	}
+	constexpr auto kBatch = 256;
+	for (auto start = 0; start < int(
+		candidates.size()); start += kBatch) {
+		const auto till = std::min(
+			start + kBatch,
+			int(candidates.size()));
+		auto indexes = std::vector<int>(
+			candidates.begin() + start,
+			candidates.begin() + till);
+		auto wasLoaded = std::vector<char>(indexes.size(), 0);
+		for (auto j = 0; j != int(indexes.size()); ++j) {
+			wasLoaded[j]
+				= _history[indexes[j]].payloadLoaded ? 1 : 0;
+		}
+		ensurePayloadsAt(indexes);
+		for (auto j = 0; j != int(indexes.size()); ++j) {
+			const auto index = indexes[j];
+			const auto &record = _history[index];
+			++stats.verified;
+			if (!wasLoaded[j]) {
+				++stats.payloadReads;
+			}
+			if (!record.payloadUnreadable
+				&& Search::Matches(record.text, trimmed)) {
+				cache.matches.push_back(record.msgId);
+			}
+		}
+		for (auto j = 0; j != int(indexes.size()); ++j) {
+			const auto index = indexes[j];
+			if (!wasLoaded[j]
+				&& !(index >= _windowLo
+					&& index <= _windowHi)) {
+				unloadPayloadAt(index);
+			}
+		}
+	}
+	std::sort(
+		cache.matches.begin(),
+		cache.matches.end(),
+		std::greater<>());
+	cache.valid = true;
+	stats.fullLoads = _owner->historyEntriesLoads() - loadsBefore;
+	stats.elapsed = crl::now() - started;
+	_lastSearchStats = stats;
+}
+
+Chat::SearchResult Chat::searchLocal(
+		const QString &query,
+		MsgId below,
+		int limit) {
+	const auto started = crl::now();
+	auto result = SearchResult();
+	const auto trimmed = query.trimmed();
+	if (trimmed.isEmpty() || limit <= 0) {
+		return result;
+	}
+	ensureSearchSlots();
+	const auto folded = Search::Fold(trimmed);
+	if (!_searchCache.valid || _searchCache.folded != folded) {
+		buildSearchCache(trimmed, folded);
+	}
+	result.total = int(_searchCache.matches.size());
+	for (const auto msgId : _searchCache.matches) {
+		if (below && (MsgId(msgId) >= below)) {
+			continue;
+		}
+		result.ids.push_back(msgId);
+		if (int(result.ids.size()) == limit) {
+			break;
+		}
+	}
+	_lastSearchStats.elapsed = crl::now() - started;
+	return result;
+}
+
+void Chat::invalidateSearchCache() {
+	_searchCache.valid = false;
+	_searchCache.folded.clear();
+	_searchCache.matches.clear();
+}
+
+} // namespace SecretChats

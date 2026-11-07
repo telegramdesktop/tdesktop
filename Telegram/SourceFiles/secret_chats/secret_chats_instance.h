@@ -207,6 +207,8 @@ public:
 	void registerMediaChat(uint64 fileId, SecretChatId chatId);
 	void releaseFileSecret(uint64 fileId);
 
+	void wipeSearchCaches();
+
 	void testDropNext(int32 rawId) {
 		_testDropNext = rawId;
 	}

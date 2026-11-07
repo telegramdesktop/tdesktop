@@ -11,8 +11,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/timer.h"
 #include "mtproto/sender.h"
 #include "secret_chats/secret_chats_chat_media.h"
+#include "secret_chats/secret_chats_chat_search.h"
 #include "secret_chats/secret_chats_chat_window.h"
 #include "secret_chats/secret_chats_encryption.h"
+#include "secret_chats/secret_chats_search.h"
 #include "secret_chats/secret_chats_store.h"
 #include "secret_scheme.h"
 
@@ -133,10 +135,37 @@ public:
 		int total = 0;
 		std::vector<int64> ids;
 	};
+	struct SearchStats {
+		int slots = 0;
+		int candidates = 0;
+		int payloadReads = 0;
+		int verified = 0;
+		int unindexed = 0;
+		int fullLoads = 0;
+		crl::time elapsed = 0;
+	};
 	[[nodiscard]] SearchResult searchLocal(
 		const QString &query,
 		MsgId below,
 		int limit);
+	[[nodiscard]] const SearchStats &lastSearchStats() const {
+		return _lastSearchStats;
+	}
+	// Diagnostics for test hooks; the sketch never exposes text.
+	[[nodiscard]] QString searchSlotInfo(MsgId msgId) const;
+	[[nodiscard]] int searchSlotCount() const {
+		return int(_searchSlots.size());
+	}
+	[[nodiscard]] int searchUnindexedCount() const;
+	void loadSearchIndexForTest() {
+		ensureSearchSlots();
+	}
+	void wipeSearchCache() {
+		wipeSearchSlots();
+	}
+	[[nodiscard]] bool searchSlotsLoadedForTest() const {
+		return _searchSlotsLoaded;
+	}
 
 	void sendTyping(bool typing);
 
@@ -356,6 +385,23 @@ private:
 	void updateUnreadFlags();
 	void ensurePayloadAt(int index);
 	void ensurePayloads(int from, int till);
+	void ensurePayloadsAt(const std::vector<int> &indexes);
+	void applyPayloads(
+		const std::vector<int> &indexes,
+		const std::vector<QByteArray> &payloads);
+
+	void ensureSearchSlots();
+	void scheduleSearchBackfill();
+	void backfillSearchSlotsChunk();
+	void writeSearchSlot(const HistoryRecord &record);
+	void clearSearchSlotsLocal();
+	void updateSearchSlot(int64 msgId, const Search::Slot &slot);
+	void dropSearchSlot(int64 msgId);
+	[[nodiscard]] const Search::Slot *findSearchSlot(int64 msgId) const;
+	[[nodiscard]] bool searchSlotMissing(int64 msgId) const;
+	void wipeSearchSlots();
+	void buildSearchCache(const QString &trimmed, const QString &folded);
+	void invalidateSearchCache();
 	void unloadPayloadAt(int index);
 	void unloadPayloads();
 	void unloadPayloadOutside(int from, int till);
@@ -427,6 +473,19 @@ private:
 	int _windowHi = -1;
 	bool _materializing = false;
 	base::Timer _ttlTimer;
+
+	struct SearchCache {
+		QString folded;
+		std::vector<int64> matches;
+		bool valid = false;
+	};
+	std::vector<SearchSlotEntry> _searchSlots;
+	SearchCache _searchCache;
+	SearchStats _lastSearchStats;
+	base::Timer _searchBackfillTimer;
+	bool _searchSlotsLoaded = false;
+	bool _searchBackfillDone = false;
+	int _searchBackfillIndex = -1;
 
 	base::flat_map<int64, PendingUpload> _pendingUploads;
 

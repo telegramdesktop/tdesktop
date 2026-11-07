@@ -37,12 +37,26 @@ void Chat::ensurePayloads(int from, int till) {
 	if (from > till) {
 		return;
 	}
+	auto indexes = std::vector<int>();
+	indexes.reserve(till - from + 1);
+	for (auto i = from; i <= till; ++i) {
+		indexes.push_back(i);
+	}
+	ensurePayloadsAt(indexes);
+}
+
+void Chat::ensurePayloadsAt(const std::vector<int> &indexes) {
 	auto requests = std::vector<std::pair<
 		int64,
 		Storage::details::SecretChatLogLocation>>();
-	auto indexes = std::vector<int>();
-	for (auto i = from; i <= till; ++i) {
-		auto &record = _history[i];
+	auto wanted = std::vector<int>();
+	requests.reserve(indexes.size());
+	wanted.reserve(indexes.size());
+	for (const auto index : indexes) {
+		if (index < 0 || index >= int(_history.size())) {
+			continue;
+		}
+		auto &record = _history[index];
 		if (record.payloadLoaded) {
 			continue;
 		}
@@ -50,7 +64,7 @@ void Chat::ensurePayloads(int from, int till) {
 			record.msgId,
 			HistoryPayloadLocation(record),
 		});
-		indexes.push_back(i);
+		wanted.push_back(index);
 	}
 	if (requests.empty()) {
 		return;
@@ -58,6 +72,12 @@ void Chat::ensurePayloads(int from, int till) {
 	const auto payloads = _owner->loadHistoryPayloads(
 		_state.id(),
 		requests);
+	applyPayloads(wanted, payloads);
+}
+
+void Chat::applyPayloads(
+		const std::vector<int> &indexes,
+		const std::vector<QByteArray> &payloads) {
 	for (auto j = 0; j != int(indexes.size()); ++j) {
 		auto &record = _history[indexes[j]];
 		record.payloadLoaded = true;
@@ -66,6 +86,7 @@ void Chat::ensurePayloads(int from, int till) {
 				("SecretChats Error: payload of record %1 is "
 					"no longer "
 				"readable.").arg(record.msgId));
+			record.payloadUnreadable = true;
 			continue;
 		}
 		if (record.payloadSealed) {
@@ -74,6 +95,9 @@ void Chat::ensurePayloads(int from, int till) {
 					("SecretChats Error: could not parse "
 						"the payload of "
 					"record %1.").arg(record.msgId));
+				record.payloadUnreadable = true;
+			} else {
+				record.payloadUnreadable = false;
 			}
 		} else {
 			auto legacy = DeserializeRecord(payloads[j]);
@@ -82,6 +106,7 @@ void Chat::ensurePayloads(int from, int till) {
 					("SecretChats Error: could not parse "
 						"legacy record %1."
 					).arg(record.msgId));
+				record.payloadUnreadable = true;
 				continue;
 			}
 			record.text = std::move(legacy->text);
@@ -89,6 +114,7 @@ void Chat::ensurePayloads(int from, int till) {
 			record.mediaTl = std::move(legacy->mediaTl);
 			record.file = legacy->file;
 			record.viaBotName = std::move(legacy->viaBotName);
+			record.payloadUnreadable = false;
 		}
 		record.hasMedia = !record.mediaTl.isEmpty();
 		record.fileValid = record.file.valid();
@@ -150,6 +176,8 @@ void Chat::writeRecord(HistoryRecord &record, bool updatePayload) {
 		record.payloadLoaded = true;
 		record.hasMedia = !record.mediaTl.isEmpty();
 		record.fileValid = record.file.valid();
+		invalidateSearchCache();
+		writeSearchSlot(record);
 	}
 	writeHead(record);
 }
@@ -196,11 +224,13 @@ void Chat::compactPayloadLog() {
 		for (auto &record : _history) {
 			if (drop.contains(record.msgId)) {
 				removeRecordStorage(record.msgId);
+				dropSearchSlot(record.msgId);
 			} else {
 				kept.push_back(std::move(record));
 			}
 		}
 		_history = std::move(kept);
+		invalidateSearchCache();
 		changed = true;
 	}
 	if (!changed) {
@@ -392,59 +422,6 @@ QString Chat::recordText(MsgId msgId) {
 	}
 	ensurePayloadAt(int(i - begin(_history)));
 	return i->text;
-}
-
-Chat::SearchResult Chat::searchLocal(
-		const QString &query,
-		MsgId below,
-		int limit) {
-	auto result = SearchResult();
-	const auto trimmed = query.trimmed();
-	if (trimmed.isEmpty() || limit <= 0) {
-		return result;
-	}
-	const auto entries = _owner->loadHistoryEntries(_state.id());
-	auto service = base::flat_set<int64>();
-	for (const auto &record : _history) {
-		if (record.ttlChange || record.screenshot) {
-			service.emplace(record.msgId);
-		}
-	}
-	auto matches = std::vector<int64>();
-	for (const auto &entry : entries) {
-		if (service.contains(entry.msgId)) {
-			continue;
-		}
-		auto text = QString();
-		if (entry.sealed) {
-			auto record = HistoryRecord();
-			record.msgId = entry.msgId;
-			if (!ApplyPayload(record, entry.payload)) {
-				continue;
-			}
-			text = std::move(record.text);
-		} else if (const auto legacy = DeserializeRecord(
-			entry.payload)) {
-			text = legacy->text;
-		} else {
-			continue;
-		}
-		if (text.contains(trimmed, Qt::CaseInsensitive)) {
-			matches.push_back(entry.msgId);
-		}
-	}
-	ranges::sort(matches, ranges::greater());
-	result.total = int(matches.size());
-	for (const auto msgId : matches) {
-		if (below && (MsgId(msgId) >= below)) {
-			continue;
-		}
-		result.ids.push_back(msgId);
-		if (int(result.ids.size()) == limit) {
-			break;
-		}
-	}
-	return result;
 }
 
 } // namespace SecretChats

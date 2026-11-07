@@ -72,6 +72,12 @@ Instance::Instance(not_null<Main::Session*> session)
 	) | rpl::on_next([=] {
 		[[maybe_unused]] const auto unlocked = retryLocked();
 	}, _lifetime);
+	Core::App().passcodeLockChanges(
+	) | rpl::on_next([=](bool locked) {
+		if (locked) {
+			wipeSearchCaches();
+		}
+	}, _lifetime);
 }
 
 Instance::~Instance() = default;
@@ -833,6 +839,12 @@ void Instance::applyDifference(
 	}
 	if (_pendingMessages.empty()) {
 		_qtsGapTimer.cancel();
+	}
+}
+
+void Instance::wipeSearchCaches() {
+	for (const auto &[id, chat] : _chats) {
+		chat->wipeSearchCache();
 	}
 }
 

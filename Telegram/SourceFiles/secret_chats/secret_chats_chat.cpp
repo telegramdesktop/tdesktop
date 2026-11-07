@@ -39,6 +39,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/details/storage_secret_chat_log.h"
 #include "ui/text/format_values.h"
 
+#include <bit>
+
 namespace SecretChats {
 
 using NotifyLayerAction = SecretApi::MTPDdecryptedMessageActionNotifyLayer;
@@ -84,6 +86,11 @@ constexpr auto kResendServedPerWindow = 4096;
 		break;
 	}
 	return MTP_inputEncryptedFileEmpty();
+}
+
+[[nodiscard]] bool SearchInjectPoint(const char *point) {
+	const auto value = qEnvironmentVariable("TDESKTOP_SEARCH_INJECT");
+	return value == QLatin1String(point);
 }
 
 } // namespace
@@ -133,6 +140,7 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 , _api(&owner->session().api().instance())
 , _state(std::move(state)) {
 	_ttlTimer.setCallback([=] { destroyExpiredRecords(); });
+	_searchBackfillTimer.setCallback([=] { backfillSearchSlotsChunk(); });
 	const auto data = &session().data();
 	const auto user = data->user(_state.userId);
 	if (!user->isMinimalLoaded()) {
@@ -339,7 +347,9 @@ void Chat::dropRecordOfRemovedItem(int64 msgId) {
 	}
 }
 
-Chat::~Chat() = default;
+Chat::~Chat() {
+	wipeSearchSlots();
+}
 
 not_null<UserData*> Chat::user() const {
 	return _peer->user();
@@ -1070,6 +1080,7 @@ void Chat::wipeSecrets() {
 		}
 	}
 	_history.clear();
+	wipeSearchSlots();
 	for (auto &[msgId, pending] : _pendingUploads) {
 		WipeAndClear(pending.mediaTl);
 		WipeAndClear(pending.entitiesTl);
@@ -1904,6 +1915,7 @@ void Chat::applyHistoryCounts() {
 }
 
 void Chat::logAppend(HistoryRecord &record) {
+	invalidateSearchCache();
 	record.payloadLoaded = true;
 	record.payloadSealed = true;
 	record.hasMedia = !record.mediaTl.isEmpty();
@@ -1922,7 +1934,12 @@ void Chat::logAppend(HistoryRecord &record) {
 	record.payloadOffset = location->offset;
 	record.payloadSeq = location->seq;
 	record.payloadMac = location->mac;
-	writeHead(record);
+	if (!SearchInjectPoint("payload-slot")) {
+		writeSearchSlot(record);
+	}
+	if (!SearchInjectPoint("slot-head")) {
+		writeHead(record);
+	}
 }
 
 void Chat::logUpdate(const HistoryRecord &record) {
@@ -1935,10 +1952,13 @@ void Chat::logUpdatePayload(HistoryRecord &record) {
 
 void Chat::logRemove(int64 msgId) {
 	removeRecordStorage(msgId);
+	dropSearchSlot(msgId);
+	invalidateSearchCache();
 }
 
 void Chat::logClear() {
 	_owner->clearHistory(_state.id());
+	clearSearchSlotsLocal();
 }
 
 void Chat::restoreOutbox() {
