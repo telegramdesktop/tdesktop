@@ -2488,6 +2488,8 @@ PRIVATE
     storage/details/storage_secret_chat_keys.h
     storage/details/storage_secret_chat_log.cpp
     storage/details/storage_secret_chat_log.h
+    storage/details/storage_secret_chat_log_batch.cpp
+    storage/details/storage_secret_chat_log_batch.h
     storage/details/storage_secret_chat_master.cpp
     storage/details/storage_secret_chat_master.h
     storage/details/storage_settings_scheme.cpp

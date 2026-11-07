@@ -8,13 +8,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/details/storage_secret_chat_log.h"
 
 #include "base/crc32hash.h"
-#include "base/flat_map.h"
 #include "base/openssl_help.h"
 #include "logs.h"
 #include "storage/details/storage_secret_chat_file.h"
+#include "storage/details/storage_secret_chat_log_batch.h"
 
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
+#include <unordered_map>
 
 #ifdef Q_OS_WIN
 #include <io.h>
@@ -29,7 +30,6 @@ namespace {
 
 constexpr auto kBlockSize = int64(CtrState::kBlockSize);
 
-constexpr auto kMaxPayloadSize = qint32(4 * 1024 * 1024);
 constexpr auto kCompactThreshold = int64(128);
 
 constexpr auto kLogFormatVersion = qint32(1);
@@ -278,6 +278,16 @@ std::vector<SecretChatLogLocation> SecretChatLog::write(
 			"dropping the batch.").arg(_path));
 		return locations;
 	}
+	if (!_hadFloor && !storeAnchor()) {
+		LOG(("SecretChats Error: could not store the anchor of '%1', "
+			"dropping the batch.").arg(_path));
+		return locations;
+	}
+	if (!_file.seek(_file.size())) {
+		LOG(("SecretChats Error: could not seek to the end of '%1', "
+			"dropping the batch.").arg(_path));
+		return locations;
+	}
 	auto cleared = false;
 	for (auto i = 0; i != int(ops.size()); ++i) {
 		const auto &op = ops[i];
@@ -349,7 +359,7 @@ std::vector<SecretChatLogEntry> SecretChatLog::compactNow(bool force) {
 	if (!replayed) {
 		return written;
 	}
-	if (replayed->frames != replayed->liveCount()) {
+	if (force || replayed->records != replayed->liveCount()) {
 		compact(std::move(*replayed), &written);
 	} else {
 		written.reserve(replayed->live.size());
@@ -517,6 +527,7 @@ auto SecretChatLog::openAndReplay() -> std::optional<ReplayResult> {
 		replayed = ReplayResult{ .frames = _chain.seq };
 	}
 	_frameCount = replayed->frames;
+	_recordCount = replayed->records;
 	_liveCount = replayed->liveCount();
 	_opened = true;
 	if (_freshGeneration
@@ -599,7 +610,7 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 		result.frames = _chain.seq;
 		return result;
 	}
-	auto index = base::flat_map<qint64, size_t>();
+	auto index = std::unordered_map<qint64, size_t>();
 	auto body = QByteArray();
 	const auto size = _file.size();
 	auto torn = false;
@@ -616,6 +627,7 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 			"quarantining.").arg(_path));
 		outcome = Outcome::Tamper;
 	};
+	auto frameIndex = int64(0);
 
 	while (_file.offset() < size) {
 		const auto frameStart = _file.offset();
@@ -629,13 +641,27 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 			break;
 		}
 		using Type = SecretChatLogOp::Type;
-		if (!chain && (header.op != qint32(Type::Format))) {
+		const auto failAt = [&](const char *check) {
+			LOG(("SecretChats Error: history log '%1' "
+				"frame %2 at %3 "
+				"(op %4, size %5, seq %6) failed %7."
+				).arg(_path)
+				.arg(frameIndex)
+				.arg(frameStart)
+				.arg(header.op)
+				.arg(header.size)
+				.arg(header.seq)
+				.arg(check));
 			failTamper();
+		};
+		++frameIndex;
+		if (!chain && (header.op != qint32(Type::Format))) {
+			failAt("the leading format");
 			break;
 		}
 		const auto type = static_cast<Type>(header.op);
 		const auto known = (header.op >= qint32(Type::Append))
-			&& (header.op <= qint32(Type::Clear));
+			&& (header.op <= qint32(Type::AppendBatch));
 		const auto emptyOp
 			= (type == Type::Remove)
 			|| (type == Type::Clear);
@@ -651,11 +677,7 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 			if (!rollbackToTail(frameStart)) {
 				return std::nullopt;
 			}
-			if (frameStart + kHeaderSize >= size) {
-				torn = true;
-				break;
-			}
-			failTamper();
+			torn = true;
 			break;
 		}
 		if (frameStart + kHeaderSize + bodySize > size) {
@@ -696,13 +718,13 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 				torn = true;
 				break;
 			}
-			failTamper();
+			failAt("the checksum");
 			break;
 		}
 		if (first) {
 			auto version = qint32();
 			if (header.size != sizeof(version) + kChainSaltSize) {
-				failTamper();
+				failAt("the format size");
 				break;
 			}
 			memcpy(
@@ -710,7 +732,7 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 				payload.constData(),
 				sizeof(version));
 			if (version != kLogFormatVersion) {
-				failTamper();
+				failAt("the format version");
 				break;
 			}
 			chain = SecretChatLogChain{
@@ -729,11 +751,11 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 			header,
 			body,
 				header.size + sizeof(storedChecksum))) {
-			failTamper();
+			failAt("the chain mac");
 			break;
 		}
 		if (!first && (header.seq != chain->seq + 1)) {
-			failTamper();
+			failAt("the sequence");
 			break;
 		}
 		const auto before = SecretChatLogLocation{
@@ -744,23 +766,49 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 		chain->prev = storedMac;
 		chain->seq = header.seq;
 		++result.frames;
+		const auto applyRecord = [&](
+				qint64 key,
+				QByteArray data,
+				const SecretChatLogLocation &location) {
+			const auto i = index.find(key);
+			if (i != end(index)) {
+				result.live[i->second].payload = std::move(
+					data);
+				result.live[i->second].location = location;
+			} else {
+				index.emplace(key, result.live.size());
+				result.live.push_back({
+					.key = key,
+					.payload = std::move(data),
+					.location = location,
+				});
+			}
+		};
 		switch (type) {
 		case Type::Format:
 			break;
 		case Type::Append:
-		case Type::Update: {
-			const auto i = index.find(header.key);
-			if (i != end(index)) {
-				result.live[i->second].payload = std::move(
-					payload);
-				result.live[i->second].location = before;
-			} else {
-				index.emplace(header.key, result.live.size());
-				result.live.push_back({
-					.key = header.key,
-					.payload = std::move(payload),
-					.location = before,
-				});
+		case Type::Update:
+			applyRecord(header.key, std::move(payload), before);
+			++result.records;
+			break;
+		case Type::AppendBatch: {
+			auto records = std::vector<SecretChatLogBatchEntry>();
+			if (!DecodeBatch(payload, &records)) {
+				LOG(("SecretChats Error: history log "
+					"'%1' has an "
+					"unreadable batch frame %2.").arg(
+						_path
+					).arg(header.seq));
+				outcome = Outcome::Tamper;
+				break;
+			}
+			for (auto &record : records) {
+				applyRecord(
+					record.key,
+					std::move(record.payload),
+					before);
+				++result.records;
 			}
 		} break;
 		case Type::Remove: {
@@ -774,6 +822,9 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 		case Type::Clear:
 			result.live.clear();
 			index.clear();
+			break;
+		}
+		if (outcome != Outcome::Ok) {
 			break;
 		}
 	}
@@ -810,7 +861,7 @@ bool SecretChatLog::readFrame(
 	using Type = SecretChatLogOp::Type;
 	const auto type = static_cast<Type>(header.op);
 	const auto known = (header.op >= qint32(Type::Append))
-		&& (header.op <= qint32(Type::Clear));
+		&& (header.op <= qint32(Type::AppendBatch));
 	const auto emptyOp = (type == Type::Remove) || (type == Type::Clear);
 	const auto sane = known
 		&& (header.size >= 0)
@@ -906,14 +957,33 @@ bool SecretChatLog::recoverTailFromCatalog() {
 				.seq = after.seq
 			};
 		auto frames = entry.frames + 1;
+		auto records = entry.frames;
 		auto live = entry.live;
-		if (op == qint32(SecretChatLogOp::Type::Append)) {
-			++live;
-		} else if (op == qint32(SecretChatLogOp::Type::Clear)) {
-			live = 0;
-		} else if (op == qint32(SecretChatLogOp::Type::Remove)) {
-			live = std::max(live - 1, int64(0));
-		}
+		const auto applyOp = [&](
+				qint32 type,
+				const QByteArray &data,
+				int64 &liveCount,
+				int64 &recordCount) {
+			if (type == qint32(SecretChatLogOp::Type::Append)) {
+				++liveCount;
+				++recordCount;
+			} else if (type == qint32(
+				SecretChatLogOp::Type::AppendBatch)) {
+				const auto count = BatchRecordCount(data);
+				liveCount += count;
+				recordCount += count;
+			} else if (type == qint32(
+				SecretChatLogOp::Type::Update)) {
+				++recordCount;
+			} else if (type == qint32(
+				SecretChatLogOp::Type::Clear)) {
+				liveCount = 0;
+			} else if (type == qint32(
+				SecretChatLogOp::Type::Remove)) {
+				liveCount = std::max(liveCount - 1, int64(0));
+			}
+		};
+		applyOp(op, payload, live, records);
 		auto offset = after.offset;
 		auto ok = true;
 		while (offset < _file.size()) {
@@ -938,15 +1008,7 @@ bool SecretChatLog::recoverTailFromCatalog() {
 			chain = { .prev = next.mac, .seq = next.seq };
 			offset = next.offset;
 			++frames;
-			if (nextOp == qint32(SecretChatLogOp::Type::Append)) {
-				++live;
-			} else if (nextOp == qint32(
-				SecretChatLogOp::Type::Clear)) {
-				live = 0;
-			} else if (nextOp == qint32(
-				SecretChatLogOp::Type::Remove)) {
-				live = std::max(live - 1, int64(0));
-			}
+			applyOp(nextOp, payload, live, records);
 		}
 		if (!ok) {
 			continue;
@@ -954,6 +1016,7 @@ bool SecretChatLog::recoverTailFromCatalog() {
 		_chain = chain;
 		_frameCount = frames;
 		_liveCount = live;
+		_recordCount = records;
 		if (!_file.seek(_file.size())) {
 			continue;
 		}
@@ -1094,9 +1157,16 @@ void SecretChatLog::applyToCounters(const SecretChatLogOp &op) {
 	++_frameCount;
 	switch (op.type) {
 	case SecretChatLogOp::Type::Append:
-		++_liveCount;
-		break;
 	case SecretChatLogOp::Type::Update:
+		++_recordCount;
+		if (op.type == SecretChatLogOp::Type::Append) {
+			++_liveCount;
+		}
+		break;
+	case SecretChatLogOp::Type::AppendBatch:
+		_recordCount += BatchRecordCount(op.payload);
+		_liveCount += BatchRecordCount(op.payload);
+		break;
 	case SecretChatLogOp::Type::Format:
 		break;
 	case SecretChatLogOp::Type::Remove:
@@ -1111,7 +1181,7 @@ void SecretChatLog::applyToCounters(const SecretChatLogOp &op) {
 }
 
 bool SecretChatLog::compactRequired() const {
-	const auto stale = _frameCount - _liveCount;
+	const auto stale = _recordCount - _liveCount;
 	return stale >= std::max(_liveCount, kCompactThreshold);
 }
 
@@ -1153,22 +1223,50 @@ void SecretChatLog::compact(
 		return;
 	}
 	++frames;
-	for (const auto &entry : replayed.live) {
-		if (entry.payload.isEmpty()) {
-			continue;
-		}
-		const auto op = SecretChatLogOp{
-			.type = SecretChatLogOp::Type::Append,
-			.key = entry.key,
-			.payload = entry.payload,
-		};
+	const auto packSize = std::clamp(_batchSize, 1, kMaxBatchRecords);
+	auto pack = std::vector<SecretChatLogBatchEntry>();
+	pack.reserve(packSize);
+	const auto flushPack = [&] {
 		const auto before = SecretChatLogLocation{
 			.offset = fresh.offset(),
 			.seq = chain.seq + 1,
 			.mac = chain.prev,
 		};
 		addCatalog(before.offset, before.seq, before.mac);
+		auto op = SecretChatLogOp{
+			.type = SecretChatLogOp::Type::Append,
+			.key = pack.front().key,
+			.payload = pack.front().payload,
+		};
+		if (pack.size() > 1) {
+			op.type = SecretChatLogOp::Type::AppendBatch;
+			op.key = 0;
+			op.payload = EncodeBatch(pack);
+		}
 		if (!WriteFrame(fresh, op, chain)) {
+			return false;
+		}
+		++frames;
+		for (const auto &entry : pack) {
+			++live;
+			if (written) {
+				written->push_back({
+					.key = entry.key,
+					.payload = entry.payload,
+					.location = before,
+				});
+			}
+		}
+		pack.clear();
+		return true;
+	};
+	for (const auto &entry : replayed.live) {
+		if (entry.payload.isEmpty()) {
+			continue;
+		}
+		pack.push_back(
+			{ .key = entry.key, .payload = entry.payload });
+		if (int(pack.size()) == packSize && !flushPack()) {
 			LOG(
 				("SecretChats Error: could not write history "
 					"log compaction "
@@ -1177,15 +1275,14 @@ void SecretChatLog::compact(
 			QFile::remove(ready);
 			return;
 		}
-		++frames;
-		++live;
-		if (written) {
-			written->push_back({
-				.key = entry.key,
-				.payload = entry.payload,
-				.location = before,
-			});
-		}
+	}
+	if (!pack.empty() && !flushPack()) {
+		LOG(("SecretChats Error: could not write "
+			"history log compaction "
+			"'%1'.").arg(ready));
+		fresh.close();
+		QFile::remove(ready);
+		return;
 	}
 	fresh.flush();
 	if (!SyncPathToDisk(ready)) {
@@ -1213,7 +1310,7 @@ void SecretChatLog::compact(
 
 void SecretChatLog::compactFromDisk() {
 	auto replayed = openAndReplay();
-	if (!replayed || replayed->frames == replayed->liveCount()) {
+	if (!replayed || replayed->records == replayed->liveCount()) {
 		return;
 	}
 	compact(std::move(*replayed));

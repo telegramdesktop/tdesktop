@@ -20,9 +20,15 @@ struct SecretChatLogOp {
 		Remove = 3,
 		Clear = 4,
 		Format = 5,
+		AppendBatch = 6,
 	};
 
 	Type type = Type::Append;
+	qint64 key = 0;
+	QByteArray payload;
+};
+
+struct SecretChatLogBatchEntry {
 	qint64 key = 0;
 	QByteArray payload;
 };
@@ -71,11 +77,29 @@ public:
 	[[nodiscard]] std::vector<SecretChatLogLocation> write(
 		const std::vector<SecretChatLogOp> &ops);
 
+	[[nodiscard]] bool writeBatch(
+		const std::vector<SecretChatLogBatchEntry> &entries);
+
+	void setBatchSize(int size);
+
 	void setAutoCompact(bool enabled);
 
 	void setDurable(bool enabled);
 	[[nodiscard]] std::vector<SecretChatLogEntry> compactNow(
 		bool force = false);
+
+	[[nodiscard]] int64 frameCount() const {
+		return _frameCount;
+	}
+	[[nodiscard]] int64 liveCount() const {
+		return _liveCount;
+	}
+	[[nodiscard]] int64 recordCount() const {
+		return _recordCount;
+	}
+	[[nodiscard]] int batchSize() const {
+		return _batchSize;
+	}
 
 	void close();
 
@@ -83,6 +107,7 @@ private:
 	struct ReplayResult {
 		std::vector<SecretChatLogEntry> live;
 		int64 frames = 0;
+		int64 records = 0;
 
 		[[nodiscard]] int64 liveCount() const;
 	};
@@ -160,6 +185,8 @@ private:
 	bool _hadJournal = false;
 	int64 _frameCount = 0;
 	int64 _liveCount = 0;
+	int64 _recordCount = 0;
+	int _batchSize = 0;
 	QByteArray _catalogTag;
 	int64 _catalogCount = 0;
 	bool _autoCompact = true;
