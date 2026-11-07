@@ -220,15 +220,21 @@ std::vector<SecretChatLogEntry> SecretChatLog::readAllEntries() {
 		return {};
 	}
 	auto result = std::vector<SecretChatLogEntry>();
+	if (_autoCompact && compactRequired()) {
+		result.reserve(replayed->live.size());
+		for (const auto &entry : replayed->live) {
+			if (!entry.payload.isEmpty()) {
+				result.push_back(entry);
+			}
+		}
+		compact(std::move(*replayed), &result);
+		return result;
+	}
 	result.reserve(replayed->live.size());
 	for (auto &entry : replayed->live) {
 		if (!entry.payload.isEmpty()) {
 			result.push_back(std::move(entry));
 		}
-	}
-	if (_autoCompact && compactRequired()) {
-		result.clear();
-		compact(std::move(*replayed), &result);
 	}
 	return result;
 }
