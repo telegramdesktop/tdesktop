@@ -152,6 +152,17 @@ static_assert(sizeof(FrameHeader) == kHeaderSize);
 	return HmacSha256(ConstSpan(macKey), ConstSpan(data));
 }
 
+[[nodiscard]] QByteArray JournalTag(
+		const QByteArray &key,
+		const QByteArray &prev,
+		const QByteArray &body) {
+	auto data = QByteArray();
+	data.reserve(prev.size() + body.size());
+	data.append(prev);
+	data.append(body);
+	return HmacSha256(ConstSpan(key), ConstSpan(data));
+}
+
 [[nodiscard]] bool SyncFile(QFile &file) {
 	file.flush();
 #ifdef Q_OS_WIN
@@ -191,6 +202,9 @@ SecretChatLog::SecretChatLog(
 , _catalogKey(DeriveKey(
 	_key,
 	"tprivate secret chat log catalog v2 " + role))
+, _journalKey(DeriveKey(
+	_key,
+	"tprivate secret chat log journal v2 " + role))
 , _journalTag(kMacSize, char(0)) {
 }
 
@@ -1401,10 +1415,8 @@ void SecretChatLog::readJournal() {
 			break; // torn tail: the entries before it still stand
 		}
 		const auto body = entry.left(kAnchorBodySize);
-		const auto tag = HmacSha256(
-			ConstSpan(_journalTag),
-			ConstSpan(body));
-		if (entry.mid(kAnchorBodySize) != tag) {
+		const auto tag = JournalTag(_journalKey, _journalTag, body);
+		if (!EqualBytes(entry.mid(kAnchorBodySize), tag)) {
 			break;
 		}
 		memcpy(&seq, body.constData(), sizeof(seq));
@@ -1441,9 +1453,10 @@ void SecretChatLog::appendJournalEntry() {
 		entry.data() + sizeof(_chain.seq),
 		_chain.prev.constData(),
 		kMacSize);
-	const auto tag = HmacSha256(
-		ConstSpan(_journalTag),
-		ConstSpan(entry.left(kAnchorBodySize)));
+	const auto tag = JournalTag(
+		_journalKey,
+		_journalTag,
+		entry.left(kAnchorBodySize));
 	memcpy(entry.data() + kAnchorBodySize, tag.constData(), kMacSize);
 	if (file.write(entry) != entry.size()) {
 		LOG(("SecretChats Error: could not write the journal of '%1'."
@@ -1473,10 +1486,10 @@ void SecretChatLog::compactJournal() {
 			entry.data() + sizeof(seq),
 			_journalMac.constData(),
 			kMacSize);
-		auto tag = QByteArray(kMacSize, char(0));
-		const auto next = HmacSha256(
-			ConstSpan(tag),
-			ConstSpan(entry.left(kAnchorBodySize)));
+		const auto next = JournalTag(
+			_journalKey,
+			QByteArray(kMacSize, char(0)),
+			entry.left(kAnchorBodySize));
 		memcpy(
 			entry.data() + kAnchorBodySize,
 			next.constData(),

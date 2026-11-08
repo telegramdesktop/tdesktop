@@ -175,6 +175,7 @@ private:
 	QByteArray _macKey;
 	QByteArray _anchorKey;
 	QByteArray _catalogKey;
+	QByteArray _journalKey;
 	File _file;
 	File _catalogFile;
 	SecretChatLogChain _chain;
