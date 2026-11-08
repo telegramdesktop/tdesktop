@@ -597,6 +597,7 @@ auto SecretChatLog::openAndReplay() -> std::optional<ReplayResult> {
 			}
 			if (_hadJournal) {
 				_journalSeq = _chain.seq;
+				SecretChats::WipeAndClear(_journalMac);
 				_journalMac = _chain.prev;
 				if (!compactJournal()) {
 					persisted = false;
@@ -1516,6 +1517,7 @@ void SecretChatLog::resetAnchor() {
 	_hadJournal = false;
 	_journalSeq = 0;
 	_journalCount = 0;
+	SecretChats::WipeAndClear(_journalTag);
 	_journalTag = QByteArray(kMacSize, char(0));
 }
 
@@ -1523,7 +1525,8 @@ void SecretChatLog::readJournal() {
 	_hadJournal = false;
 	_journalSeq = 0;
 	_journalCount = 0;
-	_journalMac = {};
+	SecretChats::WipeAndClear(_journalMac);
+	SecretChats::WipeAndClear(_journalTag);
 	_journalTag = QByteArray(kMacSize, char(0));
 	auto file = QFile(JournalPath(_path));
 	if (!file.open(QIODevice::ReadOnly)) {
@@ -1531,13 +1534,15 @@ void SecretChatLog::readJournal() {
 	}
 	auto seq = int64();
 	auto mac = QByteArray();
+	auto tag = QByteArray();
 	while (true) {
 		const auto entry = file.read(kJournalEntrySize);
 		if (entry.size() != kJournalEntrySize) {
 			break; // torn tail: the entries before it still stand
 		}
 		const auto body = entry.left(kAnchorBodySize);
-		const auto tag = JournalTag(_journalKey, _journalTag, body);
+		SecretChats::WipeAndClear(tag);
+		tag = JournalTag(_journalKey, _journalTag, body);
 		if (!EqualBytes(entry.mid(kAnchorBodySize), tag)) {
 			break;
 		}
@@ -1545,12 +1550,17 @@ void SecretChatLog::readJournal() {
 		if (seq <= _journalSeq) {
 			break;
 		}
+		SecretChats::WipeAndClear(mac);
 		mac = body.mid(sizeof(seq), kMacSize);
+		SecretChats::WipeAndClear(_journalTag);
 		_journalTag = tag;
 		_journalSeq = seq;
+		SecretChats::WipeAndClear(_journalMac);
 		_journalMac = mac;
 		++_journalCount;
 	}
+	SecretChats::WipeAndClear(tag);
+	SecretChats::WipeAndClear(mac);
 	if (_journalCount > 0) {
 		_hadJournal = true;
 	}
@@ -1585,8 +1595,10 @@ bool SecretChatLog::appendJournalEntry() {
 			).arg(_path));
 		return false;
 	}
+	SecretChats::WipeAndClear(_journalTag);
 	_journalTag = tag;
 	_journalSeq = _chain.seq;
+	SecretChats::WipeAndClear(_journalMac);
 	_journalMac = _chain.prev;
 	++_journalCount;
 	_hadJournal = true;
@@ -1629,6 +1641,7 @@ bool SecretChatLog::compactJournal() {
 		return false;
 	}
 	(void)SyncDirectoryToDisk(_path);
+	SecretChats::WipeAndClear(_journalTag);
 	_journalTag = QByteArray(kMacSize, char(0));
 	_journalCount = 1;
 	return true;
@@ -1674,6 +1687,7 @@ bool SecretChatLog::storeAnchor() {
 
 void SecretChatLog::resetCatalog() {
 	_catalogFile.close();
+	SecretChats::WipeAndClear(_catalogTag);
 	_catalogTag = QByteArray(kMacSize, char(0));
 	_catalogCount = 0;
 	QFile::remove(CatalogPath(_path));
@@ -1681,6 +1695,7 @@ void SecretChatLog::resetCatalog() {
 }
 
 std::vector<SecretChatLog::CatalogEntry> SecretChatLog::readCatalog() {
+	SecretChats::WipeAndClear(_catalogTag);
 	_catalogTag = QByteArray(kMacSize, char(0));
 	_catalogCount = 0;
 	auto result = std::vector<CatalogEntry>();
@@ -1733,6 +1748,7 @@ std::vector<SecretChatLog::CatalogEntry> SecretChatLog::readCatalog() {
 			body.constData() + 16 + kMacSize + 24,
 			sizeof(entry.reserved));
 		result.push_back(std::move(entry));
+		SecretChats::WipeAndClear(_catalogTag);
 		_catalogTag = tag;
 		++_catalogCount;
 		offset += kCatalogEntrySize;
@@ -1793,6 +1809,7 @@ bool SecretChatLog::appendCatalogEntry(const CatalogEntry &entry) {
 		return false;
 	}
 	_catalogFile.flush();
+	SecretChats::WipeAndClear(_catalogTag);
 	_catalogTag = tag;
 	++_catalogCount;
 	return true;
@@ -1859,6 +1876,7 @@ bool SecretChatLog::rewriteCatalog(
 		return false;
 	}
 	(void)SyncDirectoryToDisk(_path);
+	SecretChats::WipeAndClear(_catalogTag);
 	_catalogTag = tag;
 	_catalogCount = int64(entries.size());
 	return true;
