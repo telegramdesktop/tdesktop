@@ -182,6 +182,7 @@ private:
 	SecretChatLogChain _chain;
 	SecretChatLogAnchor _floor;
 	bool _hadFloor = false;
+	SecretChatLogChain _synced;
 	bool _freshGeneration = false;
 	QByteArray _journalTag;
 	QByteArray _journalMac;

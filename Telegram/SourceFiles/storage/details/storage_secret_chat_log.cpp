@@ -318,6 +318,8 @@ std::vector<SecretChatLogLocation> SecretChatLog::write(
 			"dropping the batch.").arg(_path));
 		return locations;
 	}
+	const auto chainAtEntry = _chain.seq;
+	const auto syncedAtEntry = _synced.seq;
 	auto cleared = false;
 	for (auto i = 0; i != int(ops.size()); ++i) {
 		const auto &op = ops[i];
@@ -372,7 +374,14 @@ std::vector<SecretChatLogLocation> SecretChatLog::write(
 		LOG(("SecretChats Error: could not sync log '%1' to disk."
 			).arg(_path));
 	}
-	if (reachedDisk && (_chain.seq > _journalSeq)) {
+	if (_durable && !reachedDisk) {
+		_tornTail = true;
+	} else if (reachedDisk && (syncedAtEntry == chainAtEntry)) {
+		_synced = _chain;
+	}
+	if (reachedDisk
+		&& (_chain.seq == _synced.seq)
+		&& (_chain.seq > _journalSeq)) {
 		appendJournalEntry();
 	}
 	if (_tornTail) {
@@ -472,10 +481,14 @@ bool SecretChatLog::ensureOpenedForWrite() {
 	if (!checkFloor()) {
 		return ensureOpened();
 	}
+	if (_hadFloor && (_floor.seq > _synced.seq)) {
+		_synced = { .prev = _floor.mac, .seq = _floor.seq };
+	}
 	_opened = true;
 	if (_freshGeneration
 		|| !_hadFloor
-		|| (_chain.seq > _floor.seq)) {
+		|| ((_chain.seq > _floor.seq)
+			&& (_chain.seq <= _synced.seq))) {
 		if (!storeAnchor()) {
 			LOG(
 				("SecretChats Error: could not store the "
@@ -588,13 +601,17 @@ auto SecretChatLog::openAndReplay() -> std::optional<ReplayResult> {
 		}
 		replayed = ReplayResult{ .frames = _chain.seq };
 	}
+	if (!_freshGeneration && _hadFloor && (_floor.seq > _synced.seq)) {
+		_synced = { .prev = _floor.mac, .seq = _floor.seq };
+	}
 	_frameCount = replayed->frames;
 	_recordCount = replayed->records;
 	_liveCount = replayed->liveCount();
 	_opened = true;
 	if (_freshGeneration
 		|| !_hadFloor
-		|| (_chain.seq > _floor.seq)) {
+		|| ((_chain.seq > _floor.seq)
+			&& (_chain.seq <= _synced.seq))) {
 		if (!storeAnchor()) {
 			LOG(
 				("SecretChats Error: could not store the "
@@ -669,6 +686,14 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 		}
 		_chain = chain;
 		_tornTail = false;
+		_file.flush();
+		if (!SyncPathToDisk(_path)) {
+			LOG(("SecretChats Error: could not sync fresh log "
+				"'%1' to disk."
+				).arg(_path));
+		} else {
+			_synced = chain;
+		}
 		result.frames = _chain.seq;
 		return result;
 	}
@@ -1114,6 +1139,8 @@ bool SecretChatLog::restartFresh() {
 			("SecretChats Error: could not sync fresh log '%1' "
 				"to disk."
 			).arg(_path));
+	} else {
+		_synced = chain;
 	}
 	_chain = chain;
 	_tornTail = false;
@@ -1353,7 +1380,8 @@ bool SecretChatLog::compact(
 		return false;
 	}
 	fresh.flush();
-	if (!SyncPathToDisk(ready)) {
+	const auto syncedToDisk = SyncPathToDisk(ready);
+	if (!syncedToDisk) {
 		LOG(("SecretChats Error: could not sync log '%1' to disk."
 			).arg(ready));
 	}
@@ -1363,6 +1391,10 @@ bool SecretChatLog::compact(
 	auto swapped = false;
 	if (File::Move(ready, _path)) {
 		swapped = true;
+		if (syncedToDisk) {
+			// Every new frame was fsynced before the swap.
+			_synced = chain;
+		}
 		if (written) {
 			*written = std::move(pending);
 		}
@@ -1436,6 +1468,7 @@ void SecretChatLog::readFloor() {
 void SecretChatLog::resetAnchor() {
 	_hadFloor = false;
 	_floor = {};
+	_synced = {};
 	QFile::remove(AnchorPath(_path));
 	QFile::remove(JournalPath(_path));
 	_hadJournal = false;
