@@ -165,7 +165,7 @@ private:
 	void readFloor();
 	void readJournal();
 	void appendJournalEntry();
-	void compactJournal();
+	[[nodiscard]] bool compactJournal();
 	void resetAnchor();
 	[[nodiscard]] bool storeAnchor();
 	[[nodiscard]] bool checkFloor() const;

@@ -518,6 +518,7 @@ auto SecretChatLog::openAndReplay() -> std::optional<ReplayResult> {
 		_detached = true;
 		return std::nullopt;
 	}
+	auto healPersisted = true;
 	if (_hadFloor
 		&& !_freshGeneration
 		&& !checkFloor()) {
@@ -529,6 +530,20 @@ auto SecretChatLog::openAndReplay() -> std::optional<ReplayResult> {
 					_path
 				).arg(_floor.seq));
 			_floor = { .seq = _chain.seq, .mac = _chain.prev };
+			auto persisted = storeAnchor();
+			if (!persisted) {
+				LOG(("SecretChats Error: could not store the "
+					"anchor of '%1'."
+					).arg(_path));
+			}
+			if (_hadJournal) {
+				_journalSeq = _chain.seq;
+				_journalMac = _chain.prev;
+				if (!compactJournal()) {
+					persisted = false;
+				}
+			}
+			healPersisted = persisted;
 		} else {
 			LOG(
 				("SecretChats Error: history log '%1' "
@@ -575,7 +590,7 @@ auto SecretChatLog::openAndReplay() -> std::optional<ReplayResult> {
 				).arg(_path));
 		}
 	}
-	if (_tornTail && !_compacting) {
+	if (_tornTail && !_compacting && healPersisted) {
 		_compacting = true;
 		compact(std::move(*replayed));
 		_compacting = false;
@@ -1445,7 +1460,7 @@ void SecretChatLog::readJournal() {
 		_hadJournal = true;
 	}
 	if (_journalCount > kJournalMaxEntries) {
-		compactJournal();
+		(void)compactJournal();
 	}
 }
 
@@ -1482,13 +1497,13 @@ void SecretChatLog::appendJournalEntry() {
 	_hadJournal = true;
 }
 
-void SecretChatLog::compactJournal() {
+bool SecretChatLog::compactJournal() {
 	const auto target = JournalPath(_path);
 	const auto temp = target + QLatin1Char('t');
 	{
 		auto file = QFile(temp);
 		if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-			return;
+			return false;
 		}
 		auto entry = QByteArray();
 		entry.resize(kJournalEntrySize);
@@ -1508,18 +1523,19 @@ void SecretChatLog::compactJournal() {
 			kMacSize);
 		if (file.write(entry) != entry.size() || !SyncFile(file)) {
 			file.remove();
-			return;
+			return false;
 		}
 		file.close();
 	}
 	QFile::remove(target);
 	if (!QFile::rename(temp, target)) {
 		QFile::remove(temp);
-		return;
+		return false;
 	}
 	(void)SyncDirectoryToDisk(_path);
 	_journalTag = QByteArray(kMacSize, char(0));
 	_journalCount = 1;
+	return true;
 }
 
 bool SecretChatLog::storeAnchor() {
