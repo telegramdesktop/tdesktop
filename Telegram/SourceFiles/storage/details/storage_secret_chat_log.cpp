@@ -302,7 +302,7 @@ std::vector<SecretChatLogLocation> SecretChatLog::write(
 	if (!ensureOpenedForWrite()) {
 		return locations;
 	}
-	if (_tornTail) {
+	if (_tornTail && !rebuildTornTail()) {
 		LOG(("SecretChats Error: could not rebuild torn tail of "
 			"'%1', "
 			"dropping the batch.").arg(_path));
@@ -321,6 +321,16 @@ std::vector<SecretChatLogLocation> SecretChatLog::write(
 	auto cleared = false;
 	for (auto i = 0; i != int(ops.size()); ++i) {
 		const auto &op = ops[i];
+		if (!FrameOpValid(op)) {
+			LOG(("SecretChats Error: bad history log op (size "
+				"%1, type %2) "
+				"dropped for '%3'.").arg(
+					op.payload.size()
+				).arg(
+					int(op.type)
+				).arg(_path));
+			continue;
+		}
 		const auto before = SecretChatLogLocation{
 			.offset = _file.offset(),
 			.seq = _chain.seq + 1,
@@ -365,7 +375,9 @@ std::vector<SecretChatLogLocation> SecretChatLog::write(
 	if (reachedDisk && (_chain.seq > _journalSeq)) {
 		appendJournalEntry();
 	}
-	if (cleared || (_autoCompact && compactRequired())) {
+	if (_tornTail) {
+		(void)rebuildTornTail();
+	} else if (cleared || (_autoCompact && compactRequired())) {
 		compactFromDisk();
 	}
 	return locations;
@@ -1155,10 +1167,7 @@ bool SecretChatLog::WriteFrame(
 		File &file,
 		const SecretChatLogOp &op,
 		SecretChatLogChain &chain) {
-	const auto emptyOp = (op.type == SecretChatLogOp::Type::Remove)
-		|| (op.type == SecretChatLogOp::Type::Clear);
-	if (op.payload.size() > kMaxPayloadSize
-		|| (op.payload.isEmpty() != emptyOp)) {
+	if (!FrameOpValid(op)) {
 		LOG(("SecretChats Error: bad history log frame (size %1, op "
 			"%2)."
 			).arg(
@@ -1383,6 +1392,17 @@ void SecretChatLog::compactFromDisk() {
 		return;
 	}
 	compact(std::move(*replayed));
+}
+
+bool SecretChatLog::rebuildTornTail() {
+	auto replayed = openAndReplay();
+	if (!replayed || _tornTail) {
+		return false;
+	}
+	_compacting = true;
+	_tornTail = !compact(std::move(*replayed));
+	_compacting = false;
+	return !_tornTail;
 }
 
 void SecretChatLog::readFloor() {

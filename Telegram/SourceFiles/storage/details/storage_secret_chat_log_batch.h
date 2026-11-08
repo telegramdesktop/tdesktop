@@ -23,5 +23,6 @@ inline constexpr auto kBatchRecordSize = int64(
 [[nodiscard]] bool DecodeBatch(
 		const QByteArray &payload,
 		std::vector<SecretChatLogBatchEntry> *entries);
+[[nodiscard]] bool FrameOpValid(const SecretChatLogOp &op);
 
 } // namespace Storage::details

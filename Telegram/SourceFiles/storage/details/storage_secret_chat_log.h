@@ -162,6 +162,7 @@ private:
 		ReplayResult &&replayed,
 		std::vector<SecretChatLogEntry> *written = nullptr);
 	void compactFromDisk();
+	[[nodiscard]] bool rebuildTornTail();
 	void readFloor();
 	void readJournal();
 	void appendJournalEntry();

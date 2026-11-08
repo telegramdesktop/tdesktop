@@ -113,6 +113,13 @@ constexpr auto kBatchVersion = qint32(1);
 	return (offset == size);
 }
 
+[[nodiscard]] bool FrameOpValid(const SecretChatLogOp &op) {
+	const auto emptyOp = (op.type == SecretChatLogOp::Type::Remove)
+		|| (op.type == SecretChatLogOp::Type::Clear);
+	return (op.payload.size() <= kMaxPayloadSize)
+		&& (op.payload.isEmpty() == emptyOp);
+}
+
 bool SecretChatLog::writeBatch(
 		const std::vector<SecretChatLogBatchEntry> &entries) {
 	if (entries.empty()) {
