@@ -1422,10 +1422,12 @@ bool SecretChatLog::compact(
 		return false;
 	}
 	fresh.flush();
-	const auto syncedToDisk = SyncPathToDisk(ready);
-	if (!syncedToDisk) {
+	if (!SyncPathToDisk(ready)) {
 		LOG(("SecretChats Error: could not sync log '%1' to disk."
 			).arg(ready));
+		fresh.close();
+		QFile::remove(ready);
+		return false;
 	}
 	fresh.close();
 	_file.close();
@@ -1433,10 +1435,8 @@ bool SecretChatLog::compact(
 	auto swapped = false;
 	if (File::Move(ready, _path)) {
 		swapped = true;
-		if (syncedToDisk) {
-			// Every new frame was fsynced before the swap.
-			_synced = chain;
-		}
+		// Every new frame was fsynced before the swap.
+		_synced = chain;
 		if (written) {
 			*written = std::move(pending);
 		}
