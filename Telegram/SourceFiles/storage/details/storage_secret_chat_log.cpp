@@ -432,7 +432,7 @@ bool SecretChatLog::ensureOpenedForWrite() {
 	if (_hadFloor
 		&& _hadJournal
 		&& (_floor.seq == _journalSeq)
-		&& (_floor.mac != _journalMac)) {
+		&& !EqualBytes(_floor.mac, _journalMac)) {
 		return ensureOpened();
 	} else if (_hadJournal
 		&& (!_hadFloor || (_journalSeq > _floor.seq))) {
@@ -476,7 +476,7 @@ auto SecretChatLog::openAndReplay() -> std::optional<ReplayResult> {
 	if (_hadFloor
 		&& _hadJournal
 		&& (_floor.seq == _journalSeq)
-		&& (_floor.mac != _journalMac)) {
+		&& !EqualBytes(_floor.mac, _journalMac)) {
 		LOG(
 			("SecretChats Error: history log '%1' anchor and "
 				"journal "
@@ -772,12 +772,14 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 				.seq = header.seq,
 			};
 		}
-		if (storedMac != FrameMac(
+		if (!EqualBytes(
+			storedMac,
+			FrameMac(
 			_macKey,
 			*chain,
 			header,
 			body,
-				header.size + sizeof(storedChecksum))) {
+				header.size + sizeof(storedChecksum)))) {
 			failAt("the chain mac");
 			break;
 		}
@@ -924,12 +926,14 @@ bool SecretChatLog::readFrame(
 		.prev = location.mac,
 		.seq = location.seq - 1,
 	};
-	if (storedMac != FrameMac(
+	if (!EqualBytes(
+		storedMac,
+		FrameMac(
 		_macKey,
 		chain,
 		header,
 		body,
-			header.size + sizeof(storedChecksum))) {
+			header.size + sizeof(storedChecksum)))) {
 		return false;
 	}
 	if (payload) {
