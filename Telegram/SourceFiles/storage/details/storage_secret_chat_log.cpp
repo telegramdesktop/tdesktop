@@ -368,7 +368,9 @@ std::vector<SecretChatLogEntry> SecretChatLog::compactNow(bool force) {
 		return written;
 	}
 	if (force || replayed->records != replayed->liveCount()) {
-		compact(std::move(*replayed), &written);
+		if (!compact(std::move(*replayed), &written)) {
+			return written;
+		}
 	} else {
 		written.reserve(replayed->live.size());
 		for (auto &entry : replayed->live) {
@@ -1196,7 +1198,7 @@ bool SecretChatLog::compactRequired() const {
 	return stale >= std::max(_liveCount, kCompactThreshold);
 }
 
-void SecretChatLog::compact(
+bool SecretChatLog::compact(
 		ReplayResult &&replayed,
 		std::vector<SecretChatLogEntry> *written) {
 	const auto ready = CompactPath(_path);
@@ -1211,7 +1213,7 @@ void SecretChatLog::compact(
 				"compaction "
 			"'%1'."
 			).arg(ready));
-		return;
+		return false;
 	}
 	auto chain = _chain;
 	auto catalog = std::vector<CatalogEntry>();
@@ -1231,12 +1233,13 @@ void SecretChatLog::compact(
 	if (!writeFormatFrame(fresh, chain)) {
 		fresh.close();
 		QFile::remove(ready);
-		return;
+		return false;
 	}
 	++frames;
 	const auto packSize = std::clamp(_batchSize, 1, kMaxBatchRecords);
 	auto pack = std::vector<SecretChatLogBatchEntry>();
 	pack.reserve(packSize);
+	auto pending = std::vector<SecretChatLogEntry>();
 	const auto flushPack = [&] {
 		const auto before = SecretChatLogLocation{
 			.offset = fresh.offset(),
@@ -1261,7 +1264,7 @@ void SecretChatLog::compact(
 		for (const auto &entry : pack) {
 			++live;
 			if (written) {
-				written->push_back({
+				pending.push_back({
 					.key = entry.key,
 					.payload = entry.payload,
 					.location = before,
@@ -1284,7 +1287,7 @@ void SecretChatLog::compact(
 				"'%1'.").arg(ready));
 			fresh.close();
 			QFile::remove(ready);
-			return;
+			return false;
 		}
 	}
 	if (!pack.empty() && !flushPack()) {
@@ -1293,7 +1296,7 @@ void SecretChatLog::compact(
 			"'%1'.").arg(ready));
 		fresh.close();
 		QFile::remove(ready);
-		return;
+		return false;
 	}
 	fresh.flush();
 	if (!SyncPathToDisk(ready)) {
@@ -1303,12 +1306,18 @@ void SecretChatLog::compact(
 	fresh.close();
 	_file.close();
 	_opened = false;
+	auto swapped = false;
 	if (File::Move(ready, _path)) {
+		swapped = true;
+		if (written) {
+			*written = std::move(pending);
+		}
 		_locationsChanged = true;
 		(void)SyncDirectoryToDisk(_path);
 	} else {
 		LOG(("SecretChats Error: could not swap history log '%1'."
 			).arg(_path));
+		_locationsChanged = true;
 	}
 	if (!rewriteCatalog(catalog)) {
 		LOG(
@@ -1317,6 +1326,10 @@ void SecretChatLog::compact(
 			).arg(_path));
 	}
 	(void)openAndReplay();
+	if (!swapped) {
+		QFile::remove(ready);
+	}
+	return swapped;
 }
 
 void SecretChatLog::compactFromDisk() {

@@ -155,7 +155,7 @@ private:
 		qint32 *op = nullptr,
 		qint64 *key = nullptr);
 	[[nodiscard]] bool compactRequired() const;
-	void compact(
+	bool compact(
 		ReplayResult &&replayed,
 		std::vector<SecretChatLogEntry> *written = nullptr);
 	void compactFromDisk();
