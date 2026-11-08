@@ -172,7 +172,7 @@ private:
 	[[nodiscard]] bool checkFloor() const;
 
 	const QString _path;
-	const EncryptionKey _key;
+	EncryptionKey _key;
 	QByteArray _macKey;
 	QByteArray _anchorKey;
 	QByteArray _catalogKey;

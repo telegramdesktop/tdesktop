@@ -218,6 +218,12 @@ SecretChatLog::~SecretChatLog() {
 	SecretChats::WipeAndClear(_journalTag);
 	SecretChats::WipeAndClear(_journalMac);
 	SecretChats::WipeAndClear(_catalogTag);
+	SecretChats::WipeAndClear(_chain.prev);
+	SecretChats::WipeAndClear(_synced.prev);
+	SecretChats::WipeAndClear(_floor.mac);
+	bytes::set_with_const(
+		bytes::make_span(const_cast<bytes::vector &>(_key.data())),
+		gsl::byte());
 }
 
 std::vector<QByteArray> SecretChatLog::readAll() {
