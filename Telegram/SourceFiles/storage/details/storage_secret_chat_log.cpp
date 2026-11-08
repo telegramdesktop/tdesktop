@@ -406,13 +406,21 @@ void SecretChatLog::setDurable(bool enabled) {
 	_durable = enabled;
 }
 
-std::vector<SecretChatLogEntry> SecretChatLog::compactNow(bool force) {
+std::vector<SecretChatLogEntry> SecretChatLog::compactNow(
+		bool force,
+		bool *ok) {
 	auto written = std::vector<SecretChatLogEntry>();
+	if (ok) {
+		*ok = false;
+	}
 	if (!ensureOpenedForWrite()) {
 		return written;
 	}
 	const auto changed = _locationsChanged;
 	if (!force && !changed && !compactRequired()) {
+		if (ok) {
+			*ok = true;
+		}
 		return written;
 	}
 	auto replayed = openAndReplay();
@@ -432,6 +440,9 @@ std::vector<SecretChatLogEntry> SecretChatLog::compactNow(bool force) {
 		}
 	}
 	_locationsChanged = false;
+	if (ok) {
+		*ok = true;
+	}
 	return written;
 }
 

@@ -86,7 +86,8 @@ public:
 
 	void setDurable(bool enabled);
 	[[nodiscard]] std::vector<SecretChatLogEntry> compactNow(
-		bool force = false);
+		bool force = false,
+		bool *ok = nullptr);
 
 	[[nodiscard]] int64 frameCount() const {
 		return _frameCount;

@@ -461,11 +461,11 @@ void Account::removeSecretChatHistoryRecord(SecretChatId id, int64 msgId) {
 	}
 	auto &keys = secretChatRecordKeys(id, i->second);
 	if (const auto key = keys.find(msgId); key != end(keys)) {
+		auto shredded = true;
 		if (const auto keyLog = secretChatRecordKeysLog(
 			id,
 			i->second)) {
-			(void)keyLog->write(
-				{{
+			keyLog->write({{
 				.type = details::
 					SecretChatLogOp::
 					Type::
@@ -473,10 +473,17 @@ void Account::removeSecretChatHistoryRecord(SecretChatId id, int64 msgId) {
 				.key = msgId,
 				.payload = {},
 			}});
-			(void)keyLog->compactNow(true);
+			keyLog->compactNow(true, &shredded);
 		}
-		SecretChats::WipeAndClear(key->second);
-		keys.erase(key);
+		if (shredded) {
+			SecretChats::WipeAndClear(key->second);
+			keys.erase(key);
+		} else {
+			LOG(
+				("SecretChats Error: could not shred removed "
+					"record key %1 "
+				"of chat %2.").arg(msgId).arg(id.bare));
+		}
 	}
 	if (i->second.historyLog) {
 		const auto path = _basePath
