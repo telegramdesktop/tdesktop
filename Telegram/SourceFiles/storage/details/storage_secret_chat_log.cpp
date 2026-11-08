@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/crc32hash.h"
 #include "base/openssl_help.h"
 #include "logs.h"
+#include "secret_chats/secret_chats_encryption.h"
 #include "storage/details/storage_secret_chat_file.h"
 #include "storage/details/storage_secret_chat_log_batch.h"
 
@@ -210,6 +211,13 @@ SecretChatLog::SecretChatLog(
 
 SecretChatLog::~SecretChatLog() {
 	close();
+	SecretChats::WipeAndClear(_macKey);
+	SecretChats::WipeAndClear(_anchorKey);
+	SecretChats::WipeAndClear(_catalogKey);
+	SecretChats::WipeAndClear(_journalKey);
+	SecretChats::WipeAndClear(_journalTag);
+	SecretChats::WipeAndClear(_journalMac);
+	SecretChats::WipeAndClear(_catalogTag);
 }
 
 std::vector<QByteArray> SecretChatLog::readAll() {
