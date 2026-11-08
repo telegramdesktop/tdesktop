@@ -45,6 +45,8 @@ constexpr auto kCatalogBodySize = int64(8)
 	+ int64(8)
 	+ kMacSize
 	+ int64(8)
+	+ int64(8)
+	+ int64(8)
 	+ int64(8);
 constexpr auto kCatalogEntrySize = kCatalogBodySize + kMacSize;
 
@@ -208,7 +210,7 @@ std::vector<QByteArray> SecretChatLog::readAll() {
 			result.push_back(entry.payload);
 		}
 	}
-	if (compactRequired()) {
+	if (_autoCompact && compactRequired()) {
 		compact(std::move(*replayed));
 	}
 	return result;
@@ -309,6 +311,7 @@ std::vector<SecretChatLogLocation> SecretChatLog::write(
 				.seq = before.seq,
 				.mac = before.mac,
 				.frames = _frameCount,
+				.records = _recordCount,
 				.live = _liveCount,
 			});
 		}
@@ -967,7 +970,7 @@ bool SecretChatLog::recoverTailFromCatalog() {
 				.seq = after.seq
 			};
 		auto frames = entry.frames + 1;
-		auto records = entry.frames;
+		auto records = entry.records;
 		auto live = entry.live;
 		const auto applyOp = [&](
 				qint32 type,
@@ -1226,6 +1229,7 @@ bool SecretChatLog::compact(
 				.seq = seq,
 				.mac = std::move(mac),
 				.frames = frames,
+				.records = live,
 				.live = live,
 			});
 		}
@@ -1580,9 +1584,17 @@ std::vector<SecretChatLog::CatalogEntry> SecretChatLog::readCatalog() {
 			body.constData() + 16 + kMacSize,
 			sizeof(entry.frames));
 		memcpy(
-			&entry.live,
+			&entry.records,
 			body.constData() + 16 + kMacSize + 8,
+			sizeof(entry.records));
+		memcpy(
+			&entry.live,
+			body.constData() + 16 + kMacSize + 16,
 			sizeof(entry.live));
+		memcpy(
+			&entry.reserved,
+			body.constData() + 16 + kMacSize + 24,
+			sizeof(entry.reserved));
 		result.push_back(std::move(entry));
 		_catalogTag = tag;
 		++_catalogCount;
@@ -1621,8 +1633,16 @@ bool SecretChatLog::appendCatalogEntry(const CatalogEntry &entry) {
 		sizeof(entry.frames));
 	memcpy(
 		body.data() + 16 + kMacSize + 8,
+		&entry.records,
+		sizeof(entry.records));
+	memcpy(
+		body.data() + 16 + kMacSize + 16,
 		&entry.live,
 		sizeof(entry.live));
+	memcpy(
+		body.data() + 16 + kMacSize + 24,
+		&entry.reserved,
+		sizeof(entry.reserved));
 	auto tagData = _catalogTag;
 	tagData.append(body);
 	const auto tag = HmacSha256(
@@ -1666,8 +1686,16 @@ bool SecretChatLog::rewriteCatalog(
 			sizeof(entry.frames));
 		memcpy(
 			body.data() + 16 + kMacSize + 8,
+			&entry.records,
+			sizeof(entry.records));
+		memcpy(
+			body.data() + 16 + kMacSize + 16,
 			&entry.live,
 			sizeof(entry.live));
+		memcpy(
+			body.data() + 16 + kMacSize + 24,
+			&entry.reserved,
+			sizeof(entry.reserved));
 		auto tagData = tag;
 		tagData.append(body);
 		const auto next = HmacSha256(

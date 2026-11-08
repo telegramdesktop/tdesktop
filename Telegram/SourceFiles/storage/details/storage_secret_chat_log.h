@@ -117,7 +117,10 @@ private:
 		int64 seq = 0;
 		QByteArray mac;
 		int64 frames = 0;
+		int64 records = 0;
 		int64 live = 0;
+		// Pad encrypted entries to the cipher block size.
+		int64 reserved = 0;
 	};
 
 	enum class Outcome {
