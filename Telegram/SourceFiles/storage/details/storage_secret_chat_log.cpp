@@ -577,51 +577,24 @@ auto SecretChatLog::openAndReplay() -> std::optional<ReplayResult> {
 		_detached = true;
 		return std::nullopt;
 	}
-	auto healPersisted = true;
 	if (_hadFloor
 		&& !_freshGeneration
 		&& !checkFloor()) {
-		if (_tornTail && (_chain.seq + 1 == _floor.seq)) {
-			LOG(
-				("SecretChats Warning: history log '%1' has "
-					"a torn floor "
-				"frame %2, healing the prefix.").arg(
-					_path
-				).arg(_floor.seq));
-			_floor = { .seq = _chain.seq, .mac = _chain.prev };
-			auto persisted = storeAnchor();
-			if (!persisted) {
-				LOG(("SecretChats Error: could not store the "
-					"anchor of '%1'."
-					).arg(_path));
-			}
-			if (_hadJournal) {
-				_journalSeq = _chain.seq;
-				SecretChats::WipeAndClear(_journalMac);
-				_journalMac = _chain.prev;
-				if (!compactJournal()) {
-					persisted = false;
-				}
-			}
-			healPersisted = persisted;
-		} else {
-			LOG(
-				("SecretChats Error: history log '%1' "
-					"truncated behind the "
-				"anchor (floor %2, file %3), quarantining."
-				).arg(
-					_path
-				).arg(
-					_floor.seq
-				).arg(_chain.seq));
-			if (!quarantineCurrent()) {
-				_file.close();
-				_opened = false;
-				_detached = true;
-				return std::nullopt;
-			}
-			replayed = ReplayResult{ .frames = _chain.seq };
+		LOG(("SecretChats Error: history log '%1' truncated behind "
+			"the "
+			"anchor (floor %2, file %3), quarantining."
+			).arg(
+				_path
+			).arg(
+				_floor.seq
+			).arg(_chain.seq));
+		if (!quarantineCurrent()) {
+			_file.close();
+			_opened = false;
+			_detached = true;
+			return std::nullopt;
 		}
+		replayed = ReplayResult{ .frames = _chain.seq };
 	}
 	if (!_hadFloor
 		&& !_freshGeneration
@@ -654,7 +627,7 @@ auto SecretChatLog::openAndReplay() -> std::optional<ReplayResult> {
 				).arg(_path));
 		}
 	}
-	if (_tornTail && !_compacting && healPersisted) {
+	if (_tornTail && !_compacting) {
 		_compacting = true;
 		compact(std::move(*replayed));
 		_compacting = false;
