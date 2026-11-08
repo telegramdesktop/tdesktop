@@ -684,7 +684,9 @@ bool SecretChatLog::openFile() {
 	const auto existed = QFile::exists(_path);
 	const auto result = _file.open(_path, File::Mode::ReadAppend, _key);
 	if (result == File::Result::Success) {
-		_freshGeneration = !existed || (_file.size() == 0);
+		_freshGeneration = (!existed || (_file.size() == 0))
+			&& !_hadFloor
+			&& !_hadJournal;
 		return true;
 	} else if (result == File::Result::LockFailed) {
 		LOG(
@@ -712,6 +714,11 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 	}
 	auto result = ReplayResult();
 	if (_file.size() == 0) {
+		if ((_hadFloor || _hadJournal) && !_freshGeneration) {
+			_chain = {};
+			_tornTail = false;
+			return result;
+		}
 		resetAnchor();
 		resetCatalog();
 		auto chain = SecretChatLogChain{};
