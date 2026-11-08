@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
 #include <unordered_map>
+#include <unordered_set>
 
 #ifdef Q_OS_WIN
 #include <io.h>
@@ -695,6 +696,7 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 		}
 		resetAnchor();
 		resetCatalog();
+		_liveKeys.clear();
 		auto chain = SecretChatLogChain{};
 		if (!writeFormatFrame(_file, chain)) {
 			return std::nullopt;
@@ -942,6 +944,13 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 		result = ReplayResult{ .frames = _chain.seq };
 		return result;
 	}
+	_liveKeys.clear();
+	_liveKeys.reserve(index.size());
+	for (const auto &entry : result.live) {
+		if (!entry.payload.isEmpty()) {
+			_liveKeys.emplace(entry.key);
+		}
+	}
 	_chain = *chain;
 	_tornTail = torn;
 	return result;
@@ -1048,13 +1057,14 @@ bool SecretChatLog::recoverTailFromCatalog() {
 		auto payload = QByteArray();
 		auto after = SecretChatLogLocation();
 		auto op = qint32();
+		auto key = qint64();
 		if (!readFrame(
 				entry.offset,
 				location,
 				&payload,
 				&after,
 				&op,
-				nullptr)) {
+				&key)) {
 			continue;
 		}
 		auto chain
@@ -1065,31 +1075,17 @@ bool SecretChatLog::recoverTailFromCatalog() {
 		auto frames = entry.frames + 1;
 		auto records = entry.records;
 		auto live = entry.live;
-		const auto applyOp = [&](
-				qint32 type,
-				const QByteArray &data,
-				int64 &liveCount,
-				int64 &recordCount) {
-			if (type == qint32(SecretChatLogOp::Type::Append)) {
-				++liveCount;
-				++recordCount;
-			} else if (type == qint32(
-				SecretChatLogOp::Type::AppendBatch)) {
-				const auto count = BatchRecordCount(data);
-				liveCount += count;
-				recordCount += count;
-			} else if (type == qint32(
-				SecretChatLogOp::Type::Update)) {
-				++recordCount;
-			} else if (type == qint32(
-				SecretChatLogOp::Type::Clear)) {
-				liveCount = 0;
-			} else if (type == qint32(
-				SecretChatLogOp::Type::Remove)) {
-				liveCount = std::max(liveCount - 1, int64(0));
-			}
-		};
-		applyOp(op, payload, live, records);
+		auto liveKeys = std::unordered_set<qint64>();
+		using Type = SecretChatLogOp::Type;
+		if (!ApplyCounters(
+				static_cast<Type>(op),
+				key,
+				payload,
+				liveKeys,
+				live,
+				records)) {
+			continue;
+		}
 		auto offset = after.offset;
 		auto ok = true;
 		while (offset < _file.size()) {
@@ -1114,7 +1110,16 @@ bool SecretChatLog::recoverTailFromCatalog() {
 			chain = { .prev = next.mac, .seq = next.seq };
 			offset = next.offset;
 			++frames;
-			applyOp(nextOp, payload, live, records);
+			if (!ApplyCounters(
+					static_cast<Type>(nextOp),
+					nextKey,
+					payload,
+					liveKeys,
+					live,
+					records)) {
+				ok = false;
+				break;
+			}
 		}
 		if (!ok) {
 			continue;
@@ -1123,6 +1128,7 @@ bool SecretChatLog::recoverTailFromCatalog() {
 		_frameCount = frames;
 		_liveCount = live;
 		_recordCount = records;
+		_liveKeys = std::move(liveKeys);
 		if (!_file.seek(_file.size())) {
 			continue;
 		}
@@ -1139,6 +1145,7 @@ bool SecretChatLog::restartFresh() {
 	resetCatalog();
 	_locationsChanged = true;
 	_freshGeneration = true;
+	_liveKeys.clear();
 	if (!openFile()) {
 		_detached = true;
 		return false;
@@ -1264,29 +1271,13 @@ bool SecretChatLog::WriteFrame(
 
 void SecretChatLog::applyToCounters(const SecretChatLogOp &op) {
 	++_frameCount;
-	switch (op.type) {
-	case SecretChatLogOp::Type::Append:
-	case SecretChatLogOp::Type::Update:
-		++_recordCount;
-		if (op.type == SecretChatLogOp::Type::Append) {
-			++_liveCount;
-		}
-		break;
-	case SecretChatLogOp::Type::AppendBatch:
-		_recordCount += BatchRecordCount(op.payload);
-		_liveCount += BatchRecordCount(op.payload);
-		break;
-	case SecretChatLogOp::Type::Format:
-		break;
-	case SecretChatLogOp::Type::Remove:
-		if (_liveCount > 0) {
-			--_liveCount;
-		}
-		break;
-	case SecretChatLogOp::Type::Clear:
-		_liveCount = 0;
-		break;
-	}
+	ApplyCounters(
+		op.type,
+		op.key,
+		op.payload,
+		_liveKeys,
+		_liveCount,
+		_recordCount);
 }
 
 bool SecretChatLog::compactRequired() const {

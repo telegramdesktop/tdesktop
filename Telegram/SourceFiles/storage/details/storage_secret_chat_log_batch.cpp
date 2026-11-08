@@ -44,18 +44,6 @@ constexpr auto kBatchVersion = qint32(1);
 	return result;
 }
 
-[[nodiscard]] int64 BatchRecordCount(const QByteArray &payload) {
-	if (payload.size() < kBatchHeaderSize) {
-		return 0;
-	}
-	auto count = qint32();
-	memcpy(
-		&count,
-		payload.constData() + 2 * sizeof(qint32),
-		sizeof(count));
-	return (count > 0) ? int64(count) : 0;
-}
-
 [[nodiscard]] bool DecodeBatch(
 		const QByteArray &payload,
 		std::vector<SecretChatLogBatchEntry> *entries) {
@@ -116,8 +104,61 @@ constexpr auto kBatchVersion = qint32(1);
 [[nodiscard]] bool FrameOpValid(const SecretChatLogOp &op) {
 	const auto emptyOp = (op.type == SecretChatLogOp::Type::Remove)
 		|| (op.type == SecretChatLogOp::Type::Clear);
-	return (op.payload.size() <= kMaxPayloadSize)
-		&& (op.payload.isEmpty() == emptyOp);
+	if (op.payload.size() > kMaxPayloadSize
+		|| (op.payload.isEmpty() != emptyOp)) {
+		return false;
+	}
+	auto decoded = std::vector<SecretChatLogBatchEntry>();
+	return (op.type != SecretChatLogOp::Type::AppendBatch)
+		|| DecodeBatch(op.payload, &decoded);
+}
+
+[[nodiscard]] bool ApplyCounters(
+		SecretChatLogOp::Type type,
+		qint64 key,
+		const QByteArray &payload,
+		std::unordered_set<qint64> &liveKeys,
+		int64 &liveCount,
+		int64 &recordCount) {
+	const auto keyedWrite = [&](
+		qint64 recordKey,
+		const QByteArray &data) {
+		++recordCount;
+		if (data.isEmpty()) {
+			if (liveKeys.erase(recordKey)) {
+				--liveCount;
+			}
+		} else if (liveKeys.emplace(recordKey).second) {
+			++liveCount;
+		}
+	};
+	switch (type) {
+	case SecretChatLogOp::Type::Append:
+	case SecretChatLogOp::Type::Update:
+		keyedWrite(key, payload);
+		break;
+	case SecretChatLogOp::Type::AppendBatch: {
+		auto records = std::vector<SecretChatLogBatchEntry>();
+		if (!DecodeBatch(payload, &records)) {
+			return false;
+		}
+		for (const auto &record : records) {
+			keyedWrite(record.key, record.payload);
+		}
+	} break;
+	case SecretChatLogOp::Type::Format:
+		break;
+	case SecretChatLogOp::Type::Remove:
+		if (liveKeys.erase(key)) {
+			--liveCount;
+		}
+		break;
+	case SecretChatLogOp::Type::Clear:
+		liveKeys.clear();
+		liveCount = 0;
+		break;
+	}
+	return true;
 }
 
 bool SecretChatLog::writeBatch(

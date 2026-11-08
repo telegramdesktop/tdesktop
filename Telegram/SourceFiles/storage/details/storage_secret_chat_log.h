@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_encrypted_file.h"
 
 #include <QtCore/QByteArray>
+#include <unordered_set>
 
 namespace Storage::details {
 
@@ -193,6 +194,7 @@ private:
 	int64 _frameCount = 0;
 	int64 _liveCount = 0;
 	int64 _recordCount = 0;
+	std::unordered_set<qint64> _liveKeys;
 	int _batchSize = 0;
 	QByteArray _catalogTag;
 	int64 _catalogCount = 0;

@@ -24,5 +24,12 @@ inline constexpr auto kBatchRecordSize = int64(
 		const QByteArray &payload,
 		std::vector<SecretChatLogBatchEntry> *entries);
 [[nodiscard]] bool FrameOpValid(const SecretChatLogOp &op);
+[[nodiscard]] bool ApplyCounters(
+		SecretChatLogOp::Type type,
+		qint64 key,
+		const QByteArray &payload,
+		std::unordered_set<qint64> &liveKeys,
+		int64 &liveCount,
+		int64 &recordCount);
 
 } // namespace Storage::details
