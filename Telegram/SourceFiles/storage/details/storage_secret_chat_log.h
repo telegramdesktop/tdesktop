@@ -166,7 +166,7 @@ private:
 	[[nodiscard]] bool rebuildTornTail();
 	void readFloor();
 	void readJournal();
-	void appendJournalEntry();
+	[[nodiscard]] bool appendJournalEntry();
 	[[nodiscard]] bool compactJournal();
 	void resetAnchor();
 	[[nodiscard]] bool storeAnchor();
@@ -201,6 +201,7 @@ private:
 	bool _opened = false;
 	bool _detached = false;
 	bool _tornTail = false;
+	bool _floorStuck = false;
 	bool _compacting = false;
 	bool _locationsChanged = false;
 

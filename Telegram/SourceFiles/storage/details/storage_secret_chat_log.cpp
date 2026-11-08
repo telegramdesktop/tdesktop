@@ -319,6 +319,15 @@ std::vector<SecretChatLogLocation> SecretChatLog::write(
 			"dropping the batch.").arg(_path));
 		return locations;
 	}
+	if (_floorStuck) {
+		if (!storeAnchor()) {
+			LOG(("SecretChats Error: could not raise the floor "
+				"of '%1', "
+				"dropping the batch.").arg(_path));
+			return locations;
+		}
+		_floorStuck = false;
+	}
 	if (!_file.seek(_file.size())) {
 		LOG(("SecretChats Error: could not seek to the end of '%1', "
 			"dropping the batch.").arg(_path));
@@ -387,8 +396,16 @@ std::vector<SecretChatLogLocation> SecretChatLog::write(
 	}
 	if (reachedDisk
 		&& (_chain.seq == _synced.seq)
-		&& (_chain.seq > _journalSeq)) {
-		appendJournalEntry();
+		&& (_chain.seq > _journalSeq)
+		&& !appendJournalEntry()
+		&& !storeAnchor()) {
+		_floorStuck = true;
+	} else if (reachedDisk
+		&& !_tornTail
+		&& (_chain.seq > _journalSeq)
+		&& (_chain.seq > _floor.seq)
+		&& !storeAnchor()) {
+		_floorStuck = true;
 	}
 	if (_tornTail) {
 		(void)rebuildTornTail();
@@ -1161,6 +1178,7 @@ bool SecretChatLog::restartFresh() {
 	}
 	_chain = chain;
 	_tornTail = false;
+	_floorStuck = false;
 	return true;
 }
 
@@ -1534,14 +1552,14 @@ void SecretChatLog::readJournal() {
 	}
 }
 
-void SecretChatLog::appendJournalEntry() {
+bool SecretChatLog::appendJournalEntry() {
 	auto file = QFile(JournalPath(_path));
 	if (!file.open(QIODevice::Append)) {
 		LOG(
 			("SecretChats Error: could not append to the journal "
 				"of '%1'."
 			).arg(_path));
-		return;
+		return false;
 	}
 	auto entry = QByteArray();
 	entry.resize(kJournalEntrySize);
@@ -1558,13 +1576,14 @@ void SecretChatLog::appendJournalEntry() {
 	if (file.write(entry) != entry.size()) {
 		LOG(("SecretChats Error: could not write the journal of '%1'."
 			).arg(_path));
-		return;
+		return false;
 	}
 	_journalTag = tag;
 	_journalSeq = _chain.seq;
 	_journalMac = _chain.prev;
 	++_journalCount;
 	_hadJournal = true;
+	return true;
 }
 
 bool SecretChatLog::compactJournal() {
