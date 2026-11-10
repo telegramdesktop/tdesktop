@@ -131,6 +131,10 @@ int Chat::recordIndexByMsgId(MsgId around) const {
 }
 
 void Chat::materializeArrived(int index) {
+	if (_fullyMaterialized) {
+		_fullyMaterialized = false;
+		_windowLo = _windowHi = -1;
+	}
 	const auto adjacent = (_windowHi >= 0) && (index == _windowHi + 1);
 	if (!adjacent && (index == 0 || !itemExistsAt(index - 1))) {
 		materializeNewRecord(_history[index]);
