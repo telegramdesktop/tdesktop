@@ -418,10 +418,26 @@ bool ChangeSelectedChats(
 	return true;
 }
 
+[[nodiscard]] not_null<History*> FilterTarget(not_null<History*> history) {
+	if (const auto user = history->peer->secretChatUser()) {
+		return history->owner().history(user);
+	}
+	return history;
+}
+
+[[nodiscard]] auto FilterTargets(
+		const base::flat_set<not_null<History*>> &histories) {
+	auto result = base::flat_set<not_null<History*>>();
+	for (const auto history : histories) {
+		result.insert(FilterTarget(history));
+	}
+	return result;
+}
+
 } // namespace
 
 ChooseFilterValidator::ChooseFilterValidator(not_null<History*> history)
-: _history(history) {
+: _history(FilterTarget(history)) {
 }
 
 bool ChooseFilterValidator::communityAddBlocked() const {
@@ -564,7 +580,11 @@ void FillChooseFilterMenu(
 			: validator.canAdd());
 	}
 
-	AddCreateFilterAction(controller, menu, { history }, nullptr);
+	AddCreateFilterAction(
+		controller,
+		menu,
+		{ FilterTarget(history) },
+		nullptr);
 
 	history->owner().chatsFilters().changed(
 	) | rpl::on_next([=] {
@@ -583,7 +603,7 @@ void FillSelectedChatsFilterMenu(
 	const auto session = &controller->session();
 	auto &filters = session->data().chatsFilters();
 	const auto selected = std::make_shared<decltype(histories)>(
-		std::move(histories));
+		FilterTargets(histories));
 	for (const auto &filter : filters.list()) {
 		const auto id = filter.id();
 		if (!id) {
@@ -757,7 +777,7 @@ rpl::lifetime PrepareSelectedChatsDrag(
 	auto drag = std::make_shared<SelectedChatsDrag>();
 	drag->source = source;
 	drag->controller = base::make_weak(controller);
-	drag->histories = std::move(histories);
+	drag->histories = FilterTargets(histories);
 	drag->done = std::move(done);
 	drag->token = QByteArray::number(base::RandomValue<uint64>());
 	data->setData(u"application/x-telegram-dialogs"_q, drag->token);
