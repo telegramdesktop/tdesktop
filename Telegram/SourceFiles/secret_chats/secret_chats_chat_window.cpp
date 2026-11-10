@@ -148,6 +148,8 @@ void Chat::materializeArrived(int index) {
 void Chat::trimMaterializedSuffix() {
 	const auto total = int(_history.size());
 	auto suffix = materializedSuffixLo();
+	const auto wasDematerializing = _dematerializing;
+	_dematerializing = true;
 	while (total - suffix > kMaterializedSuffixCap) {
 		if (const auto item = session().data().message(
 				_peer->id,
@@ -156,6 +158,7 @@ void Chat::trimMaterializedSuffix() {
 		}
 		++suffix;
 	}
+	_dematerializing = wasDematerializing;
 }
 
 void Chat::materializeAround(MsgId around, int before, int after) {

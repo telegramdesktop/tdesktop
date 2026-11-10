@@ -278,6 +278,7 @@ private:
 		int64 msgId,
 		const PendingUpload &pending,
 		const Api::RemoteFileInfo &info);
+	void forgetPendingUpload(int64 msgId);
 	void dropSendingMedia(int64 msgId);
 
 	struct Decrypted {
