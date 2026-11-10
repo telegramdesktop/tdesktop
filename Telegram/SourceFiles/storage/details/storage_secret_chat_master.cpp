@@ -145,6 +145,8 @@ public:
 			const QByteArray &element,
 			bool allowCreate) override;
 
+	bool confirmsAbsent(const QByteArray &element) override;
+
 	void remove(const QByteArray &element) override;
 };
 
@@ -194,6 +196,20 @@ inline std::optional<QByteArray> KeychainKeystore::loadOrCreate(
 	return fresh;
 }
 
+inline bool KeychainKeystore::confirmsAbsent(const QByteArray &element) {
+	const auto service = QByteArray("tprivate scmk");
+	const auto find = SecKeychainFindGenericPassword(
+		nullptr,
+		UInt32(service.size()),
+		service.constData(),
+		UInt32(element.size()),
+		element.constData(),
+		nullptr,
+		nullptr,
+		nullptr);
+	return (find == errSecItemNotFound);
+}
+
 inline void KeychainKeystore::remove(const QByteArray &element) {
 	const auto service = QByteArray("tprivate scmk");
 	SecKeychainItemRef item = nullptr;
@@ -232,6 +248,8 @@ public:
 	std::optional<QByteArray> loadOrCreate(
 			const QByteArray &element,
 			bool allowCreate) override;
+
+	bool confirmsAbsent(const QByteArray &element) override;
 
 	void remove(const QByteArray &element) override;
 
@@ -323,6 +341,11 @@ inline std::optional<QByteArray> DpapiKeystore::loadOrCreate(
 		return std::nullopt;
 	}
 	return fresh;
+}
+
+inline bool DpapiKeystore::confirmsAbsent(const QByteArray &element) {
+	(void)element;
+	return !QFile::exists(_path);
 }
 
 inline void DpapiKeystore::remove(const QByteArray &element) {
@@ -581,6 +604,8 @@ public:
 			const QByteArray &element,
 			bool allowCreate) override;
 
+	bool confirmsAbsent(const QByteArray &element) override;
+
 	void remove(const QByteArray &element) override;
 };
 
@@ -680,6 +705,18 @@ inline std::optional<QByteArray> SecretServiceKeystore::loadOrCreate(
 	return fresh;
 }
 
+inline bool SecretServiceKeystore::confirmsAbsent(const QByteArray &element) {
+	RegisterSecretServiceTypes();
+	if (!QDBusConnection::sessionBus().isConnected()) {
+		return false;
+	}
+	const auto found = SearchSecretServiceItems(
+		SecretServiceAttributes(element));
+	return found
+		&& found->unlocked.isEmpty()
+		&& found->locked.isEmpty();
+}
+
 inline void SecretServiceKeystore::remove(const QByteArray &element) {
 	RegisterSecretServiceTypes();
 	if (!QDBusConnection::sessionBus().isConnected()) {
@@ -749,6 +786,21 @@ void RemoveSecretChatKeystoreElement(const QString &basePath) {
 	if (keystore) {
 		keystore->remove(SecretChatKeystoreElement(basePath));
 	}
+}
+
+bool RemoveSecretChatMasterFiles(const QString &basePath) {
+	for (const auto mirror : { false, true }) {
+		const auto path = MasterFileName(basePath, mirror);
+		for (const auto &name : { path, path + u"t"_q }) {
+			if (QFile::exists(name) && !QFile::remove(name)) {
+				LOG(("SecretChats Error: could not remove a "
+					"master key "
+					"file."));
+				return false;
+			}
+		}
+	}
+	return true;
 }
 
 SecretChatMasterKey::SecretChatMasterKey(
@@ -980,6 +1032,7 @@ bool SecretChatMasterKey::loadOrCreate(
 	auto osSecret = std::optional<QByteArray>();
 	auto anyOsWrapper = false;
 	auto anyLegacyWrapper = false;
+	auto anyPasscodeWrapper = false;
 	const RawMaster *const states[] = {
 		parsed ? &*parsed : nullptr,
 		mirror ? &*mirror : nullptr,
@@ -993,6 +1046,8 @@ bool SecretChatMasterKey::loadOrCreate(
 				anyOsWrapper = true;
 			} else if (raw.type == kWrapLegacyFallback) {
 				anyLegacyWrapper = true;
+			} else if (raw.type == kWrapPasscode) {
+				anyPasscodeWrapper = true;
 			}
 		}
 	}
@@ -1125,6 +1180,24 @@ bool SecretChatMasterKey::loadOrCreate(
 			"it from its sealed mirror."
 			).arg(missing ? u"lost"_q : u"damaged"_q));
 		fromMirror = healMain = true;
+	} else if (anyOsWrapper
+		&& !anyPasscodeWrapper
+		&& !anyLegacyWrapper
+		&& _osKeystore
+		&& _keystore->confirmsAbsent(element)) {
+		LOG(("SecretChats Warning: the OS keystore element of the "
+			"master "
+			"key is gone, recreating the master key."));
+		if (!RemoveSecretChatMasterFiles(_basePath)) {
+			LOG(("SecretChats Error: could not drop the orphaned "
+				"master key "
+				"file, secret chats are locked."));
+			return false;
+		}
+		return loadOrCreate(
+			passcodeSecret,
+			allowUnwritten,
+			dropPasscodeWrappers);
 	} else {
 		LOG(
 			("SecretChats Error: master key file failed its seal "

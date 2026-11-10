@@ -21,6 +21,9 @@ public:
 		const QByteArray &element,
 		bool allowCreate = false) = 0;
 
+	[[nodiscard]] virtual bool confirmsAbsent(
+		const QByteArray &element) = 0;
+
 	virtual void remove(const QByteArray &element) = 0;
 };
 
@@ -30,6 +33,8 @@ public:
 [[nodiscard]] QByteArray SecretChatKeystoreElement(const QString &basePath);
 
 void RemoveSecretChatKeystoreElement(const QString &basePath);
+
+[[nodiscard]] bool RemoveSecretChatMasterFiles(const QString &basePath);
 
 enum class SecretChatMasterMode {
 	Locked,

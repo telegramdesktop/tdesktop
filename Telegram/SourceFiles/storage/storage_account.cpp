@@ -946,7 +946,12 @@ void Account::reset() {
 
 	_voiceDrafts = nullptr;
 	ScheduleRemoveFolder(VoiceDrafts::Path(_basePath));
-	RemoveSecretChatKeystoreElement(_basePath);
+	if (RemoveSecretChatMasterFiles(_basePath)) {
+		RemoveSecretChatKeystoreElement(_basePath);
+	} else {
+		LOG(("SecretChats Error: master key files stay with their OS "
+			"keystore element until the next reset."));
+	}
 
 	_secretChatLogs.clear();
 	_secretChatOutboxLogs.clear();
