@@ -118,10 +118,26 @@ void Instance::start() {
 				rawId));
 			continue;
 		} else if (keysRead.status
-			!= Storage::details::FileReadStatus::Ok) {
-			LOG(("SecretChats Error: could not read the key "
-				"material of "
-				"chat %1, removing.").arg(rawId));
+			== Storage::details::FileReadStatus::Damaged) {
+			LOG(("SecretChats Error: chat %1 is quarantined: its "
+				"key "
+				"material is damaged.").arg(rawId));
+			continue;
+		} else if (keysRead.status
+				   == Storage::details::FileReadStatus::
+					   Missing
+			   && stateRead.status
+				      != Storage::details::FileReadStatus::
+					      Missing) {
+			LOG(("SecretChats Error: chat %1 is quarantined: its "
+				"key "
+				"material is missing.").arg(rawId));
+			continue;
+		} else if (keysRead.status
+			   != Storage::details::FileReadStatus::Ok) {
+			LOG(("SecretChats Error: chat %1 has neither state "
+				"nor key "
+				"material, removing.").arg(rawId));
 			local.removeSecretChat(id);
 			continue;
 		}
