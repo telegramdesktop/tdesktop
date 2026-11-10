@@ -61,10 +61,17 @@ constexpr auto kMaxUnknownKeyParked = 16;
 constexpr auto kMaxInboundTextLength = 64 * 1024;
 constexpr auto kPeerReportsOpenMaxTtl = 60;
 
+constexpr auto kMinTtlCheckDelay = crl::time(1000);
+constexpr auto kMaxTtlCheckDelay = crl::time(24 * 60 * 60 * 1000);
 
 
 constexpr auto kResendWindow = crl::time(60 * 1000);
 constexpr auto kResendServedPerWindow = 4096;
+
+[[nodiscard]] crl::time TtlCheckDelay(TimeId destroyAt, TimeId now) {
+	const auto left = (crl::time(destroyAt) - crl::time(now)) * 1000;
+	return std::clamp(left, kMinTtlCheckDelay, kMaxTtlCheckDelay);
+}
 
 [[nodiscard]] MTPInputEncryptedFile InputEncryptedFile(
 		const OutboxFile &file) {
@@ -1918,10 +1925,7 @@ void Chat::scheduleTtlCheck() {
 		_ttlTimer.cancel();
 		return;
 	}
-	_ttlTimer.callOnce(
-		std::max(
-			crl::time(1),
-			crl::time(std::max(nearest - now, 1)) * 1000));
+	_ttlTimer.callOnce(TtlCheckDelay(nearest, now));
 }
 
 void Chat::destroyExpiredRecords() {
