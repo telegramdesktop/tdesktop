@@ -900,7 +900,11 @@ QByteArray SecretChatMasterKey::wrapKey(
 		const QByteArray &salt) const {
 	const auto info
 		= (type == kWrapPasscode)
-		? QByteArray("tprivate scmk pass wrap " + salt.toHex())
+		? QByteArray(
+			"tprivate scmk pass wrap "
+				+ elementId()
+				+ " "
+				+ salt.toHex())
 		: QByteArray(
 			"tprivate scmk wrap "
 				+ elementId()
@@ -915,7 +919,11 @@ QByteArray SecretChatMasterKey::macKey(
 		const QByteArray &salt) const {
 	const auto info
 		= (type == kWrapPasscode)
-		? QByteArray("tprivate scmk pass wrap mac " + salt.toHex())
+		? QByteArray(
+			"tprivate scmk pass wrap mac "
+				+ elementId()
+				+ " "
+				+ salt.toHex())
 		: QByteArray(
 			"tprivate scmk wrap mac "
 				+ elementId()
@@ -941,14 +949,12 @@ QByteArray SecretChatMasterKey::wrapperMacData(
 	out.append(
 		reinterpret_cast<const char*>(&kVersion),
 		sizeof(kVersion));
-	if (wrapper.type != kWrapPasscode) {
-		const auto element = elementId();
-		auto elementSize = qint32(element.size());
-		out.append(
-			reinterpret_cast<const char*>(&elementSize),
-			sizeof(elementSize));
-		out.append(element);
-	}
+	const auto element = elementId();
+	auto elementSize = qint32(element.size());
+	out.append(
+		reinterpret_cast<const char*>(&elementSize),
+		sizeof(elementSize));
+	out.append(element);
 	const auto type = wrapper.type;
 	out.append(reinterpret_cast<const char*>(&type), sizeof(type));
 	out.append(wrapper.salt);
