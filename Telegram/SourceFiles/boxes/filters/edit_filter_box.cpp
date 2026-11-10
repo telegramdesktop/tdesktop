@@ -160,7 +160,11 @@ void EditExceptions(
 	const auto rawController = controller.get();
 	auto initBox = [=](not_null<PeerListBox*> box) {
 		box->setCloseByOutsideClick(false);
-		box->addButton(tr::lng_settings_save(), crl::guard(context, [=] {
+		box->addButton(
+			tr::lng_settings_save(),
+			crl::guard(
+			context,
+			[=] {
 			const auto peers = box->collectSelectedRows();
 			const auto rules = data->current();
 			auto &&histories = ranges::views::all(
@@ -177,11 +181,25 @@ void EditExceptions(
 				removeFrom.remove(history);
 			}
 			auto pinned = rules.pinned();
-			pinned.erase(ranges::remove_if(pinned, [&](
+			const auto removePinned = [&](
 					not_null<History*> history) {
-				const auto contains = changed.contains(history);
+				if (history->peer->isSecretChat()) {
+					return false;
+				}
+				const auto contains
+					= changed.contains(history);
 				return include ? !contains : contains;
-			}), end(pinned));
+			};
+			pinned.erase(
+				ranges::remove_if(pinned, removePinned),
+				end(pinned));
+			if (include) {
+				for (const auto &history : pinned) {
+					if (history->peer->isSecretChat()) {
+						changed.emplace(history);
+					}
+				}
+			}
 			auto computed = Data::ChatFilter(
 				rules.id(),
 				rules.title(),
