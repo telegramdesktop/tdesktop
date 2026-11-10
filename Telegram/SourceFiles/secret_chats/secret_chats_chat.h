@@ -401,6 +401,8 @@ private:
 	void showScreenshotMessage(int64 msgId, TimeId date);
 	void startDestroyCountdown(HistoryRecord &record, TimeId destroyAt);
 	[[nodiscard]] bool isCovered(const HistoryRecord &record) const;
+	[[nodiscard]] bool countdownOnOpen(const HistoryRecord &record) const;
+	[[nodiscard]] bool peerReportsOpen(const HistoryRecord &record) const;
 	void scrubRecordMedia(const HistoryRecord &record);
 	void eraseRecordAt(int index);
 	void dropRecordOfRemovedItem(int64 msgId);

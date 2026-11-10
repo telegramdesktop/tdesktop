@@ -866,6 +866,64 @@ bool CoveredMedia(
 	}, [](const auto &) { return false; });
 }
 
+bool CountdownOnOpen(
+		const SecretApi::MTPDecryptedMessageMedia &media,
+		int32 ttl) {
+	if (ttl <= 0) {
+		return false;
+	} else if (CoveredMedia(media, ttl)) {
+		return true;
+	}
+	const auto byAttributes = [&](
+			const QVector<
+				SecretApi::
+					MTPDocumentAttribute> &attributes) {
+		auto voice = false;
+		auto video = false;
+		auto animated = false;
+		for (const auto &attribute : attributes) {
+			attribute.match([&](
+					const SecretApi::
+						MTPDdocumentAttributeAudio
+						&data) {
+				voice = voice || data.is_voice();
+			}, [&](const SecretApi::
+				MTPDdocumentAttributeVideo &) {
+				video = true;
+			}, [&](const SecretApi::
+				MTPDdocumentAttributeVideo23 &) {
+				video = true;
+			}, [&](const SecretApi::
+				MTPDdocumentAttributeAnimated &) {
+				animated = true;
+			}, [](const auto &) {
+			});
+		}
+		return voice || (video && !animated);
+	};
+	return media.match([](
+			const SecretApi::MTPDdecryptedMessageMediaVideo &) {
+		return true;
+	}, [](const SecretApi::MTPDdecryptedMessageMediaVideo8 &) {
+		return true;
+	}, [](const SecretApi::MTPDdecryptedMessageMediaVideo23 &) {
+		return true;
+	}, [](const SecretApi::MTPDdecryptedMessageMediaAudio &) {
+		return true;
+	}, [](const SecretApi::MTPDdecryptedMessageMediaAudio8 &) {
+		return true;
+	}, [&](const SecretApi::MTPDdecryptedMessageMediaDocument &data) {
+		return byAttributes(data.vattributes().v);
+	}, [&](const SecretApi::MTPDdecryptedMessageMediaDocument46 &data) {
+		return byAttributes(data.vattributes().v);
+	}, [&](
+			const SecretApi::
+				MTPDdecryptedMessageMediaExternalDocument
+			&data) {
+		return byAttributes(data.vattributes().v);
+	}, [](const auto &) { return false; });
+}
+
 bool MediaIsPhoto(const SecretApi::MTPDecryptedMessageMedia &media) {
 	return media.match([](
 		const SecretApi::MTPDdecryptedMessageMediaPhoto &) {

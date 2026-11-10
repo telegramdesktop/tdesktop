@@ -58,6 +58,7 @@ constexpr auto kSeenRandomIdsLimit = 8192;
 constexpr auto kMaxParkedEnvelopes = 64;
 constexpr auto kMaxUnknownKeyParked = 16;
 constexpr auto kMaxInboundTextLength = 64 * 1024;
+constexpr auto kPeerReportsOpenMaxTtl = 60;
 
 
 
@@ -2177,6 +2178,21 @@ bool Chat::isCovered(const HistoryRecord &record) const {
 	return media && CoveredMedia(*media, record.ttl);
 }
 
+bool Chat::countdownOnOpen(const HistoryRecord &record) const {
+	if (record.ttl <= 0 || record.mediaTl.isEmpty()) {
+		return false;
+	}
+	const auto media = ParseMedia(record.mediaTl);
+	return media && CountdownOnOpen(*media, record.ttl);
+}
+
+bool Chat::peerReportsOpen(const HistoryRecord &record) const {
+	// iOS and TDLib report opens only at TTL <= 60.
+	return (record.ttl <= kPeerReportsOpenMaxTtl)
+		&& countdownOnOpen(
+		record);
+}
+
 void Chat::scrubRecordMedia(const HistoryRecord &record) {
 	auto &data = session().data();
 	const auto cache = data.secretChatCache(_state.id());
@@ -2331,7 +2347,7 @@ void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
 				continue;
 			}
 			ensurePayloadAt(i);
-			if (isCovered(record)) {
+			if (countdownOnOpen(record)) {
 				continue;
 			}
 			startDestroyCountdown(record, now + record.ttl);
@@ -2372,20 +2388,23 @@ void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
 void Chat::applyMessagesRead(TimeId maxDate) {
 	auto readTillId = int64(0);
 	const auto now = base::unixtime::now();
-	for (auto &record : _history) {
+	for (auto i = 0; i != int(_history.size()); ++i) {
+		auto &record = _history[i];
 		if (!record.out || record.date > maxDate) {
 			continue;
 		}
 		if (record.msgId > readTillId) {
 			readTillId = record.msgId;
 		}
-		if (!record.ttlChange
-			&& record.ttl > 0
-			&& !record.destroyAt
-			&& !isCovered(record)) {
-			startDestroyCountdown(record, now + record.ttl);
-			logUpdate(record);
+		if (record.ttlChange || record.ttl <= 0 || record.destroyAt) {
+			continue;
 		}
+		ensurePayloadAt(i);
+		if (peerReportsOpen(record)) {
+			continue;
+		}
+		startDestroyCountdown(record, now + record.ttl);
+		logUpdate(record);
 	}
 	if (readTillId > _state.outboxReadTillId) {
 		_state.outboxReadTillId = readTillId;
