@@ -2329,7 +2329,10 @@ rpl::producer<not_null<const ViewElement*>> Session::viewLayoutChanged() const {
 }
 
 void Session::notifyNewItemAdded(not_null<HistoryItem*> item) {
+	const auto dispatching = _itemNotificationDispatching;
+	_itemNotificationDispatching = true;
 	_newItemAdded.fire_copy(item);
+	_itemNotificationDispatching = dispatching;
 }
 
 rpl::producer<not_null<HistoryItem*>> Session::newItemAdded() const {
@@ -2660,6 +2663,10 @@ rpl::producer<not_null<const HistoryItem*>> Session::itemRemoved(
 	) | rpl::filter([=](not_null<const HistoryItem*> item) {
 		return (itemId == item->fullId());
 	});
+}
+
+bool Session::itemNotificationDispatching() const {
+	return _itemNotificationDispatching;
 }
 
 rpl::producer<> Session::sessionDataAboutToBeCleared() const {
@@ -3714,7 +3721,10 @@ void Session::removeDependencyMessage(not_null<HistoryItem*> item) {
 void Session::unregisterMessage(not_null<HistoryItem*> item) {
 	const auto peerId = item->history()->peer->id;
 	const auto itemId = item->id;
+	const auto dispatching = _itemNotificationDispatching;
+	_itemNotificationDispatching = true;
 	_itemRemoved.fire_copy(item);
+	_itemNotificationDispatching = dispatching;
 	session().changes().messageUpdated(
 		item,
 		Data::MessageUpdate::Flag::Destroyed);

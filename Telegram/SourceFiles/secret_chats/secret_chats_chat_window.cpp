@@ -162,6 +162,9 @@ void Chat::trimMaterializedSuffix() {
 }
 
 void Chat::materializeAround(MsgId around, int before, int after) {
+	if (session().data().itemNotificationDispatching()) {
+		return;
+	}
 	ensureSearchSlots();
 	if (_materializing) {
 		return;
