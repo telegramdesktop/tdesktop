@@ -329,6 +329,8 @@ base::flat_set<QString> Account::collectGoodNames() const {
 		"configs",
 		"scmk",
 		"scmkt",
+		"scmkb",
+		"scmkbt",
 		"keysecret_scmk",
 	};
 	const auto push = [&](FileKey key) {

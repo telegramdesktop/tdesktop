@@ -72,6 +72,10 @@ private:
 		QByteArray iv;
 		QByteArray sealed;
 		QByteArray tag;
+
+		friend bool operator==(
+			const Wrapper &,
+			const Wrapper &) = default;
 	};
 
 	[[nodiscard]] QByteArray wrapKey(
@@ -98,6 +102,7 @@ private:
 	std::unique_ptr<SecretChatKeystore> _keystore;
 	bool _osKeystore = false;
 	SecretChatMasterMode _mode = SecretChatMasterMode::Locked;
+	qint32 _generation = 0;
 	QByteArray _key;
 	QByteArray _osSecret;
 	QByteArray _passcodeSecret;

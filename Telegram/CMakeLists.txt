@@ -2492,6 +2492,8 @@ PRIVATE
     storage/details/storage_secret_chat_log_batch.h
     storage/details/storage_secret_chat_master.cpp
     storage/details/storage_secret_chat_master.h
+    storage/details/storage_secret_chat_master_file.cpp
+    storage/details/storage_secret_chat_master_file.h
     storage/details/storage_settings_scheme.cpp
     storage/details/storage_settings_scheme.h
     storage/download_manager_mtproto.cpp
