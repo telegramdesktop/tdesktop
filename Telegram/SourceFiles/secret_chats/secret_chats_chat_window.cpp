@@ -266,11 +266,11 @@ void Chat::materializeAround(MsgId around, int before, int after) {
 	if (tailExists && (till >= suffix) && (_windowLo >= 0)) {
 		const auto budget = kMaterializedWindowCap
 			+ kMaterializedSuffixCap;
-		if (_windowHi < suffix) {
+		if (_windowHi < suffix && from < suffix) {
 			if (from >= total - budget) {
-				const auto keepFrom = std::max(
-					from,
-					total - budget);
+				const auto keepFrom = std::min(
+					std::max(from, total - budget),
+					suffix);
 				destroyRange(_windowLo, _windowHi + 1);
 				auto items
 					= std::vector<
@@ -295,7 +295,7 @@ void Chat::materializeAround(MsgId around, int before, int after) {
 				refreshWindowReplies();
 				return;
 			}
-		} else {
+		} else if (_windowHi >= suffix) {
 			auto olderReady = (from >= _windowLo);
 			if (!olderReady
 				&& (from
