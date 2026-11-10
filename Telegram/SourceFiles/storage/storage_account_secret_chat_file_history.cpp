@@ -573,6 +573,28 @@ void Account::clearSecretChatHistory(SecretChatId id) {
 	}
 }
 
+bool Account::secretChatHistoryUnavailable(SecretChatId id) {
+	auto i = _secretChatsMap.find(id);
+	if (i == _secretChatsMap.cend() || !i->second.historyLog) {
+		return false;
+	}
+	const auto path = _basePath
+		+ details::ToFilePart(
+		i->second.historyLog);
+	if (!QFile::exists(path)) {
+		return false;
+	}
+	const auto log = secretChatLog(id, i->second);
+	if (!log || log->detached()) {
+		return true;
+	}
+	if (!QFile::exists(path + 'k')) {
+		return false;
+	}
+	const auto keyLog = secretChatRecordKeysLog(id, i->second);
+	return !keyLog || keyLog->detached();
+}
+
 std::vector<details::SecretChatLogEntry> Account::compactSecretChatHistory(
 		SecretChatId id) {
 	auto i = _secretChatsMap.find(id);

@@ -102,6 +102,9 @@ public:
 	[[nodiscard]] int batchSize() const {
 		return _batchSize;
 	}
+	[[nodiscard]] bool detached() const {
+		return _detached;
+	}
 
 	void close();
 

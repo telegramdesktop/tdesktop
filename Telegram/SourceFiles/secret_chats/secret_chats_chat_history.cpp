@@ -355,7 +355,13 @@ void Chat::loadHistoryRecords() {
 		for (const auto &payload : payloads) {
 			readable = readable || !payload.isEmpty();
 		}
-		if (!readable) {
+		if (!readable && _owner->historyUnavailable(_state.id())) {
+			LOG(("SecretChats Error: payload log of chat %1 is "
+				"unavailable, "
+				"keeping %2 heads quarantined.").arg(
+					_state.rawId
+				).arg(_history.size()));
+		} else if (!readable) {
 			LOG(
 				("SecretChats Error: payload log of chat %1 "
 					"is gone, "

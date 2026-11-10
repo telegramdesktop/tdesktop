@@ -964,6 +964,10 @@ void Instance::clearHistory(SecretChatId id) {
 	_session->local().clearSecretChatHistory(id);
 }
 
+bool Instance::historyUnavailable(SecretChatId id) {
+	return _session->local().secretChatHistoryUnavailable(id);
+}
+
 auto Instance::compactHistory(SecretChatId id)
 -> std::vector<Storage::details::SecretChatLogEntry> {
 	return _session->local().compactSecretChatHistory(id);

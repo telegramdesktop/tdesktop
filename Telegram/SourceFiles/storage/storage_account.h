@@ -342,6 +342,7 @@ public:
 		-> std::vector<SecretChatHistoryEntry>;
 	void removeSecretChatHistoryRecord(SecretChatId id, int64 msgId);
 	void clearSecretChatHistory(SecretChatId id);
+	[[nodiscard]] bool secretChatHistoryUnavailable(SecretChatId id);
 	[[nodiscard]] auto compactSecretChatHistory(
 		SecretChatId id)
 		-> std::vector<details::SecretChatLogEntry>;
