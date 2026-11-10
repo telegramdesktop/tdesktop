@@ -2292,13 +2292,20 @@ void Session::markMediaRead(not_null<const DocumentData*> document) {
 	const auto i = _documentItems.find(document);
 	if (i != end(_documentItems)) {
 		auto items = base::flat_set<not_null<HistoryItem*>>();
+		auto secret = std::vector<not_null<HistoryItem*>>();
 		items.reserve(i->second.size());
 		for (const auto &item : i->second) {
-			if (item->isUnreadMention() || item->isIncomingUnreadMedia()) {
+			if (item->history()->peer->isSecretChat()) {
+				secret.push_back(item);
+			} else if (item->isUnreadMention()
+				|| item->isIncomingUnreadMedia()) {
 				items.emplace(item);
 			}
 		}
 		_session->api().markContentsRead(items);
+		for (const auto &item : secret) {
+			SecretChats::OpenTimedMedia(item);
+		}
 	}
 }
 
