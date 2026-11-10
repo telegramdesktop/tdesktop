@@ -20,6 +20,7 @@ namespace {
 
 constexpr auto kStateVersion = qint32(1);
 constexpr auto kStateKeysVersion = qint32(1);
+constexpr auto kMaxFilterPins = 64;
 constexpr auto kRecordVersion = qint32(1);
 constexpr auto kHeadVersion = qint32(1);
 constexpr auto kPayloadVersion = qint32(1);
@@ -475,7 +476,11 @@ QByteArray SerializeState(const ChatState &state) {
 		stream
 			<< qint32(state.pinned ? 1 : 0)
 			<< quint64(state.keysGeneration)
-			<< qint64(state.inboxReadTillId);
+			<< qint64(state.inboxReadTillId)
+			<< qint32(state.filterPins.size());
+		for (const auto filterId : state.filterPins) {
+			stream << qint32(filterId);
+		}
 	}
 	return result;
 }
@@ -600,6 +605,18 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 	stream >> keysGeneration;
 	auto inboxReadTillId = qint64();
 	stream >> inboxReadTillId;
+	auto filterPins = std::vector<FilterId>();
+	auto filterCount = qint32();
+	stream >> filterCount;
+	if (filterCount < 0 || filterCount > kMaxFilterPins) {
+		return std::nullopt;
+	}
+	filterPins.reserve(filterCount);
+	for (auto i = 0; i != filterCount; ++i) {
+		auto filterId = qint32();
+		stream >> filterId;
+		filterPins.push_back(filterId);
+	}
 
 	if (stream.status() != QDataStream::Ok
 		|| !rawId
@@ -616,6 +633,7 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 	result.userFirstName = userFirstName;
 	result.userLastName = userLastName;
 	result.pinned = (pinned != 0);
+	result.filterPins = std::move(filterPins);
 	result.keysGeneration = keysGeneration;
 	result.notifyKnown = (notifyFlags & qint32(NotifyFlag::Known)) != 0;
 	if (notifyFlags & qint32(NotifyFlag::HasMuteUntil)) {

@@ -89,6 +89,7 @@ struct ChatState {
 	TimeId date = 0;
 	int32 folderId = 0;
 	bool pinned = false;
+	std::vector<FilterId> filterPins;
 	int32 myLayer = 0;
 	int32 hisLayer = 0;
 	int32 ttl = 0;
