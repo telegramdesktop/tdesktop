@@ -18,6 +18,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace {
 
+constexpr auto kMaxTtlDays = 365;
+
 [[nodiscard]] not_null<Ui::VerticalDrumPicker*> CreateWheel(
 		not_null<Ui::RpWidget*> parent,
 		int count,
@@ -47,6 +49,22 @@ namespace {
 
 } // namespace
 
+SecretChatTtlParts SecretChatTtlPartsFrom(TimeId ttl) {
+	return {
+		.days = ttl / 86400,
+		.hours = (ttl / 3600) % 24,
+		.minutes = (ttl / 60) % 60,
+		.seconds = ttl % 60,
+	};
+}
+
+TimeId SecretChatTtlSeconds(SecretChatTtlParts parts) {
+	return parts.days * 86400
+		+ parts.hours * 3600
+		+ parts.minutes * 60
+		+ parts.seconds;
+}
+
 void SecretChatTtlBox(
 		not_null<Ui::GenericBox*> box,
 		TimeId current,
@@ -59,28 +77,27 @@ void SecretChatTtlBox(
 			box,
 			st::historyMessagesTTLPickerHeight));
 
-	const auto hours = CreateWheel(
+	const auto parts = SecretChatTtlPartsFrom(current);
+	const auto days = CreateWheel(
 		content,
-		24,
-		(current / 3600) % 24,
-		u"h"_q);
-	const auto minutes = CreateWheel(
-		content,
-		60,
-		(current / 60) % 60,
-		u"m"_q);
-	const auto seconds = CreateWheel(content, 60, current % 60, u"s"_q);
+		kMaxTtlDays + 1,
+		std::min(parts.days, kMaxTtlDays),
+		u"d"_q);
+	const auto hours = CreateWheel(content, 24, parts.hours, u"h"_q);
+	const auto minutes = CreateWheel(content, 60, parts.minutes, u"m"_q);
+	const auto seconds = CreateWheel(content, 60, parts.seconds, u"s"_q);
 
 	content->sizeValue(
 	) | rpl::on_next(
 		[=](const QSize &s) {
-		const auto third = s.width() / 3;
-		hours->setGeometry(0, 0, third, s.height());
-		minutes->setGeometry(third, 0, third, s.height());
+		const auto quarter = s.width() / 4;
+		days->setGeometry(0, 0, quarter, s.height());
+		hours->setGeometry(quarter, 0, quarter, s.height());
+		minutes->setGeometry(2 * quarter, 0, quarter, s.height());
 		seconds->setGeometry(
-			2 * third,
+			3 * quarter,
 			0,
-			s.width() - 2 * third,
+			s.width() - 3 * quarter,
 			s.height());
 	},
 		content->lifetime());
@@ -110,7 +127,9 @@ void SecretChatTtlBox(
 	};
 	const auto state = box->lifetime().make_state<State>();
 	const auto pickerAt = [=](int x) {
-		return (x < minutes->x())
+		return (x < hours->x())
+			? days
+			: (x < minutes->x())
 			? hours
 			: (x < seconds->x())
 			? minutes
@@ -154,9 +173,12 @@ void SecretChatTtlBox(
 	box->addButton(
 		tr::lng_settings_save(),
 		[=] {
-		const auto ttl = hours->index() * 3600
-			+ minutes->index() * 60
-			+ seconds->index();
+		const auto ttl = SecretChatTtlSeconds({
+			.days = days->index(),
+			.hours = hours->index(),
+			.minutes = minutes->index(),
+			.seconds = seconds->index(),
+		});
 		const auto onstack = save;
 		box->closeBox();
 		onstack(ttl);
