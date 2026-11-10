@@ -73,6 +73,8 @@ public:
 	[[nodiscard]] ChatFilter withId(FilterId id) const;
 	[[nodiscard]] ChatFilter withTitle(ChatFilterTitle title) const;
 	[[nodiscard]] ChatFilter withColorIndex(std::optional<uint8>) const;
+	[[nodiscard]] ChatFilter withSecretPinnedFrom(
+		const ChatFilter &local) const;
 	[[nodiscard]] ChatFilter withChatlist(
 		bool chatlist,
 		bool hasMyLinks) const;
@@ -234,6 +236,8 @@ private:
 	void received(const QVector<MTPDialogFilter> &list);
 	bool applyOrder(const QVector<MTPint> &order);
 	bool applyChange(ChatFilter &filter, ChatFilter &&updated);
+	[[nodiscard]] ChatFilter withLocalSecretPinned(
+		ChatFilter parsed) const;
 	void applyInsert(ChatFilter filter, int position);
 	void applyRemove(int position);
 

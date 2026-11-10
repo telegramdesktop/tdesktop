@@ -203,6 +203,18 @@ ChatFilter ChatFilter::withColorIndex(std::optional<uint8> c) const {
 	return result;
 }
 
+ChatFilter ChatFilter::withSecretPinnedFrom(const ChatFilter &local) const {
+	auto result = *this;
+	for (const auto &history : local.pinned()) {
+		if (history->peer->isSecretChat()
+			&& !ranges::contains(result._pinned, history)) {
+			result._pinned.push_back(history);
+			result._always.emplace(history);
+		}
+	}
+	return result;
+}
+
 ChatFilter ChatFilter::withChatlist(bool chatlist, bool hasMyLinks) const {
 	auto result = *this;
 	result._flags &= Flag::RulesMask;
@@ -512,9 +524,11 @@ void ChatFilters::received(const QVector<MTPDialogFilter> &list) {
 	auto changed = false;
 	auto removed = base::take(_removed);
 	for (const auto &filter : list) {
-		auto parsed = ChatFilter::FromTL(filter, _owner);
+		auto parsed = withLocalSecretPinned(
+			ChatFilter::FromTL(filter, _owner));
 		auto pending = removed.take(parsed.id());
-		if (pending && **pending == parsed) {
+		if (pending
+			&& **pending == parsed.withSecretPinnedFrom(**pending)) {
 			_removed.emplace(parsed.id(), std::move(*pending));
 			continue;
 		}
@@ -550,10 +564,25 @@ void ChatFilters::received(const QVector<MTPDialogFilter> &list) {
 	}
 }
 
+ChatFilter ChatFilters::withLocalSecretPinned(ChatFilter parsed) const {
+	const auto i = ranges::find(_list, parsed.id(), &ChatFilter::id);
+	if (i != end(_list)) {
+		return parsed.withSecretPinnedFrom(*i);
+	}
+	const auto j = _removed.find(parsed.id());
+	return (j != end(_removed))
+		? parsed.withSecretPinnedFrom(*j->second)
+		: parsed;
+}
+
 void ChatFilters::apply(const MTPUpdate &update) {
 	update.match([&](const MTPDupdateDialogFilter &data) {
 		if (const auto filter = data.vfilter()) {
-			set(ChatFilter::FromTL(*filter, _owner));
+			set(
+				withLocalSecretPinned(
+				ChatFilter::FromTL(
+				*filter,
+				_owner)));
 		} else {
 			remove(data.vid().v);
 		}
