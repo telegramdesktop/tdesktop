@@ -125,6 +125,7 @@ public:
 	void handleUpdate(const MTPDupdateEncryptedChatTyping &data);
 	void handleUpdate(const MTPDupdateEncryptedMessagesRead &data);
 
+	[[nodiscard]] bool updatesAllowed();
 	[[nodiscard]] int32 qts() const {
 		return _qts;
 	}
@@ -243,7 +244,6 @@ private:
 	not_null<Chat*> emplaceChat(ChatState &&state);
 
 	void requestDhConfig();
-	[[nodiscard]] bool updatesAllowed();
 	void acceptRequested(const MTPDencryptedChatRequested &data);
 	void discardWithTombstone(int32 rawId, bool deleteHistory);
 	void sendTombstonedDiscard(int32 rawId, bool deleteHistory);
@@ -280,6 +280,7 @@ private:
 	int _historyEntriesLoads = 0;
 	bool _locked = false;
 	bool _lockedUpdatesLogged = false;
+	bool _lostUpdatesWhileLocked = false;
 	bool _quarantinePrompted = false;
 	rpl::event_stream<> _lockStateChanges;
 	int32 _testDropNext = 0;

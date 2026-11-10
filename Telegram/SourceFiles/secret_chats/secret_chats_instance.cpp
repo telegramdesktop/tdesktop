@@ -264,7 +264,14 @@ bool Instance::retryLocked() {
 	_lockedUpdatesLogged = false;
 	start();
 	_lockStateChanges.fire({});
-	return !_locked;
+	if (_locked) {
+		return false;
+	}
+	if (base::take(_lostUpdatesWhileLocked)) {
+		abortOnLostUpdates();
+	}
+	_session->updates().getDifference();
+	return true;
 }
 
 bool Instance::takeQuarantinePrompt() {
@@ -714,8 +721,9 @@ void Instance::failUploadedFile(FullMsgId localId) {
 }
 
 bool Instance::updatesAllowed() {
-	if (_session->local().secretChatsProtection()
-		!= Storage::Account::SecretChatsProtection::Locked) {
+	if (!_locked
+		&& _session->local().secretChatsProtection()
+			!= Storage::Account::SecretChatsProtection::Locked) {
 		return true;
 	}
 	if (!_lockedUpdatesLogged) {
@@ -834,7 +842,9 @@ void Instance::sendTyping(not_null<SecretChatData*> peer, bool typing) {
 }
 
 void Instance::seedQts(int32 qts) {
-	if (_qts < 0 && qts > 0) {
+	if (!updatesAllowed()) {
+		return;
+	} else if (_qts < 0 && qts > 0) {
 		_qts = qts;
 		_session->local().writeSecretChatsQts(qts);
 	}
@@ -843,6 +853,9 @@ void Instance::seedQts(int32 qts) {
 void Instance::applyDifference(
 		const QVector<MTPEncryptedMessage> &messages,
 		int32 stateQts) {
+	if (!updatesAllowed()) {
+		return;
+	}
 	for (const auto &message : messages) {
 		processMessage(message);
 	}
@@ -865,6 +878,10 @@ void Instance::wipeSearchCaches() {
 }
 
 void Instance::abortOnLostUpdates() {
+	if (!updatesAllowed()) {
+		_lostUpdatesWhileLocked = true;
+		return;
+	}
 	LOG(("SecretChats Error: difference too long, discarding %1 chats."
 		).arg(_chats.size()));
 	for (const auto &[id, chat] : _chats) {
