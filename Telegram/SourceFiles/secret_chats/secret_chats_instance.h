@@ -116,6 +116,9 @@ public:
 		MsgId around,
 		int before,
 		int after);
+	[[nodiscard]] int recordIndexByMsgId(
+		not_null<SecretChatData*> peer,
+		MsgId msgId) const;
 	void openTimedMedia(not_null<SecretChatData*> peer, MsgId msgId);
 
 	void sendTyping(not_null<SecretChatData*> peer, bool typing);

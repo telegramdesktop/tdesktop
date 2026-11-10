@@ -72,8 +72,8 @@ namespace {
 	} else if (aroundId != Data::MinMessagePosition) {
 		aroundMsg = aroundId.fullId.msg;
 	}
-	const auto window = history->owner().session().secretChats()
-		.materializeAround(
+	auto &secretChats = history->owner().session().secretChats();
+	const auto window = secretChats.materializeAround(
 		secret,
 		aroundMsg,
 		limitBefore,
@@ -85,11 +85,14 @@ namespace {
 		}
 	}
 	const auto count = int(ids.size());
-	const auto outside = window.fullCount - count;
+	auto result = Data::MessagesSlice();
+	result.fullCount = window.fullCount;
+	if (!count) {
+		result.skippedBefore = result.skippedAfter = window.fullCount;
+		return result;
+	}
 	const auto resolveAroundIndex = [&] {
-		if (!count) {
-			return 0;
-		} else if (aroundId == Data::MinMessagePosition) {
+		if (aroundId == Data::MinMessagePosition) {
 			return 0;
 		} else if (aroundId == Data::MaxMessagePosition
 			|| aroundId == Data::UnreadMessagePosition) {
@@ -107,14 +110,14 @@ namespace {
 	const auto from = std::max(aroundIndex - limitBefore, 0);
 	const auto till = std::min(aroundIndex + limitAfter + 1, count);
 
-	auto result = Data::MessagesSlice();
-	result.fullCount = window.fullCount;
-	result.skippedBefore = outside + from;
-	result.skippedAfter = outside + (count - till);
+	result.skippedBefore = secretChats.recordIndexByMsgId(
+		secret,
+		ids[from].msg);
+	result.skippedAfter = window.fullCount
+		- secretChats.recordIndexByMsgId(secret, ids[till - 1].msg)
+		- 1;
 	result.ids.assign(begin(ids) + from, begin(ids) + till);
-	if (count) {
-		result.nearestToAround = ids[aroundIndex];
-	}
+	result.nearestToAround = ids[aroundIndex];
 	return result;
 }
 

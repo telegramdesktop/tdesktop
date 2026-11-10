@@ -119,6 +119,7 @@ public:
 	[[nodiscard]] WindowBounds materializedWindow() const {
 		return { _windowLo, _windowHi };
 	}
+	[[nodiscard]] int recordIndexByMsgId(MsgId around) const;
 	void openTimedMedia(MsgId msgId);
 	[[nodiscard]] bool mediaCovered(MsgId msgId) const;
 	[[nodiscard]] int32 mediaTtl(MsgId msgId) const;
@@ -459,7 +460,6 @@ private:
 	void rematerializeSuffix(int suffix);
 	[[nodiscard]] bool itemExistsAt(int index) const;
 	[[nodiscard]] int materializedSuffixLo() const;
-	[[nodiscard]] int recordIndexByMsgId(MsgId around) const;
 	void materializeArrived(int index);
 	void trimMaterializedSuffix();
 	void scheduleTtlCheck();

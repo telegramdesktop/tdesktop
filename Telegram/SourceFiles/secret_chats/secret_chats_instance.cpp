@@ -835,6 +835,15 @@ SecretMaterializedWindow Instance::materializeAround(
 	return {};
 }
 
+int Instance::recordIndexByMsgId(
+		not_null<SecretChatData*> peer,
+		MsgId msgId) const {
+	if (const auto chat = chatByRawId(peer->rawId())) {
+		return chat->recordIndexByMsgId(msgId);
+	}
+	return 0;
+}
+
 void Instance::sendTyping(not_null<SecretChatData*> peer, bool typing) {
 	if (const auto chat = chatByRawId(peer->rawId())) {
 		chat->sendTyping(typing);
