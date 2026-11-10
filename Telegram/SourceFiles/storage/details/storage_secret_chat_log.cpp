@@ -511,7 +511,7 @@ bool SecretChatLog::ensureOpenedForWrite() {
 		return ensureOpened();
 	}
 	if (!recoverTailFromCatalog()) {
-		return ensureOpened();
+		return openAndReplay().has_value();
 	}
 	if (!checkFloor()) {
 		return ensureOpened();
@@ -1046,7 +1046,10 @@ bool SecretChatLog::recoverTailFromCatalog() {
 	}
 	for (auto i = entries.rbegin(); i != entries.rend(); ++i) {
 		const auto &entry = *i;
-		if (entry.offset < 0 || entry.offset >= _file.size()) {
+		const auto emptyLive = (entry.live == 0);
+		if (!emptyLive
+			|| entry.offset < 0
+			|| entry.offset >= _file.size()) {
 			continue;
 		}
 		const auto location = SecretChatLogLocation{
