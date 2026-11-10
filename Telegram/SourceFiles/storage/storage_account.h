@@ -636,6 +636,7 @@ private:
 	FileKey _giftMarketAttributesKey = 0;
 	base::flat_map<QString, FileKey> _walletEngineStoragesMap;
 	FileKey _secretChatsIndexKey = 0;
+	bool _secretChatsIndexUnreadable = false;
 
 	int32 _secretChatsQts = -1;
 

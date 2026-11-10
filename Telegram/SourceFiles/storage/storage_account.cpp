@@ -284,6 +284,12 @@ void Account::startAdded(MTP::AuthKeyPtr localKey) {
 }
 
 void Account::clearLegacyFiles() {
+	if (_secretChatsIndexUnreadable) {
+		LOG(("SecretChats Error: skipping the legacy files cleanup: "
+			"the "
+			"index of secret chats could not be read."));
+		return;
+	}
 	const auto weak = base::make_weak(_owner);
 	ClearLegacyFiles(_basePath, [weak, this](
 			FnMut<void(base::flat_set<QString>&&)> then) {
@@ -687,6 +693,7 @@ Account::ReadMapResult Account::readMapWith(
 	if (_secretChatsIndexKey) {
 		indexReadable = readSecretChats();
 	}
+	_secretChatsIndexUnreadable = !indexReadable;
 	auto sweepSkipped = !indexReadable;
 	if (indexReadable) {
 		auto alive = base::flat_set<FileKey>();
@@ -968,6 +975,7 @@ void Account::reset() {
 	_secretChatKeysSnapshot.clear();
 	_secretChatKeysGeneration.clear();
 	_secretChatsIndexKey = 0;
+	_secretChatsIndexUnreadable = false;
 	_secretChatsQts = -1;
 	_prefsKey = _locationsKey = _trustedPeersKey = 0;
 	_trustedPeers.clear();
@@ -3785,7 +3793,7 @@ bool Account::ensureSecretChatMaster() {
 }
 
 Account::SecretChatsProtection Account::secretChatsProtection() {
-	if (!ensureSecretChatMaster()) {
+	if (_secretChatsIndexUnreadable || !ensureSecretChatMaster()) {
 		return SecretChatsProtection::Locked;
 	}
 	switch (_secretChatMaster->mode()) {

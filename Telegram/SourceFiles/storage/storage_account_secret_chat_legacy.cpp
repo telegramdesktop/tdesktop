@@ -169,6 +169,12 @@ bool Account::readSecretChats() {
 }
 
 void Account::writeSecretChatsIndex() {
+	if (_secretChatsIndexUnreadable) {
+		LOG(("SecretChats Error: not writing the index of secret "
+			"chats: "
+			"the stored index could not be read."));
+		return;
+	}
 	if (_secretChatsMap.empty()
 		&& _secretChatsTombstones.empty()
 		&& _secretChatsDhVerified.isEmpty()
