@@ -555,6 +555,9 @@ object_ptr<Ui::RpWidget> EditFilterChatsListController::prepareTypesList() {
 
 auto EditFilterChatsListController::createRow(not_null<History*> history)
 -> std::unique_ptr<Row> {
+	if (history->peer->isSecretChat()) {
+		return nullptr;
+	}
 	const auto business = (_options & (Flag::NewChats | Flag::ExistingChats))
 		|| (!_options && !_chatlist);
 	if (business && (history->peer->isSelf() || !history->peer->isUser())) {
