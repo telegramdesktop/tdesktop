@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/openssl_help.h"
 #include "logs.h"
+#include "secret_chats/secret_chats_encryption.h"
 #include "storage/details/storage_secret_chat_file.h"
 #include "storage/details/storage_secret_chat_master.h"
 #include "storage/storage_encryption.h"
@@ -118,15 +119,19 @@ SecretChatKeysFile::SecretChatKeysFile(
 }
 
 QByteArray SecretChatKeysFile::encryptionKey() const {
-	return _master.subkey(
-		"chatstate:" + QByteArray::number(_chatId)
-	).left(kKeySize);
+	auto derived = _master.subkey(
+		"chatstate:" + QByteArray::number(_chatId));
+	auto key = derived.left(kKeySize);
+	SecretChats::WipeAndClear(derived);
+	return key;
 }
 
 QByteArray SecretChatKeysFile::macKey() const {
-	return _master.subkey(
-		"chatstate mac:" + QByteArray::number(_chatId)
-	).left(kMacSize);
+	auto derived = _master.subkey(
+		"chatstate mac:" + QByteArray::number(_chatId));
+	auto key = derived.left(kMacSize);
+	SecretChats::WipeAndClear(derived);
+	return key;
 }
 
 FileReadResult SecretChatKeysFile::read() const {
@@ -171,7 +176,10 @@ FileReadResult SecretChatKeysFile::read() const {
 	const auto sealedSize = data.size() - kHeaderSize - kIvSize - kMacSize;
 	const auto tag = data.mid(data.size() - kMacSize, kMacSize);
 	const auto body = data.left(data.size() - kMacSize);
-	if (!EqualBytes(tag, HmacSha256(macKey(), body))) {
+	auto hmacKey = macKey();
+	const auto seal = HmacSha256(hmacKey, body);
+	SecretChats::WipeAndClear(hmacKey);
+	if (!EqualBytes(tag, seal)) {
 		LOG(("SecretChats Error: key file of chat %1 failed its seal."
 			).arg(qint64(_chatId)));
 		return FileReadResult{ .status = FileReadStatus::Damaged };
@@ -182,9 +190,12 @@ FileReadResult SecretChatKeysFile::read() const {
 			).arg(qint64(_chatId)));
 		return FileReadResult{ .status = FileReadStatus::Damaged };
 	}
-	const auto iv = data.mid(kHeaderSize, kIvSize);
+	auto iv = data.mid(kHeaderSize, kIvSize);
 	auto plain = data.mid(kHeaderSize + kIvSize, sealedSize);
-	auto state = CtrState(ConstSpan(encryptionKey()), ConstSpan(iv));
+	auto key = encryptionKey();
+	auto state = CtrState(ConstSpan(key), ConstSpan(iv));
+	SecretChats::WipeAndClear(key);
+	SecretChats::WipeAndClear(iv);
 	state.decrypt(bytes::make_detached_span(plain), 0);
 	auto payloadSize = qint32();
 	memcpy(&payloadSize, plain.constData(), sizeof(payloadSize));
@@ -195,17 +206,20 @@ FileReadResult SecretChatKeysFile::read() const {
 		LOG(("SecretChats Error: key file of chat %1 has a bad "
 			"payload."
 			).arg(qint64(_chatId)));
+		SecretChats::WipeAndClear(plain);
 		return FileReadResult{ .status = FileReadStatus::Damaged };
 	}
-	return FileReadResult{
+	auto result = FileReadResult{
 		.status = FileReadStatus::Ok,
 		.data = plain.mid(sizeof(payloadSize), payloadSize),
 	};
+	SecretChats::WipeAndClear(plain);
+	return result;
 }
 
 bool SecretChatKeysFile::write(const QByteArray &payload) {
 	const auto temp = _path + 't';
-	const auto iv = RandomBytes(kIvSize);
+	auto iv = RandomBytes(kIvSize);
 	const auto payloadSize = qint32(payload.size());
 	auto plain = QByteArray();
 	plain.reserve(
@@ -221,7 +235,9 @@ bool SecretChatKeysFile::write(const QByteArray &payload) {
 		/ CtrState::kBlockSize) * CtrState::kBlockSize;
 	plain.append(padded - plain.size(), '\0');
 	auto sealed = plain;
-	auto state = CtrState(ConstSpan(encryptionKey()), ConstSpan(iv));
+	auto key = encryptionKey();
+	auto state = CtrState(ConstSpan(key), ConstSpan(iv));
+	SecretChats::WipeAndClear(key);
 	state.encrypt(bytes::make_detached_span(sealed), 0);
 
 	auto out = QByteArray();
@@ -232,13 +248,19 @@ bool SecretChatKeysFile::write(const QByteArray &payload) {
 		sizeof(kVersion));
 	out.append(iv);
 	out.append(sealed);
-	out.append(HmacSha256(macKey(), out));
+	auto hmacKey = macKey();
+	out.append(HmacSha256(hmacKey, out));
+	SecretChats::WipeAndClear(hmacKey);
+	SecretChats::WipeAndClear(plain);
+	SecretChats::WipeAndClear(sealed);
+	SecretChats::WipeAndClear(iv);
 	{
 		auto file = QFile(temp);
 		if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
 			LOG(("SecretChats Error: could not open the key file "
 				"of chat "
 				"%1.").arg(qint64(_chatId)));
+			SecretChats::WipeAndClear(out);
 			return false;
 		}
 		const auto written = (file.write(out) == out.size())
@@ -249,6 +271,7 @@ bool SecretChatKeysFile::write(const QByteArray &payload) {
 			LOG(("SecretChats Error: could not write the key "
 				"file of chat "
 				"%1.").arg(qint64(_chatId)));
+			SecretChats::WipeAndClear(out);
 			return false;
 		}
 	}
@@ -257,14 +280,17 @@ bool SecretChatKeysFile::write(const QByteArray &payload) {
 		LOG(("SecretChats Error: could not swap the key file of chat "
 			"%1."
 			).arg(qint64(_chatId)));
+		SecretChats::WipeAndClear(out);
 		return false;
 	}
 	if (!SyncDirectoryToDisk(_path)) {
 		LOG(("SecretChats Error: could not sync the directory of the "
 			"key "
 			"file of chat %1.").arg(qint64(_chatId)));
+		SecretChats::WipeAndClear(out);
 		return false;
 	}
+	SecretChats::WipeAndClear(out);
 	return true;
 }
 
