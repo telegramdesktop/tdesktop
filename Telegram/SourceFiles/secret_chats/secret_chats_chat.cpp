@@ -2187,7 +2187,6 @@ bool Chat::countdownOnOpen(const HistoryRecord &record) const {
 }
 
 bool Chat::peerReportsOpen(const HistoryRecord &record) const {
-	// iOS and TDLib report opens only at TTL <= 60.
 	return (record.ttl <= kPeerReportsOpenMaxTtl)
 		&& countdownOnOpen(
 		record);

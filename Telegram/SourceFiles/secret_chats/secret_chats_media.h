@@ -41,7 +41,6 @@ struct MaterializedMedia {
 	const SecretApi::MTPDecryptedMessageMedia &media,
 	int32 ttl);
 
-// Covered media, voice, round and video start their TTL on open or play.
 [[nodiscard]] bool CountdownOnOpen(
 	const SecretApi::MTPDecryptedMessageMedia &media,
 	int32 ttl);
