@@ -75,6 +75,8 @@ public:
 	void captureNotifySettings();
 	void captureFolder();
 	void capturePinned();
+	void captureFilterPins();
+	void restoreFilterPins();
 
 	void sendRequest();
 	void sendAccept();
@@ -498,6 +500,7 @@ private:
 	base::flat_map<uint64, int64> _randomIdToMsgId;
 
 	std::vector<HistoryRecord> _history;
+	bool _filterPinsRestored = false;
 	bool _fullyMaterialized = false;
 	bool _dematerializing = false;
 	int _windowLo = -1;

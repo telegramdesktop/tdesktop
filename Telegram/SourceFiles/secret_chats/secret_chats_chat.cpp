@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/unixtime.h"
 #include "data/notify/data_notify_settings.h"
 #include "data/data_changes.h"
+#include "data/data_chat_filters.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_folder.h"
@@ -209,8 +210,12 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 		}
 		if (update.flags & Data::HistoryUpdate::Flag::IsPinned) {
 			capturePinned();
+			captureFilterPins();
 		}
 	}, _lifetime);
+
+	session().data().chatsFilters().changed(
+	) | rpl::on_next([=] { restoreFilterPins(); }, _lifetime);
 }
 
 void Chat::notifyNameChanged() {
@@ -283,6 +288,50 @@ void Chat::capturePinned() {
 	}
 	_state.pinned = pinned;
 	persist();
+}
+
+void Chat::captureFilterPins() {
+	if (!_filterPinsRestored) {
+		return;
+	}
+	const auto history = session().data().history(_peer->id);
+	auto filterPins = std::vector<FilterId>();
+	for (const auto &filter : session().data().chatsFilters().list()) {
+		if (filter.id() && history->isPinnedDialog(filter.id())) {
+			filterPins.push_back(filter.id());
+		}
+	}
+	if (_state.filterPins == filterPins) {
+		return;
+	}
+	_state.filterPins = std::move(filterPins);
+	persist();
+}
+
+void Chat::restoreFilterPins() {
+	auto &data = session().data();
+	auto &filters = data.chatsFilters();
+	if (_filterPinsRestored
+		|| !filters.loaded()
+		|| !data.chatsListLoaded()) {
+		return;
+	}
+	const auto history = data.history(_peer->id);
+	const auto saved = _state.filterPins;
+	for (const auto filterId : saved) {
+		const auto exists = ranges::contains(
+			filters.list(),
+			filterId,
+			&Data::ChatFilter::id);
+		if (exists && !history->isPinnedDialog(filterId)) {
+			data.setChatPinned(history, filterId, true);
+			filters.applyUpdatedPinned(
+				filterId,
+				data.pinnedChatsOrder(filterId));
+		}
+	}
+	_filterPinsRestored = true;
+	captureFilterPins();
 }
 
 void Chat::restoreNotifySettings() {
@@ -2676,6 +2725,7 @@ void Chat::showInChatList() {
 	if (_state.pinned && !history->isPinnedDialog(FilterId())) {
 		session().data().setChatPinned(history, FilterId(), true);
 	}
+	restoreFilterPins();
 }
 
 void Chat::sendTyping(bool typing) {
