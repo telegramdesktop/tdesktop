@@ -232,7 +232,7 @@ void Chat::applySentFile(
 	if (i != end(_history)) {
 		ensurePayloadAt(int(i - begin(_history)));
 		i->file = envelope;
-		i->fileValid = envelope.valid();
+		RefreshMediaFlags(*i);
 		logUpdatePayload(*i);
 		if (const auto media = ParseMedia(i->mediaTl)) {
 			RegisterFileSecret(

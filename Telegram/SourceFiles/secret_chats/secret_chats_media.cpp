@@ -962,6 +962,11 @@ std::optional<SecretApi::MTPDecryptedMessageMedia> ParseMedia(
 	return result;
 }
 
+bool MediaNeedsFile(const QByteArray &serialized) {
+	const auto media = ParseMedia(serialized);
+	return media && ReadFileFields(*media).has_value();
+}
+
 bool RegisterFileSecret(
 		not_null<Main::Session*> session,
 		uint64 fileId,

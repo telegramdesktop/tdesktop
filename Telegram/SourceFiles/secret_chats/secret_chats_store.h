@@ -167,10 +167,11 @@ struct HistoryRecord {
 	bool payloadSealed = false;
 	bool payloadUnreadable = false;
 	bool hasMedia = false;
-	bool fileValid = false;
+	bool fileMissing = false;
 };
 
 void WipeRecord(HistoryRecord &record);
+void RefreshMediaFlags(HistoryRecord &record);
 
 [[nodiscard]] QByteArray SerializeHead(const HistoryRecord &record);
 [[nodiscard]] std::optional<HistoryRecord> DeserializeHead(

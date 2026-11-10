@@ -116,8 +116,7 @@ void Chat::applyPayloads(
 			record.viaBotName = std::move(legacy->viaBotName);
 			record.payloadUnreadable = false;
 		}
-		record.hasMedia = !record.mediaTl.isEmpty();
-		record.fileValid = record.file.valid();
+		RefreshMediaFlags(record);
 	}
 }
 
@@ -174,8 +173,7 @@ void Chat::writeRecord(HistoryRecord &record, bool updatePayload) {
 		record.payloadMac = location->mac;
 		record.payloadSealed = true;
 		record.payloadLoaded = true;
-		record.hasMedia = !record.mediaTl.isEmpty();
-		record.fileValid = record.file.valid();
+		RefreshMediaFlags(record);
 		invalidateSearchCache();
 		writeSearchSlot(record);
 	}
@@ -316,8 +314,7 @@ void Chat::loadHistoryRecords() {
 			record.payloadOffset = entry.location.offset;
 			record.payloadSeq = entry.location.seq;
 			record.payloadMac = entry.location.mac;
-			record.hasMedia = !record.mediaTl.isEmpty();
-			record.fileValid = record.file.valid();
+			RefreshMediaFlags(record);
 			_history.push_back(std::move(record));
 		}
 		if (!_history.empty()) {
@@ -379,8 +376,7 @@ void Chat::loadHistoryRecords() {
 		const auto &record = _history[i];
 		if (record.out
 			&& !record.ttlChange
-			&& record.hasMedia
-			&& !record.fileValid) {
+			&& record.fileMissing) {
 			dropped.push_back(i);
 		}
 	}

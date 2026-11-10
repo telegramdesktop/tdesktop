@@ -1969,8 +1969,7 @@ void Chat::logAppend(HistoryRecord &record) {
 	invalidateSearchCache();
 	record.payloadLoaded = true;
 	record.payloadSealed = true;
-	record.hasMedia = !record.mediaTl.isEmpty();
-	record.fileValid = record.file.valid();
+	RefreshMediaFlags(record);
 	const auto location = _owner->writeHistoryPayload(
 		_state.id(),
 		record.msgId,

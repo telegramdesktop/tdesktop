@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/openssl_help.h"
 #include "secret_chats/secret_chats_encryption.h"
+#include "secret_chats/secret_chats_media.h"
 #include "storage/details/storage_secret_chat_file.h"
 #include "storage/storage_encryption.h"
 
@@ -41,9 +42,9 @@ enum class HeadFlag : qint32 {
 	TtlChange = (1 << 1),
 	Screenshot = (1 << 2),
 	HasMedia = (1 << 3),
-	FileValid = (1 << 4),
 	Sealed = (1 << 5),
 	Unread = (1 << 6),
+	FileMissing = (1 << 7),
 };
 
 enum class OpFlag : qint32 {
@@ -257,6 +258,12 @@ bool IsSealedRecordPayload(const QByteArray &payload) {
 	return magic == kRecordEnvelopeMagic;
 }
 
+void RefreshMediaFlags(HistoryRecord &record) {
+	record.hasMedia = !record.mediaTl.isEmpty();
+	record.fileMissing = !record.file.valid()
+		&& MediaNeedsFile(record.mediaTl);
+}
+
 QByteArray SerializeHead(const HistoryRecord &record) {
 	auto result = QByteArray();
 	{
@@ -269,7 +276,8 @@ QByteArray SerializeHead(const HistoryRecord &record) {
 			| (record.screenshot ? qint32(
 				HeadFlag::Screenshot) : 0)
 			| (record.hasMedia ? qint32(HeadFlag::HasMedia) : 0)
-			| (record.fileValid ? qint32(HeadFlag::FileValid) : 0)
+			| (record.fileMissing ? qint32(
+				HeadFlag::FileMissing) : 0)
 			| (record.payloadSealed ? qint32(
 				HeadFlag::Sealed) : 0)
 			| (record.unread ? qint32(HeadFlag::Unread) : 0);
@@ -325,7 +333,7 @@ std::optional<HistoryRecord> DeserializeHead(const QByteArray &serialized) {
 	result.ttlChange = (flags & qint32(HeadFlag::TtlChange)) != 0;
 	result.screenshot = (flags & qint32(HeadFlag::Screenshot)) != 0;
 	result.hasMedia = (flags & qint32(HeadFlag::HasMedia)) != 0;
-	result.fileValid = (flags & qint32(HeadFlag::FileValid)) != 0;
+	result.fileMissing = (flags & qint32(HeadFlag::FileMissing)) != 0;
 	result.payloadSealed = (flags & qint32(HeadFlag::Sealed)) != 0;
 	result.unread = (flags & qint32(HeadFlag::Unread)) != 0;
 	result.payloadLoaded = false;
@@ -391,8 +399,7 @@ bool ApplyPayload(HistoryRecord &record, const QByteArray &serialized) {
 		.dcId = fileDcId,
 		.fingerprint = fileFingerprint,
 	};
-	record.hasMedia = !record.mediaTl.isEmpty();
-	record.fileValid = record.file.valid();
+	RefreshMediaFlags(record);
 	record.payloadLoaded = true;
 	return true;
 }

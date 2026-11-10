@@ -56,6 +56,7 @@ struct MaterializedMedia {
 
 [[nodiscard]] std::optional<SecretApi::MTPDecryptedMessageMedia> ParseMedia(
 	const QByteArray &serialized);
+[[nodiscard]] bool MediaNeedsFile(const QByteArray &serialized);
 
 [[nodiscard]] auto BuildOutgoingMedia(
 	const FilePrepareResult &prepared,
