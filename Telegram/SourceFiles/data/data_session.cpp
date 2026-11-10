@@ -3537,8 +3537,14 @@ void Session::scheduleNextMediaDestroys() {
 	const auto now = base::unixtime::now();
 
 	// Set timer not more than for 24 hours.
-	constexpr auto maxTimeout = TimeId(86400);
-	const auto timeout = std::min(std::max(now, nearest) - now, maxTimeout);
+	constexpr auto maxTimeout = crl::time(86400);
+	const auto delay = crl::time(nearest) - crl::time(now);
+	const auto timeout = std::min(
+		std::max(
+		delay,
+		crl::time(
+		0)),
+		maxTimeout);
 	_mediaDestroyCheckTimer.callOnce(timeout * crl::time(1000));
 }
 
@@ -3600,9 +3606,10 @@ void Session::scheduleNextFormattedDateUpdate() {
 	}
 	const auto nearest = _formattedDateUpdates.begin()->first;
 	const auto now = base::unixtime::now();
-	const auto maxTimeout = TimeId(86400);
+	const auto maxTimeout = crl::time(86400);
+	const auto delay = crl::time(nearest) - crl::time(now);
 	const auto timeout = std::min(
-		std::max(now, nearest) - now,
+		std::max(delay, crl::time(0)),
 		maxTimeout);
 	_formattedDateTimer.callOnce(timeout * crl::time(1000));
 }
@@ -5306,8 +5313,11 @@ void Session::checkPollsClosings() {
 	}
 	if (closest) {
 		constexpr auto kMaxTimeout = 24 * 3600 * crl::time(1000);
-		_pollsClosingTimer.callOnce(
-			std::min((closest - now) * crl::time(1000), kMaxTimeout));
+		const auto delay = crl::time(closest) - crl::time(now);
+		const auto timeout = std::min(
+			std::max(delay, crl::time(0)) * crl::time(1000),
+			kMaxTimeout);
+		_pollsClosingTimer.callOnce(timeout);
 	} else {
 		_pollsClosingTimer.cancel();
 	}
