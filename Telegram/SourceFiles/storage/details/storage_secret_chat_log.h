@@ -168,6 +168,8 @@ private:
 		std::vector<SecretChatLogEntry> *written = nullptr);
 	void compactFromDisk();
 	[[nodiscard]] bool rebuildTornTail();
+	[[nodiscard]] std::vector<SecretChatLogLocation> resolveLocations(
+		const std::vector<SecretChatLogOp> &ops);
 	void readFloor();
 	void readJournal();
 	[[nodiscard]] bool appendJournalEntry();
@@ -209,6 +211,7 @@ private:
 	bool _floorStuck = false;
 	bool _compacting = false;
 	bool _locationsChanged = false;
+	int64 _swapCount = 0;
 
 };
 

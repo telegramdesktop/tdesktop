@@ -336,6 +336,7 @@ std::vector<SecretChatLogLocation> SecretChatLog::write(
 	}
 	const auto chainAtEntry = _chain.seq;
 	const auto syncedAtEntry = _synced.seq;
+	const auto swapsAtEntry = _swapCount;
 	auto cleared = false;
 	for (auto i = 0; i != int(ops.size()); ++i) {
 		const auto &op = ops[i];
@@ -413,7 +414,54 @@ std::vector<SecretChatLogLocation> SecretChatLog::write(
 	} else if (cleared || (_autoCompact && compactRequired())) {
 		compactFromDisk();
 	}
+	if (_swapCount != swapsAtEntry) {
+		locations = resolveLocations(ops);
+	}
 	return locations;
+}
+
+std::vector<SecretChatLogLocation> SecretChatLog::resolveLocations(
+		const std::vector<SecretChatLogOp> &ops) {
+	auto result = std::vector<SecretChatLogLocation>(ops.size());
+	auto replayed = openAndReplay();
+	if (!replayed) {
+		return result;
+	}
+	auto index = std::unordered_map<qint64, const SecretChatLogEntry*>();
+	index.reserve(replayed->live.size());
+	for (const auto &entry : replayed->live) {
+		if (!entry.payload.isEmpty()) {
+			index.emplace(entry.key, &entry);
+		}
+	}
+	const auto locate = [&](qint64 key, const QByteArray &payload) {
+		const auto i = index.find(key);
+		return (i != index.end() && i->second->payload == payload)
+			? i->second->location
+			: SecretChatLogLocation();
+	};
+	for (auto i = 0; i != int(ops.size()); ++i) {
+		const auto &op = ops[i];
+		if ((op.type == SecretChatLogOp::Type::Append)
+			|| (op.type == SecretChatLogOp::Type::Update)) {
+			result[i] = locate(op.key, op.payload);
+		} else if (op.type == SecretChatLogOp::Type::AppendBatch) {
+			auto batch = std::vector<SecretChatLogBatchEntry>();
+			if (!DecodeBatch(op.payload, &batch)) {
+				continue;
+			}
+			for (const auto &entry : batch) {
+				const auto location = locate(
+					entry.key,
+					entry.payload);
+				if (location.valid()) {
+					result[i] = location;
+					break;
+				}
+			}
+		}
+	}
+	return result;
 }
 
 void SecretChatLog::setAutoCompact(bool enabled) {
@@ -1148,6 +1196,7 @@ bool SecretChatLog::restartFresh() {
 	resetCatalog();
 	_locationsChanged = true;
 	_freshGeneration = true;
+	++_swapCount;
 	_liveKeys.clear();
 	if (!openFile()) {
 		_detached = true;
@@ -1403,6 +1452,7 @@ bool SecretChatLog::compact(
 	auto swapped = false;
 	if (File::Move(ready, _path)) {
 		swapped = true;
+		++_swapCount;
 		// Every new frame was fsynced before the swap.
 		_synced = chain;
 		if (written) {
