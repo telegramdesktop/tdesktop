@@ -89,6 +89,44 @@ Settings::Type SettingsFromDialogsType(Data::DialogInfo::Type type) {
 	return Settings::Type(0);
 }
 
+[[nodiscard]] int SinglePeerLowerBoundOffsetDate(const Settings &settings) {
+	return (settings.singlePeerFrom > 0)
+		? (settings.singlePeerFrom - 1)
+		: 0;
+}
+
+[[nodiscard]] bool TrimMessagesSliceByDateRange(
+		Data::MessagesSlice &slice,
+		const Settings &settings) {
+	auto &list = slice.list;
+
+	// Export slices are processed oldest-to-newest, so messages older than
+	// the requested range are grouped at the front, newer ones at the back.
+	auto from = 0;
+	const auto size = int(list.size());
+	while (from < size
+		&& settings.singlePeerFrom > 0
+		&& list[from].date < settings.singlePeerFrom) {
+		++from;
+	}
+
+	auto till = size;
+	while (till > from
+		&& settings.singlePeerTill > 0
+		&& list[till - 1].date >= settings.singlePeerTill) {
+		--till;
+	}
+
+	const auto reachedUpperBound = (till < size);
+	if (till < size) {
+		list.erase(begin(list) + till, end(list));
+	}
+	if (from > 0) {
+		list.erase(begin(list), begin(list) + from);
+	}
+	return reachedUpperBound;
+}
+
 MediaSettings::Type DocumentMediaType(const Data::Document &document) {
 	using Type = MediaSettings::Type;
 	if (document.isSticker) {
@@ -1819,6 +1857,7 @@ void ApiWrap::requestMessagesCount(int localSplitIndex) {
 		0, // offset_date
 		0, // add_offset
 		1, // limit
+		MessageDateLimits::Ignore,
 		[=](const MTPmessages_Messages &result) {
 		Expects(_chatProcess != nullptr);
 
@@ -1838,7 +1877,7 @@ void ApiWrap::requestMessagesCount(int localSplitIndex) {
 		}
 		const auto skipSplit = !Data::SingleMessageAfter(
 			result,
-			_settings->singlePeerFrom);
+			SinglePeerLowerBoundOffsetDate(*_settings));
 		if (skipSplit) {
 			// No messages from the requested range, skip this split.
 			messagesCountLoaded(localSplitIndex, 0);
@@ -1852,7 +1891,8 @@ void ApiWrap::requestMessagesCountFromDate(int localSplitIndex, int count) {
 	Expects(_chatProcess != nullptr);
 	Expects(localSplitIndex < _chatProcess->info.splits.size());
 
-	if (_settings->singlePeerFrom <= 0
+	if (!_settings->onlySinglePeer()
+		|| _settings->singlePeerFrom <= 0
 		|| _chatProcess->info.onlyMyMessages) {
 		checkFirstMessageDate(localSplitIndex, count);
 		return;
@@ -1863,12 +1903,17 @@ void ApiWrap::requestMessagesCountFromDate(int localSplitIndex, int count) {
 	requestChatMessages(
 		_chatProcess->info.splits[localSplitIndex],
 		0, // offset_id
-		_settings->singlePeerFrom - 1, // offset_date
+		SinglePeerLowerBoundOffsetDate(*_settings), // offset_date
 		0, // add_offset
 		1, // limit
+		MessageDateLimits::Ignore,
 		[=](const MTPmessages_Messages &result) {
 		Expects(_chatProcess != nullptr);
 
+		if (_chatProcess->info.onlyMyMessages) {
+			checkFirstMessageDate(localSplitIndex, count);
+			return;
+		}
 		const auto countFromDate = result.match([&](
 				const MTPDmessages_messagesSlice &data) {
 			return data.voffset_id_offset().value_or(count);
@@ -1885,7 +1930,9 @@ void ApiWrap::checkFirstMessageDate(int localSplitIndex, int count) {
 	Expects(_chatProcess != nullptr);
 	Expects(localSplitIndex < _chatProcess->info.splits.size());
 
-	if (_settings->singlePeerTill <= 0) {
+	// Unbounded sender search may not expose the true oldest message.
+	if (_settings->singlePeerTill <= 0
+		|| _chatProcess->info.onlyMyMessages) {
 		messagesCountLoaded(localSplitIndex, count);
 		return;
 	}
@@ -1897,12 +1944,12 @@ void ApiWrap::checkFirstMessageDate(int localSplitIndex, int count) {
 		0, // offset_date
 		-1, // add_offset
 		1, // limit
+		MessageDateLimits::Ignore,
 		[=](const MTPmessages_Messages &result) {
 		Expects(_chatProcess != nullptr);
 
-		const auto skipSplit = !Data::SingleMessageBefore(
-			result,
-			_settings->singlePeerTill);
+		const auto skipSplit = !_chatProcess->info.onlyMyMessages
+			&& !Data::SingleMessageBefore(result, _settings->singlePeerTill);
 		messagesCountLoaded(localSplitIndex, skipSplit ? 0 : count);
 	});
 }
@@ -1914,7 +1961,17 @@ void ApiWrap::messagesCountLoaded(int localSplitIndex, int count) {
 	_chatProcess->info.messagesCountPerSplit[localSplitIndex] = count;
 	if (localSplitIndex + 1 < _chatProcess->info.splits.size()) {
 		requestMessagesCount(localSplitIndex + 1);
-	} else if (_chatProcess->start(_chatProcess->info)) {
+		return;
+	}
+
+	auto startInfo = _chatProcess->info;
+	if (_settings->hasDateLimits()
+		&& (!_settings->onlySinglePeer() || startInfo.onlyMyMessages)) {
+		for (auto &count : startInfo.messagesCountPerSplit) {
+			count = 0;
+		}
+	}
+	if (_chatProcess->start(startInfo)) {
 		requestMessagesSlice();
 	}
 }
@@ -2304,11 +2361,9 @@ void ApiWrap::requestMessagesSlice() {
 		startMessagesSlice({});
 		return;
 	}
-	// Start from the requested date, messages sent exactly
-	// at offset_date are skipped as older ones.
 	const auto offsetDate = (_chatProcess->largestIdPlusOne == 1
-		&& _settings->singlePeerFrom > 0)
-		? (_settings->singlePeerFrom - 1)
+		&& !_chatProcess->info.onlyMyMessages)
+		? SinglePeerLowerBoundOffsetDate(*_settings)
 		: 0;
 	requestChatMessages(
 		_chatProcess->info.splits[_chatProcess->localSplitIndex],
@@ -2316,6 +2371,7 @@ void ApiWrap::requestMessagesSlice() {
 		offsetDate,
 		-kMessagesSliceLimit,
 		kMessagesSliceLimit,
+		MessageDateLimits::Apply,
 		[=](const MTPmessages_Messages &result) {
 		Expects(_chatProcess != nullptr);
 
@@ -2323,7 +2379,8 @@ void ApiWrap::requestMessagesSlice() {
 			error("Unexpected messagesNotModified received.");
 		}, [&](const auto &data) {
 			if constexpr (MTPDmessages_messages::Is<decltype(data)>()) {
-				_chatProcess->lastSlice = true;
+				_chatProcess->lastSlice = !(_chatProcess->info.onlyMyMessages
+					&& _settings->hasDateLimits());
 			}
 			startMessagesSlice(Data::ParseMessagesSlice(
 				_chatProcess->context,
@@ -2341,13 +2398,34 @@ void ApiWrap::requestChatMessages(
 		int offsetDate,
 		int addOffset,
 		int limit,
+		MessageDateLimits dateLimits,
 		FnMut<void(MTPmessages_Messages&&)> done) {
 	Expects(_chatProcess != nullptr);
 
+	const auto applyDateLimits = _chatProcess->info.onlyMyMessages
+		&& (dateLimits == MessageDateLimits::Apply)
+		&& _settings->hasDateLimits();
 	_chatProcess->requestDone = std::move(done);
 	const auto doneHandler = [=](MTPmessages_Messages &&result) {
 		Expects(_chatProcess != nullptr);
 
+		if (applyDateLimits && result.match(
+				[](const MTPDmessages_messagesNotModified &) {
+			return false;
+		}, [](const auto &data) {
+			return data.vmessages().v.isEmpty();
+		})) {
+			// Date filtering can hide an empty page's pagination cursor.
+			requestChatMessages(
+				splitIndex,
+				offsetId,
+				offsetDate,
+				addOffset,
+				limit,
+				MessageDateLimits::Ignore,
+				base::take(_chatProcess->requestDone));
+			return;
+		}
 		base::take(_chatProcess->requestDone)(std::move(result));
 	};
 	const auto splitsCount = int(_splits.size());
@@ -2370,8 +2448,10 @@ void ApiWrap::requestChatMessages(
 			MTPVector<MTPReaction>(), // saved_reaction
 			MTPint(), // top_msg_id
 			MTP_inputMessagesFilterEmpty(),
-			MTP_int(0), // min_date
-			MTP_int(0), // max_date
+			MTP_int(applyDateLimits
+				? SinglePeerLowerBoundOffsetDate(*_settings)
+				: 0), // min_date
+			MTP_int(applyDateLimits ? _settings->singlePeerTill : 0), // max_date
 			MTP_int(offsetId),
 			MTP_int(addOffset),
 			MTP_int(limit),
@@ -2402,9 +2482,10 @@ void ApiWrap::requestChatMessages(
 					requestChatMessages(
 						splitIndex,
 						offsetId,
-						offsetDate,
+						0, // offset_date
 						addOffset,
 						limit,
+						dateLimits,
 						base::take(_chatProcess->requestDone));
 					return true;
 				}
@@ -2424,6 +2505,13 @@ void ApiWrap::startMessagesSlice(Data::MessagesSlice &&slice) {
 
 	if (slice.list.empty()) {
 		process->lastSlice = true;
+	} else if (_chatProcess) {
+		_chatProcess->largestIdPlusOne = slice.list.back().id + 1;
+		if ((!_settings->onlySinglePeer()
+				|| _chatProcess->info.onlyMyMessages)
+			&& TrimMessagesSliceByDateRange(slice, *_settings)) {
+			process->lastSlice = true;
+		}
 	}
 	process->slice = std::move(slice);
 	process->hydrationIndex = 0;
@@ -2905,7 +2993,6 @@ void ApiWrap::finishMessagesSlice() {
 
 	auto slice = *base::take(_chatProcess->slice);
 	if (!slice.list.empty()) {
-		_chatProcess->largestIdPlusOne = slice.list.back().id + 1;
 		const auto splitIndex = _chatProcess->info.splits[
 			_chatProcess->localSplitIndex];
 		if (splitIndex < 0) {
@@ -3420,7 +3507,9 @@ bool ApiWrap::processFileLoad(
 		: story
 		? story->file().size
 		: file.size;
-	if (message && Data::SkipMessageByDate(*message, *_settings)) {
+	if (message
+		&& message->date > 0
+		&& Data::SkipMessageByDate(*message, *_settings)) {
 		file.skipReason = SkipReason::DateLimits;
 		return true;
 	} else if (!story && (_settings->media.types & type) != type) {
