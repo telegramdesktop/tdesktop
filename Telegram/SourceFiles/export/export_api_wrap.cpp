@@ -630,6 +630,7 @@ struct ApiWrap::AbstractMessagesProcess {
 
 struct ApiWrap::ChatProcess : AbstractMessagesProcess {
 	Data::DialogInfo info;
+	std::vector<std::optional<int>> rangeCounts;
 
 	FnMut<bool(const Data::DialogInfo &)> start;
 
@@ -1883,6 +1884,36 @@ void ApiWrap::requestMessagesCount(int localSplitIndex) {
 			messagesCountLoaded(localSplitIndex, 0);
 			return;
 		}
+		if (!_settings->onlySinglePeer()
+			&& _settings->hasDateLimits()
+			&& !_chatProcess->info.onlyMyMessages) {
+			const auto exact = result.match([](const auto &data) {
+				if constexpr (MTPDmessages_messagesSlice::Is<decltype(data)>()
+					|| MTPDmessages_channelMessages::Is<decltype(data)>()) {
+					return !data.is_inexact();
+				}
+				return true;
+			});
+			const auto till = _settings->singlePeerTill;
+			const auto tillOffsetDate = (till > 0
+				&& Data::SingleMessageAfter(result, till - 1))
+				? (till - 1)
+				: 0;
+			checkFirstMessageDate(localSplitIndex, count, [=](
+					int count,
+					bool fromCoversSplit) {
+				if (exact && count > 0 && !_chatProcess->info.onlyMyMessages) {
+					requestDatedAccountMessagesCount(
+						localSplitIndex,
+						count,
+						fromCoversSplit,
+						tillOffsetDate);
+				} else {
+					messagesCountLoaded(localSplitIndex, count);
+				}
+			});
+			return;
+		}
 		requestMessagesCountFromDate(localSplitIndex, count);
 	});
 }
@@ -1914,6 +1945,41 @@ void ApiWrap::requestMessagesCountFromDate(int localSplitIndex, int count) {
 				? count
 				: offset.value_or(count));
 		});
+}
+
+void ApiWrap::requestDatedAccountMessagesCount(
+		int localSplitIndex,
+		int count,
+		bool fromCoversSplit,
+		int tillOffsetDate) {
+	const auto fromDone = [=](std::optional<int> fromCount) {
+		if (!fromCount || !tillOffsetDate) {
+			messagesCountLoaded(localSplitIndex, count, fromCount);
+			return;
+		}
+		requestMessagesCountAtDate(
+			localSplitIndex,
+			tillOffsetDate,
+			count,
+			[=](std::optional<int> tillCount) {
+				messagesCountLoaded(
+					localSplitIndex,
+					count,
+					(tillCount && *tillCount <= *fromCount)
+						? std::optional(*fromCount - *tillCount)
+						: std::nullopt);
+			});
+	};
+	const auto fromOffsetDate = SinglePeerLowerBoundOffsetDate(*_settings);
+	if (!fromCoversSplit && fromOffsetDate > 0) {
+		requestMessagesCountAtDate(
+			localSplitIndex,
+			fromOffsetDate,
+			count,
+			fromDone);
+	} else {
+		fromDone(count);
+	}
 }
 
 void ApiWrap::requestMessagesCountAtDate(
@@ -1987,21 +2053,34 @@ void ApiWrap::checkFirstMessageDate(
 	});
 }
 
-void ApiWrap::messagesCountLoaded(int localSplitIndex, int count) {
+void ApiWrap::messagesCountLoaded(
+		int localSplitIndex,
+		int count,
+		std::optional<int> rangeCount) {
 	Expects(_chatProcess != nullptr);
 	Expects(localSplitIndex < _chatProcess->info.splits.size());
 
 	_chatProcess->info.messagesCountPerSplit[localSplitIndex] = count;
+	const auto dated = _settings->hasDateLimits();
+	const auto datedAccount = dated && !_settings->onlySinglePeer();
+	if (datedAccount) {
+		_chatProcess->rangeCounts.push_back(
+			count ? rangeCount : std::optional(0));
+	}
 	if (localSplitIndex + 1 < _chatProcess->info.splits.size()) {
 		requestMessagesCount(localSplitIndex + 1);
 		return;
 	}
 
 	auto startInfo = _chatProcess->info;
-	if (_settings->hasDateLimits()
-		&& (!_settings->onlySinglePeer() || startInfo.onlyMyMessages)) {
-		for (auto &count : startInfo.messagesCountPerSplit) {
-			count = 0;
+	if (dated && (datedAccount || startInfo.onlyMyMessages)) {
+		const auto &counts = _chatProcess->rangeCounts;
+		const auto known = datedAccount && !startInfo.onlyMyMessages
+			&& ranges::all_of(counts, [](auto count) {
+				return count.has_value();
+			});
+		for (auto i = size_t(0); i != startInfo.messagesCountPerSplit.size(); ++i) {
+			startInfo.messagesCountPerSplit[i] = known ? *counts[i] : 0;
 		}
 	}
 	if (_chatProcess->start(startInfo)) {
@@ -2517,6 +2596,13 @@ void ApiWrap::requestChatMessages(
 					// Perhaps we just left / were kicked from channel.
 					// Just switch to only my messages.
 					_chatProcess->info.onlyMyMessages = true;
+					if (dateLimits == MessageDateLimits::Apply
+						&& _settings->hasDateLimits()
+						&& !_chatProcess->fileProgress(DownloadProgress{
+							.messagesCountUnknown = true,
+						})) {
+						return true;
+					}
 					requestChatMessages(
 						splitIndex,
 						offsetId,
