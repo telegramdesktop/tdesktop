@@ -688,8 +688,14 @@ Instance::~Instance() = default;
 void Instance::show(
 		not_null<Window::SessionController*> controller,
 		not_null<Data*> data,
-		QString hash) {
-	showOpenedPage(&controller->session(), data, std::move(hash), true);
+		QString hash,
+		ShownCallback shown) {
+	showOpenedPage(
+		&controller->session(),
+		data,
+		std::move(hash),
+		true,
+		std::move(shown));
 }
 
 void Instance::show(
@@ -710,7 +716,8 @@ void Instance::showOpenedPage(
 		not_null<Main::Session*> session,
 		not_null<Data*> data,
 		QString hash,
-		bool requestFullOnOpen) {
+		bool requestFullOnOpen,
+		ShownCallback shown) {
 	if (Platform::IsMac()) {
 		// Otherwise IV is not visible under the media viewer.
 		Core::App().hideMediaView();
@@ -728,6 +735,9 @@ void Instance::showOpenedPage(
 	});
 	if (_shown && _shownSession == session) {
 		_shown->moveTo(data, hash);
+		if (shown) {
+			shown(_shown->lifetime());
+		}
 		return;
 	}
 	_shown = std::make_unique<Shown>(
@@ -907,6 +917,9 @@ void Instance::showOpenedPage(
 	}, _shown->lifetime());
 
 	trackSession(session);
+	if (shown) {
+		shown(_shown->lifetime());
+	}
 }
 
 void Instance::primeFullRequest(
@@ -1081,19 +1094,22 @@ void Instance::cancelIvRequest() {
 void Instance::openWithIvPreferred(
 		not_null<Window::SessionController*> controller,
 		QString uri,
-		QVariant context) {
+		QVariant context,
+		ShownCallback shown) {
 	auto my = context.value<ClickHandlerContext>();
 	my.sessionWindow = controller;
 	openWithIvPreferred(
 		&controller->session(),
 		uri,
-		QVariant::fromValue(my));
+		QVariant::fromValue(my),
+		std::move(shown));
 }
 
 void Instance::openWithIvPreferred(
 		not_null<Main::Session*> session,
 		QString uri,
-		QVariant context) {
+		QVariant context,
+		ShownCallback shown) {
 	const auto openExternal = [=] {
 		auto my = context.value<ClickHandlerContext>();
 		my.ignoreIv = true;
@@ -1117,9 +1133,14 @@ void Instance::openWithIvPreferred(
 		if (page && page->iv) {
 			auto my = context.value<ClickHandlerContext>();
 			if (const auto window = my.sessionWindow.get()) {
-				show(window, page->iv.get(), hash);
+				show(window, page->iv.get(), hash, std::move(shown));
 			} else {
-				show(session, page->iv.get(), hash);
+				showOpenedPage(
+					session,
+					page->iv.get(),
+					hash,
+					true,
+					std::move(shown));
 			}
 		} else {
 			openExternal();
@@ -1135,7 +1156,12 @@ void Instance::openWithIvPreferred(
 		cancelIvRequest();
 		_ivCache[session][url] = page;
 		if (page && page->iv) {
-			this->showOpenedPage(session, page->iv.get(), hash, false);
+			this->showOpenedPage(
+				session,
+				page->iv.get(),
+				hash,
+				false,
+				shown);
 		} else {
 			openExternal();
 		}

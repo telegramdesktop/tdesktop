@@ -69,7 +69,8 @@ void AddPostLinkAction(
 	not_null<Ui::PopupMenu*> menu,
 	not_null<Window::SessionController*> controller,
 	not_null<HistoryItem*> item,
-	Context context);
+	Context context,
+	Fn<void()> copied = nullptr);
 
 void CopyPostLink(
 	not_null<Window::SessionController*> controller,

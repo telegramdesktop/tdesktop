@@ -587,6 +587,8 @@ public:
 	QString elementAuthorRank(not_null<const Element*> view) override;
 	bool elementHideTopicButton(not_null<const Element*> view) override;
 	GramReadLine *elementGramReadLine() override;
+	Api::ReadMetricTag elementReadMetricTag(
+		not_null<HistoryItem*> item) override;
 
 	void collapseGapsUpdated();
 	[[nodiscard]] auto collapseGaps() const

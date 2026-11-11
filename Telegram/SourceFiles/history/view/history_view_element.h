@@ -22,6 +22,10 @@ struct PreparedServiceText;
 struct HistoryMessageReplyMarkup;
 class ReplyKeyboard;
 
+namespace Api {
+struct ReadMetricTag;
+} // namespace Api
+
 namespace Data {
 class Thread;
 struct Reaction;
@@ -169,6 +173,8 @@ public:
 	virtual QString elementAuthorRank(not_null<const Element*> view) = 0;
 	virtual bool elementHideTopicButton(not_null<const Element*> view) = 0;
 	virtual GramReadLine *elementGramReadLine() = 0;
+	virtual Api::ReadMetricTag elementReadMetricTag(
+		not_null<HistoryItem*> item);
 
 	virtual ~ElementDelegate() {
 	}

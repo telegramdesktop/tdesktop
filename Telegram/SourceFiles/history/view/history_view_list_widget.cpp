@@ -2968,6 +2968,11 @@ GramReadLine *ListWidget::elementGramReadLine() {
 	return _gramReadLine.get();
 }
 
+Api::ReadMetricTag ListWidget::elementReadMetricTag(
+		not_null<HistoryItem*> item) {
+	return _delegate->listReadMetricTag(item);
+}
+
 void ListWidget::saveState(not_null<ListMemento*> memento) {
 	memento->setAroundPosition(_aroundPosition);
 	const auto state = countScrollState();
@@ -5503,7 +5508,8 @@ void ListWidget::mouseActionFinish(
 	mouseActionUpdate(globalPosition);
 
 	auto pressState = base::take(_pressState);
-	base::take(_pressItemExact);
+	const auto pressExact = base::take(_pressItemExact);
+	const auto pressExactId = pressExact ? pressExact->fullId() : FullMsgId();
 	repaintItem(pressState.itemId);
 
 	const auto toggleByHandler = [&](const ClickHandlerPtr &handler) {
@@ -5538,10 +5544,11 @@ void ListWidget::mouseActionFinish(
 		activated = nullptr;
 	} else if (activated) {
 		mouseActionCancel();
+		auto context = prepareClickHandlerContext(pressState.itemId);
+		context.exactItemId = pressExactId;
 		ActivateClickHandler(window(), activated, {
 			button,
-			QVariant::fromValue(
-				prepareClickHandlerContext(pressState.itemId))
+			QVariant::fromValue(context)
 		});
 		return;
 	}

@@ -40,6 +40,7 @@ class TonSite;
 class Instance final : public base::has_weak_ptr {
 public:
 	using RichMessageResolved = Fn<void(std::shared_ptr<const RichPage>)>;
+	using ShownCallback = Fn<void(rpl::lifetime &window)>;
 
 	explicit Instance(not_null<Delegate*> delegate);
 	~Instance();
@@ -47,7 +48,8 @@ public:
 	void show(
 		not_null<Window::SessionController*> controller,
 		not_null<Data*> data,
-		QString hash);
+		QString hash,
+		ShownCallback shown = nullptr);
 	void show(
 		std::shared_ptr<Main::SessionShow> show,
 		not_null<Data*> data,
@@ -60,11 +62,13 @@ public:
 	void openWithIvPreferred(
 		not_null<Window::SessionController*> controller,
 		QString uri,
-		QVariant context = {});
+		QVariant context = {},
+		ShownCallback shown = nullptr);
 	void openWithIvPreferred(
 		not_null<Main::Session*> session,
 		QString uri,
-		QVariant context = {});
+		QVariant context = {},
+		ShownCallback shown = nullptr);
 
 	void showTonSite(
 		const QString &uri,
@@ -135,7 +139,8 @@ private:
 		not_null<Main::Session*> session,
 		not_null<Data*> data,
 		QString hash,
-		bool requestFullOnOpen);
+		bool requestFullOnOpen,
+		ShownCallback shown = nullptr);
 	void primeFullRequest(
 		not_null<Main::Session*> session,
 		not_null<Data*> data);

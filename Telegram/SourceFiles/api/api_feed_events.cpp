@@ -17,18 +17,33 @@ namespace {
 
 constexpr auto kSendTimeout = crl::time(5000);
 constexpr auto kMaxPerRequest = 100;
+constexpr auto kMaxDuration = crl::time(std::numeric_limits<int>::max());
 
 [[nodiscard]] QString ActionString(FeedAction action) {
 	switch (action) {
 	case FeedAction::OpenPost: return u"open_post"_q;
 	case FeedAction::HideChannel: return u"hide_channel"_q;
+	case FeedAction::OpenLink: return u"open_link"_q;
+	case FeedAction::OpenIv: return u"open_iv"_q;
+	case FeedAction::Forward: return u"forward"_q;
 	}
 	Unexpected("Action in ActionString.");
+}
+
+[[nodiscard]] QString KindString(FeedEventKind kind) {
+	switch (kind) {
+	case FeedEventKind::None: return QString();
+	case FeedEventKind::External: return u"external"_q;
+	case FeedEventKind::InApp: return u"in_app"_q;
+	case FeedEventKind::CopyLink: return u"copy_link"_q;
+	}
+	Unexpected("Kind in KindString.");
 }
 
 [[nodiscard]] MTPInputFeedEvent Serialize(
 		const FeedEvent &event,
 		TimeId eventTime,
+		std::optional<crl::time> duration,
 		uint64 randomId) {
 	using Flag = MTPDinputFeedEvent::Flag;
 	const auto &recommendation = event.tag.recommendation;
@@ -38,7 +53,9 @@ constexpr auto kMaxPerRequest = 100;
 			? (Flag::f_recommendation_id
 				| Flag::f_recommendation_rank
 				| Flag::f_recommendation_role)
-			: Flag());
+			: Flag())
+		| ((event.kind != FeedEventKind::None) ? Flag::f_kind : Flag())
+		| (duration ? Flag::f_duration_ms : Flag());
 	return MTP_inputFeedEvent(
 		event.peer->input(),
 		MTP_int(event.msgId.bare),
@@ -54,8 +71,10 @@ constexpr auto kMaxPerRequest = 100;
 		MTP_string(recommendation
 			? RecommendationRoleString(recommendation->role)
 			: QString()), // recommendation_role
-		MTP_string(), // kind
-		MTP_int(0), // duration_ms
+		MTP_string(KindString(event.kind)), // kind
+		MTP_int(duration
+			? int(std::clamp(*duration, crl::time(0), kMaxDuration))
+			: 0), // duration_ms
 		MTP_int(eventTime), // event_time
 		MTP_long(randomId)); // random_id
 }
@@ -68,11 +87,33 @@ FeedEvents::FeedEvents(not_null<ApiWrap*> api)
 }
 
 void FeedEvents::add(const FeedEvent &event) {
+	queue(event, base::unixtime::now(), std::nullopt);
+}
+
+void FeedEvents::addTimed(
+		const FeedEvent &event,
+		rpl::producer<std::optional<crl::time>> duration) {
+	const auto eventTime = base::unixtime::now();
+	const auto key = ++_timedCounter;
+	std::move(
+		duration
+	) | rpl::take(1) | rpl::on_next([=](std::optional<crl::time> value) {
+		queue(event, eventTime, value);
+		crl::on_main(this, [=] {
+			_timed.remove(key);
+		});
+	}, _timed[key]);
+}
+
+void FeedEvents::queue(
+		const FeedEvent &event,
+		TimeId eventTime,
+		std::optional<crl::time> duration) {
 	auto randomId = uint64();
 	do {
 		randomId = base::RandomValue<uint64>();
 	} while (!randomId);
-	_pending.push_back(Serialize(event, base::unixtime::now(), randomId));
+	_pending.push_back(Serialize(event, eventTime, duration, randomId));
 	if (!_requestId && !_timer.isActive()) {
 		_timer.callOnce(kSendTimeout);
 	}

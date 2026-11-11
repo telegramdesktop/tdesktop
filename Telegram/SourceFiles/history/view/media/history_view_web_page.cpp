@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_message.h"
 #include "history/view/history_view_reply.h"
 #include "history/view/history_view_sponsored_click_handler.h"
+#include "history/view/history_view_visit_actions.h"
 #include "history/history.h"
 #include "history/history_item_components.h"
 #include "history/history_item_helpers.h"
@@ -106,7 +107,11 @@ constexpr auto kLogEntryPreviewLines = 2;
 		if (const auto controller = my.sessionWindow.get()) {
 			if (const auto iv = webpage->iv.get()) {
 				const auto hash = ExtractHash(webpage, text);
-				Core::App().iv().show(controller, iv, hash);
+				Core::App().iv().show(
+					controller,
+					iv,
+					hash,
+					VisitIvShownCallback(context.other));
 				return;
 			} else {
 				HiddenUrlClickHandler::Open(webpage->url, context.other);

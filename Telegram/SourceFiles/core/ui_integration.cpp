@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/ui_integration.h"
 
+#include "api/api_feed_events.h"
 #include "api/api_text_entities.h"
 #include "core/local_url_handlers.h"
 #include "core/file_utilities.h"
@@ -16,6 +17,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/click_handler_types.h"
 #include "data/stickers/data_custom_emoji.h"
 #include "data/data_session.h"
+#include "history/view/history_view_visit_actions.h"
+#include "iv/iv_controller.h"
 #include "iv/iv_instance.h"
 #include "ui/text/text_custom_emoji.h"
 #include "ui/text/text_utilities.h"
@@ -468,14 +471,30 @@ bool UiIntegration::handleUrlClick(
 		return true;
 	}
 
+	using Kind = Api::FeedEventKind;
 	if (UrlClickHandler::IsEmail(url)) {
+		if (const auto opened = HistoryView::VisitLinkOpenedCallback(
+				context,
+				Kind::External)) {
+			opened();
+		}
 		File::OpenEmailLink(url);
 		return true;
 	} else if (local.startsWith(u"tg://"_q, Qt::CaseInsensitive)) {
-		Core::App().openLocalUrl(local, context);
+		const auto opened = HistoryView::VisitLinkOpenedCallback(
+			context,
+			Kind::InApp);
+		if (Core::App().openLocalUrl(local, context) && opened) {
+			opened();
+		}
 		return true;
 	} else if (local.startsWith(u"internal:"_q, Qt::CaseInsensitive)) {
-		Core::App().openInternalUrl(local, context);
+		const auto opened = HistoryView::VisitLinkOpenedCallback(
+			context,
+			Kind::InApp);
+		if (Core::App().openInternalUrl(local, context) && opened) {
+			opened();
+		}
 		return true;
 	} else if (Core::App().passcodeLocked()) {
 		// A locked app opens no window of its own and logs in nowhere.
@@ -486,13 +505,23 @@ bool UiIntegration::handleUrlClick(
 		}
 		return true;
 	} else if (local.startsWith(u"tonsite://"_q, Qt::CaseInsensitive)) {
+		const auto opened = Iv::Controller::IsGoodTonSiteUrl(local)
+			? HistoryView::VisitLinkOpenedCallback(context, Kind::InApp)
+			: nullptr;
 		Core::App().iv().showTonSite(local, context);
+		if (opened) {
+			opened();
+		}
 		return true;
 	} else if (Iv::PreferForUri(url)
 		&& !context.value<ClickHandlerContext>().ignoreIv) {
 		const auto my = context.value<ClickHandlerContext>();
 		if (const auto controller = my.sessionWindow.get()) {
-			Core::App().iv().openWithIvPreferred(controller, url, context);
+			Core::App().iv().openWithIvPreferred(
+				controller,
+				url,
+				context,
+				HistoryView::VisitIvShownCallback(context));
 			return true;
 		}
 	}
@@ -501,6 +530,11 @@ bool UiIntegration::handleUrlClick(
 	const auto domain = DomainForAutoLogin(parsed);
 	const auto skip = context.value<ClickHandlerContext>().skipBotAutoLogin;
 	if (skip || !BotAutoLogin(url, domain, context)) {
+		if (const auto opened = HistoryView::VisitLinkOpenedCallback(
+				context,
+				Kind::External)) {
+			opened();
+		}
 		File::OpenUrlWithOwnAutoLogin(
 			UrlWithAutoLoginToken(url, std::move(parsed), domain, context));
 	}
