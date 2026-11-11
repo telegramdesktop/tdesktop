@@ -367,8 +367,13 @@ void Chat::loadHistoryRecords() {
 				"clearing %2 heads.").arg(
 					_state.rawId
 				).arg(_history.size()));
+			if (!_owner->clearHistory(_state.id())) {
+				LOG(("SecretChats Error: could not clear the "
+					"heads of "
+					"chat %1.").arg(_state.rawId));
+				return;
+			}
 			_history.clear();
-			_owner->clearHistory(_state.id());
 			return;
 		}
 	}

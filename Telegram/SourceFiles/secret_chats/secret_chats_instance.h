@@ -103,7 +103,7 @@ public:
 	void deleteMessages(
 		not_null<SecretChatData*> peer,
 		const std::vector<int64> &msgIds);
-	void clearHistory(not_null<SecretChatData*> peer, bool revoke);
+	bool clearHistory(not_null<SecretChatData*> peer, bool revoke);
 	void setTTL(not_null<SecretChatData*> peer, int32 ttl);
 
 	void readHistory(not_null<SecretChatData*> peer);
@@ -170,7 +170,7 @@ public:
 		return _historyEntriesLoads;
 	}
 	void removeHistoryRecord(SecretChatId id, int64 msgId);
-	void clearHistory(SecretChatId id);
+	[[nodiscard]] bool clearHistory(SecretChatId id);
 	[[nodiscard]] bool historyUnavailable(SecretChatId id);
 	[[nodiscard]] auto compactHistory(SecretChatId id)
 		-> std::vector<Storage::details::SecretChatLogEntry>;

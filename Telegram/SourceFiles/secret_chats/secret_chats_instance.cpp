@@ -428,10 +428,11 @@ void Instance::deleteMessages(
 	}
 }
 
-void Instance::clearHistory(not_null<SecretChatData*> peer, bool revoke) {
+bool Instance::clearHistory(not_null<SecretChatData*> peer, bool revoke) {
 	if (const auto chat = chatByRawId(peer->rawId())) {
-		chat->flushHistory(revoke);
+		return chat->flushHistory(revoke);
 	}
+	return true;
 }
 
 void Instance::setTTL(not_null<SecretChatData*> peer, int32 ttl) {
@@ -1026,8 +1027,8 @@ void Instance::removeHistoryRecord(SecretChatId id, int64 msgId) {
 	_session->local().removeSecretChatHistoryRecord(id, msgId);
 }
 
-void Instance::clearHistory(SecretChatId id) {
-	_session->local().clearSecretChatHistory(id);
+bool Instance::clearHistory(SecretChatId id) {
+	return _session->local().clearSecretChatHistory(id);
 }
 
 bool Instance::historyUnavailable(SecretChatId id) {

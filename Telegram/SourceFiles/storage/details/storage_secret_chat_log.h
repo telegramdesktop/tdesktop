@@ -76,7 +76,8 @@ public:
 		qint64 expectedKey = 0);
 
 	[[nodiscard]] std::vector<SecretChatLogLocation> write(
-		const std::vector<SecretChatLogOp> &ops);
+		const std::vector<SecretChatLogOp> &ops,
+		bool *ok = nullptr);
 
 	[[nodiscard]] bool writeBatch(
 		const std::vector<SecretChatLogBatchEntry> &entries);

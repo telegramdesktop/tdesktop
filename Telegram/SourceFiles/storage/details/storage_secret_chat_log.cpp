@@ -304,8 +304,12 @@ std::optional<QByteArray> SecretChatLog::readAt(
 }
 
 std::vector<SecretChatLogLocation> SecretChatLog::write(
-		const std::vector<SecretChatLogOp> &ops) {
+		const std::vector<SecretChatLogOp> &ops,
+		bool *ok) {
 	auto locations = std::vector<SecretChatLogLocation>(ops.size());
+	if (ok) {
+		*ok = false;
+	}
 	if (!ensureOpenedForWrite()) {
 		return locations;
 	}
@@ -338,6 +342,7 @@ std::vector<SecretChatLogLocation> SecretChatLog::write(
 	const auto syncedAtEntry = _synced.seq;
 	const auto swapsAtEntry = _swapCount;
 	auto cleared = false;
+	auto appended = true;
 	for (auto i = 0; i != int(ops.size()); ++i) {
 		const auto &op = ops[i];
 		if (!FrameOpValid(op)) {
@@ -348,6 +353,7 @@ std::vector<SecretChatLogLocation> SecretChatLog::write(
 				).arg(
 					int(op.type)
 				).arg(_path));
+			appended = false;
 			continue;
 		}
 		const auto before = SecretChatLogLocation{
@@ -371,6 +377,7 @@ std::vector<SecretChatLogLocation> SecretChatLog::write(
 				("SecretChats Error: could not append to "
 					"history log '%1'."
 				).arg(_path));
+			appended = false;
 			_tornTail = true;
 			break;
 		}
@@ -416,6 +423,9 @@ std::vector<SecretChatLogLocation> SecretChatLog::write(
 	}
 	if (_swapCount != swapsAtEntry) {
 		locations = resolveLocations(ops);
+	}
+	if (ok) {
+		*ok = appended && flushed && (!_durable || reachedDisk);
 	}
 	return locations;
 }

@@ -521,18 +521,25 @@ void Account::removeSecretChatHistoryRecord(SecretChatId id, int64 msgId) {
 	}
 }
 
-void Account::clearSecretChatHistory(SecretChatId id) {
+bool Account::clearSecretChatHistory(SecretChatId id) {
 	auto i = _secretChatsMap.find(id);
 	if (i == _secretChatsMap.cend()) {
-		return;
+		return true;
 	}
+	auto result = true;
 	auto &keys = secretChatRecordKeys(id, i->second);
 	if (const auto keyLog = secretChatRecordKeysLog(id, i->second)) {
-		(void)keyLog->write({{
+		auto ok = false;
+		(void)keyLog->write(
+			{{
 			.type = details::SecretChatLogOp::Type::Clear,
 			.key = 0,
 			.payload = {},
-		}});
+		}},
+			&ok);
+		result = result && ok;
+	} else {
+		result = false;
 	}
 	for (auto &[msgId, key] : keys) {
 		SecretChats::WipeAndClear(key);
@@ -543,6 +550,7 @@ void Account::clearSecretChatHistory(SecretChatId id) {
 			+ details::ToFilePart(i->second.historyLog);
 		if (QFile::exists(path)) {
 			if (const auto log = secretChatLog(id, i->second)) {
+				auto ok = false;
 				(void)log->write(
 					{{
 					.type = details::
@@ -551,12 +559,17 @@ void Account::clearSecretChatHistory(SecretChatId id) {
 						Clear,
 					.key = 0,
 					.payload = {},
-				}});
+				}},
+					&ok);
+				result = result && ok;
+			} else {
+				result = false;
 			}
 			if (QFile::exists(path + 'h')) {
 				if (const auto heads = secretChatHeadsLog(
 					id,
 					i->second)) {
+					auto ok = false;
 					(void)heads->write(
 						{{
 						.type = details::
@@ -565,12 +578,17 @@ void Account::clearSecretChatHistory(SecretChatId id) {
 							Clear,
 						.key = 0,
 						.payload = {},
-					}});
+					}},
+						&ok);
+					result = result && ok;
+				} else {
+					result = false;
 				}
 			}
 		}
 		clearSecretChatSearch(id);
 	}
+	return result;
 }
 
 bool Account::secretChatHistoryUnavailable(SecretChatId id) {

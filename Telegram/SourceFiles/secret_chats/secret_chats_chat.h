@@ -102,7 +102,7 @@ public:
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		MsgId replyTo);
 	void deleteMessages(const std::vector<int64> &msgIds);
-	void flushHistory(bool revoke);
+	bool flushHistory(bool revoke);
 	void setTTL(int32 ttl);
 	void initiateRekey();
 	void wipeSecrets();
@@ -347,7 +347,7 @@ private:
 	void applyDeleteMessages(const QVector<MTPlong> &randomIds);
 	void applyContentRead(const QVector<MTPlong> &randomIds);
 	void applyFlushHistory();
-	void clearMaterializedHistory();
+	[[nodiscard]] bool clearMaterializedHistory();
 	[[nodiscard]] HistoryItem *itemByRandomId(uint64 randomId) const;
 	void rememberItem(uint64 randomId, int64 msgId);
 	[[nodiscard]] uint64 replyRandomIdFor(MsgId replyTo) const;
@@ -470,7 +470,7 @@ private:
 	void logUpdate(const HistoryRecord &record);
 	void logUpdatePayload(HistoryRecord &record);
 	void logRemove(int64 msgId);
-	void logClear();
+	[[nodiscard]] bool logClear();
 	void outboxLogAppend(const OutboxOp &op);
 	void outboxLogUpdate(const OutboxOp &op);
 	void outboxLogRemove(uint64 randomId);

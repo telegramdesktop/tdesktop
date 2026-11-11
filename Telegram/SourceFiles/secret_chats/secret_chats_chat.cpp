@@ -912,16 +912,18 @@ void Chat::refreshServiceMessages() {
 	}
 }
 
-void Chat::flushHistory(bool revoke) {
+bool Chat::flushHistory(bool revoke) {
+	if (!clearMaterializedHistory()) {
+		return false;
+	}
 	if (revoke && _state.state == State::Ready) {
 		sendServiceAction(
 			SecretApi::MTP_decryptedMessageActionFlushHistory());
 	}
-	clearMaterializedHistory();
+	return true;
 }
 
-void Chat::clearMaterializedHistory() {
-	_randomIdToMsgId.clear();
+bool Chat::clearMaterializedHistory() {
 	constexpr auto kChunk = 256;
 	for (auto lo = 0; lo < int(_history.size()); lo += kChunk) {
 		const auto hi = std::min(
@@ -929,19 +931,26 @@ void Chat::clearMaterializedHistory() {
 			int(_history.size()))
 			- 1;
 		ensurePayloads(lo, hi);
-		for (auto i = lo; i <= hi; ++i) {
-			scrubRecordMedia(_history[i]);
-			WipeRecord(_history[i]);
-		}
+	}
+	if (!logClear()) {
+		LOG(("SecretChats Error: could not clear the history of chat "
+			"%1."
+			).arg(_state.rawId));
+		return false;
+	}
+	_randomIdToMsgId.clear();
+	for (auto &record : _history) {
+		scrubRecordMedia(record);
+		WipeRecord(record);
 	}
 	_history.clear();
 	_windowLo = _windowHi = -1;
-	logClear();
 	if (const auto history = session().data().historyLoaded(_peer)) {
 		history->clear(History::ClearType::ClearHistory);
 		setupLocalEntry(history);
 		history->updateChatListEntry();
 	}
+	return true;
 }
 
 bool Chat::enqueueAndSend(OutboxOp &&op) {
@@ -2025,9 +2034,10 @@ void Chat::logRemove(int64 msgId) {
 	invalidateSearchCache();
 }
 
-void Chat::logClear() {
-	_owner->clearHistory(_state.id());
+bool Chat::logClear() {
+	const auto result = _owner->clearHistory(_state.id());
 	clearSearchSlotsLocal();
+	return result;
 }
 
 void Chat::restoreOutbox() {
@@ -2214,7 +2224,7 @@ void Chat::applyDeleteMessages(const QVector<MTPlong> &randomIds) {
 }
 
 void Chat::applyFlushHistory() {
-	clearMaterializedHistory();
+	(void)clearMaterializedHistory();
 }
 
 const HistoryRecord *Chat::newestInboundRecord() const {
