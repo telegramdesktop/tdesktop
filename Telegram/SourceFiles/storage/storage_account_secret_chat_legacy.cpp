@@ -64,6 +64,15 @@ details::FileReadResult Account::readSecretChatState(
 		_localKey)) {
 		LOG(("App Error: could not read secret chat state %1."
 			).arg(rawIdFromSecretChatId(id)));
+		for (const auto suffix : { 's', '0', '1' }) {
+			auto file = QFile(base + suffix);
+			if (file.open(QIODevice::ReadOnly)) {
+				(void)file.read(1);
+				if (file.error() == QFileDevice::NoError) {
+					return { .status = Status::Damaged };
+				}
+			}
+		}
 		return { .status = Status::Unreadable };
 	}
 	auto result = QByteArray();
