@@ -244,7 +244,6 @@ SecretWidget::SecretWidget(
 	) | rpl::on_next([=] { refreshDeleteChatButton(); }, lifetime());
 
 	setupComposeControls();
-	setupDragArea();
 	updateControlsGeometry();
 	orderWidgets();
 }
@@ -1423,6 +1422,7 @@ void SecretWidget::showFinishedHook() {
 		_composeControls->showFinished();
 	}
 	_inner->showFinished();
+	setupDragArea();
 }
 
 void SecretWidget::checkActivation() {
