@@ -238,15 +238,19 @@ std::optional<QByteArray> OpenRecordPayload(
 	auto state = Storage::CtrState(ConstSpan(key), ConstSpan(iv));
 	state.decrypt(bytes::make_detached_span(plain), 0);
 	if (plain.size() < int(sizeof(qint32))) {
+		WipeAndClear(plain);
 		return std::nullopt;
 	}
 	auto payloadSize = qint32();
 	memcpy(&payloadSize, plain.constData(), sizeof(payloadSize));
 	if (payloadSize < 0
 		|| payloadSize > plain.size() - int(sizeof(payloadSize))) {
+		WipeAndClear(plain);
 		return std::nullopt;
 	}
-	return plain.mid(sizeof(payloadSize), payloadSize);
+	auto result = plain.mid(sizeof(payloadSize), payloadSize);
+	WipeAndClear(plain);
+	return result;
 }
 
 bool IsSealedRecordPayload(const QByteArray &payload) {
