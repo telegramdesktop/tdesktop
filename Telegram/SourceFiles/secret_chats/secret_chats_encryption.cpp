@@ -17,13 +17,19 @@ namespace {
 
 constexpr auto kMaxDataSize = 1024 * 1024;
 
+void SecureWipe(bytes::span data) {
+	if (!data.empty()) {
+		OPENSSL_cleanse(data.data(), data.size());
+	}
+}
+
 struct AesParams {
 	bytes::array<32> key;
 	bytes::array<32> iv;
 
 	~AesParams() {
-		bytes::set_with_const(key, gsl::byte());
-		bytes::set_with_const(iv, gsl::byte());
+		SecureWipe(key);
+		SecureWipe(iv);
 	}
 };
 
@@ -78,20 +84,17 @@ struct AesParams {
 
 void WipeAndClear(QByteArray &secret) {
 	if (!secret.isEmpty() && secret.isDetached()) {
-		bytes::set_with_const(
-			bytes::make_detached_span(secret),
-			gsl::byte());
+		SecureWipe(bytes::make_detached_span(secret));
 	}
 	secret = {};
 }
 
 void WipeAndClear(QString &secret) {
 	if (!secret.isEmpty() && secret.isDetached()) {
-		bytes::set_with_const(
+		SecureWipe(
 			bytes::make_span(
 				reinterpret_cast<gsl::byte*>(secret.data()),
-				secret.size() * sizeof(QChar)),
-			gsl::byte());
+				secret.size() * sizeof(QChar)));
 	}
 	secret = {};
 }
@@ -125,7 +128,7 @@ QByteArray LeftPaddedKey(bytes::vector &&key) {
 	auto result = QByteArray(kKeySize, Qt::Uninitialized);
 	memset(result.data(), 0, padding);
 	memcpy(result.data() + padding, key.data(), size);
-	bytes::set_with_const(key, gsl::byte());
+	SecureWipe(key);
 	return result;
 }
 
@@ -168,7 +171,7 @@ QByteArray Encrypt(
 			params.key.data(),
 			params.iv.data());
 	}
-	bytes::set_with_const(bytes::make_detached_span(plain), gsl::byte());
+	SecureWipe(bytes::make_detached_span(plain));
 	return result;
 }
 
@@ -197,9 +200,7 @@ base::expected<QByteArray, DecryptError> DecryptV2(
 			params.iv.data());
 	}
 	const auto fail = [&](DecryptError error) {
-		bytes::set_with_const(
-			bytes::make_detached_span(plain),
-			gsl::byte());
+		SecureWipe(bytes::make_detached_span(plain));
 		return base::make_unexpected(error);
 	};
 
@@ -220,7 +221,7 @@ base::expected<QByteArray, DecryptError> DecryptV2(
 		return fail(DecryptError::BadLength);
 	}
 	auto result = QByteArray(plain.constData() + 4, length);
-	bytes::set_with_const(bytes::make_detached_span(plain), gsl::byte());
+	SecureWipe(bytes::make_detached_span(plain));
 	return result;
 }
 
@@ -261,8 +262,8 @@ FileEncryptor::FileEncryptor(const FileSecret &secret) {
 }
 
 FileEncryptor::~FileEncryptor() {
-	bytes::set_with_const(_key, gsl::byte());
-	bytes::set_with_const(_iv, gsl::byte());
+	SecureWipe(_key);
+	SecureWipe(_iv);
 }
 
 QByteArray FileEncryptor::feed(bytes::const_span chunk) {
@@ -295,7 +296,7 @@ QByteArray FileEncryptor::finish(bytes::const_span chunk) {
 	memcpy(padded.data(), chunk.data(), chunk.size());
 	memset(padded.data() + chunk.size(), 0, padding);
 	auto result = feed(bytes::make_span(padded));
-	bytes::set_with_const(bytes::make_detached_span(padded), gsl::byte());
+	SecureWipe(bytes::make_detached_span(padded));
 	return result;
 }
 
@@ -350,9 +351,7 @@ base::expected<QByteArray, DecryptError> DecryptV1(
 			params.iv.data());
 	}
 	const auto fail = [&](DecryptError error) {
-		bytes::set_with_const(
-			bytes::make_detached_span(plain),
-			gsl::byte());
+		SecureWipe(bytes::make_detached_span(plain));
 		return base::make_unexpected(error);
 	};
 
@@ -368,7 +367,7 @@ base::expected<QByteArray, DecryptError> DecryptV1(
 		return fail(DecryptError::BadMsgKey);
 	}
 	auto result = QByteArray(plain.constData() + 4, length);
-	bytes::set_with_const(bytes::make_detached_span(plain), gsl::byte());
+	SecureWipe(bytes::make_detached_span(plain));
 	return result;
 }
 
