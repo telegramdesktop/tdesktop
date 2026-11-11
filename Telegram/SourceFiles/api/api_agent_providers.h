@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/weak_ptr.h"
 #include "mtproto/sender.h"
 
 class ApiWrap;
@@ -41,9 +42,28 @@ struct AgentProviderKey {
 		const AgentProviderKey &) = default;
 };
 
+enum class AgentEffort : uchar {
+	Fast,
+	Medium,
+	Expert,
+	Ultra,
+	Unknown,
+};
+
+inline constexpr auto kAgentEfforts = std::array{
+	AgentEffort::Fast,
+	AgentEffort::Medium,
+	AgentEffort::Expert,
+	AgentEffort::Ultra,
+};
+
 struct AgentSettings {
 	std::vector<AgentProviderKey> keys;
 	QString activeProvider;
+	QString model;
+	QString modelName;
+	AgentEffort effort = AgentEffort::Medium;
+	bool effortSupported = false;
 	bool loaded = false;
 	bool noAccess = false;
 
@@ -61,15 +81,51 @@ struct AgentCatalog {
 		const AgentCatalog &) = default;
 };
 
+struct AgentModel {
+	QString id;
+	QString name;
+	QString description;
+	DocumentId iconEmojiId = 0;
+	bool effortSupported = false;
+
+	friend inline bool operator==(
+		const AgentModel &,
+		const AgentModel &) = default;
+};
+
+struct AgentModelsPage {
+	std::vector<AgentModel> models;
+	QString nextOffset;
+
+	friend inline bool operator==(
+		const AgentModelsPage &,
+		const AgentModelsPage &) = default;
+};
+
+struct AgentModelsQuery {
+	QString provider;
+	QString query;
+	QString offset;
+	int limit = 20;
+};
+
 enum class AgentError : uchar {
 	KeyInvalid,
 	ProviderUnavailable,
 	KeyMissing,
+	ModelInvalid,
+	EffortInvalid,
+	ProviderInvalid,
 	NoAccess,
 	Other,
 };
 
-class AgentProviders final {
+struct AgentFailure {
+	AgentError reason = AgentError::Other;
+	MTP::Error error;
+};
+
+class AgentProviders final : public base::has_weak_ptr {
 public:
 	explicit AgentProviders(not_null<ApiWrap*> api);
 
@@ -89,6 +145,9 @@ public:
 	[[nodiscard]] const AgentCatalog &catalog() const;
 	[[nodiscard]] rpl::producer<AgentCatalog> catalogValue() const;
 
+	[[nodiscard]] rpl::producer<AgentModelsPage, AgentFailure> modelsPage(
+		AgentModelsQuery query);
+
 	// Answers are applied after the caller is gone, so guard done / fail.
 	void connectProvider(
 		const QString &provider,
@@ -103,6 +162,8 @@ public:
 		const QString &provider,
 		Fn<void()> done,
 		Fail fail);
+	void setModel(const QString &model, Fn<void()> done, Fail fail);
+	void setEffort(AgentEffort effort, Fn<void()> done, Fail fail);
 
 	void apply(const MTPDupdateAgentSettings &update);
 

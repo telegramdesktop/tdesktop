@@ -71,6 +71,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "data/data_web_page.h"
+#include "history/view/controls/history_view_agent_model_pill.h"
 #include "history/view/controls/history_view_bot_menu_button.h"
 #include "history/view/controls/history_view_bot_menu_hold.h"
 #include "history/view/controls/history_view_characters_limit.h"
@@ -1481,6 +1482,22 @@ ComposeControls::ComposeControls(
 	}
 	init();
 
+	if (descriptor.agentChat) {
+		std::move(
+			descriptor.agentChat
+		) | rpl::on_next([=](const Controls::AgentChatState &state) {
+			if (Controls::ApplyAgentChatState(
+					_agentPill,
+					_wrap.get(),
+					_field,
+					state)) {
+				orderControls();
+			}
+			updateHeight();
+			updateControlsGeometry(_wrap->size());
+		}, _wrap->lifetime());
+	}
+
 	session().data().botCommandsChanges(
 	) | rpl::filter([=](not_null<PeerData*> peer) {
 		return _history && (_history->peer == peer);
@@ -1832,6 +1849,9 @@ bool ComposeControls::fieldHeaderShownCurrent() const {
 void ComposeControls::setFieldMaxHeight(int height) {
 	const auto oldFieldHeight = _field->height();
 	_field->setMaxHeight(height);
+	if (Controls::RestoreAgentFieldMinHeight(_agentPill, _field, height)) {
+		updateHeight();
+	}
 	updateControlsGeometry(_wrap->size());
 	if (_field->height() != oldFieldHeight) {
 		updateControlsGeometry(_wrap->size());
@@ -5519,38 +5539,44 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 		&& !_commentsShown->isHidden();
 	const auto giftToUser = _giftToUser
 		&& !_giftToUser->isHidden();
-	const auto fieldWidth = size.width()
-		- (commentsShown
-			? (_commentsShown->width() + _st.commentsSkip)
-			: 0)
-		- ((_attachToggle || _sendAs) ? _st.padding.left() : _st.fieldLeft)
-		- (_botMenu
-			? (st::historyBotMenuSkip + _botMenu->width())
-			: 0)
-		- (_attachToggle ? _attachToggle->width() : 0)
-		- (_sendAs ? _sendAs->width() : 0)
-		- _st.padding.right()
-		- _send->width()
-		- (_editStars ? _editStars->width() : 0)
-		- (_tabbedSelectorToggle->isHidden()
-			? 0
-			: _tabbedSelectorToggle->width())
-		- (_likeShown ? _like->width() : 0)
-		- (_botCommandShown ? _botCommandStart->width() : 0)
-		- ((_silent && !_silent->isHidden()) ? _silent->width() : 0)
-		- ((_toggleSuggestPost && !_toggleSuggestPost->isHidden())
-			? _toggleSuggestPost->width()
-			: 0)
-		- (giftToUser ? _giftToUser->width() : 0)
-		- ((_scheduled && !_scheduled->isHidden())
-			? _scheduled->width()
-			: 0)
-		- (_botKeyboardShow ? _botKeyboardShow->width() : 0)
-		- (_botKeyboardHide ? _botKeyboardHide->width() : 0)
-		- ((_ttlInfo && _ttlInfo->isVisible()) ? _ttlInfo->width() : 0)
-		- (_starsReaction
-			? (_st.starsSkip + _starsReaction->width())
-			: 0);
+	const auto agentFieldSkip = st::historyAgentComposeFieldSkip;
+	const auto fieldWidth = _agentPill
+		? (size.width()
+			- _st.padding.left()
+			- _st.padding.right()
+			- 2 * agentFieldSkip)
+		: (size.width()
+			- (commentsShown
+				? (_commentsShown->width() + _st.commentsSkip)
+				: 0)
+			- ((_attachToggle || _sendAs) ? _st.padding.left() : _st.fieldLeft)
+			- (_botMenu
+				? (st::historyBotMenuSkip + _botMenu->width())
+				: 0)
+			- (_attachToggle ? _attachToggle->width() : 0)
+			- (_sendAs ? _sendAs->width() : 0)
+			- _st.padding.right()
+			- _send->width()
+			- (_editStars ? _editStars->width() : 0)
+			- (_tabbedSelectorToggle->isHidden()
+				? 0
+				: _tabbedSelectorToggle->width())
+			- (_likeShown ? _like->width() : 0)
+			- (_botCommandShown ? _botCommandStart->width() : 0)
+			- ((_silent && !_silent->isHidden()) ? _silent->width() : 0)
+			- ((_toggleSuggestPost && !_toggleSuggestPost->isHidden())
+				? _toggleSuggestPost->width()
+				: 0)
+			- (giftToUser ? _giftToUser->width() : 0)
+			- ((_scheduled && !_scheduled->isHidden())
+				? _scheduled->width()
+				: 0)
+			- (_botKeyboardShow ? _botKeyboardShow->width() : 0)
+			- (_botKeyboardHide ? _botKeyboardHide->width() : 0)
+			- ((_ttlInfo && _ttlInfo->isVisible()) ? _ttlInfo->width() : 0)
+			- (_starsReaction
+				? (_st.starsSkip + _starsReaction->width())
+				: 0));
 	{
 		_field->resizeToWidth(fieldWidth);
 		if (_richDraftPreview) {
@@ -5591,15 +5617,20 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 		_sendAs->moveToLeft(left, buttonsTop);
 		left += _sendAs->width();
 	}
+	const auto fieldLeft = _agentPill
+		? (_st.padding.left() + agentFieldSkip)
+		: left;
 	const auto fieldHeight = composeFieldHeight();
-	const auto fieldTop = size.height() - _st.padding.bottom() - fieldHeight;
-	_field->moveToLeft(left, fieldTop);
+	const auto fieldTop = size.height()
+		- (_agentPill ? _st.attach.height : _st.padding.bottom())
+		- fieldHeight;
+	_field->moveToLeft(fieldLeft, fieldTop);
 	if (_richDraftPreview) {
-		_richDraftPreview->moveToLeft(left, fieldTop);
+		_richDraftPreview->moveToLeft(fieldLeft, fieldTop);
 	}
 	if (_fieldDisabled) {
 		_fieldDisabled->resize(size.width(), st::historySendSize.height());
-		_fieldDisabled->moveToLeft(left, fieldTop);
+		_fieldDisabled->moveToLeft(fieldLeft, fieldTop);
 	}
 
 	_header->resizeToWidth(size.width());
@@ -5672,11 +5703,44 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 	}
 	if (_ttlInfo) {
 		_ttlInfo->move(size.width() - right - _ttlInfo->width(), buttonsTop);
+		if (!_ttlInfo->isHidden()) {
+			right += _ttlInfo->width();
+		}
 	}
-	updateAiButtonGeometry();
-	updateSendAsFileGeometry();
-	updateExpandButtonGeometry();
-	updateDiscardRichDraftGeometry();
+	if (_agentPill) {
+		Controls::LayoutAgentControlsRow(
+			_agentPill.get(),
+			{ _expand, _discardRichDraft, _sendAsFile, _aiButton },
+			QSize(_st.attach.width, _st.attach.height),
+			left,
+			right,
+			buttonsTop,
+			size.width());
+	} else {
+		const auto &position = st::historyAiComposeButtonPosition;
+		const auto toolTop = _field->y() + position.y();
+		const auto anchorLeft = _attachToggle ? _attachToggle->x() : _field->x();
+		_aiButton->move(anchorLeft - position.x(), toolTop);
+		if (_sendAsFile) {
+			_sendAsFile->move(anchorLeft - position.x(), toolTop);
+		}
+		_expand->move(
+			_send->x() + _send->width() - _expand->width() + position.x(),
+			toolTop);
+		const auto discardLeft = _attachToggle
+			? (_attachToggle->x()
+				+ (_attachToggle->width() - _discardRichDraft->width()) / 2)
+			: _richDraftPreview->x();
+		_discardRichDraft->move(
+			discardLeft,
+			_richDraftPreview->y() + position.y());
+	}
+	if (_aiTooltipManager) {
+		_aiTooltipManager->updateGeometry();
+	}
+	if (_sendAsFileTooltipManager) {
+		_sendAsFileTooltipManager->updateGeometry();
+	}
 
 	_voiceRecordBar->resizeToWidth(size.width());
 	_voiceRecordBar->moveToLeft(
@@ -5747,9 +5811,7 @@ void ComposeControls::updateAiButtonVisibility() {
 	}
 	const auto shown = !hidden;
 	_aiButton->setVisible(shown);
-	if (shown) {
-		updateAiButtonGeometry();
-	}
+	updateControlsGeometry(_wrap->size());
 	if (_aiTooltipManager) {
 		_aiTooltipManager->updateVisibility(shown);
 	}
@@ -5782,16 +5844,8 @@ void ComposeControls::updateExpandButtonVisibility() {
 	const auto hidden = !canShowRichEditor() || !hasEnoughLinesForExpand();
 	if (_expand->isHidden() != hidden) {
 		_expand->setVisible(!hidden);
+		updateControlsGeometry(_wrap->size());
 	}
-	updateExpandButtonGeometry();
-}
-
-void ComposeControls::updateExpandButtonGeometry() {
-	if (_expand->isHidden()) {
-		return;
-	}
-	const auto x = _send->x() + _send->width() - _expand->width();
-	_expand->move(QPoint(x, _field->y()) + st::historyAiComposeButtonPosition);
 }
 
 void ComposeControls::updateDiscardRichDraftVisibility() {
@@ -5803,36 +5857,7 @@ void ComposeControls::updateDiscardRichDraftVisibility() {
 		|| (top + _discardRichDraft->height() > _send->y());
 	if (_discardRichDraft->isHidden() != hidden) {
 		_discardRichDraft->setVisible(!hidden);
-	}
-	updateDiscardRichDraftGeometry();
-}
-
-void ComposeControls::updateDiscardRichDraftGeometry() {
-	if (_discardRichDraft->isHidden()) {
-		return;
-	}
-	const auto width = _attachToggle
-		? _attachToggle->width()
-		: _discardRichDraft->width();
-	const auto left = _attachToggle
-		? _attachToggle->x()
-		: _richDraftPreview->x();
-	const auto x = left + (width - _discardRichDraft->width()) / 2;
-	const auto y = _richDraftPreview->y()
-		+ st::historyAiComposeButtonPosition.y();
-	_discardRichDraft->move(x, y);
-}
-
-void ComposeControls::updateAiButtonGeometry() {
-	if (_aiButton->isHidden()) {
-		return;
-	}
-	const auto anchorLeft = _attachToggle ? _attachToggle->x() : _field->x();
-	const auto x = anchorLeft - st::historyAiComposeButtonPosition.x();
-	const auto y = _field->y() + st::historyAiComposeButtonPosition.y();
-	_aiButton->move(x, y);
-	if (_aiTooltipManager) {
-		_aiTooltipManager->updateGeometry();
+		updateControlsGeometry(_wrap->size());
 	}
 }
 
@@ -5849,24 +5874,9 @@ void ComposeControls::updateSendAsFileVisibility() {
 		return;
 	}
 	_sendAsFile->setVisible(!hidden);
-	if (!hidden) {
-		updateSendAsFileGeometry();
-	}
+	updateControlsGeometry(_wrap->size());
 	if (_sendAsFileTooltipManager) {
 		_sendAsFileTooltipManager->updateVisibility(!hidden);
-	}
-}
-
-void ComposeControls::updateSendAsFileGeometry() {
-	if (!_sendAsFile || _sendAsFile->isHidden()) {
-		return;
-	}
-	const auto anchorLeft = _attachToggle ? _attachToggle->x() : _field->x();
-	const auto x = anchorLeft - st::historyAiComposeButtonPosition.x();
-	const auto y = _field->y() + st::historyAiComposeButtonPosition.y();
-	_sendAsFile->move(x, y);
-	if (_sendAsFileTooltipManager) {
-		_sendAsFileTooltipManager->updateGeometry();
 	}
 }
 
@@ -6362,7 +6372,7 @@ void ComposeControls::updateHeight() {
 	const auto height = (_header->isDisplayed() ? _header->height() : 0)
 		+ _st.padding.top()
 		+ composeFieldHeight()
-		+ _st.padding.bottom();
+		+ (_agentPill ? _st.attach.height : _st.padding.bottom());
 	if (height != _wrap->height()) {
 		_wrap->resize(_wrap->width(), height);
 	}

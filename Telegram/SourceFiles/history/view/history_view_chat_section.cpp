@@ -53,6 +53,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_shared_media.h"
 #include "data/data_user.h"
 #include "history/admin_log/history_admin_log_section.h"
+#include "history/view/controls/history_view_agent_model.h"
 #include "history/view/controls/history_view_bottom_controls.h"
 #include "history/view/controls/history_view_compose_controls.h"
 #include "history/view/controls/history_view_compose_search.h"
@@ -427,6 +428,7 @@ ChatWidget::ChatWidget(
 			= _botKeyboardHideToggleShown.value(),
 		.botCommandStartShownExtraGuard
 			= _botCommandStartExtraGuard.value(),
+		.agentChat = Controls::AgentChatStateValue(_peer),
 	}))
 , _bottom(std::make_unique<BottomControls>(
 	this,

@@ -33,6 +33,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_stories.h"
 #include "data/data_user.h"
 #include "dialogs/dialogs_main_list.h"
+#include "history/view/controls/history_view_agent_model.h"
 #include "history/view/history_view_send_action.h"
 #include "history/history.h"
 #include "info/profile/info_profile_values.h"
@@ -948,6 +949,12 @@ void TopBarWidget::setActiveChat(
 			) | rpl::on_next([=] {
 				updateControlsVisibility();
 				updateControlsGeometry();
+			}, _activeChatLifetime);
+
+			Controls::AgentChatStateValue(
+				peer
+			) | rpl::on_next([=] {
+				updateOnlineDisplay();
 			}, _activeChatLifetime);
 
 			if (const auto channel = peer->asChannel()) {
@@ -1951,10 +1958,14 @@ void TopBarWidget::updateOnlineDisplay() {
 	const auto now = base::unixtime::now();
 	bool titlePeerTextOnline = false;
 	if (const auto user = peer->asUser()) {
+		const auto agentStatus = Controls::AgentModelStatusText(
+			Controls::LookupAgentChatState(user).model);
 		if (session().supportMode()
 			&& !session().supportHelper().infoCurrent(user).text.empty()) {
 			text = QString::fromUtf8("\xe2\x9a\xa0\xef\xb8\x8f check info");
 			titlePeerTextOnline = false;
+		} else if (!agentStatus.isEmpty()) {
+			text = agentStatus;
 		} else {
 			text = Data::OnlineText(user, now);
 			titlePeerTextOnline = Data::OnlineTextActive(user, now);

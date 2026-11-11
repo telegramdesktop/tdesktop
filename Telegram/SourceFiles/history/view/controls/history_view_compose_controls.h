@@ -111,6 +111,8 @@ enum class SendProgressType;
 } // namespace Api
 
 namespace HistoryView::Controls {
+struct AgentChatState;
+class AgentModelPill;
 class RichDraftPreview;
 class VoiceRecordBar;
 class TTLButton;
@@ -160,6 +162,7 @@ struct ComposeControlsDescriptor {
 	rpl::producer<bool> botKeyboardShownToggleShown;
 	rpl::producer<bool> botKeyboardHideToggleShown;
 	rpl::producer<bool> botCommandStartShownExtraGuard;
+	rpl::producer<Controls::AgentChatState> agentChat;
 };
 
 class ComposeControls final {
@@ -418,24 +421,20 @@ private:
 	void updateControlsVisibility();
 	void updateControlsGeometry(QSize size);
 	void updateAiButtonVisibility();
-	void updateAiButtonGeometry();
 	void initSendAsFileButton();
 	void fireSendTextAsFile(const QString &fileText, bool fromPaste = false);
 	[[nodiscard]] bool checkLargeTextPaste(
 		not_null<const QMimeData*> data,
 		Ui::InputField::MimeAction action);
 	void updateSendAsFileVisibility();
-	void updateSendAsFileGeometry();
 	void initExpandButton();
 	void updateExpandButtonVisibility();
-	void updateExpandButtonGeometry();
 	[[nodiscard]] bool canShowRichEditor() const;
 	void showRichEditor();
 	void showRichEditorWithPaste(std::shared_ptr<QMimeData> data);
 	void offerRichPaste(not_null<const QMimeData*> data);
 	void initDiscardRichDraftButton();
 	void updateDiscardRichDraftVisibility();
-	void updateDiscardRichDraftGeometry();
 	void setupSendMenu(
 		not_null<Ui::RpWidget*> button,
 		Fn<void(Api::SendOptions)> send);
@@ -647,6 +646,7 @@ private:
 	bool _suggestPostActive = false;
 	base::unique_qptr<Ui::IconButton> _botKeyboardShow;
 	base::unique_qptr<Ui::IconButton> _botKeyboardHide;
+	base::unique_qptr<Controls::AgentModelPill> _agentPill;
 	rpl::variable<bool> _botCommandStartExtraGuard = true;
 
 	std::unique_ptr<InlineBots::Layout::Widget> _inlineResults;

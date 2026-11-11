@@ -15,6 +15,47 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Api {
 namespace {
 
+constexpr auto kModelsMaxLimit = 50;
+
+struct EffortId {
+	AgentEffort effort = AgentEffort::Unknown;
+	QStringView id;
+};
+
+constexpr auto kEffortIds = std::array{
+	EffortId{ AgentEffort::Fast, u"fast" },
+	EffortId{ AgentEffort::Medium, u"medium" },
+	EffortId{ AgentEffort::Expert, u"expert" },
+	EffortId{ AgentEffort::Ultra, u"ultra" },
+};
+
+[[nodiscard]] AgentEffort ParseEffort(
+		const tl::conditional<MTPstring> &effort) {
+	if (!effort) {
+		return AgentEffort::Medium;
+	}
+	const auto value = qs(*effort);
+	for (const auto &[known, id] : kEffortIds) {
+		if (value == id) {
+			return known;
+		}
+	}
+	return AgentEffort::Unknown;
+}
+
+[[nodiscard]] QString SerializeEffort(AgentEffort effort) {
+	for (const auto &[known, id] : kEffortIds) {
+		if (known == effort) {
+			return id.toString();
+		}
+	}
+	return QString();
+}
+
+[[nodiscard]] MTP::Error NoAccessError() {
+	return MTP::Error::Local(u"AGENT_NOT_AVAILABLE"_q, {});
+}
+
 [[nodiscard]] AgentProvider ParseProvider(const MTPagent_Provider &provider) {
 	const auto &data = provider.data();
 	return {
@@ -37,6 +78,29 @@ namespace {
 	};
 }
 
+[[nodiscard]] AgentModel ParseModel(const MTPagent_Model &model) {
+	const auto &data = model.data();
+	return {
+		.id = qs(data.vid()),
+		.name = qs(data.vname()),
+		.description = qs(data.vdescription().value_or_empty()),
+		.iconEmojiId = data.vicon_emoji_id().value_or_empty(),
+		.effortSupported = data.is_effort_supported(),
+	};
+}
+
+[[nodiscard]] AgentModelsPage ParseModelsPage(const MTPagent_Models &page) {
+	const auto &data = page.data();
+	return {
+		.models = ranges::views::all(
+			data.vmodels().v
+		) | ranges::views::transform(
+			ParseModel
+		) | ranges::to_vector,
+		.nextOffset = qs(data.vnext_offset().value_or_empty()),
+	};
+}
+
 [[nodiscard]] AgentError ParseError(const MTP::Error &error) {
 	const auto known = std::array{
 		std::pair(u"AGENT_KEY_INVALID"_q, AgentError::KeyInvalid),
@@ -44,6 +108,9 @@ namespace {
 			u"AGENT_PROVIDER_UNAVAILABLE"_q,
 			AgentError::ProviderUnavailable),
 		std::pair(u"AGENT_KEY_MISSING"_q, AgentError::KeyMissing),
+		std::pair(u"AGENT_MODEL_INVALID"_q, AgentError::ModelInvalid),
+		std::pair(u"AGENT_EFFORT_INVALID"_q, AgentError::EffortInvalid),
+		std::pair(u"AGENT_PROVIDER_INVALID"_q, AgentError::ProviderInvalid),
 		std::pair(u"AGENT_NOT_AVAILABLE"_q, AgentError::NoAccess),
 	};
 	for (const auto &[type, reason] : known) {
@@ -146,6 +213,44 @@ rpl::producer<AgentCatalog> AgentProviders::catalogValue() const {
 	return _catalog.value();
 }
 
+rpl::producer<AgentModelsPage, AgentFailure> AgentProviders::modelsPage(
+		AgentModelsQuery query) {
+	return [=](auto consumer) {
+		if (settings().noAccess) {
+			consumer.put_error(AgentFailure{
+				.reason = AgentError::NoAccess,
+				.error = NoAccessError(),
+			});
+			return rpl::lifetime();
+		}
+		using Flag = MTPagent_GetModels::Flag;
+		const auto requestId = _api.request(MTPagent_GetModels(
+			MTP_flags((query.query.isEmpty() ? Flag() : Flag::f_query)
+				| (query.offset.isEmpty() ? Flag() : Flag::f_offset)),
+			MTP_string(query.provider),
+			MTP_string(query.query),
+			MTP_string(query.offset),
+			MTP_int(std::clamp(query.limit, 1, kModelsMaxLimit))
+		)).done([=](const MTPagent_Models &result) {
+			consumer.put_next(ParseModelsPage(result));
+			consumer.put_done();
+		}).fail([=](const MTP::Error &error) {
+			consumer.put_error(AgentFailure{
+				.reason = processFailure(error),
+				.error = error,
+			});
+		}).handleAllErrors().send();
+
+		auto lifetime = rpl::lifetime();
+		lifetime.add([weak = base::make_weak(this), requestId] {
+			if (const auto strong = weak.get()) {
+				strong->_api.request(requestId).cancel();
+			}
+		});
+		return lifetime;
+	};
+}
+
 template <typename Request>
 void AgentProviders::sendChange(
 		Request &&request,
@@ -206,6 +311,34 @@ void AgentProviders::setActiveProvider(
 		std::move(fail));
 }
 
+void AgentProviders::setModel(
+		const QString &model,
+		Fn<void()> done,
+		Fail fail) {
+	if (rejectWithoutAccess(fail)) {
+		return;
+	}
+	sendChange(
+		MTPagent_SetModel(MTP_string(model)),
+		std::move(done),
+		std::move(fail));
+}
+
+void AgentProviders::setEffort(
+		AgentEffort effort,
+		Fn<void()> done,
+		Fail fail) {
+	Expects(ranges::contains(kAgentEfforts, effort));
+
+	if (rejectWithoutAccess(fail)) {
+		return;
+	}
+	sendChange(
+		MTPagent_SetEffort(MTP_string(SerializeEffort(effort))),
+		std::move(done),
+		std::move(fail));
+}
+
 void AgentProviders::apply(const MTPDupdateAgentSettings &update) {
 	applySettings(update.vsettings());
 }
@@ -214,9 +347,7 @@ bool AgentProviders::rejectWithoutAccess(const Fail &fail) {
 	if (!settings().noAccess) {
 		return false;
 	} else if (fail) {
-		fail(
-			AgentError::NoAccess,
-			MTP::Error::Local(u"AGENT_NOT_AVAILABLE"_q, {}));
+		fail(AgentError::NoAccess, NoAccessError());
 	}
 	return true;
 }
@@ -230,6 +361,10 @@ void AgentProviders::applySettings(const MTPagent_settings &value) {
 			ParseProviderKey
 		) | ranges::to_vector,
 		.activeProvider = qs(data.vactive_provider().value_or_empty()),
+		.model = qs(data.vmodel().value_or_empty()),
+		.modelName = qs(data.vmodel_name().value_or_empty()),
+		.effort = ParseEffort(data.veffort()),
+		.effortSupported = data.is_effort_supported(),
 		.loaded = true,
 		.noAccess = settings().noAccess,
 	};

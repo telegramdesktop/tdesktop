@@ -307,6 +307,17 @@ ComposeControls {
 	chooseSendAs: ChooseSendAs;
 }
 
+ComposeModelPill {
+	height: pixels;
+	padding: margins;
+	effortSkip: pixels;
+	bg: color;
+	name: TextStyle;
+	nameFg: color;
+	effort: TextStyle;
+	effortFg: color;
+}
+
 ReportBox {
 	button: SettingsButton;
 	noIconButton: SettingsButton;
@@ -1694,6 +1705,17 @@ historyAiComposeTooltip: ImportantTooltip(historyRecordTooltip) {
 	arrowSkipMin: 11px;
 }
 historyAiComposeTooltipSkip: 8px;
+historyAgentComposeFieldSkip: 9px;
+historyAgentModelPill: ComposeModelPill {
+	height: 30px;
+	padding: margins(12px, 0px, 12px, 0px);
+	effortSkip: 4px;
+	bg: windowBgOver;
+	name: semiboldTextStyle;
+	nameFg: windowFg;
+	effort: defaultTextStyle;
+	effortFg: windowSubTextFg;
+}
 importantTooltipHide: IconButton(defaultIconButton) {
 	width: 34px;
 	height: 20px;
