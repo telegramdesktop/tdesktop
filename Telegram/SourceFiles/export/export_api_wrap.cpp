@@ -1891,49 +1891,79 @@ void ApiWrap::requestMessagesCountFromDate(int localSplitIndex, int count) {
 	Expects(_chatProcess != nullptr);
 	Expects(localSplitIndex < _chatProcess->info.splits.size());
 
+	const auto done = [=](int count) {
+		checkFirstMessageDate(localSplitIndex, count, [=](int count, bool) {
+			messagesCountLoaded(localSplitIndex, count);
+		});
+	};
 	if (!_settings->onlySinglePeer()
 		|| _settings->singlePeerFrom <= 0
 		|| _chatProcess->info.onlyMyMessages) {
-		checkFirstMessageDate(localSplitIndex, count);
+		done(count);
 		return;
 	}
 
 	// Request the count of messages sent since the requested date,
 	// messages sent exactly at offset_date are counted as older ones.
+	requestMessagesCountAtDate(
+		localSplitIndex,
+		SinglePeerLowerBoundOffsetDate(*_settings),
+		std::nullopt,
+		[=](std::optional<int> offset) {
+			done(_chatProcess->info.onlyMyMessages
+				? count
+				: offset.value_or(count));
+		});
+}
+
+void ApiWrap::requestMessagesCountAtDate(
+		int localSplitIndex,
+		int offsetDate,
+		std::optional<int> expectedCount,
+		Fn<void(std::optional<int>)> done) {
+	Expects(_chatProcess != nullptr);
+	auto onProbeFailure = Fn<void()>();
+	if (expectedCount) {
+		onProbeFailure = [=] { done(std::nullopt); };
+	}
 	requestChatMessages(
 		_chatProcess->info.splits[localSplitIndex],
 		0, // offset_id
-		SinglePeerLowerBoundOffsetDate(*_settings), // offset_date
+		offsetDate,
 		0, // add_offset
 		1, // limit
 		MessageDateLimits::Ignore,
 		[=](const MTPmessages_Messages &result) {
-		Expects(_chatProcess != nullptr);
-
-		if (_chatProcess->info.onlyMyMessages) {
-			checkFirstMessageDate(localSplitIndex, count);
-			return;
-		}
-		const auto countFromDate = result.match([&](
-				const MTPDmessages_messagesSlice &data) {
-			return data.voffset_id_offset().value_or(count);
-		}, [&](const MTPDmessages_channelMessages &data) {
-			return data.voffset_id_offset().value_or(count);
-		}, [&](const auto &data) {
-			return count;
-		});
-		checkFirstMessageDate(localSplitIndex, countFromDate);
-	});
+			done(result.match([&](const auto &data) -> std::optional<int> {
+				if constexpr (MTPDmessages_messagesSlice::Is<decltype(data)>()
+					|| MTPDmessages_channelMessages::Is<decltype(data)>()) {
+					const auto offset = data.voffset_id_offset();
+					if (offset && (!expectedCount
+						|| (!data.is_inexact()
+							&& !data.vmessages().v.isEmpty()
+							&& data.vcount().v == *expectedCount
+							&& offset->v >= 0
+							&& offset->v <= *expectedCount))) {
+						return offset->v;
+					}
+				}
+				return std::nullopt;
+			}));
+		},
+		std::move(onProbeFailure));
 }
 
-void ApiWrap::checkFirstMessageDate(int localSplitIndex, int count) {
+void ApiWrap::checkFirstMessageDate(
+		int localSplitIndex,
+		int count,
+		Fn<void(int, bool)> done) {
 	Expects(_chatProcess != nullptr);
 	Expects(localSplitIndex < _chatProcess->info.splits.size());
 
 	// Unbounded sender search may not expose the true oldest message.
 	if (_settings->singlePeerTill <= 0
 		|| _chatProcess->info.onlyMyMessages) {
-		messagesCountLoaded(localSplitIndex, count);
+		done(count, false);
 		return;
 	}
 
@@ -1950,7 +1980,10 @@ void ApiWrap::checkFirstMessageDate(int localSplitIndex, int count) {
 
 		const auto skipSplit = !_chatProcess->info.onlyMyMessages
 			&& !Data::SingleMessageBefore(result, _settings->singlePeerTill);
-		messagesCountLoaded(localSplitIndex, skipSplit ? 0 : count);
+		const auto fromCoversSplit = Data::SingleMessageAfter(
+			result,
+			SinglePeerLowerBoundOffsetDate(*_settings));
+		done(skipSplit ? 0 : count, fromCoversSplit);
 	});
 }
 
@@ -2399,7 +2432,8 @@ void ApiWrap::requestChatMessages(
 		int addOffset,
 		int limit,
 		MessageDateLimits dateLimits,
-		FnMut<void(MTPmessages_Messages&&)> done) {
+		FnMut<void(MTPmessages_Messages&&)> done,
+		Fn<void()> onProbeFailure) {
 	Expects(_chatProcess != nullptr);
 
 	const auto applyDateLimits = _chatProcess->info.onlyMyMessages
@@ -2472,6 +2506,10 @@ void ApiWrap::requestChatMessages(
 		)).fail([=](const MTP::Error &error) {
 			Expects(_chatProcess != nullptr);
 
+			if (onProbeFailure) {
+				onProbeFailure();
+				return true;
+			}
 			if (error.type() == u"CHANNEL_PRIVATE"_q) {
 				if (realPeerInput.type() == mtpc_inputPeerChannel
 					&& !_chatProcess->info.onlyMyMessages) {
