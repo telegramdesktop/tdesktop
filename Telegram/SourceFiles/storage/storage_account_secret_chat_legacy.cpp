@@ -213,8 +213,25 @@ void Account::writeSecretChatsIndex() {
 		data.stream << qint32(rawId) << qint32(deleteHistory ? 1 : 0);
 	}
 	data.stream << _secretChatsDhVerified;
-	auto file = FileWriteDescriptor(_secretChatsIndexKey, _basePath);
+	auto file = FileWriteDescriptor(
+		_secretChatsIndexKey,
+		_basePath,
+		true);
 	file.writeEncrypted(data, _localKey);
+	if (!file.finish()) {
+		LOG(
+			(
+			"SecretChats Error: could not write the index of "
+			"secret chats."));
+		return;
+	}
+	const auto path = _basePath + ToFilePart(_secretChatsIndexKey) + 's';
+	if (!details::SyncPathToDisk(path)
+		|| !details::SyncDirectoryToDisk(path)) {
+		LOG(
+			("SecretChats Error: could not sync the index of "
+				"secret chats."));
+	}
 }
 
 } // namespace Storage
