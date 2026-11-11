@@ -25,6 +25,20 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Storage::details {
 
+#ifndef Q_OS_WIN
+namespace {
+
+bool SyncDescriptorToDisk(int fd) {
+#ifdef Q_OS_MAC
+	return ::fcntl(fd, F_FULLFSYNC) == 0;
+#else // Q_OS_MAC
+	return ::fsync(fd) == 0;
+#endif // Q_OS_MAC
+}
+
+} // namespace
+#endif // Q_OS_WIN
+
 bool SyncPathToDisk(const QString &path) {
 	auto file = QFile(path);
 	if (!file.open(QIODevice::ReadWrite | QIODevice::ExistingOnly)) {
@@ -36,7 +50,7 @@ bool SyncPathToDisk(const QString &path) {
 		&& FlushFileBuffers(
 		handle) != 0;
 #else // Q_OS_WIN
-	return ::fsync(file.handle()) == 0;
+	return SyncDescriptorToDisk(file.handle());
 #endif // Q_OS_WIN
 }
 
@@ -50,7 +64,7 @@ bool SyncOpenFileToDisk(QFile &file) {
 		&& FlushFileBuffers(
 		handle) != 0;
 #else // Q_OS_WIN
-	return ::fsync(file.handle()) == 0;
+	return SyncDescriptorToDisk(file.handle());
 #endif // Q_OS_WIN
 }
 
@@ -88,7 +102,7 @@ bool SyncDirectoryToDisk(const QString &path) {
 	if (fd < 0) {
 		return false;
 	}
-	const auto result = (::fsync(fd) == 0);
+	const auto result = SyncDescriptorToDisk(fd);
 	::close(fd);
 	return result;
 #endif // Q_OS_WIN
