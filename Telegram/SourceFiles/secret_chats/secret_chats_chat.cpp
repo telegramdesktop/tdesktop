@@ -1186,9 +1186,9 @@ void Chat::processEnvelope(ParkedEnvelope &&envelope, bool allowPark) {
 	memcpy(&fingerprint, data.constData(), 8);
 	const auto sealed = bytes::make_span(data).subspan(8);
 	if (fingerprint == _state.keyFingerprint) {
-		if (const auto decrypted = tryDecrypt(_state.key, sealed)) {
+		if (auto decrypted = tryDecrypt(_state.key, sealed)) {
 			handleDecrypted(
-				decrypted->object,
+				base::take(decrypted->object),
 				date,
 				decrypted->version,
 				envelope.file,
@@ -1202,11 +1202,9 @@ void Chat::processEnvelope(ParkedEnvelope &&envelope, bool allowPark) {
 		}
 	} else if (!_state.oldKey.isEmpty()
 		&& fingerprint == _state.oldKeyFingerprint) {
-		if (const auto decrypted = tryDecrypt(
-			_state.oldKey,
-			sealed)) {
+		if (auto decrypted = tryDecrypt(_state.oldKey, sealed)) {
 			handleDecrypted(
-				decrypted->object,
+				base::take(decrypted->object),
 				date,
 				decrypted->version,
 				envelope.file,
@@ -1215,11 +1213,8 @@ void Chat::processEnvelope(ParkedEnvelope &&envelope, bool allowPark) {
 		}
 	} else if (_state.rekeyState == RekeyState::Accepted
 		&& fingerprint == _state.rekeyKeyFingerprint) {
-		if (const auto decrypted = tryDecrypt(
-			_state.rekeyKey,
-			sealed)) {
-			LOG(
-				("SecretChats Info: "
+		if (auto decrypted = tryDecrypt(_state.rekeyKey, sealed)) {
+			LOG(("SecretChats Info: "
 				"peer uses the new key of rekey %1 in chat "
 				"%2."
 				).arg(
@@ -1228,7 +1223,7 @@ void Chat::processEnvelope(ParkedEnvelope &&envelope, bool allowPark) {
 			adoptRekeyKey();
 			maybeSendNoop();
 			handleDecrypted(
-				decrypted->object,
+				base::take(decrypted->object),
 				date,
 				decrypted->version,
 				envelope.file,
@@ -1307,12 +1302,13 @@ void Chat::processParked() {
 }
 
 void Chat::handleDecrypted(
-		const QByteArray &object,
+		QByteArray object,
 		TimeId date,
 		int version,
 		const EnvelopeFile &file,
 		uint64 keyFingerprint,
 		bytes::const_span sealed) {
+	const auto wipeObject = gsl::finally([&] { WipeAndClear(object); });
 	Expects(object.size() % 4 == 0);
 
 	const auto prime = reinterpret_cast<const mtpPrime*>(
@@ -1335,7 +1331,7 @@ void Chat::handleDecrypted(
 						&
 					data) {
 				processInbound({
-					.object = object,
+					.object = std::move(object),
 					.date = date,
 					.seq = -1,
 					.version = version,
@@ -1419,6 +1415,13 @@ void Chat::handleDecrypted(
 
 	auto serialized = mtpBuffer();
 	fields.vmessage().write(serialized);
+	const auto wipeSerialized = gsl::finally(
+		[&] {
+		bytes::set_with_const(
+			bytes::make_span(
+			serialized),
+			gsl::byte());
+	});
 	auto message = PendingInbound{
 		.object = QByteArray(
 			reinterpret_cast<const char*>(serialized.constData()),
@@ -1433,6 +1436,9 @@ void Chat::handleDecrypted(
 		.version = version,
 		.file = file,
 	};
+	const auto wipeMessage = gsl::finally([&] {
+		WipeAndClear(message.object);
+	});
 	if (outRaw > _state.inSeqNo) {
 		if (_state.pendingInbound.size() >= 32) {
 			failAndDiscard(u"Pending queue overflow."_q);

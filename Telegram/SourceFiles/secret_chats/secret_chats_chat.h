@@ -301,7 +301,7 @@ private:
 	void maybeDropOldKey();
 	void processParked();
 	void handleDecrypted(
-		const QByteArray &object,
+		QByteArray object,
 		TimeId date,
 		int version,
 		const EnvelopeFile &file,
