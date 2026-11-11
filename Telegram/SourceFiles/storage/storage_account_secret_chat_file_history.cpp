@@ -461,19 +461,24 @@ void Account::removeSecretChatHistoryRecord(SecretChatId id, int64 msgId) {
 	}
 	auto &keys = secretChatRecordKeys(id, i->second);
 	if (const auto key = keys.find(msgId); key != end(keys)) {
-		auto shredded = true;
+		auto shredded = false;
 		if (const auto keyLog = secretChatRecordKeysLog(
 			id,
 			i->second)) {
-			keyLog->write({{
+			auto written = false;
+			(void)keyLog->write(
+				{{
 				.type = details::
 					SecretChatLogOp::
 					Type::
 					Remove,
 				.key = msgId,
 				.payload = {},
-			}});
-			keyLog->compactNow(true, &shredded);
+			}},
+				&written);
+			auto compacted = false;
+			(void)keyLog->compactNow(true, &compacted);
+			shredded = written && compacted;
 		}
 		if (shredded) {
 			SecretChats::WipeAndClear(key->second);
@@ -528,23 +533,26 @@ bool Account::clearSecretChatHistory(SecretChatId id) {
 	}
 	auto result = true;
 	auto &keys = secretChatRecordKeys(id, i->second);
+	auto cleared = false;
 	if (const auto keyLog = secretChatRecordKeysLog(id, i->second)) {
-		auto ok = false;
 		(void)keyLog->write(
 			{{
 			.type = details::SecretChatLogOp::Type::Clear,
 			.key = 0,
 			.payload = {},
 		}},
-			&ok);
-		result = result && ok;
+			&cleared);
+	}
+	result = result && cleared;
+	if (cleared) {
+		for (auto &[msgId, key] : keys) {
+			SecretChats::WipeAndClear(key);
+		}
+		keys.clear();
 	} else {
-		result = false;
+		LOG(("SecretChats Error: could not clear record keys "
+			"of chat %1.").arg(id.bare));
 	}
-	for (auto &[msgId, key] : keys) {
-		SecretChats::WipeAndClear(key);
-	}
-	keys.clear();
 	if (i->second.historyLog) {
 		const auto path = _basePath
 			+ details::ToFilePart(i->second.historyLog);
