@@ -912,10 +912,17 @@ void Instance::abortOnLostUpdates() {
 
 bool Instance::saveState(ChatState &state) {
 	auto &local = _session->local();
-	const auto snapshot = SerializeState(state);
+	auto snapshot = SerializeState(state);
+	auto keysBlob = SerializeStateKeys(state);
+	auto stateBlob = QByteArray();
+	const auto wipeBlobs = gsl::finally([&] {
+		WipeAndClear(keysBlob);
+		WipeAndClear(stateBlob);
+		WipeAndClear(snapshot);
+	});
 	const auto generation = local.writeSecretChatKeys(
 		state.id(),
-		SerializeStateKeys(state),
+		keysBlob,
 		snapshot);
 	if (!generation) {
 		LOG(
@@ -925,7 +932,8 @@ bool Instance::saveState(ChatState &state) {
 		return false;
 	}
 	state.keysGeneration = *generation;
-	if (!local.writeSecretChatState(state.id(), SerializeState(state))) {
+	stateBlob = SerializeState(state);
+	if (!local.writeSecretChatState(state.id(), stateBlob)) {
 		LOG(
 			("SecretChats Error: not persisting chat %1: the "
 				"state did not "
