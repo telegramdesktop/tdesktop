@@ -121,7 +121,10 @@ namespace {
 	if (!file.open(QIODevice::ReadOnly)) {
 		return QByteArray();
 	}
-	const auto data = file.readAll();
+	const auto size = file.size();
+	const auto data = (size > 0 && size <= kMaxMasterFileSize)
+		? file.readAll()
+		: QByteArray();
 	file.close();
 	return (data.isEmpty() || data.size() > kMaxMasterFileSize)
 		? QByteArray()
@@ -141,7 +144,10 @@ namespace {
 			"file."));
 		return std::nullopt;
 	}
-	const auto data = file.readAll();
+	const auto size = file.size();
+	const auto data = (size > 0 && size <= kMaxMasterFileSize)
+		? file.readAll()
+		: QByteArray();
 	file.close();
 	if (data.isEmpty() || data.size() > kMaxMasterFileSize) {
 		LOG(("SecretChats Error: master key file has a bad size."));
