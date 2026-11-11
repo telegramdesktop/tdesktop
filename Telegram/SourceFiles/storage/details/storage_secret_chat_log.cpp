@@ -710,7 +710,7 @@ bool SecretChatLog::openFile() {
 		_freshGeneration = (!existed || (_file.size() == 0))
 			&& !_hadFloor
 			&& !_hadJournal;
-		return true;
+		return _file.seek(_file.size());
 	} else if (result == File::Result::LockFailed) {
 		LOG(
 			("SecretChats Error: history log '%1' is "
@@ -727,8 +727,9 @@ bool SecretChatLog::openFile() {
 		QFile::remove(_path);
 	}
 	_freshGeneration = true;
-	return _file.open(_path, File::Mode::ReadAppend, _key)
-		== File::Result::Success;
+	return (_file.open(_path, File::Mode::ReadAppend, _key)
+		== File::Result::Success)
+		&& _file.seek(_file.size());
 }
 
 auto SecretChatLog::replay() -> std::optional<ReplayResult> {
@@ -1782,10 +1783,13 @@ bool SecretChatLog::openCatalogForAppend() {
 	if (!rewriteCatalog(entries)) {
 		return false;
 	}
-	return _catalogFile.open(
-		CatalogPath(_path),
-		File::Mode::ReadAppend,
-		_key) == File::Result::Success;
+	if (_catalogFile.open(
+			CatalogPath(_path),
+			File::Mode::ReadAppend,
+			_key) != File::Result::Success) {
+		return false;
+	}
+	return _catalogFile.seek(_catalogFile.size());
 }
 
 bool SecretChatLog::appendCatalogEntry(const CatalogEntry &entry) {
