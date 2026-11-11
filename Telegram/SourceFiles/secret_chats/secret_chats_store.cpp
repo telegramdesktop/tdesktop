@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QBuffer>
 #include <QtCore/QDataStream>
+#include <limits>
 
 namespace SecretChats {
 namespace {
@@ -29,6 +30,8 @@ constexpr auto kRecordEnvelopeVersion = qint32(1);
 constexpr auto kRecordEnvelopeMagic = qint32(0x53454331); // 'SEC1'
 constexpr auto kOutboxOpVersion = qint32(1);
 constexpr auto kRecordMacSize = 32;
+constexpr auto kMaxPlainSize
+	= qint32(std::numeric_limits<qint32>::max() - 64);
 
 enum class StateFlag : qint32 {
 	Out = (1 << 0),
@@ -161,6 +164,9 @@ QByteArray SealRecordPayload(
 		int64 msgId,
 		const QByteArray &key,
 		const QByteArray &plain) {
+	if (plain.size() > kMaxPlainSize) {
+		return {};
+	}
 	if (key.size() != kFileKeySize) {
 		return {};
 	}
