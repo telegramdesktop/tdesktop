@@ -76,6 +76,7 @@ public:
 		int itemIndex = 0;
 		int64 ready = 0;
 		int64 total = 0;
+		bool messagesCountUnknown = false;
 	};
 	void requestUserpics(
 		FnMut<bool(Data::UserpicsInfo&&)> start,
@@ -214,6 +215,11 @@ private:
 
 	void requestMessagesCount(int localSplitIndex);
 	void requestMessagesCountFromDate(int localSplitIndex, int count);
+	void requestDatedAccountMessagesCount(
+		int localSplitIndex,
+		int count,
+		bool fromCoversSplit,
+		int tillOffsetDate);
 	void requestMessagesCountAtDate(
 		int localSplitIndex,
 		int offsetDate,
@@ -223,7 +229,10 @@ private:
 		int localSplitIndex,
 		int count,
 		Fn<void(int, bool)> done);
-	void messagesCountLoaded(int localSplitIndex, int count);
+	void messagesCountLoaded(
+		int localSplitIndex,
+		int count,
+		std::optional<int> rangeCount = {});
 	void requestMessagesSlice();
 	void requestChatMessages(
 		int splitIndex,
