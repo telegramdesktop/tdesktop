@@ -1129,6 +1129,7 @@ void Chat::wipeOutbox() {
 void Chat::wipeSecrets() {
 	wipeKeys();
 	clearHandshake();
+	_peer->setKeyHash({});
 	WipeAndClear(_state.keyHash);
 	wipeOutbox();
 	constexpr auto kChunk = 256;
