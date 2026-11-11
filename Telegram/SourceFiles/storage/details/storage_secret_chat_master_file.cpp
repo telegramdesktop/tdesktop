@@ -55,8 +55,7 @@ namespace {
 		wrapper.tag = data.mid(offset, kTagSize);
 		offset += kTagSize;
 		if (offset != data.size()
-			|| (wrapper.type != kWrapOsKeystore
-				&& wrapper.type != kWrapLegacyFallback)) {
+			|| wrapper.type != kWrapOsKeystore) {
 			return std::nullopt;
 		}
 		result.wrappers.push_back(std::move(wrapper));
@@ -97,8 +96,7 @@ namespace {
 		wrapper.type = ReadInt(data, offset);
 		offset += sizeof(qint32);
 		if (wrapper.type != kWrapOsKeystore
-			&& wrapper.type != kWrapPasscode
-			&& wrapper.type != kWrapLegacyFallback) {
+			&& wrapper.type != kWrapPasscode) {
 			return std::nullopt;
 		}
 		wrapper.salt = data.mid(offset, kSaltSize);

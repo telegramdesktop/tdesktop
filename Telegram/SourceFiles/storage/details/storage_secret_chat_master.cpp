@@ -128,13 +128,6 @@ using namespace SecretChatMasterFile;
 	return out;
 }
 
-[[nodiscard]] QByteArray LegacyFallbackSecret(
-		const QString &basePath,
-		const QByteArray &element) {
-	return Sha256(
-		"tprivate scmk fallback " + basePath.toUtf8() + element);
-}
-
 } // namespace
 
 #ifdef Q_OS_MAC
@@ -1031,7 +1024,6 @@ bool SecretChatMasterKey::loadOrCreate(
 
 	auto osSecret = std::optional<QByteArray>();
 	auto anyOsWrapper = false;
-	auto anyLegacyWrapper = false;
 	auto anyPasscodeWrapper = false;
 	const RawMaster *const states[] = {
 		parsed ? &*parsed : nullptr,
@@ -1044,8 +1036,6 @@ bool SecretChatMasterKey::loadOrCreate(
 		for (const auto &raw : state->wrappers) {
 			if (raw.type == kWrapOsKeystore) {
 				anyOsWrapper = true;
-			} else if (raw.type == kWrapLegacyFallback) {
-				anyLegacyWrapper = true;
 			} else if (raw.type == kWrapPasscode) {
 				anyPasscodeWrapper = true;
 			}
@@ -1061,10 +1051,6 @@ bool SecretChatMasterKey::loadOrCreate(
 			osSecret = std::nullopt;
 		}
 	}
-	const auto legacySecret = anyLegacyWrapper
-		? std::optional<QByteArray>(
-			LegacyFallbackSecret(_basePath, element))
-		: std::nullopt;
 
 	const auto openState
 		= [&](const RawMaster &state)
@@ -1076,9 +1062,6 @@ bool SecretChatMasterKey::loadOrCreate(
 			} else if (raw.type == kWrapPasscode
 				&& !passcodeSecret.isEmpty()) {
 				secret = passcodeSecret;
-			} else if (raw.type == kWrapLegacyFallback
-				&& legacySecret) {
-				secret = *legacySecret;
 			} else {
 				continue;
 			}
@@ -1182,7 +1165,6 @@ bool SecretChatMasterKey::loadOrCreate(
 		fromMirror = healMain = true;
 	} else if (anyOsWrapper
 		&& !anyPasscodeWrapper
-		&& !anyLegacyWrapper
 		&& _osKeystore
 		&& _keystore->confirmsAbsent(element)) {
 		LOG(("SecretChats Warning: the OS keystore element of the "
@@ -1240,15 +1222,6 @@ bool SecretChatMasterKey::loadOrCreate(
 	}
 	_key = fromMirror ? *mirrorKey : *mainKey;
 	_generation = parsed->generation;
-	auto hasOsWrapper = false;
-	auto hasLegacyWrapper = false;
-	for (const auto &raw : parsed->wrappers) {
-		if (raw.type == kWrapOsKeystore) {
-			hasOsWrapper = true;
-		} else if (raw.type == kWrapLegacyFallback) {
-			hasLegacyWrapper = true;
-		}
-	}
 
 	auto target = std::vector<Wrapper>();
 	auto activeOs = false;
@@ -1323,26 +1296,9 @@ bool SecretChatMasterKey::loadOrCreate(
 		}
 	}
 	if (!activeOs && !keepPasscode) {
-		if (hasLegacyWrapper && _osKeystore && _keystore) {
-			const auto fresh = _keystore->loadOrCreate(
-				element,
-				true);
-			if (fresh && !fresh->isEmpty()) {
-				osSecret = fresh;
-				target.push_back(
-					sealWrapper(
-					kWrapOsKeystore,
-					*fresh));
-				activeOs = true;
-			}
-		}
-		if (!activeOs) {
-			LOG(
-				("SecretChats Error: no strong wrapper is "
-					"available for "
-				"the master key, secret chats are locked."));
-			return false;
-		}
+		LOG(("SecretChats Error: no strong wrapper is available for "
+			"the master key, secret chats are locked."));
+		return false;
 	}
 
 	auto rewrite = (parsed->version != kVersion)
