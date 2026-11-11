@@ -99,7 +99,10 @@ void Instance::start() {
 	_locked = false;
 	for (const auto id : local.secretChatsIds()) {
 		const auto rawId = rawIdFromSecretChatId(id);
-		const auto stateRead = local.readSecretChatState(id);
+		auto stateRead = local.readSecretChatState(id);
+		const auto wipeStateRead = gsl::finally([&] {
+			WipeAndClear(stateRead.data);
+		});
 		if (stateRead.status
 			== Storage::details::FileReadStatus::Unreadable) {
 			LOG(("SecretChats Error: chat %1 is quarantined: its "
@@ -108,7 +111,11 @@ void Instance::start() {
 				rawId));
 			continue;
 		}
-		const auto keysRead = local.readSecretChatKeys(id);
+		auto keysRead = local.readSecretChatKeys(id);
+		const auto wipeKeysRead = gsl::finally([&] {
+			WipeAndClear(keysRead.keys);
+			WipeAndClear(keysRead.snapshot);
+		});
 		if (keysRead.status
 			== Storage::details::FileReadStatus::Unreadable) {
 			LOG(("SecretChats Error: chat %1 is quarantined: its "
