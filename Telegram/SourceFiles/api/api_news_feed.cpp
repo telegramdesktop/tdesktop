@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_news_feed.h"
 
 #include "apiwrap.h"
+#include "core/application.h"
 #include "data/data_channel.h"
 #include "data/data_histories.h"
 #include "data/data_session.h"
@@ -23,6 +24,7 @@ constexpr auto kPerPage = 30;
 constexpr auto kReadRetryDelay = crl::time(5000);
 constexpr auto kReadRetryDelayMax = crl::time(600'000);
 constexpr auto kRefreshPeersPerRequest = 100;
+constexpr auto kVisitBackgroundTimeout = 5 * 60 * crl::time(1000);
 
 [[nodiscard]] Data::MessagePosition PositionFromMTP(
 		const MTPFeedPosition &position) {
@@ -346,7 +348,13 @@ void NewsFeed::applyForYou(const MTPDfeed_forYouFeed &data) {
 	auto page = NewsFeedPage();
 	auto loaded = HistoryItemsList();
 	page.ids.reserve(items.size());
+	page.ranks.reserve(items.size());
+	auto rank = 0;
+	if (const auto id = data.vrecommendation_id()) {
+		page.recommendationId = id->v;
+	}
 	const auto deliver = [&](const MTPMessage &message) {
+		++rank;
 		const auto id = FullMsgId(
 			PeerFromMessage(message),
 			IdFromMessage(message));
@@ -364,6 +372,7 @@ void NewsFeed::applyForYou(const MTPDfeed_forYouFeed &data) {
 		loaded.push_back(item);
 		if (_delivered.emplace(item->fullId()).second) {
 			page.ids.push_back(item->fullId());
+			page.ranks.push_back(rank);
 		}
 	};
 	for (const auto &feedItem : items) {
@@ -674,6 +683,66 @@ void NewsReadMark::finishRefresh() {
 	if (!--_refreshesLeft && _pending.till) {
 		send();
 	}
+}
+
+NewsVisit::NewsVisit() {
+	Core::App().appDeactivatedValue(
+	) | rpl::distinct_until_changed(
+	) | rpl::on_next([=](bool deactivated) {
+		if (deactivated) {
+			_backgroundSince = crl::now();
+			return;
+		}
+		const auto since = base::take(_backgroundSince);
+		if (_visit && since && crl::now() - since > kVisitBackgroundTimeout) {
+			_visit = std::nullopt;
+			_changes.fire({});
+		}
+	}, _lifetime);
+}
+
+void NewsVisit::start(
+		PeerId channel,
+		uint64 recommendationId,
+		int rank,
+		base::flat_map<FullMsgId, int> opened) {
+	_visit = Visit{
+		.channel = channel,
+		.recommendationId = recommendationId,
+		.rank = rank,
+		.opened = std::move(opened),
+	};
+	_changes.fire({});
+}
+
+void NewsVisit::channelEntered(PeerId peerId) {
+	if (_visit && _visit->channel == peerId) {
+		_visit = std::nullopt;
+		_changes.fire({});
+	}
+}
+
+std::optional<Recommendation> NewsVisit::lookup(FullMsgId id) const {
+	if (!_visit || _visit->channel != id.peer) {
+		return std::nullopt;
+	}
+	const auto i = _visit->opened.find(id);
+	if (i != end(_visit->opened)) {
+		return Recommendation{
+			.id = _visit->recommendationId,
+			.rank = i->second,
+			.role = RecommendationRole::Opened,
+		};
+	}
+	return Recommendation{
+		.id = _visit->recommendationId,
+		.rank = _visit->rank,
+		.role = RecommendationRole::Neighbour,
+	};
+}
+
+rpl::producer<> NewsVisit::changes() const {
+	return _changes.events();
 }
 
 } // namespace Api

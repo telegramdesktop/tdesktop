@@ -32,6 +32,7 @@ struct MessageToSend;
 struct SendOptions;
 struct SendAction;
 struct VideoCoverEdit;
+struct ReadMetricTag;
 } // namespace Api
 
 namespace Storage {
@@ -252,6 +253,7 @@ public:
 	History *listTranslateHistory() override;
 	void listAddTranslatedItems(
 		not_null<TranslateTracker*> tracker) override;
+	Api::ReadMetricTag listReadMetricTag(not_null<HistoryItem*> item) override;
 	Ui::ChatPaintContext listPreparePaintContext(
 		Ui::ChatPaintContextArgs &&args) override;
 	base::unique_qptr<Ui::PopupMenu> listFillSenderUserpicMenu(

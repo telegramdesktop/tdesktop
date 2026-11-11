@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_chat_participants.h"
 #include "api/api_editing.h"
 #include "api/api_forward_reply.h"
+#include "api/api_news_feed.h"
 #include "api/api_sending.h"
 #include "apiwrap.h"
 #include "base/qt/qt_key_modifiers.h"
@@ -69,6 +70,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_paid_reaction_toast.h"
 #include "history/view/history_view_pinned_section.h"
 #include "history/view/history_view_pinned_tracker.h"
+#include "history/view/history_view_read_metrics_tracker.h"
 #include "history/view/history_view_schedule_box.h"
 #include "history/view/history_view_scheduled_section.h"
 #include "history/view/history_view_self_forwards_tagger.h"
@@ -676,6 +678,13 @@ ChatWidget::ChatWidget(
 	}) | rpl::on_next([=] {
 		cancelNewsReconcile();
 	}, _inner->lifetime());
+
+	if (mode() == Mode::History && _peer->isBroadcast()) {
+		session().api().newsVisit().changes(
+		) | rpl::on_next([=] {
+			_inner->refreshReadMetricTags();
+		}, _inner->lifetime());
+	}
 
 	_inner->setInsertTextCallback([=](const QString &text) {
 		if (const auto field = _composeControls->fieldForMention()) {
@@ -6174,6 +6183,21 @@ bool ChatWidget::listElementHideTopicButton(
 
 History *ChatWidget::listTranslateHistory() {
 	return _history;
+}
+
+Api::ReadMetricTag ChatWidget::listReadMetricTag(
+		not_null<HistoryItem*> item) {
+	if (mode() == Mode::Replies) {
+		return { .surface = computeAreComments()
+			? Api::EventSurface::Discussion
+			: Api::EventSurface::Chat };
+	}
+	auto result = Api::ReadMetricTag{ .surface = ChatReadSurface(_peer) };
+	if (result.surface == Api::EventSurface::Channel) {
+		result.recommendation = session().api().newsVisit().lookup(
+			item->fullId());
+	}
+	return result;
 }
 
 void ChatWidget::listAddTranslatedItems(

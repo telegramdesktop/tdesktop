@@ -7,23 +7,38 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "api/api_read_metrics.h"
 #include "base/timer.h"
 
 class PeerData;
 class HistoryItem;
 
+namespace Main {
+class Session;
+} // namespace Main
+
 namespace HistoryView {
+
+[[nodiscard]] Api::EventSurface ChatReadSurface(not_null<PeerData*> peer);
 
 class ReadMetricsTracker final {
 public:
-	explicit ReadMetricsTracker(not_null<PeerData*> peer);
+	using TagResolver = Fn<Api::ReadMetricTag(not_null<HistoryItem*>)>;
+
+	ReadMetricsTracker(not_null<Main::Session*> session, TagResolver tag);
 	~ReadMetricsTracker();
 
 	void startBatch(int visibleTop, int visibleBottom);
 	void push(not_null<HistoryItem*> item, int itemTop, int itemHeight);
+	void push(
+		not_null<HistoryItem*> item,
+		int itemTop,
+		int itemHeight,
+		int baseHeight);
 	void endBatch();
 	void registerActivity();
 	void setScreenActive(bool active);
+	void refreshTags();
 
 private:
 	struct TrackedItem {
@@ -35,8 +50,9 @@ private:
 		crl::time activeInView = 0;
 		int seenTop = std::numeric_limits<int>::max();
 		int seenBottom = 0;
-		int maxItemHeight = 0;
+		int maxBaseHeight = 0;
 		int maxViewportHeight = 0;
+		Api::ReadMetricTag tag;
 		bool entryGracePending = false;
 		bool exitGracePending = false;
 		crl::time exitGraceStart = 0;
@@ -54,18 +70,19 @@ private:
 		crl::time from,
 		crl::time till,
 		crl::time activeUntil) const;
-	void finalize(MsgId msgId, const TrackedItem &tracked);
+	void finalize(FullMsgId id, const TrackedItem &tracked);
 	void finalizeAll();
 	[[nodiscard]] static bool ShouldTrack(not_null<HistoryItem*> item);
 
-	const not_null<PeerData*> _peer;
-	base::flat_map<MsgId, TrackedItem> _tracked;
-	base::flat_set<MsgId> _currentlyVisible;
+	const not_null<Main::Session*> _session;
+	const TagResolver _tag;
+	base::flat_map<FullMsgId, TrackedItem> _tracked;
+	base::flat_set<FullMsgId> _currentlyVisible;
 	crl::time _batchNow = 0;
 	int _batchViewportHeight = 0;
 	int _batchVisibleTop = 0;
 	int _batchVisibleBottom = 0;
-	base::flat_set<MsgId> _batchVisible;
+	base::flat_set<FullMsgId> _batchVisible;
 	crl::time _lastActivity = 0;
 	bool _appActive = true;
 	bool _screenActive = true;

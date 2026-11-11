@@ -85,6 +85,8 @@ public:
 
 	int resizeGetHeight(int width);
 	[[nodiscard]] int height() const;
+	[[nodiscard]] int fullHeight() const;
+	void setFullHeight(int height);
 	[[nodiscard]] int top() const;
 	void setTop(int top);
 	void setCoverHeight(int height);
@@ -154,6 +156,7 @@ private:
 	int _layoutWidth = 0;
 	int _column = 0;
 	int _height = 0;
+	int _fullHeight = -1;
 	int _top = 0;
 	uint32 _lines : 2 = 0;
 	uint32 _prepared : 1 = 0;

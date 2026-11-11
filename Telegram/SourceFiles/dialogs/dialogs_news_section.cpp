@@ -534,6 +534,7 @@ QPixmap NewsSection::grabForShowAnimation(
 
 void NewsSection::checkActivation() {
 	_lists[_active].list->checkActivation();
+	_results.list->checkActivation();
 }
 
 bool NewsSection::floatPlayerHandleWheelEvent(QEvent *e) {

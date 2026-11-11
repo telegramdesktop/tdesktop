@@ -15,6 +15,40 @@ class PeerData;
 
 namespace Api {
 
+enum class EventSurface : uchar {
+	Channel,
+	Discussion,
+	Feed,
+	Search,
+	Chat,
+	Saved,
+};
+
+enum class RecommendationRole : uchar {
+	Preview,
+	Opened,
+	Neighbour,
+};
+
+struct Recommendation {
+	uint64 id = 0;
+	int rank = 0;
+	RecommendationRole role = RecommendationRole::Preview;
+
+	friend inline bool operator==(
+		const Recommendation&,
+		const Recommendation&) = default;
+};
+
+struct ReadMetricTag {
+	std::optional<Recommendation> recommendation;
+	EventSurface surface = EventSurface::Chat;
+
+	friend inline bool operator==(
+		const ReadMetricTag&,
+		const ReadMetricTag&) = default;
+};
+
 struct FinalizedReadMetric {
 	MsgId msgId = 0;
 	uint64 viewId = 0;
@@ -22,6 +56,8 @@ struct FinalizedReadMetric {
 	int activeTimeInViewMs = 0;
 	int heightToViewportRatioPermille = 0;
 	int seenRangeRatioPermille = 0;
+	ReadMetricTag tag;
+	TimeId eventTime = 0;
 };
 
 class ReadMetrics final {

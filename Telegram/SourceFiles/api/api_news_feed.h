@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "api/api_read_metrics.h"
 #include "base/timer.h"
 #include "data/data_messages.h"
 #include "mtproto/sender.h"
@@ -27,6 +28,8 @@ enum class NewsFeedType : uchar {
 
 struct NewsFeedPage {
 	MessageIdsList ids;
+	std::vector<int> ranks;
+	std::optional<uint64> recommendationId;
 	int interests = -1;
 	bool advanced = false;
 };
@@ -122,6 +125,35 @@ private:
 	crl::time _retryDelay = 0;
 	rpl::event_stream<Data::MessagePosition> _readTillChanges;
 	rpl::event_stream<HistoryItemsList> _existingPostsLoaded;
+
+};
+
+class NewsVisit final {
+public:
+	NewsVisit();
+
+	void start(
+		PeerId channel,
+		uint64 recommendationId,
+		int rank,
+		base::flat_map<FullMsgId, int> opened);
+	void channelEntered(PeerId peerId);
+
+	[[nodiscard]] std::optional<Recommendation> lookup(FullMsgId id) const;
+	[[nodiscard]] rpl::producer<> changes() const;
+
+private:
+	struct Visit {
+		PeerId channel;
+		uint64 recommendationId = 0;
+		int rank = 0;
+		base::flat_map<FullMsgId, int> opened;
+	};
+
+	std::optional<Visit> _visit;
+	crl::time _backgroundSince = 0;
+	rpl::event_stream<> _changes;
+	rpl::lifetime _lifetime;
 
 };
 

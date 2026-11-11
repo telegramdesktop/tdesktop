@@ -104,6 +104,7 @@ class Premium;
 class ReadMetrics;
 class NewsReadMark;
 class NewsInterests;
+class NewsVisit;
 class Usernames;
 class Websites;
 
@@ -483,6 +484,7 @@ public:
 	[[nodiscard]] Api::ReadMetrics &readMetrics();
 	[[nodiscard]] Api::NewsReadMark &newsReadMark();
 	[[nodiscard]] Api::NewsInterests &newsInterests();
+	[[nodiscard]] Api::NewsVisit &newsVisit();
 	[[nodiscard]] Api::ConfirmPhone &confirmPhone();
 	[[nodiscard]] Api::PeerPhoto &peerPhoto();
 	[[nodiscard]] Api::Stories &stories();
@@ -869,6 +871,7 @@ private:
 	const std::unique_ptr<Api::ReadMetrics> _readMetrics;
 	const std::unique_ptr<Api::NewsReadMark> _newsReadMark;
 	const std::unique_ptr<Api::NewsInterests> _newsInterests;
+	const std::unique_ptr<Api::NewsVisit> _newsVisit;
 	const std::unique_ptr<Api::ConfirmPhone> _confirmPhone;
 	const std::unique_ptr<Api::PeerPhoto> _peerPhoto;
 	const std::unique_ptr<Api::Stories> _stories;

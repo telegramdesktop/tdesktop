@@ -437,6 +437,9 @@ void MainWindow::ensureLayerCreated() {
 	if (const auto controller = sessionController()) {
 		controller->enableGifPauseReason(Window::GifPauseReason::Layer);
 	}
+	InvokeQueued(this, [=] {
+		checkActivation();
+	});
 }
 
 void MainWindow::destroyLayer() {

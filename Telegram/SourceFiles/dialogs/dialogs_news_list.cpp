@@ -9,9 +9,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_news_feed.h"
 #include "api/api_news_interests.h"
+#include "api/api_updates.h"
 #include "apiwrap.h"
 #include "base/call_delayed.h"
 #include "base/unixtime.h"
+#include "core/application.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_groups.h"
@@ -22,6 +24,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_news_hidden_card.h"
 #include "dialogs/dialogs_news_interests.h"
 #include "dialogs/dialogs_quick_action.h"
+#include "history/view/history_view_element.h"
+#include "history/view/history_view_read_metrics_tracker.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
@@ -46,6 +50,25 @@ namespace {
 constexpr auto kPreloadScreens = 2;
 constexpr auto kCollapseDelay = crl::time(3000);
 constexpr auto kCollapseDuration = crl::time(150);
+
+class FullHeightDelegate final : public HistoryView::SimpleElementDelegate {
+public:
+	using SimpleElementDelegate::SimpleElementDelegate;
+
+	HistoryView::Context elementContext() override;
+
+};
+
+HistoryView::Context FullHeightDelegate::elementContext() {
+	return HistoryView::Context::History;
+}
+
+[[nodiscard]] int FullHeightWidth() {
+	return st::msgMaxWidth
+		+ st::msgPhotoSkip
+		+ st::msgMargin.left()
+		+ st::msgMargin.right();
+}
 
 [[nodiscard]] bool IsNewsPost(not_null<HistoryItem*> item) {
 	return item->isRegular()
@@ -104,6 +127,21 @@ void NewsList::start() {
 		&_controller->session(),
 		_type,
 		_query);
+	if (_type == Api::NewsFeedType::ForYou) {
+		_readMetrics = std::make_unique<HistoryView::ReadMetricsTracker>(
+			&_controller->session(),
+			[=](not_null<HistoryItem*> item) {
+				return readMetricTag(item);
+			});
+		Core::App().inAppKeyPressed(
+		) | rpl::on_next([=] {
+			registerReadMetricsActivity();
+		}, _dataLifetime);
+		_controller->session().updates().isIdleValue(
+		) | rpl::on_next([=] {
+			queueReadMetrics();
+		}, _dataLifetime);
+	}
 	_feed->pages(
 	) | rpl::on_next([=](const Api::NewsFeedPage &page) {
 		applyPage(page);
@@ -148,6 +186,7 @@ void NewsList::retryLoading() {
 }
 
 void NewsList::checkActivation() {
+	queueReadMetrics();
 	if (_type != Api::NewsFeedType::Added || _readCheckQueued) {
 		return;
 	}
@@ -271,6 +310,21 @@ void NewsList::applyPage(const Api::NewsFeedPage &page) {
 					_rawOldest = position;
 				}
 				addItem(item);
+				if (forYou) {
+					const auto recommendation = page.recommendationId
+						? std::make_optional(Api::Recommendation{
+							.id = *page.recommendationId,
+							.rank = page.ranks[index],
+						})
+						: std::nullopt;
+					if (recommendation) {
+						_itemRecommendations.emplace(item, *recommendation);
+					}
+					const auto i = _byItem.find(item);
+					if (i != end(_byItem)) {
+						_rowRecommendations.emplace(i->second, recommendation);
+					}
+				}
 			}
 		}
 		if (page.interests == count) {
@@ -478,6 +532,7 @@ void NewsList::removeItem(not_null<const HistoryItem*> item) {
 	_pendingLive.erase(
 		ranges::remove(_pendingLive, item),
 		end(_pendingLive));
+	_itemRecommendations.remove(item);
 	const auto i = _byItem.find(item);
 	if (i == end(_byItem)) {
 		return;
@@ -586,6 +641,7 @@ void NewsList::removeRow(not_null<Ui::NewsRow*> row) {
 	}
 	_heavyRows.remove(row);
 	_dirtyRows.remove(row);
+	_rowRecommendations.remove(row);
 	if (_selected == row) {
 		_selected = nullptr;
 	}
@@ -611,6 +667,8 @@ void NewsList::clearData() {
 	dropPendingRead();
 	_dataLifetime.destroy();
 	_feed = nullptr;
+	_readMetrics = nullptr;
+	_readMetricsQueued = false;
 	_timeTimer.cancel();
 	_pendingLive.clear();
 	_hidden.clear();
@@ -618,6 +676,8 @@ void NewsList::clearData() {
 	_heavyRows.clear();
 	_seenItems.clear();
 	_ratingRequests.clear();
+	_rowRecommendations.clear();
+	_itemRecommendations.clear();
 	_byGroup.clear();
 	_byItem.clear();
 	_selected = nullptr;
@@ -639,6 +699,102 @@ void NewsList::clearData() {
 	refreshEmpty();
 	resizeToWidth(width());
 	update();
+}
+
+std::optional<Api::Recommendation> NewsList::rowRecommendation(
+		not_null<Ui::NewsRow*> row) const {
+	const auto i = _rowRecommendations.find(row);
+	if (i == end(_rowRecommendations)) {
+		return std::nullopt;
+	}
+	return i->second;
+}
+
+Api::Recommendation NewsList::memberRecommendation(
+		not_null<const HistoryItem*> item,
+		const Api::Recommendation &row) const {
+	const auto i = _itemRecommendations.find(item);
+	return (i != end(_itemRecommendations) && i->second.id == row.id)
+		? i->second
+		: row;
+}
+
+int NewsList::fullHeight(not_null<Ui::NewsRow*> row) {
+	const auto known = row->fullHeight();
+	if (known >= 0) {
+		return known;
+	} else if (!_fullHeightDelegate) {
+		_fullHeightDelegate = std::make_unique<FullHeightDelegate>(
+			_controller,
+			[] {});
+	}
+	const auto item = row->openItem();
+	const auto view = item->createView(_fullHeightDelegate.get());
+	const auto height = view->resizeGetHeight(FullHeightWidth());
+	const auto result = (view->isHidden() || height <= 0) ? 0 : height;
+	row->setFullHeight(result);
+	return result;
+}
+
+Api::ReadMetricTag NewsList::readMetricTag(
+		not_null<HistoryItem*> item) const {
+	auto result = Api::ReadMetricTag{
+		.surface = (_query.isEmpty()
+			? Api::EventSurface::Feed
+			: Api::EventSurface::Search),
+	};
+	const auto i = _byItem.find(item);
+	if (i != end(_byItem)) {
+		if (const auto recommendation = rowRecommendation(i->second)) {
+			result.recommendation = memberRecommendation(
+				item,
+				*recommendation);
+		}
+	}
+	return result;
+}
+
+void NewsList::queueReadMetrics() {
+	if (!_readMetrics || _readMetricsQueued) {
+		return;
+	}
+	_readMetricsQueued = true;
+	crl::on_main(this, [=] {
+		_readMetricsQueued = false;
+		updateReadMetrics();
+	});
+}
+
+void NewsList::updateReadMetrics() {
+	if (!_readMetrics) {
+		return;
+	} else if (!isVisible()) {
+		_readMetrics->setScreenActive(false);
+		return;
+	}
+	_readMetrics->setScreenActive(_controller->widget()->markingAsRead());
+	const auto bottom = _visibleTop + viewportHeight();
+	_readMetrics->startBatch(_visibleTop, bottom);
+	for (auto i = findRow(_visibleTop); i != end(_rows); ++i) {
+		const auto row = i->get();
+		if (row->top() >= bottom) {
+			break;
+		} else if (row->covered() || row->height() <= 0) {
+			continue;
+		}
+		_readMetrics->push(
+			row->openItem(),
+			row->top(),
+			row->height(),
+			fullHeight(row));
+	}
+	_readMetrics->endBatch();
+}
+
+void NewsList::registerReadMetricsActivity() {
+	if (_readMetrics) {
+		_readMetrics->registerActivity();
+	}
 }
 
 bool NewsList::ratesRows() const {
@@ -928,6 +1084,9 @@ void NewsList::visibleTopBottomUpdated(int visibleTop, int visibleBottom) {
 		&& !_anchor.row;
 	_visibleTop = visibleTop;
 	_visibleBottom = visibleBottom;
+	if (scrolled) {
+		registerReadMetricsActivity();
+	}
 	if (scrolled && !scrollSettling()) {
 		_autoLoad = true;
 	}
@@ -1183,6 +1342,12 @@ void NewsList::showEvent(QShowEvent *e) {
 	visibleAreaUpdated();
 }
 
+void NewsList::hideEvent(QHideEvent *e) {
+	if (_readMetrics) {
+		_readMetrics->setScreenActive(false);
+	}
+}
+
 void NewsList::paintEvent(QPaintEvent *e) {
 	auto p = Painter(this);
 
@@ -1278,10 +1443,12 @@ void NewsList::setPressed(Ui::NewsRow *row) {
 }
 
 void NewsList::mouseMoveEvent(QMouseEvent *e) {
+	registerReadMetricsActivity();
 	updateSelected(e->pos());
 }
 
 void NewsList::mousePressEvent(QMouseEvent *e) {
+	registerReadMetricsActivity();
 	if (e->button() != Qt::LeftButton) {
 		return;
 	}
@@ -1296,6 +1463,7 @@ void NewsList::mousePressEvent(QMouseEvent *e) {
 }
 
 void NewsList::mouseReleaseEvent(QMouseEvent *e) {
+	registerReadMetricsActivity();
 	if (e->button() != Qt::LeftButton) {
 		return;
 	}
@@ -1367,6 +1535,22 @@ void NewsList::open(not_null<Ui::NewsRow*> row) {
 	const auto item = row->openItem();
 	const auto peerId = item->history()->peer->id;
 	const auto msgId = item->id;
+	auto &visit = _controller->session().api().newsVisit();
+	if (const auto recommendation = rowRecommendation(row)) {
+		auto opened = base::flat_map<FullMsgId, int>();
+		for (const auto &member : row->items()) {
+			opened.emplace(
+				member->fullId(),
+				memberRecommendation(member, *recommendation).rank);
+		}
+		visit.start(
+			peerId,
+			recommendation->id,
+			memberRecommendation(item, *recommendation).rank,
+			std::move(opened));
+	} else {
+		visit.channelEntered(peerId);
+	}
 	auto params = Window::SectionShow(Window::SectionShow::Way::ClearStack);
 	params.fromNews = true;
 	_controller->showPeerHistory(peerId, params, msgId);

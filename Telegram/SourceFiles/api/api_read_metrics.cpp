@@ -15,6 +15,27 @@ namespace {
 
 constexpr auto kSendTimeout = crl::time(5000);
 
+[[nodiscard]] QString SurfaceString(EventSurface surface) {
+	switch (surface) {
+	case EventSurface::Channel: return u"channel"_q;
+	case EventSurface::Discussion: return u"discussion"_q;
+	case EventSurface::Feed: return u"feed"_q;
+	case EventSurface::Search: return u"search"_q;
+	case EventSurface::Chat: return u"chat"_q;
+	case EventSurface::Saved: return u"saved"_q;
+	}
+	Unexpected("Surface in SurfaceString.");
+}
+
+[[nodiscard]] QString RoleString(RecommendationRole role) {
+	switch (role) {
+	case RecommendationRole::Preview: return u"preview"_q;
+	case RecommendationRole::Opened: return u"opened"_q;
+	case RecommendationRole::Neighbour: return u"neighbour"_q;
+	}
+	Unexpected("Role in RoleString.");
+}
+
 } // namespace
 
 ReadMetrics::ReadMetrics(not_null<ApiWrap*> api)
@@ -41,6 +62,15 @@ void ReadMetrics::send() {
 		auto metrics = QVector<MTPInputMessageReadMetric>();
 		metrics.reserve(i->second.size());
 		for (const auto &m : i->second) {
+			using Flag = MTPDinputMessageReadMetric::Flag;
+			const auto &recommendation = m.tag.recommendation;
+			const auto flags = Flag::f_surface
+				| (recommendation
+					? (Flag::f_recommendation_id
+						| Flag::f_recommendation_rank
+						| Flag::f_recommendation_role)
+					: Flag())
+				| (m.eventTime ? Flag::f_event_time : Flag());
 			metrics.push_back(MTP_inputMessageReadMetric(
 				MTP_int(m.msgId.bare),
 				MTP_long(m.viewId),
@@ -48,12 +78,18 @@ void ReadMetrics::send() {
 				MTP_int(m.activeTimeInViewMs),
 				MTP_int(m.heightToViewportRatioPermille),
 				MTP_int(m.seenRangeRatioPermille),
-				MTP_flags(0),
-				MTPlong(), // recommendation_id
-				MTPint(), // recommendation_rank
-				MTPstring(), // recommendation_role
-				MTPstring(), // surface
-				MTPint())); // event_time
+				MTP_flags(flags),
+				MTP_long(recommendation
+					? recommendation->id
+					: 0), // recommendation_id
+				MTP_int(recommendation
+					? recommendation->rank
+					: 0), // recommendation_rank
+				MTP_string(recommendation
+					? RoleString(recommendation->role)
+					: QString()), // recommendation_role
+				MTP_string(SurfaceString(m.tag.surface)), // surface
+				MTP_int(m.eventTime))); // event_time
 		}
 		const auto peer = i->first;
 		const auto finish = [=] {

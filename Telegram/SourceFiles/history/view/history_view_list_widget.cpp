@@ -132,12 +132,17 @@ constexpr auto kSendingLandingCheckDelay = crl::time(100);
 
 [[nodiscard]] std::unique_ptr<ReadMetricsTracker> MaybeReadMetricsTracker(
 		Context context,
-		History *history) {
+		History *history,
+		not_null<ListDelegate*> delegate) {
 	if (!history
 		|| (context != Context::History && context != Context::Replies)) {
 		return nullptr;
 	}
-	return std::make_unique<ReadMetricsTracker>(history->peer);
+	return std::make_unique<ReadMetricsTracker>(
+		&history->session(),
+		[=](not_null<HistoryItem*> item) {
+			return delegate->listReadMetricTag(item);
+		});
 }
 
 [[nodiscard]] bool HidesDates(Context context) {
@@ -165,6 +170,10 @@ struct ListWidget::FirstContentHold final : base::has_weak_ptr {
 	uint64 generation = 0;
 	bool releasePending = false;
 };
+
+Api::ReadMetricTag ListDelegate::listReadMetricTag(not_null<HistoryItem*>) {
+	return {};
+}
 
 WindowListDelegate::WindowListDelegate(
 	not_null<Window::SessionController*> window)
@@ -590,7 +599,8 @@ ListWidget::ListWidget(
 , _translateTracker(MaybeTranslateTracker(_delegate->listTranslateHistory()))
 , _readMetricsTracker(MaybeReadMetricsTracker(
 	_delegate->listContext(),
-	_delegate->listTranslateHistory()))
+	_delegate->listTranslateHistory(),
+	_delegate))
 , _scrollDateCheck([this] { scrollDateCheck(); })
 , _applyUpdatedScrollState([this] { applyUpdatedScrollState(); })
 , _selectEnabled(_delegate->listAllowsMultiSelect())
@@ -5080,6 +5090,13 @@ void ListWidget::mouseReleaseEvent(QMouseEvent *e) {
 void ListWidget::markReadMetricsStale() {
 	_readMetricsStale = true;
 	update();
+}
+
+void ListWidget::refreshReadMetricTags() {
+	if (_readMetricsTracker) {
+		_readMetricsTracker->refreshTags();
+		markReadMetricsStale();
+	}
 }
 
 void ListWidget::registerReadMetricsActivity() {

@@ -390,7 +390,10 @@ HistoryInner::HistoryInner(
 , _migrated(history->migrateFrom())
 , _translateTracker(std::make_unique<HistoryView::TranslateTracker>(history))
 , _readMetricsTracker(std::make_unique<HistoryView::ReadMetricsTracker>(
-	_peer))
+	&_peer->session(),
+	[surface = HistoryView::ChatReadSurface(_peer)](not_null<HistoryItem*>) {
+		return Api::ReadMetricTag{ .surface = surface };
+	}))
 , _pathGradient(
 	HistoryView::MakePathShiftGradient(
 		controller->chatStyle(),

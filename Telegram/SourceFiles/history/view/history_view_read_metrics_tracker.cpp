@@ -10,8 +10,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_read_metrics.h"
 #include "apiwrap.h"
 #include "base/random.h"
+#include "base/unixtime.h"
 #include "core/application.h"
 #include "data/data_peer.h"
+#include "data/data_session.h"
 #include "history/history_item.h"
 #include "main/main_session.h"
 
@@ -25,8 +27,20 @@ constexpr auto kMinReportThreshold = crl::time(300);
 
 } // namespace
 
-ReadMetricsTracker::ReadMetricsTracker(not_null<PeerData*> peer)
-: _peer(peer)
+Api::EventSurface ChatReadSurface(not_null<PeerData*> peer) {
+	if (peer->isBroadcast()) {
+		return Api::EventSurface::Channel;
+	} else if (peer->isSelf()) {
+		return Api::EventSurface::Saved;
+	}
+	return Api::EventSurface::Chat;
+}
+
+ReadMetricsTracker::ReadMetricsTracker(
+	not_null<Main::Session*> session,
+	TagResolver tag)
+: _session(session)
+, _tag(std::move(tag))
 , _timer([=] { onTimeout(); }) {
 	Core::App().appDeactivatedValue(
 	) | rpl::on_next([=](bool deactivated) {
@@ -56,11 +70,19 @@ void ReadMetricsTracker::push(
 		not_null<HistoryItem*> item,
 		int itemTop,
 		int itemHeight) {
+	push(item, itemTop, itemHeight, itemHeight);
+}
+
+void ReadMetricsTracker::push(
+		not_null<HistoryItem*> item,
+		int itemTop,
+		int itemHeight,
+		int baseHeight) {
 	if (!ShouldTrack(item)) {
 		return;
 	}
-	const auto msgId = item->id;
-	_batchVisible.emplace(msgId);
+	const auto id = item->fullId();
+	_batchVisible.emplace(id);
 
 	const auto clippedTop = std::max(itemTop, _batchVisibleTop) - itemTop;
 	const auto clippedBottom = std::min(
@@ -71,14 +93,15 @@ void ReadMetricsTracker::push(
 		auto tracked = TrackedItem();
 		tracked.entryGracePending = true;
 		tracked.entryGraceStart = _batchNow;
-		tracked.maxItemHeight = itemHeight;
+		tracked.maxBaseHeight = baseHeight;
 		tracked.maxViewportHeight = _batchViewportHeight;
+		tracked.tag = _tag(item);
 		tracked.seenTop = clippedTop;
 		tracked.seenBottom = clippedBottom;
-		_tracked.emplace(msgId, tracked);
+		_tracked.emplace(id, tracked);
 	};
 
-	auto it = _tracked.find(msgId);
+	auto it = _tracked.find(id);
 	if (it == end(_tracked)) {
 		addTracked();
 		return;
@@ -86,7 +109,7 @@ void ReadMetricsTracker::push(
 	auto &tracked = it->second;
 	if (tracked.exitGracePending) {
 		if (_batchNow - tracked.exitGraceStart >= kGracePeriod) {
-			finalize(msgId, tracked);
+			finalize(id, tracked);
 			_tracked.erase(it);
 			addTracked();
 			return;
@@ -97,7 +120,7 @@ void ReadMetricsTracker::push(
 	}
 	tracked.seenTop = std::min(tracked.seenTop, clippedTop);
 	tracked.seenBottom = std::max(tracked.seenBottom, clippedBottom);
-	accumulate_max(tracked.maxItemHeight, itemHeight);
+	accumulate_max(tracked.maxBaseHeight, baseHeight);
 	accumulate_max(tracked.maxViewportHeight, _batchViewportHeight);
 }
 
@@ -142,6 +165,20 @@ void ReadMetricsTracker::setScreenActive(bool active) {
 	}
 	_screenActive = active;
 	refreshPaused(crl::now());
+}
+
+void ReadMetricsTracker::refreshTags() {
+	sync(crl::now());
+	for (auto it = _tracked.begin(); it != _tracked.end();) {
+		const auto item = _session->data().message(it->first);
+		if (!item || _tag(item) == it->second.tag) {
+			++it;
+			continue;
+		}
+		finalize(it->first, it->second);
+		it = _tracked.erase(it);
+	}
+	restartTimer();
 }
 
 void ReadMetricsTracker::onTimeout() {
@@ -304,29 +341,33 @@ void ReadMetricsTracker::addElapsed(
 }
 
 void ReadMetricsTracker::finalize(
-		MsgId msgId,
+		FullMsgId id,
 		const TrackedItem &tracked) {
 	if (tracked.viewId == 0 || tracked.totalInView < kMinReportThreshold) {
 		return;
 	}
-	const auto scaledHeight = tracked.maxItemHeight * 1000.0;
-	const auto heightRatio = (tracked.maxViewportHeight > 0)
+	const auto scaledHeight = tracked.maxBaseHeight * 1000.0;
+	const auto heightKnown = (tracked.maxBaseHeight > 0)
+		&& (tracked.maxViewportHeight > 0);
+	const auto heightRatio = heightKnown
 		? int(base::SafeRound(scaledHeight / tracked.maxViewportHeight))
 		: 0;
 	const auto scaledSeen = (tracked.seenBottom - tracked.seenTop) * 1000.0;
-	const auto seenRange = (tracked.maxItemHeight > 0)
+	const auto seenRange = (tracked.maxBaseHeight > 0)
 		? std::clamp(
-			int(base::SafeRound(scaledSeen / tracked.maxItemHeight)),
+			int(base::SafeRound(scaledSeen / tracked.maxBaseHeight)),
 			0,
 			1000)
 		: 0;
-	_peer->session().api().readMetrics().add(_peer, {
-		.msgId = msgId,
+	_session->api().readMetrics().add(_session->data().peer(id.peer), {
+		.msgId = id.msg,
 		.viewId = tracked.viewId,
 		.timeInViewMs = int(tracked.totalInView),
 		.activeTimeInViewMs = int(tracked.activeInView),
 		.heightToViewportRatioPermille = heightRatio,
 		.seenRangeRatioPermille = seenRange,
+		.tag = tracked.tag,
+		.eventTime = base::unixtime::now(),
 	});
 }
 

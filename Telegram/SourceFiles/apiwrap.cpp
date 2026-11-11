@@ -284,6 +284,7 @@ ApiWrap::ApiWrap(not_null<Main::Session*> session)
 , _readMetrics(std::make_unique<Api::ReadMetrics>(this))
 , _newsReadMark(std::make_unique<Api::NewsReadMark>(this))
 , _newsInterests(std::make_unique<Api::NewsInterests>(this))
+, _newsVisit(std::make_unique<Api::NewsVisit>())
 , _confirmPhone(std::make_unique<Api::ConfirmPhone>(this))
 , _peerPhoto(std::make_unique<Api::PeerPhoto>(this))
 , _stories(std::make_unique<Api::Stories>(this))
@@ -6012,6 +6013,10 @@ Api::NewsReadMark &ApiWrap::newsReadMark() {
 
 Api::NewsInterests &ApiWrap::newsInterests() {
 	return *_newsInterests;
+}
+
+Api::NewsVisit &ApiWrap::newsVisit() {
+	return *_newsVisit;
 }
 
 Api::ConfirmPhone &ApiWrap::confirmPhone() {

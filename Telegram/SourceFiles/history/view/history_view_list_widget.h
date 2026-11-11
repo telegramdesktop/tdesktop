@@ -31,6 +31,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 struct ClickHandlerContext;
 struct HistorySelectedTextParts;
 
+namespace Api {
+struct ReadMetricTag;
+} // namespace Api
+
 namespace Main {
 class Session;
 } // namespace Main
@@ -205,6 +209,7 @@ public:
 	virtual History *listTranslateHistory() = 0;
 	virtual void listAddTranslatedItems(
 		not_null<TranslateTracker*> tracker) = 0;
+	virtual Api::ReadMetricTag listReadMetricTag(not_null<HistoryItem*> item);
 
 	// Methods that use Window::SessionController by default.
 	virtual not_null<Window::SessionController*> listWindow() = 0;
@@ -449,6 +454,7 @@ public:
 	[[nodiscard]] bool markingMessagesRead() const;
 	void showFinished();
 	void checkActivation();
+	void refreshReadMetricTags();
 	void clearUnreadBar();
 	void checkUnreadBarCreation(bool markLastAsRead = false);
 

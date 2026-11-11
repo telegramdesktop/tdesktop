@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "api/api_read_metrics.h"
 #include "base/object_ptr.h"
 #include "base/timer.h"
 #include "base/unique_qptr.h"
@@ -24,6 +25,11 @@ enum class NewsFeedType : uchar;
 class NewsFeed;
 struct NewsFeedPage;
 } // namespace Api
+
+namespace HistoryView {
+class ElementDelegate;
+class ReadMetricsTracker;
+} // namespace HistoryView
 
 namespace Ui {
 class ElasticScroll;
@@ -75,6 +81,7 @@ protected:
 	int resizeGetHeight(int newWidth) override;
 	void resizeEvent(QResizeEvent *e) override;
 	void showEvent(QShowEvent *e) override;
+	void hideEvent(QHideEvent *e) override;
 	void paintEvent(QPaintEvent *e) override;
 	void mouseMoveEvent(QMouseEvent *e) override;
 	void mousePressEvent(QMouseEvent *e) override;
@@ -136,6 +143,19 @@ private:
 	void removeRow(not_null<Ui::NewsRow*> row);
 	void clearData();
 
+	[[nodiscard]] std::optional<Api::Recommendation> rowRecommendation(
+		not_null<Ui::NewsRow*> row) const;
+	[[nodiscard]] Api::Recommendation memberRecommendation(
+		not_null<const HistoryItem*> item,
+		const Api::Recommendation &row) const;
+
+	[[nodiscard]] int fullHeight(not_null<Ui::NewsRow*> row);
+	[[nodiscard]] Api::ReadMetricTag readMetricTag(
+		not_null<HistoryItem*> item) const;
+	void queueReadMetrics();
+	void updateReadMetrics();
+	void registerReadMetricsActivity();
+
 	[[nodiscard]] bool ratesRows() const;
 	void rateInteresting(not_null<Ui::NewsRow*> row);
 	void hideNotInteresting(not_null<Ui::NewsRow*> row);
@@ -190,11 +210,19 @@ private:
 		not_null<const HistoryItem*>,
 		not_null<Ui::NewsRow*>> _byItem;
 	base::flat_map<MessageGroupId, not_null<Ui::NewsRow*>> _byGroup;
+	base::flat_map<
+		not_null<const HistoryItem*>,
+		Api::Recommendation> _itemRecommendations;
+	base::flat_map<
+		not_null<Ui::NewsRow*>,
+		std::optional<Api::Recommendation>> _rowRecommendations;
 	base::flat_set<not_null<Ui::NewsRow*>> _heavyRows;
 	base::flat_set<not_null<Ui::NewsRow*>> _dirtyRows;
 	base::flat_set<FullMsgId> _seenItems;
 	base::flat_map<FullMsgId, mtpRequestId> _ratingRequests;
 	std::vector<not_null<HistoryItem*>> _pendingLive;
+	std::unique_ptr<HistoryView::ElementDelegate> _fullHeightDelegate;
+	std::unique_ptr<HistoryView::ReadMetricsTracker> _readMetrics;
 	Data::MessagePosition _rawOldest;
 	Ui::NewsRow *_selected = nullptr;
 	Ui::NewsRow *_pressed = nullptr;
@@ -220,6 +248,7 @@ private:
 	bool _trailingWheel = false;
 	bool _receivedPage = false;
 	bool _readCheckQueued = false;
+	bool _readMetricsQueued = false;
 	bool _interestsAnswered = false;
 	bool _interestsFailed = false;
 	bool _interestsSaving = false;

@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "mainwidget.h"
 
+#include "api/api_news_feed.h"
 #include "api/api_updates.h"
 #include "api/api_views.h"
 #include "apiwrap.h"
@@ -112,6 +113,19 @@ void ClearBotStartToken(PeerData *peer) {
 	if (peer && peer->isUser() && peer->asUser()->isBot()) {
 		peer->asUser()->botInfo->startToken = QString();
 	}
+}
+
+[[nodiscard]] bool EntersOnItsOwn(
+		PeerId peerId,
+		const Window::SectionShow &params) {
+	using Way = Window::SectionShow::Way;
+	using OriginMessage = Window::SectionShow::OriginMessage;
+	if (params.fromNews || params.way == Way::Backward) {
+		return false;
+	} else if (const auto origin = std::get_if<OriginMessage>(&params.origin)) {
+		return (origin->id.peer != peerId);
+	}
+	return true;
 }
 
 base::options::toggle ForceComposeSearchOneColumn({
@@ -1481,6 +1495,9 @@ void MainWidget::showHistory(
 			return;
 		}
 	}
+	if (peerId && EntersOnItsOwn(peerId, params)) {
+		session().api().newsVisit().channelEntered(peerId);
+	}
 	if ((IsServerMsgId(showAtMsgId) || Data::IsScheduledMsgId(showAtMsgId))
 		&& !params.fromNews
 		&& _mainSection
@@ -1786,6 +1803,9 @@ void MainWidget::showMessage(
 	if (!v::is_null(params.origin)) {
 		if (_mainSection) {
 			if (_mainSection->showMessage(peerId, params, itemId)) {
+				if (EntersOnItsOwn(peerId, params)) {
+					session().api().newsVisit().channelEntered(peerId);
+				}
 				if (params.activation != anim::activation::background) {
 					_controller->window().activate();
 					_controller->window().hideSettingsAndLayer();
