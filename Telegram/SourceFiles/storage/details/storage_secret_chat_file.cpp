@@ -73,9 +73,8 @@ bool ReplaceFileAtomic(const QString &temp, const QString &target) {
 	return result != 0;
 #else // Q_OS_WIN
 	return ::rename(
-		temp.toUtf8().constData(),
-		target.toUtf8().constData())
-		== 0;
+		QFile::encodeName(temp).constData(),
+		QFile::encodeName(target).constData()) == 0;
 #endif // Q_OS_WIN
 }
 
@@ -84,7 +83,7 @@ bool SyncDirectoryToDisk(const QString &path) {
 	// NTFS metadata is journaled; the extra handle is not worth it.
 	return true;
 #else // Q_OS_WIN
-	const auto dir = QFileInfo(path).absolutePath().toUtf8();
+	const auto dir = QFile::encodeName(QFileInfo(path).absolutePath());
 	const auto fd = ::open(dir.constData(), O_RDONLY | O_DIRECTORY);
 	if (fd < 0) {
 		return false;
