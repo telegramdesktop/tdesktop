@@ -41,6 +41,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text_utilities.h"
 #include "ui/item_text_options.h"
 
+#include <QtCore/QDateTime>
 #include <QtCore/QDir>
 
 namespace SecretChats {
@@ -51,6 +52,26 @@ constexpr auto kReceivedQueueDelay = crl::time(1000);
 
 constexpr auto kAssumedPeerLayer = 73;
 constexpr auto kEncryptedBigFileThreshold = int64(10) * 1024 * 1024;
+
+const auto kSendTempPrefix = u"tdesktop_secret_send_"_q;
+const auto kProcessStart = QDateTime::currentDateTime();
+
+void RemoveSendTempFile(const QString &path) {
+	if (!path.isEmpty()) {
+		QFile(path).remove();
+	}
+}
+
+void RemoveStaleSendFiles() {
+	const auto temp = QDir::temp();
+	for (const auto &info : temp.entryInfoList(
+			{ kSendTempPrefix + u"*"_q },
+			QDir::Files | QDir::Hidden)) {
+		if (info.lastModified() < kProcessStart) {
+			QFile(info.filePath()).remove();
+		}
+	}
+}
 
 } // namespace
 
@@ -80,13 +101,18 @@ Instance::Instance(not_null<Main::Session*> session)
 	}, _lifetime);
 }
 
-Instance::~Instance() = default;
+Instance::~Instance() {
+	for (const auto &send : _existingDocumentSends) {
+		RemoveSendTempFile(send->tempPath);
+	}
+}
 
 void Instance::start() {
 	if (_started) {
 		return;
 	}
 	_started = true;
+	RemoveStaleSendFiles();
 	auto &local = _session->local();
 	if (local.secretChatsProtection()
 		== Storage::Account::SecretChatsProtection::Locked) {
@@ -653,7 +679,8 @@ void Instance::sendExistingDocument(
 	_existingDocumentSends.push_back(std::move(send));
 	if (document->size > Storage::kMaxFileInMemory) {
 		raw->tempPath = QDir::temp().filePath(
-			u"tdesktop_secret_send_%1"_q.arg(
+			kSendTempPrefix
+				+ QString::number(
 				base::RandomValue<uint64>()));
 		document->save(document->stickerOrGifOrigin(), raw->tempPath);
 	} else {
@@ -701,9 +728,7 @@ bool Instance::tryFinishExistingDocumentSend(ExistingDocumentSend &send) {
 			send.replyTo);
 		sendFile(send.peer, prepared, document);
 	}
-	if (!send.tempPath.isEmpty()) {
-		QFile(send.tempPath).remove();
-	}
+	RemoveSendTempFile(send.tempPath);
 	return true;
 }
 
