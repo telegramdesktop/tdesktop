@@ -243,7 +243,10 @@ std::optional<Slot> DeserializeSlot(const QByteArray &serialized) {
 	}
 	const auto version = uint8(serialized[0]);
 	const auto flags = uint8(serialized[1]);
-	if (version != kSlotVersion || (flags & ~kKnownSlotFlags)) {
+	const auto reserved = uint8(serialized[3]);
+	if (version != kSlotVersion
+		|| (flags & ~kKnownSlotFlags)
+		|| reserved != 0) {
 		return std::nullopt;
 	}
 	auto result = Slot();
