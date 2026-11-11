@@ -22,7 +22,6 @@ inline constexpr auto kBloomWords = 32;
 inline constexpr auto kBloomBits = kBloomWords * 32;
 inline constexpr auto kBloomHashCount = 4;
 inline constexpr auto kOverflowUnique = 120;
-inline constexpr auto kOverflowFill = kBloomBits / 2;
 inline constexpr auto kMaxUnique = 255;
 inline constexpr auto kSlotHeaderSize = 4;
 inline constexpr auto kSlotSize = kSlotHeaderSize + kBloomWords * 4;

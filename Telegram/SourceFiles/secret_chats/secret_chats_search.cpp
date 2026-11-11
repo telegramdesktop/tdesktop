@@ -13,8 +13,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_store.h"
 
-#include <bit>
-
 namespace SecretChats::Search {
 namespace {
 
@@ -96,14 +94,6 @@ void InsertTrigram(Slot &slot, uint64 key) {
 		}
 	}
 	return true;
-}
-
-[[nodiscard]] bool BloomFilled(const Slot &slot) {
-	auto bits = 0;
-	for (const auto word : slot.bloom) {
-		bits += std::popcount(word);
-	}
-	return bits > kOverflowFill;
 }
 
 void StoreUint32(QByteArray &to, uint32 value) {
@@ -188,9 +178,6 @@ Slot BuildSlotFromFolded(const QString &folded, bool hasMedia) {
 	}
 	if (!seen.empty()) {
 		result.unique = uint8(std::min(int(seen.size()), kMaxUnique));
-	}
-	if (!result.overflow() && BloomFilled(result)) {
-		result.flags |= uint8(SlotFlag::Overflow);
 	}
 	return result;
 }
