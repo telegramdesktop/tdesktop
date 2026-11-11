@@ -977,6 +977,15 @@ bool SecretChatMasterKey::loadOrCreate(
 	} else if (missing && missingMirror) {
 		auto osSecret = std::optional<QByteArray>();
 		if (_osKeystore) {
+			osSecret = _keystore->loadOrCreate(element, false);
+			if (osSecret) {
+				LOG(("SecretChats Error: the master key file "
+					"is gone while "
+					"its OS keystore element remains, "
+					"secret chats are "
+					"locked."));
+				return false;
+			}
 			osSecret = _keystore->loadOrCreate(element, true);
 			if (!osSecret || osSecret->isEmpty()) {
 				LOG(
