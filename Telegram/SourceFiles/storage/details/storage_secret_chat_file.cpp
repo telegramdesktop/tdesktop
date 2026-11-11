@@ -27,7 +27,7 @@ namespace Storage::details {
 
 bool SyncPathToDisk(const QString &path) {
 	auto file = QFile(path);
-	if (!file.open(QIODevice::ReadWrite)) {
+	if (!file.open(QIODevice::ReadWrite | QIODevice::ExistingOnly)) {
 		return false;
 	}
 #ifdef Q_OS_WIN
