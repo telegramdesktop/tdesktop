@@ -23,6 +23,7 @@ namespace {
 constexpr auto kStateVersion = qint32(1);
 constexpr auto kStateKeysVersion = qint32(1);
 constexpr auto kMaxFilterPins = 64;
+constexpr auto kMaxPendingInbound = 32;
 constexpr auto kRecordVersion = qint32(1);
 constexpr auto kHeadVersion = qint32(1);
 constexpr auto kPayloadVersion = qint32(1);
@@ -552,7 +553,9 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 	auto pendingInbound = base::flat_map<int32, PendingInbound>();
 	auto count = qint32();
 	stream >> count;
-	if (stream.status() != QDataStream::Ok || count < 0) {
+	if (stream.status() != QDataStream::Ok
+		|| count < 0
+		|| count > kMaxPendingInbound) {
 		return std::nullopt;
 	}
 	for (auto i = qint32(0); i != count; ++i) {
@@ -584,6 +587,9 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 			.fingerprint = fileFingerprint,
 		};
 		stream >> pending.sealed >> pending.keyFingerprint;
+		if (stream.status() != QDataStream::Ok) {
+			return std::nullopt;
+		}
 		pendingInbound.emplace(pending.seq, std::move(pending));
 	}
 
