@@ -187,6 +187,7 @@ QByteArray SealRecordPayload(
 		sizeof(kRecordEnvelopeVersion));
 	out.append(iv);
 	out.append(sealed);
+	WipeAndClear(padded);
 	auto macData = QByteArray();
 	macData.append(reinterpret_cast<const char*>(&msgId), sizeof(msgId));
 	macData.append(out);
