@@ -214,7 +214,15 @@ private:
 
 	void requestMessagesCount(int localSplitIndex);
 	void requestMessagesCountFromDate(int localSplitIndex, int count);
-	void checkFirstMessageDate(int localSplitIndex, int count);
+	void requestMessagesCountAtDate(
+		int localSplitIndex,
+		int offsetDate,
+		std::optional<int> expectedCount,
+		Fn<void(std::optional<int>)> done);
+	void checkFirstMessageDate(
+		int localSplitIndex,
+		int count,
+		Fn<void(int, bool)> done);
 	void messagesCountLoaded(int localSplitIndex, int count);
 	void requestMessagesSlice();
 	void requestChatMessages(
@@ -224,7 +232,8 @@ private:
 		int addOffset,
 		int limit,
 		MessageDateLimits dateLimits,
-		FnMut<void(MTPmessages_Messages&&)> done);
+		FnMut<void(MTPmessages_Messages&&)> done,
+		Fn<void()> onProbeFailure = {});
 	void startMessagesSlice(Data::MessagesSlice &&slice);
 	void resumeMessagesSlice();
 	void hydrateMessageDone(
