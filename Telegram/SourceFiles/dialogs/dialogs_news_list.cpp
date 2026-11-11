@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/dialogs_news_list.h"
 
+#include "api/api_feed_events.h"
 #include "api/api_news_feed.h"
 #include "api/api_news_interests.h"
 #include "api/api_updates.h"
@@ -818,6 +819,7 @@ void NewsList::hideNotInteresting(not_null<Ui::NewsRow*> row) {
 	}
 	const auto peer = row->history()->peer;
 	const auto msgId = row->openItem()->id;
+	const auto tag = readMetricTag(row->openItem());
 	sendRating(peer, msgId, false);
 	mutate([&] {
 		auto card = base::make_unique_q<NewsHiddenCard>(this, peer);
@@ -827,7 +829,14 @@ void NewsList::hideNotInteresting(not_null<Ui::NewsRow*> row) {
 			undoNotInteresting(row);
 		}, card->lifetime());
 		card->confirmations(
-		) | rpl::on_next([=] {
+		) | rpl::on_next([=](bool hideChannel) {
+			if (hideChannel) {
+				_controller->session().api().feedEvents().add({
+					.peer = peer,
+					.action = Api::FeedAction::HideChannel,
+					.tag = tag,
+				});
+			}
 			base::call_delayed(kCollapseDelay, raw, [=] {
 				startCollapse(row);
 			});
@@ -1535,6 +1544,14 @@ void NewsList::open(not_null<Ui::NewsRow*> row) {
 	const auto item = row->openItem();
 	const auto peerId = item->history()->peer->id;
 	const auto msgId = item->id;
+	if (_type == Api::NewsFeedType::ForYou) {
+		_controller->session().api().feedEvents().add({
+			.peer = item->history()->peer,
+			.msgId = msgId,
+			.action = Api::FeedAction::OpenPost,
+			.tag = readMetricTag(item),
+		});
+	}
 	auto &visit = _controller->session().api().newsVisit();
 	if (const auto recommendation = rowRecommendation(row)) {
 		auto opened = base::flat_map<FullMsgId, int>();

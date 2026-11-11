@@ -15,7 +15,9 @@ namespace {
 
 constexpr auto kSendTimeout = crl::time(5000);
 
-[[nodiscard]] QString SurfaceString(EventSurface surface) {
+} // namespace
+
+QString EventSurfaceString(EventSurface surface) {
 	switch (surface) {
 	case EventSurface::Channel: return u"channel"_q;
 	case EventSurface::Discussion: return u"discussion"_q;
@@ -24,19 +26,17 @@ constexpr auto kSendTimeout = crl::time(5000);
 	case EventSurface::Chat: return u"chat"_q;
 	case EventSurface::Saved: return u"saved"_q;
 	}
-	Unexpected("Surface in SurfaceString.");
+	Unexpected("Surface in EventSurfaceString.");
 }
 
-[[nodiscard]] QString RoleString(RecommendationRole role) {
+QString RecommendationRoleString(RecommendationRole role) {
 	switch (role) {
 	case RecommendationRole::Preview: return u"preview"_q;
 	case RecommendationRole::Opened: return u"opened"_q;
 	case RecommendationRole::Neighbour: return u"neighbour"_q;
 	}
-	Unexpected("Role in RoleString.");
+	Unexpected("Role in RecommendationRoleString.");
 }
-
-} // namespace
 
 ReadMetrics::ReadMetrics(not_null<ApiWrap*> api)
 : _api(&api->instance())
@@ -86,9 +86,9 @@ void ReadMetrics::send() {
 					? recommendation->rank
 					: 0), // recommendation_rank
 				MTP_string(recommendation
-					? RoleString(recommendation->role)
+					? RecommendationRoleString(recommendation->role)
 					: QString()), // recommendation_role
-				MTP_string(SurfaceString(m.tag.surface)), // surface
+				MTP_string(EventSurfaceString(m.tag.surface)), // surface
 				MTP_int(m.eventTime))); // event_time
 		}
 		const auto peer = i->first;

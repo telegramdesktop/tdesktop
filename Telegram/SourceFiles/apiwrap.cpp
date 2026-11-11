@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_communities.h"
 #include "api/api_compose_with_ai.h"
 #include "api/api_confirm_phone.h"
+#include "api/api_feed_events.h"
 #include "api/api_global_privacy.h"
 #include "api/api_hash.h"
 #include "api/api_invite_links.h"
@@ -282,6 +283,7 @@ ApiWrap::ApiWrap(not_null<Main::Session*> session)
 , _chatLinks(std::make_unique<Api::ChatLinks>(this))
 , _views(std::make_unique<Api::ViewsManager>(this))
 , _readMetrics(std::make_unique<Api::ReadMetrics>(this))
+, _feedEvents(std::make_unique<Api::FeedEvents>(this))
 , _newsReadMark(std::make_unique<Api::NewsReadMark>(this))
 , _newsInterests(std::make_unique<Api::NewsInterests>(this))
 , _newsVisit(std::make_unique<Api::NewsVisit>())
@@ -6005,6 +6007,10 @@ Api::ViewsManager &ApiWrap::views() {
 
 Api::ReadMetrics &ApiWrap::readMetrics() {
 	return *_readMetrics;
+}
+
+Api::FeedEvents &ApiWrap::feedEvents() {
+	return *_feedEvents;
 }
 
 Api::NewsReadMark &ApiWrap::newsReadMark() {

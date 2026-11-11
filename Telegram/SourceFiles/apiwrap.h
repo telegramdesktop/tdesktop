@@ -102,6 +102,7 @@ class ComposeWithAi;
 class Transcribes;
 class Premium;
 class ReadMetrics;
+class FeedEvents;
 class NewsReadMark;
 class NewsInterests;
 class NewsVisit;
@@ -482,6 +483,7 @@ public:
 	[[nodiscard]] Api::ChatLinks &chatLinks();
 	[[nodiscard]] Api::ViewsManager &views();
 	[[nodiscard]] Api::ReadMetrics &readMetrics();
+	[[nodiscard]] Api::FeedEvents &feedEvents();
 	[[nodiscard]] Api::NewsReadMark &newsReadMark();
 	[[nodiscard]] Api::NewsInterests &newsInterests();
 	[[nodiscard]] Api::NewsVisit &newsVisit();
@@ -869,6 +871,7 @@ private:
 	const std::unique_ptr<Api::ChatLinks> _chatLinks;
 	const std::unique_ptr<Api::ViewsManager> _views;
 	const std::unique_ptr<Api::ReadMetrics> _readMetrics;
+	const std::unique_ptr<Api::FeedEvents> _feedEvents;
 	const std::unique_ptr<Api::NewsReadMark> _newsReadMark;
 	const std::unique_ptr<Api::NewsInterests> _newsInterests;
 	const std::unique_ptr<Api::NewsVisit> _newsVisit;

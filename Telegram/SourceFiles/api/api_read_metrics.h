@@ -49,6 +49,9 @@ struct ReadMetricTag {
 		const ReadMetricTag&) = default;
 };
 
+[[nodiscard]] QString EventSurfaceString(EventSurface surface);
+[[nodiscard]] QString RecommendationRoleString(RecommendationRole role);
+
 struct FinalizedReadMetric {
 	MsgId msgId = 0;
 	uint64 viewId = 0;

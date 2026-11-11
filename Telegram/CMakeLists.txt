@@ -179,6 +179,8 @@ PRIVATE
     api/api_earn.h
     api/api_editing.cpp
     api/api_editing.h
+    api/api_feed_events.cpp
+    api/api_feed_events.h
     api/api_filter_updates.h
     api/api_forward_reply.cpp
     api/api_forward_reply.h

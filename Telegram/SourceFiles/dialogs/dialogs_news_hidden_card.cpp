@@ -241,7 +241,7 @@ rpl::producer<> NewsHiddenCard::undoRequests() const {
 	return _undoRequests.events();
 }
 
-rpl::producer<> NewsHiddenCard::confirmations() const {
+rpl::producer<bool> NewsHiddenCard::confirmations() const {
 	return _confirmations.events();
 }
 
@@ -301,7 +301,7 @@ void NewsHiddenCard::setState(State state) {
 	_fromChannel->hide();
 	_likeThis->hide();
 	update();
-	_confirmations.fire({});
+	_confirmations.fire(state == State::NoChannel);
 }
 
 void NewsHiddenCard::refresh() {
