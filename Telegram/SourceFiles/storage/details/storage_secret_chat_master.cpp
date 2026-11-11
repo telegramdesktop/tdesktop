@@ -1362,6 +1362,28 @@ bool SecretChatMasterKey::addPasscodeWrapper(
 			return true;
 		}
 	}
+	auto newest = qint32(0);
+	auto found = false;
+	for (const auto mirror : { false, true }) {
+		auto missing = false;
+		const auto parsed = ReadMasterFile(
+			MasterFileName(_basePath, mirror),
+			missing);
+		if (parsed) {
+			if (parsed->generation > newest) {
+				newest = parsed->generation;
+			}
+			found = true;
+		}
+	}
+	if (!found) {
+		return false;
+	}
+	const auto cacheIsCurrent = (newest == _generation);
+	const auto previous = _generation;
+	if (newest > _generation) {
+		_generation = newest;
+	}
 	auto candidate = std::vector<Wrapper>();
 	auto keptOs = false;
 	auto keptCurrent = false;
@@ -1372,7 +1394,8 @@ bool SecretChatMasterKey::addPasscodeWrapper(
 				keptOs = true;
 			}
 		} else if (wrapper.type == kWrapPasscode) {
-			if (!keptCurrent
+			if (cacheIsCurrent
+				&& !keptCurrent
 				&& !_passcodeSecret.isEmpty()
 				&& opensWrapper(wrapper, _passcodeSecret)) {
 				candidate.push_back(wrapper);
@@ -1383,6 +1406,7 @@ bool SecretChatMasterKey::addPasscodeWrapper(
 	candidate.push_back(sealWrapper(kWrapPasscode, passcodeSecret));
 	if (candidate.size() > kMaxWrappers
 		|| !writeWrappers(candidate)) {
+		_generation = previous;
 		return false;
 	}
 	_wrappers = std::move(candidate);

@@ -3898,9 +3898,8 @@ bool Account::secretChatsRequiresPasscode() const {
 }
 
 void Account::retrySecretChatMaster() {
-	if (!_secretChatMaster) {
-		_secretChatMasterTried = false;
-	}
+	_secretChatMaster.reset();
+	_secretChatMasterTried = false;
 }
 
 void Account::writeSecretChatOutbox(
