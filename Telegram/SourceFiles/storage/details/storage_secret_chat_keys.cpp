@@ -145,7 +145,14 @@ FileReadResult SecretChatKeysFile::read() const {
 			).arg(qint64(_chatId)));
 		return FileReadResult{ .status = FileReadStatus::Unreadable };
 	}
-	const auto data = file.readAll();
+	const auto size = file.size();
+	if (size > kMaxKeyFileSize) {
+		file.close();
+		LOG(("SecretChats Error: key file of chat %1 is too big."
+			).arg(qint64(_chatId)));
+		return FileReadResult{ .status = FileReadStatus::Damaged };
+	}
+	const auto data = file.read(size);
 	const auto error = file.error();
 	file.close();
 
@@ -154,11 +161,6 @@ FileReadResult SecretChatKeysFile::read() const {
 			"read."
 			).arg(qint64(_chatId)));
 		return FileReadResult{ .status = FileReadStatus::Unreadable };
-	}
-	if (data.size() > kMaxKeyFileSize) {
-		LOG(("SecretChats Error: key file of chat %1 is too big."
-			).arg(qint64(_chatId)));
-		return FileReadResult{ .status = FileReadStatus::Damaged };
 	}
 	if (data.size() < kHeaderSize + kIvSize + kMacSize
 		|| memcmp(data.constData(), kMagic, 4) != 0) {
