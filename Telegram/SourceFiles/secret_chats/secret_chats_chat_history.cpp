@@ -156,11 +156,13 @@ void Chat::writeHead(const HistoryRecord &record) {
 
 void Chat::writeRecord(HistoryRecord &record, bool updatePayload) {
 	if (updatePayload) {
+		auto plain = SerializePayload(record);
 		const auto location = _owner->writeHistoryPayload(
 			_state.id(),
 			record.msgId,
-			SerializePayload(record),
+			plain,
 			true);
+		WipeAndClear(plain);
 		if (!location) {
 			LOG(
 				("SecretChats Error: could not write the "

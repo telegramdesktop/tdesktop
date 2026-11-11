@@ -1987,11 +1987,13 @@ void Chat::logAppend(HistoryRecord &record) {
 	record.payloadLoaded = true;
 	record.payloadSealed = true;
 	RefreshMediaFlags(record);
+	auto plain = SerializePayload(record);
 	const auto location = _owner->writeHistoryPayload(
 		_state.id(),
 		record.msgId,
-		SerializePayload(record),
+		plain,
 		false);
+	WipeAndClear(plain);
 	if (!location) {
 		LOG(("SecretChats Error: could not append the payload of "
 			"record %1."
