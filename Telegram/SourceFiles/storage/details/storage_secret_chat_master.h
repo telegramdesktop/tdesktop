@@ -48,6 +48,10 @@ public:
 		const QString &basePath,
 		std::unique_ptr<SecretChatKeystore> keystore,
 		bool osKeystore);
+	~SecretChatMasterKey();
+
+	SecretChatMasterKey(SecretChatMasterKey &&other) = default;
+	SecretChatMasterKey &operator=(SecretChatMasterKey &&other) noexcept;
 
 	[[nodiscard]] bool loadOrCreate(
 		const QByteArray &passcodeSecret = QByteArray(),
@@ -102,6 +106,7 @@ private:
 	[[nodiscard]] QByteArray elementId() const;
 	[[nodiscard]] bool writeWrappers(
 		const std::vector<Wrapper> &wrappers);
+	void wipeSecrets();
 
 	QString _basePath;
 	std::unique_ptr<SecretChatKeystore> _keystore;

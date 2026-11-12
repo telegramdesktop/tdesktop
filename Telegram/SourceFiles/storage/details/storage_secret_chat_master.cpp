@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/assertion.h"
 #include "base/openssl_help.h"
 #include "logs.h"
+#include "secret_chats/secret_chats_encryption.h"
 #include "storage/details/storage_secret_chat_file.h"
 #include "storage/details/storage_secret_chat_master_file.h"
 #include "storage/storage_encryption.h"
@@ -809,6 +810,33 @@ SecretChatMasterKey::SecretChatMasterKey(
 				"secret "
 			"chats need a local passcode."));
 	}
+}
+
+SecretChatMasterKey::~SecretChatMasterKey() {
+	wipeSecrets();
+}
+
+SecretChatMasterKey &SecretChatMasterKey::operator=(
+		SecretChatMasterKey &&other) noexcept {
+	if (this != &other) {
+		wipeSecrets();
+		_basePath = std::move(other._basePath);
+		_keystore = std::move(other._keystore);
+		_osKeystore = other._osKeystore;
+		_mode = other._mode;
+		_generation = other._generation;
+		_key = std::move(other._key);
+		_osSecret = std::move(other._osSecret);
+		_passcodeSecret = std::move(other._passcodeSecret);
+		_wrappers = std::move(other._wrappers);
+	}
+	return *this;
+}
+
+void SecretChatMasterKey::wipeSecrets() {
+	SecretChats::WipeAndClear(_key);
+	SecretChats::WipeAndClear(_osSecret);
+	SecretChats::WipeAndClear(_passcodeSecret);
 }
 
 QByteArray SecretChatMasterKey::elementId() const {
