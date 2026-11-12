@@ -1726,7 +1726,12 @@ bool SecretChatLog::compactJournal() {
 		QFile::remove(temp);
 		return false;
 	}
-	(void)SyncDirectoryToDisk(_path);
+	if (!SyncDirectoryToDisk(_path)) {
+		LOG(("SecretChats Error: could not sync the journal "
+			"directory "
+			"of '%1'.").arg(_path));
+		return false;
+	}
 	SecretChats::WipeAndClear(_journalTag);
 	_journalTag = QByteArray(kMacSize, char(0));
 	_journalCount = 1;
@@ -1765,7 +1770,11 @@ bool SecretChatLog::storeAnchor() {
 		QFile::remove(temp);
 		return false;
 	}
-	(void)SyncDirectoryToDisk(_path);
+	if (!SyncDirectoryToDisk(_path)) {
+		LOG(("SecretChats Error: could not sync the anchor directory "
+			"of '%1'.").arg(_path));
+		return false;
+	}
 	_hadFloor = true;
 	_floor = { .seq = _chain.seq, .mac = _chain.prev };
 	return true;
@@ -1968,7 +1977,12 @@ bool SecretChatLog::rewriteCatalog(
 		QFile::remove(temp);
 		return false;
 	}
-	(void)SyncDirectoryToDisk(_path);
+	if (!SyncDirectoryToDisk(_path)) {
+		LOG(("SecretChats Error: could not sync the catalog "
+			"directory "
+			"of '%1'.").arg(_path));
+		return false;
+	}
 	SecretChats::WipeAndClear(_catalogTag);
 	_catalogTag = tag;
 	_catalogCount = int64(entries.size());
