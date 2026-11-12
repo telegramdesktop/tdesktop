@@ -48,13 +48,13 @@ details::FileReadResult Account::readSecretChatState(
 
 	const auto i = _secretChatsMap.find(id);
 	if (i == _secretChatsMap.cend() || !i->second.state) {
-		return { .status = Status::Missing };
+		return details::FileReadResult(Status::Missing);
 	}
 	const auto base = _basePath + ToFilePart(i->second.state);
 	if (!QFile::exists(base + 's')
 		&& !QFile::exists(base + '0')
 		&& !QFile::exists(base + '1')) {
-		return { .status = Status::Missing };
+		return details::FileReadResult(Status::Missing);
 	}
 	auto state = FileReadDescriptor();
 	if (!ReadEncryptedFile(
@@ -69,20 +69,21 @@ details::FileReadResult Account::readSecretChatState(
 			if (file.open(QIODevice::ReadOnly)) {
 				(void)file.read(1);
 				if (file.error() == QFileDevice::NoError) {
-					return { .status = Status::Damaged };
+					return details::FileReadResult(
+						Status::Damaged);
 				}
 			}
 		}
-		return { .status = Status::Unreadable };
+		return details::FileReadResult(Status::Unreadable);
 	}
 	auto result = QByteArray();
 	state.stream >> result;
 	if (state.stream.status() != QDataStream::Ok) {
 		LOG(("App Error: could not parse secret chat state %1."
 			).arg(rawIdFromSecretChatId(id)));
-		return { .status = Status::Damaged };
+		return details::FileReadResult(Status::Damaged);
 	}
-	return { .status = Status::Ok, .data = std::move(result) };
+	return details::FileReadResult(Status::Ok, std::move(result));
 }
 
 bool Account::readSecretChats() {

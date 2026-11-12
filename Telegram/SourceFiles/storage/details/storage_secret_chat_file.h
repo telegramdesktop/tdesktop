@@ -20,6 +20,18 @@ enum class FileReadStatus {
 };
 
 struct FileReadResult {
+	FileReadResult() = default;
+	explicit FileReadResult(
+		FileReadStatus status,
+		QByteArray data = QByteArray());
+
+	FileReadResult(FileReadResult &&other) noexcept;
+	FileReadResult &operator=(FileReadResult &&other) noexcept;
+	FileReadResult(const FileReadResult &other) = delete;
+	FileReadResult &operator=(const FileReadResult &other) = delete;
+
+	~FileReadResult();
+
 	FileReadStatus status = FileReadStatus::Missing;
 	QByteArray data;
 };

@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "storage/details/storage_secret_chat_file.h"
 
+#include "secret_chats/secret_chats_encryption.h"
+
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QFileDevice>
@@ -24,6 +26,32 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #endif // Q_OS_WIN
 
 namespace Storage::details {
+
+FileReadResult::FileReadResult(
+	FileReadStatus status,
+	QByteArray data)
+: status(status)
+, data(std::move(data)) {
+}
+
+FileReadResult::FileReadResult(FileReadResult &&other) noexcept
+: status(other.status)
+, data(std::move(other.data)) {
+}
+
+FileReadResult &FileReadResult::operator=(
+		FileReadResult &&other) noexcept {
+	if (this != &other) {
+		SecretChats::WipeAndClear(data);
+		status = other.status;
+		data = std::move(other.data);
+	}
+	return *this;
+}
+
+FileReadResult::~FileReadResult() {
+	SecretChats::WipeAndClear(data);
+}
 
 #ifndef Q_OS_WIN
 namespace {
