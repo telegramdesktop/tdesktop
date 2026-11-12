@@ -62,16 +62,16 @@ struct StarSlot {
 
 constexpr auto kStarSlots = std::array{
 	StarSlot{
-		.x = -0.66,
-		.y = -0.30,
+		.x = -0.68,
+		.y = -0.31,
 		.size = kSmallStar,
 		.start = 0,
 		.life = 900,
 		.still = true,
 	},
 	StarSlot{
-		.x = -0.30,
-		.y = 0.67,
+		.x = -0.32,
+		.y = 0.72,
 		.size = kLargeStar,
 		.start = 350,
 		.life = 800,

@@ -62,6 +62,8 @@ void SendButton::setState(State state) {
 			&& _stateChangeAnimation.animating();
 		_contentFromPaid = !_starsToSendText.isEmpty()
 			|| (composite && (_contentFromPaid || _contentToPaid));
+		_contentFromSend = (_state.type == Type::Send)
+			&& (!composite || _contentFromSend);
 		_contentFrom = grabContent();
 	}
 
@@ -142,6 +144,7 @@ void SendButton::setState(State state) {
 		_stateChangeAnimation.stop();
 		updateSize();
 		_contentToPaid = !_starsToSendText.isEmpty();
+		_contentToSend = (_state.type == Type::Send);
 		_contentTo = grabContent();
 		_stateChangeAnimation.start(
 			[=] { updateSize(); update(); },
@@ -207,9 +210,11 @@ void SendButton::paintEvent(QPaintEvent *e) {
 	if (changed < 1.) {
 		auto hq = PainterHighQualityEnabler(p);
 		const auto ratio = style::DevicePixelRatio();
-		const auto paid = 1. - aiStyleProgress();
+		const auto bothSend = _contentFromSend && _contentToSend;
+		const auto shown = 1. - aiStyleProgress();
 
-		p.setOpacity((1. - changed) * (_contentFromPaid ? paid : 1.));
+		p.setOpacity((1. - changed)
+			* ((bothSend || _contentFromPaid) ? shown : 1.));
 		const auto fromSize = _contentFrom.size() / (kWideScale * ratio);
 		const auto fromShift = QPoint(
 			(width() - fromSize.width()) / 2,
@@ -227,7 +232,7 @@ void SendButton::paintEvent(QPaintEvent *e) {
 				{ hiddenWidth, hiddenHeight, hiddenWidth, hiddenHeight }),
 			_contentFrom);
 
-		p.setOpacity(changed * (_contentToPaid ? paid : 1.));
+		p.setOpacity(changed * ((bothSend || _contentToPaid) ? shown : 1.));
 		const auto toSize = _contentTo.size() / (kWideScale * ratio);
 		const auto toShift = QPoint(
 			(width() - toSize.width()) / 2,
@@ -245,7 +250,7 @@ void SendButton::paintEvent(QPaintEvent *e) {
 				{ shownWidth, shownHeight, shownWidth, shownHeight }),
 			_contentTo);
 		p.setOpacity(1.);
-		paintAiStyle(p, over);
+		paintAiStyle(p, over, changed);
 		return;
 	}
 	switch (_state.type) {
@@ -265,7 +270,7 @@ void SendButton::paintEvent(QPaintEvent *e) {
 	case Type::Slowmode: paintSlowmode(p); break;
 	case Type::EditPrice: break;
 	}
-	paintAiStyle(p, over);
+	paintAiStyle(p, over, changed);
 }
 
 void SendButton::paintRecord(QPainter &p, bool over) {
@@ -428,9 +433,21 @@ void SendButton::paintStarsToSend(QPainter &p, bool over) {
 	p.setOpacity(1.);
 }
 
-void SendButton::paintAiStyle(QPainter &p, bool over) {
+void SendButton::paintAiStyle(QPainter &p, bool over, float64 changed) {
 	if (!_aiStyle || _grabbingContent) {
 		return;
+	}
+	const auto icon = sendIconRect();
+	const auto shown = aiStylePlane(changed) * _aiStyle->progressOpacity();
+	if (shown > 0.) {
+		const auto &sendIcon = over ? _st.inner.iconOver : _st.inner.icon;
+		p.setOpacity(shown);
+		if (isDisabled()) {
+			sendIcon.paintInCenter(p, icon, st::historyRecordVoiceFg->c);
+		} else {
+			sendIcon.paintInCenter(p, icon);
+		}
+		p.setOpacity(1.);
 	}
 	auto layout = SendAiStyleEffect::Layout{
 		.color = _st.sendIconFg->c,
@@ -446,33 +463,25 @@ void SendButton::paintAiStyle(QPainter &p, bool over) {
 		layout.placement = SendAiStyleEffect::Placement::Schedule;
 	} else if (_state.type != Type::Send) {
 		return;
-	} else if (_starsToSendText.isEmpty()) {
-		layout.icon = QRectF(style::rtlrect(
-			QRect(_st.sendIconPosition, _st.inner.icon.size()),
-			width()));
 	} else {
-		const auto &icon = over ? _st.inner.iconOver : _st.inner.icon;
-		const auto position = _st.sendIconPosition + QPoint(
-			(width() - _st.inner.width) / 2,
-			(height() - _st.inner.height) / 2);
-		const auto shown = _aiStyle->progressOpacity();
-		if (shown > 0.) {
-			p.setOpacity(shown);
-			if (isDisabled()) {
-				icon.paint(p, position, width(), st::historyRecordVoiceFg->c);
-			} else {
-				icon.paint(p, position, width());
-			}
-			p.setOpacity(1.);
+		layout.icon = QRectF(icon);
+		if (!_starsToSendText.isEmpty()) {
+			layout.bounds = QRectF(rect());
+			layout.pill = QRectF(starsGeometry().rounded);
+			layout.placement = SendAiStyleEffect::Placement::Paid;
 		}
-		layout.icon = QRectF(style::rtlrect(
-			QRect(position, icon.size()),
-			width()));
-		layout.bounds = QRectF(rect());
-		layout.pill = QRectF(starsGeometry().rounded);
-		layout.placement = SendAiStyleEffect::Placement::Paid;
 	}
 	_aiStyle->paint(p, layout);
+}
+
+float64 SendButton::aiStylePlane(float64 changed) const {
+	if (changed >= 1.) {
+		return _starsToSendText.isEmpty() ? 0. : 1.;
+	} else if (_contentFromSend && _contentToSend) {
+		return 1.;
+	}
+	const auto from = _contentFromPaid && _contentFromSend;
+	return (from ? (1. - changed) : 0.) + (_contentToPaid ? changed : 0.);
 }
 
 void SendButton::paintSchedule(QPainter &p, bool over) {
@@ -579,6 +588,15 @@ QRect SendButton::scheduleEllipseRect() const {
 		QSize(
 			st::historyScheduleIcon.width(),
 			st::historyScheduleIcon.height()));
+}
+
+QRect SendButton::sendIconRect() const {
+	const auto shift = QPoint(
+		(width() - _st.inner.width) / 2,
+		(height() - _st.inner.height) / 2);
+	return style::rtlrect(
+		QRect(_st.sendIconPosition, _st.inner.icon.size()),
+		_st.inner.width).translated(shift);
 }
 
 void SendButton::updateSize() {
