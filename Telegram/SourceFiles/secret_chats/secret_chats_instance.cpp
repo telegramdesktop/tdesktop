@@ -502,7 +502,7 @@ void Instance::sendFile(
 			plain.append(part);
 		}
 	} else {
-		plain = file->content;
+		plain = std::move(file->content);
 		if (plain.isEmpty() && !file->filepath.isEmpty()) {
 			auto disk = QFile(file->filepath);
 			if (disk.open(QIODevice::ReadOnly)) {
@@ -722,7 +722,7 @@ bool Instance::tryFinishExistingDocumentSend(ExistingDocumentSend &send) {
 	} else {
 		const auto prepared = PrepareExistingDocument(
 			document,
-			plain,
+			std::move(plain),
 			std::move(send.caption));
 		prepared->to.replyTo.messageId = FullMsgId(
 			send.peer->id,

@@ -72,7 +72,7 @@ struct MaterializedMedia {
 
 [[nodiscard]] std::shared_ptr<FilePrepareResult> PrepareExistingDocument(
 	not_null<DocumentData*> document,
-	const QByteArray &content,
+	QByteArray content,
 	TextWithTags caption);
 
 bool RegisterFileSecret(
