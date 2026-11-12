@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include <QtCore/QByteArray>
+#include <QtCore/QFile>
 #include <QtCore/QString>
 
 namespace Storage::details {
@@ -39,7 +40,7 @@ struct FileReadResult {
 
 [[nodiscard]] bool SyncPathToDisk(const QString &path);
 
-[[nodiscard]] bool SyncOpenFileToDisk(class QFile &file);
+[[nodiscard]] bool SyncOpenFileToDisk(QFile &file);
 
 [[nodiscard]] bool EqualBytes(
 	const QByteArray &a,
