@@ -2323,6 +2323,8 @@ PRIVATE
     secret_chats/secret_chats_instance.h
     secret_chats/secret_chats_media.cpp
     secret_chats/secret_chats_media.h
+    secret_chats/secret_chats_media_tl.cpp
+    secret_chats/secret_chats_media_tl.h
     secret_chats/secret_chats_search.cpp
     secret_chats/secret_chats_search.h
     secret_chats/secret_chats_store.cpp

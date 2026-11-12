@@ -9,7 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/openssl_help.h"
 #include "secret_chats/secret_chats_encryption.h"
-#include "secret_chats/secret_chats_media.h"
+#include "secret_chats/secret_chats_media_tl.h"
 #include "storage/details/storage_secret_chat_file.h"
 #include "storage/storage_encryption.h"
 

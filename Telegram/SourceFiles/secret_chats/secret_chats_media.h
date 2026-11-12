@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "data/data_peer_id.h"
 #include "secret_chats/secret_chats_encryption.h"
+#include "secret_chats/secret_chats_media_tl.h"
 #include "secret_scheme.h"
 
 class PhotoData;
@@ -53,10 +54,6 @@ struct MaterializedMedia {
 
 [[nodiscard]] QByteArray MediaThumbBytes(
 	const SecretApi::MTPDecryptedMessageMedia &media);
-
-[[nodiscard]] std::optional<SecretApi::MTPDecryptedMessageMedia> ParseMedia(
-	const QByteArray &serialized);
-[[nodiscard]] bool MediaNeedsFile(const QByteArray &serialized);
 
 [[nodiscard]] auto BuildOutgoingMedia(
 	const FilePrepareResult &prepared,
