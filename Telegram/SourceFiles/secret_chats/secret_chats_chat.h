@@ -471,7 +471,7 @@ private:
 	void logUpdatePayload(HistoryRecord &record);
 	void logRemove(int64 msgId);
 	[[nodiscard]] bool logClear();
-	void outboxLogAppend(const OutboxOp &op);
+	[[nodiscard]] bool outboxLogAppend(const OutboxOp &op);
 	void outboxLogUpdate(const OutboxOp &op);
 	void outboxLogRemove(uint64 randomId);
 	void outboxLogClear();

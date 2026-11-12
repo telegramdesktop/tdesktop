@@ -3914,16 +3914,20 @@ void Account::retrySecretChatMaster() {
 	_secretChatMasterTried = false;
 }
 
-void Account::writeSecretChatOutbox(
+bool Account::writeSecretChatOutbox(
 		SecretChatId id,
 		const details::SecretChatLogOp &op) {
 	const auto i = _secretChatsMap.find(id);
 	if (i == _secretChatsMap.cend()) {
-		return;
+		return false;
 	}
-	if (const auto log = secretChatOutboxLog(id, i->second)) {
-		log->write({ op });
+	const auto log = secretChatOutboxLog(id, i->second);
+	if (!log) {
+		return false;
 	}
+	auto ok = false;
+	(void)log->write({ op }, &ok);
+	return ok;
 }
 
 std::vector<QByteArray> Account::readSecretChatOutbox(SecretChatId id) {

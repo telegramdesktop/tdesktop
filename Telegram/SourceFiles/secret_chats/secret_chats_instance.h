@@ -209,7 +209,7 @@ public:
 		int count,
 		std::vector<SearchSlot> *result);
 	[[nodiscard]] QString searchLogPath(SecretChatId id);
-	void logOutbox(
+	[[nodiscard]] bool logOutbox(
 		SecretChatId id,
 		const Storage::details::SecretChatLogOp &op);
 	[[nodiscard]] std::vector<QByteArray> loadOutbox(SecretChatId id);

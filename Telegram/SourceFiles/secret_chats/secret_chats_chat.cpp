@@ -956,7 +956,12 @@ bool Chat::clearMaterializedHistory() {
 bool Chat::enqueueAndSend(OutboxOp &&op) {
 	++_state.keyOutCount;
 	_state.outbox.push_back(std::move(op));
-	outboxLogAppend(_state.outbox.back());
+	if (!outboxLogAppend(_state.outbox.back())) {
+		LOG(("SecretChats Error: not sending in chat %1: the outbox "
+			"log did "
+			"not reach the disk.").arg(_state.rawId));
+		return false;
+	}
 	if (!persist()) {
 		LOG(("SecretChats Error: not sending in chat %1: the state "
 			"did not "
@@ -2052,14 +2057,14 @@ void Chat::restoreOutbox() {
 		}
 	} else if (!_state.outbox.empty()) {
 		for (const auto &op : _state.outbox) {
-			outboxLogAppend(op);
+			(void)outboxLogAppend(op);
 		}
 		persist();
 	}
 }
 
-void Chat::outboxLogAppend(const OutboxOp &op) {
-	_owner->logOutbox(
+bool Chat::outboxLogAppend(const OutboxOp &op) {
+	return _owner->logOutbox(
 		_state.id(),
 		{
 			.type = Storage::details::SecretChatLogOp::Type::
@@ -2070,7 +2075,7 @@ void Chat::outboxLogAppend(const OutboxOp &op) {
 }
 
 void Chat::outboxLogUpdate(const OutboxOp &op) {
-	_owner->logOutbox(
+	(void)_owner->logOutbox(
 		_state.id(),
 		{
 			.type = Storage::details::SecretChatLogOp::Type::
@@ -2081,7 +2086,7 @@ void Chat::outboxLogUpdate(const OutboxOp &op) {
 }
 
 void Chat::outboxLogRemove(uint64 randomId) {
-	_owner->logOutbox(
+	(void)_owner->logOutbox(
 		_state.id(),
 		{
 			.type = Storage::details::SecretChatLogOp::Type::
@@ -2091,7 +2096,7 @@ void Chat::outboxLogRemove(uint64 randomId) {
 }
 
 void Chat::outboxLogClear() {
-	_owner->logOutbox(
+	(void)_owner->logOutbox(
 		_state.id(),
 		{
 			.type = Storage::details::SecretChatLogOp::Type::

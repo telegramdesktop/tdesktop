@@ -384,7 +384,7 @@ public:
 	void clearSecretChatSearch(SecretChatId id);
 	[[nodiscard]] QString secretChatSearchPath(SecretChatId id) const;
 
-	void writeSecretChatOutbox(
+	[[nodiscard]] bool writeSecretChatOutbox(
 		SecretChatId id,
 		const details::SecretChatLogOp &op);
 	[[nodiscard]] std::vector<QByteArray> readSecretChatOutbox(

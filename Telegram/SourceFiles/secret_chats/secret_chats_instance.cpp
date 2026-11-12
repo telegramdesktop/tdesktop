@@ -1119,10 +1119,10 @@ QString Instance::searchLogPath(SecretChatId id) {
 	return _session->local().secretChatSearchPath(id);
 }
 
-void Instance::logOutbox(
+bool Instance::logOutbox(
 		SecretChatId id,
 		const Storage::details::SecretChatLogOp &op) {
-	_session->local().writeSecretChatOutbox(id, op);
+	return _session->local().writeSecretChatOutbox(id, op);
 }
 
 std::vector<QByteArray> Instance::loadOutbox(SecretChatId id) {
