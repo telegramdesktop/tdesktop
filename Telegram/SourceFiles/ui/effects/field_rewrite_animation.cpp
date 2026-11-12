@@ -237,7 +237,6 @@ FieldRewriteAnimation::FieldRewriteAnimation(not_null<InputField*> field)
 		return;
 	}
 	_ratio = style::DevicePixelRatio();
-	_width = edit->width();
 	_old = GrabFieldWithoutCaret(edit);
 	for (const auto &line : CollectVisibleLines(field)) {
 		_oldRows.push_back({ .top = line.top, .bottom = line.bottom });
@@ -251,11 +250,12 @@ bool FieldRewriteAnimation::start(QColor accent, bool glow) {
 	if (_old.isNull()
 		|| DecorationsDisabled()
 		|| !edit->isVisible()
-		|| (edit->width() != _width)
+		|| edit->size().isEmpty()
 		|| (style::DevicePixelRatio() != _ratio)) {
 		clear();
 		return false;
 	}
+	_width = edit->width();
 	const auto &st = _field->st();
 	const auto margin = int(std::round(
 		_field->document()->documentMargin()));
@@ -285,8 +285,10 @@ bool FieldRewriteAnimation::start(QColor accent, bool glow) {
 	_field->scrollTop().changes() | rpl::on_next([=] {
 		rebuild();
 	}, _lifetime);
-	_field->sizeValue() | rpl::skip(1) | rpl::on_next([=] {
-		if (_field->rawTextEdit()->width() != _width) {
+	const auto fieldWidth = _field->width();
+	_field->sizeValue() | rpl::skip(1) | rpl::on_next([=](QSize size) {
+		// The inner editor is resized only after this notification.
+		if (size.width() != fieldWidth) {
 			finish();
 		} else {
 			rebuild();
@@ -474,9 +476,10 @@ void FieldRewriteAnimation::paintStrip(
 	if (from >= till) {
 		return;
 	}
-	const auto intact = std::min(front + _band, width);
-	if (intact < width) {
-		const auto target = QRect(intact, from, width - intact, till - from);
+	const auto edge = std::min(width, _old.width());
+	const auto intact = std::min(front + _band, edge);
+	if (intact < edge) {
+		const auto target = QRect(intact, from, edge - intact, till - from);
 		p.drawImage(
 			Logical(target, _ratio),
 			_old,
