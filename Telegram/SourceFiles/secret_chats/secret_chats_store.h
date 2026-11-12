@@ -7,7 +7,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "data/notify/data_peer_notify_settings.h"
+#include "base/basic_types.h"
+#include "base/flat_map.h"
+
+#include <QtCore/QByteArray>
+#include <QtCore/QString>
+#include <optional>
+#include <vector>
 
 namespace SecretChats {
 
@@ -64,6 +70,17 @@ struct OutboxOp {
 	OutboxFile file;
 };
 
+struct StoredNotifySound {
+	QString title;
+	QString data;
+	uint64 id = 0;
+	bool none = false;
+
+	friend bool operator==(
+		const StoredNotifySound &,
+		const StoredNotifySound &) = default;
+};
+
 struct PendingInbound {
 	QByteArray object;
 	QByteArray sealed;
@@ -78,7 +95,7 @@ struct PendingInbound {
 struct ChatState {
 	int32 rawId = 0;
 	uint64 accessHash = 0;
-	UserId userId = 0;
+	uint64 userId = 0;
 	uint64 userAccessHash = 0;
 	QString userFirstName;
 	QString userLastName;
@@ -89,7 +106,7 @@ struct ChatState {
 	TimeId date = 0;
 	int32 folderId = 0;
 	bool pinned = false;
-	std::vector<FilterId> filterPins;
+	std::vector<int32> filterPins;
 	int32 myLayer = 0;
 	int32 hisLayer = 0;
 	int32 ttl = 0;
@@ -107,7 +124,7 @@ struct ChatState {
 
 	bool notifyKnown = false;
 	std::optional<TimeId> notifyMuteUntil;
-	std::optional<Data::NotifySound> notifySound;
+	std::optional<StoredNotifySound> notifySound;
 
 	int32 resendRequestedTill = -1;
 
@@ -136,10 +153,6 @@ struct ChatState {
 	int32 dhVersion = 0;
 	QByteArray exponent;
 	QByteArray gaOrB;
-
-	[[nodiscard]] SecretChatId id() const {
-		return secretChatIdFromRawId(rawId);
-	}
 };
 
 struct HistoryRecord {

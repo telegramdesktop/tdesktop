@@ -436,7 +436,7 @@ QByteArray SerializeState(const ChatState &state) {
 			<< qint32(kStateVersion)
 			<< qint32(state.rawId)
 			<< quint64(state.accessHash)
-			<< quint64(state.userId.bare)
+			<< quint64(state.userId)
 			<< quint64(state.userAccessHash)
 			<< qint32(state.state)
 			<< flags
@@ -629,7 +629,7 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 	stream >> keysGeneration;
 	auto inboxReadTillId = qint64();
 	stream >> inboxReadTillId;
-	auto filterPins = std::vector<FilterId>();
+	auto filterPins = std::vector<int32>();
 	auto filterCount = qint32();
 	stream >> filterCount;
 	if (filterCount < 0 || filterCount > kMaxFilterPins) {
@@ -652,7 +652,7 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 	auto result = ChatState();
 	result.rawId = rawId;
 	result.accessHash = accessHash;
-	result.userId = UserId(BareId(userId));
+	result.userId = userId;
 	result.userAccessHash = userAccessHash;
 	result.userFirstName = userFirstName;
 	result.userLastName = userLastName;
@@ -664,7 +664,7 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 		result.notifyMuteUntil = TimeId(notifyMuteUntil);
 	}
 	if (notifyFlags & qint32(NotifyFlag::HasSound)) {
-		result.notifySound = Data::NotifySound{
+		result.notifySound = StoredNotifySound{
 			.title = notifySoundTitle,
 			.data = notifySoundData,
 			.id = notifySoundId,

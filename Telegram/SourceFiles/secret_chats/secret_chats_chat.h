@@ -53,7 +53,7 @@ public:
 	~Chat();
 
 	[[nodiscard]] SecretChatId id() const {
-		return _state.id();
+		return secretChatIdFromRawId(_state.rawId);
 	}
 	[[nodiscard]] int32 rawId() const {
 		return _state.rawId;

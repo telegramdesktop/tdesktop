@@ -239,7 +239,7 @@ void Chat::applySentFile(
 				&session(),
 				envelope.id,
 				*media,
-				_state.id());
+				id());
 		}
 	}
 	persist();
@@ -355,7 +355,7 @@ HistoryItem *Chat::createMaterializedMediaItem(const HistoryRecord &record) {
 			record.file,
 			*media,
 			record.date,
-			_state.id())
+			id())
 		: std::nullopt;
 	if (!materialized) {
 		LOG(

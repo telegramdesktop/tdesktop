@@ -102,6 +102,32 @@ constexpr auto kResendServedPerWindow = 4096;
 	return value == QLatin1String(point);
 }
 
+[[nodiscard]] std::optional<StoredNotifySound> StoredSound(
+		const std::optional<Data::NotifySound> &sound) {
+	if (!sound) {
+		return std::nullopt;
+	}
+	return StoredNotifySound{
+		.title = sound->title,
+		.data = sound->data,
+		.id = sound->id,
+		.none = sound->none,
+	};
+}
+
+[[nodiscard]] std::optional<Data::NotifySound> AppSound(
+		const std::optional<StoredNotifySound> &sound) {
+	if (!sound) {
+		return std::nullopt;
+	}
+	return Data::NotifySound{
+		.title = sound->title,
+		.data = sound->data,
+		.id = sound->id,
+		.none = sound->none,
+	};
+}
+
 } // namespace
 
 namespace ChatHelpers {
@@ -152,7 +178,7 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 	_searchLoadTimer.setCallback([=] { processSearchLoadChunk(); });
 	_searchBackfillTimer.setCallback([=] { backfillSearchSlotsChunk(); });
 	const auto data = &session().data();
-	const auto user = data->user(_state.userId);
+	const auto user = data->user(UserId(_state.userId));
 	if (!user->isMinimalLoaded()) {
 		if (_state.userAccessHash && !user->accessHash()) {
 			user->setAccessHash(_state.userAccessHash);
@@ -168,11 +194,11 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 			LOG(("SecretChats Info: user %1 of chat %2 is not "
 				"loaded yet."
 				).arg(
-					_state.userId.bare
+					_state.userId
 				).arg(_state.rawId));
 		}
 	}
-	_peer = data->secretChat(_state.id());
+	_peer = data->secretChat(id());
 	_peer->setUser(user);
 	syncPeer();
 	restoreNotifySettings();
@@ -266,12 +292,12 @@ void Chat::captureNotifySettings() {
 	const auto sound = notify.sound();
 	if (_state.notifyKnown
 		&& _state.notifyMuteUntil == muteUntil
-		&& _state.notifySound == sound) {
+		&& _state.notifySound == StoredSound(sound)) {
 		return;
 	}
 	_state.notifyKnown = true;
 	_state.notifyMuteUntil = muteUntil;
-	_state.notifySound = sound;
+	_state.notifySound = StoredSound(sound);
 	persist();
 }
 
@@ -359,7 +385,7 @@ void Chat::restoreNotifySettings() {
 		MTP_int(_state.notifyMuteUntil.value_or(0)),
 		MTPNotificationSound(),
 		MTPNotificationSound(),
-		Data::SerializeSound(_state.notifySound),
+		Data::SerializeSound(AppSound(_state.notifySound)),
 		MTPBool(),
 		MTPBool(),
 		MTPNotificationSound(),
@@ -936,7 +962,7 @@ bool Chat::clearMaterializedHistory() {
 		WipeRecord(record);
 	}
 	_history.clear();
-	_owner->wipeChatMedia(_state.id());
+	_owner->wipeChatMedia(id());
 	_windowLo = _windowHi = -1;
 	if (const auto history = session().data().historyLoaded(_peer)) {
 		history->clear(History::ClearType::ClearHistory);
@@ -1988,7 +2014,7 @@ void Chat::logAppend(HistoryRecord &record) {
 	RefreshMediaFlags(record);
 	auto plain = SerializePayload(record);
 	const auto location = _owner->writeHistoryPayload(
-		_state.id(),
+		id(),
 		record.msgId,
 		plain,
 		false);
@@ -2025,13 +2051,13 @@ void Chat::logRemove(int64 msgId) {
 }
 
 bool Chat::logClear() {
-	const auto result = _owner->clearHistory(_state.id());
+	const auto result = _owner->clearHistory(id());
 	clearSearchSlotsLocal();
 	return result;
 }
 
 void Chat::restoreOutbox() {
-	auto payloads = _owner->loadOutbox(_state.id());
+	auto payloads = _owner->loadOutbox(id());
 	if (!payloads.empty()) {
 		_state.outbox.clear();
 		_state.outbox.reserve(payloads.size());
@@ -2050,7 +2076,7 @@ void Chat::restoreOutbox() {
 
 bool Chat::outboxLogAppend(const OutboxOp &op) {
 	return _owner->logOutbox(
-		_state.id(),
+		id(),
 		{
 			.type = Storage::details::SecretChatLogOp::Type::
 				Append,
@@ -2061,7 +2087,7 @@ bool Chat::outboxLogAppend(const OutboxOp &op) {
 
 void Chat::outboxLogUpdate(const OutboxOp &op) {
 	(void)_owner->logOutbox(
-		_state.id(),
+		id(),
 		{
 			.type = Storage::details::SecretChatLogOp::Type::
 				Update,
@@ -2072,7 +2098,7 @@ void Chat::outboxLogUpdate(const OutboxOp &op) {
 
 void Chat::outboxLogRemove(uint64 randomId) {
 	(void)_owner->logOutbox(
-		_state.id(),
+		id(),
 		{
 			.type = Storage::details::SecretChatLogOp::Type::
 				Remove,
@@ -2082,7 +2108,7 @@ void Chat::outboxLogRemove(uint64 randomId) {
 
 void Chat::outboxLogClear() {
 	(void)_owner->logOutbox(
-		_state.id(),
+		id(),
 		{
 			.type = Storage::details::SecretChatLogOp::Type::
 				Clear,
@@ -2261,7 +2287,7 @@ bool Chat::peerReportsOpen(const HistoryRecord &record) const {
 
 void Chat::scrubRecordMedia(const HistoryRecord &record) {
 	auto &data = session().data();
-	const auto cache = data.secretChatCache(_state.id());
+	const auto cache = data.secretChatCache(id());
 	const auto item = data.message(_peer->id, MsgId(record.msgId));
 	const auto view = item ? item->media() : nullptr;
 	const auto liveDocument = view ? view->document() : nullptr;

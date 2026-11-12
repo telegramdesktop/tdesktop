@@ -70,7 +70,7 @@ void Chat::ensurePayloadsAt(const std::vector<int> &indexes) {
 		return;
 	}
 	const auto payloads = _owner->loadHistoryPayloads(
-		_state.id(),
+		id(),
 		requests);
 	applyPayloads(wanted, payloads);
 }
@@ -149,7 +149,7 @@ void Chat::unloadPayloadOutside(int from, int till) {
 
 void Chat::writeHead(const HistoryRecord &record) {
 	_owner->writeHead(
-		_state.id(),
+		id(),
 		record.msgId,
 		SerializeHead(record));
 }
@@ -158,7 +158,7 @@ void Chat::writeRecord(HistoryRecord &record, bool updatePayload) {
 	if (updatePayload) {
 		auto plain = SerializePayload(record);
 		const auto location = _owner->writeHistoryPayload(
-			_state.id(),
+			id(),
 			record.msgId,
 			plain,
 			true);
@@ -183,11 +183,11 @@ void Chat::writeRecord(HistoryRecord &record, bool updatePayload) {
 }
 
 void Chat::removeRecordStorage(int64 msgId) {
-	_owner->removeHistoryRecord(_state.id(), msgId);
+	_owner->removeHistoryRecord(id(), msgId);
 }
 
 void Chat::compactPayloadLog() {
-	auto entries = _owner->compactHistory(_state.id());
+	auto entries = _owner->compactHistory(id());
 	if (entries.empty()) {
 		return;
 	}
@@ -241,7 +241,7 @@ void Chat::compactPayloadLog() {
 	for (const auto &record : _history) {
 		heads.push_back(SerializeHead(record));
 	}
-	_owner->replaceHeads(_state.id(), heads);
+	_owner->replaceHeads(id(), heads);
 }
 
 void Chat::normalizeUnread() {
@@ -272,7 +272,7 @@ void Chat::updateUnreadFlags() {
 }
 
 void Chat::loadHistoryRecords() {
-	const auto heads = _owner->loadHeads(_state.id());
+	const auto heads = _owner->loadHeads(id());
 	auto needMigration = heads.empty();
 	if (!heads.empty()) {
 		_history.reserve(heads.size());
@@ -293,7 +293,7 @@ void Chat::loadHistoryRecords() {
 		}
 	}
 	if (needMigration) {
-		const auto entries = _owner->loadHistoryEntries(_state.id());
+		const auto entries = _owner->loadHistoryEntries(id());
 		_history.reserve(entries.size());
 		for (const auto &entry : entries) {
 			auto record = HistoryRecord();
@@ -325,7 +325,7 @@ void Chat::loadHistoryRecords() {
 			for (const auto &record : _history) {
 				written.push_back(SerializeHead(record));
 			}
-			_owner->replaceHeads(_state.id(), written);
+			_owner->replaceHeads(id(), written);
 			unloadPayloads();
 		}
 	}
@@ -348,13 +348,13 @@ void Chat::loadHistoryRecords() {
 		probeAt(int(_history.size()) / 2);
 		probeAt(int(_history.size()) - 1);
 		const auto payloads = _owner->loadHistoryPayloads(
-			_state.id(),
+			id(),
 			probes);
 		auto readable = false;
 		for (const auto &payload : payloads) {
 			readable = readable || !payload.isEmpty();
 		}
-		if (!readable && _owner->historyUnavailable(_state.id())) {
+		if (!readable && _owner->historyUnavailable(id())) {
 			LOG(("SecretChats Error: payload log of chat %1 is "
 				"unavailable, "
 				"keeping %2 heads quarantined.").arg(
@@ -367,7 +367,7 @@ void Chat::loadHistoryRecords() {
 				"clearing %2 heads.").arg(
 					_state.rawId
 				).arg(_history.size()));
-			if (!_owner->clearHistory(_state.id())) {
+			if (!_owner->clearHistory(id())) {
 				LOG(("SecretChats Error: could not clear the "
 					"heads of "
 					"chat %1.").arg(_state.rawId));

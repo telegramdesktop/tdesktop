@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_changes.h"
 #include "data/data_user.h"
 #include "main/main_session.h"
+#include "secret_chats/secret_chats_store.h"
 
 SecretChatData::SecretChatData(not_null<Data::Session*> owner, PeerId id)
 : PeerData(owner, id) {
@@ -71,4 +72,8 @@ void SecretChatData::setKeyHash(const QByteArray &keyHash) {
 
 void SecretChatData::setLayer(int layer) {
 	_layer = layer;
+}
+
+SecretChatId SecretChatIdOf(const SecretChats::ChatState &state) {
+	return secretChatIdFromRawId(state.rawId);
 }

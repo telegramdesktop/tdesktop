@@ -9,6 +9,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "data/data_peer.h"
 
+namespace SecretChats {
+struct ChatState;
+} // namespace SecretChats
+
 enum class SecretChatDataFlag {
 	Out = (1 << 0),
 	Pending = (1 << 1),
@@ -81,3 +85,6 @@ private:
 	int _layer = 0;
 
 };
+
+[[nodiscard]] SecretChatId SecretChatIdOf(
+	const SecretChats::ChatState &state);

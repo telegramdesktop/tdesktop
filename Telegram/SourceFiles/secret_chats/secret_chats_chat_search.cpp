@@ -53,7 +53,7 @@ void Chat::startSearchLoad() {
 	_searchPendingIndex = 0;
 	_searchLoadStats = SearchLoadStats();
 	auto stats = Instance::SearchLoadStats();
-	_searchPending = _owner->readSearchEntries(_state.id(), &stats);
+	_searchPending = _owner->readSearchEntries(id(), &stats);
 	_searchLoadStats.keys = stats.keys;
 	_searchLoadStats.replay = stats.replay;
 	_searchLoadStats.entries = stats.entries;
@@ -85,7 +85,7 @@ void Chat::processSearchLoadChunk() {
 	auto opened = std::vector<Instance::SearchSlot>();
 	const auto openStarted = crl::now();
 	const auto consumed = _owner->openSearchSlots(
-		_state.id(),
+		id(),
 		_searchPending,
 		_searchPendingIndex,
 		kOpenChunk,
@@ -141,7 +141,7 @@ void Chat::finishSearchLoad() {
 	_searchPending.clear();
 	_searchPending.shrink_to_fit();
 	scheduleSearchBackfill();
-	if (_owner->packSearchLog(_state.id())) {
+	if (_owner->packSearchLog(id())) {
 		LOG(
 			("SecretChats Info: repacked the search sidecar of "
 				"chat %1."
@@ -218,7 +218,7 @@ void Chat::backfillSearchSlotsChunk() {
 	}
 	if (!pending.empty()) {
 		const auto written = _owner->writeSearchSlots(
-			_state.id(),
+			id(),
 			pending);
 		for (auto i = 0; i != int(pending.size()); ++i) {
 			if (written[i]) {
@@ -257,7 +257,7 @@ void Chat::writeSearchSlot(const HistoryRecord &record) {
 	}
 	const auto slot = Search::BuildSlot(record.text, record.hasMedia);
 	if (!_owner->writeSearchSlot(
-			_state.id(),
+			id(),
 			record.msgId,
 			Search::SerializeSlot(slot))) {
 		dropSearchSlot(record.msgId);

@@ -341,7 +341,7 @@ void Instance::startChat(
 		do {
 			state.rawId = base::RandomValue<int32>();
 		} while (!state.rawId || chatByRawId(state.rawId));
-		state.userId = peerToUser(user->id);
+		state.userId = peerToUser(user->id).bare;
 		state.userAccessHash = user->accessHash();
 		state.state = State::Requesting;
 		state.out = true;
@@ -947,7 +947,7 @@ bool Instance::saveState(ChatState &state) {
 		WipeAndClear(snapshot);
 	});
 	const auto generation = local.writeSecretChatKeys(
-		state.id(),
+		SecretChatIdOf(state),
 		keysBlob,
 		snapshot);
 	if (!generation) {
@@ -959,7 +959,7 @@ bool Instance::saveState(ChatState &state) {
 	}
 	state.keysGeneration = *generation;
 	stateBlob = SerializeState(state);
-	if (!local.writeSecretChatState(state.id(), stateBlob)) {
+	if (!local.writeSecretChatState(SecretChatIdOf(state), stateBlob)) {
 		LOG(
 			("SecretChats Error: not persisting chat %1: the "
 				"state did not "
@@ -1187,7 +1187,7 @@ void Instance::wipeChatMedia(SecretChatId id) {
 }
 
 not_null<Chat*> Instance::emplaceChat(ChatState &&state) {
-	const auto id = state.id();
+	const auto id = SecretChatIdOf(state);
 	const auto i = _chats.emplace(
 		id,
 		std::make_unique<Chat>(this, std::move(state))).first;
@@ -1329,7 +1329,7 @@ void Instance::acceptRequested(const MTPDencryptedChatRequested &data) {
 		auto state = ChatState();
 		state.rawId = rawId;
 		state.accessHash = accessHash;
-		state.userId = adminId;
+		state.userId = adminId.bare;
 		state.state = State::Accepting;
 		state.out = false;
 		state.date = date;
