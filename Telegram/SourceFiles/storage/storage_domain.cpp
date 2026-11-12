@@ -1014,11 +1014,8 @@ SetPasscodeResult Domain::changePasscode(
 	} else if (derived) {
 		return installPasscode(*derived, !_keyData->passcodeWraps.empty());
 	}
-	if (!secretChatsAddOsKeystoreWrapper()
-		|| secretChatsRequirePasscode()) {
-		LOG(("SecretChats Error: refusing to remove the passcode "
-			"because "
-			"the secret chats would be locked."));
+	auto added = std::vector<not_null<Account*>>();
+	if (!secretChatsAddOsKeystoreWrappers(added)) {
 		return SetPasscodeResult::Failed;
 	}
 	auto updated = *_keyData;
@@ -1028,6 +1025,7 @@ SetPasscodeResult Domain::changePasscode(
 
 	Assert(!updated.openKeyEncrypted.isEmpty());
 	if (!writeKeyDataChecked(updated)) {
+		secretChatsDropOsKeystoreWrappers(added);
 		return SetPasscodeResult::Failed;
 	}
 	*_keyData = std::move(updated);
@@ -1143,14 +1141,7 @@ SetPasscodeResult Domain::setAppLockEnabled(
 		|| (!enabled && hasWrap && !accepts(verification))) {
 		return SetPasscodeResult::NeedsVerification;
 	}
-	if (!enabled
-		&& (!secretChatsAddOsKeystoreWrapper()
-			|| secretChatsRequirePasscode())) {
-		LOG(("SecretChats Error: refusing to turn the app lock off "
-			"while "
-			"secret chats need the passcode."));
-		return SetPasscodeResult::Failed;
-	}
+	auto added = std::vector<not_null<Account*>>();
 	auto updated = *_keyData;
 	if (enabled) {
 		if (!_secretChatsPasscodeSecret.isEmpty()
@@ -1166,9 +1157,13 @@ SetPasscodeResult Domain::setAppLockEnabled(
 		}
 		dropOpenWrap(updated);
 	} else {
+		if (!secretChatsAddOsKeystoreWrappers(added)) {
+			return SetPasscodeResult::Failed;
+		}
 		installOpenWrap(updated);
 	}
 	if (!writeKeyDataChecked(updated)) {
+		secretChatsDropOsKeystoreWrappers(added);
 		return SetPasscodeResult::Failed;
 	}
 	*_keyData = std::move(updated);

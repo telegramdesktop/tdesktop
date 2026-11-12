@@ -39,23 +39,50 @@ bool Domain::secretChatsRefreshWrappers(const QByteArray &secret) {
 	return true;
 }
 
-bool Domain::secretChatsAddOsKeystoreWrapper() {
+bool Domain::secretChatsAddOsKeystoreWrappers(
+		std::vector<not_null<Account*>> &added) {
 	for (const auto &entry : _owner->accounts()) {
-		if (!entry.account->local().secretChatsAddOsKeystoreWrapper(
-				_secretChatsPasscodeSecret)) {
+		auto &local = entry.account->local();
+		auto addedWrapper = false;
+		if (!local.secretChatsAddOsKeystoreWrapper(
+				_secretChatsPasscodeSecret,
+				addedWrapper)) {
+			local.secretChatsDropOsKeystoreWrapper(
+				_secretChatsPasscodeSecret);
+			secretChatsDropOsKeystoreWrappers(added);
+			LOG(("SecretChats Error: refusing to make the secret "
+				"chats "
+				"openable without the passcode, because a "
+				"master key could "
+				"not take the OS keystore wrapper."));
+			return false;
+		} else if (addedWrapper) {
+			added.push_back(&local);
+		}
+		if (local.secretChatsRequiresPasscode()) {
+			secretChatsDropOsKeystoreWrappers(added);
+			LOG(("SecretChats Error: refusing to make the secret "
+				"chats "
+				"openable without the passcode, because a "
+				"master key still "
+				"requires it."));
 			return false;
 		}
 	}
 	return true;
 }
 
-bool Domain::secretChatsRequirePasscode() const {
-	for (const auto &entry : _owner->accounts()) {
-		if (entry.account->local().secretChatsRequiresPasscode()) {
-			return true;
+void Domain::secretChatsDropOsKeystoreWrappers(
+		const std::vector<not_null<Account*>> &added) {
+	for (const auto &account : added) {
+		if (!account->secretChatsDropOsKeystoreWrapper(
+				_secretChatsPasscodeSecret)) {
+			LOG(("SecretChats Error: could not restore a secret "
+				"chat "
+				"master key after the passcode change "
+				"failed."));
 		}
 	}
-	return false;
 }
 
 void RetrySecretChatMasters(not_null<Main::Domain*> owner) {

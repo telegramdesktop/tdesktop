@@ -1485,6 +1485,24 @@ bool SecretChatMasterKey::addOsKeystoreWrapper() {
 	return true;
 }
 
+bool SecretChatMasterKey::dropOsKeystoreWrapper() {
+	if (_mode == SecretChatMasterMode::Locked || _key.isEmpty()) {
+		return false;
+	}
+	auto candidate = std::vector<Wrapper>();
+	for (const auto &wrapper : _wrappers) {
+		if (wrapper.type != kWrapOsKeystore) {
+			candidate.push_back(wrapper);
+		}
+	}
+	if (candidate.empty() || !writeWrappers(candidate)) {
+		return false;
+	}
+	SecretChats::WipeAndClear(_osSecret);
+	_mode = SecretChatMasterMode::Passcode;
+	return true;
+}
+
 std::vector<qint32> SecretChatMasterKey::WrapperTypes(
 		const QString &basePath) {
 	auto missing = false;

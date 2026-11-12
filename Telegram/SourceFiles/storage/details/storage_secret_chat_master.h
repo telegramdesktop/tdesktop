@@ -64,6 +64,7 @@ public:
 		const QByteArray &passcodeSecret);
 
 	[[nodiscard]] bool addOsKeystoreWrapper();
+	[[nodiscard]] bool dropOsKeystoreWrapper();
 
 	[[nodiscard]] static std::vector<qint32> WrapperTypes(
 		const QString &basePath);

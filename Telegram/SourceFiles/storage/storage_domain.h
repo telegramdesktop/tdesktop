@@ -20,6 +20,8 @@ class Domain;
 
 namespace Storage {
 
+class Account;
+
 struct PasscodeWrap;
 struct KeyData;
 struct WalletEngineValue;
@@ -221,8 +223,10 @@ private:
 		const QByteArray &newSecret);
 	[[nodiscard]] bool secretChatsRefreshWrappers(
 		const QByteArray &secret);
-	[[nodiscard]] bool secretChatsAddOsKeystoreWrapper();
-	[[nodiscard]] bool secretChatsRequirePasscode() const;
+	[[nodiscard]] bool secretChatsAddOsKeystoreWrappers(
+		std::vector<not_null<Account*>> &added);
+	void secretChatsDropOsKeystoreWrappers(
+		const std::vector<not_null<Account*>> &added);
 	void retrySecretChatMasters();
 
 	const not_null<Main::Domain*> _owner;

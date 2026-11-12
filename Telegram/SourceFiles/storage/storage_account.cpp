@@ -3879,7 +3879,8 @@ bool Account::secretChatsRefreshWrappers(
 }
 
 bool Account::secretChatsAddOsKeystoreWrapper(
-		const QByteArray &currentSecret) {
+		const QByteArray &currentSecret,
+		bool &added) {
 	if (!QFile::exists(_basePath + u"scmk"_q)) {
 		return true;
 	} else if (!details::SecretChatMasterKey::FileHasPasscodeWrapper(
@@ -3896,8 +3897,34 @@ bool Account::secretChatsAddOsKeystoreWrapper(
 			"OS keystore wrapper."));
 		return false;
 	}
+	const auto already = (master.mode()
+		== details::SecretChatMasterMode::OsKeystore);
 	if (!master.addOsKeystoreWrapper()) {
 		LOG(("SecretChats Error: could not add the OS keystore "
+			"wrapper."));
+		return false;
+	}
+	added = !already;
+	retrySecretChatMaster();
+	return true;
+}
+
+bool Account::secretChatsDropOsKeystoreWrapper(
+		const QByteArray &currentSecret) {
+	if (!QFile::exists(_basePath + u"scmk"_q)) {
+		return true;
+	}
+	auto master = details::SecretChatMasterKey(
+		_basePath,
+		CreateAccountKeystore(_basePath),
+		true);
+	if (!master.loadOrCreate(currentSecret, false)) {
+		LOG(("SecretChats Error: could not open the master key to "
+			"drop the "
+			"OS keystore wrapper."));
+		return false;
+	} else if (!master.dropOsKeystoreWrapper()) {
+		LOG(("SecretChats Error: could not drop the OS keystore "
 			"wrapper."));
 		return false;
 	}

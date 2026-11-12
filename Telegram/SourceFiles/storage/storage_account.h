@@ -283,6 +283,9 @@ public:
 	[[nodiscard]] bool secretChatsRefreshWrappers(
 		const QByteArray &passcodeSecret);
 	[[nodiscard]] bool secretChatsAddOsKeystoreWrapper(
+		const QByteArray &currentSecret,
+		bool &added);
+	[[nodiscard]] bool secretChatsDropOsKeystoreWrapper(
 		const QByteArray &currentSecret);
 	[[nodiscard]] bool secretChatsRequiresPasscode() const;
 	void retrySecretChatMaster();
