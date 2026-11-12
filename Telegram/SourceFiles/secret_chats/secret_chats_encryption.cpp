@@ -9,8 +9,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/openssl_help.h"
 #include "base/random.h"
-#include "core/utils.h"
-#include "mtproto/mtproto_auth_key.h"
+
+#include <openssl/aes.h>
+#include <openssl/md5.h>
 
 namespace SecretChats {
 namespace {
@@ -21,6 +22,54 @@ void SecureWipe(bytes::span data) {
 	if (!data.empty()) {
 		OPENSSL_cleanse(data.data(), data.size());
 	}
+}
+
+void IgeEncrypt(
+		const void *src,
+		void *dst,
+		uint32 len,
+		const void *key,
+		const void *iv) {
+	uchar aesKey[32];
+	uchar aesIv[32];
+	memcpy(aesKey, key, 32);
+	memcpy(aesIv, iv, 32);
+	AES_KEY aes;
+	AES_set_encrypt_key(aesKey, 256, &aes);
+	AES_ige_encrypt(
+		static_cast<const uchar*>(src),
+		static_cast<uchar*>(dst),
+		len,
+		&aes,
+		aesIv,
+		AES_ENCRYPT);
+	OPENSSL_cleanse(aesKey, sizeof(aesKey));
+	OPENSSL_cleanse(aesIv, sizeof(aesIv));
+	OPENSSL_cleanse(&aes, sizeof(aes));
+}
+
+void IgeDecrypt(
+		const void *src,
+		void *dst,
+		uint32 len,
+		const void *key,
+		const void *iv) {
+	uchar aesKey[32];
+	uchar aesIv[32];
+	memcpy(aesKey, key, 32);
+	memcpy(aesIv, iv, 32);
+	AES_KEY aes;
+	AES_set_decrypt_key(aesKey, 256, &aes);
+	AES_ige_encrypt(
+		static_cast<const uchar*>(src),
+		static_cast<uchar*>(dst),
+		len,
+		&aes,
+		aesIv,
+		AES_DECRYPT);
+	OPENSSL_cleanse(aesKey, sizeof(aesKey));
+	OPENSSL_cleanse(aesIv, sizeof(aesIv));
+	OPENSSL_cleanse(&aes, sizeof(aes));
 }
 
 struct AesParams {
@@ -170,7 +219,7 @@ QByteArray Encrypt(
 	memcpy(result.data() + 8, msgKey.data(), kMsgKeySize);
 	{
 		const auto params = PrepareV2(key, msgKey, x);
-		MTP::aesIgeEncryptRaw(
+		IgeEncrypt(
 			plain.constData(),
 			result.data() + kEnvelopeSize,
 			plain.size(),
@@ -198,7 +247,7 @@ base::expected<QByteArray, DecryptError> DecryptV2(
 	auto plain = QByteArray(ciphertext.size(), Qt::Uninitialized);
 	{
 		const auto params = PrepareV2(key, msgKey, x);
-		MTP::aesIgeDecryptRaw(
+		IgeDecrypt(
 			ciphertext.data(),
 			plain.data(),
 			ciphertext.size(),
@@ -248,14 +297,17 @@ int32 FileFingerprint(const FileSecret &secret) {
 	Expects(secret.key.size() == kFileKeySize);
 	Expects(secret.iv.size() == kFileIvSize);
 
-	auto md5 = HashMd5();
-	md5.feed(secret.key.constData(), secret.key.size());
-	md5.feed(secret.iv.constData(), secret.iv.size());
-	const auto digest = reinterpret_cast<const uchar*>(md5.result());
+	uchar material[kFileKeySize + kFileIvSize];
+	memcpy(material, secret.key.constData(), kFileKeySize);
+	memcpy(material + kFileKeySize, secret.iv.constData(), kFileIvSize);
+	uchar digest[MD5_DIGEST_LENGTH];
+	MD5(material, sizeof(material), digest);
+	OPENSSL_cleanse(material, sizeof(material));
 	auto result = int32();
 	for (auto i = 0; i != 4; ++i) {
 		result |= int32(digest[i] ^ digest[i + 4]) << (i * 8);
 	}
+	OPENSSL_cleanse(digest, sizeof(digest));
 	return result;
 }
 
@@ -279,7 +331,7 @@ QByteArray FileEncryptor::feed(bytes::const_span chunk) {
 		return QByteArray();
 	}
 	auto result = QByteArray(chunk.size(), Qt::Uninitialized);
-	MTP::aesIgeEncryptRaw(
+	IgeEncrypt(
 		chunk.data(),
 		result.data(),
 		chunk.size(),
@@ -324,7 +376,7 @@ std::optional<QByteArray> DecryptFile(
 		return std::nullopt;
 	}
 	auto result = QByteArray(data.size(), Qt::Uninitialized);
-	MTP::aesIgeDecryptRaw(
+	IgeDecrypt(
 		data.data(),
 		result.data(),
 		data.size(),
@@ -349,7 +401,7 @@ base::expected<QByteArray, DecryptError> DecryptV1(
 	auto plain = QByteArray(ciphertext.size(), Qt::Uninitialized);
 	{
 		const auto params = PrepareV1(key, msgKey);
-		MTP::aesIgeDecryptRaw(
+		IgeDecrypt(
 			ciphertext.data(),
 			plain.data(),
 			ciphertext.size(),
