@@ -4,13 +4,7 @@
 # For license and copyright information please follow this link:
 # https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
-add_library(td_secret_core OBJECT)
-init_non_host_target(td_secret_core)
-add_library(tdesktop::td_secret_core ALIAS td_secret_core)
-
-target_precompile_headers(td_secret_core PRIVATE ${src_loc}/secret_chats/secret_core_pch.h)
-nice_target_sources(td_secret_core ${src_loc}
-PRIVATE
+set(td_secret_core_sources
     secret_chats/secret_chats_encryption.cpp
     secret_chats/secret_chats_encryption.h
     secret_chats/secret_chats_media_tl.cpp
@@ -32,6 +26,16 @@ PRIVATE
     storage/details/storage_secret_chat_log_batch.h
     storage/details/storage_secret_chat_master_file.cpp
     storage/details/storage_secret_chat_master_file.h
+)
+
+add_library(td_secret_core OBJECT)
+init_non_host_target(td_secret_core)
+add_library(tdesktop::td_secret_core ALIAS td_secret_core)
+
+target_precompile_headers(td_secret_core PRIVATE ${src_loc}/secret_chats/secret_core_pch.h)
+nice_target_sources(td_secret_core ${src_loc}
+PRIVATE
+    ${td_secret_core_sources}
 )
 
 target_include_directories(td_secret_core
