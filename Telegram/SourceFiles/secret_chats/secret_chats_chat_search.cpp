@@ -17,6 +17,28 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <bit>
 
 namespace SecretChats {
+namespace {
+
+[[nodiscard]] bool Searchable(const HistoryRecord &record, TimeId now) {
+	return !record.ttlChange
+		&& !record.screenshot
+		&& (!record.destroyAt || record.destroyAt > now);
+}
+
+[[nodiscard]] const HistoryRecord *FindRecord(
+		const std::vector<HistoryRecord> &records,
+		int64 msgId) {
+	const auto i = ranges::lower_bound(
+		records,
+		msgId,
+		ranges::less(),
+		&HistoryRecord::msgId);
+	return (i != end(records) && i->msgId == msgId)
+		? &*i
+		: nullptr;
+}
+
+} // namespace
 
 void Chat::ensureSearchSlots() {
 	if (_searchSlotsLoaded) {
@@ -309,10 +331,11 @@ void Chat::buildSearchCache(
 	cache.matches.clear();
 	const auto useFilter = int(folded.size())
 		>= Search::kShortQueryLimit;
+	const auto now = base::unixtime::now();
 	auto candidates = std::vector<int>();
 	for (auto i = 0; i != int(_history.size()); ++i) {
 		const auto &record = _history[i];
-		if (record.ttlChange || record.screenshot) {
+		if (!Searchable(record, now)) {
 			continue;
 		}
 		++stats.slots;
@@ -397,16 +420,22 @@ Chat::SearchResult Chat::searchLocal(
 	if (!_searchCache.valid || _searchCache.folded != folded) {
 		buildSearchCache(trimmed, folded);
 	}
-	result.total = int(_searchCache.matches.size());
+	const auto now = base::unixtime::now();
+	auto total = 0;
 	for (const auto msgId : _searchCache.matches) {
+		const auto record = FindRecord(_history, msgId);
+		if (!record || !Searchable(*record, now)) {
+			continue;
+		}
+		++total;
 		if (below && (MsgId(msgId) >= below)) {
 			continue;
 		}
-		result.ids.push_back(msgId);
-		if (int(result.ids.size()) == limit) {
-			break;
+		if (int(result.ids.size()) < limit) {
+			result.ids.push_back(msgId);
 		}
 	}
+	result.total = total;
 	_lastSearchStats.elapsed = crl::now() - started;
 	return result;
 }
