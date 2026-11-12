@@ -37,8 +37,8 @@ struct AesParams {
 		bytes::const_span key,
 		bytes::const_span msgKey,
 		int x) {
-	const auto a = openssl::Sha256(msgKey, key.subspan(x, 36));
-	const auto b = openssl::Sha256(key.subspan(40 + x, 36), msgKey);
+	auto a = openssl::Sha256(msgKey, key.subspan(x, 36));
+	auto b = openssl::Sha256(key.subspan(40 + x, 36), msgKey);
 	const auto as = bytes::make_span(a);
 	const auto bs = bytes::make_span(b);
 	auto result = AesParams();
@@ -50,19 +50,21 @@ struct AesParams {
 	bytes::copy(iv.subspan(0, 8), bs.subspan(0, 8));
 	bytes::copy(iv.subspan(8, 16), as.subspan(8, 16));
 	bytes::copy(iv.subspan(24, 8), bs.subspan(24, 8));
+	SecureWipe(as);
+	SecureWipe(bs);
 	return result;
 }
 
 [[nodiscard]] AesParams PrepareV1(
 		bytes::const_span key,
 		bytes::const_span msgKey) {
-	const auto a = openssl::Sha1(msgKey, key.subspan(0, 32));
-	const auto b = openssl::Sha1(
+	auto a = openssl::Sha1(msgKey, key.subspan(0, 32));
+	auto b = openssl::Sha1(
 		key.subspan(32, 16),
 		msgKey,
 		key.subspan(48, 16));
-	const auto c = openssl::Sha1(key.subspan(64, 32), msgKey);
-	const auto d = openssl::Sha1(msgKey, key.subspan(96, 32));
+	auto c = openssl::Sha1(key.subspan(64, 32), msgKey);
+	auto d = openssl::Sha1(msgKey, key.subspan(96, 32));
 	const auto as = bytes::make_span(a);
 	const auto bs = bytes::make_span(b);
 	const auto cs = bytes::make_span(c);
@@ -77,6 +79,10 @@ struct AesParams {
 	bytes::copy(iv.subspan(12, 8), bs.subspan(0, 8));
 	bytes::copy(iv.subspan(20, 4), cs.subspan(16, 4));
 	bytes::copy(iv.subspan(24, 8), ds.subspan(0, 8));
+	SecureWipe(as);
+	SecureWipe(bs);
+	SecureWipe(cs);
+	SecureWipe(ds);
 	return result;
 }
 
