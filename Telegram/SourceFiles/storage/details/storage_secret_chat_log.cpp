@@ -51,6 +51,7 @@ constexpr auto kCatalogBodySize = int64(8)
 	+ int64(8)
 	+ int64(8);
 constexpr auto kCatalogEntrySize = kCatalogBodySize + kMacSize;
+constexpr auto kCatalogMaxEntries = int64(1) << 16;
 
 struct FrameHeader {
 	qint32 op = 0;
@@ -1735,6 +1736,10 @@ std::vector<SecretChatLog::CatalogEntry> SecretChatLog::readCatalog() {
 		return result;
 	}
 	const auto size = file.size();
+	if ((size % kCatalogEntrySize) != 0
+		|| (size > kCatalogMaxEntries * kCatalogEntrySize)) {
+		return result;
+	}
 	auto data = QByteArray();
 	data.resize(size);
 	if (size > 0
