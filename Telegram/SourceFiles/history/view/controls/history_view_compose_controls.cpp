@@ -5667,6 +5667,12 @@ void ComposeControls::showAiComposeBox() {
 			setupSendMenu(button, sendCallback);
 		});
 	}
+	const auto chatStylePeer = (_history
+		&& _regularWindow
+		&& (_mode == Mode::Normal)
+		&& draftKey(DraftType::Normal).isLocal())
+		? _history->peer.get()
+		: nullptr;
 	Controls::ShowComposeAiBox(_show, {
 		.session = _session,
 		.text = text,
@@ -5680,6 +5686,7 @@ void ComposeControls::showAiComposeBox() {
 		}),
 		.send = std::move(send),
 		.setupMenu = std::move(setupMenu),
+		.chatStylePeer = chatStylePeer,
 	});
 }
 

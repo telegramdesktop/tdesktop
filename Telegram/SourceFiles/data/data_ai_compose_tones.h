@@ -40,6 +40,32 @@ struct AiComposeTone {
 	std::optional<AiComposeToneExample> firstExample;
 };
 
+struct AiComposeStyleTone {
+	QString defaultType;
+	QString slug;
+	uint64 id = 0;
+	uint64 accessHash = 0;
+
+	friend inline bool operator==(
+		const AiComposeStyleTone &,
+		const AiComposeStyleTone &) = default;
+};
+
+struct AiComposeStyle {
+	std::optional<AiComposeStyleTone> tone;
+	QString toLang;
+	bool emojify = false;
+	bool proofread = false;
+
+	[[nodiscard]] bool empty() const {
+		return !tone && toLang.isEmpty() && !emojify && !proofread;
+	}
+
+	friend inline bool operator==(
+		const AiComposeStyle &,
+		const AiComposeStyle &) = default;
+};
+
 class AiComposeTones final {
 public:
 	explicit AiComposeTones(not_null<Main::Session*> session);
@@ -73,6 +99,10 @@ public:
 		Fn<void()> done = nullptr);
 	void resolve(
 		const QString &slug,
+		Fn<void(AiComposeTone)> done,
+		Fn<void(const MTP::Error &)> fail = nullptr);
+	void resolve(
+		const MTPInputAiComposeTone &tone,
 		Fn<void(AiComposeTone)> done,
 		Fn<void(const MTP::Error &)> fail = nullptr);
 	void getToneExample(

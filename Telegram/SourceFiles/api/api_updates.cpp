@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_updates.h"
 
+#include "api/api_ai_compose_styles.h"
 #include "api/api_authorizations.h"
 #include "api/api_chat_participants.h"
 #include "api/api_global_privacy.h"
@@ -3003,6 +3004,11 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 		const auto monoforumPeerId = data.vsaved_peer_id()
 			? peerFromMTP(*data.vsaved_peer_id())
 			: PeerId();
+		if (!data.vtop_msg_id() && !data.vsaved_peer_id()) {
+			session().api().aiComposeStyles().apply(
+				session().data().peer(peerId),
+				&data.vdraft());
+		}
 		data.vdraft().match([&](const MTPDdraftMessage &data) {
 			Data::ApplyPeerCloudDraft(
 				&session(),

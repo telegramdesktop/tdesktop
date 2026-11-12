@@ -188,3 +188,16 @@ aiComposeBoxInfoButton: IconButton(boxTitleClose) {
 	ripple: defaultRippleAnimation;
 }
 aiComposeShadowOpacity: 0.3;
+
+aiComposeChatStylePadding: margins(0px, aiComposeBoxStyleTabsSkip, 0px, 0px);
+aiComposeChatStyleButton: SettingsButton(defaultSettingsButton) {
+	textBg: aiComposeCardBg;
+	height: 40px;
+	padding: aiComposeCardPadding;
+	toggleSkip: 16px;
+}
+aiComposeChatStyleSubtitle: FlatLabel(defaultSubTextLabel) {
+	maxHeight: 20px;
+}
+aiComposeChatStyleAbout: boxDividerLabel;
+aiComposeChatStyleAboutMargin: margins(12px, aiComposeAuthorLabelTop, 16px, 0px);

@@ -54,8 +54,35 @@ MTPInputAiComposeTone ComposeWithAi::SerializeTone(
 	} else if (!tone->customPrompt.isEmpty()) {
 		return MTP_inputAiComposeToneSingleUse(
 			MTP_string(tone->customPrompt));
+	} else if (!tone->slug.isEmpty()) {
+		return MTP_inputAiComposeToneSlug(MTP_string(tone->slug));
 	}
 	return MTP_inputAiComposeToneDefault(MTP_string(tone->defaultTone));
+}
+
+std::optional<ComposeWithAi::ToneRef> ComposeWithAi::ToneFromStyle(
+		const Data::AiComposeStyle &style) {
+	if (!style.tone) {
+		return std::nullopt;
+	}
+	return ToneRef{
+		.defaultTone = style.tone->defaultType,
+		.slug = style.tone->slug,
+		.id = style.tone->id,
+		.accessHash = style.tone->accessHash,
+	};
+}
+
+ComposeWithAi::Request ComposeWithAi::RequestFromStyle(
+		TextWithEntities text,
+		const Data::AiComposeStyle &style) {
+	return {
+		.text = std::move(text),
+		.translateToLang = style.toLang,
+		.tone = ToneFromStyle(style),
+		.proofread = style.proofread,
+		.emojify = style.emojify,
+	};
 }
 
 mtpRequestId ComposeWithAi::request(

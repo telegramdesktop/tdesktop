@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "apiwrap.h"
 
+#include "api/api_ai_compose_styles.h"
 #include "api/api_attached_stickers.h"
 #include "api/api_authorizations.h"
 #include "api/api_blocked_peers.h"
@@ -303,6 +304,7 @@ ApiWrap::ApiWrap(not_null<Main::Session*> session)
 , _unreadThings(std::make_unique<Api::UnreadThings>(this))
 , _ringtones(std::make_unique<Api::Ringtones>(this))
 , _composeWithAi(std::make_unique<Api::ComposeWithAi>(this))
+, _aiComposeStyles(std::make_unique<Api::AiComposeStyles>(this))
 , _transcribes(std::make_unique<Api::Transcribes>(this))
 , _premium(std::make_unique<Api::Premium>(this))
 , _usernames(std::make_unique<Api::Usernames>(this))
@@ -6206,6 +6208,10 @@ Api::Ringtones &ApiWrap::ringtones() {
 
 Api::ComposeWithAi &ApiWrap::composeWithAi() {
 	return *_composeWithAi;
+}
+
+Api::AiComposeStyles &ApiWrap::aiComposeStyles() {
+	return *_aiComposeStyles;
 }
 
 Api::Transcribes &ApiWrap::transcribes() {

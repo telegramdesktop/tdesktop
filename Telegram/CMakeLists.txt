@@ -141,6 +141,8 @@ nice_target_sources(Telegram ${src_loc}
 PRIVATE
     ${style_files}
 
+    api/api_ai_compose_styles.cpp
+    api/api_ai_compose_styles.h
     api/api_attached_stickers.cpp
     api/api_attached_stickers.h
     api/api_authorizations.cpp
@@ -515,6 +517,8 @@ PRIVATE
     boxes/transfer_gift_box.h
     boxes/compose_ai_box.cpp
     boxes/compose_ai_box.h
+    boxes/compose_ai_box_chat_style.cpp
+    boxes/compose_ai_box_chat_style.h
     boxes/create_ai_box.cpp
     boxes/create_ai_box.h
     boxes/create_ai_tone_box.cpp

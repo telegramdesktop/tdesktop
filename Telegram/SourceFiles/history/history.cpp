@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/history.h"
 
+#include "api/api_ai_compose_styles.h"
 #include "api/api_chat_participants.h"
 #include "api/api_text_entities.h"
 #include "api/api_updates.h"
@@ -3593,6 +3594,7 @@ void History::applyDialog(
 		data.vnotify_settings());
 
 	const auto draft = data.vdraft();
+	session().api().aiComposeStyles().apply(peer, draft);
 	if (draft && draft->type() == mtpc_draftMessage) {
 		Data::ApplyPeerCloudDraft(
 			&session(),

@@ -9028,6 +9028,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_ai_compose_tone_saved_limit_link" = "Premium";
 "lng_ai_compose_tone_saved_limit_final#one" = "You can save up to **{count}** style. Delete one to add another.";
 "lng_ai_compose_tone_saved_limit_final#other" = "You can save up to **{count}** styles. Delete one to add another.";
+"lng_ai_compose_chat_style_title" = "Always use in this chat";
+"lng_ai_compose_chat_style_subtitle" = "→ {style}";
+"lng_ai_compose_chat_style_tone_language" = "{tone} {language}";
+"lng_ai_compose_chat_style_option" = "{style}, {option}";
+"lng_ai_compose_chat_style_proofread" = "proofread";
+"lng_ai_compose_chat_style_about" = "Every message you send in this chat will be rewritten with these settings.";
 "lng_sr_ai_compose_info" = "About AI Editor";
 "lng_sr_ai_compose_copy_result" = "Copy result";
 "lng_sr_ai_compose_expand_original" = "Expand original";
