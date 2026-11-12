@@ -93,6 +93,7 @@ void Chat::processSearchLoadChunk() {
 	_searchPendingIndex += consumed;
 	_searchLoadStats.open += crl::now() - openStarted;
 	const auto deserializeStarted = crl::now();
+	const auto loaded = int(_searchSlots.size());
 	for (auto &entry : opened) {
 		auto slot = Search::DeserializeSlot(entry.slot);
 		if (!slot) {
@@ -102,6 +103,32 @@ void Chat::processSearchLoadChunk() {
 		++_searchLoadStats.opened;
 	}
 	_searchLoadStats.deserialize += crl::now() - deserializeStarted;
+	if (int(_searchSlots.size()) != loaded) {
+		const auto split = int(ranges::lower_bound(
+			begin(_searchSlots),
+			begin(_searchSlots) + loaded,
+			_searchSlots[loaded].msgId,
+			ranges::less(),
+			&SearchSlotEntry::msgId)
+			- begin(_searchSlots));
+		std::inplace_merge(
+			begin(_searchSlots) + split,
+			begin(_searchSlots) + loaded,
+			end(_searchSlots),
+			[](const auto &a, const auto &b) {
+				return a.msgId < b.msgId;
+			});
+		const auto unique = std::unique(
+			begin(_searchSlots) + split,
+			end(_searchSlots),
+			[](const auto &a, const auto &b) {
+				return a.msgId == b.msgId;
+			});
+		for (auto i = unique; i != end(_searchSlots); ++i) {
+			Search::WipeSlot(i->slot);
+		}
+		_searchSlots.erase(unique, end(_searchSlots));
+	}
 	if (_searchPendingIndex >= int(_searchPending.size())) {
 		finishSearchLoad();
 	} else {
