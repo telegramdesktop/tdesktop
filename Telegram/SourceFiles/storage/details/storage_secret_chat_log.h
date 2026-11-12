@@ -167,7 +167,7 @@ private:
 	bool compact(
 		ReplayResult &&replayed,
 		std::vector<SecretChatLogEntry> *written = nullptr);
-	void compactFromDisk();
+	[[nodiscard]] bool compactFromDisk(bool force = false);
 	[[nodiscard]] bool rebuildTornTail();
 	[[nodiscard]] std::vector<SecretChatLogLocation> resolveLocations(
 		const std::vector<SecretChatLogOp> &ops);

@@ -343,6 +343,7 @@ std::vector<SecretChatLogLocation> SecretChatLog::write(
 	const auto syncedAtEntry = _synced.seq;
 	const auto swapsAtEntry = _swapCount;
 	auto cleared = false;
+	auto compacted = true;
 	auto appended = true;
 	for (auto i = 0; i != int(ops.size()); ++i) {
 		const auto &op = ops[i];
@@ -419,14 +420,19 @@ std::vector<SecretChatLogLocation> SecretChatLog::write(
 	}
 	if (_tornTail) {
 		(void)rebuildTornTail();
-	} else if (cleared || (_autoCompact && compactRequired())) {
-		compactFromDisk();
+	} else if (cleared) {
+		compacted = compactFromDisk(true);
+	} else if (_autoCompact && compactRequired()) {
+		compacted = compactFromDisk();
 	}
 	if (_swapCount != swapsAtEntry) {
 		locations = resolveLocations(ops);
 	}
 	if (ok) {
-		*ok = appended && flushed && (!_durable || reachedDisk);
+		*ok = appended
+			&& flushed
+			&& (!_durable || reachedDisk)
+			&& (!cleared || compacted);
 	}
 	return locations;
 }
@@ -1490,12 +1496,15 @@ bool SecretChatLog::compact(
 	return swapped;
 }
 
-void SecretChatLog::compactFromDisk() {
+bool SecretChatLog::compactFromDisk(bool force) {
 	auto replayed = openAndReplay();
-	if (!replayed || replayed->records == replayed->liveCount()) {
-		return;
+	if (!replayed) {
+		return false;
 	}
-	compact(std::move(*replayed));
+	if (!force && (replayed->records == replayed->liveCount())) {
+		return true;
+	}
+	return compact(std::move(*replayed));
 }
 
 bool SecretChatLog::rebuildTornTail() {
