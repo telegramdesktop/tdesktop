@@ -126,15 +126,6 @@ struct ResizeSpan {
 		: style::RightToLeft();
 }
 
-[[nodiscard]] QImage GrabWithoutCaret(not_null<QTextEdit*> edit) {
-	const auto cursorWidth = edit->cursorWidth();
-	const auto restore = gsl::finally([&] {
-		edit->setCursorWidth(cursorWidth);
-	});
-	edit->setCursorWidth(0);
-	return GrabWidgetToImage(edit);
-}
-
 void ApplyTopFade(QImage &image, not_null<InputField*> field) {
 	const auto height = st::historyComposeFieldFadeHeight;
 	auto gradient = QLinearGradient(0, 1, 0, height);
@@ -496,7 +487,8 @@ void PaintResized(
 		|| field->empty()
 		|| !edit->isVisible()
 		|| edit->textCursor().hasSelection()
-		|| (field->getTextWithAppliedMarkdown() != sending)) {
+		|| ((field->getTextWithTags() != sending)
+			&& (field->getTextWithAppliedMarkdown() != sending))) {
 		return std::nullopt;
 	}
 	const auto &font = field->st().style.font;
@@ -508,7 +500,7 @@ void PaintResized(
 		|| edit->horizontalScrollBar()->value() != 0) {
 		return std::nullopt;
 	}
-	auto image = GrabWithoutCaret(edit);
+	auto image = GrabFieldWithoutCaret(edit);
 	if (top > 0) {
 		ApplyTopFade(image, field);
 	}
@@ -532,6 +524,15 @@ void PaintResized(
 }
 
 } // namespace
+
+QImage GrabFieldWithoutCaret(not_null<QTextEdit*> edit) {
+	const auto cursorWidth = edit->cursorWidth();
+	const auto restore = gsl::finally([&] {
+		edit->setCursorWidth(cursorWidth);
+	});
+	edit->setCursorWidth(0);
+	return GrabWidgetToImage(edit);
+}
 
 std::optional<MessageSendingAnimationFrom> PrepareTextSending(
 		not_null<InputField*> field,

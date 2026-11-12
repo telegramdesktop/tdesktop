@@ -13,12 +13,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/message_sending_animation_controller.h"
 #include "ui/rp_widget.h"
 
+class QTextEdit;
 struct TextWithTags;
 
 namespace Ui {
 
 class InputField;
 
+[[nodiscard]] QImage GrabFieldWithoutCaret(not_null<QTextEdit*> edit);
 [[nodiscard]] std::optional<MessageSendingAnimationFrom> PrepareTextSending(
 	not_null<InputField*> field,
 	const TextWithTags &sending,

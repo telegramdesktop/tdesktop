@@ -1143,10 +1143,13 @@ PRIVATE
     history/view/controls/history_view_channel_bar.h
     history/view/controls/history_view_compose_ai_button.cpp
     history/view/controls/history_view_compose_ai_button.h
+    history/view/controls/history_view_compose_ai_rewrite.cpp
+    history/view/controls/history_view_compose_ai_rewrite.h
     history/view/controls/history_view_compose_ai_tooltip.cpp
     history/view/controls/history_view_compose_ai_tooltip.h
     history/view/controls/history_view_compose_controls.cpp
     history/view/controls/history_view_compose_controls.h
+    history/view/controls/history_view_compose_controls_ai_rewrite.cpp
     history/view/controls/history_view_compose_draft_writer.cpp
     history/view/controls/history_view_compose_draft_writer.h
     history/view/controls/history_view_top_controls.cpp
@@ -1441,6 +1444,7 @@ PRIVATE
     history/history_view_timed_video.h
     history/history_widget.cpp
     history/history_widget.h
+    history/history_widget_ai_rewrite.cpp
     info/bot/earn/info_bot_earn_list.cpp
     info/bot/earn/info_bot_earn_list.h
     info/bot/earn/info_bot_earn_widget.cpp
@@ -2618,6 +2622,8 @@ PRIVATE
     ui/effects/credits_graphics.h
     ui/effects/emoji_fly_animation.cpp
     ui/effects/emoji_fly_animation.h
+    ui/effects/field_rewrite_animation.cpp
+    ui/effects/field_rewrite_animation.h
     ui/effects/message_sending_animation_common.h
     ui/effects/message_sending_animation_controller.cpp
     ui/effects/message_sending_animation_controller.h

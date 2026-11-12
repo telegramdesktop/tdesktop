@@ -23,6 +23,8 @@ struct RoundButton;
 
 namespace Ui {
 
+class SendAiStyleEffect;
+
 class SendButton final : public RippleButton {
 public:
 	SendButton(QWidget *parent, const style::SendButton &st);
@@ -58,6 +60,11 @@ public:
 	}
 	void setState(State state);
 	void finishAnimating();
+
+	void setAiStyleStars(bool shown);
+	void startAiStyleProgress();
+	crl::time stopAiStyleProgress();
+	void resetAiStyleEffect();
 
 protected:
 	void paintEvent(QPaintEvent *e) override;
@@ -96,6 +103,9 @@ private:
 	void paintSchedule(QPainter &p, bool over);
 	void paintSlowmode(QPainter &p);
 	void paintStarsToSend(QPainter &p, bool over);
+	void paintAiStyle(QPainter &p, bool over);
+	[[nodiscard]] float64 aiStyleProgress() const;
+	[[nodiscard]] not_null<SendAiStyleEffect*> aiStyle();
 
 	void initVoiceRoundIcon(int index);
 	void paintVoiceRoundIcon(QPainter &p, bool over);
@@ -114,7 +124,11 @@ private:
 	Ui::Text::String _starsToSendText;
 
 	std::array<std::unique_ptr<Lottie::Icon>, 2> _voiceRoundIcons;
+	std::unique_ptr<SendAiStyleEffect> _aiStyle;
 	bool _voiceRoundAnimating = false;
+	bool _grabbingContent = false;
+	bool _contentFromPaid = false;
+	bool _contentToPaid = false;
 	RippleShape _lastRippleShape = RippleShape::SendEllipse;
 
 };

@@ -142,6 +142,7 @@ class WebpageProcessor;
 class CharactersLimitLabel;
 class PhotoEditSpoilerManager;
 class ComposeAiButton;
+class ComposeAiRewrite;
 class ComposeTooltipManager;
 class RichDraftPreview;
 class StashManager;
@@ -482,7 +483,8 @@ private:
 		TextWithEntities text,
 		Api::SendOptions options,
 		Fn<void()> done);
-	void send(Api::SendOptions options);
+	void send(Api::SendOptions options, bool withAiStyle = true);
+	[[nodiscard]] bool interceptSendWithAiStyle(Api::SendOptions options);
 	void sendWithModifiers(Qt::KeyboardModifiers modifiers);
 	void sendScheduled(Api::SendOptions initialOptions);
 	[[nodiscard]] SendMenu::Details sendButtonMenuDetails() const;
@@ -595,6 +597,9 @@ private:
 	void updateDiscardRichDraftVisibility();
 	void updateDiscardRichDraftGeometry();
 	[[nodiscard]] bool canSendAiComposeDirect() const;
+	[[nodiscard]] bool canRewriteWithAiStyle() const;
+	[[nodiscard]] auto createAiRewrite()
+	-> std::unique_ptr<HistoryView::Controls::ComposeAiRewrite>;
 
 	[[nodiscard]] MsgId resolveReplyToTopicRootId();
 	[[nodiscard]] Data::ForumTopic *resolveReplyToTopic();
@@ -990,6 +995,7 @@ private:
 	bool _cmdStartShown = false;
 	object_ptr<Ui::InputField> _field;
 	std::unique_ptr<HistoryView::Controls::RichDraftPreview> _richDraftPreview;
+	const std::unique_ptr<HistoryView::Controls::ComposeAiRewrite> _aiRewrite;
 	base::unique_qptr<Ui::RpWidget> _fieldDisabled;
 	std::unique_ptr<Ui::RpWidget> _sendRestriction;
 	using CharactersLimitLabel = HistoryView::Controls::CharactersLimitLabel;

@@ -118,6 +118,7 @@ class TTLButton;
 class WebpageProcessor;
 class CharactersLimitLabel;
 class ComposeAiButton;
+class ComposeAiRewrite;
 class ComposeTooltipManager;
 using AiTooltipManager = ComposeTooltipManager;
 class StashHintManager;
@@ -331,6 +332,12 @@ public:
 	[[nodiscard]] int fieldCharacterCount() const;
 
 	[[nodiscard]] TextWithEntities prepareTextForEditMsg() const;
+	[[nodiscard]] bool interceptSendWithAiStyle(
+		Api::SendOptions options,
+		Fn<bool()> showSendError,
+		Fn<void(TextWithTags, Api::SendOptions)> send);
+	void cancelSendWithAiStyle();
+	void sendStashedWithoutAiStyle(FnMut<void()> send);
 
 	void applyCloudDraft();
 	void applyLocalDraftAddition(const Data::LocalDraftAddition &addition);
@@ -459,6 +466,12 @@ private:
 	void showAiComposeBox();
 	void triggerAiApplyInPlace();
 	[[nodiscard]] bool canSendAiComposeDirect() const;
+	[[nodiscard]] bool canRewriteWithAiStyle() const;
+	[[nodiscard]] auto createAiRewrite()
+	-> std::unique_ptr<Controls::ComposeAiRewrite>;
+	void cancelAiRewriteIfMoved(
+		MsgId topicRootId,
+		const Dialogs::EntryState &state);
 
 	[[nodiscard]] bool showRecordButton() const;
 	[[nodiscard]] bool showEditStarsButton() const;
@@ -608,6 +621,7 @@ private:
 	std::shared_ptr<QMimeData> _pendingRichPaste;
 	const not_null<Ui::InputField*> _field;
 	std::unique_ptr<Controls::RichDraftPreview> _richDraftPreview;
+	const std::unique_ptr<Controls::ComposeAiRewrite> _aiRewrite;
 	base::unique_qptr<Ui::RpWidget> _fieldDisabled;
 	Ui::IconButton * const _botCommandStart = nullptr;
 	std::unique_ptr<BotMenuButton> _botMenu;
