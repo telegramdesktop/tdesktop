@@ -456,6 +456,7 @@ private:
 	void materializeFullHistory();
 	void ensurePreviewMaterialized();
 	void dematerializeHistory();
+	void updateWindow(int from, int till);
 	void buildWindow(int from, int till);
 	void rematerializeSuffix(int suffix);
 	[[nodiscard]] bool itemExistsAt(int index) const;

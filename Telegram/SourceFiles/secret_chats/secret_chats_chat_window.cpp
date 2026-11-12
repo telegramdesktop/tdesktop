@@ -85,14 +85,21 @@ constexpr auto kMaterializedWindowCap = 400;
 constexpr auto kMaterializedSuffixCap = 100;
 constexpr auto kSequentialExtension = 100;
 
+void Chat::updateWindow(int from, int till) {
+	_windowLo = from;
+	_windowHi = till;
+	if (from >= 0) {
+		unloadPayloadOutside(from, till);
+	}
+}
+
 void Chat::buildWindow(int from, int till) {
 	dematerializeHistory();
 	ensurePayloads(from, till);
 	for (auto i = from; i <= till; ++i) {
 		materializeRecord(_history[i]);
 	}
-	_windowLo = from;
-	_windowHi = till;
+	updateWindow(from, till);
 }
 
 void Chat::rematerializeSuffix(int suffix) {
@@ -257,8 +264,7 @@ void Chat::materializeAround(MsgId around, int before, int after) {
 		const auto newHi = from + kMaterializedWindowCap - 1;
 		materializeOlderRange(from, _windowLo);
 		destroyRange(newHi + 1, total - kMaterializedSuffixCap);
-		_windowLo = from;
-		_windowHi = newHi;
+		updateWindow(from, newHi);
 		refreshWindowReplies();
 		return;
 	}
@@ -290,8 +296,7 @@ void Chat::materializeAround(MsgId around, int before, int after) {
 						MsgId(_history[suffix].msgId),
 						items);
 				}
-				_windowLo = keepFrom;
-				_windowHi = total - 1;
+				updateWindow(keepFrom, total - 1);
 				refreshWindowReplies();
 				return;
 			}
@@ -310,8 +315,7 @@ void Chat::materializeAround(MsgId around, int before, int after) {
 					_windowLo,
 					total - budget);
 				destroyRange(_windowLo, newLo);
-				_windowLo = newLo;
-				_windowHi = total - 1;
+				updateWindow(newLo, total - 1);
 				refreshWindowReplies();
 				return;
 			}
@@ -343,8 +347,7 @@ void Chat::materializeAround(MsgId around, int before, int after) {
 			from + kMaterializedWindowCap - 1);
 		materializeOlderRange(from, _windowLo);
 		destroyRange(newHi + 1, _windowHi + 1);
-		_windowLo = from;
-		_windowHi = newHi;
+		updateWindow(from, newHi);
 		refreshWindowReplies();
 		return;
 	}
@@ -374,12 +377,10 @@ void Chat::materializeAround(MsgId around, int before, int after) {
 						- kMaterializedWindowCap
 						- kMaterializedSuffixCap);
 				destroyRange(_windowLo, mergedLo);
-				_windowLo = mergedLo;
-				_windowHi = total - 1;
+				updateWindow(mergedLo, total - 1);
 			} else {
 				destroyRange(_windowLo, newLo);
-				_windowLo = newLo;
-				_windowHi = till;
+				updateWindow(newLo, till);
 			}
 		} else if (suffix < total) {
 			destroyRange(suffix, total);
@@ -388,15 +389,13 @@ void Chat::materializeAround(MsgId around, int before, int after) {
 			}
 			rematerializeSuffix(suffix);
 			destroyRange(_windowLo, newLo);
-			_windowLo = newLo;
-			_windowHi = till;
+			updateWindow(newLo, till);
 		} else {
 			for (auto i = _windowHi + 1; i <= till; ++i) {
 				materializeRecord(_history[i]);
 			}
 			destroyRange(_windowLo, newLo);
-			_windowLo = newLo;
-			_windowHi = till;
+			updateWindow(newLo, till);
 		}
 		refreshWindowReplies();
 		return;

@@ -2402,8 +2402,9 @@ void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
 		persist();
 		updateUnreadFlags();
 		const auto now = base::unixtime::now();
+		auto indexes = std::vector<int>();
 		for (auto i = 0; i != int(_history.size()); ++i) {
-			auto &record = _history[i];
+			const auto &record = _history[i];
 			if (record.out
 				|| record.ttlChange
 				|| record.screenshot
@@ -2412,12 +2413,29 @@ void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
 				|| record.destroyAt) {
 				continue;
 			}
-			ensurePayloadAt(i);
+			indexes.push_back(i);
+		}
+		auto wasLoaded = std::vector<char>(indexes.size(), 0);
+		for (auto j = 0; j != int(indexes.size()); ++j) {
+			wasLoaded[j]
+				= _history[indexes[j]].payloadLoaded ? 1 : 0;
+		}
+		ensurePayloadsAt(indexes);
+		for (auto j = 0; j != int(indexes.size()); ++j) {
+			auto &record = _history[indexes[j]];
 			if (countdownOnOpen(record)) {
 				continue;
 			}
 			startDestroyCountdown(record, now + record.ttl);
 			logUpdate(record);
+		}
+		for (auto j = 0; j != int(indexes.size()); ++j) {
+			const auto index = indexes[j];
+			if (!wasLoaded[j]
+				&& !(index >= _windowLo
+					&& index <= _windowHi)) {
+				unloadPayloadAt(index);
+			}
 		}
 	}
 	const auto count = ranges::count_if(
