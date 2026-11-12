@@ -99,6 +99,12 @@ static_assert(sizeof(FrameHeader) == kHeaderSize);
 		value.size());
 }
 
+void WipePayloads(std::vector<SecretChatLogEntry> &entries) {
+	for (auto &entry : entries) {
+		SecretChats::WipeAndClear(entry.payload);
+	}
+}
+
 [[nodiscard]] QByteArray HmacSha256(
 		bytes::const_span key,
 		bytes::const_span data) {
@@ -444,6 +450,9 @@ std::vector<SecretChatLogLocation> SecretChatLog::resolveLocations(
 	if (!replayed) {
 		return result;
 	}
+	const auto wipeReplay = gsl::finally([&] {
+		WipePayloads(replayed->live);
+	});
 	auto index = std::unordered_map<qint64, const SecretChatLogEntry*>();
 	index.reserve(replayed->live.size());
 	for (const auto &entry : replayed->live) {
@@ -510,6 +519,9 @@ std::vector<SecretChatLogEntry> SecretChatLog::compactNow(
 	if (!replayed) {
 		return written;
 	}
+	const auto wipeReplay = gsl::finally([&] {
+		WipePayloads(replayed->live);
+	});
 	if (force || replayed->records != replayed->liveCount()) {
 		if (!compact(std::move(*replayed), &written)) {
 			return written;
@@ -543,6 +555,9 @@ bool SecretChatLog::ensureOpened() {
 	if (!replayed) {
 		return false;
 	}
+	const auto wipeReplay = gsl::finally([&] {
+		WipePayloads(replayed->live);
+	});
 	if (_autoCompact && compactRequired()) {
 		compact(std::move(*replayed));
 	}
@@ -576,7 +591,12 @@ bool SecretChatLog::ensureOpenedForWrite() {
 		return ensureOpened();
 	}
 	if (!recoverTailFromCatalog()) {
-		return openAndReplay().has_value();
+		auto replayed = openAndReplay();
+		if (!replayed) {
+			return false;
+		}
+		WipePayloads(replayed->live);
+		return true;
 	}
 	if (!checkFloor()) {
 		return ensureOpened();
@@ -660,6 +680,7 @@ auto SecretChatLog::openAndReplay() -> std::optional<ReplayResult> {
 			_detached = true;
 			return std::nullopt;
 		}
+		WipePayloads(replayed->live);
 		replayed = ReplayResult{ .frames = _chain.seq };
 	}
 	if (!_hadFloor
@@ -673,6 +694,7 @@ auto SecretChatLog::openAndReplay() -> std::optional<ReplayResult> {
 			_detached = true;
 			return std::nullopt;
 		}
+		WipePayloads(replayed->live);
 		replayed = ReplayResult{ .frames = _chain.seq };
 	}
 	if (!_freshGeneration && _hadFloor && (_floor.seq > _synced.seq)) {
@@ -782,6 +804,9 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 	}
 	auto index = std::unordered_map<qint64, size_t>();
 	auto body = QByteArray();
+	const auto wipeBody = gsl::finally([&] {
+		SecretChats::WipeAndClear(body);
+	});
 	const auto size = _file.size();
 	auto torn = false;
 	auto outcome = Outcome::Ok;
@@ -857,6 +882,7 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 			torn = true;
 			break;
 		}
+		SecretChats::WipeAndClear(body);
 		body.resize(bodySize);
 		if (_file.read(bytes::make_detached_span(body)) != bodySize) {
 			if (!rollbackToTail(frameStart)) {
@@ -866,6 +892,9 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 			break;
 		}
 		auto payload = QByteArray(body.constData(), header.size);
+		const auto wipePayload = gsl::finally([&] {
+			SecretChats::WipeAndClear(payload);
+		});
 		const auto first = !chain.has_value();
 		auto storedChecksum = qint32();
 		memcpy(
@@ -944,6 +973,8 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 				const SecretChatLogLocation &location) {
 			const auto i = index.find(key);
 			if (i != end(index)) {
+				SecretChats::WipeAndClear(
+					result.live[i->second].payload);
 				result.live[i->second].payload = std::move(
 					data);
 				result.live[i->second].location = location;
@@ -986,12 +1017,14 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 		case Type::Remove: {
 			const auto i = index.find(header.key);
 			if (i != end(index)) {
-				result.live[i->second].payload = QByteArray();
+				SecretChats::WipeAndClear(
+					result.live[i->second].payload);
 				result.live[i->second].location = {};
 				index.erase(i);
 			}
 		} break;
 		case Type::Clear:
+			WipePayloads(result.live);
 			result.live.clear();
 			index.clear();
 			break;
@@ -1007,6 +1040,7 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 		if (!quarantineCurrent()) {
 			return std::nullopt;
 		}
+		WipePayloads(result.live);
 		result = ReplayResult{ .frames = _chain.seq };
 		return result;
 	}
@@ -1415,6 +1449,9 @@ bool SecretChatLog::compact(
 			op.key = 0;
 			op.payload = EncodeBatch(pack);
 		}
+		const auto wipeOp = gsl::finally([&] {
+			SecretChats::WipeAndClear(op.payload);
+		});
 		if (!WriteFrame(fresh, op, chain)) {
 			return false;
 		}
@@ -1489,7 +1526,9 @@ bool SecretChatLog::compact(
 				"of '%1'."
 			).arg(_path));
 	}
-	(void)openAndReplay();
+	if (auto replayed = openAndReplay()) {
+		WipePayloads(replayed->live);
+	}
 	if (!swapped) {
 		QFile::remove(ready);
 	}
@@ -1501,6 +1540,9 @@ bool SecretChatLog::compactFromDisk(bool force) {
 	if (!replayed) {
 		return false;
 	}
+	const auto wipeReplay = gsl::finally([&] {
+		WipePayloads(replayed->live);
+	});
 	if (!force && (replayed->records == replayed->liveCount())) {
 		return true;
 	}
@@ -1509,7 +1551,13 @@ bool SecretChatLog::compactFromDisk(bool force) {
 
 bool SecretChatLog::rebuildTornTail() {
 	auto replayed = openAndReplay();
-	if (!replayed || _tornTail) {
+	if (!replayed) {
+		return false;
+	}
+	const auto wipeReplay = gsl::finally([&] {
+		WipePayloads(replayed->live);
+	});
+	if (_tornTail) {
 		return false;
 	}
 	_compacting = true;
