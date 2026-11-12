@@ -48,6 +48,7 @@ generate({
     'decryptedMessage46#36b091de',
     'decryptedMessageMediaDocument46#7afe8ae2',
     'decryptedMessageMediaDocument#6abd9782',
+    'decryptedMessageMediaExternalDocument#fa95b0dd',
   ],
 
   'skip': [

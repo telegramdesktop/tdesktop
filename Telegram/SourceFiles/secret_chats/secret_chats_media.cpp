@@ -313,10 +313,15 @@ struct FileFields {
 	if (!data.vid().v || !data.vdc_id().v || data.vsize().v <= 0) {
 		return std::nullopt;
 	}
+	auto reference = qba(data.vfile_reference());
+	if (reference.isEmpty()) {
+		reference = session->data().document(
+			data.vid().v)->fileReference();
+	}
 	const auto document = session->data().document(
 		data.vid().v,
 		data.vaccess_hash().v,
-		QByteArray(),
+		reference,
 		data.vdate().v,
 		ConvertAttributes(data.vattributes().v),
 		qs(data.vmime_type()),
@@ -739,7 +744,8 @@ std::optional<SecretApi::MTPDecryptedMessageMedia> BuildExternalDocument(
 		SecretApi::MTP_photoSizeEmpty(MTP_string(QString())),
 		MTP_int(data.vdc_id().v),
 		MTP_vector<SecretApi::MTPDocumentAttribute>(
-			ConvertAttributesToSecret(data.vattributes().v)));
+			ConvertAttributesToSecret(data.vattributes().v)),
+		MTP_bytes(data.vfile_reference().v));
 }
 
 std::optional<SecretApi::MTPDecryptedMessageMedia> BuildExternalDocument(
