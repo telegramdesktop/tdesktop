@@ -390,7 +390,7 @@ void Instance::deleteChat(
 		_chats.erase(i);
 	}
 	peer->setState(SecretChatState::Closed);
-	_session->data().removeSecretChatMediaCache(id);
+	wipeChatMedia(id);
 	_session->local().removeSecretChat(id);
 	_session->data().deleteConversationLocally(peer);
 }
@@ -1170,6 +1170,20 @@ void Instance::releaseFileSecret(uint64 fileId) {
 		_fileSecrets.erase(i);
 	}
 	_mediaChats.erase(fileId);
+}
+
+void Instance::wipeChatMedia(SecretChatId id) {
+	(void)_session->data().secretChatCache(id);
+	_session->data().removeSecretChatMediaCache(id);
+	auto files = std::vector<uint64>();
+	for (const auto &[fileId, chatId] : _mediaChats) {
+		if (chatId == id) {
+			files.push_back(fileId);
+		}
+	}
+	for (const auto fileId : files) {
+		releaseFileSecret(fileId);
+	}
 }
 
 not_null<Chat*> Instance::emplaceChat(ChatState &&state) {

@@ -924,14 +924,6 @@ bool Chat::flushHistory(bool revoke) {
 }
 
 bool Chat::clearMaterializedHistory() {
-	constexpr auto kChunk = 256;
-	for (auto lo = 0; lo < int(_history.size()); lo += kChunk) {
-		const auto hi = std::min(
-			lo + kChunk,
-			int(_history.size()))
-			- 1;
-		ensurePayloads(lo, hi);
-	}
 	if (!logClear()) {
 		LOG(("SecretChats Error: could not clear the history of chat "
 			"%1."
@@ -944,6 +936,7 @@ bool Chat::clearMaterializedHistory() {
 		WipeRecord(record);
 	}
 	_history.clear();
+	_owner->wipeChatMedia(_state.id());
 	_windowLo = _windowHi = -1;
 	if (const auto history = session().data().historyLoaded(_peer)) {
 		history->clear(History::ClearType::ClearHistory);
@@ -1146,17 +1139,9 @@ void Chat::wipeSecrets() {
 	_peer->setKeyHash({});
 	WipeAndClear(_state.keyHash);
 	wipeOutbox();
-	constexpr auto kChunk = 256;
-	for (auto lo = 0; lo < int(_history.size()); lo += kChunk) {
-		const auto hi = std::min(
-			lo + kChunk,
-			int(_history.size()))
-			- 1;
-		ensurePayloads(lo, hi);
-		for (auto i = lo; i <= hi; ++i) {
-			scrubRecordMedia(_history[i]);
-			WipeRecord(_history[i]);
-		}
+	for (auto &record : _history) {
+		scrubRecordMedia(record);
+		WipeRecord(record);
 	}
 	_history.clear();
 	wipeSearchSlots();

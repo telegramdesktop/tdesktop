@@ -234,6 +234,7 @@ public:
 		uint64 fileId) const;
 	void registerMediaChat(uint64 fileId, SecretChatId chatId);
 	void releaseFileSecret(uint64 fileId);
+	void wipeChatMedia(SecretChatId id);
 
 	void wipeSearchCaches();
 
