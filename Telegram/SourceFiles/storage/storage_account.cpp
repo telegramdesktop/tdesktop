@@ -3681,16 +3681,22 @@ std::optional<quint64> Account::writeSecretChatKeys(
 		writeSecretChatsIndex();
 	}
 	const auto i = _secretChatKeysWritten.find(id);
-	if (i != _secretChatKeysWritten.cend() && i->second == keys) {
-		const auto generation = _secretChatKeysGeneration.find(id);
-		return (generation != _secretChatKeysGeneration.cend())
-			? std::make_optional(generation->second)
-			: std::make_optional(quint64(0));
+	const auto keysUnchanged = (i != _secretChatKeysWritten.cend())
+		&& (i->second == keys);
+	const auto cached = _secretChatKeysGeneration.find(id);
+	const auto cachedGeneration
+		= (cached != _secretChatKeysGeneration.cend())
+		? cached->second
+		: quint64(0);
+	const auto snapshot = _secretChatKeysSnapshot.find(id);
+	if (keysUnchanged
+		&& snapshot != _secretChatKeysSnapshot.cend()
+		&& snapshot->second == stateSnapshot) {
+		return cachedGeneration;
 	}
-	const auto previous = _secretChatKeysGeneration.find(id);
-	const auto generation = (previous != _secretChatKeysGeneration.cend())
-		? (previous->second + 1)
-		: quint64(1);
+	const auto generation = keysUnchanged
+		? cachedGeneration
+		: (cachedGeneration + 1);
 	const auto payload = details::FrameSecretChatKeysPayload(
 		generation,
 		stateSnapshot,
