@@ -8,8 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/details/storage_secret_chat_log.h"
 
 #include "base/crc32hash.h"
+#include "base/debug_log.h"
 #include "base/openssl_help.h"
-#include "logs.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "storage/details/storage_secret_chat_file.h"
 #include "storage/details/storage_secret_chat_log_batch.h"
