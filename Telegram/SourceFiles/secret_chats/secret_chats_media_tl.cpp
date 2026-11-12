@@ -290,6 +290,14 @@ namespace {
 	return unsupported ? std::nullopt : std::make_optional(fields);
 }
 
+QByteArray SerializeMedia(const SecretApi::MTPDecryptedMessageMedia &media) {
+	auto serialized = mtpBuffer();
+	media.write(serialized);
+	return QByteArray(
+		reinterpret_cast<const char*>(serialized.constData()),
+		serialized.size() * sizeof(mtpPrime));
+}
+
 std::optional<SecretApi::MTPDecryptedMessageMedia> ParseMedia(
 		const QByteArray &serialized) {
 	if (serialized.isEmpty() || (serialized.size() % 4 != 0)) {

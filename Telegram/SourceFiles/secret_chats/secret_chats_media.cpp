@@ -644,14 +644,6 @@ QByteArray MediaThumbBytes(const SecretApi::MTPDecryptedMessageMedia &media) {
 	return fields ? fields->thumb : QByteArray();
 }
 
-QByteArray SerializeMedia(const SecretApi::MTPDecryptedMessageMedia &media) {
-	auto serialized = mtpBuffer();
-	media.write(serialized);
-	return QByteArray(
-		reinterpret_cast<const char*>(serialized.constData()),
-		serialized.size() * sizeof(mtpPrime));
-}
-
 bool RegisterFileSecret(
 		not_null<Main::Session*> session,
 		uint64 fileId,

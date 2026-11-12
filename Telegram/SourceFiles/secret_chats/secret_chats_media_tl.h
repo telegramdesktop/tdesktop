@@ -48,6 +48,8 @@ struct FileFields {
 [[nodiscard]] std::optional<FileFields> ReadFileFields(
 	const SecretApi::MTPDecryptedMessageMedia &media);
 
+[[nodiscard]] QByteArray SerializeMedia(
+	const SecretApi::MTPDecryptedMessageMedia &media);
 [[nodiscard]] std::optional<SecretApi::MTPDecryptedMessageMedia> ParseMedia(
 	const QByteArray &serialized);
 [[nodiscard]] bool MediaNeedsFile(const QByteArray &serialized);
