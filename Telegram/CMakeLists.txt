@@ -1164,6 +1164,8 @@ PRIVATE
     history/view/controls/compose_controls_common.h
     history/view/controls/history_view_agent_model.cpp
     history/view/controls/history_view_agent_model.h
+    history/view/controls/history_view_agent_model_menu.cpp
+    history/view/controls/history_view_agent_model_menu.h
     history/view/controls/history_view_agent_model_pill.cpp
     history/view/controls/history_view_agent_model_pill.h
     history/view/controls/history_view_bottom_controls.cpp

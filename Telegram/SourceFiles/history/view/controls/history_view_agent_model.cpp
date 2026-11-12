@@ -16,25 +16,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace HistoryView::Controls {
 namespace {
 
-[[nodiscard]] QString EffortText(Api::AgentEffort effort) {
-	struct Phrase {
-		Api::AgentEffort effort = Api::AgentEffort::Unknown;
-		tr::phrase<> phrase;
-	};
-	static constexpr auto kPhrases = std::array{
-		Phrase{ Api::AgentEffort::Fast, tr::lng_agent_effort_fast },
-		Phrase{ Api::AgentEffort::Medium, tr::lng_agent_effort_medium },
-		Phrase{ Api::AgentEffort::Expert, tr::lng_agent_effort_expert },
-		Phrase{ Api::AgentEffort::Ultra, tr::lng_agent_effort_ultra },
-	};
-	for (const auto &entry : kPhrases) {
-		if (entry.effort == effort) {
-			return entry.phrase(tr::now);
-		}
-	}
-	return QString();
-}
-
 [[nodiscard]] AgentChatState BuildChatState(
 		bool recognised,
 		const Api::AgentSettings &settings) {
@@ -48,7 +29,7 @@ namespace {
 				? settings.model
 				: settings.modelName),
 			.effort = (settings.effortSupported
-				? EffortText(settings.effort)
+				? AgentEffortText(settings.effort)
 				: QString()),
 		},
 		.active = true,
@@ -93,6 +74,25 @@ QString AgentModelStatusText(const AgentModelLabel &label) {
 		label.name,
 		lt_effort,
 		label.effort);
+}
+
+QString AgentEffortText(Api::AgentEffort effort) {
+	struct Phrase {
+		Api::AgentEffort effort = Api::AgentEffort::Unknown;
+		tr::phrase<> phrase;
+	};
+	static constexpr auto kPhrases = std::array{
+		Phrase{ Api::AgentEffort::Fast, tr::lng_agent_effort_fast },
+		Phrase{ Api::AgentEffort::Medium, tr::lng_agent_effort_medium },
+		Phrase{ Api::AgentEffort::Expert, tr::lng_agent_effort_expert },
+		Phrase{ Api::AgentEffort::Ultra, tr::lng_agent_effort_ultra },
+	};
+	for (const auto &entry : kPhrases) {
+		if (entry.effort == effort) {
+			return entry.phrase(tr::now);
+		}
+	}
+	return QString();
 }
 
 } // namespace HistoryView::Controls

@@ -9858,5 +9858,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_agent_effort_expert" = "Expert";
 "lng_agent_effort_ultra" = "Ultra";
 "lng_agent_model_status" = "{model} · {effort}";
+"lng_agent_models_search" = "Search models";
+"lng_agent_models_search_count#one" = "Search {count} model";
+"lng_agent_models_search_count#other" = "Search {count} models";
+"lng_agent_effort_title" = "Effort";
+"lng_agent_model_invalid" = "This model is not available. Choose another one.";
+"lng_agent_effort_invalid" = "This effort is not available for the model.";
+"lng_agent_provider_invalid" = "This AI provider is not available.";
+"lng_agent_key_missing" = "Connect an API key for this provider first.";
 
 // Keys finished

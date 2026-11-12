@@ -1490,6 +1490,7 @@ ComposeControls::ComposeControls(
 					_agentPill,
 					_wrap.get(),
 					_field,
+					_show,
 					state)) {
 				orderControls();
 			}

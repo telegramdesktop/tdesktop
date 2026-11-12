@@ -316,6 +316,7 @@ ComposeModelPill {
 	nameFg: color;
 	effort: TextStyle;
 	effortFg: color;
+	ripple: RippleAnimation;
 }
 
 ReportBox {
@@ -1715,6 +1716,38 @@ historyAgentModelPill: ComposeModelPill {
 	nameFg: windowFg;
 	effort: defaultTextStyle;
 	effortFg: windowSubTextFg;
+	ripple: defaultRippleAnimation;
+}
+historyAgentModelMenu: PopupMenu(defaultPopupMenu) {
+	menu: Menu(defaultMenu) {
+		widthMin: 300px;
+		widthMax: 300px;
+	}
+}
+historyAgentModelMenuMaxHeight: 420px;
+historyAgentModelMenuSearch: MultiSelect(defaultMultiSelect) {
+	bg: windowBg;
+}
+historyAgentModelMenuRowPadding: margins(17px, 8px, 48px, 7px);
+historyAgentModelMenuIconLeft: 15px;
+historyAgentModelMenuIconTextLeft: 54px;
+historyAgentModelMenuCheckSkip: 12px;
+historyAgentModelMenuDescription: TextStyle(defaultTextStyle) {
+	font: font(12px);
+}
+historyAgentModelMenuLoading: InfiniteRadialAnimation(defaultInfiniteRadialAnimation) {
+	color: windowSubTextFg;
+	thickness: 2px;
+	size: size(18px, 18px);
+}
+historyAgentModelMenuEffortPadding: margins(17px, 8px, 17px, 8px);
+historyAgentModelMenuEffortSkip: 8px;
+historyAgentModelMenuEffortSlider: MediaSlider(defaultContinuousSlider) {
+	seekSize: size(15px, 15px);
+}
+historyAgentModelMenuEffortStop: 7px;
+historyAgentModelMenuEffortValue: FlatLabel(defaultFlatLabel) {
+	textFg: windowActiveTextFg;
 }
 importantTooltipHide: IconButton(defaultIconButton) {
 	width: 34px;

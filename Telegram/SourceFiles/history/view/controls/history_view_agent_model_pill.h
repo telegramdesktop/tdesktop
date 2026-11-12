@@ -8,32 +8,53 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "history/view/controls/history_view_agent_model.h"
-#include "ui/rp_widget.h"
 #include "ui/text/text.h"
+#include "ui/widgets/buttons.h"
+
+namespace ChatHelpers {
+class Show;
+} // namespace ChatHelpers
 
 namespace Ui {
 class InputField;
+class PopupMenu;
 } // namespace Ui
 
 namespace HistoryView::Controls {
 
-class AgentModelPill final : public Ui::RpWidget {
+class AgentModelPill final : public Ui::RippleButton {
 public:
-	explicit AgentModelPill(QWidget *parent);
+	AgentModelPill(
+		QWidget *parent,
+		std::shared_ptr<ChatHelpers::Show> show);
+	~AgentModelPill();
 
 	void setLabel(const AgentModelLabel &label);
+	void updateMenuAnchor(int skip);
 
-	QAccessible::Role accessibilityRole() override;
 	QString accessibilityName() override;
 
 protected:
 	int resizeGetHeight(int newWidth) override;
 	void paintEvent(QPaintEvent *e) override;
+	void resizeEvent(QResizeEvent *e) override;
+	void hideEvent(QHideEvent *e) override;
+
+	QImage prepareRippleMask() const override;
 
 private:
+	[[nodiscard]] int availableNameWidth() const;
+	[[nodiscard]] bool nameFits() const;
+	void showMenu();
+	void closeMenu();
+
+	const std::shared_ptr<ChatHelpers::Show> _show;
 	AgentModelLabel _label;
 	Ui::Text::String _name;
 	Ui::Text::String _effort;
+	base::unique_qptr<Ui::PopupMenu> _menu;
+	QPoint _menuAnchor;
+	int _menuSkip = 0;
 
 };
 
@@ -41,6 +62,7 @@ private:
 	base::unique_qptr<AgentModelPill> &pill,
 	not_null<Ui::RpWidget*> parent,
 	not_null<Ui::InputField*> field,
+	std::shared_ptr<ChatHelpers::Show> show,
 	const AgentChatState &state);
 [[nodiscard]] bool RestoreAgentFieldMinHeight(
 	const base::unique_qptr<AgentModelPill> &pill,

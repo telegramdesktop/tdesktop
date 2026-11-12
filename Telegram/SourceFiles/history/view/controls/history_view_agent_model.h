@@ -9,6 +9,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 class PeerData;
 
+namespace Api {
+enum class AgentEffort : uchar;
+} // namespace Api
+
 namespace HistoryView::Controls {
 
 struct AgentModelLabel {
@@ -33,5 +37,6 @@ struct AgentChatState {
 [[nodiscard]] rpl::producer<AgentChatState> AgentChatStateValue(
 	not_null<PeerData*> peer);
 [[nodiscard]] QString AgentModelStatusText(const AgentModelLabel &label);
+[[nodiscard]] QString AgentEffortText(Api::AgentEffort effort);
 
 } // namespace HistoryView::Controls
