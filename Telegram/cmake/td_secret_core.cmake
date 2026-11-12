@@ -1,0 +1,48 @@
+# This file is part of Telegram Desktop,
+# the official desktop application for the Telegram messaging service.
+#
+# For license and copyright information please follow this link:
+# https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+
+add_library(td_secret_core OBJECT)
+init_non_host_target(td_secret_core)
+add_library(tdesktop::td_secret_core ALIAS td_secret_core)
+
+target_precompile_headers(td_secret_core PRIVATE ${src_loc}/secret_chats/secret_core_pch.h)
+nice_target_sources(td_secret_core ${src_loc}
+PRIVATE
+    secret_chats/secret_chats_encryption.cpp
+    secret_chats/secret_chats_encryption.h
+    secret_chats/secret_chats_media_tl.cpp
+    secret_chats/secret_chats_media_tl.h
+    secret_chats/secret_chats_search.cpp
+    secret_chats/secret_chats_search.h
+    secret_chats/secret_chats_store.cpp
+    secret_chats/secret_chats_store.h
+    secret_chats/secret_core_pch.h
+    storage/details/storage_secret_chat_file.cpp
+    storage/details/storage_secret_chat_file.h
+    storage/details/storage_secret_chat_keys.cpp
+    storage/details/storage_secret_chat_keys.h
+    storage/details/storage_secret_chat_log.cpp
+    storage/details/storage_secret_chat_log.h
+    storage/details/storage_secret_chat_master.cpp
+    storage/details/storage_secret_chat_master.h
+    storage/details/storage_secret_chat_log_batch.cpp
+    storage/details/storage_secret_chat_log_batch.h
+    storage/details/storage_secret_chat_master_file.cpp
+    storage/details/storage_secret_chat_master_file.h
+)
+
+target_include_directories(td_secret_core
+PUBLIC
+    ${src_loc}
+)
+
+target_link_libraries(td_secret_core
+PUBLIC
+    desktop-app::lib_base
+    desktop-app::lib_storage
+    tdesktop::td_scheme
+    tdesktop::td_secret_scheme
+)

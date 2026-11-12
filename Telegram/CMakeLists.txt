@@ -45,6 +45,7 @@ include(cmake/td_lang.cmake)
 include(cmake/td_mtproto.cmake)
 include(cmake/td_scheme.cmake)
 include(cmake/td_secret_scheme.cmake)
+include(cmake/td_secret_core.cmake)
 include(cmake/td_tde2e.cmake)
 include(cmake/td_ui.cmake)
 nice_include(cmake/td_mac_touchbar.cmake)
@@ -100,6 +101,7 @@ PRIVATE
     tdesktop::td_lang
     tdesktop::td_mtproto
     tdesktop::td_scheme
+    tdesktop::td_secret_core
     tdesktop::td_secret_scheme
     tdesktop::td_tde2e
     tdesktop::td_ui
@@ -1277,8 +1279,6 @@ PRIVATE
     history/view/controls/history_view_compose_media_edit_manager.h
     history/view/controls/history_view_compose_search.cpp
     history/view/controls/history_view_compose_search.h
-    history/view/controls/history_view_secret_search_record_row.cpp
-    history/view/controls/history_view_secret_search_record_row.h
     history/view/controls/history_view_compose_stash.cpp
     history/view/controls/history_view_compose_stash.h
     history/view/controls/history_view_compose_stash_hint.cpp
@@ -2309,26 +2309,27 @@ PRIVATE
     secret_chats/secret_chats_chat_media.h
     secret_chats/secret_chats_chat_rekey.cpp
     secret_chats/secret_chats_chat_rekey.h
+    history/view/controls/history_view_secret_search_record_row.cpp
+    history/view/controls/history_view_secret_search_record_row.h
     secret_chats/secret_chats_chat_history.cpp
     secret_chats/secret_chats_chat_history.h
     secret_chats/secret_chats_chat_search.cpp
     secret_chats/secret_chats_chat_search.h
     secret_chats/secret_chats_chat_window.cpp
     secret_chats/secret_chats_chat_window.h
-    secret_chats/secret_chats_encryption.cpp
-    secret_chats/secret_chats_encryption.h
+    storage/storage_account_secret_chat_file_history.cpp
+    storage/storage_account_secret_chat_file_history.h
+    storage/storage_account_secret_chat_file_limits.h
+    storage/storage_account_secret_chat_file_search.cpp
+    storage/storage_account_secret_chat_file_search.h
+    storage/storage_domain_secret_chats.cpp
+    storage/storage_domain_secret_chats.h
     secret_chats/secret_chats_entities.cpp
     secret_chats/secret_chats_entities.h
     secret_chats/secret_chats_instance.cpp
     secret_chats/secret_chats_instance.h
     secret_chats/secret_chats_media.cpp
     secret_chats/secret_chats_media.h
-    secret_chats/secret_chats_media_tl.cpp
-    secret_chats/secret_chats_media_tl.h
-    secret_chats/secret_chats_search.cpp
-    secret_chats/secret_chats_search.h
-    secret_chats/secret_chats_store.cpp
-    secret_chats/secret_chats_store.h
     settings/business/settings_away_message.cpp
     settings/business/settings_away_message.h
     settings/business/settings_shortcut_messages.cpp
@@ -2484,20 +2485,8 @@ PRIVATE
     speech/speech_transcriber.h
     storage/details/storage_file_utilities.cpp
     storage/details/storage_file_utilities.h
-    storage/details/storage_secret_chat_file.cpp
-    storage/details/storage_secret_chat_file.h
-    storage/details/storage_secret_chat_keys.cpp
-    storage/details/storage_secret_chat_keys.h
     storage/details/storage_secret_chat_keystore.cpp
     storage/details/storage_secret_chat_keystore.h
-    storage/details/storage_secret_chat_log.cpp
-    storage/details/storage_secret_chat_log.h
-    storage/details/storage_secret_chat_log_batch.cpp
-    storage/details/storage_secret_chat_log_batch.h
-    storage/details/storage_secret_chat_master.cpp
-    storage/details/storage_secret_chat_master.h
-    storage/details/storage_secret_chat_master_file.cpp
-    storage/details/storage_secret_chat_master_file.h
     storage/details/storage_settings_scheme.cpp
     storage/details/storage_settings_scheme.h
     storage/download_manager_mtproto.cpp
@@ -2531,17 +2520,10 @@ PRIVATE
     storage/storage_account_stickers.h
     storage/storage_account_secret_chat_legacy.cpp
     storage/storage_account_secret_chat_legacy.h
-    storage/storage_account_secret_chat_file_history.cpp
-    storage/storage_account_secret_chat_file_history.h
-    storage/storage_account_secret_chat_file_limits.h
-    storage/storage_account_secret_chat_file_search.cpp
-    storage/storage_account_secret_chat_file_search.h
     storage/storage_cloud_blob.cpp
     storage/storage_cloud_blob.h
     storage/storage_domain.cpp
     storage/storage_domain.h
-    storage/storage_domain_secret_chats.cpp
-    storage/storage_domain_secret_chats.h
     storage/storage_facade.cpp
     storage/storage_facade.h
     storage/storage_folder_archive.cpp
