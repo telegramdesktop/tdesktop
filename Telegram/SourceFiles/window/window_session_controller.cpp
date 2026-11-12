@@ -3708,7 +3708,8 @@ void SessionController::openDocument(
 		bool showInMediaView,
 		MessageContext message,
 		const Data::StoriesContext *stories,
-		std::optional<TimeId> videoTimestampOverride) {
+		std::optional<TimeId> videoTimestampOverride,
+		Fn<void()> opened) {
 	const auto item = session().data().message(message.id);
 	if (openSharedStory(item) || openFakeItemStory(message.id, stories)) {
 		return;
@@ -3758,7 +3759,8 @@ void SessionController::openDocument(
 		item,
 		message.topicRootId,
 		message.monoforumPeerId,
-		message.showDrawButton);
+		message.showDrawButton,
+		std::move(opened));
 }
 
 bool SessionController::openSharedStory(HistoryItem *item) {

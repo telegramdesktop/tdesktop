@@ -134,6 +134,9 @@ public:
 
 	void clearSession();
 
+	[[nodiscard]] ShownMediaState shownMedia() const;
+	[[nodiscard]] rpl::producer<ShownMediaState> shownMediaChanges() const;
+
 	// ClickHandlerHost interface
 	void clickHandlerActiveChanged(const ClickHandlerPtr &p, bool active) override;
 	void clickHandlerPressedChanged(const ClickHandlerPtr &p, bool pressed) override;
@@ -278,6 +281,8 @@ private:
 	void playbackResumeOnCall();
 	void playbackPauseMusic();
 	void switchToPip();
+	void pipClosing();
+	[[nodiscard]] ShownMediaState computeShownMedia() const;
 	[[nodiscard]] int topNotchSkip() const;
 	[[nodiscard]] std::shared_ptr<ChatHelpers::Show> uiShow();
 
@@ -760,6 +765,8 @@ private:
 	std::unique_ptr<QObject> _applicationEventFilter;
 
 	std::unique_ptr<Streamed> _streamed;
+	ShownMedia _pipShown;
+	rpl::variable<ShownMediaState> _shownMedia;
 	std::unique_ptr<PipWrap> _pip;
 	QImage _streamedQualityChangeFrame;
 	crl::time _streamedPosition = 0;

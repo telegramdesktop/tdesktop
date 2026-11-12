@@ -1411,6 +1411,16 @@ TrackState Instance::getState(AudioMsgId::Type type) const {
 	return TrackState();
 }
 
+bool Instance::isPlaying(AudioMsgId::Type type) const {
+	if (const auto data = getData(type)) {
+		if (const auto streamed = data->streamed.get()) {
+			const auto &player = streamed->instance.player();
+			return player.playing() && !player.buffering();
+		}
+	}
+	return false;
+}
+
 Streaming::Instance *Instance::roundVideoStreamed(HistoryItem *item) const {
 	if (!item) {
 		return nullptr;
@@ -1565,7 +1575,8 @@ void Instance::handleStreamingUpdate(
 		//emitUpdate(data->type, [](AudioMsgId) { return true; });
 	}, [&](UpdateAudio) {
 		emitUpdate(data->type);
-	}, [](WaitingForData) {
+	}, [&](WaitingForData) {
+		emitUpdate(data->type);
 	}, [](SpeedEstimate) {
 	}, [](MutedByOther) {
 	}, [&](Finished) {

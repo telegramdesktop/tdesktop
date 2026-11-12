@@ -13,21 +13,30 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/timer.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
+#include "data/data_document.h"
 #include "data/data_peer.h"
+#include "data/data_photo.h"
 #include "data/data_session.h"
 #include "history/view/history_view_element.h"
 #include "history/view/history_view_list_widget.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "main/main_session.h"
+#include "media/audio/media_audio.h"
+#include "media/player/media_player_instance.h"
+#include "media/view/media_view_open_common.h"
 #include "window/window_session_controller.h"
 
 namespace HistoryView {
 namespace {
 
 constexpr auto kLinkLeaveTimeout = 10 * crl::time(1000);
+constexpr auto kListenPauseTimeout = 60 * crl::time(1000);
 
 using Duration = std::optional<crl::time>;
+using ShownMedia = ::Media::View::ShownMedia;
+using ShownMediaState = ::Media::View::ShownMediaState;
+using TrackState = ::Media::Player::TrackState;
 
 [[nodiscard]] std::optional<Api::FeedEvent> VisitEvent(
 		not_null<HistoryItem*> item,
@@ -114,6 +123,116 @@ using Duration = std::optional<crl::time>;
 	});
 }
 
+[[nodiscard]] Api::FeedEventKind MediaKind(
+		not_null<DocumentData*> document) {
+	using Kind = Api::FeedEventKind;
+	if (document->isVoiceMessage()) {
+		return Kind::Voice;
+	} else if (document->isVideoMessage()) {
+		return Kind::Round;
+	} else if (document->isAnimation()) {
+		return Kind::Gif;
+	} else if (document->isVideoFile()) {
+		return Kind::Video;
+	}
+	return Kind::Document;
+}
+
+[[nodiscard]] ShownMedia ExpectedShown(
+		not_null<HistoryItem*> item,
+		PhotoId photoId,
+		DocumentId documentId) {
+	return {
+		.sessionUniqueId = item->history()->session().uniqueId(),
+		.itemId = item->fullId(),
+		.photoId = photoId,
+		.documentId = documentId,
+	};
+}
+
+[[nodiscard]] bool Displayed(
+		const ShownMediaState &state,
+		const ShownMedia &media) {
+	return (state.window == media) || (state.pip == media);
+}
+
+[[nodiscard]] rpl::producer<Duration> ViewerDuration(ShownMedia media) {
+	const auto started = crl::now();
+	return Core::App().mediaViewShownChanges(
+	) | rpl::filter([=](const ShownMediaState &state) {
+		return !Displayed(state, media);
+	}) | rpl::map([=] {
+		return Duration(crl::now() - started);
+	});
+}
+
+[[nodiscard]] bool SameTrack(const AudioMsgId &a, const AudioMsgId &b) {
+	return (a.audio() == b.audio()) && (a.contextId() == b.contextId());
+}
+
+[[nodiscard]] bool LiveTrack(const AudioMsgId &audio) {
+	const auto state = ::Media::Player::instance()->getState(audio.type());
+	return SameTrack(state.id, audio)
+		&& !::Media::Player::IsStopped(state.state);
+}
+
+[[nodiscard]] rpl::producer<Duration> PlayedDuration(AudioMsgId audio) {
+	return rpl::make_producer<Duration>([=](auto consumer) {
+		using ::Media::Player::IsStopped;
+		using ::Media::Player::State;
+		struct Listening {
+			base::Timer timeout;
+			crl::time elapsed = 0;
+			crl::time started = 0;
+			bool playing = false;
+			bool observed = false;
+		};
+		auto lifetime = rpl::lifetime();
+		const auto state = lifetime.make_state<Listening>();
+		const auto type = audio.type();
+		const auto finish = [=] {
+			if (base::take(state->playing)) {
+				state->elapsed += crl::now() - state->started;
+			}
+			state->timeout.cancel();
+			consumer.put_next(state->observed
+				? Duration(state->elapsed)
+				: std::nullopt);
+		};
+		const auto apply = [=](const TrackState &now) {
+			if (!SameTrack(now.id, audio)
+				|| (IsStopped(now.state) && now.state != State::Stopped)) {
+				finish();
+				return;
+			}
+			const auto playing = !IsStopped(now.state)
+				&& ::Media::Player::instance()->isPlaying(type);
+			if (state->playing == playing) {
+				return;
+			}
+			state->playing = playing;
+			if (playing) {
+				state->started = crl::now();
+				state->observed = true;
+				state->timeout.cancel();
+			} else {
+				state->elapsed += crl::now() - state->started;
+				state->timeout.callOnce(kListenPauseTimeout);
+			}
+		};
+		state->timeout.setCallback(finish);
+		state->timeout.callOnce(kListenPauseTimeout);
+		const auto player = ::Media::Player::instance();
+		player->updatedNotifier(
+		) | rpl::filter([=](const TrackState &now) {
+			return (now.id.type() == type);
+		}) | rpl::on_next(apply, lifetime);
+		player->stops(type) | rpl::on_next(finish, lifetime);
+		apply(player->getState(type));
+		return lifetime;
+	});
+}
+
 } // namespace
 
 Fn<void()> VisitLinkOpenedCallback(
@@ -172,6 +291,69 @@ void ReportVisitPostLinkCopy(
 		Api::FeedEventKind::CopyLink);
 	if (event) {
 		session.api().feedEvents().add(*event);
+	}
+}
+
+void OpenVisitPhoto(
+		not_null<HistoryItem*> item,
+		const Api::ReadMetricTag &tag,
+		not_null<PhotoData*> photo,
+		FnMut<void()> open) {
+	const auto event = VisitEvent(
+		item,
+		tag,
+		Api::FeedAction::OpenMedia,
+		Api::FeedEventKind::Photo);
+	if (!event) {
+		open();
+		return;
+	}
+	const auto expected = ExpectedShown(item, photo->id, DocumentId());
+	const auto wasShown = Displayed(Core::App().mediaViewShown(), expected);
+	const auto sender = base::make_weak(
+		&event->peer->session().api().feedEvents());
+	open();
+	const auto strong = sender.get();
+	if (strong
+		&& !wasShown
+		&& Displayed(Core::App().mediaViewShown(), expected)) {
+		strong->addTimed(*event, ViewerDuration(expected));
+	}
+}
+
+void OpenVisitDocument(
+		not_null<HistoryItem*> item,
+		const Api::ReadMetricTag &tag,
+		not_null<DocumentData*> document,
+		FnMut<void(Fn<void()> opened)> open) {
+	const auto event = VisitEvent(
+		item,
+		tag,
+		Api::FeedAction::OpenMedia,
+		MediaKind(document));
+	if (!event) {
+		open(nullptr);
+		return;
+	}
+	const auto expected = ExpectedShown(item, PhotoId(), document->id);
+	const auto audio = AudioMsgId(document, item->fullId());
+	const auto wasLive = LiveTrack(audio);
+	const auto wasShown = Displayed(Core::App().mediaViewShown(), expected);
+	const auto sender = base::make_weak(
+		&event->peer->session().api().feedEvents());
+	open([=] {
+		if (const auto strong = sender.get()) {
+			strong->add(*event);
+		}
+	});
+	const auto strong = sender.get();
+	if (!strong) {
+		return;
+	} else if (!wasLive && LiveTrack(audio)) {
+		strong->addTimed(*event, PlayedDuration(audio));
+	} else if (!wasShown
+		&& Displayed(Core::App().mediaViewShown(), expected)) {
+		strong->addTimed(*event, ViewerDuration(expected));
 	}
 }
 

@@ -620,7 +620,8 @@ public:
 		bool showInMediaView,
 		MessageContext message,
 		const Data::StoriesContext *stories = nullptr,
-		std::optional<TimeId> videoTimestampOverride = {});
+		std::optional<TimeId> videoTimestampOverride = {},
+		Fn<void()> opened = nullptr);
 	bool openSharedStory(HistoryItem *item);
 	bool openFakeItemStory(
 		FullMsgId fakeItemId,

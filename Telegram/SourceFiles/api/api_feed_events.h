@@ -23,6 +23,7 @@ enum class FeedAction : uchar {
 	OpenLink,
 	OpenIv,
 	Forward,
+	OpenMedia,
 };
 
 enum class FeedEventKind : uchar {
@@ -30,6 +31,12 @@ enum class FeedEventKind : uchar {
 	External,
 	InApp,
 	CopyLink,
+	Photo,
+	Video,
+	Gif,
+	Voice,
+	Round,
+	Document,
 };
 
 struct FeedEvent {

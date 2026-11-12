@@ -207,6 +207,22 @@ private:
 
 };
 
+struct ShownMedia {
+	uint64 sessionUniqueId = 0;
+	FullMsgId itemId;
+	PhotoId photoId = 0;
+	DocumentId documentId = 0;
+
+	friend inline bool operator==(ShownMedia, ShownMedia) = default;
+};
+
+struct ShownMediaState {
+	ShownMedia window;
+	ShownMedia pip;
+
+	friend inline bool operator==(ShownMediaState, ShownMediaState) = default;
+};
+
 [[nodiscard]] TimeId ExtractVideoTimestamp(not_null<HistoryItem*> item);
 
 [[nodiscard]] TextWithEntities StripQuoteEntities(TextWithEntities text);

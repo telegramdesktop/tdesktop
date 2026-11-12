@@ -5162,14 +5162,15 @@ void OverlayWidget::displayFinished(anim::activation activation) {
 		_helper->beforeShow(_fullscreen);
 		moveToScreen();
 		showAndActivate();
-	} else if (activation == anim::activation::background) {
-		return;
-	} else if (isMinimized()) {
-		_helper->beforeShow(_fullscreen);
-		showAndActivate();
-	} else {
-		activate();
+	} else if (activation != anim::activation::background) {
+		if (isMinimized()) {
+			_helper->beforeShow(_fullscreen);
+			showAndActivate();
+		} else {
+			activate();
+		}
 	}
+	_shownMedia = computeShownMedia();
 }
 
 void OverlayWidget::showAndActivate() {
@@ -5211,6 +5212,7 @@ bool OverlayWidget::initStreaming(const StartStreaming &startStreaming) {
 		&& (_pip->wrapped.shared().get()
 			== _streamed->instance.shared().get());
 	if (startStreaming.continueStreaming) {
+		pipClosing();
 		_pip = nullptr;
 	}
 	if (!continuing
@@ -5270,8 +5272,10 @@ void OverlayWidget::startStreamingPlayer(
 			markStreamedReady();
 			return;
 		}
+		pipClosing();
 		_pip = nullptr;
 	} else if (!player.paused() && !player.finished() && !player.failed()) {
+		pipClosing();
 		_pip = nullptr;
 	} else if (_pip && _streamed->withSound) {
 		return;
@@ -5867,6 +5871,7 @@ void OverlayWidget::startStreamingAt(
 			? 1.
 			: Core::App().settings().videoPlaybackSpeed();
 		if (_pip) {
+			pipClosing();
 			_pip = nullptr;
 		}
 	}
@@ -6101,13 +6106,17 @@ void OverlayWidget::switchToPip() {
 		_streamed->instance.shared(),
 		_screenshotProtected,
 		closeAndContinue,
-		[=] { _pip = nullptr; });
+		[=] {
+			pipClosing();
+			_pip = nullptr;
+		});
 
 	if (const auto raw = _message) {
 		raw->history()->owner().itemRemoved(
 		) | rpl::filter([=](not_null<const HistoryItem*> item) {
 			return (raw == item);
 		}) | rpl::on_next([=] {
+			pipClosing();
 			_pip = nullptr;
 		}, _pip->lifetime);
 
@@ -6115,9 +6124,11 @@ void OverlayWidget::switchToPip() {
 		) | rpl::filter(
 			rpl::mappers::_1
 		) | rpl::on_next([=] {
+			pipClosing();
 			_pip = nullptr;
 		}, _pip->lifetime);
 	}
+	_pipShown = computeShownMedia().window;
 
 	if (isHidden()) {
 		clearBeforeHide();
@@ -9295,6 +9306,7 @@ void OverlayWidget::clearBeforeHide() {
 	_pollVotersWidget.destroy();
 	_pollUpdateLifetime.destroy();
 	_showRecognitionResults = false;
+	_shownMedia = computeShownMedia();
 }
 
 void OverlayWidget::clearAfterHide() {

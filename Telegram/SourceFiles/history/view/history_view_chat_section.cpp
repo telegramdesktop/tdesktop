@@ -79,6 +79,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_subsection_tabs.h"
 #include "history/view/history_view_top_bar_widget.h"
 #include "history/view/history_view_translate_tracker.h"
+#include "history/view/history_view_visit_actions.h"
 #include "history/history.h"
 #include "history/history_drag_area.h"
 #include "history/history_inner_widget.h"
@@ -6123,16 +6124,23 @@ void ChatWidget::listOpenPhoto(
 		_peer,
 		resolvedTopic(),
 		SendPermission::Files);
-	controller()->openPhoto(
-		photo,
-		{
-			context,
-			(item && _peer->isForum())
-				? item->topicRootId()
-				: _repliesRootId,
-			_monoforumPeerId,
-			showDrawButton,
-		});
+	const auto open = [&] {
+		controller()->openPhoto(
+			photo,
+			{
+				context,
+				(item && _peer->isForum())
+					? item->topicRootId()
+					: _repliesRootId,
+				_monoforumPeerId,
+				showDrawButton,
+			});
+	};
+	if (item) {
+		OpenVisitPhoto(item, listReadMetricTag(item), photo, open);
+	} else {
+		open();
+	}
 }
 
 void ChatWidget::listOpenDocument(
@@ -6144,17 +6152,27 @@ void ChatWidget::listOpenDocument(
 		_peer,
 		resolvedTopic(),
 		SendPermission::Files);
-	controller()->openDocument(
-		document,
-		showInMediaView,
-		{
-			context,
-			(item && _peer->isForum())
-				? item->topicRootId()
-				: _repliesRootId,
-			_monoforumPeerId,
-			showDrawButton,
-		});
+	const auto open = [&](Fn<void()> opened) {
+		controller()->openDocument(
+			document,
+			showInMediaView,
+			{
+				context,
+				(item && _peer->isForum())
+					? item->topicRootId()
+					: _repliesRootId,
+				_monoforumPeerId,
+				showDrawButton,
+			},
+			nullptr,
+			std::nullopt,
+			std::move(opened));
+	};
+	if (item) {
+		OpenVisitDocument(item, listReadMetricTag(item), document, open);
+	} else {
+		open(nullptr);
+	}
 }
 
 void ChatWidget::listPaintEmpty(

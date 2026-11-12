@@ -9,8 +9,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "iv/iv_instance.h"
 
+class DocumentData;
+class HistoryItem;
+class PhotoData;
+
 namespace Api {
 enum class FeedEventKind : uchar;
+struct ReadMetricTag;
 } // namespace Api
 
 namespace HistoryView {
@@ -25,5 +30,15 @@ class ListWidget;
 void ReportVisitPostLinkCopy(
 	not_null<ListWidget*> list,
 	FullMsgId itemId);
+void OpenVisitPhoto(
+	not_null<HistoryItem*> item,
+	const Api::ReadMetricTag &tag,
+	not_null<PhotoData*> photo,
+	FnMut<void()> open);
+void OpenVisitDocument(
+	not_null<HistoryItem*> item,
+	const Api::ReadMetricTag &tag,
+	not_null<DocumentData*> document,
+	FnMut<void(Fn<void()> opened)> open);
 
 } // namespace HistoryView

@@ -116,6 +116,7 @@ public:
 		const AudioMsgId &audioId,
 		std::optional<PlaylistContext> context = {});
 	[[nodiscard]] TrackState getState(AudioMsgId::Type type) const;
+	[[nodiscard]] bool isPlaying(AudioMsgId::Type type) const;
 
 	[[nodiscard]] PlaylistContext playlistContext(
 		AudioMsgId::Type type) const {

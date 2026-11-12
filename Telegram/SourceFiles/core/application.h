@@ -74,6 +74,7 @@ class Instance;
 namespace View {
 class OverlayWidget;
 struct OpenRequest;
+struct ShownMediaState;
 } // namespace View
 namespace Player {
 class FloatController;
@@ -215,6 +216,9 @@ public:
 
 	// Media view interface.
 	bool hideMediaView();
+	[[nodiscard]] Media::View::ShownMediaState mediaViewShown() const;
+	[[nodiscard]] auto mediaViewShownChanges() const
+	-> rpl::producer<Media::View::ShownMediaState>;
 
 	[[nodiscard]] QPoint getPointForCallPanelCenter() const;
 	[[nodiscard]] bool isSharingScreen() const;

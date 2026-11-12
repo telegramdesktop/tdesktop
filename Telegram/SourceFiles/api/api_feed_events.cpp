@@ -26,6 +26,7 @@ constexpr auto kMaxDuration = crl::time(std::numeric_limits<int>::max());
 	case FeedAction::OpenLink: return u"open_link"_q;
 	case FeedAction::OpenIv: return u"open_iv"_q;
 	case FeedAction::Forward: return u"forward"_q;
+	case FeedAction::OpenMedia: return u"open_media"_q;
 	}
 	Unexpected("Action in ActionString.");
 }
@@ -36,6 +37,12 @@ constexpr auto kMaxDuration = crl::time(std::numeric_limits<int>::max());
 	case FeedEventKind::External: return u"external"_q;
 	case FeedEventKind::InApp: return u"in_app"_q;
 	case FeedEventKind::CopyLink: return u"copy_link"_q;
+	case FeedEventKind::Photo: return u"photo"_q;
+	case FeedEventKind::Video: return u"video"_q;
+	case FeedEventKind::Gif: return u"gif"_q;
+	case FeedEventKind::Voice: return u"voice"_q;
+	case FeedEventKind::Round: return u"round"_q;
+	case FeedEventKind::Document: return u"document"_q;
 	}
 	Unexpected("Kind in KindString.");
 }
