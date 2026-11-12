@@ -38,6 +38,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/details/storage_file_utilities.h"
 #include "storage/details/storage_secret_chat_file.h"
 #include "storage/details/storage_secret_chat_keys.h"
+#include "storage/details/storage_secret_chat_keystore.h"
 #include "storage/details/storage_secret_chat_log.h"
 #include "storage/details/storage_secret_chat_master.h"
 #include "storage/details/storage_settings_scheme.h"

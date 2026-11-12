@@ -1,0 +1,21 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#pragma once
+
+#include "storage/details/storage_secret_chat_master.h"
+
+#include <memory>
+
+namespace Storage::details {
+
+[[nodiscard]] std::unique_ptr<SecretChatKeystore> CreateOsKeystore(
+	const QString &basePath);
+
+void RemoveSecretChatKeystoreElement(const QString &basePath);
+
+} // namespace Storage::details
