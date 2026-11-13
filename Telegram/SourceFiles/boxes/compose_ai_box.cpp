@@ -1840,8 +1840,7 @@ void ComposeAiContent::cancelRequest() {
 
 Api::ComposeWithAi::Request ComposeAiContent::prepareRequest() const {
 	auto result = Api::ComposeWithAi::Request{
-		.proofread = (_mode == ComposeAiMode::Fix)
-			|| (_chatStyle && _chatStyle->proofread()),
+		.proofread = (_mode == ComposeAiMode::Fix),
 		.emojify = (_mode != ComposeAiMode::Fix) && _emojify,
 	};
 	switch (_mode) {
@@ -1982,9 +1981,6 @@ void ComposeAiContent::applyChatStyle() {
 	if (!_chatStyle) {
 		return;
 	}
-	_chatStyle->proofreadChanges() | rpl::on_next([=] {
-		updateChatStyleChoice(false);
-	}, lifetime());
 	if (const auto style = _chatStyle->initial()) {
 		_mode = ComposeAiChatStyleMode(*style);
 		_emojify = style->emojify;

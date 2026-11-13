@@ -247,12 +247,6 @@ bool ChatStyleRow::toggled() const {
 }
 
 void ChatStyleRow::save(std::optional<Data::AiComposeStyle> style) {
-	const auto clear = !style;
-	if (clear) {
-		_chatStyle->clearStarted();
-	} else {
-		_chatStyle->saveStarted(*style);
-	}
 	const auto generation = ++_generation;
 	_pending = true;
 	_pendingStyle = style;
@@ -261,22 +255,13 @@ void ChatStyleRow::save(std::optional<Data::AiComposeStyle> style) {
 		_chatStyle->peer(),
 		std::move(style),
 		crl::guard(this, [=](bool) {
-			if (!settle(generation)) {
-				return;
-			} else if (clear) {
-				_chatStyle->clearConfirmed();
+			if (settle(generation)) {
+				refresh();
 			}
-			refresh();
 		}),
 		crl::guard(this, [=](const MTP::Error &error, bool current) {
 			if (!settle(generation)) {
 				return;
-			} else if (clear && current) {
-				_chatStyle->clearRefused();
-			} else if (clear) {
-				_chatStyle->clearConfirmed();
-			} else {
-				_chatStyle->saveRefused();
 			}
 			refresh();
 			if (current) {
@@ -371,8 +356,7 @@ ComposeAiChatStyle::ComposeAiChatStyle(
 , _initial(session->api().aiComposeStyles().lookup(peer))
 , _initialTone(_initial
 	? _initial->tone
-	: std::optional<Data::AiComposeStyleTone>())
-, _proofread(_initial && _initial->proofread) {
+	: std::optional<Data::AiComposeStyleTone>()) {
 	_session->api().aiComposeStyles().value(
 		peer
 	) | rpl::on_next([=](const std::optional<Data::AiComposeStyle> &style) {
@@ -477,39 +461,6 @@ rpl::producer<Data::AiComposeStyle> ComposeAiChatStyle::userChoices() const {
 	return _userChoices.events();
 }
 
-bool ComposeAiChatStyle::proofread() const {
-	return _proofread;
-}
-
-rpl::producer<> ComposeAiChatStyle::proofreadChanges() const {
-	return _proofreadChanges.events();
-}
-
-void ComposeAiChatStyle::saveStarted(const Data::AiComposeStyle &style) {
-	_proofreadRollback = false;
-	setProofread(style.proofread);
-}
-
-void ComposeAiChatStyle::saveRefused() {
-	const auto actual = _session->api().aiComposeStyles().lookup(_peer);
-	setProofread(actual && actual->proofread);
-}
-
-void ComposeAiChatStyle::clearStarted() {
-	_proofreadRollback = _proofreadRollback || _proofread;
-	setProofread(false);
-}
-
-void ComposeAiChatStyle::clearConfirmed() {
-	_proofreadRollback = false;
-}
-
-void ComposeAiChatStyle::clearRefused() {
-	if (base::take(_proofreadRollback)) {
-		setProofread(true);
-	}
-}
-
 const Data::AiComposeTone *ComposeAiChatStyle::findTone(
 		const Data::AiComposeStyleTone &reference) const {
 	const auto &list = _session->data().aiComposeTones().list();
@@ -548,13 +499,6 @@ void ComposeAiChatStyle::resolve(const Data::AiComposeStyleTone &reference) {
 				_initialTone = std::nullopt;
 			}
 		}));
-}
-
-void ComposeAiChatStyle::setProofread(bool proofread) {
-	if (_proofread != proofread) {
-		_proofread = proofread;
-		_proofreadChanges.fire({});
-	}
 }
 
 void AddComposeAiChatStyleRow(

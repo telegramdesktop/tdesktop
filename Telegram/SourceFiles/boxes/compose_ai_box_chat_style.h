@@ -70,14 +70,6 @@ public:
 	-> rpl::producer<std::optional<Data::AiComposeStyle>>;
 	[[nodiscard]] rpl::producer<Data::AiComposeStyle> userChoices() const;
 
-	[[nodiscard]] bool proofread() const;
-	[[nodiscard]] rpl::producer<> proofreadChanges() const;
-	void saveStarted(const Data::AiComposeStyle &style);
-	void saveRefused();
-	void clearStarted();
-	void clearConfirmed();
-	void clearRefused();
-
 private:
 	struct ResolvedTone {
 		Data::AiComposeStyleTone reference;
@@ -87,7 +79,6 @@ private:
 	[[nodiscard]] const Data::AiComposeTone *findTone(
 		const Data::AiComposeStyleTone &reference) const;
 	void resolve(const Data::AiComposeStyleTone &reference);
-	void setProofread(bool proofread);
 
 	const not_null<Main::Session*> _session;
 	const not_null<PeerData*> _peer;
@@ -98,9 +89,6 @@ private:
 	rpl::event_stream<> _tonesResolved;
 	rpl::variable<std::optional<Data::AiComposeStyle>> _choice;
 	rpl::event_stream<Data::AiComposeStyle> _userChoices;
-	rpl::event_stream<> _proofreadChanges;
-	bool _proofread = false;
-	bool _proofreadRollback = false;
 	rpl::lifetime _lifetime;
 
 };
