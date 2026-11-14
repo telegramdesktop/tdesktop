@@ -173,7 +173,9 @@ void WipePayloads(std::vector<SecretChatLogEntry> &entries) {
 }
 
 [[nodiscard]] bool SyncFile(QFile &file) {
-	file.flush();
+	if (!file.flush()) {
+		return false;
+	}
 #ifdef Q_OS_WIN
 	const auto handle = HANDLE(_get_osfhandle(file.handle()));
 	return handle != INVALID_HANDLE_VALUE
@@ -281,6 +283,9 @@ std::optional<QByteArray> SecretChatLog::readAt(
 		const SecretChatLogLocation &location,
 		qint64 expectedKey) {
 	if (_detached || !location.valid()) {
+		return std::nullopt;
+	}
+	if ((location.offset % kBlockSize) != 0) {
 		return std::nullopt;
 	}
 	if (!_opened && !ensureOpenedForWrite()) {
@@ -407,6 +412,8 @@ std::vector<SecretChatLogLocation> SecretChatLog::write(
 			).arg(_path));
 	}
 	if (_durable && !reachedDisk) {
+		_tornTail = true;
+	} else if (!flushed) {
 		_tornTail = true;
 	} else if (reachedDisk && (syncedAtEntry == chainAtEntry)) {
 		_synced = _chain;
@@ -791,8 +798,7 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 		}
 		_chain = chain;
 		_tornTail = false;
-		_file.flush();
-		if (!SyncPathToDisk(_path)) {
+		if (!_file.flush() || !SyncPathToDisk(_path)) {
 			LOG(("SecretChats Error: could not sync fresh log "
 				"'%1' to disk."
 				).arg(_path));
@@ -1259,8 +1265,7 @@ bool SecretChatLog::restartFresh() {
 		_detached = true;
 		return false;
 	}
-	_file.flush();
-	if (!SyncPathToDisk(_path)) {
+	if (!_file.flush() || !SyncPathToDisk(_path)) {
 		LOG(
 			("SecretChats Error: could not sync fresh log '%1' "
 				"to disk."
@@ -1493,7 +1498,14 @@ bool SecretChatLog::compact(
 		QFile::remove(ready);
 		return false;
 	}
-	fresh.flush();
+	if (!fresh.flush()) {
+		LOG(("SecretChats Error: could not write history log "
+			"compaction "
+			"'%1'.").arg(ready));
+		fresh.close();
+		QFile::remove(ready);
+		return false;
+	}
 	if (!SyncPathToDisk(ready)) {
 		LOG(("SecretChats Error: could not sync log '%1' to disk."
 			).arg(ready));
@@ -1550,6 +1562,8 @@ bool SecretChatLog::compactFromDisk(bool force) {
 }
 
 bool SecretChatLog::rebuildTornTail() {
+	_file.close();
+	_opened = false;
 	auto replayed = openAndReplay();
 	if (!replayed) {
 		return false;
@@ -1694,6 +1708,7 @@ bool SecretChatLog::appendJournalEntry() {
 bool SecretChatLog::compactJournal() {
 	const auto target = JournalPath(_path);
 	const auto temp = target + QLatin1Char('t');
+	auto next = QByteArray();
 	{
 		auto file = QFile(temp);
 		if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
@@ -1707,7 +1722,7 @@ bool SecretChatLog::compactJournal() {
 			entry.data() + sizeof(seq),
 			_journalMac.constData(),
 			kMacSize);
-		const auto next = JournalTag(
+		next = JournalTag(
 			_journalKey,
 			QByteArray(kMacSize, char(0)),
 			entry.left(kAnchorBodySize));
@@ -1733,7 +1748,7 @@ bool SecretChatLog::compactJournal() {
 		return false;
 	}
 	SecretChats::WipeAndClear(_journalTag);
-	_journalTag = QByteArray(kMacSize, char(0));
+	_journalTag = std::move(next);
 	_journalCount = 1;
 	return true;
 }
@@ -1909,8 +1924,9 @@ bool SecretChatLog::appendCatalogEntry(const CatalogEntry &entry) {
 	data.append(tag);
 	if (!_catalogFile.write(bytes::make_detached_span(data))) {
 		return false;
+	} else if (!_catalogFile.flush()) {
+		return false;
 	}
-	_catalogFile.flush();
 	SecretChats::WipeAndClear(_catalogTag);
 	_catalogTag = tag;
 	++_catalogCount;
@@ -1966,9 +1982,9 @@ bool SecretChatLog::rewriteCatalog(
 		}
 		tag = next;
 	}
-	file.flush();
+	const auto flushed = file.flush();
 	file.close();
-	if (!SyncPathToDisk(temp)) {
+	if (!flushed || !SyncPathToDisk(temp)) {
 		QFile::remove(temp);
 		return false;
 	}
