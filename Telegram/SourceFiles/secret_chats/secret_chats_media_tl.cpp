@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "secret_chats/secret_chats_media_tl.h"
 
+#include "secret_chats/secret_chats_tl_view.h"
+
 namespace SecretChats {
 namespace {
 
@@ -303,10 +305,9 @@ std::optional<SecretApi::MTPDecryptedMessageMedia> ParseMedia(
 	if (serialized.isEmpty() || (serialized.size() % 4 != 0)) {
 		return std::nullopt;
 	}
-	const auto prime = reinterpret_cast<const mtpPrime*>(
-		serialized.constData());
-	auto from = prime;
-	const auto end = prime + serialized.size() / sizeof(mtpPrime);
+	const auto primes = PrimesView(serialized);
+	auto from = primes.data();
+	const auto end = from + primes.size();
 	auto result = SecretApi::MTPDecryptedMessageMedia();
 	if (!result.read(from, end)) {
 		return std::nullopt;

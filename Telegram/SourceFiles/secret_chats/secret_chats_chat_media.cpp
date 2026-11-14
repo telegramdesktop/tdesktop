@@ -12,7 +12,6 @@
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
-#include "history/history_item_helpers.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
@@ -64,39 +63,11 @@ FullMsgId Chat::sendFile(
 		.groupedId = groupedId,
 		.replyToRandomId = replyToRandomId,
 	});
-	logAppend(_history.back());
+	auto &record = _history.back();
+	logAppend(record);
+	addLocalFileItem(record, caption, previewMedia, previewDocument);
 	if (arrivalWindowed()) {
-		materializeArrived(int(_history.size()) - 1);
-	} else {
-		const auto shownCaption = TextWithEntities{
-			caption.text,
-			RecordEntities(_history.back(), caption.text),
-		};
-		const auto itemReplyTo = recordReplyTo(_history.back());
-		auto fields = HistoryItemCommonFields{
-			.id = MsgId(msgId),
-			.flags = NewMessageFlags(_peer)
-				| MessageFlag::HasFromId
-				| (itemReplyTo
-					? MessageFlag::HasReplyInfo
-					: MessageFlag()),
-			.from = session().userPeerId(),
-			.replyTo = itemReplyTo,
-			.date = date,
-			.groupedId = groupedId,
-			.mediaSpoiler = isCovered(_history.back()),
-		};
-		if (previewDocument) {
-			history()->addNewLocalMessage(
-				std::move(fields),
-				previewDocument,
-				shownCaption);
-		} else {
-			history()->addNewLocalMessage(
-				std::move(fields),
-				shownCaption,
-				previewMedia);
-		}
+		registerArrivedIndex(int(_history.size()) - 1);
 	}
 
 	_pendingUploads[msgId] = {

@@ -138,18 +138,16 @@ int Chat::recordIndexByMsgId(MsgId around) const {
 }
 
 void Chat::materializeArrived(int index) {
+	materializeNewRecord(_history[index]);
+	registerArrivedIndex(index);
+}
+
+void Chat::registerArrivedIndex(int index) {
 	if (_fullyMaterialized) {
 		_fullyMaterialized = false;
 		_windowLo = _windowHi = -1;
 	}
-	const auto adjacent = (_windowHi >= 0) && (index == _windowHi + 1);
-	if (!adjacent && (index == 0 || !itemExistsAt(index - 1))) {
-		materializeNewRecord(_history[index]);
-		trimMaterializedSuffix();
-		return;
-	}
-	materializeNewRecord(_history[index]);
-	if (adjacent) {
+	if ((_windowHi >= 0) && (index == _windowHi + 1)) {
 		_windowHi = index;
 	} else {
 		trimMaterializedSuffix();

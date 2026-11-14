@@ -36,6 +36,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_entities.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_media.h"
+#include "secret_chats/secret_chats_tl_view.h"
 #include "secret_scheme.h"
 #include "storage/details/storage_secret_chat_log.h"
 #include "ui/text/format_values.h"
@@ -100,6 +101,30 @@ constexpr auto kResendServedPerWindow = 4096;
 [[nodiscard]] bool SearchInjectPoint(const char *point) {
 	const auto value = qEnvironmentVariable("TDESKTOP_SEARCH_INJECT");
 	return value == QLatin1String(point);
+}
+
+[[nodiscard]] std::optional<QByteArray> ExtractPendingObject(
+		const QByteArray &layer) {
+	if (layer.size() % int(sizeof(mtpPrime))) {
+		return std::nullopt;
+	}
+	const auto primes = PrimesView(layer);
+	auto from = primes.data();
+	const auto end = from + primes.size();
+	auto wrapper = SecretApi::MTPDecryptedMessageLayer();
+	if (!wrapper.read(from, end)) {
+		return std::nullopt;
+	}
+	auto serialized = mtpBuffer();
+	wrapper.c_decryptedMessageLayer().vmessage().write(serialized);
+	const auto wipe = gsl::finally([&] {
+		bytes::set_with_const(
+			bytes::make_span(serialized),
+			gsl::byte());
+	});
+	return QByteArray(
+		reinterpret_cast<const char*>(serialized.constData()),
+		serialized.size() * sizeof(mtpPrime));
 }
 
 [[nodiscard]] std::optional<StoredNotifySound> StoredSound(
@@ -705,25 +730,15 @@ void Chat::sendSticker(
 		.mediaTl = SerializeMedia(media),
 		.replyToRandomId = replyToRandomId,
 	});
-	logAppend(_history.back());
+	auto &record = _history.back();
+	logAppend(record);
+	addLocalFileItem(
+		record,
+		tr::marked(),
+		MTP_messageMediaEmpty(),
+		document);
 	if (arrivalWindowed()) {
-		materializeArrived(int(_history.size()) - 1);
-	} else {
-		const auto itemReplyTo = recordReplyTo(_history.back());
-		history()->addNewLocalMessage(
-			{
-				.id = MsgId(msgId),
-				.flags = NewMessageFlags(_peer)
-					| MessageFlag::HasFromId
-					| (itemReplyTo
-						? MessageFlag::HasReplyInfo
-						: MessageFlag()),
-				.from = session().userPeerId(),
-				.replyTo = itemReplyTo,
-				.date = date,
-			},
-			document,
-			tr::marked());
+		registerArrivedIndex(int(_history.size()) - 1);
 	}
 
 	using Flag = SecretApi::MTPDdecryptedMessage::Flag;
@@ -1336,13 +1351,13 @@ void Chat::handleDecrypted(
 	const auto wipeObject = gsl::finally([&] { WipeAndClear(object); });
 	Expects(object.size() % 4 == 0);
 
-	const auto prime = reinterpret_cast<const mtpPrime*>(
-		object.constData());
-	const auto end = prime + object.size() / sizeof(mtpPrime);
+	const auto primes = PrimesView(object);
+	const auto end = primes.data() + primes.size();
 
 	if (object.size() >= 4
-		&& *prime == SecretApi::mtpc_decryptedMessageService8) {
-		auto from = prime;
+		&& *primes.data()
+			== SecretApi::mtpc_decryptedMessageService8) {
+		auto from = primes.data();
 		auto bare = SecretApi::MTPDecryptedMessage();
 		if (bare.read(
 			from,
@@ -1373,7 +1388,7 @@ void Chat::handleDecrypted(
 		}
 	}
 
-	auto from = prime;
+	auto from = primes.data();
 	auto wrapper = SecretApi::MTPDecryptedMessageLayer();
 	if (!wrapper.read(from, end)) {
 		LOG(
@@ -1532,13 +1547,23 @@ bool Chat::decryptPending(PendingInbound &message) const {
 		if (!key) {
 			return false;
 		}
-		const auto decrypted = tryDecrypt(
+		auto decrypted = tryDecrypt(
 			*key,
 			bytes::make_span(message.sealed));
 		if (!decrypted) {
 			return false;
 		}
-		message.object = decrypted->object;
+		const auto wipeDecrypted = gsl::finally([&] {
+			WipeAndClear(decrypted->object);
+		});
+		auto object = ExtractPendingObject(decrypted->object);
+		if (!object) {
+			LOG(("SecretChats Error: could not parse a queued "
+				"layer in "
+				"chat %1.").arg(_state.rawId));
+			return false;
+		}
+		message.object = std::move(*object);
 		message.version = decrypted->version;
 	}
 	return !message.object.isEmpty();
@@ -1603,10 +1628,9 @@ void Chat::injectViaBotForTest(
 }
 
 void Chat::applyInbound(const PendingInbound &message) {
-	const auto prime = reinterpret_cast<const mtpPrime*>(
-		message.object.constData());
-	auto from = prime;
-	const auto end = prime + message.object.size() / sizeof(mtpPrime);
+	const auto primes = PrimesView(message.object);
+	auto from = primes.data();
+	const auto end = from + primes.size();
 	auto parsed = SecretApi::MTPDecryptedMessage();
 	if (!parsed.read(from, end)) {
 		LOG(("SecretChats Error: could not parse content in chat %1."
@@ -1890,6 +1914,42 @@ void Chat::materializeRecord(const HistoryRecord &record) {
 void Chat::materializeNewRecord(const HistoryRecord &record) {
 	history()->addNewLocalMessage(
 		not_null<HistoryItem*>(createMaterializedItem(record)));
+}
+
+void Chat::addLocalFileItem(
+		HistoryRecord &record,
+		const TextWithEntities &caption,
+		const MTPMessageMedia &previewMedia,
+		DocumentData *previewDocument) {
+	const auto shownCaption = TextWithEntities{
+		caption.text,
+		RecordEntities(record, caption.text),
+	};
+	const auto replyTo = recordReplyTo(record);
+	auto fields = HistoryItemCommonFields{
+		.id = MsgId(record.msgId),
+		.flags = NewMessageFlags(_peer)
+			| MessageFlag::HasFromId
+			| (replyTo
+				? MessageFlag::HasReplyInfo
+				: MessageFlag()),
+		.from = session().userPeerId(),
+		.replyTo = replyTo,
+		.date = record.date,
+		.groupedId = record.groupedId,
+		.mediaSpoiler = isCovered(record),
+	};
+	if (previewDocument) {
+		history()->addNewLocalMessage(
+			std::move(fields),
+			previewDocument,
+			shownCaption);
+	} else {
+		history()->addNewLocalMessage(
+			std::move(fields),
+			shownCaption,
+			previewMedia);
+	}
 }
 
 void Chat::materializeOlderRange(int from, int tillExclusive) {
@@ -2587,10 +2647,9 @@ void Chat::serveResend(int32 startWire, int32 endWire) {
 }
 
 void Chat::maybeServeEarlyResend(const PendingInbound &message) {
-	const auto prime = reinterpret_cast<const mtpPrime*>(
-		message.object.constData());
-	auto from = prime;
-	const auto end = prime + message.object.size() / sizeof(mtpPrime);
+	const auto primes = PrimesView(message.object);
+	auto from = primes.data();
+	const auto end = from + primes.size();
 	auto parsed = SecretApi::MTPDecryptedMessage();
 	if (!parsed.read(from, end)) {
 		return;

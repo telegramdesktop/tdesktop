@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_entities.h"
 
 #include "data/stickers/data_custom_emoji.h"
+#include "secret_chats/secret_chats_tl_view.h"
 #include "ui/basic_click_handlers.h"
 
 namespace SecretChats {
@@ -329,10 +330,9 @@ QVector<SecretApi::MTPMessageEntity> ParseEntities(
 	if (serialized.isEmpty() || (serialized.size() % 4 != 0)) {
 		return {};
 	}
-	const auto prime = reinterpret_cast<const mtpPrime*>(
-		serialized.constData());
-	auto from = prime;
-	const auto end = prime + serialized.size() / sizeof(mtpPrime);
+	const auto primes = PrimesView(serialized);
+	auto from = primes.data();
+	const auto end = from + primes.size();
 	auto result = MTPVector<SecretApi::MTPMessageEntity>();
 	if (!result.read(from, end)) {
 		return {};

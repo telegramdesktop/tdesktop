@@ -462,6 +462,12 @@ private:
 	[[nodiscard]] bool itemExistsAt(int index) const;
 	[[nodiscard]] int materializedSuffixLo() const;
 	void materializeArrived(int index);
+	void registerArrivedIndex(int index);
+	void addLocalFileItem(
+		HistoryRecord &record,
+		const TextWithEntities &caption,
+		const MTPMessageMedia &previewMedia,
+		DocumentData *previewDocument);
 	void trimMaterializedSuffix();
 	void scheduleTtlCheck();
 	void destroyExpiredRecords();
