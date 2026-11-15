@@ -1750,8 +1750,7 @@ bool SecretChatLog::compactJournal() {
 		}
 		file.close();
 	}
-	QFile::remove(target);
-	if (!QFile::rename(temp, target)) {
+	if (!ReplaceFileAtomic(temp, target)) {
 		QFile::remove(temp);
 		return false;
 	}
