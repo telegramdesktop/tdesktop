@@ -69,10 +69,13 @@ void Chat::ensurePayloadsAt(const std::vector<int> &indexes) {
 	if (requests.empty()) {
 		return;
 	}
-	const auto payloads = _owner->loadHistoryPayloads(
+	auto payloads = _owner->loadHistoryPayloads(
 		id(),
 		requests);
 	applyPayloads(wanted, payloads);
+	for (auto &payload : payloads) {
+		WipeAndClear(payload);
+	}
 }
 
 void Chat::applyPayloads(
@@ -293,7 +296,7 @@ void Chat::loadHistoryRecords() {
 		}
 	}
 	if (needMigration) {
-		const auto entries = _owner->loadHistoryEntries(id());
+		auto entries = _owner->loadHistoryEntries(id());
 		_history.reserve(entries.size());
 		for (const auto &entry : entries) {
 			auto record = HistoryRecord();
@@ -318,6 +321,9 @@ void Chat::loadHistoryRecords() {
 			record.payloadMac = entry.location.mac;
 			RefreshMediaFlags(record);
 			_history.push_back(std::move(record));
+		}
+		for (auto &entry : entries) {
+			WipeAndClear(entry.payload);
 		}
 		if (!_history.empty()) {
 			auto written = std::vector<QByteArray>();
@@ -347,12 +353,13 @@ void Chat::loadHistoryRecords() {
 		probeAt(0);
 		probeAt(int(_history.size()) / 2);
 		probeAt(int(_history.size()) - 1);
-		const auto payloads = _owner->loadHistoryPayloads(
+		auto payloads = _owner->loadHistoryPayloads(
 			id(),
 			probes);
 		auto readable = false;
-		for (const auto &payload : payloads) {
+		for (auto &payload : payloads) {
 			readable = readable || !payload.isEmpty();
+			WipeAndClear(payload);
 		}
 		if (!readable && _owner->historyUnavailable(id())) {
 			LOG(("SecretChats Error: payload log of chat %1 is "
