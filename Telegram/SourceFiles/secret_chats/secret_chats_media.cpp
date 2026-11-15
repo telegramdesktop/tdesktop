@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "secret_chats/secret_chats_media.h"
 
+#include "base/openssl_help.h"
 #include "base/random.h"
 #include "data/stickers/data_stickers_set.h"
 #include "data/data_document.h"
@@ -23,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QBuffer>
 #include <QtGui/QImageReader>
+#include <gsl/gsl>
 
 namespace SecretChats {
 namespace {
@@ -34,6 +36,20 @@ constexpr auto kThumbQuality = 55;
 constexpr auto kMaxThumbDecodeSide = 320;
 constexpr auto kMaxThumbDecodeArea
 	= 4 * kMaxThumbDecodeSide * kMaxThumbDecodeSide;
+
+void WipeImagePixels(QImage &image) {
+	if (image.isNull()) {
+		return;
+	}
+	const auto format = image.format();
+	if (format != QImage::Format_ARGB32
+		&& format != QImage::Format_RGB32
+		&& format != QImage::Format_Grayscale8) {
+		return;
+	}
+	image.detach();
+	OPENSSL_cleanse(image.bits(), size_t(image.sizeInBytes()));
+}
 
 [[nodiscard]] bool ValidFileFields(
 		const EnvelopeFile &file,
@@ -80,10 +96,12 @@ constexpr auto kMaxThumbDecodeArea
 	if (!image.isNull()
 		&& (image.width() > kMaxThumbDecodeSide
 			|| image.height() > kMaxThumbDecodeSide)) {
-		image = image.scaled(
+		auto scaled = image.scaled(
 			{ kMaxThumbDecodeSide, kMaxThumbDecodeSide },
 			Qt::KeepAspectRatio,
 			Qt::SmoothTransformation);
+		WipeImagePixels(image);
+		image = std::move(scaled);
 	}
 	return image;
 }
@@ -121,14 +139,18 @@ constexpr auto kMaxThumbDecodeArea
 
 	auto inlineThumb = QByteArray();
 	auto thumbLocation = ImageWithLocation();
+	auto thumbImage = QImage();
+	const auto wipeThumb = gsl::finally([&] {
+		WipeImagePixels(thumbImage);
+	});
 	if (!fields.thumb.isEmpty()) {
 		if (!Images::FromInlineBytes(fields.thumb).isNull()) {
 			inlineThumb = fields.thumb;
 		} else {
-			const auto image = ReadThumb(fields.thumb);
-			if (!image.isNull()) {
+			thumbImage = ReadThumb(fields.thumb);
+			if (!thumbImage.isNull()) {
 				thumbLocation = Images::FromImageInMemory(
-					image,
+					thumbImage,
 					"JPG",
 					fields.thumb);
 			}
@@ -249,6 +271,7 @@ struct InlineThumb {
 };
 
 [[nodiscard]] InlineThumb MakeInlineThumb(QImage image) {
+	const auto wipe = gsl::finally([&] { WipeImagePixels(image); });
 	if (image.isNull()) {
 		return {};
 	}
