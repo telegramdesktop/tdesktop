@@ -111,7 +111,7 @@ bool ReplaceFileAtomic(const QString &temp, const QString &target) {
 			QDir::toNativeSeparators(temp).utf16()),
 		reinterpret_cast<const wchar_t*>(
 			QDir::toNativeSeparators(target).utf16()),
-		MOVEFILE_REPLACE_EXISTING);
+		MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
 	return result != 0;
 #else // Q_OS_WIN
 	return ::rename(
@@ -122,8 +122,22 @@ bool ReplaceFileAtomic(const QString &temp, const QString &target) {
 
 bool SyncDirectoryToDisk(const QString &path) {
 #ifdef Q_OS_WIN
-	// NTFS metadata is journaled; the extra handle is not worth it.
-	return true;
+	const auto directory = QDir::toNativeSeparators(
+		QFileInfo(path).absolutePath());
+	const auto handle = CreateFileW(
+		reinterpret_cast<const wchar_t*>(directory.utf16()),
+		GENERIC_READ | GENERIC_WRITE,
+		FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+		nullptr,
+		OPEN_EXISTING,
+		FILE_FLAG_BACKUP_SEMANTICS,
+		nullptr);
+	if (handle == INVALID_HANDLE_VALUE) {
+		return false;
+	}
+	const auto result = FlushFileBuffers(handle) != 0;
+	CloseHandle(handle);
+	return result;
 #else // Q_OS_WIN
 	const auto dir = QFile::encodeName(QFileInfo(path).absolutePath());
 	const auto fd = ::open(dir.constData(), O_RDONLY | O_DIRECTORY);
