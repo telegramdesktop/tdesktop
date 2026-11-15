@@ -885,6 +885,13 @@ int Instance::recordIndexByMsgId(
 	return 0;
 }
 
+MsgId Instance::firstUnreadMsgId(not_null<SecretChatData*> peer) const {
+	if (const auto chat = chatByRawId(peer->rawId())) {
+		return chat->firstUnreadMsgId();
+	}
+	return MsgId(0);
+}
+
 void Instance::sendTyping(not_null<SecretChatData*> peer, bool typing) {
 	if (const auto chat = chatByRawId(peer->rawId())) {
 		chat->sendTyping(typing);

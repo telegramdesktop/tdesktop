@@ -120,6 +120,7 @@ public:
 		return { _windowLo, _windowHi };
 	}
 	[[nodiscard]] int recordIndexByMsgId(MsgId around) const;
+	[[nodiscard]] MsgId firstUnreadMsgId() const;
 	void openTimedMedia(MsgId msgId);
 	[[nodiscard]] bool mediaCovered(MsgId msgId) const;
 	[[nodiscard]] int32 mediaTtl(MsgId msgId) const;

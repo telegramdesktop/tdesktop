@@ -65,14 +65,18 @@ namespace {
 		Data::MessagePosition aroundId,
 		int limitBefore,
 		int limitAfter) {
+	auto &secretChats = history->owner().session().secretChats();
 	auto aroundMsg = MsgId(1);
-	if (aroundId == Data::MaxMessagePosition
-		|| aroundId == Data::UnreadMessagePosition) {
+	if (aroundId == Data::MaxMessagePosition) {
 		aroundMsg = MsgId(0x7FFFFFFFFFFFFFFF);
+	} else if (aroundId == Data::UnreadMessagePosition) {
+		aroundMsg = secretChats.firstUnreadMsgId(secret);
+		if (!aroundMsg) {
+			aroundMsg = MsgId(0x7FFFFFFFFFFFFFFF);
+		}
 	} else if (aroundId != Data::MinMessagePosition) {
 		aroundMsg = aroundId.fullId.msg;
 	}
-	auto &secretChats = history->owner().session().secretChats();
 	const auto window = secretChats.materializeAround(
 		secret,
 		aroundMsg,
@@ -91,22 +95,15 @@ namespace {
 		result.skippedBefore = result.skippedAfter = window.fullCount;
 		return result;
 	}
-	const auto resolveAroundIndex = [&] {
-		if (aroundId == Data::MinMessagePosition) {
-			return 0;
-		} else if (aroundId == Data::MaxMessagePosition
-			|| aroundId == Data::UnreadMessagePosition) {
-			return count - 1;
-		}
-		const auto msg = aroundId.fullId.msg;
-		const auto first = ranges::lower_bound(
-			ids,
-			msg,
-			ranges::less(),
-			&FullMsgId::msg);
-		return std::clamp(int(first - begin(ids)), 0, count - 1);
-	};
-	const auto aroundIndex = resolveAroundIndex();
+	const auto first = ranges::lower_bound(
+		ids,
+		aroundMsg,
+		ranges::less(),
+		&FullMsgId::msg);
+	const auto aroundIndex = std::clamp(
+		int(first - begin(ids)),
+		0,
+		count - 1);
 	const auto from = std::max(aroundIndex - limitBefore, 0);
 	const auto till = std::min(aroundIndex + limitAfter + 1, count);
 

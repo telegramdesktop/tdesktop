@@ -137,6 +137,15 @@ int Chat::recordIndexByMsgId(MsgId around) const {
 	return (i == end(_history)) ? (total - 1) : int(i - begin(_history));
 }
 
+MsgId Chat::firstUnreadMsgId() const {
+	for (const auto &record : _history) {
+		if (record.unread) {
+			return MsgId(record.msgId);
+		}
+	}
+	return MsgId(0);
+}
+
 void Chat::materializeArrived(int index) {
 	materializeNewRecord(_history[index]);
 	registerArrivedIndex(index);
