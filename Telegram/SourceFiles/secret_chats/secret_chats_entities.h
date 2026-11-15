@@ -10,6 +10,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_scheme.h"
 #include "ui/text/text_entity.h"
 
+namespace Main {
+class Session;
+} // namespace Main
+
 namespace SecretChats {
 
 [[nodiscard]] QVector<SecretApi::MTPMessageEntity> EntitiesToSecret(
@@ -17,9 +21,11 @@ namespace SecretChats {
 	int32 layer);
 
 [[nodiscard]] EntitiesInText EntitiesFromSecret(
+	not_null<Main::Session*> session,
 	const QVector<SecretApi::MTPMessageEntity> &entities);
 
 [[nodiscard]] EntitiesInText InboundEntities(
+	not_null<Main::Session*> session,
 	const QString &text,
 	const QVector<SecretApi::MTPMessageEntity> &entities);
 

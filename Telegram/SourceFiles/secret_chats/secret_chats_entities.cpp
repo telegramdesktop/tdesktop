@@ -8,8 +8,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_entities.h"
 
 #include "data/stickers/data_custom_emoji.h"
+#include "data/data_session.h"
+#include "data/data_user.h"
+#include "main/main_session.h"
 #include "secret_chats/secret_chats_tl_view.h"
 #include "ui/basic_click_handlers.h"
+
+#include <limits>
 
 namespace SecretChats {
 namespace {
@@ -29,6 +34,7 @@ constexpr auto kSpoilerAndCustomEmojiLayer = 144;
 	case EntityType::Spoiler:
 	case EntityType::CustomUrl:
 	case EntityType::CustomEmoji:
+	case EntityType::MentionName:
 		return true;
 	}
 	return false;
@@ -58,6 +64,21 @@ QVector<SecretApi::MTPMessageEntity> EntitiesToSecret(
 					offset,
 					length));
 			break;
+		case EntityType::MentionName: {
+			const auto fields
+				= TextUtilities::MentionNameDataToFields(
+				entity.data());
+			const auto max = uint64(
+				std::numeric_limits<int32>::max());
+			if (fields.userId > 0 && fields.userId <= max) {
+				result.push_back(
+					SecretApi::
+						MTP_messageEntityMentionName(
+					offset,
+					length,
+					MTP_int(int32(fields.userId))));
+			}
+		} break;
 		case EntityType::Hashtag:
 			result.push_back(
 				SecretApi::MTP_messageEntityHashtag(
@@ -169,6 +190,7 @@ QVector<SecretApi::MTPMessageEntity> EntitiesToSecret(
 }
 
 EntitiesInText EntitiesFromSecret(
+		not_null<Main::Session*> session,
 		const QVector<SecretApi::MTPMessageEntity> &entities) {
 	auto result = EntitiesInText();
 	result.reserve(entities.size());
@@ -241,7 +263,25 @@ EntitiesInText EntitiesFromSecret(
 				d.vlength().v,
 				url,
 			});
-		}, [&](const SecretApi::MTPDmessageEntityMentionName &) {
+		}, [&](const SecretApi::MTPDmessageEntityMentionName &d) {
+			if (d.vuser_id().v <= 0) {
+				return;
+			}
+			const auto userId = UserId(uint64(d.vuser_id().v));
+			const auto user = session->data().userLoaded(userId);
+			result.push_back({
+				EntityType::MentionName,
+				d.voffset().v,
+				d.vlength().v,
+				TextUtilities::MentionNameDataFromFields({
+					.selfId =
+						session->userId().bare,
+					.userId = userId.bare,
+					.accessHash = user
+					? user->accessHash()
+						: 0,
+				}),
+			});
 		}, [&](const SecretApi::MTPDmessageEntityPhone &d) {
 			result.push_back({
 				EntityType::Phone,
@@ -299,6 +339,7 @@ EntitiesInText EntitiesFromSecret(
 }
 
 EntitiesInText InboundEntities(
+		not_null<Main::Session*> session,
 		const QString &text,
 		const QVector<SecretApi::MTPMessageEntity> &entities) {
 	auto result = TextUtilities::ParseEntities(
@@ -307,7 +348,7 @@ EntitiesInText InboundEntities(
 			| TextParseMentions
 			| TextParseHashtags
 			| TextParseBotCommands).entities;
-	for (const auto &entity : EntitiesFromSecret(entities)) {
+	for (const auto &entity : EntitiesFromSecret(session, entities)) {
 		if (IsFormattingEntity(entity)
 			&& (entity.offset() >= 0)
 			&& (entity.length() > 0)

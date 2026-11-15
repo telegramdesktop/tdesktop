@@ -185,12 +185,13 @@ QByteArray BuildWrapper(
 }
 
 EntitiesInText RecordEntities(
+		not_null<Main::Session*> session,
 		const HistoryRecord &record,
 		const QString &text) {
 	const auto wire = ParseEntities(record.entitiesTl);
 	return record.out
-		? EntitiesFromSecret(wire)
-		: InboundEntities(text, wire);
+		? EntitiesFromSecret(session, wire)
+		: InboundEntities(session, text, wire);
 }
 
 } // namespace ChatHelpers
@@ -1877,7 +1878,7 @@ bool Chat::addTextMessage(
 		},
 		TextWithEntities{
 			text,
-			RecordEntities(record, text),
+			RecordEntities(&session(), record, text),
 		},
 		MTP_messageMediaEmpty());
 	return true;
@@ -1957,7 +1958,10 @@ HistoryItem *Chat::createMaterializedItem(const HistoryRecord &record) {
 			},
 			TextWithEntities{
 				record.text,
-				RecordEntities(record, record.text),
+				RecordEntities(
+					&session(),
+					record,
+					record.text),
 			},
 			MTP_messageMediaEmpty()).get()
 		: createMaterializedMediaItem(record);
@@ -1984,7 +1988,7 @@ void Chat::addLocalFileItem(
 		DocumentData *previewDocument) {
 	const auto shownCaption = TextWithEntities{
 		caption.text,
-		RecordEntities(record, caption.text),
+		RecordEntities(&session(), record, caption.text),
 	};
 	const auto replyTo = recordReplyTo(record);
 	auto fields = HistoryItemCommonFields{

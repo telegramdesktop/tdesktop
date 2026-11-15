@@ -375,7 +375,7 @@ HistoryItem *Chat::createMaterializedMediaItem(const HistoryRecord &record) {
 		: QString();
 	const auto caption = TextWithEntities{
 		captionText,
-		RecordEntities(record, captionText),
+		RecordEntities(&session(), record, captionText),
 	};
 	return !materialized
 		? history->makeMessage(

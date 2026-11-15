@@ -12,6 +12,7 @@ inline constexpr auto kMaxInboundTtl = TimeId(365 * 24 * 60 * 60);
 		int xIn,
 		const SecretApi::MTPDecryptedMessage &message);
 [[nodiscard]] EntitiesInText RecordEntities(
+		not_null<Main::Session*> session,
 		const HistoryRecord &record,
 		const QString &text);
 
