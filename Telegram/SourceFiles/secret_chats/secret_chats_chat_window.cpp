@@ -149,6 +149,14 @@ void Chat::registerArrivedIndex(int index) {
 	}
 	if ((_windowHi >= 0) && (index == _windowHi + 1)) {
 		_windowHi = index;
+		const auto newLo = std::max(
+			_windowLo,
+			_windowHi
+				- kMaterializedWindowCap
+				- kMaterializedSuffixCap
+				+ 1);
+		destroyRange(_windowLo, newLo);
+		_windowLo = newLo;
 	} else {
 		trimMaterializedSuffix();
 	}
@@ -166,6 +174,19 @@ void Chat::trimMaterializedSuffix() {
 			item->destroy();
 		}
 		++suffix;
+	}
+	_dematerializing = wasDematerializing;
+}
+
+void Chat::destroyRange(int from, int tillExclusive) {
+	const auto wasDematerializing = _dematerializing;
+	_dematerializing = true;
+	for (auto i = from; i < tillExclusive; ++i) {
+		if (const auto item = session().data().message(
+				_peer->id,
+				MsgId(_history[i].msgId))) {
+			item->destroy();
+		}
 	}
 	_dematerializing = wasDematerializing;
 }
@@ -217,18 +238,6 @@ void Chat::materializeAround(MsgId around, int before, int after) {
 		return;
 	}
 	const auto suffix = materializedSuffixLo();
-	const auto destroyRange = [&](int from, int tillExclusive) {
-		const auto wasDematerializing = _dematerializing;
-		_dematerializing = true;
-		for (auto i = from; i < tillExclusive; ++i) {
-			if (const auto item = session().data().message(
-					_peer->id,
-					MsgId(_history[i].msgId))) {
-				item->destroy();
-			}
-		}
-		_dematerializing = wasDematerializing;
-	};
 	const auto buildFresh = [&](int lo, int hi) {
 		buildWindow(lo, hi);
 		if (_fullyMaterialized) {

@@ -469,6 +469,7 @@ private:
 		const MTPMessageMedia &previewMedia,
 		DocumentData *previewDocument);
 	void trimMaterializedSuffix();
+	void destroyRange(int from, int tillExclusive);
 	void scheduleTtlCheck();
 	void destroyExpiredRecords();
 	void applyHistoryCounts();
