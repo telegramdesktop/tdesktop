@@ -600,7 +600,10 @@ void Instance::sendFile(
 		groupedId,
 		replyTo,
 		int32(file->to.options.ttlSeconds));
-	_session->uploader().upload(itemId, file);
+	if (!itemId) {
+		return;
+	}
+	_session->uploader().upload(*itemId, file);
 }
 
 void Instance::sendSticker(

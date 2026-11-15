@@ -85,7 +85,7 @@ public:
 	void abortLostUpdates();
 
 	void sendText(const TextWithEntities &text, MsgId replyTo);
-	[[nodiscard]] FullMsgId sendFile(
+	[[nodiscard]] std::optional<FullMsgId> sendFile(
 		uint64 fileId,
 		const FileSecret &secret,
 		const SecretApi::MTPDecryptedMessageMedia &media,

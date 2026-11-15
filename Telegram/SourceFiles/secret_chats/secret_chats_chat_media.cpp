@@ -29,7 +29,7 @@ using ChatHelpers::kMaxInboundTtl;
 using ChatHelpers::BuildWrapper;
 using ChatHelpers::RecordEntities;
 
-FullMsgId Chat::sendFile(
+std::optional<FullMsgId> Chat::sendFile(
 		uint64 fileId,
 		const FileSecret &secret,
 		const SecretApi::MTPDecryptedMessageMedia &media,
@@ -66,7 +66,7 @@ FullMsgId Chat::sendFile(
 	auto &record = _history.back();
 	if (!logAppend(record)) {
 		dropSendingMedia(msgId);
-		return { _peer->id, MsgId(msgId) };
+		return std::nullopt;
 	}
 	addLocalFileItem(record, caption, previewMedia, previewDocument);
 	if (arrivalWindowed()) {
@@ -83,7 +83,7 @@ FullMsgId Chat::sendFile(
 		.groupedId = groupedId,
 		.replyToRandomId = replyToRandomId,
 	};
-	return { _peer->id, MsgId(msgId) };
+	return FullMsgId{ _peer->id, MsgId(msgId) };
 }
 
 void Chat::sendUploadedFile(int64 msgId, const Api::RemoteFileInfo &info) {
