@@ -9918,6 +9918,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_secret_chat_created" = "You joined the secret chat";
 "lng_secret_chat_closed" = "Secret chat cancelled";
 "lng_secret_chat_key_title" = "Encryption Key";
+"lng_secret_chat_key_not_ready" = "The encryption key is not ready yet.";
 "lng_secret_chat_key_about" = "This image and text were derived from the encryption key for this secret chat with {user}.";
 "lng_secret_chat_key_about_verify" = "If they look the same on {user}'s device, end-to-end encryption is guaranteed.";
 "lng_secret_chat_key_link" = "Learn more at telegram.org";

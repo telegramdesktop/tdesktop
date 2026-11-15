@@ -99,6 +99,7 @@ void SecretChatKeyBox(
 	chat->keyHashValue(
 	) | rpl::on_next([=](const QByteArray &keyHash) {
 		*identicon = SecretChatKeyImage(keyHash, size);
+		image->resize(image->width(), keyHash.isEmpty() ? 0 : size);
 		image->update();
 	}, image->lifetime());
 	image->paintRequest(
@@ -117,7 +118,9 @@ void SecretChatKeyBox(
 		hexWrap,
 		chat->keyHashValue() | rpl::map(
 			[](const QByteArray &keyHash) {
-			return HexText(keyHash);
+			return keyHash.isEmpty()
+				? tr::lng_secret_chat_key_not_ready(tr::now)
+				: HexText(keyHash);
 		}),
 		*hexStyle);
 	rpl::combine(
