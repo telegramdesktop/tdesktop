@@ -324,7 +324,7 @@ public:
 	void replaceSecretChatHeads(
 		SecretChatId id,
 		const std::vector<QByteArray> &heads);
-	void writeSecretChatHead(
+	[[nodiscard]] bool writeSecretChatHead(
 		SecretChatId id,
 		int64 msgId,
 		const QByteArray &head);

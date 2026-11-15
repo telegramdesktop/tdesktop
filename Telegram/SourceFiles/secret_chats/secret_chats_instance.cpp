@@ -994,11 +994,11 @@ void Instance::replaceHeads(
 	_session->local().replaceSecretChatHeads(id, heads);
 }
 
-void Instance::writeHead(
+bool Instance::writeHead(
 		SecretChatId id,
 		int64 msgId,
 		const QByteArray &head) {
-	_session->local().writeSecretChatHead(id, msgId, head);
+	return _session->local().writeSecretChatHead(id, msgId, head);
 }
 
 auto Instance::writeHistoryPayload(

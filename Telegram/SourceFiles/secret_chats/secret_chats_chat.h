@@ -443,7 +443,7 @@ private:
 	void unloadPayloadAt(int index);
 	void unloadPayloads();
 	void unloadPayloadOutside(int from, int till);
-	void writeHead(const HistoryRecord &record);
+	[[nodiscard]] bool writeHead(const HistoryRecord &record);
 	void writeRecord(HistoryRecord &record, bool updatePayload);
 	void removeRecordStorage(int64 msgId);
 	void indexRandomIds();

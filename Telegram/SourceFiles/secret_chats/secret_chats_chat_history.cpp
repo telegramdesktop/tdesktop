@@ -150,8 +150,8 @@ void Chat::unloadPayloadOutside(int from, int till) {
 	}
 }
 
-void Chat::writeHead(const HistoryRecord &record) {
-	_owner->writeHead(
+bool Chat::writeHead(const HistoryRecord &record) {
+	return _owner->writeHead(
 		id(),
 		record.msgId,
 		SerializeHead(record));
@@ -182,7 +182,7 @@ void Chat::writeRecord(HistoryRecord &record, bool updatePayload) {
 		invalidateSearchCache();
 		writeSearchSlot(record);
 	}
-	writeHead(record);
+	(void)writeHead(record);
 }
 
 void Chat::removeRecordStorage(int64 msgId) {

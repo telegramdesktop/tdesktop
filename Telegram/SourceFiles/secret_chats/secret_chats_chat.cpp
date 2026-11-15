@@ -2159,14 +2159,18 @@ bool Chat::logAppend(HistoryRecord &record) {
 	if (!SearchInjectPoint("payload-slot")) {
 		writeSearchSlot(record);
 	}
-	if (!SearchInjectPoint("slot-head")) {
-		writeHead(record);
+	if (!SearchInjectPoint("slot-head")
+		&& !writeHead(record)) {
+		LOG(("SecretChats Error: could not append the head of record "
+			"%1."
+			).arg(record.msgId));
+		return false;
 	}
 	return true;
 }
 
 void Chat::logUpdate(const HistoryRecord &record) {
-	writeHead(record);
+	(void)writeHead(record);
 }
 
 void Chat::logUpdatePayload(HistoryRecord &record) {

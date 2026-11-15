@@ -173,22 +173,26 @@ std::vector<QByteArray> Account::readSecretChatHeads(SecretChatId id) {
 	return log ? log->readAll() : std::vector<QByteArray>{};
 }
 
-void Account::writeSecretChatHead(
+bool Account::writeSecretChatHead(
 		SecretChatId id,
 		int64 msgId,
 		const QByteArray &head) {
 	auto i = _secretChatsMap.find(id);
 	if (i == _secretChatsMap.cend() || head.isEmpty()) {
-		return;
+		return false;
 	}
 	const auto log = secretChatHeadsLog(id, i->second);
+	auto written = false;
 	if (log) {
-		(void)log->write({{
+		(void)log->write(
+			{{
 			.type = details::SecretChatLogOp::Type::Append,
 			.key = msgId,
 			.payload = head,
-		}});
+		}},
+			&written);
 	}
+	return written;
 }
 
 void Account::replaceSecretChatHeads(
