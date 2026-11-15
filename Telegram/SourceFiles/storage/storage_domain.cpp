@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/mtproto_config.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "storage/details/storage_file_utilities.h"
+#include "storage/details/storage_secret_chat_file.h"
 #include "storage/serialize_common.h"
 #include "storage/storage_account.h"
 #include "tgw/tgw_storage.h"
@@ -861,6 +862,9 @@ bool Domain::removeWalletKeyring() {
 		if (QFileInfo::exists(path) && !QFile::remove(path)) {
 			result = false;
 		}
+	}
+	if (!details::SyncDirectoryToDisk(base + 's')) {
+		result = false;
 	}
 	return result;
 }
