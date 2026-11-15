@@ -1441,6 +1441,7 @@ bool SecretChatLog::compact(
 	const auto packSize = std::clamp(_batchSize, 1, kMaxBatchRecords);
 	auto pack = std::vector<SecretChatLogBatchEntry>();
 	pack.reserve(packSize);
+	auto packBytes = int64(kBatchHeaderSize);
 	auto pending = std::vector<SecretChatLogEntry>();
 	const auto flushPack = [&] {
 		const auto before = SecretChatLogLocation{
@@ -1477,15 +1478,21 @@ bool SecretChatLog::compact(
 			}
 		}
 		pack.clear();
+		packBytes = int64(kBatchHeaderSize);
 		return true;
 	};
 	for (const auto &entry : replayed.live) {
 		if (entry.payload.isEmpty()) {
 			continue;
 		}
-		pack.push_back(
-			{ .key = entry.key, .payload = entry.payload });
-		if (int(pack.size()) == packSize && !flushPack()) {
+		const auto entryBytes = kBatchRecordSize
+			+ int64(entry.payload.size());
+		const auto overBytes = !pack.empty()
+			&& (packBytes + entryBytes > int64(kMaxPayloadSize));
+		if ((overBytes
+			|| (int(
+			pack.size()) == packSize))
+			&& !flushPack()) {
 			LOG(
 				("SecretChats Error: could not write history "
 					"log compaction "
@@ -1494,6 +1501,9 @@ bool SecretChatLog::compact(
 			QFile::remove(ready);
 			return false;
 		}
+		pack.push_back(
+			{ .key = entry.key, .payload = entry.payload });
+		packBytes += entryBytes;
 	}
 	if (!pack.empty() && !flushPack()) {
 		LOG(("SecretChats Error: could not write "
