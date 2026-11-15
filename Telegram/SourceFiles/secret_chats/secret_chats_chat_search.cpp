@@ -96,6 +96,7 @@ void Chat::processSearchLoadChunk() {
 	const auto loaded = int(_searchSlots.size());
 	for (auto &entry : opened) {
 		auto slot = Search::DeserializeSlot(entry.slot);
+		WipeAndClear(entry.slot);
 		if (!slot) {
 			continue;
 		}

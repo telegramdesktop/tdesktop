@@ -264,7 +264,10 @@ QByteArray SealSlot(
 		int64 msgId,
 		const QByteArray &recordKey,
 		const Slot &slot) {
-	return SealSlotPayload(msgId, recordKey, SerializeSlot(slot));
+	auto plain = SerializeSlot(slot);
+	auto result = SealSlotPayload(msgId, recordKey, plain);
+	WipeAndClear(plain);
+	return result;
 }
 
 std::optional<Slot> OpenSlot(
@@ -275,7 +278,9 @@ std::optional<Slot> OpenSlot(
 	if (!plain) {
 		return std::nullopt;
 	}
-	return DeserializeSlot(*plain);
+	auto result = DeserializeSlot(*plain);
+	WipeAndClear(*plain);
+	return result;
 }
 
 QByteArray SealSlotPayload(
