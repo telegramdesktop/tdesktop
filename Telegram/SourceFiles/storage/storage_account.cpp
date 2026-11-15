@@ -3684,10 +3684,12 @@ std::optional<quint64> Account::writeSecretChatKeys(
 				id)));
 		return std::nullopt;
 	}
+	const auto newEntry = (
+		_secretChatsMap.find(id) == _secretChatsMap.cend());
 	auto &entry = ensureSecretChatEntry(id);
-	if (!entry.keysFile) {
+	const auto newKeysFile = !entry.keysFile;
+	if (newKeysFile) {
 		entry.keysFile = GenerateKey(_basePath);
-		writeSecretChatsIndex();
 	}
 	const auto i = _secretChatKeysWritten.find(id);
 	const auto keysUnchanged = (i != _secretChatKeysWritten.cend())
@@ -3716,7 +3718,16 @@ std::optional<quint64> Account::writeSecretChatKeys(
 		*_secretChatMaster,
 		id.bare);
 	if (!file.write(payload)) {
+		if (newEntry) {
+			_secretChatsMap.erase(id);
+			writeSecretChatsIndex();
+		} else if (newKeysFile) {
+			entry.keysFile = 0;
+		}
 		return std::nullopt;
+	}
+	if (newKeysFile) {
+		writeSecretChatsIndex();
 	}
 	_secretChatKeysWritten[id] = keys;
 	_secretChatKeysSnapshot[id] = stateSnapshot;
