@@ -66,7 +66,8 @@ public:
 	[[nodiscard]] static bool FileHasPasscodeWrapper(
 		const QString &basePath);
 	[[nodiscard]] static bool FileRequiresPasscode(
-		const QString &basePath);
+		const QString &basePath,
+		std::unique_ptr<SecretChatKeystore> keystore);
 
 	[[nodiscard]] QByteArray subkey(const QByteArray &identity) const;
 

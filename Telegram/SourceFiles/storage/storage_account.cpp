@@ -3940,7 +3940,9 @@ bool Account::secretChatsDropOsKeystoreWrapper(
 }
 
 bool Account::secretChatsRequiresPasscode() const {
-	return details::SecretChatMasterKey::FileRequiresPasscode(_basePath);
+	return details::SecretChatMasterKey::FileRequiresPasscode(
+		_basePath,
+		CreateAccountKeystore(_basePath));
 }
 
 void Account::retrySecretChatMaster() {

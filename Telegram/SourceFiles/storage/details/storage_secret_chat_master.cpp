@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/openssl_help.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "storage/details/storage_secret_chat_file.h"
+#include "storage/details/storage_secret_chat_keystore.h"
 #include "storage/details/storage_secret_chat_master_file.h"
 #include "storage/storage_encryption.h"
 
@@ -869,7 +870,9 @@ bool SecretChatMasterKey::FileHasPasscodeWrapper(const QString &basePath) {
 		});
 }
 
-bool SecretChatMasterKey::FileRequiresPasscode(const QString &basePath) {
+bool SecretChatMasterKey::FileRequiresPasscode(
+		const QString &basePath,
+		std::unique_ptr<SecretChatKeystore> keystore) {
 	auto missing = false;
 	const auto parsed = ReadMasterFile(
 		MasterFileName(basePath, false),
@@ -877,13 +880,44 @@ bool SecretChatMasterKey::FileRequiresPasscode(const QString &basePath) {
 	if (!parsed) {
 		return !missing;
 	}
-	auto hasOs = false;
 	auto hasPasscode = false;
-	for (const auto &wrapper : parsed->wrappers) {
-		hasOs = hasOs || (wrapper.type == kWrapOsKeystore);
-		hasPasscode = hasPasscode || (wrapper.type == kWrapPasscode);
+	auto osWrappers = std::vector<Wrapper>();
+	for (const auto &raw : parsed->wrappers) {
+		if (raw.type == kWrapPasscode) {
+			hasPasscode = true;
+		} else if (raw.type == kWrapOsKeystore) {
+			osWrappers.push_back(
+				Wrapper{
+					.type = raw.type,
+					.salt = raw.salt,
+					.iv = raw.iv,
+					.sealed = raw.sealed,
+					.tag = raw.tag,
+				});
+		}
 	}
-	return hasPasscode && !hasOs;
+	if (osWrappers.empty()) {
+		return hasPasscode;
+	} else if (!keystore) {
+		return true;
+	}
+	auto osSecret = keystore->loadOrCreate(
+		SecretChatKeystoreElement(basePath),
+		false);
+	if (!osSecret || osSecret->isEmpty()) {
+		return true;
+	}
+	const auto probe = SecretChatMasterKey(
+		basePath,
+		std::move(keystore),
+		true);
+	const auto opens = ranges::any_of(
+		osWrappers,
+		[&](const Wrapper &wrapper) {
+			return probe.opensWrapper(wrapper, *osSecret);
+		});
+	SecretChats::WipeAndClear(*osSecret);
+	return !opens;
 }
 
 } // namespace Storage::details
