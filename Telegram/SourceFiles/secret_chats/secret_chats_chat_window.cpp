@@ -374,6 +374,7 @@ void Chat::materializeAround(MsgId around, int before, int after) {
 		const auto newLo = std::max(
 			_windowLo,
 			till - kMaterializedWindowCap + 1);
+		Assert((suffix >= total) || itemExistsAt(suffix));
 		if ((suffix < total) && itemExistsAt(suffix)) {
 			auto items = std::vector<not_null<HistoryItem*>>();
 			items.reserve(till - _windowHi);
@@ -398,14 +399,6 @@ void Chat::materializeAround(MsgId around, int before, int after) {
 				destroyRange(_windowLo, newLo);
 				updateWindow(newLo, till);
 			}
-		} else if (suffix < total) {
-			destroyRange(suffix, total);
-			for (auto i = _windowHi + 1; i <= till; ++i) {
-				materializeRecord(_history[i]);
-			}
-			rematerializeSuffix(suffix);
-			destroyRange(_windowLo, newLo);
-			updateWindow(newLo, till);
 		} else {
 			for (auto i = _windowHi + 1; i <= till; ++i) {
 				materializeRecord(_history[i]);
