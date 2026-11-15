@@ -608,7 +608,7 @@ bool Account::secretChatHistoryUnavailable(SecretChatId id) {
 		+ details::ToFilePart(
 		i->second.historyLog);
 	if (!QFile::exists(path)) {
-		return false;
+		return QFile::exists(path + 'c');
 	}
 	const auto log = secretChatLog(id, i->second);
 	if (!log || log->detached()) {

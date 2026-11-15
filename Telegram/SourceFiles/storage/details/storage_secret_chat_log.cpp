@@ -748,7 +748,12 @@ bool SecretChatLog::checkFloor() const {
 
 bool SecretChatLog::openFile() {
 	if (!QFile::exists(_path) && QFile::exists(CompactPath(_path))) {
-		File::Move(CompactPath(_path), _path);
+		if (!File::Move(CompactPath(_path), _path)) {
+			LOG(("SecretChats Error: could not restore the "
+				"compacted "
+				"history log '%1'.").arg(CompactPath(_path)));
+			return false;
+		}
 	}
 	const auto existed = QFile::exists(_path);
 	const auto result = _file.open(_path, File::Mode::ReadAppend, _key);
