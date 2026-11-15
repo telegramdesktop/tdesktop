@@ -64,7 +64,10 @@ FullMsgId Chat::sendFile(
 		.replyToRandomId = replyToRandomId,
 	});
 	auto &record = _history.back();
-	logAppend(record);
+	if (!logAppend(record)) {
+		dropSendingMedia(msgId);
+		return { _peer->id, MsgId(msgId) };
+	}
 	addLocalFileItem(record, caption, previewMedia, previewDocument);
 	if (arrivalWindowed()) {
 		registerArrivedIndex(int(_history.size()) - 1);
@@ -248,7 +251,7 @@ void Chat::dropSendingMedia(int64 msgId) {
 	}
 }
 
-void Chat::applyInboundMedia(
+bool Chat::applyInboundMedia(
 		const PendingInbound &message,
 		uint64 randomId,
 		int32 ttl,
@@ -261,26 +264,30 @@ void Chat::applyInboundMedia(
 	if (!rememberRandomId(randomId)) {
 		LOG(("SecretChats Info: duplicate random_id in chat %1."
 			).arg(_state.rawId));
-		return;
+		return true;
 	}
 	const auto msgId = ++_state.lastMsgId;
-	addMediaMessage(
-		msgId,
-		randomId,
-		false,
-		true,
-		std::clamp(ttl, 0, kMaxInboundTtl),
-		message.date,
-		media,
-		message.file,
-		text,
-		entities,
-		viaBotName,
-		groupedId,
-		replyToRandomId);
+	if (!addMediaMessage(
+			msgId,
+			randomId,
+			false,
+			true,
+			std::clamp(ttl, 0, kMaxInboundTtl),
+			message.date,
+			media,
+			message.file,
+			text,
+			entities,
+			viaBotName,
+			groupedId,
+			replyToRandomId)) {
+		_seenRandomIds.erase(randomId);
+		return false;
+	}
+	return true;
 }
 
-void Chat::addMediaMessage(
+bool Chat::addMediaMessage(
 		int64 msgId,
 		uint64 randomId,
 		bool out,
@@ -310,12 +317,16 @@ void Chat::addMediaMessage(
 		.replyToRandomId = replyToRandomId,
 		.viaBotName = viaBotName,
 	});
-	logAppend(_history.back());
+	if (!logAppend(_history.back())) {
+		dropSendingMedia(msgId);
+		return false;
+	}
 	if (arrivalWindowed()) {
 		materializeArrived(int(_history.size()) - 1);
-		return;
+		return true;
 	}
 	materializeNewRecord(_history.back());
+	return true;
 }
 
 HistoryItem *Chat::createMaterializedMediaItem(const HistoryRecord &record) {

@@ -678,17 +678,19 @@ void Chat::sendText(const TextWithEntities &text, MsgId replyTo) {
 	const auto msgId = ++_state.lastMsgId;
 	const auto replyToRandomId = replyRandomIdFor(replyTo);
 	const auto entities = EntitiesToSecret(text.entities, entityLayer());
-	addTextMessage(
-		msgId,
-		randomId,
-		true,
-		false,
-		_state.ttl,
-		base::unixtime::now(),
-		text.text,
-		entities,
-		QString(),
-		replyToRandomId);
+	if (!addTextMessage(
+			msgId,
+			randomId,
+			true,
+			false,
+			_state.ttl,
+			base::unixtime::now(),
+			text.text,
+			entities,
+			QString(),
+			replyToRandomId)) {
+		return;
+	}
 
 	using Flag = SecretApi::MTPDdecryptedMessage::Flag;
 	const auto message = SecretApi::MTP_decryptedMessage(
@@ -737,7 +739,10 @@ void Chat::sendSticker(
 		.replyToRandomId = replyToRandomId,
 	});
 	auto &record = _history.back();
-	logAppend(record);
+	if (!logAppend(record)) {
+		dropSendingMedia(msgId);
+		return;
+	}
 	addLocalFileItem(
 		record,
 		tr::marked(),
@@ -849,7 +854,10 @@ void Chat::addTtlChangeMessage(
 		.ttl = ttl,
 		.date = date,
 	});
-	logAppend(_history.back());
+	if (!logAppend(_history.back())) {
+		dropSendingMedia(msgId);
+		return;
+	}
 	if (arrivalWindowed()) {
 		materializeArrived(int(_history.size()) - 1);
 		return;
@@ -912,7 +920,10 @@ void Chat::addScreenshotMessage(int64 msgId, TimeId date) {
 		.screenshot = true,
 		.date = date,
 	});
-	logAppend(_history.back());
+	if (!logAppend(_history.back())) {
+		dropSendingMedia(msgId);
+		return;
+	}
 	if (arrivalWindowed()) {
 		materializeArrived(int(_history.size()) - 1);
 		return;
@@ -1585,11 +1596,6 @@ void Chat::processInbound(PendingInbound &&message) {
 	}
 	if (message.seq >= 0) {
 		Assert(message.seq == _state.inSeqNo);
-		++_state.inSeqNo;
-		if (message.version == 2 && _state.mtprotoV2Watermark < 0) {
-			_state.mtprotoV2Watermark = message.seq;
-		}
-
 		if (message.ack < _state.hisInSeqNo) {
 			failAndDiscard(
 				u"in_seq_no decreased along the stream."_q);
@@ -1597,8 +1603,21 @@ void Chat::processInbound(PendingInbound &&message) {
 		}
 		ackHisInSeqNo(message.ack);
 	}
+	if (!applyInbound(message)) {
+		LOG(
+			("SecretChats Error: not accepting a message in chat "
+				"%1: its "
+			"record did not reach the disk.").arg(_state.rawId));
+		WipeAndClear(message.object);
+		return;
+	}
+	if (message.seq >= 0) {
+		++_state.inSeqNo;
+		if (message.version == 2 && _state.mtprotoV2Watermark < 0) {
+			_state.mtprotoV2Watermark = message.seq;
+		}
+	}
 
-	applyInbound(message);
 	WipeAndClear(message.object);
 	persist();
 	maybeRekey();
@@ -1624,16 +1643,20 @@ void Chat::injectViaBotForTest(
 			MTPlong()));
 	auto serialized = mtpBuffer();
 	message.write(serialized);
-	applyInbound({
-		.object = QByteArray(
-			reinterpret_cast<const char*>(serialized.constData()),
-			serialized.size() * sizeof(mtpPrime)),
-		.date = base::unixtime::now(),
-	});
+	if (!applyInbound(
+		{
+			.object = QByteArray(
+				reinterpret_cast<const char*>(
+					serialized.constData()),
+				serialized.size() * sizeof(mtpPrime)),
+			.date = base::unixtime::now(),
+		})) {
+		return;
+	}
 	persist();
 }
 
-void Chat::applyInbound(const PendingInbound &message) {
+bool Chat::applyInbound(const PendingInbound &message) {
 	const auto primes = PrimesView(message.object);
 	auto from = primes.data();
 	const auto end = from + primes.size();
@@ -1641,10 +1664,11 @@ void Chat::applyInbound(const PendingInbound &message) {
 	if (!parsed.read(from, end)) {
 		LOG(("SecretChats Error: could not parse content in chat %1."
 			).arg(_state.rawId));
-		return;
+		return true;
 	}
+	auto applied = true;
 	parsed.match([&](const SecretApi::MTPDdecryptedMessage &data) {
-		applyInboundMessage(
+		applied = applyInboundMessage(
 			message,
 			data.vrandom_id().v,
 			data.vttl().v,
@@ -1655,7 +1679,7 @@ void Chat::applyInbound(const PendingInbound &message) {
 			data.vgrouped_id().value_or_empty(),
 			data.vreply_to_random_id().value_or_empty());
 	}, [&](const SecretApi::MTPDdecryptedMessage46 &data) {
-		applyInboundMessage(
+		applied = applyInboundMessage(
 			message,
 			data.vrandom_id().v,
 			data.vttl().v,
@@ -1666,7 +1690,7 @@ void Chat::applyInbound(const PendingInbound &message) {
 			0,
 			data.vreply_to_random_id().value_or_empty());
 	}, [&](const SecretApi::MTPDdecryptedMessage23 &data) {
-		applyInboundMessage(
+		applied = applyInboundMessage(
 			message,
 			data.vrandom_id().v,
 			data.vttl().v,
@@ -1677,7 +1701,7 @@ void Chat::applyInbound(const PendingInbound &message) {
 			0,
 			0);
 	}, [&](const SecretApi::MTPDdecryptedMessage8 &data) {
-		applyInboundMessage(
+		applied = applyInboundMessage(
 			message,
 			data.vrandom_id().v,
 			0,
@@ -1698,9 +1722,10 @@ void Chat::applyInbound(const PendingInbound &message) {
 			data.vrandom_id().v,
 			data.vaction());
 	});
+	return applied;
 }
 
-void Chat::applyInboundMessage(
+bool Chat::applyInboundMessage(
 		const PendingInbound &message,
 		uint64 randomId,
 		int32 ttl,
@@ -1714,7 +1739,7 @@ void Chat::applyInboundMessage(
 		LOG(("SecretChats Error: dropped an over-long message in "
 			"chat %1."
 			).arg(_state.rawId));
-		return;
+		return true;
 	}
 	using SecretApi::mtpc_decryptedMessageMediaEmpty;
 	using SecretApi::mtpc_decryptedMessageMediaWebPage;
@@ -1723,29 +1748,28 @@ void Chat::applyInboundMessage(
 			|| (media->type()
 				== mtpc_decryptedMessageMediaWebPage));
 	if (!media || textOnly) {
-		applyInboundText(
+		return applyInboundText(
 			message,
 			randomId,
 			ttl,
 			text,
 			entities,
 			viaBotName,
-			replyToRandomId);
-	} else {
-		applyInboundMedia(
-			message,
-			randomId,
-			ttl,
-			text,
-			entities,
-			viaBotName,
-			*media,
-			groupedId,
 			replyToRandomId);
 	}
+	return applyInboundMedia(
+		message,
+		randomId,
+		ttl,
+		text,
+		entities,
+		viaBotName,
+		*media,
+		groupedId,
+		replyToRandomId);
 }
 
-void Chat::applyInboundText(
+bool Chat::applyInboundText(
 		const PendingInbound &message,
 		uint64 randomId,
 		int32 ttl,
@@ -1754,27 +1778,31 @@ void Chat::applyInboundText(
 		const QString &viaBotName,
 		uint64 replyToRandomId) {
 	if (text.isEmpty()) {
-		return;
+		return true;
 	} else if (!rememberRandomId(randomId)) {
 		LOG(("SecretChats Info: duplicate random_id in chat %1."
 			).arg(_state.rawId));
-		return;
+		return true;
 	}
 	const auto msgId = ++_state.lastMsgId;
-	addTextMessage(
-		msgId,
-		randomId,
-		false,
-		true,
-		std::clamp(ttl, 0, kMaxInboundTtl),
-		message.date,
-		text,
-		entities,
-		viaBotName,
-		replyToRandomId);
+	if (!addTextMessage(
+			msgId,
+			randomId,
+			false,
+			true,
+			std::clamp(ttl, 0, kMaxInboundTtl),
+			message.date,
+			text,
+			entities,
+			viaBotName,
+			replyToRandomId)) {
+		_seenRandomIds.erase(randomId);
+		return false;
+	}
+	return true;
 }
 
-void Chat::addTextMessage(
+bool Chat::addTextMessage(
 		int64 msgId,
 		uint64 randomId,
 		bool out,
@@ -1798,10 +1826,13 @@ void Chat::addTextMessage(
 		.replyToRandomId = replyToRandomId,
 		.viaBotName = viaBotName,
 	});
-	logAppend(_history.back());
+	if (!logAppend(_history.back())) {
+		dropSendingMedia(msgId);
+		return false;
+	}
 	if (arrivalWindowed()) {
 		materializeArrived(int(_history.size()) - 1);
-		return;
+		return true;
 	}
 	const auto &record = _history.back();
 	const auto replyTo = recordReplyTo(record);
@@ -1826,6 +1857,7 @@ void Chat::addTextMessage(
 			RecordEntities(record, text),
 		},
 		MTP_messageMediaEmpty());
+	return true;
 }
 
 uint64 Chat::replyRandomIdFor(MsgId replyTo) const {
@@ -2073,7 +2105,7 @@ void Chat::applyHistoryCounts() {
 	}
 }
 
-void Chat::logAppend(HistoryRecord &record) {
+bool Chat::logAppend(HistoryRecord &record) {
 	invalidateSearchCache();
 	record.payloadLoaded = true;
 	record.payloadSealed = true;
@@ -2089,7 +2121,7 @@ void Chat::logAppend(HistoryRecord &record) {
 		LOG(("SecretChats Error: could not append the payload of "
 			"record %1."
 			).arg(record.msgId));
-		return;
+		return false;
 	}
 	record.payloadOffset = location->offset;
 	record.payloadSeq = location->seq;
@@ -2100,6 +2132,7 @@ void Chat::logAppend(HistoryRecord &record) {
 	if (!SearchInjectPoint("slot-head")) {
 		writeHead(record);
 	}
+	return true;
 }
 
 void Chat::logUpdate(const HistoryRecord &record) {

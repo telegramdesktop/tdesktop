@@ -310,8 +310,8 @@ private:
 	[[nodiscard]] bool decryptPending(PendingInbound &message) const;
 	void processInbound(PendingInbound &&message);
 	void drainPendingInbound();
-	void applyInbound(const PendingInbound &message);
-	void applyInboundMessage(
+	[[nodiscard]] bool applyInbound(const PendingInbound &message);
+	[[nodiscard]] bool applyInboundMessage(
 		const PendingInbound &message,
 		uint64 randomId,
 		int32 ttl,
@@ -321,7 +321,7 @@ private:
 		const SecretApi::MTPDecryptedMessageMedia *media,
 		uint64 groupedId,
 		uint64 replyToRandomId);
-	void applyInboundText(
+	[[nodiscard]] bool applyInboundText(
 		const PendingInbound &message,
 		uint64 randomId,
 		int32 ttl,
@@ -329,7 +329,7 @@ private:
 		const QVector<SecretApi::MTPMessageEntity> &entities,
 		const QString &viaBotName,
 		uint64 replyToRandomId);
-	void applyInboundMedia(
+	[[nodiscard]] bool applyInboundMedia(
 		const PendingInbound &message,
 		uint64 randomId,
 		int32 ttl,
@@ -354,7 +354,7 @@ private:
 	[[nodiscard]] FullReplyTo recordReplyTo(
 		const HistoryRecord &record) const;
 
-	void addTextMessage(
+	[[nodiscard]] bool addTextMessage(
 		int64 msgId,
 		uint64 randomId,
 		bool out,
@@ -365,7 +365,7 @@ private:
 		const QVector<SecretApi::MTPMessageEntity> &entities,
 		const QString &viaBotName,
 		uint64 replyToRandomId);
-	void addMediaMessage(
+	[[nodiscard]] bool addMediaMessage(
 		int64 msgId,
 		uint64 randomId,
 		bool out,
@@ -473,7 +473,7 @@ private:
 	void destroyExpiredRecords();
 	void applyHistoryCounts();
 	void restoreOutbox();
-	void logAppend(HistoryRecord &record);
+	[[nodiscard]] bool logAppend(HistoryRecord &record);
 	void logUpdate(const HistoryRecord &record);
 	void logUpdatePayload(HistoryRecord &record);
 	void logRemove(int64 msgId);
