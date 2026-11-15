@@ -56,19 +56,22 @@ using namespace SecretChatMasterFile;
 		auto data = block;
 		data.append(info);
 		data += counter;
+		SecretChats::WipeAndClear(block);
 		block = HmacSha256(secret, data);
+		SecretChats::WipeAndClear(data);
 		result.append(block);
 		++counter;
 	}
-	return result.left(size);
+	auto out = result.left(size);
+	SecretChats::WipeAndClear(result);
+	SecretChats::WipeAndClear(block);
+	return out;
 }
 
 [[nodiscard]] QByteArray RandomBytes(int64 size) {
-	auto random = bytes::vector(size);
-	bytes::set_random(random);
-	return QByteArray(
-		reinterpret_cast<const char*>(random.data()),
-		size);
+	auto result = QByteArray(int(size), Qt::Uninitialized);
+	bytes::set_random(bytes::make_detached_span(result));
+	return result;
 }
 
 [[nodiscard]] QByteArray FileSealKey(
@@ -84,9 +87,10 @@ using namespace SecretChatMasterFile;
 	if (parsed.version != kVersion || parsed.macData.isEmpty()) {
 		return false;
 	}
-	return EqualBytes(
-		parsed.seal,
-		HmacSha256(FileSealKey(key, element), parsed.macData));
+	auto sealKey = FileSealKey(key, element);
+	const auto expected = HmacSha256(sealKey, parsed.macData);
+	SecretChats::WipeAndClear(sealKey);
+	return EqualBytes(parsed.seal, expected);
 }
 
 [[nodiscard]] QByteArray LegacyWrapperMacData(
@@ -255,20 +259,23 @@ SecretChatMasterKey::Wrapper SecretChatMasterKey::sealWrapper(
 	wrapper.type = type;
 	wrapper.salt = RandomBytes(kSaltSize);
 	wrapper.iv = RandomBytes(kIvSize);
-	const auto wrap = wrapKey(type, secret, wrapper.salt);
-	const auto mac = macKey(type, secret, wrapper.salt);
+	auto wrap = wrapKey(type, secret, wrapper.salt);
+	auto mac = macKey(type, secret, wrapper.salt);
 	auto state = CtrState(ConstSpan(wrap), ConstSpan(wrapper.iv));
+	SecretChats::WipeAndClear(wrap);
 	wrapper.sealed = _key;
 	state.encrypt(bytes::make_detached_span(wrapper.sealed), 0);
 	wrapper.tag = HmacSha256(mac, wrapperMacData(wrapper));
+	SecretChats::WipeAndClear(mac);
 	return wrapper;
 }
 
 bool SecretChatMasterKey::opensWrapper(
 		const Wrapper &wrapper,
 		const QByteArray &secret) const {
-	const auto mac = macKey(wrapper.type, secret, wrapper.salt);
+	auto mac = macKey(wrapper.type, secret, wrapper.salt);
 	const auto expected = HmacSha256(mac, wrapperMacData(wrapper));
+	SecretChats::WipeAndClear(mac);
 	return EqualBytes(wrapper.tag, expected);
 }
 
@@ -308,7 +315,9 @@ bool SecretChatMasterKey::writeWrappers(
 		out.append(wrapper.sealed);
 		out.append(wrapper.tag);
 	}
-	out.append(HmacSha256(FileSealKey(_key, element), out));
+	auto sealKey = FileSealKey(_key, element);
+	out.append(HmacSha256(sealKey, out));
+	SecretChats::WipeAndClear(sealKey);
 	// Write the mirror first to preserve the newest generation.
 	if (!WriteMasterFile(MasterFileName(_basePath, true), out)
 		|| !WriteMasterFile(MasterFileName(_basePath, false), out)) {
@@ -337,6 +346,11 @@ bool SecretChatMasterKey::loadOrCreate(
 		return false;
 	} else if (missing && missingMirror) {
 		auto osSecret = std::optional<QByteArray>();
+		const auto wipeOsSecret = gsl::finally([&] {
+			if (osSecret) {
+				SecretChats::WipeAndClear(*osSecret);
+			}
+		});
 		if (_osKeystore) {
 			osSecret = _keystore->loadOrCreate(element, false);
 			if (osSecret) {
@@ -363,6 +377,7 @@ bool SecretChatMasterKey::loadOrCreate(
 				"secret chats stay locked."));
 			return false;
 		}
+		SecretChats::WipeAndClear(_key);
 		_key = RandomBytes(kKeySize);
 		auto wrappers = std::vector<Wrapper>();
 		if (osSecret && !osSecret->isEmpty()) {
@@ -393,6 +408,11 @@ bool SecretChatMasterKey::loadOrCreate(
 	const auto legacy = parsed && (parsed->version == kLegacyVersion);
 
 	auto osSecret = std::optional<QByteArray>();
+	const auto wipeOsSecret = gsl::finally([&] {
+		if (osSecret) {
+			SecretChats::WipeAndClear(*osSecret);
+		}
+	});
 	auto anyOsWrapper = false;
 	auto anyPasscodeWrapper = false;
 	const RawMaster *const states[] = {
@@ -442,37 +462,42 @@ bool SecretChatMasterKey::loadOrCreate(
 				.sealed = raw.sealed,
 				.tag = raw.tag,
 			};
-			const auto valid = (state.version == kLegacyVersion)
-				? EqualBytes(
+			auto valid = false;
+			if (state.version == kLegacyVersion) {
+				auto legacyMac = macKey(
+					kWrapOsKeystore,
+					secret,
+					wrapper.salt);
+				valid = EqualBytes(
 					wrapper.tag,
 					HmacSha256(
-						macKey(
-							kWrapOsKeystore,
-							secret,
-							wrapper.salt),
+						legacyMac,
 						LegacyWrapperMacData(
 							state.element,
-							raw)))
-				: opensWrapper(wrapper, secret);
+							raw)));
+				SecretChats::WipeAndClear(legacyMac);
+			} else {
+				valid = opensWrapper(wrapper, secret);
+			}
 			if (!valid) {
 				continue;
 			}
-			const auto wrap = wrapKey(
-				raw.type,
-				secret,
-				wrapper.salt);
+			auto wrap = wrapKey(raw.type, secret, wrapper.salt);
 			auto ctr = CtrState(
 				ConstSpan(
 				wrap),
 				ConstSpan(
 				wrapper.iv));
+			SecretChats::WipeAndClear(wrap);
 			auto key = wrapper.sealed;
 			ctr.decrypt(bytes::make_detached_span(key), 0);
 			if (key.size() != kKeySize) {
+				SecretChats::WipeAndClear(key);
 				continue;
 			}
 			if (state.version == kVersion
 				&& !OpensFileSeal(state, key, element)) {
+				SecretChats::WipeAndClear(key);
 				LOG(
 					("SecretChats Error: master key file "
 						"fails its file "
@@ -483,8 +508,8 @@ bool SecretChatMasterKey::loadOrCreate(
 		}
 		return std::nullopt;
 	};
-	const auto mainKey = parsed ? openState(*parsed) : std::nullopt;
-	const auto mirrorKey = mirror ? openState(*mirror) : std::nullopt;
+	auto mainKey = parsed ? openState(*parsed) : std::nullopt;
+	auto mirrorKey = mirror ? openState(*mirror) : std::nullopt;
 
 	auto fromMirror = false;
 	auto healMain = false;
@@ -590,7 +615,15 @@ bool SecretChatMasterKey::loadOrCreate(
 	if (fromMirror) {
 		parsed = std::move(mirror);
 	}
+	SecretChats::WipeAndClear(_key);
 	_key = fromMirror ? *mirrorKey : *mainKey;
+	if (fromMirror) {
+		if (mainKey) {
+			SecretChats::WipeAndClear(*mainKey);
+		}
+	} else if (mirrorKey) {
+		SecretChats::WipeAndClear(*mirrorKey);
+	}
 	_generation = parsed->generation;
 
 	auto target = std::vector<Wrapper>();
@@ -790,6 +823,11 @@ bool SecretChatMasterKey::addOsKeystoreWrapper() {
 	}
 	const auto element = elementId();
 	auto secret = _keystore->loadOrCreate(element, true);
+	const auto wipeSecret = gsl::finally([&] {
+		if (secret) {
+			SecretChats::WipeAndClear(*secret);
+		}
+	});
 	if (!secret || secret->isEmpty()) {
 		LOG(
 			("SecretChats Error: could not create the OS "
