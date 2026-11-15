@@ -365,8 +365,14 @@ struct InlineThumb {
 				dimensions.width(),
 				dimensions.height(),
 				document->isVideoMessage()));
-	} else if (document->isVoiceMessage()) {
-		result.push_back(ConvertAudio(true, duration, {}, {}, {}));
+	} else if (const auto voice = document->voice()) {
+		result.push_back(
+			ConvertAudio(
+				true,
+				duration,
+				{},
+				{},
+				documentWaveformEncode5bit(voice->waveform)));
 	} else if (const auto song = document->song()) {
 		result.push_back(
 			ConvertAudio(
