@@ -34,6 +34,10 @@ constexpr auto kSpoilerAndCustomEmojiLayer = 144;
 	return false;
 }
 
+[[nodiscard]] bool IsInternalUrl(const QString &url) {
+	return url.startsWith(u"internal:"_q, Qt::CaseInsensitive);
+}
+
 } // namespace
 
 QVector<SecretApi::MTPMessageEntity> EntitiesToSecret(
@@ -101,14 +105,16 @@ QVector<SecretApi::MTPMessageEntity> EntitiesToSecret(
 			const auto external
 				= UrlClickHandler::ExternalUrlFromInternalUrl(
 				entity.data());
-			result.push_back(
-				SecretApi::MTP_messageEntityTextUrl(
-				offset,
-				length,
-				MTP_string(
-					external.isEmpty()
-						? entity.data()
-						: external)));
+			const auto url = external.isEmpty()
+				? entity.data()
+				: external;
+			if (!IsInternalUrl(url)) {
+				result.push_back(
+					SecretApi::MTP_messageEntityTextUrl(
+						offset,
+						length,
+						MTP_string(url)));
+			}
 		} break;
 		case EntityType::Underline:
 			if (layer >= kNewEntitiesLayer) {
@@ -225,11 +231,15 @@ EntitiesInText EntitiesFromSecret(
 				qs(d.vlanguage()),
 			});
 		}, [&](const SecretApi::MTPDmessageEntityTextUrl &d) {
+			const auto url = qs(d.vurl());
+			if (IsInternalUrl(url)) {
+				return;
+			}
 			result.push_back({
 				EntityType::CustomUrl,
 				d.voffset().v,
 				d.vlength().v,
-				qs(d.vurl()),
+				url,
 			});
 		}, [&](const SecretApi::MTPDmessageEntityMentionName &) {
 		}, [&](const SecretApi::MTPDmessageEntityPhone &d) {
