@@ -152,6 +152,8 @@ inline void KeychainKeystore::remove(const QByteArray &element) {
 
 #ifdef Q_OS_WIN
 
+constexpr auto kMaxWrappedSecretSize = int64(64) * 1024;
+
 class DpapiKeystore final : public SecretChatKeystore {
 public:
 	explicit DpapiKeystore(const QString &path);
@@ -184,8 +186,19 @@ inline std::optional<QByteArray> DpapiKeystore::loadOrCreate(
 				).arg(_path));
 			return std::nullopt;
 		}
-		auto wrapped = file.readAll();
+		const auto size = file.size();
+		auto wrapped
+			= (size > 0
+			&& size <= kMaxWrappedSecretSize)
+			? file.readAll()
+			: QByteArray();
 		file.close();
+		if (wrapped.isEmpty()
+			|| wrapped.size() > kMaxWrappedSecretSize) {
+			LOG(("SecretChats Error: DPAPI secret has a "
+				"bad size."));
+			return std::nullopt;
+		}
 		auto in = DATA_BLOB{
 			DWORD(wrapped.size()),
 			reinterpret_cast<BYTE*>(wrapped.data()),
