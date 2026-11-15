@@ -498,6 +498,11 @@ void Instance::sendFile(
 	}
 	auto plain = QByteArray();
 	if (file->type == SendMediaType::Photo) {
+		auto plainSize = 0;
+		for (const auto &part : file->fileparts) {
+			plainSize += part.size();
+		}
+		plain.reserve(plainSize);
 		for (const auto &part : file->fileparts) {
 			plain.append(part);
 		}
@@ -574,6 +579,9 @@ void Instance::sendFile(
 	file->filesize = encrypted.size();
 	file->bigFileThresholdOverride = kEncryptedBigFileThreshold;
 	if (file->type == SendMediaType::Photo) {
+		for (auto &part : file->fileparts) {
+			WipeAndClear(part);
+		}
 		file->fileparts.clear();
 		file->setFileData(encrypted);
 	} else {
