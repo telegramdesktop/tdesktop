@@ -370,6 +370,8 @@ base::flat_set<QString> Account::collectGoodNames() const {
 				const auto base = ToFilePart(key);
 				const auto keep = [&](const QString &prefix) {
 					result.emplace(prefix);
+					result.emplace(
+						prefix + u".corrupt"_q);
 					result.emplace(prefix + 'c');
 					result.emplace(prefix + 'a');
 					result.emplace(prefix + "at");
