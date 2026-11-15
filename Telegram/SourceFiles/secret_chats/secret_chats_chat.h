@@ -264,6 +264,7 @@ private:
 	void finishRekeyCommit();
 
 	bool enqueueAndSend(OutboxOp &&op);
+	void dropUnsentOp();
 	void sendOp(const OutboxOp &op);
 	void resendUnsent();
 	void applySent(uint64 randomId, TimeId date);

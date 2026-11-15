@@ -1011,17 +1011,34 @@ bool Chat::enqueueAndSend(OutboxOp &&op) {
 		LOG(("SecretChats Error: not sending in chat %1: the outbox "
 			"log did "
 			"not reach the disk.").arg(_state.rawId));
+		dropUnsentOp();
 		return false;
 	}
 	if (!persist()) {
 		LOG(("SecretChats Error: not sending in chat %1: the state "
 			"did not "
 			"reach the disk.").arg(_state.rawId));
+		outboxLogRemove(_state.outbox.back().randomId);
+		dropUnsentOp();
 		return false;
 	}
 	sendOp(_state.outbox.back());
 	maybeRekey();
 	return true;
+}
+
+void Chat::dropUnsentOp() {
+	auto &op = _state.outbox.back();
+	const auto seq = op.seq;
+	const auto msgId = op.msgId;
+	WipeAndClear(op.wrapper);
+	_state.outSeqNo = seq;
+	_state.outbox.pop_back();
+	--_state.keyOutCount;
+	if (msgId) {
+		forgetPendingUpload(msgId);
+		dropSendingMedia(msgId);
+	}
 }
 
 void Chat::sendOp(const OutboxOp &op) {
