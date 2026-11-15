@@ -418,6 +418,7 @@ void Domain::generateLocalKey() {
 	base::RandomFill(pass.data(), pass.size());
 	const auto salt = RandomSalt();
 	_localKey = CreateLocalKey(pass, salt);
+	SecretChats::WipeAndClear(pass);
 
 	installOpenWrap(*_keyData);
 }
