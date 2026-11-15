@@ -1542,16 +1542,15 @@ bool SecretChatLog::compact(
 		}
 		_locationsChanged = true;
 		(void)SyncDirectoryToDisk(_path);
+		if (!rewriteCatalog(catalog)) {
+			LOG(("SecretChats Error: could not rewrite the "
+				"catalog of '%1'."
+				).arg(_path));
+		}
 	} else {
 		LOG(("SecretChats Error: could not swap history log '%1'."
 			).arg(_path));
 		_locationsChanged = true;
-	}
-	if (!rewriteCatalog(catalog)) {
-		LOG(
-			("SecretChats Error: could not rewrite the catalog "
-				"of '%1'."
-			).arg(_path));
 	}
 	if (auto replayed = openAndReplay()) {
 		WipePayloads(replayed->live);
