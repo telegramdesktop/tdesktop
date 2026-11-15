@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "main/main_account.h"
 #include "main/main_domain.h"
+#include "secret_chats/secret_chats_encryption.h"
 #include "storage/storage_account.h"
 #include "storage/storage_domain.h"
 
@@ -93,6 +94,11 @@ void RetrySecretChatMasters(not_null<Main::Domain*> owner) {
 
 void Domain::retrySecretChatMasters() {
 	RetrySecretChatMasters(_owner);
+}
+
+void Domain::setSecretChatsPasscodeSecret(QByteArray secret) {
+	SecretChats::WipeAndClear(_secretChatsPasscodeSecret);
+	_secretChatsPasscodeSecret = std::move(secret);
 }
 
 } // namespace Storage

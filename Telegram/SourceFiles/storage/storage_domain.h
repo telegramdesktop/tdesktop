@@ -228,6 +228,7 @@ private:
 	void secretChatsDropOsKeystoreWrappers(
 		const std::vector<not_null<Account*>> &added);
 	void retrySecretChatMasters();
+	void setSecretChatsPasscodeSecret(QByteArray secret);
 
 	const not_null<Main::Domain*> _owner;
 	const QString _dataName;

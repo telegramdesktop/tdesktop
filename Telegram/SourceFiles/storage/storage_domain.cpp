@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "mtproto/mtproto_config.h"
+#include "secret_chats/secret_chats_encryption.h"
 #include "storage/details/storage_file_utilities.h"
 #include "storage/serialize_common.h"
 #include "storage/storage_account.h"
@@ -502,15 +503,15 @@ void Domain::migrateFromLegacy(const QByteArray &passcode) {
 		installOpenWrap(*_keyData);
 		_keyData->passcodeWraps.clear();
 		_keyData->committed = 0;
-		_secretChatsPasscodeSecret.clear();
+		setSecretChatsPasscodeSecret({});
 	} else {
 		auto fresh = prepareNewWrap(passcode);
 		const auto wrapKey = installPasscodeWrap(*_keyData, fresh, 1);
 		if (!wrapKey) {
 			return;
 		}
-		_secretChatsPasscodeSecret = SecretChatsSecretFromPasscodeKey(
-			wrapKey);
+		setSecretChatsPasscodeSecret(
+			SecretChatsSecretFromPasscodeKey(wrapKey));
 		dropOpenWrap(*_keyData);
 		_keyData->committed = 1;
 	}
@@ -637,10 +638,10 @@ Domain::StartModernResult Domain::startModern(
 		_keyData->legacyPasscode = !derived.empty();
 		migrateFromLegacy(derived._passcode);
 	} else if (derived.empty()) {
-		_secretChatsPasscodeSecret.clear();
+		setSecretChatsPasscodeSecret({});
 	} else {
-		_secretChatsPasscodeSecret = SecretChatsSecretFromPasscodeKey(
-			wrapKey);
+		setSecretChatsPasscodeSecret(
+			SecretChatsSecretFromPasscodeKey(wrapKey));
 	}
 
 	// The empty start cannot tell an open wrap that holds another key from a
@@ -870,7 +871,7 @@ void Domain::startFromScratch() {
 	Tgw::EraseDomainStorage(_owner, _dataName);
 	*_keyData = KeyData();
 	_keyDataDirty = false;
-	_secretChatsPasscodeSecret.clear();
+	setSecretChatsPasscodeSecret({});
 	_verificationNonce = 0;
 	_localKey = nullptr;
 	startWithSingleAccount(
@@ -944,7 +945,7 @@ std::optional<PasscodeVerification> Domain::verifyPasscode(
 	if (!key || !WrapOpensLocalKey(wrap->keyEncrypted, key, _localKey)) {
 		return std::nullopt;
 	}
-	_secretChatsPasscodeSecret = SecretChatsSecretFromPasscodeKey(key);
+	setSecretChatsPasscodeSecret(SecretChatsSecretFromPasscodeKey(key));
 	auto nonce = quint64();
 	while (!nonce) {
 		nonce = base::RandomValue<quint64>();
@@ -1037,7 +1038,7 @@ SetPasscodeResult Domain::changePasscode(
 			"after removing the passcode, the next open will "
 			"retry."));
 	}
-	_secretChatsPasscodeSecret.clear();
+	setSecretChatsPasscodeSecret({});
 	retrySecretChatMasters();
 
 	_verificationNonce = 0;
@@ -1054,8 +1055,10 @@ SetPasscodeResult Domain::installPasscode(
 	if (!wrapKey) {
 		return SetPasscodeResult::Failed;
 	}
-	const auto secretChatsSecret = SecretChatsSecretFromPasscodeKey(
-		wrapKey);
+	auto secretChatsSecret = SecretChatsSecretFromPasscodeKey(wrapKey);
+	const auto wipeSecretChatsSecret = gsl::finally([&] {
+		SecretChats::WipeAndClear(secretChatsSecret);
+	});
 	if (!secretChatsAddPasscodeWrapper(secretChatsSecret)) {
 		LOG(("App Error: could not rewrap the secret chat master "
 			"key."));
@@ -1086,8 +1089,8 @@ SetPasscodeResult Domain::installPasscode(
 	*_keyData = std::move(updated);
 	_keyDataDirty = false;
 
-	_secretChatsPasscodeSecret = secretChatsSecret;
-	if (!secretChatsRefreshWrappers(secretChatsSecret)) {
+	setSecretChatsPasscodeSecret(std::move(secretChatsSecret));
+	if (!secretChatsRefreshWrappers(_secretChatsPasscodeSecret)) {
 		LOG(("SecretChats Warning: could not drop the previous "
 			"passcode "
 			"wrapper, the next open will retry."));
@@ -1201,7 +1204,7 @@ void Domain::clearPasscodeAfterReset() {
 	}
 	*_keyData = std::move(updated);
 	_keyDataDirty = false;
-	_secretChatsPasscodeSecret.clear();
+	setSecretChatsPasscodeSecret({});
 	_verificationNonce = 0;
 
 	if (!secretChatsRefreshWrappers(QByteArray())) {
