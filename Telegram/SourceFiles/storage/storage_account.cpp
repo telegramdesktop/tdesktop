@@ -986,7 +986,13 @@ void Account::reset() {
 	_secretChatsDhVerified = QByteArray();
 	_secretChatMaster.reset();
 	_secretChatMasterTried = false;
+	for (auto &[id, keys] : _secretChatKeysWritten) {
+		SecretChats::WipeAndClear(keys);
+	}
 	_secretChatKeysWritten.clear();
+	for (auto &[id, snapshot] : _secretChatKeysSnapshot) {
+		SecretChats::WipeAndClear(snapshot);
+	}
 	_secretChatKeysSnapshot.clear();
 	_secretChatKeysGeneration.clear();
 	_secretChatsIndexKey = 0;
@@ -4016,7 +4022,13 @@ void Account::removeSecretChat(SecretChatId id) {
 	_secretChatHeadsLogs.erase(id);
 	_secretChatRecordKeysLogs.erase(id);
 	_secretChatSearchLogs.erase(id);
-	_secretChatRecordKeys.erase(id);
+	if (const auto keys = _secretChatRecordKeys.find(id);
+		keys != _secretChatRecordKeys.cend()) {
+		for (auto &[msgId, key] : keys->second) {
+			SecretChats::WipeAndClear(key);
+		}
+		_secretChatRecordKeys.erase(keys);
+	}
 	_secretChatRecordKeysLoaded.erase(id);
 	if (i->second.state) {
 		ClearKey(i->second.state, _basePath);
@@ -4050,8 +4062,16 @@ void Account::removeSecretChat(SecretChatId id) {
 			+ ToFilePart(
 				i->second.mediaCache)).removeRecursively();
 	}
-	_secretChatKeysWritten.erase(id);
-	_secretChatKeysSnapshot.erase(id);
+	if (const auto keys = _secretChatKeysWritten.find(id);
+		keys != _secretChatKeysWritten.cend()) {
+		SecretChats::WipeAndClear(keys->second);
+		_secretChatKeysWritten.erase(id);
+	}
+	if (const auto snapshot = _secretChatKeysSnapshot.find(id);
+		snapshot != _secretChatKeysSnapshot.cend()) {
+		SecretChats::WipeAndClear(snapshot->second);
+		_secretChatKeysSnapshot.erase(id);
+	}
 	_secretChatKeysGeneration.erase(id);
 	_secretChatsMap.erase(i);
 	writeSecretChatsIndex();
