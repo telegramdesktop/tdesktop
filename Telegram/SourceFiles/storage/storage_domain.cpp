@@ -83,6 +83,38 @@ constexpr auto kMaxWrapCount = quint32(2);
 	return u"wallet_keyring_"_q + dataName;
 }
 
+[[nodiscard]] bool KeyDataOrQuarantineExists(
+		const QString &name,
+		const QString &path) {
+	for (const auto suffix : { 's', '0', '1' }) {
+		if (QFileInfo::exists(path + name + suffix)
+			|| QFileInfo::exists(
+				path + name + suffix + u".corrupt"_q)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void QuarantineKeyData(const QString &name, const QString &path) {
+	for (const auto suffix : { 's', '0', '1' }) {
+		const auto from = path + name + suffix;
+		if (!QFileInfo::exists(from)) {
+			continue;
+		}
+		const auto to = from + u".corrupt"_q;
+		QFile::remove(to);
+		if (!QFile::rename(from, to)) {
+			LOG(
+				("App Error: could not quarantine '%1'.").arg(
+				from));
+		}
+	}
+	if (!details::SyncDirectoryToDisk(path + name + 's')) {
+		LOG(("App Error: could not sync the quarantined key data."));
+	}
+}
+
 [[nodiscard]] QByteArray RandomSalt() {
 	auto result = QByteArray(LocalEncryptSaltSize, Qt::Uninitialized);
 	base::RandomFill(result.data(), result.size());
@@ -367,10 +399,8 @@ StartResult Domain::start(PasscodeDerivation derived) {
 		return StartResult::Success;
 	} else if (modern == StartModernResult::IncorrectPasscode) {
 		return StartResult::IncorrectPasscode;
-	} else if (modern == StartModernResult::Failed) {
-		// startFromScratch() drops a local key startModern() already read.
-		startFromScratch();
-		return StartResult::Success;
+	} else if (modern != StartModernResult::Empty) {
+		return StartResult::Failed;
 	}
 	auto legacy = std::make_unique<Main::Account>(_owner, _dataName, 0);
 	const auto result = legacy->legacyStart(derived._passcode);
@@ -526,10 +556,16 @@ void Domain::migrateFromLegacy(const QByteArray &passcode) {
 Domain::StartModernResult Domain::startModern(
 		PasscodeDerivation &derived) {
 	const auto name = ComputeKeyName(_dataName);
+	const auto path = BaseGlobalPath();
 
 	FileReadDescriptor file;
-	if (!ReadFile(file, name, BaseGlobalPath())) {
-		return StartModernResult::Empty;
+	if (!ReadFile(file, name, path)) {
+		if (!KeyDataOrQuarantineExists(name, path)) {
+			return StartModernResult::Empty;
+		}
+		LOG(("App Error: the accounts key file is damaged."));
+		QuarantineKeyData(name, path);
+		return StartModernResult::Damaged;
 	}
 	LOG(("App Info: reading accounts info..."));
 
@@ -537,7 +573,11 @@ Domain::StartModernResult Domain::startModern(
 	auto infoEncrypted = QByteArray();
 	const auto read = ReadKeyData(file.stream, parsed, infoEncrypted);
 	if (read == ReadKeyDataResult::Failed) {
-		return StartModernResult::Failed;
+		LOG(
+			("App Error: the accounts key file could not be "
+				"parsed."));
+		QuarantineKeyData(name, path);
+		return StartModernResult::Damaged;
 	} else if (read == ReadKeyDataResult::UnsupportedKdf) {
 		return StartModernResult::IncorrectPasscode;
 	}

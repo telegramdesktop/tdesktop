@@ -88,6 +88,7 @@ enum class StartResult : uchar {
 	Success,
 	IncorrectPasscode,
 	IncorrectPasscodeLegacy,
+	Failed,
 };
 
 enum class SetPasscodeResult : uchar {
@@ -189,6 +190,7 @@ private:
 		IncorrectPasscode,
 		Failed,
 		Empty,
+		Damaged,
 	};
 
 	[[nodiscard]] StartModernResult startModern(PasscodeDerivation &derived);
