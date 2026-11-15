@@ -3729,6 +3729,8 @@ std::optional<quint64> Account::writeSecretChatKeys(
 	if (newKeysFile) {
 		writeSecretChatsIndex();
 	}
+	SecretChats::WipeAndClear(_secretChatKeysWritten[id]);
+	SecretChats::WipeAndClear(_secretChatKeysSnapshot[id]);
 	_secretChatKeysWritten[id] = keys;
 	_secretChatKeysSnapshot[id] = stateSnapshot;
 	_secretChatKeysGeneration[id] = generation;
@@ -3790,6 +3792,8 @@ Account::SecretChatKeysRead Account::readSecretChatKeys(SecretChatId id) {
 			).arg(rawIdFromSecretChatId(id)));
 		return { .status = Status::Damaged };
 	}
+	SecretChats::WipeAndClear(_secretChatKeysWritten[id]);
+	SecretChats::WipeAndClear(_secretChatKeysSnapshot[id]);
 	_secretChatKeysWritten[id] = payload.keys;
 	_secretChatKeysSnapshot[id] = payload.snapshot;
 	_secretChatKeysGeneration[id] = payload.generation;
