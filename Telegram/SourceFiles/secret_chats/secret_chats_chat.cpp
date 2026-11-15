@@ -461,6 +461,9 @@ void Chat::dropRecordOfRemovedItem(int64 msgId) {
 Chat::~Chat() {
 	WipeState(_state);
 	wipePendingUploads();
+	for (auto &record : _history) {
+		WipeRecord(record);
+	}
 	wipeSearchSlots();
 }
 
