@@ -17,6 +17,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_account_secret_chat_file_limits.h"
 #include "storage/storage_encryption.h"
 
+#include <QtCore/QTemporaryDir>
+
 namespace Storage {
 
 EncryptionKey Account::secretChatLogContainerKey(
@@ -400,21 +402,11 @@ QString Account::replaySecretChatHistoryFileForTest(
 		return u"missing %1"_q.arg(source);
 	}
 	const auto role = "history:" + QByteArray::number(id.bare);
-	const auto base = QDir::tempPath() + u"/tprivate_payload_replay"_q;
-	const auto cleanup = [&] {
-		for (const auto suffix : {
-			"",
-			"a",
-			"at",
-			"j",
-			"jt",
-			"i",
-			"it"
-		}) {
-			QFile::remove(base + suffix);
-		}
-	};
-	cleanup();
+	auto directory = QTemporaryDir();
+	if (!directory.isValid()) {
+		return u"could not copy"_q;
+	}
+	const auto base = directory.path() + u"/payload"_q;
 	const auto copied = [&] {
 		for (const auto suffix : {
 			"",
@@ -433,7 +425,6 @@ QString Account::replaySecretChatHistoryFileForTest(
 		return QFile::exists(base);
 	}();
 	if (!copied) {
-		cleanup();
 		return u"could not copy"_q;
 	}
 	auto log = Storage::details::SecretChatLog(
@@ -450,7 +441,6 @@ QString Account::replaySecretChatHistoryFileForTest(
 		.arg(log.recordCount())
 		.arg(elapsed);
 	log.close();
-	cleanup();
 	return result;
 }
 
