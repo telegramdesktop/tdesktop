@@ -32,6 +32,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/clip/media_clip_reader.h"
 #include "media/media_video_encode.h"
 #include "media/media_video_frames.h"
+#include "secret_chats/secret_chats_encryption.h"
 #include "storage/file_download.h"
 #include "storage/storage_folder_archive.h"
 #include "storage/storage_media_prepare.h"
@@ -1318,7 +1319,9 @@ void FileLoadTask::process(ProcessArgs &&args) {
 
 	_result->type = _type;
 	_result->filepath = _filepath;
-	_result->content = _content;
+	if (_type != SendMediaType::Photo) {
+		_result->content = _content;
+	}
 
 	_result->filename = filename;
 	_result->filemime = filemime;
@@ -1336,6 +1339,11 @@ void FileLoadTask::process(ProcessArgs &&args) {
 	_result->document = document;
 	_result->photoThumbs = photoThumbs;
 	_result->forceFile = _forceFile;
+
+	if (_type == SendMediaType::Photo) {
+		SecretChats::WipeAndClear(fullimagebytes);
+		SecretChats::WipeAndClear(_content);
+	}
 }
 
 void FileLoadTask::finish() {
