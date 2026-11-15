@@ -24,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QBuffer>
 #include <QtGui/QImageReader>
+#include <algorithm>
 #include <gsl/gsl>
 
 namespace SecretChats {
@@ -54,17 +55,15 @@ void WipeImagePixels(QImage &image) {
 [[nodiscard]] bool ValidFileFields(
 		const EnvelopeFile &file,
 		const FileFields &fields) {
-	return file.valid()
-		&& (fields.size > 0)
-		&& (fields.thumb.size() <= kMaxInlineThumbSize)
+	return file.valid() && (fields.size > 0);
+}
+
+[[nodiscard]] bool ValidThumbFields(const FileFields &fields) {
+	return (fields.thumb.size() <= kMaxInlineThumbSize)
 		&& (fields.thumbW >= 0)
 		&& (fields.thumbH >= 0)
 		&& (fields.thumbW <= kMaxDimension)
-		&& (fields.thumbH <= kMaxDimension)
-		&& (fields.photoW >= 0)
-		&& (fields.photoH >= 0)
-		&& (fields.photoW <= kMaxDimension)
-		&& (fields.photoH <= kMaxDimension);
+		&& (fields.thumbH <= kMaxDimension);
 }
 
 [[nodiscard]] QImage ReadThumb(const QByteArray &bytes) {
@@ -143,7 +142,13 @@ void WipeImagePixels(QImage &image) {
 	const auto wipeThumb = gsl::finally([&] {
 		WipeImagePixels(thumbImage);
 	});
-	if (!fields.thumb.isEmpty()) {
+	const auto useThumb = !fields.thumb.isEmpty()
+		&& ValidThumbFields(fields);
+	if (!useThumb && !fields.thumb.isEmpty()) {
+		LOG(("SecretChats Error: dropped media thumb for %1."
+			).arg(file.id));
+	}
+	if (useThumb) {
 		if (!Images::FromInlineBytes(fields.thumb).isNull()) {
 			inlineThumb = fields.thumb;
 		} else {
@@ -159,8 +164,8 @@ void WipeImagePixels(QImage &image) {
 
 	auto result = MaterializedMedia{ .caption = fields.caption };
 	if (fields.photo) {
-		auto photoW = fields.photoW;
-		auto photoH = fields.photoH;
+		auto photoW = std::clamp(fields.photoW, 0, kMaxDimension);
+		auto photoH = std::clamp(fields.photoH, 0, kMaxDimension);
 		if ((!photoW || !photoH) && thumbLocation.location.valid()) {
 			photoW = thumbLocation.location.width();
 			photoH = thumbLocation.location.height();
