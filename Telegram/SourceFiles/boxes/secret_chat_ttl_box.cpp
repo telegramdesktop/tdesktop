@@ -47,6 +47,23 @@ constexpr auto kMaxTtlDays = 365;
 	return result;
 }
 
+void HandlePickerPress(
+		not_null<Ui::VerticalDrumPicker*> picker,
+		not_null<QMouseEvent*> e) {
+	if (e->type() == QEvent::MouseButtonPress) {
+		picker->handleMouseEvent(e);
+		return;
+	}
+	auto press = QMouseEvent(
+		QEvent::MouseButtonPress,
+		e->position(),
+		e->globalPosition(),
+		e->button(),
+		e->buttons(),
+		e->modifiers());
+	picker->handleMouseEvent(&press);
+}
+
 } // namespace
 
 SecretChatTtlParts SecretChatTtlPartsFrom(TimeId ttl) {
@@ -143,11 +160,12 @@ void SecretChatTtlBox(
 		if (type == QEvent::Wheel) {
 			const auto w = static_cast<QWheelEvent*>(e.get());
 			pickerAt(int(w->position().x()))->handleWheelEvent(w);
-		} else if (type == QEvent::MouseButtonPress) {
+		} else if (type == QEvent::MouseButtonPress
+			|| type == QEvent::MouseButtonDblClick) {
 			const auto m = static_cast<QMouseEvent*>(e.get());
 			state->active = pickerAt(int(m->position().x()));
 			state->keyboard = state->active;
-			state->active->handleMouseEvent(m);
+			HandlePickerPress(state->active, m);
 		} else if (type == QEvent::MouseMove
 			|| type == QEvent::MouseButtonRelease) {
 			const auto m = static_cast<QMouseEvent*>(e.get());
@@ -252,7 +270,12 @@ void SecretChatSendTtlBox(
 				static_cast<QWheelEvent*>(
 				e.get()));
 		} else if (type == QEvent::MouseButtonPress
-			|| type == QEvent::MouseMove
+			|| type == QEvent::MouseButtonDblClick) {
+			HandlePickerPress(
+				seconds,
+				static_cast<QMouseEvent*>(
+				e.get()));
+		} else if (type == QEvent::MouseMove
 			|| type == QEvent::MouseButtonRelease) {
 			seconds->handleMouseEvent(
 				static_cast<QMouseEvent*>(
