@@ -166,6 +166,22 @@ void SweepSecretMediaCaches(
 	}
 }
 
+void RemoveSecretChatLogFiles(const QString &base) {
+	for (const auto suffix : {
+		"",
+		"c",
+		"a",
+		"at",
+		"j",
+		"jt",
+		"i",
+		"it"
+	}) {
+		QFile::remove(base + suffix);
+	}
+	QFile::remove(base + u".corrupt"_q);
+}
+
 [[nodiscard]] FileKey ComputeDataNameKey(const QString &dataName) {
 	// We dropped old test authorizations when migrated to multi auth.
 	//const auto testAddition = (cTestMode() ? u":/test/"_q : QString());
@@ -4056,15 +4072,15 @@ void Account::removeSecretChat(SecretChatId id) {
 			i->second.historyLog);
 		for (const auto prefix : {
 			base, base + 'h', base + 'k', base + 's' }) {
-			for (const auto suffix : {
-				"", "c", "a", "at", "j", "jt", "i", "it" }) {
-				QFile::remove(prefix + suffix);
-			}
-			QFile::remove(prefix + u".corrupt"_q);
+			RemoveSecretChatLogFiles(prefix);
 		}
 		ClearKey(i->second.historyLog, _basePath);
 	}
 	if (i->second.outboxLog) {
+		RemoveSecretChatLogFiles(
+			_basePath
+				+ ToFilePart(
+			i->second.outboxLog));
 		ClearKey(i->second.outboxLog, _basePath);
 	}
 	if (i->second.keysFile) {
