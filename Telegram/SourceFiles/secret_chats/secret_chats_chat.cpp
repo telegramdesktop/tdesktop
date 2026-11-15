@@ -2537,6 +2537,7 @@ void Chat::applyContentRead(const QVector<MTPlong> &randomIds) {
 			&HistoryRecord::randomId);
 		if (i != end(_history)
 			&& i->out
+			&& !i->ttlChange
 			&& i->ttl > 0
 			&& !i->destroyAt) {
 			startDestroyCountdown(*i, now + i->ttl);
