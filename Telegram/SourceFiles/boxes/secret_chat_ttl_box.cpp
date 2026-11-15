@@ -124,6 +124,7 @@ void SecretChatTtlBox(
 
 	struct State {
 		Ui::VerticalDrumPicker *active = nullptr;
+		Ui::VerticalDrumPicker *keyboard = nullptr;
 	};
 	const auto state = box->lifetime().make_state<State>();
 	const auto pickerAt = [=](int x) {
@@ -145,6 +146,7 @@ void SecretChatTtlBox(
 		} else if (type == QEvent::MouseButtonPress) {
 			const auto m = static_cast<QMouseEvent*>(e.get());
 			state->active = pickerAt(int(m->position().x()));
+			state->keyboard = state->active;
 			state->active->handleMouseEvent(m);
 		} else if (type == QEvent::MouseMove
 			|| type == QEvent::MouseButtonRelease) {
@@ -163,7 +165,10 @@ void SecretChatTtlBox(
 		box,
 		[=](not_null<QEvent*> e) {
 		if (e->type() == QEvent::KeyPress) {
-			hours->handleKeyEvent(
+			const auto target = state->keyboard
+				? state->keyboard
+				: hours.get();
+			target->handleKeyEvent(
 				static_cast<QKeyEvent*>(
 				e.get()));
 		}
