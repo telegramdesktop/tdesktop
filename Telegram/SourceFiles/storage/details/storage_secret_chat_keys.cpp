@@ -219,6 +219,15 @@ FileReadResult SecretChatKeysFile::read() const {
 }
 
 bool SecretChatKeysFile::write(const QByteArray &payload) {
+	const auto block = qsizetype(CtrState::kBlockSize);
+	const auto plainSize = qsizetype(sizeof(qint32)) + payload.size();
+	const auto sealedSize = ((plainSize + block - 1) / block) * block;
+	if (kHeaderSize + kIvSize + sealedSize + kMacSize > kMaxKeyFileSize) {
+		LOG(("SecretChats Error: the keys of chat %1 are too big to "
+			"store."
+			).arg(qint64(_chatId)));
+		return false;
+	}
 	const auto temp = _path + 't';
 	auto iv = RandomBytes(kIvSize);
 	const auto payloadSize = qint32(payload.size());
@@ -232,9 +241,7 @@ bool SecretChatKeysFile::write(const QByteArray &payload) {
 		reinterpret_cast<const char*>(&payloadSize),
 		sizeof(payloadSize));
 	plain.append(payload);
-	const auto padded = ((plain.size() + CtrState::kBlockSize - 1)
-		/ CtrState::kBlockSize) * CtrState::kBlockSize;
-	plain.append(padded - plain.size(), '\0');
+	plain.append(sealedSize - plain.size(), '\0');
 	auto sealed = plain;
 	auto key = encryptionKey();
 	auto state = CtrState(ConstSpan(key), ConstSpan(iv));
