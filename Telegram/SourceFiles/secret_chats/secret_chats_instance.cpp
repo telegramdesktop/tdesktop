@@ -1152,7 +1152,15 @@ void Instance::registerFileSecret(
 		SecretChatId chatId) {
 	Expects(secret.valid());
 
-	_fileSecrets[fileId] = std::move(secret);
+	if (const auto i = _fileSecrets.find(
+		fileId); i != end(
+		_fileSecrets)) {
+		WipeAndClear(i->second.key);
+		WipeAndClear(i->second.iv);
+		i->second = std::move(secret);
+	} else {
+		_fileSecrets.emplace(fileId, std::move(secret));
+	}
 	_mediaChats[fileId] = chatId;
 }
 
