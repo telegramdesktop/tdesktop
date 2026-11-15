@@ -458,6 +458,7 @@ void Chat::dropRecordOfRemovedItem(int64 msgId) {
 }
 
 Chat::~Chat() {
+	WipeState(_state);
 	wipeSearchSlots();
 }
 

@@ -183,6 +183,7 @@ struct HistoryRecord {
 	bool fileMissing = false;
 };
 
+void WipeState(ChatState &state);
 void WipeRecord(HistoryRecord &record);
 void RefreshMediaFlags(HistoryRecord &record);
 

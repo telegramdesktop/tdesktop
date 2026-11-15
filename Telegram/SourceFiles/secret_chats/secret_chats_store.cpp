@@ -126,6 +126,25 @@ enum class NotifyFlag : qint32 {
 
 } // namespace
 
+void WipeState(ChatState &state) {
+	for (auto &op : state.outbox) {
+		WipeAndClear(op.wrapper);
+	}
+	for (auto &[seq, pending] : state.pendingInbound) {
+		WipeAndClear(pending.object);
+		WipeAndClear(pending.sealed);
+	}
+	WipeAndClear(state.key);
+	WipeAndClear(state.keyHash);
+	WipeAndClear(state.oldKey);
+	WipeAndClear(state.rekeyExponent);
+	WipeAndClear(state.rekeyGaOrB);
+	WipeAndClear(state.rekeyKey);
+	WipeAndClear(state.dhPrime);
+	WipeAndClear(state.exponent);
+	WipeAndClear(state.gaOrB);
+}
+
 void WipeRecord(HistoryRecord &record) {
 	WipeAndClear(record.text);
 	WipeAndClear(record.entitiesTl);
