@@ -250,12 +250,14 @@ QByteArray SlotKey(const QByteArray &recordKey) {
 	if (recordKey.size() != kFileKeySize) {
 		return {};
 	}
-	const auto mac = openssl::HmacSha256(
+	auto mac = openssl::HmacSha256(
 		ConstSpan(recordKey),
 		SlotKeySalt());
-	return QByteArray(
+	auto result = QByteArray(
 		reinterpret_cast<const char*>(mac.data()),
 		mac.size());
+	bytes::set_with_const(bytes::make_span(mac), gsl::byte());
+	return result;
 }
 
 QByteArray SealSlot(
