@@ -1057,6 +1057,7 @@ MessagesBarData SecretWidget::listMessagesBar(
 	}
 	const auto till = _history->inboxReadTillId();
 	const auto hidden = (till < 2);
+	auto readBoundaryLoaded = _inner->loadedAtTop();
 	auto readTill = (HistoryItem*)nullptr;
 	for (auto i = 0, count = int(elements.size()); i != count; ++i) {
 		const auto item = elements[i]->data();
@@ -1065,6 +1066,9 @@ MessagesBarData SecretWidget::listMessagesBar(
 				item->markClientSideAsRead();
 				readTill = item;
 			} else {
+				if (!readBoundaryLoaded) {
+					return {};
+				}
 				return {
 					.bar = {
 						.element = elements[i],
@@ -1074,6 +1078,8 @@ MessagesBarData SecretWidget::listMessagesBar(
 					.text = tr::lng_unread_bar_some(),
 				};
 			}
+		} else if (item->id <= till) {
+			readBoundaryLoaded = true;
 		}
 	}
 	if (readTill) {
