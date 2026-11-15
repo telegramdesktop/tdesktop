@@ -1604,6 +1604,9 @@ bool Chat::decryptPending(PendingInbound &message) const {
 }
 
 void Chat::processInbound(PendingInbound &&message) {
+	const auto wipeInbound = gsl::finally([&] {
+		WipeAndClear(message.object);
+	});
 	if (!decryptPending(message)) {
 		LOG(
 			("SecretChats Error: could not decrypt a queued "
@@ -1625,7 +1628,6 @@ void Chat::processInbound(PendingInbound &&message) {
 			("SecretChats Error: not accepting a message in chat "
 				"%1: its "
 			"record did not reach the disk.").arg(_state.rawId));
-		WipeAndClear(message.object);
 		return;
 	}
 	if (message.seq >= 0) {
@@ -1635,7 +1637,6 @@ void Chat::processInbound(PendingInbound &&message) {
 		}
 	}
 
-	WipeAndClear(message.object);
 	persist();
 	maybeRekey();
 }
