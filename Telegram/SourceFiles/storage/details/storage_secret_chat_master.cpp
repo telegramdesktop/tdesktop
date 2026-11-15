@@ -12,7 +12,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/openssl_help.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "storage/details/storage_secret_chat_file.h"
-#include "storage/details/storage_secret_chat_keystore.h"
 #include "storage/details/storage_secret_chat_master_file.h"
 #include "storage/storage_encryption.h"
 
