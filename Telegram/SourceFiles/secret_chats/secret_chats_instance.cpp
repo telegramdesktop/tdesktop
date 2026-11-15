@@ -538,12 +538,9 @@ void Instance::sendFile(
 	}
 	if (file->type == SendMediaType::Photo
 		&& !file->photoThumbs.empty()) {
-		const auto photo = _session->data().processPhoto(
+		_session->data().processPhoto(
 			file->photo,
 			file->photoThumbs,
-			chat->id());
-		_session->secretChats().registerMediaChat(
-			photo->id,
 			chat->id());
 	}
 	const auto ttl = file->to.options.ttlSeconds
@@ -1171,10 +1168,6 @@ std::optional<SecretChatId> Instance::fileSecretChat(uint64 fileId) const {
 	return (i != end(_mediaChats))
 		? std::make_optional(i->second)
 		: std::nullopt;
-}
-
-void Instance::registerMediaChat(uint64 fileId, SecretChatId chatId) {
-	_mediaChats[fileId] = chatId;
 }
 
 void Instance::releaseFileSecret(uint64 fileId) {

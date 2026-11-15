@@ -342,11 +342,6 @@ void Uploader::upload(
 			file->photo,
 			file->photoThumbs,
 			secretChatId);
-		if (secret) {
-			session().secretChats().registerMediaChat(
-				photo->id,
-				secretChatId);
-		}
 		photo->uploadingData = std::make_unique<Data::UploadState>(
 			file->partssize);
 	} else if (file->type == SendMediaType::File
@@ -365,11 +360,6 @@ void Uploader::upload(
 					ThumbnailFormat(file->filemime),
 					file->thumbbytes),
 				secretChatId);
-		if (secret) {
-			session().secretChats().registerMediaChat(
-				document->id,
-				secretChatId);
-		}
 		document->uploadingData = std::make_unique<Data::UploadState>(
 			document->size);
 		preparing = (file->animationJob != nullptr)

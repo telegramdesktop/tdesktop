@@ -234,7 +234,6 @@ public:
 		uint64 fileId) const;
 	[[nodiscard]] std::optional<SecretChatId> fileSecretChat(
 		uint64 fileId) const;
-	void registerMediaChat(uint64 fileId, SecretChatId chatId);
 	void releaseFileSecret(uint64 fileId);
 	void wipeChatMedia(SecretChatId id);
 
