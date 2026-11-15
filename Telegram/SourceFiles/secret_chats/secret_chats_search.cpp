@@ -139,7 +139,7 @@ QString Fold(const QString &text) {
 }
 
 bool Matches(const QString &text, const QString &query) {
-	return text.contains(query, Qt::CaseInsensitive);
+	return Fold(text).contains(Fold(query));
 }
 
 Slot BuildSlot(const QString &text, bool hasMedia) {
