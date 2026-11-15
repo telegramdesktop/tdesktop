@@ -22,6 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/image/image_prepare.h"
 
 #include <QtCore/QBuffer>
+#include <QtGui/QImageReader>
 
 namespace SecretChats {
 namespace {
@@ -31,6 +32,8 @@ constexpr auto kMaxDimension = 10'000;
 constexpr auto kThumbSide = 90;
 constexpr auto kThumbQuality = 55;
 constexpr auto kMaxThumbDecodeSide = 320;
+constexpr auto kMaxThumbDecodeArea
+	= 4 * kMaxThumbDecodeSide * kMaxThumbDecodeSide;
 
 [[nodiscard]] bool ValidFileFields(
 		const EnvelopeFile &file,
@@ -46,6 +49,43 @@ constexpr auto kMaxThumbDecodeSide = 320;
 		&& (fields.photoH >= 0)
 		&& (fields.photoW <= kMaxDimension)
 		&& (fields.photoH <= kMaxDimension);
+}
+
+[[nodiscard]] QImage ReadThumb(const QByteArray &bytes) {
+	auto content = bytes;
+	auto buffer = QBuffer(&content);
+	auto reader = QImageReader(&buffer);
+	const auto size = reader.size();
+	if (size.width() <= 0
+		|| size.height() <= 0
+		|| (qint64(
+			size.width())
+			* size.height()
+			> kMaxThumbDecodeArea)) {
+		return QImage();
+	}
+	const auto format = reader.format().toLower();
+	if (format == "svg" || format == "svgz") {
+		return QImage();
+	}
+	reader.setAutoTransform(true);
+	const auto scaled = (size.width() > kMaxThumbDecodeSide
+		|| size.height() > kMaxThumbDecodeSide)
+		? size.scaled(
+			{ kMaxThumbDecodeSide, kMaxThumbDecodeSide },
+			Qt::KeepAspectRatio)
+		: size;
+	reader.setScaledSize(scaled);
+	auto image = reader.read();
+	if (!image.isNull()
+		&& (image.width() > kMaxThumbDecodeSide
+			|| image.height() > kMaxThumbDecodeSide)) {
+		image = image.scaled(
+			{ kMaxThumbDecodeSide, kMaxThumbDecodeSide },
+			Qt::KeepAspectRatio,
+			Qt::SmoothTransformation);
+	}
+	return image;
 }
 
 [[nodiscard]] std::optional<MaterializedMedia> MaterializeFile(
@@ -85,13 +125,7 @@ constexpr auto kMaxThumbDecodeSide = 320;
 		if (!Images::FromInlineBytes(fields.thumb).isNull()) {
 			inlineThumb = fields.thumb;
 		} else {
-			const auto image = Images::Read({
-				.content = fields.thumb,
-				.maxSize = {
-					kMaxThumbDecodeSide,
-					kMaxThumbDecodeSide
-				},
-			}).image;
+			const auto image = ReadThumb(fields.thumb);
 			if (!image.isNull()) {
 				thumbLocation = Images::FromImageInMemory(
 					image,
