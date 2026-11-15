@@ -276,6 +276,7 @@ private:
 	[[nodiscard]] OutboxOp *opByRandomId(uint64 randomId);
 	[[nodiscard]] HistoryItem *outboxItem(const OutboxOp &op) const;
 	void wipeOutbox();
+	void wipePendingUploads();
 
 	void enqueueUploadedFile(
 		int64 msgId,

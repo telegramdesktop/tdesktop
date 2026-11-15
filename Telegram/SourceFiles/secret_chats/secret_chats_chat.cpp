@@ -459,6 +459,7 @@ void Chat::dropRecordOfRemovedItem(int64 msgId) {
 
 Chat::~Chat() {
 	WipeState(_state);
+	wipePendingUploads();
 	wipeSearchSlots();
 }
 
@@ -1206,6 +1207,15 @@ void Chat::wipeOutbox() {
 		WipeAndClear(pending.sealed);
 	}
 	_state.pendingInbound.clear();
+	wipePendingUploads();
+}
+
+void Chat::wipePendingUploads() {
+	for (auto &[msgId, pending] : _pendingUploads) {
+		WipeAndClear(pending.mediaTl);
+		WipeAndClear(pending.entitiesTl);
+	}
+	_pendingUploads.clear();
 }
 
 void Chat::wipeSecrets() {
@@ -1220,11 +1230,6 @@ void Chat::wipeSecrets() {
 	}
 	_history.clear();
 	wipeSearchSlots();
-	for (auto &[msgId, pending] : _pendingUploads) {
-		WipeAndClear(pending.mediaTl);
-		WipeAndClear(pending.entitiesTl);
-	}
-	_pendingUploads.clear();
 }
 
 void Chat::handleEncrypted(
