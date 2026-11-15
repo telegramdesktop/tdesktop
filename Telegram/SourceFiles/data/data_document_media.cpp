@@ -29,6 +29,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QBuffer>
 #include <QtGui/QImageReader>
 
+extern "C" {
+#include <openssl/crypto.h>
+} // extern "C"
+
 namespace Data {
 namespace {
 
@@ -174,7 +178,11 @@ DocumentMedia::DocumentMedia(not_null<DocumentData*> owner)
 // NB! Right now DocumentMedia can outlive Main::Session!
 // In DocumentData::collectLocalData a shared_ptr is sent on_main.
 // In case this is a problem the ~Gif code should be rewritten.
-DocumentMedia::~DocumentMedia() = default;
+DocumentMedia::~DocumentMedia() {
+	if (_secretFile) {
+		wipeBytes();
+	}
+}
 
 not_null<DocumentData*> DocumentMedia::owner() const {
 	return _owner;
@@ -404,13 +412,22 @@ void DocumentMedia::collectLocalData(not_null<DocumentMedia*> local) {
 	}
 	_bytes = local->_bytes;
 	_videoThumbnailBytes = local->_videoThumbnailBytes;
+	_secretFile = _owner->isSecretFile();
 	_flags = local->_flags;
 }
 
 void DocumentMedia::setBytes(const QByteArray &bytes) {
 	if (!bytes.isEmpty()) {
 		_bytes = bytes;
+		_secretFile = _owner->isSecretFile();
 	}
+}
+
+void DocumentMedia::wipeBytes() {
+	if (!_bytes.isEmpty() && _bytes.isDetached()) {
+		OPENSSL_cleanse(_bytes.data(), _bytes.size());
+	}
+	_bytes = {};
 }
 
 QByteArray DocumentMedia::bytes() const {

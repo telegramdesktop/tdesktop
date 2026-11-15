@@ -2337,20 +2337,30 @@ void Chat::applyInboundAction(
 void Chat::applyDeleteMessages(const QVector<MTPlong> &randomIds) {
 	auto removed = false;
 	for (const auto &randomId : randomIds) {
-		if (const auto item = itemByRandomId(randomId.v)) {
-			item->destroy();
-		}
 		const auto i = ranges::find(
 			_history,
 			uint64(randomId.v),
 			&HistoryRecord::randomId);
-		if (i != end(_history)) {
-			const auto msgId = i->msgId;
-			ensurePayloadAt(int(i - begin(_history)));
-			_randomIdToMsgId.remove(i->randomId);
-			scrubRecordMedia(*i);
-			WipeRecord(*i);
-			eraseRecordAt(int(i - begin(_history)));
+		if (i == end(_history)) {
+			if (const auto item = itemByRandomId(randomId.v)) {
+				item->destroy();
+			}
+			continue;
+		}
+		const auto msgId = i->msgId;
+		ensurePayloadAt(int(i - begin(_history)));
+		scrubRecordMedia(*i);
+		if (const auto item = itemByRandomId(randomId.v)) {
+			item->destroy();
+		}
+		const auto j = ranges::find(
+			_history,
+			msgId,
+			&HistoryRecord::msgId);
+		if (j != end(_history)) {
+			_randomIdToMsgId.remove(j->randomId);
+			WipeRecord(*j);
+			eraseRecordAt(int(j - begin(_history)));
 			logRemove(msgId);
 			removed = true;
 		}
@@ -2435,7 +2445,7 @@ void Chat::scrubRecordMedia(const HistoryRecord &record) {
 	if (liveDocument) {
 		liveDocument->cancel();
 		if (const auto active = liveDocument->activeMediaView()) {
-			active->setBytes(QByteArray());
+			active->wipeBytes();
 		}
 		if (cache) {
 			cache->remove(liveDocument->secretFileCacheKey());
@@ -2446,7 +2456,7 @@ void Chat::scrubRecordMedia(const HistoryRecord &record) {
 	if (envelopeDocument && envelopeDocument != liveDocument) {
 		envelopeDocument->cancel();
 		if (const auto active = envelopeDocument->activeMediaView()) {
-			active->setBytes(QByteArray());
+			active->wipeBytes();
 		}
 		if (cache) {
 			cache->remove(envelopeDocument->secretFileCacheKey());
