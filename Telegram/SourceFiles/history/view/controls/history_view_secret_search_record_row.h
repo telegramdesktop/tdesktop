@@ -24,6 +24,8 @@ public:
 		return _msgId;
 	}
 
+	[[nodiscard]] bool available() const;
+
 	void paint(QPainter &p, QRect fullRect, bool selected);
 
 private:

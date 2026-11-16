@@ -2329,6 +2329,8 @@ PRIVATE
     secret_chats/secret_chats_entities.cpp
     secret_chats/secret_chats_entities.h
     secret_chats/secret_chats_instance.cpp
+    secret_chats/secret_chats_file_access.cpp
+    secret_chats/secret_chats_file_access.h
     secret_chats/secret_chats_instance.h
     secret_chats/secret_chats_media.cpp
     secret_chats/secret_chats_media.h

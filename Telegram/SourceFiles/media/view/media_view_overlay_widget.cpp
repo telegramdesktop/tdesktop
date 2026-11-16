@@ -85,6 +85,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/platform_file_utilities.h"
 #include "platform/platform_overlay_widget.h"
 #include "platform/platform_text_recognition.h"
+#include "secret_chats/secret_chats_file_access.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "storage/file_download.h"
 #include "storage/storage_account.h"
@@ -3503,6 +3504,9 @@ void OverlayWidget::notifyFileDialogShown(bool shown) {
 }
 
 void OverlayWidget::saveAs() {
+	if (!contentAccessible()) {
+		return;
+	}
 	if (showCopyMediaRestriction(true)) {
 		return;
 	} else if (hasCopyMediaRestriction()) {
@@ -3512,6 +3516,7 @@ void OverlayWidget::saveAs() {
 	}
 	QString file;
 	if (_document) {
+		const auto document = _document;
 		const auto &location = _document->location(true);
 		const auto bytes = _documentMedia->bytes();
 		if (!bytes.isEmpty() || location.accessEnable()) {
@@ -3540,10 +3545,10 @@ void OverlayWidget::saveAs() {
 				name,
 				true,
 				alreadyDir);
-			if (_document != document) {
-				return;
-			}
-			if (!file.isEmpty() && file != location.name()) {
+			if (!file.isEmpty()
+				&& file != location.name()
+				&& _document == document
+				&& document->mediaAccessible()) {
 				auto saved = false;
 				if (bytes.isEmpty()) {
 					QFile(file).remove();
@@ -3596,10 +3601,13 @@ void OverlayWidget::saveAs() {
 					QString(),
 					false,
 					_photo->date()),
-				crl::guard(_window, [=](const QString &result) {
+				crl::guard(
+					_window,
+					[=](const QString &result) {
 					QFile f(result);
 					if (!result.isEmpty()
 						&& _photo == photo
+						&& photo->mediaAccessible()
 						&& f.open(QIODevice::WriteOnly)
 						&& f.write(bytes) == bytes.size()
 						&& f.flush()) {
@@ -3690,6 +3698,9 @@ void OverlayWidget::shareAtTime() {
 }
 
 void OverlayWidget::downloadMedia() {
+	if (!contentAccessible()) {
+		return;
+	}
 	if (!_photo && !_document) {
 		return;
 	} else if (Core::App().settings().askDownloadPath()) {
@@ -3991,6 +4002,9 @@ void OverlayWidget::recognize() {
 }
 
 void OverlayWidget::draw() {
+	if (!contentAccessible()) {
+		return;
+	}
 	if (!_session) {
 		return;
 	}
@@ -4010,6 +4024,9 @@ void OverlayWidget::draw() {
 }
 
 void OverlayWidget::copyMedia() {
+	if (!contentAccessible()) {
+		return;
+	}
 	if (showCopyMediaRestriction()) {
 		return;
 	}
@@ -5630,6 +5647,9 @@ void OverlayWidget::updatePowerSaveBlocker(
 }
 
 QImage OverlayWidget::transformedShownContent() const {
+	if (!contentAccessible()) {
+		return {};
+	}
 	return transformShownContent(
 		videoShown() ? currentVideoFrameImage() : _staticContent,
 		finalContentRotation());
@@ -6882,8 +6902,17 @@ Ui::GL::ChosenRenderer OverlayWidget::chooseRenderer(
 	};
 }
 
+bool OverlayWidget::contentAccessible() const {
+	return (!_message || !SecretChats::ExpiredItem(_message))
+		&& (!_document || _document->mediaAccessible())
+		&& (!_photo || _photo->mediaAccessible());
+}
+
 void OverlayWidget::paint(not_null<Renderer*> renderer) {
 	renderer->paintBackground();
+	if (!contentAccessible()) {
+		return;
+	}
 	if (contentShown()) {
 		if (videoShown()) {
 			renderer->paintTransformedVideoFrame(contentGeometry());
@@ -8719,6 +8748,9 @@ void OverlayWidget::clearRecognitionSelection() {
 }
 
 bool OverlayWidget::copyRecognitionSelection() {
+	if (!contentAccessible()) {
+		return false;
+	}
 	const auto text = activeRecognition().selectedText();
 	if (text.isEmpty()) {
 		return false;

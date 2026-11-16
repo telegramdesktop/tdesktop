@@ -36,7 +36,8 @@ struct MaterializedMedia {
 	const EnvelopeFile &file,
 	const SecretApi::MTPDecryptedMessageMedia &media,
 	TimeId date,
-	SecretChatId chatId);
+	SecretChatId chatId,
+	TimeId destroyAt = 0);
 
 [[nodiscard]] bool CoveredMedia(
 	const SecretApi::MTPDecryptedMessageMedia &media,

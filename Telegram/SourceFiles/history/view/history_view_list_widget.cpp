@@ -82,6 +82,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mainwindow.h"
 #include "media/player/media_player_instance.h"
 #include "payments/payments_reaction_process.h"
+#include "secret_chats/secret_chats_file_access.h"
 #include "tgw/tgw_scroll.h"
 #include "tgw/tgw_selection.h"
 #include "tgw/tgw_touch.h"
@@ -105,11 +106,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_peer_menu.h"
 #include "window/window_session_controller.h"
 
+#include <QtCore/QMimeData>
+#include <QtWidgets/QApplication>
+
 #include "styles/style_chat.h"
 
-#include <QtCore/QMimeData>
 #include <QtGui/QPainter>
-#include <QtWidgets/QApplication>
 
 namespace HistoryView {
 namespace {
@@ -4094,6 +4096,11 @@ TextForMimeData ListWidget::getSelectedText() const {
 }
 
 HistorySelectedTextParts ListWidget::getSelectedTextParts() const {
+	if (_selectedTextItem
+		&& SecretChats::ExpiredItem(
+		_selectedTextItem)) {
+		return {};
+	}
 	auto selected = _selected;
 
 	if (_mouseAction == MouseAction::Selecting && !_dragSelected.empty()) {

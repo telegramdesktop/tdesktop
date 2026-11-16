@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_instance.h"
+#include "secret_chats/secret_chats_lifetime.h"
 #include "secret_chats/secret_chats_search.h"
 #include "storage/storage_account.h"
 
@@ -22,7 +23,7 @@ namespace {
 [[nodiscard]] bool Searchable(const HistoryRecord &record, TimeId now) {
 	return !record.ttlChange
 		&& !record.screenshot
-		&& (!record.destroyAt || record.destroyAt > now);
+		&& !ExpiredAt(record.destroyAt, now);
 }
 
 [[nodiscard]] const HistoryRecord *FindRecord(

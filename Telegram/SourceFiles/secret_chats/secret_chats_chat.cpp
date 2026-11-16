@@ -35,6 +35,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_entities.h"
 #include "secret_chats/secret_chats_instance.h"
+#include "secret_chats/secret_chats_lifetime.h"
 #include "secret_chats/secret_chats_media.h"
 #include "secret_chats/secret_chats_tl_view.h"
 #include "secret_scheme.h"
@@ -1917,8 +1918,14 @@ void Chat::indexRandomIds() {
 }
 
 HistoryItem *Chat::createMaterializedItem(const HistoryRecord &record) {
+	if (ExpiredAt(record.destroyAt, base::unixtime::now())) {
+		return nullptr;
+	}
 	if (!record.payloadLoaded) {
 		ensurePayloadAt(recordIndexByMsgId(MsgId(record.msgId)));
+	}
+	if (ExpiredAt(record.destroyAt, base::unixtime::now())) {
+		return nullptr;
 	}
 	if (record.ttlChange) {
 		return createTtlChangeMessage(
@@ -1961,20 +1968,28 @@ HistoryItem *Chat::createMaterializedItem(const HistoryRecord &record) {
 			},
 			MTP_messageMediaEmpty()).get()
 		: createMaterializedMediaItem(record);
-	if (record.destroyAt > 0) {
+	if (record.destroyAt > 0 && item) {
 		item->applyTTL(record.destroyAt);
+		if (ExpiredAt(record.destroyAt, base::unixtime::now())) {
+			item->destroy();
+			return nullptr;
+		}
 	}
 	return item;
 }
 
 void Chat::materializeRecord(const HistoryRecord &record) {
-	history()->addCreatedLocalMessage(
-		not_null<HistoryItem*>(createMaterializedItem(record)));
+	if (const auto item = createMaterializedItem(record)) {
+		history()->addCreatedLocalMessage(
+			not_null<HistoryItem*>(
+			item));
+	}
 }
 
 void Chat::materializeNewRecord(const HistoryRecord &record) {
-	history()->addNewLocalMessage(
-		not_null<HistoryItem*>(createMaterializedItem(record)));
+	if (const auto item = createMaterializedItem(record)) {
+		history()->addNewLocalMessage(not_null<HistoryItem*>(item));
+	}
 }
 
 void Chat::addLocalFileItem(
@@ -2019,9 +2034,9 @@ void Chat::materializeOlderRange(int from, int tillExclusive) {
 	items.reserve(tillExclusive - from);
 	for (auto i = from; i < tillExclusive; ++i) {
 		Assert(!itemExistsAt(i));
-		items.push_back(
-			not_null<HistoryItem*>(
-				createMaterializedItem(_history[i])));
+		if (const auto item = createMaterializedItem(_history[i])) {
+			items.push_back(not_null<HistoryItem*>(item));
+		}
 	}
 	history()->addCreatedOlderLocalSlice(items);
 }
@@ -2212,9 +2227,19 @@ void Chat::rememberItem(uint64 randomId, int64 msgId) {
 
 void Chat::startDestroyCountdown(HistoryRecord &record, TimeId destroyAt) {
 	record.destroyAt = destroyAt;
+	if (record.file.valid()) {
+		_owner->setFileExpiration(record.file.id, destroyAt);
+	}
 	if (const auto item = session().data().message(
 			_peer->id,
 			MsgId(record.msgId))) {
+		if (const auto media = item->media()) {
+			if (const auto photo = media->photo()) {
+				photo->setSecretExpiration(destroyAt);
+			} else if (const auto document = media->document()) {
+				document->setSecretExpiration(destroyAt);
+			}
+		}
 		item->applyTTL(destroyAt);
 	}
 	scheduleTtlCheck();
@@ -2455,6 +2480,9 @@ bool Chat::mediaCovered(MsgId msgId) const {
 	if (i == end(_history)) {
 		return false;
 	}
+	if (ExpiredAt(i->destroyAt, base::unixtime::now())) {
+		return true;
+	}
 	const_cast<Chat*>(this)->ensurePayloadAt(int(i - begin(_history)));
 	return isCovered(*i);
 }
@@ -2472,10 +2500,14 @@ void Chat::openTimedMedia(MsgId msgId) {
 		_history,
 		msgId.bare,
 		&HistoryRecord::msgId);
-	if (i != end(_history)) {
+	if (i != end(_history)
+		&& !ExpiredAt(
+		i->destroyAt,
+		base::unixtime::now())) {
 		ensurePayloadAt(int(i - begin(_history)));
 	}
 	if (i == end(_history)
+		|| ExpiredAt(i->destroyAt, base::unixtime::now())
 		|| i->out
 		|| i->ttl <= 0
 		|| i->destroyAt

@@ -7,6 +7,7 @@
 set(td_secret_core_sources
     secret_chats/secret_chats_encryption.cpp
     secret_chats/secret_chats_encryption.h
+    secret_chats/secret_chats_lifetime.h
     secret_chats/secret_chats_media_tl.cpp
     secret_chats/secret_chats_media_tl.h
     secret_chats/secret_chats_search.cpp

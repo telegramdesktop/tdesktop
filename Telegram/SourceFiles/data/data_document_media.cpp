@@ -193,6 +193,9 @@ void DocumentMedia::goodThumbnailWanted() {
 }
 
 Image *DocumentMedia::goodThumbnail() const {
+	if (!_owner->mediaAccessible()) {
+		return nullptr;
+	}
 	Expects((_flags & Flag::GoodThumbnailWanted) != 0);
 
 	if (!_goodThumbnail) {
@@ -210,6 +213,9 @@ void DocumentMedia::setGoodThumbnail(QImage thumbnail) {
 }
 
 Image *DocumentMedia::thumbnailInline() const {
+	if (!_owner->mediaAccessible()) {
+		return nullptr;
+	}
 	if (!_inlineThumbnail && !_owner->inlineThumbnailIsPath()) {
 		const auto bytes = _owner->inlineThumbnailBytes();
 		if (!bytes.isEmpty()) {
@@ -225,6 +231,10 @@ Image *DocumentMedia::thumbnailInline() const {
 }
 
 const QPainterPath &DocumentMedia::thumbnailPath() const {
+	if (!_owner->mediaAccessible()) {
+		static const auto kEmpty = QPainterPath();
+		return kEmpty;
+	}
 	if (_pathThumbnail.isEmpty() && _owner->inlineThumbnailIsPath()) {
 		const auto bytes = _owner->inlineThumbnailBytes();
 		if (!bytes.isEmpty()) {
@@ -238,7 +248,7 @@ const QPainterPath &DocumentMedia::thumbnailPath() const {
 }
 
 Image *DocumentMedia::thumbnail() const {
-	return _thumbnail.get();
+	return _owner->mediaAccessible() ? _thumbnail.get() : nullptr;
 }
 
 void DocumentMedia::thumbnailWanted(Data::FileOrigin origin) {
@@ -261,7 +271,9 @@ void DocumentMedia::setThumbnail(QImage thumbnail) {
 }
 
 QByteArray DocumentMedia::videoThumbnailContent() const {
-	return _videoThumbnailBytes;
+	return _owner->mediaAccessible()
+		? _videoThumbnailBytes
+		: QByteArray();
 }
 
 QSize DocumentMedia::videoThumbnailSize() const {
@@ -350,7 +362,8 @@ Image *DocumentMedia::getStickerLargeNow() {
 void DocumentMedia::automaticLoad(
 		Data::FileOrigin origin,
 		const HistoryItem *item) {
-	if (_owner->status != FileReady
+	if (!_owner->mediaAccessible()
+		|| _owner->status != FileReady
 		|| loaded()
 		|| _owner->uploading()
 		|| _owner->cancelled()) {
@@ -417,6 +430,10 @@ void DocumentMedia::collectLocalData(not_null<DocumentMedia*> local) {
 }
 
 void DocumentMedia::setBytes(const QByteArray &bytes) {
+	if (!_owner->mediaAccessible()) {
+		wipeBytes();
+		return;
+	}
 	if (!bytes.isEmpty()) {
 		_bytes = bytes;
 		_secretFile = _owner->isSecretFile();
@@ -431,11 +448,12 @@ void DocumentMedia::wipeBytes() {
 }
 
 QByteArray DocumentMedia::bytes() const {
-	return _bytes;
+	return _owner->mediaAccessible() ? _bytes : QByteArray();
 }
 
 bool DocumentMedia::loaded(bool check) const {
-	return !_bytes.isEmpty() || !_owner->filepath(check).isEmpty();
+	return _owner->mediaAccessible()
+		&& (!_bytes.isEmpty() || !_owner->filepath(check).isEmpty());
 }
 
 float64 DocumentMedia::progress() const {
@@ -477,11 +495,17 @@ void DocumentMedia::checkStickerSmall() {
 }
 
 Image *DocumentMedia::getStickerLarge() {
+	if (!_owner->mediaAccessible()) {
+		return nullptr;
+	}
 	checkStickerLarge();
 	return _sticker.get();
 }
 
 Image *DocumentMedia::getStickerSmall() {
+	if (!_owner->mediaAccessible()) {
+		return nullptr;
+	}
 	return stickerSmallFromThumbnail() ? thumbnail() : _sticker.get();
 }
 

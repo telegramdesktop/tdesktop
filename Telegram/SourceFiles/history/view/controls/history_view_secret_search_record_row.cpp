@@ -9,7 +9,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/unixtime.h"
 #include "data/data_peer.h"
+#include "data/data_secret_chat.h"
 #include "lang/lang_keys.h"
+#include "main/main_session.h"
+#include "secret_chats/secret_chats_chat.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "ui/painter.h"
 
 #include "styles/style_chat.h"
@@ -34,12 +38,23 @@ SecretSearchRecordRow::SecretSearchRecordRow(
 , _text(st::dialogsTextStyle, text) {
 }
 
+bool SecretSearchRecordRow::available() const {
+	const auto secret = peer()->asSecretChat();
+	const auto chat = secret
+		? peer()->session().secretChats().chatByRawId(secret->rawId())
+		: nullptr;
+	return chat && chat->recordAccessible(_msgId);
+}
+
 void SecretSearchRecordRow::paint(
 		QPainter &p,
 		QRect fullRect,
 		bool selected) {
 	const auto st = &st::defaultDialogRow;
 	p.fillRect(fullRect, selected ? st::dialogsBgOver : st::dialogsBg);
+	if (!available()) {
+		return;
+	}
 	const auto photo = QRect(
 		st->padding.left(),
 		st->padding.top(),

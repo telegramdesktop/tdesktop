@@ -337,7 +337,8 @@ HistoryItem *Chat::createMaterializedMediaItem(const HistoryRecord &record) {
 			record.file,
 			*media,
 			record.date,
-			id())
+			id(),
+			record.destroyAt)
 		: std::nullopt;
 	if (!materialized) {
 		LOG(

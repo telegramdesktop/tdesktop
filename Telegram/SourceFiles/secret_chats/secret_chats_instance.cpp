@@ -1151,54 +1151,12 @@ Chat *Instance::chatByRawId(int32 rawId) const {
 	return (i != end(_chats)) ? i->second.get() : nullptr;
 }
 
-void Instance::registerFileSecret(
-		uint64 fileId,
-		FileSecret secret,
-		SecretChatId chatId) {
-	Expects(secret.valid());
-
-	if (const auto i = _fileSecrets.find(
-		fileId); i != end(
-		_fileSecrets)) {
-		WipeAndClear(i->second.key);
-		WipeAndClear(i->second.iv);
-		i->second = std::move(secret);
-	} else {
-		_fileSecrets.emplace(fileId, std::move(secret));
-	}
-	_mediaChats[fileId] = chatId;
-}
-
-std::optional<FileSecret> Instance::fileSecret(uint64 fileId) const {
-	const auto i = _fileSecrets.find(fileId);
-	return (i != end(_fileSecrets))
-		? std::make_optional(i->second)
-		: std::nullopt;
-}
-
-std::optional<SecretChatId> Instance::fileSecretChat(uint64 fileId) const {
-	const auto i = _mediaChats.find(fileId);
-	return (i != end(_mediaChats))
-		? std::make_optional(i->second)
-		: std::nullopt;
-}
-
-void Instance::releaseFileSecret(uint64 fileId) {
-	const auto i = _fileSecrets.find(fileId);
-	if (i != end(_fileSecrets)) {
-		WipeAndClear(i->second.key);
-		WipeAndClear(i->second.iv);
-		_fileSecrets.erase(i);
-	}
-	_mediaChats.erase(fileId);
-}
-
 void Instance::wipeChatMedia(SecretChatId id) {
 	(void)_session->data().secretChatCache(id);
 	_session->data().removeSecretChatMediaCache(id);
 	auto files = std::vector<uint64>();
-	for (const auto &[fileId, chatId] : _mediaChats) {
-		if (chatId == id) {
+	for (const auto &[fileId, file] : _fileSecrets) {
+		if (file.chatId == id) {
 			files.push_back(fileId);
 		}
 	}

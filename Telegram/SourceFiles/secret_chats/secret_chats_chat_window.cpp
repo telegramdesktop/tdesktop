@@ -303,9 +303,12 @@ void Chat::materializeAround(MsgId around, int before, int after) {
 					if (itemExistsAt(i)) {
 						continue;
 					}
-					items.emplace_back(
-						createMaterializedItem(
-							_history[i]));
+					const auto item
+						= createMaterializedItem(
+							_history[i]);
+					if (item) {
+						items.emplace_back(item);
+					}
 				}
 				if (!items.empty()) {
 					history()->addCreatedLocalSliceBefore(
@@ -380,9 +383,12 @@ void Chat::materializeAround(MsgId around, int before, int after) {
 			items.reserve(till - _windowHi);
 			for (auto i = _windowHi + 1; i <= till; ++i) {
 				Assert(!itemExistsAt(i));
-				const auto item = createMaterializedItem(
-					_history[i]);
-				items.push_back(not_null<HistoryItem*>(item));
+				if (const auto item = createMaterializedItem(
+					_history[i])) {
+					items.push_back(
+						not_null<HistoryItem*>(
+						item));
+				}
 			}
 			history()->addCreatedLocalSliceBefore(
 				MsgId(_history[suffix].msgId),

@@ -649,6 +649,7 @@ private:
 	[[nodiscard]] bool documentBubbleShown() const;
 	void setStaticContent(QImage image);
 	[[nodiscard]] bool contentShown() const;
+	[[nodiscard]] bool contentAccessible() const;
 	[[nodiscard]] bool opaqueContentShown() const;
 	void clearStreaming(bool savePosition = true);
 	[[nodiscard]] bool canInitStreaming() const;

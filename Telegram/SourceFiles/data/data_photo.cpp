@@ -215,7 +215,9 @@ void PhotoData::clearLocalCache() {
 			file.loader->cancel();
 		}
 	}
-	const auto cache = _owner->cacheFor(this);
+	const auto cache = isSecret()
+		? _owner->secretChatCache(secretChatId())
+		: _owner->cacheFor(this);
 	if (!cache) {
 		return;
 	}
@@ -265,6 +267,9 @@ Image *PhotoData::getReplyPreview(
 		Data::FileOrigin origin,
 		not_null<PeerData*> context,
 		bool spoiler) {
+	if (!mediaAccessible()) {
+		return nullptr;
+	}
 	if (!_replyPreview) {
 		_replyPreview = std::make_unique<Data::ReplyPreview>(this);
 	}
@@ -345,6 +350,9 @@ void PhotoData::load(
 		Data::FileOrigin origin,
 		LoadFromCloudSetting fromCloud,
 		bool autoLoading) {
+	if (!mediaAccessible()) {
+		return;
+	}
 	const auto valid = validSizeIndex(size);
 	const auto existing = existingSizeIndex(size);
 
@@ -557,6 +565,9 @@ bool PhotoData::hasVideoSmall() const {
 }
 
 void PhotoData::loadVideo(Data::PhotoSize size, Data::FileOrigin origin) {
+	if (!mediaAccessible()) {
+		return;
+	}
 	if (!_videoSizes) {
 		return;
 	}

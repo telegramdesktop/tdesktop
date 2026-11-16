@@ -112,7 +112,9 @@ public:
 	[[nodiscard]] int existingSizeIndex(Data::PhotoSize size) const;
 
 	[[nodiscard]] QByteArray inlineThumbnailBytes() const {
-		return _inlineThumbnailBytes;
+		return mediaAccessible()
+			? _inlineThumbnailBytes
+			: QByteArray();
 	}
 	void clearInlineThumbnailBytes() {
 		_inlineThumbnailBytes = QByteArray();
@@ -156,6 +158,8 @@ public:
 	[[nodiscard]] bool hasAttachedStickers() const;
 
 	[[nodiscard]] bool isSecret() const;
+	[[nodiscard]] bool mediaAccessible() const;
+	void setSecretExpiration(TimeId destroyAt);
 	[[nodiscard]] SecretChatId secretChatId() const;
 	void setSecretChatId(SecretChatId chatId);
 
@@ -196,6 +200,7 @@ private:
 	bool _hasStickers = false;
 	bool _extendedMediaPreview = false;
 	SecretChatId _secretChatId;
+	TimeId _secretDestroyAt = 0;
 
 	QByteArray _fileReference;
 	std::unique_ptr<Data::ReplyPreview> _replyPreview;

@@ -41,6 +41,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/markdown/iv_markdown_prepare_links.h"
 #include "iv/iv_instance.h"
 #include "iv/iv_rich_page.h"
+#include "secret_chats/secret_chats_file_access.h"
 #include "ui/chat/chat_style_radius.h"
 #include "ui/chat/torn_edge.h"
 #include "ui/effects/reaction_fly_animation.h"
@@ -1788,6 +1789,9 @@ int Message::marginBottom() const {
 }
 
 void Message::draw(QPainter &p, PaintContext context) const {
+	if (SecretChats::ExpiredItem(data())) {
+		return;
+	}
 	auto g = countGeometry();
 	if (g.width() < 1) {
 		return;
@@ -4081,6 +4085,9 @@ bool Message::hasFromPhoto() const {
 TextState Message::textState(
 		QPoint point,
 		StateRequest request) const {
+	if (SecretChats::ExpiredItem(data())) {
+		return TextState(data());
+	}
 	_fromLinkRipplePointSet = 0;
 	if (const auto lines = Get<PlainLines>()) {
 		lines->forwardHit = false;
@@ -5111,6 +5118,9 @@ MessageSelection Message::selectionFromStates(
 }
 
 TextForMimeData Message::selectedText(TextSelection selection) const {
+	if (SecretChats::ExpiredItem(data())) {
+		return {};
+	}
 	const auto media = this->media();
 	auto logEntryOriginalResult = TextForMimeData();
 	auto factcheckResult = TextForMimeData();
@@ -5167,6 +5177,9 @@ TextForMimeData Message::selectedText(TextSelection selection) const {
 
 TextForMimeData Message::selectedText(
 		const MessageSelection &selection) const {
+	if (SecretChats::ExpiredItem(data())) {
+		return {};
+	}
 	if (const auto flat = selection.flatSelection(); !flat.empty()) {
 		return selectedText(flat);
 	} else if (selection.isRichPage()) {
@@ -5180,6 +5193,9 @@ TextForMimeData Message::selectedText(
 }
 
 SelectedQuote Message::selectedQuote(TextSelection selection) const {
+	if (SecretChats::ExpiredItem(data())) {
+		return {};
+	}
 	const auto textItem = this->textItem();
 	const auto item = textItem ? textItem : data().get();
 	const auto &translated = item->translatedText();

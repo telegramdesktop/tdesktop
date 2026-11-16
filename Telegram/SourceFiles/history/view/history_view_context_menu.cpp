@@ -83,6 +83,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "menu/menu_item_rate_transcribe_session.h"
 #include "menu/menu_send.h"
 #include "menu/menu_timecode_action.h"
+#include "secret_chats/secret_chats_file_access.h"
 #include "settings/sections/settings_premium.h"
 #include "tgw/tgw_log_box.h"
 #include "tgw/tgw_selection.h"
@@ -117,13 +118,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_peer_menu_contact.h"
 #include "window/window_session_controller.h"
 
+#include <QtGui/QClipboard>
+#include <QtGui/QGuiApplication>
+
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 
-#include <QtGui/QClipboard>
-#include <QtGui/QGuiApplication>
 #include <QtGui/QPainter>
 #include <QtGui/QScreen>
 
@@ -1427,7 +1429,8 @@ void AddMessageActions(
 
 void AddCopyLinkAction(
 		not_null<Ui::PopupMenu*> menu,
-		const ClickHandlerPtr &link) {
+		const ClickHandlerPtr &link,
+		Fn<bool()> accessible) {
 	if (!link) {
 		return;
 	}
@@ -1438,7 +1441,11 @@ void AddCopyLinkAction(
 	const auto text = link->copyToClipboardText();
 	menu->addAction(
 		action,
-		[=] { QGuiApplication::clipboard()->setText(text); },
+		[=] {
+			if (accessible()) {
+				QGuiApplication::clipboard()->setText(text);
+			}
+		},
 		&st::menuIconCopy);
 }
 
@@ -1867,6 +1874,7 @@ void FillContextMenuItems(
 	const auto view = request.view;
 	const auto item = request.item;
 	const auto itemId = item ? item->fullId() : FullMsgId();
+	const auto accessible = SecretChats::ItemAccessGuard(item);
 	const auto lnkPhoto = link
 		? reinterpret_cast<PhotoData*>(
 			link->property(kPhotoLinkMediaProperty).toULongLong())
@@ -2038,7 +2046,7 @@ void FillContextMenuItems(
 		Tgw::AddLogAction(result, view, list->controller()->uiShow());
 	}
 
-	AddCopyLinkAction(result, link);
+	AddCopyLinkAction(result, link, accessible);
 	AddMessageActions(result, request, list);
 
 	const auto wasAmount = result->items().size();
@@ -2553,19 +2561,23 @@ void AddContactActions(
 		bool canShare) {
 	const auto owner = &item->history()->owner();
 	const auto itemId = item->fullId();
-	const auto contact = LookupSharedContact(owner, itemId);
+	const auto accessible = SecretChats::ItemAccessGuard(item);
+	const auto lookup = [=] {
+		return accessible() ? LookupSharedContact(owner, itemId) : nullptr;
+	};
+	const auto contact = lookup();
 	if (!contact) {
 		return;
 	}
 	if (canShare && item->allowsForward() && !contact->vcard.isEmpty()) {
 		menu->addAction(tr::lng_info_share_contact(tr::now), [=] {
-			if (const auto card = LookupSharedContact(owner, itemId)) {
+			if (const auto card = lookup()) {
 				Window::PeerMenuShareContactBox(controller, *card);
 			}
 		});
 	}
 	menu->addAction(tr::lng_profile_copy_phone(tr::now), [=] {
-		if (const auto card = LookupSharedContact(owner, itemId)) {
+		if (const auto card = lookup()) {
 			QGuiApplication::clipboard()->setText(card->phoneNumber);
 		}
 	}, &st::menuIconCopy);

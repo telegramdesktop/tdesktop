@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/controls/history_view_compose_search.h"
 
 #include "api/api_messages_search_merged.h"
+#include "base/timer.h"
 #include "base/unixtime.h"
 #include "boxes/peer_list_box.h"
 #include "core/click_handler_types.h"
@@ -133,6 +134,8 @@ public:
 	[[nodiscard]] rpl::producer<> resetScrollRequests() const;
 
 private:
+	void pruneExpiredRows();
+
 	const not_null<History*> _history;
 	const bool _secret = false;
 	PeerListContent *_content = nullptr;
@@ -141,12 +144,14 @@ private:
 	rpl::event_stream<> _resetScrollRequests;
 
 	QString _query;
+	base::Timer _expiryTimer;
 
 };
 
 ListController::ListController(not_null<History*> history)
 : _history(history)
 , _secret(history->peer->isSecretChat()) {
+	_expiryTimer.setCallback([=] { pruneExpiredRows(); });
 }
 
 Main::Session &ListController::session() const {
@@ -156,9 +161,17 @@ Main::Session &ListController::session() const {
 void ListController::prepare() {
 	_history->owner().itemRemoved(
 	) | rpl::on_next([=](not_null<const HistoryItem*> item) {
-		const auto id = SearchRowId(item->fullId());
+		if (_secret && item->history() != _history) {
+			return;
+		}
+		const auto id = _secret
+			? PeerListRowId(item->fullId().msg.bare)
+			: SearchRowId(item->fullId());
 		const auto row = delegate()->peerListFindRow(id);
-		if (row && static_cast<Row*>(row)->fakeRow()->item() == item) {
+		if (row
+			&& (_secret
+				|| (static_cast<Row*>(row)->fakeRow()
+					->item() == item))) {
 			delegate()->peerListRemoveRow(row);
 			delegate()->peerListRefreshRows();
 		}
@@ -166,6 +179,11 @@ void ListController::prepare() {
 }
 
 void ListController::rowClicked(not_null<PeerListRow*> row) {
+	if (_secret
+		&& !static_cast<SecretSearchRecordRow*>(
+			row.get())->available()) {
+		return;
+	}
 	_showItemRequests.fire_copy(_secret
 		? FullMsgId{ _history->peer->id, MsgId(row->id()) }
 		: static_cast<Row*>(row.get())->fakeRow()->item()->fullId());
@@ -260,7 +278,10 @@ void ListController::addItems(gsl::span<const FullMsgId> ids, bool clear) {
 				records,
 				id.msg.bare,
 				&SecretChats::HistoryRecord::msgId);
-			if (i != end(records)) {
+			if (i != end(
+				records)
+				&& chat->recordAccessible(
+				id.msg)) {
 				const auto text = chat->recordText(id.msg);
 				auto row
 					= std::make_unique<
@@ -287,9 +308,32 @@ void ListController::addItems(gsl::span<const FullMsgId> ids, bool clear) {
 	}
 
 	delegate()->peerListRefreshRows();
+	if (_secret && delegate()->peerListFullRowsCount()) {
+		_expiryTimer.callOnce(1000);
+	}
 
 	if (!delegate()->peerListFullRowsCount()) {
 		_showItemRequests.fire({});
+	}
+}
+
+void ListController::pruneExpiredRows() {
+	auto changed = false;
+	for (auto i = 0; i < delegate()->peerListFullRowsCount();) {
+		const auto row = delegate()->peerListRowAt(i);
+		if (static_cast<SecretSearchRecordRow*>(
+			row.get())->available()) {
+			++i;
+		} else {
+			delegate()->peerListRemoveRow(row);
+			changed = true;
+		}
+	}
+	if (changed) {
+		delegate()->peerListRefreshRows();
+	}
+	if (delegate()->peerListFullRowsCount()) {
+		_expiryTimer.callOnce(1000);
 	}
 }
 

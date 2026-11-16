@@ -231,7 +231,10 @@ public:
 	void registerFileSecret(
 		uint64 fileId,
 		FileSecret secret,
-		SecretChatId chatId);
+		SecretChatId chatId,
+		TimeId destroyAt = 0);
+	void setFileExpiration(uint64 fileId, TimeId destroyAt);
+	[[nodiscard]] bool fileAccessible(uint64 fileId) const;
 	[[nodiscard]] std::optional<FileSecret> fileSecret(
 		uint64 fileId) const;
 	[[nodiscard]] std::optional<SecretChatId> fileSecretChat(
@@ -273,8 +276,12 @@ private:
 		const QString &)>>> _dhWaiters;
 	mtpRequestId _dhRequestId = 0;
 
-	base::flat_map<uint64, FileSecret> _fileSecrets;
-	base::flat_map<uint64, SecretChatId> _mediaChats;
+	struct RegisteredFile {
+		FileSecret secret;
+		SecretChatId chatId;
+		TimeId destroyAt = 0;
+	};
+	base::flat_map<uint64, RegisteredFile> _fileSecrets;
 
 	std::vector<
 		std::unique_ptr<

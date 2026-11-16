@@ -287,7 +287,9 @@ public:
 		bool isPremiumSticker);
 
 	[[nodiscard]] QByteArray inlineThumbnailBytes() const {
-		return _inlineThumbnailBytes;
+		return mediaAccessible()
+			? _inlineThumbnailBytes
+			: QByteArray();
 	}
 	[[nodiscard]] bool inlineThumbnailIsPath() const {
 		return (_flags & Flag::InlineThumbnailIsPath);
@@ -317,6 +319,8 @@ public:
 
 	void setIsSecretFile();
 	[[nodiscard]] bool isSecretFile() const;
+	[[nodiscard]] bool mediaAccessible() const;
+	void setSecretExpiration(TimeId destroyAt);
 	void setSecretChatId(SecretChatId chatId);
 	[[nodiscard]] SecretChatId secretChatId() const;
 	[[nodiscard]] Storage::Cache::Key secretFileCacheKey() const;
@@ -469,6 +473,7 @@ private:
 	std::unique_ptr<DocumentAdditionalData> _additional;
 	mutable Flags _flags = kStreamingSupportedUnknown;
 	SecretChatId _secretChatId;
+	TimeId _secretDestroyAt = 0;
 	GoodThumbnailState _goodThumbnailState = GoodThumbnailState();
 	Core::NameType _nameType = Core::NameType();
 	std::unique_ptr<FileLoader> _loader;

@@ -128,6 +128,7 @@ public:
 		return _history;
 	}
 	[[nodiscard]] QString recordText(MsgId msgId);
+	[[nodiscard]] bool recordAccessible(MsgId msgId) const;
 	void loadAllPayloadsForTest();
 	void unloadAllPayloadsForTest();
 	[[nodiscard]] const std::vector<OutboxOp> &outboxOps() const {

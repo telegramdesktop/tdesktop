@@ -185,6 +185,7 @@ struct HistoryRecord {
 
 void WipeState(ChatState &state);
 void WipeRecord(HistoryRecord &record);
+void WipeRecordPayload(HistoryRecord &record);
 void RefreshMediaFlags(HistoryRecord &record);
 
 [[nodiscard]] QByteArray SerializeHead(const HistoryRecord &record);

@@ -1982,7 +1982,9 @@ Storage::Cache::Database *Session::secretChatCacheForFile(uint64 fileId) {
 Storage::Cache::Database *Session::cacheFor(
 		not_null<const PhotoData*> photo) {
 	return photo->isSecret()
-		? secretChatCache(photo->secretChatId())
+		? photo->mediaAccessible() ? secretChatCache(
+			photo->secretChatId())
+			: nullptr
 		: &cache();
 }
 
@@ -1992,7 +1994,9 @@ Storage::Cache::Database *Session::cacheFor(
 		return &cache();
 	}
 	const auto chatId = document->secretChatId();
-	return chatId ? secretChatCache(chatId) : nullptr;
+	return (chatId && document->mediaAccessible()) ? secretChatCache(
+		chatId)
+		: nullptr;
 }
 
 void Session::removeSecretChatMediaCache(SecretChatId id) {

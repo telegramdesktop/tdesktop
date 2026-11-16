@@ -1044,6 +1044,9 @@ bool DocumentData::thumbnailFailed() const {
 }
 
 void DocumentData::loadThumbnail(Data::FileOrigin origin) {
+	if (!mediaAccessible()) {
+		return;
+	}
 	const auto autoLoading = false;
 	const auto finalCheck = [=] {
 		if (const auto active = activeMediaView()) {
@@ -1085,6 +1088,9 @@ bool DocumentData::videoThumbnailLoading() const {
 }
 
 void DocumentData::loadVideoThumbnail(Data::FileOrigin origin) {
+	if (!mediaAccessible()) {
+		return;
+	}
 	const auto autoLoading = false;
 	const auto finalCheck = [=] {
 		if (const auto active = activeMediaView()) {
@@ -1392,6 +1398,9 @@ void DocumentData::save(
 		const QString &toFile,
 		LoadFromCloudSetting fromCloud,
 		bool autoLoading) {
+	if (!mediaAccessible()) {
+		return;
+	}
 	Test::NotifyDocumentSave(this, toFile, autoLoading);
 	if (const auto media = activeMediaView(); media && media->loaded(true)) {
 		const auto &l = location(true);
@@ -1671,6 +1680,10 @@ QByteArray documentWaveformEncode5bit(const VoiceWaveform &waveform) {
 }
 
 const Core::FileLocation &DocumentData::location(bool check) const {
+	if (!mediaAccessible()) {
+		static const auto kEmpty = Core::FileLocation();
+		return kEmpty;
+	}
 	if (check && !_location.check()) {
 		const auto location = session().local().readFileLocation(mediaKey());
 		const auto that = const_cast<DocumentData*>(this);
@@ -1779,6 +1792,9 @@ Image *DocumentData::getReplyPreview(
 		not_null<PeerData*> context,
 		bool spoiler,
 		bool skipCover) {
+	if (!mediaAccessible()) {
+		return nullptr;
+	}
 	if (!skipCover && v::is<Data::FileOriginMessage>(origin.data)) {
 		if (const auto item = _owner->message(
 				v::get<FullMsgId>(origin.data))) {

@@ -77,6 +77,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "payments/payments_non_panel_process.h" // ProcessNonPanelPaymentFormFactory.
 #include "platform/platform_notifications_manager.h"
 #include "secret_chats/secret_chats_chat.h"
+#include "secret_chats/secret_chats_file_access.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "settings/settings_credits_graphics.h" // ShowRefundInfoBox.
 #include "spellcheck/spellcheck_highlight_syntax.h"
@@ -4300,11 +4301,13 @@ MsgId HistoryItem::originalId() const {
 
 const TextWithEntities &HistoryItem::originalText() const {
 	static const auto kEmpty = TextWithEntities();
-	return isService() ? kEmpty : _text;
+	return (isService()
+		|| SecretChats::ExpiredItem(
+		this)) ? kEmpty : _text;
 }
 
 const TextWithEntities &HistoryItem::translatedText() const {
-	if (isService()) {
+	if (isService() || SecretChats::ExpiredItem(this)) {
 		static const auto kEmpty = TextWithEntities();
 		return kEmpty;
 	} else if (const auto translation = this->translation()
@@ -5166,6 +5169,9 @@ const HiddenSenderInfo *HistoryItem::savedFromHiddenSenderInfo() const {
 
 TextWithEntities HistoryItem::notificationText(
 		NotificationTextOptions options) const {
+	if (SecretChats::ExpiredItem(this)) {
+		return {};
+	}
 	auto result = [&] {
 		const auto unavailable = computeUnavailableReason();
 		if (!unavailable.isEmpty()) {

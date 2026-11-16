@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_instance.h"
+#include "secret_chats/secret_chats_lifetime.h"
 #include "storage/details/storage_secret_chat_log.h"
 #include "storage/storage_account.h"
 
@@ -57,7 +58,10 @@ void Chat::ensurePayloadsAt(const std::vector<int> &indexes) {
 			continue;
 		}
 		auto &record = _history[index];
-		if (record.payloadLoaded) {
+		if (ExpiredAt(record.destroyAt, base::unixtime::now())) {
+			WipeRecordPayload(record);
+			continue;
+		} else if (record.payloadLoaded) {
 			continue;
 		}
 		requests.push_back({
@@ -83,6 +87,10 @@ void Chat::applyPayloads(
 		const std::vector<QByteArray> &payloads) {
 	for (auto j = 0; j != int(indexes.size()); ++j) {
 		auto &record = _history[indexes[j]];
+		if (ExpiredAt(record.destroyAt, base::unixtime::now())) {
+			WipeRecordPayload(record);
+			continue;
+		}
 		record.payloadLoaded = true;
 		if (j >= int(payloads.size()) || payloads[j].isEmpty()) {
 			LOG(
@@ -439,9 +447,14 @@ QString Chat::recordText(MsgId msgId) {
 		&HistoryRecord::msgId);
 	if (i == end(_history)) {
 		return {};
+	} else if (ExpiredAt(i->destroyAt, base::unixtime::now())) {
+		WipeRecordPayload(*i);
+		return {};
 	}
 	ensurePayloadAt(int(i - begin(_history)));
-	return i->text;
+	return ExpiredAt(
+		i->destroyAt,
+		base::unixtime::now()) ? QString() : i->text;
 }
 
 } // namespace SecretChats

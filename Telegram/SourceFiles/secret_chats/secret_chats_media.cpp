@@ -110,7 +110,8 @@ void WipeImagePixels(QImage &image) {
 		const EnvelopeFile &file,
 		const FileFields &fields,
 		TimeId date,
-		SecretChatId chatId) {
+		SecretChatId chatId,
+		TimeId destroyAt) {
 	if (!ValidFileFields(file, fields)) {
 		LOG(("SecretChats Error: bad media file fields for %1."
 			).arg(file.id));
@@ -134,7 +135,8 @@ void WipeImagePixels(QImage &image) {
 	session->secretChats().registerFileSecret(
 		file.id,
 		std::move(secret),
-		chatId);
+		chatId,
+		destroyAt);
 
 	auto inlineThumb = QByteArray();
 	auto thumbLocation = ImageWithLocation();
@@ -251,7 +253,8 @@ std::optional<MaterializedMedia> MaterializeMedia(
 		const EnvelopeFile &file,
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		TimeId date,
-		SecretChatId chatId) {
+		SecretChatId chatId,
+		TimeId destroyAt) {
 	const auto fields = ReadFileFields(media);
 	if (!fields) {
 		const auto external = (media.type()
@@ -264,7 +267,13 @@ std::optional<MaterializedMedia> MaterializeMedia(
 			session,
 			media.c_decryptedMessageMediaExternalDocument());
 	}
-	return MaterializeFile(session, file, *fields, date, chatId);
+	return MaterializeFile(
+		session,
+		file,
+		*fields,
+		date,
+		chatId,
+		destroyAt);
 }
 
 namespace {

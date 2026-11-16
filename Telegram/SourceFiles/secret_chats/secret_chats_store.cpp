@@ -146,11 +146,15 @@ void WipeState(ChatState &state) {
 }
 
 void WipeRecord(HistoryRecord &record) {
+	WipeRecordPayload(record);
+	WipeAndClear(record.payloadMac);
+}
+
+void WipeRecordPayload(HistoryRecord &record) {
 	WipeAndClear(record.text);
 	WipeAndClear(record.entitiesTl);
 	WipeAndClear(record.mediaTl);
 	WipeAndClear(record.viaBotName);
-	WipeAndClear(record.payloadMac);
 	record.payloadLoaded = false;
 }
 
