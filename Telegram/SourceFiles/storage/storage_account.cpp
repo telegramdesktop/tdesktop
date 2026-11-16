@@ -41,6 +41,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/details/storage_secret_chat_keystore.h"
 #include "storage/details/storage_secret_chat_log.h"
 #include "storage/details/storage_secret_chat_master.h"
+#include "storage/details/storage_secret_chat_shred.h"
 #include "storage/details/storage_settings_scheme.h"
 #include "storage/localstorage.h"
 #include "storage/serialize_common.h"
@@ -4461,6 +4462,64 @@ void Account::writePrefImpl<QByteArray>(
 		std::string_view key,
 		QByteArray value) {
 	writePrefGeneric(key, std::move(value));
+}
+
+bool Account::removeSecretChatHistoryRecords(
+		SecretChatId id,
+		const std::vector<int64> &msgIds) {
+	if (msgIds.empty()) {
+		return true;
+	}
+	const auto i = _secretChatsMap.find(id);
+	if (i == _secretChatsMap.cend()) {
+		return true;
+	}
+	if (!i->second.historyLog) {
+		return true;
+	}
+	const auto path = _basePath
+		+ details::ToFilePart(i->second.historyLog);
+	auto &keys = secretChatRecordKeys(id, i->second);
+	if (!keys.empty() || QFile::exists(path + 'k')) {
+		const auto log = secretChatRecordKeysLog(id, i->second);
+		if (!log
+			|| !details::ShredSecretChatRecordKeys(
+			*log,
+			keys,
+			msgIds)) {
+			LOG(
+				("SecretChats Error: could not shred removed "
+					"record keys "
+				"of chat %1.")
+					.arg(id.bare));
+			return false;
+		}
+	}
+	auto ops = std::vector<details::SecretChatLogOp>();
+	ops.reserve(msgIds.size());
+	for (const auto msgId : msgIds) {
+		ops.push_back({
+			.type = details::SecretChatLogOp::Type::Remove,
+			.key = msgId,
+		});
+	}
+	auto result = true;
+	for (const auto suffix : { "", "h", "s" }) {
+		if (!QFile::exists(path + suffix)) {
+			continue;
+		}
+		const auto log = (*suffix == 'h')
+			? secretChatHeadsLog(id, i->second)
+			: (*suffix == 's')
+			? secretChatSearchLog(id, i->second)
+			: secretChatLog(id, i->second);
+		auto written = false;
+		if (log) {
+			const auto locations = log->write(ops, &written);
+		}
+		result = written && result;
+	}
+	return result;
 }
 
 } // namespace Storage

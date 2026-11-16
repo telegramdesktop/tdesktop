@@ -171,7 +171,9 @@ public:
 	[[nodiscard]] int historyEntriesLoads() const {
 		return _historyEntriesLoads;
 	}
-	void removeHistoryRecord(SecretChatId id, int64 msgId);
+	[[nodiscard]] bool removeHistoryRecords(
+		SecretChatId id,
+		const std::vector<int64> &msgIds);
 	[[nodiscard]] bool clearHistory(SecretChatId id);
 	[[nodiscard]] bool historyUnavailable(SecretChatId id);
 	[[nodiscard]] auto compactHistory(SecretChatId id)

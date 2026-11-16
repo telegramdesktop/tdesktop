@@ -447,14 +447,7 @@ void Chat::dropRecordOfRemovedItem(int64 msgId) {
 	if (i != end(_history)
 		&& i->destroyAt > 0
 		&& i->destroyAt <= base::unixtime::now()) {
-		const auto index = int(i - begin(_history));
-		ensurePayloadAt(index);
-		_randomIdToMsgId.remove(i->randomId);
-		scrubRecordMedia(*i);
-		WipeRecord(*i);
-		eraseRecordAt(index);
-		logRemove(msgId);
-		ensurePreviewMaterialized();
+		_ttlTimer.callOnce(0);
 	}
 }
 
@@ -2086,41 +2079,6 @@ void Chat::scheduleTtlCheck() {
 		return;
 	}
 	_ttlTimer.callOnce(TtlCheckDelay(nearest, now));
-}
-
-void Chat::destroyExpiredRecords() {
-	const auto now = base::unixtime::now();
-	auto expired = std::vector<int64>();
-	for (const auto &record : _history) {
-		if (record.destroyAt > 0 && record.destroyAt <= now) {
-			expired.push_back(record.msgId);
-		}
-	}
-	for (const auto msgId : expired) {
-		if (const auto item = session().data().message(
-				_peer->id,
-				MsgId(msgId))) {
-			item->destroy();
-		} else {
-			const auto i = ranges::find(
-				_history,
-				msgId,
-				&HistoryRecord::msgId);
-			if (i != end(_history)) {
-				ensurePayloadAt(int(i - begin(_history)));
-				_randomIdToMsgId.remove(i->randomId);
-				scrubRecordMedia(*i);
-				WipeRecord(*i);
-				eraseRecordAt(int(i - begin(_history)));
-				logRemove(msgId);
-			}
-		}
-	}
-	if (!expired.empty()) {
-		ensurePreviewMaterialized();
-		applyHistoryCounts();
-	}
-	scheduleTtlCheck();
 }
 
 void Chat::applyHistoryCounts() {

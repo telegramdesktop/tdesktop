@@ -216,26 +216,6 @@ int Account::openSecretChatSearchSlots(
 	return till - from;
 }
 
-void Account::removeSecretChatSearchSlot(SecretChatId id, int64 msgId) {
-	auto i = _secretChatsMap.find(id);
-	if (i == _secretChatsMap.cend() || !i->second.historyLog) {
-		return;
-	}
-	const auto path = _basePath
-		+ details::ToFilePart(i->second.historyLog)
-		+ 's';
-	if (!QFile::exists(path)) {
-		return;
-	}
-	if (const auto log = secretChatSearchLog(id, i->second)) {
-		(void)log->write({{
-			.type = details::SecretChatLogOp::Type::Remove,
-			.key = msgId,
-			.payload = {},
-		}});
-	}
-}
-
 void Account::clearSecretChatSearch(SecretChatId id) {
 	auto i = _secretChatsMap.find(id);
 	if (i == _secretChatsMap.cend() || !i->second.historyLog) {

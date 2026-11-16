@@ -2309,6 +2309,8 @@ PRIVATE
     secret_chats/secret_chats_chat_media.h
     secret_chats/secret_chats_chat_rekey.cpp
     secret_chats/secret_chats_chat_rekey.h
+    secret_chats/secret_chats_ttl.cpp
+    secret_chats/secret_chats_ttl.h
     history/view/controls/history_view_secret_search_record_row.cpp
     history/view/controls/history_view_secret_search_record_row.h
     secret_chats/secret_chats_chat_history.cpp

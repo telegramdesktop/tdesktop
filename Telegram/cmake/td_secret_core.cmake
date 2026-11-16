@@ -23,6 +23,8 @@ set(td_secret_core_sources
     storage/details/storage_secret_chat_log.h
     storage/details/storage_secret_chat_master.cpp
     storage/details/storage_secret_chat_master.h
+    storage/details/storage_secret_chat_shred.cpp
+    storage/details/storage_secret_chat_shred.h
     storage/details/storage_secret_chat_log_batch.cpp
     storage/details/storage_secret_chat_log_batch.h
     storage/details/storage_secret_chat_master_file.cpp

@@ -118,6 +118,7 @@ details::SecretChatLog *Account::secretChatRecordKeysLog(
 			secretChatLogContainerKey(*_secretChatMaster, role),
 			role);
 		log->setBatchSize(kSecretChatPackedBatch);
+		log->setAutoCompact(false);
 	}
 	return log.get();
 }
@@ -446,78 +447,6 @@ QString Account::replaySecretChatHistoryFileForTest(
 		.arg(elapsed);
 	log.close();
 	return result;
-}
-
-void Account::removeSecretChatHistoryRecord(SecretChatId id, int64 msgId) {
-	auto i = _secretChatsMap.find(id);
-	if (i == _secretChatsMap.cend()) {
-		return;
-	}
-	auto &keys = secretChatRecordKeys(id, i->second);
-	if (const auto key = keys.find(msgId); key != end(keys)) {
-		auto shredded = false;
-		if (const auto keyLog = secretChatRecordKeysLog(
-			id,
-			i->second)) {
-			auto written = false;
-			(void)keyLog->write(
-				{{
-				.type = details::
-					SecretChatLogOp::
-					Type::
-					Remove,
-				.key = msgId,
-				.payload = {},
-			}},
-				&written);
-			auto compacted = false;
-			(void)keyLog->compactNow(true, &compacted);
-			shredded = written && compacted;
-		}
-		if (shredded) {
-			SecretChats::WipeAndClear(key->second);
-			keys.erase(key);
-		} else {
-			LOG(
-				("SecretChats Error: could not shred removed "
-					"record key %1 "
-				"of chat %2.").arg(msgId).arg(id.bare));
-		}
-	}
-	if (i->second.historyLog) {
-		const auto path = _basePath
-			+ details::ToFilePart(i->second.historyLog);
-		if (QFile::exists(path)) {
-			if (const auto log = secretChatLog(id, i->second)) {
-				(void)log->write(
-					{{
-					.type = details::
-						SecretChatLogOp::
-						Type::
-						Remove,
-					.key = msgId,
-					.payload = {},
-				}});
-			}
-		}
-		const auto headsPath = path + 'h';
-		if (QFile::exists(headsPath)) {
-			if (const auto heads = secretChatHeadsLog(
-				id,
-				i->second)) {
-				(void)heads->write(
-					{{
-					.type = details::
-						SecretChatLogOp::
-						Type::
-						Remove,
-					.key = msgId,
-					.payload = {},
-				}});
-			}
-		}
-		removeSecretChatSearchSlot(id, msgId);
-	}
 }
 
 bool Account::clearSecretChatHistory(SecretChatId id) {

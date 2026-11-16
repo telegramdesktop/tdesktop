@@ -1038,8 +1038,10 @@ std::vector<Instance::HistoryEntry> Instance::loadHistoryEntries(
 	return result;
 }
 
-void Instance::removeHistoryRecord(SecretChatId id, int64 msgId) {
-	_session->local().removeSecretChatHistoryRecord(id, msgId);
+bool Instance::removeHistoryRecords(
+		SecretChatId id,
+		const std::vector<int64> &msgIds) {
+	return _session->local().removeSecretChatHistoryRecords(id, msgIds);
 }
 
 bool Instance::clearHistory(SecretChatId id) {

@@ -186,7 +186,11 @@ void Chat::writeRecord(HistoryRecord &record, bool updatePayload) {
 }
 
 void Chat::removeRecordStorage(int64 msgId) {
-	_owner->removeHistoryRecord(id(), msgId);
+	if (!_owner->removeHistoryRecords(id(), { msgId })) {
+		LOG(("SecretChats Error: could not remove record %1 of chat "
+			"%2."
+			).arg(msgId).arg(_state.rawId));
+	}
 }
 
 void Chat::compactPayloadLog() {

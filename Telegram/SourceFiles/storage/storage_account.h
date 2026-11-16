@@ -343,7 +343,9 @@ public:
 	using SecretChatHistoryEntry = Storage::SecretChatHistoryEntry;
 	[[nodiscard]] auto readSecretChatHistoryEntries(SecretChatId id)
 		-> std::vector<SecretChatHistoryEntry>;
-	void removeSecretChatHistoryRecord(SecretChatId id, int64 msgId);
+	[[nodiscard]] bool removeSecretChatHistoryRecords(
+		SecretChatId id,
+		const std::vector<int64> &msgIds);
 	[[nodiscard]] bool clearSecretChatHistory(SecretChatId id);
 	[[nodiscard]] bool secretChatHistoryUnavailable(SecretChatId id);
 	[[nodiscard]] auto compactSecretChatHistory(
@@ -383,7 +385,6 @@ public:
 		int from,
 		int count,
 		std::vector<SecretChatSearchSlot> *result);
-	void removeSecretChatSearchSlot(SecretChatId id, int64 msgId);
 	void clearSecretChatSearch(SecretChatId id);
 	[[nodiscard]] QString secretChatSearchPath(SecretChatId id) const;
 
