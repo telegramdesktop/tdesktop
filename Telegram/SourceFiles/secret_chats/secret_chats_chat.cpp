@@ -795,34 +795,6 @@ bool Chat::sendServiceAction(
 	});
 }
 
-void Chat::deleteMessages(const std::vector<int64> &msgIds) {
-	auto randomIds = QVector<MTPlong>();
-	for (const auto msgId : msgIds) {
-		forgetPendingUpload(msgId);
-		const auto i = ranges::find(
-			_history,
-			msgId,
-			&HistoryRecord::msgId);
-		if (i == end(_history)) {
-			continue;
-		}
-		ensurePayloadAt(int(i - begin(_history)));
-		randomIds.push_back(MTP_long(i->randomId));
-		scrubRecordMedia(*i);
-		WipeRecord(*i);
-		eraseRecordAt(int(i - begin(_history)));
-		logRemove(msgId);
-	}
-	if (randomIds.isEmpty()) {
-		return;
-	}
-	if (_state.state == State::Ready) {
-		sendServiceAction(
-			SecretApi::MTP_decryptedMessageActionDeleteMessages(
-			MTP_vector<MTPlong>(randomIds)));
-	}
-}
-
 void Chat::setTTL(int32 ttl) {
 	if (_state.state != State::Ready || _state.ttl == ttl || ttl < 0) {
 		return;
@@ -2326,43 +2298,6 @@ void Chat::applyInboundAction(
 				int(action.type())
 			).arg(_state.rawId));
 	});
-}
-
-void Chat::applyDeleteMessages(const QVector<MTPlong> &randomIds) {
-	auto removed = false;
-	for (const auto &randomId : randomIds) {
-		const auto i = ranges::find(
-			_history,
-			uint64(randomId.v),
-			&HistoryRecord::randomId);
-		if (i == end(_history)) {
-			if (const auto item = itemByRandomId(randomId.v)) {
-				item->destroy();
-			}
-			continue;
-		}
-		const auto msgId = i->msgId;
-		ensurePayloadAt(int(i - begin(_history)));
-		scrubRecordMedia(*i);
-		if (const auto item = itemByRandomId(randomId.v)) {
-			item->destroy();
-		}
-		const auto j = ranges::find(
-			_history,
-			msgId,
-			&HistoryRecord::msgId);
-		if (j != end(_history)) {
-			_randomIdToMsgId.remove(j->randomId);
-			WipeRecord(*j);
-			eraseRecordAt(int(j - begin(_history)));
-			logRemove(msgId);
-			removed = true;
-		}
-	}
-	if (removed) {
-		ensurePreviewMaterialized();
-		applyHistoryCounts();
-	}
 }
 
 void Chat::applyFlushHistory() {
