@@ -38,17 +38,10 @@ constexpr auto kMaxThumbDecodeSide = 320;
 constexpr auto kMaxThumbDecodeArea
 	= 4 * kMaxThumbDecodeSide * kMaxThumbDecodeSide;
 
-void WipeImagePixels(QImage &image) {
-	if (image.isNull()) {
+void WipeUnsharedImagePixels(QImage &image) {
+	if (image.isNull() || !image.isDetached()) {
 		return;
 	}
-	const auto format = image.format();
-	if (format != QImage::Format_ARGB32
-		&& format != QImage::Format_RGB32
-		&& format != QImage::Format_Grayscale8) {
-		return;
-	}
-	image.detach();
 	OPENSSL_cleanse(image.bits(), size_t(image.sizeInBytes()));
 }
 
@@ -99,7 +92,7 @@ void WipeImagePixels(QImage &image) {
 			{ kMaxThumbDecodeSide, kMaxThumbDecodeSide },
 			Qt::KeepAspectRatio,
 			Qt::SmoothTransformation);
-		WipeImagePixels(image);
+		WipeUnsharedImagePixels(image);
 		image = std::move(scaled);
 	}
 	return image;
@@ -139,11 +132,11 @@ void WipeImagePixels(QImage &image) {
 		destroyAt);
 
 	auto inlineThumb = QByteArray();
-	auto thumbLocation = ImageWithLocation();
 	auto thumbImage = QImage();
 	const auto wipeThumb = gsl::finally([&] {
-		WipeImagePixels(thumbImage);
+		WipeUnsharedImagePixels(thumbImage);
 	});
+	auto thumbLocation = ImageWithLocation();
 	const auto useThumb = !fields.thumb.isEmpty()
 		&& ValidThumbFields(fields);
 	if (!useThumb && !fields.thumb.isEmpty()) {
@@ -285,7 +278,9 @@ struct InlineThumb {
 };
 
 [[nodiscard]] InlineThumb MakeInlineThumb(QImage image) {
-	const auto wipe = gsl::finally([&] { WipeImagePixels(image); });
+	const auto wipe = gsl::finally([&] {
+		WipeUnsharedImagePixels(image);
+	});
 	if (image.isNull()) {
 		return {};
 	}
