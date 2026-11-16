@@ -167,6 +167,9 @@ public:
 	void remove(const QByteArray &element) override;
 
 private:
+	[[nodiscard]] std::optional<QByteArray> unprotect(
+			const QByteArray &element) const;
+
 	QString _path;
 };
 
@@ -179,54 +182,13 @@ inline std::optional<QByteArray> DpapiKeystore::loadOrCreate(
 		bool allowCreate) {
 	auto file = QFile(_path);
 	if (file.exists()) {
-		if (!file.open(QIODevice::ReadOnly)) {
-			LOG(
-				("SecretChats Error: could not read "
-					"the DPAPI secret."
-				).arg(_path));
+		auto secret = unprotect(element);
+		if (secret) {
+			return secret;
+		} else if (!allowCreate) {
 			return std::nullopt;
 		}
-		const auto size = file.size();
-		auto wrapped
-			= (size > 0
-			&& size <= kMaxWrappedSecretSize)
-			? file.readAll()
-			: QByteArray();
-		file.close();
-		if (wrapped.isEmpty()
-			|| wrapped.size() > kMaxWrappedSecretSize) {
-			LOG(("SecretChats Error: DPAPI secret has a "
-				"bad size."));
-			return std::nullopt;
-		}
-		auto in = DATA_BLOB{
-			DWORD(wrapped.size()),
-			reinterpret_cast<BYTE*>(wrapped.data()),
-		};
-		auto entropyBytes = element;
-		auto entropy = DATA_BLOB{
-			DWORD(entropyBytes.size()),
-			reinterpret_cast<BYTE*>(entropyBytes.data()),
-		};
-		auto out = DATA_BLOB{};
-		if (!CryptUnprotectData(
-				&in,
-				nullptr,
-				&entropy,
-				nullptr,
-				nullptr,
-				CRYPTPROTECT_UI_FORBIDDEN,
-				&out)) {
-			LOG(
-				("SecretChats Error: DPAPI unprotect "
-					"failed."));
-			return std::nullopt;
-		}
-		auto result = QByteArray(
-			reinterpret_cast<const char*>(out.pbData),
-			int(out.cbData));
-		LocalFree(out.pbData);
-		return result;
+		QFile::remove(_path);
 	} else if (!allowCreate) {
 		return std::nullopt;
 	}
@@ -265,6 +227,7 @@ inline std::optional<QByteArray> DpapiKeystore::loadOrCreate(
 		LOG(
 			("SecretChats Error: could not write the "
 				"DPAPI secret."));
+		QFile::remove(_path);
 		return std::nullopt;
 	}
 	return fresh;
@@ -282,6 +245,54 @@ inline void DpapiKeystore::remove(const QByteArray &element) {
 			("SecretChats Error: could not remove the "
 				"DPAPI secret."));
 	}
+}
+
+inline std::optional<QByteArray> DpapiKeystore::unprotect(
+		const QByteArray &element) const {
+	auto file = QFile(_path);
+	if (!file.open(QIODevice::ReadOnly)) {
+		LOG(("SecretChats Error: could not read the DPAPI "
+			"secret."
+			).arg(_path));
+		return std::nullopt;
+	}
+	const auto size = file.size();
+	auto wrapped = (size > 0 && size <= kMaxWrappedSecretSize)
+		? file.readAll()
+		: QByteArray();
+	file.close();
+	if (wrapped.isEmpty()
+		|| wrapped.size() > kMaxWrappedSecretSize) {
+		LOG(("SecretChats Error: DPAPI secret has a bad "
+			"size."));
+		return std::nullopt;
+	}
+	auto in = DATA_BLOB{
+		DWORD(wrapped.size()),
+		reinterpret_cast<BYTE*>(wrapped.data()),
+	};
+	auto entropyBytes = element;
+	auto entropy = DATA_BLOB{
+		DWORD(entropyBytes.size()),
+		reinterpret_cast<BYTE*>(entropyBytes.data()),
+	};
+	auto out = DATA_BLOB{};
+	if (!CryptUnprotectData(
+			&in,
+			nullptr,
+			&entropy,
+			nullptr,
+			nullptr,
+			CRYPTPROTECT_UI_FORBIDDEN,
+			&out)) {
+		LOG(("SecretChats Error: DPAPI unprotect failed."));
+		return std::nullopt;
+	}
+	auto result = QByteArray(
+		reinterpret_cast<const char*>(out.pbData),
+		int(out.cbData));
+	LocalFree(out.pbData);
+	return result;
 }
 
 #endif // Q_OS_WIN
