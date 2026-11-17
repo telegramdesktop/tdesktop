@@ -47,7 +47,13 @@ void ReadMetrics::send() {
 				MTP_int(m.timeInViewMs),
 				MTP_int(m.activeTimeInViewMs),
 				MTP_int(m.heightToViewportRatioPermille),
-				MTP_int(m.seenRangeRatioPermille)));
+				MTP_int(m.seenRangeRatioPermille),
+				MTP_flags(0),
+				MTPlong(), // recommendation_id
+				MTPint(), // recommendation_rank
+				MTPstring(), // recommendation_role
+				MTPstring(), // surface
+				MTPint())); // event_time
 		}
 		const auto peer = i->first;
 		const auto finish = [=] {
