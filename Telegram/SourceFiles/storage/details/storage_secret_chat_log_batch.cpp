@@ -117,7 +117,8 @@ constexpr auto kBatchVersion = qint32(1);
 		SecretChatLogOp::Type type,
 		qint64 key,
 		const QByteArray &payload,
-		std::unordered_set<qint64> &liveKeys,
+		int64 seq,
+		std::unordered_map<qint64, int64> &liveSequences,
 		int64 &liveCount,
 		int64 &recordCount) {
 	const auto keyedWrite = [&](
@@ -125,10 +126,12 @@ constexpr auto kBatchVersion = qint32(1);
 		const QByteArray &data) {
 		++recordCount;
 		if (data.isEmpty()) {
-			if (liveKeys.erase(recordKey)) {
+			if (liveSequences.erase(recordKey)) {
 				--liveCount;
 			}
-		} else if (liveKeys.emplace(recordKey).second) {
+		} else if (liveSequences.insert_or_assign(
+			recordKey,
+			seq).second) {
 			++liveCount;
 		}
 	};
@@ -149,12 +152,12 @@ constexpr auto kBatchVersion = qint32(1);
 	case SecretChatLogOp::Type::Format:
 		break;
 	case SecretChatLogOp::Type::Remove:
-		if (liveKeys.erase(key)) {
+		if (liveSequences.erase(key)) {
 			--liveCount;
 		}
 		break;
 	case SecretChatLogOp::Type::Clear:
-		liveKeys.clear();
+		liveSequences.clear();
 		liveCount = 0;
 		break;
 	}

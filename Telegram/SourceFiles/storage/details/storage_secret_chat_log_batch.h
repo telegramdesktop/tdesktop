@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "storage/details/storage_secret_chat_log.h"
 
+#include <unordered_map>
+
 namespace Storage::details {
 
 inline constexpr auto kMaxPayloadSize = qint32(4 * 1024 * 1024);
@@ -28,7 +30,8 @@ inline constexpr auto kBatchRecordSize = int64(
 		SecretChatLogOp::Type type,
 		qint64 key,
 		const QByteArray &payload,
-		std::unordered_set<qint64> &liveKeys,
+		int64 seq,
+		std::unordered_map<qint64, int64> &liveSequences,
 		int64 &liveCount,
 		int64 &recordCount);
 

@@ -10,7 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_encrypted_file.h"
 
 #include <QtCore/QByteArray>
-#include <unordered_set>
+#include <unordered_map>
 
 namespace Storage::details {
 
@@ -74,7 +74,7 @@ public:
 
 	[[nodiscard]] std::optional<QByteArray> readAt(
 		const SecretChatLogLocation &location,
-		qint64 expectedKey = 0);
+		std::optional<qint64> expectedKey = std::nullopt);
 
 	[[nodiscard]] std::vector<SecretChatLogLocation> write(
 		const std::vector<SecretChatLogOp> &ops,
@@ -206,7 +206,7 @@ private:
 	int64 _frameCount = 0;
 	int64 _liveCount = 0;
 	int64 _recordCount = 0;
-	std::unordered_set<qint64> _liveKeys;
+	std::unordered_map<qint64, int64> _liveSequences;
 	int _batchSize = 0;
 	QByteArray _catalogTag;
 	int64 _catalogCount = 0;

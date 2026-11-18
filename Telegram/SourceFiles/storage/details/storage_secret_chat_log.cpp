@@ -17,7 +17,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
 #include <unordered_map>
-#include <unordered_set>
 
 #ifdef Q_OS_WIN
 #include <io.h>
@@ -99,7 +98,8 @@ static_assert(sizeof(FrameHeader) == kHeaderSize);
 		value.size());
 }
 
-void WipePayloads(std::vector<SecretChatLogEntry> &entries) {
+template <typename Entry>
+void WipePayloads(std::vector<Entry> &entries) {
 	for (auto &entry : entries) {
 		SecretChats::WipeAndClear(entry.payload);
 	}
@@ -293,12 +293,12 @@ std::vector<SecretChatLogEntry> SecretChatLog::readAllEntries(
 }
 
 bool SecretChatLog::contains(qint64 key) {
-	return ensureOpenedForWrite() && _liveKeys.contains(key);
+	return ensureOpenedForWrite() && _liveSequences.contains(key);
 }
 
 std::optional<QByteArray> SecretChatLog::readAt(
 		const SecretChatLogLocation &location,
-		qint64 expectedKey) {
+		std::optional<qint64> expectedKey) {
 	if (_detached || !location.valid()) {
 		return std::nullopt;
 	}
@@ -309,24 +309,45 @@ std::optional<QByteArray> SecretChatLog::readAt(
 		return std::nullopt;
 	}
 	auto payload = QByteArray();
-	auto after = SecretChatLogLocation();
 	auto op = qint32();
 	auto key = qint64();
 	if (!readFrame(
 		location.offset,
 		location,
 		&payload,
-		&after,
+		nullptr,
 		&op,
 		&key)) {
 		return std::nullopt;
 	}
 	using Type = SecretChatLogOp::Type;
-	if ((op != qint32(Type::Append))
-		&& (op != qint32(Type::Update))) {
+	if (op == qint32(Type::AppendBatch)) {
+		auto records = std::vector<SecretChatLogBatchEntry>();
+		const auto wipe = gsl::finally([&] {
+			SecretChats::WipeAndClear(payload);
+			WipePayloads(records);
+		});
+		if (!expectedKey) {
+			return std::nullopt;
+		}
+		const auto i = _liveSequences.find(*expectedKey);
+		if (i == end(_liveSequences)
+			|| i->second != location.seq
+			|| !DecodeBatch(payload, &records)) {
+			return std::nullopt;
+		}
+		for (auto j = records.rbegin(); j != records.rend(); ++j) {
+			if (j->key == *expectedKey) {
+				if (j->payload.isEmpty()) {
+					return std::nullopt;
+				}
+				return std::move(j->payload);
+			}
+		}
 		return std::nullopt;
 	}
-	if (expectedKey && (key != expectedKey)) {
+	if ((op != qint32(Type::Append) && op != qint32(Type::Update))
+		|| (expectedKey.value_or(0) && key != *expectedKey)) {
 		return std::nullopt;
 	}
 	return payload;
@@ -813,7 +834,7 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 		}
 		resetAnchor();
 		resetCatalog();
-		_liveKeys.clear();
+		_liveSequences.clear();
 		auto chain = SecretChatLogChain{};
 		if (!writeFormatFrame(_file, chain)) {
 			return std::nullopt;
@@ -1072,11 +1093,11 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 		result = ReplayResult{ .frames = _chain.seq };
 		return result;
 	}
-	_liveKeys.clear();
-	_liveKeys.reserve(index.size());
+	_liveSequences.clear();
+	_liveSequences.reserve(index.size());
 	for (const auto &entry : result.live) {
 		if (!entry.payload.isEmpty()) {
-			_liveKeys.emplace(entry.key);
+			_liveSequences.emplace(entry.key, entry.location.seq);
 		}
 	}
 	_chain = *chain;
@@ -1206,13 +1227,14 @@ bool SecretChatLog::recoverTailFromCatalog() {
 		auto frames = entry.frames + 1;
 		auto records = entry.records;
 		auto live = entry.live;
-		auto liveKeys = std::unordered_set<qint64>();
+		auto liveSequences = std::unordered_map<qint64, int64>();
 		using Type = SecretChatLogOp::Type;
 		if (!ApplyCounters(
 				static_cast<Type>(op),
 				key,
 				payload,
-				liveKeys,
+				location.seq,
+				liveSequences,
 				live,
 				records)) {
 			continue;
@@ -1245,7 +1267,8 @@ bool SecretChatLog::recoverTailFromCatalog() {
 					static_cast<Type>(nextOp),
 					nextKey,
 					payload,
-					liveKeys,
+					before.seq,
+					liveSequences,
 					live,
 					records)) {
 				ok = false;
@@ -1259,7 +1282,7 @@ bool SecretChatLog::recoverTailFromCatalog() {
 		_frameCount = frames;
 		_liveCount = live;
 		_recordCount = records;
-		_liveKeys = std::move(liveKeys);
+		_liveSequences = std::move(liveSequences);
 		if (!_file.seek(_file.size())) {
 			continue;
 		}
@@ -1277,7 +1300,7 @@ bool SecretChatLog::restartFresh() {
 	_locationsChanged = true;
 	_freshGeneration = true;
 	++_swapCount;
-	_liveKeys.clear();
+	_liveSequences.clear();
 	if (!openFile()) {
 		_detached = true;
 		return false;
@@ -1406,7 +1429,8 @@ void SecretChatLog::applyToCounters(const SecretChatLogOp &op) {
 		op.type,
 		op.key,
 		op.payload,
-		_liveKeys,
+		_chain.seq,
+		_liveSequences,
 		_liveCount,
 		_recordCount);
 }
