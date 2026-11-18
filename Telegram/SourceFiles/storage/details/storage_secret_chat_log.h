@@ -113,6 +113,15 @@ public:
 		return _detached;
 	}
 
+#ifdef TDESKTOP_TEST_SECRET_LOG_RESTORE
+	void setNextRestoreMove(
+		Fn<bool(
+		const QString &,
+		const QString &)> move) {
+		_nextRestoreMove = std::move(move);
+	}
+#endif
+
 	void close();
 
 private:
@@ -185,6 +194,11 @@ private:
 	[[nodiscard]] bool storeAnchor();
 	[[nodiscard]] bool checkFloor() const;
 
+#ifdef TDESKTOP_TEST_SECRET_LOG_RESTORE
+	Fn<bool(
+		const QString &,
+		const QString &)> _nextRestoreMove = File::Move;
+#endif
 	const QString _path;
 	EncryptionKey _key;
 	QByteArray _macKey;

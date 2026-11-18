@@ -786,7 +786,12 @@ bool SecretChatLog::checkFloor() const {
 
 bool SecretChatLog::openFile() {
 	if (!QFile::exists(_path) && QFile::exists(CompactPath(_path))) {
-		if (!File::Move(CompactPath(_path), _path)) {
+#ifdef TDESKTOP_TEST_SECRET_LOG_RESTORE
+		const auto move = std::exchange(_nextRestoreMove, File::Move);
+#else
+		const auto move = File::Move;
+#endif
+		if (!move(CompactPath(_path), _path)) {
 			LOG(("SecretChats Error: could not restore the "
 				"compacted "
 				"history log '%1'.").arg(CompactPath(_path)));
