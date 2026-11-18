@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/event_filter.h"
 #include "lang/lang_keys.h"
+#include "secret_chats/secret_chats_lifetime.h"
 #include "ui/layers/generic_box.h"
 #include "ui/widgets/vertical_drum_picker.h"
 #include "ui/ui_utility.h"
@@ -17,8 +18,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_layers.h"
 
 namespace {
-
-constexpr auto kMaxTtlDays = 365;
 
 [[nodiscard]] not_null<Ui::VerticalDrumPicker*> CreateWheel(
 		not_null<Ui::RpWidget*> parent,
@@ -97,18 +96,48 @@ void SecretChatTtlBox(
 	const auto parts = SecretChatTtlPartsFrom(current);
 	const auto days = CreateWheel(
 		content,
-		kMaxTtlDays + 1,
-		std::min(parts.days, kMaxTtlDays),
+		SecretChats::kMaxTtlDays + 1,
+		std::min(parts.days, SecretChats::kMaxTtlDays),
 		u"d"_q);
 	const auto hours = CreateWheel(content, 24, parts.hours, u"h"_q);
 	const auto minutes = CreateWheel(content, 60, parts.minutes, u"m"_q);
 	const auto seconds = CreateWheel(content, 60, parts.seconds, u"s"_q);
 
-	content->sizeValue(
+	const auto selectedTtl = [=] {
+		return SecretChatTtlSeconds({
+			.days = days->index(),
+			.hours = hours->index(),
+			.minutes = minutes->index(),
+			.seconds = seconds->index(),
+		});
+	};
+	auto showSubday
+		= rpl::combine(
+		days->value(),
+		hours->value(),
+		minutes->value(),
+		seconds->value()
+	) | rpl::map(
+		[=] {
+		return (days->index() < SecretChats::kMaxTtlDays)
+			|| (current > SecretChats::kMaxTtl
+				&& selectedTtl() == current);
+	}) | rpl::distinct_until_changed();
+
+	rpl::combine(
+		content->sizeValue(),
+		std::move(showSubday)
 	) | rpl::on_next(
-		[=](const QSize &s) {
+		[=](const QSize &s, bool subday) {
+		hours->setVisible(subday);
+		minutes->setVisible(subday);
+		seconds->setVisible(subday);
 		const auto quarter = s.width() / 4;
-		days->setGeometry(0, 0, quarter, s.height());
+		days->setGeometry(
+			0,
+			0,
+			subday ? quarter : s.width(),
+			s.height());
 		hours->setGeometry(quarter, 0, quarter, s.height());
 		minutes->setGeometry(2 * quarter, 0, quarter, s.height());
 		seconds->setGeometry(
@@ -145,7 +174,7 @@ void SecretChatTtlBox(
 	};
 	const auto state = box->lifetime().make_state<State>();
 	const auto pickerAt = [=](int x) {
-		return (x < hours->x())
+		return (hours->isHidden() || x < hours->x())
 			? days
 			: (x < minutes->x())
 			? hours
@@ -186,7 +215,9 @@ void SecretChatTtlBox(
 			const auto target = state->keyboard
 				? state->keyboard
 				: hours.get();
-			target->handleKeyEvent(
+			const auto picker
+				= target->isHidden() ? days.get() : target;
+			picker->handleKeyEvent(
 				static_cast<QKeyEvent*>(
 				e.get()));
 		}
@@ -196,15 +227,13 @@ void SecretChatTtlBox(
 	box->addButton(
 		tr::lng_settings_save(),
 		[=] {
-		const auto ttl = SecretChatTtlSeconds({
-			.days = days->index(),
-			.hours = hours->index(),
-			.minutes = minutes->index(),
-			.seconds = seconds->index(),
-		});
+		const auto ttl = selectedTtl();
+		const auto effective = (ttl == current)
+			? ttl
+			: std::min(ttl, SecretChats::kMaxTtl);
 		const auto onstack = save;
 		box->closeBox();
-		onstack(ttl);
+		onstack(effective);
 	});
 	box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
 	if (current > 0) {

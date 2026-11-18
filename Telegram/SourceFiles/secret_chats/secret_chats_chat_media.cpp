@@ -19,12 +19,11 @@
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_entities.h"
 #include "secret_chats/secret_chats_instance.h"
+#include "secret_chats/secret_chats_lifetime.h"
 #include "secret_chats/secret_chats_media.h"
 #include "storage/storage_account.h"
 
 namespace SecretChats {
-
-using ChatHelpers::kMaxInboundTtl;
 
 using ChatHelpers::BuildWrapper;
 using ChatHelpers::RecordEntities;
@@ -275,7 +274,7 @@ bool Chat::applyInboundMedia(
 			randomId,
 			false,
 			true,
-			std::clamp(ttl, 0, kMaxInboundTtl),
+			std::clamp(ttl, 0, kMaxTtl),
 			message.date,
 			media,
 			message.file,

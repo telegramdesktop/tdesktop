@@ -51,8 +51,6 @@ using NotifyLayerAction = SecretApi::MTPDdecryptedMessageActionNotifyLayer;
 
 namespace {
 
-using ChatHelpers::kMaxInboundTtl;
-
 using ChatHelpers::BuildWrapper;
 using ChatHelpers::RecordEntities;
 
@@ -801,6 +799,10 @@ void Chat::setTTL(int32 ttl) {
 	if (_state.state != State::Ready || _state.ttl == ttl || ttl < 0) {
 		return;
 	}
+	ttl = std::min(ttl, kMaxTtl);
+	if (_state.ttl == ttl) {
+		return;
+	}
 	applyTTL(true, ttl, base::unixtime::now());
 	sendServiceAction(
 		SecretApi::MTP_decryptedMessageActionSetMessageTTL(
@@ -808,7 +810,7 @@ void Chat::setTTL(int32 ttl) {
 }
 
 void Chat::applyTTL(bool out, int32 ttl, TimeId date) {
-	ttl = std::clamp(ttl, 0, kMaxInboundTtl);
+	ttl = std::clamp(ttl, 0, kMaxTtl);
 	_state.ttl = ttl;
 	persist();
 	syncPeer();
@@ -1799,7 +1801,7 @@ bool Chat::applyInboundText(
 			randomId,
 			false,
 			true,
-			std::clamp(ttl, 0, kMaxInboundTtl),
+			std::clamp(ttl, 0, kMaxTtl),
 			message.date,
 			text,
 			entities,

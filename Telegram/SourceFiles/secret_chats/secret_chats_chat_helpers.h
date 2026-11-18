@@ -5,8 +5,6 @@
 
 namespace SecretChats::ChatHelpers {
 
-inline constexpr auto kMaxInboundTtl = TimeId(365 * 24 * 60 * 60);
-
 [[nodiscard]] QByteArray BuildWrapper(
 		ChatState &state,
 		int xIn,
