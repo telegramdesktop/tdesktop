@@ -2896,7 +2896,7 @@ void Chat::setupLocalEntry(not_null<History*> history) {
 
 void Chat::showInChatList() {
 	const auto history = session().data().history(_peer->id);
-	history->updateChatListExistence();
+	history->updateChatListSortPosition();
 
 	if (const auto folder = history->folder()) {
 		folder->updateChatListSortPosition();

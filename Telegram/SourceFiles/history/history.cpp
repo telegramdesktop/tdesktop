@@ -3641,9 +3641,9 @@ bool History::shouldBeInChatList() const {
 	} else if (const auto broadcast = peer->asChannel()
 		; broadcast && broadcast->inNews()) {
 		return false;
-	} else if (isPinnedDialog(FilterId())) {
-		return true;
 	} else if (peer->isSecretChat()) {
+		return owner().chatsListLoaded();
+	} else if (isPinnedDialog(FilterId())) {
 		return true;
 	} else if (const auto channel = peer->asChannel()) {
 		if (!channel->amIn()) {
