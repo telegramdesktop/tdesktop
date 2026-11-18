@@ -9,10 +9,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/bytes.h"
 #include "base/timer.h"
+#include "base/weak_ptr.h"
 #include "mtproto/sender.h"
 #include "secret_chats/secret_chats_chat_media.h"
 #include "secret_chats/secret_chats_chat_search.h"
 #include "secret_chats/secret_chats_chat_window.h"
+#include "secret_chats/secret_chats_deletion.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_search.h"
 #include "secret_chats/secret_chats_store.h"
@@ -43,7 +45,7 @@ namespace SecretChats {
 class Instance;
 struct DhConfig;
 
-class Chat final {
+class Chat final : public base::has_weak_ptr {
 public:
 	static constexpr auto kFullMaterializeLimit = 2000;
 
@@ -101,13 +103,18 @@ public:
 		not_null<DocumentData*> document,
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		MsgId replyTo);
-	void deleteMessages(const std::vector<int64> &msgIds);
+	Storage::DeletionResult deleteMessages(
+		const std::vector<int64> &msgIds);
+	void applyDeletionRelocations(
+		const Storage::DeletionHistoryRelocations &relocations);
+	[[nodiscard]] bool sendDeletionAction(
+		const QVector<MTPlong> &randomIds);
 	bool flushHistory(bool revoke);
 	void setTTL(int32 ttl);
 	void initiateRekey();
 	void wipeSecrets();
 
-	void handleEncrypted(
+	InboundAdmission handleEncrypted(
 		const QByteArray &data,
 		TimeId date,
 		const EnvelopeFile &file);
@@ -297,14 +304,16 @@ private:
 		EnvelopeFile file;
 	};
 
-	void processEnvelope(ParkedEnvelope &&envelope, bool allowPark);
+	InboundAdmission processEnvelope(
+		ParkedEnvelope &&envelope,
+		bool allowPark);
 	[[nodiscard]] std::optional<Decrypted> tryDecrypt(
 		const QByteArray &key,
 		bytes::const_span sealed) const;
 	void retryUnknownKeyParked();
 	void maybeDropOldKey();
 	void processParked();
-	void handleDecrypted(
+	InboundAdmission handleDecrypted(
 		QByteArray object,
 		TimeId date,
 		int version,
@@ -312,7 +321,7 @@ private:
 		uint64 keyFingerprint,
 		bytes::const_span sealed);
 	[[nodiscard]] bool decryptPending(PendingInbound &message) const;
-	void processInbound(PendingInbound &&message);
+	InboundAdmission processInbound(PendingInbound &&message);
 	void drainPendingInbound();
 	[[nodiscard]] bool applyInbound(const PendingInbound &message);
 	[[nodiscard]] bool applyInboundMessage(
@@ -343,12 +352,24 @@ private:
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		uint64 groupedId,
 		uint64 replyToRandomId);
-	void applyInboundAction(
+	bool applyInboundAction(
 		const PendingInbound &message,
 		uint64 randomId,
 		const SecretApi::MTPDecryptedMessageAction &action);
+	[[nodiscard]] bool hasSeenRandomId(uint64 randomId) const;
 	bool rememberRandomId(uint64 randomId);
-	void applyDeleteMessages(const QVector<MTPlong> &randomIds);
+	Storage::DeletionResult applyDeleteMessages(
+		const QVector<MTPlong> &randomIds,
+		std::optional<
+			Storage::details::InboundDeletionWitness> witness =
+			std::nullopt);
+	Storage::DeletionResult deleteRecords(
+		std::vector<Storage::details::DeletionTarget> targets,
+		Storage::details::DeletionOrigin origin,
+		std::optional<
+			Storage::details::InboundDeletionWitness> witness);
+	void scrubDeletedRecords(
+		const std::vector<Storage::details::DeletionTarget> &targets);
 	void applyContentRead(const QVector<MTPlong> &randomIds);
 	void applyFlushHistory();
 	[[nodiscard]] bool clearMaterializedHistory();
@@ -414,7 +435,8 @@ private:
 	void scrubRecordMedia(const HistoryRecord &record);
 	void eraseRecordAt(int index);
 	void dropRecordOfRemovedItem(int64 msgId);
-	void loadHistoryRecords();
+	void loadHistoryRecords(
+		const Storage::DeletionHistoryRelocations &relocations);
 	void compactPayloadLog();
 	void normalizeUnread();
 	void updateUnreadFlags();

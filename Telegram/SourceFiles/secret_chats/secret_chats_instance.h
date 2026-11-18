@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/bytes.h"
 #include "base/timer.h"
+#include "base/weak_ptr.h"
+#include "secret_chats/secret_chats_deletion.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "storage/details/storage_secret_chat_log.h"
 
@@ -100,9 +102,21 @@ public:
 		FullMsgId localId,
 		const Api::RemoteFileInfo &info);
 	void failUploadedFile(FullMsgId localId);
-	void deleteMessages(
+	Storage::DeletionResult deleteMessages(
 		not_null<SecretChatData*> peer,
 		const std::vector<int64> &msgIds);
+	void finishDeletion(
+		Storage::DeletionResult result,
+		Chat *chat,
+		QVector<MTPlong> randomIds);
+	[[nodiscard]] auto restoreDeletionLocations(SecretChatId id)
+		-> Storage::DeletionHistoryRelocations;
+	void applyDeletionRelocations(
+		const Storage::DeletionHistoryRelocations &relocations);
+	void scheduleDeletionRetry();
+	[[nodiscard]] bool recordAccessible(
+		SecretChatId id,
+		MsgId msgId) const;
 	bool clearHistory(not_null<SecretChatData*> peer, bool revoke);
 	void setTTL(not_null<SecretChatData*> peer, int32 ttl);
 
@@ -132,7 +146,7 @@ public:
 
 	[[nodiscard]] bool updatesAllowed();
 	[[nodiscard]] int32 qts() const {
-		return _qts;
+		return (_qts < 0 && _inboundStorageRefused) ? 0 : _qts;
 	}
 	void seedQts(int32 qts);
 	void applyDifference(
@@ -228,10 +242,11 @@ public:
 		return !_chats.empty();
 	}
 
-	void registerFileSecret(
+	bool registerFileSecret(
 		uint64 fileId,
 		FileSecret secret,
 		SecretChatId chatId,
+		Storage::details::DeletionTarget target,
 		TimeId destroyAt = 0);
 	void setFileExpiration(uint64 fileId, TimeId destroyAt);
 	[[nodiscard]] bool fileAccessible(uint64 fileId) const;
@@ -262,7 +277,7 @@ private:
 	[[nodiscard]] bool tryFinishExistingDocumentSend(
 		ExistingDocumentSend &send);
 
-	void processMessage(const MTPEncryptedMessage &message);
+	InboundAdmission processMessage(const MTPEncryptedMessage &message);
 	void advanceQts(int32 qts);
 	void checkQtsGap();
 	void sendReceivedQueue();
@@ -301,6 +316,24 @@ private:
 	base::flat_map<int32, MTPEncryptedMessage> _pendingMessages;
 	base::Timer _qtsGapTimer;
 	base::Timer _receivedQueueTimer;
+	base::Timer _deletionTimer;
+	int _deletionRetryDelay = 1000;
+	void retryDeletions();
+	void deliverDeletionActions();
+	void retryRefusedInbound();
+	void retainRefusedDifference(
+		const QVector<MTPEncryptedMessage> &messages,
+		int32 stateQts);
+	struct DeletionHandoff {
+		Storage::details::DeletionToken token;
+		base::weak_ptr<Chat> chat;
+		int32 rawId = 0;
+		QVector<MTPlong> randomIds;
+	};
+	std::vector<DeletionHandoff> _deletionHandoffs;
+	bool _inboundStorageRefused = false;
+	QVector<MTPEncryptedMessage> _refusedDifference;
+	int32 _refusedDifferenceQts = -1;
 
 	rpl::lifetime _lifetime;
 

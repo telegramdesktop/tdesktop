@@ -958,6 +958,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_secret_chats_protection_passcode_about" = "Encryption keys are wrapped by the local passcode and stay readable if the account folder is moved to another device.";
 "lng_secret_chats_protection_locked" = "Locked: the encryption key is unavailable";
 "lng_secret_chats_protection_locked_about" = "The message data was not deleted. Secret chats will load again when the system keychain or the local passcode becomes available. A copy of the account folder cannot open them without the local passcode.";
+"lng_secret_deletion_not_saved" = "Deletion could not be saved yet. Keep Telegram open to retry.";
 "lng_secret_chats_locked_title" = "Secret chats are locked";
 "lng_secret_chats_locked_about" = "The encryption keys for secret chats are unavailable, so the chats were not loaded. Nothing was deleted: messages, media and drafts stay on disk.\n\nThey can open again when the system keychain or the local passcode becomes available. A copy of this account folder cannot open secret chats without the local passcode either.";
 "lng_secret_chats_locked_retry" = "Check again";

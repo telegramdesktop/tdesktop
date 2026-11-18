@@ -69,7 +69,8 @@ public:
 	~SecretChatLog();
 
 	[[nodiscard]] std::vector<QByteArray> readAll();
-	[[nodiscard]] std::vector<SecretChatLogEntry> readAllEntries();
+	[[nodiscard]] std::vector<SecretChatLogEntry> readAllEntries(
+		bool *complete = nullptr);
 
 	[[nodiscard]] std::optional<QByteArray> readAt(
 		const SecretChatLogLocation &location,
@@ -81,6 +82,8 @@ public:
 
 	[[nodiscard]] bool writeBatch(
 		const std::vector<SecretChatLogBatchEntry> &entries);
+
+	[[nodiscard]] bool contains(qint64 key);
 
 	void setBatchSize(int size);
 
@@ -102,6 +105,9 @@ public:
 	}
 	[[nodiscard]] int batchSize() const {
 		return _batchSize;
+	}
+	[[nodiscard]] int64 locationGeneration() const {
+		return _swapCount;
 	}
 	[[nodiscard]] bool detached() const {
 		return _detached;
@@ -213,6 +219,8 @@ private:
 	bool _compacting = false;
 	bool _locationsChanged = false;
 	int64 _swapCount = 0;
+	int64 _compactionAttempts = 0;
+	int64 _compactionSwaps = 0;
 
 };
 

@@ -34,8 +34,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_components.h"
 #include "history/history_item_helpers.h"
 #include "iv/iv_rich_page.h"
+#include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_instance.h"
+#include "ui/toast/toast.h"
 #include "window/notifications_manager.h"
 
 namespace Data {
@@ -1067,7 +1069,9 @@ void Histories::deleteMessages(const MessageIdsList &ids, bool revoke) {
 				_owner->session().ephemeralMessages().deleteMessage(item);
 				continue;
 			}
-			remove.push_back(item);
+			if (!history->peer->isSecretChat()) {
+				remove.push_back(item);
+			}
 			if (item->isRegular()) {
 				history->rememberDeletedMessage(itemId.msg);
 				idsByPeer[history].push_back(MTP_int(itemId.msg));
@@ -1083,7 +1087,15 @@ void Histories::deleteMessages(const MessageIdsList &ids, bool revoke) {
 		history->owner().histories().deleteMessages(history, ids, revoke);
 	}
 	for (const auto &[peer, msgIds] : secretIdsByPeer) {
-		peer->session().secretChats().deleteMessages(peer, msgIds);
+		const auto result
+			= peer->session().secretChats().deleteMessages(
+			peer,
+			msgIds);
+		if (!result.accepted()) {
+			Ui::Toast::Show(
+				tr::lng_secret_deletion_not_saved(
+				tr::now));
+		}
 	}
 	for (const auto &[peer, ids] : scheduledIdsByPeer) {
 		peer->session().api().request(MTPmessages_DeleteScheduledMessages(

@@ -286,7 +286,8 @@ void Chat::updateUnreadFlags() {
 	}
 }
 
-void Chat::loadHistoryRecords() {
+void Chat::loadHistoryRecords(
+		const Storage::DeletionHistoryRelocations &relocations) {
 	const auto heads = _owner->loadHeads(id());
 	auto needMigration = heads.empty();
 	if (!heads.empty()) {
@@ -350,7 +351,10 @@ void Chat::loadHistoryRecords() {
 	if (_history.empty()) {
 		return;
 	}
-	compactPayloadLog();
+	applyDeletionRelocations(relocations);
+	if (session().local().secretChatDeletions(id()).empty()) {
+		compactPayloadLog();
+	}
 	if (_history.size() > 2) {
 		auto probes = std::vector<std::pair<
 			int64,

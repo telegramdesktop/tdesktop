@@ -104,7 +104,8 @@ void WipeUnsharedImagePixels(QImage &image) {
 		const FileFields &fields,
 		TimeId date,
 		SecretChatId chatId,
-		TimeId destroyAt) {
+		TimeId destroyAt,
+		Storage::details::DeletionTarget target) {
 	if (!ValidFileFields(file, fields)) {
 		LOG(("SecretChats Error: bad media file fields for %1."
 			).arg(file.id));
@@ -125,11 +126,14 @@ void WipeUnsharedImagePixels(QImage &image) {
 			).arg(file.id));
 		return std::nullopt;
 	}
-	session->secretChats().registerFileSecret(
-		file.id,
-		std::move(secret),
-		chatId,
-		destroyAt);
+	if (!session->secretChats().registerFileSecret(
+			file.id,
+			std::move(secret),
+			chatId,
+			target,
+			destroyAt)) {
+		return std::nullopt;
+	}
 
 	auto inlineThumb = QByteArray();
 	auto thumbImage = QImage();
@@ -247,7 +251,8 @@ std::optional<MaterializedMedia> MaterializeMedia(
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		TimeId date,
 		SecretChatId chatId,
-		TimeId destroyAt) {
+		TimeId destroyAt,
+		Storage::details::DeletionTarget target) {
 	const auto fields = ReadFileFields(media);
 	if (!fields) {
 		const auto external = (media.type()
@@ -266,7 +271,8 @@ std::optional<MaterializedMedia> MaterializeMedia(
 		*fields,
 		date,
 		chatId,
-		destroyAt);
+		destroyAt,
+		target);
 }
 
 namespace {
@@ -720,7 +726,8 @@ bool RegisterFileSecret(
 		not_null<Main::Session*> session,
 		uint64 fileId,
 		const SecretApi::MTPDecryptedMessageMedia &media,
-		SecretChatId chatId) {
+		SecretChatId chatId,
+		Storage::details::DeletionTarget target) {
 	const auto fields = ReadFileFields(media);
 	if (!fields) {
 		return false;
@@ -733,11 +740,11 @@ bool RegisterFileSecret(
 	if (!secret.valid()) {
 		return false;
 	}
-	session->secretChats().registerFileSecret(
+	return session->secretChats().registerFileSecret(
 		fileId,
 		std::move(secret),
-		chatId);
-	return true;
+		chatId,
+		target);
 }
 
 } // namespace SecretChats

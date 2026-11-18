@@ -89,7 +89,10 @@ std::vector<char> Account::writeSecretChatSearchSlots(
 	indexes.reserve(slots.size());
 	for (auto index = 0; index != int(slots.size()); ++index) {
 		const auto &slot = slots[index];
-		if (slot.slot.isEmpty()) {
+		if (slot.slot.isEmpty()
+			|| secretChatRecordDenied(
+			id,
+			slot.msgId)) {
 			continue;
 		}
 		const auto key = keys.find(slot.msgId);
@@ -197,6 +200,9 @@ int Account::openSecretChatSearchSlots(
 	const auto till = std::min(from + count, int(entries.size()));
 	for (auto index = from; index != till; ++index) {
 		const auto &entry = entries[index];
+		if (secretChatRecordDenied(id, entry.key)) {
+			continue;
+		}
 		const auto key = keys.find(entry.key);
 		if (key == end(keys)) {
 			continue;

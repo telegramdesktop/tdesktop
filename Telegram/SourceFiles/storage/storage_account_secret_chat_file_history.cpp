@@ -171,7 +171,17 @@ std::vector<QByteArray> Account::readSecretChatHeads(SecretChatId id) {
 		return {};
 	}
 	const auto log = secretChatHeadsLog(id, i->second);
-	return log ? log->readAll() : std::vector<QByteArray>{};
+	auto result = std::vector<QByteArray>();
+	if (log) {
+		for (auto &entry : log->readAllEntries()) {
+			if (secretChatRecordDenied(id, entry.key)) {
+				SecretChats::WipeAndClear(entry.payload);
+			} else {
+				result.push_back(std::move(entry.payload));
+			}
+		}
+	}
+	return result;
 }
 
 bool Account::writeSecretChatHead(
@@ -179,7 +189,9 @@ bool Account::writeSecretChatHead(
 		int64 msgId,
 		const QByteArray &head) {
 	auto i = _secretChatsMap.find(id);
-	if (i == _secretChatsMap.cend() || head.isEmpty()) {
+	if (i == _secretChatsMap.cend()
+		|| head.isEmpty()
+		|| secretChatRecordDenied(id, msgId)) {
 		return false;
 	}
 	const auto log = secretChatHeadsLog(id, i->second);
@@ -223,7 +235,9 @@ void Account::replaceSecretChatHeads(
 		stream.setVersion(QDataStream::Qt_5_1);
 		auto version = qint32();
 		stream >> version >> msgId;
-		if (stream.status() != QDataStream::Ok || !msgId) {
+		if (stream.status() != QDataStream::Ok
+			|| !msgId
+			|| secretChatRecordDenied(id, msgId)) {
 			continue;
 		}
 		ops.push_back({
@@ -241,6 +255,9 @@ auto Account::writeSecretChatHistoryPayload(
 	const QByteArray &payload,
 	bool update)
 -> std::optional<details::SecretChatLogLocation> {
+	if (secretChatRecordDenied(id, msgId)) {
+		return std::nullopt;
+	}
 	auto i = _secretChatsMap.find(id);
 	if (i == _secretChatsMap.cend() || !ensureSecretChatMaster()) {
 		return std::nullopt;
@@ -323,6 +340,14 @@ std::vector<QByteArray> Account::readSecretChatHistoryPayloads(
 	}
 	const auto &keys = secretChatRecordKeys(id, i->second);
 	for (const auto &[msgId, location] : requests) {
+		if (secretChatRecordDenied(
+			id,
+			msgId)
+			|| !log->contains(
+			msgId)) {
+			result.push_back({});
+			continue;
+		}
 		auto raw = log->readAt(location, msgId);
 		if (!raw) {
 			result.push_back({});
@@ -370,6 +395,10 @@ auto Account::readSecretChatHistoryEntries(SecretChatId id)
 	}
 	const auto &keys = secretChatRecordKeys(id, i->second);
 	for (auto &entry : log->readAllEntries()) {
+		if (secretChatRecordDenied(id, entry.key)) {
+			SecretChats::WipeAndClear(entry.payload);
+			continue;
+		}
 		auto raw = std::move(entry.payload);
 		const auto sealed = SecretChats::IsSealedRecordPayload(raw);
 		if (sealed) {
@@ -538,7 +567,7 @@ bool Account::secretChatHistoryUnavailable(SecretChatId id) {
 		return true;
 	}
 	if (!QFile::exists(path + 'k')) {
-		return false;
+		return true;
 	}
 	const auto keyLog = secretChatRecordKeysLog(id, i->second);
 	return !keyLog || keyLog->detached();
@@ -551,8 +580,18 @@ std::vector<details::SecretChatLogEntry> Account::compactSecretChatHistory(
 		return {};
 	}
 	const auto log = secretChatLog(id, i->second);
-	return log ? log->compactNow(
-	) : std::vector<details::SecretChatLogEntry>{};
+	auto result = log ? log->compactNow()
+		: std::vector<details::SecretChatLogEntry>();
+	std::erase_if(
+		result,
+		[&](auto &entry) {
+		if (!secretChatRecordDenied(id, entry.key)) {
+			return false;
+		}
+		SecretChats::WipeAndClear(entry.payload);
+		return true;
+	});
+	return result;
 }
 
 } // namespace Storage

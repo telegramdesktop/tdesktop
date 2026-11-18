@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/details/storage_secret_chat_file.h"
 #include "storage/details/storage_secret_chat_log.h"
 #include "storage/details/storage_secret_chat_master.h"
+#include "storage/storage_account_secret_chat_delete.h"
 #include "storage/storage_account_secret_chat_file_history.h"
 #include "storage/storage_account_secret_chat_file_search.h"
 #include "webview/webview_common.h"
@@ -343,6 +344,22 @@ public:
 	using SecretChatHistoryEntry = Storage::SecretChatHistoryEntry;
 	[[nodiscard]] auto readSecretChatHistoryEntries(SecretChatId id)
 		-> std::vector<SecretChatHistoryEntry>;
+	[[nodiscard]] bool loadSecretChatDeletions();
+	[[nodiscard]] DeletionResult beginSecretChatDeletion(
+		details::PendingDeletion request);
+	[[nodiscard]] DeletionResult retrySecretChatDeletion();
+	[[nodiscard]] DeletionHistoryRelocations
+		restoreSecretChatDeletionLocations(
+		SecretChatId id);
+	[[nodiscard]] DeletionResult secretChatDeletionProgress(
+		const details::DeletionToken &token) const;
+	[[nodiscard]] bool secretChatDeletionPending() const;
+	[[nodiscard]] bool secretChatRecordDenied(
+		SecretChatId id,
+		int64 msgId);
+	[[nodiscard]] std::vector<
+		details::PendingDeletion> secretChatDeletions(
+		SecretChatId id) const;
 	[[nodiscard]] bool removeSecretChatHistoryRecords(
 		SecretChatId id,
 		const std::vector<int64> &msgIds);
@@ -570,6 +587,13 @@ private:
 		SecretChatId id,
 		SecretChatKeys &keys);
 
+	SecretChatDeletionState _secretChatDeletions;
+	[[nodiscard]] bool publishSecretChatDeletions(
+		std::optional<details::DeletionToken> retire = std::nullopt);
+	[[nodiscard]] bool removeSecretChatDeletionSlice(
+		const details::PendingDeletion &request,
+		size_t from,
+		size_t till);
 	base::flat_map<SecretChatId, SecretChatKeys> _secretChatsMap;
 	base::flat_map<SecretChatId, QByteArray> _secretChatKeysWritten;
 	base::flat_map<SecretChatId, QByteArray> _secretChatKeysSnapshot;

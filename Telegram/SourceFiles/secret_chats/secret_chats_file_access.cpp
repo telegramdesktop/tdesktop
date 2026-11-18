@@ -3,10 +3,12 @@
 #include "base/unixtime.h"
 #include "data/data_document.h"
 #include "data/data_photo.h"
+#include "data/data_secret_chat.h"
 #include "data/data_session.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "main/main_session.h"
+#include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_lifetime.h"
 
@@ -25,16 +27,37 @@ Fn<bool()> ItemAccessGuard(HistoryItem *item) {
 		id = item->fullId()] {
 		const auto item = session ? session->data().message(
 			id) : nullptr;
-		return item && !ExpiredItem(item);
+		const auto peer = item ? item->history()->peer->asSecretChat()
+			: nullptr;
+		return peer
+			&& !ExpiredItem(item)
+			&& session->secretChats().recordAccessible(
+			secretChatIdFromRawId(peer->rawId()),
+				id.msg);
 	};
 }
 
-void Instance::registerFileSecret(
+bool Instance::registerFileSecret(
 		uint64 fileId,
 		FileSecret secret,
 		SecretChatId chatId,
+		Storage::details::DeletionTarget target,
 		TimeId destroyAt) {
 	Expects(secret.valid());
+	const auto chat = chatByRawId(rawIdFromSecretChatId(chatId));
+	const auto allowed = chat
+		&& chat->recordAccessible(MsgId(target.msgId))
+		&& ranges::any_of(
+			chat->records(),
+			[&](const auto &record) {
+			return record.msgId == target.msgId
+				&& record.randomId == target.randomId;
+		});
+	if (!allowed) {
+		WipeAndClear(secret.key);
+		WipeAndClear(secret.iv);
+		return false;
+	}
 	const auto i = _fileSecrets.find(fileId);
 	if (i != end(_fileSecrets)) {
 		const auto earlier = i->second.destroyAt;
@@ -52,6 +75,7 @@ void Instance::registerFileSecret(
 	}
 	_session->data().document(fileId)->setSecretExpiration(destroyAt);
 	_session->data().photo(fileId)->setSecretExpiration(destroyAt);
+	return true;
 }
 
 void Instance::setFileExpiration(uint64 fileId, TimeId destroyAt) {

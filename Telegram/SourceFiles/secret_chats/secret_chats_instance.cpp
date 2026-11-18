@@ -88,7 +88,8 @@ Instance::Instance(not_null<Main::Session*> session)
 : _session(session)
 , _qts(session->local().secretChatsQts())
 , _qtsGapTimer([=] { checkQtsGap(); })
-, _receivedQueueTimer([=] { sendReceivedQueue(); }) {
+, _receivedQueueTimer([=] { sendReceivedQueue(); })
+, _deletionTimer([=] { retryDeletions(); }) {
 	_session->domainLocal().localPasscodeChanged(
 	) | rpl::on_next([=] {
 		[[maybe_unused]] const auto unlocked = retryLocked();
@@ -96,7 +97,11 @@ Instance::Instance(not_null<Main::Session*> session)
 	Core::App().passcodeLockChanges(
 	) | rpl::on_next([=](bool locked) {
 		if (locked) {
+			_deletionTimer.cancel();
 			wipeSearchCaches();
+		} else {
+			_deletionRetryDelay = 1000;
+			scheduleDeletionRetry();
 		}
 	}, _lifetime);
 }
@@ -122,7 +127,15 @@ void Instance::start() {
 			"loaded this session."));
 		return;
 	}
+	if (!local.loadSecretChatDeletions()) {
+		_locked = true;
+		LOG(
+			("SecretChats Error: deletion intent storage "
+				"unavailable."));
+		return;
+	}
 	_locked = false;
+	scheduleDeletionRetry();
 	for (const auto id : local.secretChatsIds()) {
 		const auto rawId = rawIdFromSecretChatId(id);
 		auto stateRead = local.readSecretChatState(id);
@@ -420,12 +433,13 @@ void Instance::sendTombstonedDiscard(int32 rawId, bool deleteHistory) {
 	}).send();
 }
 
-void Instance::deleteMessages(
+Storage::DeletionResult Instance::deleteMessages(
 		not_null<SecretChatData*> peer,
 		const std::vector<int64> &msgIds) {
 	if (const auto chat = chatByRawId(peer->rawId())) {
-		chat->deleteMessages(msgIds);
+		return chat->deleteMessages(msgIds);
 	}
+	return {};
 }
 
 bool Instance::clearHistory(not_null<SecretChatData*> peer, bool revoke) {
@@ -801,18 +815,35 @@ void Instance::handleUpdate(const MTPDupdateNewEncryptedMessage &data) {
 	const auto qts = data.vqts().v;
 	if (_qts >= 0 && qts <= _qts) {
 		return;
-	} else if (_qts >= 0 && qts != _qts + 1) {
+	}
+	if (_inboundStorageRefused) {
+		_pendingMessages.emplace(qts, data.vmessage());
+		scheduleDeletionRetry();
+		return;
+	}
+	if (_qts >= 0 && qts != _qts + 1) {
 		_pendingMessages.emplace(qts, data.vmessage());
 		if (!_qtsGapTimer.isActive()) {
 			_qtsGapTimer.callOnce(kQtsGapWait);
 		}
 		return;
 	}
-	processMessage(data.vmessage());
+	if (processMessage(
+		data.vmessage()) == InboundAdmission::RetryStorage) {
+		_pendingMessages.emplace(qts, data.vmessage());
+		_inboundStorageRefused = true;
+		scheduleDeletionRetry();
+		return;
+	}
 	advanceQts(qts);
 	while (!_pendingMessages.empty()
 		&& _pendingMessages.begin()->first == _qts + 1) {
-		processMessage(_pendingMessages.begin()->second);
+		if (processMessage(_pendingMessages.begin()->second)
+			== InboundAdmission::RetryStorage) {
+			_inboundStorageRefused = true;
+			scheduleDeletionRetry();
+			break;
+		}
 		advanceQts(_pendingMessages.begin()->first);
 		_pendingMessages.erase(_pendingMessages.begin());
 	}
@@ -899,7 +930,7 @@ void Instance::sendTyping(not_null<SecretChatData*> peer, bool typing) {
 }
 
 void Instance::seedQts(int32 qts) {
-	if (!updatesAllowed()) {
+	if (!updatesAllowed() || _inboundStorageRefused) {
 		return;
 	} else if (_qts < 0 && qts > 0) {
 		_qts = qts;
@@ -913,8 +944,23 @@ void Instance::applyDifference(
 	if (!updatesAllowed()) {
 		return;
 	}
+	auto refused = QVector<MTPEncryptedMessage>();
 	for (const auto &message : messages) {
-		processMessage(message);
+		if (processMessage(
+			message) == InboundAdmission::RetryStorage) {
+			refused.push_back(message);
+		}
+	}
+	if (!refused.empty()) {
+		retainRefusedDifference(refused, stateQts);
+		_inboundStorageRefused = true;
+		scheduleDeletionRetry();
+		return;
+	}
+	if (_inboundStorageRefused) {
+		retainRefusedDifference({}, stateQts);
+		scheduleDeletionRetry();
+		return;
 	}
 	if (stateQts > 0 && stateQts > _qts) {
 		advanceQts(stateQts);
@@ -1049,7 +1095,8 @@ bool Instance::clearHistory(SecretChatId id) {
 }
 
 bool Instance::historyUnavailable(SecretChatId id) {
-	return _session->local().secretChatHistoryUnavailable(id);
+	return !_session->local().secretChatDeletions(id).empty()
+		|| _session->local().secretChatHistoryUnavailable(id);
 }
 
 auto Instance::compactHistory(SecretChatId id)
@@ -1338,7 +1385,8 @@ void Instance::acceptRequested(const MTPDencryptedChatRequested &data) {
 	});
 }
 
-void Instance::processMessage(const MTPEncryptedMessage &message) {
+InboundAdmission Instance::processMessage(
+	const MTPEncryptedMessage &message) {
 	const auto chatId = message.match([](const auto &data) {
 		return data.vchat_id().v;
 	});
@@ -1346,16 +1394,17 @@ void Instance::processMessage(const MTPEncryptedMessage &message) {
 		_testDropNext = 0;
 		LOG(("SecretChats Info: TEST dropped a message in chat %1."
 			).arg(chatId));
-		return;
+		return InboundAdmission::Accepted;
 	}
 	const auto chat = chatByRawId(chatId);
 	if (!chat) {
 		LOG(("SecretChats Info: message for unknown chat %1, "
 			"dropping."
 			).arg(chatId));
-		return;
+		return InboundAdmission::Accepted;
 	}
-	message.match([&](const MTPDencryptedMessage &data) {
+	return message.match(
+		[&](const MTPDencryptedMessage &data) {
 		const auto file = data.vfile().match([](
 				const MTPDencryptedFile &data) {
 			return EnvelopeFile{
@@ -1368,13 +1417,17 @@ void Instance::processMessage(const MTPEncryptedMessage &message) {
 		}, [](const MTPDencryptedFileEmpty &) {
 			return EnvelopeFile();
 		});
-		chat->handleEncrypted(
+		return chat->handleEncrypted(
+			qba(data.vbytes()),
+			data.vdate().v,
+			file);
+	},
+		[&](const MTPDencryptedMessageService &data) {
+		return chat->handleEncrypted(
 			qba(
 			data.vbytes()),
 			data.vdate().v,
-			file);
-	}, [&](const MTPDencryptedMessageService &data) {
-		chat->handleEncrypted(qba(data.vbytes()), data.vdate().v, {});
+			{});
 	});
 }
 
@@ -1388,6 +1441,10 @@ void Instance::advanceQts(int32 qts) {
 }
 
 void Instance::checkQtsGap() {
+	if (_inboundStorageRefused) {
+		_session->updates().getDifference();
+		return;
+	}
 	if (_pendingMessages.empty()) {
 		return;
 	}

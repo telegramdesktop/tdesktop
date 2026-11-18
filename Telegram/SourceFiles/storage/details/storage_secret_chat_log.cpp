@@ -254,10 +254,23 @@ std::vector<QByteArray> SecretChatLog::readAll() {
 	return result;
 }
 
-std::vector<SecretChatLogEntry> SecretChatLog::readAllEntries() {
+std::vector<SecretChatLogEntry> SecretChatLog::readAllEntries(
+	bool *complete) {
+	if (complete) {
+		*complete = false;
+		if (!_file.isOpen() && !QFile::exists(CorruptPath(_path))) {
+			_detached = false;
+		}
+	}
 	auto replayed = openAndReplay();
 	if (!replayed) {
 		return {};
+	}
+	if (complete) {
+		*complete = !_freshGeneration
+			&& !QFile::exists(
+			CorruptPath(
+			_path));
 	}
 	auto result = std::vector<SecretChatLogEntry>();
 	if (_autoCompact && compactRequired()) {
@@ -277,6 +290,10 @@ std::vector<SecretChatLogEntry> SecretChatLog::readAllEntries() {
 		}
 	}
 	return result;
+}
+
+bool SecretChatLog::contains(qint64 key) {
+	return ensureOpenedForWrite() && _liveKeys.contains(key);
 }
 
 std::optional<QByteArray> SecretChatLog::readAt(
@@ -1402,6 +1419,7 @@ bool SecretChatLog::compactRequired() const {
 bool SecretChatLog::compact(
 		ReplayResult &&replayed,
 		std::vector<SecretChatLogEntry> *written) {
+	++_compactionAttempts;
 	const auto ready = CompactPath(_path);
 	auto fresh = File();
 	QFile::remove(ready);
@@ -1535,6 +1553,7 @@ bool SecretChatLog::compact(
 	if (File::Move(ready, _path)) {
 		swapped = true;
 		++_swapCount;
+		++_compactionSwaps;
 		// Every new frame was fsynced before the swap.
 		_synced = chain;
 		if (written) {

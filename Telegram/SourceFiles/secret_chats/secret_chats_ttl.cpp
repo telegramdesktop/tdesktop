@@ -8,6 +8,7 @@
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_lifetime.h"
+#include "storage/storage_account.h"
 
 namespace SecretChats {
 
@@ -23,7 +24,10 @@ bool Chat::recordAccessible(MsgId msgId) const {
 		&HistoryRecord::msgId);
 	return i != end(_history)
 		&& i->msgId == msgId.bare
-		&& RecordAlive(*i);
+		&& RecordAlive(*i)
+		&& !session().local().secretChatRecordDenied(
+			id(),
+			msgId.bare);
 }
 
 void Chat::destroyExpiredRecords() {
@@ -74,12 +78,23 @@ void Chat::destroyExpiredRecords() {
 		}),
 		end(_searchSlots));
 	invalidateSearchCache();
-	if (!_owner->removeHistoryRecords(id(), expired)) {
-		LOG(("SecretChats Error: could not remove expired records "
-			"of chat %1, retrying.").arg(_state.rawId));
+	auto targets = std::vector<Storage::details::DeletionTarget>();
+	for (const auto &record : _history) {
+		if (ExpiredAt(record.destroyAt, now)) {
+			targets.push_back({ record.msgId, record.randomId });
+		}
+	}
+	const auto result = session().local().beginSecretChatDeletion({
+		.chatId = id().bare,
+		.origin = Storage::details::DeletionOrigin::Expired,
+		.targets = std::move(targets),
+	});
+	_owner->finishDeletion(result, nullptr, {});
+	if (!result.accepted()) {
 		scheduleTtlCheck();
 		return;
 	}
+
 	auto keptBefore = 0;
 	auto keptInside = 0;
 	for (auto index = 0; index != int(_history.size()); ++index) {

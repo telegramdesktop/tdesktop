@@ -353,6 +353,8 @@ base::flat_set<QString> Account::collectGoodNames() const {
 		"map1",
 		"maps",
 		"configs",
+		"scdel",
+		"scdelt",
 		"scmk",
 		"scmkt",
 		"scmkb",
@@ -4472,10 +4474,10 @@ bool Account::removeSecretChatHistoryRecords(
 	}
 	const auto i = _secretChatsMap.find(id);
 	if (i == _secretChatsMap.cend()) {
-		return true;
+		return false;
 	}
 	if (!i->second.historyLog) {
-		return true;
+		return false;
 	}
 	const auto path = _basePath
 		+ details::ToFilePart(i->second.historyLog);
@@ -4492,6 +4494,10 @@ bool Account::removeSecretChatHistoryRecords(
 					"record keys "
 				"of chat %1.")
 					.arg(id.bare));
+			return false;
+		}
+		if (!details::SyncPathToDisk(path + 'k')
+			|| !details::SyncDirectoryToDisk(path + 'k')) {
 			return false;
 		}
 	}
@@ -4515,7 +4521,14 @@ bool Account::removeSecretChatHistoryRecords(
 			: secretChatLog(id, i->second);
 		auto written = false;
 		if (log) {
+			log->setDurable(true);
 			const auto locations = log->write(ops, &written);
+			if (*suffix == 's') {
+				log->setDurable(false);
+			}
+			written = written
+				&& details::SyncPathToDisk(path + suffix)
+				&& details::SyncDirectoryToDisk(path + suffix);
 		}
 		result = written && result;
 	}

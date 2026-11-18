@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_media_tl.h"
 #include "secret_scheme.h"
+#include "storage/details/storage_secret_chat_deletion_file.h"
 
 class PhotoData;
 class DocumentData;
@@ -37,7 +38,8 @@ struct MaterializedMedia {
 	const SecretApi::MTPDecryptedMessageMedia &media,
 	TimeId date,
 	SecretChatId chatId,
-	TimeId destroyAt = 0);
+	TimeId destroyAt = 0,
+	Storage::details::DeletionTarget target = {});
 
 [[nodiscard]] bool CoveredMedia(
 	const SecretApi::MTPDecryptedMessageMedia &media,
@@ -74,6 +76,7 @@ bool RegisterFileSecret(
 	not_null<Main::Session*> session,
 	uint64 fileId,
 	const SecretApi::MTPDecryptedMessageMedia &media,
-	SecretChatId chatId);
+	SecretChatId chatId,
+	Storage::details::DeletionTarget target);
 
 } // namespace SecretChats

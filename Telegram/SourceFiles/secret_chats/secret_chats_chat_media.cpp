@@ -203,7 +203,9 @@ void Chat::applySentFile(
 		_history,
 		op->msgId,
 		&HistoryRecord::msgId);
-	if (i != end(_history)) {
+	if (i != end(_history)
+		&& i->randomId == randomId
+		&& recordAccessible(MsgId(i->msgId))) {
 		ensurePayloadAt(int(i - begin(_history)));
 		i->file = envelope;
 		RefreshMediaFlags(*i);
@@ -213,7 +215,8 @@ void Chat::applySentFile(
 				&session(),
 				envelope.id,
 				*media,
-				id());
+				id(),
+				{ i->msgId, i->randomId });
 		}
 	}
 	persist();
@@ -338,7 +341,8 @@ HistoryItem *Chat::createMaterializedMediaItem(const HistoryRecord &record) {
 			*media,
 			record.date,
 			id(),
-			record.destroyAt)
+			record.destroyAt,
+			{ record.msgId, record.randomId })
 		: std::nullopt;
 	if (!materialized) {
 		LOG(
