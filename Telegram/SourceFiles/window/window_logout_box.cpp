@@ -6,6 +6,7 @@
 #include "main/main_domain.h"
 #include "main/main_session.h"
 #include "mtproto/mtproto_dc_options.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "settings/sections/settings_local_passcode.h"
 #include "settings/sections/settings_local_storage.h"
 #include "settings/sections/settings_main.h"
@@ -69,7 +70,8 @@ void ShowLogoutConfirmation(
 void ShowLogoutOptions(
 		not_null<Controller*> window,
 		not_null<Main::Session*> session) {
-	window->show(Box([=](not_null<Ui::GenericBox*> box) {
+	window->show(
+		Box([=](not_null<Ui::GenericBox*> box) {
 		box->setTitle(tr::lng_settings_logout());
 		box->setWidth(st::boxWideWidth);
 
@@ -142,6 +144,11 @@ void ShowLogoutOptions(
 					Settings::OpenAskQuestionConfirm);
 			});
 
+		const auto warning = SecretChats::LogoutWarningText(session);
+		auto warningText = warning.isEmpty()
+			? tr::lng_logout_secret_chats_about()
+			: rpl::producer<QString>(rpl::single(warning));
+		Ui::AddDividerText(content, std::move(warningText));
 		box->addButton(
 			tr::lng_settings_logout(),
 			crl::guard(session, [=] {
@@ -149,7 +156,8 @@ void ShowLogoutOptions(
 			}),
 			st::attentionBoxButton);
 		box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
-	}), Ui::LayerOption::CloseOther);
+	}),
+		Ui::LayerOption::CloseOther);
 }
 
 } // namespace Window
