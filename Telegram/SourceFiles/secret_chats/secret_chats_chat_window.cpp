@@ -238,8 +238,14 @@ void Chat::materializeAround(MsgId around, int before, int after) {
 	}
 	if (till - from + 1 > kMaterializedWindowCap) {
 		if (idx - from >= till - idx) {
+			from = std::max(
+				from,
+				idx - kMaterializedWindowCap + 1);
 			till = from + kMaterializedWindowCap - 1;
 		} else {
+			till = std::min(
+				till,
+				idx + kMaterializedWindowCap - 1);
 			from = till - kMaterializedWindowCap + 1;
 		}
 	}

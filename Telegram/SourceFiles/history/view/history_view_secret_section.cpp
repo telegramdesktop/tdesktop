@@ -66,13 +66,14 @@ namespace {
 		int limitBefore,
 		int limitAfter) {
 	auto &secretChats = history->owner().session().secretChats();
+	const auto endMsg = MsgId(0x7FFFFFFFFFFFFFFF);
 	auto aroundMsg = MsgId(1);
 	if (aroundId == Data::MaxMessagePosition) {
-		aroundMsg = MsgId(0x7FFFFFFFFFFFFFFF);
+		aroundMsg = endMsg;
 	} else if (aroundId == Data::UnreadMessagePosition) {
 		aroundMsg = secretChats.firstUnreadMsgId(secret);
 		if (!aroundMsg) {
-			aroundMsg = MsgId(0x7FFFFFFFFFFFFFFF);
+			aroundMsg = endMsg;
 		}
 	} else if (aroundId != Data::MinMessagePosition) {
 		aroundMsg = aroundId.fullId.msg;
@@ -92,7 +93,11 @@ namespace {
 	auto result = Data::MessagesSlice();
 	result.fullCount = window.fullCount;
 	if (!count) {
-		result.skippedBefore = result.skippedAfter = window.fullCount;
+		const auto before = (aroundMsg == endMsg)
+			? window.fullCount
+			: secretChats.recordIndexByMsgId(secret, aroundMsg);
+		result.skippedBefore = before;
+		result.skippedAfter = window.fullCount - before;
 		return result;
 	}
 	const auto first = ranges::lower_bound(
@@ -107,13 +112,21 @@ namespace {
 	const auto from = std::max(aroundIndex - limitBefore, 0);
 	const auto till = std::min(aroundIndex + limitAfter + 1, count);
 
-	result.skippedBefore = secretChats.recordIndexByMsgId(
-		secret,
-		ids[from].msg);
-	result.skippedAfter = window.fullCount
-		- secretChats.recordIndexByMsgId(secret, ids[till - 1].msg)
-		- 1;
-	result.ids.assign(begin(ids) + from, begin(ids) + till);
+	const auto hiddenBefore = [&](int i) {
+		return secretChats.recordIndexByMsgId(secret, ids[i].msg) - i;
+	};
+	const auto hidden = hiddenBefore(aroundIndex);
+	const auto indices = ranges::views::ints(from, till);
+	const auto run = ranges::equal_range(
+		indices,
+		hidden,
+		ranges::less(),
+		hiddenBefore);
+	const auto start = *run.begin();
+	const auto stop = start + int(run.end() - run.begin());
+	result.skippedBefore = start + hidden;
+	result.skippedAfter = window.fullCount - (stop + hidden);
+	result.ids.assign(begin(ids) + start, begin(ids) + stop);
 	result.nearestToAround = ids[aroundIndex];
 	return result;
 }
