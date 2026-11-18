@@ -37,7 +37,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_domain.h"
 #include "main/main_session.h"
 #include "platform/platform_webauthn.h"
-#include "secret_chats/secret_chats_instance.h"
 #include "settings/cloud_password/settings_cloud_password_email_confirm.h"
 #include "settings/cloud_password/settings_cloud_password_input.h"
 #include "settings/cloud_password/settings_cloud_password_start.h"
@@ -48,6 +47,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_main.h"
 #include "settings/sections/settings_passkeys.h"
 #include "settings/sections/settings_premium.h"
+#include "settings/sections/settings_secret_chats.h"
 #include "settings/sections/settings_websites.h"
 #include "settings/settings_builder.h"
 #include "settings/settings_common_session.h"
@@ -515,65 +515,6 @@ namespace {
 
 using namespace Builder;
 
-void BuildSecretChatsProtectionBanner(SectionBuilder &builder) {
-	const auto session = builder.session();
-	const auto local = &session->domain().local();
-	auto protection = rpl::single(
-		rpl::empty
-	) | rpl::then(
-		rpl::merge(
-			local->localPasscodeChanged(),
-			session->secretChats().lockStateChanges()
-		)) | rpl::map([=] {
-		return session->local().secretChatsProtection();
-	}) | rpl::distinct_until_changed();
-	auto text = std::move(protection) | rpl::map(
-		[](Storage::Account::SecretChatsProtection protection) {
-		auto status = QString();
-		auto about = QString();
-		switch (protection) {
-		case Storage::Account::SecretChatsProtection::OsKeystore:
-			status = tr::lng_secret_chats_protection_keystore(
-				tr::now);
-			about = tr::
-				lng_secret_chats_protection_keystore_about(
-				tr::now);
-			break;
-		case Storage::Account::SecretChatsProtection::Passcode:
-			status = tr::lng_secret_chats_protection_passcode(
-				tr::now);
-			about = tr::
-				lng_secret_chats_protection_passcode_about(
-				tr::now);
-			break;
-		case Storage::Account::SecretChatsProtection::Locked:
-		case Storage::Account::SecretChatsProtection::NotReady:
-			status = tr::lng_secret_chats_protection_locked(
-				tr::now);
-			about = tr::lng_secret_chats_protection_locked_about(
-				tr::now);
-			break;
-		}
-		auto result = tr::marked();
-		const auto title
-			= tr::lng_secret_chats_protection_title(tr::now);
-		result.append(Ui::Text::Bold(title));
-		result.append(u"\n"_q);
-		result.append(Ui::Text::Bold(std::move(status)));
-		result.append(u"\n"_q);
-		result.append(std::move(about));
-		return result;
-	});
-	builder.add([=, text = std::move(text)](
-			const WidgetContext &ctx) mutable {
-		auto layout = object_ptr<Ui::VerticalLayout>(ctx.container);
-		Ui::AddDividerText(layout.data(), std::move(text));
-		return SectionBuilder::WidgetToAdd{
-			.widget = std::move(layout)
-		};
-	});
-}
-
 void BuildSecuritySection(
 		SectionBuilder &builder,
 		rpl::producer<> updateTrigger) {
@@ -587,8 +528,6 @@ void BuildSecuritySection(
 		.title = tr::lng_settings_security(),
 		.keywords = { u"security"_q, u"password"_q, u"passcode"_q },
 	});
-
-	BuildSecretChatsProtectionBanner(builder);
 
 	using State = Core::CloudPasswordState;
 	enum class PasswordState {
@@ -859,29 +798,6 @@ void BuildSecuritySection(
 
 	builder.addSkip();
 	builder.addDividerText(tr::lng_settings_sessions_about());
-
-	builder.addSkip();
-	const auto authorizations = &session->api().authorizations();
-	const auto acceptSecretChats = builder.addButton({
-		.id = u"security/accept_secret_chats"_q,
-		.title = tr::lng_settings_accept_secret_chats(),
-		.st = &st::settingsButtonNoIcon,
-		.toggled = authorizations->secretChatsDisabledHereValue()
-			| rpl::map(!rpl::mappers::_1),
-		.keywords = { u"secret"_q, u"accept"_q, u"encrypted"_q },
-		.highlight = { .rippleShape = true },
-	});
-	if (acceptSecretChats) {
-		acceptSecretChats->toggledChanges(
-		) | rpl::filter([=](bool value) {
-			return (value
-				== authorizations->secretChatsDisabledHere());
-		}) | rpl::on_next([=](bool value) {
-			authorizations->toggleSecretChatsDisabledHere(!value);
-		}, acceptSecretChats->lifetime());
-	}
-	builder.addSkip();
-	builder.addDividerText(tr::lng_settings_accept_secret_chats_about());
 }
 
 void BuildPrivacySection(SectionBuilder &builder) {
@@ -1240,6 +1156,7 @@ void BuildPrivacySecuritySectionContent(SectionBuilder &builder) {
 	BuildConfirmationExtensions(builder);
 	BuildTopPeersSection(builder);
 	BuildSelfDestructionSection(builder, trigger());
+	BuildSecretChatsSection(builder);
 }
 
 class PrivacySecurity : public Section<PrivacySecurity> {

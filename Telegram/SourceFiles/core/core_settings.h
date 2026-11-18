@@ -464,6 +464,12 @@ public:
 	void setIpRevealWarning(bool warning) {
 		_ipRevealWarning = warning;
 	}
+	[[nodiscard]] bool secretChatsLinkPreviews() const {
+		return _secretChatsLinkPreviews;
+	}
+	void setSecretChatsLinkPreviews(bool enabled) {
+		_secretChatsLinkPreviews = enabled;
+	}
 	[[nodiscard]] bool loopAnimatedStickers() const {
 		return _loopAnimatedStickers;
 	}
@@ -1129,6 +1135,7 @@ private:
 	base::flat_map<QString, QString> _soundOverrides;
 	base::flat_set<QString> _noWarningExtensions;
 	bool _ipRevealWarning = true;
+	bool _secretChatsLinkPreviews = true;
 	bool _loopAnimatedStickers = true;
 	rpl::variable<bool> _largeEmoji = true;
 	rpl::variable<bool> _replaceEmoji = true;

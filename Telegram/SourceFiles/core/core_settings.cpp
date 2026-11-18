@@ -408,6 +408,7 @@ QByteArray Settings::serialize() const {
 		+ sizeof(qint32) // _mediaGridZoomStep
 		+ sizeof(qint32) // _pullToNextChannel
 		+ sizeof(qint32) // _chatFiltersTabsMode
+		+ sizeof(qint32) // _secretChatsLinkPreviews
 		+ sizeof(qint32)
 		+ sizeof(qint32)
 		+ ranges::accumulate(
@@ -597,6 +598,7 @@ QByteArray Settings::serialize() const {
 		stream << qint32(_mediaGridZoomStep);
 		stream << qint32(_pullToNextChannel.current() ? 1 : 0);
 		stream << qint32(_chatFiltersTabsMode.current());
+		stream << qint32(_secretChatsLinkPreviews ? 1 : 0);
 
 		stream << kLanguageCodesFormat;
 		stream << qint32(skipTranslationLanguageCodes.size());
@@ -714,6 +716,8 @@ void Settings::addFromSerialized(
 	qint32 cornerReaction = _cornerReaction.current() ? 1 : 0;
 	qint32 pullToNextChannel = _pullToNextChannel.current() ? 1 : 0;
 	qint32 chatFiltersTabsMode = qint32(_chatFiltersTabsMode.current());
+	auto secretChatsLinkPreviews
+		= qint32(_secretChatsLinkPreviews ? 1 : 0);
 	qint32 legacySkipTranslationForLanguage = _translateButtonEnabled ? 1 : 0;
 	qint32 skipTranslationLanguagesCount = 0;
 	std::vector<LanguageId> skipTranslationLanguages;
@@ -1155,6 +1159,9 @@ void Settings::addFromSerialized(
 		stream >> chatFiltersTabsMode;
 	}
 	if (!stream.atEnd()) {
+		stream >> secretChatsLinkPreviews;
+	}
+	if (!stream.atEnd()) {
 		auto tail = stream.device()->readAll();
 		auto tailStream = QDataStream(&tail, QIODevice::ReadOnly);
 		tailStream.setVersion(QDataStream::Qt_5_1);
@@ -1404,6 +1411,7 @@ void Settings::addFromSerialized(
 	_plainMode = readPref<bool>(kPlainModePref);
 	_cornerReaction = (cornerReaction == 1);
 	_pullToNextChannel = (pullToNextChannel == 1);
+	_secretChatsLinkPreviews = (secretChatsLinkPreviews == 1);
 	{
 		using Mode = Ui::ChatsFiltersTabsMode;
 		const auto uncheckedChatFiltersTabsMode = static_cast<Mode>(
@@ -1952,6 +1960,7 @@ void Settings::resetOnLastLogout() {
 	_chatFiltersHorizontal = false;
 	_chatFiltersTabsMode = Ui::ChatsFiltersTabsMode::Default;
 	_pullToNextChannel = true;
+	_secretChatsLinkPreviews = true;
 	_quickDialogAction = Dialogs::Ui::QuickDialogAction::Disabled;
 	_notificationsVolume = 100;
 
