@@ -42,6 +42,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/platform_integration.h"
 #include "history/history.h"
 #include "apiwrap.h"
+#include "api/api_feed_events.h"
 #include "api/api_news_interests.h"
 #include "api/api_read_metrics.h"
 #include "api/api_stories.h"
@@ -2145,6 +2146,9 @@ bool Application::readyToQuit() {
 					prevented = true;
 				}
 				if (session->api().readMetrics().isQuitPrevent()) {
+					prevented = true;
+				}
+				if (session->api().feedEvents().isQuitPrevent()) {
 					prevented = true;
 				}
 				if (session->data().stories().isQuitPrevent()) {

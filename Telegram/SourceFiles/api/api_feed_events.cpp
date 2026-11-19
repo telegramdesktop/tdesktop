@@ -7,16 +7,23 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_feed_events.h"
 
-#include "base/random.h"
+#include "base/call_delayed.h"
 #include "base/unixtime.h"
+#include "core/application.h"
 #include "data/data_peer.h"
+#include "main/main_session.h"
+#include "storage/storage_account.h"
 #include "apiwrap.h"
 
 namespace Api {
 namespace {
 
-constexpr auto kSendTimeout = crl::time(5000);
+constexpr auto kSendTimeout = crl::time(1000);
+constexpr auto kOutboxPref = "feed_events_outbox"_cs;
 constexpr auto kMaxPerRequest = 100;
+constexpr auto kRetryDelay = crl::time(2000);
+constexpr auto kMaxRetryShift = 7;
+constexpr auto kMaxRefusals = 3;
 constexpr auto kMaxDuration = crl::time(std::numeric_limits<int>::max());
 
 [[nodiscard]] QString ActionString(FeedAction action) {
@@ -86,15 +93,38 @@ constexpr auto kMaxDuration = crl::time(std::numeric_limits<int>::max());
 		MTP_long(randomId)); // random_id
 }
 
+[[nodiscard]] TimeId EventEnd(const MTPInputFeedEvent &event) {
+	const auto &data = event.data();
+	const auto duration = data.vduration_ms();
+	return data.vevent_time()->v + (duration ? (duration->v / 1000) : 0);
+}
+
 } // namespace
 
 FeedEvents::FeedEvents(not_null<ApiWrap*> api)
-: _api(&api->instance())
+: _session(&api->session())
+, _api(&api->instance())
+, _limit(kMaxPerRequest)
 , _timer([=] { send(); }) {
+	const auto saved = _session->local().readPref<QByteArray>(kOutboxPref);
+	auto from = reinterpret_cast<const mtpPrime*>(saved.constData());
+	const auto till = from + saved.size() / sizeof(mtpPrime);
+	auto events = MTPVector<MTPInputFeedEvent>();
+	if (from != till && events.read(from, till)) {
+		_pending = events.v;
+		_timer.callOnce(kSendTimeout);
+	}
 }
 
-void FeedEvents::add(const FeedEvent &event) {
-	queue(event, base::unixtime::now(), std::nullopt);
+void FeedEvents::add(
+		const FeedEvent &event,
+		TimeId eventTime,
+		std::optional<crl::time> duration) {
+	_pending.push_back(Serialize(event, eventTime, duration, NewRandomId()));
+	save();
+	if (!_requestId && !_timer.isActive()) {
+		_timer.callOnce(kSendTimeout);
+	}
 }
 
 void FeedEvents::addTimed(
@@ -105,48 +135,104 @@ void FeedEvents::addTimed(
 	std::move(
 		duration
 	) | rpl::take(1) | rpl::on_next([=](std::optional<crl::time> value) {
-		queue(event, eventTime, value);
+		add(event, eventTime, value);
 		crl::on_main(this, [=] {
 			_timed.remove(key);
 		});
 	}, _timed[key]);
 }
 
-void FeedEvents::queue(
-		const FeedEvent &event,
-		TimeId eventTime,
-		std::optional<crl::time> duration) {
-	auto randomId = uint64();
-	do {
-		randomId = base::RandomValue<uint64>();
-	} while (!randomId);
-	_pending.push_back(Serialize(event, eventTime, duration, randomId));
-	if (!_requestId && !_timer.isActive()) {
-		_timer.callOnce(kSendTimeout);
-	}
-}
-
 void FeedEvents::send() {
-	if (_requestId || _pending.isEmpty()) {
+	if (_requestId) {
 		return;
 	}
-	const auto count = std::min(int(_pending.size()), kMaxPerRequest);
-	auto events = _pending.mid(0, count);
-	_pending.remove(0, count);
-	_requestId = _api.request(MTPmessages_ReportFeedEvents(
-		MTP_vector<MTPInputFeedEvent>(std::move(events))
-	)).done([=] {
-		finish();
-	}).fail([=] {
-		finish();
+	const auto oldest = base::unixtime::now() - kMaxEventAge;
+	if (_pending.removeIf([&](const MTPInputFeedEvent &event) {
+		return EventEnd(event) <= oldest;
+	})) {
+		save();
+	}
+	if (_pending.isEmpty()) {
+		return;
+	}
+	_sending = std::min(int(_pending.size()), _limit);
+	const auto events = _pending.mid(0, _sending);
+	const auto requestId = _requestId = _api.request(
+		MTPmessages_ReportFeedEvents(MTP_vector<MTPInputFeedEvent>(events))
+	).done([=] {
+		_limit = kMaxPerRequest;
+		finish(base::take(_sending));
+	}).fail([=](const MTP::Error &error) {
+		refused(error);
 	}).send();
+
+	// A call MTP still holds (offline) is rebuilt once its oldest event ages.
+	auto end = std::numeric_limits<TimeId>::max();
+	for (const auto &event : events) {
+		end = std::min(end, EventEnd(event));
+	}
+	const auto delay = (end + kMaxEventAge - base::unixtime::now()) * crl::time(1000);
+	base::call_delayed(delay, this, [=] {
+		if (_requestId == requestId) {
+			_api.request(base::take(_requestId)).cancel();
+			_sending = 0;
+			send();
+		}
+	});
 }
 
-void FeedEvents::finish() {
-	_requestId = 0;
-	if (!_pending.isEmpty()) {
-		_timer.callOnce(kSendTimeout);
+void FeedEvents::refused(const MTP::Error &error) {
+	const auto sent = base::take(_sending);
+	if (error.type() == u"ACCESS_DENIED"_q) {
+		finish(sent);
+		return;
+	} else if (sent > 1) {
+		_limit = sent / 2;
+		finish(0);
+		return;
 	}
+	const auto randomId = _pending.front().data().vrandom_id()->v;
+	if (std::exchange(_refusedId, randomId) != randomId) {
+		_refusals = 0;
+	}
+	finish((++_refusals < kMaxRefusals) ? 0 : 1);
+}
+
+bool FeedEvents::isQuitPrevent() {
+	_timer.cancel();
+	send();
+	return _requestId != 0;
+}
+
+void FeedEvents::finish(int sent) {
+	_requestId = 0;
+	_pending.remove(0, sent);
+	save();
+	if (Core::Quitting()) {
+		if (sent) {
+			send();
+		}
+		if (!_requestId) {
+			Core::App().quitPreventFinished();
+		}
+	} else if (!sent) {
+		_timer.callOnce(kRetryDelay << std::min(_retries++, kMaxRetryShift));
+	} else {
+		_retries = 0;
+		if (!_pending.isEmpty()) {
+			_timer.callOnce(kSendTimeout);
+		}
+	}
+}
+
+void FeedEvents::save() {
+	auto buffer = mtpBuffer();
+	MTP_vector<MTPInputFeedEvent>(_pending).write(buffer);
+	_session->local().writePref<QByteArray>(
+		kOutboxPref,
+		QByteArray(
+			reinterpret_cast<const char*>(buffer.constData()),
+			buffer.size() * sizeof(mtpPrime)));
 }
 
 } // namespace Api

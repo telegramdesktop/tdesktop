@@ -9,11 +9,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_read_metrics.h"
 #include "base/timer.h"
+#include "base/unixtime.h"
 #include "base/weak_ptr.h"
 #include "mtproto/sender.h"
 
 class ApiWrap;
 class PeerData;
+
+namespace Main {
+class Session;
+} // namespace Main
 
 namespace Api {
 
@@ -51,21 +56,30 @@ class FeedEvents final : public base::has_weak_ptr {
 public:
 	explicit FeedEvents(not_null<ApiWrap*> api);
 
-	void add(const FeedEvent &event);
+	void add(
+		const FeedEvent &event,
+		TimeId eventTime = base::unixtime::now(),
+		std::optional<crl::time> duration = std::nullopt);
 	void addTimed(
 		const FeedEvent &event,
 		rpl::producer<std::optional<crl::time>> duration);
 
-private:
-	void queue(
-		const FeedEvent &event,
-		TimeId eventTime,
-		std::optional<crl::time> duration);
-	void send();
-	void finish();
+	[[nodiscard]] bool isQuitPrevent();
 
+private:
+	void send();
+	void refused(const MTP::Error &error);
+	void finish(int sent);
+	void save();
+
+	const not_null<Main::Session*> _session;
 	MTP::Sender _api;
 	QVector<MTPInputFeedEvent> _pending;
+	int _sending = 0;
+	int _limit = 0;
+	int _retries = 0;
+	uint64 _refusedId = 0;
+	int _refusals = 0;
 	mtpRequestId _requestId = 0;
 	base::Timer _timer;
 	uint64 _timedCounter = 0;
