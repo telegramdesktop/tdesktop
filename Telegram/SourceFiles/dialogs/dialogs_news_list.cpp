@@ -1585,6 +1585,11 @@ void NewsList::mouseReleaseEvent(QMouseEvent *e) {
 	}
 }
 
+void NewsList::mouseDoubleClickEvent(QMouseEvent *e) {
+	// The first click has opened the post, the second one does not.
+	registerReadMetricsActivity();
+}
+
 void NewsList::contextMenuEvent(QContextMenuEvent *e) {
 	_menu = nullptr;
 
