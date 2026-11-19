@@ -4469,6 +4469,11 @@ void ListWidget::mouseDoubleClickEvent(QMouseEvent *e) {
 		default: break;
 		}
 	}
+	if (ClickHandler::getPressed() && !inSelectionMode().inSelectionMode) {
+		// The first click has activated the link, the second one does not.
+		ClickHandler::unpressed();
+		mouseActionCancel();
+	}
 }
 
 void ListWidget::toggleFavoriteReaction(not_null<Element*> view) const {
