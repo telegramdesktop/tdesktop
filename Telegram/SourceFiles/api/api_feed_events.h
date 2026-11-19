@@ -30,6 +30,7 @@ enum class FeedAction : uchar {
 	Forward,
 	OpenMedia,
 	ListView,
+	OpenChannel,
 	LikePost, // Sent alone as feed.likePost.
 	HidePost, // Sent alone as feed.dislikePost.
 };

@@ -38,6 +38,7 @@ constexpr auto kMaxDuration = crl::time(std::numeric_limits<int>::max());
 	case FeedAction::Forward: return u"forward"_q;
 	case FeedAction::OpenMedia: return u"open_media"_q;
 	case FeedAction::ListView: return u"list_view"_q;
+	case FeedAction::OpenChannel: return u"open_channel"_q;
 	case FeedAction::LikePost: return u"like_post"_q;
 	case FeedAction::HidePost: return u"hide_post"_q;
 	}

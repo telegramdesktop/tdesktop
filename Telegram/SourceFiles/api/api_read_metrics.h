@@ -31,6 +31,7 @@ enum class EventSurface : uchar {
 	Saved,
 	Added,
 	ChatList,
+	ChannelRec,
 };
 
 enum class RecommendationRole : uchar {
