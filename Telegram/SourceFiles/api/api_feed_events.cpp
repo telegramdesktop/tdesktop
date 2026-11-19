@@ -37,6 +37,7 @@ constexpr auto kMaxDuration = crl::time(std::numeric_limits<int>::max());
 	case FeedAction::OpenIv: return u"open_iv"_q;
 	case FeedAction::Forward: return u"forward"_q;
 	case FeedAction::OpenMedia: return u"open_media"_q;
+	case FeedAction::ListView: return u"list_view"_q;
 	case FeedAction::LikePost: return u"like_post"_q;
 	case FeedAction::HidePost: return u"hide_post"_q;
 	}
@@ -149,6 +150,10 @@ void FeedEvents::add(
 		const FeedEvent &event,
 		TimeId eventTime,
 		std::optional<crl::time> duration) {
+	if (event.action == FeedAction::ListView
+		&& !_listViews.emplace(event.peer->id, event.msgId).second) {
+		return;
+	}
 	push(Serialize(event, eventTime, duration, NewRandomId()));
 }
 

@@ -29,6 +29,7 @@ enum class FeedAction : uchar {
 	OpenIv,
 	Forward,
 	OpenMedia,
+	ListView,
 	LikePost, // Sent alone as feed.likePost.
 	HidePost, // Sent alone as feed.dislikePost.
 };
@@ -58,6 +59,7 @@ class FeedEvents final : public base::has_weak_ptr {
 public:
 	explicit FeedEvents(not_null<ApiWrap*> api);
 
+	// A list_view goes once per post and session.
 	void add(
 		const FeedEvent &event,
 		TimeId eventTime = base::unixtime::now(),
@@ -93,6 +95,7 @@ private:
 	mtpRequestId _requestId = 0;
 	base::Timer _timer;
 	base::flat_map<uint64, MTPInputFeedEvent> _held;
+	base::flat_set<FullMsgId> _listViews;
 	base::flat_map<uint64, rpl::lifetime> _timed;
 
 };

@@ -38,6 +38,7 @@ QString EventSurfaceString(EventSurface surface) {
 	case EventSurface::Chat: return u"chat"_q;
 	case EventSurface::Saved: return u"saved"_q;
 	case EventSurface::Added: return u"added"_q;
+	case EventSurface::ChatList: return u"chat_list"_q;
 	}
 	Unexpected("Surface in EventSurfaceString.");
 }

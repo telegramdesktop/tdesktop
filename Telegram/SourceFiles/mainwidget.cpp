@@ -2648,6 +2648,9 @@ void MainWidget::dialogsToUp() {
 }
 
 void MainWidget::checkActivation() {
+	if (_dialogs) {
+		_dialogs->checkActivation();
+	}
 	_history->checkActivation();
 	if (_mainSection) {
 		_mainSection->checkActivation();
