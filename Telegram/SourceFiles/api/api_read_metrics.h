@@ -29,12 +29,14 @@ enum class EventSurface : uchar {
 	Search,
 	Chat,
 	Saved,
+	Added,
 };
 
 enum class RecommendationRole : uchar {
 	Preview,
 	Opened,
 	Neighbour,
+	Card,
 };
 
 struct Recommendation {

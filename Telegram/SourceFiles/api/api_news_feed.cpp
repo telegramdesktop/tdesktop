@@ -400,7 +400,6 @@ void NewsFeed::applyForYou(const MTPDfeed_forYouFeed &data) {
 		page.recommendationId = id->v;
 	}
 	const auto deliver = [&](const MTPMessage &message) {
-		++rank;
 		const auto id = FullMsgId(
 			PeerFromMessage(message),
 			IdFromMessage(message));
@@ -423,8 +422,10 @@ void NewsFeed::applyForYou(const MTPDfeed_forYouFeed &data) {
 	};
 	for (const auto &feedItem : items) {
 		feedItem.match([&](const MTPDfeedItemMessage &fields) {
+			++rank;
 			deliver(fields.vmessage());
 		}, [&](const MTPDfeedItemMessageGroup &fields) {
+			++rank;
 			for (const auto &message : fields.vmessages().v) {
 				deliver(message);
 			}

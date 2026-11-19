@@ -27,7 +27,6 @@ struct NewsFeedPage;
 } // namespace Api
 
 namespace HistoryView {
-class ElementDelegate;
 class ReadMetricsTracker;
 } // namespace HistoryView
 
@@ -150,8 +149,9 @@ private:
 		not_null<const HistoryItem*> item,
 		const Api::Recommendation &row) const;
 
-	[[nodiscard]] int fullHeight(not_null<Ui::NewsRow*> row);
 	[[nodiscard]] Api::ReadMetricTag readMetricTag(
+		not_null<HistoryItem*> item) const;
+	[[nodiscard]] Api::ReadMetricTag actionTag(
 		not_null<HistoryItem*> item) const;
 	void queueReadMetrics();
 	void updateReadMetrics();
@@ -224,7 +224,6 @@ private:
 	base::flat_set<not_null<Ui::NewsRow*>> _dirtyRows;
 	base::flat_set<FullMsgId> _seenItems;
 	std::vector<not_null<HistoryItem*>> _pendingLive;
-	std::unique_ptr<HistoryView::ElementDelegate> _fullHeightDelegate;
 	std::unique_ptr<HistoryView::ReadMetricsTracker> _readMetrics;
 	Data::MessagePosition _rawOldest;
 	Ui::NewsRow *_selected = nullptr;

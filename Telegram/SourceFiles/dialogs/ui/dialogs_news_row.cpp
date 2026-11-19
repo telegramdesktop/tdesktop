@@ -647,7 +647,6 @@ void NewsRow::invalidate() {
 	});
 	_prepared = 0;
 	_layoutWidth = 0;
-	_fullHeight = -1;
 	invalidateTime();
 }
 
@@ -765,14 +764,6 @@ int NewsRow::resizeGetHeight(int width, bool expanded) {
 
 int NewsRow::height() const {
 	return _height;
-}
-
-int NewsRow::fullHeight() const {
-	return _fullHeight;
-}
-
-void NewsRow::setFullHeight(int height) {
-	_fullHeight = height;
 }
 
 int NewsRow::top() const {

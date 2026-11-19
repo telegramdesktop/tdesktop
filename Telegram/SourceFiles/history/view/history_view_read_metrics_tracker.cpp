@@ -73,14 +73,6 @@ void ReadMetricsTracker::push(
 		not_null<HistoryItem*> item,
 		int itemTop,
 		int itemHeight) {
-	push(item, itemTop, itemHeight, itemHeight);
-}
-
-void ReadMetricsTracker::push(
-		not_null<HistoryItem*> item,
-		int itemTop,
-		int itemHeight,
-		int baseHeight) {
 	if (!ShouldTrack(item)) {
 		return;
 	}
@@ -97,7 +89,7 @@ void ReadMetricsTracker::push(
 	_batchVisible[item->fullId()] = Seen{
 		.top = top,
 		.bottom = bottom,
-		.baseHeight = baseHeight,
+		.baseHeight = itemHeight,
 		.tag = _tag(item),
 	};
 }

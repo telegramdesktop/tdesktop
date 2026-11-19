@@ -56,25 +56,6 @@ constexpr auto kPortionHalfScreens = 7;
 constexpr auto kCollapseDelay = crl::time(3000);
 constexpr auto kCollapseDuration = crl::time(150);
 
-class FullHeightDelegate final : public HistoryView::SimpleElementDelegate {
-public:
-	using SimpleElementDelegate::SimpleElementDelegate;
-
-	HistoryView::Context elementContext() override;
-
-};
-
-HistoryView::Context FullHeightDelegate::elementContext() {
-	return HistoryView::Context::History;
-}
-
-[[nodiscard]] int FullHeightWidth() {
-	return st::msgMaxWidth
-		+ st::msgPhotoSkip
-		+ st::msgMargin.left()
-		+ st::msgMargin.right();
-}
-
 [[nodiscard]] bool IsNewsPost(not_null<HistoryItem*> item) {
 	return item->isRegular()
 		&& !item->isService()
@@ -177,17 +158,15 @@ void NewsList::start() {
 		&_controller->session(),
 		_type,
 		_query);
-	if (_type == Api::NewsFeedType::ForYou) {
-		_readMetrics = std::make_unique<HistoryView::ReadMetricsTracker>(
-			&_controller->session(),
-			[=](not_null<HistoryItem*> item) {
-				return readMetricTag(item);
-			});
-		Core::App().inAppKeyPressed(
-		) | rpl::on_next([=] {
-			registerReadMetricsActivity();
-		}, _dataLifetime);
-	}
+	_readMetrics = std::make_unique<HistoryView::ReadMetricsTracker>(
+		&_controller->session(),
+		[=](not_null<HistoryItem*> item) {
+			return readMetricTag(item);
+		});
+	Core::App().inAppKeyPressed(
+	) | rpl::on_next([=] {
+		registerReadMetricsActivity();
+	}, _dataLifetime);
 	_feed->pages(
 	) | rpl::on_next([=](const Api::NewsFeedPage &page) {
 		applyPage(page);
@@ -786,27 +765,15 @@ Api::Recommendation NewsList::memberRecommendation(
 		: row;
 }
 
-int NewsList::fullHeight(not_null<Ui::NewsRow*> row) {
-	const auto known = row->fullHeight();
-	if (known >= 0) {
-		return known;
-	} else if (!_fullHeightDelegate) {
-		_fullHeightDelegate = std::make_unique<FullHeightDelegate>(
-			_controller,
-			[] {});
-	}
-	const auto item = row->openItem();
-	const auto view = item->createView(_fullHeightDelegate.get());
-	const auto height = view->resizeGetHeight(FullHeightWidth());
-	const auto result = (view->isHidden() || height <= 0) ? 0 : height;
-	row->setFullHeight(result);
-	return result;
-}
-
 Api::ReadMetricTag NewsList::readMetricTag(
 		not_null<HistoryItem*> item) const {
 	auto result = Api::ReadMetricTag{
-		.surface = (_query.isEmpty()
+		.recommendation = Api::Recommendation{
+			.role = Api::RecommendationRole::Card,
+		},
+		.surface = ((_type == Api::NewsFeedType::Added)
+			? Api::EventSurface::Added
+			: _query.isEmpty()
 			? Api::EventSurface::Feed
 			: Api::EventSurface::Search),
 	};
@@ -816,7 +783,18 @@ Api::ReadMetricTag NewsList::readMetricTag(
 			result.recommendation = memberRecommendation(
 				item,
 				*recommendation);
+			result.recommendation->role = Api::RecommendationRole::Card;
 		}
+	}
+	return result;
+}
+
+Api::ReadMetricTag NewsList::actionTag(not_null<HistoryItem*> item) const {
+	auto result = readMetricTag(item);
+	if (result.recommendation->id) {
+		result.recommendation->role = Api::RecommendationRole::Preview;
+	} else {
+		result.recommendation = std::nullopt;
 	}
 	return result;
 }
@@ -852,11 +830,7 @@ void NewsList::updateReadMetrics() {
 			} else if (row->covered() || row->height() <= 0) {
 				continue;
 			}
-			_readMetrics->push(
-				row->openItem(),
-				row->top(),
-				row->height(),
-				fullHeight(row));
+			_readMetrics->push(row->openItem(), row->top(), row->height());
 		}
 	}
 	_readMetrics->endBatch();
@@ -889,7 +863,7 @@ void NewsList::hideNotInteresting(not_null<Ui::NewsRow*> row) {
 		return;
 	}
 	const auto peer = row->history()->peer;
-	const auto tag = readMetricTag(row->openItem());
+	const auto tag = actionTag(row->openItem());
 	auto &events = _controller->session().api().feedEvents();
 	const auto dislike = events.hold(RatingEvent(row, Api::FeedAction::HidePost));
 	mutate([&] {
@@ -1713,14 +1687,12 @@ void NewsList::open(not_null<Ui::NewsRow*> row) {
 	const auto item = row->openItem();
 	const auto peerId = item->history()->peer->id;
 	const auto msgId = item->id;
-	if (_type == Api::NewsFeedType::ForYou) {
-		_controller->session().api().feedEvents().add({
-			.peer = item->history()->peer,
-			.msgId = msgId,
-			.action = Api::FeedAction::OpenPost,
-			.tag = readMetricTag(item),
-		});
-	}
+	_controller->session().api().feedEvents().add({
+		.peer = item->history()->peer,
+		.msgId = msgId,
+		.action = Api::FeedAction::OpenPost,
+		.tag = actionTag(item),
+	});
 	auto &visit = _controller->session().api().newsVisit();
 	if (const auto recommendation = rowRecommendation(row)) {
 		auto opened = base::flat_map<FullMsgId, int>();

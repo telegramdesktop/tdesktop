@@ -37,6 +37,7 @@ QString EventSurfaceString(EventSurface surface) {
 	case EventSurface::Search: return u"search"_q;
 	case EventSurface::Chat: return u"chat"_q;
 	case EventSurface::Saved: return u"saved"_q;
+	case EventSurface::Added: return u"added"_q;
 	}
 	Unexpected("Surface in EventSurfaceString.");
 }
@@ -46,6 +47,7 @@ QString RecommendationRoleString(RecommendationRole role) {
 	case RecommendationRole::Preview: return u"preview"_q;
 	case RecommendationRole::Opened: return u"opened"_q;
 	case RecommendationRole::Neighbour: return u"neighbour"_q;
+	case RecommendationRole::Card: return u"card"_q;
 	}
 	Unexpected("Role in RecommendationRoleString.");
 }
@@ -93,11 +95,11 @@ void ReadMetrics::send() {
 			using Flag = MTPDinputMessageReadMetric::Flag;
 			const auto &recommendation = m.tag.recommendation;
 			const auto flags = Flag::f_surface
-				| (recommendation
+				| ((recommendation && recommendation->id)
 					? (Flag::f_recommendation_id
-						| Flag::f_recommendation_rank
-						| Flag::f_recommendation_role)
+						| Flag::f_recommendation_rank)
 					: Flag())
+				| (recommendation ? Flag::f_recommendation_role : Flag())
 				| (m.eventTime ? Flag::f_event_time : Flag());
 			metrics.push_back(MTP_inputMessageReadMetric(
 				MTP_int(m.msgId.bare),

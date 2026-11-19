@@ -30,11 +30,6 @@ public:
 
 	void startBatch(int visibleTop, int visibleBottom);
 	void push(not_null<HistoryItem*> item, int itemTop, int itemHeight);
-	void push(
-		not_null<HistoryItem*> item,
-		int itemTop,
-		int itemHeight,
-		int baseHeight);
 	void endBatch();
 	void registerActivity();
 	void setScreenActive(bool active);

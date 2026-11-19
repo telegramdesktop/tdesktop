@@ -68,11 +68,10 @@ constexpr auto kMaxDuration = crl::time(std::numeric_limits<int>::max());
 	const auto &recommendation = event.tag.recommendation;
 	const auto flags = Flag::f_event_time
 		| Flag::f_random_id
-		| (recommendation
-			? (Flag::f_recommendation_id
-				| Flag::f_recommendation_rank
-				| Flag::f_recommendation_role)
+		| ((recommendation && recommendation->id)
+			? (Flag::f_recommendation_id | Flag::f_recommendation_rank)
 			: Flag())
+		| (recommendation ? Flag::f_recommendation_role : Flag())
 		| ((event.kind != FeedEventKind::None) ? Flag::f_kind : Flag())
 		| (duration ? Flag::f_duration_ms : Flag());
 	return MTP_inputFeedEvent(
