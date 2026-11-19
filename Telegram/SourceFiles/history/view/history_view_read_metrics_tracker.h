@@ -21,6 +21,10 @@ namespace HistoryView {
 
 [[nodiscard]] Api::EventSurface ChatReadSurface(not_null<PeerData*> peer);
 
+// The channel post a read or an action is about: a channel's own post, or
+// elsewhere the source of a forwarded channel post. Nothing for the rest.
+[[nodiscard]] std::optional<FullMsgId> ReadSource(not_null<HistoryItem*> item);
+
 class ReadMetricsTracker final {
 public:
 	using TagResolver = Fn<Api::ReadMetricTag(not_null<HistoryItem*>)>;
@@ -41,6 +45,7 @@ private:
 		int top = 0;
 		int bottom = 0;
 		int baseHeight = 0;
+		FullMsgId source;
 		Api::ReadMetricTag tag;
 	};
 	struct TrackedItem {
@@ -52,6 +57,7 @@ private:
 		std::vector<std::pair<int, int>> seenRanges; // Sorted, disjoint.
 		int maxBaseHeight = 0;
 		int maxViewportHeight = 0;
+		FullMsgId source;
 		Api::ReadMetricTag tag;
 	};
 
@@ -66,9 +72,8 @@ private:
 		crl::time from,
 		crl::time till,
 		crl::time activeUntil) const;
-	void finalize(FullMsgId id, const TrackedItem &tracked);
+	void finalize(const TrackedItem &tracked);
 	void finalizeAll();
-	[[nodiscard]] static bool ShouldTrack(not_null<HistoryItem*> item);
 
 	const not_null<Main::Session*> _session;
 	const TagResolver _tag;

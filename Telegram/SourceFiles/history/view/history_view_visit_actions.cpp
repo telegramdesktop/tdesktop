@@ -14,11 +14,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/click_handler_types.h"
 #include "data/data_document.h"
+#include "data/data_groups.h"
 #include "data/data_peer.h"
 #include "data/data_photo.h"
 #include "data/data_session.h"
 #include "history/view/history_view_element.h"
 #include "history/view/history_view_list_widget.h"
+#include "history/view/history_view_read_metrics_tracker.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "main/main_session.h"
@@ -44,14 +46,16 @@ using TrackState = ::Media::Player::TrackState;
 		const Api::ReadMetricTag &tag,
 		Api::FeedAction action,
 		Api::FeedEventKind kind) {
-	if (!IsServerMsgId(item->id)
-		|| !tag.recommendation
-		|| tag.surface != Api::EventSurface::Channel) {
+	if (const auto group = item->history()->owner().groups().find(item)) {
+		item = group->items.front();
+	}
+	const auto source = ReadSource(item);
+	if (!source) {
 		return std::nullopt;
 	}
 	return Api::FeedEvent{
-		.peer = item->history()->peer,
-		.msgId = item->id,
+		.peer = item->history()->owner().peer(source->peer),
+		.msgId = source->msg,
 		.action = action,
 		.kind = kind,
 		.tag = tag,
@@ -280,6 +284,12 @@ Fn<void()> VisitLinkOpenedCallback(
 	const auto window = context.value<ClickHandlerContext>().sessionWindow;
 	const auto sender = base::make_weak(
 		&event->peer->session().api().feedEvents());
+	auto place = window.get()
+		? window.get()->activeChatCurrent().peer()
+		: nullptr;
+	if (!place) {
+		place = event->peer;
+	}
 	return [=] {
 		const auto strong = sender.get();
 		const auto controller = window.get();
@@ -288,7 +298,7 @@ Fn<void()> VisitLinkOpenedCallback(
 		}
 		strong->addTimed(*event, (kind == Api::FeedEventKind::External)
 			? AppReturnDuration()
-			: InAppReturnDuration(controller, event->peer));
+			: InAppReturnDuration(controller, place));
 	};
 }
 

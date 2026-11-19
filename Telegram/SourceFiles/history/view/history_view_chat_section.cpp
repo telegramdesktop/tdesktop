@@ -6208,7 +6208,7 @@ Api::ReadMetricTag ChatWidget::listReadMetricTag(
 	if (mode() == Mode::Replies) {
 		return { .surface = computeAreComments()
 			? Api::EventSurface::Discussion
-			: Api::EventSurface::Chat };
+			: ChatReadSurface(_peer) };
 	}
 	auto result = Api::ReadMetricTag{ .surface = ChatReadSurface(_peer) };
 	if (result.surface == Api::EventSurface::Channel) {

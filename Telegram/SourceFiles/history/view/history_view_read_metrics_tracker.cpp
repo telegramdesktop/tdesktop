@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
+#include "history/history.h"
 #include "history/history_item.h"
 #include "main/main_session.h"
 
@@ -31,8 +32,26 @@ Api::EventSurface ChatReadSurface(not_null<PeerData*> peer) {
 		return Api::EventSurface::Channel;
 	} else if (peer->isSelf()) {
 		return Api::EventSurface::Saved;
+	} else if (peer->isBot()) {
+		return Api::EventSurface::Bot;
+	} else if (peer->isChat() || peer->isMegagroup()) {
+		return Api::EventSurface::Group;
 	}
 	return Api::EventSurface::Chat;
+}
+
+std::optional<FullMsgId> ReadSource(not_null<HistoryItem*> item) {
+	if (!item->isRegular()) {
+		return std::nullopt;
+	} else if (item->history()->peer->isBroadcast()) {
+		return item->fullId();
+	}
+	const auto from = item->originalSender();
+	const auto id = item->originalId();
+	if (!from || !from->isBroadcast() || !IsServerMsgId(id)) {
+		return std::nullopt;
+	}
+	return FullMsgId(from->id, id);
 }
 
 ReadMetricsTracker::ReadMetricsTracker(
@@ -73,7 +92,10 @@ void ReadMetricsTracker::push(
 		not_null<HistoryItem*> item,
 		int itemTop,
 		int itemHeight) {
-	if (!ShouldTrack(item)) {
+	const auto source = item->history()->peer->isSelf()
+		? std::nullopt
+		: ReadSource(item);
+	if (!source) {
 		return;
 	}
 	const auto top = std::max(itemTop, _batchVisibleTop) - itemTop;
@@ -90,6 +112,7 @@ void ReadMetricsTracker::push(
 		.top = top,
 		.bottom = bottom,
 		.baseHeight = itemHeight,
+		.source = *source,
 		.tag = _tag(item),
 	};
 }
@@ -125,6 +148,7 @@ void ReadMetricsTracker::apply(crl::time now) {
 			i = _tracked.emplace(id, TrackedItem{
 				.viewId = Api::NewRandomId(),
 				.lastUpdate = now,
+				.source = seen.source,
 				.tag = seen.tag,
 			}).first;
 		} else if (i->second.exitStart) {
@@ -194,7 +218,7 @@ void ReadMetricsTracker::refreshTags() {
 			++it;
 			continue;
 		}
-		finalize(it->first, it->second);
+		finalize(it->second);
 		it = _tracked.erase(it);
 	}
 	if (!_paused) {
@@ -212,7 +236,7 @@ void ReadMetricsTracker::sync(crl::time now) {
 		auto &tracked = it->second;
 		if (tracked.exitStart) {
 			if (now - tracked.exitStart >= kGracePeriod) {
-				finalize(it->first, tracked);
+				finalize(tracked);
 				it = _tracked.erase(it);
 				continue;
 			}
@@ -229,7 +253,7 @@ void ReadMetricsTracker::sync(crl::time now) {
 				if (tracked.totalInView < kMaxTrackingDuration) {
 					break;
 				}
-				finalize(it->first, tracked);
+				finalize(tracked);
 				if (activeUntil <= till) {
 					parked = true;
 					break;
@@ -239,6 +263,7 @@ void ReadMetricsTracker::sync(crl::time now) {
 				const auto &seen = i->second;
 				tracked = TrackedItem{
 					.viewId = Api::NewRandomId(),
+					.source = seen.source,
 					.tag = seen.tag,
 				};
 				see(tracked, seen);
@@ -312,9 +337,7 @@ void ReadMetricsTracker::addElapsed(
 	}
 }
 
-void ReadMetricsTracker::finalize(
-		FullMsgId id,
-		const TrackedItem &tracked) {
+void ReadMetricsTracker::finalize(const TrackedItem &tracked) {
 	if (tracked.viewId == 0 || tracked.totalInView < kMinReportThreshold) {
 		return;
 	}
@@ -335,8 +358,9 @@ void ReadMetricsTracker::finalize(
 			0,
 			1000)
 		: 0;
-	_session->api().readMetrics().add(_session->data().peer(id.peer), {
-		.msgId = id.msg,
+	const auto &source = tracked.source;
+	_session->api().readMetrics().add(_session->data().peer(source.peer), {
+		.msgId = source.msg,
 		.viewId = tracked.viewId,
 		.timeInViewMs = int(tracked.totalInView),
 		.activeTimeInViewMs = int(tracked.activeInView),
@@ -349,16 +373,12 @@ void ReadMetricsTracker::finalize(
 
 void ReadMetricsTracker::finalizeAll() {
 	sync(crl::now());
-	for (const auto &[id, tracked] : _tracked) {
-		finalize(id, tracked);
+	for (const auto &[_, tracked] : _tracked) {
+		finalize(tracked);
 	}
 	_tracked.clear();
 	_timer.cancel();
 	_session->api().readMetrics().send();
-}
-
-bool ReadMetricsTracker::ShouldTrack(not_null<HistoryItem*> item) {
-	return item->isRegular() && item->hasViews();
 }
 
 } // namespace HistoryView

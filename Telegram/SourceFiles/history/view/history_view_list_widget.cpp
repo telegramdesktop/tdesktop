@@ -173,8 +173,9 @@ struct ListWidget::FirstContentHold final : base::has_weak_ptr {
 	bool releasePending = false;
 };
 
-Api::ReadMetricTag ListDelegate::listReadMetricTag(not_null<HistoryItem*>) {
-	return {};
+Api::ReadMetricTag ListDelegate::listReadMetricTag(
+		not_null<HistoryItem*> item) {
+	return { .surface = ChatReadSurface(item->history()->peer) };
 }
 
 WindowListDelegate::WindowListDelegate(

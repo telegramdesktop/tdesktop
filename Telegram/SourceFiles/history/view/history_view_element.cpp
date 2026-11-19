@@ -43,6 +43,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/reactions/history_view_reactions_button.h"
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_message.h"
+#include "history/view/history_view_read_metrics_tracker.h"
 #include "history/view/history_view_reply.h"
 #include "history/view/history_view_reply_button.h"
 #include "history/view/history_view_rich_quote.h"
@@ -521,7 +522,7 @@ int KeyboardStyle::minButtonWidth(
 
 Api::ReadMetricTag ElementDelegate::elementReadMetricTag(
 		not_null<HistoryItem*> item) {
-	return {};
+	return { .surface = ChatReadSurface(item->history()->peer) };
 }
 
 std::unique_ptr<Ui::PathShiftGradient> MakePathShiftGradient(

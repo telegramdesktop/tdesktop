@@ -40,6 +40,8 @@ QString EventSurfaceString(EventSurface surface) {
 	case EventSurface::Added: return u"added"_q;
 	case EventSurface::ChatList: return u"chat_list"_q;
 	case EventSurface::ChannelRec: return u"channel_rec"_q;
+	case EventSurface::Bot: return u"bot"_q;
+	case EventSurface::Group: return u"group"_q;
 	}
 	Unexpected("Surface in EventSurfaceString.");
 }
