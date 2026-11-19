@@ -437,9 +437,10 @@ void OpenVisitDocument(
 		}
 	});
 	const auto strong = sender.get();
-	if (!strong) {
+	if (!strong || wasLive) {
+		// A click on the playing track (pause, viewer) is not a new open.
 		return;
-	} else if (!wasLive && LiveTrack(audio)) {
+	} else if (LiveTrack(audio)) {
 		strong->addTimed(*event, PlayedDuration(audio));
 	} else if (!wasShown
 		&& Displayed(Core::App().mediaViewShown(), expected)) {
