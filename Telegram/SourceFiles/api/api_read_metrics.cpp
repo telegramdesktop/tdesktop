@@ -8,7 +8,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_read_metrics.h"
 
 #include "apiwrap.h"
+#include "base/call_delayed.h"
 #include "base/random.h"
+#include "base/unixtime.h"
+#include "core/application.h"
 #include "data/data_peer.h"
 
 namespace Api {
@@ -61,7 +64,18 @@ void ReadMetrics::add(
 	}
 }
 
+rpl::producer<> ReadMetrics::flushRequests() const {
+	return _flushRequests.events();
+}
+
+bool ReadMetrics::isQuitPrevent() {
+	_flushRequests.fire({});
+	send();
+	return !_requests.empty();
+}
+
 void ReadMetrics::send() {
+	const auto oldest = base::unixtime::now() - kMaxEventAge;
 	for (auto i = _pending.begin(); i != _pending.end();) {
 		if (_requests.contains(i->first)) {
 			++i;
@@ -70,7 +84,12 @@ void ReadMetrics::send() {
 
 		auto metrics = QVector<MTPInputMessageReadMetric>();
 		metrics.reserve(i->second.size());
+		auto first = std::numeric_limits<TimeId>::max();
 		for (const auto &m : i->second) {
+			if (m.eventTime < oldest) {
+				continue;
+			}
+			first = std::min(first, m.eventTime);
 			using Flag = MTPDinputMessageReadMetric::Flag;
 			const auto &recommendation = m.tag.recommendation;
 			const auto flags = Flag::f_surface
@@ -100,10 +119,19 @@ void ReadMetrics::send() {
 				MTP_string(EventSurfaceString(m.tag.surface)), // surface
 				MTP_int(m.eventTime))); // event_time
 		}
+		if (metrics.isEmpty()) {
+			i = _pending.erase(i);
+			continue;
+		}
 		const auto peer = i->first;
 		const auto finish = [=] {
 			_requests.erase(peer);
-			if (!_pending.empty() && !_timer.isActive()) {
+			if (Core::Quitting()) {
+				send();
+				if (_requests.empty()) {
+					Core::App().quitPreventFinished();
+				}
+			} else if (!_pending.empty() && !_timer.isActive()) {
 				_timer.callOnce(kSendTimeout);
 			}
 		};
@@ -114,10 +142,21 @@ void ReadMetrics::send() {
 			finish();
 		}).fail([=](const MTP::Error &) {
 			finish();
-		}).send();
+		}).handleAllErrors().send();
 
 		_requests.emplace(peer, requestId);
 		i = _pending.erase(i);
+
+		// A call MTP still holds (offline) is dropped once its oldest read
+		// ages: reads are sent at most once.
+		const auto delay = (first - oldest) * crl::time(1000);
+		base::call_delayed(delay, this, [=] {
+			const auto j = _requests.find(peer);
+			if (j != end(_requests) && j->second == requestId) {
+				_api.request(requestId).cancel();
+				finish();
+			}
+		});
 	}
 }
 

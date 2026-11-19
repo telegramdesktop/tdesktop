@@ -8,12 +8,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/timer.h"
+#include "base/weak_ptr.h"
 #include "mtproto/sender.h"
 
 class ApiWrap;
 class PeerData;
 
 namespace Api {
+
+// The server drops an event older than this.
+inline constexpr auto kMaxEventAge = TimeId(3600);
 
 // A view_id or a random_id: never 0.
 [[nodiscard]] uint64 NewRandomId();
@@ -66,16 +70,20 @@ struct FinalizedReadMetric {
 	TimeId eventTime = 0;
 };
 
-class ReadMetrics final {
+class ReadMetrics final : public base::has_weak_ptr {
 public:
 	explicit ReadMetrics(not_null<ApiWrap*> api);
 
 	void add(not_null<PeerData*> peer, FinalizedReadMetric metric);
 
-private:
+	// The trackers end their open reads on it, before the quit.
+	[[nodiscard]] rpl::producer<> flushRequests() const;
+	[[nodiscard]] bool isQuitPrevent();
 	void send();
 
+private:
 	MTP::Sender _api;
+	rpl::event_stream<> _flushRequests;
 	base::flat_map<
 		not_null<PeerData*>,
 		std::vector<FinalizedReadMetric>> _pending;

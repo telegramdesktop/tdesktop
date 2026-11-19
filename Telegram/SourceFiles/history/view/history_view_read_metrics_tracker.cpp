@@ -50,6 +50,10 @@ ReadMetricsTracker::ReadMetricsTracker(
 		_appActive = appActive;
 		refreshPaused(crl::now());
 	}, _lifetime);
+	_session->api().readMetrics().flushRequests(
+	) | rpl::on_next([=] {
+		finalizeAll();
+	}, _lifetime);
 }
 
 ReadMetricsTracker::~ReadMetricsTracker() {
@@ -358,6 +362,7 @@ void ReadMetricsTracker::finalizeAll() {
 	}
 	_tracked.clear();
 	_timer.cancel();
+	_session->api().readMetrics().send();
 }
 
 bool ReadMetricsTracker::ShouldTrack(not_null<HistoryItem*> item) {
