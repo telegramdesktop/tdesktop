@@ -125,6 +125,16 @@ HistoryView::Context FullHeightDelegate::elementContext() {
 	return (value + divider - 1) / divider;
 }
 
+[[nodiscard]] Api::FeedEvent RatingEvent(
+		not_null<Ui::NewsRow*> row,
+		Api::FeedAction action) {
+	return {
+		.peer = row->history()->peer,
+		.msgId = row->openItem()->id,
+		.action = action,
+	};
+}
+
 } // namespace
 
 NewsList::NewsList(
@@ -156,6 +166,7 @@ NewsList::NewsList(
 
 NewsList::~NewsList() {
 	dropPendingRead();
+	releaseDislikes();
 }
 
 void NewsList::start() {
@@ -708,7 +719,9 @@ void NewsList::removeRow(not_null<Ui::NewsRow*> row) {
 	if (_interestsAfter == row) {
 		_interestsAfter = (i == begin(_rows)) ? nullptr : std::prev(i)->get();
 	}
-	_hidden.remove(row);
+	if (const auto hidden = _hidden.take(row)) {
+		_controller->session().api().feedEvents().release(hidden->dislike);
+	}
 	_rows.erase(i);
 }
 
@@ -722,11 +735,11 @@ void NewsList::clearData() {
 	_readMetricsQueued = false;
 	_timeTimer.cancel();
 	_pendingLive.clear();
+	releaseDislikes();
 	_hidden.clear();
 	_dirtyRows.clear();
 	_heavyRows.clear();
 	_seenItems.clear();
-	_ratingRequests.clear();
 	_rowRecommendations.clear();
 	_itemRecommendations.clear();
 	_byGroup.clear();
@@ -829,6 +842,7 @@ void NewsList::updateReadMetrics() {
 	_readMetrics->setScreenActive(_controller->widget()->countingReads());
 	const auto top = readingTop();
 	const auto bottom = top + readingHeight();
+	releaseDislikes(top, bottom);
 	_readMetrics->startBatch(top, bottom);
 	if (top < _visibleBottom) {
 		for (auto i = findRow(top); i != end(_rows); ++i) {
@@ -862,7 +876,8 @@ void NewsList::rateInteresting(not_null<Ui::NewsRow*> row) {
 	if (!ratesRows() || row->covered()) {
 		return;
 	}
-	sendRating(row->history()->peer, row->openItem()->id, true);
+	_controller->session().api().feedEvents().add(
+		RatingEvent(row, Api::FeedAction::LikePost));
 	_controller->showToast(Ui::Toast::Config{
 		.text = tr::lng_news_rated_interesting(tr::now, tr::marked),
 		.icon = &st::toastCheckIcon,
@@ -874,9 +889,9 @@ void NewsList::hideNotInteresting(not_null<Ui::NewsRow*> row) {
 		return;
 	}
 	const auto peer = row->history()->peer;
-	const auto msgId = row->openItem()->id;
 	const auto tag = readMetricTag(row->openItem());
-	sendRating(peer, msgId, false);
+	auto &events = _controller->session().api().feedEvents();
+	const auto dislike = events.hold(RatingEvent(row, Api::FeedAction::HidePost));
 	mutate([&] {
 		auto card = base::make_unique_q<NewsHiddenCard>(this, peer);
 		const auto raw = card.get();
@@ -886,6 +901,7 @@ void NewsList::hideNotInteresting(not_null<Ui::NewsRow*> row) {
 		}, card->lifetime());
 		card->confirmations(
 		) | rpl::on_next([=](bool hideChannel) {
+			_controller->session().api().feedEvents().release(dislike);
 			if (hideChannel) {
 				_controller->session().api().feedEvents().add({
 					.peer = peer,
@@ -905,8 +921,7 @@ void NewsList::hideNotInteresting(not_null<Ui::NewsRow*> row) {
 		}, card->lifetime());
 		_hidden.emplace(row, Hidden{
 			.card = std::move(card),
-			.peer = peer,
-			.msgId = msgId,
+			.dislike = dislike,
 		});
 		row->stopLastRipple();
 		row->unloadHeavyPart();
@@ -928,7 +943,7 @@ void NewsList::undoNotInteresting(not_null<Ui::NewsRow*> row) {
 	if (!hidden) {
 		return;
 	}
-	sendRating(hidden->peer, hidden->msgId, true);
+	_controller->session().api().feedEvents().drop(hidden->dislike);
 	mutate([&] {
 		hidden->card = nullptr;
 		row->uncover();
@@ -967,26 +982,16 @@ void NewsList::finishCollapse(not_null<Ui::NewsRow*> row) {
 	});
 }
 
-void NewsList::sendRating(
-		not_null<PeerData*> peer,
-		MsgId msgId,
-		bool interesting) {
-	const auto session = &_controller->session();
-	const auto fail = [=](const MTP::Error &error) {
-		Api::CloseNewsOnError(session, error);
-	};
-	auto &api = session->api();
-	// A parked Undo must not let a newer rating of the post overtake it.
-	auto &last = _ratingRequests[FullMsgId(peer->id, msgId)];
-	last = interesting
-		? api.request(MTPfeed_LikePost(
-			peer->input(),
-			MTP_int(msgId)
-		)).fail(fail).handleAllErrors().afterRequest(last).send()
-		: api.request(MTPfeed_DislikePost(
-			peer->input(),
-			MTP_int(msgId)
-		)).fail(fail).handleAllErrors().afterRequest(last).send();
+// Sends the held Not interested of every card outside the visible range,
+// all of them by default (§5: its toast closed).
+void NewsList::releaseDislikes(int visibleTop, int visibleBottom) {
+	auto &events = _controller->session().api().feedEvents();
+	for (const auto &[row, hidden] : _hidden) {
+		if (row->top() >= visibleBottom
+			|| row->top() + row->height() <= visibleTop) {
+			events.release(hidden.dislike);
+		}
+	}
 }
 
 void NewsList::setupSwipe(not_null<Ui::ElasticScroll*> scroll) {
@@ -1467,6 +1472,7 @@ void NewsList::showEvent(QShowEvent *e) {
 
 void NewsList::hideEvent(QHideEvent *e) {
 	_shown = false;
+	releaseDislikes();
 	if (_readMetrics) {
 		_readMetrics->setScreenActive(false);
 	}

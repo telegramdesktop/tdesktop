@@ -101,8 +101,7 @@ private:
 	};
 	struct Hidden {
 		base::unique_qptr<NewsHiddenCard> card;
-		not_null<PeerData*> peer;
-		MsgId msgId = 0;
+		uint64 dislike = 0;
 		Ui::Animations::Simple collapse;
 	};
 	struct Swipe {
@@ -164,10 +163,7 @@ private:
 	void undoNotInteresting(not_null<Ui::NewsRow*> row);
 	void startCollapse(not_null<Ui::NewsRow*> row);
 	void finishCollapse(not_null<Ui::NewsRow*> row);
-	void sendRating(
-		not_null<PeerData*> peer,
-		MsgId msgId,
-		bool interesting);
+	void releaseDislikes(int visibleTop = 0, int visibleBottom = -1);
 
 	void setupSwipe(not_null<Ui::ElasticScroll*> scroll);
 	[[nodiscard]] Ui::Controls::SwipeHandlerFinishData startSwipe(
@@ -227,7 +223,6 @@ private:
 	base::flat_set<not_null<Ui::NewsRow*>> _heavyRows;
 	base::flat_set<not_null<Ui::NewsRow*>> _dirtyRows;
 	base::flat_set<FullMsgId> _seenItems;
-	base::flat_map<FullMsgId, mtpRequestId> _ratingRequests;
 	std::vector<not_null<HistoryItem*>> _pendingLive;
 	std::unique_ptr<HistoryView::ElementDelegate> _fullHeightDelegate;
 	std::unique_ptr<HistoryView::ReadMetricsTracker> _readMetrics;

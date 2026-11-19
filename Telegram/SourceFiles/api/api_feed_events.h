@@ -29,6 +29,8 @@ enum class FeedAction : uchar {
 	OpenIv,
 	Forward,
 	OpenMedia,
+	LikePost, // Sent alone as feed.likePost.
+	HidePost, // Sent alone as feed.dislikePost.
 };
 
 enum class FeedEventKind : uchar {
@@ -64,13 +66,21 @@ public:
 		const FeedEvent &event,
 		rpl::producer<std::optional<crl::time>> duration);
 
+	// Kept on disk and sent at the next start, unless released or dropped.
+	[[nodiscard]] uint64 hold(const FeedEvent &event);
+	void release(uint64 id);
+	void drop(uint64 id);
+
 	[[nodiscard]] bool isQuitPrevent();
 
 private:
+	uint64 hold(const FeedEvent &event, TimeId eventTime);
+	void push(MTPInputFeedEvent &&event);
 	void send();
 	void refused(const MTP::Error &error);
 	void finish(int sent);
 	void save();
+	void saveHeld();
 
 	const not_null<Main::Session*> _session;
 	MTP::Sender _api;
@@ -82,7 +92,7 @@ private:
 	int _refusals = 0;
 	mtpRequestId _requestId = 0;
 	base::Timer _timer;
-	uint64 _timedCounter = 0;
+	base::flat_map<uint64, MTPInputFeedEvent> _held;
 	base::flat_map<uint64, rpl::lifetime> _timed;
 
 };
