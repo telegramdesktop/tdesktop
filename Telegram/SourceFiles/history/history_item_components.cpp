@@ -33,6 +33,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_message.h" // FromNameFg.
 #include "history/view/history_view_service_message.h"
 #include "history/view/history_view_transcribe_button.h"
+#include "history/view/history_view_visit_actions.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_helpers.h"
@@ -414,7 +415,8 @@ void HistoryMessageForwarded::create(
 	text.setLink(
 		1,
 		IsForwardedFromChannel(originalSender)
-			? JumpToMessageClickHandler(originalSender, originalId)
+			? HistoryView::VisitForwardHeaderLink(
+				JumpToMessageClickHandler(originalSender, originalId))
 			: originalSender
 			? originalSender->openLink()
 			: HiddenSenderInfo::ForwardClickHandler());

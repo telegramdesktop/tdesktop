@@ -25,6 +25,7 @@ class ListWidget;
 [[nodiscard]] Fn<void()> VisitLinkOpenedCallback(
 	const QVariant &context,
 	Api::FeedEventKind kind);
+[[nodiscard]] ClickHandlerPtr VisitForwardHeaderLink(ClickHandlerPtr open);
 [[nodiscard]] Iv::Instance::ShownCallback VisitIvShownCallback(
 	const QVariant &context);
 void ReportVisitPostLinkCopy(

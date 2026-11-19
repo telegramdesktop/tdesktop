@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/timer.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
+#include "data/data_channel.h"
 #include "data/data_document.h"
 #include "data/data_groups.h"
 #include "data/data_peer.h"
@@ -62,10 +63,36 @@ using TrackState = ::Media::Player::TrackState;
 	};
 }
 
-[[nodiscard]] std::optional<Api::FeedEvent> ContextVisitEvent(
-		const QVariant &context,
-		Api::FeedAction action,
-		Api::FeedEventKind kind) {
+// A forward's header tapped where a mention would report: open_channel of
+// the source channel and post, the place's surface, no slate. Nothing from
+// Saved, for the place's own channel, or for a channel that will not open.
+[[nodiscard]] std::optional<Api::FeedEvent> ForwardHeaderEvent(
+		not_null<HistoryItem*> item,
+		const Api::ReadMetricTag &tag) {
+	if (const auto group = item->history()->owner().groups().find(item)) {
+		item = group->items.front();
+	}
+	const auto place = item->history()->peer;
+	const auto from = item->originalSender();
+	const auto channel = from ? from->asBroadcast() : nullptr;
+	if (!ReadSource(item)
+		|| !channel
+		|| from == place
+		|| place->isSelf()
+		|| channel->isForbidden()
+		|| (!channel->isPublic() && !channel->amParticipant())) {
+		return std::nullopt;
+	}
+	return Api::FeedEvent{
+		.peer = from,
+		.msgId = item->originalId(),
+		.action = Api::FeedAction::OpenChannel,
+		.tag = { .surface = tag.surface },
+	};
+}
+
+[[nodiscard]] auto ContextItem(const QVariant &context)
+-> std::optional<std::pair<not_null<HistoryItem*>, Api::ReadMetricTag>> {
 	const auto my = context.value<ClickHandlerContext>();
 	const auto window = my.sessionWindow.get();
 	const auto delegate = my.elementDelegate
@@ -79,11 +106,17 @@ using TrackState = ::Media::Player::TrackState;
 	if (!item) {
 		return std::nullopt;
 	}
-	return VisitEvent(
-		item,
-		delegate->elementReadMetricTag(item),
-		action,
-		kind);
+	return std::make_pair(item, delegate->elementReadMetricTag(item));
+}
+
+[[nodiscard]] std::optional<Api::FeedEvent> ContextVisitEvent(
+		const QVariant &context,
+		Api::FeedAction action,
+		Api::FeedEventKind kind) {
+	const auto clicked = ContextItem(context);
+	return clicked
+		? VisitEvent(clicked->first, clicked->second, action, kind)
+		: std::nullopt;
 }
 
 [[nodiscard]] rpl::producer<Duration> AppReturnDuration() {
@@ -300,6 +333,19 @@ Fn<void()> VisitLinkOpenedCallback(
 			? AppReturnDuration()
 			: InAppReturnDuration(controller, place));
 	};
+}
+
+ClickHandlerPtr VisitForwardHeaderLink(ClickHandlerPtr open) {
+	return std::make_shared<LambdaClickHandler>([=](ClickContext context) {
+		const auto clicked = ContextItem(context.other);
+		const auto event = clicked
+			? ForwardHeaderEvent(clicked->first, clicked->second)
+			: std::nullopt;
+		open->onClick(context);
+		if (event) {
+			event->peer->session().api().feedEvents().add(*event);
+		}
+	});
 }
 
 Iv::Instance::ShownCallback VisitIvShownCallback(const QVariant &context) {
