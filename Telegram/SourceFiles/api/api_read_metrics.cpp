@@ -95,6 +95,7 @@ void ReadMetrics::send() {
 		auto &list = i->second;
 		auto metrics = QVector<MTPInputMessageReadMetric>();
 		metrics.reserve(std::min(int(list.size()), kMaxPerRequest));
+		auto batch = std::vector<FinalizedReadMetric>();
 		auto first = std::numeric_limits<TimeId>::max();
 		auto taken = list.begin();
 		for (; taken != list.end() && metrics.size() < kMaxPerRequest; ++taken) {
@@ -103,6 +104,7 @@ void ReadMetrics::send() {
 				continue;
 			}
 			first = std::min(first, m.eventTime);
+			batch.push_back(m);
 			using Flag = MTPDinputMessageReadMetric::Flag;
 			const auto &recommendation = m.tag.recommendation;
 			const auto flags = Flag::f_surface
@@ -154,8 +156,20 @@ void ReadMetrics::send() {
 			MTP_vector<MTPInputMessageReadMetric>(std::move(metrics))
 		)).done([=](const MTPBool &) {
 			finish();
-		}).fail([=](const MTP::Error &) {
-			finish();
+		}).fail([=](const MTP::Error &error) {
+			// The server wrote nothing on FLOOD_WAIT: the reads go again
+			// after the wait, ahead of the ones queued since. Any other
+			// error drops them, and so does any error at quit.
+			const auto flood = u"FLOOD_WAIT_"_q;
+			if (!error.type().startsWith(flood) || Core::Quitting()) {
+				finish();
+				return;
+			}
+			_requests.erase(peer);
+			auto &list = _pending[peer];
+			list.insert(list.begin(), batch.begin(), batch.end());
+			const auto seconds = error.type().mid(flood.size()).toInt();
+			_timer.callOnce(seconds * crl::time(1000));
 		}).handleAllErrors().send();
 
 		_requests.emplace(peer, requestId);
