@@ -40,7 +40,10 @@ class TonSite;
 class Instance final : public base::has_weak_ptr {
 public:
 	using RichMessageResolved = Fn<void(std::shared_ptr<const RichPage>)>;
-	using ShownCallback = Fn<void(rpl::lifetime &window)>;
+	struct ShownCallback {
+		FullMsgId source; // The post whose click opens the page.
+		Fn<void(rpl::lifetime &window)> callback;
+	};
 
 	explicit Instance(not_null<Delegate*> delegate);
 	~Instance();
@@ -49,7 +52,7 @@ public:
 		not_null<Window::SessionController*> controller,
 		not_null<Data*> data,
 		QString hash,
-		ShownCallback shown = nullptr);
+		ShownCallback shown = {});
 	void show(
 		std::shared_ptr<Main::SessionShow> show,
 		not_null<Data*> data,
@@ -63,12 +66,12 @@ public:
 		not_null<Window::SessionController*> controller,
 		QString uri,
 		QVariant context = {},
-		ShownCallback shown = nullptr);
+		ShownCallback shown = {});
 	void openWithIvPreferred(
 		not_null<Main::Session*> session,
 		QString uri,
 		QVariant context = {},
-		ShownCallback shown = nullptr);
+		ShownCallback shown = {});
 
 	void showTonSite(
 		const QString &uri,
@@ -140,7 +143,12 @@ private:
 		not_null<Data*> data,
 		QString hash,
 		bool requestFullOnOpen,
-		ShownCallback shown = nullptr);
+		ShownCallback shown = {});
+	void moveShown(
+		not_null<Main::Session*> session,
+		not_null<Data*> data,
+		QString hash,
+		ShownCallback shown);
 	void primeFullRequest(
 		not_null<Main::Session*> session,
 		not_null<Data*> data);
@@ -219,6 +227,7 @@ private:
 
 	std::unique_ptr<Shown> _shown;
 	Main::Session *_shownSession = nullptr;
+	FullMsgId _shownSource;
 	base::flat_set<not_null<Main::Session*>> _tracking;
 	base::flat_map<
 		not_null<Main::Session*>,

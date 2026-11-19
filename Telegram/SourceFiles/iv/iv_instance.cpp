@@ -735,12 +735,10 @@ void Instance::showOpenedPage(
 		}
 	});
 	if (_shown && _shownSession == session) {
-		_shown->moveTo(data, hash);
-		if (shown) {
-			shown(_shown->lifetime());
-		}
+		moveShown(session, data, hash, std::move(shown));
 		return;
 	}
+	_shownSource = shown.source;
 	_shown = std::make_unique<Shown>(
 		_delegate,
 		session,
@@ -918,8 +916,23 @@ void Instance::showOpenedPage(
 	}, _shown->lifetime());
 
 	trackSession(session);
-	if (shown) {
-		shown(_shown->lifetime());
+	if (shown.callback) {
+		shown.callback(_shown->lifetime());
+	}
+}
+
+void Instance::moveShown(
+		not_null<Main::Session*> session,
+		not_null<Data*> data,
+		QString hash,
+		ShownCallback shown) {
+	// A click from the same post on the page already shown is not a new open.
+	const auto source = std::exchange(_shownSource, shown.source);
+	const auto same = (source == shown.source)
+		&& _shown->showing(session, data);
+	_shown->moveTo(data, hash);
+	if (shown.callback && !same) {
+		shown.callback(_shown->lifetime());
 	}
 }
 

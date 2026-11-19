@@ -354,15 +354,16 @@ Iv::Instance::ShownCallback VisitIvShownCallback(const QVariant &context) {
 		Api::FeedAction::OpenIv,
 		Api::FeedEventKind::None);
 	if (!event) {
-		return nullptr;
+		return {};
 	}
 	const auto sender = base::make_weak(
 		&event->peer->session().api().feedEvents());
-	return [=](rpl::lifetime &window) {
+	auto callback = [=](rpl::lifetime &window) {
 		if (const auto strong = sender.get()) {
 			strong->addTimed(*event, WindowCloseDuration(window));
 		}
 	};
+	return { FullMsgId(event->peer->id, event->msgId), std::move(callback) };
 }
 
 void ReportVisitPostLinkCopy(
