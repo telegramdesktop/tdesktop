@@ -19,6 +19,10 @@ namespace {
 
 constexpr auto kSendTimeout = crl::time(5000);
 
+// The server refuses a call over its flood limit whole: at most 100 reads a
+// call, the rest wait for the next one.
+constexpr auto kMaxPerRequest = 100;
+
 } // namespace
 
 uint64 NewRandomId() {
@@ -88,10 +92,13 @@ void ReadMetrics::send() {
 			continue;
 		}
 
+		auto &list = i->second;
 		auto metrics = QVector<MTPInputMessageReadMetric>();
-		metrics.reserve(i->second.size());
+		metrics.reserve(std::min(int(list.size()), kMaxPerRequest));
 		auto first = std::numeric_limits<TimeId>::max();
-		for (const auto &m : i->second) {
+		auto taken = list.begin();
+		for (; taken != list.end() && metrics.size() < kMaxPerRequest; ++taken) {
+			const auto &m = *taken;
 			if (m.eventTime < oldest) {
 				continue;
 			}
@@ -125,11 +132,12 @@ void ReadMetrics::send() {
 				MTP_string(EventSurfaceString(m.tag.surface)), // surface
 				MTP_int(m.eventTime))); // event_time
 		}
+		list.erase(list.begin(), taken);
+		const auto peer = i->first;
+		i = list.empty() ? _pending.erase(i) : std::next(i);
 		if (metrics.isEmpty()) {
-			i = _pending.erase(i);
 			continue;
 		}
-		const auto peer = i->first;
 		const auto finish = [=] {
 			_requests.erase(peer);
 			if (Core::Quitting()) {
@@ -151,7 +159,6 @@ void ReadMetrics::send() {
 		}).handleAllErrors().send();
 
 		_requests.emplace(peer, requestId);
-		i = _pending.erase(i);
 
 		// A call MTP still holds (offline) is dropped once its oldest read
 		// ages: reads are sent at most once.
