@@ -138,11 +138,13 @@ constexpr auto kSendingLandingCheckDelay = crl::time(100);
 		|| (context != Context::History && context != Context::Replies)) {
 		return nullptr;
 	}
-	return std::make_unique<ReadMetricsTracker>(
+	auto result = std::make_unique<ReadMetricsTracker>(
 		&history->session(),
 		[=](not_null<HistoryItem*> item) {
 			return delegate->listReadMetricTag(item);
 		});
+	result->registerActivity(); // Opening counts.
+	return result;
 }
 
 [[nodiscard]] bool HidesDates(Context context) {
@@ -635,7 +637,10 @@ ListWidget::ListWidget(
 		scroll->setCustomWheelProcess(wheelProcess);
 		Tgw::ListScroll::WatchInput(
 			scroll,
-			crl::guard(this, [=] { Tgw::ListScroll::Input(this); }),
+			crl::guard(this, [=] {
+				Tgw::ListScroll::Input(this);
+				registerReadMetricsActivity();
+			}),
 			crossAxis,
 			true,
 			wheelProcess);
@@ -1783,7 +1788,6 @@ void ListWidget::visibleTopBottomUpdated(
 	_visibleTop = visibleTop;
 	_visibleBottom = visibleBottom;
 	markReadMetricsStale();
-	registerReadMetricsActivity();
 
 	// Unload userpics.
 	if (_userpics.size() > kClearUserpicsAfter) {
@@ -3460,6 +3464,12 @@ bool ListWidget::markingContentsRead() const {
 		&& _delegate->listMarkingContentRead();
 }
 
+bool ListWidget::countingReads() const {
+	return _showFinished
+		&& !_refreshingViewer
+		&& controller()->widget()->countingReads();
+}
+
 bool ListWidget::markingMessagesRead() const {
 	return markingContentsRead() && !session().supportMode();
 }
@@ -3470,6 +3480,9 @@ void ListWidget::showFinished() {
 }
 
 void ListWidget::checkActivation() {
+	if (_readMetricsTracker) {
+		_readMetricsTracker->setScreenActive(countingReads());
+	}
 	if (_resizePending
 		|| _visibleTop >= _visibleBottom
 		|| !markingMessagesRead()) {
@@ -3490,8 +3503,7 @@ void ListWidget::checkActivation() {
 void ListWidget::paintEvent(QPaintEvent *e) {
 	const auto overlapped = _delegate->listIgnorePaintEvent(this, e);
 	if (_readMetricsTracker) {
-		_readMetricsTracker->setScreenActive(
-			!overlapped && markingContentsRead());
+		_readMetricsTracker->setScreenActive(countingReads());
 	}
 	if (overlapped) {
 		return;
@@ -5105,7 +5117,7 @@ void ListWidget::refreshReadMetricTags() {
 }
 
 void ListWidget::registerReadMetricsActivity() {
-	if (_readMetricsTracker && markingContentsRead()) {
+	if (_readMetricsTracker && countingReads()) {
 		_readMetricsTracker->registerActivity();
 	}
 }

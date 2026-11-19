@@ -452,6 +452,7 @@ public:
 
 	[[nodiscard]] bool markingContentsRead() const;
 	[[nodiscard]] bool markingMessagesRead() const;
+	[[nodiscard]] bool countingReads() const;
 	void showFinished();
 	void checkActivation();
 	void refreshReadMetricTags();

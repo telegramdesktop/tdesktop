@@ -10,7 +10,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_feed_events.h"
 #include "api/api_news_feed.h"
 #include "api/api_news_interests.h"
-#include "api/api_updates.h"
 #include "apiwrap.h"
 #include "base/call_delayed.h"
 #include "base/unixtime.h"
@@ -176,10 +175,6 @@ void NewsList::start() {
 		Core::App().inAppKeyPressed(
 		) | rpl::on_next([=] {
 			registerReadMetricsActivity();
-		}, _dataLifetime);
-		_controller->session().updates().isIdleValue(
-		) | rpl::on_next([=] {
-			queueReadMetrics();
 		}, _dataLifetime);
 	}
 	_feed->pages(
@@ -831,7 +826,7 @@ void NewsList::updateReadMetrics() {
 		_readMetrics->setScreenActive(false);
 		return;
 	}
-	_readMetrics->setScreenActive(_controller->widget()->markingAsRead());
+	_readMetrics->setScreenActive(_controller->widget()->countingReads());
 	const auto top = readingTop();
 	const auto bottom = top + readingHeight();
 	_readMetrics->startBatch(top, bottom);
@@ -1466,6 +1461,7 @@ void NewsList::showEvent(QShowEvent *e) {
 	for (const auto &row : _rows) {
 		row->invalidateTime();
 	}
+	registerReadMetricsActivity();
 	visibleAreaUpdated();
 }
 

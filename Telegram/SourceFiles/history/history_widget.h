@@ -177,6 +177,7 @@ public:
 	void windowShown();
 	[[nodiscard]] bool markingMessagesRead() const;
 	[[nodiscard]] bool markingContentsRead() const;
+	[[nodiscard]] bool countingReads() const;
 	bool skipItemRepaint();
 	void checkActivation();
 
@@ -406,6 +407,7 @@ private:
 	bool cornerButtonsUnreadMayBeShown() override;
 	bool cornerButtonsHas(HistoryView::CornerButtonType type) override;
 
+	[[nodiscard]] bool historyShown() const;
 	[[nodiscard]] bool checkSendPayment(
 		int messagesCount,
 		Api::SendOptions options,

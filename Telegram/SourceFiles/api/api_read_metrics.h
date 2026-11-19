@@ -15,6 +15,9 @@ class PeerData;
 
 namespace Api {
 
+// A view_id or a random_id: never 0.
+[[nodiscard]] uint64 NewRandomId();
+
 enum class EventSurface : uchar {
 	Channel,
 	Discussion,

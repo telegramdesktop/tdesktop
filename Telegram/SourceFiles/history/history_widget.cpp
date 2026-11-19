@@ -409,7 +409,12 @@ HistoryWidget::HistoryWidget(
 	_scroll->setCrossAxisWheelProcess(crossAxis);
 	Tgw::ListScroll::WatchInput(
 		_scroll.data(),
-		[=] { Tgw::ListScroll::Input(this); },
+		[=] {
+			Tgw::ListScroll::Input(this);
+			if (_list) {
+				_list->registerReadMetricsActivity();
+			}
+		},
 		crossAxis);
 	_scroll->scrolls() | rpl::on_next([=] {
 		handleScroll();
@@ -5099,13 +5104,20 @@ bool HistoryWidget::markingMessagesRead() const {
 }
 
 bool HistoryWidget::markingContentsRead() const {
+	return historyShown() && controller()->widget()->markingAsRead();
+}
+
+bool HistoryWidget::countingReads() const {
+	return historyShown() && controller()->widget()->countingReads();
+}
+
+bool HistoryWidget::historyShown() const {
 	return _history
 		&& _list
 		&& _historyInited
 		&& !_firstLoadRequest
 		&& !_delayedShowAtRequest
-		&& !_showAnimation
-		&& controller()->widget()->markingAsRead();
+		&& !_showAnimation;
 }
 
 void HistoryWidget::checkActivation() {

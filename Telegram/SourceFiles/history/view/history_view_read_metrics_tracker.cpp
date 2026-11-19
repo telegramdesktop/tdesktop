@@ -9,7 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_read_metrics.h"
 #include "apiwrap.h"
-#include "base/random.h"
 #include "base/unixtime.h"
 #include "core/application.h"
 #include "data/data_peer.h"
@@ -41,7 +40,7 @@ ReadMetricsTracker::ReadMetricsTracker(
 	TagResolver tag)
 : _session(session)
 , _tag(std::move(tag))
-, _timer([=] { onTimeout(); }) {
+, _timer([=] { sync(crl::now()); }) {
 	Core::App().appDeactivatedValue(
 	) | rpl::on_next([=](bool deactivated) {
 		const auto appActive = !deactivated;
@@ -81,82 +80,99 @@ void ReadMetricsTracker::push(
 	if (!ShouldTrack(item)) {
 		return;
 	}
-	const auto id = item->fullId();
-	_batchVisible.emplace(id);
-
-	const auto clippedTop = std::max(itemTop, _batchVisibleTop) - itemTop;
-	const auto clippedBottom = std::min(
+	const auto top = std::max(itemTop, _batchVisibleTop) - itemTop;
+	const auto bottom = std::min(
 		itemTop + itemHeight,
 		_batchVisibleBottom) - itemTop;
 
-	const auto addTracked = [&] {
-		auto tracked = TrackedItem();
-		tracked.entryGracePending = true;
-		tracked.entryGraceStart = _batchNow;
-		tracked.maxBaseHeight = baseHeight;
-		tracked.maxViewportHeight = _batchViewportHeight;
-		tracked.tag = _tag(item);
-		tracked.seenTop = clippedTop;
-		tracked.seenBottom = clippedBottom;
-		_tracked.emplace(id, tracked);
-	};
-
-	auto it = _tracked.find(id);
-	if (it == end(_tracked)) {
-		addTracked();
+	// In view: half of the post on screen, or half of the screen.
+	if (bottom <= top
+		|| 2 * (bottom - top) < std::min(itemHeight, _batchViewportHeight)) {
 		return;
 	}
-	auto &tracked = it->second;
-	if (tracked.exitGracePending) {
-		if (_batchNow - tracked.exitGraceStart >= kGracePeriod) {
-			finalize(id, tracked);
-			_tracked.erase(it);
-			addTracked();
-			return;
-		}
-		tracked.exitGracePending = false;
-		tracked.exitGraceStart = 0;
-		tracked.lastUpdate = _batchNow;
-	}
-	tracked.seenTop = std::min(tracked.seenTop, clippedTop);
-	tracked.seenBottom = std::max(tracked.seenBottom, clippedBottom);
-	accumulate_max(tracked.maxBaseHeight, baseHeight);
-	accumulate_max(tracked.maxViewportHeight, _batchViewportHeight);
+	_batchVisible[item->fullId()] = Seen{
+		.top = top,
+		.bottom = bottom,
+		.baseHeight = baseHeight,
+		.tag = _tag(item),
+	};
 }
 
 void ReadMetricsTracker::endBatch() {
-	for (auto it = _tracked.begin(); it != _tracked.end();) {
-		if (_batchVisible.contains(it->first)) {
-			++it;
-			continue;
-		}
-		auto &tracked = it->second;
-		if (tracked.entryGracePending) {
-			it = _tracked.erase(it);
-			continue;
-		}
-		if (!tracked.exitGracePending) {
-			tracked.exitGracePending = true;
-			tracked.exitGraceStart = _batchNow;
-		}
-		++it;
+	_visible = base::take(_batchVisible);
+	_viewportHeight = _batchViewportHeight;
+	if (!_paused) {
+		apply(_batchNow);
 	}
-
-	_currentlyVisible = std::move(_batchVisible);
 	restartTimer();
 }
 
-void ReadMetricsTracker::registerActivity() {
-	if (!_appActive || !_screenActive) {
-		return;
+void ReadMetricsTracker::apply(crl::time now) {
+	for (auto &[id, tracked] : _tracked) {
+		if (!tracked.exitStart && !_visible.contains(id)) {
+			tracked.exitStart = now;
+		}
 	}
+	for (auto i = _parked.begin(); i != _parked.end();) {
+		if (_visible.contains(*i)) {
+			++i;
+		} else {
+			i = _parked.erase(i); // It left: back in view is a new read.
+		}
+	}
+	for (const auto &[id, seen] : _visible) {
+		auto i = _tracked.find(id);
+		if (i == end(_tracked)) {
+			if (_parked.contains(id)) {
+				continue;
+			}
+			i = _tracked.emplace(id, TrackedItem{
+				.viewId = Api::NewRandomId(),
+				.lastUpdate = now,
+				.tag = seen.tag,
+			}).first;
+		} else if (i->second.exitStart) {
+			// Back within the grace: the same read, the gap not counted.
+			i->second.exitStart = 0;
+			i->second.lastUpdate = now;
+		}
+		see(i->second, seen);
+	}
+}
+
+void ReadMetricsTracker::see(TrackedItem &tracked, const Seen &seen) const {
+	// Seen is the union of the ranges on screen, not their span.
+	auto &ranges = tracked.seenRanges;
+	auto top = seen.top;
+	auto bottom = seen.bottom;
+	if (top < bottom) {
+		const auto from = ranges::find_if(ranges, [&](const auto &range) {
+			return range.second >= top;
+		});
+		auto till = from;
+		for (; till != end(ranges) && till->first <= bottom; ++till) {
+			top = std::min(top, till->first);
+			bottom = std::max(bottom, till->second);
+		}
+		ranges.insert(ranges.erase(from, till), { top, bottom });
+	}
+	accumulate_max(tracked.maxBaseHeight, seen.baseHeight);
+	accumulate_max(tracked.maxViewportHeight, _viewportHeight);
+}
+
+void ReadMetricsTracker::registerActivity() {
+	// Kept while paused too: the input that ends idle comes before the resume.
 	const auto now = crl::now();
-	const auto activityDeadline = activeUntil();
-	if (activityDeadline && activityDeadline < now) {
-		sync(now);
+	if (activeUntil() < now) {
+		sync(now); // The time before this input is not active.
 	}
 	_lastActivity = now;
-	restartTimer();
+	if (!_parked.empty() && !_paused) {
+		// The parked posts still in view resume as new reads.
+		_parked.clear();
+		apply(now);
+		restartTimer();
+	}
 }
 
 void ReadMetricsTracker::setScreenActive(bool active) {
@@ -168,85 +184,80 @@ void ReadMetricsTracker::setScreenActive(bool active) {
 }
 
 void ReadMetricsTracker::refreshTags() {
-	sync(crl::now());
+	const auto now = crl::now();
+	sync(now);
+	for (auto &[id, seen] : _visible) {
+		if (const auto item = _session->data().message(id)) {
+			seen.tag = _tag(item);
+		}
+	}
+	// A read in view under the old tag ends, the next one has the new tag.
 	for (auto it = _tracked.begin(); it != _tracked.end();) {
-		const auto item = _session->data().message(it->first);
-		if (!item || _tag(item) == it->second.tag) {
+		const auto i = _visible.find(it->first);
+		if (i == end(_visible) || i->second.tag == it->second.tag) {
 			++it;
 			continue;
 		}
 		finalize(it->first, it->second);
 		it = _tracked.erase(it);
 	}
+	if (!_paused) {
+		apply(now);
+	}
 	restartTimer();
-}
-
-void ReadMetricsTracker::onTimeout() {
-	sync(crl::now());
 }
 
 void ReadMetricsTracker::sync(crl::time now) {
+	if (_paused) {
+		return;
+	}
 	const auto activeUntil = this->activeUntil();
-	processTransitions(now, activeUntil);
-	accumulate(now, activeUntil);
-	restartTimer();
-}
-
-void ReadMetricsTracker::processTransitions(
-		crl::time now,
-		crl::time activeUntil) {
 	for (auto it = _tracked.begin(); it != _tracked.end();) {
 		auto &tracked = it->second;
-		if (tracked.entryGracePending
-			&& !_paused
-			&& now - tracked.entryGraceStart >= kGracePeriod) {
-			tracked.entryGracePending = false;
-			do {
-				tracked.viewId = base::RandomValue<uint64>();
-			} while (!tracked.viewId);
-			tracked.trackingStarted = tracked.entryGraceStart;
-			tracked.lastUpdate = tracked.trackingStarted;
-		}
-		if (tracked.exitGracePending
-			&& !_paused
-			&& now - tracked.exitGraceStart >= kGracePeriod) {
-			finalize(it->first, tracked);
-			it = _tracked.erase(it);
-			continue;
-		}
-		if (tracked.viewId && !tracked.entryGracePending && !tracked.exitGracePending) {
-			const auto deadline = tracked.trackingStarted + kMaxTrackingDuration;
-			if (now >= deadline) {
-				if (!_paused
-					&& _currentlyVisible.contains(it->first)
-					&& tracked.lastUpdate < deadline) {
-					addElapsed(tracked, tracked.lastUpdate, deadline, activeUntil);
-					tracked.lastUpdate = deadline;
-				}
+		if (tracked.exitStart) {
+			if (now - tracked.exitStart >= kGracePeriod) {
 				finalize(it->first, tracked);
 				it = _tracked.erase(it);
 				continue;
 			}
+		} else {
+			// At the cap the read ends. The user active (input within 15 s):
+			// the next read starts at once; idle: parked until the next input.
+			auto from = tracked.lastUpdate;
+			auto parked = false;
+			while (true) {
+				const auto till = std::min(
+					now,
+					from + kMaxTrackingDuration - tracked.totalInView);
+				addElapsed(tracked, from, till, activeUntil);
+				if (tracked.totalInView < kMaxTrackingDuration) {
+					break;
+				}
+				finalize(it->first, tracked);
+				if (activeUntil <= till) {
+					parked = true;
+					break;
+				}
+				const auto i = _visible.find(it->first);
+				Assert(i != end(_visible));
+				const auto &seen = i->second;
+				tracked = TrackedItem{
+					.viewId = Api::NewRandomId(),
+					.tag = seen.tag,
+				};
+				see(tracked, seen);
+				from = till;
+			}
+			if (parked) {
+				_parked.emplace(it->first);
+				it = _tracked.erase(it);
+				continue;
+			}
+			tracked.lastUpdate = now;
 		}
 		++it;
 	}
-}
-
-void ReadMetricsTracker::accumulate(crl::time now, crl::time activeUntil) {
-	for (auto &[msgId, tracked] : _tracked) {
-		if (!tracked.viewId
-			|| tracked.entryGracePending
-			|| tracked.exitGracePending
-			|| tracked.lastUpdate <= 0) {
-			continue;
-		}
-		if (_paused || !_currentlyVisible.contains(msgId)) {
-			tracked.lastUpdate = now;
-			continue;
-		}
-		addElapsed(tracked, tracked.lastUpdate, now, activeUntil);
-		tracked.lastUpdate = now;
-	}
+	restartTimer();
 }
 
 void ReadMetricsTracker::refreshPaused(crl::time now) {
@@ -254,63 +265,29 @@ void ReadMetricsTracker::refreshPaused(crl::time now) {
 	if (_paused == paused) {
 		return;
 	} else if (paused) {
-		const auto activeUntil = this->activeUntil();
-		processTransitions(now, activeUntil);
-		accumulate(now, activeUntil);
-		_pausedSince = now;
-		for (auto &[msgId, tracked] : _tracked) {
-			if (tracked.entryGracePending || tracked.exitGracePending) {
-				continue;
-			}
-			tracked.lastUpdate = now;
-		}
+		// Leaving ends the reads; they are sent now, not after the return.
+		finalizeAll();
+		_parked.clear();
+		_paused = true;
 	} else {
-		const auto delta = now - _pausedSince;
-		for (auto &[msgId, tracked] : _tracked) {
-			if (tracked.entryGracePending) {
-				tracked.entryGraceStart = (tracked.entryGraceStart < _pausedSince)
-					? (tracked.entryGraceStart + delta)
-					: now;
-			} else if (tracked.exitGracePending) {
-				tracked.exitGraceStart = (tracked.exitGraceStart < _pausedSince)
-					? (tracked.exitGraceStart + delta)
-					: now;
-			} else if (tracked.viewId) {
-				tracked.lastUpdate = now;
-			}
-		}
-		_pausedSince = 0;
+		// The posts still in view start new reads.
+		_paused = false;
+		apply(now);
+		restartTimer();
 	}
-	_paused = paused;
-	restartTimer();
 }
 
 void ReadMetricsTracker::restartTimer() {
-	if (_tracked.empty()) {
-		_timer.cancel();
-		return;
-	}
-	const auto now = crl::now();
 	auto nearest = crl::time(0);
-	const auto updateNearest = [&](crl::time deadline) {
-		if (!deadline) {
-			return;
-		}
-		if (!nearest || deadline < nearest) {
-			nearest = deadline;
-		}
-	};
-
-	const auto activityDeadline = activeUntil();
-	for (const auto &[msgId, tracked] : _tracked) {
-		if (tracked.entryGracePending && !_paused) {
-			updateNearest(tracked.entryGraceStart + kGracePeriod);
-		} else if (tracked.exitGracePending && !_paused) {
-			updateNearest(tracked.exitGraceStart + kGracePeriod);
-		} else if (tracked.viewId && !tracked.exitGracePending) {
-			updateNearest(tracked.trackingStarted + kMaxTrackingDuration);
-			if (!_paused && _currentlyVisible.contains(msgId) && activityDeadline > now) {
-				updateNearest(activityDeadline);
+	if (!_paused) {
+		for (const auto &[id, tracked] : _tracked) {
+			const auto deadline = tracked.exitStart
+				? (tracked.exitStart + kGracePeriod)
+				: (tracked.lastUpdate
+					+ kMaxTrackingDuration
+					- tracked.totalInView);
+			if (!nearest || deadline < nearest) {
+				nearest = deadline;
 			}
 		}
 	}
@@ -318,7 +295,7 @@ void ReadMetricsTracker::restartTimer() {
 		_timer.cancel();
 		return;
 	}
-	_timer.callOnce(std::max(nearest - now, crl::time(0)));
+	_timer.callOnce(std::max(nearest - crl::now(), crl::time(0)));
 }
 
 crl::time ReadMetricsTracker::activeUntil() const {
@@ -335,8 +312,7 @@ void ReadMetricsTracker::addElapsed(
 	}
 	tracked.totalInView += (till - from);
 	if (activeUntil > from) {
-		tracked.activeInView += std::max(std::min(till, activeUntil) - from, crl::time(0));
-		tracked.activeInView = std::min(tracked.activeInView, tracked.totalInView);
+		tracked.activeInView += std::min(till, activeUntil) - from;
 	}
 }
 
@@ -352,7 +328,11 @@ void ReadMetricsTracker::finalize(
 	const auto heightRatio = heightKnown
 		? int(base::SafeRound(scaledHeight / tracked.maxViewportHeight))
 		: 0;
-	const auto scaledSeen = (tracked.seenBottom - tracked.seenTop) * 1000.0;
+	auto seenHeight = 0;
+	for (const auto &[top, bottom] : tracked.seenRanges) {
+		seenHeight += bottom - top;
+	}
+	const auto scaledSeen = seenHeight * 1000.0;
 	const auto seenRange = (tracked.maxBaseHeight > 0)
 		? std::clamp(
 			int(base::SafeRound(scaledSeen / tracked.maxBaseHeight)),
@@ -373,8 +353,8 @@ void ReadMetricsTracker::finalize(
 
 void ReadMetricsTracker::finalizeAll() {
 	sync(crl::now());
-	for (const auto &[msgId, tracked] : _tracked) {
-		finalize(msgId, tracked);
+	for (const auto &[id, tracked] : _tracked) {
+		finalize(id, tracked);
 	}
 	_tracked.clear();
 	_timer.cancel();

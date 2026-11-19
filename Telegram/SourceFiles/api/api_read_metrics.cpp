@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_read_metrics.h"
 
 #include "apiwrap.h"
+#include "base/random.h"
 #include "data/data_peer.h"
 
 namespace Api {
@@ -16,6 +17,14 @@ namespace {
 constexpr auto kSendTimeout = crl::time(5000);
 
 } // namespace
+
+uint64 NewRandomId() {
+	auto result = uint64();
+	do {
+		result = base::RandomValue<uint64>();
+	} while (!result);
+	return result;
+}
 
 QString EventSurfaceString(EventSurface surface) {
 	switch (surface) {
