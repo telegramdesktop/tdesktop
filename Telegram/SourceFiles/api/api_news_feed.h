@@ -150,7 +150,7 @@ public:
 		uint64 recommendationId,
 		int rank,
 		base::flat_map<FullMsgId, int> opened);
-	void channelEntered(PeerId peerId);
+	void channelEntered(not_null<PeerData*> peer);
 
 	[[nodiscard]] std::optional<Recommendation> lookup(FullMsgId id) const;
 	[[nodiscard]] rpl::producer<> changes() const;

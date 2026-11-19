@@ -1496,7 +1496,8 @@ void MainWidget::showHistory(
 		}
 	}
 	if (peerId && EntersOnItsOwn(peerId, params)) {
-		session().api().newsVisit().channelEntered(peerId);
+		session().api().newsVisit().channelEntered(
+			session().data().peer(peerId));
 	}
 	if ((IsServerMsgId(showAtMsgId) || Data::IsScheduledMsgId(showAtMsgId))
 		&& !params.fromNews
@@ -1804,7 +1805,8 @@ void MainWidget::showMessage(
 		if (_mainSection) {
 			if (_mainSection->showMessage(peerId, params, itemId)) {
 				if (EntersOnItsOwn(peerId, params)) {
-					session().api().newsVisit().channelEntered(peerId);
+					session().api().newsVisit().channelEntered(
+						item->history()->peer);
 				}
 				if (params.activation != anim::activation::background) {
 					_controller->window().activate();

@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/click_handler_types.h"
 
+#include "api/api_feed_events.h"
 #include "apiwrap.h"
 #include "base/qt/qt_key_modifiers.h"
 #include "base/qthelp_regex.h"
@@ -23,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_element.h"
 #include "history/view/history_view_schedule_box.h"
 #include "history/view/history_view_scheduled_section.h"
+#include "history/view/history_view_visit_actions.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "inline_bots/bot_attach_web_view.h"
@@ -754,10 +756,16 @@ void MentionClickHandler::onClick(ClickContext context) const {
 			? Core::App().activeWindow()->sessionController()
 			: nullptr;
 		if (use && !Wallet::OpenWalletInsteadOfOldBot(use, _tag.mid(1))) {
+			const auto opened = HistoryView::VisitLinkOpenedCallback(
+				context.other,
+				Api::FeedEventKind::InApp);
 			use->showPeerByLink(Window::PeerByLinkInfo{
 				.usernameOrId = _tag.mid(1),
 				.resolveType = Window::ResolveType::Mention,
 			});
+			if (opened) {
+				opened();
+			}
 		}
 	}
 }
@@ -772,7 +780,13 @@ void MentionNameClickHandler::onClick(ClickContext context) const {
 		const auto my = context.other.value<ClickHandlerContext>();
 		if (const auto controller = my.sessionWindow.get()) {
 			if (auto user = _session->data().userLoaded(_userId)) {
+				const auto opened = HistoryView::VisitLinkOpenedCallback(
+					context.other,
+					Api::FeedEventKind::InApp);
 				controller->showPeerInfo(user);
+				if (opened) {
+					opened();
+				}
 			}
 		}
 	}

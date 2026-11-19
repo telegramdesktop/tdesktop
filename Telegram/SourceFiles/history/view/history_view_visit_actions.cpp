@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/audio/media_audio.h"
 #include "media/player/media_player_instance.h"
 #include "media/view/media_view_open_common.h"
+#include "window/window_controller.h"
 #include "window/window_session_controller.h"
 
 namespace HistoryView {
@@ -105,6 +106,37 @@ using TrackState = ::Media::Player::TrackState;
 				state->timeout.cancel();
 			} else if (state->departed) {
 				consumer.put_next(crl::now() - started);
+			}
+		}, lifetime);
+		return lifetime;
+	});
+}
+
+[[nodiscard]] rpl::producer<Duration> InAppReturnDuration(
+		not_null<Window::SessionController*> window,
+		not_null<PeerData*> peer) {
+	return rpl::make_producer<Duration>([=](auto consumer) {
+		struct State {
+			base::Timer timeout;
+			bool departed = false;
+		};
+		auto lifetime = rpl::lifetime();
+		const auto state = lifetime.make_state<State>();
+		const auto started = crl::now();
+		state->timeout.setCallback([=] {
+			consumer.put_next(std::nullopt);
+		});
+		state->timeout.callOnce(kLinkLeaveTimeout);
+		rpl::combine(
+			window->activeChatValue(),
+			window->window().layerShownValue(),
+			Core::App().appDeactivatedValue()
+		) | rpl::on_next([=](Dialogs::Key chat, bool layer, bool away) {
+			if (state->departed) {
+				consumer.put_next(crl::now() - started);
+			} else if (chat.peer() != peer || layer || away) {
+				state->departed = true;
+				state->timeout.cancel();
 			}
 		}, lifetime);
 		return lifetime;
@@ -245,17 +277,18 @@ Fn<void()> VisitLinkOpenedCallback(
 	if (!event) {
 		return nullptr;
 	}
+	const auto window = context.value<ClickHandlerContext>().sessionWindow;
 	const auto sender = base::make_weak(
 		&event->peer->session().api().feedEvents());
 	return [=] {
 		const auto strong = sender.get();
-		if (!strong) {
+		const auto controller = window.get();
+		if (!strong || !controller) {
 			return;
-		} else if (kind == Api::FeedEventKind::External) {
-			strong->addTimed(*event, AppReturnDuration());
-		} else {
-			strong->add(*event);
 		}
+		strong->addTimed(*event, (kind == Api::FeedEventKind::External)
+			? AppReturnDuration()
+			: InAppReturnDuration(controller, event->peer));
 	};
 }
 

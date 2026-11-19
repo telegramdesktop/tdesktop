@@ -764,8 +764,8 @@ void NewsVisit::start(
 	_changes.fire({});
 }
 
-void NewsVisit::channelEntered(PeerId peerId) {
-	if (_visit && _visit->channel == peerId) {
+void NewsVisit::channelEntered(not_null<PeerData*> peer) {
+	if (_visit && peer->isBroadcast()) {
 		_visit = std::nullopt;
 		_changes.fire({});
 	}

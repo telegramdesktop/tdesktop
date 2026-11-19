@@ -1707,7 +1707,7 @@ void NewsList::open(not_null<Ui::NewsRow*> row) {
 			memberRecommendation(item, *recommendation).rank,
 			std::move(opened));
 	} else {
-		visit.channelEntered(peerId);
+		visit.channelEntered(item->history()->peer);
 	}
 	auto params = Window::SectionShow(Window::SectionShow::Way::ClearStack);
 	params.fromNews = true;
