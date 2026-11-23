@@ -3705,7 +3705,8 @@ bool Account::secretChatsRefreshWrappers(
 bool Account::secretChatsAddOsKeystoreWrapper(
 		const QByteArray &currentSecret,
 		bool &added) {
-	if (!QFile::exists(_basePath + u"scmk"_q)) {
+	if (!QFile::exists(_basePath + u"scmk"_q)
+		&& !QFile::exists(_basePath + u"scmkb"_q)) {
 		return true;
 	} else if (!details::SecretChatMasterKey::FileHasPasscodeWrapper(
 			_basePath)) {

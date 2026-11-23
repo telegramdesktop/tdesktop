@@ -160,6 +160,27 @@ namespace {
 	return basePath + (mirror ? u"scmkb"_q : u"scmk"_q);
 }
 
+[[nodiscard]] std::optional<RawMaster> ReadNewestMasterFile(
+		const QString &basePath,
+		bool &missing) {
+	auto missingMain = false;
+	auto parsedMain = ReadMasterFile(
+		MasterFileName(basePath, false),
+		missingMain);
+	auto missingMirror = false;
+	auto parsedMirror = ReadMasterFile(
+		MasterFileName(basePath, true),
+		missingMirror);
+	missing = missingMain && missingMirror;
+	if (parsedMain
+		&& (!parsedMirror
+			|| parsedMirror->generation
+				<= parsedMain->generation)) {
+		return parsedMain;
+	}
+	return parsedMirror;
+}
+
 [[nodiscard]] bool WriteMasterFile(
 		const QString &target,
 		const QByteArray &data) {

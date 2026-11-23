@@ -52,6 +52,9 @@ struct RawMaster final {
 		const QString &path,
 		bool &missing);
 [[nodiscard]] QString MasterFileName(const QString &basePath, bool mirror);
+[[nodiscard]] std::optional<RawMaster> ReadNewestMasterFile(
+		const QString &basePath,
+		bool &missing);
 [[nodiscard]] bool WriteMasterFile(
 		const QString &target,
 		const QByteArray &data);

@@ -899,28 +899,33 @@ std::vector<qint32> SecretChatMasterKey::WrapperTypes(
 }
 
 bool SecretChatMasterKey::FileHasPasscodeWrapper(const QString &basePath) {
-	auto missing = false;
-	const auto parsed = ReadMasterFile(
-		MasterFileName(basePath, false),
-		missing);
-	if (!parsed) {
-		// A damaged file may still hold a type-3 record; fail closed.
-		return !missing;
+	for (const auto mirror : { false, true }) {
+		auto missing = false;
+		const auto parsed = ReadMasterFile(
+			MasterFileName(basePath, mirror),
+			missing);
+		if (!parsed) {
+			if (!missing) {
+				return true;
+			}
+			continue;
+		}
+		if (ranges::any_of(
+				parsed->wrappers,
+				[](const RawWrapper &wrapper) {
+					return wrapper.type == kWrapPasscode;
+				})) {
+			return true;
+		}
 	}
-	return ranges::any_of(
-		parsed->wrappers,
-		[](const RawWrapper &wrapper) {
-			return wrapper.type == kWrapPasscode;
-		});
+	return false;
 }
 
 bool SecretChatMasterKey::FileRequiresPasscode(
 		const QString &basePath,
 		std::unique_ptr<SecretChatKeystore> keystore) {
 	auto missing = false;
-	const auto parsed = ReadMasterFile(
-		MasterFileName(basePath, false),
-		missing);
+	const auto parsed = ReadNewestMasterFile(basePath, missing);
 	if (!parsed) {
 		return !missing;
 	}
