@@ -59,6 +59,7 @@ struct FeedEvent {
 class FeedEvents final : public base::has_weak_ptr {
 public:
 	explicit FeedEvents(not_null<ApiWrap*> api);
+	~FeedEvents();
 
 	// A list_view goes once per post and session.
 	void add(
@@ -83,6 +84,7 @@ private:
 	void refused(const MTP::Error &error);
 	void finish(int sent);
 	void save();
+	void writeOutbox();
 	void saveHeld();
 
 	const not_null<Main::Session*> _session;
@@ -94,6 +96,7 @@ private:
 	uint64 _refusedId = 0;
 	int _refusals = 0;
 	mtpRequestId _requestId = 0;
+	bool _saveQueued = false;
 	base::Timer _timer;
 	base::flat_map<uint64, MTPInputFeedEvent> _held;
 	base::flat_set<FullMsgId> _listViews;

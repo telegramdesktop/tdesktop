@@ -147,6 +147,10 @@ FeedEvents::FeedEvents(not_null<ApiWrap*> api)
 	}
 }
 
+FeedEvents::~FeedEvents() {
+	writeOutbox();
+}
+
 void FeedEvents::add(
 		const FeedEvent &event,
 		TimeId eventTime,
@@ -312,8 +316,19 @@ void FeedEvents::finish(int sent) {
 	}
 }
 
+// One write of the outbox per event loop pass, however many events it got.
 void FeedEvents::save() {
-	_session->local().writePref<QByteArray>(kOutboxPref, WriteEvents(_pending));
+	if (!std::exchange(_saveQueued, true)) {
+		crl::on_main(this, [=] { writeOutbox(); });
+	}
+}
+
+void FeedEvents::writeOutbox() {
+	if (base::take(_saveQueued)) {
+		_session->local().writePref<QByteArray>(
+			kOutboxPref,
+			WriteEvents(_pending));
+	}
 }
 
 void FeedEvents::saveHeld() {
