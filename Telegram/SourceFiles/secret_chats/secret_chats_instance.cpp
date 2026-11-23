@@ -110,6 +110,10 @@ Instance::~Instance() {
 	for (const auto &send : _existingDocumentSends) {
 		RemoveSendTempFile(send->tempPath);
 	}
+	for (auto &[fileId, file] : _fileSecrets) {
+		WipeAndClear(file.secret.key);
+		WipeAndClear(file.secret.iv);
+	}
 }
 
 void Instance::start() {
