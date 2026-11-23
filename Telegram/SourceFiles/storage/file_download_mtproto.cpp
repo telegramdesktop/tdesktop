@@ -195,29 +195,26 @@ bool mtpFileLoader::decryptSecretFile() {
 	if (!secret) {
 		return fail(u"no key"_q);
 	}
-	const auto encrypted = _fileIsOpen
+	auto data = _fileIsOpen
 		? readLoadedPartBack(0, _file.size())
 		: base::take(_data);
-	if (encrypted.isEmpty()) {
+	if (data.isEmpty()) {
 		return fail(u"no data"_q);
 	}
-	auto decrypted = SecretChats::DecryptFileContents(
-		*secret,
-		bytes::make_span(encrypted));
-	if (!decrypted) {
+	if (!SecretChats::DecryptFileContentsInPlace(*secret, data)) {
 		return fail(u"bad size %1 for %2"_q
-			.arg(encrypted.size())
+			.arg(data.size())
 			.arg(secret->size));
 	}
 	if (_fileIsOpen) {
-		if (!_file.resize(decrypted->size())
+		if (!_file.resize(data.size())
 			|| !_file.seek(0)
-			|| _file.write(*decrypted) != decrypted->size()) {
+			|| _file.write(data) != data.size()) {
 			cancel(FailureReason::FileWriteFailure);
 			return false;
 		}
 	} else {
-		_data = std::move(*decrypted);
+		_data = std::move(data);
 	}
 	_fullSize = _loadSize = secret->size;
 	return true;

@@ -526,19 +526,18 @@ void Instance::sendFile(
 			MTPint());
 	}());
 
-	auto encrypted = EncryptFileContents(secret, bytes::make_span(plain));
-	bytes::set_with_const(bytes::make_detached_span(plain), gsl::byte());
+	EncryptFileContentsInPlace(secret, plain);
 	file->filepath = QString();
-	file->filesize = encrypted.size();
+	file->filesize = plain.size();
 	file->bigFileThresholdOverride = kEncryptedBigFileThreshold;
 	if (file->type == SendMediaType::Photo) {
 		for (auto &part : file->fileparts) {
 			WipeAndClear(part);
 		}
 		file->fileparts.clear();
-		file->setFileData(encrypted);
+		file->setFileData(plain);
 	} else {
-		file->content = encrypted;
+		file->content = std::move(plain);
 	}
 
 	const auto album = file->album.lock();

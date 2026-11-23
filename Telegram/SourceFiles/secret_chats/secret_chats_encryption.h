@@ -74,8 +74,11 @@ public:
 
 	[[nodiscard]] QByteArray feed(bytes::const_span chunk);
 	[[nodiscard]] QByteArray finish(bytes::const_span chunk);
+	void feedInPlace(bytes::span data);
 
 private:
+	void encryptInto(bytes::const_span chunk, bytes::span out);
+
 	bytes::array<kFileKeySize> _key;
 	bytes::array<kFileIvSize> _iv;
 
@@ -84,6 +87,12 @@ private:
 [[nodiscard]] QByteArray EncryptFileContents(
 	const FileSecret &secret,
 	bytes::const_span data);
+
+void EncryptFileContentsInPlace(const FileSecret &secret, QByteArray &data);
+
+[[nodiscard]] bool DecryptFileContentsInPlace(
+	const FileSecret &secret,
+	QByteArray &data);
 
 [[nodiscard]] std::optional<QByteArray> DecryptFileContents(
 	const FileSecret &secret,

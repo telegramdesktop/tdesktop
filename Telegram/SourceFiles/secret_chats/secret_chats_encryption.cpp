@@ -17,6 +17,7 @@ namespace SecretChats {
 namespace {
 
 constexpr auto kMaxDataSize = 1024 * 1024;
+constexpr auto kFileChunkSize = 1024 * 1024;
 
 void SecureWipe(bytes::span data) {
 	if (!data.empty()) {
@@ -324,6 +325,22 @@ FileEncryptor::~FileEncryptor() {
 	SecureWipe(_iv);
 }
 
+void FileEncryptor::encryptInto(bytes::const_span chunk, bytes::span out) {
+	Expects(chunk.size() % 16 == 0);
+	Expects(!chunk.empty());
+	Expects(out.size() == chunk.size());
+
+	IgeEncrypt(
+		chunk.data(),
+		out.data(),
+		chunk.size(),
+		_key.data(),
+		_iv.data());
+	const auto iv = bytes::make_span(_iv);
+	bytes::copy(iv.subspan(0, 16), out.subspan(out.size() - 16));
+	bytes::copy(iv.subspan(16, 16), chunk.subspan(chunk.size() - 16));
+}
+
 QByteArray FileEncryptor::feed(bytes::const_span chunk) {
 	Expects(chunk.size() % 16 == 0);
 
@@ -331,18 +348,29 @@ QByteArray FileEncryptor::feed(bytes::const_span chunk) {
 		return QByteArray();
 	}
 	auto result = QByteArray(chunk.size(), Qt::Uninitialized);
-	IgeEncrypt(
-		chunk.data(),
-		result.data(),
-		chunk.size(),
-		_key.data(),
-		_iv.data());
-	const auto iv = bytes::make_span(_iv);
-	bytes::copy(
-		iv.subspan(0, 16),
-		bytes::make_span(result).subspan(result.size() - 16));
-	bytes::copy(iv.subspan(16, 16), chunk.subspan(chunk.size() - 16));
+	encryptInto(chunk, bytes::make_detached_span(result));
 	return result;
+}
+
+void FileEncryptor::feedInPlace(bytes::span data) {
+	Expects(data.size() % 16 == 0);
+
+	if (data.empty()) {
+		return;
+	}
+	auto scratch = QByteArray(
+		std::min<int64>(data.size(), kFileChunkSize),
+		Qt::Uninitialized);
+	const auto out = bytes::make_detached_span(scratch);
+	for (auto offset = int64(0); offset != data.size();) {
+		const auto step = std::min<int64>(
+			kFileChunkSize,
+			data.size() - offset);
+		const auto part = data.subspan(offset, step);
+		encryptInto(part, out.subspan(0, step));
+		memcpy(part.data(), out.data(), step);
+		offset += step;
+	}
 }
 
 QByteArray FileEncryptor::finish(bytes::const_span chunk) {
@@ -350,11 +378,20 @@ QByteArray FileEncryptor::finish(bytes::const_span chunk) {
 	if (!padding) {
 		return feed(chunk);
 	}
-	auto padded = QByteArray(chunk.size() + padding, Qt::Uninitialized);
-	memcpy(padded.data(), chunk.data(), chunk.size());
-	memset(padded.data() + chunk.size(), 0, padding);
-	auto result = feed(bytes::make_span(padded));
-	SecureWipe(bytes::make_detached_span(padded));
+	const auto aligned = chunk.size() - (16 - padding);
+	auto result = QByteArray(chunk.size() + padding, Qt::Uninitialized);
+	const auto out = bytes::make_detached_span(result);
+	if (aligned) {
+		encryptInto(
+			chunk.subspan(0, aligned),
+			out.subspan(
+			0,
+			aligned));
+	}
+	auto tail = bytes::array<16>();
+	bytes::copy(tail, chunk.subspan(aligned));
+	encryptInto(tail, out.subspan(aligned));
+	SecureWipe(tail);
 	return result;
 }
 
@@ -366,24 +403,81 @@ QByteArray EncryptFileContents(
 	return FileEncryptor(secret).finish(data);
 }
 
+void EncryptFileContentsInPlace(const FileSecret &secret, QByteArray &data) {
+	Expects(int64(data.size()) == secret.size);
+
+	const auto size = data.size();
+	const auto padding = (16 - (size % 16)) % 16;
+	if (padding) {
+		data.resize(size + padding);
+		memset(data.data() + size, 0, padding);
+	}
+	FileEncryptor(secret).feedInPlace(bytes::make_detached_span(data));
+}
+
+namespace {
+
+bool EncryptedFileSizeMatches(const FileSecret &secret, int64 size) {
+	const auto padding = size - secret.size;
+	return secret.valid()
+		&& size > 0
+		&& (size % 16 == 0)
+		&& padding >= 0
+		&& padding < 16;
+}
+
+void DecryptFileInPlace(const FileSecret &secret, bytes::span data) {
+	auto iv = bytes::array<kFileIvSize>();
+	bytes::copy(iv, bytes::make_span(secret.iv));
+	auto scratch = QByteArray(
+		std::min<int64>(data.size(), kFileChunkSize),
+		Qt::Uninitialized);
+	const auto out = bytes::make_detached_span(scratch);
+	for (auto offset = int64(0); offset != data.size();) {
+		const auto step = std::min<int64>(
+			kFileChunkSize,
+			data.size() - offset);
+		const auto part = data.subspan(offset, step);
+		IgeDecrypt(
+			part.data(),
+			out.data(),
+			step,
+			secret.key.constData(),
+			iv.data());
+		bytes::copy(
+			bytes::span(iv).subspan(0, 16),
+			part.subspan(step - 16, 16));
+		bytes::copy(
+			bytes::span(iv).subspan(16, 16),
+			out.subspan(step - 16, 16));
+		memcpy(part.data(), out.data(), step);
+		offset += step;
+	}
+	SecureWipe(out);
+	SecureWipe(iv);
+}
+
+} // namespace
+
+bool DecryptFileContentsInPlace(const FileSecret &secret, QByteArray &data) {
+	if (!EncryptedFileSizeMatches(secret, data.size())) {
+		return false;
+	}
+	DecryptFileInPlace(secret, bytes::make_detached_span(data));
+	data.resize(secret.size);
+	return true;
+}
+
 std::optional<QByteArray> DecryptFileContents(
 		const FileSecret &secret,
 		bytes::const_span data) {
-	const auto padding = int64(data.size()) - secret.size;
-	if (!secret.valid()
-		|| data.empty()
-		|| (data.size() % 16 != 0)
-		|| padding < 0
-		|| padding >= 16) {
+	if (!EncryptedFileSizeMatches(secret, data.size())) {
 		return std::nullopt;
 	}
-	auto result = QByteArray(data.size(), Qt::Uninitialized);
-	IgeDecrypt(
-		data.data(),
-		result.data(),
-		data.size(),
-		secret.key.constData(),
-		secret.iv.constData());
+	auto result = QByteArray(
+		reinterpret_cast<const char*>(data.data()),
+		data.size());
+	DecryptFileInPlace(secret, bytes::make_detached_span(result));
 	result.resize(secret.size);
 	return result;
 }
