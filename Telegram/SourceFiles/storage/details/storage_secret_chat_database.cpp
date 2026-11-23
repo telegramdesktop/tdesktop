@@ -161,6 +161,9 @@ auto SecretChatDatabase::Open(
 	if (opened != SQLITE_OK) {
 		return nullptr;
 	}
+	if (!Execute(handle, "PRAGMA cipher_memory_security=ON")) {
+		return nullptr;
+	}
 	auto encoded = EncodeKey(subkey, 0);
 	const auto keyed = tdesktop_sqlite3_key(
 		handle,
@@ -168,6 +171,9 @@ auto SecretChatDatabase::Open(
 		encoded.size());
 	SecretChats::WipeAndClear(encoded);
 	if (keyed != SQLITE_OK) {
+		return nullptr;
+	}
+	if (Scalar(handle, "PRAGMA cipher_memory_security") != 1) {
 		return nullptr;
 	}
 	const auto schema = Scalar(handle, "PRAGMA main.user_version");
