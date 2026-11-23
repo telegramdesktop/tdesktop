@@ -113,7 +113,7 @@ constexpr auto kMaxDuration = crl::time(std::numeric_limits<int>::max());
 [[nodiscard]] QVector<MTPInputFeedEvent> ReadEvents(const QByteArray &saved) {
 	auto from = reinterpret_cast<const mtpPrime*>(saved.constData());
 	const auto till = from + saved.size() / sizeof(mtpPrime);
-	auto events = MTPVector<MTPInputFeedEvent>();
+	auto events = MTPvector<MTPInputFeedEvent>(); // Bare, as WriteEvents.
 	return (from != till && events.read(from, till))
 		? events.v
 		: QVector<MTPInputFeedEvent>();
