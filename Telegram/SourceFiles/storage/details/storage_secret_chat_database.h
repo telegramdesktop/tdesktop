@@ -35,6 +35,7 @@ public:
 		const QByteArray &subkey,
 		bool allowCreate,
 		bool upgradePrototype = false);
+	static void DiscardOrphanWitness(const QString &path);
 	~SecretChatDatabase();
 	SecretChatDatabase(const SecretChatDatabase &) = delete;
 	SecretChatDatabase &operator=(const SecretChatDatabase &) = delete;

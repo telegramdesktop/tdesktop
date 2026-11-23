@@ -664,6 +664,7 @@ Account::ReadMapResult Account::readMapWith(
 	if (_locationsKey) {
 		readLocations();
 	}
+	discardOrphanSecretChatWitness();
 	const auto databaseExists
 		= QFile::exists(_basePath + u"secret-chats.db"_q);
 	_secretChatsIndexUnreadable = hasSecretChatDatabase()
@@ -3590,9 +3591,19 @@ bool Account::hasSecretChatDatabase() {
 		|| QFile::exists(_basePath + u"secret-chats.db.anchor"_q);
 }
 
+void Account::discardOrphanSecretChatWitness() {
+	if (!readPrefGeneric("secret-chats-database").has_value()
+		&& !QFile::exists(_basePath + u"scmk"_q)
+		&& !QFile::exists(_basePath + u"scmkb"_q)) {
+		details::SecretChatDatabase::DiscardOrphanWitness(
+			_basePath + u"secret-chats.db"_q);
+	}
+}
+
 bool Account::ensureSecretChatMaster() {
 	if (!_secretChatMasterTried) {
 		_secretChatMasterTried = true;
+		discardOrphanSecretChatWitness();
 		auto master = std::make_unique<details::SecretChatMasterKey>(
 			_basePath,
 			CreateAccountKeystore(_basePath),

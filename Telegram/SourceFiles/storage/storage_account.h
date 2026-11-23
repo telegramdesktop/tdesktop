@@ -557,6 +557,7 @@ private:
 	bool _secretChatMasterTried = false;
 	bool ensureSecretChatMaster();
 	[[nodiscard]] bool hasSecretChatDatabase();
+	void discardOrphanSecretChatWitness();
 	base::flat_map<int32, bool> _secretChatsTombstones;
 	QByteArray _secretChatsDhVerified;
 

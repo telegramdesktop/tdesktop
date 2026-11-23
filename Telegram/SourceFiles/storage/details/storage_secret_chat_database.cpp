@@ -424,6 +424,27 @@ SecretChatDatabase::~SecretChatDatabase() {
 	SecretChats::WipeAndClear(_contentKey);
 }
 
+void SecretChatDatabase::DiscardOrphanWitness(const QString &path) {
+	const auto file = QFileInfo(path);
+	const auto directory = file.dir().canonicalPath();
+	if (directory.isEmpty() || file.exists()) {
+		return;
+	}
+	const auto witness = QDir(directory).filePath(file.fileName())
+		+ QStringLiteral(".anchor");
+	if (QFileInfo(witness).isSymLink()) {
+		return;
+	}
+	for (const auto &name : {
+		witness + QStringLiteral("-journal"),
+		witness
+	}) {
+		if (QFile::exists(name) && !QFile::remove(name)) {
+			return;
+		}
+	}
+}
+
 auto SecretChatDatabase::Open(
 	const QString &path,
 	const QByteArray &subkey,
