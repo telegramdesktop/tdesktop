@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "history/history.h"
 #include "history/history_item.h"
+#include "history/history_item_components.h"
 #include "main/main_session.h"
 
 namespace HistoryView {
@@ -45,6 +46,9 @@ std::optional<FullMsgId> ReadSource(not_null<HistoryItem*> item) {
 		return std::nullopt;
 	} else if (item->history()->peer->isBroadcast()) {
 		return item->fullId();
+	} else if (!item->Has<HistoryMessageForwarded>()) {
+		// A message sent as a channel right in a group is no channel post.
+		return std::nullopt;
 	}
 	const auto from = item->originalSender();
 	const auto id = item->originalId();
