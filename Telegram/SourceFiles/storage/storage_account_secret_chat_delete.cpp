@@ -132,6 +132,16 @@ bool Account::publishSecretChatDeletions(
 		state.generation = std::max(
 			state.generation,
 			stored->generation);
+		std::erase_if(
+			state.operations,
+			[&](const auto &op) {
+			return op.durable
+				&& !ranges::any_of(
+				stored->operations,
+				[&](const auto &request) {
+				return request.token == op.request.token;
+			});
+		});
 		for (auto &request : stored->operations) {
 			const auto existing = ranges::find(
 				state.operations,
@@ -180,9 +190,10 @@ bool Account::publishSecretChatDeletions(
 		{},
 		&details::PendingDeletion::token);
 	const auto bytes = details::SerializeDeletionSnapshot(snapshot);
-	if (bytes.isEmpty()
-		|| !db->transaction(
-			[&] {
+	if (bytes.isEmpty()) {
+		return false;
+	}
+	if (!db->transaction([&] {
 		for (const auto &op : state.operations) {
 			if (op.durable
 				|| !op.notifyPeer
@@ -426,9 +437,10 @@ DeletionResult Account::retrySecretChatDeletion() {
 			state.operations,
 				[](const auto &op) { return op.durable; })) {
 			return {
-				.progress = DeletionProgress::DurablePending,
-				.advanced = true
-			};
+				.progress = state.operations.empty()
+				? DeletionProgress::Complete
+				: DeletionProgress::DurablePending,
+				.advanced = true };
 		}
 	}
 	state.nextOperation %= state.operations.size();
