@@ -239,6 +239,7 @@ public:
 	[[nodiscard]] rpl::producer<> unarchiveClicks() const;
 	[[nodiscard]] rpl::producer<> addClicks() const;
 	[[nodiscard]] rpl::producer<> blockClicks() const;
+	[[nodiscard]] rpl::producer<> notSpamClicks() const;
 	[[nodiscard]] rpl::producer<> shareClicks() const;
 	[[nodiscard]] rpl::producer<> reportClicks() const;
 	[[nodiscard]] rpl::producer<> closeClicks() const;
@@ -260,6 +261,7 @@ private:
 	object_ptr<Ui::FlatButton> _unarchive;
 	object_ptr<Ui::AbstractButton> _unarchiveIcon;
 	object_ptr<Ui::FlatButton> _block;
+	object_ptr<Ui::FlatButton> _notSpam;
 	object_ptr<Ui::FlatButton> _share;
 	object_ptr<Ui::FlatButton> _report;
 	object_ptr<Ui::AbstractButton> _reportIcon;
@@ -267,8 +269,8 @@ private:
 	object_ptr<BgButton> _requestChatBg;
 	object_ptr<Ui::FlatLabel> _requestChatInfo;
 	object_ptr<Ui::PaddingWrap<Ui::FlatLabel>> _emojiStatusInfo;
-	object_ptr<Ui::PaddingWrap<Ui::FlatLabel>> _botInviteInfo;
-	object_ptr<Ui::PlainShadow> _emojiStatusShadow;
+	object_ptr<Ui::PaddingWrap<Ui::FlatLabel>> _explanationInfo;
+	object_ptr<Ui::PlainShadow> _infoShadow;
 	object_ptr<Ui::RippleButton> _setBotPhoto;
 	base::unique_qptr<Ui::ImportantTooltip> _addTooltip;
 	base::Timer _addTooltipTimer;
@@ -321,6 +323,10 @@ ContactStatus::Bar::Bar(
 	this,
 	tr::lng_new_contact_block(tr::now, tr::upper),
 	st::historyContactStatusBlock)
+, _notSpam(
+	this,
+	tr::lng_new_contact_not_spam(tr::now, tr::upper),
+	st::historyContactStatusButton)
 , _share(
 	this,
 	tr::lng_new_contact_share(tr::now, tr::upper),
@@ -344,7 +350,7 @@ ContactStatus::Bar::Bar(
 		st::topBarArrowPadding.top(),
 		st::historyContactStatusMinSkip,
 		st::topBarArrowPadding.top()))
-, _botInviteInfo(
+, _explanationInfo(
 	this,
 	object_ptr<Ui::FlatLabel>(this, u""_q, st::historyEmojiStatusInfoLabel),
 	QMargins(
@@ -352,7 +358,7 @@ ContactStatus::Bar::Bar(
 		st::topBarArrowPadding.top(),
 		st::historyContactStatusMinSkip,
 		st::topBarArrowPadding.top()))
-, _emojiStatusShadow(this)
+, _infoShadow(this)
 , _setBotPhoto(
 	SetupSetBotPhotoButton(
 		object_ptr<BgButton>(this, st::historyContactStatusButton))) {
@@ -380,8 +386,8 @@ ContactStatus::Bar::Bar(
 		_emojiStatusRepaintScheduled = false;
 		QPainter(raw).fillRect(clip, st::historyComposeButtonBg);
 	}, lifetime());
-	_botInviteInfo->paintRequest(
-	) | rpl::on_next([raw = _botInviteInfo.data()](QRect clip) {
+	_explanationInfo->paintRequest(
+	) | rpl::on_next([raw = _explanationInfo.data()](QRect clip) {
 		QPainter(raw).fillRect(clip, st::historyComposeButtonBg);
 	}, lifetime());
 }
@@ -399,7 +405,10 @@ void ContactStatus::Bar::showState(
 	_unarchiveIcon->setVisible(_narrow && unarchive);
 	_block->setVisible(type == Type::AddOrBlock
 		|| type == Type::UnarchiveOrBlock
-		|| type == Type::BotInvite);
+		|| type == Type::BotInvite
+		|| type == Type::Spam);
+	const auto spam = (type == Type::Spam);
+	_notSpam->setVisible(spam);
 	_share->setVisible(type == Type::SharePhoneNumber);
 	_close->setVisible(
 		(!_narrow && type != Type::RequestChatInfo)
@@ -412,16 +421,16 @@ void ContactStatus::Bar::showState(
 	_requestChatInfo->setVisible(type == Type::RequestChatInfo);
 	_requestChatBg->setVisible(type == Type::RequestChatInfo);
 	_setBotPhoto->setVisible(type == Type::SetBotPhoto);
-	const auto has = !status.empty();
+	const auto has = !spam && !status.empty();
 	const auto emojiShadow = has
 		&& (type == Type::AddOrBlock || type == Type::UnarchiveOrBlock);
-	_emojiStatusShadow->setVisible(emojiShadow || type == Type::BotInvite);
+	_infoShadow->setVisible(emojiShadow || type == Type::BotInvite || spam);
 	const auto inviter = (type == Type::BotInvite)
 		? state.botInviter
 		: nullptr;
 	if (inviter) {
 		const auto owner = state.botOwner;
-		_botInviteInfo->entity()->setMarkedText((owner && owner != inviter)
+		_explanationInfo->entity()->setMarkedText((owner && owner != inviter)
 			? tr::lng_new_contact_bot_invited_owner(
 				tr::now,
 				lt_user,
@@ -434,8 +443,11 @@ void ContactStatus::Bar::showState(
 				lt_user,
 				tr::bold(inviter->name()),
 				tr::marked));
+	} else if (spam) {
+		_explanationInfo->entity()->setText(
+			tr::lng_new_contact_spam_about(tr::now));
 	}
-	_botInviteInfo->setVisible(inviter != nullptr);
+	_explanationInfo->setVisible(inviter || spam);
 	if (has) {
 		context.repaint = [=] { emojiStatusRepaint(); };
 		_emojiStatusInfo->entity()->setMarkedText(
@@ -489,6 +501,10 @@ rpl::producer<> ContactStatus::Bar::addClicks() const {
 
 rpl::producer<> ContactStatus::Bar::blockClicks() const {
 	return _block->clicks() | rpl::to_empty;
+}
+
+rpl::producer<> ContactStatus::Bar::notSpamClicks() const {
+	return _notSpam->clicks() | rpl::to_empty;
 }
 
 rpl::producer<> ContactStatus::Bar::shareClicks() const {
@@ -590,7 +606,15 @@ void ContactStatus::Bar::hideAddTooltip() {
 
 int ContactStatus::Bar::resizeGetHeight(int newWidth) {
 	refreshAddText(newWidth);
-	_close->moveToRight(0, 0, newWidth);
+	const auto spam = !_notSpam->isHidden();
+	auto top = 0;
+	if (spam) {
+		_explanationInfo->resizeToWidth(newWidth);
+		_explanationInfo->move(0, 0);
+		top = _explanationInfo->height();
+		_infoShadow->setGeometry(0, top, newWidth, st::lineWidth);
+	}
+	_close->moveToRight(0, top, newWidth);
 	const auto narrow = (newWidth < _close->width() * 2);
 	if (_narrow != narrow) {
 		_narrow = narrow;
@@ -626,7 +650,7 @@ int ContactStatus::Bar::resizeGetHeight(int newWidth) {
 	const auto available = newWidth - closeWidth;
 	const auto skip = st::historyContactStatusMinSkip;
 	if (available <= 2 * skip) {
-		return closeHeight;
+		return top + closeHeight;
 	}
 	const auto buttonWidth = [&](const object_ptr<Ui::FlatButton> &button) {
 		return button->textWidth() + 2 * skip;
@@ -637,7 +661,7 @@ int ContactStatus::Bar::resizeGetHeight(int newWidth) {
 			const object_ptr<Ui::FlatButton> &button,
 			int buttonWidth,
 			int rightTextMargin = 0) {
-		button->setGeometry(accumulatedLeft, 0, buttonWidth, closeHeight);
+		button->setGeometry(accumulatedLeft, top, buttonWidth, closeHeight);
 		button->setTextMargins({ 0, 0, rightTextMargin, 0 });
 		accumulatedLeft += buttonWidth;
 	};
@@ -652,12 +676,18 @@ int ContactStatus::Bar::resizeGetHeight(int newWidth) {
 			closeWidth);
 		placeButton(button, newWidth, margin);
 	};
-	const auto &leftButton = !_unarchive->isHidden()
+	const auto &leftButton = spam
+		? _block
+		: !_unarchive->isHidden()
 		? _unarchive
 		: (_add->isHidden() && !_block->isHidden())
 		? _report
 		: _add;
-	const auto &rightButton = _block->isHidden() ? _report : _block;
+	const auto &rightButton = spam
+		? _notSpam
+		: _block->isHidden()
+		? _report
+		: _block;
 	if (!leftButton->isHidden() && !rightButton->isHidden()) {
 		const auto leftWidth = buttonWidth(leftButton);
 		const auto rightWidth = buttonWidth(rightButton);
@@ -690,20 +720,22 @@ int ContactStatus::Bar::resizeGetHeight(int newWidth) {
 		placeOne(_share);
 		placeOne(_report);
 	}
-	if (_requestChatInfo->isHidden()) {
-		_botInviteInfo->resizeToWidth(newWidth);
-		_botInviteInfo->move(0, closeHeight);
-		const auto inviteHeight = _botInviteInfo->isHidden()
+	if (spam) {
+		return top + closeHeight;
+	} else if (_requestChatInfo->isHidden()) {
+		_explanationInfo->resizeToWidth(newWidth);
+		_explanationInfo->move(0, closeHeight);
+		const auto inviteHeight = _explanationInfo->isHidden()
 			? 0
-			: _botInviteInfo->height();
+			: _explanationInfo->height();
 		_emojiStatusInfo->resizeToWidth(newWidth);
 		_emojiStatusInfo->move(0, closeHeight + inviteHeight);
-		_emojiStatusShadow->setGeometry(
+		_infoShadow->setGeometry(
 			0,
 			closeHeight,
 			newWidth,
 			st::lineWidth);
-		_emojiStatusShadow->move(0, _close->height());
+		_infoShadow->move(0, _close->height());
 		return closeHeight
 			+ inviteHeight
 			+ (_emojiStatusInfo->isHidden()
@@ -865,6 +897,8 @@ auto ContactStatus::PeerState(not_null<PeerData*> peer)
 					.requestChatIsBroadcast = !!(settings.value
 						& PeerBarSetting::RequestChatIsBroadcast),
 				};
+			} else if (settings.value & PeerBarSetting::Spam) {
+				return { Type::Spam };
 			} else if (settings.value & PeerBarSetting::AutoArchived) {
 				return { Type::UnarchiveOrBlock };
 			} else if (settings.value & PeerBarSetting::BlockContact) {
@@ -912,23 +946,35 @@ void ContactStatus::setupState(not_null<PeerData*> peer, bool showInForum) {
 	_context = Core::TextContext({ .session = &peer->session() });
 	_inner->showState({}, {}, _context);
 	const auto channel = peer->asChannel();
+	auto resolvedStatus = PeerCustomStatus(
+		peer
+	) | rpl::map([](TextWithEntities &&status) {
+		return std::make_optional(std::move(status));
+	});
 	rpl::combine(
 		PeerState(peer),
-		PeerCustomStatus(peer),
+		rpl::single(
+			std::optional<TextWithEntities>()
+		) | rpl::then(std::move(resolvedStatus)),
 		((channel && !showInForum)
 			? Data::PeerFlagValue(channel, ChannelData::Flag::Forum)
 			: (rpl::single(false) | rpl::type_erased))
 	) | rpl::on_next([=](
 			State state,
-			TextWithEntities status,
+			std::optional<TextWithEntities> status,
 			bool hiddenByForum) {
+		if (!status
+			&& (state.type != State::Type::Spam)
+			&& (_state.type == State::Type::None)) {
+			return;
+		}
 		_state = state;
-		_status = status;
+		_status = status.value_or(TextWithEntities());
 		_hiddenByForum = hiddenByForum;
 		if (state.type == State::Type::None || hiddenByForum) {
 			_bar.toggleContent(false);
 		} else {
-			_inner->showState(state, std::move(status), _context);
+			_inner->showState(state, _status, _context);
 			_bar.toggleContent(true);
 		}
 	}, _bar.lifetime());
@@ -938,6 +984,7 @@ void ContactStatus::setupHandlers(not_null<PeerData*> peer) {
 	if (const auto user = peer->asUser()) {
 		setupAddHandler(user);
 		setupBlockHandler(user);
+		setupNotSpamHandler(user);
 		setupShareHandler(user);
 		setupSetBotPhotoHandler(user);
 	}
@@ -967,6 +1014,40 @@ void ContactStatus::setupBlockHandler(not_null<UserData*> user) {
 			user,
 			suggestReport,
 			Window::ClearChat{}));
+	}, _bar.lifetime());
+}
+
+void ContactStatus::setupNotSpamHandler(not_null<UserData*> user) {
+	_inner->notSpamClicks(
+	) | rpl::filter([=] {
+		return (_state.type == State::Type::Spam)
+			&& user->isSpamMarked()
+			&& !user->notSpamRequestId();
+	}) | rpl::on_next([=] {
+		const auto show = _controller->uiShow();
+		const auto release = [=](mtpRequestId requestId) {
+			if (user->notSpamRequestId() == requestId) {
+				user->setNotSpamRequestId(0);
+			}
+		};
+		user->setNotSpamRequestId(user->session().api().request(
+			MTPmessages_ReportNotSpam(user->input())
+		).done([=](const MTPBool &result, mtpRequestId requestId) {
+			if (mtpIsTrue(result)) {
+				show->showToast({
+					.title = tr::lng_new_contact_not_spam_title(tr::now),
+					.text = tr::lng_new_contact_not_spam_text(
+						tr::now,
+						tr::marked),
+					.icon = &st::toastCheckIcon,
+				});
+			} else {
+				release(requestId);
+			}
+		}).fail([=](const MTP::Error &error, mtpRequestId requestId) {
+			MTP::ShowErrorFallback(show, error);
+			release(requestId);
+		}).send());
 	}, _bar.lifetime());
 }
 
@@ -1090,10 +1171,9 @@ void ContactStatus::showBotInviteReportBox(not_null<UserData*> bot) {
 }
 
 void ContactStatus::setupCloseHandler(not_null<PeerData*> peer) {
-	const auto request = _bar.lifetime().make_state<mtpRequestId>(0);
 	_inner->closeClicks(
 	) | rpl::filter([=] {
-		return !(*request);
+		return (_state.type != State::Type::None);
 	}) | rpl::on_next([=] {
 		if (_state.type == State::Type::SetBotPhoto) {
 			if (const auto user = peer->asUser()) {
@@ -1106,7 +1186,7 @@ void ContactStatus::setupCloseHandler(not_null<PeerData*> peer) {
 			return;
 		}
 		peer->setBarSettings(0);
-		*request = peer->session().api().request(
+		peer->session().api().request(
 			MTPmessages_HidePeerSettingsBar(peer->input())
 		).send();
 	}, _bar.lifetime());

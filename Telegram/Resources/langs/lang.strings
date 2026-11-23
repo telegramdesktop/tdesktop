@@ -198,6 +198,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_scam_badge" = "SCAM";
 "lng_fake_badge" = "FAKE";
 "lng_direct_badge" = "DIRECT";
+"lng_spam_badge" = "SPAM";
 
 "lng_remember" = "Remember this choice";
 
@@ -5060,9 +5061,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_new_contact_add_name" = "Add {user} to contacts";
 "lng_new_contact_add_done" = "{user} is now in your contacts";
 "lng_new_contact_unarchive" = "Unarchive";
+"lng_new_contact_not_spam" = "Not spam";
+"lng_new_contact_not_spam_title" = "Noted!";
+"lng_new_contact_not_spam_text" = "The chat was moved to your main list.";
 "lng_new_contact_from_request_channel" = "{user} is an admin of {name}, a channel you requested to join.";
 "lng_new_contact_from_request_group" = "{user} is an admin of {name}, a group you requested to join.";
 "lng_new_contact_bot_invited_owner" = "{user} invited you to this bot owned by {owner}.";
+"lng_new_contact_spam_about" = "This message was automatically marked as spam.";
 "lng_new_contact_about_status" = "This account uses {emoji} as a custom status next to its\nname. Such emoji statuses are available to all\nsubscribers of {link}.";
 "lng_new_contact_about_status_link" = "Telegram Premium";
 "lng_new_contact_not_contact" = "Not a contact";
@@ -6138,6 +6143,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_sr_chat_verified" = "Verified";
 "lng_sr_chat_scam" = "Scam";
 "lng_sr_chat_fake" = "Fake";
+"lng_sr_chat_spam" = "Spam";
 "lng_sr_chat_pinned" = "Pinned";
 "lng_sr_chat_unread#one" = "{count} new message";
 "lng_sr_chat_unread#other" = "{count} new messages";

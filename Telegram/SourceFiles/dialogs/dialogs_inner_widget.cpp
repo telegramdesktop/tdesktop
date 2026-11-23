@@ -563,6 +563,20 @@ InnerWidget::InnerWidget(
 		}
 	}, lifetime());
 
+	session().changes().peerUpdates(
+		UpdateFlag::SpamMark
+	) | rpl::on_next([=](const Data::PeerUpdate &update) {
+		const auto peer = update.peer;
+		if (const auto history = peer->owner().historyLoaded(peer)) {
+			_activeSubItemsRow = nullptr;
+			invalidateCachedRow(RowsCacheKey(history));
+			updateDialogRow(
+				RowDescriptor(history, FullMsgId()),
+				QRect(),
+				UpdateRowSection::Default | UpdateRowSection::Filtered);
+		}
+	}, lifetime());
+
 	session().changes().messageUpdates(
 		Data::MessageUpdate::Flag::DialogRowRefresh
 	) | rpl::on_next([=](const Data::MessageUpdate &update) {

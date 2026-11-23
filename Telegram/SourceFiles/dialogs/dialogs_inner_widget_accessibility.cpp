@@ -28,6 +28,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "ui/text/format_values.h"
+#include "ui/unread_badge.h"
 
 namespace Dialogs {
 namespace {
@@ -47,6 +48,20 @@ namespace {
 		return tr::lng_sr_chat_channel(tr::now);
 	} else if (peer->isMegagroup() || peer->isChat()) {
 		return tr::lng_sr_chat_group(tr::now);
+	}
+	return QString();
+}
+
+[[nodiscard]] QString ChatWarningString(not_null<PeerData*> peer) {
+	const auto type = Ui::WarningBadgeType(peer, peer->isSpamMarked());
+	if (!type) {
+		return QString();
+	}
+	switch (*type) {
+	case Ui::TextBadgeType::Spam: return tr::lng_sr_chat_spam(tr::now);
+	case Ui::TextBadgeType::Scam: return tr::lng_sr_chat_scam(tr::now);
+	case Ui::TextBadgeType::Fake: return tr::lng_sr_chat_fake(tr::now);
+	case Ui::TextBadgeType::Direct: break;
 	}
 	return QString();
 }
@@ -199,10 +214,9 @@ QString RowAccessibilityName(
 
 	parts << peer->name();
 
-	if (peer->isScam()) {
-		parts << tr::lng_sr_chat_scam(tr::now);
-	} else if (peer->isFake()) {
-		parts << tr::lng_sr_chat_fake(tr::now);
+	const auto warning = ChatWarningString(peer);
+	if (!warning.isEmpty()) {
+		parts << warning;
 	}
 
 	if (const auto user = peer->asUser()) {
@@ -350,12 +364,7 @@ QString SubItemValue(
 	case SubItem::Name:
 		return peer->name();
 	case SubItem::Warning:
-		if (peer->isScam()) {
-			return tr::lng_sr_chat_scam(tr::now);
-		} else if (peer->isFake()) {
-			return tr::lng_sr_chat_fake(tr::now);
-		}
-		return {};
+		return ChatWarningString(peer);
 	case SubItem::Premium:
 		if (const auto user = peer->asUser()) {
 			if (user->isPremium()) {

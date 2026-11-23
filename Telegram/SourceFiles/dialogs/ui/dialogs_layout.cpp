@@ -928,6 +928,7 @@ void PaintRow(
 			.customEmojiRepaint = customEmojiRepaint,
 			.now = context.now,
 			.paused = context.paused,
+			.spam = (history && history->peer->isSpamMarked()),
 		});
 		rectForName.setWidth(rectForName.width() - badgeWidth);
 	};
