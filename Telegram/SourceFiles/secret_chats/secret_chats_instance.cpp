@@ -139,6 +139,7 @@ void Instance::start() {
 		return;
 	}
 	_locked = false;
+	_qts = local.secretChatsQts();
 	scheduleDeletionRetry();
 	for (const auto id : local.secretChatsIds()) {
 		const auto rawId = rawIdFromSecretChatId(id);
@@ -1283,6 +1284,16 @@ InboundAdmission Instance::processMessage(
 	}
 	const auto chat = chatByRawId(chatId);
 	if (!chat) {
+		if (ranges::contains(
+				_session->local().secretChatsIds(),
+				secretChatIdFromRawId(chatId))) {
+			LOG((
+				"SecretChats Error: message for stored but "
+				"unloaded chat %1, "
+				"holding.")
+				.arg(chatId));
+			return InboundAdmission::RetryStorage;
+		}
 		LOG(("SecretChats Info: message for unknown chat %1, "
 			"dropping."
 			).arg(chatId));
