@@ -4337,6 +4337,11 @@ void Session::photoApplyFields(
 		videoStartTime);
 }
 
+DocumentData *Session::documentIfExists(DocumentId id) const {
+	const auto i = _documents.find(id);
+	return (i != _documents.cend()) ? i->second.get() : nullptr;
+}
+
 not_null<DocumentData*> Session::document(DocumentId id) {
 	auto i = _documents.find(id);
 	if (i == _documents.cend()) {

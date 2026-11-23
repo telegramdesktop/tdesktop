@@ -222,11 +222,11 @@ void WipeUnsharedImagePixels(QImage &image) {
 	if (!data.vid().v || !data.vdc_id().v || data.vsize().v <= 0) {
 		return std::nullopt;
 	}
-	auto reference = qba(data.vfile_reference());
-	if (reference.isEmpty()) {
-		reference = session->data().document(
-			data.vid().v)->fileReference();
+	if (const auto existing = session->data().documentIfExists(
+		data.vid().v)) {
+		return MaterializedMedia{ .document = existing };
 	}
+	const auto reference = qba(data.vfile_reference());
 	const auto document = session->data().document(
 		data.vid().v,
 		data.vaccess_hash().v,
