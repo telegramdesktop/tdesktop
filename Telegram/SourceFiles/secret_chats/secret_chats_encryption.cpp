@@ -409,8 +409,11 @@ void EncryptFileContentsInPlace(const FileSecret &secret, QByteArray &data) {
 	const auto size = data.size();
 	const auto padding = (16 - (size % 16)) % 16;
 	if (padding) {
-		data.resize(size + padding);
-		memset(data.data() + size, 0, padding);
+		auto padded = QByteArray(size + padding, Qt::Uninitialized);
+		memcpy(padded.data(), data.constData(), size);
+		memset(padded.data() + size, 0, padding);
+		WipeAndClear(data);
+		data = std::move(padded);
 	}
 	FileEncryptor(secret).feedInPlace(bytes::make_detached_span(data));
 }
