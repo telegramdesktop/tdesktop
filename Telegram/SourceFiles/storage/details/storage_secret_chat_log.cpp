@@ -1727,6 +1727,7 @@ void SecretChatLog::readJournal() {
 		_hadJournal = true;
 	}
 	if (_journalCount > kJournalMaxEntries) {
+		file.close();
 		(void)compactJournal();
 	}
 }
