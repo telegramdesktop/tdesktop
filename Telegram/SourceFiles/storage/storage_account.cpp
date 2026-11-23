@@ -3592,11 +3592,14 @@ bool Account::hasSecretChatDatabase() {
 }
 
 void Account::discardOrphanSecretChatWitness() {
-	if (!readPrefGeneric("secret-chats-database").has_value()
-		&& !QFile::exists(_basePath + u"scmk"_q)
+	if (!QFile::exists(_basePath + u"scmk"_q)
 		&& !QFile::exists(_basePath + u"scmkb"_q)) {
 		details::SecretChatDatabase::DiscardOrphanWitness(
 			_basePath + u"secret-chats.db"_q);
+		if (!QFile::exists(_basePath + u"secret-chats.db"_q)
+			&& !QFile::exists(_basePath + u"secret-chats.db.anchor"_q)) {
+			clearPref("secret-chats-database");
+		}
 	}
 }
 
