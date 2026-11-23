@@ -95,6 +95,7 @@ private:
 		std::vector<FinalizedReadMetric>> _pending;
 	base::flat_map<not_null<PeerData*>, mtpRequestId> _requests;
 	base::Timer _timer;
+	crl::time _floodUntil = 0;
 
 };
 

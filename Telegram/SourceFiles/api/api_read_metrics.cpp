@@ -85,6 +85,10 @@ bool ReadMetrics::isQuitPrevent() {
 }
 
 void ReadMetrics::send() {
+	if (const auto wait = _floodUntil - crl::now(); wait > 0) {
+		_timer.callOnce(wait); // Sent when the server's wait is over.
+		return;
+	}
 	const auto oldest = base::unixtime::now() - kMaxEventAge;
 	for (auto i = _pending.begin(); i != _pending.end();) {
 		if (_requests.contains(i->first)) {
@@ -169,7 +173,9 @@ void ReadMetrics::send() {
 			auto &list = _pending[peer];
 			list.insert(list.begin(), batch.begin(), batch.end());
 			const auto seconds = error.type().mid(flood.size()).toInt();
-			_timer.callOnce(seconds * crl::time(1000));
+			const auto now = crl::now();
+			_floodUntil = std::max(_floodUntil, now + seconds * crl::time(1000));
+			_timer.callOnce(_floodUntil - now);
 		}).handleAllErrors().send();
 
 		_requests.emplace(peer, requestId);
