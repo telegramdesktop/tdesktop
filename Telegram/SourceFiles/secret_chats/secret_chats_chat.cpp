@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_folder.h"
 #include "data/data_media_types.h"
 #include "data/data_photo.h"
+#include "data/data_photo_media.h"
 #include "data/data_secret_chat.h"
 #include "data/data_send_action.h"
 #include "data/data_session.h"
@@ -2459,10 +2460,16 @@ void Chat::scrubRecordMedia(const HistoryRecord &record) {
 	}
 	if (livePhoto) {
 		livePhoto->cancel();
+		if (const auto active = livePhoto->activeMediaView()) {
+			active->wipeBytes();
+		}
 		livePhoto->clearLocalCache();
 	}
 	if (envelopePhoto && envelopePhoto != livePhoto) {
 		envelopePhoto->cancel();
+		if (const auto active = envelopePhoto->activeMediaView()) {
+			active->wipeBytes();
+		}
 		envelopePhoto->clearLocalCache();
 	}
 	for (const auto document : { liveDocument, envelopeDocument }) {
@@ -2647,8 +2654,12 @@ void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
 		auto complete = true;
 		for (auto j = 0; j != int(indexes.size()); ++j) {
 			auto &record = _history[indexes[j]];
-			if (!record.payloadLoaded
-				|| record.payloadUnreadable) {
+			if (record.payloadUnreadable) {
+				deadlines.emplace(
+					record.msgId,
+					now + record.ttl);
+				continue;
+			} else if (!record.payloadLoaded) {
 				complete = false;
 				break;
 			} else if (countdownOnOpen(record)) {
@@ -2729,7 +2740,10 @@ void Chat::applyMessagesRead(TimeId maxDate, TimeId readAt) {
 			continue;
 		}
 		ensurePayloadAt(i);
-		if (!record.payloadLoaded || record.payloadUnreadable) {
+		if (record.payloadUnreadable) {
+			deadlines.emplace(record.msgId, readAt + record.ttl);
+			continue;
+		} else if (!record.payloadLoaded) {
 			complete = false;
 			break;
 		} else if (peerReportsOpen(record)) {

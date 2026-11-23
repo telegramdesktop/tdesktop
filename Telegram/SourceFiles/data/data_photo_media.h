@@ -36,6 +36,7 @@ public:
 	[[nodiscard]] QSize videoSize(PhotoSize size) const;
 	void videoWanted(PhotoSize size, Data::FileOrigin origin);
 	void setVideo(PhotoSize size, QByteArray content);
+	void wipeBytes();
 
 	[[nodiscard]] bool loaded() const;
 	[[nodiscard]] float64 progress() const;

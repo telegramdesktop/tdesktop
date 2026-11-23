@@ -16,8 +16,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/platform_file_utilities.h"
 #include "storage/file_download.h"
 
-#include <QtGui/QGuiApplication>
 #include <QtGui/QClipboard>
+#include <QtGui/QGuiApplication>
+#include <openssl/crypto.h>
 
 namespace Data {
 
@@ -29,6 +30,20 @@ PhotoMedia::PhotoMedia(not_null<PhotoData*> owner)
 // In DocumentData::collectLocalData a shared_ptr is sent on_main.
 // In case this is a problem the ~Gif code should be rewritten.
 PhotoMedia::~PhotoMedia() = default;
+
+void PhotoMedia::wipeBytes() {
+	const auto wipe = [](QByteArray &bytes) {
+		if (!bytes.isEmpty() && bytes.isDetached()) {
+			OPENSSL_cleanse(bytes.data(), bytes.size());
+		}
+		bytes = QByteArray();
+	};
+	for (auto &image : _images) {
+		wipe(image.bytes);
+	}
+	wipe(_videoBytesSmall);
+	wipe(_videoBytesLarge);
+}
 
 not_null<PhotoData*> PhotoMedia::owner() const {
 	return _owner;
