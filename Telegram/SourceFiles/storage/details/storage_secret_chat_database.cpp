@@ -268,8 +268,10 @@ bool SecretChatDatabase::transaction(const std::function<bool()> &operation) {
 			return false;
 		}
 		const auto ok = operation();
-		_rollback = _rollback || !ok;
-		return ok;
+		_rollback = _rollback
+			|| !ok
+			|| tdesktop_sqlite3_get_autocommit(_handle);
+		return !_rollback;
 	}
 	if (!Execute(_handle, "BEGIN IMMEDIATE")) {
 		return false;
