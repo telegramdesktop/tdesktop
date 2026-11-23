@@ -818,9 +818,9 @@ void NewsList::updateReadMetrics() {
 		return;
 	}
 	_readMetrics->setScreenActive(_controller->widget()->countingReads());
-	const auto top = readingTop();
+	confirmHidden(readingTop(), readingTop() + readingHeight());
+	const auto top = readingTop(); // A collapse scrolls.
 	const auto bottom = top + readingHeight();
-	releaseDislikes(top, bottom);
 	_readMetrics->startBatch(top, bottom);
 	if (top < _visibleBottom) {
 		for (auto i = findRow(top); i != end(_rows); ++i) {
@@ -956,15 +956,33 @@ void NewsList::finishCollapse(not_null<Ui::NewsRow*> row) {
 	});
 }
 
-// Sends the held Not interested of every card outside the visible range,
-// all of them by default (§5: its toast closed).
-void NewsList::releaseDislikes(int visibleTop, int visibleBottom) {
+// Sends the held Not interested of every card, as the list goes.
+void NewsList::releaseDislikes() {
 	auto &events = _controller->session().api().feedEvents();
+	for (const auto &[row, hidden] : _hidden) {
+		events.release(hidden.dislike);
+	}
+}
+
+// A card outside the visible range is confirmed (§5: its toast closed):
+// its Not interested is sent and the card goes with its Undo. All of them
+// by default, as the list hides.
+void NewsList::confirmHidden(int visibleTop, int visibleBottom) {
+	auto &events = _controller->session().api().feedEvents();
+	auto confirmed = std::vector<not_null<Ui::NewsRow*>>();
 	for (const auto &[row, hidden] : _hidden) {
 		if (row->top() >= visibleBottom
 			|| row->top() + row->height() <= visibleTop) {
 			events.release(hidden.dislike);
+			confirmed.push_back(row);
 		}
+	}
+	if (!confirmed.empty()) {
+		mutate([&] {
+			for (const auto row : confirmed) {
+				finishCollapse(row);
+			}
+		});
 	}
 }
 
@@ -1446,7 +1464,7 @@ void NewsList::showEvent(QShowEvent *e) {
 
 void NewsList::hideEvent(QHideEvent *e) {
 	_shown = false;
-	releaseDislikes();
+	confirmHidden();
 	if (_readMetrics) {
 		_readMetrics->setScreenActive(false);
 	}
