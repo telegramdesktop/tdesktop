@@ -72,15 +72,7 @@ bool Account::writeSecretChatSession(
 auto Account::readSecretChatSession(SecretChatId id)
 -> std::optional<std::pair<QByteArray, QByteArray>> {
 	const auto db = secretChatDatabase();
-	if (!db) {
-		return std::nullopt;
-	}
-	auto state = db->get(id.bare, Collection::Session, 0);
-	auto keys = db->get(id.bare, Collection::Keys, 0);
-	if (!state || !keys || state->isEmpty() || keys->isEmpty()) {
-		return std::nullopt;
-	}
-	return std::pair(std::move(*state), std::move(*keys));
+	return db ? db->readSession(id.bare) : std::nullopt;
 }
 
 bool Account::writeSecretChatsIndex(int32 qts) {

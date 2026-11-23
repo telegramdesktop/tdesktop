@@ -5,6 +5,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 struct tdesktop_sqlite3;
@@ -56,6 +57,8 @@ public:
 		quint64 chat,
 		Collection kind) const;
 
+	[[nodiscard]] std::optional<std::pair<QByteArray,
+		QByteArray>> readSession(quint64 chat) const;
 	[[nodiscard]] std::optional<std::vector<quint64>> chats() const;
 
 	[[nodiscard]] quint64 payloadRowsRead() const {

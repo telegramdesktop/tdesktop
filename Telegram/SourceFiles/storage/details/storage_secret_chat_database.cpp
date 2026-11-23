@@ -410,6 +410,26 @@ auto SecretChatDatabase::list(quint64 chat, Collection kind) const
 	}
 }
 
+auto SecretChatDatabase::readSession(quint64 chat) const
+-> std::optional<std::pair<QByteArray, QByteArray>> {
+	auto statement = Prepare(
+		_handle,
+		"SELECT s.value,k.value FROM records s JOIN records k"
+		" ON k.chat=s.chat AND k.id=s.id AND k.kind=?3"
+		" WHERE s.chat=?1 AND s.kind=?2 AND s.id=0");
+	if (!Bind(statement, chat, Collection::Session)
+		|| tdesktop_sqlite3_bind_int(
+			statement.get(),
+			3,
+			int(Collection::Keys)) != SQLITE_OK
+		|| tdesktop_sqlite3_step(statement.get()) != SQLITE_ROW
+		|| !tdesktop_sqlite3_column_bytes(statement.get(), 0)
+		|| !tdesktop_sqlite3_column_bytes(statement.get(), 1)) {
+		return std::nullopt;
+	}
+	return std::pair(Blob(statement, 0), Blob(statement, 1));
+}
+
 auto SecretChatDatabase::chats() const
 	-> std::optional<std::vector<quint64>> {
 	auto statement = Prepare(
