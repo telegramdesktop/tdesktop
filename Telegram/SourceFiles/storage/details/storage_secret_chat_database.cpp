@@ -516,11 +516,13 @@ auto SecretChatDatabase::Open(
 	}
 	if (!Execute(
 		handle,
-		"PRAGMA main.synchronous=FULL; PRAGMA "
-		"witness.synchronous=FULL;"
+		"PRAGMA main.synchronous=EXTRA; PRAGMA "
+		"witness.synchronous=EXTRA;"
 			"PRAGMA fullfsync=ON; PRAGMA secure_delete=ON; "
 			"PRAGMA "
-				"trusted_schema=OFF;")) {
+				"trusted_schema=OFF;")
+		|| Scalar(handle, "PRAGMA main.synchronous") != 3
+		|| Scalar(handle, "PRAGMA witness.synchronous") != 3) {
 		return nullptr;
 	}
 	const auto valid = [&] {
