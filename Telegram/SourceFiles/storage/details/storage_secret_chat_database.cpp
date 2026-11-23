@@ -264,6 +264,9 @@ auto SecretChatDatabase::Open(
 
 bool SecretChatDatabase::transaction(const std::function<bool()> &operation) {
 	if (_inTransaction) {
+		if (_rollback || tdesktop_sqlite3_get_autocommit(_handle)) {
+			return false;
+		}
 		const auto ok = operation();
 		_rollback = _rollback || !ok;
 		return ok;
@@ -280,7 +283,10 @@ bool SecretChatDatabase::transaction(const std::function<bool()> &operation) {
 		_inTransaction = false;
 	});
 	const auto before = tdesktop_sqlite3_total_changes64(_handle);
-	if (!GenerationsMatch(_handle) || !operation() || _rollback) {
+	if (!GenerationsMatch(_handle)
+		|| !operation()
+		|| _rollback
+		|| tdesktop_sqlite3_get_autocommit(_handle)) {
 		return false;
 	}
 	if (tdesktop_sqlite3_total_changes64(_handle) != before
@@ -299,7 +305,7 @@ bool SecretChatDatabase::transaction(const std::function<bool()> &operation) {
 bool SecretChatDatabase::write(tdesktop_sqlite3_stmt *statement) {
 	const auto step = [&] {
 		return tdesktop_sqlite3_step(statement) == SQLITE_DONE; };
-	return _inTransaction ? step() : transaction(step);
+	return transaction(step);
 }
 
 bool SecretChatDatabase::put(
