@@ -1030,6 +1030,11 @@ std::vector<char> Instance::writeSearchSlots(
 			.slot = slot.slot,
 		});
 	}
+	const auto wipe = gsl::finally([&] {
+		for (auto &entry : converted) {
+			WipeAndClear(entry.slot);
+		}
+	});
 	return _session->local().writeSecretChatSearchSlots(id, converted);
 }
 

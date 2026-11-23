@@ -729,7 +729,7 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 
 QByteArray SerializeStateKeys(const ChatState &state) {
 	auto result = QByteArray();
-	result.reserve(64
+	result.reserve(128
 		+ state.key.size()
 		+ state.keyHash.size()
 		+ state.dhPrime.size()

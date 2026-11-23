@@ -202,12 +202,18 @@ bool Chat::writeRecord(HistoryRecord &record, bool update) {
 		return false;
 	}
 	RefreshMediaFlags(record);
-	const auto slot = Search::BuildSlot(record.text, record.hasMedia);
+	auto slot = Search::BuildSlot(record.text, record.hasMedia);
+	auto slotBytes = Search::SerializeSlot(slot);
 	auto plain = SerializePayload(record);
-	const auto wipe = gsl::finally([&] { WipeAndClear(plain); });
+	const auto wipe = gsl::finally([&] {
+		WipeAndClear(plain);
+		WipeAndClear(slotBytes);
+		Search::WipeSlot(slot);
+	});
 	auto location
 		= std::optional<Storage::details::SecretChatLogLocation>();
-	const auto saved = session().local().secretChatTransaction([&] {
+	const auto saved = session().local().secretChatTransaction(
+		[&] {
 		location = _owner->writeHistoryPayload(
 			id(),
 			record.msgId,
@@ -218,7 +224,7 @@ bool Chat::writeRecord(HistoryRecord &record, bool update) {
 			|| !_owner->writeSearchSlot(
 				id(),
 				record.msgId,
-				Search::SerializeSlot(slot))
+				slotBytes)
 			|| SearchInjectPoint("slot-head")) {
 			return false;
 		}
