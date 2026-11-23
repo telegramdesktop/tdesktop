@@ -206,6 +206,8 @@ private:
 		PasscodeDerivation &derived,
 		quint32 generation) const;
 	void migrateFromLegacy(const QByteArray &passcode);
+	[[nodiscard]] PasscodeDerivation prepareMigrationWrap(
+		const QByteArray &passcode) const;
 	[[nodiscard]] QByteArray prepareAccountsInfo() const;
 	[[nodiscard]] QByteArray prepareAccountsInfo(
 		const std::vector<qint32> &indices) const;

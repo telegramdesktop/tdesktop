@@ -137,6 +137,21 @@ void QuarantineKeyData(const QString &name, const QString &path) {
 		mac.size());
 }
 
+[[nodiscard]] QByteArray MigrationSaltFromLocalKey(
+		const MTP::AuthKeyPtr &localKey) {
+	Expects(localKey != nullptr);
+
+	constexpr auto kInfo = "tprivate legacy migration salt v1";
+	const auto mac = openssl::HmacSha256(
+		localKey->data(),
+		bytes::const_span(
+			reinterpret_cast<const bytes::type*>(kInfo),
+			sizeof(kInfo) - 1));
+	return QByteArray(
+		reinterpret_cast<const char*>(mac.data()),
+		mac.size());
+}
+
 [[nodiscard]] bool SameWrapKey(const PasscodeWrap &a, const PasscodeWrap &b) {
 	return (a.kdf.kind == b.kdf.kind)
 		&& (a.kdf.memory == b.kdf.memory)
@@ -539,7 +554,7 @@ void Domain::migrateFromLegacy(const QByteArray &passcode) {
 		_keyData->committed = 0;
 		setSecretChatsPasscodeSecret({});
 	} else {
-		auto fresh = prepareNewWrap(passcode);
+		auto fresh = prepareMigrationWrap(passcode);
 		const auto wrapKey = installPasscodeWrap(*_keyData, fresh, 1);
 		if (!wrapKey) {
 			return;
@@ -975,6 +990,19 @@ PasscodeDerivation Domain::prepareNewWrap(const QByteArray &passcode) const {
 			.kdf = DefaultPasscodeKdf(),
 			.salt = RandomSalt(),
 		}),
+		passcode);
+}
+
+PasscodeDerivation Domain::prepareMigrationWrap(
+		const QByteArray &passcode) const {
+	Expects(_localKey != nullptr);
+
+	return PasscodeDerivation(
+		std::make_unique<PasscodeWrap>(
+			PasscodeWrap{
+				.kdf = DefaultPasscodeKdf(),
+				.salt = MigrationSaltFromLocalKey(_localKey),
+			}),
 		passcode);
 }
 
