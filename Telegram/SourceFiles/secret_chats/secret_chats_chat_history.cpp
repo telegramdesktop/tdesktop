@@ -301,7 +301,11 @@ void Chat::loadHistoryRecords() {
 		const auto &record = _history[i];
 		if (record.out
 			&& !record.ttlChange
-			&& record.fileMissing) {
+			&& record.fileMissing
+			&& !ranges::contains(
+				_state.outbox,
+				record.msgId,
+				&OutboxOp::msgId)) {
 			dropped.push_back(i);
 		}
 	}

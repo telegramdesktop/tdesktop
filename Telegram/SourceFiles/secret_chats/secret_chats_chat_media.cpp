@@ -225,6 +225,9 @@ HistoryItem *Chat::createMaterializedMediaItem(const HistoryRecord &record) {
 	auto fields = HistoryItemCommonFields{
 		.id = MsgId(record.msgId),
 		.flags = MessageFlag::Local
+			| (record.out && record.fileMissing
+				? MessageFlag::BeingSent
+				: MessageFlag())
 			| MessageFlag::HasFromId
 			| (replyTo
 				? MessageFlag::HasReplyInfo
