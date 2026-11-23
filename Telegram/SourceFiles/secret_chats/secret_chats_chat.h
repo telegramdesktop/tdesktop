@@ -19,7 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_search.h"
 #include "secret_chats/secret_chats_store.h"
 #include "secret_scheme.h"
-#include "storage/details/storage_secret_chat_log.h"
+#include "storage/details/storage_secret_chat_records.h"
 
 class History;
 class HistoryItem;

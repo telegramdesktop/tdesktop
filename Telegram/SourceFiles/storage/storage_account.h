@@ -14,10 +14,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/cache/storage_cache_database.h"
 #include "storage/details/storage_secret_chat_database.h"
 #include "storage/details/storage_secret_chat_file.h"
-#include "storage/details/storage_secret_chat_log.h"
 #include "storage/details/storage_secret_chat_master.h"
+#include "storage/details/storage_secret_chat_records.h"
 #include "storage/storage_account_secret_chat_database.h"
 #include "storage/storage_account_secret_chat_delete.h"
+#include "storage/storage_encryption.h"
 #include "webview/webview_common.h"
 
 class History;
@@ -51,7 +52,6 @@ namespace details {
 struct ReadSettingsContext;
 struct FileReadDescriptor;
 struct SecretChatLogOp;
-class SecretChatLog;
 class SecretChatMasterKey;
 } // namespace details
 

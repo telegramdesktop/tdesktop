@@ -7,27 +7,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "storage/details/storage_secret_chat_records.h"
 #include "storage/storage_encrypted_file.h"
 
 #include <QtCore/QByteArray>
 #include <unordered_map>
 
 namespace Storage::details {
-
-struct SecretChatLogOp {
-	enum class Type : qint32 {
-		Append = 1,
-		Update = 2,
-		Remove = 3,
-		Clear = 4,
-		Format = 5,
-		AppendBatch = 6,
-	};
-
-	Type type = Type::Append;
-	qint64 key = 0;
-	QByteArray payload;
-};
 
 struct SecretChatLogBatchEntry {
 	qint64 key = 0;
@@ -42,22 +28,6 @@ struct SecretChatLogAnchor {
 struct SecretChatLogChain {
 	QByteArray prev;
 	int64 seq = 0;
-};
-
-struct SecretChatLogLocation {
-	int64 offset = -1;
-	int64 seq = 0;
-	QByteArray mac;
-
-	[[nodiscard]] bool valid() const {
-		return (offset >= 0) && (seq > 0) && (mac.size() == 32);
-	}
-};
-
-struct SecretChatLogEntry {
-	qint64 key = 0;
-	QByteArray payload;
-	SecretChatLogLocation location;
 };
 
 class SecretChatLog final {

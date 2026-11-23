@@ -11,7 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_media_tl.h"
 #include "secret_scheme.h"
-#include "storage/details/storage_secret_chat_deletion_file.h"
+#include "storage/details/storage_secret_chat_deletion_snapshot.h"
 
 class PhotoData;
 class DocumentData;

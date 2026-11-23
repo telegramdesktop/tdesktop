@@ -1,7 +1,7 @@
 #pragma once
 
-#include "storage/details/storage_secret_chat_deletion_file.h"
-#include "storage/details/storage_secret_chat_log.h"
+#include "storage/details/storage_secret_chat_deletion_snapshot.h"
+#include "storage/details/storage_secret_chat_records.h"
 
 namespace Storage {
 

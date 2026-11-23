@@ -18,20 +18,13 @@ set(td_secret_core_sources
     secret_chats/secret_core_pch.h
     storage/details/storage_secret_chat_database.cpp
     storage/details/storage_secret_chat_database.h
-    storage/details/storage_secret_chat_deletion_file.cpp
-    storage/details/storage_secret_chat_deletion_file.h
+    storage/details/storage_secret_chat_deletion_snapshot.cpp
+    storage/details/storage_secret_chat_deletion_snapshot.h
+    storage/details/storage_secret_chat_records.h
     storage/details/storage_secret_chat_file.cpp
     storage/details/storage_secret_chat_file.h
-    storage/details/storage_secret_chat_keys.cpp
-    storage/details/storage_secret_chat_keys.h
-    storage/details/storage_secret_chat_log.cpp
-    storage/details/storage_secret_chat_log.h
     storage/details/storage_secret_chat_master.cpp
     storage/details/storage_secret_chat_master.h
-    storage/details/storage_secret_chat_shred.cpp
-    storage/details/storage_secret_chat_shred.h
-    storage/details/storage_secret_chat_log_batch.cpp
-    storage/details/storage_secret_chat_log_batch.h
     storage/details/storage_secret_chat_master_file.cpp
     storage/details/storage_secret_chat_master_file.h
 )

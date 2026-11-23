@@ -1,6 +1,6 @@
 #pragma once
 
-#include "storage/details/storage_secret_chat_log.h"
+#include "storage/details/storage_secret_chat_records.h"
 
 namespace Storage {
 

@@ -20,6 +20,7 @@
 #include "secret_chats/secret_chats_entities.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_media.h"
+#include "storage/details/storage_secret_chat_records.h"
 #include "storage/storage_account.h"
 
 namespace SecretChats {

@@ -40,7 +40,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_media.h"
 #include "secret_chats/secret_chats_tl_view.h"
 #include "secret_scheme.h"
-#include "storage/details/storage_secret_chat_log.h"
+#include "storage/details/storage_secret_chat_records.h"
 #include "storage/storage_account.h"
 #include "ui/text/format_values.h"
 

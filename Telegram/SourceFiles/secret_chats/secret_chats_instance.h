@@ -12,7 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/weak_ptr.h"
 #include "secret_chats/secret_chats_deletion.h"
 #include "secret_chats/secret_chats_encryption.h"
-#include "storage/details/storage_secret_chat_log.h"
+#include "storage/details/storage_secret_chat_records.h"
 
 class DocumentData;
 class HistoryItem;
