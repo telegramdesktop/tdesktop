@@ -13,7 +13,6 @@ add_library(td_sqlcipher STATIC ${sqlcipher_generated}/sqlite3.c)
 set_target_properties(td_sqlcipher PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(td_sqlcipher INTERFACE ${CMAKE_CURRENT_BINARY_DIR}/gen)
 target_compile_definitions(td_sqlcipher PRIVATE
-    SQLITE_HAS_CODEC
     SQLITE_EXTRA_INIT=tdesktop_sqlcipher_extra_init
     SQLITE_EXTRA_SHUTDOWN=tdesktop_sqlcipher_extra_shutdown
     SQLITE_THREADSAFE=1
@@ -21,4 +20,5 @@ target_compile_definitions(td_sqlcipher PRIVATE
     SQLITE_OMIT_LOAD_EXTENSION
     SQLCIPHER_CRYPTO_OPENSSL
 )
+target_compile_definitions(td_sqlcipher PUBLIC SQLITE_HAS_CODEC)
 target_link_libraries(td_sqlcipher PRIVATE desktop-app::external_openssl_crypto)
