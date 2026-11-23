@@ -19,7 +19,6 @@
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_entities.h"
 #include "secret_chats/secret_chats_instance.h"
-#include "secret_chats/secret_chats_lifetime.h"
 #include "secret_chats/secret_chats_media.h"
 #include "storage/storage_account.h"
 
@@ -161,79 +160,23 @@ void Chat::applySentFile(
 		uint64 randomId,
 		TimeId date,
 		const MTPEncryptedFile &file) {
-	const auto op = opByRandomId(randomId);
-	if (!op) {
-		return;
-	} else if (file.type() == mtpc_encryptedFileEmpty) {
-		LOG(("SecretChats Error: empty file sent in chat "
-			"%1.").arg(_state.rawId));
-		const auto msgId = op->msgId;
-		const auto i = ranges::find(
-			_state.outbox,
-			randomId,
-			&OutboxOp::randomId);
-		if (i != end(_state.outbox)) {
-			outboxLogRemove(randomId);
-			WipeAndClear(i->wrapper);
-			_state.outbox.erase(i);
-		}
-		_sendRetries.remove(randomId);
-		persist();
-		dropSendingMedia(msgId);
+	if (file.type() == mtpc_encryptedFileEmpty) {
+		finishSent(randomId, EnvelopeFile());
 		return;
 	}
 	const auto &data = file.c_encryptedFile();
-	op->sent = true;
-	_sendRetries.remove(randomId);
-	op->file = {
-		.kind = OutboxFileKind::Remote,
-		.id = data.vid().v,
-		.accessHash = uint64(data.vaccess_hash().v),
-	};
-	const auto envelope = EnvelopeFile{
-		.id = data.vid().v,
-		.accessHash = uint64(data.vaccess_hash().v),
-		.size = int64(data.vsize().v),
-		.dcId = data.vdc_id().v,
-		.fingerprint = data.vkey_fingerprint().v,
-	};
-	outboxLogUpdate(*op);
-	const auto i = ranges::find(
-		_history,
-		op->msgId,
-		&HistoryRecord::msgId);
-	if (i != end(_history)
-		&& i->randomId == randomId
-		&& recordAccessible(MsgId(i->msgId))) {
-		ensurePayloadAt(int(i - begin(_history)));
-		i->file = envelope;
-		RefreshMediaFlags(*i);
-		logUpdatePayload(*i);
-		if (const auto media = ParseMedia(i->mediaTl)) {
-			RegisterFileSecret(
-				&session(),
-				envelope.id,
-				*media,
-				id(),
-				{ i->msgId, i->randomId });
-		}
-	}
-	persist();
-	if (const auto item = outboxItem(*op)) {
-		item->markSent();
-		if (const auto media = item->media()) {
-			if (const auto photo = media->photo()) {
-				photo->uploadingData = nullptr;
-			} else if (const auto document = media->document()) {
-				document->status = FileReady;
-				document->uploadingData = nullptr;
-			}
-			session().data().requestItemRepaint(item);
-		}
-	}
+	finishSent(
+		randomId,
+		EnvelopeFile{
+			.id = data.vid().v,
+			.accessHash = uint64(data.vaccess_hash().v),
+			.size = int64(data.vsize().v),
+			.dcId = data.vdc_id().v,
+			.fingerprint = data.vkey_fingerprint().v,
+		});
 }
 
-void Chat::dropSendingMedia(int64 msgId) {
+void Chat::dropSendingMedia(int64 msgId, bool storageRemoved) {
 	if (const auto item = session().data().message(
 		_peer->id,
 		MsgId(
@@ -249,86 +192,13 @@ void Chat::dropSendingMedia(int64 msgId) {
 		scrubRecordMedia(*i);
 		WipeRecord(*i);
 		eraseRecordAt(int(i - begin(_history)));
-		logRemove(msgId);
+		if (storageRemoved) {
+			dropSearchSlot(msgId);
+			invalidateSearchCache();
+		} else {
+			logRemove(msgId);
+		}
 	}
-}
-
-bool Chat::applyInboundMedia(
-		const PendingInbound &message,
-		uint64 randomId,
-		int32 ttl,
-		const QString &text,
-		const QVector<SecretApi::MTPMessageEntity> &entities,
-		const QString &viaBotName,
-		const SecretApi::MTPDecryptedMessageMedia &media,
-		uint64 groupedId,
-		uint64 replyToRandomId) {
-	if (!rememberRandomId(randomId)) {
-		LOG(("SecretChats Info: duplicate random_id in chat %1."
-			).arg(_state.rawId));
-		return true;
-	}
-	const auto msgId = ++_state.lastMsgId;
-	if (!addMediaMessage(
-			msgId,
-			randomId,
-			false,
-			true,
-			std::clamp(ttl, 0, kMaxTtl),
-			message.date,
-			media,
-			message.file,
-			text,
-			entities,
-			viaBotName,
-			groupedId,
-			replyToRandomId)) {
-		_seenRandomIds.erase(randomId);
-		return false;
-	}
-	return true;
-}
-
-bool Chat::addMediaMessage(
-		int64 msgId,
-		uint64 randomId,
-		bool out,
-		bool unread,
-		int32 ttl,
-		TimeId date,
-		const SecretApi::MTPDecryptedMessageMedia &media,
-		const EnvelopeFile &file,
-		const QString &text,
-		const QVector<SecretApi::MTPMessageEntity> &entities,
-		const QString &viaBotName,
-		uint64 groupedId,
-		uint64 replyToRandomId) {
-	rememberItem(randomId, msgId);
-	_history.push_back({
-		.msgId = msgId,
-		.randomId = randomId,
-		.out = out,
-		.unread = unread,
-		.ttl = ttl,
-		.date = date,
-		.text = text,
-		.entitiesTl = SerializeEntities(entities),
-		.mediaTl = SerializeMedia(media),
-		.file = file,
-		.groupedId = groupedId,
-		.replyToRandomId = replyToRandomId,
-		.viaBotName = viaBotName,
-	});
-	if (!logAppend(_history.back())) {
-		dropSendingMedia(msgId);
-		return false;
-	}
-	if (arrivalWindowed()) {
-		materializeArrived(int(_history.size()) - 1);
-		return true;
-	}
-	materializeNewRecord(_history.back());
-	return true;
 }
 
 HistoryItem *Chat::createMaterializedMediaItem(const HistoryRecord &record) {

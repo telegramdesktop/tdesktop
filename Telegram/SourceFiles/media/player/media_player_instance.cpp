@@ -35,6 +35,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/streaming/media_streaming_instance.h"
 #include "media/streaming/media_streaming_player.h"
 #include "media/view/media_view_playback_progress.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "storage/storage_account.h"
 #include "window/window_controller.h"
 
@@ -921,6 +922,10 @@ void Instance::play(
 		std::optional<PlaylistContext> context) {
 	const auto document = audioId.audio();
 	if (!document) {
+		return;
+	}
+	if (const auto item = document->owner().message(audioId.contextId());
+		item && !SecretChats::OpenTimedMedia(item)) {
 		return;
 	}
 	_pendingContext = context;

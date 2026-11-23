@@ -12,12 +12,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/stickers/data_stickers_set.h"
 #include "data/data_drafts.h"
 #include "storage/cache/storage_cache_database.h"
+#include "storage/details/storage_secret_chat_database.h"
 #include "storage/details/storage_secret_chat_file.h"
 #include "storage/details/storage_secret_chat_log.h"
 #include "storage/details/storage_secret_chat_master.h"
+#include "storage/storage_account_secret_chat_database.h"
 #include "storage/storage_account_secret_chat_delete.h"
-#include "storage/storage_account_secret_chat_file_history.h"
-#include "storage/storage_account_secret_chat_file_search.h"
 #include "webview/webview_common.h"
 
 class History;
@@ -291,40 +291,21 @@ public:
 	[[nodiscard]] bool secretChatsRequiresPasscode() const;
 	void retrySecretChatMaster();
 
-	struct SecretChatKeysRead {
-		details::
-			FileReadStatus status = details::
-			FileReadStatus::
-			Missing;
-		QByteArray keys;
-		QByteArray snapshot;
-		quint64 generation = 0;
-		FileKey mediaCache = 0;
-	};
-
 	[[nodiscard]] int32 secretChatsQts() const {
 		return _secretChatsQts;
 	}
-	void writeSecretChatsQts(int32 qts);
-	[[nodiscard]] bool writeSecretChatState(
+	[[nodiscard]] bool writeSecretChatsQts(int32 qts);
+	[[nodiscard]] bool secretChatTransaction(
+		const std::function<bool()> &operation);
+	[[nodiscard]] bool writeSecretChatSession(
 		SecretChatId id,
-		const QByteArray &serialized);
-	[[nodiscard]] details::FileReadResult readSecretChatState(
-		SecretChatId id) const;
-
-	[[nodiscard]] std::optional<quint64> writeSecretChatKeys(
-		SecretChatId id,
-		const QByteArray &keys,
-		const QByteArray &stateSnapshot);
-	[[nodiscard]] SecretChatKeysRead readSecretChatKeys(
-		SecretChatId id);
-	[[nodiscard]] bool writeSecretChatMediaCacheKey(SecretChatId id);
+		const QByteArray &state,
+		const QByteArray &keys);
+	[[nodiscard]] std::optional<std::pair<QByteArray,
+		QByteArray>> readSecretChatSession(SecretChatId id);
 
 	[[nodiscard]] std::vector<QByteArray> readSecretChatHeads(
 		SecretChatId id);
-	void replaceSecretChatHeads(
-		SecretChatId id,
-		const std::vector<QByteArray> &heads);
 	[[nodiscard]] bool writeSecretChatHead(
 		SecretChatId id,
 		int64 msgId,
@@ -341,16 +322,16 @@ public:
 			std::pair<
 				int64,
 				details::SecretChatLogLocation>> &requests);
-	using SecretChatHistoryEntry = Storage::SecretChatHistoryEntry;
-	[[nodiscard]] auto readSecretChatHistoryEntries(SecretChatId id)
-		-> std::vector<SecretChatHistoryEntry>;
+	[[nodiscard]] quint64 secretChatPayloadRowsRead() const;
 	[[nodiscard]] bool loadSecretChatDeletions();
 	[[nodiscard]] DeletionResult beginSecretChatDeletion(
-		details::PendingDeletion request);
+		details::PendingDeletion request,
+		bool notifyPeer = false);
 	[[nodiscard]] DeletionResult retrySecretChatDeletion();
-	[[nodiscard]] DeletionHistoryRelocations
-		restoreSecretChatDeletionLocations(
-		SecretChatId id);
+	[[nodiscard]] auto pendingPeerDeletions(SecretChatId id)
+		-> std::optional<std::vector<details::PendingDeletion>>;
+	[[nodiscard]] bool consumePeerDeletion(
+		const details::PendingDeletion &request);
 	[[nodiscard]] DeletionResult secretChatDeletionProgress(
 		const details::DeletionToken &token) const;
 	[[nodiscard]] bool secretChatDeletionPending() const;
@@ -364,12 +345,11 @@ public:
 		SecretChatId id,
 		const std::vector<int64> &msgIds);
 	[[nodiscard]] bool clearSecretChatHistory(SecretChatId id);
-	[[nodiscard]] bool secretChatHistoryUnavailable(SecretChatId id);
-	[[nodiscard]] auto compactSecretChatHistory(
-		SecretChatId id)
-		-> std::vector<details::SecretChatLogEntry>;
 
-	using SecretChatSearchSlot = Storage::SecretChatSearchSlot;
+	struct SecretChatSearchSlot {
+		int64 msgId = 0;
+		QByteArray slot;
+	};
 
 	using SecretChatSearchEntry = details::SecretChatLogEntry;
 
@@ -388,10 +368,6 @@ public:
 	[[nodiscard]] std::vector<char> writeSecretChatSearchSlots(
 		SecretChatId id,
 		const std::vector<SecretChatSearchSlot> &slots);
-	[[nodiscard]] bool compactSecretChatSearch(SecretChatId id);
-	[[nodiscard]] QString replaySecretChatHistoryFileForTest(
-		SecretChatId id,
-		const QString &source);
 	[[nodiscard]] auto readSecretChatSearchEntries(
 		SecretChatId id,
 		SecretChatSearchLoad *load = nullptr)
@@ -403,14 +379,16 @@ public:
 		int count,
 		std::vector<SecretChatSearchSlot> *result);
 	void clearSecretChatSearch(SecretChatId id);
-	[[nodiscard]] QString secretChatSearchPath(SecretChatId id) const;
 
 	[[nodiscard]] bool writeSecretChatOutbox(
 		SecretChatId id,
 		const details::SecretChatLogOp &op);
 	[[nodiscard]] std::vector<QByteArray> readSecretChatOutbox(
-		SecretChatId id);
-	void removeSecretChat(SecretChatId id);
+		SecretChatId id,
+		bool *loaded = nullptr);
+	[[nodiscard]] bool removeSecretChat(
+		SecretChatId id,
+		std::optional<bool> revoke = {});
 
 	[[nodiscard]] QString secretChatMediaCachePath(SecretChatId id);
 	[[nodiscard]] EncryptionKey secretChatMediaCacheKey(SecretChatId id);
@@ -419,7 +397,9 @@ public:
 		-> const base::flat_map<int32, bool> & {
 		return _secretChatsTombstones;
 	}
-	void addSecretChatTombstone(int32 rawId, bool deleteHistory);
+	[[nodiscard]] bool addSecretChatTombstone(
+		int32 rawId,
+		bool deleteHistory);
 	void removeSecretChatTombstone(int32 rawId);
 
 	[[nodiscard]] QByteArray secretChatsDhVerified() const {
@@ -520,7 +500,9 @@ private:
 	void writeTrustedPeers();
 
 	bool readSecretChats();
-	void writeSecretChatsIndex();
+	[[nodiscard]] bool writeSecretChatsIndex(int32 qts);
+	[[nodiscard]] details::SecretChatDatabase *secretChatDatabase();
+	std::unique_ptr<details::SecretChatDatabase> _secretChatDatabase;
 
 	void readMediaLastPlaybackPositions();
 	void writeMediaLastPlaybackPositions();
@@ -557,36 +539,7 @@ private:
 	base::flat_map<PeerId, FileKey> _botStoragesMap;
 	base::flat_map<PeerId, bool> _botStoragesNotReadMap;
 
-	struct SecretChatKeys {
-		FileKey state = 0;
-		FileKey historyLog = 0;
-		FileKey outboxLog = 0;
-		FileKey keysFile = 0;
-		FileKey mediaCache = 0;
-	};
-	[[nodiscard]] SecretChatKeys &ensureSecretChatEntry(SecretChatId id);
-	[[nodiscard]] details::SecretChatLog *secretChatLog(
-		SecretChatId id,
-		SecretChatKeys &keys);
-	[[nodiscard]] details::SecretChatLog *secretChatOutboxLog(
-		SecretChatId id,
-		SecretChatKeys &keys);
-	[[nodiscard]] details::SecretChatLog *secretChatHeadsLog(
-		SecretChatId id,
-		SecretChatKeys &keys);
-	[[nodiscard]] details::SecretChatLog *secretChatRecordKeysLog(
-		SecretChatId id,
-		SecretChatKeys &keys);
-	[[nodiscard]] static EncryptionKey secretChatLogContainerKey(
-		details::SecretChatMasterKey &master,
-		const QByteArray &role);
-	[[nodiscard]] details::SecretChatLog *secretChatSearchLog(
-		SecretChatId id,
-		SecretChatKeys &keys);
-	[[nodiscard]] base::flat_map<int64, QByteArray> &secretChatRecordKeys(
-		SecretChatId id,
-		SecretChatKeys &keys);
-
+	using SecretChatStorage = Storage::SecretChatStorage;
 	SecretChatDeletionState _secretChatDeletions;
 	[[nodiscard]] bool publishSecretChatDeletions(
 		std::optional<details::DeletionToken> retire = std::nullopt);
@@ -594,34 +547,10 @@ private:
 		const details::PendingDeletion &request,
 		size_t from,
 		size_t till);
-	base::flat_map<SecretChatId, SecretChatKeys> _secretChatsMap;
-	base::flat_map<SecretChatId, QByteArray> _secretChatKeysWritten;
-	base::flat_map<SecretChatId, QByteArray> _secretChatKeysSnapshot;
-	base::flat_map<SecretChatId, quint64> _secretChatKeysGeneration;
+	base::flat_map<SecretChatId, SecretChatStorage> _secretChatsMap;
 	std::unique_ptr<details::SecretChatMasterKey> _secretChatMaster;
 	bool _secretChatMasterTried = false;
 	bool ensureSecretChatMaster();
-	base::flat_map<
-		SecretChatId,
-		std::unique_ptr<details::SecretChatLog>> _secretChatLogs;
-	base::flat_map<
-		SecretChatId,
-		std::unique_ptr<
-			details::SecretChatLog>> _secretChatOutboxLogs;
-	base::flat_map<
-		SecretChatId,
-		std::unique_ptr<details::SecretChatLog>> _secretChatHeadsLogs;
-	base::flat_map<
-		SecretChatId,
-		std::unique_ptr<
-			details::SecretChatLog>> _secretChatRecordKeysLogs;
-	base::flat_map<
-		SecretChatId,
-		std::unique_ptr<
-			details::SecretChatLog>> _secretChatSearchLogs;
-	base::flat_map<SecretChatId, base::flat_map<int64, QByteArray>>
-		_secretChatRecordKeys;
-	base::flat_set<SecretChatId> _secretChatRecordKeysLoaded;
 	base::flat_map<int32, bool> _secretChatsTombstones;
 	QByteArray _secretChatsDhVerified;
 
@@ -663,7 +592,6 @@ private:
 	FileKey _mediaLastPlaybackPositionsKey = 0;
 	FileKey _giftMarketAttributesKey = 0;
 	base::flat_map<QString, FileKey> _walletEngineStoragesMap;
-	FileKey _secretChatsIndexKey = 0;
 	bool _secretChatsIndexUnreadable = false;
 
 	int32 _secretChatsQts = -1;

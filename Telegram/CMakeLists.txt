@@ -2308,8 +2308,12 @@ PRIVATE
     secret_chats/secret_chats_chat_helpers.h
     secret_chats/secret_chats_chat_media.cpp
     secret_chats/secret_chats_chat_media.h
+    secret_chats/secret_chats_chat_outbox.cpp
+    secret_chats/secret_chats_chat_outbox.h
     secret_chats/secret_chats_chat_rekey.cpp
     secret_chats/secret_chats_chat_rekey.h
+    secret_chats/secret_chats_protocol_transaction.cpp
+    secret_chats/secret_chats_protocol_transaction.h
     secret_chats/secret_chats_ttl.cpp
     secret_chats/secret_chats_ttl.h
     secret_chats/secret_chats_deletion.cpp
@@ -2324,11 +2328,6 @@ PRIVATE
     secret_chats/secret_chats_chat_search.h
     secret_chats/secret_chats_chat_window.cpp
     secret_chats/secret_chats_chat_window.h
-    storage/storage_account_secret_chat_file_history.cpp
-    storage/storage_account_secret_chat_file_history.h
-    storage/storage_account_secret_chat_file_limits.h
-    storage/storage_account_secret_chat_file_search.cpp
-    storage/storage_account_secret_chat_file_search.h
     storage/storage_domain_secret_chats.cpp
     storage/storage_domain_secret_chats.h
     secret_chats/secret_chats_entities.cpp
@@ -2530,10 +2529,12 @@ PRIVATE
     storage/storage_account_gifts.cpp
     storage/storage_account_stickers.cpp
     storage/storage_account_stickers.h
-    storage/storage_account_secret_chat_legacy.cpp
-    storage/storage_account_secret_chat_legacy.h
+    storage/storage_account_secret_chat_database.cpp
+    storage/storage_account_secret_chat_database.h
     storage/storage_account_secret_chat_delete.cpp
     storage/storage_account_secret_chat_delete.h
+    storage/storage_account_secret_chat_history.cpp
+    storage/storage_account_secret_chat_history.h
     storage/storage_cloud_blob.cpp
     storage/storage_cloud_blob.h
     storage/storage_domain.cpp

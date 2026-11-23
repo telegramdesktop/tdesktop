@@ -143,12 +143,7 @@ void Chat::finishSearchLoad() {
 	_searchPending.clear();
 	_searchPending.shrink_to_fit();
 	scheduleSearchBackfill();
-	if (_owner->packSearchLog(id())) {
-		LOG(
-			("SecretChats Info: repacked the search sidecar of "
-				"chat %1."
-			).arg(_state.rawId));
-	}
+
 }
 
 void Chat::clearSearchLoad() {
@@ -252,22 +247,6 @@ bool Chat::searchSlotMissing(int64 msgId) const {
 	return !findSearchSlot(msgId);
 }
 
-void Chat::writeSearchSlot(const HistoryRecord &record) {
-	if (record.payloadUnreadable) {
-		dropSearchSlot(record.msgId);
-		return;
-	}
-	const auto slot = Search::BuildSlot(record.text, record.hasMedia);
-	if (!_owner->writeSearchSlot(
-			id(),
-			record.msgId,
-			Search::SerializeSlot(slot))) {
-		dropSearchSlot(record.msgId);
-		return;
-	}
-	updateSearchSlot(record.msgId, slot);
-}
-
 void Chat::updateSearchSlot(int64 msgId, const Search::Slot &slot) {
 	if (!_searchSlotsLoaded) {
 		return;
@@ -353,7 +332,8 @@ void Chat::buildSearchCache(
 		const QString &trimmed,
 		const QString &folded) {
 	const auto started = crl::now();
-	const auto loadsBefore = _owner->historyEntriesLoads();
+	const auto loadsBefore
+		= session().local().secretChatPayloadRowsRead();
 	auto stats = SearchStats();
 	auto &cache = _searchCache;
 	cache.folded = folded;
@@ -429,7 +409,8 @@ void Chat::buildSearchCache(
 		cache.matches.end(),
 		std::greater<>());
 	cache.valid = true;
-	stats.fullLoads = _owner->historyEntriesLoads() - loadsBefore;
+	stats.sqlPayloadRows = session().local().secretChatPayloadRowsRead()
+		- loadsBefore;
 	stats.elapsed = crl::now() - started;
 	_lastSearchStats = stats;
 }

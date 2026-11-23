@@ -6,9 +6,8 @@
 
 namespace Storage {
 
-struct SecretChatSearchSlot {
-	int64 msgId = 0;
-	QByteArray slot;
+struct SecretChatStorage {
+	quint64 mediaCache = 0;
 };
 
 } // namespace Storage

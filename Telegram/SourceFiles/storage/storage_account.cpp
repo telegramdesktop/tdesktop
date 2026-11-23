@@ -41,7 +41,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/details/storage_secret_chat_keystore.h"
 #include "storage/details/storage_secret_chat_log.h"
 #include "storage/details/storage_secret_chat_master.h"
-#include "storage/details/storage_secret_chat_shred.h"
 #include "storage/details/storage_settings_scheme.h"
 #include "storage/localstorage.h"
 #include "storage/serialize_common.h"
@@ -128,16 +127,12 @@ enum { // Local Storage Keys
 	lskMediaLastPlaybackPositions = 0x1c, // no data
 	lskBotStorages = 0x1d, // data: PeerId botId
 	lskPrefs = 0x1e, // no data
-	lskSecretChats = 0x1f, // data: quint64 index key
 	lskWalletEngineKey = 0x20, // no data, legacy single-file storage
 	lskWalletEngineStorages = 0x21, // data: QString key
 };
 
-constexpr auto kSecretChatsIndexVersion = qint32(8);
-constexpr auto kSecretChatsIndexVersionWithMediaCache = qint32(7);
-
 [[nodiscard]] QString SecretChatMediaCacheFolder() {
-	return u"media_"_q;
+	return u"scmedia_"_q;
 }
 
 auto EmptyMessageDraftSources()
@@ -165,22 +160,6 @@ void SweepSecretMediaCaches(
 			QDir(entry.absoluteFilePath()).removeRecursively();
 		}
 	}
-}
-
-void RemoveSecretChatLogFiles(const QString &base) {
-	for (const auto suffix : {
-		"",
-		"c",
-		"a",
-		"at",
-		"j",
-		"jt",
-		"i",
-		"it"
-	}) {
-		QFile::remove(base + suffix);
-	}
-	QFile::remove(base + u".corrupt"_q);
 }
 
 [[nodiscard]] FileKey ComputeDataNameKey(const QString &dataName) {
@@ -305,9 +284,8 @@ void Account::startAdded(MTP::AuthKeyPtr localKey) {
 
 void Account::clearLegacyFiles() {
 	if (_secretChatsIndexUnreadable) {
-		LOG(("SecretChats Error: skipping the legacy files cleanup: "
-			"the "
-			"index of secret chats could not be read."));
+		LOG(("SecretChats Error: skipping account file cleanup, "
+			"secret chat index unreadable."));
 		return;
 	}
 	const auto weak = base::make_weak(_owner);
@@ -353,8 +331,8 @@ base::flat_set<QString> Account::collectGoodNames() const {
 		"map1",
 		"maps",
 		"configs",
-		"scdel",
-		"scdelt",
+		"secret-chats.db",
+		"secret-chats.db-journal",
 		"scmk",
 		"scmkt",
 		"scmkb",
@@ -385,33 +363,6 @@ base::flat_set<QString> Account::collectGoodNames() const {
 		push(value);
 	}
 	for (const auto &[key, value] : _secretChatsMap) {
-		push(value.state);
-		const auto pushLog = [&](FileKey key) {
-			if (key) {
-				const auto base = ToFilePart(key);
-				const auto keep = [&](const QString &prefix) {
-					result.emplace(prefix);
-					result.emplace(
-						prefix + u".corrupt"_q);
-					result.emplace(prefix + 'c');
-					result.emplace(prefix + 'a');
-					result.emplace(prefix + "at");
-					result.emplace(prefix + 'j');
-					result.emplace(prefix + "jt");
-					result.emplace(prefix + 'i');
-					result.emplace(prefix + "it");
-				};
-				keep(base);
-				keep(base + 'h');
-				keep(base + 'k');
-				keep(base + 's');
-			}
-		};
-		pushLog(value.historyLog);
-		pushLog(value.outboxLog);
-		if (value.keysFile) {
-			result.emplace(ToFilePart(value.keysFile));
-		}
 		if (value.mediaCache) {
 			result.emplace(
 				SecretChatMediaCacheFolder()
@@ -419,7 +370,6 @@ base::flat_set<QString> Account::collectGoodNames() const {
 					value.mediaCache));
 		}
 	}
-	push(_secretChatsIndexKey);
 	for (const auto &value : keys) {
 		push(value);
 	}
@@ -489,7 +439,6 @@ Account::ReadMapResult Account::readMapWith(
 	auto mediaLastPlaybackPositionsKey = quint64(0);
 	auto walletEngineLegacyKey = quint64(0);
 	base::flat_map<QString, FileKey> walletEngineStoragesMap;
-	auto secretChatsIndexKey = quint64(0);
 	QByteArray webviewStorageTokenBots, webviewStorageTokenOther;
 	while (!map.stream.atEnd()) {
 		quint32 keyType;
@@ -644,9 +593,6 @@ Account::ReadMapResult Account::readMapWith(
 				botStoragesNotReadMap.emplace(peerId, true);
 			}
 		} break;
-		case lskSecretChats: {
-			map.stream >> secretChatsIndexKey;
-		} break;
 		default:
 			LOG(("App Error: unknown key type in encrypted map: %1").arg(keyType));
 			return ReadMapResult::Failed;
@@ -690,7 +636,6 @@ Account::ReadMapResult Account::readMapWith(
 	_inlineBotsDownloadsKey = inlineBotsDownloadsKey;
 	_mediaLastPlaybackPositionsKey = mediaLastPlaybackPositionsKey;
 	_walletEngineStoragesMap = walletEngineStoragesMap;
-	_secretChatsIndexKey = secretChatsIndexKey;
 	_oldMapVersion = mapData.version;
 	_webviewStorageIdBots.token = webviewStorageTokenBots;
 	_webviewStorageIdOther.token = webviewStorageTokenOther;
@@ -713,40 +658,19 @@ Account::ReadMapResult Account::readMapWith(
 	if (_locationsKey) {
 		readLocations();
 	}
-	auto indexReadable = true;
-	if (_secretChatsIndexKey) {
-		indexReadable = readSecretChats();
-	}
-	_secretChatsIndexUnreadable = !indexReadable;
-	auto sweepSkipped = !indexReadable;
-	if (indexReadable) {
+	const auto databaseExists
+		= QFile::exists(_basePath + u"secret-chats.db"_q);
+	_secretChatsIndexUnreadable = (databaseExists
+		|| readPrefGeneric("secret-chats-database").has_value())
+		&& (!databaseExists || !readSecretChats());
+	if (databaseExists && !_secretChatsIndexUnreadable) {
 		auto alive = base::flat_set<FileKey>();
-		alive.reserve(_secretChatsMap.size());
-		if (_secretChatsMap.empty()) {
-			SweepSecretMediaCaches(_basePath, alive);
-		} else if (!ensureSecretChatMaster()) {
-			sweepSkipped = true;
-		} else {
-			for (const auto &[id, keys] : _secretChatsMap) {
-				const auto read = readSecretChatKeys(id);
-				if (read.status
-					!= details::FileReadStatus::Ok) {
-					sweepSkipped = true;
-					break;
-				}
-				if (read.mediaCache) {
-					alive.emplace(read.mediaCache);
-				}
-			}
-			if (!sweepSkipped) {
-				SweepSecretMediaCaches(_basePath, alive);
+		for (const auto &[id, entry] : _secretChatsMap) {
+			if (entry.mediaCache) {
+				alive.emplace(entry.mediaCache);
 			}
 		}
-	}
-	if (sweepSkipped) {
-		LOG(("SecretChats Error: skipping the media cache sweep: the "
-			"index or the key files of secret chats could not be "
-			"read."));
+		SweepSecretMediaCaches(_basePath, alive);
 	}
 	if (_legacyBackgroundKeyDay || _legacyBackgroundKeyNight) {
 		Local::moveLegacyBackground(
@@ -860,8 +784,6 @@ void Account::writeMap() {
 			mapSize += sizeof(quint64) + Serialize::stringSize(key);
 		}
 	}
-	if (_secretChatsIndexKey) mapSize += sizeof(quint32)
-		+ sizeof(quint64);
 
 	EncryptedDescriptor mapData(mapSize);
 	if (!self.isEmpty()) {
@@ -961,10 +883,6 @@ void Account::writeMap() {
 			mapData.stream << quint64(value) << SerializePeerId(key);
 		}
 	}
-	if (_secretChatsIndexKey) {
-		mapData.stream << quint32(lskSecretChats);
-		mapData.stream << quint64(_secretChatsIndexKey);
-	}
 	map.writeEncrypted(mapData, _localKey);
 
 	_mapChanged = false;
@@ -977,6 +895,9 @@ void Account::reset() {
 
 	_voiceDrafts = nullptr;
 	ScheduleRemoveFolder(VoiceDrafts::Path(_basePath));
+	_secretChatDatabase.reset();
+	_secretChatDeletions = {};
+	_prefs.erase(QByteArray("secret-chats-database"));
 	if (RemoveSecretChatMasterFiles(_basePath)) {
 		RemoveSecretChatKeystoreElement(_basePath);
 	} else {
@@ -984,39 +905,26 @@ void Account::reset() {
 			"keystore element until the next reset."));
 	}
 
-	_secretChatLogs.clear();
-	_secretChatOutboxLogs.clear();
-	_secretChatHeadsLogs.clear();
-	_secretChatRecordKeysLogs.clear();
-	_secretChatSearchLogs.clear();
 	auto names = collectGoodNames();
+	for (const auto &name : {
+		u"secret-chats.db-journal"_q,
+		u"secret-chats.db"_q
+	}) {
+		if (!QFile::exists(_basePath + name)
+			|| QFile::remove(_basePath + name)) {
+			names.remove(name);
+		}
+	}
 	_draftsMap.clear();
 	_draftCursorsMap.clear();
 	_draftsNotReadMap.clear();
 	_botStoragesMap.clear();
 	_botStoragesNotReadMap.clear();
 	_secretChatsMap.clear();
-	for (auto &[id, keys] : _secretChatRecordKeys) {
-		for (auto &[msgId, key] : keys) {
-			SecretChats::WipeAndClear(key);
-		}
-	}
-	_secretChatRecordKeys.clear();
-	_secretChatRecordKeysLoaded.clear();
 	_secretChatsTombstones.clear();
 	_secretChatsDhVerified = QByteArray();
 	_secretChatMaster.reset();
 	_secretChatMasterTried = false;
-	for (auto &[id, keys] : _secretChatKeysWritten) {
-		SecretChats::WipeAndClear(keys);
-	}
-	_secretChatKeysWritten.clear();
-	for (auto &[id, snapshot] : _secretChatKeysSnapshot) {
-		SecretChats::WipeAndClear(snapshot);
-	}
-	_secretChatKeysSnapshot.clear();
-	_secretChatKeysGeneration.clear();
-	_secretChatsIndexKey = 0;
 	_secretChatsIndexUnreadable = false;
 	_secretChatsQts = -1;
 	_prefsKey = _locationsKey = _trustedPeersKey = 0;
@@ -3672,178 +3580,24 @@ std::vector<SecretChatId> Account::secretChatsIds() const {
 	return result;
 }
 
-void Account::writeSecretChatsQts(int32 qts) {
-	if (_secretChatsQts == qts) {
-		return;
-	}
-	_secretChatsQts = qts;
-	writeSecretChatsIndex();
-}
-
-Account::SecretChatKeys &Account::ensureSecretChatEntry(SecretChatId id) {
-	auto i = _secretChatsMap.find(id);
-	if (i == _secretChatsMap.cend()) {
-		i = _secretChatsMap.emplace(
-			id,
-			SecretChatKeys{ .state = GenerateKey(
-				_basePath) }).first;
-		writeSecretChatsIndex();
-	}
-	return i->second;
-}
-
-std::optional<quint64> Account::writeSecretChatKeys(
-		SecretChatId id,
-		const QByteArray &keys,
-		const QByteArray &stateSnapshot) {
-	if (!ensureSecretChatMaster()) {
-		LOG(
-			("SecretChats Error: could not write the keys of "
-				"chat %1: "
-			"the master key is locked.").arg(
-			rawIdFromSecretChatId(
-				id)));
-		return std::nullopt;
-	}
-	const auto newEntry = (
-		_secretChatsMap.find(id) == _secretChatsMap.cend());
-	auto &entry = ensureSecretChatEntry(id);
-	const auto newKeysFile = !entry.keysFile;
-	if (newKeysFile) {
-		entry.keysFile = GenerateKey(_basePath);
-	}
-	const auto i = _secretChatKeysWritten.find(id);
-	const auto keysUnchanged = (i != _secretChatKeysWritten.cend())
-		&& (i->second == keys);
-	const auto cached = _secretChatKeysGeneration.find(id);
-	const auto cachedGeneration
-		= (cached != _secretChatKeysGeneration.cend())
-		? cached->second
-		: quint64(0);
-	const auto snapshot = _secretChatKeysSnapshot.find(id);
-	if (keysUnchanged
-		&& snapshot != _secretChatKeysSnapshot.cend()
-		&& snapshot->second == stateSnapshot) {
-		return cachedGeneration;
-	}
-	const auto generation = keysUnchanged
-		? cachedGeneration
-		: (cachedGeneration + 1);
-	const auto payload = details::FrameSecretChatKeysPayload(
-		generation,
-		stateSnapshot,
-		quint64(entry.mediaCache),
-		keys);
-	auto file = details::SecretChatKeysFile(
-		_basePath + ToFilePart(entry.keysFile),
-		*_secretChatMaster,
-		id.bare);
-	if (!file.write(payload)) {
-		if (newEntry) {
-			_secretChatsMap.erase(id);
-			writeSecretChatsIndex();
-		} else if (newKeysFile) {
-			entry.keysFile = 0;
-		}
-		return std::nullopt;
-	}
-	if (newKeysFile) {
-		writeSecretChatsIndex();
-	}
-	SecretChats::WipeAndClear(_secretChatKeysWritten[id]);
-	SecretChats::WipeAndClear(_secretChatKeysSnapshot[id]);
-	_secretChatKeysWritten[id] = keys;
-	_secretChatKeysSnapshot[id] = stateSnapshot;
-	_secretChatKeysGeneration[id] = generation;
-	return generation;
-}
-
-bool Account::writeSecretChatMediaCacheKey(SecretChatId id) {
-	if (!ensureSecretChatMaster()) {
-		return false;
-	}
-	const auto i = _secretChatsMap.find(id);
-	if (i == _secretChatsMap.cend() || !i->second.keysFile) {
-		return false;
-	}
-	const auto keys = _secretChatKeysWritten.find(id);
-	if (keys == _secretChatKeysWritten.cend() || keys->second.isEmpty()) {
-		return false;
-	}
-	const auto snapshot = _secretChatKeysSnapshot.find(id);
-	const auto generation = _secretChatKeysGeneration.find(id);
-	const auto payload = details::FrameSecretChatKeysPayload(
-		(generation != _secretChatKeysGeneration.cend())
-			? generation->second
-			: quint64(0),
-		(snapshot != _secretChatKeysSnapshot.cend())
-			? snapshot->second
-			: QByteArray(),
-		quint64(i->second.mediaCache),
-		keys->second);
-	auto file = details::SecretChatKeysFile(
-		_basePath + ToFilePart(i->second.keysFile),
-		*_secretChatMaster,
-		id.bare);
-	return file.write(payload);
-}
-
-Account::SecretChatKeysRead Account::readSecretChatKeys(SecretChatId id) {
-	using Status = details::FileReadStatus;
-
-	const auto i = _secretChatsMap.find(id);
-	if (i == _secretChatsMap.cend() || !i->second.keysFile) {
-		return { .status = Status::Missing };
-	}
-	if (!ensureSecretChatMaster()) {
-		return { .status = Status::Unreadable };
-	}
-	auto file = details::SecretChatKeysFile(
-		_basePath + ToFilePart(i->second.keysFile),
-		*_secretChatMaster,
-		id.bare);
-	const auto result = file.read();
-	if (result.status != Status::Ok) {
-		return { .status = result.status };
-	}
-	auto payload = details::SecretChatKeysPayload();
-	if (!details::ParseSecretChatKeysPayload(result.data, payload)) {
-		LOG(("SecretChats Error: key file of chat %1 has a bad "
-			"payload."
-			).arg(rawIdFromSecretChatId(id)));
-		return { .status = Status::Damaged };
-	}
-	SecretChats::WipeAndClear(_secretChatKeysWritten[id]);
-	SecretChats::WipeAndClear(_secretChatKeysSnapshot[id]);
-	_secretChatKeysWritten[id] = payload.keys;
-	_secretChatKeysSnapshot[id] = payload.snapshot;
-	_secretChatKeysGeneration[id] = payload.generation;
-	if (payload.mediaCache) {
-		i->second.mediaCache = FileKey(payload.mediaCache);
-	} else if (i->second.mediaCache) {
-		(void)writeSecretChatMediaCacheKey(id);
-	}
-	return {
-		.status = Status::Ok,
-		.keys = std::move(payload.keys),
-		.snapshot = std::move(payload.snapshot),
-		.generation = payload.generation,
-		.mediaCache = payload.mediaCache
-			? FileKey(payload.mediaCache)
-			: i->second.mediaCache,
-	};
-}
-
 bool Account::ensureSecretChatMaster() {
 	if (!_secretChatMasterTried) {
 		_secretChatMasterTried = true;
+		if (QFile::exists(_basePath + u"secret-chats.db"_q)
+			&& !QFile::exists(_basePath + u"scmk"_q)
+			&& !QFile::exists(_basePath + u"scmkb"_q)) {
+			return false;
+		}
 		auto master = std::make_unique<details::SecretChatMasterKey>(
 			_basePath,
 			CreateAccountKeystore(_basePath),
 			true);
 		const auto passcodeSecret = _owner->domainLocal()
 			.secretChatsPasscodeSecret();
-		if (master->loadOrCreate(passcodeSecret)) {
+		if (master->loadOrCreate(
+			passcodeSecret,
+				!QFile::exists(
+					_basePath + u"secret-chats.db"_q))) {
 			_secretChatMaster = std::move(master);
 		} else {
 			LOG(("SecretChats Error: master key locked, secret "
@@ -3990,33 +3744,12 @@ bool Account::secretChatsRequiresPasscode() const {
 }
 
 void Account::retrySecretChatMaster() {
+	_secretChatDatabase.reset();
 	_secretChatMaster.reset();
 	_secretChatMasterTried = false;
-}
-
-bool Account::writeSecretChatOutbox(
-		SecretChatId id,
-		const details::SecretChatLogOp &op) {
-	const auto i = _secretChatsMap.find(id);
-	if (i == _secretChatsMap.cend()) {
-		return false;
+	if (_secretChatsIndexUnreadable) {
+		_secretChatsIndexUnreadable = !readSecretChats();
 	}
-	const auto log = secretChatOutboxLog(id, i->second);
-	if (!log) {
-		return false;
-	}
-	auto ok = false;
-	(void)log->write({ op }, &ok);
-	return ok;
-}
-
-std::vector<QByteArray> Account::readSecretChatOutbox(SecretChatId id) {
-	const auto i = _secretChatsMap.find(id);
-	if (i == _secretChatsMap.cend() || !i->second.outboxLog) {
-		return {};
-	}
-	const auto log = secretChatOutboxLog(id, i->second);
-	return log ? log->readAll() : std::vector<QByteArray>{};
 }
 
 QString Account::secretChatMediaCachePath(SecretChatId id) {
@@ -4025,11 +3758,7 @@ QString Account::secretChatMediaCachePath(SecretChatId id) {
 		return {};
 	}
 	if (!i->second.mediaCache) {
-		i->second.mediaCache = GenerateKey(_basePath);
-		if (!writeSecretChatMediaCacheKey(id)) {
-			i->second.mediaCache = 0;
-			return {};
-		}
+		return {};
 	}
 	return _basePath
 		+ SecretChatMediaCacheFolder()
@@ -4038,96 +3767,101 @@ QString Account::secretChatMediaCachePath(SecretChatId id) {
 }
 
 EncryptionKey Account::secretChatMediaCacheKey(SecretChatId id) {
-	if (!ensureSecretChatMaster()) {
+	const auto db = secretChatDatabase();
+	auto i = _secretChatsMap.find(id);
+	if (!db || i == _secretChatsMap.end()) {
 		return {};
 	}
-	const auto subkey = _secretChatMaster->subkey(
-		"media:" + QByteArray::number(id.bare));
-	auto data = bytes::vector(subkey.size());
-	memcpy(data.data(), subkey.constData(), subkey.size());
+	using Kind = details::SecretChatDatabase::Collection;
+	auto value = QByteArray();
+	const auto wipe = gsl::finally(
+		[&] { SecretChats::WipeAndClear(
+		value); });
+	auto cacheId = FileKey();
+	if (!db->transaction([&] {
+		auto key = db->get(id.bare, Kind::Account, 3);
+		const auto name = db->get(id.bare, Kind::Account, 1);
+		if (!key || !name) {
+			return false;
+		}
+		value = std::move(*key);
+		if (!value.isEmpty()) {
+			cacheId = name->toULongLong();
+			return cacheId && value.size() == 64;
+		}
+		cacheId = GenerateKey(_basePath);
+		value.resize(64);
+		bytes::set_random(bytes::make_detached_span(value));
+		return db->put(id.bare, Kind::Account, 3, value)
+			&& db->put(
+				id.bare,
+				Kind::Account,
+				1,
+				QByteArray::number(cacheId));
+	})) {
+		return {};
+	}
+	i->second.mediaCache = cacheId;
+	auto data = bytes::vector(value.size());
+	memcpy(data.data(), value.constData(), value.size());
 	return EncryptionKey(std::move(data));
 }
 
-void Account::removeSecretChat(SecretChatId id) {
-	const auto i = _secretChatsMap.find(id);
-	if (i == _secretChatsMap.cend()) {
-		return;
+bool Account::removeSecretChat(SecretChatId id, std::optional<bool> revoke) {
+	const auto db = secretChatDatabase();
+	if (!db || !loadSecretChatDeletions()) {
+		return false;
 	}
-	_secretChatLogs.erase(id);
-	_secretChatOutboxLogs.erase(id);
-	_secretChatHeadsLogs.erase(id);
-	_secretChatRecordKeysLogs.erase(id);
-	_secretChatSearchLogs.erase(id);
-	if (const auto keys = _secretChatRecordKeys.find(id);
-		keys != _secretChatRecordKeys.cend()) {
-		for (auto &[msgId, key] : keys->second) {
-			SecretChats::WipeAndClear(key);
+	const auto previous = _secretChatDeletions;
+	const auto tombstones = _secretChatsTombstones;
+	if (!db->transaction(
+		[&] {
+		if (_secretChatDeletions.uncertain
+			&& !publishSecretChatDeletions()) {
+			return false;
 		}
-		_secretChatRecordKeys.erase(keys);
+		const auto removed
+			= std::erase_if(
+			_secretChatDeletions.operations,
+			[&](
+				const auto
+					&op) { return op.request.chatId
+						== id.bare; });
+		return (!removed || publishSecretChatDeletions())
+			&& (!revoke
+				|| addSecretChatTombstone(
+				rawIdFromSecretChatId(id),
+				*revoke))
+			&& db->removeChat(id.bare);
+	})) {
+		_secretChatDeletions = previous;
+		_secretChatsTombstones = tombstones;
+		return false;
 	}
-	_secretChatRecordKeysLoaded.erase(id);
-	if (i->second.state) {
-		ClearKey(i->second.state, _basePath);
-	}
-	if (i->second.historyLog) {
-		const auto base = _basePath
-			+ ToFilePart(
-			i->second.historyLog);
-		for (const auto prefix : {
-			base, base + 'h', base + 'k', base + 's' }) {
-			RemoveSecretChatLogFiles(prefix);
-		}
-		ClearKey(i->second.historyLog, _basePath);
-	}
-	if (i->second.outboxLog) {
-		RemoveSecretChatLogFiles(
-			_basePath
-				+ ToFilePart(
-			i->second.outboxLog));
-		ClearKey(i->second.outboxLog, _basePath);
-	}
-	if (i->second.keysFile) {
-		ClearKey(i->second.keysFile, _basePath);
-		QFile::remove(
-			_basePath + ToFilePart(i->second.keysFile) + 't');
-	}
-	if (i->second.mediaCache) {
-		QDir(
-			_basePath
-			+ SecretChatMediaCacheFolder()
-			+ ToFilePart(
-				i->second.mediaCache)).removeRecursively();
-	}
-	if (const auto keys = _secretChatKeysWritten.find(id);
-		keys != _secretChatKeysWritten.cend()) {
-		SecretChats::WipeAndClear(keys->second);
-		_secretChatKeysWritten.erase(id);
-	}
-	if (const auto snapshot = _secretChatKeysSnapshot.find(id);
-		snapshot != _secretChatKeysSnapshot.cend()) {
-		SecretChats::WipeAndClear(snapshot->second);
-		_secretChatKeysSnapshot.erase(id);
-	}
-	_secretChatKeysGeneration.erase(id);
-	_secretChatsMap.erase(i);
-	writeSecretChatsIndex();
+	_secretChatsMap.remove(id);
+	return true;
 }
 
-void Account::addSecretChatTombstone(int32 rawId, bool deleteHistory) {
+bool Account::addSecretChatTombstone(int32 rawId, bool deleteHistory) {
+	const auto previous = _secretChatsTombstones;
 	_secretChatsTombstones[rawId] = deleteHistory;
-	writeSecretChatsIndex();
+	if (writeSecretChatsIndex(_secretChatsQts)) {
+		return true;
+	}
+	_secretChatsTombstones = previous;
+	return false;
 }
 
 void Account::removeSecretChatTombstone(int32 rawId) {
 	if (_secretChatsTombstones.remove(rawId)) {
-		writeSecretChatsIndex();
+		(void)writeSecretChatsIndex(_secretChatsQts);
 	}
 }
 
 void Account::setSecretChatsDhVerified(const QByteArray &hash) {
 	if (_secretChatsDhVerified != hash) {
 		_secretChatsDhVerified = hash;
-		writeSecretChatsIndex();
+		(void)writeSecretChatsIndex(_secretChatsQts);
 	}
 }
 
@@ -4464,75 +4198,6 @@ void Account::writePrefImpl<QByteArray>(
 		std::string_view key,
 		QByteArray value) {
 	writePrefGeneric(key, std::move(value));
-}
-
-bool Account::removeSecretChatHistoryRecords(
-		SecretChatId id,
-		const std::vector<int64> &msgIds) {
-	if (msgIds.empty()) {
-		return true;
-	}
-	const auto i = _secretChatsMap.find(id);
-	if (i == _secretChatsMap.cend()) {
-		return false;
-	}
-	if (!i->second.historyLog) {
-		return false;
-	}
-	const auto path = _basePath
-		+ details::ToFilePart(i->second.historyLog);
-	auto &keys = secretChatRecordKeys(id, i->second);
-	if (!keys.empty() || QFile::exists(path + 'k')) {
-		const auto log = secretChatRecordKeysLog(id, i->second);
-		if (!log
-			|| !details::ShredSecretChatRecordKeys(
-			*log,
-			keys,
-			msgIds)) {
-			LOG(
-				("SecretChats Error: could not shred removed "
-					"record keys "
-				"of chat %1.")
-					.arg(id.bare));
-			return false;
-		}
-		if (!details::SyncPathToDisk(path + 'k')
-			|| !details::SyncDirectoryToDisk(path + 'k')) {
-			return false;
-		}
-	}
-	auto ops = std::vector<details::SecretChatLogOp>();
-	ops.reserve(msgIds.size());
-	for (const auto msgId : msgIds) {
-		ops.push_back({
-			.type = details::SecretChatLogOp::Type::Remove,
-			.key = msgId,
-		});
-	}
-	auto result = true;
-	for (const auto suffix : { "", "h", "s" }) {
-		if (!QFile::exists(path + suffix)) {
-			continue;
-		}
-		const auto log = (*suffix == 'h')
-			? secretChatHeadsLog(id, i->second)
-			: (*suffix == 's')
-			? secretChatSearchLog(id, i->second)
-			: secretChatLog(id, i->second);
-		auto written = false;
-		if (log) {
-			log->setDurable(true);
-			const auto locations = log->write(ops, &written);
-			if (*suffix == 's') {
-				log->setDurable(false);
-			}
-			written = written
-				&& details::SyncPathToDisk(path + suffix)
-				&& details::SyncDirectoryToDisk(path + suffix);
-		}
-		result = written && result;
-	}
-	return result;
 }
 
 } // namespace Storage

@@ -8,36 +8,16 @@
 namespace SecretChats {
 
 void Instance::finishDeletion(
-		Storage::DeletionResult result,
-		Chat *chat,
-		QVector<MTPlong> randomIds) {
-	if (chat
-		&& !randomIds.empty()
-		&& result.token != Storage::details::DeletionToken()) {
-		const auto exists = ranges::any_of(
-			_deletionHandoffs,
-			[&](const auto &item) {
-			return item.token == result.token;
-		});
-		if (!exists) {
-			_deletionHandoffs.push_back(
-				{
-					result.token, base::make_weak(
-					chat), chat->rawId(),
-					std::move(randomIds) });
-		}
+	Storage::DeletionResult result,
+	bool userDeletion) {
+	if (result.accepted() && userDeletion) {
+		deliverDeletionActions();
 	}
-	deliverDeletionActions();
 	if (result.accepted()
 		&& result.advanced
 		&& result.token != Storage::details::DeletionToken()) {
 		const auto retried
 			= _session->local().retrySecretChatDeletion();
-		if (chat && chat->id().bare == retried.relocations.chatId) {
-			chat->applyDeletionRelocations(retried.relocations);
-		} else {
-			applyDeletionRelocations(retried.relocations);
-		}
 		if (retried.advanced) {
 			_deletionRetryDelay = 1000;
 		}
@@ -46,44 +26,34 @@ void Instance::finishDeletion(
 }
 
 void Instance::deliverDeletionActions() {
-	for (auto index = size_t(0); index < _deletionHandoffs.size();) {
-		const auto progress
-			= _session->local().secretChatDeletionProgress(
-			_deletionHandoffs[index].token);
-		if (!progress.accepted()) {
-			++index;
-			continue;
-		}
-		auto item = std::move(_deletionHandoffs[index]);
-		_deletionHandoffs.erase(_deletionHandoffs.begin() + index);
-		if (item.chat && chatByRawId(item.rawId) == item.chat.get()) {
-			const auto sent = item.chat->sendDeletionAction(
-				item.randomIds);
-			if (!sent) {
-				LOG(
-					("SecretChats Error: deletion "
-						"accepted locally but "
-					"service "
-					"enqueue failed for chat %1.").arg(
-					item.rawId));
-			}
-		}
-	}
-}
-
-Storage::DeletionHistoryRelocations Instance::restoreDeletionLocations(
-		SecretChatId id) {
-	return _session->local().restoreSecretChatDeletionLocations(id);
-}
-
-void Instance::applyDeletionRelocations(
-		const Storage::DeletionHistoryRelocations &relocations) {
-	if (relocations.records.empty()) {
+	if (_deliveringDeletionActions
+		|| _locked
+		|| Core::App().passcodeLocked()) {
+		_peerDeletionRetry = true;
 		return;
 	}
-	if (const auto chat = chatByRawId(rawIdFromSecretChatId(
-			SecretChatId{ relocations.chatId }))) {
-		chat->applyDeletionRelocations(relocations);
+	_deliveringDeletionActions = true;
+	const auto guard
+		= gsl::finally([&] { _deliveringDeletionActions = false; });
+	_peerDeletionRetry = false;
+	for (const auto &[id, chat] : _chats) {
+		const auto pending = _session->local().pendingPeerDeletions(
+			chat->id());
+		if (!pending) {
+			_peerDeletionRetry = true;
+			continue;
+		}
+		for (const auto &request : *pending) {
+			const auto done
+				= (chat->state().state == State::Closed)
+				? _session->local().consumePeerDeletion(
+					request)
+				: chat->sendDeletionAction(request);
+			if (!done) {
+				_peerDeletionRetry = true;
+				break;
+			}
+		}
 	}
 }
 
@@ -92,7 +62,8 @@ void Instance::scheduleDeletionRetry() {
 		&& !Core::App().passcodeLocked()
 		&& !_deletionTimer.isActive()
 		&& (_session->local().secretChatDeletionPending()
-			|| _inboundStorageRefused)) {
+			|| _inboundStorageRefused
+			|| _peerDeletionRetry)) {
 		_deletionTimer.callOnce(_deletionRetryDelay);
 	}
 }
@@ -102,7 +73,6 @@ void Instance::retryDeletions() {
 		return;
 	}
 	const auto result = _session->local().retrySecretChatDeletion();
-	applyDeletionRelocations(result.relocations);
 	deliverDeletionActions();
 	retryRefusedInbound();
 	_deletionRetryDelay = result.advanced
@@ -158,11 +128,11 @@ void Instance::retryRefusedInbound() {
 			+ 1)) {
 		const auto i = _pendingMessages.begin();
 		if (processMessage(
-			i->second) == InboundAdmission::RetryStorage) {
+			i->second) == InboundAdmission::RetryStorage
+			|| !advanceQts(i->first)) {
 			_inboundStorageRefused = true;
 			break;
 		}
-		advanceQts(i->first);
 		_pendingMessages.erase(i);
 	}
 	if (_inboundStorageRefused || !_pendingMessages.empty()) {

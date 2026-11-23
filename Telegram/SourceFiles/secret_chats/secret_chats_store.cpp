@@ -55,6 +55,7 @@ enum class HeadFlag : qint32 {
 enum class OpFlag : qint32 {
 	Service = (1 << 0),
 	Sent = (1 << 1),
+	WireEncrypted = (1 << 2),
 };
 
 enum class RecordFlag : qint32 {
@@ -955,7 +956,9 @@ QByteArray SerializeOutboxOp(const OutboxOp &op) {
 			<< quint64(op.randomId)
 			<< qint64(op.msgId)
 			<< ((op.service ? qint32(OpFlag::Service) : 0)
-				| (op.sent ? qint32(OpFlag::Sent) : 0))
+				| (op.sent ? qint32(OpFlag::Sent) : 0)
+				| (op.wireEncrypted ? qint32(
+					OpFlag::WireEncrypted) : 0))
 			<< op.wrapper
 			<< qint32(op.file.kind)
 			<< quint64(op.file.id)
@@ -996,6 +999,13 @@ std::optional<OutboxOp> DeserializeOutboxOp(const QByteArray &payload) {
 		>> big;
 	if (stream.status() != QDataStream::Ok) {
 		LOG(("SecretChats Error: could not parse an outbox op."));
+		return std::nullopt;
+	}
+	result.wireEncrypted = (opFlags & qint32(OpFlag::WireEncrypted)) != 0;
+	if (result.wireEncrypted
+		&& (result.wrapper.size() < kEnvelopeSize + 16
+			|| (result.wrapper.size() - kEnvelopeSize) % 16)) {
+		WipeAndClear(result.wrapper);
 		return std::nullopt;
 	}
 	result.service = (opFlags & qint32(OpFlag::Service)) != 0;

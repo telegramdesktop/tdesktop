@@ -8,7 +8,6 @@
 #include "secret_chats/secret_chats_instance.h"
 #include "storage/storage_account.h"
 
-#include <unordered_map>
 
 namespace SecretChats {
 
@@ -112,30 +111,23 @@ Storage::DeletionResult Chat::deleteRecords(
 			ensurePayloadAt(int(i - begin(_history)));
 		}
 	}
-	const auto before = session().local().secretChatDeletions(id());
-	const auto result = session().local().beginSecretChatDeletion({
-		.chatId = id().bare,
-		.origin = origin,
-		.inbound = witness,
-		.targets = targets,
-	});
+	const auto result = session().local().beginSecretChatDeletion(
+		{
+			.chatId = id().bare,
+			.origin = origin,
+			.inbound = witness,
+			.targets = targets,
+		},
+		origin == Storage::details::DeletionOrigin::User
+		&& _state.state == State::Ready);
 	if (result.token == Storage::details::DeletionToken()
 		&& !result.accepted()) {
 		return result;
 	}
 	scrubDeletedRecords(targets);
-	auto randomIds = QVector<MTPlong>();
-	const auto duplicate = ranges::any_of(
-		before,
-		[&](const auto &op) { return op.token == result.token; });
-	if (!duplicate
-		&& origin == Storage::details::DeletionOrigin::User
-		&& _state.state == State::Ready) {
-		for (const auto &target : targets) {
-			randomIds.push_back(MTP_long(target.randomId));
-		}
-	}
-	_owner->finishDeletion(result, this, std::move(randomIds));
+	_owner->finishDeletion(
+		result,
+		origin == Storage::details::DeletionOrigin::User);
 	return result.token == Storage::details::DeletionToken()
 		? result
 		: session().local().secretChatDeletionProgress(result.token);
@@ -184,51 +176,22 @@ void Chat::scrubDeletedRecords(
 	applyHistoryCounts();
 }
 
-void Chat::applyDeletionRelocations(
-		const Storage::DeletionHistoryRelocations &relocations) {
-	if (relocations.chatId != id().bare) {
-		return;
-	}
-	auto indexes = std::unordered_map<int64, int>();
-	indexes.reserve(_history.size());
-	for (auto index = 0; index != int(_history.size()); ++index) {
-		indexes.emplace(_history[index].msgId, index);
-	}
-	auto changed = false;
-	for (const auto &entry : relocations.records) {
-		const auto index = indexes.find(entry.msgId);
-		if (index == indexes.end()) {
-			continue;
-		}
-		const auto i = _history.begin() + index->second;
-		if (i->randomId != entry.randomId) {
-			continue;
-		}
-		if (i->payloadOffset == entry.location.offset
-			&& i->payloadSeq == entry.location.seq
-			&& i->payloadMac == entry.location.mac
-			&& !i->payloadUnreadable) {
-			continue;
-		}
-		i->payloadOffset = entry.location.offset;
-		i->payloadSeq = entry.location.seq;
-		i->payloadMac = entry.location.mac;
-		if (i->payloadUnreadable) {
-			unloadPayloadAt(int(i - _history.begin()));
-			i->payloadUnreadable = false;
-		}
-		changed = true;
-	}
-	if (changed) {
-		invalidateSearchCache();
-	}
-}
-
-bool Chat::sendDeletionAction(const QVector<MTPlong> &randomIds) {
-	return _state.state == State::Ready
-		&& sendServiceAction(
+bool Chat::sendDeletionAction(
+	const Storage::details::PendingDeletion &request) {
+	if (_state.state != State::Ready || request.chatId != id().bare)
+		return false;
+	auto randomIds = QVector<MTPlong>();
+	randomIds.reserve(request.targets.size());
+	for (const auto &target : request.targets) randomIds.push_back(
+		MTP_long(target.randomId));
+	return
+		sendServiceAction(
 			SecretApi::MTP_decryptedMessageActionDeleteMessages(
-			MTP_vector<MTPlong>(randomIds)));
+		MTP_vector<MTPlong>(randomIds)),
+			nullptr,
+			[&] {
+		return session().local().consumePeerDeletion(request);
+	});
 }
 
 } // namespace SecretChats

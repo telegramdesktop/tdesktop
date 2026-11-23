@@ -68,6 +68,7 @@ struct OutboxOp {
 	bool sent = false;
 	QByteArray wrapper;
 	OutboxFile file;
+	bool wireEncrypted = false;
 };
 
 struct StoredNotifySound {

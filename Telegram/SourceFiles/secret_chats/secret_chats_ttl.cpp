@@ -89,7 +89,7 @@ void Chat::destroyExpiredRecords() {
 		.origin = Storage::details::DeletionOrigin::Expired,
 		.targets = std::move(targets),
 	});
-	_owner->finishDeletion(result, nullptr, {});
+	_owner->finishDeletion(result);
 	if (!result.accepted()) {
 		scheduleTtlCheck();
 		return;

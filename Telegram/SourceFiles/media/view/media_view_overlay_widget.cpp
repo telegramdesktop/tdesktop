@@ -4864,6 +4864,9 @@ void OverlayWidget::show(OpenRequest request) {
 			}
 		}
 	}
+	if (contextItem && !SecretChats::OpenTimedMedia(contextItem)) {
+		return;
+	}
 	const auto continuing = !story
 		&& !request.gallery()
 		&& _document
@@ -8306,7 +8309,6 @@ void OverlayWidget::setContext(
 		_history = _message->history();
 		_peer = _history->peer;
 		markTimedMediaRead();
-		SecretChats::OpenTimedMedia(_message);
 		_topicRootId = _peer->isForum() ? item->topicRootId : MsgId();
 		_monoforumPeerId = _peer->amMonoforumAdmin()
 			? item->monoforumPeerId
@@ -8518,6 +8520,9 @@ bool OverlayWidget::moveToEntity(const Entity &entity, int preloadDelta) {
 		return false;
 	}
 	if (const auto item = entity.item) {
+		if (!SecretChats::OpenTimedMedia(item)) {
+			return false;
+		}
 		setContext(ItemContext{
 			item,
 			entity.topicRootId,

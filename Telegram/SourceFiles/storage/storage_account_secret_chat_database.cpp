@@ -1,0 +1,168 @@
+#include "storage/storage_account_secret_chat_database.h"
+
+#include "secret_chats/secret_chats_encryption.h"
+#include "storage/storage_account.h"
+
+#include <QtCore/QDataStream>
+
+namespace Storage {
+namespace {
+
+using Collection = details::SecretChatDatabase::Collection;
+
+} // namespace
+
+details::SecretChatDatabase *Account::secretChatDatabase() {
+	if (!_secretChatDatabase && ensureSecretChatMaster()) {
+		const auto path = _basePath + u"secret-chats.db"_q;
+		const auto established = readPrefGeneric(
+			"secret-chats-database").has_value();
+		if (established && !QFile::exists(path)) {
+			return nullptr;
+		}
+		auto key = _secretChatMaster->subkey(
+			"secret-chat-database-v1");
+		_secretChatDatabase = details::SecretChatDatabase::Open(
+			path,
+			key,
+			!established);
+		SecretChats::WipeAndClear(key);
+		if (_secretChatDatabase && !established) {
+			writePrefGeneric(
+				"secret-chats-database",
+				QByteArray(
+				"1"));
+			writePrefs();
+		}
+	}
+	return _secretChatDatabase.get();
+}
+
+bool Account::secretChatTransaction(const std::function<bool()> &operation) {
+	const auto db = secretChatDatabase();
+	if (!db || _secretChatsIndexUnreadable) {
+		return false;
+	}
+	return db->transaction(operation);
+}
+
+bool Account::writeSecretChatSession(
+		SecretChatId id,
+	const QByteArray &state,
+	const QByteArray &keys) {
+	const auto db = secretChatDatabase();
+	if (!db
+		|| state.isEmpty()
+		|| keys.isEmpty()
+		|| _secretChatsIndexUnreadable) {
+		return false;
+	}
+	if (!db->transaction([&] {
+		return db->put(id.bare, Collection::Session, 0, state)
+			&& db->put(id.bare, Collection::Keys, 0, keys);
+	})) {
+		return false;
+	}
+	_secretChatsMap.try_emplace(id);
+	return true;
+}
+
+auto Account::readSecretChatSession(SecretChatId id)
+-> std::optional<std::pair<QByteArray, QByteArray>> {
+	const auto db = secretChatDatabase();
+	if (!db) {
+		return std::nullopt;
+	}
+	auto state = db->get(id.bare, Collection::Session, 0);
+	auto keys = db->get(id.bare, Collection::Keys, 0);
+	if (!state || !keys || state->isEmpty() || keys->isEmpty()) {
+		return std::nullopt;
+	}
+	return std::pair(std::move(*state), std::move(*keys));
+}
+
+bool Account::writeSecretChatsIndex(int32 qts) {
+	const auto db = secretChatDatabase();
+	if (!db || _secretChatsIndexUnreadable) {
+		return false;
+	}
+	auto bytes = QByteArray();
+	auto stream = QDataStream(&bytes, QIODevice::WriteOnly);
+	stream.setVersion(QDataStream::Qt_5_1);
+	stream << qint32(qts) << _secretChatsDhVerified
+		<< quint32(_secretChatsTombstones.size());
+	for (const auto &[raw, history] : _secretChatsTombstones) {
+		stream << qint32(raw) << history;
+	}
+	return stream.status() == QDataStream::Ok
+		&& db->put(
+		0,
+		Collection::Account,
+		1,
+		bytes);
+}
+
+bool Account::writeSecretChatsQts(int32 qts) {
+	if (qts != _secretChatsQts) {
+		if (!writeSecretChatsIndex(qts)) {
+			return false;
+		}
+		_secretChatsQts = qts;
+	}
+	return true;
+}
+
+bool Account::readSecretChats() {
+	const auto db = secretChatDatabase();
+	if (!db) {
+		return false;
+	}
+	const auto chats = db->chats();
+	const auto settings = db->get(0, Collection::Account, 1);
+	if (!chats || !settings) {
+		return false;
+	}
+	auto qts = qint32(-1);
+	auto dh = QByteArray();
+	auto tombstones = base::flat_map<int32, bool>();
+	if (!settings->isEmpty()) {
+		auto stream = QDataStream(*settings);
+		stream.setVersion(QDataStream::Qt_5_1);
+		auto count = quint32();
+		stream >> qts >> dh >> count;
+		if (count > quint64(settings->size()) / 5) {
+			return false;
+		}
+		for (auto i = quint32(); i < count; ++i) {
+			auto raw = qint32();
+			auto history = false;
+			stream >> raw >> history;
+			tombstones.emplace(raw, history);
+		}
+		if (stream.status() != QDataStream::Ok || !stream.atEnd()) {
+			return false;
+		}
+	}
+	auto map = base::flat_map<SecretChatId, SecretChatStorage>();
+	for (const auto id : *chats) {
+		const auto cache = db->get(id, Collection::Account, 1);
+		if (!cache) {
+			return false;
+		}
+		auto valid = false;
+		const auto key = cache->toULongLong(&valid);
+		if (!cache->isEmpty() && !valid) {
+			return false;
+		}
+		map.emplace(
+			SecretChatId{ id },
+			SecretChatStorage{ .mediaCache = key });
+	}
+	_secretChatsMap = std::move(map);
+	_secretChatsDhVerified = std::move(dh);
+	_secretChatsTombstones = std::move(tombstones);
+	_secretChatsQts = qts;
+	return true;
+}
+
+} // namespace Storage

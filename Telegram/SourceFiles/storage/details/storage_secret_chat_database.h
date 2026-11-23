@@ -22,6 +22,7 @@ public:
 		Outbox,
 		Search,
 		Account,
+		PeerDeletion,
 	};
 	struct Record {
 		qint64 id = 0;
@@ -55,9 +56,14 @@ public:
 
 	[[nodiscard]] std::optional<std::vector<quint64>> chats() const;
 
+	[[nodiscard]] quint64 payloadRowsRead() const {
+		return _payloadRowsRead;
+	}
+
 private:
 	explicit SecretChatDatabase(tdesktop_sqlite3 *handle);
 	tdesktop_sqlite3 *const _handle;
+	mutable quint64 _payloadRowsRead = 0;
 	bool _inTransaction = false;
 	bool _rollback = false;
 };

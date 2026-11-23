@@ -107,6 +107,7 @@ auto SecretChatDatabase::Open(
 	if (keyed != SQLITE_OK) {
 		return nullptr;
 	}
+	auto existing = false;
 	{
 		auto version = Prepare(handle, "PRAGMA user_version");
 		if (!version
@@ -120,6 +121,7 @@ auto SecretChatDatabase::Open(
 		if (schema != 1 && (schema != 0 || !allowCreate)) {
 			return nullptr;
 		}
+		existing = (schema == 1);
 		version.reset();
 		if (!schema) {
 			auto tables = Prepare(
@@ -148,6 +150,15 @@ auto SecretChatDatabase::Open(
 			"trusted_schema=OFF;")) {
 		return nullptr;
 	}
+	const auto validSchema = [&] {
+		const auto query = Prepare(
+			handle,
+			"SELECT chat,kind,id,value FROM records LIMIT 0");
+		return bool(query);
+	};
+	if (existing) {
+		return validSchema() ? std::move(result) : nullptr;
+	}
 	const auto initialized = result->transaction(
 		[&] {
 		auto version = Prepare(handle, "PRAGMA user_version");
@@ -161,11 +172,7 @@ auto SecretChatDatabase::Open(
 			0);
 		version.reset();
 		if (current == 1) {
-			return bool(
-				Prepare(
-				handle,
-				"SELECT chat,kind,id,value FROM records "
-				"LIMIT 0"));
+			return validSchema();
 		} else if (current != 0) {
 			return false;
 		}
@@ -275,6 +282,7 @@ auto SecretChatDatabase::get(quint64 chat, Collection kind, qint64 id) const
 	}
 	const auto step = tdesktop_sqlite3_step(statement.get());
 	if (step == SQLITE_ROW) {
+		_payloadRowsRead += (kind == Collection::Payload);
 		return Blob(statement, 0);
 	} else if (step == SQLITE_DONE) {
 		return QByteArray();
@@ -299,6 +307,7 @@ auto SecretChatDatabase::list(quint64 chat, Collection kind) const
 		} else if (step != SQLITE_ROW) {
 			return std::nullopt;
 		}
+		_payloadRowsRead += (kind == Collection::Payload);
 		result.push_back({
 			tdesktop_sqlite3_column_int64(statement.get(), 0),
 			Blob(statement, 1)

@@ -138,123 +138,29 @@ void Instance::start() {
 	scheduleDeletionRetry();
 	for (const auto id : local.secretChatsIds()) {
 		const auto rawId = rawIdFromSecretChatId(id);
-		auto stateRead = local.readSecretChatState(id);
-		const auto wipeStateRead = gsl::finally([&] {
-			WipeAndClear(stateRead.data);
-		});
-		if (stateRead.status
-			== Storage::details::FileReadStatus::Unreadable) {
-			LOG(("SecretChats Error: chat %1 is quarantined: its "
-				"state "
-				"exists but cannot be read right now.").arg(
+		auto stored = local.readSecretChatSession(id);
+		if (!stored) {
+			LOG(
+				("SecretChats Error: could not read session "
+					"%1.").arg(
 				rawId));
 			continue;
 		}
-		auto keysRead = local.readSecretChatKeys(id);
-		const auto wipeKeysRead = gsl::finally([&] {
-			WipeAndClear(keysRead.keys);
-			WipeAndClear(keysRead.snapshot);
+		const auto wipe = gsl::finally([&] {
+			WipeAndClear(stored->first);
+			WipeAndClear(stored->second);
 		});
-		if (keysRead.status
-			== Storage::details::FileReadStatus::Unreadable) {
-			LOG(("SecretChats Error: chat %1 is quarantined: its "
-				"key "
-				"material exists but cannot be read right "
-				"now.").arg(
+		auto state = DeserializeState(stored->first);
+		if (!state
+			|| state->rawId != rawId
+			|| !ApplyStateKeys(
+			*state,
+			stored->second)
+			|| !HasRequiredKeyMaterial(*state)) {
+			LOG(
+				("SecretChats Error: invalid session "
+					"%1.").arg(
 				rawId));
-			continue;
-		} else if (keysRead.status
-			== Storage::details::FileReadStatus::Damaged) {
-			LOG(("SecretChats Error: chat %1 is quarantined: its "
-				"key "
-				"material is damaged.").arg(rawId));
-			continue;
-		} else if (keysRead.status
-				   == Storage::details::FileReadStatus::
-					   Missing
-			   && stateRead.status
-				      != Storage::details::FileReadStatus::
-					      Missing) {
-			LOG(("SecretChats Error: chat %1 is quarantined: its "
-				"key "
-				"material is missing.").arg(rawId));
-			continue;
-		} else if (keysRead.status
-			   != Storage::details::FileReadStatus::Ok) {
-			LOG(("SecretChats Error: chat %1 has neither state "
-				"nor key "
-				"material, removing.").arg(rawId));
-			local.removeSecretChat(id);
-			continue;
-		}
-		auto state
-			= (stateRead.status
-				== Storage::details::FileReadStatus::Ok)
-				? DeserializeState(stateRead.data)
-				: std::nullopt;
-		if (!state && !keysRead.snapshot.isEmpty()) {
-			state = DeserializeState(keysRead.snapshot);
-			if (state && state->rawId != rawId) {
-				state = std::nullopt;
-			}
-			if (state) {
-				state->keysGeneration = keysRead.generation;
-				LOG(("SecretChats Info: chat %1 recovered a "
-					"missing state "
-					"from key generation %2.").arg(
-						rawId
-					).arg(keysRead.generation));
-			}
-		}
-		if (!state) {
-			LOG(("SecretChats Error: could not parse chat %1, "
-				"removing."
-				).arg(rawId));
-			local.removeSecretChat(id);
-			continue;
-		}
-		if (keysRead.generation > state->keysGeneration) {
-			auto recovered = DeserializeState(keysRead.snapshot);
-			if (!recovered || recovered->rawId != state->rawId) {
-				LOG(
-					("SecretChats Error: chat %1 is "
-						"quarantined: the key "
-					"file is newer than the state but "
-					"has no usable "
-					"snapshot.").arg(state->rawId));
-				continue;
-			}
-			LOG(
-				("SecretChats Info: chat %1 recovered state "
-					"%2 from key "
-				"generation %3.").arg(
-					state->rawId
-				).arg(
-					int(recovered->state)
-				).arg(keysRead.generation));
-			recovered->keysGeneration = keysRead.generation;
-			state = std::move(recovered);
-		} else if (keysRead.generation < state->keysGeneration) {
-			LOG(
-				("SecretChats Error: chat %1 is quarantined: "
-					"its state is "
-				"newer than its key file.").arg(
-				state->rawId));
-			continue;
-		}
-		if (!ApplyStateKeys(*state, keysRead.keys)) {
-			LOG(("SecretChats Error: could not parse the key "
-				"material of "
-				"chat %1, removing.").arg(state->rawId));
-			local.removeSecretChat(id);
-			continue;
-		}
-		if (!HasRequiredKeyMaterial(*state)) {
-			LOG(("SecretChats Error: chat %1 is %2 without the "
-				"key "
-				"material it needs, removing."
-				).arg(state->rawId).arg(int(state->state)));
-			local.removeSecretChat(id);
 			continue;
 		}
 		LOG(
@@ -265,8 +171,28 @@ void Instance::start() {
 			).arg(
 				int(state->state)
 			).arg(state->keyFingerprint));
+		auto loaded = false;
+		auto pending = local.readSecretChatOutbox(id, &loaded);
+		if (!loaded) {
+			LOG(
+				("SecretChats Error: chat %1 has an "
+					"unreadable outbox.").arg(
+				rawId));
+			continue;
+		}
+		state->outbox.clear();
+		state->outbox.reserve(pending.size());
+		for (auto &payload : pending) {
+			state->outbox.push_back(
+				*DeserializeOutboxOp(
+				payload));
+			WipeAndClear(payload);
+		}
+		ranges::sort(state->outbox, {}, &OutboxOp::seq);
 		emplaceChat(std::move(*state))->resume();
 	}
+	deliverDeletionActions();
+	scheduleDeletionRetry();
 
 	auto &data = _session->data();
 	if (!data.chatsListLoaded()) {
@@ -395,22 +321,31 @@ void Instance::deleteChat(
 		bool revokeHistory) {
 	const auto id = peer->secretChatId();
 	const auto i = _chats.find(id);
+	const auto revoke = (i != end(_chats)
+		&& i->second->state().state != State::Closed)
+		? std::make_optional(revokeHistory)
+		: std::nullopt;
+	if (!_session->local().removeSecretChat(id, revoke)) {
+		LOG(("SecretChats Error: failed to delete chat %1.").arg(
+			peer->rawId()));
+		return;
+	}
+	if (revoke) {
+		sendTombstonedDiscard(peer->rawId(), *revoke);
+	}
 	if (i != end(_chats)) {
-		if (i->second->state().state != State::Closed) {
-			discardWithTombstone(peer->rawId(), revokeHistory);
-		}
 		i->second->wipeSecrets();
 		_chats.erase(i);
 	}
 	peer->setState(SecretChatState::Closed);
 	wipeChatMedia(id);
-	_session->local().removeSecretChat(id);
 	_session->data().deleteConversationLocally(peer);
 }
 
 void Instance::discardWithTombstone(int32 rawId, bool deleteHistory) {
-	_session->local().addSecretChatTombstone(rawId, deleteHistory);
-	sendTombstonedDiscard(rawId, deleteHistory);
+	if (_session->local().addSecretChatTombstone(rawId, deleteHistory)) {
+		sendTombstonedDiscard(rawId, deleteHistory);
+	}
 }
 
 void Instance::sendTombstonedDiscard(int32 rawId, bool deleteHistory) {
@@ -455,19 +390,21 @@ void Instance::setTTL(not_null<SecretChatData*> peer, int32 ttl) {
 	}
 }
 
-void Instance::openTimedMedia(not_null<SecretChatData*> peer, MsgId msgId) {
+bool Instance::openTimedMedia(not_null<SecretChatData*> peer, MsgId msgId) {
 	if (const auto chat = chatByRawId(peer->rawId())) {
-		chat->openTimedMedia(msgId);
+		return chat->openTimedMedia(msgId);
 	}
+	return false;
 }
 
-void OpenTimedMedia(not_null<HistoryItem*> item) {
+bool OpenTimedMedia(not_null<HistoryItem*> item) {
 	const auto history = item->history();
 	if (const auto secret = history->peer->asSecretChat()) {
-		history->session().secretChats().openTimedMedia(
+		return history->session().secretChats().openTimedMedia(
 			secret,
 			item->id);
 	}
+	return true;
 }
 
 int32 TimedMediaTtl(not_null<HistoryItem*> item) {
@@ -828,23 +765,22 @@ void Instance::handleUpdate(const MTPDupdateNewEncryptedMessage &data) {
 		}
 		return;
 	}
-	if (processMessage(
-		data.vmessage()) == InboundAdmission::RetryStorage) {
+	if (processMessage(data.vmessage()) == InboundAdmission::RetryStorage
+		|| !advanceQts(qts)) {
 		_pendingMessages.emplace(qts, data.vmessage());
 		_inboundStorageRefused = true;
 		scheduleDeletionRetry();
 		return;
 	}
-	advanceQts(qts);
 	while (!_pendingMessages.empty()
 		&& _pendingMessages.begin()->first == _qts + 1) {
 		if (processMessage(_pendingMessages.begin()->second)
-			== InboundAdmission::RetryStorage) {
+			== InboundAdmission::RetryStorage
+			|| !advanceQts(_pendingMessages.begin()->first)) {
 			_inboundStorageRefused = true;
 			scheduleDeletionRetry();
 			break;
 		}
-		advanceQts(_pendingMessages.begin()->first);
 		_pendingMessages.erase(_pendingMessages.begin());
 	}
 	if (_pendingMessages.empty()) {
@@ -866,7 +802,9 @@ void Instance::handleUpdate(const MTPDupdateEncryptedMessagesRead &data) {
 		return;
 	}
 	if (const auto chat = chatByRawId(data.vchat_id().v)) {
-		chat->applyMessagesRead(data.vmax_date().v);
+		chat->applyMessagesRead(
+			data.vmax_date().v,
+			base::unixtime::now());
 	}
 }
 
@@ -932,9 +870,10 @@ void Instance::sendTyping(not_null<SecretChatData*> peer, bool typing) {
 void Instance::seedQts(int32 qts) {
 	if (!updatesAllowed() || _inboundStorageRefused) {
 		return;
-	} else if (_qts < 0 && qts > 0) {
+	} else if (_qts < 0
+		&& qts > 0
+		&& _session->local().writeSecretChatsQts(qts)) {
 		_qts = qts;
-		_session->local().writeSecretChatsQts(qts);
 	}
 }
 
@@ -962,8 +901,11 @@ void Instance::applyDifference(
 		scheduleDeletionRetry();
 		return;
 	}
-	if (stateQts > 0 && stateQts > _qts) {
-		advanceQts(stateQts);
+	if (stateQts > 0 && stateQts > _qts && !advanceQts(stateQts)) {
+		retainRefusedDifference({}, stateQts);
+		_inboundStorageRefused = true;
+		scheduleDeletionRetry();
+		return;
 	}
 	while (!_pendingMessages.empty()
 		&& _pendingMessages.begin()->first <= _qts) {
@@ -994,50 +936,27 @@ void Instance::abortOnLostUpdates() {
 	_qtsGapTimer.cancel();
 	_qts = -1;
 	_ackedQts = -1;
-	_session->local().writeSecretChatsQts(-1);
+	if (!_session->local().writeSecretChatsQts(-1)) {
+		_locked = true;
+		_lockStateChanges.fire({});
+	}
 }
 
 bool Instance::saveState(ChatState &state) {
-	auto &local = _session->local();
 	auto snapshot = SerializeState(state);
-	auto keysBlob = SerializeStateKeys(state);
-	auto stateBlob = QByteArray();
-	const auto wipeBlobs = gsl::finally([&] {
-		WipeAndClear(keysBlob);
-		WipeAndClear(stateBlob);
+	auto keys = SerializeStateKeys(state);
+	const auto wipe = gsl::finally([&] {
 		WipeAndClear(snapshot);
+		WipeAndClear(keys);
 	});
-	const auto generation = local.writeSecretChatKeys(
+	return _session->local().writeSecretChatSession(
 		SecretChatIdOf(state),
-		keysBlob,
-		snapshot);
-	if (!generation) {
-		LOG(
-			("SecretChats Error: not persisting chat %1: the key "
-				"material "
-			"did not reach the disk.").arg(state.rawId));
-		return false;
-	}
-	state.keysGeneration = *generation;
-	stateBlob = SerializeState(state);
-	if (!local.writeSecretChatState(SecretChatIdOf(state), stateBlob)) {
-		LOG(
-			("SecretChats Error: not persisting chat %1: the "
-				"state did not "
-			"reach the disk.").arg(state.rawId));
-		return false;
-	}
-	return true;
+		snapshot,
+		keys);
 }
 
 std::vector<QByteArray> Instance::loadHeads(SecretChatId id) {
 	return _session->local().readSecretChatHeads(id);
-}
-
-void Instance::replaceHeads(
-		SecretChatId id,
-		const std::vector<QByteArray> &heads) {
-	_session->local().replaceSecretChatHeads(id, heads);
 }
 
 bool Instance::writeHead(
@@ -1068,22 +987,6 @@ std::vector<QByteArray> Instance::loadHistoryPayloads(
 	return _session->local().readSecretChatHistoryPayloads(id, requests);
 }
 
-std::vector<Instance::HistoryEntry> Instance::loadHistoryEntries(
-		SecretChatId id) {
-	++_historyEntriesLoads;
-	auto result = std::vector<HistoryEntry>();
-	for (auto &entry : _session->local().readSecretChatHistoryEntries(
-		id)) {
-		result.push_back({
-			.msgId = entry.msgId,
-			.payload = std::move(entry.payload),
-			.sealed = entry.sealed,
-			.location = entry.location,
-		});
-	}
-	return result;
-}
-
 bool Instance::removeHistoryRecords(
 		SecretChatId id,
 		const std::vector<int64> &msgIds) {
@@ -1092,16 +995,6 @@ bool Instance::removeHistoryRecords(
 
 bool Instance::clearHistory(SecretChatId id) {
 	return _session->local().clearSecretChatHistory(id);
-}
-
-bool Instance::historyUnavailable(SecretChatId id) {
-	return !_session->local().secretChatDeletions(id).empty()
-		|| _session->local().secretChatHistoryUnavailable(id);
-}
-
-auto Instance::compactHistory(SecretChatId id)
--> std::vector<Storage::details::SecretChatLogEntry> {
-	return _session->local().compactSecretChatHistory(id);
 }
 
 bool Instance::writeSearchSlot(
@@ -1124,18 +1017,6 @@ std::vector<char> Instance::writeSearchSlots(
 		});
 	}
 	return _session->local().writeSecretChatSearchSlots(id, converted);
-}
-
-bool Instance::packSearchLog(SecretChatId id) {
-	return _session->local().compactSecretChatSearch(id);
-}
-
-QString Instance::replayHistoryFileForTest(
-		SecretChatId id,
-		const QString &source) {
-	return _session->local().replaySecretChatHistoryFileForTest(
-		id,
-		source);
 }
 
 auto Instance::readSearchEntries(
@@ -1179,18 +1060,10 @@ int Instance::openSearchSlots(
 	return consumed;
 }
 
-QString Instance::searchLogPath(SecretChatId id) {
-	return _session->local().secretChatSearchPath(id);
-}
-
 bool Instance::logOutbox(
 		SecretChatId id,
 		const Storage::details::SecretChatLogOp &op) {
 	return _session->local().writeSecretChatOutbox(id, op);
-}
-
-std::vector<QByteArray> Instance::loadOutbox(SecretChatId id) {
-	return _session->local().readSecretChatOutbox(id);
 }
 
 Chat *Instance::chatByRawId(int32 rawId) const {
@@ -1199,7 +1072,6 @@ Chat *Instance::chatByRawId(int32 rawId) const {
 }
 
 void Instance::wipeChatMedia(SecretChatId id) {
-	(void)_session->data().secretChatCache(id);
 	_session->data().removeSecretChatMediaCache(id);
 	auto files = std::vector<uint64>();
 	for (const auto &[fileId, file] : _fileSecrets) {
@@ -1431,13 +1303,15 @@ InboundAdmission Instance::processMessage(
 	});
 }
 
-void Instance::advanceQts(int32 qts) {
+bool Instance::advanceQts(int32 qts) {
+	if (!_session->local().writeSecretChatsQts(qts)) {
+		return false;
+	}
 	_qts = qts;
-
-	_session->local().writeSecretChatsQts(qts);
 	if (!_receivedQueueTimer.isActive()) {
 		_receivedQueueTimer.callOnce(kReceivedQueueDelay);
 	}
+	return true;
 }
 
 void Instance::checkQtsGap() {

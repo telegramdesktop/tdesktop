@@ -45,7 +45,7 @@ struct SecretMaterializedWindow {
 	int till = 0;
 };
 
-void OpenTimedMedia(not_null<HistoryItem*> item);
+bool OpenTimedMedia(not_null<HistoryItem*> item);
 [[nodiscard]] int32 TimedMediaTtl(not_null<HistoryItem*> item);
 
 [[nodiscard]] QString LogoutWarningText(Main::Session *session);
@@ -107,12 +107,7 @@ public:
 		const std::vector<int64> &msgIds);
 	void finishDeletion(
 		Storage::DeletionResult result,
-		Chat *chat,
-		QVector<MTPlong> randomIds);
-	[[nodiscard]] auto restoreDeletionLocations(SecretChatId id)
-		-> Storage::DeletionHistoryRelocations;
-	void applyDeletionRelocations(
-		const Storage::DeletionHistoryRelocations &relocations);
+		bool userDeletion = false);
 	void scheduleDeletionRetry();
 	[[nodiscard]] bool recordAccessible(
 		SecretChatId id,
@@ -135,7 +130,7 @@ public:
 		MsgId msgId) const;
 	[[nodiscard]] MsgId firstUnreadMsgId(
 		not_null<SecretChatData*> peer) const;
-	void openTimedMedia(not_null<SecretChatData*> peer, MsgId msgId);
+	bool openTimedMedia(not_null<SecretChatData*> peer, MsgId msgId);
 
 	void sendTyping(not_null<SecretChatData*> peer, bool typing);
 
@@ -156,9 +151,6 @@ public:
 
 	[[nodiscard]] bool saveState(ChatState &state);
 	[[nodiscard]] std::vector<QByteArray> loadHeads(SecretChatId id);
-	void replaceHeads(
-		SecretChatId id,
-		const std::vector<QByteArray> &heads);
 	[[nodiscard]] bool writeHead(
 		SecretChatId id,
 		int64 msgId,
@@ -174,24 +166,10 @@ public:
 		const std::vector<std::pair<
 			int64,
 		Storage::details::SecretChatLogLocation>> &requests);
-	struct HistoryEntry {
-		int64 msgId = 0;
-		QByteArray payload;
-		bool sealed = false;
-		Storage::details::SecretChatLogLocation location;
-	};
-	[[nodiscard]] std::vector<HistoryEntry> loadHistoryEntries(
-		SecretChatId id);
-	[[nodiscard]] int historyEntriesLoads() const {
-		return _historyEntriesLoads;
-	}
 	[[nodiscard]] bool removeHistoryRecords(
 		SecretChatId id,
 		const std::vector<int64> &msgIds);
 	[[nodiscard]] bool clearHistory(SecretChatId id);
-	[[nodiscard]] bool historyUnavailable(SecretChatId id);
-	[[nodiscard]] auto compactHistory(SecretChatId id)
-		-> std::vector<Storage::details::SecretChatLogEntry>;
 
 	struct SearchSlot {
 		int64 msgId = 0;
@@ -204,10 +182,6 @@ public:
 	[[nodiscard]] std::vector<char> writeSearchSlots(
 		SecretChatId id,
 		const std::vector<SearchSlot> &slots);
-	[[nodiscard]] bool packSearchLog(SecretChatId id);
-	[[nodiscard]] QString replayHistoryFileForTest(
-		SecretChatId id,
-		const QString &source);
 	struct SearchLoadStats {
 		crl::time keys = 0;
 		crl::time replay = 0;
@@ -226,11 +200,9 @@ public:
 		int from,
 		int count,
 		std::vector<SearchSlot> *result);
-	[[nodiscard]] QString searchLogPath(SecretChatId id);
 	[[nodiscard]] bool logOutbox(
 		SecretChatId id,
 		const Storage::details::SecretChatLogOp &op);
-	[[nodiscard]] std::vector<QByteArray> loadOutbox(SecretChatId id);
 
 	using DhConfigUser = Fn<void(
 		const DhConfig &config,
@@ -278,7 +250,7 @@ private:
 		ExistingDocumentSend &send);
 
 	InboundAdmission processMessage(const MTPEncryptedMessage &message);
-	void advanceQts(int32 qts);
+	[[nodiscard]] bool advanceQts(int32 qts);
 	void checkQtsGap();
 	void sendReceivedQueue();
 
@@ -306,7 +278,6 @@ private:
 	int32 _qts = -1;
 	int32 _ackedQts = -1;
 	bool _started = false;
-	int _historyEntriesLoads = 0;
 	bool _locked = false;
 	bool _lockedUpdatesLogged = false;
 	bool _lostUpdatesWhileLocked = false;
@@ -324,13 +295,8 @@ private:
 	void retainRefusedDifference(
 		const QVector<MTPEncryptedMessage> &messages,
 		int32 stateQts);
-	struct DeletionHandoff {
-		Storage::details::DeletionToken token;
-		base::weak_ptr<Chat> chat;
-		int32 rawId = 0;
-		QVector<MTPlong> randomIds;
-	};
-	std::vector<DeletionHandoff> _deletionHandoffs;
+	bool _deliveringDeletionActions = false;
+	bool _peerDeletionRetry = false;
 	bool _inboundStorageRefused = false;
 	QVector<MTPEncryptedMessage> _refusedDifference;
 	int32 _refusedDifferenceQts = -1;

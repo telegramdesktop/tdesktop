@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_lifetime.h"
+#include "secret_chats/secret_chats_search.h"
 #include "storage/details/storage_secret_chat_log.h"
 #include "storage/storage_account.h"
 
@@ -26,6 +27,14 @@ Storage::details::SecretChatLogLocation HistoryPayloadLocation(
 		.mac = record.payloadMac,
 	};
 }
+namespace {
+
+[[nodiscard]] bool SearchInjectPoint(const char *point) {
+	const auto value = qEnvironmentVariable("TDESKTOP_SEARCH_INJECT");
+	return value == QLatin1String(point);
+}
+
+} // namespace
 
 void Chat::ensurePayloadAt(int index) {
 	ensurePayloads(index, index);
@@ -165,32 +174,49 @@ bool Chat::writeHead(const HistoryRecord &record) {
 		SerializeHead(record));
 }
 
-void Chat::writeRecord(HistoryRecord &record, bool updatePayload) {
-	if (updatePayload) {
-		auto plain = SerializePayload(record);
-		const auto location = _owner->writeHistoryPayload(
+bool Chat::writeRecord(HistoryRecord &record, bool update) {
+	if (record.payloadUnreadable) {
+		return false;
+	}
+	RefreshMediaFlags(record);
+	const auto slot = Search::BuildSlot(record.text, record.hasMedia);
+	auto plain = SerializePayload(record);
+	const auto wipe = gsl::finally([&] { WipeAndClear(plain); });
+	auto location
+		= std::optional<Storage::details::SecretChatLogLocation>();
+	const auto saved = session().local().secretChatTransaction([&] {
+		location = _owner->writeHistoryPayload(
 			id(),
 			record.msgId,
 			plain,
-			true);
-		WipeAndClear(plain);
-		if (!location) {
-			LOG(
-				("SecretChats Error: could not write the "
-					"payload of "
-				"record %1.").arg(record.msgId));
-			return;
+			update);
+		if (!location
+			|| SearchInjectPoint("payload-slot")
+			|| !_owner->writeSearchSlot(
+				id(),
+				record.msgId,
+				Search::SerializeSlot(slot))
+			|| SearchInjectPoint("slot-head")) {
+			return false;
 		}
+		auto head = record;
+		head.payloadLoaded = true;
+		head.payloadSealed = true;
+		head.payloadOffset = location->offset;
+		head.payloadSeq = location->seq;
+		head.payloadMac = location->mac;
+		return writeHead(head);
+	});
+	if (saved) {
+		record.payloadLoaded = true;
+		record.payloadSealed = true;
 		record.payloadOffset = location->offset;
 		record.payloadSeq = location->seq;
-		record.payloadMac = location->mac;
-		record.payloadSealed = true;
-		record.payloadLoaded = true;
-		RefreshMediaFlags(record);
+		record.payloadMac = std::move(location->mac);
 		invalidateSearchCache();
-		writeSearchSlot(record);
+		updateSearchSlot(record.msgId, slot);
 	}
-	(void)writeHead(record);
+	return saved;
 }
 
 void Chat::removeRecordStorage(int64 msgId) {
@@ -199,64 +225,6 @@ void Chat::removeRecordStorage(int64 msgId) {
 			"%2."
 			).arg(msgId).arg(_state.rawId));
 	}
-}
-
-void Chat::compactPayloadLog() {
-	auto entries = _owner->compactHistory(id());
-	if (entries.empty()) {
-		return;
-	}
-	auto locations
-		= base::flat_map<
-			int64,
-			Storage::details::SecretChatLogLocation>();
-	for (const auto &entry : entries) {
-		locations[entry.key] = entry.location;
-	}
-	auto changed = false;
-	auto missing = std::vector<int64>();
-	for (auto &record : _history) {
-		const auto i = locations.find(record.msgId);
-		if (i == end(locations)) {
-			missing.push_back(record.msgId);
-			continue;
-		}
-		if (record.payloadOffset != i->second.offset
-			|| record.payloadSeq != i->second.seq
-			|| record.payloadMac != i->second.mac) {
-			record.payloadOffset = i->second.offset;
-			record.payloadSeq = i->second.seq;
-			record.payloadMac = i->second.mac;
-			changed = true;
-		}
-	}
-	if (!missing.empty()) {
-		auto kept = std::vector<HistoryRecord>();
-		kept.reserve(_history.size() - missing.size());
-		auto drop = base::flat_set<int64>(
-			missing.begin(),
-			missing.end());
-		for (auto &record : _history) {
-			if (drop.contains(record.msgId)) {
-				removeRecordStorage(record.msgId);
-				dropSearchSlot(record.msgId);
-			} else {
-				kept.push_back(std::move(record));
-			}
-		}
-		_history = std::move(kept);
-		invalidateSearchCache();
-		changed = true;
-	}
-	if (!changed) {
-		return;
-	}
-	auto heads = std::vector<QByteArray>();
-	heads.reserve(_history.size());
-	for (const auto &record : _history) {
-		heads.push_back(SerializeHead(record));
-	}
-	_owner->replaceHeads(id(), heads);
 }
 
 void Chat::normalizeUnread() {
@@ -286,119 +254,23 @@ void Chat::updateUnreadFlags() {
 	}
 }
 
-void Chat::loadHistoryRecords(
-		const Storage::DeletionHistoryRelocations &relocations) {
+void Chat::loadHistoryRecords() {
 	const auto heads = _owner->loadHeads(id());
-	auto needMigration = heads.empty();
-	if (!heads.empty()) {
-		_history.reserve(heads.size());
-		for (const auto &head : heads) {
-			if (auto record = DeserializeHead(head)) {
-				_history.push_back(std::move(*record));
-			}
-		}
-		if (int(_history.size()) != int(heads.size())) {
-			LOG(
-				("SecretChats Warning: only %1 of %2 heads "
-					"parsed, "
-				"rebuilding from the payload log.").arg(
-					int(_history.size())
-				).arg(int(heads.size())));
-			_history.clear();
-			needMigration = true;
-		}
-	}
-	if (needMigration) {
-		auto entries = _owner->loadHistoryEntries(id());
-		_history.reserve(entries.size());
-		for (const auto &entry : entries) {
-			auto record = HistoryRecord();
-			if (entry.sealed) {
-				record.msgId = entry.msgId;
-				if (!ApplyPayload(record, entry.payload)) {
-					continue;
-				}
-				record.payloadSealed = true;
-			} else {
-				auto legacy = DeserializeRecord(
-					entry.payload);
-				if (!legacy) {
-					continue;
-				}
-				record = std::move(*legacy);
-				record.payloadSealed = false;
-				record.payloadLoaded = true;
-			}
-			record.payloadOffset = entry.location.offset;
-			record.payloadSeq = entry.location.seq;
-			record.payloadMac = entry.location.mac;
-			RefreshMediaFlags(record);
-			_history.push_back(std::move(record));
-		}
-		for (auto &entry : entries) {
-			WipeAndClear(entry.payload);
-		}
-		if (!_history.empty()) {
-			auto written = std::vector<QByteArray>();
-			written.reserve(_history.size());
-			for (const auto &record : _history) {
-				written.push_back(SerializeHead(record));
-			}
-			_owner->replaceHeads(id(), written);
-			unloadPayloads();
-		}
-	}
-	if (_history.empty()) {
-		return;
-	}
-	applyDeletionRelocations(relocations);
-	if (session().local().secretChatDeletions(id()).empty()) {
-		compactPayloadLog();
-	}
-	if (_history.size() > 2) {
-		auto probes = std::vector<std::pair<
-			int64,
-			Storage::details::SecretChatLogLocation>>();
-		const auto probeAt = [&](int index) {
-			const auto &record = _history[index];
-			probes.push_back({
-				record.msgId,
-				HistoryPayloadLocation(record),
-			});
-		};
-		probeAt(0);
-		probeAt(int(_history.size()) / 2);
-		probeAt(int(_history.size()) - 1);
-		auto payloads = _owner->loadHistoryPayloads(
-			id(),
-			probes);
-		auto readable = false;
-		for (auto &payload : payloads) {
-			readable = readable || !payload.isEmpty();
-			WipeAndClear(payload);
-		}
-		if (!readable && _owner->historyUnavailable(id())) {
-			LOG(("SecretChats Error: payload log of chat %1 is "
-				"unavailable, "
-				"keeping %2 heads quarantined.").arg(
-					_state.rawId
-				).arg(_history.size()));
-		} else if (!readable) {
-			LOG(
-				("SecretChats Error: payload log of chat %1 "
-					"is gone, "
-				"clearing %2 heads.").arg(
-					_state.rawId
-				).arg(_history.size()));
-			if (!_owner->clearHistory(id())) {
-				LOG(("SecretChats Error: could not clear the "
-					"heads of "
-					"chat %1.").arg(_state.rawId));
-				return;
-			}
+	_history.reserve(heads.size());
+	for (const auto &head : heads) {
+		auto record = DeserializeHead(head);
+		if (!record) {
+			LOG((
+				"SecretChats Error: invalid stored history "
+				"head for chat %1.")
+				.arg(_state.rawId));
 			_history.clear();
 			return;
 		}
+		_history.push_back(std::move(*record));
+	}
+	if (_history.empty()) {
+		return;
 	}
 	normalizeUnread();
 	auto dropped = std::vector<int>();

@@ -105,10 +105,8 @@ public:
 		MsgId replyTo);
 	Storage::DeletionResult deleteMessages(
 		const std::vector<int64> &msgIds);
-	void applyDeletionRelocations(
-		const Storage::DeletionHistoryRelocations &relocations);
 	[[nodiscard]] bool sendDeletionAction(
-		const QVector<MTPlong> &randomIds);
+		const Storage::details::PendingDeletion &request);
 	bool flushHistory(bool revoke);
 	void setTTL(int32 ttl);
 	void initiateRekey();
@@ -128,7 +126,7 @@ public:
 	}
 	[[nodiscard]] int recordIndexByMsgId(MsgId around) const;
 	[[nodiscard]] MsgId firstUnreadMsgId() const;
-	void openTimedMedia(MsgId msgId);
+	bool openTimedMedia(MsgId msgId);
 	[[nodiscard]] bool mediaCovered(MsgId msgId) const;
 	[[nodiscard]] int32 mediaTtl(MsgId msgId) const;
 	[[nodiscard]] const std::vector<HistoryRecord> &records() const {
@@ -142,7 +140,7 @@ public:
 		return _state.outbox;
 	}
 
-	void applyMessagesRead(TimeId maxDate);
+	void applyMessagesRead(TimeId maxDate, TimeId readAt);
 
 	struct SearchResult {
 		int total = 0;
@@ -154,7 +152,7 @@ public:
 		int payloadReads = 0;
 		int verified = 0;
 		int unindexed = 0;
-		int fullLoads = 0;
+		quint64 sqlPayloadRows = 0;
 		crl::time elapsed = 0;
 	};
 	struct SearchLoadStats {
@@ -230,8 +228,9 @@ private:
 	void applyReady(const MTPDencryptedChat &data);
 	void applyDiscarded(const MTPDencryptedChatDiscarded &data);
 	void becomeReady();
+	bool closeChat(bool notifyServer, bool deleteHistory);
 	void markClosed();
-	void failAndDiscard(const QString &reason);
+	InboundAdmission failAndDiscard(const QString &reason);
 	void sendDiscard();
 	void checkStillExists();
 	void clearHandshake();
@@ -245,13 +244,21 @@ private:
 
 	void sendNotifyLayer();
 	bool sendServiceAction(
-		const SecretApi::MTPDecryptedMessageAction &action);
+		const SecretApi::MTPDecryptedMessageAction &action,
+		HistoryRecord *record = nullptr,
+		Fn<bool()> storeChanges = nullptr);
 
 	void maybeRekey();
 	void continueRekeyInitiation(
 		const DhConfig &config,
 		bytes::const_span random);
 	void rememberDhParams(const DhConfig &config);
+	[[nodiscard]] bool queueRekeyRequest(
+		const DhConfig &config,
+		bytes::const_span random);
+	[[nodiscard]] bool queueRekeyAcceptance(
+		const DhConfig &config,
+		bytes::const_span random);
 	void applyRekeyAccept(
 		int64 exchangeId,
 		const QByteArray &gb,
@@ -271,11 +278,16 @@ private:
 	void adoptRekeyKey();
 	void finishRekeyCommit();
 
-	bool enqueueAndSend(OutboxOp &&op);
+	bool enqueueAndSend(
+		OutboxOp &&op,
+		HistoryRecord *record = nullptr,
+		Fn<void(HistoryRecord&)> show = nullptr,
+		Fn<bool()> storeChanges = nullptr);
 	void dropUnsentOp();
 	void sendOp(const OutboxOp &op);
 	void resendUnsent();
 	void applySent(uint64 randomId, TimeId date);
+	void finishSent(uint64 randomId, std::optional<EnvelopeFile> file);
 	void applySentFile(
 		uint64 randomId,
 		TimeId date,
@@ -283,7 +295,7 @@ private:
 	void failSent(uint64 randomId, const MTP::Error &error);
 	[[nodiscard]] OutboxOp *opByRandomId(uint64 randomId);
 	[[nodiscard]] HistoryItem *outboxItem(const OutboxOp &op) const;
-	void wipeOutbox();
+	bool wipeOutbox();
 	void wipePendingUploads();
 
 	void enqueueUploadedFile(
@@ -291,7 +303,7 @@ private:
 		const PendingUpload &pending,
 		const Api::RemoteFileInfo &info);
 	void forgetPendingUpload(int64 msgId);
-	void dropSendingMedia(int64 msgId);
+	void dropSendingMedia(int64 msgId, bool storageRemoved = false);
 
 	struct Decrypted {
 		QByteArray object;
@@ -311,7 +323,6 @@ private:
 		const QByteArray &key,
 		bytes::const_span sealed) const;
 	void retryUnknownKeyParked();
-	void maybeDropOldKey();
 	void processParked();
 	InboundAdmission handleDecrypted(
 		QByteArray object,
@@ -334,24 +345,14 @@ private:
 		const SecretApi::MTPDecryptedMessageMedia *media,
 		uint64 groupedId,
 		uint64 replyToRandomId);
-	[[nodiscard]] bool applyInboundText(
+	[[nodiscard]] bool commitInbound(
+		const PendingInbound &message,
+		HistoryRecord *record,
+		Fn<bool()> storeChanges = nullptr);
+	[[nodiscard]] bool commitInboundAction(
 		const PendingInbound &message,
 		uint64 randomId,
-		int32 ttl,
-		const QString &text,
-		const QVector<SecretApi::MTPMessageEntity> &entities,
-		const QString &viaBotName,
-		uint64 replyToRandomId);
-	[[nodiscard]] bool applyInboundMedia(
-		const PendingInbound &message,
-		uint64 randomId,
-		int32 ttl,
-		const QString &text,
-		const QVector<SecretApi::MTPMessageEntity> &entities,
-		const QString &viaBotName,
-		const SecretApi::MTPDecryptedMessageMedia &media,
-		uint64 groupedId,
-		uint64 replyToRandomId);
+		const SecretApi::MTPDecryptedMessageAction &action);
 	bool applyInboundAction(
 		const PendingInbound &message,
 		uint64 randomId,
@@ -370,48 +371,21 @@ private:
 			Storage::details::InboundDeletionWitness> witness);
 	void scrubDeletedRecords(
 		const std::vector<Storage::details::DeletionTarget> &targets);
-	void applyContentRead(const QVector<MTPlong> &randomIds);
-	void applyFlushHistory();
-	[[nodiscard]] bool clearMaterializedHistory();
+	[[nodiscard]] bool commitContentRead(
+		const PendingInbound &message,
+		uint64 randomId,
+		const QVector<MTPlong> &randomIds);
+	void historyCleared();
 	[[nodiscard]] HistoryItem *itemByRandomId(uint64 randomId) const;
 	void rememberItem(uint64 randomId, int64 msgId);
 	[[nodiscard]] uint64 replyRandomIdFor(MsgId replyTo) const;
 	[[nodiscard]] FullReplyTo recordReplyTo(
 		const HistoryRecord &record) const;
 
-	[[nodiscard]] bool addTextMessage(
-		int64 msgId,
-		uint64 randomId,
-		bool out,
-		bool unread,
-		int32 ttl,
-		TimeId date,
-		const QString &text,
-		const QVector<SecretApi::MTPMessageEntity> &entities,
-		const QString &viaBotName,
-		uint64 replyToRandomId);
-	[[nodiscard]] bool addMediaMessage(
-		int64 msgId,
-		uint64 randomId,
-		bool out,
-		bool unread,
-		int32 ttl,
-		TimeId date,
-		const SecretApi::MTPDecryptedMessageMedia &media,
-		const EnvelopeFile &file,
-		const QString &text,
-		const QVector<SecretApi::MTPMessageEntity> &entities,
-		const QString &viaBotName,
-		uint64 groupedId,
-		uint64 replyToRandomId);
+	void showTextMessage(const HistoryRecord &record);
 	[[nodiscard]] HistoryItem *createMaterializedMediaItem(
 		const HistoryRecord &record);
-	void applyTTL(bool out, int32 ttl, TimeId date);
-	void addTtlChangeMessage(
-		int64 msgId,
-		bool out,
-		int32 ttl,
-		TimeId date);
+	void showServiceRecord(const HistoryRecord &record);
 	[[nodiscard]] HistoryItem *createTtlChangeMessage(
 		int64 msgId,
 		bool out,
@@ -423,7 +397,6 @@ private:
 		int32 ttl,
 		TimeId date);
 	[[nodiscard]] QString ttlChangeText(bool out, int32 ttl) const;
-	void addScreenshotMessage(int64 msgId, TimeId date);
 	[[nodiscard]] HistoryItem *createScreenshotMessage(
 		int64 msgId,
 		TimeId date);
@@ -435,9 +408,7 @@ private:
 	void scrubRecordMedia(const HistoryRecord &record);
 	void eraseRecordAt(int index);
 	void dropRecordOfRemovedItem(int64 msgId);
-	void loadHistoryRecords(
-		const Storage::DeletionHistoryRelocations &relocations);
-	void compactPayloadLog();
+	void loadHistoryRecords();
 	void normalizeUnread();
 	void updateUnreadFlags();
 	void ensurePayloadAt(int index);
@@ -454,7 +425,6 @@ private:
 	void clearSearchLoad();
 	void scheduleSearchBackfill();
 	void backfillSearchSlotsChunk();
-	void writeSearchSlot(const HistoryRecord &record);
 	void clearSearchSlotsLocal();
 	void updateSearchSlot(int64 msgId, const Search::Slot &slot);
 	void dropSearchSlot(int64 msgId);
@@ -467,7 +437,7 @@ private:
 	void unloadPayloads();
 	void unloadPayloadOutside(int from, int till);
 	[[nodiscard]] bool writeHead(const HistoryRecord &record);
-	void writeRecord(HistoryRecord &record, bool updatePayload);
+	[[nodiscard]] bool writeRecord(HistoryRecord &record, bool update);
 	void removeRecordStorage(int64 msgId);
 	void indexRandomIds();
 	[[nodiscard]] const HistoryRecord *newestInboundRecord() const;
@@ -499,18 +469,18 @@ private:
 	void scheduleTtlCheck();
 	void destroyExpiredRecords();
 	void applyHistoryCounts();
-	void restoreOutbox();
 	[[nodiscard]] bool logAppend(HistoryRecord &record);
 	void logUpdate(const HistoryRecord &record);
-	void logUpdatePayload(HistoryRecord &record);
 	void logRemove(int64 msgId);
-	[[nodiscard]] bool logClear();
 	[[nodiscard]] bool outboxLogAppend(const OutboxOp &op);
-	void outboxLogUpdate(const OutboxOp &op);
-	void outboxLogRemove(uint64 randomId);
-	void outboxLogClear();
+	[[nodiscard]] bool outboxLogUpdate(const OutboxOp &op);
+	bool outboxLogRemove(uint64 randomId);
+	bool outboxLogClear();
+	[[nodiscard]] bool writeDeadlines(
+		const base::flat_map<int64,
+		TimeId> &deadlines);
+	void publishDeadlines(const base::flat_map<int64, TimeId> &deadlines);
 	void readUpToDate(TimeId maxDate, MsgId tillId);
-	void ackHisInSeqNo(int32 hisInSeqNo);
 	void requestResend(int32 fromRaw, int32 tillRaw);
 	void serveResend(int32 startWire, int32 endWire);
 	void maybeServeEarlyResend(const PendingInbound &message);
@@ -520,7 +490,11 @@ private:
 	ChatState _state;
 	SecretChatData *_peer = nullptr;
 	bool _rekeyConfigPending = false;
+	[[nodiscard]] bool commitProtocolState(Fn<bool()> operation);
+	void afterProtocolCommit(Fn<void()> effect);
+	std::vector<Fn<void()>> *_afterProtocolCommit = nullptr;
 
+	base::flat_map<TimeId, TimeId> _pendingReadReceipts;
 	base::flat_map<uint64, int> _sendRetries;
 
 	crl::time _resendWindowStart = 0;
