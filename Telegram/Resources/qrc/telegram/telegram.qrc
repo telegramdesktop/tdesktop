@@ -1,4 +1,7 @@
 <RCC>
+  <qresource prefix="/licenses">
+    <file alias="SQLCipher.txt">../../../ThirdParty/sqlcipher/LICENSE</file>
+  </qresource>
   <qresource prefix="/gui">
     <file alias="art/background.tgv">../../art/background.tgv</file>
     <file alias="art/bg_thumbnail.png">../../art/bg_thumbnail.png</file>
