@@ -563,6 +563,17 @@ void Chat::sendAccept() {
 	Expects(_state.state == State::Accepting);
 	Expects(_state.key.size() == kKeySize);
 
+	if (!persist()) {
+		base::call_delayed(
+			1000,
+			[weak = base::make_weak(this)] {
+			if (weak && weak->_state.state == State::Accepting) {
+				weak->sendAccept();
+			}
+		});
+		return;
+	}
+
 	_api.request(
 		MTPmessages_AcceptEncryption(
 			MTP_inputEncryptedChat(

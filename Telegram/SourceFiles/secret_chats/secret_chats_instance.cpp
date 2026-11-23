@@ -301,6 +301,11 @@ void Instance::startChat(
 			modexp.modexp.size());
 		bytes::set_with_const(modexp.randomPower, gsl::byte());
 
+		if (!saveState(state)) {
+			WipeState(state);
+			fail(u"could not save the secret chat"_q);
+			return;
+		}
 		const auto chat = emplaceChat(std::move(state));
 		chat->sendRequest();
 		done(chat->peer());
