@@ -534,6 +534,11 @@ void Instance::sendFile(
 	file->filepath = QString();
 	file->filesize = plain.size();
 	file->bigFileThresholdOverride = kEncryptedBigFileThreshold;
+	for (auto &part : file->thumbparts) {
+		WipeAndClear(part);
+	}
+	file->thumbparts.clear();
+	file->thumbmd5.clear();
 	if (file->type == SendMediaType::Photo) {
 		for (auto &part : file->fileparts) {
 			WipeAndClear(part);
