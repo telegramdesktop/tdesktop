@@ -21,6 +21,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_encryption.h"
 #include "webview/webview_common.h"
 
+namespace Core::SecretChatsSelftests {
+struct Access;
+} // namespace Core::SecretChatsSelftests
+
 class History;
 
 namespace Core {
@@ -425,6 +429,7 @@ private:
 	static constexpr auto kDefaultStickerInstallDate = TimeId(1);
 	static constexpr auto kGiftMarketAttributesKeyPref
 		= "gift_market_attributes_key"_cs;
+	friend struct Core::SecretChatsSelftests::Access;
 
 	enum class ReadMapResult {
 		Success,

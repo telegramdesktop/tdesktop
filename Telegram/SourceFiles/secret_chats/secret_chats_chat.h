@@ -21,6 +21,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_scheme.h"
 #include "storage/details/storage_secret_chat_records.h"
 
+namespace Core::SecretChatsSelftests {
+struct Access;
+} // namespace Core::SecretChatsSelftests
+
 class History;
 class HistoryItem;
 class UserData;
@@ -212,6 +216,8 @@ public:
 		int32 ttl = 0);
 
 private:
+	friend struct Core::SecretChatsSelftests::Access;
+
 	[[nodiscard]] Main::Session &session() const;
 	[[nodiscard]] not_null<History*> history() const;
 

@@ -14,6 +14,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_encryption.h"
 #include "storage/details/storage_secret_chat_records.h"
 
+namespace Core::SecretChatsSelftests {
+struct Access;
+} // namespace Core::SecretChatsSelftests
+
 class DocumentData;
 class HistoryItem;
 class UserData;
@@ -236,6 +240,8 @@ public:
 	}
 
 private:
+	friend struct Core::SecretChatsSelftests::Access;
+
 	struct ExistingDocumentSend;
 
 	not_null<Chat*> emplaceChat(ChatState &&state);
