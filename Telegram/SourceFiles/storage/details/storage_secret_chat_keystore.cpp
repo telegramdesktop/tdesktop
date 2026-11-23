@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/bytes.h"
 #include "base/debug_log.h"
+#include "secret_chats/secret_chats_encryption.h"
 #include "storage/details/storage_secret_chat_file.h"
 
 #include <QtCore/QFile>
@@ -39,11 +40,9 @@ namespace {
 constexpr auto kKeySize = int64(32);
 
 [[nodiscard]] QByteArray RandomBytes(int64 size) {
-	auto random = bytes::vector(size);
-	bytes::set_random(random);
-	return QByteArray(
-		reinterpret_cast<const char*>(random.data()),
-		size);
+	auto random = QByteArray(int(size), Qt::Uninitialized);
+	bytes::set_random(bytes::make_detached_span(random));
+	return random;
 }
 
 } // namespace
@@ -89,7 +88,7 @@ inline std::optional<QByteArray> KeychainKeystore::loadOrCreate(
 	} else if (!allowCreate) {
 		return std::nullopt;
 	}
-	const auto fresh = RandomBytes(kKeySize);
+	auto fresh = RandomBytes(kKeySize);
 	const auto add = SecKeychainAddGenericPassword(
 		nullptr,
 		UInt32(service.size()),
@@ -102,6 +101,7 @@ inline std::optional<QByteArray> KeychainKeystore::loadOrCreate(
 	if (add != errSecSuccess) {
 		LOG(("SecretChats Error: keychain add failed (%1)."
 			).arg(int(add)));
+		SecretChats::WipeAndClear(fresh);
 		return std::nullopt;
 	}
 	return fresh;
@@ -212,6 +212,7 @@ inline std::optional<QByteArray> DpapiKeystore::loadOrCreate(
 			CRYPTPROTECT_UI_FORBIDDEN,
 			&out)) {
 		LOG(("SecretChats Error: DPAPI protect failed."));
+		SecretChats::WipeAndClear(fresh);
 		return std::nullopt;
 	}
 	auto wrapped = QByteArray(
@@ -228,6 +229,7 @@ inline std::optional<QByteArray> DpapiKeystore::loadOrCreate(
 			("SecretChats Error: could not write the "
 				"DPAPI secret."));
 		QFile::remove(_path);
+		SecretChats::WipeAndClear(fresh);
 		return std::nullopt;
 	}
 	return fresh;
@@ -291,6 +293,7 @@ inline std::optional<QByteArray> DpapiKeystore::unprotect(
 	auto result = QByteArray(
 		reinterpret_cast<const char*>(out.pbData),
 		int(out.cbData));
+	SecureZeroMemory(out.pbData, out.cbData);
 	LocalFree(out.pbData);
 	return result;
 }
@@ -628,12 +631,13 @@ inline std::optional<QByteArray> SecretServiceKeystore::loadOrCreate(
 			"collection, cannot create the element."));
 		return std::nullopt;
 	}
-	const auto fresh = RandomBytes(kKeySize);
+	auto fresh = RandomBytes(kKeySize);
 	if (!CreateSecretServiceItem(collection, attributes, fresh)) {
 		LOG(
 			("SecretChats Error: Secret Service could "
 				"not create the "
 			"element."));
+		SecretChats::WipeAndClear(fresh);
 		return std::nullopt;
 	}
 	LOG(
