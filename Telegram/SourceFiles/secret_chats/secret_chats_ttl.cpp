@@ -33,6 +33,7 @@ bool Chat::recordAccessible(MsgId msgId) const {
 void Chat::destroyExpiredRecords() {
 	const auto now = base::unixtime::now();
 	auto expired = std::vector<int64>();
+	ensureExpiredMediaPayloads();
 	{
 		const auto wasDematerializing = _dematerializing;
 		const auto wasMaterializing = _materializing;

@@ -102,6 +102,7 @@ Storage::DeletionResult Chat::deleteRecords(
 	targets.erase(
 		std::unique(targets.begin(), targets.end()),
 		targets.end());
+	ensureExpiredMediaPayloads();
 	for (const auto &target : targets) {
 		const auto i = ranges::find(
 			_history,

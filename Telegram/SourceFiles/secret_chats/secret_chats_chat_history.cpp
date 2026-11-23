@@ -55,7 +55,23 @@ void Chat::ensurePayloads(int from, int till) {
 	ensurePayloadsAt(indexes);
 }
 
-void Chat::ensurePayloadsAt(const std::vector<int> &indexes) {
+void Chat::ensureExpiredMediaPayloads() {
+	const auto now = base::unixtime::now();
+	auto indexes = std::vector<int>();
+	for (auto i = 0; i != int(_history.size()); ++i) {
+		const auto &record = _history[i];
+		if (ExpiredAt(record.destroyAt, now)
+			&& record.hasMedia
+			&& !record.payloadLoaded) {
+			indexes.push_back(i);
+		}
+	}
+	ensurePayloadsAt(indexes, true);
+}
+
+void Chat::ensurePayloadsAt(
+		const std::vector<int> &indexes,
+		bool includeExpired) {
 	auto requests = std::vector<std::pair<
 		int64,
 		Storage::details::SecretChatLogLocation>>();
@@ -67,7 +83,10 @@ void Chat::ensurePayloadsAt(const std::vector<int> &indexes) {
 			continue;
 		}
 		auto &record = _history[index];
-		if (ExpiredAt(record.destroyAt, base::unixtime::now())) {
+		if (!includeExpired
+			&& ExpiredAt(
+				record.destroyAt,
+				base::unixtime::now())) {
 			WipeRecordPayload(record);
 			continue;
 		} else if (record.payloadLoaded) {
@@ -85,7 +104,7 @@ void Chat::ensurePayloadsAt(const std::vector<int> &indexes) {
 	auto payloads = _owner->loadHistoryPayloads(
 		id(),
 		requests);
-	applyPayloads(wanted, payloads);
+	applyPayloads(wanted, payloads, includeExpired);
 	for (auto &payload : payloads) {
 		WipeAndClear(payload);
 	}
@@ -93,10 +112,14 @@ void Chat::ensurePayloadsAt(const std::vector<int> &indexes) {
 
 void Chat::applyPayloads(
 		const std::vector<int> &indexes,
-		const std::vector<QByteArray> &payloads) {
+		const std::vector<QByteArray> &payloads,
+		bool includeExpired) {
 	for (auto j = 0; j != int(indexes.size()); ++j) {
 		auto &record = _history[indexes[j]];
-		if (ExpiredAt(record.destroyAt, base::unixtime::now())) {
+		if (!includeExpired
+			&& ExpiredAt(
+				record.destroyAt,
+				base::unixtime::now())) {
 			WipeRecordPayload(record);
 			continue;
 		}
