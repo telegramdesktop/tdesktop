@@ -52,11 +52,18 @@ struct RawMaster final {
 		const QString &path,
 		bool &missing);
 [[nodiscard]] QString MasterFileName(const QString &basePath, bool mirror);
+[[nodiscard]] QString TempFileName(const QString &target);
 [[nodiscard]] std::optional<RawMaster> ReadNewestMasterFile(
 		const QString &basePath,
 		bool &missing);
 [[nodiscard]] bool WriteMasterFile(
 		const QString &target,
 		const QByteArray &data);
+[[nodiscard]] bool WriteCreationMarker(
+		const QString &basePath,
+		const QByteArray &element);
+[[nodiscard]] bool CreationWasInterrupted(
+		const QString &basePath,
+		const QByteArray &element);
 
 } // namespace Storage::details::SecretChatMasterFile

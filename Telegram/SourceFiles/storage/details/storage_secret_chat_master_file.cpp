@@ -160,6 +160,10 @@ namespace {
 	return basePath + (mirror ? u"scmkb"_q : u"scmk"_q);
 }
 
+[[nodiscard]] QString TempFileName(const QString &target) {
+	return target + u"t"_q;
+}
+
 [[nodiscard]] std::optional<RawMaster> ReadNewestMasterFile(
 		const QString &basePath,
 		bool &missing) {
@@ -184,7 +188,7 @@ namespace {
 [[nodiscard]] bool WriteMasterFile(
 		const QString &target,
 		const QByteArray &data) {
-	const auto temp = target + u"t"_q;
+	const auto temp = TempFileName(target);
 	{
 		auto file = QFile(temp);
 		if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
@@ -215,6 +219,29 @@ namespace {
 			"place."));
 	}
 	return true;
+}
+
+[[nodiscard]] QString CreationMarkerName(const QString &basePath) {
+	return TempFileName(MasterFileName(basePath, false));
+}
+
+[[nodiscard]] QByteArray CreationMarker(const QByteArray &element) {
+	return "tprivate scmk creating " + element;
+}
+
+[[nodiscard]] bool WriteCreationMarker(
+		const QString &basePath,
+		const QByteArray &element) {
+	return WriteMasterFile(
+		CreationMarkerName(basePath),
+		CreationMarker(element));
+}
+
+[[nodiscard]] bool CreationWasInterrupted(
+		const QString &basePath,
+		const QByteArray &element) {
+	return ReadMasterBytes(CreationMarkerName(basePath))
+		== CreationMarker(element);
 }
 
 } // namespace Storage::details::SecretChatMasterFile

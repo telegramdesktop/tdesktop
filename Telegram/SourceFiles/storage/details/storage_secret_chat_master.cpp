@@ -122,7 +122,7 @@ QByteArray SecretChatKeystoreElement(const QString &basePath) {
 bool RemoveSecretChatMasterFiles(const QString &basePath) {
 	for (const auto mirror : { false, true }) {
 		const auto path = MasterFileName(basePath, mirror);
-		for (const auto &name : { path, path + u"t"_q }) {
+		for (const auto &name : { path, TempFileName(path) }) {
 			if (QFile::exists(name) && !QFile::remove(name)) {
 				LOG(("SecretChats Error: could not remove a "
 					"master key "
@@ -360,11 +360,28 @@ bool SecretChatMasterKey::loadOrCreate(
 		if (_osKeystore) {
 			osSecret = _keystore->loadOrCreate(element, false);
 			if (osSecret) {
-				LOG(("SecretChats Error: the master key file "
-					"is gone while "
-					"its OS keystore element remains, "
-					"secret chats are "
-					"locked."));
+				if (!CreationWasInterrupted(
+					_basePath,
+					element)) {
+					LOG(
+						("SecretChats Error: the "
+							"master key file is "
+							"gone "
+						"while its OS keystore "
+						"element remains, secret "
+						"chats are locked."));
+					return false;
+				}
+				LOG(
+					("SecretChats Warning: a master key "
+						"creation was "
+					"interrupted, recreating its OS "
+					"keystore element."));
+				SecretChats::WipeAndClear(*osSecret);
+				osSecret = std::nullopt;
+				_keystore->remove(element);
+			}
+			if (!WriteCreationMarker(_basePath, element)) {
 				return false;
 			}
 			osSecret = _keystore->loadOrCreate(element, true);
