@@ -6,9 +6,109 @@
 
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
+#include <algorithm>
+#include <array>
+#include <string_view>
 
 namespace Storage::details {
 namespace {
+
+constexpr auto kZeroingVfsName = "secret_chats_zeroing";
+
+auto PlatformVfs = (tdesktop_sqlite3_vfs*)nullptr;
+tdesktop_sqlite3_vfs ZeroingVfs;
+
+[[nodiscard]] int JournalOpenFlag(const char *path) {
+	const auto view = std::string_view(path);
+	const auto separator = view.find_last_of("/\\");
+	const auto name = (separator == std::string_view::npos)
+		? view
+		: view.substr(separator + 1);
+	if (name.ends_with("-journal")) {
+		return SQLITE_OPEN_MAIN_JOURNAL;
+	}
+	constexpr auto kSuperJournalTail = std::string_view::size_type(12);
+	const auto super = name.rfind("-mj");
+	return (super != std::string_view::npos
+		&& name.size() - super == kSuperJournalTail)
+		? SQLITE_OPEN_SUPER_JOURNAL
+		: 0;
+}
+
+[[nodiscard]] bool ZeroFile(const char *path, int openFlag) {
+	auto storage = std::make_unique<char[]>(PlatformVfs->szOsFile);
+	const auto file = reinterpret_cast<tdesktop_sqlite3_file*>(
+		storage.get());
+	const auto opened = PlatformVfs->xOpen(
+		PlatformVfs,
+		path,
+		file,
+		SQLITE_OPEN_READWRITE | openFlag,
+		nullptr);
+	if (!file->pMethods) {
+		return false;
+	}
+	const auto close = gsl::finally(
+		[&] { file->pMethods->xClose(
+		file); });
+	auto size = tdesktop_sqlite3_int64(0);
+	if (opened != SQLITE_OK
+		|| file->pMethods->xFileSize(file, &size) != SQLITE_OK) {
+		return false;
+	}
+	static const auto zeros = std::array<char, 65536>();
+	for (auto offset = tdesktop_sqlite3_int64(0); offset < size;) {
+		const auto chunk = int(
+			std::min<tdesktop_sqlite3_int64>(
+				size - offset,
+				zeros.size()));
+		if (file->pMethods->xWrite(
+			file,
+			zeros.data(),
+			chunk,
+			offset) != SQLITE_OK) {
+			return false;
+		}
+		offset += chunk;
+	}
+	return file->pMethods->xSync(file, SQLITE_SYNC_FULL) == SQLITE_OK;
+}
+
+int DeleteZeroingJournal(
+		tdesktop_sqlite3_vfs*,
+		const char *path,
+		int syncDirectory) {
+	if (const auto openFlag = JournalOpenFlag(path)) {
+		auto exists = 0;
+		if (PlatformVfs->xAccess(
+			PlatformVfs,
+			path,
+			SQLITE_ACCESS_EXISTS,
+			&exists) != SQLITE_OK
+			|| (exists && !ZeroFile(path, openFlag))) {
+			return SQLITE_IOERR_DELETE;
+		}
+	}
+	return PlatformVfs->xDelete(PlatformVfs, path, syncDirectory);
+}
+
+[[nodiscard]] const char *RegisterZeroingVfs() {
+	static const auto name = []() -> const char* {
+		PlatformVfs = tdesktop_sqlite3_vfs_find(nullptr);
+		if (!PlatformVfs) {
+			return nullptr;
+		}
+		ZeroingVfs = *PlatformVfs;
+		ZeroingVfs.zName = kZeroingVfsName;
+		ZeroingVfs.xDelete = &DeleteZeroingJournal;
+		return (tdesktop_sqlite3_vfs_register(
+			&ZeroingVfs,
+			0) == SQLITE_OK)
+			? kZeroingVfsName
+			: nullptr;
+	}();
+	return name;
+}
 
 using Statement = std::unique_ptr<
 	tdesktop_sqlite3_stmt,
@@ -137,6 +237,10 @@ auto SecretChatDatabase::Open(
 		return nullptr;
 	}
 	auto handle = (tdesktop_sqlite3*)nullptr;
+	const auto vfs = RegisterZeroingVfs();
+	if (!vfs) {
+		return nullptr;
+	}
 	const auto file = QFileInfo(path);
 	const auto directory = file.dir().canonicalPath();
 	if (directory.isEmpty()) {
@@ -155,7 +259,7 @@ auto SecretChatDatabase::Open(
 		&handle,
 		SQLITE_OPEN_READWRITE | ((allowCreate || upgradePrototype)
 			? SQLITE_OPEN_CREATE : 0) | SQLITE_OPEN_NOFOLLOW,
-		nullptr);
+		vfs);
 	auto result = std::unique_ptr<SecretChatDatabase>(
 		new SecretChatDatabase(handle));
 	if (opened != SQLITE_OK) {
