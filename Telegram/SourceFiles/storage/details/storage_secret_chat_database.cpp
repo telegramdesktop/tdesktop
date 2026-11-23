@@ -3,6 +3,9 @@
 #include "secret_chats/secret_chats_encryption.h"
 #include "td_sqlcipher/sqlite3.h"
 
+#include <QtCore/QDir>
+#include <QtCore/QFileInfo>
+
 namespace Storage::details {
 namespace {
 
@@ -69,8 +72,16 @@ auto SecretChatDatabase::Open(
 		return nullptr;
 	}
 	auto handle = (tdesktop_sqlite3*)nullptr;
+	const auto file = QFileInfo(path);
+	const auto directory = file.dir().canonicalPath();
+	if (directory.isEmpty()) {
+		return nullptr;
+	}
+	const auto resolved = QDir(
+		directory).filePath(
+		file.fileName()).toUtf8();
 	const auto opened = tdesktop_sqlite3_open_v2(
-		path.toUtf8().constData(),
+		resolved.constData(),
 		&handle,
 		SQLITE_OPEN_READWRITE | (allowCreate ? SQLITE_OPEN_CREATE
 			: 0) | SQLITE_OPEN_NOFOLLOW,
