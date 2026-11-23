@@ -137,10 +137,12 @@ bool RemoveSecretChatMasterFiles(const QString &basePath) {
 SecretChatMasterKey::SecretChatMasterKey(
 	const QString &basePath,
 	std::unique_ptr<SecretChatKeystore> keystore,
-	bool osKeystore)
+	bool osKeystore,
+	bool requireExisting)
 : _basePath(basePath)
 , _keystore(std::move(keystore))
-, _osKeystore(osKeystore && _keystore != nullptr) {
+, _osKeystore(osKeystore && _keystore != nullptr)
+, _requireExisting(requireExisting) {
 	if (!_osKeystore) {
 		LOG(
 			("SecretChats Info: no OS keystore on this platform, "
@@ -160,6 +162,7 @@ SecretChatMasterKey &SecretChatMasterKey::operator=(
 		_basePath = std::move(other._basePath);
 		_keystore = std::move(other._keystore);
 		_osKeystore = other._osKeystore;
+		_requireExisting = other._requireExisting;
 		_mode = other._mode;
 		_generation = other._generation;
 		_key = std::move(other._key);
@@ -345,6 +348,9 @@ bool SecretChatMasterKey::loadOrCreate(
 			"are locked."));
 		return false;
 	} else if (missing && missingMirror) {
+		if (_requireExisting) {
+			return false;
+		}
 		auto osSecret = std::optional<QByteArray>();
 		const auto wipeOsSecret = gsl::finally([&] {
 			if (osSecret) {
@@ -558,7 +564,8 @@ bool SecretChatMasterKey::loadOrCreate(
 			"it from its sealed mirror."
 			).arg(missing ? u"lost"_q : u"damaged"_q));
 		fromMirror = healMain = true;
-	} else if (anyOsWrapper
+	} else if (!_requireExisting
+		&& anyOsWrapper
 		&& !anyPasscodeWrapper
 		&& _osKeystore
 		&& _keystore->confirmsAbsent(element)) {

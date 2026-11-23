@@ -8,6 +8,7 @@
 #include <vector>
 
 struct tdesktop_sqlite3;
+struct tdesktop_sqlite3_stmt;
 
 namespace Storage::details {
 
@@ -31,7 +32,8 @@ public:
 	[[nodiscard]] static std::unique_ptr<SecretChatDatabase> Open(
 		const QString &path,
 		const QByteArray &subkey,
-		bool allowCreate);
+		bool allowCreate,
+		bool upgradePrototype = false);
 	~SecretChatDatabase();
 	SecretChatDatabase(const SecretChatDatabase &) = delete;
 	SecretChatDatabase &operator=(const SecretChatDatabase &) = delete;
@@ -62,6 +64,7 @@ public:
 
 private:
 	explicit SecretChatDatabase(tdesktop_sqlite3 *handle);
+	[[nodiscard]] bool write(tdesktop_sqlite3_stmt *statement);
 	tdesktop_sqlite3 *const _handle;
 	mutable quint64 _payloadRowsRead = 0;
 	bool _inTransaction = false;

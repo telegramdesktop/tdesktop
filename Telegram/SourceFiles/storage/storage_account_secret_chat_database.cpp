@@ -15,8 +15,9 @@ using Collection = details::SecretChatDatabase::Collection;
 details::SecretChatDatabase *Account::secretChatDatabase() {
 	if (!_secretChatDatabase && ensureSecretChatMaster()) {
 		const auto path = _basePath + u"secret-chats.db"_q;
-		const auto established = readPrefGeneric(
-			"secret-chats-database").has_value();
+		const auto generation = readPrefGeneric(
+			"secret-chats-database");
+		const auto established = generation.has_value();
 		if (established && !QFile::exists(path)) {
 			return nullptr;
 		}
@@ -25,13 +26,14 @@ details::SecretChatDatabase *Account::secretChatDatabase() {
 		_secretChatDatabase = details::SecretChatDatabase::Open(
 			path,
 			key,
-			!established);
+			!established,
+			generation == QByteArray("1"));
 		SecretChats::WipeAndClear(key);
-		if (_secretChatDatabase && !established) {
+		if (_secretChatDatabase && generation != QByteArray("2")) {
 			writePrefGeneric(
 				"secret-chats-database",
 				QByteArray(
-				"1"));
+				"2"));
 			writePrefs();
 		}
 	}

@@ -333,12 +333,19 @@ base::flat_set<QString> Account::collectGoodNames() const {
 		"configs",
 		"secret-chats.db",
 		"secret-chats.db-journal",
+		"secret-chats.db.anchor",
+		"secret-chats.db.anchor-journal",
 		"scmk",
 		"scmkt",
 		"scmkb",
 		"scmkbt",
 		"keysecret_scmk",
 	};
+	for (const auto &journal : QDir(_basePath).entryList(
+		{ u"secret-chats.db-mj*"_q },
+		QDir::Files)) {
+		result.emplace(journal);
+	}
 	const auto push = [&](FileKey key) {
 		if (!key) {
 			return;
@@ -660,8 +667,7 @@ Account::ReadMapResult Account::readMapWith(
 	}
 	const auto databaseExists
 		= QFile::exists(_basePath + u"secret-chats.db"_q);
-	_secretChatsIndexUnreadable = (databaseExists
-		|| readPrefGeneric("secret-chats-database").has_value())
+	_secretChatsIndexUnreadable = hasSecretChatDatabase()
 		&& (!databaseExists || !readSecretChats());
 	if (databaseExists && !_secretChatsIndexUnreadable) {
 		auto alive = base::flat_set<FileKey>();
@@ -906,10 +912,9 @@ void Account::reset() {
 	}
 
 	auto names = collectGoodNames();
-	for (const auto &name : {
-		u"secret-chats.db-journal"_q,
-		u"secret-chats.db"_q
-	}) {
+	for (const auto &name : { u"secret-chats.db-journal"_q,
+		u"secret-chats.db.anchor-journal"_q,
+		u"secret-chats.db"_q, u"secret-chats.db.anchor"_q }) {
 		if (!QFile::exists(_basePath + name)
 			|| QFile::remove(_basePath + name)) {
 			names.remove(name);
@@ -3580,18 +3585,20 @@ std::vector<SecretChatId> Account::secretChatsIds() const {
 	return result;
 }
 
+bool Account::hasSecretChatDatabase() {
+	return readPrefGeneric("secret-chats-database").has_value()
+		|| QFile::exists(_basePath + u"secret-chats.db"_q)
+		|| QFile::exists(_basePath + u"secret-chats.db.anchor"_q);
+}
+
 bool Account::ensureSecretChatMaster() {
 	if (!_secretChatMasterTried) {
 		_secretChatMasterTried = true;
-		if (QFile::exists(_basePath + u"secret-chats.db"_q)
-			&& !QFile::exists(_basePath + u"scmk"_q)
-			&& !QFile::exists(_basePath + u"scmkb"_q)) {
-			return false;
-		}
 		auto master = std::make_unique<details::SecretChatMasterKey>(
 			_basePath,
 			CreateAccountKeystore(_basePath),
-			true);
+			true,
+			hasSecretChatDatabase());
 		const auto passcodeSecret = _owner->domainLocal()
 			.secretChatsPasscodeSecret();
 		if (master->loadOrCreate(
@@ -3642,7 +3649,8 @@ bool Account::secretChatsAddPasscodeWrapper(
 	auto master = details::SecretChatMasterKey(
 		_basePath,
 		CreateAccountKeystore(_basePath),
-		true);
+		true,
+		hasSecretChatDatabase());
 	if (!master.loadOrCreate(currentSecret, false)
 		&& !master.loadOrCreate(newSecret, false)) {
 		if (secretChatsRequiresPasscode()) {
@@ -3673,7 +3681,8 @@ bool Account::secretChatsRefreshWrappers(
 	auto master = details::SecretChatMasterKey(
 		_basePath,
 		CreateAccountKeystore(_basePath),
-		true);
+		true,
+		hasSecretChatDatabase());
 	if (!master.loadOrCreate(passcodeSecret, false, true)) {
 		LOG(("SecretChats Error: could not refresh the master key "
 			"wrappers."));
@@ -3695,7 +3704,8 @@ bool Account::secretChatsAddOsKeystoreWrapper(
 	auto master = details::SecretChatMasterKey(
 		_basePath,
 		CreateAccountKeystore(_basePath),
-		true);
+		true,
+		hasSecretChatDatabase());
 	if (!master.loadOrCreate(currentSecret, false)) {
 		LOG(("SecretChats Error: could not open the master key to "
 			"add an "
@@ -3722,7 +3732,8 @@ bool Account::secretChatsDropOsKeystoreWrapper(
 	auto master = details::SecretChatMasterKey(
 		_basePath,
 		CreateAccountKeystore(_basePath),
-		true);
+		true,
+		hasSecretChatDatabase());
 	if (!master.loadOrCreate(currentSecret, false)) {
 		LOG(("SecretChats Error: could not open the master key to "
 			"drop the "

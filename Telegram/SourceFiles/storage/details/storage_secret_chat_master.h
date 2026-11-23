@@ -42,7 +42,8 @@ public:
 	SecretChatMasterKey(
 		const QString &basePath,
 		std::unique_ptr<SecretChatKeystore> keystore,
-		bool osKeystore);
+		bool osKeystore,
+		bool requireExisting = false);
 	~SecretChatMasterKey();
 
 	SecretChatMasterKey(SecretChatMasterKey &&other) = default;
@@ -108,6 +109,7 @@ private:
 	QString _basePath;
 	std::unique_ptr<SecretChatKeystore> _keystore;
 	bool _osKeystore = false;
+	bool _requireExisting = false;
 	SecretChatMasterMode _mode = SecretChatMasterMode::Locked;
 	qint32 _generation = 0;
 	QByteArray _key;

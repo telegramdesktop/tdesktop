@@ -1,5 +1,6 @@
 #include "storage/details/storage_secret_chat_database.h"
 
+#include "base/debug_log.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "td_sqlcipher/sqlite3.h"
 
@@ -53,6 +54,69 @@ using Statement = std::unique_ptr<
 	return QByteArray(static_cast<const char*>(data), size);
 }
 
+[[nodiscard]] QByteArray EncodeKey(const QByteArray &subkey, int offset) {
+	auto encoded = QByteArray("x'");
+	encoded.reserve(67);
+	constexpr auto kHex = "0123456789abcdef";
+	for (auto i = 0; i != 32; ++i) {
+		const auto byte = static_cast<unsigned char>(
+			subkey[offset + i]);
+		encoded.append(kHex[byte >> 4]).append(kHex[byte & 15]);
+	}
+	encoded.append(char(39));
+	return encoded;
+}
+
+[[nodiscard]] int Scalar(tdesktop_sqlite3 *handle, const char *sql) {
+	auto statement = Prepare(handle, sql);
+	return (statement
+		&& tdesktop_sqlite3_step(
+		statement.get()) == SQLITE_ROW)
+		? tdesktop_sqlite3_column_int(statement.get(), 0)
+		: -1;
+}
+
+[[nodiscard]] bool GenerationsMatch(tdesktop_sqlite3 *handle) {
+	const auto match = Scalar(
+		handle,
+		"SELECT EXISTS(SELECT 1 FROM main.generation m"
+		" JOIN witness.generation w ON w.id=m.id AND w.stamp=m.stamp"
+		" WHERE m.id=1 AND typeof(m.stamp)='blob' AND "
+		"length(m.stamp)=32)");
+	if (match == 0) {
+		LOG(
+			("SecretChats Error: the database generation differs "
+				"from its "
+			"witness."));
+	}
+	return match == 1;
+}
+
+[[nodiscard]] bool AttachWitness(
+		tdesktop_sqlite3 *handle,
+		const QByteArray &path,
+		const QByteArray &subkey) {
+	auto key = EncodeKey(subkey, 32);
+	const auto wipe = gsl::finally(
+		[&] { SecretChats::WipeAndClear(
+		key); });
+	auto attach = Prepare(handle, "ATTACH DATABASE ? AS witness KEY ?");
+	return attach
+		&& tdesktop_sqlite3_bind_text(
+		attach.get(),
+		1,
+		path.constData(),
+		path.size(),
+		SQLITE_TRANSIENT) == SQLITE_OK
+		&& tdesktop_sqlite3_bind_text(
+			attach.get(),
+			2,
+			key.constData(),
+			key.size(),
+			SQLITE_TRANSIENT) == SQLITE_OK
+		&& tdesktop_sqlite3_step(attach.get()) == SQLITE_DONE;
+}
+
 } // namespace
 
 SecretChatDatabase::SecretChatDatabase(tdesktop_sqlite3 *handle)
@@ -66,7 +130,8 @@ SecretChatDatabase::~SecretChatDatabase() {
 auto SecretChatDatabase::Open(
 	const QString &path,
 	const QByteArray &subkey,
-	bool allowCreate)
+	bool allowCreate,
+	bool upgradePrototype)
 -> std::unique_ptr<SecretChatDatabase> {
 	if (subkey.size() != 64) {
 		return nullptr;
@@ -80,25 +145,23 @@ auto SecretChatDatabase::Open(
 	const auto resolved = QDir(
 		directory).filePath(
 		file.fileName()).toUtf8();
+	const auto witness = resolved + ".anchor";
+	if ((!file.exists() && QFile::exists(QString::fromUtf8(witness)))
+		|| QFileInfo(QString::fromUtf8(witness)).isSymLink()) {
+		return nullptr;
+	}
 	const auto opened = tdesktop_sqlite3_open_v2(
 		resolved.constData(),
 		&handle,
-		SQLITE_OPEN_READWRITE | (allowCreate ? SQLITE_OPEN_CREATE
-			: 0) | SQLITE_OPEN_NOFOLLOW,
+		SQLITE_OPEN_READWRITE | ((allowCreate || upgradePrototype)
+			? SQLITE_OPEN_CREATE : 0) | SQLITE_OPEN_NOFOLLOW,
 		nullptr);
 	auto result = std::unique_ptr<SecretChatDatabase>(
 		new SecretChatDatabase(handle));
 	if (opened != SQLITE_OK) {
 		return nullptr;
 	}
-	auto encoded = QByteArray("x'");
-	encoded.reserve(67);
-	constexpr auto kHex = "0123456789abcdef";
-	for (auto i = 0; i != 32; ++i) {
-		const auto byte = static_cast<unsigned char>(subkey[i]);
-		encoded.append(kHex[byte >> 4]).append(kHex[byte & 15]);
-	}
-	encoded.append('\'');
+	auto encoded = EncodeKey(subkey, 0);
 	const auto keyed = tdesktop_sqlite3_key(
 		handle,
 		encoded.constData(),
@@ -107,36 +170,24 @@ auto SecretChatDatabase::Open(
 	if (keyed != SQLITE_OK) {
 		return nullptr;
 	}
-	auto existing = false;
-	{
-		auto version = Prepare(handle, "PRAGMA user_version");
-		if (!version
-			|| tdesktop_sqlite3_step(
-			version.get()) != SQLITE_ROW) {
-			return nullptr;
-		}
-		const auto schema = tdesktop_sqlite3_column_int(
-			version.get(),
-			0);
-		if (schema != 1 && (schema != 0 || !allowCreate)) {
-			return nullptr;
-		}
-		existing = (schema == 1);
-		version.reset();
-		if (!schema) {
-			auto tables = Prepare(
-				handle,
-				"SELECT count(*) FROM sqlite_schema");
-			if (!tables
-				|| tdesktop_sqlite3_step(
-					tables.get()) != SQLITE_ROW
-				|| tdesktop_sqlite3_column_int(
-					tables.get(),
-					0)) {
-				return nullptr;
-			}
-		}
-		auto journal = Prepare(handle, "PRAGMA journal_mode=DELETE");
+	const auto schema = Scalar(handle, "PRAGMA main.user_version");
+	if (schema == 2 && !QFile::exists(QString::fromUtf8(witness))) {
+		LOG(
+			("SecretChats Error: the database generation witness "
+				"is missing."));
+		return nullptr;
+	}
+	if ((schema != 2
+		&& !(schema == 1 && upgradePrototype)
+		&& !(schema == 0 && allowCreate))
+		|| !AttachWitness(handle, witness, subkey)) {
+		return nullptr;
+	}
+	for (const auto pragma : {
+		"PRAGMA main.journal_mode",
+		"PRAGMA witness.journal_mode"
+	}) {
+		auto journal = Prepare(handle, pragma);
 		if (!journal
 			|| tdesktop_sqlite3_step(journal.get()) != SQLITE_ROW
 			|| Blob(journal, 0) != "delete") {
@@ -145,49 +196,69 @@ auto SecretChatDatabase::Open(
 	}
 	if (!Execute(
 		handle,
-		"PRAGMA synchronous=FULL; PRAGMA fullfsync=ON;"
-			"PRAGMA secure_delete=ON; PRAGMA "
-			"trusted_schema=OFF;")) {
+		"PRAGMA main.synchronous=FULL; PRAGMA "
+		"witness.synchronous=FULL;"
+			"PRAGMA fullfsync=ON; PRAGMA secure_delete=ON; "
+			"PRAGMA "
+				"trusted_schema=OFF;")) {
 		return nullptr;
 	}
-	const auto validSchema = [&] {
-		const auto query = Prepare(
-			handle,
-			"SELECT chat,kind,id,value FROM records LIMIT 0");
-		return bool(query);
+	const auto valid = [&] {
+		return Scalar(handle, "PRAGMA witness.user_version") == 2
+			&& GenerationsMatch(handle)
+			&& bool(
+				Prepare(
+				handle,
+				"SELECT chat,kind,id,value FROM main.records "
+				"LIMIT 0"));
 	};
-	if (existing) {
-		return validSchema() ? std::move(result) : nullptr;
+	if (schema == 2) {
+		return valid() ? std::move(result) : nullptr;
 	}
-	const auto initialized = result->transaction(
-		[&] {
-		auto version = Prepare(handle, "PRAGMA user_version");
-		if (!version
-			|| tdesktop_sqlite3_step(
-			version.get()) != SQLITE_ROW) {
-			return false;
-		}
-		const auto current = tdesktop_sqlite3_column_int(
-			version.get(),
-			0);
-		version.reset();
-		if (current == 1) {
-			return validSchema();
-		} else if (current != 0) {
-			return false;
-		}
-		return Execute(
+	if (!Execute(handle, "BEGIN IMMEDIATE")) {
+		return nullptr;
+	}
+	const auto current = Scalar(handle, "PRAGMA main.user_version");
+	if (current == 2) {
+		return valid()
+			&& Execute(
 			handle,
-			"CREATE TABLE records("
-			"chat INTEGER NOT NULL, kind INTEGER NOT NULL, id "
-			"INTEGER "
-				"NOT NULL,"
-			"value BLOB NOT NULL, PRIMARY KEY(chat,kind,id)) "
+			"COMMIT") ? std::move(result) : nullptr;
+	}
+	if (current != schema
+		|| Scalar(
+		handle,
+		"SELECT count(*) FROM witness.sqlite_schema") != 0
+		|| (current == 0
+			&& Scalar(
+			handle,
+			"SELECT count(*) FROM main.sqlite_schema") != 0)) {
+		return nullptr;
+	}
+	if (!current
+		&& !Execute(
+		handle,
+		"CREATE TABLE records("
+			"chat INTEGER NOT NULL,kind INTEGER NOT NULL,id "
+			"INTEGER NOT NULL,"
+			"value BLOB NOT NULL,PRIMARY KEY(chat,kind,id)) "
 			"WITHOUT ROWID;"
 			"CREATE INDEX session_chats ON records(chat) WHERE "
-			"kind=1;"
-			"PRAGMA user_version=1;");
-	});
+			"kind=1;")) {
+		return nullptr;
+	}
+	const auto initialized = Execute(
+		handle,
+		"CREATE TABLE main.generation(id INTEGER PRIMARY KEY "
+			"CHECK(id=1),stamp BLOB NOT NULL);"
+		"CREATE TABLE witness.generation(id INTEGER PRIMARY KEY "
+			"CHECK(id=1),stamp BLOB NOT NULL);"
+		"INSERT INTO main.generation VALUES(1,randomblob(32));"
+		"INSERT INTO witness.generation SELECT * FROM "
+		"main.generation;"
+		"PRAGMA main.user_version=2; PRAGMA witness.user_version=2;")
+		&& valid()
+		&& Execute(handle, "COMMIT");
 	return initialized ? std::move(result) : nullptr;
 }
 
@@ -208,7 +279,27 @@ bool SecretChatDatabase::transaction(const std::function<bool()> &operation) {
 		}
 		_inTransaction = false;
 	});
-	return operation() && !_rollback && Execute(_handle, "COMMIT");
+	const auto before = tdesktop_sqlite3_total_changes64(_handle);
+	if (!GenerationsMatch(_handle) || !operation() || _rollback) {
+		return false;
+	}
+	if (tdesktop_sqlite3_total_changes64(_handle) != before
+		&& !Execute(
+			_handle,
+			"UPDATE main.generation SET stamp=randomblob(32) "
+			"WHERE id=1;"
+			"UPDATE witness.generation SET stamp=(SELECT stamp "
+			"FROM "
+				"main.generation WHERE id=1) WHERE id=1;")) {
+		return false;
+	}
+	return Execute(_handle, "COMMIT");
+}
+
+bool SecretChatDatabase::write(tdesktop_sqlite3_stmt *statement) {
+	const auto step = [&] {
+		return tdesktop_sqlite3_step(statement) == SQLITE_DONE; };
+	return _inTransaction ? step() : transaction(step);
 }
 
 bool SecretChatDatabase::put(
@@ -232,7 +323,7 @@ bool SecretChatDatabase::put(
 			value.constData(),
 			value.size(),
 			SQLITE_TRANSIENT) == SQLITE_OK
-		&& tdesktop_sqlite3_step(statement.get()) == SQLITE_DONE;
+		&& write(statement.get());
 }
 
 bool SecretChatDatabase::erase(quint64 chat, Collection kind, qint64 id) {
@@ -244,18 +335,14 @@ bool SecretChatDatabase::erase(quint64 chat, Collection kind, qint64 id) {
 			statement.get(),
 			3,
 			id) == SQLITE_OK
-		&& tdesktop_sqlite3_step(statement.get()) == SQLITE_DONE;
+		&& write(statement.get());
 }
 
 bool SecretChatDatabase::clear(quint64 chat, Collection kind) {
 	auto statement = Prepare(
 		_handle,
 		"DELETE FROM records WHERE chat=? AND kind=?");
-	return Bind(
-		statement,
-		chat,
-		kind)
-		&& tdesktop_sqlite3_step(statement.get()) == SQLITE_DONE;
+	return Bind(statement, chat, kind) && write(statement.get());
 }
 
 bool SecretChatDatabase::removeChat(quint64 chat) {
@@ -265,7 +352,7 @@ bool SecretChatDatabase::removeChat(quint64 chat) {
 		statement.get(),
 		1,
 		chat) == SQLITE_OK
-		&& tdesktop_sqlite3_step(statement.get()) == SQLITE_DONE;
+		&& write(statement.get());
 }
 
 auto SecretChatDatabase::get(quint64 chat, Collection kind, qint64 id) const
