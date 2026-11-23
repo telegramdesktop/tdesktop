@@ -135,7 +135,7 @@ public:
 		not_null<Main::Account*> account,
 		std::unique_ptr<MTP::Config> config);
 	void writeAccounts();
-	void startFromScratch();
+	[[nodiscard]] bool startFromScratch();
 
 	[[nodiscard]] QByteArray secretChatsPasscodeSecret() const;
 
@@ -207,8 +207,16 @@ private:
 		quint32 generation) const;
 	void migrateFromLegacy(const QByteArray &passcode);
 	[[nodiscard]] QByteArray prepareAccountsInfo() const;
-	bool writeKeyData(const KeyData &data, bool sync) const;
+	[[nodiscard]] QByteArray prepareAccountsInfo(
+		const std::vector<qint32> &indices) const;
+	bool writeKeyData(
+		const KeyData &data,
+		const QByteArray &accountsInfo,
+		bool sync) const;
 	[[nodiscard]] bool writeKeyDataChecked(const KeyData &data) const;
+	[[nodiscard]] bool writeKeyDataChecked(
+		const KeyData &data,
+		const QByteArray &accountsInfo) const;
 	[[nodiscard]] bool wrapOnDiskOpensLocalKey(
 		const PasscodeWrap &staged,
 		const MTP::AuthKeyPtr &wrapKey) const;

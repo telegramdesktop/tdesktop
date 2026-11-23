@@ -431,7 +431,9 @@ void Domain::startWithSingleAccount(
 		migrateFromLegacy(passcode);
 		account->start(nullptr);
 	} else {
-		generateLocalKey();
+		if (!_localKey) {
+			generateLocalKey();
+		}
 		account->start(account->prepareToStart(_localKey));
 	}
 	_owner->accountAddedInStorage(Main::Domain::AccountWithIndex{
@@ -764,33 +766,44 @@ void Domain::writeAccounts() {
 		|| !_keyData->passcodeWraps.empty());
 	Expects(_keyData->passcodeWraps.size() <= 1);
 
-	writeKeyData(*_keyData, false);
+	writeKeyData(*_keyData, prepareAccountsInfo(), false);
 	_keyDataDirty = false;
 }
 
 QByteArray Domain::prepareAccountsInfo() const {
+	auto indices = std::vector<qint32>();
+	for (const auto &[index, account] : _owner->accounts()) {
+		indices.push_back(index);
+	}
+	return prepareAccountsInfo(indices);
+}
+
+QByteArray Domain::prepareAccountsInfo(
+		const std::vector<qint32> &indices) const {
 	Expects(_localKey != nullptr);
 
-	const auto &list = _owner->accounts();
-	auto keySize = sizeof(qint32) + sizeof(qint32) * list.size();
+	auto keySize = sizeof(qint32) + sizeof(qint32) * indices.size();
 
 	EncryptedDescriptor info(keySize);
-	info.stream << qint32(list.size());
-	for (const auto &[index, account] : list) {
-		info.stream << qint32(index);
+	info.stream << qint32(indices.size());
+	for (const auto index : indices) {
+		info.stream << index;
 	}
 	info.stream << qint32(_owner->activeForStorage());
 	return PrepareEncrypted(info, _localKey);
 }
 
-bool Domain::writeKeyData(const KeyData &data, bool sync) const {
+bool Domain::writeKeyData(
+		const KeyData &data,
+		const QByteArray &accountsInfo,
+		bool sync) const {
 	const auto path = BaseGlobalPath();
 	if (!QDir().exists(path)) {
 		QDir().mkpath(path);
 	}
 
 	FileWriteDescriptor key(ComputeKeyName(_dataName), path, sync);
-	WriteKeyData(key, data, prepareAccountsInfo());
+	WriteKeyData(key, data, accountsInfo);
 	return key.finish();
 }
 
@@ -804,11 +817,18 @@ bool Domain::writeKeyData(const KeyData &data, bool sync) const {
 // write before finish() returns.
 bool Domain::writeKeyDataChecked(const KeyData &data) const {
 	Expects(!_owner->accounts().empty());
+
+	return writeKeyDataChecked(data, prepareAccountsInfo());
+}
+
+bool Domain::writeKeyDataChecked(
+		const KeyData &data,
+		const QByteArray &accountsInfo) const {
 	Expects(!data.legacy);
 	Expects(!data.openKeyEncrypted.isEmpty() || !data.passcodeWraps.empty());
 	Expects(data.passcodeWraps.size() <= kMaxWrapCount);
 
-	const auto written = writeKeyData(data, true);
+	const auto written = writeKeyData(data, accountsInfo, true);
 	if (!written) {
 		LOG(("App Error: could not write the accounts key file."));
 	}
@@ -909,19 +929,28 @@ bool Domain::removeWalletKeyring() {
 	return result;
 }
 
-void Domain::startFromScratch() {
+bool Domain::startFromScratch() {
+	auto previousKeyData = std::exchange(*_keyData, KeyData());
+	auto previousLocalKey = std::exchange(_localKey, nullptr);
+	generateLocalKey();
+	if (!writeKeyDataChecked(*_keyData, prepareAccountsInfo({ 0 }))) {
+		LOG(("App Error: the reset was not applied, the old data is "
+			"kept."));
+		*_keyData = std::move(previousKeyData);
+		_localKey = std::move(previousLocalKey);
+		return false;
+	}
 	if (!removeWalletKeyring()) {
 		LOG(("Wallet Error: could not remove the discarded device keyring."));
 	}
 	Tgw::EraseDomainStorage(_owner, _dataName);
-	*_keyData = KeyData();
 	_keyDataDirty = false;
 	setSecretChatsPasscodeSecret({});
 	_verificationNonce = 0;
-	_localKey = nullptr;
 	startWithSingleAccount(
 		QByteArray(),
 		std::make_unique<Main::Account>(_owner, _dataName, 0));
+	return true;
 }
 
 std::unique_ptr<PasscodeWrap> Domain::wrapToOpen() const {

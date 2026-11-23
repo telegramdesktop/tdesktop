@@ -168,8 +168,9 @@ void Domain::resetWithForgottenPasscode() {
 		_walletKeyring->clear();
 	}
 	if (_accounts.empty()) {
-		_local->startFromScratch();
-		activateAfterStarting();
+		if (_local->startFromScratch()) {
+			activateAfterStarting();
+		}
 	} else {
 		for (const auto &[index, account] : _accounts) {
 			account->logOut();
