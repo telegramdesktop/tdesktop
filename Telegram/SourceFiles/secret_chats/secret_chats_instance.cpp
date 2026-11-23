@@ -526,7 +526,7 @@ void Instance::sendFile(
 			MTPint());
 	}());
 
-	auto encrypted = EncryptFile(secret, bytes::make_span(plain));
+	auto encrypted = EncryptFileContents(secret, bytes::make_span(plain));
 	bytes::set_with_const(bytes::make_detached_span(plain), gsl::byte());
 	file->filepath = QString();
 	file->filesize = encrypted.size();

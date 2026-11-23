@@ -81,11 +81,11 @@ private:
 
 };
 
-[[nodiscard]] QByteArray EncryptFile(
+[[nodiscard]] QByteArray EncryptFileContents(
 	const FileSecret &secret,
 	bytes::const_span data);
 
-[[nodiscard]] std::optional<QByteArray> DecryptFile(
+[[nodiscard]] std::optional<QByteArray> DecryptFileContents(
 	const FileSecret &secret,
 	bytes::const_span data);
 

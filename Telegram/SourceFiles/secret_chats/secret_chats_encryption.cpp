@@ -358,13 +358,15 @@ QByteArray FileEncryptor::finish(bytes::const_span chunk) {
 	return result;
 }
 
-QByteArray EncryptFile(const FileSecret &secret, bytes::const_span data) {
+QByteArray EncryptFileContents(
+	const FileSecret &secret,
+	bytes::const_span data) {
 	Expects(int64(data.size()) == secret.size);
 
 	return FileEncryptor(secret).finish(data);
 }
 
-std::optional<QByteArray> DecryptFile(
+std::optional<QByteArray> DecryptFileContents(
 		const FileSecret &secret,
 		bytes::const_span data) {
 	const auto padding = int64(data.size()) - secret.size;

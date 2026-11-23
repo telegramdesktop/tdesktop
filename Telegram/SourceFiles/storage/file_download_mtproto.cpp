@@ -201,7 +201,7 @@ bool mtpFileLoader::decryptSecretFile() {
 	if (encrypted.isEmpty()) {
 		return fail(u"no data"_q);
 	}
-	auto decrypted = SecretChats::DecryptFile(
+	auto decrypted = SecretChats::DecryptFileContents(
 		*secret,
 		bytes::make_span(encrypted));
 	if (!decrypted) {
