@@ -1552,7 +1552,8 @@ void Chat::drainPendingInbound() {
 	while (!_state.pendingInbound.empty()
 		&& _state.pendingInbound.begin()->first == _state.inSeqNo) {
 		auto i = _state.pendingInbound.begin();
-		if (!decryptPending(i->second)) {
+		auto next = i->second;
+		if (!decryptPending(next)) {
 			LOG(
 				("SecretChats Error: could not decrypt "
 					"queued message %1 "
@@ -1562,7 +1563,6 @@ void Chat::drainPendingInbound() {
 			return;
 		}
 		const auto seq = i->first;
-		auto next = i->second;
 		if (processInbound(std::move(next))
 			== InboundAdmission::RetryStorage) {
 			return;
