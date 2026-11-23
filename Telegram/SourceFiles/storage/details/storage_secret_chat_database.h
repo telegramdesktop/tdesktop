@@ -69,6 +69,7 @@ private:
 	explicit SecretChatDatabase(tdesktop_sqlite3 *handle);
 	[[nodiscard]] bool write(tdesktop_sqlite3_stmt *statement);
 	tdesktop_sqlite3 *const _handle;
+	QByteArray _contentKey;
 	mutable quint64 _payloadRowsRead = 0;
 	bool _inTransaction = false;
 	bool _rollback = false;

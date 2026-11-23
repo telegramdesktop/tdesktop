@@ -1,6 +1,7 @@
 #include "storage/details/storage_secret_chat_database.h"
 
 #include "base/debug_log.h"
+#include "base/openssl_help.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "td_sqlcipher/sqlite3.h"
 
@@ -8,12 +9,20 @@
 #include <QtCore/QFileInfo>
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <string_view>
 
 namespace Storage::details {
 namespace {
 
 constexpr auto kZeroingVfsName = "secret_chats_zeroing";
+constexpr auto kFoldFunctionName = "secret_chats_fold";
+constexpr auto kContentKeyLabel = std::string_view(
+	"secret_chats.content_set.v1");
+constexpr auto kDigestSize = 32;
+
+using Digest = std::array<unsigned char, kDigestSize>;
+using Kind = SecretChatDatabase::Collection;
 
 auto PlatformVfs = (tdesktop_sqlite3_vfs*)nullptr;
 tdesktop_sqlite3_vfs ZeroingVfs;
@@ -176,6 +185,193 @@ using Statement = std::unique_ptr<
 		: -1;
 }
 
+[[nodiscard]] bool ContentKind(qint64 kind) {
+	return (kind != qint64(
+		Kind::Payload))
+		&& (kind != qint64(
+		Kind::Search));
+}
+
+[[nodiscard]] QByteArray DeriveContentKey(const QByteArray &subkey) {
+	auto mac = openssl::HmacSha256(
+		bytes::make_span(subkey.constData() + 32, 32),
+		bytes::make_span(
+			kContentKeyLabel.data(),
+			kContentKeyLabel.size()));
+	const auto wipe = gsl::finally([&] {
+		OPENSSL_cleanse(mac.data(), mac.size());
+	});
+	return QByteArray(
+		reinterpret_cast<const char*>(
+		mac.data()),
+		mac.size());
+}
+
+void FoldRow(
+		const QByteArray &key,
+		Digest &digest,
+		qint64 chat,
+		qint64 kind,
+		qint64 id,
+		const void *value,
+		int size) {
+	if (!ContentKind(kind)) {
+		return;
+	}
+	auto data = QByteArray();
+	data.reserve(3 * sizeof(quint64) + size);
+	for (const auto number : { quint64(
+		chat), quint64(
+		kind), quint64(
+		id) }) {
+		for (auto shift = 56; shift >= 0; shift -= 8) {
+			data.append(char((number >> shift) & 0xFF));
+		}
+	}
+	if (size > 0) {
+		data.append(static_cast<const char*>(value), size);
+	}
+	const auto mac = openssl::HmacSha256(
+		bytes::make_span(key.constData(), key.size()),
+		bytes::make_span(data.constData(), data.size()));
+	SecretChats::WipeAndClear(data);
+	for (auto i = 0; i != kDigestSize; ++i) {
+		digest[i] ^= static_cast<unsigned char>(mac[i]);
+	}
+}
+
+void FoldContent(
+		tdesktop_sqlite3_context *context,
+		int count,
+		tdesktop_sqlite3_value **arguments) {
+	const auto key = static_cast<const QByteArray*>(
+		tdesktop_sqlite3_user_data(context));
+	if (count != 5
+		|| tdesktop_sqlite3_value_type(arguments[0]) != SQLITE_BLOB
+		|| tdesktop_sqlite3_value_type(arguments[4]) != SQLITE_BLOB
+		|| tdesktop_sqlite3_value_bytes(
+			arguments[0]) != kDigestSize) {
+		tdesktop_sqlite3_result_error(
+			context,
+			"invalid content fold",
+			-1);
+		return;
+	}
+	auto digest = Digest();
+	std::memcpy(
+		digest.data(),
+		tdesktop_sqlite3_value_blob(arguments[0]),
+		kDigestSize);
+	const auto value = tdesktop_sqlite3_value_blob(arguments[4]);
+	FoldRow(
+		*key,
+		digest,
+		tdesktop_sqlite3_value_int64(arguments[1]),
+		tdesktop_sqlite3_value_int64(arguments[2]),
+		tdesktop_sqlite3_value_int64(arguments[3]),
+		value,
+		tdesktop_sqlite3_value_bytes(arguments[4]));
+	tdesktop_sqlite3_result_blob(
+		context,
+		digest.data(),
+		kDigestSize,
+		SQLITE_TRANSIENT);
+}
+
+[[nodiscard]] std::optional<Digest> ScanContent(
+		tdesktop_sqlite3 *handle,
+		const QByteArray &key) {
+	const auto sql
+		= "SELECT chat,kind,id,value FROM main.records WHERE kind "
+			"NOT IN ("
+		+ QByteArray::number(int(Kind::Payload))
+			+ ','
+		+ QByteArray::number(int(Kind::Search))
+			+ ')';
+	auto statement = Prepare(handle, sql.constData());
+	if (!statement) {
+		return std::nullopt;
+	}
+	auto digest = Digest();
+	while (true) {
+		const auto step = tdesktop_sqlite3_step(statement.get());
+		if (step == SQLITE_DONE) {
+			return digest;
+		} else if (step != SQLITE_ROW) {
+			return std::nullopt;
+		}
+		FoldRow(
+			key,
+			digest,
+			tdesktop_sqlite3_column_int64(statement.get(), 0),
+			tdesktop_sqlite3_column_int64(statement.get(), 1),
+			tdesktop_sqlite3_column_int64(statement.get(), 2),
+			tdesktop_sqlite3_column_blob(statement.get(), 3),
+			tdesktop_sqlite3_column_bytes(statement.get(), 3));
+	}
+}
+
+[[nodiscard]] bool StoreContent(
+		tdesktop_sqlite3 *handle,
+		const QByteArray &key) {
+	const auto digest = ScanContent(handle, key);
+	auto statement = Prepare(
+		handle,
+		"UPDATE witness.generation SET content=? WHERE id=1");
+	return digest
+		&& statement
+		&& tdesktop_sqlite3_bind_blob(
+			statement.get(),
+			1,
+			digest->data(),
+			kDigestSize,
+			SQLITE_TRANSIENT) == SQLITE_OK
+		&& tdesktop_sqlite3_step(statement.get()) == SQLITE_DONE;
+}
+
+[[nodiscard]] bool ContentMatches(
+		tdesktop_sqlite3 *handle,
+		const QByteArray &key) {
+	const auto digest = ScanContent(handle, key);
+	auto statement = Prepare(
+		handle,
+		"SELECT content FROM witness.generation WHERE id=1"
+		" AND typeof(content)='blob' AND length(content)=32");
+	const auto match = digest
+		&& statement
+		&& tdesktop_sqlite3_step(statement.get()) == SQLITE_ROW
+		&& std::memcmp(
+			tdesktop_sqlite3_column_blob(statement.get(), 0),
+			digest->data(),
+			kDigestSize) == 0;
+	if (!match) {
+		LOG(
+			("SecretChats Error: the database content differs "
+				"from its "
+			"witness."));
+	}
+	return match;
+}
+
+[[nodiscard]] bool InstallContentTriggers(tdesktop_sqlite3 *handle) {
+	return Execute(
+		handle,
+		"CREATE TEMP TRIGGER content_insert AFTER INSERT ON "
+			"main.records BEGIN"
+		" UPDATE witness.generation SET content=secret_chats_fold("
+		"content,new.chat,new.kind,new.id,new.value) WHERE id=1; END;"
+		"CREATE TEMP TRIGGER content_delete AFTER DELETE ON "
+			"main.records BEGIN"
+		" UPDATE witness.generation SET content=secret_chats_fold("
+		"content,old.chat,old.kind,old.id,old.value) WHERE id=1; END;"
+		"CREATE TEMP TRIGGER content_update AFTER UPDATE ON "
+			"main.records BEGIN"
+		" UPDATE witness.generation SET "
+			"content=secret_chats_fold(secret_chats_fold("
+		"content,old.chat,old.kind,old.id,old.value),"
+		"new.chat,new.kind,new.id,new.value) WHERE id=1; END;");
+}
+
 [[nodiscard]] bool GenerationsMatch(tdesktop_sqlite3 *handle) {
 	const auto match = Scalar(
 		handle,
@@ -225,6 +421,7 @@ SecretChatDatabase::SecretChatDatabase(tdesktop_sqlite3 *handle)
 
 SecretChatDatabase::~SecretChatDatabase() {
 	tdesktop_sqlite3_close(_handle);
+	SecretChats::WipeAndClear(_contentKey);
 }
 
 auto SecretChatDatabase::Open(
@@ -280,6 +477,19 @@ auto SecretChatDatabase::Open(
 	if (Scalar(handle, "PRAGMA cipher_memory_security") != 1) {
 		return nullptr;
 	}
+	result->_contentKey = DeriveContentKey(subkey);
+	if (tdesktop_sqlite3_create_function_v2(
+			handle,
+			kFoldFunctionName,
+			5,
+			SQLITE_UTF8 | SQLITE_INNOCUOUS,
+			&result->_contentKey,
+			&FoldContent,
+			nullptr,
+			nullptr,
+			nullptr) != SQLITE_OK) {
+		return nullptr;
+	}
 	const auto schema = Scalar(handle, "PRAGMA main.user_version");
 	if (schema == 2 && !QFile::exists(QString::fromUtf8(witness))) {
 		LOG(
@@ -316,6 +526,7 @@ auto SecretChatDatabase::Open(
 	const auto valid = [&] {
 		return Scalar(handle, "PRAGMA witness.user_version") == 2
 			&& GenerationsMatch(handle)
+			&& ContentMatches(handle, result->_contentKey)
 			&& bool(
 				Prepare(
 				handle,
@@ -323,7 +534,10 @@ auto SecretChatDatabase::Open(
 				"LIMIT 0"));
 	};
 	if (schema == 2) {
-		return valid() ? std::move(result) : nullptr;
+		return valid()
+			&& InstallContentTriggers(
+				handle) ? std::move(
+				result) : nullptr;
 	}
 	if (!Execute(handle, "BEGIN IMMEDIATE")) {
 		return nullptr;
@@ -331,9 +545,12 @@ auto SecretChatDatabase::Open(
 	const auto current = Scalar(handle, "PRAGMA main.user_version");
 	if (current == 2) {
 		return valid()
+			&& InstallContentTriggers(handle)
 			&& Execute(
 			handle,
-			"COMMIT") ? std::move(result) : nullptr;
+			"COMMIT")
+				? std::move(result)
+				: nullptr;
 	}
 	if (current != schema
 		|| Scalar(
@@ -362,13 +579,18 @@ auto SecretChatDatabase::Open(
 		"CREATE TABLE main.generation(id INTEGER PRIMARY KEY "
 			"CHECK(id=1),stamp BLOB NOT NULL);"
 		"CREATE TABLE witness.generation(id INTEGER PRIMARY KEY "
-			"CHECK(id=1),stamp BLOB NOT NULL);"
+			"CHECK(id=1),stamp BLOB NOT NULL,"
+		"content BLOB NOT NULL);"
 		"INSERT INTO main.generation VALUES(1,randomblob(32));"
-		"INSERT INTO witness.generation SELECT * FROM "
-		"main.generation;"
+		"INSERT INTO witness.generation SELECT id,stamp,zeroblob(32) "
+			"FROM main.generation;"
 		"PRAGMA main.user_version=2; PRAGMA witness.user_version=2;")
+		&& StoreContent(handle, result->_contentKey)
 		&& valid()
-		&& Execute(handle, "COMMIT");
+		&& InstallContentTriggers(handle)
+		&& Execute(
+			handle,
+			"COMMIT");
 	return initialized ? std::move(result) : nullptr;
 }
 
