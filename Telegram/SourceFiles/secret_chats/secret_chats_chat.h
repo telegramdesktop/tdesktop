@@ -367,9 +367,7 @@ private:
 	bool rememberRandomId(uint64 randomId);
 	Storage::DeletionResult applyDeleteMessages(
 		const QVector<MTPlong> &randomIds,
-		std::optional<
-			Storage::details::InboundDeletionWitness> witness =
-			std::nullopt);
+		Storage::details::InboundDeletionWitness witness);
 	Storage::DeletionResult deleteRecords(
 		std::vector<Storage::details::DeletionTarget> targets,
 		Storage::details::DeletionOrigin origin,

@@ -42,8 +42,7 @@ Storage::DeletionResult Chat::deleteMessages(
 
 Storage::DeletionResult Chat::applyDeleteMessages(
 		const QVector<MTPlong> &randomIds,
-		std::optional<
-			Storage::details::InboundDeletionWitness> witness) {
+		Storage::details::InboundDeletionWitness witness) {
 	auto targets = std::vector<Storage::details::DeletionTarget>();
 	const auto matches = [&](uint64 randomId) {
 		return ranges::any_of(
@@ -63,28 +62,6 @@ Storage::DeletionResult Chat::applyDeleteMessages(
 			if (matches(target.randomId)) {
 				targets.push_back(target);
 			}
-		}
-	}
-	if (!witness) {
-		const auto &storage = session().local();
-		const auto deletions = storage.secretChatDeletions(id());
-		for (const auto &pending : deletions) {
-			if (pending.origin
-				== Storage::details::DeletionOrigin::Peer
-				&& ranges::all_of(
-					pending.targets,
-					[&](const auto &target) {
-					return matches(target.randomId);
-				})) {
-				witness = pending.inbound;
-				break;
-			}
-		}
-		if (!witness) {
-			witness = Storage::details::InboundDeletionWitness{
-				allocateRandomId(),
-				0
-			};
 		}
 	}
 	return deleteRecords(

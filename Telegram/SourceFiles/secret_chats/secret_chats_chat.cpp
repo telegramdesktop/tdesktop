@@ -2355,9 +2355,6 @@ bool Chat::applyInboundAction(
 	},
 		[&](const SecretApi::MTPDdecryptedMessageActionResend &data) {
 		serveResend(data.vstart_seq_no().v, data.vend_seq_no().v);
-	}, [&](const SecretApi::MTPDdecryptedMessageActionDeleteMessages
-		&data) {
-		applyDeleteMessages(data.vrandom_ids().v);
 	},
 		[&](const SecretApi::MTPDdecryptedMessageActionNoop &) {
 	},
