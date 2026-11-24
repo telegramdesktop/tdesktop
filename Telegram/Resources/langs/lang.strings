@@ -9858,6 +9858,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_agent_effort_expert" = "Expert";
 "lng_agent_effort_ultra" = "Ultra";
 "lng_agent_model_status" = "{model} · {effort}";
+"lng_agent_choose_model" = "Choose model";
 "lng_agent_models_search" = "Search models";
 "lng_agent_models_search_count#one" = "Search {count} model";
 "lng_agent_models_search_count#other" = "Search {count} models";

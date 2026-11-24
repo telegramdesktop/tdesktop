@@ -26,10 +26,11 @@ class AgentModelPill final : public Ui::RippleButton {
 public:
 	AgentModelPill(
 		QWidget *parent,
-		std::shared_ptr<ChatHelpers::Show> show);
+		std::shared_ptr<ChatHelpers::Show> show,
+		Fn<void()> connect);
 	~AgentModelPill();
 
-	void setLabel(const AgentModelLabel &label);
+	void setState(const AgentChatState &state);
 	void updateMenuAnchor(int skip);
 
 	QString accessibilityName() override;
@@ -49,7 +50,9 @@ private:
 	void closeMenu();
 
 	const std::shared_ptr<ChatHelpers::Show> _show;
+	const Fn<void()> _connect;
 	AgentModelLabel _label;
+	bool _connected = false;
 	Ui::Text::String _name;
 	Ui::Text::String _effort;
 	base::unique_qptr<Ui::PopupMenu> _menu;
@@ -63,6 +66,7 @@ private:
 	not_null<Ui::RpWidget*> parent,
 	not_null<Ui::InputField*> field,
 	std::shared_ptr<ChatHelpers::Show> show,
+	Fn<void()> connect,
 	const AgentChatState &state);
 [[nodiscard]] bool RestoreAgentFieldMinHeight(
 	const base::unique_qptr<AgentModelPill> &pill,

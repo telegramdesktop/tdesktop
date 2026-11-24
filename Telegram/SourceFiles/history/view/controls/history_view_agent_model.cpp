@@ -20,8 +20,11 @@ namespace {
 		bool recognised,
 		const Api::AgentSettings &settings) {
 	const auto active = recognised && settings.loaded && !settings.noAccess;
+	const auto connected = active
+		&& !settings.keys.empty()
+		&& !settings.activeProvider.isEmpty();
 	if (!active || settings.model.isEmpty()) {
-		return { .active = active };
+		return { .connected = connected, .active = active };
 	}
 	return {
 		.model = {
@@ -32,6 +35,7 @@ namespace {
 				? AgentEffortText(settings.effort)
 				: QString()),
 		},
+		.connected = connected,
 		.active = true,
 	};
 }

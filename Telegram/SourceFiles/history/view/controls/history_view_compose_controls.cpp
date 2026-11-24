@@ -95,6 +95,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_components.h"
 #include "history/history_item_helpers.h"
 #include "history/history_streamed_drafts.h"
+#include "info/profile/info_profile_agent_connect_box.h"
 #include "info/profile/info_profile_values.h"
 #include "inline_bots/bot_attach_web_view.h"
 #include "inline_bots/inline_bot_result.h"
@@ -123,6 +124,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/silent_toggle.h"
 #include "ui/effects/reaction_fly_animation.h"
 #include "ui/effects/spoiler_mess.h"
+#include "ui/layers/generic_box.h"
 #include "ui/text/text_options.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/fields/input_field.h"
@@ -1483,6 +1485,13 @@ ComposeControls::ComposeControls(
 	init();
 
 	if (descriptor.agentChat) {
+		const auto connect = [=] {
+			const auto bot = _history ? _history->peer->asUser() : nullptr;
+			const auto window = _show->resolveWindow();
+			if (bot && window) {
+				_show->show(Box(Info::Profile::AgentConnectBox, window, bot));
+			}
+		};
 		std::move(
 			descriptor.agentChat
 		) | rpl::on_next([=](const Controls::AgentChatState &state) {
@@ -1491,6 +1500,7 @@ ComposeControls::ComposeControls(
 					_wrap.get(),
 					_field,
 					_show,
+					connect,
 					state)) {
 				orderControls();
 			}

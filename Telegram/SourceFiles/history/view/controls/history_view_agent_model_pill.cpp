@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/event_filter.h"
 #include "history/view/controls/history_view_agent_model_menu.h"
+#include "lang/lang_keys.h"
 #include "ui/controls/button_context_menu.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/widgets/fields/input_field.h"
@@ -53,12 +54,17 @@ void PaintCapsule(QPainter &p, QRect rect) {
 
 AgentModelPill::AgentModelPill(
 	QWidget *parent,
-	std::shared_ptr<ChatHelpers::Show> show)
+	std::shared_ptr<ChatHelpers::Show> show,
+	Fn<void()> connect)
 : RippleButton(parent, st::historyAgentModelPill.ripple)
-, _show(std::move(show)) {
-	setIsMenuButton(true);
+, _show(std::move(show))
+, _connect(std::move(connect)) {
 	setClickedCallback([=] {
-		showMenu();
+		if (_connected) {
+			showMenu();
+		} else if (nameFits()) {
+			_connect();
+		}
 	});
 	hide();
 }
@@ -69,11 +75,16 @@ AgentModelPill::~AgentModelPill() {
 	}
 }
 
-void AgentModelPill::setLabel(const AgentModelLabel &label) {
+void AgentModelPill::setState(const AgentChatState &state) {
+	_connected = state.connected;
+	setIsMenuButton(_connected);
+	auto label = (_connected && !state.model.name.isEmpty())
+		? state.model
+		: AgentModelLabel{ .name = tr::lng_agent_choose_model(tr::now) };
 	if (_label == label) {
 		return;
 	}
-	_label = label;
+	_label = std::move(label);
 	const auto &st = st::historyAgentModelPill;
 	_name.setText(st.name, _label.name);
 	_effort.setText(st.effort, _label.effort);
@@ -82,7 +93,7 @@ void AgentModelPill::setLabel(const AgentModelLabel &label) {
 		+ (_effort.isEmpty() ? 0 : (st.effortSkip + _effort.maxWidth()))
 		+ st.padding.right());
 	setPointerCursor(nameFits());
-	setVisible(!_label.name.isEmpty());
+	show();
 	accessibilityNameChanged();
 	update();
 }
@@ -217,6 +228,7 @@ bool ApplyAgentChatState(
 		not_null<Ui::RpWidget*> parent,
 		not_null<Ui::InputField*> field,
 		std::shared_ptr<ChatHelpers::Show> show,
+		Fn<void()> connect,
 		const AgentChatState &state) {
 	auto created = false;
 	if (!state.active) {
@@ -224,11 +236,12 @@ bool ApplyAgentChatState(
 	} else if (!pill) {
 		pill = base::make_unique_q<AgentModelPill>(
 			parent.get(),
-			std::move(show));
+			std::move(show),
+			std::move(connect));
 		created = true;
 	}
 	if (pill) {
-		pill->setLabel(state.model);
+		pill->setState(state);
 	}
 	field->setMinHeight(ComposeFieldMinHeight(field, state.active));
 	return created;

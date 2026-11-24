@@ -26,6 +26,7 @@ struct AgentModelLabel {
 
 struct AgentChatState {
 	AgentModelLabel model;
+	bool connected = false;
 	bool active = false;
 
 	friend inline bool operator==(
