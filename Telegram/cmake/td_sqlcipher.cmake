@@ -19,6 +19,7 @@ target_compile_definitions(td_sqlcipher PRIVATE
     SQLITE_THREADSAFE=1
     SQLITE_TEMP_STORE=2
     SQLITE_OMIT_LOAD_EXTENSION
+    SQLITE_ENABLE_FTS5
     SQLCIPHER_CRYPTO_OPENSSL
 )
 target_compile_definitions(td_sqlcipher PRIVATE SQLITE_HAS_CODEC)

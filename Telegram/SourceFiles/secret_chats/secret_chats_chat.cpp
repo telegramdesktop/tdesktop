@@ -39,13 +39,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_lifetime.h"
 #include "secret_chats/secret_chats_media.h"
+#include "secret_chats/secret_chats_search_text.h"
 #include "secret_chats/secret_chats_tl_view.h"
 #include "secret_scheme.h"
 #include "storage/details/storage_secret_chat_records.h"
 #include "storage/storage_account.h"
 #include "ui/text/format_values.h"
 
-#include <bit>
 
 namespace SecretChats {
 
@@ -202,8 +202,6 @@ Chat::Chat(not_null<Instance*> owner, ChatState &&state)
 , _api(&owner->session().api().instance())
 , _state(std::move(state)) {
 	_ttlTimer.setCallback([=] { destroyExpiredRecords(); });
-	_searchLoadTimer.setCallback([=] { processSearchLoadChunk(); });
-	_searchBackfillTimer.setCallback([=] { backfillSearchSlotsChunk(); });
 	const auto data = &session().data();
 	const auto user = data->user(UserId(_state.userId));
 	if (!user->isMinimalLoaded()) {
@@ -457,7 +455,7 @@ Chat::~Chat() {
 	for (auto &record : _history) {
 		WipeRecord(record);
 	}
-	wipeSearchSlots();
+	invalidateSearchCache();
 }
 
 not_null<UserData*> Chat::user() const {
@@ -976,7 +974,7 @@ bool Chat::flushHistory(bool revoke) {
 }
 
 void Chat::historyCleared() {
-	clearSearchSlotsLocal();
+	invalidateSearchCache();
 	_randomIdToMsgId.clear();
 	for (auto &record : _history) {
 		scrubRecordMedia(record);
@@ -1015,7 +1013,6 @@ bool Chat::enqueueAndSend(
 	});
 	if (!committed) {
 		if (record) {
-			dropSearchSlot(record->msgId);
 			WipeRecord(*record);
 		}
 		dropUnsentOp();
@@ -1243,7 +1240,7 @@ void Chat::wipeSecrets() {
 		WipeRecord(record);
 	}
 	_history.clear();
-	wipeSearchSlots();
+	invalidateSearchCache();
 }
 
 InboundAdmission Chat::handleEncrypted(
@@ -1930,7 +1927,6 @@ bool Chat::commitInbound(
 	});
 	if (!committed) {
 		if (record) {
-			dropSearchSlot(record->msgId);
 			WipeRecord(*record);
 		}
 		return false;
@@ -2229,7 +2225,6 @@ void Chat::logUpdate(const HistoryRecord &record) {
 
 void Chat::logRemove(int64 msgId) {
 	removeRecordStorage(msgId);
-	dropSearchSlot(msgId);
 	invalidateSearchCache();
 }
 

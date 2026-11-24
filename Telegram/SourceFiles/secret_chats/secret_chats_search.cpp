@@ -114,34 +114,6 @@ void StoreUint32(QByteArray &to, uint32 value) {
 
 } // namespace
 
-QString Fold(const QString &text) {
-	auto result = text;
-	auto data = result.data();
-	const auto count = int(result.size());
-	for (auto i = 0; i != count; ) {
-		const auto high = data[i].unicode();
-		if (QChar::isHighSurrogate(high)
-			&& i + 1 < count
-			&& QChar::isLowSurrogate(data[i + 1].unicode())) {
-			const auto folded = QChar::toCaseFolded(
-				QChar::surrogateToUcs4(
-					high,
-					data[i + 1].unicode()));
-			data[i] = QChar::highSurrogate(folded);
-			data[i + 1] = QChar::lowSurrogate(folded);
-			i += 2;
-		} else {
-			data[i] = data[i].toCaseFolded();
-			++i;
-		}
-	}
-	return result;
-}
-
-bool Matches(const QString &text, const QString &query) {
-	return Fold(text).contains(Fold(query));
-}
-
 Slot BuildSlot(const QString &text, bool hasMedia) {
 	return BuildSlotFromFolded(Fold(text), hasMedia);
 }

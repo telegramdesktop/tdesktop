@@ -1,12 +1,18 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
 #pragma once
 
-#include "secret_chats/secret_chats_search.h"
+#include "base/basic_types.h"
 
 namespace SecretChats {
 
-struct SearchSlotEntry {
-	int64 msgId = 0;
-	Search::Slot slot;
-};
+struct HistoryRecord;
+
+[[nodiscard]] bool Searchable(const HistoryRecord &record, TimeId now);
 
 } // namespace SecretChats

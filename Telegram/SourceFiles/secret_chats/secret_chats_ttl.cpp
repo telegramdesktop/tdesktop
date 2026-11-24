@@ -63,21 +63,6 @@ void Chat::destroyExpiredRecords() {
 		scheduleTtlCheck();
 		return;
 	}
-	_searchSlots.erase(
-		std::remove_if(
-		begin(_searchSlots),
-		end(_searchSlots),
-		[&](SearchSlotEntry &entry) {
-			if (!std::binary_search(
-				begin(expired),
-				end(expired),
-				entry.msgId)) {
-				return false;
-			}
-			Search::WipeSlot(entry.slot);
-			return true;
-		}),
-		end(_searchSlots));
 	invalidateSearchCache();
 	auto targets = std::vector<Storage::details::DeletionTarget>();
 	for (const auto &record : _history) {

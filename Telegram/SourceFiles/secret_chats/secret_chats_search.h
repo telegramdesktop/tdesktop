@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/bytes.h"
+#include "secret_chats/secret_chats_search_text.h"
 
 #include <QtCore/QByteArray>
 #include <QtCore/QString>
@@ -54,10 +55,6 @@ struct Slot {
 
 	friend bool operator==(const Slot &a, const Slot &b) = default;
 };
-
-[[nodiscard]] QString Fold(const QString &text);
-
-[[nodiscard]] bool Matches(const QString &text, const QString &query);
 
 [[nodiscard]] Slot BuildSlot(const QString &text, bool hasMedia = false);
 [[nodiscard]] Slot BuildSlotFromFolded(

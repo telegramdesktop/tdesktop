@@ -145,7 +145,6 @@ void Chat::scrubDeletedRecords(
 			WipeRecord(*i);
 			eraseRecordAt(int(i - begin(_history)));
 		}
-		dropSearchSlot(target.msgId);
 	}
 	invalidateSearchCache();
 	_dematerializing = wasDematerializing;

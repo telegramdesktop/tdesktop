@@ -366,39 +366,15 @@ public:
 		const std::vector<int64> &msgIds);
 	[[nodiscard]] bool clearSecretChatHistory(SecretChatId id);
 
-	struct SecretChatSearchSlot {
-		int64 msgId = 0;
-		QByteArray slot;
-	};
-
-	using SecretChatSearchEntry = details::SecretChatLogEntry;
-
-	struct SecretChatSearchLoad {
-		crl::time keys = 0;
-		crl::time replay = 0;
-		int entries = 0;
-		int64 frames = 0;
-		int64 records = 0;
-	};
-
-	[[nodiscard]] bool writeSecretChatSearchSlot(
+	[[nodiscard]] bool indexSecretChatMessage(
 		SecretChatId id,
 		int64 msgId,
-		const QByteArray &slot);
-	[[nodiscard]] std::vector<char> writeSecretChatSearchSlots(
+		const QString &folded);
+	[[nodiscard]] std::optional<
+		std::vector<
+		int64>> searchSecretChatMessages(
 		SecretChatId id,
-		const std::vector<SecretChatSearchSlot> &slots);
-	[[nodiscard]] auto readSecretChatSearchEntries(
-		SecretChatId id,
-		SecretChatSearchLoad *load = nullptr)
-		-> std::vector<details::SecretChatLogEntry>;
-	[[nodiscard]] int openSecretChatSearchSlots(
-		SecretChatId id,
-		const std::vector<details::SecretChatLogEntry> &entries,
-		int from,
-		int count,
-		std::vector<SecretChatSearchSlot> *result);
-	void clearSecretChatSearch(SecretChatId id);
+		const QString &folded);
 
 	[[nodiscard]] bool writeSecretChatOutbox(
 		SecretChatId id,

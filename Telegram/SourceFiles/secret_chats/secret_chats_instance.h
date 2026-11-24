@@ -175,35 +175,6 @@ public:
 		const std::vector<int64> &msgIds);
 	[[nodiscard]] bool clearHistory(SecretChatId id);
 
-	struct SearchSlot {
-		int64 msgId = 0;
-		QByteArray slot;
-	};
-	[[nodiscard]] bool writeSearchSlot(
-		SecretChatId id,
-		int64 msgId,
-		const QByteArray &slot);
-	[[nodiscard]] std::vector<char> writeSearchSlots(
-		SecretChatId id,
-		const std::vector<SearchSlot> &slots);
-	struct SearchLoadStats {
-		crl::time keys = 0;
-		crl::time replay = 0;
-		int entries = 0;
-		int64 frames = 0;
-		int64 records = 0;
-	};
-	[[nodiscard]] auto readSearchEntries(
-		SecretChatId id,
-		SearchLoadStats *stats = nullptr)
-		-> std::vector<Storage::details::SecretChatLogEntry>;
-	[[nodiscard]] int openSearchSlots(
-		SecretChatId id,
-		const std::vector<
-			Storage::details::SecretChatLogEntry> &entries,
-		int from,
-		int count,
-		std::vector<SearchSlot> *result);
 	[[nodiscard]] bool logOutbox(
 		SecretChatId id,
 		const Storage::details::SecretChatLogOp &op);

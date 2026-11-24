@@ -1,7 +1,6 @@
 #include "storage/storage_account_secret_chat_history.h"
 
 #include "secret_chats/secret_chats_encryption.h"
-#include "secret_chats/secret_chats_search.h"
 #include "secret_chats/secret_chats_store.h"
 #include "storage/details/storage_secret_chat_database.h"
 #include "storage/storage_account.h"
@@ -177,146 +176,30 @@ bool Account::clearSecretChatHistory(SecretChatId id) {
 			&& db->clear(id.bare, Collection::RecordKey)
 			&& db->clear(id.bare, Collection::Head)
 			&& db->clear(id.bare, Collection::Payload)
-			&& db->clear(id.bare, Collection::Search);
+			&& db->eraseIndexedMessages(id.bare);
 	});
 }
 
-bool Account::writeSecretChatSearchSlot(
-	SecretChatId id,
-	int64 msgId,
-	const QByteArray &slot) {
-	const auto result = writeSecretChatSearchSlots(
-		id,
-		{{ .msgId = msgId, .slot = slot }});
-	return !result.empty() && result.front();
+bool Account::indexSecretChatMessage(
+		SecretChatId id,
+		int64 msgId,
+		const QString &folded) {
+	const auto db = secretChatDatabase();
+	return db
+		&& !secretChatRecordDenied(id, msgId)
+		&& db->indexMessage(id.bare, msgId, folded);
 }
 
-std::vector<char> Account::writeSecretChatSearchSlots(
-		SecretChatId id,
-		const std::vector<SecretChatSearchSlot> &slots) {
-	auto result = std::vector<char>(slots.size(), 0);
+auto Account::searchSecretChatMessages(SecretChatId id, const QString &folded)
+-> std::optional<std::vector<int64>> {
 	const auto db = secretChatDatabase();
-	if (!db || slots.empty()) {
-		return result;
-	}
-	const auto committed
-		= db->transaction(
-		[&] {
-		for (auto index = size_t(0); index != slots.size(); ++index) {
-			const auto &slot = slots[index];
-			if (slot.slot.isEmpty()
-				|| secretChatRecordDenied(
-				id,
-				slot.msgId)) {
-				continue;
-			}
-			auto key = db->get(
-				id.bare,
-				Collection::RecordKey,
-				slot.msgId);
-			if (!key) {
-				return false;
-			} else if (key->isEmpty()) {
-				continue;
-			}
-			const auto wipe
-				= gsl::finally(
-					[&] { SecretChats::WipeAndClear(
-					*key); });
-			if (key->size() != 32) {
-				return false;
-			}
-			const auto sealed
-				= SecretChats::Search::SealSlotPayload(
-				slot.msgId,
-				*key,
-				slot.slot);
-			if (sealed.isEmpty()
-				|| !db->put(
-				id.bare,
-				Collection::Search,
-				slot.msgId,
-				sealed)) {
-				return false;
-			}
-			result[index] = 1;
-		}
-		return true;
-	});
-	if (!committed) {
-		std::fill(result.begin(), result.end(), 0);
+	auto result = db ? db->searchMessages(id.bare, folded) : std::nullopt;
+	if (result) {
+		std::erase_if(
+			*result,
+			[&](int64 msgId) { return secretChatRecordDenied(id, msgId); });
 	}
 	return result;
-}
-
-auto Account::readSecretChatSearchEntries(
-	SecretChatId id,
-	SecretChatSearchLoad *load)
--> std::vector<details::SecretChatLogEntry> {
-	auto result = std::vector<details::SecretChatLogEntry>();
-	const auto started = crl::now();
-	const auto db = secretChatDatabase();
-	if (auto entries = db ? db->list(
-		id.bare,
-		Collection::Search) : std::nullopt) {
-		result.reserve(entries->size());
-		for (auto &entry : *entries) {
-			result.push_back({
-				.key = entry.id,
-				.payload = std::move(entry.value)
-			});
-		}
-	}
-	if (load) {
-		load->entries = load->frames = load->records = int(
-			result.size());
-		load->replay = crl::now() - started;
-	}
-	return result;
-}
-
-int Account::openSecretChatSearchSlots(
-		SecretChatId id,
-		const std::vector<details::SecretChatLogEntry> &entries,
-		int from,
-		int count,
-		std::vector<SecretChatSearchSlot> *result) {
-	const auto db = secretChatDatabase();
-	if (!db) {
-		return 0;
-	}
-	const auto till = std::min(from + count, int(entries.size()));
-	for (auto index = from; index < till; ++index) {
-		const auto &entry = entries[index];
-		if (secretChatRecordDenied(id, entry.key)) {
-			continue;
-		}
-		auto key = db->get(id.bare, Collection::RecordKey, entry.key);
-		if (!key || key->size() != 32) {
-			continue;
-		}
-		const auto wipe
-			= gsl::finally(
-				[&] { SecretChats::WipeAndClear(
-				*key); });
-		if (auto plain = SecretChats::Search::OpenSlotPayload(
-			entry.key,
-			*key,
-			entry.payload)) {
-			result->push_back({
-				.msgId = entry.key,
-				.slot = std::move(*plain)
-			});
-		}
-	}
-	return till - from;
-}
-
-void Account::clearSecretChatSearch(SecretChatId id) {
-	const auto db = secretChatDatabase();
-	if (!db || !db->clear(id.bare, Collection::Search)) {
-		LOG(("SecretChats Error: could not clear search slots."));
-	}
 }
 
 bool Account::writeSecretChatOutbox(
@@ -379,11 +262,13 @@ bool Account::removeSecretChatHistoryRecords(
 	return db
 		&& db->transaction([&] {
 		for (const auto msgId : msgIds) {
+			if (!db->eraseIndexedMessages(id.bare, msgId)) {
+				return false;
+			}
 			for (const auto kind : {
 				Kind::RecordKey,
 				Kind::Payload,
-				Kind::Head,
-				Kind::Search
+				Kind::Head
 			}) {
 				if (!db->erase(id.bare, kind, msgId)) {
 					return false;

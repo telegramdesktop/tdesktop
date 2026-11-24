@@ -187,10 +187,7 @@ using Statement = std::unique_ptr<
 }
 
 [[nodiscard]] bool ContentKind(qint64 kind) {
-	return (kind != qint64(
-		Kind::Payload))
-		&& (kind != qint64(
-		Kind::Search));
+	return kind != qint64(Kind::Payload);
 }
 
 [[nodiscard]] QByteArray DeriveContentKey(const QByteArray &subkey) {
@@ -283,12 +280,8 @@ void FoldContent(
 		tdesktop_sqlite3 *handle,
 		const QByteArray &key) {
 	const auto sql
-		= "SELECT chat,kind,id,value FROM main.records WHERE kind "
-			"NOT IN ("
-		+ QByteArray::number(int(Kind::Payload))
-			+ ','
-		+ QByteArray::number(int(Kind::Search))
-			+ ')';
+		= "SELECT chat,kind,id,value FROM main.records WHERE kind<>"
+		+ QByteArray::number(int(Kind::Payload));
 	auto statement = Prepare(handle, sql.constData());
 	if (!statement) {
 		return std::nullopt;
@@ -449,8 +442,7 @@ void SecretChatDatabase::DiscardOrphanWitness(const QString &path) {
 auto SecretChatDatabase::Open(
 	const QString &path,
 	const QByteArray &subkey,
-	bool allowCreate,
-	bool upgradePrototype)
+	bool allowCreate)
 -> std::unique_ptr<SecretChatDatabase> {
 	if (subkey.size() != 64) {
 		return nullptr;
@@ -476,8 +468,8 @@ auto SecretChatDatabase::Open(
 	const auto opened = tdesktop_sqlite3_open_v2(
 		resolved.constData(),
 		&handle,
-		SQLITE_OPEN_READWRITE | ((allowCreate || upgradePrototype)
-			? SQLITE_OPEN_CREATE : 0) | SQLITE_OPEN_NOFOLLOW,
+		SQLITE_OPEN_READWRITE | (allowCreate ? SQLITE_OPEN_CREATE
+			: 0) | SQLITE_OPEN_NOFOLLOW,
 		vfs);
 	auto result = std::unique_ptr<SecretChatDatabase>(
 		new SecretChatDatabase(handle));
@@ -513,15 +505,13 @@ auto SecretChatDatabase::Open(
 		return nullptr;
 	}
 	const auto schema = Scalar(handle, "PRAGMA main.user_version");
-	if (schema == 2 && !QFile::exists(QString::fromUtf8(witness))) {
+	if (schema == 3 && !QFile::exists(QString::fromUtf8(witness))) {
 		LOG(
 			("SecretChats Error: the database generation witness "
 				"is missing."));
 		return nullptr;
 	}
-	if ((schema != 2
-		&& !(schema == 1 && upgradePrototype)
-		&& !(schema == 0 && allowCreate))
+	if ((schema != 3 && !(schema == 0 && allowCreate))
 		|| !AttachWitness(handle, witness, subkey)) {
 		return nullptr;
 	}
@@ -548,16 +538,33 @@ auto SecretChatDatabase::Open(
 		return nullptr;
 	}
 	const auto valid = [&] {
-		return Scalar(handle, "PRAGMA witness.user_version") == 2
+		return Scalar(handle, "PRAGMA witness.user_version") == 3
 			&& GenerationsMatch(handle)
 			&& ContentMatches(handle, result->_contentKey)
 			&& bool(
 				Prepare(
 				handle,
 				"SELECT chat,kind,id,value FROM main.records "
-				"LIMIT 0"));
+				"LIMIT 0"))
+			&& bool(
+				Prepare(
+				handle,
+				"SELECT chat,msg FROM main.search_rows "
+				"LIMIT 0"))
+			&& Scalar(
+				handle,
+				"SELECT v FROM main.search_fts_config WHERE "
+				"k='secure-delete'"
+				) == 1
+			&& [&] {
+				const auto query = Prepare(
+					handle,
+					"SELECT rowid FROM main.search_fts "
+					"LIMIT 0");
+				return bool(query);
+			}();
 	};
-	if (schema == 2) {
+	if (schema == 3) {
 		return valid()
 			&& InstallContentTriggers(
 				handle) ? std::move(
@@ -567,7 +574,7 @@ auto SecretChatDatabase::Open(
 		return nullptr;
 	}
 	const auto current = Scalar(handle, "PRAGMA main.user_version");
-	if (current == 2) {
+	if (current == 3) {
 		return valid()
 			&& InstallContentTriggers(handle)
 			&& Execute(
@@ -580,14 +587,12 @@ auto SecretChatDatabase::Open(
 		|| Scalar(
 		handle,
 		"SELECT count(*) FROM witness.sqlite_schema") != 0
-		|| (current == 0
-			&& Scalar(
+		|| Scalar(
 			handle,
-			"SELECT count(*) FROM main.sqlite_schema") != 0)) {
+			"SELECT count(*) FROM main.sqlite_schema") != 0) {
 		return nullptr;
 	}
-	if (!current
-		&& !Execute(
+	if (!Execute(
 		handle,
 		"CREATE TABLE records("
 			"chat INTEGER NOT NULL,kind INTEGER NOT NULL,id "
@@ -595,7 +600,15 @@ auto SecretChatDatabase::Open(
 			"value BLOB NOT NULL,PRIMARY KEY(chat,kind,id)) "
 			"WITHOUT ROWID;"
 			"CREATE INDEX session_chats ON records(chat) WHERE "
-			"kind=1;")) {
+			"kind=1;"
+			"CREATE TABLE search_rows(id INTEGER PRIMARY KEY "
+				"AUTOINCREMENT,chat INTEGER NOT NULL,"
+			"msg INTEGER NOT NULL,UNIQUE(chat,msg));"
+			"CREATE VIRTUAL TABLE search_fts USING "
+				"fts5(text,tokenize='trigram case_sensitive "
+				"1');"
+			"INSERT INTO search_fts(search_fts,rank) "
+				"VALUES('secure-delete',1);")) {
 		return nullptr;
 	}
 	const auto initialized = Execute(
@@ -608,7 +621,7 @@ auto SecretChatDatabase::Open(
 		"INSERT INTO main.generation VALUES(1,randomblob(32));"
 		"INSERT INTO witness.generation SELECT id,stamp,zeroblob(32) "
 			"FROM main.generation;"
-		"PRAGMA main.user_version=2; PRAGMA witness.user_version=2;")
+		"PRAGMA main.user_version=3; PRAGMA witness.user_version=3;")
 		&& StoreContent(handle, result->_contentKey)
 		&& valid()
 		&& InstallContentTriggers(handle)
@@ -711,12 +724,175 @@ bool SecretChatDatabase::clear(quint64 chat, Collection kind) {
 
 bool SecretChatDatabase::removeChat(quint64 chat) {
 	auto statement = Prepare(_handle, "DELETE FROM records WHERE chat=?");
-	return statement
-		&& tdesktop_sqlite3_bind_int64(
-		statement.get(),
-		1,
-		chat) == SQLITE_OK
-		&& write(statement.get());
+	return transaction([&] {
+		return eraseIndexedMessages(chat)
+			&& statement
+			&& tdesktop_sqlite3_bind_int64(
+				statement.get(),
+				1,
+				chat) == SQLITE_OK
+			&& write(statement.get());
+	});
+}
+
+bool SecretChatDatabase::indexMessage(
+		quint64 chat,
+		qint64 id,
+		const QString &folded) {
+	if (folded.isEmpty()) {
+		return eraseIndexedMessages(chat, id);
+	}
+	auto text = folded.toUtf8();
+	const auto wipe = gsl::finally([&] { SecretChats::WipeAndClear(text); });
+	return transaction(
+		[&] {
+		auto map = Prepare(
+			_handle,
+			"INSERT INTO search_rows(chat,msg) VALUES(?1,?2)"
+			" ON CONFLICT(chat,msg) DO NOTHING");
+		auto index = Prepare(
+			_handle,
+			"INSERT OR REPLACE INTO search_fts(rowid,text)"
+			" SELECT id,?3 FROM search_rows "
+			"WHERE chat=?1 AND msg=?2");
+		const auto bind = [&](const Statement &statement) {
+			return statement
+				&& tdesktop_sqlite3_bind_int64(
+					statement.get(),
+					1,
+					chat) == SQLITE_OK
+				&& tdesktop_sqlite3_bind_int64(
+					statement.get(),
+					2,
+					id) == SQLITE_OK;
+		};
+		return bind(map)
+			&& bind(index)
+			&& tdesktop_sqlite3_bind_text(
+				index.get(),
+				3,
+				text.constData(),
+				text.size(),
+				SQLITE_STATIC) == SQLITE_OK
+			&& write(map.get())
+			&& write(index.get());
+	});
+}
+
+bool SecretChatDatabase::eraseIndexedMessages(
+		quint64 chat,
+		std::optional<qint64> id) {
+	return transaction(
+		[&] {
+		auto index = Prepare(
+			_handle,
+			id
+			? "DELETE FROM search_fts WHERE rowid IN"
+				" (SELECT id FROM search_rows "
+				"WHERE chat=?1 AND msg=?2)"
+			: "DELETE FROM search_fts WHERE rowid IN"
+				" (SELECT id FROM search_rows "
+				"WHERE chat=?1)");
+		auto map = Prepare(
+			_handle,
+			id
+			? "DELETE FROM search_rows WHERE chat=?1 AND msg=?2"
+			: "DELETE FROM search_rows WHERE chat=?1");
+		const auto bind = [&](const Statement &statement) {
+			return statement
+				&& tdesktop_sqlite3_bind_int64(
+					statement.get(),
+					1,
+					chat) == SQLITE_OK
+				&& (!id
+					|| tdesktop_sqlite3_bind_int64(
+					statement.get(),
+					2,
+					*id) == SQLITE_OK);
+		};
+		return bind(index)
+			&& bind(map)
+			&& write(index.get())
+			&& write(map.get());
+	});
+}
+
+auto SecretChatDatabase::searchMessages(
+	quint64 chat,
+	const QString &folded) const
+-> std::optional<std::vector<qint64>> {
+	if (folded.isEmpty()) {
+		return std::vector<qint64>();
+	}
+	auto text = folded.toUtf8();
+	const auto indexed = !text.contains(char(0))
+		&& (std::count_if(
+		text.cbegin(),
+		text.cend(),
+		[](unsigned char ch) { return (ch & 0xC0) != 0x80; }) >= 3);
+	auto phrase = QByteArray();
+	const auto wipe = gsl::finally([&] {
+		SecretChats::WipeAndClear(text);
+		SecretChats::WipeAndClear(phrase);
+	});
+	auto statement = Prepare(
+		_handle,
+		indexed
+		? "SELECT r.msg FROM search_fts CROSS JOIN search_rows r ON "
+			"r.id=search_fts.rowid"
+			" WHERE search_fts MATCH ?3 AND r.chat=?1 AND "
+				"instr(search_fts.text,?2)>0"
+			" ORDER BY r.msg DESC"
+		: "SELECT r.msg FROM search_rows r CROSS JOIN search_fts ON "
+			"search_fts.rowid=r.id"
+			" WHERE r.chat=?1 AND instr(search_fts.text,?2)>0 "
+			"ORDER BY "
+				"r.msg DESC");
+	if (!statement
+		|| tdesktop_sqlite3_bind_int64(
+			statement.get(),
+			1,
+			chat) != SQLITE_OK
+		|| tdesktop_sqlite3_bind_text(
+			statement.get(),
+			2,
+			text.constData(),
+			text.size(),
+			SQLITE_STATIC) != SQLITE_OK) {
+		return std::nullopt;
+	}
+	if (indexed) {
+		phrase.reserve(2 + text.size() + text.count('"'));
+		phrase.append('"');
+		for (auto ch : text) {
+			phrase.append(ch);
+			if (ch == '"') {
+				phrase.append(ch);
+			}
+		}
+		phrase.append('"');
+		if (tdesktop_sqlite3_bind_text(
+			statement.get(),
+			3,
+				phrase.constData(),
+			phrase.size(),
+					SQLITE_STATIC) != SQLITE_OK) {
+			return std::nullopt;
+		}
+	}
+	auto results = std::vector<qint64>();
+	while (true) {
+		const auto step = tdesktop_sqlite3_step(statement.get());
+		if (step == SQLITE_DONE) {
+			return results;
+		} else if (step != SQLITE_ROW) {
+			return std::nullopt;
+		}
+		results.push_back(
+			tdesktop_sqlite3_column_int64(
+			statement.get(),
+			0));
+	}
 }
 
 auto SecretChatDatabase::get(quint64 chat, Collection kind, qint64 id) const

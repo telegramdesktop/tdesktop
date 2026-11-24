@@ -26,14 +26,12 @@ details::SecretChatDatabase *Account::secretChatDatabase() {
 		_secretChatDatabase = details::SecretChatDatabase::Open(
 			path,
 			key,
-			!established,
-			generation == QByteArray("1"));
+			!established);
 		SecretChats::WipeAndClear(key);
-		if (_secretChatDatabase && generation != QByteArray("2")) {
+		if (_secretChatDatabase && generation != QByteArray("3")) {
 			writePrefGeneric(
 				"secret-chats-database",
-				QByteArray(
-				"2"));
+				QByteArray("3"));
 			writePrefs();
 		}
 	}

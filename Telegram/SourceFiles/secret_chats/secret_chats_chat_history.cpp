@@ -10,10 +10,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/unixtime.h"
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
+#include "secret_chats/secret_chats_chat_search.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_lifetime.h"
-#include "secret_chats/secret_chats_search.h"
+#include "secret_chats/secret_chats_search_text.h"
 #include "storage/details/storage_secret_chat_log.h"
 #include "storage/storage_account.h"
 
@@ -202,13 +203,13 @@ bool Chat::writeRecord(HistoryRecord &record, bool update) {
 		return false;
 	}
 	RefreshMediaFlags(record);
-	auto slot = Search::BuildSlot(record.text, record.hasMedia);
-	auto slotBytes = Search::SerializeSlot(slot);
+	auto folded = Searchable(record, base::unixtime::now())
+		? Search::Fold(record.text)
+		: QString();
 	auto plain = SerializePayload(record);
 	const auto wipe = gsl::finally([&] {
 		WipeAndClear(plain);
-		WipeAndClear(slotBytes);
-		Search::WipeSlot(slot);
+		WipeAndClear(folded);
 	});
 	auto location
 		= std::optional<Storage::details::SecretChatLogLocation>();
@@ -221,10 +222,10 @@ bool Chat::writeRecord(HistoryRecord &record, bool update) {
 			update);
 		if (!location
 			|| SearchInjectPoint("payload-slot")
-			|| !_owner->writeSearchSlot(
+			|| !session().local().indexSecretChatMessage(
 				id(),
 				record.msgId,
-				slotBytes)
+				folded)
 			|| SearchInjectPoint("slot-head")) {
 			return false;
 		}
@@ -243,7 +244,6 @@ bool Chat::writeRecord(HistoryRecord &record, bool update) {
 		record.payloadSeq = location->seq;
 		record.payloadMac = std::move(location->mac);
 		invalidateSearchCache();
-		updateSearchSlot(record.msgId, slot);
 	}
 	return saved;
 }

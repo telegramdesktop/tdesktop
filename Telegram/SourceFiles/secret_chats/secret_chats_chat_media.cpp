@@ -193,7 +193,6 @@ void Chat::dropSendingMedia(int64 msgId, bool storageRemoved) {
 		WipeRecord(*i);
 		eraseRecordAt(int(i - begin(_history)));
 		if (storageRemoved) {
-			dropSearchSlot(msgId);
 			invalidateSearchCache();
 		} else {
 			logRemove(msgId);

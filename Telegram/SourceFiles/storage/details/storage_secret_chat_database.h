@@ -22,8 +22,7 @@ public:
 		Payload,
 		RecordKey,
 		Outbox,
-		Search,
-		Account,
+		Account = 8,
 		PeerDeletion,
 		DeferredInbound,
 		DeferredInboundIndex,
@@ -35,8 +34,7 @@ public:
 	[[nodiscard]] static std::unique_ptr<SecretChatDatabase> Open(
 		const QString &path,
 		const QByteArray &subkey,
-		bool allowCreate,
-		bool upgradePrototype = false);
+		bool allowCreate);
 	static void DiscardOrphanWitness(const QString &path);
 	~SecretChatDatabase();
 	SecretChatDatabase(const SecretChatDatabase &) = delete;
@@ -52,6 +50,16 @@ public:
 	[[nodiscard]] bool erase(quint64 chat, Collection kind, qint64 id);
 	[[nodiscard]] bool clear(quint64 chat, Collection kind);
 	[[nodiscard]] bool removeChat(quint64 chat);
+	[[nodiscard]] bool indexMessage(
+		quint64 chat,
+		qint64 id,
+		const QString &folded);
+	[[nodiscard]] bool eraseIndexedMessages(
+		quint64 chat,
+		std::optional<qint64> id = std::nullopt);
+	[[nodiscard]] std::optional<std::vector<qint64>> searchMessages(
+		quint64 chat,
+		const QString &folded) const;
 	[[nodiscard]] std::optional<QByteArray> get(
 		quint64 chat,
 		Collection kind,
