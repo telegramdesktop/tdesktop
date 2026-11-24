@@ -252905,10 +252905,7 @@ static int sqlite3Fts5AuxInit(fts5_api *pApi){
     fts5_extension_function xFunc;/* Callback function */
     void (*xDestroy)(void*);      /* Destructor function */
   } aBuiltin [] = {
-    { "snippet",         0, fts5SnippetFunction,   0 },
-    { "highlight",       0, fts5HighlightFunction, 0 },
     { "bm25",            0, fts5Bm25Function,      0 },
-    { "fts5_get_locale", 0, fts5GetLocaleFunction, 0 },
   };
   int rc = SQLITE_OK;             /* Return code */
   int i;                          /* To iterate through builtin functions */
@@ -271754,7 +271751,6 @@ static int fts5Init(sqlite3 *db){
     if( rc==SQLITE_OK ) rc = sqlite3Fts5ExprInit(pGlobal, db);
     if( rc==SQLITE_OK ) rc = sqlite3Fts5AuxInit(&pGlobal->api);
     if( rc==SQLITE_OK ) rc = sqlite3Fts5TokenizerInit(&pGlobal->api);
-    if( rc==SQLITE_OK ) rc = sqlite3Fts5VocabInit(pGlobal, db);
     if( rc==SQLITE_OK ){
       rc = sqlite3_create_function(
           db, "fts5", 1, SQLITE_UTF8, p, fts5Fts5Func, 0, 0
@@ -274847,7 +274843,6 @@ static int sqlite3Fts5TokenizerInit(fts5_api *pApi){
     fts5_tokenizer x;
   } aBuiltin[] = {
     { "unicode61", {fts5UnicodeCreate, fts5UnicodeDelete, fts5UnicodeTokenize}},
-    { "ascii",     {fts5AsciiCreate, fts5AsciiDelete, fts5AsciiTokenize }},
     { "trigram",   {fts5TriCreate, fts5TriDelete, fts5TriTokenize}},
   };
 
@@ -274859,20 +274854,6 @@ static int sqlite3Fts5TokenizerInit(fts5_api *pApi){
         aBuiltin[i].zName,
         (void*)pApi,
         &aBuiltin[i].x,
-        0
-    );
-  }
-  if( rc==SQLITE_OK ){
-    fts5_tokenizer_v2 sPorter = {
-      2,
-      fts5PorterCreate,
-      fts5PorterDelete,
-      fts5PorterTokenize
-    };
-    rc = pApi->xCreateTokenizer_v2(pApi,
-        "porter",
-        (void*)pApi,
-        &sPorter,
         0
     );
   }
