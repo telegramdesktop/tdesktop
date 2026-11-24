@@ -61,7 +61,8 @@ public:
 	NewsList(
 		QWidget *parent,
 		not_null<Window::SessionController*> controller,
-		Api::NewsFeedType type);
+		Api::NewsFeedType type,
+		int topSkip);
 	~NewsList();
 
 	void start();
@@ -191,6 +192,8 @@ private:
 	void dropPendingRead();
 	void scheduleTimeUpdate(TimeId now);
 	[[nodiscard]] int viewportHeight() const;
+	[[nodiscard]] int readingTop() const;
+	[[nodiscard]] int readingHeight() const;
 
 	[[nodiscard]] Rows::const_iterator findRow(int y) const;
 	[[nodiscard]] Ui::NewsRow *rowAt(int y) const;
@@ -202,6 +205,7 @@ private:
 
 	const not_null<Window::SessionController*> _controller;
 	const Api::NewsFeedType _type;
+	const int _topSkip = 0;
 	std::unique_ptr<Api::NewsFeed> _feed;
 	QString _query;
 	Rows _rows;

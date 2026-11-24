@@ -94,10 +94,12 @@ HistoryView::Context FullHeightDelegate::elementContext() {
 NewsList::NewsList(
 	QWidget *parent,
 	not_null<Window::SessionController*> controller,
-	Api::NewsFeedType type)
+	Api::NewsFeedType type,
+	int topSkip)
 : RpWidget(parent)
 , _controller(controller)
 , _type(type)
+, _topSkip(topSkip)
 , _timeTimer([=] { update(); }) {
 	setMouseTracking(true);
 
@@ -774,20 +776,23 @@ void NewsList::updateReadMetrics() {
 		return;
 	}
 	_readMetrics->setScreenActive(_controller->widget()->markingAsRead());
-	const auto bottom = _visibleTop + viewportHeight();
-	_readMetrics->startBatch(_visibleTop, bottom);
-	for (auto i = findRow(_visibleTop); i != end(_rows); ++i) {
-		const auto row = i->get();
-		if (row->top() >= bottom) {
-			break;
-		} else if (row->covered() || row->height() <= 0) {
-			continue;
+	const auto top = readingTop();
+	const auto bottom = top + readingHeight();
+	_readMetrics->startBatch(top, bottom);
+	if (top < _visibleBottom) {
+		for (auto i = findRow(top); i != end(_rows); ++i) {
+			const auto row = i->get();
+			if (row->top() >= bottom) {
+				break;
+			} else if (row->covered() || row->height() <= 0) {
+				continue;
+			}
+			_readMetrics->push(
+				row->openItem(),
+				row->top(),
+				row->height(),
+				fullHeight(row));
 		}
-		_readMetrics->push(
-			row->openItem(),
-			row->top(),
-			row->height(),
-			fullHeight(row));
 	}
 	_readMetrics->endBatch();
 }
@@ -1031,7 +1036,7 @@ NewsList::Anchor NewsList::findAnchor() const {
 	if (_visibleTop <= 0) {
 		return {};
 	}
-	const auto i = findRow(_visibleTop);
+	const auto i = findRow(readingTop());
 	if (i == end(_rows)) {
 		return {};
 	}
@@ -1082,7 +1087,7 @@ void NewsList::refreshEmpty() {
 	) | rpl::on_next([=](int height) {
 		_empty->move(
 			st::dialogsEmptySkip,
-			(st::dialogsEmptyHeight - height) / 2);
+			_topSkip + (st::dialogsEmptyHeight - height) / 2);
 	}, _empty->lifetime());
 	_empty->show();
 }
@@ -1158,7 +1163,7 @@ void NewsList::checkPreload() {
 		}
 		return;
 	}
-	const auto preload = forYou ? 0 : (kPreloadScreens * viewportHeight());
+	const auto preload = forYou ? 0 : (kPreloadScreens * readingHeight());
 	if (_visibleBottom + preload >= height()) {
 		_autoLoad = false;
 		_feed->requestNext();
@@ -1166,7 +1171,7 @@ void NewsList::checkPreload() {
 }
 
 void NewsList::unloadDistantRows() {
-	const auto distance = kPreloadScreens * viewportHeight();
+	const auto distance = kPreloadScreens * readingHeight();
 	const auto from = _visibleTop - distance;
 	const auto till = _visibleBottom + distance;
 	for (auto i = begin(_heavyRows); i != end(_heavyRows);) {
@@ -1182,7 +1187,7 @@ void NewsList::unloadDistantRows() {
 
 bool NewsList::markingRead() const {
 	return isVisible()
-		&& (_visibleBottom > _visibleTop)
+		&& (_visibleBottom > readingTop())
 		&& _controller->widget()->markingAsRead()
 		&& !_controller->session().supportMode();
 }
@@ -1191,7 +1196,7 @@ void NewsList::markSeen() {
 	if (!markingRead()) {
 		return;
 	}
-	for (auto i = findRow(_visibleTop); i != end(_rows); ++i) {
+	for (auto i = findRow(readingTop()); i != end(_rows); ++i) {
 		const auto row = i->get();
 		if (row->top() + row->height() > _visibleBottom) {
 			break;
@@ -1280,11 +1285,19 @@ int NewsList::viewportHeight() const {
 	return parent ? parent->height() : (_visibleBottom - _visibleTop);
 }
 
+int NewsList::readingTop() const {
+	return std::min(_visibleTop + _topSkip, _visibleBottom);
+}
+
+int NewsList::readingHeight() const {
+	return std::max(viewportHeight() - _topSkip, 0);
+}
+
 int NewsList::resizeGetHeight(int newWidth) {
 	if (!_mutating && !_anchor.row && newWidth != width()) {
 		_anchor = findAnchor();
 	}
-	auto top = 0;
+	auto top = _topSkip;
 	const auto placeInterests = [&] {
 		_interests->resizeToWidth(newWidth);
 		_interests->moveToLeft(0, top, newWidth);
@@ -1320,7 +1333,7 @@ int NewsList::resizeGetHeight(int newWidth) {
 		_interestsBottomPadding = 0;
 		_empty->resizeToWidth(
 			std::max(newWidth - 2 * st::dialogsEmptySkip, 0));
-		return st::dialogsEmptyHeight;
+		return _topSkip + st::dialogsEmptyHeight;
 	}
 	if (_interestsChosen.current() > 0) {
 		_interestsBottomPadding = st::newsInterestsSaveHeight
@@ -1367,6 +1380,11 @@ void NewsList::paintEvent(QPaintEvent *e) {
 	if (till > rowsBottom) {
 		const auto from = std::max(clip.y(), rowsBottom);
 		p.fillRect(clip.x(), from, clip.width(), till - from, st::dialogsBg);
+	}
+	const auto reserved = std::min(_topSkip, rowsBottom);
+	if (clip.y() < reserved) {
+		const auto area = QRect(0, 0, width(), reserved);
+		p.fillRect(clip.intersected(area), st::dialogsBg);
 	}
 	const auto contentBottom = std::max(
 		rowsBottom,

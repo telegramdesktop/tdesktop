@@ -77,7 +77,8 @@ private:
 	void setupList(int index, Api::NewsFeedType type);
 	[[nodiscard]] List createList(
 		not_null<Ui::ElasticScroll*> scroll,
-		Api::NewsFeedType type);
+		Api::NewsFeedType type,
+		int topSkip = 0);
 	void setupSearch();
 	void showTab(int index);
 	void updateSearchQuery(const QString &query);
@@ -89,8 +90,9 @@ private:
 	void requestClose();
 
 	const object_ptr<TopBar> _topBar;
-	const object_ptr<Info::Profile::TabsStrip> _strip;
 	const object_ptr<Ui::SlidingTabs> _body;
+	const object_ptr<Ui::RpWidget> _stripBand;
+	const object_ptr<Info::Profile::TabsStrip> _strip;
 	std::array<List, kTabsCount> _lists;
 	List _results;
 	QString _searchQuery;

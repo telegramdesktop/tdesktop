@@ -10,8 +10,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_news_feed.h"
 #include "api/api_news_interests.h"
 #include "apiwrap.h"
+#include "base/event_filter.h"
 #include "core/application.h"
 #include "core/core_screenshot_protection.h"
+#include "dialogs/ui/dialogs_pill.h"
 #include "dialogs/dialogs_news_interests.h"
 #include "dialogs/dialogs_news_list.h"
 #include "info/profile/tabs/info_profile_tabs_strip.h"
@@ -317,13 +319,24 @@ NewsSection::NewsSection(
 	not_null<Window::SessionController*> controller)
 : SectionWidget(parent, controller)
 , _topBar(this)
+, _body(this, kTabsCount, st::dialogsBg)
+, _stripBand(this)
 , _strip(
-	this,
+	_stripBand.data(),
 	st::infoProfileTabsStrip,
 	Info::Profile::TabsStrip::WidthMode::Equal)
-, _body(this, kTabsCount, st::dialogsBg)
 , _searchTimer([=] { sendSearch(); }) {
 	setAttribute(Qt::WA_OpaquePaintEvent);
+
+	_stripBand->paintOn([=](QPainter &p) {
+		const auto &margin = st::infoProfileTabsStrip.margin;
+		const auto island = _strip->height() - margin.top() - margin.bottom();
+		PaintTopFade(
+			p,
+			_stripBand->width(),
+			margin.top() + island / 2,
+			st::dialogsBg->c);
+	});
 
 	_topBar->backRequests(
 	) | rpl::on_next([=] {
@@ -392,10 +405,24 @@ void NewsSection::setupList(int index, Api::NewsFeedType type) {
 			object_ptr<Ui::ElasticScroll>(tab),
 			style::margins(),
 			style::al_justify),
-		type);
+		type,
+		st::infoProfileTabsStrip.height);
+	const auto scroll = _lists[index].scroll;
+	const auto list = _lists[index].list;
+	base::install_event_filter(scroll, [=](not_null<QEvent*> e) {
+		if (e->type() != QEvent::KeyPress) {
+			return base::EventFilterResult::Continue;
+		}
+		const auto key = static_cast<QKeyEvent*>(e.get())->key();
+		if (key != Qt::Key_PageUp && key != Qt::Key_PageDown) {
+			return base::EventFilterResult::Continue;
+		}
+		const auto page = list->readingHeight();
+		const auto delta = (key == Qt::Key_PageUp) ? -page : page;
+		scroll->scrollToY(scroll->scrollTop() + delta);
+		return base::EventFilterResult::Cancel;
+	});
 	if (type == Api::NewsFeedType::ForYou) {
-		const auto scroll = _lists[index].scroll;
-		const auto list = _lists[index].list;
 		list->setupSwipe(scroll);
 		const auto save = Ui::CreateChild<NewsInterestsSaveButton>(
 			scroll,
@@ -403,14 +430,39 @@ void NewsSection::setupList(int index, Api::NewsFeedType type) {
 		save->setClickedCallback([=] {
 			list->saveInterests();
 		});
+
+		const auto fade = Ui::CreateChild<Ui::RpWidget>(scroll);
+		fade->setAttribute(Qt::WA_TransparentForMouseEvents);
+		fade->paintOn([=](QPainter &p) {
+			PaintBottomFade(
+				p,
+				fade->width(),
+				fade->height(),
+				st::dialogsBg->c);
+		});
+		fade->lower();
+		list->lower();
+		rpl::combine(
+			scroll->widthValue(),
+			save->geometryValue()
+		) | rpl::on_next([=](int width, QRect button) {
+			const auto skip = st::newsInterestsSaveBottom;
+			fade->setGeometry(
+				0,
+				button.y() - skip,
+				width,
+				button.height() + 2 * skip);
+		}, fade->lifetime());
+		fade->showOn(save->shownValue());
 	}
 }
 
 NewsSection::List NewsSection::createList(
 		not_null<Ui::ElasticScroll*> scroll,
-		Api::NewsFeedType type) {
+		Api::NewsFeedType type,
+		int topSkip) {
 	const auto list = scroll->setOwnedWidget(
-		object_ptr<NewsList>(scroll, controller(), type)).data();
+		object_ptr<NewsList>(scroll, controller(), type, topSkip)).data();
 	const auto result = List{ .scroll = scroll, .list = list };
 
 	scroll->setCustomWheelProcess([=](not_null<QWheelEvent*> e) {
@@ -507,7 +559,7 @@ void NewsSection::updateSearchVisibility() {
 		return;
 	}
 	const auto searching = !_searchQuery.isEmpty();
-	_strip->setVisible(!searching);
+	_stripBand->setVisible(!searching);
 	_body->setVisible(!searching);
 	_results.scroll->setVisible(searching);
 }
@@ -545,9 +597,12 @@ bool NewsSection::floatPlayerHandleWheelEvent(QEvent *e) {
 }
 
 QRect NewsSection::floatPlayerAvailableRect() {
-	return mapToGlobal(_searchQuery.isEmpty()
-		? _body->geometry()
-		: _results.scroll->geometry());
+	if (!_searchQuery.isEmpty()) {
+		return mapToGlobal(_results.scroll->geometry());
+	}
+	const auto body = _body->geometry();
+	const auto skip = std::min(_stripBand->height(), body.height());
+	return mapToGlobal(body.adjusted(0, skip, 0, 0));
 }
 
 void NewsSection::resizeEvent(QResizeEvent *e) {
@@ -598,9 +653,12 @@ void NewsSection::updateControlsGeometry() {
 	const auto stripRight = st::newsRowPadding.right()
 		- st::infoProfileTabsStrip.margin.right();
 	_strip->resizeToWidth(std::max(width() - stripLeft - stripRight, 0));
-	_strip->moveToLeft(stripLeft, _topBar->height());
+	const auto stripHeight = _strip->height();
 
-	const auto top = _topBar->height() + _strip->height();
+	const auto top = _topBar->height();
+	_stripBand->setGeometryToLeft(0, top, width(), stripHeight);
+	_strip->moveToLeft(stripLeft, 0);
+
 	const auto bodyHeight = std::max(height() - top, 0);
 	for (const auto &[scroll, list] : _lists) {
 		list->resizeToWidth(width());
@@ -608,6 +666,7 @@ void NewsSection::updateControlsGeometry() {
 		const auto wasScrollTop = scroll->scrollTop();
 		const auto newScrollTop = ShiftedScrollTop(wasScrollTop, topDelta);
 		scroll->setFixedHeight(bodyHeight);
+		scroll->setBarTopInset(stripHeight);
 		if (newScrollTop != wasScrollTop) {
 			scroll->scrollToY(newScrollTop);
 		}
@@ -616,12 +675,10 @@ void NewsSection::updateControlsGeometry() {
 	_body->resizeToWidth(width());
 	_body->moveToLeft(0, top);
 
-	const auto resultsTop = _topBar->height();
-	const auto resultsHeight = std::max(height() - resultsTop, 0);
 	_results.list->resizeToWidth(width());
 	const auto wasScrollTop = _results.scroll->scrollTop();
 	const auto newScrollTop = ShiftedScrollTop(wasScrollTop, topDelta);
-	_results.scroll->setGeometryToLeft(0, resultsTop, width(), resultsHeight);
+	_results.scroll->setGeometryToLeft(0, top, width(), bodyHeight);
 	if (newScrollTop != wasScrollTop) {
 		_results.scroll->scrollToY(newScrollTop);
 	}
