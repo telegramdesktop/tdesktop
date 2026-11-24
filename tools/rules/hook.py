@@ -21,6 +21,7 @@ LAW_FIXTURES = "tools/rules/laws/fixtures/"
 LANG_STRINGS = "Telegram/Resources/langs/lang.strings"
 PLURAL_ENTRY = re.compile(
     r'\s*"(\w+#(?:zero|one|two|few|many|other))"\s*=\s*"((?:[^"\\]|\\.)*)"\s*;')
+SQLCIPHER_GENERATED_HEADER = "Telegram/ThirdParty/sqlcipher/sqlite3.h"
 URL = re.compile(r"https?://")
 PLAIN_LINES = 2
 CPP_TOKEN = re.compile(
@@ -74,7 +75,9 @@ def clang_source(path):
 
 def product_source(path):
     relative = path.replace("\\", "/").removeprefix(ROOT.replace("\\", "/") + "/")
-    return path.endswith(SOURCES) and not relative.startswith(LAW_FIXTURES)
+    return (path.endswith(SOURCES)
+        and relative != SQLCIPHER_GENERATED_HEADER
+        and not relative.startswith(LAW_FIXTURES))
 
 
 def banned():
