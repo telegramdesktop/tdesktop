@@ -1,5 +1,6 @@
 #include "secret_chats/secret_chats_delete.h"
 
+#include "base/unixtime.h"
 #include "data/data_secret_chat.h"
 #include "data/data_session.h"
 #include "history/history_item.h"
@@ -79,7 +80,7 @@ Storage::DeletionResult Chat::deleteRecords(
 	targets.erase(
 		std::unique(targets.begin(), targets.end()),
 		targets.end());
-	ensureExpiredMediaPayloads();
+	ensureExpiredMediaPayloads(expiredRecordIndexes(base::unixtime::now()));
 	for (const auto &target : targets) {
 		const auto i = ranges::find(
 			_history,

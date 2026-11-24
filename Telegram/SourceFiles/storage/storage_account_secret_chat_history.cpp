@@ -48,6 +48,18 @@ quint64 Account::secretChatPayloadRowsRead() const {
 		: 0;
 }
 
+auto Account::nextSecretChatDeadline(SecretChatId id, TimeId after)
+-> std::optional<TimeId> {
+	const auto db = secretChatDatabase();
+	return db ? db->nextDeadline(id.bare, after) : std::nullopt;
+}
+
+auto Account::expiredSecretChatMessageIds(SecretChatId id, TimeId now)
+-> std::optional<std::vector<int64>> {
+	const auto db = secretChatDatabase();
+	return db ? db->expiredMessageIds(id.bare, now) : std::nullopt;
+}
+
 std::vector<QByteArray> Account::readSecretChatHeads(SecretChatId id) {
 	auto result = std::vector<QByteArray>();
 	const auto db = secretChatDatabase();

@@ -2188,19 +2188,29 @@ void Chat::refreshWindowReplies() {
 }
 
 void Chat::scheduleTtlCheck() {
-	auto nearest = TimeId(0);
 	const auto now = base::unixtime::now();
-	for (const auto &record : _history) {
-		if (record.destroyAt > 0
-			&& (!nearest || record.destroyAt < nearest)) {
-			nearest = record.destroyAt;
-		}
+	auto &local = session().local();
+	auto nearest = local.nextSecretChatDeadline(id(), 0);
+	if (nearest
+		&& ExpiredAt(*nearest, now)
+		&& expiredRecordIndexes(now).empty()) {
+		nearest = local.nextSecretChatDeadline(id(), now);
 	}
 	if (!nearest) {
+		nearest = TimeId(0);
+		for (const auto &record : _history) {
+			if (record.destroyAt > 0
+				&& (!*nearest
+					|| record.destroyAt < *nearest)) {
+				nearest = record.destroyAt;
+			}
+		}
+	}
+	if (!*nearest) {
 		_ttlTimer.cancel();
 		return;
 	}
-	_ttlTimer.callOnce(TtlCheckDelay(nearest, now));
+	_ttlTimer.callOnce(TtlCheckDelay(*nearest, now));
 }
 
 void Chat::applyHistoryCounts() {
@@ -2290,7 +2300,6 @@ void Chat::startDestroyCountdown(HistoryRecord &record, TimeId destroyAt) {
 		}
 		item->applyTTL(destroyAt);
 	}
-	scheduleTtlCheck();
 }
 
 HistoryItem *Chat::itemByRandomId(uint64 randomId) const {
@@ -2545,6 +2554,7 @@ bool Chat::openTimedMedia(MsgId msgId) {
 		return false;
 	}
 	startDestroyCountdown(*i, deadline);
+	scheduleTtlCheck();
 	return !ExpiredAt(deadline, base::unixtime::now());
 }
 
@@ -2573,6 +2583,9 @@ void Chat::publishDeadlines(const base::flat_map<int64, TimeId> &deadlines) {
 			&& _history[index].msgId == id) {
 			startDestroyCountdown(_history[index], deadline);
 		}
+	}
+	if (!deadlines.empty()) {
+		scheduleTtlCheck();
 	}
 }
 

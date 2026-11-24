@@ -29,6 +29,7 @@ target_compile_definitions(td_sqlcipher PRIVATE
 target_compile_definitions(td_sqlcipher PRIVATE SQLITE_HAS_CODEC)
 set_source_files_properties(
     ${CMAKE_CURRENT_SOURCE_DIR}/SourceFiles/storage/details/storage_secret_chat_database.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/SourceFiles/storage/details/storage_secret_chat_database_deadline.cpp
     PROPERTIES COMPILE_DEFINITIONS SQLITE_HAS_CODEC
 )
 target_link_libraries(td_sqlcipher PRIVATE desktop-app::external_openssl_crypto)

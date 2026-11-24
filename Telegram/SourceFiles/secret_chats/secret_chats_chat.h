@@ -370,7 +370,8 @@ private:
 	void ensurePayloadsAt(
 		const std::vector<int> &indexes,
 		bool includeExpired = false);
-	void ensureExpiredMediaPayloads();
+	[[nodiscard]] std::vector<int> expiredRecordIndexes(TimeId now);
+	void ensureExpiredMediaPayloads(const std::vector<int> &expired);
 	void applyPayloads(
 		const std::vector<int> &indexes,
 		const std::vector<QByteArray> &payloads,

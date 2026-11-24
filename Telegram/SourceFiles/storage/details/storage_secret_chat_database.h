@@ -50,6 +50,12 @@ public:
 	[[nodiscard]] bool erase(quint64 chat, Collection kind, qint64 id);
 	[[nodiscard]] bool clear(quint64 chat, Collection kind);
 	[[nodiscard]] bool removeChat(quint64 chat);
+	[[nodiscard]] std::optional<qint32> nextDeadline(
+		quint64 chat,
+		qint32 after) const;
+	[[nodiscard]] std::optional<std::vector<qint64>> expiredMessageIds(
+		quint64 chat,
+		qint32 now) const;
 	[[nodiscard]] bool indexMessage(
 		quint64 chat,
 		qint64 id,

@@ -56,15 +56,12 @@ void Chat::ensurePayloads(int from, int till) {
 	ensurePayloadsAt(indexes);
 }
 
-void Chat::ensureExpiredMediaPayloads() {
-	const auto now = base::unixtime::now();
+void Chat::ensureExpiredMediaPayloads(const std::vector<int> &expired) {
 	auto indexes = std::vector<int>();
-	for (auto i = 0; i != int(_history.size()); ++i) {
-		const auto &record = _history[i];
-		if (ExpiredAt(record.destroyAt, now)
-			&& record.hasMedia
-			&& !record.payloadLoaded) {
-			indexes.push_back(i);
+	for (const auto index : expired) {
+		const auto &record = _history[index];
+		if (record.hasMedia && !record.payloadLoaded) {
+			indexes.push_back(index);
 		}
 	}
 	ensurePayloadsAt(indexes, true);

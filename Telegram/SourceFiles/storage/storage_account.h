@@ -324,6 +324,12 @@ public:
 	[[nodiscard]] std::optional<std::pair<QByteArray,
 		QByteArray>> readSecretChatSession(SecretChatId id);
 
+	[[nodiscard]] std::optional<TimeId> nextSecretChatDeadline(
+		SecretChatId id,
+		TimeId after);
+	[[nodiscard]] auto expiredSecretChatMessageIds(
+		SecretChatId id,
+		TimeId now) -> std::optional<std::vector<int64>>;
 	[[nodiscard]] std::vector<QByteArray> readSecretChatHeads(
 		SecretChatId id);
 	[[nodiscard]] bool writeSecretChatHead(

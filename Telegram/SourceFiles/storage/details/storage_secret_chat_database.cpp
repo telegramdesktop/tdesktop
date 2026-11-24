@@ -3,6 +3,8 @@
 #include "base/debug_log.h"
 #include "base/openssl_help.h"
 #include "secret_chats/secret_chats_encryption.h"
+#include "secret_chats/secret_chats_store.h"
+#include "storage/details/storage_secret_chat_database_deadline.h"
 #include "td_sqlcipher/sqlite3.h"
 
 #include <QtCore/QDir>
@@ -24,6 +26,13 @@ constexpr auto kDigestSize = 32;
 
 using Digest = std::array<unsigned char, kDigestSize>;
 using Kind = SecretChatDatabase::Collection;
+
+static_assert(int(Kind::Head) == 3);
+
+constexpr auto kCreateDeadlineIndex
+	= "CREATE INDEX history_deadlines ON "
+		"records(chat,secret_chat_deadline(value),id)"
+	" WHERE kind=3 AND secret_chat_deadline(value)>0";
 
 auto PlatformVfs = (tdesktop_sqlite3_vfs*)nullptr;
 tdesktop_sqlite3_vfs ZeroingVfs;
@@ -504,14 +513,18 @@ auto SecretChatDatabase::Open(
 			nullptr) != SQLITE_OK) {
 		return nullptr;
 	}
+	if (!RegisterDeadlineFunction(handle)) {
+		return nullptr;
+	}
 	const auto schema = Scalar(handle, "PRAGMA main.user_version");
-	if (schema == 3 && !QFile::exists(QString::fromUtf8(witness))) {
+	if ((schema == 3 || schema == 4)
+		&& !QFile::exists(QString::fromUtf8(witness))) {
 		LOG(
 			("SecretChats Error: the database generation witness "
 				"is missing."));
 		return nullptr;
 	}
-	if ((schema != 3 && !(schema == 0 && allowCreate))
+	if ((schema != 4 && schema != 3 && !(schema == 0 && allowCreate))
 		|| !AttachWitness(handle, witness, subkey)) {
 		return nullptr;
 	}
@@ -537,8 +550,10 @@ auto SecretChatDatabase::Open(
 		|| Scalar(handle, "PRAGMA witness.synchronous") != 3) {
 		return nullptr;
 	}
-	const auto valid = [&] {
-		return Scalar(handle, "PRAGMA witness.user_version") == 3
+	const auto valid = [&](int version) {
+		return Scalar(
+			handle,
+			"PRAGMA witness.user_version") == version
 			&& GenerationsMatch(handle)
 			&& ContentMatches(handle, result->_contentKey)
 			&& bool(
@@ -556,16 +571,23 @@ auto SecretChatDatabase::Open(
 				"SELECT v FROM main.search_fts_config WHERE "
 				"k='secure-delete'"
 				) == 1
-			&& [&] {
-				const auto query = Prepare(
+			&& bool(
+				Prepare(
 					handle,
 					"SELECT rowid FROM main.search_fts "
-					"LIMIT 0");
-				return bool(query);
-			}();
+					"LIMIT 0"))
+			&& (version == 3
+				|| bool(
+					Prepare(
+						handle,
+						"SELECT id FROM main.records "
+						"INDEXED BY history_deadlines"
+						" WHERE kind=3 AND "
+						"secret_chat_deadline(value)"
+						">0 LIMIT 0")));
 	};
-	if (schema == 3) {
-		return valid()
+	if (schema == 4) {
+		return valid(4)
 			&& InstallContentTriggers(
 				handle) ? std::move(
 				result) : nullptr;
@@ -574,14 +596,23 @@ auto SecretChatDatabase::Open(
 		return nullptr;
 	}
 	const auto current = Scalar(handle, "PRAGMA main.user_version");
-	if (current == 3) {
-		return valid()
+	if (current == 4) {
+		return valid(4)
 			&& InstallContentTriggers(handle)
-			&& Execute(
-			handle,
-			"COMMIT")
+			&& Execute(handle, "COMMIT")
 				? std::move(result)
 				: nullptr;
+	}
+	if (current == 3) {
+		const auto upgraded = valid(3)
+			&& Execute(handle, kCreateDeadlineIndex)
+			&& Execute(
+				handle,
+				"PRAGMA main.user_version=4; "
+				"PRAGMA witness.user_version=4;")
+			&& InstallContentTriggers(handle)
+			&& Execute(handle, "COMMIT");
+		return upgraded ? std::move(result) : nullptr;
 	}
 	if (current != schema
 		|| Scalar(
@@ -621,13 +652,13 @@ auto SecretChatDatabase::Open(
 		"INSERT INTO main.generation VALUES(1,randomblob(32));"
 		"INSERT INTO witness.generation SELECT id,stamp,zeroblob(32) "
 			"FROM main.generation;"
-		"PRAGMA main.user_version=3; PRAGMA witness.user_version=3;")
+		"PRAGMA main.user_version=4; "
+				"PRAGMA witness.user_version=4;")
 		&& StoreContent(handle, result->_contentKey)
-		&& valid()
+		&& Execute(handle, kCreateDeadlineIndex)
+		&& valid(4)
 		&& InstallContentTriggers(handle)
-		&& Execute(
-			handle,
-			"COMMIT");
+		&& Execute(handle, "COMMIT");
 	return initialized ? std::move(result) : nullptr;
 }
 
@@ -895,6 +926,67 @@ auto SecretChatDatabase::searchMessages(
 	}
 }
 
+auto SecretChatDatabase::nextDeadline(quint64 chat, qint32 after) const
+-> std::optional<qint32> {
+	const auto statement = Prepare(
+		_handle,
+		"SELECT secret_chat_deadline(value) FROM records INDEXED BY "
+			"history_deadlines"
+		" WHERE chat=?1 AND kind=3 "
+		"AND secret_chat_deadline(value)>0"
+		" AND secret_chat_deadline(value)>?2 ORDER BY "
+			"secret_chat_deadline(value),id LIMIT 1");
+	if (!statement
+		|| tdesktop_sqlite3_bind_int64(
+			statement.get(),
+			1,
+			chat) != SQLITE_OK
+		|| tdesktop_sqlite3_bind_int(
+			statement.get(),
+			2,
+			after) != SQLITE_OK) {
+		return std::nullopt;
+	}
+	const auto step = tdesktop_sqlite3_step(statement.get());
+	if (step == SQLITE_ROW) {
+		return tdesktop_sqlite3_column_int(statement.get(), 0);
+	}
+	return (step == SQLITE_DONE)
+		? std::make_optional(qint32(0))
+		: std::nullopt;
+}
+
+auto SecretChatDatabase::expiredMessageIds(quint64 chat, qint32 now) const
+-> std::optional<std::vector<qint64>> {
+	const auto statement = Prepare(
+		_handle,
+		"SELECT id FROM records INDEXED BY history_deadlines"
+		" WHERE chat=?1 AND kind=3 "
+		"AND secret_chat_deadline(value)>0"
+		" AND secret_chat_deadline(value)<=?2");
+	if (!statement
+		|| tdesktop_sqlite3_bind_int64(
+			statement.get(),
+			1,
+			chat) != SQLITE_OK
+		|| tdesktop_sqlite3_bind_int(
+			statement.get(),
+			2,
+			now) != SQLITE_OK) {
+		return std::nullopt;
+	}
+	auto result = std::vector<qint64>();
+	while (true) {
+		const auto step = tdesktop_sqlite3_step(statement.get());
+		if (step == SQLITE_DONE) {
+			return result;
+		} else if (step != SQLITE_ROW) {
+			return std::nullopt;
+		}
+		result.push_back(tdesktop_sqlite3_column_int64(statement.get(), 0));
+	}
+}
+
 auto SecretChatDatabase::get(quint64 chat, Collection kind, qint64 id) const
 -> std::optional<QByteArray> {
 	auto statement = Prepare(
@@ -1039,10 +1131,11 @@ auto SecretChatDatabase::chats() const
 		} else if (step != SQLITE_ROW) {
 			return std::nullopt;
 		}
-		const auto chatKey = tdesktop_sqlite3_column_int64(
-			statement.get(),
-			0);
-		result.push_back(quint64(chatKey));
+		result.push_back(
+			quint64(
+				tdesktop_sqlite3_column_int64(
+					statement.get(),
+					0)));
 	}
 }
 
