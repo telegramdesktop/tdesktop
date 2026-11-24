@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <limits>
 #include <string_view>
 
 namespace Storage::details {
@@ -740,13 +741,18 @@ auto SecretChatDatabase::get(quint64 chat, Collection kind, qint64 id) const
 	return std::nullopt;
 }
 
-auto SecretChatDatabase::list(quint64 chat, Collection kind) const
+auto SecretChatDatabase::list(quint64 chat, Collection kind, int limit) const
 -> std::optional<std::vector<Record>> {
 	auto statement = Prepare(
 		_handle,
 		"SELECT id,value FROM records WHERE chat=? AND kind=? ORDER "
-		"BY id");
-	if (!Bind(statement, chat, kind)) {
+		"BY "
+			"id LIMIT ?");
+	if (!Bind(statement, chat, kind)
+		|| tdesktop_sqlite3_bind_int(
+			statement.get(),
+			3,
+			limit) != SQLITE_OK) {
 		return std::nullopt;
 	}
 	auto result = std::vector<Record>();
@@ -763,6 +769,61 @@ auto SecretChatDatabase::list(quint64 chat, Collection kind) const
 			Blob(statement, 1)
 		});
 	}
+}
+
+bool SecretChatDatabase::append(
+		quint64 chat, Collection kind, const QByteArray &value) {
+	auto last = Prepare(
+		_handle,
+		"SELECT COALESCE(MAX(id),0) FROM records WHERE chat=? AND "
+		"kind=?");
+	if (!Bind(last, chat, kind)
+		|| tdesktop_sqlite3_step(last.get()) != SQLITE_ROW) {
+		return false;
+	}
+	const auto id = tdesktop_sqlite3_column_int64(last.get(), 0);
+	last.reset();
+	return id < std::numeric_limits<qint64>::max()
+		&& put(chat, kind, id + 1, value);
+}
+
+bool SecretChatDatabase::enqueueDeferredInbound(
+		quint64 chat, quint64 randomId, const QByteArray &value) {
+	return !value.isEmpty()
+		&& transaction([&] {
+		const auto index = Collection::DeferredInboundIndex;
+		const auto key = qint64(randomId);
+		const auto existing = get(chat, index, key);
+		return existing
+			&& (!existing->isEmpty()
+				|| (append(
+					chat,
+					Collection::DeferredInbound,
+					value)
+					&& put(
+						chat,
+						index,
+						key,
+						QByteArray("1"))));
+	});
+}
+
+bool SecretChatDatabase::removeDeferredInbound(
+		quint64 chat, qint64 row, quint64 randomId) {
+	return transaction([&] {
+		return erase(chat, Collection::DeferredInbound, row)
+			&& erase(
+				chat,
+				Collection::DeferredInboundIndex,
+				qint64(randomId));
+	});
+}
+
+bool SecretChatDatabase::clearDeferredInbound(quint64 chat) {
+	return transaction([&] {
+		return clear(chat, Collection::DeferredInbound)
+			&& clear(chat, Collection::DeferredInboundIndex);
+	});
 }
 
 auto SecretChatDatabase::readSession(quint64 chat) const

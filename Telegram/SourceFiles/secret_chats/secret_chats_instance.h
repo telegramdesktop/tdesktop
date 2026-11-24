@@ -241,6 +241,7 @@ public:
 
 private:
 	friend struct Core::SecretChatsSelftests::Access;
+	friend class Chat;
 
 	struct ExistingDocumentSend;
 
@@ -255,8 +256,20 @@ private:
 	[[nodiscard]] bool tryFinishExistingDocumentSend(
 		ExistingDocumentSend &send);
 
-	InboundAdmission processMessage(const MTPEncryptedMessage &message);
-	[[nodiscard]] bool advanceQts(int32 qts);
+	[[nodiscard]] Chat *loadStoredChat(SecretChatId id);
+	[[nodiscard]] InboundAdmission processMessage(
+		const MTPEncryptedMessage &message);
+	[[nodiscard]] bool admitLiveMessage(
+		const MTPEncryptedMessage &message,
+		int32 qts);
+	[[nodiscard]] bool advanceQts(
+		int32 qts, const QVector<MTPEncryptedMessage> &deferred = {});
+	void replayDeferredInbound(SecretChatId id);
+	void scheduleDeferredInboundReplay(SecretChatId id);
+	void retryDeferredInbound();
+	[[nodiscard]] bool saveDeferredInbound(
+		const QVector<MTPEncryptedMessage> &messages,
+			std::optional<int32> qts);
 	void checkQtsGap();
 	void sendReceivedQueue();
 
@@ -291,6 +304,7 @@ private:
 	rpl::event_stream<> _lockStateChanges;
 	int32 _testDropNext = 0;
 	base::flat_map<int32, MTPEncryptedMessage> _pendingMessages;
+	base::flat_set<SecretChatId> _deferredInboundRetry;
 	base::Timer _qtsGapTimer;
 	base::Timer _receivedQueueTimer;
 	base::Timer _deletionTimer;

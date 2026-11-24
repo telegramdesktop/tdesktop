@@ -691,6 +691,7 @@ void Chat::becomeReady() {
 		sendNotifyLayer();
 	}
 	processParked();
+	_owner->scheduleDeferredInboundReplay(id());
 }
 
 void Chat::sendNotifyLayer() {

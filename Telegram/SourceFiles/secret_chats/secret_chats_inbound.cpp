@@ -1,0 +1,387 @@
+#include "secret_chats/secret_chats_inbound.h"
+
+#include "api/api_updates.h"
+#include "apiwrap.h"
+#include "main/main_session.h"
+#include "secret_chats/secret_chats_chat.h"
+#include "secret_chats/secret_chats_instance.h"
+#include "secret_chats/secret_chats_store.h"
+#include "secret_chats/secret_chats_tl_view.h"
+#include "storage/storage_account.h"
+
+namespace SecretChats {
+namespace {
+
+constexpr auto kQtsGapWait = crl::time(700);
+constexpr auto kReceivedQueueDelay = crl::time(1000);
+constexpr auto kDeferredReplayBatch = 64;
+
+}
+
+InboundAdmission DeliverEncrypted(
+		not_null<Chat*> chat,
+		const MTPEncryptedMessage &message) {
+	return message.match(
+		[&](const MTPDencryptedMessage &data) {
+		const auto file = data.vfile().match([](
+				const MTPDencryptedFile &data) {
+			return EnvelopeFile{
+				.id = data.vid().v,
+				.accessHash = uint64(data.vaccess_hash().v),
+				.size = int64(data.vsize().v),
+				.dcId = data.vdc_id().v,
+				.fingerprint = data.vkey_fingerprint().v,
+			};
+		}, [](const MTPDencryptedFileEmpty &) { return EnvelopeFile(); });
+		return chat->handleEncrypted(
+			qba(data.vbytes()),
+			data.vdate().v,
+			file);
+	},
+		[&](const MTPDencryptedMessageService &data) {
+		return chat->handleEncrypted(
+			qba(data.vbytes()),
+			data.vdate().v,
+			{});
+	});
+}
+
+void Instance::handleUpdate(const MTPDupdateNewEncryptedMessage &data) {
+	if (!updatesAllowed()) {
+		return;
+	}
+	const auto qts = data.vqts().v;
+	if (_qts >= 0 && qts <= _qts) {
+		return;
+	}
+	if (_inboundStorageRefused) {
+		_pendingMessages.emplace(qts, data.vmessage());
+		scheduleDeletionRetry();
+		return;
+	}
+	if (_qts >= 0 && qts != _qts + 1) {
+		_pendingMessages.emplace(qts, data.vmessage());
+		if (!_qtsGapTimer.isActive()) {
+			_qtsGapTimer.callOnce(kQtsGapWait);
+		}
+		return;
+	}
+	if (!admitLiveMessage(data.vmessage(), qts)) {
+		_pendingMessages.emplace(qts, data.vmessage());
+		_inboundStorageRefused = true;
+		scheduleDeletionRetry();
+		return;
+	}
+	while (!_pendingMessages.empty()
+		&& _pendingMessages.begin()->first == _qts + 1) {
+		const auto next = _pendingMessages.begin();
+		if (!admitLiveMessage(next->second, next->first)) {
+			_inboundStorageRefused = true;
+			scheduleDeletionRetry();
+			break;
+		}
+		_pendingMessages.erase(_pendingMessages.begin());
+	}
+	if (_pendingMessages.empty()) {
+		_qtsGapTimer.cancel();
+	}
+}
+
+void Instance::applyDifference(
+		const QVector<MTPEncryptedMessage> &messages,
+		int32 stateQts) {
+	if (!updatesAllowed()) {
+		return;
+	}
+	auto refused = QVector<MTPEncryptedMessage>();
+	auto deferred = QVector<MTPEncryptedMessage>();
+	for (const auto &message : messages) {
+		switch (processMessage(message)) {
+		case InboundAdmission::Accepted: break;
+		case InboundAdmission::Defer: deferred.push_back(message); break;
+		case InboundAdmission::RetryStorage: refused.push_back(message);
+			break;
+		}
+	}
+	const auto canAdvance = refused.empty()
+		&& !_inboundStorageRefused
+		&& stateQts > 0
+		&& stateQts > _qts;
+	const auto saved = canAdvance
+		? advanceQts(stateQts, deferred)
+		: saveDeferredInbound(deferred, std::nullopt);
+	if (!saved) {
+		refused += deferred;
+	}
+	if (!saved || !refused.empty() || _inboundStorageRefused) {
+		retainRefusedDifference(refused, stateQts);
+		_inboundStorageRefused = true;
+		scheduleDeletionRetry();
+		return;
+	}
+	while (!_pendingMessages.empty()
+		&& _pendingMessages.begin()->first <= _qts) {
+		_pendingMessages.erase(_pendingMessages.begin());
+	}
+	if (_pendingMessages.empty()) {
+		_qtsGapTimer.cancel();
+	}
+}
+
+Chat *Instance::loadStoredChat(SecretChatId id) {
+	const auto rawId = rawIdFromSecretChatId(id);
+	if (const auto existing = chatByRawId(rawId)) {
+		return existing;
+	}
+	auto &local = _session->local();
+	if (!local.hasStoredSecretChat(id)) {
+		return nullptr;
+	}
+	auto stored = local.readSecretChatSession(id);
+	if (!stored) {
+		LOG(("SecretChats Error: could not read session %1.").arg(rawId));
+		return nullptr;
+	}
+	const auto wipe = gsl::finally([&] {
+		WipeAndClear(stored->first);
+		WipeAndClear(stored->second);
+	});
+	auto state = DeserializeState(stored->first);
+	if (!state
+		|| state->rawId != rawId
+		|| !ApplyStateKeys(
+		*state,
+		stored->second)
+		|| !HasRequiredKeyMaterial(*state)) {
+		LOG(("SecretChats Error: invalid session %1.").arg(rawId));
+		return nullptr;
+	}
+	LOG(("SecretChats Info: loaded chat %1, state %2, fingerprint %3."
+		).arg(state->rawId)
+		.arg(int(state->state))
+		.arg(state->keyFingerprint));
+	auto loaded = false;
+	auto pending = local.readSecretChatOutbox(id, &loaded);
+	if (!loaded) {
+		LOG(
+			("SecretChats Error: chat %1 has an unreadable "
+				"outbox.")
+				.arg(rawId));
+		return nullptr;
+	}
+	state->outbox.clear();
+	state->outbox.reserve(pending.size());
+	for (auto &payload : pending) {
+		state->outbox.push_back(*DeserializeOutboxOp(payload));
+		WipeAndClear(payload);
+	}
+	ranges::sort(state->outbox, {}, &OutboxOp::seq);
+	const auto chat = emplaceChat(std::move(*state));
+	chat->resume();
+	return chat;
+}
+
+InboundAdmission Instance::processMessage(
+	const MTPEncryptedMessage &message) {
+	const auto chatId = message.match([](const auto &data) {
+		return data.vchat_id().v;
+	});
+	if (_testDropNext && _testDropNext == chatId) {
+		_testDropNext = 0;
+		LOG(("SecretChats Info: TEST dropped a message in chat %1."
+			).arg(chatId));
+		return InboundAdmission::Accepted;
+	}
+	const auto id = secretChatIdFromRawId(chatId);
+	auto chat = chatByRawId(chatId);
+	if (!chat) {
+		chat = loadStoredChat(id);
+		if (chat) {
+			replayDeferredInbound(id);
+		}
+	}
+	if (!chat) {
+		return _session->local().hasStoredSecretChat(id)
+			? InboundAdmission::Defer
+			: InboundAdmission::Accepted;
+	}
+	if (chat->state().state != State::Closed
+		&& (chat->state().state != State::Ready
+			|| _deferredInboundRetry.contains(id))) {
+		return InboundAdmission::Defer;
+	}
+	return DeliverEncrypted(chat, message);
+}
+
+bool Instance::advanceQts(
+	int32 qts,
+	const QVector<MTPEncryptedMessage> &deferred) {
+	const auto saved = deferred.empty()
+		? _session->local().writeSecretChatsQts(qts)
+		: saveDeferredInbound(deferred, qts);
+	if (!saved) {
+		return false;
+	}
+	_qts = qts;
+	if (!_receivedQueueTimer.isActive()) {
+		_receivedQueueTimer.callOnce(kReceivedQueueDelay);
+	}
+	return true;
+}
+
+bool Instance::admitLiveMessage(
+	const MTPEncryptedMessage &message,
+	int32 qts) {
+	switch (processMessage(message)) {
+	case InboundAdmission::Accepted: return advanceQts(qts);
+	case InboundAdmission::Defer: return advanceQts(qts, { message });
+	case InboundAdmission::RetryStorage: return false;
+	}
+	Unexpected("Inbound admission");
+}
+
+bool Instance::saveDeferredInbound(
+		const QVector<MTPEncryptedMessage> &messages,
+			std::optional<int32> qts) {
+	if (messages.empty()) {
+		return true;
+	}
+	using Record = Storage::Account::DeferredSecretMessage;
+	auto rows = std::vector<Record>();
+	rows.reserve(messages.size());
+	for (const auto &message : messages) {
+		auto buffer = mtpBuffer();
+		message.write(buffer);
+		rows.push_back(
+			message.match(
+			[&](const auto &data) {
+			return Record{
+				.chatId = secretChatIdFromRawId(data.vchat_id().v),
+				.randomId = data.vrandom_id().v,
+				.data = QByteArray(
+					reinterpret_cast<const char*>(buffer.constData()),
+					buffer.size() * sizeof(mtpPrime)),
+			};
+		}));
+	}
+	if (!_session->local().enqueueDeferredSecretMessages(rows, qts)) {
+		return false;
+	}
+	for (const auto &row : rows) {
+		const auto chat = chatByRawId(rawIdFromSecretChatId(row.chatId));
+		if (!chat || chat->state().state == State::Ready) {
+			scheduleDeferredInboundReplay(row.chatId);
+		}
+	}
+	return true;
+}
+
+void Instance::scheduleDeferredInboundReplay(SecretChatId id) {
+	_deferredInboundRetry.insert(id);
+	scheduleDeletionRetry();
+}
+
+void Instance::replayDeferredInbound(SecretChatId id) {
+	auto &local = _session->local();
+	if (!local.hasStoredSecretChat(id)) {
+		_deferredInboundRetry.remove(id);
+		return;
+	}
+	const auto rows = local.deferredSecretMessages(
+		id,
+		kDeferredReplayBatch);
+	if (!rows) {
+		scheduleDeferredInboundReplay(id);
+		return;
+	} else if (rows->empty()) {
+		_deferredInboundRetry.remove(id);
+		return;
+	}
+	const auto chat = loadStoredChat(id);
+	if (!chat) {
+		scheduleDeferredInboundReplay(id);
+		return;
+	} else if (chat->state().state == State::Closed) {
+		if (local.clearDeferredSecretMessages(id)) {
+			_deferredInboundRetry.remove(id);
+		} else {
+			scheduleDeferredInboundReplay(id);
+		}
+		return;
+	} else if (chat->state().state != State::Ready) {
+		_deferredInboundRetry.remove(id);
+		return;
+	}
+	scheduleDeferredInboundReplay(id);
+	for (const auto &row : *rows) {
+		if (row.value.isEmpty()
+			|| row.value.size() % sizeof(mtpPrime)) {
+			LOG(
+				("SecretChats Error: invalid deferred "
+					"message in chat %1.")
+					.arg(id.bare));
+			return;
+		}
+		const auto primes = PrimesView(row.value);
+		auto from = primes.data();
+		const auto end = from + primes.size();
+		auto message = MTPEncryptedMessage();
+		if (!message.read(
+			from,
+			end)
+			|| from != end
+			|| !message.match([&](const auto &data) {
+			return secretChatIdFromRawId(data.vchat_id().v) == id;
+		})) {
+			LOG(
+				("SecretChats Error: invalid deferred "
+					"message in chat %1.")
+					.arg(id.bare));
+			return;
+		}
+		const auto random = message.match([](const auto &data) {
+			return data.vrandom_id().v; });
+		if (DeliverEncrypted(
+			chat,
+			message) != InboundAdmission::Accepted
+			|| !local.removeDeferredSecretMessage(
+				id,
+				row.id,
+				random)) {
+			return;
+		}
+	}
+	if (rows->size() < kDeferredReplayBatch) {
+		_deferredInboundRetry.remove(id);
+	}
+}
+
+void Instance::retryDeferredInbound() {
+	for (
+		const auto id : base::flat_set<SecretChatId>(_deferredInboundRetry)) {
+		replayDeferredInbound(id);
+	}
+}
+
+void Instance::checkQtsGap() {
+	if (_inboundStorageRefused) {
+		_session->updates().getDifference();
+		return;
+	}
+	if (_pendingMessages.empty()) {
+		return;
+	}
+	_pendingMessages.clear();
+	_session->updates().getDifference();
+}
+
+void Instance::sendReceivedQueue() {
+	if (_qts < 0 || _qts == _ackedQts) {
+		return;
+	}
+	_ackedQts = _qts;
+	_session->api().request(
+		MTPmessages_ReceivedQueue(MTP_int(_qts))).send();
+}
+
+}

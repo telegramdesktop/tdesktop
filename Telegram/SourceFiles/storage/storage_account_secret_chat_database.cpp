@@ -106,6 +106,56 @@ bool Account::writeSecretChatsQts(int32 qts) {
 	return true;
 }
 
+bool Account::hasStoredSecretChat(SecretChatId id) const {
+	return _secretChatsMap.contains(id);
+}
+
+bool Account::enqueueDeferredSecretMessages(
+		const std::vector<DeferredSecretMessage> &messages,
+		std::optional<int32> qts) {
+	const auto db = secretChatDatabase();
+	if (!db || _secretChatsIndexUnreadable) {
+		return false;
+	}
+	if (!db->transaction([&] {
+		for (const auto &message : messages) {
+			if (!db->enqueueDeferredInbound(
+					message.chatId.bare,
+				message.randomId,
+				message.data)) {
+				return false;
+			}
+		}
+		return !qts || writeSecretChatsIndex(*qts);
+	})) {
+		return false;
+	}
+	if (qts) {
+		_secretChatsQts = *qts;
+	}
+	return true;
+}
+
+auto Account::deferredSecretMessages(SecretChatId id, int limit)
+-> std::optional<std::vector<details::SecretChatDatabase::Record>> {
+	const auto db = secretChatDatabase();
+	return db ? db->list(
+		id.bare,
+		Collection::DeferredInbound,
+		limit) : std::nullopt;
+}
+
+bool Account::removeDeferredSecretMessage(
+		SecretChatId id, int64 row, uint64 randomId) {
+	const auto db = secretChatDatabase();
+	return db && db->removeDeferredInbound(id.bare, row, randomId);
+}
+
+bool Account::clearDeferredSecretMessages(SecretChatId id) {
+	const auto db = secretChatDatabase();
+	return db && db->clearDeferredInbound(id.bare);
+}
+
 bool Account::readSecretChats() {
 	const auto db = secretChatDatabase();
 	if (!db) {

@@ -47,8 +47,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace SecretChats {
 namespace {
 
-constexpr auto kQtsGapWait = crl::time(700);
-constexpr auto kReceivedQueueDelay = crl::time(1000);
 
 constexpr auto kAssumedPeerLayer = 73;
 constexpr auto kEncryptedBigFileThreshold = int64(10) * 1024 * 1024;
@@ -142,59 +140,8 @@ void Instance::start() {
 	_qts = local.secretChatsQts();
 	scheduleDeletionRetry();
 	for (const auto id : local.secretChatsIds()) {
-		const auto rawId = rawIdFromSecretChatId(id);
-		auto stored = local.readSecretChatSession(id);
-		if (!stored) {
-			LOG(
-				("SecretChats Error: could not read session "
-					"%1.").arg(
-				rawId));
-			continue;
-		}
-		const auto wipe = gsl::finally([&] {
-			WipeAndClear(stored->first);
-			WipeAndClear(stored->second);
-		});
-		auto state = DeserializeState(stored->first);
-		if (!state
-			|| state->rawId != rawId
-			|| !ApplyStateKeys(
-			*state,
-			stored->second)
-			|| !HasRequiredKeyMaterial(*state)) {
-			LOG(
-				("SecretChats Error: invalid session "
-					"%1.").arg(
-				rawId));
-			continue;
-		}
-		LOG(
-			("SecretChats Info: loaded chat %1, state %2, "
-				"fingerprint %3."
-			).arg(
-				state->rawId
-			).arg(
-				int(state->state)
-			).arg(state->keyFingerprint));
-		auto loaded = false;
-		auto pending = local.readSecretChatOutbox(id, &loaded);
-		if (!loaded) {
-			LOG(
-				("SecretChats Error: chat %1 has an "
-					"unreadable outbox.").arg(
-				rawId));
-			continue;
-		}
-		state->outbox.clear();
-		state->outbox.reserve(pending.size());
-		for (auto &payload : pending) {
-			state->outbox.push_back(
-				*DeserializeOutboxOp(
-				payload));
-			WipeAndClear(payload);
-		}
-		ranges::sort(state->outbox, {}, &OutboxOp::seq);
-		emplaceChat(std::move(*state))->resume();
+		(void)loadStoredChat(id);
+		replayDeferredInbound(id);
 	}
 	deliverDeletionActions();
 	scheduleDeletionRetry();
@@ -347,6 +294,7 @@ void Instance::deleteChat(
 		i->second->wipeSecrets();
 		_chats.erase(i);
 	}
+	_deferredInboundRetry.remove(id);
 	peer->setState(SecretChatState::Closed);
 	wipeChatMedia(id);
 	_session->data().deleteConversationLocally(peer);
@@ -746,60 +694,22 @@ void Instance::handleUpdate(const MTPDupdateEncryption &data) {
 		return;
 	}
 	const auto &chat = data.vchat();
-	chat.match([&](const MTPDencryptedChatRequested &data) {
+	chat.match(
+		[&](const MTPDencryptedChatRequested &data) {
 		acceptRequested(data);
-	}, [&](const MTPDencryptedChatEmpty &data) {
-	}, [&](const auto &data) {
-		if (const auto existing = chatByRawId(data.vid().v)) {
+	},
+		[&](const MTPDencryptedChatEmpty &data) {
+	},
+		[&](const auto &data) {
+		if (const auto existing = loadStoredChat(
+			secretChatIdFromRawId(data.vid().v))) {
 			existing->apply(chat);
+			replayDeferredInbound(secretChatIdFromRawId(data.vid().v));
 		} else {
 			LOG(("SecretChats Info: update for unknown chat %1."
 				).arg(data.vid().v));
 		}
 	});
-}
-
-void Instance::handleUpdate(const MTPDupdateNewEncryptedMessage &data) {
-	if (!updatesAllowed()) {
-		return;
-	}
-	const auto qts = data.vqts().v;
-	if (_qts >= 0 && qts <= _qts) {
-		return;
-	}
-	if (_inboundStorageRefused) {
-		_pendingMessages.emplace(qts, data.vmessage());
-		scheduleDeletionRetry();
-		return;
-	}
-	if (_qts >= 0 && qts != _qts + 1) {
-		_pendingMessages.emplace(qts, data.vmessage());
-		if (!_qtsGapTimer.isActive()) {
-			_qtsGapTimer.callOnce(kQtsGapWait);
-		}
-		return;
-	}
-	if (processMessage(data.vmessage()) == InboundAdmission::RetryStorage
-		|| !advanceQts(qts)) {
-		_pendingMessages.emplace(qts, data.vmessage());
-		_inboundStorageRefused = true;
-		scheduleDeletionRetry();
-		return;
-	}
-	while (!_pendingMessages.empty()
-		&& _pendingMessages.begin()->first == _qts + 1) {
-		if (processMessage(_pendingMessages.begin()->second)
-			== InboundAdmission::RetryStorage
-			|| !advanceQts(_pendingMessages.begin()->first)) {
-			_inboundStorageRefused = true;
-			scheduleDeletionRetry();
-			break;
-		}
-		_pendingMessages.erase(_pendingMessages.begin());
-	}
-	if (_pendingMessages.empty()) {
-		_qtsGapTimer.cancel();
-	}
 }
 
 void Instance::handleUpdate(const MTPDupdateEncryptedChatTyping &data) {
@@ -888,45 +798,6 @@ void Instance::seedQts(int32 qts) {
 		&& qts > 0
 		&& _session->local().writeSecretChatsQts(qts)) {
 		_qts = qts;
-	}
-}
-
-void Instance::applyDifference(
-		const QVector<MTPEncryptedMessage> &messages,
-		int32 stateQts) {
-	if (!updatesAllowed()) {
-		return;
-	}
-	auto refused = QVector<MTPEncryptedMessage>();
-	for (const auto &message : messages) {
-		if (processMessage(
-			message) == InboundAdmission::RetryStorage) {
-			refused.push_back(message);
-		}
-	}
-	if (!refused.empty()) {
-		retainRefusedDifference(refused, stateQts);
-		_inboundStorageRefused = true;
-		scheduleDeletionRetry();
-		return;
-	}
-	if (_inboundStorageRefused) {
-		retainRefusedDifference({}, stateQts);
-		scheduleDeletionRetry();
-		return;
-	}
-	if (stateQts > 0 && stateQts > _qts && !advanceQts(stateQts)) {
-		retainRefusedDifference({}, stateQts);
-		_inboundStorageRefused = true;
-		scheduleDeletionRetry();
-		return;
-	}
-	while (!_pendingMessages.empty()
-		&& _pendingMessages.begin()->first <= _qts) {
-		_pendingMessages.erase(_pendingMessages.begin());
-	}
-	if (_pendingMessages.empty()) {
-		_qtsGapTimer.cancel();
 	}
 }
 
@@ -1274,96 +1145,6 @@ void Instance::acceptRequested(const MTPDencryptedChatRequested &data) {
 		LOG(("SecretChats Error: dhConfig for request %1 failed: %2"
 			).arg(rawId).arg(error));
 	});
-}
-
-InboundAdmission Instance::processMessage(
-	const MTPEncryptedMessage &message) {
-	const auto chatId = message.match([](const auto &data) {
-		return data.vchat_id().v;
-	});
-	if (_testDropNext && _testDropNext == chatId) {
-		_testDropNext = 0;
-		LOG(("SecretChats Info: TEST dropped a message in chat %1."
-			).arg(chatId));
-		return InboundAdmission::Accepted;
-	}
-	const auto chat = chatByRawId(chatId);
-	if (!chat) {
-		if (ranges::contains(
-				_session->local().secretChatsIds(),
-				secretChatIdFromRawId(chatId))) {
-			LOG((
-				"SecretChats Error: message for stored but "
-				"unloaded chat %1, "
-				"holding.")
-				.arg(chatId));
-			return InboundAdmission::RetryStorage;
-		}
-		LOG(("SecretChats Info: message for unknown chat %1, "
-			"dropping."
-			).arg(chatId));
-		return InboundAdmission::Accepted;
-	}
-	return message.match(
-		[&](const MTPDencryptedMessage &data) {
-		const auto file = data.vfile().match([](
-				const MTPDencryptedFile &data) {
-			return EnvelopeFile{
-				.id = data.vid().v,
-				.accessHash = uint64(data.vaccess_hash().v),
-				.size = int64(data.vsize().v),
-				.dcId = data.vdc_id().v,
-				.fingerprint = data.vkey_fingerprint().v,
-			};
-		}, [](const MTPDencryptedFileEmpty &) {
-			return EnvelopeFile();
-		});
-		return chat->handleEncrypted(
-			qba(data.vbytes()),
-			data.vdate().v,
-			file);
-	},
-		[&](const MTPDencryptedMessageService &data) {
-		return chat->handleEncrypted(
-			qba(
-			data.vbytes()),
-			data.vdate().v,
-			{});
-	});
-}
-
-bool Instance::advanceQts(int32 qts) {
-	if (!_session->local().writeSecretChatsQts(qts)) {
-		return false;
-	}
-	_qts = qts;
-	if (!_receivedQueueTimer.isActive()) {
-		_receivedQueueTimer.callOnce(kReceivedQueueDelay);
-	}
-	return true;
-}
-
-void Instance::checkQtsGap() {
-	if (_inboundStorageRefused) {
-		_session->updates().getDifference();
-		return;
-	}
-	if (_pendingMessages.empty()) {
-		return;
-	}
-	_pendingMessages.clear();
-	_session->updates().getDifference();
-}
-
-void Instance::sendReceivedQueue() {
-	if (_qts < 0 || _qts == _ackedQts) {
-		return;
-	}
-	_ackedQts = _qts;
-	_session->api().request(
-		MTPmessages_ReceivedQueue(
-			MTP_int(_qts)
-		)).send();
 }
 
 } // namespace SecretChats

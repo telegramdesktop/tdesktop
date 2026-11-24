@@ -273,6 +273,22 @@ public:
 		const QString &prefix) const;
 
 	[[nodiscard]] std::vector<SecretChatId> secretChatsIds() const;
+	[[nodiscard]] bool hasStoredSecretChat(SecretChatId id) const;
+	struct DeferredSecretMessage {
+		SecretChatId chatId;
+		uint64 randomId = 0;
+		QByteArray data;
+	};
+	[[nodiscard]] bool enqueueDeferredSecretMessages(
+		const std::vector<DeferredSecretMessage> &messages,
+		std::optional<int32> qts);
+	[[nodiscard]] auto deferredSecretMessages(SecretChatId id, int limit)
+		-> std::optional<
+			std::vector<
+			details::SecretChatDatabase::Record>>;
+	[[nodiscard]] bool removeDeferredSecretMessage(
+		SecretChatId id, int64 row, uint64 randomId);
+	[[nodiscard]] bool clearDeferredSecretMessages(SecretChatId id);
 
 	enum class SecretChatsProtection {
 		NotReady,

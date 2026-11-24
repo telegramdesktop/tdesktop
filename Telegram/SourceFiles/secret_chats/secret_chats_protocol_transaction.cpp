@@ -67,11 +67,13 @@ bool Chat::closeChat(bool notifyServer, bool deleteHistory) {
 	if (_state.state == State::Closed) {
 		return true;
 	}
-	return commitProtocolState([&] {
+	return commitProtocolState(
+		[&] {
 		SetClosedState(_state, notifyServer, deleteHistory);
 		wipeKeys();
 		clearHandshake();
-		if (!wipeOutbox()) {
+		if (!wipeOutbox()
+			|| !session().local().clearDeferredSecretMessages(id())) {
 			return false;
 		}
 		afterProtocolCommit([=] {

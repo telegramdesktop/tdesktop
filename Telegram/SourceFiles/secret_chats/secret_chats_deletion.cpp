@@ -63,7 +63,8 @@ void Instance::scheduleDeletionRetry() {
 		&& !_deletionTimer.isActive()
 		&& (_session->local().secretChatDeletionPending()
 			|| _inboundStorageRefused
-			|| _peerDeletionRetry)) {
+			|| _peerDeletionRetry
+			|| !_deferredInboundRetry.empty())) {
 		_deletionTimer.callOnce(_deletionRetryDelay);
 	}
 }
@@ -74,6 +75,7 @@ void Instance::retryDeletions() {
 	}
 	const auto result = _session->local().retrySecretChatDeletion();
 	deliverDeletionActions();
+	retryDeferredInbound();
 	retryRefusedInbound();
 	_deletionRetryDelay = result.advanced
 		? 1000
@@ -127,9 +129,7 @@ void Instance::retryRefusedInbound() {
 			|| _pendingMessages.begin()->first == _qts
 			+ 1)) {
 		const auto i = _pendingMessages.begin();
-		if (processMessage(
-			i->second) == InboundAdmission::RetryStorage
-			|| !advanceQts(i->first)) {
+		if (!admitLiveMessage(i->second, i->first)) {
 			_inboundStorageRefused = true;
 			break;
 		}

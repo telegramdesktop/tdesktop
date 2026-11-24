@@ -25,6 +25,8 @@ public:
 		Search,
 		Account,
 		PeerDeletion,
+		DeferredInbound,
+		DeferredInboundIndex,
 	};
 	struct Record {
 		qint64 id = 0;
@@ -55,8 +57,12 @@ public:
 		Collection kind,
 		qint64 id) const;
 	[[nodiscard]] std::optional<std::vector<Record>> list(
-		quint64 chat,
-		Collection kind) const;
+		quint64 chat, Collection kind, int limit = -1) const;
+	[[nodiscard]] bool enqueueDeferredInbound(
+		quint64 chat, quint64 randomId, const QByteArray &value);
+	[[nodiscard]] bool removeDeferredInbound(
+		quint64 chat, qint64 row, quint64 randomId);
+	[[nodiscard]] bool clearDeferredInbound(quint64 chat);
 
 	[[nodiscard]] std::optional<std::pair<QByteArray,
 		QByteArray>> readSession(quint64 chat) const;
@@ -69,6 +75,8 @@ public:
 private:
 	explicit SecretChatDatabase(tdesktop_sqlite3 *handle);
 	[[nodiscard]] bool write(tdesktop_sqlite3_stmt *statement);
+	[[nodiscard]] bool append(
+		quint64 chat, Collection kind, const QByteArray &value);
 	tdesktop_sqlite3 *const _handle;
 	QByteArray _contentKey;
 	mutable quint64 _payloadRowsRead = 0;
