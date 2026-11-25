@@ -28,6 +28,12 @@ SUM_MESSAGE = "Start each continuation term on its own line with + or -."
 LOGICAL_MESSAGE = "Start the continuation with {operator} and its right operand."
 ASSIGNMENT_MESSAGE = "Start the continuation with = and its right operand."
 EMPTY_MARKED_MESSAGE = "Use tr::marked() to create empty TextWithEntities."
+PAINTER_QUALITY_MESSAGE = (
+    'Replace the manual high-quality render hints with a named guard: include'
+    ' "ui/painter.h" and declare auto hq = PainterHighQualityEnabler(p); using your'
+    ' QPainter reference (dereference a pointer). Keep the guard alive for all'
+    ' drawing that needs the hints. It enables Antialiasing, SmoothPixmapTransform'
+    ' and TextAntialiasing and restores the previous hints when the scope ends.')
 CONVERT_SCALE_MESSAGE = (
     "ConvertScale() with an integer literal hardcodes a UI dimension in C++."
     " Add a named pixel value to the .style file that owns the widget, for"
@@ -41,12 +47,12 @@ INTEGER_LITERAL = re.compile(
     rb"[+-]?(?:0[xX][0-9a-fA-F](?:'?[0-9a-fA-F])*"
     rb"|0[bB][01](?:'?[01])*|[0-9](?:'?[0-9])*)"
     rb"(?:[uU](?:ll|LL|[lLzZ])?|(?:ll|LL|[lLzZ])[uU]?)?")
-PAINTER_QUALITY_MESSAGE = (
-    'Replace the manual high-quality render hints with a named guard: include'
-    ' "ui/painter.h" and declare auto hq = PainterHighQualityEnabler(p); using your'
-    ' QPainter reference (dereference a pointer). Keep the guard alive for all'
-    ' drawing that needs the hints. It enables Antialiasing, SmoothPixmapTransform'
-    ' and TextAntialiasing and restores the previous hints when the scope ends.')
+DROP_SHADOW_MESSAGE = (
+    'QGraphicsDropShadowEffect is forbidden in Telegram Desktop application code.'
+    ' Use Ui::BoxShadow for a cached rounded box shadow or Ui::Shadow::paint for'
+    ' style-provided shadow assets (ui/widgets/shadow.h). For a custom silhouette,'
+    ' blur its mask with Images::BlurLargeImage (ui/image/image_prepare.h) when'
+    ' its geometry changes and reuse the result while painting.')
 NATIVE_TOOLTIP_MESSAGE = (
     'Telegram Desktop forbids native Qt setToolTip() calls in application code.'
     ' Use the project tooltip class Ui::Tooltip from "ui/widgets/tooltip.h".'
@@ -802,7 +808,7 @@ def convert_scale_integer(node):
 def layout_errors(source, added_lines, path=""):
     file = Path(path)
     application = file.parts[:2] == ("Telegram", "SourceFiles")
-    check_tooltips = (file.parts[:2] == ("Telegram", "SourceFiles")
+    check_tooltips = (application
         and "linux" not in file.parts[2:-1]
         and "linux" not in file.stem.split("_"))
     line_starts = starts_of_lines(source)
@@ -823,6 +829,12 @@ def layout_errors(source, added_lines, path=""):
     for finding in closing_parenthesis.select(findings, ((line, line) for line in added_lines)):
         yield finding.last_line, CLOSE_ARGUMENT_MESSAGE
     for node in changed_nodes(tree.root_node, added_lines, line_at):
+        if application and (node.type in ("type_identifier", "identifier")
+                and node.text == b"QGraphicsDropShadowEffect"
+                or node.type == "preproc_include" and re.fullmatch(
+                    rb'[<"](?:QtWidgets/)?QGraphicsDropShadowEffect[>"]',
+                    node.child_by_field_name("path").text)):
+            yield line_at(node.start_byte), DROP_SHADOW_MESSAGE
         if node.type in ("call_expression", "compound_literal_expression"):
             name = empty_marked_temporary(node)
             if name is not None:
