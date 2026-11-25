@@ -81,9 +81,11 @@ private:
 	uint64 hold(const FeedEvent &event, TimeId eventTime);
 	[[nodiscard]] bool repeated(const FeedEvent &event);
 	void push(MTPInputFeedEvent &&event);
+	void sendRating(const MTPInputFeedEvent &event);
 	void send();
 	void refused(const MTP::Error &error);
 	void finish(int sent);
+	void checkQuit();
 	void save();
 	void writeOutbox();
 	void saveHeld();
@@ -91,6 +93,8 @@ private:
 	const not_null<Main::Session*> _session;
 	MTP::Sender _api;
 	QVector<MTPInputFeedEvent> _pending;
+	QVector<MTPInputFeedEvent> _ratings; // Sent alone, at once.
+	base::flat_map<FullMsgId, mtpRequestId> _lastRatings;
 	int _sending = 0;
 	int _limit = 0;
 	int _retries = 0;

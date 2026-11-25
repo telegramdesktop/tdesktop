@@ -113,6 +113,15 @@ constexpr auto kMaxListViews = 10000;
 	return (action == u"like_post"_q) || (action == u"hide_post"_q);
 }
 
+[[nodiscard]] FullMsgId RatedPost(const MTPDinputFeedEvent &data) {
+	const auto peer = data.vpeer().match([](const MTPDinputPeerChannel &data) {
+		return peerFromChannel(data.vchannel_id());
+	}, [](const auto &) {
+		return PeerId();
+	});
+	return FullMsgId(peer, data.vmsg_id().v);
+}
+
 [[nodiscard]] QVector<MTPInputFeedEvent> ReadEvents(const QByteArray &saved) {
 	auto from = reinterpret_cast<const mtpPrime*>(saved.constData());
 	const auto till = from + saved.size() / sizeof(mtpPrime);
@@ -138,16 +147,24 @@ FeedEvents::FeedEvents(not_null<ApiWrap*> api)
 , _limit(kMaxPerRequest)
 , _timer([=] { send(); }) {
 	auto &local = _session->local();
-	_pending = ReadEvents(local.readPref<QByteArray>(kOutboxPref));
+	auto events = ReadEvents(local.readPref<QByteArray>(kOutboxPref));
 	const auto held = ReadEvents(local.readPref<QByteArray>(kHeldPref));
+	events.append(held);
+	for (auto &event : events) {
+		(IsRating(event) ? _ratings : _pending).push_back(std::move(event));
+	}
 	if (!held.isEmpty()) {
-		_pending.append(held);
 		save();
 		saveHeld();
 	}
 	if (!_pending.isEmpty()) {
 		_timer.callOnce(kSendTimeout);
 	}
+	crl::on_main(this, [=, ratings = _ratings] {
+		for (const auto &rating : ratings) {
+			sendRating(rating);
+		}
+	});
 }
 
 FeedEvents::~FeedEvents() {
@@ -231,11 +248,40 @@ bool FeedEvents::repeated(const FeedEvent &event) {
 }
 
 void FeedEvents::push(MTPInputFeedEvent &&event) {
-	_pending.push_back(std::move(event));
-	save();
-	if (!_requestId && !_timer.isActive()) {
-		_timer.callOnce(kSendTimeout);
+	if (IsRating(event)) {
+		_ratings.push_back(event);
+		sendRating(event);
+	} else {
+		_pending.push_back(std::move(event));
+		if (!_requestId && !_timer.isActive()) {
+			_timer.callOnce(kSendTimeout);
+		}
 	}
+	save();
+}
+
+// A rating goes at once, after the post's previous one (a parked Undo must
+// not let it overtake a newer rating), and stays in the outbox until answered.
+void FeedEvents::sendRating(const MTPInputFeedEvent &event) {
+	const auto &data = event.data();
+	const auto randomId = data.vrandom_id()->v;
+	const auto answered = [=] {
+		_ratings.removeIf([&](const MTPInputFeedEvent &event) {
+			return (event.data().vrandom_id()->v == randomId);
+		});
+		save();
+		checkQuit();
+	};
+	auto &last = _lastRatings[RatedPost(data)];
+	last = (qs(data.vaction()) == u"like_post"_q)
+		? _api.request(MTPfeed_LikePost(
+			data.vpeer(),
+			data.vmsg_id()
+		)).done(answered).fail(answered).afterRequest(last).send()
+		: _api.request(MTPfeed_DislikePost(
+			data.vpeer(),
+			data.vmsg_id()
+		)).done(answered).fail(answered).afterRequest(last).send();
 }
 
 void FeedEvents::send() {
@@ -244,7 +290,7 @@ void FeedEvents::send() {
 	}
 	const auto oldest = base::unixtime::now() - kMaxEventAge;
 	if (_pending.removeIf([&](const MTPInputFeedEvent &event) {
-		return !IsRating(event) && EventEnd(event) <= oldest;
+		return EventEnd(event) <= oldest;
 	})) {
 		save();
 	}
@@ -258,26 +304,7 @@ void FeedEvents::send() {
 	const auto fail = [=](const MTP::Error &error) {
 		refused(error);
 	};
-	const auto &front = _pending.front();
-	if (IsRating(front)) {
-		const auto &data = front.data();
-		_sending = 1;
-		_requestId = (qs(data.vaction()) == u"like_post"_q)
-			? _api.request(MTPfeed_LikePost(
-				data.vpeer(),
-				data.vmsg_id()
-			)).done(done).fail(fail).send()
-			: _api.request(MTPfeed_DislikePost(
-				data.vpeer(),
-				data.vmsg_id()
-			)).done(done).fail(fail).send();
-		return;
-	}
-	const auto from = _pending.begin();
-	_sending = std::find_if(
-		from,
-		from + std::min(int(_pending.size()), _limit),
-		IsRating) - from;
+	_sending = std::min(int(_pending.size()), _limit);
 	const auto events = _pending.mid(0, _sending);
 	const auto requestId = _requestId = _api.request(
 		MTPmessages_ReportFeedEvents(MTP_vector<MTPInputFeedEvent>(events))
@@ -318,7 +345,13 @@ void FeedEvents::refused(const MTP::Error &error) {
 bool FeedEvents::isQuitPrevent() {
 	_timer.cancel();
 	send();
-	return _requestId != 0;
+	return _requestId || !_ratings.isEmpty();
+}
+
+void FeedEvents::checkQuit() {
+	if (Core::Quitting() && !_requestId && _ratings.isEmpty()) {
+		Core::App().quitPreventFinished();
+	}
 }
 
 void FeedEvents::finish(int sent) {
@@ -329,9 +362,7 @@ void FeedEvents::finish(int sent) {
 		if (sent) {
 			send();
 		}
-		if (!_requestId) {
-			Core::App().quitPreventFinished();
-		}
+		checkQuit();
 	} else if (!sent) {
 		_timer.callOnce(kRetryDelay << std::min(_retries++, kMaxRetryShift));
 	} else {
@@ -353,7 +384,7 @@ void FeedEvents::writeOutbox() {
 	if (base::take(_saveQueued)) {
 		_session->local().writePref<QByteArray>(
 			kOutboxPref,
-			WriteEvents(_pending));
+			WriteEvents(_pending + _ratings));
 	}
 }
 
