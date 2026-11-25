@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_feed_events.h"
 
-#include "base/call_delayed.h"
 #include "base/timer_rpl.h"
 #include "base/unixtime.h"
 #include "core/application.h"
@@ -145,7 +144,8 @@ FeedEvents::FeedEvents(not_null<ApiWrap*> api)
 : _session(&api->session())
 , _api(&api->instance())
 , _limit(kMaxPerRequest)
-, _timer([=] { send(); }) {
+, _timer([=] { send(); })
+, _ageTimer([=] { resend(); }) {
 	auto &local = _session->local();
 	auto events = ReadEvents(local.readPref<QByteArray>(kOutboxPref));
 	const auto held = ReadEvents(local.readPref<QByteArray>(kHeldPref));
@@ -284,14 +284,23 @@ void FeedEvents::sendRating(const MTPInputFeedEvent &event) {
 		)).done(answered).fail(answered).afterRequest(last).send();
 }
 
+// Events an hour old are dropped, but the ones in flight.
+bool FeedEvents::prune() {
+	const auto oldest = base::unixtime::now() - kMaxEventAge;
+	const auto from = _pending.begin() + _sending;
+	const auto till = std::remove_if(from, _pending.end(), [&](
+			const MTPInputFeedEvent &event) {
+		return EventEnd(event) <= oldest;
+	});
+	const auto result = (till != _pending.end());
+	_pending.erase(till, _pending.end());
+	return result;
+}
+
 void FeedEvents::send() {
 	if (_requestId) {
 		return;
-	}
-	const auto oldest = base::unixtime::now() - kMaxEventAge;
-	if (_pending.removeIf([&](const MTPInputFeedEvent &event) {
-		return EventEnd(event) <= oldest;
-	})) {
+	} else if (prune()) {
 		save();
 	}
 	if (_pending.isEmpty()) {
@@ -306,7 +315,7 @@ void FeedEvents::send() {
 	};
 	_sending = std::min(int(_pending.size()), _limit);
 	const auto events = _pending.mid(0, _sending);
-	const auto requestId = _requestId = _api.request(
+	_requestId = _api.request(
 		MTPmessages_ReportFeedEvents(MTP_vector<MTPInputFeedEvent>(events))
 	).done(done).fail(fail).send();
 
@@ -315,14 +324,14 @@ void FeedEvents::send() {
 	for (const auto &event : events) {
 		end = std::min(end, EventEnd(event));
 	}
-	const auto delay = (end + kMaxEventAge - base::unixtime::now()) * crl::time(1000);
-	base::call_delayed(delay, this, [=] {
-		if (_requestId == requestId) {
-			_api.request(base::take(_requestId)).cancel();
-			_sending = 0;
-			send();
-		}
-	});
+	const auto now = base::unixtime::now();
+	_ageTimer.callOnce((end + kMaxEventAge - now) * crl::time(1000));
+}
+
+void FeedEvents::resend() {
+	_api.request(base::take(_requestId)).cancel();
+	_sending = 0;
+	send();
 }
 
 void FeedEvents::refused(const MTP::Error &error) {
@@ -356,6 +365,7 @@ void FeedEvents::checkQuit() {
 
 void FeedEvents::finish(int sent) {
 	_requestId = 0;
+	_ageTimer.cancel();
 	_pending.remove(0, sent);
 	save();
 	if (Core::Quitting()) {
@@ -382,6 +392,7 @@ void FeedEvents::save() {
 
 void FeedEvents::writeOutbox() {
 	if (base::take(_saveQueued)) {
+		prune();
 		_session->local().writePref<QByteArray>(
 			kOutboxPref,
 			WriteEvents(_pending + _ratings));
