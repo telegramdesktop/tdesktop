@@ -47,6 +47,12 @@ PAINTER_QUALITY_MESSAGE = (
     ' QPainter reference (dereference a pointer). Keep the guard alive for all'
     ' drawing that needs the hints. It enables Antialiasing, SmoothPixmapTransform'
     ' and TextAntialiasing and restores the previous hints when the scope ends.')
+NATIVE_TOOLTIP_MESSAGE = (
+    'Telegram Desktop forbids native Qt setToolTip() calls in application code.'
+    ' Use the project tooltip class Ui::Tooltip from "ui/widgets/tooltip.h".'
+    ' For a Ui::RpWidget, install Ui::InstallTooltip(widget, callback) once'
+    ' during setup and return the current QString from the callback on hover.'
+    ' See Telegram/lib_ui/ui/widgets/tooltip.cpp for the implementation.')
 INCLUDE_ORDER_MESSAGE = "Sort the include block with the Python formatter."
 INLINE_METHOD_MESSAGE = "Define the method outside the class body."
 INITIALIZER_ENTRY_MESSAGE = "Put each entry of the multiline initializer on its own line."
@@ -682,6 +688,15 @@ def manual_painter_quality(node):
     return required <= hints <= required | {b"TextAntialiasing"}
 
 
+def is_native_tooltip_call(node):
+    name = node.child_by_field_name("function")
+    if name is not None and name.type == "field_expression":
+        name = name.child_by_field_name("field")
+    while name is not None and name.type == "qualified_identifier":
+        name = name.child_by_field_name("name")
+    return name is not None and name.text == b"setToolTip"
+
+
 def convert_scale_integer(node):
     function = node.child_by_field_name("function")
     if function is not None and function.type == "qualified_identifier":
@@ -709,7 +724,11 @@ def convert_scale_integer(node):
 
 
 def layout_errors(source, added_lines, path=""):
-    application = Path(path).parts[:2] == ("Telegram", "SourceFiles")
+    file = Path(path)
+    application = file.parts[:2] == ("Telegram", "SourceFiles")
+    check_tooltips = (file.parts[:2] == ("Telegram", "SourceFiles")
+        and "linux" not in file.parts[2:-1]
+        and "linux" not in file.stem.split("_"))
     line_starts = starts_of_lines(source)
 
     def line_at(offset):
@@ -742,6 +761,8 @@ def layout_errors(source, added_lines, path=""):
         if node.type == "call_expression":
             if application and convert_scale_integer(node):
                 yield line_at(node.start_byte), CONVERT_SCALE_MESSAGE
+            if check_tooltips and is_native_tooltip_call(node):
+                yield line_at(node.start_byte), NATIVE_TOOLTIP_MESSAGE
             if manual_painter_quality(node):
                 yield line_at(node.start_byte), PAINTER_QUALITY_MESSAGE
             split = member_call_layout(node, source, line_starts, line_at)
