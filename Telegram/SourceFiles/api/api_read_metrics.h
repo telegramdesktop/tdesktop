@@ -8,7 +8,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/timer.h"
-#include "base/weak_ptr.h"
 #include "mtproto/sender.h"
 
 class ApiWrap;
@@ -76,7 +75,7 @@ struct FinalizedReadMetric {
 	TimeId eventTime = 0;
 };
 
-class ReadMetrics final : public base::has_weak_ptr {
+class ReadMetrics final {
 public:
 	explicit ReadMetrics(not_null<ApiWrap*> api);
 

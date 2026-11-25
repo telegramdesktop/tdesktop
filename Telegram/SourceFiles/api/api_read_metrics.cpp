@@ -153,18 +153,19 @@ void ReadMetrics::send() {
 		)).done([=](const MTPBool &) {
 			finish(peer);
 		}).fail([=](const MTP::Error &error) {
-			// The server wrote nothing on FLOOD_WAIT: the reads go again
+			// The server wrote nothing on a flood error: the reads go again
 			// after the wait, ahead of the ones queued since. Any other
-			// error drops them, and so does any error at quit.
-			const auto flood = u"FLOOD_WAIT_"_q;
-			if (!error.type().startsWith(flood) || Core::Quitting()) {
+			// error drops them (a read is sent at most once), and so does
+			// any error at quit.
+			if (!MTP::IsFloodError(error) || Core::Quitting()) {
 				finish(peer);
 				return;
 			}
 			_requests.erase(peer);
 			auto &list = _pending[peer];
 			list.insert(list.begin(), batch.begin(), batch.end());
-			const auto seconds = error.type().mid(flood.size()).toInt();
+			const auto &type = error.type();
+			const auto seconds = type.mid(type.lastIndexOf('_') + 1).toInt();
 			const auto now = crl::now();
 			_floodUntil = std::max(_floodUntil, now + seconds * crl::time(1000));
 			_timer.callOnce(std::min(_floodUntil - now, kMaxWait));
@@ -209,7 +210,9 @@ void ReadMetrics::dropAged() {
 		}
 	}
 	if (next != std::numeric_limits<TimeId>::max()) {
-		_ageTimer.callOnce((next - now) * crl::time(1000));
+		// A clock set back makes a read look new: an hour at most.
+		const auto delay = std::min(next - now, kMaxEventAge);
+		_ageTimer.callOnce(delay * crl::time(1000));
 	}
 }
 
