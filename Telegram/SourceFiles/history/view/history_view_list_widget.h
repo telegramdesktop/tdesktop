@@ -1113,8 +1113,6 @@ private:
 	CursorState _mouseCursorState = CursorState();
 	TextState _mouseTextAnchor;
 	bool _pressWasInactive = false;
-	bool _clickActivated = false;
-	bool _doubleClickPress = false;
 	FullMsgId _overSenderUserpicItemId;
 	bool _mouseActive = false;
 

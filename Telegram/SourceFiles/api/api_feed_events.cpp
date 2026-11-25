@@ -16,6 +16,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_account.h"
 #include "apiwrap.h"
 
+#include <QtWidgets/QApplication>
+
 namespace Api {
 namespace {
 
@@ -155,8 +157,11 @@ void FeedEvents::add(
 		const FeedEvent &event,
 		TimeId eventTime,
 		std::optional<crl::time> duration) {
-	if (event.action == FeedAction::ListView
-		&& !_listViews.emplace(event.peer->id, event.msgId).second) {
+	if (event.action == FeedAction::ListView) {
+		if (!_listViews.emplace(event.peer->id, event.msgId).second) {
+			return;
+		}
+	} else if (repeated(event)) {
 		return;
 	}
 	push(Serialize(event, eventTime, duration, NewRandomId()));
@@ -165,6 +170,9 @@ void FeedEvents::add(
 void FeedEvents::addTimed(
 		const FeedEvent &event,
 		rpl::producer<std::optional<crl::time>> duration) {
+	if (repeated(event)) {
+		return;
+	}
 	const auto eventTime = base::unixtime::now();
 	const auto id = hold(event, eventTime);
 	rpl::merge(
@@ -202,6 +210,20 @@ void FeedEvents::drop(uint64 id) {
 	if (_held.remove(id)) {
 		saveHeld();
 	}
+}
+
+// A double click activates twice: its second event is not reported.
+bool FeedEvents::repeated(const FeedEvent &event) {
+	const auto now = crl::now();
+	const auto key = std::tuple(
+		FullMsgId(event.peer->id, event.msgId),
+		event.action,
+		event.kind);
+	const auto result = (key == _lastKey)
+		&& (now - _lastTime < QApplication::doubleClickInterval());
+	_lastKey = key;
+	_lastTime = now;
+	return result;
 }
 
 void FeedEvents::push(MTPInputFeedEvent &&event) {

@@ -679,8 +679,6 @@ private:
 	bool _mouseActive = false;
 	bool _dragStateUserpic = false;
 	bool _pressWasInactive = false;
-	bool _clickActivated = false;
-	bool _doubleClickPress = false;
 	bool _recountedAfterPendingResizedItems = false;
 	bool _useCornerReply = false;
 	bool _useCornerReaction = false;

@@ -79,6 +79,7 @@ public:
 
 private:
 	uint64 hold(const FeedEvent &event, TimeId eventTime);
+	[[nodiscard]] bool repeated(const FeedEvent &event);
 	void push(MTPInputFeedEvent &&event);
 	void send();
 	void refused(const MTP::Error &error);
@@ -98,6 +99,8 @@ private:
 	mtpRequestId _requestId = 0;
 	bool _saveQueued = false;
 	base::Timer _timer;
+	std::tuple<FullMsgId, FeedAction, FeedEventKind> _lastKey;
+	crl::time _lastTime = 0;
 	base::flat_map<uint64, MTPInputFeedEvent> _held;
 	base::flat_set<FullMsgId> _listViews;
 	base::flat_map<uint64, rpl::lifetime> _timed;

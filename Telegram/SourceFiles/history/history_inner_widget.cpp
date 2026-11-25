@@ -118,7 +118,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/message_sending_animation_controller.h"
 #include "ui/effects/path_shift_gradient.h"
 #include "ui/effects/reaction_fly_animation.h"
-#include "ui/text/text_extended_data.h"
 #include "ui/text/text_isolated_emoji.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
@@ -2260,7 +2259,6 @@ void HistoryInner::mouseActionStart(
 		const QPoint &screenPos,
 		Qt::MouseButton button,
 		bool fromTouch) {
-	_doubleClickPress = false;
 	mouseActionUpdate(screenPos);
 	if (button != Qt::LeftButton) {
 		_widgetTouch->mousePress(button);
@@ -2630,17 +2628,9 @@ void HistoryInner::mouseActionFinish(
 
 	_wasSelectedText = false;
 
-	// A double click's release activates nothing if its first click did
-	// (a file's save is not cancelled), and its press still drags (a voice
-	// message seeks). A spoiler revealed lets the second click open its link.
-	if (_mouseAction == MouseAction::Dragging
-		|| needItemSelectionToggle
-		|| base::take(_doubleClickPress)) {
+	if (_mouseAction == MouseAction::Dragging || needItemSelectionToggle) {
 		activated = nullptr;
-	}
-	_clickActivated = activated
-		&& !dynamic_cast<Ui::Text::SpoilerClickHandler*>(activated.get());
-	if (activated) {
+	} else if (activated) {
 		const auto pressedItemId = pressedItemView
 			? pressedItemView->data()->fullId()
 			: _mouseActionItem
@@ -2814,7 +2804,6 @@ void HistoryInner::mouseDoubleClickEvent(QMouseEvent *e) {
 			}
 		}
 	}
-	_doubleClickPress = _clickActivated;
 }
 
 void HistoryInner::toggleFavoriteReaction(not_null<Element*> view) const {
