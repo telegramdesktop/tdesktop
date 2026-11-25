@@ -40,6 +40,7 @@ namespace Dialogs::Ui {
 namespace {
 
 constexpr auto kMaxLines = 3;
+constexpr auto kMaxLinesWithPreview = 2;
 constexpr auto kMinute = TimeId(60);
 constexpr auto kHour = 60 * kMinute;
 constexpr auto kDay = 24 * kHour;
@@ -575,6 +576,7 @@ int NewsRow::resizeGetHeight(int width) {
 	}
 	const auto &padding = st::newsRowPadding;
 	const auto preview = bool(_preview);
+	const auto maxLines = preview ? kMaxLinesWithPreview : kMaxLines;
 	const auto column = width
 		- padding.left()
 		- padding.right()
@@ -585,19 +587,21 @@ int NewsRow::resizeGetHeight(int width) {
 	_overflow = 0;
 	if (column > 0 && !_text.isEmpty()) {
 		auto elided = false;
-		const auto lines = _text.countDimensions({
+		const auto geometry = Text::GeometryDescriptor{
 			.layout = [=](int line) {
 				return Text::LineGeometry{
 					.width = column,
-					.elided = (line == kMaxLines - 1),
+					.elided = (line == maxLines - 1),
 				};
 			},
 			.outElided = &elided,
-		}, {
+		};
+		const auto request = Text::String::DimensionsRequest{
 			.lineWidths = true,
-			.reserve = kMaxLines,
-		}).lineWidths.size();
-		_lines = std::min(int(lines), kMaxLines);
+			.reserve = maxLines,
+		};
+		const auto counted = _text.countDimensions(geometry, request);
+		_lines = std::min(int(counted.lineWidths.size()), maxLines);
 		_overflow = elided ? 1 : 0;
 	}
 	const auto content = _lines
@@ -717,7 +721,7 @@ NewsRow::Metrics NewsRow::CountMetrics() {
 		.header = header,
 		.line = line,
 		.textTop = textTop,
-		.thumb = textTop + kMaxLines * line,
+		.thumb = textTop + kMaxLinesWithPreview * line,
 	};
 }
 
@@ -874,9 +878,10 @@ void NewsRow::paintText(QPainter &p, const NewsRowPaintContext &context) {
 		: (st::dialogsTextStyle.font->elidew + st::newsRowFadeWidth);
 	const auto rtl = (_textRtl != 0);
 	const auto lineHeight = _metrics.line;
+	const auto last = (_preview ? kMaxLinesWithPreview : kMaxLines) - 1;
 	const auto postprocess = Text::LinePostprocess{
 		.method = [=](int line) -> Fn<void(QImage&)> {
-			if (line != kMaxLines - 1) {
+			if (line != last) {
 				return nullptr;
 			}
 			return [=](QImage &image) {
@@ -889,14 +894,12 @@ void NewsRow::paintText(QPainter &p, const NewsRowPaintContext &context) {
 		},
 		.cache = cache,
 	};
-	p.save();
-	p.setClipRect(rect, Qt::IntersectClip);
-	_text.draw(p, {
+	const auto paint = Text::PaintContext{
 		.position = rect.topLeft(),
 		.availableWidth = column,
 		.geometry = {
 			.layout = [=](int line) {
-				return (line < kMaxLines - 1)
+				return (line < last)
 					? Text::LineGeometry{ .width = column }
 					: Text::LineGeometry{
 						.left = rtl ? -extra : 0,
@@ -910,7 +913,10 @@ void NewsRow::paintText(QPainter &p, const NewsRowPaintContext &context) {
 		.now = context.now,
 		.pausedSpoiler = paused,
 		.linePostprocess = &postprocess,
-	});
+	};
+	p.save();
+	p.setClipRect(rect, Qt::IntersectClip);
+	_text.draw(p, paint);
 	p.restore();
 }
 
