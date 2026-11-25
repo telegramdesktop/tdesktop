@@ -137,10 +137,7 @@ bool Account::enqueueDeferredSecretMessages(
 auto Account::deferredSecretMessages(SecretChatId id, int limit)
 -> std::optional<std::vector<details::SecretChatDatabase::Record>> {
 	const auto db = secretChatDatabase();
-	return db ? db->list(
-		id.bare,
-		Collection::DeferredInbound,
-		limit) : std::nullopt;
+	return db ? db->deferredInbound(id.bare, limit) : std::nullopt;
 }
 
 bool Account::removeDeferredSecretMessage(

@@ -26,8 +26,6 @@ public:
 		Outbox,
 		Account = 8,
 		PeerDeletion,
-		DeferredInbound,
-		DeferredInboundIndex,
 	};
 	struct Record {
 		qint64 id = 0;
@@ -111,6 +109,8 @@ public:
 		std::span<const qint64> ids,
 		const std::function<void(int, QByteArray, QByteArray)> &consume)
 		const;
+	[[nodiscard]] std::optional<std::vector<Record>> deferredInbound(
+		quint64 chat, int limit = -1) const;
 	[[nodiscard]] bool enqueueDeferredInbound(
 		quint64 chat, quint64 randomId, const QByteArray &value);
 	[[nodiscard]] bool removeDeferredInbound(
@@ -131,8 +131,6 @@ public:
 private:
 	explicit SecretChatDatabase(tdesktop_sqlite3 *handle);
 	[[nodiscard]] bool write(tdesktop_sqlite3_stmt *statement);
-	[[nodiscard]] bool append(
-		quint64 chat, Collection kind, const QByteArray &value);
 	[[nodiscard]] bool collectSearchMatches(
 		quint64 chat, const QString &folded);
 	std::weak_ptr<const QString> _searchQuery;

@@ -6,7 +6,8 @@
 #include "secret_chats/secret_chats_store.h"
 #include "storage/details/storage_secret_chat_database_deadline.h"
 #include "storage/details/storage_secret_chat_database_heads.h"
-#include "td_sqlcipher/sqlite3.h"
+#include "storage/details/storage_secret_chat_database_inbound.h"
+#include "storage/details/storage_secret_chat_database_sql.h"
 
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
@@ -132,24 +133,9 @@ int DeleteZeroingJournal(
 	return name;
 }
 
-using Statement = std::unique_ptr<
-	tdesktop_sqlite3_stmt,
-	decltype(&tdesktop_sqlite3_finalize)>;
-
-[[nodiscard]] Statement Prepare(tdesktop_sqlite3 *handle, const char *sql) {
-	tdesktop_sqlite3_stmt *statement = nullptr;
-	tdesktop_sqlite3_prepare_v2(handle, sql, -1, &statement, nullptr);
-	return Statement(statement, &tdesktop_sqlite3_finalize);
-}
-
-[[nodiscard]] bool Execute(tdesktop_sqlite3 *handle, const char *sql) {
-	return tdesktop_sqlite3_exec(
-		handle,
-		sql,
-		nullptr,
-		nullptr,
-		nullptr) == SQLITE_OK;
-}
+using sql::Execute;
+using sql::Prepare;
+using sql::Statement;
 
 [[nodiscard]] bool Bind(
 		const Statement &statement,
@@ -290,10 +276,16 @@ void FoldContent(
 
 [[nodiscard]] std::optional<Digest> ScanContent(
 		tdesktop_sqlite3 *handle,
-		const QByteArray &key) {
-	const auto sql
+		const QByteArray &key,
+		bool hasQueue) {
+	auto sql
 		= "SELECT chat,kind,id,value FROM main.records WHERE kind<>"
 		+ QByteArray::number(int(Kind::Payload));
+	if (hasQueue) {
+		sql += " UNION ALL SELECT chat,10,id,"
+			"CAST(printf('%016llx',random_id)||value "
+			"AS BLOB) FROM deferred_inbound";
+	}
 	auto statement = Prepare(handle, sql.constData());
 	if (!statement) {
 		return std::nullopt;
@@ -320,7 +312,7 @@ void FoldContent(
 [[nodiscard]] bool StoreContent(
 		tdesktop_sqlite3 *handle,
 		const QByteArray &key) {
-	const auto digest = ScanContent(handle, key);
+	const auto digest = ScanContent(handle, key, true);
 	auto statement = Prepare(
 		handle,
 		"UPDATE witness.generation SET content=? WHERE id=1");
@@ -337,8 +329,9 @@ void FoldContent(
 
 [[nodiscard]] bool ContentMatches(
 		tdesktop_sqlite3 *handle,
-		const QByteArray &key) {
-	const auto digest = ScanContent(handle, key);
+		const QByteArray &key,
+		bool hasQueue) {
+	const auto digest = ScanContent(handle, key, hasQueue);
 	auto statement = Prepare(
 		handle,
 		"SELECT content FROM witness.generation WHERE id=1"
@@ -375,7 +368,19 @@ void FoldContent(
 		" UPDATE witness.generation SET "
 			"content=secret_chats_fold(secret_chats_fold("
 		"content,old.chat,old.kind,old.id,old.value),"
-		"new.chat,new.kind,new.id,new.value) WHERE id=1; END;");
+		"new.chat,new.kind,new.id,new.value) WHERE id=1; END;"
+		"CREATE TEMP TRIGGER inbound_insert AFTER "
+		"INSERT ON main.deferred_inbound BEGIN "
+		"UPDATE witness.generation SET "
+		"content=secret_chats_fold(content,new.chat,10,new.id,"
+		"CAST(printf('%016llx',new.random_id)||new.value "
+		"AS BLOB)) WHERE id=1; END;"
+		"CREATE TEMP TRIGGER inbound_delete AFTER "
+		"DELETE ON main.deferred_inbound BEGIN "
+		"UPDATE witness.generation SET "
+		"content=secret_chats_fold(content,old.chat,10,old.id,"
+		"CAST(printf('%016llx',old.random_id)||old.value "
+		"AS BLOB)) WHERE id=1; END;");
 }
 
 [[nodiscard]] bool GenerationsMatch(tdesktop_sqlite3 *handle) {
@@ -520,16 +525,14 @@ auto SecretChatDatabase::Open(
 		return nullptr;
 	}
 	const auto schema = Scalar(handle, "PRAGMA main.user_version");
-	if ((schema == 3 || schema == 4 || schema == 5)
+	if ((schema >= 3 && schema <= 6)
 		&& !QFile::exists(QString::fromUtf8(witness))) {
 		LOG(
 			("SecretChats Error: the database generation witness "
 				"is missing."));
 		return nullptr;
 	}
-	if ((schema != 5
-		&& schema != 4
-		&& schema != 3
+	if (((schema < 3 || schema > 6)
 			&& !(schema == 0 && allowCreate))
 		|| !AttachWitness(handle, witness, subkey)) {
 		return nullptr;
@@ -564,7 +567,7 @@ auto SecretChatDatabase::Open(
 			handle,
 			"PRAGMA witness.user_version") == version
 			&& GenerationsMatch(handle)
-			&& ContentMatches(handle, result->_contentKey)
+			&& ContentMatches(handle, result->_contentKey, version >= 6)
 			&& bool(
 				Prepare(
 				handle,
@@ -602,8 +605,8 @@ auto SecretChatDatabase::Open(
 						"INDEXED BY history_head_ids "
 						"WHERE kind=3 LIMIT 0")));
 	};
-	if (schema == 5) {
-		return valid(5)
+	if (schema == 6) {
+		return valid(6)
 			&& InstallContentTriggers(
 				handle) ? std::move(
 				result) : nullptr;
@@ -612,22 +615,27 @@ auto SecretChatDatabase::Open(
 		return nullptr;
 	}
 	const auto current = Scalar(handle, "PRAGMA main.user_version");
-	if (current == 5) {
-		return valid(5)
+	if (current == 6) {
+		return valid(6)
 			&& InstallContentTriggers(handle)
 			&& Execute(handle, "COMMIT")
 				? std::move(result)
 				: nullptr;
 	}
-	if (current == 3 || current == 4) {
+	if (current >= 3 && current <= 5) {
 		const auto upgraded = valid(current)
-			&& (current == 4 || Execute(handle, kCreateDeadlineIndex))
-			&& CreateHeadIndexes(handle)
+			&& (current >= 4 || Execute(handle, kCreateDeadlineIndex))
+			&& (current >= 5 || CreateHeadIndexes(handle))
+			&& CreateInboundQueue(handle)
+			&& InstallContentTriggers(handle)
+			&& MigrateInboundQueue(handle)
 			&& Execute(
 				handle,
-				"PRAGMA main.user_version=5; "
-				"PRAGMA witness.user_version=5;")
-			&& InstallContentTriggers(handle)
+				"PRAGMA main.user_version=6; "
+				"PRAGMA witness.user_version=6;"
+				"UPDATE main.generation SET stamp=randomblob(32) WHERE id=1;"
+				"UPDATE witness.generation SET stamp=(SELECT "
+				"stamp FROM main.generation WHERE id=1) WHERE id=1;")
 			&& Execute(handle, "COMMIT");
 		return upgraded ? std::move(result) : nullptr;
 	}
@@ -669,12 +677,13 @@ auto SecretChatDatabase::Open(
 		"INSERT INTO main.generation VALUES(1,randomblob(32));"
 		"INSERT INTO witness.generation SELECT id,stamp,zeroblob(32) "
 			"FROM main.generation;"
-		"PRAGMA main.user_version=5; "
-				"PRAGMA witness.user_version=5;")
+		"PRAGMA main.user_version=6; "
+				"PRAGMA witness.user_version=6;")
+		&& CreateInboundQueue(handle)
 		&& StoreContent(handle, result->_contentKey)
 		&& Execute(handle, kCreateDeadlineIndex)
 		&& CreateHeadIndexes(handle)
-		&& valid(5)
+		&& valid(6)
 		&& InstallContentTriggers(handle)
 		&& Execute(handle, "COMMIT");
 	return initialized ? std::move(result) : nullptr;
@@ -774,7 +783,8 @@ bool SecretChatDatabase::clear(quint64 chat, Collection kind) {
 bool SecretChatDatabase::removeChat(quint64 chat) {
 	auto statement = Prepare(_handle, "DELETE FROM records WHERE chat=?");
 	return transaction([&] {
-		return eraseIndexedMessages(chat)
+		return clearDeferredInbound(chat)
+			&& eraseIndexedMessages(chat)
 			&& statement
 			&& tdesktop_sqlite3_bind_int64(
 				statement.get(),
@@ -1178,61 +1188,6 @@ bool SecretChatDatabase::readPayloadPage(
 		}
 	}
 	return true;
-}
-
-bool SecretChatDatabase::append(
-		quint64 chat, Collection kind, const QByteArray &value) {
-	auto last = Prepare(
-		_handle,
-		"SELECT COALESCE(MAX(id),0) FROM records WHERE chat=? AND "
-		"kind=?");
-	if (!Bind(last, chat, kind)
-		|| tdesktop_sqlite3_step(last.get()) != SQLITE_ROW) {
-		return false;
-	}
-	const auto id = tdesktop_sqlite3_column_int64(last.get(), 0);
-	last.reset();
-	return id < std::numeric_limits<qint64>::max()
-		&& put(chat, kind, id + 1, value);
-}
-
-bool SecretChatDatabase::enqueueDeferredInbound(
-		quint64 chat, quint64 randomId, const QByteArray &value) {
-	return !value.isEmpty()
-		&& transaction([&] {
-		const auto index = Collection::DeferredInboundIndex;
-		const auto key = qint64(randomId);
-		const auto existing = get(chat, index, key);
-		return existing
-			&& (!existing->isEmpty()
-				|| (append(
-					chat,
-					Collection::DeferredInbound,
-					value)
-					&& put(
-						chat,
-						index,
-						key,
-						QByteArray("1"))));
-	});
-}
-
-bool SecretChatDatabase::removeDeferredInbound(
-		quint64 chat, qint64 row, quint64 randomId) {
-	return transaction([&] {
-		return erase(chat, Collection::DeferredInbound, row)
-			&& erase(
-				chat,
-				Collection::DeferredInboundIndex,
-				qint64(randomId));
-	});
-}
-
-bool SecretChatDatabase::clearDeferredInbound(quint64 chat) {
-	return transaction([&] {
-		return clear(chat, Collection::DeferredInbound)
-			&& clear(chat, Collection::DeferredInboundIndex);
-	});
 }
 
 auto SecretChatDatabase::readSession(quint64 chat) const
