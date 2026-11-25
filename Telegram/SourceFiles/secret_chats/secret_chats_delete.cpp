@@ -12,19 +12,18 @@
 
 namespace SecretChats {
 
-std::vector<HistoryRecord>::iterator FindDeletionRecord(
-		std::vector<HistoryRecord> &history,
-		int64 msgId) {
-	return ranges::find(history, msgId, &HistoryRecord::msgId);
+Storage::details::DeletionTarget DeletionTargetFor(
+		const HistoryRecord &record) {
+	return { record.msgId, record.randomId };
 }
 
 Storage::DeletionResult Chat::deleteMessages(
 	const std::vector<int64> &msgIds) {
 	auto targets = std::vector<Storage::details::DeletionTarget>();
 	for (const auto msgId : msgIds) {
-		const auto i = FindDeletionRecord(_history, msgId);
-		if (i != end(_history)) {
-			targets.push_back({ i->msgId, i->randomId });
+		if (const auto index = ensureHead(msgId); index >= 0) {
+			const auto &record = _history[index];
+			targets.push_back(DeletionTargetFor(record));
 		}
 	}
 	for (const auto &pending : session().local().secretChatDeletions(
@@ -52,9 +51,22 @@ Storage::DeletionResult Chat::applyDeleteMessages(
 			return uint64(id.v) == randomId;
 		});
 	};
-	for (const auto &record : _history) {
-		if (matches(record.randomId)) {
-			targets.push_back({ record.msgId, record.randomId });
+	for (const auto &randomId : randomIds) {
+		if (!randomId.v) {
+			continue;
+		}
+		auto records = queryHeads({
+			.filter = HeadFilter::RandomId,
+			.randomId = uint64(randomId.v),
+		});
+		if (!records) {
+			return {};
+		}
+		for (auto &record : *records) {
+			if (record.randomId == uint64(randomId.v)) {
+				targets.push_back(DeletionTargetFor(record));
+				(void)cacheHead(std::move(record));
+			}
 		}
 	}
 	for (const auto &pending : session().local().secretChatDeletions(

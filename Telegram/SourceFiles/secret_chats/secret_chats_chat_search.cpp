@@ -16,23 +16,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_account.h"
 
 namespace SecretChats {
-namespace {
-
-[[nodiscard]] const HistoryRecord *FindRecord(
-		const std::vector<HistoryRecord> &records,
-		int64 msgId) {
-	const auto i = ranges::lower_bound(
-		records,
-		msgId,
-		ranges::less(),
-		&HistoryRecord::msgId);
-	return (i != end(records) && i->msgId == msgId)
-		? &*i
-		: nullptr;
-}
-
-} // namespace
-
 [[nodiscard]] bool Searchable(const HistoryRecord &record, TimeId now) {
 	return !record.ttlChange
 		&& !record.screenshot
@@ -64,10 +47,16 @@ Chat::SearchResult Chat::searchLocal(
 		_searchCache.valid = true;
 	}
 	const auto now = base::unixtime::now();
+	auto expired = session().local().expiredSecretChatMessageIds(id(), now);
+	if (!expired) {
+		return result;
+	}
+	ranges::sort(*expired);
 	auto total = 0;
 	for (const auto msgId : _searchCache.matches) {
-		const auto record = FindRecord(_history, msgId);
-		if (!record || !Searchable(*record, now)) {
+		const auto cached = cachedHead(msgId);
+		if ((cached && !Searchable(*cached, now))
+			|| ranges::binary_search(*expired, msgId)) {
 			continue;
 		}
 		++total;

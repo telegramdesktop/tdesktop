@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_sending.h"
 #include "apiwrap.h"
 #include "base/call_delayed.h"
+#include "base/invoke_queued.h"
 #include "boxes/moderate_messages_box.h"
 #include "boxes/send_files_box.h"
 #include "chat_helpers/tabbed_selector.h"
@@ -78,57 +79,11 @@ namespace {
 	} else if (aroundId != Data::MinMessagePosition) {
 		aroundMsg = aroundId.fullId.msg;
 	}
-	const auto window = secretChats.materializeAround(
+	return secretChats.materializeAround(
 		secret,
 		aroundMsg,
 		limitBefore,
 		limitAfter);
-	auto ids = std::vector<FullMsgId>();
-	for (const auto &block : history->blocks) {
-		for (const auto &view : block->messages) {
-			ids.push_back(view->data()->fullId());
-		}
-	}
-	const auto count = int(ids.size());
-	auto result = Data::MessagesSlice();
-	result.fullCount = window.fullCount;
-	if (!count) {
-		const auto before = (aroundMsg == endMsg)
-			? window.fullCount
-			: secretChats.recordIndexByMsgId(secret, aroundMsg);
-		result.skippedBefore = before;
-		result.skippedAfter = window.fullCount - before;
-		return result;
-	}
-	const auto first = ranges::lower_bound(
-		ids,
-		aroundMsg,
-		ranges::less(),
-		&FullMsgId::msg);
-	const auto aroundIndex = std::clamp(
-		int(first - begin(ids)),
-		0,
-		count - 1);
-	const auto from = std::max(aroundIndex - limitBefore, 0);
-	const auto till = std::min(aroundIndex + limitAfter + 1, count);
-
-	const auto hiddenBefore = [&](int i) {
-		return secretChats.recordIndexByMsgId(secret, ids[i].msg) - i;
-	};
-	const auto hidden = hiddenBefore(aroundIndex);
-	const auto indices = ranges::views::ints(from, till);
-	const auto run = ranges::equal_range(
-		indices,
-		hidden,
-		ranges::less(),
-		hiddenBefore);
-	const auto start = *run.begin();
-	const auto stop = start + int(run.end() - run.begin());
-	result.skippedBefore = start + hidden;
-	result.skippedAfter = window.fullCount - (stop + hidden);
-	result.ids.assign(begin(ids) + start, begin(ids) + stop);
-	result.nearestToAround = ids[aroundIndex];
-	return result;
 }
 
 } // namespace
@@ -998,24 +953,29 @@ rpl::producer<Data::MessagesSlice> SecretWidget::listSource(
 		int limitAfter) {
 	const auto history = _history;
 	const auto secret = _peer->asSecretChat();
-	auto refreshes = rpl::merge(
-		session().data().newItemAdded() | rpl::filter([=](
-				not_null<HistoryItem*> item) {
-			return (item->history() == history);
-		}) | rpl::to_empty,
-		session().data().itemRemoved() | rpl::filter([=](
-				not_null<const HistoryItem*> item) {
-			return (item->history() == history);
-		}) | rpl::to_empty);
-	return rpl::single(rpl::empty) | rpl::then(
-		std::move(refreshes)
-	) | rpl::map([=] {
-		return BuildLocalSlice(
-			secret,
-			history,
-			aroundId,
-			limitBefore,
-			limitAfter);
+	return rpl::make_producer<Data::MessagesSlice>([=](const auto &consumer) {
+		auto lifetime = rpl::lifetime();
+		const auto publish = [=] {
+			consumer.put_next(
+				BuildLocalSlice(
+					secret,
+					history,
+					aroundId,
+					limitBefore,
+					limitAfter));
+		};
+		const auto queued = lifetime.make_state<SingleQueuedInvokation>(
+			publish);
+		const auto refresh = [=](not_null<const HistoryItem*> item) {
+			if (item->history() == history
+				&& !session().secretChats().replacingHistoryWindow(secret)) {
+				queued->call();
+			}
+		};
+		session().data().newItemAdded() | rpl::on_next(refresh, lifetime);
+		session().data().itemRemoved() | rpl::on_next(refresh, lifetime);
+		publish();
+		return lifetime;
 	});
 }
 

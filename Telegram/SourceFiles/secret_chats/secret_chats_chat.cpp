@@ -1753,9 +1753,13 @@ bool Chat::applyInboundMessage(
 		|| media->type() == SecretApi::mtpc_decryptedMessageMediaEmpty
 		|| media->type()
 			== SecretApi::mtpc_decryptedMessageMediaWebPage;
-	if (text.size() > kMaxInboundTextLength
-		|| (textOnly && text.isEmpty())
-		|| hasSeenRandomId(randomId)) {
+	if (text.size() > kMaxInboundTextLength || (textOnly && text.isEmpty())) {
+		return commitInbound(message, nullptr);
+	}
+	const auto duplicate = hasSeenRandomId(randomId);
+	if (!duplicate) {
+		return false;
+	} else if (*duplicate) {
 		return commitInbound(message, nullptr);
 	}
 	auto record = HistoryRecord{
@@ -1779,7 +1783,10 @@ bool Chat::commitInboundAction(
 		const PendingInbound &message,
 		uint64 randomId,
 		const SecretApi::MTPDecryptedMessageAction &action) {
-	if (hasSeenRandomId(randomId)) {
+	const auto duplicate = hasSeenRandomId(randomId);
+	if (!duplicate) {
+		return false;
+	} else if (*duplicate) {
 		return commitInbound(message, nullptr);
 	}
 	const auto ttlChange = action.type()
@@ -1989,39 +1996,21 @@ uint64 Chat::replyRandomIdFor(MsgId replyTo) const {
 	if (!replyTo) {
 		return 0;
 	}
-	const auto i = ranges::find(
-		_history,
-		replyTo.bare,
-		&HistoryRecord::msgId);
-	return (i != end(_history)) ? i->randomId : 0;
+	if (const auto cached = cachedHead(replyTo.bare)) {
+		return cached->randomId;
+	}
+	const auto record = readHead(replyTo.bare);
+	return record ? record->randomId : 0;
 }
 
 FullReplyTo Chat::recordReplyTo(const HistoryRecord &record) const {
 	if (!record.replyToRandomId) {
 		return {};
 	}
-	const auto i = _randomIdToMsgId.find(record.replyToRandomId);
-	if (i == end(_randomIdToMsgId)) {
-		return {};
-	}
-	const auto id = FullMsgId(_peer->id, MsgId(i->second));
-	if (!session().data().message(id)) {
-		return {};
-	}
-	return { .messageId = id };
-}
-
-void Chat::indexRandomIds() {
-	for (const auto &record : _history) {
-		if (record.ttlChange || record.screenshot) {
-			if (record.randomId) {
-				rememberRandomId(record.randomId);
-			}
-			continue;
-		}
-		_randomIdToMsgId[record.randomId] = record.msgId;
-		rememberRandomId(record.randomId);
-	}
+	const auto reply = itemByRandomId(record.replyToRandomId);
+	return reply
+		? FullReplyTo{ .messageId = reply->fullId() }
+		: FullReplyTo();
 }
 
 HistoryItem *Chat::createMaterializedItem(const HistoryRecord &record) {
@@ -2135,55 +2124,26 @@ void Chat::addLocalFileItem(
 	}
 }
 
-void Chat::materializeOlderRange(int from, int tillExclusive) {
-	ensurePayloads(from, tillExclusive - 1);
-	auto items = std::vector<not_null<HistoryItem*>>();
-	items.reserve(tillExclusive - from);
-	for (auto i = from; i < tillExclusive; ++i) {
-		Assert(!itemExistsAt(i));
-		if (const auto item = createMaterializedItem(_history[i])) {
-			items.push_back(not_null<HistoryItem*>(item));
-		}
-	}
-	history()->addCreatedOlderLocalSlice(items);
-}
-
 void Chat::refreshWindowReplies() {
-	const auto total = int(_history.size());
-	const auto refreshRange = [&](int from, int till) {
-		for (auto i = std::max(from, 0); i <= till; ++i) {
-			const auto &record = _history[i];
-			if (!record.replyToRandomId) {
-				continue;
-			}
-			const auto item = session().data().message(
-				_peer->id,
-				MsgId(record.msgId));
-			if (!item) {
-				continue;
-			}
-			if (const auto reply = item->Get<
-				HistoryMessageReply>()) {
-				if (!reply->resolvedMessage
-					&& reply->messageId()
-					&& session().data().message(
-						_peer->id,
-						reply->messageId())) {
-					reply->updateData(item, true);
-				}
-				continue;
-			}
-			if (const auto replyTo = recordReplyTo(record)) {
-				item->applyReplyTo(replyTo.messageId.msg);
-			}
+	for (const auto &record : _history) {
+		if (!record.replyToRandomId) {
+			continue;
 		}
-	};
-	if (_windowLo >= 0) {
-		refreshRange(_windowLo, std::min(_windowHi, total - 1));
-	}
-	const auto suffix = materializedSuffixLo();
-	if (suffix < total) {
-		refreshRange(suffix, total - 1);
+		const auto item = session().data().message(
+			_peer->id,
+			MsgId(record.msgId));
+		if (!item) {
+			continue;
+		}
+		if (const auto reply = item->Get<HistoryMessageReply>()) {
+			if (!reply->resolvedMessage
+				&& reply->messageId()
+				&& session().data().message(_peer->id, reply->messageId())) {
+				reply->updateData(item, true);
+			}
+		} else if (const auto replyTo = recordReplyTo(record)) {
+			item->applyReplyTo(replyTo.messageId.msg);
+		}
 	}
 }
 
@@ -2215,11 +2175,15 @@ void Chat::scheduleTtlCheck() {
 
 void Chat::applyHistoryCounts() {
 	const auto history = this->history();
-	const auto count = ranges::count_if(
-		_history,
-		[](const HistoryRecord &record) { return record.unread; });
-	const auto unread = int(count);
-	history->setUnreadCount(unread);
+	const auto unread = session().local().countSecretChatHeads(
+		id(),
+		{
+			.filter = HeadFilter::Inbox,
+			.first = _state.inboxReadTillId + 1,
+		});
+	if (unread) {
+		history->setUnreadCount(*unread);
+	}
 	if (_state.outboxReadTillId > 0) {
 		history->outboxRead(MsgId(_state.outboxReadTillId));
 	}
@@ -2303,19 +2267,26 @@ void Chat::startDestroyCountdown(HistoryRecord &record, TimeId destroyAt) {
 }
 
 HistoryItem *Chat::itemByRandomId(uint64 randomId) const {
-	const auto i = _randomIdToMsgId.find(randomId);
-	return (i != end(_randomIdToMsgId))
-		? session().data().message(_peer->id, MsgId(i->second))
+	const auto found = _randomIdToMsgId.find(randomId);
+	return (found != end(_randomIdToMsgId))
+		? session().data().message(_peer->id, MsgId(found->second))
 		: nullptr;
 }
 
-bool Chat::hasSeenRandomId(uint64 randomId) const {
-	return _seenRandomIds.contains(randomId)
-		|| _olderSeenRandomIds.contains(randomId);
+std::optional<bool> Chat::hasSeenRandomId(uint64 randomId) const {
+	if (_seenRandomIds.contains(randomId)
+		|| _olderSeenRandomIds.contains(randomId)) {
+		return true;
+	}
+	const auto count = session().local().countSecretChatHeads(
+		id(),
+		{ .filter = HeadFilter::RandomId, .randomId = randomId });
+	return count ? std::make_optional(*count > 0) : std::nullopt;
 }
 
 bool Chat::rememberRandomId(uint64 randomId) {
-	if (hasSeenRandomId(randomId)) {
+	if (_seenRandomIds.contains(randomId)
+		|| _olderSeenRandomIds.contains(randomId)) {
 		return false;
 	}
 	if (_seenRandomIds.size() >= kSeenRandomIdsLimit) {
@@ -2332,7 +2303,10 @@ bool Chat::applyInboundAction(
 		const SecretApi::MTPDecryptedMessageAction &action) {
 	if (action.type()
 		== SecretApi::mtpc_decryptedMessageActionDeleteMessages) {
-		if (hasSeenRandomId(randomId)) {
+		const auto duplicate = hasSeenRandomId(randomId);
+		if (!duplicate) {
+			return false;
+		} else if (*duplicate) {
 			return true;
 		}
 		const auto result = applyDeleteMessages(
@@ -2373,19 +2347,15 @@ bool Chat::applyInboundAction(
 	return true;
 }
 
-const HistoryRecord *Chat::newestInboundRecord() const {
-	auto result = (const HistoryRecord*)nullptr;
-	for (const auto &record : _history) {
-		if (!record.out && (!result || record.date >= result->date)) {
-			result = &record;
-		}
-	}
-	return result;
-}
-
 void Chat::readHistory() {
-	if (const auto record = newestInboundRecord()) {
-		readUpToDate(record->date, MsgId(record->msgId));
+	const auto heads = queryHeads({
+		.filter = HeadFilter::Inbound,
+		.limit = 1,
+		.newestFirst = true,
+	});
+	if (heads && !heads->empty()) {
+		const auto &record = heads->front();
+		readUpToDate(record.date, MsgId(record.msgId));
 	}
 }
 
@@ -2493,43 +2463,36 @@ void Chat::scrubRecordMedia(const HistoryRecord &record) {
 }
 
 bool Chat::mediaCovered(MsgId msgId) const {
-	const auto i = ranges::find(
-		_history,
-		msgId.bare,
-		&HistoryRecord::msgId);
-	if (i == end(_history)) {
+	const auto index = const_cast<Chat*>(this)->ensureHead(msgId.bare);
+	if (index < 0) {
 		return false;
 	}
-	if (ExpiredAt(i->destroyAt, base::unixtime::now())) {
+	const auto &record = _history[index];
+	if (ExpiredAt(record.destroyAt, base::unixtime::now())) {
 		return true;
 	}
-	const_cast<Chat*>(this)->ensurePayloadAt(int(i - begin(_history)));
-	return isCovered(*i);
+	const_cast<Chat*>(this)->ensurePayloadAt(index);
+	return isCovered(record);
 }
 
 int32 Chat::mediaTtl(MsgId msgId) const {
-	const auto i = ranges::find(
-		_history,
-		msgId.bare,
-		&HistoryRecord::msgId);
-	return (i != end(_history)) ? i->ttl : 0;
+	if (const auto cached = cachedHead(msgId.bare)) {
+		return cached->ttl;
+	}
+	const auto head = readHead(msgId.bare);
+	return head ? head->ttl : 0;
 }
 
 bool Chat::openTimedMedia(MsgId msgId) {
-	const auto i = ranges::lower_bound(
-		_history,
-		msgId.bare,
-		ranges::less(),
-		&HistoryRecord::msgId);
-	if (i == end(_history)
-		|| i->msgId != msgId.bare
-		|| !recordAccessible(msgId)) {
+	const auto index = ensureHead(msgId.bare);
+	if (index < 0 || !recordAccessible(msgId)) {
 		return false;
 	}
+	const auto i = &_history[index];
 	if (i->out || i->ttl <= 0 || i->destroyAt) {
 		return true;
 	}
-	ensurePayloadAt(int(i - begin(_history)));
+	ensurePayloadAt(index);
 	if (!i->payloadLoaded || i->payloadUnreadable) {
 		return false;
 	} else if (i->mediaTl.isEmpty()) {
@@ -2596,22 +2559,24 @@ bool Chat::commitContentRead(
 	const auto now = base::unixtime::now();
 	auto deadlines = base::flat_map<int64, TimeId>();
 	for (const auto &target : randomIds) {
-		const auto id = _randomIdToMsgId.find(uint64(target.v));
-		if (id == end(_randomIdToMsgId)) {
-			continue;
+		const auto records = queryHeads({
+			.filter = HeadFilter::RandomId,
+			.randomId = uint64(target.v),
+			.newestFirst = true,
+		});
+		if (!records) {
+			return false;
 		}
-		const auto i = ranges::lower_bound(
-			_history,
-			id->second,
-			ranges::less(),
-			&HistoryRecord::msgId);
-		if (i != end(_history)
-			&& i->msgId == id->second
-			&& i->randomId == uint64(target.v)
-			&& i->out
-			&& i->ttl > 0
-			&& !i->destroyAt) {
-			deadlines.emplace(i->msgId, now + i->ttl);
+		const auto eligible = [&](const HistoryRecord &record) {
+			return record.randomId == uint64(target.v)
+				&& record.out
+				&& !record.ttlChange
+				&& !record.screenshot;
+		};
+		const auto found = ranges::find_if(*records, eligible);
+		if (found != end(*records) && found->ttl > 0 && !found->destroyAt) {
+			deadlines.emplace(found->msgId, now + found->ttl);
+			(void)cacheHead(*found);
 		}
 	}
 	if (!commitInbound(
@@ -2628,30 +2593,33 @@ bool Chat::commitContentRead(
 void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
 	auto till = tillId ? tillId.bare : int64(0);
 	if (!till) {
-		for (const auto &record : _history) {
-			if (!record.out
-				&& !record.ttlChange
-				&& !record.screenshot
-				&& (record.date <= maxDate)) {
-				till = std::max(till, record.msgId);
-			}
+		const auto heads = queryHeads({
+			.filter = HeadFilter::Inbox,
+			.maxDate = maxDate,
+			.limit = 1,
+			.newestFirst = true,
+		});
+		if (!heads) {
+			return;
+		}
+		if (!heads->empty()) {
+			till = heads->front().msgId;
 		}
 	}
 	const auto newTill = std::max(_state.inboxReadTillId, till);
 	if (newTill > _state.inboxReadTillId) {
 		const auto now = base::unixtime::now();
+		auto heads = queryHeads({
+			.filter = HeadFilter::InboxTtl,
+			.last = newTill,
+		});
+		if (!heads) {
+			return;
+		}
 		auto indexes = std::vector<int>();
-		for (auto i = 0; i != int(_history.size()); ++i) {
-			const auto &record = _history[i];
-			if (record.out
-				|| record.ttlChange
-				|| record.screenshot
-				|| record.msgId > newTill
-				|| record.ttl <= 0
-				|| record.destroyAt) {
-				continue;
-			}
-			indexes.push_back(i);
+		indexes.reserve(heads->size());
+		for (auto &record : *heads) {
+			indexes.push_back(cacheHead(std::move(record)));
 		}
 		auto wasLoaded = std::vector<char>(indexes.size(), 0);
 		for (auto j = 0; j != int(indexes.size()); ++j) {
@@ -2702,10 +2670,6 @@ void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
 		updateUnreadFlags();
 		publishDeadlines(deadlines);
 	}
-	const auto count = ranges::count_if(
-		_history,
-		[](const HistoryRecord &record) { return record.unread; });
-	const auto remaining = int(count);
 	if (const auto history = session().data().historyLoaded(_peer)) {
 		for (const auto &block : history->blocks) {
 			for (const auto &view : block->messages) {
@@ -2717,7 +2681,7 @@ void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
 				}
 			}
 		}
-		history->setUnreadCount(remaining);
+		applyHistoryCounts();
 		if (tillId) {
 			history->setInboxReadTill(tillId);
 		}
@@ -2734,20 +2698,24 @@ void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
 }
 
 void Chat::applyMessagesRead(TimeId maxDate, TimeId readAt) {
-	auto readTillId = int64(0);
+	const auto latest = queryHeads({
+		.filter = HeadFilter::Outbound,
+		.maxDate = maxDate,
+		.limit = 1,
+		.newestFirst = true,
+	});
+	auto candidates = queryHeads({
+		.filter = HeadFilter::OutboxTtl,
+		.maxDate = maxDate,
+	});
+	const auto readTillId = (latest && !latest->empty())
+		? latest->front().msgId : int64(0);
 	auto deadlines = base::flat_map<int64, TimeId>();
-	auto complete = true;
-	for (auto i = 0; i != int(_history.size()); ++i) {
+	auto complete = latest.has_value() && candidates.has_value();
+	const auto count = candidates ? int(candidates->size()) : 0;
+	for (auto index = 0; index != count; ++index) {
+		const auto i = cacheHead(std::move((*candidates)[index]));
 		auto &record = _history[i];
-		if (!record.out || record.date > maxDate) {
-			continue;
-		}
-		if (record.msgId > readTillId) {
-			readTillId = record.msgId;
-		}
-		if (record.ttlChange || record.ttl <= 0 || record.destroyAt) {
-			continue;
-		}
 		ensurePayloadAt(i);
 		if (record.payloadUnreadable) {
 			deadlines.emplace(record.msgId, readAt + record.ttl);

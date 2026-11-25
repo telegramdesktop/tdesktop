@@ -33,6 +33,10 @@ quint64 Account::secretChatPayloadRowsRead() const {
 		: 0;
 }
 
+quint64 Account::secretChatHeadRowsRead() const {
+	return _secretChatDatabase ? _secretChatDatabase->headRowsRead() : 0;
+}
+
 auto Account::nextSecretChatDeadline(SecretChatId id, TimeId after)
 -> std::optional<TimeId> {
 	const auto db = secretChatDatabase();
@@ -45,20 +49,76 @@ auto Account::expiredSecretChatMessageIds(SecretChatId id, TimeId now)
 	return db ? db->expiredMessageIds(id.bare, now) : std::nullopt;
 }
 
-std::vector<QByteArray> Account::readSecretChatHeads(SecretChatId id) {
-	auto result = std::vector<QByteArray>();
-	const auto db = secretChatDatabase();
-	if (const auto entries = db ? db->list(
-		id.bare,
-		Collection::Head) : std::nullopt) {
-		result.reserve(entries->size());
-		for (auto &entry : *entries) {
-			if (!secretChatRecordDenied(id, entry.id)) {
-				result.push_back(entry.value);
+std::vector<int64> Account::deniedSecretChatHeadIds(
+		SecretChatId id,
+		int64 first,
+		int64 last) const {
+	auto result = std::vector<int64>();
+	for (const auto &operation : _secretChatDeletions.operations) {
+		if (operation.request.chatId == id.bare) {
+			for (const auto &target : operation.request.targets) {
+				if (target.msgId >= first && target.msgId <= last) {
+					result.push_back(target.msgId);
+				}
 			}
 		}
 	}
+	ranges::sort(result);
+	result.erase(std::unique(begin(result), end(result)), end(result));
 	return result;
+}
+
+auto Account::querySecretChatHeads(
+		SecretChatId id,
+		Database::HeadQuery query) -> std::optional<
+			std::vector<Database::Record>> {
+	const auto db = secretChatDatabase();
+	if (!db || !loadSecretChatDeletions()) {
+		return std::nullopt;
+	}
+	const auto limit = query.limit;
+	const auto denied = deniedSecretChatHeadIds(id, query.first, query.last);
+	if (!denied.empty() && limit >= 0) {
+		query.limit = int(
+			std::min<size_t>(
+				std::numeric_limits<int>::max(),
+				size_t(limit) + denied.size()));
+	}
+	auto rows = db->historyHeads(id.bare, query);
+	if (rows && !denied.empty()) {
+		std::erase_if(*rows, [&](const Database::Record &record) {
+			return ranges::binary_search(denied, record.id);
+		});
+		if (limit >= 0 && rows->size() > size_t(limit)) {
+			rows->resize(limit);
+		}
+	}
+	return rows;
+}
+
+std::optional<int> Account::countSecretChatHeads(
+		SecretChatId id,
+		Database::HeadQuery query) {
+	const auto db = secretChatDatabase();
+	if (!db || !loadSecretChatDeletions()) {
+		return std::nullopt;
+	}
+	auto count = db->historyHeadCount(id.bare, query);
+	if (!count) {
+		return std::nullopt;
+	}
+	for (const auto denied : deniedSecretChatHeadIds(
+			id,
+			query.first,
+			query.last)) {
+		query.first = query.last = denied;
+		const auto hidden = db->historyHeadCount(id.bare, query);
+		if (!hidden) {
+			return std::nullopt;
+		}
+		*count -= *hidden;
+	}
+	return count;
 }
 
 bool Account::writeSecretChatHead(

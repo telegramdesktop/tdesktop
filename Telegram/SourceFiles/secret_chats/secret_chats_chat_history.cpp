@@ -180,14 +180,6 @@ void Chat::unloadPayloads() {
 	}
 }
 
-void Chat::unloadPayloadOutside(int from, int till) {
-	for (auto i = 0; i != int(_history.size()); ++i) {
-		if (i < from || i > till) {
-			unloadPayloadAt(i);
-		}
-	}
-}
-
 bool Chat::writeHead(const HistoryRecord &record) {
 	return _owner->writeHead(
 		id(),
@@ -253,22 +245,90 @@ void Chat::removeRecordStorage(int64 msgId) {
 	}
 }
 
-void Chat::normalizeUnread() {
-	if (!_history.empty() && !_state.inboxReadKnown) {
-		auto till = int64(0);
-		for (const auto &record : _history) {
-			if (!record.out
-				&& !record.ttlChange
-				&& !record.screenshot
-				&& !record.unread) {
-				till = std::max(till, record.msgId);
-			}
-		}
-		_state.inboxReadTillId = till;
-		_state.inboxReadKnown = true;
-		persist();
+auto Chat::queryHeads(HeadQuery query) const
+-> std::optional<std::vector<HistoryRecord>> {
+	const auto rows = session().local().querySecretChatHeads(id(), query);
+	if (!rows) {
+		return std::nullopt;
 	}
-	updateUnreadFlags();
+	auto result = std::vector<HistoryRecord>();
+	result.reserve(rows->size());
+	for (const auto &row : *rows) {
+		auto record = DeserializeHead(row.value);
+		if (!record || record->msgId != row.id) {
+			return std::nullopt;
+		}
+		record->unread = !record->out
+			&& !record->ttlChange
+			&& !record->screenshot
+			&& record->msgId > _state.inboxReadTillId;
+		result.push_back(std::move(*record));
+	}
+	return result;
+}
+
+std::optional<HistoryRecord> Chat::readHead(int64 msgId) const {
+	auto rows = queryHeads({ .first = msgId, .last = msgId, .limit = 1 });
+	return (rows && !rows->empty())
+		? std::make_optional(std::move(rows->front()))
+		: std::nullopt;
+}
+
+const HistoryRecord *Chat::cachedHead(int64 msgId) const {
+	const auto i = ranges::lower_bound(
+		_history,
+		msgId,
+		ranges::less(),
+		&HistoryRecord::msgId);
+	return (i != end(_history) && i->msgId == msgId) ? &*i : nullptr;
+}
+
+HistoryRecord *Chat::cachedHead(int64 msgId) {
+	return const_cast<HistoryRecord *>(
+		std::as_const(*this).cachedHead(msgId));
+}
+
+int Chat::cacheHead(HistoryRecord record) {
+	const auto i = ranges::lower_bound(
+		_history,
+		record.msgId,
+		ranges::less(),
+		&HistoryRecord::msgId);
+	const auto index = int(i - begin(_history));
+	if (i == end(_history) || i->msgId != record.msgId) {
+		if (!record.ttlChange && !record.screenshot) {
+			_randomIdToMsgId[record.randomId] = record.msgId;
+		}
+		_history.insert(i, std::move(record));
+		if (_windowLo >= 0 && index <= _windowLo) {
+			++_windowLo;
+			++_windowHi;
+		} else if (_windowHi >= index) {
+			++_windowHi;
+		}
+	}
+	return index;
+}
+
+int Chat::ensureHead(int64 msgId) {
+	if (const auto cached = cachedHead(msgId)) {
+		return int(cached - _history.data());
+	} else if (auto record = readHead(msgId)) {
+		return cacheHead(std::move(*record));
+	}
+	return -1;
+}
+
+bool Chat::recordMatches(int64 msgId, uint64 randomId) const {
+	if (const auto cached = cachedHead(msgId)) {
+		return cached->randomId == randomId;
+	}
+	const auto record = readHead(msgId);
+	return record && record->randomId == randomId;
+}
+
+int Chat::totalHistoryCount() const {
+	return session().local().countSecretChatHeads(id(), {}).value_or(0);
 }
 
 void Chat::updateUnreadFlags() {
@@ -281,56 +341,57 @@ void Chat::updateUnreadFlags() {
 }
 
 void Chat::loadHistoryRecords() {
-	const auto heads = _owner->loadHeads(id());
-	_history.reserve(heads.size());
-	for (const auto &head : heads) {
-		auto record = DeserializeHead(head);
-		if (!record) {
-			LOG((
-				"SecretChats Error: invalid stored history "
-				"head for chat %1.")
-				.arg(_state.rawId));
-			_history.clear();
-			return;
+	if (!_state.inboxReadKnown) {
+		const auto read = queryHeads({
+			.filter = HeadFilter::StoredRead,
+			.limit = 1,
+			.newestFirst = true,
+		});
+		if (read && !read->empty()) {
+			_state.inboxReadTillId = read->front().msgId;
+			_state.inboxReadKnown = true;
+			persist();
 		}
-		_history.push_back(std::move(*record));
 	}
-	if (_history.empty()) {
+	const auto unfinished = queryHeads({
+		.filter = HeadFilter::UnfinishedUpload,
+	});
+	if (!unfinished) {
 		return;
 	}
-	normalizeUnread();
-	auto dropped = std::vector<int>();
-	for (auto i = 0; i != int(_history.size()); ++i) {
-		const auto &record = _history[i];
-		if (record.out
-			&& !record.ttlChange
-			&& record.fileMissing
-			&& !ranges::contains(
-				_state.outbox,
-				record.msgId,
-				&OutboxOp::msgId)) {
-			dropped.push_back(i);
+	for (const auto &record : *unfinished) {
+		if (ranges::contains(_state.outbox, record.msgId, &OutboxOp::msgId)) {
+			continue;
 		}
-	}
-	for (auto i = dropped.rbegin(); i != dropped.rend(); ++i) {
-		const auto index = *i;
+		const auto index = cacheHead(record);
 		ensurePayloadAt(index);
-		const auto msgId = _history[index].msgId;
-		const auto randomId = _history[index].randomId;
-		_randomIdToMsgId.remove(randomId);
 		scrubRecordMedia(_history[index]);
+		_randomIdToMsgId.remove(record.randomId);
 		WipeRecord(_history[index]);
 		eraseRecordAt(index);
-		removeRecordStorage(msgId);
+		removeRecordStorage(record.msgId);
 	}
-	if (!dropped.empty()) {
-		_windowLo = _windowHi = -1;
+}
+
+void Chat::loadAllHeadsForTest() {
+	if (_allHeadsForTest) {
+		return;
 	}
-	indexRandomIds();
-	applyHistoryCounts();
+	if (auto heads = queryHeads({})) {
+		for (auto &head : *heads) {
+			(void)cacheHead(std::move(head));
+		}
+		_allHeadsForTest = true;
+	}
+}
+
+const std::vector<HistoryRecord> &Chat::records() const {
+	const_cast<Chat*>(this)->loadAllHeadsForTest();
+	return _history;
 }
 
 void Chat::loadAllPayloadsForTest() {
+	loadAllHeadsForTest();
 	constexpr auto kChunk = 256;
 	for (auto lo = 0; lo < int(_history.size()); lo += kChunk) {
 		const auto hi = std::min(
@@ -347,20 +408,19 @@ void Chat::unloadAllPayloadsForTest() {
 }
 
 QString Chat::recordText(MsgId msgId) {
-	const auto i = ranges::find(
-		_history,
-		msgId.bare,
-		&HistoryRecord::msgId);
-	if (i == end(_history)) {
-		return {};
-	} else if (ExpiredAt(i->destroyAt, base::unixtime::now())) {
-		WipeRecordPayload(*i);
+	const auto index = ensureHead(msgId.bare);
+	if (index < 0) {
 		return {};
 	}
-	ensurePayloadAt(int(i - begin(_history)));
-	return ExpiredAt(
-		i->destroyAt,
-		base::unixtime::now()) ? QString() : i->text;
+	auto &record = _history[index];
+	if (ExpiredAt(record.destroyAt, base::unixtime::now())) {
+		WipeRecordPayload(record);
+		return {};
+	}
+	ensurePayloadAt(index);
+	return ExpiredAt(record.destroyAt, base::unixtime::now())
+		? QString()
+		: record.text;
 }
 
 } // namespace SecretChats

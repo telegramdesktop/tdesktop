@@ -1,11 +1,12 @@
 #pragma once
 
-#include "secret_chats/secret_chats_store.h"
+#include "storage/details/storage_secret_chat_deletion_snapshot.h"
 
 namespace SecretChats {
 
-[[nodiscard]] std::vector<HistoryRecord>::iterator FindDeletionRecord(
-	std::vector<HistoryRecord> &history,
-	int64 msgId);
+struct HistoryRecord;
+
+[[nodiscard]] Storage::details::DeletionTarget DeletionTargetFor(
+	const HistoryRecord &record);
 
 } // namespace SecretChats

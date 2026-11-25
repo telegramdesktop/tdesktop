@@ -38,16 +38,14 @@ namespace Storage::details {
 struct SecretChatLogOp;
 } // namespace Storage::details
 
+namespace Data {
+struct MessagesSlice;
+} // namespace Data
+
 namespace SecretChats {
 
 class Chat;
 struct ChatState;
-
-struct SecretMaterializedWindow {
-	int fullCount = 0;
-	int from = 0;
-	int till = 0;
-};
 
 bool OpenTimedMedia(not_null<HistoryItem*> item);
 [[nodiscard]] int32 TimedMediaTtl(not_null<HistoryItem*> item);
@@ -123,15 +121,13 @@ public:
 	void readHistoryTill(
 		not_null<SecretChatData*> peer,
 		not_null<HistoryItem*> till);
-	void ensureFullyMaterialized(not_null<SecretChatData*> peer);
-	SecretMaterializedWindow materializeAround(
+	Data::MessagesSlice materializeAround(
 		not_null<SecretChatData*> peer,
 		MsgId around,
 		int before,
 		int after);
-	[[nodiscard]] int recordIndexByMsgId(
-		not_null<SecretChatData*> peer,
-		MsgId msgId) const;
+	[[nodiscard]] bool replacingHistoryWindow(
+		not_null<SecretChatData*> peer) const;
 	[[nodiscard]] MsgId firstUnreadMsgId(
 		not_null<SecretChatData*> peer) const;
 	bool openTimedMedia(not_null<SecretChatData*> peer, MsgId msgId);
@@ -154,7 +150,6 @@ public:
 	void abortOnLostUpdates();
 
 	[[nodiscard]] bool saveState(ChatState &state);
-	[[nodiscard]] std::vector<QByteArray> loadHeads(SecretChatId id);
 	[[nodiscard]] bool writeHead(
 		SecretChatId id,
 		int64 msgId,

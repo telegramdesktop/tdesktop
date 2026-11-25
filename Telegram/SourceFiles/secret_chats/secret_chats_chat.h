@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/bytes.h"
 #include "base/timer.h"
 #include "base/weak_ptr.h"
+#include "data/data_messages.h"
 #include "mtproto/sender.h"
 #include "secret_chats/secret_chats_chat_media.h"
 #include "secret_chats/secret_chats_chat_window.h"
@@ -17,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_store.h"
 #include "secret_scheme.h"
+#include "storage/details/storage_secret_chat_database.h"
 #include "storage/details/storage_secret_chat_records.h"
 
 namespace Core::SecretChatsSelftests {
@@ -49,8 +51,6 @@ struct DhConfig;
 
 class Chat final : public base::has_weak_ptr {
 public:
-	static constexpr auto kFullMaterializeLimit = 2000;
-
 	using WindowBounds = SecretChats::WindowBounds;
 
 	Chat(not_null<Instance*> owner, ChatState &&state);
@@ -122,18 +122,23 @@ public:
 	void readHistory();
 	void readHistoryTill(not_null<HistoryItem*> till);
 	void ensureFullyMaterialized();
-	void materializeAround(MsgId around, int before, int after);
-	[[nodiscard]] WindowBounds materializedWindow() const {
-		return { _windowLo, _windowHi };
-	}
+	Data::MessagesSlice materializeAround(
+		MsgId around, int before, int after);
+	[[nodiscard]] WindowBounds materializedWindow() const;
 	[[nodiscard]] int recordIndexByMsgId(MsgId around) const;
 	[[nodiscard]] MsgId firstUnreadMsgId() const;
 	bool openTimedMedia(MsgId msgId);
 	[[nodiscard]] bool mediaCovered(MsgId msgId) const;
 	[[nodiscard]] int32 mediaTtl(MsgId msgId) const;
-	[[nodiscard]] const std::vector<HistoryRecord> &records() const {
-		return _history;
+	[[nodiscard]] const std::vector<HistoryRecord> &records() const;
+	[[nodiscard]] int cachedHistoryHeads() const {
+		return int(_history.size());
 	}
+	[[nodiscard]] bool replacingHistoryWindow() const {
+		return _replacingHistoryWindow;
+	}
+	[[nodiscard]] int totalHistoryCount() const;
+	[[nodiscard]] bool recordMatches(int64 msgId, uint64 randomId) const;
 	[[nodiscard]] QString recordText(MsgId msgId);
 	[[nodiscard]] bool recordAccessible(MsgId msgId) const;
 	void loadAllPayloadsForTest();
@@ -313,7 +318,7 @@ private:
 		const PendingInbound &message,
 		uint64 randomId,
 		const SecretApi::MTPDecryptedMessageAction &action);
-	[[nodiscard]] bool hasSeenRandomId(uint64 randomId) const;
+	[[nodiscard]] std::optional<bool> hasSeenRandomId(uint64 randomId) const;
 	bool rememberRandomId(uint64 randomId);
 	Storage::DeletionResult applyDeleteMessages(
 		const QVector<MTPlong> &randomIds,
@@ -363,7 +368,17 @@ private:
 	void eraseRecordAt(int index);
 	void dropRecordOfRemovedItem(int64 msgId);
 	void loadHistoryRecords();
-	void normalizeUnread();
+	using HeadQuery = Storage::details::SecretChatDatabase::HeadQuery;
+	using HeadFilter = Storage::details::SecretChatDatabase::HeadFilter;
+	[[nodiscard]] std::optional<std::vector<HistoryRecord>> queryHeads(
+		HeadQuery query) const;
+	[[nodiscard]] std::optional<HistoryRecord> readHead(int64 msgId) const;
+	[[nodiscard]] HistoryRecord *cachedHead(int64 msgId);
+	[[nodiscard]] const HistoryRecord *cachedHead(int64 msgId) const;
+	[[nodiscard]] int cacheHead(HistoryRecord record);
+	[[nodiscard]] int ensureHead(int64 msgId);
+	void loadAllHeadsForTest();
+	void syncMaterializedHeads(const std::vector<HistoryRecord> &heads);
 	void updateUnreadFlags();
 	void ensurePayloadAt(int index);
 	void ensurePayloads(int from, int till);
@@ -380,28 +395,18 @@ private:
 	void invalidateSearchCache();
 	void unloadPayloadAt(int index);
 	void unloadPayloads();
-	void unloadPayloadOutside(int from, int till);
 	[[nodiscard]] bool writeHead(const HistoryRecord &record);
 	[[nodiscard]] bool writeRecord(HistoryRecord &record, bool update);
 	void removeRecordStorage(int64 msgId);
-	void indexRandomIds();
-	[[nodiscard]] const HistoryRecord *newestInboundRecord() const;
 	[[nodiscard]] HistoryItem *createMaterializedItem(
 		const HistoryRecord &record);
 	void materializeRecord(const HistoryRecord &record);
 	void materializeNewRecord(const HistoryRecord &record);
-	void materializeOlderRange(int from, int tillExclusive);
 	void refreshWindowReplies();
 	void materializeStartupItems();
 	[[nodiscard]] bool arrivalWindowed() const;
-	void materializeFullHistory();
 	void ensurePreviewMaterialized();
-	void dematerializeHistory();
-	void updateWindow(int from, int till);
-	void buildWindow(int from, int till);
-	void rematerializeSuffix(int suffix);
 	[[nodiscard]] bool itemExistsAt(int index) const;
-	[[nodiscard]] int materializedSuffixLo() const;
 	void materializeArrived(int index);
 	void registerArrivedIndex(int index);
 	void addLocalFileItem(
@@ -409,8 +414,6 @@ private:
 		const TextWithEntities &caption,
 		const MTPMessageMedia &previewMedia,
 		DocumentData *previewDocument);
-	void trimMaterializedSuffix();
-	void destroyRange(int from, int tillExclusive);
 	void scheduleTtlCheck();
 	void destroyExpiredRecords();
 	void applyHistoryCounts();
@@ -454,12 +457,15 @@ private:
 	base::flat_map<uint64, int64> _randomIdToMsgId;
 
 	std::vector<HistoryRecord> _history;
+	Data::MessagesSlice _lastSlice;
+	bool _allHeadsForTest = false;
 	bool _filterPinsRestored = false;
 	bool _fullyMaterialized = false;
 	bool _dematerializing = false;
 	int _windowLo = -1;
 	int _windowHi = -1;
 	bool _materializing = false;
+	bool _replacingHistoryWindow = false;
 	base::Timer _ttlTimer;
 
 	struct SearchCache {

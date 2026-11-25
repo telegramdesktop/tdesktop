@@ -47,12 +47,7 @@ bool Instance::registerFileSecret(
 	const auto chat = chatByRawId(rawIdFromSecretChatId(chatId));
 	const auto allowed = chat
 		&& chat->recordAccessible(MsgId(target.msgId))
-		&& ranges::any_of(
-			chat->records(),
-			[&](const auto &record) {
-			return record.msgId == target.msgId
-				&& record.randomId == target.randomId;
-		});
+		&& chat->recordMatches(target.msgId, target.randomId);
 	if (!allowed) {
 		WipeAndClear(secret.key);
 		WipeAndClear(secret.iv);

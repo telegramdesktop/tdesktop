@@ -330,8 +330,13 @@ public:
 	[[nodiscard]] auto expiredSecretChatMessageIds(
 		SecretChatId id,
 		TimeId now) -> std::optional<std::vector<int64>>;
-	[[nodiscard]] std::vector<QByteArray> readSecretChatHeads(
-		SecretChatId id);
+	[[nodiscard]] auto querySecretChatHeads(
+		SecretChatId id,
+		details::SecretChatDatabase::HeadQuery query)
+		-> std::optional<std::vector<details::SecretChatDatabase::Record>>;
+	[[nodiscard]] std::optional<int> countSecretChatHeads(
+		SecretChatId id,
+		details::SecretChatDatabase::HeadQuery query);
 	[[nodiscard]] bool writeSecretChatHead(
 		SecretChatId id,
 		int64 msgId,
@@ -349,6 +354,7 @@ public:
 				int64,
 				details::SecretChatLogLocation>> &requests);
 	[[nodiscard]] quint64 secretChatPayloadRowsRead() const;
+	[[nodiscard]] quint64 secretChatHeadRowsRead() const;
 	[[nodiscard]] bool loadSecretChatDeletions();
 	[[nodiscard]] DeletionResult beginSecretChatDeletion(
 		details::PendingDeletion request,
@@ -505,6 +511,8 @@ private:
 	bool readSecretChats();
 	[[nodiscard]] bool writeSecretChatsIndex(int32 qts);
 	[[nodiscard]] details::SecretChatDatabase *secretChatDatabase();
+	[[nodiscard]] std::vector<int64> deniedSecretChatHeadIds(
+		SecretChatId id, int64 first, int64 last) const;
 	std::unique_ptr<details::SecretChatDatabase> _secretChatDatabase;
 
 	void readMediaLastPlaybackPositions();

@@ -5,6 +5,7 @@
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_store.h"
 #include "storage/details/storage_secret_chat_database_deadline.h"
+#include "storage/details/storage_secret_chat_database_heads.h"
 #include "td_sqlcipher/sqlite3.h"
 
 #include <QtCore/QDir>
@@ -515,18 +516,21 @@ auto SecretChatDatabase::Open(
 			nullptr) != SQLITE_OK) {
 		return nullptr;
 	}
-	if (!RegisterDeadlineFunction(handle)) {
+	if (!RegisterDeadlineFunction(handle) || !RegisterHeadFunction(handle)) {
 		return nullptr;
 	}
 	const auto schema = Scalar(handle, "PRAGMA main.user_version");
-	if ((schema == 3 || schema == 4)
+	if ((schema == 3 || schema == 4 || schema == 5)
 		&& !QFile::exists(QString::fromUtf8(witness))) {
 		LOG(
 			("SecretChats Error: the database generation witness "
 				"is missing."));
 		return nullptr;
 	}
-	if ((schema != 4 && schema != 3 && !(schema == 0 && allowCreate))
+	if ((schema != 5
+		&& schema != 4
+		&& schema != 3
+			&& !(schema == 0 && allowCreate))
 		|| !AttachWitness(handle, witness, subkey)) {
 		return nullptr;
 	}
@@ -586,10 +590,17 @@ auto SecretChatDatabase::Open(
 						"INDEXED BY history_deadlines"
 						" WHERE kind=3 AND "
 						"secret_chat_deadline(value)"
-						">0 LIMIT 0")));
+						">0 LIMIT 0")))
+			&& (version < 5
+				|| bool(
+					Prepare(
+						handle,
+						"SELECT id FROM main.records "
+						"INDEXED BY history_head_ids "
+						"WHERE kind=3 LIMIT 0")));
 	};
-	if (schema == 4) {
-		return valid(4)
+	if (schema == 5) {
+		return valid(5)
 			&& InstallContentTriggers(
 				handle) ? std::move(
 				result) : nullptr;
@@ -598,20 +609,21 @@ auto SecretChatDatabase::Open(
 		return nullptr;
 	}
 	const auto current = Scalar(handle, "PRAGMA main.user_version");
-	if (current == 4) {
-		return valid(4)
+	if (current == 5) {
+		return valid(5)
 			&& InstallContentTriggers(handle)
 			&& Execute(handle, "COMMIT")
 				? std::move(result)
 				: nullptr;
 	}
-	if (current == 3) {
-		const auto upgraded = valid(3)
-			&& Execute(handle, kCreateDeadlineIndex)
+	if (current == 3 || current == 4) {
+		const auto upgraded = valid(current)
+			&& (current == 4 || Execute(handle, kCreateDeadlineIndex))
+			&& CreateHeadIndexes(handle)
 			&& Execute(
 				handle,
-				"PRAGMA main.user_version=4; "
-				"PRAGMA witness.user_version=4;")
+				"PRAGMA main.user_version=5; "
+				"PRAGMA witness.user_version=5;")
 			&& InstallContentTriggers(handle)
 			&& Execute(handle, "COMMIT");
 		return upgraded ? std::move(result) : nullptr;
@@ -654,11 +666,12 @@ auto SecretChatDatabase::Open(
 		"INSERT INTO main.generation VALUES(1,randomblob(32));"
 		"INSERT INTO witness.generation SELECT id,stamp,zeroblob(32) "
 			"FROM main.generation;"
-		"PRAGMA main.user_version=4; "
-				"PRAGMA witness.user_version=4;")
+		"PRAGMA main.user_version=5; "
+				"PRAGMA witness.user_version=5;")
 		&& StoreContent(handle, result->_contentKey)
 		&& Execute(handle, kCreateDeadlineIndex)
-		&& valid(4)
+		&& CreateHeadIndexes(handle)
+		&& valid(5)
 		&& InstallContentTriggers(handle)
 		&& Execute(handle, "COMMIT");
 	return initialized ? std::move(result) : nullptr;

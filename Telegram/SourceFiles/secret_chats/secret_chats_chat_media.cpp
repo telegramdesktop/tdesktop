@@ -177,6 +177,7 @@ void Chat::applySentFile(
 }
 
 void Chat::dropSendingMedia(int64 msgId, bool storageRemoved) {
+	const auto index = ensureHead(msgId);
 	if (const auto item = session().data().message(
 		_peer->id,
 		MsgId(
@@ -185,13 +186,13 @@ void Chat::dropSendingMedia(int64 msgId, bool storageRemoved) {
 			item->sendFailed();
 		}
 	}
-	const auto i = ranges::find(_history, msgId, &HistoryRecord::msgId);
-	if (i != end(_history)) {
-		ensurePayloadAt(int(i - begin(_history)));
-		_randomIdToMsgId.remove(i->randomId);
-		scrubRecordMedia(*i);
-		WipeRecord(*i);
-		eraseRecordAt(int(i - begin(_history)));
+	if (index >= 0) {
+		ensurePayloadAt(index);
+		auto &record = _history[index];
+		_randomIdToMsgId.remove(record.randomId);
+		scrubRecordMedia(record);
+		WipeRecord(record);
+		eraseRecordAt(index);
 		if (storageRemoved) {
 			invalidateSearchCache();
 		} else {

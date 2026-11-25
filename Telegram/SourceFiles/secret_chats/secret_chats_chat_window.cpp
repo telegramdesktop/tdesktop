@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "secret_chats/secret_chats_chat_window.h"
 
+#include "base/unixtime.h"
 #include "data/data_secret_chat.h"
 #include "data/data_session.h"
 #include "history/view/history_view_element.h"
@@ -14,100 +15,50 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
+#include "secret_chats/secret_chats_lifetime.h"
+#include "storage/storage_account.h"
 
 namespace SecretChats {
+namespace {
+
+constexpr auto kMaterializedWindowCap = 400;
+constexpr auto kMaterializedSuffixCap = 100;
+constexpr auto kAlbumEdgeLimit = 10;
+
+} // namespace
 
 void Chat::materializeStartupItems() {
-	if (_history.empty()) {
-		return;
-	}
 	ensurePreviewMaterialized();
 	applyHistoryCounts();
 }
 
 bool Chat::arrivalWindowed() const {
-	return !_fullyMaterialized
-		|| int(_history.size()) > kFullMaterializeLimit;
-}
-
-void Chat::materializeFullHistory() {
-	ensurePayloads(0, int(_history.size()) - 1);
-	for (const auto &record : _history) {
-		materializeRecord(record);
-	}
-	applyHistoryCounts();
-	_fullyMaterialized = true;
-	if (!_history.empty()) {
-		_windowLo = 0;
-		_windowHi = int(_history.size()) - 1;
-	}
+	return !_fullyMaterialized;
 }
 
 void Chat::ensurePreviewMaterialized() {
-	if (_fullyMaterialized || _history.empty()) {
+	if (_fullyMaterialized || _materializing) {
 		return;
 	}
-	const auto &last = _history.back();
-	if (!session().data().message(_peer->id, MsgId(last.msgId))) {
-		materializeRecord(last);
-		applyHistoryCounts();
+	const auto tail = queryHeads({ .limit = 1, .newestFirst = true });
+	if (!tail || tail->empty()) {
+		return;
+	}
+	const auto index = cacheHead(tail->front());
+	const auto &record = _history[index];
+	if (!itemExistsAt(index)) {
+		_materializing = true;
+		materializeRecord(record);
+		_materializing = false;
 	}
 }
 
 void Chat::ensureFullyMaterialized() {
-	if (_fullyMaterialized) {
-		return;
-	}
-	dematerializeHistory();
-	materializeFullHistory();
-}
-
-void Chat::dematerializeHistory() {
-	const auto history = session().data().historyLoaded(_peer);
-	if (!history) {
-		return;
-	}
-	auto items = std::vector<not_null<HistoryItem*>>();
-	for (const auto &block : history->blocks) {
-		for (const auto &view : block->messages) {
-			items.push_back(view->data());
-		}
-	}
-	_dematerializing = true;
-	for (const auto item : items) {
-		item->destroy();
-	}
-	_dematerializing = false;
-	_windowLo = _windowHi = -1;
-}
-
-constexpr auto kMaterializedWindowCap = 400;
-constexpr auto kMaterializedSuffixCap = 100;
-constexpr auto kSequentialExtension = 100;
-
-void Chat::updateWindow(int from, int till) {
-	_windowLo = from;
-	_windowHi = till;
-	if (from >= 0) {
-		unloadPayloadOutside(from, till);
-	}
-}
-
-void Chat::buildWindow(int from, int till) {
-	dematerializeHistory();
-	ensurePayloads(from, till);
-	for (auto i = from; i <= till; ++i) {
-		materializeRecord(_history[i]);
-	}
-	updateWindow(from, till);
-}
-
-void Chat::rematerializeSuffix(int suffix) {
-	const auto total = int(_history.size());
-	ensurePayloads(suffix, total - 1);
-	for (auto i = suffix; i < total; ++i) {
-		materializeRecord(_history[i]);
-	}
+	loadAllHeadsForTest();
+	syncMaterializedHeads(_history);
+	_fullyMaterialized = true;
+	_windowLo = _history.empty() ? -1 : 0;
+	_windowHi = int(_history.size()) - 1;
 }
 
 bool Chat::itemExistsAt(int index) const {
@@ -116,34 +67,42 @@ bool Chat::itemExistsAt(int index) const {
 		MsgId(_history[index].msgId)) != nullptr;
 }
 
-int Chat::materializedSuffixLo() const {
-	auto i = int(_history.size()) - 1;
-	while (i >= 0 && itemExistsAt(i)) {
-		--i;
-	}
-	return i + 1;
-}
-
 int Chat::recordIndexByMsgId(MsgId around) const {
-	const auto total = int(_history.size());
-	if (total <= 0 || around <= 0) {
-		return 0;
-	}
 	const auto i = ranges::lower_bound(
 		_history,
 		around.bare,
 		ranges::less(),
 		&HistoryRecord::msgId);
-	return (i == end(_history)) ? (total - 1) : int(i - begin(_history));
+	return (i == end(_history))
+		? std::max(int(_history.size()) - 1, 0)
+		: int(i - begin(_history));
+}
+
+Chat::WindowBounds Chat::materializedWindow() const {
+	if (_windowLo < 0 || _windowHi >= int(_history.size())) {
+		return { -1, -1 };
+	}
+	auto &local = session().local();
+	const auto from = local.countSecretChatHeads(
+		id(),
+		{ .last = _history[_windowLo].msgId - 1 });
+	const auto till = local.countSecretChatHeads(
+		id(),
+		{ .last = _history[_windowHi].msgId - 1 });
+	return (from && till) ? WindowBounds{ *from, *till }
+		: WindowBounds{ -1, -1 };
 }
 
 MsgId Chat::firstUnreadMsgId() const {
-	for (const auto &record : _history) {
-		if (record.unread) {
-			return MsgId(record.msgId);
-		}
+	if (_state.inboxReadTillId == std::numeric_limits<int64>::max()) {
+		return MsgId();
 	}
-	return MsgId(0);
+	const auto first = queryHeads({
+		.filter = HeadFilter::Inbox,
+		.first = _state.inboxReadTillId + 1,
+		.limit = 1,
+	});
+	return (first && !first->empty()) ? MsgId(first->front().msgId) : MsgId();
 }
 
 void Chat::materializeArrived(int index) {
@@ -152,275 +111,240 @@ void Chat::materializeArrived(int index) {
 }
 
 void Chat::registerArrivedIndex(int index) {
-	if (_fullyMaterialized) {
-		_fullyMaterialized = false;
-		_windowLo = _windowHi = -1;
+	if (_allHeadsForTest || _materializing || _dematerializing) {
+		return;
 	}
-	if ((_windowHi >= 0) && (index == _windowHi + 1)) {
+	if (_windowHi == index - 1
+		&& _windowLo >= 0
+		&& _windowHi - _windowLo < kMaterializedWindowCap) {
 		_windowHi = index;
-		const auto newLo = std::max(
-			_windowLo,
-			_windowHi
-				- kMaterializedWindowCap
-				- kMaterializedSuffixCap
-				+ 1);
-		destroyRange(_windowLo, newLo);
-		_windowLo = newLo;
-	} else {
-		trimMaterializedSuffix();
 	}
-}
-
-void Chat::trimMaterializedSuffix() {
-	const auto total = int(_history.size());
-	auto suffix = materializedSuffixLo();
+	const auto tail = int(_history.size()) - kMaterializedSuffixCap;
 	const auto wasDematerializing = _dematerializing;
 	_dematerializing = true;
-	while (total - suffix > kMaterializedSuffixCap) {
-		if (const auto item = session().data().message(
-				_peer->id,
-				MsgId(_history[suffix].msgId))) {
-			item->destroy();
+	_replacingHistoryWindow = true;
+	for (auto i = tail - 1; i >= 0; --i) {
+		if (i >= _windowLo && i <= _windowHi) {
+			continue;
 		}
-		++suffix;
-	}
-	_dematerializing = wasDematerializing;
-}
-
-void Chat::destroyRange(int from, int tillExclusive) {
-	const auto wasDematerializing = _dematerializing;
-	_dematerializing = true;
-	for (auto i = from; i < tillExclusive; ++i) {
 		if (const auto item = session().data().message(
 				_peer->id,
 				MsgId(_history[i].msgId))) {
+			if (item->isSending()) {
+				continue;
+			}
+			item->destroy();
+		}
+		_randomIdToMsgId.remove(_history[i].randomId);
+		WipeRecord(_history[i]);
+		eraseRecordAt(i);
+	}
+	_dematerializing = wasDematerializing;
+	_replacingHistoryWindow = false;
+}
+
+void Chat::syncMaterializedHeads(const std::vector<HistoryRecord> &heads) {
+	auto ids = std::vector<int64>();
+	ids.reserve(heads.size());
+	for (const auto &head : heads) {
+		ids.push_back(head.msgId);
+	}
+	auto &data = session().data();
+	const auto history = this->history();
+	auto remove = std::vector<FullMsgId>();
+	auto uploading = std::vector<int64>();
+	for (const auto &block : history->blocks) {
+		for (const auto &view : block->messages) {
+			const auto item = view->data();
+			if (!ranges::binary_search(ids, item->id.bare)) {
+				if (item->isSending()) {
+					uploading.push_back(item->id.bare);
+				} else {
+					remove.push_back(item->fullId());
+				}
+			}
+		}
+	}
+	const auto wasDematerializing = _dematerializing;
+	_dematerializing = true;
+	_replacingHistoryWindow = true;
+	const auto restore = gsl::finally([&] {
+		_dematerializing = wasDematerializing;
+		_replacingHistoryWindow = false;
+	});
+	for (const auto &id : remove) {
+		if (const auto item = data.message(id)) {
 			item->destroy();
 		}
 	}
-	_dematerializing = wasDematerializing;
+	if (!_allHeadsForTest) {
+		ranges::sort(uploading);
+		std::erase_if(_history, [&](HistoryRecord &record) {
+			if (ranges::binary_search(ids, record.msgId)
+				|| ranges::binary_search(uploading, record.msgId)) {
+				return false;
+			}
+			_randomIdToMsgId.remove(record.randomId);
+			WipeRecord(record);
+			return true;
+		});
+		_windowLo = _windowHi = -1;
+	}
+	auto indexes = std::vector<int>();
+	for (const auto &head : heads) {
+		indexes.push_back(cacheHead(head));
+	}
+	ensurePayloadsAt(indexes);
+	auto missing = std::vector<not_null<HistoryItem*>>();
+	for (const auto index : indexes) {
+		const auto &record = _history[index];
+		const auto msgId = MsgId(record.msgId);
+		if (const auto item = data.message(_peer->id, msgId)) {
+			if (item->mainView()) {
+				history->addCreatedLocalSliceBefore(msgId, missing);
+				missing.clear();
+			} else {
+				missing.push_back(item);
+			}
+		} else if (const auto item = createMaterializedItem(record)) {
+			missing.push_back(item);
+		}
+	}
+	for (const auto item : missing) {
+		history->addCreatedLocalMessage(item);
+	}
+	refreshWindowReplies();
 }
 
-void Chat::materializeAround(MsgId around, int before, int after) {
-	if (session().data().itemNotificationDispatching()) {
-		return;
-	}
-	if (_materializing) {
-		return;
+Data::MessagesSlice Chat::materializeAround(
+		MsgId around,
+		int before,
+		int after) {
+	if (_materializing || session().data().itemNotificationDispatching()) {
+		return _lastSlice;
 	}
 	_materializing = true;
-	const auto guard = gsl::finally([&] { _materializing = false; });
-	const auto unreadGuard = gsl::finally([&] {
+	const auto defer = gsl::finally([&] { _materializing = false; });
+	const auto fullCount = session().local().countSecretChatHeads(id(), {});
+	auto result = Data::MessagesSlice();
+	if (!fullCount) {
+		return result;
+	}
+	result.fullCount = *fullCount;
+	if (!*fullCount) {
+		result.skippedBefore = result.skippedAfter = 0;
+		return _lastSlice = result;
+	}
+	const auto tail = queryHeads({ .limit = 1, .newestFirst = true });
+	const auto nearest = queryHeads({
+		.first = std::max<int64>(around.bare, 1),
+		.limit = 1,
+	});
+	if (!tail || tail->empty() || !nearest) {
+		return result;
+	}
+	const auto anchor = nearest->empty() ? tail->front().msgId
+		: nearest->front().msgId;
+	before = std::clamp(before, 0, kMaterializedWindowCap - 1);
+	after = std::clamp(after, 0, kMaterializedWindowCap - before - 1);
+	auto older = queryHeads({
+		.last = anchor - 1,
+		.limit = before,
+		.newestFirst = true,
+	});
+	auto newer = queryHeads({ .first = anchor, .limit = after + 1 });
+	if (!older || !newer || newer->empty()) {
+		return result;
+	}
+	std::reverse(begin(*older), end(*older));
+	const auto anchorIndex = int(older->size());
+	older->insert(end(*older), begin(*newer), end(*newer));
+	const auto rank = session().local().countSecretChatHeads(
+		id(),
+		{ .last = older->front().msgId - 1 });
+	if (!rank || *rank + int(older->size()) > *fullCount) {
+		return result;
+	}
+	const auto pageSize = int(older->size());
+	auto desired = *older;
+	const auto firstGroup = older->front().groupedId;
+	const auto lastGroup = older->back().groupedId;
+	if (firstGroup) {
+		const auto edge = queryHeads({
+			.last = older->front().msgId - 1,
+			.limit = kAlbumEdgeLimit,
+			.newestFirst = true,
+		});
+		if (edge) {
+			for (const auto &record : *edge) {
+				if (record.groupedId != firstGroup) {
+					break;
+				}
+				desired.insert(begin(desired), record);
+			}
+		}
+	}
+	if (lastGroup && older->back().msgId < tail->front().msgId) {
+		const auto edge = queryHeads({
+			.first = older->back().msgId + 1,
+			.limit = kAlbumEdgeLimit,
+		});
+		if (edge) {
+			for (const auto &record : *edge) {
+				if (record.groupedId != lastGroup) {
+					break;
+				}
+				desired.push_back(record);
+			}
+		}
+	}
+	if (tail->front().msgId > desired.back().msgId) {
+		desired.push_back(tail->front());
+	}
+	history()->setUnreadCountSuppressed(true);
+	const auto restoreUnread = gsl::finally([&] {
 		history()->setUnreadCountSuppressed(false);
 		applyHistoryCounts();
 	});
-	history()->setUnreadCountSuppressed(true);
-	const auto total = int(_history.size());
-	if (total > kFullMaterializeLimit) {
-		_fullyMaterialized = false;
-	}
-	if (total <= kFullMaterializeLimit) {
-		ensureFullyMaterialized();
-		return;
-	}
-	const auto idx = recordIndexByMsgId(around);
-	auto from = std::clamp(idx - before, 0, total - 1);
-	auto till = std::clamp(idx + after, 0, total - 1);
-	const auto sameGroup = [&](int a, int b) {
-		const auto grouped = _history[a].groupedId;
-		return grouped && (grouped == _history[b].groupedId);
+	syncMaterializedHeads(desired);
+	_windowLo = recordIndexByMsgId(MsgId(older->front().msgId));
+	_windowHi = recordIndexByMsgId(MsgId((*older)[pageSize - 1].msgId));
+	const auto live = [&](int index) {
+		return bool(
+			session().data().message(
+				_peer->id,
+				MsgId((*older)[index].msgId)));
 	};
-	while (from > 0 && sameGroup(from - 1, from)) {
-		--from;
+	auto nearestIndex = anchorIndex;
+	while (nearestIndex < pageSize && !live(nearestIndex)) {
+		++nearestIndex;
 	}
-	while (till + 1 < total && sameGroup(till, till + 1)) {
-		++till;
-	}
-	if (till - from + 1 > kMaterializedWindowCap) {
-		if (idx - from >= till - idx) {
-			from = std::max(
-				from,
-				idx - kMaterializedWindowCap + 1);
-			till = from + kMaterializedWindowCap - 1;
-		} else {
-			till = std::min(
-				till,
-				idx + kMaterializedWindowCap - 1);
-			from = till - kMaterializedWindowCap + 1;
+	if (nearestIndex == pageSize) {
+		nearestIndex = anchorIndex - 1;
+		while (nearestIndex >= 0 && !live(nearestIndex)) {
+			--nearestIndex;
 		}
 	}
-	if (_windowLo >= 0 && from >= _windowLo && till <= _windowHi) {
-		return;
-	}
-	const auto suffix = materializedSuffixLo();
-	const auto buildFresh = [&](int lo, int hi) {
-		buildWindow(lo, hi);
-		if (_fullyMaterialized) {
-			return;
+	auto start = (nearestIndex >= 0) ? nearestIndex : anchorIndex;
+	auto stop = start;
+	if (nearestIndex >= 0) {
+		result.nearestToAround = FullMsgId(
+			_peer->id,
+			MsgId((*older)[nearestIndex].msgId));
+		++stop;
+		while (start > 0 && live(start - 1)) {
+			--start;
 		}
-		const auto keepSuffix = (suffix < total)
-			? std::max(suffix, total - kMaterializedSuffixCap)
-			: total;
-		auto tail = std::max(hi + 1, keepSuffix);
-		if (tail == total && hi + 1 < total) {
-			// Keep at least the dialogs-row preview alive.
-			tail = total - 1;
+		while (stop < pageSize && live(stop)) {
+			++stop;
 		}
-		if (tail < total) {
-			rematerializeSuffix(tail);
-		}
-	};
-	if ((_windowLo >= 0)
-		&& _windowHi == total - 1
-		&& suffix == _windowLo
-		&& from < _windowLo
-		&& (_windowLo - from <= kSequentialExtension)
-		&& till < _windowHi) {
-		if (_windowHi - from + 1
-			<= kMaterializedWindowCap + kMaterializedSuffixCap) {
-			materializeOlderRange(from, _windowLo);
-			_windowLo = from;
-			refreshWindowReplies();
-			return;
-		}
-		const auto newHi = from + kMaterializedWindowCap - 1;
-		materializeOlderRange(from, _windowLo);
-		destroyRange(newHi + 1, total - kMaterializedSuffixCap);
-		updateWindow(from, newHi);
-		refreshWindowReplies();
-		return;
-	}
-	const auto tailExists = (suffix < total) && itemExistsAt(suffix);
-	if (tailExists && (till >= suffix) && (_windowLo >= 0)) {
-		const auto budget = kMaterializedWindowCap
-			+ kMaterializedSuffixCap;
-		if (_windowHi < suffix && from < suffix) {
-			if (from >= total - budget) {
-				const auto keepFrom = std::min(
-					std::max(from, total - budget),
-					suffix);
-				destroyRange(_windowLo, _windowHi + 1);
-				auto items
-					= std::vector<
-						not_null<
-						HistoryItem*>>();
-				items.reserve(suffix - keepFrom);
-				for (auto i = keepFrom; i < suffix; ++i) {
-					if (itemExistsAt(i)) {
-						continue;
-					}
-					const auto item
-						= createMaterializedItem(
-							_history[i]);
-					if (item) {
-						items.emplace_back(item);
-					}
-				}
-				if (!items.empty()) {
-					history()->addCreatedLocalSliceBefore(
-						MsgId(_history[suffix].msgId),
-						items);
-				}
-				updateWindow(keepFrom, total - 1);
-				refreshWindowReplies();
-				return;
-			}
-		} else if (_windowHi >= suffix) {
-			auto olderReady = (from >= _windowLo);
-			if (!olderReady
-				&& (from
-					+ kMaterializedWindowCap
-					- 1 >= _windowLo)) {
-				materializeOlderRange(from, _windowLo);
-				_windowLo = from;
-				olderReady = true;
-			}
-			if (olderReady && (from <= _windowHi)) {
-				const auto newLo = std::max(
-					_windowLo,
-					total - budget);
-				destroyRange(_windowLo, newLo);
-				updateWindow(newLo, total - 1);
-				refreshWindowReplies();
-				return;
-			}
+		for (auto i = start; i < stop; ++i) {
+			result.ids.emplace_back(_peer->id, MsgId((*older)[i].msgId));
 		}
 	}
-	if (till >= suffix) {
-		const auto overlap = (_windowLo >= 0)
-			&& (from <= _windowHi + 1)
-			&& (till >= _windowLo);
-		auto lo = overlap ? std::min(from, _windowLo) : from;
-		lo = std::max(lo, total - kMaterializedWindowCap + 1);
-		lo = std::min(lo, idx);
-		buildWindow(lo, total - 1);
-		return;
-	}
-	const auto windowValid = (_windowLo >= 0);
-	if (!windowValid) {
-		buildFresh(from, till);
-		return;
-	}
-	const auto downNeeded = (from < _windowLo);
-	const auto upNeeded = (till > _windowHi);
-	if (downNeeded
-		&& (till <= _windowHi)
-		&& (from + kMaterializedWindowCap - 1 >= _windowLo)
-		&& (_windowHi < suffix)) {
-		const auto newHi = std::min(
-			_windowHi,
-			from + kMaterializedWindowCap - 1);
-		materializeOlderRange(from, _windowLo);
-		destroyRange(newHi + 1, _windowHi + 1);
-		updateWindow(from, newHi);
-		refreshWindowReplies();
-		return;
-	}
-	if (!downNeeded
-		&& upNeeded
-		&& (from <= _windowHi + 1)
-		&& (till - _windowHi <= kSequentialExtension)) {
-		const auto newLo = std::max(
-			_windowLo,
-			till - kMaterializedWindowCap + 1);
-		Assert((suffix >= total) || itemExistsAt(suffix));
-		if ((suffix < total) && itemExistsAt(suffix)) {
-			auto items = std::vector<not_null<HistoryItem*>>();
-			items.reserve(till - _windowHi);
-			for (auto i = _windowHi + 1; i <= till; ++i) {
-				Assert(!itemExistsAt(i));
-				if (const auto item = createMaterializedItem(
-					_history[i])) {
-					items.push_back(
-						not_null<HistoryItem*>(
-						item));
-				}
-			}
-			history()->addCreatedLocalSliceBefore(
-				MsgId(_history[suffix].msgId),
-				items);
-			if (till + 1 >= suffix) {
-				const auto mergedLo = std::max(
-					_windowLo,
-					total
-						- kMaterializedWindowCap
-						- kMaterializedSuffixCap);
-				destroyRange(_windowLo, mergedLo);
-				updateWindow(mergedLo, total - 1);
-			} else {
-				destroyRange(_windowLo, newLo);
-				updateWindow(newLo, till);
-			}
-		} else {
-			for (auto i = _windowHi + 1; i <= till; ++i) {
-				materializeRecord(_history[i]);
-			}
-			destroyRange(_windowLo, newLo);
-			updateWindow(newLo, till);
-		}
-		refreshWindowReplies();
-		return;
-	}
-	buildFresh(from, till);
+	result.skippedBefore = *rank + start;
+	result.skippedAfter = *fullCount - *rank - stop;
+	return _lastSlice = std::move(result);
 }
 
 } // namespace SecretChats

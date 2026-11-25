@@ -3,6 +3,7 @@
 #include <QtCore/QByteArray>
 #include <QtCore/QString>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -31,6 +32,26 @@ public:
 	struct Record {
 		qint64 id = 0;
 		QByteArray value;
+	};
+	enum class HeadFilter {
+		All,
+		Inbox,
+		Inbound,
+		Outbound,
+		InboxTtl,
+		OutboxTtl,
+		UnfinishedUpload,
+		StoredRead,
+		RandomId,
+	};
+	struct HeadQuery {
+		HeadFilter filter = HeadFilter::All;
+		qint64 first = 1;
+		qint64 last = std::numeric_limits<qint64>::max();
+		qint32 maxDate = std::numeric_limits<qint32>::max();
+		quint64 randomId = 0;
+		int limit = -1;
+		bool newestFirst = false;
 	};
 	[[nodiscard]] static std::unique_ptr<SecretChatDatabase> Open(
 		const QString &path,
@@ -73,6 +94,10 @@ public:
 		qint64 id) const;
 	[[nodiscard]] std::optional<std::vector<Record>> list(
 		quint64 chat, Collection kind, int limit = -1) const;
+	[[nodiscard]] std::optional<std::vector<Record>> historyHeads(
+		quint64 chat, const HeadQuery &query) const;
+	[[nodiscard]] std::optional<int> historyHeadCount(
+		quint64 chat, const HeadQuery &query) const;
 	[[nodiscard]] bool readPayloadPage(
 		quint64 chat,
 		std::span<const qint64> ids,
@@ -91,6 +116,9 @@ public:
 	[[nodiscard]] quint64 payloadRowsRead() const {
 		return _payloadRowsRead;
 	}
+	[[nodiscard]] quint64 headRowsRead() const {
+		return _headRowsRead;
+	}
 
 private:
 	explicit SecretChatDatabase(tdesktop_sqlite3 *handle);
@@ -100,6 +128,7 @@ private:
 	tdesktop_sqlite3 *const _handle;
 	QByteArray _contentKey;
 	mutable quint64 _payloadRowsRead = 0;
+	mutable quint64 _headRowsRead = 0;
 	bool _inTransaction = false;
 	bool _rollback = false;
 };

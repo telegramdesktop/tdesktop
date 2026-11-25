@@ -746,36 +746,21 @@ void Instance::readHistoryTill(
 	}
 }
 
-void Instance::ensureFullyMaterialized(not_null<SecretChatData*> peer) {
-	if (const auto chat = chatByRawId(peer->rawId())) {
-		chat->ensureFullyMaterialized();
-	}
-}
-
-SecretMaterializedWindow Instance::materializeAround(
+Data::MessagesSlice Instance::materializeAround(
 		not_null<SecretChatData*> peer,
 		MsgId around,
 		int before,
 		int after) {
 	if (const auto chat = chatByRawId(peer->rawId())) {
-		chat->materializeAround(around, before, after);
-		const auto bounds = chat->materializedWindow();
-		return {
-			.fullCount = int(chat->records().size()),
-			.from = bounds.from,
-			.till = bounds.till,
-		};
+		return chat->materializeAround(around, before, after);
 	}
 	return {};
 }
 
-int Instance::recordIndexByMsgId(
-		not_null<SecretChatData*> peer,
-		MsgId msgId) const {
-	if (const auto chat = chatByRawId(peer->rawId())) {
-		return chat->recordIndexByMsgId(msgId);
-	}
-	return 0;
+bool Instance::replacingHistoryWindow(
+		not_null<SecretChatData*> peer) const {
+	const auto chat = chatByRawId(peer->rawId());
+	return chat && chat->replacingHistoryWindow();
 }
 
 MsgId Instance::firstUnreadMsgId(not_null<SecretChatData*> peer) const {
@@ -838,10 +823,6 @@ bool Instance::saveState(ChatState &state) {
 		SecretChatIdOf(state),
 		snapshot,
 		keys);
-}
-
-std::vector<QByteArray> Instance::loadHeads(SecretChatId id) {
-	return _session->local().readSecretChatHeads(id);
 }
 
 bool Instance::writeHead(

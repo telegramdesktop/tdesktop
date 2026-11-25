@@ -28,10 +28,10 @@ details::SecretChatDatabase *Account::secretChatDatabase() {
 			key,
 			!established);
 		SecretChats::WipeAndClear(key);
-		if (_secretChatDatabase && generation != QByteArray("4")) {
+		if (_secretChatDatabase && generation != QByteArray("5")) {
 			writePrefGeneric(
 				"secret-chats-database",
-				QByteArray("4"));
+				QByteArray("5"));
 			writePrefs();
 		}
 	}

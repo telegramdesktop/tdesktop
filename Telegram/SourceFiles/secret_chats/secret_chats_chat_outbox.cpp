@@ -60,16 +60,9 @@ void Chat::finishSent(uint64 randomId, std::optional<EnvelopeFile> file) {
 		}
 	}
 	auto record = std::optional<HistoryRecord>();
-	const auto found = ranges::lower_bound(
-		_history,
-		msgId,
-		ranges::less(),
-		&HistoryRecord::msgId);
-	const auto index = (found != end(_history)
-		&& found->msgId == msgId
-		&& found->randomId == randomId)
-		? int(found - begin(_history))
-		: -1;
+	const auto found = file ? ensureHead(msgId) : -1;
+	const auto index = (found >= 0 && _history[found].randomId == randomId)
+		? found : -1;
 	const auto rewrite = file
 		&& !rejectedFile
 		&& index >= 0

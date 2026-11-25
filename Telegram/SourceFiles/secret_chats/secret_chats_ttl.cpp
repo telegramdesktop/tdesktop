@@ -17,17 +17,14 @@ bool RecordAlive(const HistoryRecord &record) {
 }
 
 bool Chat::recordAccessible(MsgId msgId) const {
-	const auto i = ranges::lower_bound(
-		_history,
-		msgId.bare,
-		ranges::less(),
-		&HistoryRecord::msgId);
-	return i != end(_history)
-		&& i->msgId == msgId.bare
-		&& RecordAlive(*i)
-		&& !session().local().secretChatRecordDenied(
-			id(),
-			msgId.bare);
+	if (session().local().secretChatRecordDenied(id(), msgId.bare)) {
+		return false;
+	}
+	if (const auto cached = cachedHead(msgId.bare)) {
+		return RecordAlive(*cached);
+	}
+	const auto record = readHead(msgId.bare);
+	return record && RecordAlive(*record);
 }
 
 std::vector<int> Chat::expiredRecordIndexes(TimeId now) {
@@ -37,6 +34,9 @@ std::vector<int> Chat::expiredRecordIndexes(TimeId now) {
 		now);
 	if (ids) {
 		result.reserve(ids->size());
+		for (const auto msgId : *ids) {
+			(void)ensureHead(msgId);
+		}
 		for (const auto msgId : *ids) {
 			const auto index = recordIndexByMsgId(MsgId(msgId));
 			if (index < int(_history.size())

@@ -19,6 +19,8 @@ set(td_secret_core_sources
     storage/details/storage_secret_chat_database.cpp
     storage/details/storage_secret_chat_database_deadline.cpp
     storage/details/storage_secret_chat_database_deadline.h
+    storage/details/storage_secret_chat_database_heads.cpp
+    storage/details/storage_secret_chat_database_heads.h
     storage/details/storage_secret_chat_database.h
     storage/details/storage_secret_chat_deletion_snapshot.cpp
     storage/details/storage_secret_chat_deletion_snapshot.h
