@@ -399,6 +399,18 @@ class StagedHook(unittest.TestCase):
         self.assertIn(".style", why)
         self.assertIn("st::sharePreviewInset", why)
 
+    def test_drop_shadow_effect(self):
+        path = "Telegram/SourceFiles/platform/linux/panel.cpp"
+        source = ("#include <QtWidgets/QGraphicsDropShadowEffect>\n"
+            "using Effect = QGraphicsDropShadowEffect;\n")
+        code, why = self.stage({path: source})
+        self.assertEqual(code, 1, why)
+        for line in (1, 2):
+            self.assertIn(f"{path}:{line}: QGraphicsDropShadowEffect", why)
+        self.assertIn("Ui::BoxShadow", why)
+        code, why = self.stage({path: 'auto text = "QGraphicsDropShadowEffect";\n'})
+        self.assertEqual(code, 0, why)
+
     def test_native_tooltip_calls(self):
         path = "Telegram/SourceFiles/ui/panel.cpp"
         source = ("void setup() {\n\tsetToolTip(text);\n\tbutton->setToolTip(text);\n"
