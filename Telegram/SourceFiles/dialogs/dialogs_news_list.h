@@ -165,7 +165,7 @@ private:
 	void startCollapse(not_null<Ui::NewsRow*> row);
 	void finishCollapse(not_null<Ui::NewsRow*> row);
 	void releaseDislikes();
-	void confirmHidden(int visibleTop = 0, int visibleBottom = -1);
+	void confirmHidden(int visibleTop, int visibleBottom);
 
 	void setupSwipe(not_null<Ui::ElasticScroll*> scroll);
 	[[nodiscard]] Ui::Controls::SwipeHandlerFinishData startSwipe(

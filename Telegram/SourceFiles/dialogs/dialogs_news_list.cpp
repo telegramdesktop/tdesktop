@@ -965,8 +965,8 @@ void NewsList::releaseDislikes() {
 }
 
 // A card outside the visible range is confirmed (§5: its toast closed):
-// its Not interested is sent and the card goes with its Undo. All of them
-// by default, as the list hides.
+// its Not interested is sent and the card goes with its Undo. A hidden list
+// (a search over it) keeps its cards: their dislikes are held on disk.
 void NewsList::confirmHidden(int visibleTop, int visibleBottom) {
 	auto &events = _controller->session().api().feedEvents();
 	auto confirmed = std::vector<not_null<Ui::NewsRow*>>();
@@ -1464,7 +1464,6 @@ void NewsList::showEvent(QShowEvent *e) {
 
 void NewsList::hideEvent(QHideEvent *e) {
 	_shown = false;
-	confirmHidden();
 	if (_readMetrics) {
 		_readMetrics->setScreenActive(false);
 	}
