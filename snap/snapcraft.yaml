@@ -529,23 +529,31 @@ parts:
     rust-channel: 1.96.1
     override-build: |
       cargo init --lib --vcs none --name tdesktop_rust
-      printf 'pub use ::tlottie;\npub use ::wallet_engine;\n' > src/lib.rs
+      printf 'pub use ::tlottie;\npub use ::wallet_engine;\npub use ::tinyasr;\npub use ::tinylid;\n' > src/lib.rs
       cargo add --path ../../tlottie/src --features c-api
       cargo add --path ../../wallet-engine/src
+      cargo add --path ../../tinyasr/src --features c-api
+      cargo add --path ../../tinylid/src --features c-api
       cargo rustc --lib --release \
         --crate-type staticlib --crate-type cdylib \
+        --config "profile.release.package.tinyasr.opt-level=3" \
+        --config "profile.release.package.tinylid.opt-level=3" \
         -- --print native-static-libs
       LIBDIR="$CRAFT_PART_INSTALL/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR"
       INCLUDEDIR="$CRAFT_PART_INSTALL/usr/include"
-      mkdir -p "$LIBDIR" "$INCLUDEDIR/tlottie" "$INCLUDEDIR/wallet_engine"
+      mkdir -p "$LIBDIR" "$INCLUDEDIR/tlottie" "$INCLUDEDIR/wallet_engine" "$INCLUDEDIR/tinyasr" "$INCLUDEDIR/tinylid"
       cp target/release/libtdesktop_rust.a "$LIBDIR/libtdesktop_rust.a"
       cp ../../tlottie/src/include/tlottie.h "$INCLUDEDIR/tlottie/tlottie.h"
+      cp ../../tinyasr/src/include/tinyasr.h "$INCLUDEDIR/tinyasr/tinyasr.h"
+      cp ../../tinylid/src/include/tinylid.h "$INCLUDEDIR/tinylid/tinylid.h"
       cargo run --manifest-path ../../wallet-engine/src/bindgen/cpp/bindgen/Cargo.toml --locked -- \
         --library --out-dir "$INCLUDEDIR/wallet_engine" \
         target/release/libtdesktop_rust.so
     after:
       - tlottie
       - wallet-engine
+      - tinyasr
+      - tinylid
     prime: [-./*]
 
   tlottie:
@@ -566,6 +574,25 @@ parts:
     prime: [-./*]
     after:
       - patches
+
+  tinyasr:
+    plugin: nil
+    build-packages:
+      - git
+    override-pull: |
+      git init .
+      git remote add origin https://github.com/dkaraush/tinyasr.git
+      git sparse-checkout set --cone include src
+      git fetch --depth=1 --filter=blob:none origin e034289132667fa8e87dd8d474a4dc59d447b2dc
+      git checkout FETCH_HEAD
+    prime: [-./*]
+
+  tinylid:
+    source: https://github.com/dkaraush/tinylid.git
+    source-depth: 1
+    source-commit: dc720ee2289ff0cbf5959a888294be1b928ac072
+    plugin: nil
+    prime: [-./*]
 
   webrtc:
     source: https://github.com/desktop-app/tg_owt.git
