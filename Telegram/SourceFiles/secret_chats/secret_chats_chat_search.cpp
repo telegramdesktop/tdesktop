@@ -27,54 +27,38 @@ Chat::SearchResult Chat::searchLocal(
 		const QString &query,
 		MsgId below,
 		int limit) {
-	auto result = SearchResult();
 	const auto trimmed = query.trimmed();
 	if (trimmed.isEmpty() || limit <= 0) {
-		return result;
+		return {};
 	}
 	auto folded = Search::Fold(trimmed);
 	const auto wipe = gsl::finally([&] { WipeAndClear(folded); });
-	if (!_searchCache.valid || _searchCache.folded != folded) {
-		auto matches = session().local().searchSecretChatMessages(
-			id(),
-			folded);
-		if (!matches) {
-			return result;
-		}
+	if (!_searchQuery || *_searchQuery != folded) {
 		invalidateSearchCache();
-		_searchCache.folded = std::move(folded);
-		_searchCache.matches = std::move(*matches);
-		_searchCache.valid = true;
+		_searchQuery = std::make_shared<QString>(std::move(folded));
 	}
 	const auto now = base::unixtime::now();
-	auto expired = session().local().expiredSecretChatMessageIds(id(), now);
-	if (!expired) {
-		return result;
-	}
-	ranges::sort(*expired);
-	auto total = 0;
-	for (const auto msgId : _searchCache.matches) {
-		const auto cached = cachedHead(msgId);
-		if ((cached && !Searchable(*cached, now))
-			|| ranges::binary_search(*expired, msgId)) {
-			continue;
-		}
-		++total;
-		if (below && (MsgId(msgId) >= below)) {
-			continue;
-		}
-		if (int(result.ids.size()) < limit) {
-			result.ids.push_back(msgId);
+	auto hidden = std::vector<int64>();
+	for (const auto &record : _history) {
+		if (!Searchable(record, now)) {
+			hidden.push_back(record.msgId);
 		}
 	}
-	result.total = total;
-	return result;
+	return session().local().searchSecretChatMessages(
+		id(),
+		_searchQuery,
+		below.bare,
+		limit,
+		now,
+		std::move(hidden)
+	).value_or(SearchResult());
 }
 
 void Chat::invalidateSearchCache() {
-	_searchCache.valid = false;
-	WipeAndClear(_searchCache.folded);
-	_searchCache.matches.clear();
+	if (_searchQuery) {
+		WipeAndClear(*_searchQuery);
+		_searchQuery.reset();
+	}
 }
 
 } // namespace SecretChats

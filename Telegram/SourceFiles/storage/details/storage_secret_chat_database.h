@@ -44,6 +44,10 @@ public:
 		StoredRead,
 		RandomId,
 	};
+	struct SearchPage {
+		int total = 0;
+		std::vector<qint64> ids;
+	};
 	struct HeadQuery {
 		HeadFilter filter = HeadFilter::All;
 		qint64 first = 1;
@@ -85,9 +89,13 @@ public:
 	[[nodiscard]] bool eraseIndexedMessages(
 		quint64 chat,
 		std::optional<qint64> id = std::nullopt);
-	[[nodiscard]] std::optional<std::vector<qint64>> searchMessages(
+	[[nodiscard]] std::optional<SearchPage> searchMessages(
 		quint64 chat,
-		const QString &folded) const;
+		const std::shared_ptr<const QString> &query,
+		qint64 below,
+		int limit,
+		qint32 now,
+		std::span<const qint64> hidden);
 	[[nodiscard]] std::optional<QByteArray> get(
 		quint64 chat,
 		Collection kind,
@@ -125,6 +133,11 @@ private:
 	[[nodiscard]] bool write(tdesktop_sqlite3_stmt *statement);
 	[[nodiscard]] bool append(
 		quint64 chat, Collection kind, const QByteArray &value);
+	[[nodiscard]] bool collectSearchMatches(
+		quint64 chat, const QString &folded);
+	std::weak_ptr<const QString> _searchQuery;
+	QByteArray _searchGeneration;
+	quint64 _searchChat = 0;
 	tdesktop_sqlite3 *const _handle;
 	QByteArray _contentKey;
 	mutable quint64 _payloadRowsRead = 0;

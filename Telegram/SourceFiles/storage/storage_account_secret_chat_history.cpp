@@ -266,16 +266,26 @@ bool Account::indexSecretChatMessage(
 		&& db->indexMessage(id.bare, msgId, folded);
 }
 
-auto Account::searchSecretChatMessages(SecretChatId id, const QString &folded)
--> std::optional<std::vector<int64>> {
+auto Account::searchSecretChatMessages(
+		SecretChatId id,
+		const std::shared_ptr<const QString> &query,
+		int64 below,
+		int limit,
+		TimeId now,
+		std::vector<int64> hidden)
+-> std::optional<details::SecretChatDatabase::SearchPage> {
 	const auto db = secretChatDatabase();
-	auto result = db ? db->searchMessages(id.bare, folded) : std::nullopt;
-	if (result) {
-		std::erase_if(
-			*result,
-			[&](int64 msgId) { return secretChatRecordDenied(id, msgId); });
+	if (!db || !loadSecretChatDeletions()) {
+		return std::nullopt;
 	}
-	return result;
+	for (const auto &op : _secretChatDeletions.operations) {
+		if (op.request.chatId == id.bare) {
+			for (const auto &target : op.request.targets) {
+				hidden.push_back(target.msgId);
+			}
+		}
+	}
+	return db->searchMessages(id.bare, query, below, limit, now, hidden);
 }
 
 bool Account::writeSecretChatOutbox(

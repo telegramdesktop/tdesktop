@@ -549,6 +549,9 @@ auto SecretChatDatabase::Open(
 		handle,
 		"PRAGMA main.synchronous=EXTRA; PRAGMA "
 		"witness.synchronous=EXTRA;"
+			"PRAGMA temp_store=MEMORY;"
+			"CREATE TEMP TABLE search_matches(id INTEGER PRIMARY KEY);"
+			"CREATE TEMP TABLE search_hidden(id INTEGER PRIMARY KEY);"
 			"PRAGMA fullfsync=ON; PRAGMA secure_delete=ON; "
 			"PRAGMA "
 				"trusted_schema=OFF;")
@@ -863,13 +866,9 @@ bool SecretChatDatabase::eraseIndexedMessages(
 	});
 }
 
-auto SecretChatDatabase::searchMessages(
-	quint64 chat,
-	const QString &folded) const
--> std::optional<std::vector<qint64>> {
-	if (folded.isEmpty()) {
-		return std::vector<qint64>();
-	}
+bool SecretChatDatabase::collectSearchMatches(
+		quint64 chat,
+		const QString &folded) {
 	auto text = folded.toUtf8();
 	const auto indexed = !text.contains(char(0))
 		&& (std::count_if(
@@ -884,16 +883,15 @@ auto SecretChatDatabase::searchMessages(
 	auto statement = Prepare(
 		_handle,
 		indexed
-		? "SELECT r.msg FROM search_fts CROSS JOIN search_rows r ON "
+		? "INSERT INTO search_matches SELECT r.msg FROM search_fts "
+			"CROSS JOIN search_rows r ON "
 			"r.id=search_fts.rowid"
 			" WHERE search_fts MATCH ?3 AND r.chat=?1 AND "
 				"instr(search_fts.text,?2)>0"
-			" ORDER BY r.msg DESC"
-		: "SELECT r.msg FROM search_rows r CROSS JOIN search_fts ON "
+		: "INSERT INTO search_matches SELECT r.msg FROM search_rows r "
+			"CROSS JOIN search_fts ON "
 			"search_fts.rowid=r.id"
-			" WHERE r.chat=?1 AND instr(search_fts.text,?2)>0 "
-			"ORDER BY "
-				"r.msg DESC");
+			" WHERE r.chat=?1 AND instr(search_fts.text,?2)>0");
 	if (!statement
 		|| tdesktop_sqlite3_bind_int64(
 			statement.get(),
@@ -905,7 +903,7 @@ auto SecretChatDatabase::searchMessages(
 			text.constData(),
 			text.size(),
 			SQLITE_STATIC) != SQLITE_OK) {
-		return std::nullopt;
+		return false;
 	}
 	if (indexed) {
 		phrase.reserve(2 + text.size() + text.count('"'));
@@ -923,21 +921,98 @@ auto SecretChatDatabase::searchMessages(
 				phrase.constData(),
 			phrase.size(),
 					SQLITE_STATIC) != SQLITE_OK) {
+			return false;
+		}
+	}
+	return tdesktop_sqlite3_step(statement.get()) == SQLITE_DONE;
+}
+
+auto SecretChatDatabase::searchMessages(
+		quint64 chat,
+		const std::shared_ptr<const QString> &query,
+		qint64 below,
+		int limit,
+		qint32 now,
+		std::span<const qint64> hidden)
+-> std::optional<SearchPage> {
+	if (!query || query->isEmpty() || limit <= 0) {
+		return SearchPage();
+	}
+	auto snapshot = Prepare(
+		_handle,
+		"SELECT stamp FROM main.generation WHERE id=1");
+	if (!snapshot || tdesktop_sqlite3_step(snapshot.get()) != SQLITE_ROW) {
+		return std::nullopt;
+	}
+	const auto generation = Blob(snapshot, 0);
+	if (_searchQuery.lock() != query
+		|| _searchChat != chat
+		|| _searchGeneration != generation
+		|| _inTransaction) {
+		_searchQuery.reset();
+		if (!Execute(_handle, "DELETE FROM search_matches")
+			|| !collectSearchMatches(chat, *query)) {
+			return std::nullopt;
+		}
+		if (!_inTransaction) {
+			_searchQuery = query;
+			_searchChat = chat;
+			_searchGeneration = generation;
+		}
+	}
+	if (!Execute(_handle, "DELETE FROM search_hidden")) {
+		return std::nullopt;
+	}
+	auto expired = Prepare(
+		_handle,
+		"INSERT INTO search_hidden SELECT id FROM records "
+		"INDEXED BY history_deadlines "
+		"WHERE chat=?1 AND kind=3 AND secret_chat_deadline(value)>0 "
+		"AND secret_chat_deadline(value)<=?2");
+	if (!expired
+		|| tdesktop_sqlite3_bind_int64(expired.get(), 1, chat) != SQLITE_OK
+		|| tdesktop_sqlite3_bind_int(expired.get(), 2, now) != SQLITE_OK
+		|| tdesktop_sqlite3_step(expired.get()) != SQLITE_DONE) {
+		return std::nullopt;
+	}
+	auto hide = Prepare(
+		_handle,
+		"INSERT OR IGNORE INTO search_hidden VALUES(?)");
+	for (const auto id : hidden) {
+		if (!hide
+			|| tdesktop_sqlite3_bind_int64(hide.get(), 1, id) != SQLITE_OK
+			|| tdesktop_sqlite3_step(hide.get()) != SQLITE_DONE
+			|| tdesktop_sqlite3_reset(hide.get()) != SQLITE_OK) {
 			return std::nullopt;
 		}
 	}
-	auto results = std::vector<qint64>();
+	auto result = SearchPage();
+	result.total = Scalar(
+		_handle,
+		"SELECT (SELECT count(*) FROM search_matches) - "
+		"(SELECT count(*) FROM search_hidden h "
+		"CROSS JOIN search_matches m ON m.id=h.id)");
+	auto page = Prepare(
+		_handle,
+		"SELECT id FROM search_matches WHERE id<=?1 AND id NOT IN "
+		"(SELECT id FROM search_hidden) ORDER BY id DESC LIMIT ?2");
+	const auto last = below
+		? std::max(below, qint64(0)) - 1
+		: std::numeric_limits<qint64>::max();
+	if (result.total < 0
+		|| !page
+		|| tdesktop_sqlite3_bind_int64(page.get(), 1, last) != SQLITE_OK
+		|| tdesktop_sqlite3_bind_int(page.get(), 2, limit) != SQLITE_OK) {
+		return std::nullopt;
+	}
 	while (true) {
-		const auto step = tdesktop_sqlite3_step(statement.get());
+		const auto step = tdesktop_sqlite3_step(page.get());
 		if (step == SQLITE_DONE) {
-			return results;
+			return result;
 		} else if (step != SQLITE_ROW) {
 			return std::nullopt;
 		}
-		results.push_back(
-			tdesktop_sqlite3_column_int64(
-			statement.get(),
-			0));
+		result.ids.push_back(tdesktop_sqlite3_column_int64(page.get(), 0));
 	}
 }
 

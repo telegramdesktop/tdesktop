@@ -149,10 +149,7 @@ public:
 
 	void applyMessagesRead(TimeId maxDate, TimeId readAt);
 
-	struct SearchResult {
-		int total = 0;
-		std::vector<int64> ids;
-	};
+	using SearchResult = Storage::details::SecretChatDatabase::SearchPage;
 	[[nodiscard]] SearchResult searchLocal(
 		const QString &query,
 		MsgId below,
@@ -468,12 +465,8 @@ private:
 	bool _replacingHistoryWindow = false;
 	base::Timer _ttlTimer;
 
-	struct SearchCache {
-		QString folded;
-		std::vector<int64> matches;
-		bool valid = false;
-	};
-	SearchCache _searchCache;
+	std::shared_ptr<QString> _searchQuery;
+
 
 	base::flat_map<int64, PendingUpload> _pendingUploads;
 
