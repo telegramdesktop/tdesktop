@@ -13,21 +13,6 @@ namespace {
 using Database = details::SecretChatDatabase;
 using Collection = Database::Collection;
 
-[[nodiscard]] std::optional<QByteArray> OpenPayload(
-		Database &database,
-		quint64 chat,
-		qint64 msgId,
-		const QByteArray &sealed) {
-	auto key = database.get(chat, Collection::RecordKey, msgId);
-	if (!key || key->size() != 32) {
-		return std::nullopt;
-	}
-	const auto wipe = gsl::finally(
-		[&] { SecretChats::WipeAndClear(
-		*key); });
-	return SecretChats::OpenRecordPayload(msgId, *key, sealed);
-}
-
 } // namespace
 
 details::SecretChatLogLocation SecretChatPayloadLocation(
@@ -150,31 +135,50 @@ std::vector<QByteArray> Account::readSecretChatHistoryPayloads(
 		SecretChatId id,
 		const std::vector<std::pair<int64,
 			details::SecretChatLogLocation>> &requests) {
-	auto result = std::vector<QByteArray>();
-	result.reserve(requests.size());
+	auto result = std::vector<QByteArray>(requests.size());
 	const auto db = secretChatDatabase();
-	for (const auto &[msgId, location] : requests) {
-		auto plain = std::optional<QByteArray>();
-		if (db && !secretChatRecordDenied(id, msgId)) {
-			const auto sealed = db->get(
-				id.bare,
-				Collection::Payload,
-				msgId);
-			if (sealed
-				&& !sealed->isEmpty()
-				&& location.offset == msgId
-				&& location.seq == 1
+	if (!db) {
+		return result;
+	}
+	auto ids = std::vector<qint64>();
+	auto slots = std::vector<int>();
+	ids.reserve(requests.size());
+	slots.reserve(requests.size());
+	for (auto i = 0; i != int(requests.size()); ++i) {
+		const auto &[msgId, location] = requests[i];
+		if (location.offset == msgId
+			&& location.seq == 1
+			&& !secretChatRecordDenied(id, msgId)) {
+			ids.push_back(msgId);
+			slots.push_back(i);
+		}
+	}
+	const auto read = db->readPayloadPage(
+		id.bare,
+		ids,
+		[&](int index, QByteArray sealed, QByteArray key) {
+			const auto wipe = gsl::finally([&] {
+				SecretChats::WipeAndClear(key);
+			});
+			const auto slot = slots[index];
+			const auto &[msgId, location] = requests[slot];
+			if (key.size() == 32
+				&& !sealed.isEmpty()
 				&& SecretChatPayloadLocation(
 					msgId,
-					*sealed).mac == location.mac) {
-				plain = OpenPayload(
-					*db,
-					id.bare,
-					msgId,
-					*sealed);
+					sealed).mac == location.mac) {
+				if (auto plain = SecretChats::OpenRecordPayload(
+						msgId,
+						key,
+						sealed)) {
+					result[slot] = std::move(*plain);
+				}
 			}
+		});
+	if (!read) {
+		for (auto &plain : result) {
+			SecretChats::WipeAndClear(plain);
 		}
-		result.push_back(plain ? std::move(*plain) : QByteArray());
 	}
 	return result;
 }

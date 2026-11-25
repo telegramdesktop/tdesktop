@@ -5,6 +5,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -72,6 +73,11 @@ public:
 		qint64 id) const;
 	[[nodiscard]] std::optional<std::vector<Record>> list(
 		quint64 chat, Collection kind, int limit = -1) const;
+	[[nodiscard]] bool readPayloadPage(
+		quint64 chat,
+		std::span<const qint64> ids,
+		const std::function<void(int, QByteArray, QByteArray)> &consume)
+		const;
 	[[nodiscard]] bool enqueueDeferredInbound(
 		quint64 chat, quint64 randomId, const QByteArray &value);
 	[[nodiscard]] bool removeDeferredInbound(

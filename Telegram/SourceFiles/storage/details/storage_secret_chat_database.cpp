@@ -28,6 +28,8 @@ using Digest = std::array<unsigned char, kDigestSize>;
 using Kind = SecretChatDatabase::Collection;
 
 static_assert(int(Kind::Head) == 3);
+static_assert(int(Kind::Payload) == 4);
+static_assert(int(Kind::RecordKey) == 5);
 
 constexpr auto kCreateDeadlineIndex
 	= "CREATE INDEX history_deadlines ON "
@@ -1037,6 +1039,57 @@ auto SecretChatDatabase::list(quint64 chat, Collection kind, int limit) const
 			Blob(statement, 1)
 		});
 	}
+}
+
+bool SecretChatDatabase::readPayloadPage(
+		quint64 chat,
+		std::span<const qint64> ids,
+		const std::function<void(int, QByteArray, QByteArray)> &consume)
+		const {
+	constexpr auto kPageSize = 64;
+	for (auto offset = 0; offset < int(ids.size()); offset += kPageSize) {
+		const auto count = std::min(kPageSize, int(ids.size()) - offset);
+		auto sql = QByteArray("WITH page(slot,id) AS (VALUES ");
+		for (auto i = 0; i != count; ++i) {
+			if (i) {
+				sql += ',';
+			}
+			sql += '(' + QByteArray::number(i) + ",?)";
+		}
+		sql += ") SELECT page.slot,p.value,k.value FROM page"
+			" CROSS JOIN records p ON p.chat=? AND p.kind=4 AND p.id=page.id"
+			" CROSS JOIN records k ON k.chat=p.chat AND k.kind=5"
+			" AND k.id=p.id";
+		auto statement = Prepare(_handle, sql.constData());
+		if (!statement
+			|| tdesktop_sqlite3_bind_int64(
+				statement.get(),
+				count + 1,
+				qint64(chat)) != SQLITE_OK) {
+			return false;
+		}
+		for (auto i = 0; i != count; ++i) {
+			if (tdesktop_sqlite3_bind_int64(
+					statement.get(),
+					i + 1,
+					ids[offset + i]) != SQLITE_OK) {
+				return false;
+			}
+		}
+		auto step = tdesktop_sqlite3_step(statement.get());
+		for (; step == SQLITE_ROW; step = tdesktop_sqlite3_step(
+				statement.get())) {
+			++_payloadRowsRead;
+			consume(
+				offset + tdesktop_sqlite3_column_int(statement.get(), 0),
+				Blob(statement, 1),
+				Blob(statement, 2));
+		}
+		if (step != SQLITE_DONE) {
+			return false;
+		}
+	}
+	return true;
 }
 
 bool SecretChatDatabase::append(
