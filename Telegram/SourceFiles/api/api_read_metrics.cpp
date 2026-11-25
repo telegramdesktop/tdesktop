@@ -8,7 +8,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_read_metrics.h"
 
 #include "apiwrap.h"
-#include "base/call_delayed.h"
 #include "base/random.h"
 #include "base/unixtime.h"
 #include "core/application.h"
@@ -22,6 +21,9 @@ constexpr auto kSendTimeout = crl::time(5000);
 // The server refuses a call over its flood limit whole: at most 100 reads a
 // call, the rest wait for the next one.
 constexpr auto kMaxPerRequest = 100;
+
+// A longer FLOOD_WAIT is waited in parts: base::Timer takes an int.
+constexpr auto kMaxWait = crl::time(3600 * 1000);
 
 } // namespace
 
@@ -62,7 +64,8 @@ QString RecommendationRoleString(RecommendationRole role) {
 
 ReadMetrics::ReadMetrics(not_null<ApiWrap*> api)
 : _api(&api->instance())
-, _timer([=] { send(); }) {
+, _timer([=] { send(); })
+, _ageTimer([=] { dropAged(); }) {
 }
 
 void ReadMetrics::add(
@@ -86,7 +89,7 @@ bool ReadMetrics::isQuitPrevent() {
 
 void ReadMetrics::send() {
 	if (const auto wait = _floodUntil - crl::now(); wait > 0) {
-		_timer.callOnce(wait); // Sent when the server's wait is over.
+		_timer.callOnce(std::min(wait, kMaxWait)); // Sent after the wait.
 		return;
 	}
 	const auto oldest = base::unixtime::now() - kMaxEventAge;
@@ -144,29 +147,18 @@ void ReadMetrics::send() {
 		if (metrics.isEmpty()) {
 			continue;
 		}
-		const auto finish = [=] {
-			_requests.erase(peer);
-			if (Core::Quitting()) {
-				send();
-				if (_requests.empty()) {
-					Core::App().quitPreventFinished();
-				}
-			} else if (!_pending.empty() && !_timer.isActive()) {
-				_timer.callOnce(kSendTimeout);
-			}
-		};
 		const auto requestId = _api.request(MTPmessages_ReportReadMetrics(
 			peer->input(),
 			MTP_vector<MTPInputMessageReadMetric>(std::move(metrics))
 		)).done([=](const MTPBool &) {
-			finish();
+			finish(peer);
 		}).fail([=](const MTP::Error &error) {
 			// The server wrote nothing on FLOOD_WAIT: the reads go again
 			// after the wait, ahead of the ones queued since. Any other
 			// error drops them, and so does any error at quit.
 			const auto flood = u"FLOOD_WAIT_"_q;
 			if (!error.type().startsWith(flood) || Core::Quitting()) {
-				finish();
+				finish(peer);
 				return;
 			}
 			_requests.erase(peer);
@@ -175,21 +167,49 @@ void ReadMetrics::send() {
 			const auto seconds = error.type().mid(flood.size()).toInt();
 			const auto now = crl::now();
 			_floodUntil = std::max(_floodUntil, now + seconds * crl::time(1000));
-			_timer.callOnce(_floodUntil - now);
+			_timer.callOnce(std::min(_floodUntil - now, kMaxWait));
 		}).handleAllErrors().send();
 
-		_requests.emplace(peer, requestId);
+		_requests.emplace(peer, Request{ requestId, first + kMaxEventAge });
+	}
+	dropAged();
+}
 
-		// A call MTP still holds (offline) is dropped once its oldest read
-		// ages: reads are sent at most once.
-		const auto delay = (first - oldest) * crl::time(1000);
-		base::call_delayed(delay, this, [=] {
-			const auto j = _requests.find(peer);
-			if (j != end(_requests) && j->second == requestId) {
-				_api.request(requestId).cancel();
-				finish();
-			}
-		});
+void ReadMetrics::finish(not_null<PeerData*> peer) {
+	_requests.erase(peer);
+	if (Core::Quitting()) {
+		send();
+		if (_requests.empty()) {
+			Core::App().quitPreventFinished();
+		}
+	} else if (!_pending.empty() && !_timer.isActive()) {
+		_timer.callOnce(kSendTimeout);
+	}
+}
+
+// A call MTP still holds (offline) is dropped once its oldest read ages:
+// reads are sent at most once. One timer, for the next call to age.
+void ReadMetrics::dropAged() {
+	const auto now = base::unixtime::now();
+	auto aged = std::vector<std::pair<not_null<PeerData*>, mtpRequestId>>();
+	auto next = std::numeric_limits<TimeId>::max();
+	for (const auto &[peer, request] : _requests) {
+		if (request.expires <= now) {
+			aged.emplace_back(peer, request.id);
+		} else {
+			next = std::min(next, request.expires);
+		}
+	}
+	for (const auto &[peer, id] : aged) {
+		// finish() may send, and that may drop or replace a later one.
+		const auto i = _requests.find(peer);
+		if (i != end(_requests) && i->second.id == id) {
+			_api.request(id).cancel();
+			finish(peer);
+		}
+	}
+	if (next != std::numeric_limits<TimeId>::max()) {
+		_ageTimer.callOnce((next - now) * crl::time(1000));
 	}
 }
 

@@ -88,13 +88,22 @@ public:
 	void send();
 
 private:
+	struct Request {
+		mtpRequestId id = 0;
+		TimeId expires = 0;
+	};
+
+	void finish(not_null<PeerData*> peer);
+	void dropAged();
+
 	MTP::Sender _api;
 	rpl::event_stream<> _flushRequests;
 	base::flat_map<
 		not_null<PeerData*>,
 		std::vector<FinalizedReadMetric>> _pending;
-	base::flat_map<not_null<PeerData*>, mtpRequestId> _requests;
+	base::flat_map<not_null<PeerData*>, Request> _requests;
 	base::Timer _timer;
+	base::Timer _ageTimer;
 	crl::time _floodUntil = 0;
 
 };
