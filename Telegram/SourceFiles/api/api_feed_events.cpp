@@ -20,7 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Api {
 namespace {
 
-constexpr auto kSendTimeout = crl::time(1000);
+constexpr auto kSendTimeout = crl::time(5000);
 constexpr auto kOutboxPref = "feed_events_outbox"_cs;
 constexpr auto kHeldPref = "feed_events_held"_cs;
 constexpr auto kMaxPerRequest = 100;
@@ -136,6 +136,18 @@ constexpr auto kMaxListViews = 10000;
 	return QByteArray(
 		reinterpret_cast<const char*>(buffer.constData()),
 		buffer.size() * sizeof(mtpPrime));
+}
+
+// An empty list leaves no key in the prefs.
+void WriteOrClear(
+		Storage::Account &local,
+		std::string_view key,
+		const QVector<MTPInputFeedEvent> &events) {
+	if (events.isEmpty()) {
+		local.clearPref(key);
+	} else {
+		local.writePref<QByteArray>(key, WriteEvents(events));
+	}
 }
 
 } // namespace
@@ -265,14 +277,20 @@ void FeedEvents::push(MTPInputFeedEvent &&event) {
 void FeedEvents::sendRating(const MTPInputFeedEvent &event) {
 	const auto &data = event.data();
 	const auto randomId = data.vrandom_id()->v;
+	const auto post = RatedPost(data);
 	const auto answered = [=] {
 		_ratings.removeIf([&](const MTPInputFeedEvent &event) {
 			return (event.data().vrandom_id()->v == randomId);
 		});
+		if (ranges::none_of(_ratings, [&](const MTPInputFeedEvent &event) {
+			return (RatedPost(event.data()) == post);
+		})) {
+			_lastRatings.remove(post);
+		}
 		save();
 		checkQuit();
 	};
-	auto &last = _lastRatings[RatedPost(data)];
+	auto &last = _lastRatings[post];
 	last = (qs(data.vaction()) == u"like_post"_q)
 		? _api.request(MTPfeed_LikePost(
 			data.vpeer(),
@@ -324,8 +342,10 @@ void FeedEvents::send() {
 	for (const auto &event : events) {
 		end = std::min(end, EventEnd(event));
 	}
+	// A clock set back makes an event look new: an hour at most.
 	const auto now = base::unixtime::now();
-	_ageTimer.callOnce((end + kMaxEventAge - now) * crl::time(1000));
+	const auto delay = std::min(end + kMaxEventAge - now, kMaxEventAge);
+	_ageTimer.callOnce(delay * crl::time(1000));
 }
 
 void FeedEvents::resend() {
@@ -393,9 +413,7 @@ void FeedEvents::save() {
 void FeedEvents::writeOutbox() {
 	if (base::take(_saveQueued)) {
 		prune();
-		_session->local().writePref<QByteArray>(
-			kOutboxPref,
-			WriteEvents(_pending + _ratings));
+		WriteOrClear(_session->local(), kOutboxPref, _pending + _ratings);
 	}
 }
 
@@ -405,7 +423,7 @@ void FeedEvents::saveHeld() {
 	for (const auto &[randomId, event] : _held) {
 		events.push_back(event);
 	}
-	_session->local().writePref<QByteArray>(kHeldPref, WriteEvents(events));
+	WriteOrClear(_session->local(), kHeldPref, events);
 }
 
 } // namespace Api
