@@ -42,6 +42,17 @@ using ShownMedia = ::Media::View::ShownMedia;
 using ShownMediaState = ::Media::View::ShownMediaState;
 using TrackState = ::Media::Player::TrackState;
 
+// Nothing from Saved, nor of a channel that will not open.
+[[nodiscard]] bool Reported(
+		not_null<HistoryItem*> item,
+		not_null<ChannelData*> channel) {
+	const auto place = item->history()->peer;
+	return !place->isSelf()
+		&& (channel == place
+			|| (!channel->isForbidden()
+				&& (channel->isPublic() || channel->amParticipant())));
+}
+
 [[nodiscard]] std::optional<Api::FeedEvent> VisitEvent(
 		not_null<HistoryItem*> item,
 		const Api::ReadMetricTag &tag,
@@ -51,11 +62,14 @@ using TrackState = ::Media::Player::TrackState;
 		item = group->items.front();
 	}
 	const auto source = ReadSource(item);
-	if (!source) {
+	const auto peer = source
+		? item->history()->owner().peer(source->peer)->asChannel()
+		: nullptr;
+	if (!peer || !Reported(item, peer)) {
 		return std::nullopt;
 	}
 	return Api::FeedEvent{
-		.peer = item->history()->owner().peer(source->peer),
+		.peer = peer,
 		.msgId = source->msg,
 		.action = action,
 		.kind = kind,
@@ -64,8 +78,8 @@ using TrackState = ::Media::Player::TrackState;
 }
 
 // A forward's header tapped where a mention would report: open_channel of
-// the source channel and post, the place's surface, no slate. Nothing from
-// Saved, for the place's own channel, or for a channel that will not open.
+// the source channel and post, the place's surface, no slate. Nothing for
+// the place's own channel.
 [[nodiscard]] std::optional<Api::FeedEvent> ForwardHeaderEvent(
 		not_null<HistoryItem*> item,
 		const Api::ReadMetricTag &tag) {
@@ -78,9 +92,8 @@ using TrackState = ::Media::Player::TrackState;
 	if (!ReadSource(item)
 		|| !channel
 		|| from == place
-		|| place->isSelf()
-		|| channel->isForbidden()
-		|| (!channel->isPublic() && !channel->amParticipant())) {
+		|| !IsServerMsgId(item->originalId())
+		|| !Reported(item, channel)) {
 		return std::nullopt;
 	}
 	return Api::FeedEvent{
@@ -371,8 +384,10 @@ void ReportVisitPostLinkCopy(
 		FullMsgId itemId) {
 	auto &session = list->session();
 	const auto item = session.data().message(itemId);
-	if (!item || !item->hasDirectLink()) {
-		return;
+	if (!item
+		|| !item->hasDirectLink()
+		|| !item->history()->peer->isBroadcast()) {
+		return; // The link copied is the place's, not the channel post's.
 	}
 	const auto event = VisitEvent(
 		item,
