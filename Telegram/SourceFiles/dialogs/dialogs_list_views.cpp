@@ -14,6 +14,9 @@ namespace {
 
 constexpr auto kStandstill = crl::time(2000);
 
+// A list left open while away is no longer read: capped as a post's read.
+constexpr auto kMaxDuration = 5 * 60 * crl::time(1000);
+
 } // namespace
 
 ListViews::ListViews(Fn<std::vector<FullMsgId>()> rows, Send send)
@@ -53,7 +56,7 @@ void ListViews::collect() {
 
 void ListViews::finish() {
 	_timer.cancel();
-	const auto duration = crl::now() - _start;
+	const auto duration = std::min(crl::now() - _start, kMaxDuration);
 	for (const auto &id : base::take(_collected)) {
 		_send(id, _startTime, duration);
 	}
