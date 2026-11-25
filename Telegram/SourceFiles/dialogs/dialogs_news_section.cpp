@@ -613,6 +613,9 @@ NewsSection::List NewsSection::createList(
 		object_ptr<NewsList>(scroll, controller(), type, topSkip)).data();
 	const auto result = List{ .scroll = scroll, .list = list };
 
+	scroll->setOverscrollEdges(nullptr, [=] {
+		return list->_feed && list->_feed->full();
+	});
 	scroll->setCustomWheelProcess([=](not_null<QWheelEvent*> e) {
 		const auto phase = e->phase();
 		const auto generated = list->_tabSelected
@@ -687,6 +690,9 @@ void NewsSection::updateSearchQuery(const QString &query) {
 	const auto toggled = (_searchQuery.isEmpty() != query.isEmpty());
 	_searchQuery = query;
 	_results.list->search(QString());
+	if (_results.scroll->position().overscroll > 0) {
+		_results.scroll->clearOverscroll();
+	}
 	_results.scroll->scrollToY(0);
 	if (query.isEmpty()) {
 		_searchTimer.cancel();
