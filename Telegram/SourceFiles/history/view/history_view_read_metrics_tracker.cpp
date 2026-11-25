@@ -42,7 +42,7 @@ Api::EventSurface ChatReadSurface(not_null<PeerData*> peer) {
 }
 
 std::optional<FullMsgId> ReadSource(not_null<HistoryItem*> item) {
-	if (!item->isRegular()) {
+	if (!item->isRegular() || item->isService()) {
 		return std::nullopt;
 	} else if (item->history()->peer->isBroadcast()) {
 		return item->fullId();

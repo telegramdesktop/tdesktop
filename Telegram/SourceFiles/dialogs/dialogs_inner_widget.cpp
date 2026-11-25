@@ -6046,6 +6046,7 @@ std::vector<FullMsgId> InnerWidget::listViewRows() const {
 		if (row->top() >= top
 			&& item
 			&& item->isRegular()
+			&& !item->isService()
 			&& history->peer->isBroadcast()
 			&& history->unreadCount() > 0) {
 			const auto group = history->owner().groups().find(item);
