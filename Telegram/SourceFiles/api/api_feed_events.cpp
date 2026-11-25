@@ -30,6 +30,7 @@ constexpr auto kMaxRetryShift = 7;
 constexpr auto kMaxRefusals = 3;
 constexpr auto kMaxHold = crl::time(kMaxEventAge) * 1000;
 constexpr auto kMaxDuration = crl::time(std::numeric_limits<int>::max());
+constexpr auto kMaxListViews = 10000;
 
 [[nodiscard]] QString ActionString(FeedAction action) {
 	switch (action) {
@@ -158,6 +159,9 @@ void FeedEvents::add(
 		TimeId eventTime,
 		std::optional<crl::time> duration) {
 	if (event.action == FeedAction::ListView) {
+		if (_listViews.size() >= kMaxListViews) {
+			_listViews.clear();
+		}
 		if (!_listViews.emplace(event.peer->id, event.msgId).second) {
 			return;
 		}
