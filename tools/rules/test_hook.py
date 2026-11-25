@@ -359,6 +359,49 @@ class StagedHook(unittest.TestCase):
         self.repo.put(files)
         return self.repo.staged()
 
+    def test_convert_scale_integer_literals(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        self.repo.commit({path: "auto existing = style::ConvertScale(2);\n"})
+        valid = ('auto existing = style::ConvertScale(2);\n'
+            'auto real = style::ConvertScale(8.);\n'
+            'auto dynamic = style::ConvertScale(size);\n'
+            'auto text = "style::ConvertScale(8)";\n'
+            '// style::ConvertScale(8);\n'
+            'auto hexFloat = style::ConvertScale(0x1p2);\n')
+        code, why = self.stage({path: valid})
+        self.assertEqual(code, 0, why)
+        invalid = ('auto decimal = style::ConvertScale(8);\n'
+            'auto hex = ::style :: ConvertScale(0xFFu);\n'
+            'auto negative = ConvertScale((-8), scale);\n')
+        code, why = self.stage({path: valid + invalid})
+        self.assertEqual(code, 1, why)
+        for line in (7, 8, 9):
+            self.assertIn(f"{path}:{line}: ConvertScale()", why)
+        self.assertIn(".style", why)
+        self.assertIn("st::sharePreviewInset", why)
+
+    def test_native_tooltip_calls(self):
+        path = "Telegram/SourceFiles/ui/panel.cpp"
+        source = ("void setup() {\n\tsetToolTip(text);\n\tbutton->setToolTip(text);\n"
+            "\tbutton.setToolTip(text);\n\tQWidget::setToolTip(text);\n}\n")
+        code, why = self.stage({path: source})
+        self.assertEqual(code, 1, why)
+        for line in (2, 3, 4, 5):
+            self.assertIn(f"{path}:{line}: Telegram Desktop forbids native Qt", why)
+        self.assertIn("Ui::InstallTooltip(widget, callback)", why)
+        self.assertIn("Ui::Tooltip", why)
+        self.assertIn('"ui/widgets/tooltip.h"', why)
+
+        self.repo.commit({path: source})
+        code, why = self.stage({
+            path: source + 'auto sample = "button->setToolTip(text)";\n'
+                + "void show() {\n\tUi::InstallTooltip(button, callback);\n}\n",
+            "Telegram/SourceFiles/platform/linux/tray.cpp": source,
+            "Telegram/SourceFiles/ui/panel_linux.cpp": source,
+            "Telegram/SourceFiles/ui/webview_linux_shell.h": source,
+        })
+        self.assertEqual(code, 0, why)
+
     def test_manual_painter_quality(self):
         base = ("void paint(QPainter &p) {\n"
             "\tp.setRenderHints(\n\t\tQPainter::Antialiasing);\n}\n")
@@ -380,27 +423,6 @@ class StagedHook(unittest.TestCase):
                 "\t\t| QPainter::Antialiasing | QPainter::LosslessImageRendering);"):
             code, why = self.stage({"a.cpp": "void paint() {\n\t" + statement + "\n}\n"})
             self.assertEqual(code, 0, why)
-
-    def test_convert_scale_integer_literals(self):
-        path = "Telegram/SourceFiles/boxes/panel.cpp"
-        self.repo.commit({path: "auto existing = style::ConvertScale(2);\n"})
-        valid = ('auto existing = style::ConvertScale(2);\n'
-            'auto real = style::ConvertScale(8.);\n'
-            'auto dynamic = style::ConvertScale(size);\n'
-            'auto text = "style::ConvertScale(8)";\n'
-            '// style::ConvertScale(8);\n'
-            'auto hexFloat = style::ConvertScale(0x1p2);\n')
-        code, why = self.stage({path: valid})
-        self.assertEqual(code, 0, why)
-        invalid = ('auto decimal = style::ConvertScale(8);\n'
-            'auto hex = ::style :: ConvertScale(0xFFu);\n'
-            'auto negative = ConvertScale((-8), scale);\n')
-        code, why = self.stage({path: valid + invalid})
-        self.assertEqual(code, 1, why)
-        for line in (7, 8, 9):
-            self.assertIn(f"{path}:{line}: ConvertScale()", why)
-        self.assertIn(".style", why)
-        self.assertIn("st::sharePreviewInset", why)
 
     def test_short_lambda_parameter_stays_with_capture(self):
         code, why = self.stage({"a.cpp": "void setup() {\n"
