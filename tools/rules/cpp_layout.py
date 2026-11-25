@@ -55,6 +55,8 @@ NATIVE_TOOLTIP_MESSAGE = (
     ' See Telegram/lib_ui/ui/widgets/tooltip.cpp for the implementation.')
 INCLUDE_ORDER_MESSAGE = "Sort the include block with the Python formatter."
 INLINE_METHOD_MESSAGE = "Define the method outside the class body."
+BRACED_ARGUMENT_MESSAGE = ("Indent the multiline braced argument one tab per level"
+    " and align each closing brace with its opening line.")
 INITIALIZER_ENTRY_MESSAGE = "Put each entry of the multiline initializer on its own line."
 TERNARY_BRACE_MESSAGE = "Align the closing brace with the ternary branch marker."
 NEW_EXPRESSION_MESSAGE = (
@@ -330,12 +332,79 @@ def inline_method_error(node, added_lines, line_at):
     return None
 
 
+def braced_argument_indent_edits(node, source, line_starts, line_at):
+    def value_of(initializer):
+        parent = initializer.parent
+        return parent if parent and parent.type == "compound_literal_expression" else initializer
+
+    argument = value_of(node)
+    context = argument.parent
+    if context is None or node.has_error:
+        return []
+    owner = context
+    while owner is not None and owner.type == "initializer_pair":
+        initializer = owner.parent
+        if initializer is None or initializer.type != "initializer_list":
+            return []
+        owner = value_of(initializer).parent
+    if owner is None or owner.type != "argument_list":
+        return []
+
+    first = line_at(argument.start_byte)
+    opening = line_at(node.start_byte)
+    last = line_at(node.end_byte - 1)
+    if opening == last:
+        return []
+
+    context_line = line_at(context.start_byte)
+    context_start = line_starts[context_line - 1]
+    context_indent = re.compile(rb"[ \t]*").match(source, context_start).group()
+    brace_indent = context_indent + (b"\t" if first != context_line else b"")
+    edits = []
+
+    def set_indent(offset, expected):
+        start = line_starts[line_at(offset) - 1]
+        actual = source[start:offset]
+        if not actual.strip() and actual != expected:
+            edits.append((start, offset, expected))
+            return actual
+        return None
+
+    if first != context_line:
+        if source[line_starts[first - 1]:argument.start_byte].strip():
+            return []
+        set_indent(argument.start_byte, brace_indent)
+    entry_indent = brace_indent + b"\t"
+    for child in node.named_children:
+        if child.is_extra:
+            continue
+        line = line_at(child.start_byte)
+        if line == opening:
+            continue
+        old_indent = set_indent(child.start_byte, entry_indent)
+        if old_indent is None or re.search(
+                rb'R"|/\*|\\\r?\n|(?m:^[ \t]*#)', child.text):
+            continue
+        for continuation in range(line + 1, line_at(child.end_byte - 1) + 1):
+            start = line_starts[continuation - 1]
+            end = source.find(b"\n", start)
+            raw = source[start:end if end != -1 else len(source)]
+            if not raw.strip() or not raw.startswith(old_indent):
+                continue
+            if fits_width(entry_indent + raw[len(old_indent):]):
+                edits.append((start, start + len(old_indent), entry_indent))
+    set_indent(node.end_byte - 1, brace_indent)
+    return edits
+
+
 def initializer_layout_errors(node, source, line_starts, added_lines, line_at):
     if node.has_error:
         return
     first, last = line_at(node.start_byte), line_at(node.end_byte - 1)
     if first == last:
         return
+    for start, _, _ in braced_argument_indent_edits(node, source, line_starts, line_at):
+        yield line_at(start), BRACED_ARGUMENT_MESSAGE
     entries = [child for child in node.named_children if not child.is_extra]
     parent = node.parent
     call = parent.parent if parent is not None and parent.type == "argument_list" else None
@@ -802,6 +871,33 @@ def layout_errors(source, added_lines, path=""):
             yield line_at(node.start_byte), NEW_EXPRESSION_MESSAGE
 
 
+def format_braced_argument_indentation(source, added_lines, *, keep_width=False):
+    added_lines = sorted(set(added_lines))
+    parser = Parser(CPP)
+    while True:
+        starts = starts_of_lines(source)
+        ends = starts[1:] + [len(source)]
+
+        def line_at(offset):
+            return bisect_right(starts, offset)
+
+        edits = []
+        covered_until = -1
+        for node in changed_nodes(parser.parse(source).root_node, added_lines, line_at):
+            if node.type != "initializer_list" or node.start_byte < covered_until:
+                continue
+            fixes = braced_argument_indent_edits(node, source, starts, line_at)
+            if keep_width and any(not fits_width(indent + source[stop:ends[line_at(stop) - 1]])
+                                  for _, stop, indent in fixes):
+                continue
+            if fixes:
+                edits.extend(fixes)
+                covered_until = node.end_byte
+        if not edits:
+            return source
+        source = apply_layout_edits(source, edits)
+
+
 def apply_layout_edits(source, edits):
     chunks, start = [], 0
     for first, last, replacement in sorted(edits):
@@ -847,6 +943,9 @@ def main():
             joined = join_short_layouts(formatted)
             formatted = closing_parenthesis.apply(joined,
                 closing_parenthesis.inspect(joined, LAYOUT))
+            formatted = format_braced_argument_indentation(
+                formatted, range(1, len(starts_of_lines(formatted)) + 1),
+                keep_width=True)
         if formatted != source:
             path.write_bytes(formatted)
 

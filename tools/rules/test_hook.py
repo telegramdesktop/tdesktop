@@ -673,6 +673,74 @@ class StagedHook(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("a.cpp:6: Put each argument of the multiline call", why)
 
+    def test_multiline_braced_argument_indents_members_and_closer(self):
+        source = ("void send() {\n"
+            "\tenqueueAndSend(\n"
+            "\t\t{\n"
+            "\t\t.seq = seq,\n"
+            "\t\t.wrapper = std::move(wrapper),\n"
+            "\t},\n"
+            "\t\t&record);\n"
+            "}\n")
+        code, why = self.stage({"a.cpp": source})
+        self.assertEqual(code, 1, why)
+        for line in (4, 5, 6):
+            self.assertIn(f"a.cpp:{line}: Indent the multiline braced argument",
+                          why)
+        source = source.replace("\t\t.", "\t\t\t.").replace("\t},", "\t\t},")
+        code, why = self.stage({"a.cpp": source})
+        self.assertEqual(code, 0, why)
+
+    def test_braced_argument_formatter_preserves_nested_layout(self):
+        from cpp_layout import format_braced_argument_indentation
+        broken = ("void send() {\n"
+            "\tenqueue(\n"
+            "\t\tPacket{\n"
+            "\t\t.value = make(\n"
+            "\t\t\tkey,\n"
+            "\t\t\tvalue),\n"
+            "\t},\n"
+            "\t\tdone);\n"
+            "}\n").encode()
+        expected = ("void send() {\n"
+            "\tenqueue(\n"
+            "\t\tPacket{\n"
+            "\t\t\t.value = make(\n"
+            "\t\t\t\tkey,\n"
+            "\t\t\t\tvalue),\n"
+            "\t\t},\n"
+            "\t\tdone);\n"
+            "}\n").encode()
+        lines = range(1, 10)
+        self.assertEqual(format_braced_argument_indentation(broken, lines),
+                         expected)
+        self.assertEqual(format_braced_argument_indentation(expected, lines),
+                         expected)
+        self.assertEqual(format_braced_argument_indentation(broken, [8]),
+                         broken)
+        path = Path(self.repo.path) / "indent.cpp"
+        path.write_bytes(broken)
+        subprocess.run([sys.executable, CPP_LAYOUT, "--fix", str(path)],
+                       check=True)
+        self.assertEqual(path.read_bytes(), expected)
+
+    def test_nested_field_of_braced_argument_keeps_its_own_indent(self):
+        source = ("void send() {\n"
+            "\tenqueue(\n"
+            "\t\t{\n"
+            "\t\t\t.packet =\n"
+            "\t\t\t\tPacket{\n"
+            "\t\t\t\t.id = id,\n"
+            "\t\t\t},\n"
+            "\t\t},\n"
+            "\t\tdone);\n"
+            "}\n")
+        code, why = self.stage({"a.cpp": source})
+        self.assertEqual(code, 1, why)
+        for line in (6, 7):
+            self.assertIn(f"a.cpp:{line}: Indent the multiline braced argument",
+                          why)
+
     def test_nonempty_call_rejects_a_standalone_closer(self):
         code, why = self.stage({"a.cpp": "void draw() {\n"
             "\tauto x = value(\n\t\tactive ? 1. : 0.\n\t);\n"
