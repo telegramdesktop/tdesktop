@@ -359,6 +359,28 @@ class StagedHook(unittest.TestCase):
         self.repo.put(files)
         return self.repo.staged()
 
+    def test_manual_painter_quality(self):
+        base = ("void paint(QPainter &p) {\n"
+            "\tp.setRenderHints(\n\t\tQPainter::Antialiasing);\n}\n")
+        self.repo.commit({"a.cpp": base})
+        for flags in ("QPainter::Antialiasing | QPainter::SmoothPixmapTransform",
+                "(QPainter::SmoothPixmapTransform | QPainter::Antialiasing)\n"
+                "\t\t\t| QPainter::TextAntialiasing, true"):
+            code, why = self.stage({"a.cpp": base.replace("QPainter::Antialiasing", flags)})
+            self.assertEqual(code, 1, why)
+            self.assertIn("a.cpp:2: Replace the manual high-quality", why)
+            self.assertIn("auto hq = PainterHighQualityEnabler(p);", why)
+
+        for statement in ("auto hq = PainterHighQualityEnabler(p);",
+                "p.setRenderHints(QPainter::Antialiasing);",
+                "p.setRenderHints(p.renderHints());",
+                "p.setRenderHints(\n\t\tQPainter::SmoothPixmapTransform\n"
+                "\t\t\t| QPainter::Antialiasing,\n\t\tfalse);",
+                "p.setRenderHints(QPainter::SmoothPixmapTransform\n"
+                "\t\t| QPainter::Antialiasing | QPainter::LosslessImageRendering);"):
+            code, why = self.stage({"a.cpp": "void paint() {\n\t" + statement + "\n}\n"})
+            self.assertEqual(code, 0, why)
+
     def test_convert_scale_integer_literals(self):
         path = "Telegram/SourceFiles/boxes/panel.cpp"
         self.repo.commit({path: "auto existing = style::ConvertScale(2);\n"})

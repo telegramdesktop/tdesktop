@@ -41,6 +41,12 @@ INTEGER_LITERAL = re.compile(
     rb"[+-]?(?:0[xX][0-9a-fA-F](?:'?[0-9a-fA-F])*"
     rb"|0[bB][01](?:'?[01])*|[0-9](?:'?[0-9])*)"
     rb"(?:[uU](?:ll|LL|[lLzZ])?|(?:ll|LL|[lLzZ])[uU]?)?")
+PAINTER_QUALITY_MESSAGE = (
+    'Replace the manual high-quality render hints with a named guard: include'
+    ' "ui/painter.h" and declare auto hq = PainterHighQualityEnabler(p); using your'
+    ' QPainter reference (dereference a pointer). Keep the guard alive for all'
+    ' drawing that needs the hints. It enables Antialiasing, SmoothPixmapTransform'
+    ' and TextAntialiasing and restores the previous hints when the scope ends.')
 INCLUDE_ORDER_MESSAGE = "Sort the include block with the Python formatter."
 INLINE_METHOD_MESSAGE = "Define the method outside the class body."
 INITIALIZER_ENTRY_MESSAGE = "Put each entry of the multiline initializer on its own line."
@@ -648,6 +654,34 @@ def layout_join(node, source, line_starts, line_at):
     return None
 
 
+def manual_painter_quality(node):
+    function = node.child_by_field_name("function")
+    field = function.child_by_field_name("field") if function else None
+    if field is None or field.text != b"setRenderHints" or node.has_error:
+        return False
+    args = [arg for arg in node.child_by_field_name("arguments").named_children
+        if not arg.is_extra]
+    if len(args) != 1 and not (len(args) == 2 and args[1].type == "true"):
+        return False
+    pending = [args[0]]
+    hints = set()
+    while pending:
+        term = pending.pop()
+        if term.type == "parenthesized_expression":
+            pending.extend(child for child in term.named_children if not child.is_extra)
+        elif term.type == "binary_expression" and term.child_by_field_name("operator").type == "|":
+            pending.extend((term.child_by_field_name("left"), term.child_by_field_name("right")))
+        elif term.type == "qualified_identifier":
+            scope = term.child_by_field_name("scope")
+            if scope is None or scope.text != b"QPainter":
+                return False
+            hints.add(term.child_by_field_name("name").text)
+        else:
+            return False
+    required = {b"Antialiasing", b"SmoothPixmapTransform"}
+    return required <= hints <= required | {b"TextAntialiasing"}
+
+
 def convert_scale_integer(node):
     function = node.child_by_field_name("function")
     if function is not None and function.type == "qualified_identifier":
@@ -708,6 +742,8 @@ def layout_errors(source, added_lines, path=""):
         if node.type == "call_expression":
             if application and convert_scale_integer(node):
                 yield line_at(node.start_byte), CONVERT_SCALE_MESSAGE
+            if manual_painter_quality(node):
+                yield line_at(node.start_byte), PAINTER_QUALITY_MESSAGE
             split = member_call_layout(node, source, line_starts, line_at)
             if split is not None:
                 first, arrow, _ = split
