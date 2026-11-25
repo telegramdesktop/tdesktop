@@ -21,6 +21,9 @@ class Session;
 
 namespace Api {
 
+inline constexpr auto kNewsFeedPerPage = 30;
+inline constexpr auto kNewsFeedPerPageMax = 200;
+
 enum class NewsFeedType : uchar {
 	ForYou,
 	Added,
@@ -31,6 +34,7 @@ struct NewsFeedPage {
 	std::vector<int> ranks;
 	std::optional<uint64> recommendationId;
 	int interests = -1;
+	int units = 0;
 	bool advanced = false;
 };
 
@@ -45,14 +49,14 @@ public:
 		NewsFeedType type,
 		const QString &query);
 
-	void requestNext();
+	void requestNext(int limit = kNewsFeedPerPage);
 
 	[[nodiscard]] bool loading() const;
 	[[nodiscard]] bool full() const;
 	[[nodiscard]] rpl::producer<NewsFeedPage> pages() const;
 
 private:
-	void requestForYou();
+	void requestForYou(int limit);
 	void applyPage(const MTPDfeed_feedMessages &data);
 	void applyForYou(const MTPDfeed_forYouFeed &data);
 

@@ -48,7 +48,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Dialogs {
 namespace {
 
-constexpr auto kPreloadScreens = 2;
+constexpr auto kKeepMediaScreens = 2;
+constexpr auto kLoadAheadHalfScreens = 9;
+constexpr auto kPortionHalfScreens = 7;
 constexpr auto kCollapseDelay = crl::time(3000);
 constexpr auto kCollapseDuration = crl::time(150);
 
@@ -87,6 +89,20 @@ HistoryView::Context FullHeightDelegate::elementContext() {
 
 [[nodiscard]] bool IsReadPosition(const Data::MessagePosition &position) {
 	return IsServerMsgId(position.fullId.msg) && (position.date > 0);
+}
+
+[[nodiscard]] int HalfScreens(int count, int viewport) {
+	return count * viewport / 2;
+}
+
+[[nodiscard]] int MinRowHeight() {
+	return Ui::NewsRowHeaderHeight()
+		+ st::newsRowPadding.top()
+		+ st::newsRowPadding.bottom();
+}
+
+[[nodiscard]] int64 DivideRoundUp(int64 value, int64 divider) {
+	return (value + divider - 1) / divider;
 }
 
 } // namespace
@@ -335,6 +351,10 @@ void NewsList::applyPage(const Api::NewsFeedPage &page) {
 		}
 		if (forYou && _rows.size() > rowsWere) {
 			_autoLoad = true;
+		}
+		if (_query.isEmpty() && _rows.size() > rowsWere) {
+			_sampleRows = int(_rows.size() - rowsWere);
+			_sampleUnits = std::min(_issuedLimit, page.units);
 		}
 		if (_rawOldest || _feed->full()) {
 			for (const auto &item : base::take(_pendingLive)) {
@@ -697,6 +717,9 @@ void NewsList::clearData() {
 	_anchor = Anchor();
 	_rawOldest = Data::MessagePosition();
 	_receivedPage = false;
+	_issuedLimit = 0;
+	_sampleUnits = 0;
+	_sampleRows = 0;
 	_rows.clear();
 	refreshShownPeers();
 	refreshEmpty();
@@ -1101,7 +1124,7 @@ void NewsList::visibleTopBottomUpdated(int visibleTop, int visibleBottom) {
 	if (scrolled) {
 		registerReadMetricsActivity();
 	}
-	if (scrolled && !scrollSettling()) {
+	if (scrolled && !scrollSettling() && !_correctingScroll) {
 		_autoLoad = true;
 	}
 	if (scrolled
@@ -1154,24 +1177,61 @@ void NewsList::refreshShownPeers() {
 }
 
 void NewsList::checkPreload() {
-	const auto forYou = (_type == Api::NewsFeedType::ForYou);
 	if (!_autoLoad || !_feed || _feed->full()) {
 		return;
 	} else if (_feed->loading()) {
-		if (forYou) {
+		_autoLoad = false;
+		return;
+	} else if (!_query.isEmpty()) {
+		if (_visibleBottom >= height()) {
 			_autoLoad = false;
+			_feed->requestNext();
 		}
 		return;
+	} else if (readingHeight() <= 0
+		|| (_tabSelected && !_tabSelected())
+		|| (_issuedLimit > 0
+			&& (!_shown || !isVisible() || window()->isMinimized()))) {
+		return;
 	}
-	const auto preload = forYou ? 0 : (kPreloadScreens * readingHeight());
-	if (_visibleBottom + preload >= height()) {
+	const auto ahead = HalfScreens(kLoadAheadHalfScreens, viewportHeight());
+	if (rowsBottom() - _visibleBottom < ahead) {
+		_issuedLimit = portionLimit();
 		_autoLoad = false;
-		_feed->requestNext();
+		_feed->requestNext(_issuedLimit);
 	}
 }
 
+int NewsList::portionLimit() const {
+	if (_type == Api::NewsFeedType::Added) {
+		// An Added row may hold a ten-message album, so ask for the maximum.
+		return Api::kNewsFeedPerPageMax;
+	}
+	auto measured = int64(0);
+	if (_sampleUnits > 0
+		&& _sampleRows > 0
+		&& _sampleRows <= int(_rows.size())) {
+		for (auto i = end(_rows) - _sampleRows; i != end(_rows); ++i) {
+			measured += (*i)->height();
+		}
+	}
+	const auto target = HalfScreens(kPortionHalfScreens, viewportHeight());
+	const auto limit = _rows.empty()
+		? DivideRoundUp(readingHeight() + target, MinRowHeight())
+		: (measured > 0)
+		? DivideRoundUp(int64(target) * _sampleUnits, measured)
+		: int64(_issuedLimit);
+	return int(std::clamp(limit, int64(1), int64(Api::kNewsFeedPerPageMax)));
+}
+
+int NewsList::rowsBottom() const {
+	return _rows.empty()
+		? 0
+		: (_rows.back()->top() + _rows.back()->height());
+}
+
 void NewsList::unloadDistantRows() {
-	const auto distance = kPreloadScreens * readingHeight();
+	const auto distance = kKeepMediaScreens * readingHeight();
 	const auto from = _visibleTop - distance;
 	const auto till = _visibleBottom + distance;
 	for (auto i = begin(_heavyRows); i != end(_heavyRows);) {
@@ -1358,6 +1418,7 @@ void NewsList::resizeEvent(QResizeEvent *e) {
 }
 
 void NewsList::showEvent(QShowEvent *e) {
+	_shown = true;
 	for (const auto &row : _rows) {
 		row->invalidateTime();
 	}
@@ -1365,6 +1426,7 @@ void NewsList::showEvent(QShowEvent *e) {
 }
 
 void NewsList::hideEvent(QHideEvent *e) {
+	_shown = false;
 	if (_readMetrics) {
 		_readMetrics->setScreenActive(false);
 	}
@@ -1375,19 +1437,18 @@ void NewsList::paintEvent(QPaintEvent *e) {
 
 	const auto clip = e->rect();
 	const auto till = clip.y() + clip.height();
-	const auto last = _rows.empty() ? nullptr : _rows.back().get();
-	const auto rowsBottom = last ? (last->top() + last->height()) : 0;
-	if (till > rowsBottom) {
-		const auto from = std::max(clip.y(), rowsBottom);
+	const auto bottom = rowsBottom();
+	if (till > bottom) {
+		const auto from = std::max(clip.y(), bottom);
 		p.fillRect(clip.x(), from, clip.width(), till - from, st::dialogsBg);
 	}
-	const auto reserved = std::min(_topSkip, rowsBottom);
+	const auto reserved = std::min(_topSkip, bottom);
 	if (clip.y() < reserved) {
 		const auto area = QRect(0, 0, width(), reserved);
 		p.fillRect(clip.intersected(area), st::dialogsBg);
 	}
 	const auto contentBottom = std::max(
-		rowsBottom,
+		bottom,
 		_interests ? (_interests->y() + _interests->height()) : 0);
 	auto context = Ui::NewsRowPaintContext{
 		.lineCache = &_lineCache,

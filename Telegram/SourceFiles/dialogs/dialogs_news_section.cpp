@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_news_interests.h"
 #include "apiwrap.h"
 #include "base/event_filter.h"
+#include "base/unique_qptr.h"
 #include "core/application.h"
 #include "core/core_screenshot_protection.h"
 #include "dialogs/ui/dialogs_pill.h"
@@ -36,6 +37,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/ui_utility.h"
 #include "window/window_session_controller.h"
 
+#include <QtGui/QWindow>
+
 #include "styles/style_chat.h"
 #include "styles/style_dialogs.h"
 #include "styles/style_info.h"
@@ -46,10 +49,127 @@ namespace {
 
 constexpr auto kSearchRequestDelay = crl::time(900);
 
+struct TouchContact {
+	QPoint position;
+	bool moved = false;
+};
+
+struct TouchScreenFrame {
+	QPointer<const QPointingDevice> device;
+	base::flat_map<int, TouchContact> contacts;
+	int retriedTabs = 0;
+};
+
+struct TouchWindow {
+	std::vector<TouchScreenFrame> frames;
+	base::unique_qptr<QObject> filter;
+};
+
 [[nodiscard]] int ShiftedScrollTop(int scrollTop, int topDelta) {
 	return (!scrollTop || (topDelta < 0 && scrollTop < 0))
 		? scrollTop
 		: (scrollTop + topDelta);
+}
+
+void ObserveTouchFrame(
+		not_null<TouchWindow*> touches,
+		not_null<QEvent*> e) {
+	const auto type = e->type();
+	if (type != QEvent::TouchBegin
+		&& type != QEvent::TouchUpdate
+		&& type != QEvent::TouchEnd
+		&& type != QEvent::TouchCancel) {
+		return;
+	}
+	const auto touch = static_cast<QTouchEvent*>(e.get());
+	const auto device = touch->pointingDevice();
+	auto &frames = touches->frames;
+	if (!device) {
+		if (type == QEvent::TouchCancel) {
+			frames.clear();
+		}
+		return;
+	} else if (device->type() != QInputDevice::DeviceType::TouchScreen) {
+		return;
+	}
+	auto previous = base::flat_map<int, TouchContact>();
+	for (auto &frame : frames) {
+		if (frame.device == device) {
+			previous = std::move(frame.contacts);
+		}
+	}
+	const auto outdated = [&](const TouchScreenFrame &frame) {
+		return !frame.device || (frame.device == device);
+	};
+	frames.erase(ranges::remove_if(frames, outdated), end(frames));
+	if (type == QEvent::TouchCancel) {
+		return;
+	}
+	auto contacts = base::flat_map<int, TouchContact>();
+	for (const auto &point : touch->points()) {
+		const auto state = point.state();
+		if (state == QEventPoint::State::Released) {
+			continue;
+		}
+		const auto position = point.globalPosition().toPoint();
+		const auto i = previous.find(point.id());
+		contacts.emplace(point.id(), TouchContact{
+			.position = position,
+			.moved = (state != QEventPoint::State::Pressed)
+				&& (i != end(previous))
+				&& (i->second.position != position),
+		});
+	}
+	if (!contacts.empty()) {
+		frames.push_back({
+			.device = device,
+			.contacts = std::move(contacts),
+		});
+	}
+}
+
+void WatchTouchWindow(
+		not_null<TouchWindow*> touches,
+		not_null<QWidget*> window) {
+	const auto handle = window->windowHandle();
+	if (touches->filter && touches->filter->parent() == handle) {
+		return;
+	}
+	touches->frames.clear();
+	touches->filter = nullptr;
+	if (handle) {
+		touches->filter.reset(base::install_event_filter(
+			handle,
+			[=](not_null<QEvent*> e) {
+				ObserveTouchFrame(touches, e);
+				return base::EventFilterResult::Continue;
+			}));
+	}
+}
+
+[[nodiscard]] bool TakeTouchMove(
+		not_null<TouchWindow*> touches,
+		not_null<QTouchEvent*> e,
+		int tab) {
+	if (e->type() != QEvent::TouchUpdate || e->points().isEmpty()) {
+		return false;
+	}
+	const auto device = e->pointingDevice();
+	const auto id = e->points().front().id();
+	for (auto &frame : touches->frames) {
+		if (frame.device != device) {
+			continue;
+		}
+		const auto i = frame.contacts.find(id);
+		if (i == end(frame.contacts)
+			|| !i->second.moved
+			|| (frame.retriedTabs & tab)) {
+			return false;
+		}
+		frame.retriedTabs |= tab;
+		return true;
+	}
+	return false;
 }
 
 } // namespace
@@ -357,6 +477,25 @@ NewsSection::NewsSection(
 	setupList(1, Api::NewsFeedType::Added);
 	setupSearch();
 
+	const auto touches = lifetime().make_state<TouchWindow>();
+	for (auto i = 0; i != kTabsCount; ++i) {
+		const auto list = _lists[i].list;
+		const auto tab = (1 << i);
+		_lists[i].scroll->setCustomTouchProcess([=](
+				not_null<QTouchEvent*> e) {
+			if (TakeTouchMove(touches, e, tab)) {
+				list->retryLoading();
+			}
+			return false;
+		});
+	}
+	events(
+	) | rpl::filter([](not_null<QEvent*> e) {
+		return (e->type() == QEvent::Show);
+	}) | rpl::on_next([=] {
+		WatchTouchWindow(touches, window());
+	}, lifetime());
+
 	rpl::combine(
 		tr::lng_news_for_you(tr::marked),
 		tr::lng_news_added(tr::marked)
@@ -409,6 +548,15 @@ void NewsSection::setupList(int index, Api::NewsFeedType type) {
 		st::infoProfileTabsStrip.height);
 	const auto scroll = _lists[index].scroll;
 	const auto list = _lists[index].list;
+	list->_tabSelected = [=] {
+		return (_active == index) && _searchQuery.isEmpty();
+	};
+	base::install_event_filter(list, window(), [=](not_null<QEvent*> e) {
+		if (e->type() == QEvent::WindowStateChange) {
+			list->checkPreload();
+		}
+		return base::EventFilterResult::Continue;
+	});
 	base::install_event_filter(scroll, [=](not_null<QEvent*> e) {
 		if (e->type() != QEvent::KeyPress) {
 			return base::EventFilterResult::Continue;
@@ -467,9 +615,12 @@ NewsSection::List NewsSection::createList(
 
 	scroll->setCustomWheelProcess([=](not_null<QWheelEvent*> e) {
 		const auto phase = e->phase();
-		const auto trailing = (phase == Qt::ScrollMomentum)
+		const auto generated = list->_tabSelected
+			&& (e->source() == Qt::MouseEventSynthesizedByApplication);
+		const auto trailing = generated
+			|| (phase == Qt::ScrollMomentum)
 			|| (phase == Qt::ScrollEnd);
-		if (type == Api::NewsFeedType::Added || !trailing) {
+		if (!trailing) {
 			list->_trailingWheel = false;
 			list->retryLoading();
 		} else if (!list->_trailingWheel) {
@@ -668,7 +819,9 @@ void NewsSection::updateControlsGeometry() {
 		scroll->setFixedHeight(bodyHeight);
 		scroll->setBarTopInset(stripHeight);
 		if (newScrollTop != wasScrollTop) {
+			list->_correctingScroll = true;
 			scroll->scrollToY(newScrollTop);
+			list->_correctingScroll = false;
 		}
 	}
 	_body->setFixedHeight(bodyHeight);

@@ -20,7 +20,6 @@ namespace Api {
 namespace {
 
 constexpr auto kAddedFeedFilterId = 0;
-constexpr auto kPerPage = 30;
 constexpr auto kReadRetryDelay = crl::time(5000);
 constexpr auto kReadRetryDelayMax = crl::time(600'000);
 constexpr auto kRefreshPeersPerRequest = 100;
@@ -251,11 +250,11 @@ NewsFeed::NewsFeed(
 	Expects(query.isEmpty() || type == NewsFeedType::ForYou);
 }
 
-void NewsFeed::requestNext() {
+void NewsFeed::requestNext(int limit) {
 	if (_requestId || _full) {
 		return;
 	} else if (_type == NewsFeedType::ForYou) {
-		requestForYou();
+		requestForYou(limit);
 		return;
 	}
 	using Flag = MTPfeed_getFeed::Flag;
@@ -264,7 +263,7 @@ void NewsFeed::requestNext() {
 		MTP_int(kAddedFeedFilterId),
 		_offset ? PositionToMTP(_offset) : MTPFeedPosition(),
 		MTP_int(0),
-		MTP_int(kPerPage),
+		MTP_int(limit),
 		MTPFeedPosition(),
 		MTPFeedPosition(),
 		MTP_long(0)
@@ -278,12 +277,12 @@ void NewsFeed::requestNext() {
 	}).send();
 }
 
-void NewsFeed::requestForYou() {
+void NewsFeed::requestForYou(int limit) {
 	using Flag = MTPfeed_getForYou::Flag;
 	_requestId = _api.request(MTPfeed_GetForYou(
 		MTP_flags(_query.isEmpty() ? Flag() : Flag::f_query),
 		MTP_string(_query),
-		MTP_int(kPerPage)
+		MTP_int(limit)
 	)).done([=](const MTPfeed_ForYouFeed &result) {
 		_requestId = 0;
 		applyForYou(result.data());
@@ -310,7 +309,7 @@ void NewsFeed::applyPage(const MTPDfeed_feedMessages &data) {
 	owner->processChats(data.vchats());
 
 	const auto &messages = data.vmessages().v;
-	auto page = NewsFeedPage();
+	auto page = NewsFeedPage{ .units = int(messages.size()) };
 	auto oldest = Data::MessagePosition();
 	page.ids.reserve(messages.size());
 	for (const auto &message : messages) {
@@ -345,7 +344,7 @@ void NewsFeed::applyForYou(const MTPDfeed_forYouFeed &data) {
 	owner->processChats(data.vchats());
 
 	const auto &items = data.vitems().v;
-	auto page = NewsFeedPage();
+	auto page = NewsFeedPage{ .units = int(items.size()) };
 	auto loaded = HistoryItemsList();
 	page.ids.reserve(items.size());
 	page.ranks.reserve(items.size());

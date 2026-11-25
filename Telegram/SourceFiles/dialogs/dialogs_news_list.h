@@ -185,6 +185,8 @@ private:
 	void visibleAreaUpdated();
 	void refreshShownPeers();
 	void checkPreload();
+	[[nodiscard]] int portionLimit() const;
+	[[nodiscard]] int rowsBottom() const;
 	void unloadDistantRows();
 	[[nodiscard]] bool markingRead() const;
 	void markSeen();
@@ -208,6 +210,7 @@ private:
 	const int _topSkip = 0;
 	std::unique_ptr<Api::NewsFeed> _feed;
 	QString _query;
+	Fn<bool()> _tabSelected;
 	Rows _rows;
 	base::flat_map<not_null<Ui::NewsRow*>, Hidden> _hidden;
 	base::flat_map<
@@ -246,10 +249,15 @@ private:
 	int _visibleTop = 0;
 	int _visibleBottom = 0;
 	int _interestsBottomPadding = 0;
+	int _issuedLimit = 0;
+	int _sampleUnits = 0;
+	int _sampleRows = 0;
 	InterestsState _interestsState = InterestsState::None;
 	bool _mutating = false;
 	bool _autoLoad = true;
 	bool _trailingWheel = false;
+	bool _correctingScroll = false;
+	bool _shown = false;
 	bool _receivedPage = false;
 	bool _readCheckQueued = false;
 	bool _readMetricsQueued = false;
