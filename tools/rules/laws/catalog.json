@@ -461,6 +461,20 @@
       }
     },
     {
+      "id": "initializer.argument-indent",
+      "scope": "A staged multiline braced argument to a C++ call and braced values of its designated fields.",
+      "exceptions": "Brace tokens sharing a line with a preceding expression.",
+      "diagnostic": "Indent the multiline braced argument one tab per level and align each closing brace with its opening line.",
+      "fix": "Adjust whitespace with the C++ layout formatter.",
+      "implementations": {
+        "python": {
+          "match": "Indent the multiline braced argument one tab per level.*",
+          "inputs": "Tree-sitter nodes, source bytes and staged lines.",
+          "modes": ["staged"]
+        }
+      }
+    },
+    {
       "id": "initializer.ternary-closer-indent",
       "scope": "Multiline braced aggregates that open beside a leading ? or :.",
       "exceptions": "Inline branches and closing braces sharing a line with an entry.",
@@ -1619,6 +1633,18 @@
             "line": 10,
             "fix": false
           }
+        ]
+      }
+    },
+    {
+      "id": "braced-call-argument-indent",
+      "before": "fixtures/braced-call-argument-indent/before.cpp",
+      "after": "fixtures/braced-call-argument-indent/after.cpp",
+      "expect": {
+        "python": [
+          { "rule": "initializer.argument-indent", "line": 4, "fix": true },
+          { "rule": "initializer.argument-indent", "line": 5, "fix": true },
+          { "rule": "initializer.argument-indent", "line": 6, "fix": true }
         ]
       }
     },
