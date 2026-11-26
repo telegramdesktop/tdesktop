@@ -28,6 +28,9 @@ struct StorageMeta {
 		const StorageMeta &) = default;
 };
 
+[[nodiscard]] FullMsgId PageKey(PeerId bot);
+[[nodiscard]] bool IsPageKey(FullMsgId key);
+
 [[nodiscard]] QString StorageFolder(not_null<Main::Account*> account);
 void EraseStorageFolder(const QString &folder);
 

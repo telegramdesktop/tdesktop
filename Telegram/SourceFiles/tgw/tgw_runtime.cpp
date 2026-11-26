@@ -1669,12 +1669,18 @@ bool Runtime::demanded() const {
 	return _request.recovery || (_request.paint != Demand::None);
 }
 
+bool Runtime::storageRetiring() const {
+	return _page
+		? StorageRetiring(_page->bot)
+		: StorageRetiring(_item);
+}
+
 bool Runtime::wantsStart() {
 	if (!demanded()
 		|| !_visible
 		|| heavy()
 		|| !startable()
-		|| (_item && StorageRetiring(_item))) {
+		|| storageRetiring()) {
 		_memory->waiters.remove(this);
 		return false;
 	} else if (runsDeciding()) {
@@ -1965,7 +1971,7 @@ void Runtime::resourcesReady(
 			Discard::Stale,
 			u"Released, its widget changed before it started."_q);
 		return;
-	} else if (_item && StorageRetiring(_item)) {
+	} else if (storageRetiring()) {
 		releaseAttempt(
 			Discard::Storage,
 			u"Released, an earlier sandbox is still handing over "
@@ -1998,14 +2004,16 @@ void Runtime::construct(
 	_hostSafeArea = _safeArea;
 	_hostViewportHeight = _viewportHeight;
 	auto options = DefaultHostOptions(ratio, _visible);
-	if (_item) {
-		options.storage = StoredAreas(_item);
-	}
+	options.storage = _page
+		? StoredAreas(_page->bot)
+		: StoredAreas(_item);
 	options.data = hostData();
 	options.context = hostContext();
 	options.contentSafeArea = HostSafeArea(_hostSafeArea);
 	options.viewportHeight = _hostViewportHeight;
-	auto storage = _item ? OpenStorageHost(_item) : StorageHost();
+	auto storage = _page
+		? OpenStorageHost(_page->bot)
+		: OpenStorageHost(_item);
 	const auto id = storage.id;
 	StorageHostVisibility(id, _hostVisible);
 	const auto label = tr::lng_tgw_stopped(tr::now);

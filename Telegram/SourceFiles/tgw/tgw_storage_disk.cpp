@@ -34,6 +34,8 @@ constexpr auto kIndexEntrySizeV1 = uint64(
 	6 * sizeof(quint64) + 2 * sizeof(qint32));
 constexpr auto kIndexEntrySize = kIndexEntrySizeV1
 	+ uint64(sizeof(double) + sizeof(quint32));
+constexpr auto kPagesTag = quint32(0x50414745);
+constexpr auto kPageEntrySize = uint64(2 * sizeof(quint64));
 constexpr auto kNullBytes = quint32(0xFFFFFFFF);
 constexpr auto kFileNameSize = 16;
 
@@ -41,6 +43,7 @@ const auto kIndexName = u"index"_q;
 const auto kSuffixes = u"01s"_q;
 
 using namespace Storage::details;
+using Pages = base::flat_map<FullMsgId, Storage::FileKey>;
 
 [[nodiscard]] bool Storable(FullMsgId key) {
 	const auto peer = key.peer;
@@ -106,6 +109,48 @@ using namespace Storage::details;
 	return result;
 }
 
+[[nodiscard]] Pages ReadPages(
+		FileReadDescriptor &file,
+		const std::vector<Storage::FileKey> &messageFiles) {
+	auto tag = quint32();
+	auto count = quint32();
+	if (file.buffer.bytesAvailable() < qint64(sizeof(tag))) {
+		return {};
+	}
+	file.stream >> tag;
+	if (tag != kPagesTag) {
+		return {};
+	}
+	file.stream >> count;
+	if (file.stream.status() != QDataStream::Ok
+		|| count * kPageEntrySize > uint64(file.buffer.bytesAvailable())) {
+		return {};
+	}
+	auto result = Pages();
+	auto files = std::vector<Storage::FileKey>();
+	result.reserve(count);
+	files.reserve(count);
+	for (auto i = quint32(); i != count; ++i) {
+		auto peer = quint64();
+		auto record = Storage::FileKey();
+		file.stream >> peer >> record;
+		const auto key = PageKey(DeserializePeerId(peer));
+		if (file.stream.status() != QDataStream::Ok
+			|| !IsPageKey(key)
+			|| !record
+			|| ranges::binary_search(messageFiles, record)
+			|| !result.emplace(key, record).second) {
+			return {};
+		}
+		files.push_back(record);
+	}
+	ranges::sort(files);
+	if (ranges::adjacent_find(files) != end(files)) {
+		return {};
+	}
+	return result;
+}
+
 void AppendRecordPaths(
 		std::vector<QString> &paths,
 		const QString &folder,
@@ -117,6 +162,14 @@ void AppendRecordPaths(
 }
 
 } // namespace
+
+FullMsgId PageKey(PeerId bot) {
+	return FullMsgId(bot, MsgId());
+}
+
+bool IsPageKey(FullMsgId key) {
+	return !key.msg && peerToUser(key.peer);
+}
 
 QString StorageFolder(not_null<Main::Account*> account) {
 	return account->local().basePath() + u"tgw/"_q;
@@ -203,7 +256,7 @@ bool StorageDisk::write(
 		FullMsgId key,
 		const StorageMeta &meta,
 		const Area &local) {
-	if (!Storable(key)) {
+	if (!Storable(key) && !IsPageKey(key)) {
 		return false;
 	}
 	auto i = _entries.find(key);
@@ -368,7 +421,24 @@ bool StorageDisk::readIndex() {
 	if (ranges::adjacent_find(files) != end(files)) {
 		return false;
 	}
-	_entries = std::move(entries);
+	const auto pages = (version > 1) ? ReadPages(file, files) : Pages();
+	if (pages.empty()) {
+		_entries = std::move(entries);
+		return true;
+	}
+	auto merged = base::flat_map<FullMsgId, Entry>();
+	merged.reserve(entries.size() + pages.size());
+	auto message = begin(entries);
+	for (const auto &[key, record] : pages) {
+		for (; message != end(entries) && message->first < key; ++message) {
+			merged.emplace(message->first, message->second);
+		}
+		merged.emplace(key, Entry{ .file = record });
+	}
+	for (; message != end(entries); ++message) {
+		merged.emplace(message->first, message->second);
+	}
+	_entries = std::move(merged);
 	return true;
 }
 
@@ -410,13 +480,25 @@ void StorageDisk::cleanup(const QStringList &names) {
 
 void StorageDisk::writeIndex() {
 	_indexDirty = false;
+	auto messages = quint32();
+	auto pages = quint32();
+	for (const auto &[key, entry] : _entries) {
+		if (!IsPageKey(key)) {
+			++messages;
+		} else if (entry.file) {
+			++pages;
+		}
+	}
 	auto data = EncryptedDescriptor(
 		Reserve(kIndexHeaderSize + _entries.size() * kIndexEntrySize));
 	data.stream
 		<< quint32(kIndexVersion)
 		<< quint64(_owner)
-		<< quint32(_entries.size());
+		<< messages;
 	for (const auto &[key, entry] : _entries) {
+		if (IsPageKey(key)) {
+			continue;
+		}
 		const auto &meta = entry.meta;
 		data.stream
 			<< quint64(SerializePeerId(key.peer))
@@ -429,6 +511,16 @@ void StorageDisk::writeIndex() {
 			<< quint64(SerializePeerId(meta.from))
 			<< double(entry.height.height)
 			<< quint32(entry.height.bottom ? 1 : 0);
+	}
+	if (pages) {
+		data.stream << kPagesTag << pages;
+		for (const auto &[key, entry] : _entries) {
+			if (IsPageKey(key) && entry.file) {
+				data.stream
+					<< quint64(SerializePeerId(key.peer))
+					<< quint64(entry.file);
+			}
+		}
 	}
 	auto file = FileWriteDescriptor(kIndexName, _folder);
 	file.writeEncrypted(data, _key);

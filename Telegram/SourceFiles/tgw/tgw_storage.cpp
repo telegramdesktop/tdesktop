@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_channel.h"
 #include "data/data_saved_messages.h"
 #include "data/data_session.h"
+#include "data/data_user.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "main/main_account.h"
@@ -103,6 +104,11 @@ std::atomic<uint64> StorageDeliverySerial = 0;
 		return nullptr;
 	}
 	const auto session = &item->history()->session();
+	return Find(session) ? session : nullptr;
+}
+
+[[nodiscard]] Main::Session *Owner(not_null<UserData*> bot) {
+	const auto session = &bot->session();
 	return Find(session) ? session : nullptr;
 }
 
@@ -200,7 +206,9 @@ void WriteOne(
 		Store &store,
 		FullMsgId key,
 		Areas &entry) {
-	if (!entry.dirty || !store.disk || !IsServerMsgId(key.msg)) {
+	if (!entry.dirty
+		|| !store.disk
+		|| (!IsServerMsgId(key.msg) && !IsPageKey(key))) {
 		return;
 	}
 	entry.meta = CurrentMeta(session, key, entry.meta);
@@ -298,14 +306,14 @@ void Remember(
 	RefreshDisk(*store, key, meta);
 }
 
-void ClearIf(not_null<Main::Session*> session, Matches matches, Cut cut) {
+void ClearSelected(
+		not_null<Main::Session*> session,
+		Matches selected,
+		Cut cut) {
 	const auto store = Tracked(session);
 	if (!store) {
 		return;
 	}
-	const auto selected = [&](FullMsgId key, const StorageMeta &stored) {
-		return matches(key, CurrentMeta(session, key, stored));
-	};
 	const auto clearedThrough = StorageDeliverySerial.load();
 	auto &messages = store->messages;
 	messages.erase(
@@ -344,6 +352,13 @@ void ClearIf(not_null<Main::Session*> session, Matches matches, Cut cut) {
 		}
 		return result;
 	});
+}
+
+void ClearIf(not_null<Main::Session*> session, Matches matches, Cut cut) {
+	ClearSelected(session, [&](FullMsgId key, const StorageMeta &stored) {
+		return !IsPageKey(key)
+			&& matches(key, CurrentMeta(session, key, stored));
+	}, cut);
 }
 
 void ClearDestroyed(
@@ -500,6 +515,58 @@ void Forget(not_null<Main::Session*> session) {
 	}
 }
 
+[[nodiscard]] twidget::WidgetStorage LoadAreas(
+		not_null<Main::Session*> session,
+		FullMsgId key,
+		const StorageMeta &meta) {
+	const auto store = Find(session);
+	const auto entry = Load(*store, key);
+	if (!entry) {
+		return {};
+	}
+	UpdateMeta(*store, key, *entry, meta);
+	return {
+		.local = entry->local,
+		.session = entry->session,
+	};
+}
+
+[[nodiscard]] bool Retiring(not_null<Main::Session*> session, FullMsgId key) {
+	for (const auto &[id, host] : Stores().hosts) {
+		if (host.retired
+			&& !host.cut
+			&& host.session == session
+			&& host.key == key) {
+			return true;
+		}
+	}
+	return false;
+}
+
+[[nodiscard]] StorageHost OpenHost(
+		not_null<Main::Session*> session,
+		FullMsgId key,
+		const StorageMeta &meta) {
+	auto &registry = Stores();
+	const auto id = ++registry.hostSerial;
+	registry.hosts.emplace(id, Host{
+		.session = session,
+		.key = key,
+		.meta = meta,
+	});
+	return {
+		.id = id,
+		.commit = [id](
+				const std::string &area,
+				const std::map<std::string, std::string> &values) {
+			const auto delivered = ++StorageDeliverySerial;
+			crl::on_main([id, delivered, area, values = values]() mutable {
+				Apply(id, delivered, area, std::move(values));
+			});
+		},
+	};
+}
+
 } // namespace
 
 void StartStorage(not_null<Main::Session*> session) {
@@ -549,20 +616,16 @@ void StartStorage(not_null<Main::Session*> session) {
 
 twidget::WidgetStorage StoredAreas(not_null<HistoryItem*> item) {
 	const auto session = Owner(item);
-	if (!session) {
-		return {};
-	}
-	const auto store = Find(session);
-	const auto key = item->fullId();
-	const auto entry = Load(*store, key);
-	if (!entry) {
-		return {};
-	}
-	UpdateMeta(*store, key, *entry, MetaOf(item));
-	return {
-		.local = entry->local,
-		.session = entry->session,
-	};
+	return session
+		? LoadAreas(session, item->fullId(), MetaOf(item))
+		: twidget::WidgetStorage();
+}
+
+twidget::WidgetStorage StoredAreas(not_null<UserData*> bot) {
+	const auto session = Owner(bot);
+	return session
+		? LoadAreas(session, PageKey(bot->id), StorageMeta())
+		: twidget::WidgetStorage();
 }
 
 std::optional<HeightRecord> StoredHeight(not_null<HistoryItem*> item) {
@@ -601,44 +664,26 @@ void StoreHeight(not_null<HistoryItem*> item, HeightRecord height) {
 
 bool StorageRetiring(not_null<HistoryItem*> item) {
 	const auto session = Owner(item);
-	if (!session) {
-		return false;
-	}
-	const auto key = item->fullId();
-	for (const auto &[id, host] : Stores().hosts) {
-		if (host.retired
-			&& !host.cut
-			&& host.session == session
-			&& host.key == key) {
-			return true;
-		}
-	}
-	return false;
+	return session && Retiring(session, item->fullId());
+}
+
+bool StorageRetiring(not_null<UserData*> bot) {
+	const auto session = Owner(bot);
+	return session && Retiring(session, PageKey(bot->id));
 }
 
 StorageHost OpenStorageHost(not_null<HistoryItem*> item) {
 	const auto session = Owner(item);
-	if (!session) {
-		return {};
-	}
-	auto &registry = Stores();
-	const auto id = ++registry.hostSerial;
-	registry.hosts.emplace(id, Host{
-		.session = session,
-		.key = item->fullId(),
-		.meta = MetaOf(item),
-	});
-	return {
-		.id = id,
-		.commit = [id](
-				const std::string &area,
-				const std::map<std::string, std::string> &values) {
-			const auto delivered = ++StorageDeliverySerial;
-			crl::on_main([id, delivered, area, values = values]() mutable {
-				Apply(id, delivered, area, std::move(values));
-			});
-		},
-	};
+	return session
+		? OpenHost(session, item->fullId(), MetaOf(item))
+		: StorageHost();
+}
+
+StorageHost OpenStorageHost(not_null<UserData*> bot) {
+	const auto session = Owner(bot);
+	return session
+		? OpenHost(session, PageKey(bot->id), StorageMeta())
+		: StorageHost();
 }
 
 bool StorageHostStale(uint64 id) {
@@ -703,7 +748,7 @@ void EraseStorage(not_null<Main::Account*> account) {
 	if (store) {
 		store->writeTimer.cancel();
 		store->expireTimer.cancel();
-		ClearIf(i->first, [](FullMsgId, const StorageMeta &) {
+		ClearSelected(i->first, [](FullMsgId, const StorageMeta &) {
 			return true;
 		}, Cut::None);
 	}

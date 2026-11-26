@@ -225,6 +225,7 @@ private:
 	[[nodiscard]] bool crashedOut() const;
 	[[nodiscard]] bool startable() const;
 	[[nodiscard]] bool demanded() const;
+	[[nodiscard]] bool storageRetiring() const;
 	[[nodiscard]] bool wantsStart();
 	[[nodiscard]] bool runsDeciding(const HostedRun *self = nullptr) const;
 	[[nodiscard]] bool queryVisible() const;
