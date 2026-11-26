@@ -361,7 +361,7 @@ void FeedEvents::refused(const MTP::Error &error) {
 		return;
 	} else if (sent > 1) {
 		_limit = sent / 2;
-		finish(0);
+		resend(); // The half at once: a refusal is no load to wait out.
 		return;
 	}
 	const auto randomId = _pending.front().data().vrandom_id()->v;
