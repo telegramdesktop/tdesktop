@@ -441,7 +441,6 @@ parts:
     source-tag: v6.12.1
     source-submodules:
       - qtbase
-      - qtdeclarative
       - qtimageformats
       - qtshadertools
       - qtsvg
