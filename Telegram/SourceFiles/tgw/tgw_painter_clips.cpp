@@ -26,6 +26,20 @@ int64 ClipBaseBytes(const QPainter &painter) {
 	return kClipStructBytes + kClipRowBytes * painter.device()->height();
 }
 
+bool ClipRectRoundTrips(const QRectF &rect) {
+	const auto integral = [](qreal value) {
+		return (value >= qreal(std::numeric_limits<int>::min()))
+			&& (value <= qreal(std::numeric_limits<int>::max()))
+			&& (std::trunc(value) == value);
+	};
+	const auto most = qreal(std::numeric_limits<int>::max());
+	return !integral(rect.left())
+		|| !integral(rect.top())
+		|| !integral(rect.right())
+		|| !integral(rect.bottom())
+		|| ((rect.width() <= most) && (rect.height() <= most));
+}
+
 #ifndef DESKTOP_APP_DISABLE_PRIVATE_QT_API
 bool ShortensClipHistory() {
 	return true;
@@ -82,9 +96,38 @@ int64 ClipDataBytes(QPainter &painter) {
 		+ std::max(int64(clip->allocated), rows) * int64(sizeof(QT_FT_Span))
 		+ regions;
 }
+bool KeepsClipBounds() {
+	return true;
+}
+
+void IntersectClipPath(
+		QPainter &painter,
+		const QPainterPath &raster,
+		const QPainterPath &bounds) {
+	painter.setClipPath(raster, Qt::IntersectClip);
+	if (raster == bounds) {
+		return;
+	}
+	auto &history = QPainterPrivate::get(&painter)->state->clipInfo;
+	if (!history.isEmpty()) {
+		auto &last = history.last();
+		last = QPainterClipInfo(bounds, last.operation, last.matrix);
+	}
+}
 #else // !DESKTOP_APP_DISABLE_PRIVATE_QT_API
 bool ShortensClipHistory() {
 	return false;
+}
+
+bool KeepsClipBounds() {
+	return false;
+}
+
+void IntersectClipPath(
+		QPainter &painter,
+		const QPainterPath &,
+		const QPainterPath &bounds) {
+	painter.setClipPath(bounds, Qt::IntersectClip);
 }
 
 void ShortenClipHistory(QPainter &) {

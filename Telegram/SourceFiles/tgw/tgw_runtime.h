@@ -11,6 +11,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "tgw/tgw_media.h"
 
 class HistoryItem;
+class UserData;
+struct GlobalMsgId;
 
 namespace HistoryView {
 class Element;
@@ -28,6 +30,7 @@ namespace twidget {
 class SandboxHostedChannel;
 class SandboxResources;
 struct WalletCall;
+struct WidgetContext;
 struct WidgetData;
 class WidgetHost;
 struct WidgetRequestOutcome;
@@ -43,6 +46,7 @@ struct HostedRun;
 struct HostedWithdrawal;
 struct MessageMemory;
 struct RendererCut;
+struct RendererSize;
 
 inline constexpr auto kMaxLogLine = 240;
 
@@ -64,6 +68,7 @@ struct HeightLayout {
 };
 
 struct ContentSafeArea {
+	int top = 0;
 	int bottom = 0;
 	int cornerLeft = 0;
 	int cornerRight = 0;
@@ -71,14 +76,24 @@ struct ContentSafeArea {
 	friend inline bool operator==(ContentSafeArea, ContentSafeArea) = default;
 };
 
+struct RuntimePage {
+	not_null<UserData*> bot;
+	WidgetState state;
+	not_null<QWidget*> widget;
+	Fn<bool()> shown;
+	Fn<bool()> current;
+	Fn<void()> cursorChanged;
+};
+
 struct RuntimeDescriptor {
-	not_null<HistoryView::Element*> view;
-	not_null<HistoryItem*> item;
+	HistoryView::Element *view = nullptr;
+	HistoryItem *item = nullptr;
 	QByteArray html;
 	MessageContext context;
 	Fn<void()> resize;
 	Fn<void()> repaint;
 	Fn<void()> heavyChanged;
+	std::optional<RuntimePage> page;
 };
 
 class Runtime final : public base::has_weak_ptr {
@@ -125,6 +140,7 @@ public:
 	void setSize(int width, double maxHeight);
 	void setCut(Images::CornersMaskRef corners, bool autoHeight);
 	void setSafeArea(ContentSafeArea area);
+	void setViewportHeight(double height);
 	void laidOut(int height);
 	void setTheme(std::shared_ptr<const twidget::WidgetTheme> theme);
 	void setWindow(not_null<QWidget*> window);
@@ -136,6 +152,8 @@ public:
 
 private:
 	struct Host;
+
+	friend Runtime *FindRuntime(not_null<const HistoryView::Element*> view);
 
 	enum class Demand : uchar {
 		None,
@@ -166,8 +184,14 @@ private:
 		Fn<void(const twidget::WidgetRequestOutcome &)> respond;
 	};
 
+	template <typename Callback>
+	static void EnumerateMessages(Callback &&callback);
+	static void WatchSession(not_null<Main::Session*> session);
 	[[nodiscard]] static std::shared_ptr<MessageMemory> RememberMessage(
 		not_null<HistoryItem*> item,
+		const QByteArray &html);
+	[[nodiscard]] static std::shared_ptr<MessageMemory> RememberPage(
+		not_null<UserData*> bot,
 		const QByteArray &html);
 	static void PostCheck();
 	static void Check();
@@ -192,7 +216,12 @@ private:
 		const HostedWithdrawal &withdrawal);
 	[[nodiscard]] static bool ChargeRun(HostedRun &run, MessageMemory &memory);
 
+	[[nodiscard]] Main::Session &session() const;
+	[[nodiscard]] GlobalMsgId testKey() const;
+	[[nodiscard]] twidget::WidgetData hostData() const;
+	[[nodiscard]] twidget::WidgetContext hostContext() const;
 	[[nodiscard]] bool currentContent() const;
+	[[nodiscard]] bool currentGrants() const;
 	[[nodiscard]] bool crashedOut() const;
 	[[nodiscard]] bool startable() const;
 	[[nodiscard]] bool demanded() const;
@@ -267,6 +296,8 @@ private:
 	void syncHostTheme();
 	void syncHostData();
 	void syncHostSafeArea();
+	void syncHostViewport();
+	[[nodiscard]] RendererSize sizeRequest() const;
 	void applySize();
 	[[nodiscard]] int effectiveHeight() const;
 	[[nodiscard]] ResizeAnchor heightAnchor() const;
@@ -278,8 +309,9 @@ private:
 	void addNote(const QString &text);
 	void applySample(uint64 host, uint64 request, bool last, QString text);
 
-	not_null<HistoryView::Element*> _view;
-	const not_null<HistoryItem*> _item;
+	HistoryView::Element *_view = nullptr;
+	HistoryItem * const _item = nullptr;
+	const std::unique_ptr<const RuntimePage> _page;
 	const QByteArray _html;
 	const MessageContext _context;
 	Fn<void()> _resize;
@@ -302,6 +334,7 @@ private:
 	rpl::lifetime _liveLifetime;
 	rpl::lifetime _stillLifetime;
 	rpl::lifetime _windowLifetime;
+	rpl::lifetime _pageLifetime;
 	std::optional<int> _shownHeight;
 	const uint64 _contentSerial = 0;
 	uint64 _hiddenSerial = 0;
@@ -312,6 +345,8 @@ private:
 	uint64 _summaryRequest = 0;
 	uint64 _logHost = 0;
 	double _maxHeight = 0.;
+	double _viewportHeight = 0.;
+	double _hostViewportHeight = 0.;
 	Request _request;
 	int _generation = 0;
 	int _width = 0;
@@ -333,7 +368,13 @@ private:
 
 [[nodiscard]] double CssFromLogical(int logical);
 [[nodiscard]] int LogicalHeight(double css);
+[[nodiscard]] int PageLogicalHeight(double css);
 [[nodiscard]] int LogicalWidth(double css);
+
+[[nodiscard]] MessageContext PageContext(
+	not_null<UserData*> bot,
+	bool canQuery,
+	bool backgroundQuery);
 
 [[nodiscard]] QString ClipLogLine(QString text, int length = kMaxLogLine);
 [[nodiscard]] QString ClipLogLine(const std::string &text);

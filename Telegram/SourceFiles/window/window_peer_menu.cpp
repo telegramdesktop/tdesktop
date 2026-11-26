@@ -288,7 +288,8 @@ public:
 	Filler(
 		not_null<SessionController*> controller,
 		Dialogs::EntryState request,
-		const PeerMenuCallback &addAction);
+		const PeerMenuCallback &addAction,
+		Fn<void()> restartBot);
 	void fill();
 
 private:
@@ -370,6 +371,7 @@ private:
 	Data::Folder *_folder = nullptr;
 	Data::SavedSublist *_sublist = nullptr;
 	const PeerMenuCallback &_addAction;
+	Fn<void()> _restartBot;
 
 };
 
@@ -505,7 +507,8 @@ void TogglePinnedThread(
 Filler::Filler(
 	not_null<SessionController*> controller,
 	Dialogs::EntryState request,
-	const PeerMenuCallback &addAction)
+	const PeerMenuCallback &addAction,
+	Fn<void()> restartBot)
 : _controller(controller)
 , _request(request)
 , _thread(request.key.thread())
@@ -513,7 +516,8 @@ Filler::Filler(
 , _peer(request.key.peer())
 , _folder(request.key.folder())
 , _sublist(request.key.sublist())
-, _addAction(addAction) {
+, _addAction(addAction)
+, _restartBot(std::move(restartBot)) {
 }
 
 void Filler::addHidePromotion() {
@@ -964,6 +968,9 @@ void Filler::addBlockUser() {
 		return;
 	}
 	const auto window = _controller;
+	const auto restartBot = _restartBot;
+	const auto bound = user->isBlocked();
+	const auto stale = std::make_shared<bool>(false);
 	const auto blockText = [](not_null<UserData*> user) {
 		return user->isBlocked()
 			? ((user->isBot() && !user->isSupport())
@@ -975,8 +982,11 @@ void Filler::addBlockUser() {
 	};
 	const auto blockAction = _addAction(blockText(user), [=] {
 		const auto show = window->uiShow();
-		if (show->showFrozenError()) {
+		if (show->showFrozenError()
+			|| (restartBot && (*stale || (bound != user->isBlocked())))) {
 			return;
+		} else if (user->isBlocked() && restartBot) {
+			restartBot();
 		} else if (user->isBlocked()) {
 			PeerMenuUnblockUserWithBotRestart(show, user);
 		} else if (user->isBot()) {
@@ -998,7 +1008,11 @@ void Filler::addBlockUser() {
 	auto actionText = _peer->session().changes().peerUpdates(
 		_peer,
 		Data::PeerUpdate::Flag::IsBlocked
-	) | rpl::map([=] { return blockText(user); });
+	) | rpl::map([=] {
+		*stale = *stale || (bound != user->isBlocked());
+		blockAction->setEnabled(!restartBot || !*stale);
+		return blockText(user);
+	});
 	SetActionText(blockAction, std::move(actionText));
 
 	if (user->blockStatus() == UserData::BlockStatus::Unknown) {
@@ -2897,9 +2911,13 @@ void PeerMenuBlockUserBox(
 
 void PeerMenuUnblockUserWithBotRestart(
 		std::shared_ptr<Ui::Show> show,
-		not_null<UserData*> user) {
+		not_null<UserData*> user,
+		Fn<void(bool)> restart) {
 	user->session().api().blockedPeers().unblock(user, [=](bool success) {
-		if (success && user->isBot() && !user->isSupport()) {
+		const auto bot = success && user->isBot() && !user->isSupport();
+		if (restart) {
+			restart(bot);
+		} else if (bot) {
 			user->session().api().sendBotStart(show, user);
 		}
 	});
@@ -4436,8 +4454,9 @@ Fn<void()> DeleteSublistHandler(
 void FillDialogsEntryMenu(
 		not_null<SessionController*> controller,
 		Dialogs::EntryState request,
-		const PeerMenuCallback &callback) {
-	Filler(controller, request, callback).fill();
+		const PeerMenuCallback &callback,
+		Fn<void()> restartBot) {
+	Filler(controller, request, callback, std::move(restartBot)).fill();
 }
 
 bool FillVideoChatMenu(

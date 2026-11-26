@@ -40,14 +40,17 @@ struct RendererSelection;
 inline constexpr auto kMinWidth = 200.;
 inline constexpr auto kMinHeight = 50.;
 inline constexpr auto kMaxHeight = 600.;
+inline constexpr auto kPageMaxHeight = 4000.;
 // widget-sandbox's protocol.md treats a claim not sent in 150 ms as none.
 inline constexpr auto kAnswerDeadline = crl::time(150);
 
 struct RendererSize {
 	double width = 0.;
 	double maxHeight = 0.;
+	double viewport = 0.;
 	int cardWidth = 0;
 	int scale = 0;
+	bool page = false;
 
 	friend inline bool operator==(
 		const RendererSize &,
@@ -66,6 +69,7 @@ struct RendererCut {
 
 [[nodiscard]] int DomModifiers(Qt::KeyboardModifiers modifiers);
 [[nodiscard]] int LogicalHeight(double css, int scale);
+[[nodiscard]] int PageLogicalHeight(double css, int scale);
 void DropChannel(std::shared_ptr<twidget::SandboxHostedChannel> channel);
 
 enum class HostedOutcome : uchar {
@@ -277,6 +281,7 @@ private:
 	std::shared_ptr<const KeptBudget::Pixels> _pixels;
 	QImage _frame;
 	QSize _frameArea;
+	int _frameRatio = 0;
 	std::optional<double> _height;
 	QString _stopReason;
 	QString _selectedText;

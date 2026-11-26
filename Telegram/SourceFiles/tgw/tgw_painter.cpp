@@ -10,9 +10,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "tgw/tgw_backend.h"
 #include "tgw/tgw_emoji.h"
 #include "tgw/tgw_emoji_images.h"
+#include "tgw/tgw_page_record.h"
+#include "tgw/tgw_page_repaint.h"
+#include "tgw/tgw_painter_brushes.h"
 #include "tgw/tgw_painter_clips.h"
+#include "tgw/tgw_painter_dashes.h"
 #include "tgw/tgw_painter_filters.h"
 #include "ui/image/image_prepare.h"
+
+#include <QtGui/QPaintEngine>
 
 namespace Tgw {
 namespace {
@@ -26,14 +32,16 @@ constexpr auto kMaxFilterWorkRatio = 4.;
 constexpr auto kFilterPassWork = int64(4096);
 constexpr auto kMaxFilterScratch = int64(64 * 1024 * 1024);
 constexpr auto kPixelBytes = 4;
+constexpr auto kPageBudget = kMaxPagePixels * kPixelBytes / kMaxFrameBytes;
+// Work is bounded by the raster deadline; memory follows the page cap.
+constexpr auto kPageWorkBudget = 2 * kPageBudget;
 constexpr auto kDeviceMargin = float64(1 << 20);
 constexpr auto kMaxGroupStretch = float64(1 << 20);
 constexpr auto kInkMargin = 2.;
 constexpr auto kKappa = 0.5522847498;
-constexpr auto kStopEpsilon = 1e-4;
-constexpr auto kMiterLimit = 4.;
+constexpr auto kStrokeSupport = 1.;
+constexpr auto kMaxTrimmedStroke = kTrimReach / 4.;
 constexpr auto kMaxDashSteps = int64(1 << 17);
-constexpr auto kDotStep = 1e-3;
 constexpr auto kMaxFlattenBytes = int64(64 * 1024 * 1024);
 constexpr auto kMaxCurvePoints = int64(512);
 constexpr auto kPolygonReserve = int64(16);
@@ -51,7 +59,6 @@ constexpr auto kShadowRowWork = int64(96);
 constexpr auto kMaskPixelWork = int64(8);
 constexpr auto kCompositePixelWork = int64(3);
 constexpr auto kClippedShadowWork = int64(8);
-constexpr auto kContourReach = 1024.;
 constexpr auto kContourCellWork = int64(128);
 constexpr auto kShallowContourCells = 3.;
 constexpr auto kMaxPathElements = int64(1 << 18);
@@ -159,49 +166,19 @@ struct Bounds {
 class ShadowCache final {
 public:
 	[[nodiscard]] QImage find(const ShadowKey &key);
-	void insert(const ShadowKey &key, QImage image);
+	[[nodiscard]] bool touch(const ShadowKey &key);
+	void insert(const ShadowKey &key, QImage image, int64 bytes);
+	[[nodiscard]] ShadowCache model() const;
 
 private:
 	struct Entry {
 		ShadowKey key;
 		QImage image;
+		int64 bytes = 0;
 	};
 
 	std::vector<Entry> _entries;
 	int64 _bytes = 0;
-
-};
-
-class Dasher final {
-public:
-	Dasher(
-		std::vector<float64> pattern,
-		float64 offset,
-		float64 scale,
-		const QRectF &visible,
-		int64 &budget,
-		bool dots);
-
-	[[nodiscard]] bool add(const QPolygonF &polygon);
-	[[nodiscard]] const QPainterPath &result() const;
-
-private:
-	[[nodiscard]] bool skip(float64 distance);
-	[[nodiscard]] bool walk(QPointF from, QPointF to, float64 length);
-	[[nodiscard]] bool next();
-	void line(QPointF from, QPointF to);
-
-	const std::vector<float64> _pattern;
-	const float64 _period = 0.;
-	const float64 _offset = 0.;
-	const float64 _scale = 1.;
-	const QRectF _visible;
-	int64 &_budget;
-	const bool _dots = false;
-	QPainterPath _result;
-	size_t _index = 0;
-	float64 _left = 0.;
-	bool _drawing = false;
 
 };
 
@@ -293,16 +270,29 @@ private:
 
 };
 
+struct PaintBudget {
+	int64 work = 1;
+	int64 memory = 1;
+};
+
+constexpr auto kPagePaintBudget = PaintBudget{
+	.work = kPageWorkBudget,
+	.memory = kPageBudget,
+};
+
 class Executor final {
 public:
 	Executor(
 		QPainter &root,
 		const QtBackend &backend,
 		float64 scale,
-		crl::time started);
+		crl::time started,
+		PaintBudget budget,
+		const PagePaint *page = nullptr);
 
 	[[nodiscard]] bool run(const twlite::DisplayList &list);
 	[[nodiscard]] const QString &exceeded() const;
+	[[nodiscard]] bool expired() const;
 
 private:
 	enum class EntryKind : uchar {
@@ -320,7 +310,9 @@ private:
 	};
 	struct Layer {
 		QImage image;
+		std::unique_ptr<QPaintDevice> device;
 		QPainter painter;
+		QSize size;
 		QPoint origin;
 		float64 opacity = 1.;
 		std::shared_ptr<const twlite::Filters> filters;
@@ -332,6 +324,7 @@ private:
 	[[nodiscard]] bool admitCommand(
 		const twlite::Command &command,
 		int &groups);
+	[[nodiscard]] crl::time deadline() const;
 	[[nodiscard]] bool late() const;
 	[[nodiscard]] bool exceedTime();
 	[[nodiscard]] bool inTime();
@@ -384,6 +377,17 @@ private:
 
 	void clipToRect(const QRectF &rect);
 	[[nodiscard]] bool clipToPath(const twlite::Path &source);
+	[[nodiscard]] std::optional<std::pair<int, int>> trimWindow() const;
+	[[nodiscard]] std::optional<std::pair<float64, float64>> trimRows(
+		const Corners &corners) const;
+	[[nodiscard]] QPainterPath roundedPath(
+		const QRectF &rect,
+		const Corners &corners) const;
+	[[nodiscard]] QPainterPath nearRoundedPath(
+		const QRectF &rect,
+		const Corners &corners,
+		const QRectF &ink) const;
+	[[nodiscard]] QRectF trimmedInk(const QRectF &ink) const;
 	[[nodiscard]] QPainter &painter() const;
 	[[nodiscard]] QPoint origin() const;
 	[[nodiscard]] QRectF bounded(const QRectF &rect) const;
@@ -391,22 +395,31 @@ private:
 	[[nodiscard]] QPolygonF around(const QRectF &ink) const;
 	[[nodiscard]] QRectF limit() const;
 	[[nodiscard]] bool reachable(QPointF point) const;
+	void none();
+	[[nodiscard]] bool skipped();
+	void recordShape(const PageShape &shape);
+	void recordClip(const PageClip &clip);
 
 	QPainter &_root;
 	const QtBackend &_backend;
 	const crl::time _started = 0;
+	const PaintBudget _budget;
+	PageRecording *const _record = nullptr;
+	const PagePatch *const _patch = nullptr;
 	std::vector<Entry> _stack;
 	std::vector<std::size_t> _nonClip;
 	std::vector<std::unique_ptr<Layer>> _layers;
 	std::vector<QRectF> _inks;
+	ShadowCache _model;
 	PaintAllowance _allowance;
 	size_t _group = 0;
+	size_t _index = 0;
 	int64 _layerBytes = 0;
 	int64 _layerWork = 0;
 	int64 _maxFilterWork = 0;
 	int64 _filterWork = 0;
-	int64 _shadowWork = kMaxShadowWork;
-	int64 _colorGlyphBytes = kMaxColorGlyphBytes;
+	int64 _shadowWork = 0;
+	int64 _colorGlyphBytes = 0;
 	int64 _clipBytes = 0;
 	int64 _maxClipBytes = 0;
 	int _rootClips = 0;
@@ -414,6 +427,7 @@ private:
 	int _hidden = 0;
 	bool _pathClips = false;
 	bool _refused = false;
+	bool _expired = false;
 	QString _exceeded;
 
 };
@@ -422,22 +436,16 @@ private:
 	return !size.isEmpty() && std::isfinite(scale) && (scale > 0.);
 }
 
-[[nodiscard]] QString OutOfMemoryLimit() {
-	return u"Out of memory painting a widget frame"_q;
-}
-
 [[nodiscard]] QString RasterTimeLimit(crl::time started) {
 	return PaintLimit(
 		u"a frame raster of %1 ms"_q.arg(crl::now() - started),
 		kMaxRasterTime);
 }
 
-[[nodiscard]] QString FrameLimit(QSize size, crl::time started) {
+[[nodiscard]] QString FrameLimit(QSize size, crl::time started, int64 most) {
 	const auto pixels = int64(size.width()) * size.height();
-	if (pixels > kMaxFrameBytes / kPixelBytes) {
-		return PaintLimit(
-			u"a frame of %1 pixels"_q.arg(pixels),
-			kMaxFrameBytes / kPixelBytes);
+	if (pixels > most) {
+		return PaintLimit(u"a frame of %1 pixels"_q.arg(pixels), most);
 	} else if (crl::now() - started > kMaxRasterTime) {
 		return RasterTimeLimit(started);
 	}
@@ -520,15 +528,6 @@ private:
 	return (std::hypot(a + d, c - b) + std::hypot(a - d, b + c)) / 2.;
 }
 
-[[nodiscard]] bool KeepsAxes(const QTransform &transform) {
-	return (transform.m12() == 0.)
-		&& (transform.m21() == 0.)
-		&& (transform.m13() == 0.)
-		&& (transform.m23() == 0.)
-		&& (transform.m33() == 1.)
-		&& (transform.type() < QTransform::TxProject);
-}
-
 [[nodiscard]] float64 Spread(const QMarginsF &reach) {
 	return std::max({
 		reach.left(),
@@ -544,19 +543,6 @@ private:
 	const auto result = spread + kInkMargin;
 	const auto most = float64(frame.width()) + frame.height();
 	return (result < most) ? result : most;
-}
-
-[[nodiscard]] bool Structural(twlite::Cmd kind) {
-	using Cmd = twlite::Cmd;
-	constexpr auto kinds = std::array{
-		Cmd::ClipPush,
-		Cmd::ClipPop,
-		Cmd::GroupPush,
-		Cmd::GroupPop,
-		Cmd::FilterPush,
-		Cmd::FilterPop,
-	};
-	return ranges::contains(kinds, kind);
 }
 
 [[nodiscard]] bool Shown(const twlite::Command &command) {
@@ -583,17 +569,6 @@ private:
 
 [[nodiscard]] bool ValidWidth(float width) {
 	return std::isfinite(width) && (width > 0.f);
-}
-
-[[nodiscard]] QColor ToColor(twlite::Color color) {
-	return QColor(color.r, color.g, color.b, color.a);
-}
-
-[[nodiscard]] bool FiniteRect(const twlite::Rect &rect) {
-	return std::isfinite(rect.x)
-		&& std::isfinite(rect.y)
-		&& std::isfinite(rect.w)
-		&& std::isfinite(rect.h);
 }
 
 [[nodiscard]] QRectF ToRect(const twlite::Rect &rect) {
@@ -746,9 +721,43 @@ private:
 		|| (corners.bottomLeft.x > 0.);
 }
 
+[[nodiscard]] std::optional<PageCorners> CornerRows(
+		const Corners &corners,
+		float64 grow = 0.) {
+	return Rounded(corners)
+		? std::make_optional(PageCorners{
+			.top = std::max(corners.topLeft.y, corners.topRight.y) + grow,
+			.bottom = std::max(corners.bottomLeft.y, corners.bottomRight.y)
+				+ grow,
+		})
+		: std::nullopt;
+}
+
+[[nodiscard]] PageShape OutlinedShape(
+		const QRectF &rect,
+		const QRectF &outline,
+		std::initializer_list<std::pair<QRectF, Corners>> parts) {
+	auto result = PageShape{ .rect = rect, .outline = outline };
+	for (const auto &[part, corners] : parts) {
+		if (const auto rows = CornerRows(corners)) {
+			result.cut = PageCut::Rounded;
+			result.corners.top = std::max(
+				result.corners.top,
+				part.top() + rows->top - outline.top());
+			result.corners.bottom = std::max(
+				result.corners.bottom,
+				outline.bottom() - part.bottom() + rows->bottom);
+		}
+	}
+	return result;
+}
+
 [[nodiscard]] QPainterPath RoundedPath(
 		const QRectF &rect,
-		const Corners &corners) {
+		const Corners &corners,
+		std::optional<std::pair<float64, float64>> rows = std::nullopt) {
+	const auto most = std::numeric_limits<float64>::infinity();
+	const auto [from, till] = rows.value_or(std::make_pair(-most, most));
 	const auto left = rect.left();
 	const auto top = rect.top();
 	const auto right = rect.right();
@@ -757,31 +766,52 @@ private:
 	const auto &tr = corners.topRight;
 	const auto &br = corners.bottomRight;
 	const auto &bl = corners.bottomLeft;
+	const auto upper = top + std::max(tl.y, tr.y);
+	const auto lower = bottom - std::max(bl.y, br.y);
+	const auto trimTop = (from > top) && (from >= upper) && (from < lower);
+	const auto trimBottom = (till < bottom)
+		&& (till <= lower)
+		&& (till > upper);
+	const auto above = trimTop
+		&& !trimBottom
+		&& ((bl.x > 0.) || (br.x > 0.));
+	const auto below = trimBottom
+		&& !trimTop
+		&& ((tl.x > 0.) || (tr.x > 0.));
 	auto result = QPainterPath();
-	result.moveTo(left + tl.x, top);
-	result.lineTo(right - tr.x, top);
-	if (tr.x > 0.) {
-		result.cubicTo(
-			QPointF(right - tr.x + tr.x * kKappa, top),
-			QPointF(right, top + tr.y - tr.y * kKappa),
-			QPointF(right, top + tr.y));
+	if (above) {
+		result.moveTo(left, from);
+		result.lineTo(right, from);
+	} else {
+		result.moveTo(left + tl.x, top);
+		result.lineTo(right - tr.x, top);
+		if (tr.x > 0.) {
+			result.cubicTo(
+				QPointF(right - tr.x + tr.x * kKappa, top),
+				QPointF(right, top + tr.y - tr.y * kKappa),
+				QPointF(right, top + tr.y));
+		}
 	}
-	result.lineTo(right, bottom - br.y);
-	if (br.x > 0.) {
-		result.cubicTo(
-			QPointF(right, bottom - br.y + br.y * kKappa),
-			QPointF(right - br.x + br.x * kKappa, bottom),
-			QPointF(right - br.x, bottom));
+	result.lineTo(right, below ? till : (bottom - br.y));
+	if (below) {
+		result.lineTo(left, till);
+	} else {
+		if (br.x > 0.) {
+			result.cubicTo(
+				QPointF(right, bottom - br.y + br.y * kKappa),
+				QPointF(right - br.x + br.x * kKappa, bottom),
+				QPointF(right - br.x, bottom));
+		}
+		result.lineTo(left + bl.x, bottom);
+		if (bl.x > 0.) {
+			result.cubicTo(
+				QPointF(left + bl.x - bl.x * kKappa, bottom),
+				QPointF(left, bottom - bl.y + bl.y * kKappa),
+				QPointF(left, bottom - bl.y));
+		}
 	}
-	result.lineTo(left + bl.x, bottom);
-	if (bl.x > 0.) {
-		result.cubicTo(
-			QPointF(left + bl.x - bl.x * kKappa, bottom),
-			QPointF(left, bottom - bl.y + bl.y * kKappa),
-			QPointF(left, bottom - bl.y));
-	}
-	result.lineTo(left, top + tl.y);
-	if (tl.x > 0.) {
+	result.lineTo(left, above ? from : (top + tl.y));
+	if (!above && (tl.x > 0.)) {
 		result.cubicTo(
 			QPointF(left, top + tl.y - tl.y * kKappa),
 			QPointF(left + tl.x - tl.x * kKappa, top),
@@ -809,13 +839,14 @@ private:
 		const QRectF &rect,
 		const Corners &corners,
 		const QPainter &painter,
-		const QRectF &ink) {
+		const QRectF &ink,
+		std::optional<std::pair<float64, float64>> rows = std::nullopt) {
 	const auto world = painter.combinedTransform();
 	const auto device = DeviceSize(painter);
-	auto result = RoundedPath(rect, corners);
 	if (WithinContourReach(device, world.mapRect(rect))) {
-		return result;
+		return RoundedPath(rect, corners, rows);
 	}
+	auto result = RoundedPath(rect, corners);
 	auto invertible = false;
 	const auto inverse = world.inverted(&invertible);
 	auto area = QPainterPath();
@@ -844,145 +875,6 @@ private:
 		visible.height() * scaleY);
 }
 
-[[nodiscard]] QGradientStops OrderedStops(
-		const std::vector<twlite::Stop> &stops,
-		bool reversed) {
-	auto result = QGradientStops();
-	result.reserve(int(stops.size()));
-	auto previous = 0.;
-	for (const auto &stop : stops) {
-		if (std::isfinite(stop.offset)) {
-			previous = std::clamp(float64(stop.offset), previous, 1.);
-			result.push_back(QGradientStop(previous, ToColor(stop.color)));
-		}
-	}
-	if (reversed) {
-		std::reverse(result.begin(), result.end());
-		for (auto &stop : result) {
-			stop.first = 1. - stop.first;
-		}
-	}
-	return result;
-}
-
-[[nodiscard]] QGradientStops RunEnds(const QGradientStops &stops) {
-	auto result = QGradientStops();
-	const auto count = stops.size();
-	for (auto i = 0; i != count; ++i) {
-		const auto offset = stops[i].first;
-		if (i == 0
-			|| i + 1 == count
-			|| stops[i - 1].first != offset
-			|| stops[i + 1].first != offset) {
-			result.push_back(stops[i]);
-		}
-	}
-	return result;
-}
-
-[[nodiscard]] QGradientStops SeparatedPairs(QGradientStops stops) {
-	const auto count = stops.size();
-	for (auto i = 0; i + 1 < count; ++i) {
-		const auto offset = stops[i].first;
-		if (stops[i + 1].first != offset) {
-			continue;
-		}
-		const auto below = (i > 0) ? stops[i - 1].first : 0.;
-		const auto above = (i + 2 < count) ? stops[i + 2].first : 1.;
-		stops[i].first = offset
-			- std::min(kStopEpsilon / 2., (offset - below) / 3.);
-		stops[i + 1].first = offset
-			+ std::min(kStopEpsilon / 2., (above - offset) / 3.);
-		++i;
-	}
-	return stops;
-}
-
-[[nodiscard]] QGradientStops StrictStops(
-		const std::vector<twlite::Stop> &stops,
-		bool reversed) {
-	return SeparatedPairs(RunEnds(OrderedStops(stops, reversed)));
-}
-
-[[nodiscard]] bool Uniform(const QGradientStops &stops) {
-	const auto &color = stops.front().second;
-	return ranges::all_of(stops, [&](const QGradientStop &stop) {
-		return (stop.second == color);
-	});
-}
-
-[[nodiscard]] QBrush StopsBrush(
-		QGradient &gradient,
-		const QGradientStops &stops) {
-	if (stops.isEmpty()) {
-		return QBrush();
-	} else if (Uniform(stops)) {
-		return QBrush(stops.back().second);
-	}
-	gradient.setStops(stops);
-	return QBrush(gradient);
-}
-
-[[nodiscard]] QBrush SolidBrush(twlite::Color color) {
-	return color.a ? QBrush(ToColor(color)) : QBrush();
-}
-
-[[nodiscard]] QBrush RadialBrush(
-		QPointF centre,
-		float64 radiusX,
-		float64 radiusY,
-		QPointF focal,
-		const std::vector<twlite::Stop> &stops) {
-	if (!Finite(centre)
-		|| !Finite(focal)
-		|| !std::isfinite(radiusX)
-		|| !std::isfinite(radiusY)) {
-		return QBrush();
-	}
-	const auto strict = StrictStops(stops, false);
-	if (!(radiusX > 0.) || !(radiusY > 0.)) {
-		return strict.isEmpty() ? QBrush() : QBrush(strict.back().second);
-	}
-	const auto offset = focal - centre;
-	auto gradient = QRadialGradient(
-		QPointF(),
-		1.,
-		QPointF(offset.x() / radiusX, offset.y() / radiusY));
-	auto result = StopsBrush(gradient, strict);
-	if (result.gradient()) {
-		result.setTransform(QTransform(
-			radiusX,
-			0.,
-			0.,
-			radiusY,
-			centre.x(),
-			centre.y()));
-	}
-	return result;
-}
-
-[[nodiscard]] QBrush BackgroundBrush(const twlite::Command &command) {
-	const auto origin = QPointF(command.ax, command.ay);
-	switch (command.kind) {
-	case twlite::Cmd::Linear:
-		return LinearBrush(
-			origin,
-			QPointF(command.bx, command.by),
-			command.stops);
-	case twlite::Cmd::Radial:
-		return RadialBrush(
-			origin,
-			command.bx,
-			command.by,
-			origin,
-			command.stops);
-	case twlite::Cmd::Conic:
-		return ConicBrush(origin, command.bx, command.stops);
-	default:
-		return QBrush();
-	}
-}
-
 [[nodiscard]] int PointValues(twlite::Path::Op op) {
 	switch (op) {
 	case twlite::Path::Move:
@@ -992,100 +884,6 @@ private:
 	case twlite::Path::Close: return 0;
 	}
 	return -1;
-}
-
-[[nodiscard]] QBrush PaintBrush(
-		int kind,
-		QPointF from,
-		QPointF to,
-		float64 radius,
-		QPointF focal,
-		const std::vector<twlite::Stop> &stops,
-		twlite::Color color) {
-	const auto gradient = stops.empty() ? 0 : kind;
-	switch (gradient) {
-	case 1: return LinearBrush(from, to, stops);
-	case 2: return RadialBrush(from, radius, radius, focal, stops);
-	}
-	return SolidBrush(color);
-}
-
-[[nodiscard]] QBrush PathBrush(const twlite::Path &path) {
-	return PaintBrush(
-		path.gradient,
-		QPointF(path.x1, path.y1),
-		QPointF(path.x2, path.y2),
-		path.r,
-		QPointF(path.fx, path.fy),
-		path.stops,
-		path.fill_color);
-}
-
-[[nodiscard]] QBrush StrokeBrush(const twlite::Path &path) {
-	const auto &g = path.sg;
-	return PaintBrush(
-		path.stroke_gradient,
-		QPointF(g[0], g[1]),
-		QPointF(g[2], g[3]),
-		g[4],
-		QPointF(g[5], g[6]),
-		path.stroke_stops,
-		path.stroke_color);
-}
-
-[[nodiscard]] int64 StrokeStops(const twlite::Path &path) {
-	const auto gradient = (path.stroke_gradient == 1)
-		|| (path.stroke_gradient == 2);
-	return (path.stroke && gradient) ? int64(path.stroke_stops.size()) : 0;
-}
-
-[[nodiscard]] float64 MiterLimit(const twlite::Path &path) {
-	return std::isfinite(path.miter_limit)
-		? std::max(float64(path.miter_limit), 1.)
-		: kMiterLimit;
-}
-
-[[nodiscard]] QPen PathPen(const twlite::Path &path) {
-	auto result = QPen(
-		StrokeBrush(path),
-		float64(path.stroke_width),
-		Qt::SolidLine,
-		PathCap(path.line_cap),
-		PathJoin(path.line_join));
-	result.setMiterLimit(MiterLimit(path));
-	return result;
-}
-
-[[nodiscard]] float64 Wrap(float64 value, float64 period) {
-	const auto result = std::fmod(value, period);
-	return (result < 0.) ? std::fmod(result + period, period) : result;
-}
-
-[[nodiscard]] std::optional<std::pair<float64, float64>> ClipSegment(
-		QPointF from,
-		QPointF to,
-		const QRectF &rect) {
-	const auto delta = to - from;
-	const auto edges = std::array{
-		std::pair{ -delta.x(), from.x() - rect.left() },
-		std::pair{ delta.x(), rect.right() - from.x() },
-		std::pair{ -delta.y(), from.y() - rect.top() },
-		std::pair{ delta.y(), rect.bottom() - from.y() },
-	};
-	auto enter = 0.;
-	auto leave = 1.;
-	for (const auto &[direction, distance] : edges) {
-		if (direction < 0.) {
-			enter = std::max(enter, distance / direction);
-		} else if (direction > 0.) {
-			leave = std::min(leave, distance / direction);
-		} else if (distance < 0.) {
-			return std::nullopt;
-		}
-	}
-	return (enter < leave)
-		? std::make_optional(std::make_pair(enter, leave))
-		: std::nullopt;
 }
 
 [[nodiscard]] bool ReserveFlattening(
@@ -1815,157 +1613,41 @@ void DrawTextWithEmoji(
 }
 
 QImage ShadowCache::find(const ShadowKey &key) {
-	const auto i = ranges::find(_entries, key, &Entry::key);
-	if (i == end(_entries)) {
-		return QImage();
-	}
-	std::rotate(i, i + 1, end(_entries));
-	return _entries.back().image;
+	return touch(key) ? _entries.back().image : QImage();
 }
 
-void ShadowCache::insert(const ShadowKey &key, QImage image) {
-	const auto bytes = LayerBytes(image.size());
-	_entries.push_back({ .key = key, .image = std::move(image) });
+bool ShadowCache::touch(const ShadowKey &key) {
+	const auto i = ranges::find(_entries, key, &Entry::key);
+	if (i == end(_entries)) {
+		return false;
+	}
+	std::rotate(i, i + 1, end(_entries));
+	return true;
+}
+
+void ShadowCache::insert(const ShadowKey &key, QImage image, int64 bytes) {
+	_entries.push_back({
+		.key = key,
+		.image = std::move(image),
+		.bytes = bytes,
+	});
 	_bytes += bytes;
 	auto evicted = begin(_entries);
 	while (_bytes > kMaxShadowBytes
 		|| end(_entries) - evicted > kMaxShadows) {
-		_bytes -= LayerBytes(evicted->image.size());
+		_bytes -= evicted->bytes;
 		++evicted;
 	}
 	_entries.erase(begin(_entries), evicted);
 }
 
-Dasher::Dasher(
-		std::vector<float64> pattern,
-		float64 offset,
-		float64 scale,
-		const QRectF &visible,
-		int64 &budget,
-		bool dots)
-: _pattern(std::move(pattern))
-, _period(ranges::accumulate(_pattern, 0.))
-, _offset(Wrap(offset, _period))
-, _scale(scale)
-, _visible(visible)
-, _budget(budget)
-, _dots(dots) {
-}
-
-bool Dasher::add(const QPolygonF &polygon) {
-	_index = 0;
-	_left = _pattern.front();
-	_drawing = false;
-	if (!skip(_offset)) {
-		return false;
+ShadowCache ShadowCache::model() const {
+	auto result = ShadowCache();
+	for (const auto &entry : _entries) {
+		result._entries.push_back({ .key = entry.key, .bytes = entry.bytes });
 	}
-	for (auto i = 1; i < polygon.size(); ++i) {
-		const auto from = polygon[i - 1];
-		const auto delta = polygon[i] - from;
-		const auto length = std::hypot(delta.x(), delta.y()) / _scale;
-		if (!std::isfinite(length) || !(length > 0.)) {
-			continue;
-		}
-		const auto chord = ClipSegment(from, polygon[i], _visible);
-		if (!chord) {
-			if (!skip(length)) {
-				return false;
-			}
-			continue;
-		}
-		const auto [enter, leave] = *chord;
-		const auto start = from + delta * enter;
-		const auto end = from + delta * leave;
-		const auto visible = end - start;
-		if (!skip(length * enter)
-			|| !walk(
-				start,
-				end,
-				std::hypot(visible.x(), visible.y()) / _scale)
-			|| !skip(length * (1. - leave))) {
-			return false;
-		}
-	}
-	return true;
-}
-
-const QPainterPath &Dasher::result() const {
-	return _result;
-}
-
-bool Dasher::skip(float64 distance) {
-	if (!(distance > 0.)) {
-		return true;
-	}
-	_drawing = false;
-	if (distance < _left) {
-		_left -= distance;
-		return true;
-	}
-	distance = Wrap(distance - _left, _period);
-	if (!next()) {
-		return false;
-	}
-	for (auto i = size_t(); i != _pattern.size(); ++i) {
-		if (distance < _left || (distance == 0. && _left == 0.)) {
-			break;
-		}
-		distance -= _left;
-		if (!next()) {
-			return false;
-		}
-	}
-	_left = std::max(_left - distance, 0.);
-	return true;
-}
-
-bool Dasher::walk(QPointF from, QPointF to, float64 length) {
-	if (!(length > 0.)) {
-		return true;
-	}
-	const auto delta = to - from;
-	auto done = 0.;
-	while (true) {
-		const auto rest = length - done;
-		const auto on = !(_index % 2);
-		const auto start = from + delta * (done / length);
-		if (_left > rest) {
-			if (on) {
-				line(start, to);
-			}
-			_left -= rest;
-			return true;
-		} else if (on) {
-			// WHY: QPainterPath drops a line to the point it is at, but
-			// a dash of no length is a dot under round or square caps.
-			const auto step = (_dots && !(_left > 0.)) ? kDotStep : _left;
-			line(start, from + delta * ((done + step) / length));
-			_drawing = false;
-		}
-		done += _left;
-		if (!next()) {
-			return false;
-		} else if (done >= length) {
-			return true;
-		}
-	}
-}
-
-bool Dasher::next() {
-	if (--_budget < 0) {
-		return false;
-	}
-	_index = (_index + 1) % _pattern.size();
-	_left = _pattern[_index];
-	return true;
-}
-
-void Dasher::line(QPointF from, QPointF to) {
-	if (!_drawing) {
-		_result.moveTo(from);
-		_drawing = true;
-	}
-	_result.lineTo(to);
+	result._bytes = _bytes;
+	return result;
 }
 
 Outline::Outline(
@@ -2400,12 +2082,21 @@ Executor::Executor(
 		QPainter &root,
 		const QtBackend &backend,
 		float64 scale,
-		crl::time started)
+		crl::time started,
+		PaintBudget budget,
+		const PagePaint *page)
 : _root(root)
 , _backend(backend)
 , _started(started)
-, _maxFilterWork(FilterWorkBound(scale))
+, _budget(budget)
+, _record(page ? page->record : nullptr)
+, _patch(page ? page->patch : nullptr)
+, _model(_record ? Shadows().model() : ShadowCache())
+, _allowance(budget.work)
+, _maxFilterWork(FilterWorkBound(scale) * budget.work)
 , _filterWork(_maxFilterWork)
+, _shadowWork(kMaxShadowWork * budget.work)
+, _colorGlyphBytes(kMaxColorGlyphBytes * budget.memory)
 , _maxClipBytes(
 	kClipLevelRowBytes * root.device()->height() + kFoldedLevelBytes) {
 	PrepareHints(_root);
@@ -2466,7 +2157,7 @@ bool Executor::paint(const twlite::DisplayList &list) {
 		_backend,
 		_root.worldTransform(),
 		QRectF(0., 0., device->width(), device->height()),
-		_started + kMaxRasterTime);
+		deadline());
 	if (!inks) {
 		return exceedTime();
 	}
@@ -2475,10 +2166,15 @@ bool Executor::paint(const twlite::DisplayList &list) {
 		if (late()) {
 			unwind(false);
 			return exceedTime();
-		} else if (!execute(command) || _refused) {
+		} else if (_record) {
+			_record->begin(painter().combinedTransform(), _hidden > 0);
+		}
+		if ((!_patch || !_patch->skips(_index))
+			&& (!execute(command) || _refused)) {
 			unwind(false);
 			return false;
 		}
+		++_index;
 	}
 	if (late()) {
 		unwind(false);
@@ -2490,6 +2186,10 @@ bool Executor::paint(const twlite::DisplayList &list) {
 
 const QString &Executor::exceeded() const {
 	return _exceeded.isEmpty() ? _allowance.exceeded() : _exceeded;
+}
+
+bool Executor::expired() const {
+	return _expired;
 }
 
 bool Executor::admitCommand(const twlite::Command &command, int &groups) {
@@ -2541,12 +2241,16 @@ bool Executor::admitCommand(const twlite::Command &command, int &groups) {
 	return true;
 }
 
+crl::time Executor::deadline() const {
+	return _started + (_record ? kMaxRecordTime : kMaxRasterTime);
+}
+
 bool Executor::late() const {
-	return crl::now() - _started > kMaxRasterTime;
+	return crl::now() > deadline();
 }
 
 bool Executor::exceedTime() {
-	_refused = true;
+	_refused = _expired = true;
 	return exceed(RasterTimeLimit(_started));
 }
 
@@ -2555,6 +2259,9 @@ bool Executor::inTime() {
 }
 
 void Executor::pushEntry(Entry entry) {
+	if (_record) {
+		_record->push();
+	}
 	if (entry.kind != EntryKind::Clip) {
 		_nonClip.push_back(_stack.size());
 		if (!entry.filter) {
@@ -2583,7 +2290,7 @@ bool Executor::chargeClip(int64 known) {
 bool Executor::execute(const twlite::Command &command) {
 	using Cmd = twlite::Cmd;
 	if (_hidden > 0 && !Structural(command.kind)) {
-		return true;
+		return skipped();
 	}
 	const auto push = (command.kind == Cmd::ClipPush)
 		|| (command.kind == Cmd::GroupPush)
@@ -2604,13 +2311,13 @@ bool Executor::execute(const twlite::Command &command) {
 	case Cmd::Radial:
 	case Cmd::Conic: fillShape(command, BackgroundBrush(command)); break;
 	case Cmd::ClipPush: return pushClip(command);
-	case Cmd::ClipPop: popClip(); break;
+	case Cmd::ClipPop: popClip(); none(); break;
 	case Cmd::Path: return drawPath(command);
 	case Cmd::GroupPush: return pushGroup(command);
-	case Cmd::GroupPop: popGroup(); break;
+	case Cmd::GroupPop: popGroup(); none(); break;
 	case Cmd::Shadow: return drawShadow(command);
 	case Cmd::FilterPush: return pushFilter(command);
-	case Cmd::FilterPop: popFilter(); break;
+	case Cmd::FilterPop: popFilter(); none(); break;
 	case Cmd::Backdrop: return drawBackdrop(command);
 	}
 	return true;
@@ -2622,20 +2329,26 @@ void Executor::fillShape(
 	const auto rect = ToRect(command.rect);
 	const auto clip = command.has_clip ? ToRect(command.clip) : rect;
 	if (brush.style() == Qt::NoBrush || rect.isEmpty() || clip.isEmpty()) {
-		return;
+		return none();
 	}
 	auto &p = painter();
 	const auto corners = NormalizedCorners(rect, command.radii);
 	if (!corners) {
-		return;
+		return none();
+	} else if (_record) {
+		recordShape(FillShape(
+			rect,
+			clip,
+			CornerRows(*corners),
+			BrushFetch(brush, p.combinedTransform())));
 	} else if (!Rounded(*corners)) {
 		p.fillRect(bounded(rect.intersected(clip)), brush);
 	} else if (clip.contains(rect)) {
-		p.fillPath(RoundedPath(rect, *corners), brush);
+		p.fillPath(roundedPath(rect, *corners), brush);
 	} else {
 		p.save();
 		clipToRect(clip);
-		p.fillPath(RoundedPath(rect, *corners), brush);
+		p.fillPath(roundedPath(rect, *corners), brush);
 		p.restore();
 	}
 }
@@ -2643,21 +2356,35 @@ void Executor::fillShape(
 void Executor::strokeRect(const twlite::Command &command) {
 	const auto rect = ToRect(command.rect);
 	if (rect.isEmpty() || !command.color.a || !ValidWidth(command.width)) {
-		return;
+		return none();
 	}
-	if (const auto corners = NormalizedCorners(rect, command.radii)) {
-		painter().strokePath(
-			RoundedPath(rect, *corners),
-			StrokePen(
-				command.color,
-				ReachableStrokeWidth(rect, command.width, limit())));
+	const auto width = ReachableStrokeWidth(rect, command.width, limit());
+	const auto corners = NormalizedCorners(rect, command.radii);
+	const auto stretch = MaxStretch(painter().combinedTransform());
+	const auto trimmed = (width * stretch <= kMaxTrimmedStroke);
+	if (!corners) {
+		none();
+	} else if (_record) {
+		auto shape = RoundedShape(
+			rect.adjusted(-width, -width, width, width),
+			CornerRows(*corners, 2. * width));
+		shape.support = kStrokeSupport;
+		shape.fixed = !trimmed;
+		recordShape(shape);
+	} else {
+		const auto path = trimmed
+			? roundedPath(rect, *corners)
+			: RoundedPath(rect, *corners);
+		painter().strokePath(path, StrokePen(command.color, width));
 	}
 }
 
 void Executor::fillEllipse(const twlite::Command &command) {
 	const auto rect = ToRect(command.rect);
 	if (rect.isEmpty() || !command.color.a) {
-		return;
+		return none();
+	} else if (_record) {
+		return recordShape({ .rect = rect, .cut = PageCut::Whole });
 	}
 	auto path = QPainterPath();
 	path.addEllipse(rect);
@@ -2667,20 +2394,23 @@ void Executor::fillEllipse(const twlite::Command &command) {
 void Executor::strokeEllipse(const twlite::Command &command) {
 	const auto rect = ToRect(command.rect);
 	if (rect.isEmpty() || !command.color.a || !ValidWidth(command.width)) {
-		return;
+		return none();
 	}
 	const auto half = command.width / 2.;
 	const auto inset = rect.adjusted(half, half, -half, -half);
+	const auto width = ReachableStrokeWidth(rect, command.width, limit());
 	if (inset.isEmpty()) {
-		return;
+		return none();
+	} else if (_record) {
+		return recordShape({
+			.rect = inset.adjusted(-width, -width, width, width),
+			.cut = PageCut::Whole,
+			.support = kStrokeSupport,
+		});
 	}
 	auto path = QPainterPath();
 	path.addEllipse(inset);
-	painter().strokePath(
-		path,
-		StrokePen(
-			command.color,
-			ReachableStrokeWidth(rect, command.width, limit())));
+	painter().strokePath(path, StrokePen(command.color, width));
 }
 
 void Executor::drawText(const twlite::Command &command) {
@@ -2692,11 +2422,13 @@ void Executor::drawText(const twlite::Command &command) {
 		|| !command.color.a
 		|| !Finite(baseline)
 		|| !reachable(baseline)) {
-		return;
+		return none();
 	}
 	auto &p = painter();
-	if (p.hasClipping() && !TextMayReachClip(p, command)) {
-		return;
+	if (_patch
+		? !_patch->drawn(_index)
+		: (p.hasClipping() && !TextMayReachClip(p, command))) {
+		return none();
 	}
 	const auto text = QString::fromUtf8(
 		command.text.data(),
@@ -2705,13 +2437,23 @@ void Executor::drawText(const twlite::Command &command) {
 	const auto side = font->font.pixelSize()
 		* font->scale
 		* MaxStretch(p.combinedTransform());
-	if (!admitColorGlyphs(text, cells, side)) {
+	if (!_patch && !admitColorGlyphs(text, cells, side)) {
+		if (_record) {
+			_record->refuse();
+		}
 		return;
 	}
 	p.save();
 	p.translate(baseline);
 	if (font->scale != 1.) {
 		p.scale(font->scale, font->scale);
+	}
+	if (_record) {
+		const auto stretch = MaxStretch(p.combinedTransform());
+		const auto &account = _backend.emoji();
+		_record->text(p, *font, command, text, cells, stretch, account);
+		p.restore();
+		return;
 	}
 	p.setFont(font->font);
 	p.setPen(ToColor(command.color));
@@ -2736,18 +2478,27 @@ void Executor::drawImage(const twlite::Command &command) {
 	const auto target = ToRect(command.rect);
 	const auto base = command.has_clip ? ToRect(command.clip) : target;
 	if (!image || image->isNull() || target.isEmpty() || base.isEmpty()) {
-		return;
+		return none();
 	}
 	const auto corners = NormalizedCorners(base, command.radii);
 	const auto visible = bounded(target.intersected(base));
 	if (!corners || visible.isEmpty()) {
-		return;
+		return none();
 	}
 	auto &p = painter();
 	const auto rounded = Rounded(*corners);
 	const auto whole = WithinContourReach(
 		DeviceSize(p),
 		p.combinedTransform().mapRect(target));
+	if (_record) {
+		_record->resource(image->cacheKey());
+		return recordShape(ImageShape(
+			p.combinedTransform(),
+			target,
+			base,
+			whole ? image->size() : QSize(),
+			CornerRows(*corners)));
+	}
 	const auto draw = [&] {
 		if (whole) {
 			p.drawImage(target, *image);
@@ -2764,7 +2515,7 @@ void Executor::drawImage(const twlite::Command &command) {
 	}
 	p.save();
 	if (rounded) {
-		p.setClipPath(RoundedPath(base, *corners), Qt::IntersectClip);
+		p.setClipPath(roundedPath(base, *corners), Qt::IntersectClip);
 	} else {
 		clipToRect(base);
 	}
@@ -2775,41 +2526,65 @@ void Executor::drawImage(const twlite::Command &command) {
 bool Executor::drawPath(const twlite::Command &command) {
 	const auto source = command.path.get();
 	if (!source) {
-		return true;
+		return skipped();
 	}
 	const auto path = VectorPath(source->ops, source->points, source->evenodd);
 	if (path.isEmpty()) {
-		return true;
+		return skipped();
 	}
 	auto &p = painter();
 	const auto brush = source->fill ? PathBrush(*source) : QBrush();
 	if (brush.style() != Qt::NoBrush) {
 		if (!_allowance.chargeFill(p, path, brush)) {
 			return false;
+		} else if (_record) {
+			recordShape(PathShape(
+				path,
+				BrushFetch(brush, p.combinedTransform())));
+		} else {
+			p.fillPath(path, brush);
 		}
-		p.fillPath(path, brush);
 	}
 	if (!source->stroke || !ValidWidth(source->stroke_width)) {
-		return true;
+		return skipped();
 	}
 	const auto pen = PathPen(*source);
 	if (pen.brush().style() == Qt::NoBrush) {
-		return true;
+		return skipped();
 	}
 	auto dashes = DashPattern(source->dashes);
+	auto footprint = QRectF();
 	if (dashes.empty()) {
 		if (!_allowance.chargeStroke(p, path, pen)) {
 			return false;
+		} else if (!_record) {
+			p.strokePath(path, pen);
+		} else {
+			const auto reach = StrokeReach(pen.widthF(), pen.miterLimit());
+			const auto bounds = path.controlPointRect();
+			footprint = p.combinedTransform().mapRect(
+				bounds.adjusted(-reach, -reach, reach, reach));
 		}
-		p.strokePath(path, pen);
-		return true;
+	} else if (!_allowance.strokeDashes(
+			p,
+			path,
+			pen,
+			std::move(dashes),
+			std::isfinite(source->dash_offset) ? source->dash_offset : 0.,
+			_record ? &footprint : nullptr)) {
+		return false;
 	}
-	return _allowance.strokeDashes(
-		p,
-		path,
-		pen,
-		std::move(dashes),
-		std::isfinite(source->dash_offset) ? source->dash_offset : 0.);
+	if (_record) {
+		if (!footprint.isNull()) {
+			footprint.adjust(
+				-kStrokeSupport,
+				-kStrokeSupport,
+				kStrokeSupport,
+				kStrokeSupport);
+		}
+		_record->write(footprint, PageCut::Whole, footprint);
+	}
+	return true;
 }
 
 bool Executor::drawShadow(const twlite::Command &command) {
@@ -2827,14 +2602,14 @@ bool Executor::drawShadow(const twlite::Command &command) {
 		|| !std::isfinite(spread)
 		|| (blur == 0. && spread == 0. && offset.isNull())
 		|| limit().isEmpty()) {
-		return true;
+		return skipped();
 	}
 	const auto source = command.inset
 		? InsetShadow(box, *corners, offset, spread)
 		: OuterShadow(box, *corners, offset, spread);
 	const auto color = ToColor(command.color).rgba();
 	if (source.shape.isEmpty() && !source.inset) {
-		return true;
+		return skipped();
 	} else if (blur == 0. || source.shape.isEmpty()) {
 		return fillShadow(source, color);
 	}
@@ -2843,7 +2618,7 @@ bool Executor::drawShadow(const twlite::Command &command) {
 		blur,
 		MaxStretch(painter().combinedTransform()));
 	if (!layout) {
-		return true;
+		return skipped();
 	} else if (layout->radius < 1) {
 		return fillShadow(source, color);
 	}
@@ -2865,7 +2640,7 @@ bool Executor::drawMask(
 		: visible);
 	if (ink.isEmpty()
 		|| (p.hasClipping() && !p.clipBoundingRect().intersects(visible))) {
-		return true;
+		return skipped();
 	}
 	const auto key = ShadowKey{
 		.x = source.shape.x(),
@@ -2877,17 +2652,18 @@ bool Executor::drawMask(
 		.color = color,
 		.inset = source.inset,
 	};
-	auto image = Shadows().find(key);
-	const auto maskPixels = image.isNull()
-		? int64(layout.size.width()) * layout.size.height()
-		: int64();
+	auto image = _record ? QImage() : Shadows().find(key);
+	const auto cached = _record ? _model.touch(key) : !image.isNull();
+	const auto maskPixels = cached
+		? int64()
+		: int64(layout.size.width()) * layout.size.height();
 	auto cells = ContourCells(
 		source.box,
 		source.boxCorners,
 		p.combinedTransform(),
 		DeviceSize(p),
 		ink);
-	if (image.isNull()) {
+	if (!cached) {
 		cells += ContourCells(
 			QRectF(key.x, key.y, key.width, key.height),
 			key.corners,
@@ -2905,18 +2681,37 @@ bool Executor::drawMask(
 			maskPixels)) {
 		return false;
 	}
-	if (image.isNull()) {
+	if (!cached) {
 		const auto bytes = BlurBytes(layout.size);
-		if (bytes > kMaxLayerBytes - _layerBytes) {
+		if (bytes > kMaxLayerBytes * _budget.memory - _layerBytes) {
 			return exceed(PaintLimit(
 				u"%1 active layer bytes at once"_q.arg(_layerBytes + bytes),
-				kMaxLayerBytes));
+				kMaxLayerBytes * _budget.memory));
 		}
+	}
+	if (_record) {
+		if (!cached) {
+			_model.insert(key, QImage(), LayerBytes(layout.size));
+		}
+		const auto native = (layout.scale
+			== std::abs(p.combinedTransform().m11()));
+		auto shape = OutlinedShape(visible, visible.united(source.box), {
+			{ source.box, source.boxCorners },
+		});
+		if (!native && source.inset && !Rounded(source.boxCorners)) {
+			shape.cut = PageCut::Whole;
+			shape.extent = source.box;
+		} else if (!native) {
+			shape.fetch = PageFetch::Sampled;
+		}
+		recordShape(shape);
+		return true;
+	} else if (image.isNull()) {
 		image = PrepareShadow(key);
 		if (image.isNull()) {
 			return false;
 		}
-		Shadows().insert(key, image);
+		Shadows().insert(key, image, LayerBytes(image.size()));
 	}
 	p.save();
 	clipShadow(source, ink);
@@ -2929,7 +2724,7 @@ bool Executor::fillShadow(const ShadowSource &source, QRgb color) {
 	const auto drawn = source.inset ? source.box : source.area;
 	const auto ink = frameInk(drawn);
 	if (ink.isEmpty()) {
-		return true;
+		return skipped();
 	}
 	const auto shape = source.shape.translated(source.area.topLeft());
 	auto &p = painter();
@@ -2954,12 +2749,18 @@ bool Executor::fillShadow(const ShadowSource &source, QRgb color) {
 			1,
 			0)) {
 		return false;
+	} else if (_record) {
+		recordShape(OutlinedShape(drawn, source.box.united(shape), {
+			{ shape, source.shapeCorners },
+			{ source.box, source.boxCorners },
+		}));
+		return true;
 	}
 	auto path = source.shape.isEmpty()
 		? QPainterPath()
-		: NearRoundedPath(shape, source.shapeCorners, p, ink);
+		: nearRoundedPath(shape, source.shapeCorners, ink);
 	if (source.inset) {
-		path.addPolygon(around(ink));
+		path.addPolygon(around(trimmedInk(ink)));
 	}
 	path.setFillRule(Qt::OddEvenFill);
 	p.save();
@@ -2975,9 +2776,9 @@ void Executor::clipShadow(const ShadowSource &source, const QRectF &ink) {
 		return;
 	}
 	auto &p = painter();
-	auto path = NearRoundedPath(source.box, source.boxCorners, p, ink);
+	auto path = nearRoundedPath(source.box, source.boxCorners, ink);
 	if (!source.inset) {
-		path.addPolygon(around(ink));
+		path.addPolygon(around(trimmedInk(ink)));
 		path.setFillRule(Qt::OddEvenFill);
 	}
 	p.setClipPath(path, Qt::IntersectClip);
@@ -2986,13 +2787,13 @@ void Executor::clipShadow(const ShadowSource &source, const QRectF &ink) {
 bool Executor::drawBackdrop(const twlite::Command &command) {
 	const auto &chain = command.filter;
 	if (!chain || chain->empty()) {
-		return true;
+		return skipped();
 	} else if (!UsableFilters(*chain) || !FiniteRect(command.rect)) {
 		return false;
 	}
 	const auto rect = ToRect(command.rect);
 	if (rect.isEmpty()) {
-		return true;
+		return skipped();
 	}
 	auto &p = painter();
 	const auto local = p.combinedTransform();
@@ -3001,24 +2802,24 @@ bool Executor::drawBackdrop(const twlite::Command &command) {
 	if (!corners || !Finite(local) || !std::isfinite(scale)) {
 		return false;
 	}
-	const auto target = dynamic_cast<QImage*>(p.device());
-	if (!target || !local.isInvertible()) {
-		return true;
+	if (!local.isInvertible()) {
+		return skipped();
 	}
+	const auto &frame = *p.device();
 	const auto spread = Spread(FilterReach(*chain, scale));
 	const auto sample = DeviceInk(
 		local,
 		rect,
-		QRectF(target->rect()),
+		QRectF(0., 0., frame.width(), frame.height()),
 		QMarginsF(spread, spread, spread, spread));
 	const auto from = LayerArea(
 		p,
 		QPoint(),
-		*target,
+		frame,
 		sample,
-		DeviceSpread(spread, *target));
+		DeviceSpread(spread, frame));
 	if (from.isEmpty()) {
-		return true;
+		return skipped();
 	}
 	const auto bytes = LayerBytes(from.size());
 	const auto cost = MeasureFilters(*chain, from.size(), scale);
@@ -3026,13 +2827,20 @@ bool Executor::drawBackdrop(const twlite::Command &command) {
 		return false;
 	}
 	_layerWork += bytes;
+	const auto target = dynamic_cast<QImage*>(p.device());
+	if (_record) {
+		_record->backdrop(from, local, rect, CornerRows(*corners));
+		return true;
+	} else if (!target) {
+		return true;
+	}
 	auto copy = target->copy(from);
 	if (copy.isNull() || !ApplyFilters(copy, *chain, scale)) {
 		return false;
 	}
 	p.save();
 	if (Rounded(*corners)) {
-		p.setClipPath(RoundedPath(rect, *corners), Qt::IntersectClip);
+		p.setClipPath(roundedPath(rect, *corners), Qt::IntersectClip);
 	} else {
 		clipToRect(rect);
 	}
@@ -3077,10 +2885,22 @@ bool Executor::pushClip(const twlite::Command &command) {
 		: NormalizedCorners(rect, command.radii);
 	if (!corners) {
 		p.setClipRect(QRectF(), Qt::IntersectClip);
+		recordClip({});
 	} else if (Rounded(*corners)) {
-		p.setClipPath(RoundedPath(rect, *corners), Qt::IntersectClip);
+		IntersectClipPath(
+			p,
+			roundedPath(rect, *corners),
+			RoundedPath(rect, *corners));
+		recordClip({
+			.rect = rect,
+			.cut = PageCut::Rounded,
+			.corners = CornerRows(*corners).value_or(PageCorners()),
+			.fixed = !KeepsClipBounds(),
+			.covers = true,
+		});
 	} else {
 		clipToRect(rect);
+		recordClip({ .rect = bounded(rect) });
 	}
 	return !folded || chargeClip(history + base);
 }
@@ -3097,7 +2917,7 @@ bool Executor::pushGroup(const twlite::Command &command) {
 	const auto world = (_hidden > 0 || !Shown(command))
 		? std::nullopt
 		: GroupTransform(command, p.worldTransform());
-	if (!world) {
+	if (!world || (_patch && _patch->hides(_index))) {
 		pushHidden();
 		return true;
 	} else if (command.opacity < 1.f) {
@@ -3117,6 +2937,9 @@ bool Executor::pushFilter(const twlite::Command &command) {
 		return true;
 	} else if (!UsableFilters(*chain) || !FiniteRect(command.rect)) {
 		return false;
+	} else if (_patch && _patch->hides(_index)) {
+		pushHidden(true);
+		return true;
 	}
 	auto &p = painter();
 	const auto offset = origin();
@@ -3168,23 +2991,31 @@ bool Executor::pushLayer(
 	}
 	const auto offset = origin();
 	const auto bytes = LayerBytes(area.size());
-	if (bytes > kMaxLayerBytes - _layerBytes) {
+	if (bytes > kMaxLayerBytes * _budget.memory - _layerBytes) {
 		return exceed(PaintLimit(
 			u"%1 active layer bytes at once"_q.arg(_layerBytes + bytes),
-			kMaxLayerBytes));
-	} else if (bytes > kMaxLayerWork - _layerWork) {
+			kMaxLayerBytes * _budget.memory));
+	} else if (bytes > kMaxLayerWork * _budget.memory - _layerWork) {
 		return exceed(PaintLimit(
 			u"%1 cumulative layer bytes in one frame"_q.arg(
 				_layerWork + bytes),
-			kMaxLayerWork));
+			kMaxLayerWork * _budget.memory));
 	}
 	auto layer = std::make_unique<Layer>();
-	layer->image = QImage(area.size(), QImage::Format_ARGB32_Premultiplied);
-	if (layer->image.isNull()) {
-		return false;
+	layer->size = area.size();
+	if (_record) {
+		layer->device = _record->layerDevice(area.size());
+	} else {
+		layer->image = QImage(area.size(), QImage::Format_ARGB32_Premultiplied);
+		if (layer->image.isNull()) {
+			return false;
+		}
+		layer->image.fill(Qt::transparent);
 	}
-	layer->image.fill(Qt::transparent);
-	if (!layer->painter.begin(&layer->image)) {
+	const auto device = _record
+		? layer->device.get()
+		: static_cast<QPaintDevice*>(&layer->image);
+	if (!layer->painter.begin(device)) {
 		return false;
 	}
 	PrepareHints(layer->painter);
@@ -3198,6 +3029,9 @@ bool Executor::pushLayer(
 	_layerWork += bytes;
 	_layers.push_back(std::move(layer));
 	pushEntry({ .kind = EntryKind::Layer, .filter = filter });
+	if (_record) {
+		_record->allocate(area);
+	}
 	return true;
 }
 
@@ -3208,20 +3042,20 @@ bool Executor::admitFilter(const FilterCost &cost, int64 bytes) {
 			u"filter work of %1 units in one frame"_q.arg(
 				_maxFilterWork - _filterWork + cost.work),
 			_maxFilterWork));
-	} else if (cost.scratch > kMaxFilterScratch) {
+	} else if (cost.scratch > kMaxFilterScratch * _budget.memory) {
 		return exceed(PaintLimit(
 			u"filter scratch of %1 bytes in one filter pass"_q.arg(
 				cost.scratch),
-			kMaxFilterScratch));
-	} else if (total > kMaxLayerBytes - _layerBytes) {
+			kMaxFilterScratch * _budget.memory));
+	} else if (total > kMaxLayerBytes * _budget.memory - _layerBytes) {
 		return exceed(PaintLimit(
 			u"%1 active layer bytes at once"_q.arg(_layerBytes + total),
-			kMaxLayerBytes));
-	} else if (total > kMaxLayerWork - _layerWork) {
+			kMaxLayerBytes * _budget.memory));
+	} else if (total > kMaxLayerWork * _budget.memory - _layerWork) {
 		return exceed(PaintLimit(
 			u"%1 cumulative layer bytes in one frame"_q.arg(
 				_layerWork + total),
-			kMaxLayerWork));
+			kMaxLayerWork * _budget.memory));
 	}
 	_filterWork -= cost.work;
 	_layerWork += cost.scratch;
@@ -3255,8 +3089,8 @@ bool Executor::chargeShadow(
 	if (work > _shadowWork) {
 		return exceed(PaintLimit(
 			u"shadow work of %1 units in one frame"_q.arg(
-				kMaxShadowWork - _shadowWork + work),
-			kMaxShadowWork));
+				kMaxShadowWork * _budget.work - _shadowWork + work),
+			kMaxShadowWork * _budget.work));
 	}
 	_shadowWork -= work;
 	return true;
@@ -3325,6 +3159,9 @@ void Executor::popFilter() {
 void Executor::popEntry(bool composite) {
 	const auto entry = _stack.back();
 	_stack.pop_back();
+	if (_record) {
+		_record->pop();
+	}
 	if (!_nonClip.empty() && _nonClip.back() == _stack.size()) {
 		_nonClip.pop_back();
 	}
@@ -3349,8 +3186,8 @@ void Executor::popLayer(bool composite) {
 	const auto layer = std::move(_layers.back());
 	_layers.pop_back();
 	layer->painter.end();
-	_layerBytes -= LayerBytes(layer->image.size());
-	if (!composite || _refused || !inTime()) {
+	_layerBytes -= LayerBytes(layer->size);
+	if (_record || !composite || _refused || !inTime()) {
 		return;
 	} else if (layer->filters
 		&& !ApplyFilters(layer->image, *layer->filters, layer->filterScale)) {
@@ -3380,7 +3217,11 @@ bool Executor::exceed(QString reason) {
 }
 
 void Executor::clipToRect(const QRectF &rect) {
-	painter().setClipRect(bounded(rect), Qt::IntersectClip);
+	const auto clip = bounded(rect);
+	if (_record && !ClipRectRoundTrips(clip)) {
+		_record->unusable();
+	}
+	painter().setClipRect(clip, Qt::IntersectClip);
 }
 
 bool Executor::clipToPath(const twlite::Path &source) {
@@ -3388,12 +3229,66 @@ bool Executor::clipToPath(const twlite::Path &source) {
 	const auto path = VectorPath(source.ops, source.points, source.evenodd);
 	if (path.isEmpty()) {
 		p.setClipRect(QRectF(), Qt::IntersectClip);
+		recordClip({});
 		return true;
 	} else if (!_allowance.chargeFill(p, path, QBrush(Qt::SolidPattern))) {
 		return false;
 	}
 	p.setClipPath(path, Qt::IntersectClip);
+	recordClip({
+		.rect = path.controlPointRect(),
+		.cut = PathCut(path),
+		.covers = true,
+	});
 	return true;
+}
+
+std::optional<std::pair<int, int>> Executor::trimWindow() const {
+	if (!_patch || _patch->spans.empty() || !_layers.empty()) {
+		return std::nullopt;
+	}
+	const auto &first = _patch->spans.front();
+	const auto &last = _patch->spans.back();
+	return TrimWindow(first.y(), last.y() + last.height());
+}
+
+std::optional<std::pair<float64, float64>> Executor::trimRows(
+		const Corners &corners) const {
+	const auto window = Rounded(corners) ? trimWindow() : std::nullopt;
+	const auto world = painter().combinedTransform();
+	if (!window || !KeepsAxes(world) || !(world.m22() != 0.)) {
+		return std::nullopt;
+	}
+	const auto local = [&](float64 row) {
+		return (row - world.dy()) / world.m22();
+	};
+	const auto a = local(window->first);
+	const auto b = local(window->second);
+	return std::make_pair(std::min(a, b), std::max(a, b));
+}
+
+QPainterPath Executor::roundedPath(
+		const QRectF &rect,
+		const Corners &corners) const {
+	return RoundedPath(rect, corners, trimRows(corners));
+}
+
+QPainterPath Executor::nearRoundedPath(
+		const QRectF &rect,
+		const Corners &corners,
+		const QRectF &ink) const {
+	return NearRoundedPath(rect, corners, painter(), ink, trimRows(corners));
+}
+
+QRectF Executor::trimmedInk(const QRectF &ink) const {
+	const auto window = trimWindow();
+	return window
+		? ink.intersected(QRectF(
+			ink.x(),
+			window->first,
+			ink.width(),
+			window->second - window->first))
+		: ink;
 }
 
 QPainter &Executor::painter() const {
@@ -3445,13 +3340,70 @@ bool Executor::reachable(QPointF point) const {
 		p.combinedTransform().map(point));
 }
 
+void Executor::none() {
+	if (_record) {
+		_record->none();
+	}
+}
+
+bool Executor::skipped() {
+	none();
+	return true;
+}
+
+void Executor::recordShape(const PageShape &shape) {
+	_record->shape(painter().combinedTransform(), shape);
+}
+
+void Executor::recordClip(const PageClip &clip) {
+	if (_record) {
+		_record->clip(painter().combinedTransform(), clip);
+	}
+}
+
 } // namespace
 
-PaintAllowance::PaintAllowance()
+bool KeepsAxes(const QTransform &transform) {
+	return (transform.m12() == 0.)
+		&& (transform.m21() == 0.)
+		&& (transform.m13() == 0.)
+		&& (transform.m23() == 0.)
+		&& (transform.m33() == 1.)
+		&& (transform.type() < QTransform::TxProject);
+}
+
+bool FiniteRect(const twlite::Rect &rect) {
+	return std::isfinite(rect.x)
+		&& std::isfinite(rect.y)
+		&& std::isfinite(rect.w)
+		&& std::isfinite(rect.h);
+}
+
+bool Structural(twlite::Cmd kind) {
+	using Cmd = twlite::Cmd;
+	constexpr auto kinds = std::array{
+		Cmd::ClipPush,
+		Cmd::ClipPop,
+		Cmd::GroupPush,
+		Cmd::GroupPop,
+		Cmd::FilterPush,
+		Cmd::FilterPop,
+	};
+	return ranges::contains(kinds, kind);
+}
+
+std::pair<int, int> TrimWindow(int top, int bottom) {
+	return { top - int(kTrimReach), bottom + int(kTrimReach) };
+}
+
+PaintAllowance::PaintAllowance(int64 budget)
 : _elements(kMaxPathElements)
-, _edges(kMaxPathEdges)
-, _work(kMaxPathWork)
-, _dashSteps(kMaxDashSteps)
+, _maxEdges(kMaxPathEdges * budget)
+, _edges(_maxEdges)
+, _maxWork(kMaxPathWork * budget)
+, _work(_maxWork)
+, _maxDashSteps(kMaxDashSteps * budget)
+, _dashSteps(_maxDashSteps)
 , _flattenBytes(kMaxFlattenBytes) {
 }
 
@@ -3466,8 +3418,8 @@ bool PaintAllowance::chargeElements(int64 count) {
 	} else if (count > _work / kElementWork) {
 		return exceed(PaintLimit(
 			u"path work of %1 units in one frame"_q.arg(
-				kMaxPathWork - _work + count * kElementWork),
-			kMaxPathWork));
+				_maxWork - _work + count * kElementWork),
+			_maxWork));
 	}
 	_elements -= count;
 	_work -= count * kElementWork;
@@ -3480,8 +3432,8 @@ bool PaintAllowance::chargeStops(int64 count) {
 	} else if (count > _work / kStopWork) {
 		return exceed(PaintLimit(
 			u"path work of %1 units in one frame"_q.arg(
-				kMaxPathWork - _work + count * kStopWork),
-			kMaxPathWork));
+				_maxWork - _work + count * kStopWork),
+			_maxWork));
 	} else if (count > _flattenBytes / kStopBytes) {
 		return exceed(PaintLimit(
 			u"%1 flattening bytes in one frame"_q.arg(
@@ -3522,7 +3474,8 @@ bool PaintAllowance::strokeDashes(
 		const QPainterPath &path,
 		const QPen &pen,
 		std::vector<float64> dashes,
-		float64 offset) {
+		float64 offset,
+		QRectF *footprint) {
 	auto &p = painter;
 	const auto scale = MaxStretch(p.combinedTransform());
 	auto invertible = false;
@@ -3568,8 +3521,8 @@ bool PaintAllowance::strokeDashes(
 	for (const auto &polygon : polygons) {
 		if (!dasher.add(polygon)) {
 			return exceed(PaintLimit(
-				u"more than %1 dash steps in one frame"_q.arg(kMaxDashSteps),
-				kMaxDashSteps));
+				u"more than %1 dash steps in one frame"_q.arg(_maxDashSteps),
+				_maxDashSteps));
 		}
 	}
 	auto stroker = QPainterPathStroker(pen);
@@ -3585,6 +3538,16 @@ bool PaintAllowance::strokeDashes(
 			&outlinePen,
 			pen.brush().style())) {
 		return false;
+	} else if (footprint) {
+		const auto &dashed = dasher.result();
+		*footprint = dashed.isEmpty()
+			? QRectF()
+			: toDevice.mapRect(dashed.controlPointRect().adjusted(
+				-reach,
+				-reach,
+				reach,
+				reach));
+		return true;
 	}
 	const auto outline = stroker.createStroke(dasher.result());
 	auto brush = pen.brush();
@@ -3620,8 +3583,8 @@ bool PaintAllowance::chargeShape(
 	if (!outline.add(path)) {
 		if (outline.valid() && outline.edges() > limit) {
 			return exceed(PaintLimit(
-				u"more than %1 path edges in one frame"_q.arg(kMaxPathEdges),
-				kMaxPathEdges));
+				u"more than %1 path edges in one frame"_q.arg(_maxEdges),
+				_maxEdges));
 		}
 		return false;
 	}
@@ -3637,19 +3600,19 @@ bool PaintAllowance::charge(float64 edges, float64 work) {
 	} else if (!(edges <= float64(_edges))) {
 		return exceed(PaintLimit(
 			u"%1 path edges in one frame"_q.arg(
-				std::ceil(float64(kMaxPathEdges - _edges) + edges),
+				std::ceil(float64(_maxEdges - _edges) + edges),
 				0,
 				'f',
 				0),
-			kMaxPathEdges));
+			_maxEdges));
 	} else if (!(work <= float64(_work))) {
 		return exceed(PaintLimit(
 			u"path work of %1 units in one frame"_q.arg(
-				std::ceil(float64(kMaxPathWork - _work) + work),
+				std::ceil(float64(_maxWork - _work) + work),
 				0,
 				'f',
 				0),
-			kMaxPathWork));
+			_maxWork));
 	}
 	_edges -= int64(std::ceil(edges));
 	_work -= int64(std::ceil(work));
@@ -3673,6 +3636,10 @@ QString PaintLimit(const QString &what, int64 max) {
 		QString::number(max));
 }
 
+QString OutOfMemoryLimit() {
+	return u"Out of memory painting a widget frame"_q;
+}
+
 bool Finite(QPointF point) {
 	return std::isfinite(point.x()) && std::isfinite(point.y());
 }
@@ -3689,43 +3656,6 @@ bool Finite(const QTransform &transform) {
 	return ranges::all_of(values, [](qreal value) {
 		return std::isfinite(value);
 	});
-}
-
-QBrush GradientBrush(
-		QGradient &gradient,
-		const std::vector<twlite::Stop> &stops,
-		bool reversed) {
-	return StopsBrush(gradient, StrictStops(stops, reversed));
-}
-
-QBrush LinearBrush(
-		QPointF from,
-		QPointF to,
-		const std::vector<twlite::Stop> &stops) {
-	if (!Finite(from) || !Finite(to)) {
-		return QBrush();
-	}
-	const auto strict = StrictStops(stops, false);
-	if (from == to && !strict.isEmpty()) {
-		return QBrush(strict.back().second);
-	}
-	auto gradient = QLinearGradient(from, to);
-	return StopsBrush(gradient, strict);
-}
-
-QBrush ConicBrush(
-		QPointF centre,
-		float64 from,
-		const std::vector<twlite::Stop> &stops) {
-	if (!Finite(centre) || !std::isfinite(from)) {
-		return QBrush();
-	}
-	const auto turn = std::fmod(from, 360.);
-	// CSS turns clockwise from 12 o'clock, Qt counter-clockwise from 3 o'clock.
-	auto gradient = QConicalGradient(
-		centre,
-		std::fmod(90. - turn + 360., 360.));
-	return GradientBrush(gradient, stops, true);
 }
 
 QPainterPath VectorPath(
@@ -3785,28 +3715,6 @@ QPainterPath VectorPath(
 	return result;
 }
 
-Qt::PenCapStyle PathCap(int cap) {
-	constexpr auto styles = std::array{
-		Qt::FlatCap,
-		Qt::RoundCap,
-		Qt::SquareCap,
-	};
-	return (cap >= 0 && cap < int(styles.size()))
-		? styles[cap]
-		: styles.front();
-}
-
-Qt::PenJoinStyle PathJoin(int join) {
-	constexpr auto styles = std::array{
-		Qt::SvgMiterJoin,
-		Qt::RoundJoin,
-		Qt::BevelJoin,
-	};
-	return (join >= 0 && join < int(styles.size()))
-		? styles[join]
-		: styles.front();
-}
-
 std::vector<float64> DashPattern(const std::vector<float> &dashes) {
 	const auto finite = [](float value) {
 		return std::isfinite(value);
@@ -3847,14 +3755,16 @@ PaintedFrame PaintFrame(
 		QSize deviceSize,
 		float64 cssToDevice,
 		crl::time started,
-		Fn<QImage(const Fn<QImage()> &make)> acquire) {
+		Fn<QImage(const Fn<QImage()> &make)> acquire,
+		const PagePaint *page) {
 	const auto work = backend.work();
 	if (!work.admitted() || backend.refused()) {
 		return { .limit = backend.refusal() };
 	} else if (!ValidFrame(deviceSize, cssToDevice)) {
 		return {};
 	}
-	auto limit = FrameLimit(deviceSize, started);
+	const auto most = page ? kMaxPagePixels : (kMaxFrameBytes / kPixelBytes);
+	auto limit = FrameLimit(deviceSize, started, most);
 	if (!limit.isEmpty()) {
 		return { .limit = std::move(limit) };
 	}
@@ -3865,18 +3775,87 @@ PaintedFrame PaintFrame(
 	if (result.isNull()) {
 		return {};
 	}
-	result.fill(Qt::transparent);
+	const auto patch = page ? page->patch : nullptr;
+	auto stores = QRegion();
+	for (const auto &span : patch ? patch->spans : std::vector<QRect>()) {
+		const auto rows = span.intersected(result.rect());
+		std::memset(
+			result.scanLine(rows.y()),
+			0,
+			std::size_t(result.bytesPerLine()) * rows.height());
+		stores += rows;
+	}
+	if (!patch) {
+		result.fill(Qt::transparent);
+	} else if (stores.isEmpty()) {
+		return { .image = std::move(result) };
+	}
+	// The system clip restricts stores and stays out of the painter's clip.
+	const auto engine = patch ? result.paintEngine() : nullptr;
+	if (engine) {
+		engine->setSystemClip(stores);
+	}
+	const auto unclip = gsl::finally([&] {
+		if (engine) {
+			engine->setSystemClip(QRegion());
+		}
+	});
 	auto painter = QPainter();
 	if (!painter.begin(&result)) {
 		return {};
 	}
-	auto executor = Executor(painter, backend, cssToDevice, started);
+	const auto budget = page ? kPagePaintBudget : PaintBudget();
+	auto executor = Executor(
+		painter,
+		backend,
+		cssToDevice,
+		started,
+		budget,
+		page);
 	const auto painted = executor.run(list);
 	painter.end();
 	if (!painted) {
 		return { .limit = executor.exceeded() };
 	}
 	return { .image = std::move(result) };
+}
+
+RecordedPage RecordPage(
+		const twlite::DisplayList &list,
+		QtBackend &backend,
+		float64 cssToDevice,
+		crl::time started,
+		PageRecording &recording) {
+	const auto work = backend.work();
+	auto &device = recording.root();
+	const auto size = QSize(device.width(), device.height());
+	if (!work.admitted() || backend.refused()) {
+		return { .limit = backend.refusal() };
+	} else if (!ValidFrame(size, cssToDevice)) {
+		return {};
+	}
+	auto result = RecordedPage{
+		.limit = FrameLimit(size, started, kMaxPagePixels),
+	};
+	auto painter = QPainter();
+	if (!result.limit.isEmpty() || !painter.begin(&device)) {
+		return result;
+	}
+	const auto page = PagePaint{ .record = &recording };
+	auto executor = Executor(
+		painter,
+		backend,
+		cssToDevice,
+		started,
+		kPagePaintBudget,
+		&page);
+	result.recorded = executor.run(list);
+	painter.end();
+	if (!result.recorded) {
+		result.limit = executor.exceeded();
+		result.expired = executor.expired();
+	}
+	return result;
 }
 
 } // namespace Tgw

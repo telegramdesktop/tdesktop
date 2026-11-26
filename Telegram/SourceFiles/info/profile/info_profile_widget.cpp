@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/ui/dialogs_stories_content.h"
 #include "history/history.h"
 #include "info/profile/tabs/info_profile_tabs_host.h"
+#include "info/profile/info_profile_bot_widget_page.h"
 #include "info/profile/info_profile_inner_widget.h"
 #include "info/profile/info_profile_members.h"
 #include "info/settings/info_settings_widget.h"
@@ -81,8 +82,33 @@ object_ptr<ContentWidget> Memento::createWidget(
 		QWidget *parent,
 		not_null<Controller*> controller,
 		const QRect &geometry) {
-	auto result = object_ptr<Widget>(parent, controller, _origin);
-	result->setInternalState(geometry, this);
+	const auto plain = !topic()
+		&& !sublist()
+		&& !savedMessages()
+		&& !_nativeProfile;
+	const auto user = plain ? peer()->asUser() : nullptr;
+	const auto bot = user ? user->asBot() : nullptr;
+	if (bot && !inPlaceRefresh()) {
+		bot->updateFullForced();
+	}
+	const auto page = bot ? LookupBotWidgetPage(bot) : std::nullopt;
+	auto result = object_ptr<ContentWidget>(nullptr);
+	if (page) {
+		auto widget = object_ptr<BotWidgetPage>(parent, controller, *page);
+		widget->setInternalState(geometry, this);
+		result = std::move(widget);
+	} else {
+		auto widget = object_ptr<Widget>(parent, controller, _origin);
+		widget->setInternalState(geometry, this);
+		result = std::move(widget);
+	}
+	if (user) {
+		WatchBotWidgetChanges(
+			result.data(),
+			controller,
+			user,
+			page ? &*page : nullptr);
+	}
 	return result;
 }
 
@@ -100,6 +126,14 @@ void Memento::setTabsState(std::unique_ptr<TabsState> state) {
 
 std::unique_ptr<TabsState> Memento::tabsState() {
 	return std::move(_tabsState);
+}
+
+void Memento::setNativeProfile(bool native) {
+	_nativeProfile = native;
+}
+
+bool Memento::nativeProfile() const {
+	return _nativeProfile;
 }
 
 Memento::~Memento() = default;
@@ -345,8 +379,9 @@ bool Widget::showInternal(not_null<ContentMemento*> memento) {
 		return false;
 	}
 	if (auto profileMemento = dynamic_cast<Memento*>(memento.get())) {
-		if (profileMemento->savedMessages()
-			!= controller()->key().savedMessages()) {
+		if ((profileMemento->savedMessages()
+				!= controller()->key().savedMessages())
+			|| (profileMemento->nativeProfile() != _nativeProfile)) {
 			// The Saved Messages page and the self profile page
 			// are built differently, so a new content is required.
 			return false;
@@ -360,6 +395,7 @@ bool Widget::showInternal(not_null<ContentMemento*> memento) {
 void Widget::setInternalState(
 		const QRect &geometry,
 		not_null<Memento*> memento) {
+	_nativeProfile = memento->nativeProfile();
 	setGeometry(geometry);
 	Ui::SendPendingMoveResizeEvents(this);
 	restoreState(memento);
@@ -370,6 +406,7 @@ std::shared_ptr<ContentMemento> Widget::doCreateMemento() {
 	auto result = savedMessages
 		? std::make_shared<Memento>(savedMessages)
 		: std::make_shared<Memento>(controller());
+	result->setNativeProfile(_nativeProfile);
 	saveState(result.get());
 	return result;
 }

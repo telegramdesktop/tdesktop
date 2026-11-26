@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/timer.h"
 #include "base/weak_ptr.h"
 #include "tgw/tgw_emoji_images.h"
+#include "tgw/tgw_page_canvas.h"
 #include "tgw/tgw_renderer.h"
 #include "tgw/tgw_widget_meter.h"
 
@@ -21,6 +22,7 @@ class SandboxHostedWait;
 
 namespace twlite {
 struct Command;
+struct Rect;
 } // namespace twlite
 
 namespace twlite::remote {
@@ -65,6 +67,7 @@ struct RendererLayout {
 	std::shared_ptr<const KeptBudget::Pixels> pixels;
 	QImage picture;
 	QSize area;
+	int ratio = 0;
 	double height = 0.;
 	uint64 serial = 0;
 	uint64 visibility = 0;
@@ -119,6 +122,7 @@ public:
 	struct Withdrawn {
 		bool layout = false;
 		bool client = false;
+		bool adopting = false;
 	};
 
 	void offer(RendererLayout layout);
@@ -128,6 +132,7 @@ public:
 		uint64 post,
 		uint64 serial,
 		uint64 epoch);
+	[[nodiscard]] bool adopted();
 	void setOutdated(bool outdated);
 	[[nodiscard]] bool takeOutdated();
 	void close();
@@ -142,6 +147,8 @@ private:
 	bool _offered = false;
 	bool _outdated = false;
 	bool _closed = false;
+	bool _adopting = false;
+	bool _waking = false;
 
 };
 
@@ -273,8 +280,14 @@ public:
 private:
 	struct Hosted;
 	struct ListPaint {
-		KeptBudget::Backing backing;
+		PageCanvas::Charge backing;
 		std::optional<RendererLayout> layout;
+	};
+	struct Attempt {
+		QImage picture;
+		PageCanvas::Charge backing;
+		QString limit;
+		bool bounded = false;
 	};
 
 	static void EmojiTilesLanded(std::optional<int> glyph);
@@ -315,12 +328,22 @@ private:
 	[[nodiscard]] bool geometryPainted() const;
 	[[nodiscard]] QSize layoutArea() const;
 	[[nodiscard]] std::optional<QSize> frameSize() const;
+	[[nodiscard]] bool fitsLayout(QSize device) const;
+	[[nodiscard]] bool fitsHeight(QSize cardArea) const;
 	[[nodiscard]] bool framed(const RendererCut &cut, QSize cardArea) const;
 	void raster();
 	[[nodiscard]] ListPaint paintList(
-		const std::vector<twlite::Command> &list,
-		QSize size);
-	[[nodiscard]] std::optional<RendererLayout> completed(QSize cardArea);
+		std::vector<twlite::Command> list,
+		QSize size,
+		const std::vector<twlite::Rect> *damage);
+	[[nodiscard]] ListPaint paintPage(
+		std::vector<twlite::Command> list,
+		const std::vector<twlite::Rect> *damage);
+	[[nodiscard]] ListPaint finishPaint(Attempt &&attempt);
+	void retryPaint();
+	[[nodiscard]] std::optional<RendererLayout> completed(
+		QSize cardArea,
+		QImage picture);
 	void releaseCanvas();
 	void dropCanvas();
 	void deliver(RendererAnswer &&answer);
@@ -333,8 +356,9 @@ private:
 	void askTick();
 	void hostedFrame(twlite::remote::Frame &&frame);
 	void paintFrame(
-		const std::vector<twlite::Command> &list,
-		QSize device);
+		std::vector<twlite::Command> list,
+		QSize device,
+		const std::vector<twlite::Rect> *damage);
 	void hostedState(const twlite::remote::State &state);
 	[[nodiscard]] bool takeState(
 		const twlite::remote::State &state,
@@ -349,6 +373,7 @@ private:
 	void refuseRoute(QString limit, const char *detail = nullptr);
 
 	[[nodiscard]] Changes applyHeight(double height);
+	[[nodiscard]] Changes refreshHeight();
 	void bindHeightAnchor();
 	void post(Changes changes);
 
@@ -362,9 +387,12 @@ private:
 	base::Timer _wake;
 	RendererSize _size;
 	std::optional<RendererCut> _cut;
+	int _paintFailures = 0;
 	QImage _frame;
+	PageCanvas _page;
 	RendererGeometry _painted;
 	RendererReflow _reflow;
+	std::optional<double> _rawHeight;
 	std::optional<double> _height;
 	QString _stopReason;
 	EmojiWaits _emojiWaits;

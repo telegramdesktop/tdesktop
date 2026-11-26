@@ -4009,13 +4009,13 @@ void ApiWrap::sendAction(const SendAction &action) {
 	_sendActions.fire_copy(action);
 }
 
-void ApiWrap::finishForwarding(const SendAction &action) {
+void ApiWrap::finishForwarding(const SendAction &action, bool forward) {
 	const auto history = action.history;
 	const auto topicRootId = action.replyTo.topicRootId;
 	const auto monoforumPeerId = action.replyTo.monoforumPeerId;
-	auto toForward = history->resolveForwardDraft(
-		topicRootId,
-		monoforumPeerId);
+	auto toForward = forward
+		? history->resolveForwardDraft(topicRootId, monoforumPeerId)
+		: Data::ResolvedForwardDraft();
 	if (!toForward.items.empty()) {
 		const auto error = GetErrorForSending(
 			history->peer,
@@ -4893,16 +4893,25 @@ void ApiWrap::sendRichMessage(
 
 void ApiWrap::sendMessage(
 		MessageToSend &&message,
-		std::optional<MsgId> localMessageId) {
+		std::optional<MsgId> localMessageId,
+		Fn<void(bool)> finished,
+		bool commandOnly) {
 	const auto history = message.action.history;
 	const auto peer = history->peer;
 	const auto &textWithTags = message.textWithTags;
+	const auto finish = std::make_shared<Fn<void(bool)>>(std::move(finished));
+	const auto report = [=](bool sent) {
+		if (const auto callback = base::take(*finish)) {
+			callback(sent);
+		}
+	};
 
 	auto action = message.action;
 	action.generateLocal = true;
-	sendAction(action);
-
-	const auto clearCloudDraft = action.clearDraft;
+	if (!commandOnly) {
+		sendAction(action);
+	}
+	const auto clearCloudDraft = action.clearDraft && !commandOnly;
 	const auto draftTopicRootId = action.replyTo.topicRootId;
 	const auto draftMonoforumPeerId = action.replyTo.monoforumPeerId;
 	const auto replyTo = action.replyTo.messageId
@@ -4917,14 +4926,15 @@ void ApiWrap::sendMessage(
 	const auto ephemeral = _session->ephemeralMessages().wouldSend(message);
 	if (!ephemeral
 		&& !(topic ? Data::CanSendTexts(topic) : Data::CanSendTexts(peer))) {
+		report(false);
 		return;
-	} else if (_session->ephemeralMessages().trySend(message)) {
+	} else if (_session->ephemeralMessages().trySend(message, report)) {
 		if (clearCloudDraft) {
 			history->clearCloudDraft(draftTopicRootId, draftMonoforumPeerId);
 		}
 		return;
-	}
-	if (Api::SendDice(message)) {
+	} else if (Api::SendDice(message)) {
+		report(true);
 		return;
 	}
 	local().saveRecentSentHashtags(textWithTags.text);
@@ -5091,6 +5101,9 @@ void ApiWrap::sendMessage(
 					draftMonoforumPeerId,
 					Api::UnixtimeFromMsgId(response.outerMsgId));
 			}
+			if (isLast) {
+				report(true);
+			}
 		};
 		const auto fail = [=](
 				const MTP::Error &error,
@@ -5099,7 +5112,7 @@ void ApiWrap::sendMessage(
 				lastMessage->destroy();
 			} else {
 				sendMessageFail(error, peer, randomId, newId);
-				if (!action.options.scheduled
+				if (!commandOnly && !action.options.scheduled
 					&& !action.options.shortcutId) {
 					Core::App().materializeLocalDrafts();
 					const auto failed = _session->data().message(newId);
@@ -5146,6 +5159,7 @@ void ApiWrap::sendMessage(
 					draftMonoforumPeerId,
 					Api::UnixtimeFromMsgId(response.outerMsgId));
 			}
+			report(false);
 		};
 		const auto mtpShortcut = Data::ShortcutIdToMTP(
 			_session,
@@ -5200,18 +5214,22 @@ void ApiWrap::sendMessage(
 		isFirst = false;
 	}
 
-	finishForwarding(action);
+	finishForwarding(action, !commandOnly);
 }
 
 void ApiWrap::sendBotStart(
 		std::shared_ptr<Ui::Show> show,
 		not_null<UserData*> bot,
 		PeerData *chat,
-		const QString &startTokenForChat) {
+		const QString &startTokenForChat,
+		Fn<void(bool)> finished,
+		bool commandOnly) {
 	Expects(bot->isBot());
 
+	const auto report = finished ? finished : Fn<void(bool)>([](bool) {});
 	if (chat && chat->isChannel() && !chat->isMegagroup()) {
 		ShowAddParticipantsError(show, "USER_BOT", chat, bot);
+		report(false);
 		return;
 	}
 
@@ -5226,7 +5244,7 @@ void ApiWrap::sendBotStart(
 		if (chat) {
 			message.textWithTags.text += '@' + bot->username();
 		}
-		sendMessage(std::move(message));
+		sendMessage(std::move(message), std::nullopt, report, commandOnly);
 		return;
 	}
 	const auto randomId = base::RandomValue<uint64>();
@@ -5240,11 +5258,13 @@ void ApiWrap::sendBotStart(
 		MTP_string(token)
 	)).done([=](const MTPUpdates &result) {
 		applyUpdates(result);
+		report(true);
 	}).fail([=](const MTP::Error &error) {
 		if (chat) {
 			const auto type = error.type();
 			ShowAddParticipantsError(show, type, chat, bot);
 		}
+		report(false);
 	}).send();
 }
 

@@ -2435,6 +2435,14 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 		}
 	} break;
 
+	case mtpc_updateBotProfileWidget: {
+		const auto &d = update.c_updateBotProfileWidget();
+		if (const auto bot = session().data().userLoaded(d.vbot_id())) {
+			bot->setBotProfileWidget(
+				Data::ParseBotProfileWidget(d.vwidget()));
+		}
+	} break;
+
 	case mtpc_updatePendingJoinRequests: {
 		const auto &d = update.c_updatePendingJoinRequests();
 		if (const auto peer = session().data().peerLoaded(peerFromMTP(d.vpeer()))) {

@@ -361,7 +361,7 @@ public:
 	[[nodiscard]] Wrap wrap() const;
 	[[nodiscard]] rpl::producer<Wrap> wrapValue() const;
 	[[nodiscard]] style::color listBackground() const override;
-	[[nodiscard]] not_null<Ui::RpWidget*> wrapWidget() const;
+	[[nodiscard]] not_null<WrapWidget*> wrapWidget() const;
 	[[nodiscard]] rpl::producer<bool> contentTillBottomValue() const;
 	void setSection(not_null<ContentMemento*> memento);
 	[[nodiscard]] bool hasBackButton() const;

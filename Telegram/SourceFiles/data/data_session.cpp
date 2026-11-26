@@ -742,7 +742,11 @@ not_null<UserData*> Session::processUser(const MTPUser &data) {
 					flags |= UpdateFlag::ManagedBot;
 				}
 				info->activeUsers = data.vbot_active_users().value_or_empty();
-				info->hasMainApp = data.is_bot_has_main_app();
+				const auto hasMainApp = data.is_bot_has_main_app();
+				if (info->hasMainApp != hasMainApp) {
+					info->hasMainApp = hasMainApp;
+					flags |= UpdateFlag::BotProfileWidget;
+				}
 				info->userCreatesTopics = data.is_bot_forum_can_manage_topics();
 				info->canManageBots = data.is_bot_can_manage_bots();
 				info->supportsGuestChat = data.is_bot_guestchat();

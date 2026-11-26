@@ -366,7 +366,7 @@ public:
 		return _sendActions.events();
 	}
 	void sendAction(const SendAction &action);
-	void finishForwarding(const SendAction &action);
+	void finishForwarding(const SendAction &action, bool forward = true);
 	FullMsgId forwardMessages(
 		Data::ResolvedForwardDraft &&draft,
 		SendAction action,
@@ -433,12 +433,16 @@ public:
 		SendAction action);
 	void sendMessage(
 		MessageToSend &&message,
-		std::optional<MsgId> localMessageId = std::nullopt);
+		std::optional<MsgId> localMessageId = std::nullopt,
+		Fn<void(bool)> finished = nullptr,
+		bool commandOnly = false);
 	void sendBotStart(
 		std::shared_ptr<Ui::Show> show,
 		not_null<UserData*> bot,
 		PeerData *chat = nullptr,
-		const QString &startTokenForChat = QString());
+		const QString &startTokenForChat = QString(),
+		Fn<void(bool)> finished = nullptr,
+		bool commandOnly = false);
 	void sendInlineResult(
 		not_null<UserData*> bot,
 		not_null<InlineBots::Result*> data,

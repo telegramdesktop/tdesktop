@@ -238,9 +238,9 @@ This atlas divides Telegram Desktop's sources into named areas, ordered from fou
 - Paths: `SourceFiles/history/view/media/`, `SourceFiles/history/view/history_view_add_poll_option*`, `SourceFiles/history/view/history_view_sponsored_click_handler*`, `SourceFiles/chat_helpers/ttl_media_layer_widget*`
 - Everything inside a bubble beyond text: photos, videos, GIFs, round videos, documents, voice, stickers, albums, web pages, polls, to-do lists, locations, games, invoices, calls, and service boxes for gifts, giveaways, suggestions and TON transfers. It must not own playback, downloads or the media viewer.
 
-### tgw — widget messages
+### tgw — widget messages and profile pages
 - Paths: `SourceFiles/tgw/`
-- The sandboxed HTML widgets of messages that `HistoryView::HtmlWidget` shows: `Tgw::Runtime` with its starts, limits, crash counting and kept stills, whether each widget's engine, validator and renderer run in the widget helper, through its manager and hosted client, or nowhere where no helper can render, the render work on the widget render thread with its Qt backend, checked painter, frames, input and kept pictures, scroll, touch and selection, and the bridge to bots, storage, themes and the wallet. The hosted wire and renderer rules (`tgw_hosted_wire.h`, `tgw_renderer_rules.h`), which twidget's Rust serving in the widget helper mirrors (`rust/crates/helper`), must not use Qt or Telegram data; the area must not own the bubble around a widget, the OS sandbox or the helper executable.
+- The sandboxed HTML widgets that `HistoryView::HtmlWidget` shows in messages and `Info::Profile::BotWidgetPage` shows as a bot's profile page: `Tgw::Runtime` with its starts, limits, crash counting and kept stills for both surfaces, whether each widget's engine, validator and renderer run in the widget helper, through its manager and hosted client, or nowhere where no helper can render, the render work on the widget render thread with its Qt backend, checked painter, frames, the page as one whole-page picture with a bounded dirty repaint, input and kept pictures, scroll, touch and selection, and the bridge to bots, storage, themes and the wallet. The hosted wire and renderer rules (`tgw_hosted_wire.h`, `tgw_renderer_rules.h`), which twidget's Rust serving in the widget helper mirrors (`rust/crates/helper`), must not use Qt or Telegram data; the area must not own the bubble around a widget, the profile page's header and bottom button, the OS sandbox or the helper executable.
 
 ### history/compose — chat compose area
 - Paths: `SourceFiles/history/view/controls/`, `SourceFiles/ui/controls/round_video_recorder*`, `SourceFiles/api/api_suggest_post*`
@@ -290,7 +290,7 @@ This atlas divides Telegram Desktop's sources into named areas, ordered from fou
 
 ### info/profile — profile page
 - Paths: `SourceFiles/info/profile/`, `SourceFiles/boxes/peers/peer_short_info_box*`, `SourceFiles/boxes/peers/prepare_short_info_box*`, `SourceFiles/ui/controls/stars_rating*`
-- The profile of users, bots, groups, channels and topics: the cover and action buttons, details and actions blocks, members, media tabs, the birthday effect, the short-info card, and the per-peer value producers and badges that other areas reuse. It must not own the media list or other Info sections.
+- The profile of users, bots, groups, channels and topics: the cover and action buttons, details and actions blocks, members, media tabs, the birthday effect, the short-info card, a bot's profile widget page with the native header and Start, Restart or Open App button it draws over the widget, and the per-peer value producers and badges that other areas reuse. It must not own the media list, other Info sections or the widget runtime that renders the page.
 
 ### info/media — shared media lists
 - Paths: `SourceFiles/info/media/`, `SourceFiles/info/downloads/`, `SourceFiles/info/global_media/`, `SourceFiles/info/stories/`, `SourceFiles/info/saved/info_saved_music*`, `SourceFiles/overview/`

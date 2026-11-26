@@ -53,19 +53,19 @@ public:
 
 	[[nodiscard]] static std::shared_ptr<Pixels> Make(
 		QImage image,
-		Backing backing);
+		std::shared_ptr<const Backing> backing);
 
 	void dequeue() const;
 
 private:
 	friend class Acquisition;
 
-	Pixels(QImage image, Backing backing);
+	Pixels(QImage image, std::shared_ptr<const Backing> backing);
 	~Pixels();
 
 	static void Release(Pixels *pixels);
 
-	Backing _backing;
+	std::shared_ptr<const Backing> _backing;
 	QImage _image;
 	Pixels *_deferred = nullptr;
 	mutable std::atomic<int64> _queued = 0;
@@ -91,6 +91,8 @@ struct Trim {
 	int64 visibleBytes = 0;
 };
 
+[[nodiscard]] Fn<QImage(const Fn<QImage()> &)> Counted(
+	std::shared_ptr<const Backing> &backing);
 [[nodiscard]] Totals Read();
 [[nodiscard]] Trim PlanTrim(const std::vector<Entry> &stills);
 

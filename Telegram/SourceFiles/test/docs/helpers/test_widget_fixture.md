@@ -124,10 +124,12 @@ screen choice and stay-on-top hint.
 - **Card.** `ReadWidgetCard()` only reads: the `HtmlWidget` card rectangle,
   the runtime state, whether the interactive core is the current core,
   attached and accepting input, and whether the picture last delivered to
-  it (`RendererCore::_frame` with its `_frameArea`) has the current card
-  size (`frameAtCard`, which `WidgetCardReady()` needs). That is a held
-  picture, not a drawn one. A core's height and picture reach it later
-  than the request that made them, in the posted answer
+  it has the current card size (`frameAtCard`, which `WidgetCardReady()`
+  needs): the public `RendererCore::frameBytes()` above zero says a
+  picture is held, and the private `RendererCore::_frameArea`, read through
+  the file's private-member accessor, is the card area it was cut for.
+  That is a held picture, not a drawn one. A core's height and picture
+  reach it later than the request that made them, in the posted answer
   `RendererCore::apply()` takes, and `RendererCore::frame()` draws the
   held picture only while its size request serial (`_frameSerial`) is the
   current one (`_sizeSerial`) and its pixel ratio the screen's. So

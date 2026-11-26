@@ -1448,6 +1448,8 @@ PRIVATE
     info/profile/info_profile_bot_media_previews.h
     info/profile/info_profile_bot_preview_provider.cpp
     info/profile/info_profile_bot_preview_provider.h
+    info/profile/info_profile_bot_widget_page.cpp
+    info/profile/info_profile_bot_widget_page.h
     info/profile/info_profile_balance_pill.cpp
     info/profile/info_profile_balance_pill.h
     info/profile/info_profile_birthday_effect.cpp
@@ -2402,10 +2404,20 @@ PRIVATE
     tgw/tgw_log_box.h
     tgw/tgw_media.cpp
     tgw/tgw_media.h
+    tgw/tgw_page_canvas.cpp
+    tgw/tgw_page_canvas.h
+    tgw/tgw_page_record.cpp
+    tgw/tgw_page_record.h
+    tgw/tgw_page_repaint.cpp
+    tgw/tgw_page_repaint.h
     tgw/tgw_painter.cpp
     tgw/tgw_painter.h
+    tgw/tgw_painter_brushes.cpp
+    tgw/tgw_painter_brushes.h
     tgw/tgw_painter_clips.cpp
     tgw/tgw_painter_clips.h
+    tgw/tgw_painter_dashes.cpp
+    tgw/tgw_painter_dashes.h
     tgw/tgw_painter_filters.cpp
     tgw/tgw_painter_filters.h
     tgw/tgw_remote.cpp
@@ -2433,6 +2445,8 @@ PRIVATE
     tgw/tgw_selection_lists.cpp
     tgw/tgw_state.cpp
     tgw/tgw_state.h
+    tgw/tgw_stopped_badge.cpp
+    tgw/tgw_stopped_badge.h
     tgw/tgw_storage.cpp
     tgw/tgw_storage.h
     tgw/tgw_storage_disk.cpp

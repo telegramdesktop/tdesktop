@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/local_url_handlers.h"
 #include "data/data_peer.h"
 #include "data/data_thread.h"
+#include "data/data_user.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
@@ -20,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "twidget/sdk_policy.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/layers/generic_box.h"
+#include "ui/layers/layer_widget.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/labels.h"
 #include "window/window_controller.h"
@@ -194,9 +196,37 @@ Bridge::Bridge(not_null<HistoryItem*> item)
 , _queries(&item->history()->session()) {
 }
 
+Bridge::Bridge(not_null<UserData*> bot, not_null<QWidget*> page)
+: _bot(bot)
+, _page(page.get())
+, _queries(&bot->session()) {
+}
+
+Main::Session &Bridge::session() const {
+	return _item ? _item->history()->session() : _bot->session();
+}
+
 Window::SessionController *Bridge::findController() const {
+	if (!_item) {
+		const auto page = _page.data();
+		return page ? WindowController(page->window(), &session()) : nullptr;
+	}
 	const auto thread = _item->maybeNotificationThread();
 	return FindController(thread ? thread : _item->history().get());
+}
+
+bool Bridge::pageLayerOnTop() const {
+	const auto page = _page.data();
+	if (!page) {
+		return false;
+	}
+	for (auto i = page->parentWidget(); i; i = i->parentWidget()) {
+		if (const auto stack = dynamic_cast<Ui::LayerStackWidget*>(i)) {
+			const auto top = stack->topShownLayer();
+			return top && top->isAncestorOf(page);
+		}
+	}
+	return false;
 }
 
 QString Bridge::openLink(const QString &url, bool telegram) {
@@ -205,7 +235,7 @@ QString Bridge::openLink(const QString &url, bool telegram) {
 	const auto local = Core::TryConvertUrlToLocal(url);
 	if (!controller) {
 		return method + u": refused, no window of this account is open"_q;
-	} else if (controller->isLayerShown()) {
+	} else if (controller->isLayerShown() && !pageLayerOnTop()) {
 		return method + u": dropped, a dialog is already shown"_q;
 	} else if (Core::InternalPassportOrOAuthLink(local)) {
 		return method + u": refused, a passport or login link"_q;
@@ -216,7 +246,7 @@ QString Bridge::openLink(const QString &url, bool telegram) {
 	}
 	// As a visible t.me link tapped in this message: only its own dialogs show.
 	const auto context = ClickHandlerContext{
-		.itemId = _item->fullId(),
+		.itemId = _item ? _item->fullId() : FullMsgId(),
 		.sessionWindow = base::make_weak(controller),
 	};
 	UrlClickHandler::Open(
@@ -226,9 +256,7 @@ QString Bridge::openLink(const QString &url, bool telegram) {
 }
 
 QString Bridge::copyText(const QString &text, not_null<QWidget*> window) {
-	const auto controller = WindowController(
-		window,
-		&_item->history()->session());
+	const auto controller = WindowController(window, &session());
 	if (!controller) {
 		return u"copyText: refused, no window of this account shows it"_q;
 	}
@@ -251,7 +279,7 @@ void Bridge::request(
 		const std::string &data,
 		bool wallet,
 		Respond respond) {
-	if (!_item->isRegular()) {
+	if (!_item || !_item->isRegular()) {
 		respond(Outcome(Failure::Failed));
 		return;
 	}

@@ -624,9 +624,17 @@ FullMsgId EphemeralMessages::realReplyId(
 	return id;
 }
 
-bool EphemeralMessages::trySend(const Api::MessageToSend &message) {
+bool EphemeralMessages::trySend(
+		const Api::MessageToSend &message,
+		Fn<void(bool)> finished) {
 	const auto history = message.action.history;
 	const auto peer = history->peer;
+	const auto dropped = [&] {
+		if (finished) {
+			finished(false);
+		}
+		return true;
+	};
 	if (!SupportsEphemeral(peer)) {
 		return false;
 	} else if (message.action.options.scheduled
@@ -638,7 +646,7 @@ bool EphemeralMessages::trySend(const Api::MessageToSend &message) {
 		if (wouldSend(message) || (replyTo && replyTo->isEphemeral())) {
 			LOG(("API Error: "
 				"Dropping a scheduled ephemeral message send."));
-			return true;
+			return dropped();
 		}
 		return false;
 	}
@@ -655,13 +663,13 @@ bool EphemeralMessages::trySend(const Api::MessageToSend &message) {
 		const auto replyTo = _session->data().message(replyToId);
 		if (replyTo && replyTo->isEphemeral()) {
 			if (replyTo->out()) {
-				return true;
+				return dropped();
 			}
 			const auto entry = findByItem(replyTo);
 			const auto bot = entry ? botForSending(*entry) : nullptr;
 			if (!bot) {
 				reportDroppedReply();
-				return true;
+				return dropped();
 			}
 			send(
 				history,
@@ -671,7 +679,8 @@ bool EphemeralMessages::trySend(const Api::MessageToSend &message) {
 				MsgId(),
 				FullReplyTo(),
 				message.webPage,
-				message.action.options.invertCaption);
+				message.action.options.invertCaption,
+				std::move(finished));
 			return true;
 		}
 		realReply = message.action.replyTo;
@@ -688,7 +697,8 @@ bool EphemeralMessages::trySend(const Api::MessageToSend &message) {
 		message.action.replyTo.topicRootId,
 		realReply,
 		message.webPage,
-		message.action.options.invertCaption);
+		message.action.options.invertCaption,
+		std::move(finished));
 	return true;
 }
 
@@ -742,7 +752,8 @@ void EphemeralMessages::send(
 		MsgId topicRootId,
 		FullReplyTo realReply,
 		Data::WebPageDraft webPage,
-		bool invertCaption) {
+		bool invertCaption,
+		Fn<void(bool)> finished) {
 	const auto exactWebPage = !webPage.url.isEmpty() && !webPage.removed;
 	const auto manualWebPage = exactWebPage && webPage.manual;
 	const auto invertMedia = (exactWebPage && webPage.invert)
@@ -761,7 +772,10 @@ void EphemeralMessages::send(
 		FullMsgId(),
 		Data::FileOrigin(),
 		nullptr,
-		invertMedia);
+		invertMedia,
+		std::nullopt,
+		nullptr,
+		std::move(finished));
 }
 
 bool EphemeralMessages::sendMedia(
@@ -965,13 +979,19 @@ void EphemeralMessages::request(
 		Fn<MTPInputMedia()> rebuildMedia,
 		bool invertMedia,
 		std::optional<MTPInputRichMessage> richMessage,
-		Fn<std::optional<MTPInputRichMessage>()> rebuildRich) {
+		Fn<std::optional<MTPInputRichMessage>()> rebuildRich,
+		Fn<void(bool)> finished) {
 	const auto session = _session;
 	const auto destroyLocal = [=] {
 		if (destroyOnResult) {
 			if (const auto local = session->data().message(destroyOnResult)) {
 				session->data().destroyMessageWithCacheCleanup(local);
 			}
+		}
+	};
+	const auto report = [=](bool sent) {
+		if (finished) {
+			finished(sent);
 		}
 	};
 	const auto entities = Api::EntitiesToMTP(
@@ -1028,6 +1048,7 @@ void EphemeralMessages::request(
 					session->data().destroyMessageWithCacheCleanup(local);
 				}
 			}
+			report(true);
 		}).fail([=](const MTP::Error &error) {
 			const auto type = error.type();
 			const auto refreshable = !attempt
@@ -1045,12 +1066,14 @@ void EphemeralMessages::request(
 							LOG(("API Error: "
 								"send ephemeral message - %1").arg(type));
 							destroyLocal();
+							report(false);
 						}
 					});
 				return;
 			}
 			LOG(("API Error: send ephemeral message - %1").arg(type));
 			destroyLocal();
+			report(false);
 		}).send();
 	};
 	send(send, media, richMessage.value_or(MTPInputRichMessage()), 0);

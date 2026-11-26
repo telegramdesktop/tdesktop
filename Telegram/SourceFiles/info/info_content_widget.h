@@ -116,7 +116,7 @@ public:
 	virtual void enableBackButton() {
 	}
 
-	void applyAdditionalScroll(int additionalScroll);
+	virtual void applyAdditionalScroll(int additionalScroll);
 	void applyMaxVisibleHeight(int maxVisibleHeight);
 	int scrollTillBottom(int forHeight) const;
 	[[nodiscard]] rpl::producer<int> scrollTillBottomChanges() const;
@@ -204,7 +204,10 @@ protected:
 	}
 	[[nodiscard]] not_null<Ui::ScrollArea*> scroll() const;
 	[[nodiscard]] int maxVisibleHeight() const {
-		return _maxVisibleHeight;
+		return _maxVisibleHeight.current();
+	}
+	[[nodiscard]] rpl::producer<int> maxVisibleHeightValue() const {
+		return _maxVisibleHeight.value();
 	}
 
 	void resizeEvent(QResizeEvent *e) override;
@@ -228,6 +231,9 @@ protected:
 	void setPaintPadding(const style::margins &padding);
 
 	void setViewport(rpl::producer<not_null<QEvent*>> &&events) const;
+	void fillPeerTopBarMenu(
+		const Ui::Menu::MenuCallback &addAction,
+		Fn<void()> restartBot);
 
 private:
 	Ui::RpWidget *doSetInnerWidget(object_ptr<Ui::RpWidget> inner);
@@ -258,7 +264,7 @@ private:
 	rpl::variable<int> _innerTopReserve = 0;
 	int _additionalScroll = 0;
 	int _addedHeight = 0;
-	int _maxVisibleHeight = 0;
+	rpl::variable<int> _maxVisibleHeight = 0;
 	std::optional<int> _scrollTopRestore;
 	bool _applyingScrollTopRestore = false;
 	bool _isStackBottom = false;
@@ -395,6 +401,12 @@ public:
 	[[nodiscard]] bool searchStartsFocused() const {
 		return _searchStartsFocused;
 	}
+	void setInPlaceRefresh(bool refresh) {
+		_inPlaceRefresh = refresh;
+	}
+	[[nodiscard]] bool inPlaceRefresh() const {
+		return _inPlaceRefresh;
+	}
 
 private:
 	PeerData * const _peer = nullptr;
@@ -422,6 +434,7 @@ private:
 	QString _searchFieldQuery;
 	bool _searchEnabledByContent = false;
 	bool _searchStartsFocused = false;
+	bool _inPlaceRefresh = false;
 
 	rpl::lifetime _lifetime;
 

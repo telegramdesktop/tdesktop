@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 class HistoryItem;
 class PeerData;
+class UserData;
 
 namespace Main {
 class Session;
@@ -63,6 +64,7 @@ public:
 	using Respond = BotQueries::Respond;
 
 	explicit Bridge(not_null<HistoryItem*> item);
+	Bridge(not_null<UserData*> bot, not_null<QWidget*> page);
 
 	[[nodiscard]] QString openLink(const QString &url, bool telegram);
 	[[nodiscard]] QString copyText(
@@ -71,9 +73,13 @@ public:
 	void request(const std::string &data, bool wallet, Respond respond);
 
 private:
+	[[nodiscard]] Main::Session &session() const;
 	[[nodiscard]] Window::SessionController *findController() const;
+	[[nodiscard]] bool pageLayerOnTop() const;
 
-	const not_null<HistoryItem*> _item;
+	HistoryItem * const _item = nullptr;
+	UserData * const _bot = nullptr;
+	const QPointer<QWidget> _page;
 	BotQueries _queries;
 
 };

@@ -33,6 +33,8 @@ struct ThemeKey {
 [[nodiscard]] ThemeKey BubbleThemeKey(const Ui::ChatPaintContext &context);
 [[nodiscard]] std::shared_ptr<const twidget::WidgetTheme> BubbleTheme(
 	const Ui::ChatPaintContext &context);
+[[nodiscard]] std::shared_ptr<const twidget::WidgetTheme> ProfileTheme(
+	const QColor &surface);
 [[nodiscard]] bool SameTheme(
 	const twidget::WidgetTheme &a,
 	const twidget::WidgetTheme &b);

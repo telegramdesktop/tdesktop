@@ -14,14 +14,20 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Tgw {
 
+class PageRecording;
 class QtBackend;
+struct PagePatch;
 
 inline constexpr auto kMaxRasterTime = crl::time(1000);
+inline constexpr auto kMaxRecordTime = kMaxRasterTime / 2;
 inline constexpr auto kDeadlineStride = std::size_t(1024);
+inline constexpr auto kMaxPagePixels = int64(128 * 1024 * 1024) / 4;
+inline constexpr auto kContourReach = 1024.;
+inline constexpr auto kTrimReach = kContourReach / 2.;
 
 class PaintAllowance final {
 public:
-	PaintAllowance();
+	explicit PaintAllowance(int64 budget = 1);
 
 	[[nodiscard]] bool chargeElements(int64 count);
 	[[nodiscard]] bool chargeStops(int64 count);
@@ -38,7 +44,8 @@ public:
 		const QPainterPath &path,
 		const QPen &pen,
 		std::vector<float64> dashes,
-		float64 offset);
+		float64 offset,
+		QRectF *footprint = nullptr);
 	[[nodiscard]] const QString &exceeded() const;
 
 private:
@@ -52,8 +59,11 @@ private:
 	[[nodiscard]] bool exceed(QString reason);
 
 	int64 _elements = 0;
+	int64 _maxEdges = 0;
 	int64 _edges = 0;
+	int64 _maxWork = 0;
 	int64 _work = 0;
+	int64 _maxDashSteps = 0;
 	int64 _dashSteps = 0;
 	int64 _flattenBytes = 0;
 	QString _exceeded;
@@ -87,10 +97,20 @@ void PrepareHints(QPainter &painter);
 [[nodiscard]] int StackRadius(float64 sigma);
 [[nodiscard]] QImage ShadowFromCoverage(QImage mask, int radius, QRgb color);
 [[nodiscard]] QString PaintLimit(const QString &what, int64 max);
+[[nodiscard]] QString OutOfMemoryLimit();
+[[nodiscard]] bool KeepsAxes(const QTransform &transform);
+[[nodiscard]] bool FiniteRect(const twlite::Rect &rect);
+[[nodiscard]] bool Structural(twlite::Cmd kind);
+[[nodiscard]] std::pair<int, int> TrimWindow(int top, int bottom);
 
 struct PaintedFrame {
 	QImage image;
 	QString limit;
+};
+
+struct PagePaint {
+	PageRecording *record = nullptr;
+	const PagePatch *patch = nullptr;
 };
 
 [[nodiscard]] PaintedFrame PaintFrame(
@@ -99,6 +119,20 @@ struct PaintedFrame {
 	QSize deviceSize,
 	float64 cssToDevice,
 	crl::time started = crl::now(),
-	Fn<QImage(const Fn<QImage()> &make)> acquire = nullptr);
+	Fn<QImage(const Fn<QImage()> &make)> acquire = nullptr,
+	const PagePaint *page = nullptr);
+
+struct RecordedPage {
+	QString limit;
+	bool recorded = false;
+	bool expired = false;
+};
+
+[[nodiscard]] RecordedPage RecordPage(
+	const twlite::DisplayList &list,
+	QtBackend &backend,
+	float64 cssToDevice,
+	crl::time started,
+	PageRecording &recording);
 
 } // namespace Tgw

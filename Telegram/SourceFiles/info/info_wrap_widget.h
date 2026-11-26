@@ -114,6 +114,7 @@ public:
 		const Window::SectionSlideParams &params) override;
 
 	void forceContentRepaint();
+	void refreshContent(not_null<ContentWidget*> expected);
 
 	bool showInternal(
 		not_null<Window::SectionMemento*> memento,

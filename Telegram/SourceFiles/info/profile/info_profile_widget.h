@@ -59,6 +59,9 @@ public:
 	void setTabsState(std::unique_ptr<TabsState> state);
 	[[nodiscard]] std::unique_ptr<TabsState> tabsState();
 
+	void setNativeProfile(bool native);
+	[[nodiscard]] bool nativeProfile() const;
+
 	~Memento();
 
 private:
@@ -72,6 +75,7 @@ private:
 	std::unique_ptr<MembersState> _membersState;
 	std::unique_ptr<TabsState> _tabsState;
 	Origin _origin;
+	bool _nativeProfile = false;
 
 };
 
@@ -115,6 +119,7 @@ private:
 	base::unique_qptr<Ui::RpWidget> _tabsStripFloat;
 	base::weak_qptr<TabsHost> _tabsHost;
 	base::weak_qptr<Ui::RpWidget> _tabsStrip;
+	bool _nativeProfile = false;
 
 };
 

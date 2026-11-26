@@ -13,6 +13,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/message_bubble.h"
 #include "ui/effects/animation_value.h"
 #include "ui/color_contrast.h"
+#include "webview/webview_common.h"
+#include "window/themes/window_theme.h"
+
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
 
 #include "styles/style_chat.h"
 #include "styles/style_widgets.h"
@@ -32,6 +37,12 @@ constexpr auto kNormalWeight = 400;
 constexpr auto kSemiboldWeight = 600;
 constexpr auto kPressedOpacity = 1.;
 constexpr auto kDisabledOpacity = 1.;
+constexpr auto kSurfaceParams = std::array{
+	"bg_color",
+	"header_bg_color",
+	"section_bg_color",
+	"bottom_bar_bg_color",
+};
 
 [[nodiscard]] QColor Flatten(const QColor &color, const QColor &under) {
 	const auto alpha = color.alphaF();
@@ -222,6 +233,31 @@ std::shared_ptr<const twidget::WidgetTheme> BubbleTheme(
 		{ "header_bg_color", surface },
 		{ "bottom_bar_bg_color", surface },
 	};
+	result->button = ButtonTokens(button, buttonText);
+	result->text = TextTokens();
+	return result;
+}
+
+std::shared_ptr<const twidget::WidgetTheme> ProfileTheme(
+		const QColor &surface) {
+	const auto bg = Flatten(surface, QColor::fromRgb(st::windowBg->c.rgb()));
+	const auto &active = st::defaultActiveButton;
+	const auto button = Flatten(active.textBg->c, bg);
+	const auto buttonText = Flatten(active.textFg->c, button);
+	const auto native = QJsonDocument::fromJson(
+		Window::Theme::WebViewParams().json).object();
+	auto result = std::make_shared<twidget::WidgetTheme>();
+	result->colorScheme = IsDark(bg) ? "dark" : "light";
+	for (auto i = native.begin(); i != native.end(); ++i) {
+		result->params.emplace(
+			i.key().toStdString(),
+			i.value().toString().toStdString());
+	}
+	for (const auto key : kSurfaceParams) {
+		result->params[key] = Hex(bg);
+	}
+	result->params["section_separator_color"] = Hex(
+		Flatten(st::shadowFg->c, bg));
 	result->button = ButtonTokens(button, buttonText);
 	result->text = TextTokens();
 	return result;

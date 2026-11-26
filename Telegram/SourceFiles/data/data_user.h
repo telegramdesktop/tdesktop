@@ -57,6 +57,19 @@ struct BotVerifierSettings {
 		const BotVerifierSettings &b) = default;
 };
 
+struct BotProfileWidget {
+	QByteArray payload;
+	std::optional<QByteArray> chatData;
+	std::optional<QByteArray> publicData;
+	std::optional<uint64> publicDataHash;
+	bool canQuery = false;
+	bool backgroundQuery = false;
+
+	friend inline bool operator==(
+		const BotProfileWidget &,
+		const BotProfileWidget &) = default;
+};
+
 struct BotInfo {
 	enum class SetBotPhotoOpenState : uchar {
 		Unknown,
@@ -97,6 +110,7 @@ struct BotInfo {
 
 	StarRefProgram starRefProgram;
 	std::unique_ptr<BotVerifierSettings> verifierSettings;
+	std::unique_ptr<BotProfileWidget> profileWidget;
 
 	int version = 0;
 	int descriptionVersion = 0;
@@ -317,6 +331,9 @@ public:
 
 	void setStarRefProgram(StarRefProgram program);
 
+	[[nodiscard]] const BotProfileWidget *botProfileWidget() const;
+	void setBotProfileWidget(std::optional<BotProfileWidget> widget);
+
 	[[nodiscard]] ChannelId personalChannelId() const;
 	[[nodiscard]] MsgId personalChannelMessageId() const;
 	void setPersonalChannel(ChannelId channelId, MsgId messageId);
@@ -395,6 +412,9 @@ void ApplyUserUpdate(
 
 [[nodiscard]] StarRefProgram ParseStarRefProgram(
 	const MTPStarRefProgram *program);
+
+[[nodiscard]] std::optional<BotProfileWidget> ParseBotProfileWidget(
+	const MTPBotProfileWidget *widget);
 
 [[nodiscard]] Ui::BotVerifyDetails ParseBotVerifyDetails(
 	const MTPBotVerification *info);

@@ -35,14 +35,27 @@ constexpr auto kMaxStopHold = crl::time(
 	twidget::SandboxEngine::kPlatformAnswerSeconds * 1000);
 // Mirrors lib_ui's private kAnimationTick, the cadence every clock runs at.
 constexpr auto kHeldTick = crl::time(1000) / st::universalDuration;
+constexpr auto kMaxPaintRetries = 2;
+constexpr auto kScaleUnits = 32;
 
 using WorkRegistry = base::flat_map<uint64, std::unique_ptr<RendererWork>>;
+
+static_assert(kMinHeight == twidget::surface::kMinHeight);
+static_assert(kMaxHeight == twidget::surface::kMessageMaxHeight);
+static_assert(kPageMaxHeight == twidget::surface::kPageMaxHeight);
 
 struct FrameAsk {
 	uint64 seq = 0;
 	uint64 serial = 0;
 	uint64 epoch = 0;
 	bool tick = false;
+};
+
+struct PageRaster {
+	QSize device;
+	double scale = 0.;
+	double ratio = 0.;
+	QString limit;
 };
 
 [[nodiscard]] bool FitsCard(
@@ -165,13 +178,47 @@ void BeginFrame(QtBackend &backend, RendererPlatform &platform) {
 	return result;
 }
 
-[[nodiscard]] Fn<QImage(const Fn<QImage()> &)> Acquiring(
-		KeptBudget::Backing &backing) {
-	return [&backing](const Fn<QImage()> &make) {
-		const auto acquisition = KeptBudget::Acquisition();
-		auto result = make();
-		backing = acquisition.count(result);
-		return result;
+[[nodiscard]] QSize PageDevice(double width, double height, double scale) {
+	const auto columns = std::ceil(width * scale);
+	const auto rows = std::ceil(std::ceil(height) * scale);
+	const auto valid = [](double side) {
+		return std::isfinite(side)
+			&& (side > 0.)
+			&& (side <= double(std::numeric_limits<int>::max()));
+	};
+	return (valid(columns) && valid(rows))
+		? QSize(int(columns), int(rows))
+		: QSize();
+}
+
+[[nodiscard]] PageRaster ChoosePageRaster(
+		double width,
+		double height,
+		double cssToDevice,
+		int ratio) {
+	auto pixels = int64();
+	for (auto units = kScaleUnits; units > 0;) {
+		const auto scale = cssToDevice * units / kScaleUnits;
+		const auto device = PageDevice(width, height, scale);
+		if (device.isEmpty()) {
+			break;
+		}
+		pixels = int64(device.width()) * device.height();
+		if (pixels <= kMaxPagePixels) {
+			return {
+				.device = device,
+				.scale = scale,
+				.ratio = ratio * units / double(kScaleUnits),
+			};
+		}
+		const auto fits = std::floor(
+			units * std::sqrt(double(kMaxPagePixels) / pixels));
+		units = std::min(units - 1, int(fits));
+	}
+	return {
+		.limit = PaintLimit(
+			u"a frame of %1 pixels"_q.arg(pixels),
+			kMaxPagePixels),
 	};
 }
 
@@ -311,14 +358,18 @@ uint64 PicturePost::send(bool answer) {
 
 PicturePost::Withdrawn PicturePost::withdraw() {
 	auto dropped = std::optional<RendererLayout>();
+	auto adopting = false;
 	{
 		const auto lock = std::lock_guard(_mutex);
 		dropped = base::take(_latest);
 		_offered = false;
+		adopting = _adopting;
+		_waking = _waking || adopting;
 	}
 	return {
 		.layout = dropped.has_value(),
 		.client = dropped && dropped->client,
+		.adopting = adopting,
 	};
 }
 
@@ -329,13 +380,21 @@ std::optional<RendererLayout> PicturePost::take(
 	const auto lock = std::lock_guard(_mutex);
 	_received = post;
 	// An obsolete picture stays for the queued resize or drop to withdraw.
-	return (_latest
-		&& !_offered
-		&& (_from <= post)
-		&& (_latest->serial == serial)
-		&& (_latest->epoch == epoch))
-		? base::take(_latest)
-		: std::nullopt;
+	if (!_latest
+		|| _offered
+		|| (_from > post)
+		|| (_latest->serial != serial)
+		|| (_latest->epoch != epoch)) {
+		return std::nullopt;
+	}
+	_adopting = true;
+	return base::take(_latest);
+}
+
+bool PicturePost::adopted() {
+	const auto lock = std::lock_guard(_mutex);
+	_adopting = false;
+	return base::take(_waking);
 }
 
 void PicturePost::setOutdated(bool outdated) {
@@ -697,6 +756,7 @@ void RendererWork::setOnScreen(bool onScreen, uint64 visibility) {
 	_stepBusy = _undrawn = false;
 	if (!onScreen) {
 		resetInput();
+		_page.dropBack();
 	}
 	refreshClock();
 	if (onScreen) {
@@ -785,6 +845,7 @@ void RendererWork::setSize(const RendererSize &size, uint64 serial) {
 	_sizeSerial = serial;
 	_sizePending = true;
 	_undrawn = false;
+	post(refreshHeight());
 	const auto withdrawn = _hosted->pictures->withdraw();
 	const auto superseded = canTick() && _hosted->asked.has_value();
 	_client = _client || withdrawn.client;
@@ -956,6 +1017,11 @@ bool RendererWork::geometryPainted() const {
 }
 
 QSize RendererWork::layoutArea() const {
+	if (_size.page) {
+		return QSize(
+			_size.cardWidth,
+			PageLogicalHeight(_height.value_or(0.), _size.scale));
+	}
 	const auto css = _cut->autoHeight
 		? std::clamp(double(viewportHeight()), kMinHeight, kMaxHeight)
 		: _size.maxHeight;
@@ -966,7 +1032,9 @@ std::optional<QSize> RendererWork::frameSize() const {
 	if (!_height) {
 		return std::nullopt;
 	}
-	const auto height = std::min(*_height, _size.maxHeight);
+	const auto height = _size.page
+		? std::ceil(*_height)
+		: std::min(*_height, _size.maxHeight);
 	const auto width = std::ceil(_size.width * _dpr);
 	const auto rows = std::ceil(height * _dpr);
 	const auto valid = [](double side) {
@@ -978,6 +1046,25 @@ std::optional<QSize> RendererWork::frameSize() const {
 		return std::nullopt;
 	}
 	return QSize(int(width), int(rows));
+}
+
+bool RendererWork::fitsLayout(QSize device) const {
+	const auto &cut = *_cut;
+	const auto area = layoutArea();
+	if (!_size.page) {
+		return FitsLayout(device, area, cut, _height, _size.scale);
+	}
+	return _height
+		&& (device == frameSize())
+		&& FitsCard(device, area * cut.ratio, cut.ratio, false);
+}
+
+bool RendererWork::fitsHeight(QSize cardArea) const {
+	if (!_size.page) {
+		return FitsHeight(cardArea, *_cut, _height, _size.scale);
+	}
+	return _height
+		&& (PageLogicalHeight(*_height, _size.scale) == cardArea.height());
 }
 
 bool RendererWork::framed(const RendererCut &cut, QSize cardArea) const {
@@ -1007,8 +1094,12 @@ void RendererWork::raster() {
 }
 
 RendererWork::ListPaint RendererWork::paintList(
-		const std::vector<twlite::Command> &list,
-		QSize size) {
+		std::vector<twlite::Command> list,
+		QSize size,
+		const std::vector<twlite::Rect> *damage) {
+	if (_size.page) {
+		return paintPage(std::move(list), damage);
+	}
 	const auto &cut = *_cut;
 	const auto ratio = cut.ratio;
 	const auto corners = CornersOf(cut);
@@ -1025,74 +1116,135 @@ RendererWork::ListPaint RendererWork::paintList(
 	}
 	const auto work = _backend->work();
 	const auto started = crl::now();
-	auto result = ListPaint();
+	auto attempt = Attempt();
 	auto painted = PaintFrame(
 		list,
 		*_backend,
 		size,
 		_dpr,
 		started,
-		Acquiring(result.backing));
-	auto limit = std::move(painted.limit);
-	if (limit.isEmpty() || !fits()) {
+		KeptBudget::Counted(attempt.backing));
+	attempt.limit = std::move(painted.limit);
+	if (attempt.limit.isEmpty() || !fits()) {
 		_frame = std::move(painted.image);
 		if (!_frame.isNull()) {
 			_frame = RoundFrame(std::move(_frame), corners, card);
 			_frame.setDevicePixelRatio(ratio);
 		}
 	}
-	TakeEmojiWaits(_backend->emoji(), _emojiPainted);
-	const auto refused = !limit.isEmpty();
-	_painted = {
-		.cut = cut,
-		.device = size,
-		.area = cardArea,
-		.height = _height,
-		.serial = _sizeSerial,
-		.epoch = _epoch,
-	};
-	if (!refused) {
-		result.layout = completed(cardArea);
-	}
-	if (result.layout) {
-		std::swap(_emojiWaits, _emojiPainted);
-	} else {
-		_emojiWaits.add(_emojiPainted);
-	}
-	if (refused) {
-		refuse(std::move(limit));
-	}
+	attempt.picture = _frame;
+	auto result = finishPaint(std::move(attempt));
 	releaseCanvas();
 	return result;
 }
 
-std::optional<RendererLayout> RendererWork::completed(QSize cardArea) {
-	if (_frame.isNull()) {
-		return std::nullopt;
-	} else if (!FitsHeight(cardArea, *_cut, _height, _size.scale)) {
+RendererWork::ListPaint RendererWork::paintPage(
+		std::vector<twlite::Command> list,
+		const std::vector<twlite::Rect> *damage) {
+	const auto work = _backend->work();
+	const auto started = crl::now();
+	const auto raster = ChoosePageRaster(
+		_size.width,
+		*_height,
+		_dpr,
+		std::max(_cut->ratio, 1));
+	if (!raster.limit.isEmpty()) {
+		return finishPaint(Attempt{ .limit = raster.limit });
+	}
+	const auto withdrawn = _hosted->pictures->withdraw();
+	_client = _client || withdrawn.client;
+	if (withdrawn.adopting) {
 		_painted.device = QSize();
+		return {};
+	}
+	const auto chained = damage
+		&& !withdrawn.layout
+		&& !_detached
+		&& (_painted == geometry());
+	auto painted = _page.paint(
+		std::move(list),
+		chained ? damage : nullptr,
+		*_backend,
+		raster.device,
+		raster.scale,
+		raster.ratio,
+		started);
+	auto result = finishPaint(Attempt{
+		.picture = painted.picture,
+		.backing = painted.backing,
+		.limit = painted.limit,
+		.bounded = painted.spans.has_value(),
+	});
+	if (result.layout) {
+		_page.commit(std::move(painted), _onScreen);
+	}
+	return result;
+}
+
+RendererWork::ListPaint RendererWork::finishPaint(Attempt &&attempt) {
+	TakeEmojiWaits(_backend->emoji(), _emojiPainted);
+	const auto refused = !attempt.limit.isEmpty();
+	const auto failed = !refused && attempt.picture.isNull();
+	auto result = ListPaint();
+	if (!refused && !failed) {
+		result.layout = completed(layoutArea(), std::move(attempt.picture));
+	}
+	if (result.layout) {
+		_painted = geometry();
+		result.backing = std::move(attempt.backing);
+		if (attempt.bounded) {
+			_emojiWaits.add(_emojiPainted);
+		} else {
+			std::swap(_emojiWaits, _emojiPainted);
+		}
+	} else {
+		_painted.device = QSize();
+		_emojiWaits.add(_emojiPainted);
+	}
+	if (attempt.bounded && (refused || failed)) {
+		demand();
+	} else if (refused) {
+		refuse(std::move(attempt.limit));
+	} else if (failed) {
+		retryPaint();
+	}
+	return result;
+}
+
+void RendererWork::retryPaint() {
+	if (++_paintFailures > kMaxPaintRetries) {
+		refuse(OutOfMemoryLimit());
+	} else {
+		demand();
+	}
+}
+
+std::optional<RendererLayout> RendererWork::completed(
+		QSize cardArea,
+		QImage picture) {
+	if (!fitsHeight(cardArea)) {
 		return std::nullopt;
 	}
-	const auto client = base::take(_client) || !_reported || _detached;
-	_reported = true;
 	return RendererLayout{
-		.picture = _frame,
+		.picture = std::move(picture),
 		.area = cardArea,
+		.ratio = _cut->ratio,
 		.height = *_height,
 		.serial = _sizeSerial,
 		.visibility = _visibility,
 		.epoch = _epoch,
 		.bottom = _heightBottom,
-		.client = client,
+		.client = _client || !_reported || _detached,
 	};
 }
 
 void RendererWork::releaseCanvas() {
 	_frame = QImage();
+	_page.reset();
 }
 
 void RendererWork::dropCanvas() {
-	_frame = QImage();
+	releaseCanvas();
 	_painted = RendererGeometry();
 }
 
@@ -1185,6 +1337,7 @@ void RendererWork::hostedFrame(twlite::remote::Frame &&frame) {
 			: u"The widget renderer skipped a frame asked to paint"_q);
 		return;
 	}
+	const auto chained = !asked->tick && _page.takeChained();
 	const auto current = (asked->serial == _sizeSerial)
 		&& (asked->tick || (_cut && (asked->epoch == _epoch)));
 	if (!takeState(frame.state, current)) {
@@ -1197,7 +1350,10 @@ void RendererWork::hostedFrame(twlite::remote::Frame &&frame) {
 			hosted.blocked = true;
 			refreshFrame();
 		} else {
-			paintFrame(frame.list, *computed);
+			paintFrame(
+				std::move(frame.list),
+				*computed,
+				(chained && frame.damage) ? &*frame.damage : nullptr);
 		}
 		hosted.limited = false;
 		_reflow.replied();
@@ -1215,8 +1371,9 @@ void RendererWork::hostedFrame(twlite::remote::Frame &&frame) {
 }
 
 void RendererWork::paintFrame(
-		const twlite::DisplayList &list,
-		QSize device) {
+		twlite::DisplayList list,
+		QSize device,
+		const std::vector<twlite::Rect> *damage) {
 	if (_hosted->closed) {
 		return;
 	} else if (sealedAtStop()) {
@@ -1224,29 +1381,36 @@ void RendererWork::paintFrame(
 			_reflow.demand();
 		}
 		return;
-	} else if (!FitsLayout(
-			device,
-			layoutArea(),
-			*_cut,
-			_height,
-			_size.scale)) {
+	} else if (!fitsLayout(device)) {
 		_hosted->blocked = true;
 		refreshFrame();
 		return;
 	}
-	auto painted = paintList(list, device);
+	auto painted = ListPaint();
+	try {
+		painted = paintList(std::move(list), device, damage);
+		if (painted.layout) {
+			painted.layout->pixels = KeptBudget::Pixels::Make(
+				painted.layout->picture,
+				std::move(painted.backing));
+		}
+	} catch (const std::bad_alloc &) {
+		dropCanvas();
+		retryPaint();
+		return;
+	}
 	if (!painted.layout || _hosted->closed) {
 		return;
 	}
 	auto &layout = *painted.layout;
-	layout.pixels = KeptBudget::Pixels::Make(
-		layout.picture,
-		std::move(painted.backing));
 	if (!_detached) {
 		_undrawn = true;
 	}
 	_reflow.served(_painted);
 	_hosted->pictures->offer(std::move(layout));
+	_paintFailures = 0;
+	_client = false;
+	_reported = true;
 	schedule();
 }
 
@@ -1316,7 +1480,7 @@ void RendererWork::unblock() {
 	if (hosted.blocked
 		&& computed
 		&& (ReportedSize(hosted.state, _dpr) == computed)
-		&& FitsLayout(*computed, layoutArea(), *_cut, _height, _size.scale)) {
+		&& fitsLayout(*computed)) {
 		hosted.blocked = false;
 		schedule();
 	}
@@ -1527,7 +1691,20 @@ RendererWork::Changes RendererWork::applyHeight(double height) {
 	if (!std::isfinite(height)) {
 		return {};
 	}
-	const auto clamped = std::clamp(height, kMinHeight, kMaxHeight);
+	_rawHeight = height;
+	return refreshHeight();
+}
+
+RendererWork::Changes RendererWork::refreshHeight() {
+	if (!_rawHeight) {
+		return {};
+	}
+	const auto clamped = _size.page
+		? twidget::surface::height(
+			twidget::WidgetSurface::Profile,
+			std::min(*_rawHeight, _size.maxHeight),
+			_size.viewport)
+		: std::clamp(*_rawHeight, kMinHeight, kMaxHeight);
 	if (_height == clamped) {
 		return {};
 	}

@@ -79,10 +79,10 @@ Backing Acquisition::count(const QImage &image) const {
 	return Backing(image.isNull() ? int64() : int64(image.sizeInBytes()));
 }
 
-Pixels::Pixels(QImage image, Backing backing)
+Pixels::Pixels(QImage image, std::shared_ptr<const Backing> backing)
 : _backing(std::move(backing))
 , _image(std::move(image))
-, _queued(_backing.bytes()) {
+, _queued(_backing ? _backing->bytes() : int64()) {
 	Add(Queued, QueuedPeak, _queued);
 }
 
@@ -90,7 +90,9 @@ Pixels::~Pixels() {
 	dequeue();
 }
 
-std::shared_ptr<Pixels> Pixels::Make(QImage image, Backing backing) {
+std::shared_ptr<Pixels> Pixels::Make(
+		QImage image,
+		std::shared_ptr<const Backing> backing) {
 	return std::shared_ptr<Pixels>(
 		new Pixels(std::move(image), std::move(backing)),
 		&Pixels::Release);
@@ -111,6 +113,16 @@ void Pixels::Release(Pixels *pixels) {
 
 void Pixels::dequeue() const {
 	Queued.fetch_sub(_queued.exchange(0));
+}
+
+Fn<QImage(const Fn<QImage()> &)> Counted(
+		std::shared_ptr<const Backing> &backing) {
+	return [&backing](const Fn<QImage()> &make) {
+		const auto acquisition = Acquisition();
+		auto result = make();
+		backing = std::make_shared<const Backing>(acquisition.count(result));
+		return result;
+	};
 }
 
 Totals Read() {

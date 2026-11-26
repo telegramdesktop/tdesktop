@@ -442,7 +442,7 @@ rpl::producer<bool> Controller::contentTillBottomValue() const {
 	return _widget->contentTillBottomValue();
 }
 
-not_null<Ui::RpWidget*> Controller::wrapWidget() const {
+not_null<WrapWidget*> Controller::wrapWidget() const {
 	return _widget;
 }
 

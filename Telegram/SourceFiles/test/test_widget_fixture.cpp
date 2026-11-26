@@ -185,8 +185,8 @@ using ControlPhase = WidgetFixture::ControlPhase;
 using FixtureRelease = WidgetFixture::FixtureRelease;
 
 // The test-only private-member accessor of test_chat_show.cpp, kept
-// file-private here: the card rectangle of HtmlWidget, the interactive
-// core's cached frame and the card area it was cut for, whether
+// file-private here: the card rectangle of HtmlWidget, the card area the
+// interactive core's cached frame was cut for, whether
 // Runtime::requestLog() kept its callback, and the raw Summarize() text
 // Runtime::applySample() stored with the host it sampled and whether it
 // was that host's last. Every use only reads.
@@ -203,13 +203,6 @@ struct HtmlCardRectTag {
 };
 
 template struct PrivateMember<HtmlCardRectTag, &HtmlWidget::cardRect>;
-
-struct CoreFrameTag {
-	using type = QImage Tgw::RendererCore::*;
-	friend type Get(CoreFrameTag);
-};
-
-template struct PrivateMember<CoreFrameTag, &Tgw::RendererCore::_frame>;
 
 struct CoreFrameAreaTag {
 	using type = QSize Tgw::RendererCore::*;
@@ -2124,8 +2117,7 @@ WidgetCardReading ReadWidgetCard(not_null<const Element*> view) {
 	result.core = reinterpret_cast<quintptr>(core);
 	result.attached = core->attached();
 	result.accepts = core->acceptsInput();
-	const auto &frame = core->*Get(CoreFrameTag());
-	result.frame = !frame.isNull();
+	result.frame = (core->frameBytes() > 0);
 	result.frameArea = core->*Get(CoreFrameAreaTag());
 	result.frameAtCard = result.frame
 		&& !result.card.isEmpty()
