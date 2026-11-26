@@ -592,6 +592,13 @@ void PortalCheckScheme(
 		});
 }
 
+[[nodiscard]] QByteArray ReadCpuFile(const QString &path) {
+	auto file = QFile(path);
+	return file.open(QIODevice::ReadOnly)
+		? file.readAll().trimmed()
+		: QByteArray();
+}
+
 } // namespace
 
 namespace Platform {
@@ -901,6 +908,54 @@ QString LocalizedCurrencyName(
 		const QString &currency,
 		const QString &languageId) {
 	return QString();
+}
+
+int PerformanceCoreCount() {
+	struct Speed {
+		int64 capacity = 0;
+		int64 frequency = 0;
+	};
+	const auto root = u"/sys/devices/system/cpu/"_q;
+	const auto cpus = QDir(root).entryList(
+		{ u"cpu[0-9]*"_q },
+		QDir::Dirs | QDir::NoDotAndDotDot);
+	auto cores = base::flat_map<QByteArray, Speed>();
+	for (const auto &cpu : cpus) {
+		const auto path = root + cpu + u'/';
+		if (ReadCpuFile(path + u"online"_q) == "0") {
+			continue;
+		}
+		auto core = ReadCpuFile(path + u"topology/core_cpus_list"_q);
+		if (core.isEmpty()) {
+			core = ReadCpuFile(path + u"topology/thread_siblings_list"_q);
+		}
+		if (core.isEmpty()) {
+			return 0;
+		}
+		auto &known = cores[core];
+		known.capacity = std::max(
+			known.capacity,
+			ReadCpuFile(path + u"cpu_capacity"_q).toLongLong());
+		known.frequency = std::max(
+			known.frequency,
+			ReadCpuFile(path + u"cpufreq/cpuinfo_max_freq"_q).toLongLong());
+	}
+	const auto count = [&](int64 Speed::*field) {
+		auto fastest = int64();
+		for (const auto &[core, speed] : cores) {
+			if (speed.*field <= 0) {
+				return 0;
+			}
+			fastest = std::max(fastest, speed.*field);
+		}
+		return int(ranges::count_if(cores, [&](const auto &entry) {
+			return (entry.second.*field * 10 >= fastest * 9);
+		}));
+	};
+	if (const auto result = count(&Speed::capacity)) {
+		return result;
+	}
+	return count(&Speed::frequency);
 }
 
 void LaunchMaps(const Data::LocationPoint &point, Fn<void()> fail) {

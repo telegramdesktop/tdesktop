@@ -139,6 +139,8 @@ public:
 	[[nodiscard]] QString oldWalletBotUsername() const;
 	[[nodiscard]] bool walletAvailable() const;
 
+	[[nodiscard]] QString speechToText() const;
+
 	[[nodiscard]] int storiesAlbumLimit() const;
 	[[nodiscard]] bool storiesPostingAvailable() const;
 	[[nodiscard]] bool storiesPostingPremiumOnly() const;

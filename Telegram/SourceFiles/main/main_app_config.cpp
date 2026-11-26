@@ -307,6 +307,11 @@ bool AppConfig::walletAvailable() const {
 	return get<bool>(u"wallet_available"_q, true);
 }
 
+QString AppConfig::speechToText() const {
+	const auto key = u"speech_to_text"_q;
+	return get<QString>(key, _data.contains(key) ? QString() : u"enabled"_q);
+}
+
 int AppConfig::storiesAlbumLimit() const {
 	return get<int>(u"stories_album_stories_limit"_q, 1000);
 }

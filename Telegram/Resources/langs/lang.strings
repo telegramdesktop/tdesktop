@@ -9595,4 +9595,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 "lng_settings_title_chat_icon" = "Show chat icon";
 
+"lng_dictation_language_variant" = "{language} ({variant})";
+"lng_dictation_variant_latin_russian" = "Latin with Russian Words";
+
 // Keys finished

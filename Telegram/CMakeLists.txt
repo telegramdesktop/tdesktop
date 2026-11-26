@@ -79,6 +79,7 @@ include(cmake/test_core_settings.cmake)
 include(cmake/test_export_formats.cmake)
 include(cmake/test_iv_editor_state.cmake)
 include(cmake/test_iv_editor_table_grid.cmake)
+include(cmake/test_speech_model_rules.cmake)
 include(cmake/test_text_contracts.cmake)
 include(cmake/test_wallet_card_tint.cmake)
 include(cmake/test_wallet_phrase_shares.cmake)
@@ -127,6 +128,12 @@ PRIVATE
     desktop-app::external_xxhash
     $<$<OR:$<CONFIG:Debug>,$<AND:$<CONFIG:Release>,$<BOOL:${TDESKTOP_RELEASE_TEST_HARNESS}>>>:desktop-app::external_webrtc>
 )
+
+if (TARGET desktop-app::external_tdesktop_rust)
+    target_link_libraries(Telegram PRIVATE desktop-app::external_tdesktop_rust)
+else()
+    target_compile_definitions(Telegram PRIVATE TDESKTOP_DISABLE_SPEECH_NATIVE)
+endif()
 
 if (NOT DESKTOP_APP_DISABLE_SWIFT6)
     telegram_add_apple_swift_runtime(Telegram)
@@ -2181,6 +2188,14 @@ PRIVATE
     settings/sections/settings_shortcuts.h
     settings/sections/settings_websites.cpp
     settings/sections/settings_websites.h
+    speech/speech_catalog.cpp
+    speech/speech_catalog.h
+    speech/speech_model_rules.cpp
+    speech/speech_model_rules.h
+    speech/speech_native.cpp
+    speech/speech_native.h
+    speech/speech_store.cpp
+    speech/speech_store.h
     storage/details/storage_file_utilities.cpp
     storage/details/storage_file_utilities.h
     storage/details/storage_settings_scheme.cpp

@@ -97,6 +97,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mainwidget.h"
 #include "mtproto/mtproto_config.h"
 #include "settings/sections/settings_premium.h"
+#include "speech/speech_catalog.h"
+#include "speech/speech_store.h"
 #include "storage/download_manager_mtproto.h"
 #include "storage/file_upload.h"
 #include "storage/localimageloader.h"
@@ -3164,6 +3166,10 @@ void ApiWrap::refreshFileReference(
 		request(MTPaccount_GetSavedRingtones(MTP_long(0)));
 	}, [&](Data::FileOriginPremiumPreviews data) {
 		request(MTPhelp_GetPremiumPromo());
+	}, [&](Data::FileOriginTranscriptionModels data) {
+		Core::App().speechCatalog().store().refreshReference(
+			data.documentId,
+			crl::guard(_session, std::move(handler)));
 	}, [&](Data::FileOriginWebPage data) {
 		request(MTPmessages_GetWebPage(
 			MTP_string(data.url),

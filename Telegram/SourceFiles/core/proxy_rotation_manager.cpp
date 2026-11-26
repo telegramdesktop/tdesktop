@@ -67,14 +67,9 @@ std::vector<not_null<Main::Account*>> ProxyRotationManager::productionAccounts()
 }
 
 not_null<Main::Account*> ProxyRotationManager::accountForChecks() const {
-	if (App().someSessionExists()
-		&& App().activeAccount().sessionExists()
-		&& !App().activeAccount().mtp().isTestMode()) {
-		return &App().activeAccount();
-	}
-	const auto accounts = productionAccounts();
-	Expects(!accounts.empty());
-	return accounts.front();
+	const auto result = App().domain().maybeProductionAccount();
+	Expects(result != nullptr);
+	return result;
 }
 
 auto ProxyRotationManager::find(

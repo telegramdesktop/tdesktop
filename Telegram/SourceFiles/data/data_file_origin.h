@@ -121,6 +121,14 @@ struct FileOriginPremiumPreviews {
 	}
 };
 
+struct FileOriginTranscriptionModels {
+	uint64 documentId = 0;
+
+	inline bool operator<(const FileOriginTranscriptionModels &other) const {
+		return documentId < other.documentId;
+	}
+};
+
 struct FileOriginWebPage {
 	QString url;
 
@@ -169,7 +177,8 @@ struct FileOrigin {
 		FileOriginWebPage,
 		FileOriginCloudDraft,
 		FileOriginStory,
-		FileOriginBotMediaPreview>;
+		FileOriginBotMediaPreview,
+		FileOriginTranscriptionModels>;
 
 	FileOrigin() = default;
 	FileOrigin(FileOriginMessage data) : data(data) {
@@ -199,6 +208,8 @@ struct FileOrigin {
 	FileOrigin(FileOriginStory data) : data(data) {
 	}
 	FileOrigin(FileOriginBotMediaPreview data) : data(std::move(data)) {
+	}
+	FileOrigin(FileOriginTranscriptionModels data) : data(data) {
 	}
 
 	explicit operator bool() const {
@@ -259,6 +270,8 @@ UpdatedFileReferences GetFileReferences(const MTPusers_SavedMusic &data);
 UpdatedFileReferences GetFileReferences(const MTPbots_PreviewInfo &data);
 UpdatedFileReferences GetFileReferences(
 	const MTPVector<MTPBotPreviewMedia> &data);
+UpdatedFileReferences GetFileReferences(
+	const MTPVector<MTPTranscriptionModel> &data);
 
 // Admin Log Event.
 UpdatedFileReferences GetFileReferences(const MTPMessageMedia &data);

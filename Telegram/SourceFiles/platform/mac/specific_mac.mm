@@ -560,6 +560,25 @@ QString LocalizedCurrencyName(
 	}
 }
 
+int PerformanceCoreCount() {
+	const auto read = [](const char *name) {
+		auto value = int32();
+		auto length = sizeof(value);
+		return (!sysctlbyname(name, &value, &length, nullptr, 0)
+			&& length == sizeof(value))
+			? std::max(int(value), 0)
+			: 0;
+	};
+	if (const auto result = read("hw.perflevel0.physicalcpu")) {
+		return result;
+	}
+#ifdef Q_PROCESSOR_ARM
+	return 0;
+#else // Q_PROCESSOR_ARM
+	return read("sysctl.proc_translated") ? 0 : read("hw.physicalcpu");
+#endif // !Q_PROCESSOR_ARM
+}
+
 } // namespace Platform
 
 void psSendToMenu(bool send, bool silent) {

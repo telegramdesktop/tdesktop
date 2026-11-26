@@ -241,6 +241,22 @@ Account *Domain::maybeLastOrSomeAuthedAccount() {
 	return result;
 }
 
+Account *Domain::maybeProductionAccount() const {
+	const auto production = [](not_null<Account*> account) {
+		return account->sessionExists() && !account->mtp().isTestMode();
+	};
+	const auto active = _active.current();
+	if (active && production(active)) {
+		return active;
+	}
+	for (const auto &[index, account] : _accounts) {
+		if (production(account.get())) {
+			return account.get();
+		}
+	}
+	return nullptr;
+}
+
 int Domain::accountsAuthedCount() const {
 	auto result = 0;
 	for (const auto &[index, account] : _accounts) {

@@ -754,6 +754,41 @@ QString LocalizedCurrencyName(
 		: QString(reinterpret_cast<const QChar*>(name), length);
 }
 
+int PerformanceCoreCount() {
+	using Info = SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX;
+	auto size = DWORD();
+	if (GetLogicalProcessorInformationEx(RelationProcessorCore, nullptr, &size)
+		|| GetLastError() != ERROR_INSUFFICIENT_BUFFER) {
+		return 0;
+	}
+	auto buffer = std::vector<std::byte>(size);
+	if (!GetLogicalProcessorInformationEx(
+			RelationProcessorCore,
+			reinterpret_cast<Info*>(buffer.data()),
+			&size)) {
+		return 0;
+	}
+	auto fastest = -1;
+	auto result = 0;
+	for (auto offset = DWORD(); offset < size;) {
+		const auto info = reinterpret_cast<const Info*>(
+			buffer.data() + offset);
+		if (!info->Size || info->Size > size - offset) {
+			break;
+		} else if (info->Relationship == RelationProcessorCore) {
+			const auto efficiency = int(info->Processor.EfficiencyClass);
+			if (efficiency > fastest) {
+				fastest = efficiency;
+				result = 1;
+			} else if (efficiency == fastest) {
+				++result;
+			}
+		}
+		offset += info->Size;
+	}
+	return result;
+}
+
 void LaunchMaps(const Data::LocationPoint &point, Fn<void()> fail) {
 	const auto aar = base::WinRT::TryCreateInstance<
 		IApplicationAssociationRegistration
