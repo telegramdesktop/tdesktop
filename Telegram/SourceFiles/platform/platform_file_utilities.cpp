@@ -9,6 +9,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "test/test_launch_fuse.h"
 
+#ifdef Q_OS_UNIX
+#include <sys/stat.h>
+#include <unistd.h>
+#endif // Q_OS_UNIX
+
 namespace Platform::File {
 
 void UnsafeOpenUrl(const QString &url) {
@@ -44,6 +49,26 @@ void UnsafeLaunch(const QString &filepath) {
 		return;
 	}
 	Unfused::UnsafeLaunch(filepath);
+}
+
+void CloseAndRemoveIfUnmoved(QFile &file) {
+#ifdef Q_OS_UNIX
+	const auto path = QFile::encodeName(file.fileName());
+	struct stat opened = {};
+	struct stat entry = {};
+	// Unlink before close(), so its flush stays out of the check window.
+	if (fstat(file.handle(), &opened) == 0
+		&& lstat(path.constData(), &entry) == 0
+		&& opened.st_dev == entry.st_dev
+		&& opened.st_ino == entry.st_ino) {
+		unlink(path.constData());
+	}
+	file.close();
+#else
+	// Qt opens without FILE_SHARE_DELETE, so the open file can't be moved.
+	file.close();
+	file.remove();
+#endif // Q_OS_UNIX
 }
 
 } // namespace Platform::File

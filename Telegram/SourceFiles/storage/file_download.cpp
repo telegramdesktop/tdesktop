@@ -351,10 +351,8 @@ void FileLoader::cancel(FailureReason fail) {
 
 	_cancelled = true;
 	_finished = true;
-	if (_fileIsOpen) {
-		_file.close();
-		_fileIsOpen = false;
-		_file.remove();
+	if (base::take(_fileIsOpen)) {
+		Platform::File::CloseAndRemoveIfUnmoved(_file);
 	}
 	_data = QByteArray();
 
