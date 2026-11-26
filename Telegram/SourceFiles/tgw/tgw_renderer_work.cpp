@@ -178,6 +178,16 @@ void BeginFrame(QtBackend &backend, RendererPlatform &platform) {
 	return result;
 }
 
+[[nodiscard]] double PageHeight(double reported, const RendererSize &size) {
+	const auto content = (reported > std::ceil(size.viewport))
+		? std::min(reported, size.maxHeight)
+		: size.viewport;
+	return twidget::surface::height(
+		twidget::WidgetSurface::Profile,
+		content,
+		size.viewport);
+}
+
 [[nodiscard]] QSize PageDevice(double width, double height, double scale) {
 	const auto columns = std::ceil(width * scale);
 	const auto rows = std::ceil(std::ceil(height) * scale);
@@ -1700,10 +1710,7 @@ RendererWork::Changes RendererWork::refreshHeight() {
 		return {};
 	}
 	const auto clamped = _size.page
-		? twidget::surface::height(
-			twidget::WidgetSurface::Profile,
-			std::min(*_rawHeight, _size.maxHeight),
-			_size.viewport)
+		? PageHeight(*_rawHeight, _size)
 		: std::clamp(*_rawHeight, kMinHeight, kMaxHeight);
 	if (_height == clamped) {
 		return {};
