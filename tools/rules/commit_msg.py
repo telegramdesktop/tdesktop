@@ -10,6 +10,11 @@ HOOK_PATHS = (":(top)tools/rules/", ":(top)tools/clangtidy/compile_db.py")
 
 def validate(message):
     contents = message.read_text(encoding="utf-8")
+    if re.search(r"\bfolders?\b", contents, re.IGNORECASE):
+        print("commit-msg: Are you sure this change is about folders and "
+            "not chat filters? If it is about chat filters, rephrase the "
+            "commit message to use 'chat filter' or 'chat filters'.",
+            file=sys.stderr)
     if re.search(r"\bavatar\b", contents, re.IGNORECASE):
         print("commit-msg: use 'userpic' instead of 'avatar' in the commit message.",
             file=sys.stderr)
