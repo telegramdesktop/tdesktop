@@ -177,14 +177,21 @@ using TrackState = ::Media::Player::TrackState;
 			consumer.put_next(std::nullopt);
 		});
 		state->timeout.callOnce(kLinkLeaveTimeout);
+		// A destination in its own window (IV, a mini app, a story, a chat
+		// window) leaves the main window, the app stays active.
 		rpl::combine(
 			window->activeChatValue(),
 			window->window().layerShownValue(),
-			Core::App().appDeactivatedValue()
-		) | rpl::on_next([=](Dialogs::Key chat, bool layer, bool away) {
+			Core::App().appDeactivatedValue(),
+			window->widget()->windowActiveValue()
+		) | rpl::on_next([=](
+				Dialogs::Key chat,
+				bool layer,
+				bool away,
+				bool active) {
 			if (state->departed) {
 				consumer.put_next(crl::now() - started);
-			} else if (chat.peer() != peer || layer || away) {
+			} else if (chat.peer() != peer || layer || away || !active) {
 				state->departed = true;
 				state->timeout.cancel();
 			}
