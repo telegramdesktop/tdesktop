@@ -32,6 +32,9 @@ INCLUDE_ORDER_MESSAGE = "Sort the include block with the Python formatter."
 INLINE_METHOD_MESSAGE = "Define the method outside the class body."
 INITIALIZER_ENTRY_MESSAGE = "Put each entry of the multiline initializer on its own line."
 TERNARY_BRACE_MESSAGE = "Align the closing brace with the ternary branch marker."
+NEW_EXPRESSION_MESSAGE = (
+    'Raw new is forbidden. For a UI child, use '
+    'Ui::CreateChild<Type>(parent, args...) from "ui/qt_object_factory.h".')
 SUM_OPERATORS = ("+", "-")
 LOGICAL_OPERATORS = ("&&", "||")
 
@@ -693,6 +696,8 @@ def layout_errors(source, added_lines, path=""):
                 error = packed_logical_term(node, source, added_lines, line_at)
                 if error is not None:
                     yield error
+        elif node.type == "new_expression":
+            yield line_at(node.start_byte), NEW_EXPRESSION_MESSAGE
 
 
 def apply_layout_edits(source, edits):
