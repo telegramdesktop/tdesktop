@@ -129,6 +129,9 @@ public:
 		return _headRowsRead;
 	}
 
+	[[nodiscard]] bool visitOutbox(quint64 chat,
+		const std::function<bool(qint64, QByteArray, int)> &visit) const;
+
 private:
 	explicit SecretChatDatabase(tdesktop_sqlite3 *handle);
 	[[nodiscard]] bool write(tdesktop_sqlite3_stmt *statement);

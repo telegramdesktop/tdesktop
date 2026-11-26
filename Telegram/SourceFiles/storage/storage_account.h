@@ -27,6 +27,10 @@ struct Access;
 
 class History;
 
+namespace SecretChats {
+struct OutboxOp;
+} // namespace SecretChats
+
 namespace Core {
 class FileLocation;
 } // namespace Core
@@ -397,6 +401,10 @@ public:
 	[[nodiscard]] std::vector<QByteArray> readSecretChatOutbox(
 		SecretChatId id,
 		bool *loaded = nullptr);
+	[[nodiscard]] bool restoreSecretChatOutbox(SecretChatId id,
+		std::vector<SecretChats::OutboxOp> &result);
+	[[nodiscard]] std::optional<SecretChats::OutboxOp> readSecretChatOutboxOp(
+		SecretChatId id, uint64 randomId);
 	[[nodiscard]] bool removeSecretChat(
 		SecretChatId id,
 		std::optional<bool> revoke = {});

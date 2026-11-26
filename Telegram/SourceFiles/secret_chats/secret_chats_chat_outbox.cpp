@@ -32,6 +32,62 @@ bool RejectedFile(const std::optional<EnvelopeFile> &file) {
 using ChatHelpers::BuildWrapper;
 using ChatHelpers::RecordEntities;
 
+QByteArray Chat::outboxWrapper(const OutboxOp &op) const {
+	if (!op.storedCiphertext) {
+		return op.wrapper;
+	}
+	auto stored = session().local().readSecretChatOutboxOp(id(), op.randomId);
+	if (!stored
+		|| !stored->sent
+		|| !stored->wireEncrypted
+		|| stored->seq != op.seq
+		|| stored->msgId != op.msgId
+		|| stored->service != op.service
+		|| stored->file != op.file) {
+		if (stored) WipeAndClear(stored->wrapper);
+		return {};
+	}
+	return std::move(stored->wrapper);
+}
+
+void Chat::serveResendRange(int32 first, int32 last, int retryDelay) {
+	for (auto seq = int64(first); seq <= last; ++seq) {
+		const auto i = ranges::find(_state.outbox, seq, &OutboxOp::seq);
+		if (i == end(_state.outbox)) {
+			failAndDiscard(u"Cannot serve a resend request."_q);
+			return;
+		}
+		const auto wrapper = outboxWrapper(*i);
+		if (i->storedCiphertext && wrapper.isEmpty()) {
+			deferResend(int32(seq), last, retryDelay);
+			return;
+		}
+		sendOpWithWrapper(*i, wrapper);
+	}
+}
+
+void Chat::deferResend(int32 first, int32 last, int delay) {
+	const auto [i, added] = _deferredResends.emplace(first, last);
+	if (!added) {
+		i->second = std::max(i->second, last);
+		return;
+	}
+	base::call_delayed(
+		delay * 1000,
+		[weak = base::make_weak(this), first, delay] {
+		if (!weak) {
+			return;
+		}
+		const auto remaining = weak->_deferredResends.take(first);
+		if (remaining && weak->_state.state == State::Ready) {
+			weak->serveResendRange(
+				std::max(first, weak->_state.hisInSeqNo),
+				*remaining,
+				std::min(2 * delay, 30));
+		}
+	});
+}
+
 void Chat::finishSent(uint64 randomId, std::optional<EnvelopeFile> file) {
 	const auto op = opByRandomId(randomId);
 	if (!op || op->sent) {

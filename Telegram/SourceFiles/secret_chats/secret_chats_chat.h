@@ -143,6 +143,7 @@ public:
 	[[nodiscard]] bool recordAccessible(MsgId msgId) const;
 	void loadAllPayloadsForTest();
 	void unloadAllPayloadsForTest();
+	[[nodiscard]] QByteArray outboxWrapper(const OutboxOp &op) const;
 	[[nodiscard]] const std::vector<OutboxOp> &outboxOps() const {
 		return _state.outbox;
 	}
@@ -243,7 +244,10 @@ private:
 		Fn<bool()> storeChanges = nullptr);
 	void dropUnsentOp();
 	void sendOp(const OutboxOp &op);
+	void sendOpWithWrapper(const OutboxOp &op, const QByteArray &wrapper);
 	void resendUnsent();
+	void serveResendRange(int32 first, int32 last, int retryDelay);
+	void deferResend(int32 first, int32 last, int delay);
 	void applySent(uint64 randomId, TimeId date);
 	void finishSent(uint64 randomId, std::optional<EnvelopeFile> file);
 	void applySentFile(
@@ -441,6 +445,7 @@ private:
 
 	base::flat_map<TimeId, TimeId> _pendingReadReceipts;
 	base::flat_map<uint64, int> _sendRetries;
+	base::flat_map<int32, int32> _deferredResends;
 
 	crl::time _resendWindowStart = 0;
 	int _resendServedInWindow = 0;

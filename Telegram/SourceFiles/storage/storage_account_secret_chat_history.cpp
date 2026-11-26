@@ -314,6 +314,63 @@ bool Account::writeSecretChatOutbox(
 	}
 }
 
+bool Account::restoreSecretChatOutbox(
+		SecretChatId id,
+		std::vector<SecretChats::OutboxOp> &result) {
+	const auto db = secretChatDatabase();
+	auto restored = std::vector<SecretChats::OutboxOp>();
+	if (!db
+		|| !db->visitOutbox(
+			id.bare,
+			[&](qint64 row, QByteArray value, int size) {
+		const auto compact = (size != value.size());
+		auto op = compact
+			? SecretChats::DeserializeOutboxMetadata(
+				value,
+				size - value.size())
+			: SecretChats::DeserializeOutboxOp(value);
+		if (compact && !op) {
+			op = readSecretChatOutboxOp(id, uint64(row));
+		}
+		SecretChats::WipeAndClear(value);
+		if (!op || qint64(op->randomId) != row) {
+			if (op) SecretChats::WipeAndClear(op->wrapper);
+			return false;
+		}
+		if (op->sent && op->wireEncrypted) {
+			SecretChats::WipeAndClear(op->wrapper);
+			op->storedCiphertext = true;
+		}
+		restored.push_back(std::move(*op));
+		return true;
+	})) {
+		for (auto &op : restored) {
+			SecretChats::WipeAndClear(op.wrapper);
+		}
+		return false;
+	}
+	ranges::sort(restored, {}, &SecretChats::OutboxOp::seq);
+	result = std::move(restored);
+	return true;
+}
+
+auto Account::readSecretChatOutboxOp(SecretChatId id, uint64 randomId)
+-> std::optional<SecretChats::OutboxOp> {
+	const auto db = secretChatDatabase();
+	auto value = db ? db->get(id.bare, Collection::Outbox, qint64(randomId))
+		: std::nullopt;
+	if (!value || value->isEmpty()) {
+		return std::nullopt;
+	}
+	auto op = SecretChats::DeserializeOutboxOp(*value);
+	SecretChats::WipeAndClear(*value);
+	if (op && op->randomId != randomId) {
+		SecretChats::WipeAndClear(op->wrapper);
+		return std::nullopt;
+	}
+	return op;
+}
+
 std::vector<QByteArray> Account::readSecretChatOutbox(
 	SecretChatId id,
 	bool *loaded) {

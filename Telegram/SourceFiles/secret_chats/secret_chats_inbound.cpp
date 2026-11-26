@@ -160,22 +160,11 @@ Chat *Instance::loadStoredChat(SecretChatId id) {
 		).arg(state->rawId)
 		.arg(int(state->state))
 		.arg(state->keyFingerprint));
-	auto loaded = false;
-	auto pending = local.readSecretChatOutbox(id, &loaded);
-	if (!loaded) {
-		LOG(
-			("SecretChats Error: chat %1 has an unreadable "
-				"outbox.")
-				.arg(rawId));
+	if (!local.restoreSecretChatOutbox(id, state->outbox)) {
+		LOG(("SecretChats Error: chat %1 has an unreadable outbox.")
+			.arg(rawId));
 		return nullptr;
 	}
-	state->outbox.clear();
-	state->outbox.reserve(pending.size());
-	for (auto &payload : pending) {
-		state->outbox.push_back(*DeserializeOutboxOp(payload));
-		WipeAndClear(payload);
-	}
-	ranges::sort(state->outbox, {}, &OutboxOp::seq);
 	const auto chat = emplaceChat(std::move(*state));
 	chat->resume();
 	return chat;

@@ -58,6 +58,7 @@ struct OutboxFile {
 	int32 parts = 0;
 	int32 fingerprint = 0;
 	bool big = false;
+	bool operator==(const OutboxFile &) const = default;
 };
 
 struct OutboxOp {
@@ -69,6 +70,7 @@ struct OutboxOp {
 	QByteArray wrapper;
 	OutboxFile file;
 	bool wireEncrypted = false;
+	bool storedCiphertext = false;
 };
 
 struct StoredNotifySound {
@@ -225,5 +227,8 @@ void RefreshMediaFlags(HistoryRecord &record);
 [[nodiscard]] QByteArray SerializeOutboxOp(const OutboxOp &op);
 [[nodiscard]] std::optional<OutboxOp> DeserializeOutboxOp(
 	const QByteArray &payload);
+[[nodiscard]] std::optional<OutboxOp> DeserializeOutboxMetadata(
+	const QByteArray &payload,
+	int storedWrapperSize);
 
 } // namespace SecretChats

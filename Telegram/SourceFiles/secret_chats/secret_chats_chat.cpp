@@ -1051,16 +1051,25 @@ void Chat::dropUnsentOp() {
 }
 
 void Chat::sendOp(const OutboxOp &op) {
+	const auto wrapper = outboxWrapper(op);
+	if (op.storedCiphertext && wrapper.isEmpty()) {
+		deferResend(op.seq, op.seq, 1);
+		return;
+	}
+	sendOpWithWrapper(op, wrapper);
+}
+
+void Chat::sendOpWithWrapper(const OutboxOp &op, const QByteArray &wrapper) {
 	Expects(_state.state == State::Ready);
 	Expects(_state.key.size() == kKeySize);
 
 	const auto randomId = op.randomId;
 	const auto data = op.wireEncrypted
-		? op.wrapper
+		? wrapper
 		: Encrypt(
 			bytes::make_span(_state.key),
 			_state.keyFingerprint,
-			bytes::make_span(op.wrapper),
+			bytes::make_span(wrapper),
 			_state.out);
 	const auto done = [=](
 		const MTPmessages_SentEncryptedMessage &result) {
@@ -2821,17 +2830,7 @@ void Chat::serveResend(int32 startWire, int32 endWire) {
 		).arg(
 			tillRaw
 		).arg(_state.rawId));
-	for (auto seq = fromRaw; seq <= tillRaw; ++seq) {
-		const auto i = ranges::find(
-			_state.outbox,
-			seq,
-			&OutboxOp::seq);
-		if (i == end(_state.outbox)) {
-			failAndDiscard(u"Cannot serve a resend request."_q);
-			return;
-		}
-		sendOp(*i);
-	}
+	serveResendRange(fromRaw, tillRaw, 1);
 }
 
 void Chat::maybeServeEarlyResend(const PendingInbound &message) {

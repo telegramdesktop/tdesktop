@@ -1109,6 +1109,33 @@ auto SecretChatDatabase::get(quint64 chat, Collection kind, qint64 id) const
 	return std::nullopt;
 }
 
+bool SecretChatDatabase::visitOutbox(
+		quint64 chat,
+		const std::function<bool(qint64, QByteArray, int)> &visit) const {
+	auto rows = Prepare(
+		_handle,
+		"SELECT id,CASE WHEN length(value)>64 AND substr(value,25,4) "
+		"IN (x'00000006',x'00000007') THEN CAST(substr(value,1,32) || "
+		"substr(value,-32) AS BLOB) ELSE value END,length(value) "
+		"FROM records WHERE chat=? AND kind=? ORDER BY id");
+	if (!Bind(rows, chat, Collection::Outbox)) {
+		return false;
+	}
+	while (true) {
+		const auto step = tdesktop_sqlite3_step(rows.get());
+		if (step == SQLITE_DONE) {
+			return true;
+		}
+		if (step != SQLITE_ROW
+			|| !visit(
+				tdesktop_sqlite3_column_int64(rows.get(), 0),
+				Blob(rows, 1),
+				tdesktop_sqlite3_column_int(rows.get(), 2))) {
+			return false;
+		}
+	}
+}
+
 auto SecretChatDatabase::list(quint64 chat, Collection kind, int limit) const
 -> std::optional<std::vector<Record>> {
 	auto statement = Prepare(

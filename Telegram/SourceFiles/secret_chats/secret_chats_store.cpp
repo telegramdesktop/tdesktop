@@ -944,6 +944,9 @@ std::optional<HistoryRecord> DeserializeRecord(const QByteArray &payload) {
 }
 
 QByteArray SerializeOutboxOp(const OutboxOp &op) {
+	if (op.storedCiphertext) {
+		return {};
+	}
 	auto result = QByteArray();
 	{
 		auto buffer = QBuffer(&result);
@@ -970,7 +973,11 @@ QByteArray SerializeOutboxOp(const OutboxOp &op) {
 	return result;
 }
 
-std::optional<OutboxOp> DeserializeOutboxOp(const QByteArray &payload) {
+namespace {
+
+std::optional<OutboxOp> ReadOutboxOp(
+		const QByteArray &payload,
+		std::optional<int> storedWrapperSize) {
 	auto stream = QDataStream(payload);
 	stream.setVersion(QDataStream::Qt_5_1);
 	auto version = qint32();
@@ -989,9 +996,22 @@ std::optional<OutboxOp> DeserializeOutboxOp(const QByteArray &payload) {
 		>> result.seq
 		>> result.randomId
 		>> result.msgId
-		>> opFlags
-		>> result.wrapper
-		>> kind
+		>> opFlags;
+	if (storedWrapperSize) {
+		const auto required = qint32(OpFlag::Sent)
+			| qint32(OpFlag::WireEncrypted);
+		auto length = quint32();
+		stream >> length;
+		if ((opFlags & required) != required
+			|| *storedWrapperSize < 0
+			|| length != quint32(*storedWrapperSize)) {
+			return std::nullopt;
+		}
+		result.storedCiphertext = true;
+	} else {
+		stream >> result.wrapper;
+	}
+	stream >> kind
 		>> result.file.id
 		>> result.file.accessHash
 		>> result.file.parts
@@ -1002,9 +1022,12 @@ std::optional<OutboxOp> DeserializeOutboxOp(const QByteArray &payload) {
 		return std::nullopt;
 	}
 	result.wireEncrypted = (opFlags & qint32(OpFlag::WireEncrypted)) != 0;
+	const auto wrapperSize = storedWrapperSize
+		? qsizetype(*storedWrapperSize)
+		: result.wrapper.size();
 	if (result.wireEncrypted
-		&& (result.wrapper.size() < kEnvelopeSize + 16
-			|| (result.wrapper.size() - kEnvelopeSize) % 16)) {
+		&& (wrapperSize < kEnvelopeSize + 16
+			|| (wrapperSize - kEnvelopeSize) % 16)) {
 		WipeAndClear(result.wrapper);
 		return std::nullopt;
 	}
@@ -1017,6 +1040,18 @@ std::optional<OutboxOp> DeserializeOutboxOp(const QByteArray &payload) {
 		: OutboxFileKind::None;
 	result.file.big = (big != 0);
 	return result;
+}
+
+} // namespace
+
+std::optional<OutboxOp> DeserializeOutboxOp(const QByteArray &payload) {
+	return ReadOutboxOp(payload, std::nullopt);
+}
+
+std::optional<OutboxOp> DeserializeOutboxMetadata(
+		const QByteArray &payload,
+		int storedWrapperSize) {
+	return ReadOutboxOp(payload, storedWrapperSize);
 }
 
 } // namespace SecretChats
