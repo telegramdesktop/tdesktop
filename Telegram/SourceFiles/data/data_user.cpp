@@ -138,6 +138,14 @@ Dialogs::EntryState BotInfo::inlineReturnTo() const {
 	return _inlineReturnThread ? _inlineReturnTo : Dialogs::EntryState();
 }
 
+rpl::producer<> BotInfo::profileWidgetDataChanges() const {
+	return _profileWidgetDataChanges.events();
+}
+
+void BotInfo::notifyProfileWidgetDataChanged() {
+	_profileWidgetDataChanges.fire({});
+}
+
 Data::LastseenStatus LastseenFromMTP(
 		const MTPUserStatus &status,
 		Data::LastseenStatus currentStatus) {
@@ -354,6 +362,14 @@ void UserData::setBotProfileWidget(std::optional<BotProfileWidget> widget) {
 		widget = std::nullopt;
 	}
 	auto &current = info->profileWidget;
+	const auto dataOnly = widget
+		&& current
+		&& widget->sameDefinition(*current);
+	if (dataOnly) {
+		widget->revision = current->revision;
+	} else if (widget) {
+		widget->revision = ++info->profileWidgetRevision;
+	}
 	if ((!widget && !current)
 		|| (widget && current && *widget == *current)) {
 		return;
@@ -365,7 +381,11 @@ void UserData::setBotProfileWidget(std::optional<BotProfileWidget> widget) {
 	} else {
 		current = std::make_unique<BotProfileWidget>(std::move(*widget));
 	}
-	session().changes().peerUpdated(this, UpdateFlag::BotProfileWidget);
+	if (dataOnly) {
+		info->notifyProfileWidgetDataChanged();
+	} else {
+		session().changes().peerUpdated(this, UpdateFlag::BotProfileWidget);
+	}
 }
 
 ChannelId UserData::personalChannelId() const {

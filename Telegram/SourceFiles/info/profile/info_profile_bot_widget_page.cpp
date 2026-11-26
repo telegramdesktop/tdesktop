@@ -91,7 +91,7 @@ constexpr auto kPercent = 100;
 		bool wallet) {
 	const auto now = bot->botProfileWidget();
 	return now
-		&& (*now == widget)
+		&& (now->revision == widget.revision)
 		&& (WalletAvailable(bot, *now) == wallet)
 		&& PageAllowed(bot);
 }
@@ -243,7 +243,7 @@ void WatchBotWidgetChanges(
 			return state->widget.has_value();
 		}
 		return !state->widget
-			|| (*now != *state->widget)
+			|| !now->sameDefinition(*state->widget)
 			|| (state->restricted && PageAllowed(user));
 	};
 	const auto post = [=] {
@@ -296,7 +296,6 @@ BotWidgetPage::BotWidgetPage(
 BotWidgetPage::~BotWidgetPage() = default;
 
 void BotWidgetPage::setupRuntime(const BotWidgetPageDescriptor &descriptor) {
-	const auto &widget = descriptor.widget;
 	_runtime = std::make_unique<Tgw::Runtime>(Tgw::RuntimeDescriptor{
 		.html = descriptor.html,
 		.context = descriptor.context,
@@ -309,10 +308,6 @@ void BotWidgetPage::setupRuntime(const BotWidgetPageDescriptor &descriptor) {
 		.heavyChanged = [] {},
 		.page = Tgw::RuntimePage{
 			.bot = descriptor.bot,
-			.state = {
-				.chatData = widget.chatData,
-				.publicData = widget.publicData,
-			},
 			.widget = _body,
 			.shown = [=] {
 				return _body->isVisible();
@@ -340,6 +335,7 @@ void BotWidgetPage::setupBody() {
 		_bot,
 		_widget.canQuery
 	) | rpl::on_next([=] {
+		_runtime->grantsChanged();
 		syncInput();
 		updateCursor();
 	}, lifetime());

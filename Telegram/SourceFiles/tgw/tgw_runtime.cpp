@@ -447,6 +447,13 @@ void ApplyTheme(
 	return media ? HostData(media->fields().state) : twidget::WidgetData();
 }
 
+[[nodiscard]] twidget::WidgetData HostData(not_null<UserData*> bot) {
+	const auto widget = bot->botProfileWidget();
+	return widget
+		? HostData(WidgetState{ widget->chatData, widget->publicData })
+		: twidget::WidgetData();
+}
+
 [[nodiscard]] twidget::WidgetContentSafeArea HostSafeArea(
 		ContentSafeArea area) {
 	return {
@@ -819,6 +826,7 @@ Runtime::Runtime(RuntimeDescriptor &&descriptor)
 		) | rpl::on_next([](bool hidden) {
 			Runtimes().applicationHidden = hidden;
 			PostCheck();
+			WatchersChanged();
 		}, registry.applicationLifetime);
 		EmojiRefreshes() | rpl::on_next([] {
 			for (const auto &runtime : Runtimes().list) {
@@ -828,10 +836,13 @@ Runtime::Runtime(RuntimeDescriptor &&descriptor)
 	}
 	registry.list.emplace_back(this);
 	if (_page) {
-		base::install_event_filter(_page->widget, [](not_null<QEvent*> e) {
+		base::install_event_filter(_page->widget, [=](not_null<QEvent*> e) {
 			const auto type = e->type();
 			if (type == QEvent::Show || type == QEvent::Hide) {
 				PostCheck();
+				if (_host && _host->watching) {
+					WatchersChanged();
+				}
 			}
 			return base::EventFilterResult::Continue;
 		}, _pageLifetime);
@@ -844,6 +855,11 @@ Runtime::Runtime(RuntimeDescriptor &&descriptor)
 			Wallet::AvailableValue(session) | rpl::skip(1) | rpl::to_empty
 		) | rpl::on_next([] {
 			PostCheck();
+		}, _pageLifetime);
+		_page->bot->botInfo->profileWidgetDataChanges(
+		) | rpl::on_next([=] {
+			_dataPending = (_host != nullptr);
+			syncPendingData();
 		}, _pageLifetime);
 	}
 }
@@ -933,15 +949,24 @@ auto Runtime::WatchingOnScreen()
 	EnumerateMessages([&](
 			not_null<Runtime*> runtime,
 			not_null<HistoryItem*> item) {
-		if (runtime->_state == State::Live
-			&& runtime->_host
-			&& runtime->_host->watching
-			&& runtime->_live->attached()
-			&& runtime->_visible
-			&& runtime->queryVisible()) {
+		if (runtime->watchedOnScreen()) {
 			result.push_back(item);
 		}
 	});
+	return result;
+}
+
+std::vector<not_null<UserData*>> Runtime::PagesOnScreen() {
+	auto result = std::vector<not_null<UserData*>>();
+	const auto &registry = Runtimes();
+	if (registry.draining || Core::Quitting()) {
+		return result;
+	}
+	for (const auto &runtime : registry.list) {
+		if (runtime->_page && runtime->watchedOnScreen()) {
+			result.push_back(runtime->_page->bot);
+		}
+	}
 	return result;
 }
 
@@ -1127,12 +1152,18 @@ void Runtime::setWindow(not_null<QWidget*> window) {
 	_windowLifetime.destroy();
 	_window = window.get();
 	_windowKnown = true;
-	base::install_event_filter(window, [](not_null<QEvent*> e) {
+	const auto changed = [=] {
+		PostCheck();
+		if (_host && _host->watching) {
+			WatchersChanged();
+		}
+	};
+	base::install_event_filter(window, [=](not_null<QEvent*> e) {
 		const auto type = e->type();
 		if (type == QEvent::Show
 			|| type == QEvent::Hide
 			|| type == QEvent::WindowStateChange) {
-			PostCheck();
+			changed();
 		}
 		return base::EventFilterResult::Continue;
 	}, _windowLifetime);
@@ -1141,9 +1172,9 @@ void Runtime::setWindow(not_null<QWidget*> window) {
 		&QObject::destroyed
 	) | rpl::on_next([=] {
 		_window = nullptr;
-		PostCheck();
+		changed();
 	}, _windowLifetime);
-	PostCheck();
+	changed();
 }
 
 void Runtime::painted() {
@@ -1181,6 +1212,13 @@ void Runtime::unload() {
 			_keptSerial = ++Runtimes().keptSerial;
 		}
 		TrimKept();
+	}
+}
+
+void Runtime::grantsChanged() {
+	syncPendingData();
+	if (_host && _host->watching) {
+		WatchersChanged();
 	}
 }
 
@@ -1633,7 +1671,7 @@ GlobalMsgId Runtime::testKey() const {
 }
 
 twidget::WidgetData Runtime::hostData() const {
-	return _page ? HostData(_page->state) : HostData(_item);
+	return _page ? HostData(_page->bot) : HostData(_item);
 }
 
 twidget::WidgetContext Runtime::hostContext() const {
@@ -1711,6 +1749,16 @@ bool Runtime::queryVisible() const {
 		return _page->shown();
 	}
 	return _item->history()->owner().queryItemVisibility(_item, _view);
+}
+
+bool Runtime::watchedOnScreen() const {
+	return (_state == State::Live)
+		&& _host
+		&& _host->watching
+		&& _live->attached()
+		&& _visible
+		&& currentGrants()
+		&& queryVisible();
 }
 
 void Runtime::recordStop(not_null<RendererCore*> renderer) {
@@ -2171,6 +2219,8 @@ void Runtime::constructed(
 		fail(u"Could not start, the messages for its renderer overflowed "
 			"before the widget helper took them."_q);
 		return;
+	} else if (_page) {
+		watchChanged(_live.get(), true);
 	}
 	addNote(StartedNote(ChosenEnginePlace()));
 	_host->pointer->start();
@@ -2203,6 +2253,7 @@ void Runtime::retire(State state, bool keepOwnDeath) {
 				|| (height() != _shownHeight);
 		}
 	}
+	_dataPending = false;
 	if (const auto host = base::take(_host)) {
 		StorageHostRetired(host->storage);
 		Test::WidgetHostRetired(*host->pointer);
@@ -2547,14 +2598,15 @@ void Runtime::copyRequested(
 }
 
 void Runtime::watchChanged(not_null<RendererCore*> renderer, bool on) {
+	const auto watching = on || _page;
 	if (_state != State::Live
 		|| renderer.get() != _live.get()
 		|| !renderer->attached()
 		|| !_host
-		|| (_host->watching == on)) {
+		|| (_host->watching == watching)) {
 		return;
 	}
-	_host->watching = on;
+	_host->watching = watching;
 	WatchersChanged();
 }
 
@@ -2631,6 +2683,13 @@ void Runtime::ThemeDone(const std::shared_ptr<Host> &host) {
 void Runtime::syncHostData() {
 	if (_host) {
 		_host->pointer->setData(hostData());
+	}
+}
+
+void Runtime::syncPendingData() {
+	if (_dataPending && currentGrants()) {
+		_dataPending = false;
+		syncHostData();
 	}
 }
 

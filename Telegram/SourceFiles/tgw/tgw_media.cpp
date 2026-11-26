@@ -123,6 +123,26 @@ WidgetFields ParseWidgetFields(const MTPDmessageMediaWidget &data) {
 	};
 }
 
+bool ApplyStateEdit(
+		const WidgetStateEdit &edit,
+		std::optional<QByteArray> &chatData,
+		std::optional<QByteArray> &publicData,
+		std::optional<uint64> &publicDataHash) {
+	auto changed = false;
+	if (edit.chatData && chatData != edit.chatData) {
+		chatData = edit.chatData;
+		changed = true;
+	}
+	if (edit.publicData
+		&& (publicData != edit.publicData
+			|| publicDataHash != edit.publicDataHash)) {
+		publicData = edit.publicData;
+		publicDataHash = edit.publicDataHash;
+		changed = true;
+	}
+	return changed;
+}
+
 WidgetMedia::WidgetMedia(not_null<HistoryItem*> parent, WidgetFields fields)
 : Media(parent)
 , _fields(std::move(fields)) {
@@ -174,20 +194,11 @@ MessageContext WidgetMedia::context() const {
 }
 
 bool WidgetMedia::applyState(const WidgetStateEdit &edit) {
-	auto &state = _fields.state;
-	auto changed = false;
-	if (edit.chatData && state.chatData != edit.chatData) {
-		state.chatData = edit.chatData;
-		changed = true;
-	}
-	if (edit.publicData
-		&& (state.publicData != edit.publicData
-			|| _fields.publicDataHash != edit.publicDataHash)) {
-		state.publicData = edit.publicData;
-		_fields.publicDataHash = edit.publicDataHash;
-		changed = true;
-	}
-	return changed;
+	return ApplyStateEdit(
+		edit,
+		_fields.state.chatData,
+		_fields.state.publicData,
+		_fields.publicDataHash);
 }
 
 HistoryView::ItemPreview WidgetMedia::toPreview(

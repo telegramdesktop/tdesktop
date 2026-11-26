@@ -62,8 +62,15 @@ struct BotProfileWidget {
 	std::optional<QByteArray> chatData;
 	std::optional<QByteArray> publicData;
 	std::optional<uint64> publicDataHash;
+	int revision = 0;
 	bool canQuery = false;
 	bool backgroundQuery = false;
+
+	[[nodiscard]] bool sameDefinition(const BotProfileWidget &other) const {
+		return (payload == other.payload)
+			&& (canQuery == other.canQuery)
+			&& (backgroundQuery == other.backgroundQuery);
+	}
 
 	friend inline bool operator==(
 		const BotProfileWidget &,
@@ -86,6 +93,9 @@ struct BotInfo {
 
 	void setInlineReturnTo(Dialogs::EntryState state);
 	[[nodiscard]] Dialogs::EntryState inlineReturnTo() const;
+
+	[[nodiscard]] rpl::producer<> profileWidgetDataChanges() const;
+	void notifyProfileWidgetDataChanged();
 
 	QString description;
 	QString inlinePlaceholder;
@@ -115,6 +125,7 @@ struct BotInfo {
 	int version = 0;
 	int descriptionVersion = 0;
 	int activeUsers = 0;
+	int profileWidgetRevision = 0;
 	SetBotPhotoOpenState setBotPhotoOpenState = SetBotPhotoOpenState::Unknown;
 	bool inited : 1 = false;
 	bool readsAllHistory : 1 = false;
@@ -136,6 +147,7 @@ private:
 	Dialogs::EntryState _inlineReturnTo;
 	// A topic or sublist can be freed without a destroyed() event.
 	base::weak_ptr<Data::Thread> _inlineReturnThread;
+	rpl::event_stream<> _profileWidgetDataChanges;
 
 };
 

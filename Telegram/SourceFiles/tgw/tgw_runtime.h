@@ -78,7 +78,6 @@ struct ContentSafeArea {
 
 struct RuntimePage {
 	not_null<UserData*> bot;
-	WidgetState state;
 	not_null<QWidget*> widget;
 	Fn<bool()> shown;
 	Fn<bool()> current;
@@ -118,6 +117,7 @@ public:
 		const base::flat_set<not_null<HistoryItem*>> &items);
 	[[nodiscard]] static auto WatchingOnScreen()
 	-> std::vector<not_null<HistoryItem*>>;
+	[[nodiscard]] static std::vector<not_null<UserData*>> PagesOnScreen();
 
 	[[nodiscard]] not_null<HistoryView::Element*> view() const;
 	[[nodiscard]] not_null<HistoryItem*> item() const;
@@ -146,6 +146,7 @@ public:
 	void setWindow(not_null<QWidget*> window);
 	void painted();
 	void unload();
+	void grantsChanged();
 
 	[[nodiscard]] QString logText() const;
 	void requestLog(Fn<void(const QString &text)> done);
@@ -229,6 +230,7 @@ private:
 	[[nodiscard]] bool wantsStart();
 	[[nodiscard]] bool runsDeciding(const HostedRun *self = nullptr) const;
 	[[nodiscard]] bool queryVisible() const;
+	[[nodiscard]] bool watchedOnScreen() const;
 
 	void recordStop(not_null<RendererCore*> renderer);
 	int breakCrashRun();
@@ -296,6 +298,7 @@ private:
 	void syncHostVisibility();
 	void syncHostTheme();
 	void syncHostData();
+	void syncPendingData();
 	void syncHostSafeArea();
 	void syncHostViewport();
 	[[nodiscard]] RendererSize sizeRequest() const;
@@ -364,6 +367,7 @@ private:
 	bool _displayPosted = false;
 	bool _clientPending = false;
 	bool _stillKept = false;
+	bool _dataPending = false;
 
 };
 

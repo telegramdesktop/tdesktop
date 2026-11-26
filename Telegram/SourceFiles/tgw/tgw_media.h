@@ -73,6 +73,11 @@ struct MessageContext {
 [[nodiscard]] QByteArray UnpackPayload(const QByteArray &payload);
 [[nodiscard]] WidgetFields ParseWidgetFields(
 	const MTPDmessageMediaWidget &data);
+[[nodiscard]] bool ApplyStateEdit(
+	const WidgetStateEdit &edit,
+	std::optional<QByteArray> &chatData,
+	std::optional<QByteArray> &publicData,
+	std::optional<uint64> &publicDataHash);
 
 class WidgetMedia final : public Data::Media {
 public:
