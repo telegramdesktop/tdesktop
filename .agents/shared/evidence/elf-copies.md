@@ -411,9 +411,13 @@ nor Telegram is executed. Separate literal x86-64 mapping fixtures contain only
 a byte read and an exit syscall: the suite inspects the instruction bytes and
 address before running the prefix/tail 7-versus-9 and writable-BSS 0/0 oracles.
 INTERP alias fixtures are compared only; no interpreter is installed or run.
+Every suite invocation below, complete or focused, starts `g++`, so each runs
+on the line after the build-reservation wait that `AGENTS.md`
+"### Build Commands" describes.
 
 ```bash
 test_root=$(mktemp -d "$TASK_DIR/.local/elf-tests.XXXXXX")
+python3 .agents/skills/process-inbox/scripts/workspace.py build-wait
 ELF_IDENTITY_TEST_ROOT="$test_root" \
   python3 -B .agents/shared/evidence/elf_identity_test.py -v \
   > "$test_root/suite.stdout" 2> "$test_root/suite.stderr"
@@ -432,9 +436,11 @@ During authoring a focused run can omit the heavy control, but cannot replace
 the full qualification suite:
 
 ```bash
+python3 .agents/skills/process-inbox/scripts/workspace.py build-wait
 ELF_IDENTITY_TEST_ROOT="$test_root/focused" \
   python3 -B .agents/shared/evidence/elf_identity_test.py \
   ElfComparisonTests ElfMalformedTests ElfAcquisitionTests ElfMappingTests CommandOwnerTests -v
+python3 .agents/skills/process-inbox/scripts/workspace.py build-wait
 ELF_IDENTITY_TEST_ROOT="$test_root/optimized" \
   python3 -O -B .agents/shared/evidence/elf_identity_test.py \
   ElfComparisonTests.test_cli_modes_valid_strip_invalid_and_loaded_mutation ElfMappingTests CommandOwnerTests -v

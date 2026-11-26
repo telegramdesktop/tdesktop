@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import plistlib
+import shlex
 import shutil
 import signal
 import subprocess
@@ -24,6 +25,39 @@ import workspace
 
 
 TASK_ID = "2026/07/19/correct-recent-search-peer-actions"
+ISOLATED_AI_MAIN = None
+
+
+def setUpModule():
+	global ISOLATED_AI_MAIN
+	previous = {
+		key: os.environ.get(key)
+		for key in ("AI_TDESKTOP_ROOT", "TDESKTOP_WINDOWS_BUILD_WAIT")
+	}
+	root = Path(tempfile.mkdtemp(prefix="workspace-test-")).resolve()
+
+	def restore():
+		global ISOLATED_AI_MAIN
+		ISOLATED_AI_MAIN = None
+		for key, value in previous.items():
+			if value is None:
+				os.environ.pop(key, None)
+			else:
+				os.environ[key] = value
+		shutil.rmtree(root, ignore_errors=True)
+
+	unittest.addModuleCleanup(restore)
+	os.environ["AI_TDESKTOP_ROOT"] = str(root)
+	os.environ.pop("TDESKTOP_WINDOWS_BUILD_WAIT", None)
+	state = workspace.build_reservation_path()
+	if root not in state.parents:
+		raise RuntimeError(f"Build reservation {state} is outside {root}")
+	ISOLATED_AI_MAIN = root
+
+
+def tearDownModule():
+	# Python 3.9 runs module cleanups only for a module with tearDownModule
+	unittest.case.doModuleCleanups()
 
 
 class CommitHashArtifactTests(unittest.TestCase):
@@ -10132,6 +10166,697 @@ class RoutingRevisionTest(unittest.TestCase):
 			git(repo, "rebase", "--quiet", "master")
 			with self.assertRaisesRegex(workspace.RebaseConflict, "retired"):
 				workspace.ensure_revisions_unclaimed(repo)
+
+
+BUILD_RESERVATION_TIMEOUT = 30.0
+RESERVATION_STEP = """\
+import pathlib
+import sys
+
+wsl, marker, helper, *arguments = sys.argv[1:]
+sys.path.insert(0, str(pathlib.Path(helper).parent))
+import workspace
+
+workspace.running_under_wsl = lambda: wsl == "wsl"
+sys.argv = [helper, *arguments]
+code = workspace.main()
+if code == 0 and marker:
+	pathlib.Path(marker).write_text("built", encoding="utf-8")
+sys.exit(code)
+"""
+
+
+def reservation_checkout(parent, name):
+	root = parent / name
+	script = (
+		root / ".agents" / "skills" / "process-inbox" / "scripts" / "workspace.py"
+	)
+	script.parent.mkdir(parents=True)
+	shutil.copy2(workspace.__file__, script)
+	return root, script
+
+
+def reservation_child(script, cwd, *arguments, root=None, shim=None, marker=""):
+	environment = dict(os.environ)
+	environment.pop("AI_TDESKTOP_ROOT", None)
+	environment.pop("TDESKTOP_WINDOWS_BUILD_WAIT", None)
+	if root is not None:
+		environment["AI_TDESKTOP_ROOT"] = str(root)
+	if shim is not None:
+		environment["TDESKTOP_WINDOWS_BUILD_WAIT"] = str(shim)
+	return {
+		"args": [
+			sys.executable, "-B", "-c", RESERVATION_STEP,
+			"local" if shim is None else "wsl", marker, str(script), *arguments,
+		],
+		"cwd": str(cwd),
+		"env": environment,
+	}
+
+
+def run_child(child):
+	return subprocess.run(
+		**child,
+		stdout=subprocess.PIPE,
+		stderr=subprocess.PIPE,
+		text=True,
+		timeout=BUILD_RESERVATION_TIMEOUT,
+	)
+
+
+def run_reservation(script, cwd, *arguments, root=None):
+	return run_child(reservation_child(script, cwd, *arguments, root=root))
+
+
+def start_build_wait(test, child, scratch):
+	output = scratch / "build-wait.out"
+	errors = scratch / "build-wait.err"
+	with output.open("wb") as stdout, errors.open("wb") as stderr:
+		process = subprocess.Popen(**child, stdout=stdout, stderr=stderr)
+
+	def close():
+		if process.poll() is None:
+			process.kill()
+		process.wait()
+
+	test.addCleanup(close)
+	return process, output, errors
+
+
+def wait_for_stderr(test, process, errors, text, timeout=10.0):
+	deadline = time.monotonic() + timeout
+	while True:
+		exited = process.poll()
+		if text in errors.read_text(encoding="utf-8", errors="replace"):
+			return
+		if exited is not None or time.monotonic() > deadline:
+			test.fail(f"build-wait {process.pid} never wrote {text!r}: {exited}")
+		time.sleep(0.02)
+
+
+class FakeBoot:
+	def __init__(self, elapsed):
+		self.boot = "test:boot-a"
+		self.elapsed = elapsed
+		self.failing = None
+		self.on_sleep = None
+		self.sleeps = []
+
+	def read(self, source):
+		if self.failing == source:
+			raise PermissionError(f"the {source} source is denied")
+		return getattr(self, source)
+
+	def sleep(self, seconds):
+		self.sleeps.append(seconds)
+		self.elapsed += round(seconds * 1e9)
+		if self.on_sleep is not None:
+			self.on_sleep(len(self.sleeps))
+
+
+class BuildReservationTest(unittest.TestCase):
+	def setUp(self):
+		self.state = workspace.build_reservation_path()
+		if ISOLATED_AI_MAIN is None or ISOLATED_AI_MAIN not in self.state.parents:
+			self.fail(f"Build reservation {self.state} is not isolated")
+		self.addCleanup(shutil.rmtree, self.state.parent, ignore_errors=True)
+		self.assertFalse(self.state.parent.exists())
+
+	def checkouts(self):
+		parent = Path(tempfile.mkdtemp(prefix="build-reservation-")).resolve()
+		self.addCleanup(shutil.rmtree, parent, ignore_errors=True)
+		state = parent / "ai-tdesktop" / ".local" / workspace.BUILD_RESERVATION_FILE
+		state.parent.parent.mkdir()
+		return (
+			parent,
+			state,
+			reservation_checkout(parent, "checkout-a"),
+			reservation_checkout(parent, "checkout-b"),
+		)
+
+	def fake_boot(self, elapsed):
+		fake = FakeBoot(elapsed)
+		for source, supplier in (
+			("boot", "build_reservation_boot_id"),
+			("elapsed", "build_reservation_elapsed_ns"),
+		):
+			patcher = mock.patch.object(
+				workspace, supplier, lambda source=source: fake.read(source),
+			)
+			patcher.start()
+			self.addCleanup(patcher.stop)
+		return fake
+
+	def fake_wait(self, fake):
+		fake.sleeps = []
+		errors = io.StringIO()
+		with contextlib.redirect_stderr(errors):
+			workspace.wait_for_build_reservation(sleep=fake.sleep)
+		return fake.sleeps, errors.getvalue()
+
+	def decide(self, fake, contents, boot, elapsed):
+		def present():
+			self.state.write_bytes(contents)
+			fake.boot, fake.elapsed = boot, elapsed
+
+		present()
+		waited = self.fake_wait(fake)
+		present()
+		snapshot = workspace.build_reservation_snapshot()
+		released = run_command(workspace.command_build_release)
+		kept = self.state.read_bytes() if self.state.exists() else None
+		present()
+		try:
+			run_command(workspace.command_build_reserve, seconds=30.0)
+		except workspace.WorkspaceError:
+			taken = None
+		else:
+			taken = read_json(self.state)
+		return waited, snapshot, released, kept, taken
+
+	def run_launch(self, root, host_load=True, on_wait=None, on_spawn=None):
+		reason = workspace.host_load_unsupported_reason("linux")
+		debug = make_portable_root(root)
+		exe = write_complete_markers_exe(debug / "Telegram")
+		real_wait = workspace.HostLoadMonitor.wait
+		real_popen = subprocess.Popen
+
+		def wait(monitor):
+			if on_wait is not None:
+				on_wait()
+			return real_wait(monitor)
+
+		def popen(*args, **kwargs):
+			process = real_popen(*args, **kwargs)
+			launch = args[0] if args else None
+			client = isinstance(launch, list) and launch[:1] == [str(exe.resolve())]
+			if on_spawn is not None and client:
+				on_spawn()
+			return process
+
+		with (
+			mock.patch.object(
+				workspace, "host_load_unsupported_reason", return_value=reason,
+			),
+			patch_monitor("wait", wait),
+			mock.patch.object(workspace.subprocess, "Popen", popen),
+		):
+			result = run_test_run(exe, root / "run1", host_load=host_load)
+		self.assertEqual(result["outcome"], "exited")
+		self.assertEqual(result["verdict_hint"], "complete")
+		return result
+
+	def test_build_wait_holds_another_checkout_until_the_holder_releases(self):
+		parent, state, (first, first_script), (second, second_script) = (
+			self.checkouts()
+		)
+		elsewhere = parent / "elsewhere"
+		elsewhere.mkdir()
+		quiet = run_reservation(second_script, elsewhere, "build-wait")
+		self.assertEqual((quiet.returncode, quiet.stdout, quiet.stderr), (0, "", ""))
+		self.assertFalse(state.parent.exists())
+
+		taken = run_reservation(
+			first_script, first, "build-reserve", "--seconds", "60",
+		)
+		self.assertEqual(taken.returncode, 0, taken.stderr)
+		reservation = json.loads(taken.stdout)["reservation"]
+		self.assertEqual(
+			(reservation["holder"], reservation["seconds"]), (str(first), 60.0),
+		)
+		self.assertEqual(sorted(parent.rglob("build-reservation.json*")), [state])
+		self.assertFalse(self.state.parent.exists())
+		held = state.read_bytes()
+
+		waiter, output, errors = start_build_wait(
+			self, reservation_child(second_script, second, "build-wait"), parent,
+		)
+		wait_for_stderr(self, waiter, errors, f"held by {first};")
+		time.sleep(0.5)
+		self.assertIsNone(waiter.poll())
+		for arguments in (("build-reserve", "--seconds", "30"), ("build-release",)):
+			with self.subTest(command=arguments[0]):
+				refused = run_reservation(second_script, second, *arguments)
+				self.assertNotEqual(refused.returncode, 0)
+				self.assertIn(str(first), refused.stderr)
+				self.assertEqual(state.read_bytes(), held)
+		self.assertIsNone(waiter.poll())
+
+		released = run_reservation(first_script, second, "build-release")
+		released_at = time.monotonic()
+		self.assertEqual(released.returncode, 0, released.stderr)
+		self.assertIs(json.loads(released.stdout)["released"], True)
+		self.assertEqual(waiter.wait(timeout=5.0), 0)
+		self.assertLess(time.monotonic() - released_at, 5.0)
+		self.assertEqual(output.read_bytes(), b"")
+		self.assertIn(
+			"build reservation released after",
+			errors.read_text(encoding="utf-8"),
+		)
+		self.assertFalse(state.exists())
+
+	def test_build_wait_ends_at_the_expiry_of_an_abandoned_reservation(self):
+		parent, state, (first, first_script), (second, second_script) = (
+			self.checkouts()
+		)
+		taken = run_reservation(
+			first_script, first, "build-reserve", "--seconds", "5",
+		)
+		self.assertEqual(taken.returncode, 0, taken.stderr)
+		record = read_json(state)
+		self.assertEqual(record["boot_id"], workspace.build_reservation_boot_id())
+		expires = record["taken_elapsed_ns"] + int(record["seconds"] * 1e9)
+
+		waiter, output, errors = start_build_wait(
+			self, reservation_child(second_script, second, "build-wait"), parent,
+		)
+		wait_for_stderr(self, waiter, errors, f"held by {first};")
+		left = (expires - workspace.build_reservation_elapsed_ns()) / 1e9
+		self.assertEqual(waiter.wait(timeout=max(0.0, left) + 2.0), 0)
+		self.assertGreaterEqual(workspace.build_reservation_elapsed_ns(), expires)
+		self.assertEqual(output.read_bytes(), b"")
+		self.assertIn(
+			"build reservation expired after",
+			errors.read_text(encoding="utf-8"),
+		)
+
+		stale = state.read_bytes()
+		again = run_reservation(second_script, second, "build-wait")
+		self.assertEqual((again.returncode, again.stdout, again.stderr), (0, "", ""))
+		self.assertEqual(state.read_bytes(), stale)
+
+	def test_build_reserve_caps_a_long_request_and_refuses_a_bad_one(self):
+		maximum = workspace.BUILD_RESERVATION_MAX_SECONDS
+		for seconds in (0.0, -1.0, float("nan"), float("inf")):
+			with self.subTest(seconds=seconds):
+				with self.assertRaisesRegex(workspace.WorkspaceError, "^--seconds "):
+					run_command(workspace.command_build_reserve, seconds=seconds)
+				self.assertEqual(list(ISOLATED_AI_MAIN.iterdir()), [])
+		for requested, capped in ((maximum + 600, True), (maximum, False)):
+			with self.subTest(requested=requested):
+				report = run_command(
+					workspace.command_build_reserve, seconds=requested,
+				)
+				self.assertEqual(
+					(
+						report["capped"], report["requested_seconds"],
+						report["max_seconds"], report["reservation"]["seconds"],
+					),
+					(capped, requested, maximum, maximum),
+				)
+				record = read_json(self.state)
+				self.assertEqual(
+					sorted(record),
+					["boot_id", "holder", "seconds", "taken_elapsed_ns", "taken_epoch"],
+				)
+				self.assertEqual(
+					workspace.build_reservation_report(record), report["reservation"],
+				)
+				released = run_command(workspace.command_build_release)
+				self.assertIs(released["released"], True)
+				self.assertFalse(self.state.exists())
+
+	def test_build_wait_sleeps_at_most_the_remaining_time_it_observed(self):
+		second = 10**9
+		fake = self.fake_boot(7 * 10**12)
+		started = fake.elapsed
+		held = {
+			"boot_id": fake.boot,
+			"holder": "/checkouts/holder",
+			"seconds": 30.5,
+			"taken_elapsed_ns": started - 10 * second,
+			"taken_epoch": 1000000.0,
+		}
+		replacement = {
+			**held,
+			"holder": "/checkouts/other",
+			"seconds": 60.0,
+			"taken_elapsed_ns": started + 2 * second,
+		}
+
+		self.assertEqual(self.fake_wait(fake), ([], ""))
+		self.assertFalse(self.state.parent.exists())
+
+		self.state.parent.mkdir()
+		self.state.write_text(json.dumps(held), encoding="utf-8")
+		sleeps, errors = self.fake_wait(fake)
+		self.assertEqual(sleeps, [1.0] * 20 + [0.5])
+		self.assertEqual(fake.elapsed - started, 20500000000)
+		self.assertIn("waiting up to 20.5 s", errors)
+		self.assertIn("build reservation expired after 20.5 s", errors)
+
+		def replace(count):
+			if count == 2:
+				self.state.write_text(json.dumps(replacement), encoding="utf-8")
+
+		fake.elapsed, fake.on_sleep = started, replace
+		self.state.write_text(json.dumps(held), encoding="utf-8")
+		sleeps, errors = self.fake_wait(fake)
+		fake.on_sleep = None
+		self.assertEqual(sleeps, [1.0, 1.0])
+		self.assertEqual(errors.count("held by"), 1)
+		self.assertIn("build reservation replaced by another record", errors)
+		self.assertEqual(read_json(self.state), replacement)
+
+		self.state.write_text('{"holder": "/checkouts/holder"}', encoding="utf-8")
+		malformed = self.fake_wait(fake)
+		self.state.unlink()
+		self.state.mkdir()
+		for sleeps, errors in (malformed, self.fake_wait(fake)):
+			self.assertEqual(sleeps, [])
+			self.assertRegex(
+				errors,
+				r"^build-wait: ignoring an unreadable build reservation "
+				r"\(\w+Error: .+\); proceeding\n$",
+			)
+
+	def test_build_reservation_paths_agree_on_the_boot_and_elapsed_clock(self):
+		second = 10**9
+		taken_at = 7 * 10**12
+		wall = 1700000000.0
+		fake = self.fake_boot(taken_at)
+		with mock.patch.object(workspace.time, "time", return_value=wall):
+			run_command(workspace.command_build_reserve, seconds=30.0)
+		live = self.state.read_bytes()
+		record = read_json(self.state)
+		self.assertEqual(
+			(record["boot_id"], record["taken_elapsed_ns"], record["taken_epoch"]),
+			(fake.boot, taken_at, wall),
+		)
+		public = workspace.build_reservation_report(record)
+		wall_only = json.dumps(public).encode("utf-8")
+		for case, contents, boot, offset, shift, remaining in (
+			("exact expiry, wall frozen", live, fake.boot, 30, 0.0, None),
+			("exact expiry, wall moved back", live, fake.boot, 30, -3600.0, None),
+			("forward wall step past the grant", live, fake.boot, 10, 3600.0, 20.0),
+			("new boot overlapping the grant", live, "test:boot-b", 10, 10.0, None),
+			("negative elapsed delta", live, fake.boot, -1, 0.0, None),
+			("old wall-only record", wall_only, fake.boot, 10, 10.0, None),
+		):
+			elapsed = taken_at + offset * second
+			with (
+				self.subTest(case),
+				mock.patch.object(workspace.time, "time", return_value=wall + shift),
+			):
+				(sleeps, errors), snapshot, released, kept, taken = self.decide(
+					fake, contents, boot, elapsed,
+				)
+				decisions = {
+					"wait": bool(sleeps),
+					"snapshot": snapshot["held"],
+					"release": released["released"],
+					"take refused": taken is None,
+				}
+				held = remaining is not None
+				self.assertEqual(decisions, dict.fromkeys(decisions, held))
+				self.assertIsNone(snapshot["error"])
+				if held:
+					self.assertEqual(sum(sleeps), remaining)
+					self.assertIn(f"expired after {remaining:.1f} s", errors)
+					self.assertEqual(
+						(
+							snapshot["remaining_seconds"], snapshot["reservation"],
+							released["reservation"], kept,
+						),
+						(remaining, public, public, None),
+					)
+					self.assertEqual(self.state.read_bytes(), contents)
+				else:
+					self.assertEqual((sleeps, errors, kept), ([], "", contents))
+					self.assertEqual(
+						(
+							taken["boot_id"], taken["taken_elapsed_ns"],
+							taken["taken_epoch"],
+						),
+						(boot, elapsed, wall + shift),
+					)
+
+	def test_build_reservation_source_failure_holds_nothing_and_changes_nothing(self):
+		fake = self.fake_boot(7 * 10**12)
+		run_command(workspace.command_build_reserve, seconds=30.0)
+		live = self.state.read_bytes()
+		fake.elapsed += 10**10
+		for source in ("boot", "elapsed"):
+			denied = f"\\(PermissionError: the {source} source is denied\\)"
+			with self.subTest(source=source):
+				fake.failing = source
+				sleeps, errors = self.fake_wait(fake)
+				self.assertEqual(sleeps, [])
+				self.assertRegex(
+					errors,
+					r"^build-wait: ignoring an unreadable build reservation "
+					rf"\(WorkspaceError: Cannot read .+{denied}\); proceeding\n$",
+				)
+				snapshot = workspace.build_reservation_snapshot()
+				self.assertEqual(
+					(
+						snapshot["held"], snapshot["remaining_seconds"],
+						snapshot["reservation"],
+					),
+					(False, None, None),
+				)
+				self.assertRegex(snapshot["error"], f"^WorkspaceError: .+{denied}$")
+				for handler in (
+					workspace.command_build_release, workspace.command_build_reserve,
+				):
+					with self.assertRaisesRegex(workspace.WorkspaceError, denied):
+						run_command(handler, seconds=30.0)
+					self.assertEqual(self.state.read_bytes(), live)
+
+		self.state.unlink()
+		self.assertEqual(self.fake_wait(fake), ([], ""))
+		self.assertEqual(workspace.build_reservation_snapshot(), {
+			"error": None,
+			"held": False,
+			"remaining_seconds": None,
+			"reservation": None,
+		})
+		with self.assertRaisesRegex(workspace.WorkspaceError, "source is denied"):
+			run_command(workspace.command_build_reserve, seconds=30.0)
+		self.assertEqual(list(self.state.parent.iterdir()), [])
+
+	def test_build_release_accepts_a_case_alias_of_the_holder(self):
+		parent, state, (first, first_script), _ = self.checkouts()
+		alias = parent / first.name.upper()
+		if not (alias.is_dir() and alias.samefile(first)):
+			self.skipTest("the temporary filesystem is case sensitive")
+		taken = run_reservation(
+			first_script, first, "build-reserve", "--seconds", "60",
+		)
+		self.assertEqual(taken.returncode, 0, taken.stderr)
+		released = run_reservation(
+			alias / first_script.relative_to(first), alias, "build-release",
+		)
+		self.assertEqual(released.returncode, 0, released.stderr)
+		self.assertEqual(json.loads(released.stdout)["path"], str(state))
+		self.assertIs(json.loads(released.stdout)["released"], True)
+		self.assertFalse(state.exists())
+
+	@unittest.skipIf(os.name == "nt", "the WSL dispatch runs a POSIX shell shim")
+	def test_build_wait_under_wsl_waits_on_the_windows_reservation(self):
+		parent = Path(tempfile.mkdtemp(prefix="build-reservation-")).resolve()
+		self.addCleanup(shutil.rmtree, parent, ignore_errors=True)
+		native, native_script = reservation_checkout(parent / "windows", "checkout")
+		native_root = parent / "windows queue"
+		native_root.mkdir()
+		caller, caller_script = reservation_checkout(parent / "wsl", "checkout")
+		caller_root = parent / "wsl" / "ai-tdesktop"
+		caller_root.mkdir()
+		shims = parent / "windows build wait"
+		shims.mkdir()
+		shim, sentinel, missing, plain, failing = (
+			shims / name
+			for name in ("native wait", "profile wait", "missing", "plain", "failing")
+		)
+		calls = parent / "windows waits"
+		native_wait = reservation_child(native_script, native, "build-wait")
+		shim.write_text(
+			"#!/bin/sh\n"
+			f"echo native >> {shlex.quote(str(calls))}\n"
+			"unset TDESKTOP_WINDOWS_BUILD_WAIT\n"
+			f"AI_TDESKTOP_ROOT={shlex.quote(str(native_root))}\n"
+			"export AI_TDESKTOP_ROOT\n"
+			f"exec {shlex.join(native_wait['args'])}\n",
+			encoding="utf-8",
+		)
+		sentinel.write_text(
+			f"#!/bin/sh\necho profile >> {shlex.quote(str(calls))}\n",
+			encoding="utf-8",
+		)
+		plain.write_text("#!/bin/sh\n", encoding="utf-8")
+		failing.write_text("#!/bin/sh\nexit 3\n", encoding="utf-8")
+		for executable in (shim, sentinel, failing):
+			executable.chmod(0o755)
+		for patcher in (
+			mock.patch.dict(os.environ, {
+				"TDESKTOP_WINDOWS_BUILD_WAIT": str(sentinel),
+				"WSL_INTEROP": str(parent / "interop"),
+			}),
+			mock.patch.object(workspace, "running_under_wsl", return_value=True),
+		):
+			patcher.start()
+			self.addCleanup(patcher.stop)
+		marker = parent / "built"
+		step = reservation_child(
+			caller_script, caller, "build-wait", shim=shim, marker=str(marker),
+		)
+
+		ordinary = run_reservation(caller_script, caller, "build-wait")
+		self.assertEqual(
+			(ordinary.returncode, ordinary.stdout, ordinary.stderr), (0, "", ""),
+		)
+		self.assertFalse(calls.exists())
+		quiet = run_child(step)
+		self.assertEqual((quiet.returncode, quiet.stdout, quiet.stderr), (0, "", ""))
+		self.assertTrue(marker.is_file())
+		self.assertEqual(calls.read_text(encoding="utf-8").split(), ["native"])
+		marker.unlink()
+
+		taken = run_reservation(
+			native_script, native, "build-reserve", "--seconds", "60",
+			root=native_root,
+		)
+		self.assertEqual(taken.returncode, 0, taken.stderr)
+		waiter, output, errors = start_build_wait(self, step, parent)
+		wait_for_stderr(self, waiter, errors, f"held by {native};")
+		time.sleep(0.5)
+		self.assertIsNone(waiter.poll())
+		self.assertFalse(marker.exists())
+
+		for wsl, setting, diagnostic in (
+			(True, None, True),
+			(True, str(missing), True),
+			(True, shim.name, True),
+			(True, str(plain), True),
+			(True, str(failing), True),
+			(False, str(shim), False),
+		):
+			with (
+				self.subTest(wsl=wsl, setting=setting),
+				mock.patch.dict(os.environ),
+				mock.patch.object(workspace, "running_under_wsl", return_value=wsl),
+			):
+				os.environ.pop("TDESKTOP_WINDOWS_BUILD_WAIT", None)
+				if setting is not None:
+					os.environ["TDESKTOP_WINDOWS_BUILD_WAIT"] = setting
+				started = time.monotonic()
+				stderr = io.StringIO()
+				with contextlib.redirect_stderr(stderr):
+					workspace.command_build_wait(SimpleNamespace())
+				self.assertLess(time.monotonic() - started, 5.0)
+				if diagnostic:
+					self.assertRegex(
+						stderr.getvalue(),
+						r"^build-wait: skipping the Windows build reservation "
+						r"\(.+\); proceeding\n$",
+					)
+				else:
+					self.assertEqual(stderr.getvalue(), "")
+		self.assertIsNone(waiter.poll())
+
+		released = run_reservation(
+			native_script, native, "build-release", root=native_root,
+		)
+		released_at = time.monotonic()
+		self.assertEqual(released.returncode, 0, released.stderr)
+		self.assertIs(json.loads(released.stdout)["released"], True)
+		self.assertEqual(waiter.wait(timeout=5.0), 0)
+		self.assertLess(time.monotonic() - released_at, 5.0)
+		self.assertTrue(marker.is_file())
+		self.assertEqual(output.read_bytes(), b"")
+		log = errors.read_text(encoding="utf-8")
+		self.assertIn("build reservation released after", log)
+		self.assertNotIn("skipping", log)
+		self.assertEqual(list(caller_root.iterdir()), [])
+		self.assertEqual(
+			calls.read_text(encoding="utf-8").split(), ["native", "native"],
+		)
+
+	def test_test_run_host_load_reports_a_reservation_held_at_launch(self):
+		reports = []
+		persisted = []
+
+		def take():
+			reports.append(run_command(workspace.command_build_reserve, seconds=60.0))
+			persisted.append(read_json(self.state))
+
+		def release():
+			reports.append(run_command(workspace.command_build_release))
+
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			holder = root / "holder"
+			holder.mkdir()
+			with mock.patch.object(
+				workspace, "build_reservation_checkout", return_value=holder,
+			):
+				result = self.run_launch(root, on_wait=take, on_spawn=release)
+		finished = workspace.build_reservation_elapsed_ns()
+		taken, released = reports
+		reservation = taken["reservation"]
+		snapshot = result["build_reservation"]
+		self.assertEqual(
+			(reservation["holder"], reservation["seconds"]), (str(holder), 60.0),
+		)
+		self.assertEqual(
+			(snapshot["held"], snapshot["reservation"], snapshot["error"]),
+			(True, reservation, None),
+		)
+		remaining = snapshot["remaining_seconds"]
+		self.assertGreater(remaining, 0)
+		self.assertLessEqual(remaining, reservation["seconds"])
+		self.assertGreater(
+			remaining,
+			(persisted[0]["taken_elapsed_ns"] + 60 * 10**9 - finished) / 1e9 - 0.001,
+		)
+		self.assertEqual(
+			(released["released"], released["reservation"]), (True, reservation),
+		)
+		self.assertFalse(self.state.exists())
+
+	def test_test_run_reports_an_empty_reservation_only_with_host_load(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			flagged = self.run_launch(root / "flagged")
+			with (
+				mock.patch.object(
+					workspace, "build_reservation_snapshot",
+					side_effect=AssertionError("build reservation snapshot"),
+				) as snapshot,
+				mock.patch.object(
+					workspace, "read_build_reservation",
+					side_effect=AssertionError("build reservation read"),
+				) as reader,
+			):
+				plain = self.run_launch(root / "plain", host_load=False)
+		snapshot.assert_not_called()
+		reader.assert_not_called()
+		self.assertEqual(flagged["build_reservation"], {
+			"error": None,
+			"held": False,
+			"remaining_seconds": None,
+			"reservation": None,
+		})
+		self.assertNotIn("build_reservation", plain)
+		self.assertEqual(set(flagged), set(plain) | {"build_reservation"})
+		self.assertFalse(self.state.parent.exists())
+
+	def test_test_run_host_load_launches_past_a_malformed_reservation(self):
+		self.state.parent.mkdir()
+		self.state.write_text('{"holder": "", "seconds": 60}', encoding="utf-8")
+		with tempfile.TemporaryDirectory() as temporary:
+			result = self.run_launch(Path(temporary))
+		snapshot = result["build_reservation"]
+		self.assertEqual(
+			(
+				snapshot["held"], snapshot["remaining_seconds"],
+				snapshot["reservation"],
+			),
+			(False, None, None),
+		)
+		self.assertRegex(
+			snapshot["error"], "^ValueError: Malformed build reservation: ",
+		)
 
 
 if __name__ == "__main__":

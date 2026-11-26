@@ -55,6 +55,7 @@ desktop target as one consistent platform inventory. These are candidates;
 assessment selects only the instruments the task needs:
 
 ```text
+any host first: python3 SOURCE_ROOT/.agents/skills/process-inbox/scripts/workspace.py build-wait
 native Windows: cmake --build ./out --config Debug --target Telegram
 WSL/Linux:      Telegram/build/docker/centos_env/build_debug.sh
 macOS/other:    AGENTS.md and the configured Debug tree
@@ -69,6 +70,14 @@ MAX_TEST_RUNS = 12 per test campaign
 MAX_TEST_CAMPAIGNS = 2: one normal and one focused recovery; each further focused campaign needs a cap assessment naming an untried direct strategy
 COMPUTER_USE_POLICY = auto | overlay-only | required
 ```
+
+`BUILD` (`<BUILD>` in the phase prompts) is the first line, the
+build-reservation wait from `AGENTS.md` "### Build Commands", followed by the
+host's build line, in the same shell and source tree; where that line comes
+from `AGENTS.md`, the wait shown with it is this same one. On WSL the wait is
+the same command and reaches the Windows machine's build reservation through
+the `TDESKTOP_WINDOWS_BUILD_WAIT` shim set up in `AGENTS.md` "### Build
+Commands".
 
 On macOS, pass the outer `.app` containing the resolved executable to a UI
 driver. Never mix native Windows commands with a WSL tree. Build Debug only.
@@ -346,13 +355,14 @@ Run sequentially:
    each edit, update `work/owned-paths.txt`. A leaf edits only its owned paths
    and its phase status; it does not commit.
 4. **Pre-review validation.** Run the assessed fast validation in the
-   performer. App source normally builds the configured Debug Telegram target;
-   isolated scripts, generators, libraries and harness code may use a focused
-   configure, unit, probe or component command. Documentation may defer its
-   direct checks to the evidence loop. If a selected build consumes a changed
-   resource, force its documented regeneration. Apply exact-path Windows
-   cleanup and build-lock recovery only to a command that writes the configured
-   build tree.
+   performer. App source normally builds the configured Debug Telegram target
+   with `BUILD`; isolated scripts, generators, libraries and harness code may
+   use a focused configure, unit, probe or component command, which runs the
+   build-reservation wait first when it configures, compiles or builds.
+   Documentation may defer its direct checks to the evidence loop. If a
+   selected build consumes a changed resource, force its documented
+   regeneration. Apply exact-path Windows cleanup and build-lock recovery only
+   to a command that writes the configured build tree.
 5. **Review.** Run the adaptive review/fix loop from the phase prompts. Launch
    the first independent general reviewer and all five standard lens reviewers
    against the task and complete diff without sharing findings; a harness task
@@ -1099,10 +1109,10 @@ project skips these steps):
    commits the base pins. A replay conflict leaves the checkout as it was;
    resolve it by reading both sides' intent, as the `/rebase` skill does,
    then run `project-sync` again.
-2. When it reports `build_required`, build Debug. Nothing is rebuilt
-   otherwise. A failure in the project's own code is fixed by amending the
-   commit that introduced it: this task's commits after an ordinary sync, any
-   project commit after a base rebase. Use `git commit --fixup` and a
+2. When it reports `build_required`, build Debug with `BUILD`. Nothing is
+   rebuilt otherwise. A failure in the project's own code is fixed by amending
+   the commit that introduced it: this task's commits after an ordinary sync,
+   any project commit after a base rebase. Use `git commit --fixup` and a
    non-interactive autosquash rebase, then `source-begin` to refresh the
    task refs. A failure in the base's own code, which does not build by
    itself, is fixed in one new commit with a plain `Fix build.`-style subject

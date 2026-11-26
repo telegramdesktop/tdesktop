@@ -33,7 +33,9 @@ the flow's instructions.
    upload to the platform. Then check the prerequisites of `flows/README.md`
    and fix or report what is missing.
 3. Follow the flow's steps in order. Ask only for decisions that are the
-   user's; everything else follows the flow.
+   user's; everything else follows the flow. Run the build-reservation wait
+   from `AGENTS.md` "### Build Commands" right before each configure or build
+   a step starts, unless the step already runs it.
 
 ## Hard rules
 

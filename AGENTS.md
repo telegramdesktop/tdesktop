@@ -81,7 +81,13 @@ wsl.exe -d {distro} --cd /home/{user}/Telegram/tdesktop -- <command>
 - If a command behaves strangely from the PowerShell UNC working directory, retry the same command through `wsl.exe -d {distro} --cd /home/{user}/Telegram/tdesktop -- ...` before concluding the repository or command is broken.
 - Recursive searches and repo inspection are usually faster and more faithful through WSL, for example `wsl.exe -d {distro} --cd /home/{user}/Telegram/tdesktop -- rg ...`.
 - Do not assume the WSL host has the build toolchain installed directly. In this setup, WSL may not have `cmake`, while Windows may have `cmake`, and the configured `out/` tree may still target the Linux Docker toolchain. Do not run native Windows `cmake --build out` against a Linux/Docker build tree.
-- For WSL/Linux builds, use the Docker build entry point from the repository root: `Telegram/build/docker/centos_env/build_debug.sh`. The Docker daemon must be reachable from WSL; checking `docker info` is fine, but do not start a build unless the user asked for one.
+- For WSL/Linux builds, use the Docker build entry point from the repository root: `Telegram/build/docker/centos_env/build_debug.sh`, after the build-reservation wait from "### Build Commands". The Docker daemon must be reachable from WSL; checking `docker info` is fine, but do not start a build unless the user asked for one. From Windows, run both through a login shell, so the wait sees the `TDESKTOP_WINDOWS_BUILD_WAIT` export; that export belongs in the startup file a login shell reads (for Bash, the first readable file of `~/.bash_profile`, `~/.bash_login`, `~/.profile`, in Bash's login order):
+
+```powershell
+wsl.exe -d {distro} --shell-type login --cd /home/{user}/Telegram/tdesktop -- python3 .agents/skills/process-inbox/scripts/workspace.py build-wait
+wsl.exe -d {distro} --shell-type login --cd /home/{user}/Telegram/tdesktop -- Telegram/build/docker/centos_env/build_debug.sh
+```
+
 - Existing build outputs may be Linux binaries, for example `out/Debug/Telegram` as an ELF executable, not `Telegram.exe`. Verify the build tree before assuming which platform produced it.
 - Be careful with text file line endings. In a WSL/Linux checkout, files should remain LF-only unless the file already uses another convention. CRLF finishing applies only to native, non-WSL Windows runs/checkouts. Do not let PowerShell or Windows tools silently rewrite WSL files to CRLF. If a file becomes mixed, normalize it back to the convention appropriate for the current checkout, without adding a UTF-8 BOM.
 - When using the local `perform-task` skill from this WSL checkout, keep external AI task artifacts and edited project text files LF-only. Treat its Windows text-normalization phase as not applicable to WSL, except to record that line endings were checked and kept LF/no-BOM. Run CRLF normalization only in a native, non-WSL Windows checkout.
@@ -133,9 +139,19 @@ The scheduled dependency monitor remains advisory and does not implement fixes.
 
 ### Build Commands
 
+Every configure, build or compile an agent starts in this checkout, of `out/`
+or any other tree, runs the build-reservation wait on the line before it:
+`python3 .agents/skills/process-inbox/scripts/workspace.py build-wait` (with
+`python` where that is the host's Python 3). It returns at once, silently,
+when no build reservation is held on this host; otherwise it waits until the
+timing leg holding one (`.agents/shared/test-loop.md`) releases it or it
+expires, at most 20 minutes, and it always exits 0. Allow for that in a
+foreground command's timeout, or run the guarded sequence in the background.
+
 **From repository root, run:**
 
 ```bash
+python3 .agents/skills/process-inbox/scripts/workspace.py build-wait
 cmake --build out --config Debug --target Telegram
 ```
 
@@ -144,12 +160,38 @@ That's it. The `out/` directory is already configured. The executable will be at
 **From WSL, run through the Linux Docker build environment:**
 
 ```bash
+python3 .agents/skills/process-inbox/scripts/workspace.py build-wait
 Telegram/build/docker/centos_env/build_debug.sh
 ```
 
-**Important:** When running cmake from a shell that doesn't support `cd`, use quoted absolute paths:
-```bash
-cmake --build "l:\Telegram\tx64\out" --config Debug --target Telegram
+On a Windows machine the build reservation is the native Windows one. A WSL
+checkout exports `TDESKTOP_WINDOWS_BUILD_WAIT` once, in the startup file a
+login shell reads (for Bash, the first readable file of `~/.bash_profile`,
+`~/.bash_login`, `~/.profile`, in Bash's login order), as the absolute WSL
+path of an executable shim (the path alone, run without a shell) that `exec`s
+a native Windows Python with the absolute Windows path of a native checkout's
+`.agents\skills\process-inbox\scripts\workspace.py` and `build-wait`. When that
+checkout's sibling `ai-tdesktop` is not the one the timing campaigns use, the
+shim also sets the Windows `AI_TDESKTOP_ROOT` and passes it through `WSLENV`
+with `/w` (the commented line). `build-wait` in WSL runs the shim first, then
+its own check; when the setting is missing or unusable or the shim fails, it
+prints a diagnostic and goes on. From Windows, run the wait and the build
+through `wsl.exe --shell-type login`, as "## Working from Codex on Windows +
+WSL" shows; a plain `wsl.exe ... -- <command>` does not read that file.
+
+```sh
+#!/bin/sh
+# export AI_TDESKTOP_ROOT='WINDOWS_AI_TDESKTOP_ROOT' WSLENV="${WSLENV:+$WSLENV:}AI_TDESKTOP_ROOT/w"
+exec "/mnt/DRIVE/PYTHON_DIR/python.exe" 'WINDOWS_SOURCE_ROOT\.agents\skills\process-inbox\scripts\workspace.py' build-wait
+```
+
+**Important:** On native Windows, when running cmake from a shell that doesn't
+support `cd`, use quoted absolute paths. Both `SOURCE_ROOT` are the same
+absolute checkout path:
+
+```powershell
+python "SOURCE_ROOT\.agents\skills\process-inbox\scripts\workspace.py" build-wait
+cmake --build "SOURCE_ROOT\out" --config Debug --target Telegram
 ```
 
 **Test changes with Debug builds.** Build Release only to measure
@@ -158,6 +200,7 @@ must read `DESKTOP_APP_ENABLE_LTO:BOOL=OFF` before the build, and nothing may
 configure it ON. Build it with:
 
 ```bash
+python3 .agents/skills/process-inbox/scripts/workspace.py build-wait
 cmake --build out --config Release --target Telegram
 ```
 
@@ -287,6 +330,7 @@ accepted failure: an error, other output or no output stops the procedure.
 Then run one full Debug rebuild, which has to compile every object again:
 
 ```bash
+python3 .agents/skills/process-inbox/scripts/workspace.py build-wait
 cmake --build out --config Debug --target Telegram
 ```
 

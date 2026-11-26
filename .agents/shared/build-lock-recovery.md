@@ -33,7 +33,15 @@ python SOURCE_ROOT/.agents/skills/process-inbox/scripts/workspace.py \
   test-cleanup --exe EXE
 ```
 
-Do not pass `--delete-exe` during this proactive step.
+Do not pass `--delete-exe` during this proactive step. Then, right before
+each build and each retry starts, after any recovery round, run the
+build-reservation wait from `AGENTS.md` "### Build Commands" (a build run as
+`BUILD` already starts with it):
+
+```bash
+python SOURCE_ROOT/.agents/skills/process-inbox/scripts/workspace.py \
+  build-wait
+```
 
 ## Recover a failed build
 

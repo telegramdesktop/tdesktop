@@ -539,7 +539,11 @@ Steps:
    only when this command writes the configured build tree.
 2. Run the assessed command from plan.md at the repository root. When it is the
    Telegram Debug build, use `<BUILD>`; on WSL that is the repository Docker
-   entry point and native Windows CMake must not touch that tree.
+   entry point and native Windows CMake must not touch that tree. Any other
+   assessed command that configures, compiles or builds (a component, codegen
+   or fixture-compiling suite included) runs
+   `python3 .agents/skills/process-inbox/scripts/workspace.py build-wait` on
+   the line before it, every rerun included; `<BUILD>` already starts with it.
 3. If validation succeeds, update plan.md: change `- [ ] Pre-review validation` to `- [x] Pre-review validation`.
 4. If validation fails (for a Windows build, a nonzero exit or any error line
    the contract's `Recover a failed build` names, even under exit 0):
@@ -1163,8 +1167,9 @@ surface: a focused compile/target, syntax/configure check, unit, probe, or
 component command when sufficient. Rerun the complete Telegram Debug build
 immediately only when the fix changes the build graph/ABI or no focused command
 can validate compilation; otherwise the performer runs the complete selected
-pre-review validation once after review approval. Use build-lock recovery when
-applicable.
+pre-review validation once after review approval. Run the build-reservation
+wait from AGENTS.md "### Build Commands" before any of these that configures,
+compiles or builds. Use build-lock recovery when applicable.
 
 Report exact touched paths, repaired findings, changed functions/invariants,
 which prior lens `NOT_APPLICABLE`/`CLEAN` result (if any) the fix invalidated

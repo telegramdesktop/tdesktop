@@ -113,7 +113,9 @@ is a refusal, 2 is a usage error or an unwritable `--out`.
 
 ## Refusals
 
-Checked in this order; the first failure decides.
+Checked in this order; the first failure decides. A build or rebuild that an
+action asks for follows step 1 of "Using it in a campaign", its
+build-reservation wait included.
 
 | Code | Meaning | Action |
 |---|---|---|
@@ -131,7 +133,11 @@ Checked in this order; the first failure decides.
 ## Using it in a campaign
 
 1. Build the component for the host: `-DCMAKE_OSX_ARCHITECTURES=HOST_ARCH`
-   in CMake or `-arch HOST_ARCH` on a compiler line.
+   in CMake or `-arch HOST_ARCH` on a compiler line. Run the build-reservation
+   wait that `AGENTS.md` "### Build Commands" describes,
+   `python3 .agents/skills/process-inbox/scripts/workspace.py build-wait`
+   from the checkout root, on the line before each configure, build or
+   compiler command.
 2. Gate the exact file with `--out` before any campaign run uses it, and keep
    the verdict with the run's command line, working directory, environment
    additions, exit code and log.
@@ -159,8 +165,12 @@ who wrote the verdict.
 ## Self-tests
 
 ```bash
+python3 .agents/skills/process-inbox/scripts/workspace.py build-wait
 python3 .agents/shared/evidence/native_exec_test.py -v
 ```
+
+The first line is the build-reservation wait of "Using it in a campaign"
+step 1, because `CompiledGateTests` compiles fixtures.
 
 - `ReportTests`, `ControlledGateTests` and `VerdictTests` are pure. Injected
   host facts and launchers supply the cases this host cannot produce: a

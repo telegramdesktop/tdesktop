@@ -229,10 +229,13 @@ defines `TDESKTOP_RELEASE_TEST_HARNESS` for the whole Telegram target in
 Release only, so Debug, MinSizeRel and RelWithDebInfo stay unchanged.
 Configuring it ON together with `DESKTOP_APP_ENABLE_LTO`, the official release
 builds' setting, fails; such a binary is never shipped. Switch it by
-reconfiguring the existing tree, and back OFF when done:
+reconfiguring the existing tree, and back OFF when done, each time after the
+build-reservation wait that `AGENTS.md` "### Build Commands" describes:
 
 ```
+python <source>\.agents\skills\process-inbox\scripts\workspace.py build-wait
 C:\Telegram\ThirdParty\CMake\bin\cmake.exe -S <source> -B <source>\out -DTDESKTOP_RELEASE_TEST_HARNESS=ON
+python <source>\.agents\skills\process-inbox\scripts\workspace.py build-wait
 C:\Telegram\ThirdParty\CMake\bin\cmake.exe -S <source> -B <source>\out -DTDESKTOP_RELEASE_TEST_HARNESS=OFF
 ```
 

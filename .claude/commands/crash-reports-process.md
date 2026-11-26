@@ -244,9 +244,11 @@ Under `--dry-run`, do phases 1–2 and record nothing, commit nothing.
 
 ## Phase 4 — build and report
 
-Build **once**, after the last wave, not per fix:
+Build **once**, after the last wave, not per fix. The first line is the
+build-reservation wait that `AGENTS.md` "### Build Commands" describes:
 
 ```bash
+python3 .agents/skills/process-inbox/scripts/workspace.py build-wait
 cmake --build out --config Debug --target Telegram
 ```
 

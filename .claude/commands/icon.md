@@ -133,7 +133,12 @@ else
 fi
 ```
 
-If missing, build it: `cmake --build out --config Debug --target codegen_style`
+If missing, build it, after the build-reservation wait that `AGENTS.md` "### Build Commands" describes:
+
+```bash
+python3 .agents/skills/process-inbox/scripts/workspace.py build-wait
+cmake --build out --config Debug --target codegen_style
+```
 
 Test on a known good SVG (use the appropriate binary path for the OS):
 ```bash

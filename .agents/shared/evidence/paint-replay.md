@@ -77,13 +77,17 @@ working directory, environment additions, exit code and full log in
    Telegram that is every file under `Telegram/lib_ui/fonts/`, which it
    loads from its resources at startup.
 
-2. **Build the component** for the host, in Release:
+2. **Build the component** for the host, in Release, the configure and the
+   build each after the build-reservation wait that `AGENTS.md`
+   "### Build Commands" describes:
 
    ```bash
+   python3 .agents/skills/process-inbox/scripts/workspace.py build-wait
    cmake -S .agents/shared/evidence/paint_replay_component \
      -B RUN_DIR/component-release \
      -DCMAKE_BUILD_TYPE=Release \
      -DCMAKE_OSX_ARCHITECTURES=HOST_ARCH
+   python3 .agents/skills/process-inbox/scripts/workspace.py build-wait
    cmake --build RUN_DIR/component-release
    ```
 
@@ -234,6 +238,8 @@ assessed, so a manifest edited after the replay is refused.
 ## Refusals
 
 Codes in check order. A replayer row error is reported under its own code.
+A build or rebuild that an action asks for follows Recipe step 2, its
+build-reservation waits included.
 
 | Code | Meaning | Action |
 |---|---|---|
@@ -372,8 +378,12 @@ local paths, not painted content.
 ## Self-tests
 
 ```bash
+python3 .agents/skills/process-inbox/scripts/workspace.py build-wait
 python3 .agents/shared/evidence/paint_replay_test.py -v
 ```
+
+The first line is the build-reservation wait of Recipe step 2, because
+`ComponentTests` builds the component.
 
 - `AccountingTests`, `QuantileTests`, `AssessmentTests`, `CliTests` and
   `DocumentationTests` are pure. `AssessmentTests` builds a synthetic

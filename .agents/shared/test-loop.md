@@ -633,7 +633,8 @@ command, environment, exit-code, log, artifact and control evidence.
 - On macOS, a locked graphical session disables external UI driving only. Launch `EXE` normally,
   run the in-binary overlay flow, collect its logs and widget/window grabs, assess them, and clean up.
   Do not try to unlock the session and do not return BLOCKED because the lock screen is present.
-- Build with `BUILD`. A single changed TU compiles fast; only the overlay-touched files + link
+- Build with `BUILD`, which runs the build-reservation wait first (`AGENTS.md`
+  "### Build Commands"). A single changed TU compiles fast; only the overlay-touched files + link
   rebuild between rounds. On Windows, run the shared exact-path proactive cleanup before every
   build. If the build exits nonzero or its complete output holds any
   `(error|fatal error) (C|LNK|MSB)[0-9]+` line, even under exit 0, recover it through
@@ -936,9 +937,52 @@ command, environment, exit-code, log, artifact and control evidence.
     main executable is a script runs as its interpreter (`/bin/sh`), whose path never matches, so
     neither it nor its children are discovered and their CPU counts as other load. Every launch
     whose wall-clock timing is compared against another launch uses `--host-load`, and the assessor
-    reads its `wait`, its `trace` and the series' `top` contributors, and on macOS
-    `unattributed_percent`, before counting it; whether a loaded launch counts stays the assessor's
-    judgement.
+    reads its `wait`, its `trace`, its `build_reservation` (Build reservation, below) and the
+    series' `top` contributors, and on macOS `unattributed_percent`, before counting it; whether a
+    loaded launch counts stays the assessor's judgement.
+  - **Build reservation.** A timing campaign keeps other checkouts' new builds out of a leg with
+    one build reservation per leg. Build what the leg needs first (the holder's own builds wait
+    too), then take it with `workspace.py build-reserve --seconds <seconds>` immediately before
+    the leg's first quiet gate (the campaign's own hold, if any, then `test-run --host-load`),
+    sized for every gate plus the run, for example `--host-load-max` plus `--deadline`, and
+    release it with `workspace.py build-release` as soon as `test-run` returns, whatever its
+    outcome. `--seconds` must be a positive finite number (anything else is refused with no state
+    touched), and at most 1200 s is granted: a longer request is capped, not refused. The take
+    prints `capped`, `requested_seconds`, `max_seconds`, `path` and the granted `reservation`
+    (`holder`, the taking checkout's absolute path; `taken_epoch`, Unix seconds, for reading only;
+    `seconds`), the same three fields the release and launch reports show. Its expiry counts
+    elapsed time since the take on the host's current boot (the stored record keeps that boot's
+    identity and the elapsed-clock reading beside those fields), so a wall-clock step neither
+    revives nor ends it, and a reboot ends it. A take is refused, naming the holder and the time
+    left, while any unexpired build reservation is held, this checkout's own included, so release
+    one leg's before taking the next; an expired one is replaced. The holder's checkout directory
+    releases it through any path alias (another letter case on a case-insensitive volume, say);
+    a release from another checkout, or one whose holder directory cannot be checked, is refused
+    and the build reservation kept. A release reports `released: false` (`reservation` `null`)
+    when none is held, so a cleanup path can always run it; one nobody releases, its holder gone
+    included, ends at its expiry. A take or release that cannot read the boot identity or elapsed
+    clock it needs fails with nothing written or removed. It is advisory: nothing is stopped,
+    paused or reprioritised, a build already running when it is taken runs on, and the host-load
+    wait still waits for that build. It works because every documented build step runs
+    `workspace.py build-wait` first (`AGENTS.md` "### Build Commands"), which waits at most until
+    the build reservation it saw is released or expires, and never for a later one. With
+    `--host-load`, `test-run` reads it once, after the gates and right before the launch, and adds
+    `build_reservation`: `held`, `reservation` (as in the take report, or `null`),
+    `remaining_seconds` it still covered at the launch, and `error` (`<Type>: <message>` for an
+    unreadable or malformed state, or a boot identity or elapsed clock that cannot be read, which
+    reads as not held). With none held it records `held: false`; without `--host-load` the key is
+    absent, not `null`. The assessor compares `remaining_seconds` with the run's
+    `duration_seconds`, since a run that outlasts it was uncovered for the rest, and reads the
+    host-load trace for builds and other load that ran anyway. The state is
+    `.local/build-reservation.json` in the `ai-tdesktop` main worktree the queue uses (the
+    checkout's sibling, or `AI_TDESKTOP_ROOT`), so every checkout of the host that shares that main
+    worktree sees it, whatever its folder or branch; a checkout outside that layout must export the
+    same `AI_TDESKTOP_ROOT` to its campaign and build commands. A Windows machine's build
+    reservation is the native Windows one: WSL builds on that machine wait on it through the
+    `TDESKTOP_WINDOWS_BUILD_WAIT` shim set up in `AGENTS.md` "### Build Commands", and a WSL
+    checkout without that setup is not held (the host-load wait and trace see its build as other
+    load, never as a build tool). It does not reach another machine, builds started outside the
+    workflow, or a checkout whose branch predates these commands.
   - **Relaunched client (Windows).** `--keep-relaunched <seconds>` keeps a client the product
     started again by itself (a `Core::Restart()` relaunch, or the client `Updater.exe` starts after
     an install) alive for that many seconds after the exit `test-run` saw, instead of ending it in

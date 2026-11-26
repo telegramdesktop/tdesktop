@@ -250,9 +250,12 @@ git add <file>
 ```
 
    In the native Windows checkout, a non-trivial `.cpp` resolution is worth the
-   ~11s single translation unit compile:
+   ~11s single translation unit compile, after the build-reservation wait from
+   `AGENTS.md` "### Build Commands" on its own line (a mid-rebase tree whose
+   helper predates `build-wait` only prints a usage error there):
 
 ```bash
+python .agents/skills/process-inbox/scripts/workspace.py build-wait
 "/c/Program Files/Microsoft Visual Studio/18/Community/MSBuild/Current/Bin/MSBuild.exe" \
   "C:\Telegram\tdesktop\out\Telegram\Telegram.vcxproj" \
   -t:ClCompile -p:SelectedFiles="C:\Telegram\tdesktop\Telegram\SourceFiles\<rel\path>.cpp" \

@@ -226,6 +226,7 @@ that shows the markers differ.
 ## Self-tests
 
 ```bash
+python3 .agents/skills/process-inbox/scripts/workspace.py build-wait
 python3 .agents/shared/evidence/ninja_target_test.py -v
 ```
 
@@ -235,3 +236,6 @@ compiler and `nm`, and configures and builds a small two-target fixture where
 configures a universal (`x86_64;arm64`) variant of the fixture. On a host
 without cmake (the WSL build host), set `NINJA_TARGET_TEST_SKIP_CMAKE=1` to
 skip only that class explicitly; a missing tool otherwise fails the suite.
+Because the compiled class builds, the first line is the build-reservation
+wait that `AGENTS.md` "### Build Commands" describes; a run with
+`NINJA_TARGET_TEST_SKIP_CMAKE=1` builds nothing and needs no wait.
