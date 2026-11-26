@@ -21,24 +21,26 @@ def tidy_binary():
         or shutil.which("clang-tidy", path="/opt/homebrew/opt/llvm/bin"))
 
 
-def check_staged(sources):
-    if not sources:
+def check_staged(sources, geometry_sources):
+    if not sources and not geometry_sources:
         return 0
     root = Path(os.fsdecode(git("rev-parse", "--show-toplevel").rstrip(b"\n")))
     configured = os.environ.get("STYLECHECK_PLUGIN")
     plugin = Path(configured) if configured else (
         root.parent / "stylecheck/build/libtdesktopstylecheck.so")
-    if not configured and not plugin.is_file():
-        return 0
     try:
-        return run(root, plugin.resolve(), sources)
+        if geometry_sources and run(root, None, geometry_sources):
+            return 1
+        if sources and (configured or plugin.is_file()):
+            return run(root, plugin.resolve(), sources)
+        return 0
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         print(f"clang-tidy style check could not run: {error}", file=sys.stderr)
         return 1
 
 
 def run(root, plugin, sources, *, database=None, export_fixes=None):
-    if not plugin.is_file():
+    if plugin is not None and not plugin.is_file():
         raise ValueError(f"stylecheck plugin not found at {plugin}")
     tidy = tidy_binary()
     if not tidy:
@@ -65,7 +67,7 @@ def run(root, plugin, sources, *, database=None, export_fixes=None):
         unit = headers.get(path, path[:-2] + ".cpp") if header else path
         name = known_sources.get((root / unit).resolve())
         if name is None:
-            if header:
+            if header and plugin is not None:
                 continue
             raise ValueError(f"{path} is missing from {commands}; "
                 "reconfigure the build and regenerate the database")
@@ -84,13 +86,14 @@ def run(root, plugin, sources, *, database=None, export_fixes=None):
 
     with tempfile.TemporaryDirectory(prefix="tdesktop-stylecheck-") as folder:
         overlay = write_overlay(sorted(roots), Path(folder), sources)
-        command = [tidy, f"--load={plugin}", f"--checks=-*,{CHECKS}",
-            "--config={}", "--quiet",
+        options = ([f"--load={plugin}", f"--checks=-*,{CHECKS}", "--config={}"]
+            if plugin is not None else [f"--config-file={root / '.clang-tidy'}"])
+        command = [tidy, *options, "--quiet",
             f"-p={database.resolve()}", f"--vfsoverlay={overlay}",
             "--line-filter=" + json.dumps(line_filter + header_filter)]
-        if export_fixes is None:
+        if export_fixes is None and plugin is not None:
             command.append(f"--warnings-as-errors={CHECKS}")
-        else:
+        elif export_fixes is not None:
             command.append(f"--export-fixes={export_fixes}")
         if header_filter:
             command.append("--header-filter=.*")

@@ -22,6 +22,7 @@ CPP_TOKEN = re.compile(
     r'|"(?:[^"\\\r\n]|\\(?:\r\n|[\s\S]))*"'
     r"|'(?:[^'\\\r\n]|\\(?:\r\n|[\s\S]))*')"
     r"|\b\d[\w.]*(?:'[\w.]+)*")
+QRECT_METHOD = re.compile(r"\b(?:bottomLeft|bottomRight|center|topRight)\b")
 
 
 def clang_source(path):
@@ -219,6 +220,7 @@ def staged():
             return 1
     plain, bad = 0, 0
     clang_sources = {}
+    geometry_sources = {}
     for path, lines in added.items():
         blob = subprocess.run(["git", "show", ":" + path], stdout=subprocess.PIPE)
         if blob.returncode:
@@ -226,6 +228,11 @@ def staged():
         syntax, code = lexical_views(blob.stdout.decode("utf-8", "surrogateescape"))
         code_lines = code.split("\n")
         added_lines = [number for number, _ in lines]
+        if path.startswith("Telegram/SourceFiles/"):
+            candidates = {number for number in added_lines
+                if QRECT_METHOD.search(code_lines[number - 1])}
+            if candidates:
+                geometry_sources[path] = (candidates, blob.stdout)
         if clang_source(path):
             clang_sources[path] = (
                 set(added_lines).union(clang_deletions.pop(path, ())), blob.stdout)
@@ -265,7 +272,7 @@ def staged():
     for path, lines in clang_deletions.items():
         clang_sources[path] = (lines, None)
     from clang_style import check_staged
-    return check_staged(clang_sources)
+    return check_staged(clang_sources, geometry_sources)
 
 
 def main():

@@ -32,7 +32,11 @@ CheckOptions:
     ^::qCountTrailingZeroBits$,std::countr_zero,;
     ^::qCeil$,int(std::ceil(...)),;
     ^::qFloor$,int(std::floor(...)),;
-    ^::qRound$,int(base::SafeRound(...)),
+    ^::qRound$,int(base::SafeRound(...)),;
+    ^::QRect::bottomLeft$,explicit coordinates using x() and y() + height(),QRect uses an inclusive bottom edge;
+    ^::QRect::bottomRight$,explicit coordinates using x() + width() and y() + height(),QRect uses inclusive right and bottom edges;
+    ^::QRect::center$,rect::center(rect) from ui/rect.h,QRect averages inclusive endpoints;
+    ^::QRect::topRight$,explicit coordinates using x() + width() and y(),QRect uses an inclusive right edge
 
 # Header findings repeat per translation unit, and submodules are not ours.
 HeaderFilterRegex: ''
