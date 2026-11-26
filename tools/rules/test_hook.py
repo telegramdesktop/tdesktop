@@ -267,8 +267,8 @@ class CallLayoutFix(unittest.TestCase):
             b"\t\t\t\t->showToast(\r\n"
             b"\t\t\t\t\ttr::lng_edit_media_invalid_file(\r\n"
             b"\t\t\t\t\t\ttr::now));\r\n}\r\n")
-        expected = (b"void show() {\r\n\t\t\tcontroller->showToast(\r\n"
-            b"\t\t\t\ttr::lng_edit_media_invalid_file(tr::now));\r\n}\r\n")
+        expected = (b"void show() {\r\n\t\t\tcontroller->showToast("
+            b"tr::lng_edit_media_invalid_file(tr::now));\r\n}\r\n")
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "toast.cpp"
             path.write_bytes(original)
@@ -276,7 +276,7 @@ class CallLayoutFix(unittest.TestCase):
             self.assertEqual(self.fix(path), expected)
 
     def test_fix_does_not_create_a_dangling_closer_for_a_long_argument(self):
-        indent = b"\t" * 6
+        indent = b"\t" * 13
         original = (b"void draw() {\n\tconst auto over = allowed()\n"
             + indent + b"? _inMediaEditOver\n"
             + indent + b"\t.value(_inMediaEdit\n"
@@ -358,6 +358,25 @@ class StagedHook(unittest.TestCase):
     def stage(self, files):
         self.repo.put(files)
         return self.repo.staged()
+
+    def test_short_single_argument_call_fits_with_prefix_and_suffix(self):
+        call = "tr::lng_settings_interface_style_modern("
+        source = f"void setup() {{\n\t\t\tuse({call}\n\t\t\t\ttr::now));\n}}\n"
+        code, why = self.stage({"a.cpp": source})
+        self.assertEqual(code, 1, why)
+        self.assertIn("a.cpp:2: Keep the call on one line when it fits.", why)
+
+        for valid in (
+            source.replace("\n\t\t\t\ttr::now", "tr::now"),
+            source.replace("use(", "useSomethingWithLongName(", 1),
+            source.replace(call, call + "\n\t\t\t\t// the current style"),
+        ):
+            code, why = self.stage({"a.cpp": valid})
+            self.assertEqual(code, 0, why)
+
+        self.repo.commit({"a.cpp": source})
+        code, why = self.stage({"a.cpp": source + "void next() {}\n"})
+        self.assertEqual(code, 0, why)
 
     def test_single_multiline_designated_initializer_braces(self):
         packed = "Widget make() {\n\treturn { .widget = makeWidget(\n\t\t1,\n\t\t2) };\n}\n"
@@ -482,7 +501,7 @@ class StagedHook(unittest.TestCase):
     def test_lambda_parameter_keeps_long_and_commented_signatures(self):
         code, why = self.stage({"a.cpp": "void setup() {\n"
             "\tauto longName = [=](\n"
-            "\t\tVeryLongNamespace::VeryLongMenuClassName parameter) {\n"
+            "\t\tVeryLongNamespace::VeryLongMenuControllerClassName parameter) {\n"
             "\t\tuse(parameter);\n\t};\n"
             "\tauto explained = [=]( // theme owns this menu\n"
             "\t\tMenu *menu) {\n\t\tuse(menu);\n\t};\n"
@@ -562,7 +581,7 @@ class StagedHook(unittest.TestCase):
             "\tcontroller // use the parent controller\n"
             "\t\t->showToast(text());\n"
             "\tcontroller\n"
-            "\t\t->ShowLongNamedMenuActionThatDoesNotFitAfterItsReceiverNameXX(\n"
+            "\t\t->ShowLongNamedMenuActionThatDoesNotFitAfterItsReceiverNameExtraLong(\n"
             "\t\t\ttext());\n}\n"})
         self.assertEqual(code, 0, why)
 
@@ -664,12 +683,12 @@ class StagedHook(unittest.TestCase):
         self.assertEqual(code, 0, why)
 
     def test_line_width_counts_tab_stops_and_allows_78_columns(self):
-        line = "\t" + "x" * 69
+        line = "\t" + "x" * 73
         code, why = self.stage({"a.cpp": line + ";\n"})
         self.assertEqual(code, 0, why)
         code, why = self.stage({"a.cpp": line + "x;\n"})
         self.assertEqual(code, 1)
-        self.assertIn("a.cpp:1: 79 columns (limit 78, tab width 8)", why)
+        self.assertIn("a.cpp:1: 79 columns (limit 78, tab width 4)", why)
 
     def test_only_staged_changes_count(self):
         long_line = "x" * 79 + "\n"
@@ -866,7 +885,7 @@ class StagedHook(unittest.TestCase):
 
     def test_call_layout_rejects_other_packed_final_lambdas(self):
         head = "(label, [=] {"
-        name = "f" * (79 - 8 - len(head))
+        name = "f" * (79 - 4 - len(head))
         code, why = self.stage({"a.cpp": "void setup() {\n"
             f"\t{name}{head}\n"
             "\t\trefresh();\n"

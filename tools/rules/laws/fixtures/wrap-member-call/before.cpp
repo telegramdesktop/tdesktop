@@ -2,5 +2,5 @@
 void run() {
 	controller
 		->showNotificationWithIcon(
-			messageToDisplayInTheNotification);
+			messageToDisplayInTheNotificationBodyText);
 }

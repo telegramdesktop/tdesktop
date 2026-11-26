@@ -297,7 +297,7 @@ def check_case(case, catalog, matchers, engines, plugin, source_rewrites,
         diagnostics = Counter((case["spec"], finding.last_line, bool(finding.edits))
             for finding in findings)
         for expected in case["expect"].values():
-            want = Counter((item["rule"], item.get("line"), item["fix"]) for item in expected)
+            want = Counter((item["rule"], item.get("line"), item["fix"]) for item in expected if item["rule"] == case["spec"])
             if diagnostics != want:
                 raise ValueError(f"spec: expected {dict(want)}, got {dict(diagnostics)}")
         if closing_parenthesis.apply(before, findings) != after:

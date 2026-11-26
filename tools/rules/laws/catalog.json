@@ -2,10 +2,106 @@
   "version": 1,
   "layout": {
     "columns": 78,
-    "tab_width": 8,
+    "tab_width": 4,
     "closing_parenthesis_decisions": "0000000000001112"
   },
   "rules": [
+    {
+      "id": "allocation.raw-new",
+      "scope": "Raw C++ new expressions.",
+      "exceptions": "Only staged changes are checked.",
+      "diagnostic": "Raw C++ new expressions.",
+      "fix": "Manual correction.",
+      "implementations": {
+        "python": {
+          "match": "^Raw new is forbidden.*$",
+          "inputs": "Parsed C++ and staged line ranges.",
+          "modes": [
+            "staged"
+          ]
+        }
+      }
+    },
+    {
+      "id": "initializer.single-multiline",
+      "scope": "A multiline designated entry sharing its containing braces.",
+      "exceptions": "Only staged changes are checked.",
+      "diagnostic": "A multiline designated entry sharing its containing braces.",
+      "fix": "Manual correction.",
+      "implementations": {
+        "python": {
+          "match": "^Separate the braces from the multiline designated initializer entry.*$",
+          "inputs": "Parsed C++ and staged line ranges.",
+          "modes": [
+            "staged"
+          ]
+        }
+      }
+    },
+    {
+      "id": "widget.native-tooltip",
+      "scope": "Native tooltips in application code outside Linux-specific sources.",
+      "exceptions": "Only staged changes are checked.",
+      "diagnostic": "Native tooltips in application code outside Linux-specific sources.",
+      "fix": "Manual correction.",
+      "implementations": {
+        "python": {
+          "match": "^Telegram Desktop forbids native Qt setToolTip.*$",
+          "inputs": "Parsed C++ and staged line ranges.",
+          "modes": [
+            "staged"
+          ]
+        }
+      }
+    },
+    {
+      "id": "style.drop-shadow",
+      "scope": "Qt drop shadow effects in application code.",
+      "exceptions": "Only staged changes are checked.",
+      "diagnostic": "Qt drop shadow effects in application code.",
+      "fix": "Manual correction.",
+      "implementations": {
+        "python": {
+          "match": "^QGraphicsDropShadowEffect is forbidden.*$",
+          "inputs": "Parsed C++ and staged line ranges.",
+          "modes": [
+            "staged"
+          ]
+        }
+      }
+    },
+    {
+      "id": "style.scale-literal",
+      "scope": "Integer literals passed to ConvertScale in application code.",
+      "exceptions": "Only staged changes are checked.",
+      "diagnostic": "Integer literals passed to ConvertScale in application code.",
+      "fix": "Manual correction.",
+      "implementations": {
+        "python": {
+          "match": "^ConvertScale\\(\\) with an integer literal.*$",
+          "inputs": "Parsed C++ and staged line ranges.",
+          "modes": [
+            "staged"
+          ]
+        }
+      }
+    },
+    {
+      "id": "painter.quality",
+      "scope": "Manual high-quality render hints.",
+      "exceptions": "Only staged changes are checked.",
+      "diagnostic": "Manual high-quality render hints.",
+      "fix": "Manual correction.",
+      "implementations": {
+        "python": {
+          "match": "^Replace the manual high-quality render hints.*$",
+          "inputs": "Parsed C++ and staged line ranges.",
+          "modes": [
+            "staged"
+          ]
+        }
+      }
+    },
     {
       "id": "layout.line-width",
       "scope": "Added physical lines of C++ sources, measured in Unicode code points.",
@@ -16,6 +112,22 @@
         "python": {
           "match": "^\\d+ columns \\(limit \\d+, tab width \\d+\\)\\. Wrap the line\\.$",
           "inputs": "Source bytes and added lines from the Git diff.",
+          "modes": [
+            "staged"
+          ]
+        }
+      }
+    },
+    {
+      "id": "call.single-line",
+      "scope": "Multiline calls with one single-line argument.",
+      "exceptions": "Pipeline stages, chained receivers, comments in argument gaps and lines exceeding the column limit.",
+      "diagnostic": "Report a call that fits on one physical line.",
+      "fix": "Join the call manually.",
+      "implementations": {
+        "python": {
+          "match": "^Keep the call on one line when it fits\\.$",
+          "inputs": "Parsed call and staged line ranges.",
           "modes": [
             "staged"
           ]
@@ -504,6 +616,98 @@
     }
   ],
   "cases": [
+    {
+      "id": "allocation-raw-new",
+      "before": "fixtures/allocation-raw-new/before.cpp",
+      "expect": {
+        "python": [
+          {
+            "rule": "allocation.raw-new",
+            "line": 1,
+            "fix": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "initializer-single-multiline",
+      "before": "fixtures/initializer-single-multiline/before.cpp",
+      "expect": {
+        "python": [
+          {
+            "rule": "initializer.single-multiline",
+            "line": 2,
+            "fix": false
+          },
+          {
+            "rule": "initializer.single-multiline",
+            "line": 4,
+            "fix": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "widget-native-tooltip",
+      "before": "fixtures/widget-native-tooltip/before.cpp",
+      "expect": {
+        "python": [
+          {
+            "rule": "widget.native-tooltip",
+            "line": 1,
+            "fix": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "style-drop-shadow",
+      "before": "fixtures/style-drop-shadow/before.cpp",
+      "expect": {
+        "python": [
+          {
+            "rule": "style.drop-shadow",
+            "line": 1,
+            "fix": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "style-scale-literal",
+      "before": "fixtures/style-scale-literal/before.cpp",
+      "expect": {
+        "python": [
+          {
+            "rule": "style.scale-literal",
+            "line": 1,
+            "fix": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "painter-quality",
+      "before": "fixtures/painter-quality/before.cpp",
+      "expect": {
+        "python": [
+          {
+            "rule": "painter.quality",
+            "line": 2,
+            "fix": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "short-call-single-argument",
+      "before": "fixtures/short-call-single-argument/before.cpp",
+      "expect": {
+        "python": [
+          { "rule": "call.single-line", "line": 2, "fix": false }
+        ]
+      }
+    },
     {
       "id": "width-77-lf",
       "before": "fixtures/width-77-lf/before.cpp",
@@ -1343,7 +1547,9 @@
       "id": "empty-and-inline-closers",
       "before": "fixtures/empty-and-inline-closers/before.cpp",
       "expect": {
-        "python": [],
+        "python": [
+          { "rule": "call.single-line", "line": 6, "fix": false }
+        ],
         "clang": []
       },
       "spec": "call.closing-parenthesis"
@@ -1480,7 +1686,9 @@
       "spec": "call.closing-parenthesis",
       "before": "fixtures/closer-with-trailing-comment/before.cpp",
       "expect": {
-        "python": [],
+        "python": [
+          { "rule": "call.single-line", "line": 3, "fix": false }
+        ],
         "clang": []
       }
     },
@@ -1548,7 +1756,9 @@
       "id": "marked-and-other-text-expressions",
       "before": "fixtures/marked-and-other-text-expressions/before.cpp",
       "expect": {
-        "python": []
+        "python": [
+          { "rule": "allocation.raw-new", "line": 10, "fix": false }
+        ]
       }
     },
     {
@@ -1618,6 +1828,7 @@
       "before": "fixtures/packed-multiline-initializers/before.cpp",
       "expect": {
         "python": [
+          { "rule": "call.single-line", "line": 6, "fix": false },
           {
             "rule": "initializer.entry-lines",
             "line": 2,

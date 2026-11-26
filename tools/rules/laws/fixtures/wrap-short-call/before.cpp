@@ -1,7 +1,7 @@
 void
-sendNotificationToEverySubscriberInTheCurrentWorkspaceWithIDTracking(
+sendNotificationToEverySubscriberInTheCurrentWorkspaceWithIDTrackingInfo(
 	int value);
 void run() {
-	sendNotificationToEverySubscriberInTheCurrentWorkspaceWithIDTracking(1
+	sendNotificationToEverySubscriberInTheCurrentWorkspaceWithIDTrackingInfo(1
 	);
 }

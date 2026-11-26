@@ -727,6 +727,30 @@ def member_call_layout(node, source, line_starts, line_at):
     return first, arrow, edit
 
 
+def fits_single_line_call(node, source, line_starts, line_at):
+    parent = node.parent
+    if (binary_operator(parent, ("|",)) is not None
+            or parent is not None and parent.type == "field_expression"):
+        return False
+    arguments = node.child_by_field_name("arguments")
+    if arguments is None or arguments.has_error or arguments.named_child_count != 1:
+        return False
+    argument = arguments.named_children[0]
+    opening, closing = arguments.start_byte, arguments.end_byte - 1
+    first, last = line_at(opening), line_at(closing)
+    if (first == last or argument.is_extra
+            or line_at(node.start_byte) != first
+            or line_at(argument.start_byte) != line_at(argument.end_byte - 1)):
+        return False
+    end = line_starts[last] if last < len(line_starts) else len(source)
+    if (source[opening + 1:argument.start_byte].strip()
+            or source[argument.end_byte:closing].strip()):
+        return False
+    prefix = source[line_starts[first - 1]:opening + 1]
+    suffix = source[closing:end]
+    return fits_width(prefix + argument.text + suffix)
+
+
 def layout_join(node, source, line_starts, line_at):
     if node.type == "lambda_expression":
         parameter = lambda_parameter_join(node, source, line_starts, line_at)
@@ -847,6 +871,8 @@ def layout_errors(source, added_lines, path=""):
             if change < len(added_lines) and added_lines[change] <= last:
                 yield first, message
         if node.type == "call_expression":
+            if fits_single_line_call(node, source, line_starts, line_at):
+                yield line_at(node.start_byte), "Keep the call on one line when it fits."
             if application and convert_scale_integer(node):
                 yield line_at(node.start_byte), CONVERT_SCALE_MESSAGE
             if check_tooltips and is_native_tooltip_call(node):
