@@ -711,6 +711,7 @@ void InnerWidget::setNarrowRatio(float64 narrowRatio) {
 	}
 	_geometryInited = true;
 	_narrowRatio = narrowRatio;
+	refreshListViews(); // Userpics only: no post shown.
 	auto changed = _shownList->updateHeights(_narrowRatio);
 	if (communityModeShown()) {
 		const auto recount = [&](CommunityRowsView &view) {
@@ -6061,6 +6062,7 @@ std::vector<FullMsgId> InnerWidget::listViewRows() const {
 void InnerWidget::refreshListViews() {
 	_listViews->setShown(isVisible()
 		&& (_state == WidgetState::Default)
+		&& !_narrowRatio
 		&& !_controller->activeChatCurrent()
 		&& _controller->widget()->countingReads());
 }

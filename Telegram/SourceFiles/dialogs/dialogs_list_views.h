@@ -28,6 +28,7 @@ private:
 	const Fn<std::vector<FullMsgId>()> _rows;
 	const Send _send;
 	base::Timer _timer;
+	base::Timer _cap;
 	bool _shown = false;
 	crl::time _start = 0;
 	TimeId _startTime = 0;

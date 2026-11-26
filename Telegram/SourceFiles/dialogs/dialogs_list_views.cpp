@@ -14,7 +14,8 @@ namespace {
 
 constexpr auto kStandstill = crl::time(2000);
 
-// A list left open while away is no longer read: capped as a post's read.
+// A list left open while away is no longer read: the view ends at the cap,
+// as a post's read, so its event is never an hour old when it is sent.
 constexpr auto kMaxDuration = 5 * 60 * crl::time(1000);
 
 } // namespace
@@ -22,7 +23,8 @@ constexpr auto kMaxDuration = 5 * 60 * crl::time(1000);
 ListViews::ListViews(Fn<std::vector<FullMsgId>()> rows, Send send)
 : _rows(std::move(rows))
 , _send(std::move(send))
-, _timer([=] { collect(); }) {
+, _timer([=] { collect(); })
+, _cap([=] { finish(); }) {
 }
 
 void ListViews::setShown(bool shown) {
@@ -48,6 +50,7 @@ void ListViews::start() {
 	_start = crl::now();
 	_startTime = base::unixtime::now();
 	_timer.callOnce(kStandstill);
+	_cap.callOnce(kMaxDuration);
 }
 
 void ListViews::collect() {
@@ -56,6 +59,7 @@ void ListViews::collect() {
 
 void ListViews::finish() {
 	_timer.cancel();
+	_cap.cancel();
 	const auto duration = std::min(crl::now() - _start, kMaxDuration);
 	for (const auto &id : base::take(_collected)) {
 		_send(id, _startTime, duration);
