@@ -125,6 +125,9 @@ settingsIconChatAutomation: icon {
 	{ "chat/ai_star1-20x20", menuIconColor, point(2px, 2px) },
 	{ "chat/ai_star2-20x20", menuIconColor, point(2px, 2px) },
 };
+settingsIconDictation: icon {{ "settings/premium/voice", menuIconColor }};
+settingsDictationArt: icon {{ "chat/input_record_filled", windowFgActive }};
+settingsDictationArtRadius: 16px;
 
 settingsStoriesIconOrder: icon {{ "settings/premium/stories_order", premiumButtonBg1 }};
 settingsStoriesIconStealth: icon {{ "menu/stealth", premiumButtonBg1 }};

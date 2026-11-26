@@ -69,6 +69,7 @@ public:
 		not_null<Main::Session*> session,
 		const QString &key,
 		FnMut<void(bool ok)> done);
+	void cancel(const QString &key);
 	void deleteAll(FnMut<void(bool ok)> done);
 	void refreshReference(
 		uint64 documentId,

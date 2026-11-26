@@ -364,7 +364,7 @@ This atlas divides Telegram Desktop's sources into named areas, ordered from fou
 
 ### speech — on-device speech models
 - Paths: `SourceFiles/speech/`
-- The app-wide catalog of the server's speech model list with its cache, refresh and `speech_to_text` gate, the derivation of recognizers, their languages, variants, superseded models and settings rows, the store that downloads, installs, updates and deletes the model files, and the shared tinyasr and tinylid handles. It must not own settings screens, recording or recognition sessions.
+- The app-wide catalog of the server's speech model list with its cache, refresh and `speech_to_text` gate, the derivation of recognizers, their languages, variants, superseded models and settings rows, the store that downloads, installs, updates, cancels and deletes the model files, the user's app-wide speech choices (live text, Auto-Detect or manual languages, variant picks), and the shared tinyasr and tinylid handles. It must not own settings screens, recording or recognition sessions.
 
 ## Features: Instant View and wallet
 

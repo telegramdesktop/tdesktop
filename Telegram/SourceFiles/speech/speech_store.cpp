@@ -462,6 +462,28 @@ void Store::update(
 	request(session, key, true, std::move(done));
 }
 
+void Store::cancel(const QString &key) {
+	auto download = _downloads.take(key);
+	if (!download) {
+		return;
+	}
+	const auto needed = [&](uint64 id) {
+		return ranges::any_of(_downloads, [&](const auto &pair) {
+			return ranges::any_of(pair.second.parts, [&](const Part &part) {
+				return (part.id == id) && !part.finished;
+			});
+		});
+	};
+	for (const auto &part : download->parts) {
+		if (part.finished || needed(part.id)) {
+			continue;
+		} else if (auto loader = _loaders.take(part.id)) {
+			Discard(std::move(loader->loader), loader->path);
+		}
+	}
+	publish(false, std::move(download->waiters), false);
+}
+
 void Store::deleteAll(FnMut<void(bool ok)> done) {
 	auto pending = reset();
 	_owners.clear();

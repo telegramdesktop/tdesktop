@@ -2140,6 +2140,8 @@ PRIVATE
     settings/sections/settings_credits.h
     settings/settings_credits_graphics.cpp
     settings/settings_credits_graphics.h
+    settings/sections/settings_dictation.cpp
+    settings/sections/settings_dictation.h
     settings/settings_experimental.cpp
     settings/settings_experimental.h
     settings/sections/settings_folders.cpp
@@ -2194,6 +2196,8 @@ PRIVATE
     speech/speech_model_rules.h
     speech/speech_native.cpp
     speech/speech_native.h
+    speech/speech_settings.cpp
+    speech/speech_settings.h
     speech/speech_store.cpp
     speech/speech_store.h
     storage/details/storage_file_utilities.cpp

@@ -9597,5 +9597,23 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 "lng_dictation_language_variant" = "{language} ({variant})";
 "lng_dictation_variant_latin_russian" = "Latin with Russian Words";
+"lng_settings_dictation" = "Dictation";
+"lng_dictation_about" = "Voice messages you dictate are transcribed on this device. It's fully private. {link}";
+"lng_dictation_learn_more" = "Learn More {emoji}";
+"lng_dictation_live_text" = "Live text while recording";
+"lng_dictation_live_text_about" = "Lets you send text instead of a voice message. Transcription is done on your device.";
+"lng_dictation_languages" = "Languages";
+"lng_dictation_auto_detect" = "Auto-Detect";
+"lng_dictation_variants" = "{language} variants";
+"lng_dictation_delete_all" = "Delete all models";
+"lng_dictation_delete_sure" = "Delete the downloaded speech models? They download again when you need them.";
+"lng_dictation_info_title" = "Private by Design";
+"lng_dictation_info_text" = "Voice messages turn into text right here, on your device.";
+"lng_dictation_info_private_title" = "Fully Private";
+"lng_dictation_info_private_text" = "Nothing leaves your device. Transcription is done on your device.";
+"lng_dictation_info_models_title" = "Models by Telegram";
+"lng_dictation_info_models_text" = "Custom speech-to-text AI models trained in-house by Telegram.";
+"lng_dictation_info_compact_title" = "Compact Languages";
+"lng_dictation_info_compact_text" = "Only 30 MB per language group. Keep only the ones you need.";
 
 // Keys finished
