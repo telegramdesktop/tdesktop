@@ -26,6 +26,7 @@ public:
 		Outbox,
 		Account = 8,
 		PeerDeletion,
+		PendingDeletion = 12,
 	};
 	struct Record {
 		qint64 id = 0;

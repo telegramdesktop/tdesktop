@@ -525,14 +525,14 @@ auto SecretChatDatabase::Open(
 		return nullptr;
 	}
 	const auto schema = Scalar(handle, "PRAGMA main.user_version");
-	if ((schema >= 3 && schema <= 6)
+	if ((schema >= 3 && schema <= 7)
 		&& !QFile::exists(QString::fromUtf8(witness))) {
 		LOG(
 			("SecretChats Error: the database generation witness "
 				"is missing."));
 		return nullptr;
 	}
-	if (((schema < 3 || schema > 6)
+	if (((schema < 3 || schema > 7)
 			&& !(schema == 0 && allowCreate))
 		|| !AttachWitness(handle, witness, subkey)) {
 		return nullptr;
@@ -605,8 +605,8 @@ auto SecretChatDatabase::Open(
 						"INDEXED BY history_head_ids "
 						"WHERE kind=3 LIMIT 0")));
 	};
-	if (schema == 6) {
-		return valid(6)
+	if (schema == 7) {
+		return valid(7)
 			&& InstallContentTriggers(
 				handle) ? std::move(
 				result) : nullptr;
@@ -615,24 +615,24 @@ auto SecretChatDatabase::Open(
 		return nullptr;
 	}
 	const auto current = Scalar(handle, "PRAGMA main.user_version");
-	if (current == 6) {
-		return valid(6)
+	if (current == 7) {
+		return valid(7)
 			&& InstallContentTriggers(handle)
 			&& Execute(handle, "COMMIT")
 				? std::move(result)
 				: nullptr;
 	}
-	if (current >= 3 && current <= 5) {
+	if (current >= 3 && current <= 6) {
 		const auto upgraded = valid(current)
 			&& (current >= 4 || Execute(handle, kCreateDeadlineIndex))
 			&& (current >= 5 || CreateHeadIndexes(handle))
-			&& CreateInboundQueue(handle)
+			&& (current >= 6 || CreateInboundQueue(handle))
 			&& InstallContentTriggers(handle)
-			&& MigrateInboundQueue(handle)
+			&& (current >= 6 || MigrateInboundQueue(handle))
 			&& Execute(
 				handle,
-				"PRAGMA main.user_version=6; "
-				"PRAGMA witness.user_version=6;"
+				"PRAGMA main.user_version=7; "
+				"PRAGMA witness.user_version=7;"
 				"UPDATE main.generation SET stamp=randomblob(32) WHERE id=1;"
 				"UPDATE witness.generation SET stamp=(SELECT "
 				"stamp FROM main.generation WHERE id=1) WHERE id=1;")
@@ -677,13 +677,13 @@ auto SecretChatDatabase::Open(
 		"INSERT INTO main.generation VALUES(1,randomblob(32));"
 		"INSERT INTO witness.generation SELECT id,stamp,zeroblob(32) "
 			"FROM main.generation;"
-		"PRAGMA main.user_version=6; "
-				"PRAGMA witness.user_version=6;")
+		"PRAGMA main.user_version=7; "
+				"PRAGMA witness.user_version=7;")
 		&& CreateInboundQueue(handle)
 		&& StoreContent(handle, result->_contentKey)
 		&& Execute(handle, kCreateDeadlineIndex)
 		&& CreateHeadIndexes(handle)
-		&& valid(6)
+		&& valid(7)
 		&& InstallContentTriggers(handle)
 		&& Execute(handle, "COMMIT");
 	return initialized ? std::move(result) : nullptr;

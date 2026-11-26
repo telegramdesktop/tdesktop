@@ -3845,6 +3845,13 @@ bool Account::removeSecretChat(SecretChatId id, std::optional<bool> revoke) {
 			&& !publishSecretChatDeletions()) {
 			return false;
 		}
+		for (const auto &op : _secretChatDeletions.operations) {
+			if (op.request.chatId == id.bare
+				&& op.durable
+				&& !ErasePendingDeletion(*db, op)) {
+				return false;
+			}
+		}
 		const auto removed
 			= std::erase_if(
 			_secretChatDeletions.operations,

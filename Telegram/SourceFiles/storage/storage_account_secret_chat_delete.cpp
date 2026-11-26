@@ -7,15 +7,16 @@
 #include <algorithm>
 
 namespace Storage {
+
 namespace {
 
-using Collection = details::SecretChatDatabase::Collection;
-
-[[nodiscard]] qint64 PeerDeletionId(const details::DeletionToken &token) {
+[[nodiscard]] qint64 DeletionRowId(const details::DeletionToken &token) {
 	return qFromLittleEndian<qint64>(token.data());
 }
 
-[[nodiscard]] QByteArray EncodePeerDeletion(
+using Collection = details::SecretChatDatabase::Collection;
+
+[[nodiscard]] QByteArray EncodeDeletion(
 	const details::PendingDeletion &request) {
 	return details::SerializeDeletionSnapshot({
 		.generation = 1,
@@ -23,7 +24,107 @@ using Collection = details::SecretChatDatabase::Collection;
 	});
 }
 
+[[nodiscard]] bool StorePeerDeletion(
+		details::SecretChatDatabase &db,
+		const details::PendingDeletion &request) {
+	const auto id = DeletionRowId(request.token);
+	const auto value = EncodeDeletion(request);
+	const auto stored = db.get(request.chatId, Collection::PeerDeletion, id);
+	return !value.isEmpty()
+		&& stored
+		&& (stored->isEmpty()
+			? db.put(request.chatId, Collection::PeerDeletion, id, value)
+			: *stored == value);
+}
+
+[[nodiscard]] std::optional<qint64> StorePendingDeletion(
+		details::SecretChatDatabase &db,
+		const details::PendingDeletion &request) {
+	const auto value = EncodeDeletion(request);
+	if (value.isEmpty()) {
+		return std::nullopt;
+	}
+	auto row = quint64(DeletionRowId(request.token));
+	for (auto probe = 0; probe <= 4096; ++probe, ++row) {
+		const auto existing = db.get(
+			0,
+			Collection::PendingDeletion,
+			qint64(row));
+		if (!existing) {
+			break;
+		} else if (*existing == value) {
+			return qint64(row);
+		} else if (existing->isEmpty()) {
+			if (db.put(0, Collection::PendingDeletion, qint64(row), value)) {
+				return qint64(row);
+			}
+			break;
+		}
+		const auto other = details::ParseDeletionSnapshot(*existing);
+		if (!other
+			|| other->operations.size() != 1
+			|| other->operations.front().token == request.token) {
+			break;
+		}
+	}
+	return std::nullopt;
+}
+
+[[nodiscard]] auto LoadDeletions(details::SecretChatDatabase &db)
+-> std::optional<std::vector<SecretChatDeletionState::Operation>> {
+	auto result = std::vector<SecretChatDeletionState::Operation>();
+	auto targets = size_t(0);
+	for (const auto &row : *rows) {
+		auto parsed = details::ParseDeletionSnapshot(row.value);
+		if (!parsed
+			|| parsed->generation != 1
+			|| parsed->operations.size() != 1) {
+			return std::nullopt;
+		}
+		auto &request = parsed->operations.front();
+		targets += request.targets.size();
+		const auto distance = quint64(row.id)
+			- quint64(DeletionRowId(request.token));
+		if (distance > 4096 || targets > 262144) {
+			return std::nullopt;
+		}
+		result.push_back({
+			.request = std::move(request),
+			.row = row.id,
+			.durable = true,
+		});
+	}
+	const auto token = [](const auto &op) { return op.request.token; };
+	ranges::sort(result, {}, token);
+	if (std::adjacent_find(
+			result.begin(),
+			result.end(),
+			[&](const auto &a, const auto &b) {
+		return token(a) == token(b);
+	}) != result.end()) {
+		return std::nullopt;
+	}
+	return result;
+}
+
 } // namespace
+
+bool ErasePendingDeletion(
+		details::SecretChatDatabase &db,
+		const SecretChatDeletionState::Operation &op) {
+	const auto value = db.get(0, Collection::PendingDeletion, op.row);
+	if (!value) {
+		return false;
+	} else if (value->isEmpty()) {
+		return true;
+	} else if (*value == EncodeDeletion(op.request)) {
+		return db.erase(0, Collection::PendingDeletion, op.row);
+	}
+	const auto current = details::ParseDeletionSnapshot(*value);
+	return current
+		&& current->operations.size() == 1
+		&& current->operations.front().token != op.request.token;
+}
 
 auto Account::pendingPeerDeletions(SecretChatId id)
 -> std::optional<std::vector<details::PendingDeletion>> {
@@ -44,7 +145,7 @@ auto Account::pendingPeerDeletions(SecretChatId id)
 		auto &request = snapshot->operations.front();
 		if (request.chatId != id.bare
 			|| request.origin != details::DeletionOrigin::User
-			|| PeerDeletionId(request.token) != row.id) {
+			|| DeletionRowId(request.token) != row.id) {
 			return std::nullopt;
 		}
 		result.push_back(std::move(request));
@@ -55,7 +156,7 @@ auto Account::pendingPeerDeletions(SecretChatId id)
 bool Account::consumePeerDeletion(const details::PendingDeletion &request) {
 	const auto db = secretChatDatabase();
 	if (!db) return false;
-	const auto row = PeerDeletionId(request.token);
+	const auto row = DeletionRowId(request.token);
 	const auto episode = db->get(request.chatId, Collection::Account, 0);
 	const auto current = db->get(
 		request.chatId,
@@ -65,7 +166,7 @@ bool Account::consumePeerDeletion(const details::PendingDeletion &request) {
 		&& *episode == QByteArray::number(request.historyFileKey)
 		&& current
 		&& !current->isEmpty()
-			&& *current == EncodePeerDeletion(request)
+			&& *current == EncodeDeletion(request)
 		&& db->erase(request.chatId, Collection::PeerDeletion, row);
 }
 
@@ -76,29 +177,12 @@ bool Account::loadSecretChatDeletions() {
 		return true;
 	}
 	const auto db = secretChatDatabase();
-	const auto value = db ? db->get(
-		0,
-		details::SecretChatDatabase::Collection::Account,
-		2) : std::nullopt;
-	if (!value) {
+	auto pending = db ? LoadDeletions(*db) : std::nullopt;
+	if (!pending) {
 		state.load = SecretChatDeletionState::Load::Unavailable;
 		return false;
 	}
-	if (!value->isEmpty()) {
-		auto snapshot = details::ParseDeletionSnapshot(*value);
-		if (!snapshot) {
-			state.load
-				= SecretChatDeletionState::Load::Unavailable;
-			return false;
-		}
-		state.generation = snapshot->generation;
-		for (auto &request : snapshot->operations) {
-			state.operations.push_back({
-				.request = std::move(request),
-				.durable = true
-			});
-		}
-	}
+	state.operations = std::move(*pending);
 	state.load = SecretChatDeletionState::Load::Ready;
 	return true;
 }
@@ -117,32 +201,23 @@ bool Account::publishSecretChatDeletions(
 	if (!db) {
 		return false;
 	}
-	const auto kind = details::SecretChatDatabase::Collection::Account;
 	if (state.uncertain) {
-		const auto value = db->get(0, kind, 2);
-		if (!value) {
-			return false;
-		}
-		auto stored = value->isEmpty()
-			? std::make_optional(details::DeletionSnapshot())
-			: details::ParseDeletionSnapshot(*value);
+		auto stored = LoadDeletions(*db);
 		if (!stored) {
 			return false;
 		}
-		state.generation = std::max(
-			state.generation,
-			stored->generation);
 		std::erase_if(
 			state.operations,
 			[&](const auto &op) {
 			return op.durable
 				&& !ranges::any_of(
-				stored->operations,
-				[&](const auto &request) {
-				return request.token == op.request.token;
+				*stored,
+				[&](const auto &saved) {
+				return saved.request.token == op.request.token;
 			});
 		});
-		for (auto &request : stored->operations) {
+		for (auto &saved : *stored) {
+			const auto &request = saved.request;
 			const auto existing = ranges::find(
 				state.operations,
 				request.token,
@@ -150,91 +225,57 @@ bool Account::publishSecretChatDeletions(
 					return op.request.token;
 				});
 			if (existing == state.operations.end()) {
-				state.operations.push_back({
-					.request = std::move(request),
-					.durable = true
-				});
+				state.operations.push_back(std::move(saved));
 			} else if (existing->request != request) {
 				return false;
 			} else {
+				existing->row = saved.row;
 				existing->durable = true;
 			}
 		}
 		retire = std::nullopt;
 	}
-	if (state.generation == std::numeric_limits<quint64>::max()) {
-		return false;
-	}
-	auto snapshot = details::DeletionSnapshot{
-		.generation = state.generation + 1 };
-	auto targetCount = size_t(0);
+	auto count = size_t(0);
+	auto targets = size_t(0);
+	auto retired = (const SecretChatDeletionState::Operation*)nullptr;
 	for (const auto &op : state.operations) {
-		if (op.durable && (!retire || op.request.token != *retire)) {
-			snapshot.operations.push_back(op.request);
-			targetCount += op.request.targets.size();
+		if (op.durable && (!retire || *retire != op.request.token)) {
+			++count;
+			targets += op.request.targets.size();
+		} else if (op.durable) {
+			retired = &op;
 		}
 	}
-	for (const auto &op : state.operations) {
-		if (!op.durable
-			&& op.request.historyFileKey
-			&& snapshot.operations.size() < 4096
-			&& op.request.targets.size() <= 262144
-				- targetCount) {
-			snapshot.operations.push_back(op.request);
-			targetCount += op.request.targets.size();
-		}
-	}
-
-	ranges::sort(
-		snapshot.operations,
-		{},
-		&details::PendingDeletion::token);
-	const auto bytes = details::SerializeDeletionSnapshot(snapshot);
-	if (bytes.isEmpty()) {
-		return false;
-	}
+	auto added = std::vector<SecretChatDeletionState::Operation*>();
 	if (!db->transaction([&] {
-		for (const auto &op : state.operations) {
+		if (retired && !ErasePendingDeletion(*db, *retired)) {
+			return false;
+		}
+		for (auto &op : state.operations) {
 			if (op.durable
-				|| !op.notifyPeer
-				|| !ranges::binary_search(
-					snapshot.operations,
-					op.request.token,
-					{},
-					&details::PendingDeletion::token)) {
+				|| !op.request.historyFileKey
+				|| count >= 4096
+				|| op.request.targets.size() > 262144 - targets) {
 				continue;
 			}
-			const auto value = EncodePeerDeletion(op.request);
-			const auto row = PeerDeletionId(op.request.token);
-			const auto existing = db->get(
-				op.request.chatId,
-				Collection::PeerDeletion,
-				row);
-			if (value.isEmpty()
-				|| !existing
-				|| (!existing->isEmpty()
-					&& *existing != value)
-				|| !db->put(
-					op.request.chatId,
-					Collection::PeerDeletion,
-					row,
-					value)) {
+			const auto row = StorePendingDeletion(*db, op.request);
+			if (!row
+				|| (op.notifyPeer && !StorePeerDeletion(*db, op.request))) {
 				return false;
 			}
+			op.row = *row;
+			added.push_back(&op);
+			++count;
+			targets += op.request.targets.size();
 		}
-		return db->put(0, kind, 2, bytes);
+		return true;
 	})) {
 		state.uncertain = true;
 		return false;
 	}
-	state.generation = snapshot.generation;
 	state.uncertain = false;
-	for (auto &op : state.operations) {
-		op.durable = ranges::any_of(
-			snapshot.operations,
-			[&](const auto &request) {
-			return request.token == op.request.token;
-		});
+	for (const auto op : added) {
+		op->durable = true;
 	}
 	if (retire) {
 		std::erase_if(
