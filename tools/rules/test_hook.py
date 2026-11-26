@@ -875,6 +875,15 @@ class StagedHook(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError) as failure:
             self.repo.git("commit", "-m", "Overlong line")
         self.assertIn("a.cpp:1: 79 columns", failure.exception.stderr)
+        self.repo.put({"a.cpp": "auto child = new Widget(parent);\n"})
+        with self.assertRaises(subprocess.CalledProcessError) as failure:
+            self.repo.git("commit", "-m", "Raw allocation")
+        self.assertIn("a.cpp:1: Raw new is forbidden", failure.exception.stderr)
+        self.assertIn("Ui::CreateChild<Type>(parent, args...)",
+            failure.exception.stderr)
+        self.repo.put({"a.cpp": 'auto child = Ui::CreateChild<Widget>(parent);\n'
+            'auto text = "new Widget(parent)";\n'})
+        self.repo.git("commit", "-m", "Create child")
         self.repo.put({"a.cpp": "void draw() {\n"
             "\tAppendArc(path, { x, y }, radius,\n\t\t180., 270.);\n}\n"})
         with self.assertRaises(subprocess.CalledProcessError) as failure:
