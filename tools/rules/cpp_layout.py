@@ -57,6 +57,7 @@ INCLUDE_ORDER_MESSAGE = "Sort the include block with the Python formatter."
 INLINE_METHOD_MESSAGE = "Define the method outside the class body."
 BRACED_ARGUMENT_MESSAGE = ("Indent the multiline braced argument one tab per level"
     " and align each closing brace with its opening line.")
+SINGLE_INITIALIZER_MESSAGE = "Separate the braces from the multiline designated initializer entry."
 INITIALIZER_ENTRY_MESSAGE = "Put each entry of the multiline initializer on its own line."
 TERNARY_BRACE_MESSAGE = "Align the closing brace with the ternary branch marker."
 NEW_EXPRESSION_MESSAGE = (
@@ -406,6 +407,12 @@ def initializer_layout_errors(node, source, line_starts, added_lines, line_at):
     for start, _, _ in braced_argument_indent_edits(node, source, line_starts, line_at):
         yield line_at(start), BRACED_ARGUMENT_MESSAGE
     entries = [child for child in node.named_children if not child.is_extra]
+    if len(entries) == 1 and entries[0].type == "initializer_pair":
+        entry = entries[0]
+        if line_at(entry.start_byte) == first:
+            yield first, SINGLE_INITIALIZER_MESSAGE
+        if line_at(entry.end_byte - 1) == last:
+            yield last, SINGLE_INITIALIZER_MESSAGE
     parent = node.parent
     call = parent.parent if parent is not None and parent.type == "argument_list" else None
     callee = call.child_by_field_name("function") if call is not None else None
