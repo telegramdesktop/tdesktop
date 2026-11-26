@@ -328,7 +328,10 @@ def initializer_layout_errors(node, source, line_starts, added_lines, line_at):
     parent = node.parent
     call = parent.parent if parent is not None and parent.type == "argument_list" else None
     callee = call.child_by_field_name("function") if call is not None else None
+    declarator = (parent.child_by_field_name("declarator")
+        if parent is not None and parent.type == "init_declarator" else None)
     if (entries and all(entry.type == "initializer_pair" for entry in entries)
+            or declarator is not None and declarator.type == "array_declarator"
             or callee is not None and callee.text in (b"std::min", b"std::max")):
         for previous, entry in zip(entries, entries[1:]):
             line = line_at(entry.start_byte)

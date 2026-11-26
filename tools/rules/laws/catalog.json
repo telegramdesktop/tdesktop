@@ -446,7 +446,7 @@
     },
     {
       "id": "initializer.entry-lines",
-      "scope": "Multiline designated initializer lists and brace arguments to std::min or std::max.",
+      "scope": "Multiline array initializers, designated initializer lists, and brace arguments to std::min or std::max.",
       "exceptions": "Single-line lists and other positional lists.",
       "diagnostic": "Put each entry of the multiline initializer on its own line.",
       "fix": "No automatic edit.",
@@ -1612,6 +1612,11 @@
           {
             "rule": "initializer.entry-lines",
             "line": 6,
+            "fix": false
+          },
+          {
+            "rule": "initializer.entry-lines",
+            "line": 10,
             "fix": false
           }
         ]
