@@ -359,6 +359,25 @@ class StagedHook(unittest.TestCase):
         self.repo.put(files)
         return self.repo.staged()
 
+    def test_single_multiline_designated_initializer_braces(self):
+        packed = "Widget make() {\n\treturn { .widget = makeWidget(\n\t\t1,\n\t\t2) };\n}\n"
+        self.repo.commit({"a.cpp": packed})
+        code, why = self.stage({"a.cpp": packed.replace("1,", "3,")})
+        self.assertEqual(code, 1, why)
+        message = "Separate the braces from the multiline designated initializer entry."
+        for line in (2, 4):
+            self.assertIn(f"a.cpp:{line}: {message}", why)
+        expanded = ("Widget make() {\n"
+            "\treturn {\n"
+            "\t\t.widget = makeWidget(\n"
+            "\t\t\t3,\n"
+            "\t\t\t2),\n"
+            "\t};\n"
+            "}\n")
+        inline = "Widget other() {\n\treturn { .widget = makeWidget(3, 2) };\n}\n"
+        code, why = self.stage({"a.cpp": expanded + inline})
+        self.assertEqual(code, 0, why)
+
     def test_convert_scale_integer_literals(self):
         path = "Telegram/SourceFiles/boxes/panel.cpp"
         self.repo.commit({path: "auto existing = style::ConvertScale(2);\n"})
