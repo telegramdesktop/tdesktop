@@ -359,6 +359,27 @@ class StagedHook(unittest.TestCase):
         self.repo.put(files)
         return self.repo.staged()
 
+    def test_convert_scale_integer_literals(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        self.repo.commit({path: "auto existing = style::ConvertScale(2);\n"})
+        valid = ('auto existing = style::ConvertScale(2);\n'
+            'auto real = style::ConvertScale(8.);\n'
+            'auto dynamic = style::ConvertScale(size);\n'
+            'auto text = "style::ConvertScale(8)";\n'
+            '// style::ConvertScale(8);\n'
+            'auto hexFloat = style::ConvertScale(0x1p2);\n')
+        code, why = self.stage({path: valid})
+        self.assertEqual(code, 0, why)
+        invalid = ('auto decimal = style::ConvertScale(8);\n'
+            'auto hex = ::style :: ConvertScale(0xFFu);\n'
+            'auto negative = ConvertScale((-8), scale);\n')
+        code, why = self.stage({path: valid + invalid})
+        self.assertEqual(code, 1, why)
+        for line in (7, 8, 9):
+            self.assertIn(f"{path}:{line}: ConvertScale()", why)
+        self.assertIn(".style", why)
+        self.assertIn("st::sharePreviewInset", why)
+
     def test_short_lambda_parameter_stays_with_capture(self):
         code, why = self.stage({"a.cpp": "void setup() {\n"
             "\tbind(\n\t\tbutton,\n\t\t[=](\n"

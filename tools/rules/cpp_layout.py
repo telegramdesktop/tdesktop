@@ -28,6 +28,19 @@ SUM_MESSAGE = "Start each continuation term on its own line with + or -."
 LOGICAL_MESSAGE = "Start the continuation with {operator} and its right operand."
 ASSIGNMENT_MESSAGE = "Start the continuation with = and its right operand."
 EMPTY_MARKED_MESSAGE = "Use tr::marked() to create empty TextWithEntities."
+CONVERT_SCALE_MESSAGE = (
+    "ConvertScale() with an integer literal hardcodes a UI dimension in C++."
+    " Add a named pixel value to the .style file that owns the widget, for"
+    " example sharePreviewInset: 8px;. Name it for its purpose, include the"
+    " generated style header,"
+    " and replace style::ConvertScale(8) with st::sharePreviewInset."
+    " The style system scales pixel values automatically."
+    " If the call supplies a separate scale, preserve that behavior explicitly."
+    " For a negative offset, define the positive size and negate it in C++.")
+INTEGER_LITERAL = re.compile(
+    rb"[+-]?(?:0[xX][0-9a-fA-F](?:'?[0-9a-fA-F])*"
+    rb"|0[bB][01](?:'?[01])*|[0-9](?:'?[0-9])*)"
+    rb"(?:[uU](?:ll|LL|[lLzZ])?|(?:ll|LL|[lLzZ])[uU]?)?")
 INCLUDE_ORDER_MESSAGE = "Sort the include block with the Python formatter."
 INLINE_METHOD_MESSAGE = "Define the method outside the class body."
 INITIALIZER_ENTRY_MESSAGE = "Put each entry of the multiline initializer on its own line."
@@ -632,7 +645,34 @@ def layout_join(node, source, line_starts, line_at):
     return None
 
 
+def convert_scale_integer(node):
+    function = node.child_by_field_name("function")
+    if function is not None and function.type == "qualified_identifier":
+        scope = function.child_by_field_name("scope")
+        if scope is None:
+            function = function.child_by_field_name("name")
+            scope = function.child_by_field_name("scope") if function else None
+        if scope is None or scope.text != b"style":
+            return False
+        function = function.child_by_field_name("name")
+    if function is None or function.type != "identifier" or function.text != b"ConvertScale":
+        return False
+    arguments = node.child_by_field_name("arguments")
+    if arguments is None:
+        return False
+    argument = next((child for child in arguments.named_children if not child.is_extra), None)
+    while argument is not None and argument.type in ("parenthesized_expression", "unary_expression"):
+        if argument.type == "unary_expression":
+            operator = argument.child_by_field_name("operator")
+            if operator is None or operator.type not in ("+", "-"):
+                return False
+        argument = next((child for child in argument.named_children if not child.is_extra), None)
+    return (argument is not None and argument.type == "number_literal"
+        and INTEGER_LITERAL.fullmatch(argument.text) is not None)
+
+
 def layout_errors(source, added_lines, path=""):
+    application = Path(path).parts[:2] == ("Telegram", "SourceFiles")
     line_starts = starts_of_lines(source)
 
     def line_at(offset):
@@ -663,6 +703,8 @@ def layout_errors(source, added_lines, path=""):
             if change < len(added_lines) and added_lines[change] <= last:
                 yield first, message
         if node.type == "call_expression":
+            if application and convert_scale_integer(node):
+                yield line_at(node.start_byte), CONVERT_SCALE_MESSAGE
             split = member_call_layout(node, source, line_starts, line_at)
             if split is not None:
                 first, arrow, _ = split
