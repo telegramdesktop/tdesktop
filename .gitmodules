@@ -112,3 +112,6 @@
 [submodule "Telegram/ThirdParty/patches"]
 	path = Telegram/ThirdParty/patches
 	url = https://github.com/desktop-app/patches.git
+[submodule "Telegram/ThirdParty/wayland-protocols"]
+	path = Telegram/ThirdParty/wayland-protocols
+	url = https://github.com/gitlab-freedesktop-mirrors/wayland-protocols.git
