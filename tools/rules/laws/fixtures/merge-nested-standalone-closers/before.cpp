@@ -3,7 +3,7 @@ void sink(int value);
 void run() {
 	sink(
 		inner(
-			1
+			/*value=*/1
 		)
 	);
 }

@@ -2,5 +2,5 @@
 
 void run() {
 	outer(inner(
-		1));
+		/*x=*/1));
 }
