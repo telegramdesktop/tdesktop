@@ -159,6 +159,7 @@ public:
 	[[nodiscard]] const Location &location() const;
 
 	[[nodiscard]] virtual bool readyToRequest() const = 0;
+	[[nodiscard]] bool readyToLoadPart() const;
 	void loadPart(int sessionIndex);
 	void removeSession(int sessionIndex);
 
@@ -212,6 +213,7 @@ private:
 	[[nodiscard]] virtual int64 takeNextRequestOffset() = 0;
 	virtual bool feedPart(int64 offset, const QByteArray &bytes) = 0;
 	virtual bool setWebFileSizeHook(int64 size);
+	virtual void requeueOffset(int64 offset);
 	virtual void cancelOnFail() = 0;
 
 	void cancelRequest(mtpRequestId requestId);
@@ -278,6 +280,7 @@ private:
 
 	base::flat_map<mtpRequestId, RequestData> _sentRequests;
 	base::flat_map<int64, mtpRequestId> _requestByOffset;
+	base::flat_set<int64> _resendOffsets;
 
 	MTP::DcId _cdnDcId = 0;
 	QByteArray _cdnToken;

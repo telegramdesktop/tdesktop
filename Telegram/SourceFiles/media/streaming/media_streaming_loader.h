@@ -55,21 +55,23 @@ public:
 
 class PriorityQueue {
 public:
-	bool add(int64 value);
-	bool remove(int64 value);
-	void resetPriorities();
-	[[nodiscard]] bool empty() const;
-	[[nodiscard]] std::optional<int64> front() const;
-	[[nodiscard]] std::optional<int64> take();
-	[[nodiscard]] base::flat_set<int64> takeInRange(int64 from, int64 till);
-	void clear();
-
-private:
 	struct Entry {
 		int64 value = 0;
 		int priority = 0;
 	};
 
+	bool add(int64 value);
+	bool add(int64 value, int priority);
+	bool remove(int64 value);
+	void resetPriorities();
+	[[nodiscard]] int priority() const;
+	[[nodiscard]] bool empty() const;
+	[[nodiscard]] std::optional<int64> front() const;
+	[[nodiscard]] std::optional<Entry> take();
+	[[nodiscard]] base::flat_set<int64> takeInRange(int64 from, int64 till);
+	void clear();
+
+private:
 	friend bool operator<(const Entry &a, const Entry &b);
 
 	base::flat_set<Entry> _data;

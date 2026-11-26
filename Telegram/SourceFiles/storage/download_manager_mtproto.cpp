@@ -94,12 +94,12 @@ auto DownloadManagerMtproto::Queue::nextTask(bool onlyHighestPriority) const
 	const auto till = (onlyHighestPriority && highestPriority > 0)
 		? ranges::find_if(_tasks, notHighestPriority)
 		: end(_tasks);
-	const auto readyToRequest = [&](const Enqueued &enqueued) {
-		return enqueued.task->readyToRequest();
+	const auto readyToLoadPart = [&](const Enqueued &enqueued) {
+		return enqueued.task->readyToLoadPart();
 	};
 	const auto first = ranges::find_if(
 		ranges::make_subrange(begin(_tasks), till),
-		readyToRequest);
+		readyToLoadPart);
 	return (first != till) ? first->task.get() : nullptr;
 }
 
@@ -496,8 +496,18 @@ void DownloadMtprotoTask::refreshFileReferenceFrom(
 	}
 }
 
+bool DownloadMtprotoTask::readyToLoadPart() const {
+	return !_resendOffsets.empty() || readyToRequest();
+}
+
 void DownloadMtprotoTask::loadPart(int sessionIndex) {
-	makeRequest({ takeNextRequestOffset(), sessionIndex });
+	if (_resendOffsets.empty()) {
+		makeRequest({ takeNextRequestOffset(), sessionIndex });
+		return;
+	}
+	const auto offset = _resendOffsets.front();
+	_resendOffsets.erase(begin(_resendOffsets));
+	makeRequest({ offset, sessionIndex });
 }
 
 void DownloadMtprotoTask::removeSession(int sessionIndex) {
@@ -613,6 +623,10 @@ mtpRequestId DownloadMtprotoTask::sendRequest(
 
 bool DownloadMtprotoTask::setWebFileSizeHook(int64 size) {
 	return true;
+}
+
+void DownloadMtprotoTask::requeueOffset(int64 offset) {
+	_resendOffsets.emplace(offset);
 }
 
 void DownloadMtprotoTask::makeRequest(const RequestData &requestData) {
@@ -893,7 +907,9 @@ auto DownloadMtprotoTask::finishSentRequest(
 }
 
 bool DownloadMtprotoTask::haveSentRequests() const {
-	return !_sentRequests.empty() || !_cdnUncheckedParts.empty();
+	return !_sentRequests.empty()
+		|| !_cdnUncheckedParts.empty()
+		|| !_resendOffsets.empty();
 }
 
 bool DownloadMtprotoTask::haveSentRequestForOffset(int64 offset) const {
@@ -906,6 +922,7 @@ void DownloadMtprotoTask::cancelAllRequests() {
 		cancelRequest(_sentRequests.begin()->first);
 	}
 	_cdnUncheckedParts.clear();
+	_resendOffsets.clear();
 }
 
 void DownloadMtprotoTask::cancelRequestForOffset(int64 offset) {
@@ -914,6 +931,7 @@ void DownloadMtprotoTask::cancelRequestForOffset(int64 offset) {
 		cancelRequest(i->second);
 	}
 	_cdnUncheckedParts.remove({ offset, 0 });
+	_resendOffsets.remove(offset);
 }
 
 void DownloadMtprotoTask::cancelRequest(mtpRequestId requestId) {
@@ -931,7 +949,6 @@ void DownloadMtprotoTask::cancelRequest(mtpRequestId requestId) {
 
 void DownloadMtprotoTask::failRequest(mtpRequestId requestId) {
 	if (!_sentRequests.contains(requestId)) {
-		cancelOnFail();
 		return;
 	}
 	const auto hashes = (_cdnHashesRequestId == requestId);
@@ -1093,6 +1110,19 @@ void DownloadMtprotoTask::changeCDNParams(
 		}
 	}
 	makeRequest(requestData);
+	if (!resendAllRequests) {
+		return;
+	}
+	auto recovered = false;
+	for (const auto &[unchecked, bytes] : base::take(_cdnUncheckedParts)) {
+		if (!_requestByOffset.contains(unchecked.offset)) {
+			requeueOffset(unchecked.offset);
+			recovered = true;
+		}
+	}
+	if (recovered) {
+		_owner->checkSendNextAfterSuccess(this->dcId());
+	}
 }
 
 } // namespace Storage

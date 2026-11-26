@@ -9,6 +9,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Media::View {
 
+void OverlayWidget::restartAtSeekPosition(crl::time position) {
+	if (streamedDocumentLoadFailed()) {
+		restartFailedStreamingAt(position);
+	} else {
+		startStreamingAt(position);
+	}
+}
+
 void OverlayWidget::restartFailedStreamingAt(crl::time position) {
 	const auto wasFullScreen = _fullScreenVideo;
 	_streamingStartPaused = false;
@@ -16,7 +24,7 @@ void OverlayWidget::restartFailedStreamingAt(crl::time position) {
 	if (!canInitStreaming() || !prepareStreaming()) {
 		redisplayContent();
 	} else {
-		restartAtSeekPosition(position);
+		startStreamingAt(position);
 		restoreReplacedStreaming(wasFullScreen);
 	}
 }
