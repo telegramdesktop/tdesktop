@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "calls/calls_instance.h"
 
 #include "apiwrap.h"
+#include "base/platform/base_platform_file_utilities.h"
 #include "base/unixtime.h"
 #include "boxes/abstract_box.h" // Ui::show().
 #include "calls/group/calls_choose_join_as.h"
@@ -35,8 +36,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/session/session_show.h"
 #include "main/main_account.h"
 #include "main/main_app_config.h"
+#include "main/main_domain.h"
 #include "main/main_session.h"
 #include "media/audio/media_audio_track.h"
+#include "mtproto/dedicated_file_loader.h"
 #include "mtproto/mtproto_config.h"
 #include "mtproto/mtproto_dh_utils.h"
 #include "platform/platform_specific.h"
@@ -49,10 +52,41 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Calls {
 namespace {
 
-constexpr auto kServerConfigUpdateTimeoutMs = 24 * 3600 * crl::time(1000);
+constexpr auto kDailyRefreshTimeout = 24 * 3600 * crl::time(1000);
+constexpr auto kVoipModelsVersion = 1;
 
 using CallSound = Call::Delegate::CallSound;
 using GroupCallSound = GroupCall::Delegate::GroupCallSound;
+
+[[nodiscard]] QString VoipModelsFolder() {
+	return cWorkingDir() + u"tdata/voip_models"_q;
+}
+
+[[nodiscard]] QString VoipModelPath(uint64 id) {
+	return VoipModelsFolder() + '/' + QString::number(id);
+}
+
+[[nodiscard]] uint64 VoipModelId(const QFileInfo &info) {
+	const auto name = info.fileName();
+	const auto id = name.toULongLong();
+	return (id && name == QString::number(id)) ? id : 0;
+}
+
+[[nodiscard]] QFileInfoList VoipModelFiles() {
+	return QDir(VoipModelsFolder()).entryInfoList(
+		QDir::Files,
+		QDir::Time);
+}
+
+[[nodiscard]] QString FindVoipModel() {
+	for (const auto &info : VoipModelFiles()) {
+		const auto id = VoipModelId(info);
+		if (id && info.size() > 0) {
+			return VoipModelPath(id);
+		}
+	}
+	return QString();
+}
 
 } // namespace
 
@@ -188,7 +222,19 @@ Instance::Instance()
 : _delegate(std::make_unique<Delegate>(this))
 , _cachedDhConfig(std::make_unique<DhConfig>())
 , _chooseJoinAs(std::make_unique<Group::ChooseJoinAsProcess>())
-, _startWithRtmp(std::make_unique<Group::StartRtmpProcess>()) {
+, _startWithRtmp(std::make_unique<Group::StartRtmpProcess>())
+, _voipModelPath(FindVoipModel())
+, _voipModelsTimer([=] {
+	if (const auto session = Core::App().maybePrimarySession()) {
+		requestVoipModels(session);
+	}
+}) {
+	Core::App().domain().activeSessionValue(
+	) | rpl::on_next([=](Main::Session *session) {
+		if (session && !_voipModelsTimer.isActive()) {
+			requestVoipModels(session);
+		}
+	}, _lifetime);
 }
 
 Instance::~Instance() {
@@ -580,7 +626,7 @@ void Instance::refreshServerConfig(not_null<Main::Session*> session) {
 	}
 	if (_lastServerConfigUpdateTime
 		&& ((crl::now() - _lastServerConfigUpdateTime)
-			< kServerConfigUpdateTimeoutMs)) {
+			< kDailyRefreshTimeout)) {
 		return;
 	}
 	_serverConfigRequestSession = session;
@@ -594,6 +640,111 @@ void Instance::refreshServerConfig(not_null<Main::Session*> session) {
 	}).fail([=] {
 		_serverConfigRequestSession = nullptr;
 	}).send();
+}
+
+QString Instance::voipModelPath() const {
+	return _voipModelUnavailable ? QString() : _voipModelPath;
+}
+
+void Instance::requestVoipModels(not_null<Main::Session*> session) {
+	_voipModelsTimer.callOnce(kDailyRefreshTimeout, Qt::PreciseTimer);
+	_voipModelsRequestId = session->api().request(
+		MTPmessages_GetVoipModels(MTP_int(kVoipModelsVersion))
+	).done([=](
+			const MTPVector<MTPVoipModel> &result,
+			mtpRequestId requestId) {
+		const auto &list = result.v;
+		applyVoipModel(
+			session,
+			requestId,
+			(list.empty()
+				? nullptr
+				: &list.front().data().vdocument()));
+	}).fail([=](const MTP::Error &, mtpRequestId requestId) {
+		applyVoipModel(session, requestId, nullptr);
+	}).handleAllErrors().send();
+}
+
+void Instance::applyVoipModel(
+		not_null<Main::Session*> session,
+		mtpRequestId requestId,
+		const MTPDocument *document) {
+	if (_voipModelsRequestId != requestId) {
+		return;
+	}
+	_voipModelsRequestId = 0;
+	_voipModelLoader = nullptr;
+	const auto fields = (document && document->type() == mtpc_document)
+		? &document->c_document()
+		: nullptr;
+	const auto size = fields ? int64(fields->vsize().v) : int64();
+	_voipModelUnavailable = !fields
+		|| !fields->vid().v
+		|| fields->vdc_id().v <= 0
+		|| size <= 0
+		|| size > MTP::DedicatedLoader::kMaxFileSize;
+	if (_voipModelUnavailable) {
+		return;
+	}
+	const auto id = fields->vid().v;
+	const auto path = VoipModelPath(id);
+	const auto info = QFileInfo(path);
+	if (info.isFile() && info.size() == size) {
+		selectVoipModel(id);
+		return;
+	} else if (_voipModelPath == path) {
+		_voipModelPath = QString();
+	}
+	loadVoipModel(session, *fields);
+}
+
+void Instance::loadVoipModel(
+		not_null<Main::Session*> session,
+		const MTPDdocument &fields) {
+	const auto folder = VoipModelsFolder();
+	const auto name = u"model.part"_q;
+	const auto part = folder + '/' + name;
+	if (QFile::exists(part) && !QFile::remove(part)) {
+		return;
+	}
+	const auto id = fields.vid().v;
+	const auto size = int64(fields.vsize().v);
+	_voipModelLoader = std::make_unique<MTP::DedicatedLoader>(
+		base::make_weak(session),
+		folder,
+		MTP::DedicatedLoader::File{
+			.name = name,
+			.size = size,
+			.dcId = fields.vdc_id().v,
+			.location = MTP_inputDocumentFileLocation(
+				fields.vid(),
+				fields.vaccess_hash(),
+				fields.vfile_reference(),
+				MTP_string()),
+		});
+	const auto loader = _voipModelLoader.get();
+	loader->ready() | rpl::on_next([=](QString stage) {
+		_voipModelLoader = nullptr;
+		const auto path = VoipModelPath(id);
+		if (QFileInfo(stage).size() == size
+			&& base::Platform::RenameWithOverwrite(stage, path)) {
+			selectVoipModel(id);
+		}
+	}, loader->lifetime());
+	loader->failed() | rpl::on_next([=] {
+		_voipModelLoader = nullptr;
+	}, loader->lifetime());
+	loader->start();
+}
+
+void Instance::selectVoipModel(uint64 id) {
+	_voipModelPath = VoipModelPath(id);
+	for (const auto &info : VoipModelFiles()) {
+		const auto other = VoipModelId(info);
+		if (other && other != id) {
+			QFile::remove(info.absoluteFilePath());
+		}
+	}
 }
 
 void Instance::handleUpdate(
