@@ -132,16 +132,27 @@ screen choice and stay-on-top hint.
   the file's private-member accessor, is the card area it was cut for.
   That is a held picture, not a drawn one. A core's height and picture
   reach it later than the request that made them, in the posted answer
-  `RendererCore::apply()` takes, and `RendererCore::frame()` draws the
-  held picture only while its size request serial (`_frameSerial`) is the
-  current one (`_sizeSerial`) and its pixel ratio the screen's. So
-  `frameAtCard` can be true while `frame()` returns nothing and the card
-  shows no picture: after a width change back to an earlier width (A, B,
-  A) or a scale-only change, whose older picture has an equal area, or a
-  pixel ratio change, until the current request's answer arrives. The
-  fixture checks neither condition; an overlay that needs the drawn
-  picture reads the two serials through the same private-member accessor
-  or records the draw.
+  `RendererCore::apply()` takes. `RendererCore::frame()` returns the held
+  picture also when it was laid out for an older size request, card area
+  or pixel ratio, and asks for the current one meanwhile; `HtmlWidget::draw`
+  draws such a kept picture at its own size from the card's top-left,
+  clipped to the bubble's corners. So `frameAtCard` reports the held
+  picture's area and `frameBytes()` its presence; the picture is current
+  only while its size request serial (`_frameSerial`) is the current one
+  (`_sizeSerial`), its area the card's and its pixel ratio the screen's.
+  A core holding a picture accepts input only once `frame()` returned a
+  picture of the current size request to a paint (`_drawnSerial`, the
+  serial of the last picture `frame()` returned, reaches `_sizeSerial`).
+  So after the first picture, a live core's takeover from a still one or
+  a size request, also a width change back to an earlier width (A, B, A)
+  or a scale-only change, whose older picture has an equal area,
+  `RendererCore::acceptsInput()` refuses input, `Runtime::interactive()`
+  returns none and the card is not ready until the card is painted
+  again; the fixture does not check the pixel ratio. Equal serials
+  establish that the current picture was adopted, not that it was drawn,
+  and `_drawnSerial` only that `frame()` returned it to a paint. Only
+  painted pixels establish what was shown: an overlay that needs the
+  drawn picture records the draw.
   `RevalidateWidgetCard()` reads the accepted show, list, view, core and
   geometry again right before a press; its first refusal names the show
   by the caller's `purpose` ("the click show refused: ...").
@@ -1041,10 +1052,11 @@ packs, the fixture and the seams they use need no change for it.
       it). A trim that drops writes the Debug line `Tgw: kept
       trim, unloaded pictures … of 50331648, dropped …, on screen …;
       queued … (peak …), pictures … (peak …).`
-    - *Cards with no picture.* A card whose picture was dropped, or that
-      changed width while not running, draws nothing on its card: the
-      bubble at its last height, as before its first picture, under the
-      stop pill when it stopped or failed. A kept document in the helper
+    - *Cards with no picture.* A card whose picture was dropped draws
+      nothing on its card: the bubble at its last height, as before its
+      first picture, under the stop pill when it stopped or failed. A card
+      that changed width while not running keeps drawing its held picture
+      at its own size from the card's top-left. A kept document in the helper
       reflows at a new width and paints a dropped picture again when the
       chat draws the card; without one (beyond the 8 routes, after the
       helper's exit or a crash) the card waits. Drawn on screen again, a
