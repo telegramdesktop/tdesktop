@@ -41,7 +41,7 @@ constexpr auto kMaxLines = 6;
 constexpr auto kDraftOpacity = 0.5;
 
 constexpr auto kTextOptions = TextParseOptions{
-	TextParseMultiline | TextParseColorized,
+	TextParseMultiline | TextParseMarkdown | TextParseColorized,
 	0,
 	0,
 	Qt::LayoutDirectionAuto,
