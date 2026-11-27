@@ -164,20 +164,26 @@ struct ProfileSelectionProbe {
 //   chat_data and public_data; the tap, an empty-override host watch and
 //   the played bot armed under the page's key
 //   GlobalMsgId{ FullMsgId(bot->id, MsgId()), session.uniqueId() } in the
-//   run's fixture record; then UserData::setBotProfileWidget(); from then
-//   on the bot's value is watched synchronously, inside the setter that
-//   changes it, before Info's queued refresh can build a page; then
-//   args.afterProfileSet, when set, runs. The wait ends at the
-//   BotWidgetPage of that value in the same layer, with its runtime, or at
-//   kWidgetLayoutBound. The run's context is the page runtime's own.
+//   run's fixture record; then UserData::setBotProfileWidget(), whose
+//   stored value, with the revision the setter stamped, must carry the
+//   case's definition (payload and flags), chat_data and public_data, and
+//   is the run's installed value; from then on the bot's value is watched
+//   synchronously, inside the setter that changes it, before Info's
+//   queued refresh can build a page; then args.afterProfileSet, when set,
+//   runs. The wait ends at the BotWidgetPage of that revision in the same
+//   layer, with its runtime, or at kWidgetLayoutBound. The run's context
+//   is the page runtime's own.
 // Any failure is the run's notRun, by name ("not opened: ...", "not
 // admitted: ...", "not set: ..."), and leaves it incomplete; one before
 // anything was armed closes the profile at once (CloseProfileRun()). A
-// change of the bot's value to anything but the case's while the run owns
-// the key (a server update, a full-user reply, a campaign control)
-// interrupts the run ("interrupted: ..."): it is recorded with the value
-// found, the profile is closed at once, the value left in place, the tap
-// and host watch disarmed, and the played bot disarmed after the close.
+// new definition of the bot's value (a new revision), or none, while the
+// run owns the key (a server update, a full-user reply, a campaign
+// control) interrupts the run ("interrupted: ..."): it is recorded with
+// the value found, the profile is closed at once, the value left in
+// place, the tap and host watch disarmed, and the played bot disarmed
+// after the close. A data-only change of the installed revision (other
+// chat or public data), which the page and its host carry live, is no
+// replacement: it interrupts nothing and is counted.
 void AppendProfileRunStart(
 	not_null<Runner*> runner,
 	const std::shared_ptr<ConformanceState> &state,
@@ -260,12 +266,13 @@ struct RunEndNames {
 // for a chat run or one that opened and armed nothing: stops the
 // full-user observation and the value's watch, hides the fixture window's
 // layers at once (the profile's Info layer with them), clears the bot's
-// profile widget only when it is still the value this run installed,
-// preserving and reporting any other value or its absence, then disarms
-// the tap and the host watch by the kept key and, when a tap was armed,
-// marks the record removed so the shared barrier waits for the page's
-// hosts. The played bot is disarmed by the caller, after it. Its outcome
-// goes into the run's `page` extra and a CONFORMANCE_PROFILE row.
+// profile widget only when it is still the revision this run installed,
+// whatever data-only changes it got, preserving and reporting any other
+// value or its absence, then disarms the tap and the host watch by the
+// kept key and, when a tap was armed, marks the record removed so the
+// shared barrier waits for the page's hosts. The played bot is disarmed
+// by the caller, after it. Its outcome goes into the run's `page` extra
+// and a CONFORMANCE_PROFILE row.
 void CloseProfileRun(
 	ConformanceState &state,
 	ConformanceRun &run,

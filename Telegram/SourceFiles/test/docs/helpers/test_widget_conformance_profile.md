@@ -137,11 +137,16 @@ focus, injection, load show, snapshot and pictures:
   bytes), with its kind's flags and its first spec's `chat_data` and
   `public_data`; the tap, an empty-override host watch and the played bot
   armed under the page key `GlobalMsgId{ FullMsgId(bot->id, MsgId()),
-  session.uniqueId() }` in the run's fixture record, then the setter. From
-  then on the bot's value is watched synchronously ([ownership](#ownership)),
-  and `afterProfileSet` runs when set. `WatchBotWidgetChanges()` rebuilds
-  the content in place (no second refetch) in a later turn; the wait ends
-  at the `BotWidgetPage` of that value with its runtime, or at
+  session.uniqueId() }` in the run's fixture record, then the setter. The
+  value the setter stored, with the revision it stamped
+  (`BotProfileWidget::revision`), must have the case's definition (payload,
+  `canQuery`, `backgroundQuery`: `sameDefinition()`) and its `chatData` and
+  `publicData`, else the run is `not set: ...`; it is the run's installed
+  value. From then on the bot's value is watched synchronously
+  ([ownership](#ownership)), and `afterProfileSet` runs when set.
+  `WatchBotWidgetChanges()` rebuilds the content in place (no second
+  refetch) in a later turn; the wait ends at the `BotWidgetPage` of that
+  revision with its runtime, as Info matches its page, or at
   `kWidgetLayoutBound`. The page is kept in a `QPointer` and read only
   while it is still its wrap's content. A failure before the arming closes
   the profile at once (path `set`).
@@ -161,14 +166,24 @@ The page's key, `GlobalMsgId{ FullMsgId(bot->id, MsgId()),
 session.uniqueId() }`, is shared by every page of the bot, so a page of
 another value would select the case's tap and host watch and be answered
 by its played bot. From the set to its close the run watches the bot's
-value inside the setter that changes it: `Data::Changes::peerUpdated()`
-fires each flag's stream synchronously before it queues the batched
-notification that `WatchBotWidgetChanges()` and Info's queued refresh act
-on, and the runner reads that private stream (`_realtimeStreams` of its
-`_peerChanges`) through the test-only accessor. Any value but the case's,
-or none (an `updateBotProfileWidget` update, a full-user reply, a campaign
-control), interrupts the run in that call, before a page of it can be
-built, even when the case's refresh is already queued: the run's `notRun`
+value inside the setter that changes it, by the installed value's
+revision, as Info's page matches its own.
+`UserData::setBotProfileWidget()` stamps a new definition (another
+payload or flags) with a new revision and announces it, as it announces
+a removal, with `Data::PeerUpdate::Flag::BotProfileWidget`:
+`Data::Changes::peerUpdated()` fires each flag's stream synchronously
+before it queues the batched notification that `WatchBotWidgetChanges()`
+and Info's queued refresh act on, and the runner reads that private stream
+(`_realtimeStreams` of its `_peerChanges`) through the test-only accessor.
+A data-only change (the same definition, other chat or public data) keeps
+the revision and sends no peer update, only
+`BotInfo::profileWidgetDataChanges()`: the page is not rebuilt, its host
+stays and gets the data live, so it is no replacement. It interrupts
+nothing, the value stays the run's, and the run counts it
+(`page.case.dataChanges`). A new revision, or none (an
+`updateBotProfileWidget` update, a full-user reply, a campaign control),
+interrupts the run in that call, before a page of it can be built, even
+when the case's refresh is already queued: the run's `notRun`
 becomes `interrupted: ...`, what the tap, host watch and played bot had
 taken is kept (`page.replacement.holdingThen`), `CloseProfileRun()` (path
 `replaced`) hides the layers at once (the queued refresh, guarded by the
@@ -208,10 +223,10 @@ Each run's `page` extra (completed and incomplete runs) beside
 | --- | --- |
 | `bot` | The bot's peer id. |
 | `open` | `requested`; `boundary` (`lastFullMs`: the bot's full-update time at the boundary, in ms from it, 0 or less unless a control set it ahead, null for a bot never read in full, a diagnostic; `controls`: the campaign controls that ran, `beforeProfileOpen`, `afterProfileSet`); `realtimeFullInfo` (the bot's synchronous `FullInfo` emissions since the boundary, each a full-user reply's application); `fullInfo` and `staleFullInfo` (diagnostics: the batched notifications delivered since the boundary, and those of them delivered while the full-update time had not moved past the boundary's); `admittedOn`, the realtime application the open was admitted on, null without one (`realtime`: its ordinal among those emissions, `appliedMs`: when it fired; diagnostics, never read by the admission: `markerMs`, the full-update time then, `markerMoved`, whether that time had moved past the boundary's, which a timestamp rule would have required, and `batchedBefore` and `staleBefore`, the batched notifications and stale ones delivered before it); `fullMs` (the admitted application's time), `layers` and `content` (the Info layers of the bot's profile and what the one showed at admission), `admitted`, `admittedMs`; every time from the boundary. |
-| `case` | `set` (the setter kept the value), `key`, `payloadBytes`, `canQuery`, `backgroundQuery`, `pageMs` (from the set to the admitted page), `page`, `runtimeKey` (the runtime's own `testKey()`), `keyMatches`, `htmlMatches` (`Runtime::matches()` with the case's file and the runtime's context). |
+| `case` | `set` (the setter kept the value), `revision` (the installed value's, which the setter stamped; null before it stored one), `dataChanges` (the data-only changes of that revision seen while the run owned the key, which interrupt nothing), `key`, `payloadBytes`, `canQuery`, `backgroundQuery`, `pageMs` (from the set to the admitted page), `page`, `runtimeKey` (the runtime's own `testKey()`), `keyMatches`, `htmlMatches` (`Runtime::matches()` with the case's file and the runtime's context). |
 | `snapshot` | After the first result wait: `logical` (body width, viewport, `maxVisibleHeight`, scroll height and top, body height, `chromeTop`, `chromeBottom`), `css` (what they give in CSS px as `BotWidgetPage::refreshGeometry()` computes it: width, viewport floored to hundredths and cut at 4000, content safe area rounded up), `runtime` (state, `_width`, `_maxHeight`, `_viewportHeight`, `_hostViewportHeight`, `_safeArea`, `_hostSafeArea`), `liveSize` (the live core's `RendererSize`: width, viewport, max height, card width, scale, page flag), `core` (address, width, height) and `agrees` (the request against the page's own numbers). Data, never a refusal. |
-| `replacement` | Null unless the run was interrupted ([ownership](#ownership)): `afterSetMs`, `during` (the run's progress then), `value` (the value found: `payloadBytes`, `canQuery`, `backgroundQuery`, whether it has `chatData` and `publicData`; null for none), `preserved` (the run did not clear it), `holdingThen` and `holdingNow` (`factoriesSelected` of the tap, `hostsApplied` of the host watch, `botRequests` of the played bot, at the interruption and when the record is written: equal unless something acquired them after it). |
-| `cleanup` | `path` (`end`, `onFinish`, `open`, `set` or `replaced`), the layers before and after and the pages left, `cleared` and `found` (`installed`, `replaced`, `absent` or `bot-gone`), `disarmed`. |
+| `replacement` | Null unless the run was interrupted ([ownership](#ownership)): `afterSetMs`, `during` (the run's progress then), `value` (the value found: `revision`, `payloadBytes`, `canQuery`, `backgroundQuery`, whether it has `chatData` and `publicData`; null for none), `preserved` (the run did not clear it), `holdingThen` and `holdingNow` (`factoriesSelected` of the tap, `hostsApplied` of the host watch, `botRequests` of the played bot, at the interruption and when the record is written: equal unless something acquired them after it). |
+| `cleanup` | `path` (`end`, `onFinish`, `open`, `set` or `replaced`), the layers before and after and the pages left, `cleared` and `found` (`installed`: the installed revision, whatever data-only changes it got; `replaced`, `absent` or `bot-gone`), `disarmed`. |
 
 The run's `width` is the core's CSS width, whatever it is (no
 `width-mismatch`; 0 in a completed run and null in an incomplete one until
@@ -239,9 +254,10 @@ Refusals, each by name and never a skip:
   notifications and stale ones counted, a widget of the bot's own, not
   exactly one Info layer, a layer not showing the native profile, no page
   of the case within the layout bound),
-  `not set: ...` (no bot, a payload that does not unpack, a value the setter
-  did not keep) and `interrupted: ...` (another value or none while the run
-  owned the key);
+  `not set: ...` (no bot, a payload that does not unpack, a stored value
+  without the case's definition, chat data or public data) and
+  `interrupted: ...` (a new definition or none while the run owned the
+  key; a data-only change interrupts nothing);
 - action refusals: `not-awaiting`, `not-live`, `target-unresolved`,
   `target-outside-viewport`, `chrome-hit`, `target-covered`,
   `input-not-delivered`, `receiver-not-body`, and `page-action-unsupported`
@@ -262,9 +278,10 @@ before anything was armed (`open`, `set`) and at an interruption
 and the value's watch, hides the window's layers at once
 (`Window::Controller::hideSettingsAndLayer()`, which destroys the profile's
 Info layer, its page and runtime), clears the bot's profile widget only while
-it is still the value the run installed, otherwise leaves it and Notes what
-it found, disarms the tap and the host watch by the kept page key, and marks
-the record removed when a tap was armed. The end stage runs for every run
+it is still the revision the run installed (whatever data-only changes it
+got), otherwise leaves it and Notes what it found, disarms the tap and the
+host watch by the kept page key, and marks the record removed when a tap
+was armed. The end stage runs for every run
 whose key had a tap armed (`ProfileRunArmed()`), an interrupted one too:
 it closes (a no-op once closed), then disarms the played bot, runs the
 shared removal of the record, which finds nothing left to hide or destroy,
@@ -342,19 +359,29 @@ post none.
   20 s, though its read was applied after the boundary.
 - **Replacement while the key is armed.** In `afterProfileSet`, post
   `crl::on_main(&bot->session(), callback)` whose callback calls
-  `bot->setBotProfileWidget()` with another value, for example the
-  current one with another `publicData`, or with `std::nullopt`: the
+  `bot->setBotProfileWidget()` with another definition, for example the
+  current value with another `payload` or with `canQuery` and
+  `backgroundQuery` flipped, or with `std::nullopt`: the
   case's batched notification is delivered first and
   queues Info's refresh, then the replacement lands while that refresh is
   still pending. Calling the setter in the control itself covers the
   earlier order, before Info saw the case. Expected: `notRun`
   `interrupted: ...`, a `CONFORMANCE_PROFILE` `replaced` row,
-  `page.replacement` with the value, `preserved` true, `holdingNow` equal
-  to `holdingThen` (no acquisition of the tap, host watch or played bot
-  after the interruption), `page.cleanup.path` `replaced` and
+  `page.replacement` with the value (a `revision` above
+  `page.case.revision`, or null for none), `preserved` true, `holdingNow`
+  equal to `holdingThen` (no acquisition of the tap, host watch or played
+  bot after the interruption), `page.cleanup.path` `replaced` and
   `cleanup.found` `replaced` (or `absent`), the bot still holding the
   replacement afterwards, and the end stage's barrier final (`tap.final`
   in the incomplete entry) before the next run arms the key.
+- **A data-only change is no replacement.** The same callback with the
+  current value and only another `publicData` (or `chatData`) keeps the
+  definition: the setter keeps the revision and sends no peer update, and
+  the page's host takes the bot's current data, live once it runs.
+  Expected: no `replaced` row, `page.replacement` null,
+  `page.case.dataChanges` 1 with `page.case.revision` unchanged, the page
+  admitted and the run completing as without the control, and
+  `cleanup.found` `installed` with `cleared` true.
 
 ## Verification
 

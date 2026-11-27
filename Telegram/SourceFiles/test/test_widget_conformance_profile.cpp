@@ -63,10 +63,11 @@ namespace Test::Conformance {
 // and its admission boundary (|applications| and |applied|: the bot's
 // synchronous FullInfo emissions since it and the first, the one admitted
 // on; |fullInfo| and |staleFullInfo|: its batched notifications, only
-// diagnostics), the value it installed and the watch of it,
-// the admitted page, held weakly, and what each stage read. Every stage
-// reads the page again through CurrentPage(), so nothing dangles across
-// turns.
+// diagnostics), the value it installed (as the setter stored it, with its
+// revision) and the watch of it (|dataChanges|: the data-only changes of
+// that revision seen), the admitted page, held weakly, and what each stage
+// read. Every stage reads the page again through CurrentPage(), so nothing
+// dangles across turns.
 struct ProfileRun {
 	// One manifest action: |json| is what ActionReading::reading gets.
 	struct Action {
@@ -114,6 +115,7 @@ struct ProfileRun {
 	int staleFullInfo = 0;
 	int batchedBefore = 0;
 	int staleBefore = 0;
+	int dataChanges = 0;
 	int layers = 0;
 	int window = -1;
 	bool opened = false;
@@ -588,18 +590,38 @@ template struct PeerChangesAccess<
 		u"shown"_q.arg(chat, unavailable);
 }
 
+// Whether |value| is still the value |profile| installed: the revision
+// UserData::setBotProfileWidget() stamped it with, which Info's page
+// matches its own by. A data-only change (the same payload and flags,
+// other chat or public data) keeps the revision; a new definition gets a
+// new one, and a removal leaves none. The case's own copy before the
+// setter stored it has revision 0, which the setter never stores.
+[[nodiscard]] bool StillInstalled(
+		const ProfileRun &profile,
+		const BotProfileWidget *value) {
+	return value
+		&& profile.installed
+		&& profile.installed->revision
+		&& (value->revision == profile.installed->revision);
+}
+
+// The revision of the installed value, null before the setter stored it.
+[[nodiscard]] QJsonValue RevisionValue(const ProfileRun &profile) {
+	const auto &installed = profile.installed;
+	return (installed && installed->revision)
+		? QJsonValue(installed->revision)
+		: QJsonValue(QJsonValue::Null);
+}
+
 // The page of the installed value in the bot's profile layer, with its
 // runtime, or null.
 [[nodiscard]] Page *MatchingPage(
 		const ConformanceState &state,
 		const ProfileRun &profile) {
-	if (!profile.installed) {
-		return nullptr;
-	}
 	for (const auto wrap : BotWraps(state)) {
 		const auto page = dynamic_cast<Page*>(WrapContent(wrap));
 		if (page
-			&& (PageWidget(page) == *profile.installed)
+			&& StillInstalled(profile, &PageWidget(page))
 			&& PageRuntime(page)) {
 			return page;
 		}
@@ -888,6 +910,7 @@ void CheckOpened(ConformanceState &state, ConformanceRun &run) {
 
 [[nodiscard]] QJsonObject WidgetObject(const BotProfileWidget &widget) {
 	return QJsonObject{
+		{ u"revision"_q, widget.revision },
 		{ u"payloadBytes"_q, int(widget.payload.size()) },
 		{ u"canQuery"_q, widget.canQuery },
 		{ u"backgroundQuery"_q, widget.backgroundQuery },
@@ -896,11 +919,12 @@ void CheckOpened(ConformanceState &state, ConformanceRun &run) {
 	};
 }
 
-// The bot's value changed while the run owned the page's key, inside the
-// setter that changed it: before Info's queued refresh can build a page of
-// the new value, the run is interrupted, its registrations' takings kept,
-// the profile closed (the new value left in place, the tap and host watch
-// disarmed), and the played bot disarmed after that close.
+// The bot's value got a new definition, or none, while the run owned the
+// page's key, inside the setter that changed it: before Info's queued
+// refresh can build a page of the new value, the run is interrupted, its
+// registrations' takings kept, the profile closed (the new value left in
+// place, the tap and host watch disarmed), and the played bot disarmed
+// after that close.
 void Interrupt(
 		ConformanceState &state,
 		ConformanceRun &run,
@@ -911,7 +935,9 @@ void Interrupt(
 	profile.replacedDuring = run.progress;
 	profile.replacement = now ? std::make_optional(*now) : std::nullopt;
 	profile.replacedHolding = HoldingObject(run);
-	const auto by = now ? u"by another value"_q : u"by no value"_q;
+	const auto by = now
+		? u"by another definition, revision %1"_q.arg(now->revision)
+		: u"by no value"_q;
 	if (run.notRun.isEmpty()) {
 		run.notRun = u"interrupted: the bot's profile widget was "
 			u"replaced (%1) while the page's key was armed "
@@ -936,7 +962,11 @@ void Interrupt(
 }
 
 // Watches the bot's value from right after the set, synchronously, until
-// the run's close.
+// the run's close. The setter announces a new definition (a new revision)
+// or a removal with BotProfileWidget, which interrupts the run unless the
+// installed revision is still there; a data-only change of that revision
+// it announces only on BotInfo::profileWidgetDataChanges(), and the page
+// and its host carry it live: it interrupts nothing and is counted.
 void WatchOwnership(
 		ConformanceState &state,
 		ConformanceRun &run,
@@ -950,18 +980,21 @@ void WatchOwnership(
 		auto &owner = raw->runs[index];
 		const auto &profile = *owner.profile;
 		const auto now = bot->botProfileWidget();
-		const auto ours = now
-			&& profile.installed
-			&& (*now == *profile.installed);
-		if (!profile.closed && !ours) {
+		if (!profile.closed && !StillInstalled(profile, now)) {
 			Interrupt(*raw, owner, now);
 		}
+	}, run.profile->ownership);
+	bot->botInfo->profileWidgetDataChanges(
+	) | rpl::on_next([=] {
+		++raw->runs[index].profile->dataChanges;
 	}, run.profile->ownership);
 }
 
 // Arms the page's key in the run's fixture record, then sets the value and
 // watches it; the page the setter's change rebuilds builds its host only
-// later. A failure before the arming closes the profile at once.
+// later. The value the setter stored, with the revision it stamped, must
+// carry the case's definition and data, and becomes the installed value.
+// A failure before the arming closes the profile at once.
 void SetCase(ConformanceState &state, ConformanceRun &run) {
 	run.progress = u"setting the case"_q;
 	auto &profile = *run.profile;
@@ -999,8 +1032,19 @@ void SetCase(ConformanceState &state, ConformanceRun &run) {
 	profile.setAt = crl::now();
 	bot->setBotProfileWidget(widget);
 	const auto now = bot->botProfileWidget();
-	if (!now || (*now != widget)) {
-		const auto left = now ? u"another value"_q : u"no value"_q;
+	const auto defined = now && now->sameDefinition(widget);
+	if (defined) {
+		profile.installed = *now;
+	}
+	const auto left = !now
+		? u"no value"_q
+		: !defined
+		? u"another definition"_q
+		: ((now->chatData != widget.chatData)
+			|| (now->publicData != widget.publicData))
+		? u"other chat or public data"_q
+		: QString();
+	if (!left.isEmpty()) {
 		run.notRun = u"not set: UserData::setBotProfileWidget() left "
 			u"%1"_q.arg(left);
 		return;
@@ -1079,6 +1123,7 @@ void CheckPage(const ConformanceState &state, ConformanceRun &run) {
 	}
 	const auto fields = QJsonObject{
 		{ u"set"_q, profile.set },
+		{ u"revision"_q, RevisionValue(profile) },
 		{ u"key"_q, KeyText(message.key) },
 		{ u"payloadBytes"_q, message.payloadBytes },
 		{ u"pageMs"_q, Since(profile.setAt, profile.pageAt) },
@@ -1651,6 +1696,8 @@ void EndActions(ConformanceRun &run) {
 	const auto background = installed && installed->backgroundQuery;
 	return QJsonObject{
 		{ u"set"_q, profile.set },
+		{ u"revision"_q, RevisionValue(profile) },
+		{ u"dataChanges"_q, profile.dataChanges },
 		{ u"key"_q, key },
 		{ u"payloadBytes"_q, message.payloadBytes },
 		{ u"canQuery"_q, query },
@@ -1714,17 +1761,17 @@ void CloseLayers(const ConformanceState &state, QJsonObject &cleanup) {
 	cleanup.insert(u"pagesAfter"_q, pages);
 }
 
-// Clears the bot's profile widget only while it is the value |run|
-// installed; any other value, or none, is left and named.
+// Clears the bot's profile widget only while it is the revision |run|
+// installed, whatever data-only changes it got; any other value, or none,
+// is left and named.
 void ClearValue(
 		const ConformanceState &state,
 		const ConformanceRun &run,
 		const QString &path,
 		QJsonObject &cleanup) {
-	const auto &installed = *run.profile->installed;
 	const auto bot = LoadedBot(state);
 	const auto current = bot ? bot->botProfileWidget() : nullptr;
-	const auto ours = current && (*current == installed);
+	const auto ours = StillInstalled(*run.profile, current);
 	if (ours) {
 		bot->setBotProfileWidget(std::nullopt);
 	}
@@ -1739,8 +1786,8 @@ void ClearValue(
 	cleanup.insert(u"found"_q, found);
 	if (!ours) {
 		Note(Prefixed(u"%1: at its close (%2) the bot's profile "
-			u"widget was not the value this run installed (%3), "
-			u"so it was left as it was"_q.arg(
+			u"widget was not the revision this run installed "
+			u"(%3), so it was left as it was"_q.arg(
 				run.key,
 				path,
 				found)));
@@ -2103,7 +2150,10 @@ ConformanceRun ProfileModelRun() {
 	profile.bot = peerFromUser(UserId(BareId(1)));
 	profile.opened = profile.admitted = profile.set = true;
 	profile.applied = profile.applications = profile.fullInfo = 1;
-	profile.installed = BotProfileWidget{ .payload = QByteArray("x") };
+	profile.installed = BotProfileWidget{
+		.payload = QByteArray("x"),
+		.revision = 1,
+	};
 	profile.pageText = u"Info::Profile::BotWidgetPage"_q;
 	profile.snapshot = QJsonObject{ { u"read"_q, true } };
 	result.result.present = true;
@@ -2483,9 +2533,12 @@ QStringList ProfileNotes(const ConformanceState &state) {
 		u"entry's profile kind (isCopy/canQuery/backgroundQuery: "
 		u"profile-prestart F/F/F, profile F/T/T) and its first "
 		u"spec's chat_data and public_data: no server call sets the "
-		u"widget. The page rebuilds in place without a second "
-		u"full-user read; its host gets the page's own context "
-		u"(surface profile, no chat type: message.derived), "
+		u"widget. The value the setter stored, with the revision it "
+		u"stamped, must carry the case's payload, flags, chat_data "
+		u"and public_data, and is the run's installed value "
+		u"(page.case.revision). The page rebuilds in place without a "
+		u"second full-user read; its host gets the page's own "
+		u"context (surface profile, no chat type: message.derived), "
 		u"viewport, content safe area and size request, never the "
 		u"reference profile's numbers, and the device safe area of "
 		u"the host defaults. The tap, the host watch and the played "
@@ -2512,19 +2565,26 @@ QStringList ProfileNotes(const ConformanceState &state) {
 	result.push_back(ProfileInsetNote());
 	result.push_back(u"profile ownership: from the set to its close the "
 		u"run watches the bot's value inside the setter that changes "
-		u"it; any other value, or none (a server update, a full-user "
-		u"reply, a campaign control), interrupts the run by name "
-		u"before Info's queued refresh can build a page of it: the "
-		u"profile is closed at once, the new value left in place, "
-		u"the tap and host watch disarmed and then the played bot "
-		u"(page.replacement: the value found, preserved, and what "
-		u"the tap, host watch and played bot had taken then and have "
-		u"taken now)."_q);
+		u"it, by the installed value's revision, as Info's page "
+		u"matches its own; a new definition (another payload or "
+		u"flags: a new revision), or none (a server update, a "
+		u"full-user reply, a campaign control), interrupts the run "
+		u"by name before Info's queued refresh can build a page of "
+		u"it: the profile is closed at once, the new value left in "
+		u"place, the tap and host watch disarmed and then the played "
+		u"bot (page.replacement: the value found, preserved, and "
+		u"what the tap, host watch and played bot had taken then and "
+		u"have taken now). A data-only change (the same payload and "
+		u"flags, other chat or public data) keeps the revision, the "
+		u"page and its host, which carry it live: it is no "
+		u"replacement, interrupts nothing and is counted "
+		u"(page.case.dataChanges)."_q);
 	result.push_back(u"profile cleanup: each profile run's end, and "
 		u"Runner::onFinish, hide the window's layers (the profile's "
 		u"with them), clear the bot's profile widget only while it "
-		u"is still the value the run installed (page.cleanup says "
-		u"what it found), disarm the page key's tap and host watch, "
+		u"is still the revision the run installed, whatever "
+		u"data-only changes it got (page.cleanup says what it "
+		u"found), disarm the page key's tap and host watch, "
 		u"and wait for the page's hosts as a message's removal does, "
 		u"before the next run arms the same key; a run refused "
 		u"before anything was armed closes its profile at once."_q);

@@ -334,13 +334,15 @@ Use something else when:
 - **Profile cases.** A profile run opens the bot's profile, sets the case
   locally as its profile widget after the synchronous application of a
   full-user reply of the bot after the open's admission boundary, is
-  interrupted by name when the bot's value changes while it owns the
-  page's key, and reads the page's runtime through the shared result, log
-  and barrier stages; its width is the page's, it has no compose field or
-  focus oracle, its content safe area is the page chrome's measured
-  insets, recorded and permitted (never `safe-area-not-zero`, though a
-  loaded run without a reading is `safe-area-unmeasured`), and only
-  manifest taps are performed, through QPA on the page body
+  interrupted by name when the bot's value gets a new definition (a new
+  revision) or none while it owns the page's key, a data-only change
+  being carried live, and reads the page's runtime through the shared
+  result, log and barrier stages; its width is the page's, it has no
+  compose field or focus oracle, its content safe area is the page
+  chrome's measured insets, recorded and permitted (never
+  `safe-area-not-zero`, though a loaded run without a reading is
+  `safe-area-unmeasured`), and only manifest taps are performed, through
+  QPA on the page body
   ([profile cases](#profile-cases)).
 - **Not measured.** Widths 360 and 430 (a chat run's width is fixed at
   390), other platforms, whole-process network traffic, pixels of the
@@ -905,8 +907,8 @@ outgoing-message watcher, aborts every pointer sequence still
 running (its held buttons released and the list left), keeps every
 incomplete run's last tap reading, closes every profile run's page as its
 end stage does (`CloseProfileRun()`: the layers hidden, the bot's profile
-widget cleared only while it is still the run's own value, the page key's
-tap and host watch disarmed;
+widget cleared only while it is still the run's own revision, the page
+key's tap and host watch disarmed;
 [profile cases](#profile-cases)), disarms every played bot by its run's kept
 key (the records stay with the runs), runs the fixture's idempotent release
 (every tap disarmed by its kept key, every widget and filler message
@@ -1092,21 +1094,27 @@ caller's contract:
   notification, one still queued for a read applied before the boundary
   among them, admits nothing), the case is set locally with
   `UserData::setBotProfileWidget()` from the entry's HTML, its kind's
-  flags and its first spec's state; no server call sets it. The tap, host
+  flags and its first spec's state; no server call sets it. The value the
+  setter stored, with the revision it stamped, must carry the case's
+  definition and state, and is the run's installed value. The tap, host
   watch and played bot are armed under the page's key in the run's fixture
   record, so the shared result, log, death and barrier stages read the
   page's runtime (`RunRuntime()` and `RunHostPresent()` branch to it).
 - **Ownership.** From the set to its close the run watches the bot's value
-  synchronously, inside the setter; any other value, or none, interrupts
-  the run by name (`interrupted: ...`) before Info's queued refresh can
-  build a page of it: the profile is closed at once, the new value left in
-  place, the key's registrations retired, and the run's `page.replacement`
-  records the value and what the registrations had taken then and now.
+  synchronously, inside the setter, by the installed revision, as Info
+  matches its page; a new definition (a new revision), or none,
+  interrupts the run by name (`interrupted: ...`) before Info's queued
+  refresh can build a page of it: the profile is closed at once, the new
+  value left in place, the key's registrations retired, and the run's
+  `page.replacement` records the value and what the registrations had
+  taken then and now. A data-only change (other chat or public data on the
+  same definition) keeps the page and its host, which carry it live: it is
+  no replacement, and `page.case.dataChanges` counts it.
 - **Controls.** `beforeProfileOpen` and `afterProfileSet` let the evidence
   campaign's overlay queue a stale `FullInfo`, start a read the open joins
   (also beside a stale stamp, for the same-tick admission), or replace the
-  value while the key is armed, at those two points; an ordinary launch
-  leaves them empty
+  value's definition while the key is armed, at those two points; an
+  ordinary launch leaves them empty
   ([controls](test_widget_conformance_profile.md#controls)).
 - **Readings.** `width` is the page core's CSS width, with no
   `width-mismatch`; the run's `page` extra keeps the open, the case and a
@@ -1125,7 +1133,7 @@ caller's contract:
   nothing is sent; any other action is refused `page-action-unsupported`.
 - **Cleanup.** The end stage and `Runner::onFinish` close the profile
   layer, clear the bot's profile widget only while it is the run's own
-  value (reporting any other), disarm the page key and wait for the page's
+  revision (reporting any other), disarm the page key and wait for the page's
   hosts with the shared barrier before the next run arms the same key; a
   run refused before anything was armed closes its profile at once.
 
