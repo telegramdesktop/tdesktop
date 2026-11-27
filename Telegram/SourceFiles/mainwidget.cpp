@@ -59,6 +59,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_drag_area.h"
 #include "history/history_item_helpers.h" // GetErrorForSending.
 #include "history/history_widget.h"
+#include "info/profile/info_profile_bot_widget_page.h"
 #include "info/info_memento.h"
 #include "inline_bots/inline_bot_layout_item.h"
 #include "lang/lang_cloud_manager.h"
@@ -2149,14 +2150,32 @@ void MainWidget::showNewSection(
 		thirdSectionTop,
 		_thirdColumnWidth,
 		height() - thirdSectionTop);
-	auto newThirdSection = (isThreeColumn() && params.thirdColumn)
+	const auto mainSectionTop = getMainSectionTop();
+	const auto newMainGeometry = QRect(
+		_history->x(),
+		mainSectionTop,
+		_history->width(),
+		height() - mainSectionTop);
+	const auto third = isThreeColumn() && params.thirdColumn;
+	const auto layerRect = parentWidget()->rect();
+	if (Info::Profile::ShowBotWidgetPageWhenReady(
+			_controller,
+			this,
+			memento.get(),
+			params,
+			layerRect,
+			third ? newThirdGeometry : newMainGeometry,
+			third,
+			animatesNewSection(params, third))) {
+		return;
+	}
+	auto newThirdSection = third
 		? memento->createWidget(
 			this,
 			_controller,
 			Column::Third,
 			newThirdGeometry)
 		: nullptr;
-	const auto layerRect = parentWidget()->rect();
 	if (newThirdSection) {
 		saveInStack = false;
 	} else if (auto layer = memento->createLayer(_controller, layerRect)) {
@@ -2173,12 +2192,6 @@ void MainWidget::showNewSection(
 
 	_a_dialogsWidth.stop();
 
-	auto mainSectionTop = getMainSectionTop();
-	auto newMainGeometry = QRect(
-		_history->x(),
-		mainSectionTop,
-		_history->width(),
-		height() - mainSectionTop);
 	auto newMainSection = newThirdSection
 		? nullptr
 		: memento->createWidget(
@@ -2192,25 +2205,9 @@ void MainWidget::showNewSection(
 		&& !newThirdSection
 		&& (_mainSection != nullptr);
 
-	auto animatedShow = [&] {
-		if (_showAnimation
-			|| Core::App().passcodeLocked()
-			|| (params.animated == anim::type::instant)
-			|| memento->instant()) {
-			return false;
-		}
-		if (fromBottom) {
-			return true;
-		}
-		if (!isOneColumn() && params.way == SectionShow::Way::ClearStack) {
-			return false;
-		} else if (isOneColumn()
-			|| (newThirdSection && _thirdSection)
-			|| (newMainSection && isMainSectionShown())) {
-			return true;
-		}
-		return false;
-	}();
+	auto animatedShow = animatesNewSection(
+		params,
+		(newThirdSection != nullptr));
 	auto animationParams = animatedShow
 		? (newThirdSection
 			? prepareThirdSectionAnimation(newThirdSection)
@@ -2281,6 +2278,24 @@ void MainWidget::showNewSection(
 
 	floatPlayerCheckVisibility();
 	orderWidgets();
+}
+
+bool MainWidget::animatesNewSection(
+		const SectionShow &params,
+		bool third) const {
+	if (_showAnimation
+		|| Core::App().passcodeLocked()
+		|| (params.animated == anim::type::instant)) {
+		return false;
+	} else if (params.slideFromBottom && !third && _mainSection) {
+		return true;
+	} else if (!isOneColumn()
+		&& (params.way == SectionShow::Way::ClearStack)) {
+		return false;
+	}
+	return isOneColumn()
+		|| (third && _thirdSection)
+		|| (!third && isMainSectionShown());
 }
 
 void MainWidget::checkMainSectionToLayer() {

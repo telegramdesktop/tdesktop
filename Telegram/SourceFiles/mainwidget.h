@@ -288,6 +288,9 @@ private:
 	void showNewSection(
 		std::shared_ptr<Window::SectionMemento> memento,
 		const SectionShow &params);
+	[[nodiscard]] bool animatesNewSection(
+		const SectionShow &params,
+		bool third) const;
 	void destroyThirdSection();
 
 	Window::SectionSlideParams prepareThirdSectionAnimation(Window::SectionWidget *section);

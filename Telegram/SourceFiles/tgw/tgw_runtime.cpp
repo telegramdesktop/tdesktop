@@ -529,7 +529,7 @@ void ApplyTheme(
 	Expects(page == !descriptor.view);
 	Expects(page == !descriptor.item);
 	Expects(!page
-		|| (descriptor.page->shown
+		|| (descriptor.page->preparing
 			&& descriptor.page->current
 			&& descriptor.page->cursorChanged));
 
@@ -1587,7 +1587,7 @@ void Runtime::ScheduleStarts() {
 			if (runtime->_state == State::Waiting) {
 				++waiting;
 			}
-			if (runtime->_visible) {
+			if (runtime->displayed()) {
 				++visibleOwned;
 			}
 		} else if (!runtime->wantsStart()) {
@@ -1649,7 +1649,7 @@ Runtime *Runtime::FindVictim() {
 	auto result = (Runtime*)nullptr;
 	for (const auto &runtime : Runtimes().list) {
 		if (runtime->heavy()
-			&& !runtime->_visible
+			&& !runtime->displayed()
 			&& (!result || runtime->_hiddenSerial < result->_hiddenSerial)) {
 			result = runtime.get();
 		}
@@ -1715,7 +1715,7 @@ bool Runtime::storageRetiring() const {
 
 bool Runtime::wantsStart() {
 	if (!demanded()
-		|| !_visible
+		|| !displayed()
 		|| heavy()
 		|| !startable()
 		|| storageRetiring()) {
@@ -1746,9 +1746,13 @@ bool Runtime::queryVisible() const {
 			&& (!_window || _window->isHidden() || _window->isMinimized()))) {
 		return false;
 	} else if (_page) {
-		return _page->shown();
+		return _page->widget->isVisible();
 	}
 	return _item->history()->owner().queryItemVisibility(_item, _view);
+}
+
+bool Runtime::displayed() const {
+	return _visible || (_page && _page->preparing());
 }
 
 bool Runtime::watchedOnScreen() const {
@@ -1979,7 +1983,7 @@ void Runtime::stopForRun(const HostedDecision &decision) {
 	retire(State::Stopped);
 	addNote(u"Stopped (fatal): "_q + _stopReason);
 	displayChanged(true);
-	if (!_visible) {
+	if (!displayed()) {
 		release();
 	}
 }
@@ -2437,7 +2441,7 @@ void Runtime::coreStopped(not_null<RendererCore*> renderer, bool client) {
 		markHeight(true);
 	}
 	displayChanged(true);
-	if (!_visible) {
+	if (!displayed()) {
 		release();
 	}
 }
@@ -2765,7 +2769,7 @@ void Runtime::displayChanged(bool repaint) {
 		}
 	}
 	const auto now = height();
-	const auto hidden = !_visible
+	const auto hidden = !displayed()
 		&& (_state == State::Live || _state == State::Stopped);
 	markHeight(hidden);
 	const auto resize = (_shownHeight != now);

@@ -205,10 +205,7 @@ void LayerWidget::parentResized() {
 	//} else if (_controller->canShowThirdSectionWithoutResize()) {
 	//	takeToThirdSection();
 	} else {
-		auto newWidth = std::min(
-			parentWidth - 2 * st::infoMinimalLayerMargin,
-			st::infoDesiredWidth);
-		resizeToWidth(newWidth);
+		resizeToWidth(MaxVisibleSize(parentSize).width());
 	}
 }
 
@@ -271,6 +268,18 @@ int LayerWidget::MinimalSupportedWidth() {
 	return st::infoMinimalWidth + minimalMargins;
 }
 
+QSize LayerWidget::MaxVisibleSize(QSize parent) {
+	const auto top = std::clamp(
+		parent.height() / 24,
+		st::infoLayerTopMinimal,
+		st::infoLayerTopMaximal);
+	return QSize(
+		std::min(
+			parent.width() - 2 * st::infoMinimalLayerMargin,
+			st::infoDesiredWidth),
+		parent.height() - top);
+}
+
 int LayerWidget::resizeGetHeight(int newWidth) {
 	if (!parentWidget() || !_contentWrap || !newWidth) {
 		return 0;
@@ -301,15 +310,12 @@ QRect LayerWidget::countGeometry(int newWidth) {
 	const auto &parentSize = parentWidget()->size();
 	const auto windowWidth = parentSize.width();
 	const auto windowHeight = parentSize.height();
+	const auto maxVisibleHeight = MaxVisibleSize(parentSize).height();
 	const auto newLeft = (windowWidth - newWidth) / 2;
-	const auto newTop = std::clamp(
-		windowHeight / 24,
-		st::infoLayerTopMinimal,
-		st::infoLayerTopMaximal);
+	const auto newTop = windowHeight - maxVisibleHeight;
 	const auto newBottom = newTop;
 
 	const auto bottomRadius = st::boxRadius;
-	const auto maxVisibleHeight = windowHeight - newTop;
 	// Top rounding is included in _contentWrapHeight.
 	auto desiredHeight = _contentWrapHeight + bottomRadius;
 	accumulate_min(desiredHeight, maxVisibleHeight - newBottom);

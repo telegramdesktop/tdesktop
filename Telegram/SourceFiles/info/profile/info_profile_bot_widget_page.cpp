@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_bot_widget_page.h"
 
 #include "apiwrap.h"
+#include "base/timer.h"
 #include "data/data_changes.h"
 #include "data/data_chat_participant_status.h"
 #include "info/profile/info_profile_badge.h"
@@ -17,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_values.h"
 #include "info/profile/info_profile_widget.h"
 #include "info/info_controller.h"
+#include "info/info_layer_widget.h"
 #include "info/info_memento.h"
 #include "info/info_wrap_widget.h"
 #include "inline_bots/bot_attach_web_view.h"
@@ -58,6 +60,7 @@ namespace Info::Profile {
 namespace {
 
 constexpr auto kPercent = 100;
+constexpr auto kMaxOpenHold = crl::time(1000);
 
 [[nodiscard]] int CssCeil(int logical) {
 	return int(std::ceil(Tgw::CssFromLogical(logical)));
@@ -212,12 +215,32 @@ struct ChromeStyle {
 		QSize(st.rippleAreaSize, st.rippleAreaSize)));
 }
 
+[[nodiscard]] const BotProfileWidget *AllowedWidget(not_null<UserData*> bot) {
+	const auto widget = bot->botProfileWidget();
+	return (widget && PageAllowed(bot)) ? widget : nullptr;
+}
+
+[[nodiscard]] bool OpensWidgetPage(not_null<Info::Memento*> memento) {
+	if (!memento->stackSize() || memento->hasDyingContent()) {
+		return false;
+	}
+	const auto profile = dynamic_cast<Memento*>(memento->content().get());
+	const auto bot = (profile
+		&& !profile->topic()
+		&& !profile->sublist()
+		&& !profile->savedMessages()
+		&& !profile->nativeProfile())
+		? profile->peer()->asBot()
+		: nullptr;
+	return bot && AllowedWidget(bot);
+}
+
 } // namespace
 
 std::optional<BotWidgetPageDescriptor> LookupBotWidgetPage(
 		not_null<UserData*> bot) {
-	const auto widget = bot->botProfileWidget();
-	if (!widget || !PageAllowed(bot)) {
+	const auto widget = AllowedWidget(bot);
+	if (!widget) {
 		return std::nullopt;
 	}
 	auto html = Tgw::UnpackPayload(widget->payload);
@@ -330,9 +353,7 @@ void BotWidgetPage::setupRuntime(const BotWidgetPageDescriptor &descriptor) {
 		.page = Tgw::RuntimePage{
 			.bot = descriptor.bot,
 			.widget = _body,
-			.shown = [=] {
-				return _body->isVisible();
-			},
+			.preparing = [=] { return (_primed != nullptr); },
 			.current = [=] {
 				return SnapshotCurrent(_bot, _widget, _wallet);
 			},
@@ -826,6 +847,7 @@ void BotWidgetPage::refreshGeometry() {
 	if (!_geometryReady) {
 		_geometryReady = true;
 		_body->update();
+		startPrimed();
 	}
 	resizeBody();
 }
@@ -871,6 +893,40 @@ void BotWidgetPage::documentChanged() {
 	_body->update();
 	syncInput();
 	updateCursor();
+	checkPrimed();
+}
+
+void BotWidgetPage::prime(Fn<void()> ready) {
+	_primed = std::move(ready);
+	startPrimed();
+	checkPrimed();
+}
+
+void BotWidgetPage::startPrimed() {
+	if (_primed && applyRenderTarget()) {
+		_runtime->painted();
+	}
+}
+
+void BotWidgetPage::checkPrimed() {
+	if (!_primed) {
+		return;
+	}
+	const auto core = _runtime->core();
+	if ((core && core->frameBytes() > 0) || stopped()) {
+		crl::on_main(this, _primed);
+	} else if (core) {
+		core->requestFrame();
+	}
+}
+
+bool BotWidgetPage::applyRenderTarget() {
+	if (!_geometryReady) {
+		return false;
+	}
+	_runtime->setWindow(_body->window());
+	_runtime->setCut(Images::CornersMaskRef(), false);
+	return true;
 }
 
 void BotWidgetPage::routeWheels(not_null<Ui::RpWidget*> control) {
@@ -884,10 +940,7 @@ void BotWidgetPage::routeWheels(not_null<Ui::RpWidget*> control) {
 
 void BotWidgetPage::paintBody(QRect clip) {
 	auto p = Painter(_body.get());
-	if (_geometryReady) {
-		_runtime->setWindow(_body->window());
-		_runtime->setCut(Images::CornersMaskRef(), false);
-	}
+	const auto ready = applyRenderTarget();
 	const auto core = _runtime->core();
 	const auto document = QRect(0, 0, _width, documentHeight().value_or(0));
 	const auto picture = (core && !document.isEmpty())
@@ -911,7 +964,7 @@ void BotWidgetPage::paintBody(QRect clip) {
 	} else {
 		PaintDocument(p, clip, bg, document, picture);
 	}
-	if (_geometryReady) {
+	if (ready) {
 		_runtime->painted();
 	}
 	if (stopped()) {
@@ -947,6 +1000,9 @@ base::EventFilterResult BotWidgetPage::bodyEvent(not_null<QEvent*> e) {
 		return pointerPressed(static_cast<QMouseEvent*>(e.get()));
 	case QEvent::MouseButtonRelease:
 		return pointerReleased(static_cast<QMouseEvent*>(e.get()));
+	case QEvent::Show:
+		_primed = nullptr;
+		break;
 	case QEvent::Hide:
 		cancelInput();
 		break;
@@ -1108,6 +1164,66 @@ std::shared_ptr<ContentMemento> BotWidgetPage::doCreateMemento() {
 	auto result = std::make_shared<Memento>(controller());
 	result->setScrollTop(_restoreTop.value_or(scrollTopSave()));
 	return result;
+}
+
+bool ShowBotWidgetPageWhenReady(
+		not_null<Window::SessionController*> controller,
+		not_null<QWidget*> parent,
+		not_null<Window::SectionMemento*> memento,
+		const Window::SectionShow &params,
+		QRect layer,
+		QRect section,
+		bool third,
+		bool sectionAnimated) {
+	const auto deadline = crl::now() + kMaxOpenHold;
+	const auto info = dynamic_cast<Info::Memento*>(memento.get());
+	if (!info
+		|| anim::Disabled()
+		|| (params.activation == anim::activation::background)
+		|| !OpensWidgetPage(info)) {
+		return false;
+	}
+	const auto layered = !third && info->opensLayer(layer);
+	if (!layered && !sectionAnimated) {
+		return false;
+	}
+	const auto size = layered
+		? LayerWidget::MaxVisibleSize(layer.size())
+		: section.size();
+	const auto wrap = Ui::CreateChild<WrapWidget>(
+		parent.get(),
+		controller,
+		(layered ? Wrap::Layer : third ? Wrap::Side : Wrap::Narrow),
+		info);
+	wrap->hide();
+	wrap->updateGeometry(
+		QRect(QPoint(), size),
+		false,
+		true,
+		0,
+		size.height());
+	Ui::SendPendingMoveResizeEvents(wrap);
+	const auto taken = wrap->lifetime().make_state<bool>(false);
+	const auto show = [=] {
+		if (!std::exchange(*taken, true)) {
+			const auto moved = std::make_shared<MoveMemento>(
+				object_ptr<WrapWidget>::fromRaw(wrap));
+			controller->showSection(moved, params);
+		}
+	};
+	const auto page = dynamic_cast<BotWidgetPage*>(wrap->content().get());
+	if (page) {
+		page->prime(crl::guard(wrap, show));
+	}
+	const auto left = deadline - crl::now();
+	if (!page || left <= 0) {
+		show();
+	} else {
+		wrap->lifetime().make_state<base::Timer>(show)->callOnce(
+			left,
+			Qt::PreciseTimer);
+	}
+	return true;
 }
 
 } // namespace Info::Profile

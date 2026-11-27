@@ -35,9 +35,11 @@ SectionWidget::SectionWidget(
 	QWidget *parent,
 	not_null<Window::SessionController*> window,
 	Wrap wrap,
-	not_null<MoveMemento*> memento)
+	not_null<MoveMemento*> memento,
+	const QRect &geometry)
 : Window::SectionWidget(parent, window)
 , _content(memento->takeContent(this, wrap)) {
+	setGeometry(geometry);
 	init();
 }
 

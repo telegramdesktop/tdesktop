@@ -21,11 +21,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/style/style_core_direction.h"
 #include "ui/style/style_core_scale.h"
 #include "ui/painter.h"
+#include "ui/round_rect.h"
+
+#include <QtGui/QGuiApplication>
 
 #include "styles/style_chat.h"
 #include "styles/style_tgw.h"
-
-#include <QtGui/QGuiApplication>
 
 namespace HistoryView {
 namespace {
@@ -49,6 +50,24 @@ constexpr auto kMaxSafeAreaCorner = 200;
 	return (device && device->devType() == QInternal::Widget)
 		? static_cast<QWidget*>(device)
 		: nullptr;
+}
+
+void PaintKeptFrame(
+		QPainter &p,
+		QRect card,
+		Ui::BubbleRounding rounding,
+		const QImage &frame) {
+	p.save();
+	auto hq = PainterHighQualityEnabler(p);
+	const auto clip = Ui::ComplexRoundedRectPath(
+		card,
+		Ui::BubbleCornerRadius(rounding.topLeft),
+		Ui::BubbleCornerRadius(rounding.topRight),
+		Ui::BubbleCornerRadius(rounding.bottomLeft),
+		Ui::BubbleCornerRadius(rounding.bottomRight));
+	p.setClipPath(clip, Qt::IntersectClip);
+	p.drawImage(card.topLeft(), frame);
+	p.restore();
 }
 
 [[nodiscard]] int CurrentModifiers() {
@@ -417,16 +436,20 @@ void HtmlWidget::draw(Painter &p, const PaintContext &context) const {
 		const auto square = infoHeight()
 			? RectParts(RectPart::FullBottom)
 			: RectParts();
+		const auto rounding = adjustedBubbleRounding(square);
 		_runtime->setCut(
-			MediaRoundingMask(adjustedBubbleRounding(square)),
+			MediaRoundingMask(rounding),
 			(_anchors.height <= 0));
 		if (const auto core = _runtime->core()) {
-			const auto frame = core->frame(card.size());
-			if (!frame.isNull()) {
+			auto current = false;
+			const auto frame = core->frame(card.size(), &current);
+			if (current) {
 				p.save();
 				p.setClipRect(card, Qt::IntersectClip);
 				p.drawImage(card.topLeft(), frame);
 				p.restore();
+			} else if (!frame.isNull()) {
+				PaintKeptFrame(p, card, rounding, frame);
 			}
 		}
 		_runtime->painted();

@@ -1297,7 +1297,10 @@ bool RendererCore::acceptsInput() const {
 		&& !_detached
 		&& !_frozen
 		&& !_stopped
-		&& _hasContent;
+		&& _hasContent
+		&& (_drawnSerial
+			? (_drawnSerial == _sizeSerial)
+			: _frame.isNull());
 }
 
 void RendererCore::pointerEnter() {
@@ -1467,6 +1470,9 @@ void RendererCore::setSize(RendererSize size) {
 	if (_sizeSerial && (_size == size)) {
 		return;
 	}
+	if (pressed() || _input.fingerPressed || _menu) {
+		resetInput();
+	}
 	_size = size;
 	work([size, serial = ++_sizeSerial](RendererWork &work) {
 		work.setSize(size, serial);
@@ -1511,25 +1517,31 @@ bool RendererCore::stopFatal() const {
 	return _stopFatal;
 }
 
-QImage RendererCore::frame(QSize cardArea) {
+QImage RendererCore::frame(QSize cardArea, bool *current) {
 	const auto held = !_frame.isNull()
 		&& (_frameSerial == _sizeSerial)
 		&& (_frameArea == cardArea)
 		&& (_frameRatio == style::DevicePixelRatio());
 	const auto outdated = _pictures->takeOutdated();
 	if (base::take(_refresh) || outdated || !held) {
-		work([](RendererWork &work) {
-			work.demand();
-		});
+		requestFrame();
 	}
-	if (!held) {
-		return QImage();
-	} else if (base::take(_undrawn)) {
+	if (!_frame.isNull()) {
+		_drawnSerial = _frameSerial;
+	}
+	if (held && base::take(_undrawn)) {
 		work([](RendererWork &work) {
 			work.drawn();
 		});
 	}
+	if (current) {
+		*current = held;
+	}
 	return _frame;
+}
+
+void RendererCore::requestFrame() {
+	work([](RendererWork &work) { work.demand(); });
 }
 
 int64 RendererCore::frameBytes() const {

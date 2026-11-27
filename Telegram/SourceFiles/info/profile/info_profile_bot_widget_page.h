@@ -50,6 +50,16 @@ void WatchBotWidgetChanges(
 	not_null<UserData*> user,
 	const BotWidgetPageDescriptor *page);
 
+[[nodiscard]] bool ShowBotWidgetPageWhenReady(
+	not_null<Window::SessionController*> controller,
+	not_null<QWidget*> parent,
+	not_null<Window::SectionMemento*> memento,
+	const Window::SectionShow &params,
+	QRect layer,
+	QRect section,
+	bool third,
+	bool sectionAnimated);
+
 class BotWidgetPage final : public ContentWidget {
 public:
 	BotWidgetPage(
@@ -67,6 +77,8 @@ public:
 	void enableBackButton() override;
 	void applyAdditionalScroll(int additionalScroll) override;
 	rpl::producer<QString> title() override;
+
+	void prime(Fn<void()> ready);
 
 private:
 	enum class Action : uchar {
@@ -103,6 +115,9 @@ private:
 	void restoreScroll(int top);
 	void scrolled(int top);
 	void documentChanged();
+	void startPrimed();
+	void checkPrimed();
+	[[nodiscard]] bool applyRenderTarget();
 	void routeWheels(not_null<Ui::RpWidget*> control);
 	void paintBody(QRect clip);
 	[[nodiscard]] base::EventFilterResult bodyEvent(not_null<QEvent*> e);
@@ -134,6 +149,7 @@ private:
 	base::unique_qptr<Ui::IconButton> _menuToggle;
 	base::unique_qptr<Ui::RoundButton> _action;
 	base::unique_qptr<Ui::PopupMenu> _menu;
+	Fn<void()> _primed;
 	std::unique_ptr<Tgw::Runtime> _runtime;
 	base::weak_ptr<Tgw::RendererCore> _pressed;
 	base::weak_ptr<Tgw::RendererCore> _entered;

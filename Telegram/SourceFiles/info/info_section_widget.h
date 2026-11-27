@@ -33,7 +33,8 @@ public:
 		QWidget *parent,
 		not_null<Window::SessionController*> window,
 		Wrap wrap,
-		not_null<MoveMemento*> memento);
+		not_null<MoveMemento*> memento,
+		const QRect &geometry);
 	~SectionWidget();
 
 	Dialogs::RowDescriptor activeChat() const override;

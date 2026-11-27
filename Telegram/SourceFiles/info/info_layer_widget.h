@@ -44,6 +44,7 @@ public:
 	bool closeByBackButton() override;
 
 	static int MinimalSupportedWidth();
+	[[nodiscard]] static QSize MaxVisibleSize(QSize parent);
 
 	~LayerWidget();
 

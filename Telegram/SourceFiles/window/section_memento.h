@@ -37,9 +37,6 @@ public:
 			const QRect &geometry) {
 		return nullptr;
 	}
-	[[nodiscard]] virtual bool instant() const {
-		return false;
-	}
 
 	[[nodiscard]] virtual Data::ForumTopic *topicForRemoveRequests() const {
 		return nullptr;

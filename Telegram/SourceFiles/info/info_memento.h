@@ -82,6 +82,8 @@ public:
 	object_ptr<Ui::LayerWidget> createLayer(
 		not_null<Window::SessionController*> controller,
 		const QRect &geometry) override;
+	[[nodiscard]] bool opensLayer(const QRect &geometry) const;
+	[[nodiscard]] bool hasDyingContent() const;
 
 	rpl::producer<> removeRequests() const override {
 		return _removeRequests.events();
@@ -145,7 +147,6 @@ private:
 		Section section);
 
 	void removeThread(not_null<Data::Thread*> thread);
-	[[nodiscard]] bool hasDyingContent() const;
 	[[nodiscard]] History *removeDyingContent();
 
 	std::vector<std::shared_ptr<ContentMemento>> _stack;
@@ -169,10 +170,6 @@ public:
 	object_ptr<Ui::LayerWidget> createLayer(
 		not_null<Window::SessionController*> controller,
 		const QRect &geometry) override;
-
-	bool instant() const override {
-		return true;
-	}
 
 	object_ptr<WrapWidget> takeContent(
 		QWidget *parent,

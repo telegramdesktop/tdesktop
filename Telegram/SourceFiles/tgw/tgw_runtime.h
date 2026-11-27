@@ -79,7 +79,7 @@ struct ContentSafeArea {
 struct RuntimePage {
 	not_null<UserData*> bot;
 	not_null<QWidget*> widget;
-	Fn<bool()> shown;
+	Fn<bool()> preparing;
 	Fn<bool()> current;
 	Fn<void()> cursorChanged;
 };
@@ -230,6 +230,7 @@ private:
 	[[nodiscard]] bool wantsStart();
 	[[nodiscard]] bool runsDeciding(const HostedRun *self = nullptr) const;
 	[[nodiscard]] bool queryVisible() const;
+	[[nodiscard]] bool displayed() const;
 	[[nodiscard]] bool watchedOnScreen() const;
 
 	void recordStop(not_null<RendererCore*> renderer);

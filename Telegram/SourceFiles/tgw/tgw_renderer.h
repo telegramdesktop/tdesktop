@@ -219,7 +219,8 @@ public:
 	[[nodiscard]] bool stopped() const;
 	[[nodiscard]] const QString &stopReason() const;
 	[[nodiscard]] bool stopFatal() const;
-	[[nodiscard]] QImage frame(QSize cardArea);
+	[[nodiscard]] QImage frame(QSize cardArea, bool *current = nullptr);
+	void requestFrame();
 	[[nodiscard]] int64 frameBytes() const;
 	void dropFrame();
 	void refreshFrame();
@@ -297,6 +298,7 @@ private:
 	base::Timer _claimDeadline;
 	uint64 _sizeSerial = 0;
 	uint64 _frameSerial = 0;
+	uint64 _drawnSerial = 0;
 	uint64 _epoch = 0;
 	uint64 _visibility = 0;
 	uint64 _pointerSerial = 0;
