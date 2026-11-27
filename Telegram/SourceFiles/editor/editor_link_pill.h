@@ -50,6 +50,7 @@ public:
 	[[nodiscard]] static LinkStyle PreviousStyle(LinkStyle style);
 
 	[[nodiscard]] QSizeF size() const;
+	[[nodiscard]] float64 cornerRadius() const;
 	[[nodiscard]] LinkStyle style() const;
 	void setStyle(LinkStyle style);
 

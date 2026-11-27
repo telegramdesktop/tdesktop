@@ -97,6 +97,10 @@ QRectF ItemLink::visibleRect() const {
 	return fittedRect(_pill.size());
 }
 
+float64 ItemLink::cornerRadiusPercent() const {
+	return _pill.cornerRadius() / _pill.size().width() * 100.;
+}
+
 bool ItemLink::flippable() const {
 	return false;
 }

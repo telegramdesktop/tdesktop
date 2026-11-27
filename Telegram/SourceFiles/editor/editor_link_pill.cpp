@@ -150,6 +150,10 @@ LinkStyle LinkPill::PreviousStyle(LinkStyle style) {
 	Unexpected("Link style in LinkPill::PreviousStyle.");
 }
 
+float64 LinkPill::cornerRadius() const {
+	return _size.height() * kRadiusRatio;
+}
+
 LinkStyle LinkPill::style() const {
 	return _style;
 }
@@ -199,7 +203,7 @@ void LinkPill::paint(QPainter &p, QPointF origin, float64 scale) const {
 
 	const auto pill = QRectF(QPointF(), _size);
 	if (_style != LinkStyle::Plain) {
-		const auto radius = pill.height() * kRadiusRatio;
+		const auto radius = cornerRadius();
 		p.setPen(Qt::NoPen);
 		p.setBrush(background());
 		p.drawRoundedRect(pill, radius, radius);
