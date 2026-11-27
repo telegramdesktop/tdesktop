@@ -589,6 +589,9 @@ public:
 		bool recordingVideo);
 
 	void clearState() override;
+	void setTooltipCovered(rpl::producer<bool> covered) {
+		_tooltipCovered = std::move(covered);
+	}
 
 protected:
 	QImage prepareRippleMask() const override;
@@ -599,6 +602,7 @@ private:
 	const QRect _rippleRect;
 
 	Ui::Animations::Simple _activeAnimation;
+	rpl::variable<bool> _tooltipCovered;
 	base::unique_qptr<Ui::ImportantTooltip> _tooltip;
 
 };
@@ -624,8 +628,11 @@ TTLButton::TTLButton(
 			st::universalDuration);
 	});
 
-	Ui::RpWidget::shownValue() | rpl::on_next([=](bool shown) {
-		if (!shown) {
+	rpl::combine(
+		Ui::RpWidget::shownValue(),
+		_tooltipCovered.value()
+	) | rpl::on_next([=](bool shown, bool covered) {
+		if (!shown || covered) {
 			_tooltip = nullptr;
 			return;
 		} else if (_tooltip) {
@@ -672,7 +679,7 @@ TTLButton::TTLButton(
 			clicks(
 			) | rpl::take(1) | rpl::on_next([=] {
 				Core::App().settings().setTtlVoiceClickTooltipHidden(true);
-			}, _tooltip->lifetime());
+			}, lifetime());
 			_tooltip->toggleAnimated(true);
 		} else {
 			_tooltip->toggleFast(false);
@@ -3153,6 +3160,12 @@ void VoiceRecordBar::lockRecognizer() {
 		_recognizer.get(),
 		settings,
 		[=](QString text) { _sendTextRequests.fire(std::move(text)); });
+	if (_ttlButton) {
+		// Hide the Play Once tooltip under the panel, until listening.
+		static_cast<TTLButton*>(_ttlButton.get())->setTooltipCovered(
+			_liveText->shownValue(
+			) | rpl::then(_listenChanges.events() | rpl::map_to(false)));
+	}
 	updateLockGeometry();
 	orderControls();
 }
