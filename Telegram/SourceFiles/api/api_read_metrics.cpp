@@ -162,7 +162,7 @@ void ReadMetrics::send() {
 			auto &list = _pending[peer];
 			list.insert(list.begin(), batch.begin(), batch.end());
 			_floodUntil = std::max(_floodUntil, FloodUntil(error));
-			_timer.callOnce(std::min(_floodUntil - crl::now(), kMaxWait));
+			_timer.callOnce(std::clamp(_floodUntil - crl::now(), crl::time(0), kMaxWait));
 		}).handleAllErrors().send();
 
 		_requests.emplace(peer, Request{ requestId, first + kMaxEventAge });

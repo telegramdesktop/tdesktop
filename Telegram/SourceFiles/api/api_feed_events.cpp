@@ -375,7 +375,7 @@ void FeedEvents::refused(const MTP::Error &error) {
 		_requestId = 0;
 		_ageTimer.cancel();
 		_floodUntil = FloodUntil(error);
-		_timer.callOnce(std::min(_floodUntil - crl::now(), kMaxWait));
+		_timer.callOnce(std::clamp(_floodUntil - crl::now(), crl::time(0), kMaxWait));
 		checkQuit();
 		return;
 	} else if (error.type() == u"ACCESS_DENIED"_q) {
