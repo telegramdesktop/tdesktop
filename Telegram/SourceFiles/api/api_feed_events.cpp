@@ -162,10 +162,21 @@ FeedEvents::FeedEvents(not_null<ApiWrap*> api)
 	auto events = ReadEvents(local.readPref<QByteArray>(kOutboxPref));
 	const auto held = ReadEvents(local.readPref<QByteArray>(kHeldPref));
 	events.append(held);
+
+	// A rating an hour old is not replayed: its call carries no time, and
+	// the post may have been rated again since, on another device.
+	const auto oldest = base::unixtime::now() - kMaxEventAge;
+	auto aged = false;
 	for (auto &event : events) {
-		(IsRating(event) ? _ratings : _pending).push_back(std::move(event));
+		if (!IsRating(event)) {
+			_pending.push_back(std::move(event));
+		} else if (EventEnd(event) > oldest) {
+			_ratings.push_back(std::move(event));
+		} else {
+			aged = true;
+		}
 	}
-	if (!held.isEmpty()) {
+	if (!held.isEmpty() || aged) {
 		save();
 		saveHeld();
 	}
