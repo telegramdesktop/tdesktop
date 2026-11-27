@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_compose_with_ai.h"
 #include "apiwrap.h"
 #include "boxes/compose_ai_box.h"
+#include "data/data_peer_values.h"
 #include "main/session/session_show.h"
 #include "main/main_session.h"
 #include "mtproto/mtproto_response.h"
@@ -70,10 +71,13 @@ void ComposeAiRewrite::setPeer(PeerData *peer) {
 	if (!peer) {
 		return;
 	}
-	_session->api().aiComposeStyles().value(
-		peer
-	) | rpl::on_next([=](const std::optional<Data::AiComposeStyle> &style) {
-		_styled = style.has_value();
+	rpl::combine(
+		_session->api().aiComposeStyles().value(peer),
+		Data::AmPremiumValue(_session)
+	) | rpl::on_next([=](
+			const std::optional<Data::AiComposeStyle> &style,
+			bool premium) {
+		_styled = premium && style.has_value();
 		refresh();
 	}, _styleLifetime);
 }
@@ -99,6 +103,7 @@ bool ComposeAiRewrite::intercept(ComposeAiRewriteRequest &&request) {
 	} else if (cancelActive()) {
 		return true;
 	} else if (!_peer
+		|| !_session->premium()
 		|| !_eligible()
 		|| !RewritableText(request.text.text)) {
 		return false;
