@@ -10030,6 +10030,10 @@ void Session::submitTransfer(
 	} else if (const auto handoff = _submission->tonConnectHandoff) {
 		if (!handoff(QString::fromLatin1(data.normal.toBase64()))) {
 			LOG(("Wallet Error: TON Connect transfer could not be stored."));
+			retireSubmittedTransferRecord(operationId, identity);
+			if (!persistSubmittedTransfers()) {
+				LOG(("Wallet Error: refused transfer handoff remains dirty."));
+			}
 			refuse(SendError::Failed, u"WALLET_TRANSFER_STORAGE_FAILED"_q);
 			return;
 		}
