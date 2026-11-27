@@ -1227,6 +1227,7 @@ RendererCore::RequestHandler RendererCore::hostRequestHandler() const {
 			.data = request.data,
 			.respond = std::move(respond),
 			.wallet = request.wallet,
+			.background = request.background,
 		});
 	};
 }

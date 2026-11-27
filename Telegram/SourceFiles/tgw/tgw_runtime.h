@@ -160,6 +160,12 @@ private:
 		bool owned = false;
 	};
 
+	struct HeldRequest {
+		not_null<RendererCore*> renderer;
+		std::string data;
+		Fn<void(const twidget::WidgetRequestOutcome &)> respond;
+	};
+
 	[[nodiscard]] static std::shared_ptr<MessageMemory> RememberMessage(
 		not_null<HistoryItem*> item,
 		const QByteArray &html);
@@ -245,8 +251,10 @@ private:
 		not_null<RendererCore*> renderer,
 		const std::string &data,
 		bool wallet,
+		bool background,
 		const twidget::WalletCall *call,
 		Fn<void(const twidget::WidgetRequestOutcome &outcome)> respond);
+	void sendHeld();
 	void walletCalled(
 		const twidget::WalletCall &call,
 		Fn<void(const twidget::WidgetRequestOutcome &outcome)> respond);
@@ -290,6 +298,7 @@ private:
 	QString _summary;
 	Fn<void(const QString &text)> _logDone;
 	QPointer<QWidget> _window;
+	std::optional<HeldRequest> _held;
 	rpl::lifetime _liveLifetime;
 	rpl::lifetime _stillLifetime;
 	rpl::lifetime _windowLifetime;

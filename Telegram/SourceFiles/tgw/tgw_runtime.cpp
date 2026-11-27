@@ -1368,13 +1368,19 @@ void Runtime::SampleDone(
 void Runtime::RefreshVisibility() {
 	auto &registry = Runtimes();
 	auto changed = std::vector<not_null<Runtime*>>();
+	auto held = std::vector<base::weak_ptr<Runtime>>();
 	for (const auto &runtime : registry.list) {
-		if ((runtime->heavy()
-				|| runtime->stopped()
-				|| runtime->demanded()
-				|| runtime->_displayDeferred)
-			&& (runtime->queryVisible() != runtime->_visible)) {
-			changed.push_back(runtime);
+		if (runtime->heavy()
+			|| runtime->stopped()
+			|| runtime->demanded()
+			|| runtime->_displayDeferred) {
+			const auto visible = runtime->queryVisible();
+			if (visible != runtime->_visible) {
+				changed.push_back(runtime);
+			}
+			if (visible && runtime->_held) {
+				held.push_back(runtime.get());
+			}
 		}
 	}
 	auto watched = false;
@@ -1395,6 +1401,11 @@ void Runtime::RefreshVisibility() {
 	}
 	if (watched) {
 		WatchersChanged();
+	}
+	for (const auto &weak : held) {
+		if (const auto strong = weak.get()) {
+			strong->sendHeld();
+		}
 	}
 }
 
@@ -2107,9 +2118,19 @@ void Runtime::subscribeLive() {
 			renderer,
 			request.data,
 			request.wallet,
+			request.background,
 			request.call.get(),
 			request.respond);
 	}, _liveLifetime);
+	_liveLifetime.add([=] {
+		const auto held = base::take(_held);
+		if (!held) {
+			return;
+		}
+		held->respond({
+			.failure = twidget::WidgetRequestFailure::Failed,
+		});
+	});
 
 	renderer->copyRequests(
 	) | rpl::on_next([=](const std::string &text) {
@@ -2245,15 +2266,25 @@ void Runtime::botRequested(
 		not_null<RendererCore*> renderer,
 		const std::string &data,
 		bool wallet,
+		bool background,
 		const twidget::WalletCall *call,
 		Fn<void(const twidget::WidgetRequestOutcome &outcome)> respond) {
 	if (_state != State::Live
 		|| renderer.get() != _live.get()
-		|| !renderer->attached()) {
+		|| !renderer->attached()
+		|| renderer->refusesHost()) {
 		respond({ .failure = twidget::WidgetRequestFailure::Failed });
 		return;
 	} else if (call) {
 		walletCalled(*call, std::move(respond));
+		return;
+	} else if (background && !queryVisible()) {
+		_held = HeldRequest{
+			.renderer = renderer,
+			.data = data,
+			.respond = std::move(respond),
+		};
+		PostCheck();
 		return;
 	}
 	// conformance runs play their bot here: the bridge refuses local messages
@@ -2261,6 +2292,27 @@ void Runtime::botRequested(
 		return;
 	}
 	_bridge->request(data, wallet, std::move(respond));
+}
+
+void Runtime::sendHeld() {
+	auto held = base::take(_held);
+	if (!held) {
+		return;
+	}
+	const auto media = dynamic_cast<WidgetMedia*>(_item->media());
+	if (!media || !matches(media->html(), media->context())) {
+		held->respond({
+			.failure = twidget::WidgetRequestFailure::Failed,
+		});
+		return;
+	}
+	botRequested(
+		held->renderer,
+		held->data,
+		false,
+		true,
+		nullptr,
+		std::move(held->respond));
 }
 
 void Runtime::walletCalled(

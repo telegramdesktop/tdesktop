@@ -133,6 +133,7 @@ public:
 		Respond respond;
 		std::shared_ptr<const twidget::WalletCall> call;
 		bool wallet = false;
+		bool background = false;
 	};
 	struct HostedHandlers {
 		Fn<void(const std::string &message)> message;
@@ -174,6 +175,7 @@ public:
 
 	void detach();
 	[[nodiscard]] bool attached() const;
+	[[nodiscard]] bool refusesHost() const;
 	void setOnScreen(bool onScreen);
 	[[nodiscard]] bool acceptsInput() const;
 
@@ -249,7 +251,6 @@ private:
 	void hostBotRequest(const BotRequest &request);
 	void hostCopyText(const std::string &text);
 	void hostWatch(bool on);
-	[[nodiscard]] bool refusesHost() const;
 	void work(Fn<void(RendererWork&)> task) const;
 
 	void apply(RendererAnswer &&answer);
