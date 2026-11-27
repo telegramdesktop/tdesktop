@@ -443,6 +443,7 @@ private:
 	void displayDocument(
 		DocumentData *document,
 		anim::activation activation = anim::activation::normal,
+		bool smtcThumbnailRestricted = false,
 		const Data::CloudTheme &cloud = Data::CloudTheme(),
 		const StartStreaming &startStreaming = StartStreaming());
 	void displayVideoStream(
@@ -758,6 +759,7 @@ private:
 	SystemMediaControlsVideoSink *_smtcSink = nullptr;
 	DocumentData *_smtcDocument = nullptr;
 	bool _smtcThumbnailSet = false;
+	bool _smtcThumbnailRestricted = false;
 	int _streamedCreated = 0;
 	bool _streamedQualityChangeFinished = false;
 	bool _showAsPip = false;

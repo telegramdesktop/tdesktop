@@ -519,6 +519,7 @@ struct OverlayWidget::PipWrap {
 
 	PipDelegate delegate;
 	Pip wrapped;
+	bool smtcThumbnailRestricted = false;
 	rpl::lifetime lifetime;
 };
 
@@ -4786,6 +4787,9 @@ void OverlayWidget::show(OpenRequest request) {
 			displayDocument(
 				document,
 				anim::activation::normal,
+				(request.continueStreaming()
+					&& _pip
+					&& _pip->smtcThumbnailRestricted),
 				(request.cloudTheme()
 					? *request.cloudTheme()
 					: Data::CloudTheme()),
@@ -4892,7 +4896,10 @@ void OverlayWidget::redisplayContent() {
 	} else if (_photo) {
 		displayPhoto(_photo, anim::activation::background);
 	} else {
-		displayDocument(_document, anim::activation::background);
+		displayDocument(
+			_document,
+			anim::activation::background,
+			_smtcThumbnailRestricted);
 	}
 }
 
@@ -4900,12 +4907,15 @@ void OverlayWidget::redisplayContent() {
 void OverlayWidget::displayDocument(
 		DocumentData *doc,
 		anim::activation activation,
+		bool smtcThumbnailRestricted,
 		const Data::CloudTheme &cloud,
 		const StartStreaming &startStreaming) {
 	_fullScreenVideo = false;
 	_staticContent = QImage();
 	const auto documentChanged = (_document != doc);
 	clearStreaming(_document != doc);
+	_smtcThumbnailRestricted = smtcThumbnailRestricted
+		|| contentNeedsScreenshotProtection();
 	destroyThemePreview();
 	assignMediaPointer(doc);
 
@@ -6040,6 +6050,7 @@ void OverlayWidget::switchToPip() {
 		_streamed->instance.shared(),
 		closeAndContinue,
 		[=] { _pip = nullptr; });
+	_pip->smtcThumbnailRestricted = _smtcThumbnailRestricted;
 
 	if (const auto raw = _message) {
 		raw->history()->owner().itemRemoved(
@@ -6327,6 +6338,12 @@ void OverlayWidget::refreshScreenshotProtection() {
 	Platform::SetWindowScreenshotProtection(
 		_window,
 		_screenshotProtected);
+	if (_screenshotProtected) {
+		_smtcThumbnailRestricted = true;
+		if (_smtcDocument && base::take(_smtcThumbnailSet)) {
+			_smtcSink->videoSetThumbnail(QImage());
+		}
+	}
 }
 
 void OverlayWidget::refreshSystemMediaControls() {
@@ -6370,7 +6387,7 @@ void OverlayWidget::refreshSystemMediaControls() {
 	} else {
 		_smtcSink->videoUpdate(video);
 	}
-	if (!_smtcThumbnailSet) {
+	if (!_smtcThumbnailRestricted && !_smtcThumbnailSet) {
 		const auto cover = systemMediaControlsThumbnail();
 		if (!cover.isNull()) {
 			_smtcSink->videoSetThumbnail(cover);
@@ -6384,13 +6401,15 @@ QImage OverlayWidget::systemMediaControlsThumbnail() const {
 		return image ? image->original() : QImage();
 	};
 	auto result = QImage();
-	if (_videoCover && _videoCoverMedia) {
+	if (_videoCover
+		&& _videoCoverMedia
+		&& _videoCover == LookupVideoCover(_document, _message)) {
 		result = original(_videoCoverMedia->image(Data::PhotoSize::Large));
 		if (result.isNull()) {
 			result = original(
 				_videoCoverMedia->image(Data::PhotoSize::Small));
 		}
-	} else if (_documentMedia) {
+	} else if (_documentMedia && !_videoCover) {
 		result = original(_documentMedia->goodThumbnail());
 		if (result.isNull()) {
 			result = original(_documentMedia->thumbnail());
