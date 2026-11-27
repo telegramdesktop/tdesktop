@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_badge.h"
 #include "info/profile/info_profile_inner_widget.h"
 #include "info/profile/info_profile_music_button.h"
+#include "info/profile/info_profile_status_label.h"
 #include "info/profile/info_profile_values.h"
 #include "info/profile/info_profile_widget.h"
 #include "info/info_controller.h"
@@ -181,11 +182,34 @@ void PaintDocument(
 		RectPart::TopLeft | RectPart::TopRight);
 }
 
-[[nodiscard]] QRect RippleArea(not_null<Ui::IconButton*> button) {
+struct ChromeStyle {
+	const style::InfoTopBar &bar;
+	const style::IconButton &back;
+	const style::IconButton &close;
+	const style::IconButton &menu;
+};
+
+[[nodiscard]] ChromeStyle LookupChromeStyle(Wrap wrap) {
+	const auto layer = (wrap == Wrap::Layer);
+	return {
+		.bar = (layer ? st::infoLayerTopBar : st::infoTopBar),
+		.back = (layer
+			? st::infoLayerTopBarBlackBack
+			: st::infoTopBarBlackBack),
+		.close = (layer
+			? st::infoLayerTopBarBlackClose
+			: st::infoTopBarBlackClose),
+		.menu = (layer
+			? st::infoLayerTopBarBlackMenu
+			: st::infoTopBarBlackMenu),
+	};
+}
+
+[[nodiscard]] QRect RippleBox(not_null<Ui::IconButton*> button) {
 	const auto &st = button->st();
-	return QRect(
-		button->pos() + st.rippleAreaPosition,
-		QSize(st.rippleAreaSize, st.rippleAreaSize));
+	return button->myrtlrect(QRect(
+		st.rippleAreaPosition,
+		QSize(st.rippleAreaSize, st.rippleAreaSize)));
 }
 
 } // namespace
@@ -277,14 +301,11 @@ BotWidgetPage::BotWidgetPage(
 , _name(Ui::CreateChild<Ui::FlatLabel>(
 	_title.get(),
 	st::infoLayerTopBar.titleWithSubtitle))
-, _username(Ui::CreateChild<Ui::FlatLabel>(
+, _status(Ui::CreateChild<Ui::FlatLabel>(
 	_title.get(),
 	st::infoLayerTopBar.subtitle))
-, _menuToggle(Ui::CreateChild<Ui::IconButton>(
-	this,
-	st::infoLayerTopBarBlackMenu))
 , _warning(Ui::CreateChild<Ui::VerticalLayout>(this))
-, _chromeTop(st::infoLayerTopBarHeight)
+, _chromeTop(LookupChromeStyle(controller->wrap()).bar.height)
 , _wallet(descriptor.context.wallet) {
 	setScrollTopSkip(0);
 	setupRuntime(descriptor);
@@ -351,7 +372,7 @@ void BotWidgetPage::setupChrome() {
 	}, _backing->lifetime());
 
 	_name->setAttribute(Qt::WA_TransparentForMouseEvents);
-	_username->setAttribute(Qt::WA_TransparentForMouseEvents);
+	_status->setAttribute(Qt::WA_TransparentForMouseEvents);
 	_badge = std::make_unique<Badge>(
 		_title.get(),
 		st::infoPeerBadge,
@@ -363,28 +384,26 @@ void BotWidgetPage::setupChrome() {
 		BadgeType::Scam | BadgeType::Fake);
 	_badge->updated(
 	) | rpl::on_next([=] {
-		layoutTitle();
+		updateChromeGeometry();
 	}, lifetime());
 	NameValue(_bot) | rpl::on_next([=](const QString &name) {
 		_name->setText(name);
-		layoutTitle();
+		updateChromeGeometry();
 	}, lifetime());
-	UsernameValue(
+	const auto status = lifetime().make_state<StatusLabel>(_status, _bot);
+	_bot->session().changes().peerFlagsValue(
 		_bot,
-		true
-	) | rpl::on_next([=](const TextWithEntities &username) {
-		_username->setText(username.text);
-		_username->setVisible(!username.empty());
-		layoutTitle();
+		(Data::PeerUpdate::Flag::OnlineStatus
+			| Data::PeerUpdate::Flag::Members
+			| Data::PeerUpdate::Flag::FullInfo)
+	) | rpl::on_next([=] {
+		status->refresh();
+	}, lifetime());
+	_status->naturalWidthValue(
+	) | rpl::on_next([=] {
+		updateChromeGeometry();
 	}, lifetime());
 	routeWheels(_title);
-
-	_menuToggle->setAccessibleName(
-		tr::lng_profile_action_short_more(tr::now));
-	_menuToggle->setClickedCallback([=] {
-		showMenu();
-	});
-	routeWheels(_menuToggle);
 
 	setupWarning();
 
@@ -429,9 +448,11 @@ void BotWidgetPage::setupWarning() {
 			invalidateActions();
 		}
 	}, lifetime());
-	_warning->heightValue(
-	) | rpl::on_next([=](int height) {
-		const auto top = st::infoLayerTopBarHeight + height;
+	rpl::combine(
+		_warning->heightValue(),
+		controller()->wrapValue()
+	) | rpl::on_next([=](int height, Wrap wrap) {
+		const auto top = LookupChromeStyle(wrap).bar.height + height;
 		if (_chromeTop != top) {
 			_chromeTop = top;
 			refreshGeometry();
@@ -467,38 +488,48 @@ void BotWidgetPage::invalidateActions() {
 
 void BotWidgetPage::refreshNavigation() {
 	const auto wrap = controller()->wrap();
-	const auto panel = (wrap == Wrap::Layer) || (wrap == Wrap::Side);
-	const auto back = (wrap == Wrap::Narrow) || (panel && _backEnabled);
-	const auto style = back
-		? &st::infoLayerTopBarBlackBack
-		: panel
-		? &st::infoLayerTopBarBlackClose
-		: nullptr;
-	if (_navigation ? (&_navigation->st() == style) : !style) {
-		return;
-	}
-	_navigation = nullptr;
-	if (style) {
-		_navigation = base::make_unique_q<Ui::IconButton>(this, *style);
-		_navigation->setAccessibleName(back
-			? tr::lng_go_back(tr::now)
-			: tr::lng_sr_close_panel(tr::now));
-		_navigation->setClickedCallback([=] {
-			if (back) {
-				controller()->showBackFromStack();
-				return;
-			}
-			const auto parent = controller()->parentController();
-			if (controller()->wrap() == Wrap::Side) {
-				parent->closeThirdSection();
-			} else {
-				parent->hideLayer();
-				parent->hideSpecialLayer();
-			}
+	const auto chrome = LookupChromeStyle(wrap);
+	const auto layer = (wrap == Wrap::Layer);
+	const auto side = (wrap == Wrap::Side);
+	const auto back = (wrap == Wrap::Narrow)
+		|| ((layer || side) && _backEnabled);
+	const auto close = layer || (side && !back);
+	const auto sync = [&](
+			base::unique_qptr<Ui::IconButton> &button,
+			const style::IconButton *st,
+			const tr::phrase<> &name,
+			Fn<void()> callback) {
+		if (button ? (&button->st() == st) : !st) {
+			return;
+		}
+		button = nullptr;
+		if (!st) {
+			return;
+		}
+		button = base::make_unique_q<Ui::IconButton>(this, *st);
+		button->setAccessibleName(name(tr::now));
+		button->setClickedCallback(std::move(callback));
+		button->setMask(QRegion(RippleBox(button.get())));
+		routeWheels(button.get());
+		button->show();
+	};
+	sync(_back, back ? &chrome.back : nullptr, tr::lng_go_back, [=] {
+		checkBeforeClose([=] {
+			controller()->showBackFromStack();
 		});
-		routeWheels(_navigation.get());
-		_navigation->show();
-	}
+	});
+	sync(_close, close ? &chrome.close : nullptr, tr::lng_sr_close_panel, [=] {
+		const auto parent = controller()->parentController();
+		if (controller()->wrap() == Wrap::Side) {
+			parent->closeThirdSection();
+		} else {
+			parent->hideLayer();
+			parent->hideSpecialLayer();
+		}
+	});
+	sync(_menuToggle, &chrome.menu, tr::lng_profile_action_short_more, [=] {
+		showMenu();
+	});
 	updateChromeGeometry();
 }
 
@@ -639,23 +670,37 @@ void BotWidgetPage::showNativeProfile() {
 }
 
 void BotWidgetPage::updateChromeGeometry() {
-	const auto &metrics = st::infoLayerTopBarBack;
-	const auto size = metrics.rippleAreaSize;
-	const auto skip = metrics.rippleAreaPosition.x();
+	const auto &bar = LookupChromeStyle(controller()->wrap()).bar;
+	const auto size = bar.back.rippleAreaSize;
+	const auto top = bar.back.rippleAreaPosition.y();
+	const auto skip = bar.back.rippleAreaPosition.x();
+	const auto gap = st::infoProfileTopBarActionButtonsSpace;
 	const auto place = [&](not_null<Ui::IconButton*> button, int left) {
 		const auto position = button->st().rippleAreaPosition;
-		button->moveToLeft(
-			left - position.x(),
-			metrics.rippleAreaPosition.y() - position.y());
+		button->moveToLeft(left - position.x(), top - position.y());
 	};
-	_backing->setGeometry(0, 0, width(), st::infoLayerTopBarHeight);
-	_warning->resizeToWidth(width());
-	_warning->moveToLeft(0, st::infoLayerTopBarHeight);
-	if (_navigation) {
-		place(_navigation.get(), skip);
+	auto right = width() - skip;
+	if (_close) {
+		right -= size;
+		place(_close.get(), right);
+		right -= gap;
 	}
-	place(_menuToggle, width() - skip - size);
-	layoutTitle();
+	if (_menuToggle) {
+		right -= size;
+		place(_menuToggle.get(), right);
+		right -= gap;
+	}
+	auto left = skip;
+	if (_back) {
+		place(_back.get(), left);
+		left += size + gap;
+	}
+	_backing->setGeometry(0, 0, width(), bar.height);
+	_warning->resizeToWidth(width());
+	_warning->moveToLeft(0, bar.height);
+	layoutTitle(
+		QRect(left, top, right - left, size),
+		bar.titleWithSubtitlePosition.x());
 	if (_action) {
 		const auto &margin = st::infoOpenAppMargin;
 		const auto full = width() - margin.left() - margin.right();
@@ -669,56 +714,32 @@ void BotWidgetPage::updateChromeGeometry() {
 	_backing->update();
 }
 
-void BotWidgetPage::layoutTitle() {
-	const auto &metrics = st::infoLayerTopBarBack;
-	const auto size = metrics.rippleAreaSize;
-	const auto skip = metrics.rippleAreaPosition.x();
-	const auto inset = st::infoLayerTopBar.titleWithSubtitlePosition.x();
-	const auto subtitle = !_username->isHidden();
+void BotWidgetPage::layoutTitle(QRect area, int inset) {
 	const auto badge = _badge ? _badge->widget() : nullptr;
 	const auto reserve = badge ? badge->width() : 0;
 	const auto natural = std::max(
 		_name->textMaxWidth() + reserve,
-		subtitle ? _username->textMaxWidth() : 0);
-	const auto pill = std::min(
-		natural + 2 * inset,
-		width() - 2 * (2 * skip + size));
-	_backing->update();
-	if (pill <= 0) {
+		_status->textMaxWidth());
+	const auto pill = std::min(natural + 2 * inset, area.width());
+	const auto available = pill - 2 * inset;
+	if (available <= 0) {
 		_title->hide();
 		return;
 	}
-	_title->setGeometry(
-		(width() - pill) / 2,
-		metrics.rippleAreaPosition.y(),
-		pill,
-		size);
+	_title->setGeometryToLeft(area.x(), area.y(), pill, area.height());
 	_title->show();
-	const auto available = std::max(pill - 2 * inset, 0);
 	const auto nameHeight = _name->st().style.font->height;
-	const auto usernameHeight = subtitle
-		? _username->st().style.font->height
-		: 0;
-	auto top = (size - nameHeight - usernameHeight) / 2;
-	const auto line = [&](
-			not_null<Ui::FlatLabel*> label,
-			int height,
-			int reserved) {
-		label->resizeToWidth(std::min(
-			label->textMaxWidth(),
-			std::max(available - reserved, 0)));
-		const auto left = (pill - label->width() - reserved) / 2;
-		label->moveToLeft(left, top);
-		top += height;
-		return left + label->width();
-	};
-	const auto right = line(_name, nameHeight, reserve);
+	const auto statusHeight = _status->st().style.font->height;
+	const auto top = (area.height() - nameHeight - statusHeight) / 2;
+	_name->resizeToWidth(std::min(
+		_name->textMaxWidth(),
+		std::max(available - reserve, 0)));
+	_name->moveToLeft(inset, top);
 	if (_badge) {
-		_badge->move(right, top - nameHeight, top);
+		_badge->move(inset + _name->width(), top, top + nameHeight);
 	}
-	if (subtitle) {
-		line(_username, usernameHeight, 0);
-	}
+	_status->resizeToWidth(std::min(_status->textMaxWidth(), available));
+	_status->moveToLeft(inset, top + nameHeight);
 }
 
 void BotWidgetPage::paintBacking(const Ui::BoxShadow &shadow) {
@@ -732,13 +753,17 @@ void BotWidgetPage::paintBacking(const Ui::BoxShadow &shadow) {
 		}
 		PaintPillBackground(p, pill, colors);
 	};
-	if (_navigation) {
-		paint(RippleArea(_navigation.get()));
-	}
+	const auto control = [&](Ui::IconButton *button) {
+		if (button) {
+			paint(RippleBox(button).translated(button->pos()));
+		}
+	};
+	control(_back.get());
 	if (!_title->isHidden()) {
 		paint(_title->geometry());
 	}
-	paint(RippleArea(_menuToggle));
+	control(_menuToggle.get());
+	control(_close.get());
 }
 
 BotWidgetPage::Action BotWidgetPage::chooseAction() const {
@@ -849,10 +874,12 @@ void BotWidgetPage::documentChanged() {
 }
 
 void BotWidgetPage::routeWheels(not_null<Ui::RpWidget*> control) {
-	setViewport(control->events(
+	control->events(
 	) | rpl::filter([](not_null<QEvent*> e) {
 		return (e->type() == QEvent::Wheel);
-	}));
+	}) | rpl::on_next([=](not_null<QEvent*> e) {
+		scroll()->viewportEvent(e);
+	}, control->lifetime());
 }
 
 void BotWidgetPage::paintBody(QRect clip) {
@@ -1056,6 +1083,12 @@ void BotWidgetPage::setInternalState(
 	setGeometry(geometry);
 	Ui::SendPendingMoveResizeEvents(this);
 	restoreScroll(memento->scrollTop());
+}
+
+void BotWidgetPage::setIsStackBottom(bool isStackBottom) {
+	ContentWidget::setIsStackBottom(isStackBottom);
+	_backEnabled = !isStackBottom;
+	refreshNavigation();
 }
 
 void BotWidgetPage::enableBackButton() {

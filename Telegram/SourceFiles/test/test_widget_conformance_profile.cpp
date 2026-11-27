@@ -180,7 +180,7 @@ struct PageTitleTag {
 template struct PrivateMember<PageTitleTag, &Page::_title>;
 
 struct PageMenuToggleTag {
-	using type = const not_null<Ui::IconButton*> Page::*;
+	using type = base::unique_qptr<Ui::IconButton> Page::*;
 	friend type Get(PageMenuToggleTag);
 };
 
@@ -193,12 +193,19 @@ struct PageWarningTag {
 
 template struct PrivateMember<PageWarningTag, &Page::_warning>;
 
-struct PageNavigationTag {
+struct PageBackTag {
 	using type = base::unique_qptr<Ui::IconButton> Page::*;
-	friend type Get(PageNavigationTag);
+	friend type Get(PageBackTag);
 };
 
-template struct PrivateMember<PageNavigationTag, &Page::_navigation>;
+template struct PrivateMember<PageBackTag, &Page::_back>;
+
+struct PageCloseTag {
+	using type = base::unique_qptr<Ui::IconButton> Page::*;
+	friend type Get(PageCloseTag);
+};
+
+template struct PrivateMember<PageCloseTag, &Page::_close>;
 
 struct PageActionTag {
 	using type = base::unique_qptr<Ui::RoundButton> Page::*;
@@ -1380,14 +1387,16 @@ void CloseWindow(ConformanceRun &run) {
 [[nodiscard]] QString ChromeName(Page *page, QWidget *hit) {
 	const auto title = (page->*Get(PageTitleTag())).get();
 	const auto menu = (page->*Get(PageMenuToggleTag())).get();
-	const auto back = (page->*Get(PageNavigationTag())).get();
+	const auto back = (page->*Get(PageBackTag())).get();
+	const auto close = (page->*Get(PageCloseTag())).get();
 	const auto action = (page->*Get(PageActionTag())).get();
 	const auto warning = (page->*Get(PageWarningTag())).get();
 	const auto backing = (page->*Get(PageBackingTag())).get();
-	const auto parts = std::array<std::pair<QWidget*, const char*>, 6>{ {
+	const auto parts = std::array<std::pair<QWidget*, const char*>, 7>{ {
 		{ title, "the title pill" },
 		{ menu, "the menu button" },
 		{ back, "the navigation button" },
+		{ close, "the navigation button" },
 		{ action, "the action button" },
 		{ warning, "the warning" },
 		{ backing, "the header backing" },

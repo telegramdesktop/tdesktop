@@ -63,6 +63,7 @@ public:
 		const QRect &geometry,
 		not_null<Memento*> memento);
 
+	void setIsStackBottom(bool isStackBottom) override;
 	void enableBackButton() override;
 	void applyAdditionalScroll(int additionalScroll) override;
 	rpl::producer<QString> title() override;
@@ -93,7 +94,7 @@ private:
 	void showMenu();
 	void showNativeProfile();
 	void updateChromeGeometry();
-	void layoutTitle();
+	void layoutTitle(QRect area, int inset);
 	void paintBacking(const Ui::BoxShadow &shadow);
 	[[nodiscard]] Action chooseAction() const;
 	void refreshTheme();
@@ -125,11 +126,12 @@ private:
 	const not_null<Ui::RpWidget*> _backing;
 	const not_null<Ui::RpWidget*> _title;
 	const not_null<Ui::FlatLabel*> _name;
-	const not_null<Ui::FlatLabel*> _username;
-	const not_null<Ui::IconButton*> _menuToggle;
+	const not_null<Ui::FlatLabel*> _status;
 	const not_null<Ui::VerticalLayout*> _warning;
 	std::unique_ptr<Badge> _badge;
-	base::unique_qptr<Ui::IconButton> _navigation;
+	base::unique_qptr<Ui::IconButton> _back;
+	base::unique_qptr<Ui::IconButton> _close;
+	base::unique_qptr<Ui::IconButton> _menuToggle;
 	base::unique_qptr<Ui::RoundButton> _action;
 	base::unique_qptr<Ui::PopupMenu> _menu;
 	std::unique_ptr<Tgw::Runtime> _runtime;
