@@ -688,6 +688,11 @@ API definitions use [TL Language](https://core.telegram.org/mtproto/TL):
 1. **`Telegram/SourceFiles/mtproto/scheme/mtproto.tl`** - MTProto protocol (encryption, auth, etc.)
 2. **`Telegram/SourceFiles/mtproto/scheme/api.tl`** - Telegram API (messages, users, chats, etc.)
 
+`api.tl` comes from the in-development scheme endpoint:
+
+- To refresh it, use the `update-scheme` skill (`.agents/skills/update-scheme/SKILL.md`).
+- To move the `layerN` branches onto a new base and the project branches with them, use the `update-layer` skill (`.agents/skills/update-layer/SKILL.md`).
+
 ### Making API Requests
 
 Standard pattern using `api()`, generated `MTP...` types, and callbacks:
