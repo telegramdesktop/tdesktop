@@ -45,6 +45,7 @@ public:
 	[[nodiscard]] Fn<void(gsl::span<const int16>)> tap() const;
 	void lock();
 	void stop();
+	[[nodiscard]] float64 resume();
 	void pick(const QString &base);
 	void detect();
 
@@ -64,6 +65,7 @@ private:
 		std::shared_ptr<const tinyasr_models> models;
 		QByteArray codes;
 		uint64 generation = 0;
+		int from = 0;
 		bool unavailable = false;
 	};
 	struct Check {
@@ -136,6 +138,7 @@ private:
 	rpl::event_stream<> _updates;
 	SingleQueuedInvokation _notify;
 	uint64 _generation = 0;
+	int _from = 0;
 	int _committed = 0;
 	int _stable = 0;
 	int _stableLength = 0;

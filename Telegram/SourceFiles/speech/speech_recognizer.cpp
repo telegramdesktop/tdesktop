@@ -56,6 +56,17 @@ void Normalize(gsl::span<const int16> samples, std::vector<float> &out) {
 	}
 }
 
+[[nodiscard]] FFmpeg::SwresamplePointer MakeResampler() {
+	auto mono = AVChannelLayout AV_CHANNEL_LAYOUT_MONO;
+	return FFmpeg::MakeSwresamplePointer(
+		&mono,
+		AV_SAMPLE_FMT_S16,
+		Media::Player::kDefaultFrequency,
+		&mono,
+		AV_SAMPLE_FMT_S16,
+		kFrequency);
+}
+
 [[nodiscard]] std::vector<QString> Codes(const Route &route) {
 	const auto &models = Core::App().speechCatalog().list().models;
 	const auto i = ranges::find(models, route.key, &Model::key);
@@ -147,14 +158,7 @@ Recognizer::Recognizer(not_null<Main::Session*> session)
 , _context(Context(session))
 , _checkTimer([=] { tick(); })
 , _notify([=] { _updates.fire({}); }) {
-	auto mono = AVChannelLayout AV_CHANNEL_LAYOUT_MONO;
-	_shared->swr = FFmpeg::MakeSwresamplePointer(
-		&mono,
-		AV_SAMPLE_FMT_S16,
-		Media::Player::kDefaultFrequency,
-		&mono,
-		AV_SAMPLE_FMT_S16,
-		kFrequency);
+	_shared->swr = MakeResampler();
 	_shared->broken = !_shared->swr;
 
 	const auto &catalog = Core::App().speechCatalog();
@@ -234,6 +238,27 @@ void Recognizer::stop() {
 		_finished = true;
 		_notify.call();
 	}
+}
+
+float64 Recognizer::resume() {
+	if (_locked && _stopped && _route) {
+		{
+			const auto lock = std::lock_guard(_shared->mutex);
+			_shared->seal();
+			_shared->swr = MakeResampler();
+			_shared->broken = !_shared->swr;
+			_shared->ended = _shared->decided = false;
+			_shared->check = std::nullopt;
+			_from = int(_shared->samples.size());
+		}
+		_stopped = _finished = _checking = false;
+		startRoute(*_route, _shown);
+		acquire();
+		if (_automatic) {
+			_checkTimer.callEach(kCheckPeriod);
+		}
+	}
+	return _from / float64(kFrequency);
 }
 
 void Recognizer::pick(const QString &base) {
@@ -567,6 +592,7 @@ void Recognizer::decide() {
 
 void Recognizer::publish(Job job) {
 	job.generation = _generation;
+	job.from = _from;
 	{
 		const auto lock = std::lock_guard(_shared->mutex);
 		_shared->job = std::move(job);
@@ -655,7 +681,9 @@ void Recognizer::Work(
 				}
 				continue;
 			} else if (!session && !current.unavailable) {
-				snapshot = shared->samples;
+				snapshot.assign(
+					begin(shared->samples) + current.from,
+					end(shared->samples));
 				file = true;
 			} else {
 				finish = true;
@@ -664,7 +692,7 @@ void Recognizer::Work(
 		if (job) {
 			if (job->generation != current.generation) {
 				session.reset();
-				cursor = 0;
+				cursor = job->from;
 			}
 			current = std::move(*job);
 			if (!session && current.models && !stopped) {
@@ -715,14 +743,14 @@ void Recognizer::Work(
 				words = pass.next();
 			}
 			complete();
-			return;
+			current = Job();
 		} else if (finish) {
 			if (session) {
 				deliver(session->finish());
 				session.reset();
 			}
 			complete();
-			return;
+			current = Job();
 		} else {
 			deliver(session->push(pcm));
 			cursor += int(pcm.size());
@@ -783,7 +811,6 @@ void Recognizer::failed(uint64 generation) {
 }
 
 void Recognizer::completed(uint64 generation) {
-	joinWorker();
 	if (generation != _generation) {
 		return;
 	}

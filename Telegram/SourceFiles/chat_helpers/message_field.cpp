@@ -762,7 +762,10 @@ void InitSpellchecker(
 }
 
 bool HasSendText(not_null<const Ui::InputField*> field) {
-	const auto &text = field->getTextWithTags().text;
+	return HasSendText(field->getTextWithTags().text);
+}
+
+bool HasSendText(const QString &text) {
 	for (const auto &ch : text) {
 		const auto code = ch.unicode();
 		if (!IsTrimmed(ch) && !IsReplacedBySpace(code)) {

@@ -9610,7 +9610,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_dictation_info_title" = "Private by Design";
 "lng_dictation_info_text" = "Voice messages turn into text right here, on your device.";
 "lng_dictation_info_private_title" = "Fully Private";
-"lng_dictation_info_private_text" = "Nothing leaves your device. Transcription is done on your device.";
+"lng_dictation_info_private_text" = "Transcription is done on your device. Only an AI rewrite you choose, like Enhance, sends the text to Telegram.";
 "lng_dictation_info_models_title" = "Models by Telegram";
 "lng_dictation_info_models_text" = "Custom speech-to-text AI models trained in-house by Telegram.";
 "lng_dictation_info_compact_title" = "Compact Languages";
@@ -9618,5 +9618,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_dictation_listening" = "Listening…";
 "lng_dictation_detecting" = "Detecting…";
 "lng_dictation_downloading" = "Downloading model… {progress}";
+"lng_dictation_enhance" = "Enhance";
+"lng_dictation_enhancing" = "Enhancing…";
+"lng_dictation_all_styles" = "All Styles";
+"lng_dictation_original" = "Restore Original";
 
 // Keys finished

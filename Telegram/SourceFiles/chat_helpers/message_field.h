@@ -114,6 +114,7 @@ void InitSpellchecker(
 	std::shared_ptr<Main::SessionShow> show);
 
 bool HasSendText(not_null<const Ui::InputField*> field);
+[[nodiscard]] bool HasSendText(const QString &text);
 
 void InitMessageFieldFade(
 	not_null<Ui::InputField*> field,

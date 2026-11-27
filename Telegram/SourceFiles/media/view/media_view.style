@@ -903,6 +903,47 @@ storiesComposeControls: ComposeControls(defaultComposeControls) {
 			menu: PopupMenu(storiesPopupMenuWithIcons) {
 				maxHeight: 400px;
 			}
+			field: InputField(historyComposeField) {
+				textFg: storiesComposeWhiteText;
+				textBg: storiesComposeBg;
+				menu: storiesPopupMenu;
+			}
+			fieldSend: IconButton(storiesAttach) {
+				icon: icon {{ "chat/input_send", storiesComposeBlue }};
+				iconOver: icon {{ "chat/input_send", storiesComposeBlue }};
+			}
+			loading: InfiniteRadialAnimation(historyRecordLiveLoading) {
+				color: storiesComposeBlue;
+			}
+			enhance: RoundButton(historyRecordLiveEnhance) {
+				textFg: storiesComposeWhiteText;
+				textFgOver: storiesComposeWhiteText;
+				textBg: storiesComposeBg;
+				textBgOver: storiesComposeBgOver;
+				icon: icon {
+					{ "chat/ai_letters-20x20", storiesComposeGrayIcon },
+					{ "chat/ai_star1-20x20", storiesComposeGrayIcon },
+					{ "chat/ai_star2-20x20", storiesComposeGrayIcon },
+				};
+				iconOver: icon {
+					{ "chat/ai_letters-20x20", storiesComposeGrayIcon },
+					{ "chat/ai_star1-20x20", storiesComposeGrayIcon },
+					{ "chat/ai_star2-20x20", storiesComposeGrayIcon },
+				};
+				ripple: storiesComposeRipple;
+			}
+			styles: RoundButton(historyRecordLiveStyles) {
+				textBg: storiesComposeBg;
+				textBgOver: storiesComposeBgOver;
+				icon: icon {{ "info/edit/expand_arrow_small-flip_vertical", storiesComposeWhiteText }};
+				iconOver: icon {{ "info/edit/expand_arrow_small-flip_vertical", storiesComposeWhiteText }};
+				ripple: storiesComposeRipple;
+			}
+			reset: IconButton(historyRecordLiveReset) {
+				icon: icon {{ "menu/tabs_undo-24x24", storiesComposeGrayIcon }};
+				iconOver: icon {{ "menu/tabs_undo-24x24", storiesComposeGrayIcon }};
+				ripple: storiesComposeRipple;
+			}
 		}
 	}
 	files: ComposeFiles(defaultComposeFiles) {

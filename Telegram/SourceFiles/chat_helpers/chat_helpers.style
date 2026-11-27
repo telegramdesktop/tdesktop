@@ -217,6 +217,12 @@ RecordBarLive {
 	language: RoundButton;
 	send: RoundButton;
 	menu: PopupMenu;
+	field: InputField;
+	fieldSend: IconButton;
+	loading: InfiniteRadialAnimation;
+	enhance: RoundButton;
+	styles: RoundButton;
+	reset: IconButton;
 }
 
 RecordBar {
@@ -1569,6 +1575,33 @@ historyRecordLiveSend: RoundButton(historyRecordLiveLanguage) {
 	icon: icon {{ "menu/chat_bubble", historyRecordCancelActive }};
 	iconOver: icon {{ "menu/chat_bubble", historyRecordCancelActive }};
 }
+historyRecordLiveEnhance: RoundButton(historyRecordLiveLanguage) {
+	icon: icon {
+		{ "chat/ai_letters-20x20", historyComposeIconFg },
+		{ "chat/ai_star1-20x20", historyComposeIconFg },
+		{ "chat/ai_star2-20x20", historyComposeIconFg },
+	};
+	iconOver: icon {
+		{ "chat/ai_letters-20x20", historyComposeIconFgOver },
+		{ "chat/ai_star1-20x20", historyComposeIconFgOver },
+		{ "chat/ai_star2-20x20", historyComposeIconFgOver },
+	};
+	iconPosition: point(-4px, 7px);
+}
+historyRecordLiveStyles: RoundButton(historyRecordLiveLanguage) {
+	width: 34px;
+	icon: icon {{ "info/edit/expand_arrow_small-flip_vertical", historyRecordDurationFg }};
+	iconOver: icon {{ "info/edit/expand_arrow_small-flip_vertical", historyRecordDurationFg }};
+	iconPosition: point(5px, 5px);
+}
+historyRecordLiveReset: IconButton(historyRecordLiveSettings) {
+	icon: icon {{ "menu/tabs_undo-24x24", historyComposeIconFg }};
+	iconOver: icon {{ "menu/tabs_undo-24x24", historyComposeIconFgOver }};
+}
+historyRecordLiveLoading: InfiniteRadialAnimation(defaultInfiniteRadialAnimation) {
+	color: historySendIconFg;
+	thickness: 2px;
+}
 defaultRecordBarLive: RecordBarLive {
 	radius: 12px;
 	settings: historyRecordLiveSettings;
@@ -1577,6 +1610,15 @@ defaultRecordBarLive: RecordBarLive {
 	menu: PopupMenu(popupMenuWithIcons) {
 		maxHeight: 400px;
 	}
+	field: historyComposeField;
+	fieldSend: IconButton(historyAttach) {
+		icon: historySendIcon;
+		iconOver: historySendIconOver;
+	}
+	loading: historyRecordLiveLoading;
+	enhance: historyRecordLiveEnhance;
+	styles: historyRecordLiveStyles;
+	reset: historyRecordLiveReset;
 }
 defaultRecordBar: RecordBar {
 	bg: historyComposeAreaBg;
