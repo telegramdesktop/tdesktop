@@ -2511,6 +2511,13 @@ void Runtime::botRequested(
 		|| renderer->refusesHost()) {
 		respond({ .failure = twidget::WidgetRequestFailure::Failed });
 		return;
+	} else if (_page
+		&& (!_context.flags.canQuery
+			|| !currentGrants()
+			|| ((wallet || call) && !_context.wallet))) {
+		addNote(u"Request refused, the page may not ask its bot."_q);
+		respond({ .failure = twidget::WidgetRequestFailure::NotAllowed });
+		return;
 	} else if (call) {
 		walletCalled(*call, std::move(respond));
 		return;
@@ -2555,19 +2562,20 @@ void Runtime::walletCalled(
 		const twidget::WalletCall &call,
 		Fn<void(const twidget::WidgetRequestOutcome &outcome)> respond) {
 	const auto window = _window.data();
-	const auto refusal = !_item
-		? u"Wallet call refused, the profile page has no wallet calls."_q
-		: !queryVisible()
+	const auto bot = _page ? _page->bot.get() : QueryBot(_item);
+	const auto refusal = !queryVisible()
 		? u"Wallet call refused, the widget is not visible."_q
 		: !window
 		? u"Wallet call refused, the widget has no window."_q
+		: !bot
+		? u"Wallet call refused, the widget has no bot."_q
 		: QString();
 	if (!refusal.isEmpty()) {
 		addNote(refusal);
 		respond({ .failure = twidget::WidgetRequestFailure::Failed });
 		return;
 	}
-	RunWalletCall(_item, window, call, std::move(respond));
+	RunWalletCall(_item, bot, window, call, std::move(respond));
 }
 
 void Runtime::copyRequested(

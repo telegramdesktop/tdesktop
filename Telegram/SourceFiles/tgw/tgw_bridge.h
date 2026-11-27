@@ -37,7 +37,7 @@ public:
 
 	void send(
 		not_null<PeerData*> peer,
-		MsgId msgId,
+		std::optional<MsgId> msgId,
 		const MTPWidgetQueryType &type,
 		const std::string &data,
 		Respond respond);

@@ -129,26 +129,35 @@ BotQueries::~BotQueries() {
 
 void BotQueries::send(
 		not_null<PeerData*> peer,
-		MsgId msgId,
+		std::optional<MsgId> msgId,
 		const MTPWidgetQueryType &type,
 		const std::string &data,
 		Respond respond) {
-	if (!IsServerMsgId(msgId)) {
+	const auto bot = peer->asUser();
+	if (msgId ? !IsServerMsgId(*msgId) : !bot) {
 		respond(Outcome(Failure::Failed));
 		return;
 	}
-	const auto id = _api.request(MTPmessages_GetBotWidgetQueryAnswer(
-		peer->input(),
-		MTP_int(msgId),
-		type,
-		MTP_bytes(QByteArray::fromStdString(data))
-	)).done([=](
-			const MTPmessages_BotWidgetQueryAnswer &result,
-			mtpRequestId requestId) {
-		finish(requestId, AnswerOutcome(result));
-	}).fail([=](const MTP::Error &error, mtpRequestId requestId) {
-		finish(requestId, ErrorOutcome(error));
-	}).handleAllErrors().send();
+	const auto bytes = MTP_bytes(QByteArray::fromStdString(data));
+	const auto sendRequest = [&](auto request) {
+		return _api.request(std::move(request)).done([=](
+				const MTPmessages_BotWidgetQueryAnswer &result,
+				mtpRequestId requestId) {
+			finish(requestId, AnswerOutcome(result));
+		}).fail([=](const MTP::Error &error, mtpRequestId requestId) {
+			finish(requestId, ErrorOutcome(error));
+		}).handleAllErrors().send();
+	};
+	const auto id = msgId
+		? sendRequest(MTPmessages_GetBotWidgetQueryAnswer(
+			peer->input(),
+			MTP_int(*msgId),
+			type,
+			bytes))
+		: sendRequest(MTPbots_GetProfileWidgetQueryAnswer(
+			bot->inputUser(),
+			type,
+			bytes));
 	_pending.emplace(id, Pending{
 		.respond = std::move(respond),
 		.deadline = crl::now() + kRequestTimeout,
@@ -279,14 +288,14 @@ void Bridge::request(
 		const std::string &data,
 		bool wallet,
 		Respond respond) {
-	if (!_item || !_item->isRegular()) {
+	if (_item && !_item->isRegular()) {
 		respond(Outcome(Failure::Failed));
 		return;
 	}
 	using Flag = MTPDwidgetQueryTypeData::Flag;
 	_queries.send(
-		_item->history()->peer,
-		_item->id,
+		_item ? _item->history()->peer.get() : _bot,
+		_item ? std::make_optional(_item->id) : std::nullopt,
 		MTP_widgetQueryTypeData(
 			MTP_flags(wallet ? Flag::f_with_wallet : Flag())),
 		data,

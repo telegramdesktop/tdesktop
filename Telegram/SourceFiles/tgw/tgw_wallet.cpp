@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "main/main_session.h"
 #include "tgw/tgw_bridge.h"
+#include "tgw/tgw_runtime.h"
 #include "twidget/sdk_policy.h"
 #include "ui/dynamic_thumbnails.h"
 #include "wallet/wallet_address.h"
@@ -37,7 +38,7 @@ public:
 
 	[[nodiscard]] bool busy() const;
 	void run(
-		not_null<HistoryItem*> item,
+		HistoryItem *item,
 		not_null<UserData*> bot,
 		std::shared_ptr<Main::SessionShow> show,
 		const twidget::WalletCall &call,
@@ -45,9 +46,8 @@ public:
 
 private:
 	struct Call {
-		FullMsgId itemId;
 		not_null<PeerData*> peer;
-		MsgId msgId = 0;
+		std::optional<MsgId> msgId;
 		std::string data;
 		twidget::SignDataPayload payload;
 		QString domain;
@@ -197,6 +197,14 @@ using Registry = base::flat_map<
 		MTP_bytes(account.stateInit));
 }
 
+[[nodiscard]] bool PageMayQuery(not_null<PeerData*> peer) {
+	const auto bot = peer->asUser();
+	const auto widget = bot ? bot->botProfileWidget() : nullptr;
+	return widget
+		&& PageContext(bot, widget->canQuery, widget->backgroundQuery).wallet
+		&& peer->computeUnavailableReason().isEmpty();
+}
+
 WalletCalls::WalletCalls(not_null<Main::Session*> session)
 : _session(session)
 , _queries(session) {
@@ -218,18 +226,20 @@ bool WalletCalls::busy() const {
 }
 
 void WalletCalls::run(
-		not_null<HistoryItem*> item,
+		HistoryItem *item,
 		not_null<UserData*> bot,
 		std::shared_ptr<Main::SessionShow> show,
 		const twidget::WalletCall &call,
 		Respond respond) {
 	const auto session = _session;
-	const auto itemId = item->fullId();
+	const auto peer = item
+		? item->history()->peer
+		: not_null<PeerData*>(bot);
+	const auto msgId = item ? std::make_optional(item->id) : std::nullopt;
 	const auto signs = (call.method == twidget::WalletCall::Method::SignData);
 	_active = std::make_unique<Call>(Call{
-		.itemId = itemId,
-		.peer = item->history()->peer,
-		.msgId = item->id,
+		.peer = peer,
+		.msgId = msgId,
 		.data = call.data,
 		.payload = call.payload,
 		.domain = (signs
@@ -249,17 +259,17 @@ void WalletCalls::run(
 	if (signs) {
 		args.signData = SignDataFrom(call.payload);
 		args.domain = _active->domain;
-		// A signature moves nothing on chain, so a local message may sign.
-		args.current = [=] {
-			return session->data().message(itemId) != nullptr;
-		};
 	} else {
 		args.transaction = TransactionFrom(call.transaction);
-		args.current = [=] {
-			const auto message = session->data().message(itemId);
-			return message && message->isRegular();
-		};
 	}
+	args.current = [=] {
+		if (!msgId) {
+			return PageMayQuery(peer);
+		}
+		const auto message = session->data().message(peer, *msgId);
+		// A signature moves nothing on chain, so a local message may sign.
+		return message && (signs || message->isRegular());
+	};
 	_active->flow = std::make_unique<Wallet::TonConnectBotRequest>(
 		std::move(args));
 	const auto flow = _active->flow.get();
@@ -268,7 +278,8 @@ void WalletCalls::run(
 
 void WalletCalls::removed(not_null<const HistoryItem*> item) {
 	if (!_active
-		|| (_active->itemId != item->fullId())
+		|| (_active->msgId != item->id)
+		|| (_active->peer != item->history()->peer)
 		|| !_active->flow->cancel()) {
 		return;
 	}
@@ -303,6 +314,9 @@ void WalletCalls::finished(Wallet::TonConnectBotOutcome outcome) {
 			call->respond);
 		return;
 	case Result::Signed:
+		if (!call->msgId && !PageMayQuery(call->peer)) {
+			break;
+		}
 		_queries.send(
 			call->peer,
 			call->msgId,
@@ -343,18 +357,17 @@ UserData *QueryBot(not_null<HistoryItem*> item) {
 }
 
 void RunWalletCall(
-		not_null<HistoryItem*> item,
+		HistoryItem *item,
+		not_null<UserData*> bot,
 		not_null<QWidget*> window,
 		const twidget::WalletCall &call,
 		Fn<void(const twidget::WidgetRequestOutcome&)> respond) {
 	auto once = Once(std::move(respond));
-	const auto session = &item->history()->session();
+	const auto session = &bot->session();
 	const auto controller = WindowController(window, session);
-	const auto bot = QueryBot(item);
 	const auto calls = CallsOf(session);
 	if (!controller
 		|| !Wallet::Available(session)
-		|| !bot
 		|| calls->busy()
 		|| session->wallet().tonConnect().requests().showing()) {
 		once(Outcome(Failure::Failed));
