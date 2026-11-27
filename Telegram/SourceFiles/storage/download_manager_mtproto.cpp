@@ -24,6 +24,8 @@ constexpr auto kStartWaitedInSession = 4 * kDownloadPartSize;
 constexpr auto kMaxWaitedInSession = 16 * kDownloadPartSize;
 constexpr auto kStartSessionsCount = 1;
 constexpr auto kMaxSessionsCount = 8;
+constexpr auto kMaxTaskDataParts = 2 * kMaxSessionsCount
+	* (kMaxWaitedInSession / kDownloadPartSize);
 constexpr auto kMaxTrackedSessionRemoves = 64;
 constexpr auto kRetryAddSessionTimeout = 8 * crl::time(1000);
 constexpr auto kRetryAddSessionSuccesses = 3;
@@ -497,6 +499,12 @@ void DownloadMtprotoTask::refreshFileReferenceFrom(
 }
 
 bool DownloadMtprotoTask::readyToLoadPart() const {
+	const auto parts = int(_sentRequests.size())
+		- (_cdnHashesRequestId ? 1 : 0)
+		+ int(_cdnUncheckedParts.size());
+	if (parts >= kMaxTaskDataParts) {
+		return false;
+	}
 	return !_resendOffsets.empty() || readyToRequest();
 }
 
@@ -789,6 +797,12 @@ void DownloadMtprotoTask::getCdnFileHashesDone(
 	const auto requestData = finishSentRequest(
 		requestId,
 		FinishRequestReason::Redirect);
+	const auto owner = _owner;
+	const auto dcId = this->dcId();
+	const auto guard = gsl::finally([=] {
+		// 'this' may be deleted at this point.
+		owner->checkSendNextAfterSuccess(dcId);
+	});
 	addCdnHashes(result.v);
 	auto someMoreChecked = false;
 	for (auto i = _cdnUncheckedParts.begin(); i != _cdnUncheckedParts.cend();) {

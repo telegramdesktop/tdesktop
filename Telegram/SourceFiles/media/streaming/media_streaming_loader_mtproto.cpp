@@ -98,6 +98,8 @@ void LoaderMtproto::cancelForOffset(int64 offset) {
 		cancelRequestForOffset(offset);
 		if (!_requested.empty()) {
 			addToQueueWithPriority();
+		} else {
+			api().session().downloader().checkSendNextAfterSuccess(dcId());
 		}
 	} else {
 		_requested.remove(offset);
