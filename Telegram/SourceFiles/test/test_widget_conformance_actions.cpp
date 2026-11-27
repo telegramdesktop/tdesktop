@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "test/test_runner.h"
 #include "test/test_widget_conformance_death.h"
 #include "test/test_widget_conformance_input.h"
+#include "test/test_widget_conformance_profile.h"
 #include "test/test_widget_conformance_state.h"
 #include "test/test_widget_fixture.h"
 #include "test/test_widget_ops.h"
@@ -39,7 +40,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QSizeF>
 #include <QtCore/QStringList>
 #include <QtWidgets/QWidget>
-
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -56,15 +56,6 @@ namespace Test::Conformance {
 // events are being counted since its mark (|window|), and the host the
 // first visible action found.
 struct ConformanceActions {
-	// A point an action aims at, in CSS px from the widget's top-left: the
-	// centre of a published target, whose rect it keeps, or a point the
-	// manifest gives.
-	struct Target {
-		QString name;
-		QPointF point;
-		QRectF rect;
-	};
-
 	// What identifies the run's host: the runtime's address, never
 	// dereferenced, the tap's host generation and its factories.
 	struct Host {
@@ -83,8 +74,8 @@ struct ConformanceActions {
 		QJsonObject json;
 		QString blocked;
 		std::optional<ConformancePointerKind> pointer;
-		std::optional<Target> from;
-		std::optional<Target> to;
+		std::optional<ActionTarget> from;
+		std::optional<ActionTarget> to;
 		std::shared_ptr<const ChatListShow> show;
 		WidgetCardReading accepted;
 		std::unique_ptr<ConformancePointer> sequence;
@@ -119,11 +110,7 @@ namespace {
 using Action = ConformanceActions::Action;
 using Host = ConformanceActions::Host;
 using RuntimeState = Tgw::Runtime::State;
-using Target = ConformanceActions::Target;
-
-// CLIENTS.md's "about 350 ms between actions", from the last event the
-// list got; a manifest wait is no input and keeps its own interval.
-constexpr auto kActionGap = crl::time(350);
+using Target = ActionTarget;
 
 // The bounds of what an action waits for: the widget's theme after the
 // palette switched, and the runtime's answer to a scroll.
@@ -424,11 +411,13 @@ void CloseWindow(ConformanceRun &run) {
 	EmitRow(run, i);
 }
 
+} // namespace
+
 // ---------------------------------------------------------------------
 // Targets.
 
 // The centre of targets[name] in the newest value, or a point [x, y].
-[[nodiscard]] std::optional<Target> TargetOf(
+std::optional<ActionTarget> TargetOf(
 		const QJsonObject &targets,
 		const QJsonValue &value) {
 	if (value.isString()) {
@@ -460,6 +449,8 @@ void CloseWindow(ConformanceRun &run) {
 	const auto at = QPointF(point[0].toDouble(), point[1].toDouble());
 	return Target{ .point = at, .rect = QRectF(at, QSizeF()) };
 }
+
+namespace {
 
 struct Points {
 	Target from;
@@ -1842,7 +1833,7 @@ void AppendRunFillers(
 		[](const ActionReading &action) {
 			return (action.kind == u"visible"_q);
 		});
-	if (!visible) {
+	if (!visible || run.profile) {
 		return;
 	}
 	for (auto k = 0; k != kFillers; ++k) {
@@ -1868,6 +1859,8 @@ void AppendRunActions(
 	auto &run = state->runs[index];
 	if (run.actions.empty()) {
 		return;
+	} else if (run.profile) {
+		return AppendProfileRunActions(runner, state, index);
 	}
 	const auto &manifest = state->tests[run.test].actions;
 	run.live = std::make_shared<ConformanceActions>();

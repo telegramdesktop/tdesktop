@@ -2359,6 +2359,8 @@ PRIVATE
     test/test_widget_conformance_input.h
     test/test_widget_conformance_pictures.cpp
     test/test_widget_conformance_pictures.h
+    test/test_widget_conformance_profile.cpp
+    test/test_widget_conformance_profile.h
     test/test_widget_conformance_state.h
     test/test_widget_conformance_stop.cpp
     test/test_widget_conformance_stop.h

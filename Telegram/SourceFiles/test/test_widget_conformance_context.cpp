@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "data/data_peer.h"
 #include "test/test_widget_bot.h"
+#include "test/test_widget_conformance_profile.h"
 #include "test/test_widget_conformance_state.h"
 #include "tgw/tgw_media.h"
 
@@ -18,7 +19,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonValue>
-
 #include <algorithm>
 #include <array>
 #include <map>
@@ -30,11 +30,13 @@ namespace {
 
 // The chat a run's message context needs: what WIDGET_MESSAGE_KINDS says
 // each kind is (an original in the bot's private chat, one in a group,
-// a forwarded copy anywhere).
+// a forwarded copy anywhere, a bot's profile page, opened on the chat's
+// own bot).
 enum class ChatNeed {
 	User,
 	Group,
 	Any,
+	Bot,
 };
 
 // What a chat is: at setup only the PeerId's category is known, where a
@@ -52,11 +54,14 @@ struct MessageKind {
 	const char *name = nullptr;
 	Tgw::WidgetFlags flags;
 	ChatNeed need = ChatNeed::Any;
+	bool profile = false;
 };
 
 // WIDGET_MESSAGE_KINDS of widget-sandbox's sdk-policy.ts, the server's
 // flags of each kind, as the client reads them from the message; the
-// preview's own flags need a preview host, so it runs as private.
+// preview's own flags need a preview host, so it runs as private. The two
+// profile kinds are the server's flags of a bot's profile widget before
+// and after Start, the only kinds of a `surface` profile entry.
 constexpr auto kKinds = std::array{
 	MessageKind{
 		.name = "private",
@@ -87,6 +92,17 @@ constexpr auto kKinds = std::array{
 		.flags = { .canQuery = true, .backgroundQuery = true },
 		.need = ChatNeed::User,
 	},
+	MessageKind{
+		.name = "profile-prestart",
+		.need = ChatNeed::Bot,
+		.profile = true,
+	},
+	MessageKind{
+		.name = "profile",
+		.flags = { .canQuery = true, .backgroundQuery = true },
+		.need = ChatNeed::Bot,
+		.profile = true,
+	},
 };
 
 constexpr auto kPrivate = "private";
@@ -113,11 +129,23 @@ constexpr auto kPreview = "preview";
 	return result.join(u", "_q);
 }
 
+[[nodiscard]] QString ProfileKindNames() {
+	auto result = QStringList();
+	for (const auto &kind : kKinds) {
+		if (kind.profile) {
+			result.push_back(QString::fromLatin1(kind.name));
+		}
+	}
+	return result.join(u" or "_q);
+}
+
 [[nodiscard]] QString NeedText(ChatNeed need) {
 	switch (need) {
 	case ChatNeed::User: return u"a user's private chat"_q;
 	case ChatNeed::Group: return u"a basic group or a megagroup"_q;
 	case ChatNeed::Any: return u"any chat"_q;
+	case ChatNeed::Bot:
+		return u"the chat of the bot whose profile page opens"_q;
 	}
 	return QString();
 }
@@ -153,10 +181,12 @@ constexpr auto kPreview = "preview";
 }
 
 // A channel by its id is only a candidate for a group run: the loaded
-// peer must then be a megagroup.
+// peer must then be a megagroup. A user's id is only a candidate for a
+// profile run: the profile stages check the loaded bot.
 [[nodiscard]] bool Fits(ChatNeed need, ChatCategory category) {
 	switch (need) {
-	case ChatNeed::User: return (category == ChatCategory::User);
+	case ChatNeed::User:
+	case ChatNeed::Bot: return (category == ChatCategory::User);
 	case ChatNeed::Group:
 		return (category == ChatCategory::BasicGroup)
 			|| (category == ChatCategory::Channel)
@@ -291,10 +321,11 @@ constexpr auto kPreview = "preview";
 }
 
 // The run's `bot` extra: `armed`, `played` (whether any request was
-// answered), `scope` "message-lifetime", `hosts` (the run's tap reading's
-// selected host factories), `table`, `unplayed` and every played request of
-// the message, of all its hosts, in order. Nullopt for a run no bot was
-// armed for: one never injected.
+// answered), `scope` "message-lifetime" ("profile-page-run" for a profile
+// run: the requests under the bot's page key while the run had it armed),
+// `hosts` (the run's tap reading's selected host factories), `table`,
+// `unplayed` and every played request of the message, of all its hosts,
+// in order. Nullopt for a run no bot was armed for: one never injected.
 [[nodiscard]] std::optional<QJsonObject> BotObject(
 		const ManifestTest *test,
 		const ConformanceRun &run) {
@@ -305,7 +336,9 @@ constexpr auto kPreview = "preview";
 	return QJsonObject{
 		{ u"armed"_q, true },
 		{ u"played"_q, !requests.isEmpty() },
-		{ u"scope"_q, u"message-lifetime"_q },
+		{ u"scope"_q, run.profile
+			? u"profile-page-run"_q
+			: u"message-lifetime"_q },
 		{ u"hosts"_q, run.reading.factoriesSelected },
 		{ u"table"_q, test ? TableObject(*test) : QJsonObject() },
 		{ u"unplayed"_q, test ? UnplayedArray(*test) : QJsonArray() },
@@ -369,7 +402,8 @@ constexpr auto kPreview = "preview";
 
 // The pinned kinds take WIDGET_MESSAGE_KINDS' flags whatever the spec's
 // allow_queries says, keep their state and count their specs; a preview
-// runs as private with its state.
+// runs as private with its state; a profile entry's two kinds take the
+// server's flags before and after Start and keep their state too.
 [[nodiscard]] WidgetOpsSelfCheckRow CheckKinds() {
 	struct Expected {
 		const char *json = nullptr;
@@ -421,6 +455,25 @@ constexpr auto kPreview = "preview";
 			{ .canQuery = true, .backgroundQuery = true },
 			1,
 		},
+		Expected{
+			R"({"surface":"profile","message":)"
+				R"([{"kind":"profile-prestart",)"
+				R"("allow_queries":true,"chat_data":"c",)"
+				R"("public_data":"p"}]})",
+			"profile-prestart",
+			"profile-prestart",
+			{},
+			1,
+		},
+		Expected{
+			R"({"surface":"profile","message":)"
+				R"([{"kind":"profile","chat_data":"c",)"
+				R"("public_data":"p"}]})",
+			"profile",
+			"profile",
+			{ .canQuery = true, .backgroundQuery = true },
+			1,
+		},
 	};
 	auto passed = true;
 	auto read = QJsonArray();
@@ -446,10 +499,12 @@ constexpr auto kPreview = "preview";
 	return ContextRow(
 		passed,
 		u"private, group, no-queries, live-copy and preview take "
-			u"WIDGET_MESSAGE_KINDS' flags F/T/T, F/T/F, F/F/F, T/T/F and the "
-			u"private F/T/T whatever allow_queries says, with the first "
-			u"spec's state and no widget id; only the first of two specs is "
-			u"run, and a preview runs as private"_q,
+			u"WIDGET_MESSAGE_KINDS' flags F/T/T, F/T/F, F/F/F, "
+			u"T/T/F and the private F/T/T whatever allow_queries "
+			u"says, and a profile entry's profile-prestart and "
+			u"profile F/F/F and F/T/T, with the first spec's "
+			u"state and no widget id; only the first of two "
+			u"specs is run, and a preview runs as private"_q,
 		CompactJson(QJsonObject{ { u"read"_q, read } }));
 }
 
@@ -501,7 +556,10 @@ constexpr auto kPreview = "preview";
 		}));
 }
 
-// Each malformed message shape is a problem by name and leaves no kind.
+// Each malformed message shape is a problem by name and leaves no kind;
+// a surface that is not profile, a profile surface without a profile
+// kind, and a profile kind without that surface, are problems by name
+// too.
 [[nodiscard]] WidgetOpsSelfCheckRow CheckMalformed() {
 	const auto shape = u"message is not a non-empty array whose first item "
 		u"is an object"_q;
@@ -509,6 +567,18 @@ constexpr auto kPreview = "preview";
 		return u"message's first kind [%1] is none of %2"_q.arg(
 			kind,
 			KindNames());
+	};
+	const auto kinds = ProfileKindNames();
+	const auto surfaceOnly = u"surface profile needs a message whose "
+		u"first kind is a profile kind (%1)"_q.arg(kinds);
+	const auto notProfile = [=](const QString &kind) {
+		return u"message's first kind [%1] is no profile kind (%2), "
+			u"which surface profile needs"_q.arg(kind, kinds);
+	};
+	const auto noSurface = [](const QString &kind) {
+		return u"message's first kind [%1] is a profile kind, "
+			u"which only an entry with surface profile "
+			u"takes"_q.arg(kind);
 	};
 	struct Case {
 		const char *json = nullptr;
@@ -531,6 +601,23 @@ constexpr auto kPreview = "preview";
 			u"message's first public_data is not a string"_q,
 			true,
 		},
+		Case{
+			R"({"surface":"chat"})",
+			u"surface [chat] is not profile"_q,
+			true,
+		},
+		Case{ R"({"surface":"profile"})", surfaceOnly },
+		Case{
+			R"({"surface":"profile",)"
+				R"("message":[{"kind":"private"}]})",
+			notProfile(u"private"_q),
+			true,
+		},
+		Case{
+			R"({"message":[{"kind":"profile-prestart"}]})",
+			noSurface(u"profile-prestart"_q),
+			true,
+		},
 	};
 	auto passed = true;
 	auto read = QStringList();
@@ -546,9 +633,12 @@ constexpr auto kPreview = "preview";
 	}
 	return ContextRow(
 		passed,
-		u"a message that is no array, an empty one, a first spec that is no "
-			u"object, via-bot, a missing kind and a state that is no string "
-			u"are malformed by name"_q,
+		u"a message that is no array, an empty one, a first spec "
+			u"that is no object, via-bot, a missing kind and a "
+			u"state that is no string are malformed by name, and "
+			u"so are a surface that is not profile, a profile "
+			u"surface without a message or with another kind "
+			u"and a profile kind without that surface"_q,
 		read.join(u" | "_q));
 }
 
@@ -787,13 +877,29 @@ constexpr auto kPreview = "preview";
 
 } // namespace
 
+bool ProfileSurface(const QJsonObject &entry) {
+	return (entry.value(u"surface"_q).toString() == u"profile"_q);
+}
+
 void ParseManifestMessage(
 		const QJsonObject &entry,
 		ManifestTest &test,
 		QStringList &problems) {
+	const auto surface = entry.value(u"surface"_q);
+	test.profile = ProfileSurface(entry);
+	if (!surface.isUndefined() && !test.profile) {
+		const auto name = surface.toString();
+		problems.push_back(
+			u"surface [%1] is not profile"_q.arg(name));
+	}
 	auto &message = test.message;
 	const auto value = entry.value(u"message"_q);
-	if (value.isUndefined()) {
+	if (value.isUndefined() && test.profile) {
+		problems.push_back(u"surface profile needs a message whose "
+			u"first kind is a profile kind (%1)"_q.arg(
+				ProfileKindNames()));
+		return;
+	} else if (value.isUndefined()) {
 		message = ManifestMessage{
 			.kind = QString::fromLatin1(kPrivate),
 			.fields = { .flags = PrivateKind().flags },
@@ -816,6 +922,15 @@ void ParseManifestMessage(
 			name,
 			KindNames()));
 		return;
+	} else if (test.profile && !kind->profile) {
+		problems.push_back(u"message's first kind [%1] is no profile "
+			u"kind (%2), which surface profile needs"_q.arg(
+				name,
+				ProfileKindNames()));
+	} else if (!test.profile && kind->profile) {
+		problems.push_back(u"message's first kind [%1] is a profile "
+			u"kind, which only an entry with surface profile "
+			u"takes"_q.arg(name));
 	}
 	message = ManifestMessage{
 		.kind = name,
@@ -886,6 +1001,7 @@ void InsertContextExtras(
 	if (const auto bot = BotObject(test, run)) {
 		entry.insert(u"bot"_q, *bot);
 	}
+	InsertProfileExtra(entry, run);
 }
 
 QStringList ContextNotes(const ConformanceState &state) {
@@ -960,6 +1076,7 @@ QStringList ContextNotes(const ConformanceState &state) {
 		u"message's or a shared widget's state (edit, editShared, repeat, "
 		u"named in each bot extra's unplayed); and shared-state polling, "
 		u"which a message without a widget_id never gets."_q);
+	result.append(ProfileNotes(state));
 	return result;
 }
 

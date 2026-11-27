@@ -1010,8 +1010,10 @@ void CheckOneColumn(WidgetFixture &state) {
 		&& IsClientMsgId(item->id);
 }
 
+} // namespace
+
 // The widget payload as the server packs it, PHP gzcompress($html, 9).
-[[nodiscard]] QByteArray Zlib(const QByteArray &data) {
+QByteArray PackWidgetPayload(const QByteArray &data) {
 	auto stream = z_stream();
 	if (deflateInit2(
 			&stream,
@@ -1038,6 +1040,8 @@ void CheckOneColumn(WidgetFixture &state) {
 	result.resize(qsizetype(stream.total_out));
 	return result;
 }
+
+namespace {
 
 // Each set flag, and each present field even when it is empty or zero.
 [[nodiscard]] MTPDmessageMediaWidget::Flags MediaFlags(
@@ -1728,6 +1732,11 @@ Main::Session *WidgetFixtureSession(const WidgetFixture &fixture) {
 	return fixture.session.get();
 }
 
+Window::SessionController *WidgetFixtureNavigation(
+		const WidgetFixture &fixture) {
+	return fixture.navigation.get();
+}
+
 History *WidgetFixtureHistory(const WidgetFixture &fixture) {
 	return fixture.history.get();
 }
@@ -1767,7 +1776,7 @@ QString InjectWidgetMessage(
 	message.html = html;
 	message.fields = fields;
 	const auto history = state.history.get();
-	const auto payload = Zlib(message.html);
+	const auto payload = PackWidgetPayload(message.html);
 	auto missing = InjectionMissing(state, message);
 	if (payload.isEmpty() || (Tgw::UnpackPayload(payload) != message.html)) {
 		missing.push_back(u"the zlib payload does not unpack to the file's "
@@ -1970,9 +1979,27 @@ bool FixtureBarrierDecided(const WidgetFixtureMessage &message) {
 void RequestRuntimeLog(
 		const WidgetFixture &state,
 		const std::shared_ptr<WidgetFixtureMessage> &shared) {
+	RequestRuntimeLog(shared, FixtureOwnRuntime(state, shared->id));
+}
+
+bool RuntimeLogDecided(
+		const WidgetFixture &state,
+		const WidgetFixtureMessage &message) {
+	const auto runtime = FixtureOwnRuntime(state, message.id);
+	return RuntimeLogDecided(message, runtime);
+}
+
+void FinishRuntimeLog(
+		const WidgetFixture &state,
+		WidgetFixtureMessage &message) {
+	FinishRuntimeLog(message, FixtureOwnRuntime(state, message.id));
+}
+
+void RequestRuntimeLog(
+		const std::shared_ptr<WidgetFixtureMessage> &shared,
+		Tgw::Runtime *runtime) {
 	auto &message = *shared;
 	StartFixtureWait(message.wait);
-	const auto runtime = FixtureOwnRuntime(state, message.id);
 	if (!runtime) {
 		return;
 	}
@@ -2006,23 +2033,20 @@ void RequestRuntimeLog(
 }
 
 bool RuntimeLogDecided(
-		const WidgetFixture &state,
-		const WidgetFixtureMessage &message) {
-	if (message.log.received) {
-		return true;
-	}
-	const auto runtime = FixtureOwnRuntime(state, message.id);
-	return !runtime
+		const WidgetFixtureMessage &message,
+		const Tgw::Runtime *runtime) {
+	return message.log.received
+		|| !runtime
 		|| !(runtime->*Get(RuntimeLogDoneTag()))
 		|| FixtureBoundReached(message.wait, kWidgetLogBound);
 }
 
 void FinishRuntimeLog(
-		const WidgetFixture &state,
-		WidgetFixtureMessage &message) {
+		WidgetFixtureMessage &message,
+		const Tgw::Runtime *runtime) {
 	auto &log = message.log;
 	if (!log.received) {
-		if (const auto runtime = FixtureOwnRuntime(state, message.id)) {
+		if (runtime) {
 			log.text = runtime->logText();
 			log.source = u"logText-at-bound"_q;
 			ReadSummary(log, runtime, WidgetLogSummary::Stale);
@@ -2064,14 +2088,21 @@ Tgw::Runtime *FixtureOwnRuntime(const WidgetFixture &state, FullMsgId id) {
 	return view ? Tgw::FindRuntime(view) : nullptr;
 }
 
-// Runtime::core(), never interactive(): a stopped runtime has no
-// interactive core, and its still keeps the watched core's address.
 QString WidgetDesktopStop(
 		const WidgetFixture &state,
 		FullMsgId id,
 		quintptr core,
 		int fatalFrozen) {
 	const auto runtime = FixtureOwnRuntime(state, id);
+	return WidgetDesktopStop(runtime, core, fatalFrozen);
+}
+
+// Runtime::core(), never interactive(): a stopped runtime has no
+// interactive core, and its still keeps the watched core's address.
+QString WidgetDesktopStop(
+		const Tgw::Runtime *runtime,
+		quintptr core,
+		int fatalFrozen) {
 	const auto current = runtime ? runtime->core() : nullptr;
 	if (!core
 		|| (fatalFrozen > 0)

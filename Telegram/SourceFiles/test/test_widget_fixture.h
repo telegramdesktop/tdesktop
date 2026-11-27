@@ -43,6 +43,10 @@ namespace Ui {
 class ElasticScroll;
 } // namespace Ui
 
+namespace Window {
+class SessionController;
+} // namespace Window
+
 // The live-chat fixture the widget attack audit (test_widget_attacks.cpp)
 // and the widget conformance runner share: a Test chat shown in its legacy
 // HistoryInner of the primary window, shown normally and kept exposed
@@ -254,6 +258,12 @@ void AppendWidgetFixtureClose(
 // The gated session, history and list, or null once gone.
 [[nodiscard]] Main::Session *WidgetFixtureSession(
 	const WidgetFixture &fixture);
+// The primary window's session controller the baseline captured, the one
+// showing the fixture's chat, or null before the baseline or once gone.
+// The conformance runner's profile runs open and close a bot's profile
+// through it; the fixture itself never shows a section with it.
+[[nodiscard]] Window::SessionController *WidgetFixtureNavigation(
+	const WidgetFixture &fixture);
 [[nodiscard]] History *WidgetFixtureHistory(const WidgetFixture &fixture);
 [[nodiscard]] QWidget *WidgetFixtureList(const WidgetFixture &fixture);
 // The fixture session's message |id|, or null.
@@ -269,6 +279,12 @@ void AppendWidgetFixtureClose(
 [[nodiscard]] std::shared_ptr<WidgetFixtureMessage> AddWidgetFixtureMessage(
 	WidgetFixture &fixture,
 	const QString &name);
+
+// |data|, a widget's HTML, packed as the server packs a widget payload,
+// PHP gzcompress($html, 9): zlib at its best compression, which
+// Tgw::UnpackPayload() inflates. Empty when zlib refuses. The payload
+// InjectWidgetMessage() sends.
+[[nodiscard]] QByteArray PackWidgetPayload(const QByteArray &data);
 
 // Starts |message|'s wait, arms the tap (and the host watch |watchHost|
 // asks for) for the id the injection uses and adds a local outgoing
@@ -354,6 +370,20 @@ void FinishRuntimeLog(
 	const WidgetFixture &fixture,
 	WidgetFixtureMessage &message);
 
+// The same three for |runtime|, the runtime the caller resolved for
+// |message|'s host, or null: the forms above pass FixtureOwnRuntime() of
+// |message|'s id. A caller passes the runtime of the same host to each;
+// the callback holds that runtime weakly as well.
+void RequestRuntimeLog(
+	const std::shared_ptr<WidgetFixtureMessage> &message,
+	Tgw::Runtime *runtime);
+[[nodiscard]] bool RuntimeLogDecided(
+	const WidgetFixtureMessage &message,
+	const Tgw::Runtime *runtime);
+void FinishRuntimeLog(
+	WidgetFixtureMessage &message,
+	const Tgw::Runtime *runtime);
+
 // Whether |log|'s summary is the one of the host the request was made for
 // (`summaryState` Fresh or Final): the only summary whose "Died: " line and
 // `summaryWork` may describe that host, so the only one a reader takes a
@@ -381,6 +411,12 @@ void FinishRuntimeLog(
 [[nodiscard]] QString WidgetDesktopStop(
 	const WidgetFixture &fixture,
 	FullMsgId id,
+	quintptr core,
+	int fatalFrozen);
+// The same for |runtime|, the runtime the caller resolved for the host, in
+// place of the list's own runtime of an id; null reads no stop.
+[[nodiscard]] QString WidgetDesktopStop(
+	const Tgw::Runtime *runtime,
 	quintptr core,
 	int fatalFrozen);
 

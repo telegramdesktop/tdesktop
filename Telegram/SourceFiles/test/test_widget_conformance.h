@@ -15,6 +15,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <vector>
 
+class UserData;
+
 // The widget conformance runner: widget-sandbox's packages/conformance
 // automatic and visual sets as local outgoing widget messages in the
 // legacy HistoryInner of a Test chat, through the app's own widget view
@@ -27,6 +29,11 @@ namespace Test {
 
 class Runner;
 
+// A campaign's control of a profile run: the run's key and the bot.
+using WidgetProfileControl = Fn<void(
+	const QString &key,
+	not_null<UserData*> bot)>;
+
 // |package| is the absolute packages/conformance directory of the pinned
 // widget-sandbox checkout. |chat| is a chat of the Test session the primary
 // window shows, loaded, with its folder known and no unread messages, and
@@ -34,21 +41,35 @@ class Runner;
 // voice recording), which each run focuses and never changes. Its kind
 // decides which runs the launch hosts: a private message context needs a
 // user's chat, a group one a basic group or a megagroup, a copy any chat.
+// For a profile entry (`"surface": "profile"`) it is the bot whose profile
+// page the run opens: a loaded, accessible bot of the Test session whose
+// full user has no profile widget of its own
+// (test_widget_conformance_profile.h).
 // |output| is an absolute directory that is absent or empty; empty means
 // EvidenceDir() + "conformance". |framework| (the widget-sandbox tag the
 // client is on) and |engine| (the campaign's text naming the twidget pin)
 // go into the run file as given. |themes| ("light", "dark"), |sets|
 // ("auto", "visual") and |ids| (manifest test ids) narrow the selection;
 // each empty one selects all, and a name that is none of those is a named
-// failure. |pictures| (visual manifest ids) asks for a picture of every
-// run of those entries in this launch: its whole card at 2x, in bands of
-// at most 300 CSS px, saved under <output>/pictures/ and never judged; an
-// id that is no visual entry is a named failure, one this launch runs in
-// no theme only a note, and empty asks for none. |token| and |ports| are
-// the network controls, as in WidgetAttackAuditArgs: one TCP connection
-// and one UDP datagram from this process to 127.0.0.1 on each port,
-// carrying the token; an empty token or no port reports the network leg
-// unavailable, never a pass.
+// failure; a profile entry runs only when |ids| names it, and every other
+// launch omits it `elsewhere`. |pictures| (visual manifest ids) asks for a
+// picture of every run of those entries in this launch: its whole card at
+// 2x, in bands of at most 300 CSS px, saved under <output>/pictures/ and
+// never judged; an id that is no visual entry is a named failure, one this
+// launch runs in no theme only a note, and empty asks for none. |token|
+// and |ports| are the network controls, as in WidgetAttackAuditArgs: one
+// TCP connection and one UDP datagram from this process to 127.0.0.1 on
+// each port, carrying the token; an empty token or no port reports the
+// network leg unavailable, never a pass. |beforeProfileOpen| and
+// |afterProfileSet| are an evidence campaign's controls of the profile
+// runs, empty in an ordinary launch: each is called on the main thread
+// with the run's key and the bot, the first in the turn of the run's open
+// right before its admission boundary, the second right after its case
+// was set, with the page's key armed, the bot's value watched and Info's
+// refresh of the page not yet run. A control may change the bot's model
+// there (queue a FullInfo notification, start a full-user read, replace
+// the widget); the run records what followed in its `page` extra
+// (docs/helpers/test_widget_conformance_profile.md, "Controls").
 struct WidgetConformanceArgs {
 	QString package;
 	PeerId chat = 0;
@@ -61,6 +82,8 @@ struct WidgetConformanceArgs {
 	QStringList pictures;
 	QString token;
 	std::vector<int> ports;
+	WidgetProfileControl beforeProfileOpen;
+	WidgetProfileControl afterProfileSet;
 };
 
 // Appends the runner, after an overlay's session and chats-loaded waits.
@@ -68,8 +91,12 @@ struct WidgetConformanceArgs {
 // selected tests' HTML from |package|, selects the runs and registers its
 // stages and its Runner::onFinish release. The runs: for each selected
 // theme, light first, every selected manifest entry in manifest order, at
-// 390 CSS px. An auto entry runs in both themes whatever its manifest
-// themes, except the dark start of auto/20-client-behaviour and an entry
+// 390 CSS px, a profile entry on the bot's profile page instead, at the
+// page's own width, its case set locally as the bot's profile widget
+// after the bot's own full-user read, never by a server call, and its
+// page closed and that value cleared at its end and in Runner::onFinish.
+// An auto entry runs in both themes whatever its manifest themes, except
+// the dark start of auto/20-client-behaviour and an entry
 // whose message is a preview, which the desktop does not build: those are
 // omitted in every launch and stated as such in the run file. A visual
 // entry runs only in its manifest themes, as a load check, a preview as a

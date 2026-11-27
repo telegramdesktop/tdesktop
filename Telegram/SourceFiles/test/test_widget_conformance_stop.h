@@ -16,9 +16,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // test_widget_conformance.cpp; reference:
 // docs/helpers/test_widget_conformance.md.
 
+namespace Tgw {
+class Runtime;
+} // namespace Tgw
+
 namespace Test {
 struct ConformanceRefusal;
-struct WidgetFixture;
 struct WidgetFixtureMessage;
 } // namespace Test
 
@@ -29,15 +32,16 @@ struct ConformanceRun;
 // The name of StopRefusal()'s refusal.
 inline constexpr auto kStopReasonUnmeasured = "stop-reason-unmeasured";
 
-// In the log stage: WidgetDesktopStop() of |message| for the core of its
-// host watch, read only when that watch has exactly one attachment, cut by
+// In the log stage: WidgetDesktopStop() of |runtime|, the run's runtime as
+// the runner resolved it (RunRuntime()), for the core of |message|'s host
+// watch, read only when that watch has exactly one attachment, cut by
 // Tgw::ClipLogLine() as a summary's dead is. Empty when the desktop did
 // not stop the run's own core. ReadDeath() of
 // test_widget_conformance_death.cpp keeps it in every run's `desktopStop`,
 // where it gives no death a cause and StopRefusal()'s detail names it.
 // Only reads.
 [[nodiscard]] QString ReadDesktopStop(
-	const WidgetFixture &fixture,
+	const Tgw::Runtime *runtime,
 	const WidgetFixtureMessage &message,
 	int fatalFrozen);
 

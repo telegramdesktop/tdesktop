@@ -18,7 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Test::Conformance {
 
 QString ReadDesktopStop(
-		const WidgetFixture &fixture,
+		const Tgw::Runtime *runtime,
 		const WidgetFixtureMessage &message,
 		int fatalFrozen) {
 	const auto watch = message.host
@@ -28,8 +28,7 @@ QString ReadDesktopStop(
 		return QString();
 	}
 	return Tgw::ClipLogLine(WidgetDesktopStop(
-		fixture,
-		message.id,
+		runtime,
 		watch.hosts.front().core,
 		fatalFrozen));
 }

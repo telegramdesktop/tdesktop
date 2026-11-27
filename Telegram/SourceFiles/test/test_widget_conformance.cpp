@@ -33,6 +33,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "test/test_widget_conformance_death.h"
 #include "test/test_widget_conformance_hosts.h"
 #include "test/test_widget_conformance_pictures.h"
+#include "test/test_widget_conformance_profile.h"
 #include "test/test_widget_conformance_state.h"
 #include "test/test_widget_conformance_stop.h"
 #include "test/test_widget_fixture.h"
@@ -68,14 +69,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QTextEdit>
 #include <QtWidgets/QWidget>
-
-#include <rpl/lifetime.h>
-
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <memory>
 #include <optional>
+#include <rpl/lifetime.h>
 #include <string>
 #include <vector>
 
@@ -721,7 +720,7 @@ namespace {
 	for (const auto &width : object.value(u"widths"_q).toArray()) {
 		widthListed = widthListed || (width.toDouble() == double(kWidth));
 	}
-	if (!widthListed) {
+	if (!widthListed && !ProfileSurface(object)) {
 		problems.push_back(
 			u"widths does not list %1"_q.arg(NumberText(kWidth)));
 	}
@@ -923,14 +922,15 @@ void AddRun(ConformanceState &state, int index, const QString &theme) {
 			});
 		}
 	}
+	PrepareProfileRun(test, run);
 	state.runs.push_back(std::move(run));
 }
 
 // For each selected theme, light first, every selected entry in manifest
 // order: an auto entry in both themes but its permanent omissions, a visual
-// entry only in its own themes. A well-formed run whose message context
-// this launch's chat cannot host, by its id's category, is omitted for a
-// launch on a fitting chat (|elsewhere|); nothing reads the account here.
+// entry only in its own themes. A well-formed run this launch cannot host
+// (ElsewhereReason()) is omitted for a launch that can (|elsewhere|);
+// nothing reads the account here.
 void SelectRuns(ConformanceState &state) {
 	const auto &args = state.args;
 	for (const auto &theme : args.themes) {
@@ -978,7 +978,7 @@ void SelectRuns(ConformanceState &state) {
 			}
 			const auto permanent = PermanentOmission(test, theme);
 			const auto partition = (permanent.isEmpty() && test.error.isEmpty())
-				? ChatPartition(test, args.chat)
+				? ElsewhereReason(test, args)
 				: QString();
 			if (permanent.isEmpty() && partition.isEmpty()) {
 				AddRun(state, i, theme);
@@ -1136,13 +1136,13 @@ void CaptureEnvironment(ConformanceState &state) {
 	const auto requested = 2 * matrix.autoTests;
 	const auto full = requested - matrix.permanentAuto;
 	auto result = QStringList();
-	result.push_back(u"auto: %1 light + %2 dark = %3 runs, each at %4 CSS "
-		u"px. The requested matrix is every auto test of the manifest in "
+	result.push_back(u"auto: %1 light + %2 dark = %3 runs, %4. The "
+		u"requested matrix is every auto test of the manifest in "
 		u"both themes: %5 x 2 = %6 runs."_q.arg(
 			NumberText(matrix.autoLight),
 			NumberText(matrix.autoDark),
 			NumberText(matrix.autoLight + matrix.autoDark),
-			NumberText(kWidth),
+			RunWidthsText(state, kWidth),
 			NumberText(matrix.autoTests),
 			NumberText(requested)));
 	for (const auto &omitted : state.omitted) {
@@ -1241,7 +1241,7 @@ void CaptureEnvironment(ConformanceState &state) {
 			uncaptioned.push_back(test.id);
 		}
 	}
-	result.push_back(u"every run's message but those of the manifest's "
+	result.push_back(u"chat runs: every run's message but those of the "
 		u"safeArea entries ([%1]) has its manifest id as its text, the "
 		u"caption below the widget, so the desktop itself gives its host "
 		u"CLIENTS.md's all-0 content safe area and draws the time in the "
@@ -1251,7 +1251,8 @@ void CaptureEnvironment(ConformanceState &state) {
 		u"safeArea.applied is the content safe area each construction of the "
 		u"run's host got, and safeArea.caption the text (null for none); the "
 		u"manifest's safeArea numbers are its reference picture's, not "
-		u"expectations. A run that is no safeArea entry and got a nonzero area "
+		u"expectations. A chat run that is no safeArea entry and got "
+		u"a nonzero area "
 		u"carries safe-area-not-zero, and a loaded run without a reading "
 		u"safe-area-unmeasured. Every run's host is watched with an empty "
 		u"override, which changes no option; with the watch's onChange set, "
@@ -1557,13 +1558,14 @@ void CaptureEnvironment(ConformanceState &state) {
 [[nodiscard]] QJsonArray OmittedArray(const ConformanceState &state) {
 	auto result = QJsonArray();
 	for (const auto &omitted : state.omitted) {
-		result.push_back(QJsonObject{
+		const auto entry = QJsonObject{
 			{ u"id"_q, omitted.id },
 			{ u"theme"_q, omitted.theme },
 			{ u"width"_q, kWidth },
 			{ u"reason"_q, omitted.reason },
 			{ u"elsewhere"_q, omitted.elsewhere },
-		});
+		};
+		result.push_back(ProfileOmittedEntry(state, omitted, entry));
 	}
 	return result;
 }
@@ -1903,6 +1905,7 @@ void PrepareOutput(ConformanceState &state) {
 	cut.progress = u"injected"_q;
 	control.runs.push_back(std::move(done));
 	control.runs.push_back(std::move(cut));
+	control.runs.push_back(ProfileModelRun());
 	control.omitted.push_back({
 		.id = u"auto/z"_q,
 		.theme = u"dark"_q,
@@ -1930,7 +1933,7 @@ void PrepareOutput(ConformanceState &state) {
 	const auto staged = (stages.size() == 2);
 	const auto cropped = staged ? stages[0].toObject() : QJsonObject();
 	const auto refused = staged ? stages[1].toObject() : QJsonObject();
-	const auto modelled = (runs.size() == 1)
+	const auto modelled = (runs.size() == 2)
 		&& (entry.value(u"id"_q).toString() == u"auto/x"_q)
 		&& entry.value(u"theme"_q).isString()
 		&& entry.value(u"width"_q).isDouble()
@@ -2002,6 +2005,7 @@ void PrepareOutput(ConformanceState &state) {
 			{ u"omittedRuns"_q, file.value(u"omittedRuns"_q) },
 			{ u"notes"_q, notes },
 		})));
+	rows.push_back(CheckProfileRecord(file));
 	return rows;
 }
 
@@ -2283,6 +2287,7 @@ void RunSelfChecks(ConformanceState &state) {
 		take(SelfCheckRow(row.passed, row.name, row.details));
 	}
 	take(CheckSelection());
+	take(CheckProfileSelection({ ParseTest, SelectRuns, RunFileObject }));
 	take(CheckHostReadings());
 	for (const auto &row : RunDeathReadingCheck()) {
 		take(SelfCheckRow(row.passed, row.name, row.details));
@@ -2438,11 +2443,11 @@ void CheckInjected(const ConformanceState &state, ConformanceRun &run) {
 void StartResultWait(ConformanceRun &run) {
 	run.progress = u"waiting for the result"_q;
 	const auto shown = run.loadShow.get();
-	if (!shown || !shown->shown()) {
+	if (shown && !shown->shown()) {
 		AddRefusal(
 			run,
 			u"load-show-refused"_q,
-			(shown && shown->finished)
+			shown->finished
 				? (ChatListShowRefusalName(shown->refusal)
 					+ u" - "_q
 					+ shown->reason)
@@ -2460,7 +2465,7 @@ void StartResultWait(ConformanceRun &run) {
 	RefreshResult(run);
 	auto &message = *run.message;
 	const auto reading = ReadWidgetOps(*message.tap);
-	const auto runtime = FixtureOwnRuntime(*state.fixture, message.id);
+	const auto runtime = RunRuntime(state, run);
 	const auto current = runtime ? runtime->state() : RuntimeState::Idle;
 	const auto &result = run.result;
 	message.wait.details = u"status=[%1] present=%2 error=[%3] generation=%4 "
@@ -2480,7 +2485,7 @@ void StartResultWait(ConformanceRun &run) {
 				NumberText(reading.desktopCharges));
 	return WantedStatus(state, run, wait)
 		|| WidgetTapCharged(reading)
-		|| !WidgetFixtureItem(*state.fixture, message.id)
+		|| !RunHostPresent(state, run)
 		|| (current == RuntimeState::Stopped)
 		|| (current == RuntimeState::Failed)
 		|| FixtureBoundReached(message.wait, WaitBound(wait));
@@ -2498,7 +2503,7 @@ void StartResultWait(ConformanceRun &run) {
 		? run.result.status
 		: charged
 		? u"died"_q
-		: !WidgetFixtureItem(*state.fixture, run.message->id)
+		: !RunHostPresent(state, run)
 		? u"gone"_q
 		: !runtime
 		? u"no-runtime"_q
@@ -2513,6 +2518,9 @@ void StartResultWait(ConformanceRun &run) {
 // is not kWidth and a scheme that is not the run's theme are measured
 // runner refusals, never conditions waited for.
 void ReadView(const ConformanceState &state, ConformanceRun &run) {
+	if (run.profile) {
+		return ReadProfilePage(run);
+	}
 	auto &view = run.view;
 	view = ViewReading();
 	view.read = true;
@@ -2574,7 +2582,7 @@ void RecordResult(const ConformanceState &state, ConformanceRun &run) {
 	RefreshResult(run);
 	auto &message = *run.message;
 	const auto reading = ReadWidgetOps(*message.tap);
-	const auto runtime = FixtureOwnRuntime(*state.fixture, message.id);
+	const auto runtime = RunRuntime(state, run);
 	const auto current = runtime ? runtime->state() : RuntimeState::Idle;
 	const auto charged = WidgetTapCharged(reading);
 	const auto stopped = runtime && (current == RuntimeState::Stopped);
@@ -2604,7 +2612,7 @@ void RecordDone(const ConformanceState &state, ConformanceRun &run) {
 	RefreshResult(run);
 	auto &message = *run.message;
 	const auto reading = ReadWidgetOps(*message.tap);
-	const auto runtime = FixtureOwnRuntime(*state.fixture, message.id);
+	const auto runtime = RunRuntime(state, run);
 	const auto charged = WidgetTapCharged(reading);
 	const auto stopped = runtime
 		&& (runtime->state() == RuntimeState::Stopped);
@@ -2626,6 +2634,9 @@ void RecordDone(const ConformanceState &state, ConformanceRun &run) {
 // The card's height in CSS px, CLIENTS.md's end bubble height, while the
 // list's own view still shows it, and the core's content height beside it.
 void ReadHeight(const ConformanceState &state, ConformanceRun &run) {
+	if (run.profile) {
+		return ReadProfileHeight(run);
+	}
 	const auto view = FixtureOwnView(*state.fixture, run.message->id);
 	const auto card = view ? WidgetCardLocal(view) : QRect();
 	if (!card.isEmpty()) {
@@ -2657,7 +2668,8 @@ void ReadBridgeAndErrors(ConformanceRun &run, int hosts) {
 
 void RecordLog(const ConformanceState &state, ConformanceRun &run) {
 	auto &message = *run.message;
-	FinishRuntimeLog(*state.fixture, message);
+	const auto runtime = RunRuntime(state, run);
+	FinishRuntimeLog(message, runtime);
 	RefreshResult(run);
 	const auto reading = ReadWidgetOps(*message.tap);
 	run.loaded = run.loaded || HostLoaded(reading);
@@ -2666,11 +2678,11 @@ void RecordLog(const ConformanceState &state, ConformanceRun &run) {
 		run,
 		message.log,
 		reading,
-		ReadDesktopStop(*state.fixture, message, reading.fatalFrozen));
+		ReadDesktopStop(runtime, message, reading.fatalFrozen));
 	ReadSafeAreas(run);
 	const auto &test = state.tests[run.test];
 	const auto refusal = SafeAreaRefusal(
-		test.safeArea,
+		test.safeArea || test.profile,
 		run.safeAreas,
 		run.loaded);
 	if (!refusal.name.isEmpty()) {
@@ -2710,7 +2722,7 @@ void FinalizeRun(ConformanceState &state, ConformanceRun &run) {
 		: WidgetOpsReading();
 	run.readingFinal = message.tap && WidgetTapFinished(run.reading);
 	ReconcileDeath(run, state.tests[run.test].stops);
-	run.itemGone = !WidgetFixtureItem(*state.fixture, message.id);
+	run.itemGone = !RunHostPresent(state, run);
 	if (!run.readingFinal && state.abort.isEmpty()) {
 		state.abort = u"not run: the hosts of %1 had not finished %2 ms "
 			u"after its removal (%3), so no later run was started"_q.arg(
@@ -2973,8 +2985,8 @@ void RecordSnapshot(const ConformanceState &state, ConformanceRun &run) {
 	Row(u"CONFORMANCE_SNAPSHOT"_q, row);
 }
 
-// Focus, injection, the load show and the result wait: everything a run
-// does before its actions.
+// Focus, injection and the load show, or a profile run's page stages
+// instead, then the result wait: everything a run does before its actions.
 void AppendRunStart(
 		not_null<Runner*> runner,
 		const std::shared_ptr<ConformanceState> &state,
@@ -2987,6 +2999,29 @@ void AppendRunStart(
 	const auto skip = [=] {
 		return RunSkip(*state, entry());
 	};
+	const auto resultWait = [&] {
+		runner->add({
+			.name = prefix
+				+ u"wait for the result, a death or "
+				u"a failure"_q,
+			.skipReason = skip,
+			.run = [=] { StartResultWait(entry()); },
+			.until = [=] {
+				const auto wait = ResultWait::Initial;
+				return ResultDecided(*state, entry(), wait);
+			},
+			.then = [=] { RecordResult(*state, entry()); },
+			.timeout = kResultBound + kDefaultStageTimeout,
+			.timeoutDetails = [=] {
+				return entry().message->wait.details;
+			},
+		});
+	};
+	if (entry().profile) {
+		AppendProfileRunStart(runner, state, index);
+		resultWait();
+		return;
+	}
 	runner->add({
 		.name = prefix + u"focus the chat's input field"_q,
 		.skipReason = skip,
@@ -3032,23 +3067,7 @@ void AppendRunStart(
 		.skipReason = skip,
 		.timeout = kShowTimeout,
 	});
-	runner->add({
-		.name = prefix + u"wait for the result, a death or a failure"_q,
-		.skipReason = skip,
-		.run = [=] {
-			StartResultWait(entry());
-		},
-		.until = [=] {
-			return ResultDecided(*state, entry(), ResultWait::Initial);
-		},
-		.then = [=] {
-			RecordResult(*state, entry());
-		},
-		.timeout = kResultBound + kDefaultStageTimeout,
-		.timeoutDetails = [=] {
-			return entry().message->wait.details;
-		},
-	});
+	resultWait();
 }
 
 // CLIENTS.md's wait for done after the actions, which go right before it;
@@ -3093,7 +3112,7 @@ void AppendSnapshot(
 		not_null<Runner*> runner,
 		const std::shared_ptr<ConformanceState> &state,
 		int index) {
-	if (state->runs[index].stages.empty()) {
+	if (state->runs[index].stages.empty() || state->runs[index].profile) {
 		return;
 	}
 	const auto key = state->runs[index].key;
@@ -3170,34 +3189,33 @@ void AppendRunEnd(
 		const std::shared_ptr<ConformanceState> &state,
 		int index) {
 	const auto prefix = Prefixed(state->runs[index].key + u": "_q);
+	const auto names = RunEndStageNames(state->runs[index]);
 	const auto entry = [=]() -> ConformanceRun& {
 		return state->runs[index];
 	};
 	runner->add({
-		.name = prefix + u"read the runtime log and the card height"_q,
+		.name = prefix + names.log,
 		.skipReason = [=] {
 			return RunSkip(*state, entry());
 		},
-		.run = [=] {
-			RequestRuntimeLog(*state->fixture, entry().message);
-		},
-		.until = [=] {
-			return RuntimeLogDecided(*state->fixture, *entry().message);
-		},
+		.run = [=] { RequestRunLog(*state, entry()); },
+		.until = [=] { return RunLogDecided(*state, entry()); },
 		.then = [=] {
 			RecordLog(*state, entry());
 		},
 		.timeout = kWidgetLogBound + kDefaultStageTimeout,
 	});
 	runner->add({
-		.name = prefix + u"remove the message and wait for its hosts"_q,
+		.name = prefix + names.removal,
 		.skipReason = [=] {
-			return RunInjected(*state, entry())
+			const auto armed = ProfileRunArmed(entry());
+			return (armed || RunInjected(*state, entry()))
 				? QString()
 				: u"nothing was armed or injected for this run"_q;
 		},
 		.run = [=] {
 			entry().progress = u"removing"_q;
+			CloseProfileRun(*state, entry(), u"end"_q);
 			if (entry().bot) {
 				DisarmWidgetBot(entry().message->key);
 			}
@@ -3587,7 +3605,7 @@ void CountCompleted(Tallies &tallies, const ConformanceRun &run) {
 	}
 	if (run.chatFocused && *run.chatFocused) {
 		++tallies.focused;
-	} else {
+	} else if (!run.profile) {
 		tallies.unfocused.push_back(run.key + (run.chatFocused
 			? (u": the window's focus child is "_q + run.focusHolder)
 			: u": unmeasured, the field was never focused"_q));
@@ -3780,7 +3798,8 @@ void CheckTallies(const ConformanceState &state, const Tallies &tallies) {
 			u"through its load (chatFocused)"_q),
 		u"focused=%1 not=[%2]"_q.arg(
 			NumberText(tallies.focused),
-			tallies.unfocused.join(u"; "_q)));
+			tallies.unfocused.join(u"; "_q))
+			+ ProfileFocusNote(state));
 	Check(
 		tallies.refused.isEmpty(),
 		Prefixed(u"no completed run carries a runner refusal"_q),
@@ -3954,16 +3973,17 @@ void AppendWidgetConformance(
 	// Registered before anything is changed: every path that reaches
 	// Runner::finish() stops the self-check's exchange leg, without waiting
 	// for it, stops the watcher, ends a pointer sequence still running,
-	// keeps the taps' last readings, disarms every played bot by its run's
-	// kept key (their records stay with the runs), runs the same idempotent
-	// release, then writes the run file when the totals stage did not, so
-	// no selected run goes unreported.
+	// keeps the taps' last readings, closes the profile pages, disarms
+	// every played bot by its run's kept key (their records stay with the
+	// runs), runs the same idempotent release, then writes the run file
+	// when the totals stage did not, so no selected run goes unreported.
 	const auto exchanges = std::make_shared<WidgetOpsExchanges>();
 	runner->onFinish([=] {
 		exchanges->stop();
 		StopWatcher(*state);
 		AbortRunActions(*state, u"onFinish"_q);
 		SaveReadings(*state);
+		CloseProfileRuns(*state, u"onFinish"_q);
 		for (const auto &run : state->runs) {
 			if (run.bot) {
 				DisarmWidgetBot(run.message->key);

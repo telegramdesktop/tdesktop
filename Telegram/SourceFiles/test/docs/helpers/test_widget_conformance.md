@@ -19,6 +19,9 @@ Internal to it, documented below:
 control of [verification](#verification)),
 [test_widget_conformance_pictures.h](../../test_widget_conformance_pictures.h)
 ([pictures](#pictures)),
+[test_widget_conformance_profile.h](../../test_widget_conformance_profile.h)
+([profile cases](#profile-cases), with its own reference
+[test_widget_conformance_profile](test_widget_conformance_profile.md)),
 [test_widget_conformance_stop.h](../../test_widget_conformance_stop.h)
 ([desktop stops](#preconditions-and-limits)) and
 [test_widget_conformance_death.h](../../test_widget_conformance_death.h)
@@ -40,8 +43,12 @@ press handling and recognizers take them; its stages are cropped at 2x from
 the list's own paint; a visual entry the caller asks a picture of gets its
 whole card captured at 2x in bands ([pictures](#pictures)); and the runs are
 written as one run file of the
-`desktop` / `twidget-core` renderer. It follows the package's `CLIENTS.md`
-("The runner, step by step", "Reading the ops"). twidget's
+`desktop` / `twidget-core` renderer. A profile entry (`"surface":
+"profile"`) that the launch names in `ids` runs instead on the bot's real
+Info profile page, the launch's chat being that bot
+([profile cases](#profile-cases)). It follows the package's `CLIENTS.md`
+("The runner, step by step", "Reading the ops", "The bot's profile page").
+twidget's
 `tools/conformance` runner is a comparative reference only: its off-screen
 Direct2D renderer and bare bubble are not the app's view, input or paint.
 
@@ -125,15 +132,17 @@ Use something else when:
   nothing else; `refs/`, `catalogue.json`, `run.schema.json` and `tools/`
   are the report's. A missing or invalid manifest or probe fixture refuses
   every run by name before anything is injected. A selected entry that is
-  malformed (no id, set, file or light/dark themes, `widths` without 390,
-  actions that are not objects, a host check that is not an object with an
+  malformed (no id, set, file or light/dark themes, a chat entry's `widths`
+  without 390, a `surface` other than `profile`, actions that are not
+  objects, a host check that is not an object with an
   id, a stage without a name, themes or a rect in whole CSS px, a `message`
   that is not a non-empty array whose first item is an object, a first spec
   whose kind the runner does not implement or whose `chat_data` or
-  `public_data` is not a string, a `bot` table that is not an object of
-  objects with string `result`s, a `stops` that is not a non-empty string,
-  a `safeArea` that is not an object) or whose HTML is unreadable or empty
-  is not run, by name.
+  `public_data` is not a string, a profile surface without a profile kind
+  or a profile kind without that surface, a `bot` table that is not an
+  object of objects with string `result`s, a `stops` that is not a
+  non-empty string, a `safeArea` that is not an object) or whose HTML is
+  unreadable or empty is not run, by name.
   `framework` and `engine` go into the run file as given: the campaign names
   the tag and the twidget pin, and an empty one fails a Check.
 - **The matrix.** The task's matrix is every auto entry in both themes,
@@ -163,7 +172,10 @@ Use something else when:
   and 4 dark runs, 51 visual runs. A run the launch's chat cannot host is
   omitted from that launch only, `elsewhere` true, and subtracts nothing
   from the matrix; a note states the launch's share for its selection
-  alone, and only every launch's runs together give the full matrix.
+  alone, and only every launch's runs together give the full matrix. A
+  profile entry counts among the auto entries but runs only in a launch
+  whose `ids` names it; every other launch omits it `elsewhere`, with
+  `surface: "profile"` and no width ([profile cases](#profile-cases)).
 - **Visual entries are load checks.** No actions, no crops, no wait after
   actions: a visual run waits for `done` or `awaiting` (the SDK's mini harness
   and some visual pages wait for a person's input) and records its result,
@@ -319,9 +331,20 @@ Use something else when:
   answered by the runner at `Tgw::Runtime::botRequested()`, never by
   `Tgw::Bridge`, the server or a real bot
   ([played bot answers](#played-bot-answers)).
-- **Not measured.** Widths 360 and 430 (the width is fixed at 390), other
-  platforms, whole-process network traffic, pixels of the visual set (a
-  requested picture is captured, never judged), and
+- **Profile cases.** A profile run opens the bot's profile, sets the case
+  locally as its profile widget after the synchronous application of a
+  full-user reply of the bot after the open's admission boundary, is
+  interrupted by name when the bot's value changes while it owns the
+  page's key, and reads the page's runtime through the shared result, log
+  and barrier stages; its width is the page's, it has no compose field or
+  focus oracle, its content safe area is the page chrome's measured
+  insets, recorded and permitted (never `safe-area-not-zero`, though a
+  loaded run without a reading is `safe-area-unmeasured`), and only
+  manifest taps are performed, through QPA on the page body
+  ([profile cases](#profile-cases)).
+- **Not measured.** Widths 360 and 430 (a chat run's width is fixed at
+  390), other platforms, whole-process network traffic, pixels of the
+  visual set (a requested picture is captured, never judged), and
   whether `framework` names the checked-out tag. The real cursor is not
   moved: the lists resolve `QCursor::pos()` on enter, resize and scroll
   ([chat-list show](test_chat_show.md)), which the action readings make
@@ -366,7 +389,7 @@ stages; the show helper's stages are `show in chat list: widget conformance
 <key> <what>`; the first stage takes the rows of the tap's, the played
 bot's and the probe fixture's checks under their own names, such as
 `widget ops self-check: ` ([verification](#verification)). A run's key is
-`<id>|<theme>|390`. In
+`<id>|<theme>|390`, a profile run's `<id>|<theme>|profile`. In
 order:
 
 - `tap, result reader, summary reader and run file self-check`, which
@@ -412,6 +435,15 @@ order:
     <band> at 2x` ([pictures](#pictures));
   - `<key>: read the runtime log and the card height` and `<key>: remove the
     message and wait for its hosts`;
+  - a profile run has, instead of all the above, `<key>: open the bot's
+    profile and wait for its full user`, `<key>: set the case as the bot's
+    profile widget and wait for its page`, the shared `<key>: wait for the
+    result, a death or a failure`, with actions `<key>: start the actions`,
+    per tap `action #<i> tap: keep the gap` and `action #<i> tap: tap the
+    target through the page`, `<key>: close the last action` and the shared
+    `<key>: wait for done after the actions`, then `<key>: read the runtime
+    log and the page height` and `<key>: close the profile page and wait for
+    its hosts` ([profile cases](#profile-cases));
 - `network control after the last widget`, `palette restore: widget
   conformance: after the last run`, `judge the palette after the last run`,
   `stop watching for outgoing messages`, `totals and the run file`, and the
@@ -660,9 +692,11 @@ device pixel ratio and interface scale), `framework`,
 `selection`, `selfCheck`, `palette`, `paletteRestore` and
 `unexpectedOutgoing`. The schema forbids no extra field. Each
 `omittedRuns` entry has `id`, `theme`, `width`, `reason` and `elsewhere`:
-true only for a run left to a launch on another chat, which a combination
-of launches may drop once another launch completed it; false for the
-manifest's own omissions, which stay. `matrix` has the manifest's
+true only for a run left to a launch on another chat (or, for a profile
+entry, with `surface` `profile` and a null `width`, to a launch naming it
+on its bot), which a combination of launches may drop once another launch
+completed it; false for the manifest's own omissions, which stay. `matrix`
+has the manifest's
 `autoTests`, `visualTests`, `requestedAutoRuns`, `permanentAutoOmissions`,
 `fullAutoRuns`, `clientsAutoRuns` and `visualManifestRuns`, and this
 launch's `autoLight`, `autoDark`, `autoRuns`, `extraDark`, `visualLight`,
@@ -676,7 +710,9 @@ reached and why, never written as a completed run. A completed run can
 still carry runner refusals; they fail the totals. Its fields:
 
 - `id`, `theme`, `width` (the measured core width rounded, or 390 with
-  `widthMeasured` false), `loaded` (the host's post-load ack answered),
+  `widthMeasured` false; for a profile run 0 then, and null in
+  `incompleteRuns` until measured), `loaded` (the host's post-load ack
+  answered),
   `dead` (null while alive; for a hosted run its sampled work's measured
   cause or `charged, reason unmeasured`, never the desktop's own stop
   read apart ([desktop stops](#preconditions-and-limits)); a run whose
@@ -709,9 +745,12 @@ still carry runner refusals; they fail the totals. Its fields:
   ([message contexts](#message-contexts)), `bot`
   ([played bot answers](#played-bot-answers)), `safeArea` once the run's
   host watch was read (below), with stages `snapshot`,
-  and with a requested picture `picture` ([pictures](#pictures)). An
-  incomplete run carries `message`, its `picture` when one was requested
-  and, once injected, `bot` too.
+  and with a requested picture `picture` ([pictures](#pictures)); a
+  profile run `surface` (`profile`) and `page`, and its `view` has no
+  chat load-view comparison (no `loadView` or `viewChanged`)
+  ([profile cases](#profile-cases)). An
+  incomplete run carries `message`, its `picture` when one was requested,
+  a profile run's `surface` and `page`, and, once injected, `bot` too.
 
 An observation that was not made is left out, never filled in: `bridge` and
 `errors` appear only when the [summary](#bridge-calls-and-uncaught-errors)
@@ -738,7 +777,12 @@ reference picture's, never expectations: a `safeArea` entry's band is
 whatever the desktop passes, so it is recorded and never refused, and a
 zero band there is the desktop's finding. Its cross-checks are the
 widget's own readings, `auto/36`'s `contentSafeAreaInset` check details and
-`visual/17`'s footer in its picture.
+`visual/17`'s footer in its picture. A profile run's band is the page
+chrome's (the header and the Start, Restart or Open App button) and is
+recorded the same way, its nonzero insets permitted, never
+`safe-area-not-zero`; its `caption` is null. The run file's notes scope
+the caption and zero-inset statements to chat runs and give the profile
+runs' rule in their `profile insets:` note.
 
 **Unknown bridge calls in the report.** `report.mjs` counts a missing
 `observed.bridge` as no calls (`observed.bridge ?? []` in its `hostChecks()`)
@@ -801,6 +845,7 @@ array is not used; `result.error` names why.
 | `CONFORMANCE_LOG` | `run`, `source`, `summaryState`, `summaryWork`, `deathLine`, `summary`, `pending`, `waitedMs`, `chars`, `truncated`, `text` (its first 32768 characters). |
 | `CONFORMANCE_RUN` | The run's entry, plus `item`, `completed`, `progress`, `notRun`, `barrierMs`, `itemGone`, `fixture`. |
 | `CONFORMANCE_OUTGOING` | An outgoing message the runner did not inject: `run`, `id`, `wallMs`, `inChat`, `local`, `regular`, `service`. |
+| `CONFORMANCE_PROFILE` | A profile run's `run` and `stage`: `open`, `set`, `snapshot` and `close`, each with its readings ([profile cases](#profile-cases)). |
 | `CONFORMANCE_TOTALS` | `path`, counts and named lists of completed, incomplete, loaded, dead, focus, refusals, actions, crops, pictures (`requested`, `complete`, `missing`), leaks, gaps, violations, unfinished hosts, accepted `openTelegramLink` calls and layers; `absences` (`leaks`, `gaps`, `telegramLinks`: `selected`, `covered`, `found`, `certified`, `uncovered`); `abort`, `palette`, the self-check, and the run file's `written`, `file`, `bytes` and `error`. |
 
 The show helper Notes each show's reading and the palette helpers their
@@ -814,7 +859,9 @@ run; the output directory is fresh and ready; the fixture's gates and
 controls; the palette judgements; no outgoing message the runner did not
 inject; the run file is written. The totals stage, never a run file written
 from `onFinish`, then Checks that every selected run completed, every
-completed run was `chatFocused`, none carries a runner refusal, every
+completed chat run was `chatFocused` (a profile run has no compose field;
+the details count them, `profilePages`), none carries
+a runner refusal, every
 scripted action was performed or skipped as unperformable, every requested
 crop was saved, every requested picture is complete (only when one was
 asked for), the copied `--attacks` scan discriminates
@@ -856,7 +903,11 @@ stops the self-check's exchange leg without waiting for it
 ([test_widget_ops](test_widget_ops.md#lifetime-and-cleanup)), stops the
 outgoing-message watcher, aborts every pointer sequence still
 running (its held buttons released and the list left), keeps every
-incomplete run's last tap reading, disarms every played bot by its run's kept
+incomplete run's last tap reading, closes every profile run's page as its
+end stage does (`CloseProfileRun()`: the layers hidden, the bot's profile
+widget cleared only while it is still the run's own value, the page key's
+tap and host watch disarmed;
+[profile cases](#profile-cases)), disarms every played bot by its run's kept
 key (the records stay with the runs), runs the fixture's idempotent release
 (every tap disarmed by its kept key, every widget and filler message
 destroyed by id, the controls closed, the list left, the option, chat and
@@ -904,6 +955,8 @@ them).
 | `copy` | T / F / F | any chat |
 | `live-copy` | T / T / F | any chat |
 | `preview` | run as `private`: F / T / T | a user's private chat |
+| `profile-prestart` | F / F / F, set as a profile widget | the bot's own chat, its profile page ([profile cases](#profile-cases)) |
+| `profile` | F / T / T, set as a profile widget | the bot's own chat, its profile page |
 
 The flags are `WIDGET_MESSAGE_KINDS` of widget-sandbox's `sdk-policy.ts`,
 taken from the kind whatever the spec's `allow_queries` says. The spec's
@@ -1002,7 +1055,7 @@ injected has none and is never labelled played:
 | --- | --- |
 | `armed` | true: armed from the injection to the removal. |
 | `played` | Whether any request was answered by the played bot. |
-| `scope` | `message-lifetime`: the requests of every host of the message. |
+| `scope` | `message-lifetime`: the requests of every host of the message; `profile-page-run` for a profile run: those under the bot's page key while the run had it armed. |
 | `hosts` | The run's tap reading's selected host factories. |
 | `table` | The entry's table: `{<data>: {"result": <text>}}`, `{}` without result. |
 | `unplayed` | `{data, operation}` of every operation not played. |
@@ -1015,6 +1068,66 @@ result. Such a run keeps `result.generation` and `result.retained` and its
 summary's `summary-multiple-hosts` refusal; nothing retries it. The answers
 are played: `messages.getBotWidgetQueryAnswer`, its errors and deadline, the
 server and the bot are not measured by any run.
+
+## Profile cases
+
+`test_widget_conformance_profile.{h,cpp}` runs a manifest entry with
+`"surface": "profile"` (`auto/46`-`auto/48` of the pinned widget-sandbox)
+on the bot's real profile page, as `CLIENTS.md`'s "The bot's profile
+page" asks; its reference is
+[test_widget_conformance_profile](test_widget_conformance_profile.md). The
+caller's contract:
+
+- **Selection.** The entry runs only when `ids` names it, and `chat` is
+  the bot: a loaded, accessible Test bot whose full user carries no profile
+  widget of its own (a bot with one is refused `not admitted: ...`, since its
+  live page would share the case's key). Every other launch omits it
+  `elsewhere`; a launch on a group omits it by its kind's chat. Chat
+  entries named beside it run in the bot's private chat as usual, so one
+  launch can carry a chat control.
+- **The case.** After the synchronous application of a full-user reply of
+  the bot after the open's admission boundary (the read the open starts,
+  or an in-flight one it joins, observed on `Data::Changes`' realtime
+  `FullInfo` stream whatever the bot's full-update time says; a batched
+  notification, one still queued for a read applied before the boundary
+  among them, admits nothing), the case is set locally with
+  `UserData::setBotProfileWidget()` from the entry's HTML, its kind's
+  flags and its first spec's state; no server call sets it. The tap, host
+  watch and played bot are armed under the page's key in the run's fixture
+  record, so the shared result, log, death and barrier stages read the
+  page's runtime (`RunRuntime()` and `RunHostPresent()` branch to it).
+- **Ownership.** From the set to its close the run watches the bot's value
+  synchronously, inside the setter; any other value, or none, interrupts
+  the run by name (`interrupted: ...`) before Info's queued refresh can
+  build a page of it: the profile is closed at once, the new value left in
+  place, the key's registrations retired, and the run's `page.replacement`
+  records the value and what the registrations had taken then and now.
+- **Controls.** `beforeProfileOpen` and `afterProfileSet` let the evidence
+  campaign's overlay queue a stale `FullInfo`, start a read the open joins
+  (also beside a stale stamp, for the same-tick admission), or replace the
+  value while the key is armed, at those two points; an ordinary launch
+  leaves them empty
+  ([controls](test_widget_conformance_profile.md#controls)).
+- **Readings.** `width` is the page core's CSS width, with no
+  `width-mismatch`; the run's `page` extra keeps the open, the case and a
+  snapshot of the page's logical geometry, the runtime's viewport and
+  content safe areas and the live core's size request, with the open's
+  boundary and the realtime application it was admitted on
+  (`page.open.admittedOn`); `observed.height` is the page's laid-out
+  height; no `chatFocused` (the focus total judges chat runs only, and
+  says how many profile runs it left out); the content safe area is
+  recorded and its measured insets permitted, never `safe-area-not-zero`
+  (`safe-area-unmeasured` still refuses a loaded run without a reading);
+  the theme is judged as for every run.
+- **Actions.** Manifest taps only, each a QPA press and release on the
+  page body at the target's centre, refused by name (never skipped) when it
+  lies outside the visible viewport or under the page's chrome, where
+  nothing is sent; any other action is refused `page-action-unsupported`.
+- **Cleanup.** The end stage and `Runner::onFinish` close the profile
+  layer, clear the bot's profile widget only while it is the run's own
+  value (reporting any other), disarm the page key and wait for the page's
+  hosts with the shared barrier before the next run arms the same key; a
+  run refused before anything was armed closes its profile at once.
 
 ## Timed pointer sequences
 
@@ -1211,11 +1324,16 @@ and synthetic input; measured empty and exact calls as `observed.bridge` with
 no `host`; with a good scan control, runs without a tap, hostless,
 zero-batch, non-final and gapped left uncovered, runs read in full certified,
 no control or no run certifying nothing; refused and unread bridge readings
-uncovered, one of several or all); three run-file controls (a completed run
+uncovered, one of several or all); four run-file controls (a completed run
 with the schema's fields, verbatim checks, array arguments, a refused stage
 without a crop or judgement and only a true skip in `skippedActions`; an
 incomplete run only in `incompleteRuns` and an omission in `omittedRuns` and
-the notes, `elsewhere` true only for one left to another chat; a refused
+the notes, `elsewhere` true only for one left to another chat; a completed
+profile run beside them with its `surface`, measured `width`, verbatim
+checks and `page`, admitted on a realtime application, and without the
+chat run's `loadView` and `viewChanged`, which the chat run keeps, and the
+notes with the chat runs' caption and zero-inset statements scoped to chat
+runs and the `profile insets:` note (`CheckProfileRecord()`); a refused
 bridge reading through `RunFileObject()` with its
 manifest entry's checks in `host`, and a reading of no call without);
 `RunContextCheck()` on literal entries (the pinned kinds' flags whatever
@@ -1239,7 +1357,12 @@ its id: the auto preview omitted in both themes naming both catalogue IDs,
 `elsewhere` false; the visual preview run as private with its state and
 `previewLeg`; group entries of both sets omitted with `elsewhere` true in
 the state and in `omittedRuns`; `matrix` and the notes counting only the
-permanent omissions against the matrix); a host reading control
+permanent omissions against the matrix); a profile selection control
+(`CheckProfileSelection()` with the runner's own `ParseTest()`,
+`SelectRuns()` and `RunFileObject()`: a profile entry left `elsewhere`
+without a width unless `ids` names it, then run in both themes as
+`<id>|<theme>|profile`, and left `elsewhere` on a group's chat); a host
+reading control
 (`CheckHostReadings()` of `test_widget_conformance_hosts.cpp`, with the
 result wait's `ResultWait` and `WantedStatus()` declared in `_state.h`
 for it, the only place the three new refusals' positive
