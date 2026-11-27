@@ -612,11 +612,10 @@ void webFileLoader::loadProgress(
 	_ready = ready;
 	if (!streamed.isEmpty()
 		&& !writeResultPart(_streamedOffset, bytes::make_span(streamed))) {
-		loadFailed();
-	} else {
-		_streamedOffset += streamed.size();
-		notifyAboutProgress();
+		return;
 	}
+	_streamedOffset += streamed.size();
+	notifyAboutProgress();
 }
 
 void webFileLoader::loadFinished(const QByteArray &data) {
