@@ -33,6 +33,7 @@ struct Progress {
 	friend inline bool operator==(Progress, Progress) = default;
 };
 
+[[nodiscard]] bool AutoDownload(not_null<Main::Session*> session);
 [[nodiscard]] QString ListPath();
 [[nodiscard]] bool PrepareFolder();
 [[nodiscard]] bool WriteMetadata(const QString &path, const QByteArray &bytes);

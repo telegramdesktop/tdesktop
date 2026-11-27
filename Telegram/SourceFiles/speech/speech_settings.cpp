@@ -17,9 +17,15 @@ namespace {
 
 constexpr auto kLiveTextKey = std::string_view("speech.live_text");
 constexpr auto kLanguagesKey = std::string_view("speech.languages");
+constexpr auto kRememberedKey = std::string_view("speech.last_language");
 
 [[nodiscard]] std::string VariantKey(const QString &base) {
 	return "speech.variant." + base.toStdString();
+}
+
+[[nodiscard]] rpl::event_stream<bool> &LiveTextChanges() {
+	static auto result = rpl::event_stream<bool>();
+	return result;
 }
 
 } // namespace
@@ -30,6 +36,11 @@ bool LiveTextEnabled() {
 
 void SetLiveTextEnabled(bool enabled) {
 	Core::App().settings().writePref<bool>(kLiveTextKey, enabled);
+	LiveTextChanges().fire_copy(enabled);
+}
+
+rpl::producer<bool> LiveTextEnabledChanges() {
+	return LiveTextChanges().events();
 }
 
 std::vector<QString> EnabledLanguages() {
@@ -63,6 +74,17 @@ void SetPickedVariant(const QString &base, const QString &code) {
 	Core::App().settings().writePref<QByteArray>(
 		VariantKey(base),
 		code.toUtf8());
+}
+
+QString RememberedLanguage() {
+	return QString::fromUtf8(
+		Core::App().settings().readPref<QByteArray>(kRememberedKey));
+}
+
+void SetRememberedLanguage(const QString &base) {
+	Core::App().settings().writePref<QByteArray>(
+		kRememberedKey,
+		base.toUtf8());
 }
 
 } // namespace Speech

@@ -23,13 +23,24 @@ namespace {
 
 constexpr auto kMaxThreads = 4;
 constexpr auto kErrorLength = 256;
+constexpr auto kSampleRate = 16000;
+
+[[nodiscard]] const Platform::CoreCounts &Cores() {
+	static const auto result = Platform::CountCores();
+	return result;
+}
 
 [[nodiscard]] uint32 Threads() {
-	static const auto result = std::clamp(
-		Platform::PerformanceCoreCount(),
-		1,
-		kMaxThreads);
-	return uint32(result);
+	return uint32(std::clamp(Cores().performance, 1, kMaxThreads));
+}
+
+[[nodiscard]] uint32 Beam() {
+	const auto cores = Cores().physical;
+	return (cores > 0 && cores < 4) ? 2 : 4;
+}
+
+[[nodiscard]] QByteArray Events(const char *json) {
+	return json ? QByteArray(json) : QByteArray();
 }
 
 [[nodiscard]] const uint8_t *Bytes(const QByteArray &data) {
@@ -114,18 +125,131 @@ LoadedModels LoadLanguageIdentifier(const QByteArray &model) {
 			).arg(model.size()));
 		return { .error = LoadError::Model };
 	}
-	auto result = LoadedModels{
+	return {
 		.languageIdentifier = std::shared_ptr<TinylidModel>(
 			loaded,
 			tinylid_free),
+		.codes = LanguageLabels(loaded),
 	};
-	const auto count = tinylid_num_languages(loaded);
+#endif // TDESKTOP_DISABLE_SPEECH_NATIVE
+}
+
+std::vector<QString> LanguageLabels(const TinylidModel *model) {
+#ifdef TDESKTOP_DISABLE_SPEECH_NATIVE
+	return {};
+#else // TDESKTOP_DISABLE_SPEECH_NATIVE
+	auto result = std::vector<QString>();
+	const auto count = tinylid_num_languages(model);
 	for (auto i = uint32(); i != count; ++i) {
-		if (const auto code = tinylid_language(loaded, i)) {
-			result.codes.push_back(QString::fromUtf8(code));
-		}
+		result.push_back(QString::fromUtf8(tinylid_language(model, i)));
 	}
 	return result;
+#endif // TDESKTOP_DISABLE_SPEECH_NATIVE
+}
+
+std::vector<float> IdentifyLanguage(
+		const TinylidModel *model,
+		gsl::span<const float> speech,
+		const QByteArray &languages) {
+#ifdef TDESKTOP_DISABLE_SPEECH_NATIVE
+	return {};
+#else // TDESKTOP_DISABLE_SPEECH_NATIVE
+	auto result = std::vector<float>(tinylid_num_languages(model));
+	const auto failed = result.empty()
+		|| (tinylid_predict(
+			model,
+			speech.data(),
+			speech.size(),
+			kSampleRate,
+			0,
+			result.data()) != 0)
+		|| (tinylid_restrict(
+			model,
+			result.data(),
+			languages.constData(),
+			result.data()) != 0);
+	return failed ? std::vector<float>() : result;
+#endif // TDESKTOP_DISABLE_SPEECH_NATIVE
+}
+
+RecognitionSession::RecognitionSession(
+	std::shared_ptr<const tinyasr_models> models,
+	const QByteArray &codes)
+: _models(std::move(models)) {
+#ifndef TDESKTOP_DISABLE_SPEECH_NATIVE
+	_session = tinyasr_session_new(
+		_models.get(),
+		codes.constData(),
+		nullptr,
+		nullptr,
+		Beam());
+#endif // !TDESKTOP_DISABLE_SPEECH_NATIVE
+}
+
+RecognitionSession::~RecognitionSession() {
+#ifndef TDESKTOP_DISABLE_SPEECH_NATIVE
+	tinyasr_session_free(_session);
+#endif // !TDESKTOP_DISABLE_SPEECH_NATIVE
+}
+
+bool RecognitionSession::valid() const {
+	return (_session != nullptr);
+}
+
+QByteArray RecognitionSession::push(gsl::span<const float> pcm) {
+#ifdef TDESKTOP_DISABLE_SPEECH_NATIVE
+	return QByteArray();
+#else // TDESKTOP_DISABLE_SPEECH_NATIVE
+	return Events(tinyasr_session_push(_session, pcm.data(), pcm.size()));
+#endif // TDESKTOP_DISABLE_SPEECH_NATIVE
+}
+
+QByteArray RecognitionSession::finish() {
+#ifdef TDESKTOP_DISABLE_SPEECH_NATIVE
+	return QByteArray();
+#else // TDESKTOP_DISABLE_SPEECH_NATIVE
+	return Events(tinyasr_session_finish(_session));
+#endif // TDESKTOP_DISABLE_SPEECH_NATIVE
+}
+
+RecognitionFile::RecognitionFile(
+	std::shared_ptr<const tinyasr_models> models,
+	gsl::span<const float> pcm,
+	const QByteArray &codes)
+: _models(std::move(models)) {
+#ifndef TDESKTOP_DISABLE_SPEECH_NATIVE
+	_file = tinyasr_file_new(
+		_models.get(),
+		pcm.data(),
+		pcm.size(),
+		codes.constData(),
+		Beam());
+#endif // !TDESKTOP_DISABLE_SPEECH_NATIVE
+}
+
+RecognitionFile::~RecognitionFile() {
+#ifndef TDESKTOP_DISABLE_SPEECH_NATIVE
+	tinyasr_file_free(_file);
+#endif // !TDESKTOP_DISABLE_SPEECH_NATIVE
+}
+
+bool RecognitionFile::valid() const {
+	return (_file != nullptr);
+}
+
+QString RecognitionFile::language() const {
+#ifdef TDESKTOP_DISABLE_SPEECH_NATIVE
+	return QString();
+#else // TDESKTOP_DISABLE_SPEECH_NATIVE
+	return QString::fromUtf8(tinyasr_file_lang(_file));
+#endif // TDESKTOP_DISABLE_SPEECH_NATIVE
+}
+
+QByteArray RecognitionFile::next() {
+#ifdef TDESKTOP_DISABLE_SPEECH_NATIVE
+	return QByteArray();
+#else // TDESKTOP_DISABLE_SPEECH_NATIVE
+	return Events(tinyasr_file_next(_file));
 #endif // TDESKTOP_DISABLE_SPEECH_NATIVE
 }
 

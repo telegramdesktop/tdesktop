@@ -36,6 +36,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <sys/xattr.h>
 #include <unistd.h>
 
+#include <Carbon/Carbon.h>
 #include <Cocoa/Cocoa.h>
 #include <CoreFoundation/CFURL.h>
 #include <IOKit/IOKitLib.h>
@@ -560,7 +561,7 @@ QString LocalizedCurrencyName(
 	}
 }
 
-int PerformanceCoreCount() {
+CoreCounts CountCores() {
 	const auto read = [](const char *name) {
 		auto value = int32();
 		auto length = sizeof(value);
@@ -569,14 +570,52 @@ int PerformanceCoreCount() {
 			? std::max(int(value), 0)
 			: 0;
 	};
+	const auto physical = read("hw.physicalcpu");
 	if (const auto result = read("hw.perflevel0.physicalcpu")) {
-		return result;
+		return { .physical = physical, .performance = result };
 	}
 #ifdef Q_PROCESSOR_ARM
-	return 0;
+	return { .physical = physical };
 #else // Q_PROCESSOR_ARM
-	return read("sysctl.proc_translated") ? 0 : read("hw.physicalcpu");
+	return {
+		.physical = physical,
+		.performance = read("sysctl.proc_translated") ? 0 : physical,
+	};
 #endif // !Q_PROCESSOR_ARM
+}
+
+std::vector<QString> KeyboardLanguages() {
+	auto result = std::vector<QString>();
+	const auto add = [&](TISInputSourceRef source) {
+		NSArray *languages = (NSArray*)TISGetInputSourceProperty(
+			source,
+			kTISPropertyInputSourceLanguages);
+		NSString *language = languages.firstObject;
+		if (language.length) {
+			result.push_back(NS2QString(language));
+		}
+	};
+	@autoreleasepool {
+		if (const auto current = TISCopyCurrentKeyboardInputSource()) {
+			const auto currentGuard = gsl::finally([&] {
+				CFRelease(current);
+			});
+			add(current);
+		}
+		NSDictionary *filter = @{
+			(NSString*)kTISPropertyInputSourceCategory:
+				(NSString*)kTISCategoryKeyboardInputSource,
+			(NSString*)kTISPropertyInputSourceIsSelectCapable:
+				(id)kCFBooleanTrue,
+		};
+		NSArray *list = [(NSArray*)TISCreateInputSourceList(
+			(CFDictionaryRef)filter,
+			false) autorelease];
+		for (NSObject *source in list) {
+			add((TISInputSourceRef)source);
+		}
+	}
+	return result;
 }
 
 } // namespace Platform

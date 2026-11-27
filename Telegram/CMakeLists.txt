@@ -2196,6 +2196,10 @@ PRIVATE
     speech/speech_model_rules.h
     speech/speech_native.cpp
     speech/speech_native.h
+    speech/speech_recognizer.cpp
+    speech/speech_recognizer.h
+    speech/speech_routing.cpp
+    speech/speech_routing.h
     speech/speech_settings.cpp
     speech/speech_settings.h
     speech/speech_store.cpp

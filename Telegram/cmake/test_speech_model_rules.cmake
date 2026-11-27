@@ -11,6 +11,8 @@ nice_target_sources(test_speech_model_rules ${src_loc}
 PRIVATE
     speech/speech_model_rules.cpp
     speech/speech_model_rules.h
+    speech/speech_routing.cpp
+    speech/speech_routing.h
     tests/test_named_checks.hpp
     tests/test_speech_model_rules.cpp
 )

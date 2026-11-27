@@ -297,14 +297,14 @@ void Discard(std::unique_ptr<FileLoader> loader, const QString &path) {
 	QFile::remove(path);
 }
 
-[[nodiscard]] bool AutoDownload(not_null<Main::Session*> session) {
+} // namespace
+
+bool AutoDownload(not_null<Main::Session*> session) {
 	using namespace Data::AutoDownload;
 	return session->settings().autoDownload().bytesLimit(
 		Source::User,
 		Type::VoiceMessage) > 0;
 }
-
-} // namespace
 
 QString ListPath() {
 	return Folder() + ListName();

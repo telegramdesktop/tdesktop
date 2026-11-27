@@ -32,6 +32,10 @@ namespace Media::Capture {
 enum class Error : uchar;
 } // namespace Media::Capture
 
+namespace Speech {
+class Recognizer;
+} // namespace Speech
+
 namespace Ui {
 class AbstractButton;
 class SendButton;
@@ -116,6 +120,7 @@ public:
 	[[nodiscard]] bool isActive() const;
 	[[nodiscard]] bool isRecordingByAnotherBar() const;
 	[[nodiscard]] bool isTTLButtonShown() const;
+	[[nodiscard]] Speech::Recognizer *recognizer() const;
 
 private:
 	enum class StopType {
@@ -153,6 +158,7 @@ private:
 	void installListenStateFilter();
 
 	void startRecording();
+	void lockRecognizer();
 	void prepareOnSendPress();
 	void applyListenTrimForResume();
 	void clearResumePrefix();
@@ -238,6 +244,8 @@ private:
 	rpl::lifetime _videoCapturerLifetime;
 	bool _recordingVideo = false;
 	bool _fullRecord = false;
+
+	std::unique_ptr<Speech::Recognizer> _recognizer;
 
 	const style::font &_cancelFont;
 

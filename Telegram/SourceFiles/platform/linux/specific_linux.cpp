@@ -910,7 +910,7 @@ QString LocalizedCurrencyName(
 	return QString();
 }
 
-int PerformanceCoreCount() {
+CoreCounts CountCores() {
 	struct Speed {
 		int64 capacity = 0;
 		int64 frequency = 0;
@@ -930,7 +930,7 @@ int PerformanceCoreCount() {
 			core = ReadCpuFile(path + u"topology/thread_siblings_list"_q);
 		}
 		if (core.isEmpty()) {
-			return 0;
+			return {};
 		}
 		auto &known = cores[core];
 		known.capacity = std::max(
@@ -952,10 +952,15 @@ int PerformanceCoreCount() {
 			return (entry.second.*field * 10 >= fastest * 9);
 		}));
 	};
-	if (const auto result = count(&Speed::capacity)) {
-		return result;
-	}
-	return count(&Speed::frequency);
+	const auto capacity = count(&Speed::capacity);
+	return {
+		.physical = int(cores.size()),
+		.performance = capacity ? capacity : count(&Speed::frequency),
+	};
+}
+
+std::vector<QString> KeyboardLanguages() {
+	return {};
 }
 
 void LaunchMaps(const Data::LocationPoint &point, Fn<void()> fail) {

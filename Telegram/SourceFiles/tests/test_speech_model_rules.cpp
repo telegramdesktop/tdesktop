@@ -6,13 +6,18 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "speech/speech_model_rules.h"
+#include "speech/speech_routing.h"
 
 #include "tests/test_named_checks.hpp"
 
 #include <QtCore/QStringList>
 
+#include <range/v3/algorithm/contains.hpp>
+
 #include <algorithm>
+#include <cmath>
 #include <limits>
+#include <numbers>
 
 namespace {
 
@@ -929,6 +934,557 @@ constexpr auto kLibraryVersion = 6;
 	});
 }
 
+[[nodiscard]] RouteContext Context(
+		std::vector<QString> candidates,
+		std::vector<QString> downloaded = {},
+		bool autoDownload = false,
+		std::vector<QString> enabled = {}) {
+	return {
+		.candidates = std::move(candidates),
+		.enabled = std::move(enabled),
+		.downloaded = [=](const QString &key) {
+			return ranges::contains(downloaded, key);
+		},
+		.autoDownload = autoDownload,
+	};
+}
+
+[[nodiscard]] QString Text(const std::optional<Route> &route) {
+	return route ? (route->key + u": "_q + Join(route->bases)) : u"none"_q;
+}
+
+[[nodiscard]] QString Start(
+		const ModelList &list,
+		const std::vector<QString> &candidates,
+		const std::vector<QString> &enabled = {},
+		const std::vector<QString> &downloaded = {}) {
+	return Text(StartingRoute(
+		list,
+		Context(candidates, downloaded, false, enabled)));
+}
+
+[[nodiscard]] std::vector<ListedEntry> WithEnglishFarsi(
+		std::vector<ListedEntry> list) {
+	list.push_back(Listed({ u"en"_q, u"fa"_q }, 8, 1));
+	return list;
+}
+
+[[nodiscard]] QString CheckKeyboardCandidates() {
+	return FirstFailure({
+		Expect(
+			"normalized",
+			Join(KeyboardCandidates({
+				u"en_US"_q,
+				u"ru-RU"_q,
+				u"EN"_q,
+				QString(),
+				u"und"_q,
+				u"und-Latn"_q,
+				u"zh-Hans"_q,
+				u"ru"_q,
+			})),
+			u"en,ru,zh"_q),
+		Expect("empty", Join(KeyboardCandidates({})), u""_q),
+	});
+}
+
+[[nodiscard]] QString CheckStartScores() {
+	const auto list = BuildModelList(WithEnglishFarsi(GuideList()), {});
+	const auto variants = BuildModelList({
+		Listed({ u"en"_q, u"ru"_q, u"uk"_q }, 70, 1),
+		Listed({ u"en-US"_q, u"en-GB"_q, u"de"_q }, 71, 1),
+	}, {});
+	return FirstFailure({
+		Expect(
+			"models",
+			Keys(list),
+			u"en,ru,uk | uz-cyrl,uz-latin-russian,uz-latn | id,ms"
+			" | en,fa"_q),
+		Expect(
+			"other candidate",
+			Start(list, { u"en"_q, u"fa"_q }),
+			u"en,fa: en,fa"_q),
+		Expect(
+			"other candidates",
+			Start(list, { u"en"_q, u"uk"_q, u"ru"_q }),
+			u"en,ru,uk: en,uk,ru"_q),
+		Expect(
+			"downloaded",
+			Start(list, { u"en"_q }, {}, { u"en,fa"_q }),
+			u"en,fa: en"_q),
+		Expect(
+			"candidate over downloaded",
+			Start(list, { u"en"_q, u"ru"_q }, {}, { u"en,fa"_q }),
+			u"en,ru,uk: en,ru"_q),
+		Expect(
+			"quality over candidates",
+			Start(variants, { u"en"_q, u"ru"_q }),
+			u"de,en-gb,en-us: en"_q),
+	});
+}
+
+[[nodiscard]] QString CheckStartTies() {
+	const auto list = BuildModelList(WithEnglishFarsi(GuideList()), {});
+	const auto reversed = BuildModelList(
+		Reversed(WithEnglishFarsi(GuideList())),
+		{});
+	return FirstFailure({
+		Expect("forward", Start(list, { u"en"_q }), u"en,ru,uk: en"_q),
+		Expect(
+			"reversed models",
+			Keys(reversed),
+			u"en,fa | id,ms | uz-cyrl,uz-latin-russian,uz-latn"
+			" | en,ru,uk"_q),
+		Expect("reversed", Start(reversed, { u"en"_q }), u"en,fa: en"_q),
+		Expect(
+			"equal candidates",
+			Start(list, { u"en"_q, u"ru"_q, u"fa"_q }),
+			u"en,ru,uk: en,ru"_q),
+		Expect(
+			"reversed equal candidates",
+			Start(reversed, { u"en"_q, u"ru"_q, u"fa"_q }),
+			u"en,fa: en,fa"_q),
+		Expect(
+			"both downloaded",
+			Start(list, { u"en"_q }, {}, { u"en,fa"_q, u"en,ru,uk"_q }),
+			u"en,ru,uk: en"_q),
+	});
+}
+
+[[nodiscard]] QString CheckStartManual() {
+	const auto list = BuildModelList(GuideList(), {});
+	return FirstFailure({
+		Expect(
+			"only russian",
+			Start(list, { u"en"_q }, { u"ru"_q }),
+			u"en,ru,uk: ru"_q),
+		Expect(
+			"enabled candidate first",
+			Start(list, { u"en"_q, u"uz"_q }, { u"ru"_q, u"uz"_q }),
+			u"uz-cyrl,uz-latin-russian,uz-latn: uz"_q),
+		Expect(
+			"first enabled",
+			Start(list, { u"fr"_q }, { u"uk"_q, u"id"_q, u"ru"_q }),
+			u"en,ru,uk: uk,ru"_q),
+		Expect(
+			"candidate in enabled order",
+			Start(list, { u"ru"_q, u"uk"_q }, { u"uk"_q, u"en"_q, u"ru"_q }),
+			u"en,ru,uk: ru,uk,en"_q),
+	});
+}
+
+[[nodiscard]] QString CheckStartUnknown() {
+	const auto list = BuildModelList(GuideList(), {});
+	const auto specials = BuildModelList({
+		Listed({ u"tinylid"_q }, 1, 1),
+		Listed({ u"silero-vad"_q }, 2, 1),
+	}, {});
+	return FirstFailure({
+		Expect(
+			"first known",
+			Start(list, { u"fr"_q, u"ru"_q, u"en"_q }),
+			u"en,ru,uk: ru,en"_q),
+		Expect("no candidates", Start(list, {}), u"en,ru,uk: en,ru,uk"_q),
+		Expect(
+			"first listed",
+			Start(list, { u"fr"_q, u"de"_q }),
+			u"en,ru,uk: en,ru,uk"_q),
+		Expect(
+			"first downloaded",
+			Start(list, { u"fr"_q }, {}, { u"id,ms"_q }),
+			u"id,ms: id,ms"_q),
+		Expect("empty list", Start(BuildModelList({}, {}), {}), u"none"_q),
+		Expect(
+			"specials only",
+			Start(specials, { u"en"_q }, { u"en"_q }),
+			u"none"_q),
+	});
+}
+
+[[nodiscard]] Route Current(QString key, std::vector<QString> bases) {
+	return { .key = std::move(key), .bases = std::move(bases) };
+}
+
+[[nodiscard]] QString CheckSiblingRule() {
+	const auto list = BuildModelList(WithEnglishFarsi(GuideList()), {});
+	const auto enRuUk = u"en,ru,uk"_q;
+	const auto current = Current(enRuUk, { u"en"_q });
+	const auto uk = u"uk"_q;
+	return FirstFailure({
+		Expect(
+			"en,ru excludes uk",
+			Text(RouteFor(
+				list,
+				Context({ u"en"_q, u"ru"_q }, { enRuUk }, true),
+				Current(enRuUk, { u"en"_q, u"ru"_q }),
+				uk)),
+			u"none"_q),
+		Expect(
+			"en permits fa",
+			Text(RouteFor(
+				list,
+				Context({ u"en"_q }, { u"en,fa"_q }),
+				current,
+				u"fa"_q)),
+			u"en,fa: fa"_q),
+		Expect(
+			"en permits uk",
+			Text(RouteFor(list, Context({ u"en"_q }, { enRuUk }), current, uk)),
+			u"en,ru,uk: uk"_q),
+		Expect(
+			"candidate",
+			Text(RouteFor(
+				list,
+				Context({ u"en"_q, u"ru"_q, uk }, { enRuUk }),
+				current,
+				uk)),
+			u"en,ru,uk: uk"_q),
+		Expect(
+			"enabled by hand",
+			Text(RouteFor(
+				list,
+				Context({ u"en"_q, u"ru"_q }, { enRuUk }, false, { uk }),
+				current,
+				uk)),
+			u"en,ru,uk: uk"_q),
+		Expect(
+			"english",
+			Text(RouteFor(
+				list,
+				Context({ u"ru"_q }, { enRuUk }),
+				Current(enRuUk, { u"ru"_q }),
+				u"en"_q)),
+			u"en,ru,uk: en"_q),
+	});
+}
+
+[[nodiscard]] QString CheckRouteForChoices() {
+	const auto list = BuildModelList(WithEnglishFarsi(GuideList()), {});
+	const auto enRuUk = u"en,ru,uk"_q;
+	const auto enFa = u"en,fa"_q;
+	const auto english = std::vector{ u"en"_q };
+	const auto start = StartingRoute(list, Context(english));
+	const auto fromIndonesian = Current(u"id,ms"_q, { u"id"_q });
+	const auto missingCurrent = Current(enRuUk, english);
+	return FirstFailure({
+		Expect(
+			"current",
+			Text(RouteFor(
+				list,
+				Context(english, { enRuUk, enFa }),
+				Current(enFa, english),
+				u"en"_q)),
+			u"en,fa: en"_q),
+		Expect(
+			"first downloaded",
+			Text(RouteFor(
+				list,
+				Context(english, { enFa }, true),
+				fromIndonesian,
+				u"en"_q)),
+			u"en,fa: en"_q),
+		Expect(
+			"missing with auto-download",
+			Text(RouteFor(
+				list,
+				Context(english, {}, true),
+				fromIndonesian,
+				u"ru"_q)),
+			u"en,ru,uk: ru"_q),
+		Expect(
+			"missing without auto-download",
+			Text(RouteFor(list, Context(english), fromIndonesian, u"ru"_q)),
+			u"none"_q),
+		Expect(
+			"missing current without auto-download",
+			Text(RouteFor(
+				list,
+				Context(english, { enFa }),
+				missingCurrent,
+				u"en"_q)),
+			u"en,fa: en"_q),
+		Expect(
+			"missing current with auto-download",
+			Text(RouteFor(
+				list,
+				Context(english, { enFa }, true),
+				missingCurrent,
+				u"en"_q)),
+			u"en,ru,uk: en"_q),
+		Expect(
+			"unknown",
+			Text(RouteFor(list, Context(english, {}, true), *start, u"fr"_q)),
+			u"none"_q),
+		Expect("start", Text(start), u"en,ru,uk: en"_q),
+		Expect(
+			"remembered",
+			Text(RouteFor(list, Context(english, {}, true), *start, u"ru"_q)),
+			u"en,ru,uk: ru"_q),
+		Expect(
+			"remembered unavailable",
+			Text(RouteFor(list, Context(english), *start, u"ru"_q)),
+			u"none"_q),
+	});
+}
+
+[[nodiscard]] QString CheckRouteAmong() {
+	const auto list = BuildModelList(WithEnglishFarsi(GuideList()), {});
+	const auto enRuUk = u"en,ru,uk"_q;
+	const auto enFa = u"en,fa"_q;
+	const auto labels = std::vector{
+		u"en"_q,
+		u"ru"_q,
+		u"uk"_q,
+		u"fa"_q,
+		u"id"_q,
+		u"other"_q,
+	};
+	const auto english = Context({ u"en"_q }, { enRuUk });
+	const auto onEnglish = Current(enRuUk, { u"en"_q });
+	const auto among = [&](
+			const RouteContext &context,
+			const Route &current,
+			std::vector<float> probabilities) {
+		return Text(RouteAmong(list, context, current, labels, probabilities));
+	};
+	const auto farsi = [&](std::vector<QString> candidates, bool automatic) {
+		return among(
+			Context(std::move(candidates), { enRuUk }, automatic),
+			onEnglish,
+			{ .3f, 0.f, 0.f, .6f, 0.f, .1f });
+	};
+	const auto bilingual = Context(
+		{ u"en"_q, u"ru"_q },
+		{ enRuUk, enFa });
+	const auto onBilingual = Current(enRuUk, { u"en"_q, u"ru"_q });
+	return FirstFailure({
+		Expect(
+			"mass over top",
+			among(bilingual, onBilingual, { .3f, .25f, 0.f, .35f, .05f, .05f }),
+			u"en,ru,uk: en,ru"_q),
+		Expect(
+			"order by probability",
+			among(bilingual, onBilingual, { .2f, .5f, 0.f, 0.f, 0.f, .3f }),
+			u"en,ru,uk: ru,en"_q),
+		Expect(
+			"cutoff",
+			among(english, onEnglish, { .5f, .1f, .09f, 0.f, 0.f, .31f }),
+			u"en,ru,uk: en,ru"_q),
+		Expect(
+			"current appended",
+			among(english, onEnglish, { .05f, .6f, .3f, 0.f, 0.f, .05f }),
+			u"en,ru,uk: ru,uk,en"_q),
+		Expect(
+			"nothing above cutoff",
+			among(english, onEnglish, { .09f, .09f, .09f, .09f, .09f, .55f }),
+			u"none"_q),
+		Expect(
+			"tie in catalog order",
+			among(
+				Context({ u"ru"_q, u"fa"_q }, { enRuUk, enFa }),
+				Current(enFa, { u"fa"_q }),
+				{ 0.f, .4f, 0.f, .4f, 0.f, .2f }),
+			u"en,ru,uk: ru"_q),
+		Expect(
+			"missing candidate",
+			farsi({ u"en"_q, u"fa"_q }, true),
+			u"en,fa: fa,en"_q),
+		Expect(
+			"missing candidate without auto-download",
+			farsi({ u"en"_q, u"fa"_q }, false),
+			u"en,ru,uk: en"_q),
+		Expect(
+			"missing other language",
+			farsi({ u"en"_q }, true),
+			u"en,ru,uk: en"_q),
+	});
+}
+
+[[nodiscard]] QString CheckRestrictLanguages() {
+	const auto list = BuildModelList(WithEnglishFarsi(GuideList()), {});
+	const auto enRuUk = u"en,ru,uk"_q;
+	const auto labels = std::vector{
+		u"en"_q,
+		u"uk"_q,
+		u"ru"_q,
+		u"fa"_q,
+		u"id"_q,
+		u"de"_q,
+		u"other"_q,
+	};
+	const auto current = Current(enRuUk, { u"en"_q, u"ru"_q });
+	const auto restrict = [&](const RouteContext &context) {
+		return Join(RestrictLanguages(list, context, current, labels));
+	};
+	return FirstFailure({
+		Expect(
+			"downloaded",
+			restrict(Context({ u"en"_q, u"ru"_q }, { enRuUk })),
+			u"en,ru"_q),
+		Expect(
+			"auto-download",
+			restrict(Context({ u"en"_q, u"ru"_q }, { enRuUk }, true)),
+			u"en,ru,fa,id"_q),
+		Expect(
+			"candidates first",
+			restrict(Context({ u"de"_q, u"ru"_q }, { enRuUk })),
+			u"de,ru,en"_q),
+	});
+}
+
+[[nodiscard]] std::vector<int16> Signal(
+		std::initializer_list<std::pair<int, int>> parts) {
+	auto result = std::vector<int16>();
+	for (const auto &[frames, amplitude] : parts) {
+		for (auto i = 0; i != frames * 480; ++i) {
+			const auto phase = 2. * std::numbers::pi * 400. * i / 16000.;
+			result.push_back(int16(std::lround(amplitude * std::sin(phase))));
+		}
+	}
+	return result;
+}
+
+[[nodiscard]] int KeptFrames(const std::vector<int16> &signal) {
+	const auto kept = SpeechOnly(signal);
+	return (kept.size() % 480) ? -1 : int(kept.size() / 480);
+}
+
+[[nodiscard]] bool KeptFrom(const std::vector<int16> &signal, int frame) {
+	const auto kept = SpeechOnly(signal);
+	const auto offset = frame * 480;
+	for (auto i = 0; i != int(kept.size()); ++i) {
+		if (kept[i] != signal[offset + i] / 32768.f) {
+			return false;
+		}
+	}
+	return !kept.empty();
+}
+
+[[nodiscard]] QString CheckSpeechCut() {
+	const auto loud = 16384;
+	const auto quiet = Signal({ { 33, 0 }, { 33, loud }, { 33, 0 } });
+	return FirstFailure({
+		ExpectNumber("quiet tone quiet", KeptFrames(quiet), 47),
+		ExpectTrue("margins in order", KeptFrom(quiet, 26)),
+		ExpectNumber("silence", KeptFrames(Signal({ { 50, 0 } })), 0),
+		ExpectNumber(
+			"under a frame",
+			int(SpeechOnly(std::vector<int16>(479, loud)).size()),
+			0),
+		ExpectNumber(
+			"overlapping margins once",
+			KeptFrames(Signal({
+				{ 20, 0 },
+				{ 5, loud },
+				{ 10, 0 },
+				{ 5, loud },
+				{ 20, 0 },
+			})),
+			34),
+		ExpectNumber(
+			"margin at the start",
+			KeptFrames(Signal({ { 10, loud }, { 30, 0 } })),
+			17),
+		ExpectNumber(
+			"above the noise floor",
+			KeptFrames(Signal({
+				{ 40, 464 },
+				{ 10, 1414 },
+				{ 10, loud },
+				{ 40, 464 },
+			})),
+			24),
+	});
+}
+
+[[nodiscard]] std::vector<QString> Labels() {
+	return { u"en"_q, u"ru"_q, u"other"_q };
+}
+
+[[nodiscard]] std::vector<float> Top(float probability) {
+	const auto rest = (1.f - probability) / 2.f;
+	return { probability, rest, rest };
+}
+
+[[nodiscard]] bool LiveSure(float probability, int speechMs) {
+	return LiveVerdict(Labels(), Top(probability), speechMs).sure;
+}
+
+[[nodiscard]] bool FinalSure(float probability, int speechMs) {
+	return FinalVerdict(Labels(), Top(probability), speechMs).sure;
+}
+
+[[nodiscard]] QString CheckLiveThresholds() {
+	const auto verdict = LiveVerdict(Labels(), Top(.9f), 1000);
+	const auto other = std::vector{ u"en"_q, u"other"_q };
+	const auto nospeech = std::vector{ u"en"_q, u"nospeech"_q };
+	return FirstFailure({
+		Expect("language", verdict.language, u"en"_q),
+		ExpectTrue("sure", verdict.sure),
+		ExpectTrue("under 1 s", !LiveSure(.99f, 999)),
+		ExpectTrue("1 s at 85%", LiveSure(.85f, 1000)),
+		ExpectTrue("1 s under 85%", !LiveSure(.84f, 1000)),
+		ExpectTrue("under 2 s at 85%", LiveSure(.85f, 1999)),
+		ExpectTrue("under 2 s under 85%", !LiveSure(.84f, 1999)),
+		ExpectTrue("2 s at 75%", LiveSure(.75f, 2000)),
+		ExpectTrue("2 s under 75%", !LiveSure(.74f, 2000)),
+		ExpectTrue("under 5 s under 75%", !LiveSure(.74f, 4999)),
+		ExpectTrue("5 s at 60%", LiveSure(.6f, 5000)),
+		ExpectTrue("5 s under 60%", !LiveSure(.59f, 5000)),
+		ExpectTrue("under 10 s under 60%", !LiveSure(.59f, 9999)),
+		ExpectTrue("10 s at 50%", LiveSure(.5f, 10000)),
+		ExpectTrue("10 s under 50%", !LiveSure(.49f, 10000)),
+		ExpectTrue(
+			"other",
+			!LiveVerdict(other, { .05f, .95f }, 20000).sure),
+		ExpectTrue(
+			"nospeech",
+			!LiveVerdict(nospeech, { .05f, .95f }, 20000).sure),
+	});
+}
+
+[[nodiscard]] QString CheckFinalVerdict() {
+	return FirstFailure({
+		ExpectTrue("under 500 ms", !FinalCheckDue(499)),
+		ExpectTrue("500 ms", FinalCheckDue(500)),
+		ExpectTrue("500 ms at 60%", FinalSure(.6f, 500)),
+		ExpectTrue("500 ms under 60%", !FinalSure(.59f, 500)),
+		ExpectTrue("1 s at 60%", FinalSure(.6f, 1500)),
+		ExpectTrue("1 s under 60%", !FinalSure(.59f, 1500)),
+		ExpectTrue("10 s at 50%", FinalSure(.5f, 10000)),
+		ExpectTrue("10 s under 50%", !FinalSure(.49f, 10000)),
+	});
+}
+
+[[nodiscard]] QString CheckConfirmedSwitch() {
+	const auto weaker = LiveVerdict(Labels(), Top(.79f), 5000);
+	const auto stronger = LiveVerdict(Labels(), Top(.8f), 5000);
+	return FirstFailure({
+		ExpectTrue("79% sure", weaker.sure),
+		ExpectTrue("79% after confirmed", !SwitchAllowed(weaker, true)),
+		ExpectTrue("80% after confirmed", SwitchAllowed(stronger, true)),
+		ExpectTrue("79% unconfirmed", SwitchAllowed(weaker, false)),
+	});
+}
+
+[[nodiscard]] QString CheckStepAndPause() {
+	return FirstFailure({
+		ExpectTrue("under the first step", !LiveCheckDue(999, 0, 0)),
+		ExpectTrue("first step", LiveCheckDue(1000, 0, 0)),
+		ExpectTrue("growing", !LiveCheckDue(1500, 1000, 1000)),
+		ExpectTrue("pause", LiveCheckDue(1500, 1450, 1000)),
+		ExpectTrue("pause growth limit", LiveCheckDue(1599, 1500, 1000)),
+		ExpectTrue("growth at the limit", !LiveCheckDue(1600, 1500, 1000)),
+		ExpectTrue("new speech at the limit", LiveCheckDue(1100, 1050, 1000)),
+		ExpectTrue("too little new speech", !LiveCheckDue(1099, 1050, 1000)),
+		ExpectTrue("short pause", !LiveCheckDue(990, 985, 0)),
+		ExpectTrue("next step", LiveCheckDue(2000, 1500, 1200)),
+		ExpectTrue("step passed", !LiveCheckDue(2400, 2000, 2100)),
+		ExpectTrue("after the steps", !LiveCheckDue(25000, 24000, 12000)),
+		ExpectTrue("pause after the steps", LiveCheckDue(25000, 24950, 12000)),
+	});
+}
+
 [[nodiscard]] std::vector<Check> Checks() {
 	return {
 		{ "supersede.en-ru-uz-beside-uz-and-en-ru-uk", CheckEnRuUzSuperseded },
@@ -961,6 +1517,20 @@ constexpr auto kLibraryVersion = 6;
 		{ "refresh.empty-hourly", CheckEmptyRefresh },
 		{ "refresh.version-changes", CheckVersionRefresh },
 		{ "refresh.unfetched", CheckUnfetchedRefresh },
+		{ "route.keyboard-candidates", CheckKeyboardCandidates },
+		{ "route.start-scores", CheckStartScores },
+		{ "route.start-ties", CheckStartTies },
+		{ "route.start-manual", CheckStartManual },
+		{ "route.start-unknown", CheckStartUnknown },
+		{ "route.sibling-rule", CheckSiblingRule },
+		{ "route.for-choices", CheckRouteForChoices },
+		{ "route.among", CheckRouteAmong },
+		{ "route.restrict", CheckRestrictLanguages },
+		{ "lid.speech-cut", CheckSpeechCut },
+		{ "lid.live-thresholds", CheckLiveThresholds },
+		{ "lid.final-verdict", CheckFinalVerdict },
+		{ "lid.confirmed-switch", CheckConfirmedSwitch },
+		{ "lid.step-and-pause", CheckStepAndPause },
 	};
 }
 

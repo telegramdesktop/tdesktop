@@ -34,6 +34,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/streaming/media_streaming_round_preview.h"
 #include "media/media_video_encode.h"
 #include "media/media_video_frames.h"
+#include "speech/speech_recognizer.h"
+#include "speech/speech_settings.h"
 #include "storage/storage_account.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/controls/send_button.h"
@@ -2721,6 +2723,13 @@ void VoiceRecordBar::init() {
 			0.,
 			1.,
 			st::universalDuration);
+
+		lockRecognizer();
+	}, lifetime());
+
+	Speech::LiveTextEnabledChanges(
+	) | rpl::filter(!rpl::mappers::_1) | rpl::on_next([=] {
+		_recognizer = nullptr;
 	}, lifetime());
 
 	_send->events(
@@ -2948,9 +2957,19 @@ void VoiceRecordBar::startRecording() {
 			}
 		} else {
 			clearResumePrefix();
-			instance()->start(_videoRecorder
-				? _videoRecorder->audioChunkProcessor()
-				: nullptr);
+			const auto session = &_show->session();
+			_recognizer = (!_recordingVideo
+				&& Speech::Recognizer::Allowed(session))
+				? std::make_unique<Speech::Recognizer>(session)
+				: nullptr;
+			instance()->start(
+				(_videoRecorder
+					? _videoRecorder->audioChunkProcessor()
+					: nullptr),
+				(_recognizer ? _recognizer->tap() : nullptr));
+			if (_lock->isLocked()) {
+				lockRecognizer();
+			}
 		}
 		instance()->updated(
 		) | rpl::on_next_error([=](const Update &update) {
@@ -3092,6 +3111,16 @@ void VoiceRecordBar::startRecording() {
 	}, lifetime());
 }
 
+void VoiceRecordBar::lockRecognizer() {
+	if (!_recognizer) {
+		return;
+	} else if (!Speech::Recognizer::Allowed(&_show->session())) {
+		_recognizer = nullptr;
+	} else {
+		_recognizer->lock();
+	}
+}
+
 void VoiceRecordBar::checkTipRequired() {
 	const auto require = base::take(_recordingTipRequire);
 	const auto duration = st::universalDuration
@@ -3139,6 +3168,7 @@ void VoiceRecordBar::stop(bool send) {
 
 void VoiceRecordBar::finish() {
 	_recordingLifetime.destroy();
+	_recognizer = nullptr;
 	_lockShowing = false;
 	_inField = false;
 	_redCircleProgress = 0.;
@@ -3283,6 +3313,7 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 			});
 			instance()->pause(true);
 		} else {
+			const auto recognizer = base::make_weak(_recognizer);
 			instance()->pause(true, crl::guard(this, [=](Result &&data) {
 				const auto rawDuration = data.duration;
 				auto combined = mergeWithResumePrefix(
@@ -3291,6 +3322,9 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 					// Close everything.
 					stop(false);
 					return;
+				}
+				if (const auto strong = recognizer.get()) {
+					strong->stop();
 				}
 				_pausedRawDuration = rawDuration;
 				_paused = true;
@@ -3526,6 +3560,10 @@ bool VoiceRecordBar::isRecordingByAnotherBar() const {
 
 bool VoiceRecordBar::isTTLButtonShown() const {
 	return _ttlButton && !_ttlButton->isHidden();
+}
+
+Speech::Recognizer *VoiceRecordBar::recognizer() const {
+	return _recognizer.get();
 }
 
 bool VoiceRecordBar::hasDuration() const {

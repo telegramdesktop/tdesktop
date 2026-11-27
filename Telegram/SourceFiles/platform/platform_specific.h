@@ -75,7 +75,12 @@ void LaunchMaps(const Data::LocationPoint &point, Fn<void()> fail);
 [[nodiscard]] QString LocalizedCurrencyName(
 	const QString &currency,
 	const QString &languageId);
-[[nodiscard]] int PerformanceCoreCount();
+struct CoreCounts {
+	int physical = 0;
+	int performance = 0;
+};
+[[nodiscard]] CoreCounts CountCores();
+[[nodiscard]] std::vector<QString> KeyboardLanguages();
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
 [[nodiscard]] std::optional<bool> IsDarkMode();

@@ -89,7 +89,8 @@ public:
 		Webrtc::DeviceResolvedId id,
 		Fn<void(Update)> updated,
 		Fn<void()> error,
-		Fn<void(Chunk)> externalProcessing);
+		Fn<void(Chunk)> externalProcessing,
+		Fn<void(gsl::span<const int16>)> tap);
 	void stop(Fn<void(Result&&)> callback = nullptr);
 	void pause(bool value, Fn<void(Result&&)> callback);
 
@@ -108,6 +109,7 @@ private:
 	[[nodiscard]] int writePackets();
 
 	Fn<void(Chunk)> _externalProcessing;
+	Fn<void(gsl::span<const int16>)> _tap;
 	Fn<void(Update)> _updated;
 	Fn<void()> _error;
 
@@ -135,7 +137,9 @@ Instance::Instance() : _inner(std::make_unique<Inner>(&_thread)) {
 	_thread.start();
 }
 
-void Instance::start(Fn<void(Chunk)> externalProcessing) {
+void Instance::start(
+		Fn<void(Chunk)> externalProcessing,
+		Fn<void(gsl::span<const int16>)> tap) {
 	_updates.fire_done();
 	const auto id = Audio::Current().captureDeviceId();
 	InvokeQueued(_inner.get(), [=] {
@@ -147,7 +151,7 @@ void Instance::start(Fn<void(Chunk)> externalProcessing) {
 			crl::on_main(this, [=] {
 				_updates.fire_error(Error::Other);
 			});
-		}, externalProcessing);
+		}, externalProcessing, tap);
 		crl::on_main(this, [=] {
 			_started = true;
 		});
@@ -314,8 +318,10 @@ void Instance::Inner::start(
 		Webrtc::DeviceResolvedId id,
 		Fn<void(Update)> updated,
 		Fn<void()> error,
-		Fn<void(Chunk)> externalProcessing) {
+		Fn<void(Chunk)> externalProcessing,
+		Fn<void(gsl::span<const int16>)> tap) {
 	_externalProcessing = std::move(externalProcessing);
+	_tap = std::move(tap);
 	_updated = std::move(updated);
 	_error = std::move(error);
 	if (_paused) {
@@ -564,6 +570,7 @@ void Instance::Inner::stop(Fn<void(Result&&)> callback) {
 		alcCaptureCloseDevice(d->device);
 		d->device = nullptr;
 	}
+	_tap = nullptr;
 
 	// Write what is left
 	if (needResult && !_captured.isEmpty()) {
@@ -677,6 +684,11 @@ void Instance::Inner::process() {
 				.frequency = kCaptureFrequency,
 			});
 			return;
+		}
+		if (_tap) {
+			_tap(gsl::make_span(
+				reinterpret_cast<const int16*>(_captured.constData() + s),
+				samples));
 		}
 
 		// Count new recording level and update view
