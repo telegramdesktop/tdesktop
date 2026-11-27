@@ -2387,7 +2387,10 @@ start, cpu = now(), time.process_time()
 save(record + ".ready", start=start)
 while now() - start < seconds:
 	pass
-save(record, start=start, end=now(), cpu=time.process_time() - cpu)
+end, spent = now(), time.process_time()
+save(record, start=start, end=end, cpu=spent - cpu, process_cpu=spent)
+if len(sys.argv) > 3:
+	time.sleep(float(sys.argv[3]))
 """
 SLEEPER_SOURCE = """\
 #include <errno.h>
@@ -2619,11 +2622,13 @@ def owned_process(test, argv):
 	return process
 
 
-def start_burner(test, script, seconds, record):
-	process = owned_process(
-		test, [sys.executable, "-I", str(script), str(seconds), str(record)],
-	)
+def start_burner(test, script, seconds, record, *, linger=None):
+	argv = [sys.executable, "-I", str(script), str(seconds), str(record)]
 	ready = Path(f"{record}.ready")
+	if linger is not None:
+		argv.append(str(linger))
+		ready = Path(record)
+	process = owned_process(test, argv)
 	deadline = time.monotonic() + HOST_LOAD_FIXTURE_TIMEOUT
 	while not ready.is_file():
 		if process.poll() is not None or time.monotonic() > deadline:
@@ -5598,29 +5603,33 @@ class MechanicsTest(unittest.TestCase):
 		scope = ProcessScope()
 		with tempfile.TemporaryDirectory() as temporary:
 			root = Path(temporary).resolve()
-			burner = start_burner(
-				self, write_burn_script(root), 1.4, root / "burner.json",
-			)
+			record = root / "burner.json"
 			with scope.installed():
 				baseline = monitor._observe(time.monotonic)
-				time.sleep(1.0)
+				burner = start_burner(
+					self, write_burn_script(root), 1.0, record,
+					linger=HOST_LOAD_FIXTURE_TIMEOUT,
+				)
+				# the burner writes its record just before it goes idle
+				time.sleep(0.05)
 				observed = monitor._observe(time.monotonic)
-			self.assertEqual(burner.wait(HOST_LOAD_FIXTURE_TIMEOUT), 0)
-			work = read_burn_record(root / "burner.json")
-		start, end = baseline[0], observed[0]
-		self.assertIn(burner.pid, scope.seen)
-		self.assertLess(work["start"], start)
-		self.assertGreater(work["end"], end)
-		duty = cpu_percent_within(work, start, end) * os.cpu_count() / 100
-		self.assertGreaterEqual(
-			duty, 0.9,
-			f"the burner ran {duty:.2f} of a processor between the readings, "
-			"too starved for this run to check the units",
+			work = read_json(record)
+		elapsed = observed[0] - baseline[0]
+		spent = work["process_cpu"]
+		stated = (
+			f"burner cpu {spent:.3f} s, {elapsed:.3f} s between the readings: "
+			f"duty {spent / elapsed:.2f} over the readings, "
+			f"{work['cpu'] / (work['end'] - work['start']):.2f} during the burn"
 		)
+		# under 50 ms the 10% allowance nears the two cpu clocks' skew
+		if spent < 0.05:
+			self.skipTest(f"{stated}: too little cpu to check the units")
 		shares = {entry["pid"]: entry["percent"] for entry in observed[3]}
-		expected = 100 / monitor.processors
+		expected = 100 * spent / (elapsed * os.cpu_count())
 		self.assertIn(burner.pid, shares, observed)
-		self.assertAlmostEqual(shares[burner.pid], expected, delta=expected * 0.1)
+		self.assertAlmostEqual(
+			shares[burner.pid], expected, delta=expected * 0.1, msg=stated,
+		)
 		self.assertIsNone(observed[4])
 
 	@needs_macos
