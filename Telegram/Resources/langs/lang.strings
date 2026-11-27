@@ -9666,6 +9666,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_story_limit_monthly_premium#one" = "Sorry, you can't post more than **{count}** story in a month.";
 "lng_story_limit_monthly_premium#other" = "Sorry, you can't post more than **{count}** stories in a month.";
 "lng_story_boosts_required" = "This channel needs more boosts to post stories.";
+"lng_story_boosts_required_group" = "This group needs more boosts to post stories.";
 "lng_story_live_already" = "A live story is already being streamed.";
 "lng_story_entities_premium" = "Only Telegram Premium subscribers can use formatting in story captions.";
 "lng_story_repost" = "Repost Story";

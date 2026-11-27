@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/channel_statistics/boosts/info_boosts_widget.h"
 
+#include "data/data_peer.h"
 #include "info/channel_statistics/boosts/info_boosts_inner_widget.h"
 #include "info/info_controller.h"
 #include "info/info_memento.h"
@@ -112,7 +113,10 @@ void Widget::showFinished() {
 
 void Widget::showStoryBoostsRequired() {
 	if (base::take(_storyBoostsRequired)) {
-		Ui::Toast::Show(this, tr::lng_story_boosts_required(tr::now));
+		const auto text = peer()->isMegagroup()
+			? tr::lng_story_boosts_required_group(tr::now)
+			: tr::lng_story_boosts_required(tr::now);
+		Ui::Toast::Show(this, text);
 	}
 }
 
