@@ -956,9 +956,7 @@ OverlayWidget::OverlayWidget()
 	// everything set on the old one. Reapply on every handle change.
 	_window->winIdValue(
 	) | rpl::on_next([=](WId) {
-		Platform::SetWindowScreenshotProtection(
-			_window,
-			_screenshotProtected);
+		applyScreenshotProtection();
 	}, lifetime());
 
 	_window->screenValue(
@@ -1119,7 +1117,9 @@ void OverlayWidget::setupWindow() {
 	) | rpl::on_next([=](bool shown) {
 		toggleApplicationEventFilter(shown);
 		if (!shown) {
-			clearAfterHide();
+			if (!_retireProtectedWindow) {
+				clearAfterHide();
+			}
 		} else {
 			const auto geometry = _window->geometry();
 			const auto screenList = QGuiApplication::screens();
@@ -3154,7 +3154,8 @@ void OverlayWidget::assignMediaPointer(DocumentData *document) {
 	_photo = nullptr;
 	_photoMedia = nullptr;
 	_videoStream = nullptr;
-	if (_document != document) {
+	const auto documentChanged = (_document != document);
+	if (documentChanged) {
 		_streamedQualityChangeFrame = QImage();
 		_streamedQualityChangeFinished = false;
 		if ((_document = document)) {
@@ -3162,24 +3163,28 @@ void OverlayWidget::assignMediaPointer(DocumentData *document) {
 				Core::App().settings().videoQuality());
 			_chosenQuality = _document->chooseQuality(_message, _quality);
 			_documentMedia = _document->createMediaView();
-			_videoCover = LookupVideoCover(_document, _message);
-			if (_videoCover) {
-				_videoCoverMedia = _videoCover->createMediaView();
-				_videoCoverMedia->wanted(
-					Data::PhotoSize::Large,
-					fileOrigin());
-			} else {
-				_videoCoverMedia = nullptr;
-				_documentMedia->goodThumbnailWanted();
-				_documentMedia->thumbnailWanted(fileOrigin());
-			}
 		} else {
 			_chosenQuality = nullptr;
 			_documentMedia = nullptr;
-			_videoCover = nullptr;
-			_videoCoverMedia = nullptr;
 		}
 		_documentLoadingTo = QString();
+	}
+	const auto videoCover = _document
+		? LookupVideoCover(_document, _message)
+		: nullptr;
+	if (!documentChanged && _videoCover == videoCover) {
+		return;
+	}
+	_videoCover = videoCover;
+	if (_videoCover) {
+		_videoCoverMedia = _videoCover->createMediaView();
+		_videoCoverMedia->wanted(Data::PhotoSize::Large, fileOrigin());
+	} else {
+		_videoCoverMedia = nullptr;
+		if (_document) {
+			_documentMedia->goodThumbnailWanted();
+			_documentMedia->thumbnailWanted(fileOrigin());
+		}
 	}
 }
 
@@ -6119,15 +6124,14 @@ void OverlayWidget::switchToPip() {
 			pipClosing();
 			_pip = nullptr;
 		}, _pip->lifetime);
-
-		Core::App().passcodeLockChanges(
-		) | rpl::filter(
-			rpl::mappers::_1
-		) | rpl::on_next([=] {
-			pipClosing();
-			_pip = nullptr;
-		}, _pip->lifetime);
 	}
+	Core::App().passcodeLockChanges(
+	) | rpl::filter(
+		rpl::mappers::_1
+	) | rpl::on_next([=] {
+		pipClosing();
+		_pip = nullptr;
+	}, _pip->lifetime);
 	_pipShown = computeShownMedia().window;
 
 	if (isHidden()) {
@@ -6385,26 +6389,6 @@ void OverlayWidget::updatePlaybackState() {
 void OverlayWidget::setSystemMediaControls(
 		SystemMediaControlsVideoSink *sink) {
 	_smtcSink = sink;
-}
-
-bool OverlayWidget::contentNeedsScreenshotProtection() const {
-	if (const auto story = _stories ? _stories->story() : nullptr) {
-		return story->forbidsForward();
-	}
-	return (_history && !_history->peer->allowsForwarding())
-		|| (_message && _message->forbidsSaving());
-}
-
-void OverlayWidget::refreshScreenshotProtection(bool carry) {
-	_screenshotProtected = carry || contentNeedsScreenshotProtection();
-	Platform::SetWindowScreenshotProtection(
-		_window,
-		_screenshotProtected);
-	if (_screenshotProtected
-		&& _smtcDocument
-		&& base::take(_smtcThumbnailSet)) {
-		_smtcSink->videoSetThumbnail(QImage());
-	}
 }
 
 void OverlayWidget::refreshSystemMediaControls() {
@@ -9262,6 +9246,7 @@ Window::SessionController *OverlayWidget::findWindow(bool switchTo) const {
 
 // #TODO unite and check
 void OverlayWidget::clearBeforeHide() {
+	_retireProtectedWindow = false;
 	_screenshotProtectionLifetime.destroy();
 	checkSingleViewMediaBurn();
 	_message = nullptr;

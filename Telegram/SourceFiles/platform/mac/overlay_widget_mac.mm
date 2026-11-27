@@ -80,6 +80,11 @@ void MacOverlayWidgetHelper::activate(Control control) {
 }
 
 void MacOverlayWidgetHelper::beforeShow(bool fullscreen) {
+	resolveNative();
+	if (_data->native && ![_data->native isKindOfClass:[NSPanel class]]) {
+		// Qt swaps in a panel at show, losing what was set on this window.
+		_data->window->windowHandle()->destroy();
+	}
 	_data->window->setAttribute(Qt::WA_MacAlwaysShowToolWindow, !fullscreen);
 	_data->window->windowHandle()->setFlag(Qt::FramelessWindowHint, fullscreen);
 	updateStyles(fullscreen);
