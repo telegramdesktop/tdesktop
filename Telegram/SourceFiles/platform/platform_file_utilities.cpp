@@ -51,21 +51,29 @@ void UnsafeLaunch(const QString &filepath) {
 	Unfused::UnsafeLaunch(filepath);
 }
 
-void CloseAndRemoveIfUnmoved(QFile &file) {
+bool IsUnmoved(const QFile &file) {
 #ifdef Q_OS_UNIX
 	const auto path = QFile::encodeName(file.fileName());
 	struct stat opened = {};
 	struct stat entry = {};
+	return (fstat(file.handle(), &opened) == 0)
+		&& (lstat(path.constData(), &entry) == 0)
+		&& (opened.st_dev == entry.st_dev)
+		&& (opened.st_ino == entry.st_ino);
+#else
+	// Qt opens without FILE_SHARE_DELETE, so the open file can't be moved.
+	return true;
+#endif // Q_OS_UNIX
+}
+
+void CloseAndRemoveIfUnmoved(QFile &file) {
+#ifdef Q_OS_UNIX
 	// Unlink before close(), so its flush stays out of the check window.
-	if (fstat(file.handle(), &opened) == 0
-		&& lstat(path.constData(), &entry) == 0
-		&& opened.st_dev == entry.st_dev
-		&& opened.st_ino == entry.st_ino) {
-		unlink(path.constData());
+	if (IsUnmoved(file)) {
+		unlink(QFile::encodeName(file.fileName()).constData());
 	}
 	file.close();
 #else
-	// Qt opens without FILE_SHARE_DELETE, so the open file can't be moved.
 	file.close();
 	file.remove();
 #endif // Q_OS_UNIX

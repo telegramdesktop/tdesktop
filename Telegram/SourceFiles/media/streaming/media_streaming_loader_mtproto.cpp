@@ -45,8 +45,12 @@ int64 LoaderMtproto::size() const {
 void LoaderMtproto::load(int64 offset) {
 	crl::on_main(this, [=] {
 		if (_downloader) {
+			const auto weak = base::make_weak(this);
 			auto bytes = _downloader->readLoadedPart(offset);
-			if (!bytes.isEmpty()) {
+			if (!weak) {
+				// A failed read-back can destroy the reader owning this loader.
+				return;
+			} else if (!bytes.isEmpty()) {
 				cancelForOffset(offset);
 				_parts.fire({ offset, std::move(bytes) });
 				return;
