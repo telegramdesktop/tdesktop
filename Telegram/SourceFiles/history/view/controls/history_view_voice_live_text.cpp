@@ -300,7 +300,8 @@ void VoiceLiveText::showMenu() {
 					submenu->addAction(Speech::VariantName(code), [=] {
 						Speech::SetPickedVariant(base, code);
 						choose(base);
-					}, check(base == current && code == variant));
+					}, check(base == current
+						&& !code.compare(variant, Qt::CaseInsensitive)));
 				}
 			},
 		});
