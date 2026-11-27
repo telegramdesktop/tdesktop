@@ -229,7 +229,8 @@ void AddChatListAction(
 		}
 	};
 	addAction(
-		(kind == ChatListKind::AllChats
+		((kind == ChatListKind::AllChats)
+			|| (kind == ChatListKind::Archive)
 			? tr::lng_context_mark_read_all(tr::now)
 			: tr::lng_context_mark_read(tr::now)),
 		std::move(callback),
