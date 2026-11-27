@@ -21,6 +21,12 @@ inline constexpr auto kMaxEventAge = TimeId(3600);
 // A view_id or a random_id: never 0.
 [[nodiscard]] uint64 NewRandomId();
 
+// A FLOOD_WAIT_X or FLOOD_PREMIUM_WAIT_X: when the call may go again.
+[[nodiscard]] crl::time FloodUntil(const MTP::Error &error);
+
+// A longer wait is waited in parts: base::Timer takes an int.
+inline constexpr auto kMaxWait = crl::time(3600 * 1000);
+
 enum class EventSurface : uchar {
 	Channel,
 	Discussion,
@@ -92,7 +98,9 @@ private:
 		TimeId expires = 0;
 	};
 
+	void prune();
 	void finish(not_null<PeerData*> peer);
+	void finished();
 	void dropAged();
 
 	MTP::Sender _api;

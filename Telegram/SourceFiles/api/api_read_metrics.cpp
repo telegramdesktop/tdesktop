@@ -22,9 +22,6 @@ constexpr auto kSendTimeout = crl::time(5000);
 // call, the rest wait for the next one.
 constexpr auto kMaxPerRequest = 100;
 
-// A longer FLOOD_WAIT is waited in parts: base::Timer takes an int.
-constexpr auto kMaxWait = crl::time(3600 * 1000);
-
 } // namespace
 
 uint64 NewRandomId() {
@@ -33,6 +30,12 @@ uint64 NewRandomId() {
 		result = base::RandomValue<uint64>();
 	} while (!result);
 	return result;
+}
+
+crl::time FloodUntil(const MTP::Error &error) {
+	const auto &type = error.type();
+	const auto seconds = type.mid(type.lastIndexOf('_') + 1).toInt();
+	return crl::now() + seconds * crl::time(1000);
 }
 
 QString EventSurfaceString(EventSurface surface) {
@@ -88,11 +91,11 @@ bool ReadMetrics::isQuitPrevent() {
 }
 
 void ReadMetrics::send() {
+	prune();
 	if (const auto wait = _floodUntil - crl::now(); wait > 0) {
 		_timer.callOnce(std::min(wait, kMaxWait)); // Sent after the wait.
 		return;
 	}
-	const auto oldest = base::unixtime::now() - kMaxEventAge;
 	for (auto i = _pending.begin(); i != _pending.end();) {
 		if (_requests.contains(i->first)) {
 			++i;
@@ -107,9 +110,6 @@ void ReadMetrics::send() {
 		auto taken = list.begin();
 		for (; taken != list.end() && metrics.size() < kMaxPerRequest; ++taken) {
 			const auto &m = *taken;
-			if (m.eventTime < oldest) {
-				continue;
-			}
 			first = std::min(first, m.eventTime);
 			batch.push_back(m);
 			using Flag = MTPDinputMessageReadMetric::Flag;
@@ -144,9 +144,6 @@ void ReadMetrics::send() {
 		list.erase(list.begin(), taken);
 		const auto peer = i->first;
 		i = list.empty() ? _pending.erase(i) : std::next(i);
-		if (metrics.isEmpty()) {
-			continue;
-		}
 		const auto requestId = _api.request(MTPmessages_ReportReadMetrics(
 			peer->input(),
 			MTP_vector<MTPInputMessageReadMetric>(std::move(metrics))
@@ -164,11 +161,8 @@ void ReadMetrics::send() {
 			_requests.erase(peer);
 			auto &list = _pending[peer];
 			list.insert(list.begin(), batch.begin(), batch.end());
-			const auto &type = error.type();
-			const auto seconds = type.mid(type.lastIndexOf('_') + 1).toInt();
-			const auto now = crl::now();
-			_floodUntil = std::max(_floodUntil, now + seconds * crl::time(1000));
-			_timer.callOnce(std::min(_floodUntil - now, kMaxWait));
+			_floodUntil = std::max(_floodUntil, FloodUntil(error));
+			_timer.callOnce(std::min(_floodUntil - crl::now(), kMaxWait));
 		}).handleAllErrors().send();
 
 		_requests.emplace(peer, Request{ requestId, first + kMaxEventAge });
@@ -176,8 +170,24 @@ void ReadMetrics::send() {
 	dropAged();
 }
 
+// Reads an hour old are dropped, the ones a flood wait holds too.
+void ReadMetrics::prune() {
+	const auto oldest = base::unixtime::now() - kMaxEventAge;
+	for (auto i = _pending.begin(); i != _pending.end();) {
+		auto &list = i->second;
+		std::erase_if(list, [&](const FinalizedReadMetric &m) {
+			return (m.eventTime <= oldest);
+		});
+		i = list.empty() ? _pending.erase(i) : std::next(i);
+	}
+}
+
 void ReadMetrics::finish(not_null<PeerData*> peer) {
 	_requests.erase(peer);
+	finished();
+}
+
+void ReadMetrics::finished() {
 	if (Core::Quitting()) {
 		send();
 		if (_requests.empty()) {
@@ -192,27 +202,25 @@ void ReadMetrics::finish(not_null<PeerData*> peer) {
 // reads are sent at most once. One timer, for the next call to age.
 void ReadMetrics::dropAged() {
 	const auto now = base::unixtime::now();
-	auto aged = std::vector<std::pair<not_null<PeerData*>, mtpRequestId>>();
 	auto next = std::numeric_limits<TimeId>::max();
-	for (const auto &[peer, request] : _requests) {
-		if (request.expires <= now) {
-			aged.emplace_back(peer, request.id);
+	auto dropped = false;
+	for (auto i = _requests.begin(); i != _requests.end();) {
+		if (i->second.expires <= now) {
+			_api.request(i->second.id).cancel();
+			i = _requests.erase(i);
+			dropped = true;
 		} else {
-			next = std::min(next, request.expires);
-		}
-	}
-	for (const auto &[peer, id] : aged) {
-		// finish() may send, and that may drop or replace a later one.
-		const auto i = _requests.find(peer);
-		if (i != end(_requests) && i->second.id == id) {
-			_api.request(id).cancel();
-			finish(peer);
+			next = std::min(next, i->second.expires);
+			++i;
 		}
 	}
 	if (next != std::numeric_limits<TimeId>::max()) {
 		// A clock set back makes a read look new: an hour at most.
 		const auto delay = std::min(next - now, kMaxEventAge);
 		_ageTimer.callOnce(delay * crl::time(1000));
+	}
+	if (dropped) {
+		finished(); // Once for them all: at quit it sends, and that ages none.
 	}
 }
 
