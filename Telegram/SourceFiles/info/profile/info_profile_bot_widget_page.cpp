@@ -60,7 +60,8 @@ namespace Info::Profile {
 namespace {
 
 constexpr auto kPercent = 100;
-constexpr auto kMaxOpenHold = crl::time(1000);
+// Leaves room for a late timer inside the 1000 ms bound.
+constexpr auto kMaxOpenHold = crl::time(950);
 
 [[nodiscard]] int CssCeil(int logical) {
 	return int(std::ceil(Tgw::CssFromLogical(logical)));
