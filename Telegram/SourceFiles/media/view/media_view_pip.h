@@ -152,6 +152,7 @@ public:
 		HistoryItem *context,
 		VideoQuality quality,
 		std::shared_ptr<Streaming::Document> shared,
+		bool screenshotProtected,
 		FnMut<void()> closeAndContinue,
 		FnMut<void()> destroy);
 	~Pip();
@@ -200,7 +201,7 @@ private:
 	class RendererSW;
 	class RendererRhi;
 
-	void setupPanel();
+	void setupPanel(bool screenshotProtected);
 	void setupButtons();
 	void setupStreaming();
 	void playbackPauseResume();

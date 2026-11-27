@@ -74,7 +74,7 @@ public:
 		MsgId topicRootId,
 		PeerId monoforumPeerId,
 		bool continueStreaming = false,
-		crl::time startTime = 0,
+		std::optional<crl::time> startTime = std::nullopt,
 		bool showDrawButton = false)
 	: _controller(controller)
 	, _document(document)
@@ -166,7 +166,7 @@ public:
 		return _continueStreaming;
 	}
 
-	[[nodiscard]] crl::time startTime() const {
+	[[nodiscard]] std::optional<crl::time> startTime() const {
 		return _startTime;
 	}
 
@@ -195,7 +195,7 @@ private:
 	PeerId _monoforumPeerId = 0;
 	std::optional<Data::CloudTheme> _cloudTheme = std::nullopt;
 	bool _continueStreaming = false;
-	crl::time _startTime = 0;
+	std::optional<crl::time> _startTime = std::nullopt;
 	bool _showDrawButton = false;
 	Data::FileOrigin _fileOrigin;
 	std::shared_ptr<const BotPreviewGallery> _gallery;
