@@ -667,8 +667,10 @@ unclaimed `todo` tasks and justified project updates, write a discovery
 receipt, and write the source task's routing marker. When it creates at least
 one task, it must also write `work/consolidation-pending.md` under the source
 task, recording the source id, newly created ids, and the post-routing batch:
-the scheduler's current ordered `batch_task_ids` followed by the newly created
-ids in routing order with duplicates removed. The marker is part of the routing
+the scheduler's current ordered `batch_task_ids` with the newly created ids
+placed as the scheduler places them (below): those in the source task's
+project right after the source task, those in other projects at the end, each
+group in routing order, with duplicates removed. The marker is part of the routing
 commit and makes the separate pass resumable after a crash. It stages only
 those paths, commits
 `Route follow-ups from <source-task-id>`, and publishes with the workspace
@@ -792,10 +794,15 @@ measured expected and actual values; do not create another measurement of the
 same gap.
 
 After the routing lands on canonical master and its discovery receipt
-validates, append only the task ids created from
-that result to `discovered_task_ids` and `batch_task_ids`, preserving routing
-order. This is the only way the frozen batch grows. Apply the same rule
-transitively when a discovered task later reports its own follow-ups.
+validates, add only the task ids created from that result to the batch:
+append them to `discovered_task_ids` in routing order, and place them in
+`batch_task_ids` by project. A task in the source task's project goes right
+after the source task, ahead of the batch tasks not yet started, so the
+project's work continues on the branch already checked out. A task in any
+other project goes to the end of the batch, after every task already there,
+so it never interrupts the current project's run. Each group keeps its
+routing order. This is the only way the frozen batch grows. Apply the same
+rule transitively when a discovered task later reports its own follow-ups.
 Deduplicated references to pre-existing tasks and unrelated tasks observed in
 queue refreshes do not join the batch.
 
