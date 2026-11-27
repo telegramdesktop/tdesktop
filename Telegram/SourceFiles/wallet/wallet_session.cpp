@@ -1839,6 +1839,7 @@ void SetDirectedAmount(
 			// Withdrawal by direction, with the date and the amount. That
 			// is exactly the graceful degradation this constructor exists
 			// for, so no lang key is invented for it.
+		}, [](const MTPDwalletTransactionPeerStaking &) {
 		});
 		if (const auto nft = data.vnft()) {
 			if (auto record = CollectibleFromServer(session, *nft)) {
