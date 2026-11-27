@@ -2201,7 +2201,7 @@ def delete_source_refs(config, task_id, retain_implementation=False):
 		if resolved_ref(source, value) is not None:
 			run_git(source, "update-ref", "-d", value)
 	if not retain_implementation:
-		clear_module_shared_refs(source, task_id)
+		clear_module_sync_refs(source, task_id)
 
 
 def transfer_source_refs(config, source_task, target_task):
@@ -2222,10 +2222,11 @@ def transfer_source_refs(config, source_task, target_task):
 		else:
 			run_git(source, "update-ref", target, value)
 	for module in recorded_modules(source, source_task):
-		set_task_ref(
-			module, target_task, "shared", task_ref(module, source_task, "shared"),
-		)
-		set_task_ref(module, source_task, "shared", None)
+		for name in PROJECT_SYNC_REFS:
+			set_task_ref(
+				module, target_task, name, task_ref(module, source_task, name),
+			)
+			set_task_ref(module, source_task, name, None)
 
 
 def command_source_begin(args):
@@ -2414,18 +2415,18 @@ def gitlink_changes(repo, commit):
 	return result
 
 
-def submodule_ranges(source, older, commits):
+def submodule_ranges(source, older, commits, paths=None):
 	"""Submodules whose pin any of commits sets, as (pin at older, newest pin).
 
 	The pins the commits set along one submodule must stay on one line of
 	history, which may move back and forth; the newest pin is the one every
-	other pin is an ancestor of.
+	other pin is an ancestor of. With paths, only those submodules count.
 	"""
 	base = tree_gitlinks(source, older)
 	pins = {}
 	for commit in commits:
 		for path, pin in gitlink_changes(source, commit).items():
-			if path in base:
+			if path in base and (paths is None or path in paths):
 				pins.setdefault(path, []).append(pin)
 	ranges = {}
 	for path, values in pins.items():
@@ -2644,32 +2645,45 @@ def fetch_nested_pins(module, revision):
 			fetch_remote(nested, "origin")
 
 
-def recorded_modules(source, task_id):
+def recorded_modules(source, task_id, names=PROJECT_SYNC_REFS):
 	return [
 		source / path for path in tree_gitlinks(source, "HEAD")
 		if (source / path / ".git").exists()
-		and task_ref(source / path, task_id, "shared") is not None
+		and any(task_ref(source / path, task_id, name) for name in names)
+	]
+
+
+def owned_modules(source, paths):
+	"""The paths that are initialized submodules of this checkout's index."""
+	gitlinks = indexed_gitlinks(source)
+	return [
+		path for path in paths
+		if path in gitlinks
+		and (source / path / ".git").exists()
+		and not is_foreign_checkout(source, path)
 	]
 
 
 def recorded_module_tips_moved(source, task_id, project, rewrite_from):
-	modules = set(recorded_modules(source, task_id))
+	modules = set(recorded_modules(source, task_id, ("shared",)))
 	modules.update(
 		source / path for path in changed_gitlinks(source, rewrite_from, "HEAD")
 		if (source / path / ".git").exists()
 	)
 	for module in sorted(modules):
 		fetch_remote(module, "origin")
-		if remote_branch_tip(module, "origin", project) != task_ref(
-			module, task_id, "shared",
-		):
+		recorded = task_ref(module, task_id, "shared") or task_ref(
+			module, task_id, "rewrite-from",
+		)
+		if remote_branch_tip(module, "origin", project) != recorded:
 			return True
 	return False
 
 
-def clear_module_shared_refs(source, task_id):
-	for module in recorded_modules(source, task_id):
-		set_task_ref(module, task_id, "shared", None)
+def clear_module_sync_refs(source, task_id, names=PROJECT_SYNC_REFS):
+	for module in recorded_modules(source, task_id, names):
+		for name in names:
+			set_task_ref(module, task_id, name, None)
 
 
 def command_project_sync(args):
@@ -2678,9 +2692,11 @@ def command_project_sync(args):
 	The shared tips a sync incorporates are recorded as the task's `shared`
 	refs (in tdesktop and in each project submodule), so that a push after a
 	base rebase leases against exactly what was incorporated. A base rebase
-	keeps the pre-rebase tip as `rewrite-from` until it is published; if the
-	shared branch moves first, that unpublished rewrite is discarded and
-	redone on the new history instead of overwriting it.
+	skips the commits the base already has by patch. It keeps the pre-rebase
+	tip as `rewrite-from` until it is published, and the project branch tips
+	of the other submodules whose pins it moves as their `rewrite-from`; if
+	the shared branch or one of those moves first, that unpublished rewrite
+	is discarded and redone on the new history instead of overwriting it.
 	"""
 	config, source, task = project_task_config(args)
 	project = task["project"]
@@ -2697,6 +2713,7 @@ def command_project_sync(args):
 	rewrite_from = task_ref(source, args.task, "rewrite-from")
 	if rewrite_from is not None and remote_tip == head:
 		set_task_ref(source, args.task, "rewrite-from", None)
+		clear_module_sync_refs(source, args.task, ("rewrite-from",))
 	elif rewrite_from is not None and (
 		remote_tip != shared
 		or recorded_module_tips_moved(source, args.task, project, rewrite_from)
@@ -2705,7 +2722,7 @@ def command_project_sync(args):
 		run_git(source, "reset", "--quiet", "--hard", rewrite_from)
 		update_source_submodules(source)
 		set_task_ref(source, args.task, "rewrite-from", None)
-		clear_module_shared_refs(source, args.task)
+		clear_module_sync_refs(source, args.task)
 		reconcile_task_refs(source, args.task, task["carried_from"])
 		discarded = True
 		fix = None
@@ -2766,7 +2783,15 @@ def command_project_sync(args):
 		if onto is None:
 			raise WorkspaceError(f"Remote branch does not exist: {args.onto}")
 		fork = run_git(source, "merge-base", onto, head).stdout.strip()
-		commits = linear_commits(source, fork, head)
+		history = linear_commits(source, fork, head)
+		commits = history
+		if fork != onto:
+			carried = {
+				line[2:]
+				for line in run_git(source, "cherry", onto, head).stdout.splitlines()
+				if line.startswith("- ")
+			}
+			commits = [commit for commit in history if commit not in carried]
 		reorder = False
 		if fix is not None:
 			if fix not in commits:
@@ -2782,10 +2807,28 @@ def command_project_sync(args):
 			reorder = commits[0] != fix
 			commits = [fix] + others
 		if fork != onto or reorder:
-			ranges = submodule_ranges(source, fork, commits)
-			module_branch_tips(source, ranges, project, tips)
-			if task_ref(source, args.task, "rewrite-from") is None:
-				set_task_ref(source, args.task, "rewrite-from", head)
+			# A retained commit may move a pin back from one a carried commit set.
+			ranges = submodule_ranges(
+				source,
+				fork,
+				history,
+				set().union(*(gitlink_changes(source, commit) for commit in commits)),
+			)
+			module_branch_tips(
+				source, submodule_ranges(source, fork, commits), project, tips,
+			)
+			rewrite_from = task_ref(source, args.task, "rewrite-from") or head
+			observed = module_branch_tips(
+				source,
+				[
+					path for path in owned_modules(
+						source, changed_gitlinks(source, rewrite_from, onto),
+					)
+					if path not in tips
+				],
+				project,
+				{},
+			)
 			head, mapping = rewrite_project_history(
 				source,
 				commits,
@@ -2793,6 +2836,9 @@ def command_project_sync(args):
 				ranges,
 				{path: gitlink_at(source, onto, path) for path in ranges},
 			)
+			for path in owned_modules(source, observed):
+				set_task_ref(source / path, args.task, "rewrite-from", observed[path])
+			set_task_ref(source, args.task, "rewrite-from", rewrite_from)
 			reconcile_task_refs(source, args.task, task["carried_from"])
 			rebased = True
 			if fix is not None and mapping[fix] != onto:
@@ -2969,7 +3015,7 @@ def command_project_push(args):
 		push_branch(source, MIRROR_REMOTE, head, project)
 	set_task_ref(source, args.task, "shared", None)
 	set_task_ref(source, args.task, "rewrite-from", None)
-	clear_module_shared_refs(source, args.task)
+	clear_module_sync_refs(source, args.task)
 	print(json.dumps({
 		"task": args.task,
 		"branch": project,

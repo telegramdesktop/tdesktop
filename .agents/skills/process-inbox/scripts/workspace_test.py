@@ -9538,6 +9538,240 @@ class ProjectBranchTest(unittest.TestCase):
 		pin = git(first, "rev-parse", "HEAD:dep")
 		self.assertTrue(workspace.is_ancestor(first / "dep", base_pin, pin))
 
+	def test_a_base_rebase_skips_commits_the_base_already_has(self):
+		first = self.clone("first")
+		slot = project_slot(self.root, TASK_A, "xps-first")
+		commit_task(first, TASK_B, "first.txt")
+		commit_task(first, TASK_B, "extra.txt")
+		begin_task(first, TASK_A)
+		self.advance_base()
+		base = self.root / "base"
+		git(base, "fetch", "--quiet", str(first), PROJECT)
+		git(base, "cherry-pick", f"origin/{PROJECT}..FETCH_HEAD")
+		write_file(base, "first.txt", "first, edited\n")
+		git(base, "add", "first.txt")
+		git(base, "commit", "--quiet", "-m", "Edit first.txt")
+		git(base, "push", "--quiet", "origin", "HEAD:refs/heads/alpha")
+		alpha = git(base, "rev-parse", "HEAD")
+		git(self.private, "update-ref", "-d", f"refs/heads/{PROJECT}")
+		git(first, "fetch", "--quiet", "--prune", "private")
+
+		result = self.sync(first, slot, "xps-first", TASK_A, onto="private/alpha")
+		self.assertTrue(result["rebased_onto_base"])
+		self.assertEqual(git(first, "rev-parse", "HEAD"), alpha)
+		self.assertEqual(
+			task_refs(first, TASK_A), {"base": alpha, "green": None, "run": alpha},
+		)
+
+	def test_a_base_rebase_skips_a_carried_pin_the_base_edited_again(self):
+		first = self.clone("first")
+		slot = project_slot(self.root, TASK_A, "xps-first")
+		commit_task(first, TASK_B, "first.txt", "first-module.txt")
+		git(first / "dep", "push", "--quiet", "origin", "HEAD:refs/heads/master")
+		begin_task(first, TASK_A)
+		base = self.clone("base")
+		git(base, "fetch", "--quiet", str(first), PROJECT)
+		git(base, "cherry-pick", "-x", "FETCH_HEAD")
+		module = base / "dep"
+		git(module, "fetch", "--quiet", "origin")
+		git(module, "checkout", "--quiet", "--detach", "origin/master")
+		write_file(module, "first-module.txt", "first-module.txt, edited\n")
+		git(module, "commit", "--quiet", "-am", "Edit first-module.txt")
+		git(module, "push", "--quiet", "origin", "HEAD:refs/heads/master")
+		write_file(base, "first.txt", "first, edited\n")
+		git(base, "add", "first.txt", "dep")
+		git(base, "commit", "--quiet", "-m", "Edit first.txt")
+		git(base, "push", "--quiet", "private", "HEAD:refs/heads/alpha")
+		git(self.private, "update-ref", "-d", f"refs/heads/{PROJECT}")
+		git(first, "fetch", "--quiet", "--prune", "private")
+
+		result = self.sync(first, slot, "xps-first", TASK_A, onto="private/alpha")
+		self.assertTrue(result["rebased_onto_base"])
+		self.assertEqual(git(first, "rev-parse", "HEAD"), git(base, "rev-parse", "HEAD"))
+		self.assertEqual(
+			git(first, "rev-parse", "HEAD:dep"), git(module, "rev-parse", "HEAD"),
+		)
+
+	def test_a_base_rebase_skips_a_carried_module_removal(self):
+		first = self.clone("first")
+		slot = project_slot(self.root, TASK_A, "xps-first")
+		commit_task(first, TASK_B, "first.txt", "first-module.txt")
+		git(first / "dep", "push", "--quiet", "origin", "HEAD:refs/heads/master")
+		git(first, "rm", "--quiet", "dep")
+		git(first, "commit", "--quiet", "-m", f"Remove dep\n\nTask: {TASK_B}")
+		begin_task(first, TASK_A)
+		base = self.clone("base")
+		git(base, "fetch", "--quiet", str(first), PROJECT)
+		git(base, "cherry-pick", "-x", f"private/{PROJECT}..FETCH_HEAD")
+		write_file(base, "first.txt", "first, edited\n")
+		git(base, "add", "first.txt")
+		git(base, "commit", "--quiet", "-m", "Edit first.txt")
+		git(base, "push", "--quiet", "private", "HEAD:refs/heads/alpha")
+		git(self.private, "update-ref", "-d", f"refs/heads/{PROJECT}")
+		git(first, "fetch", "--quiet", "--prune", "private")
+
+		result = self.sync(first, slot, "xps-first", TASK_A, onto="private/alpha")
+		self.assertTrue(result["rebased_onto_base"])
+		self.assertEqual(git(first, "rev-parse", "HEAD"), git(base, "rev-parse", "HEAD"))
+
+	def test_a_refused_base_rebase_leaves_no_rewrite_from(self):
+		first, first_slot, second, second_slot = self.two_checkouts()
+		self.advance_base()
+		before = git(second, "rev-parse", "HEAD")
+		self.sync(second, second_slot, "xps-second", TASK_B, onto="private/alpha")
+		rebased = git(second, "rev-parse", "HEAD")
+		base = self.root / "base"
+		write_file(base, "first.txt", "conflicting\n")
+		git(base, "add", "first.txt")
+		git(base, "commit", "--quiet", "-m", f"Add first.txt\n\nTask: {TASK_A}")
+		write_file(base, "second.txt", "conflicting\n")
+		git(base, "add", "second.txt")
+		git(base, "commit", "--quiet", "-m", "Add a conflicting second.txt")
+		git(base, "push", "--quiet", "origin", "HEAD:refs/heads/alpha")
+		head = git(first, "rev-parse", "HEAD")
+		module_head = git(first / "dep", "rev-parse", "HEAD")
+		with self.assertRaisesRegex(workspace.WorkspaceError, "conflicts in: first.txt"):
+			self.sync(first, first_slot, "xps-first", TASK_A, onto="private/alpha")
+		self.assertEqual(git(first, "rev-parse", "HEAD"), head)
+		self.assertEqual(git(first, "branch", "--show-current"), PROJECT)
+		self.assertEqual(git(first / "dep", "rev-parse", "HEAD"), module_head)
+		self.assertEqual(workspace.source_changed_paths(first), [])
+		self.assertIsNone(workspace.task_ref(first, TASK_A, "rewrite-from"))
+
+		with self.assertRaisesRegex(workspace.WorkspaceError, "conflicts in: second.txt"):
+			self.sync(second, second_slot, "xps-second", TASK_B, onto="private/alpha")
+		self.assertEqual(git(second, "rev-parse", "HEAD"), rebased)
+		self.assertEqual(workspace.task_ref(second, TASK_B, "rewrite-from"), before)
+
+	def test_a_base_rebase_survives_an_unmoved_module_branch_from_before(self):
+		leftover, _ = self.leave_absorbed_module_branch(genuine=True)
+		first = self.clone("first")
+		slot = project_slot(self.root, TASK_A, "xps-first")
+		begin_task(first, TASK_A)
+		commit_task(first, TASK_A, "first.txt")
+		git(self.private, "update-ref", "-d", f"refs/heads/{PROJECT}")
+		git(first, "fetch", "--quiet", "--prune", "private")
+		base_tip, _ = self.advance_base()
+		result = self.sync(first, slot, "xps-first", TASK_A, onto="private/alpha")
+		self.assertTrue(result["rebased_onto_base"])
+		self.assertEqual(git(first, "rev-parse", "HEAD^"), base_tip)
+		self.assertEqual(git(first, "show", "HEAD:first.txt"), "first.txt")
+		rebased = git(first, "rev-parse", "HEAD")
+
+		result = self.sync(first, slot, "xps-first", TASK_A)
+		self.assertFalse(result["rewrite_discarded"])
+		self.assertFalse(result["build_required"])
+		self.assertEqual(git(first, "rev-parse", "HEAD"), rebased)
+		with self.assertRaisesRegex(workspace.WorkspaceError, "moved since project-sync"):
+			self.push(first, slot, "xps-first", TASK_A, rewritten=True)
+		self.assertEqual(git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"), leftover)
+
+		work = self.root / "leftover"
+		git(work, "checkout", "--quiet", "--detach", leftover)
+		git(work, "commit", "--quiet", "--allow-empty", "-m", "Move the module branch")
+		git(work, "push", "--quiet", "origin", f"HEAD:refs/heads/{PROJECT}")
+		result = self.sync(first, slot, "xps-first", TASK_A)
+		self.assertTrue(result["rewrite_discarded"])
+
+	def test_a_module_branch_created_after_a_base_only_pin_change_discards_it(self):
+		first = self.clone("first")
+		slot = project_slot(self.root, TASK_A, "xps-first")
+		begin_task(first, TASK_A)
+		commit_task(first, TASK_A, "first.txt")
+		self.advance_base()
+		self.sync(first, slot, "xps-first", TASK_A, onto="private/alpha")
+		other = self.clone("other")
+		module = other / "dep"
+		git(module, "commit", "--quiet", "--allow-empty", "-m", "Add other module work")
+		git(module, "push", "--quiet", "origin", f"HEAD:refs/heads/{PROJECT}")
+		result = self.sync(first, slot, "xps-first", TASK_A, onto="private/alpha")
+		self.assertTrue(result["rewrite_discarded"])
+
+	def test_a_base_rebase_maps_a_pin_moved_back_from_a_carried_commit(self):
+		first = self.clone("first")
+		slot = project_slot(self.root, TASK_A, "xps-first")
+		start = git(first, "rev-parse", "HEAD:dep")
+		commit_task(first, TASK_B, "earlier.txt", "earlier-module.txt")
+		earlier = git(first, "rev-parse", "HEAD")
+		git(first / "dep", "push", "--quiet", "origin", "HEAD:refs/heads/master")
+		begin_task(first, TASK_A)
+		git(first / "dep", "checkout", "--quiet", "--detach", start)
+		git(first, "add", "dep")
+		commit_task(first, TASK_A, "first.txt")
+		base = self.clone("base")
+		git(base, "fetch", "--quiet", str(first), PROJECT)
+		git(base, "cherry-pick", "-x", earlier)
+		module = base / "dep"
+		git(module, "fetch", "--quiet", "origin")
+		git(module, "checkout", "--quiet", "--detach", "origin/master")
+		git(module, "commit", "--quiet", "--allow-empty", "-m", "Advance module")
+		git(module, "push", "--quiet", "origin", "HEAD:refs/heads/master")
+		git(base, "add", "dep")
+		git(base, "commit", "--quiet", "-m", "Advance base")
+		git(base, "push", "--quiet", "private", "HEAD:refs/heads/alpha")
+
+		result = self.sync(first, slot, "xps-first", TASK_A, onto="private/alpha")
+		self.assertTrue(result["rebased_onto_base"])
+		self.assertEqual(git(first, "rev-parse", "HEAD^"), git(base, "rev-parse", "HEAD"))
+		self.assertEqual(git(first, "show", "HEAD:first.txt"), "first.txt")
+		self.assertEqual(
+			git(first, "rev-parse", "HEAD:dep"), git(module, "rev-parse", "HEAD"),
+		)
+
+	def test_a_base_rebase_that_restores_a_pin_stops_watching_its_module(self):
+		first = self.clone("first")
+		slot = project_slot(self.root, TASK_A, "xps-first")
+		begin_task(first, TASK_A)
+		commit_task(first, TASK_A, "first.txt")
+		start = git(first, "rev-parse", "HEAD:dep")
+		git(first / "dep", "push", "--quiet", "origin", f"HEAD:refs/heads/{PROJECT}")
+		self.advance_base()
+		self.sync(first, slot, "xps-first", TASK_A, onto="private/alpha")
+		base = self.root / "base"
+		git(base / "dep", "checkout", "--quiet", "--detach", start)
+		git(base, "add", "dep")
+		git(base, "commit", "--quiet", "-m", "Restore the module")
+		git(base, "push", "--quiet", "origin", "HEAD:refs/heads/alpha")
+		result = self.sync(first, slot, "xps-first", TASK_A, onto="private/alpha")
+		self.assertTrue(result["rebased_onto_base"])
+		rebased = git(first, "rev-parse", "HEAD")
+
+		module = self.clone("other") / "dep"
+		git(module, "commit", "--quiet", "--allow-empty", "-m", "Move the module branch")
+		git(module, "push", "--quiet", "origin", f"HEAD:refs/heads/{PROJECT}")
+		result = self.sync(first, slot, "xps-first", TASK_A)
+		self.assertFalse(result["rewrite_discarded"])
+		self.assertFalse(result["build_required"])
+		self.assertEqual(git(first, "rev-parse", "HEAD"), rebased)
+
+	@unittest.skipIf(os.name == "nt", "Requires unprivileged directory symlinks")
+	def test_a_base_rebase_leaves_a_checkout_at_a_former_module_path_alone(self):
+		first = self.clone("first")
+		slot = project_slot(self.root, TASK_A, "xps-first")
+		begin_task(first, TASK_A)
+		commit_task(first, TASK_A, "first.txt")
+		external = self.root / "external"
+		git(self.root, "clone", "--quiet", str(self.dep), str(external))
+		git(first / "dep", "push", "--quiet", "origin", f"HEAD:refs/heads/{PROJECT}")
+		self.advance_base()
+		self.sync(first, slot, "xps-first", TASK_A, onto="private/alpha")
+		git(first, "rm", "--quiet", "dep")
+		(first / "dep").symlink_to(external, target_is_directory=True)
+		git(first, "add", "dep")
+		git(first, "commit", "--quiet", "-m", f"Track another checkout\n\nTask: {TASK_A}")
+		for ref in ("green", "run"):
+			git(first, "update-ref", workspace.source_task_ref(TASK_A, ref), "HEAD")
+		base = self.root / "base"
+		write_file(base, "later.txt", "later\n")
+		git(base, "add", "later.txt")
+		git(base, "commit", "--quiet", "-m", "Advance base again")
+		git(base, "push", "--quiet", "origin", "HEAD:refs/heads/alpha")
+		refs = git(external, "for-each-ref")
+
+		result = self.sync(first, slot, "xps-first", TASK_A, onto="private/alpha")
+		self.assertTrue(result["rebased_onto_base"])
+		self.assertEqual(git(external, "for-each-ref"), refs)
+
 	def test_wip_save_keeps_staged_and_working_versions_apart(self):
 		first = self.clone("first")
 		write_file(first, "staged.txt", "staged\n")
