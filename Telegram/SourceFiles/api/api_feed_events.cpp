@@ -334,6 +334,9 @@ void FeedEvents::send() {
 	}
 	if (_pending.isEmpty()) {
 		return;
+	} else if (const auto wait = _floodUntil - crl::now(); wait > 0) {
+		_timer.callOnce(std::min(wait, kMaxWait)); // Sent after the wait.
+		return;
 	}
 	const auto done = [=] {
 		_limit = kMaxPerRequest;
@@ -346,7 +349,7 @@ void FeedEvents::send() {
 	const auto events = _pending.mid(0, _sending);
 	_requestId = _api.request(
 		MTPmessages_ReportFeedEvents(MTP_vector<MTPInputFeedEvent>(events))
-	).done(done).fail(fail).send();
+	).done(done).fail(fail).handleFloodErrors().send();
 
 	// A call MTP still holds (offline) is rebuilt once its oldest event ages.
 	auto end = std::numeric_limits<TimeId>::max();
@@ -367,7 +370,15 @@ void FeedEvents::resend() {
 
 void FeedEvents::refused(const MTP::Error &error) {
 	const auto sent = base::take(_sending);
-	if (error.type() == u"ACCESS_DENIED"_q) {
+	if (MTP::IsFloodError(error)) {
+		// Waited here, not by MTP: a call rebuilt as its events age waits too.
+		_requestId = 0;
+		_ageTimer.cancel();
+		_floodUntil = FloodUntil(error);
+		_timer.callOnce(std::min(_floodUntil - crl::now(), kMaxWait));
+		checkQuit();
+		return;
+	} else if (error.type() == u"ACCESS_DENIED"_q) {
 		finish(sent);
 		return;
 	} else if (sent > 1) {

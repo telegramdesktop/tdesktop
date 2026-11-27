@@ -106,6 +106,7 @@ private:
 	bool _saveQueued = false;
 	base::Timer _timer;
 	base::Timer _ageTimer;
+	crl::time _floodUntil = 0;
 	std::tuple<FullMsgId, FeedAction, FeedEventKind> _lastKey;
 	crl::time _lastTime = 0;
 	base::flat_map<uint64, MTPInputFeedEvent> _held;
