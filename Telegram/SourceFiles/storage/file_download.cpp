@@ -452,6 +452,10 @@ bool FileLoader::finalizeResult() {
 			return false;
 		}
 	}
+	if (_fileIsOpen && !_file.flush()) {
+		cancel(FailureReason::FileWriteFailure);
+		return false;
+	}
 
 	_finished = true;
 	if (base::take(_fileIsOpen)) {
