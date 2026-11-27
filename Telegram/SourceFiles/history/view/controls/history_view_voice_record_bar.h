@@ -56,6 +56,7 @@ class VoiceRecordButton;
 class ListenWrap;
 class RecordLock;
 class CancelButton;
+class VoiceLiveText;
 
 struct VoiceRecordBarDescriptor {
 	not_null<Ui::RpWidget*> outerContainer;
@@ -93,12 +94,15 @@ public:
 	void finishAnimating();
 	void hideAnimated();
 	void hideFast();
+	void dismiss();
 	void clearListenState();
+	void discardRecognition();
 
 	void orderControls();
 
 	[[nodiscard]] rpl::producer<SendActionUpdate> sendActionUpdates() const;
 	[[nodiscard]] rpl::producer<VoiceToSend> sendVoiceRequests() const;
+	[[nodiscard]] rpl::producer<QString> sendTextRequests() const;
 	[[nodiscard]] rpl::producer<> cancelRequests() const;
 	[[nodiscard]] rpl::producer<bool> recordingStateChanges() const;
 	[[nodiscard]] rpl::producer<bool> lockShowStarts() const;
@@ -210,6 +214,7 @@ private:
 
 	rpl::event_stream<SendActionUpdate> _sendActionUpdates;
 	rpl::event_stream<VoiceToSend> _sendVoiceRequests;
+	rpl::event_stream<QString> _sendTextRequests;
 	rpl::event_stream<> _cancelRequests;
 	rpl::event_stream<> _listenChanges;
 	rpl::event_stream<Error> _errors;
@@ -246,6 +251,7 @@ private:
 	bool _fullRecord = false;
 
 	std::unique_ptr<Speech::Recognizer> _recognizer;
+	std::unique_ptr<VoiceLiveText> _liveText;
 
 	const style::font &_cancelFont;
 

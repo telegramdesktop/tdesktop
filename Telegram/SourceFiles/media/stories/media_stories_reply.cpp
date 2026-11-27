@@ -828,6 +828,7 @@ void ReplyArea::show(
 	if (_data == data) {
 		return;
 	}
+	_controls->discardVoiceRecognition();
 	const auto stream = data.videoStream.get();
 	const auto peerChanged = (_data.peer != data.peer);
 	const auto streamChanged = (_data.videoStream.get() != stream);

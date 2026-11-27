@@ -2503,7 +2503,8 @@ void ChatWidget::send(Api::SendOptions options) {
 		_composeControls->getTextWithAppliedMarkdown(),
 		true,
 		options,
-		nullptr);
+		nullptr,
+		true);
 }
 
 void ChatWidget::supportInitAutocomplete() {
@@ -2720,7 +2721,8 @@ void ChatWidget::sendTextWithTags(
 		TextWithTags textWithTags,
 		bool useCurrentWebPageDraft,
 		Api::SendOptions options,
-		Fn<void()> done) {
+		Fn<void()> done,
+		bool fromField) {
 	if (!options.scheduled) {
 		_cornerButtons.clearReplyReturns();
 	}
@@ -2799,7 +2801,11 @@ void ChatWidget::sendTextWithTags(
 	session().api().sendMessage(std::move(message), nextLocalMessageId);
 	_justMarkingAsRead = false;
 
-	_composeControls->clear(justMarkingAsRead);
+	const auto created = fromField
+		&& session().data().message(_peer, nextLocalMessageId);
+	_composeControls->clear(
+		justMarkingAsRead,
+		created ? &textWithTags : nullptr);
 	session().sendProgressManager().update(
 		_history,
 		_repliesRootId,

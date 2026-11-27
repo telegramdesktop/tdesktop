@@ -303,9 +303,10 @@ public:
 	[[nodiscard]] std::shared_ptr<const Iv::RichPage> shownRichMessage() const;
 	void setText(const TextWithTags &text);
 	void selectAllFieldText();
-	void clear(bool keepReply = false);
+	void clear(bool keepReply = false, const TextWithTags *sent = nullptr);
 	void hidePanelsAnimated();
 	void clearListenState();
+	void discardVoiceRecognition();
 
 	void clearChosenStarsForMessage();
 	[[nodiscard]] int chosenStarsForMessage() const;

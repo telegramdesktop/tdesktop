@@ -46,6 +46,7 @@ public:
 	void lock();
 	void stop();
 	void pick(const QString &base);
+	void detect();
 
 	[[nodiscard]] rpl::producer<> updates() const;
 	[[nodiscard]] State state() const;
@@ -54,6 +55,8 @@ public:
 	[[nodiscard]] int stableLength() const;
 	[[nodiscard]] const std::vector<Unit> &units() const;
 	[[nodiscard]] QString language() const;
+	[[nodiscard]] bool automatic() const;
+	[[nodiscard]] QString variant() const;
 	[[nodiscard]] bool finished() const;
 
 private:
@@ -83,6 +86,7 @@ private:
 	void ready(
 		uint64 generation,
 		std::shared_ptr<const tinyasr_models> models);
+	void acquireIdentifier();
 	void identifier(std::shared_ptr<const TinylidModel> model);
 	void submit();
 	void apply(const QJsonObject &event);
@@ -116,9 +120,10 @@ private:
 
 	const not_null<Main::Session*> _session;
 	const std::shared_ptr<Shared> _shared;
-	const RouteContext _context;
+	RouteContext _context;
 	std::thread _worker;
 	std::optional<Route> _route;
+	std::vector<QString> _codes;
 	std::shared_ptr<const tinyasr_models> _models;
 	std::shared_ptr<const TinylidModel> _identifier;
 	std::vector<QString> _labels;

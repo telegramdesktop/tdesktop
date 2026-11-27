@@ -211,6 +211,14 @@ RecordBarLock {
 	fg: color;
 }
 
+RecordBarLive {
+	radius: pixels;
+	settings: IconButton;
+	language: RoundButton;
+	send: RoundButton;
+	menu: PopupMenu;
+}
+
 RecordBar {
 	radius: pixels;
 	bg: color;
@@ -220,6 +228,7 @@ RecordBar {
 	cancelRipple: RippleAnimation;
 	lock: RecordBarLock;
 	remove: IconButton;
+	live: RecordBarLive;
 }
 
 ComposeFiles {
@@ -1531,6 +1540,44 @@ defaultRecordBarLock: RecordBarLock {
 	arrow: historyRecordLockArrow;
 	fg: historyToDownFg;
 }
+historyRecordLiveRipple: RippleAnimation(defaultRippleAnimation) {
+	color: historyComposeButtonBgRipple;
+}
+historyRecordLiveSettings: IconButton(defaultIconButton) {
+	width: 34px;
+	height: 34px;
+	icon: icon {{ "menu/settings", historyComposeIconFg }};
+	iconOver: icon {{ "menu/settings", historyComposeIconFgOver }};
+	rippleAreaSize: 34px;
+	ripple: historyRecordLiveRipple;
+}
+historyRecordLiveLanguage: RoundButton(defaultActiveButton) {
+	textFg: historyRecordDurationFg;
+	textFgOver: historyRecordDurationFg;
+	textBg: historyComposeAreaBg;
+	textBgOver: historyComposeButtonBgOver;
+	width: -24px;
+	fullRadius: true;
+	icon: icon {{ "settings/language", historyComposeIconFg }};
+	iconOver: icon {{ "settings/language", historyComposeIconFgOver }};
+	iconPosition: point(-4px, 5px);
+	ripple: historyRecordLiveRipple;
+}
+historyRecordLiveSend: RoundButton(historyRecordLiveLanguage) {
+	textFg: historyRecordCancelActive;
+	textFgOver: historyRecordCancelActive;
+	icon: icon {{ "menu/chat_bubble", historyRecordCancelActive }};
+	iconOver: icon {{ "menu/chat_bubble", historyRecordCancelActive }};
+}
+defaultRecordBarLive: RecordBarLive {
+	radius: 12px;
+	settings: historyRecordLiveSettings;
+	language: historyRecordLiveLanguage;
+	send: historyRecordLiveSend;
+	menu: PopupMenu(popupMenuWithIcons) {
+		maxHeight: 400px;
+	}
+}
 defaultRecordBar: RecordBar {
 	bg: historyComposeAreaBg;
 	durationFg: historyRecordDurationFg;
@@ -1541,6 +1588,7 @@ defaultRecordBar: RecordBar {
 	}
 	lock: defaultRecordBarLock;
 	remove: historyRecordDelete;
+	live: defaultRecordBarLive;
 }
 
 historySend: SendButton {

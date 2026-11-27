@@ -65,3 +65,9 @@ historyRecordTrimHandleInnerSize: size(2px, 8px);
 historyRecordLockPosition: point(1px, 22px);
 historyRecordCancelButtonWidth: 100px;
 historyRecordTooltipSkip: 8px;
+historyRecordLiveSkip: historyRecordDurationSkip;
+historyRecordLiveButtonSkip: historyRecordTooltipSkip;
+historyRecordLiveChevron: IconEmoji {
+	icon: icon {{ "info/edit/expand_arrow_small-flip_vertical", historyComposeAreaFg }};
+	padding: margins(-2px, -1px, 0px, 0px);
+}

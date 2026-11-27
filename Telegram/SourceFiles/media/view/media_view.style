@@ -875,6 +875,35 @@ storiesComposeControls: ComposeControls(defaultComposeControls) {
 			iconOver: icon {{ "info/info_media_delete", storiesComposeGrayIcon }};
 			iconPosition: point(10px, 11px);
 		}
+		live: RecordBarLive(defaultRecordBarLive) {
+			radius: storiesComposeRadius;
+			settings: IconButton(historyRecordLiveSettings) {
+				icon: icon {{ "menu/settings", storiesComposeGrayIcon }};
+				iconOver: icon {{ "menu/settings", storiesComposeGrayIcon }};
+				ripple: storiesComposeRipple;
+			}
+			language: RoundButton(historyRecordLiveLanguage) {
+				textFg: storiesComposeWhiteText;
+				textFgOver: storiesComposeWhiteText;
+				textBg: storiesComposeBg;
+				textBgOver: storiesComposeBgOver;
+				icon: icon {{ "settings/language", storiesComposeGrayIcon }};
+				iconOver: icon {{ "settings/language", storiesComposeGrayIcon }};
+				ripple: storiesComposeRipple;
+			}
+			send: RoundButton(historyRecordLiveSend) {
+				textFg: storiesComposeBlue;
+				textFgOver: storiesComposeBlue;
+				textBg: storiesComposeBg;
+				textBgOver: storiesComposeBgOver;
+				icon: icon {{ "menu/chat_bubble", storiesComposeBlue }};
+				iconOver: icon {{ "menu/chat_bubble", storiesComposeBlue }};
+				ripple: storiesComposeRipple;
+			}
+			menu: PopupMenu(storiesPopupMenuWithIcons) {
+				maxHeight: 400px;
+			}
+		}
 	}
 	files: ComposeFiles(defaultComposeFiles) {
 		check: Check(defaultCheck) {

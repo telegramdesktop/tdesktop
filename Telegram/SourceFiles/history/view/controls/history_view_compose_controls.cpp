@@ -82,6 +82,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/controls/history_view_rich_draft_preview.h"
 #include "history/view/controls/history_view_suggest_options.h"
 #include "history/view/controls/history_view_ttl_button.h"
+#include "history/view/controls/history_view_voice_live_text.h"
 #include "history/view/controls/history_view_voice_record_bar.h"
 #include "history/view/controls/history_view_webpage_processor.h"
 #include "history/view/history_view_reply.h"
@@ -2503,7 +2504,10 @@ TextWithTags ComposeControls::getTextWithAppliedMarkdown() const {
 	return _field->getTextWithAppliedMarkdown();
 }
 
-void ComposeControls::clear(bool keepReply) {
+void ComposeControls::clear(bool keepReply, const TextWithTags *sent) {
+	if (_history && !isEditingMessage()) {
+		Controls::DropSentDraft(_history, draftKeyCurrent(), _field, sent);
+	}
 	// Otherwise cancelReplyMessage() will save the draft.
 	const auto saveTextDraft = keepReply || !replyingToMessage();
 	setFieldText(
@@ -3118,6 +3122,10 @@ int ComposeControls::shownStarsPerMessage() const {
 
 void ComposeControls::clearListenState() {
 	_voiceRecordBar->clearListenState();
+}
+
+void ComposeControls::discardVoiceRecognition() {
+	_voiceRecordBar->discardRecognition();
 }
 
 void ComposeControls::clearChosenStarsForMessage() {
@@ -4589,6 +4597,18 @@ void ComposeControls::initVoiceRecordBar() {
 		if (_history && _history->draft(draftKey(DraftType::Normal))) {
 			applyDraft();
 		}
+	}, _wrap->lifetime());
+
+	_voiceRecordBar->sendTextRequests(
+	) | rpl::filter([=] {
+		const auto key = _features.richEditor
+			? draftKey(DraftType::Normal)
+			: Data::DraftKey::None();
+		return Controls::CanSendLiveText(_show, _history, key, _field);
+	}) | rpl::on_next([=](const QString &text) {
+		_voiceRecordBar->dismiss();
+		setText({ text });
+		_sendCustomRequests.fire({});
 	}, _wrap->lifetime());
 
 	Shortcuts::Requests(

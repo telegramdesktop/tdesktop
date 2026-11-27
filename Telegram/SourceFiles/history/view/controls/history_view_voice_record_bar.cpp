@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_session.h"
+#include "history/view/controls/history_view_voice_live_text.h"
 #include "history/view/controls/history_view_voice_record_button.h"
 #include "history/history_item_components.h"
 #include "lang/lang_keys.h"
@@ -34,6 +35,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/streaming/media_streaming_round_preview.h"
 #include "media/media_video_encode.h"
 #include "media/media_video_frames.h"
+#include "settings/sections/settings_dictation.h"
 #include "speech/speech_recognizer.h"
 #include "speech/speech_settings.h"
 #include "storage/storage_account.h"
@@ -51,6 +53,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/rect.h"
 #include "ui/ui_utility.h"
 #include "webrtc/webrtc_video_track.h"
+#include "window/window_controller.h"
+#include "window/window_session_controller.h"
 
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
@@ -2480,6 +2484,15 @@ void VoiceRecordBar::updateLockGeometry() {
 		const auto right = anim::interpolate(from, finalRight, progress);
 		_lock->moveToRight(right, finalTop);
 	}
+	if (_liveText) {
+		const auto send = Ui::MapFrom(
+			_outerContainer,
+			_send->parentWidget(),
+			_send->geometry());
+		_liveText->place(me, std::max(
+			rect::right(me) - send.x(),
+			_lock->width() + st::historyRecordLockPosition.x()));
+	}
 }
 
 void VoiceRecordBar::updateTTLGeometry(
@@ -2729,7 +2742,7 @@ void VoiceRecordBar::init() {
 
 	Speech::LiveTextEnabledChanges(
 	) | rpl::filter(!rpl::mappers::_1) | rpl::on_next([=] {
-		_recognizer = nullptr;
+		discardRecognition();
 	}, lifetime());
 
 	_send->events(
@@ -2812,6 +2825,9 @@ void VoiceRecordBar::activeAnimate(bool active) {
 }
 
 void VoiceRecordBar::visibilityAnimate(bool show, Fn<void()> &&callback) {
+	if (!show) {
+		_liveText = nullptr;
+	}
 	if (_send->type() == Ui::SendButton::Type::Round) {
 		_level->setType(VoiceRecordButton::Type::Round);
 	} else {
@@ -3091,6 +3107,7 @@ void VoiceRecordBar::startRecording() {
 			case QEvent::KeyPress: {
 				if (!_discardBox
 					&& isRecordingLocked()
+					&& !(_liveText && _liveText->handlesKeys())
 					&& Ui::ShouldSubmit(
 						static_cast<QKeyEvent*>(e.get()),
 						Core::App().settings().sendSubmitWay())) {
@@ -3115,10 +3132,34 @@ void VoiceRecordBar::lockRecognizer() {
 	if (!_recognizer) {
 		return;
 	} else if (!Speech::Recognizer::Allowed(&_show->session())) {
-		_recognizer = nullptr;
-	} else {
-		_recognizer->lock();
+		discardRecognition();
+		return;
 	}
+	_recognizer->lock();
+	if (_liveText) {
+		return;
+	}
+	const auto settings = [=] {
+		if (const auto window = _show->resolveWindow()) {
+			showDiscardBox(crl::guard(window, [=] {
+				window->showSettings(Settings::DictationId());
+				window->window().activate();
+			}));
+		}
+	};
+	_liveText = std::make_unique<VoiceLiveText>(
+		_outerContainer,
+		_st,
+		_recognizer.get(),
+		settings,
+		[=](QString text) { _sendTextRequests.fire(std::move(text)); });
+	updateLockGeometry();
+	orderControls();
+}
+
+void VoiceRecordBar::discardRecognition() {
+	_liveText = nullptr;
+	_recognizer = nullptr;
 }
 
 void VoiceRecordBar::checkTipRequired() {
@@ -3168,7 +3209,7 @@ void VoiceRecordBar::stop(bool send) {
 
 void VoiceRecordBar::finish() {
 	_recordingLifetime.destroy();
-	_recognizer = nullptr;
+	discardRecognition();
 	_lockShowing = false;
 	_inField = false;
 	_redCircleProgress = 0.;
@@ -3196,6 +3237,11 @@ void VoiceRecordBar::hideFast() {
 	_level->hide();
 	[[maybe_unused]] const auto s = takeTTLState();
 	_keyFilterInRecordingState = nullptr;
+}
+
+void VoiceRecordBar::dismiss() {
+	hideFast();
+	::Media::Capture::instance()->stop();
 }
 
 void VoiceRecordBar::clearResumePrefix() {
@@ -3283,6 +3329,7 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 			_cancelRequests.fire({});
 		}));
 	} else if (type == StopType::Listen) {
+		_liveText = nullptr;
 		if (const auto recorder = _videoRecorder.get()) {
 			const auto weak = base::make_weak(recorder);
 			recorder->pause([=](Ui::RoundVideoResult data) {
@@ -3477,6 +3524,10 @@ rpl::producer<VoiceToSend> VoiceRecordBar::sendVoiceRequests() const {
 	return _sendVoiceRequests.events();
 }
 
+rpl::producer<QString> VoiceRecordBar::sendTextRequests() const {
+	return _sendTextRequests.events();
+}
+
 rpl::producer<> VoiceRecordBar::cancelRequests() const {
 	return _cancelRequests.events();
 }
@@ -3619,6 +3670,9 @@ bool VoiceRecordBar::takeTTLState() const {
 
 void VoiceRecordBar::orderControls() {
 	stackUnder(_send.get());
+	if (_liveText) {
+		_liveText->raise();
+	}
 	_lock->raise();
 	_level->raise();
 }

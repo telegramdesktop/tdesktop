@@ -56,16 +56,16 @@ void Normalize(gsl::span<const int16> samples, std::vector<float> &out) {
 	}
 }
 
-[[nodiscard]] QByteArray Codes(const Route &route) {
+[[nodiscard]] std::vector<QString> Codes(const Route &route) {
 	const auto &models = Core::App().speechCatalog().list().models;
 	const auto i = ranges::find(models, route.key, &Model::key);
-	auto result = QStringList();
+	auto result = std::vector<QString>();
 	for (const auto &base : route.bases) {
 		result.push_back((i != end(models))
 			? ChooseVariant(*i, base, PickedVariant(base))
 			: base);
 	}
-	return result.join(',').toUtf8();
+	return result;
 }
 
 [[nodiscard]] std::vector<Recognizer::Unit> ParseUnits(
@@ -176,12 +176,7 @@ Recognizer::Recognizer(not_null<Main::Session*> session)
 	startRoute(std::move(*route), shown);
 	acquire();
 	if (_automatic) {
-		_identifying = true;
-		catalog.store().acquireLanguageIdentifier(
-			_session,
-			crl::guard(this, [=](std::shared_ptr<const TinylidModel> model) {
-				identifier(std::move(model));
-			}));
+		acquireIdentifier();
 	}
 }
 
@@ -265,6 +260,18 @@ void Recognizer::pick(const QString &base) {
 	}));
 }
 
+void Recognizer::detect() {
+	if (!_locked || _stopped || _automatic) {
+		return;
+	}
+	_automatic = true;
+	_confirmed = _checking = false;
+	_checkedSize = _speechMs = _answeredMs = 0;
+	_context.enabled.clear();
+	_checkTimer.callEach(kCheckPeriod);
+	acquireIdentifier();
+}
+
 rpl::producer<> Recognizer::updates() const {
 	return _updates.events();
 }
@@ -293,6 +300,21 @@ QString Recognizer::language() const {
 	return _shown;
 }
 
+bool Recognizer::automatic() const {
+	return _automatic;
+}
+
+QString Recognizer::variant() const {
+	if (_route) {
+		const auto &bases = _route->bases;
+		const auto i = ranges::find(bases, _shown);
+		if (i != end(bases)) {
+			return _codes[i - begin(bases)];
+		}
+	}
+	return QString();
+}
+
 bool Recognizer::finished() const {
 	return _finished;
 }
@@ -300,6 +322,7 @@ bool Recognizer::finished() const {
 void Recognizer::startRoute(Route route, QString shown) {
 	++_generation;
 	_route = std::move(route);
+	_codes = Codes(*_route);
 	_models = nullptr;
 	_acquired = false;
 	_state = State::Listening;
@@ -355,6 +378,18 @@ void Recognizer::ready(
 	_notify.call();
 }
 
+void Recognizer::acquireIdentifier() {
+	if (_identifier || _identifying) {
+		return;
+	}
+	_identifying = true;
+	Core::App().speechCatalog().store().acquireLanguageIdentifier(
+		_session,
+		crl::guard(this, [=](std::shared_ptr<const TinylidModel> model) {
+			identifier(std::move(model));
+		}));
+}
+
 void Recognizer::identifier(std::shared_ptr<const TinylidModel> model) {
 	_identifying = false;
 	_identifier = std::move(model);
@@ -369,7 +404,7 @@ void Recognizer::identifier(std::shared_ptr<const TinylidModel> model) {
 void Recognizer::submit() {
 	publish({
 		.models = _models,
-		.codes = _models ? Codes(*_route) : QByteArray(),
+		.codes = _models ? Joined(_codes) : QByteArray(),
 		.unavailable = !_models,
 	});
 }
