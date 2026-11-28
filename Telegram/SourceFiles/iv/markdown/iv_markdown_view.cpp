@@ -193,6 +193,7 @@ public:
 	void scrollToY(int top, MarkdownPreviewScrollMode mode);
 	[[nodiscard]] int scrollTop() const;
 	bool updateContent(MarkdownArticleContent prepared, OpenOptions options);
+	void clearContent();
 	[[nodiscard]] auto searchSources() const
 	-> std::vector<MarkdownArticleSearchSource>;
 	[[nodiscard]] rpl::producer<> searchSourcesChanges() const;
@@ -484,6 +485,14 @@ bool MarkdownPreviewRoot::updateContent(
 	}
 	applyPreparedContent(std::move(prepared), 0);
 	return true;
+}
+
+void MarkdownPreviewRoot::clearContent() {
+	if (_body) {
+		_body->setArticle(nullptr);
+	}
+	_article = nullptr;
+	_articleLifetime.destroy();
 }
 
 void MarkdownPreviewRoot::activateLink(
@@ -1179,6 +1188,12 @@ bool UpdateMarkdownPreviewWidget(
 		return root->updateContent(std::move(content), options);
 	}
 	return false;
+}
+
+void ClearMarkdownPreviewWidget(Ui::RpWidget *preview) {
+	if (const auto root = dynamic_cast<MarkdownPreviewRoot*>(preview)) {
+		root->clearContent();
+	}
 }
 
 } // namespace Iv::Markdown

@@ -34,6 +34,7 @@ bool UpdateMarkdownPreviewWidget(
 	Ui::RpWidget *preview,
 	MarkdownArticleContent content,
 	const OpenOptions &options);
+void ClearMarkdownPreviewWidget(Ui::RpWidget *preview);
 enum class MarkdownPreviewScrollMode {
 	Instant,
 	Animated,

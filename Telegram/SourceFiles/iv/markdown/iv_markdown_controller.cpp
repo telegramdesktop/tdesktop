@@ -597,6 +597,12 @@ void Controller::minimize() {
 	}
 }
 
+void Controller::clearBeforeDestroy() {
+	_layerManager->hideAll(anim::type::instant);
+	_history.clear();
+	ClearMarkdownPreviewWidget(_preview.get());
+}
+
 void Controller::close() {
 	_events.fire({ Event::Type::Close });
 }
