@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_drafts.h"
 #include "data/data_session.h"
 #include "history/history.h"
+#include "history/view/controls/history_view_voice_record_button.h"
 #include "info/channel_statistics/boosts/giveaway/boost_badge.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
@@ -38,8 +39,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/popup_menu.h"
+#include "ui/wrap/fade_wrap.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
+#include "ui/ui_utility.h"
 #include "apiwrap.h"
 
 #include "styles/style_chat_helpers.h"
@@ -53,11 +56,28 @@ namespace HistoryView::Controls {
 namespace {
 
 constexpr auto kMaxLines = 6;
-constexpr auto kDraftOpacity = 0.5;
 constexpr auto kStyleMinBusy = crl::time(900);
 constexpr auto kStyleTimeout = crl::time(25000);
-constexpr auto kDraftColor = 1;
-constexpr auto kMarkColor = 2;
+constexpr auto kAppearDuration = crl::time(210);
+constexpr auto kAppearScale = 0.94;
+constexpr auto kHeightDuration = crl::time(320);
+constexpr auto kPillDuration = crl::time(140);
+constexpr auto kSendDelay = crl::time(70);
+constexpr auto kSendDuration = crl::time(100);
+constexpr auto kSendScale = 0.6;
+constexpr auto kEnhanceDelay = crl::time(170);
+constexpr auto kEnhanceDuration = crl::time(100);
+constexpr auto kRowDuration = kEnhanceDelay + kEnhanceDuration;
+constexpr auto kShimmerDuration = crl::time(1000);
+constexpr auto kFillDuration = crl::time(250);
+constexpr auto kCompleteDuration = kFillDuration + kSendDuration;
+constexpr auto kRebuildBase = crl::time(700);
+constexpr auto kRebuildLine = crl::time(70);
+constexpr auto kRebuildMin = crl::time(800);
+constexpr auto kRebuildMax = crl::time(1200);
+constexpr auto kGlowRest = 0.35;
+constexpr auto kGlowStep = 0.02;
+constexpr auto kGlowSteps = 4;
 
 constexpr auto kTextOptions = TextParseOptions{
 	TextParseMultiline | TextParseMarkdown | TextParseColorized,
@@ -78,6 +98,60 @@ using Unit = Speech::Recognizer::Unit;
 
 [[nodiscard]] bool NeedsSpace(const QString &text, bool join) {
 	return !join && !text.isEmpty() && !text.back().isSpace();
+}
+
+[[nodiscard]] crl::time RebuildDuration(int lines) {
+	return std::clamp(
+		kRebuildBase + kRebuildLine * lines,
+		kRebuildMin,
+		kRebuildMax);
+}
+
+void PaintGlow(
+		QPainter &p,
+		QRect field,
+		int radius,
+		const QColor &color,
+		float64 strength) {
+	auto hq = PainterHighQualityEnabler(p);
+	const auto line = float64(st::lineWidth);
+	p.setBrush(Qt::NoBrush);
+	for (auto i = 0; i != kGlowSteps; ++i) {
+		const auto inset = line * (i + 0.5);
+		const auto alpha = strength * (kGlowSteps - i) / kGlowSteps;
+		p.setPen(QPen(anim::with_alpha(color, alpha), line));
+		p.drawRoundedRect(
+			QRectF(field).marginsRemoved({ inset, inset, inset, inset }),
+			radius - inset,
+			radius - inset);
+	}
+}
+
+[[nodiscard]] QImage CaptionInk(not_null<Ui::RoundButton*> button) {
+	const auto ratio = style::DevicePixelRatio();
+	const auto render = [&](QColor color) {
+		auto result = QImage(
+			button->size() * ratio,
+			QImage::Format_ARGB32_Premultiplied);
+		result.setDevicePixelRatio(ratio);
+		result.fill(Qt::transparent);
+		button->setTextFgOverride(color);
+		auto p = QPainter(&result);
+		button->render(&p, QPoint(), QRegion(), QWidget::RenderFlags());
+		p.end();
+		return result;
+	};
+	const auto dark = render(QColor(0, 0, 0));
+	auto result = render(QColor(255, 255, 255));
+	button->setTextFgOverride(std::nullopt);
+	const auto ink = reinterpret_cast<QRgb*>(result.bits());
+	const auto base = reinterpret_cast<const QRgb*>(dark.constBits());
+	const auto count = result.width() * result.height();
+	for (auto i = 0; i != count; ++i) {
+		const auto alpha = std::max(qGreen(ink[i]) - qGreen(base[i]), 0);
+		ink[i] = qRgba(alpha, alpha, alpha, alpha);
+	}
+	return result;
 }
 
 [[nodiscard]] bool IsOccupationMarker(
@@ -148,6 +222,7 @@ VoiceLiveText::VoiceLiveText(
 	std::shared_ptr<ChatHelpers::Show> show,
 	const style::RecordBar &st,
 	not_null<Speech::Recognizer*> recognizer,
+	not_null<VoiceRecordButton*> level,
 	Fn<void()> settings,
 	Fn<void(QString)> send)
 : RpWidget(parent)
@@ -155,58 +230,97 @@ VoiceLiveText::VoiceLiveText(
 , _st(st)
 , _recognizer(recognizer)
 , _submit(std::move(send))
-, _settings(Ui::CreateChild<Ui::IconButton>(this, st.live.settings))
-, _language(Ui::CreateChild<Ui::RoundButton>(
+, _settings(Ui::CreateChild<Ui::FadeWrap<Ui::IconButton>>(
 	this,
-	rpl::single(QString()),
-	st.live.language))
-, _send(Ui::CreateChild<Ui::RoundButton>(
+	object_ptr<Ui::IconButton>(this, st.live.settings),
+	kAppearScale))
+, _language(Ui::CreateChild<Ui::FadeWrap<Ui::RoundButton>>(
 	this,
-	rpl::single(QString()),
-	st.live.send))
-, _fieldSend(Ui::CreateChild<Ui::IconButton>(this, st.live.fieldSend))
-, _enhance(Ui::CreateChild<Ui::RoundButton>(
+	object_ptr<Ui::RoundButton>(
+		this,
+		rpl::single(QString()),
+		st.live.language),
+	kAppearScale))
+, _send(Ui::CreateChild<Ui::FadeWrap<Ui::RoundButton>>(
 	this,
-	rpl::single(QString()),
-	st.live.enhance))
-, _styles(Ui::CreateChild<Ui::RoundButton>(
+	object_ptr<Ui::RoundButton>(
+		this,
+		rpl::single(QString()),
+		st.live.send)))
+, _fieldSend(Ui::CreateChild<Ui::FadeWrap<Ui::IconButton>>(
 	this,
-	rpl::single(QString()),
-	st.live.styles))
+	object_ptr<Ui::IconButton>(this, st.live.fieldSend),
+	kSendScale))
+, _enhance(Ui::CreateChild<Ui::FadeWrap<Ui::RoundButton>>(
+	this,
+	object_ptr<Ui::RoundButton>(
+		this,
+		rpl::single(QString()),
+		st.live.enhance)))
+, _styles(Ui::CreateChild<Ui::FadeWrap<Ui::RoundButton>>(
+	this,
+	object_ptr<Ui::RoundButton>(
+		this,
+		rpl::single(QString()),
+		st.live.styles)))
 , _reset(Ui::CreateChild<Ui::IconButton>(this, st.live.reset))
 , _loading(Info::Statistics::InfiniteRadialAnimationWidget(
 	this,
 	st.live.fieldSend.height / 2,
-	&st.live.loading)) {
-	_settings->setAccessibleName(tr::lng_settings_dictation(tr::now));
-	_settings->setClickedCallback(std::move(settings));
-	_language->setClickedCallback([=] {
+	&st.live.loading))
+, _shimmer(Ui::CreateChild<Ui::RpWidget>(_enhance->entity()))
+, _effects([=] { update(_textRect); })
+, _glow(kGlowRest) {
+	const auto circle = [=](not_null<Ui::RpWidget*> button) {
+		button->paintOn([=](QPainter &p) {
+			auto hq = PainterHighQualityEnabler(p);
+			p.setPen(Qt::NoPen);
+			p.setBrush(_st.bg);
+			p.drawEllipse(button->rect());
+		});
+	};
+	const auto gear = _settings->entity();
+	circle(gear);
+	gear->setAccessibleName(tr::lng_settings_dictation(tr::now));
+	gear->setClickedCallback(std::move(settings));
+	_settings->toggle(true, anim::type::instant);
+	_language->entity()->setClickedCallback([=] {
 		showMenu();
 	});
 	const auto sendClicked = [=] {
 		sendText();
 	};
-	_send->setAccessibleName(tr::lng_send_button(tr::now));
-	_send->setClickedCallback(sendClicked);
-	_fieldSend->setAccessibleName(tr::lng_send_button(tr::now));
-	_fieldSend->setClickedCallback(sendClicked);
-	_enhance->setClickedCallback([=] {
+	_send->setDuration(kPillDuration);
+	_send->entity()->setAccessibleName(tr::lng_send_button(tr::now));
+	_send->entity()->setClickedCallback(sendClicked);
+	_fieldSend->setDuration(kSendDuration);
+	_fieldSend->entity()->setAccessibleName(tr::lng_send_button(tr::now));
+	_fieldSend->entity()->setClickedCallback(sendClicked);
+	const auto left = _enhance->entity();
+	left->setClickedCallback([=] {
 		applyStyle(nullptr);
 	});
-	const auto radius = _enhance->height() / 2;
-	_enhance->setFullRadius(false);
-	_enhance->setCornerRadii(radius, 0, radius, 0);
-	_styles->setFullRadius(false);
-	_styles->setCornerRadii(0, radius, 0, radius);
-	_styles->setAccessibleName(tr::lng_ai_compose_style_tooltip(tr::now));
-	_styles->setClickedCallback([=] {
+	const auto radius = left->height() / 2;
+	left->setFullRadius(false);
+	left->setCornerRadii(radius, 0, radius, 0);
+	const auto right = _styles->entity();
+	right->setFullRadius(false);
+	right->setCornerRadii(0, radius, 0, radius);
+	right->setAccessibleName(tr::lng_ai_compose_style_tooltip(tr::now));
+	right->setClickedCallback([=] {
 		showStyles();
 	});
+	circle(_reset);
 	_reset->setAccessibleName(tr::lng_dictation_original(tr::now));
 	_reset->setClickedCallback([=] {
 		reset();
 	});
 	_loading->hide();
+	_shimmer->setAttribute(Qt::WA_TransparentForMouseEvents);
+	_shimmer->hide();
+	_shimmer->paintOn([=](QPainter &p) {
+		paintShimmer(p);
+	});
 	rpl::combine(
 		tr::lng_send_button(),
 		tr::lng_dictation_enhance(),
@@ -218,9 +332,20 @@ VoiceLiveText::VoiceLiveText(
 		layout();
 	}, lifetime());
 	_recognizer->updates() | rpl::on_next([=] {
+		const auto was = _marked;
 		refresh();
+		animateText(was);
+	}, lifetime());
+	level->paintRequest() | rpl::to_empty | rpl::on_next([=] {
+		updateGlow(level->currentLevel());
 	}, lifetime());
 	refresh();
+	anim::Disables() | rpl::on_next([=](bool disabled) {
+		if (disabled) {
+			settle();
+		}
+		updateShimmer();
+	}, lifetime());
 }
 
 VoiceLiveText::~VoiceLiveText() {
@@ -228,20 +353,43 @@ VoiceLiveText::~VoiceLiveText() {
 }
 
 void VoiceLiveText::place(QRect bar, int trailing) {
+	const auto first = _bar.isEmpty();
+	const auto measure = (bar.size() != _bar.size())
+		|| (trailing != _trailing);
 	_bar = bar;
 	_trailing = trailing;
-	layout();
+	if (measure) {
+		layout();
+	} else {
+		updateGeometry();
+	}
+	if (first && !_bar.isEmpty() && !isHidden() && !anim::Disabled()) {
+		_settings->setOpacity(0.);
+		_language->setOpacity(0.);
+		_appearAnimation.start([=](float64 value) {
+			_settings->setOpacity(value);
+			_language->setOpacity(value);
+			updateGeometry();
+		}, 0., 1., kAppearDuration, anim::sineInOut);
+	}
 }
 
 void VoiceLiveText::pause() {
+	settle();
 	_paused = true;
 	_menu = nullptr;
 	_trim = Trim();
 	_drag = std::nullopt;
+	if (!anim::Disabled()) {
+		_glowAnimation.start([=] {
+			updateGlowArea();
+		}, 1., 0., kPillDuration);
+	}
 	refresh();
 }
 
 void VoiceLiveText::resume(float64 shift) {
+	settle();
 	cancelStyle();
 	_menu = nullptr;
 	_box = Ui::BoxPointer();
@@ -275,6 +423,11 @@ void VoiceLiveText::resume(float64 shift) {
 	_field = nullptr;
 	_paused = false;
 	_start = _recognizer->resume() + shift;
+	if (!anim::Disabled()) {
+		_glowAnimation.start([=] {
+			updateGlowArea();
+		}, 0., 1., kPillDuration);
+	}
 	refresh();
 }
 
@@ -295,7 +448,21 @@ void VoiceLiveText::setTrim(Trim trim, bool dragging) {
 	} else if (_styling && value.text != _shown) {
 		cancelStyle();
 	}
+	_rebuild.clear();
+	const auto fade = !closed
+		&& !_field
+		&& !isHidden()
+		&& !anim::Disabled()
+		&& (value.marked != _marked);
+	if (fade) {
+		_effects.capture(_text, extentWindow(currentExtent()), textPalette());
+	}
 	refresh(std::move(value));
+	if (!fade) {
+		_effects.clear();
+		return;
+	}
+	_effects.blend(_text, extentWindow(_to), textPalette());
 }
 
 bool VoiceLiveText::handlesKeys() const {
@@ -303,6 +470,41 @@ bool VoiceLiveText::handlesKeys() const {
 		|| _box
 		|| (_field && _field->menuShown())
 		|| isAncestorOf(QApplication::focusWidget());
+}
+
+base::unique_qptr<Ui::RpWidget> VoiceLiveText::createGhost() {
+	if (isHidden() || anim::Disabled()) {
+		return nullptr;
+	}
+	const auto skip = st::historyRecordLiveSkip;
+	const auto image = Ui::GrabWidget(this);
+	const auto origin = QPointF(width() / 2., height());
+	auto result = base::make_unique_q<Ui::RpWidget>(parentWidget());
+	const auto raw = result.get();
+	raw->setAttribute(Qt::WA_TransparentForMouseEvents);
+	raw->setGeometry(geometry().marginsAdded({ 0, 0, 0, skip }));
+	raw->stackUnder(this);
+	raw->show();
+	const auto animation
+		= raw->lifetime().make_state<Ui::Animations::Simple>();
+	raw->paintOn([=](QPainter &p) {
+		const auto shown = animation->value(0.);
+		const auto scale = kAppearScale + (1. - kAppearScale) * shown;
+		auto hq = PainterHighQualityEnabler(p);
+		p.setOpacity(shown);
+		p.translate(origin + QPointF(0., skip * (1. - shown)));
+		p.scale(scale, scale);
+		p.translate(-origin);
+		p.drawPixmap(0, 0, image);
+	});
+	animation->start([=](float64 value) {
+		if (value > 0.) {
+			raw->update();
+		} else {
+			delete raw;
+		}
+	}, 1., 0., st::universalDuration, anim::sineInOut);
+	return result;
 }
 
 VoiceLiveText::Composed VoiceLiveText::composed() const {
@@ -343,7 +545,10 @@ VoiceLiveText::Composed VoiceLiveText::composed() const {
 		if (!was && !is) {
 			return;
 		}
-		append(unit.text, unit.join, (was != is) ? kMarkColor : color);
+		append(
+			unit.text,
+			unit.join,
+			(was != is) ? kLiveTextMarkColor : color);
 		if (was) {
 			if (NeedsSpace(result.text, unit.join)) {
 				result.text.append(QChar(' '));
@@ -361,7 +566,7 @@ VoiceLiveText::Composed VoiceLiveText::composed() const {
 		for (const auto &unit : units) {
 			length += ((length && !unit.join) ? 1 : 0)
 				+ int(unit.text.size());
-			add(unit, _start, (length > stable) ? kDraftColor : 0);
+			add(unit, _start, (length > stable) ? kLiveTextDraftColor : 0);
 		}
 	} else if (!units.empty()) {
 		const auto &text = _recognizer->text();
@@ -371,7 +576,7 @@ VoiceLiveText::Composed VoiceLiveText::composed() const {
 		}
 		result.text.append(text);
 		append(text.left(stable), join, 0);
-		append(text.mid(stable), true, kDraftColor);
+		append(text.mid(stable), true, kLiveTextDraftColor);
 	}
 	closeRun();
 	return result;
@@ -427,20 +632,74 @@ void VoiceLiveText::refresh(Composed value) {
 		: (Core::App().speechCatalog().variants(base).size() > 1)
 		? Speech::VariantName(_recognizer->variant())
 		: Speech::LanguageName(base);
-	const auto has = HasSendText(_shown);
-	const auto enhance = _paused && (has || _original || _styling);
-	_language->setVisible(!_paused);
-	_send->setVisible(!_paused && has);
-	_enhance->setVisible(enhance);
-	_styles->setVisible(enhance);
 	_reset->setVisible(_paused && _original && !_styling);
-	_fieldSend->setVisible(_paused && has && !_styling);
-	_loading->setVisible(_styling);
 	layout();
+	updateRow();
 	show();
 }
 
+void VoiceLiveText::animateText(const TextWithEntities &was) {
+	if (was != _marked) {
+		_rebuild.clear();
+	}
+	if (_field || isHidden() || _textRect.isEmpty() || anim::Disabled()) {
+		_effects.clear();
+		return;
+	}
+	_effects.recognized(_text, was, _marked, textWindow(), textPalette());
+}
+
 void VoiceLiveText::layout() {
+	if (_bar.isEmpty()) {
+		return;
+	}
+	const auto skip = st::historyRecordLiveSkip;
+	const auto line = st::historyTextStyle.font->height;
+	const auto padding = (_bar.height() - line) / 2;
+	const auto width = _bar.width() - _trailing - 2 * skip;
+	const auto inner = width
+		- skip
+		- (_paused ? _fieldSend->width() : skip);
+	if (inner != _textRect.width()) {
+		_effects.clear();
+		_rebuild.clear();
+	}
+	setRowText(
+		width - _settings->width() - st::historyRecordLiveButtonSkip);
+	updateShimmer();
+	_textHeight = _text.countHeight(inner);
+	if (_field) {
+		_field->resize(inner, _field->height());
+	}
+	const auto content = _field
+		? _field->height()
+		: std::clamp(_textHeight, line, kMaxLines * line);
+	const auto field = std::max(
+		content + 2 * padding,
+		_paused ? _fieldSend->height() : 0);
+	const auto to = Extent{
+		.height = field,
+		.scroll = std::max(_textHeight - (field - 2 * padding), 0),
+	};
+	if (!_to.height || _field || isHidden() || anim::Disabled()) {
+		_heightAnimation.stop();
+		_from = _to = to;
+	} else if (_to != to) {
+		_from = currentExtent();
+		_to = to;
+		if (!extentWindow(_from).intersects(extentWindow(_to))) {
+			_from.scroll = _to.scroll;
+		}
+		if (!_rebuildAnimation.animating()) {
+			_heightAnimation.start([=] {
+				updateGeometry();
+			}, 0., 1., kHeightDuration, anim::easeOutCubic);
+		}
+	}
+	updateGeometry();
+}
+
+void VoiceLiveText::updateGeometry() {
 	if (_bar.isEmpty()) {
 		return;
 	}
@@ -454,30 +713,23 @@ void VoiceLiveText::layout() {
 	const auto inner = width
 		- skip
 		- (_paused ? _fieldSend->width() : skip);
-	setRowText(width - left);
-	_textHeight = _text.countHeight(inner);
-	if (_field) {
-		_field->resize(inner, _field->height());
-	}
-	const auto content = _field
-		? _field->height()
-		: std::clamp(_textHeight, line, kMaxLines * line);
-	const auto field = std::max(
-		content + 2 * padding,
-		_paused ? _fieldSend->height() : 0);
+	const auto field = currentExtent().height;
 	const auto top = row + skip;
+	const auto rise = anim::interpolate(skip, 0, _appearAnimation.value(1.));
 	_textRect = QRect(skip, top + padding, inner, field - 2 * padding);
 	resize(width, top + field);
 	moveToRight(
 		parentWidget()->width() - rect::right(_bar) + _trailing + skip,
-		_bar.y() - skip - height());
+		_bar.y() - skip - height() + rise);
+	const auto language = _language->entity()->width();
+	const auto enhance = _enhance->entity()->width();
 	_settings->moveToLeft(0, 0);
 	_language->moveToLeft(left, 0);
-	_send->moveToLeft(left + _language->width() + buttonSkip, 0);
+	_send->moveToLeft(left + language + buttonSkip, 0);
 	_enhance->moveToLeft(left, 0);
-	_styles->moveToLeft(left + _enhance->width(), 0);
+	_styles->moveToLeft(left + enhance, 0);
 	_reset->moveToLeft(
-		left + _enhance->width() + _styles->width() + buttonSkip,
+		left + enhance + _styles->entity()->width() + buttonSkip,
 		0);
 	_fieldSend->moveToRight(0, height() - _fieldSend->height());
 	const auto send = _fieldSend->geometry();
@@ -490,48 +742,278 @@ void VoiceLiveText::layout() {
 	update();
 }
 
+VoiceLiveText::Extent VoiceLiveText::currentExtent() const {
+	const auto progress = _rebuildAnimation.animating()
+		? LiveTextRebuild::Curve(
+			_rebuildAnimation.value(0.) / _rebuildDuration)
+		: _heightAnimation.value(1.);
+	return {
+		.height = anim::interpolate(_from.height, _to.height, progress),
+		.scroll = anim::interpolate(_from.scroll, _to.scroll, progress),
+	};
+}
+
+QRect VoiceLiveText::fieldRect() const {
+	const auto top = _settings->height() + st::historyRecordLiveSkip;
+	return QRect(0, top, width(), height() - top);
+}
+
+QRect VoiceLiveText::textWindow() const {
+	return extentWindow(currentExtent()).united(extentWindow(_to));
+}
+
+QRect VoiceLiveText::extentWindow(Extent extent) const {
+	const auto line = st::historyTextStyle.font->height;
+	const auto padding = (_bar.height() - line) / 2;
+	return QRect(
+		0,
+		extent.scroll,
+		_textRect.width(),
+		extent.height - 2 * padding);
+}
+
+LiveTextPalette VoiceLiveText::textPalette() const {
+	return {
+		.text = (_shown.isEmpty() ? _st.cancel : _st.durationFg)->c,
+		.accent = _st.cancelActive->c,
+	};
+}
+
+void VoiceLiveText::updateGlow(float64 level) {
+	const auto glow = kGlowRest + (1. - kGlowRest) * level;
+	if (_paused
+		|| isHidden()
+		|| anim::Disabled()
+		|| std::abs(glow - _glow) < kGlowStep) {
+		return;
+	}
+	_glow = glow;
+	updateGlowArea();
+}
+
+void VoiceLiveText::updateGlowArea() {
+	const auto field = fieldRect();
+	const auto band = kGlowSteps * st::lineWidth;
+	const auto radius = _st.live.radius;
+	update(QRegion(field)
+		- QRegion(field.marginsRemoved({ radius, band, radius, band }))
+		- QRegion(field.marginsRemoved({ band, radius, band, radius }))
+		- QRegion(_textRect));
+}
+
+void VoiceLiveText::updateRow() {
+	if (_rowAnimation.animating()) {
+		return;
+	} else if (_language->toggled() != _paused
+		|| isHidden()
+		|| anim::Disabled()) {
+		toggleRow(false);
+		return;
+	}
+	toggleRow(true);
+	const auto from = _paused ? 0. : 1.;
+	_rowAnimation.start([=](float64 value) {
+		animateRow(value);
+	}, from, 1. - from, kRowDuration);
+	animateRow(from);
+}
+
+void VoiceLiveText::toggleRow(bool starting) {
+	const auto has = HasSendText(_shown);
+	const auto enhance = _paused && (has || _original || _styling);
+	const auto instant = anim::type::instant;
+	const auto fade = (_paused || starting || isHidden() || anim::Disabled())
+		? instant
+		: anim::type::normal;
+	const auto toggle = [&](
+			Ui::FadeWrap<Ui::RpWidget> *wrap,
+			bool shown,
+			anim::type animated) {
+		if (shown || !starting) {
+			wrap->toggle(shown, animated);
+		}
+	};
+	toggle(_language, !_paused, instant);
+	toggle(_send, !_paused && has, fade);
+	toggle(_enhance, enhance, instant);
+	toggle(_styles, enhance, instant);
+	toggle(
+		_fieldSend,
+		_paused && has && !loadingShown(),
+		((completionTime() < kCompleteDuration)
+			? anim::type::normal
+			: instant));
+	_loading->setVisible(loadingShown());
+}
+
+void VoiceLiveText::animateRow(float64 paused) {
+	const auto time = paused * kRowDuration;
+	const auto part = [&](crl::time delay, crl::time duration) {
+		return std::clamp((time - delay) / duration, 0., 1.);
+	};
+	const auto listening = 1. - part(0, kPillDuration);
+	const auto enhance = part(kEnhanceDelay, kEnhanceDuration);
+	_language->setOpacity(listening);
+	_send->setOpacity(listening);
+	_fieldSend->setOpacity(part(kSendDelay, kSendDuration));
+	_enhance->setOpacity(enhance);
+	_styles->setOpacity(enhance);
+	if (!_rowAnimation.animating()) {
+		finishRow();
+	}
+}
+
+void VoiceLiveText::finishRow() {
+	const auto wraps = std::array<Ui::FadeWrap<Ui::RpWidget>*, 6>{
+		_settings,
+		_language,
+		_send,
+		_fieldSend,
+		_enhance,
+		_styles,
+	};
+	for (const auto wrap : wraps) {
+		wrap->finishAnimating()->setOpacity(1.);
+	}
+	toggleRow(false);
+}
+
+void VoiceLiveText::settle() {
+	_appearAnimation.stop();
+	_rowAnimation.stop();
+	_heightAnimation.stop();
+	_glowAnimation.stop();
+	_rebuildAnimation.stop();
+	_from = _to;
+	_effects.clear();
+	_rebuild.clear();
+	finishRow();
+	updateGeometry();
+}
+
+bool VoiceLiveText::loadingShown() const {
+	return _styling || (completionTime() < kFillDuration);
+}
+
+float64 VoiceLiveText::completionTime() const {
+	return _completing
+		? _rebuildAnimation.value(kCompleteDuration)
+		: kCompleteDuration;
+}
+
+void VoiceLiveText::paintCompletion(QPainter &p) {
+	const auto time = completionTime();
+	const auto fill = std::min(time / kFillDuration, 1.);
+	const auto fade = std::clamp(
+		(time - kFillDuration) / kSendDuration,
+		0.,
+		1.);
+	const auto &spinner = _st.live.loading;
+	const auto slot = QRectF(_loading->geometry());
+	const auto radius = (slot.width() - spinner.thickness)
+		/ 2.
+		* anim::easeOutCubic(1., fill);
+	const auto opacity = p.opacity();
+	auto hq = PainterHighQualityEnabler(p);
+	p.setOpacity(opacity * (1. - fade));
+	p.setPen(Qt::NoPen);
+	p.setBrush(spinner.color);
+	p.drawEllipse(slot.center(), radius, radius);
+	p.setOpacity(opacity);
+}
+
+void VoiceLiveText::updateShimmer() {
+	if (!_styling || isHidden() || anim::Disabled()) {
+		_glare.animation.stop();
+		_glare.glare = {};
+		_shimmerMask = QImage();
+		_shimmerFrame = QImage();
+		_shimmer->hide();
+		return;
+	}
+	const auto button = _enhance->entity();
+	if (!_glare.animation.animating()) {
+		_glare.validate(
+			_st.cancelActive->c,
+			[=] { _shimmer->update(); },
+			0,
+			kShimmerDuration);
+	}
+	const auto ratio = style::DevicePixelRatio();
+	if (_shimmerMask.size() != button->size() * ratio) {
+		_shimmerMask = CaptionInk(button);
+		_shimmerFrame = QImage(
+			QSize(_glare.width, button->height()) * ratio,
+			QImage::Format_ARGB32_Premultiplied);
+		_shimmerFrame.setDevicePixelRatio(ratio);
+		_shimmer->resize(button->size());
+	}
+	_shimmer->show();
+}
+
+void VoiceLiveText::paintShimmer(QPainter &p) {
+	if (!_glare.glare.birthTime || _shimmerFrame.isNull()) {
+		return;
+	}
+	const auto width = _glare.width;
+	const auto x = anim::interpolate(
+		-width,
+		_shimmer->width() + width,
+		_glare.progress(crl::now()));
+	_shimmerFrame.fill(Qt::transparent);
+	auto q = QPainter(&_shimmerFrame);
+	q.drawTiledPixmap(0, 0, width, _shimmer->height(), _glare.pixmap);
+	q.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+	q.drawImage(-x, 0, _shimmerMask);
+	q.end();
+	p.drawImage(x, 0, _shimmerFrame);
+}
+
 void VoiceLiveText::setRowText(int available) {
 	if (_paused) {
 		// The button elides the full caption itself, keeping it as its name.
-		_enhance->setText(
+		const auto enhance = _enhance->entity();
+		enhance->setText(
 			rpl::single(_styling ? _enhancingText : _enhanceText));
-		_enhance->setFullWidth(0);
+		enhance->setFullWidth(0);
 		const auto reset = _reset->isHidden()
 			? 0
 			: (st::historyRecordLiveButtonSkip + _reset->width());
-		const auto excess = _enhance->width()
-			+ _styles->width()
+		const auto excess = enhance->width()
+			+ _styles->entity()->width()
 			+ reset
 			- available;
 		if (excess > 0) {
-			_enhance->setFullWidth(std::max(_enhance->width() - excess, 1));
+			enhance->setFullWidth(std::max(enhance->width() - excess, 1));
 		}
 		return;
 	}
+	const auto pill = _language->entity();
+	const auto send = _send->entity();
 	auto chevron = true;
 	const auto language = [&](const QString &name) {
 		auto text = tr::marked(name);
 		if (chevron) {
 			text.append(Ui::Text::IconEmoji(&st::historyRecordLiveChevron));
 		}
-		_language->setText(rpl::single(std::move(text)));
+		pill->setText(rpl::single(std::move(text)));
 	};
 	const auto excess = [&] {
-		const auto send = _send->isHidden()
-			? 0
-			: (st::historyRecordLiveButtonSkip + _send->width());
-		return _language->width() + send - available;
+		const auto width = HasSendText(_shown)
+			? (st::historyRecordLiveButtonSkip + send->width())
+			: 0;
+		return pill->width() + width - available;
 	};
 	language(_languageName);
-	_send->setText(rpl::single(_sendText));
+	send->setText(rpl::single(_sendText));
 	if (excess() > 0) {
 		chevron = false;
 		language(_languageName);
-		_send->setText(rpl::single(QString()));
+		send->setText(rpl::single(QString()));
 	}
 	const auto left = excess();
 	if (left > 0) {
-		const auto &font = _language->st().style.font;
+		const auto &font = pill->st().style.font;
 		language(font->elided(
 			_languageName,
 			font->width(_languageName) - left));
@@ -611,8 +1093,10 @@ void VoiceLiveText::sendText() {
 }
 
 void VoiceLiveText::startEditing(QPoint point) {
+	_effects.clear();
+	_rebuild.clear();
 	const auto line = st::historyTextStyle.font->height;
-	const auto scroll = std::max(_textHeight - _textRect.height(), 0);
+	const auto scroll = _to.scroll;
 	_field = base::make_unique_q<Ui::InputField>(
 		this,
 		_st.live.field,
@@ -647,7 +1131,7 @@ void VoiceLiveText::startEditing(QPoint point) {
 }
 
 void VoiceLiveText::showStyles() {
-	if (_menu || _styling) {
+	if (_menu || _styling || !_paused) {
 		return;
 	}
 	_menu = base::make_unique_q<Ui::PopupMenu>(this, _st.live.menu);
@@ -700,10 +1184,11 @@ void VoiceLiveText::showStylesBox() {
 
 void VoiceLiveText::applyStyle(const Data::AiComposeTone *tone) {
 	const auto source = _original.value_or(_shown);
-	if (_styling || source.trimmed().isEmpty()) {
+	if (_styling || !_paused || source.trimmed().isEmpty()) {
 		return;
 	}
 	_field = nullptr;
+	_completing = false;
 	const auto fixed = _original ? _originalFixed : (_fixed || _head);
 	auto request = Api::ComposeWithAi::Request{ .text = tr::marked(source) };
 	if (!tone) {
@@ -722,7 +1207,6 @@ void VoiceLiveText::applyStyle(const Data::AiComposeTone *tone) {
 			return;
 		}
 		_styleTimer.setCallback([=] {
-			cancelStyle();
 			styled(text, source, fixed);
 		});
 		_styleTimer.callOnce(
@@ -753,13 +1237,13 @@ void VoiceLiveText::styled(
 		const QString &text,
 		const QString &source,
 		bool fixed) {
-	if (!_original) {
-		_original = source;
-		_originalFixed = fixed;
-	}
-	_field = nullptr;
-	_fixed = text;
-	refresh();
+	swapText([&] {
+		if (!_original) {
+			_original = source;
+			_originalFixed = fixed;
+		}
+		_fixed = text;
+	});
 }
 
 void VoiceLiveText::styleFailed(const QString &error) {
@@ -774,53 +1258,110 @@ void VoiceLiveText::cancelStyle() {
 		_show->session().api().composeWithAi().cancel(requestId);
 	}
 	_styling = false;
+	updateShimmer();
 }
 
 void VoiceLiveText::reset() {
 	if (!_original || _styling) {
 		return;
 	}
+	swapText([&] {
+		const auto original = base::take(_original);
+		_fixed = _originalFixed ? original : std::nullopt;
+	});
+}
+
+void VoiceLiveText::swapText(Fn<void()> apply) {
 	_field = nullptr;
-	const auto original = base::take(_original);
-	_fixed = _originalFixed ? original : std::nullopt;
+	settle();
+	const auto completing = _styling;
+	cancelStyle();
+	const auto animated = !isHidden()
+		&& !_textRect.isEmpty()
+		&& !anim::Disabled();
+	const auto line = st::historyTextStyle.font->height;
+	const auto lines = _textHeight / line;
+	const auto height = _to.height;
+	if (animated) {
+		_rebuild.capture(_text, extentWindow(_to), textPalette());
+		_completing = completing;
+		_rebuildDuration = RebuildDuration(lines);
+		_rebuildAnimation.start([=](float64 elapsed) {
+			if (!loadingShown() && !_loading->isHidden()) {
+				toggleRow(false);
+			}
+			const auto active = (elapsed < _rebuildDuration);
+			if (!active) {
+				_rebuild.clear();
+			}
+			updateGeometry();
+			return active;
+		}, 0., kRebuildMax, kRebuildMax);
+	}
+	apply();
 	refresh();
+	if (!animated) {
+		return;
+	}
+	_rebuildDuration = RebuildDuration(std::max(lines, _textHeight / line));
+	_rebuild.start(_text, extentWindow(_to), textPalette(), {
+		.field = QSize(width(), std::max(height, _to.height)),
+		.origin = _textRect.topLeft() - fieldRect().topLeft(),
+		.radius = _st.live.radius,
+		.duration = _rebuildDuration,
+	});
 }
 
 void VoiceLiveText::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
-	const auto top = _settings->height() + st::historyRecordLiveSkip;
-	const auto field = QRect(0, top, width(), height() - top);
+	const auto field = fieldRect();
 	const auto radius = _st.live.radius;
+	const auto appear = _appearAnimation.value(1.);
+	if (appear < 1.) {
+		const auto scale = kAppearScale + (1. - kAppearScale) * appear;
+		const auto origin = QPointF(
+			field.x() + field.width() / 2.,
+			rect::bottom(field));
+		p.setOpacity(appear);
+		p.translate(origin);
+		p.scale(scale, scale);
+		p.translate(-origin);
+	}
 	{
 		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
 		p.setBrush(_st.bg);
-		p.drawEllipse(_settings->geometry());
-		if (!_reset->isHidden()) {
-			p.drawEllipse(_reset->geometry());
-		}
 		p.drawRoundedRect(field, radius, radius);
+	}
+	const auto glow = anim::Disabled()
+		? 0.
+		: (_glow * _glowAnimation.value(_paused ? 0. : 1.));
+	if (glow > 0.) {
+		PaintGlow(p, field, radius, _st.cancelActive->c, glow);
+	}
+	if (completionTime() < kCompleteDuration) {
+		paintCompletion(p);
 	}
 	if (_field) {
 		return;
 	}
-	const auto draft = QPen(anim::with_alpha(_st.durationFg->c, kDraftOpacity));
-	const auto mark = QPen(_st.cancelActive);
-	auto colors = std::array{
-		Ui::Text::SpecialColor{ &draft, &draft },
-		Ui::Text::SpecialColor{ &mark, &mark },
-	};
-	p.setPen(_shown.isEmpty() ? _st.cancel : _st.durationFg);
+	const auto elapsed = crl::time(_rebuildAnimation.value(0.));
+	if (_rebuild.paint(p, field, _textRect, elapsed)
+		|| !e->region().intersects(_textRect)) {
+		return;
+	}
+	const auto origin = QPoint(
+		_textRect.x(),
+		_textRect.y() - currentExtent().scroll);
 	p.setClipRect(_textRect);
-	_text.draw(p, {
-		.position = QPoint(
-			_textRect.x(),
-			_textRect.y() - std::max(_textHeight - _textRect.height(), 0)),
-		.outerWidth = width(),
-		.availableWidth = _textRect.width(),
-		.colors = colors,
-		.useFullWidth = true,
-	});
+	if (_heightAnimation.animating()) {
+		_effects.hold(_text, textWindow(), textPalette());
+	} else {
+		_effects.unhold();
+	}
+	if (!_effects.paint(p, origin, _textRect)) {
+		PaintLiveText(p, _text, origin, _textRect.width(), textPalette());
+	}
 }
 
 void VoiceLiveText::mousePressEvent(QMouseEvent *e) {

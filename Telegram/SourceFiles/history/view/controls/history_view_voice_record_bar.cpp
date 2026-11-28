@@ -2865,7 +2865,10 @@ void VoiceRecordBar::activeAnimate(bool active) {
 }
 
 void VoiceRecordBar::visibilityAnimate(bool show, Fn<void()> &&callback) {
-	if (!show) {
+	if (show) {
+		_liveTextGhost = nullptr;
+	} else if (_liveText) {
+		_liveTextGhost = _liveText->createGhost();
 		_liveText = nullptr;
 	}
 	if (_send->type() == Ui::SendButton::Type::Round) {
@@ -3199,6 +3202,7 @@ void VoiceRecordBar::lockRecognizer() {
 		_show,
 		_st,
 		_recognizer.get(),
+		_level.get(),
 		settings,
 		[=](QString text) { _sendTextRequests.fire(std::move(text)); });
 	if (_ttlButton) {
@@ -3212,6 +3216,7 @@ void VoiceRecordBar::lockRecognizer() {
 }
 
 void VoiceRecordBar::discardRecognition() {
+	_liveTextGhost = nullptr;
 	_liveText = nullptr;
 	_recognizer = nullptr;
 }
@@ -3287,6 +3292,7 @@ void VoiceRecordBar::finish() {
 }
 
 void VoiceRecordBar::hideFast() {
+	_liveTextGhost = nullptr;
 	hide();
 	_lock->hide();
 	_level->hide();
@@ -3295,7 +3301,9 @@ void VoiceRecordBar::hideFast() {
 }
 
 void VoiceRecordBar::dismiss() {
+	auto ghost = _liveText ? _liveText->createGhost() : nullptr;
 	hideFast();
+	_liveTextGhost = std::move(ghost);
 	::Media::Capture::instance()->stop();
 }
 

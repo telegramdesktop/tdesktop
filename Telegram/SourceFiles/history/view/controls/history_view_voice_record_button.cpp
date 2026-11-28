@@ -76,6 +76,10 @@ void VoiceRecordButton::requestPaintLevel(quint16 level) {
 	update();
 }
 
+float64 VoiceRecordButton::currentLevel() const {
+	return _blobs->currentLevel();
+}
+
 void VoiceRecordButton::init() {
 	const auto currentState = lifetime().make_state<Type>(_state.current());
 

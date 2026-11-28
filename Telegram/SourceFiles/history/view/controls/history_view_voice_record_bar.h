@@ -252,6 +252,7 @@ private:
 
 	std::unique_ptr<Speech::Recognizer> _recognizer;
 	std::unique_ptr<VoiceLiveText> _liveText;
+	base::unique_qptr<Ui::RpWidget> _liveTextGhost;
 
 	const style::font &_cancelFont;
 
