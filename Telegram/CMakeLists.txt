@@ -2146,6 +2146,8 @@ PRIVATE
     settings/settings_credits_graphics.h
     settings/sections/settings_dictation.cpp
     settings/sections/settings_dictation.h
+    settings/sections/settings_dictation_header.cpp
+    settings/sections/settings_dictation_header.h
     settings/settings_experimental.cpp
     settings/settings_experimental.h
     settings/sections/settings_folders.cpp

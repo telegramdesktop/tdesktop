@@ -25,6 +25,9 @@ class Blobs;
 
 namespace HistoryView::Controls {
 
+[[nodiscard]] std::unique_ptr<Ui::Paint::Blobs> MakeVoiceRecordBlobs(
+	float maxLevel);
+
 class VoiceRecordButton final : public Ui::AbstractButton {
 public:
 	VoiceRecordButton(

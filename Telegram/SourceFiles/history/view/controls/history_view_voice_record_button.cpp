@@ -53,14 +53,18 @@ auto Blobs() {
 
 } // namespace
 
+std::unique_ptr<Ui::Paint::Blobs> MakeVoiceRecordBlobs(float maxLevel) {
+	return std::make_unique<Ui::Paint::Blobs>(
+		Blobs(),
+		kLevelDuration,
+		maxLevel);
+}
+
 VoiceRecordButton::VoiceRecordButton(
 	not_null<Ui::RpWidget*> parent,
 	const style::RecordBar &st)
 : AbstractButton(parent)
-, _blobs(std::make_unique<Ui::Paint::Blobs>(
-	Blobs(),
-	kLevelDuration,
-	kMaxLevel))
+, _blobs(MakeVoiceRecordBlobs(kMaxLevel))
 , _center(_blobs->maxRadius()) {
 	resize(_center * 2, _center * 2);
 	init();

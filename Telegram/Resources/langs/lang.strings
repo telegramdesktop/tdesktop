@@ -9615,6 +9615,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_dictation_info_models_text" = "Custom speech-to-text AI models trained in-house by Telegram.";
 "lng_dictation_info_compact_title" = "Compact Languages";
 "lng_dictation_info_compact_text" = "Only 30 MB per language group. Keep only the ones you need.";
+"lng_dictation_info_sample" = "Hey! Running ten minutes late, see you at the café near the station";
 "lng_dictation_listening" = "Listening…";
 "lng_dictation_detecting" = "Detecting…";
 "lng_dictation_downloading" = "Downloading model… {progress}";

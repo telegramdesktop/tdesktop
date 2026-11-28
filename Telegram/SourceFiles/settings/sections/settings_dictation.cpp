@@ -7,10 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_dictation.h"
 
-#include "calls/group/calls_group_common.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "lang/lang_keys.h"
+#include "settings/sections/settings_dictation_header.h"
 #include "settings/settings_common_session.h"
 #include "speech/speech_catalog.h"
 #include "speech/speech_settings.h"
@@ -161,12 +161,7 @@ void DictationInfoBox(not_null<Ui::GenericBox*> box) {
 		box->closeBox();
 	});
 
-	box->addRow(
-		Calls::Group::MakeRoundActiveLogo(
-			box,
-			st::settingsDictationArt,
-			st::settingsAgeVerifyIconPadding),
-		st::settingsAgeVerifyIconMargin);
+	box->addRow(MakeDictationHeader(box), style::margins());
 	box->addRow(
 		object_ptr<Ui::FlatLabel>(
 			box,
