@@ -11,10 +11,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "data/data_channel.h"
 #include "data/data_histories.h"
+#include "data/data_peer_values.h"
 #include "data/data_session.h"
+#include "dialogs/dialogs_news_section.h"
 #include "history/history.h"
 #include "history/history_item.h"
+#include "main/main_app_config.h"
 #include "main/main_session.h"
+#include "window/window_session_controller.h"
 
 namespace Api {
 namespace {
@@ -227,6 +231,47 @@ constexpr auto kVisitBackgroundTimeout = 5 * 60 * crl::time(1000);
 
 } // namespace
 
+bool NewsAvailable(not_null<Main::Session*> session) {
+	const auto value = session->appConfig().get<QString>(
+		u"news_feed"_q,
+		u"enabled"_q);
+	return (value == u"premium"_q)
+		? session->premium()
+		: (value != u"disabled"_q);
+}
+
+rpl::producer<bool> NewsAvailableValue(not_null<Main::Session*> session) {
+	const auto weak = base::make_weak(session);
+	return rpl::merge(
+		session->appConfig().value(),
+		Data::AmPremiumValue(session) | rpl::to_empty
+	) | rpl::take_while([=] {
+		return weak != nullptr;
+	}) | rpl::map([=] {
+		return NewsAvailable(session);
+	}) | rpl::distinct_until_changed();
+}
+
+bool UsesNewsSubscription(not_null<PeerData*> peer) {
+	return peer->isBroadcast() && NewsAvailable(&peer->session());
+}
+
+bool CloseNewsOnError(
+		not_null<Main::Session*> session,
+		const MTP::Error &error) {
+	const auto &type = error.type();
+	if (type != u"ACCESS_DENIED"_q
+		&& type != u"PREMIUM_ACCOUNT_REQUIRED"_q) {
+		return false;
+	}
+	if (const auto section = Dialogs::FindNewsSection(session)) {
+		crl::on_main(section, [=] {
+			section->controller()->closeNews();
+		});
+	}
+	return true;
+}
+
 bool NewsFeedBefore(
 		const Data::MessagePosition &a,
 		const Data::MessagePosition &b) {
@@ -272,8 +317,9 @@ void NewsFeed::requestNext(int limit) {
 		if (result.type() == mtpc_feed_feedMessages) {
 			applyPage(result.c_feed_feedMessages());
 		}
-	}).fail([=] {
+	}).fail([=](const MTP::Error &error) {
 		_requestId = 0;
+		CloseNewsOnError(_session, error);
 	}).send();
 }
 
@@ -286,8 +332,9 @@ void NewsFeed::requestForYou(int limit) {
 	)).done([=](const MTPfeed_ForYouFeed &result) {
 		_requestId = 0;
 		applyForYou(result.data());
-	}).fail([=] {
+	}).fail([=](const MTP::Error &error) {
 		_requestId = 0;
+		CloseNewsOnError(_session, error);
 	}).send();
 }
 
@@ -494,8 +541,9 @@ void NewsReadMark::send() {
 		PositionToMTP(_sent.till)
 	)).done([=](const MTPUpdates &result) {
 		sendDone(result);
-	}).fail([=] {
+	}).fail([=](const MTP::Error &error) {
 		sendFail();
+		CloseNewsOnError(_session, error);
 	}).send();
 }
 
@@ -531,8 +579,9 @@ void NewsReadMark::requestConfirmation(Data::MessagePosition till) {
 		} else {
 			sendFail();
 		}
-	}).fail([=] {
+	}).fail([=](const MTP::Error &error) {
 		sendFail();
+		CloseNewsOnError(_session, error);
 	}).send();
 }
 

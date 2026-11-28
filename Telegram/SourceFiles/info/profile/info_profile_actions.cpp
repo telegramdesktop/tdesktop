@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_blocked_peers.h"
 #include "api/api_chat_participants.h"
 #include "api/api_credits.h"
+#include "api/api_news_feed.h"
 #include "api/api_report.h"
 #include "api/api_statistics.h"
 #include "apiwrap.h"
@@ -3224,19 +3225,29 @@ void ActionsFiller::addLeaveChannelAction(not_null<ChannelData*> channel) {
 
 void ActionsFiller::addJoinChannelAction(
 		not_null<ChannelData*> channel) {
-	const auto news = channel->isBroadcast();
-	auto joinVisible = AmInChannelValue(channel)
-		| rpl::map([=] { return !channel->amParticipant(); })
+	auto newsMode = Api::NewsAvailableValue(&channel->session())
+		| rpl::map([=](bool available) {
+			return available && channel->isBroadcast();
+		})
 		| rpl::start_spawning(_wrap->lifetime());
+	auto joinVisible = rpl::combine(
+		AmInChannelValue(channel),
+		rpl::duplicate(newsMode)
+	) | rpl::map([=](bool amIn, bool news) {
+		return news ? !channel->amParticipant() : !amIn;
+	}) | rpl::start_spawning(_wrap->lifetime());
 	AddActionButton(
 		_wrap,
-		news ? tr::lng_channel_add_to_news() : tr::lng_profile_join_channel(),
+		rpl::conditional(
+			std::move(newsMode),
+			tr::lng_channel_add_to_news(),
+			tr::lng_profile_join_channel()),
 		rpl::duplicate(joinVisible),
 		[=] {
 			using Mode = ApiWrap::JoinChannelMode;
 			channel->session().api().joinChannel(
 				channel,
-				news ? Mode::News : Mode::Chats);
+				channel->isBroadcast() ? Mode::News : Mode::Chats);
 		},
 		&st::infoIconAddMember);
 	_wrap->add(object_ptr<Ui::SlideWrap<Ui::FixedHeightWidget>>(

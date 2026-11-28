@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "iv/iv_instance.h"
 
+#include "api/api_news_feed.h"
 #include "apiwrap.h"
 #include "base/platform/base_platform_info.h"
 #include "base/unixtime.h"
@@ -909,7 +910,7 @@ void Instance::showOpenedPage(
 				if (i != end(_joining)
 					&& i->second.remove(value)
 					&& _shown
-					&& !channel->isBroadcast()) {
+					&& !Api::UsesNewsSubscription(channel)) {
 					_shown->showJoinedTooltip();
 				}
 			}
@@ -1838,7 +1839,7 @@ void Instance::processJoinChannel(const QString &context) {
 	const auto parsed = ParseNativeIvChannelContext(context);
 	if (const auto channelId = ChannelId(parsed.channelId)) {
 		const auto channel = _shownSession->data().channel(channelId);
-		if (!channel->isBroadcast()) {
+		if (!Api::UsesNewsSubscription(channel)) {
 			_joining[_shownSession].emplace(channel);
 		}
 		if (channel->isLoaded()) {

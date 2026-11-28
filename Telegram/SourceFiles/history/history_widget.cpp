@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_compose_with_ai.h"
 #include "api/api_editing.h"
 #include "api/api_global_privacy.h"
+#include "api/api_news_feed.h"
 #include "api/api_report.h"
 #include "api/api_send_progress.h"
 #include "api/api_sending.h"
@@ -1114,6 +1115,15 @@ HistoryWidget::HistoryWidget(
 		if ((flags & PeerUpdateFlag::BarSettings) && _list) {
 			_list->update();
 		}
+	}, lifetime());
+
+	Api::NewsAvailableValue(
+		&session()
+	) | rpl::skip(1) | rpl::filter([=] {
+		return _peer && _peer->isBroadcast();
+	}) | rpl::on_next([=] {
+		refreshJoinChannelText();
+		updateNotifyControls();
 	}, lifetime());
 
 	using Type = Data::DefaultNotify;

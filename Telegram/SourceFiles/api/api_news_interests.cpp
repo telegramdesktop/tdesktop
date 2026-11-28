@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_news_interests.h"
 
+#include "api/api_news_feed.h"
 #include "apiwrap.h"
 #include "core/application.h"
 #include "lang/lang_keys.h"
@@ -51,9 +52,10 @@ void NewsInterests::reload() {
 	)).done([=](const MTPfeed_InterestCategories &result) {
 		_loadRequestId = 0;
 		loadDone(result);
-	}).fail([=] {
+	}).fail([=](const MTP::Error &error) {
 		_loadRequestId = 0;
 		_status = NewsInterestsStatus::Failed;
+		CloseNewsOnError(_session, error);
 	}).afterRequest(_saveRequestId).send();
 }
 
@@ -209,7 +211,7 @@ void NewsInterests::sendFail(const MTP::Error &error) {
 	_saveTimer.cancel();
 	_dirty = false;
 	_sendAfter = false;
-	if (!MTP::IgnoreError(error)) {
+	if (!CloseNewsOnError(_session, error) && !MTP::IgnoreError(error)) {
 		showSaveError();
 	}
 	_api.request(base::take(_loadRequestId)).cancel();

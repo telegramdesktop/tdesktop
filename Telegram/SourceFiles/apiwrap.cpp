@@ -1965,7 +1965,8 @@ void ApiWrap::saveStickerSets(
 void ApiWrap::joinChannel(
 		not_null<ChannelData*> channel,
 		JoinChannelMode mode) {
-	const auto news = (mode == JoinChannelMode::News);
+	const auto news = (mode == JoinChannelMode::News)
+		&& Api::UsesNewsSubscription(channel);
 	if (news ? channel->amParticipant() : channel->amIn()) {
 		session().changes().peerUpdated(
 			channel,

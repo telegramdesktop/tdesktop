@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/controls/history_view_channel_bar.h"
 
+#include "api/api_news_feed.h"
 #include "apiwrap.h"
 #include "chat_helpers/compose/compose_show.h"
 #include "data/data_changes.h"
@@ -46,7 +47,7 @@ namespace {
 }
 
 [[nodiscard]] ChannelBarState CurrentState(not_null<ChannelData*> channel) {
-	if (!channel->isBroadcast()) {
+	if (!Api::UsesNewsSubscription(channel)) {
 		return ChannelBarState::None;
 	} else if (channel->inNews()) {
 		return ChannelBarState::AddedToNews;
@@ -90,7 +91,7 @@ void DismissOnChanges(
 void RemoveFromNews(
 		not_null<ChannelData*> channel,
 		std::shared_ptr<ChatHelpers::Show> show) {
-	if (!channel->inNews()) {
+	if (CurrentState(channel) != ChannelBarState::AddedToNews) {
 		return;
 	} else if (channel->hasUsername()) {
 		channel->session().api().leaveChannel(channel);
@@ -99,7 +100,7 @@ void RemoveFromNews(
 	show->showBox(Ui::MakeConfirmBox({
 		.text = tr::lng_channel_remove_from_news_sure(),
 		.confirmed = [=](Fn<void()> close) {
-			if (channel->inNews()) {
+			if (CurrentState(channel) == ChannelBarState::AddedToNews) {
 				channel->session().api().leaveChannel(channel);
 			}
 			close();
@@ -116,7 +117,7 @@ void FillNewsMenu(
 		std::shared_ptr<ChatHelpers::Show> show) {
 	const auto addAction = Ui::Menu::CreateAddActionCallback(menu);
 	addAction(tr::lng_channel_add_to_chats(tr::now), [=] {
-		if (channel->inNews()) {
+		if (CurrentState(channel) == ChannelBarState::AddedToNews) {
 			channel->session().api().joinChannel(
 				channel,
 				ApiWrap::JoinChannelMode::Chats);
@@ -342,14 +343,16 @@ void ChannelBarButton::hideEvent(QHideEvent *e) {
 void UpdateJoinBarButton(
 		not_null<ChannelBarButton*> button,
 		not_null<ChannelData*> channel) {
-	if (channel->isBroadcast()) {
+	if (Api::UsesNewsSubscription(channel)) {
 		button->setChannelState(channel->inNews()
 			? ChannelBarState::AddedToNews
 			: ChannelBarState::AddToNews);
 		return;
 	}
 	button->setChannelState(ChannelBarState::None);
-	button->setText((channel->requestToJoin() && !channel->amCreator())
+	button->setText(channel->isBroadcast()
+		? tr::lng_profile_join_channel(tr::now, tr::upper)
+		: (channel->requestToJoin() && !channel->amCreator())
 		? tr::lng_profile_apply_to_join_group(tr::now, tr::upper)
 		: tr::lng_profile_join_group(tr::now, tr::upper));
 }
@@ -358,7 +361,7 @@ void UpdateMuteBarButton(
 		not_null<ChannelBarButton*> button,
 		not_null<History*> history) {
 	const auto muted = history->muted();
-	if (history->peer->isBroadcast()) {
+	if (Api::UsesNewsSubscription(history->peer)) {
 		button->setChannelState(ChannelBarState::AddedToChats, muted);
 		return;
 	}
@@ -379,11 +382,13 @@ bool HandleChannelBarClick(
 	const auto state = button->channelState();
 	if (state != CurrentState(channel)) {
 		return true;
+	} else if (state == ChannelBarState::None) {
+		return false;
 	} else if (state == ChannelBarState::AddToNews) {
 		channel->session().api().joinChannel(
 			channel,
 			ApiWrap::JoinChannelMode::News);
-	} else if (state != ChannelBarState::None) {
+	} else {
 		button->showMenu([=](not_null<Ui::PopupMenu*> menu) {
 			if (state == ChannelBarState::AddedToNews) {
 				FillNewsMenu(menu, channel, show);

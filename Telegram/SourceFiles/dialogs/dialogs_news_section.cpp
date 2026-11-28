@@ -468,22 +468,28 @@ NewsSection::NewsSection(
 		closeSearch();
 	}, lifetime());
 
+	struct State {
+		Ui::BoxPointer interestsBox;
+		TouchWindow touches;
+	};
+	const auto state = lifetime().make_state<State>();
+
 	_topBar->interestsRequests(
 	) | rpl::on_next([=] {
-		controller->show(Box(NewsInterestsBox, controller));
+		state->interestsBox = controller->show(
+			Box(NewsInterestsBox, controller));
 	}, lifetime());
 
 	setupList(0, Api::NewsFeedType::ForYou);
 	setupList(1, Api::NewsFeedType::Added);
 	setupSearch();
 
-	const auto touches = lifetime().make_state<TouchWindow>();
 	for (auto i = 0; i != kTabsCount; ++i) {
 		const auto list = _lists[i].list;
 		const auto tab = (1 << i);
 		_lists[i].scroll->setCustomTouchProcess([=](
 				not_null<QTouchEvent*> e) {
-			if (TakeTouchMove(touches, e, tab)) {
+			if (TakeTouchMove(&state->touches, e, tab)) {
 				list->retryLoading();
 			}
 			return false;
@@ -493,7 +499,7 @@ NewsSection::NewsSection(
 	) | rpl::filter([](not_null<QEvent*> e) {
 		return (e->type() == QEvent::Show);
 	}) | rpl::on_next([=] {
-		WatchTouchWindow(touches, window());
+		WatchTouchWindow(&state->touches, window());
 	}, lifetime());
 
 	rpl::combine(
@@ -860,6 +866,18 @@ void NewsSection::closeSearch() {
 
 void NewsSection::requestClose() {
 	controller()->content()->closeFirstSection(anim::type::normal);
+}
+
+NewsSection *FindNewsSection(not_null<Main::Session*> session) {
+	for (const auto &window : session->windows()) {
+		if (const auto main = window->widget()->sessionContent()) {
+			if (const auto section = dynamic_cast<NewsSection*>(
+					main->firstSection())) {
+				return section;
+			}
+		}
+	}
+	return nullptr;
 }
 
 } // namespace Dialogs

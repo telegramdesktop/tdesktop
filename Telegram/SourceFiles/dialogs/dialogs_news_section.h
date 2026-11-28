@@ -20,6 +20,10 @@ namespace Info::Profile {
 class TabsStrip;
 } // namespace Info::Profile
 
+namespace Main {
+class Session;
+} // namespace Main
+
 namespace Ui {
 class ElasticScroll;
 class SlidingTabs;
@@ -101,5 +105,8 @@ private:
 	rpl::lifetime _protection;
 
 };
+
+[[nodiscard]] NewsSection *FindNewsSection(
+	not_null<Main::Session*> session);
 
 } // namespace Dialogs

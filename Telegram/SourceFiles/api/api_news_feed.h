@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 class ApiWrap;
 class History;
+class PeerData;
 
 namespace Main {
 class Session;
@@ -37,6 +38,14 @@ struct NewsFeedPage {
 	int units = 0;
 	bool advanced = false;
 };
+
+[[nodiscard]] bool NewsAvailable(not_null<Main::Session*> session);
+[[nodiscard]] rpl::producer<bool> NewsAvailableValue(
+	not_null<Main::Session*> session);
+[[nodiscard]] bool UsesNewsSubscription(not_null<PeerData*> peer);
+bool CloseNewsOnError(
+	not_null<Main::Session*> session,
+	const MTP::Error &error);
 
 [[nodiscard]] bool NewsFeedBefore(
 	const Data::MessagePosition &a,

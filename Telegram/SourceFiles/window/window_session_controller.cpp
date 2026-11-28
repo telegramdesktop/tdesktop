@@ -37,6 +37,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_blocked_peers.h"
 #include "api/api_chat_invite.h"
 #include "api/api_global_privacy.h"
+#include "api/api_news_feed.h"
 #include "api/api_premium.h"
 #include "apiwrap.h"
 #include "base/options.h"
@@ -2388,21 +2389,12 @@ SessionController::openedCommunity() const {
 }
 
 void SessionController::openNews() {
-	if (!_hasDialogs) {
+	if (!_hasDialogs || !Api::NewsAvailable(&session())) {
 		return;
 	}
-	auto shown = (Controller*)nullptr;
-	Core::App().enumerateWindows([&](not_null<Controller*> window) {
-		const auto main = window->widget()->sessionContent();
-		if (window != _window
-			&& main
-			&& &main->session() == &session()
-			&& dynamic_cast<Dialogs::NewsSection*>(main->firstSection())) {
-			shown = window;
-		}
-	});
-	if (shown) {
-		shown->activate();
+	const auto shown = Dialogs::FindNewsSection(&session());
+	if (shown && shown->controller() != this) {
+		shown->controller()->window().activate();
 		return;
 	}
 	content()->showFirstSection(

@@ -940,18 +940,22 @@ void NewsList::sendRating(
 		not_null<PeerData*> peer,
 		MsgId msgId,
 		bool interesting) {
-	auto &api = _controller->session().api();
+	const auto session = &_controller->session();
+	const auto fail = [=](const MTP::Error &error) {
+		Api::CloseNewsOnError(session, error);
+	};
+	auto &api = session->api();
 	// A parked Undo must not let a newer rating of the post overtake it.
 	auto &last = _ratingRequests[FullMsgId(peer->id, msgId)];
 	last = interesting
 		? api.request(MTPfeed_LikePost(
 			peer->input(),
 			MTP_int(msgId)
-		)).handleAllErrors().afterRequest(last).send()
+		)).fail(fail).handleAllErrors().afterRequest(last).send()
 		: api.request(MTPfeed_DislikePost(
 			peer->input(),
 			MTP_int(msgId)
-		)).handleAllErrors().afterRequest(last).send();
+		)).fail(fail).handleAllErrors().afterRequest(last).send();
 }
 
 void NewsList::setupSwipe(not_null<Ui::ElasticScroll*> scroll) {

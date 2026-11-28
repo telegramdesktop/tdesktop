@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "iv/iv_cached_media.h"
 
+#include "api/api_news_feed.h"
 #include "base/algorithm.h"
 #include "base/flat_map.h"
 #include "base/weak_ptr.h"
@@ -968,11 +969,13 @@ CachedPageChannelRuntime::CachedPageChannelRuntime(
 }
 
 bool CachedPageChannelRuntime::joinVisible() const {
-	return !_channel->amParticipant();
+	return Api::UsesNewsSubscription(_channel)
+		? !_channel->amParticipant()
+		: !_channel->amIn();
 }
 
 QString CachedPageChannelRuntime::joinText() const {
-	return _channel->isBroadcast()
+	return Api::UsesNewsSubscription(_channel)
 		? tr::lng_iv_add_to_news(tr::now)
 		: tr::lng_iv_join_channel(tr::now);
 }
@@ -1625,7 +1628,13 @@ void CachedPageMediaRuntime::subscribeToChannel(
 		!= end(_channelJoinedSubscriptions)) {
 		return;
 	}
-	Info::Profile::AmInChannelValue(channel) | rpl::on_next([=](bool) {
+	rpl::merge(
+		Info::Profile::AmInChannelValue(channel) | rpl::to_empty,
+		Api::NewsAvailableValue(_session)
+			| rpl::skip(1)
+			| rpl::filter([=] { return channel->isBroadcast(); })
+			| rpl::to_empty
+	) | rpl::on_next([=] {
 		_channelJoinedChanges.fire_copy(channelId);
 	}, _channelJoinedSubscriptions[channelId]);
 }

@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/controls/history_view_bottom_controls.h"
 
+#include "api/api_news_feed.h"
 #include "apiwrap.h"
 #include "boxes/star_gift_box.h"
 #include "chat_helpers/message_field.h"
@@ -433,6 +434,14 @@ void BottomControls::setupPeerUpdates() {
 		refreshMuteUnmuteText();
 		updateControlsVisibility();
 	}, lifetime());
+	if (_peer->isBroadcast()) {
+		Api::NewsAvailableValue(
+			&_peer->session()
+		) | rpl::skip(1) | rpl::on_next([=] {
+			refreshJoinChannelText();
+			refreshMuteUnmuteText();
+		}, lifetime());
+	}
 }
 
 void BottomControls::refreshJoinChannelText() {

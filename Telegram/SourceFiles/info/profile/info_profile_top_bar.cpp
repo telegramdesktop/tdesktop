@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/profile/info_profile_top_bar.h"
 
+#include "api/api_news_feed.h"
 #include "api/api_peer_colors.h"
 #include "api/api_peer_photo.h"
 #include "api/api_statistics.h"
@@ -569,10 +570,16 @@ TopBar::TopBar(
 			controller,
 			std::move(chooseProfilePhoto));
 	} else if (_hasActions) {
-		_peer->session().changes().peerFlagsValue(
-			_peer,
-			Data::PeerUpdate::Flag::FullInfo
-				| Data::PeerUpdate::Flag::ChannelAmIn
+		rpl::merge(
+			_peer->session().changes().peerFlagsValue(
+				_peer,
+				Data::PeerUpdate::Flag::FullInfo
+					| Data::PeerUpdate::Flag::ChannelAmIn
+			) | rpl::to_empty,
+			Api::NewsAvailableValue(&_peer->session())
+				| rpl::skip(1)
+				| rpl::filter([=] { return _peer->isBroadcast(); })
+				| rpl::to_empty
 		) | rpl::on_next([=] {
 			setupActions(controller);
 		}, lifetime());
@@ -1170,9 +1177,9 @@ void TopBar::setupActions(not_null<Window::SessionController*> controller) {
 		_actions->add(message);
 	}
 	const auto notInChats = !sublist && !topic && channel && !channel->amIn();
-	const auto canJoin = notInChats && !channel->inNews();
+	const auto news = notInChats && Api::UsesNewsSubscription(channel);
+	const auto canJoin = notInChats && !(news && channel->inNews());
 	if (canJoin) {
-		const auto news = channel->isBroadcast();
 		const auto text = news
 			? tr::lng_profile_action_short_add_to_news(tr::now)
 			: tr::lng_profile_action_short_join(tr::now);
