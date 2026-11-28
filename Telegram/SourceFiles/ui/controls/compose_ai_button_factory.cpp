@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/options.h"
 #include "boxes/compose_ai_box.h"
+#include "chat_helpers/message_field.h"
 #include "core/mime_type.h"
 #include "data/data_ai_compose_tones.h"
 #include "data/data_premium_limits.h"
@@ -33,13 +34,19 @@ base::options::toggle HideAiButtonOption({
 	.description = "Hide the AI Tools button in message compose fields.",
 });
 
-bool HasEnoughLinesForAi(
+bool CanComposeWithAi(
 		not_null<Main::Session*> session,
 		not_null<Ui::InputField*> field) {
 	if (HideAiButtonOption.value()
 		|| session->data().aiComposeTones().list().empty()) {
 		return false;
 	}
+	return HasSendText(field);
+}
+
+bool HasEnoughLinesForAi(
+		not_null<Main::Session*> session,
+		not_null<Ui::InputField*> field) {
 	const auto &style = field->st().style;
 	const auto lineHeight = style.lineHeight
 		? style.lineHeight
@@ -51,16 +58,9 @@ bool HasEnoughLinesForAi(
 	if (contentHeight < (3 * lineHeight)) {
 		return false;
 	}
-	const auto &text = field->getLastText();
-	if (text.size() > Data::PremiumLimits(session).messageLengthCurrent()) {
-		return false;
-	}
-	for (const auto &ch : text) {
-		if (!Text::IsTrimmed(ch) && !Text::IsReplacedBySpace(ch)) {
-			return true;
-		}
-	}
-	return false;
+	const auto limit = Data::PremiumLimits(session).messageLengthCurrent();
+	return (field->getLastText().size() <= limit)
+		&& CanComposeWithAi(session, field);
 }
 
 bool HasEnoughLinesForExpand(not_null<Ui::InputField*> field) {

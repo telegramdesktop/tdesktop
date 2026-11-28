@@ -22,7 +22,10 @@ auto ComposeControls::createAiRewrite()
 			.show = _show,
 			.field = _field,
 			.button = _send.get(),
-			.eligible = [=] { return canRewriteWithAiStyle(); },
+			.eligible = [=] {
+				return canRewriteWithAiStyle() && !suppressSendAction();
+			},
+			.menuEligible = [=] { return canRewriteWithAiStyle(); },
 			.apply = [=](TextWithTags text) {
 				setFieldText(
 					text,
@@ -39,8 +42,7 @@ bool ComposeControls::canRewriteWithAiStyle() const {
 		|| !_canSendTexts.current()
 		|| isEditingMessage()
 		|| shownRichMessage()
-		|| _voiceRecordBar->isActive()
-		|| suppressSendAction()) {
+		|| _voiceRecordBar->isActive()) {
 		return false;
 	}
 	const auto key = draftKey(DraftType::Normal);

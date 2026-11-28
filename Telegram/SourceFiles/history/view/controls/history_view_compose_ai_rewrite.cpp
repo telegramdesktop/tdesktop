@@ -11,13 +11,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_compose_with_ai.h"
 #include "apiwrap.h"
 #include "boxes/compose_ai_box.h"
+#include "boxes/compose_ai_box_chat_style.h"
 #include "data/data_peer_values.h"
+#include "data/data_premium_limits.h"
+#include "history/view/controls/history_view_compose_ai_tooltip.h"
+#include "lang/lang_keys.h"
 #include "main/session/session_show.h"
 #include "main/main_session.h"
 #include "mtproto/mtproto_response.h"
+#include "ui/controls/compose_ai_button_factory.h"
 #include "ui/controls/send_button.h"
 #include "ui/effects/field_rewrite_animation.h"
 #include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/tooltip.h"
 #include "window/themes/window_theme.h"
 
 #include "styles/palette.h"
@@ -48,6 +54,7 @@ ComposeAiRewrite::ComposeAiRewrite(ComposeAiRewriteDescriptor &&descriptor)
 , _field(descriptor.field)
 , _button(descriptor.button)
 , _eligible(std::move(descriptor.eligible))
+, _menuEligible(std::move(descriptor.menuEligible))
 , _apply(std::move(descriptor.apply))
 , _changed(std::move(descriptor.changed))
 , _timer([=] { advance(); }) {
@@ -65,6 +72,7 @@ void ComposeAiRewrite::setPeer(PeerData *peer) {
 	}
 	cancel();
 	_button->resetAiStyleEffect();
+	_tooltip = nullptr;
 	_peer = peer;
 	_styled = false;
 	_styleLifetime.destroy();
@@ -191,6 +199,64 @@ void ComposeAiRewrite::sendStashed(FnMut<void()> send) {
 	if (weak) {
 		_sendingStashed = was;
 	}
+}
+
+SendMenu::AiComposeState ComposeAiRewrite::menuState() const {
+	using AiState = SendMenu::AiComposeState;
+	if (!_peer
+		|| _field->isHidden()
+		|| !_menuEligible()
+		|| !Ui::CanComposeWithAi(_session, _field)) {
+		return AiState::None;
+	} else if (_styled) {
+		return AiState::AutoRewrite;
+	}
+	const auto limit = Data::PremiumLimits(_session).messageLengthCurrent();
+	return (_field->getLastText().size() <= limit)
+		? AiState::Available
+		: AiState::None;
+}
+
+void ComposeAiRewrite::handleMenuAction(
+		const SendMenu::Details &details,
+		not_null<QWidget*> tooltipParent,
+		Fn<void()> showBox) {
+	using AiState = SendMenu::AiComposeState;
+	const auto state = details.aiCompose;
+	if (!_peer
+		|| (_peer->id.value != details.barePeerId)
+		|| (state != menuState())) {
+		return;
+	} else if (state == AiState::Available) {
+		showBox();
+	} else if (state == AiState::AutoRewrite) {
+		turnOffStyle(tooltipParent);
+	}
+}
+
+void ComposeAiRewrite::turnOffStyle(not_null<QWidget*> tooltipParent) {
+	const auto peer = _peer;
+	_session->api().aiComposeStyles().save(
+		peer,
+		std::nullopt,
+		crl::guard(this, [=](bool current) {
+			if (!current || (_peer != peer) || _button->isHidden()) {
+				return;
+			}
+			_tooltip = ShowComposeTooltip(
+				tooltipParent,
+				_button,
+				tr::lng_ai_compose_auto_rewrite_off(
+					tr::now,
+					tr::bold
+				).append('\n').append(
+					tr::lng_ai_compose_auto_rewrite_off_about(tr::now)));
+		}),
+		crl::guard(this, [=](const MTP::Error &error, bool current) {
+			if (current && (_peer == peer)) {
+				ShowComposeAiChatStyleError(_show, error);
+			}
+		}));
 }
 
 void ComposeAiRewrite::applyResult(TextWithEntities result) {

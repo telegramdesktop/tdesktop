@@ -29,6 +29,10 @@ struct PreparedList;
 
 extern const char kOptionHideAiButton[];
 
+[[nodiscard]] bool CanComposeWithAi(
+	not_null<Main::Session*> session,
+	not_null<Ui::InputField*> field);
+
 [[nodiscard]] bool HasEnoughLinesForAi(
 	not_null<Main::Session*> session,
 	not_null<Ui::InputField*> field);

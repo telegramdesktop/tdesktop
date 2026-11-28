@@ -42,4 +42,9 @@ private:
 
 using AiTooltipManager = ComposeTooltipManager;
 
+[[nodiscard]] base::unique_qptr<Ui::ImportantTooltip> ShowComposeTooltip(
+	not_null<QWidget*> parent,
+	not_null<Ui::RpWidget*> button,
+	TextWithEntities text);
+
 } // namespace HistoryView::Controls

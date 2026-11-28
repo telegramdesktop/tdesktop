@@ -4379,6 +4379,11 @@ void ComposeControls::setupSendMenu(
 			_header->mediaEditManagerApply(action);
 		} else if (action.type == ActionType::ReplyToForward) {
 			_replyToForwardRequests.fire({});
+		} else if (action.type == ActionType::AiCompose) {
+			_aiRewrite->handleMenuAction(
+				details,
+				_parent,
+				[=] { showAiComposeBox(); });
 		} else if ((button.get() == _send.get()) && _aiRewrite->cancelActive()) {
 			return;
 		} else {
@@ -4397,6 +4402,9 @@ void ComposeControls::setupSendMenu(
 			auto result = sendButtonMenuDetails();
 			result.replyToForward = (button == _send.get())
 				&& canReplyToForward();
+			if (button != _send.get()) {
+				result.aiCompose = AiComposeState::None;
+			}
 			return result;
 		},
 		sendAction,
@@ -5199,12 +5207,20 @@ SendMenu::Details ComposeControls::sendButtonMenuDetails() const {
 	const auto type = computeSendButtonType();
 	if (type == Ui::SendButton::Type::Save) {
 		return saveMenuDetails();
+	} else if (type == Ui::SendButton::Type::Schedule) {
+		return {
+			.barePeerId = _history ? _history->peer->id.value : 0,
+			.aiCompose = _aiRewrite->menuState(),
+		};
 	} else if (type != Ui::SendButton::Type::Send) {
 		return SendMenu::Details();
 	}
 	auto result = sendMenuDetails();
 	if (!hasSendableContent() && !_previewShown) {
 		result.effectAllowed = false;
+	}
+	if (result.type != SendMenu::Type::Disabled) {
+		result.aiCompose = _aiRewrite->menuState();
 	}
 	return result;
 }
@@ -5688,8 +5704,9 @@ void ComposeControls::showAiComposeBox() {
 	}
 	const auto chatStylePeer = (_history
 		&& _regularWindow
-		&& (_mode == Mode::Normal)
-		&& draftKey(DraftType::Normal).isLocal())
+		&& (((_mode == Mode::Normal)
+				&& draftKey(DraftType::Normal).isLocal())
+			|| ((_mode == Mode::Scheduled) && canRewriteWithAiStyle())))
 		? _history->peer.get()
 		: nullptr;
 	Controls::ShowComposeAiBox(_show, {

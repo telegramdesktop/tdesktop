@@ -134,7 +134,6 @@ private:
 	void save(std::optional<Data::AiComposeStyle> style);
 	[[nodiscard]] bool settle(int generation);
 	void refresh();
-	void showError(const MTP::Error &error) const;
 
 	const std::shared_ptr<Ui::Show> _show;
 	const not_null<ComposeAiChatStyle*> _chatStyle;
@@ -268,7 +267,7 @@ void ChatStyleRow::save(std::optional<Data::AiComposeStyle> style) {
 			}
 			refresh();
 			if (current) {
-				showError(error);
+				ShowComposeAiChatStyleError(_show, error);
 			}
 		}));
 }
@@ -298,17 +297,19 @@ void ChatStyleRow::refresh() {
 		: tr::lng_ai_compose_chat_style_subtitle(tr::now, lt_style, text);
 }
 
-void ChatStyleRow::showError(const MTP::Error &error) const {
+} // namespace
+
+void ShowComposeAiChatStyleError(
+		std::shared_ptr<Ui::Show> show,
+		const MTP::Error &error) {
 	if (MTP::IgnoreError(error)) {
 		return;
 	}
 	const auto type = error.type();
-	_show->showToast((type == u"AICOMPOSE_TONE_INVALID"_q)
+	show->showToast((type == u"AICOMPOSE_TONE_INVALID"_q)
 		? tr::lng_ai_compose_tone_invalid(tr::now)
 		: type);
 }
-
-} // namespace
 
 ComposeAiMode ComposeAiChatStyleMode(const Data::AiComposeStyle &style) {
 	return !style.toLang.isEmpty()

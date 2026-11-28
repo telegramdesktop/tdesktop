@@ -18,7 +18,10 @@ auto HistoryWidget::createAiRewrite()
 		.show = controller()->uiShow(),
 		.field = _field.data(),
 		.button = _send.get(),
-		.eligible = [=] { return canRewriteWithAiStyle(); },
+		.eligible = [=] {
+			return canRewriteWithAiStyle() && !suppressSendAction();
+		},
+		.menuEligible = [=] { return canRewriteWithAiStyle(); },
 		.apply = [=](TextWithTags text) {
 			setFieldText(
 				text,
@@ -34,8 +37,7 @@ bool HistoryWidget::canRewriteWithAiStyle() const {
 		&& _canSendTexts
 		&& !_editMsgId
 		&& !shownRichMessage()
-		&& !_voiceRecordBar->isActive()
-		&& !suppressSendAction();
+		&& !_voiceRecordBar->isActive();
 }
 
 bool HistoryWidget::interceptSendWithAiStyle(Api::SendOptions options) {

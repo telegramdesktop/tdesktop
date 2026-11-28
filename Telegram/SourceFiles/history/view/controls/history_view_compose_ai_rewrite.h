@@ -9,7 +9,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_common.h"
 #include "base/timer.h"
+#include "base/unique_qptr.h"
 #include "base/weak_ptr.h"
+#include "menu/menu_send_details.h"
 #include "ui/text/text_entity.h"
 
 class PeerData;
@@ -25,6 +27,7 @@ class Error;
 
 namespace Ui {
 class FieldRewriteAnimation;
+class ImportantTooltip;
 class InputField;
 class SendButton;
 } // namespace Ui
@@ -36,6 +39,7 @@ struct ComposeAiRewriteDescriptor {
 	not_null<Ui::InputField*> field;
 	not_null<Ui::SendButton*> button;
 	Fn<bool()> eligible;
+	Fn<bool()> menuEligible;
 	Fn<void(TextWithTags)> apply;
 	Fn<void()> changed;
 };
@@ -61,6 +65,12 @@ public:
 	void cancel();
 	void sendStashed(FnMut<void()> send);
 
+	[[nodiscard]] SendMenu::AiComposeState menuState() const;
+	void handleMenuAction(
+		const SendMenu::Details &details,
+		not_null<QWidget*> tooltipParent,
+		Fn<void()> showBox);
+
 private:
 	enum class State : uchar {
 		Idle,
@@ -77,12 +87,14 @@ private:
 	void finishProgress();
 	void handoff();
 	void drop();
+	void turnOffStyle(not_null<QWidget*> tooltipParent);
 
 	const std::shared_ptr<Main::SessionShow> _show;
 	const not_null<Main::Session*> _session;
 	const not_null<Ui::InputField*> _field;
 	const not_null<Ui::SendButton*> _button;
 	const Fn<bool()> _eligible;
+	const Fn<bool()> _menuEligible;
 	const Fn<void(TextWithTags)> _apply;
 	const Fn<void()> _changed;
 
@@ -92,6 +104,7 @@ private:
 	Api::SendOptions _options;
 	Fn<void(TextWithTags, Api::SendOptions)> _send;
 	std::unique_ptr<Ui::FieldRewriteAnimation> _animation;
+	base::unique_qptr<Ui::ImportantTooltip> _tooltip;
 	base::Timer _timer;
 	mtpRequestId _requestId = 0;
 	uint64 _generation = 0;

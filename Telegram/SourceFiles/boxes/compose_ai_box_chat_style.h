@@ -18,6 +18,10 @@ namespace Main {
 class Session;
 } // namespace Main
 
+namespace MTP {
+class Error;
+} // namespace MTP
+
 namespace Ui {
 class Show;
 class VerticalLayout;
@@ -97,5 +101,9 @@ void AddComposeAiChatStyleRow(
 	not_null<Ui::VerticalLayout*> container,
 	std::shared_ptr<Ui::Show> show,
 	not_null<ComposeAiChatStyle*> chatStyle);
+
+void ShowComposeAiChatStyleError(
+	std::shared_ptr<Ui::Show> show,
+	const MTP::Error &error);
 
 } // namespace HistoryView::Controls

@@ -9034,6 +9034,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_ai_compose_chat_style_option" = "{style}, {option}";
 "lng_ai_compose_chat_style_proofread" = "proofread";
 "lng_ai_compose_chat_style_about" = "Every message you send in this chat will be rewritten with these settings.";
+"lng_ai_compose_rewrite_with_ai" = "Rewrite with AI";
+"lng_ai_compose_auto_rewrite_turn_off" = "Turn Off Auto-Rewrite";
+"lng_ai_compose_auto_rewrite_off" = "Auto-Rewrite is OFF";
+"lng_ai_compose_auto_rewrite_off_about" = "Right-click to turn it on.";
 "lng_sr_ai_compose_info" = "About AI Editor";
 "lng_sr_ai_compose_copy_result" = "Copy result";
 "lng_sr_ai_compose_expand_original" = "Expand original";

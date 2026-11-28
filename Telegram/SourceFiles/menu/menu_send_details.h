@@ -48,6 +48,12 @@ enum class CoverState : uchar {
 	Has,
 };
 
+enum class AiComposeState : uchar {
+	None,
+	Available,
+	AutoRewrite,
+};
+
 struct Details {
 	Type type = Type::Disabled;
 	uint64 barePeerId = 0;
@@ -56,6 +62,7 @@ struct Details {
 	CaptionState caption = CaptionState::None;
 	PhotoQualityState photoQuality = PhotoQualityState::None;
 	CoverState cover = CoverState::None;
+	AiComposeState aiCompose = AiComposeState::None;
 	TextWithTags commentPreview;
 	QString commentStreamerName;
 	std::optional<uint64> price;
