@@ -893,7 +893,7 @@ void Instance::showOpenedPage(
 			if (channel->amIn()) {
 				const auto i = _joining.find(session);
 				const auto value = not_null{ channel };
-				if (i != end(_joining) && i->second.remove(value)) {
+				if (i != end(_joining) && i->second.remove(value) && _shown) {
 					_shown->showJoinedTooltip();
 				}
 			}
