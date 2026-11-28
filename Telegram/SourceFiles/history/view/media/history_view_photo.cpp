@@ -533,7 +533,7 @@ void Photo::draw(Painter &p, const PaintContext &context) const {
 		p.setOpacity(radialOpacity);
 		if (radial || _data->loading()) {
 			sti->historyFileThumbCancel.paintInCenter(p, inner);
-		} else if (ttlCovered) {
+		} else if (ttlCovered && loaded) {
 			paintTtlFire(p, inner);
 			PaintTtlSingleViewBadge(p, inner, _realParent, context);
 		} else {
@@ -543,7 +543,7 @@ void Photo::draw(Painter &p, const PaintContext &context) const {
 		if (radial) {
 			QRect rinner(inner.marginsRemoved(QMargins(st::msgFileRadialLine, st::msgFileRadialLine, st::msgFileRadialLine, st::msgFileRadialLine)));
 			_animation->radial.draw(p, rinner, st::msgFileRadialLine, sti->historyFileThumbRadialFg);
-		} else if (ttlCovered && !_data->loading()) {
+		} else if (ttlCovered && loaded && !_data->loading()) {
 			paintTtlCountdown(
 				p,
 				inner,
@@ -1019,6 +1019,7 @@ void Photo::drawGrouped(
 			: nullptr;
 		p.setOpacity(backOpacity);
 		const auto ttlIdle = ttlCovered
+			&& loaded
 			&& !radial
 			&& !_data->loading()
 			&& !_data->waitingForAlbum();

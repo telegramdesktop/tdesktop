@@ -148,6 +148,7 @@ public:
 		const QString &toFile,
 		LoadFromCloudSetting fromCloud = LoadFromCloudOrLocal,
 		bool autoLoading = false);
+	void downloadToCache(Data::FileOrigin origin);
 	void cancel();
 	[[nodiscard]] bool cancelled() const;
 	void resetCancelled();

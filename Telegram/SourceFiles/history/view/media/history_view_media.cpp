@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_file_click_handler.h"
+#include "data/data_photo_media.h"
 #include "data/data_session.h"
 #include "data/data_web_page.h"
 #include "history/view/media/history_view_media_common.h"
@@ -528,18 +529,23 @@ void Media::createSpoilerLink(not_null<MediaSpoiler*> spoiler) {
 		const auto item = view->data();
 		if (item->isTtlCoveredMedia()) {
 			if (const auto photo = media->getPhoto()) {
-				view->delegate()->elementOpenPhoto(photo, item->fullId());
+				if (photo->createMediaView()->loaded()) {
+					view->delegate()->elementOpenPhoto(photo, item->fullId());
+				} else {
+					photo->load(
+						Data::FileOrigin(item->fullId()),
+						LoadFromCloudOrLocal);
+				}
 			} else if (const auto document = media->getDocument()) {
-				if (document->createMediaView()->canBePlayed()) {
+				const auto documentMedia = document->createMediaView();
+				if (documentMedia->loaded() && documentMedia->canBePlayed()) {
 					view->delegate()->elementOpenDocument(
 						document,
 						item->fullId(),
 						true);
 				} else if (!document->loading()) {
-					DocumentSaveClickHandler::Save(
-						item->fullId(),
-						document,
-						DocumentSaveClickHandler::Mode::ToCacheOrFile);
+					document->downloadToCache(
+						Data::FileOrigin(item->fullId()));
 				}
 			}
 			return;
