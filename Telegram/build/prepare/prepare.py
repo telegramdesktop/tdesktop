@@ -763,19 +763,31 @@ mac:
 """)
 
 stage('opus', """
-    git clone -b v1.5.2 https://github.com/xiph/opus.git
+    mkdir opus
     cd opus
+    curl -fL -o opus.tar.gz https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz
 win:
+    powershell -Command "if ((Get-FileHash opus.tar.gz -Algorithm SHA256).Hash -ne '6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1') { exit 1 }"
+mac:
+    echo "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1  opus.tar.gz" | shasum -a 256 -c -
+common:
+    tar -xzf opus.tar.gz --strip-components=1
+    cmake -E rm opus.tar.gz
+win:
+    SET "CFLAGS=/DUSE_WEIGHTS_FILE"
     cmake -B out . ^
         -DCMAKE_INSTALL_PREFIX=%LIBS_DIR%/local ^
-        -DOPUS_STATIC_RUNTIME=ON
+        -DOPUS_STATIC_RUNTIME=ON ^
+        -DOPUS_DRED=ON
     cmake --build out --config Debug
     cmake --build out --config Release
     cmake --install out --config Release
 mac:
-    CFLAGS="$UNGUARDED" CPPFLAGS="$UNGUARDED" cmake -B build . \\
+    CFLAGS="$UNGUARDED -DUSE_WEIGHTS_FILE" CPPFLAGS="$UNGUARDED" cmake -B build . \\
         -D CMAKE_OSX_ARCHITECTURES="x86_64;arm64" \\
-        -D CMAKE_INSTALL_PREFIX:STRING=$USED_PREFIX
+        -D CMAKE_BUILD_TYPE=Release \\
+        -D CMAKE_INSTALL_PREFIX:STRING=$USED_PREFIX \\
+        -D OPUS_DRED=ON
     cmake --build build
     cmake --install build
 """)
@@ -1190,6 +1202,7 @@ stage('ffmpeg', """
     git clone -b release/8.1 https://github.com/FFmpeg/FFmpeg.git ffmpeg
     cd ffmpeg
     git checkout e22a4510c982b048945052bd6a503475014b7ba0
+depends:cache_keys/opus
 depends:patches/ffmpeg/*.patch
 win:
     for /f "delims=" %%i in ('dir /b /a-d /on ..\\patches\\ffmpeg\\*.patch') do (git apply "..\\patches\\ffmpeg\\%%i" || exit /b 1)
@@ -1773,6 +1786,7 @@ stage('tg_owt', """
     cd tg_owt
     git checkout a9d098a8f126dff818889d56f4241d7d2aaac9c1
     git submodule update --init --recursive
+depends:cache_keys/opus
 win:
     SET MOZJPEG_PATH=$LIBS_DIR/mozjpeg
     SET OPUS_PATH=$USED_PREFIX/include/opus

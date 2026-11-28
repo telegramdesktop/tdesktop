@@ -92,6 +92,7 @@ parts:
       - minizip
       - mozjpeg
       - openal
+      - opus
       - qt
       - rnnoise
       - tde2e
@@ -211,7 +212,6 @@ parts:
     build-packages:
       - nasm
       - libopenh264-dev
-      - libopus-dev
       - libvdpau-dev
       - libvpx-dev
       - libxv-dev
@@ -224,6 +224,7 @@ parts:
       - --disable-network
       - --disable-autodetect
       - --disable-everything
+      - --extra-libs=-lm
       - --enable-libdav1d
       - --enable-libopenh264
       - --enable-libopus
@@ -350,6 +351,7 @@ parts:
     after:
       - dav1d
       - nv-codec-headers
+      - opus
       - patches
 
   minizip:
@@ -406,6 +408,21 @@ parts:
     make-parameters:
       - PREFIX=/usr
       - LIBDIR=lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR
+    prime: [-./*]
+
+  opus:
+    source: https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz
+    source-checksum: sha256/6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1
+    plugin: autotools
+    build-environment:
+      - CFLAGS: ${CFLAGS:+$CFLAGS }-O2 -DUSE_WEIGHTS_FILE
+    autotools-configure-parameters:
+      - --prefix=/usr
+      - --libdir=\${exec_prefix}/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR
+      - --disable-shared
+      - --disable-doc
+      - --disable-extra-programs
+      - --enable-dred
     prime: [-./*]
 
   qt:
@@ -552,7 +569,6 @@ parts:
       - CXXFLAGS: ${CXXFLAGS:+$CXXFLAGS }-include /usr/include/c++/$(c++ -dumpversion)/math.h
     build-packages:
       - libopenh264-dev
-      - libopus-dev
       - libpipewire-0.3-dev
       - libssl-dev
       - libvpx-dev
@@ -564,3 +580,4 @@ parts:
     after:
       - ffmpeg
       - mozjpeg
+      - opus

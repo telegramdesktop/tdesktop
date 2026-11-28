@@ -274,13 +274,15 @@ EOF
 
 FROM builder AS opus
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
-git clone -b v1.5.2 --depth=1 https://github.com/xiph/opus.git
-cd opus
-cmake -B build .
+curl -sSL -o opus.tar.gz https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz
+echo "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1  opus.tar.gz" | sha256sum -c -
+tar -xzf opus.tar.gz
+cd opus-1.6.1
+CFLAGS="$CFLAGS -DUSE_WEIGHTS_FILE" cmake -B build . -DOPUS_DRED=ON
 cmake --build build
 DESTDIR=/usr/src/opus-cache cmake --install build
 cd ..
-rm -rf opus
+rm -rf opus.tar.gz opus-1.6.1
 EOF
 
 FROM patches AS dav1d
