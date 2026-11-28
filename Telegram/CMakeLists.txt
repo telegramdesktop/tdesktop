@@ -2265,6 +2265,8 @@ PRIVATE
     test/test_popup_hold.h
     test/test_post_paint.cpp
     test/test_post_paint.h
+    test/test_premium_hold.cpp
+    test/test_premium_hold.h
     test/test_press_origin.cpp
     test/test_press_origin.h
     test/test_probe.cpp

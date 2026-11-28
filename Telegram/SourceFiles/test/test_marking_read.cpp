@@ -27,13 +27,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Test {
 namespace {
 
-[[nodiscard]] bool LeverHeld(const MarkingReadReading &reading) {
-	return reading.refusal.isEmpty()
-		&& !reading.markingAsRead
-		&& !reading.isHidden
-		&& reading.isMinimized;
-}
-
 [[nodiscard]] QString BoundRefusal(const MarkingReadReading &reading) {
 	const auto why = [&] {
 		if (reading.markingAsRead) {
@@ -159,6 +152,13 @@ struct State {
 }
 
 } // namespace
+
+bool LeverHeld(const MarkingReadReading &reading) {
+	return reading.refusal.isEmpty()
+		&& !reading.markingAsRead
+		&& !reading.isHidden
+		&& reading.isMinimized;
+}
 
 MarkingReadReading ReadMainWindowMarking(Window::Controller *controller) {
 	auto result = MarkingReadReading();

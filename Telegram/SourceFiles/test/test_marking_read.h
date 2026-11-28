@@ -75,6 +75,12 @@ struct MarkingReadReading {
 
 inline constexpr auto kNotMarkingReadBound = crl::time(3000);
 
+// The lever's success rule, the one KeepMainWindowNotMarkingRead() decides
+// with: no refusal, minimized, not hidden and not marking read. Before
+// kNotMarkingReadBound that function can return a reading that has not
+// held yet with an empty refusal, so decide with this, not the refusal.
+[[nodiscard]] bool LeverHeld(const MarkingReadReading &reading);
+
 [[nodiscard]] MarkingReadReading ReadMainWindowMarking(
 	Window::Controller *controller);
 [[nodiscard]] MarkingReadReading KeepMainWindowNotMarkingRead(

@@ -23,7 +23,11 @@ reading, and a refusal. `KeepMainWindowNotMarkingRead` sets
 `WorkMode::TrayOnly`, and not `QWidget::hide()`, which makes `CaptureWidget`
 refuse the window) and refuses by name if that lever is not holding within
 `kNotMarkingReadBound`. A null controller refuses without searching for
-another window. The self-test covers a true control, the helper,
+another window. `LeverHeld(reading)` is the lever's own success rule (no
+refusal, minimized, not hidden, not marking read): before the bound the
+helper can return a reading that has not held yet with an empty refusal, so a
+caller that applies the lever once and polls `ReadMainWindowMarking` decides
+with it. The self-test covers a true control, the helper,
 `Controller::activate()` undoing the lever, a second call, a non-blank
 `PreparedWidgetCapture` of a main-window widget while the lever holds, the
 null refusal, and showing the window again. From its control until its restore

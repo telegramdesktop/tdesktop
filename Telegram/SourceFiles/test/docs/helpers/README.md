@@ -74,6 +74,7 @@ should call.
 | [test_messages](test_messages.md) | API | Observe matching sent server messages |
 | [test_history_fixtures](test_history_fixtures.md) | API | Lifetime-owned history service-message fixtures |
 | [test_notify_override](test_notify_override.md) | API | Local notify-setting override and restoration |
+| [test_premium_hold](test_premium_hold.md) | API | Hold the account's own Premium flag at a chosen value through incoming server copies, without a reload loop, and release it on finish; with its self-test |
 | [test_custom_emoji](test_custom_emoji.md) | API | Explicitly registered ready emoji fixture |
 | [test_launch_fuse](test_launch_fuse.md) | API | Assert intended OS launches while blocking them; report a credential-bearing one by label |
 | [test_open_handoff](test_open_handoff.md) | API | Observe document-open handoff and launch classification without OS launch |
