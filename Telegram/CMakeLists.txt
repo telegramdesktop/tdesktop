@@ -74,6 +74,7 @@ if (DESKTOP_APP_TEST_APPS OR TDESKTOP_BUILD_UPDATE_TESTS)
         endif()
     endif()
 endif()
+include(cmake/test_calls_broadcast.cmake)
 include(cmake/test_core_settings.cmake)
 include(cmake/test_export_formats.cmake)
 include(cmake/test_iv_editor_state.cmake)
@@ -501,6 +502,8 @@ PRIVATE
     boxes/url_auth_box.h
     boxes/username_box.cpp
     boxes/username_box.h
+    calls/broadcast/calls_broadcast_controller.cpp
+    calls/broadcast/calls_broadcast_controller.h
     calls/group/calls_choose_join_as.cpp
     calls/group/calls_choose_join_as.h
     calls/group/calls_cover_item.cpp
