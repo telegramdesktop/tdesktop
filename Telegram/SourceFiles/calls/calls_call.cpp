@@ -38,7 +38,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <tgcalls/StaticThreads.h>
 
 namespace tgcalls {
-class InstanceImpl;
 class InstanceV2Impl;
 class InstanceV2ReferenceImpl;
 } // namespace tgcalls
@@ -70,7 +69,6 @@ constexpr auto kAuthKeySize = 256;
 
 const auto kDefaultVersion = "2.4.4"_q;
 
-const auto Register = tgcalls::Register<tgcalls::InstanceImpl>();
 const auto RegisterV2 = tgcalls::Register<tgcalls::InstanceV2Impl>();
 const auto RegV2Ref = tgcalls::Register<tgcalls::InstanceV2ReferenceImpl>();
 

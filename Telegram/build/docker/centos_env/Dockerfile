@@ -976,7 +976,7 @@ RUN --mount=type=cache,target=/var/cache/ccache <<EOF
 git init tg_owt
 cd tg_owt
 git remote add origin https://github.com/desktop-app/tg_owt.git
-git fetch --depth=1 origin a9d098a8f126dff818889d56f4241d7d2aaac9c1
+git fetch --depth=1 origin 0e36c170ac1762b2bae10e0b89b68e2e5c6f20cf
 git reset --hard FETCH_HEAD
 git submodule update --init --recursive --depth=1
 cmake -B build . -DTG_OWT_DLOPEN_PIPEWIRE=ON

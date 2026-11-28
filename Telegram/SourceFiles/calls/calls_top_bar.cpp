@@ -314,7 +314,6 @@ void TopBar::initControls() {
 				: _groupCall->muted(),
 			GroupCall::InstanceState::Connected,
 			_call ? TimeId(0) : _groupCall->scheduleDate()));
-	using namespace rpl::mappers;
 	auto muted = _call
 		? rpl::combine(
 			_call->mutedValue() | rpl::map(mapToState),
@@ -326,10 +325,7 @@ void TopBar::initControls() {
 				| MapPushToTalkToActive()
 				| rpl::distinct_until_changed()
 				| rpl::type_erased),
-			rpl::single(
-				_groupCall->instanceState()
-			) | rpl::then(_groupCall->instanceStateValue() | rpl::filter(
-				_1 != GroupCall::InstanceState::TransitionToRtc)),
+			_groupCall->instanceStateValue(),
 			rpl::single(
 				_groupCall->scheduleDate()
 			) | rpl::then(_groupCall->real(

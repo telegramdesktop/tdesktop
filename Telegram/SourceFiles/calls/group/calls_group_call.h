@@ -20,7 +20,6 @@ class History;
 namespace tgcalls {
 class GroupInstanceCustomImpl;
 struct GroupLevelsUpdate;
-struct GroupNetworkState;
 struct GroupParticipantDescription;
 class VideoCaptureInterface;
 enum class VideoCodecName;
@@ -311,7 +310,6 @@ public:
 	bool emitShareCameraError();
 
 	void joinDone(
-		int64 serverTimeMs,
 		const MTPUpdates &result,
 		MuteState wasMuteState,
 		bool wasVideoStopped,
@@ -358,12 +356,8 @@ public:
 
 	enum class InstanceState {
 		Disconnected,
-		TransitionToRtc,
 		Connected,
 	};
-	[[nodiscard]] InstanceState instanceState() const {
-		return _instanceState.current();
-	}
 	[[nodiscard]] rpl::producer<InstanceState> instanceStateValue() const {
 		return _instanceState.value();
 	}
@@ -476,20 +470,13 @@ public:
 	}
 
 private:
-	class LoadPartTask;
 	class MediaChannelDescriptionsTask;
-	class RequestCurrentTimeTask;
 	using GlobalShortcutValue = base::GlobalShortcutValue;
 	using Error = Group::Error;
 	struct SinkPointer;
 
 	static constexpr uint32 kDisabledSsrc = uint32(-1);
 	static constexpr int kSubChainsCount = 2;
-
-	struct LoadingPart {
-		std::shared_ptr<LoadPartTask> task;
-		mtpRequestId requestId = 0;
-	};
 
 	enum class FinishType {
 		None,
@@ -548,15 +535,10 @@ private:
 		StartConferenceInfo conference,
 		const MTPInputGroupCall &inputCall);
 
-	void broadcastPartStart(std::shared_ptr<LoadPartTask> task);
-	void broadcastPartCancel(not_null<LoadPartTask*> task);
 	void mediaChannelDescriptionsStart(
 		std::shared_ptr<MediaChannelDescriptionsTask> task);
 	void mediaChannelDescriptionsCancel(
 		not_null<MediaChannelDescriptionsTask*> task);
-	void requestCurrentTimeStart(
-		std::shared_ptr<RequestCurrentTimeTask> task);
-	[[nodiscard]] int64 approximateServerTimeInMs() const;
 
 	[[nodiscard]] bool mediaChannelDescriptionsFill(
 		not_null<MediaChannelDescriptionsTask*> task,
@@ -610,10 +592,8 @@ private:
 	void sendOutboundBlock(QByteArray block);
 
 	void audioLevelsUpdated(const tgcalls::GroupLevelsUpdate &data);
-	void setInstanceConnected(tgcalls::GroupNetworkState networkState);
+	void setInstanceConnected(bool connected);
 	void setInstanceMode(InstanceMode mode);
-	void setScreenInstanceConnected(tgcalls::GroupNetworkState networkState);
-	void setScreenInstanceMode(InstanceMode mode);
 	void checkLastSpoke();
 	void pushToTalkCancel();
 
@@ -695,25 +675,16 @@ private:
 	bool _recordingStoppedByMe = false;
 	bool _requestedVideoChannelsUpdateScheduled = false;
 
-	MTP::DcId _broadcastDcId = 0;
-	base::flat_map<not_null<LoadPartTask*>, LoadingPart> _broadcastParts;
 	base::flat_set<
 		std::shared_ptr<MediaChannelDescriptionsTask>,
 		base::pointer_comparator<
 			MediaChannelDescriptionsTask>> _mediaChannelDescriptionses;
-	base::flat_set<
-		std::shared_ptr<RequestCurrentTimeTask>,
-		base::pointer_comparator<
-			RequestCurrentTimeTask>> _requestCurrentTimes;
-	mtpRequestId _requestCurrentTimeRequestId = 0;
 
 	rpl::variable<not_null<PeerData*>> _joinAs;
 	std::vector<not_null<PeerData*>> _possibleJoinAs;
 	QString _joinHash;
 	QString _conferenceLinkSlug;
 	MsgId _conferenceJoinMessageId;
-	int64 _serverTimeMs = 0;
-	crl::time _serverTimeMsGotAt = 0;
 
 	QString _rtmpUrl;
 	QString _rtmpKey;
@@ -743,7 +714,6 @@ private:
 
 	rpl::variable<InstanceState> _instanceState
 		= InstanceState::Disconnected;
-	bool _instanceTransitioning = false;
 	InstanceMode _instanceMode = InstanceMode::None;
 	std::unique_ptr<tgcalls::GroupInstanceCustomImpl> _instance;
 	base::has_weak_ptr _instanceGuard;
@@ -752,9 +722,6 @@ private:
 	rpl::variable<bool> _isSharingCamera = false;
 	base::flat_map<std::string, SinkPointer> _pendingVideoOutputs;
 
-	rpl::variable<InstanceState> _screenInstanceState
-		= InstanceState::Disconnected;
-	InstanceMode _screenInstanceMode = InstanceMode::None;
 	std::unique_ptr<tgcalls::GroupInstanceCustomImpl> _screenInstance;
 	base::has_weak_ptr _screenInstanceGuard;
 	std::shared_ptr<tgcalls::VideoCaptureInterface> _screenCapture;

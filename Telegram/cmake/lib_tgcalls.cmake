@@ -35,18 +35,10 @@ PRIVATE
     FakeAudioDeviceModule.h
     FieldTrialsConfig.cpp
     FieldTrialsConfig.h
-    InstanceImpl.cpp
-    InstanceImpl.h
     LogSinkImpl.cpp
     LogSinkImpl.h
-    Manager.cpp
-    Manager.h
-    MediaManager.cpp
-    MediaManager.h
     Message.cpp
     Message.h
-    NetworkManager.cpp
-    NetworkManager.h
     SctpDataChannelProviderInterfaceImpl.cpp
     SctpDataChannelProviderInterfaceImpl.h
     StaticThreads.cpp
@@ -68,17 +60,16 @@ PRIVATE
     v2/CustomDcSctpSocket.cpp
     v2/CustomDcSctpSocket.h
     v2/CustomParameters.h
-    v2/DirectNetworkingImpl.cpp
-    v2/DirectNetworkingImpl.h
     v2/ExternalSignalingConnection.cpp
     v2/ExternalSignalingConnection.h
+    v2/InstanceNetworking.cpp
     v2/InstanceNetworking.h
     v2/InstanceV2ReferenceImpl.cpp
     v2/InstanceV2ReferenceImpl.h
     v2/InstanceV2Impl.cpp
     v2/InstanceV2Impl.h
-    v2/MtProtoIceTransport.cpp
-    v2/MtProtoIceTransport.h
+    v2/MtProtoDtlsTransport.cpp
+    v2/MtProtoDtlsTransport.h
     v2/NativeNetworkingImpl.cpp
     v2/NativeNetworkingImpl.h
     v2/RawTcpSocket.cpp
@@ -95,6 +86,8 @@ PRIVATE
     v2/SignalingEncryption.h
     v2/SignalingSctpConnection.cpp
     v2/SignalingSctpConnection.h
+    v2/VideoStatsLog.cpp
+    v2/VideoStatsLog.h
 
     # Desktop capturer
     desktop_capturer/DesktopCaptureSource.h
@@ -105,14 +98,14 @@ PRIVATE
     desktop_capturer/DesktopCaptureSourceManager.cpp
 
     # Group calls
-    group/AVIOContextImpl.cpp
-    group/AVIOContextImpl.h
-    group/AudioStreamingPart.cpp
-    group/AudioStreamingPart.h
-    group/AudioStreamingPartInternal.cpp
-    group/AudioStreamingPartInternal.h
-    group/AudioStreamingPartPersistentDecoder.cpp
-    group/AudioStreamingPartPersistentDecoder.h
+    group/GroupAudioCapturePostProcessor.cpp
+    group/GroupAudioCapturePostProcessor.h
+    group/GroupAv1Decision.cpp
+    group/GroupAv1Decision.h
+    group/GroupExternalAudio.cpp
+    group/GroupExternalAudio.h
+    group/GroupFrameTransformer.cpp
+    group/GroupFrameTransformer.h
     group/GroupInstanceCustomImpl.cpp
     group/GroupInstanceCustomImpl.h
     group/GroupInstanceImpl.h
@@ -121,12 +114,12 @@ PRIVATE
     group/GroupJoinPayload.h
     group/GroupNetworkManager.cpp
     group/GroupNetworkManager.h
-    group/StreamingAudioRenderer.cpp
-    group/StreamingAudioRenderer.h
-    group/StreamingMediaContext.cpp
-    group/StreamingMediaContext.h
-    group/VideoStreamingPart.cpp
-    group/VideoStreamingPart.h
+    group/GroupOpusDred.cpp
+    group/GroupOpusDred.h
+    group/GroupVideoPayloadTypes.cpp
+    group/GroupVideoPayloadTypes.h
+    group/ScreencastSendParameters.cpp
+    group/ScreencastSendParameters.h
 
     platform/PlatformInterface.h
 
@@ -143,16 +136,12 @@ PRIVATE
     # iOS / macOS
     platform/darwin/CustomSimulcastEncoderAdapter.cpp
     platform/darwin/CustomSimulcastEncoderAdapter.h
-    platform/darwin/DarwinFFMpeg.h
-    platform/darwin/DarwinFFMpeg.mm
     platform/darwin/DarwinInterface.h
     platform/darwin/DarwinInterface.mm
     platform/darwin/DarwinVideoSource.h
     platform/darwin/DarwinVideoSource.mm
     platform/darwin/DesktopSharingCapturer.h
     platform/darwin/DesktopSharingCapturer.mm
-    platform/darwin/ExtractCVPixelBuffer.h
-    platform/darwin/ExtractCVPixelBuffer.mm
     platform/darwin/h265_nalu_rewriter.cc
     platform/darwin/h265_nalu_rewriter.h
     platform/darwin/objc_video_encoder_factory.h
@@ -215,7 +204,6 @@ PRIVATE
 target_link_libraries(lib_tgcalls
 PRIVATE
     desktop-app::external_webrtc
-    desktop-app::external_ffmpeg
     desktop-app::external_openssl
     desktop-app::external_rnnoise
     desktop-app::external_zlib
@@ -275,8 +263,6 @@ remove_target_sources(lib_tgcalls ${tgcalls_loc}
     platform/android/VideoCameraCapturer.h
     platform/android/VideoCapturerInterfaceImpl.cpp
     platform/android/VideoCapturerInterfaceImpl.h
-    reference/InstanceImplReference.cpp
-    reference/InstanceImplReference.h
 )
 
 target_include_directories(lib_tgcalls

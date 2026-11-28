@@ -61,6 +61,7 @@ jobs:
       CMAKE_BUILD_PARALLEL_LEVEL: ""
       CMAKE_PREFIX_PATH: "/opt/homebrew/opt/ffmpeg@6:/opt/homebrew/opt/openal-soft"
       TDE2E: "51743dfd01dff6179e2d8f7095729caa4e2222e9"
+      WEBRTC: "0e36c170ac1762b2bae10e0b89b68e2e5c6f20cf"
       TLOTTIE: "92df98dc209bc39b1e567ec74a8c86a0af5239de"
       WALLET_ENGINE: "e59e0d89d7ee90c388bf36e3334c5b276f396697"
       RUST_PATCHES: "71afe87937d8e0a8d7b316fa458b632ad9d68578"
@@ -103,7 +104,6 @@ jobs:
           echo "LibrariesPath=`pwd`" >> $GITHUB_ENV
 
           echo "RNNOISE=`curl -sSL --header 'Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}' https://api.github.com/repos/xiph/rnnoise/git/refs/heads/master | jq -r .object.sha`" >> $GITHUB_ENV
-          echo "WEBRTC=`curl -sSL --header 'Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}' https://api.github.com/repos/desktop-app/tg_owt/git/refs/heads/master | jq -r .object.sha`" >> $GITHUB_ENV
 
       - name: Rust libraries cache.
         id: cache-tdesktop-rust
@@ -194,8 +194,12 @@ jobs:
         run: |
           cd $LibrariesPath
 
-          git clone --depth=1 --recursive --shallow-submodules $GIT/desktop-app/tg_owt.git
+          git init tg_owt
           cd tg_owt
+          git remote add origin $GIT/desktop-app/tg_owt.git
+          git fetch --depth=1 origin $WEBRTC
+          git reset --hard FETCH_HEAD
+          git submodule update --init --recursive --depth=1
 
           cmake -Bbuild . -DCMAKE_INSTALL_PREFIX=$LibrariesPath/local/tg_owt
           cmake --build build

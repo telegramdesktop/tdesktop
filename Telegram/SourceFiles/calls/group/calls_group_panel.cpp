@@ -885,7 +885,6 @@ void Panel::initShareAction() {
 }
 
 void Panel::setupRealMuteButtonState(not_null<Data::GroupCall*> real) {
-	using namespace rpl::mappers;
 	rpl::combine(
 		_call->mutedValue() | MapPushToTalkToActive(),
 		_call->instanceStateValue(),
@@ -895,8 +894,6 @@ void Panel::setupRealMuteButtonState(not_null<Data::GroupCall*> real) {
 		_mode.value(),
 		_fullScreenOrMaximized.value()
 	) | rpl::distinct_until_changed(
-	) | rpl::filter(
-		_2 != GroupCall::InstanceState::TransitionToRtc
 	) | rpl::on_next([=](
 			MuteState mute,
 			GroupCall::InstanceState state,
