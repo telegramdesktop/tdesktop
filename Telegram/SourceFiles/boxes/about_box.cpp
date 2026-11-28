@@ -66,7 +66,7 @@ rpl::producer<TextWithEntities> Text3() {
 } // namespace
 
 void AboutBox(not_null<Ui::GenericBox*> box) {
-	box->setTitle(u"Telegram Desktop"_q);
+	box->setTitle(u"Unixgram"_q);
 
 	auto layout = box->verticalLayout();
 
@@ -125,6 +125,9 @@ void AboutBox(not_null<Ui::GenericBox*> box) {
 		Ui::AddSkip(layout, st::aboutSkip);
 	};
 
+	addText(rpl::single(TextWithEntities{
+		u"Unofficial client based on Telegram Desktop. Developer: "_q
+			+ QString::fromLatin1(AppDeveloper) }));
 	addText(Text1());
 	addText(Text2());
 	addText(Text3());
