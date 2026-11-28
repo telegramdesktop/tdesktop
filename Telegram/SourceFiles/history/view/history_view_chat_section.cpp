@@ -1038,9 +1038,7 @@ ChatWidget::ChatWidget(
 					if (keyboardSourceId() == update.item->fullId()) {
 						updateBotKeyboard(update.item->history(), true);
 					} else if (_repliesLastSlice) {
-						maybeUpdateLastKeyboardFromSlice(
-							*_repliesLastSlice,
-							true);
+						maybeUpdateLastKeyboardFromSlice(*_repliesLastSlice);
 					} else {
 						updateBotKeyboard(update.item->history(), true);
 					}
@@ -5174,8 +5172,7 @@ rpl::producer<Data::MessagesSlice> ChatWidget::sublistSource(
 }
 
 void ChatWidget::maybeUpdateLastKeyboardFromSlice(
-		const Data::MessagesSlice &slice,
-		bool force) {
+		const Data::MessagesSlice &slice) {
 	if (mode() == Mode::Sublist) {
 		return;
 	}
@@ -5185,7 +5182,8 @@ void ChatWidget::maybeUpdateLastKeyboardFromSlice(
 	const auto inited = (mode() == Mode::History)
 		? _history->lastKeyboardInited
 		: _repliesKeyboardInited;
-	if (inited && !force) {
+	if (inited && mode() == Mode::History) {
+		// History follows new and deleted keyboard messages itself.
 		return;
 	}
 	const auto currentId = keyboardSourceId();
@@ -5230,7 +5228,13 @@ void ChatWidget::maybeUpdateLastKeyboardFromSlice(
 	if (currentId || !inited) {
 		if (mode() == Mode::History) {
 			_history->clearLastKeyboard();
-		} else {
+			return;
+		}
+		// Keep a keyboard of a message above the loaded slice.
+		const auto aboveSlice = inited
+			&& !slice.ids.empty()
+			&& (currentId < slice.ids.front());
+		if (!aboveSlice) {
 			clearRepliesKeyboardState();
 			updateBotKeyboard();
 		}

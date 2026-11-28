@@ -443,9 +443,7 @@ private:
 	void setRepliesKeyboardState(MsgId id);
 	void updateBotKeyboard(History *h = nullptr, bool force = false);
 	void toggleBotKeyboard(bool manual = true);
-	void maybeUpdateLastKeyboardFromSlice(
-		const Data::MessagesSlice &slice,
-		bool force = false);
+	void maybeUpdateLastKeyboardFromSlice(const Data::MessagesSlice &slice);
 	void botCallbackSent(not_null<HistoryItem*> item);
 	[[nodiscard]] bool kbWasHidden() const;
 	[[nodiscard]] bool lastForceReplyReplied(const FullMsgId &replyTo) const;
