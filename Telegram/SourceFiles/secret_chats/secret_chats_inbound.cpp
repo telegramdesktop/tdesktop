@@ -158,6 +158,11 @@ Chat *Instance::loadStoredChat(SecretChatId id) {
 		WipeAndClear(stored->second);
 	});
 	auto state = DeserializeState(stored->first);
+	const auto wipeState = gsl::finally([&] {
+		if (state) {
+			WipeState(*state);
+		}
+	});
 	if (!state
 		|| state->rawId != rawId
 		|| !ApplyStateKeys(
