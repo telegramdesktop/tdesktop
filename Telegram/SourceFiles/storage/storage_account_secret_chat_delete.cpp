@@ -315,6 +315,13 @@ DeletionResult Account::beginSecretChatDeletion(
 	if (request.targets.empty()) {
 		return { .progress = DeletionProgress::Complete };
 	}
+	auto targets = request.targets.size();
+	for (const auto &op : state.operations) {
+		targets += op.request.targets.size();
+	}
+	if (state.operations.size() >= 4096 || targets > 262144) {
+		return {};
+	}
 	const auto id = SecretChatId{ request.chatId };
 	const auto db = secretChatDatabase();
 	const auto kind = details::SecretChatDatabase::Collection::Account;
