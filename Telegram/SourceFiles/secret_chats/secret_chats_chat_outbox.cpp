@@ -38,7 +38,7 @@ QByteArray Chat::outboxWrapper(const OutboxOp &op) const {
 	}
 	auto stored = session().local().readSecretChatOutboxOp(id(), op.randomId);
 	if (!stored
-		|| !stored->sent
+		|| stored->sent != op.sent
 		|| !stored->wireEncrypted
 		|| stored->seq != op.seq
 		|| stored->msgId != op.msgId
@@ -106,6 +106,15 @@ void Chat::finishSent(uint64 randomId, std::optional<EnvelopeFile> file) {
 		WipeAndClear(staged->wrapper);
 		state.outbox.erase(staged);
 	} else {
+		if (staged->storedCiphertext) {
+			staged->wrapper = outboxWrapper(*staged);
+			staged->storedCiphertext = false;
+			if (staged->wrapper.isEmpty()) {
+				WipeState(state);
+				failAndDiscard(u"Cannot load a sent outbox op."_q);
+				return;
+			}
+		}
 		staged->sent = true;
 		if (file) {
 			staged->file = {

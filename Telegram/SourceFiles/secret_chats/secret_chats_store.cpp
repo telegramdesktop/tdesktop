@@ -998,8 +998,7 @@ std::optional<OutboxOp> ReadOutboxOp(
 		>> result.msgId
 		>> opFlags;
 	if (storedWrapperSize) {
-		const auto required = qint32(OpFlag::Sent)
-			| qint32(OpFlag::WireEncrypted);
+		const auto required = qint32(OpFlag::WireEncrypted);
 		auto length = quint32();
 		stream >> length;
 		if ((opFlags & required) != required
