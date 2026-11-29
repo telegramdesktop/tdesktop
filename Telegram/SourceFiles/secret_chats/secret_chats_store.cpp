@@ -1018,6 +1018,7 @@ std::optional<OutboxOp> ReadOutboxOp(
 		>> big;
 	if (stream.status() != QDataStream::Ok) {
 		LOG(("SecretChats Error: could not parse an outbox op."));
+		WipeAndClear(result.wrapper);
 		return std::nullopt;
 	}
 	result.wireEncrypted = (opFlags & qint32(OpFlag::WireEncrypted)) != 0;
