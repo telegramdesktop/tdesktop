@@ -70,7 +70,17 @@ void Chat::destroyExpiredRecords() {
 	auto expired = std::vector<int64>();
 	targets.reserve(indexes.size());
 	expired.reserve(indexes.size());
-	{
+	for (const auto index : indexes) {
+		const auto &record = _history[index];
+		targets.push_back({ record.msgId, record.randomId });
+		expired.push_back(record.msgId);
+	}
+	const auto result = session().local().beginSecretChatDeletion({
+		.chatId = id().bare,
+		.origin = Storage::details::DeletionOrigin::Expired,
+		.targets = std::move(targets),
+	});
+	if (result.accepted()) {
 		const auto wasDematerializing = _dematerializing;
 		const auto wasMaterializing = _materializing;
 		_dematerializing = _materializing = true;
@@ -80,8 +90,6 @@ void Chat::destroyExpiredRecords() {
 		});
 		for (const auto index : indexes) {
 			auto &record = _history[index];
-			targets.push_back({ record.msgId, record.randomId });
-			expired.push_back(record.msgId);
 			scrubRecordMedia(record);
 			WipeRecordPayload(record);
 			forgetPendingUpload(record.msgId);
@@ -93,13 +101,8 @@ void Chat::destroyExpiredRecords() {
 				item->destroy();
 			}
 		}
+		invalidateSearchCache();
 	}
-	invalidateSearchCache();
-	const auto result = session().local().beginSecretChatDeletion({
-		.chatId = id().bare,
-		.origin = Storage::details::DeletionOrigin::Expired,
-		.targets = std::move(targets),
-	});
 	_owner->finishDeletion(result);
 	if (!result.accepted()) {
 		scheduleTtlCheck();

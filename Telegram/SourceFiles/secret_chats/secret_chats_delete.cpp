@@ -115,7 +115,9 @@ Storage::DeletionResult Chat::deleteRecords(
 		&& !result.accepted()) {
 		return result;
 	}
-	scrubDeletedRecords(targets);
+	if (result.accepted()) {
+		scrubDeletedRecords(targets);
+	}
 	_owner->finishDeletion(
 		result,
 		origin == Storage::details::DeletionOrigin::User);
