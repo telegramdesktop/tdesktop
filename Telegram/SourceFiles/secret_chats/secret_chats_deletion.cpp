@@ -71,7 +71,7 @@ void Instance::scheduleDeletionRetry() {
 }
 
 void Instance::retryDeletions() {
-	if (_locked || Core::App().passcodeLocked()) {
+	if (Core::App().passcodeLocked() || !updatesAllowed()) {
 		return;
 	}
 	const auto result = _session->local().retrySecretChatDeletion();
@@ -115,7 +115,7 @@ void Instance::retainRefusedDifference(
 }
 
 void Instance::retryRefusedInbound() {
-	if (!_inboundStorageRefused) {
+	if (!_inboundStorageRefused || !updatesAllowed()) {
 		return;
 	}
 	_inboundStorageRefused = false;
@@ -128,7 +128,8 @@ void Instance::retryRefusedInbound() {
 		&& !_pendingMessages.empty()
 		&& (_qts < 0
 			|| _pendingMessages.begin()->first == _qts
-			+ 1)) {
+				+ 1)
+		&& updatesAllowed()) {
 		const auto i = _pendingMessages.begin();
 		if (!admitLiveMessage(i->second, i->first)) {
 			_inboundStorageRefused = true;

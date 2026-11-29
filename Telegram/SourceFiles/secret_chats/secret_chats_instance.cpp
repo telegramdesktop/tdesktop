@@ -181,7 +181,7 @@ void Instance::start() {
 }
 
 bool Instance::retryLocked() {
-	if (!_locked) {
+	if (!_locked && updatesAllowed()) {
 		return true;
 	}
 	_started = false;
@@ -677,10 +677,13 @@ void Instance::failUploadedFile(FullMsgId localId) {
 }
 
 bool Instance::updatesAllowed() {
-	if (!_locked
-		&& _session->local().secretChatsProtection()
+	if (!_locked) {
+		if (_session->local().secretChatsProtection()
 			!= Storage::Account::SecretChatsProtection::Locked) {
-		return true;
+			return true;
+		}
+		_locked = true;
+		_lockStateChanges.fire({});
 	}
 	if (!_lockedUpdatesLogged) {
 		_lockedUpdatesLogged = true;
