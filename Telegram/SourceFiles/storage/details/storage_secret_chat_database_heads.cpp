@@ -61,6 +61,21 @@ void HeadField(
 	tdesktop_sqlite3_result_int64(context, result);
 }
 
+[[nodiscard]] const char *IndexFor(Filter filter) {
+	switch (filter) {
+	case Filter::All: return "history_head_ids";
+	case Filter::RandomId: return "history_head_random";
+	case Filter::Inbox: return "history_head_inbox";
+	case Filter::Inbound:
+	case Filter::Outbound: return "history_head_dates";
+	case Filter::InboxTtl:
+	case Filter::OutboxTtl: return "history_head_ttl";
+	case Filter::UnfinishedUpload: return "history_head_uploads";
+	case Filter::StoredRead: return "history_head_read";
+	}
+	return "history_head_ids";
+}
+
 [[nodiscard]] Statement Query(
 		tdesktop_sqlite3 *handle,
 		quint64 chat,
@@ -68,10 +83,8 @@ void HeadField(
 		bool count) {
 	auto sql = QByteArray(count ? "SELECT count(*)" : "SELECT id,value");
 	const auto filter = query.filter;
-	sql += " FROM records";
-	if (filter == Filter::All) {
-		sql += " INDEXED BY history_head_ids";
-	}
+	sql += " FROM records INDEXED BY ";
+	sql += IndexFor(filter);
 	sql += " WHERE chat=?1 AND kind=3 AND id BETWEEN ?2 AND ?3";
 	auto dateOrder = false;
 	switch (filter) {

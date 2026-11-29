@@ -599,12 +599,14 @@ auto SecretChatDatabase::Open(
 						"secret_chat_deadline(value)"
 						">0 LIMIT 0")))
 			&& (version < 5
-				|| bool(
-					Prepare(
+				|| Scalar(
 						handle,
-						"SELECT id FROM main.records "
-						"INDEXED BY history_head_ids "
-						"WHERE kind=3 LIMIT 0")));
+					"SELECT count(*) FROM main.sqlite_master "
+					"WHERE type='index' AND name IN ("
+					"'history_head_ids','history_head_random',"
+					"'history_head_inbox','history_head_dates',"
+					"'history_head_ttl','history_head_uploads',"
+					"'history_head_read')") == 7);
 	};
 	if (schema == 7) {
 		return valid(7)
