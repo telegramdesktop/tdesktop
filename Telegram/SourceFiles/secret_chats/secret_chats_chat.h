@@ -141,6 +141,9 @@ public:
 	[[nodiscard]] bool recordMatches(int64 msgId, uint64 randomId) const;
 	[[nodiscard]] QString recordText(MsgId msgId);
 	[[nodiscard]] bool recordAccessible(MsgId msgId) const;
+	[[nodiscard]] std::optional<HistoryRecord> recordHead(MsgId msgId) const {
+		return readHead(msgId.bare);
+	}
 	void loadAllPayloadsForTest();
 	void unloadAllPayloadsForTest();
 	[[nodiscard]] QByteArray outboxWrapper(const OutboxOp &op) const;

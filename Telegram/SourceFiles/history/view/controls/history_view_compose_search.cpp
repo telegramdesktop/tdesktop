@@ -273,24 +273,15 @@ void ListController::addItems(gsl::span<const FullMsgId> ids, bool clear) {
 		: nullptr;
 	for (const auto &id : ids) {
 		if (_secret && chat) {
-			const auto &records = chat->records();
-			const auto i = ranges::find(
-				records,
-				id.msg.bare,
-				&SecretChats::HistoryRecord::msgId);
-			if (i != end(
-				records)
-				&& chat->recordAccessible(
-				id.msg)) {
+			const auto record = chat->recordHead(id.msg);
+			if (record && chat->recordAccessible(id.msg)) {
 				const auto text = chat->recordText(id.msg);
-				auto row
-					= std::make_unique<
-						SecretSearchRecordRow>(
+				auto row = std::make_unique<SecretSearchRecordRow>(
 					_history->peer,
-					MsgId(i->msgId),
+					MsgId(record->msgId),
 					text.isEmpty() ? u"[media]"_q : text,
-					i->date,
-					i->out);
+					record->date,
+					record->out);
 				delegate()->peerListAppendRow(std::move(row));
 			}
 			continue;
