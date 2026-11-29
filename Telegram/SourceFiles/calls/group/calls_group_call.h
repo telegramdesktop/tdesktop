@@ -18,7 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 class History;
 
 namespace tgcalls {
-class GroupInstanceCustomImpl;
+class GroupInstanceInterface;
 struct GroupLevelsUpdate;
 struct GroupParticipantDescription;
 class VideoCaptureInterface;
@@ -721,18 +721,19 @@ private:
 	base::flat_set<uint32> _mySsrcs;
 	mtpRequestId _createRequestId = 0;
 	mtpRequestId _selfUpdateRequestId = 0;
+	bool _voipModelWaiting = false;
 
 	rpl::variable<InstanceState> _instanceState
 		= InstanceState::Disconnected;
 	InstanceMode _instanceMode = InstanceMode::None;
-	std::unique_ptr<tgcalls::GroupInstanceCustomImpl> _instance;
+	std::unique_ptr<tgcalls::GroupInstanceInterface> _instance;
 	base::has_weak_ptr _instanceGuard;
 	std::shared_ptr<tgcalls::VideoCaptureInterface> _cameraCapture;
 	rpl::variable<Webrtc::VideoState> _cameraState;
 	rpl::variable<bool> _isSharingCamera = false;
 	base::flat_map<std::string, SinkPointer> _pendingVideoOutputs;
 
-	std::unique_ptr<tgcalls::GroupInstanceCustomImpl> _screenInstance;
+	std::unique_ptr<tgcalls::GroupInstanceInterface> _screenInstance;
 	base::has_weak_ptr _screenInstanceGuard;
 	std::shared_ptr<tgcalls::VideoCaptureInterface> _screenCapture;
 	rpl::variable<Webrtc::VideoState> _screenState;

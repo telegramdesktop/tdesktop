@@ -1105,6 +1105,9 @@ void Call::createAndStartController(const MTPDphoneCall &call) {
 
 	const auto &protocol = call.vprotocol().c_phoneCallProtocol();
 	const auto &serverConfig = _user->session().serverConfig();
+	const auto customParameters = call.vcustom_parameters()
+		? call.vcustom_parameters()->data().vdata().v.toStdString()
+		: std::string();
 
 	auto encryptionKeyValue = std::make_shared<std::array<
 		uint8_t,
@@ -1164,6 +1167,7 @@ void Call::createAndStartController(const MTPDphoneCall &call) {
 			.enableAGC = true,
 			.enableVolumeControl = true,
 			.maxApiLayer = protocol.vmax_layer().v,
+			.customParameters = customParameters,
 		},
 		.encryptionKey = tgcalls::EncryptionKey(
 			std::move(encryptionKeyValue),
@@ -1212,6 +1216,7 @@ void Call::createAndStartController(const MTPDphoneCall &call) {
 		},
 		.createAudioDeviceModule = Webrtc::AudioDeviceModuleCreator(
 			saveSetDeviceIdCallback),
+		.opusDnnWeights = Core::App().calls().readVoipModel(),
 	};
 	if (Logs::DebugEnabled()) {
 		const auto callLogFolder = cWorkingDir() + u"DebugLogs"_q;

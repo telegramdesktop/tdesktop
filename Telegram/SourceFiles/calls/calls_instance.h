@@ -162,6 +162,11 @@ public:
 	[[nodiscard]] bool isQuitPrevent();
 
 	[[nodiscard]] QString voipModelPath() const;
+	[[nodiscard]] auto readVoipModel() const
+		-> std::shared_ptr<const std::vector<uint8_t>>;
+	[[nodiscard]] bool waitForVoipModel(
+		rpl::lifetime &lifetime,
+		Fn<void()> resume);
 
 private:
 	class Delegate;
@@ -250,8 +255,10 @@ private:
 	QString _voipModelPath;
 	std::unique_ptr<MTP::DedicatedLoader> _voipModelLoader;
 	base::Timer _voipModelsTimer;
+	rpl::event_stream<> _voipModelUpdates;
 	mtpRequestId _voipModelsRequestId = 0;
 	bool _voipModelUnavailable = false;
+	bool _voipModelWaitExpired = false;
 
 	rpl::lifetime _lifetime;
 

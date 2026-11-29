@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/peers/edit_participants_box.h" // SubscribeToMigration.
 #include "calls/broadcast/calls_broadcast_unified_player.h"
 #include "calls/group/calls_group_common.h"
+#include "calls/group/calls_group_engine.h"
 #include "calls/group/calls_group_messages.h"
 #include "calls/calls_instance.h"
 #include "core/application.h"
@@ -41,7 +42,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "webrtc/webrtc_environment.h"
 #include "webrtc/webrtc_video_track.h"
 
-#include <tgcalls/group/GroupInstanceCustomImpl.h>
+#include <tgcalls/group/GroupInstanceImpl.h>
 #include <tgcalls/VideoCaptureInterface.h>
 #include <tgcalls/StaticThreads.h>
 #include <QtCore/QJsonDocument>
@@ -1466,6 +1467,20 @@ void GroupCall::rejoin(not_null<PeerData*> as) {
 	if (joinAs() != as) {
 		toggleVideo(false);
 		toggleScreenSharing(std::nullopt);
+	}
+	const auto resume = [=] {
+		_voipModelWaiting = false;
+		rejoin();
+	};
+	if (_voipModelWaiting
+		|| (!_instance
+			&& !_rtmp
+			&& Core::App().calls().waitForVoipModel(
+				_lifetime,
+				resume))) {
+		_voipModelWaiting = true;
+		setJoinAs(as);
+		return;
 	}
 
 	_joinState.action = JoinAction::Joining;
@@ -2967,7 +2982,8 @@ bool GroupCall::tryCreateController() {
 	}
 
 	LOG(("Call Info: Creating group instance"));
-	_instance = std::make_unique<tgcalls::GroupInstanceCustomImpl>(
+	_instance = Group::CreateInstance(
+		&_peer->session(),
 		std::move(descriptor));
 
 	updateInstanceMuteState();
@@ -2995,7 +3011,8 @@ bool GroupCall::tryCreateScreencast() {
 	};
 
 	LOG(("Call Info: Creating group screen instance"));
-	_screenInstance = std::make_unique<tgcalls::GroupInstanceCustomImpl>(
+	_screenInstance = Group::CreateInstance(
+		&_peer->session(),
 		std::move(descriptor));
 
 	_screenInstance->setIsMuted(!_screenWithAudio);

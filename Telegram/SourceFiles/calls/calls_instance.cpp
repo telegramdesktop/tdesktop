@@ -54,6 +54,8 @@ namespace {
 
 constexpr auto kDailyRefreshTimeout = 24 * 3600 * crl::time(1000);
 constexpr auto kVoipModelsVersion = 1;
+constexpr auto kVoipModelSize = 1'998'208;
+constexpr auto kVoipModelWaitTimeout = crl::time(4000);
 
 using CallSound = Call::Delegate::CallSound;
 using GroupCallSound = GroupCall::Delegate::GroupCallSound;
@@ -655,6 +657,50 @@ QString Instance::voipModelPath() const {
 	return _voipModelUnavailable ? QString() : _voipModelPath;
 }
 
+auto Instance::readVoipModel() const
+-> std::shared_ptr<const std::vector<uint8_t>> {
+	const auto path = voipModelPath();
+	if (path.isEmpty()) {
+		return nullptr;
+	}
+	auto file = QFile(path);
+	if (!file.open(QIODevice::ReadOnly)
+		|| file.size() != kVoipModelSize) {
+		return nullptr;
+	}
+	auto result = std::vector<uint8_t>(kVoipModelSize);
+	const auto read = file.read(
+		reinterpret_cast<char*>(result.data()),
+		kVoipModelSize);
+	return (read == kVoipModelSize)
+		? std::make_shared<std::vector<uint8_t>>(std::move(result))
+		: nullptr;
+}
+
+bool Instance::waitForVoipModel(
+		rpl::lifetime &lifetime,
+		Fn<void()> resume) {
+	const auto loading = [=] {
+		return voipModelPath().isEmpty()
+			&& (_voipModelsRequestId || _voipModelLoader);
+	};
+	if (_voipModelWaitExpired || !loading()) {
+		return false;
+	}
+	const auto timer = lifetime.make_state<base::Timer>([=] {
+		_voipModelWaitExpired = true;
+		resume();
+	});
+	timer->callOnce(kVoipModelWaitTimeout, Qt::PreciseTimer);
+	_voipModelUpdates.events() | rpl::filter([=] {
+		return timer->isActive() && !loading();
+	}) | rpl::on_next([=] {
+		timer->cancel();
+		resume();
+	}, lifetime);
+	return true;
+}
+
 void Instance::requestVoipModels(not_null<Main::Session*> session) {
 	_voipModelsTimer.callOnce(kDailyRefreshTimeout, Qt::PreciseTimer);
 	_voipModelsRequestId = session->api().request(
@@ -669,8 +715,10 @@ void Instance::requestVoipModels(not_null<Main::Session*> session) {
 			(list.empty()
 				? nullptr
 				: &list.front().data().vdocument()));
+		_voipModelUpdates.fire({});
 	}).fail([=](const MTP::Error &, mtpRequestId requestId) {
 		applyVoipModel(session, requestId, nullptr);
+		_voipModelUpdates.fire({});
 	}).handleAllErrors().send();
 }
 
@@ -739,9 +787,11 @@ void Instance::loadVoipModel(
 			&& base::Platform::RenameWithOverwrite(stage, path)) {
 			selectVoipModel(id);
 		}
+		_voipModelUpdates.fire({});
 	}, loader->lifetime());
 	loader->failed() | rpl::on_next([=] {
 		_voipModelLoader = nullptr;
+		_voipModelUpdates.fire({});
 	}, loader->lifetime());
 	loader->start();
 }

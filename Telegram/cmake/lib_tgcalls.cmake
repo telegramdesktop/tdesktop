@@ -109,6 +109,8 @@ PRIVATE
     group/GroupInstanceCustomImpl.cpp
     group/GroupInstanceCustomImpl.h
     group/GroupInstanceImpl.h
+    group/GroupInstanceReferenceImpl.cpp
+    group/GroupInstanceReferenceImpl.h
     group/GroupJoinPayloadInternal.cpp
     group/GroupJoinPayloadInternal.h
     group/GroupJoinPayload.h
@@ -116,6 +118,8 @@ PRIVATE
     group/GroupNetworkManager.h
     group/GroupOpusDred.cpp
     group/GroupOpusDred.h
+    group/GroupReferenceFieldTrials.cpp
+    group/GroupReferenceFieldTrials.h
     group/GroupVideoPayloadTypes.cpp
     group/GroupVideoPayloadTypes.h
     group/ScreencastSendParameters.cpp
@@ -205,6 +209,7 @@ target_link_libraries(lib_tgcalls
 PRIVATE
     desktop-app::external_webrtc
     desktop-app::external_openssl
+    desktop-app::external_opus
     desktop-app::external_rnnoise
     desktop-app::external_zlib
 )
@@ -216,6 +221,7 @@ PRIVATE
     WEBRTC_APP_TDESKTOP
     RTC_ENABLE_H265
     RTC_ENABLE_VP9
+    TGCALLS_ENABLE_OPUS_DRED
 )
 
 if (APPLE)
