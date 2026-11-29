@@ -682,12 +682,25 @@ template <typename Flags>
 
 		const auto checkView = [&]() -> not_null<Ui::AbstractCheckView*> {
 			if (isInner) {
+				using Check = Ui::CheckView;
+				using Round = Ui::RoundCheckView;
+				using View = Ui::AbstractCheckView;
+				auto check = std::unique_ptr<View>();
+				if (descriptor.roundNestedCheckboxes) {
+					check = std::make_unique<Round>(
+						st::defaultCheck,
+						toggled);
+				} else {
+					check = std::make_unique<Check>(
+						st::defaultCheck,
+						toggled);
+				}
 				const auto checkbox = verticalLayout->add(
 					object_ptr<Ui::Checkbox>(
 						verticalLayout,
 						entry.label,
-						toggled,
-						st::settingsCheckbox),
+						st::settingsCheckbox,
+						std::move(check)),
 					st.padding);
 				const auto button = Ui::CreateChild<Ui::RippleButton>(
 					verticalLayout.get(),

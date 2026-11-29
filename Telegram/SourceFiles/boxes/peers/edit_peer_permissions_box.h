@@ -85,6 +85,7 @@ struct EditFlagsDescriptor {
 	const style::SettingsButton *st = nullptr;
 	rpl::producer<QString> forceDisabledMessage;
 	Flags highlightFlags = Flags();
+	bool roundNestedCheckboxes = false;
 };
 
 using RestrictionLabel = EditFlagsLabel<ChatRestrictions>;
