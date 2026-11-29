@@ -11,6 +11,7 @@
 
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
+#include <openssl/crypto.h>
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -339,7 +340,7 @@ void FoldContent(
 	const auto match = digest
 		&& statement
 		&& tdesktop_sqlite3_step(statement.get()) == SQLITE_ROW
-		&& std::memcmp(
+		&& CRYPTO_memcmp(
 			tdesktop_sqlite3_column_blob(statement.get(), 0),
 			digest->data(),
 			kDigestSize) == 0;
