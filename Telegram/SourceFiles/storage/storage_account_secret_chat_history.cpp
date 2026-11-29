@@ -13,6 +13,11 @@ namespace {
 using Database = details::SecretChatDatabase;
 using Collection = Database::Collection;
 
+[[nodiscard]] bool SearchInjectPoint(const char *point) {
+	const auto value = qEnvironmentVariable("TDESKTOP_SEARCH_INJECT");
+	return value == QLatin1String(point);
+}
+
 } // namespace
 
 details::SecretChatLogLocation SecretChatPayloadLocation(
@@ -191,14 +196,15 @@ auto Account::writeSecretChatHistoryPayload(
 			sealed)) : std::nullopt;
 }
 
-std::vector<QByteArray> Account::readSecretChatHistoryPayloads(
+auto Account::readSecretChatHistoryPayloads(
 		SecretChatId id,
 		const std::vector<std::pair<int64,
-			details::SecretChatLogLocation>> &requests) {
+		details::SecretChatLogLocation>> &requests)
+			-> std::optional<std::vector<QByteArray>> {
 	auto result = std::vector<QByteArray>(requests.size());
 	const auto db = secretChatDatabase();
 	if (!db) {
-		return result;
+		return std::nullopt;
 	}
 	auto ids = std::vector<qint64>();
 	auto slots = std::vector<int>();
@@ -235,10 +241,11 @@ std::vector<QByteArray> Account::readSecretChatHistoryPayloads(
 				}
 			}
 		});
-	if (!read) {
+	if (!read || SearchInjectPoint("payload-read")) {
 		for (auto &plain : result) {
 			SecretChats::WipeAndClear(plain);
 		}
+		return std::nullopt;
 	}
 	return result;
 }

@@ -847,11 +847,12 @@ auto Instance::writeHistoryPayload(
 		update);
 }
 
-std::vector<QByteArray> Instance::loadHistoryPayloads(
+auto Instance::loadHistoryPayloads(
 		SecretChatId id,
 		const std::vector<std::pair<
 			int64,
-		Storage::details::SecretChatLogLocation>> &requests) {
+		Storage::details::SecretChatLogLocation>> &requests)
+			-> std::optional<std::vector<QByteArray>> {
 	return _session->local().readSecretChatHistoryPayloads(id, requests);
 }
 

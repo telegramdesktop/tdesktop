@@ -160,11 +160,12 @@ public:
 		const QByteArray &payload,
 		bool update)
 		-> std::optional<Storage::details::SecretChatLogLocation>;
-	[[nodiscard]] std::vector<QByteArray> loadHistoryPayloads(
+	[[nodiscard]] auto loadHistoryPayloads(
 		SecretChatId id,
 		const std::vector<std::pair<
 			int64,
-		Storage::details::SecretChatLogLocation>> &requests);
+		Storage::details::SecretChatLogLocation>> &requests)
+		-> std::optional<std::vector<QByteArray>>;
 	[[nodiscard]] bool removeHistoryRecords(
 		SecretChatId id,
 		const std::vector<int64> &msgIds);

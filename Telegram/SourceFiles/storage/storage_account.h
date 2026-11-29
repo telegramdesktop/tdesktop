@@ -351,12 +351,13 @@ public:
 		const QByteArray &payload,
 		bool update)
 		-> std::optional<details::SecretChatLogLocation>;
-	[[nodiscard]] std::vector<QByteArray> readSecretChatHistoryPayloads(
+	[[nodiscard]] auto readSecretChatHistoryPayloads(
 		SecretChatId id,
 		const std::vector<
 			std::pair<
 				int64,
-				details::SecretChatLogLocation>> &requests);
+		details::SecretChatLogLocation>> &requests)
+		-> std::optional<std::vector<QByteArray>>;
 	[[nodiscard]] quint64 secretChatPayloadRowsRead() const;
 	[[nodiscard]] quint64 secretChatHeadRowsRead() const;
 	[[nodiscard]] bool loadSecretChatDeletions();

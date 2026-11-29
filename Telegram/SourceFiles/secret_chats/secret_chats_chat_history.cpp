@@ -102,8 +102,13 @@ void Chat::ensurePayloadsAt(
 	auto payloads = _owner->loadHistoryPayloads(
 		id(),
 		requests);
-	applyPayloads(wanted, payloads, includeExpired);
-	for (auto &payload : payloads) {
+	if (!payloads) {
+		LOG(("SecretChats Error: could not read payloads of chat %1."
+			).arg(_state.rawId));
+		return;
+	}
+	applyPayloads(wanted, *payloads, includeExpired);
+	for (auto &payload : *payloads) {
 		WipeAndClear(payload);
 	}
 }
