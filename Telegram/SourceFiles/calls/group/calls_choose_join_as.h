@@ -12,6 +12,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 class PeerData;
 
+namespace Data {
+class GroupCall;
+} // namespace Data
+
 namespace Ui {
 class Show;
 class BoxContent;
@@ -42,6 +46,7 @@ public:
 		PeerData *changingJoinAsFrom = nullptr);
 
 private:
+	void requestCall(not_null<Data::GroupCall*> call);
 	void requestList();
 	void processList(std::vector<not_null<PeerData*>> &&list);
 	void showScheduleBox(JoinInfo info);

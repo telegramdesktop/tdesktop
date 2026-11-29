@@ -246,6 +246,9 @@ VideoStream::VideoStream(
 }
 
 VideoStream::~VideoStream() {
+	if (_call->rtmp()) {
+		_call->hangup();
+	}
 }
 
 not_null<Calls::GroupCall*> VideoStream::call() const {

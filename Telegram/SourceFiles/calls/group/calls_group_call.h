@@ -587,6 +587,10 @@ private:
 	void leavePresentation();
 	void checkNextJoinAction();
 	void sendJoinRequest();
+	void sendStreamJoinRequest();
+	[[nodiscard]] static QByteArray StreamJoinParams(
+		const MTPUpdates &result);
+	void finishStreamJoin(uint32 ssrc, const Group::RtmpInfo *answer);
 	void refreshLastBlockAndJoin();
 	void requestSubchainBlocks(int subchain, int height);
 	void sendOutboundBlock(QByteArray block);

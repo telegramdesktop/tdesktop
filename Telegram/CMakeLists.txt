@@ -540,6 +540,7 @@ PRIVATE
     calls/group/calls_group_settings.h
     calls/group/calls_group_stars_box.cpp
     calls/group/calls_group_stars_box.h
+    calls/group/calls_group_stream_join.cpp
     calls/group/calls_group_toasts.cpp
     calls/group/calls_group_toasts.h
     calls/group/calls_group_viewport.cpp

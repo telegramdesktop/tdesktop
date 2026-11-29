@@ -356,7 +356,39 @@ void ChooseJoinAsProcess::start(
 		_request = nullptr;
 	}, _request->lifetime);
 
-	requestList();
+	const auto call = peer->groupCall();
+	const auto joining = (context == Context::Join)
+		|| (context == Context::JoinWithConfirm);
+	if (joining && call && !call->loaded() && !call->rtmp()) {
+		requestCall(call);
+	} else {
+		requestList();
+	}
+}
+
+void ChooseJoinAsProcess::requestCall(not_null<Data::GroupCall*> call) {
+	const auto peer = _request->peer;
+	const auto id = call->id();
+	const auto limit = 5;
+	_request->id = peer->session().api().request(MTPphone_GetGroupCall(
+		call->input(),
+		MTP_int(limit)
+	)).done([=](const MTPphone_GroupCall &result) {
+		const auto guard = base::make_weak(&_request->guard);
+		const auto now = peer->groupCall();
+		if (now && now->id() == id && !now->loaded()) {
+			now->processFullCall(result);
+			if (!guard) {
+				return;
+			}
+		}
+		const auto ready = peer->groupCall();
+		if (ready && ready->id() == id && ready->loaded()) {
+			requestList();
+		} else {
+			_request = nullptr;
+		}
+	}).fail([=] { _request = nullptr; }).send();
 }
 
 void ChooseJoinAsProcess::requestList() {

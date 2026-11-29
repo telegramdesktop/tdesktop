@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_stories.h"
 
+#include "api/api_filter_updates.h"
 #include "api/api_text_entities.h"
 #include "apiwrap.h"
 #include "base/random.h"
@@ -90,7 +91,7 @@ void PrepareStoryTask::finish() {
 
 [[nodiscard]] StoryId StoryIdFromUpdates(const MTPUpdates &updates) {
 	auto result = StoryId();
-	const auto check = [&](const MTPUpdate &update) {
+	ForEachUpdate(updates, [&](const MTPUpdate &update) {
 		update.match([&](const MTPDupdateStory &data) {
 			data.vstory().match([&](const MTPDstoryItem &data) {
 				result = data.vid().v;
@@ -100,18 +101,6 @@ void PrepareStoryTask::finish() {
 			});
 		}, [](const auto &) {
 		});
-	};
-	updates.match([&](const MTPDupdates &data) {
-		for (const auto &update : data.vupdates().v) {
-			check(update);
-		}
-	}, [&](const MTPDupdatesCombined &data) {
-		for (const auto &update : data.vupdates().v) {
-			check(update);
-		}
-	}, [&](const MTPDupdateShort &data) {
-		check(data.vupdate());
-	}, [](const auto &) {
 	});
 	return result;
 }

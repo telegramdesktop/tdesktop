@@ -275,17 +275,24 @@ void Instance::startOrJoinGroupCall(
 		std::shared_ptr<Ui::Show> show,
 		not_null<PeerData*> peer,
 		StartGroupCallArgs args) {
-	confirmLeaveCurrent(show, peer, args, [=](StartGroupCallArgs args) {
+	const auto start = [=](StartGroupCallArgs args) {
 		using JoinConfirm = Calls::StartGroupCallArgs::JoinConfirm;
+		const auto existing = peer->groupCall();
+		const auto existingId = existing ? existing->id() : CallId();
 		const auto context = (args.confirm == JoinConfirm::Always)
 			? Group::ChooseJoinAsProcess::Context::JoinWithConfirm
-			: peer->groupCall()
+			: existing
 			? Group::ChooseJoinAsProcess::Context::Join
 			: args.scheduleNeeded
 			? Group::ChooseJoinAsProcess::Context::CreateScheduled
 			: Group::ChooseJoinAsProcess::Context::Create;
-		_chooseJoinAs->start(peer, context, show, [=](Group::JoinInfo info) {
+		const auto done = [=](Group::JoinInfo info) {
 			const auto call = info.peer->groupCall();
+			if ((call ? call->id() : CallId()) != existingId) {
+				return;
+			} else if (call && !call->loaded() && !call->rtmp()) {
+				return;
+			}
 			info.joinHash = args.joinHash;
 			if (call) {
 				info.rtmp = call->rtmp();
@@ -293,8 +300,10 @@ void Instance::startOrJoinGroupCall(
 			createGroupCall(
 				std::move(info),
 				call ? call->input() : MTP_inputGroupCall({}, {}));
-		});
-	});
+		};
+		_chooseJoinAs->start(peer, context, show, done);
+	};
+	confirmLeaveCurrent(show, peer, args, start);
 }
 
 void Instance::startOrJoinConferenceCall(StartConferenceInfo args) {

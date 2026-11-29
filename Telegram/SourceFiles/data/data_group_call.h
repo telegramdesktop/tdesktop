@@ -261,7 +261,7 @@ private:
 
 	not_null<PeerData*> _peer;
 	int _version = 0;
-	rpl::event_stream<bool> _loadedChanges;
+	rpl::variable<bool> _loaded = false;
 	mtpRequestId _participantsRequestId = 0;
 	mtpRequestId _reloadRequestId = 0;
 	crl::time _reloadLastFinished = 0;

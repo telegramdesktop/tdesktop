@@ -117,14 +117,11 @@ CallId GroupCall::id() const {
 }
 
 bool GroupCall::loaded() const {
-	return _version > 0;
+	return _loaded.current();
 }
 
 rpl::producer<bool> GroupCall::loadedValue() const {
-	if (loaded()) {
-		return rpl::single(true);
-	}
-	return _loadedChanges.events_starting_with(false);
+	return _loaded.value();
 }
 
 bool GroupCall::rtmp() const {
@@ -551,9 +548,7 @@ void GroupCall::applyCallFields(const MTPDgroupCall &data) {
 	if (const auto as = data.vdefault_send_as()) {
 		_savedSendAs = _peer->owner().peer(peerFromMTP(*as));
 	}
-	if (initial) {
-		_loadedChanges.fire(true);
-	}
+	_loaded = true;
 }
 
 void GroupCall::applyLocalUpdate(

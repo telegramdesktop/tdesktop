@@ -445,6 +445,7 @@ GroupCall::GroupCall(
 : GroupCall(delegate, Group::JoinInfo{
 	.peer = info.call ? info.call->peer() : info.show->session().user(),
 	.joinAs = info.show ? info.show->session().user() : info.call->peer(),
+	.rtmp = (info.call && info.call->rtmp()),
 }, info, info.call
 	? info.call->input()
 	: MTP_inputGroupCall(MTP_long(0), MTP_long(0))) {
@@ -1463,7 +1464,8 @@ void GroupCall::rejoin(not_null<PeerData*> as) {
 	_initialMuteStateSent = false;
 	_systemMuteReconciled = false;
 	setState(State::Joining);
-	if (!tryCreateController()) {
+	const auto stream = _rtmp && !_instance;
+	if (stream || !tryCreateController()) {
 		setInstanceMode(InstanceMode::None);
 	}
 	applyMeInCallLocally();
@@ -1471,6 +1473,10 @@ void GroupCall::rejoin(not_null<PeerData*> as) {
 
 	setJoinAs(as);
 
+	if (stream) {
+		sendStreamJoinRequest();
+		return;
+	}
 	const auto weak = base::make_weak(&_instanceGuard);
 	_instance->emitJoinPayload([=](tgcalls::GroupJoinPayload payload) {
 		crl::on_main(weak, [=, payload = std::move(payload)] {
@@ -1646,11 +1652,27 @@ void GroupCall::joinDone(
 		_api.request(base::take(state.requestId)).cancel();
 		state.inShortPoll = true;
 	}
+	const auto ssrc = _joinState.ssrc;
+	const auto stream = _rtmp && !_instance;
+	const auto params = stream
+		? StreamJoinParams(result)
+		: QByteArray();
+	auto answer = std::optional<Group::RtmpInfo>();
+	if (!params.isEmpty()) {
+		const auto response = ParseJoinResponse(params);
+		const auto data = std::get_if<JoinBroadcastStream>(&response);
+		if (data && data->rtmp) {
+			answer = data->rtmpInfo;
+		}
+	}
 	_messages->setApplyingInitial(true);
 	_peer->session().api().applyUpdates(result);
 	_messages->setApplyingInitial(false);
 	for (auto &state : _subchains) {
 		state.inShortPoll = false;
+	}
+	if (stream) {
+		finishStreamJoin(ssrc, answer ? &*answer : nullptr);
 	}
 
 	if (justCreated) {
@@ -2216,7 +2238,8 @@ void GroupCall::handlePossibleCreateOrJoinResponse(
 			initialJoin();
 		}
 		return;
-	} else if (_id != data.vid().v || !_instance) {
+	} else if (_id != data.vid().v
+		|| (!_instance && (!_rtmp || !lookupReal()))) {
 		return;
 	}
 	setScheduledDate(data.vschedule_date().value_or_empty());
@@ -3241,7 +3264,7 @@ float64 GroupCall::singleSourceVolumeValue() const {
 
 void GroupCall::updateInstanceVolumes() {
 	const auto real = lookupReal();
-	if (!real) {
+	if (!real || !_instance) {
 		return;
 	}
 
@@ -3469,14 +3492,15 @@ void GroupCall::notifyAboutAllowedToSpeak() {
 }
 
 void GroupCall::setInstanceMode(InstanceMode mode) {
-	Expects(_instance != nullptr);
-
 	_instanceMode = mode;
 
-	using Mode = tgcalls::GroupConnectionMode;
-	_instance->setConnectionMode((_instanceMode == InstanceMode::Rtc)
-		? Mode::GroupConnectionModeRtc
-		: Mode::GroupConnectionModeNone);
+	if (_instance) {
+		using Mode = tgcalls::GroupConnectionMode;
+		const auto rtc = (_instanceMode == InstanceMode::Rtc);
+		_instance->setConnectionMode(rtc
+			? Mode::GroupConnectionModeRtc
+			: Mode::GroupConnectionModeNone);
+	}
 	if (_instanceMode != InstanceMode::Rtc) {
 		setInstanceConnected(false);
 	}
