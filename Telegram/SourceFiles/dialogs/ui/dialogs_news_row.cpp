@@ -660,13 +660,14 @@ void NewsRow::revokeRestricted(not_null<const HistoryItem*> refreshed) {
 	if (!_prepared) {
 		return;
 	}
-	if (_expanded
-		&& !_preview.spoiler
-		&& (refreshed->fullId() == _preview.origin)) {
-		const auto owner = ranges::find(_items, refreshed);
-		_preview.spoiler = refreshed->isMediaSensitive()
-			|| (owner != end(_items)
-				&& (FindNewsPreviewMedia({ *owner }) != _preview));
+	if (!_preview.spoiler && (refreshed->fullId() == _preview.origin)) {
+		if (refreshed->isMediaSensitive()) {
+			_preview.spoiler = true;
+		} else if (_expanded) {
+			const auto owner = ranges::find(_items, refreshed);
+			_preview.spoiler = (owner != end(_items))
+				&& (FindNewsPreviewMedia({ *owner }) != _preview);
+		}
 	}
 	const auto revoked = [&](not_null<HistoryItem*> item) {
 		return !ranges::contains(_restricted, item)
@@ -923,7 +924,7 @@ void NewsRow::prepare() {
 	}
 	const auto expanded = (_expanded != 0);
 	auto preview = FindNewsPreviewMedia(available);
-	if (expanded && preview && !preview.spoiler) {
+	if (preview && !preview.spoiler) {
 		const auto sensitive = [&](not_null<HistoryItem*> item) {
 			return (item->fullId() == preview.origin)
 				&& item->isMediaSensitive();
