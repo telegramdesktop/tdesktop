@@ -567,6 +567,10 @@ newsSwipeInterestingBg: windowSubTextFgOver;
 newsSwipeInterestingIcon: icon {{ "menu/affiliate_simple", premiumButtonFg }};
 newsSwipeNotInterestedBg: attentionButtonFg;
 newsSwipeNotInterestedIcon: icon {{ "menu/affiliate_simple-flip_vertical-flip_horizontal", premiumButtonFg }};
+newsExpandIcon: icon {{ "top_bar_news_expand-32x32", menuIconFg }};
+newsExpandIconOver: icon {{ "top_bar_news_expand-32x32", menuIconFgOver }};
+newsCollapseIcon: icon {{ "top_bar_news_collapse-32x32", menuIconFg }};
+newsCollapseIconOver: icon {{ "top_bar_news_collapse-32x32", menuIconFgOver }};
 
 dialogsUnreadMediaDotEmoji: IconEmoji {
 	icon: icon{{ "dialogs/dialogs_unread_media_dot", dialogsTextFgService }};

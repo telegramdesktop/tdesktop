@@ -25,10 +25,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_news_hidden_card.h"
 #include "dialogs/dialogs_news_interests.h"
 #include "dialogs/dialogs_quick_action.h"
+#include "history/view/history_view_context_menu.h"
 #include "history/view/history_view_element.h"
 #include "history/view/history_view_read_metrics_tracker.h"
 #include "history/history.h"
 #include "history/history_item.h"
+#include "history/history_item_helpers.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "mainwindow.h"
@@ -39,6 +41,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/painter.h"
+#include "window/window_peer_menu.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat.h"
@@ -85,6 +88,24 @@ HistoryView::Context FullHeightDelegate::elementContext() {
 		&& channel->amParticipant()
 		&& !item->isSponsored()
 		&& IsNewsPost(item);
+}
+
+[[nodiscard]] bool HasPublicLink(not_null<HistoryItem*> item) {
+	const auto channel = item->history()->peer->asChannel();
+	return channel
+		&& channel->isBroadcast()
+		&& channel->hasUsername()
+		&& item->hasDirectLink()
+		&& !IsAnchoredEphemeral(item);
+}
+
+[[nodiscard]] bool AllowsForward(not_null<HistoryItem*> item) {
+	if (!item->allowsForward() || IsAnchoredEphemeral(item)) {
+		return false;
+	}
+	const auto group = item->history()->owner().groups().find(item);
+	return !group
+		|| ranges::all_of(group->items, &HistoryItem::allowsForward);
 }
 
 [[nodiscard]] bool IsReadPosition(const Data::MessagePosition &position) {
@@ -219,6 +240,18 @@ void NewsList::checkActivation() {
 			markSeen();
 		}
 		readSeen();
+	});
+}
+
+void NewsList::setExpanded(bool expanded) {
+	if (_expanded == expanded) {
+		return;
+	}
+	mutate([&] {
+		_expanded = expanded;
+		if (!expanded && _anchor.row) {
+			_anchor.shift = std::max(_anchor.shift, _topSkip);
+		}
 	});
 }
 
@@ -585,7 +618,7 @@ void NewsList::scheduleRefresh(not_null<const HistoryItem*> item) {
 	}
 	const auto row = i->second;
 	// A paint can come before applyRefresh(), so drop restricted content now.
-	row->revokeRestricted();
+	row->revokeRestricted(item);
 	_dirtyRows.emplace(row);
 	if (row->groupId() && _type == Api::NewsFeedType::Added) {
 		// WHY: an album row may miss a member until applyRefresh(), so revoke
@@ -889,6 +922,9 @@ void NewsList::hideNotInteresting(not_null<Ui::NewsRow*> row) {
 		if (_pressed == row) {
 			setPressed(nullptr);
 		}
+		if (_expanded && _anchor.row == row) {
+			_anchor.shift = std::max(_anchor.shift, _topSkip);
+		}
 	});
 }
 
@@ -1022,6 +1058,10 @@ void NewsList::paintSwipe(
 		? QRectF(width() + shift, top, -shift, height)
 		: QRectF(0, top, shift, height);
 	const auto block = st::newsSwipeActionWidth;
+	const auto from = _expanded ? std::max(top, readingTop()) : top;
+	const auto till = _expanded
+		? std::min(top + height, _visibleBottom)
+		: (top + height);
 	p.save();
 	p.setClipRect(strip, Qt::IntersectClip);
 	p.fillRect(
@@ -1029,7 +1069,7 @@ void NewsList::paintSwipe(
 		left ? st::newsSwipeNotInterestedBg : st::newsSwipeInterestingBg);
 	DrawQuickAction(
 		p,
-		QRect(left ? (width() - block) : 0, top, block, height),
+		QRect(left ? (width() - block) : 0, from, block, till - from),
 		left ? st::newsSwipeNotInterestedIcon : st::newsSwipeInterestingIcon,
 		(left
 			? tr::lng_news_rate_not_interested(tr::now)
@@ -1384,7 +1424,7 @@ int NewsList::resizeGetHeight(int newWidth) {
 			card->show();
 			row->setCoverHeight(slot);
 		}
-		top += row->resizeGetHeight(newWidth);
+		top += row->resizeGetHeight(newWidth, _expanded);
 		if (_interests && row.get() == _interestsAfter) {
 			placeInterests();
 		}
@@ -1456,6 +1496,7 @@ void NewsList::paintEvent(QPaintEvent *e) {
 		_interests ? (_interests->y() + _interests->height()) : 0);
 	auto context = Ui::NewsRowPaintContext{
 		.lineCache = &_lineCache,
+		.chatStyle = _controller->chatStyle(),
 		.now = crl::now(),
 		.unixtime = base::unixtime::now(),
 		.width = width(),
@@ -1477,6 +1518,7 @@ void NewsList::paintEvent(QPaintEvent *e) {
 			: (row == _selected);
 		context.separator = (top + row->height() < contentBottom);
 		const auto shift = (row == _swipe.row) ? _swipe.shift : 0.;
+		context.clip = QRectF(clip).translated(-shift, -top).toAlignedRect();
 		p.translate(shift, top);
 		row->paint(p, context);
 		p.translate(-shift, -top);
@@ -1570,13 +1612,18 @@ void NewsList::mouseReleaseEvent(QMouseEvent *e) {
 void NewsList::contextMenuEvent(QContextMenuEvent *e) {
 	_menu = nullptr;
 
-	if (!ratesRows()) {
-		return;
-	} else if (e->reason() == QContextMenuEvent::Mouse) {
+	if (e->reason() == QContextMenuEvent::Mouse) {
 		updateSelected(e->pos());
 	}
 	const auto row = _selected;
 	if (!row || row->covered()) {
+		return;
+	}
+	const auto item = row->openItem();
+	const auto rates = ratesRows();
+	const auto copies = HasPublicLink(item);
+	const auto forwards = AllowsForward(item);
+	if (!rates && !copies && !forwards) {
 		return;
 	}
 	if (const auto pressed = _pressed) {
@@ -1589,16 +1636,53 @@ void NewsList::contextMenuEvent(QContextMenuEvent *e) {
 	_menu = base::make_unique_q<Ui::PopupMenu>(
 		this,
 		st::popupMenuWithIcons);
-	_menu->addAction(tr::lng_news_rate_interesting(tr::now), [=] {
-		if (_menuRow) {
-			rateInteresting(_menuRow);
+	if (rates) {
+		_menu->addAction(tr::lng_news_rate_interesting(tr::now), [=] {
+			if (_menuRow) {
+				rateInteresting(_menuRow);
+			}
+		}, &st::menuIconLike);
+		_menu->addAction(tr::lng_news_rate_not_interested(tr::now), [=] {
+			if (_menuRow) {
+				hideNotInteresting(_menuRow);
+			}
+		}, &st::menuIconDislike);
+		if (copies || forwards) {
+			_menu->addSeparator(&st::expandedMenuSeparator);
 		}
-	}, &st::menuIconLike);
-	_menu->addAction(tr::lng_news_rate_not_interested(tr::now), [=] {
-		if (_menuRow) {
-			hideNotInteresting(_menuRow);
-		}
-	}, &st::menuIconDislike);
+	}
+	const auto controller = _controller;
+	const auto itemId = item->fullId();
+	if (copies) {
+		const auto copy = crl::guard(this, [=] {
+			const auto item = controller->session().data().message(itemId);
+			if (item && HasPublicLink(item)) {
+				HistoryView::CopyPostLink(
+					controller,
+					itemId,
+					HistoryView::Context::History);
+			}
+		});
+		_menu->addAction(
+			tr::lng_context_copy_link(tr::now),
+			copy,
+			&st::menuIconLink);
+	}
+	if (forwards) {
+		const auto forward = crl::guard(this, [=] {
+			const auto owner = &controller->session().data();
+			const auto item = owner->message(itemId);
+			if (item && AllowsForward(item)) {
+				Window::ShowForwardMessagesBox(
+					controller,
+					owner->itemOrItsGroup(item));
+			}
+		});
+		_menu->addAction(
+			tr::lng_context_forward_msg(tr::now),
+			forward,
+			&st::menuIconForward);
+	}
 	const auto updateAfterMenuDestroyed = [=] {
 		repaintRow(base::take(_menuRow));
 		const auto position = mapFromGlobal(QCursor::pos());

@@ -263,19 +263,30 @@ void NewsInterestsSelector::applySelected() {
 int NewsInterestsSelector::resizeGetHeight(int newWidth) {
 	const auto height = st::newsInterestsPillHeight;
 	const auto skip = st::newsInterestsPillSkip;
-	auto x = 0;
+	const auto pillWidth = [&](const base::unique_qptr<Pill> &pill) {
+		return std::min(pill->naturalWidth(), newWidth);
+	};
 	auto y = 0;
-	for (const auto &pill : _pills) {
-		const auto width = std::min(pill->naturalWidth(), newWidth);
-		if (x > 0 && x + width > newWidth) {
-			x = 0;
-			y += height + skip;
+	for (auto from = begin(_pills); from != end(_pills);) {
+		auto till = from;
+		auto taken = 0;
+		for (; till != end(_pills); ++till) {
+			const auto width = pillWidth(*till);
+			if (taken > 0 && taken + width > newWidth) {
+				break;
+			}
+			taken += width + skip;
 		}
-		pill->resize(width, height);
-		pill->moveToLeft(x, y, newWidth);
-		x += width + skip;
+		auto x = (newWidth - (taken - skip)) / 2;
+		for (; from != till; ++from) {
+			const auto width = pillWidth(*from);
+			(*from)->resize(width, height);
+			(*from)->moveToLeft(x, y, newWidth);
+			x += width + skip;
+		}
+		y += height + skip;
 	}
-	return _pills.empty() ? 0 : (y + height);
+	return _pills.empty() ? 0 : (y - skip);
 }
 
 NewsInterestsBlock::NewsInterestsBlock(
@@ -362,13 +373,16 @@ void NewsInterestsBlock::paintEvent(QPaintEvent *e) {
 	const auto available = std::max(
 		width() - padding.left() - padding.right(),
 		0);
+	const auto heading = font->elided(_heading, available);
+	const auto headingWidth = font->width(heading);
 	p.setPen(st::dialogsNameFg);
 	p.setFont(font);
 	p.drawTextLeft(
-		padding.left(),
+		padding.left() + (available - headingWidth) / 2,
 		padding.top() + (Ui::NewsRowHeaderHeight() - font->height) / 2,
 		width(),
-		font->elided(_heading, available));
+		heading,
+		headingWidth);
 	if (_separator) {
 		p.fillRect(
 			style::rtlrect(

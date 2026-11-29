@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/unique_qptr.h"
 #include "core/application.h"
 #include "core/core_screenshot_protection.h"
+#include "core/core_settings.h"
 #include "dialogs/ui/dialogs_pill.h"
 #include "dialogs/dialogs_news_interests.h"
 #include "dialogs/dialogs_news_list.h"
@@ -48,6 +49,7 @@ namespace Dialogs {
 namespace {
 
 constexpr auto kSearchRequestDelay = crl::time(900);
+constexpr auto kPostsExpandedPref = "news-posts-expanded"_cs;
 
 struct TouchContact {
 	QPoint position;
@@ -183,6 +185,7 @@ public:
 	[[nodiscard]] rpl::producer<QString> searchQueryValue() const;
 	[[nodiscard]] rpl::producer<> searchSubmits() const;
 	[[nodiscard]] rpl::producer<> interestsRequests() const;
+	[[nodiscard]] rpl::producer<bool> expandedValue() const;
 	[[nodiscard]] bool searchMode() const;
 	void toggleSearch(bool shown);
 	bool searchSetFocus();
@@ -199,7 +202,7 @@ private:
 	void showMenu();
 
 	object_ptr<Ui::IconButton> _back;
-	object_ptr<Ui::IconButton> _search;
+	object_ptr<Ui::IconButton> _expand;
 	object_ptr<Ui::IconButton> _menuToggle;
 	object_ptr<Ui::InputField> _searchField = { nullptr };
 	object_ptr<Ui::CrossButton> _searchCancel = { nullptr };
@@ -210,6 +213,7 @@ private:
 	rpl::event_stream<> _searchSubmits;
 	rpl::event_stream<> _interestsRequests;
 	rpl::variable<QString> _searchQuery;
+	rpl::variable<bool> _expanded;
 	QString _title;
 	bool _searchMode = false;
 
@@ -218,8 +222,9 @@ private:
 NewsSection::TopBar::TopBar(QWidget *parent)
 : RpWidget(parent)
 , _back(this, st::historyTopBarBack)
-, _search(this, st::topBarSearch)
-, _menuToggle(this, st::topBarMenuToggle) {
+, _expand(this, st::topBarSearch)
+, _menuToggle(this, st::topBarMenuToggle)
+, _expanded(Core::App().settings().readPref<bool>(kPostsExpandedPref)) {
 	setAttribute(Qt::WA_OpaquePaintEvent);
 
 	_back->setClickedCallback([=] {
@@ -228,10 +233,20 @@ NewsSection::TopBar::TopBar(QWidget *parent)
 		});
 	});
 	_back->setAccessibleName(tr::lng_go_back(tr::now));
-	_search->setClickedCallback([=] {
-		toggleSearch(true);
+	_expand->setClickedCallback([=] {
+		const auto expanded = !_expanded.current();
+		Core::App().settings().writePref<bool>(kPostsExpandedPref, expanded);
+		_expanded = expanded;
 	});
-	_search->setAccessibleName(tr::lng_shortcuts_search(tr::now));
+	_expanded.value(
+	) | rpl::on_next([=](bool expanded) {
+		_expand->setIconOverride(
+			expanded ? &st::newsCollapseIcon : &st::newsExpandIcon,
+			expanded ? &st::newsCollapseIconOver : &st::newsExpandIconOver);
+		_expand->setAccessibleName(expanded
+			? tr::lng_sr_news_collapse(tr::now)
+			: tr::lng_sr_news_expand(tr::now));
+	}, lifetime());
 	_menuToggle->setClickedCallback([=] {
 		showMenu();
 	});
@@ -262,6 +277,10 @@ rpl::producer<> NewsSection::TopBar::searchSubmits() const {
 
 rpl::producer<> NewsSection::TopBar::interestsRequests() const {
 	return _interestsRequests.events();
+}
+
+rpl::producer<bool> NewsSection::TopBar::expandedValue() const {
+	return _expanded.value();
 }
 
 bool NewsSection::TopBar::searchMode() const {
@@ -339,7 +358,7 @@ void NewsSection::TopBar::paintEvent(QPaintEvent *e) {
 	const auto left = titleLeft();
 	const auto rightTaken = _menuToggle->width()
 		+ st::topBarSkip
-		+ _search->width()
+		+ _expand->width()
 		+ st::topBarCallSkip;
 	const auto available = std::max(
 		width() - left - rightTaken - st::topBarNameRightPadding,
@@ -374,7 +393,7 @@ void NewsSection::TopBar::updateControlsGeometry() {
 	const auto top = searchTop();
 	_back->moveToLeft(0, 0);
 	_menuToggle->moveToRight(0, top + height());
-	_search->moveToRight(
+	_expand->moveToRight(
 		_menuToggle->width() + st::topBarSkip,
 		top + height());
 	if (!_searchField) {
@@ -410,6 +429,10 @@ void NewsSection::TopBar::showMenu() {
 	}));
 	_menuToggle->setForceRippled(true);
 	Ui::KeepHoveredWhileShown(_menuToggle.data(), _menu.get());
+	_menu->addAction(
+		tr::lng_dlg_filter(tr::now),
+		[=] { toggleSearch(true); },
+		&st::menuIconSearch);
 	_menu->addAction(
 		tr::lng_news_interests(tr::now),
 		[=] { _interestsRequests.fire({}); },
@@ -655,6 +678,11 @@ NewsSection::List NewsSection::createList(
 	) | rpl::on_next([=](int top) {
 		scroll->scrollToY(top);
 	}, lifetime());
+
+	_topBar->expandedValue(
+	) | rpl::on_next([=](bool expanded) {
+		list->setExpanded(expanded);
+	}, list->lifetime());
 
 	return result;
 }

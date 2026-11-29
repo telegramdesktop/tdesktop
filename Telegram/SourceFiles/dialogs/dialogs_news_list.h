@@ -69,6 +69,7 @@ public:
 	void search(const QString &query);
 	void retryLoading();
 	void checkActivation();
+	void setExpanded(bool expanded);
 	void saveInterests();
 
 	[[nodiscard]] rpl::producer<int> scrollToRequests() const;
@@ -253,6 +254,7 @@ private:
 	int _sampleUnits = 0;
 	int _sampleRows = 0;
 	InterestsState _interestsState = InterestsState::None;
+	bool _expanded = false;
 	bool _mutating = false;
 	bool _autoLoad = true;
 	bool _trailingWheel = false;

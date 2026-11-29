@@ -16,6 +16,7 @@ class History;
 class HistoryItem;
 class Image;
 class PhotoData;
+enum class ImageRoundRadius;
 
 namespace Data {
 class DocumentMedia;
@@ -23,6 +24,7 @@ class PhotoMedia;
 } // namespace Data
 
 namespace Ui {
+class ChatStyle;
 class RippleAnimation;
 class SpoilerAnimation;
 } // namespace Ui
@@ -48,9 +50,11 @@ struct NewsPreviewMedia {
 
 struct NewsRowPaintContext {
 	not_null<QImage*> lineCache;
+	not_null<const ChatStyle*> chatStyle;
 	crl::time now = 0;
 	TimeId unixtime = 0;
 	int width = 0;
+	QRect clip;
 	bool selected = false;
 	bool paused = false;
 	bool separator = false;
@@ -81,9 +85,9 @@ public:
 	void removeItem(not_null<const HistoryItem*> item);
 	void invalidate();
 	void invalidateTime();
-	void revokeRestricted();
+	void revokeRestricted(not_null<const HistoryItem*> refreshed);
 
-	int resizeGetHeight(int width);
+	int resizeGetHeight(int width, bool expanded);
 	[[nodiscard]] int height() const;
 	[[nodiscard]] int fullHeight() const;
 	void setFullHeight(int height);
@@ -113,8 +117,16 @@ private:
 	struct Header {
 		int nameLeft = 0;
 		int nameWidth = 0;
+		int viewsLeft = 0;
 		int timeLeft = 0;
 		int right = 0;
+	};
+	struct Expanded {
+		QRect userpic;
+		QRect text;
+		QRect media;
+		QRect mediaSlot;
+		int height = 0;
 	};
 
 	[[nodiscard]] static Metrics CountMetrics();
@@ -122,14 +134,23 @@ private:
 	void prepare();
 	void validateTime(TimeId now) const;
 	[[nodiscard]] Header countHeader(TimeId now) const;
+	[[nodiscard]] Expanded countExpanded() const;
 
+	void paintUserpic(QPainter &p, QRect rect, int outerWidth);
 	void paintHeader(QPainter &p, const NewsRowPaintContext &context);
 	void paintText(QPainter &p, const NewsRowPaintContext &context);
+	void paintExpandedText(
+		QPainter &p,
+		const NewsRowPaintContext &context,
+		QRect text);
 	[[nodiscard]] bool paintPreview(
 		QPainter &p,
-		const NewsRowPaintContext &context);
+		const NewsRowPaintContext &context,
+		QRect media,
+		QRect badge,
+		ImageRoundRadius radius);
 	void paintDuration(QPainter &p, QRect thumb, int outerWidth) const;
-	void validateSpoilerThumbnail(not_null<const Image*> image);
+	void validateSpoilerThumbnail(not_null<const Image*> image, QSize size);
 	void validatePreviewMedia();
 	void validateLoading(bool loading);
 
@@ -150,11 +171,15 @@ private:
 	QImage _cornersCache;
 	rpl::lifetime _loading;
 	Metrics _metrics;
+	QString _viewsText;
 	mutable QString _timeText;
 	mutable TimeId _timeChanges = 0;
 	mutable int _timeWidth = 0;
+	int _viewsWidth = 0;
 	int _layoutWidth = 0;
 	int _column = 0;
+	int _textHeight = 0;
+	int _mediaHeight = 0;
 	int _height = 0;
 	int _fullHeight = -1;
 	int _top = 0;
@@ -164,6 +189,7 @@ private:
 	uint32 _textRtl : 1 = 0;
 	uint32 _textMixed : 1 = 0;
 	uint32 _covered : 1 = 0;
+	uint32 _expanded : 1 = 0;
 
 };
 

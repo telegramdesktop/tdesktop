@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/ui/dialogs_news_row.h"
 
 #include "base/unixtime.h"
+#include "core/ui_integration.h"
 #include "data/stickers/data_custom_emoji.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
@@ -16,12 +17,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_peer.h"
 #include "data/data_photo.h"
 #include "data/data_photo_media.h"
+#include "data/data_session.h"
 #include "history/view/history_view_item_preview.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "iv/iv_rich_page.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "ui/chat/chat_style.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/effects/spoiler_mess.h"
 #include "ui/image/image.h"
@@ -34,6 +37,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/power_saving.h"
 
 #include "styles/style_chat.h"
+#include "styles/style_chat_style.h"
 #include "styles/style_dialogs.h"
 
 namespace Dialogs::Ui {
@@ -41,6 +45,7 @@ namespace {
 
 constexpr auto kMaxLines = 3;
 constexpr auto kMaxLinesWithPreview = 2;
+constexpr auto kMaxMediaRatio = 20; // the service's limit for a photo
 constexpr auto kMinute = TimeId(60);
 constexpr auto kHour = 60 * kMinute;
 constexpr auto kDay = 24 * kHour;
@@ -84,6 +89,44 @@ struct Thumbnail {
 	if (kept < size) {
 		result.append(Text::Mid(text, kept));
 	}
+	return result;
+}
+
+[[nodiscard]] TextWithEntities ExpandedText(
+		not_null<Data::Session*> owner,
+		TextWithEntities text) {
+	auto result = RemoveInternalEmoji(std::move(text));
+	const auto unresolved = [&](const EntityInText &entity) {
+		return (entity.type() == EntityType::CustomEmoji)
+			&& !owner->document(
+				Data::ParseCustomEmojiData(entity.data()))->sticker();
+	};
+	result.entities.erase(
+		ranges::remove_if(result.entities, unresolved),
+		result.entities.end());
+	for (auto &entity : result.entities) {
+		if (entity.type() == EntityType::Blockquote
+			&& !entity.data().isEmpty()) {
+			entity = EntityInText(
+				EntityType::Blockquote,
+				entity.offset(),
+				entity.length());
+		} else if (entity.type() == EntityType::FormattedDate) {
+			const auto [date, flags] = DeserializeFormattedDateData(
+				entity.data());
+			if (flags & FormattedDateFlag::Relative) {
+				entity = EntityInText(
+					EntityType::FormattedDate,
+					entity.offset(),
+					entity.length(),
+					SerializeFormattedDateData(
+						date,
+						(FormattedDateFlag::ShortDate
+							| FormattedDateFlag::ShortTime)));
+			}
+		}
+	}
+	TextUtilities::Trim(result);
 	return result;
 }
 
@@ -259,9 +302,12 @@ NewsPreviewMedia BlocksPreview(
 [[nodiscard]] TextWithEntities ComputeRowText(
 		const HistoryItemsList &items,
 		const QString &unavailable,
-		bool preview) {
+		bool preview,
+		bool expanded) {
 	for (const auto &item : items) {
-		auto text = NewsPreviewText(item->originalText());
+		auto text = expanded
+			? ExpandedText(&item->history()->owner(), item->originalText())
+			: NewsPreviewText(item->originalText());
 		if (!text.empty()) {
 			return text;
 		}
@@ -292,19 +338,26 @@ NewsPreviewMedia BlocksPreview(
 	return std::nullopt;
 }
 
-[[nodiscard]] Thumbnail PhotoThumbnail(not_null<Data::PhotoMedia*> media) {
+[[nodiscard]] Thumbnail PhotoThumbnail(
+		not_null<Data::PhotoMedia*> media,
+		bool expanded) {
 	using Size = Data::PhotoSize;
-	for (const auto size : { Size::Thumbnail, Size::Large }) {
+	const auto sizes = expanded
+		? std::array{ Size::Large, Size::Thumbnail }
+		: std::array{ Size::Thumbnail, Size::Large };
+	for (const auto size : sizes) {
 		if (const auto image = media->image(size)) {
 			return { .image = image };
 		}
 	}
-	const auto requested = PhotoRequestSize(media->owner());
+	const auto photo = media->owner();
+	const auto requested = PhotoRequestSize(photo);
 	const auto small = media->image(Size::Small);
 	return {
 		.image = small ? small : media->thumbnailInline(),
 		.blurred = true,
-		.loading = requested && !media->image(*requested),
+		.loading = (requested && !media->image(*requested))
+			|| (expanded && photo->loading()),
 	};
 }
 
@@ -320,35 +373,94 @@ NewsPreviewMedia BlocksPreview(
 	};
 }
 
-[[nodiscard]] QSize CoverSize(QSize size, int side) {
+[[nodiscard]] QSize CoverSize(QSize size, QSize outer) {
 	if (size.isEmpty()) {
-		return { side, side };
+		return outer;
 	}
 	const auto scale = std::max(
-		side / float64(size.width()),
-		side / float64(size.height()));
+		outer.width() / float64(size.width()),
+		outer.height() / float64(size.height()));
 	return {
-		std::max(int(std::round(size.width() * scale)), side),
-		std::max(int(std::round(size.height() * scale)), side),
+		std::max(int(std::round(size.width() * scale)), outer.width()),
+		std::max(int(std::round(size.height() * scale)), outer.height()),
 	};
+}
+
+[[nodiscard]] bool WiderBeyondRounding(QSize a, QSize b) {
+	return int64(a.width() - 1) * (b.height() - 1)
+		> int64(a.height() + 1) * (b.width() + 1);
+}
+
+[[nodiscard]] QSize ExpandedFrameSize(QSize size, QSize outer) {
+	const auto fills = size.isEmpty()
+		|| (!WiderBeyondRounding(size, outer)
+			&& !WiderBeyondRounding(outer, size));
+	return fills
+		? outer
+		: size.scaled(outer, Qt::KeepAspectRatio).expandedTo({ 1, 1 });
+}
+
+[[nodiscard]] QSize ReducedSize(QSize size, int side) {
+	return size.scaled(side, side, Qt::KeepAspectRatio).expandedTo({ 1, 1 });
+}
+
+[[nodiscard]] int ColumnHeight(QSize size, int column) {
+	const auto width = int64(size.width());
+	const auto height = int64(size.height());
+	if (width <= 0 || height <= 0 || height > kMaxMediaRatio * width) {
+		return 0;
+	}
+	return std::max(int((column * height + width / 2) / width), 1);
+}
+
+[[nodiscard]] int ExpandedMediaHeight(
+		const NewsPreviewMedia &media,
+		int column) {
+	const auto photo = media.photo;
+	const auto reported = photo
+		? QSize(photo->width(), photo->height())
+		: media.document->dimensions;
+	if (const auto height = ColumnHeight(reported, column)) {
+		return height;
+	}
+	const auto &thumbnail = photo
+		? photo->location(Data::PhotoSize::Small)
+		: media.document->thumbnailLocation();
+	const auto fallback = ColumnHeight(
+		{ thumbnail.width(), thumbnail.height() },
+		column);
+	return fallback ? fallback : column;
 }
 
 [[nodiscard]] QImage PrepareSpoilerThumbnail(
 		not_null<const Image*> image,
-		int side) {
+		QSize size,
+		bool expanded) {
 	const auto ratio = style::DevicePixelRatio();
 	const auto chatsListRadius = st::newsRowSpoilerBlurBaseRadius * ratio;
+	const auto blur = chatsListRadius
+		* std::min(size.width(), size.height())
+		/ st::dialogsMiniPreview;
+	if (blur < 1) {
+		return QImage();
+	}
+	const auto frame = expanded
+		? ExpandedFrameSize(image->size(), size)
+		: CoverSize(image->size(), size);
 	auto result = Images::Prepare(
 		image->original(),
-		CoverSize(image->size(), side) * ratio,
+		frame * ratio,
 		{
 			.options = Images::Option::TransparentBackground,
-			.outer = { side, side },
+			.outer = size,
 		});
-	result = Images::BlurLargeImage(
-		std::move(result),
-		chatsListRadius * side / st::dialogsMiniPreview);
-	result = Images::Round(std::move(result), ImageRoundRadius::Small);
+	if (result.width() <= blur || result.height() <= blur) {
+		return QImage();
+	}
+	result = Images::BlurLargeImage(std::move(result), blur);
+	if (!expanded) {
+		result = Images::Round(std::move(result), ImageRoundRadius::Small);
+	}
 	result.setDevicePixelRatio(ratio);
 	return result;
 }
@@ -544,12 +656,23 @@ void NewsRow::invalidateTime() {
 	_timeChanges = 0;
 }
 
-void NewsRow::revokeRestricted() {
+void NewsRow::revokeRestricted(not_null<const HistoryItem*> refreshed) {
+	if (!_prepared) {
+		return;
+	}
+	if (_expanded
+		&& !_preview.spoiler
+		&& (refreshed->fullId() == _preview.origin)) {
+		const auto owner = ranges::find(_items, refreshed);
+		_preview.spoiler = refreshed->isMediaSensitive()
+			|| (owner != end(_items)
+				&& (FindNewsPreviewMedia({ *owner }) != _preview));
+	}
 	const auto revoked = [&](not_null<HistoryItem*> item) {
 		return !ranges::contains(_restricted, item)
 			&& !ItemUnavailableReason(item).isEmpty();
 	};
-	if (!_prepared || !ranges::any_of(_items, revoked)) {
+	if (!ranges::any_of(_items, revoked)) {
 		return;
 	}
 	_prepared = 0;
@@ -558,13 +681,21 @@ void NewsRow::revokeRestricted() {
 	_text.clear();
 	_lines = 0;
 	_overflow = 0;
+	_textHeight = 0;
+	_mediaHeight = 0;
 }
 
-int NewsRow::resizeGetHeight(int width) {
+int NewsRow::resizeGetHeight(int width, bool expanded) {
 	if (_covered) {
 		return _height;
 	}
 	const auto metrics = CountMetrics();
+	if ((_expanded != 0) != expanded) {
+		_expanded = expanded ? 1 : 0;
+		_prepared = 0;
+		_ripple = nullptr;
+		_spoilerThumbnail = QImage();
+	}
 	if (_metrics != metrics) {
 		_metrics = metrics;
 		_prepared = 0;
@@ -572,6 +703,24 @@ int NewsRow::resizeGetHeight(int width) {
 	if (!_prepared) {
 		prepare();
 	} else if (width > 0 && _layoutWidth == width) {
+		return _height;
+	}
+	if (_expanded) {
+		const auto column = width
+			- st::defaultDialogRow.nameLeft
+			- st::newsRowPadding.right();
+		const auto shown = (column > 0);
+		_column = std::max(column, 0);
+		_layoutWidth = shown ? width : 0;
+		_lines = 0;
+		_overflow = 0;
+		_textHeight = (shown && !_text.isEmpty())
+			? _text.countHeight(column)
+			: 0;
+		_mediaHeight = (shown && _preview)
+			? ExpandedMediaHeight(_preview, column)
+			: 0;
+		_height = countExpanded().height;
 		return _height;
 	}
 	const auto &padding = st::newsRowPadding;
@@ -666,8 +815,12 @@ void NewsRow::paint(QPainter &p, const NewsRowPaintContext &context) {
 			_ripple = nullptr;
 		}
 	}
+	const auto &padding = st::newsRowPadding;
+	const auto expanded = (_expanded != 0);
 	if (context.separator) {
-		const auto left = st::newsRowPadding.left();
+		const auto left = expanded
+			? st::defaultDialogRow.nameLeft
+			: padding.left();
 		p.fillRect(
 			style::rtlrect(
 				left,
@@ -678,8 +831,32 @@ void NewsRow::paint(QPainter &p, const NewsRowPaintContext &context) {
 			st::shadowFg);
 	}
 	paintHeader(p, context);
-	paintText(p, context);
-	const auto loading = paintPreview(p, context);
+	auto loading = false;
+	if (expanded) {
+		const auto layout = countExpanded();
+		paintUserpic(p, layout.userpic, context.width);
+		paintExpandedText(p, context, layout.text);
+		loading = paintPreview(
+			p,
+			context,
+			layout.media,
+			layout.mediaSlot,
+			ImageRoundRadius::Large);
+	} else {
+		const auto side = _metrics.thumb;
+		const auto thumb = QRect(
+			context.width - padding.right() - side,
+			padding.top(),
+			side,
+			side);
+		paintText(p, context);
+		loading = paintPreview(
+			p,
+			context,
+			thumb,
+			thumb,
+			ImageRoundRadius::Small);
+	}
 	validateLoading(loading || PeerUserpicLoading(_userpic));
 }
 
@@ -687,7 +864,9 @@ void NewsRow::addRipple(
 		QPoint origin,
 		QSize size,
 		Fn<void()> updateCallback) {
-	if (!_ripple) {
+	if (_expanded) {
+		return;
+	} else if (!_ripple) {
 		_ripple = std::make_unique<RippleAnimation>(
 			st::dialogsRipple,
 			RippleAnimation::RectMask(size),
@@ -708,6 +887,7 @@ void NewsRow::unloadHeavyPart() {
 	_spoiler = nullptr;
 	_spoilerThumbnail = QImage();
 	_cornersCache = QImage();
+	_text.unloadPersistentAnimation();
 	_loading.destroy();
 }
 
@@ -741,12 +921,40 @@ void NewsRow::prepare() {
 			unavailable = std::move(reason);
 		}
 	}
-	const auto preview = FindNewsPreviewMedia(available);
+	const auto expanded = (_expanded != 0);
+	auto preview = FindNewsPreviewMedia(available);
+	if (expanded && preview && !preview.spoiler) {
+		const auto sensitive = [&](not_null<HistoryItem*> item) {
+			return (item->fullId() == preview.origin)
+				&& item->isMediaSensitive();
+		};
+		preview.spoiler = ranges::any_of(available, sensitive);
+	}
 	if (_preview != preview) {
 		_preview = preview;
 		unloadHeavyPart();
 	}
-	const auto text = ComputeRowText(available, unavailable, bool(_preview));
+	const auto text = ComputeRowText(
+		available,
+		unavailable,
+		bool(_preview),
+		expanded);
+	const auto views = expanded ? openItem()->viewsCount() : -1;
+	_viewsText = (views < 0)
+		? QString()
+		: Lang::FormatCountToShort(std::max(views, 1)).string;
+	_viewsWidth = st::dialogsDateFont->width(_viewsText);
+	if (expanded) {
+		_text.setMarkedText(
+			st::messageTextStyle,
+			text,
+			ItemTextDefaultOptions(),
+			Core::TextContext({
+				.session = &_history->session(),
+				.repaint = _repaint,
+			}));
+		return;
+	}
 	_text.setMarkedText(
 		st::dialogsTextStyle,
 		text,
@@ -769,6 +977,28 @@ void NewsRow::validateTime(TimeId now) const {
 NewsRow::Header NewsRow::countHeader(TimeId now) const {
 	validateTime(now);
 	const auto skip = st::newsRowHeaderSkip;
+	if (_expanded) {
+		const auto nameLeft = st::defaultDialogRow.nameLeft;
+		const auto right = nameLeft + _column;
+		const auto timeLeft = right - _timeWidth;
+		const auto viewsLeft = _viewsText.isEmpty()
+			? timeLeft
+			: (timeLeft
+				- st::historyViewsSpace
+				- _viewsWidth
+				- st::historyViewsWidth);
+		const auto available = std::max(viewsLeft - skip - nameLeft, 0);
+		const auto nameWidth = std::min(
+			_history->chatListNameText().maxWidth(),
+			available);
+		return {
+			.nameLeft = nameLeft,
+			.nameWidth = nameWidth,
+			.viewsLeft = viewsLeft,
+			.timeLeft = timeLeft,
+			.right = right,
+		};
+	}
 	const auto nameLeft = st::newsRowPadding.left()
 		+ _metrics.userpic
 		+ skip;
@@ -787,24 +1017,67 @@ NewsRow::Header NewsRow::countHeader(TimeId now) const {
 	};
 }
 
-void NewsRow::paintHeader(QPainter &p, const NewsRowPaintContext &context) {
+NewsRow::Expanded NewsRow::countExpanded() const {
 	const auto &padding = st::newsRowPadding;
-	const auto width = context.width;
-	const auto header = countHeader(context.unixtime);
-	const auto clip = (header.timeLeft + _timeWidth > header.right);
-	if (clip) {
-		p.save();
-		p.setClipRect(
-			style::rtlrect(0, 0, header.right, _height, width),
-			Qt::IntersectClip);
+	const auto left = st::defaultDialogRow.nameLeft;
+	const auto userpic = st::defaultDialogRow.photoSize;
+	const auto header = padding.top() + _metrics.header;
+	const auto textTop = header + st::newsRowTextSkip;
+	auto result = Expanded{
+		.userpic = QRect(padding.left(), padding.top(), userpic, userpic),
+		.text = QRect(left, textTop, _column, _textHeight),
+	};
+	auto bottom = _textHeight ? (textTop + _textHeight) : header;
+	if (_mediaHeight) {
+		const auto top = _textHeight ? (bottom + padding.top()) : textTop;
+		const auto badge = st::normalFont->height
+			+ 2 * st::msgDateImgPadding.y()
+			+ 2 * st::msgDateImgDelta;
+		const auto slot = _preview.duration
+			? std::max(_mediaHeight, badge)
+			: _mediaHeight;
+		result.media = QRect(left, top, _column, _mediaHeight);
+		result.mediaSlot = QRect(left, top, _column, slot);
+		bottom = top + slot;
 	}
+	result.height = std::max(padding.top() + userpic, bottom)
+		+ padding.bottom();
+	return result;
+}
+
+void NewsRow::paintUserpic(QPainter &p, QRect rect, int outerWidth) {
 	_history->peer->paintUserpicLeft(
 		p,
 		_userpic,
-		padding.left(),
-		padding.top() + (_metrics.header - _metrics.userpic) / 2,
-		width,
-		_metrics.userpic);
+		rect.x(),
+		rect.y(),
+		outerWidth,
+		rect.width());
+}
+
+void NewsRow::paintHeader(QPainter &p, const NewsRowPaintContext &context) {
+	const auto &padding = st::newsRowPadding;
+	const auto width = context.width;
+	const auto expanded = (_expanded != 0);
+	const auto header = countHeader(context.unixtime);
+	const auto left = expanded ? header.nameLeft : 0;
+	const auto clip = expanded
+		? (header.viewsLeft < left)
+		: (header.timeLeft + _timeWidth > header.right);
+	if (clip) {
+		p.save();
+		p.setClipRect(
+			style::rtlrect(left, 0, header.right - left, _height, width),
+			Qt::IntersectClip);
+	}
+	if (!expanded) {
+		const auto userpic = QRect(
+			padding.left(),
+			padding.top() + (_metrics.header - _metrics.userpic) / 2,
+			_metrics.userpic,
+			_metrics.userpic);
+		paintUserpic(p, userpic, width);
+	}
 	const auto nameHeight = st::semiboldFont->height;
 	const auto nameTop = padding.top() + (_metrics.header - nameHeight) / 2;
 	if (header.nameWidth > 0) {
@@ -827,12 +1100,29 @@ void NewsRow::paintHeader(QPainter &p, const NewsRowPaintContext &context) {
 		_timeWidth,
 		nameHeight,
 		width);
+	const auto &dateFg = context.selected
+		? st::dialogsDateFgOver
+		: st::dialogsDateFg;
+	const auto baseline = nameTop + nameHeight - st::normalFont->descent;
 	p.setFont(st::dialogsDateFont);
-	p.setPen(context.selected ? st::dialogsDateFgOver : st::dialogsDateFg);
-	p.drawText(
-		time.x(),
-		nameTop + nameHeight - st::normalFont->descent,
-		_timeText);
+	p.setPen(dateFg);
+	if (!_viewsText.isEmpty()) {
+		const auto &icon = st::historyViewsInIcon;
+		const auto views = style::rtlrect(
+			header.viewsLeft + st::historyViewsWidth,
+			nameTop,
+			_viewsWidth,
+			nameHeight,
+			width);
+		icon.paint(
+			p,
+			header.viewsLeft,
+			nameTop + (nameHeight - icon.height()) / 2,
+			width,
+			dateFg->c);
+		p.drawText(views.x(), baseline, _viewsText);
+	}
+	p.drawText(time.x(), baseline, _timeText);
 	if (clip) {
 		p.restore();
 	}
@@ -920,42 +1210,109 @@ void NewsRow::paintText(QPainter &p, const NewsRowPaintContext &context) {
 	p.restore();
 }
 
-bool NewsRow::paintPreview(QPainter &p, const NewsRowPaintContext &context) {
-	if (!_preview) {
+void NewsRow::paintExpandedText(
+		QPainter &p,
+		const NewsRowPaintContext &context,
+		QRect text) {
+	const auto rect = style::rtlrect(text, context.width);
+	const auto clip = rect.intersected(context.clip);
+	if (clip.isEmpty()) {
+		return;
+	}
+	const auto chat = context.chatStyle;
+	p.setPen(st::windowFg);
+	_text.draw(p, {
+		.position = rect.topLeft(),
+		.availableWidth = rect.width(),
+		.clip = clip,
+		.palette = &st::newsRowTextPalette,
+		.pre = chat->messageStyle(false, false).preCache.get(),
+		.blockquote = chat->coloredQuoteCache(
+			false,
+			_history->peer->colorIndex()),
+		.colors = chat->highlightColors(),
+		.spoiler = Text::DefaultSpoilerCache(),
+		.now = context.now,
+		.pausedEmoji = context.paused
+			|| PowerSaving::On(PowerSaving::kEmojiChat),
+		.pausedSpoiler = context.paused
+			|| PowerSaving::On(PowerSaving::kChatSpoiler),
+		.useFullWidth = true,
+	});
+}
+
+bool NewsRow::paintPreview(
+		QPainter &p,
+		const NewsRowPaintContext &context,
+		QRect media,
+		QRect badge,
+		ImageRoundRadius radius) {
+	if (!_preview || media.isEmpty()) {
 		return false;
 	}
+	const auto expanded = (_expanded != 0);
+	if (expanded
+		&& !style::rtlrect(badge, context.width).intersects(context.clip)) {
+		return _photoMedia
+			? PhotoThumbnail(_photoMedia.get(), expanded).loading
+			: (_documentMedia
+				&& DocumentThumbnail(_documentMedia.get()).loading);
+	}
 	validatePreviewMedia();
-	const auto side = _metrics.thumb;
-	const auto thumb = QRect(
-		context.width - st::newsRowPadding.right() - side,
-		st::newsRowPadding.top(),
-		side,
-		side);
-	const auto rect = style::rtlrect(thumb, context.width);
+	const auto rect = style::rtlrect(media, context.width);
+	const auto size = rect.size();
 	const auto thumbnail = _photoMedia
-		? PhotoThumbnail(_photoMedia.get())
+		? PhotoThumbnail(_photoMedia.get(), expanded)
 		: DocumentThumbnail(_documentMedia.get());
+	const auto round = (radius == ImageRoundRadius::Large)
+		? st::roundRadiusLarge
+		: st::roundRadiusSmall;
 	{
 		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
 		p.setBrush(st::newsRowThumbBg);
-		p.drawRoundedRect(rect, st::roundRadiusSmall, st::roundRadiusSmall);
+		p.drawRoundedRect(rect, round, round);
 	}
 	if (const auto image = thumbnail.image) {
-		if (_preview.spoiler) {
-			validateSpoilerThumbnail(image);
+		if (expanded) {
+			const auto side = _metrics.thumb;
+			const auto frame = ExpandedFrameSize(image->size(), size);
+			const auto target = QRect(
+				rect.x() + (size.width() - frame.width()) / 2,
+				rect.y() + (size.height() - frame.height()) / 2,
+				frame.width(),
+				frame.height());
+			auto clip = QPainterPath();
+			clip.addRoundedRect(rect, round, round);
+			auto hq = PainterHighQualityEnabler(p);
+			p.save();
+			p.setClipPath(clip, Qt::IntersectClip);
+			if (_preview.spoiler) {
+				validateSpoilerThumbnail(image, ReducedSize(size, side));
+				p.drawImage(rect, _spoilerThumbnail);
+			} else if (thumbnail.blurred) {
+				const auto args = Images::PrepareArgs().blurred();
+				p.drawPixmap(
+					target,
+					image->pixSingle(ReducedSize(frame, side), args));
+			} else {
+				p.drawImage(target, image->original());
+			}
+			p.restore();
+		} else if (_preview.spoiler) {
+			validateSpoilerThumbnail(image, size);
 			p.drawImage(rect.topLeft(), _spoilerThumbnail);
 		} else {
 			auto args = Images::PrepareArgs{
-				.options = Images::Option::RoundSmall,
-				.outer = { side, side },
+				.options = Images::RoundOptions(radius),
+				.outer = size,
 			};
 			if (thumbnail.blurred) {
 				args = args.blurred();
 			}
 			p.drawPixmap(
 				rect.topLeft(),
-				image->pixSingle(CoverSize(image->size(), side), args));
+				image->pixSingle(CoverSize(image->size(), size), args));
 		}
 	}
 	if (_preview.spoiler) {
@@ -967,13 +1324,12 @@ bool NewsRow::paintPreview(QPainter &p, const NewsRowPaintContext &context) {
 		FillSpoilerRect(
 			p,
 			rect,
-			Images::CornersMaskRef(
-				Images::CornersMask(ImageRoundRadius::Small)),
+			Images::CornersMaskRef(Images::CornersMask(radius)),
 			DefaultImageSpoiler().frame(_spoiler->index(context.now, paused)),
 			_cornersCache);
 	}
 	if (_preview.duration) {
-		paintDuration(p, thumb, context.width);
+		paintDuration(p, badge, context.width);
 	}
 	return thumbnail.loading;
 }
@@ -984,12 +1340,18 @@ void NewsRow::paintDuration(QPainter &p, QRect thumb, int outerWidth) const {
 	const auto text = FormatDurationText(_preview.document->duration() / 1000);
 	const auto width = font->width(text) + 2 * padding.x();
 	const auto height = font->height + 2 * padding.y();
+	const auto left = thumb.x() + thumb.width() - st::msgDateImgDelta - width;
 	const auto badge = style::rtlrect(
-		thumb.x() + thumb.width() - st::msgDateImgDelta - width,
+		left,
 		thumb.y() + thumb.height() - st::msgDateImgDelta - height,
 		width,
 		height,
 		outerWidth);
+	const auto clip = (_expanded != 0) && (left < thumb.x());
+	if (clip) {
+		p.save();
+		p.setClipRect(style::rtlrect(thumb, outerWidth), Qt::IntersectClip);
+	}
 	{
 		auto hq = PainterHighQualityEnabler(p);
 		const auto radius = height / 2;
@@ -1003,18 +1365,22 @@ void NewsRow::paintDuration(QPainter &p, QRect thumb, int outerWidth) const {
 		badge.x() + padding.x(),
 		badge.y() + padding.y() + font->ascent,
 		text);
+	if (clip) {
+		p.restore();
+	}
 }
 
-void NewsRow::validateSpoilerThumbnail(not_null<const Image*> image) {
+void NewsRow::validateSpoilerThumbnail(
+		not_null<const Image*> image,
+		QSize size) {
 	const auto key = image->original().cacheKey();
 	const auto ratio = style::DevicePixelRatio();
-	const auto side = _metrics.thumb;
 	if (_spoilerThumbnailKey == key
-		&& _spoilerThumbnail.size() == QSize(side, side) * ratio
+		&& _spoilerThumbnail.size() == size * ratio
 		&& _spoilerThumbnail.devicePixelRatio() == ratio) {
 		return;
 	}
-	_spoilerThumbnail = PrepareSpoilerThumbnail(image, side);
+	_spoilerThumbnail = PrepareSpoilerThumbnail(image, size, (_expanded != 0));
 	_spoilerThumbnailKey = key;
 }
 
@@ -1025,6 +1391,11 @@ void NewsRow::validatePreviewMedia() {
 			if (const auto size = PhotoRequestSize(photo)) {
 				_photoMedia->wanted(*size, _preview.origin);
 			}
+		}
+		if (_expanded
+			&& !_preview.spoiler
+			&& PhotoRequestSize(photo) != Data::PhotoSize::Thumbnail) {
+			_photoMedia->automaticLoad(_preview.origin, _history->peer);
 		}
 	} else if (const auto document = _preview.document) {
 		if (!_documentMedia) {
