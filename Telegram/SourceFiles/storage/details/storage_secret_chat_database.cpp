@@ -757,7 +757,7 @@ bool SecretChatDatabase::put(
 			4,
 			value.constData(),
 			value.size(),
-			SQLITE_TRANSIENT) == SQLITE_OK
+			SQLITE_STATIC) == SQLITE_OK
 		&& write(statement.get());
 }
 
