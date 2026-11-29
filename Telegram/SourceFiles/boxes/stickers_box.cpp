@@ -768,6 +768,8 @@ void StickersBox::refreshTabs() {
 		return;
 	}
 
+	const auto requested = _tabIndices.value(_tabs->activeSection(), _section);
+	const auto target = indices.contains(requested) ? requested : _section;
 	const auto focused = _tabs->hasFocus()
 		? std::optional(_tabIndices.value(
 			_tabs->accessibilityBrowsedSection(),
@@ -776,15 +778,16 @@ void StickersBox::refreshTabs() {
 	_tabIndices = std::move(indices);
 	_tabLabels = std::move(labels);
 	_tabs->setSections(_tabLabels);
-	const auto hidden = !_tabIndices.contains(_section)
+	const auto targetIndex = _tabIndices.indexOf(target);
+	const auto hidden = (targetIndex < 0)
 		&& (_section == Section::Archived
 			|| _section == Section::Featured
 			|| _section == Section::Masks);
 	if (hidden) {
 		switchTab();
 	} else {
-		_ignoreTabActivation = true;
-		_tabs->setActiveSectionFast(_tabIndices.indexOf(_section));
+		_ignoreTabActivation = (target == _section);
+		_tabs->setActiveSectionFast(targetIndex);
 		_ignoreTabActivation = false;
 	}
 	updateTabsGeometry();
