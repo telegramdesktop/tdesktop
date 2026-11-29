@@ -420,7 +420,7 @@ void FoldContent(
 			2,
 			key.constData(),
 			key.size(),
-			SQLITE_TRANSIENT) == SQLITE_OK
+			SQLITE_STATIC) == SQLITE_OK
 		&& tdesktop_sqlite3_step(attach.get()) == SQLITE_DONE;
 }
 
