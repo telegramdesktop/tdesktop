@@ -77,6 +77,7 @@ enum class SendFilesAllow {
 	Gifs = (1 << 6),
 	EmojiWithoutPremium = (1 << 7),
 	Texts = (1 << 8),
+	Voice = (1 << 9),
 };
 inline constexpr bool is_flag_type(SendFilesAllow) { return true; }
 using SendFilesLimits = base::flags<SendFilesAllow>;

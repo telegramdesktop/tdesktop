@@ -174,7 +174,8 @@ void PaintMediaBadge(
 	auto from = 0;
 	auto groupType = AlbumType::None;
 	for (auto i = 0; i != int(files.size()); ++i) {
-		const auto fileGroupType = (SendsAnimationAsGif(files[i])
+		const auto fileGroupType = (files[i].sendAsVoice
+			|| SendsAnimationAsGif(files[i])
 			|| files[i].sendsVideoAsGif())
 			? AlbumType::None
 			: GroupTypeForFile(
@@ -217,7 +218,20 @@ PreparedFile &PreparedFile::operator=(PreparedFile &&other) = default;
 PreparedFile::~PreparedFile() = default;
 
 bool PreparedFile::canBeInAlbumType(AlbumType album) const {
-	return CanBeInAlbumType(type, album);
+	return !sendAsVoice && CanBeInAlbumType(type, album);
+}
+
+bool PreparedFile::canSendAsVoice() const {
+	if (path.isEmpty()
+		|| !content.isEmpty()
+		|| !information
+		|| archive
+		|| type != Type::Music) {
+		return false;
+	}
+	const auto song = std::get_if<PreparedFileInformation::Song>(
+		&information->media);
+	return song && song->isOggOpus;
 }
 
 bool PreparedFile::isSticker() const {
@@ -389,7 +403,8 @@ bool PreparedList::canBeSentInSlowmodeWith(const PreparedList &other) const {
 	const auto has = [&](Type type) {
 		return ranges::contains(all, type, &PreparedFile::type);
 	};
-	const auto hasNonGrouping = has(Type::None);
+	const auto hasNonGrouping = has(Type::None)
+		|| ranges::any_of(all, &PreparedFile::sendAsVoice);
 	const auto hasPhotos = has(Type::Photo);
 	const auto hasFiles = has(Type::File);
 	const auto hasVideos = has(Type::Video);
@@ -449,6 +464,10 @@ bool PreparedList::hasGroupOption(bool slowmode) const {
 	using Type = PreparedFile::Type;
 	auto lastType = Type::None;
 	for (const auto &file : files) {
+		if (file.sendAsVoice) {
+			lastType = Type::None;
+			continue;
+		}
 		if ((file.type == lastType)
 			|| (file.type == Type::Video && lastType == Type::Photo)
 			|| (file.type == Type::Photo && lastType == Type::Video)

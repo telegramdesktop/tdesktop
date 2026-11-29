@@ -105,7 +105,9 @@ void SingleFilePreview::preparePreview(const PreparedFile &file) {
 
 		data.name = Text::FormatSongName(filename, songTitle, songPerformer)
 			.string();
-		data.statusText = FormatSizeText(fileinfo.size());
+		data.statusText = file.sendAsVoice
+			? tr::lng_in_dlg_audio(tr::now)
+			: FormatSizeText(fileinfo.size());
 	}
 	auto caption = TextWithEntities{
 		file.caption.text,

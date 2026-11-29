@@ -1537,6 +1537,8 @@ public:
 		return 0;
 	}
 
+	[[nodiscard]] bool isOggOpus() const;
+
 	QString title() {
 		return _title;
 	}
@@ -1573,6 +1575,17 @@ private:
 
 };
 
+bool FFMpegAttributesReader::isOggOpus() const {
+	const auto params = fmtContext->streams[streamId]->codecpar;
+	const auto container = std::string_view(fmtContext->iformat->name);
+	const auto channels = params->ch_layout.nb_channels;
+	return (fmtContext->nb_streams == 1)
+		&& (container == "ogg")
+		&& (params->codec_id == AV_CODEC_ID_OPUS)
+		&& (channels >= 1)
+		&& (channels <= 2);
+}
+
 namespace Player {
 
 Ui::PreparedFileInformation PrepareForSending(
@@ -1586,6 +1599,7 @@ Ui::PreparedFileInformation PrepareForSending(
 		result.title = reader.title();
 		result.performer = reader.performer();
 		result.cover = reader.cover();
+		result.isOggOpus = reader.isOggOpus();
 	}
 	return { .media = result };
 }
@@ -1615,11 +1629,18 @@ public:
 		QVector<uint16> peaks;
 		peaks.reserve(Media::Player::kWaveformSamplesCount);
 
-		auto fmt = format();
+		const auto fmt = format();
+		const auto is8Bit = (fmt == AL_FORMAT_MONO8)
+			|| (fmt == AL_FORMAT_STEREO8);
+		const auto bytesPerSample = is8Bit
+			? sizeof(uchar)
+			: sizeof(int16);
+		const auto bins = Media::Player::kWaveformSamplesCount;
+		const auto step = bytesPerSample * bins;
 		auto peak = uint16(0);
 		auto callback = [&](uint16 sample) {
 			accumulate_max(peak, sample);
-			sumbytes += Media::Player::kWaveformSamplesCount;
+			sumbytes += step;
 			if (sumbytes >= countbytes) {
 				sumbytes -= countbytes;
 				peaks.push_back(peak);
@@ -1636,8 +1657,12 @@ public:
 				break;
 			}
 			Assert(v::is<bytes::const_span>(result));
-			const auto sampleBytes = v::get<bytes::const_span>(result);
-			Assert(!sampleBytes.empty());
+			const auto pcm = v::get<bytes::const_span>(result);
+			Assert(!pcm.empty());
+			const auto remaining = countbytes - processed;
+			const auto length = int64(pcm.size());
+			const auto size = std::min(length, remaining);
+			const auto sampleBytes = pcm.subspan(0, size);
 			if (fmt == AL_FORMAT_MONO8 || fmt == AL_FORMAT_STEREO8) {
 				Media::Audio::IterateSamples<uchar>(sampleBytes, callback);
 			} else if (fmt == AL_FORMAT_MONO16 || fmt == AL_FORMAT_STEREO16) {
