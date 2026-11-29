@@ -352,6 +352,9 @@ DeletionResult Account::beginSecretChatDeletion(
 	})) {
 		return {};
 	}
+	if (EncodeDeletion(request).isEmpty()) {
+		return {};
+	}
 	bytes::set_random(bytes::make_span(request.token));
 	const auto token = request.token;
 	state.operations.push_back({

@@ -2286,6 +2286,11 @@ bool Chat::applyInboundAction(
 		const SecretApi::MTPDecryptedMessageAction &action) {
 	if (action.type()
 		== SecretApi::mtpc_decryptedMessageActionDeleteMessages) {
+		if (!randomId) {
+			LOG(("SecretChats Info: malformed delete random_id in chat %1."
+				).arg(_state.rawId));
+			return true;
+		}
 		const auto duplicate = hasSeenRandomId(randomId);
 		if (!duplicate) {
 			return false;
