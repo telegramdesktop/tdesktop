@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/random.h"
 #include "base/unixtime.h"
 #include "boxes/peers/edit_participants_box.h" // SubscribeToMigration.
+#include "calls/broadcast/calls_broadcast_unified_player.h"
 #include "calls/group/calls_group_common.h"
 #include "calls/group/calls_group_messages.h"
 #include "calls/calls_instance.h"
@@ -1298,8 +1299,16 @@ void GroupCall::addVideoOutput(
 		}
 	} else if (_instance) {
 		_instance->addIncomingVideoOutput(endpoint, std::move(sink.data));
+	} else if (_broadcast && endpoint == Data::RtmpEndpointId()) {
+		_broadcast->setVideoSink(std::move(sink.data));
 	} else {
 		_pendingVideoOutputs.emplace(endpoint, std::move(sink));
+	}
+}
+
+void GroupCall::addPendingVideoOutputs() {
+	for (auto &[endpoint, sink] : base::take(_pendingVideoOutputs)) {
+		addVideoOutput(endpoint, std::move(sink));
 	}
 }
 
@@ -2963,9 +2972,7 @@ bool GroupCall::tryCreateController() {
 
 	updateInstanceMuteState();
 	updateInstanceVolumes();
-	for (auto &[endpoint, sink] : base::take(_pendingVideoOutputs)) {
-		_instance->addIncomingVideoOutput(endpoint, std::move(sink.data));
-	}
+	addPendingVideoOutputs();
 	//raw->setAudioOutputDuckingEnabled(settings.callAudioDuckingEnabled());
 	return true;
 }
@@ -3263,6 +3270,9 @@ float64 GroupCall::singleSourceVolumeValue() const {
 }
 
 void GroupCall::updateInstanceVolumes() {
+	if (_broadcast) {
+		_broadcast->setVolume(singleSourceVolumeValue());
+	}
 	const auto real = lookupReal();
 	if (!real || !_instance) {
 		return;
@@ -3888,6 +3898,7 @@ MTPInputGroupCall GroupCall::inputCallSafe() const {
 }
 
 void GroupCall::destroyController() {
+	_broadcast = nullptr;
 	if (_instance) {
 		DEBUG_LOG(("Call Info: Destroying call controller.."));
 		invalidate_weak_ptrs(&_instanceGuard);

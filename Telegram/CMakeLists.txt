@@ -508,6 +508,12 @@ PRIVATE
     calls/broadcast/calls_broadcast_controller.h
     calls/broadcast/calls_broadcast_fetcher.cpp
     calls/broadcast/calls_broadcast_fetcher.h
+    calls/broadcast/calls_broadcast_session.cpp
+    calls/broadcast/calls_broadcast_session.h
+    calls/broadcast/calls_broadcast_unified_part.cpp
+    calls/broadcast/calls_broadcast_unified_part.h
+    calls/broadcast/calls_broadcast_unified_player.cpp
+    calls/broadcast/calls_broadcast_unified_player.h
     calls/group/calls_choose_join_as.cpp
     calls/group/calls_choose_join_as.h
     calls/group/calls_cover_item.cpp

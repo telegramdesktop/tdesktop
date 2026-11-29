@@ -88,17 +88,27 @@ Fetcher::Fetcher(
 , _format(format) {
 }
 
-void Fetcher::requestLiveEdge(Fn<void(int64 edge, bool rejoin)> done) {
+void Fetcher::setStreamDcId(MTP::DcId streamDcId) {
+	_dcId = MTP::groupCallStreamDcId(streamDcId);
+}
+
+void Fetcher::requestLiveEdge(Fn<void(
+		int64 edge,
+		bool rejoin,
+		std::optional<bool> empty)> done) {
 	if (_format == Format::Listener) {
-		done(int64(base::unixtime::now()) * 1000, false);
+		const auto now = int64(base::unixtime::now()) * 1000;
+		done(now, false, std::nullopt);
 		return;
 	}
 	_api.request(MTPphone_GetGroupCallStreamChannels(
 		_call
 	)).done([=](const MTPphone_GroupCallStreamChannels &result) {
-		done(LiveEdge(result), false);
+		const auto empty = result.data().vchannels().v.isEmpty();
+		done(LiveEdge(result), false, empty);
 	}).fail([=](const MTP::Error &error) {
-		done(0, error.type() == u"GROUPCALL_JOIN_MISSING"_q);
+		const auto type = error.type();
+		done(0, type == u"GROUPCALL_JOIN_MISSING"_q, std::nullopt);
 	}).handleAllErrors().toDC(_dcId).send();
 }
 

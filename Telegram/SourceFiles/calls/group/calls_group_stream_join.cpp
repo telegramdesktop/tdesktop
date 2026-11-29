@@ -7,7 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_filter_updates.h"
 #include "base/random.h"
+#include "calls/broadcast/calls_broadcast_unified_player.h"
 #include "calls/group/calls_group_call.h"
+#include "data/data_group_call.h"
+#include "data/data_peer.h"
+#include "main/main_session.h"
 
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
@@ -47,15 +51,48 @@ QByteArray GroupCall::StreamJoinParams(const MTPUpdates &result) {
 }
 
 void GroupCall::finishStreamJoin(uint32 ssrc, const Group::RtmpInfo *answer) {
+	const auto real = lookupReal();
 	if (_joinState.ssrc != ssrc || state() != State::Connecting) {
 		return;
-	} else if (answer && lookupReal()) {
+	} else if (answer && real) {
 		setRtmpInfo(*answer);
 		setInstanceMode(InstanceMode::Stream);
+		if (_broadcast) {
+			_broadcast->rejoined();
+		} else {
+			startBroadcast(real);
+		}
 	} else {
 		LOG(("Call Error: No stream answer in the join result."));
 		hangup();
 	}
+}
+
+void GroupCall::startBroadcast(not_null<Data::GroupCall*> real) {
+	const auto mtp = &_peer->session().mtp();
+	auto streamDcId = real->streamDcId();
+	if (!streamDcId) {
+		LOG(("Api Error: Empty stream_dc_id in groupCall."));
+		streamDcId = mtp->mainDcId();
+	}
+	_broadcast = std::make_unique<Broadcast::UnifiedPlayer>(
+		Broadcast::SessionDescriptor{
+			.mtp = mtp,
+			.call = inputCall(),
+			.streamDcId = streamDcId,
+			.requestRejoin = [=] { startRejoin(); },
+			.listed = [=](bool empty) { _emptyRtmp = empty; },
+		},
+		_playbackDeviceId.value());
+	real->streamDcIdChanges(
+	) | rpl::on_next([=](MTP::DcId id) {
+		if (_broadcast) {
+			_broadcast->setStreamDcId(id);
+		}
+	}, _lifetime);
+	addPendingVideoOutputs();
+	_broadcast->setVolume(singleSourceVolumeValue());
+	_broadcast->start();
 }
 
 } // namespace Calls

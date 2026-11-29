@@ -61,6 +61,10 @@ enum class Error;
 class Messages;
 } // namespace Calls::Group
 
+namespace Calls::Broadcast {
+class UnifiedPlayer;
+} // namespace Calls::Broadcast
+
 namespace Calls {
 
 struct InviteRequest;
@@ -591,6 +595,7 @@ private:
 	[[nodiscard]] static QByteArray StreamJoinParams(
 		const MTPUpdates &result);
 	void finishStreamJoin(uint32 ssrc, const Group::RtmpInfo *answer);
+	void startBroadcast(not_null<Data::GroupCall*> real);
 	void refreshLastBlockAndJoin();
 	void requestSubchainBlocks(int subchain, int height);
 	void sendOutboundBlock(QByteArray block);
@@ -638,6 +643,7 @@ private:
 	void setScreenEndpoint(std::string endpoint);
 	void setCameraEndpoint(std::string endpoint);
 	void addVideoOutput(const std::string &endpoint, SinkPointer sink);
+	void addPendingVideoOutputs();
 	void setVideoEndpointLarge(VideoEndpoint endpoint);
 
 	void markEndpointActive(
@@ -761,6 +767,7 @@ private:
 	Webrtc::DeviceResolver _playbackDeviceId;
 	Webrtc::DeviceResolver _captureDeviceId;
 	Webrtc::DeviceResolver _cameraDeviceId;
+	std::unique_ptr<Broadcast::UnifiedPlayer> _broadcast;
 
 	std::shared_ptr<GlobalShortcutManager> _shortcutManager;
 	std::shared_ptr<GlobalShortcutValue> _pushToTalk;

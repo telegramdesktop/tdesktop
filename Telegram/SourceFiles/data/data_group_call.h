@@ -116,6 +116,12 @@ public:
 	[[nodiscard]] rpl::producer<TimeId> scheduleDateChanges() const {
 		return _scheduleDate.changes();
 	}
+	[[nodiscard]] MTP::DcId streamDcId() const {
+		return _streamDcId.current();
+	}
+	[[nodiscard]] rpl::producer<MTP::DcId> streamDcIdChanges() const {
+		return _streamDcId.changes();
+	}
 	[[nodiscard]] bool scheduleStartSubscribed() const {
 		return _scheduleStartSubscribed.current();
 	}
@@ -286,6 +292,7 @@ private:
 	rpl::variable<int> _messagesMinPrice = 0;
 	rpl::variable<TimeId> _recordStartDate = 0;
 	rpl::variable<TimeId> _scheduleDate = 0;
+	rpl::variable<MTP::DcId> _streamDcId = 0;
 	rpl::variable<bool> _scheduleStartSubscribed = false;
 
 	base::flat_map<uint32, LastSpokeTimes> _unknownSpokenSsrcs;

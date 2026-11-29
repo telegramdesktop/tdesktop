@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "calls/broadcast/calls_broadcast_controller.h"
+#include "calls/broadcast/calls_broadcast_unified_part.h"
 #include "tests/test_named_checks.hpp"
 
 #include <algorithm>
@@ -1627,6 +1628,205 @@ void HoldFirstAndRejoin(Host &host, Controller &controller) {
 	});
 }
 
+struct HeaderFields {
+	uint32 signature = 0xa12e810d;
+	QByteArray container = "mp4";
+	int32 count = 1;
+	int32 offset = 0;
+	QByteArray endpoint;
+	int32 rotation = 0;
+};
+
+struct NamedValue {
+	const char *name = nullptr;
+	int64 got = 0;
+	int64 expected = 0;
+};
+
+[[nodiscard]] QByteArray LittleEndian(uint32 value) {
+	auto result = QByteArray();
+	for (auto i = 0; i != 4; ++i) {
+		result.append(char((value >> (8 * i)) & 0xFF));
+	}
+	return result;
+}
+
+[[nodiscard]] QByteArray TLString(const QByteArray &value) {
+	const auto size = uint32(value.size());
+	auto result = (size < 254)
+		? QByteArray(1, char(size))
+		: (QByteArray(1, char(254)) + LittleEndian(size).left(3));
+	result.append(value);
+	while (result.size() % 4) {
+		result.append(char(0));
+	}
+	return result;
+}
+
+[[nodiscard]] QByteArray UnifiedPart(
+		const HeaderFields &fields,
+		const char *payload = "ftyp") {
+	return LittleEndian(fields.signature)
+		+ TLString(fields.container)
+		+ LittleEndian(0)
+		+ LittleEndian(uint32(fields.count))
+		+ LittleEndian(uint32(fields.offset))
+		+ TLString(fields.endpoint)
+		+ LittleEndian(uint32(fields.rotation))
+		+ LittleEndian(0)
+		+ QByteArray(payload);
+}
+
+[[nodiscard]] std::optional<UnifiedHeader> Header(
+		int sliceOffset,
+		int rotation = 0) {
+	return UnifiedHeader{
+		.sliceOffset = sliceOffset,
+		.rotation = rotation,
+	};
+}
+
+[[nodiscard]] QString HeaderText(const std::optional<UnifiedHeader> &header) {
+	return header
+		? u"%1/%2"_q.arg(header->sliceOffset).arg(header->rotation)
+		: u"none"_q;
+}
+
+[[nodiscard]] QString ExpectHeader(
+		const QString &name,
+		const QByteArray &bytes,
+		const std::optional<UnifiedHeader> &expected) {
+	const auto got = HeaderText(ParseUnifiedHeader(bytes));
+	const auto wanted = HeaderText(expected);
+	return (got == wanted)
+		? QString()
+		: u"%1: got %2, expected %3"_q.arg(name, got, wanted);
+}
+
+[[nodiscard]] QString ExpectTruncated(
+		const QString &name,
+		const QByteArray &bytes,
+		int sliceOffset) {
+	for (auto size = 0; size <= sliceOffset; ++size) {
+		const auto failure = ExpectHeader(
+			u"%1 cut at %2"_q.arg(name).arg(size),
+			bytes.left(size),
+			std::nullopt);
+		if (!failure.isEmpty()) {
+			return failure;
+		}
+	}
+	return QString();
+}
+
+[[nodiscard]] QString ExpectValues(std::initializer_list<NamedValue> list) {
+	for (const auto &value : list) {
+		if (value.got != value.expected) {
+			return u"%1: got %2, expected %3"_q
+				.arg(QString::fromUtf8(value.name))
+				.arg(value.got)
+				.arg(value.expected);
+		}
+	}
+	return QString();
+}
+
+[[nodiscard]] QString CheckUnifiedHeader() {
+	const auto valid = UnifiedPart({});
+	const auto named = UnifiedPart({ .endpoint = "unified" });
+	const auto padded = UnifiedPart({ .endpoint = "ab" });
+	const auto longName = QByteArray(301, 'e');
+	const auto extended = UnifiedPart({ .endpoint = longName });
+	auto reserved = valid;
+	reserved[4] = char(255);
+	return FirstFailure({
+		ExpectHeader(u"valid"_q, valid, Header(32)),
+		ExpectTruncated(u"valid"_q, valid, 32),
+		ExpectHeader(u"short"_q, named, Header(36)),
+		ExpectTruncated(u"short"_q, named, 36),
+		ExpectHeader(u"padded"_q, padded, Header(32)),
+		ExpectTruncated(u"padded"_q, padded, 32),
+		ExpectHeader(u"extended"_q, extended, Header(336)),
+		ExpectTruncated(u"extended"_q, extended, 336),
+		ExpectHeader(u"reserved"_q, reserved, std::nullopt),
+		ExpectHeader(
+			u"offset"_q,
+			UnifiedPart({ .offset = 3 }, "skipftyp"),
+			Header(35)),
+		ExpectHeader(
+			u"offset past payload"_q,
+			UnifiedPart({ .offset = 4 }),
+			std::nullopt),
+		ExpectHeader(
+			u"rotation"_q,
+			UnifiedPart({ .rotation = 270 }),
+			Header(32, 270)),
+		ExpectHeader(
+			u"unknown rotation"_q,
+			UnifiedPart({ .rotation = 45 }),
+			Header(32)),
+		ExpectHeader(
+			u"signature"_q,
+			UnifiedPart({ .signature = 0xa12e810c }),
+			std::nullopt),
+		ExpectHeader(
+			u"zero count"_q,
+			UnifiedPart({ .count = 0 }),
+			std::nullopt),
+		ExpectHeader(
+			u"negative count"_q,
+			UnifiedPart({ .count = -1 }),
+			std::nullopt),
+		ExpectHeader(
+			u"two events"_q,
+			UnifiedPart({ .count = 2 }),
+			Header(32)),
+		ExpectHeader(
+			u"negative offset"_q,
+			UnifiedPart({ .offset = -1 }),
+			std::nullopt),
+	});
+}
+
+[[nodiscard]] QString CheckUnifiedPlacement() {
+	const auto first = PlacedPart{
+		.timestamp = 60000,
+		.start = PlacedStart(nullptr, 60000),
+		.audio = 48128,
+	};
+	const auto second = PlacedPart{
+		.timestamp = 61000,
+		.start = PlacedStart(&first, 61000),
+		.audio = 47104,
+	};
+	const auto silent = PlacedPart{
+		.timestamp = 62000,
+		.start = PlacedStart(&second, 62000),
+	};
+	const auto firstEnd = PlacedEnd(first);
+	const auto secondEnd = PlacedEnd(second);
+	const auto silentEnd = PlacedEnd(silent);
+	const auto anchor = 60250 * kUnifiedSamplesPerMs;
+	const auto middle = second.start + 24000;
+	return ExpectValues({
+		{ "first start", first.start, 2880000 },
+		{ "first end", firstEnd, 2928128 },
+		{ "chained start", second.start, 2928128 },
+		{ "chained end", secondEnd, 2975232 },
+		{ "anchor", PlacedPosition(first, anchor), 60250 },
+		{ "part start", PlacedPosition(second, second.start), 61000 },
+		{ "intra-part", PlacedPosition(second, middle), 61500 },
+		{ "nominal end", PlacedPosition(first, firstEnd), 61000 },
+		{ "short end", PlacedPosition(second, secondEnd), 61981 },
+		{ "silent start", silent.start, 2975232 },
+		{ "silent end", silentEnd, 3023232 },
+		{ "silent played", PlacedPosition(silent, silentEnd), 63000 },
+		{ "after silent", PlacedStart(&silent, 63000), 3024000 },
+		{ "gap", PlacedStart(&second, 63000), 3024000 },
+		{ "fresh jump", PlacedStart(nullptr, 61000), 2928000 },
+	});
+}
+
 struct Step {
 	crl::time at = 0;
 	int64 timestamp = 0;
@@ -2384,6 +2584,8 @@ void RaiseMedium(Host &host, Controller &controller) {
 		{ "parts.mapping", CheckPartsMapping },
 		{ "parts.refetch", CheckPartsRefetch },
 		{ "parts.discard", CheckDiscard },
+		{ "parts.unified-header", CheckUnifiedHeader },
+		{ "parts.unified-placement", CheckUnifiedPlacement },
 	};
 }
 

@@ -540,6 +540,9 @@ void GroupCall::applyCallFields(const MTPDgroupCall &data) {
 		_recordStartDate = data.vrecord_start_date().value_or_empty();
 	}
 	_scheduleDate = data.vschedule_date().value_or_empty();
+	if (const auto streamDcId = data.vstream_dc_id()) {
+		_streamDcId = MTP::BareDcId(streamDcId->v);
+	}
 	_scheduleStartSubscribed = data.is_schedule_start_subscribed();
 	_unmutedVideoLimit = data.vunmuted_video_limit().v;
 	_allParticipantsLoaded

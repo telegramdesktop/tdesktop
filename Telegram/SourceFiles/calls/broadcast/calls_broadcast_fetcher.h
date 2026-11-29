@@ -20,7 +20,11 @@ public:
 		MTP::DcId streamDcId,
 		Format format);
 
-	void requestLiveEdge(Fn<void(int64 edge, bool rejoin)> done);
+	void setStreamDcId(MTP::DcId streamDcId);
+	void requestLiveEdge(Fn<void(
+		int64 edge,
+		bool rejoin,
+		std::optional<bool> empty)> done);
 	void loadPart(
 		uint64 id,
 		const PartRequest &request,
@@ -30,7 +34,7 @@ public:
 private:
 	MTP::Sender _api;
 	const MTPInputGroupCall _call;
-	const MTP::ShiftedDcId _dcId = 0;
+	MTP::ShiftedDcId _dcId = 0;
 	const Format _format = Format::Listener;
 	base::flat_map<uint64, mtpRequestId> _parts;
 
