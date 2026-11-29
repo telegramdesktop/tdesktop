@@ -170,7 +170,6 @@ void Chat::unloadPayloadAt(int index) {
 	WipeAndClear(record.entitiesTl);
 	WipeAndClear(record.mediaTl);
 	WipeAndClear(record.viaBotName);
-	record.file = {};
 	record.payloadLoaded = false;
 }
 

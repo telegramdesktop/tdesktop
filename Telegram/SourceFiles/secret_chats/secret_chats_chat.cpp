@@ -2722,20 +2722,41 @@ void Chat::applyMessagesRead(TimeId maxDate, TimeId readAt) {
 	auto deadlines = base::flat_map<int64, TimeId>();
 	auto complete = latest.has_value() && candidates.has_value();
 	const auto count = candidates ? int(candidates->size()) : 0;
-	for (auto index = 0; index != count; ++index) {
-		const auto i = cacheHead(std::move((*candidates)[index]));
-		auto &record = _history[i];
-		ensurePayloadAt(i);
-		if (record.payloadUnreadable) {
-			deadlines.emplace(record.msgId, readAt + record.ttl);
-			continue;
-		} else if (!record.payloadLoaded) {
-			complete = false;
-			break;
-		} else if (peerReportsOpen(record)) {
-			continue;
+	constexpr auto kChunk = 256;
+	for (auto lo = 0; lo < count && complete; lo += kChunk) {
+		const auto hi = std::min(lo + kChunk, count);
+		auto indexes = std::vector<int>();
+		indexes.reserve(hi - lo);
+		for (auto index = lo; index != hi; ++index) {
+			indexes.push_back(cacheHead(std::move((*candidates)[index])));
 		}
-		deadlines.emplace(record.msgId, readAt + record.ttl);
+		auto wasLoaded = std::vector<char>(indexes.size(), 0);
+		for (auto j = 0; j != int(indexes.size()); ++j) {
+			wasLoaded[j]
+				= _history[indexes[j]].payloadLoaded ? 1 : 0;
+		}
+		ensurePayloadsAt(indexes);
+		for (const auto index : indexes) {
+			const auto &record = _history[index];
+			if (record.payloadUnreadable) {
+				deadlines.emplace(record.msgId, readAt + record.ttl);
+				continue;
+			} else if (!record.payloadLoaded) {
+				complete = false;
+				break;
+			} else if (peerReportsOpen(record)) {
+				continue;
+			}
+			deadlines.emplace(record.msgId, readAt + record.ttl);
+		}
+		for (auto j = 0; j != int(indexes.size()); ++j) {
+			const auto index = indexes[j];
+			if (!wasLoaded[j]
+				&& !(index >= _windowLo
+					&& index <= _windowHi)) {
+				unloadPayloadAt(index);
+			}
+		}
 	}
 	const auto advanced = (readTillId > _state.outboxReadTillId);
 	if (complete && !advanced && deadlines.empty()) {
