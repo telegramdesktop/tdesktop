@@ -195,7 +195,7 @@ void Chat::adoptRekeyKey() {
 	_state.keyOutCount = 0;
 	_state.keyInCount = 0;
 	clearRekey();
-	afterProtocolCommit([=] { retryUnknownKeyParked(); });
+	afterProtocolCommit([this] { _owner->replayDeferredInbound(id()); });
 }
 
 void Chat::abortRekey(const QString &reason) {

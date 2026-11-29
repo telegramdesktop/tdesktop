@@ -64,7 +64,8 @@ void Instance::scheduleDeletionRetry() {
 		&& (_session->local().secretChatDeletionPending()
 			|| _inboundStorageRefused
 			|| _peerDeletionRetry
-			|| !_deferredInboundRetry.empty())) {
+			|| !_deferredInboundRetry.empty()
+			|| !_unknownKeyRetry.empty())) {
 		_deletionTimer.callOnce(_deletionRetryDelay);
 	}
 }

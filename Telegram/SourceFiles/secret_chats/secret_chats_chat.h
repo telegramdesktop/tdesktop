@@ -275,20 +275,13 @@ private:
 		int version = 2;
 	};
 
-	struct ParkedEnvelope {
-		QByteArray data;
-		TimeId date = 0;
-		EnvelopeFile file;
-	};
-
 	InboundAdmission processEnvelope(
-		ParkedEnvelope &&envelope,
-		bool allowPark);
+		const QByteArray &data,
+		TimeId date,
+		const EnvelopeFile &file);
 	[[nodiscard]] std::optional<Decrypted> tryDecrypt(
 		const QByteArray &key,
 		bytes::const_span sealed) const;
-	void retryUnknownKeyParked();
-	void processParked();
 	InboundAdmission handleDecrypted(
 		QByteArray object,
 		TimeId date,
@@ -452,9 +445,6 @@ private:
 
 	crl::time _resendWindowStart = 0;
 	int _resendServedInWindow = 0;
-
-	std::vector<ParkedEnvelope> _parkedEnvelopes;
-	std::vector<ParkedEnvelope> _unknownKeyParked;
 
 	base::flat_set<uint64> _seenRandomIds;
 	base::flat_set<uint64> _olderSeenRandomIds;

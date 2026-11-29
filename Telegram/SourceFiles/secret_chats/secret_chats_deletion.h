@@ -7,6 +7,7 @@ namespace SecretChats {
 enum class InboundAdmission {
 	Accepted,
 	Defer,
+	UnknownKey,
 	RetryStorage,
 };
 

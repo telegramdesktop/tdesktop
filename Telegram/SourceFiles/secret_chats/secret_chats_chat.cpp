@@ -63,8 +63,6 @@ using ChatHelpers::RecordEntities;
 
 constexpr auto kWrapperRandomBytes = 15;
 constexpr auto kSeenRandomIdsLimit = 8192;
-constexpr auto kMaxParkedEnvelopes = 64;
-constexpr auto kMaxUnknownKeyParked = 16;
 constexpr auto kMaxInboundTextLength = 64 * 1024;
 constexpr auto kPeerReportsOpenMaxTtl = 60;
 
@@ -688,7 +686,6 @@ void Chat::becomeReady() {
 	} else {
 		sendNotifyLayer();
 	}
-	processParked();
 	_owner->scheduleDeferredInboundReplay(id());
 }
 
@@ -1224,7 +1221,6 @@ bool Chat::wipeOutbox() {
 			}
 		}
 		_sendRetries.clear();
-		_parkedEnvelopes.clear();
 		wipePendingUploads();
 	});
 	return stored;
@@ -1256,14 +1252,13 @@ InboundAdmission Chat::handleEncrypted(
 		const QByteArray &data,
 		TimeId date,
 		const EnvelopeFile &file) {
-	return processEnvelope({ data, date, file }, true);
+	return processEnvelope(data, date, file);
 }
 
 InboundAdmission Chat::processEnvelope(
-	ParkedEnvelope &&envelope,
-	bool allowPark) {
-	const auto &data = envelope.data;
-	const auto date = envelope.date;
+		const QByteArray &data,
+		TimeId date,
+		const EnvelopeFile &file) {
 	if (_state.state == State::Closed) {
 		return InboundAdmission::Accepted;
 	} else if (_state.state != State::Ready) {
@@ -1283,7 +1278,7 @@ InboundAdmission Chat::processEnvelope(
 				base::take(decrypted->object),
 				date,
 				decrypted->version,
-				envelope.file,
+				file,
 				fingerprint,
 				sealed);
 		}
@@ -1294,7 +1289,7 @@ InboundAdmission Chat::processEnvelope(
 				base::take(decrypted->object),
 				date,
 				decrypted->version,
-				envelope.file,
+				file,
 				fingerprint,
 				sealed);
 		}
@@ -1318,22 +1313,16 @@ InboundAdmission Chat::processEnvelope(
 				base::take(decrypted->object),
 				date,
 				decrypted->version,
-				envelope.file,
+				file,
 				fingerprint,
 				sealed);
 		}
-	} else if (allowPark) {
-		if (_unknownKeyParked.size() >= kMaxUnknownKeyParked) {
-			_unknownKeyParked.erase(begin(_unknownKeyParked));
-		}
+	} else {
 		LOG(
 			("SecretChats Info: unknown key fingerprint in chat "
-				"%1, parked."
+				"%1, deferred."
 			).arg(_state.rawId));
-		_unknownKeyParked.push_back(std::move(envelope));
-	} else {
-		LOG(("SecretChats Error: unknown key fingerprint in chat %1."
-			).arg(_state.rawId));
+		return InboundAdmission::UnknownKey;
 	}
 	return admission;
 }
@@ -1361,21 +1350,6 @@ std::optional<Chat::Decrypted> Chat::tryDecrypt(
 			int(v2.error())
 		).arg(triedV1 ? u", v1 tried too"_q : QString()));
 	return std::nullopt;
-}
-
-void Chat::retryUnknownKeyParked() {
-	for (auto &envelope : base::take(_unknownKeyParked)) {
-		processEnvelope(std::move(envelope), false);
-	}
-}
-
-void Chat::processParked() {
-	if (_parkedEnvelopes.empty()) {
-		return;
-	}
-	for (auto &envelope : base::take(_parkedEnvelopes)) {
-		processEnvelope(std::move(envelope), true);
-	}
 }
 
 InboundAdmission Chat::handleDecrypted(

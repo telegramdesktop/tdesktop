@@ -95,10 +95,21 @@ void Instance::applyDifference(
 	}
 	auto refused = QVector<MTPEncryptedMessage>();
 	auto deferred = QVector<MTPEncryptedMessage>();
+	auto deferredChats = base::flat_set<SecretChatId>();
 	for (const auto &message : messages) {
 		switch (processMessage(message)) {
 		case InboundAdmission::Accepted: break;
-		case InboundAdmission::Defer: deferred.push_back(message); break;
+		case InboundAdmission::Defer:
+			deferredChats.insert(
+				secretChatIdFromRawId(
+					message.match([](const auto &data) {
+						return data.vchat_id().v;
+					})));
+			deferred.push_back(message);
+			break;
+		case InboundAdmission::UnknownKey:
+			deferred.push_back(message);
+			break;
 		case InboundAdmission::RetryStorage: refused.push_back(message);
 			break;
 		}
@@ -108,8 +119,8 @@ void Instance::applyDifference(
 		&& stateQts > 0
 		&& stateQts > _qts;
 	const auto saved = canAdvance
-		? advanceQts(stateQts, deferred)
-		: saveDeferredInbound(deferred, std::nullopt);
+		? advanceQts(stateQts, deferred, deferredChats)
+		: saveDeferredInbound(deferred, std::nullopt, deferredChats);
 	if (!saved) {
 		refused += deferred;
 	}
@@ -204,10 +215,11 @@ InboundAdmission Instance::processMessage(
 
 bool Instance::advanceQts(
 	int32 qts,
-	const QVector<MTPEncryptedMessage> &deferred) {
+		const QVector<MTPEncryptedMessage> &deferred,
+		const base::flat_set<SecretChatId> &deferredChats) {
 	const auto saved = deferred.empty()
 		? _session->local().writeSecretChatsQts(qts)
-		: saveDeferredInbound(deferred, qts);
+		: saveDeferredInbound(deferred, qts, deferredChats);
 	if (!saved) {
 		return false;
 	}
@@ -223,7 +235,15 @@ bool Instance::admitLiveMessage(
 	int32 qts) {
 	switch (processMessage(message)) {
 	case InboundAdmission::Accepted: return advanceQts(qts);
-	case InboundAdmission::Defer: return advanceQts(qts, { message });
+	case InboundAdmission::Defer:
+		return advanceQts(
+			qts,
+			{ message },
+			{ secretChatIdFromRawId(message.match([](const auto &data) {
+				return data.vchat_id().v;
+			})) });
+	case InboundAdmission::UnknownKey:
+		return advanceQts(qts, { message });
 	case InboundAdmission::RetryStorage: return false;
 	}
 	Unexpected("Inbound admission");
@@ -231,7 +251,8 @@ bool Instance::admitLiveMessage(
 
 bool Instance::saveDeferredInbound(
 		const QVector<MTPEncryptedMessage> &messages,
-			std::optional<int32> qts) {
+		std::optional<int32> qts,
+		const base::flat_set<SecretChatId> &deferredChats) {
 	if (messages.empty()) {
 		return true;
 	}
@@ -259,7 +280,11 @@ bool Instance::saveDeferredInbound(
 	for (const auto &row : rows) {
 		const auto chat = chatByRawId(rawIdFromSecretChatId(row.chatId));
 		if (!chat || chat->state().state == State::Ready) {
-			scheduleDeferredInboundReplay(row.chatId);
+			if (deferredChats.contains(row.chatId)) {
+				scheduleDeferredInboundReplay(row.chatId);
+			} else {
+				scheduleUnknownKeyReplay(row.chatId);
+			}
 		}
 	}
 	return true;
@@ -270,10 +295,26 @@ void Instance::scheduleDeferredInboundReplay(SecretChatId id) {
 	scheduleDeletionRetry();
 }
 
+void Instance::scheduleUnknownKeyReplay(SecretChatId id) {
+	_unknownKeyRetry.insert(id);
+	scheduleDeletionRetry();
+}
+
 void Instance::replayDeferredInbound(SecretChatId id) {
+	if (!_replayingDeferred.insert(id).second) {
+		_replayDeferredAgain.insert(id);
+		return;
+	}
+	const auto guard = gsl::finally([&] {
+		_replayingDeferred.remove(id);
+		if (_replayDeferredAgain.remove(id)) {
+			replayDeferredInbound(id);
+		}
+	});
 	auto &local = _session->local();
 	if (!local.hasStoredSecretChat(id)) {
 		_deferredInboundRetry.remove(id);
+		_unknownKeyRetry.remove(id);
 		return;
 	}
 	const auto rows = local.deferredSecretMessages(
@@ -284,6 +325,7 @@ void Instance::replayDeferredInbound(SecretChatId id) {
 		return;
 	} else if (rows->empty()) {
 		_deferredInboundRetry.remove(id);
+		_unknownKeyRetry.remove(id);
 		return;
 	}
 	const auto chat = loadStoredChat(id);
@@ -293,15 +335,18 @@ void Instance::replayDeferredInbound(SecretChatId id) {
 	} else if (chat->state().state == State::Closed) {
 		if (local.clearDeferredSecretMessages(id)) {
 			_deferredInboundRetry.remove(id);
+			_unknownKeyRetry.remove(id);
 		} else {
 			scheduleDeferredInboundReplay(id);
 		}
 		return;
 	} else if (chat->state().state != State::Ready) {
 		_deferredInboundRetry.remove(id);
+		_unknownKeyRetry.remove(id);
 		return;
 	}
 	scheduleDeferredInboundReplay(id);
+	auto keptUnknownKey = false;
 	for (const auto &row : *rows) {
 		if (row.value.isEmpty()
 			|| row.value.size() % sizeof(mtpPrime)) {
@@ -330,9 +375,12 @@ void Instance::replayDeferredInbound(SecretChatId id) {
 		}
 		const auto random = message.match([](const auto &data) {
 			return data.vrandom_id().v; });
-		if (DeliverEncrypted(
-			chat,
-			message) != InboundAdmission::Accepted
+		const auto admission = DeliverEncrypted(chat, message);
+		if (admission == InboundAdmission::UnknownKey) {
+			keptUnknownKey = true;
+			continue;
+		}
+		if (admission != InboundAdmission::Accepted
 			|| !local.removeDeferredSecretMessage(
 				id,
 				row.id,
@@ -340,14 +388,21 @@ void Instance::replayDeferredInbound(SecretChatId id) {
 			return;
 		}
 	}
-	if (rows->size() < kDeferredReplayBatch) {
+	if (keptUnknownKey) {
 		_deferredInboundRetry.remove(id);
+		scheduleUnknownKeyReplay(id);
+	} else if (rows->size() < kDeferredReplayBatch) {
+		_deferredInboundRetry.remove(id);
+		_unknownKeyRetry.remove(id);
 	}
 }
 
 void Instance::retryDeferredInbound() {
-	for (
-		const auto id : base::flat_set<SecretChatId>(_deferredInboundRetry)) {
+	auto ids = base::flat_set<SecretChatId>(_deferredInboundRetry);
+	for (const auto id : _unknownKeyRetry) {
+		ids.insert(id);
+	}
+	for (const auto id : ids) {
 		replayDeferredInbound(id);
 	}
 }

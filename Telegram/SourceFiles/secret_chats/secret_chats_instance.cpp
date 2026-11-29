@@ -295,6 +295,8 @@ void Instance::deleteChat(
 		_chats.erase(i);
 	}
 	_deferredInboundRetry.remove(id);
+	_unknownKeyRetry.remove(id);
+	_replayDeferredAgain.remove(id);
 	peer->setState(SecretChatState::Closed);
 	wipeChatMedia(id);
 	_session->data().deleteConversationLocally(peer);

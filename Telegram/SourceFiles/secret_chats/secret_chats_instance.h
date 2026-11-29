@@ -229,13 +229,17 @@ private:
 		const MTPEncryptedMessage &message,
 		int32 qts);
 	[[nodiscard]] bool advanceQts(
-		int32 qts, const QVector<MTPEncryptedMessage> &deferred = {});
+		int32 qts,
+		const QVector<MTPEncryptedMessage> &deferred = {},
+		const base::flat_set<SecretChatId> &deferredChats = {});
 	void replayDeferredInbound(SecretChatId id);
 	void scheduleDeferredInboundReplay(SecretChatId id);
+	void scheduleUnknownKeyReplay(SecretChatId id);
 	void retryDeferredInbound();
 	[[nodiscard]] bool saveDeferredInbound(
 		const QVector<MTPEncryptedMessage> &messages,
-			std::optional<int32> qts);
+		std::optional<int32> qts,
+		const base::flat_set<SecretChatId> &deferredChats = {});
 	void checkQtsGap();
 	void sendReceivedQueue();
 
@@ -271,6 +275,9 @@ private:
 	int32 _testDropNext = 0;
 	base::flat_map<int32, MTPEncryptedMessage> _pendingMessages;
 	base::flat_set<SecretChatId> _deferredInboundRetry;
+	base::flat_set<SecretChatId> _unknownKeyRetry;
+	base::flat_set<SecretChatId> _replayingDeferred;
+	base::flat_set<SecretChatId> _replayDeferredAgain;
 	base::Timer _qtsGapTimer;
 	base::Timer _receivedQueueTimer;
 	base::Timer _deletionTimer;
