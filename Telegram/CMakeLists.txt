@@ -502,8 +502,12 @@ PRIVATE
     boxes/url_auth_box.h
     boxes/username_box.cpp
     boxes/username_box.h
+    calls/broadcast/calls_broadcast_audio_part.cpp
+    calls/broadcast/calls_broadcast_audio_part.h
     calls/broadcast/calls_broadcast_controller.cpp
     calls/broadcast/calls_broadcast_controller.h
+    calls/broadcast/calls_broadcast_fetcher.cpp
+    calls/broadcast/calls_broadcast_fetcher.h
     calls/group/calls_choose_join_as.cpp
     calls/group/calls_choose_join_as.h
     calls/group/calls_cover_item.cpp

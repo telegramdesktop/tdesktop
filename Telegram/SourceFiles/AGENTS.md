@@ -360,7 +360,7 @@ This atlas divides Telegram Desktop's sources into named areas, ordered from fou
 
 ### calls/group — group calls and live streams
 - Paths: `SourceFiles/calls/group/`, `SourceFiles/calls/broadcast/`, `SourceFiles/media/view/media_view_video_stream*`
-- Group calls, video chats, RTMP streams and conferences: the `GroupCall` model with participants, video, screen sharing and encryption, the panel, members and viewport, in-call messages and paid reactions, invite, join-as, settings and recording boxes, and the live stream inside the media viewer. The broadcast playback controller in `calls/broadcast/` decides, from part answers on a host clock it is given, the live position, which parts to fetch, when each segment plays and each channel's quality, and uses neither tgcalls, MTP nor widgets.
+- Group calls, video chats, RTMP streams and conferences: the `GroupCall` model with participants, video, screen sharing and encryption, the panel, members and viewport, in-call messages and paid reactions, invite, join-as, settings and recording boxes, and the live stream inside the media viewer. The broadcast playback controller in `calls/broadcast/` decides, from part answers on a host clock it is given, the live position, which parts to fetch, when each segment plays and each channel's quality, and uses neither tgcalls, MTP nor widgets. The module's part fetcher is its only MTP user, loading parts and live edges from the call's stream DC, and its audio part reader reads each listener audio part's duration and video channel map through FFmpeg's demuxer.
 
 ## Features: Instant View and wallet
 

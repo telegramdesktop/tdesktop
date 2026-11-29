@@ -35,6 +35,11 @@ constexpr ShiftedDcId updaterDcId(DcId dcId) {
 	return ShiftDcId(dcId, kUpdaterDcShift);
 }
 
+// send(MTPupload_GetFile(), MTP::groupCallStreamDcId(dc)) - group call stream
+constexpr ShiftedDcId groupCallStreamDcId(DcId dcId) {
+	return ShiftDcId(dcId, kGroupCallStreamDcShift);
+}
+
 namespace details {
 
 constexpr ShiftedDcId downloadDcId(DcId dcId, int index) {
