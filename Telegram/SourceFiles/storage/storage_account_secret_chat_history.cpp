@@ -392,10 +392,20 @@ std::vector<QByteArray> Account::readSecretChatOutbox(
 	auto result = std::vector<QByteArray>();
 	result.reserve(rows->size());
 	for (auto &row : *rows) {
-		const auto op = SecretChats::DeserializeOutboxOp(row.value);
+		auto op = SecretChats::DeserializeOutboxOp(row.value);
 		if (!op || qint64(op->randomId) != row.id) {
+			if (op) {
+				SecretChats::WipeAndClear(op->wrapper);
+			}
+			for (auto &value : result) {
+				SecretChats::WipeAndClear(value);
+			}
+			for (auto &rest : *rows) {
+				SecretChats::WipeAndClear(rest.value);
+			}
 			return {};
 		}
+		SecretChats::WipeAndClear(op->wrapper);
 		result.push_back(std::move(row.value));
 	}
 	if (loaded) {
