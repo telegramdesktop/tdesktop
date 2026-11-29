@@ -739,31 +739,43 @@ void StickersBox::refreshTabs() {
 
 	const auto &stickers = session().data().stickers();
 
-	_tabIndices.clear();
-	auto sections = std::vector<QString>();
+	auto indices = QList<Section>();
+	auto labels = std::vector<QString>();
+	const auto add = [&](Section section, QString label) {
+		indices.push_back(section);
+		labels.push_back(std::move(label));
+	};
 	if (_installed.widget()) {
-		sections.push_back(tr::lng_stickers_installed_tab(tr::now));
-		_tabIndices.push_back(Section::Installed);
+		add(Section::Installed, tr::lng_stickers_installed_tab(tr::now));
 	}
 	if (_masks.widget()) {
-		sections.push_back(tr::lng_stickers_masks_tab(tr::now));
-		_tabIndices.push_back(Section::Masks);
+		add(Section::Masks, tr::lng_stickers_masks_tab(tr::now));
 	}
 	const auto showFeatured = _featured.widget()
 		&& (!stickers.featuredSetsOrder().isEmpty()
 			|| _section == Section::Featured);
 	if (showFeatured) {
-		sections.push_back(tr::lng_stickers_featured_tab(tr::now));
-		_tabIndices.push_back(Section::Featured);
+		add(Section::Featured, tr::lng_stickers_featured_tab(tr::now));
 	}
 	const auto showArchived = _archived.widget()
 		&& (!archivedSetsOrder().isEmpty()
 			|| _section == Section::Archived);
 	if (showArchived) {
-		sections.push_back(tr::lng_stickers_archived_tab(tr::now));
-		_tabIndices.push_back(Section::Archived);
+		add(Section::Archived, tr::lng_stickers_archived_tab(tr::now));
 	}
-	_tabs->setSections(sections);
+	if (indices == _tabIndices && labels == _tabLabels) {
+		updateTabsGeometry();
+		return;
+	}
+
+	const auto focused = _tabs->hasFocus()
+		? std::optional(_tabIndices.value(
+			_tabs->accessibilityBrowsedSection(),
+			_section))
+		: std::nullopt;
+	_tabIndices = std::move(indices);
+	_tabLabels = std::move(labels);
+	_tabs->setSections(_tabLabels);
 	const auto hidden = !_tabIndices.contains(_section)
 		&& (_section == Section::Archived
 			|| _section == Section::Featured
@@ -776,6 +788,11 @@ void StickersBox::refreshTabs() {
 		_ignoreTabActivation = false;
 	}
 	updateTabsGeometry();
+	if (focused) {
+		const auto index = int(_tabIndices.indexOf(*focused));
+		_tabs->restoreAccessibilityFocus(
+			(index >= 0) ? index : _tabs->activeSection());
+	}
 }
 
 void StickersBox::loadMoreArchived() {
@@ -884,6 +901,7 @@ void StickersBox::switchTab() {
 		_localOrder = _tab->widget()->fullOrder();
 		_localRemoved = _tab->widget()->removedSets();
 	}
+	const auto hadInnerFocus = Ui::InFocusChain(_tab->widget());
 	auto wasCache = grabContentCache();
 	const auto wasIndex = _tab->index();
 	_tab->saveScrollTop();
@@ -909,11 +927,19 @@ void StickersBox::switchTab() {
 	_slideAnimation->start(slideLeft, [=] { update(); }, st::slideDuration);
 	setInnerVisible(false);
 
-	setFocus();
+	if (hadInnerFocus) {
+		setFocus();
+	}
 	update();
 }
 
 QPixmap StickersBox::grabContentCache() {
+	if (_tabs->hasFocus()) {
+		_tabs->setUpdatesEnabled(false);
+		auto result = grabInnerCache();
+		_tabs->setUpdatesEnabled(true);
+		return result;
+	}
 	_tabs->hide();
 	auto result = grabInnerCache();
 	_tabs->show();
