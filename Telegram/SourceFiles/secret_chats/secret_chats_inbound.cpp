@@ -55,7 +55,9 @@ void Instance::handleUpdate(const MTPDupdateNewEncryptedMessage &data) {
 		return;
 	}
 	if (_inboundStorageRefused) {
-		_pendingMessages.emplace(qts, data.vmessage());
+		if (_pendingMessages.size() < Instance::kMaxRefusedInbound) {
+			_pendingMessages.emplace(qts, data.vmessage());
+		}
 		scheduleDeletionRetry();
 		return;
 	}

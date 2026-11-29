@@ -100,6 +100,9 @@ void Instance::retainRefusedDifference(
 				data.vrandom_id().v);
 		});
 	};
+	if (_refusedDifferenceDropped) {
+		return;
+	}
 	for (const auto &message : messages) {
 		if (!ranges::any_of(
 			_refusedDifference,
@@ -108,6 +111,13 @@ void Instance::retainRefusedDifference(
 					existing) == identity(
 					message);
 			})) {
+			if (_refusedDifference.size()
+				>= Instance::kMaxRefusedInbound) {
+				_refusedDifference.clear();
+				_refusedDifferenceQts = -1;
+				_refusedDifferenceDropped = true;
+				return;
+			}
 			_refusedDifference.push_back(message);
 		}
 	}
@@ -119,7 +129,10 @@ void Instance::retryRefusedInbound() {
 		return;
 	}
 	_inboundStorageRefused = false;
-	if (_refusedDifferenceQts >= 0) {
+	if (_refusedDifferenceDropped) {
+		_refusedDifferenceDropped = false;
+		_session->updates().getDifference();
+	} else if (_refusedDifferenceQts >= 0) {
 		auto messages = base::take(_refusedDifference);
 		const auto qts = std::exchange(_refusedDifferenceQts, -1);
 		applyDifference(messages, qts);

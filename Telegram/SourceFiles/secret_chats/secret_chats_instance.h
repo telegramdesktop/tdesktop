@@ -294,6 +294,8 @@ private:
 	bool _inboundStorageRefused = false;
 	QVector<MTPEncryptedMessage> _refusedDifference;
 	int32 _refusedDifferenceQts = -1;
+	bool _refusedDifferenceDropped = false;
+	static constexpr auto kMaxRefusedInbound = 1024;
 
 	rpl::lifetime _lifetime;
 
