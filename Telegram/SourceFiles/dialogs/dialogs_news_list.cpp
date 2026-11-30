@@ -127,6 +127,7 @@ struct NewsList::Ads {
 		base::unique_qptr<NewsAd> widget;
 		int postsAfter = 0;
 		int slot = -1;
+		std::optional<int> keptGap;
 		bool first = false;
 	};
 
@@ -820,11 +821,20 @@ int NewsList::placeAd(int row, int posts, int top, int newWidth) {
 		return top;
 	}
 	auto &entry = ads->list[ads->shown];
+	const auto gap = top - ads->lastBottom;
+	const auto spaced = (gap >= kAdScreensBetween * ads->viewport);
+	const auto kept = (ads->lastSlot >= 0)
+		&& !spaced
+		&& (posts == entry.slot)
+		&& entry.widget
+		&& !entry.widget->isHidden()
+		&& ((entry.widget->expanded() != _expanded)
+			|| (entry.keptGap == gap));
 	const auto counted = (ads->lastSlot < 0)
 		? (posts >= entry.postsAfter)
 		: ((posts - ads->lastSlot >= entry.postsAfter)
 			&& (ads->viewport > 0)
-			&& (top - ads->lastBottom >= kAdScreensBetween * ads->viewport));
+			&& (spaced || kept));
 	const auto fits = counted
 		&& (posts >= entry.slot)
 		&& (entry.slot >= 0 || ads->removedSlot <= ads->lastSlot)
@@ -856,10 +866,12 @@ int NewsList::placeAd(int row, int posts, int top, int newWidth) {
 		ads->list[ads->shown - 1].widget->setSeparator(true);
 	}
 	const auto widget = entry.widget.get();
+	widget->setExpanded(_expanded);
 	widget->resizeToWidth(newWidth);
 	widget->moveToLeft(0, top, newWidth);
 	widget->show();
 	entry.slot = posts;
+	entry.keptGap = kept ? std::make_optional(gap) : std::nullopt;
 	if (ads->removedSlot <= posts) {
 		ads->removedSlot = -1;
 	}
@@ -1670,10 +1682,16 @@ int NewsList::resizeGetHeight(int newWidth) {
 			[&](const auto &row) {
 				return !row->covered() && !_hidden.contains(row.get());
 			});
+		const auto viewport = viewportHeight();
+		if (ads->viewport != viewport || newWidth != width()) {
+			for (auto &entry : ads->list) {
+				entry.keptGap = std::nullopt;
+			}
+		}
 		ads->shown = 0;
 		ads->postsEnd = int(rend(_rows) - last);
 		ads->lastSlot = -1;
-		ads->viewport = viewportHeight();
+		ads->viewport = viewport;
 	}
 	top = placeAd(walked, posts, top, newWidth);
 	if (_interests && !_interestsAfter) {

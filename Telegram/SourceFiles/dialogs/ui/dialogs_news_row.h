@@ -21,7 +21,12 @@ enum class ImageRoundRadius;
 namespace Data {
 class DocumentMedia;
 class PhotoMedia;
+class Session;
 } // namespace Data
+
+namespace Main {
+class Session;
+} // namespace Main
 
 namespace Ui {
 class ChatStyle;
@@ -70,7 +75,7 @@ struct NewsRowMetrics {
 	friend inline bool operator==(NewsRowMetrics, NewsRowMetrics) = default;
 };
 
-struct NewsShortHeader {
+struct NewsLabelHeader {
 	int nameLeft = 0;
 	int nameWidth = 0;
 	int labelLeft = 0;
@@ -97,7 +102,27 @@ struct NewsShortTextContext {
 	bool paused = false;
 };
 
+struct NewsExpandedLayout {
+	QRect userpic;
+	QRect text;
+	QRect media;
+	QRect mediaSlot;
+	int height = 0;
+};
+
+struct NewsExpandedTextContext {
+	not_null<const ChatStyle*> chatStyle;
+	crl::time now = 0;
+	QRect clip;
+	int width = 0;
+	uint8 colorIndex = 0;
+	bool paused = false;
+};
+
 [[nodiscard]] TextWithEntities NewsPreviewText(TextWithEntities text);
+[[nodiscard]] TextWithEntities NewsExpandedText(
+	not_null<Data::Session*> owner,
+	TextWithEntities text);
 [[nodiscard]] NewsPreviewMedia FindNewsPreviewMedia(
 	const HistoryItemsList &items);
 [[nodiscard]] QString FormatNewsTime(
@@ -106,20 +131,31 @@ struct NewsShortTextContext {
 	TimeId *changes = nullptr);
 [[nodiscard]] int NewsRowHeaderHeight();
 [[nodiscard]] NewsRowMetrics CountNewsRowMetrics();
-[[nodiscard]] NewsShortHeader CountNewsShortHeader(
+[[nodiscard]] NewsLabelHeader CountNewsLabelHeader(
 	const NewsRowMetrics &metrics,
 	int column,
 	int nameMaxWidth,
-	int labelWidth);
+	int labelWidth,
+	bool expanded);
 [[nodiscard]] NewsTextDirection SetNewsShortText(
 	Text::String &text,
 	const TextWithEntities &value,
+	Fn<void()> repaint);
+void SetNewsExpandedText(
+	Text::String &text,
+	const TextWithEntities &value,
+	not_null<Main::Session*> session,
 	Fn<void()> repaint);
 [[nodiscard]] NewsShortLayout CountNewsShortLayout(
 	const Text::String &text,
 	const NewsRowMetrics &metrics,
 	int width,
 	bool preview);
+[[nodiscard]] NewsExpandedLayout CountNewsExpandedLayout(
+	const Text::String &text,
+	const NewsRowMetrics &metrics,
+	int width,
+	const NewsPreviewMedia &preview);
 void PaintNewsShortText(
 	QPainter &p,
 	const Text::String &text,
@@ -127,12 +163,26 @@ void PaintNewsShortText(
 	const NewsShortLayout &layout,
 	NewsTextDirection direction,
 	const NewsShortTextContext &context);
+void PaintNewsExpandedText(
+	QPainter &p,
+	const Text::String &text,
+	QRect rect,
+	const NewsExpandedTextContext &context);
 void PaintNewsShortPreview(
 	QPainter &p,
 	const NewsRowMetrics &metrics,
 	int outerWidth,
 	QImage image,
 	DocumentData *video);
+[[nodiscard]] bool PaintNewsExpandedPreview(
+	QPainter &p,
+	const NewsPreviewMedia &preview,
+	std::shared_ptr<Data::PhotoMedia> &photoMedia,
+	std::shared_ptr<Data::DocumentMedia> &documentMedia,
+	const NewsExpandedLayout &layout,
+	const NewsRowMetrics &metrics,
+	int outerWidth,
+	QRect clip);
 void PaintNewsSeparator(QPainter &p, int left, int height, int outerWidth);
 
 class NewsRow final {
@@ -176,18 +226,10 @@ private:
 		int timeLeft = 0;
 		int right = 0;
 	};
-	struct Expanded {
-		QRect userpic;
-		QRect text;
-		QRect media;
-		QRect mediaSlot;
-		int height = 0;
-	};
 
 	void prepare();
 	void validateTime(TimeId now) const;
 	[[nodiscard]] Header countHeader(TimeId now) const;
-	[[nodiscard]] Expanded countExpanded() const;
 
 	void paintUserpic(QPainter &p, QRect rect, int outerWidth);
 	void paintHeader(QPainter &p, const NewsRowPaintContext &context);
@@ -204,7 +246,6 @@ private:
 		ImageRoundRadius radius);
 	void paintDuration(QPainter &p, QRect thumb, int outerWidth) const;
 	void validateSpoilerThumbnail(not_null<const Image*> image, QSize size);
-	void validatePreviewMedia();
 	void validateLoading(bool loading);
 
 	const not_null<History*> _history;

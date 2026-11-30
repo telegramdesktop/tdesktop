@@ -59,17 +59,17 @@ NewsAd::NewsAd(
 	if (from.mediaDocumentId) {
 		const auto document = owner->document(from.mediaDocumentId);
 		_media = Ui::MakeDocumentThumbnailCenterCrop(document, FullMsgId());
-		_video = document->isAnimation() ? nullptr : document.get();
+		_preview = {
+			.document = document.get(),
+			.duration = !document->isAnimation(),
+		};
 	} else if (from.mediaPhotoId) {
-		_media = Ui::MakePhotoThumbnailCenterCrop(
-			owner->photo(from.mediaPhotoId),
-			FullMsgId());
+		const auto photo = owner->photo(from.mediaPhotoId);
+		_media = Ui::MakePhotoThumbnailCenterCrop(photo, FullMsgId());
+		_preview = { .photo = photo.get() };
 	}
 	_name.setText(st::semiboldTextStyle, from.title, Ui::NameTextOptions());
-	_direction = Ui::SetNewsShortText(
-		_text,
-		Ui::NewsPreviewText(_ad.textWithEntities),
-		[=] { update(); });
+	prepareText();
 
 	addClickHandler([=](Qt::MouseButton button) {
 		if (button == Qt::LeftButton) {
@@ -92,6 +92,26 @@ NewsAd::NewsAd(
 }
 
 NewsAd::~NewsAd() = default;
+
+void NewsAd::setExpanded(bool expanded) {
+	if (_expanded == expanded) {
+		return;
+	}
+	_expanded = expanded;
+	_layoutWidth = 0;
+	finishAnimating();
+	_loading.destroy();
+	_lineCache = QImage();
+	if (_heavy) {
+		subscribeToImages([=] { update(); });
+	}
+	prepareText();
+	update();
+}
+
+bool NewsAd::expanded() const {
+	return _expanded;
+}
 
 void NewsAd::setSeparator(bool separator) {
 	if (_separator == separator) {
@@ -119,7 +139,11 @@ void NewsAd::unloadHeavyPart() {
 	if (_media) {
 		_media = _media->clone();
 	}
+	_photoMedia = nullptr;
+	_documentMedia = nullptr;
+	_loading.destroy();
 	_lineCache = QImage();
+	_text.unloadPersistentAnimation();
 }
 
 rpl::producer<> NewsAd::removeRequests() const {
@@ -129,41 +153,58 @@ rpl::producer<> NewsAd::removeRequests() const {
 int NewsAd::resizeGetHeight(int newWidth) {
 	const auto metrics = Ui::CountNewsRowMetrics();
 	if (newWidth > 0 && _layoutWidth == newWidth && _metrics == metrics) {
-		return _layout.height;
+		return _expanded ? _expandedLayout.height : _layout.height;
 	}
 	_metrics = metrics;
-	_layout = Ui::CountNewsShortLayout(
-		_text,
-		_metrics,
-		newWidth,
-		(_media != nullptr));
+	if (_expanded) {
+		_expandedLayout = Ui::CountNewsExpandedLayout(
+			_text,
+			_metrics,
+			newWidth,
+			_preview);
+	} else {
+		_layout = Ui::CountNewsShortLayout(
+			_text,
+			_metrics,
+			newWidth,
+			(_media != nullptr));
+	}
 	_layoutWidth = newWidth;
 	updateHeader(newWidth);
-	return _layout.height;
+	return _expanded ? _expandedLayout.height : _layout.height;
 }
 
 void NewsAd::paintEvent(QPaintEvent *e) {
 	auto p = Painter(this);
 
+	const auto clip = e->rect();
 	const auto over = isOver();
-	p.fillRect(e->rect(), over ? st::dialogsBgOver : st::dialogsBg);
+	p.fillRect(clip, over ? st::dialogsBgOver : st::dialogsBg);
 	paintRipple(p, 0, 0);
 
 	const auto &padding = st::newsRowPadding;
 	if (_separator) {
-		Ui::PaintNewsSeparator(p, padding.left(), height(), width());
+		Ui::PaintNewsSeparator(
+			p,
+			_expanded ? st::defaultDialogRow.nameLeft : padding.left(),
+			height(),
+			width());
 	}
 	if (!_heavy) {
 		_heavy = true;
 		subscribeToImages([=] { update(); });
 	}
-	const auto size = _metrics.userpic;
-	const auto userpic = style::rtlrect(
-		padding.left(),
-		padding.top() + (_metrics.header - size) / 2,
-		size,
-		size,
-		width());
+	const auto size = _expanded
+		? _expandedLayout.userpic.width()
+		: _metrics.userpic;
+	const auto userpic = _expanded
+		? style::rtlrect(_expandedLayout.userpic, width())
+		: style::rtlrect(
+			padding.left(),
+			padding.top() + (_metrics.header - size) / 2,
+			size,
+			size,
+			width());
 	if (_userpic) {
 		p.drawImage(userpic.topLeft(), _userpic->image(size));
 	} else {
@@ -186,12 +227,34 @@ void NewsAd::paintEvent(QPaintEvent *e) {
 			.elisionLines = 1,
 		});
 	}
+	const auto now = crl::now();
+	const auto paused = _controller->isGifPausedAtLeastFor(
+		Window::GifPauseReason::Any);
+	if (_expanded) {
+		Ui::PaintNewsExpandedText(p, _text, _expandedLayout.text, {
+			.chatStyle = _controller->chatStyle(),
+			.now = now,
+			.clip = clip,
+			.width = width(),
+			.colorIndex = _ad.from.colorIndex,
+			.paused = paused,
+		});
+		validateLoading(Ui::PaintNewsExpandedPreview(
+			p,
+			_preview,
+			_photoMedia,
+			_documentMedia,
+			_expandedLayout,
+			_metrics,
+			width(),
+			clip));
+		return;
+	}
 	Ui::PaintNewsShortText(p, _text, _metrics, _layout, _direction, {
 		.lineCache = &_lineCache,
-		.now = crl::now(),
+		.now = now,
 		.width = width(),
-		.paused = _controller->isGifPausedAtLeastFor(
-			Window::GifPauseReason::Any),
+		.paused = paused,
 	});
 	if (_media) {
 		Ui::PaintNewsShortPreview(
@@ -199,17 +262,40 @@ void NewsAd::paintEvent(QPaintEvent *e) {
 			_metrics,
 			width(),
 			_media->image(_metrics.thumb),
-			_video);
+			_preview.duration ? _preview.document : nullptr);
 	}
+}
+
+QPoint NewsAd::prepareRippleStartPosition() const {
+	return _expanded
+		? DisabledRippleStartPosition()
+		: RippleButton::prepareRippleStartPosition();
+}
+
+void NewsAd::prepareText() {
+	if (!_expanded) {
+		_direction = Ui::SetNewsShortText(
+			_text,
+			Ui::NewsPreviewText(_ad.textWithEntities),
+			[=] { update(); });
+		return;
+	}
+	const auto session = &_controller->session();
+	Ui::SetNewsExpandedText(
+		_text,
+		Ui::NewsExpandedText(&session->data(), _ad.textWithEntities),
+		session,
+		[=] { update(); });
 }
 
 void NewsAd::updateHeader(int outerWidth) {
 	const auto pill = _pill->width();
-	_header = Ui::CountNewsShortHeader(
+	_header = Ui::CountNewsLabelHeader(
 		_metrics,
-		_layout.column,
+		_expanded ? _expandedLayout.text.width() : _layout.column,
 		_name.maxWidth(),
-		pill);
+		pill,
+		_expanded);
 	_pill->setVisible(_header.labelLeft + pill <= _header.right);
 	_pill->moveToLeft(
 		_header.labelLeft,
@@ -221,8 +307,19 @@ void NewsAd::subscribeToImages(Fn<void()> callback) {
 	if (_userpic) {
 		_userpic->subscribeToUpdates(callback);
 	}
-	if (_media) {
+	if (_media && !_expanded) {
 		_media->subscribeToUpdates(callback);
+	}
+}
+
+void NewsAd::validateLoading(bool loading) {
+	if (!loading) {
+		_loading.destroy();
+	} else if (!_loading) {
+		_controller->session().downloaderTaskFinished(
+		) | rpl::on_next([=] {
+			update();
+		}, _loading);
 	}
 }
 

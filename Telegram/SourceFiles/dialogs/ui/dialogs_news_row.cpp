@@ -92,44 +92,6 @@ struct Thumbnail {
 	return result;
 }
 
-[[nodiscard]] TextWithEntities ExpandedText(
-		not_null<Data::Session*> owner,
-		TextWithEntities text) {
-	auto result = RemoveInternalEmoji(std::move(text));
-	const auto unresolved = [&](const EntityInText &entity) {
-		return (entity.type() == EntityType::CustomEmoji)
-			&& !owner->document(
-				Data::ParseCustomEmojiData(entity.data()))->sticker();
-	};
-	result.entities.erase(
-		ranges::remove_if(result.entities, unresolved),
-		result.entities.end());
-	for (auto &entity : result.entities) {
-		if (entity.type() == EntityType::Blockquote
-			&& !entity.data().isEmpty()) {
-			entity = EntityInText(
-				EntityType::Blockquote,
-				entity.offset(),
-				entity.length());
-		} else if (entity.type() == EntityType::FormattedDate) {
-			const auto [date, flags] = DeserializeFormattedDateData(
-				entity.data());
-			if (flags & FormattedDateFlag::Relative) {
-				entity = EntityInText(
-					EntityType::FormattedDate,
-					entity.offset(),
-					entity.length(),
-					SerializeFormattedDateData(
-						date,
-						(FormattedDateFlag::ShortDate
-							| FormattedDateFlag::ShortTime)));
-			}
-		}
-	}
-	TextUtilities::Trim(result);
-	return result;
-}
-
 [[nodiscard]] NewsPreviewMedia PhotoPreview(
 		PhotoData *photo,
 		FullMsgId origin,
@@ -306,7 +268,9 @@ NewsPreviewMedia BlocksPreview(
 		bool expanded) {
 	for (const auto &item : items) {
 		auto text = expanded
-			? ExpandedText(&item->history()->owner(), item->originalText())
+			? NewsExpandedText(
+				&item->history()->owner(),
+				item->originalText())
 			: NewsPreviewText(item->originalText());
 		if (!text.empty()) {
 			return text;
@@ -430,6 +394,39 @@ NewsPreviewMedia BlocksPreview(
 		{ thumbnail.width(), thumbnail.height() },
 		column);
 	return fallback ? fallback : column;
+}
+
+[[nodiscard]] NewsExpandedLayout ComputeExpandedLayout(
+		const NewsRowMetrics &metrics,
+		int column,
+		int textHeight,
+		int mediaHeight,
+		bool duration) {
+	const auto &padding = st::newsRowPadding;
+	const auto left = st::defaultDialogRow.nameLeft;
+	const auto userpic = st::defaultDialogRow.photoSize;
+	const auto header = padding.top() + metrics.header;
+	const auto textTop = header + st::newsRowTextSkip;
+	auto result = NewsExpandedLayout{
+		.userpic = QRect(padding.left(), padding.top(), userpic, userpic),
+		.text = QRect(left, textTop, column, textHeight),
+	};
+	auto bottom = textHeight ? (textTop + textHeight) : header;
+	if (mediaHeight) {
+		const auto top = textHeight ? (bottom + padding.top()) : textTop;
+		const auto badge = st::normalFont->height
+			+ 2 * st::msgDateImgPadding.y()
+			+ 2 * st::msgDateImgDelta;
+		const auto slot = duration
+			? std::max(mediaHeight, badge)
+			: mediaHeight;
+		result.media = QRect(left, top, column, mediaHeight);
+		result.mediaSlot = QRect(left, top, column, slot);
+		bottom = top + slot;
+	}
+	result.height = std::max(padding.top() + userpic, bottom)
+		+ padding.bottom();
+	return result;
 }
 
 [[nodiscard]] QImage PrepareSpoilerThumbnail(
@@ -573,12 +570,176 @@ void PaintDuration(
 	}
 }
 
+[[nodiscard]] Thumbnail PreviewThumbnail(
+		Data::PhotoMedia *photo,
+		Data::DocumentMedia *document,
+		bool expanded) {
+	return photo
+		? PhotoThumbnail(photo, expanded)
+		: document
+		? DocumentThumbnail(document)
+		: Thumbnail();
+}
+
+void ValidatePreviewMedia(
+		const NewsPreviewMedia &preview,
+		std::shared_ptr<Data::PhotoMedia> &photoMedia,
+		std::shared_ptr<Data::DocumentMedia> &documentMedia) {
+	if (const auto photo = preview.photo) {
+		if (!photoMedia) {
+			photoMedia = photo->createMediaView();
+			if (const auto size = PhotoRequestSize(photo)) {
+				photoMedia->wanted(*size, preview.origin);
+			}
+		}
+	} else if (const auto document = preview.document) {
+		if (!documentMedia) {
+			documentMedia = document->createMediaView();
+			if (document->hasThumbnail()) {
+				documentMedia->thumbnailWanted(preview.origin);
+			}
+		}
+	}
+}
+
+void PaintThumbBackground(QPainter &p, QRect rect, int radius) {
+	auto hq = PainterHighQualityEnabler(p);
+	p.setPen(Qt::NoPen);
+	p.setBrush(st::newsRowThumbBg);
+	p.drawRoundedRect(rect, radius, radius);
+}
+
+void PaintExpandedImage(
+		QPainter &p,
+		QRect rect,
+		not_null<Image*> image,
+		bool blurred,
+		int side,
+		const QImage *cover) {
+	const auto size = rect.size();
+	const auto frame = ExpandedFrameSize(image->size(), size);
+	const auto target = QRect(
+		rect.x() + (size.width() - frame.width()) / 2,
+		rect.y() + (size.height() - frame.height()) / 2,
+		frame.width(),
+		frame.height());
+	const auto round = st::roundRadiusLarge;
+	auto clip = QPainterPath();
+	clip.addRoundedRect(rect, round, round);
+	auto hq = PainterHighQualityEnabler(p);
+	p.save();
+	p.setClipPath(clip, Qt::IntersectClip);
+	if (cover) {
+		p.drawImage(rect, *cover);
+	} else if (blurred) {
+		const auto args = Images::PrepareArgs().blurred();
+		p.drawPixmap(
+			target,
+			image->pixSingle(ReducedSize(frame, side), args));
+	} else {
+		p.drawImage(target, image->original());
+	}
+	p.restore();
+}
+
+[[nodiscard]] bool PaintExpandedPreview(
+		QPainter &p,
+		const NewsPreviewMedia &preview,
+		std::shared_ptr<Data::PhotoMedia> &photoMedia,
+		std::shared_ptr<Data::DocumentMedia> &documentMedia,
+		QRect media,
+		QRect slot,
+		int side,
+		int outerWidth,
+		QRect clip,
+		PeerData *peer,
+		Fn<const QImage&(not_null<Image*> image, QSize size)> cover,
+		Fn<void(QRect rect)> overlay) {
+	if (!style::rtlrect(slot, outerWidth).intersects(clip)) {
+		return PreviewThumbnail(
+			photoMedia.get(),
+			documentMedia.get(),
+			true).loading;
+	}
+	ValidatePreviewMedia(preview, photoMedia, documentMedia);
+	const auto photo = preview.photo;
+	if (photo
+		&& !preview.spoiler
+		&& PhotoRequestSize(photo) != Data::PhotoSize::Thumbnail) {
+		if (peer) {
+			photoMedia->automaticLoad(preview.origin, peer);
+		} else if (!photoMedia->loaded() && !photo->cancelled()) {
+			photo->load(preview.origin, LoadFromCloudOrLocal, true);
+		}
+	}
+	const auto rect = style::rtlrect(media, outerWidth);
+	const auto thumbnail = PreviewThumbnail(
+		photoMedia.get(),
+		documentMedia.get(),
+		true);
+	PaintThumbBackground(p, rect, st::roundRadiusLarge);
+	if (const auto image = thumbnail.image) {
+		PaintExpandedImage(
+			p,
+			rect,
+			image,
+			thumbnail.blurred,
+			side,
+			preview.spoiler ? &cover(image, rect.size()) : nullptr);
+	}
+	if (preview.spoiler) {
+		overlay(rect);
+	}
+	if (preview.duration) {
+		PaintDuration(p, slot, outerWidth, preview.document, true);
+	}
+	return thumbnail.loading;
+}
+
 } // namespace
 
 TextWithEntities NewsPreviewText(TextWithEntities text) {
 	auto result = Text::Filtered(
 		RemoveInternalEmoji(std::move(text)),
 		{ EntityType::Spoiler, EntityType::StrikeOut });
+	TextUtilities::Trim(result);
+	return result;
+}
+
+TextWithEntities NewsExpandedText(
+		not_null<Data::Session*> owner,
+		TextWithEntities text) {
+	auto result = RemoveInternalEmoji(std::move(text));
+	const auto unresolved = [&](const EntityInText &entity) {
+		return (entity.type() == EntityType::CustomEmoji)
+			&& !owner->document(
+				Data::ParseCustomEmojiData(entity.data()))->sticker();
+	};
+	result.entities.erase(
+		ranges::remove_if(result.entities, unresolved),
+		result.entities.end());
+	for (auto &entity : result.entities) {
+		if (entity.type() == EntityType::Blockquote
+			&& !entity.data().isEmpty()) {
+			entity = EntityInText(
+				EntityType::Blockquote,
+				entity.offset(),
+				entity.length());
+		} else if (entity.type() == EntityType::FormattedDate) {
+			const auto [date, flags] = DeserializeFormattedDateData(
+				entity.data());
+			if (flags & FormattedDateFlag::Relative) {
+				entity = EntityInText(
+					EntityType::FormattedDate,
+					entity.offset(),
+					entity.length(),
+					SerializeFormattedDateData(
+						date,
+						(FormattedDateFlag::ShortDate
+							| FormattedDateFlag::ShortTime)));
+			}
+		}
+	}
 	TextUtilities::Trim(result);
 	return result;
 }
@@ -645,16 +806,20 @@ NewsRowMetrics CountNewsRowMetrics() {
 	};
 }
 
-NewsShortHeader CountNewsShortHeader(
+NewsLabelHeader CountNewsLabelHeader(
 		const NewsRowMetrics &metrics,
 		int column,
 		int nameMaxWidth,
-		int labelWidth) {
+		int labelWidth,
+		bool expanded) {
 	const auto skip = st::newsRowHeaderSkip;
-	const auto nameLeft = st::newsRowPadding.left()
-		+ metrics.userpic
-		+ skip;
-	const auto right = st::newsRowPadding.left() + column;
+	const auto left = expanded
+		? st::defaultDialogRow.nameLeft
+		: st::newsRowPadding.left();
+	const auto nameLeft = expanded
+		? left
+		: (left + metrics.userpic + skip);
+	const auto right = left + column;
 	const auto available = std::max(
 		right - nameLeft - skip - labelWidth,
 		0);
@@ -679,6 +844,21 @@ NewsTextDirection SetNewsShortText(
 	const auto parsed = text.toString();
 	const auto rtl = IsRtlParagraph(parsed);
 	return { .rtl = rtl, .mixed = RunsAgainst(parsed, rtl) };
+}
+
+void SetNewsExpandedText(
+		Text::String &text,
+		const TextWithEntities &value,
+		not_null<Main::Session*> session,
+		Fn<void()> repaint) {
+	text.setMarkedText(
+		st::messageTextStyle,
+		value,
+		ItemTextDefaultOptions(),
+		Core::TextContext({
+			.session = session,
+			.repaint = std::move(repaint),
+		}));
 }
 
 NewsShortLayout CountNewsShortLayout(
@@ -722,6 +902,23 @@ NewsShortLayout CountNewsShortLayout(
 		+ std::max(content, preview ? metrics.thumb : 0)
 		+ padding.bottom();
 	return result;
+}
+
+NewsExpandedLayout CountNewsExpandedLayout(
+		const Text::String &text,
+		const NewsRowMetrics &metrics,
+		int width,
+		const NewsPreviewMedia &preview) {
+	const auto column = width
+		- st::defaultDialogRow.nameLeft
+		- st::newsRowPadding.right();
+	const auto shown = (column > 0);
+	return ComputeExpandedLayout(
+		metrics,
+		std::max(column, 0),
+		(shown && !text.isEmpty()) ? text.countHeight(column) : 0,
+		(shown && preview) ? ExpandedMediaHeight(preview, column) : 0,
+		preview.duration);
 }
 
 void PaintNewsShortText(
@@ -812,6 +1009,36 @@ void PaintNewsShortText(
 	p.restore();
 }
 
+void PaintNewsExpandedText(
+		QPainter &p,
+		const Text::String &text,
+		QRect rect,
+		const NewsExpandedTextContext &context) {
+	const auto body = style::rtlrect(rect, context.width);
+	const auto clip = body.intersected(context.clip);
+	if (clip.isEmpty()) {
+		return;
+	}
+	const auto chat = context.chatStyle;
+	p.setPen(st::windowFg);
+	text.draw(p, {
+		.position = body.topLeft(),
+		.availableWidth = body.width(),
+		.clip = clip,
+		.palette = &st::newsRowTextPalette,
+		.pre = chat->messageStyle(false, false).preCache.get(),
+		.blockquote = chat->coloredQuoteCache(false, context.colorIndex),
+		.colors = chat->highlightColors(),
+		.spoiler = Text::DefaultSpoilerCache(),
+		.now = context.now,
+		.pausedEmoji = context.paused
+			|| PowerSaving::On(PowerSaving::kEmojiChat),
+		.pausedSpoiler = context.paused
+			|| PowerSaving::On(PowerSaving::kChatSpoiler),
+		.useFullWidth = true,
+	});
+}
+
 void PaintNewsShortPreview(
 		QPainter &p,
 		const NewsRowMetrics &metrics,
@@ -820,12 +1047,7 @@ void PaintNewsShortPreview(
 		DocumentData *video) {
 	const auto thumb = ShortThumbRect(metrics, outerWidth);
 	const auto rect = style::rtlrect(thumb, outerWidth);
-	{
-		auto hq = PainterHighQualityEnabler(p);
-		p.setPen(Qt::NoPen);
-		p.setBrush(st::newsRowThumbBg);
-		p.drawRoundedRect(rect, st::roundRadiusSmall, st::roundRadiusSmall);
-	}
+	PaintThumbBackground(p, rect, st::roundRadiusSmall);
 	if (!image.isNull()) {
 		p.drawImage(
 			rect.topLeft(),
@@ -834,6 +1056,32 @@ void PaintNewsShortPreview(
 	if (video) {
 		PaintDuration(p, thumb, outerWidth, video, false);
 	}
+}
+
+bool PaintNewsExpandedPreview(
+		QPainter &p,
+		const NewsPreviewMedia &preview,
+		std::shared_ptr<Data::PhotoMedia> &photoMedia,
+		std::shared_ptr<Data::DocumentMedia> &documentMedia,
+		const NewsExpandedLayout &layout,
+		const NewsRowMetrics &metrics,
+		int outerWidth,
+		QRect clip) {
+	return preview
+		&& !layout.media.isEmpty()
+		&& PaintExpandedPreview(
+			p,
+			preview,
+			photoMedia,
+			documentMedia,
+			layout.media,
+			layout.mediaSlot,
+			metrics.thumb,
+			outerWidth,
+			clip,
+			nullptr,
+			nullptr,
+			nullptr);
 }
 
 void PaintNewsSeparator(QPainter &p, int left, int height, int outerWidth) {
@@ -969,21 +1217,18 @@ int NewsRow::resizeGetHeight(int width, bool expanded) {
 		return _height;
 	}
 	if (_expanded) {
-		const auto column = width
-			- st::defaultDialogRow.nameLeft
-			- st::newsRowPadding.right();
-		const auto shown = (column > 0);
-		_column = std::max(column, 0);
-		_layoutWidth = shown ? width : 0;
+		const auto layout = CountNewsExpandedLayout(
+			_text,
+			_metrics,
+			width,
+			_preview);
+		_column = layout.text.width();
+		_layoutWidth = (_column > 0) ? width : 0;
 		_lines = 0;
 		_overflow = 0;
-		_textHeight = (shown && !_text.isEmpty())
-			? _text.countHeight(column)
-			: 0;
-		_mediaHeight = (shown && _preview)
-			? ExpandedMediaHeight(_preview, column)
-			: 0;
-		_height = countExpanded().height;
+		_textHeight = layout.text.height();
+		_mediaHeight = layout.media.height();
+		_height = layout.height;
 		return _height;
 	}
 	const auto layout = CountNewsShortLayout(
@@ -1056,7 +1301,12 @@ void NewsRow::paint(QPainter &p, const NewsRowPaintContext &context) {
 	paintHeader(p, context);
 	auto loading = false;
 	if (expanded) {
-		const auto layout = countExpanded();
+		const auto layout = ComputeExpandedLayout(
+			_metrics,
+			_column,
+			_textHeight,
+			_mediaHeight,
+			_preview.duration);
 		paintUserpic(p, layout.userpic, context.width);
 		paintExpandedText(p, context, layout.text);
 		loading = paintPreview(
@@ -1149,14 +1399,7 @@ void NewsRow::prepare() {
 		: Lang::FormatCountToShort(std::max(views, 1)).string;
 	_viewsWidth = st::dialogsDateFont->width(_viewsText);
 	if (expanded) {
-		_text.setMarkedText(
-			st::messageTextStyle,
-			text,
-			ItemTextDefaultOptions(),
-			Core::TextContext({
-				.session = &_history->session(),
-				.repaint = _repaint,
-			}));
+		SetNewsExpandedText(_text, text, &_history->session(), _repaint);
 		return;
 	}
 	const auto direction = SetNewsShortText(_text, text, _repaint);
@@ -1197,45 +1440,18 @@ NewsRow::Header NewsRow::countHeader(TimeId now) const {
 			.right = right,
 		};
 	}
-	const auto header = CountNewsShortHeader(
+	const auto header = CountNewsLabelHeader(
 		_metrics,
 		_column,
 		_history->chatListNameText().maxWidth(),
-		_timeWidth);
+		_timeWidth,
+		false);
 	return {
 		.nameLeft = header.nameLeft,
 		.nameWidth = header.nameWidth,
 		.timeLeft = header.labelLeft,
 		.right = header.right,
 	};
-}
-
-NewsRow::Expanded NewsRow::countExpanded() const {
-	const auto &padding = st::newsRowPadding;
-	const auto left = st::defaultDialogRow.nameLeft;
-	const auto userpic = st::defaultDialogRow.photoSize;
-	const auto header = padding.top() + _metrics.header;
-	const auto textTop = header + st::newsRowTextSkip;
-	auto result = Expanded{
-		.userpic = QRect(padding.left(), padding.top(), userpic, userpic),
-		.text = QRect(left, textTop, _column, _textHeight),
-	};
-	auto bottom = _textHeight ? (textTop + _textHeight) : header;
-	if (_mediaHeight) {
-		const auto top = _textHeight ? (bottom + padding.top()) : textTop;
-		const auto badge = st::normalFont->height
-			+ 2 * st::msgDateImgPadding.y()
-			+ 2 * st::msgDateImgDelta;
-		const auto slot = _preview.duration
-			? std::max(_mediaHeight, badge)
-			: _mediaHeight;
-		result.media = QRect(left, top, _column, _mediaHeight);
-		result.mediaSlot = QRect(left, top, _column, slot);
-		bottom = top + slot;
-	}
-	result.height = std::max(padding.top() + userpic, bottom)
-		+ padding.bottom();
-	return result;
 }
 
 void NewsRow::paintUserpic(QPainter &p, QRect rect, int outerWidth) {
@@ -1344,30 +1560,13 @@ void NewsRow::paintExpandedText(
 		QPainter &p,
 		const NewsRowPaintContext &context,
 		QRect text) {
-	const auto rect = style::rtlrect(text, context.width);
-	const auto clip = rect.intersected(context.clip);
-	if (clip.isEmpty()) {
-		return;
-	}
-	const auto chat = context.chatStyle;
-	p.setPen(st::windowFg);
-	_text.draw(p, {
-		.position = rect.topLeft(),
-		.availableWidth = rect.width(),
-		.clip = clip,
-		.palette = &st::newsRowTextPalette,
-		.pre = chat->messageStyle(false, false).preCache.get(),
-		.blockquote = chat->coloredQuoteCache(
-			false,
-			_history->peer->colorIndex()),
-		.colors = chat->highlightColors(),
-		.spoiler = Text::DefaultSpoilerCache(),
+	PaintNewsExpandedText(p, _text, text, {
+		.chatStyle = context.chatStyle,
 		.now = context.now,
-		.pausedEmoji = context.paused
-			|| PowerSaving::On(PowerSaving::kEmojiChat),
-		.pausedSpoiler = context.paused
-			|| PowerSaving::On(PowerSaving::kChatSpoiler),
-		.useFullWidth = true,
+		.clip = context.clip,
+		.width = context.width,
+		.colorIndex = _history->peer->colorIndex(),
+		.paused = context.paused,
 	});
 }
 
@@ -1380,56 +1579,51 @@ bool NewsRow::paintPreview(
 	if (!_preview || media.isEmpty()) {
 		return false;
 	}
-	const auto expanded = (_expanded != 0);
-	if (expanded
-		&& !style::rtlrect(badge, context.width).intersects(context.clip)) {
-		return _photoMedia
-			? PhotoThumbnail(_photoMedia.get(), expanded).loading
-			: (_documentMedia
-				&& DocumentThumbnail(_documentMedia.get()).loading);
+	const auto spoiler = [&](QRect rect) {
+		if (!_spoiler) {
+			_spoiler = std::make_unique<SpoilerAnimation>(_repaint);
+		}
+		const auto paused = context.paused
+			|| PowerSaving::On(PowerSaving::kChatSpoiler);
+		FillSpoilerRect(
+			p,
+			rect,
+			Images::CornersMaskRef(Images::CornersMask(radius)),
+			DefaultImageSpoiler().frame(_spoiler->index(context.now, paused)),
+			_cornersCache);
+	};
+	if (_expanded) {
+		const auto side = _metrics.thumb;
+		return PaintExpandedPreview(
+			p,
+			_preview,
+			_photoMedia,
+			_documentMedia,
+			media,
+			badge,
+			side,
+			context.width,
+			context.clip,
+			_history->peer,
+			[&](not_null<Image*> image, QSize size) -> const QImage& {
+				validateSpoilerThumbnail(image, ReducedSize(size, side));
+				return _spoilerThumbnail;
+			},
+			std::cref(spoiler));
 	}
-	validatePreviewMedia();
+	ValidatePreviewMedia(_preview, _photoMedia, _documentMedia);
 	const auto rect = style::rtlrect(media, context.width);
 	const auto size = rect.size();
-	const auto thumbnail = _photoMedia
-		? PhotoThumbnail(_photoMedia.get(), expanded)
-		: DocumentThumbnail(_documentMedia.get());
+	const auto thumbnail = PreviewThumbnail(
+		_photoMedia.get(),
+		_documentMedia.get(),
+		false);
 	const auto round = (radius == ImageRoundRadius::Large)
 		? st::roundRadiusLarge
 		: st::roundRadiusSmall;
-	{
-		auto hq = PainterHighQualityEnabler(p);
-		p.setPen(Qt::NoPen);
-		p.setBrush(st::newsRowThumbBg);
-		p.drawRoundedRect(rect, round, round);
-	}
+	PaintThumbBackground(p, rect, round);
 	if (const auto image = thumbnail.image) {
-		if (expanded) {
-			const auto side = _metrics.thumb;
-			const auto frame = ExpandedFrameSize(image->size(), size);
-			const auto target = QRect(
-				rect.x() + (size.width() - frame.width()) / 2,
-				rect.y() + (size.height() - frame.height()) / 2,
-				frame.width(),
-				frame.height());
-			auto clip = QPainterPath();
-			clip.addRoundedRect(rect, round, round);
-			auto hq = PainterHighQualityEnabler(p);
-			p.save();
-			p.setClipPath(clip, Qt::IntersectClip);
-			if (_preview.spoiler) {
-				validateSpoilerThumbnail(image, ReducedSize(size, side));
-				p.drawImage(rect, _spoilerThumbnail);
-			} else if (thumbnail.blurred) {
-				const auto args = Images::PrepareArgs().blurred();
-				p.drawPixmap(
-					target,
-					image->pixSingle(ReducedSize(frame, side), args));
-			} else {
-				p.drawImage(target, image->original());
-			}
-			p.restore();
-		} else if (_preview.spoiler) {
+		if (_preview.spoiler) {
 			validateSpoilerThumbnail(image, size);
 			p.drawImage(rect.topLeft(), _spoilerThumbnail);
 		} else {
@@ -1446,17 +1640,7 @@ bool NewsRow::paintPreview(
 		}
 	}
 	if (_preview.spoiler) {
-		if (!_spoiler) {
-			_spoiler = std::make_unique<SpoilerAnimation>(_repaint);
-		}
-		const auto paused = context.paused
-			|| PowerSaving::On(PowerSaving::kChatSpoiler);
-		FillSpoilerRect(
-			p,
-			rect,
-			Images::CornersMaskRef(Images::CornersMask(radius)),
-			DefaultImageSpoiler().frame(_spoiler->index(context.now, paused)),
-			_cornersCache);
+		spoiler(rect);
 	}
 	if (_preview.duration) {
 		paintDuration(p, badge, context.width);
@@ -1480,29 +1664,6 @@ void NewsRow::validateSpoilerThumbnail(
 	}
 	_spoilerThumbnail = PrepareSpoilerThumbnail(image, size, (_expanded != 0));
 	_spoilerThumbnailKey = key;
-}
-
-void NewsRow::validatePreviewMedia() {
-	if (const auto photo = _preview.photo) {
-		if (!_photoMedia) {
-			_photoMedia = photo->createMediaView();
-			if (const auto size = PhotoRequestSize(photo)) {
-				_photoMedia->wanted(*size, _preview.origin);
-			}
-		}
-		if (_expanded
-			&& !_preview.spoiler
-			&& PhotoRequestSize(photo) != Data::PhotoSize::Thumbnail) {
-			_photoMedia->automaticLoad(_preview.origin, _history->peer);
-		}
-	} else if (const auto document = _preview.document) {
-		if (!_documentMedia) {
-			_documentMedia = document->createMediaView();
-			if (document->hasThumbnail()) {
-				_documentMedia->thumbnailWanted(_preview.origin);
-			}
-		}
-	}
 }
 
 void NewsRow::validateLoading(bool loading) {

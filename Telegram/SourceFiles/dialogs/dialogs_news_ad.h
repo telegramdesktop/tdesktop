@@ -12,8 +12,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/ui/dialogs_news_row.h"
 #include "ui/widgets/buttons.h"
 
-class DocumentData;
-
 namespace Ui {
 class DynamicImage;
 class EmptyUserpic;
@@ -34,6 +32,8 @@ public:
 		Data::SponsoredMessage ad);
 	~NewsAd();
 
+	void setExpanded(bool expanded);
+	[[nodiscard]] bool expanded() const;
 	void setSeparator(bool separator);
 	void markViewed();
 	void unloadHeavyPart();
@@ -42,10 +42,13 @@ public:
 protected:
 	int resizeGetHeight(int newWidth) override;
 	void paintEvent(QPaintEvent *e) override;
+	QPoint prepareRippleStartPosition() const override;
 
 private:
+	void prepareText();
 	void updateHeader(int outerWidth);
 	void subscribeToImages(Fn<void()> callback);
+	void validateLoading(bool loading);
 	void openLink();
 	void showMenu();
 
@@ -56,16 +59,21 @@ private:
 	std::shared_ptr<Ui::DynamicImage> _userpic;
 	std::unique_ptr<Ui::EmptyUserpic> _emptyUserpic;
 	std::shared_ptr<Ui::DynamicImage> _media;
-	DocumentData *_video = nullptr;
+	Ui::NewsPreviewMedia _preview;
+	std::shared_ptr<Data::PhotoMedia> _photoMedia;
+	std::shared_ptr<Data::DocumentMedia> _documentMedia;
 	Ui::Text::String _name;
 	Ui::Text::String _text;
 	QImage _lineCache;
 	rpl::event_stream<> _removeRequests;
+	rpl::lifetime _loading;
 	Ui::NewsRowMetrics _metrics;
 	Ui::NewsShortLayout _layout;
-	Ui::NewsShortHeader _header;
+	Ui::NewsExpandedLayout _expandedLayout;
+	Ui::NewsLabelHeader _header;
 	int _layoutWidth = 0;
 	Ui::NewsTextDirection _direction;
+	bool _expanded = false;
 	bool _separator = false;
 	bool _viewed = false;
 	bool _heavy = false;
