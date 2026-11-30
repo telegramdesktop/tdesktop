@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_group_call.h"
 #include "data/data_peer.h"
 #include "main/main_session.h"
+#include "webrtc/webrtc_video_track.h"
 
 #include <macos/Sources/BroadcastAudio/BroadcastAudioCore.h>
 #include <tgcalls/group/GroupInstanceImpl.h>
@@ -25,6 +26,17 @@ namespace Calls {
 namespace {
 
 constexpr auto kHandoffTick = crl::time(500);
+
+[[nodiscard]] Broadcast::Quality ListenerQuality(
+		tgcalls::VideoChannelDescription::Quality quality) {
+	using Quality = tgcalls::VideoChannelDescription::Quality;
+	switch (quality) {
+	case Quality::Thumbnail: return Broadcast::Quality::Thumbnail;
+	case Quality::Medium: return Broadcast::Quality::Medium;
+	case Quality::Full: return Broadcast::Quality::Full;
+	}
+	Unexpected("Quality in ListenerQuality.");
+}
 
 } // namespace
 
@@ -162,9 +174,8 @@ void GroupCall::syncListener() {
 }
 
 void GroupCall::startListener(not_null<Data::GroupCall*> real, int play) {
-	auto core = _listenerAudio->core();
-	if (!core) {
-		core = _listenerAudio->create();
+	if (!_listenerAudio->core()) {
+		_listenerAudio->create();
 		updateInstanceVolumes();
 	}
 	_listenerPlay = play;
@@ -176,9 +187,43 @@ void GroupCall::startListener(not_null<Data::GroupCall*> real, int play) {
 			.streamDcIdChanges = real->streamDcIdChanges(),
 			.requestRejoin = [=] { startRejoin(); },
 		},
-		core);
+		_listenerAudio);
+	updateRequestedVideoChannels();
 	_listener->start();
 	_handoff->activate(play);
+}
+
+void GroupCall::syncListenerVideo(
+		const std::vector<
+			tgcalls::VideoChannelDescription> &channels) {
+	if (!_listener) {
+		return;
+	}
+	auto list = std::vector<Broadcast::VideoChannel>();
+	auto sinks = Broadcast::ListenerPlayer::SinkMap();
+	list.reserve(channels.size());
+	for (const auto &channel : channels) {
+		list.push_back({
+			.endpoint = channel.endpointId,
+			.minQuality = ListenerQuality(channel.minQuality),
+			.maxQuality = ListenerQuality(channel.maxQuality),
+		});
+		sinks.emplace(channel.endpointId);
+	}
+	const auto focused = ranges::find(
+		list,
+		_videoEndpointLarge.current().id,
+		&Broadcast::VideoChannel::endpoint);
+	if (focused != end(list)) {
+		std::rotate(focused, focused + 1, end(list));
+	}
+	for (const auto &[endpoint, track] : _activeVideoTracks) {
+		const auto i = sinks.find(endpoint.id);
+		if (i != end(sinks)) {
+			i->second = TrackPointer(track)->sink();
+		}
+	}
+	_listener->setVideoChannels(std::move(list), std::move(sinks));
 }
 
 void GroupCall::destroyListener() {

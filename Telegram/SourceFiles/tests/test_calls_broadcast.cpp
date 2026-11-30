@@ -1706,16 +1706,21 @@ struct NamedValue {
 
 [[nodiscard]] std::optional<UnifiedHeader> Header(
 		int sliceOffset,
+		std::string endpoint = std::string(),
 		int rotation = 0) {
 	return UnifiedHeader{
 		.sliceOffset = sliceOffset,
 		.rotation = rotation,
+		.endpoint = std::move(endpoint),
 	};
 }
 
 [[nodiscard]] QString HeaderText(const std::optional<UnifiedHeader> &header) {
 	return header
-		? u"%1/%2"_q.arg(header->sliceOffset).arg(header->rotation)
+		? u"%1/%2/'%3'"_q
+			.arg(header->sliceOffset)
+			.arg(header->rotation)
+			.arg(QString::fromStdString(header->endpoint))
 		: u"none"_q;
 }
 
@@ -1769,11 +1774,14 @@ struct NamedValue {
 	return FirstFailure({
 		ExpectHeader(u"valid"_q, valid, Header(32)),
 		ExpectTruncated(u"valid"_q, valid, 32),
-		ExpectHeader(u"short"_q, named, Header(36)),
+		ExpectHeader(u"short"_q, named, Header(36, "unified")),
 		ExpectTruncated(u"short"_q, named, 36),
-		ExpectHeader(u"padded"_q, padded, Header(32)),
+		ExpectHeader(u"padded"_q, padded, Header(32, "ab")),
 		ExpectTruncated(u"padded"_q, padded, 32),
-		ExpectHeader(u"extended"_q, extended, Header(336)),
+		ExpectHeader(
+			u"extended"_q,
+			extended,
+			Header(336, longName.toStdString())),
 		ExpectTruncated(u"extended"_q, extended, 336),
 		ExpectHeader(u"reserved"_q, reserved, std::nullopt),
 		ExpectHeader(
@@ -1787,7 +1795,7 @@ struct NamedValue {
 		ExpectHeader(
 			u"rotation"_q,
 			UnifiedPart({ .rotation = 270 }),
-			Header(32, 270)),
+			Header(32, std::string(), 270)),
 		ExpectHeader(
 			u"unknown rotation"_q,
 			UnifiedPart({ .rotation = 45 }),
@@ -2239,9 +2247,21 @@ void StartTiles(
 	return host.failure;
 }
 
+void RecordEndpoints(Host &host, not_null<Trace*> endpoints) {
+	host.onDeliver = [=](const Segment &segment) {
+		for (const auto &part : segment.parts) {
+			endpoints->push_back(u"%1>%2"_q.arg(
+				Key(part.request),
+				QString::fromStdString(part.endpoint)));
+		}
+	};
+}
+
 [[nodiscard]] QString CheckPartsMapping() {
 	auto host = Host();
 	auto controller = Controller(&host, Format::Listener);
+	auto endpoints = Trace();
+	RecordEndpoints(host, &endpoints);
 	PlayMapped(
 		host,
 		controller,
@@ -2292,7 +2312,22 @@ void StartTiles(
 		u"2500 load 15 102000:0:0"_q,
 		u"2500 load 16 102000:4:0"_q,
 	});
-	return host.failure;
+	const auto delivered = Trace{
+		u"97000:0:0>"_q,
+		u"98000:0:0>"_q,
+		u"99000:0:0>"_q,
+		u"99000:3:0>a"_q,
+		u"99000:2:0>b"_q,
+		u"100000:0:0>"_q,
+		u"100000:3:0>a"_q,
+		u"100000:5:0>b"_q,
+		u"101000:0:0>"_q,
+		u"101000:4:0>a"_q,
+	};
+	return FirstFailure({
+		host.failure,
+		ExpectTrace(endpoints, delivered),
+	});
 }
 
 void BufferTwoTiles(
@@ -2564,9 +2599,42 @@ void RaiseMedium(Host &host, Controller &controller) {
 	return host.failure;
 }
 
+[[nodiscard]] QString CheckRefetchEndpoints() {
+	auto host = Host();
+	auto controller = Controller(&host, Format::Listener);
+	auto endpoints = Trace();
+	RecordEndpoints(host, &endpoints);
+	RaiseFull(host, controller);
+	host.advance(1550);
+	host.answer(99000, Data("F1"), 1);
+	host.advance(1600);
+	host.answer(100000, Sized(0), 2);
+	host.expected = RaisedFull();
+	host.expect({
+		u"1550 load 12 100000:2:2"_q,
+		u"1600 deliver 100000 100000:2:2="_q,
+		u"1600 discard 100000:2:0"_q,
+	});
+	const auto delivered = Trace{
+		u"97000:0:0>"_q,
+		u"98000:0:0>"_q,
+		u"99000:0:0>"_q,
+		u"99000:1:0>a"_q,
+		u"100000:0:0>"_q,
+		u"100000:2:0>a"_q,
+		u"99000:1:2>a"_q,
+		u"100000:2:2>a"_q,
+	};
+	return FirstFailure({
+		host.failure,
+		ExpectTrace(endpoints, delivered),
+	});
+}
+
 [[nodiscard]] QString CheckPartsRefetch() {
 	return FirstFailure({
 		CheckRefetchRaise(),
+		CheckRefetchEndpoints(),
 		CheckRefetchOwnChannel(),
 		CheckRefetchAtExpiry(),
 		CheckRefetchHeld(),

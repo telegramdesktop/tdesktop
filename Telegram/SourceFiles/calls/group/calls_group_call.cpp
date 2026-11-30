@@ -3196,6 +3196,7 @@ void GroupCall::updateRequestedVideoChannels() {
 			}
 		}
 	}
+	syncListenerVideo(channels);
 	_instance->setRequestedVideoChannels(std::move(channels));
 }
 
@@ -3657,6 +3658,9 @@ void GroupCall::showVideoEndpointLarge(VideoEndpoint endpoint) {
 void GroupCall::setVideoEndpointLarge(VideoEndpoint endpoint) {
 	if (!endpoint) {
 		_videoEndpointPinned = false;
+	}
+	if (_listener && endpoint.id != _videoEndpointLarge.current().id) {
+		updateRequestedVideoChannelsDelayed();
 	}
 	_videoEndpointLarge = endpoint;
 }

@@ -512,6 +512,10 @@ PRIVATE
     calls/broadcast/calls_broadcast_handoff.h
     calls/broadcast/calls_broadcast_listener_player.cpp
     calls/broadcast/calls_broadcast_listener_player.h
+    calls/broadcast/calls_broadcast_listener_video.cpp
+    calls/broadcast/calls_broadcast_listener_video.h
+    calls/broadcast/calls_broadcast_part_media.cpp
+    calls/broadcast/calls_broadcast_part_media.h
     calls/broadcast/calls_broadcast_session.cpp
     calls/broadcast/calls_broadcast_session.h
     calls/broadcast/calls_broadcast_unified_part.cpp

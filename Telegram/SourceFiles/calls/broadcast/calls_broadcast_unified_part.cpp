@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <algorithm>
 #include <array>
+#include <string_view>
 
 namespace Calls::Broadcast {
 namespace {
@@ -32,9 +33,11 @@ constexpr auto kRotations = std::array{ 0, 90, 180, 270 };
 	return result;
 }
 
-[[nodiscard]] bool SkipString(const QByteArray &bytes, int &offset) {
+[[nodiscard]] std::optional<std::string_view> ReadString(
+		const QByteArray &bytes,
+		int &offset) {
 	if (bytes.size() - offset < 1) {
-		return false;
+		return std::nullopt;
 	}
 	const auto data = reinterpret_cast<const uchar*>(bytes.constData())
 		+ offset;
@@ -42,7 +45,7 @@ constexpr auto kRotations = std::array{ 0, 90, 180, 270 };
 	const auto extended = (first == kLongString);
 	if (first == kReservedString
 		|| (extended && bytes.size() - offset < 4)) {
-		return false;
+		return std::nullopt;
 	}
 	const auto prefix = extended ? 4 : 1;
 	const auto length = extended
@@ -50,10 +53,12 @@ constexpr auto kRotations = std::array{ 0, 90, 180, 270 };
 		: int(first);
 	const auto padded = (prefix + length + 3) / 4 * 4;
 	if (bytes.size() - offset < padded) {
-		return false;
+		return std::nullopt;
 	}
 	offset += padded;
-	return true;
+	return std::string_view(
+		reinterpret_cast<const char*>(data + prefix),
+		length);
 }
 
 } // namespace
@@ -63,7 +68,7 @@ std::optional<UnifiedHeader> ParseUnifiedHeader(const QByteArray &bytes) {
 	const auto signature = ReadInt32(bytes, offset);
 	if (!signature
 		|| uint32(*signature) != kSignature
-		|| !SkipString(bytes, offset)
+		|| !ReadString(bytes, offset)
 		|| !ReadInt32(bytes, offset)) {
 		return std::nullopt;
 	}
@@ -72,7 +77,11 @@ std::optional<UnifiedHeader> ParseUnifiedHeader(const QByteArray &bytes) {
 		return std::nullopt;
 	}
 	const auto slice = ReadInt32(bytes, offset);
-	if (!slice || *slice < 0 || !SkipString(bytes, offset)) {
+	if (!slice || *slice < 0) {
+		return std::nullopt;
+	}
+	const auto endpoint = ReadString(bytes, offset);
+	if (!endpoint) {
 		return std::nullopt;
 	}
 	const auto rotation = ReadInt32(bytes, offset);
@@ -86,6 +95,7 @@ std::optional<UnifiedHeader> ParseUnifiedHeader(const QByteArray &bytes) {
 	return UnifiedHeader{
 		.sliceOffset = offset + *slice,
 		.rotation = known ? *rotation : 0,
+		.endpoint = std::string(*endpoint),
 	};
 }
 

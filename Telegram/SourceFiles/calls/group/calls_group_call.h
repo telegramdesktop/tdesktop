@@ -23,6 +23,7 @@ struct GroupInstanceDescriptor;
 struct GroupLevelsUpdate;
 struct GroupParticipantDescription;
 class VideoCaptureInterface;
+struct VideoChannelDescription;
 enum class VideoCodecName;
 } // namespace tgcalls
 
@@ -610,6 +611,9 @@ private:
 	void setListenerMode();
 	void syncListener();
 	void startListener(not_null<Data::GroupCall*> real, int play);
+	void syncListenerVideo(
+		const std::vector<
+			tgcalls::VideoChannelDescription> &channels);
 	void destroyListener();
 	void setSsrcVolume(uint32 ssrc, float64 volume);
 	void refreshLastBlockAndJoin();

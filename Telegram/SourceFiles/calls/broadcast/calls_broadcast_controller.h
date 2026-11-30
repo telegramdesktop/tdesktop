@@ -68,6 +68,7 @@ struct PartAnswer {
 struct LoadedPart {
 	PartRequest request;
 	QByteArray bytes;
+	std::string endpoint;
 };
 
 struct Segment {

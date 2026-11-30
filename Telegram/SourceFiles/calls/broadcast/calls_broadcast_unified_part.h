@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/basic_types.h"
 
 #include <optional>
+#include <string>
 
 namespace Calls::Broadcast {
 
@@ -19,6 +20,7 @@ constexpr auto kUnifiedPartMs = int64(1000);
 struct UnifiedHeader {
 	int sliceOffset = 0;
 	int rotation = 0;
+	std::string endpoint;
 };
 
 struct PlacedPart {

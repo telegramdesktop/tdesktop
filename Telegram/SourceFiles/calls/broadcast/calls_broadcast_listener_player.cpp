@@ -7,6 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "calls/broadcast/calls_broadcast_listener_player.h"
 
+#include "core/application.h"
+#include "core/core_settings.h"
+
 #include <macos/Sources/BroadcastAudio/BroadcastAudioCore.h>
 #include <macos/Sources/BroadcastMedia/BroadcastListenerAudio.h>
 #include <tgcalls/group/GroupInstanceImpl.h>
@@ -36,9 +39,10 @@ not_null<broadcast_audio::Core*> ListenerAudio::create() {
 
 ListenerPlayer::ListenerPlayer(
 	SessionDescriptor &&descriptor,
-	not_null<broadcast_audio::Core*> core)
+	const std::shared_ptr<ListenerAudio> &audio)
 : Session(std::move(descriptor), Format::Listener)
-, _core(core) {
+, _core(audio->core())
+, _video(audio, Core::App().settings().hardwareAcceleratedVideo()) {
 	_core->takeLevels();
 }
 
@@ -69,19 +73,30 @@ void ListenerPlayer::mergeLevels(tgcalls::GroupLevelsUpdate &levels) {
 	}
 }
 
+void ListenerPlayer::setVideoChannels(
+		std::vector<VideoChannel> channels,
+		SinkMap sinks) {
+	_video.setSinks(std::move(sinks));
+	controller().setRequestedVideoChannels(std::move(channels));
+}
+
 void ListenerPlayer::broadcastDeliver(Segment &&segment) {
-	if (segment.parts.empty()) {
-		return;
+	for (auto &part : segment.parts) {
+		if (part.request.videoChannel) {
+			_video.deliver(std::move(part));
+		} else if (!part.bytes.isEmpty()) {
+			deliverAudio(
+				segment.timestamp,
+				std::move(part.bytes));
+		}
 	}
-	auto &part = segment.parts.front();
-	if (part.request.videoChannel || part.bytes.isEmpty()) {
-		return;
-	}
+}
+
+void ListenerPlayer::deliverAudio(int64 timestamp, QByteArray &&bytes) {
 	crl::async([
 		=,
 		weak = base::make_weak(this),
-		timestamp = segment.timestamp,
-		bytes = std::move(part.bytes)
+		bytes = std::move(bytes)
 	] {
 		auto decoded = broadcast_media::decodeListenerAudio(
 			reinterpret_cast<const uint8_t*>(bytes.constData()),
@@ -103,6 +118,7 @@ void ListenerPlayer::broadcastPlay(
 		crl::time hostTime,
 		crl::time offset) {
 	_core->play(timestamp, Microseconds(hostTime), int32(offset));
+	_video.play(timestamp, hostTime, offset);
 }
 
 void ListenerPlayer::broadcastSetUnifiedPosition(int64 position) {

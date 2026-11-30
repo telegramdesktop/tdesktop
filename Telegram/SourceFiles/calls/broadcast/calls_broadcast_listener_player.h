@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "calls/broadcast/calls_broadcast_listener_video.h"
 #include "calls/broadcast/calls_broadcast_session.h"
 
 #include <atomic>
@@ -40,12 +41,17 @@ private:
 
 class ListenerPlayer final : public Session {
 public:
+	using SinkMap = ListenerVideo::SinkMap;
+
 	ListenerPlayer(
 		SessionDescriptor &&descriptor,
-		not_null<broadcast_audio::Core*> core);
+		const std::shared_ptr<ListenerAudio> &audio);
 	~ListenerPlayer();
 
 	void mergeLevels(tgcalls::GroupLevelsUpdate &levels);
+	void setVideoChannels(
+		std::vector<VideoChannel> channels,
+		SinkMap sinks);
 
 private:
 	void broadcastDeliver(Segment &&segment) override;
@@ -56,7 +62,10 @@ private:
 	void broadcastSetUnifiedPosition(int64 position) override;
 	void broadcastDiscard(std::vector<PartRequest> &&requests) override;
 
+	void deliverAudio(int64 timestamp, QByteArray &&bytes);
+
 	const not_null<broadcast_audio::Core*> _core;
+	ListenerVideo _video;
 
 };
 

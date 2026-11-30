@@ -569,6 +569,7 @@ void Controller::replace() {
 			delivered.parts.push_back({
 				.request = refetch.request,
 				.bytes = base::take(refetch.bytes),
+				.endpoint = refetch.endpoint,
 			});
 			replaced.emplace_back(
 				std::move(delivered),
@@ -615,6 +616,7 @@ std::vector<Segment> Controller::takeReady() {
 			delivered.parts.push_back({
 				.request = part.request,
 				.bytes = base::take(part.bytes),
+				.endpoint = part.endpoint,
 			});
 			available.parts.push_back(std::move(part));
 		}
