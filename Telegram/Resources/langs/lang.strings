@@ -949,9 +949,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_settings_passcode_title" = "Local passcode";
 "lng_settings_sessions_title" = "Active sessions";
 "lng_settings_sessions_about" = "Manage your sessions on all your devices.";
+"lng_secret_chats_disabled" = "New secret chats are disabled on this device.";
+"lng_settings_enable_new_secret_chats" = "Secret Chats (BETA)";
 "lng_settings_accept_secret_chats" = "Accept secret chats on this device";
 "lng_settings_secret_chats" = "Secret chats";
 "lng_settings_secret_link_previews" = "Link previews";
+"lng_secret_protection_use_system" = "Use system keychain";
+"lng_secret_protection_use_code" = "Use local passcode";
 "lng_secret_protection_system" = "System keychain";
 "lng_secret_protection_code" = "Local passcode";
 "lng_secret_protection_locked" = "Locked";

@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_secret_chats.h"
+
 #include "settings/sections/settings_secret_chat_protection.h"
 
 #include "api/api_authorizations.h"
@@ -13,15 +14,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "lang/lang_keys.h"
-#include "main/main_domain.h"
 #include "main/main_session.h"
-#include "secret_chats/secret_chats_instance.h"
+#include "main/main_session_settings.h"
 #include "settings/settings_builder.h"
-#include "storage/storage_account.h"
-#include "storage/storage_domain.h"
 #include "ui/widgets/buttons.h"
-#include "ui/wrap/vertical_layout.h"
-#include "ui/vertical_list.h"
 
 #include "styles/style_settings.h"
 
@@ -30,19 +26,8 @@ namespace {
 
 using namespace Builder;
 
-} // namespace
-
-void BuildSecretChatsSection(Builder::SectionBuilder &builder) {
+void BuildSecretChatsOptions(SectionBuilder &builder) {
 	const auto session = builder.session();
-	builder.addDivider();
-
-	builder.addSkip(st::settingsPrivacySkip);
-	builder.addSubsectionTitle({
-		.id = u"secret_chats/section"_q,
-		.title = tr::lng_settings_secret_chats(),
-		.keywords = { u"secret"_q, u"chats"_q, u"encrypted"_q },
-	});
-
 	const auto authorizations = &session->api().authorizations();
 	const auto acceptSecretChats = builder.addButton({
 		.id = u"secret_chats/accept"_q,
@@ -63,7 +48,6 @@ void BuildSecretChatsSection(Builder::SectionBuilder &builder) {
 			authorizations->toggleSecretChatsDisabledHere(!value);
 		}, acceptSecretChats->lifetime());
 	}
-	builder.addSkip();
 	const auto linkPreviews = builder.addButton(
 		{
 			.id = u"secret_chats/link_previews"_q,
@@ -91,8 +75,53 @@ void BuildSecretChatsSection(Builder::SectionBuilder &builder) {
 			Core::App().saveSettingsDelayed();
 		}, linkPreviews->lifetime());
 	}
-	builder.addSkip();
 	BuildSecretChatsProtection(builder);
+}
+
+} // namespace
+
+void BuildSecretChatsSection(Builder::SectionBuilder &builder) {
+	const auto session = builder.session();
+	builder.addSkip();
+	builder.addSubsectionTitle({
+		.id = u"secret_chats/section"_q,
+		.title = tr::lng_settings_secret_chats(),
+		.keywords = { u"secret"_q, u"chats"_q, u"encrypted"_q },
+	});
+	const auto controller = builder.controller();
+	const auto enable = builder.addButton({
+		.id = u"secret_chats/enable"_q,
+		.title = tr::lng_settings_enable_new_secret_chats(),
+		.st = &st::settingsButtonNoIcon,
+		.keywords = { u"secret"_q, u"chats"_q, u"encrypted"_q },
+		.highlight = { .rippleShape = true },
+	});
+	if (enable) {
+		enable->toggleOn(
+			session->settings().newSecretChatsEnabledValue(),
+			true);
+		enable->addClickHandler([=] {
+			const auto save = [=](bool value) {
+				session->settings().setNewSecretChatsEnabled(value);
+				session->saveSettings();
+			};
+			if (session->settings().newSecretChatsEnabled()) {
+				save(false);
+			} else {
+				ChooseInitialSecretChatProtection(controller, [=] {
+					save(true);
+				});
+			}
+		});
+	}
+	if (!enable && !session->settings().newSecretChatsEnabled()) {
+		return;
+	}
+	builder.scope([&] {
+		BuildSecretChatsOptions(builder);
+	}, enable ? enable->toggledValue() : rpl::producer<bool>());
+	builder.addSkip();
+	builder.addDivider();
 }
 
 } // namespace Settings

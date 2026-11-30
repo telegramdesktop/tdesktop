@@ -27,6 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
+#include "main/main_session_settings.h"
 #include "mtproto/mtproto_dh_utils.h"
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_encryption.h"
@@ -233,6 +234,10 @@ void Instance::startChat(
 		not_null<UserData*> user,
 		Fn<void(not_null<SecretChatData*>)> done,
 		Fn<void(const QString &)> fail) {
+	if (!_session->settings().newSecretChatsEnabled()) {
+		fail(tr::lng_secret_chats_disabled(tr::now));
+		return;
+	}
 	start();
 	if (!updatesAllowed()) {
 		fail(u"secret chats are locked on this machine"_q);
@@ -240,6 +245,10 @@ void Instance::startChat(
 	}
 	withDhConfig(
 		[=](const DhConfig &config, bytes::const_span random) {
+		if (!_session->settings().newSecretChatsEnabled()) {
+			fail(tr::lng_secret_chats_disabled(tr::now));
+			return;
+		}
 		auto modexp = MTP::CreateModExp(
 			config.g,
 			config.p,
@@ -715,6 +724,10 @@ bool Instance::updatesAllowed() {
 }
 
 void Instance::handleUpdate(const MTPDupdateEncryption &data) {
+	if (data.vchat().type() == mtpc_encryptedChatRequested
+		&& !_session->settings().newSecretChatsEnabled()) {
+		return;
+	}
 	if (!updatesAllowed()) {
 		return;
 	}
@@ -1043,7 +1056,8 @@ void Instance::acceptRequested(const MTPDencryptedChatRequested &data) {
 	const auto ga = data.vg_a().v;
 	withDhConfig(
 		[=](const DhConfig &config, bytes::const_span random) {
-		if (chatByRawId(rawId)) {
+		if (!_session->settings().newSecretChatsEnabled() || chatByRawId(
+			rawId)) {
 			return;
 		}
 		auto modexp = MTP::CreateModExp(config.g, config.p, random);

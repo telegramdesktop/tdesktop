@@ -48,7 +48,8 @@ QString ProtectionLabel(Protection protection) {
 
 void ProtectionBox(
 		not_null<Ui::GenericBox*> box,
-		std::shared_ptr<Main::SessionShow> show) {
+		std::shared_ptr<Main::SessionShow> show,
+		Fn<void()> enabled) {
 	const auto session = &show->session();
 	const auto selected = session->local().selectedSecretChatsProtection();
 	const auto status = session->local().hasSecretChatDatabase()
@@ -56,7 +57,7 @@ void ProtectionBox(
 		: Protection::NotReady;
 	const auto supportsSystem = session->local(
 		).supportsSecretChatSystemProtection();
-	const auto passcode = !supportsSystem || (selected
+	const auto passcode = enabled || !supportsSystem || (selected
 		? (*selected == Mode::Passcode)
 		: (status == Protection::Passcode));
 	const auto group = std::make_shared<Ui::RadioenumGroup<bool>>(passcode);
@@ -73,11 +74,23 @@ void ProtectionBox(
 			style::margins(st::boxRowPadding.left() + indent, 0,
 				st::boxRowPadding.right(), 0));
 	};
-	add(false, ProtectionLabel(Protection::OsKeystore),
-		tr::lng_secret_protection_system_about());
-	box->addSkip(st::boxOptionListSkip);
-	add(true, ProtectionLabel(Protection::Passcode),
-		tr::lng_secret_protection_code_about());
+	const auto addPasscode = [&] {
+		add(true, ProtectionLabel(Protection::Passcode),
+			tr::lng_secret_protection_code_about());
+	};
+	const auto addSystem = [&] {
+		add(false, ProtectionLabel(Protection::OsKeystore),
+			tr::lng_secret_protection_system_about());
+	};
+	if (enabled) {
+		addPasscode();
+		box->addSkip(st::boxOptionListSkip);
+		addSystem();
+	} else {
+		addSystem();
+		box->addSkip(st::boxOptionListSkip);
+		addPasscode();
+	}
 	const auto busy = box->lifetime().make_state<bool>(false);
 	const auto apply = [=](bool code, Storage::PasscodeVerification proof) {
 		if (!show->valid() || selected != session->local(
@@ -91,9 +104,20 @@ void ProtectionBox(
 			show->showToast(tr::lng_secret_protection_failed(tr::now));
 			return;
 		}
+		if (enabled) {
+			enabled();
+		}
 		box->closeBox();
 	};
 	auto action = group->value() | rpl::map([=](bool code) {
+		if (enabled) {
+			if (!code) {
+				return tr::lng_secret_protection_use_system(tr::now);
+			}
+			return session->domain().local().hasPasscode()
+				? tr::lng_secret_protection_use_code(tr::now)
+				: tr::lng_passcode_create_title(tr::now);
+		}
 		return (code && status == Protection::Locked && selected ==
 			Mode::Passcode)
 			? tr::lng_secret_protection_unlock(tr::now)
@@ -135,6 +159,18 @@ void ProtectionBox(
 
 } // namespace
 
+void ChooseInitialSecretChatProtection(
+		not_null<Window::SessionController*> controller,
+		Fn<void()> enabled) {
+	const auto session = &controller->session();
+	if (session->local().selectedSecretChatsProtection()) {
+		enabled();
+		return;
+	}
+	const auto show = Main::MakeSessionShow(controller->uiShow(), session);
+	show->showBox(Box(ProtectionBox, show, std::move(enabled)));
+}
+
 void BuildSecretChatsProtection(Builder::SectionBuilder &builder) {
 	const auto session = builder.session();
 	const auto controller = builder.controller();
@@ -159,7 +195,7 @@ void BuildSecretChatsProtection(Builder::SectionBuilder &builder) {
 		.onClick = [=] {
 			const auto show = Main::MakeSessionShow(controller->uiShow(),
 				session);
-			show->showBox(Box(ProtectionBox, show));
+			show->showBox(Box(ProtectionBox, show, Fn<void()>()));
 		},
 	});
 }

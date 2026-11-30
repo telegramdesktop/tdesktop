@@ -1152,11 +1152,11 @@ void BuildPrivacySecuritySectionContent(SectionBuilder &builder) {
 	BuildSecuritySection(builder, trigger());
 	BuildPrivacySection(builder);
 	BuildArchiveAndMuteSection(builder);
+	BuildSecretChatsSection(builder);
 	BuildBotsAndWebsitesSection(builder);
 	BuildConfirmationExtensions(builder);
 	BuildTopPeersSection(builder);
 	BuildSelfDestructionSection(builder, trigger());
-	BuildSecretChatsSection(builder);
 }
 
 class PrivacySecurity : public Section<PrivacySecurity> {

@@ -33,10 +33,29 @@ SessionSettings::SessionSettings()
 , _setupEmailState(Data::SetupEmailState::None) {
 }
 
+bool SessionSettings::newSecretChatsEnabled() const {
+#ifdef TDESKTOP_NEW_SECRET_CHATS_DEFAULT_OFF
+	return _newSecretChatsEnabled.value_or(false);
+#else
+	return _newSecretChatsEnabled.value_or(true);
+#endif
+}
+
+rpl::producer<bool> SessionSettings::newSecretChatsEnabledValue() const {
+	return _newSecretChatsEnabledChanges.events_starting_with(
+		newSecretChatsEnabled());
+}
+
+void SessionSettings::setNewSecretChatsEnabled(bool enabled) {
+	_newSecretChatsEnabled = enabled;
+	_newSecretChatsEnabledChanges.fire_copy(enabled);
+}
+
 QByteArray SessionSettings::serialize() const {
 	const auto autoDownload = _autoDownload.serialize();
 	auto size = sizeof(qint32) // kVersionTag
 		+ sizeof(qint32) // kVersion
+		+ sizeof(qint32)
 		+ sizeof(qint32) // _selectorTab
 		+ sizeof(qint32) // _groupStickersSectionHidden size
 		+ _groupStickersSectionHidden.size() * sizeof(quint64)
@@ -225,6 +244,9 @@ QByteArray SessionSettings::serialize() const {
 			}
 		}
 		stream << qint32(accountNotificationsMuted());
+		stream << qint32(_newSecretChatsEnabled
+			? int(*_newSecretChatsEnabled)
+			: -1);
 	}
 
 	Ensures(result.size() == size);
@@ -821,6 +843,10 @@ void SessionSettings::addFromSerialized(
 	if (!stream.atEnd()) {
 		stream >> accountNotificationsMuted;
 	}
+	auto newSecretChatsEnabled = qint32(-1);
+	if (!stream.atEnd()) {
+		stream >> newSecretChatsEnabled;
+	}
 	if (stream.status() != QDataStream::Ok) {
 		LOG(("App Error: "
 			"Bad data for SessionSettings::addFromSerialized()"));
@@ -830,6 +856,9 @@ void SessionSettings::addFromSerialized(
 		&& !_autoDownload.setFromSerialized(autoDownload)) {
 		return;
 	}
+	_newSecretChatsEnabled = (newSecretChatsEnabled == -1)
+		? std::nullopt
+		: std::optional(newSecretChatsEnabled == 1);
 	if (!version) {
 		if (!legacyAutoplayGifs) {
 			using namespace Data::AutoDownload;
