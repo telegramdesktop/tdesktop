@@ -12,6 +12,19 @@ watchdog are cancelled, before the `kFinishDrainDelay` fuse drain, and
 before `Complete()` / `Core::Quit()`. A callback registered after `finish()`
 has already run executes immediately and is never silently dropped.
 
+The runner releases what its own stages hold. `Runner::finish()` hands
+`ScheduleCompletion()` (`test_runner.cpp`) a release that destroys every
+stage, and with it everything the stage callbacks capture, on every finish
+path: after the `kFinishDrainDelay` drain and any outstanding Test-session
+post-switch drain, while the sessions still exist, and before
+`SCENARIO_RESULT`, `TEST_COMPLETE` and `Core::Quit()`. It drops only the
+runner's ownership: a capture that has another owner lives on. `onFinish`
+still stops at finish whatever must not run through the drain, releases
+state no stage holds — a `new` `State`, a static, a callback registered on
+a product object — and nulls raw cross-stage pointers. Without that release
+the function-static `Runner` would keep every capture until CRT static
+destruction, after the sessions are freed ([diagnosis](diagnostics.md)).
+
 A final teardown stage is still useful for work that must happen while the
 session still exists and the runner is still stepping, but it is not the
 release point. The stage is not guaranteed to run: a stage that times out,

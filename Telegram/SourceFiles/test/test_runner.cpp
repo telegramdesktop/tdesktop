@@ -201,8 +201,13 @@ void ResolveQuitFuse(crl::time deadline, crl::time fuse) {
 			.arg(qint64(now - completedAt)));
 }
 
-void ScheduleCompletion() {
-	base::call_delayed(kFinishDrainDelay, [] {
+void ScheduleCompletion(Fn<void()> release) {
+	base::call_delayed(kFinishDrainDelay, [=] {
+		// Stage captures live through the drains, so work already queued
+		// can still report through them. They die here, while the sessions
+		// exist and before the verdict counts what their destruction
+		// reports, not in the CRT destruction of Test::Start()'s Runner.
+		release();
 		const auto failures = FailureCount();
 		const auto skipped = SkippedCount();
 		LogRaw(u"SCENARIO_RESULT: %1 (failures: %2%3)"_q.arg(
@@ -221,17 +226,23 @@ void ScheduleCompletion() {
 // drain's recorded end only waits what it answers is still left, so
 // neither the drain's fresh check nor the completion comes early. The
 // re-armed wait ends at the same recorded deadline that Runner::finish()
-// already added to its quit fuse. Capturing |runner| relies on the
-// function-static Runner of Test::Start(), which outlives every timer.
-void CompleteAfterSessionDrain(not_null<Runner*> runner, crl::time left) {
+// already added to its quit fuse. |release| is handed on to
+// ScheduleCompletion(). Capturing |runner|, like the Runner that |release|
+// captures, relies on the function-static Runner of Test::Start(), which
+// outlives every timer.
+void CompleteAfterSessionDrain(
+		not_null<Runner*> runner,
+		crl::time left,
+		Fn<void()> release) {
 	if (!left) {
-		ScheduleCompletion();
+		ScheduleCompletion(std::move(release));
 		return;
 	}
 	QTimer::singleShot(int(left), Qt::PreciseTimer, [=] {
 		CompleteAfterSessionDrain(
 			runner,
-			FinishSessionGateAfterDrain(runner));
+			FinishSessionGateAfterDrain(runner),
+			release);
 	});
 }
 
@@ -553,7 +564,9 @@ void Runner::finish() {
 	QTimer::singleShot(int(fuse), [=] {
 		ResolveQuitFuse(fuseDeadline, fuse);
 	});
-	CompleteAfterSessionDrain(this, settle);
+	CompleteAfterSessionDrain(this, settle, [this] {
+		base::take(_stages);
+	});
 }
 
 void Start() {
