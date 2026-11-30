@@ -100,6 +100,7 @@ PRIVATE
     # Group calls
     group/GroupAudioCapturePostProcessor.cpp
     group/GroupAudioCapturePostProcessor.h
+    group/GroupAudioFrameObserver.h
     group/GroupAv1Decision.cpp
     group/GroupAv1Decision.h
     group/GroupExternalAudio.cpp

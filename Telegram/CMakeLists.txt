@@ -508,6 +508,10 @@ PRIVATE
     calls/broadcast/calls_broadcast_controller.h
     calls/broadcast/calls_broadcast_fetcher.cpp
     calls/broadcast/calls_broadcast_fetcher.h
+    calls/broadcast/calls_broadcast_handoff.cpp
+    calls/broadcast/calls_broadcast_handoff.h
+    calls/broadcast/calls_broadcast_listener_player.cpp
+    calls/broadcast/calls_broadcast_listener_player.h
     calls/broadcast/calls_broadcast_session.cpp
     calls/broadcast/calls_broadcast_session.h
     calls/broadcast/calls_broadcast_unified_part.cpp

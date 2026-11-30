@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/random.h"
 #include "base/unixtime.h"
 #include "boxes/peers/edit_participants_box.h" // SubscribeToMigration.
+#include "calls/broadcast/calls_broadcast_listener_player.h"
 #include "calls/broadcast/calls_broadcast_unified_player.h"
 #include "calls/group/calls_group_common.h"
 #include "calls/group/calls_group_engine.h"
@@ -42,6 +43,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "webrtc/webrtc_environment.h"
 #include "webrtc/webrtc_video_track.h"
 
+#include <macos/Sources/BroadcastAudio/BroadcastAudioCore.h>
 #include <tgcalls/group/GroupInstanceImpl.h>
 #include <tgcalls/VideoCaptureInterface.h>
 #include <tgcalls/StaticThreads.h>
@@ -1219,7 +1221,7 @@ void GroupCall::initialJoinRequested() {
 			});
 		} else if (videoStream()) {
 			const auto value = singleSourceVolumeValue();
-			_instance->setVolume(update.now->ssrc, value);
+			setSsrcVolume(update.now->ssrc, value);
 		} else if (!_rtmp) {
 			updateInstanceVolume(update.was, *update.now);
 		}
@@ -2300,6 +2302,8 @@ void GroupCall::handlePossibleCreateOrJoinResponse(
 			const auto response = ParseJoinResponse(json);
 			const auto stream = std::get_if<JoinBroadcastStream>(&response);
 			const auto endpoint = std::get_if<JoinVideoEndpoint>(&response);
+			const auto hadListenerCore
+				= (_listenerAudio->core() != nullptr);
 			if (stream) {
 				if (stream->rtmp) {
 					_rtmp = true;
@@ -2312,7 +2316,9 @@ void GroupCall::handlePossibleCreateOrJoinResponse(
 				setCameraEndpoint(endpoint ? endpoint->id : std::string());
 				_instance->setJoinResponsePayload(json.toStdString());
 			}
-			updateInstanceVolumes();
+			if (hadListenerCore || !_listenerAudio->core()) {
+				updateInstanceVolumes();
+			}
 			fillActiveVideoEndpoints();
 			updateRequestedVideoChannels();
 			checkMediaChannelDescriptions();
@@ -2531,7 +2537,9 @@ void GroupCall::applySelfUpdate(const MTPDgroupCallParticipant &data) {
 		startRejoin();
 	} else if (mutedByAdmin()) {
 		setMuted(MuteState::Muted);
-		notifyAboutAllowedToSpeak();
+		if (instanceState() != InstanceState::TransitionToRtc) {
+			notifyAboutAllowedToSpeak();
+		}
 	} else if (data.is_muted() && muted() != MuteState::Muted) {
 		setMuted(MuteState::Muted);
 	}
@@ -2889,6 +2897,8 @@ bool GroupCall::tryCreateController() {
 
 	const auto weak = base::make_weak(&_instanceGuard);
 	const auto myLevel = std::make_shared<tgcalls::GroupLevelValue>();
+	const auto listenerAudio
+		= std::make_shared<Broadcast::ListenerAudio>();
 	const auto playbackDeviceIdInitial = _playbackDeviceId.current();
 	const auto captureDeviceIdInitial = _captureDeviceId.current();
 	const auto saveSetDeviceIdCallback = [=](
@@ -2919,16 +2929,15 @@ bool GroupCall::tryCreateController() {
 		.threads = tgcalls::StaticThreads::getThreads(),
 		.config = tgcalls::GroupConfig{
 		},
-		.networkStateUpdated = [=](tgcalls::GroupNetworkState state) {
-			crl::on_main(weak, [=] {
-				setInstanceConnected(state.isConnected);
-			});
-		},
 		.audioLevelsUpdated = [=](const tgcalls::GroupLevelsUpdate &data) {
 			const auto &updates = data.updates;
 			if (updates.empty()) {
 				return;
-			} else if (updates.size() == 1 && !updates.front().ssrc) {
+			}
+			const auto listener = listenerAudio->core();
+			if (updates.size() == 1
+				&& !updates.front().ssrc
+				&& !(listener && listener->isActive())) {
 				const auto &value = updates.front().value;
 				// Don't send many 0 while we're muted.
 				if (myLevel->level == value.level
@@ -2937,7 +2946,12 @@ bool GroupCall::tryCreateController() {
 				}
 				*myLevel = updates.front().value;
 			}
-			crl::on_main(weak, [=] { audioLevelsUpdated(data); });
+			crl::on_main(weak, [=, levels = data]() mutable {
+				if (_listener) {
+					_listener->mergeLevels(levels);
+				}
+				audioLevelsUpdated(levels);
+			});
 		},
 		.initialInputDeviceId = captureDeviceIdInitial.value.toStdString(),
 		.initialOutputDeviceId = playbackDeviceIdInitial.value.toStdString(),
@@ -2980,6 +2994,7 @@ bool GroupCall::tryCreateController() {
 	} else {
 		descriptor.config.need_log = false;
 	}
+	setupListener(descriptor, listenerAudio);
 
 	LOG(("Call Info: Creating group instance"));
 	_instance = Group::CreateInstance(
@@ -3300,7 +3315,7 @@ void GroupCall::updateInstanceVolumes() {
 	} else if (videoStream()) {
 		const auto value = singleSourceVolumeValue();
 		for (const auto &participant : real->participants()) {
-			_instance->setVolume(participant.ssrc, value);
+			setSsrcVolume(participant.ssrc, value);
 		}
 	} else {
 		const auto &participants = real->participants();
@@ -3329,10 +3344,10 @@ void GroupCall::updateInstanceVolume(
 		? 0.
 		: (now.volume / float64(Group::kDefaultVolume));
 	if (set) {
-		_instance->setVolume(now.ssrc, localVolume);
+		setSsrcVolume(now.ssrc, localVolume);
 	}
 	if (additionalSet) {
-		_instance->setVolume(additionalSsrc, localVolume);
+		setSsrcVolume(additionalSsrc, localVolume);
 	}
 }
 
@@ -3479,21 +3494,28 @@ void GroupCall::checkJoined() {
 	}).send();
 }
 
-void GroupCall::setInstanceConnected(bool connected) {
-	// A stream listener's engine idles in none and never connects.
-	const auto instanceState = (connected
-		|| _instanceMode == InstanceMode::Stream)
-		? InstanceState::Connected
-		: InstanceState::Disconnected;
-	if (_instanceState.current() == instanceState) {
+void GroupCall::setInstanceConnected(bool connected, bool transitioning) {
+	const auto instanceState = !connected
+		? InstanceState::Disconnected
+		: transitioning
+		? InstanceState::TransitionToRtc
+		: InstanceState::Connected;
+	const auto was = _instanceState.current();
+	if (was == instanceState) {
 		return;
 	}
+	const auto nowCanSpeak = connected
+		&& (was == InstanceState::TransitionToRtc)
+		&& !transitioning
+		&& (muted() == MuteState::Muted);
 	_instanceState = instanceState;
-	const auto nowConnected = (instanceState == InstanceState::Connected);
-	if (state() == State::Connecting && nowConnected) {
+	if (state() == State::Connecting && connected) {
 		setState(State::Joined);
-	} else if (state() == State::Joined && !nowConnected) {
+	} else if (state() == State::Joined && !connected) {
 		setState(State::Connecting);
+	}
+	if (nowCanSpeak) {
+		notifyAboutAllowedToSpeak();
 	}
 	if (!_hadJoinedState && state() == State::Joined) {
 		checkFirstTimeJoined();
@@ -3521,16 +3543,18 @@ void GroupCall::notifyAboutAllowedToSpeak() {
 void GroupCall::setInstanceMode(InstanceMode mode) {
 	_instanceMode = mode;
 
-	if (_instance) {
-		using Mode = tgcalls::GroupConnectionMode;
-		const auto rtc = (_instanceMode == InstanceMode::Rtc);
-		_instance->setConnectionMode(rtc
-			? Mode::GroupConnectionModeRtc
-			: Mode::GroupConnectionModeNone);
+	if (!_instance) {
+		const auto stream = (_instanceMode == InstanceMode::Stream);
+		setInstanceConnected(stream, false);
+		return;
 	}
-	if (_instanceMode != InstanceMode::Rtc) {
-		setInstanceConnected(false);
-	}
+	setListenerMode();
+	using Mode = tgcalls::GroupConnectionMode;
+	const auto rtc = (_instanceMode == InstanceMode::Rtc);
+	_instance->setConnectionMode(rtc
+		? Mode::GroupConnectionModeRtc
+		: Mode::GroupConnectionModeNone);
+	syncListener();
 }
 
 void GroupCall::maybeSendMutedUpdate(MuteState previous) {
@@ -3917,6 +3941,7 @@ MTPInputGroupCall GroupCall::inputCallSafe() const {
 void GroupCall::destroyController() {
 	_broadcast = nullptr;
 	if (_instance) {
+		destroyListener();
 		DEBUG_LOG(("Call Info: Destroying call controller.."));
 		invalidate_weak_ptrs(&_instanceGuard);
 

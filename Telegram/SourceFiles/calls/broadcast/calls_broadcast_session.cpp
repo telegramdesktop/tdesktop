@@ -10,6 +10,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/call_delayed.h"
 
 namespace Calls::Broadcast {
+namespace {
+
+[[nodiscard]] MTP::DcId StreamDcId(
+		not_null<MTP::Instance*> mtp,
+		MTP::DcId id) {
+	if (id) {
+		return id;
+	}
+	LOG(("Api Error: Empty stream_dc_id in groupCall."));
+	return mtp->mainDcId();
+}
+
+} // namespace
 
 Session::Session(SessionDescriptor &&descriptor, Format format)
 : _requestRejoin(std::move(descriptor.requestRejoin))
@@ -17,9 +30,15 @@ Session::Session(SessionDescriptor &&descriptor, Format format)
 , _fetcher(
 	descriptor.mtp,
 	std::move(descriptor.call),
-	descriptor.streamDcId,
+	StreamDcId(descriptor.mtp, descriptor.streamDcId),
 	format)
 , _controller(this, format) {
+	const auto mtp = descriptor.mtp;
+	std::move(
+		descriptor.streamDcIdChanges
+	) | rpl::on_next([=](MTP::DcId id) {
+		_fetcher.setStreamDcId(StreamDcId(mtp, id));
+	}, _lifetime);
 }
 
 void Session::start() {
@@ -28,10 +47,6 @@ void Session::start() {
 
 void Session::rejoined() {
 	_controller.rejoined();
-}
-
-void Session::setStreamDcId(MTP::DcId streamDcId) {
-	_fetcher.setStreamDcId(streamDcId);
 }
 
 void Session::stop() {

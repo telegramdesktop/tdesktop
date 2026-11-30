@@ -16,6 +16,7 @@ struct SessionDescriptor {
 	not_null<MTP::Instance*> mtp;
 	MTPInputGroupCall call;
 	MTP::DcId streamDcId = 0;
+	rpl::producer<MTP::DcId> streamDcIdChanges;
 	Fn<void()> requestRejoin;
 	Fn<void(bool empty)> listed;
 };
@@ -26,7 +27,6 @@ public:
 
 	void start();
 	void rejoined();
-	void setStreamDcId(MTP::DcId streamDcId);
 
 protected:
 	void stop();
@@ -46,6 +46,7 @@ private:
 	const Fn<void(bool empty)> _listed;
 	Fetcher _fetcher;
 	Controller _controller;
+	rpl::lifetime _lifetime;
 
 };
 

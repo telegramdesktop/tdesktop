@@ -19,6 +19,7 @@ class History;
 
 namespace tgcalls {
 class GroupInstanceInterface;
+struct GroupInstanceDescriptor;
 struct GroupLevelsUpdate;
 struct GroupParticipantDescription;
 class VideoCaptureInterface;
@@ -62,6 +63,9 @@ class Messages;
 } // namespace Calls::Group
 
 namespace Calls::Broadcast {
+class Handoff;
+class ListenerAudio;
+class ListenerPlayer;
 class UnifiedPlayer;
 } // namespace Calls::Broadcast
 
@@ -360,8 +364,12 @@ public:
 
 	enum class InstanceState {
 		Disconnected,
+		TransitionToRtc,
 		Connected,
 	};
+	[[nodiscard]] InstanceState instanceState() const {
+		return _instanceState.current();
+	}
 	[[nodiscard]] rpl::producer<InstanceState> instanceStateValue() const {
 		return _instanceState.value();
 	}
@@ -596,12 +604,20 @@ private:
 		const MTPUpdates &result);
 	void finishStreamJoin(uint32 ssrc, const Group::RtmpInfo *answer);
 	void startBroadcast(not_null<Data::GroupCall*> real);
+	void setupListener(
+		tgcalls::GroupInstanceDescriptor &descriptor,
+		std::shared_ptr<Broadcast::ListenerAudio> audio);
+	void setListenerMode();
+	void syncListener();
+	void startListener(not_null<Data::GroupCall*> real, int play);
+	void destroyListener();
+	void setSsrcVolume(uint32 ssrc, float64 volume);
 	void refreshLastBlockAndJoin();
 	void requestSubchainBlocks(int subchain, int height);
 	void sendOutboundBlock(QByteArray block);
 
 	void audioLevelsUpdated(const tgcalls::GroupLevelsUpdate &data);
-	void setInstanceConnected(bool connected);
+	void setInstanceConnected(bool connected, bool transitioning);
 	void setInstanceMode(InstanceMode mode);
 	void checkLastSpoke();
 	void pushToTalkCancel();
@@ -769,11 +785,17 @@ private:
 	Webrtc::DeviceResolver _captureDeviceId;
 	Webrtc::DeviceResolver _cameraDeviceId;
 	std::unique_ptr<Broadcast::UnifiedPlayer> _broadcast;
+	std::shared_ptr<Broadcast::ListenerAudio> _listenerAudio;
+	std::shared_ptr<Broadcast::Handoff> _handoff;
+	std::unique_ptr<Broadcast::ListenerPlayer> _listener;
+	int _listenerPlay = 0;
+	bool _listenerResetDue = false;
 
 	std::shared_ptr<GlobalShortcutManager> _shortcutManager;
 	std::shared_ptr<GlobalShortcutValue> _pushToTalk;
 	base::Timer _pushToTalkCancelTimer;
 	base::Timer _connectingSoundTimer;
+	base::Timer _handoffTimer;
 	bool _hadJoinedState = false;
 	bool _listenersHidden = false;
 	bool _rtmp = false;

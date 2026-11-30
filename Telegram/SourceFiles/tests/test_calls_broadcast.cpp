@@ -5,7 +5,9 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "base/algorithm.h"
 #include "calls/broadcast/calls_broadcast_controller.h"
+#include "calls/broadcast/calls_broadcast_handoff.h"
 #include "calls/broadcast/calls_broadcast_unified_part.h"
 #include "tests/test_named_checks.hpp"
 
@@ -28,6 +30,9 @@ constexpr auto kShownBytes = 8;
 constexpr auto kLow = Quality::Thumbnail;
 constexpr auto kMedium = Quality::Medium;
 constexpr auto kFull = Quality::Full;
+constexpr auto kNone = Handoff::Mode::None;
+constexpr auto kRtc = Handoff::Mode::Rtc;
+constexpr auto kBroadcast = Handoff::Mode::Broadcast;
 
 struct Load {
 	uint64 id = 0;
@@ -71,6 +76,28 @@ public:
 	QString failure;
 	crl::time now = 0;
 	bool edgeOpen = false;
+
+};
+
+class HandoffHost final {
+public:
+	HandoffHost();
+
+	void mode(Handoff::Mode value);
+	void rtc(bool ready);
+	void tick();
+	void activate(int play);
+	void end();
+	[[nodiscard]] QString expect(const Trace &lines);
+
+	Trace trace;
+	Trace expected;
+
+private:
+	void record(const QString &action);
+
+	QString _calls;
+	Handoff _handoff;
 
 };
 
@@ -2549,6 +2576,219 @@ void RaiseMedium(Host &host, Controller &controller) {
 	});
 }
 
+HandoffHost::HandoffHost()
+: _handoff([=](bool active) { _calls += active ? u", on"_q : u", off"_q; }) {
+}
+
+void HandoffHost::mode(Handoff::Mode value) {
+	const auto name = (value == kBroadcast)
+		? u"broadcast"_q
+		: (value == kRtc)
+		? u"rtc"_q
+		: u"none"_q;
+	_handoff.setMode(value);
+	record(name);
+}
+
+void HandoffHost::rtc(bool ready) {
+	_handoff.setRtcConnected(ready);
+	record(ready ? u"ready"_q : u"not ready"_q);
+}
+
+void HandoffHost::tick() {
+	_handoff.tick();
+	record(u"tick"_q);
+}
+
+void HandoffHost::activate(int play) {
+	_handoff.activate(play);
+	record(u"activate %1"_q.arg(play));
+}
+
+void HandoffHost::end() {
+	_handoff.end();
+	record(u"end"_q);
+}
+
+QString HandoffHost::expect(const Trace &lines) {
+	expected.insert(expected.end(), lines.begin(), lines.end());
+	return ExpectTrace(trace, expected);
+}
+
+void HandoffHost::record(const QString &action) {
+	const auto state = _handoff.state();
+	trace.push_back(u"%1%2: play %3%4%5"_q
+		.arg(action)
+		.arg(base::take(_calls))
+		.arg(state.play)
+		.arg(state.connected ? u" connected"_q : QString())
+		.arg(state.transitioning ? u" transitioning"_q : QString()));
+}
+
+void Listen(HandoffHost &host) {
+	host.mode(kBroadcast);
+	host.activate(1);
+	host.tick();
+}
+
+[[nodiscard]] Trace Listening() {
+	return {
+		u"broadcast: play 1"_q,
+		u"activate 1, on: play 1"_q,
+		u"tick: play 1 connected"_q,
+	};
+}
+
+[[nodiscard]] QString CheckHandoffListener() {
+	auto host = HandoffHost();
+	host.tick();
+	Listen(host);
+	host.tick();
+	host.rtc(true);
+	host.mode(kBroadcast);
+	host.activate(2);
+	return host.expect({
+		u"tick: play 0"_q,
+		u"broadcast: play 1"_q,
+		u"activate 1, on: play 1"_q,
+		u"tick: play 1 connected"_q,
+		u"tick: play 1 connected"_q,
+		u"ready: play 1 connected"_q,
+		u"broadcast: play 1 connected"_q,
+		u"activate 2: play 1 connected"_q,
+	});
+}
+
+[[nodiscard]] QString CheckHandoffPromotion() {
+	auto host = HandoffHost();
+	Listen(host);
+	host.mode(kNone);
+	host.tick();
+	host.mode(kRtc);
+	host.rtc(false);
+	host.rtc(true);
+	host.rtc(true);
+	host.tick();
+	host.activate(1);
+	host.expected = Listening();
+	return host.expect({
+		u"none: play 1 connected transitioning"_q,
+		u"tick: play 1 connected transitioning"_q,
+		u"rtc: play 1 connected transitioning"_q,
+		u"not ready: play 1 connected transitioning"_q,
+		u"ready, off: play 0 connected"_q,
+		u"ready: play 0 connected"_q,
+		u"tick: play 0 connected"_q,
+		u"activate 1: play 0 connected"_q,
+	});
+}
+
+[[nodiscard]] QString CheckHandoffRestart() {
+	auto host = HandoffHost();
+	Listen(host);
+	host.mode(kNone);
+	host.mode(kRtc);
+	host.rtc(true);
+	host.mode(kNone);
+	host.mode(kBroadcast);
+	host.activate(1);
+	host.activate(2);
+	host.expected = Listening();
+	return host.expect({
+		u"none: play 1 connected transitioning"_q,
+		u"rtc: play 1 connected transitioning"_q,
+		u"ready, off: play 0 connected"_q,
+		u"none: play 0"_q,
+		u"broadcast: play 2"_q,
+		u"activate 1: play 2"_q,
+		u"activate 2, on: play 2"_q,
+	});
+}
+
+[[nodiscard]] QString CheckHandoffRejoinQuirk() {
+	auto host = HandoffHost();
+	Listen(host);
+	host.mode(kNone);
+	host.mode(kBroadcast);
+	host.tick();
+	host.rtc(true);
+	host.mode(kNone);
+	host.mode(kBroadcast);
+	host.activate(1);
+	host.rtc(false);
+	host.activate(2);
+	host.expected = Listening();
+	return host.expect({
+		u"none: play 1 connected transitioning"_q,
+		u"broadcast: play 1"_q,
+		u"tick: play 1 connected"_q,
+		u"ready, off: play 0 connected"_q,
+		u"none: play 0 connected transitioning"_q,
+		u"broadcast: play 2"_q,
+		u"activate 1: play 2"_q,
+		u"not ready, off: play 0"_q,
+		u"activate 2: play 0"_q,
+	});
+}
+
+[[nodiscard]] QString CheckHandoffNoneQuirk() {
+	auto host = HandoffHost();
+	Listen(host);
+	host.mode(kNone);
+	host.rtc(true);
+	host.mode(kBroadcast);
+	host.activate(2);
+	host.tick();
+	host.mode(kNone);
+	host.rtc(false);
+	host.expected = Listening();
+	return host.expect({
+		u"none: play 1 connected transitioning"_q,
+		u"ready, off: play 0"_q,
+		u"broadcast: play 2"_q,
+		u"activate 2, on: play 2"_q,
+		u"tick: play 2 connected"_q,
+		u"none: play 2 connected transitioning"_q,
+		u"not ready, off: play 0"_q,
+	});
+}
+
+[[nodiscard]] QString CheckHandoffRtc() {
+	auto host = HandoffHost();
+	host.mode(kRtc);
+	host.tick();
+	host.rtc(true);
+	host.mode(kNone);
+	host.mode(kRtc);
+	host.rtc(false);
+	return host.expect({
+		u"rtc: play 0"_q,
+		u"tick: play 0"_q,
+		u"ready: play 0 connected"_q,
+		u"none: play 0"_q,
+		u"rtc: play 0 connected"_q,
+		u"not ready: play 0"_q,
+	});
+}
+
+[[nodiscard]] QString CheckHandoffTeardown() {
+	auto host = HandoffHost();
+	Listen(host);
+	host.mode(kNone);
+	host.end();
+	host.rtc(true);
+	host.tick();
+	host.activate(1);
+	host.expected = Listening();
+	return host.expect({
+		u"none: play 1 connected transitioning"_q,
+		u"end, off: play 0"_q,
+		u"ready: play 0"_q,
+		u"tick: play 0"_q,
+		u"activate 1: play 0"_q,
+	});
+}
+
 [[nodiscard]] std::vector<Check> Checks() {
 	return {
 		{ "start.listener", CheckStartListener },
@@ -2586,6 +2826,13 @@ void RaiseMedium(Host &host, Controller &controller) {
 		{ "parts.discard", CheckDiscard },
 		{ "parts.unified-header", CheckUnifiedHeader },
 		{ "parts.unified-placement", CheckUnifiedPlacement },
+		{ "handoff.listener", CheckHandoffListener },
+		{ "handoff.promotion", CheckHandoffPromotion },
+		{ "handoff.restart", CheckHandoffRestart },
+		{ "handoff.rejoin-quirk", CheckHandoffRejoinQuirk },
+		{ "handoff.none-quirk", CheckHandoffNoneQuirk },
+		{ "handoff.rtc", CheckHandoffRtc },
+		{ "handoff.teardown", CheckHandoffTeardown },
 	};
 }
 

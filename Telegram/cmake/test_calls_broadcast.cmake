@@ -11,6 +11,8 @@ nice_target_sources(test_calls_broadcast ${src_loc}
 PRIVATE
     calls/broadcast/calls_broadcast_controller.cpp
     calls/broadcast/calls_broadcast_controller.h
+    calls/broadcast/calls_broadcast_handoff.cpp
+    calls/broadcast/calls_broadcast_handoff.h
     calls/broadcast/calls_broadcast_unified_part.cpp
     calls/broadcast/calls_broadcast_unified_part.h
     tests/test_calls_broadcast.cpp
