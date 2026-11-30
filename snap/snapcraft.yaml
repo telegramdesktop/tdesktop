@@ -382,7 +382,7 @@ parts:
   openal:
     source: https://github.com/kcat/openal-soft.git
     source-depth: 1
-    source-tag: 1.24.3
+    source-tag: 1.25.2
     plugin: cmake
     build-packages:
       - libpipewire-0.3-dev
