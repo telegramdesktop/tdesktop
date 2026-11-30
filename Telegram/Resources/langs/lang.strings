@@ -9591,4 +9591,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_story_music_add_to_saved" = "Add to Saved Messages";
 "lng_story_music_add_to_profile" = "Add to Profile";
 
+"lng_settings_title_chat_icon" = "Show chat icon";
+
 // Keys finished

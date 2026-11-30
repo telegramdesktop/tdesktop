@@ -17,6 +17,14 @@ windowDefaultHeight: 600px;
 windowBigDefaultWidth: 1024px;
 windowBigDefaultHeight: 768px;
 
+windowTitleMenu: Menu(menuWithIcons) {
+	itemPadding: margins(54px, 8px, 60px, 8px);
+	itemToggleShift: 43px;
+}
+windowTitlePopup: PopupMenu(popupMenuWithIcons) {
+	menu: windowTitleMenu;
+}
+
 windowShellMinWidth: 240px;
 windowShellMinHeight: 160px;
 windowShellLoading: InfiniteRadialAnimation(defaultInfiniteRadialAnimation) {

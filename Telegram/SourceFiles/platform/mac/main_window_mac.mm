@@ -7,35 +7,50 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "platform/mac/main_window_mac.h"
 
-#include "data/data_session.h"
+#include "base/platform/mac/base_utilities_mac.h"
+#include "base/platform/base_platform_info.h"
+#include "base/options.h"
+#include "boxes/about_box.h"
+#include "boxes/peer_list_controllers.h"
 #include "core/application.h"
 #include "core/sandbox.h"
-#include "main/main_session.h"
+#include "data/data_peer.h"
+#include "data/data_session.h"
 #include "history/admin_log/history_admin_log_inner.h"
 #include "history/view/history_view_list_widget.h"
-#include "history/history_widget.h"
 #include "history/history_inner_widget.h"
+#include "history/history_widget.h"
+#include "lang/lang_keys.h"
 #include "main/main_account.h"
 #include "main/main_domain.h" // Domain::activeSessionValue
-#include "media/player/media_player_instance.h"
+#include "main/main_session.h"
 #include "media/audio/media_audio.h"
+#include "media/player/media_player_instance.h"
+#include "platform/mac/touchbar/mac_touchbar_manager.h"
+#include "platform/mac/global_menu_mac.h"
+#include "platform/mac/native_event_mac.h"
+#include "platform/mac/window_title_settings_mac.h"
+#include "platform/platform_notifications_manager.h"
+#include "platform/platform_specific.h"
+#include "platform/platform_window_title.h"
 #include "storage/localstorage.h"
+#include "ui/platform/mac/ui_window_title_mac.h"
 #include "ui/text/text_utilities.h"
+#include "ui/widgets/menu/menu_toggle.h"
+#include "ui/widgets/popup_menu.h"
+#include "ui/dynamic_image.h"
+#include "ui/dynamic_thumbnails.h"
+#include "ui/painter.h"
 #include "ui/unread_counter_format.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
-#include "platform/mac/global_menu_mac.h"
-#include "platform/mac/native_event_mac.h"
-#include "platform/mac/touchbar/mac_touchbar_manager.h"
-#include "platform/platform_specific.h"
-#include "platform/platform_notifications_manager.h"
-#include "base/platform/base_platform_info.h"
-#include "base/options.h"
-#include "boxes/peer_list_controllers.h"
-#include "boxes/about_box.h"
-#include "lang/lang_keys.h"
-#include "base/platform/mac/base_utilities_mac.h"
 
+#include "styles/style_menu_icons.h"
+#include "styles/style_widgets.h"
+#include "styles/style_window.h"
+
+#include <QtCore/QPointer>
+#include <QtGui/QContextMenuEvent>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QTextEdit>
 
@@ -66,6 +81,102 @@ namespace {
 // fullscreen mode, after that we'll hide the window no matter what.
 constexpr auto kHideAfterFullscreenTimeoutMs = 3000;
 
+constexpr auto kTitleUserpicSize = 16;
+constexpr auto kTitleUserpicSkip = 5;
+constexpr auto kTitleSideSkip = 8;
+constexpr auto kHideChatAvatarPref = "window-title-hide-chat-avatar";
+
+[[nodiscard]] rpl::event_stream<> &TitleCustomizationChanges() {
+	static auto result = rpl::event_stream<>();
+	return result;
+}
+
+class DialogTitle final : public Ui::RpWidget {
+public:
+	explicit DialogTitle(not_null<Ui::Platform::TitleWidget*> title)
+	: RpWidget(title.get())
+	, _title(title) {
+		setAttribute(Qt::WA_TransparentForMouseEvents);
+		_title->sizeValue() | rpl::on_next([=](QSize size) {
+			resize(size);
+		}, lifetime());
+		rpl::merge(
+			style::PaletteChanged(),
+			_title->windowActiveValue() | rpl::to_empty
+		) | rpl::on_next([=] {
+			update();
+		}, lifetime());
+	}
+
+	void setContent(const QString &text, PeerData *peer) {
+		if (_peer != peer) {
+			_peer = peer;
+			_userpic = !peer
+				? nullptr
+				: peer->isSelf()
+				? Ui::MakeSavedMessagesThumbnail()
+				: Ui::MakeUserpicThumbnail(peer);
+			if (_userpic) {
+				_userpic->subscribeToUpdates([=] { update(); });
+			}
+		}
+		if (!_userpic) {
+			_text = {};
+			_string = {};
+			hide();
+			return;
+		}
+		if (_text != text) {
+			_text = text;
+			_string.setText(_title->textStyle(), text);
+		}
+		show();
+		update();
+	}
+
+protected:
+	void paintEvent(QPaintEvent *event) override {
+		if (!_userpic) {
+			return;
+		}
+		const auto full = kTitleUserpicSize + kTitleUserpicSkip
+			+ _string.maxWidth();
+		const auto windowView = reinterpret_cast<NSView*>(window()->winId());
+		const auto nativeWindow = [windowView window];
+		const auto zoom = [nativeWindow standardWindowButton:NSWindowZoomButton];
+		const auto zoomRight = zoom
+			? qCeil(NSMaxX([zoom convertRect:[zoom bounds] toView:nil]))
+			: 0;
+		const auto inset = zoomRight + kTitleSideSkip;
+		const auto center = !WindowTitleAlignsLeft()
+			&& (width() - 2 * inset >= full);
+		const auto left = center ? ((width() - full) / 2) : inset;
+		const auto textLeft = left + kTitleUserpicSize + kTitleUserpicSkip;
+		const auto room = width() - textLeft - kTitleSideSkip;
+		if (room <= 0) {
+			return;
+		}
+
+		Painter p(this);
+		p.drawImage(
+			QPoint(left, (height() - kTitleUserpicSize) / 2),
+			_userpic->image(kTitleUserpicSize));
+		const auto active = isActiveWindow();
+		const auto &st = st::defaultWindowTitle;
+		p.setPen(active ? st.fgActive : st.fg);
+		const auto top = (height() - _title->textStyle().font->height) / 2;
+		_string.drawElided(p, textLeft, top, room);
+	}
+
+private:
+	const not_null<Ui::Platform::TitleWidget*> _title;
+	PeerData *_peer = nullptr;
+	std::shared_ptr<Ui::DynamicImage> _userpic;
+	QString _text;
+	Ui::Text::String _string;
+
+};
+
 } // namespace
 
 class MainWindow::Private {
@@ -95,6 +206,8 @@ private:
 
 	MainWindowObserver *_observer = nullptr;
 	RootTouchBar *_touchBar = nil;
+	QPointer<DialogTitle> _dialogTitle;
+	QPointer<Ui::PopupMenu> _titleMenu;
 
 };
 
@@ -134,6 +247,23 @@ private:
 @end // @implementation MainWindowObserver
 
 namespace Platform {
+
+bool WindowTitleChatIconShown() {
+	return !Core::App().settings().readPref<bool>(kHideChatAvatarPref);
+}
+
+void SetWindowTitleChatIconShown(bool shown) {
+	if (shown == WindowTitleChatIconShown()) {
+		return;
+	}
+	Core::App().settings().writePref<bool>(kHideChatAvatarPref, !shown);
+	TitleCustomizationChanges().fire({});
+}
+
+rpl::producer<> WindowTitleCustomizationChanges() {
+	return TitleCustomizationChanges().events();
+}
+
 namespace {
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
@@ -261,6 +391,18 @@ void MainWindow::initHook() {
 		}
 	}
 
+	if (const auto title = titleWidget()) {
+		title->installEventFilter(this);
+	}
+	WindowTitleCustomizationChanges() | rpl::on_next([=] {
+		updateTitle();
+	}, lifetime());
+	Core::App().passcodeLockChanges() | rpl::on_next([=](bool locked) {
+		if (locked && _private->_titleMenu) {
+			_private->_titleMenu->hideMenu(true);
+		}
+	}, lifetime());
+
 	Platform::GlobalMenuMarkdownState(
 	) | rpl::on_next([this](Ui::MarkdownEnabledState state) {
 		_private->updateMarkdownState(state);
@@ -268,6 +410,77 @@ void MainWindow::initHook() {
 }
 
 void MainWindow::updateWindowIcon() {
+}
+
+void MainWindow::setDialogTitle(const QString &text, PeerData *peer) {
+	const auto canCustomize = sessionController()
+		&& !Core::App().passcodeLocked();
+	if (!canCustomize || !WindowTitleChatIconShown()) {
+		peer = nullptr;
+	}
+	if (!peer) {
+		if (_private->_dialogTitle) {
+			_private->_dialogTitle->setContent({}, nullptr);
+		}
+		setTitle(text);
+		return;
+	}
+	const auto title = static_cast<Ui::Platform::TitleWidget*>(titleWidget());
+	if (!title) {
+		setTitle(text);
+		return;
+	}
+	if (!_private->_dialogTitle) {
+		_private->_dialogTitle = Ui::CreateChild<DialogTitle>(title);
+	}
+	// Keep the window list and accessibility title as plain text.
+	title->setText({});
+	setWindowTitle(text);
+	_private->_dialogTitle->setContent(text, peer);
+}
+
+void MainWindow::showTitleContextMenu(QPoint position) {
+	if (const auto old = _private->_titleMenu.data()) {
+		old->hideMenu(true);
+	}
+	const auto menu = Ui::CreateChild<Ui::PopupMenu>(
+		this,
+		st::windowTitlePopup);
+	_private->_titleMenu = menu;
+	const auto addToggle = [&](
+			QString label,
+			bool checked,
+			Fn<void()> callback,
+			const style::icon &icon) {
+		const auto action = menu->addAction(
+			base::make_unique_q<Ui::Menu::Toggle>(
+				menu->menu(),
+				st::windowTitleMenu,
+				label,
+				std::move(callback),
+				&icon,
+				&icon));
+		action->setCheckable(true);
+		action->setChecked(checked);
+	};
+	addToggle(
+		tr::lng_settings_title_chat_name(tr::now),
+		!Core::App().settings().windowTitleContent().hideChatName,
+		[] {
+			auto &settings = Core::App().settings();
+			auto content = settings.windowTitleContent();
+			content.hideChatName = !content.hideChatName;
+			settings.setWindowTitleContent(content);
+			Core::App().saveSettingsDelayed();
+		},
+		st::menuIconUserHide);
+	addToggle(
+		tr::lng_settings_title_chat_icon(tr::now),
+		WindowTitleChatIconShown(),
+		[] { SetWindowTitleChatIconShown(!WindowTitleChatIconShown()); },
+		st::menuIconProfile);
+	menu->menu()->finishAnimating();
+	menu->popup(position);
 }
 
 bool MainWindow::nativeEvent(
@@ -314,7 +527,15 @@ void MainWindow::updateDockCounter() {
 
 bool MainWindow::eventFilter(QObject *obj, QEvent *evt) {
 	QEvent::Type t = evt->type();
-	if (t == QEvent::FocusIn || t == QEvent::FocusOut) {
+	if (t == QEvent::ContextMenu
+		&& obj == titleWidget()
+		&& sessionController()
+		&& !Core::App().passcodeLocked()) {
+		const auto event = static_cast<QContextMenuEvent*>(evt);
+		showTitleContextMenu(event->globalPos());
+		event->accept();
+		return true;
+	} else if (t == QEvent::FocusIn || t == QEvent::FocusOut) {
 		if (qobject_cast<QLineEdit*>(obj)
 			|| qobject_cast<QTextEdit*>(obj)
 			|| dynamic_cast<HistoryInner*>(obj)

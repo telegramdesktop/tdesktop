@@ -74,6 +74,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #ifdef Q_OS_MACOS
 #include "base/platform/mac/base_confirm_quit.h"
+#include "platform/mac/window_title_settings_mac.h"
 #endif // Q_OS_MACOS
 
 #ifndef TDESKTOP_DISABLE_SPELLCHECK
@@ -305,6 +306,37 @@ void BuildAutoDownloadSection(SectionBuilder &builder) {
 	builder.addSkip(st::settingsCheckboxesSkip);
 }
 
+void BindTitleChatNameCheckbox(not_null<Ui::Checkbox*> checkbox) {
+	const auto settings = &Core::App().settings();
+	settings->windowTitleContentChanges(
+	) | rpl::on_next([=](Core::WindowTitleContent content) {
+		checkbox->setChecked(
+			!content.hideChatName,
+			Ui::Checkbox::NotifyAboutChange::DontNotify);
+	}, checkbox->lifetime());
+	checkbox->checkedChanges() | rpl::on_next([=](bool checked) {
+		auto updated = settings->windowTitleContent();
+		if (checked == updated.hideChatName) {
+			updated.hideChatName = !checked;
+			settings->setWindowTitleContent(updated);
+			Core::App().saveSettingsDelayed();
+		}
+	}, checkbox->lifetime());
+}
+
+#ifdef Q_OS_MACOS
+void BindTitleChatIconCheckbox(not_null<Ui::Checkbox*> checkbox) {
+	Platform::WindowTitleCustomizationChanges() | rpl::on_next([=] {
+		checkbox->setChecked(
+			Platform::WindowTitleChatIconShown(),
+			Ui::Checkbox::NotifyAboutChange::DontNotify);
+	}, checkbox->lifetime());
+	checkbox->checkedChanges() | rpl::on_next([](bool checked) {
+		Platform::SetWindowTitleChatIconShown(checked);
+	}, checkbox->lifetime());
+}
+#endif // Q_OS_MACOS
+
 void BuildWindowTitleSection(SectionBuilder &builder) {
 	const auto settings = &Core::App().settings();
 
@@ -327,16 +359,19 @@ void BuildWindowTitleSection(SectionBuilder &builder) {
 		.keywords = { u"title"_q, u"chat"_q, u"name"_q },
 	});
 	if (showChatName) {
-		showChatName->checkedChanges(
-		) | rpl::filter([=](bool checked) {
-			return (checked == content().hideChatName);
-		}) | rpl::on_next([=](bool checked) {
-			auto updated = content();
-			updated.hideChatName = !checked;
-			settings->setWindowTitleContent(updated);
-			Core::App().saveSettingsDelayed();
-		}, showChatName->lifetime());
+		BindTitleChatNameCheckbox(showChatName);
 	}
+
+#ifdef Q_OS_MACOS
+	if (const auto icon = builder.addCheckbox({
+		.id = u"advanced/title_chat_icon"_q,
+		.title = tr::lng_settings_title_chat_icon(),
+		.checked = Platform::WindowTitleChatIconShown(),
+		.keywords = { u"title"_q, u"chat"_q, u"icon"_q, u"photo"_q },
+	})) {
+		BindTitleChatIconCheckbox(icon);
+	}
+#endif // Q_OS_MACOS
 
 	const auto showAccountName = (Core::App().domain().accountsAuthedCount() > 1)
 		? builder.addCheckbox({
@@ -1584,15 +1619,14 @@ void SetupWindowTitleContent(
 		const auto showChatName = addCheckbox(
 			tr::lng_settings_title_chat_name(),
 			!content().hideChatName);
-		showChatName->checkedChanges(
-		) | rpl::filter([=](bool checked) {
-			return (checked == content().hideChatName);
-		}) | rpl::on_next([=](bool checked) {
-			auto updated = content();
-			updated.hideChatName = !checked;
-			settings->setWindowTitleContent(updated);
-			Core::App().saveSettingsDelayed();
-		}, showChatName->lifetime());
+		BindTitleChatNameCheckbox(showChatName);
+
+#ifdef Q_OS_MACOS
+		const auto showChatIcon = addCheckbox(
+			tr::lng_settings_title_chat_icon(),
+			Platform::WindowTitleChatIconShown());
+		BindTitleChatIconCheckbox(showChatIcon);
+#endif // Q_OS_MACOS
 
 		if (Core::App().domain().accountsAuthedCount() > 1) {
 			const auto showAccountName = addCheckbox(
