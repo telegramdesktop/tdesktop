@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
+#include "mainwindow.h"
 #include "ui/controls/subsection_tabs_slider.h"
 #include "ui/controls/subsection_tabs_slider_reorder.h"
 #include "ui/effects/ripple_animation.h"
@@ -35,9 +36,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/discrete_sliders.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/scroll_area.h"
+#include "ui/widgets/scroll_math.h"
 #include "ui/widgets/shadow.h"
 #include "ui/dynamic_image.h"
 #include "ui/dynamic_thumbnails.h"
+#include "ui/screen_reader_mode.h"
 #include "ui/ui_utility.h"
 #include "window/window_peer_menu.h"
 #include "window/window_separate_id.h"
@@ -46,6 +49,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 #include "styles/style_media_player.h" // mediaPlayerMenuCheck
 #include "styles/style_menu_icons.h"
+
+#include <QtWidgets/QApplication>
 
 namespace HistoryView {
 namespace {
@@ -63,6 +68,30 @@ constexpr auto kFieldMask = quint32(0xFF);
 [[nodiscard]] qint32 ReplaceField(qint32 stored, int shift, qint32 value) {
 	return qint32((quint32(stored) & ~(kFieldMask << shift))
 		| ((quint32(value) & kFieldMask) << shift));
+}
+
+[[nodiscard]] int SliderScrollPosition(
+		not_null<Ui::ScrollArea*> scroll,
+		bool vertical) {
+	if (vertical) {
+		return scroll->scrollTop();
+	}
+	return scroll->isRightToLeft()
+		? (scroll->scrollLeftMax() - scroll->scrollLeft())
+		: scroll->scrollLeft();
+}
+
+void ScrollSliderTo(
+		not_null<Ui::ScrollArea*> scroll,
+		bool vertical,
+		int position) {
+	if (vertical) {
+		scroll->scrollToY(position);
+	} else {
+		scroll->scrollToX(scroll->isRightToLeft()
+			? (scroll->scrollLeftMax() - position)
+			: position);
+	}
 }
 
 [[nodiscard]] TextWithEntities TopicTabText(
@@ -133,6 +162,7 @@ void SubsectionTabs::setup(not_null<Ui::RpWidget*> parent) {
 void SubsectionTabs::setupHorizontal(
 		not_null<QWidget*> parent,
 		bool bottom) {
+	detachToggle();
 	delete base::take(_vertical);
 	delete base::take(bottom ? _horizontal : _bottom);
 	auto &widgetRef = bottom ? _bottom : _horizontal;
@@ -147,19 +177,15 @@ void SubsectionTabs::setupHorizontal(
 		_shadow->raise();
 	}
 
-	const auto toggle = Ui::CreateChild<Ui::IconButton>(
-		widget,
-		st::chatTabsToggle);
-	toggle->show();
+	const auto toggle = ensureToggle(widget);
 	toggle->setIconOverride(
 		bottom ? &st::chatTabsToggleIconBottom : &st::chatTabsToggleIconTop,
 		(bottom
 			? &st::chatTabsToggleIconBottomOver
 			: &st::chatTabsToggleIconTopOver));
-	toggle->setClickedCallback([=] {
-		toggleModes();
-	});
-	toggle->move(0, 0);
+	setToggleAccessibleState(bottom
+		? SubsectionTabsMode::Bottom
+		: SubsectionTabsMode::Top);
 	const auto scroll = Ui::CreateChild<Ui::ScrollArea>(
 		widget,
 		st::chatTabsScroll,
@@ -228,6 +254,7 @@ void SubsectionTabs::setupHorizontal(
 }
 
 void SubsectionTabs::setupVertical(not_null<QWidget*> parent) {
+	detachToggle();
 	delete base::take(_horizontal);
 	delete base::take(_bottom);
 	_vertical = Ui::CreateChild<Ui::RpWidget>(parent);
@@ -238,17 +265,11 @@ void SubsectionTabs::setupVertical(not_null<QWidget*> parent) {
 		_shadow->show();
 	}
 
-	const auto toggle = Ui::CreateChild<Ui::IconButton>(
-		_vertical,
-		st::chatTabsToggle);
-	toggle->show();
+	const auto toggle = ensureToggle(_vertical);
 	toggle->setIconOverride(
 		&st::chatTabsToggleIconLeft,
 		&st::chatTabsToggleIconLeftOver);
-	toggle->setClickedCallback([=] {
-		toggleModes();
-	});
-	toggle->move(0, 0);
+	setToggleAccessibleState(SubsectionTabsMode::Left);
 	const auto scroll = Ui::CreateChild<Ui::ScrollArea>(
 		_vertical,
 		st::chatTabsScroll);
@@ -287,10 +308,95 @@ void SubsectionTabs::setupVertical(not_null<QWidget*> parent) {
 	startFillingSlider(scroll, slider, true);
 }
 
+void SubsectionTabs::detachToggle() {
+	// The same toggle button object survives mode switches (the rest of the
+	// strip is recreated): detach it before the old strip is deleted, so
+	// keyboard focus - and the screen reader's focus - can stay on it
+	// without the button being re-announced after every press.
+	if (_toggle) {
+		_toggle->setParent(nullptr);
+	}
+}
+
+not_null<Ui::IconButton*> SubsectionTabs::ensureToggle(
+		not_null<QWidget*> widget) {
+	if (_toggle) {
+		_toggle->setParent(widget);
+	} else {
+		_toggle = Ui::CreateChild<Ui::IconButton>(widget, st::chatTabsToggle);
+		_toggle->setAccessibleName(tr::lng_sr_tabs_position(tr::now));
+		_toggle->setClickedCallback([=] {
+			toggleModes();
+		});
+	}
+	_toggle->show();
+	_toggle->move(0, 0);
+	return _toggle;
+}
+
+void SubsectionTabs::setToggleAccessibleState(SubsectionTabsMode mode) {
+	Expects(_toggle != nullptr);
+
+	// The button keeps its action name; the description carries the current
+	// position, so it is read after the name on focus and updated on every
+	// mode switch (the button object survives switches and stays focused).
+	const auto description = (mode == SubsectionTabsMode::Left)
+		? tr::lng_sr_tabs_position_left(tr::now)
+		: (mode == SubsectionTabsMode::Bottom)
+		? tr::lng_sr_tabs_position_bottom(tr::now)
+		: tr::lng_sr_tabs_position_top(tr::now);
+	_toggle->setAccessibleDescription(description);
+}
+
 void SubsectionTabs::setupSlider(
 		not_null<Ui::ScrollArea*> scroll,
 		not_null<Ui::SubsectionSlider*> slider,
 		bool vertical) {
+	slider->setAccessibleName(_history->amMonoforumAdmin()
+		? tr::lng_manage_monoforum(tr::now)
+		: tr::lng_forum_topics_switch(tr::now));
+
+	Ui::ScreenReaderModeActiveValue(
+	) | rpl::on_next([=](bool active) {
+		if (!active && activeWidget()->isAncestorOf(QApplication::focusWidget())) {
+			_controller->widget()->setInnerFocus();
+		}
+	}, slider->lifetime());
+
+	slider->setNavigationCallback([=](Ui::SubsectionTabTarget target) {
+		using Target = Ui::SubsectionTabTarget;
+		if (_navigating) {
+			return;
+		}
+		auto thread = (target == Target::Active)
+			? _active
+			: not_null<Data::Thread*>(_history);
+		if (target == Target::Last) {
+			const auto list = subsectionList();
+			if (list && !list->indexed()->empty()) {
+				thread = (*std::prev(list->indexed()->end()))->thread();
+			}
+		}
+		_navigating = true;
+		const auto guard = gsl::finally([&] { _navigating = false; });
+		auto i = ranges::find(_slice, thread, &Item::thread);
+		if (i == end(_slice)) {
+			_around = thread;
+			refreshSlice();
+			i = ranges::find(_slice, thread, &Item::thread);
+		}
+		const auto index = (i != end(_slice)) ? int(i - begin(_slice)) : 0;
+		const auto button = slider->buttonAt(index);
+		button->setFocus();
+		if (target == Target::Last && !_afterSkipped.has_value()) {
+			InvokeQueued(button, [=] {
+				if (button->hasFocus() && !_loading) {
+					_scrollCheckRequests.fire({});
+				}
+			});
+		}
+	});
+
 	slider->sectionActivated() | rpl::on_next([=](int active) {
 		if (_reordering) {
 			return;
@@ -337,9 +443,12 @@ void SubsectionTabs::setupSlider(
 		return _reordering > 0;
 	});
 
-	slider->sectionContextMenu() | rpl::on_next([=](int index) {
-		if (index >= 0 && index < _slice.size()) {
-			showThreadContextMenu(_slice[index].thread);
+	slider->sectionContextMenu() | rpl::on_next([=](
+			Ui::SubsectionTabMenuRequest request) {
+		if (request.index >= 0 && request.index < _slice.size()) {
+			showThreadContextMenu(
+				_slice[request.index].thread,
+				request.position);
 		}
 	}, slider->lifetime());
 
@@ -352,22 +461,12 @@ void SubsectionTabs::setupSlider(
 			request.ymax += add;
 			request.ymin -= add;
 		}
-		const auto scrollValue = vertical
-			? scroll->scrollTop()
-			: scroll->scrollLeft();
+		const auto scrollValue = SliderScrollPosition(scroll, vertical);
 		if (request.ymin < scrollValue) {
-			if (vertical) {
-				scroll->scrollToY(request.ymin);
-			} else {
-				scroll->scrollToX(request.ymin);
-			}
+			ScrollSliderTo(scroll, vertical, request.ymin);
 		} else if (request.ymax > scrollValue + full) {
 			const auto value = std::min(request.ymin, request.ymax - full);
-			if (vertical) {
-				scroll->scrollToY(value);
-			} else {
-				scroll->scrollToX(value);
-			}
+			ScrollSliderTo(scroll, vertical, value);
 		}
 	}, slider->lifetime());
 }
@@ -383,10 +482,11 @@ void SubsectionTabs::startScrollChecking(
 			? scroll->heightValue()
 			: scroll->widthValue()) | rpl::skip(1) | rpl::map_to(rpl::empty)
 	) | rpl::on_next([=] {
+		if (_navigating) {
+			return;
+		}
 		const auto full = vertical ? scroll->height() : scroll->width();
-		const auto scrollValue = vertical
-			? scroll->scrollTop()
-			: scroll->scrollLeft();
+		const auto scrollValue = SliderScrollPosition(scroll, vertical);
 		const auto scrollMax = vertical
 			? scroll->scrollTopMax()
 			: scroll->scrollLeftMax();
@@ -543,17 +643,21 @@ void SubsectionTabs::startFillingSlider(
 				}
 			}
 			auto &section = sections.back();
+			section.thread = item.thread;
 			section.badges = item.badges;
 		}
 		*cache = std::move(updated);
 
+		const auto focus = QApplication::focusWidget();
+		const auto visibleFocus = base::make_weak((focus
+			&& focus->parentWidget() == slider
+			&& Ui::ScreenReaderModeActive()
+			&& !focus->visibleRegion().isEmpty()) ? focus : nullptr);
 		auto scrollSavingThread = (Data::Thread*)nullptr;
 		auto scrollSavingShift = 0;
 		auto scrollSavingIndex = -1;
 		if (const auto count = slider->sectionsCount()) {
-			const auto scrollValue = vertical
-				? scroll->scrollTop()
-				: scroll->scrollLeft();
+			const auto scrollValue = SliderScrollPosition(scroll, vertical);
 			auto indexPosition = slider->lookupSectionPosition(0);
 			for (auto index = 0; index != count; ++index) {
 				const auto nextPosition = (index + 1 != count)
@@ -591,7 +695,7 @@ void SubsectionTabs::startFillingSlider(
 				}
 			}
 		}
-		slider->setSections({
+		const auto restoreFocus = slider->setSections({
 			.tabs = std::move(sections),
 			.context = Core::TextContext({
 				.session = &session(),
@@ -606,11 +710,50 @@ void SubsectionTabs::startFillingSlider(
 			_reorder->addPinnedInterval(from, slider->sectionsCount() - from);
 		}
 
-		const auto ignoreActiveScroll = (scrollSavingIndex >= 0);
-		slider->setActiveSectionFast(activeIndex, ignoreActiveScroll);
-
 		_sectionsSlice = _slice;
 		Assert(slider->sectionsCount() == _slice.size());
+
+		const auto sectionsCount = slider->sectionsCount();
+		for (auto i = 0; i != sectionsCount; ++i) {
+			// Include the title even when only icons are displayed.
+			auto parts = QStringList();
+			const auto &item = _slice[i];
+			if (const auto sublist = item.thread->asSublist()) {
+				parts.push_back(sublist->sublistPeer()->shortName());
+			} else if (item.thread->asTopic()) {
+				parts.push_back(item.name);
+			} else {
+				parts.push_back(tr::lng_filters_all_short(tr::now));
+			}
+			const auto &badges = item.badges;
+			if (badges.unreadCounter > 0) {
+				parts.push_back(tr::lng_sr_chat_unread(
+					tr::now,
+					lt_count,
+					badges.unreadCounter));
+			} else if (badges.unread) {
+				parts.push_back(tr::lng_settings_quick_dialog_action_unread(tr::now));
+			}
+			if (badges.mention) {
+				parts.push_back(tr::lng_sr_chat_mention(tr::now));
+			}
+			if (badges.reaction) {
+				parts.push_back(tr::lng_sr_chat_unread_reaction(tr::now));
+			}
+			if (item.thread != _history
+				&& item.thread->isPinnedDialog(FilterId())) {
+				parts.push_back(tr::lng_sr_chat_pinned(tr::now));
+			}
+			slider->buttonAt(i)->setAccessibleName(parts.join(u", "_q));
+		}
+		const auto ignoreActiveScroll = (scrollSavingIndex >= 0);
+		const auto focusActive = restoreFocus && Ui::ScreenReaderModeActive();
+		slider->setActiveSectionFast(
+			activeIndex,
+			ignoreActiveScroll || focusActive || _navigating);
+		if (focusActive) {
+			slider->buttonAt(std::max(activeIndex, 0))->setFocus();
+		}
 
 		_reorder->cancel();
 		if ((pinnedCount > 1) && _history->peer->canManageTopics()) {
@@ -619,13 +762,24 @@ void SubsectionTabs::startFillingSlider(
 
 		if (ignoreActiveScroll) {
 			Assert(scrollSavingIndex < slider->sectionsCount());
-			const auto position = scrollSavingShift
+			auto position = scrollSavingShift
 				+ slider->lookupSectionPosition(scrollSavingIndex);
-			if (vertical) {
-				scroll->scrollToY(position);
-			} else {
-				scroll->scrollToX(position);
+			if (visibleFocus && visibleFocus->hasFocus()) {
+				const auto from = vertical
+					? visibleFocus->y()
+					: visibleFocus->x();
+				const auto size = vertical
+					? visibleFocus->height()
+					: visibleFocus->width();
+				position = Ui::ComputeScrollTo(
+					from,
+					from + size,
+					0,
+					vertical ? scroll->scrollTopMax() : scroll->scrollLeftMax(),
+					position,
+					vertical ? scroll->height() : scroll->width());
 			}
+			ScrollSliderTo(scroll, vertical, position);
 		}
 
 		_scrollCheckRequests.fire({});
@@ -634,7 +788,9 @@ void SubsectionTabs::startFillingSlider(
 	startScrollChecking(scroll, slider, vertical);
 }
 
-void SubsectionTabs::showThreadContextMenu(not_null<Data::Thread*> thread) {
+void SubsectionTabs::showThreadContextMenu(
+		not_null<Data::Thread*> thread,
+		QPoint position) {
 	_menu = nullptr;
 	_menu = base::make_unique_q<Ui::PopupMenu>(
 		activeWidget(),
@@ -661,7 +817,7 @@ void SubsectionTabs::showThreadContextMenu(not_null<Data::Thread*> thread) {
 	if (_menu->empty()) {
 		_menu = nullptr;
 	} else {
-		_menu->popup(QCursor::pos());
+		_menu->popup(position);
 	}
 }
 
@@ -738,12 +894,25 @@ void SubsectionTabs::toggleModes() {
 		: SubsectionTabsMode::Top;
 	storeField(kModeShift, qint32(next));
 
+	// The strip is recreated in the new position, but the toggle button
+	// object itself survives (the setup detaches and reparents it). Clear
+	// focus for the duration of the rebuild - so hiding it can't hand focus
+	// to another widget - and put it back on the very same button after:
+	// with no intermediate focus changes and an unchanged focus target, the
+	// screen reader stays silent instead of re-announcing the button.
+	const auto hadFocus = _toggle && _toggle->hasFocus();
+	if (hadFocus) {
+		_toggle->clearFocus();
+	}
 	if (next == SubsectionTabsMode::Left) {
 		setupVertical(parent);
 	} else if (next == SubsectionTabsMode::Bottom) {
 		setupHorizontal(parent, true);
 	} else {
 		setupHorizontal(parent, false);
+	}
+	if (hadFocus && _toggle) {
+		_toggle->setFocus();
 	}
 }
 
@@ -926,9 +1095,7 @@ void SubsectionTabs::refreshAroundMiddle(
 	Expects(!_slice.empty());
 
 	const auto full = _vertical ? scroll->height() : scroll->width();
-	const auto scrollValue = _vertical
-		? scroll->scrollTop()
-		: scroll->scrollLeft();
+	const auto scrollValue = SliderScrollPosition(scroll, _vertical);
 	const auto scrollMax = _vertical
 		? scroll->scrollTopMax()
 		: scroll->scrollLeftMax();
@@ -955,16 +1122,18 @@ void SubsectionTabs::refreshAroundMiddle(
 	refreshSlice();
 }
 
-void SubsectionTabs::refreshSlice() {
-	_refreshScheduled = false;
-
+Dialogs::MainList *SubsectionTabs::subsectionList() const {
 	const auto forum = _history->peer->forum();
 	const auto monoforum = _history->peer->monoforum();
 	Assert(forum || monoforum);
 
-	const auto list = forum
-		? forum->topicsList()
-		: monoforum->chatsList();
+	return forum ? forum->topicsList() : monoforum->chatsList();
+}
+
+void SubsectionTabs::refreshSlice() {
+	_refreshScheduled = false;
+
+	const auto list = subsectionList();
 	auto slice = std::vector<Item>();
 	slice.reserve(_slice.size() + 10);
 	const auto guard = gsl::finally([&] {

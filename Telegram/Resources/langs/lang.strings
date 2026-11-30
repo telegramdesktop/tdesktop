@@ -6141,6 +6141,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_sr_chat_unread#one" = "{count} new message";
 "lng_sr_chat_unread#other" = "{count} new messages";
 "lng_sr_chat_mention" = "Mentioned";
+"lng_sr_chat_unread_reaction" = "Unread reaction";
 "lng_sr_chat_message_reactions" = "Reactions: {reactions}";
 "lng_sr_chat_reaction_star" = "star";
 "lng_sr_chat_reaction_custom" = "custom reaction";
@@ -8830,6 +8831,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_sr_bot_verified_badge" = "Verified Bot";
 "lng_sr_profile_menu" = "Profile menu";
 "lng_sr_close_panel" = "Close panel";
+"lng_sr_tabs_position" = "Change tab bar position";
+"lng_sr_tabs_position_top" = "Tab bar at the top";
+"lng_sr_tabs_position_bottom" = "Tab bar at the bottom";
+"lng_sr_tabs_position_left" = "Tab bar on the left";
 
 "lng_ai_compose_title" = "AI Editor";
 "lng_ai_compose_apply" = "Apply";

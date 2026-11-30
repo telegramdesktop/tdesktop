@@ -7,8 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/controls/subsection_tabs_slider.h"
 
+#include "base/invoke_queued.h"
 #include "dialogs/dialogs_three_state_icon.h"
 #include "ui/effects/ripple_animation.h"
+#include "ui/screen_reader_mode.h"
+#include "ui/widgets/popup_menu.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/dynamic_image.h"
 #include "ui/painter.h"
@@ -20,6 +23,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_dialogs.h"
 #include "styles/style_filter_icons.h"
 #include "styles/style_layers.h"
+
+#include <QtWidgets/QApplication>
+#include <map>
 
 namespace Ui {
 namespace {
@@ -61,7 +67,7 @@ private:
 
 	const style::ChatTabsVertical &_st;
 	Text::String _text;
-	bool _subscribed = false;
+	std::shared_ptr<DynamicImage> _subscribed;
 	RoundRect _roundRect;
 	QImage _rippleMask;
 	QPainterPath _clipPathCache;
@@ -116,11 +122,14 @@ VerticalButton::VerticalButton(
 
 VerticalButton::~VerticalButton() {
 	if (_subscribed) {
-		_data.userpic->subscribeToUpdates(nullptr);
+		_subscribed->subscribeToUpdates(nullptr);
 	}
 }
 
 void VerticalButton::dataUpdatedHook() {
+	if (_subscribed && _subscribed != _data.userpic) {
+		base::take(_subscribed)->subscribeToUpdates(nullptr);
+	}
 	_text.setMarkedText(_st.nameStyle, _data.text, kDefaultTextOptions);
 	updateSize();
 }
@@ -219,8 +228,8 @@ void VerticalButton::paintEvent(QPaintEvent *e) {
 	}
 
 	if (!_subscribed) {
-		_subscribed = true;
-		_data.userpic->subscribeToUpdates([=] { update(); });
+		_subscribed = _data.userpic;
+		_subscribed->subscribeToUpdates([=] { update(); });
 	}
 	const auto &image = _data.userpic->image(_st.userpicSize);
 	const auto userpicLeft = (width() - _st.userpicSize) / 2;
@@ -485,12 +494,22 @@ SubsectionButton::SubsectionButton(
 : RippleButton(parent, st::defaultRippleAnimationBgOver)
 , _delegate(delegate)
 , _data(std::move(data)) {
+	setIsPageTab(true);
+}
+
+AccessibilityState SubsectionButton::accessibilityState() const {
+	// The active tab is reported as selected persistently, independent of
+	// keyboard focus, like the folders sidebar items.
+	auto state = RippleButton::accessibilityState();
+	state.selectable = true;
+	state.selected = _delegate->buttonSelected(this);
+	return state;
 }
 
 SubsectionButton::~SubsectionButton() = default;
 
 void SubsectionButton::setData(SubsectionTab &&data) {
-	Expects(_data.userpic.get() == data.userpic.get());
+	Expects(_data.thread == data.thread);
 
 	_data = std::move(data);
 	RippleButton::finishAnimating();
@@ -498,8 +517,8 @@ void SubsectionButton::setData(SubsectionTab &&data) {
 	update();
 }
 
-DynamicImage *SubsectionButton::userpic() const {
-	return _data.userpic.get();
+const Data::Thread *SubsectionButton::subsectionThread() const {
+	return _data.thread;
 }
 
 void SubsectionButton::setIsPinned(bool pinned) {
@@ -550,6 +569,24 @@ void SubsectionButton::contextMenuEvent(QContextMenuEvent *e) {
 	_delegate->buttonContextMenu(this, e);
 }
 
+void SubsectionButton::focusInEvent(QFocusEvent *e) {
+	_delegate->buttonFocused(this);
+	RippleButton::focusInEvent(e);
+}
+
+void SubsectionButton::focusOutEvent(QFocusEvent *e) {
+	_delegate->buttonBlurred(this);
+	RippleButton::focusOutEvent(e);
+}
+
+void SubsectionButton::keyPressEvent(QKeyEvent *e) {
+	// Arrows and Home/End move focus between the tabs; everything else
+	// (including Enter and Space, which activate) goes to the button.
+	if (!_delegate->buttonKeyPressed(this, e)) {
+		RippleButton::keyPressEvent(e);
+	}
+}
+
 SubsectionSlider::SubsectionSlider(not_null<QWidget*> parent, bool vertical)
 : RpWidget(parent)
 , _vertical(vertical)
@@ -559,6 +596,11 @@ SubsectionSlider::SubsectionSlider(not_null<QWidget*> parent, bool vertical)
 , _bar(CreateChild<RpWidget>(this))
 , _barRect(_barSt.radius, _barSt.fg) {
 	setupBar();
+
+	ScreenReaderModeActiveValue(
+	) | rpl::on_next([=](bool) {
+		refreshAccessibilityFocus();
+	}, lifetime());
 }
 
 SubsectionSlider::~SubsectionSlider() = default;
@@ -593,7 +635,7 @@ void SubsectionSlider::setupBar() {
 	}, _bar->lifetime());
 }
 
-void SubsectionSlider::setSections(
+bool SubsectionSlider::setSections(
 		SubsectionTabs sections,
 		Fn<bool()> paused) {
 	Expects(!sections.tabs.empty());
@@ -604,22 +646,20 @@ void SubsectionSlider::setSections(
 	_pinnedCount = sections.pinned;
 	_reorderAllowed = sections.reorder;
 
-	auto old = base::take(_tabs);
+	const auto active = (_active >= 0) ? _tabs[_active].get() : nullptr;
+	auto old = std::map<
+		const Data::Thread*,
+		std::unique_ptr<SubsectionButton>>();
+	for (auto &tab : _tabs) {
+		old.emplace(tab->subsectionThread(), std::move(tab));
+	}
+	_tabs.clear();
 	_tabs.reserve(sections.tabs.size());
 
 	auto size = 0;
 	for (auto &data : sections.tabs) {
-		const auto i = data.userpic
-			? ranges::find(
-				old,
-				data.userpic.get(),
-				&SubsectionButton::userpic)
-			: old.empty()
-			? end(old)
-			: (end(old) - 1);
-		if (i != end(old)) {
-			_tabs.push_back(std::move(*i));
-			old.erase(i);
+		if (auto node = old.extract(data.thread)) {
+			_tabs.push_back(std::move(node.mapped()));
 			_tabs.back()->setData(std::move(data));
 		} else {
 			_tabs.push_back(makeButton(std::move(data)));
@@ -659,7 +699,27 @@ void SubsectionSlider::setSections(
 			_vertical ? size : _tabs.front()->height());
 	}
 
+	const auto activeIndex = active ? buttonIndex(active) : -1;
+	if (_active != activeIndex) {
+		_active = activeIndex;
+		_activeFrom.stop();
+		_activeSize.stop();
+		_bar->update();
+	}
 	_bar->raise();
+
+	refreshAccessibilityFocus();
+	if (_keyEventReceiver) {
+		if (auto node = old.extract(_keyEventReceiver->subsectionThread())) {
+			// This button can still be handling the key that changed the slice.
+			const auto retired = node.mapped().release();
+			retired->setFocusPolicy(Qt::NoFocus);
+			retired->deleteLater();
+		}
+	}
+	return ranges::any_of(old, [](const auto &entry) {
+		return entry.second->hasFocus();
+	});
 }
 
 void SubsectionSlider::activate(int index) {
@@ -678,6 +738,7 @@ void SubsectionSlider::activate(int index) {
 			}
 		}
 	};
+	activeChangedForAccessibility(old);
 	const auto weak = base::make_weak(_bar);
 	_sectionActivated.fire_copy(index);
 	if (weak) {
@@ -688,13 +749,30 @@ void SubsectionSlider::activate(int index) {
 	}
 }
 
+void SubsectionSlider::activeChangedForAccessibility(int old) {
+	if (old == _active) {
+		return;
+	}
+	// The AccessibilityState argument is a mask of which states changed;
+	// screen readers query the current values themselves.
+	const auto count = int(_tabs.size());
+	if (old >= 0 && old < count) {
+		_tabs[old]->accessibilityStateChanged({ .selected = true });
+	}
+	if (_active >= 0 && _active < count) {
+		_tabs[_active]->accessibilityStateChanged({ .selected = true });
+	}
+	refreshAccessibilityFocus();
+}
+
 void SubsectionSlider::setActiveSectionFast(int active, bool ignoreScroll) {
 	Expects(active < int(_tabs.size()));
 
 	if (_active == active) {
 		return;
 	}
-	_active = active;
+	const auto old = std::exchange(_active, active);
+	activeChangedForAccessibility(old);
 	_activeFrom.stop();
 	_activeSize.stop();
 	if (_active >= 0 && !ignoreScroll) {
@@ -720,7 +798,8 @@ rpl::producer<int> SubsectionSlider::sectionActivated() const {
 	return _sectionActivated.events();
 }
 
-rpl::producer<int> SubsectionSlider::sectionContextMenu() const {
+auto SubsectionSlider::sectionContextMenu() const
+-> rpl::producer<SubsectionTabMenuRequest> {
 	return _sectionContextMenu.events();
 }
 
@@ -776,12 +855,200 @@ void SubsectionSlider::buttonContextMenu(
 		&std::unique_ptr<SubsectionButton>::get);
 	Assert(i != end(_tabs));
 
-	_sectionContextMenu.fire(int(i - begin(_tabs)));
+	_sectionContextMenu.fire({
+		.index = int(i - begin(_tabs)),
+		.position = ContextMenuPosition(button, e),
+	});
 	e->accept();
 }
 
 Text::MarkedContext SubsectionSlider::buttonContext() {
 	return _context;
+}
+
+int SubsectionSlider::buttonIndex(
+		not_null<const SubsectionButton*> button) const {
+	const auto i = ranges::find(
+		_tabs,
+		button.get(),
+		&std::unique_ptr<SubsectionButton>::get);
+	return (i != end(_tabs)) ? int(i - begin(_tabs)) : -1;
+}
+
+bool SubsectionSlider::buttonSelected(
+		not_null<const SubsectionButton*> button) {
+	const auto index = buttonIndex(button);
+	return (index >= 0) && (index == _active);
+}
+
+void SubsectionSlider::buttonFocused(not_null<SubsectionButton*> button) {
+	// The roving Tab stop follows keyboard focus, folders-sidebar style, so
+	// Tab/Shift+Tab always leave the list from the focused tab.
+	refreshAccessibilityFocus();
+	InvokeQueued(button, [=] {
+		if (button->hasFocus() && ScreenReaderModeActive()) {
+			const auto from = _vertical ? button->y() : button->x();
+			const auto size = _vertical ? button->height() : button->width();
+			_requestShown.fire({ from, from + size });
+		}
+	});
+}
+
+void SubsectionSlider::setNavigationCallback(
+		Fn<void(SubsectionTabTarget)> callback) {
+	_navigate = std::move(callback);
+}
+
+void SubsectionSlider::buttonBlurred(not_null<SubsectionButton*> button) {
+	if (ScreenReaderModeActive()
+		&& !isAncestorOf(QApplication::focusWidget())) {
+		refreshAccessibilityFocus();
+	}
+}
+
+bool SubsectionSlider::buttonKeyPressed(
+		not_null<SubsectionButton*> button,
+		not_null<QKeyEvent*> e) {
+	if (!ScreenReaderModeActive()) {
+		return false;
+	}
+	const auto count = int(_tabs.size());
+	const auto key = e->key();
+	const auto next = _vertical ? Qt::Key_Down : Qt::Key_Right;
+	const auto previous = _vertical ? Qt::Key_Up : Qt::Key_Left;
+	auto target = -1;
+	if (key == next || key == previous) {
+		const auto index = buttonIndex(button);
+		if (index < 0) {
+			return false;
+		}
+		target = std::clamp(index + ((key == next) ? 1 : -1), 0, count - 1);
+	} else if (key == Qt::Key_Home || key == Qt::Key_End) {
+		_keyEventReceiver = button;
+		_navigate((key == Qt::Key_Home)
+			? SubsectionTabTarget::First
+			: SubsectionTabTarget::Last);
+		_keyEventReceiver = nullptr;
+		if (buttonIndex(button) < 0) {
+			button->hide();
+		}
+		return true;
+	} else {
+		return false;
+	}
+	// Arrows only move focus, without activating; activation happens on
+	// Enter or Space. Consume the key even at the list bounds, so it does
+	// not fall through and scroll the chat behind the tabs.
+	if (target >= 0 && target < count && !_tabs[target]->hasFocus()) {
+		_tabs[target]->setFocus();
+	}
+	return true;
+}
+
+QAccessible::Role SubsectionSlider::accessibilityRole() {
+	return QAccessible::PageTabList;
+}
+
+Qt::FocusPolicy SubsectionSlider::accessibilityFocusPolicy() {
+	const auto focused = QApplication::focusWidget();
+	return (!_tabs.empty()
+			&& _active < 0
+			&& (focused == this || !isAncestorOf(focused)))
+		? Qt::TabFocus
+		: Qt::ClickFocus;
+}
+
+void SubsectionSlider::accessibilityDoAction(const QString &name) {
+	if (name == QAccessibleActionInterface::setFocusAction()
+		&& isEnabled()
+		&& ScreenReaderModeActive()
+		&& !_tabs.empty()) {
+		_navigate(SubsectionTabTarget::Active);
+	}
+}
+
+void SubsectionSlider::focusInEvent(QFocusEvent *e) {
+	RpWidget::focusInEvent(e);
+	if (e->reason() == Qt::TabFocusReason
+		|| e->reason() == Qt::BacktabFocusReason) {
+		InvokeQueued(this, [=] {
+			if (hasFocus() && ScreenReaderModeActive() && !_tabs.empty()) {
+				_navigate(SubsectionTabTarget::Active);
+			}
+		});
+	}
+}
+
+void SubsectionSlider::keyPressEvent(QKeyEvent *e) {
+	if (hasFocus() && ScreenReaderModeActive() && !_tabs.empty()) {
+		_navigate(SubsectionTabTarget::Active);
+		const auto focused = QApplication::focusWidget();
+		if (focused && focused->parentWidget() == this) {
+			QCoreApplication::sendEvent(focused, e);
+			return;
+		}
+	}
+	RpWidget::keyPressEvent(e);
+}
+
+std::optional<Qt::Orientation> SubsectionSlider::accessibilityOrientation() const {
+	return _vertical ? Qt::Vertical : Qt::Horizontal;
+}
+
+bool SubsectionSlider::accessibilitySelectionList() const {
+	// Opt in to the single-selection list behaviour (selection interface +
+	// container focus forwarding to the active tab).
+	return true;
+}
+
+auto SubsectionSlider::accessibilityChildWidgets() const
+-> std::vector<not_null<QWidget*>> {
+	// Report only the tab buttons - not the active-bar helper widget - in
+	// visual order, which can differ from creation order after reordering.
+	auto result = std::vector<not_null<QWidget*>>();
+	result.reserve(_tabs.size());
+	for (const auto &tab : _tabs) {
+		result.push_back(tab.get());
+	}
+	return result;
+}
+
+void SubsectionSlider::refreshAccessibilityFocus() {
+	if (_tabs.empty()) {
+		return;
+	}
+	// The tabs are focusable only in screen-reader mode, with a single
+	// roving Tab stop for the whole strip: the focused tab if any,
+	// otherwise the active one. The strip takes the stop if that tab is
+	// outside the current slice.
+	if (!ScreenReaderModeActive()) {
+		setFocusPolicy(Qt::NoFocus);
+		for (const auto &tab : _tabs) {
+			tab->setFocusPolicy(Qt::NoFocus);
+		}
+		return;
+	}
+	auto stop = (SubsectionButton*)nullptr;
+	for (const auto &tab : _tabs) {
+		if (tab->hasFocus()) {
+			stop = tab.get();
+			break;
+		}
+	}
+	if (!stop && _active >= 0) {
+		stop = _tabs[_active].get();
+	}
+	setFocusPolicy(stop ? Qt::ClickFocus : Qt::TabFocus);
+	for (const auto &tab : _tabs) {
+		tab->setFocusPolicy((tab.get() == stop)
+			? Qt::TabFocus
+			: Qt::ClickFocus);
+	}
+	// The section widget above keeps its Tab chain in visual order, and a
+	// roving stop moving between tabs (or to a freshly rebuilt tab) is
+	// invisible to it - tell it, so a Tab entering the strip from outside
+	// finds the current stop and not a wiring to the previous one.
+	RefreshVisualTabOrder(this);
 }
 
 not_null<SubsectionButton*> SubsectionSlider::buttonAt(int index) {
