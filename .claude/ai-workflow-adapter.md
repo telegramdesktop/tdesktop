@@ -56,10 +56,28 @@ This file adapts harness mechanics and removes unnecessary text normalization.
   resumes the same performer with its context intact. With no live child of
   your own, end the turn only at a real task boundary. For a scheduled
   performer, the harness reports that turn end to the scheduler as the
-  performer's result. Only direct live children defer that report. If a leaf
-  has ended its own turn while its build runs, the build is a grandchild.
+  performer's result.
+  Only direct live children defer that report. A leaf that has ended its
+  turn no longer defers it, even while its own command still runs.
   If the leaf's final report reaches the scheduler, the scheduler relays it
   to the same performer with `SendMessage`.
+
+  Where the harness also moves long foreground commands, run those
+  commands in the performer. Append this instruction after the compact
+  reply block in each `perform-task` prompt for an `Agent` leaf:
+
+  ```text
+  Keep your commands in the foreground. Before a command that may reach
+  the shell tool's default timeout, such as a Debug build or a workspace.py
+  test-run, stop and reply STATUS: BLOCKED. In BLOCKER give the exact
+  runnable command with output redirected to a log, and its working
+  directory. The performer runs it and resumes you with its exit code.
+  ```
+
+  Handle a command request before applying phase completion checks.
+  Run the command in the given directory, keeping its exit code. If
+  moved, wait for its completion as above. Resume the same leaf with
+  `SendMessage`, give it the exit code, and wait for its next reply.
 - A leaf's return value IS its report. Never tell a leaf to send its findings
   back through `SendMessage`, and never wait on one to do so. A leaf has no
   address for its parent: an agent *type* such as `general-purpose` is not a
@@ -72,8 +90,10 @@ This file adapts harness mechanics and removes unnecessary text normalization.
   stop. Outside that wait, ending it with a progress report instead is a
   stall: the scheduler receives that report, the performer receives nothing,
   and the phase is stranded until a human or the scheduler resumes it. If a
-  leaf's artifact has not landed, relaunch that phase in the foreground and
-  wait for it in-turn.
+  Claude `Agent` leaf stops without its artifact on a background build, use
+  "Concurrent routing lane". Its writer check governs each such relaunch.
+  Otherwise, when a leaf's artifact has not landed, relaunch the phase in
+  the foreground and wait for it in-turn.
 - Run independent leaves that truly share one step — the surviving specialist
   reviews in an iteration, or assessed-disjoint implementation units — as
   parallel Agent calls in a single message so they run concurrently and all
@@ -90,6 +110,23 @@ This file adapts harness mechanics and removes unnecessary text normalization.
   same stateful worker, resume that id; never create a duplicate performer or
   duplicate an agent whose writes may still be in flight. Never launch a
   nested `claude` process from Bash.
+- A Claude account usage-limit failure (HTTP 429) is an exception to
+  the resume rule above. `SendMessage` resumes a worker on its spawn
+  model. Confirm from the failure result that the worker stopped. Check
+  that no child or command it started, such as a build or Telegram test
+  run, can still write task or checkout state. If the writers cannot be
+  shown stopped, report a global hard stop. Once they have stopped, use
+  the usual resume path if the reported reset has passed and the id is
+  resumable. Otherwise the scheduler starts one replacement performer
+  or the performer starts one replacement leaf. That one replacement
+  performer, after the writer check, is the Claude Code exception to
+  the shared pipeline's "Never fresh retry the performer within the
+  same attempt"; every other stop keeps that rule. Omit `model` at every
+  effort so the replacement inherits the parent's current model. It
+  continues from the saved artifacts. Never resume the failed id after
+  replacement. If the replacement hits a usage limit, report a global
+  hard stop. At either hard stop, leave the task `in-progress` and
+  retain its artifacts for the next invocation.
 - Before relaunching a phase whose leaf stalled, establish that the original
   leaf is finished. A leaf left running still lands its writes, and two runs of
   one phase append to the same artifact with no conflict and no warning, so the
@@ -134,9 +171,11 @@ that contract completely before its first Codex leaf. These phases use Codex:
   evidence-campaign-cap assessment.
 
 Everything else stays on Claude `Agent` leaves: context and plan, visual
-design, implementation units, builds, review fixes, evidence authoring, test
-runs and failure diagnosis. The phase prompts, artifacts, completion checks,
-carry-forward rules and verdict handling are the same for both providers.
+design, implementation units, builds, review fixes, evidence authoring,
+test runs and failure diagnosis. On builds covered by the long-command
+rule under Delegation, the performer runs those leaves' long commands.
+The phase prompts, artifacts, completion checks, carry-forward rules and
+verdict handling are the same for both providers.
 
 The provider is one of:
 
@@ -255,14 +294,18 @@ publish through the checkout's `routing/<tag>` worktree
 Claude Code run these two workers as BACKGROUND Agent calls: a background
 child's completion notification is delivered to the scheduler session, which
 validates the landed publication and updates its batch records before acting
-on it. Keep at most one routing worker and one consolidation worker in flight;
-performers and every other leaf stay synchronous foreground calls. Never end
+on it. Keep at most one routing worker and one consolidation worker in flight.
+On builds with synchronous `Agent` calls, keep performers and all other
+leaves in the foreground. Never end
 the invocation while a routing or consolidation is unlanded; after a crash,
 `route-ensure` reports the unpublished commit and `route-publish
 --source-task <id>` with no paths resumes the publication.
 
-Resume a stopped phase leaf through a synchronous foreground Agent call and
-validate its artifacts after the call returns. If foreground resumption is
+For a Claude usage-limit failure, follow the Delegation rule. For other
+stops, resume the Claude phase leaf through a synchronous foreground
+`Agent` call, or with `SendMessage` to its id where `Agent` calls run in
+the background. Validate its artifacts after the call returns or after
+its completion notification under Delegation. If resumption is
 unavailable, use the bounded fresh-leaf retry only after establishing that the
 original writers stopped. If that cannot be established, report a recoverable
 hard stop. Do not replace foreground waiting with artifact polling. Do not end

@@ -43,17 +43,23 @@ Read the arguments below as natural language:
    ```
 
    Then call `codex_leaf.py wait --run-dir SESSION/runs` in the foreground
-   until it exits 0. Reviews at this effort can take a long time; keep
-   waiting in this turn without commentary, and never end the turn while a
-   reviewer runs.
+   as the whole command until it exits 0. While the call stays in the
+   foreground, keep waiting in this turn without commentary. End the
+   turn while a leaf runs only if Claude Code has moved a still-live
+   `wait` to the background and no foreground work remains. End with
+   one line naming that wait. Continue from the command's notification
+   as described in "Start and wait" in `codex-cli-leaves.md`. Exit 2
+   means call `wait` again at once, even if the notification labels it
+   failed. Never use a sleep of any length in any tool, a `Monitor` or
+   a read of a running leaf's files to wait.
 4. Copy each `SESSION/runs/rR-<role>.last.md` to `SESSION/roundR/<role>.md`.
    A report without its `## Verdict:` line, or a `failed` leaf, is rerun once
    with `--replace`. If a lens fails twice, continue without it and list the
    gap in the report; if the general reviewer fails twice, stop and report.
 5. When lens reviewers ran, start the synthesis leaf `rR-synthesis` with
-   `--resume rR-general` and the synthesis prompt, wait for it, and save it as
-   `SESSION/roundR/review.md`. Without lens reviewers, the focused general
-   report is the round's review.
+   `--resume rR-general` and the synthesis prompt, wait for it as in step 3,
+   and save it as `SESSION/roundR/review.md`. Without lens reviewers, the
+   focused general report is the round's review.
 6. Arbitrate every finding under the protocol. Read the code yourself, check
    the ledger for reversals, and write each decision to `SESSION/ledger.md`
    before editing anything.

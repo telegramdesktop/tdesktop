@@ -131,8 +131,8 @@ output there. Exit 2 means some leaves are still running, so call `wait` again
 at once in the foreground in either case. This blocking call is the completion
 signal for a Codex leaf. Do not add sleeps, mtime checks, progress reads or
 commentary between calls. Never end the turn while a leaf is running except
-where the host adapter allows waiting for the notification of a still-live
-`wait` moved by the harness.
+where the host adapter or calling command allows waiting for the
+notification of a still-live `wait` moved by the harness.
 
 `wait` watches the leaf's own processes, not only the detached runner process
 that started Codex. A leaf whose runner was lost while Codex works on shows as
