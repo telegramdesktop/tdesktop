@@ -172,7 +172,7 @@ parts:
   avif:
     source: https://github.com/AOMediaCodec/libavif.git
     source-depth: 1
-    source-tag: v1.3.0
+    source-tag: v1.4.2
     plugin: cmake
     cmake-generator: Ninja
     cmake-parameters:
