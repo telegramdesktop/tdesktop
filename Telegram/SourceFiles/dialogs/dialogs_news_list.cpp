@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/call_delayed.h"
 #include "base/unixtime.h"
 #include "core/application.h"
+#include "data/components/sponsored_messages.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_groups.h"
@@ -21,6 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_peer_values.h"
 #include "data/data_session.h"
 #include "dialogs/ui/dialogs_news_row.h"
+#include "dialogs/dialogs_news_ad.h"
 #include "dialogs/dialogs_news_hidden_card.h"
 #include "dialogs/dialogs_news_interests.h"
 #include "dialogs/dialogs_quick_action.h"
@@ -53,6 +55,7 @@ namespace {
 constexpr auto kKeepMediaScreens = 2;
 constexpr auto kLoadAheadHalfScreens = 9;
 constexpr auto kPortionHalfScreens = 7;
+constexpr auto kAdScreensBetween = 2;
 constexpr auto kCollapseDelay = crl::time(3000);
 constexpr auto kCollapseDuration = crl::time(150);
 
@@ -117,6 +120,29 @@ constexpr auto kCollapseDuration = crl::time(150);
 }
 
 } // namespace
+
+struct NewsList::Ads {
+	struct Entry {
+		Data::SponsoredMessage data;
+		base::unique_qptr<NewsAd> widget;
+		int postsAfter = 0;
+		int slot = -1;
+		bool first = false;
+	};
+
+	std::vector<Entry> list;
+	int shown = 0;
+	int postsEnd = 0;
+	int lastSlot = -1;
+	int lastRow = 0;
+	int lastBottom = 0;
+	int removedSlot = -1;
+	int viewport = 0;
+	int visibleFrom = 0;
+	int visibleTill = 0;
+	bool loading = false;
+	bool checkQueued = false;
+};
 
 NewsList::NewsList(
 	QWidget *parent,
@@ -187,6 +213,7 @@ void NewsList::start() {
 			decideInterests();
 		}, _dataLifetime);
 	}
+	requestAds();
 	checkPreload();
 }
 
@@ -212,6 +239,7 @@ void NewsList::retryLoading() {
 
 void NewsList::checkActivation() {
 	queueReadMetrics();
+	queueAdsCheck();
 	if (_type != Api::NewsFeedType::Added || _readCheckQueued) {
 		return;
 	}
@@ -710,6 +738,8 @@ void NewsList::clearData() {
 	dropPendingRead();
 	_dataLifetime.destroy();
 	_feed = nullptr;
+	_ads = nullptr;
+	_adsReach = 0;
 	_readMetrics = nullptr;
 	_readMetricsQueued = false;
 	_timeTimer.cancel();
@@ -745,6 +775,221 @@ void NewsList::clearData() {
 	refreshEmpty();
 	resizeToWidth(width());
 	update();
+}
+
+void NewsList::requestAds() {
+	_feed->requestAds([=](Data::SponsoredForNews &&batch) {
+		if (batch.list.empty() && !_ads) {
+			return;
+		}
+		mutate([&] {
+			if (batch.list.empty()) {
+				_ads = nullptr;
+				return;
+			}
+			auto first = !_ads;
+			if (first) {
+				_ads = std::make_unique<Ads>();
+			}
+			_ads->loading = false;
+			for (auto &ad : batch.list) {
+				_ads->list.push_back({
+					.data = std::move(ad),
+					.postsAfter = (first
+						? batch.firstAfter
+						: batch.postsBetween),
+					.first = first,
+				});
+				first = false;
+			}
+		});
+		checkAdsRefill();
+	});
+}
+
+int NewsList::placeAd(int row, int posts, int top, int newWidth) {
+	const auto ads = _ads.get();
+	if (!ads || !ads->postsEnd) {
+		return top;
+	} else if (ads->removedSlot == posts && ads->lastSlot < posts) {
+		ads->lastSlot = posts;
+		ads->lastRow = row;
+		ads->lastBottom = top;
+	}
+	if (ads->shown == int(ads->list.size())) {
+		return top;
+	}
+	auto &entry = ads->list[ads->shown];
+	const auto counted = (ads->lastSlot < 0)
+		? (posts >= entry.postsAfter)
+		: ((posts - ads->lastSlot >= entry.postsAfter)
+			&& (ads->viewport > 0)
+			&& (top - ads->lastBottom >= kAdScreensBetween * ads->viewport));
+	const auto fits = counted
+		&& (posts >= entry.slot)
+		&& (entry.slot >= 0 || ads->removedSlot <= ads->lastSlot)
+		&& (entry.first || row < ads->postsEnd);
+	const auto ending = entry.first
+		&& (row >= ads->postsEnd)
+		&& _feed->full();
+	if (!fits && !ending) {
+		return top;
+	}
+	if (!entry.widget) {
+		entry.widget = base::make_unique_q<NewsAd>(
+			this,
+			_controller,
+			std::move(entry.data));
+		const auto raw = entry.widget.get();
+		raw->events(
+		) | rpl::filter([](not_null<QEvent*> e) {
+			return (e->type() == QEvent::Enter);
+		}) | rpl::on_next([=] {
+			setSelected(nullptr);
+		}, raw->lifetime());
+		raw->removeRequests(
+		) | rpl::on_next([=] {
+			removeAd(raw);
+		}, raw->lifetime());
+	}
+	if (ads->shown > 0) {
+		ads->list[ads->shown - 1].widget->setSeparator(true);
+	}
+	const auto widget = entry.widget.get();
+	widget->resizeToWidth(newWidth);
+	widget->moveToLeft(0, top, newWidth);
+	widget->show();
+	entry.slot = posts;
+	if (ads->removedSlot <= posts) {
+		ads->removedSlot = -1;
+	}
+	ads->lastSlot = posts;
+	ads->lastRow = row;
+	ads->lastBottom = top + widget->height();
+	++ads->shown;
+	return ads->lastBottom;
+}
+
+void NewsList::finishAds(int bottom) {
+	const auto ads = _ads.get();
+	if (!ads) {
+		return;
+	}
+	const auto count = int(ads->list.size());
+	for (auto i = ads->shown; i != count; ++i) {
+		const auto widget = ads->list[i].widget.get();
+		if (!widget || widget->isHidden()) {
+			break;
+		}
+		widget->hide();
+		widget->unloadHeavyPart();
+	}
+	if (ads->shown > 0) {
+		const auto widget = ads->list[ads->shown - 1].widget.get();
+		widget->setSeparator(bottom > widget->y() + widget->height());
+	}
+}
+
+void NewsList::removeAd(not_null<NewsAd*> ad) {
+	mutate([&] {
+		auto &list = _ads->list;
+		const auto i = ranges::find(list, ad.get(), [](
+				const Ads::Entry &entry) {
+			return entry.widget.get();
+		});
+		Assert(i != end(list));
+		const auto index = int(i - begin(list));
+		if (index + 1 == _ads->shown) {
+			_ads->removedSlot = std::max(_ads->removedSlot, i->slot);
+		}
+		if (index < _ads->shown) {
+			--_ads->shown;
+		}
+		list.erase(i);
+	});
+}
+
+void NewsList::queueAdsCheck() {
+	const auto ads = _ads.get();
+	if (!ads || !ads->shown || ads->checkQueued) {
+		return;
+	}
+	ads->checkQueued = true;
+	// As in checkActivation(): a slide shows the list only for a snapshot.
+	crl::on_main(this, [=] {
+		if (_ads) {
+			_ads->checkQueued = false;
+			checkVisibleAds();
+			checkAdsRefill();
+		}
+	});
+}
+
+void NewsList::checkVisibleAds() {
+	const auto ads = _ads.get();
+	const auto &list = ads->list;
+	const auto from = int(ranges::upper_bound(
+		begin(list),
+		begin(list) + ads->shown,
+		_visibleTop,
+		ranges::less(),
+		[](const Ads::Entry &entry) {
+			return entry.widget->y() + entry.widget->height();
+		}) - begin(list));
+	const auto reading = isVisible()
+		&& !window()->isMinimized()
+		&& (!_tabSelected || _tabSelected())
+		&& !_anchor.row;
+	auto till = from;
+	for (; till != ads->shown; ++till) {
+		const auto widget = list[till].widget.get();
+		const auto top = widget->y();
+		if (top >= _visibleBottom) {
+			break;
+		} else if (reading
+			&& top >= readingTop()
+			&& top + widget->height() <= _visibleBottom) {
+			const auto content = widget->rect().marginsRemoved(
+				st::newsRowPadding);
+			const auto global = QRect(
+				widget->mapToGlobal(content.topLeft()),
+				content.size());
+			if (!_controller->widget()->contentOverlapped(global)
+				&& (!_controller->isLayerShown()
+					|| widget->visibleRegion().intersects(content))) {
+				widget->markViewed();
+			}
+		}
+	}
+	const auto wasFrom = std::exchange(ads->visibleFrom, from);
+	const auto wasTill = std::exchange(ads->visibleTill, till);
+	for (auto i = wasFrom; i < std::min(wasTill, ads->shown); ++i) {
+		if (i < from || i >= till) {
+			list[i].widget->unloadHeavyPart();
+		}
+	}
+}
+
+void NewsList::checkAdsRefill(int reached) {
+	if ((_tabSelected && !_tabSelected())
+		|| !isVisible()
+		|| window()->isMinimized()) {
+		return;
+	}
+	_adsReach = std::max(_adsReach, reached);
+	const auto ads = _ads.get();
+	if (!ads || ads->loading) {
+		return;
+	}
+	const auto reach = base::take(_adsReach);
+	if (ads->lastSlot < 0
+		|| ads->shown != int(ads->list.size())
+		|| reach <= ads->lastRow
+		|| (_feed->full() && ads->lastRow >= ads->postsEnd)) {
+		return;
+	}
+	ads->loading = true;
+	requestAds();
 }
 
 std::optional<Api::Recommendation> NewsList::rowRecommendation(
@@ -1155,6 +1400,15 @@ void NewsList::visibleTopBottomUpdated(int visibleTop, int visibleBottom) {
 	const auto scrolled = (_visibleTop != visibleTop)
 		&& !_mutating
 		&& !_anchor.row;
+	const auto adsPossible = _ads || (_feed && _feed->adsLoading());
+	const auto scroll = (scrolled && adsPossible)
+		? dynamic_cast<Ui::ElasticScroll*>(parentWidget())
+		: nullptr;
+	const auto topMax = scroll ? scroll->scrollTopMax() : 0;
+	const auto scrolledDown = scroll
+		&& !_correctingScroll
+		&& (std::min(visibleTop, topMax) > std::min(_visibleTop, topMax))
+		&& (_visibleBottom > _visibleTop);
 	_visibleTop = visibleTop;
 	_visibleBottom = visibleBottom;
 	if (scrolled) {
@@ -1163,9 +1417,17 @@ void NewsList::visibleTopBottomUpdated(int visibleTop, int visibleBottom) {
 	if (scrolled && !scrollSettling() && !_correctingScroll) {
 		_autoLoad = true;
 	}
-	if (scrolled
-		&& _interestsBottomPadding > 0
-		&& !_interestsChosen.current()) {
+	if (scrolledDown) {
+		const auto reached = findRow(_visibleBottom - 1);
+		checkAdsRefill(int(reached - begin(_rows)) + 1);
+	}
+	const auto respaceAds = _ads
+		&& !_ads->list.empty()
+		&& (_ads->viewport != viewportHeight());
+	if (respaceAds
+		|| (scrolled
+			&& _interestsBottomPadding > 0
+			&& !_interestsChosen.current())) {
 		mutate([] {});
 	} else {
 		visibleAreaUpdated();
@@ -1394,11 +1656,26 @@ int NewsList::resizeGetHeight(int newWidth) {
 		_anchor = findAnchor();
 	}
 	auto top = _topSkip;
+	auto walked = 0;
+	auto posts = 0;
 	const auto placeInterests = [&] {
 		_interests->resizeToWidth(newWidth);
 		_interests->moveToLeft(0, top, newWidth);
 		top += _interests->height();
 	};
+	if (const auto ads = _ads.get()) {
+		const auto last = std::find_if(
+			rbegin(_rows),
+			rend(_rows),
+			[&](const auto &row) {
+				return !row->covered() && !_hidden.contains(row.get());
+			});
+		ads->shown = 0;
+		ads->postsEnd = int(rend(_rows) - last);
+		ads->lastSlot = -1;
+		ads->viewport = viewportHeight();
+	}
+	top = placeAd(walked, posts, top, newWidth);
 	if (_interests && !_interestsAfter) {
 		placeInterests();
 	}
@@ -1417,10 +1694,16 @@ int NewsList::resizeGetHeight(int newWidth) {
 			row->setCoverHeight(slot);
 		}
 		top += row->resizeGetHeight(newWidth, _expanded);
+		++walked;
+		if (!row->covered()) {
+			++posts;
+		}
+		top = placeAd(walked, posts, top, newWidth);
 		if (_interests && row.get() == _interestsAfter) {
 			placeInterests();
 		}
 	}
+	finishAds(top);
 	if (_interests) {
 		_interests->setSeparator(
 			top > _interests->y() + _interests->height());
@@ -1484,9 +1767,7 @@ void NewsList::paintEvent(QPaintEvent *e) {
 		const auto area = QRect(0, 0, width(), reserved);
 		p.fillRect(clip.intersected(area), st::dialogsBg);
 	}
-	const auto contentBottom = std::max(
-		bottom,
-		_interests ? (_interests->y() + _interests->height()) : 0);
+	const auto contentBottom = height() - _interestsBottomPadding;
 	auto context = Ui::NewsRowPaintContext{
 		.lineCache = &_lineCache,
 		.chatStyle = _controller->chatStyle(),

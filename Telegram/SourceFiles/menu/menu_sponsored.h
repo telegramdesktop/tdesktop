@@ -31,6 +31,7 @@ enum class SponsoredPhrases {
 	Channel,
 	Bot,
 	Search,
+	News,
 };
 
 struct SponsoredMenuSettings {

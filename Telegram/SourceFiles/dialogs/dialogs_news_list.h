@@ -52,6 +52,7 @@ class NewsRow;
 
 namespace Dialogs {
 
+class NewsAd;
 class NewsHiddenCard;
 class NewsInterestsBlock;
 
@@ -95,6 +96,7 @@ protected:
 private:
 	friend class NewsSection;
 
+	struct Ads;
 	struct Anchor {
 		Ui::NewsRow *row = nullptr;
 		int shift = 0;
@@ -143,6 +145,14 @@ private:
 	void placeRow(not_null<Ui::NewsRow*> row);
 	void removeRow(not_null<Ui::NewsRow*> row);
 	void clearData();
+
+	void requestAds();
+	[[nodiscard]] int placeAd(int row, int posts, int top, int newWidth);
+	void finishAds(int bottom);
+	void removeAd(not_null<NewsAd*> ad);
+	void queueAdsCheck();
+	void checkVisibleAds();
+	void checkAdsRefill(int reached = 0);
 
 	[[nodiscard]] std::optional<Api::Recommendation> rowRecommendation(
 		not_null<Ui::NewsRow*> row) const;
@@ -208,6 +218,7 @@ private:
 	const Api::NewsFeedType _type;
 	const int _topSkip = 0;
 	std::unique_ptr<Api::NewsFeed> _feed;
+	std::unique_ptr<Ads> _ads;
 	QString _query;
 	Fn<bool()> _tabSelected;
 	Rows _rows;
@@ -245,6 +256,7 @@ private:
 	rpl::variable<int> _interestsChosen;
 	int _visibleTop = 0;
 	int _visibleBottom = 0;
+	int _adsReach = 0;
 	int _interestsBottomPadding = 0;
 	int _issuedLimit = 0;
 	int _sampleUnits = 0;

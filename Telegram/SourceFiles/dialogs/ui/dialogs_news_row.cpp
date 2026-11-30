@@ -526,6 +526,53 @@ void FadeInkEnd(QImage &cache, int column, int line, bool rtl) {
 		gradient);
 }
 
+[[nodiscard]] QRect ShortThumbRect(const NewsRowMetrics &metrics, int width) {
+	const auto &padding = st::newsRowPadding;
+	const auto side = metrics.thumb;
+	return QRect(width - padding.right() - side, padding.top(), side, side);
+}
+
+void PaintDuration(
+		QPainter &p,
+		QRect thumb,
+		int outerWidth,
+		not_null<DocumentData*> document,
+		bool clipped) {
+	const auto &font = st::normalFont;
+	const auto padding = st::msgDateImgPadding;
+	const auto text = FormatDurationText(document->duration() / 1000);
+	const auto width = font->width(text) + 2 * padding.x();
+	const auto height = font->height + 2 * padding.y();
+	const auto left = thumb.x() + thumb.width() - st::msgDateImgDelta - width;
+	const auto badge = style::rtlrect(
+		left,
+		thumb.y() + thumb.height() - st::msgDateImgDelta - height,
+		width,
+		height,
+		outerWidth);
+	const auto clip = clipped && (left < thumb.x());
+	if (clip) {
+		p.save();
+		p.setClipRect(style::rtlrect(thumb, outerWidth), Qt::IntersectClip);
+	}
+	{
+		auto hq = PainterHighQualityEnabler(p);
+		const auto radius = height / 2;
+		p.setPen(Qt::NoPen);
+		p.setBrush(st::msgDateImgBg);
+		p.drawRoundedRect(badge, radius, radius);
+	}
+	p.setFont(font);
+	p.setPen(st::msgDateImgFg);
+	p.drawText(
+		badge.x() + padding.x(),
+		badge.y() + padding.y() + font->ascent,
+		text);
+	if (clip) {
+		p.restore();
+	}
+}
+
 } // namespace
 
 TextWithEntities NewsPreviewText(TextWithEntities text) {
@@ -582,6 +629,222 @@ int NewsRowHeaderHeight() {
 	return std::max(
 		Emoji::GetCustomSizeNormal(),
 		st::semiboldTextStyle.font->height);
+}
+
+NewsRowMetrics CountNewsRowMetrics() {
+	const auto userpic = Emoji::GetCustomSizeNormal();
+	const auto header = NewsRowHeaderHeight();
+	const auto line = st::dialogsTextStyle.font->height;
+	const auto textTop = header + st::newsRowTextSkip;
+	return {
+		.userpic = userpic,
+		.header = header,
+		.line = line,
+		.textTop = textTop,
+		.thumb = textTop + kMaxLinesWithPreview * line,
+	};
+}
+
+NewsShortHeader CountNewsShortHeader(
+		const NewsRowMetrics &metrics,
+		int column,
+		int nameMaxWidth,
+		int labelWidth) {
+	const auto skip = st::newsRowHeaderSkip;
+	const auto nameLeft = st::newsRowPadding.left()
+		+ metrics.userpic
+		+ skip;
+	const auto right = st::newsRowPadding.left() + column;
+	const auto available = std::max(
+		right - nameLeft - skip - labelWidth,
+		0);
+	const auto nameWidth = std::min(nameMaxWidth, available);
+	return {
+		.nameLeft = nameLeft,
+		.nameWidth = nameWidth,
+		.labelLeft = nameLeft + nameWidth + skip,
+		.right = right,
+	};
+}
+
+NewsTextDirection SetNewsShortText(
+		Text::String &text,
+		const TextWithEntities &value,
+		Fn<void()> repaint) {
+	text.setMarkedText(
+		st::dialogsTextStyle,
+		value,
+		DialogTextOptions(),
+		{ .repaint = std::move(repaint) });
+	const auto parsed = text.toString();
+	const auto rtl = IsRtlParagraph(parsed);
+	return { .rtl = rtl, .mixed = RunsAgainst(parsed, rtl) };
+}
+
+NewsShortLayout CountNewsShortLayout(
+		const Text::String &text,
+		const NewsRowMetrics &metrics,
+		int width,
+		bool preview) {
+	const auto &padding = st::newsRowPadding;
+	const auto maxLines = preview ? kMaxLinesWithPreview : kMaxLines;
+	const auto column = width
+		- padding.left()
+		- padding.right()
+		- (preview ? (metrics.thumb + st::newsRowThumbSkip) : 0);
+	auto result = NewsShortLayout{
+		.column = std::max(column, 0),
+		.preview = preview,
+	};
+	if (column > 0 && !text.isEmpty()) {
+		auto elided = false;
+		const auto geometry = Text::GeometryDescriptor{
+			.layout = [=](int line) {
+				return Text::LineGeometry{
+					.width = column,
+					.elided = (line == maxLines - 1),
+				};
+			},
+			.outElided = &elided,
+		};
+		const auto request = Text::String::DimensionsRequest{
+			.lineWidths = true,
+			.reserve = maxLines,
+		};
+		const auto counted = text.countDimensions(geometry, request);
+		result.lines = std::min(int(counted.lineWidths.size()), maxLines);
+		result.overflow = elided;
+	}
+	const auto content = result.lines
+		? (metrics.textTop + result.lines * metrics.line)
+		: metrics.header;
+	result.height = padding.top()
+		+ std::max(content, preview ? metrics.thumb : 0)
+		+ padding.bottom();
+	return result;
+}
+
+void PaintNewsShortText(
+		QPainter &p,
+		const Text::String &text,
+		const NewsRowMetrics &metrics,
+		const NewsShortLayout &layout,
+		NewsTextDirection direction,
+		const NewsShortTextContext &context) {
+	if (!layout.lines) {
+		return;
+	}
+	const auto column = layout.column;
+	const auto rect = style::rtlrect(
+		st::newsRowPadding.left(),
+		st::newsRowPadding.top() + metrics.textTop,
+		column,
+		layout.lines * metrics.line,
+		context.width);
+	const auto paused = context.paused
+		|| PowerSaving::On(PowerSaving::kChatSpoiler);
+	p.setPen(st::windowFg);
+	if (!layout.overflow) {
+		text.draw(p, {
+			.position = rect.topLeft(),
+			.availableWidth = column,
+			.palette = &st::newsRowTextPalette,
+			.spoiler = Text::DefaultSpoilerCache(),
+			.now = context.now,
+			.pausedSpoiler = paused,
+			.useFullWidth = true,
+		});
+		return;
+	}
+	const auto cache = context.lineCache;
+	if (!cache->isNull()
+		&& cache->devicePixelRatio() != style::DevicePixelRatio()) {
+		*cache = QImage();
+	}
+	// WHY: the renderer's ellipsis takes the direction of the letter it
+	// follows, so only one-direction text is elided a fade past the column,
+	// where the mask erases it; mixed text wraps and fades where its ink ends.
+	const auto mixed = direction.mixed;
+	const auto extra = mixed
+		? 0
+		: (st::dialogsTextStyle.font->elidew + st::newsRowFadeWidth);
+	const auto rtl = direction.rtl;
+	const auto lineHeight = metrics.line;
+	const auto last = (layout.preview ? kMaxLinesWithPreview : kMaxLines) - 1;
+	const auto postprocess = Text::LinePostprocess{
+		.method = [=](int line) -> Fn<void(QImage&)> {
+			if (line != last) {
+				return nullptr;
+			}
+			return [=](QImage &image) {
+				if (mixed) {
+					FadeInkEnd(image, column, lineHeight, rtl);
+				} else {
+					FadeLineEnd(image, column, extra, rtl);
+				}
+			};
+		},
+		.cache = cache,
+	};
+	const auto paint = Text::PaintContext{
+		.position = rect.topLeft(),
+		.availableWidth = column,
+		.geometry = {
+			.layout = [=](int line) {
+				return (line < last)
+					? Text::LineGeometry{ .width = column }
+					: Text::LineGeometry{
+						.left = rtl ? -extra : 0,
+						.width = column + extra,
+						.elided = !mixed,
+					};
+			},
+		},
+		.palette = &st::newsRowTextPalette,
+		.spoiler = Text::DefaultSpoilerCache(),
+		.now = context.now,
+		.pausedSpoiler = paused,
+		.linePostprocess = &postprocess,
+	};
+	p.save();
+	p.setClipRect(rect, Qt::IntersectClip);
+	text.draw(p, paint);
+	p.restore();
+}
+
+void PaintNewsShortPreview(
+		QPainter &p,
+		const NewsRowMetrics &metrics,
+		int outerWidth,
+		QImage image,
+		DocumentData *video) {
+	const auto thumb = ShortThumbRect(metrics, outerWidth);
+	const auto rect = style::rtlrect(thumb, outerWidth);
+	{
+		auto hq = PainterHighQualityEnabler(p);
+		p.setPen(Qt::NoPen);
+		p.setBrush(st::newsRowThumbBg);
+		p.drawRoundedRect(rect, st::roundRadiusSmall, st::roundRadiusSmall);
+	}
+	if (!image.isNull()) {
+		p.drawImage(
+			rect.topLeft(),
+			Images::Round(std::move(image), ImageRoundRadius::Small));
+	}
+	if (video) {
+		PaintDuration(p, thumb, outerWidth, video, false);
+	}
+}
+
+void PaintNewsSeparator(QPainter &p, int left, int height, int outerWidth) {
+	p.fillRect(
+		style::rtlrect(
+			left,
+			height - st::lineWidth,
+			outerWidth - left,
+			st::lineWidth,
+			outerWidth),
+		st::shadowFg);
 }
 
 NewsRow::NewsRow(not_null<HistoryItem*> item, Fn<void()> repaint)
@@ -689,7 +952,7 @@ int NewsRow::resizeGetHeight(int width, bool expanded) {
 	if (_covered) {
 		return _height;
 	}
-	const auto metrics = CountMetrics();
+	const auto metrics = CountNewsRowMetrics();
 	if ((_expanded != 0) != expanded) {
 		_expanded = expanded ? 1 : 0;
 		_prepared = 0;
@@ -723,42 +986,16 @@ int NewsRow::resizeGetHeight(int width, bool expanded) {
 		_height = countExpanded().height;
 		return _height;
 	}
-	const auto &padding = st::newsRowPadding;
-	const auto preview = bool(_preview);
-	const auto maxLines = preview ? kMaxLinesWithPreview : kMaxLines;
-	const auto column = width
-		- padding.left()
-		- padding.right()
-		- (preview ? (_metrics.thumb + st::newsRowThumbSkip) : 0);
-	_column = std::max(column, 0);
-	_layoutWidth = (column > 0) ? width : 0;
-	_lines = 0;
-	_overflow = 0;
-	if (column > 0 && !_text.isEmpty()) {
-		auto elided = false;
-		const auto geometry = Text::GeometryDescriptor{
-			.layout = [=](int line) {
-				return Text::LineGeometry{
-					.width = column,
-					.elided = (line == maxLines - 1),
-				};
-			},
-			.outElided = &elided,
-		};
-		const auto request = Text::String::DimensionsRequest{
-			.lineWidths = true,
-			.reserve = maxLines,
-		};
-		const auto counted = _text.countDimensions(geometry, request);
-		_lines = std::min(int(counted.lineWidths.size()), maxLines);
-		_overflow = elided ? 1 : 0;
-	}
-	const auto content = _lines
-		? (_metrics.textTop + int(_lines) * _metrics.line)
-		: _metrics.header;
-	_height = padding.top()
-		+ std::max(content, preview ? _metrics.thumb : 0)
-		+ padding.bottom();
+	const auto layout = CountNewsShortLayout(
+		_text,
+		_metrics,
+		width,
+		bool(_preview));
+	_column = layout.column;
+	_layoutWidth = (layout.column > 0) ? width : 0;
+	_lines = layout.lines;
+	_overflow = layout.overflow ? 1 : 0;
+	_height = layout.height;
 	return _height;
 }
 
@@ -810,17 +1047,11 @@ void NewsRow::paint(QPainter &p, const NewsRowPaintContext &context) {
 	const auto &padding = st::newsRowPadding;
 	const auto expanded = (_expanded != 0);
 	if (context.separator) {
-		const auto left = expanded
-			? st::defaultDialogRow.nameLeft
-			: padding.left();
-		p.fillRect(
-			style::rtlrect(
-				left,
-				_height - st::lineWidth,
-				context.width - left,
-				st::lineWidth,
-				context.width),
-			st::shadowFg);
+		PaintNewsSeparator(
+			p,
+			expanded ? st::defaultDialogRow.nameLeft : padding.left(),
+			_height,
+			context.width);
 	}
 	paintHeader(p, context);
 	auto loading = false;
@@ -835,12 +1066,7 @@ void NewsRow::paint(QPainter &p, const NewsRowPaintContext &context) {
 			layout.mediaSlot,
 			ImageRoundRadius::Large);
 	} else {
-		const auto side = _metrics.thumb;
-		const auto thumb = QRect(
-			context.width - padding.right() - side,
-			padding.top(),
-			side,
-			side);
+		const auto thumb = ShortThumbRect(_metrics, context.width);
 		paintText(p, context);
 		loading = paintPreview(
 			p,
@@ -881,20 +1107,6 @@ void NewsRow::unloadHeavyPart() {
 	_cornersCache = QImage();
 	_text.unloadPersistentAnimation();
 	_loading.destroy();
-}
-
-NewsRow::Metrics NewsRow::CountMetrics() {
-	const auto userpic = Emoji::GetCustomSizeNormal();
-	const auto header = NewsRowHeaderHeight();
-	const auto line = st::dialogsTextStyle.font->height;
-	const auto textTop = header + st::newsRowTextSkip;
-	return {
-		.userpic = userpic,
-		.header = header,
-		.line = line,
-		.textTop = textTop,
-		.thumb = textTop + kMaxLinesWithPreview * line,
-	};
 }
 
 void NewsRow::prepare() {
@@ -947,15 +1159,9 @@ void NewsRow::prepare() {
 			}));
 		return;
 	}
-	_text.setMarkedText(
-		st::dialogsTextStyle,
-		text,
-		DialogTextOptions(),
-		{ .repaint = _repaint });
-	const auto parsed = _text.toString();
-	const auto rtl = IsRtlParagraph(parsed);
-	_textRtl = rtl ? 1 : 0;
-	_textMixed = RunsAgainst(parsed, rtl) ? 1 : 0;
+	const auto direction = SetNewsShortText(_text, text, _repaint);
+	_textRtl = direction.rtl ? 1 : 0;
+	_textMixed = direction.mixed ? 1 : 0;
 }
 
 void NewsRow::validateTime(TimeId now) const {
@@ -968,8 +1174,8 @@ void NewsRow::validateTime(TimeId now) const {
 
 NewsRow::Header NewsRow::countHeader(TimeId now) const {
 	validateTime(now);
-	const auto skip = st::newsRowHeaderSkip;
 	if (_expanded) {
+		const auto skip = st::newsRowHeaderSkip;
 		const auto nameLeft = st::defaultDialogRow.nameLeft;
 		const auto right = nameLeft + _column;
 		const auto timeLeft = right - _timeWidth;
@@ -991,21 +1197,16 @@ NewsRow::Header NewsRow::countHeader(TimeId now) const {
 			.right = right,
 		};
 	}
-	const auto nameLeft = st::newsRowPadding.left()
-		+ _metrics.userpic
-		+ skip;
-	const auto right = st::newsRowPadding.left() + _column;
-	const auto available = std::max(
-		right - nameLeft - skip - _timeWidth,
-		0);
-	const auto nameWidth = std::min(
+	const auto header = CountNewsShortHeader(
+		_metrics,
+		_column,
 		_history->chatListNameText().maxWidth(),
-		available);
+		_timeWidth);
 	return {
-		.nameLeft = nameLeft,
-		.nameWidth = nameWidth,
-		.timeLeft = nameLeft + nameWidth + skip,
-		.right = right,
+		.nameLeft = header.nameLeft,
+		.nameWidth = header.nameWidth,
+		.timeLeft = header.labelLeft,
+		.right = header.right,
 	};
 }
 
@@ -1121,85 +1322,22 @@ void NewsRow::paintHeader(QPainter &p, const NewsRowPaintContext &context) {
 }
 
 void NewsRow::paintText(QPainter &p, const NewsRowPaintContext &context) {
-	if (!_lines) {
-		return;
-	}
-	const auto column = _column;
-	const auto rect = style::rtlrect(
-		st::newsRowPadding.left(),
-		st::newsRowPadding.top() + _metrics.textTop,
-		column,
-		int(_lines) * _metrics.line,
-		context.width);
-	const auto paused = context.paused
-		|| PowerSaving::On(PowerSaving::kChatSpoiler);
-	p.setPen(st::windowFg);
-	if (!_overflow) {
-		_text.draw(p, {
-			.position = rect.topLeft(),
-			.availableWidth = column,
-			.palette = &st::newsRowTextPalette,
-			.spoiler = Text::DefaultSpoilerCache(),
-			.now = context.now,
-			.pausedSpoiler = paused,
-			.useFullWidth = true,
-		});
-		return;
-	}
-	const auto cache = context.lineCache;
-	if (!cache->isNull()
-		&& cache->devicePixelRatio() != style::DevicePixelRatio()) {
-		*cache = QImage();
-	}
-	// WHY: the renderer's ellipsis takes the direction of the letter it
-	// follows, so only one-direction text is elided a fade past the column,
-	// where the mask erases it; mixed text wraps and fades where its ink ends.
-	const auto mixed = (_textMixed != 0);
-	const auto extra = mixed
-		? 0
-		: (st::dialogsTextStyle.font->elidew + st::newsRowFadeWidth);
-	const auto rtl = (_textRtl != 0);
-	const auto lineHeight = _metrics.line;
-	const auto last = (_preview ? kMaxLinesWithPreview : kMaxLines) - 1;
-	const auto postprocess = Text::LinePostprocess{
-		.method = [=](int line) -> Fn<void(QImage&)> {
-			if (line != last) {
-				return nullptr;
-			}
-			return [=](QImage &image) {
-				if (mixed) {
-					FadeInkEnd(image, column, lineHeight, rtl);
-				} else {
-					FadeLineEnd(image, column, extra, rtl);
-				}
-			};
-		},
-		.cache = cache,
+	const auto layout = NewsShortLayout{
+		.column = _column,
+		.lines = int(_lines),
+		.preview = bool(_preview),
+		.overflow = (_overflow != 0),
 	};
-	const auto paint = Text::PaintContext{
-		.position = rect.topLeft(),
-		.availableWidth = column,
-		.geometry = {
-			.layout = [=](int line) {
-				return (line < last)
-					? Text::LineGeometry{ .width = column }
-					: Text::LineGeometry{
-						.left = rtl ? -extra : 0,
-						.width = column + extra,
-						.elided = !mixed,
-					};
-			},
-		},
-		.palette = &st::newsRowTextPalette,
-		.spoiler = Text::DefaultSpoilerCache(),
+	const auto direction = NewsTextDirection{
+		.rtl = (_textRtl != 0),
+		.mixed = (_textMixed != 0),
+	};
+	PaintNewsShortText(p, _text, _metrics, layout, direction, {
+		.lineCache = context.lineCache,
 		.now = context.now,
-		.pausedSpoiler = paused,
-		.linePostprocess = &postprocess,
-	};
-	p.save();
-	p.setClipRect(rect, Qt::IntersectClip);
-	_text.draw(p, paint);
-	p.restore();
+		.width = context.width,
+		.paused = context.paused,
+	});
 }
 
 void NewsRow::paintExpandedText(
@@ -1327,39 +1465,7 @@ bool NewsRow::paintPreview(
 }
 
 void NewsRow::paintDuration(QPainter &p, QRect thumb, int outerWidth) const {
-	const auto &font = st::normalFont;
-	const auto padding = st::msgDateImgPadding;
-	const auto text = FormatDurationText(_preview.document->duration() / 1000);
-	const auto width = font->width(text) + 2 * padding.x();
-	const auto height = font->height + 2 * padding.y();
-	const auto left = thumb.x() + thumb.width() - st::msgDateImgDelta - width;
-	const auto badge = style::rtlrect(
-		left,
-		thumb.y() + thumb.height() - st::msgDateImgDelta - height,
-		width,
-		height,
-		outerWidth);
-	const auto clip = (_expanded != 0) && (left < thumb.x());
-	if (clip) {
-		p.save();
-		p.setClipRect(style::rtlrect(thumb, outerWidth), Qt::IntersectClip);
-	}
-	{
-		auto hq = PainterHighQualityEnabler(p);
-		const auto radius = height / 2;
-		p.setPen(Qt::NoPen);
-		p.setBrush(st::msgDateImgBg);
-		p.drawRoundedRect(badge, radius, radius);
-	}
-	p.setFont(font);
-	p.setPen(st::msgDateImgFg);
-	p.drawText(
-		badge.x() + padding.x(),
-		badge.y() + padding.y() + font->ascent,
-		text);
-	if (clip) {
-		p.restore();
-	}
+	PaintDuration(p, thumb, outerWidth, _preview.document, (_expanded != 0));
 }
 
 void NewsRow::validateSpoilerThumbnail(

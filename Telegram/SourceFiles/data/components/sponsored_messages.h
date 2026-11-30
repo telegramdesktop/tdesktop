@@ -67,7 +67,6 @@ struct SponsoredMessage {
 	QByteArray randomId;
 	SponsoredFrom from;
 	TextWithEntities textWithEntities;
-	not_null<History*> history;
 	QString link;
 	TextWithEntities sponsorInfo;
 	TextWithEntities additionalInfo;
@@ -77,6 +76,7 @@ struct SponsoredMessage {
 
 struct SponsoredMessageDetails {
 	std::vector<TextWithEntities> info;
+	TextWithEntities text;
 	QString link;
 	QString buttonText;
 	PhotoId photoId = PhotoId(0);
@@ -109,6 +109,12 @@ struct SponsoredForVideo {
 	crl::time betweenDelay = 0;
 
 	SponsoredForVideoState state;
+};
+
+struct SponsoredForNews {
+	std::vector<SponsoredMessage> list;
+	int firstAfter = 0;
+	int postsBetween = 0;
 };
 
 class SponsoredMessages final {
@@ -144,6 +150,8 @@ public:
 	void updateForVideo(
 		FullMsgId itemId,
 		SponsoredForVideoState state);
+	[[nodiscard]] SponsoredForNews parseForNews(
+		const MTPmessages_sponsoredMessages &list) const;
 	void clearItems(not_null<History*> history);
 	[[nodiscard]] Details lookupDetails(const FullMsgId &fullId) const;
 	[[nodiscard]] Details lookupDetails(const SponsoredMessage &data) const;
@@ -182,7 +190,8 @@ public:
 		const FullMsgId &fullId);
 	[[nodiscard]] SponsoredReportAction createReportCallback(
 		const QByteArray &randomId,
-		Fn<void()> erase);
+		Fn<void()> erase,
+		bool eraseOnHidden = false);
 
 	void clear();
 
@@ -228,6 +237,8 @@ private:
 	void parseForVideo(
 		not_null<PeerData*> peer,
 		const MTPmessages_sponsoredMessages &list);
+	[[nodiscard]] SponsoredMessage parseMessage(
+		const MTPSponsoredMessage &message) const;
 	void append(
 		Fn<not_null<std::vector<Entry>*>()> entries,
 		not_null<History*> history,

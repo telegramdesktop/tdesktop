@@ -16,6 +16,10 @@ class ApiWrap;
 class History;
 class PeerData;
 
+namespace Data {
+struct SponsoredForNews;
+} // namespace Data
+
 namespace Main {
 class Session;
 } // namespace Main
@@ -59,8 +63,10 @@ public:
 		const QString &query);
 
 	void requestNext(int limit = kNewsFeedPerPage);
+	void requestAds(Fn<void(Data::SponsoredForNews&&)> done);
 
 	[[nodiscard]] bool loading() const;
+	[[nodiscard]] bool adsLoading() const;
 	[[nodiscard]] bool full() const;
 	[[nodiscard]] rpl::producer<NewsFeedPage> pages() const;
 
@@ -76,7 +82,9 @@ private:
 	Data::MessagePosition _offset;
 	base::flat_set<FullMsgId> _delivered;
 	mtpRequestId _requestId = 0;
+	mtpRequestId _adsRequestId = 0;
 	bool _full = false;
+	bool _adsFinished = false;
 	rpl::event_stream<NewsFeedPage> _pages;
 
 };

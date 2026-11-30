@@ -8288,6 +8288,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_sponsored_revenued_footer_bot_description" = "Anyone can create an ad to display in this bot — with minimal budgets. Check out the **Telegram Ad Platform** for details. {link}";
 "lng_sponsored_revenued_footer_search_description" = "Anyone can create an ad to display in search results for any query. Check out the **Telegram Ad Platform** for details. {link}";
 "lng_sponsored_top_bar_hide" = "remove";
+"lng_sponsored_ads_title" = "Telegram Ads";
+"lng_sponsored_ads_private_title" = "Private";
+"lng_sponsored_ads_private_about" = "Your messages and contact lists are never used for ads. See our {link}.";
+"lng_sponsored_ads_private_link" = "Privacy Policy";
+"lng_sponsored_ads_powerful_title" = "Powerful";
+"lng_sponsored_ads_powerful_about" = "Reach relevant audiences based on channel topics and public search terms.";
+"lng_sponsored_ads_launch_title" = "Easy to Launch";
+"lng_sponsored_ads_launch_about" = "Anyone can launch ads — even with minimal budgets.";
+"lng_sponsored_ads_launch_button" = "Launch your Ad";
 
 "lng_telegram_features_url" = "https://t.me/TelegramTips";
 

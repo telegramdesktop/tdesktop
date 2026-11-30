@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "apiwrap.h"
 #include "core/application.h"
+#include "data/components/sponsored_messages.h"
 #include "data/data_channel.h"
 #include "data/data_histories.h"
 #include "data/data_peer_values.h"
@@ -338,8 +339,35 @@ void NewsFeed::requestForYou(int limit) {
 	}).send();
 }
 
+void NewsFeed::requestAds(Fn<void(Data::SponsoredForNews&&)> done) {
+	if (_adsRequestId || _adsFinished || !_query.isEmpty()) {
+		return;
+	}
+	using Flag = MTPfeed_getSponsoredMessages::Flag;
+	_adsRequestId = _api.request(MTPfeed_GetSponsoredMessages(
+		MTP_flags((_type == NewsFeedType::ForYou) ? Flag::f_for_you : Flag())
+	)).done([=](const MTPmessages_SponsoredMessages &result) {
+		_adsRequestId = 0;
+		auto batch = _session->sponsoredMessages().parseForNews(result);
+		if (batch.list.empty()) {
+			_adsFinished = true;
+		}
+		done(std::move(batch));
+	}).fail([=](const MTP::Error &error) {
+		_adsRequestId = 0;
+		_adsFinished = true;
+		if (!CloseNewsOnError(_session, error)) {
+			done(Data::SponsoredForNews());
+		}
+	}).handleAllErrors().send();
+}
+
 bool NewsFeed::loading() const {
 	return _requestId != 0;
+}
+
+bool NewsFeed::adsLoading() const {
+	return _adsRequestId != 0;
 }
 
 bool NewsFeed::full() const {

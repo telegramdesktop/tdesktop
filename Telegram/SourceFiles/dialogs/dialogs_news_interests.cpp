@@ -384,14 +384,7 @@ void NewsInterestsBlock::paintEvent(QPaintEvent *e) {
 		heading,
 		headingWidth);
 	if (_separator) {
-		p.fillRect(
-			style::rtlrect(
-				padding.left(),
-				height() - st::lineWidth,
-				width() - padding.left(),
-				st::lineWidth,
-				width()),
-			st::shadowFg);
+		Ui::PaintNewsSeparator(p, padding.left(), height(), width());
 	}
 }
 

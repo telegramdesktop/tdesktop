@@ -60,6 +60,43 @@ struct NewsRowPaintContext {
 	bool separator = false;
 };
 
+struct NewsRowMetrics {
+	int userpic = 0;
+	int header = 0;
+	int line = 0;
+	int textTop = 0;
+	int thumb = 0;
+
+	friend inline bool operator==(NewsRowMetrics, NewsRowMetrics) = default;
+};
+
+struct NewsShortHeader {
+	int nameLeft = 0;
+	int nameWidth = 0;
+	int labelLeft = 0;
+	int right = 0;
+};
+
+struct NewsTextDirection {
+	bool rtl = false;
+	bool mixed = false;
+};
+
+struct NewsShortLayout {
+	int column = 0;
+	int height = 0;
+	int lines = 0;
+	bool preview = false;
+	bool overflow = false;
+};
+
+struct NewsShortTextContext {
+	not_null<QImage*> lineCache;
+	crl::time now = 0;
+	int width = 0;
+	bool paused = false;
+};
+
 [[nodiscard]] TextWithEntities NewsPreviewText(TextWithEntities text);
 [[nodiscard]] NewsPreviewMedia FindNewsPreviewMedia(
 	const HistoryItemsList &items);
@@ -68,6 +105,35 @@ struct NewsRowPaintContext {
 	TimeId now,
 	TimeId *changes = nullptr);
 [[nodiscard]] int NewsRowHeaderHeight();
+[[nodiscard]] NewsRowMetrics CountNewsRowMetrics();
+[[nodiscard]] NewsShortHeader CountNewsShortHeader(
+	const NewsRowMetrics &metrics,
+	int column,
+	int nameMaxWidth,
+	int labelWidth);
+[[nodiscard]] NewsTextDirection SetNewsShortText(
+	Text::String &text,
+	const TextWithEntities &value,
+	Fn<void()> repaint);
+[[nodiscard]] NewsShortLayout CountNewsShortLayout(
+	const Text::String &text,
+	const NewsRowMetrics &metrics,
+	int width,
+	bool preview);
+void PaintNewsShortText(
+	QPainter &p,
+	const Text::String &text,
+	const NewsRowMetrics &metrics,
+	const NewsShortLayout &layout,
+	NewsTextDirection direction,
+	const NewsShortTextContext &context);
+void PaintNewsShortPreview(
+	QPainter &p,
+	const NewsRowMetrics &metrics,
+	int outerWidth,
+	QImage image,
+	DocumentData *video);
+void PaintNewsSeparator(QPainter &p, int left, int height, int outerWidth);
 
 class NewsRow final {
 public:
@@ -103,15 +169,6 @@ public:
 	void unloadHeavyPart();
 
 private:
-	struct Metrics {
-		int userpic = 0;
-		int header = 0;
-		int line = 0;
-		int textTop = 0;
-		int thumb = 0;
-
-		friend inline bool operator==(Metrics, Metrics) = default;
-	};
 	struct Header {
 		int nameLeft = 0;
 		int nameWidth = 0;
@@ -126,8 +183,6 @@ private:
 		QRect mediaSlot;
 		int height = 0;
 	};
-
-	[[nodiscard]] static Metrics CountMetrics();
 
 	void prepare();
 	void validateTime(TimeId now) const;
@@ -168,7 +223,7 @@ private:
 	qint64 _spoilerThumbnailKey = 0;
 	QImage _cornersCache;
 	rpl::lifetime _loading;
-	Metrics _metrics;
+	NewsRowMetrics _metrics;
 	QString _viewsText;
 	mutable QString _timeText;
 	mutable TimeId _timeChanges = 0;

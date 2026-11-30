@@ -974,6 +974,8 @@ PRIVATE
     dialogs/dialogs_list_views.h
     dialogs/dialogs_main_list.cpp
     dialogs/dialogs_main_list.h
+    dialogs/dialogs_news_ad.cpp
+    dialogs/dialogs_news_ad.h
     dialogs/dialogs_news_hidden_card.cpp
     dialogs/dialogs_news_hidden_card.h
     dialogs/dialogs_news_interests.cpp
