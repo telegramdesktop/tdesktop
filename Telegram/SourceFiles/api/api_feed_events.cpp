@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_feed_events.h"
 
+#include "api/api_news_feed.h"
 #include "base/timer_rpl.h"
 #include "base/unixtime.h"
 #include "core/application.h"
@@ -301,16 +302,20 @@ void FeedEvents::sendRating(const MTPInputFeedEvent &event) {
 		save();
 		checkQuit();
 	};
+	const auto fail = [=](const MTP::Error &error) {
+		CloseNewsOnError(_session, error);
+		answered();
+	};
 	auto &last = _lastRatings[post];
 	last = (qs(data.vaction()) == u"like_post"_q)
 		? _api.request(MTPfeed_LikePost(
 			data.vpeer(),
 			data.vmsg_id()
-		)).done(answered).fail(answered).afterRequest(last).send()
+		)).done(answered).fail(fail).afterRequest(last).send()
 		: _api.request(MTPfeed_DislikePost(
 			data.vpeer(),
 			data.vmsg_id()
-		)).done(answered).fail(answered).afterRequest(last).send();
+		)).done(answered).fail(fail).afterRequest(last).send();
 }
 
 // Events an hour old are dropped, but the ones in flight.
