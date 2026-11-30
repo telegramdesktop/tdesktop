@@ -21,10 +21,12 @@ constexpr auto kPeakAverageRatio = 1.8;
 constexpr auto kFineSpansPerSecond = 50;
 constexpr auto kMaxFineSpans = 100'000;
 
-using SamplesCallback = Fn<void(const int16 *samples, int count, int rate)>;
+using SamplesCallback = Fn<bool(const int16 *samples, int count, int rate)>;
 
 class Decoder final {
 public:
+	explicit Decoder(int rate = 0);
+
 	[[nodiscard]] bool open(const QString &path, const QByteArray &bytes);
 	[[nodiscard]] bool read(
 		const SamplesCallback &callback,
@@ -33,6 +35,10 @@ public:
 private:
 	[[nodiscard]] bool convert(
 		AVFrame *frame,
+		const SamplesCallback &callback);
+	[[nodiscard]] bool put(
+		const uint8_t **data,
+		int count,
 		const SamplesCallback &callback);
 
 	ReadBytesWrap _bytesWrap;
@@ -43,9 +49,15 @@ private:
 	FramePointer _decoded;
 	Packet _packet;
 	std::vector<int16> _buffer;
+	const int _rate = 0;
+	int _outRate = 0;
 	int _streamIndex = -1;
 
 };
+
+Decoder::Decoder(int rate)
+: _rate(rate) {
+}
 
 bool Decoder::open(const QString &path, const QByteArray &bytes) {
 	if (!bytes.isEmpty()) {
@@ -99,37 +111,34 @@ bool Decoder::open(const QString &path, const QByteArray &bytes) {
 
 bool Decoder::convert(AVFrame *frame, const SamplesCallback &callback) {
 	auto mono = AVChannelLayout AV_CHANNEL_LAYOUT_MONO;
+	_outRate = _rate ? _rate : frame->sample_rate;
 	_swr = MakeSwresamplePointer(
 		&frame->ch_layout,
 		AVSampleFormat(frame->format),
 		frame->sample_rate,
 		&mono,
 		AV_SAMPLE_FMT_S16,
-		frame->sample_rate,
+		_outRate,
 		&_swr);
-	if (!_swr) {
-		return false;
-	}
-	const auto upper = int(swr_get_out_samples(
-		_swr.get(),
-		frame->nb_samples));
+	return _swr && put(
+		(const uint8_t**)frame->extended_data,
+		frame->nb_samples,
+		callback);
+}
+
+bool Decoder::put(
+		const uint8_t **data,
+		int count,
+		const SamplesCallback &callback) {
+	const auto upper = int(swr_get_out_samples(_swr.get(), count));
 	if (upper <= 0) {
 		return true;
 	}
 	_buffer.resize(upper);
 	auto out = reinterpret_cast<uint8_t*>(_buffer.data());
-	const auto samples = swr_convert(
-		_swr.get(),
-		&out,
-		upper,
-		(const uint8_t**)frame->extended_data,
-		frame->nb_samples);
-	if (samples < 0) {
-		return false;
-	} else if (samples > 0) {
-		callback(_buffer.data(), samples, frame->sample_rate);
-	}
-	return true;
+	const auto samples = swr_convert(_swr.get(), &out, upper, data, count);
+	return (samples >= 0)
+		&& (!samples || callback(_buffer.data(), samples, _outRate));
 }
 
 bool Decoder::read(
@@ -149,7 +158,7 @@ bool Decoder::read(
 			}
 			continue;
 		} else if (got.code() == AVERROR_EOF) {
-			return true;
+			return !_swr || put(nullptr, 0, callback);
 		} else if (got.code() != AVERROR(EAGAIN)) {
 			return false;
 		}
@@ -225,6 +234,7 @@ Waveform LoadWaveform(
 			fine.resize(kMaxFineSpans / 2);
 			spanSize *= 2;
 		}
+		return true;
 	}, cancel.get());
 	if (cancel && cancel->load()) {
 		return result;
@@ -257,6 +267,34 @@ Waveform LoadWaveform(
 		bar = std::min(bar, result.peak);
 	}
 	return result;
+}
+
+MonoSamples LoadMonoSamples(
+		const QString &path,
+		const QByteArray &bytes,
+		int rate,
+		int64 limit,
+		std::shared_ptr<std::atomic<bool>> cancel) {
+	auto decoder = Decoder(rate);
+	if (!decoder.open(path, bytes)) {
+		return {};
+	}
+	auto data = std::vector<int16>();
+	auto tooLong = false;
+	const auto read = decoder.read([&](
+			const int16 *samples,
+			int count,
+			int) {
+		if (int64(data.size()) + count >= limit) {
+			tooLong = true;
+			return false;
+		}
+		data.insert(end(data), samples, samples + count);
+		return true;
+	}, cancel.get());
+	return read
+		? MonoSamples{ .data = std::move(data) }
+		: MonoSamples{ .tooLong = tooLong };
 }
 
 } // namespace Media::Audio

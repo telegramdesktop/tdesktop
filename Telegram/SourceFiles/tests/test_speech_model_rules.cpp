@@ -1332,6 +1332,58 @@ constexpr auto kLibraryVersion = 6;
 	});
 }
 
+[[nodiscard]] QString CheckRecordedRoute() {
+	const auto list = BuildModelList(WithEnglishFarsi(GuideList()), {});
+	const auto enRuUk = u"en,ru,uk"_q;
+	const auto labels = std::vector{
+		u"en"_q,
+		u"ru"_q,
+		u"fa"_q,
+		u"fr"_q,
+		u"other"_q,
+		u"nospeech"_q,
+	};
+	const auto downloaded = [=](const QString &key) {
+		return (key == enRuUk);
+	};
+	const auto recorded = [&](std::vector<float> probabilities) {
+		return Text(RecordedRoute(list, downloaded, labels, probabilities));
+	};
+	const auto unsure = std::vector{ .3f, 0.f, .57f, 0.f, .13f, 0.f };
+	const auto live = FinalVerdict(labels, unsure, 10000);
+	const auto context = Context({}, { enRuUk }, true);
+	const auto start = StartingRoute(list, context);
+	return FirstFailure({
+		Expect("no verdict", recorded({}), u"en,ru,uk: en,ru,uk"_q),
+		Expect(
+			"nospeech",
+			recorded({ .05f, 0.f, 0.f, 0.f, .05f, .9f }),
+			u"en,ru,uk: en,ru,uk"_q),
+		Expect(
+			"catch-all",
+			recorded({ .05f, 0.f, 0.f, 0.f, .9f, .05f }),
+			u"none"_q),
+		Expect(
+			"sure not installed",
+			recorded({ .05f, 0.f, .9f, 0.f, .05f, 0.f }),
+			u"en,fa: fa"_q),
+		Expect(
+			"sure unsupported",
+			recorded({ .05f, 0.f, 0.f, .9f, .05f, 0.f }),
+			u"none"_q),
+		Expect(
+			"unsure two bases",
+			recorded({ .4f, .35f, 0.f, 0.f, .25f, 0.f }),
+			u"en,ru,uk: en,ru"_q),
+		ExpectTrue("live sure at 10 s", live.sure),
+		Expect(
+			"live route at 10 s",
+			Text(RouteFor(list, context, *start, live.language)),
+			u"en,fa: fa"_q),
+		Expect("recorded unsure", recorded(unsure), u"en,ru,uk: en"_q),
+	});
+}
+
 [[nodiscard]] std::vector<int16> Signal(
 		std::initializer_list<std::pair<int, int>> parts) {
 	auto result = std::vector<int16>();
@@ -1526,6 +1578,7 @@ constexpr auto kLibraryVersion = 6;
 		{ "route.for-choices", CheckRouteForChoices },
 		{ "route.among", CheckRouteAmong },
 		{ "route.restrict", CheckRestrictLanguages },
+		{ "route.recorded", CheckRecordedRoute },
 		{ "lid.speech-cut", CheckSpeechCut },
 		{ "lid.live-thresholds", CheckLiveThresholds },
 		{ "lid.final-verdict", CheckFinalVerdict },

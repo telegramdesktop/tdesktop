@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <thread>
 
 class QJsonObject;
+class QJsonValue;
 
 namespace Main {
 class Session;
@@ -156,5 +157,11 @@ private:
 	bool _finished = false;
 
 };
+
+[[nodiscard]] QByteArray Joined(const std::vector<QString> &bases);
+void Normalize(gsl::span<const int16> samples, std::vector<float> &out);
+[[nodiscard]] std::vector<QString> Codes(const Route &route);
+[[nodiscard]] std::vector<Recognizer::Unit> ParseUnits(
+	const QJsonValue &words);
 
 } // namespace Speech

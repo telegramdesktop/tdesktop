@@ -127,7 +127,6 @@ settingsIconChatAutomation: icon {
 };
 settingsIconDictation: icon {{ "settings/premium/voice", menuIconColor }};
 settingsDictationArt: icon {{ "chat/input_record_filled", windowFgActive }};
-settingsDictationArtRadius: 16px;
 settingsDictationHeaderHeight: 168px;
 settingsDictationHeaderFont: font(20px);
 settingsDictationHeaderBlobSize: 160px;

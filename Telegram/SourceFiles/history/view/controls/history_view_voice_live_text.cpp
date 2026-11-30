@@ -281,7 +281,7 @@ VoiceLiveText::VoiceLiveText(
 	};
 	const auto gear = _settings->entity();
 	circle(gear);
-	gear->setAccessibleName(tr::lng_settings_dictation(tr::now));
+	gear->setAccessibleName(tr::lng_settings_transcription(tr::now));
 	gear->setClickedCallback(std::move(settings));
 	_settings->toggle(true, anim::type::instant);
 	_language->entity()->setClickedCallback([=] {

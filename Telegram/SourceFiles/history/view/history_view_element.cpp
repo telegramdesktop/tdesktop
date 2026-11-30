@@ -484,41 +484,52 @@ int KeyboardStyle::minButtonWidth(
 	return session->tryResolveWindow();
 }
 
-[[nodiscard]] TextSelection ApplyModificationsFrom(
-		TextSelection result,
+} // namespace
+
+std::pair<int64, int64> ApplyModificationsFrom(
+		int64 from,
+		int64 to,
 		const Ui::Text::String &text) {
-	if (result.empty()) {
-		return result;
+	if (from == to) {
+		return { from, to };
 	}
 	for (const auto &modification : text.modifications()) {
-		if (modification.position >= result.to) {
+		if (modification.position >= to) {
 			break;
 		}
 		if (modification.added) {
-			result.to += modification.added;
+			to += modification.added;
 		}
 		const auto shiftTo = std::min(
-			int(modification.skipped),
-			result.to - modification.position);
-		result.to -= shiftTo;
-		if (modification.position < result.from) {
+			int64(modification.skipped),
+			to - modification.position);
+		to -= shiftTo;
+		if (modification.position < from) {
 			if (modification.added) {
-				result.from += modification.added;
+				from += modification.added;
 			}
 			const auto shiftFrom = std::min(
-				int(modification.skipped),
-				result.from - modification.position);
-			result.from -= shiftFrom;
-		} else if (modification.position == result.from) {
+				int64(modification.skipped),
+				from - modification.position);
+			from -= shiftFrom;
+		} else if (modification.position == from) {
 			if (!modification.skipped) {
-				result.from += modification.added;
+				from += modification.added;
 			}
 		}
 	}
-	return result;
+	return { from, to };
 }
 
-} // namespace
+TextSelection ApplyModificationsFrom(
+		TextSelection result,
+		const Ui::Text::String &text) {
+	const auto [from, to] = ApplyModificationsFrom(
+		result.from,
+		result.to,
+		text);
+	return { uint16(from), uint16(to) };
+}
 
 Api::ReadMetricTag ElementDelegate::elementReadMetricTag(
 		not_null<HistoryItem*> item) {

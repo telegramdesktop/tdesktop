@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "core/application.h"
 #include "core/core_settings.h"
+#include "data/data_peer_values.h"
+#include "main/main_session.h"
 #include "speech/speech_catalog.h"
 #include "speech/speech_store.h"
 
@@ -16,6 +18,7 @@ namespace Speech {
 namespace {
 
 constexpr auto kLiveTextKey = std::string_view("speech.live_text");
+constexpr auto kVoiceCloudKey = std::string_view("speech.voice_cloud");
 constexpr auto kLanguagesKey = std::string_view("speech.languages");
 constexpr auto kRememberedKey = std::string_view("speech.last_language");
 
@@ -26,6 +29,11 @@ constexpr auto kRememberedKey = std::string_view("speech.last_language");
 [[nodiscard]] rpl::event_stream<bool> &LiveTextChanges() {
 	static auto result = rpl::event_stream<bool>();
 	return result;
+}
+
+[[nodiscard]] bool VoiceCloudInEffect(not_null<Main::Session*> session) {
+	return session->premium()
+		&& Core::App().settings().readPref<bool>(kVoiceCloudKey, true);
 }
 
 } // namespace
@@ -41,6 +49,26 @@ void SetLiveTextEnabled(bool enabled) {
 
 rpl::producer<bool> LiveTextEnabledChanges() {
 	return LiveTextChanges().events();
+}
+
+void SetVoiceCloudChosen(bool cloud) {
+	Core::App().settings().writePref<bool>(kVoiceCloudKey, cloud);
+}
+
+bool VoiceOnDevice(not_null<Main::Session*> session) {
+	return Core::App().speechCatalog().supported(session)
+		&& !VoiceCloudInEffect(session);
+}
+
+rpl::producer<bool> VoiceOnDeviceValue(not_null<Main::Session*> session) {
+	return rpl::combine(
+		Core::App().speechCatalog().supportedValue(session),
+		Data::AmPremiumValue(session),
+		rpl::single(rpl::empty) | rpl::then(
+			Core::App().settings().saveDelayedRequests())
+	) | rpl::map([=](bool supported, bool, rpl::empty_value) {
+		return supported && !VoiceCloudInEffect(session);
+	}) | rpl::distinct_until_changed();
 }
 
 std::vector<QString> EnabledLanguages() {

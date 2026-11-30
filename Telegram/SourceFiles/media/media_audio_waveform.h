@@ -18,10 +18,22 @@ struct Waveform {
 	}
 };
 
+struct MonoSamples {
+	std::vector<int16> data;
+	bool tooLong = false;
+};
+
 [[nodiscard]] Waveform LoadWaveform(
 	const QString &path,
 	const QByteArray &bytes,
 	int count,
 	std::shared_ptr<std::atomic<bool>> cancel = nullptr);
+
+[[nodiscard]] MonoSamples LoadMonoSamples(
+	const QString &path,
+	const QByteArray &bytes,
+	int rate,
+	int64 limit,
+	std::shared_ptr<std::atomic<bool>> cancel);
 
 } // namespace Media::Audio

@@ -45,17 +45,6 @@ constexpr auto kIdentifierWindowMs = 30 * 1000;
 	};
 }
 
-[[nodiscard]] QByteArray Joined(const std::vector<QString> &bases) {
-	return QStringList(begin(bases), end(bases)).join(',').toUtf8();
-}
-
-void Normalize(gsl::span<const int16> samples, std::vector<float> &out) {
-	out.resize(samples.size());
-	for (auto i = 0; i != int(samples.size()); ++i) {
-		out[i] = samples[i] / 32768.f;
-	}
-}
-
 [[nodiscard]] FFmpeg::SwresamplePointer MakeResampler() {
 	auto mono = AVChannelLayout AV_CHANNEL_LAYOUT_MONO;
 	return FFmpeg::MakeSwresamplePointer(
@@ -67,7 +56,20 @@ void Normalize(gsl::span<const int16> samples, std::vector<float> &out) {
 		kFrequency);
 }
 
-[[nodiscard]] std::vector<QString> Codes(const Route &route) {
+} // namespace
+
+QByteArray Joined(const std::vector<QString> &bases) {
+	return QStringList(begin(bases), end(bases)).join(',').toUtf8();
+}
+
+void Normalize(gsl::span<const int16> samples, std::vector<float> &out) {
+	out.resize(samples.size());
+	for (auto i = 0; i != int(samples.size()); ++i) {
+		out[i] = samples[i] / 32768.f;
+	}
+}
+
+std::vector<QString> Codes(const Route &route) {
 	const auto &models = Core::App().speechCatalog().list().models;
 	const auto i = ranges::find(models, route.key, &Model::key);
 	auto result = std::vector<QString>();
@@ -79,8 +81,7 @@ void Normalize(gsl::span<const int16> samples, std::vector<float> &out) {
 	return result;
 }
 
-[[nodiscard]] std::vector<Recognizer::Unit> ParseUnits(
-		const QJsonValue &words) {
+std::vector<Recognizer::Unit> ParseUnits(const QJsonValue &words) {
 	auto result = std::vector<Recognizer::Unit>();
 	for (const auto &value : words.toArray()) {
 		const auto word = value.toObject();
@@ -96,8 +97,6 @@ void Normalize(gsl::span<const int16> samples, std::vector<float> &out) {
 	}
 	return result;
 }
-
-} // namespace
 
 struct Recognizer::Shared {
 	void append(gsl::span<const int16> data);

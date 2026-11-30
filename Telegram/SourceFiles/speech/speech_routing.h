@@ -56,6 +56,11 @@ struct Verdict {
 	const RouteContext &context,
 	const Route &current,
 	const std::vector<QString> &labels);
+[[nodiscard]] std::optional<Route> RecordedRoute(
+	const ModelList &list,
+	Fn<bool(const QString &key)> downloaded,
+	const std::vector<QString> &labels,
+	const std::vector<float> &probabilities);
 
 [[nodiscard]] std::vector<float> SpeechOnly(gsl::span<const int16> samples);
 [[nodiscard]] bool LiveCheckDue(int speechMs, int previousMs, int answeredMs);

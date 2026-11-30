@@ -7,9 +7,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_dictation.h"
 
+#include "boxes/edit_privacy_box.h"
+#include "boxes/premium_preview_box.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "lang/lang_keys.h"
+#include "main/main_session.h"
 #include "settings/sections/settings_dictation_header.h"
 #include "settings/settings_common_session.h"
 #include "speech/speech_catalog.h"
@@ -21,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/format_values.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/buttons.h"
+#include "ui/widgets/checkbox.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/shadow.h"
@@ -43,6 +47,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Settings {
 namespace {
+
+constexpr auto kOnDevice = 0;
+constexpr auto kCloud = 1;
 
 using Languages = rpl::variable<std::vector<QString>>;
 
@@ -133,26 +140,6 @@ Ui::AccessibilityState LanguageButton::accessibilityState() const {
 		Core::App().settings().saveDelayedRequests());
 }
 
-[[nodiscard]] object_ptr<Ui::RpWidget> MakeArt(not_null<QWidget*> parent) {
-	const auto padding = st::settingsAgeVerifyIconPadding;
-	const auto full = st::settingsDictationArt.size().grownBy(padding);
-	auto result = object_ptr<Ui::RpWidget>(parent);
-	const auto raw = result.data();
-	raw->resize(full);
-	raw->paintRequest() | rpl::on_next([=] {
-		auto p = QPainter(raw);
-		const auto x = (raw->width() - full.width()) / 2;
-		auto hq = PainterHighQualityEnabler(p);
-		p.setBrush(st::windowBgActive);
-		p.setPen(Qt::NoPen);
-		const auto inner = QRect(QPoint(x, 0), full);
-		const auto radius = st::settingsDictationArtRadius;
-		p.drawRoundedRect(inner, radius, radius);
-		st::settingsDictationArt.paintInCenter(p, inner);
-	}, raw->lifetime());
-	return result;
-}
-
 void DictationInfoBox(not_null<Ui::GenericBox*> box) {
 	box->setWidth(st::boxWideWidth);
 	box->setStyle(st::stakeBox);
@@ -209,36 +196,43 @@ void DictationInfoBox(not_null<Ui::GenericBox*> box) {
 	).append(' ').append(tr::lng_translate_cocoon_done(tr::now))));
 }
 
-void AddHeader(
+void AddCard(
 		not_null<Ui::VerticalLayout*> content,
 		not_null<Window::SessionController*> controller) {
-	content->add(MakeArt(content), st::settingLocalPasscodeIconPadding);
-	Ui::AddSkip(content);
-	content->add(
+	const auto &padding = st::settingsButtonNoIcon.padding;
+	const auto margins = style::margins(padding.left(), 0, padding.right(), 0);
+	const auto features = std::vector<Ui::FeatureListEntry>{
+		{
+			st::settingsIconDictation,
+			tr::lng_settings_dictation(tr::now),
+			tr::lng_dictation_about(tr::now, tr::marked),
+		},
+		{
+			st::menuIconLock,
+			tr::lng_dictation_private_title(tr::now),
+			tr::lng_dictation_private_text(tr::now, tr::marked),
+		},
+	};
+	for (const auto &feature : features) {
+		content->add(Ui::MakeFeatureListEntry(content, feature), margins);
+	}
+	const auto more = content->add(
 		object_ptr<Ui::FlatLabel>(
 			content,
-			tr::lng_settings_dictation(),
-			st::changePhoneTitle),
-		st::changePhoneTitlePadding,
-		style::al_top);
-	const auto description = content->add(
-		object_ptr<Ui::FlatLabel>(
-			content,
-			tr::lng_dictation_about(
-				lt_link,
-				tr::lng_dictation_learn_more(
-					lt_emoji,
-					rpl::single(Ui::Text::IconEmoji(&st::textMoreIconEmoji)),
-					tr::rich
-				) | rpl::map([](TextWithEntities text) {
-					return tr::link(std::move(text), u"internal"_q);
-				}),
-				tr::rich),
-			st::settingLocalPasscodeDescription),
-		st::changePhoneDescriptionPadding,
-		style::al_top);
-	description->setTryMakeSimilarLines(true);
-	description->setClickHandlerFilter([=](const auto &...) {
+			tr::lng_dictation_learn_more(
+				lt_emoji,
+				rpl::single(Ui::Text::IconEmoji(&st::textMoreIconEmoji)),
+				tr::rich
+			) | rpl::map([](TextWithEntities text) {
+				return tr::link(std::move(text), u"internal"_q);
+			}),
+			st::infoStarsFeatureAbout),
+		margins + style::margins(
+			st::infoStarsFeatureLabelLeft,
+			0,
+			0,
+			st::infoStarsFeatureMargin.bottom()));
+	more->setClickHandlerFilter([=](const auto &...) {
 		controller->show(Box(DictationInfoBox));
 		return false;
 	});
@@ -385,7 +379,6 @@ void AddLanguageRow(
 		not_null<Main::Session*> session,
 		const QString &base,
 		const Speech::Model &model,
-		bool first,
 		rpl::producer<bool> checked) {
 	const auto &catalog = Core::App().speechCatalog();
 	const auto store = &catalog.store();
@@ -396,11 +389,9 @@ void AddLanguageRow(
 	const auto button = container->add(object_ptr<LanguageButton>(
 		container,
 		NameValue(base, variants),
-		first ? st::settingsUpdateToggle : st::settingsButtonNoIcon,
+		st::settingsUpdateToggle,
 		downloaded));
-	if (first) {
-		AddSize(button, model.document.size);
-	}
+	AddSize(button, model.document.size);
 	const auto indicator = CreateIndicator(button, &button->state());
 	const auto action = (!downloaded || update)
 		? Ui::CreateChild<Ui::RoundButton>(
@@ -527,7 +518,6 @@ void AddLanguageRows(
 				session,
 				base,
 				*model,
-				first,
 				languages->value() | rpl::map([=](
 						const std::vector<QString> &list) {
 					return ranges::contains(list, base);
@@ -549,8 +539,6 @@ void AddDeleteAll(
 			content,
 			object_ptr<Ui::VerticalLayout>(content)));
 	const auto inner = wrap->entity();
-	Ui::AddDivider(inner);
-	Ui::AddSkip(inner);
 	const auto button = inner->add(object_ptr<Ui::SettingsButton>(
 		inner,
 		tr::lng_dictation_delete_all(),
@@ -567,12 +555,68 @@ void AddDeleteAll(
 			.confirmStyle = &st::attentionBoxButton,
 		}));
 	});
-	Ui::AddSkip(inner);
 	wrap->toggleOn(rpl::single(rpl::empty) | rpl::then(
 		Core::App().speechCatalog().updates()
 	) | rpl::map([] {
 		return !Core::App().speechCatalog().store().installed().empty();
 	}));
+}
+
+void AddVoiceMethod(
+		not_null<Ui::VerticalLayout*> content,
+		not_null<Window::SessionController*> controller) {
+	const auto session = &controller->session();
+	const auto effective = [=] {
+		return Speech::VoiceOnDevice(session) ? kOnDevice : kCloud;
+	};
+	Ui::AddSubsectionTitle(content, tr::lng_dictation_voice_title());
+	Ui::AddSkip(content, st::settingsSendTypeSkip);
+	const auto group = std::make_shared<Ui::RadiobuttonGroup>(effective());
+	const auto add = [&](int value, const QString &text) {
+		return content->add(
+			object_ptr<Ui::Radiobutton>(
+				content,
+				group,
+				value,
+				text,
+				st::settingsSendType),
+			st::settingsSendTypePadding);
+	};
+	add(kOnDevice, tr::lng_dictation_voice_on_device(tr::now));
+	const auto cloud = add(kCloud, tr::lng_dictation_voice_cloud(tr::now));
+
+	const auto raw = group.get();
+	const auto refresh = [=] {
+		raw->setValue(effective());
+	};
+	const auto showPremium = [=] {
+		ShowPremiumPreviewBox(controller, PremiumFeature::VoiceToText);
+	};
+	raw->setChangedCallback([=](int value) {
+		if (value == effective()) {
+			return;
+		} else if (value == kCloud && !session->premium()) {
+			refresh();
+			showPremium();
+			return;
+		}
+		Speech::SetVoiceCloudChosen(value == kCloud);
+	});
+	AddPremiumRequiredRow(
+		cloud,
+		session,
+		showPremium,
+		refresh,
+		st::settingsSendType);
+	Speech::VoiceOnDeviceValue(
+		session
+	) | rpl::on_next([=](bool local) {
+		raw->setValue(local ? kOnDevice : kCloud);
+	}, cloud->lifetime());
+
+	Ui::AddSkip(content, st::settingsSendTypeSkip);
+	Ui::AddSkip(content);
+	Ui::AddDividerText(content, tr::lng_dictation_voice_about());
 }
 
 Dictation::Dictation(
@@ -583,7 +627,7 @@ Dictation::Dictation(
 }
 
 rpl::producer<QString> Dictation::title() {
-	return tr::lng_settings_dictation();
+	return tr::lng_settings_transcription();
 }
 
 void Dictation::setupContent() {
@@ -600,15 +644,21 @@ void Dictation::setupContent() {
 			return Speech::EnabledLanguages();
 		}));
 
-	AddHeader(content, controller());
+	Ui::AddSkip(content);
+	AddCard(content, controller());
+	Ui::AddSkip(content);
+	Ui::AddDivider(content);
 	Ui::AddSkip(content);
 	AddLiveText(content);
 	Ui::AddSkip(content);
 	Ui::AddSubsectionTitle(content, tr::lng_dictation_languages());
 	AddAutoDetect(content, languages);
 	AddLanguageRows(content, session, languages);
-	Ui::AddSkip(content);
 	AddDeleteAll(content, controller());
+	Ui::AddSkip(content);
+	Ui::AddDivider(content);
+	Ui::AddSkip(content);
+	AddVoiceMethod(content, controller());
 
 	content->showOn(catalog.supportedValue(session));
 

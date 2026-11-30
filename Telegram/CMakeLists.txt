@@ -2210,6 +2210,8 @@ PRIVATE
     speech/speech_settings.h
     speech/speech_store.cpp
     speech/speech_store.h
+    speech/speech_transcriber.cpp
+    speech/speech_transcriber.h
     storage/details/storage_file_utilities.cpp
     storage/details/storage_file_utilities.h
     storage/details/storage_settings_scheme.cpp

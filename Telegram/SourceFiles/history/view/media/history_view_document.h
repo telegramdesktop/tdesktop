@@ -141,7 +141,9 @@ private:
 		Ui::BubbleRounding rounding) const;
 
 	void setStatusSize(int64 newSize, TimeId realDuration = 0) const;
-	bool updateStatusText() const; // returns showPause
+	bool updateStatusText(
+		std::optional<int> *voicePositionMs = nullptr) const; // returns showPause
+	[[nodiscard]] TextSelection transcribeHighlight(int positionMs) const;
 	[[nodiscard]] int thumbedLinkMaxWidth() const;
 
 	[[nodiscard]] bool downloadInCorner() const;

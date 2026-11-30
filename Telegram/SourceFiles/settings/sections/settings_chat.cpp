@@ -1067,16 +1067,21 @@ void BuildArchiveSection(SectionBuilder &builder) {
 	if (controller || catalog.supported(session)) {
 		const auto dictation = builder.addButton({
 			.id = u"chat/dictation"_q,
-			.title = tr::lng_settings_dictation(),
+			.title = tr::lng_settings_transcription(),
 			.icon = { &st::settingsIconDictation },
 			.onClick = [=] { showOther(DictationId()); },
-			.keywords = { u"dictation"_q, u"speech"_q, u"voice"_q },
+			.keywords = {
+				u"dictation"_q,
+				u"speech"_q,
+				u"voice"_q,
+				tr::lng_settings_dictation(tr::now),
+			},
 			.shown = catalog.supportedValue(session),
 		});
 		if (dictation) {
 			Ui::NewBadge::AddAfterButtonText(
 				dictation,
-				tr::lng_settings_dictation(),
+				tr::lng_settings_transcription(),
 				st::settingsButton);
 		}
 	}

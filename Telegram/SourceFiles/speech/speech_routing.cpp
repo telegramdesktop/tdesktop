@@ -286,6 +286,29 @@ std::vector<QString> RestrictLanguages(
 	return result;
 }
 
+std::optional<Route> RecordedRoute(
+		const ModelList &list,
+		Fn<bool(const QString &key)> downloaded,
+		const std::vector<QString> &labels,
+		const std::vector<float> &probabilities) {
+	const auto context = RouteContext{
+		.downloaded = std::move(downloaded),
+		.autoDownload = true, // the caller decides if a model may download
+	};
+	const auto start = StartingRoute(list, context);
+	const auto verdict = TakeVerdict(labels, probabilities, kFinalSureAt);
+	if (!start
+		|| verdict.language.isEmpty()
+		|| verdict.language == u"nospeech"_q) {
+		return start;
+	} else if (verdict.sure) {
+		return RouteFor(list, context, *start, verdict.language);
+	} else if (verdict.probability >= kFinalSureAt) {
+		return std::nullopt;
+	}
+	return RouteAmong(list, context, *start, labels, probabilities);
+}
+
 std::vector<float> SpeechOnly(gsl::span<const int16> samples) {
 	const auto frames = int(samples.size()) / kFrameSamples;
 	if (!frames) {
