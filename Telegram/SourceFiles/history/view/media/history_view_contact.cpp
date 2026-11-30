@@ -108,6 +108,16 @@ ClickHandlerPtr AddContactClickHandler(not_null<HistoryItem*> item) {
 	return clickHandlerPtr;
 }
 
+[[nodiscard]] bool IsPhone(Data::SharedContact::VcardItemType type) {
+	using Type = Data::SharedContact::VcardItemType;
+	return (type == Type::Phone)
+		|| (type == Type::PhoneMain)
+		|| (type == Type::PhoneHome)
+		|| (type == Type::PhoneMobile)
+		|| (type == Type::PhoneWork)
+		|| (type == Type::PhoneOther);
+}
+
 [[nodiscard]] Fn<void(not_null<Ui::GenericBox*>)> VcardBoxFactory(
 		const Data::SharedContact::VcardItems &vcardItems) {
 	if (vcardItems.empty()) {
@@ -132,12 +142,7 @@ ClickHandlerPtr AddContactClickHandler(not_null<HistoryItem*> item) {
 			const auto type = item.type;
 			const auto &value = item.value;
 			using Type = Data::SharedContact::VcardItemType;
-			const auto isPhoneType = (type == Type::Phone)
-				|| (type == Type::PhoneMain)
-				|| (type == Type::PhoneHome)
-				|| (type == Type::PhoneMobile)
-				|| (type == Type::PhoneWork)
-				|| (type == Type::PhoneOther);
+			const auto isPhoneType = IsPhone(type);
 			const auto typePhrase = (type == Type::Phone)
 				? tr::lng_contact_details_phone
 				: (type == Type::PhoneMain)
@@ -221,9 +226,9 @@ Contact::Contact(
 : Media(parent)
 , _st(st::historyPagePreview)
 , _pixh(st::contactsPhotoSize)
-, _userId(data.userId)
-, _vcardBoxFactory(VcardBoxFactory(
-	Data::SharedContact::ParseVcard(data.vcard))) {
+, _userId(data.userId) {
+	const auto items = Data::SharedContact::ParseVcard(data.vcard);
+	_vcardBoxFactory = VcardBoxFactory(items);
 	history()->owner().registerContactView(data.userId, parent);
 
 	_nameLine.setText(
@@ -231,10 +236,29 @@ Contact::Contact(
 		langFullName(data.firstName, data.lastName),
 		Ui::WebpageTextTitleOptions());
 
-	_phoneLine.setText(
-		st::webPageDescriptionStyle,
-		Ui::FormatPhone(data.phoneNumber),
-		Ui::WebpageTextTitleOptions());
+	auto seen = base::flat_set<QString>();
+	const auto addPhone = [&](const QString &value) {
+		const auto number = value.trimmed();
+		auto digits = QString();
+		for (const auto ch : number) {
+			if (ch.isDigit()) {
+				digits += ch;
+			}
+		}
+		const auto &key = digits.isEmpty() ? number : digits;
+		if (!number.isEmpty() && seen.emplace(key).second) {
+			_phoneLines.emplace_back().setText(
+				st::webPageDescriptionStyle,
+				Ui::FormatPhone(number),
+				Ui::WebpageTextTitleOptions());
+		}
+	};
+	for (const auto &item : items) {
+		if (IsPhone(item.type)) {
+			addPhone(item.value);
+		}
+	}
+	addPhone(data.phoneNumber);
 }
 
 Contact::~Contact() {
@@ -325,11 +349,13 @@ QSize Contact::countOptimalSize() {
 		accumulate_max(maxWidth, lineLeft + _nameLine.maxWidth());
 		textMinHeight += 1 * lineHeight;
 	}
-	if (!_phoneLine.isEmpty()) {
-		accumulate_max(maxWidth, lineLeft + _phoneLine.maxWidth());
+	for (const auto &phone : _phoneLines) {
+		accumulate_max(maxWidth, lineLeft + phone.maxWidth());
 		textMinHeight += 1 * lineHeight;
 	}
-	minHeight = std::max(textMinHeight, st::contactsPhotoSize);
+	minHeight = std::max(
+		textMinHeight + (_phoneLines.empty() ? 0 : 3 * st::lineWidth),
+		st::contactsPhotoSize);
 
 	if (!_buttons.empty()) {
 		auto buttonsWidth = rect::m::sum::h(st::historyPageButtonPadding);
@@ -483,12 +509,13 @@ void Contact::draw(Painter &p, const PaintContext &context) const {
 		p.setTextPalette(stm->textPalette);
 	}
 	p.setPen(stm->historyTextFg);
-	{
-		tshift += st::lineWidth * 3; // Additional skip.
-		const auto endskip = _phoneLine.hasSkipBlock()
+	tshift += st::lineWidth * 3; // Additional skip.
+	auto selection = toTitleSelection(context.selection);
+	for (const auto &phone : _phoneLines) {
+		const auto endskip = phone.hasSkipBlock()
 			? _parent->skipBlockWidth()
 			: 0;
-		_phoneLine.drawLeftElided(
+		phone.drawLeftElided(
 			p,
 			lineLeft,
 			tshift,
@@ -500,7 +527,8 @@ void Contact::draw(Painter &p, const PaintContext &context) const {
 			-1,
 			endskip,
 			false,
-			toTitleSelection(context.selection));
+			selection);
+		selection = UnshiftItemSelection(selection, phone);
 		tshift += 1 * lineHeight;
 	}
 
@@ -665,10 +693,6 @@ int Contact::bottomInfoPadding() const {
 
 TextSelection Contact::toTitleSelection(TextSelection selection) const {
 	return UnshiftItemSelection(selection, _nameLine);
-}
-
-TextSelection Contact::toDescriptionSelection(TextSelection selection) const {
-	return UnshiftItemSelection(toTitleSelection(selection), _phoneLine);
 }
 
 } // namespace HistoryView

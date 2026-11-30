@@ -68,8 +68,6 @@ private:
 
 	[[nodiscard]] TextSelection toTitleSelection(
 		TextSelection selection) const;
-	[[nodiscard]] TextSelection toDescriptionSelection(
-		TextSelection selection) const;
 
 	[[nodiscard]] bool hasSingleLink() const;
 
@@ -80,7 +78,7 @@ private:
 	UserData *_contact = nullptr;
 
 	Ui::Text::String _nameLine;
-	Ui::Text::String _phoneLine;
+	std::vector<Ui::Text::String> _phoneLines;
 
 	Fn<void(not_null<Ui::GenericBox*>)> _vcardBoxFactory;
 
