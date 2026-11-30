@@ -194,9 +194,11 @@ int64_t AbstractFFMpegLoader::SeekFile(void *opaque, int64_t offset, int whence)
 AbstractAudioFFMpegLoader::AbstractAudioFFMpegLoader(
 	const Core::FileLocation &file,
 	const QByteArray &data,
-	bytes::vector &&buffer)
+	bytes::vector &&buffer,
+	int frequency)
 : AbstractFFMpegLoader(file, data, std::move(buffer))
-, _frame(FFmpeg::MakeFramePointer()) {
+, _frame(FFmpeg::MakeFramePointer())
+, _swrDstRate(frequency) {
 }
 
 void AbstractAudioFFMpegLoader::dropFramesTill(int64 samples) {
@@ -669,8 +671,9 @@ AbstractAudioFFMpegLoader::~AbstractAudioFFMpegLoader() {
 FFMpegLoader::FFMpegLoader(
 	const Core::FileLocation &file,
 	const QByteArray &data,
-	bytes::vector &&buffer)
-: AbstractAudioFFMpegLoader(file, data, std::move(buffer)) {
+	bytes::vector &&buffer,
+	int frequency)
+: AbstractAudioFFMpegLoader(file, data, std::move(buffer), frequency) {
 }
 
 bool FFMpegLoader::open(crl::time positionMs, float64 speed) {

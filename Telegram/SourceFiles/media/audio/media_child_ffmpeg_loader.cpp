@@ -18,11 +18,13 @@ using FFmpeg::AvErrorWrap;
 } // namespace
 
 ChildFFMpegLoader::ChildFFMpegLoader(
-	std::unique_ptr<ExternalSoundData> &&data)
+	std::unique_ptr<ExternalSoundData> &&data,
+	int frequency)
 : AbstractAudioFFMpegLoader(
 	Core::FileLocation(),
 	QByteArray(),
-	bytes::vector())
+	bytes::vector(),
+	frequency)
 , _parentData(std::move(data)) {
 	Expects(_parentData->codec != nullptr);
 }

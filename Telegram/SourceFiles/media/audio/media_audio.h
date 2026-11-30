@@ -48,6 +48,7 @@ bool IsAttachedToDevice();
 
 // Thread: Any. Must be locked: AudioMutex.
 bool AttachToDevice();
+int DeviceFrequency();
 
 // Thread: Any.
 void ScheduleDetachFromDeviceSafe();

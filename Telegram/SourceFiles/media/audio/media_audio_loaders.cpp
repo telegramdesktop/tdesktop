@@ -434,12 +434,14 @@ Loaders::SetupLoaderResult Loaders::setupLoader(
 				return {};
 			}
 			*loader = std::make_unique<ChildFFMpegLoader>(
-				std::move(track->externalData));
+				std::move(track->externalData),
+				Audio::DeviceFrequency());
 		} else {
 			*loader = std::make_unique<FFMpegLoader>(
 				track->file,
 				track->data,
-				bytes::vector());
+				bytes::vector(),
+				Audio::DeviceFrequency());
 		}
 		l = loader->get();
 
