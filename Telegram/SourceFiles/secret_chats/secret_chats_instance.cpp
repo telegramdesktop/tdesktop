@@ -131,7 +131,7 @@ void Instance::start() {
 	if (local.secretChatsProtection()
 		== Storage::Account::SecretChatsProtection::Locked) {
 		_locked = true;
-		LOG(("SecretChats Error: master key locked, secret chats are "
+		LOG(("SecretChats Error: local storage unavailable, secret chats are "
 			"not "
 			"loaded this session."));
 		return;
@@ -700,7 +700,7 @@ bool Instance::updatesAllowed() {
 	}
 	if (!_lockedUpdatesLogged) {
 		_lockedUpdatesLogged = true;
-		LOG(("SecretChats Error: master key locked, ignoring secret "
+		LOG(("SecretChats Error: local storage unavailable, ignoring secret "
 			"chat "
 			"updates until the keystore returns."));
 	}

@@ -460,8 +460,12 @@ void SecretChatDatabase::DiscardOrphanWitness(const QString &path) {
 auto SecretChatDatabase::Open(
 	const QString &path,
 	const QByteArray &subkey,
-	bool allowCreate)
+		bool allowCreate,
+		bool *unsupportedVersion)
 -> std::unique_ptr<SecretChatDatabase> {
+	if (unsupportedVersion) {
+		*unsupportedVersion = false;
+	}
 	if (subkey.size() != 64) {
 		return nullptr;
 	}
@@ -533,9 +537,20 @@ auto SecretChatDatabase::Open(
 				"is missing."));
 		return nullptr;
 	}
-	if (((schema < 3 || schema > 7)
-			&& !(schema == 0 && allowCreate))
-		|| !AttachWitness(handle, witness, subkey)) {
+	if ((schema < 3 || schema > 7) && !(schema == 0 && allowCreate)) {
+		if (unsupportedVersion) {
+			*unsupportedVersion = (schema > 0);
+		}
+		LOG(("SecretChats Error: could not open database schema %1 "
+			"(SQLite %2).")
+			.arg(schema)
+			.arg(tdesktop_sqlite3_errcode(handle)));
+		return nullptr;
+	}
+	if (!AttachWitness(handle, witness, subkey)) {
+		LOG(("SecretChats Error: could not attach database "
+			"generation witness for schema %1.")
+			.arg(schema));
 		return nullptr;
 	}
 	for (const auto pragma : {
@@ -609,10 +624,12 @@ auto SecretChatDatabase::Open(
 					"'history_head_read')") == 7);
 	};
 	if (schema == 7) {
-		return valid(7)
-			&& InstallContentTriggers(
-				handle) ? std::move(
-				result) : nullptr;
+		if (!valid(7) || !InstallContentTriggers(handle)) {
+			LOG(("SecretChats Error: database schema 7 validation or "
+				"trigger installation failed."));
+			return nullptr;
+		}
+		return result;
 	}
 	if (!Execute(handle, "BEGIN IMMEDIATE")) {
 		return nullptr;
@@ -640,6 +657,12 @@ auto SecretChatDatabase::Open(
 				"UPDATE witness.generation SET stamp=(SELECT "
 				"stamp FROM main.generation WHERE id=1) WHERE id=1;")
 			&& Execute(handle, "COMMIT");
+		if (!upgraded) {
+			LOG(("SecretChats Error: database upgrade from version %1 "
+				"failed (SQLite %2).")
+				.arg(current)
+				.arg(tdesktop_sqlite3_errcode(handle)));
+		}
 		return upgraded ? std::move(result) : nullptr;
 	}
 	if (current != schema

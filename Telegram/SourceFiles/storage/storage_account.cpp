@@ -929,6 +929,7 @@ void Account::reset() {
 	_secretChatsTombstones.clear();
 	_secretChatsDhVerified = QByteArray();
 	_secretChatMaster.reset();
+	_secretChatDatabaseVersionUnsupported = false;
 	_secretChatMasterTried = false;
 	_secretChatsIndexUnreadable = false;
 	_secretChatsQts = -1;
@@ -3771,6 +3772,7 @@ bool Account::secretChatsRequiresPasscode() const {
 void Account::retrySecretChatMaster() {
 	_secretChatDatabase.reset();
 	_secretChatMaster.reset();
+	_secretChatDatabaseVersionUnsupported = false;
 	_secretChatMasterTried = false;
 	if (_secretChatsIndexUnreadable) {
 		_secretChatsIndexUnreadable = !readSecretChats();

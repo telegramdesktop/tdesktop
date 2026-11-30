@@ -24,17 +24,36 @@ void Retry(not_null<Window::SessionController*> controller) {
 	auto &local = session.local();
 	local.retrySecretChatMaster();
 	const auto unlocked = session.secretChats().retryLocked();
-	controller->showToast(unlocked
-		? tr::lng_secret_chats_locked_unlocked(tr::now)
-		: tr::lng_secret_chats_locked_still(tr::now));
+	if (unlocked) {
+		controller->showToast(tr::lng_secret_chats_locked_unlocked(tr::now));
+	} else {
+		controller->show(
+			Ui::MakeInformBox({
+				.text = local.secretChatDatabaseVersionUnsupported()
+					? tr::lng_secret_chats_locked_version()
+					: tr::lng_secret_chats_locked_still(),
+				.confirmText = tr::lng_close(),
+				.title = tr::lng_secret_chats_locked_title(),
+			}));
+	}
 }
 
 } // namespace
 
 void ShowLockedBox(not_null<Window::SessionController*> controller) {
+	const auto &local = controller->session().local();
+	if (local.secretChatDatabaseVersionUnsupported()) {
+		controller->show(
+			Ui::MakeInformBox({
+				.text = tr::lng_secret_chats_locked_version(),
+				.confirmText = tr::lng_close(),
+				.title = tr::lng_secret_chats_locked_title(),
+			}));
+		return;
+	}
 	const auto weak = base::make_weak(controller);
 	controller->show(
-		Ui::MakeInformBox({
+		Ui::MakeConfirmBox({
 			.text = tr::lng_secret_chats_locked_about(),
 			.confirmed = [weak](Fn<void()> close) {
 				close();
@@ -43,6 +62,7 @@ void ShowLockedBox(not_null<Window::SessionController*> controller) {
 				}
 			},
 			.confirmText = tr::lng_secret_chats_locked_retry(),
+			.cancelText = tr::lng_close(),
 			.title = tr::lng_secret_chats_locked_title(),
 		}));
 }

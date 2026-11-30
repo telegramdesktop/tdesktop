@@ -106,6 +106,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "menu/menu_mute.h"
 #include "menu/menu_ttl_validator.h"
 #include "mtproto/mtproto_config.h"
+#include "secret_chats/secret_chats_box.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "settings/sections/settings_advanced.h"
 #include "settings/sections/settings_premium.h"
@@ -1224,7 +1225,11 @@ void Filler::addStartSecretChat() {
 				controller->showPeerHistory(chat->id);
 			};
 			const auto failed = [=](const QString &error) {
-				controller->showToast(error);
+				if (!user->session().secretChats().updatesAllowed()) {
+					SecretChats::ShowLockedBox(controller);
+				} else {
+					controller->showToast(error);
+				}
 			};
 			user->session().secretChats().startChat(
 				user,

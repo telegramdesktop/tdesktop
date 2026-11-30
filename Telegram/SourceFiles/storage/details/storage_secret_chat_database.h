@@ -59,7 +59,8 @@ public:
 	[[nodiscard]] static std::unique_ptr<SecretChatDatabase> Open(
 		const QString &path,
 		const QByteArray &subkey,
-		bool allowCreate);
+		bool allowCreate,
+		bool *unsupportedVersion = nullptr);
 	static void DiscardOrphanWitness(const QString &path);
 	~SecretChatDatabase();
 	SecretChatDatabase(const SecretChatDatabase &) = delete;

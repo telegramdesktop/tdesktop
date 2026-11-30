@@ -960,10 +960,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_secret_chats_protection_locked" = "Locked: the encryption key is unavailable";
 "lng_secret_chats_protection_locked_about" = "The message data was not deleted. Secret chats will load again when the system keychain or the local passcode becomes available. A copy of the account folder cannot open them without the local passcode.";
 "lng_secret_deletion_not_saved" = "Deletion could not be saved yet. Keep Telegram open to retry.";
-"lng_secret_chats_locked_title" = "Secret chats are locked";
-"lng_secret_chats_locked_about" = "The encryption keys for secret chats are unavailable, so the chats were not loaded. Nothing was deleted: messages, media and drafts stay on disk.\n\nThey can open again when the system keychain or the local passcode becomes available. A copy of this account folder cannot open secret chats without the local passcode either.";
-"lng_secret_chats_locked_retry" = "Check again";
-"lng_secret_chats_locked_still" = "Secret chats are still locked.";
+"lng_secret_chats_locked_title" = "Secret chats unavailable";
+"lng_secret_chats_locked_about" = "Telegram couldn’t open the secret chats saved on this device. You can still use your other chats. Try again to reopen secret chats.";
+"lng_secret_chats_locked_version" = "This version of Telegram can’t open the secret chats saved on this device. Their data is still here. You can continue using your other chats.";
+"lng_secret_chats_locked_retry" = "Try again";
+"lng_secret_chats_locked_still" = "Telegram still couldn’t open your secret chats. Their data is still on this device. You can close this message and try again later.";
 "lng_secret_chats_locked_unlocked" = "Secret chats are unlocked.";
 "lng_settings_archive_title" = "Archive Settings";
 "lng_settings_new_unknown" = "New chats from unknown users";

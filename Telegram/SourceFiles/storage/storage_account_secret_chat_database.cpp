@@ -26,7 +26,8 @@ details::SecretChatDatabase *Account::secretChatDatabase() {
 		_secretChatDatabase = details::SecretChatDatabase::Open(
 			path,
 			key,
-			!established);
+			!established,
+			&_secretChatDatabaseVersionUnsupported);
 		SecretChats::WipeAndClear(key);
 		if (_secretChatDatabase && generation != QByteArray("5")) {
 			writePrefGeneric(
@@ -154,11 +155,14 @@ bool Account::clearDeferredSecretMessages(SecretChatId id) {
 bool Account::readSecretChats() {
 	const auto db = secretChatDatabase();
 	if (!db) {
+		LOG(("SecretChats Error: could not open database while loading "
+			"the chat index."));
 		return false;
 	}
 	const auto chats = db->chats();
 	const auto settings = db->get(0, Collection::Account, 1);
 	if (!chats || !settings) {
+		LOG(("SecretChats Error: could not read chat index records."));
 		return false;
 	}
 	auto qts = qint32(-1);

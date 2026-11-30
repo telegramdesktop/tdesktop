@@ -316,6 +316,9 @@ public:
 		const QByteArray &currentSecret);
 	[[nodiscard]] bool secretChatsRequiresPasscode() const;
 	void retrySecretChatMaster();
+	[[nodiscard]] bool secretChatDatabaseVersionUnsupported() const {
+		return _secretChatDatabaseVersionUnsupported;
+	}
 
 	[[nodiscard]] int32 secretChatsQts() const {
 		return _secretChatsQts;
@@ -619,6 +622,7 @@ private:
 	FileKey _giftMarketAttributesKey = 0;
 	base::flat_map<QString, FileKey> _walletEngineStoragesMap;
 	bool _secretChatsIndexUnreadable = false;
+	bool _secretChatDatabaseVersionUnsupported = false;
 
 	int32 _secretChatsQts = -1;
 
