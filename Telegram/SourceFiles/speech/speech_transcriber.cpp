@@ -30,8 +30,8 @@ constexpr auto kMaxDuration = crl::time(kMaxSamples / kSamplesPerMs);
 constexpr auto kIdentifierSamples = 90 * kFrequency;
 constexpr auto kLeadSamples = 160 * kSamplesPerMs;
 
-// Speech at about -38 dBFS within the first 10 ms needs the lead.
-constexpr auto kOnsetSamples = 10 * kSamplesPerMs;
+// Speech at about -38 dBFS within the first 20 ms needs the lead.
+constexpr auto kOnsetSamples = 20 * kSamplesPerMs;
 constexpr auto kOnsetLevel = 400;
 
 [[nodiscard]] crl::queue &Queue() {
