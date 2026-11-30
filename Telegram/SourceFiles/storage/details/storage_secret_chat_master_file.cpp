@@ -60,7 +60,8 @@ namespace {
 		}
 		result.wrappers.push_back(std::move(wrapper));
 		return result;
-	} else if (result.version != kVersion) {
+	} else if (result.version != kVersion && result.version !=
+		kExplicitProtectionVersion) {
 		return std::nullopt;
 	}
 	if (data.size() < 12) {
@@ -108,6 +109,13 @@ namespace {
 		wrapper.tag = data.mid(offset, kTagSize);
 		offset += kTagSize;
 		result.wrappers.push_back(std::move(wrapper));
+	}
+	if (result.version == kExplicitProtectionVersion) {
+		for (const auto &wrapper : result.wrappers) {
+			if (wrapper.type != result.wrappers.front().type) {
+				return std::nullopt;
+			}
+		}
 	}
 	result.macData = data.left(offset);
 	result.seal = data.mid(offset, kTagSize);

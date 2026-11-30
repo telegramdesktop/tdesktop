@@ -60,6 +60,10 @@ public:
 		const QByteArray &passcodeSecret);
 
 	[[nodiscard]] bool addOsKeystoreWrapper();
+	[[nodiscard]] bool chooseProtection(SecretChatMasterMode mode, const
+		QByteArray &passcode);
+	[[nodiscard]] static std::optional<SecretChatMasterMode>
+		SelectedProtection(const QString &basePath);
 	[[nodiscard]] bool dropOsKeystoreWrapper();
 
 	[[nodiscard]] static std::vector<qint32> WrapperTypes(
@@ -108,6 +112,7 @@ private:
 
 	QString _basePath;
 	std::unique_ptr<SecretChatKeystore> _keystore;
+	bool _explicitProtection = false;
 	bool _osKeystore = false;
 	bool _requireExisting = false;
 	SecretChatMasterMode _mode = SecretChatMasterMode::Locked;

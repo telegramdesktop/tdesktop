@@ -16,6 +16,7 @@ namespace Storage::details::SecretChatMasterFile {
 
 inline constexpr auto kMagic = "TSCM";
 inline constexpr auto kVersion = qint32(3);
+inline constexpr auto kExplicitProtectionVersion = qint32(4);
 inline constexpr auto kLegacyVersion = qint32(1);
 inline constexpr auto kWrapOsKeystore = qint32(1);
 inline constexpr auto kWrapPasscode = qint32(3);

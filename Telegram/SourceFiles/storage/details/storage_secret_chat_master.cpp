@@ -84,7 +84,7 @@ using namespace SecretChatMasterFile;
 		const RawMaster &parsed,
 		const QByteArray &key,
 		const QByteArray &element) {
-	if (parsed.version != kVersion || parsed.macData.isEmpty()) {
+	if (parsed.version == kLegacyVersion || parsed.macData.isEmpty()) {
 		return false;
 	}
 	auto sealKey = FileSealKey(key, element);
@@ -165,6 +165,7 @@ SecretChatMasterKey &SecretChatMasterKey::operator=(
 		_requireExisting = other._requireExisting;
 		_mode = other._mode;
 		_generation = other._generation;
+		_explicitProtection = other._explicitProtection;
 		_key = std::move(other._key);
 		_osSecret = std::move(other._osSecret);
 		_passcodeSecret = std::move(other._passcodeSecret);
@@ -293,12 +294,11 @@ bool SecretChatMasterKey::writeWrappers(
 		++_generation;
 	}
 	const auto element = elementId();
+	const auto version = _explicitProtection ? kExplicitProtectionVersion :
+		kVersion;
 	auto out = QByteArray();
 	out.append(kMagic, 4);
-	out.append(
-		reinterpret_cast<const char*>(
-		&kVersion),
-		sizeof(kVersion));
+	out.append(reinterpret_cast<const char*>(&version), sizeof(version));
 	auto elementSize = qint32(element.size());
 	out.append(
 		reinterpret_cast<const char*>(&elementSize),
@@ -323,6 +323,8 @@ bool SecretChatMasterKey::writeWrappers(
 	SecretChats::WipeAndClear(sealKey);
 	// Write the mirror first to preserve the newest generation.
 	if (!WriteMasterFile(MasterFileName(_basePath, true), out)
+		|| (_explicitProtection && ReadMasterBytes(MasterFileName(_basePath,
+			true)) != out)
 		|| !WriteMasterFile(MasterFileName(_basePath, false), out)) {
 		return false;
 	}
@@ -518,7 +520,7 @@ bool SecretChatMasterKey::loadOrCreate(
 				SecretChats::WipeAndClear(key);
 				continue;
 			}
-			if (state.version == kVersion
+			if (state.version != kLegacyVersion
 				&& !OpensFileSeal(state, key, element)) {
 				SecretChats::WipeAndClear(key);
 				LOG(
@@ -575,6 +577,10 @@ bool SecretChatMasterKey::loadOrCreate(
 			&& (!mirrorKey
 				|| mirror->generation < parsed->generation);
 	} else if (mirrorKey) {
+		if (parsed && parsed->generation > mirror->generation
+			&& OpensFileSeal(*parsed, *mirrorKey, element)) {
+			return false;
+		}
 		LOG(
 			("SecretChats Warning: the master key file was %1, "
 				"restoring "
@@ -649,6 +655,7 @@ bool SecretChatMasterKey::loadOrCreate(
 		SecretChats::WipeAndClear(*mirrorKey);
 	}
 	_generation = parsed->generation;
+	_explicitProtection = (parsed->version == kExplicitProtectionVersion);
 
 	auto target = std::vector<Wrapper>();
 	auto activeOs = false;
@@ -682,7 +689,8 @@ bool SecretChatMasterKey::loadOrCreate(
 		}
 		break;
 	}
-	if (!passcodeSecret.isEmpty()) {
+	if (!passcodeSecret.isEmpty() && (!_explicitProtection
+		|| parsed->wrappers.front().type == kWrapPasscode)) {
 		for (const auto &raw : parsed->wrappers) {
 			if (raw.type != kWrapPasscode) {
 				continue;
@@ -728,7 +736,7 @@ bool SecretChatMasterKey::loadOrCreate(
 		return false;
 	}
 
-	auto rewrite = (parsed->version != kVersion)
+	auto rewrite = (parsed->version == kLegacyVersion)
 		|| (target.size() != parsed->wrappers.size());
 	if (!rewrite) {
 		for (const auto &wrapper : target) {
@@ -773,6 +781,9 @@ bool SecretChatMasterKey::addPasscodeWrapper(
 		|| _key.isEmpty()
 		|| passcodeSecret.isEmpty()) {
 		return false;
+	}
+	if (_explicitProtection && _mode == SecretChatMasterMode::OsKeystore) {
+		return true;
 	}
 	for (const auto &wrapper : _wrappers) {
 		if (wrapper.type == kWrapPasscode
@@ -831,6 +842,88 @@ bool SecretChatMasterKey::addPasscodeWrapper(
 	return true;
 }
 
+std::optional<SecretChatMasterMode> SecretChatMasterKey::SelectedProtection(
+		const QString &basePath) {
+	auto missing = false;
+	const auto parsed = ReadNewestMasterFile(basePath, missing);
+	if (!parsed || parsed->version != kExplicitProtectionVersion) {
+		return std::nullopt;
+	}
+	return (parsed->wrappers.front().type == kWrapPasscode)
+		? SecretChatMasterMode::Passcode
+		: SecretChatMasterMode::OsKeystore;
+}
+
+bool SecretChatMasterKey::chooseProtection(
+		SecretChatMasterMode mode,
+		const QByteArray &passcode) {
+	if (_key.isEmpty() || mode == SecretChatMasterMode::Locked) {
+		return false;
+	}
+	const auto os = (mode == SecretChatMasterMode::OsKeystore);
+	const auto element = elementId();
+	auto secret = os
+		? (_keystore ? _keystore->loadOrCreate(element, true) : std::nullopt)
+		: std::make_optional(passcode);
+	const auto wipe = gsl::finally([&] {
+		if (secret) {
+			SecretChats::WipeAndClear(*secret);
+		}
+	});
+	if (!secret || secret->isEmpty()) {
+		return false;
+	}
+	const auto type = os ? kWrapOsKeystore : kWrapPasscode;
+	const auto wrapper = sealWrapper(type, *secret);
+	auto reopened = os ? _keystore->loadOrCreate(element, false) : secret;
+	if (!reopened || !opensWrapper(wrapper, *reopened)) {
+		if (reopened) {
+			SecretChats::WipeAndClear(*reopened);
+		}
+		return false;
+	}
+	auto derived = wrapKey(type, *reopened, wrapper.salt);
+	SecretChats::WipeAndClear(*reopened);
+	auto plain = wrapper.sealed;
+	auto ctr = CtrState(ConstSpan(derived), ConstSpan(wrapper.iv));
+	SecretChats::WipeAndClear(derived);
+	ctr.decrypt(bytes::make_detached_span(plain), 0);
+	const auto verified = EqualBytes(plain, _key);
+	SecretChats::WipeAndClear(plain);
+	if (!verified) {
+		return false;
+	}
+	const auto main = MasterFileName(_basePath, false);
+	const auto mirror = MasterFileName(_basePath, true);
+	const auto original = ReadMasterBytes(main);
+	if (original.isEmpty() || original != ReadMasterBytes(mirror)) {
+		return false;
+	}
+	auto missing = false;
+	const auto current = ReadMasterFile(main, missing);
+	if (!current || current->generation != _generation
+		|| !OpensFileSeal(*current, _key, element)) {
+		return false;
+	}
+	const auto previous = _explicitProtection;
+	const auto generation = _generation;
+	_explicitProtection = true;
+	if (!writeWrappers({ wrapper })) {
+		_explicitProtection = previous;
+		_generation = generation;
+		if (ReadMasterBytes(main) == original && ReadMasterBytes(mirror) !=
+			original) {
+			(void)WriteMasterFile(mirror, original);
+		}
+		return false;
+	}
+	_mode = mode;
+	SecretChats::WipeAndClear(_osSecret);
+	SecretChats::WipeAndClear(_passcodeSecret);
+	(os ? _osSecret : _passcodeSecret) = *secret;
+	return true;
+}
+
 bool SecretChatMasterKey::addOsKeystoreWrapper() {
 	if (_mode == SecretChatMasterMode::Locked || _key.isEmpty()) {
 		return false;
@@ -842,7 +935,7 @@ bool SecretChatMasterKey::addOsKeystoreWrapper() {
 			return true;
 		}
 	}
-	if (!_osKeystore || !_keystore) {
+	if (_explicitProtection || !_osKeystore || !_keystore) {
 		return false;
 	}
 	const auto element = elementId();
@@ -881,6 +974,9 @@ bool SecretChatMasterKey::addOsKeystoreWrapper() {
 }
 
 bool SecretChatMasterKey::dropOsKeystoreWrapper() {
+	if (_explicitProtection) {
+		return false;
+	}
 	if (_mode == SecretChatMasterMode::Locked || _key.isEmpty()) {
 		return false;
 	}
