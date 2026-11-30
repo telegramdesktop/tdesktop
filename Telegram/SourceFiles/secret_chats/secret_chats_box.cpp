@@ -16,8 +16,36 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/layers/generic_box.h"
 #include "window/window_session_controller.h"
 
+#include "styles/style_boxes.h"
+
 namespace SecretChats {
 namespace {
+
+void ConfirmReset(not_null<Window::SessionController*> controller) {
+	const auto weak = base::make_weak(controller);
+	controller->show(
+		Ui::MakeConfirmBox({
+			.text = tr::lng_secret_chats_reset_about(),
+			.confirmed = [weak](Fn<void()> close) {
+				close();
+				if (const auto strong = weak.get()) {
+					auto &session = strong->session();
+					if (session.local().resetIncompatibleSecretChats()
+						&& session.secretChats().retryLocked()) {
+						strong->showToast(
+							tr::lng_secret_chats_reset_done(tr::now));
+					} else {
+						strong->show(
+						Ui::MakeInformBox(
+								tr::lng_secret_chats_reset_failed()));
+					}
+				}
+			},
+			.confirmText = tr::lng_secret_chats_reset(),
+			.confirmStyle = &st::attentionBoxButton,
+			.title = tr::lng_secret_chats_reset_title(),
+		}));
+}
 
 void Retry(not_null<Window::SessionController*> controller) {
 	auto &session = controller->session();
@@ -26,12 +54,12 @@ void Retry(not_null<Window::SessionController*> controller) {
 	const auto unlocked = session.secretChats().retryLocked();
 	if (unlocked) {
 		controller->showToast(tr::lng_secret_chats_locked_unlocked(tr::now));
+	} else if (local.secretChatDatabaseVersionUnsupported()) {
+		ShowLockedBox(controller);
 	} else {
 		controller->show(
 			Ui::MakeInformBox({
-				.text = local.secretChatDatabaseVersionUnsupported()
-					? tr::lng_secret_chats_locked_version()
-					: tr::lng_secret_chats_locked_still(),
+				.text = tr::lng_secret_chats_locked_still(),
 				.confirmText = tr::lng_close(),
 				.title = tr::lng_secret_chats_locked_title(),
 			}));
@@ -43,10 +71,18 @@ void Retry(not_null<Window::SessionController*> controller) {
 void ShowLockedBox(not_null<Window::SessionController*> controller) {
 	const auto &local = controller->session().local();
 	if (local.secretChatDatabaseVersionUnsupported()) {
+		const auto weak = base::make_weak(controller);
 		controller->show(
-			Ui::MakeInformBox({
+			Ui::MakeConfirmBox({
 				.text = tr::lng_secret_chats_locked_version(),
-				.confirmText = tr::lng_close(),
+				.confirmed = [weak](Fn<void()> close) {
+					close();
+					if (const auto strong = weak.get()) {
+						ConfirmReset(strong);
+					}
+				},
+				.confirmText = tr::lng_secret_chats_reset(),
+				.cancelText = tr::lng_close(),
 				.title = tr::lng_secret_chats_locked_title(),
 			}));
 		return;

@@ -1,9 +1,13 @@
 #include "storage/storage_account_secret_chat_database.h"
 
+#include "base/platform/base_platform_file_utilities.h"
 #include "secret_chats/secret_chats_encryption.h"
+#include "storage/details/storage_secret_chat_master.h"
 #include "storage/storage_account.h"
 
 #include <QtCore/QDataStream>
+#include <QtCore/QDir>
+#include <QtCore/QTemporaryDir>
 
 namespace Storage {
 namespace {
@@ -37,6 +41,67 @@ details::SecretChatDatabase *Account::secretChatDatabase() {
 		}
 	}
 	return _secretChatDatabase.get();
+}
+
+bool Account::resetIncompatibleSecretChats() {
+	if (!_secretChatDatabaseVersionUnsupported
+		|| !_secretChatsIndexUnreadable
+		|| !_secretChatMaster
+		|| _secretChatDatabase) {
+		return false;
+	}
+	retrySecretChatMaster();
+	if (!_secretChatDatabaseVersionUnsupported || !_secretChatMaster) {
+		return false;
+	}
+	auto staging = QTemporaryDir(_basePath + u"sc-reset-XXXXXX"_q);
+	if (!staging.isValid()) {
+		return false;
+	}
+	const auto name = u"secret-chats.db"_q;
+	const auto fresh = staging.filePath(name);
+	const auto live = _basePath + name;
+	auto key = _secretChatMaster->subkey("secret-chat-database-v1");
+	const auto created = bool(
+		details::SecretChatDatabase::Open(
+			fresh,
+			key,
+			true));
+	SecretChats::WipeAndClear(key);
+	if (!created) {
+		return false;
+	}
+	auto dir = QDir(_basePath);
+	for (const auto &entry : dir.entryInfoList(
+			{ u"scmedia_*"_q },
+			QDir::Dirs | QDir::NoDotAndDotDot)) {
+		if (entry.isSymLink()
+			|| !QDir(entry.absoluteFilePath()).removeRecursively()) {
+			return false;
+		}
+	}
+	for (const auto &suffix : {
+		u"-journal"_q, u"-wal"_q, u"-shm"_q,
+		u".anchor-journal"_q, u".anchor-wal"_q, u".anchor-shm"_q }) {
+		if (QFile::exists(live + suffix) && !QFile::remove(live + suffix)) {
+			return false;
+		}
+	}
+	const auto files = dir.entryList({ u"secret-chats.db-mj*"_q }, QDir::Files);
+	for (const auto &file : files) {
+		if (dir.exists(file) && !dir.remove(file)) {
+			return false;
+		}
+	}
+	if (!base::Platform::RenameWithOverwrite(
+			fresh + u".anchor"_q,
+			live + u".anchor"_q)
+		|| !base::Platform::RenameWithOverwrite(fresh, live)) {
+		return false;
+	}
+	_secretChatDeletions = {};
+	retrySecretChatMaster();
+	return !_secretChatsIndexUnreadable;
 }
 
 bool Account::secretChatTransaction(const std::function<bool()> &operation) {

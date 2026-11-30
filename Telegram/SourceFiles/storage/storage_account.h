@@ -316,6 +316,7 @@ public:
 		const QByteArray &currentSecret);
 	[[nodiscard]] bool secretChatsRequiresPasscode() const;
 	void retrySecretChatMaster();
+	[[nodiscard]] bool resetIncompatibleSecretChats();
 	[[nodiscard]] bool secretChatDatabaseVersionUnsupported() const {
 		return _secretChatDatabaseVersionUnsupported;
 	}

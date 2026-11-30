@@ -963,6 +963,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_secret_chats_locked_title" = "Secret chats unavailable";
 "lng_secret_chats_locked_about" = "Telegram couldn’t open the secret chats saved on this device. You can still use your other chats. Try again to reopen secret chats.";
 "lng_secret_chats_locked_version" = "This version of Telegram can’t open the secret chats saved on this device. Their data is still here. You can continue using your other chats.";
+"lng_secret_chats_reset" = "Delete secret chats";
+"lng_secret_chats_reset_title" = "Delete all secret chats on this device?";
+"lng_secret_chats_reset_about" = "This permanently deletes the secret chat history and media saved for this account on this device. Other participants keep their copies. You’ll stay signed in and can start new secret chats.";
+"lng_secret_chats_reset_done" = "Secret chats deleted. You can start a new secret chat.";
+"lng_secret_chats_reset_failed" = "Telegram couldn’t finish resetting secret chats. Please try again.";
 "lng_secret_chats_locked_retry" = "Try again";
 "lng_secret_chats_locked_still" = "Telegram still couldn’t open your secret chats. Their data is still on this device. You can close this message and try again later.";
 "lng_secret_chats_locked_unlocked" = "Secret chats are unlocked.";
