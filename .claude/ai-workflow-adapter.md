@@ -38,24 +38,42 @@ This file adapts harness mechanics and removes unnecessary text normalization.
 - Some Claude Code builds run every `Agent` call in the background: the call
   returns at once with an agent id, and the leaf's result arrives later as a
   task notification. There the notification is the completion signal and its
-  text is the leaf's report. Keep the turn open until it arrives, because a
-  performer that ends its turn while a leaf runs stops the task. When nothing
-  else is pending, a short foreground Bash `sleep` of a few minutes only keeps
-  the turn open; never read the leaf's artifacts or transcript while it runs.
-  Validate the artifacts when the notification arrives, as for a synchronous
-  return.
+  text is the leaf's report. Validate the artifacts when the notification
+  arrives, as for a synchronous return.
+
+  The harness may also move a long foreground command, such as a build or
+  a `codex_leaf.py wait`, to the background and notify when it exits. On these
+  builds where the child's completion notification resumes the performer,
+  use that notification to wait for your own background `Agent` leaf,
+  background build, or `codex_leaf.py wait` moved by the harness. Do the
+  foreground work the task already requires. When none remains and such a
+  child is live, end the turn with one line naming what you are waiting for,
+  then continue from its notification. Never use a sleep of any length or
+  another delay command in any tool to wait, and never read a running leaf's
+  artifacts or transcript.
+
+  Ending the turn with your own live child waits for its notification, which
+  resumes the same performer with its context intact. With no live child of
+  your own, end the turn only at a real task boundary. For a scheduled
+  performer, the harness reports that turn end to the scheduler as the
+  performer's result. Only direct live children defer that report. If a leaf
+  has ended its own turn while its build runs, the build is a grandchild.
+  If the leaf's final report reaches the scheduler, the scheduler relays it
+  to the same performer with `SendMessage`.
 - A leaf's return value IS its report. Never tell a leaf to send its findings
   back through `SendMessage`, and never wait on one to do so. A leaf has no
   address for its parent: an agent *type* such as `general-purpose` is not a
   reachable name, so the call fails, and a leaf that treats that failure as
   fatal loses work the foreground return would have delivered for free.
 - Never arm a watcher, `Monitor`, background wait, or artifact poll around a
-  leaf, and never end the turn holding one. A performer's turn ends only at a
-  real task boundary — approved, genuinely blocked, split-required, or a global
-  hard stop. Ending it with a progress report instead is a stall: the scheduler
-  receives that report, the performer receives nothing, and the phase is
-  stranded until a human or the scheduler resumes it. If a leaf's artifact has
-  not landed, relaunch that phase in the foreground and wait for it in-turn.
+  leaf, and never end the turn holding one. Apart from the live-child
+  notification wait above, a performer's turn ends only at a real task
+  boundary — approved, genuinely blocked, split-required, or a global hard
+  stop. Outside that wait, ending it with a progress report instead is a
+  stall: the scheduler receives that report, the performer receives nothing,
+  and the phase is stranded until a human or the scheduler resumes it. If a
+  leaf's artifact has not landed, relaunch that phase in the foreground and
+  wait for it in-turn.
 - Run independent leaves that truly share one step — the surviving specialist
   reviews in an iteration, or assessed-disjoint implementation units — as
   parallel Agent calls in a single message so they run concurrently and all
@@ -142,8 +160,10 @@ their arguments ask for `codex-default`.
 A Codex leaf is not an `Agent` call. Start the leaves of one step back to back
 with `codex_leaf.py start`, then block on them with foreground
 `codex_leaf.py wait` calls until it exits 0. That blocking wait is the
-sanctioned completion signal for these leaves, not an artifact poll. Record
-the provider and effort of each Codex phase in its result `NOTES:`.
+sanctioned completion signal for these leaves, not an artifact poll. If the
+harness moves a `wait` call to the background on a build covered by the
+live-child notification wait under Delegation, follow that wait. Record the
+provider and effort of each Codex phase in its result `NOTES:`.
 
 ## Model self-reporting
 
@@ -245,5 +265,6 @@ Resume a stopped phase leaf through a synchronous foreground Agent call and
 validate its artifacts after the call returns. If foreground resumption is
 unavailable, use the bounded fresh-leaf retry only after establishing that the
 original writers stopped. If that cannot be established, report a recoverable
-hard stop. Do not replace foreground waiting with artifact polling or end the
-performer turn with a progress-only reply while a child or command is pending.
+hard stop. Do not replace foreground waiting with artifact polling. Do not end
+the performer turn with a progress-only reply while a child or command is
+pending, except for the live-child notification wait under Delegation.
