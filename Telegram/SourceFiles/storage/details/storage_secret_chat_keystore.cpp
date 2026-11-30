@@ -51,6 +51,8 @@ constexpr auto kKeySize = int64(32);
 
 class KeychainKeystore final : public SecretChatKeystore {
 public:
+	explicit KeychainKeystore(const QString &basePath);
+
 	std::optional<QByteArray> loadOrCreate(
 			const QByteArray &element,
 			bool allowCreate) override;
@@ -58,14 +60,73 @@ public:
 	bool confirmsAbsent(const QByteArray &element) override;
 
 	void remove(const QByteArray &element) override;
+
+private:
+	void updateMetadata(SecKeychainItemRef item, const QByteArray &element);
+	QByteArray _profilePath;
 };
+
+inline KeychainKeystore::KeychainKeystore(const QString &basePath)
+: _profilePath(basePath.toUtf8()) {
+}
+
+void SetKeychainText(
+		SecKeychainItemRef item,
+		SecKeychainAttrType tag,
+		QByteArray value) {
+	auto attribute = SecKeychainAttribute{ tag, 0, nullptr };
+	auto attributes = SecKeychainAttributeList{ 1, &attribute };
+	const auto status = SecKeychainItemCopyContent(
+		item,
+		nullptr,
+		&attributes,
+		nullptr,
+		nullptr);
+	if (status == errSecSuccess) {
+		const auto matches = (QByteArrayView(
+			static_cast<const char*>(attribute.data),
+			attribute.length) == value);
+		SecKeychainItemFreeContent(&attributes, nullptr);
+		if (matches) {
+			return;
+		}
+	} else if (status != errSecNoSuchAttr) {
+		return;
+	}
+	auto replacement = SecKeychainAttribute{
+		tag,
+		UInt32(value.size()),
+		value.data(),
+	};
+	auto changes = SecKeychainAttributeList{ 1, &replacement };
+	SecKeychainItemModifyAttributesAndData(item, &changes, 0, nullptr);
+}
+
+void KeychainKeystore::updateMetadata(
+		SecKeychainItemRef item,
+		const QByteArray &element) {
+#ifdef OS_MAC_STORE
+	const auto prefix = QByteArrayLiteral("Telegram Lite Secret Chats");
+#else
+	const auto prefix = QByteArrayLiteral("Telegram Desktop Secret Chats");
+#endif
+	SetKeychainText(
+		item,
+		kSecLabelItemAttr,
+		prefix + " - Profile " + element.mid(5).toUpper());
+	SetKeychainText(
+		item,
+		kSecCommentItemAttr,
+		"Profile folder: " + _profilePath);
+}
 
 inline std::optional<QByteArray> KeychainKeystore::loadOrCreate(
 		const QByteArray &element,
 		bool allowCreate) {
 	const auto service = QByteArray("tprivate scmk");
-	UInt32 length = 0;
+	auto length = UInt32(0);
 	auto data = (void*)nullptr;
+	auto item = SecKeychainItemRef(nullptr);
 	const auto find = SecKeychainFindGenericPassword(
 		nullptr,
 		UInt32(service.size()),
@@ -74,8 +135,10 @@ inline std::optional<QByteArray> KeychainKeystore::loadOrCreate(
 		element.constData(),
 		&length,
 		&data,
-		nullptr);
+		&item);
 	if (find == errSecSuccess) {
+		updateMetadata(item, element);
+		CFRelease(item);
 		auto result = QByteArray(
 			static_cast<const char*>(data),
 			int(length));
@@ -97,13 +160,15 @@ inline std::optional<QByteArray> KeychainKeystore::loadOrCreate(
 		element.constData(),
 		UInt32(fresh.size()),
 		fresh.constData(),
-		nullptr);
+		&item);
 	if (add != errSecSuccess) {
 		LOG(("SecretChats Error: keychain add failed (%1)."
 			).arg(int(add)));
 		SecretChats::WipeAndClear(fresh);
 		return std::nullopt;
 	}
+	updateMetadata(item, element);
+	CFRelease(item);
 	return fresh;
 }
 
@@ -709,7 +774,7 @@ inline void SecretServiceKeystore::remove(const QByteArray &element) {
 std::unique_ptr<SecretChatKeystore> CreateOsKeystore(
 		const QString &basePath) {
 #ifdef Q_OS_MAC
-	return std::make_unique<KeychainKeystore>();
+	return std::make_unique<KeychainKeystore>(basePath);
 #elif defined(Q_OS_WIN)
 	return std::make_unique<DpapiKeystore>(basePath);
 #elif defined(Q_OS_LINUX) && defined(QT_DBUS_LIB)
