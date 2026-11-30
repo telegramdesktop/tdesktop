@@ -155,6 +155,22 @@
       }
     },
     {
+      "id": "call.qstring-arg-chain",
+      "scope": "Wrapped QString formatting chains on literal receivers.",
+      "exceptions": "Single-line chains, preserved closing-parenthesis layout, and gaps containing comments.",
+      "diagnostic": "Report mixed or misaligned continuation links.",
+      "fix": "Put each continuation link on its own aligned line.",
+      "implementations": {
+        "python": {
+          "match": "^Align multiline QString \\.arg links, one per line\\.$",
+          "inputs": "Tree-sitter calls and staged line ranges.",
+          "modes": [
+            "staged"
+          ]
+        }
+      }
+    },
+    {
       "id": "call.member-wrap",
       "scope": "A split arrow method on a simple receiver, or a split dot method on a simple receiver in a ternary branch.",
       "exceptions": "Comments and unsupported argument layouts can prevent reflow.",
