@@ -230,6 +230,7 @@ void GroupCall::destroyListener() {
 	_handoffTimer.cancel();
 	_handoff->end();
 	_listener = nullptr;
+	_listenerResetDue = false;
 	_listenerAudio = nullptr;
 	_handoff = nullptr;
 }

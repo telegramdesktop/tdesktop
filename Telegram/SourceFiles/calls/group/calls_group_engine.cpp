@@ -56,4 +56,10 @@ std::unique_ptr<tgcalls::GroupInstanceInterface> CreateInstance(
 		std::move(descriptor));
 }
 
+bool KeepsTransportOnRejoin(
+		not_null<const tgcalls::GroupInstanceInterface*> instance) {
+	using Reference = tgcalls::GroupInstanceReferenceImpl;
+	return dynamic_cast<const Reference*>(instance.get()) != nullptr;
+}
+
 } // namespace Calls::Group

@@ -1491,8 +1491,20 @@ void GroupCall::rejoin(not_null<PeerData*> as) {
 	_systemMuteReconciled = false;
 	setState(State::Joining);
 	const auto stream = _rtmp && !_instance;
+	const auto renew = base::take(_renewInstanceOnRejoin);
+	if (renew) {
+		destroyController();
+		setInstanceMode(InstanceMode::None);
+	}
 	if (stream || !tryCreateController()) {
 		setInstanceMode(InstanceMode::None);
+	} else if (renew) {
+		for (const auto &[endpoint, track] : _activeVideoTracks) {
+			const auto &id = endpoint.id;
+			if (id != _cameraEndpoint && id != _screenEndpoint) {
+				addVideoOutput(id, { track->track.sink() });
+			}
+		}
 	}
 	applyMeInCallLocally();
 	LOG(("Call Info: Requesting join payload."));
@@ -2314,6 +2326,9 @@ void GroupCall::handlePossibleCreateOrJoinResponse(
 			} else {
 				setInstanceMode(InstanceMode::Rtc);
 				setCameraEndpoint(endpoint ? endpoint->id : std::string());
+				_renewInstanceOnRejoin
+					= Group::KeepsTransportOnRejoin(
+						_instance.get());
 				_instance->setJoinResponsePayload(json.toStdString());
 			}
 			if (hadListenerCore || !_listenerAudio->core()) {

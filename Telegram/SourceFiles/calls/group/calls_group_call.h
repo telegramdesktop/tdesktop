@@ -746,6 +746,7 @@ private:
 	rpl::variable<InstanceState> _instanceState
 		= InstanceState::Disconnected;
 	InstanceMode _instanceMode = InstanceMode::None;
+	bool _renewInstanceOnRejoin = false;
 	std::unique_ptr<tgcalls::GroupInstanceInterface> _instance;
 	base::has_weak_ptr _instanceGuard;
 	std::shared_ptr<tgcalls::VideoCaptureInterface> _cameraCapture;

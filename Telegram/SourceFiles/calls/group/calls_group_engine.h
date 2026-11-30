@@ -22,4 +22,7 @@ namespace Calls::Group {
 	not_null<Main::Session*> session,
 	tgcalls::GroupInstanceDescriptor &&descriptor);
 
+[[nodiscard]] bool KeepsTransportOnRejoin(
+	not_null<const tgcalls::GroupInstanceInterface*> instance);
+
 } // namespace Calls::Group
