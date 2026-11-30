@@ -28,6 +28,11 @@ constexpr auto kSamplesPerMs = kFrequency / 1000;
 constexpr auto kMaxSamples = int64(300) * 1024 * 1024 / int64(sizeof(float));
 constexpr auto kMaxDuration = crl::time(kMaxSamples / kSamplesPerMs);
 constexpr auto kIdentifierSamples = 90 * kFrequency;
+constexpr auto kLeadSamples = 160 * kSamplesPerMs;
+
+// Speech at about -38 dBFS within the first 10 ms needs the lead.
+constexpr auto kOnsetSamples = 10 * kSamplesPerMs;
+constexpr auto kOnsetLevel = 400;
 
 [[nodiscard]] crl::queue &Queue() {
 	static const auto result = new crl::queue();
@@ -233,8 +238,14 @@ void Transcriber::Recognize(
 	if (stopped->load()) {
 		return;
 	}
-	auto pcm = std::vector<float>();
-	Normalize(samples, pcm);
+	const auto speaking = ranges::any_of(
+		samples | ranges::views::take(kOnsetSamples),
+		[](int16 sample) { return std::abs(sample) >= kOnsetLevel; });
+	const auto lead = speaking ? kLeadSamples : 0;
+	auto pcm = std::vector<float>(samples.size() + lead);
+	for (auto i = 0; i != int(samples.size()); ++i) {
+		pcm[lead + i] = samples[i] / 32768.f;
+	}
 	samples = std::vector<int16>();
 	if (stopped->load()) {
 		return;
@@ -250,6 +261,7 @@ void Transcriber::Recognize(
 		complete(TranscriptionResult::Failed);
 		return;
 	}
+	const auto shift = lead / float64(kFrequency);
 	while (!stopped->load()) {
 		const auto words = pass.next();
 		if (words.isNull()) {
@@ -257,6 +269,10 @@ void Transcriber::Recognize(
 			return;
 		}
 		auto units = ParseUnits(QJsonDocument::fromJson(words).array());
+		for (auto &unit : units) {
+			unit.start = std::max(unit.start - shift, 0.);
+			unit.end = std::max(unit.end - shift, 0.);
+		}
 		if (!units.empty()) {
 			crl::on_main(weak, [=, units = std::move(units)]() mutable {
 				weak->_piece(std::move(units));
