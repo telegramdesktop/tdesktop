@@ -16,6 +16,7 @@ LAYOUT = json.loads(CATALOG.read_bytes())["layout"]
 MAX_COLUMNS = LAYOUT["columns"]
 TAB_WIDTH = LAYOUT["tab_width"]
 CPP = closing_parenthesis.CPP
+ARG_CHAIN_MESSAGE = "Align multiline QString .arg links, one per line."
 CALL_MESSAGE = ("Put each argument of the multiline call on its own line"
     " after the opening parenthesis.")
 CLOSE_ARGUMENT_MESSAGE = "Keep the closing parenthesis with the final argument."
@@ -829,6 +830,82 @@ def convert_scale_integer(node):
         and INTEGER_LITERAL.fullmatch(argument.text) is not None)
 
 
+def qstring_arg(node):
+    if node is None or node.type != "call_expression" or node.has_error:
+        return None
+    function = node.child_by_field_name("function")
+    if function is None or function.type != "field_expression":
+        return None
+    field = function.child_by_field_name("field")
+    operator = function.child_by_field_name("operator")
+    if field is None or field.text != b"arg" or operator is None or operator.type != ".":
+        return None
+    return function.child_by_field_name("argument"), operator
+
+def fits_single_line_arg(args, source):
+    if args is None or args.named_child_count != 1 or b"\n" not in args.text:
+        return False
+    argument = args.named_children[0]
+    return (not argument.is_extra and b"\n" not in argument.text
+        and not source[args.start_byte + 1:argument.start_byte].strip()
+        and not source[argument.end_byte:args.end_byte - 1].strip())
+
+def qstring_chain_edit(node, source, starts, line_at):
+    if node.type != "call_expression" or qstring_arg(node) is None:
+        return None
+    if node.parent is not None and node.parent.type == "field_expression":
+        return None
+    links = []
+    receiver = node
+    while link := qstring_arg(receiver):
+        base, dot = link
+        links.append((base.end_byte, dot.start_byte, receiver))
+        receiver = base
+    value = receiver
+    if value.type == "parenthesized_expression" or (
+            value.type == "call_expression"
+            and value.child_by_field_name("function").text in (
+                b"QString", b"QStringLiteral", b"qsl")):
+        if value.type == "call_expression":
+            value = value.child_by_field_name("arguments")
+        children = [child for child in value.named_children if not child.is_extra]
+        if len(children) != 1:
+            return None
+        value = children[0]
+    if value.type not in ("concatenated_string", "string_literal",
+                          "raw_string_literal", "user_defined_literal"):
+        return None
+    start, stop = receiver.end_byte, node.end_byte
+    if line_at(receiver.start_byte) == line_at(stop - 1):
+        return None
+    head_line = starts[line_at(receiver.start_byte) - 1]
+    indent = re.match(rb"[ \t]*", source[head_line:receiver.start_byte])[0] + b"\t"
+    newline = b"\r\n" if b"\r\n" in node.text else b"\n"
+    last_receiver_line = source[starts[line_at(start - 1) - 1]:start]
+    result = []
+    for index, (left, dot, call) in enumerate(reversed(links)):
+        gap = source[left:dot]
+        if gap.strip() or gap.count(b"\n") > 1:
+            return None
+        preserve_inline = index == 0 and b"\n" not in gap and (
+            last_receiver_line.strip() == b")"
+            or (len(links) == 1 and line_at(receiver.start_byte) == line_at(start - 1)))
+        prefix = gap if preserve_inline else newline + indent
+        spelling = source[dot:call.end_byte]
+        args = call.child_by_field_name("arguments")
+        if not preserve_inline and fits_single_line_arg(args, source):
+            argument = args.named_children[0]
+            spelling = source[dot:args.start_byte + 1] + argument.text + b")"
+            last = index == len(links) - 1
+            tail_end = (starts + [len(source)])[line_at(call.end_byte - 1)]
+            tail = source[call.end_byte:tail_end] if last else b""
+            if not fits_width(indent + spelling + tail):
+                spelling = source[dot:call.end_byte]
+        result.append(prefix + spelling)
+    replacement = b"".join(result)
+    return (start, stop, replacement) if replacement != source[start:stop] else None
+
+
 def layout_errors(source, added_lines, path=""):
     file = Path(path)
     application = file.parts[:2] == ("Telegram", "SourceFiles")
@@ -871,6 +948,8 @@ def layout_errors(source, added_lines, path=""):
             if change < len(added_lines) and added_lines[change] <= last:
                 yield first, message
         if node.type == "call_expression":
+            if qstring_chain_edit(node, source, line_starts, line_at) is not None:
+                yield line_at(node.start_byte), ARG_CHAIN_MESSAGE
             if fits_single_line_call(node, source, line_starts, line_at):
                 yield line_at(node.start_byte), "Keep the call on one line when it fits."
             if application and convert_scale_integer(node):
@@ -975,6 +1054,25 @@ def join_short_layouts(source):
     return apply_layout_edits(source, edits)
 
 
+def format_qstring_arg_chains(source):
+    starts = starts_of_lines(source)
+
+    def line_at(offset):
+        return bisect_right(starts, offset)
+
+    root = Parser(CPP).parse(source).root_node
+    edits = []
+    for node in changed_nodes(root, range(1, len(starts) + 1), line_at):
+        edit = qstring_chain_edit(node, source, starts, line_at)
+        if edit is not None:
+            edits.append(edit)
+    distinct = []
+    for edit in sorted(edits, key=lambda edit: (edit[0], -edit[1])):
+        if not distinct or edit[0] >= distinct[-1][1]:
+            distinct.append(edit)
+    return apply_layout_edits(source, distinct)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Fix supported C++ line layouts.")
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -991,6 +1089,7 @@ def main():
             formatted = format_braced_argument_indentation(
                 formatted, range(1, len(starts_of_lines(formatted)) + 1),
                 keep_width=True)
+            formatted = format_qstring_arg_chains(formatted)
         if formatted != source:
             path.write_bytes(formatted)
 

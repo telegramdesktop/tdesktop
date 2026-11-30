@@ -723,6 +723,20 @@ class StagedHook(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("a.cpp:6: Put each argument of the multiline call", why)
 
+    def test_multiline_qstring_arg_chain(self):
+        from cpp_layout import format_qstring_arg_chains, layout_errors
+        broken = (b'void f() {\n\tLOG(("A %1 "\n\t\t"B %2").arg(a).arg('
+            b'\n\t\t\tb));\n}\n')
+        fixed = (b'void f() {\n\tLOG(("A %1 "\n\t\t"B %2")'
+            b'\n\t\t.arg(a)\n\t\t.arg(b));\n}\n')
+        self.assertIn((2, "Align multiline QString .arg links, one per line."),
+            list(layout_errors(broken, [3])))
+        self.assertEqual(format_qstring_arg_chains(broken), fixed)
+        self.assertEqual(format_qstring_arg_chains(fixed), fixed)
+        self.assertEqual(list(layout_errors(fixed, [3, 4, 5])), [])
+        inline = b'void f() { log(QString("A %1 %2").arg(a).arg(b)); }\n'
+        self.assertEqual(format_qstring_arg_chains(inline), inline)
+
     def test_multiline_braced_argument_indents_members_and_closer(self):
         source = ("void send() {\n"
             "\tenqueueAndSend(\n"
