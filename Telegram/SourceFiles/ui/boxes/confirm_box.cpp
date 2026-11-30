@@ -8,9 +8,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/confirm_box.h"
 
 #include "lang/lang_keys.h"
-#include "ui/widgets/buttons.h"
 #include "ui/rect.h"
+#include "ui/vertical_list.h"
+#include "ui/widgets/buttons.h"
 
+#include "styles/style_boxes.h"
 #include "styles/style_layers.h"
 
 namespace Ui {
@@ -60,11 +62,33 @@ void ConfirmBox(not_null<Ui::GenericBox*> box, ConfirmBoxArgs &&args) {
 		};
 	};
 
-	const auto &defaultButtonStyle = box->getDelegate()->style().button;
+	if (args.verticalButtons) {
+		box->setStyle(st::stackedActionsBox);
+	}
+	const auto &defaultButtonStyle = args.verticalButtons
+		? st::defaultLightButton
+		: box->getDelegate()->style().button;
+	const auto addAction = [&](rpl::producer<QString> text,
+			Fn<void()> callback,
+			const style::RoundButton &buttonStyle) -> QPointer<RoundButton> {
+		if (!args.verticalButtons) {
+			return box->addButton(
+				std::move(text),
+				std::move(callback),
+				buttonStyle);
+		}
+		const auto button = box->addRow(
+			object_ptr<RoundButton>(box, std::move(text), buttonStyle),
+			st::boxRowPadding,
+			style::al_justify);
+		button->setFullRadius(true);
+		button->setClickedCallback(std::move(callback));
+		return button;
+	};
 	const auto confirmTextPlain = v::is_null(args.confirmText)
 		|| v::is<rpl::producer<QString>>(args.confirmText)
 		|| v::is<QString>(args.confirmText);
-	const auto confirmButton = box->addButton(
+	const auto confirmButton = addAction(
 		(confirmTextPlain
 			? v::text::take_plain(
 				std::move(args.confirmText),
@@ -93,7 +117,10 @@ void ConfirmBox(not_null<Ui::GenericBox*> box, ConfirmBoxArgs &&args) {
 	}, box->lifetime());
 
 	if (!args.inform) {
-		const auto cancelButton = box->addButton(
+		if (args.verticalButtons) {
+			Ui::AddSkip(box->verticalLayout());
+		}
+		const auto cancelButton = addAction(
 			v::text::take_plain(std::move(args.cancelText), tr::lng_cancel()),
 			crl::guard(weak, [=, c = prepareCallback(args.cancelled)]() {
 				lifetime->destroy();

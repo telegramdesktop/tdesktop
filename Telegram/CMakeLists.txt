@@ -2448,6 +2448,8 @@ PRIVATE
     settings/sections/settings_notifications.h
     settings/sections/settings_privacy_security.cpp
     settings/sections/settings_privacy_security.h
+    settings/sections/settings_secret_chat_protection.cpp
+    settings/sections/settings_secret_chat_protection.h
     settings/sections/settings_secret_chats.cpp
     settings/sections/settings_secret_chats.h
     settings/sections/settings_notifications_reactions.cpp

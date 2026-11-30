@@ -179,6 +179,11 @@ void ShowKeyProtectionBox(
 	const VaultRuntime &vault,
 	const VaultWrap &wrap);
 
+void RequestProfilePasscode(
+	std::shared_ptr<Main::SessionShow> show,
+	rpl::producer<QString> createAbout,
+	Fn<void(SecureBytes)> done);
+
 // Mints the proof a key_data write asks for from the bytes the caller holds,
 // with the derivation on the worker. The guard sits in front of the mint, so
 // a caller that is gone by the time its derivation answers mints nothing and

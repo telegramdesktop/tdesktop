@@ -421,6 +421,7 @@ void WalletPasscodeCreateBox(
 		not_null<Ui::GenericBox*> box,
 		std::shared_ptr<Main::SessionShow> show,
 		quint32 epoch,
+		rpl::producer<QString> about,
 		Fn<bool()> current,
 		Fn<void(WalletPasscodeCreated)> done) {
 	struct State {
@@ -440,7 +441,7 @@ void WalletPasscodeCreateBox(
 	box->addRow(
 		object_ptr<Ui::FlatLabel>(
 			box,
-			tr::lng_wallet_protection_create_about(),
+			std::move(about),
 			st::boxLabel),
 		st::walletProtectionIntroMargin);
 
@@ -1311,6 +1312,7 @@ void KeyProtectionBox(
 				WalletPasscodeCreateBox,
 				show,
 				state->epoch,
+				tr::lng_wallet_protection_create_about(),
 				current,
 				crl::guard(weak, [=](WalletPasscodeCreated result) {
 					if (!weakSession || state->reported
@@ -1467,6 +1469,30 @@ ProtectionProvider *ProtectionProviderFor(VaultKind kind) {
 			return (provider->kind() == kind);
 		});
 	return (i != end(list)) ? i->get() : nullptr;
+}
+
+void RequestProfilePasscode(
+	std::shared_ptr<Main::SessionShow> show,
+	rpl::producer<QString> createAbout,
+	Fn<void(SecureBytes)> done) {
+	if (show->session().domain().local().hasPasscode()) {
+		show->showBox(Box(WalletPasscodeBox, WalletPasscodeBoxArgs{
+			.show = show,
+			.check = WalletPasscodeCheck::KeyData,
+			.passed = [=](WalletPasscodeGate gate) { done(std::move(
+				gate.passcode)); },
+			.cancelled = [=] { done({}); },
+		}));
+	} else {
+		show->showBox(Box(
+			WalletPasscodeCreateBox,
+			show,
+			show->session().wallet().vault().clearEpoch(),
+			std::move(createAbout),
+			[=] { return show->valid(); },
+			[=](WalletPasscodeCreated result) { done(std::move(
+				result.passcode)); }));
+	}
 }
 
 void MintVerificationOnWorker(

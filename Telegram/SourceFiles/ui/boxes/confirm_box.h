@@ -39,6 +39,7 @@ struct ConfirmBoxArgs {
 	// If strict cancel is set the cancel.callback() is only called
 	// if the cancel button was pressed.
 	bool strictCancel = false;
+	bool verticalButtons = false;
 };
 
 void ConfirmBox(not_null<GenericBox*> box, ConfirmBoxArgs &&args);

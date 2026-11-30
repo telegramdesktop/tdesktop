@@ -1144,6 +1144,39 @@ void LocalPasscodeManage::setupContent() {
 
 void LocalPasscodeManage::disable() {
 	setBusy(true);
+	if (controller()->session().domain().local(
+		).hasSecretChatPasscodeDependency()) {
+		const auto weak = base::make_weak(this);
+		controller()->show(Ui::MakeConfirmBox({
+			.text = tr::lng_secret_protection_remove(),
+			.confirmed = crl::guard(this, [=](Fn<void()> close) {
+				close();
+				if (!weak) {
+					return;
+				}
+				mintVerification([=](Storage::PasscodeVerification proof) {
+					if (controller()->session().domain().local(
+						).moveSecretChatsToSystem(proof)) {
+						disable();
+					} else {
+						controller()->showToast(
+							tr::lng_secret_protection_failed(tr::now));
+						setBusy(false);
+					}
+				});
+			}),
+			.cancelled = crl::guard(this, [=](Fn<void()> close) {
+				close();
+				if (weak) {
+					setBusy(false);
+				}
+			}),
+			.confirmText = tr::lng_secret_protection_move(),
+			.cancelText = tr::lng_secret_protection_keep(),
+			.verticalButtons = true,
+		}));
+		return;
+	}
 	if (Wallet::LiveKeyProtection() == Wallet::VaultKind::Passcode) {
 		checkVaultAndRemove();
 	} else {
@@ -1361,6 +1394,7 @@ void BuildManageContent(
 		rpl::event_stream<bool> appLockToggles;
 		rpl::variable<bool> appLockOn;
 		rpl::variable<bool> walletDependent;
+		rpl::variable<bool> chatsDependent;
 	};
 	const auto state = container->lifetime().make_state<State>();
 	const auto &local = controller->session().domain().local();
@@ -1378,6 +1412,10 @@ void BuildManageContent(
 	) | rpl::then(local.localPasscodeChanged() | rpl::map([] {
 		return Core::App().domain().local().appLockEnabled();
 	}));
+	state->chatsDependent = rpl::single(rpl::empty)
+		| rpl::then(local.secretChatProtectionChanges()) | rpl::map([&local] {
+			return local.hasSecretChatPasscodeDependency();
+		});
 	state->walletDependent = rpl::single(
 		rpl::empty
 	) | rpl::then(rpl::merge(
@@ -1404,7 +1442,9 @@ void BuildManageContent(
 		.title = tr::lng_settings_passcode_lock_app(),
 		.icon = { &st::menuIconPermissions },
 		.keywords = { u"lock"_q, u"launch"_q, u"startup"_q },
-		.shown = state->walletDependent.value(),
+		.shown = rpl::combine(state->walletDependent.value(),
+			state->chatsDependent.value(),
+			rpl::mappers::_1 || rpl::mappers::_2),
 	});
 	if (lockApp) {
 		const auto weak = base::make_weak(container);
@@ -1490,7 +1530,6 @@ void BuildManageContent(
 			if (value) {
 				lockOn();
 			} else {
-				// The row is shown only while the wallet policy is Passcode.
 				lockOff(Wallet::LiveKeyProtection()
 					== Wallet::VaultKind::Passcode);
 			}
