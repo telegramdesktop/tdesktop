@@ -30,7 +30,8 @@ using SendContactCallback = Fn<void(
 
 void ChooseContactRecipient(
 		not_null<Window::SessionNavigation*> navigation,
-		SendContactCallback send) {
+		SendContactCallback send,
+		Fn<void()> submitted = nullptr) {
 	if (navigation->showFrozenError()) {
 		return;
 	}
@@ -81,6 +82,9 @@ void ChooseContactRecipient(
 		if (*box) {
 			(*box)->closeBox();
 		}
+		if (submitted) {
+			submitted();
+		}
 		show->showToast(tr::lng_share_done(tr::now));
 	};
 	auto descriptor = ShareBox::Descriptor{
@@ -113,13 +117,14 @@ void PeerMenuShareContactBox(
 
 void PeerMenuShareContactBox(
 		not_null<Window::SessionNavigation*> navigation,
-		const Data::SharedContact &contact) {
+		const Data::SharedContact &contact,
+		Fn<void()> submitted) {
 	const auto send = [=](
 			const Api::SendAction &action,
 			const TextWithTags &caption) {
 		navigation->session().api().shareContact(contact, action, caption);
 	};
-	ChooseContactRecipient(navigation, send);
+	ChooseContactRecipient(navigation, send, std::move(submitted));
 }
 
 } // namespace Window
