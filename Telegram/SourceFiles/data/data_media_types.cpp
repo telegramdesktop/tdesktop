@@ -1553,12 +1553,34 @@ SharedContact::VcardItems SharedContact::ParseVcard(const QString &data) {
 
 	using Type = SharedContact::VcardItemType;
 	auto items = SharedContact::VcardItems();
-	for (const auto &item : data.split('\n')) {
-		const auto parts = item.split(':');
-		if (parts.size() == 2) {
-			const auto &type = parts.front();
+	auto lines = QStringList();
+	auto quotedPrintable = false;
+	for (auto line : data.split('\n')) {
+		if (line.endsWith('\r')) {
+			line.chop(1);
+		}
+		const auto folded = line.startsWith(' ')
+			|| line.startsWith('\t');
+		if (quotedPrintable && lines.back().endsWith('=')) {
+			lines.back().chop(1);
+			lines.back() += folded ? line.mid(1) : line;
+		} else if (!lines.isEmpty() && folded) {
+			lines.back() += line.mid(1);
+		} else {
+			quotedPrintable = line.section(':', 0, 0).contains(
+				"ENCODING=QUOTED-PRINTABLE",
+				Qt::CaseInsensitive);
+			lines.push_back(line);
+		}
+	}
+	for (const auto &item : lines) {
+		const auto separator = item.indexOf(':');
+		if (separator > 0) {
+			const auto type = item.left(separator).toUpper();
 			const auto attributes = type.split(';', Qt::SkipEmptyParts);
-
+			const auto property = type.section(';', 0, 0)
+				.section('.', -1);
+			const auto raw = item.mid(separator + 1);
 			const auto c = Qt::CaseInsensitive;
 			auto isQuotedPrintable = false;
 			for (const auto &attribute : attributes) {
@@ -1573,11 +1595,38 @@ SharedContact::VcardItems SharedContact::ParseVcard(const QString &data) {
 				}
 			}
 
-			const auto &value = isQuotedPrintable
-				? decode(parts[1].toUtf8())
-				: parts[1];
+			const auto decoded = isQuotedPrintable
+				? decode(raw.toUtf8())
+				: raw;
+			const auto structured = (property == "N")
+				|| (property == "ORG")
+				|| (property == "ADR");
+			auto value = QString();
+			for (auto i = 0; i < decoded.size(); ++i) {
+				const auto ch = decoded[i];
+				if (ch == '\\' && i + 1 < decoded.size()) {
+					const auto escaped = decoded[++i];
+					value += (escaped.toLower() == 'n')
+						? QChar('\n')
+						: escaped;
+				} else if (structured && ch == ';') {
+					if (!value.isEmpty()
+						&& !value.endsWith(' ')) {
+						value += ' ';
+					}
+				} else {
+					value += ch;
+				}
+			}
+			value = value.trimmed();
+			if (value.isEmpty()) {
+				continue;
+			}
 
-			if (type.startsWith("TEL")) {
+			const auto add = [&](Type type) {
+				items.push_back({ type, value, item });
+			};
+			if (property == "TEL") {
 				const auto telType = type.contains("PREF")
 					? Type::PhoneMain
 					: type.contains("HOME")
@@ -1590,25 +1639,31 @@ SharedContact::VcardItems SharedContact::ParseVcard(const QString &data) {
 					: type.contains("OTHER")
 					? Type::PhoneOther
 					: Type::Phone;
-				items[telType] = value;
-			} else if (type.startsWith("EMAIL")) {
-				items[Type::Email] = value;
-			} else if (type.startsWith("URL")) {
-				items[Type::Url] = value;
-			} else if (type.startsWith("NOTE")) {
-				items[Type::Note] = value;
-			} else if (type.startsWith("ORG")) {
-				items[Type::Organization] = base::duplicate(value)
-					.replace(';', ' ')
-					.trimmed();
-			} else if (type.startsWith("ADR")) {
-				items[Type::Address] = value;
-			} else if (type.startsWith("BDAY")) {
-				items[Type::Birthday] = value;
-			} else if (type.startsWith("N")) {
-				items[Type::Name] = base::duplicate(value)
-					.replace(';', ' ')
-					.trimmed();
+				add(telType);
+			} else if (property == "EMAIL") {
+				add(Type::Email);
+			} else if (property == "URL") {
+				add(Type::Url);
+			} else if (property == "NOTE") {
+				add(Type::Note);
+			} else if (property == "ORG") {
+				add(Type::Organization);
+			} else if (property == "ADR") {
+				add(Type::Address);
+			} else if (property == "BDAY") {
+				add(Type::Birthday);
+			} else if (property == "NICKNAME") {
+				add(Type::Nickname);
+			} else if (property == "TITLE") {
+				add(Type::JobTitle);
+			} else if (property == "ROLE") {
+				add(Type::Role);
+			} else if (property == "IMPP") {
+				add(Type::Messenger);
+			} else if (property == "X-SOCIALPROFILE") {
+				add(Type::Social);
+			} else if (property == "N") {
+				add(Type::Name);
 			}
 		}
 	}
@@ -1621,14 +1676,14 @@ MediaContact::MediaContact(
 	const QString &firstName,
 	const QString &lastName,
 	const QString &phoneNumber,
-	const SharedContact::VcardItems &vcardItems)
+	const QString &vcard)
 : Media(parent)
 , _contact(SharedContact{
 	.userId = userId,
 	.firstName = firstName,
 	.lastName = lastName,
 	.phoneNumber = phoneNumber,
-	.vcardItems = vcardItems,
+	.vcard = vcard,
 }) {
 	parent->history()->owner().registerContactItem(userId, parent);
 }
@@ -1646,7 +1701,7 @@ std::unique_ptr<Media> MediaContact::clone(not_null<HistoryItem*> parent) {
 		_contact.firstName,
 		_contact.lastName,
 		_contact.phoneNumber,
-		_contact.vcardItems);
+		_contact.vcard);
 }
 
 const SharedContact *MediaContact::sharedContact() const {

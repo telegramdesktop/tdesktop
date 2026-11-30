@@ -8834,6 +8834,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_contact_details_url" = "URL";
 "lng_contact_details_note" = "Note";
 "lng_contact_details_birthday" = "Birthday";
+"lng_contact_details_nickname" = "Nickname";
+"lng_contact_details_jobtitle" = "Job title";
+"lng_contact_details_role" = "Role";
+"lng_contact_details_messenger" = "Instant messaging";
+"lng_contact_details_social" = "Social profile";
 "lng_contact_details_organization" = "Organization";
 
 "lng_frozen_bar_title" = "Your account is frozen!";

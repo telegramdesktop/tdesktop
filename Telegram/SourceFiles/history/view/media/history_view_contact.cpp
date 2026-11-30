@@ -128,7 +128,9 @@ ClickHandlerPtr AddContactClickHandler(not_null<HistoryItem*> item) {
 			}
 			return (Ui::FlatLabel*)(nullptr);
 		};
-		for (const auto &[type, value] : vcardItems) {
+		for (const auto &item : vcardItems) {
+			const auto type = item.type;
+			const auto &value = item.value;
 			using Type = Data::SharedContact::VcardItemType;
 			const auto isPhoneType = (type == Type::Phone)
 				|| (type == Type::PhoneMain)
@@ -160,6 +162,16 @@ ClickHandlerPtr AddContactClickHandler(not_null<HistoryItem*> item) {
 				? tr::lng_contact_details_birthday
 				: (type == Type::Organization)
 				? tr::lng_contact_details_organization
+				: (type == Type::Nickname)
+				? tr::lng_contact_details_nickname
+				: (type == Type::JobTitle)
+				? tr::lng_contact_details_jobtitle
+				: (type == Type::Role)
+				? tr::lng_contact_details_role
+				: (type == Type::Messenger)
+				? tr::lng_contact_details_messenger
+				: (type == Type::Social)
+				? tr::lng_contact_details_social
 				: tr::lng_payments_info_name;
 			if (const auto label = add(value, typePhrase)) {
 				const auto copyText = isPhoneType
@@ -210,7 +222,8 @@ Contact::Contact(
 , _st(st::historyPagePreview)
 , _pixh(st::contactsPhotoSize)
 , _userId(data.userId)
-, _vcardBoxFactory(VcardBoxFactory(data.vcardItems)) {
+, _vcardBoxFactory(VcardBoxFactory(
+	Data::SharedContact::ParseVcard(data.vcard))) {
 	history()->owner().registerContactView(data.userId, parent);
 
 	_nameLine.setText(
@@ -276,13 +289,6 @@ QSize Contact::countOptimalSize() {
 			});
 		}
 		_mainButton.link = _buttons.front().link;
-	} else if (vcardBoxFactory) {
-		const auto view = tr::lng_contact_details_button(tr::now, tr::upper);
-		_buttons.push_back({
-			view,
-			st::semiboldFont->width(view),
-			AddContactClickHandler(_parent->data()),
-		});
 	}
 	if (vcardBoxFactory && !mediaEditor) {
 		_mainButton.link = std::make_shared<LambdaClickHandler>([=](
@@ -291,6 +297,16 @@ QSize Contact::countOptimalSize() {
 			if (const auto controller = my.sessionWindow.get()) {
 				controller->uiShow()->show(Box(vcardBoxFactory));
 			}
+		});
+	}
+	if (!_contact && vcardBoxFactory && !mediaEditor) {
+		const auto view = tr::lng_contact_details_button(
+			tr::now,
+			tr::upper);
+		_buttons.push_back({
+			view,
+			st::semiboldFont->width(view),
+			_mainButton.link,
 		});
 	}
 
