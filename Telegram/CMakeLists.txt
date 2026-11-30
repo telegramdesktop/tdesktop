@@ -2788,6 +2788,8 @@ PRIVATE
     window/window_no_paid_token.h
     window/window_peer_menu.cpp
     window/window_peer_menu.h
+    window/window_peer_menu_contact.cpp
+    window/window_peer_menu_contact.h
     window/window_restore_shell.cpp
     window/window_restore_shell.h
     window/window_saved_windows.cpp

@@ -1624,7 +1624,7 @@ SharedContact::VcardItems SharedContact::ParseVcard(const QString &data) {
 			}
 
 			const auto add = [&](Type type) {
-				items.push_back({ type, value, item });
+				items.push_back({ type, value });
 			};
 			if (property == "TEL") {
 				const auto telType = type.contains("PREF")
@@ -1709,15 +1709,26 @@ const SharedContact *MediaContact::sharedContact() const {
 }
 
 ItemPreview MediaContact::toPreview(ToPreviewOptions options) const {
+	const auto caption = (options.hideCaption
+		|| options.ignoreMessageText)
+		? tr::marked()
+		: Dialogs::Ui::DialogsPreviewText(options.translated
+			? parent()->translatedText()
+			: parent()->originalText());
+	const auto text = WithCaptionNotificationText(
+		tr::lng_in_dlg_contact(tr::now),
+		caption);
 	return {
 		.text = Ui::Text::Colorized(
 			Ui::Text::IconEmoji(&st::dialogsMiniContactIcon)
-		).append(notificationText()),
+		).append(text),
 	};
 }
 
 TextWithEntities MediaContact::notificationText() const {
-	return Ui::Text::Colorized(tr::lng_in_dlg_contact(tr::now));
+	return WithCaptionNotificationText(
+		tr::lng_in_dlg_contact(tr::now),
+		parent()->originalText());
 }
 
 QString MediaContact::pinnedTextSubstring() const {
@@ -1731,7 +1742,11 @@ TextForMimeData MediaContact::clipboardText() const {
 		+ langFullName(_contact.firstName, _contact.lastName)
 		+ '\n'
 		+ _contact.phoneNumber;
-	return TextForMimeData::Simple(text);
+	auto result = TextForMimeData::Simple(text);
+	if (auto caption = parent()->clipboardText(); !caption.empty()) {
+		result.append('\n').append(std::move(caption));
+	}
+	return result;
 }
 
 bool MediaContact::updateInlineResultMedia(const MTPMessageMedia &media) {

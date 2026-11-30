@@ -40,6 +40,9 @@ public:
 		return true;
 	}
 
+	bool hideMessageText() const override {
+		return false;
+	}
 	bool needsBubble() const override {
 		return true;
 	}

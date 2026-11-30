@@ -33,6 +33,7 @@ struct RichPage;
 } // namespace Iv
 
 namespace Data {
+struct SharedContact;
 enum class LoadDirection : char;
 struct MessagePosition;
 struct ReactionId;
@@ -373,6 +374,10 @@ public:
 		FnMut<void()> &&successCallback = nullptr,
 		Fn<void(const MessageIdsList&)> sentCallback = nullptr);
 	void shareContact(
+		const Data::SharedContact &contact,
+		const SendAction &action,
+		const TextWithTags &caption);
+	void shareContact(
 		const QString &phone,
 		const QString &firstName,
 		const QString &lastName,
@@ -381,7 +386,8 @@ public:
 	void shareContact(
 		not_null<UserData*> user,
 		const SendAction &action,
-		Fn<void(bool)> done = nullptr);
+		Fn<void(bool)> done = nullptr,
+		const TextWithTags &caption = {});
 	void applyAffectedMessages(
 		not_null<PeerData*> peer,
 		const MTPmessages_AffectedMessages &result);
@@ -633,6 +639,8 @@ private:
 		const QString &firstName,
 		const QString &lastName,
 		UserId userId,
+		const QString &vcard,
+		const TextWithTags &caption,
 		const SendAction &action,
 		Fn<void(bool)> done);
 

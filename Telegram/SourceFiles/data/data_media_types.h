@@ -81,7 +81,6 @@ struct SharedContact final {
 	struct VcardItem {
 		VcardItemType type;
 		QString value;
-		QString property;
 	};
 
 	using VcardItems = std::vector<VcardItem>;
