@@ -92,6 +92,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_domain.h"
 #include "storage/storage_folder_archive.h"
 #include "test/test_agent.h"
+#ifdef TDESKTOP_EXTERNAL_TEST_HOOKS
+#include "test/test_hooks.h"
+#endif
 #include "tgw/tgw_runtime.h"
 #include "tray.h"
 #include "ui/accessible/ui_accessible_factory.h"
@@ -173,6 +176,9 @@ struct Application::Private {
 	Settings settings;
 	Stickers::EmojiImages emojiImages;
 	std::unique_ptr<ProxyRotationManager> proxyRotation;
+#ifdef TDESKTOP_EXTERNAL_TEST_HOOKS
+	std::unique_ptr<TestHooks> testHooks;
+#endif
 };
 
 Application::Application(Cli::Activation &activation)
@@ -261,6 +267,12 @@ Application::Application(Cli::Activation &activation)
 			.cancelText = tr::lng_cancel(tr::now),
 		}), Ui::LayerOption::KeepOther);
 	}, _lifetime);
+#ifdef TDESKTOP_EXTERNAL_TEST_HOOKS
+	if (const auto path = qEnvironmentVariable("TDESKTOP_TEST_HOOKS")
+		; !path.isEmpty()) {
+		_private->testHooks = std::make_unique<TestHooks>(path);
+	}
+#endif
 }
 
 void Application::closeAdditionalWindows() {
@@ -276,6 +288,9 @@ void Application::closeAdditionalWindows() {
 }
 
 Application::~Application() {
+#ifdef TDESKTOP_EXTERNAL_TEST_HOOKS
+	_private->testHooks.reset();
+#endif
 	if (_savedWindows) {
 		_savedWindows->writeNow();
 	}
