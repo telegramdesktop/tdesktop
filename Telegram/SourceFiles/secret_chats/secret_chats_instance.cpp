@@ -114,12 +114,19 @@ Instance::~Instance() {
 	}
 }
 
+void Instance::restore() {
+	RemoveStaleSendFiles();
+	_session->api().authorizations().reload();
+	if (_session->local().hasSecretChatDatabase()) {
+		start();
+	}
+}
+
 void Instance::start() {
 	if (_started) {
 		return;
 	}
 	_started = true;
-	RemoveStaleSendFiles();
 	auto &local = _session->local();
 	if (local.secretChatsProtection()
 		== Storage::Account::SecretChatsProtection::Locked) {
@@ -137,7 +144,12 @@ void Instance::start() {
 		return;
 	}
 	_locked = false;
-	_qts = local.secretChatsQts();
+	if (local.secretChatsQts() >= 0) {
+		_qts = local.secretChatsQts();
+	} else if (!local.writeSecretChatsQts(_qts)) {
+		_locked = true;
+		return;
+	}
 	scheduleDeletionRetry();
 	for (const auto id : local.secretChatsIds()) {
 		(void)loadStoredChat(id);
@@ -167,8 +179,6 @@ void Instance::start() {
 			}
 		}, _lifetime);
 	}
-
-	_session->api().authorizations().reload();
 
 	for (const auto &[rawId, deleteHistory]
 		: _session->local().secretChatTombstones()) {
@@ -216,8 +226,8 @@ void Instance::startChat(
 		not_null<UserData*> user,
 		Fn<void(not_null<SecretChatData*>)> done,
 		Fn<void(const QString &)> fail) {
-	if (_session->local().secretChatsProtection()
-		== Storage::Account::SecretChatsProtection::Locked) {
+	start();
+	if (!updatesAllowed()) {
 		fail(u"secret chats are locked on this machine"_q);
 		return;
 	}
@@ -677,6 +687,9 @@ void Instance::failUploadedFile(FullMsgId localId) {
 }
 
 bool Instance::updatesAllowed() {
+	if (!_started) {
+		return true;
+	}
 	if (!_locked) {
 		if (_session->local().secretChatsProtection()
 			!= Storage::Account::SecretChatsProtection::Locked) {
@@ -786,7 +799,7 @@ void Instance::seedQts(int32 qts) {
 		return;
 	} else if (_qts < 0
 		&& qts > 0
-		&& _session->local().writeSecretChatsQts(qts)) {
+		&& (!_started || _session->local().writeSecretChatsQts(qts))) {
 		_qts = qts;
 	}
 }
@@ -798,6 +811,10 @@ void Instance::wipeSearchCaches() {
 }
 
 void Instance::abortOnLostUpdates() {
+	if (!_started) {
+		_qts = -1;
+		return;
+	}
 	if (!updatesAllowed()) {
 		_lostUpdatesWhileLocked = true;
 		return;
@@ -1000,9 +1017,12 @@ void Instance::acceptRequested(const MTPDencryptedChatRequested &data) {
 		LOG(("SecretChats Error: "
 			"encryptedChatRequested %1 from self.").arg(rawId));
 		return;
-	} else if (_session->api()
-			   .authorizations()
-			   .secretChatsDisabledHere()) {
+	}
+	start();
+	if (!updatesAllowed()) {
+		return;
+	}
+	if (_session->api().authorizations().secretChatsDisabledHere()) {
 		LOG(("SecretChats Info: declined request %1, accepting is "
 			"disabled."
 			).arg(rawId));

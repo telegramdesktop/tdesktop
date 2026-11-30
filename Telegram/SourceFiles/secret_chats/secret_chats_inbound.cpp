@@ -47,6 +47,7 @@ InboundAdmission DeliverEncrypted(
 }
 
 void Instance::handleUpdate(const MTPDupdateNewEncryptedMessage &data) {
+	start();
 	if (!updatesAllowed()) {
 		return;
 	}
@@ -92,6 +93,13 @@ void Instance::handleUpdate(const MTPDupdateNewEncryptedMessage &data) {
 void Instance::applyDifference(
 		const QVector<MTPEncryptedMessage> &messages,
 		int32 stateQts) {
+	if (!_started && messages.empty()) {
+		if (stateQts > _qts && stateQts > 0) {
+			_qts = stateQts;
+		}
+		return;
+	}
+	start();
 	if (!updatesAllowed()) {
 		return;
 	}

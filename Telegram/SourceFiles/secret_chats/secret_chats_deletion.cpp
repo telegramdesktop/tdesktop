@@ -58,7 +58,8 @@ void Instance::deliverDeletionActions() {
 }
 
 void Instance::scheduleDeletionRetry() {
-	if (!_locked
+	if (_started
+		&& !_locked
 		&& !Core::App().passcodeLocked()
 		&& !_deletionTimer.isActive()
 		&& (_session->local().secretChatDeletionPending()

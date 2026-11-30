@@ -294,6 +294,8 @@ public:
 		SecretChatId id, int64 row, uint64 randomId);
 	[[nodiscard]] bool clearDeferredSecretMessages(SecretChatId id);
 
+	[[nodiscard]] bool hasSecretChatDatabase();
+
 	enum class SecretChatsProtection {
 		NotReady,
 		OsKeystore,
@@ -574,7 +576,6 @@ private:
 	std::unique_ptr<details::SecretChatMasterKey> _secretChatMaster;
 	bool _secretChatMasterTried = false;
 	bool ensureSecretChatMaster();
-	[[nodiscard]] bool hasSecretChatDatabase();
 	void discardOrphanSecretChatWitness();
 	base::flat_map<int32, bool> _secretChatsTombstones;
 	QByteArray _secretChatsDhVerified;

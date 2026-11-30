@@ -195,7 +195,7 @@ Session::Session(
 , _saveSettingsTimer([=] { saveSettings(); }) {
 	Expects(_settings != nullptr);
 
-	_secretChats->start();
+	_secretChats->restore();
 
 	_api->requestTermsUpdate();
 	_api->requestFullPeer(_user);

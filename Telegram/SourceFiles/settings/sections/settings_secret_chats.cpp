@@ -150,7 +150,9 @@ void BuildSecretChatsSection(Builder::SectionBuilder &builder) {
 		}, linkPreviews->lifetime());
 	}
 	builder.addSkip();
-	BuildSecretChatsProtectionBanner(builder);
+	if (session->local().hasSecretChatDatabase()) {
+		BuildSecretChatsProtectionBanner(builder);
+	}
 }
 
 } // namespace Settings

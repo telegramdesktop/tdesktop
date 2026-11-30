@@ -67,7 +67,7 @@ public:
 		return *_session;
 	}
 
-	void start();
+	void restore();
 	[[nodiscard]] bool retryLocked();
 	[[nodiscard]] bool takeQuarantinePrompt();
 	[[nodiscard]] rpl::producer<> lockStateChanges() const;
@@ -207,6 +207,7 @@ public:
 	}
 
 private:
+	void start();
 	friend struct Core::SecretChatsSelftests::Access;
 	friend class Chat;
 
