@@ -201,9 +201,7 @@ void Controller::partAnswered(uint64 id, PartAnswer &&answer) {
 		} else {
 			_drop = std::max(_drop, Drop::Reanchor);
 		}
-		if (_updating) {
-			_holdUntil = _now + kRetryDelay;
-		}
+		_holdUntil = _now + kRetryDelay;
 		break;
 	case PartAnswer::Status::Rejoin:
 		_drop = Drop::Rejoin;

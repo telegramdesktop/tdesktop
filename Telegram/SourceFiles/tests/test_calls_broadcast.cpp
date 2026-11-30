@@ -420,13 +420,13 @@ void StageJump(Host &host, Controller &controller) {
 		u"200 position 60000"_q,
 		u"200 deliver 60000 60000:1:2=a"_q,
 		u"200 deliver 61000 61000:1:2=b"_q,
-		u"300 edge"_q,
+		u"400 edge"_q,
 		u"400 load 4 87000:1:2"_q,
 		u"400 load 5 88000:1:2"_q,
 		u"500 load 6 89000:1:2"_q,
 		u"600 cancel 6"_q,
 		u"600 discard 87000:1:2"_q,
-		u"600 edge"_q,
+		u"700 edge"_q,
 	};
 }
 
@@ -908,7 +908,7 @@ void LoadPartial(Host &host, Controller &controller) {
 	host.answer(99000, Resync(120.));
 	host.advance(310);
 	host.answerId(1, Data());
-	host.advance(320);
+	host.advance(420);
 	host.answer(117000, Data());
 	host.expect({
 		u"0 edge"_q,
@@ -917,11 +917,11 @@ void LoadPartial(Host &host, Controller &controller) {
 		u"100 load 3 99000:0:0"_q,
 		u"300 cancel 1"_q,
 		u"300 discard 98000:0:0"_q,
-		u"300 load 4 117000:0:0"_q,
-		u"300 load 5 118000:0:0"_q,
-		u"320 deliver 117000 117000:0:0=d"_q,
-		u"320 play 117000 320 0"_q,
-		u"320 load 6 119000:0:0"_q,
+		u"400 load 4 117000:0:0"_q,
+		u"400 load 5 118000:0:0"_q,
+		u"420 deliver 117000 117000:0:0=d"_q,
+		u"420 play 117000 420 0"_q,
+		u"420 load 6 119000:0:0"_q,
 	});
 	return host.failure;
 }
@@ -1296,8 +1296,8 @@ void LoadPartial(Host &host, Controller &controller) {
 	host.advance(700);
 	host.expected = TwoPlaying();
 	host.expect({
-		u"300 load 4 117000:0:0"_q,
-		u"300 load 5 118000:0:0"_q,
+		u"400 load 4 117000:0:0"_q,
+		u"400 load 5 118000:0:0"_q,
 		u"400 deliver 117000 117000:0:0=c"_q,
 		u"400 load 6 119000:0:0"_q,
 		u"700 play 117000 1700 0"_q,
@@ -1311,12 +1311,13 @@ void LoadPartial(Host &host, Controller &controller) {
 	PlayTwo(host, controller, Data("b"));
 	host.advance(2000);
 	host.answer(99000, Resync(120.));
+	host.advance(2100);
 	host.expected = TwoPlaying();
 	host.expect({
 		u"500 load 4 100000:0:0"_q,
 		u"2000 cancel 4"_q,
-		u"2000 load 5 116000:0:0"_q,
-		u"2000 load 6 117000:0:0"_q,
+		u"2100 load 5 116000:0:0"_q,
+		u"2100 load 6 117000:0:0"_q,
 	});
 	return host.failure;
 }
@@ -1329,11 +1330,13 @@ void LoadPartial(Host &host, Controller &controller) {
 	host.answer(99000, Data("c"));
 	host.advance(600);
 	host.answer(100000, Resync(101.5));
+	host.advance(700);
 	host.expected = TwoPlaying();
 	host.expect({
 		u"300 deliver 99000 99000:0:0=c"_q,
 		u"500 load 4 100000:0:0"_q,
-		u"600 load 5 100000:0:0"_q,
+		u"700 play 99000 1700 0"_q,
+		u"700 load 5 100000:0:0"_q,
 	});
 	return host.failure;
 }
@@ -1361,8 +1364,8 @@ void LoadPartial(Host &host, Controller &controller) {
 	host.expected = PlayingMapped(kMedium);
 	host.expect({
 		u"300 cancel 3"_q,
-		u"300 load 5 99000:0:0"_q,
-		u"300 load 6 100000:0:0"_q,
+		u"400 load 5 99000:0:0"_q,
+		u"400 load 6 100000:0:0"_q,
 		u"400 load 7 99000:3:1"_q,
 		u"450 deliver 99000 99000:0:0=c,99000:3:1=x"_q,
 		u"700 play 99000 1700 0"_q,
@@ -1389,7 +1392,7 @@ void LoadPartial(Host &host, Controller &controller) {
 	host.answer(62000, Resync(0.), 1);
 	host.advance(1399);
 	host.expected = HandedTwo();
-	host.expect({ u"400 edge"_q });
+	host.expect({ u"500 edge"_q });
 	host.advance(1400);
 	host.edge(90000);
 	host.advance(1500);
@@ -1430,7 +1433,7 @@ void LoadPartial(Host &host, Controller &controller) {
 	host.answer(88000, Data("e"), 1);
 	host.expected = HandedTwo();
 	host.expect({
-		u"400 edge"_q,
+		u"500 edge"_q,
 		u"1400 load 4 86000:1:2"_q,
 		u"1400 load 5 87000:1:2"_q,
 		u"1500 load 6 88000:1:2"_q,
@@ -1637,12 +1640,13 @@ void HoldFirstAndRejoin(Host &host, Controller &controller) {
 	LoadPartial(host, controller);
 	host.advance(650);
 	host.answer(100000, Resync(120.), 1);
+	host.advance(750);
 	host.expected = LoadedPartial();
 	host.expect({
 		u"650 cancel 3"_q,
 		u"650 discard 99000:1:1,100000:0:0"_q,
-		u"650 load 7 117000:0:0"_q,
-		u"650 load 8 118000:0:0"_q,
+		u"750 load 7 117000:0:0"_q,
+		u"750 load 8 118000:0:0"_q,
 	});
 	return host.failure;
 }
