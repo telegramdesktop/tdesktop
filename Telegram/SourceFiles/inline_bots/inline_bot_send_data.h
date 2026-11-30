@@ -242,11 +242,13 @@ public:
 		not_null<Main::Session*> session,
 		const QString &firstName,
 		const QString &lastName,
-		const QString &phoneNumber)
+		const QString &phoneNumber,
+		const QString &vcard)
 	: SendDataCommon(session)
 	, _firstName(firstName)
 	, _lastName(lastName)
-	, _phoneNumber(phoneNumber) {
+	, _phoneNumber(phoneNumber)
+	, _vcard(vcard) {
 	}
 
 	bool isValid() const override {
@@ -258,7 +260,7 @@ public:
 	QString getLayoutDescription(const Result *owner) const override;
 
 private:
-	QString _firstName, _lastName, _phoneNumber;
+	QString _firstName, _lastName, _phoneNumber, _vcard;
 
 };
 

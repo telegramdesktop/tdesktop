@@ -252,7 +252,8 @@ std::shared_ptr<Result> Result::Create(
 			session,
 			qs(data.vfirst_name()),
 			qs(data.vlast_name()),
-			qs(data.vphone_number()));
+			qs(data.vphone_number()),
+			qs(data.vvcard()));
 	}, [&](const MTPDbotInlineMessageMediaInvoice &data) {
 		using Flag = MTPDmessageMediaInvoice::Flag;
 		const auto media = MTP_messageMediaInvoice(

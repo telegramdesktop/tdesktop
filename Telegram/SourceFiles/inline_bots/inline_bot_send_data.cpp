@@ -123,12 +123,14 @@ SendDataCommon::SentMessageFields SendVenue::getSentMessageFields() const {
 }
 
 SendDataCommon::SentMessageFields SendContact::getSentMessageFields() const {
-	return { .media = MTP_messageMediaContact(
-		MTP_string(_phoneNumber),
-		MTP_string(_firstName),
-		MTP_string(_lastName),
-		MTP_string(), // vcard
-		MTP_long(0)) }; // user_id
+	return {
+		.media = MTP_messageMediaContact(
+			MTP_string(_phoneNumber),
+			MTP_string(_firstName),
+			MTP_string(_lastName),
+			MTP_string(_vcard),
+			MTP_long(0)), // user_id
+	};
 }
 
 QString SendContact::getLayoutDescription(const Result *owner) const {
