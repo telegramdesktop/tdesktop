@@ -303,6 +303,7 @@ public:
 		Locked,
 	};
 	[[nodiscard]] SecretChatsProtection secretChatsProtection();
+	[[nodiscard]] bool supportsSecretChatSystemProtection() const;
 
 	[[nodiscard]] bool secretChatsAddPasscodeWrapper(
 		const QByteArray &currentSecret,
@@ -315,6 +316,10 @@ public:
 	[[nodiscard]] bool secretChatsDropOsKeystoreWrapper(
 		const QByteArray &currentSecret);
 	[[nodiscard]] bool secretChatsRequiresPasscode() const;
+	[[nodiscard]] std::optional<details::SecretChatMasterMode>
+		selectedSecretChatsProtection() const;
+	[[nodiscard]] bool chooseSecretChatsProtection(
+		details::SecretChatMasterMode mode);
 	void retrySecretChatMaster();
 	[[nodiscard]] bool resetIncompatibleSecretChats();
 	[[nodiscard]] bool secretChatDatabaseVersionUnsupported() const {
@@ -579,7 +584,7 @@ private:
 	base::flat_map<SecretChatId, SecretChatStorage> _secretChatsMap;
 	std::unique_ptr<details::SecretChatMasterKey> _secretChatMaster;
 	bool _secretChatMasterTried = false;
-	bool ensureSecretChatMaster();
+	bool ensureSecretChatMaster(bool useSystemKeystore = true);
 	void discardOrphanSecretChatWitness();
 	base::flat_map<int32, bool> _secretChatsTombstones;
 	QByteArray _secretChatsDhVerified;

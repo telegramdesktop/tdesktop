@@ -175,6 +175,17 @@ public:
 		bool enabled,
 		PasscodeVerification verification);
 	void clearPasscodeAfterReset();
+	[[nodiscard]] bool hasSecretChatPasscodeDependency() const;
+	[[nodiscard]] bool secretChatsMayUsePasscode() const;
+	[[nodiscard]] rpl::producer<> secretChatProtectionChanges() const {
+		return _secretChatProtectionChanges.events();
+	}
+	[[nodiscard]] bool moveSecretChatsToSystem(PasscodeVerification
+		verification);
+	[[nodiscard]] bool chooseSecretChatProtection(
+		not_null<Account*> account,
+		bool usePasscode,
+		PasscodeVerification verification);
 
 	[[nodiscard]] int oldVersion() const;
 	void clearOldVersion();
@@ -251,6 +262,7 @@ private:
 	int _oldVersion = 0;
 	bool _keyDataDirty = false;
 	QByteArray _secretChatsPasscodeSecret;
+	rpl::event_stream<> _secretChatProtectionChanges;
 
 	rpl::event_stream<> _passcodeKeyChanged;
 

@@ -1117,6 +1117,9 @@ SetPasscodeResult Domain::changePasscode(
 	} else if (derived) {
 		return installPasscode(*derived, !_keyData->passcodeWraps.empty());
 	}
+	if (hasSecretChatPasscodeDependency()) {
+		return SetPasscodeResult::Failed;
+	}
 	auto added = std::vector<not_null<Account*>>();
 	if (!secretChatsAddOsKeystoreWrappers(added)) {
 		return SetPasscodeResult::Failed;
@@ -1291,6 +1294,9 @@ SetPasscodeResult Domain::setAppLockEnabled(
 // name instead of being reachable through setPasscode(). The write stays
 // checked so failure does not claim the passcode was removed.
 void Domain::clearPasscodeAfterReset() {
+	if (secretChatsMayUsePasscode()) {
+		return;
+	}
 	Expects(_localKey != nullptr);
 
 	auto updated = *_keyData;

@@ -3604,14 +3604,14 @@ void Account::discardOrphanSecretChatWitness() {
 	}
 }
 
-bool Account::ensureSecretChatMaster() {
+bool Account::ensureSecretChatMaster(bool useSystemKeystore) {
 	if (!_secretChatMasterTried) {
 		_secretChatMasterTried = true;
 		discardOrphanSecretChatWitness();
 		auto master = std::make_unique<details::SecretChatMasterKey>(
 			_basePath,
 			CreateAccountKeystore(_basePath),
-			true,
+			useSystemKeystore,
 			hasSecretChatDatabase());
 		const auto passcodeSecret = _owner->domainLocal()
 			.secretChatsPasscodeSecret();
@@ -3628,6 +3628,10 @@ bool Account::ensureSecretChatMaster() {
 		}
 	}
 	return _secretChatMaster != nullptr;
+}
+
+bool Account::supportsSecretChatSystemProtection() const {
+	return CreateAccountKeystore(_basePath) != nullptr;
 }
 
 Account::SecretChatsProtection Account::secretChatsProtection() {
@@ -3761,6 +3765,26 @@ bool Account::secretChatsDropOsKeystoreWrapper(
 	}
 	retrySecretChatMaster();
 	return true;
+}
+
+std::optional<details::SecretChatMasterMode>
+	Account::selectedSecretChatsProtection() const {
+	return details::SecretChatMasterKey::SelectedProtection(_basePath);
+}
+
+bool Account::chooseSecretChatsProtection(details::SecretChatMasterMode mode)
+	{
+	const auto existing = hasSecretChatDatabase()
+		|| QFile::exists(_basePath + u"scmk"_q)
+		|| QFile::exists(_basePath + u"scmkb"_q);
+	if (!ensureSecretChatMaster(existing || mode ==
+		details::SecretChatMasterMode::OsKeystore)) {
+		return false;
+	}
+	return (selectedSecretChatsProtection() == mode &&
+		_secretChatMaster->mode() == mode)
+		|| _secretChatMaster->chooseProtection(mode, _owner->domainLocal(
+			).secretChatsPasscodeSecret());
 }
 
 bool Account::secretChatsRequiresPasscode() const {

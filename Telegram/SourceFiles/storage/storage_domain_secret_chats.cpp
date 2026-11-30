@@ -15,6 +15,79 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Storage {
 
+bool Domain::secretChatsMayUsePasscode() const {
+	for (const auto &entry : _owner->accounts()) {
+		const auto &local = entry.account->local();
+		if (details::SecretChatMasterKey::FileHasPasscodeWrapper(
+			local.basePath())) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool Domain::hasSecretChatPasscodeDependency() const {
+	for (const auto &entry : _owner->accounts()) {
+		const auto &local = entry.account->local();
+		if (local.selectedSecretChatsProtection() ==
+			details::SecretChatMasterMode::Passcode) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool Domain::moveSecretChatsToSystem(PasscodeVerification verification) {
+	const auto verified = accepts(verification);
+	_verificationNonce = 0;
+	if (!verified || _secretChatsPasscodeSecret.isEmpty()) {
+		return false;
+	}
+	auto changed = std::vector<not_null<Account*>>();
+	for (const auto &entry : _owner->accounts()) {
+		auto &account = entry.account->local();
+		if (account.selectedSecretChatsProtection() !=
+			details::SecretChatMasterMode::Passcode) {
+			continue;
+		}
+		account.retrySecretChatMaster();
+		if (!account.chooseSecretChatsProtection(
+			details::SecretChatMasterMode::OsKeystore)) {
+			for (const auto previous : changed) {
+				if (!previous->chooseSecretChatsProtection(
+					details::SecretChatMasterMode::Passcode)) {
+					LOG((
+						"SecretChats Error: could not restore the previous "
+						"protection method."));
+				}
+			}
+			return false;
+		}
+		changed.push_back(&account);
+	}
+	_secretChatProtectionChanges.fire({});
+	return true;
+}
+
+bool Domain::chooseSecretChatProtection(
+		not_null<Account*> account,
+		bool usePasscode,
+		PasscodeVerification verification) {
+	const auto verified = accepts(verification);
+	_verificationNonce = 0;
+	if ((hasPasscode() && !verified) || (usePasscode && !hasPasscode())) {
+		return false;
+	}
+	account->retrySecretChatMaster();
+	if (!account->chooseSecretChatsProtection(usePasscode
+			? details::SecretChatMasterMode::Passcode
+			: details::SecretChatMasterMode::OsKeystore)) {
+		return false;
+	}
+	_secretChatProtectionChanges.fire({});
+	return true;
+}
+
 bool Domain::secretChatsAddPasscodeWrapper(
 		const QByteArray &newSecret) {
 	if (newSecret.isEmpty()) {
@@ -44,6 +117,10 @@ bool Domain::secretChatsAddOsKeystoreWrappers(
 		std::vector<not_null<Account*>> &added) {
 	for (const auto &entry : _owner->accounts()) {
 		auto &local = entry.account->local();
+		if (local.selectedSecretChatsProtection() ==
+			details::SecretChatMasterMode::Passcode) {
+			continue;
+		}
 		auto addedWrapper = false;
 		if (!local.secretChatsAddOsKeystoreWrapper(
 				_secretChatsPasscodeSecret,

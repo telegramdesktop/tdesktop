@@ -141,7 +141,7 @@ public:
 
 	[[nodiscard]] bool updatesAllowed();
 	[[nodiscard]] int32 qts() const {
-		return (_qts < 0 && _inboundStorageRefused) ? 0 : _qts;
+		return (_qts < 0 && (_locked || _inboundStorageRefused)) ? 0 : _qts;
 	}
 	void seedQts(int32 qts);
 	void applyDifference(

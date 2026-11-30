@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
+#include "main/main_domain.h"
 #include "main/main_session.h"
 #include "mtproto/mtproto_dh_utils.h"
 #include "secret_chats/secret_chats_chat.h"
@@ -88,7 +89,9 @@ Instance::Instance(not_null<Main::Session*> session)
 , _qtsGapTimer([=] { checkQtsGap(); })
 , _receivedQueueTimer([=] { sendReceivedQueue(); })
 , _deletionTimer([=] { retryDeletions(); }) {
-	_session->domainLocal().localPasscodeChanged(
+	rpl::merge(
+		_session->domainLocal().localPasscodeChanged(),
+		_session->domainLocal().secretChatProtectionChanges()
 	) | rpl::on_next([=] {
 		[[maybe_unused]] const auto unlocked = retryLocked();
 	}, _lifetime);
@@ -209,7 +212,11 @@ bool Instance::retryLocked() {
 }
 
 bool Instance::takeQuarantinePrompt() {
-	if (_quarantinePrompted || !_locked) {
+	if (_quarantinePrompted || !_locked
+		|| (_session->local().selectedSecretChatsProtection() ==
+			Storage::details::SecretChatMasterMode::Passcode
+			&& _session->domain().local().secretChatsPasscodeSecret().isEmpty(
+				))) {
 		return false;
 	} else if (_session->local().secretChatsIds().empty()) {
 		return false;
