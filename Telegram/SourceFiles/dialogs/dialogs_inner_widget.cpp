@@ -87,6 +87,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/multi_select.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/scroll_area.h"
+#include "ui/delayed_activation.h"
 #include "ui/dynamic_thumbnails.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
@@ -4146,6 +4147,50 @@ void InnerWidget::fillSearchResultMenu(
 	}
 }
 
+void InnerWidget::fillFoundMessageMenu(
+		not_null<Ui::PopupMenu*> menu,
+		FullMsgId itemId) {
+	const auto owner = &session().data();
+	const auto item = owner->message(itemId);
+	if (!item || _savedSublists) {
+		return;
+	}
+	const auto addAction = Ui::Menu::CreateAddActionCallback(menu);
+	const auto openInNewWindow = [=] {
+		const auto item = owner->message(itemId);
+		if (!item) {
+			return;
+		}
+		Ui::PreventDelayedActivation();
+		const auto topic = item->topic();
+		const auto key = topic ? Key(topic) : Key(item->history());
+		_chosenRow.fire({
+			.key = key,
+			.message = item->position(),
+			.newWindow = true,
+		});
+	};
+	addAction(
+		tr::lng_context_new_window(tr::now),
+		openInNewWindow,
+		&st::menuIconNewWindow);
+	const auto separated = std::make_shared<bool>(false);
+	const auto addChatAction = [=](Ui::Menu::MenuCallback::Args &&args) {
+		if (!*separated) {
+			*separated = true;
+			Window::AddSeparatorAndShiftUp(addAction);
+		}
+		return addAction(std::move(args));
+	};
+	Window::FillDialogsEntryMenu(
+		_controller,
+		EntryState{
+			.key = item->history()->migrateToOrMe(),
+			.section = EntryState::Section::SearchResultMenu,
+		},
+		Ui::Menu::MenuCallback(addChatAction));
+}
+
 bool InnerWidget::showChatPreview() {
 	const auto row = computeChatPreviewRow();
 	const auto callback = crl::guard(this, [=](bool shown) {
@@ -4243,19 +4288,23 @@ void InnerWidget::contextMenuEvent(QContextMenuEvent *e) {
 		mousePressReleased(e->globalPos(), button, e->modifiers());
 	}
 
+	const auto supportMenu = row.fullId && session().supportMode();
+	const auto resultMenu = row.fullId
+		&& !supportMenu
+		&& _searchResultsOnlyTitle;
 	_menu = base::make_unique_q<Ui::PopupMenu>(
 		this,
-		(!row.fullId
-			? st::popupMenuExpandedSeparator
-			: (_searchResultsOnlyTitle && !session().supportMode())
+		(supportMenu
+			? st::defaultPopupMenu
+			: resultMenu
 			? st::popupMenuWithIcons
-			: st::defaultPopupMenu));
-	if (row.fullId) {
-		if (session().supportMode()) {
-			fillSupportSearchMenu(_menu.get());
-		} else if (_searchResultsOnlyTitle) {
-			fillSearchResultMenu(_menu.get(), row.fullId);
-		}
+			: st::popupMenuExpandedSeparator));
+	if (supportMenu) {
+		fillSupportSearchMenu(_menu.get());
+	} else if (resultMenu) {
+		fillSearchResultMenu(_menu.get(), row.fullId);
+	} else if (row.fullId) {
+		fillFoundMessageMenu(_menu.get(), row.fullId);
 	} else {
 		const auto addAction = Ui::Menu::CreateAddActionCallback(_menu);
 		Window::FillDialogsEntryMenu(
