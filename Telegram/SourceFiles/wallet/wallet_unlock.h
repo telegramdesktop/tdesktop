@@ -120,6 +120,7 @@ struct WalletPasscodeGate {
 struct WalletPasscodeBoxArgs {
 	std::shared_ptr<Main::SessionShow> show;
 	WalletPasscodeCheck check = WalletPasscodeCheck::Vault;
+	bool unlockSecretChats = false;
 	Fn<void(WalletPasscodeGate)> passed;
 	Fn<void()> cancelled;
 };

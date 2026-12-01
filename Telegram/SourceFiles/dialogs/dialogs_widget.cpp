@@ -619,7 +619,8 @@ Widget::Widget(
 						}
 					};
 					Wallet::MintVerificationOnWorker(this, bytes, apply);
-				}));
+				}),
+				true);
 			return;
 		}
 		lockUnlock->setIconOverride(

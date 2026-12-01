@@ -182,7 +182,8 @@ void ShowKeyProtectionBox(
 void RequestProfilePasscode(
 	std::shared_ptr<Main::SessionShow> show,
 	rpl::producer<QString> createAbout,
-	Fn<void(SecureBytes)> done);
+	Fn<void(SecureBytes)> done,
+	bool unlockSecretChats = false);
 
 // Mints the proof a key_data write asks for from the bytes the caller holds,
 // with the derivation on the worker. The guard sits in front of the mint, so

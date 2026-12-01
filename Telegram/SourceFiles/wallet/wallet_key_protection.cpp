@@ -1474,11 +1474,13 @@ ProtectionProvider *ProtectionProviderFor(VaultKind kind) {
 void RequestProfilePasscode(
 	std::shared_ptr<Main::SessionShow> show,
 	rpl::producer<QString> createAbout,
-	Fn<void(SecureBytes)> done) {
+	Fn<void(SecureBytes)> done,
+	bool unlockSecretChats) {
 	if (show->session().domain().local().hasPasscode()) {
 		show->showBox(Box(WalletPasscodeBox, WalletPasscodeBoxArgs{
 			.show = show,
 			.check = WalletPasscodeCheck::KeyData,
+			.unlockSecretChats = unlockSecretChats,
 			.passed = [=](WalletPasscodeGate gate) { done(std::move(
 				gate.passcode)); },
 			.cancelled = [=] { done({}); },

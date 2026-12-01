@@ -967,6 +967,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_secret_protection_remove" = "Before removing this passcode, move the secret chats that use it to the system keychain? This applies to all accounts in this Telegram profile. Their history will open automatically on this device.";
 "lng_secret_protection_move" = "Move to system keychain";
 "lng_secret_protection_keep" = "Keep passcode";
+"lng_secret_chats_unlock_title" = "Unlock Secret Chats";
 "lng_secret_protection_unlock" = "Unlock";
 "lng_secret_chats_protection_title" = "Secret chats protection";
 "lng_secret_deletion_not_saved" = "Deletion could not be saved yet. Keep Telegram open to retry.";
