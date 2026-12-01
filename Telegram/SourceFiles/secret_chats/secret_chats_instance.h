@@ -242,6 +242,7 @@ private:
 		const QVector<MTPEncryptedMessage> &messages,
 		std::optional<int32> qts,
 		const base::flat_set<SecretChatId> &deferredChats = {});
+	void drainPendingMessages();
 	void checkQtsGap();
 	void sendReceivedQueue();
 

@@ -75,8 +75,12 @@ void Instance::handleUpdate(const MTPDupdateNewEncryptedMessage &data) {
 		scheduleDeletionRetry();
 		return;
 	}
+	drainPendingMessages();
+}
+
+void Instance::drainPendingMessages() {
 	while (!_pendingMessages.empty()
-		&& _pendingMessages.begin()->first == _qts + 1) {
+		&& int64(_pendingMessages.begin()->first) == int64(_qts) + 1) {
 		const auto next = _pendingMessages.begin();
 		if (!admitLiveMessage(next->second, next->first)) {
 			_inboundStorageRefused = true;
@@ -144,9 +148,7 @@ void Instance::applyDifference(
 		&& _pendingMessages.begin()->first <= _qts) {
 		_pendingMessages.erase(_pendingMessages.begin());
 	}
-	if (_pendingMessages.empty()) {
-		_qtsGapTimer.cancel();
-	}
+	drainPendingMessages();
 }
 
 Chat *Instance::loadStoredChat(SecretChatId id) {
