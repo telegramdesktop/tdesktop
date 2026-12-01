@@ -40,7 +40,7 @@ ItemSticker::ItemSticker(
 		if (createPlayer()) {
 			return true;
 		}
-		const auto sticker = _mediaView->getStickerLarge();
+		const auto sticker = _mediaView->getStickerLargeNow();
 		if (!sticker) {
 			return false;
 		}

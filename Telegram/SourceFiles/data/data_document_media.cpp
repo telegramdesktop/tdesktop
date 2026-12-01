@@ -125,6 +125,18 @@ enum class FileType {
 		: result;
 }
 
+[[nodiscard]] std::optional<QImage> ReadStickerImage(
+		const QByteArray &bytes,
+		const Core::FileLocation &location) {
+	if (!bytes.isEmpty()) {
+		return Images::Read({ .content = bytes }).image;
+	} else if (!location.accessEnable()) {
+		return std::nullopt;
+	}
+	const auto guard = gsl::finally([&] { location.accessDisable(); });
+	return Images::Read({ .path = location.name() }).image;
+}
+
 } // namespace
 
 VideoPreviewState::VideoPreviewState(DocumentMedia *media)
@@ -281,62 +293,72 @@ void DocumentMedia::setVideoThumbnail(QByteArray content) {
 	_videoThumbnailBytes = std::move(content);
 }
 
-void DocumentMedia::checkStickerLarge() {
-	if (_sticker || _stickerLoading) {
-		return;
+bool DocumentMedia::prepareStickerLarge() {
+	if (_sticker) {
+		return false;
 	}
 	const auto data = _owner->sticker();
 	if (!data) {
-		return;
+		return false;
 	}
 	automaticLoad(_owner->stickerSetOrigin(), nullptr);
-	if (data->isAnimated() || !loaded()) {
+	return !data->isAnimated() && loaded();
+}
+
+void DocumentMedia::checkStickerLarge() {
+	if (_stickerLoading || !prepareStickerLarge()) {
 		return;
 	}
 	auto location = _bytes.isEmpty()
-		? std::make_unique<Core::FileLocation>(_owner->location(true))
-		: nullptr;
+		? _owner->location(true)
+		: Core::FileLocation();
 	const auto active = _owner->activeMediaView();
-	if (active.get() != this) {
+	if ((_bytes.isEmpty() && location.isEmpty()) || active.get() != this) {
 		return;
 	}
 	_stickerLoading = true;
 	const auto weak = std::weak_ptr<DocumentMedia>(active);
 	const auto guard = base::make_weak(&_owner->session());
-	crl::async([
-		guard,
-		weak,
-		content = _bytes,
-		location = std::move(location)
-	]() mutable {
-		const auto accessed = location && location->accessEnable();
-		const auto path = accessed
-			? location->name()
-			: QString();
-		const auto attempted = !content.isEmpty() || !path.isEmpty();
-		auto image = !content.isEmpty()
-			? Images::Read({ .content = content }).image
-			: !path.isEmpty()
-			? Images::Read({ .path = path }).image
-			: QImage();
-		if (accessed) {
-			location->accessDisable();
+	crl::async([=, bytes = _bytes] {
+		if (weak.expired()) {
+			return;
 		}
-		crl::on_main(guard, [
-			weak,
-			attempted,
-			image = std::move(image)
-		]() mutable {
-			if (const auto strong = weak.lock()) {
-				strong->_stickerLoading = false;
-				if (attempted) {
-					strong->_sticker = std::make_unique<Image>(
-						std::move(image));
-				}
-				strong->_owner->session().notifyDownloaderTaskFinished();
+		auto image = (bytes.isEmpty() && !location.check())
+			? std::optional<QImage>()
+			: ReadStickerImage(bytes, location);
+		crl::on_main(guard, [=, image = std::move(image)]() mutable {
+			const auto strong = weak.lock();
+			if (!strong) {
+				return;
 			}
+			strong->_stickerLoading = false;
+			const auto owner = strong->_owner;
+			if (image && !strong->_sticker) {
+				strong->_sticker = std::make_unique<Image>(std::move(*image));
+			} else if (!strong->_sticker && !strong->loaded(true)) {
+				strong->automaticLoad(owner->stickerSetOrigin(), nullptr);
+				return;
+			}
+			owner->owner().requestDocumentViewRepaint(owner);
+			owner->session().notifyDownloaderTaskFinished();
 		});
 	});
+}
+
+Image *DocumentMedia::getStickerLargeNow() {
+	if (!prepareStickerLarge()) {
+		return _sticker.get();
+	}
+	auto location = _bytes.isEmpty()
+		? _owner->location(true)
+		: Core::FileLocation();
+	auto image = ReadStickerImage(_bytes, location);
+	if (image) {
+		_sticker = std::make_unique<Image>(std::move(*image));
+	} else if (!loaded()) {
+		automaticLoad(_owner->stickerSetOrigin(), nullptr);
+	}
+	return _sticker.get();
 }
 
 void DocumentMedia::automaticLoad(
@@ -443,11 +465,15 @@ bool DocumentMedia::thumbnailEnoughForSticker() const {
 	return (size.width() >= 128) || (size.height() >= 128);
 }
 
-void DocumentMedia::checkStickerSmall() {
+bool DocumentMedia::stickerSmallFromThumbnail() const {
 	const auto data = _owner->sticker();
-	if ((data && data->isAnimated()) || thumbnailEnoughForSticker()) {
+	return (data && data->isAnimated()) || thumbnailEnoughForSticker();
+}
+
+void DocumentMedia::checkStickerSmall() {
+	if (stickerSmallFromThumbnail()) {
 		_owner->loadThumbnail(_owner->stickerSetOrigin());
-		if (data && data->isAnimated()) {
+		if (const auto data = _owner->sticker(); data && data->isAnimated()) {
 			automaticLoad(_owner->stickerSetOrigin(), nullptr);
 		}
 	} else {
@@ -461,15 +487,24 @@ Image *DocumentMedia::getStickerLarge() {
 }
 
 Image *DocumentMedia::getStickerSmall() {
-	const auto data = _owner->sticker();
-	if ((data && data->isAnimated()) || thumbnailEnoughForSticker()) {
-		return thumbnail();
-	}
-	return _sticker.get();
+	return stickerSmallFromThumbnail() ? thumbnail() : _sticker.get();
 }
 
-void DocumentMedia::checkStickerLarge(not_null<FileLoader*>) {
-	checkStickerLarge();
+Image *DocumentMedia::getStickerSmallNow() {
+	if (stickerSmallFromThumbnail()) {
+		checkStickerSmall();
+		return thumbnail();
+	}
+	return getStickerLargeNow();
+}
+
+void DocumentMedia::checkStickerLarge(not_null<FileLoader*> loader) {
+	if (_sticker || !_owner->sticker()) {
+		return;
+	}
+	if (auto image = loader->imageData(); !image.isNull()) {
+		_sticker = std::make_unique<Image>(std::move(image));
+	}
 }
 
 void DocumentMedia::GenerateGoodThumbnail(

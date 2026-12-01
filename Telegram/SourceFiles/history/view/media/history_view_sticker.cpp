@@ -188,7 +188,11 @@ bool Sticker::readyToDrawAnimationFrame() {
 	}
 
 	ensureDataMediaCreated();
-	_dataMedia->checkStickerLarge();
+	if (_parent->context() == Context::MediaEditor) {
+		_dataMedia->automaticLoad(_data->stickerSetOrigin(), nullptr);
+	} else {
+		_dataMedia->checkStickerLarge();
+	}
 	const auto loaded = _dataMedia->loaded();
 	const auto waitingForPremium = hasPremiumEffect()
 		&& _dataMedia->videoThumbnailContent().isEmpty();
@@ -463,6 +467,8 @@ QPixmap Sticker::paintedPixmap(const PaintContext &context) const {
 		: _dataMedia->goodThumbnail();
 	const auto image = _sensitiveBlurred
 		? nullptr
+		: (_parent->context() == Context::MediaEditor)
+		? _dataMedia->getStickerLargeNow()
 		: _dataMedia->getStickerLarge();
 	if (image) {
 		return image->pix(useSize, { .colored = colored });
