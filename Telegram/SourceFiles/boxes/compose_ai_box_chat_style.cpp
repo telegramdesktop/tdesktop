@@ -176,7 +176,7 @@ void ChatStyleButton::paintEvent(QPaintEvent *e) {
 		auto hq = PainterHighQualityEnabler(p);
 		const auto radius = st::aiComposeCardRadius;
 		p.setPen(Qt::NoPen);
-		p.setBrush(over ? st().textBgOver : st().textBg);
+		p.setBrush(st().textBg);
 		p.drawRoundedRect(rect(), radius, radius);
 	}
 	paintRipple(p, 0, 0);
