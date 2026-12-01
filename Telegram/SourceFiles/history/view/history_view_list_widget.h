@@ -437,7 +437,6 @@ public:
 	[[nodiscard]] bool insertAfter(
 		not_null<HistoryItem*> after,
 		not_null<HistoryItem*> item);
-	[[nodiscard]] bool insideJumpToEndInsteadOfToUnread() const;
 	void scrollToCurrentVoiceMessage(FullMsgId fromId, FullMsgId toId);
 	[[nodiscard]] bool isEmpty() const;
 
@@ -446,6 +445,7 @@ public:
 	void showFinished();
 	void checkActivation();
 	void clearUnreadBar();
+	void checkUnreadBarCreation(bool markLastAsRead = false);
 
 	[[nodiscard]] bool hasCopyRestriction(HistoryItem *item = nullptr) const;
 	[[nodiscard]] bool hasCopyMediaRestriction(
@@ -463,7 +463,9 @@ public:
 		QPoint position,
 		int delta) const;
 	[[nodiscard]] bool hasVisibleSimilarChannels() const;
-	[[nodiscard]] bool unreadBarBelowVisibleBottom() const;
+	[[nodiscard]] bool unreadBelowVisibleBottom(
+		not_null<History*> history,
+		MsgId readTill) const;
 	bool consumeScrollAction(
 		QPoint delta,
 		Qt::ScrollPhase phase,
@@ -912,7 +914,6 @@ private:
 	[[nodiscard]] RenderSelectionState computeRenderSelection(
 		not_null<const SelectedMap*> selected,
 		not_null<const Element*> view) const;
-	void checkUnreadBarCreation(bool markLastAsRead = false);
 	void applyUpdatedScrollState();
 	void scrollToAnimationCallback(FullMsgId attachToId, int relativeTo);
 	[[nodiscard]] bool scrollingToBottom() const;
@@ -1069,6 +1070,7 @@ private:
 	SingleQueuedInvokation _applyUpdatedScrollState;
 
 	MessagesBar _bar;
+	FullMsgId _barItemId;
 	rpl::variable<QString> _barText;
 
 	MouseAction _mouseAction = MouseAction::None;
