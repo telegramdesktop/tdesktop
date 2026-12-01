@@ -86,14 +86,14 @@ This file adapts harness mechanics and removes unnecessary text normalization.
 - Never arm a watcher, `Monitor`, background wait, or artifact poll around a
   leaf, and never end the turn holding one. Apart from the live-child
   notification wait above, a performer's turn ends only at a real task
-  boundary — approved, genuinely blocked, split-required, or a global hard
-  stop. Outside that wait, ending it with a progress report instead is a
+  boundary — approved, genuinely blocked, split-required, or a hard stop.
+  Outside that wait, ending it with a progress report instead is a
   stall: the scheduler receives that report, the performer receives nothing,
   and the phase is stranded until a human or the scheduler resumes it. If a
   Claude `Agent` leaf stops without its artifact on a background build, use
   "Concurrent routing lane". Its writer check governs each such relaunch.
-  Otherwise, when a leaf's artifact has not landed, relaunch the phase in
-  the foreground and wait for it in-turn.
+  Otherwise, follow the stalled-leaf rule below and wait for any relaunch
+  in the foreground in-turn.
 - Run independent leaves that truly share one step — the surviving specialist
   reviews in an iteration, or assessed-disjoint implementation units — as
   parallel Agent calls in a single message so they run concurrently and all
@@ -104,12 +104,12 @@ This file adapts harness mechanics and removes unnecessary text normalization.
 - A long Debug build may run as background Bash; the harness re-invokes the
   session when a background command exits, so do not poll its log with sleep
   loops either.
-- When a synchronous leaf call returns without its required artifact, retry
-  that disposable phase once in a fresh Agent with more specific instructions.
-  When Claude exposes a resumable agent id and more work is needed from that
-  same stateful worker, resume that id; never create a duplicate performer or
-  duplicate an agent whose writes may still be in flight. Never launch a
-  nested `claude` process from Bash.
+- When a synchronous leaf call returns without its required artifact, apply
+  the stalled-leaf rule below. If allowed, retry that disposable phase
+  once in a fresh Agent with more specific instructions. When Claude
+  exposes a resumable agent id and more work is needed from that same
+  stateful worker, resume that id. Never create a duplicate performer or
+  launch a nested `claude` process from Bash.
 - A Claude account usage-limit failure (HTTP 429) is an exception to
   the resume rule above. `SendMessage` resumes a worker on its spawn
   model. Confirm from the failure result that the worker stopped. Check
@@ -127,15 +127,24 @@ This file adapts harness mechanics and removes unnecessary text normalization.
   replacement. If the replacement hits a usage limit, report a global
   hard stop. At either hard stop, leave the task `in-progress` and
   retain its artifacts for the next invocation.
-- Before relaunching a phase whose leaf stalled, establish that the original
-  leaf is finished. A leaf left running still lands its writes, and two runs of
-  one phase append to the same artifact with no conflict and no warning, so the
-  verdict that survives is decided by write order rather than by judgment. When
-  the original cannot be confirmed dead, point the relaunch at a distinct
-  artifact and reconcile the two deliberately. A phase artifact carrying two
-  passes that disagree is this failure, not a reviewer changing its mind:
-  re-read it before acting, and never treat the last block as authoritative
-  merely because it is last.
+- Before relaunching a phase whose leaf stalled, follow the usage-limit rule
+  above for a Claude account usage-limit failure. For other stalls, check
+  whether the original leaf and any child or command that can still write
+  task or checkout state have stopped. If so, use the usual bounded retry.
+
+  When the writers cannot be shown stopped, relaunch at most once if all
+  writes go to the phase's own `work/` artifacts, its phase rules allow
+  the retry, and each retry output can stay at a distinct path through
+  validation and use. Reconcile the attempts using only completed output.
+  The shared retry rule for incomplete `context.md` or `plan.md` still
+  requires stopped writers. In every other case, including a phase that
+  writes source or other checkout state, report a recoverable hard stop
+  and leave the task `in-progress` with its artifacts for the next
+  invocation.
+
+  Two attempts writing the same artifact can leave the verdict up to write
+  order. Re-read a completed artifact carrying two conflicting passes
+  before acting. Judge the verdict on its merits, regardless of block order.
 - Verify any cross-task code claim on the current branch before asserting it in
   a worker's prompt. A task reading `approved` means its AI record is approved
   on canonical master; it does not mean its commit is on this source checkout's
@@ -306,8 +315,7 @@ stops, resume the Claude phase leaf through a synchronous foreground
 `Agent` call, or with `SendMessage` to its id where `Agent` calls run in
 the background. Validate its artifacts after the call returns or after
 its completion notification under Delegation. If resumption is
-unavailable, use the bounded fresh-leaf retry only after establishing that the
-original writers stopped. If that cannot be established, report a recoverable
-hard stop. Do not replace foreground waiting with artifact polling. Do not end
+unavailable, follow the Delegation rule for relaunching a stalled phase.
+Do not replace foreground waiting with artifact polling. Do not end
 the performer turn with a progress-only reply while a child or command is
 pending, except for the live-child notification wait under Delegation.
