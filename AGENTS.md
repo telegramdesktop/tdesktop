@@ -127,8 +127,11 @@ The scheduled dependency monitor remains advisory and does not implement fixes.
   between platform versions and do not add patch copies inside tdesktop.
 - Keep each independent fix in a separate commit and retain its upstream
   provenance. Review applicability, prerequisites and patch interactions before
-  committing. Respect the requested validation scope; do not rebuild dependencies
-  unless the user explicitly requests it.
+  committing. Compare the fully patched source with the upstream maintenance
+  branch, including callers and ownership on each affected backend, as described
+  in `.agents/skills/dependency-watch/references/release-trust.md`. Respect the
+  requested validation scope; do not rebuild dependencies unless the user
+  explicitly requests it.
 - Push `master` to `origin/master` without force, fetch again and verify that
   every new dependency commit is reachable from the published `origin/master`.
   Only then update the applicable tdesktop revisions to those published SHAs.

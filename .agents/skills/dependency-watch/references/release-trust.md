@@ -39,6 +39,24 @@ if the recipe consumes the archive. Git builds still require source/build-input
 review. Do not download or execute known malicious releases as part of this
 monitor. Build/test success cannot rule out a targeted backdoor.
 
+## Checking a backport against the target branch
+
+Compare the exact consumed source with its full ordered patch series and
+platform overlays against upstream's maintained branch. Inspect the commits
+around the original fix and subsequent corrections to the same code. A change
+labelled `cosmetics` can supply a required struct layout. A clean application,
+matching patch ID, or upstream tag containing the fix only establishes part
+of this comparison.
+
+For a shared callback or ownership change, trace the actual object each
+backend passes, including allocation, layout, reference replacement, error
+cleanup and teardown. Record which backends are built and selected. For
+example, the FFmpeg VA-API cleanup required the common HEVC picture to be the
+first member, while MJPEG needed the matching reference-counted allocator.
+Compare the resulting functions or files with upstream and name the ordinary
+playback or lifecycle check still needed. Weigh the smallest complete backport
+against a pinned maintenance release with the surviving local patches.
+
 ## Decisions
 
 - **Update:** expected benefit warrants adoption; relevant release trust and

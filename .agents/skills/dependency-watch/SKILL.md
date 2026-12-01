@@ -7,7 +7,8 @@ description: Audit Telegram Desktop dependencies on freshly fetched origin/dev f
 
 Produce an advisory report about dependencies consumed by `origin/dev`. This
 workflow does not bump dependencies, build Telegram, create queue records, commit,
-push, open PRs, or apply backports. Those are separate implementation requests.
+push, open issues or PRs, post comments, or apply backports. Those are separate
+implementation requests.
 
 ## Snapshot and scope
 
@@ -57,6 +58,16 @@ independently, including advisories published since a release. Search vendor
 security pages and GHSA/OSV/CVE sources as appropriate; native C/C++ projects may
 not have package identifiers in advisory databases. Absence from a database is
 not evidence of safety. Cite primary sources and dates for actionable claims.
+
+On every run check open and recently updated issues and PRs in the repositories
+that supply our patches, including `desktop-app/patches` and the consumed
+forks. Include older open reports on the first pass and reports closed since
+the last successful check. Record the tracker URL and last successful check;
+carry a gap forward if pagination or access fails. Check each relevant report
+against the consumed revision and the published fix. For a shipped regression,
+identify the first affected beta and stable recipes and verify a distributed
+artifact when available. Keep a confirmed shipped regression in the pressing
+block until the affected channel has picked up the fix.
 
 Use `watch.py compare CURRENT CANDIDATE` for ordinary three-component stable
 versions. It rejects prereleases and unsupported schemes as `unknown`; inspect
