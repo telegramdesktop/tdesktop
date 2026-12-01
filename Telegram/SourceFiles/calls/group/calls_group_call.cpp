@@ -1215,6 +1215,15 @@ void GroupCall::initialJoinRequested() {
 	) | rpl::filter([=](const Update &update) {
 		return (_instance != nullptr);
 	}) | rpl::on_next([=](const Update &update) {
+		if (update.was && update.now) {
+			const auto wasAdditional = GetAdditionalAudioSsrc(
+				update.was->videoParams);
+			const auto nowAdditional = GetAdditionalAudioSsrc(
+				update.now->videoParams);
+			if (wasAdditional && wasAdditional != nowAdditional) {
+				_instance->removeSsrcs({ wasAdditional });
+			}
+		}
 		if (!update.now) {
 			_instance->removeSsrcs({
 				update.was->ssrc,
