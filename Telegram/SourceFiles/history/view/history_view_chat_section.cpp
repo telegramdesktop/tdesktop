@@ -4653,13 +4653,16 @@ void ChatWidget::updateControlsGeometry() {
 
 	const auto scrollHeight = bottom - top;
 	const auto scrollSize = QSize(innerWidth, scrollHeight);
+	// A resize may show a top bar and nest a relayout that must win.
+	_composeControls->move(0, composeTop);
+	_composeControlsTop = composeTop;
+	_scroll->move(tabsLeftSkip, top);
 	if (_scroll->size() != scrollSize) {
 		_skipScrollEvent = true;
 		_scroll->resize(scrollSize);
 		_inner->resizeToWidth(scrollSize.width(), _scroll->height());
 		_skipScrollEvent = false;
 	}
-	_scroll->move(tabsLeftSkip, top);
 	if (!_scroll->isHidden()) {
 		if (wasAtBottom) {
 			_scroll->scrollToY(_scroll->scrollTopMax());
@@ -4676,12 +4679,10 @@ void ChatWidget::updateControlsGeometry() {
 		}
 		updateInnerVisibleArea();
 	}
-	_composeControls->move(0, composeTop);
 	_composeControls->setAutocompleteBoundingRect(_scroll->geometry());
 	if (_supportAutocomplete) {
 		_supportAutocomplete->setBoundings(_scroll->geometry());
 	}
-	_composeControlsTop = composeTop;
 
 	if (!animatingShow()) {
 		updateSubsectionTabsGeometry();
