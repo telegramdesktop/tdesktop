@@ -4964,7 +4964,7 @@ void OverlayWidget::displayDocument(
 	refreshMediaViewer();
 	if (_document) {
 		if (_document->sticker()) {
-			if (const auto image = _documentMedia->getStickerLarge()) {
+			if (const auto image = _documentMedia->getStickerLargeNow()) {
 				setStaticContent(image->original());
 			} else if (const auto thumbnail = _documentMedia->thumbnail()) {
 				setStaticContent(thumbnail->pix(
