@@ -55,6 +55,7 @@ public:
 		quint64 randomId = 0;
 		int limit = -1;
 		bool newestFirst = false;
+		bool orderByDate = false;
 	};
 	[[nodiscard]] static std::unique_ptr<SecretChatDatabase> Open(
 		const QString &path,

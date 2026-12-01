@@ -10,6 +10,9 @@ namespace SecretChats {
 void Instance::finishDeletion(
 	Storage::DeletionResult result,
 	bool userDeletion) {
+	if (result.accepted()) {
+		scheduleHintRefresh();
+	}
 	if (result.accepted() && userDeletion) {
 		deliverDeletionActions();
 	}

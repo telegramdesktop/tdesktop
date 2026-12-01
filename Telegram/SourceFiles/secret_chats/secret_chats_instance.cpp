@@ -95,6 +95,9 @@ Instance::Instance(not_null<Main::Session*> session)
 		_session->domainLocal().secretChatProtectionChanges()
 	) | rpl::on_next([=] {
 		[[maybe_unused]] const auto unlocked = retryLocked();
+		if (unlocked) {
+			scheduleHintRefresh();
+		}
 	}, _lifetime);
 	Core::App().passcodeLockChanges(
 	) | rpl::on_next([=](bool locked) {

@@ -36,6 +36,12 @@ std::optional<qint64> Account::computeSecretChatHintUntil() {
 	if (!_secretChatMaster || _secretChatsIndexUnreadable) {
 		return std::nullopt;
 	}
+	const auto mode = _secretChatMaster->mode();
+	if (mode == details::SecretChatMasterMode::Locked) {
+		return std::nullopt;
+	} else if (mode != details::SecretChatMasterMode::Passcode) {
+		return 0;
+	}
 	auto latest = TimeId(0);
 	for (const auto id : secretChatsIds()) {
 		for (const auto filter : { Database::HeadFilter::Inbound,
@@ -44,6 +50,7 @@ std::optional<qint64> Account::computeSecretChatHintUntil() {
 				.filter = filter,
 				.limit = 1,
 				.newestFirst = true,
+				.orderByDate = true,
 			});
 			if (!rows) {
 				return std::nullopt;
