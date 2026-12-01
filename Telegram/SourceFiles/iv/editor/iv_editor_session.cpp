@@ -28,6 +28,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/compose/compose_show.h"
 #include "chat_helpers/message_field.h"
 #include "core/application.h"
+#include "core/core_screenshot_protection.h"
 #include "core/core_settings.h"
 #include "core/shortcuts.h"
 #include "data/components/ephemeral_messages.h"
@@ -53,6 +54,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "history/history_item_helpers.h"
 #include "iv/editor/iv_editor_box.h"
+#include "iv/editor/iv_editor_secret.h"
 #include "iv/editor/iv_editor_clipboard_import.h"
 #include "iv/editor/iv_editor_page_blocks.h"
 #include "iv/editor/iv_editor_session_draft.h"
@@ -597,6 +599,16 @@ public:
 		std::shared_ptr<const RichPage> given,
 		TextWithTags fieldText = {},
 		Fn<void()> onMigrated = nullptr) {
+		if (peer->isSecretChat()) {
+			options.scope = ComposeBoxOptions::Scope::Detached;
+			for (const auto &entry : Live()) {
+				const auto opened = entry.lock();
+				if (opened && opened->_peer == peer && opened->_windowHost) {
+					opened->focusWindow();
+					return opened->_editorShow;
+				}
+			}
+		}
 		const auto history = action.history;
 		const auto session = &history->session();
 		auto composeThreadKey = std::optional<ComposeThreadKey>();
@@ -866,7 +878,7 @@ private:
 	, _edited(std::move(edited))
 	, _composeThreadKey(std::move(composeThreadKey))
 	, _page(page ? std::move(page) : std::make_shared<RichPage>())
-	, _runtime(CreateMessageMediaRuntime(
+	, _runtime(peer->isSecretChat() ? nullptr : CreateMessageMediaRuntime(
 		_session,
 		(_mode == Mode::Compose) ? FullMsgId() : _articleId,
 		[](QString) {
@@ -1138,8 +1150,24 @@ private:
 		if (showDetachedScheduleBox()) {
 			return false;
 		}
-		auto simple = SerializeAsSimple(_state->richPage(), _session);
 		const auto weak = base::make_weak(this);
+		if (_peer->isSecretChat()) {
+			return SubmitSecretChatArticle(
+				_editorShow,
+				_state->richPage(),
+				[weak](TextWithEntities text) {
+					const auto strong = weak.get();
+					return strong && strong->_windowHost
+						&& strong->submitSimpleText(std::move(text));
+				},
+				[weak] {
+					const auto strong = weak.get();
+					if (strong && strong->_windowHost) {
+						strong->_windowHost->close();
+					}
+				});
+		}
+		auto simple = SerializeAsSimple(_state->richPage(), _session);
 		const auto withPaymentApproved = [weak](int approved) {
 			if (const auto strong = weak.get()) {
 				auto options = strong->_submitOptions;
@@ -1237,15 +1265,36 @@ private:
 			action.clearDraft = !detachedCompose();
 			cancelRichDraftAutosave();
 			dropDetachedReturnText();
-			const auto send = [&](const Api::SendAction &resolved) {
-				auto message = Api::MessageToSend(resolved);
-				message.textWithTags = {
-					text.text,
-					TextUtilities::ConvertEntitiesToTextTags(text.entities),
-				};
-				_session->api().sendMessage(std::move(message));
+			auto message = Api::MessageToSend(action);
+			message.textWithTags = {
+				text.text,
+				TextUtilities::ConvertEntitiesToTextTags(text.entities),
 			};
-			SendFromEditor(action, std::nullopt, true, send);
+			if (_peer->isSecretChat()) {
+				if (const auto error = GetErrorForSending(_peer, {
+					.text = &message.textWithTags,
+				})) {
+					showToast(*error);
+					return false;
+				}
+			}
+			if (_peer->isSecretChat()) {
+				_session->api().sendMessage(std::move(message));
+			} else {
+				const auto send = [&](const Api::SendAction &resolved) {
+					auto message = Api::MessageToSend(resolved);
+					message.textWithTags = {
+						text.text,
+						TextUtilities::ConvertEntitiesToTextTags(text.entities),
+					};
+					_session->api().sendMessage(std::move(message));
+				};
+				SendFromEditor(action, std::nullopt, true, send);
+			}
+			if (const auto submitted = base::take(
+					_composeOptions.submitted)) {
+				submitted();
+			}
 			return true;
 		}
 		const auto item = currentSubmittedItem();
@@ -1941,6 +1990,34 @@ private:
 		_backgroundHold = shared_from_this();
 		registerLive();
 		trackComposeThreadWindow();
+		if (_peer->isSecretChat()) {
+			const auto self = shared_from_this();
+			_windowHost = ShowWindow({
+				.session = _session,
+				.peer = _peer,
+				.state = _state,
+				.title = windowTitle(),
+				.simpleTextOnly = true,
+				.centerOver = _controller
+					? _controller->widget()->geometry()
+					: QRect(),
+				.showCreated = [self](
+						std::shared_ptr<ChatHelpers::Show> show) {
+					const auto window = show->toastParent()->window();
+					Core::App().screenshotProtection().addAmbientReason(
+						window,
+						rpl::single(true),
+						self->_lifetime);
+					self->setEditorShow(std::move(show));
+				},
+				.editorCreated = [self](not_null<Widget*> editor) {
+					self->_editor = editor;
+				},
+				.confirmed = [self] { return self->submitRequested(); },
+				.closed = [self] { self->windowClosed(); },
+			});
+			return;
+		}
 		auto descriptor = ShowWindowDescriptor{
 			.session = _session,
 			.peer = _peer,
@@ -5208,7 +5285,8 @@ void ShowComposeBox(
 void ShowEditBox(
 		not_null<Window::SessionController*> controller,
 		not_null<HistoryItem*> item) {
-	if (!CanAuthorRichMessages(&controller->session())) {
+	if (item->history()->peer->isSecretChat()
+		|| !CanAuthorRichMessages(&controller->session())) {
 		return;
 	}
 	const auto weak = base::make_weak(controller);
@@ -5239,6 +5317,9 @@ void ShowEditFromFieldBox(
 		Api::SendAction action,
 		std::optional<TextWithTags> fieldTextOverride,
 		Fn<void()> fieldMigratedOverride) {
+	if (item->history()->peer->isSecretChat()) {
+		return;
+	}
 	ArticleSession::ShowEditFromField(
 		item,
 		std::move(action),

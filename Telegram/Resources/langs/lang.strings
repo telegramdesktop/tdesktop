@@ -973,6 +973,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_secret_chats_protection_title" = "Secret chats protection";
 "lng_secret_deletion_not_saved" = "Deletion could not be saved yet. Keep Telegram open to retry.";
 "lng_secret_chats_locked_title" = "Secret chats unavailable";
+"lng_secret_article_send_text" = "Send this article as formatted text? Attachments and article layout will be omitted.";
+"lng_secret_article_empty" = "Add text or a caption to send this article in a secret chat.";
 "lng_secret_chats_locked_about" = "Telegram couldn’t open the secret chats saved on this device. You can still use your other chats. Try again to reopen secret chats.";
 "lng_secret_chats_locked_version" = "This version of Telegram can’t open the secret chats saved on this device. Their data is still here. You can continue using your other chats.";
 "lng_secret_chats_reset" = "Delete secret chats";

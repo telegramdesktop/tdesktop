@@ -64,6 +64,7 @@ struct ComposeBoxOptions {
 	SubmitPolicy submitPolicy = SubmitPolicy::Immediate;
 	Fn<bool(TextWithTags)> returnText;
 	bool welcomeTemplates = false;
+	Fn<void()> submitted;
 };
 
 [[nodiscard]] std::shared_ptr<ChatHelpers::Show> ActiveWindowShow(

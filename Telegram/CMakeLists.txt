@@ -1889,6 +1889,8 @@ PRIVATE
     iv/iv_cached_media.h
     iv/editor/iv_editor_button_box.cpp
     iv/editor/iv_editor_button_box.h
+    iv/editor/iv_editor_secret.cpp
+    iv/editor/iv_editor_secret.h
     iv/editor/iv_editor_session.cpp
     iv/editor/iv_editor_session.h
     iv/editor/iv_editor_session_draft.cpp

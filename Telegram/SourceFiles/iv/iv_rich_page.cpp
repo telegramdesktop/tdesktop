@@ -3235,7 +3235,9 @@ TextWithEntities FlattenRichPageSummary(
 		: TextWithEntities();
 }
 
-TextWithEntities FlattenRichPageToSimpleText(const RichPage &page) {
+TextWithEntities FlattenRichPageToSimpleText(
+		const RichPage &page,
+		bool emptyFallback) {
 	auto to = SimpleTextBuilder();
 	for (const auto &block : page.blocks) {
 		switch (block.kind) {
@@ -3274,7 +3276,7 @@ TextWithEntities FlattenRichPageToSimpleText(const RichPage &page) {
 	}
 	auto result = std::move(to.result);
 	TextUtilities::Trim(result);
-	if (result.empty()) {
+	if (result.empty() && emptyFallback) {
 		result = TextWithEntities::Simple(tr::lng_message_empty(tr::now));
 	}
 	return result;

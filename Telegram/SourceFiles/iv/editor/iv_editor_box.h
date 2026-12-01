@@ -76,6 +76,7 @@ struct ShowWindowDescriptor {
 	std::shared_ptr<State> state;
 	QString title;
 	QString submitLabel;
+	bool simpleTextOnly = false;
 	SubmitType submitType = SubmitType::Send;
 	bool changed = false;
 	QRect centerOver;

@@ -396,7 +396,8 @@ inline constexpr auto kTextDiffDeletedColorIndex = 11;
 	const std::shared_ptr<const RichPage> &page,
 	bool emptyFallback = true);
 [[nodiscard]] TextWithEntities FlattenRichPageToSimpleText(
-	const RichPage &page);
+	const RichPage &page,
+	bool emptyFallback = true);
 [[nodiscard]] bool DetermineRichPageRtl(const RichPage &page);
 [[nodiscard]] std::vector<not_null<DocumentData*>> CollectRichPageAudio(
 	const RichPage &page);

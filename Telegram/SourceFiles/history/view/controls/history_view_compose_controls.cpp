@@ -5192,6 +5192,24 @@ void ComposeControls::showRichEditor() {
 		}
 		return;
 	}
+	if (_history->peer->isSecretChat()) {
+		const auto original = getTextWithAppliedMarkdown();
+		Iv::Editor::ShowComposeBox(
+			_regularWindow,
+			_history->peer,
+			_sendActionFactory(),
+			sendMenuDetails(),
+			original,
+			nullptr,
+			{
+				.submitted = crl::guard(_wrap.get(), [=] {
+					if (getTextWithAppliedMarkdown() == original) {
+						clear();
+					}
+				}),
+			});
+		return;
+	}
 	if (_mode == Mode::Scheduled) {
 		using Options = Iv::Editor::ComposeBoxOptions;
 		Iv::Editor::ShowComposeBox(
@@ -5879,7 +5897,9 @@ bool ComposeControls::canShowRichEditor() const {
 		? _history->owner().message(_header->editMsgId())
 		: nullptr;
 	const auto media = item ? item->media() : nullptr;
-	const auto composeEligible = (_mode == Mode::Scheduled)
+	const auto secret = _history && _history->peer->isSecretChat();
+	const auto composeEligible = secret
+		|| (_mode == Mode::Scheduled)
 		|| ((_mode == Mode::Normal) && hasRichDraftThreadScope())
 		|| isShortcutComposeEligible()
 		|| isWelcomeComposeEligible();
@@ -5894,7 +5914,7 @@ bool ComposeControls::canShowRichEditor() const {
 		&& (composeEligible || isEditingMessage())
 		&& !textExceedsMaxSize()
 		&& !(media && !media->webpage())
-		&& Iv::Editor::CanAuthorRichMessages(&_show->session());
+		&& (secret || Iv::Editor::CanAuthorRichMessages(&_show->session()));
 }
 
 void ComposeControls::updateExpandButtonVisibility() {

@@ -1807,7 +1807,8 @@ void WindowHost::Impl::setupWindow(ShowWindowDescriptor &&descriptor) {
 			}
 		});
 	}
-	if (!base::options::value<bool>(Ui::kOptionHideAiButton)) {
+	if (!descriptor.simpleTextOnly
+		&& !base::options::value<bool>(Ui::kOptionHideAiButton)) {
 		const auto session = descriptor.session;
 		_aiPill = object_ptr<ToolbarPill>(
 			_bottom.data(),
@@ -1941,9 +1942,10 @@ void WindowHost::Impl::setupWindow(ShowWindowDescriptor &&descriptor) {
 		const auto session = descriptor.session;
 		const auto state = _state;
 		const auto editor = not_null<Widget*>(_editor.data());
+		const auto simpleOnly = descriptor.simpleTextOnly;
 		const auto premium = lock->lifetime().make_state<bool>(true);
 		const auto refresh = [=] {
-			const auto locked = !*premium
+			const auto locked = !simpleOnly && !*premium
 				&& !state->articleEmpty()
 				&& !Iv::CanSerializeAsSimple(state->richPage(), session);
 			lock->setVisible(locked);
