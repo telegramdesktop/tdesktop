@@ -2208,6 +2208,9 @@ void GroupCall::addVideoOutput(
 
 void GroupCall::setMuted(MuteState mute) {
 	const auto set = [=] {
+		if (mute == MuteState::PushToTalk && !_pushToTalkPressed) {
+			return;
+		}
 		const auto was = muted();
 		const auto wasSpeaking = (was == MuteState::Active)
 			|| (was == MuteState::PushToTalk);
@@ -3919,6 +3922,7 @@ void GroupCall::applyGlobalShortcutChanges() {
 }
 
 void GroupCall::pushToTalk(bool pressed, crl::time delay) {
+	_pushToTalkPressed = pressed;
 	if (mutedByAdmin() || muted() == MuteState::Active) {
 		return;
 	} else if (pressed) {

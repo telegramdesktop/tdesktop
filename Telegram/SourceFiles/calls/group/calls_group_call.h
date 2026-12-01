@@ -801,6 +801,7 @@ private:
 	base::Timer _pushToTalkCancelTimer;
 	base::Timer _connectingSoundTimer;
 	base::Timer _handoffTimer;
+	bool _pushToTalkPressed = false;
 	bool _hadJoinedState = false;
 	bool _listenersHidden = false;
 	bool _rtmp = false;
