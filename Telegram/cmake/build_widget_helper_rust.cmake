@@ -35,10 +35,6 @@ elseif (DEFINED HELPER_ARCHS)
 endif()
 if (DEFINED HELPER_RUSTUP_HOME AND DEFINED HELPER_CARGO_HOME)
     list(APPEND environment "RUSTUP_HOME=${HELPER_RUSTUP_HOME}" "CARGO_HOME=${HELPER_CARGO_HOME}")
-elseif (DEFINED HELPER_CARGO_HOME)
-    # rustup's proxies find rustc in CARGO_HOME, here one only for crates.
-    get_filename_component(cargo_bin "${HELPER_CARGO}" DIRECTORY)
-    list(APPEND environment "CARGO_HOME=${HELPER_CARGO_HOME}" "PATH=${cargo_bin}:$ENV{PATH}")
 endif()
 
 function(build)

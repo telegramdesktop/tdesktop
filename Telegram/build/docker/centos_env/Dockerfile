@@ -1110,6 +1110,7 @@ patch -p1 -d /usr/lib64/gobject-introspection -i $PWD/patches/gobject-introspect
 rm -rf patches
 EOF
 
+ENV CARGO_HOME=/usr/src/tdesktop/.cargo
 ENV CCACHE_DISABLE=true
 WORKDIR /usr/src/tdesktop
 USER user

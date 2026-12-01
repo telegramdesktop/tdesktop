@@ -21,6 +21,7 @@ ipch/
 .vs/
 .vscode/
 .cache/
+.cargo/
 compile_commands.json
 
 /Telegram/log.txt

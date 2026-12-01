@@ -61,9 +61,6 @@ if (widget_helper_cargo_bin STREQUAL widget_helper_prepared_bin)
     set(widget_helper_rust_toolchain
         -DHELPER_RUSTUP_HOME=${widget_helper_rustup_home}
         -DHELPER_CARGO_HOME=${widget_helper_cargo_home})
-elseif (NOT APPLE AND NOT WIN32)
-    # The Docker image's toolchain is read-only for the user who builds, so crates are fetched into the build tree.
-    set(widget_helper_rust_toolchain -DHELPER_CARGO_HOME=${widget_helper_rust_out}/cargo)
 endif()
 
 # Always runs: cargo decides what is stale, and the library is replaced only when its bytes change.
