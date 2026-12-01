@@ -26,6 +26,7 @@ struct StartOptions {
 	crl::time durationOverride = 0;
 	bool seekable = true;
 	bool hwAllow = false;
+	std::optional<int64> videoSeekPts;
 };
 
 class File final {
@@ -90,7 +91,8 @@ private:
 		void seekToPosition(
 			not_null<AVFormatContext *> format,
 			const Stream &stream,
-			crl::time position);
+			crl::time position,
+			std::optional<int64> seekPts);
 
 		// TODO base::expected.
 		[[nodiscard]] auto readPacket()

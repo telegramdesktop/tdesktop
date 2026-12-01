@@ -415,6 +415,7 @@ auto VideoTrackObject::readFrame(not_null<Frame*> frame) -> FrameResult {
 		fail(Error::InvalidData);
 		return FrameResult::Error;
 	}
+	frame->pts = FramePts(_stream);
 	std::swap(frame->decoded, _stream.decodedFrame);
 	std::swap(frame->transferred, _stream.transferredFrame);
 	frame->index = _frameIndex++;
@@ -709,10 +710,16 @@ bool VideoTrackObject::tryReadFirstFrame(FFmpeg::Packet &&packet) {
 			return false;
 		}
 
-		const auto position = _syncTimePoint.trackTime;
-		if (backward
-				? (position > _options.position)
-				: (position >= _options.position)) {
+		const auto reached = [&] {
+			if (const auto anchor = _options.videoSeekPts) {
+				const auto pts = FramePts(_stream);
+				return (_options.frameSeek == FrameSeek::Forward)
+					? (pts > *anchor)
+					: (pts >= *anchor);
+			}
+			return _syncTimePoint.trackTime >= _options.position;
+		}();
+		if (reached) {
 			if (backward && _initialSkippingFrame) {
 				// Keep the later frame for the next read.
 				std::swap(_initialSkippingFrame, _stream.decodedFrame);
@@ -772,7 +779,11 @@ bool VideoTrackObject::processFirstFrame() {
 	if (frame.isNull()) {
 		return false;
 	}
-	_shared->init(std::move(frame), alpha, _syncTimePoint.trackTime);
+	_shared->init(
+		std::move(frame),
+		alpha,
+		_syncTimePoint.trackTime,
+		FramePts(_stream));
 	callReady();
 	queueReadFrames();
 	return true;
@@ -868,11 +879,13 @@ void VideoTrackObject::fail(Error error) {
 void VideoTrack::Shared::init(
 		QImage &&cover,
 		bool hasAlpha,
-		crl::time position) {
+		crl::time position,
+		int64 pts) {
 	Expects(!initialized());
 
 	_frames[0].original = std::move(cover);
 	_frames[0].position = position;
+	_frames[0].pts = pts;
 	_frames[0].format = FrameFormat::ARGB32;
 	_frames[0].alpha = hasAlpha;
 
@@ -1230,6 +1243,10 @@ void VideoTrack::setWaitForMarkAsShown(bool wait) {
 
 crl::time VideoTrack::nextFrameDisplayTime() const {
 	return _shared->nextFrameDisplayTime();
+}
+
+int64 VideoTrack::framePts() const {
+	return _shared->frameForPaint()->pts;
 }
 
 crl::time VideoTrack::markFrameDisplayed(crl::time now) {

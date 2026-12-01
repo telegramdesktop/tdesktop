@@ -58,6 +58,7 @@ struct PlaybackOptions {
 	bool seekable = true;
 	bool loop = false;
 	FrameSeek frameSeek = FrameSeek::None;
+	std::optional<int64> videoSeekPts;
 };
 
 struct TrackState {

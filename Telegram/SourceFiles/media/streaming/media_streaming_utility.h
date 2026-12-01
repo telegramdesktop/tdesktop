@@ -46,6 +46,7 @@ struct Stream {
 	bool softwareFallback = false;
 };
 
+[[nodiscard]] int64 FramePts(const Stream &stream);
 [[nodiscard]] crl::time FramePosition(const Stream &stream);
 [[nodiscard]] FFmpeg::AvErrorWrap ProcessPacket(
 	Stream &stream,

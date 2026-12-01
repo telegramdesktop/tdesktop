@@ -469,7 +469,10 @@ private:
 	void restartAtProgress(float64 progress);
 	void restartAtSeekPosition(crl::time position);
 	void startStreamingAt(crl::time position);
-	void startStreamingAt(crl::time position, Streaming::FrameSeek frameSeek);
+	void startStreamingAt(
+		crl::time position,
+		Streaming::FrameSeek frameSeek,
+		std::optional<int64> videoSeekPts);
 	void cancelPendingFrameSteps();
 	void flushPendingFrameStep();
 	[[nodiscard]] bool streamedDocumentLoadFailed() const;
@@ -895,7 +898,7 @@ private:
 	Ui::Animations::Simple _speedBoostAnimation;
 	base::Timer _speedBoostHoldTimer;
 	base::Timer _frameStepThrottle;
-	int _frameStepPending = 0;
+	std::optional<Streaming::FrameSeek> _frameStepPending;
 	Ui::Animations::Basic _speedBoostTicker;
 	float64 _speedBoostPhase = 0.;
 	crl::time _speedBoostLastFrame = 0;
