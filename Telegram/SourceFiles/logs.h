@@ -5,7 +5,8 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
-#pragma once
+#ifndef TDESKTOP_LOGS_H
+#define TDESKTOP_LOGS_H
 
 #include "base/assertion.h"
 #include "base/basic_types.h"
@@ -69,3 +70,5 @@ inline MemoryBuffer mb(const void *ptr, uint32 size) {
 	}\
 }
 //usage MTP_LOG(dc, ("log: %1 %2").arg(1).arg(2))
+
+#endif // TDESKTOP_LOGS_H
