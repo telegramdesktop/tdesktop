@@ -254,8 +254,7 @@ class CallLayoutFix(unittest.TestCase):
         original = (b"void setup() {\r\n\tbind(\r\n\t\t[=](\r\n"
             b"\t\t\tint value) {\r\n\t\t\tuse(value);\r\n\t\t},\r\n"
             b"\t\tstate);\r\n}\r\n")
-        expected = (b"void setup() {\r\n\tbind(\r\n"
-            b"\t\t[=](int value) { use(value); },\r\n\t\tstate);\r\n}\r\n")
+        expected = b"void setup() {\r\n\tbind([=](int value) { use(value); }, state);\r\n}\r\n"
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "setup.cpp"
             path.write_bytes(original)
@@ -378,6 +377,26 @@ class StagedHook(unittest.TestCase):
         code, why = self.stage({"a.cpp": source + "void next() {}\n"})
         self.assertEqual(code, 0, why)
 
+    def test_compact_argument_list_respects_width_and_comments(self):
+        from cpp_layout import join_short_argument_lists, layout_errors
+        prefix = b"\treturn call("
+        suffix = b", value);"
+        name = b"x" * (78 - len(prefix.expandtabs(4) + suffix))
+        for extra in (b"", b"x"):
+            arg = name + extra
+            wrapped = prefix + b"\r\n\t\t" + arg + b",\r\n\t\tvalue);\r\n"
+            compact = prefix + arg + suffix + b"\r\n"
+            body = b"int run() {\r\n" + wrapped + b"}\r\n"
+            expected = body if extra else body.replace(wrapped, compact)
+            self.assertEqual(join_short_argument_lists(body), expected)
+            self.assertEqual(join_short_argument_lists(expected), expected)
+            self.assertEqual(bool(list(layout_errors(body, [3]))), not extra)
+        for gap in (b", // reason\n", b", /* reason */\n"):
+            body = b"void f() {\n\tcall(first" + gap + b"\t\tsecond);\n}\n"
+            self.assertEqual(join_short_argument_lists(body), body)
+        body = b"void f() {\n\touter(\n\t\tinner(\n\t\t\ta,\n\t\t\tb),\n\t\tc);\n}\n"
+        self.assertEqual(join_short_argument_lists(body), b"void f() {\n\touter(inner(a, b), c);\n}\n")
+
     def test_single_multiline_designated_initializer_braces(self):
         packed = "Widget make() {\n\treturn { .widget = makeWidget(\n\t\t1,\n\t\t2) };\n}\n"
         self.repo.commit({"a.cpp": packed})
@@ -388,9 +407,7 @@ class StagedHook(unittest.TestCase):
             self.assertIn(f"a.cpp:{line}: {message}", why)
         expanded = ("Widget make() {\n"
             "\treturn {\n"
-            "\t\t.widget = makeWidget(\n"
-            "\t\t\t3,\n"
-            "\t\t\t2),\n"
+            "\t\t.widget = makeWidget(3, 2),\n"
             "\t};\n"
             "}\n")
         inline = "Widget other() {\n\treturn { .widget = makeWidget(3, 2) };\n}\n"
@@ -707,13 +724,13 @@ class StagedHook(unittest.TestCase):
 
     def test_multiline_call_requires_first_argument_on_next_line(self):
         code, why = self.stage({"a.cpp":
-            "void draw() {\n\tAppendArc(path,\n\t\tcenter,\n\t\tradius);\n}\n"})
+            "void draw() {\n\tAppendArc(path,\n\t\tcenterOfTheCurrentlySelectedRectangle,\n\t\tradiusOfTheCurrentlySelectedRectangle);\n}\n"})
         self.assertEqual(code, 1)
         self.assertIn("a.cpp:2: Put each argument of the multiline call", why)
 
     def test_multiline_call_rejects_later_arguments_on_same_line(self):
         code, why = self.stage({"a.cpp":
-            "void draw() {\n\tAppendArc(\n\t\tpath,\n\t\tcenter, radius);\n}\n"})
+            "void draw() {\n\tAppendArc(\n\t\tpath,\n\t\tcenterOfTheCurrentlySelectedRectangle, radiusOfTheCurrentlySelectedRectangle);\n}\n"})
         self.assertEqual(code, 1)
         self.assertIn("a.cpp:4: Put each argument of the multiline call", why)
 
@@ -786,7 +803,8 @@ class StagedHook(unittest.TestCase):
         path.write_bytes(broken)
         subprocess.run([sys.executable, CPP_LAYOUT, "--fix", str(path)],
                        check=True)
-        self.assertEqual(path.read_bytes(), expected)
+        self.assertEqual(path.read_bytes(), expected.replace(
+            b"make(\n\t\t\t\tkey,\n\t\t\t\tvalue)", b"make(key, value)"))
 
     def test_nested_field_of_braced_argument_keeps_its_own_indent(self):
         source = ("void send() {\n"
@@ -858,10 +876,7 @@ class StagedHook(unittest.TestCase):
 
     def test_call_layout_allows_expanded_or_multiline_single_arguments(self):
         code, why = self.stage({"a.cpp": "void send() {\n"
-            "\t_api.request(Request(\n"
-            "\t\tpeer,\n"
-            "\t\tflags\n"
-            "\t)).done([=] {\n"
+            "\t_api.request(Request(peer, flags)).done([=] {\n"
             "\t\tfinish();\n"
             "\t\tnotify();\n"
             "\t}).fail(\n"
@@ -957,7 +972,7 @@ class StagedHook(unittest.TestCase):
         self.assertEqual(code, 0, why)
         code, why = self.stage({"a.cpp": original.replace("270.", "360.")})
         self.assertEqual(code, 1)
-        self.assertIn("a.cpp:2: Put each argument of the multiline call", why)
+        self.assertIn("a.cpp:2: Keep the call on one line when it fits.", why)
 
     def test_enumerate_accepts_two_inline_lambda_branches(self):
         code, why = self.stage({"a.cpp": "void paint() {\n"
@@ -1010,7 +1025,7 @@ class StagedHook(unittest.TestCase):
             "\t\tfail();\n"
             "\t});\n}\n"})
         self.assertEqual(code, 1)
-        self.assertIn("a.cpp:3: Put each argument of the multiline call", why)
+        self.assertIn("a.cpp:3: Keep the call on one line when it fits.", why)
         self.assertNotIn("a.cpp:2:", why)
 
     def test_match_with_named_handler_checks_argument_layout(self):
@@ -1085,11 +1100,10 @@ class StagedHook(unittest.TestCase):
             "\tAppendArc(path, { x, y }, radius,\n\t\t180., 270.);\n}\n"})
         with self.assertRaises(subprocess.CalledProcessError) as failure:
             self.repo.git("commit", "-m", "Packed call")
-        self.assertIn("a.cpp:2: Put each argument of the multiline call",
+        self.assertIn("a.cpp:2: Keep the call on one line when it fits.",
             failure.exception.stderr)
-        self.repo.put({"a.cpp": "void draw() {\n\tAppendArc(\n"
-            "\t\tpath,\n\t\t{ x, y },\n\t\tradius,\n\t\t180.,\n\t\t270.);\n}\n"})
-        self.repo.git("commit", "-m", "Expanded call")
+        self.repo.put({"a.cpp": "void draw() {\n\tAppendArc(path, { x, y }, radius, 180., 270.);\n}\n"})
+        self.repo.git("commit", "-m", "Compact call")
 
     def test_logical_operators_start_continuation_lines(self):
         code, why = self.stage({"logic.cpp": "bool both() {\n"
@@ -1269,8 +1283,10 @@ class ClangTidyHook(unittest.TestCase):
             STYLECHECK_DB=str(database))
         declarations = ("int add(int value);\nint make(int x, int y);\n\n"
             "int preview() {\n")
-        packed = declarations + "\treturn add(make(\n\t\t1,\n\t\t2));\n}\n"
-        split = declarations + "\treturn add(\n\t\tmake(\n\t\t\t1,\n\t\t\t2));\n}\n"
+        first = "1234567890 + 1234567890 + 1234567890"
+        second = "1234567890 - 1234567890 - 1234567892"
+        packed = declarations + f"\treturn add(make(\n\t\t{first},\n\t\t{second}));\n}}\n"
+        split = declarations + f"\treturn add(\n\t\tmake(\n\t\t\t{first},\n\t\t\t{second}));\n}}\n"
         repo.commit({name: split})
         repo.put({name: packed})
         source.write_text(split)

@@ -727,28 +727,62 @@ def member_call_layout(node, source, line_starts, line_at):
     return first, arrow, edit
 
 
-def fits_single_line_call(node, source, line_starts, line_at):
+def single_line_call_edit(node, source, line_starts, line_at):
     parent = node.parent
     if (binary_operator(parent, ("|",)) is not None
             or parent is not None and parent.type == "field_expression"):
-        return False
+        return None
     arguments = node.child_by_field_name("arguments")
-    if arguments is None or arguments.has_error or arguments.named_child_count != 1:
-        return False
-    argument = arguments.named_children[0]
+    if arguments is None or arguments.has_error:
+        return None
     opening, closing = arguments.start_byte, arguments.end_byte - 1
     first, last = line_at(opening), line_at(closing)
-    if (first == last or argument.is_extra
-            or line_at(node.start_byte) != first
-            or line_at(argument.start_byte) != line_at(argument.end_byte - 1)):
-        return False
+    if first == last or line_at(node.start_byte) != first:
+        return None
+    values = arguments.named_children
+    if not values:
+        return None
+    previous = opening + 1
+    for index, value in enumerate(values):
+        gap = source[previous:value.start_byte].strip()
+        if (gap != (b"," if index else b"") or value.is_extra
+                or line_at(value.start_byte) != line_at(value.end_byte - 1)):
+            return None
+        previous = value.end_byte
+    if source[previous:closing].strip():
+        return None
     end = line_starts[last] if last < len(line_starts) else len(source)
-    if (source[opening + 1:argument.start_byte].strip()
-            or source[argument.end_byte:closing].strip()):
-        return False
-    prefix = source[line_starts[first - 1]:opening + 1]
-    suffix = source[closing:end]
-    return fits_width(prefix + argument.text + suffix)
+    joined = b", ".join(value.text for value in values)
+    if fits_width(source[line_starts[first - 1]:opening + 1] + joined + source[closing:end]):
+        return opening + 1, closing, joined
+    return None
+
+
+def join_short_argument_lists(source):
+    parser = Parser(CPP)
+    while True:
+        starts = starts_of_lines(source)
+        line_at = lambda offset: bisect_right(starts, offset)
+        edits = []
+        for node in changed_nodes(parser.parse(source).root_node, range(1, len(starts) + 1), line_at):
+            if node.type != "call_expression":
+                continue
+            args = node.child_by_field_name("arguments")
+            if args is not None and args.named_child_count > 1:
+                edit = single_line_call_edit(node, source, starts, line_at)
+                if edit is not None:
+                    edits.append(edit)
+        if not edits:
+            return source
+        # Calls that share a physical line must be remeasured after a join.
+        separate = []
+        last = 0
+        for edit in sorted(edits):
+            first = line_at(edit[0])
+            if first > last:
+                separate.append(edit)
+                last = line_at(edit[1])
+        source = apply_layout_edits(source, separate)
 
 
 def layout_join(node, source, line_starts, line_at):
@@ -949,7 +983,8 @@ def layout_errors(source, added_lines, path=""):
         if node.type == "call_expression":
             if qstring_chain_edit(node, source, line_starts, line_at) is not None:
                 yield line_at(node.start_byte), ARG_CHAIN_MESSAGE
-            if fits_single_line_call(node, source, line_starts, line_at):
+            compact = single_line_call_edit(node, source, line_starts, line_at)
+            if compact is not None:
                 yield line_at(node.start_byte), "Keep the call on one line when it fits."
             if application and convert_scale_integer(node):
                 yield line_at(node.start_byte), CONVERT_SCALE_MESSAGE
@@ -963,7 +998,7 @@ def layout_errors(source, added_lines, path=""):
                 change = bisect_left(added_lines, first)
                 if change < len(added_lines) and added_lines[change] <= arrow:
                     yield first, MEMBER_CALL_MESSAGE
-            error = call_layout_error(node, source, line_starts, line_at)
+            error = None if compact else call_layout_error(node, source, line_starts, line_at)
             if error is not None:
                 yield error
         elif node.type in ("init_declarator", "assignment_expression"):
@@ -1088,7 +1123,7 @@ def main():
             formatted = format_braced_argument_indentation(
                 formatted, range(1, len(starts_of_lines(formatted)) + 1),
                 keep_width=True)
-            formatted = format_qstring_arg_chains(formatted)
+            formatted = join_short_argument_lists(format_qstring_arg_chains(formatted))
         if formatted != source:
             path.write_bytes(formatted)
 

@@ -120,10 +120,10 @@
     },
     {
       "id": "call.single-line",
-      "scope": "Multiline calls with one single-line argument.",
+      "scope": "Multiline calls whose arguments are each a single line.",
       "exceptions": "Pipeline stages, chained receivers, comments in argument gaps and lines exceeding the column limit.",
       "diagnostic": "Report a call that fits on one physical line.",
-      "fix": "Join the call manually.",
+      "fix": "Join multiple arguments with comma-space. Join single-argument calls manually.",
       "implementations": {
         "python": {
           "match": "^Keep the call on one line when it fits\\.$",
@@ -712,6 +712,16 @@
             "line": 2,
             "fix": false
           }
+        ]
+      }
+    },
+    {
+      "id": "short-call-multiple-arguments",
+      "before": "fixtures/short-call-multiple-arguments/before.cpp",
+      "after": "fixtures/short-call-multiple-arguments/after.cpp",
+      "expect": {
+        "python": [
+          { "rule": "call.single-line", "line": 2, "fix": true }
         ]
       }
     },

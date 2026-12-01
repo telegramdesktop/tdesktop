@@ -1,5 +1,3 @@
 void setup() {
-	bind(
-		[=] { notify(); },
-		state);
+	bind([=] { notify(); }, state);
 }

@@ -1,4 +1,4 @@
 void draw() {
-	paint(first,
-		second);
+	paint(firstParameterOfTheRectangleBeingPainted,
+		secondParameterOfTheRectangleBeingPainted);
 }
