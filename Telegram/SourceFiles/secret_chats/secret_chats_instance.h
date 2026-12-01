@@ -298,6 +298,8 @@ private:
 	bool _refusedDifferenceDropped = false;
 	static constexpr auto kMaxRefusedInbound = 1024;
 
+	void scheduleHintRefresh();
+	base::Timer _hintTimer;
 	rpl::lifetime _lifetime;
 
 };

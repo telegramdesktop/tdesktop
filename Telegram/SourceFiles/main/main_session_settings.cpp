@@ -53,7 +53,8 @@ void SessionSettings::setNewSecretChatsEnabled(bool enabled) {
 
 QByteArray SessionSettings::serialize() const {
 	const auto autoDownload = _autoDownload.serialize();
-	auto size = sizeof(qint32) // kVersionTag
+	auto size = sizeof(qint64)
+		+ sizeof(qint32) // kVersionTag
 		+ sizeof(qint32) // kVersion
 		+ sizeof(qint32)
 		+ sizeof(qint32) // _selectorTab
@@ -247,6 +248,7 @@ QByteArray SessionSettings::serialize() const {
 		stream << qint32(_newSecretChatsEnabled
 			? int(*_newSecretChatsEnabled)
 			: -1);
+		stream << _secretChatHintUntil;
 	}
 
 	Ensures(result.size() == size);
@@ -847,6 +849,10 @@ void SessionSettings::addFromSerialized(
 	if (!stream.atEnd()) {
 		stream >> newSecretChatsEnabled;
 	}
+	auto hintUntil = qint64(0);
+	if (!stream.atEnd()) {
+		stream >> hintUntil;
+	}
 	if (stream.status() != QDataStream::Ok) {
 		LOG(("App Error: "
 			"Bad data for SessionSettings::addFromSerialized()"));
@@ -856,6 +862,7 @@ void SessionSettings::addFromSerialized(
 		&& !_autoDownload.setFromSerialized(autoDownload)) {
 		return;
 	}
+	_secretChatHintUntil = hintUntil;
 	_newSecretChatsEnabled = (newSecretChatsEnabled == -1)
 		? std::nullopt
 		: std::optional(newSecretChatsEnabled == 1);

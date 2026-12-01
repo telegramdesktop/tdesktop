@@ -40,6 +40,12 @@ public:
 
 	[[nodiscard]] bool newSecretChatsEnabled() const;
 	[[nodiscard]] rpl::producer<bool> newSecretChatsEnabledValue() const;
+	[[nodiscard]] qint64 secretChatHintUntil() const {
+		return _secretChatHintUntil;
+	}
+	void setSecretChatHintUntil(qint64 until) {
+		_secretChatHintUntil = until;
+	}
 	void setNewSecretChatsEnabled(bool enabled);
 
 	[[nodiscard]] QByteArray serialize() const;
@@ -214,6 +220,7 @@ public:
 	-> const std::vector<Data::ReactionId> &;
 
 private:
+	qint64 _secretChatHintUntil = 0;
 	std::optional<bool> _newSecretChatsEnabled;
 	rpl::event_stream<bool> _newSecretChatsEnabledChanges;
 	static constexpr auto kDefaultSupportChatsLimitSlice = 7 * 24 * 60 * 60;

@@ -108,6 +108,20 @@ Instance::Instance(not_null<Main::Session*> session)
 	}, _lifetime);
 }
 
+void Instance::scheduleHintRefresh() {
+	if (_hintTimer.isActive()) {
+		return;
+	}
+	_hintTimer.setCallback([=] {
+		const auto until = _session->local().computeSecretChatHintUntil();
+		if (until && *until != _session->settings().secretChatHintUntil()) {
+			_session->settings().setSecretChatHintUntil(*until);
+			_session->saveSettings();
+		}
+	});
+	_hintTimer.callOnce(0);
+}
+
 Instance::~Instance() {
 	for (const auto &send : _existingDocumentSends) {
 		RemoveSendTempFile(send->tempPath);
@@ -159,6 +173,7 @@ void Instance::start() {
 		(void)loadStoredChat(id);
 		replayDeferredInbound(id);
 	}
+	scheduleHintRefresh();
 	deliverDeletionActions();
 	scheduleDeletionRetry();
 
@@ -320,6 +335,7 @@ void Instance::deleteChat(
 		i->second->wipeSecrets();
 		_chats.erase(i);
 	}
+	scheduleHintRefresh();
 	_deferredInboundRetry.remove(id);
 	_unknownKeyRetry.remove(id);
 	_replayDeferredAgain.remove(id);
@@ -871,6 +887,7 @@ bool Instance::writeHead(
 		SecretChatId id,
 		int64 msgId,
 		const QByteArray &head) {
+	scheduleHintRefresh();
 	return _session->local().writeSecretChatHead(id, msgId, head);
 }
 
@@ -899,10 +916,12 @@ auto Instance::loadHistoryPayloads(
 bool Instance::removeHistoryRecords(
 		SecretChatId id,
 		const std::vector<int64> &msgIds) {
+	scheduleHintRefresh();
 	return _session->local().removeSecretChatHistoryRecords(id, msgIds);
 }
 
 bool Instance::clearHistory(SecretChatId id) {
+	scheduleHintRefresh();
 	return _session->local().clearSecretChatHistory(id);
 }
 
