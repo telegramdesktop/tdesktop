@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_api.h"
 #include "wallet/wallet_collectible_record.h"
 #include "wallet/wallet_custody.h"
+#include "wallet/wallet_session_staking.h"
 #include "wallet/wallet_transfer_store.h"
 #include "wallet/wallet_unlock.h"
 
@@ -253,6 +254,7 @@ struct TransferItem {
 	bool incoming = false;
 	TransferGiftMove giftMove = TransferGiftMove::None;
 	TransferOnchainGift onchainGift = TransferOnchainGift::None;
+	TransferStaking staking = TransferStaking::None;
 	TransferOnchainOffer onchainOffer;
 	QString counterparty;
 	bool counterpartyBounceable = false; // as served or as sent, raw is UQ
@@ -874,6 +876,8 @@ public:
 	[[nodiscard]] QString existingWaltBalanceUrl() const;
 	[[nodiscard]] rpl::producer<QString> existingWaltBalanceUrlValue();
 	[[nodiscard]] rpl::producer<std::optional<int64>> parkedBalanceNanoValue();
+	void requestStakingInfo(Fn<void(std::optional<StakingInfo>)> done);
+	void cancelStakingInfoRequest();
 
 	// One live send box owns one preview identity until its lifetime ends.
 	// Edits replace only that owner's queued request, preserving its place
@@ -1332,6 +1336,7 @@ private:
 	bool _gaslessRefreshing = false;
 	rpl::variable<QString> _existingWaltBalanceUrl;
 	mtpRequestId _waltBalanceRequestId = 0;
+	mtpRequestId _stakingInfoRequestId = 0;
 	bool _waltBalanceRequested = false;
 	// Checking and Empty hide a record: an empty unused one is dropped silently.
 	enum class ParkedFunds : uchar {

@@ -28,6 +28,7 @@ class SessionShow;
 } // namespace Main
 
 namespace Ui {
+struct FeatureListEntry;
 class FlatLabel;
 class GenericBox;
 class RpWidget;
@@ -181,6 +182,26 @@ void AddAddressPlate(
 
 [[nodiscard]] not_null<Ui::TableLayout*> AddDetailsTableFrame(
 	not_null<Ui::VerticalLayout*> container);
+
+void AddWalletLottie(
+	not_null<Ui::GenericBox*> box,
+	const style::margins &margin = style::margins(),
+	Ui::VerticalLayout *container = nullptr);
+
+void AddDetailsAmountHeader(
+	not_null<Ui::VerticalLayout*> layout,
+	const TransferItem &item,
+	int topSkip,
+	int bottomSkip,
+	rpl::producer<FiatRate> rate = nullptr,
+	const QString &unit = QString());
+
+void AddWalletFeaturesBody(
+	not_null<Ui::GenericBox*> box,
+	rpl::producer<QString> title,
+	rpl::producer<QString> subtitle,
+	const std::vector<Ui::FeatureListEntry> &features,
+	rpl::producer<QString> button);
 
 void FillMenu(
 	std::shared_ptr<Main::SessionShow> show,

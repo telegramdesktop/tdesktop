@@ -1839,7 +1839,8 @@ void SetDirectedAmount(
 			// Withdrawal by direction, with the date and the amount. That
 			// is exactly the graceful degradation this constructor exists
 			// for, so no lang key is invented for it.
-		}, [](const MTPDwalletTransactionPeerStaking &) {
+		}, [&](const MTPDwalletTransactionPeerStaking &data) {
+			ReadStakingAction(result, data.vaction());
 		});
 		if (const auto nft = data.vnft()) {
 			if (auto record = CollectibleFromServer(session, *nft)) {
@@ -2334,6 +2335,7 @@ void Session::setPanel(std::unique_ptr<Ui::SeparatePanel> panel) {
 		_stateApi.request(base::take(_waltBalanceRequestId)).cancel();
 		_waltBalanceRequested = false;
 		_existingWaltBalanceUrl = QString();
+		cancelStakingInfoRequest();
 		_windowSend.operationId.clear();
 	}
 }
@@ -8506,6 +8508,7 @@ bool HistoryTransferHidden(const TransferItem &item, int64 minNanos) {
 		|| (item.kind == Kind::PeerTransfer);
 	return transfer
 		&& (item.onchainGift == TransferOnchainGift::None)
+		&& (item.staking == TransferStaking::None)
 		&& TransferMagnitudeBelowMinimum(item.amountNano, minNanos);
 }
 

@@ -57,4 +57,10 @@ void AddOnchainGiftDetailsRows(
 	not_null<Main::Session*> session,
 	const TransferItem &item);
 
+void AddGramValueTableRow(
+	not_null<Ui::TableLayout*> table,
+	not_null<Main::Session*> session,
+	rpl::producer<QString> label,
+	int64 amountNano);
+
 } // namespace Wallet

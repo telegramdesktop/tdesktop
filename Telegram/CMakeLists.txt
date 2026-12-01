@@ -2663,6 +2663,7 @@ PRIVATE
     wallet/wallet_fiat.h
     wallet/wallet_gift_move_presentation.cpp
     wallet/wallet_gift_move_presentation.h
+    wallet/wallet_info_island.h
     wallet/wallet_key_protection.cpp
     wallet/wallet_key_protection.h
     wallet/wallet_move_to_gifts.cpp
@@ -2695,8 +2696,12 @@ PRIVATE
     wallet/wallet_session_onchain_gifts.h
     wallet/wallet_session_served.cpp
     wallet/wallet_session_served.h
+    wallet/wallet_session_staking.cpp
+    wallet/wallet_session_staking.h
     wallet/wallet_session_waits.cpp
     wallet/wallet_session_waits.h
+    wallet/wallet_staking.cpp
+    wallet/wallet_staking.h
     wallet/wallet_stream.cpp
     wallet/wallet_stream.h
     wallet/wallet_ton_connect.cpp

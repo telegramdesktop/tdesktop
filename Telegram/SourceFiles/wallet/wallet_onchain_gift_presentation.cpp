@@ -206,7 +206,9 @@ void PaintOnchainGiftPill(
 	return funding - price - serviceFee;
 }
 
-void AddOfferMoneyRow(
+} // namespace
+
+void AddGramValueTableRow(
 		not_null<Ui::TableLayout*> table,
 		not_null<Main::Session*> session,
 		rpl::producer<QString> label,
@@ -226,8 +228,6 @@ void AddOfferMoneyRow(
 			st::defaultPopupMenu,
 			helper.context()));
 }
-
-} // namespace
 
 bool ShowsOnchainGift(const TransferItem &item) {
 	return (item.onchainGift != TransferOnchainGift::None);
@@ -334,7 +334,11 @@ void AddOnchainGiftDetailsRows(
 			rpl::producer<QString> label,
 			std::optional<int64> amountNano) {
 		if (amountNano) {
-			AddOfferMoneyRow(table, session, std::move(label), *amountNano);
+			AddGramValueTableRow(
+				table,
+				session,
+				std::move(label),
+				*amountNano);
 		}
 	};
 	if (item.onchainGift == TransferOnchainGift::Reprice) {
