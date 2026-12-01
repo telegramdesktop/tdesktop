@@ -1368,24 +1368,9 @@ void HistoryWidget::refreshTabbedPanel() {
 
 void HistoryWidget::initVoiceRecordBar() {
 	_voiceRecordBar->setStartRecordingFilter([=] {
-		const auto error = [&]() -> Data::SendError {
-			if (_peer) {
-				using namespace HistoryView::Controls;
-				if (const auto error = RecordRestrictionError(
-						_peer,
-						_send->type() == Ui::SendButton::Type::Round)) {
-					return error;
-				}
-			}
-			return {};
-		}();
-		if (error) {
-			Data::ShowSendErrorToast(controller(), _peer, error);
-			return true;
-		} else if (showSlowmodeError()) {
-			return true;
-		}
-		return false;
+		return _peer;
+	}, [=] {
+		return showSlowmodeError();
 	});
 	_voiceRecordBar->setTTLFilter([=] {
 		if (_editMsgId) {
@@ -1479,13 +1464,16 @@ void HistoryWidget::initVoiceRecordBar() {
 
 	_voiceRecordBar->recordingTipRequests(
 	) | rpl::on_next([=] {
-		Core::App().settings().setRecordVideoMessages(
-			!Core::App().settings().recordVideoMessages());
+		const auto textOnly = _voiceRecordBar->recordTextOnly();
+		if (!textOnly) {
+			Core::App().settings().setRecordVideoMessages(
+				!Core::App().settings().recordVideoMessages());
+		}
 		updateSendButtonType();
 		switch (_send->type()) {
 		case Ui::SendButton::Type::Record: {
 			const auto can = Webrtc::RecordAvailability::VideoAndAudio;
-			controller()->showToast((_recordAvailability == can)
+			controller()->showToast((_recordAvailability == can && !textOnly)
 				? tr::lng_record_voice_tip(tr::now)
 				: tr::lng_record_hold_tip(tr::now));
 		} break;
@@ -6311,7 +6299,9 @@ auto HistoryWidget::computeSendButtonType() const {
 	} else if (showRecordButton()) {
 		const auto both = Webrtc::RecordAvailability::VideoAndAudio;
 		const auto video = Core::App().settings().recordVideoMessages();
-		return (video && _recordAvailability == both)
+		return (video
+			&& _recordAvailability == both
+			&& !_voiceRecordBar->recordTextOnly())
 			? Type::Round
 			: Type::Record;
 	}
@@ -7111,16 +7101,8 @@ void HistoryWidget::updateSendButtonType() {
 	const auto type = showStopButton()
 		? Type::Stop
 		: computeSendButtonType();
-	const auto forbidden = [&] {
-		if (type != Type::Record && type != Type::Round) {
-			return false;
-		}
-		if (!_peer) {
-			return false;
-		}
-		using namespace HistoryView::Controls;
-		return !!RecordRestrictionError(_peer, type == Type::Round);
-	}();
+	const auto forbidden = (type == Type::Record || type == Type::Round)
+		&& _voiceRecordBar->recordForbidden(type == Type::Round);
 	// This logic is duplicated in ChatWidget.
 	const auto disabledBySlowmode = _peer
 		&& _peer->slowmodeApplied()

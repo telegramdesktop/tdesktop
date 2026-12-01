@@ -9,16 +9,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_send_progress.h"
 #include "base/event_filter.h"
+#include "base/qt_signal_producer.h"
 #include "base/random.h"
 #include "base/timer.h"
 #include "base/unixtime.h"
 #include "calls/calls_instance.h"
 #include "chat_helpers/compose/compose_show.h"
 #include "core/application.h"
+#include "core/core_settings.h"
 #include "data/data_chat_participant_status.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_session.h"
+#include "data/data_user.h"
 #include "history/view/controls/history_view_voice_live_text.h"
 #include "history/view/controls/history_view_voice_record_button.h"
 #include "history/history_item_components.h"
@@ -36,6 +39,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/media_video_encode.h"
 #include "media/media_video_frames.h"
 #include "settings/sections/settings_dictation.h"
+#include "speech/speech_catalog.h"
 #include "speech/speech_recognizer.h"
 #include "speech/speech_settings.h"
 #include "storage/storage_account.h"
@@ -63,6 +67,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_media_player.h"
 
 #include <tgcalls/VideoCaptureInterface.h>
+
+#include <QtGui/QGuiApplication>
+#include <QtGui/QInputMethod>
 
 namespace HistoryView::Controls {
 namespace {
@@ -392,6 +399,31 @@ void SoundedPreview::subscribeToUpdates(Fn<void()> callback) {
 		.waveform = std::move(data.waveform),
 		.duration = data.duration,
 	};
+}
+
+[[nodiscard]] bool VoiceMessagesForbidden(PeerData *peer) {
+	const auto user = peer ? peer->asUser() : nullptr;
+	return user && (user->flags() & UserDataFlag::VoiceMessagesForbidden);
+}
+
+[[nodiscard]] Data::SendError VoiceRecordError(not_null<PeerData*> peer) {
+	const auto error = Data::RestrictionError(
+		peer,
+		ChatRestriction::SendVoiceMessages);
+	return (error
+		&& VoiceMessagesForbidden(peer)
+		&& !Data::RestrictionError(peer, ChatRestriction::SendOther)
+		&& Speech::Recognizer::Ready(&peer->session()))
+		? Data::SendError()
+		: error;
+}
+
+[[nodiscard]] Data::SendError RecordError(
+		not_null<PeerData*> peer,
+		bool round) {
+	return round
+		? Data::RestrictionError(peer, ChatRestriction::SendVideoMessages)
+		: VoiceRecordError(peer);
 }
 
 void PaintWaveform(
@@ -2791,7 +2823,7 @@ void VoiceRecordBar::init() {
 				|| e->type() == QEvent::MouseButtonRelease);
 	}) | rpl::on_next([=](not_null<QEvent*> e) {
 		if (e->type() == QEvent::MouseButtonPress) {
-			if (_startRecordingFilter && _startRecordingFilter()) {
+			if (startRefused()) {
 				return;
 			}
 			prepareOnSendPress();
@@ -2901,8 +2933,63 @@ void VoiceRecordBar::visibilityAnimate(bool show, Fn<void()> &&callback) {
 		st::universalDuration);
 }
 
-void VoiceRecordBar::setStartRecordingFilter(FilterCallback &&callback) {
+void VoiceRecordBar::setStartRecordingFilter(
+		Fn<PeerData*()> peer,
+		FilterCallback &&callback) {
+	_peer = std::move(peer);
 	_startRecordingFilter = std::move(callback);
+}
+
+bool VoiceRecordBar::recordForbidden(bool round) const {
+	const auto peer = currentPeer();
+	return peer && !!RecordError(peer, round);
+}
+
+bool VoiceRecordBar::recordTextOnly() const {
+	const auto peer = currentPeer();
+	return VoiceMessagesForbidden(peer) && !VoiceRecordError(peer);
+}
+
+PeerData *VoiceRecordBar::currentPeer() const {
+	return _peer ? _peer() : nullptr;
+}
+
+bool VoiceRecordBar::startRefused() {
+	const auto peer = currentPeer();
+	if (peer) {
+		const auto round = (_send->type() == Ui::SendButton::Type::Round);
+		if (const auto error = RecordError(peer, round)) {
+			Data::ShowSendErrorToast(_show, peer, error);
+			return true;
+		}
+	}
+	if (_startRecordingFilter && _startRecordingFilter()) {
+		return true;
+	} else if (!isRecording()) {
+		_textOnlyRefusal = VoiceMessagesForbidden(peer)
+			? Data::RestrictionError(
+				peer,
+				ChatRestriction::SendVoiceMessages).text
+			: QString();
+	}
+	return false;
+}
+
+bool VoiceRecordBar::voiceSendRefused() {
+	const auto peer = currentPeer();
+	if (!_textOnlyRefusal.isEmpty()) {
+		_show->showToast(_textOnlyRefusal);
+	} else if (_recordingVideo) {
+		return false;
+	} else if (VoiceMessagesForbidden(peer)) {
+		Data::ShowSendErrorToast(
+			_show,
+			peer,
+			Data::RestrictionError(peer, ChatRestriction::SendVoiceMessages));
+	} else {
+		return false;
+	}
+	return true;
 }
 
 void VoiceRecordBar::setTTLFilter(FilterCallback &&callback) {
@@ -2952,7 +3039,7 @@ void VoiceRecordBar::startRecordingAndLock(bool round) {
 			: Ui::SendButton::Type::Record;
 		_send->setState(std::move(sendState));
 	}
-	if (_startRecordingFilter && _startRecordingFilter()) {
+	if (startRefused()) {
 		_send->setState(was);
 		return;
 	}
@@ -3250,7 +3337,14 @@ void VoiceRecordBar::recordUpdated(quint16 level, int samples) {
 void VoiceRecordBar::stop(bool send) {
 	if (isHidden() && !send) {
 		return;
-	} else if (send && _pauseInsteadSend) {
+	}
+	const auto refused = send && voiceSendRefused();
+	if (refused && !_lock->isLocked()) {
+		stop(false);
+		return;
+	} else if (refused && _recordingSamples < kMaxSamples) {
+		return;
+	} else if (send && (refused || _pauseInsteadSend)) {
 		_fullRecord = true;
 		stopRecording(StopType::Listen);
 		_lockShowing = false;
@@ -3571,7 +3665,7 @@ void VoiceRecordBar::drawMessage(QPainter &p, float64 recordActive) {
 }
 
 void VoiceRecordBar::requestToSendWithOptions(Api::SendOptions options) {
-	if (isListenState()) {
+	if (isListenState() && !voiceSendRefused()) {
 		if (takeTTLState()) {
 			options.ttlSeconds = std::numeric_limits<int>::max();
 		}
@@ -3649,13 +3743,26 @@ rpl::producer<not_null<QEvent*>> VoiceRecordBar::lockViewportEvents() const {
 }
 
 rpl::producer<> VoiceRecordBar::updateSendButtonTypeRequests() const {
+	const auto &catalog = Core::App().speechCatalog();
 	return rpl::merge(
 		::Media::Capture::instance()->startedChanges(
 		) | rpl::filter([=] {
 			// Perhaps a voice is recording from another place.
 			return !isActive();
 		}) | rpl::to_empty,
-		_listenChanges.events());
+		_listenChanges.events(),
+		rpl::merge(
+			catalog.updates(),
+			catalog.supportedValue(
+				&_show->session()
+			) | rpl::skip(1) | rpl::to_empty,
+			Core::App().settings().saveDelayedRequests(),
+			base::qt_signal_producer(
+				QGuiApplication::inputMethod(),
+				&QInputMethod::localeChanged)
+		) | rpl::filter([=] {
+			return VoiceMessagesForbidden(currentPeer());
+		}));
 }
 
 rpl::producer<> VoiceRecordBar::recordingTipRequests() const {
@@ -3867,15 +3974,6 @@ bool VoiceRecordBar::createVideoRecorder() {
 	}, _videoCapturerLifetime);
 
 	return true;
-}
-
-Data::SendError RecordRestrictionError(
-		not_null<PeerData*> peer,
-		bool round) {
-	const auto restriction = round
-		? ChatRestriction::SendVideoMessages
-		: ChatRestriction::SendVoiceMessages;
-	return Data::RestrictionError(peer, restriction);
 }
 
 } // namespace HistoryView::Controls

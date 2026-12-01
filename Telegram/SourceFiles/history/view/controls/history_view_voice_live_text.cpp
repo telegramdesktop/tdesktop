@@ -31,7 +31,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "support/support_helper.h"
 #include "ui/effects/animation_value.h"
 #include "ui/layers/generic_box.h"
-#include "ui/text/format_values.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/menu/menu_action.h"
@@ -589,30 +588,20 @@ void VoiceLiveText::refresh() {
 void VoiceLiveText::refresh(Composed value) {
 	using State = Speech::Recognizer::State;
 	const auto state = _recognizer->state();
-	const auto downloading = (state == State::Downloading);
 	_shown = std::move(value.text);
 	_marked = std::move(value.marked);
 	const auto content = _fixed
 		|| (_head && !_head->isEmpty())
 		|| !_kept.empty()
 		|| !_recognizer->units().empty();
-	if (!content
-		&& (state == State::Unavailable || (_paused && !downloading))) {
+	if (!_recognizer->downloaded()
+		|| (!content && (state == State::Unavailable || _paused))) {
 		_menu = nullptr;
 		hide();
 		return;
 	}
 	if (content) {
 		_text.setMarkedText(st::historyTextStyle, _marked, kTextOptions);
-	} else if (downloading) {
-		const auto progress = _recognizer->progress();
-		_text.setText(
-			st::historyTextStyle,
-			tr::lng_dictation_downloading(
-				tr::now,
-				lt_progress,
-				Ui::FormatDownloadText(progress.ready, progress.total)),
-			kTextOptions);
 	} else {
 		_text.setText(
 			st::historyTextStyle,

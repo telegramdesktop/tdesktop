@@ -45,6 +45,19 @@ constexpr auto kIdentifierWindowMs = 30 * 1000;
 	};
 }
 
+[[nodiscard]] std::optional<Route> InitialRoute(
+		const ModelList &list,
+		const RouteContext &context) {
+	auto route = StartingRoute(list, context);
+	if (route && context.enabled.empty()) {
+		const auto remembered = RememberedLanguage();
+		if (auto saved = RouteFor(list, context, *route, remembered)) {
+			route = std::move(saved);
+		}
+	}
+	return route;
+}
+
 [[nodiscard]] FFmpeg::SwresamplePointer MakeResampler() {
 	auto mono = AVChannelLayout AV_CHANNEL_LAYOUT_MONO;
 	return FFmpeg::MakeSwresamplePointer(
@@ -160,21 +173,13 @@ Recognizer::Recognizer(not_null<Main::Session*> session)
 	_shared->swr = MakeResampler();
 	_shared->broken = !_shared->swr;
 
-	const auto &catalog = Core::App().speechCatalog();
-	const auto &list = catalog.list();
-	auto route = StartingRoute(list, _context);
+	auto route = InitialRoute(Core::App().speechCatalog().list(), _context);
 	if (!route) {
 		_acquired = true;
 		_state = State::Unavailable;
 		return;
 	}
 	_automatic = _context.enabled.empty();
-	if (_automatic) {
-		const auto remembered = RememberedLanguage();
-		if (auto saved = RouteFor(list, _context, *route, remembered)) {
-			route = std::move(saved);
-		}
-	}
 	const auto shown = _automatic ? QString() : route->bases.front();
 	startRoute(std::move(*route), shown);
 	acquire();
@@ -195,6 +200,17 @@ Recognizer::~Recognizer() {
 bool Recognizer::Allowed(not_null<Main::Session*> session) {
 	return LiveTextEnabled()
 		&& Core::App().speechCatalog().store().usable(session);
+}
+
+bool Recognizer::Ready(not_null<Main::Session*> session) {
+	if (!Allowed(session)) {
+		return false;
+	}
+	const auto context = Context(session);
+	const auto route = InitialRoute(
+		Core::App().speechCatalog().list(),
+		context);
+	return route && context.downloaded(route->key);
 }
 
 Fn<void(gsl::span<const int16>)> Recognizer::tap() const {
@@ -304,8 +320,8 @@ Recognizer::State Recognizer::state() const {
 	return _state;
 }
 
-Progress Recognizer::progress() const {
-	return _progress;
+bool Recognizer::downloaded() const {
+	return _route && _context.downloaded(_route->key);
 }
 
 const QString &Recognizer::text() const {
@@ -350,21 +366,12 @@ void Recognizer::startRoute(Route route, QString shown) {
 	_models = nullptr;
 	_acquired = false;
 	_state = State::Listening;
-	_progress = Progress();
 	_units.clear();
 	_committed = _stable = 0;
 	_shown = std::move(shown);
 	rebuild();
 	if (_locked) {
 		publish({});
-	}
-	auto &store = Core::App().speechCatalog().store();
-	const auto key = _route->key;
-	_download.destroy();
-	if (!store.downloaded(key)) {
-		store.progressValue(key) | rpl::on_next([=](Progress progress) {
-			downloading(progress);
-		}, _download);
 	}
 	_notify.call();
 }
@@ -379,23 +386,15 @@ void Recognizer::acquire() {
 		}));
 }
 
-void Recognizer::downloading(Progress progress) {
-	_state = (progress.total > 0) ? State::Downloading : State::Listening;
-	_progress = progress;
-	_notify.call();
-}
-
 void Recognizer::ready(
 		uint64 generation,
 		std::shared_ptr<const tinyasr_models> models) {
 	if (generation != _generation) {
 		return;
 	}
-	_download.destroy();
 	_acquired = true;
 	_models = std::move(models);
 	_state = _models ? State::Listening : State::Unavailable;
-	_progress = Progress();
 	if (_locked) {
 		submit();
 	}

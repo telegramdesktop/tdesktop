@@ -28,7 +28,6 @@ class Recognizer final : public base::has_weak_ptr {
 public:
 	enum class State : uchar {
 		Listening,
-		Downloading,
 		Unavailable,
 	};
 	struct Unit {
@@ -42,6 +41,7 @@ public:
 	~Recognizer();
 
 	[[nodiscard]] static bool Allowed(not_null<Main::Session*> session);
+	[[nodiscard]] static bool Ready(not_null<Main::Session*> session);
 
 	[[nodiscard]] Fn<void(gsl::span<const int16>)> tap() const;
 	void lock();
@@ -52,7 +52,7 @@ public:
 
 	[[nodiscard]] rpl::producer<> updates() const;
 	[[nodiscard]] State state() const;
-	[[nodiscard]] Progress progress() const;
+	[[nodiscard]] bool downloaded() const;
 	[[nodiscard]] const QString &text() const;
 	[[nodiscard]] int stableLength() const;
 	[[nodiscard]] const std::vector<Unit> &units() const;
@@ -85,7 +85,6 @@ private:
 
 	void startRoute(Route route, QString shown);
 	void acquire();
-	void downloading(Progress progress);
 	void ready(
 		uint64 generation,
 		std::shared_ptr<const tinyasr_models> models);
@@ -133,9 +132,7 @@ private:
 	std::vector<Unit> _units;
 	QString _text;
 	QString _shown;
-	Progress _progress;
 	base::Timer _checkTimer;
-	rpl::lifetime _download;
 	rpl::event_stream<> _updates;
 	SingleQueuedInvokation _notify;
 	uint64 _generation = 0;

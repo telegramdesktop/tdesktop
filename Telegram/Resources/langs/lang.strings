@@ -9626,7 +9626,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_dictation_info_sample" = "Hey! Running ten minutes late, see you at the café near the station";
 "lng_dictation_listening" = "Listening…";
 "lng_dictation_detecting" = "Detecting…";
-"lng_dictation_downloading" = "Downloading model… {progress}";
 "lng_dictation_enhance" = "Enhance";
 "lng_dictation_enhancing" = "Enhancing…";
 "lng_dictation_all_styles" = "All Styles";

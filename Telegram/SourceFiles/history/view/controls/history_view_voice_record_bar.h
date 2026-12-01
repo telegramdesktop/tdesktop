@@ -20,10 +20,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 struct VoiceData;
 class PeerData;
 
-namespace Data {
-struct SendError;
-} // namespace Data
-
 namespace style {
 struct RecordBar;
 } // namespace style
@@ -113,10 +109,14 @@ public:
 
 	void requestToSendWithOptions(Api::SendOptions options);
 
-	void setStartRecordingFilter(FilterCallback &&callback);
+	void setStartRecordingFilter(
+		Fn<PeerData*()> peer,
+		FilterCallback &&callback);
 	void setTTLFilter(FilterCallback &&callback);
 	void setPauseInsteadSend(bool pauseInsteadSend);
 
+	[[nodiscard]] bool recordForbidden(bool round) const;
+	[[nodiscard]] bool recordTextOnly() const;
 	[[nodiscard]] bool isRecording() const;
 	[[nodiscard]] bool isRecordingLocked() const;
 	[[nodiscard]] bool isLockPresent() const;
@@ -149,6 +149,10 @@ private:
 
 	void recordUpdated(quint16 level, int samples);
 	void checkTipRequired();
+
+	[[nodiscard]] PeerData *currentPeer() const;
+	[[nodiscard]] bool startRefused();
+	[[nodiscard]] bool voiceSendRefused();
 
 	void stop(bool send);
 	void stopRecording(StopType type, bool ttlBeforeHide = false);
@@ -226,6 +230,8 @@ private:
 
 	Ui::Text::String _message;
 
+	Fn<PeerData*()> _peer;
+	QString _textOnlyRefusal;
 	FilterCallback _startRecordingFilter;
 	FilterCallback _hasTTLFilter;
 
@@ -266,9 +272,5 @@ private:
 	Ui::Animations::Simple _showAnimation;
 
 };
-
-[[nodiscard]] Data::SendError RecordRestrictionError(
-	not_null<PeerData*> peer,
-	bool round);
 
 } // namespace HistoryView::Controls

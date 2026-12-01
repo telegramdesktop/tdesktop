@@ -1518,6 +1518,12 @@ void ComposeControls::setHistory(SetHistoryArgs &&args) {
 	if (_history == history) {
 		return;
 	}
+	const auto user = _history ? _history->peer->asUser() : nullptr;
+	if (user
+		&& (user->flags() & UserDataFlag::VoiceMessagesForbidden)
+		&& _voiceRecordBar->isActive()) {
+		_voiceRecordBar->dismiss();
+	}
 	untrackThreadFieldVisibility();
 	unregisterDraftSources();
 	_history = history;
@@ -4520,24 +4526,9 @@ void ComposeControls::initVoiceRecordBar() {
 	}, _recordingStateLifetime);
 
 	_voiceRecordBar->setStartRecordingFilter([=] {
-		const auto error = [&]() -> Data::SendError {
-			const auto peer = _history ? _history->peer.get() : nullptr;
-			if (peer) {
-				if (const auto error = Controls::RecordRestrictionError(
-						peer,
-						_send->type() == Ui::SendButton::Type::Round)) {
-					return error;
-				}
-			}
-			return {};
-		}();
-		if (error) {
-			Data::ShowSendErrorToast(_show, _history->peer, error);
-			return true;
-		} else if (_showSlowmodeError && _showSlowmodeError()) {
-			return true;
-		}
-		return false;
+		return _history ? _history->peer.get() : nullptr;
+	}, [=] {
+		return _showSlowmodeError && _showSlowmodeError();
 	});
 
 	_voiceRecordBar->setTTLFilter([=] {
@@ -4553,13 +4544,16 @@ void ComposeControls::initVoiceRecordBar() {
 
 	_voiceRecordBar->recordingTipRequests(
 	) | rpl::on_next([=] {
-		Core::App().settings().setRecordVideoMessages(
-			!Core::App().settings().recordVideoMessages());
+		const auto textOnly = _voiceRecordBar->recordTextOnly();
+		if (!textOnly) {
+			Core::App().settings().setRecordVideoMessages(
+				!Core::App().settings().recordVideoMessages());
+		}
 		updateSendButtonType();
 		switch (_send->type()) {
 		case Ui::SendButton::Type::Record: {
 			const auto both = Webrtc::RecordAvailability::VideoAndAudio;
-			_show->showToast((_recordAvailability == both)
+			_show->showToast((_recordAvailability == both && !textOnly)
 				? tr::lng_record_voice_tip(tr::now)
 				: tr::lng_record_hold_tip(tr::now));
 		} break;
@@ -4968,7 +4962,9 @@ auto ComposeControls::computeSendButtonType() const {
 	} else if (showRecordButton()) {
 		const auto both = Webrtc::RecordAvailability::VideoAndAudio;
 		const auto video = Core::App().settings().recordVideoMessages();
-		return (video && _recordAvailability == both)
+		return (video
+			&& _recordAvailability == both
+			&& !_voiceRecordBar->recordTextOnly())
 			? Type::Round
 			: Type::Record;
 	} else if (showEditStarsButton()) {
@@ -5042,17 +5038,8 @@ void ComposeControls::updateSendButtonType() {
 	const auto type = showStopButton()
 		? Type::Stop
 		: computeSendButtonType();
-	const auto forbidden = [&] {
-		if (type != Type::Record && type != Type::Round) {
-			return false;
-		}
-		if (!_history) {
-			return false;
-		}
-		return !!Controls::RecordRestrictionError(
-			_history->peer,
-			type == Type::Round);
-	}();
+	const auto forbidden = (type == Type::Record || type == Type::Round)
+		&& _voiceRecordBar->recordForbidden(type == Type::Round);
 	const auto delay = [&] {
 		return (type != Type::Cancel
 			&& type != Type::Save
