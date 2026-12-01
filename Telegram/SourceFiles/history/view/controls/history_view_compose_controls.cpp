@@ -5070,6 +5070,7 @@ void ComposeControls::initVoiceRecordBar() {
 			&& _field
 			&& _field->isVisible()
 			&& Data::CanSendTexts(_history->peer, !_topicRootId)
+			&& !_history->peer->isSecretChat()
 			&& request->check(Command::ComposeAiApplyInPlace, 1)
 			&& request->handle([=] {
 				triggerAiApplyInPlace();
@@ -5946,6 +5947,9 @@ bool ComposeControls::updateLikeShown() {
 }
 
 void ComposeControls::showAiComposeBox() {
+	if (!_history || _history->peer->isSecretChat()) {
+		return;
+	}
 	const auto text = prepareTextForEditMsg();
 	if (text.text.isEmpty()) {
 		return;
@@ -6018,6 +6022,7 @@ bool ComposeControls::canSendAiComposeDirect() const {
 
 bool ComposeControls::hasEnoughLinesForAi() const {
 	return _history
+		&& !_history->peer->isSecretChat()
 		&& !_recording.current()
 		&& Ui::HasEnoughLinesForAi(&session(), _field);
 }

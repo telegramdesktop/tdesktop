@@ -530,20 +530,22 @@ void CaptionBox(
 		input,
 		[=](not_null<DocumentData*>) { return true; });
 
-	const auto aiButton = Ui::SetupCaptionAiButton({
-		.parent = input->parentWidget(),
-		.field = input,
-		.session = &controller->session(),
-		.show = controller->uiShow(),
-		.chatStyle = chatStyle,
-	});
-	rpl::combine(
-		box->sizeValue(),
-		input->geometryValue()
-	) | rpl::on_next([=](QSize, QRect) {
-		Ui::UpdateCaptionAiButtonGeometry(aiButton, input);
-		aiButton->raise();
-	}, aiButton->lifetime());
+	if (!peer->isSecretChat()) {
+		const auto aiButton = Ui::SetupCaptionAiButton({
+			.parent = input->parentWidget(),
+			.field = input,
+			.session = &controller->session(),
+			.show = controller->uiShow(),
+			.chatStyle = chatStyle,
+		});
+		rpl::combine(
+			box->sizeValue(),
+			input->geometryValue()
+		) | rpl::on_next([=](QSize, QRect) {
+			Ui::UpdateCaptionAiButtonGeometry(aiButton, input);
+			aiButton->raise();
+		}, aiButton->lifetime());
+	}
 
 	const auto sendMenuDetails = [=] { return details; };
 	struct Autocomplete {

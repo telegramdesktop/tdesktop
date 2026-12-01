@@ -255,20 +255,22 @@ void EditFileCaptionBox(
 				.allowPremiumEmoji = allow,
 				.fieldStyle = &st.files.caption,
 			});
-			const auto aiButton = Ui::SetupCaptionAiButton({
-				.parent = field->parentWidget(),
-				.field = field,
-				.session = &controller->session(),
-				.show = controller->uiShow(),
-				.chatStyle = chatStyle,
-			});
-			rpl::combine(
-				box->sizeValue(),
-				field->geometryValue()
-			) | rpl::on_next([=](QSize, QRect) {
-				Ui::UpdateCaptionAiButtonGeometry(aiButton, field);
-				aiButton->raise();
-			}, aiButton->lifetime());
+			if (!captionToPeer || !captionToPeer->isSecretChat()) {
+				const auto aiButton = Ui::SetupCaptionAiButton({
+					.parent = field->parentWidget(),
+					.field = field,
+					.session = &controller->session(),
+					.show = controller->uiShow(),
+					.chatStyle = chatStyle,
+				});
+				rpl::combine(
+					box->sizeValue(),
+					field->geometryValue()
+				) | rpl::on_next([=](QSize, QRect) {
+					Ui::UpdateCaptionAiButtonGeometry(aiButton, field);
+					aiButton->raise();
+				}, aiButton->lifetime());
+			}
 		}
 	}
 	field->setTextWithTags(std::move(currentCaption));
@@ -2499,13 +2501,15 @@ void SendFilesBox::setupCaption() {
 		refreshMessagesCount();
 	}, _caption->lifetime());
 
-	_aiButton = Ui::SetupCaptionAiButton({
-		.parent = this,
-		.field = _caption.data(),
-		.session = &_show->session(),
-		.show = _show,
-		.chatStyle = chatStyle,
-	});
+	if (!_toPeer->isSecretChat()) {
+		_aiButton = Ui::SetupCaptionAiButton({
+			.parent = this,
+			.field = _caption.data(),
+			.session = &_show->session(),
+			.show = _show,
+			.chatStyle = chatStyle,
+		});
+	}
 }
 
 void SendFilesBox::setupCaptionAutocomplete() {

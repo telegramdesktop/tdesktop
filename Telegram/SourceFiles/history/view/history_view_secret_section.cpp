@@ -116,6 +116,7 @@ SecretWidget::SecretWidget(
 			.inlineBots = false,
 			.commonTabbedPanel = false,
 			.webpagePreview = false,
+			.richEditor = false,
 		},
 	}))
 , _scroll(std::make_unique<Ui::ElasticScroll>(
