@@ -71,6 +71,10 @@ void ShowDictationSettings(not_null<HistoryItem*> item) {
 
 } // namespace
 
+bool CanUseCloudTranscription(not_null<const PeerData*> peer) {
+	return !peer->isSecretChat();
+}
+
 Transcribes::Transcribes(not_null<ApiWrap*> api)
 : _session(&api->session())
 , _api(&api->instance()) {
@@ -338,7 +342,9 @@ void Transcribes::whenSent(
 }
 
 void Transcribes::load(not_null<HistoryItem*> item) {
-	if (!item->isHistoryEntry() || item->isLocal()) {
+	if (!CanUseCloudTranscription(item->history()->peer)
+		|| !item->isHistoryEntry()
+		|| item->isLocal()) {
 		return;
 	}
 	const auto toggleRound = [](not_null<HistoryItem*> item, Entry &entry) {
@@ -520,7 +526,9 @@ void Transcribes::requestResize(FullMsgId id) {
 }
 
 void Transcribes::summarize(not_null<HistoryItem*> item) {
-	if (!item->isHistoryEntry() || item->isLocal()) {
+	if (!CanUseCloudTranscription(item->history()->peer)
+		|| !item->isHistoryEntry()
+		|| item->isLocal()) {
 		return;
 	}
 

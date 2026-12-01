@@ -29,6 +29,8 @@ namespace Api {
 
 struct SendAction;
 
+[[nodiscard]] bool CanUseCloudTranscription(not_null<const PeerData*> peer);
+
 struct SummaryEntry {
 	TextWithEntities result;
 	LanguageId languageId;

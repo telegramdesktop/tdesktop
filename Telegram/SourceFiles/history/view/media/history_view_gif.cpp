@@ -3008,6 +3008,7 @@ bool Gif::needCornerStatusDisplay() const {
 void Gif::ensureTranscribeButton() const {
 	const auto media = _parent->data()->media();
 	if (_data->isVideoMessage()
+		&& Api::CanUseCloudTranscription(_realParent->history()->peer)
 		&& (!media || !media->ttlSeconds())
 		&& !_parent->data()->isScheduled()
 		&& !_parent->data()->isAdminLogEntry()

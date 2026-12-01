@@ -708,7 +708,8 @@ QSize Document::countOptimalSize() {
 			voice->transcribe->setOpened(true, nullptr);
 			setTranscribeText(tr::marked(saved->text), {});
 			timedTranscribe = !saved->units.empty();
-		} else if ((media && media->ttlSeconds())
+		} else if (!Api::CanUseCloudTranscription(history->peer)
+			|| (media && media->ttlSeconds())
 			|| IsHostedInstantViewMedia(_parent)
 			|| _realParent->isScheduled()
 			|| _realParent->isAdminLogEntry()
