@@ -68,8 +68,15 @@ if (DESKTOP_APP_SPECIAL_TARGET AND DESKTOP_APP_ENABLE_LTO)
     set(widget_helper_rust_lto -DHELPER_LTO=ON)
 endif()
 
-# Always runs: cargo decides what is stale, and the library is replaced only when its bytes change.
-add_custom_target(widget_helper_rust_build
+set(widget_helper_rust_stamp ${widget_helper_rust_out}/build.stamp)
+set(widget_helper_rust_script ${CMAKE_CURRENT_LIST_DIR}/build_widget_helper_rust.cmake)
+file(GLOB_RECURSE widget_helper_rust_manifests CONFIGURE_DEPENDS
+    "${widget_helper_rust_loc}/Cargo.toml"
+    "${third_party_loc}/widget-sandbox/packages/rust/Cargo.toml"
+    "${third_party_loc}/nova-safe/Cargo.toml"
+)
+add_custom_command(
+    OUTPUT ${widget_helper_rust_stamp}
     COMMAND
         ${CMAKE_COMMAND}
         -DHELPER_ROOT=${widget_helper_rust_loc}
@@ -78,12 +85,20 @@ add_custom_target(widget_helper_rust_build
         ${widget_helper_rust_platform}
         ${widget_helper_rust_toolchain}
         ${widget_helper_rust_lto}
-        -P ${CMAKE_CURRENT_LIST_DIR}/build_widget_helper_rust.cmake
+        -P ${widget_helper_rust_script}
+    COMMAND ${CMAKE_COMMAND} -E touch ${widget_helper_rust_stamp}
+    DEPENDS
+        ${widget_helper_rust_script}
+        ${TDESKTOP_CARGO}
+        ${widget_helper_rust_loc}/Cargo.lock
+        ${widget_helper_rust_manifests}
+    DEPFILE ${widget_helper_rust_out}/build.d
     BYPRODUCTS
         ${widget_helper_rust_library}
     COMMENT "Building the widget helper's Rust serving"
     VERBATIM
 )
+add_custom_target(widget_helper_rust_build DEPENDS ${widget_helper_rust_stamp})
 set_target_properties(widget_helper_rust_build PROPERTIES FOLDER "(external)")
 
 add_library(lib_widget_helper_rust_static STATIC IMPORTED GLOBAL)
