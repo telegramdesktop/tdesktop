@@ -35,6 +35,46 @@ namespace {
 	return value == QLatin1String(point);
 }
 
+void ApplyHistoryPayload(HistoryRecord &record, const QByteArray &payload) {
+	record.payloadLoaded = true;
+	if (payload.isEmpty()) {
+		LOG(
+			("SecretChats Error: payload of record %1 is "
+				"no longer "
+			"readable.").arg(record.msgId));
+		record.payloadUnreadable = true;
+		return;
+	}
+	if (record.payloadSealed) {
+		if (!ApplyPayload(record, payload)) {
+			LOG(
+				("SecretChats Error: could not parse "
+					"the payload of "
+				"record %1.").arg(record.msgId));
+			record.payloadUnreadable = true;
+		} else {
+			record.payloadUnreadable = false;
+		}
+	} else {
+		auto legacy = DeserializeRecord(payload);
+		if (!legacy) {
+			LOG(
+				("SecretChats Error: could not parse "
+					"legacy record %1."
+				).arg(record.msgId));
+			record.payloadUnreadable = true;
+			return;
+		}
+		record.text = std::move(legacy->text);
+		record.entitiesTl = std::move(legacy->entitiesTl);
+		record.mediaTl = std::move(legacy->mediaTl);
+		record.file = legacy->file;
+		record.viaBotName = std::move(legacy->viaBotName);
+		record.payloadUnreadable = false;
+	}
+	RefreshMediaFlags(record);
+}
+
 } // namespace
 
 void Chat::ensurePayloadAt(int index) {
@@ -126,43 +166,9 @@ void Chat::applyPayloads(
 			WipeRecordPayload(record);
 			continue;
 		}
-		record.payloadLoaded = true;
-		if (j >= int(payloads.size()) || payloads[j].isEmpty()) {
-			LOG(
-				("SecretChats Error: payload of record %1 is "
-					"no longer "
-				"readable.").arg(record.msgId));
-			record.payloadUnreadable = true;
-			continue;
-		}
-		if (record.payloadSealed) {
-			if (!ApplyPayload(record, payloads[j])) {
-				LOG(
-					("SecretChats Error: could not parse "
-						"the payload of "
-					"record %1.").arg(record.msgId));
-				record.payloadUnreadable = true;
-			} else {
-				record.payloadUnreadable = false;
-			}
-		} else {
-			auto legacy = DeserializeRecord(payloads[j]);
-			if (!legacy) {
-				LOG(
-					("SecretChats Error: could not parse "
-						"legacy record %1."
-					).arg(record.msgId));
-				record.payloadUnreadable = true;
-				continue;
-			}
-			record.text = std::move(legacy->text);
-			record.entitiesTl = std::move(legacy->entitiesTl);
-			record.mediaTl = std::move(legacy->mediaTl);
-			record.file = legacy->file;
-			record.viaBotName = std::move(legacy->viaBotName);
-			record.payloadUnreadable = false;
-		}
-		RefreshMediaFlags(record);
+		ApplyHistoryPayload(
+			record,
+			(j < int(payloads.size())) ? payloads[j] : QByteArray());
 	}
 }
 
@@ -412,19 +418,50 @@ void Chat::unloadAllPayloadsForTest() {
 }
 
 QString Chat::recordText(MsgId msgId) {
-	const auto index = ensureHead(msgId.bare);
-	if (index < 0) {
+	const auto cached = cachedHead(msgId.bare);
+	if (cached && ExpiredAt(cached->destroyAt, base::unixtime::now())) {
+		WipeRecordPayload(*cached);
+		return {};
+	} else if (cached && cached->payloadLoaded) {
+		return cached->text;
+	}
+	auto record = cached
+		? std::make_optional(*cached)
+		: readHead(msgId.bare);
+	if (!record) {
 		return {};
 	}
-	auto &record = _history[index];
-	if (ExpiredAt(record.destroyAt, base::unixtime::now())) {
-		WipeRecordPayload(record);
+	const auto wipeRecord = gsl::finally([&] { WipeRecord(*record); });
+	if (ExpiredAt(record->destroyAt, base::unixtime::now())) {
 		return {};
 	}
-	ensurePayloadAt(index);
-	return ExpiredAt(record.destroyAt, base::unixtime::now())
+	auto payloads = _owner->loadHistoryPayloads(id(), {{
+		record->msgId,
+		{
+			.offset = record->payloadOffset,
+			.seq = record->payloadSeq,
+			.mac = record->payloadMac,
+		},
+	}});
+	if (!payloads) {
+		LOG(("SecretChats Error: could not read payloads of chat %1."
+			).arg(_state.rawId));
+		return {};
+	}
+	const auto wipePayloads = gsl::finally([&] {
+		for (auto &payload : *payloads) {
+			WipeAndClear(payload);
+		}
+	});
+	if (ExpiredAt(record->destroyAt, base::unixtime::now())) {
+		return {};
+	}
+	ApplyHistoryPayload(
+		*record,
+		payloads->empty() ? QByteArray() : payloads->front());
+	return ExpiredAt(record->destroyAt, base::unixtime::now())
 		? QString()
-		: record.text;
+		: std::move(record->text);
 }
 
 } // namespace SecretChats
