@@ -109,7 +109,9 @@ QString RecognizedText(const Platform::TextRecognition::Result &result) {
 
 void RecognitionSelection::setSources(
 		not_null<const Result*> result,
-		not_null<const QImage*> image) {
+		not_null<const QImage*> image,
+		Fn<int(int, qreal)> cursorAt) {
+	_cursorAt = std::move(cursorAt);
 	_result = result;
 	_image = image;
 	_boundsCache.clear();
@@ -150,6 +152,9 @@ RecognitionPosition RecognitionSelection::positionAt(
 	auto bestDy = std::numeric_limits<int>::max();
 	auto bestDx = std::numeric_limits<int>::max();
 	for (auto i = 0, count = int(items.size()); i != count; ++i) {
+		if (items[i].text.isEmpty()) {
+			continue;
+		}
 		const auto box = scaled(items[i].rect);
 		if (allowOutside) {
 			const auto dy = (position.y() < box.top())
@@ -174,6 +179,10 @@ RecognitionPosition RecognitionSelection::positionAt(
 	}
 	if (found < 0) {
 		return {};
+	}
+	if (_cursorAt) {
+		const auto x = (position.x() - contentRect.x()) / scale;
+		return { found, _cursorAt(found, x) };
 	}
 	const auto length = int(items[found].text.size());
 	const auto &bounds = charBounds(found);

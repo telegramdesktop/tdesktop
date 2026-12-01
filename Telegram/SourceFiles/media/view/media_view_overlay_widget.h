@@ -89,6 +89,8 @@ struct ContentLayout;
 
 namespace Media::View {
 
+class RecognitionTranslation;
+
 class VideoStream;
 class PlaybackSponsored;
 class GroupThumbs;
@@ -321,6 +323,10 @@ private:
 	void showMediaOverview();
 	void copyMedia();
 	void recognize();
+	void translateRecognition(std::vector<RecognitionSpan> spans);
+	[[nodiscard]] RecognitionSelection &activeRecognition();
+	[[nodiscard]] RecognitionPosition recognitionPositionAt(QPoint position);
+	[[nodiscard]] bool recognitionInteractive() const;
 	void draw();
 	void receiveMouse();
 	void showAttachedStickers();
@@ -437,7 +443,9 @@ private:
 	void markTimedMediaRead();
 	void checkSingleViewMediaBurn();
 
-	void fillContextMenuActions(const Ui::Menu::MenuCallback &addAction);
+	void fillContextMenuActions(
+		const Ui::Menu::MenuCallback &addAction,
+		std::optional<QPoint> position = std::nullopt);
 
 	void resizeCenteredControls();
 	void resizeContentByScreenSize();
@@ -934,6 +942,7 @@ private:
 	bool _showRecognitionResults = false;
 	Ui::Animations::Simple _recognitionAnimation;
 	RecognitionSelection _recognition;
+	std::unique_ptr<RecognitionTranslation> _translation;
 
 	bool _themePreviewShown = false;
 	uint64 _themePreviewId = 0;

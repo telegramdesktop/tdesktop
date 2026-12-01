@@ -51,7 +51,8 @@ public:
 
 	void setSources(
 		not_null<const Result*> result,
-		not_null<const QImage*> image);
+		not_null<const QImage*> image,
+		Fn<int(int, qreal)> cursorAt = nullptr);
 
 	[[nodiscard]] RecognitionPosition positionAt(
 		QPoint position,
@@ -84,6 +85,7 @@ private:
 	[[nodiscard]] const std::vector<int> &charBounds(int index) const;
 	[[nodiscard]] std::vector<int> inkBounds(QRect line, int length) const;
 
+	Fn<int(int, qreal)> _cursorAt;
 	const Result *_result = nullptr;
 	const QImage *_image = nullptr;
 	RecognitionPosition _anchor;

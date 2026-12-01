@@ -249,6 +249,7 @@ mediaMenuIconShowInChat: icon {{ "menu/show_in_chat", mediaviewMenuFg }};
 mediaMenuIconShowInFolder: icon {{ "menu/show_in_folder", mediaviewMenuFg }};
 mediaMenuIconDownload: icon {{ "menu/download", mediaviewMenuFg }};
 mediaMenuIconDownloadLocked: icon {{ "menu/download_locked", mediaviewMenuFg }};
+mediaMenuIconTranslate: icon {{ "menu/translate", mediaviewMenuFg }};
 mediaMenuIconCopy: icon {{ "menu/copy", mediaviewMenuFg }};
 mediaMenuIconForward: icon {{ "menu/forward", mediaviewMenuFg }};
 mediaMenuIconShare: icon {{ "menu/share2", mediaviewMenuFg }};

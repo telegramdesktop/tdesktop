@@ -78,6 +78,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/view/media_view_overlay_rhi.h"
 #include "media/view/media_view_pip.h"
 #include "media/view/media_view_playback_sponsored.h"
+#include "media/view/media_view_recognition_translation.h"
 #include "media/view/media_view_video_stream.h"
 #include "menu/menu_sponsored.h"
 #include "platform/platform_file_utilities.h"
@@ -702,6 +703,10 @@ OverlayWidget::OverlayWidget()
 	}, lifetime());
 
 	_recognition.setSources(&_recognitionResult, &_staticContent);
+	_translation = std::make_unique<RecognitionTranslation>(
+		_recognitionResult,
+		_recognition,
+		_staticContent);
 
 	CrashReports::SetAnnotation("OpenGL Renderer", "[not-initialized]");
 
@@ -1080,14 +1085,7 @@ void OverlayWidget::setupWindow() {
 		} else if (_stories && _stories->ignoreWindowMove(widgetPoint)) {
 		} else if (_sponsoredButton
 			&& _sponsoredButton->geometry().contains(widgetPoint)) {
-		} else if (_showRecognitionResults
-			&& _recognitionResult.success
-			&& !_recognitionResult.items.empty()
-			&& _recognition.positionAt(
-				widgetPoint,
-				finalContentRect(),
-				_rotation,
-				false).item >= 0) {
+		} else if (recognitionPositionAt(widgetPoint).item >= 0) {
 		} else if (_windowed) {
 			result |= Flag::Move;
 		}
@@ -1603,6 +1601,7 @@ void OverlayWidget::setStaticContent(QImage image) {
 	if (_flip) {
 		image = image.mirrored(_flip & Qt::Horizontal, _flip & Qt::Vertical);
 	}
+	_translation->invalidateImage();
 	_staticContent = std::move(image);
 	_staticContentTransparent = IsSemitransparent(_staticContent);
 	refreshRecognitionResult();
@@ -2261,7 +2260,8 @@ void OverlayWidget::refreshPollVotersWidgetGeometry() {
 }
 
 void OverlayWidget::fillContextMenuActions(
-		const Ui::Menu::MenuCallback &addAction) {
+		const Ui::Menu::MenuCallback &addAction,
+		std::optional<QPoint> position) {
 	if (_gallery && _index) {
 		const auto item = _gallery->media[*_index];
 		const auto invoke = [=](Fn<void(GalleryMedia)> action) {
@@ -2380,7 +2380,46 @@ void OverlayWidget::fillContextMenuActions(
 			[=] { showInFolder(); },
 			&st::mediaMenuIconShowInFolder);
 	}
-	const auto hasRecognitionSelection = _recognition.hasSelection();
+	if (_session && !_stories && !_recognitionResult.items.empty()) {
+		auto spans = _recognition.spans();
+		const auto selected = !spans.empty();
+		if (position && !activeRecognition().hasSelection()) {
+			const auto hit = [&](const RecognitionSelection &selection) {
+				return selection.positionAt(
+					*position,
+					finalContentRect(),
+					_rotation,
+					false);
+			};
+			const auto translated = _translation->result().success
+				&& hit(_translation->selection()).item >= 0;
+			const auto at = translated
+				? RecognitionPosition()
+				: hit(_recognition);
+			if (at.item >= 0) {
+				const auto &text = _recognitionResult.items[at.item].text;
+				spans.push_back({ at.item, 0, int(text.size()) });
+			}
+		}
+		if (!spans.empty() || !_translation->active()) {
+			addAction(
+				selected
+					? tr::lng_context_translate_selected(tr::now)
+					: tr::lng_context_translate(tr::now),
+				[=] { translateRecognition(spans); },
+				&st::mediaMenuIconTranslate);
+		}
+		if (_translation->active()) {
+			addAction(
+				tr::lng_translate_show_original(tr::now),
+				[=] {
+					_translation->clear();
+					update();
+				},
+				&st::mediaMenuIconTranslate);
+		}
+	}
+	const auto hasRecognitionSelection = activeRecognition().hasSelection();
 	if (hasRecognitionSelection) {
 		addAction(
 			tr::lng_context_copy_selected(tr::now),
@@ -3138,6 +3177,7 @@ void OverlayWidget::clearSession() {
 	_instantViewMedia = nullptr;
 	_instantViewMediaData = std::nullopt;
 	_collage = nullptr;
+	_translation->clear();
 	_session = nullptr;
 }
 
@@ -3862,7 +3902,45 @@ void OverlayWidget::showMediaOverview() {
 	}
 }
 
+RecognitionSelection &OverlayWidget::activeRecognition() {
+	return _translation->result().success
+		? _translation->selection()
+		: _recognition;
+}
+
+RecognitionPosition OverlayWidget::recognitionPositionAt(QPoint position) {
+	return recognitionInteractive()
+		? activeRecognition().positionAt(
+			position,
+			finalContentRect(),
+			_rotation,
+			false)
+		: RecognitionPosition();
+}
+
+bool OverlayWidget::recognitionInteractive() const {
+	return _showRecognitionResults || _translation->result().success;
+}
+
+void OverlayWidget::translateRecognition(std::vector<RecognitionSpan> spans) {
+	if (!_session || _recognitionResult.items.empty()) {
+		return;
+	}
+	clearRecognitionSelection();
+	_showRecognitionResults = false;
+	_recognitionAnimation.stop();
+	_translation->translate(
+		_session,
+		_history,
+		std::move(spans),
+		crl::guard(_widget, [=](QString text) {
+			uiShow()->showToast(std::move(text));
+		}),
+		crl::guard(_widget, [=] { update(); }));
+}
+
 void OverlayWidget::recognize() {
+	_translation->clear();
 	_showRecognitionResults = !_showRecognitionResults;
 	if (!_showRecognitionResults) {
 		clearRecognitionSelection();
@@ -4852,6 +4930,7 @@ void OverlayWidget::displayPhoto(
 	_radial.stop();
 	if (photoChanged) {
 		_showRecognitionResults = false;
+		_translation->clear();
 		_recognitionResult = {};
 		_recognitionPendingSessionUniqueId = 0;
 		_recognitionPendingPhotoId = 0;
@@ -4956,6 +5035,7 @@ void OverlayWidget::displayDocument(
 	_radial.stop();
 	if (documentChanged) {
 		_showRecognitionResults = false;
+		_translation->clear();
 		_recognitionResult = {};
 		_recognitionPendingSessionUniqueId = 0;
 		_recognitionPendingPhotoId = 0;
@@ -6760,7 +6840,7 @@ void OverlayWidget::paint(not_null<Renderer*> renderer) {
 				|| (!_document->sticker() && !_document->isVideoMessage()))
 				&& _staticContentTransparent;
 			renderer->paintTransformedStaticContent(
-				_staticContent,
+				_translation->image(_photo ? _flip : Qt::Orientations()),
 				contentGeometry(),
 				_staticContentTransparent,
 				fillTransparentBackground);
@@ -8413,17 +8493,10 @@ void OverlayWidget::handleMousePress(
 					_speedBoostHoldTimer.callOnce(
 						st::mediaviewSpeedBoostHoldDelay);
 				}
-			} else if (const auto at = ((_showRecognitionResults
-					&& _recognitionResult.success
-					&& !_recognitionResult.items.empty())
-					? _recognition.positionAt(
-						position,
-						finalContentRect(),
-						_rotation,
-						false)
-					: RecognitionPosition())
+			} else if (const auto at = recognitionPositionAt(position)
 				; at.item >= 0) {
-				_recognition.start(at);
+				activeRecognition().start(at);
+				_translation->invalidateImage();
 				_mStart = position;
 				update();
 			} else if (!_saveMsg.contains(position) || !isSaveMsgShown()) {
@@ -8502,7 +8575,10 @@ const -> std::optional<Platform::TextRecognition::RectWithText> {
 		return std::nullopt;
 	}
 	const auto scale = contentRect.width() / float64(imageSize.width());
-	for (const auto &item : _recognitionResult.items) {
+	const auto &result = _translation->result().success
+		? _translation->result()
+		: _recognitionResult;
+	for (const auto &item : result.items) {
 		const auto &rect = item.rect;
 		const auto scaledRect = QRect(
 			contentRect.x() + int(rect.x() * scale),
@@ -8520,32 +8596,35 @@ const -> std::optional<Platform::TextRecognition::RectWithText> {
 }
 
 bool OverlayWidget::recognitionTakesMouse(QPoint position) const {
-	return _showRecognitionResults
+	return recognitionInteractive()
 		&& _recognitionResult.success
 		&& !_recognitionResult.items.empty()
 		&& (_recognition.selecting()
+			|| _translation->selection().selecting()
 			|| scaledRecognitionRect(position).has_value());
 }
 
 void OverlayWidget::updateRecognitionSelection(QPoint position) {
-	const auto focus = _recognition.positionAt(
+	const auto focus = activeRecognition().positionAt(
 		position,
 		finalContentRect(),
 		_rotation,
 		true);
-	if (_recognition.updateFocus(focus)) {
+	if (activeRecognition().updateFocus(focus)) {
+		_translation->invalidateImage();
 		update();
 	}
 }
 
 void OverlayWidget::clearRecognitionSelection() {
-	if (_recognition.clear()) {
+	if (activeRecognition().clear()) {
+		_translation->invalidateImage();
 		update();
 	}
 }
 
 bool OverlayWidget::copyRecognitionSelection() {
-	const auto text = _recognition.selectedText();
+	const auto text = activeRecognition().selectedText();
 	if (text.isEmpty()) {
 		return false;
 	}
@@ -8586,11 +8665,11 @@ void OverlayWidget::handleMouseMove(QPoint position) {
 			>= st::mediaviewDeltaFromLastAction)) {
 		_lastAction = QPoint(-st::mediaviewDeltaFromLastAction, -st::mediaviewDeltaFromLastAction);
 	}
-	if (_recognition.selecting()) {
-		if (!_recognition.dragged()
+	if (activeRecognition().selecting()) {
+		if (!activeRecognition().dragged()
 			&& ((position - _mStart).manhattanLength()
 				>= QApplication::startDragDistance())) {
-			_recognition.setDragged(true);
+			activeRecognition().setDragged(true);
 		}
 		updateRecognitionSelection(position);
 		setCursor(style::cur_text);
@@ -8598,7 +8677,7 @@ void OverlayWidget::handleMouseMove(QPoint position) {
 	}
 	if (_recognitionResult.success
 		&& !_recognitionResult.items.empty()
-		&& _showRecognitionResults) {
+		&& recognitionInteractive()) {
 		if (scaledRecognitionRect(position)) {
 			setCursor(style::cur_text);
 		} else if (!_pressed) {
@@ -8859,23 +8938,23 @@ void OverlayWidget::handleMouseRelease(
 		return;
 	}
 
-	if (_recognition.selecting()) {
-		_recognition.setSelecting(false);
-		if (_recognition.dragged()) {
-			_recognition.setDragged(false);
+	if (activeRecognition().selecting()) {
+		activeRecognition().setSelecting(false);
+		if (activeRecognition().dragged()) {
+			activeRecognition().setDragged(false);
 			_over = _down = Over::None;
 			_pressed = false;
 			_dragging = 0;
 			return;
 		}
-		_recognition.setDragged(false);
+		activeRecognition().setDragged(false);
 		clearRecognitionSelection();
 	}
 
 	if (_recognitionResult.success
 		&& !_dragging
 		&& !_recognitionResult.items.empty()
-		&& _showRecognitionResults
+		&& recognitionInteractive()
 		&& button == Qt::LeftButton) {
 		if (const auto result = scaledRecognitionRect(position)) {
 			TextUtilities::SetClipboardText(
@@ -8958,11 +9037,20 @@ void OverlayWidget::handleMouseRelease(
 			}
 			_dragging = 0;
 			setCursor(style::cur_default);
+		} else if (button == Qt::LeftButton
+			&& _over == Over::None
+			&& (_showRecognitionResults || _translation->active())) {
+			if (_showRecognitionResults) {
+				recognize();
+			} else {
+				_translation->clear();
+				update();
+			}
 		} else if (!_windowed
 			&& position.y() > st::mediaviewTitleButton.height
 			&& (position - _lastAction).manhattanLength()
 				>= st::mediaviewDeltaFromLastAction) {
-			if (_recognition.hasSelection()) {
+			if (activeRecognition().hasSelection()) {
 				clearRecognitionSelection();
 			} else if (_themePreviewShown) {
 				if (!_themePreviewRect.contains(position)) {
@@ -8997,7 +9085,9 @@ bool OverlayWidget::handleContextMenu(std::optional<QPoint> position) {
 	_menu = base::make_unique_q<Ui::PopupMenu>(
 		_window,
 		st::mediaviewPopupMenu);
-	fillContextMenuActions(Ui::Menu::CreateAddActionCallback(_menu));
+	fillContextMenuActions(
+		Ui::Menu::CreateAddActionCallback(_menu),
+		position);
 
 	if (_menu->empty()) {
 		_menu = nullptr;
@@ -9295,6 +9385,7 @@ void OverlayWidget::clearBeforeHide() {
 }
 
 void OverlayWidget::clearAfterHide() {
+	_translation->clear();
 	_recognitionResult = {};
 	_recognitionPendingSessionUniqueId = 0;
 	_recognitionPendingPhotoId = 0;
