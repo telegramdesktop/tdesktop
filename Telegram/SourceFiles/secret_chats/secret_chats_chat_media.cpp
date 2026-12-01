@@ -56,6 +56,7 @@ std::optional<FullMsgId> Chat::sendFile(
 		.out = true,
 		.ttl = ttl,
 		.date = date,
+		.text = caption.text,
 		.entitiesTl = entitiesTl,
 		.mediaTl = SerializeMedia(media),
 		.groupedId = groupedId,
