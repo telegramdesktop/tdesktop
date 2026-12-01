@@ -93,7 +93,7 @@ struct RoundTrimPreview {
 
 void ExtractTrimPreviewFrame(
 		std::shared_ptr<RoundTrimPreview> preview,
-		base::weak_qptr<Ui::RpWidget> weak,
+		base::weak_ptr<base::has_weak_ptr> weak,
 		not_null<rpl::event_stream<>*> repaints,
 		QByteArray content) {
 	const auto position = preview->position;
@@ -725,7 +725,7 @@ QPoint TTLButton::prepareRippleStartPosition() const {
 
 } // namespace
 
-class ListenWrap final {
+class ListenWrap final : public base::has_weak_ptr {
 public:
 	ListenWrap(
 		not_null<Ui::RpWidget*> parent,
@@ -1262,7 +1262,7 @@ void ListenWrap::initPlayProgress() {
 		if (!_trimPreview->extracting) {
 			ExtractTrimPreviewFrame(
 				_trimPreview,
-				base::make_weak(_parent),
+				base::make_weak(this),
 				&_videoRepaints,
 				_data->content);
 		}
