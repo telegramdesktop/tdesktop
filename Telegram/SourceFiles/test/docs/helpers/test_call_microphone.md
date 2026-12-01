@@ -37,10 +37,10 @@ keeps its loopback module in `GroupCall::tryCreateScreencast()`.
   at the next engine, such as the renewal on a rejoin.
 - **Renewals.** After an RTC join answer `GroupCall::rejoin()` destroys the
   reference engine and creates a new one through `tryCreateController()`;
-  the Test DC reports each member left once within about 12 s of its first
-  join, so every call goes through one. The new engine records the same tone
-  with no second call. Each engine gets its own capture module and capturer;
-  nothing is shared between engines.
+  earlier campaigns saw the Test DC report each member left once within
+  about 12 s of its first join, so a call usually goes through one. The new
+  engine records the same tone with no second call. Each engine gets its own
+  capture module and capturer; nothing is shared between engines.
 - **Signal.** 48 kHz mono, 10 ms parts of 480 samples, timed by WebRTC's
   `TestAudioDeviceModule` on its own task queue. 300 ms sine bursts at a
   quarter of full scale (a peak of about -12 dBFS) with 5 ms linear ramps,
@@ -134,42 +134,62 @@ it ends. No account, setting or device state is changed.
 
 ## Verification
 
-Proposed, not executed yet: the consumer campaign of the task
-`2026/11/30/synthesize-the-call-microphone-in-the-test-harness` runs it and
-replaces this section with what it measured. In that task's record in the
-`ai-tdesktop` repository, `work/test.md` is the record of the run, and
-`work/test-overlay.patch`, saved after the run, keeps the disposable
-overlay: the scenario `test/test_scenario.cpp`, whose role `g` sets 440 Hz
-and role `p` 660 Hz before joining, and a hunk that meters each main
-engine's playout next to `Test::ApplyCallMicrophoneTone()` in
-`GroupCall::tryCreateController()`. `TDESKTOP_TEST_CALLS_ROLE` selects the
-role, and the two processes meet through files in the directory named by
+Executed on 2026-12-01 in Run 1 of the consumer campaign of the task
+`2026/11/30/synthesize-the-call-microphone-in-the-test-harness`: a Win32
+Debug build with the reference group engine on the Windows host `pc-d`.
+That task's record in the `ai-tdesktop` repository keeps the entry:
+`work/test-overlay.patch`, the saved overlay, with the scenario
+`test/test_scenario.cpp` and a one-call hook beside
+`Test::ApplyCallMicrophoneTone()` in `GroupCall::tryCreateController()` that
+meters each main engine's playout and capture; the campaign driver
+`work/campaign/run.ps1` with `prepare_roots.py` and `analyze.py`; and the
+run record `work/test.md`. `TDESKTOP_TEST_CALLS_ROLE` chooses the scenario's
+role, `id`, `g` or `p`, `TDESKTOP_TEST_CALLS_INDEX` its account index, and
+the paired processes meet through files in the directory named by
 `TDESKTOP_TEST_CALLS_COORD`.
 
-- A Debug build on Windows compiles and links the module and its seam.
 - Focused command: with the overlay applied and built, two
   `workspace.py test-run` launches ([launch](../launch.md)) run at the same
   time. G runs `out/Debug/Telegram.exe`, P a copy of it, with its `modules`
-  folder, in another folder. Each has its own `--portable-root`, whose copy
-  of the golden `test_TelegramForcePortable` keeps one account, and its own
-  `--run-dir`:
+  folder, in another folder. Each has its own `--run-dir` and its own
+  `--portable-root`, a copy of the golden `test_TelegramForcePortable` that
+  keeps one Test account, so no auth key is open in two processes:
 
   ```
-  python .agents/skills/process-inbox/scripts/workspace.py test-run --exe out/Debug/Telegram.exe --portable-root <g-root> --run-dir <run>/g --env TDESKTOP_TEST_CALLS_ROLE=g --env TDESKTOP_TEST_CALLS_COORD=<run>/coord
-  python .agents/skills/process-inbox/scripts/workspace.py test-run --exe <peer>/Telegram.exe --portable-root <p-root> --run-dir <run>/p --env TDESKTOP_TEST_CALLS_ROLE=p --env TDESKTOP_TEST_CALLS_COORD=<run>/coord
+  python .agents/skills/process-inbox/scripts/workspace.py test-run --exe out/Debug/Telegram.exe --portable-root <g-root> --run-dir <run>/g --env TDESKTOP_TEST_CALLS_ROLE=g --env TDESKTOP_TEST_CALLS_COORD=<run>/coord --env TDESKTOP_TEST_CALLS_INDEX=<g-index>
+  python .agents/skills/process-inbox/scripts/workspace.py test-run --exe <peer>/Telegram.exe --portable-root <p-root> --run-dir <run>/p --env TDESKTOP_TEST_CALLS_ROLE=p --env TDESKTOP_TEST_CALLS_COORD=<run>/coord --env TDESKTOP_TEST_CALLS_INDEX=<p-index>
   ```
 
-  The run's remaining options, such as the account index and the watchdog,
-  are in that `work/test.md`.
-- Environment: a Test DC group call on a Windows host whose only capture
-  device opens but delivers no samples. The overlay meter on each process's
-  playout is expected to read the other process's frequency, also after
-  each sender's own engine renewal on a rejoin, while a read-only capture
-  probe on the physical device counts zero samples. Muting each sender for
-  a few seconds is the negative control: its frequency is expected to drop
-  at the receiver and to return on unmute.
-- Not covered by that run: Linux, macOS, a Release build with the harness,
-  the legacy engine and the call's noise suppression turned on.
+  The run's remaining options, such as the watchdog, are in that
+  `work/test.md`.
+- Tones: G, one Test account, set 440 Hz and P, another, 660 Hz, once each,
+  before joining a voice chat of the golden's "calls-engine test"
+  supergroup. On both engines of each process, the first and the one the
+  product made after the sender's own leave
+  (`Rejoin after got 'left' with my ssrc.`), each
+  `Call Info: Creating group instance` row came after a
+  `Test Info: Call microphone replaced by a <n> Hz tone.` row. In the
+  receivers' playout, as medians over three seconds of per-second maxima of
+  40 ms Goertzel windows, P read 440 Hz at -8.3 dBFS on G's first engine and
+  at -28.8 dBFS after G's renewal, and G read 660 Hz at -6.5 dBFS and
+  -5.3 dBFS; in each of these the other frequency's median was 37 dB or
+  more lower.
+- Mute, the negative control: while G was muted P read at most -103.1 dBFS
+  at 440 Hz, and while P was muted G read -120.0 dBFS at 660 Hz; each
+  sender's capture tap showed no parts while muted, as the reference engine
+  stops recording. After unmuting P read 440 Hz at -10.3 dBFS and G 660 Hz
+  at -10.4 dBFS again.
+- Dead input: a read-only OpenAL probe held the host's only capture device,
+  `Microphone (USB Camera)`, open and started for 79 s, across every
+  measured window, and counted 0 samples.
+- Conditions: the call's own noise suppression was off, its default;
+  WebRTC's audio processing was on, as always. The Test DC's own `left` did
+  not come within 20 s of joining, so each renewal followed the sender's own
+  `phone.leaveGroupCall` with the returned updates applied, which runs the
+  same rejoin path.
+- Not covered: Linux, macOS, a Release build with the harness, the legacy
+  engine (`tdesktop_voip_legacy_calls`), the call's noise suppression on,
+  and 1:1 calls, which the helper does not wrap.
 
 ## Related guidance
 
