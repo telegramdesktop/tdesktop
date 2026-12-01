@@ -4,7 +4,7 @@
 # For license and copyright information please follow this link:
 # https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
-# Run by lib_widget_helper_rust.cmake at build time: cargo builds twidget_helper_ffi for the Windows target, for each macOS architecture joined by lipo or for the Linux host, with link-time optimisation and overflow checks.
+# Run by lib_widget_helper_rust.cmake at build time: cargo builds twidget_helper_ffi for the Windows target, for each macOS architecture joined by lipo or for the Linux host, with overflow checks and, in LTO builds, link-time optimisation.
 
 foreach (name HELPER_ROOT HELPER_OUT HELPER_CARGO)
     if (NOT DEFINED ${name})
@@ -37,6 +37,11 @@ if (DEFINED HELPER_RUSTUP_HOME AND DEFINED HELPER_CARGO_HOME)
     list(APPEND environment "RUSTUP_HOME=${HELPER_RUSTUP_HOME}" "CARGO_HOME=${HELPER_CARGO_HOME}")
 endif()
 
+set(lto)
+if (HELPER_LTO)
+    set(lto --config profile.release.lto=true)
+endif()
+
 function(build)
     run("${CMAKE_COMMAND}" -E env ${environment}
         # As a static library alone: with the crate's rlib type beside it cargo leaves out link-time optimisation.
@@ -44,7 +49,7 @@ function(build)
         --package twidget_helper_ffi --lib --crate-type staticlib
         ${ARGN}
         --config profile.release.overflow-checks=true
-        --config profile.release.lto=true
+        ${lto}
         --manifest-path "${HELPER_ROOT}/Cargo.toml"
         --target-dir "${HELPER_OUT}/target")
 endfunction()

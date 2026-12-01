@@ -63,6 +63,11 @@ if (widget_helper_cargo_bin STREQUAL widget_helper_prepared_bin)
         -DHELPER_CARGO_HOME=${widget_helper_cargo_home})
 endif()
 
+set(widget_helper_rust_lto)
+if (DESKTOP_APP_SPECIAL_TARGET AND DESKTOP_APP_ENABLE_LTO)
+    set(widget_helper_rust_lto -DHELPER_LTO=ON)
+endif()
+
 # Always runs: cargo decides what is stale, and the library is replaced only when its bytes change.
 add_custom_target(widget_helper_rust_build
     COMMAND
@@ -72,6 +77,7 @@ add_custom_target(widget_helper_rust_build
         -DHELPER_CARGO=${TDESKTOP_CARGO}
         ${widget_helper_rust_platform}
         ${widget_helper_rust_toolchain}
+        ${widget_helper_rust_lto}
         -P ${CMAKE_CURRENT_LIST_DIR}/build_widget_helper_rust.cmake
     BYPRODUCTS
         ${widget_helper_rust_library}
