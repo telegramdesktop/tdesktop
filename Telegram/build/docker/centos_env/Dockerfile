@@ -1024,7 +1024,9 @@ EOF
 
 FROM patches AS tdesktop_rust
 COPY --link --from=rust /opt/rust /opt/rust
+RUN --mount=type=cache,target=/opt/rust/cargo/registry --mount=type=cache,target=/var/cache/tdesktop_rust,sharing=locked <<EOF
 export DESTDIR=/usr/src/tdesktop_rust-cache
+export CARGO_TARGET_DIR=/var/cache/tdesktop_rust
 git init tlottie
 cd tlottie
 git remote add origin https://github.com/dkaraush/tlottie.git
@@ -1050,13 +1052,13 @@ cargo rustc --lib --release \
 	--crate-type staticlib --crate-type cdylib \
 	-- --print native-static-libs
 mkdir -p $DESTDIR/usr/local/lib64 $DESTDIR/usr/local/include/tlottie $DESTDIR/usr/local/include/wallet_engine
-objcopy --strip-debug target/release/libtdesktop_rust.a $DESTDIR/usr/local/lib64/libtdesktop_rust.a
+cp $CARGO_TARGET_DIR/release/libtdesktop_rust.a $DESTDIR/usr/local/lib64/libtdesktop_rust.a
 cp ../tlottie/include/tlottie.h $DESTDIR/usr/local/include/tlottie/tlottie.h
 cargo run --manifest-path ../wallet-engine/bindgen/cpp/bindgen/Cargo.toml --locked -- \
 	--library --out-dir $DESTDIR/usr/local/include/wallet_engine \
-	target/release/libtdesktop_rust.so
+	$CARGO_TARGET_DIR/release/libtdesktop_rust.so
 cd ..
-rm -rf tlottie wallet-engine tdesktop_rust $CARGO_HOME/registry
+rm -rf tlottie wallet-engine tdesktop_rust
 EOF
 
 FROM builder
