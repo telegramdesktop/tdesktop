@@ -421,13 +421,12 @@ def initializer_layout_errors(node, source, line_starts, added_lines, line_at):
         if line_at(entry.end_byte - 1) == last:
             yield last, SINGLE_INITIALIZER_MESSAGE
     parent = node.parent
-    call = parent.parent if parent is not None and parent.type == "argument_list" else None
-    callee = call.child_by_field_name("function") if call is not None else None
+    is_argument = parent is not None and parent.type == "argument_list"
     declarator = (parent.child_by_field_name("declarator")
         if parent is not None and parent.type == "init_declarator" else None)
     if (entries and all(entry.type == "initializer_pair" for entry in entries)
             or declarator is not None and declarator.type == "array_declarator"
-            or callee is not None and callee.text in (b"std::min", b"std::max")):
+            or is_argument):
         for previous, entry in zip(entries, entries[1:]):
             line = line_at(entry.start_byte)
             if line == line_at(previous.end_byte - 1) and line in added_lines:

@@ -574,8 +574,8 @@
     },
     {
       "id": "initializer.entry-lines",
-      "scope": "Multiline array initializers, designated initializer lists, and brace arguments to std::min or std::max.",
-      "exceptions": "Single-line lists and other positional lists.",
+      "scope": "Multiline array initializers, designated initializer lists, and braced call arguments.",
+      "exceptions": "Single-line lists and positional lists outside these contexts.",
       "diagnostic": "Put each entry of the multiline initializer on its own line.",
       "fix": "No automatic edit.",
       "implementations": {
@@ -1840,6 +1840,16 @@
       }
     },
     {
+      "id": "qstring-arg-chain",
+      "before": "fixtures/qstring-arg-chain/before.cpp",
+      "after": "fixtures/qstring-arg-chain/after.cpp",
+      "expect": {
+        "python": [
+          { "rule": "call.qstring-arg-chain", "line": 2, "fix": true }
+        ]
+      }
+    },
+    {
       "id": "packed-multiline-initializers",
       "before": "fixtures/packed-multiline-initializers/before.cpp",
       "expect": {
@@ -1859,7 +1869,8 @@
             "rule": "initializer.entry-lines",
             "line": 10,
             "fix": false
-          }
+          },
+          { "rule": "initializer.entry-lines", "line": 12, "fix": false }
         ]
       }
     },

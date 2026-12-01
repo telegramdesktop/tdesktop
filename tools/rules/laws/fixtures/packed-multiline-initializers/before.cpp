@@ -9,4 +9,6 @@ void run() {
 		1.f,
 		float(width()), float(height()), 0.f, 0.f,
 	};
+	spans.push_back({ at.item, 0,
+		int(text.size()) });
 }
