@@ -31,7 +31,11 @@ bool OverlayWidget::contentNeedsScreenshotProtection() const {
 void OverlayWidget::applyScreenshotProtection() {
 	Platform::SetWindowScreenshotProtection(
 		_window,
-		_screenshotProtected || _retireProtectedWindow);
+		_screenshotProtected
+			|| _retireProtectedWindow
+			|| (_history
+				&& _history->peer->isSecretChat()
+				&& Platform::AmbientScreenshotProtectionSupported()));
 }
 
 void OverlayWidget::refreshScreenshotProtection(bool carry) {
