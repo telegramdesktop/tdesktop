@@ -36,14 +36,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session_settings.h"
 #include "mainwidget.h"
 #include "settings/sections/settings_advanced.h"
-#include "settings/sections/settings_dictation.h"
 #include "settings/sections/settings_main.h"
 #include "settings/sections/settings_privacy_security.h"
 #include "settings/sections/settings_shortcuts.h"
 #include "settings/sections/settings_silent_send.h"
 #include "settings/settings_builder.h"
 #include "settings/settings_common_session.h"
-#include "speech/speech_catalog.h"
 #include "storage/localstorage.h"
 #include "support/support_common.h"
 #include "support/support_templates.h"
@@ -66,7 +64,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/labels.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
-#include "ui/new_badges.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
 #include "ui/ui_utility.h"
@@ -1051,7 +1048,6 @@ void BuildSensitiveContentSection(SectionBuilder &builder) {
 
 void BuildArchiveSection(SectionBuilder &builder) {
 	const auto controller = builder.controller();
-	const auto showOther = builder.showOther();
 	const auto session = builder.session();
 
 	builder.addSkip();
@@ -1062,29 +1058,6 @@ void BuildArchiveSection(SectionBuilder &builder) {
 		.icon = { &st::menuIconShortcut },
 		.keywords = { u"shortcuts"_q, u"keyboard"_q, u"hotkeys"_q },
 	});
-
-	const auto &catalog = Core::App().speechCatalog();
-	if (controller || catalog.supported(session)) {
-		const auto dictation = builder.addButton({
-			.id = u"chat/dictation"_q,
-			.title = tr::lng_settings_transcription(),
-			.icon = { &st::settingsIconDictation },
-			.onClick = [=] { showOther(DictationId()); },
-			.keywords = {
-				u"dictation"_q,
-				u"speech"_q,
-				u"voice"_q,
-				tr::lng_settings_dictation(tr::now),
-			},
-			.shown = catalog.supportedValue(session),
-		});
-		if (dictation) {
-			Ui::NewBadge::AddAfterButtonText(
-				dictation,
-				tr::lng_settings_transcription(),
-				st::settingsButton);
-		}
-	}
 
 	if (controller) {
 		PreloadArchiveSettings(session);

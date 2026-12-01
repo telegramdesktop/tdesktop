@@ -9,12 +9,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "boxes/edit_privacy_box.h"
 #include "boxes/premium_preview_box.h"
+#include "chat_helpers/compose/compose_show.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "settings/sections/settings_dictation_header.h"
-#include "settings/settings_common_session.h"
 #include "speech/speech_catalog.h"
 #include "speech/speech_settings.h"
 #include "speech/speech_store.h"
@@ -33,7 +33,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/arc_angles.h"
 #include "ui/painter.h"
 #include "ui/vertical_list.h"
-#include "window/window_session_controller.h"
 
 #include "styles/style_boxes.h"
 #include "styles/style_chat.h"
@@ -77,19 +76,6 @@ public:
 private:
 	const bool _selectable = false;
 	RowState _state;
-
-};
-
-class Dictation : public Section<Dictation> {
-public:
-	Dictation(
-		QWidget *parent,
-		not_null<Window::SessionController*> controller);
-
-	[[nodiscard]] rpl::producer<QString> title() override;
-
-private:
-	void setupContent();
 
 };
 
@@ -198,7 +184,7 @@ void DictationInfoBox(not_null<Ui::GenericBox*> box) {
 
 void AddCard(
 		not_null<Ui::VerticalLayout*> content,
-		not_null<Window::SessionController*> controller) {
+		std::shared_ptr<ChatHelpers::Show> show) {
 	const auto &padding = st::settingsButtonNoIcon.padding;
 	const auto margins = style::margins(padding.left(), 0, padding.right(), 0);
 	const auto features = std::vector<Ui::FeatureListEntry>{
@@ -233,7 +219,7 @@ void AddCard(
 			0,
 			st::infoStarsFeatureMargin.bottom()));
 	more->setClickHandlerFilter([=](const auto &...) {
-		controller->show(Box(DictationInfoBox));
+		show->show(Box(DictationInfoBox));
 		return false;
 	});
 }
@@ -533,7 +519,7 @@ void AddLanguageRows(
 
 void AddDeleteAll(
 		not_null<Ui::VerticalLayout*> content,
-		not_null<Window::SessionController*> controller) {
+		std::shared_ptr<ChatHelpers::Show> show) {
 	const auto wrap = content->add(
 		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
 			content,
@@ -544,7 +530,7 @@ void AddDeleteAll(
 		tr::lng_dictation_delete_all(),
 		st::settingsAttentionButton));
 	button->setClickedCallback([=] {
-		controller->show(Ui::MakeConfirmBox({
+		show->show(Ui::MakeConfirmBox({
 			.text = tr::lng_dictation_delete_sure(),
 			.confirmed = [](Fn<void()> close) {
 				Speech::SetEnabledLanguages({});
@@ -564,8 +550,8 @@ void AddDeleteAll(
 
 void AddVoiceMethod(
 		not_null<Ui::VerticalLayout*> content,
-		not_null<Window::SessionController*> controller) {
-	const auto session = &controller->session();
+		std::shared_ptr<ChatHelpers::Show> show) {
+	const auto session = &show->session();
 	const auto effective = [=] {
 		return Speech::VoiceOnDevice(session) ? kOnDevice : kCloud;
 	};
@@ -590,7 +576,7 @@ void AddVoiceMethod(
 		raw->setValue(effective());
 	};
 	const auto showPremium = [=] {
-		ShowPremiumPreviewBox(controller, PremiumFeature::VoiceToText);
+		ShowPremiumPreviewBox(show, PremiumFeature::VoiceToText);
 	};
 	raw->setChangedCallback([=](int value) {
 		if (value == effective()) {
@@ -619,23 +605,20 @@ void AddVoiceMethod(
 	Ui::AddDividerText(content, tr::lng_dictation_voice_about());
 }
 
-Dictation::Dictation(
-	QWidget *parent,
-	not_null<Window::SessionController*> controller)
-: Section(parent, controller) {
-	setupContent();
-}
+} // namespace
 
-rpl::producer<QString> Dictation::title() {
-	return tr::lng_settings_transcription();
-}
+void DictationBox(
+		not_null<Ui::GenericBox*> box,
+		std::shared_ptr<ChatHelpers::Show> show) {
+	box->setTitle(tr::lng_settings_transcription());
+	box->setWidth(st::boxWideWidth);
+	box->addButton(tr::lng_about_done(), [=] { box->closeBox(); });
 
-void Dictation::setupContent() {
-	const auto content = Ui::CreateChild<Ui::VerticalLayout>(this);
 	auto &catalog = Core::App().speechCatalog();
 	catalog.refresh();
 
-	const auto session = &controller()->session();
+	const auto content = box->verticalLayout();
+	const auto session = &show->session();
 	const auto languages = content->lifetime().make_state<Languages>(
 		rpl::merge(
 			ChoicesChanged(),
@@ -645,7 +628,7 @@ void Dictation::setupContent() {
 		}));
 
 	Ui::AddSkip(content);
-	AddCard(content, controller());
+	AddCard(content, show);
 	Ui::AddSkip(content);
 	Ui::AddDivider(content);
 	Ui::AddSkip(content);
@@ -654,21 +637,11 @@ void Dictation::setupContent() {
 	Ui::AddSubsectionTitle(content, tr::lng_dictation_languages());
 	AddAutoDetect(content, languages);
 	AddLanguageRows(content, session, languages);
-	AddDeleteAll(content, controller());
+	AddDeleteAll(content, show);
 	Ui::AddSkip(content);
 	Ui::AddDivider(content);
 	Ui::AddSkip(content);
-	AddVoiceMethod(content, controller());
-
-	content->showOn(catalog.supportedValue(session));
-
-	Ui::ResizeFitChild(this, content);
-}
-
-} // namespace
-
-Type DictationId() {
-	return Dictation::Id();
+	AddVoiceMethod(content, show);
 }
 
 } // namespace Settings

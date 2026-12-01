@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "speech/speech_settings.h"
 #include "speech/speech_transcriber.h"
 #include "spellcheck/spellcheck_types.h"
+#include "ui/layers/generic_box.h"
 #include "window/window_session_controller.h"
 
 namespace Api {
@@ -62,7 +63,7 @@ void AppendUnits(
 void ShowDictationSettings(not_null<HistoryItem*> item) {
 	const auto peer = item->history()->peer;
 	if (const auto window = peer->session().tryResolveWindow(peer)) {
-		window->showSettings(Settings::DictationId());
+		window->show(Box(Settings::DictationBox, window->uiShow()));
 	}
 }
 

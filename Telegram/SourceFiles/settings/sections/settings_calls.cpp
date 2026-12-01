@@ -18,9 +18,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "platform/platform_specific.h"
+#include "settings/sections/settings_dictation.h"
 #include "settings/sections/settings_main.h"
 #include "settings/settings_builder.h"
 #include "settings/settings_common_session.h"
+#include "speech/speech_catalog.h"
 #include "tgcalls/VideoCaptureInterface.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/boxes/single_choice_box.h"
@@ -32,6 +34,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/level_meter.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
+#include "ui/new_badges.h"
 #include "ui/vertical_list.h"
 #include "webrtc/webrtc_audio_input_tester.h"
 #include "webrtc/webrtc_create_adm.h"
@@ -382,6 +385,31 @@ void BuildOtherSection(SectionBuilder &builder) {
 		.keywords = { u"calls"_q, u"accept"_q, u"system"_q },
 	});
 
+	const auto &catalog = Core::App().speechCatalog();
+	if (controller || catalog.supported(session)) {
+		const auto transcription = builder.addButton({
+			.id = u"calls/transcription"_q,
+			.title = tr::lng_settings_transcription(),
+			.icon = { &st::settingsIconDictation },
+			.onClick = [=] {
+				controller->show(Box(DictationBox, controller->uiShow()));
+			},
+			.keywords = {
+				u"dictation"_q,
+				u"speech"_q,
+				u"voice"_q,
+				tr::lng_settings_dictation(tr::now),
+			},
+			.shown = catalog.supportedValue(session),
+		});
+		if (transcription) {
+			Ui::NewBadge::AddAfterButtonText(
+				transcription,
+				tr::lng_settings_transcription(),
+				st::settingsButton);
+		}
+	}
+
 	const auto api = &session->api();
 	const auto authorizations = &api->authorizations();
 	authorizations->reload();
@@ -634,6 +662,7 @@ public:
 
 	[[nodiscard]] rpl::producer<QString> title() override;
 	void sectionSaveChanges(FnMut<void()> done) override;
+	void showFinished() override;
 
 private:
 	void setupContent();
@@ -662,6 +691,15 @@ rpl::producer<QString> Calls::title() {
 void Calls::sectionSaveChanges(FnMut<void()> done) {
 	_testingMicrophone = false;
 	done();
+}
+
+void Calls::showFinished() {
+	const auto session = &controller()->session();
+	if (controller()->takeHighlightControlId(u"calls/transcription"_q)
+		&& Core::App().speechCatalog().supported(session)) {
+		controller()->show(Box(DictationBox, controller()->uiShow()));
+	}
+	Section<Calls>::showFinished();
 }
 
 void Calls::setupContent() {

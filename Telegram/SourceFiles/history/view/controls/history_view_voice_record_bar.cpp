@@ -57,8 +57,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/rect.h"
 #include "ui/ui_utility.h"
 #include "webrtc/webrtc_video_track.h"
-#include "window/window_controller.h"
-#include "window/window_session_controller.h"
 
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
@@ -3243,6 +3241,7 @@ void VoiceRecordBar::startRecording() {
 			switch(e->type()) {
 			case QEvent::KeyPress: {
 				if (!_discardBox
+					&& !_settingsBox
 					&& isRecordingLocked()
 					&& !(_liveText && _liveText->handlesKeys())
 					&& Ui::ShouldSubmit(
@@ -3277,12 +3276,7 @@ void VoiceRecordBar::lockRecognizer() {
 		return;
 	}
 	const auto settings = [=] {
-		if (const auto window = _show->resolveWindow()) {
-			showDiscardBox(crl::guard(window, [=] {
-				window->showSettings(Settings::DictationId());
-				window->window().activate();
-			}));
-		}
+		_settingsBox = _show->show(Box(Settings::DictationBox, _show));
 	};
 	_liveText = std::make_unique<VoiceLiveText>(
 		_outerContainer,
@@ -3864,6 +3858,7 @@ void VoiceRecordBar::installListenStateFilter() {
 		using Result = base::EventFilterResult;
 		if (!(_send->type() == Ui::SendButton::Type::Send
 			|| _send->type() == Ui::SendButton::Type::Schedule)
+			|| _settingsBox
 			|| (_liveText && _liveText->handlesKeys())) {
 			return Result::Continue;
 		}
