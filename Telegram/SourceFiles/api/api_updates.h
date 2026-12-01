@@ -25,6 +25,10 @@ namespace ChatHelpers {
 struct EmojiInteractionsBunch;
 } // namespace ChatHelpers
 
+namespace Core::SecretChatsSelftests {
+struct Access;
+} // namespace Core::SecretChatsSelftests
+
 namespace Api {
 
 class Updates final {
@@ -77,6 +81,8 @@ public:
 	}
 
 private:
+	friend struct Core::SecretChatsSelftests::Access;
+
 	enum class ChannelDifferenceRequest {
 		Unknown,
 		PtsGapOrShortPoll,

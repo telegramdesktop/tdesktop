@@ -147,7 +147,6 @@ public:
 	void applyDifference(
 		const QVector<MTPEncryptedMessage> &messages,
 		int32 stateQts);
-	void abortOnLostUpdates();
 
 	[[nodiscard]] bool saveState(ChatState &state);
 	[[nodiscard]] bool writeHead(
@@ -272,7 +271,6 @@ private:
 	bool _started = false;
 	bool _locked = false;
 	bool _lockedUpdatesLogged = false;
-	bool _lostUpdatesWhileLocked = false;
 	bool _quarantinePrompted = false;
 	rpl::event_stream<> _lockStateChanges;
 	int32 _testDropNext = 0;

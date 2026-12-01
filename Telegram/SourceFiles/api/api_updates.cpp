@@ -586,6 +586,10 @@ void Updates::stateDone(const MTPupdates_State &state) {
 }
 
 void Updates::differenceDone(const MTPupdates_Difference &result) {
+	if (result.type() == mtpc_updates_differenceTooLong) {
+		failDifferenceStartTimerFor(nullptr);
+		return;
+	}
 	_failDifferenceTimeout = 1;
 
 	switch (result.type()) {
@@ -644,10 +648,6 @@ void Updates::differenceDone(const MTPupdates_Difference &result) {
 			d.vnew_encrypted_messages().v,
 			d.vstate().c_updates_state().vqts().v);
 		stateDone(d.vstate());
-	} break;
-	case mtpc_updates_differenceTooLong: {
-		session().secretChats().abortOnLostUpdates();
-		LOG(("API Error: updates.differenceTooLong is not supported by Telegram Desktop!"));
 	} break;
 	};
 }

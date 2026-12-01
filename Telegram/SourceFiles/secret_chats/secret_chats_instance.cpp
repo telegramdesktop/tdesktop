@@ -223,9 +223,6 @@ bool Instance::retryLocked() {
 	if (_locked) {
 		return false;
 	}
-	if (base::take(_lostUpdatesWhileLocked)) {
-		abortOnLostUpdates();
-	}
 	_session->updates().getDifference();
 	return true;
 }
@@ -846,34 +843,6 @@ void Instance::seedQts(int32 qts) {
 void Instance::wipeSearchCaches() {
 	for (const auto &[id, chat] : _chats) {
 		chat->wipeSearchCache();
-	}
-}
-
-void Instance::abortOnLostUpdates() {
-	if (!_started) {
-		_qts = -1;
-		return;
-	}
-	if (!updatesAllowed()) {
-		_lostUpdatesWhileLocked = true;
-		return;
-	}
-	LOG(("SecretChats Error: difference too long, discarding %1 chats."
-		).arg(_chats.size()));
-	for (const auto &[id, chat] : _chats) {
-		chat->abortLostUpdates();
-	}
-	_pendingMessages.clear();
-	_refusedDifference.clear();
-	_refusedDifferenceQts = -1;
-	_refusedDifferenceDropped = false;
-	_inboundStorageRefused = false;
-	_qtsGapTimer.cancel();
-	_qts = -1;
-	_ackedQts = -1;
-	if (!_session->local().writeSecretChatsQts(-1)) {
-		_locked = true;
-		_lockStateChanges.fire({});
 	}
 }
 
