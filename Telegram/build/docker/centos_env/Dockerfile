@@ -5,7 +5,9 @@ SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 
 ENV LANG=C.UTF-8
 ENV TOOLSET=gcc-toolset-15
-ENV PATH=/opt/rh/$TOOLSET/root/usr/bin:$PATH
+ENV RUSTUP_HOME=/opt/rust/rustup
+ENV CARGO_HOME=/opt/rust/cargo
+ENV PATH=$CARGO_HOME/bin:/opt/rh/$TOOLSET/root/usr/bin:$PATH
 ENV LIBRARY_PATH=/opt/rh/$TOOLSET/root/usr/lib64:/opt/rh/$TOOLSET/root/usr/lib:/usr/local/lib64:/usr/local/lib:/lib64:/lib:/usr/lib64:/usr/lib
 ENV LD_LIBRARY_PATH=$LIBRARY_PATH
 ENV PKG_CONFIG_PATH=/opt/rh/$TOOLSET/root/usr/lib64/pkgconfig:/opt/rh/$TOOLSET/root/usr/lib/pkgconfig:/usr/local/lib64/pkgconfig:/usr/local/lib/pkgconfig:/usr/local/share/pkgconfig
@@ -80,6 +82,12 @@ ENV CCACHE_MAXSIZE=20G
 ENV CMAKE_GENERATOR=Ninja
 ENV CMAKE_BUILD_TYPE=None
 ENV CMAKE_BUILD_PARALLEL_LEVEL='{{ JOBS }}'
+
+ENV CARGO_BUILD_JOBS='{{ JOBS or "default" }}'
+ENV CARGO_PROFILE_RELEASE_OPT_LEVEL='{% if MINSIZE %}z{% else %}3{% endif %}'
+ENV CARGO_PROFILE_RELEASE_LTO='{% if LTO %}thin{% else %}off{% endif %}'
+ENV CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+ENV CARGO_PROFILE_RELEASE_PANIC=unwind
 
 ENV SOURCE_DATE_EPOCH=1
 
@@ -1006,8 +1014,6 @@ EOF
 
 FROM builder AS rust
 RUN <<EOF
-export RUSTUP_HOME=/opt/rust/rustup
-export CARGO_HOME=/opt/rust/cargo
 wget -O rustup-init.sh https://sh.rustup.rs
 sh rustup-init.sh -y --no-modify-path --profile minimal --default-toolchain 1.96.1
 rm rustup-init.sh
@@ -1015,11 +1021,6 @@ EOF
 
 FROM patches AS tdesktop_rust
 COPY --link --from=rust /opt/rust /opt/rust
-RUN <<EOF
-export RUSTUP_HOME=/opt/rust/rustup
-export CARGO_HOME=/usr/src/cargo
-export CARGO_BUILD_JOBS={{ JOBS or "default" }}
-export PATH=/opt/rust/cargo/bin:$PATH
 export DESTDIR=/usr/src/tdesktop_rust-cache
 git init tlottie
 cd tlottie
@@ -1044,10 +1045,6 @@ cargo add --path ../tlottie --features c-api
 cargo add --path ../wallet-engine
 cargo rustc --lib --release \
 	--crate-type staticlib --crate-type cdylib \
-	--config "profile.release.opt-level={% if MINSIZE %}'z'{% else %}3{% endif %}" \
-	--config "profile.release.lto='{% if LTO %}thin{% else %}off{% endif %}'" \
-	--config "profile.release.codegen-units=1" \
-	--config "profile.release.panic='unwind'" \
 	-- --print native-static-libs
 mkdir -p $DESTDIR/usr/local/lib64 $DESTDIR/usr/local/include/tlottie $DESTDIR/usr/local/include/wallet_engine
 objcopy --strip-debug target/release/libtdesktop_rust.a $DESTDIR/usr/local/lib64/libtdesktop_rust.a
@@ -1056,7 +1053,7 @@ cargo run --manifest-path ../wallet-engine/bindgen/cpp/bindgen/Cargo.toml --lock
 	--library --out-dir $DESTDIR/usr/local/include/wallet_engine \
 	target/release/libtdesktop_rust.so
 cd ..
-rm -rf tlottie wallet-engine tdesktop_rust cargo
+rm -rf tlottie wallet-engine tdesktop_rust $CARGO_HOME/registry
 EOF
 
 FROM builder
@@ -1108,8 +1105,6 @@ patch -p1 -d /usr/lib64/gobject-introspection -i $PWD/patches/gobject-introspect
 rm -rf patches
 EOF
 
-ENV RUSTUP_HOME=/opt/rust/rustup
-ENV PATH=/opt/rust/cargo/bin:$PATH
 ENV CCACHE_DISABLE=true
 WORKDIR /usr/src/tdesktop
 USER user
