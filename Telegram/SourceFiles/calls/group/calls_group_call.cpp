@@ -1876,6 +1876,10 @@ void GroupCall::rejoinPresentation() {
 
 	_screenJoinState.action = JoinAction::Joining;
 	_screenJoinState.ssrc = 0;
+	if (_screenInstance
+		&& Group::KeepsTransportOnRejoin(_screenInstance.get())) {
+		destroyScreencast();
+	}
 	if (!tryCreateScreencast()) {
 		using Mode = tgcalls::GroupConnectionMode;
 		_screenInstance->setConnectionMode(
