@@ -63,6 +63,7 @@ public:
 
 	[[nodiscard]] int64 fileSize() const;
 	[[nodiscard]] QSize videoSize() const;
+	[[nodiscard]] crl::time videoPosition() const;
 	[[nodiscard]] QImage frame(
 		const FrameRequest &request,
 		const Instance *instance = nullptr) const;

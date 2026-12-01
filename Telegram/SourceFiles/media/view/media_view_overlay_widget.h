@@ -75,6 +75,7 @@ struct TrackState;
 } // namespace Media::Player
 
 namespace Media::Streaming {
+enum class FrameSeek;
 struct Information;
 struct Update;
 struct FrameWithInfo;
@@ -468,6 +469,8 @@ private:
 	void restartAtProgress(float64 progress);
 	void restartAtSeekPosition(crl::time position);
 	void startStreamingAt(crl::time position);
+	void startStreamingAt(crl::time position, Streaming::FrameSeek frameSeek);
+	void cancelPendingFrameSteps();
 	void flushPendingFrameStep();
 	[[nodiscard]] bool streamedDocumentLoadFailed() const;
 

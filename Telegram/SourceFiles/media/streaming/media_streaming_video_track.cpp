@@ -375,7 +375,13 @@ crl::time VideoTrackObject::computeDuration() const {
 }
 
 auto VideoTrackObject::readFrame(not_null<Frame*> frame) -> FrameResult {
-	if (const auto error = ReadNextFrame(_stream)) {
+	auto error = FFmpeg::AvErrorWrap();
+	if (_options.frameSeek == FrameSeek::Backward && _initialSkippingFrame) {
+		_stream.decodedFrame = base::take(_initialSkippingFrame);
+	} else {
+		error = ReadNextFrame(_stream);
+	}
+	if (error) {
 		if (error.code() == AVERROR_EOF) {
 			if (!_options.loop) {
 				frame->position = kFinishedPosition;
@@ -683,6 +689,7 @@ bool VideoTrackObject::tryReadFirstFrame(FFmpeg::Packet &&packet) {
 	if (ProcessPacket(_stream, std::move(packet)).failed()) {
 		return false;
 	}
+	const auto backward = (_options.frameSeek == FrameSeek::Backward);
 	while (true) {
 		if (const auto error = ReadNextFrame(_stream)) {
 			if (error.code() == AVERROR_EOF) {
@@ -691,7 +698,7 @@ bool VideoTrackObject::tryReadFirstFrame(FFmpeg::Packet &&packet) {
 				}
 				// Return the last valid frame if we seek too far.
 				_stream.decodedFrame = std::move(_initialSkippingFrame);
-				return processFirstFrame();
+				return fillStateFromFrame() && processFirstFrame();
 			} else if (error.code() != AVERROR(EAGAIN) || _readTillEnd) {
 				return false;
 			} else {
@@ -700,10 +707,20 @@ bool VideoTrackObject::tryReadFirstFrame(FFmpeg::Packet &&packet) {
 			}
 		} else if (!fillStateFromFrame()) {
 			return false;
-		} else if (_syncTimePoint.trackTime >= _options.position) {
-			return processFirstFrame();
 		}
 
+		const auto position = _syncTimePoint.trackTime;
+		if (backward ? (position > _options.position)
+				: (position >= _options.position)) {
+			if (backward && _initialSkippingFrame) {
+				// Keep the later frame for the next read.
+				std::swap(_initialSkippingFrame, _stream.decodedFrame);
+				if (!fillStateFromFrame()) {
+					return false;
+				}
+			}
+			return processFirstFrame();
+		}
 		// Seek was with AVSEEK_FLAG_BACKWARD so first we get old frames.
 		// Try skipping frames until one is after the requested position.
 		std::swap(_initialSkippingFrame, _stream.decodedFrame);
@@ -808,7 +825,6 @@ void VideoTrackObject::callReady() {
 			_stream.rotation),
 		.cover = frame->original,
 		.rotation = _stream.rotation,
-		.fps = _stream.fps,
 		.alpha = frame->alpha,
 	} });
 }

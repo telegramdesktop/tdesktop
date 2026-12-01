@@ -65,7 +65,6 @@ void SaveValidVideoInformation(
 	to.realSize = from.realSize;
 	to.cover = std::move(from.cover);
 	to.rotation = from.rotation;
-	to.fps = from.fps;
 	to.alpha = from.alpha;
 }
 
@@ -258,7 +257,9 @@ bool Player::fileReady(int headerSize, Stream &&video, Stream &&audio) {
 		});
 	};
 	const auto mode = _options.mode;
+	const auto stepping = (_options.frameSeek != FrameSeek::None);
 	if ((mode != Mode::Audio && mode != Mode::Both)
+		|| stepping
 		|| audio.duration == kDurationUnavailable) {
 		audio = Stream();
 	}
@@ -292,8 +293,10 @@ bool Player::fileReady(int headerSize, Stream &&video, Stream &&audio) {
 		_audioId = AudioMsgId();
 	}
 	if (video.codec) {
+		auto videoOptions = _options;
+		videoOptions.loop = _options.loop && !stepping;
 		_video = std::make_unique<VideoTrack>(
-			_options,
+			videoOptions,
 			std::move(video),
 			_audioId,
 			ready,
@@ -434,7 +437,7 @@ void Player::fileProcessEndOfFile() {
 }
 
 bool Player::fileReadMore() {
-	if (_options.loop && _readTillEnd) {
+	if (_options.loop && _readTillEnd && _options.frameSeek == FrameSeek::None) {
 		const auto duration = computeTotalDuration();
 		if (duration == kDurationUnavailable) {
 			LOG(("Streaming Error: "
@@ -622,6 +625,16 @@ void Player::pause() {
 void Player::resume() {
 	Expects(active());
 
+	if (_options.frameSeek != FrameSeek::None) {
+		auto options = _options;
+		options.frameSeek = FrameSeek::None;
+		const auto position = _information.video.state.position;
+		if (position != kTimeUnknown) {
+			options.position = position;
+		}
+		play(options);
+		return;
+	}
 	_pausedByUser = false;
 	updatePausedState();
 }
@@ -906,6 +919,14 @@ int64 Player::fileSize() const {
 
 QSize Player::videoSize() const {
 	return _information.video.size;
+}
+
+crl::time Player::videoPosition() const {
+	const auto position = _information.video.state.position;
+	const auto duration = _information.video.state.duration;
+	return (_options.loop && position != kTimeUnknown && duration > 0)
+		? (position % duration)
+		: position;
 }
 
 QImage Player::frame(
