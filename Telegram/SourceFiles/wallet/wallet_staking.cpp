@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "wallet/wallet_staking.h"
 
+#include "base/call_delayed.h"
 #include "base/timer.h"
 #include "base/unixtime.h"
 #include "base/weak_ptr.h"
@@ -29,6 +30,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_info_island.h"
 #include "wallet/wallet_onchain_gift_presentation.h"
 #include "wallet/wallet_session.h"
+#include "wallet/wallet_staking_amount.h"
 #include "styles/style_giveaway.h"
 #include "styles/style_layers.h"
 #include "styles/style_wallet.h"
@@ -42,6 +44,8 @@ public:
 	[[nodiscard]] const std::optional<StakingInfo> &info() const;
 	[[nodiscard]] rpl::producer<std::optional<StakingInfo>> infoValue() const;
 	[[nodiscard]] rpl::producer<qint64> secondsValue() const;
+
+	void followUp(const std::optional<QString> &address);
 
 private:
 	void request();
@@ -63,6 +67,7 @@ private:
 namespace {
 
 constexpr auto kCountdownTick = crl::time(1000);
+constexpr auto kFollowUpDelay = crl::time(4000);
 
 [[nodiscard]] QString StakingRowText(TransferStaking action) {
 	switch (action) {
@@ -111,22 +116,14 @@ constexpr auto kCountdownTick = crl::time(1000);
 			|| !(info->halted || info->depositsClosed));
 }
 
-[[nodiscard]] QString StakingRate(double apr) {
-	return QString::number(base::SafeRound(apr * 1000.) / 10.);
-}
-
-[[nodiscard]] QString StakingGrams(int64 nanos) {
-	const auto digits = Ui::FormatTonAmount(nanos).wholeString
-		+ ((nanos % Ui::kNanosInOne) ? GramMinorPart(nanos) : QString());
-	if (nanos / Ui::kNanosInOne >= std::numeric_limits<int>::max()) {
-		return digits + QChar(' ') + GramTicker();
+[[nodiscard]] std::optional<int64> RemainingYearly(
+		const std::optional<StakingInfo> &info,
+		int64 balance) {
+	if (!StakingAmountOffered(info, StakingKind::Stake)
+		|| (info->stakedNano <= 0)) {
+		return std::nullopt;
 	}
-	return tr::lng_action_gram_transfer_amount(
-		tr::now,
-		lt_count,
-		nanos / float64(Ui::kNanosInOne),
-		lt_amount,
-		digits);
+	return StakingYearlyNano(balance, info->apr);
 }
 
 [[nodiscard]] rpl::producer<QString> CardTitle(const StakingInfo &info) {
@@ -232,7 +229,8 @@ void StakingPendingBox(
 void GramStakingBox(
 		not_null<Ui::GenericBox*> box,
 		rpl::producer<std::optional<StakingInfo>> info,
-		double apr) {
+		double apr,
+		Fn<void(not_null<Ui::GenericBox*>)> stake) {
 	box->setWidth(st::boxWideWidth);
 	box->setStyle(st::giveawayGiftCodeBox);
 	box->setNoContentMargin(true);
@@ -259,26 +257,71 @@ void GramStakingBox(
 			.similarLines = true,
 		},
 	};
+	const auto card = (stake != nullptr);
 	AddWalletFeaturesBody(
 		box,
 		tr::lng_wallet_staking_title(),
 		nullptr,
 		features,
-		tr::lng_wallet_staking_understood());
+		(card
+			? tr::lng_wallet_staking_stake_button()
+			: tr::lng_wallet_staking_understood()),
+		card ? Fn<void()>([=] { stake(box); }) : nullptr);
 
 	CloseWhenStale(box, std::move(info), [=](
 			const std::optional<StakingInfo> &now) {
-		return !CardShown(now) || (now->stakedNano > 0) || (now->apr != apr);
+		return !now
+			|| (now->apr != apr)
+			|| (card && (!CardShown(now) || (now->stakedNano > 0)));
 	});
+}
+
+void OpenStakingAmount(
+		std::shared_ptr<Main::SessionShow> show,
+		not_null<StakingCountdown*> countdown,
+		StakingKind kind,
+		base::weak_qptr<Ui::GenericBox> origin) {
+	if (!StakingAmountOffered(countdown->info(), kind)) {
+		return;
+	}
+	const auto weak = base::make_weak(countdown);
+	const auto address = show->session().wallet().address();
+	show->showBox(Box(StakingAmountBox, StakingAmountArgs{
+		.kind = kind,
+		.show = show,
+		.info = countdown->infoValue(),
+		.about = [=] {
+			if (const auto strong = weak.get()) {
+				if (const auto &info = strong->info()) {
+					show->showBox(Box(
+						GramStakingBox,
+						strong->infoValue(),
+						info->apr,
+						nullptr));
+				}
+			}
+		},
+		.accepted = [=] {
+			if (const auto strong = origin.get()) {
+				strong->closeBox();
+			}
+			if (const auto strong = weak.get()) {
+				strong->followUp(address);
+			}
+		},
+	}));
 }
 
 void YourStakeBox(
 		not_null<Ui::GenericBox*> box,
 		not_null<Main::Session*> session,
 		rpl::producer<std::optional<StakingInfo>> info,
-		StakingInfo quoted) {
+		StakingInfo quoted,
+		Fn<void(not_null<Ui::GenericBox*>, StakingKind)> open) {
+	const auto unstake = StakingAmountOffered(quoted, StakingKind::Unstake);
+	const auto stake = StakingAmountOffered(quoted, StakingKind::Stake);
 	box->setWidth(st::boxWideWidth);
-	box->setStyle(st::walletStakeBox);
+	box->setStyle(unstake ? st::walletStakeActionsBox : st::walletStakeBox);
 	box->setNoContentMargin(true);
 	box->setTitle(rpl::single(QString()));
 
@@ -310,33 +353,40 @@ void YourStakeBox(
 	box->addSkip(st::walletDetailsAmountBottomSkip);
 
 	box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
+	if (unstake) {
+		const auto edge = st::walletStakeActionsBox.buttonPadding.right();
+		const auto row = box->width() - 2 * edge;
+		const auto width = stake ? ((row - st::walletButtonsSkip) / 2) : row;
+		box->addLeftButton(
+			tr::lng_wallet_staking_unstake(),
+			[=] { open(box, StakingKind::Unstake); },
+			st::walletStakeUnstakeButton
+		)->setFullWidth(width);
+		if (stake) {
+			box->addButton(
+				tr::lng_wallet_staking_stake_more(),
+				[=] { open(box, StakingKind::Stake); },
+				st::walletStakeMoreButton
+			)->setFullWidth(width);
+		}
+	}
 	CloseWhenStale(box, std::move(info), [=](
 			const std::optional<StakingInfo> &now) {
 		return !now
 			|| (now->stakedNano != quoted.stakedNano)
-			|| (now->apr != quoted.apr);
+			|| (now->apr != quoted.apr)
+			|| (now->halted != quoted.halted)
+			|| (now->depositsClosed != quoted.depositsClosed);
 	});
 }
 
 void SetupCardContent(
 		not_null<InfoIslandEntry*> button,
 		not_null<StakingCountdown*> countdown) {
-	const auto size = st::walletStakingIconSize;
-	const auto icon = Ui::CreateChild<Ui::RpWidget>(button.get());
-	icon->resize(size, size);
-	icon->setAttribute(Qt::WA_TransparentForMouseEvents);
-	const auto userpic = icon->lifetime().make_state<Ui::EmptyUserpic>(
-		Ui::EmptyUserpic::BgColors{
-			st::historyPeer2UserpicBg,
-			st::historyPeer2UserpicBg2,
-		},
-		QString());
-	icon->paintRequest() | rpl::on_next([=] {
-		auto p = QPainter(icon);
-		userpic->paintCircle(p, 0, 0, size, size);
-		st::walletStakingIcon.paintInCenter(p, icon->rect());
-	}, icon->lifetime());
-	icon->show();
+	const auto icon = CreateStakingIcon(
+		button,
+		st::walletStakingIconSize,
+		st::walletStakingIcon);
 
 	const auto shown = [=] {
 		return countdown->infoValue() | rpl::filter(CardShown);
@@ -388,6 +438,52 @@ void SetupCardContent(
 	) | rpl::on_next(updateGeometry, button->lifetime());
 }
 
+void AddStakingRemainingLine(
+		not_null<Ui::VerticalLayout*> container,
+		std::shared_ptr<Main::SessionShow> show,
+		not_null<StakingCountdown*> countdown) {
+	auto yearly = rpl::combine(
+		countdown->infoValue(),
+		show->session().wallet().balanceNanoValue()
+	) | rpl::map([](const std::optional<StakingInfo> &info, int64 balance) {
+		return RemainingYearly(info, balance);
+	});
+	auto amount = rpl::duplicate(
+		yearly
+	) | rpl::filter([](const std::optional<int64> &value) {
+		return value.has_value();
+	}) | rpl::map([](const std::optional<int64> &value) {
+		return tr::marked(StakingGrams(*value));
+	});
+	const auto skip = st::walletStakingIconLeft;
+	const auto wrap = container->add(
+		object_ptr<Ui::SlideWrap<Ui::FlatLabel>>(
+			container,
+			object_ptr<Ui::FlatLabel>(
+				container,
+				tr::lng_wallet_staking_remaining(
+					lt_link,
+					tr::lng_wallet_staking_remaining_link(tr::link),
+					lt_amount,
+					std::move(amount),
+					tr::marked),
+				st::walletAppsDateLabel),
+			style::margins(
+				st::walletIslandMargin.left() + skip,
+				st::walletSendButtonMargin.top(),
+				st::walletIslandMargin.right() + skip,
+				0)),
+		style::al_justify);
+	wrap->entity()->overrideLinkClickHandler([=] {
+		OpenStakingAmount(show, countdown, StakingKind::Stake, nullptr);
+	});
+	wrap->toggleOn(
+		std::move(yearly) | rpl::map([](const std::optional<int64> &value) {
+			return value.has_value();
+		}),
+		anim::type::instant);
+}
+
 } // namespace
 
 StakingCountdown::StakingCountdown(not_null<Main::Session*> session)
@@ -421,6 +517,16 @@ rpl::producer<std::optional<StakingInfo>> StakingCountdown::infoValue() const {
 
 rpl::producer<qint64> StakingCountdown::secondsValue() const {
 	return _seconds.value();
+}
+
+void StakingCountdown::followUp(const std::optional<QString> &address) {
+	const auto read = [=] {
+		if (_enabled && address && (_address == address)) {
+			request();
+		}
+	};
+	base::call_delayed(kFollowUpDelay, this, read);
+	base::call_delayed(2 * kFollowUpDelay, this, read);
 }
 
 void StakingCountdown::request() {
@@ -463,6 +569,46 @@ void StakingCountdown::walletChanged() {
 	if (now && _enabled) {
 		request();
 	}
+}
+
+QString StakingRate(double apr) {
+	return QString::number(base::SafeRound(apr * 1000.) / 10.);
+}
+
+QString StakingGrams(int64 nanos) {
+	const auto digits = Ui::FormatTonAmount(nanos).wholeString
+		+ ((nanos % Ui::kNanosInOne) ? GramMinorPart(nanos) : QString());
+	if (nanos / Ui::kNanosInOne >= std::numeric_limits<int>::max()) {
+		return digits + QChar(' ') + GramTicker();
+	}
+	return tr::lng_action_gram_transfer_amount(
+		tr::now,
+		lt_count,
+		nanos / float64(Ui::kNanosInOne),
+		lt_amount,
+		digits);
+}
+
+not_null<Ui::RpWidget*> CreateStakingIcon(
+		not_null<QWidget*> parent,
+		int size,
+		const style::icon &glyph) {
+	const auto icon = Ui::CreateChild<Ui::RpWidget>(parent.get());
+	icon->resize(size, size);
+	icon->setAttribute(Qt::WA_TransparentForMouseEvents);
+	const auto userpic = icon->lifetime().make_state<Ui::EmptyUserpic>(
+		Ui::EmptyUserpic::BgColors{
+			st::historyPeer2UserpicBg,
+			st::historyPeer2UserpicBg2,
+		},
+		QString());
+	icon->paintRequest() | rpl::on_next([=, glyph = &glyph] {
+		auto p = QPainter(icon);
+		userpic->paintCircle(p, 0, 0, size, size);
+		glyph->paintInCenter(p, icon->rect());
+	}, icon->lifetime());
+	icon->show();
+	return icon;
 }
 
 bool ShowsStaking(const TransferItem &item) {
@@ -555,6 +701,14 @@ void AddStakingCard(
 	AddRowChevron(button);
 	SetupCardContent(button, countdown);
 
+	const auto weak = base::make_weak(countdown);
+	const auto open = [=](
+			not_null<Ui::GenericBox*> origin,
+			StakingKind kind) {
+		if (const auto strong = weak.get()) {
+			OpenStakingAmount(show, strong, kind, origin);
+		}
+	};
 	button->setClickedCallback([=] {
 		const auto &info = countdown->info();
 		if (!CardShown(info)) {
@@ -564,18 +718,24 @@ void AddStakingCard(
 				YourStakeBox,
 				&show->session(),
 				countdown->infoValue(),
-				*info));
+				*info,
+				open));
 		} else {
 			show->showBox(Box(
 				GramStakingBox,
 				countdown->infoValue(),
-				info->apr));
+				info->apr,
+				[=](not_null<Ui::GenericBox*> origin) {
+					open(origin, StakingKind::Stake);
+				}));
 		}
 	});
 
 	wrap->toggleOn(
 		countdown->infoValue() | rpl::map(CardShown),
 		anim::type::normal);
+
+	AddStakingRemainingLine(container, show, countdown);
 }
 
 } // namespace Wallet

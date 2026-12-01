@@ -232,12 +232,6 @@ private:
 	return (mode == DeviceMode::Full) ? Readiness::Ready : Readiness::Absent;
 }
 
-[[nodiscard]] bool SameWallet(
-		const Wallet::TransferWalletIdentity &a,
-		const Wallet::TransferWalletIdentity &b) {
-	return (a.address == b.address) && (a.publicKey == b.publicKey);
-}
-
 [[nodiscard]] bool Insufficient(SendError error) {
 	return (error == SendError::InsufficientBalance)
 		|| (error == SendError::InsufficientFees);
@@ -293,7 +287,7 @@ void FollowCollectibles(
 		const auto current = wallet->transferWalletIdentity();
 		if (!current) {
 			return;
-		} else if (!SameWallet(*current, identity)) {
+		} else if (!Wallet::SameTransferSigner(*current, identity)) {
 			lifetime->destroy();
 		} else if (!wallet->collectibles().empty()) {
 			lifetime->destroy();
@@ -536,7 +530,8 @@ SendError OnchainPurchase::walletRefusal() const {
 	const auto identity = _wallet->transferWalletIdentity();
 	if (!identity) {
 		return SendError::WalletNotReady;
-	} else if (_identity && !SameWallet(*identity, *_identity)) {
+	} else if (_identity
+		&& !Wallet::SameTransferSigner(*identity, *_identity)) {
 		return SendError::KeyChanged;
 	}
 	return SendError::None;

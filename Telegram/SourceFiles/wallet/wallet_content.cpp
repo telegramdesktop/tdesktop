@@ -4184,6 +4184,8 @@ void AddBoxCloseButton(
 	});
 }
 
+} // namespace
+
 void AddBusyFooterSpinner(
 		not_null<Ui::RoundButton*> button,
 		rpl::producer<bool> shown) {
@@ -4199,6 +4201,8 @@ void AddBusyFooterSpinner(
 	Info::Statistics::AddChildToWidgetCenter(button, loading);
 	loading->showOn(std::move(shown));
 }
+
+namespace {
 
 // The row counterpart of the footer spinner: the same animation in the
 // row's subtext colour at its right edge, so a settings row keeps its label
@@ -4723,7 +4727,8 @@ void AddWalletFeaturesBody(
 		rpl::producer<QString> title,
 		rpl::producer<QString> subtitle,
 		const std::vector<Ui::FeatureListEntry> &features,
-		rpl::producer<QString> button) {
+		rpl::producer<QString> button,
+		Fn<void()> pressed) {
 	box->addRow(
 		object_ptr<Ui::FlatLabel>(
 			box,
@@ -4750,7 +4755,10 @@ void AddWalletFeaturesBody(
 
 	AddBoxCloseButton(box);
 
-	box->addButton(std::move(button), [=] { box->closeBox(); });
+	if (!pressed) {
+		pressed = [=] { box->closeBox(); };
+	}
+	box->addButton(std::move(button), std::move(pressed));
 
 	box->showFinishes() | rpl::take(1) | rpl::on_next([=] {
 		CloseByOutsideClick(box);
@@ -6155,6 +6163,8 @@ void ApplyButtonDisabledLook(not_null<Ui::RoundButton*> button) {
 	button->setTextFgOverride(color);
 }
 
+} // namespace
+
 void SetButtonDisabledLook(
 		not_null<Ui::RoundButton*> button,
 		bool disabled) {
@@ -6171,6 +6181,8 @@ void SetButtonDisabledLook(
 		}, button->lifetime());
 	}
 }
+
+namespace {
 
 // The send box offers to fund an empty wallet, so the balance never hides one.
 [[nodiscard]] bool CanSendToUser(
@@ -7958,14 +7970,7 @@ void WalletSendBox(
 				.decimal = formatted.separator,
 			};
 		}
-		const auto rule = Ui::LookupCurrencyRule(rate.currency);
-		return AmountLabel{
-			.prefix = tr::marked(QChar('~')),
-			.amount = FormatFiatAmount(amount, rate),
-			.decimal = QString(QChar(rule.decimal)),
-			.suffix = u" "_q + rate.currency,
-			.unit = rate.currency,
-		};
+		return GramEquivalentLabel(amount, rate);
 	});
 	const auto amountField = AddAmountField(
 		inner,

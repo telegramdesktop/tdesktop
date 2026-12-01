@@ -2702,6 +2702,8 @@ PRIVATE
     wallet/wallet_session_waits.h
     wallet/wallet_staking.cpp
     wallet/wallet_staking.h
+    wallet/wallet_staking_amount.cpp
+    wallet/wallet_staking_amount.h
     wallet/wallet_stream.cpp
     wallet/wallet_stream.h
     wallet/wallet_ton_connect.cpp

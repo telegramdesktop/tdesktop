@@ -11,6 +11,8 @@ namespace Wallet {
 
 struct TransferItem;
 
+inline constexpr auto kStakeGasNano = int64(1'000'000'000);
+
 enum class TransferStaking : uchar {
 	None,
 	Deposit,
@@ -18,8 +20,14 @@ enum class TransferStaking : uchar {
 	WithdrawPending,
 };
 
+enum class StakingKind : uchar {
+	Stake,
+	Unstake,
+};
+
 struct StakingInfo {
 	int64 stakedNano = 0;
+	int64 availableNano = 0;
 	int64 pendingNano = 0;
 	int64 yearlyNano = 0;
 	double apr = 0.;
@@ -29,6 +37,8 @@ struct StakingInfo {
 
 	friend bool operator==(const StakingInfo &, const StakingInfo &) = default;
 };
+
+[[nodiscard]] std::optional<int64> StakingYearlyNano(int64 nanos, double apr);
 
 void ReadStakingAction(
 	TransferItem &result,

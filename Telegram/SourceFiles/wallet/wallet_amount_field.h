@@ -20,6 +20,8 @@ class VerticalLayout;
 
 namespace Wallet {
 
+struct FiatRate;
+
 struct AmountLabel {
 	TextWithEntities prefix;
 	QString amount;
@@ -31,6 +33,10 @@ struct AmountLabel {
 		const AmountLabel &,
 		const AmountLabel &) = default;
 };
+
+[[nodiscard]] AmountLabel GramEquivalentLabel(
+	int64 amount,
+	const FiatRate &rate);
 
 struct AmountFieldArgs {
 	int64 value = 0;

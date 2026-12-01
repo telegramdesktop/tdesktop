@@ -31,6 +31,7 @@ namespace Ui {
 struct FeatureListEntry;
 class FlatLabel;
 class GenericBox;
+class RoundButton;
 class RpWidget;
 class SeparatePanel;
 class Show;
@@ -201,7 +202,15 @@ void AddWalletFeaturesBody(
 	rpl::producer<QString> title,
 	rpl::producer<QString> subtitle,
 	const std::vector<Ui::FeatureListEntry> &features,
-	rpl::producer<QString> button);
+	rpl::producer<QString> button,
+	Fn<void()> pressed = nullptr);
+
+void AddBusyFooterSpinner(
+	not_null<Ui::RoundButton*> button,
+	rpl::producer<bool> shown);
+void SetButtonDisabledLook(
+	not_null<Ui::RoundButton*> button,
+	bool disabled);
 
 void FillMenu(
 	std::shared_ptr<Main::SessionShow> show,

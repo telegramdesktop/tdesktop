@@ -189,6 +189,12 @@ struct TransferWalletIdentity {
 		const TransferWalletIdentity &) = default;
 };
 
+[[nodiscard]] inline bool SameTransferSigner(
+		const TransferWalletIdentity &a,
+		const TransferWalletIdentity &b) {
+	return (a.address == b.address) && (a.publicKey == b.publicKey);
+}
+
 struct BackupDisableApproval {
 	QString address;
 	QString recordId;
@@ -878,6 +884,12 @@ public:
 	[[nodiscard]] rpl::producer<std::optional<int64>> parkedBalanceNanoValue();
 	void requestStakingInfo(Fn<void(std::optional<StakingInfo>)> done);
 	void cancelStakingInfoRequest();
+	[[nodiscard]] rpl::lifetime requestStakingTransfer(
+		StakingKind kind,
+		int64 amountNano,
+		bool all,
+		Fn<void(ServedOperation)> done,
+		Fn<void(const MTP::Error &)> fail);
 
 	// One live send box owns one preview identity until its lifetime ends.
 	// Edits replace only that owner's queued request, preserving its place

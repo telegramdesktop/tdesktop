@@ -13,6 +13,7 @@ class SessionShow;
 } // namespace Main
 
 namespace Ui {
+class RpWidget;
 class TableLayout;
 class VerticalLayout;
 } // namespace Ui
@@ -23,6 +24,13 @@ class InfoIsland;
 class StakingCountdown;
 struct CollectibleRowLook;
 struct TransferItem;
+
+[[nodiscard]] QString StakingRate(double apr);
+[[nodiscard]] QString StakingGrams(int64 nanos);
+[[nodiscard]] not_null<Ui::RpWidget*> CreateStakingIcon(
+	not_null<QWidget*> parent,
+	int size,
+	const style::icon &glyph);
 
 [[nodiscard]] bool ShowsStaking(const TransferItem &item);
 [[nodiscard]] bool ShowsStakingRequest(const TransferItem &item);
