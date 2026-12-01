@@ -4925,7 +4925,7 @@ def build_reservation_elapsed_ns():
 		import ctypes
 
 		elapsed = ctypes.c_ulonglong()
-		ctypes.windll.kernel32.QueryInterruptTimePrecise(ctypes.byref(elapsed))
+		ctypes.windll["api-ms-win-core-realtime-l1-1-1.dll"].QueryInterruptTimePrecise(ctypes.byref(elapsed))
 		return elapsed.value * 100
 	if sys.platform == "darwin":
 		return time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW)
