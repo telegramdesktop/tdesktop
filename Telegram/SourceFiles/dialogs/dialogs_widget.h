@@ -340,6 +340,8 @@ private:
 
 	bool _dragInScroll = false;
 	bool _dragForward = false;
+	bool _secretChatLockShown = false;
+	base::Timer _secretChatLockTimer;
 	base::Timer _chooseByDragTimer;
 
 	const Layout _layout = Layout::Main;
