@@ -2692,7 +2692,7 @@ void ListWidget::checkMoveToOtherViewer() {
 		- kPreloadIfLessThanScreens;
 	auto minUniversalIdDelta = (minScreenDelta * visibleHeight)
 		/ _itemAverageHeight;
-	const auto preloadAroundMessage = [&](int index) {
+	const auto preloadAroundMessage = [&](int index, bool reachedEdge) {
 		Expects(index >= 0 && index < _items.size());
 
 		auto preloadRequired = false;
@@ -2704,7 +2704,7 @@ void ListWidget::checkMoveToOtherViewer() {
 		if (!preloadRequired) {
 			Assert(_aroundIndex >= 0);
 			auto delta = std::abs(index - _aroundIndex);
-			preloadRequired = (delta >= minUniversalIdDelta);
+			preloadRequired = (delta >= minUniversalIdDelta) || reachedEdge;
 		}
 		if (preloadRequired) {
 			_idsLimit = preloadIdsLimit;
@@ -2734,13 +2734,19 @@ void ListWidget::checkMoveToOtherViewer() {
 		}
 		return -1;
 	};
-	if (preloadTop && !topLoaded) {
+	const auto atBottom = (bottomItemIndex == int(_items.size()) - 1);
+	const auto advanceBottom = atBottom
+		&& !bottomLoaded
+		&& (topItemIndex > 0);
+	if (preloadTop && !topLoaded && !advanceBottom) {
 		const auto goodAboveIndex = findGoodAbove(topItemIndex);
 		const auto goodIndex = (goodAboveIndex >= 0)
 			? goodAboveIndex
 			: findGoodBelow(topItemIndex);
 		if (goodIndex >= 0) {
-			preloadAroundMessage(goodIndex);
+			preloadAroundMessage(
+				goodIndex,
+				(topItemIndex == 0) && (goodIndex < _aroundIndex));
 		}
 	} else if (preloadBottom && !bottomLoaded) {
 		const auto goodBelowIndex = findGoodBelow(bottomItemIndex);
@@ -2748,7 +2754,9 @@ void ListWidget::checkMoveToOtherViewer() {
 			? goodBelowIndex
 			: findGoodAbove(bottomItemIndex);
 		if (goodIndex >= 0) {
-			preloadAroundMessage(goodIndex);
+			preloadAroundMessage(
+				goodIndex,
+				atBottom && (goodIndex > _aroundIndex));
 		}
 	} else if (preloadBottom) {
 		keepRoomAtTheEnd(preloadIdsLimit);

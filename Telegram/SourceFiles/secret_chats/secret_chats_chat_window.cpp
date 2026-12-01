@@ -245,8 +245,13 @@ Data::MessagesSlice Chat::materializeAround(
 	}
 	const auto anchor = nearest->empty() ? tail->front().msgId
 		: nearest->front().msgId;
-	before = std::clamp(before, 0, kMaterializedWindowCap - 1);
-	after = std::clamp(after, 0, kMaterializedWindowCap - before - 1);
+	constexpr auto available = kMaterializedWindowCap - 1;
+	after = std::clamp(after, 0, available);
+	before = std::clamp(
+		before,
+		0,
+		available - std::min(after, available / 2));
+	after = std::min(after, available - before);
 	auto older = queryHeads({
 		.last = anchor - 1,
 		.limit = before,
