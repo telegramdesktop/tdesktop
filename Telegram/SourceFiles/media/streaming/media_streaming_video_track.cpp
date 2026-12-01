@@ -710,7 +710,8 @@ bool VideoTrackObject::tryReadFirstFrame(FFmpeg::Packet &&packet) {
 		}
 
 		const auto position = _syncTimePoint.trackTime;
-		if (backward ? (position > _options.position)
+		if (backward
+				? (position > _options.position)
 				: (position >= _options.position)) {
 			if (backward && _initialSkippingFrame) {
 				// Keep the later frame for the next read.
