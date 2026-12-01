@@ -200,9 +200,10 @@ ClickHandlerPtr AddContactClickHandler(not_null<HistoryItem*> item) {
 				} else if (isPhoneType) {
 					label->setText(Ui::FormatPhone(value));
 				}
+				label->setSelectable(true);
 				using Request = Ui::FlatLabel::ContextMenuRequest;
 				label->setContextMenuHook([=](Request r) {
-					label->fillContextMenu(r.link
+					label->fillContextMenu((r.link || r.uponSelection)
 						? r
 						: Request{ .menu = r.menu, .fullSelection = true });
 				});
