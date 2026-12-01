@@ -95,8 +95,7 @@ struct PickerScrubberItem {
 	}
 	PickerScrubberItem(DocumentData *document) : document(document) {
 		mediaView = document->createMediaView();
-		mediaView->checkStickerSmall();
-		updateThumbnail();
+		setThumbnail(mediaView->getStickerSmallNow());
 	}
 	PickerScrubberItem(EmojiPtr emoji) : emoji(emoji) {
 	}
@@ -105,7 +104,10 @@ struct PickerScrubberItem {
 		if (!document || !image.isNull()) {
 			return;
 		}
-		const auto sticker = mediaView->getStickerSmall();
+		setThumbnail(mediaView->getStickerSmall());
+	}
+
+	void setThumbnail(Image *sticker) {
 		if (!sticker) {
 			return;
 		}

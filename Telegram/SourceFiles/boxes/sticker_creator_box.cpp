@@ -294,7 +294,11 @@ void LoadDocumentMedia(
 	const auto state = std::make_shared<State>();
 	state->media = document->createMediaView();
 	if (document->sticker()) {
-		state->media->checkStickerLarge();
+		if (!state->media->loaded(true)) {
+			state->media->automaticLoad(
+				document->stickerSetOrigin(),
+				nullptr);
+		}
 	} else if (!state->media->loaded()) {
 		document->save(document->stickerOrGifOrigin(), QString());
 	}
@@ -319,11 +323,18 @@ void LoadStickerImage(
 		std::shared_ptr<ChatHelpers::Show> show,
 		not_null<DocumentData*> document,
 		Fn<void(QImage)> done) {
-	LoadDocumentMedia(show, document, [done = std::move(done)](
-			std::shared_ptr<Data::DocumentMedia> media) {
-		const auto large = media->getStickerLarge();
-		done(large ? large->original() : QImage());
-	});
+	const auto view = document->createMediaView();
+	if (const auto large = view->getStickerLargeNow()) {
+		done(large->original());
+		return;
+	}
+	LoadDocumentMedia(
+		show,
+		document,
+		[=](std::shared_ptr<Data::DocumentMedia> media) {
+			const auto large = media->getStickerLargeNow();
+			done(large ? large->original() : QImage());
+		});
 }
 
 struct StickerVideoSource {

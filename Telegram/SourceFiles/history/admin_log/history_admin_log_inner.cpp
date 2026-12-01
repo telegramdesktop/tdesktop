@@ -395,6 +395,8 @@ InnerWidget::InnerWidget(
 			repaintItem(data.view, data.rect);
 		}
 	}, lifetime());
+	session().downloaderTaskFinished(
+	) | rpl::on_next([=] { update(); }, lifetime());
 	session().data().viewResizeRequest(
 	) | rpl::on_next([=](auto view) {
 		if (myView(view)) {
