@@ -325,7 +325,7 @@ void ChooseJoinAsProcess::start(
 			_request->changingJoinAsFrom = changingJoinAsFrom;
 			return;
 		}
-		session->api().request(_request->id).cancel();
+		_request->peer->session().api().request(_request->id).cancel();
 		_request = nullptr;
 	}
 
