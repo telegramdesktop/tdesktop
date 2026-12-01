@@ -7,42 +7,44 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/click_handler_types.h"
 
+#include "apiwrap.h"
+#include "base/qt/qt_key_modifiers.h"
+#include "base/qthelp_regex.h"
+#include "base/random.h"
 #include "base/unixtime.h"
-#include "lang/lang_keys.h"
 #include "chat_helpers/bot_command.h"
 #include "core/application.h"
-#include "core/local_url_handlers.h"
 #include "core/file_utilities.h"
-#include "mainwidget.h"
+#include "core/local_url_handlers.h"
+#include "data/data_game.h"
+#include "data/data_session.h"
+#include "data/data_types.h"
+#include "data/data_user.h"
+#include "history/view/history_view_element.h"
+#include "history/view/history_view_schedule_box.h"
+#include "history/view/history_view_scheduled_section.h"
+#include "history/history.h"
+#include "history/history_item.h"
+#include "inline_bots/bot_attach_web_view.h"
+#include "iv/iv_instance.h"
+#include "lang/lang_keys.h"
 #include "main/main_account.h"
 #include "main/main_app_config.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
+#include "mainwidget.h"
+#include "menu/menu_send.h"
+#include "storage/storage_account.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/popup_menu.h"
-#include "base/qthelp_regex.h"
-#include "base/qt/qt_key_modifiers.h"
-#include "base/random.h"
-#include "storage/storage_account.h"
-#include "history/history.h"
-#include "history/view/history_view_element.h"
-#include "history/history_item.h"
-#include "inline_bots/bot_attach_web_view.h"
-#include "iv/iv_instance.h"
-#include "data/data_game.h"
-#include "data/data_user.h"
-#include "data/data_session.h"
+#include "wallet/wallet_address.h"
+#include "wallet/wallet_panel.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
 #include "window/window_session_controller_link_info.h"
-#include "apiwrap.h"
-#include "history/view/history_view_schedule_box.h"
-#include "history/view/history_view_scheduled_section.h"
-#include "menu/menu_send.h"
-#include "wallet/wallet_panel.h"
-#include "data/data_types.h"
+
 #include "styles/style_calls.h" // groupCallBoxLabel
 #include "styles/style_chat_helpers.h"
 #include "styles/style_layers.h"
@@ -1006,6 +1008,17 @@ void TonAddressClickHandler::onClick(ClickContext context) const {
 	if (const auto controller = my.sessionWindow.get()) {
 		Wallet::OpenAddressEntity(controller, _address);
 	}
+}
+
+QString TonAddressClickHandler::copyToClipboardText() const {
+	const auto address = _address.trimmed();
+	return Wallet::ParseAddress(address) ? address : QString();
+}
+
+QString TonAddressClickHandler::copyToClipboardContextItemText() const {
+	return copyToClipboardText().isEmpty()
+		? QString()
+		: tr::lng_context_copy_wallet_address(tr::now);
 }
 
 auto TonAddressClickHandler::getTextEntity() const -> TextEntity {

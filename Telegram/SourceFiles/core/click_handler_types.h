@@ -282,6 +282,8 @@ public:
 	explicit TonAddressClickHandler(QString address);
 
 	void onClick(ClickContext context) const override;
+	QString copyToClipboardText() const override;
+	QString copyToClipboardContextItemText() const override;
 	TextEntity getTextEntity() const override;
 
 private:
