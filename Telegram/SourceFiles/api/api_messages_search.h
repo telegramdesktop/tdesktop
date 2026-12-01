@@ -30,6 +30,8 @@ struct FoundMessages {
 	int total = -1;
 	MessageIdsList messages;
 	QString nextToken;
+	std::optional<bool> localHasMore = std::nullopt;
+	bool localContinuation = false;
 };
 
 class MessagesSearch final : public base::has_weak_ptr {
@@ -73,6 +75,7 @@ private:
 
 	Request _request;
 	MsgId _offsetId;
+	bool _localSearchFinished = false;
 
 	int _searchInHistoryRequest = 0; // Not real mtpRequestId.
 	mtpRequestId _requestId = 0;

@@ -37,8 +37,18 @@ MessagesSearchMerged::MessagesSearchMerged(not_null<History*> history)
 
 	_apiSearch.messagesFounds(
 	) | rpl::on_next([=](const FoundMessages &data) {
-		if (data.nextToken == _concatedFound.nextToken) {
-			const auto from = int(_concatedFound.messages.size());
+		const auto from = int(_concatedFound.messages.size());
+		if (data.localHasMore) {
+			if (data.localContinuation) {
+				addFound(data);
+				_concatedFound.total = data.total;
+				_concatedFound.localHasMore = data.localHasMore;
+				_nextFounds.fire_copy(from);
+			} else {
+				_concatedFound = data;
+				_newFounds.fire({});
+			}
+		} else if (data.nextToken == _concatedFound.nextToken) {
 			addFound(data);
 			checkFull(data);
 			_nextFounds.fire_copy(from);
@@ -80,6 +90,11 @@ void MessagesSearchMerged::addFound(const FoundMessages &data) {
 
 const FoundMessages &MessagesSearchMerged::messages() const {
 	return _concatedFound;
+}
+
+bool MessagesSearchMerged::canLoadMore() const {
+	return _concatedFound.localHasMore.value_or(
+		int(_concatedFound.messages.size()) != _concatedFound.total);
 }
 
 const MessagesSearch::Request &MessagesSearchMerged::request() const {

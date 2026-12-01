@@ -764,6 +764,7 @@ public:
 	BottomBar(not_null<Ui::RpWidget*> parent, bool fastShowChooseFrom);
 
 	void setTotal(int total);
+	void updateTotal(int total);
 	void setCurrent(int current);
 	void removeItem(Index index, int total);
 
@@ -778,6 +779,7 @@ public:
 	bool handleKeyPress(not_null<QKeyEvent*> e);
 
 private:
+	void updateNavigation(int current);
 	void updateText(int current);
 
 	base::unique_qptr<Ui::FlatButton> _showList;
@@ -866,26 +868,7 @@ BottomBar::BottomBar(not_null<Ui::RpWidget*> parent, bool fastShowChooseFrom)
 	const auto nextStep = [=] { return _currentRemoved ? 0 : 1; };
 	_current.value(
 	) | rpl::on_next([=](int current) {
-		const auto nextDisabled = (current <= 0)
-			|| (current + nextStep() > _total);
-		const auto prevDisabled = (current <= 1);
-		_next.enabled = !nextDisabled;
-		_previous.enabled = !prevDisabled;
-		_next->setAttribute(Qt::WA_TransparentForMouseEvents, nextDisabled);
-		_previous->setAttribute(
-			Qt::WA_TransparentForMouseEvents,
-			prevDisabled);
-		_next->setIconOverride(nextDisabled
-			? &st::calendarPreviousDisabled
-			: nullptr);
-		_previous->setIconOverride(prevDisabled
-			? &st::calendarNextDisabled
-			: nullptr);
-
-		_showList->setAttribute(
-			Qt::WA_TransparentForMouseEvents,
-			nextDisabled && prevDisabled);
-		updateText(current);
+		updateNavigation(current);
 	}, lifetime());
 
 	rpl::merge(
@@ -929,6 +912,13 @@ void BottomBar::setTotal(int total) {
 	setCurrent(1);
 }
 
+void BottomBar::updateTotal(int total) {
+	if (_total != total) {
+		_total = total;
+		updateNavigation(_current.current());
+	}
+}
+
 void BottomBar::setCurrent(int current) {
 	_currentRemoved = false;
 	_current.force_assign(current);
@@ -942,6 +932,30 @@ void BottomBar::removeItem(Index index, int total) {
 		_currentRemoved = true;
 	}
 	_current.force_assign((index < current - 1) ? (current - 1) : current);
+}
+
+void BottomBar::updateNavigation(int current) {
+	const auto nextStep = _currentRemoved ? 0 : 1;
+	const auto nextDisabled = (current <= 0)
+		|| (current + nextStep > _total);
+	const auto prevDisabled = (current <= 1);
+	_next.enabled = !nextDisabled;
+	_previous.enabled = !prevDisabled;
+	_next->setAttribute(Qt::WA_TransparentForMouseEvents, nextDisabled);
+	_previous->setAttribute(
+		Qt::WA_TransparentForMouseEvents,
+		prevDisabled);
+	_next->setIconOverride(nextDisabled
+		? &st::calendarPreviousDisabled
+		: nullptr);
+	_previous->setIconOverride(prevDisabled
+		? &st::calendarNextDisabled
+		: nullptr);
+
+	_showList->setAttribute(
+		Qt::WA_TransparentForMouseEvents,
+		nextDisabled && prevDisabled);
+	updateText(current);
 }
 
 void BottomBar::updateText(int current) {
@@ -1146,6 +1160,9 @@ ComposeSearch::Inner::Inner(
 	_apiSearch.newFounds(
 	) | rpl::on_next([=] {
 		const auto &apiData = _apiSearch.messages();
+		if (apiData.localHasMore) {
+			_pendingJump.data = {};
+		}
 		const auto weak = base::make_weak(_bottomBar.get());
 		_bottomBar->setTotal(apiData.total);
 		if (weak) {
@@ -1156,9 +1173,15 @@ ComposeSearch::Inner::Inner(
 
 	_apiSearch.nextFounds(
 	) | rpl::on_next([=](int from) {
-		const auto ids = gsl::make_span(_apiSearch.messages().messages);
-		_list.controller->addItems(ids.subspan(from), false);
-		if (_pendingJump.data.token == _apiSearch.messages().nextToken) {
+		const auto &apiData = _apiSearch.messages();
+		const auto ids = gsl::make_span(apiData.messages);
+		_list.controller->addItems(
+			apiData.localHasMore ? ids : ids.subspan(from),
+			false);
+		if (apiData.localHasMore) {
+			_bottomBar->updateTotal(apiData.total);
+		}
+		if (_pendingJump.data.token == apiData.nextToken) {
 			// Activating a search result may switch the chat.
 			_pendingJump.jumps.fire_copy(_pendingJump.data.index);
 		}
@@ -1171,11 +1194,15 @@ ComposeSearch::Inner::Inner(
 		const auto &apiData = _apiSearch.messages();
 		const auto &messages = apiData.messages;
 		const auto size = int(messages.size());
-		if (index >= (size - 1) && size != apiData.total) {
+		if (index >= (size - 1) && _apiSearch.canLoadMore()) {
 			_apiSearch.searchMore();
 		}
 		if (index >= size || index < 0) {
-			_pendingJump.data = { apiData.nextToken, index };
+			if (_apiSearch.canLoadMore()) {
+				_pendingJump.data = { apiData.nextToken, index };
+			} else {
+				_pendingJump.data = {};
+			}
 			return;
 		}
 		_pendingJump.data = {};
@@ -1203,8 +1230,7 @@ ComposeSearch::Inner::Inner(
 
 	_list.controller->searchMoreRequests(
 	) | rpl::on_next([=] {
-		const auto &apiData = _apiSearch.messages();
-		if (int(apiData.messages.size()) != apiData.total) {
+		if (_apiSearch.canLoadMore()) {
 			_apiSearch.searchMore();
 		}
 	}, _list.container->lifetime());

@@ -107,11 +107,15 @@ void MessagesSearch::searchMessages(Request request) {
 	}
 	_request = std::move(request);
 	_offsetId = {};
+	_localSearchFinished = false;
 	searchRequest();
 }
 
 void MessagesSearch::searchMore() {
-	if (!_offsetId || _searchInHistoryRequest || _requestId) {
+	if (!_offsetId
+		|| _searchInHistoryRequest
+		|| _requestId
+		|| _localSearchFinished) {
 		return;
 	}
 	searchRequest();
@@ -186,6 +190,7 @@ void MessagesSearch::searchRequest() {
 
 void MessagesSearch::searchLocal() {
 	auto found = FoundMessages{ 0, {}, RequestToToken(_request) };
+	found.localContinuation = bool(_offsetId);
 	const auto query = _request.query.trimmed();
 	const auto secret = _history->peer->asSecretChat();
 	const auto chat = secret
@@ -206,9 +211,11 @@ void MessagesSearch::searchLocal() {
 			});
 		}
 	}
-	_offsetId = found.messages.empty()
-		? MsgId()
-		: found.messages.back().msg;
+	if (!found.messages.empty()) {
+		_offsetId = found.messages.back().msg;
+	}
+	_localSearchFinished = found.messages.size() < kSearchPerPage;
+	found.localHasMore = !_localSearchFinished;
 	_messagesFounds.fire(std::move(found));
 }
 

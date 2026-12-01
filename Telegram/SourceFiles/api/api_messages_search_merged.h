@@ -33,6 +33,7 @@ public:
 	[[nodiscard]] std::optional<int> removeFound(FullMsgId id);
 
 	[[nodiscard]] const FoundMessages &messages() const;
+	[[nodiscard]] bool canLoadMore() const;
 	[[nodiscard]] const Request &request() const;
 
 	[[nodiscard]] rpl::producer<> newFounds() const;
