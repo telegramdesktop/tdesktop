@@ -537,7 +537,7 @@ parts:
       LIBDIR="$CRAFT_PART_INSTALL/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR"
       INCLUDEDIR="$CRAFT_PART_INSTALL/usr/include"
       mkdir -p "$LIBDIR" "$INCLUDEDIR/tlottie" "$INCLUDEDIR/wallet_engine"
-      objcopy --strip-debug target/release/libtdesktop_rust.a "$LIBDIR/libtdesktop_rust.a"
+      cp target/release/libtdesktop_rust.a "$LIBDIR/libtdesktop_rust.a"
       cp ../../tlottie/src/include/tlottie.h "$INCLUDEDIR/tlottie/tlottie.h"
       cargo run --manifest-path ../../wallet-engine/src/bindgen/cpp/bindgen/Cargo.toml --locked -- \
         --library --out-dir "$INCLUDEDIR/wallet_engine" \
