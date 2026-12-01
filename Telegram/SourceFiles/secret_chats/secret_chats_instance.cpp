@@ -1055,6 +1055,10 @@ void Instance::acceptRequested(const MTPDencryptedChatRequested &data) {
 			rawId)) {
 			return;
 		}
+		if (_session->api().authorizations().secretChatsDisabledHere()) {
+			discardWithTombstone(rawId, false);
+			return;
+		}
 		auto modexp = MTP::CreateModExp(config.g, config.p, random);
 
 		auto computed = MTP::CreateAuthKey(
