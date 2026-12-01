@@ -20,8 +20,8 @@ tasks routed from results produced by this invocation, including their
 transitive discovered follow-ups.
 Preserve the shared skill's source-project inheritance rule; detaching a
 follow-up requires its affirmative independence test. Continue until that
-frozen-and-derived batch reaches the scheduler's normal stop condition or a
-global hard stop.
+frozen-and-derived batch reaches the scheduler's normal stop condition, a
+recoverable hard stop, or a global hard stop.
 
 Apply the shared `split-required` result and routing phase. A performer publishes
 that state; this parent launches one fresh foreground split Agent that reads the

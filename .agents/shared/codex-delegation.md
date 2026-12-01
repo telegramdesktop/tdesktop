@@ -65,8 +65,8 @@ states and controls actually exposed by the current tool:
 - **Idle, interrupted, or failed:** that turn will not finish the outstanding
   assignment by itself. Record the reported state/error and recover below.
 - **Missing target or unavailable/ambiguous status:** do not assume death or
-  start a replacement. Report a recoverable orchestration hard stop with the
-  saved target and observed absence or tool error, leaving owned state intact.
+  start a replacement. Report a recoverable hard stop with the saved target
+  and observed absence or tool error, leaving owned state intact.
 
 These tools can detect only the runtime states they expose. A runtime outage
 or an agent permanently reported as running cannot be proved dead through
@@ -82,8 +82,8 @@ may reattach to those existing workers and wait; pass their targets and
 handles and forbid redispatch or overlapping writes. Before retrying work
 that could write the same paths, establish that all old writers have stopped.
 Wait for them or safely stop only verified owned work when the caller allows
-it. If writer ownership or state cannot be established, hard-stop without
-starting overlapping work.
+it. If writer ownership or state cannot be established, report a recoverable
+hard stop without starting overlapping work.
 
 - A stateful performer or publication-owning worker is never replaced during
   the invocation. If its saved target is available, use `followup_task` once
@@ -95,7 +95,8 @@ starting overlapping work.
   once in a fresh leaf with a unique name and the saved prompt plus the exact
   failure and existing owned changes. Validate any already landed artifacts
   first; do not repeat completed work. Do not run the phase locally as a
-  fallback after a delegated failure. A second failure is a hard stop.
+  fallback after a delegated failure. A second failure is a recoverable
+  hard stop.
 - Explicit user interruption or cancellation is not an automatic retry;
   honor the user's direction. Agent/tool interruption alone does not publish
   a task `Block` or `Approve`. Leave interrupted task state `in-progress`

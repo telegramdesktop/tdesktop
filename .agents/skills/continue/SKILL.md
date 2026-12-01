@@ -333,10 +333,11 @@ selects: the tasks Mode 2 would record from the startup snapshot, or, when it
 asks for the inbox, the tasks routed by Mode 3's single inbox transaction, run
 at startup.
 
-Finish the active task to an approved, genuinely blocked, split-required, or
-global-hard-stop boundary, route any split before continuing, then continue
-through ready recorded tasks one at a time. A specification of just the active
-task produces a one-item active batch.
+Resume the active task first and handle its return as described in
+[Spawn one performer](#spawn-one-performer). If that return lets the batch
+continue, route any split before selecting ready recorded tasks one at a
+time. A specification of just the active task produces a one-item active
+batch.
 
 ### Mode 2: run the specified queue tasks
 
@@ -534,9 +535,9 @@ Checkout tag: <checkout_tag>
 Task: <task-id>
 Base: <remote>/<branch>   (only when this task carries the invocation's base_rebase)
 Own this task until it is approved, genuinely blocked, split-required, or
-reaches a global hard stop. You may use the bounded leaf delegation required by
-the skill. Do not select or start another task. Never ask the owner a
-question: decide, record it in work/decisions.md, and continue.
+reaches a recoverable or global hard stop. You may use the bounded leaf
+delegation required by the skill. Do not select or start another task. Never
+ask the owner a question: decide, record it in work/decisions.md, and continue.
 ```
 
 The performer is stateful. Never duplicate it. Wait for its final result using
@@ -552,9 +553,20 @@ After it returns, require one of:
   with exact unverified behavior;
 - task `split-required` on canonical AI master with `work/split-proposal.md`
   and `work/carried-work.json`, leaving every retained source change and task
-  ref sealed for transfer; or
+  ref sealed for transfer;
+- a clearly reported recoverable hard stop, leaving the task `in-progress`
+  with its artifacts for the next invocation; or
 - a clearly reported global hard stop, leaving the task `in-progress` and all
   task-scoped local state recoverable for the next invocation.
+
+On a recoverable hard stop, leave the checkout and task artifacts intact.
+End the batch without resuming that performer, spawning another for the
+task, or selecting more batch work. Finish any routing or consolidation
+already in flight under its existing publication rules before ending the
+invocation. Leave unstarted consolidation pending for normal recovery on
+the next invocation. Skip normal-stop housekeeping and report the task id,
+stop reason, and any action the performer named. The next invocation
+resumes the task under the usual active-task rules.
 
 A rescope result stops task performance and is not retried, approved, blocked,
 or routed as an ordinary discovered follow-up. The performer's publication is
@@ -599,6 +611,10 @@ performer at the focused test-recovery boundary. Preserve all positive
 evidence and rerun only unmet checks. New performers cannot normally publish
 such a boundary because `workspace.py finish` enforces the same rule; this is
 defense for legacy state.
+
+A performer's reported recoverable hard stop follows the stop rule in
+[Spawn one performer](#spawn-one-performer); the failure rules that follow
+apply to other returns.
 
 An interruption or environment stop never becomes a convenience `Block`.
 After a genuine `Block`, add the task id to `attempted_blocked` and continue

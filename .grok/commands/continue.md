@@ -20,8 +20,8 @@ only new follow-up tasks routed from results produced by this invocation,
 including their transitive discovered follow-ups. Preserve the shared skill's source-project inheritance rule;
 detaching a follow-up requires its affirmative independence test. Continue
 until that frozen-and-derived batch reaches the scheduler's normal stop
-condition or a global hard stop. Do not stop on your own because a compact
-is approaching.
+condition, a recoverable hard stop, or a global hard stop. Do not stop on
+your own because a compact is approaching.
 
 Apply the shared `split-required` result and routing phase. A performer publishes
 that state; this parent launches one fresh blocking split worker that reads the
