@@ -2207,8 +2207,10 @@ void GroupCall::addVideoOutput(
 }
 
 void GroupCall::setMuted(MuteState mute) {
+	const auto token = ++_setMutedToken;
 	const auto set = [=] {
-		if (mute == MuteState::PushToTalk && !_pushToTalkPressed) {
+		if ((token != _setMutedToken)
+			|| (mute == MuteState::PushToTalk && !_pushToTalkPressed)) {
 			return;
 		}
 		const auto was = muted();
