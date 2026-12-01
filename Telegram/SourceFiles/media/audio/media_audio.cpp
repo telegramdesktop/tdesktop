@@ -24,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <al.h>
 #include <alc.h>
+#include <alext.h>
 
 #include <numeric>
 
@@ -281,6 +282,41 @@ void Mixer::Track::createStream(AudioMsgId::Type type) {
 			alGetEnumValue("AL_REMIX_UNMATCHED_SOFT"));
 	}
 	alGenBuffers(3, stream.buffers);
+}
+
+// AL_SAMPLE_OFFSET counts the sample frames OpenAL has mixed into the
+// device pipeline so far, not the frames that have already been heard:
+// everything buffered below OpenAL — the backend's ring buffer and,
+// with the PipeWire backend, the whole server-side audio graph down to
+// the sink — is invisible to it. On devices with a deep output
+// pipeline (network sinks with their own buffering, Bluetooth, large
+// graphs) that difference is hundreds of milliseconds, and any clock
+// based on it runs ahead of the audible signal by the whole device
+// latency. AL_SOFT_source_latency reports that latency alongside the
+// playback position, in seconds, so it can be subtracted here to get
+// frames not yet heard; without the extension the old behavior is
+// kept.
+ALint alGetSourceLatencyFrames(ALuint source, int32 frequency) {
+	static const auto hasSourceLatency = bool(
+		alIsExtensionPresent("AL_SOFT_source_latency"));
+	if (!hasSourceLatency) {
+		return 0;
+	}
+	// Extension entry points are not linkable symbols and have no
+	// prototypes in alext.h (only typedefs), so the pointer has to be
+	// queried from the library at runtime.
+	static const auto getSourceLatency
+		= reinterpret_cast<LPALGETSOURCEDVSOFT>(
+			alGetProcAddress("alGetSourcedvSOFT"));
+	if (!getSourceLatency) {
+		return 0;
+	}
+	ALdouble offsetLatency[2] = { 0., 0. };
+	getSourceLatency(
+		source,
+		AL_SEC_OFFSET_LATENCY_SOFT,
+		offsetLatency);
+	return ALint(std::max(offsetLatency[1], 0.) * frequency);
 }
 
 void Mixer::Track::destroyStream() {
@@ -628,7 +664,11 @@ void Mixer::resetFadeStartPosition(AudioMsgId::Type type, int positionInBuffered
 						|| IsStoppedAtEnd(track->state.state)));
 			positionInBuffered = stoppedAtEnd
 				? track->withSpeed.bufferedLength
-				: alSampleOffset;
+				: std::max(
+					alSampleOffset - alGetSourceLatencyFrames(
+						track->stream.source,
+						track->state.frequency),
+					ALint(0));
 		} else {
 			positionInBuffered = 0;
 		}
@@ -1223,7 +1263,11 @@ int32 Fader::updateOnePlayback(Mixer::Track *track, bool &hasPlaying, bool &hasF
 				|| IsStoppedAtEnd(track->state.state)));
 	const auto positionInBuffered = stoppedAtEnd
 		? track->withSpeed.bufferedLength
-		: alSampleOffset;
+		: std::max(
+			alSampleOffset - alGetSourceLatencyFrames(
+				track->stream.source,
+				track->state.frequency),
+			ALint(0));
 	const auto waitingForDataOld = track->state.waitingForData;
 	track->state.waitingForData = stoppedAtEnd
 		&& (track->state.state != State::Stopping);
