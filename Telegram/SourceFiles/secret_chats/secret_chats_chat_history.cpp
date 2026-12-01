@@ -96,20 +96,34 @@ void Chat::ensurePayloads(int from, int till) {
 	ensurePayloadsAt(indexes);
 }
 
-void Chat::ensureExpiredMediaPayloads(const std::vector<int> &expired) {
-	auto indexes = std::vector<int>();
-	for (const auto index : expired) {
-		const auto &record = _history[index];
-		if (record.hasMedia && !record.payloadLoaded) {
-			indexes.push_back(index);
-		}
+void Chat::ensureExpiredMediaFile(int index) {
+	auto &record = _history[index];
+	if (!record.hasMedia || record.payloadLoaded || record.file.valid()) {
+		return;
 	}
-	ensurePayloadsAt(indexes, true);
+	auto payloads = _owner->loadHistoryPayloads(
+		id(),
+		{{ record.msgId, HistoryPayloadLocation(record) }});
+	if (!payloads) {
+		LOG(("SecretChats Error: could not read payloads of chat %1."
+			).arg(_state.rawId));
+		return;
+	}
+	auto cleanup = HistoryRecord();
+	cleanup.msgId = record.msgId;
+	cleanup.payloadSealed = record.payloadSealed;
+	ApplyHistoryPayload(
+		cleanup,
+		payloads->empty() ? QByteArray() : payloads->front());
+	record.file = cleanup.file;
+	WipeRecordPayload(cleanup);
+	for (auto &payload : *payloads) {
+		WipeAndClear(payload);
+	}
 }
 
 void Chat::ensurePayloadsAt(
-		const std::vector<int> &indexes,
-		bool includeExpired) {
+		const std::vector<int> &indexes) {
 	auto requests = std::vector<std::pair<
 		int64,
 		Storage::details::SecretChatLogLocation>>();
@@ -121,8 +135,7 @@ void Chat::ensurePayloadsAt(
 			continue;
 		}
 		auto &record = _history[index];
-		if (!includeExpired
-			&& ExpiredAt(
+		if (ExpiredAt(
 				record.destroyAt,
 				base::unixtime::now())) {
 			WipeRecordPayload(record);
@@ -147,7 +160,7 @@ void Chat::ensurePayloadsAt(
 			).arg(_state.rawId));
 		return;
 	}
-	applyPayloads(wanted, *payloads, includeExpired);
+	applyPayloads(wanted, *payloads);
 	for (auto &payload : *payloads) {
 		WipeAndClear(payload);
 	}
@@ -155,12 +168,10 @@ void Chat::ensurePayloadsAt(
 
 void Chat::applyPayloads(
 		const std::vector<int> &indexes,
-		const std::vector<QByteArray> &payloads,
-		bool includeExpired) {
+		const std::vector<QByteArray> &payloads) {
 	for (auto j = 0; j != int(indexes.size()); ++j) {
 		auto &record = _history[indexes[j]];
-		if (!includeExpired
-			&& ExpiredAt(
+		if (ExpiredAt(
 				record.destroyAt,
 				base::unixtime::now())) {
 			WipeRecordPayload(record);

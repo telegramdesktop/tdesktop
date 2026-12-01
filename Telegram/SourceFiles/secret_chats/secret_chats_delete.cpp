@@ -7,6 +7,7 @@
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_instance.h"
+#include "secret_chats/secret_chats_lifetime.h"
 #include "storage/storage_account.h"
 
 
@@ -92,14 +93,18 @@ Storage::DeletionResult Chat::deleteRecords(
 	targets.erase(
 		std::unique(targets.begin(), targets.end()),
 		targets.end());
-	ensureExpiredMediaPayloads(expiredRecordIndexes(base::unixtime::now()));
+	const auto now = base::unixtime::now();
 	for (const auto &target : targets) {
 		const auto i = ranges::find(
 			_history,
 			target.msgId,
 			&HistoryRecord::msgId);
 		if (i != end(_history)) {
-			ensurePayloadAt(int(i - begin(_history)));
+			const auto index = int(i - begin(_history));
+			if (ExpiredAt(i->destroyAt, now)) {
+				ensureExpiredMediaFile(index);
+			}
+			ensurePayloadAt(index);
 		}
 	}
 	const auto result = session().local().beginSecretChatDeletion(

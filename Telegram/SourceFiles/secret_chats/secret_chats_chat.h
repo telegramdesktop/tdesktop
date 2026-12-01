@@ -378,15 +378,12 @@ private:
 	void updateUnreadFlags();
 	void ensurePayloadAt(int index);
 	void ensurePayloads(int from, int till);
-	void ensurePayloadsAt(
-		const std::vector<int> &indexes,
-		bool includeExpired = false);
+	void ensurePayloadsAt(const std::vector<int> &indexes);
 	[[nodiscard]] std::vector<int> expiredRecordIndexes(TimeId now);
-	void ensureExpiredMediaPayloads(const std::vector<int> &expired);
+	void ensureExpiredMediaFile(int index);
 	void applyPayloads(
 		const std::vector<int> &indexes,
-		const std::vector<QByteArray> &payloads,
-		bool includeExpired = false);
+		const std::vector<QByteArray> &payloads);
 
 	void invalidateSearchCache();
 	void unloadPayloadAt(int index);

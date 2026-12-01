@@ -65,12 +65,12 @@ void Chat::destroyExpiredRecords() {
 		scheduleTtlCheck();
 		return;
 	}
-	ensureExpiredMediaPayloads(indexes);
 	auto targets = std::vector<Storage::details::DeletionTarget>();
 	auto expired = std::vector<int64>();
 	targets.reserve(indexes.size());
 	expired.reserve(indexes.size());
 	for (const auto index : indexes) {
+		ensureExpiredMediaFile(index);
 		const auto &record = _history[index];
 		targets.push_back({ record.msgId, record.randomId });
 		expired.push_back(record.msgId);
