@@ -952,6 +952,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_secret_chats_disabled" = "New secret chats are disabled on this device.";
 "lng_settings_enable_new_secret_chats" = "Secret Chats (BETA)";
 "lng_settings_accept_secret_chats" = "Accept secret chats on this device";
+"lng_settings_accept_secret_chats_failed" = "Couldn’t update the setting for incoming secret chats. Please try again.";
 "lng_settings_secret_chats" = "Secret chats";
 "lng_settings_secret_link_previews" = "Link previews";
 "lng_secret_protection_use_system" = "Use system keychain";

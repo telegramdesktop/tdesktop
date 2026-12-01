@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session_settings.h"
 #include "settings/settings_builder.h"
 #include "ui/widgets/buttons.h"
+#include "window/window_session_controller.h"
 
 #include "styles/style_settings.h"
 
@@ -39,11 +40,17 @@ void BuildSecretChatsOptions(SectionBuilder &builder) {
 		.highlight = { .rippleShape = true },
 	});
 	if (acceptSecretChats) {
+		const auto show = builder.controller()->uiShow();
+		authorizations->secretChatsSettingErrors(
+		) | rpl::on_next([=] {
+			show->showToast(
+				tr::lng_settings_accept_secret_chats_failed(tr::now));
+		}, acceptSecretChats->lifetime());
 		acceptSecretChats->toggledChanges(
 		) | rpl::filter(
 			[=](bool value) {
 			return (value
-				== authorizations->secretChatsDisabledHere());
+				== authorizations->secretChatsDisableRequestedHere());
 		}) | rpl::on_next([=](bool value) {
 			authorizations->toggleSecretChatsDisabledHere(!value);
 		}, acceptSecretChats->lifetime());

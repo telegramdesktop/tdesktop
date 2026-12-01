@@ -178,8 +178,9 @@ void Authorizations::refreshCallsDisabledHereFromCloud() {
 void Authorizations::refreshSecretChatsDisabledHereFromCloud() {
 	const auto that = ranges::find(_list, 0, &Entry::hash);
 	if (that != end(_list)
-		&& !_toggleSecretChatsDisabledRequests.contains(0)) {
-		_secretChatsDisabledHere = that->secretChatsDisabled;
+		&& !_pendingSecretChatsDisabled.contains(0)) {
+		_confirmedSecretChatsDisabledHere = that->secretChatsDisabled;
+		_secretChatsDisabledHere = _confirmedSecretChatsDisabledHere;
 	}
 }
 
@@ -291,29 +292,66 @@ rpl::producer<bool> Authorizations::callsDisabledHereValue() const {
 }
 
 void Authorizations::toggleSecretChatsDisabled(uint64 hash, bool disabled) {
-	if (const auto sent = _toggleSecretChatsDisabledRequests.take(hash)) {
-		_api.request(*sent).cancel();
-	}
-	using Flag = MTPaccount_ChangeAuthorizationSettings::Flag;
-	const auto id = _api.request(
-		MTPaccount_ChangeAuthorizationSettings(
-			MTP_flags(Flag::f_encrypted_requests_disabled),
-			MTP_long(hash),
-			MTP_bool(disabled),
-			MTPBool() // call_requests_disabled
-		)).done([=] {
-		_toggleSecretChatsDisabledRequests.remove(hash);
-	}).fail([=] {
-		_toggleSecretChatsDisabledRequests.remove(hash);
-	}).send();
-	_toggleSecretChatsDisabledRequests.emplace(hash, id);
+	const auto [i, inserted] = _pendingSecretChatsDisabled.emplace(
+		hash,
+		disabled);
+	i->second = disabled;
 	if (!hash) {
 		_secretChatsDisabledHere = disabled;
 	}
+	if (!inserted) {
+		return;
+	}
+	const auto finish = [=](bool success) {
+		const auto desired = *_pendingSecretChatsDisabled.take(hash);
+		if (success) {
+			if (!hash) {
+				_confirmedSecretChatsDisabledHere = disabled;
+			}
+			const auto entry = ranges::find(_list, hash, &Entry::hash);
+			if (entry != end(_list)) {
+				entry->secretChatsDisabled = disabled;
+				_listChanges.fire({});
+			}
+		}
+		if (desired != disabled) {
+			toggleSecretChatsDisabled(hash, desired);
+			return;
+		}
+		const auto refresh = !success || _requestId;
+		if (refresh) {
+			cancelCurrentRequest();
+			reload();
+		}
+		if (!success && !hash) {
+			_secretChatsDisabledHere = _confirmedSecretChatsDisabledHere;
+			_secretChatsSettingErrors.fire({});
+		}
+	};
+	using Flag = MTPaccount_ChangeAuthorizationSettings::Flag;
+	_api.request(MTPaccount_ChangeAuthorizationSettings(
+		MTP_flags(Flag::f_encrypted_requests_disabled),
+		MTP_long(hash),
+		MTP_bool(disabled),
+		MTPBool()
+	)).done([=](const MTPBool &result) {
+		finish(mtpIsTrue(result));
+	}).fail([=] {
+		finish(false);
+	}).send();
 }
 
 bool Authorizations::secretChatsDisabledHere() const {
+	return _confirmedSecretChatsDisabledHere
+		|| secretChatsDisableRequestedHere();
+}
+
+bool Authorizations::secretChatsDisableRequestedHere() const {
 	return _secretChatsDisabledHere.current();
+}
+
+rpl::producer<> Authorizations::secretChatsSettingErrors() const {
+	return _secretChatsSettingErrors.events();
 }
 
 rpl::producer<bool> Authorizations::secretChatsDisabledHereValue() const {

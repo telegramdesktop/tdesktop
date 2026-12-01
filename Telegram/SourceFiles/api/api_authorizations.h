@@ -75,6 +75,8 @@ public:
 	}
 	void toggleSecretChatsDisabled(uint64 hash, bool disabled);
 	[[nodiscard]] bool secretChatsDisabledHere() const;
+	[[nodiscard]] bool secretChatsDisableRequestedHere() const;
+	[[nodiscard]] rpl::producer<> secretChatsSettingErrors() const;
 	[[nodiscard]] rpl::producer<
 		bool> secretChatsDisabledHereValue() const;
 
@@ -123,9 +125,9 @@ private:
 	rpl::variable<int> _ttlDays = 0;
 
 	base::flat_map<uint64, mtpRequestId> _toggleCallsDisabledRequests;
-	base::flat_map<
-		uint64,
-		mtpRequestId> _toggleSecretChatsDisabledRequests;
+	base::flat_map<uint64, bool> _pendingSecretChatsDisabled;
+	bool _confirmedSecretChatsDisabledHere = false;
+	rpl::event_stream<> _secretChatsSettingErrors;
 	base::flat_map<std::pair<uint64, uint64>, ReviewRequest> _reviewRequests;
 	base::flat_map<std::pair<uint64, uint64>, TimeId> _reviewed;
 	rpl::variable<bool> _reviewing = false;
