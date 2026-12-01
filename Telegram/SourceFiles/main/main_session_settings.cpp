@@ -113,6 +113,8 @@ QByteArray SessionSettings::serialize() const {
 				+ Serialize::stringSize(auth.botName);
 		}
 	}
+	size += sizeof(qint32) // _peerCallVolumes size
+		+ (_peerCallVolumes.size() * (sizeof(quint64) + sizeof(qint32)));
 
 	auto result = QByteArray();
 	result.reserve(size);
@@ -224,6 +226,10 @@ QByteArray SessionSettings::serialize() const {
 					<< auth.botName;
 			}
 		}
+		stream << qint32(_peerCallVolumes.size());
+		for (const auto &[peerId, volume] : _peerCallVolumes) {
+			stream << SerializePeerId(peerId) << qint32(volume);
+		}
 	}
 
 	Ensures(result.size() == size);
@@ -296,6 +302,7 @@ void SessionSettings::addFromSerialized(
 	qint32 lastNonPremiumLimitUpload = 0;
 	base::flat_map<Data::DefaultNotify, ushort> ringtoneDefaultVolumes;
 	base::flat_map<ThreadId, ushort> ringtoneVolumes;
+	base::flat_map<PeerId, int> peerCallVolumes;
 	base::flat_set<uint64> ratedTranscriptions;
 	std::vector<Data::UnreviewedAuth> unreviewed;
 	qint32 setupEmailState = 0;
@@ -816,6 +823,25 @@ void SessionSettings::addFromSerialized(
 			}
 		}
 	}
+	if (!stream.atEnd()) {
+		auto count = qint32(0);
+		stream >> count;
+		if (stream.status() == QDataStream::Ok) {
+			for (auto i = 0; i != count; ++i) {
+				auto keyPeerId = quint64();
+				auto value = qint32();
+				stream >> keyPeerId >> value;
+				if (stream.status() != QDataStream::Ok) {
+					LOG(("App Error: "
+						"Bad data for SessionSettings::addFromSerialized()"));
+					return;
+				}
+				peerCallVolumes.emplace(
+					DeserializePeerId(keyPeerId),
+					int(value));
+			}
+		}
+	}
 	if (stream.status() != QDataStream::Ok) {
 		LOG(("App Error: "
 			"Bad data for SessionSettings::addFromSerialized()"));
@@ -864,6 +890,7 @@ void SessionSettings::addFromSerialized(
 	_subsectionTabsModes = std::move(subsectionTabsModes);
 	_ringtoneDefaultVolumes = std::move(ringtoneDefaultVolumes);
 	_ringtoneVolumes = std::move(ringtoneVolumes);
+	_peerCallVolumes = std::move(peerCallVolumes);
 	_ratedTranscriptions = std::move(ratedTranscriptions);
 	_unreviewed = std::move(unreviewed);
 	auto uncheckedSetupEmailState = static_cast<Data::SetupEmailState>(
@@ -1127,6 +1154,19 @@ void SessionSettings::setRingtoneVolume(
 	} else {
 		_ringtoneVolumes.remove(id);
 	}
+}
+
+void SessionSettings::setPeerCallVolume(PeerId peerId, int volume) {
+	if (volume >= 0 && volume <= 200 && volume != 100) {
+		_peerCallVolumes[peerId] = volume;
+	} else {
+		_peerCallVolumes.remove(peerId);
+	}
+}
+
+int SessionSettings::peerCallVolume(PeerId peerId) const {
+	const auto i = _peerCallVolumes.find(peerId);
+	return (i != end(_peerCallVolumes)) ? i->second : 100;
 }
 
 void SessionSettings::markTranscriptionAsRated(uint64 transcriptionId) {

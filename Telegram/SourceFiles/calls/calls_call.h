@@ -15,6 +15,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "webrtc/webrtc_device_resolver.h"
 #include "webrtc/webrtc_system_audio_capture.h"
 
+#include <atomic>
+#include <memory>
+
 namespace Data {
 class GroupCall;
 } // namespace Data
@@ -222,6 +225,9 @@ public:
 		return _muted.value();
 	}
 
+	void setPlaybackVolume(int volumePercent);
+	[[nodiscard]] int playbackVolume() const;
+
 	[[nodiscard]] not_null<Webrtc::VideoTrack*> videoIncoming() const;
 	[[nodiscard]] not_null<Webrtc::VideoTrack*> videoOutgoing() const;
 
@@ -392,6 +398,10 @@ private:
 	const std::unique_ptr<Webrtc::VideoTrack> _videoOutgoing;
 
 	std::unique_ptr<Media::Audio::Track> _waitingTrack;
+
+	std::shared_ptr<std::atomic<float>> _playbackGain
+		= std::make_shared<std::atomic<float>>(1.0f);
+	int _playbackVolume = 100;
 
 	rpl::lifetime _instanceLifetime;
 	rpl::lifetime _lifetime;

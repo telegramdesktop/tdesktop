@@ -69,6 +69,7 @@ class VideoBubble;
 class PanelBackground;
 class RateCall;
 class EndCloseButton;
+class CallVolumeSlider;
 struct DeviceSelection;
 struct ConferencePanelMigration;
 
@@ -208,6 +209,7 @@ private:
 	Ui::CallButton *_audioDeviceToggle = nullptr;
 	base::unique_qptr<Ui::FadeWrap<Ui::CallButton>> _addPeople;
 	base::unique_qptr<Ui::IconButton> _pinOnTop;
+	base::unique_qptr<CallVolumeSlider> _peerVolumeSlider;
 	object_ptr<Ui::ImportantTooltip> _buttonTooltip = { nullptr };
 	QPointer<Ui::CallButton> _buttonTooltipFor;
 	bool _buttonLabelsShown = true;

@@ -565,6 +565,10 @@ PRIVATE
     calls/calls_video_bubble.h
     calls/calls_video_incoming.cpp
     calls/calls_video_incoming.h
+    calls/calls_volume_adm_wrapper.cpp
+    calls/calls_volume_adm_wrapper.h
+    calls/calls_volume_slider.cpp
+    calls/calls_volume_slider.h
     calls/calls_window.cpp
     calls/calls_window.h
     chat_helpers/compose/compose_features.h

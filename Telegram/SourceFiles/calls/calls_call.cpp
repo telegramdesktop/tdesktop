@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "calls/group/calls_group_common.h"
 #include "calls/calls_instance.h"
 #include "calls/calls_panel.h"
+#include "calls/calls_volume_adm_wrapper.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "data/data_group_call.h"
@@ -260,6 +261,7 @@ Call::Call(
 		startWaitingTrack();
 	}
 	setupMediaDevices();
+	setPlaybackVolume(_user->session().settings().peerCallVolume(_user->id));
 	setupOutgoingVideo();
 }
 
@@ -543,6 +545,17 @@ void Call::setMuted(bool mute) {
 	}
 }
 
+void Call::setPlaybackVolume(int volumePercent) {
+	_playbackVolume = std::clamp(volumePercent, 0, 200);
+	_playbackGain->store(
+		_playbackVolume / 100.0f,
+		std::memory_order_relaxed);
+}
+
+int Call::playbackVolume() const {
+	return _playbackVolume;
+}
+
 void Call::setupMediaDevices() {
 	Expects(!conferenceInvite());
 
@@ -743,6 +756,7 @@ void Call::redial() {
 	setState(State::Requesting);
 	_answerAfterDhConfigReceived = false;
 	startWaitingTrack();
+	setPlaybackVolume(_user->session().settings().peerCallVolume(_user->id));
 	_delegate->callRedial(this);
 }
 
@@ -1212,8 +1226,9 @@ void Call::createAndStartController(const MTPDphoneCall &call) {
 				sendSignalingData(bytes);
 			});
 		},
-		.createAudioDeviceModule = Webrtc::AudioDeviceModuleCreator(
-			saveSetDeviceIdCallback),
+		.createAudioDeviceModule = WrapAudioDeviceModuleCreator(
+			Webrtc::AudioDeviceModuleCreator(saveSetDeviceIdCallback),
+			_playbackGain),
 	};
 	if (Logs::DebugEnabled()) {
 		const auto callLogFolder = cWorkingDir() + u"DebugLogs"_q;

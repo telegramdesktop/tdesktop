@@ -23,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "calls/calls_userpic.h"
 #include "calls/calls_video_bubble.h"
 #include "calls/calls_video_incoming.h"
+#include "calls/calls_volume_slider.h"
 #include "calls/calls_window.h"
 #include "core/application.h"
 #include "core/core_settings.h"
@@ -403,6 +404,23 @@ void Panel::initControls() {
 		createPinOnTop();
 	}
 
+	const auto peerId = _user->id;
+	const auto initialVolume = _user->session().settings().peerCallVolume(
+		peerId);
+	_peerVolumeSlider = base::make_unique_q<CallVolumeSlider>(widget());
+	_peerVolumeSlider->setVolume(initialVolume);
+	if (_call) {
+		_call->setPlaybackVolume(initialVolume);
+	}
+	_peerVolumeSlider->setVolumeChangedCallback([=](int volume) {
+		_user->session().settings().setPeerCallVolume(peerId, volume);
+		_user->session().saveSettingsDelayed();
+		if (_call) {
+			_call->setPlaybackVolume(volume);
+		}
+	});
+	_peerVolumeSlider->show();
+
 	for (const auto &button : bottomButtons()) {
 		setupButtonTooltip(button);
 	}
@@ -669,6 +687,9 @@ void Panel::reinitWithCall(Call *call) {
 		? &st::callBodyWithPreview
 		: &st::callBodyLayout;
 	_call = call;
+	if (_peerVolumeSlider && _call) {
+		_call->setPlaybackVolume(_peerVolumeSlider->volume());
+	}
 	const auto guard = gsl::finally([&] {
 		updateControlsShown();
 	});
@@ -1356,6 +1377,18 @@ void Panel::updateControlsShown() {
 void Panel::updateControlsGeometry() {
 	if (widget()->size().isEmpty()) {
 		return;
+	}
+	if (_peerVolumeSlider) {
+		const auto left = widget()->width()
+			- st::callVolumeSlider.width
+			- st::callVolumeSlider.rightSkip;
+		const auto top = (widget()->height() - st::callVolumeSlider.height) / 2;
+		_peerVolumeSlider->setGeometry(
+			left,
+			top,
+			st::callVolumeSlider.width,
+			st::callVolumeSlider.height);
+		_peerVolumeSlider->raise();
 	}
 	if (_incoming) {
 		refreshIncomingGeometry();

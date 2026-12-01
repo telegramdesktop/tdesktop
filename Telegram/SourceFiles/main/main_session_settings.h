@@ -172,6 +172,9 @@ public:
 		MsgId topicRootId,
 		PeerId monoforumPeerId) const;
 
+	void setPeerCallVolume(PeerId peerId, int volume);
+	[[nodiscard]] int peerCallVolume(PeerId peerId) const;
+
 	void markTranscriptionAsRated(uint64 transcriptionId);
 	[[nodiscard]] bool isTranscriptionRated(uint64 transcriptionId) const;
 
@@ -229,6 +232,7 @@ private:
 	base::flat_map<PeerId, qint32> _subsectionTabsModes;
 	base::flat_map<Data::DefaultNotify, ushort> _ringtoneDefaultVolumes;
 	base::flat_map<ThreadId, ushort> _ringtoneVolumes;
+	base::flat_map<PeerId, int> _peerCallVolumes;
 	bool _dialogsFiltersEnabled = false;
 	int _photoEditorHintShowsCount = 0;
 	int _disableSharingBoxShowsCount = 0;
