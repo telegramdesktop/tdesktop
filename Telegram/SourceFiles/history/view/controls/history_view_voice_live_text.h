@@ -99,7 +99,7 @@ private:
 	[[nodiscard]] Composed composed() const;
 	void refresh();
 	void refresh(Composed value);
-	void animateText(const TextWithEntities &was);
+	void animateText();
 	void layout();
 	void updateGeometry();
 	[[nodiscard]] Extent currentExtent() const;

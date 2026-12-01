@@ -54,7 +54,6 @@ public:
 	[[nodiscard]] State state() const;
 	[[nodiscard]] bool downloaded() const;
 	[[nodiscard]] const QString &text() const;
-	[[nodiscard]] int stableLength() const;
 	[[nodiscard]] const std::vector<Unit> &units() const;
 	[[nodiscard]] QString language() const;
 	[[nodiscard]] bool automatic() const;
@@ -138,8 +137,6 @@ private:
 	uint64 _generation = 0;
 	int _from = 0;
 	int _committed = 0;
-	int _stable = 0;
-	int _stableLength = 0;
 	int _checkedSize = 0;
 	int _speechMs = 0;
 	int _answeredMs = 0;

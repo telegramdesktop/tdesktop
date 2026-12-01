@@ -331,9 +331,7 @@ VoiceLiveText::VoiceLiveText(
 		layout();
 	}, lifetime());
 	_recognizer->updates() | rpl::on_next([=] {
-		const auto was = _marked;
-		refresh();
-		animateText(was);
+		animateText();
 	}, lifetime());
 	level->paintRequest() | rpl::to_empty | rpl::on_next([=] {
 		updateGlow(level->currentLevel());
@@ -537,7 +535,7 @@ VoiceLiveText::Composed VoiceLiveText::composed() const {
 		result.marked.text.append(text);
 	};
 	const auto filter = _paused && !_head && (_drag || !Full(_trim));
-	const auto add = [&](const Unit &unit, float64 start, int color) {
+	const auto add = [&](const Unit &unit, float64 start) {
 		const auto middle = start + (unit.start + unit.end) / 2.;
 		const auto was = !filter || Kept(_trim, middle);
 		const auto is = (filter && _drag) ? Kept(*_drag, middle) : was;
@@ -547,7 +545,7 @@ VoiceLiveText::Composed VoiceLiveText::composed() const {
 		append(
 			unit.text,
 			unit.join,
-			(was != is) ? kLiveTextMarkColor : color);
+			(was != is) ? kLiveTextMarkColor : 0);
 		if (was) {
 			if (NeedsSpace(result.text, unit.join)) {
 				result.text.append(QChar(' '));
@@ -556,16 +554,12 @@ VoiceLiveText::Composed VoiceLiveText::composed() const {
 		}
 	};
 	for (const auto &unit : _kept) {
-		add(unit, 0., 0);
+		add(unit, 0.);
 	}
 	const auto &units = _recognizer->units();
-	const auto stable = _recognizer->stableLength();
 	if (filter) {
-		auto length = 0;
 		for (const auto &unit : units) {
-			length += ((length && !unit.join) ? 1 : 0)
-				+ int(unit.text.size());
-			add(unit, _start, (length > stable) ? kLiveTextDraftColor : 0);
+			add(unit, _start);
 		}
 	} else if (!units.empty()) {
 		const auto &text = _recognizer->text();
@@ -574,8 +568,7 @@ VoiceLiveText::Composed VoiceLiveText::composed() const {
 			result.text.append(QChar(' '));
 		}
 		result.text.append(text);
-		append(text.left(stable), join, 0);
-		append(text.mid(stable), true, kLiveTextDraftColor);
+		append(text, join, 0);
 	}
 	closeRun();
 	return result;
@@ -627,15 +620,48 @@ void VoiceLiveText::refresh(Composed value) {
 	show();
 }
 
-void VoiceLiveText::animateText(const TextWithEntities &was) {
-	if (was != _marked) {
-		_rebuild.clear();
-	}
-	if (_field || isHidden() || _textRect.isEmpty() || anim::Disabled()) {
-		_effects.clear();
+void VoiceLiveText::animateText() {
+	const auto arrived = crl::now();
+	auto value = composed();
+	if (value.marked == _marked) {
+		refresh(std::move(value));
 		return;
 	}
-	_effects.recognized(_text, was, _marked, textWindow(), textPalette());
+	_rebuild.clear();
+	const auto animated = [&] {
+		return !_field
+			&& !isHidden()
+			&& !_textRect.isEmpty()
+			&& !anim::Disabled();
+	};
+	const auto before = _marked.text;
+	const auto after = value.marked.text;
+	const auto replaced = !after.isEmpty()
+		&& LiveTextEffects::Replaced(before, after);
+	const auto captured = replaced && animated();
+	if (captured) {
+		_effects.captureShown(
+			_text,
+			extentWindow(currentExtent()),
+			textPalette());
+	}
+	refresh(std::move(value));
+	if (!animated()
+		|| after.isEmpty()
+		|| (after == before)
+		|| (replaced && !captured)) {
+		_effects.clear();
+	} else if (replaced) {
+		_effects.blend(_text, textWindow(), textPalette());
+	} else {
+		_effects.recognized(
+			_text,
+			before,
+			after,
+			arrived,
+			textWindow(),
+			textPalette());
+	}
 }
 
 void VoiceLiveText::layout() {

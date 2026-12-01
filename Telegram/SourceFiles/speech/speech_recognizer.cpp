@@ -328,10 +328,6 @@ const QString &Recognizer::text() const {
 	return _text;
 }
 
-int Recognizer::stableLength() const {
-	return _stableLength;
-}
-
 const std::vector<Recognizer::Unit> &Recognizer::units() const {
 	return _units;
 }
@@ -367,7 +363,7 @@ void Recognizer::startRoute(Route route, QString shown) {
 	_acquired = false;
 	_state = State::Listening;
 	_units.clear();
-	_committed = _stable = 0;
+	_committed = 0;
 	_shown = std::move(shown);
 	rebuild();
 	if (_locked) {
@@ -442,7 +438,6 @@ void Recognizer::apply(const QJsonObject &event) {
 		_units.resize(_committed);
 		_units.insert(end(_units), begin(open), end(open));
 		_units.insert(end(_units), begin(tail), end(tail));
-		_stable = _committed + int(open.size());
 	} else if (type == u"language"_q) {
 		const auto base = BaseLanguage(event.value(u"lang"_q).toString());
 		if (!base.isEmpty()) {
@@ -454,7 +449,6 @@ void Recognizer::apply(const QJsonObject &event) {
 void Recognizer::commit(const std::vector<Unit> &words) {
 	_units.insert(begin(_units) + _committed, begin(words), end(words));
 	_committed += int(words.size());
-	_stable += int(words.size());
 }
 
 void Recognizer::changed() {
@@ -467,16 +461,11 @@ void Recognizer::changed() {
 
 void Recognizer::rebuild() {
 	_text = QString();
-	_stableLength = 0;
-	for (auto i = 0; i != int(_units.size()); ++i) {
-		const auto &unit = _units[i];
+	for (const auto &unit : _units) {
 		if (!_text.isEmpty() && !unit.join) {
 			_text.append(QChar(' '));
 		}
 		_text.append(unit.text);
-		if (i + 1 == _stable) {
-			_stableLength = int(_text.size());
-		}
 	}
 }
 

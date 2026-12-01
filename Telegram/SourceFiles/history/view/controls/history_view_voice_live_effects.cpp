@@ -16,18 +16,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_basic.h"
 #include "styles/style_chat.h"
 
-#include <QtCore/QTextBoundaryFinder>
-
 namespace HistoryView::Controls {
 namespace {
 
-constexpr auto kDraftOpacity = 0.5;
-constexpr auto kPopDuration = crl::time(320);
-constexpr auto kPopStagger = crl::time(22);
-constexpr auto kPopScale = 0.6;
-constexpr auto kPopFade = 1.6;
-constexpr auto kWordDuration = crl::time(750);
-constexpr auto kSettleDuration = crl::time(300);
+constexpr auto kFadeDuration = crl::time(360);
+constexpr auto kWordStagger = crl::time(40);
+constexpr auto kStaggerSteps = 5;
+constexpr auto kTintHold = crl::time(300);
+constexpr auto kTintDuration = crl::time(1500);
+constexpr auto kCrossDuration = crl::time(220);
+constexpr auto kRevisedOpacity = 0.8;
 constexpr auto kCurveX1 = 0.42;
 constexpr auto kCurveY1 = 0.;
 constexpr auto kCurveX2 = 0.22;
@@ -46,9 +44,10 @@ constexpr auto kCrumbLifeSpread = crl::time(300);
 constexpr auto kLandLife = crl::time(100);
 constexpr auto kLandLifeSpread = crl::time(80);
 
-struct Range {
-	int from = 0;
-	int till = 0;
+struct Word {
+	uint16 from = 0;
+	crl::time start = 0;
+	float64 opacity = 0.;
 };
 
 [[nodiscard]] int CommonPrefix(const QString &a, const QString &b) {
@@ -92,64 +91,28 @@ struct Range {
 	return position + shift;
 }
 
-[[nodiscard]] std::vector<Range> DraftRanges(const TextWithEntities &text) {
-	const auto data = QString(QChar(kLiveTextDraftColor));
-	auto result = std::vector<Range>();
-	for (const auto &entity : text.entities) {
-		if (entity.type() == EntityType::Colorized && entity.data() == data) {
-			result.push_back({
-				entity.offset(),
-				entity.offset() + entity.length(),
-			});
-		}
+[[nodiscard]] QStringView FirstWord(const QString &text) {
+	auto till = 0;
+	while (till < text.size() && !text[till].isSpace()) {
+		++till;
 	}
-	return result;
-}
-
-[[nodiscard]] std::vector<Range> SettledRanges(
-		const std::vector<Range> &before,
-		const std::vector<Range> &after,
-		int limit) {
-	auto result = std::vector<Range>();
-	for (const auto &range : before) {
-		auto from = range.from;
-		const auto till = std::min(range.till, limit);
-		for (const auto &draft : after) {
-			if (draft.till <= from || draft.from >= till) {
-				continue;
-			} else if (draft.from > from) {
-				result.push_back({ from, draft.from });
-			}
-			from = std::max(from, draft.till);
-		}
-		if (from < till) {
-			result.push_back({ from, till });
-		}
-	}
-	return result;
-}
-
-template <typename Callback>
-void EnumerateGraphemes(
-		const QString &text,
-		Range range,
-		Callback &&callback) {
-	auto finder = QTextBoundaryFinder(
-		QTextBoundaryFinder::Grapheme,
-		QStringView(text).mid(range.from, range.till - range.from));
-	auto from = 0;
-	while (true) {
-		const auto till = int(finder.toNextBoundary());
-		if (till <= from) {
-			break;
-		}
-		callback(Range{ range.from + from, range.from + till });
-		from = till;
-	}
+	return QStringView(text).left(till);
 }
 
 [[nodiscard]] float64 Progress(crl::time passed, crl::time duration) {
 	return std::clamp(passed / float64(duration), 0., 1.);
+}
+
+[[nodiscard]] float64 FadeOpacity(float64 from, crl::time elapsed) {
+	const auto progress = Progress(elapsed, kFadeDuration);
+	return from + (1. - from) * anim::easeOutCubic(1., progress);
+}
+
+[[nodiscard]] float64 FadeTint(crl::time elapsed) {
+	const auto progress = Progress(
+		elapsed - kTintHold,
+		kTintDuration - kTintHold);
+	return progress * progress * (3. - 2. * progress);
 }
 
 void Blit(QPainter &p, QPoint origin, const QImage &image, QRect source) {
@@ -172,11 +135,11 @@ void Blit(QPainter &p, QPoint origin, const QImage &image, QRect source) {
 		: QRect(0, 0, strip.x(), image.height());
 }
 
-[[nodiscard]] QImage RenderLiveText(
-		const Ui::Text::String &text,
+template <typename Callback>
+[[nodiscard]] QImage RenderWindow(
 		QRect window,
-		const LiveTextPalette &palette,
-		QRect clip = QRect()) {
+		QRect clip,
+		Callback &&callback) {
 	const auto ratio = style::DevicePixelRatio();
 	auto result = QImage(
 		window.size() * ratio,
@@ -185,9 +148,27 @@ void Blit(QPainter &p, QPoint origin, const QImage &image, QRect source) {
 	result.fill(Qt::transparent);
 	auto p = QPainter(&result);
 	p.setClipRect(clip.isEmpty() ? Rect(window.size()) : clip);
-	PaintLiveText(p, text, -window.topLeft(), window.width(), palette);
+	callback(p, -window.topLeft());
 	p.end();
 	return result;
+}
+
+[[nodiscard]] QImage RenderLiveText(
+		const Ui::Text::String &text,
+		QRect window,
+		const LiveTextPalette &palette,
+		QRect clip = QRect()) {
+	return RenderWindow(
+		window,
+		clip,
+		[&](QPainter &p, QPoint origin) {
+			PaintLiveText(
+				p,
+				text,
+				origin,
+				window.width(),
+				palette);
+		});
 }
 
 template <typename Callback>
@@ -237,10 +218,8 @@ void PaintLiveText(
 		QPoint position,
 		int width,
 		const LiveTextPalette &palette) {
-	const auto draft = QPen(anim::with_alpha(palette.text, kDraftOpacity));
 	const auto mark = QPen(palette.accent);
 	auto colors = std::array{
-		Ui::Text::SpecialColor{ &draft, &draft },
 		Ui::Text::SpecialColor{ &mark, &mark },
 	};
 	p.setPen(palette.text);
@@ -266,55 +245,58 @@ LiveTextEffects::LiveTextEffects(Fn<void()> update)
 }) {
 }
 
-crl::time LiveTextEffects::CellEnd(const Cell &cell) {
-	auto result = crl::time(0);
-	if (cell.born) {
-		result = cell.born + kPopDuration;
-	}
-	if (cell.tint) {
-		result = std::max(result, cell.tint + kWordDuration);
-	}
-	if (cell.settle) {
-		result = std::max(result, cell.settle + kSettleDuration);
-	}
-	return result;
+bool LiveTextEffects::Replaced(const QString &before, const QString &after) {
+	return !after.startsWith(before)
+		&& (FirstWord(before).compare(
+			FirstWord(after),
+			Qt::CaseInsensitive) != 0);
 }
 
 void LiveTextEffects::recognized(
 		const Ui::Text::String &text,
-		const TextWithEntities &before,
-		const TextWithEntities &after,
+		const QString &before,
+		const QString &after,
+		crl::time arrived,
 		QRect window,
 		const LiveTextPalette &palette) {
-	if (before == after) {
-		return;
-	}
 	_captured = QImage();
 	_window = window;
 	_now = crl::now();
 	const auto now = _now;
-	const auto &value = after.text;
-	const auto common = CommonPrefix(before.text, value);
 	const auto length = text.length();
 	const auto map = [&](int position) {
 		return uint16(std::clamp(ParsedPosition(text, position), 0, length));
 	};
-	const auto prefix = map(common);
-	auto settled = std::vector<TextSelection>();
-	for (const auto &range : SettledRanges(
-			DraftRanges(before),
-			DraftRanges(after),
-			common)) {
-		settled.emplace_back(map(range.from), map(range.till));
+	const auto inside = after.startsWith(before) ? 1. : kRevisedOpacity;
+	auto words = std::vector<Word>();
+	auto position = CommonPrefix(before, after);
+	while (position > 0 && !after[position - 1].isSpace()) {
+		--position;
 	}
-	auto from = prefix;
-	for (const auto &cell : _cells) {
-		if (cell.range.to <= prefix && CellEnd(cell) > now) {
-			from = std::min(from, cell.range.from);
+	while (position < after.size()) {
+		const auto step = std::min(int(words.size()), kStaggerSteps);
+		words.push_back({
+			.from = map(position),
+			.start = arrived + kWordStagger * step,
+			.opacity = (position < before.size()) ? inside : 0.,
+		});
+		while (position < after.size() && after[position].isSpace()) {
+			++position;
+		}
+		while (position < after.size()
+			&& !after[position].isSpace()) {
+			++position;
 		}
 	}
-	for (const auto &range : settled) {
-		from = std::min(from, range.from);
+	const auto boundary = words.empty()
+		? uint16(length)
+		: words.front().from;
+	auto from = boundary;
+	for (const auto &cell : _cells) {
+		if (cell.range.to <= boundary
+			&& cell.start + kTintDuration > now) {
+			from = std::min(from, cell.range.from);
+		}
 	}
 	auto letters = text.countLetterRects({ from, uint16(length) }, {
 		.geometry = Ui::Text::SimpleGeometry(window.width(), 0, 0, false),
@@ -324,68 +306,39 @@ void LiveTextEffects::recognized(
 	ranges::sort(letters, ranges::less(), [](const auto &letter) {
 		return letter.range.from;
 	});
-	const auto visible = [&](const auto &letter) {
-		const auto index = SourcePosition(text, letter.range.from);
-		return window.contains(letter.rect)
-			&& (index < value.size())
-			&& !Ui::Text::IsTrimmed(value[index]);
-	};
-	const auto fresh = ranges::find_if(letters, [&](const auto &letter) {
-		return (letter.range.from >= prefix) && visible(letter);
-	});
-	auto births = std::vector<uint16>();
-	if (fresh != end(letters)) {
-		EnumerateGraphemes(value, {
-			SourcePosition(text, fresh->range.from),
-			int(value.size()),
-		}, [&](Range grapheme) {
-			if (!Ui::Text::IsTrimmed(value[grapheme.from])) {
-				births.push_back(map(grapheme.from));
-			}
-		});
-	}
 
 	auto cells = std::vector<Cell>();
 	auto kept = begin(_cells);
-	auto tint = crl::time();
-	auto previous = -1;
+	auto word = begin(words);
 	for (const auto &letter : letters) {
 		const auto range = letter.range;
-		if (!visible(letter) || (range.from < prefix && range.to > prefix)) {
+		const auto rect = letter.rect.intersected(window);
+		const auto index = SourcePosition(text, range.from);
+		if (rect.isEmpty()
+			|| (index >= after.size())
+			|| Ui::Text::IsTrimmed(after[index])) {
 			continue;
-		} else if (range.from >= prefix) {
-			const auto born = now + kPopStagger
-				* (ranges::lower_bound(births, range.from) - begin(births));
-			if (range.from != previous) {
-				tint = born;
+		} else if (range.to > boundary) {
+			while (std::next(word) != end(words)
+				&& std::next(word)->from <= range.from) {
+				++word;
 			}
-			previous = range.to;
 			cells.push_back({
 				.range = range,
-				.rect = letter.rect,
-				.born = born,
-				.tint = tint,
+				.rect = rect,
+				.start = word->start,
+				.opacity = word->opacity,
 			});
 			continue;
 		}
 		while (kept != end(_cells) && kept->range.from < range.from) {
 			++kept;
 		}
-		const auto settling = ranges::any_of(settled, [&](TextSelection part) {
-			return (part.from < range.to) && (part.to > range.from);
-		});
 		if (kept != end(_cells)
 			&& kept->range == range
-			&& CellEnd(*kept) > now) {
+			&& kept->start + kTintDuration > now) {
 			cells.push_back(*kept);
-		} else if (settling) {
-			cells.push_back({ .range = range });
-		} else {
-			continue;
-		}
-		cells.back().rect = letter.rect;
-		if (settling) {
-			cells.back().settle = now;
+			cells.back().rect = rect;
 		}
 	}
 	_cells = std::move(cells);
@@ -403,24 +356,17 @@ void LiveTextEffects::prepare(
 	auto tinted = QRect();
 	_till = 0;
 	for (const auto &cell : _cells) {
-		_till = std::max(_till, CellEnd(cell));
-		if (cell.tint && cell.tint + kWordDuration > _now) {
-			tinted = tinted.united(cell.rect);
-		}
+		_till = std::max(_till, cell.start + kTintDuration);
+		tinted = tinted.united(cell.rect);
 	}
 	const auto shift = -_window.topLeft();
-	_accent = tinted.isEmpty()
-		? QImage()
-		: RenderLiveText(
-			text,
-			_window,
-			{ .text = palette.accent, .accent = palette.accent },
-			tinted.translated(shift));
-	_mixed = QImage();
-	if (!_accent.isNull()) {
-		_mixed = QImage(_ink.size(), QImage::Format_ARGB32_Premultiplied);
-		_mixed.setDevicePixelRatio(_ink.devicePixelRatio());
-	}
+	_accent = RenderLiveText(
+		text,
+		_window,
+		{ .text = palette.accent, .accent = palette.accent },
+		tinted.translated(shift));
+	_mixed = QImage(_ink.size(), QImage::Format_ARGB32_Premultiplied);
+	_mixed.setDevicePixelRatio(_ink.devicePixelRatio());
 	_layer = _ink.copy();
 	auto p = QPainter(&_layer);
 	p.setCompositionMode(QPainter::CompositionMode_Clear);
@@ -435,28 +381,59 @@ void LiveTextEffects::capture(
 		const Ui::Text::String &text,
 		QRect window,
 		const LiveTextPalette &palette) {
+	_replacing = false;
 	_capturedWindow = window;
 	_captured = RenderLiveText(text, window, palette);
+}
+
+void LiveTextEffects::captureShown(
+		const Ui::Text::String &text,
+		QRect window,
+		const LiveTextPalette &palette) {
+	const auto field = Rect(window.size());
+	_captured = RenderWindow(
+		window,
+		field,
+		[&](QPainter &p, QPoint origin) {
+			if (!paint(p, origin, field)) {
+				PaintLiveText(
+					p,
+					text,
+					origin,
+					window.width(),
+					palette);
+			}
+		});
+	_replacing = true;
 }
 
 void LiveTextEffects::blend(
 		const Ui::Text::String &text,
 		QRect window,
 		const LiveTextPalette &palette) {
+	if (_captured.isNull()) {
+		clear();
+		return;
+	}
 	_cells.clear();
 	_accent = QImage();
 	_mixed = QImage();
-	if (!_capturedWindow.intersects(window)) {
-		_capturedWindow.moveTop(window.y());
-	}
 	_window = window;
 	_ink = RenderLiveText(text, window, palette);
-	_layer = QImage(
-		_ink.size().expandedTo(_captured.size()),
-		QImage::Format_ARGB32_Premultiplied);
-	_layer.setDevicePixelRatio(_ink.devicePixelRatio());
 	_now = crl::now();
-	_till = _now + st::fadeWrapDuration;
+	if (_replacing) {
+		_layer = QImage();
+		_till = _now + kCrossDuration;
+	} else {
+		if (!_capturedWindow.intersects(window)) {
+			_capturedWindow.moveTop(window.y());
+		}
+		_layer = QImage(
+			_ink.size().expandedTo(_captured.size()),
+			QImage::Format_ARGB32_Premultiplied);
+		_layer.setDevicePixelRatio(_ink.devicePixelRatio());
+		_till = _now + st::fadeWrapDuration;
+	}
 	start();
 }
 
@@ -478,7 +455,9 @@ void LiveTextEffects::unhold() {
 }
 
 bool LiveTextEffects::paint(QPainter &p, QPoint origin, QRect field) {
-	if (!_captured.isNull()) {
+	if (!_captured.isNull() && _replacing) {
+		paintReplace(p, origin, field);
+	} else if (!_captured.isNull()) {
 		paintBlend(p, origin, field);
 	} else if (!_layer.isNull()) {
 		paintCells(p, origin + _window.topLeft());
@@ -493,11 +472,6 @@ void LiveTextEffects::paintCells(QPainter &p, QPoint position) {
 	const auto ratio = int(_ink.devicePixelRatio());
 	const auto opacity = p.opacity();
 	p.drawImage(position, _layer);
-	const auto tinted = [&](const Cell &cell) {
-		return cell.tint
-			? anim::sineInOut(1., Progress(now - cell.tint, kWordDuration))
-			: 1.;
-	};
 	const auto pixels = [&](QRect local) {
 		return QRect(local.topLeft() * ratio, local.size() * ratio);
 	};
@@ -505,8 +479,8 @@ void LiveTextEffects::paintCells(QPainter &p, QPoint position) {
 		auto q = QPainter(&_mixed);
 		q.setCompositionMode(QPainter::CompositionMode_Source);
 		for (const auto &cell : _cells) {
-			const auto tint = tinted(cell);
-			if (cell.born > now || tint >= 1.) {
+			const auto tint = FadeTint(now - cell.start);
+			if (tint >= 1.) {
 				continue;
 			}
 			const auto local = cell.rect.translated(-_window.topLeft());
@@ -518,34 +492,16 @@ void LiveTextEffects::paintCells(QPainter &p, QPoint position) {
 	}
 	auto hq = PainterHighQualityEnabler(p);
 	for (const auto &cell : _cells) {
-		if (cell.born > now) {
+		const auto elapsed = now - cell.start;
+		const auto shown = FadeOpacity(cell.opacity, elapsed);
+		if (shown <= 0.) {
 			continue;
 		}
-		const auto pop = cell.born
-			? Progress(now - cell.born, kPopDuration)
-			: 1.;
-		const auto shown = cell.born
-			? anim::easeOutCubic(1., std::min(pop * kPopFade, 1.))
-			: 1.;
-		const auto settle = cell.settle
-			? (kDraftOpacity + (1. - kDraftOpacity) * anim::sineInOut(
-				1.,
-				Progress(now - cell.settle, kSettleDuration)))
-			: 1.;
-		const auto scale = kPopScale
-			+ (1. - kPopScale) * anim::easeOutBack(1., pop);
 		const auto local = cell.rect.translated(-_window.topLeft());
-		const auto center = QRectF(local.translated(position)).center();
-		const auto size = QSizeF(local.size()) * scale;
-		const auto target = QRectF(
-			center.x() - size.width() / 2.,
-			center.y() - size.height() / 2.,
-			size.width(),
-			size.height());
-		p.setOpacity(opacity * shown * settle);
+		p.setOpacity(opacity * shown);
 		p.drawImage(
-			target,
-			(tinted(cell) < 1.) ? _mixed : _ink,
+			local.translated(position),
+			(FadeTint(elapsed) < 1.) ? _mixed : _ink,
 			pixels(local));
 	}
 	p.setOpacity(opacity);
@@ -573,6 +529,14 @@ void LiveTextEffects::paintBlend(QPainter &p, QPoint origin, QRect field) {
 	q.drawImage(0, _window.y() - top, _ink);
 	q.end();
 	p.drawImage(field.topLeft(), _layer);
+}
+
+void LiveTextEffects::paintReplace(QPainter &p, QPoint origin, QRect field) {
+	const auto opacity = p.opacity();
+	p.setOpacity(opacity * Progress(_till - _now, kCrossDuration));
+	p.drawImage(field.topLeft(), _captured);
+	p.setOpacity(opacity);
+	p.drawImage(origin + _window.topLeft(), _ink);
 }
 
 void LiveTextEffects::start() {

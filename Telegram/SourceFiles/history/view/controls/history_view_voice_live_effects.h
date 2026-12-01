@@ -12,8 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace HistoryView::Controls {
 
-inline constexpr auto kLiveTextDraftColor = 1;
-inline constexpr auto kLiveTextMarkColor = 2;
+inline constexpr auto kLiveTextMarkColor = 1;
 
 struct LiveTextPalette {
 	QColor text;
@@ -31,13 +30,22 @@ class LiveTextEffects final {
 public:
 	explicit LiveTextEffects(Fn<void()> update);
 
+	[[nodiscard]] static bool Replaced(
+		const QString &before,
+		const QString &after);
+
 	void recognized(
 		const Ui::Text::String &text,
-		const TextWithEntities &before,
-		const TextWithEntities &after,
+		const QString &before,
+		const QString &after,
+		crl::time arrived,
 		QRect window,
 		const LiveTextPalette &palette);
 	void capture(
+		const Ui::Text::String &text,
+		QRect window,
+		const LiveTextPalette &palette);
+	void captureShown(
 		const Ui::Text::String &text,
 		QRect window,
 		const LiveTextPalette &palette);
@@ -57,16 +65,14 @@ private:
 	struct Cell {
 		TextSelection range;
 		QRect rect;
-		crl::time born = 0;
-		crl::time tint = 0;
-		crl::time settle = 0;
+		crl::time start = 0;
+		float64 opacity = 0.;
 	};
-
-	[[nodiscard]] static crl::time CellEnd(const Cell &cell);
 
 	void prepare(const Ui::Text::String &text, const LiveTextPalette &palette);
 	void paintCells(QPainter &p, QPoint position);
 	void paintBlend(QPainter &p, QPoint origin, QRect field);
+	void paintReplace(QPainter &p, QPoint origin, QRect field);
 	void start();
 	void release();
 
@@ -82,6 +88,7 @@ private:
 	crl::time _now = 0;
 	crl::time _till = 0;
 	Ui::Animations::Basic _animation;
+	bool _replacing = false;
 
 };
 
