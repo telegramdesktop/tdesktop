@@ -61,7 +61,7 @@ jobs:
       CMAKE_BUILD_PARALLEL_LEVEL: ""
       CMAKE_PREFIX_PATH: "/opt/homebrew/opt/ffmpeg@6:/opt/homebrew/opt/openal-soft"
       TDE2E: "51743dfd01dff6179e2d8f7095729caa4e2222e9"
-      WEBRTC: "0e36c170ac1762b2bae10e0b89b68e2e5c6f20cf"
+      WEBRTC: "a9aea5d1b0bb02a9646941906d671186e9b8bace"
       TLOTTIE: "92df98dc209bc39b1e567ec74a8c86a0af5239de"
       WALLET_ENGINE: "e59e0d89d7ee90c388bf36e3334c5b276f396697"
       RUST_PATCHES: "71afe87937d8e0a8d7b316fa458b632ad9d68578"

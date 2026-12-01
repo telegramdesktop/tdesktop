@@ -563,7 +563,7 @@ parts:
   webrtc:
     source: https://github.com/desktop-app/tg_owt.git
     source-depth: 1
-    source-commit: 0e36c170ac1762b2bae10e0b89b68e2e5c6f20cf
+    source-commit: a9aea5d1b0bb02a9646941906d671186e9b8bace
     plugin: cmake
     build-environment:
       - CXXFLAGS: ${CXXFLAGS:+$CXXFLAGS }-include /usr/include/c++/$(c++ -dumpversion)/math.h
