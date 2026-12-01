@@ -68,6 +68,9 @@ void ToggleFavedSticker(
 	}
 	auto done = [=] {
 		document->owner().stickers().setFaved(show, document, faved);
+		if (!faved) {
+			document->session().api().refreshFavedStickers();
+		}
 	};
 	ToggleExistingMedia(
 		document,
