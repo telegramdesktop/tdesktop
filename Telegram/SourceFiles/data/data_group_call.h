@@ -192,7 +192,7 @@ public:
 	[[nodiscard]] QString conferenceInviteLink() const;
 
 	void setInCall();
-	void reload();
+	void reload(Fn<void(bool)> done = nullptr);
 	void reloadIfStale();
 	void processFullCall(const MTPphone_GroupCall &call);
 
@@ -259,6 +259,7 @@ private:
 	[[nodiscard]] bool requestParticipantsAfterReload(
 		const MTPphone_GroupCall &call) const;
 	[[nodiscard]] bool processSavedFullCall();
+	void runReloadCallbacks(bool success);
 	void finishParticipantsSliceRequest();
 	[[nodiscard]] Participant *findParticipant(not_null<PeerData*> peer);
 
@@ -271,6 +272,7 @@ private:
 	mtpRequestId _participantsRequestId = 0;
 	mtpRequestId _reloadRequestId = 0;
 	crl::time _reloadLastFinished = 0;
+	std::vector<Fn<void(bool)>> _reloadCallbacks;
 	rpl::variable<QString> _title;
 	QString _conferenceInviteLink;
 

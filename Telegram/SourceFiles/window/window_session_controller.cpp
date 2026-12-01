@@ -1354,8 +1354,12 @@ void SessionNavigation::joinVoiceChatFromLink(
 		MTPchannels_GetFullChannel(peer->asChannel()->inputChannel())
 	).done([=](const MTPmessages_ChatFull &result) {
 		const auto weak = base::make_weak(this);
+		const auto requestId = _resolveRequestId;
+		const auto current = [=] {
+			return weak && (_resolveRequestId == requestId);
+		};
 		_session->api().processFullPeer(peer, result);
-		if (!weak) {
+		if (!current()) {
 			return;
 		}
 		const auto call = peer->groupCall();
@@ -1373,21 +1377,17 @@ void SessionNavigation::joinVoiceChatFromLink(
 			return;
 		}
 		const auto id = call->id();
-		const auto limit = 5;
-		_resolveRequestId = _api.request(
-			MTPphone_GetGroupCall(call->input(), MTP_int(limit))
-		).done([=](const MTPphone_GroupCall &result) {
-			if (const auto now = peer->groupCall(); now && now->id() == id) {
-				if (!now->loaded()) {
-					now->processFullCall(result);
-				}
-				if (weak) {
-					join();
-				}
+		call->reload([=](bool success) {
+			if (!current()) {
+				return;
+			}
+			const auto now = peer->groupCall();
+			if (success && now && now->id() == id && now->loaded()) {
+				join();
 			} else {
 				bad();
 			}
-		}).fail(bad).send();
+		});
 	}).send();
 }
 

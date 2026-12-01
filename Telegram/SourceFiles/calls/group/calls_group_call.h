@@ -291,8 +291,6 @@ public:
 	void initialJoinRequested();
 	void handleUpdate(const MTPUpdate &update);
 	void handlePossibleCreateOrJoinResponse(const MTPDupdateGroupCall &data);
-	void handlePossibleCreateOrJoinResponse(
-		const MTPDupdateGroupCallConnection &data);
 	void handleIncomingMessage(const MTPDupdateGroupCallMessage &data);
 	void handleIncomingMessage(
 		const MTPDupdateGroupCallEncryptedMessage &data);
@@ -559,6 +557,9 @@ private:
 	void checkMediaChannelDescriptions(Fn<bool(uint32)> resolved = nullptr);
 
 	void handlePossibleCreateOrJoinResponse(const MTPDgroupCall &data);
+	void handlePossibleCreateOrJoinResponse(
+		const MTPDupdateGroupCallConnection &data);
+	void applyJoinUpdates(const MTPUpdates &updates);
 	void handlePossibleDiscarded(const MTPDgroupCallDiscarded &data);
 	void handleUpdate(const MTPDupdateGroupCall &data);
 	void handleUpdate(const MTPDupdateGroupCallParticipants &data);

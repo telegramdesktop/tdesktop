@@ -946,8 +946,6 @@ void Instance::handleGroupCallUpdate(
 				update.match([&](const MTPDupdateGroupCall &data) {
 					strong->handlePossibleCreateOrJoinResponse(data);
 					strong->handleUpdate(update);
-				}, [&](const MTPDupdateGroupCallConnection &data) {
-					strong->handlePossibleCreateOrJoinResponse(data);
 				}, [&](const MTPDupdateGroupCallMessage &data) {
 					strong->handleIncomingMessage(data);
 				}, [&](const MTPDupdateGroupCallEncryptedMessage &data) {
@@ -974,8 +972,6 @@ void Instance::handleGroupCallUpdate(
 		: _startingGroupCall.get();
 	if (groupCall && (&groupCall->peer()->session() == session)) {
 		update.match([&](const MTPDupdateGroupCall &data) {
-			groupCall->handlePossibleCreateOrJoinResponse(data);
-		}, [&](const MTPDupdateGroupCallConnection &data) {
 			groupCall->handlePossibleCreateOrJoinResponse(data);
 		}, [&](const MTPDupdateGroupCallMessage &data) {
 			groupCall->handleIncomingMessage(data);

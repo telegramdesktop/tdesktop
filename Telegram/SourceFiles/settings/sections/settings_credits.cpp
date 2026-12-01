@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_credits.h"
 #include "api/api_earn.h"
+#include "api/api_filter_updates.h"
 #include "api/api_statistics.h"
 #include "base/call_delayed.h"
 #include "boxes/gift_credits_box.h"
@@ -104,7 +105,7 @@ void BuildCreditsSectionContent(
 		not_null<Main::Session*> session,
 		const MTPUpdates &updates) {
 	auto result = std::optional<CreditsAmount>();
-	const auto check = [&](const MTPUpdate &update) {
+	Api::ForEachUpdate(updates, [&](const MTPUpdate &update) {
 		update.match([&](const MTPDupdateStarsRevenueStatus &data) {
 			if (peerFromMTP(data.vpeer()) != session->userPeerId()) {
 				return;
@@ -119,19 +120,6 @@ void BuildCreditsSectionContent(
 			}
 		}, [](const auto &) {
 		});
-	};
-	const auto checkList = [&](const MTPVector<MTPUpdate> &list) {
-		for (const auto &update : list.v) {
-			check(update);
-		}
-	};
-	updates.match([&](const MTPDupdates &data) {
-		checkList(data.vupdates());
-	}, [&](const MTPDupdatesCombined &data) {
-		checkList(data.vupdates());
-	}, [&](const MTPDupdateShort &data) {
-		check(data.vupdate());
-	}, [](const auto &) {
 	});
 	return result;
 }

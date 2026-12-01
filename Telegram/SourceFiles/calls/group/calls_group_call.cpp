@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "calls/group/calls_group_call.h"
 
+#include "api/api_filter_updates.h"
 #include "api/api_send_progress.h"
 #include "api/api_updates.h"
 #include "apiwrap.h"
@@ -1714,7 +1715,7 @@ void GroupCall::joinDone(
 		}
 	}
 	_messages->setApplyingInitial(true);
-	_peer->session().api().applyUpdates(result);
+	applyJoinUpdates(result);
 	_messages->setApplyingInitial(false);
 	for (auto &state : _subchains) {
 		state.inShortPoll = false;
@@ -1919,7 +1920,7 @@ void GroupCall::rejoinPresentation() {
 				_screenJoinState.finish(ssrc);
 				_mySsrcs.emplace(ssrc);
 
-				_peer->session().api().applyUpdates(updates);
+				applyJoinUpdates(updates);
 				checkNextJoinAction();
 				if (isScreenPaused()) {
 					sendSelfUpdate(SendUpdateType::ScreenPaused);
@@ -2358,6 +2359,16 @@ void GroupCall::handlePossibleCreateOrJoinResponse(
 			checkMediaChannelDescriptions();
 		});
 	}
+}
+
+void GroupCall::applyJoinUpdates(const MTPUpdates &updates) {
+	_peer->session().api().applyUpdates(updates);
+	Api::ForEachUpdate(updates, [&](const MTPUpdate &update) {
+		if (update.type() == mtpc_updateGroupCallConnection) {
+			handlePossibleCreateOrJoinResponse(
+				update.c_updateGroupCallConnection());
+		}
+	});
 }
 
 void GroupCall::handleIncomingMessage(

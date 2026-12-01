@@ -208,6 +208,7 @@ void GroupCall::requestParticipants() {
 			finishParticipantsSliceRequest();
 			if (reloaded) {
 				_participantsReloaded.fire({});
+				runReloadCallbacks(true);
 			}
 		});
 	}).fail([=] {
@@ -218,6 +219,7 @@ void GroupCall::requestParticipants() {
 		finishParticipantsSliceRequest();
 		if (reloaded) {
 			_participantsReloaded.fire({});
+			runReloadCallbacks(true);
 		}
 	}).send();
 }
@@ -260,6 +262,12 @@ bool GroupCall::processSavedFullCall() {
 	_reloadLastFinished = crl::now();
 	processFullCallFields(*base::take(_savedFull));
 	return true;
+}
+
+void GroupCall::runReloadCallbacks(bool success) {
+	for (const auto &callback : base::take(_reloadCallbacks)) {
+		callback(success);
+	}
 }
 
 void GroupCall::finishParticipantsSliceRequest() {
@@ -496,6 +504,7 @@ void GroupCall::processFullCallFields(const MTPphone_GroupCall &call) {
 }
 
 void GroupCall::processFullCall(const MTPphone_GroupCall &call) {
+	_reloadLastFinished = crl::now();
 	processFullCallUsersChats(call);
 	processFullCallFields(call);
 	finishParticipantsSliceRequest();
@@ -646,8 +655,13 @@ void GroupCall::reloadIfStale() {
 	}
 }
 
-void GroupCall::reload() {
-	if (_reloadRequestId || _applyingQueuedUpdates) {
+void GroupCall::reload(Fn<void(bool)> done) {
+	if (!_reloadRequestId && _applyingQueuedUpdates) {
+		return;
+	} else if (done) {
+		_reloadCallbacks.push_back(std::move(done));
+	}
+	if (_reloadRequestId) {
 		return;
 	}
 	api().request(base::take(_participantsRequestId)).cancel();
@@ -675,11 +689,12 @@ void GroupCall::reload() {
 			return;
 		}
 		_reloadRequestId = 0;
-		_reloadLastFinished = crl::now();
 		processFullCall(result);
+		runReloadCallbacks(true);
 	}).fail([=] {
 		_reloadRequestId = 0;
 		_reloadLastFinished = crl::now();
+		runReloadCallbacks(false);
 	}).send();
 }
 
