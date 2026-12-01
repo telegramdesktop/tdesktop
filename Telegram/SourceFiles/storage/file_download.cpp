@@ -40,6 +40,14 @@ constexpr auto kPartialPrefixSize = int(sizeof(kPartialPrefix) - 1);
 		: data;
 }
 
+[[nodiscard]] QByteArray LoadedImageContent(
+		const QByteArray &data,
+		int64 loadSize) {
+	return (loadSize > 0 && loadSize < data.size())
+		? QByteArray::fromRawData(data.constData(), loadSize)
+		: data;
+}
+
 class FromMemoryLoader final : public FileLoader {
 public:
 	FromMemoryLoader(
@@ -166,17 +174,19 @@ void FileLoader::finishWithBytes(const QByteArray &data) {
 }
 
 QImage FileLoader::imageData() const {
-	if (_imageData.isNull() && _locationType == UnknownFileLocation) {
+	if (_imageData.isNull()
+		&& !_imageRead
+		&& _locationType == UnknownFileLocation) {
 		readImage();
 	}
 	return _imageData;
 }
 
 void FileLoader::readImage() const {
-	const auto buffer = (_loadSize > 0 && _loadSize < _data.size())
-		? QByteArray::fromRawData(_data.data(), _loadSize)
-		: _data;
-	auto read = Images::Read({ .content = buffer });
+	auto read = Images::Read({
+		.content = LoadedImageContent(_data, _loadSize),
+	});
+	_imageRead = true;
 	if (!read.image.isNull()) {
 		_imageData = std::move(read.image);
 		_imageFormat = read.format;
@@ -214,6 +224,40 @@ void FileLoader::increaseLoadSize(int64 size, bool autoLoading) {
 
 	_loadSize = size;
 	_autoLoading = autoLoading;
+}
+
+void FileLoader::decodeImageInBackground() {
+	_decodeImageInBackground = true;
+}
+
+void FileLoader::decodeImageAndFinish() {
+	const auto weak = base::make_weak(this);
+	crl::async([weak, data = _data, loadSize = _loadSize] {
+		if (!weak) {
+			return;
+		}
+		auto read = Images::Read({
+			.content = LoadedImageContent(data, loadSize),
+		});
+		crl::on_main(weak, [weak, read = std::move(read)]() mutable {
+			if (weak->_cancelled) {
+				return;
+			}
+			weak->_imageRead = true;
+			if (!read.image.isNull()) {
+				weak->_imageData = std::move(read.image);
+				weak->_imageFormat = std::move(read.format);
+			}
+			weak->notifyFinished();
+		});
+	});
+}
+
+void FileLoader::notifyFinished() {
+	_finished = true;
+	const auto session = _session;
+	_updates.fire_done();
+	session->notifyDownloaderTaskFinished();
 }
 
 void FileLoader::notifyAboutProgress() {
@@ -279,7 +323,6 @@ bool FileLoader::checkForOpen() {
 
 void FileLoader::loadLocal(const Storage::Cache::Key &key) {
 	const auto readImage = (_locationType != AudioFileLocation);
-	const auto loadSize = _loadSize;
 	auto done = [=, guard = _localLoading.make_guard()](
 			QByteArray &&value,
 			QImage &&image,
@@ -296,36 +339,24 @@ void FileLoader::loadLocal(const Storage::Cache::Key &key) {
 				std::move(image));
 		});
 	};
-	_session->data().cache().get(key, [=, callback = std::move(done)](
-			QByteArray &&value) mutable {
-		const auto partial = value.startsWith(kPartialPrefix);
-		const auto enough = !partial
-			|| (value.size() >= loadSize + kPartialPrefixSize);
-		if (readImage && enough) {
+	_session->data().cache().get(
+		key,
+		[=, callback = std::move(done)](QByteArray &&value) mutable {
+			if (!readImage || value.startsWith(kPartialPrefix)) {
+				callback(std::move(value), {}, {});
+				return;
+			}
 			crl::async([
 				value = std::move(value),
-				partial,
 				done = std::move(callback)
 			]() mutable {
-				const auto content = partial
-					? QByteArray::fromRawData(
-						value.data() + kPartialPrefixSize,
-						value.size() - kPartialPrefixSize)
-					: value;
-				auto read = Images::Read({ .content = content });
-				if (!read.image.isNull()) {
-					done(
-						std::move(value),
-						std::move(read.image),
-						std::move(read.format));
-				} else {
-					done(std::move(value), {}, {});
-				}
+				auto read = Images::Read({ .content = value });
+				done(
+					std::move(value),
+					std::move(read.image),
+					std::move(read.format));
 			});
-		} else {
-			callback(std::move(value), {}, {});
-		}
-	});
+		});
 }
 
 bool FileLoader::tryLoadLocal() {
@@ -473,7 +504,6 @@ bool FileLoader::finalizeResult() {
 		return false;
 	}
 
-	_finished = true;
 	if (base::take(_fileIsOpen)) {
 		if (!Platform::File::IsUnmoved(_file)) {
 			_filename = QString();
@@ -503,28 +533,13 @@ bool FileLoader::finalizeResult() {
 					_cacheTag));
 		}
 	}
-	if (_locationType == UnknownFileLocation && !_data.isEmpty()) {
-		const auto weak = base::make_weak(this);
-		crl::async([weak, data = base::duplicate(_data)]() mutable {
-			auto read = Images::Read({ .content = data });
-			crl::on_main(weak, [
-				weak,
-				read = std::move(read)
-			]() mutable {
-				if (!read.image.isNull()) {
-					weak->_imageData = std::move(read.image);
-					weak->_imageFormat = std::move(read.format);
-				}
-				const auto session = weak->_session;
-				weak->_updates.fire_done();
-				session->notifyDownloaderTaskFinished();
-			});
-		});
-		return true;
+	if (_decodeImageInBackground
+		&& !_data.isEmpty()
+		&& _loadSize >= _fullSize) {
+		decodeImageAndFinish();
+	} else {
+		notifyFinished();
 	}
-	const auto session = _session;
-	_updates.fire_done();
-	session->notifyDownloaderTaskFinished();
 	return true;
 }
 
