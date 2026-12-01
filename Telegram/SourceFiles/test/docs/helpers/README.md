@@ -77,6 +77,7 @@ should call.
 | [test_notify_override](test_notify_override.md) | API | Local notify-setting override and restoration |
 | [test_premium_hold](test_premium_hold.md) | API | Hold the account's own Premium flag at a chosen value through incoming server copies, without a reload loop, and release it on finish; with its self-test |
 | [test_custom_emoji](test_custom_emoji.md) | API | Explicitly registered ready emoji fixture |
+| [test_call_microphone](test_call_microphone.md) | API | A chosen tone in place of the capture device for this process's main group call engines created afterwards, rejoin renewals included, through the call's real send path |
 | [test_launch_fuse](test_launch_fuse.md) | API | Assert intended OS launches while blocking them; report a credential-bearing one by label |
 | [test_open_handoff](test_open_handoff.md) | API | Observe document-open handoff and launch classification without OS launch |
 | [test_transfer](test_transfer.md) | API | Observe document transfer success/failure |

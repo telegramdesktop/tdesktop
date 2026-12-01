@@ -125,6 +125,7 @@ PRIVATE
     desktop-app::external_openal
     desktop-app::external_wallet_engine
     desktop-app::external_xxhash
+    $<$<OR:$<CONFIG:Debug>,$<AND:$<CONFIG:Release>,$<BOOL:${TDESKTOP_RELEASE_TEST_HARNESS}>>>:desktop-app::external_webrtc>
 )
 
 if (NOT DESKTOP_APP_DISABLE_SWIFT6)
@@ -2236,6 +2237,8 @@ PRIVATE
     test/test_application_state.h
     test/test_box_button.cpp
     test/test_box_button.h
+    test/test_call_microphone.cpp
+    test/test_call_microphone.h
     test/test_capture.cpp
     test/test_capture.h
     test/test_chat_menu.cpp
