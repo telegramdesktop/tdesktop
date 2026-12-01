@@ -84,10 +84,12 @@ ENV CMAKE_BUILD_TYPE=None
 ENV CMAKE_BUILD_PARALLEL_LEVEL='{{ JOBS }}'
 
 ENV CARGO_BUILD_JOBS='{{ JOBS or "default" }}'
+ENV CARGO_PROFILE_RELEASE_DEBUG='{% if DEBUG %}full{% else %}none{% endif %}'
 ENV CARGO_PROFILE_RELEASE_OPT_LEVEL='{% if MINSIZE %}z{% else %}3{% endif %}'
 ENV CARGO_PROFILE_RELEASE_LTO='{% if LTO %}thin{% else %}off{% endif %}'
 ENV CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
 ENV CARGO_PROFILE_RELEASE_PANIC=unwind
+ENV RUSTFLAGS='{% if DEBUG %}-Cllvm-args=-dwarf64{% endif %}'
 
 ENV SOURCE_DATE_EPOCH=1
 
@@ -1017,6 +1019,7 @@ RUN <<EOF
 wget -O rustup-init.sh https://sh.rustup.rs
 sh rustup-init.sh -y --no-modify-path --profile minimal --default-toolchain 1.96.1
 rm rustup-init.sh
+strip --strip-debug $(rustc --print target-libdir)/*.rlib
 EOF
 
 FROM patches AS tdesktop_rust
