@@ -343,6 +343,10 @@ void ChooseJoinAsProcess::start(
 			ScheduleGroupCallBox,
 			JoinInfo{ .peer = peer, .joinAs = peer },
 			[=, createRequest = std::move(createRequest)](JoinInfo info) {
+				if (const auto was = _request.get()) {
+					was->peer->session().api().request(
+						was->id).cancel();
+				}
 				createRequest();
 				finish(info);
 			});
