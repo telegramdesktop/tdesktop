@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/audio/media_audio_capture_common.h"
 #include "media/audio/media_audio_ffmpeg_loader.h"
 #include "media/audio/media_audio_track.h"
+#include "webrtc/webrtc_environment.h"
 
 #include <al.h>
 #include <alc.h>
@@ -190,6 +191,7 @@ void Instance::pause(bool value, Fn<void(Result&&)> callback) {
 
 void Instance::check() {
 	_available = false;
+	auto lock = QMutexLocker(Webrtc::OpenALDeviceListMutex());
 	if (auto device = alcGetString(0, ALC_CAPTURE_DEFAULT_DEVICE_SPECIFIER)) {
 		if (!QString::fromUtf8(device).isEmpty()) {
 			_available = true;
