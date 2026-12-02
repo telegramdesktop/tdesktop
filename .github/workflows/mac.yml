@@ -95,10 +95,6 @@ jobs:
 
       - name: Libraries.
         run: |
-          # Older caches may have lost the generated source during cleanup.
-          if [[ ! -f Libraries/local/src/wallet_engine/wallet_engine.cpp ]]; then
-            rm -f Libraries/cache_keys/tdesktop_rust
-          fi
           ./$REPO_NAME/Telegram/build/prepare/mac.sh skip-release silent
 
       - name: Free up some disk space.
