@@ -773,11 +773,18 @@ mac:
 common:
     tar -xzf opus.tar.gz --strip-components=1
     cmake -E rm opus.tar.gz
-win:
+win32_win64:
     SET "CFLAGS=/DUSE_WEIGHTS_FILE"
+winarm:
+    # MSVC doesn't define __ARM_NEON, but the Opus DNN code requires it.
+    SET "CFLAGS=/DUSE_WEIGHTS_FILE /D__ARM_NEON"
+win:
     cmake -B out . ^
         -DCMAKE_INSTALL_PREFIX=%LIBS_DIR%/local ^
         -DOPUS_STATIC_RUNTIME=ON ^
+winarm:
+        -DOPUS_PRESUME_NEON=ON ^
+win:
         -DOPUS_DRED=ON
     cmake --build out --config Debug
     cmake --build out --config Release
