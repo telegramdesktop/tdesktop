@@ -1519,7 +1519,7 @@ void FlatpakLoader::startLoading() {
 			GLib::VariantType::new_("{sv}"),
 			{}),
 		crl::guard(this, [=](GObject::Object, Gio::AsyncResult res) {
-			const auto result = _monitor.call_close_finish(res);
+			const auto result = _monitor.call_update_finish(res);
 			if (!result) {
 				Gio::DBusErrorNS_::strip_remote_error(result.error());
 				LOG(("Update Error: %1").arg(
