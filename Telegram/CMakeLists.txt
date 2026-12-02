@@ -447,6 +447,8 @@ PRIVATE
     boxes/send_story_box.h
     boxes/send_story_row.cpp
     boxes/send_story_row.h
+    boxes/share_topic_grid.cpp
+    boxes/share_topic_grid.h
     boxes/share_box.cpp
     boxes/share_box.h
     boxes/story_drafts_box.cpp
