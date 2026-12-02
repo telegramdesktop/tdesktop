@@ -223,7 +223,7 @@ void FillBotInfoLanguageMenu(
 	struct State {
 		std::vector<LanguageEntry> entries;
 		rpl::variable<QString> loading;
-		QAction *loadingAction = nullptr;
+		Ui::Menu::ItemBase *loadingAction = nullptr;
 		Ui::Animations::Simple resize;
 	};
 	const auto draft = args.draft;

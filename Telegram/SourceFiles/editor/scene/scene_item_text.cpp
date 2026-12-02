@@ -208,7 +208,7 @@ public:
 	AlignAction(
 		not_null<Ui::Menu::Menu*> parent,
 		const style::Menu &st,
-		not_null<QAction*> action,
+		const QString &text,
 		TextAlignment alignment);
 
 	void cycle(TextAlignment alignment);
@@ -224,9 +224,9 @@ private:
 AlignAction::AlignAction(
 	not_null<Ui::Menu::Menu*> parent,
 	const style::Menu &st,
-	not_null<QAction*> action,
+	const QString &text,
 	TextAlignment alignment)
-: Ui::Menu::Action(parent, st, action, nullptr, nullptr)
+: Ui::Menu::Action(parent, st, text, nullptr, nullptr, nullptr)
 , _icon(Lottie::MakeIcon({
 	.path = u":/animations/photo_editor_text_align.tgs"_q,
 	.color = &st::mediaviewMenuFg,
@@ -932,7 +932,7 @@ void ItemText::contextMenuEvent(QGraphicsSceneContextMenuEvent *event) {
 	auto align = base::make_unique_q<AlignAction>(
 		_contextMenu->menu(),
 		_contextMenu->st().menu,
-		new QAction(tr::lng_photo_editor_align(tr::now), _contextMenu.get()),
+		tr::lng_photo_editor_align(tr::now),
 		_alignment);
 	const auto alignRaw = align.get();
 	align->setActionTriggered([=] {

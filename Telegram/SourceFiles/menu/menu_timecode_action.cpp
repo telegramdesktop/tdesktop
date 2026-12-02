@@ -12,7 +12,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/format_values.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/menu/menu_action.h"
-#include "ui/widgets/menu/menu_common.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/painter.h"
 
@@ -26,7 +25,8 @@ public:
 	TimecodeAction(
 		not_null<Ui::Menu::Menu*> parent,
 		const style::Menu &st,
-		not_null<QAction*> action,
+		const QString &text,
+		Fn<void()> callback,
 		const style::icon *icon,
 		const QString &timecode,
 		rpl::producer<QString> updates);
@@ -42,11 +42,12 @@ private:
 TimecodeAction::TimecodeAction(
 	not_null<Ui::Menu::Menu*> parent,
 	const style::Menu &st,
-	not_null<QAction*> action,
+	const QString &text,
+	Fn<void()> callback,
 	const style::icon *icon,
 	const QString &timecode,
 	rpl::producer<QString> updates)
-: Ui::Menu::Action(parent, st, action, nullptr, nullptr)
+: Ui::Menu::Action(parent, st, text, std::move(callback), nullptr, nullptr)
 , _replyIcon(icon)
 , _timecode(timecode) {
 	std::move(updates) | rpl::on_next([=](const QString &value) {
@@ -105,7 +106,7 @@ void InsertTextAtCursor(
 	field->setTextCursor(cursor);
 }
 
-not_null<QAction*> AddTimecodeAction(
+not_null<Ui::Menu::ItemBase*> AddTimecodeAction(
 		not_null<Ui::PopupMenu*> menu,
 		const QString &timecode,
 		rpl::producer<QString> updates,
@@ -113,10 +114,8 @@ not_null<QAction*> AddTimecodeAction(
 	auto item = base::make_unique_q<TimecodeAction>(
 		menu->menu(),
 		menu->st().menu,
-		Ui::Menu::CreateAction(
-			menu->menu().get(),
-			tr::lng_context_reply_with_timecode(tr::now),
-			std::move(callback)),
+		tr::lng_context_reply_with_timecode(tr::now),
+		std::move(callback),
 		&st::menuIconReply,
 		timecode,
 		std::move(updates));

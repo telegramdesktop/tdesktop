@@ -11,7 +11,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/palette.h"
 #include "ui/effects/premium_graphics.h"
 #include "ui/widgets/menu/menu_action.h"
-#include "ui/widgets/menu/menu_common.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/painter.h"
 
@@ -79,7 +78,8 @@ public:
 	ActiveColorAction(
 		not_null<Ui::Menu::Menu*> parent,
 		const style::Menu &st,
-		not_null<QAction*> action,
+		const QString &text,
+		Fn<void()> callback,
 		const style::icon *icon,
 		bool active,
 		int premiumStarSize);
@@ -96,7 +96,8 @@ private:
 ActiveColorAction::ActiveColorAction(
 	not_null<Ui::Menu::Menu*> parent,
 	const style::Menu &st,
-	not_null<QAction*> action,
+	const QString &text,
+	Fn<void()> callback,
 	const style::icon *icon,
 	bool active,
 	int premiumStarSize)
@@ -104,15 +105,21 @@ ActiveColorAction::ActiveColorAction(
 	st,
 	active,
 	premiumStarSize,
-	action->text().contains(QChar('\t'))))
-, Ui::Menu::Action(parent, OwnedMenuStyle::value, action, icon, icon)
+	text.contains(QChar('\t'))))
+, Ui::Menu::Action(
+	parent,
+	OwnedMenuStyle::value,
+	text,
+	std::move(callback),
+	icon,
+	icon)
 , _activeIcon(icon)
 , _active(active)
 , _premiumStar((premiumStarSize > 0)
 	? PremiumStarImage(premiumStarSize)
 	: QImage()) {
 	if (premiumStarSize > 0
-		&& !action->text().contains(QChar('\t'))) {
+		&& !text.contains(QChar('\t'))) {
 		setMinWidth(minWidth()
 			+ OwnedMenuStyle::value.itemRightSkip
 			+ style::ConvertScale(kPremiumStarRightSkip)
@@ -149,7 +156,8 @@ public:
 	CheckedAction(
 		not_null<Ui::Menu::Menu*> parent,
 		const style::Menu &st,
-		not_null<QAction*> action,
+		const QString &text,
+		Fn<void()> callback,
 		const style::icon *icon,
 		bool checked);
 
@@ -163,10 +171,11 @@ private:
 CheckedAction::CheckedAction(
 	not_null<Ui::Menu::Menu*> parent,
 	const style::Menu &st,
-	not_null<QAction*> action,
+	const QString &text,
+	Fn<void()> callback,
 	const style::icon *icon,
 	bool checked)
-: Ui::Menu::Action(parent, st, action, icon, icon)
+: Ui::Menu::Action(parent, st, text, std::move(callback), icon, icon)
 , _checked(checked) {
 	setMinWidth(minWidth() + st.itemRightSkip + st::mediaPlayerMenuCheck.width());
 }
@@ -189,7 +198,7 @@ void CheckedAction::paintEvent(QPaintEvent *e) {
 
 namespace Menu {
 
-not_null<QAction*> AddCheckedAction(
+not_null<Ui::Menu::ItemBase*> AddCheckedAction(
 		not_null<Ui::PopupMenu*> menu,
 		const QString &text,
 		Fn<void()> callback,
@@ -198,16 +207,14 @@ not_null<QAction*> AddCheckedAction(
 	auto item = base::make_unique_q<CheckedAction>(
 		menu->menu(),
 		menu->st().menu,
-		Ui::Menu::CreateAction(
-			menu->menu().get(),
-			text,
-			std::move(callback)),
+		text,
+		std::move(callback),
 		icon,
 		checked);
 	return menu->addAction(std::move(item));
 }
 
-not_null<QAction*> AddActiveColorAction(
+not_null<Ui::Menu::ItemBase*> AddActiveColorAction(
 		not_null<Ui::PopupMenu*> menu,
 		const QString &text,
 		Fn<void()> callback,
@@ -217,10 +224,8 @@ not_null<QAction*> AddActiveColorAction(
 	auto item = base::make_unique_q<ActiveColorAction>(
 		menu->menu(),
 		menu->st().menu,
-		Ui::Menu::CreateAction(
-			menu->menu().get(),
-			text,
-			std::move(callback)),
+		text,
+		std::move(callback),
 		icon,
 		active,
 		premiumStarSize);

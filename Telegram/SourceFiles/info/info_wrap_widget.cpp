@@ -938,12 +938,10 @@ void WrapWidget::showFinishedHook() {
 			showTopBarMenu();
 			if (_topBarMenu) {
 				const auto menu = _topBarMenu->menu();
-				for (const auto &action : menu->actions()) {
+				for (const auto &action : menu->items()) {
 					const auto controlId = "highlight-control-id";
 					if (action->property(controlId).toString() == highlightId) {
-						if (const auto item = menu->itemForAction(action)) {
-							::Settings::HighlightWidget(item);
-						}
+						::Settings::HighlightWidget(action.get());
 						break;
 					}
 				}

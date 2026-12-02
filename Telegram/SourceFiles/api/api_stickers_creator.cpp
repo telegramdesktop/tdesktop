@@ -22,7 +22,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/file_upload.h"
 #include "storage/localimageloader.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
-#include "ui/widgets/menu/menu_common.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/dynamic_thumbnails.h"
 #include "ui/rect.h"
@@ -186,7 +185,7 @@ void FillChooseOwnedSetMenu(
 			? tr::lng_attach_failed(tr::now)
 			: err);
 	};
-	EnumerateOwnedSets(session, type, [&](not_null<Data::StickersSet*> set) {
+	const auto addSet = [&](not_null<Data::StickersSet*> set) {
 		const auto identifier = set->identifier();
 		const auto coverDocument = set->lookupThumbnailDocument();
 		auto thumbnail = coverDocument
@@ -222,18 +221,16 @@ void FillChooseOwnedSetMenu(
 				}),
 				crl::guard(session, failToast));
 		});
-		const auto rawAction = Ui::Menu::CreateAction(
-			menu.get(),
-			set->title,
-			handler);
 		auto item = base::make_unique_q<Menu::ActionWithThumbnail>(
 			menu->menu(),
 			menu->menu()->st(),
-			rawAction,
+			set->title,
+			handler,
 			std::move(thumbnail),
 			st::menuIconStickerAdd.width());
 		menu->addAction(std::move(item));
-	});
+	};
+	EnumerateOwnedSets(session, type, addSet);
 }
 
 } // namespace

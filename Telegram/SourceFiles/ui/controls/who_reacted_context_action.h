@@ -107,9 +107,6 @@ public:
 
 	void setScrollBarSkip(int skip);
 
-	not_null<QAction*> action() const override;
-	bool isEnabled() const override;
-
 private:
 	int contentHeight() const override;
 	void mousePressEvent(QMouseEvent *e) override;
@@ -128,7 +125,6 @@ private:
 	void clearCloseState();
 	void invalidateCloseCache();
 
-	const not_null<QAction*> _dummyAction;
 	const Text::CustomEmojiFactory _customEmojiFactory;
 	const style::Menu &_st;
 	const int _height = 0;

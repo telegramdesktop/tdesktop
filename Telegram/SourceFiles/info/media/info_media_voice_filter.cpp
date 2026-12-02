@@ -63,7 +63,8 @@ void FillVoiceFilterMenu(
 				auto item = base::make_unique_q<Menu::ItemWithCheck>(
 					menu->menu(),
 					menu->st().menu,
-					Ui::Menu::CreateAction(menu->menu().get(), text, [] {}),
+					text,
+					[] {},
 					nullptr,
 					nullptr);
 				item->init((*flags & flag) != 0);

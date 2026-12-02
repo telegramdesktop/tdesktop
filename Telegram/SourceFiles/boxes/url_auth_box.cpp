@@ -190,18 +190,18 @@ struct SwitchAccountResult {
 		state->menu = base::make_unique_q<Ui::PopupMenu>(widget, st);
 		for (const auto &anotherSession : filtered()) {
 			const auto user = anotherSession->user();
-			const auto action = new QAction(user->name(), state->menu);
-			QObject::connect(action, &QAction::triggered, [=] {
+			auto owned = base::make_unique_q<Ui::Menu::Action>(
+				state->menu->menu(),
+				state->menu->menu()->st(),
+				user->name(),
+				nullptr,
+				nullptr,
+				nullptr);
+			owned->setActionTriggered([=] {
 				if (state->onUserChanged) {
 					state->onUserChanged(anotherSession);
 				}
 			});
-			auto owned = base::make_unique_q<Ui::Menu::Action>(
-				state->menu->menu(),
-				state->menu->menu()->st(),
-				action,
-				nullptr,
-				nullptr);
 			const auto menuUserpic = Ui::CreateChild<Ui::UserpicButton>(
 				owned.get(),
 				user,

@@ -1550,7 +1550,7 @@ base::unique_qptr<Ui::PopupMenu> Members::Controller::createRowContextMenu(
 				removeFromVoiceChat));
 		}
 	}
-	if (result->actions().size() < (addCover ? 2 : 1)) {
+	if (result->items().size() < (addCover ? 2 : 1)) {
 		return nullptr;
 	}
 	return result;
@@ -1648,7 +1648,7 @@ void Members::Controller::addMuteActionsToContextMenu(
 			}
 		}, volumeItem->lifetime());
 
-		if (menu->actions().size() > 1) { // First - cover.
+		if (menu->items().size() > 1) { // First - cover.
 			menu->addSeparator();
 		}
 
@@ -1661,7 +1661,7 @@ void Members::Controller::addMuteActionsToContextMenu(
 		}
 	};
 
-	const auto muteAction = [&]() -> QAction* {
+	const auto muteAction = [&]() -> Ui::Menu::ItemBase* {
 		if (muteState == Row::State::Invited
 			|| muteState == Row::State::Calling
 			|| muteState == Row::State::WithAccess

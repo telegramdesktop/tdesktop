@@ -76,7 +76,6 @@ public:
 		int votes,
 		const std::vector<not_null<PeerData*>> &recentVoters);
 
-	not_null<QAction*> action() const override;
 	bool isEnabled() const override;
 
 protected:
@@ -85,12 +84,12 @@ protected:
 private:
 	void paint(Painter &p);
 
-	const not_null<QAction*> _dummyAction;
 	const style::Menu &_st;
 	const int _votes = 0;
 	const int _height = 0;
 	QImage _userpics;
 	int _userpicsWidth = 0;
+
 };
 
 VotersItem::VotersItem(
@@ -99,7 +98,6 @@ VotersItem::VotersItem(
 	int votes,
 	const std::vector<not_null<PeerData*>> &recentVoters)
 : ItemBase(parent, st)
-, _dummyAction(Ui::CreateChild<QAction>(parent.get()))
 , _st(st)
 , _votes(votes)
 , _height(st.itemPadding.top()
@@ -133,10 +131,6 @@ VotersItem::VotersItem(
 	}, lifetime());
 
 	fitToMenuWidth();
-}
-
-not_null<QAction*> VotersItem::action() const {
-	return _dummyAction;
 }
 
 bool VotersItem::isEnabled() const {
@@ -367,10 +361,8 @@ void AddRemoveAction(
 		base::make_unique_q<Ui::Menu::Action>(
 			menu->menu(),
 			st::menuWithIconsAttention,
-			Ui::Menu::CreateAction(
-				menu->menu().get(),
-				tr::lng_box_remove(tr::now),
-				std::move(remove)),
+			tr::lng_box_remove(tr::now),
+			std::move(remove),
 			&st::menuIconDeleteAttention,
 			&st::menuIconDeleteAttention));
 }

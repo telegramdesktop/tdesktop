@@ -29,7 +29,6 @@ public:
 		const style::Menu &st,
 		const QString &text);
 
-	not_null<QAction*> action() const override;
 	bool isEnabled() const override;
 
 private:
@@ -37,7 +36,6 @@ private:
 
 	const style::Menu &_st;
 	const base::unique_qptr<Ui::FlatLabel> _text;
-	const not_null<QAction*> _dummyAction;
 
 };
 
@@ -50,7 +48,6 @@ public:
 		rpl::producer<Webrtc::DeviceResolvedId> chosen,
 		Fn<void(QString)> selected);
 
-	not_null<QAction*> action() const override;
 	bool isEnabled() const override;
 
 private:
@@ -59,7 +56,6 @@ private:
 
 	const base::unique_qptr<Ui::ScrollArea> _scroll;
 	const not_null<Ui::VerticalLayout*> _list;
-	const not_null<QAction*> _dummyAction;
 
 	base::flat_map<QString, int> _ids;
 
@@ -74,18 +70,13 @@ Subsection::Subsection(
 , _text(base::make_unique_q<Ui::FlatLabel>(
 	this,
 	text,
-	st::callDeviceSelectionLabel))
-, _dummyAction(Ui::CreateChild<QAction>(parent)) {
+	st::callDeviceSelectionLabel)) {
 	setPointerCursor(false);
 
 	fitToMenuWidth();
 
 	_text->resizeToWidth(st::callDeviceSelectionLabel.minWidth);
 	_text->moveToLeft(st.itemPadding.left(), st.itemPadding.top());
-}
-
-not_null<QAction*> Subsection::action() const {
-	return _dummyAction;
 }
 
 bool Subsection::isEnabled() const {
@@ -106,8 +97,7 @@ Selector::Selector(
 	Fn<void(QString)> selected)
 : Ui::Menu::ItemBase(parent, st)
 , _scroll(base::make_unique_q<Ui::ScrollArea>(this))
-, _list(_scroll->setOwnedWidget(object_ptr<Ui::VerticalLayout>(this)))
-, _dummyAction(Ui::CreateChild<QAction>(parent)) {
+, _list(_scroll->setOwnedWidget(object_ptr<Ui::VerticalLayout>(this))) {
 	setPointerCursor(false);
 
 	fitToMenuWidth();
@@ -167,10 +157,6 @@ Selector::Selector(
 		}
 		resize(width(), contentHeight());
 	}, lifetime());
-}
-
-not_null<QAction*> Selector::action() const {
-	return _dummyAction;
 }
 
 bool Selector::isEnabled() const {

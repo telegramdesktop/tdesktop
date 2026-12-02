@@ -9,7 +9,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/basic_types.h"
 
-class QAction;
+namespace Ui::Menu {
+class ItemBase;
+} // namespace Ui::Menu
 
 namespace Ui {
 class InputField;
@@ -22,7 +24,7 @@ void InsertTextAtCursor(
 	not_null<Ui::InputField*> field,
 	const QString &text);
 
-not_null<QAction*> AddTimecodeAction(
+not_null<Ui::Menu::ItemBase*> AddTimecodeAction(
 	not_null<Ui::PopupMenu*> menu,
 	const QString &timecode,
 	rpl::producer<QString> updates,

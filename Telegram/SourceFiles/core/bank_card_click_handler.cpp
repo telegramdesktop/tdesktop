@@ -82,7 +82,6 @@ public:
 	void setStatus(Status status);
 
 	bool isEnabled() const override;
-	not_null<QAction*> action() const override;
 
 protected:
 	int contentHeight() const override;
@@ -93,7 +92,6 @@ private:
 	void paint(Painter &p);
 	void resizeToMenuWidth(int width);
 
-	const not_null<QAction*> _dummyAction;
 	const style::Menu &_st;
 	Status _status = Status::Loading;
 
@@ -108,7 +106,6 @@ ResolveBankCardAction::ResolveBankCardAction(
 	not_null<Ui::Menu::Menu*> parent,
 	const style::Menu &st)
 : ItemBase(parent, st)
-, _dummyAction(Ui::CreateChild<QAction>(parent))
 , _st(st) {
 	setAcceptBoth(true);
 
@@ -173,10 +170,6 @@ void ResolveBankCardAction::paintEvent(QPaintEvent *e) {
 
 bool ResolveBankCardAction::isEnabled() const {
 	return false;
-}
-
-not_null<QAction*> ResolveBankCardAction::action() const {
-	return _dummyAction;
 }
 
 int ResolveBankCardAction::contentHeight() const {

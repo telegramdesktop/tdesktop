@@ -38,9 +38,6 @@ public:
 		bool muted,
 		const QMargins &padding);
 
-	not_null<QAction*> action() const override;
-	bool isEnabled() const override;
-
 	void setCanMute(bool canMute);
 
 	[[nodiscard]] rpl::producer<bool> toggleMuteRequests() const;
@@ -73,7 +70,6 @@ private:
 	QPoint _arcPosition;
 
 	const base::unique_qptr<Ui::MediaSlider> _slider;
-	const not_null<QAction*> _dummyAction;
 	const style::Menu &_st;
 	const style::CrossLineAnimation &_stCross;
 	const QMargins &_padding;

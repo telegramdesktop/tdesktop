@@ -35,7 +35,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QKeyEvent>
 #include <QtGui/QWindow>
 #include <QtWidgets/QApplication>
-#include <QAction>
 
 #include "styles/style_widgets.h"
 
@@ -269,13 +268,13 @@ void TakeFreshMenu(ContextMenuReading &result) {
 	result.parentIdentity = parent ? WidgetDescription(parent) : u"none"_q;
 	result.parentIsReceiver = (parent != nullptr)
 		&& (parent == result.receiverWidget.data());
-	const auto &actions = menu->actions();
+	const auto &actions = menu->items();
 	result.actions = int(actions.size());
 	for (const auto &action : actions) {
 		if (action->isSeparator()) {
 			++result.separators;
 		} else {
-			// An entry whose QAction carries no text stays in place as an
+			// An entry whose row carries no text stays in place as an
 			// empty string, so positions in |texts| match the menu's.
 			result.texts.push_back(action->text());
 		}
@@ -339,9 +338,9 @@ struct ContextMenuSelfTest {
 	base::unique_qptr<ContextMenuHost> remote;
 	base::unique_qptr<ContextMenuHost> refusals;
 	base::unique_qptr<Ui::RpWidget> elsewhere;
-	base::unique_qptr<Ui::RpWidget> premiseOwner;
+	base::unique_qptr<Ui::Menu::Menu> premiseOwner;
 	base::unique_qptr<QObject> marker;
-	QPointer<QAction> premise;
+	QPointer<Ui::Menu::ItemBase> premise;
 	base::flat_map<QString, int> runs;
 	ContextMenuReading positive;
 	ContextMenuReading keyboard;
@@ -449,13 +448,6 @@ void ContextMenuHost::contextMenuEvent(QContextMenuEvent *e) {
 		_menu = base::make_unique_q<Ui::PopupMenu>(this);
 		_menu->addAction(kContextTwin, [=] { ran(kContextTwin); });
 		_menu->addAction(kContextTwin, [=] { ran(kContextTwin); });
-		// The submenu entry built the product way: MenuCallback's
-		// .fillSubmenu sets a dummy child QMenu on the entry and creates
-		// the submenu through ensureSubmenu, parented to and owned by
-		// _menu. Never PopupMenu::addAction(text,
-		// std::make_unique<Ui::PopupMenu>(nullptr)): lib_ui's
-		// Menu::addAction(text, std::unique_ptr<QMenu>) leaks a
-		// parentless QMenu on that route.
 		const auto add = Ui::Menu::CreateAddActionCallback(_menu.get());
 		add({
 			.text = kContextSubmenu,
@@ -507,7 +499,7 @@ void ContextMenuHost::fill(not_null<Ui::PopupMenu*> menu) {
 	state->remote = base::make_unique_q<ContextMenuHost>(parent, ran);
 	state->refusals = base::make_unique_q<ContextMenuHost>(parent, ran);
 	state->elsewhere = base::make_unique_q<Ui::RpWidget>(parent);
-	state->premiseOwner = base::make_unique_q<Ui::RpWidget>(parent);
+	state->premiseOwner = base::make_unique_q<Ui::Menu::Menu>(parent);
 	state->marker = base::make_unique_q<QObject>();
 	state->at = state->host->rect().center();
 	return true;
@@ -559,7 +551,7 @@ PopupMenuReading ReadPopupMenu(QWidget *widget) {
 	result.height = menu->height();
 	// Read on the popup itself, which forwards to the inner menu
 	// (PopupMenu::actions in ui/widgets/popup_menu.h and popup_menu.cpp).
-	result.actions = int(menu->actions().size());
+	result.actions = int(menu->items().size());
 	return result;
 }
 
@@ -1096,8 +1088,8 @@ MenuTrigger TriggerContextMenuAction(
 		return result;
 	}
 	auto texts = QStringList();
-	auto matches = std::vector<QAction*>();
-	for (const auto &action : menu->actions()) {
+	auto matches = std::vector<Ui::Menu::ItemBase*>();
+	for (const auto &action : menu->items()) {
 		if (action->isSeparator()) {
 			continue;
 		}
@@ -1119,20 +1111,18 @@ MenuTrigger TriggerContextMenuAction(
 			.arg(result.matches);
 	} else if (!matches.front()->isEnabled()) {
 		result.refusal = MenuTriggerRefusal::ActionDisabled;
-		result.reason = u"the entry is disabled: a user cannot trigger it, "
-			"and Qt 5's QAction::activate would still emit triggered for "
-			"it while Qt 6's ignores it, so it is refused on both"_q;
-	} else if (matches.front()->menu()) {
+		result.reason = u"the entry is disabled"_q;
+	} else if (matches.front()->hasSubmenu()) {
 		result.refusal = MenuTriggerRefusal::SubmenuEntry;
-		result.reason = u"the entry carries a QMenu, so a user's click opens "
+		result.reason = u"the entry has a submenu, so a user's click opens "
 			"its submenu instead of running its callback, and nothing was "
 			"triggered"_q;
 	} else {
-		const auto action = QPointer<QAction>(matches.front());
+		const auto action = QPointer<Ui::Menu::ItemBase>(matches.front());
 		Settle([&] {
 			action->trigger();
 			// Exactly the calls posted to this action - the queued
-			// CreateAction callback - and no other receiver's.
+			// callback - and no other receiver's.
 			if (action) {
 				QCoreApplication::sendPostedEvents(
 					action.data(),
@@ -1473,17 +1463,16 @@ void AppendContextMenuReaderSelfTest(not_null<Runner*> runner) {
 
 	runner->add({
 		.name = u"context menu reader self-test: triggering an entry "
-			"delivers its CreateAction callback before the call returns"_q,
+			"delivers its queued callback before the call returns"_q,
 		.skipReason = gate,
 		.run = [=] {
 			state->host->setMode(HostMode::Build);
 			state->delivery = OpenContextMenu(state->host.get(), state->at);
 			// The premise, owned by a plain widget rather than the popup,
 			// so a popup the console closes cannot drop its queued call: a
-			// raw trigger() of a CreateAction action leaves its callback
+			// raw trigger() of a menu row leaves its callback
 			// queued.
-			state->premise = Ui::Menu::CreateAction(
-				state->premiseOwner.get(),
+			state->premise = state->premiseOwner->addAction(
 				kContextPremise,
 				[raw] { ++raw->runs[kContextPremise]; }).get();
 			state->premise->trigger();
@@ -1522,7 +1511,7 @@ void AppendContextMenuReaderSelfTest(not_null<Runner*> runner) {
 					&& (first.matches == 1)
 					&& (state->firstAtReturn == 1)
 					&& (state->turnsAtReturn == state->turnsBefore),
-				u"trigger: the CreateAction callback's sentinel is set when "
+				u"trigger: the queued callback's sentinel is set when "
 				"TriggerContextMenuAction returns, before any event-loop "
 				"turn - a queued marker posted just before it had not run "
 				"yet"_q,
@@ -1538,8 +1527,8 @@ void AppendContextMenuReaderSelfTest(not_null<Runner*> runner) {
 				(state->premiseAtReturn == 0)
 					&& (state->premiseAfterHelper == 0)
 					&& (premiseRuns == 1),
-				u"premise: a raw QAction::trigger() of a "
-				"Ui::Menu::CreateAction action leaves its callback queued "
+				u"premise: a raw ItemBase::trigger() of a "
+				"standard menu row leaves its callback queued "
 				"until a later turn, and the helper delivered no other "
 				"receiver's queued call"_q,
 				u"premiseAtReturn=%1 premiseAfterHelper=%2 "
@@ -1708,10 +1697,7 @@ const auto kItemAbsent = u"Harness item Absent"_q;
 const auto kItemOrdinary = u"Harness item Ordinary"_q;
 const auto kItemTripwire = u"Harness item Tripwire"_q;
 
-// The shape of AboutAction (ui/boxes/peer_qr_box.cpp) this route exists for:
-// its own QAction with no text, a "<label>, <about>" accessible name, Return
-// on the selected row clicking it from the keyboard, and the callback
-// connected directly to that QAction. Painted with the Menu's style only.
+// Models AboutAction with a separate accessible name and direct callback.
 class HarnessCustomRow final : public Ui::Menu::ItemBase {
 public:
 	HarnessCustomRow(
@@ -1723,7 +1709,6 @@ public:
 	QString accessibilityName() override;
 
 	bool isEnabled() const override;
-	not_null<QAction*> action() const override;
 
 	void handleKeyPress(not_null<QKeyEvent*> e) override;
 
@@ -1733,7 +1718,6 @@ protected:
 private:
 	int contentHeight() const override;
 
-	const not_null<QAction*> _dummyAction;
 	const style::Menu &_st;
 	const QString _label;
 	const bool _enabled = false;
@@ -1811,7 +1795,6 @@ HarnessCustomRow::HarnessCustomRow(
 	bool enabled,
 	Fn<void()> callback)
 : ItemBase(parent, parent->st())
-, _dummyAction(Ui::CreateChild<QAction>(parent.get()))
 , _st(parent->st())
 , _label(label)
 , _enabled(enabled) {
@@ -1831,10 +1814,6 @@ QString HarnessCustomRow::accessibilityName() {
 
 bool HarnessCustomRow::isEnabled() const {
 	return _enabled;
-}
-
-not_null<QAction*> HarnessCustomRow::action() const {
-	return _dummyAction;
 }
 
 void HarnessCustomRow::handleKeyPress(not_null<QKeyEvent*> e) {
@@ -1880,7 +1859,6 @@ int HarnessCustomRow::contentHeight() const {
 	const auto popup = dynamic_cast<Ui::PopupMenu*>(reading.popup.data());
 	const auto menu = popup ? popup->menu().get() : nullptr;
 	const auto item = dynamic_cast<Ui::Menu::ItemBase*>(reading.item.data());
-	const auto action = qobject_cast<QAction*>(reading.action.data());
 	if (!popup) {
 		return refuse(Refusal::MenuGone, u"the captured popup is gone"_q);
 	} else if (menu != reading.menu.data()) {
@@ -1890,14 +1868,13 @@ int HarnessCustomRow::contentHeight() const {
 	} else if (!item) {
 		return refuse(Refusal::ItemGone, u"the captured row is gone"_q);
 	}
-	const auto stale = !action
-		? u"its QAction was destroyed"_q
-		: (item->parentWidget() != menu)
+	const auto stale = (item->parentWidget() != menu)
 		? u"it left the captured Menu"_q
-		: (item->action().get() != action)
-		? u"it answers another QAction"_q
-		: (menu->itemForAction(action) != item)
-		? u"the Menu maps its QAction to another row"_q
+		: !ranges::contains(
+			menu->items(),
+			item,
+			&base::unique_qptr<Ui::Menu::ItemBase>::get)
+		? u"it is no longer listed in the Menu"_q
 		: (item->accessibilityName() != reading.name)
 		? u"its accessible name changed"_q
 		: QString();
@@ -1948,7 +1925,7 @@ not_null<Ui::Menu::ItemBase*> AddCustomRow(
 			label,
 			enabled,
 			std::move(callback)));
-	return popup->menu()->itemForAction(action);
+	return action;
 }
 
 // The ordinary row goes first, so a screen reader's preselection of the
@@ -1968,7 +1945,7 @@ not_null<Ui::Menu::ItemBase*> OpenCase(
 		Counter(&c->targetRuns)).get();
 	popup->popup(state->at);
 	c->reading = ReadMenuItem(popup, FullItemName(kItemTarget));
-	return popup->menu()->itemForAction(tripwire);
+	return tripwire.get();
 }
 
 void StashTwin(not_null<MenuItemCase*> c) {
@@ -2047,7 +2024,7 @@ void RunLookup(not_null<MenuItemSelfTest*> state) {
 	const auto popup = lookup->popup.get();
 	const auto other = Counter(&lookup->otherRuns);
 	const auto ordinary = popup->addAction(kItemOrdinary, other);
-	lookup->sibling = popup->menu()->itemForAction(ordinary);
+	lookup->sibling = ordinary.get();
 	lookup->target = AddCustomRow(
 		popup,
 		kItemTarget,
@@ -2204,8 +2181,7 @@ void CheckLookup(not_null<MenuItemSelfTest*> state) {
 			&& item
 			&& (reading.popup.data() == popup)
 			&& (reading.menu.data() == popup->menu().get())
-			&& (reading.item.data() == item)
-			&& (reading.action.data() == item->action().get());
+			&& (reading.item.data() == item);
 	};
 	using Refusal = MenuItemRefusal;
 	const auto refused = [&](
@@ -2215,7 +2191,6 @@ void CheckLookup(not_null<MenuItemSelfTest*> state) {
 		return (probe.reading.refusal == refusal)
 			&& (probe.reading.matches == matches)
 			&& probe.reading.item.isNull()
-			&& probe.reading.action.isNull()
 			&& (probe.keys.refusal == refusal)
 			&& !probe.keys.steps
 			&& !probe.keys.returnSent
@@ -2227,11 +2202,11 @@ void CheckLookup(not_null<MenuItemSelfTest*> state) {
 			+ MenuItemActivationDetails(probe.keys)
 			+ runs;
 	};
-	const auto text = target ? target->action()->text() : u"(gone)"_q;
+	const auto text = target ? target->text() : u"(gone)"_q;
 	const auto name = target ? target->accessibilityName() : QString();
 	Check(
 		text.isEmpty() && (name == FullItemName(kItemTarget)),
-		u"menu item self-test: lookup: the custom row's QAction has no "
+		u"menu item self-test: lookup: the custom row has no "
 		"text, and its accessible name is its label and description"_q,
 		u"actionText=\"%1\" accessibleName=\"%2\""_q.arg(text, name));
 	Check(
@@ -2239,7 +2214,7 @@ void CheckLookup(not_null<MenuItemSelfTest*> state) {
 			&& bound(lookup.ordinary, lookup.sibling.data())
 			&& quiet,
 		u"menu item self-test: lookup: the full name binds exactly the "
-		"custom row, its QAction, the popup and its current Menu, and the "
+		"custom row, the popup and its current Menu, and the "
 		"same walk finds the ordinary sibling"_q,
 		MenuItemReadingDetails(lookup.exact)
 			+ u" sibling={"_q
@@ -2416,16 +2391,15 @@ MenuItemReading ReadMenuItem(
 	result.popup = popupMenu;
 	result.menu = menu;
 	auto match = static_cast<Ui::Menu::ItemBase*>(nullptr);
-	for (const auto &action : menu->actions()) {
-		if (action->isSeparator()) {
+	for (const auto &item : menu->items()) {
+		if (item->isSeparator()) {
 			continue;
-		} else if (const auto item = menu->itemForAction(action)) {
-			const auto name = item->accessibilityName();
-			result.names.push_back(name);
-			if (!accessibleName.isEmpty() && (name == accessibleName)) {
-				++result.matches;
-				match = item;
-			}
+		}
+		const auto name = item->accessibilityName();
+		result.names.push_back(name);
+		if (!accessibleName.isEmpty() && (name == accessibleName)) {
+			++result.matches;
+			match = item.get();
 		}
 	}
 	if (!match) {
@@ -2441,7 +2415,6 @@ MenuItemReading ReadMenuItem(
 		result.reason = u"the row is disabled, so keys cannot select it"_q;
 	} else {
 		result.item = match;
-		result.action = match->action().get();
 	}
 	return result;
 }
@@ -2458,7 +2431,7 @@ MenuItemActivation ActivateMenuItem(const MenuItemReading &reading) {
 	if (!row.item) {
 		return result;
 	}
-	result.bound = int(row.menu->actions().size());
+	result.bound = int(row.menu->items().size());
 	while ((row.menu->findSelectedAction() != row.item)
 		|| (row.item->lastTriggeredSource()
 			!= Ui::Menu::TriggeredSource::Keyboard)) {
@@ -2495,7 +2468,6 @@ QString MenuItemReadingDetails(const MenuItemReading &reading) {
 		u"popupAlive=%1"_q.arg(alive(reading.popup)),
 		u"menuAlive=%1"_q.arg(alive(reading.menu)),
 		u"itemAlive=%1"_q.arg(alive(reading.item)),
-		u"actionAlive=%1"_q.arg(alive(reading.action)),
 		u"names=[%1]"_q.arg(reading.names.join(u" | "_q)),
 	};
 	const auto line = u"menu item: "_q + fields.join(u" "_q);

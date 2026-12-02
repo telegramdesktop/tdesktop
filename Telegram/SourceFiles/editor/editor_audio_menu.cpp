@@ -45,7 +45,6 @@ MenuVolumeItem::MenuVolumeItem(
 , _slider(base::make_unique_q<Ui::MediaSlider>(
 	this,
 	st::groupCallMenuVolumeSlider))
-, _dummyAction(new QAction(parent))
 , _st(st)
 , _stCross(st::groupCallMuteCrossLine)
 , _crossLineMute(std::make_unique<Ui::CrossLineAnimation>(_stCross, true))
@@ -174,14 +173,6 @@ void MenuVolumeItem::updateSliderColor(float64 value) {
 			? anim::color(colors[1], colors[2], (value - 0.25) / 0.25)
 			: anim::color(colors[2], colors[3], (value - 0.5) / 0.5),
 	});
-}
-
-not_null<QAction*> MenuVolumeItem::action() const {
-	return _dummyAction;
-}
-
-bool MenuVolumeItem::isEnabled() const {
-	return true;
 }
 
 int MenuVolumeItem::contentHeight() const {

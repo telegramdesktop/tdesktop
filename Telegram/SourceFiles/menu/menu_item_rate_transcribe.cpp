@@ -32,7 +32,6 @@ RateTranscribe::RateTranscribe(
 	const style::Menu &st,
 	Fn<void(bool)> rate)
 : Ui::Menu::ItemBase(popupMenu->menu(), st)
-, _dummyAction(Ui::CreateChild<QAction>(this))
 , _leftButton(Ui::CreateSimpleCircleButton(
 	this,
 	st::defaultRippleAnimation))
@@ -161,14 +160,6 @@ RateTranscribe::RateTranscribe(
 	}, lifetime());
 
 	fitToMenuWidth();
-}
-
-not_null<QAction*> RateTranscribe::action() const {
-	return _dummyAction;
-}
-
-bool RateTranscribe::isEnabled() const {
-	return true;
 }
 
 int RateTranscribe::contentHeight() const {

@@ -585,12 +585,13 @@ void ShareBox::showMenu(not_null<Ui::RpWidget*> parent) {
 			auto item = base::make_unique_q<Menu::ItemWithCheck>(
 				_menu->menu(),
 				st::popupMenuWithIcons.menu,
-				Ui::CreateChild<QAction>(_menu->menu().get()),
+				QString(),
+				nullptr,
 				nullptr,
 				nullptr);
 			std::move(
 				text
-			) | rpl::on_next([action = item->action()](QString text) {
+			) | rpl::on_next([action = item.get()](QString text) {
 				action->setText(text);
 			}, item->lifetime());
 			item->init(checked);

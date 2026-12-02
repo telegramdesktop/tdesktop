@@ -167,17 +167,14 @@ void ShowFiltersListMenu(
 		const auto icon = (i == active)
 			? &st::mediaPlayerMenuCheck
 			: nullptr;
-		const auto action = Ui::Menu::CreateAction(
-			state->menu->menu(),
-			text,
-			callback);
 		auto item = base::make_unique_q<Ui::Menu::Action>(
 			state->menu->menu(),
 			state->menu->st().menu,
-			action,
+			text,
+			callback,
 			icon,
 			icon);
-		action->setEnabled(i < premiumFrom);
+		item->setEnabled(i < premiumFrom);
 		if (!title.text.empty()) {
 			const auto context = Core::TextContext({
 				.session = session,
