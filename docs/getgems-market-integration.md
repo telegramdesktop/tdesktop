@@ -79,6 +79,7 @@ Build the following translation units independently from the Desktop repository 
 | `getgems-market-reference-test.cpp` | Standard C++; no arguments | Client component checks passed |
 | `getgems-market-json-test.cpp` | Qt Core; wire JSONL and gateway JSONL paths | Qt JSON cross-language component checks passed |
 | `getgems-market-preview-test.cpp` | Qt Core, Gui, Widgets; `QT_QPA_PLATFORM=offscreen`; no arguments | Preview, read-only order presenter, recovery and offscreen label checks passed |
+| `getgems-market-row-cleanup-check.py` | Python 3, GCC, pinned GSL include directory; explicit local source/compiler/include inputs | Exact preview cleanup lambda: original value-copy negative compiler control, corrected const-reference cleanup assertions |
 | `getgems-market-opening-rpl-test.cpp` | Qt Core, matching RPL/base/GSL headers; no arguments | RPL lifecycle and Qt event-loop component checks passed |
 
 Require exit code zero from each executable and fixture generator, not just a successful compilation or console message. The Node suite must finish with zero failures, cancellations or skips. Run the actual application build and native market regression separately; these component programs cannot demonstrate actual UI behavior, authenticated service interaction or delivery.
