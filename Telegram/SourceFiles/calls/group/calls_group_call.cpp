@@ -854,7 +854,9 @@ void GroupCall::subscribeToReal(not_null<Data::GroupCall*> real) {
 		if (const auto real = lookupReal()) {
 			real->participantsReloaded(
 			) | rpl::on_next([=] {
-				fillActiveVideoEndpoints();
+				if (!_scheduleDate || lookupReal()) {
+					fillActiveVideoEndpoints();
+				}
 			}, _realLifetime);
 			fillActiveVideoEndpoints();
 		}
