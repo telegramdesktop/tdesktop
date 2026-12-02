@@ -23,12 +23,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
-#include "lottie/lottie_icon.h"
 #include "main/main_session.h"
 #include "menu/menu_send.h"
 #include "settings/sections/settings_premium.h"
+#include "ui/controls/notify_toggle_button.h"
 #include "ui/controls/warning_tooltip.h"
-#include "ui/effects/ripple_animation.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/fields/input_field.h"
@@ -155,80 +154,21 @@ void FillSendUntilOnlineMenu(
 	});
 }
 
-constexpr auto kNotifyRestFrame = 40;
-constexpr auto kNotifyLastFrame = 80;
-constexpr auto kNotifyTooltipDuration = crl::time(5000);
-
-class NotifyToggleButton final : public Ui::RippleButton {
-public:
-	NotifyToggleButton(
-		QWidget *parent,
+void ShowNotifyTooltip(
 		not_null<Ui::GenericBox*> box,
-		const style::IconButton &st,
-		std::shared_ptr<bool> silent);
-
-protected:
-	void paintEvent(QPaintEvent *e) override;
-
-	QImage prepareRippleMask() const override;
-	QPoint prepareRippleStartPosition() const override;
-
-private:
-	void toggle();
-	[[nodiscard]] QRect rippleArea() const;
-
-	const style::IconButton &_st;
-	const not_null<Ui::GenericBox*> _box;
-	const std::shared_ptr<bool> _silent;
-	const std::unique_ptr<Lottie::Icon> _icon;
-	Ui::WarningTooltip _tooltip;
-
-};
-
-NotifyToggleButton::NotifyToggleButton(
-	QWidget *parent,
-	not_null<Ui::GenericBox*> box,
-	const style::IconButton &st,
-	std::shared_ptr<bool> silent)
-: RippleButton(parent, st.ripple)
-, _st(st)
-, _box(box)
-, _silent(std::move(silent))
-, _icon(Lottie::MakeIcon({
-	.path = u":/icons/notify_toggle.lottie"_q,
-	.color = &st::boxTitleCloseFg,
-	.sizeOverride = Size(st::scheduleNotifyIconSize),
-	.frame = kNotifyRestFrame,
-})) {
-	resize(_st.width, _st.height);
-	setPointerCursor(true);
-	setAccessibleName(tr::lng_send_silent_message(tr::now));
-
-	clicks(
-	) | rpl::on_next([=] { toggle(); }, lifetime());
-}
-
-void NotifyToggleButton::toggle() {
-	const auto silent = !*_silent;
-	*_silent = silent;
-	_icon->animate(
-		[=] { update(); },
-		silent ? kNotifyRestFrame : 0,
-		silent ? kNotifyLastFrame : kNotifyRestFrame);
-	update();
-
-	const auto outer = _box->getDelegate()->outerContainer();
+		not_null<Ui::NotifyToggleButton*> button,
+		not_null<Ui::WarningTooltip*> tooltip) {
+	const auto outer = box->getDelegate()->outerContainer();
 	if (!outer) {
 		return;
 	}
 	const auto parent = static_cast<Ui::RpWidget*>(outer.data());
-	const auto button = this;
-	_tooltip.show({
+	tooltip->show({
 		.parent = parent,
 		.target = button,
-		.text = rpl::single(TextWithEntities{ silent
-			? tr::lng_schedule_notify_off(tr::now)
-			: tr::lng_schedule_notify_on(tr::now) }),
+		.text = button->silent()
+			? tr::lng_schedule_notify_off(tr::marked)
+			: tr::lng_schedule_notify_on(tr::marked),
 		.side = RectPart::Top | RectPart::Left,
 		.countPosition = [=](QSize size) {
 			const auto area = Ui::MapFrom(parent, button, button->rect());
@@ -247,42 +187,8 @@ void NotifyToggleButton::toggle() {
 				left,
 				area.y() - size.height() + st::scheduleNotifyTooltipShift);
 		},
-		.duration = kNotifyTooltipDuration,
+		.duration = crl::time(5000),
 	});
-}
-
-QRect NotifyToggleButton::rippleArea() const {
-	const auto size = Size(_st.rippleAreaSize);
-	return QRect(
-		QPoint(
-			(_st.width - size.width()) / 2,
-			(_st.height - size.height()) / 2),
-		size);
-}
-
-void NotifyToggleButton::paintEvent(QPaintEvent *e) {
-	auto p = QPainter(this);
-	const auto area = rippleArea();
-	paintRipple(p, area.topLeft());
-	_icon->paintInCenter(
-		p,
-		area,
-		(isOver()
-			? st::boxTitleCloseFgOver
-			: st::boxTitleCloseFg)->c);
-}
-
-QImage NotifyToggleButton::prepareRippleMask() const {
-	return Ui::RippleAnimation::EllipseMask(Size(_st.rippleAreaSize));
-}
-
-QPoint NotifyToggleButton::prepareRippleStartPosition() const {
-	const auto result = mapFromGlobal(QCursor::pos())
-		- rippleArea().topLeft();
-	const auto area = Rect(Size(_st.rippleAreaSize));
-	return area.contains(result)
-		? result
-		: DisabledRippleStartPosition();
 }
 
 } // namespace
@@ -319,14 +225,16 @@ void ScheduleBox(
 		ScheduleBoxStyleArgs style) {
 	const auto repeat = std::make_shared<TimeId>(
 		initialOptions.scheduleRepeatPeriod);
-	const auto silent = std::make_shared<bool>(false);
+	auto notify = object_ptr<Ui::NotifyToggleButton>(
+		box,
+		*style.topButtonStyle,
+		initialOptions.sendSilent());
+	const auto button = notify.data();
+	const auto tooltip = button->lifetime().make_state<Ui::WarningTooltip>();
+	button->addClickHandler([=] { ShowNotifyTooltip(box, button, tooltip); });
 	const auto submit = [=](Api::SendOptions options) {
 		if (!options.scheduled) {
 			return;
-		}
-		// Pro tip: Hold Ctrl key to send a silent scheduled message!
-		if (base::IsCtrlPressed() || *silent) {
-			options.silent = true;
 		}
 		if (repeat) {
 			options.scheduleRepeatPeriod = *repeat;
@@ -338,6 +246,8 @@ void ScheduleBox(
 	const auto with = [=](TimeId scheduled) {
 		auto result = initialOptions;
 		result.scheduled = scheduled;
+		// Pro tip: Hold Ctrl key to send a silent scheduled message!
+		result.silent = base::IsCtrlPressed() || button->silent();
 		return result;
 	};
 	const auto history = details.barePeerId
@@ -415,7 +325,11 @@ void ScheduleBox(
 	SetupMenuAndShortcuts(
 		descriptor.submit.data(),
 		maybeShow,
-		[=] { return childDetails; },
+		[=] {
+			auto result = childDetails;
+			result.silentByDefault = button->silent();
+			return result;
+		},
 		sendAction);
 
 	if (details.type == Type::ScheduledToUser) {
@@ -427,11 +341,7 @@ void ScheduleBox(
 			style);
 	}
 
-	box->addTopButton(object_ptr<NotifyToggleButton>(
-		box,
-		box,
-		*style.topButtonStyle,
-		silent));
+	box->addTopButton(std::move(notify));
 }
 
 } // namespace HistoryView

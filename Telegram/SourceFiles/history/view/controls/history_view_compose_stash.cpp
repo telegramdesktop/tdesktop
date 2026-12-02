@@ -40,10 +40,11 @@ void FillStashMenu(
 		std::move(remove),
 		&st::menuIconDelete);
 	if (type != Type::Disabled && type != Type::Reminder) {
-		menu->addAction(
-			tr::lng_send_silent_message(tr::now),
-			[=] { send({ .silent = true }); },
-			&st::defaultComposeIcons.menuMute);
+		SendMenu::AddAlternateSendAction(
+			menu,
+			st::defaultComposeIcons,
+			details.silentByDefault,
+			send);
 	}
 	if (type == Type::Scheduled
 		|| type == Type::ScheduledToUser

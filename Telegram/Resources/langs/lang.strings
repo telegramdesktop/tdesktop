@@ -732,6 +732,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_settings_send_enter" = "Send with Enter";
 "lng_settings_send_ctrlenter" = "Send with Ctrl+Enter";
 "lng_settings_send_cmdenter" = "Send with Cmd+Enter";
+"lng_settings_send_silent_on" = "Messages are sent without sound by default.";
+"lng_settings_send_silent_off" = "Click the bell to send messages without sound by default.";
 "lng_settings_chat_quick_action_reply" = "Reply with double click";
 "lng_settings_chat_quick_action_react" = "Send reaction with double click";
 "lng_settings_chat_corner_reply" = "Reply button on messages";

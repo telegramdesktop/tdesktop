@@ -425,6 +425,13 @@ public:
 	[[nodiscard]] Ui::SendFilesWay sendFilesWay() const {
 		return _sendFilesWay;
 	}
+	[[nodiscard]] bool sendSilentByDefault() const {
+		return _sendSilentByDefault;
+	}
+	void setSendSilentByDefault(bool silent) {
+		_sendSilentByDefault = silent;
+	}
+
 	void setSendSubmitWay(Ui::InputSubmitSettings value) {
 		_sendSubmitWay = value;
 	}
@@ -1107,6 +1114,7 @@ private:
 	crl::time _groupCallPushToTalkDelay = 20;
 	Window::Theme::AccentColors _themesAccentColors;
 	bool _lastSeenWarningSeen = false;
+	bool _sendSilentByDefault = false;
 	Ui::SendFilesWay _sendFilesWay = Ui::SendFilesWay();
 	rpl::variable<Ui::InputSubmitSettings> _sendSubmitWay
 		= Ui::InputSubmitSettings();

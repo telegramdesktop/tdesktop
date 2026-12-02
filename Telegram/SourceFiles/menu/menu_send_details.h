@@ -63,6 +63,7 @@ struct Details {
 	const style::EmojiPan *effectsPan = nullptr;
 	bool effectAllowed = false;
 	bool replyToForward = false;
+	std::optional<bool> silentByDefault;
 };
 
 } // namespace SendMenu

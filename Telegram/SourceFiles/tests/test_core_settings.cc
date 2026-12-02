@@ -76,6 +76,7 @@ constexpr auto kGridZoom = 674;
 constexpr auto kPullToNextChannel = 678;
 constexpr auto kTabsMode = 682;
 constexpr auto kLanguageTail = 686;
+constexpr auto kSendSilentByDefault = 698;
 
 constexpr auto kDefault7004005 = ""
 	"ffffffff0000000100000000000dbba0000dbba000000000ffffffffffffffff"
@@ -154,7 +155,7 @@ struct Edit {
 }
 
 [[nodiscard]] QByteArray Default() {
-	return Hex(kDefault7004005);
+	return Hex(kDefault7004005) + Int32(0);
 }
 
 [[nodiscard]] QByteArray Edited(QByteArray bytes, std::vector<Edit> edits) {
@@ -315,14 +316,14 @@ struct Edit {
 [[nodiscard]] QString CheckWriteDefaultGolden() {
 	const auto written = Core::Settings().serialize();
 	return FirstFailure({
-		ExpectSize("fresh writer", written, 698),
+		ExpectSize("fresh writer", written, 702),
 		ExpectBytes("fresh writer", written, Default()),
 	});
 }
 
 [[nodiscard]] QString CheckReadDefaults() {
 	auto settings = Core::Settings();
-	settings.addFromSerialized(Default(), kWriterVersion);
+	settings.addFromSerialized(Hex(kDefault7004005), kWriterVersion);
 	const auto columns = settings.windowColumns();
 	const auto resaved = settings.serialize();
 	return FirstFailure({
@@ -335,7 +336,8 @@ struct Edit {
 				Spellchecker::kDictionariesIdSchemePref,
 				-1),
 			6),
-		ExpectSize("default resave", resaved, 729),
+		ExpectValue("silent send fallback", settings.sendSilentByDefault(), 0),
+		ExpectSize("default resave", resaved, 733),
 		ExpectBytes("default resave", resaved, Resaved()),
 	});
 }
@@ -400,6 +402,7 @@ struct Edit {
 	settings.updateDialogsWidthRatio(.4);
 	settings.setNoWarningExtensions({ u"zip"_q, u"exe"_q });
 	settings.setMediaGridZoomStep(3);
+	settings.setSendSilentByDefault(true);
 	return ExpectBytes(
 		"recent encodings",
 		settings.serialize(),
@@ -411,6 +414,7 @@ struct Edit {
 			},
 			{ kNoChatRatio, Int32(400000) },
 			{ kGridZoom, Int32(3) },
+			{ kSendSilentByDefault, Int32(1) },
 		}));
 }
 
@@ -512,6 +516,7 @@ struct Edit {
 		{ kGridZoom, Int32(3) },
 		{ kPullToNextChannel, Int32(0) },
 		{ kTabsMode, Int32(2) },
+		{ kSendSilentByDefault, Int32(1) },
 	};
 }
 
@@ -532,6 +537,7 @@ struct Edit {
 			settings.pullToNextChannel(),
 			0),
 		ExpectValue("tabs mode", int(settings.chatFiltersTabsMode()), 2),
+		ExpectValue("send silently", settings.sendSilentByDefault(), 1),
 		ExpectBytes(
 			"recent resave",
 			settings.serialize(),

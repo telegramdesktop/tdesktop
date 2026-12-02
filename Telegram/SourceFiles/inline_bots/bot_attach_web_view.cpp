@@ -1241,7 +1241,7 @@ void WebViewInstance::requestButton() {
 				: Flag(0))
 			| (action.replyTo ? Flag::f_reply_to : Flag(0))
 			| (action.options.sendAs ? Flag::f_send_as : Flag(0))
-			| (action.options.silent ? Flag::f_silent : Flag(0))),
+			| (action.options.sendSilent() ? Flag::f_silent : Flag(0))),
 		action.history->peer->input(),
 		_bot->inputUser(),
 		MTP_bytes(_button.url),
@@ -1573,7 +1573,7 @@ void WebViewInstance::started(uint64 queryId) {
 			MTP_flags(Flag(0)
 				| (action.replyTo ? Flag::f_reply_to : Flag(0))
 				| (action.options.sendAs ? Flag::f_send_as : Flag(0))
-				| (action.options.silent ? Flag::f_silent : Flag(0))),
+				| (action.options.sendSilent() ? Flag::f_silent : Flag(0))),
 			action.history->peer->input(),
 			_bot->inputUser(),
 			MTP_long(queryId),

@@ -61,6 +61,12 @@ struct Action {
 	std::shared_ptr<ChatHelpers::Show> show,
 	Fn<void(Api::SendOptions)> send);
 
+void AddAlternateSendAction(
+	not_null<Ui::PopupMenu*> menu,
+	const style::ComposeIcons &icons,
+	std::optional<bool> silentByDefault,
+	Fn<void(Api::SendOptions)> send);
+
 FillMenuResult FillSendMenu(
 	not_null<Ui::PopupMenu*> menu,
 	std::shared_ptr<ChatHelpers::Show> maybeShow,

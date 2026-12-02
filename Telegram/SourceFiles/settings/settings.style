@@ -183,6 +183,8 @@ settingsNavigationBandSkip: 4px;
 settingsSendType: settingsCheckbox;
 settingsSendTypePadding: margins(22px, 5px, 10px, 5px);
 settingsSendTypeSkip: 5px;
+settingsSendKeyPadding: margins(22px, 5px, 64px, 5px);
+settingsSilentSendTooltipWidth: 220px;
 
 settingsBackgroundThumb: 76px;
 settingsThumbSkip: 16px;

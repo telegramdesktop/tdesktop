@@ -521,10 +521,15 @@ void EffectPreview::setupSend(Details details) {
 		_send->setClickedCallback([=] {
 			_actionWithEffect({}, details);
 		});
-		const auto type = details.type;
-		SetupMenuAndShortcuts(_send.get(), _show, [=] {
-			return Details{ .type = type };
-		}, _actionWithEffect);
+		const auto childDetails = Details{
+			.type = details.type,
+			.silentByDefault = details.silentByDefault,
+		};
+		SetupMenuAndShortcuts(
+			_send.get(),
+			_show,
+			[=] { return childDetails; },
+			_actionWithEffect);
 	} else {
 		_premiumPromoLabel->entity()->setClickHandlerFilter([=](auto&&...) {
 			const auto window = _show->resolveWindow();
@@ -714,6 +719,21 @@ FillMenuResult FillEditCommentPriceMenu(
 	return FillMenuResult::Prepared;
 }
 
+void AddAlternateSendAction(
+		not_null<Ui::PopupMenu*> menu,
+		const style::ComposeIcons &icons,
+		std::optional<bool> silentByDefault,
+		Fn<void(Api::SendOptions)> send) {
+	const auto defaults = Api::SendOptions{ .silent = silentByDefault };
+	const auto silent = defaults.sendSilent();
+	menu->addAction(
+		silent
+			? tr::lng_shortcuts_just_send(tr::now)
+			: tr::lng_send_silent_message(tr::now),
+		[=] { send({ .silent = !silent }); },
+		silent ? &icons.menuSend : &icons.menuMute);
+}
+
 FillMenuResult FillSendMenu(
 		not_null<Ui::PopupMenu*> menu,
 		std::shared_ptr<ChatHelpers::Show> maybeShow,
@@ -745,10 +765,11 @@ FillMenuResult FillSendMenu(
 		: st::defaultComposeIcons;
 
 	if (sending && type != Type::Reminder) {
-		menu->addAction(
-			tr::lng_send_silent_message(tr::now),
-			[=] { action({ Api::SendOptions{ .silent = true } }, details); },
-			&icons.menuMute);
+		AddAlternateSendAction(
+			menu,
+			icons,
+			details.silentByDefault,
+			[=](Api::SendOptions options) { action({ options }, details); });
 	}
 	if (sending && type != Type::SilentOnly) {
 		menu->addAction(

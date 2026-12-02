@@ -730,6 +730,7 @@ storiesEmojiPan: EmojiPan(defaultEmojiPan) {
 		menuEmojiCopy: icon {{ "menu/copy", storiesComposeWhiteText }};
 		menuEmojiViewPack: icon {{ "menu/all_media", storiesComposeWhiteText }};
 		menuEmojiRemoveRecent: icon {{ "menu/cancel", storiesComposeWhiteText }};
+		menuSend: icon {{ "menu/send", storiesComposeWhiteText }};
 		menuMute: icon {{ "menu/mute", storiesComposeWhiteText }};
 		menuSchedule: icon {{ "menu/calendar", storiesComposeWhiteText }};
 		menuWhenOnline: icon {{ "menu/send_when_online", storiesComposeWhiteText }};
