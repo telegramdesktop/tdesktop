@@ -952,6 +952,27 @@ def layout_errors(source, added_lines, path="", deletion_lines=()):
 
     tree = Parser(CPP).parse(source)
     touched = sorted(set(added_lines).union(deletion_lines))
+    boundary_lines = set(touched)
+    candidates = sorted(boundary_lines.union(line + 1 for line in touched))
+    for node in changed_nodes(tree.root_node, candidates, line_at):
+        if node.type != "function_definition":
+            continue
+        while node.parent.type == "template_declaration":
+            node = node.parent
+        previous = node.prev_named_sibling
+        if previous is not None and previous.type == "comment":
+            if previous.start_point.row == previous.end_point.row:
+                before = previous.prev_named_sibling
+                if before and before.end_point.row == previous.start_point.row:
+                    previous = before
+        if previous is None or previous.type not in (
+                "declaration", "alias_declaration", "type_definition",
+                "using_declaration", "static_assert_declaration"):
+            continue
+        first = line_at(node.start_byte)
+        last = line_at(previous.end_byte - 1)
+        if first <= last + 1 and (first in boundary_lines or last in boundary_lines):
+            yield first, "Add an empty line between the declaration and the function definition."
     for node in changed_nodes(tree.root_node, touched, line_at):
         if node.type != "class_specifier":
             continue

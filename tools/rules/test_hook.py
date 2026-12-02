@@ -358,6 +358,16 @@ class StagedHook(unittest.TestCase):
         self.repo.put(files)
         return self.repo.staged()
 
+    def test_declaration_before_function_definition(self):
+        source = ("namespace {\nconstexpr auto kDelay = 450;\n\n"
+            "[[nodiscard]] bool ready() { return true; }\n}\n")
+        code, why = self.stage({"a.cpp": source})
+        self.assertEqual(code, 0, why)
+        self.repo.commit({"a.cpp": source})
+        code, why = self.stage({"a.cpp": source.replace(";\n\n", ";\n")})
+        self.assertEqual(code, 1, why)
+        self.assertIn("a.cpp:3: Add an empty line", why)
+
     def test_short_single_argument_call_fits_with_prefix_and_suffix(self):
         call = "tr::lng_settings_interface_style_modern("
         source = f"void setup() {{\n\t\t\tuse({call}\n\t\t\t\ttr::now));\n}}\n"
@@ -461,7 +471,7 @@ class StagedHook(unittest.TestCase):
 
         self.repo.commit({path: source})
         code, why = self.stage({
-            path: source + 'auto sample = "button->setToolTip(text)";\n'
+            path: source + 'auto sample = "button->setToolTip(text)";\n\n'
                 + "void show() {\n\tUi::InstallTooltip(button, callback);\n}\n",
             "Telegram/SourceFiles/platform/linux/tray.cpp": source,
             "Telegram/SourceFiles/ui/panel_linux.cpp": source,
@@ -848,7 +858,7 @@ class StagedHook(unittest.TestCase):
 
     def test_call_layout_understands_nested_cpp_syntax(self):
         code, why = self.stage({"a.cpp": "void declare(int first,\n"
-            "\tint second);\n"
+            "\tint second);\n\n"
             "void draw() {\n"
             "\tAppendArc(\n"
             "\t\tpath,\n"
@@ -1142,7 +1152,7 @@ class StagedHook(unittest.TestCase):
     def test_logical_layout_allows_leading_operators_and_other_tokens(self):
         code, why = self.stage({"logic.cpp": "bool both(Value &&\n\t\ta) {\n"
             "\treturn a\n\t\t&& b\n\t\t|| c;\n}\n"
-            'auto raw = R"(a &&\nb)";\n'
+            'auto raw = R"(a &&\nb)";\n\n'
             "bool enabled() {\n\treturn a && // kept with its comment\n"
             "\t\tb;\n}\n"
             "bool configured() {\n\treturn a &&\n#if FLAG\n"
