@@ -24,7 +24,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <al.h>
 #include <alc.h>
-#include <alext.h>
 
 #include <numeric>
 
@@ -302,16 +301,18 @@ ALint alGetSourceLatencyFrames(ALuint source, int32 frequency) {
 	if (!hasSourceLatency) {
 		return 0;
 	}
-	static const auto getSourceLatency
-		= reinterpret_cast<LPALGETSOURCEDVSOFT>(
-			alGetProcAddress("alGetSourcedvSOFT"));
+	static const auto getSourceLatency = reinterpret_cast<void(*)(
+			ALuint source,
+			ALenum param,
+			ALdouble *values
+		)>(alGetProcAddress("alGetSourcedvSOFT"));
 	if (!getSourceLatency) {
 		return 0;
 	}
 	ALdouble offsetLatency[2] = { 0., 0. };
 	getSourceLatency(
 		source,
-		AL_SEC_OFFSET_LATENCY_SOFT,
+		alGetEnumValue("AL_SEC_OFFSET_LATENCY_SOFT"),
 		offsetLatency);
 	return ALint(std::max(offsetLatency[1], 0.) * frequency);
 }
