@@ -828,6 +828,71 @@ def manual_painter_quality(node):
     return required <= hints <= required | {b"TextAntialiasing"}
 
 
+QT_STYLE_ALIASES = {
+    b"CursorShape": "cursor", b"Alignment": "align",
+    b"ArrowCursor": "cur_default", b"PointingHandCursor": "cur_pointer",
+    b"IBeamCursor": "cur_text", b"CrossCursor": "cur_cross",
+    b"SizeVerCursor": "cur_sizever", b"SizeHorCursor": "cur_sizehor",
+    b"SizeBDiagCursor": "cur_sizebdiag", b"SizeFDiagCursor": "cur_sizefdiag",
+    b"SizeAllCursor": "cur_sizeall", b"AlignCenter": "al_center",
+    b"AlignJustify": "al_justify",
+}
+ALIGN_HORIZONTAL = {
+    b"AlignLeft": "left", b"AlignLeading": "left", b"AlignHCenter": "",
+    b"AlignRight": "right", b"AlignTrailing": "right",
+}
+ALIGN_VERTICAL = {b"AlignTop": "top", b"AlignVCenter": "", b"AlignBottom": "bottom"}
+
+
+def qt_style_name(node):
+    if node.type != "qualified_identifier":
+        return None
+    scope = node.child_by_field_name("scope")
+    name = node.child_by_field_name("name")
+    if scope is None:
+        return qt_style_name(name) if name else None
+    if scope.text != b"Qt" or name is None:
+        return None
+    if name.type == "qualified_identifier":
+        enum = name.child_by_field_name("scope")
+        if enum is None or enum.text not in (b"AlignmentFlag", b"CursorShape"):
+            return None
+        name = name.child_by_field_name("name")
+    return name.text if name else None
+
+
+def bitwise_or(node):
+    return (node.type == "binary_expression"
+        and node.child_by_field_name("operator").type == "|")
+
+
+def alignment_pair(node, added_lines, line_at):
+    pending = [node]
+    horizontal, vertical, changed = [], [], []
+    while pending:
+        term = pending.pop()
+        if bitwise_or(term):
+            operator = term.child_by_field_name("operator")
+            if line_at(operator.start_byte) in added_lines:
+                changed.append(line_at(operator.start_byte))
+            pending.extend((term.child_by_field_name("left"), term.child_by_field_name("right")))
+        elif term.type == "parenthesized_expression":
+            pending.extend(child for child in term.named_children if not child.is_extra)
+        else:
+            name = qt_style_name(term)
+            if name in ALIGN_HORIZONTAL:
+                horizontal.append(ALIGN_HORIZONTAL[name])
+            elif name in ALIGN_VERTICAL:
+                vertical.append(ALIGN_VERTICAL[name])
+            else:
+                continue
+            changed.extend(line for line in range(line_at(term.start_byte),
+                line_at(term.end_byte - 1) + 1) if line in added_lines)
+    if changed and len(horizontal) == len(vertical) == 1:
+        return min(changed), "al_" + ((vertical[0] + horizontal[0]) or "center")
+    return None
+
+
 def is_native_tooltip_call(node):
     name = node.child_by_field_name("function")
     if name is not None and name.type == "field_expression":
@@ -998,7 +1063,21 @@ def layout_errors(source, added_lines, path="", deletion_lines=()):
     findings = closing_parenthesis.inspect(source, LAYOUT, tree.root_node)
     for finding in closing_parenthesis.select(findings, ((line, line) for line in added_lines)):
         yield finding.last_line, CLOSE_ARGUMENT_MESSAGE
+    added_set = set(added_lines)
     for node in changed_nodes(tree.root_node, added_lines, line_at):
+        if application and node.type == "qualified_identifier" and node.parent.type != "qualified_identifier":
+            alias = QT_STYLE_ALIASES.get(qt_style_name(node))
+            if alias:
+                yield line_at(node.start_byte), f"Use style::{alias} instead of the Qt spelling."
+        if application and bitwise_or(node):
+            parent = node.parent
+            while parent.type == "parenthesized_expression":
+                parent = parent.parent
+            if not bitwise_or(parent):
+                pair = alignment_pair(node, added_set, line_at)
+                if pair:
+                    line, alias = pair
+                    yield line, f"Use style::{alias} for this pair of Qt alignment flags."
         if application and (node.type in ("type_identifier", "identifier")
                 and node.text == b"QGraphicsDropShadowEffect"
                 or node.type == "preproc_include" and re.fullmatch(

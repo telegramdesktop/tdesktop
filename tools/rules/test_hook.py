@@ -457,6 +457,27 @@ class StagedHook(unittest.TestCase):
         code, why = self.stage({path: 'auto text = "QGraphicsDropShadowEffect";\n'})
         self.assertEqual(code, 0, why)
 
+    def test_qt_style_aliases(self):
+        path = "Telegram/SourceFiles/ui/panel.cpp"
+        valid = ("void setup() {\n"
+            "\tuse(Qt::AlignLeft, Qt::WaitCursor);\n"
+            "\tuse(style::al_left, style::cur_pointer);\n"
+            '\tuse("Qt::AlignCenter");\n'
+            "}\n")
+        code, why = self.stage({path: valid})
+        self.assertEqual(code, 0, why)
+        source = valid.replace("}\n", (
+            "\tQt::Alignment align = Qt::AlignCenter;\n"
+            "\tQt::CursorShape cursor = Qt::PointingHandCursor;\n"
+            "\tuse(Qt::AlignLeading | Qt::TextWordWrap\n"
+            "\t\t| (Qt::AlignVCenter));\n"
+            "\tuse(::Qt::AlignmentFlag::AlignJustify);\n}\n"))
+        code, why = self.stage({path: source})
+        self.assertEqual(code, 1, why)
+        for alias in ("align", "al_center", "cursor", "cur_pointer",
+                "al_left", "al_justify"):
+            self.assertIn(f"Use style::{alias} ", why)
+
     def test_native_tooltip_calls(self):
         path = "Telegram/SourceFiles/ui/panel.cpp"
         source = ("void setup() {\n\tsetToolTip(text);\n\tbutton->setToolTip(text);\n"
