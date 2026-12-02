@@ -1086,7 +1086,8 @@ void OverlayWidget::setupWindow() {
 		} else if (_sponsoredButton
 			&& _sponsoredButton->geometry().contains(widgetPoint)) {
 		} else if (recognitionPositionAt(widgetPoint).item >= 0) {
-		} else if (_windowed) {
+		} else if (_windowed
+			&& !(_speedBoostActive && _speedBoostFromMouse)) {
 			result |= Flag::Move;
 		}
 		return result;
