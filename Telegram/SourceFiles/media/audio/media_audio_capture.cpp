@@ -97,6 +97,7 @@ private:
 	void process();
 
 	bool initializeFFmpeg();
+	void freeFFmpeg();
 	[[nodiscard]] bool processFrame(int32 offset, int32 framesize);
 	void fail();
 
@@ -334,16 +335,13 @@ void Instance::Inner::start(
 		return;
 	}
 	alcCaptureStart(d->device);
-	if (ErrorHappened(d->device)) {
+	if (ErrorHappened(d->device)
+		|| (!_externalProcessing && !initializeFFmpeg())) {
 		alcCaptureCloseDevice(d->device);
 		d->device = nullptr;
+		freeFFmpeg();
 		fail();
 		return;
-	} else if (!_externalProcessing) {
-		if (!initializeFFmpeg()) {
-			fail();
-			return;
-		}
 	}
 	_timer.callEach(50);
 	_captured.clear();
@@ -462,6 +460,58 @@ bool Instance::Inner::initializeFFmpeg() {
 	return true;
 }
 
+void Instance::Inner::freeFFmpeg() {
+	if (d->codecContext) {
+		avcodec_free_context(&d->codecContext);
+		d->codecContext = nullptr;
+	}
+	if (d->srcSamplesData) {
+		if (d->srcSamplesData[0]) {
+			av_freep(&d->srcSamplesData[0]);
+		}
+		av_freep(&d->srcSamplesData);
+	}
+	if (d->dstSamplesData) {
+		if (d->dstSamplesData[0]) {
+			av_freep(&d->dstSamplesData[0]);
+		}
+		av_freep(&d->dstSamplesData);
+	}
+	d->fullSamples = 0;
+	if (d->swrContext) {
+		swr_free(&d->swrContext);
+		d->swrContext = nullptr;
+	}
+	if (d->opened) {
+		avformat_close_input(&d->fmtContext);
+		d->opened = false;
+	}
+	if (d->ioContext) {
+		av_freep(&d->ioContext->buffer);
+		av_freep(&d->ioContext);
+		d->ioBuffer = nullptr;
+	} else if (d->ioBuffer) {
+		av_freep(&d->ioBuffer);
+	}
+	if (d->fmtContext) {
+		avformat_free_context(d->fmtContext);
+		d->fmtContext = nullptr;
+	}
+	d->fmt = nullptr;
+	d->stream = nullptr;
+	d->codec = nullptr;
+
+	d->lastUpdate = 0;
+	d->levelMax = 0;
+
+	d->dataPos = 0;
+	d->data.clear();
+
+	d->waveformMod = 0;
+	d->waveformPeak = 0;
+	d->waveform.clear();
+}
+
 void Instance::Inner::pause(bool value, Fn<void(Result&&)> callback) {
 	if (value && !_paused && _timer.isActive() && !_externalProcessing) {
 		process();
@@ -494,7 +544,10 @@ void Instance::Inner::pause(bool value, Fn<void(Result&&)> callback) {
 
 void Instance::Inner::stop(Fn<void(Result&&)> callback) {
 	if (!_timer.isActive()) {
-		return; // in stop() already
+		if (callback) {
+			callback({});
+		}
+		return;
 	}
 	_paused = false;
 	_timer.cancel();
@@ -573,55 +626,7 @@ void Instance::Inner::stop(Fn<void(Result&&)> callback) {
 		waveform = CollectWaveform(d->waveform);
 	}
 	if (hadDevice) {
-		if (d->codecContext) {
-			avcodec_free_context(&d->codecContext);
-			d->codecContext = nullptr;
-		}
-		if (d->srcSamplesData) {
-			if (d->srcSamplesData[0]) {
-				av_freep(&d->srcSamplesData[0]);
-			}
-			av_freep(&d->srcSamplesData);
-		}
-		if (d->dstSamplesData) {
-			if (d->dstSamplesData[0]) {
-				av_freep(&d->dstSamplesData[0]);
-			}
-			av_freep(&d->dstSamplesData);
-		}
-		d->fullSamples = 0;
-		if (d->swrContext) {
-			swr_free(&d->swrContext);
-			d->swrContext = nullptr;
-		}
-		if (d->opened) {
-			avformat_close_input(&d->fmtContext);
-			d->opened = false;
-		}
-		if (d->ioContext) {
-			av_freep(&d->ioContext->buffer);
-			av_freep(&d->ioContext);
-			d->ioBuffer = nullptr;
-		} else if (d->ioBuffer) {
-			av_freep(&d->ioBuffer);
-		}
-		if (d->fmtContext) {
-			avformat_free_context(d->fmtContext);
-			d->fmtContext = nullptr;
-		}
-		d->fmt = nullptr;
-		d->stream = nullptr;
-		d->codec = nullptr;
-
-		d->lastUpdate = 0;
-		d->levelMax = 0;
-
-		d->dataPos = 0;
-		d->data.clear();
-
-		d->waveformMod = 0;
-		d->waveformPeak = 0;
-		d->waveform.clear();
+		freeFFmpeg();
 	}
 
 	if (needResult) {
