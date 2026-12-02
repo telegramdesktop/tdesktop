@@ -463,6 +463,19 @@ bool Instance::Inner::initializeFFmpeg() {
 }
 
 void Instance::Inner::pause(bool value, Fn<void(Result&&)> callback) {
+	if (value && !_paused && _timer.isActive() && !_externalProcessing) {
+		process();
+		if (!_timer.isActive() || writePackets() < 0) {
+			return;
+		}
+		const auto flushed = av_write_frame(d->fmtContext, nullptr);
+		if (flushed < 0) {
+			LOG(("Audio Error: Unable to flush the muxer for capture, "
+				"error %1").arg(flushed));
+			fail();
+			return;
+		}
+	}
 	_paused = value;
 	if (!_paused) {
 		return;
@@ -503,7 +516,8 @@ void Instance::Inner::stop(Fn<void(Result&&)> callback) {
 	if (needResult && !_captured.isEmpty()) {
 		auto fadeSamples = kCaptureFadeInDuration * kCaptureFrequency / 1000;
 		auto capturedSamples = static_cast<int>(_captured.size() / sizeof(short));
-		if ((_captured.size() % sizeof(short)) || (d->fullSamples + capturedSamples < kCaptureFrequency) || (capturedSamples < fadeSamples)) {
+		// fail() in the last process() took _error, _captured is unusable.
+		if (!_error || (_captured.size() % sizeof(short)) || (d->fullSamples + capturedSamples < kCaptureFrequency) || (capturedSamples < fadeSamples)) {
 			d->fullSamples = 0;
 			d->dataPos = 0;
 			d->data.clear();
@@ -776,7 +790,7 @@ bool Instance::Inner::processFrame(int32 offset, int32 framesize) {
 
 	// Write audio frame
 
-	AVFrame *frame = av_frame_alloc();
+	const auto frame = FFmpeg::MakeFramePointer();
 
 	frame->format = d->codecContext->sample_fmt;
 	av_channel_layout_copy(&frame->ch_layout, &d->codecContext->ch_layout);
@@ -784,15 +798,14 @@ bool Instance::Inner::processFrame(int32 offset, int32 framesize) {
 	frame->nb_samples = d->dstSamples;
 	frame->pts = av_rescale_q(d->fullSamples, AVRational { 1, d->codecContext->sample_rate }, d->codecContext->time_base);
 
-	avcodec_fill_audio_frame(frame, d->channels, d->codecContext->sample_fmt, d->dstSamplesData[0], d->dstSamplesSize, 0);
+	avcodec_fill_audio_frame(frame.get(), d->channels, d->codecContext->sample_fmt, d->dstSamplesData[0], d->dstSamplesSize, 0);
 
-	if (!writeFrame(frame)) {
+	if (!writeFrame(frame.get())) {
 		return false;
 	}
 
 	d->fullSamples += samplesCnt;
 
-	av_frame_free(&frame);
 	return true;
 }
 
@@ -809,7 +822,7 @@ bool Instance::Inner::writeFrame(AVFrame *frame) {
 				fail();
 				return false;
 			}
-			return true;
+			return (packetsWritten == AVERROR_EOF);
 		} else if (!packetsWritten) {
 			LOG(("Audio Error: No packets received when EAGAIN was got in avcodec_send_frame()"));
 			fail();
@@ -855,8 +868,8 @@ int Instance::Inner::writePackets() {
 
 		av_packet_rescale_ts(pkt, d->codecContext->time_base, d->stream->time_base);
 		pkt->stream_index = d->stream->index;
-		if ((res = av_interleaved_write_frame(d->fmtContext, pkt)) < 0) {
-			LOG(("Audio Error: Unable to av_interleaved_write_frame for capture, error %1, %2").arg(res).arg(av_make_error_string(err, sizeof(err), res)));
+		if ((res = av_write_frame(d->fmtContext, pkt)) < 0) {
+			LOG(("Audio Error: Unable to av_write_frame for capture, error %1, %2").arg(res).arg(av_make_error_string(err, sizeof(err), res)));
 			fail();
 			return -1;
 		}

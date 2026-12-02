@@ -322,11 +322,11 @@ void SoundedPreview::subscribeToUpdates(Fn<void()> callback) {
 }
 
 [[nodiscard]] VoiceWaveform MergeWaveformsByDuration(
-		const VoiceWaveform &first,
-		crl::time firstDuration,
-		const VoiceWaveform &second,
-		crl::time secondDuration) {
-	const auto totalDuration = firstDuration + secondDuration;
+		const std::vector<std::pair<VoiceWaveform, crl::time>> &parts) {
+	auto totalDuration = crl::time(0);
+	for (const auto &[waveform, duration] : parts) {
+		totalDuration += duration;
+	}
 	if (totalDuration <= 0) {
 		return {};
 	}
@@ -334,36 +334,48 @@ void SoundedPreview::subscribeToUpdates(Fn<void()> callback) {
 	if (targetSize <= 0) {
 		return {};
 	}
-	auto firstSize = int(
-		((firstDuration * targetSize) + (totalDuration / 2))
-		/ totalDuration);
-	if ((firstDuration > 0) && (secondDuration > 0)) {
-		firstSize = std::clamp(firstSize, 1, targetSize - 1);
-	} else {
-		firstSize = std::clamp(firstSize, 0, targetSize);
+	auto result = VoiceWaveform(targetSize, 0);
+	auto from = 0;
+	auto passedDuration = crl::time(0);
+	for (const auto &[waveform, duration] : parts) {
+		passedDuration += duration;
+		const auto till = int(
+			((passedDuration * targetSize) + (totalDuration / 2))
+			/ totalDuration);
+		if (till > from) {
+			const auto size = till - from;
+			const auto part = ResampleWaveformToSize(waveform, size);
+			if (part.isEmpty()) {
+				return {};
+			}
+			for (auto i = 0; i != size; ++i) {
+				result[from + i] = std::max(result[from + i], part[i]);
+			}
+		} else if (duration > 0) {
+			if (waveform.isEmpty() || (waveform[0] < 0)) {
+				return {};
+			}
+			const auto count = crl::time(waveform.size());
+			const auto start = (passedDuration - duration) * targetSize;
+			const auto width = duration * targetSize;
+			for (auto i = int(start / totalDuration)
+				; i * totalDuration < start + width
+				; ++i) {
+				const auto lo = std::max(
+					i * totalDuration - start,
+					crl::time(0));
+				const auto hi = std::min(
+					(i + 1) * totalDuration - start,
+					width);
+				const auto peak = ranges::max_element(
+					waveform.begin() + (lo * count / width),
+					waveform.begin() + ((hi * count + width - 1) / width));
+				result[i] = std::max(result[i], *peak);
+			}
+		}
+		from = till;
 	}
-	const auto secondSize = targetSize - firstSize;
-	auto result = VoiceWaveform();
-	result.reserve(targetSize);
-	if (firstSize > 0) {
-		const auto part = ResampleWaveformToSize(first, firstSize);
-		if (part.isEmpty()) {
-			return {};
-		}
-		for (const auto value : part) {
-			result.push_back(value);
-		}
-	}
-	if (secondSize > 0) {
-		const auto part = ResampleWaveformToSize(second, secondSize);
-		if (part.isEmpty()) {
-			return {};
-		}
-		for (const auto value : part) {
-			result.push_back(value);
-		}
-	}
-	return (int(result.size()) == targetSize) ? result : VoiceWaveform();
+	return result;
 }
 
 [[nodiscard]] Ui::RoundVideoResult ToRoundVideoResult(
@@ -2644,6 +2656,7 @@ void VoiceRecordBar::init() {
 				paintShowListenCallback(value);
 				if (!value) {
 					_listen = nullptr;
+					_data = {};
 				}
 			}, 1., 0., st::universalDuration * 2);
 			setLevelAsSend();
@@ -2765,8 +2778,10 @@ void VoiceRecordBar::applyListenTrimForResume() {
 	const auto beforeDuration = _data.duration;
 	const auto beforeSize = _data.content.size();
 	_listen->applyTrimBeforeSend();
-	_resumeFromTrimmedListen = (_data.duration != beforeDuration)
-		|| (_data.content.size() != beforeSize);
+	if ((_data.duration != beforeDuration)
+		|| (_data.content.size() != beforeSize)) {
+		_resumeFromTrimmedListen = true;
+	}
 }
 
 void VoiceRecordBar::activeAnimate(bool active) {
@@ -2910,11 +2925,20 @@ void VoiceRecordBar::startRecording() {
 				clearResumePrefix();
 			} else {
 				instance()->pause(false, nullptr);
-				if (_resumeFromTrimmedListen && (_pausedRawDuration > 0)) {
+				const auto merged = !_resumePrefixData.content.isEmpty()
+					&& (_data.duration != _resumePrefixData.duration);
+				if ((_resumeFromTrimmedListen || merged)
+					&& (_pausedRawDuration > 0)) {
 					setupResumePrefixFromCurrentData();
+					if (_resumeFromTrimmedListen) {
+						_resumePrefixWaveforms = {
+							{ _data.waveform, _data.duration },
+						};
+					} else {
+						_resumePrefixWaveforms.push_back(
+							base::take(_resumeTailWaveform));
+					}
 					_recordingSamples = _resumePrefixSamples;
-				} else {
-					clearResumePrefix();
 				}
 				_resumeFromTrimmedListen = false;
 				update(_durationRect);
@@ -3146,6 +3170,8 @@ void VoiceRecordBar::clearResumePrefix() {
 	_resumePrefixSamples = 0;
 	_resumeRawSamples = 0;
 	_resumeRawDuration = 0;
+	_resumePrefixWaveforms.clear();
+	_resumeTailWaveform = {};
 	_resumeFromTrimmedListen = false;
 }
 
@@ -3195,13 +3221,15 @@ Ui::RoundVideoResult VoiceRecordBar::mergeWithResumePrefix(
 	const auto duration = combined.duration
 		? combined.duration
 		: (_resumePrefixData.duration + tailDuration);
-	auto waveform = MergeWaveformsByDuration(
-		_resumePrefixData.waveform,
-		_resumePrefixData.duration,
+	_resumeTailWaveform = {
 		(_resumeRawDuration > 0) ? tail.waveform : data.waveform,
-		tailDuration);
+		tailDuration,
+	};
+	auto parts = _resumePrefixWaveforms;
+	parts.push_back(_resumeTailWaveform);
+	auto waveform = MergeWaveformsByDuration(parts);
 	if (waveform.isEmpty()) {
-		waveform = std::move(combined.waveform);
+		waveform = audioCountWaveform(Core::FileLocation(), combined.content);
 	}
 	return Ui::RoundVideoResult{
 		.content = std::move(combined.content),
@@ -3256,7 +3284,6 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 				const auto rawDuration = data.duration;
 				auto combined = mergeWithResumePrefix(
 					ToRoundVideoResult(std::move(data)));
-				clearResumePrefix();
 				if (combined.content.isEmpty()) {
 					// Close everything.
 					stop(false);
@@ -3392,7 +3419,7 @@ void VoiceRecordBar::requestToSendWithOptions(Api::SendOptions options) {
 		}
 		if (_listen) {
 			_listen->prepareForSendAnimation();
-			_listen->applyTrimBeforeSend();
+			applyListenTrimForResume();
 		}
 		_sendVoiceRequests.fire({
 			.bytes = _data.content,

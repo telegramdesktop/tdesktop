@@ -186,6 +186,8 @@ private:
 
 	Ui::RoundVideoResult _data;
 	Ui::RoundVideoResult _resumePrefixData;
+	std::vector<std::pair<VoiceWaveform, crl::time>> _resumePrefixWaveforms;
+	std::pair<VoiceWaveform, crl::time> _resumeTailWaveform;
 	int _resumePrefixSamples = 0;
 	int _resumeRawSamples = 0;
 	crl::time _pausedRawDuration = 0;
