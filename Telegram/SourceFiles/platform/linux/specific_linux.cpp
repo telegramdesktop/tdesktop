@@ -169,55 +169,66 @@ void PortalAutostart(bool enabled, Fn<void(bool)> done) {
 					}
 					commandline.push_back("-autostart");
 
-					interface.call_request_background(
-						base::Platform::XDP::ParentWindowID(parent
-							? parent->windowHandle()
-							: nullptr),
-						GLib::Variant::new_array({
-							GLib::Variant::new_dict_entry(
-								GLib::Variant::new_string("handle_token"),
-								GLib::Variant::new_variant(
-									GLib::Variant::new_string(handleToken))),
-							GLib::Variant::new_dict_entry(
-								GLib::Variant::new_string("reason"),
-								GLib::Variant::new_variant(
-									GLib::Variant::new_string(
-										tr::lng_settings_auto_start(tr::now)
-											.toStdString()))),
-							GLib::Variant::new_dict_entry(
-								GLib::Variant::new_string("autostart"),
-								GLib::Variant::new_variant(
-									GLib::Variant::new_boolean(enabled))),
-							GLib::Variant::new_dict_entry(
-								GLib::Variant::new_string("commandline"),
-								GLib::Variant::new_variant(
-									GLib::Variant::new_strv(commandline))),
-							GLib::Variant::new_dict_entry(
-								GLib::Variant::new_string("dbus-activatable"),
-								GLib::Variant::new_variant(
-									GLib::Variant::new_boolean(false))),
-						}),
-						[=](GObject::Object, Gio::AsyncResult res) mutable {
-							auto &sandbox = Core::Sandbox::Instance();
-							sandbox.customEnterFromEventLoop([&] {
-								const auto result =
-									interface.call_request_background_finish(
-										res);
+					const auto finish = [=](
+							GObject::Object,
+							Gio::AsyncResult res) mutable {
+						auto &sandbox = Core::Sandbox::Instance();
+						sandbox.customEnterFromEventLoop([&] {
+							const auto result =
+								interface.call_request_background_finish(res);
 
-								if (!result) {
-									if (done) {
-										const auto &error = result.error();
-										Gio::DBusErrorNS_::strip_remote_error(
-											error);
-										LOG(("Portal Autostart Error: %1").arg(
-											error.message_().c_str()));
-										done(false);
-									}
-
-									request.disconnect(*signalId);
+							if (!result) {
+								if (done) {
+									const auto &error = result.error();
+									Gio::DBusErrorNS_::strip_remote_error(
+										error);
+									LOG(("Portal Autostart Error: %1").arg(
+										error.message_().c_str()));
+									done(false);
 								}
-							});
+
+								request.disconnect(*signalId);
+							}
 						});
+					};
+
+					const auto parentWindow = parent
+						? parent->windowHandle()
+						: nullptr;
+
+					base::Platform::XDP::ParentWindowID(parentWindow, [=](
+							std::string parentWindowId) mutable {
+						interface.call_request_background(
+							parentWindowId,
+							GLib::Variant::new_array({
+								GLib::Variant::new_dict_entry(
+									GLib::Variant::new_string("handle_token"),
+									GLib::Variant::new_variant(
+										GLib::Variant::new_string(
+											handleToken))),
+								GLib::Variant::new_dict_entry(
+									GLib::Variant::new_string("reason"),
+									GLib::Variant::new_variant(
+										GLib::Variant::new_string(
+											tr::lng_settings_auto_start(
+												tr::now).toStdString()))),
+								GLib::Variant::new_dict_entry(
+									GLib::Variant::new_string("autostart"),
+									GLib::Variant::new_variant(
+										GLib::Variant::new_boolean(enabled))),
+								GLib::Variant::new_dict_entry(
+									GLib::Variant::new_string("commandline"),
+									GLib::Variant::new_variant(
+										GLib::Variant::new_strv(
+											commandline))),
+								GLib::Variant::new_dict_entry(
+									GLib::Variant::new_string(
+										"dbus-activatable"),
+									GLib::Variant::new_variant(
+										GLib::Variant::new_boolean(false))),
+							}),
+							finish);
+					});
 				});
 		});
 }
