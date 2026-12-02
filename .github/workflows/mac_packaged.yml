@@ -169,6 +169,7 @@ jobs:
           cargo add --path ../wallet-engine
           cargo add --path ../tinyasr --features c-api
           cargo add --path ../tinylid --features c-api
+          # macOS 27 rejects SDK 27+ proc macros if rustc's strip misaligns their string table.
           cargo rustc --lib --release \
             --crate-type staticlib --crate-type cdylib \
             --config "profile.release.opt-level='z'" \
@@ -178,6 +179,7 @@ jobs:
             --config "profile.release.package.tlottie.opt-level=3" \
             --config "profile.release.package.tinyasr.opt-level=3" \
             --config "profile.release.package.tinylid.opt-level=3" \
+            --config "profile.release.build-override.strip=false" \
             -- --print native-static-libs
           install -d "$LibrariesPath/local/tdesktop_rust/lib" "$LibrariesPath/local/tdesktop_rust/include/tlottie" "$LibrariesPath/local/tdesktop_rust/include/wallet_engine" "$LibrariesPath/local/tdesktop_rust/include/tinyasr" "$LibrariesPath/local/tdesktop_rust/include/tinylid"
           install -m 644 target/release/libtdesktop_rust.a "$LibrariesPath/local/tdesktop_rust/lib/libtdesktop_rust.a"
