@@ -664,11 +664,11 @@ void Mixer::resetFadeStartPosition(AudioMsgId::Type type, int positionInBuffered
 						|| IsStoppedAtEnd(track->state.state)));
 			positionInBuffered = stoppedAtEnd
 				? track->withSpeed.bufferedLength
-				: std::max(
+				: std::max<int64>(
 					alSampleOffset - alGetSourceLatencyFrames(
 						track->stream.source,
 						track->state.frequency),
-					ALint(0));
+					-track->withSpeed.bufferedPosition);
 		} else {
 			positionInBuffered = 0;
 		}
