@@ -194,7 +194,6 @@ constexpr auto kPinchZoomStep = 0.25;
 constexpr auto kOverlayLoaderPriority = 2;
 constexpr auto kSeekTimeMs = 5 * crl::time(1000);
 constexpr auto kSeekTimeMsLong = 10 * crl::time(1000);
-constexpr auto kFrameStepFallbackFps = 30.;
 constexpr auto kFrameStepThrottleMs = crl::time(150);
 
 // macOS OpenGL renderer fails to render larger texture
@@ -1623,6 +1622,7 @@ bool OverlayWidget::opaqueContentShown() const {
 }
 
 void OverlayWidget::clearStreaming(bool savePosition) {
+	cancelPendingFrameSteps();
 	finishSystemMediaControls();
 	if (_streamed && _document && savePosition) {
 		Media::Player::SaveLastPlaybackPosition(
@@ -5371,6 +5371,9 @@ void OverlayWidget::initStreamingThumbnail() {
 
 void OverlayWidget::streamingReady(Streaming::Information &&info) {
 	markStreamedReady();
+	if (_frameStepPending) {
+		_frameStepThrottle.callOnce(0);
+	}
 	if (videoShown()) {
 		if (_document
 			&& _streamed
@@ -5391,6 +5394,9 @@ void OverlayWidget::streamingReady(Streaming::Information &&info) {
 		}
 	} else {
 		updateContentRect();
+	}
+	if (_streamed) {
+		updatePlaybackState();
 	}
 }
 
@@ -5528,6 +5534,7 @@ void OverlayWidget::handleStreamingUpdate(Streaming::Update &&update) {
 void OverlayWidget::handleStreamingError(Streaming::Error &&error) {
 	Expects(_document || _photo);
 
+	cancelPendingFrameSteps();
 	if (error == Streaming::Error::NotStreamable) {
 		if (_document) {
 			_document->setNotSupportsStreaming();
@@ -5540,9 +5547,6 @@ void OverlayWidget::handleStreamingError(Streaming::Error &&error) {
 		} else {
 			_photo->setVideoPlaybackFailed();
 		}
-	} else if (error == Streaming::Error::LoadFailed) {
-		_frameStepPending = 0;
-		_frameStepThrottle.cancel();
 	}
 	if (canInitStreaming()) {
 		updatePlaybackState();
@@ -5740,6 +5744,7 @@ void OverlayWidget::playbackControlsRotate() {
 void OverlayWidget::playbackPauseResume() {
 	Expects(_streamed != nullptr);
 
+	cancelPendingFrameSteps();
 	_streamed->resumeOnCallEnd = false;
 	if (_streamed->instance.player().failed()) {
 		clearStreaming();
@@ -5762,18 +5767,28 @@ void OverlayWidget::playbackPauseResume() {
 	}
 }
 
+void OverlayWidget::cancelPendingFrameSteps() {
+	_frameStepThrottle.cancel();
+	_frameStepPending.reset();
+}
+
 void OverlayWidget::flushPendingFrameStep() {
 	if (!_streamed || !_frameStepPending) {
-		_frameStepThrottle.cancel();
 		return;
 	}
-	const auto fps = _streamed->instance.info().video.fps;
-	const auto stepMs = 1000.
-		/ ((fps > 0.) ? fps : kFrameStepFallbackFps);
-	const auto shift = crl::time(std::round(_frameStepPending * stepMs));
-	_frameStepPending = 0;
-	_streamingStartPaused = true;
-	seekRelativeTime(shift);
+	const auto &player = _streamed->instance.player();
+	if (!player.paused()) {
+		cancelPendingFrameSteps();
+		return;
+	} else if (!player.ready()) {
+		return;
+	}
+	const auto direction = *base::take(_frameStepPending);
+	const auto anchor = player.frameStepAnchor(direction);
+	if (!anchor) {
+		return;
+	}
+	startStreamingAt(player.videoPosition(), direction, anchor);
 	_frameStepThrottle.callOnce(kFrameStepThrottleMs);
 }
 
@@ -5808,6 +5823,14 @@ void OverlayWidget::restartAtProgress(float64 progress) {
 }
 
 void OverlayWidget::startStreamingAt(crl::time position) {
+	cancelPendingFrameSteps();
+	startStreamingAt(position, Streaming::FrameSeek::None, std::nullopt);
+}
+
+void OverlayWidget::startStreamingAt(
+		crl::time position,
+		Streaming::FrameSeek frameSeek,
+		std::optional<int64> videoSeekPts) {
 	Expects(_streamed != nullptr);
 
 	// videoStart already reports the position of a new document
@@ -5830,6 +5853,8 @@ void OverlayWidget::startStreamingAt(crl::time position) {
 			: crl::time(0)),
 		.hwAllowed = Core::App().settings().hardwareAcceleratedVideo(),
 		.seekable = !_stories,
+		.frameSeek = frameSeek,
+		.videoSeekPts = videoSeekPts,
 	};
 	if (!_streamed->withSound) {
 		options.mode = Streaming::Mode::Video;
@@ -5849,7 +5874,7 @@ void OverlayWidget::startStreamingAt(crl::time position) {
 		options.speed = _speedBoostSpeed;
 	}
 	_streamed->instance.play(options);
-	if (_streamingStartPaused) {
+	if (_streamingStartPaused || frameSeek != Streaming::FrameSeek::None) {
 		_streamed->instance.pause();
 	} else {
 		playbackPauseMusic();
@@ -7666,12 +7691,17 @@ void OverlayWidget::handleKeyPress(not_null<QKeyEvent*> e) {
 			return;
 		} else if ((key == Qt::Key_Period || key == Qt::Key_Comma)
 			&& _streamed->instance.player().paused()) {
-			activateControls();
-			_frameStepPending += (key == Qt::Key_Period) ? 1 : -1;
-			if (!_frameStepThrottle.isActive()) {
-				flushPendingFrameStep();
-				_frameStepThrottle.callOnce(kFrameStepThrottleMs);
+			if (e->isAutoRepeat()
+				&& (_frameStepThrottle.isActive()
+					|| _frameStepPending
+					|| !_streamed->instance.player().ready())) {
+				return;
 			}
+			activateControls();
+			_frameStepPending = (key == Qt::Key_Period)
+				? Streaming::FrameSeek::Forward
+				: Streaming::FrameSeek::Backward;
+			flushPendingFrameStep();
 			return;
 		} else if (modifiers.testFlag(Qt::AltModifier)
 			&& (key == Qt::Key_Left || key == Qt::Key_Right)

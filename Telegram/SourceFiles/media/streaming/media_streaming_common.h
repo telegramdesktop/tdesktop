@@ -39,6 +39,12 @@ enum class Mode {
 	Inspection,
 };
 
+enum class FrameSeek {
+	None,
+	Forward,
+	Backward,
+};
+
 struct PlaybackOptions {
 	Mode mode = Mode::Both;
 	crl::time position = 0;
@@ -51,6 +57,8 @@ struct PlaybackOptions {
 	bool hwAllowed = false;
 	bool seekable = true;
 	bool loop = false;
+	FrameSeek frameSeek = FrameSeek::None;
+	std::optional<int64> videoSeekPts;
 };
 
 struct TrackState {
@@ -65,7 +73,6 @@ struct VideoInformation {
 	QSize realSize;
 	QImage cover;
 	int rotation = 0;
-	float64 fps = 0.;
 	bool alpha = false;
 };
 
