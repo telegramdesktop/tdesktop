@@ -388,8 +388,12 @@ void ShowReportSponsoredBox(
 			const auto &repeatRequest,
 			Data::SponsoredReportResult::Id id) -> void {
 		report.callback(id, [=](const Data::SponsoredReportResult &result) {
+			if (!show->valid()) {
+				return;
+			}
 			if (!result.error.isEmpty()) {
 				show->showToast(result.error);
+				return;
 			}
 			if (!result.options.empty()) {
 				show->show(Box([=](not_null<Ui::GenericBox*> box) {
