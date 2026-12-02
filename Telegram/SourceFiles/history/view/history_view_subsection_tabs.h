@@ -16,6 +16,10 @@ namespace Data {
 class Thread;
 } // namespace Data
 
+namespace Dialogs {
+class MainList;
+} // namespace Dialogs
+
 namespace Main {
 class Session;
 } // namespace Main
@@ -26,6 +30,7 @@ class SessionController;
 
 namespace Ui {
 class RpWidget;
+class IconButton;
 class PopupMenu;
 class ScrollArea;
 class SubsectionSlider;
@@ -93,10 +98,15 @@ private:
 	};
 
 	void track();
+	void detachToggle();
+	[[nodiscard]] not_null<Ui::IconButton*> ensureToggle(
+		not_null<QWidget*> widget);
+	void setToggleAccessibleState(SubsectionTabsMode mode);
 	void setupHorizontal(not_null<QWidget*> parent, bool bottom);
 	void setupVertical(not_null<QWidget*> parent);
 	void toggleModes();
 	void setVisible(bool shown);
+	[[nodiscard]] Dialogs::MainList *subsectionList() const;
 	void refreshSlice();
 	void refreshAroundMiddle(
 		not_null<Ui::ScrollArea*> scroll,
@@ -119,7 +129,9 @@ private:
 		not_null<Ui::ScrollArea*> scroll,
 		not_null<Ui::SubsectionSlider*> slider,
 		bool vertical);
-	void showThreadContextMenu(not_null<Data::Thread*> thread);
+	void showThreadContextMenu(
+		not_null<Data::Thread*> thread,
+		QPoint position);
 	void fillAppearanceMenu(not_null<Ui::PopupMenu*> menu);
 	[[nodiscard]] SubsectionTabsAppearance appearance() const;
 	void setAppearance(SubsectionTabsAppearance value);
@@ -139,11 +151,13 @@ private:
 	Ui::RpWidget *_vertical = nullptr;
 	Ui::RpWidget *_bottom = nullptr;
 	Ui::RpWidget *_shadow = nullptr;
+	Ui::IconButton *_toggle = nullptr;
 	std::unique_ptr<Ui::SubsectionSliderReorder> _reorder;
 	int _reordering = 0;
 
 	std::vector<Item> _slice;
 	std::vector<Item> _sectionsSlice;
+	bool _navigating = false;
 
 	not_null<Data::Thread*> _active;
 	not_null<Data::Thread*> _around;

@@ -12,6 +12,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/round_rect.h"
 #include "ui/rp_widget.h"
 
+namespace Data {
+class Thread;
+} // namespace Data
+
 namespace style {
 struct ChatTabsVertical;
 struct ChatTabsOutline;
@@ -25,6 +29,7 @@ class SubsectionButton;
 struct ScrollToRequest;
 
 struct SubsectionTab {
+	const Data::Thread *thread = nullptr;
 	TextWithEntities text;
 	std::shared_ptr<DynamicImage> userpic;
 	Dialogs::BadgesState badges;
@@ -38,6 +43,17 @@ struct SubsectionTabs {
 	bool reorder = false;
 };
 
+struct SubsectionTabMenuRequest {
+	int index = 0;
+	QPoint position; // Global coordinates for showing the menu.
+};
+
+enum class SubsectionTabTarget {
+	First,
+	Last,
+	Active,
+};
+
 class SubsectionButtonDelegate {
 public:
 	virtual bool buttonPaused() = 0;
@@ -46,6 +62,13 @@ public:
 	virtual void buttonContextMenu(
 		not_null<SubsectionButton*> button,
 		not_null<QContextMenuEvent*> e) = 0;
+	virtual bool buttonSelected(
+		not_null<const SubsectionButton*> button) = 0;
+	virtual void buttonFocused(not_null<SubsectionButton*> button) = 0;
+	virtual void buttonBlurred(not_null<SubsectionButton*> button) = 0;
+	virtual bool buttonKeyPressed(
+		not_null<SubsectionButton*> button,
+		not_null<QKeyEvent*> e) = 0;
 };
 
 class SubsectionButton : public RippleButton {
@@ -57,7 +80,9 @@ public:
 	~SubsectionButton();
 
 	void setData(SubsectionTab &&data);
-	[[nodiscard]] DynamicImage *userpic() const;
+	[[nodiscard]] const Data::Thread *subsectionThread() const;
+
+	AccessibilityState accessibilityState() const override;
 
 	void setIsPinned(bool pinned);
 	[[nodiscard]] bool isPinned() const;
@@ -73,6 +98,9 @@ protected:
 	virtual void invalidateCache() = 0;
 
 	void contextMenuEvent(QContextMenuEvent *e) override;
+	void focusInEvent(QFocusEvent *e) override;
+	void focusOutEvent(QFocusEvent *e) override;
+	void keyPressEvent(QKeyEvent *e) override;
 
 	const not_null<SubsectionButtonDelegate*> _delegate;
 	SubsectionTab _data;
@@ -90,14 +118,16 @@ class SubsectionSlider
 public:
 	~SubsectionSlider();
 
-	void setSections(
+	[[nodiscard]] bool setSections(
 		SubsectionTabs sections,
 		Fn<bool()> paused);
 	void setActiveSectionFast(int active, bool ignoreScroll = false);
+	void setNavigationCallback(Fn<void(SubsectionTabTarget)> callback);
 
 	[[nodiscard]] int sectionsCount() const;
 	[[nodiscard]] rpl::producer<int> sectionActivated() const;
-	[[nodiscard]] rpl::producer<int> sectionContextMenu() const;
+	[[nodiscard]] auto sectionContextMenu() const
+		-> rpl::producer<SubsectionTabMenuRequest>;
 	[[nodiscard]] int lookupSectionPosition(int index) const;
 
 	bool buttonPaused() override;
@@ -106,6 +136,21 @@ public:
 		not_null<SubsectionButton*> button,
 		not_null<QContextMenuEvent*> e) override;
 	Text::MarkedContext buttonContext() override;
+	bool buttonSelected(not_null<const SubsectionButton*> button) override;
+	void buttonFocused(not_null<SubsectionButton*> button) override;
+	void buttonBlurred(not_null<SubsectionButton*> button) override;
+	bool buttonKeyPressed(
+		not_null<SubsectionButton*> button,
+		not_null<QKeyEvent*> e) override;
+
+	// Accessibility: a single-select list of real tab buttons with one
+	// roving Tab stop, like the folders sidebar list.
+	QAccessible::Role accessibilityRole() override;
+	Qt::FocusPolicy accessibilityFocusPolicy() override;
+	void accessibilityDoAction(const QString &name) override;
+	std::optional<Qt::Orientation> accessibilityOrientation() const override;
+	bool accessibilitySelectionList() const override;
+	std::vector<not_null<QWidget*>> accessibilityChildWidgets() const override;
 	[[nodiscard]] not_null<SubsectionButton*> buttonAt(int index);
 	void setButtonShift(int index, int shift);
 	void reorderButtons(int from, int to);
@@ -130,10 +175,16 @@ protected:
 	void setupBar();
 
 	void paintEvent(QPaintEvent *e) override;
+	void focusInEvent(QFocusEvent *e) override;
+	void keyPressEvent(QKeyEvent *e) override;
 
 	[[nodiscard]] Range getFinalActiveRange() const;
 	[[nodiscard]] Range getCurrentActiveRange() const;
 	void activate(int index);
+	[[nodiscard]] int buttonIndex(
+		not_null<const SubsectionButton*> button) const;
+	void refreshAccessibilityFocus();
+	void activeChangedForAccessibility(int old);
 
 	[[nodiscard]] virtual std::unique_ptr<SubsectionButton> makeButton(
 		SubsectionTab &&data) = 0;
@@ -146,6 +197,7 @@ protected:
 
 	std::vector<std::unique_ptr<SubsectionButton>> _tabs;
 	bool _tabsReorderedOnce = false;
+	SubsectionButton *_keyEventReceiver = nullptr;
 	int _active = -1;
 	int _pressed = -1;
 	Animations::Simple _activeFrom;
@@ -159,12 +211,13 @@ protected:
 	bool _reorderAllowed = false;
 
 	rpl::event_stream<int> _sectionActivated;
-	rpl::event_stream<int> _sectionContextMenu;
+	rpl::event_stream<SubsectionTabMenuRequest> _sectionContextMenu;
 	Fn<bool()> _paused;
 
 	rpl::event_stream<ScrollToRequest> _requestShown;
 
 	Fn<bool()> _isReorderingCallback;
+	Fn<void(SubsectionTabTarget)> _navigate;
 
 };
 
