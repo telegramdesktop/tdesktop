@@ -1689,7 +1689,7 @@ void GroupCall::joinDone(
 	applyMeInCallLocally();
 	maybeSendMutedUpdate(wasMuteState);
 	_systemMuteReconciled = true;
-	if (!_rtmp) {
+	if (!_rtmp && !videoStream()) {
 		const auto state = muted();
 		const auto nowMuted = (state != MuteState::Active)
 			&& (state != MuteState::PushToTalk);
@@ -2633,7 +2633,7 @@ void GroupCall::setupMediaDevices() {
 		_cameraCapture->switchToDevice(deviceId.value.toStdString(), false);
 	}, _lifetime);
 
-	if (!_rtmp) {
+	if (!_rtmp && !videoStream()) {
 		_muted.value() | rpl::on_next([=](MuteState state) {
 			const auto devices = &Core::App().mediaDevices();
 			const auto muted = (state != MuteState::Active)
