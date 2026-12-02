@@ -1462,8 +1462,8 @@ win:
 release:
     cmake --build build --config RelWithDebInfo
 mac:
-    git checkout coreaudio_device_uid
-    CFLAGS=$UNGUARDED CPPFLAGS=$UNGUARDED cmake -B build . \\
+    git checkout 650b967eb5
+    CFLAGS=$UNGUARDED CPPFLAGS=$UNGUARDED CXXFLAGS=$UNGUARDED cmake -B build . \\
         -D CMAKE_BUILD_TYPE=RelWithDebInfo \\
         -D CMAKE_INSTALL_PREFIX:PATH=$USED_PREFIX \\
         -D ALSOFT_EXAMPLES=OFF \\
