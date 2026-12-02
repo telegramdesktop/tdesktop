@@ -462,8 +462,6 @@ void PaintRevealBand(
 		cachePainter.setPen(p.pen());
 		cachePainter.setBrush(p.brush());
 		cachePainter.setRenderHints(p.renderHints());
-		cachePainter.setInactive(p.inactive());
-		cachePainter.setTextPalette(p.textPalette());
 		cachePainter.translate(-band.x(), -band.y());
 		cachePainter.setClipRect(band);
 		const auto local = ClippedContext(
@@ -798,7 +796,7 @@ void PaintTextLeaf(
 				: TextGeometry(availableWidth)),
 			.align = align,
 			.clip = context.clip,
-			.palette = &p.textPalette(),
+			.palette = context.textPalette,
 			.pre = context.caches.pre,
 			.blockquote = context.caches.blockquote,
 			.colors = context.caches.colors,
@@ -822,7 +820,7 @@ void PaintTextLeaf(
 		const auto makePalette = [&](
 				const style::color &bg,
 				const style::color &fg) {
-			auto result = p.textPalette();
+			auto result = *context.textPalette;
 			result.selectBg = bg;
 			result.selectFg = fg;
 			result.selectLinkFg = fg;
@@ -1342,7 +1340,7 @@ void PaintStructuralTableOverlays(
 				row)) {
 			continue;
 		}
-		p.fillRect(row.outer, p.textPalette().selectOverlay);
+		p.fillRect(row.outer, context.textPalette->selectOverlay);
 	}
 	for (const auto &row : block.tableRows) {
 		if (!row.outer.intersects(clip)
@@ -1362,7 +1360,7 @@ void PaintStructuralTableOverlays(
 					*cell.editCell)) {
 				continue;
 			}
-			p.fillRect(cell.outer, p.textPalette().selectOverlay);
+			p.fillRect(cell.outer, context.textPalette->selectOverlay);
 		}
 	}
 	p.restore();
@@ -1387,7 +1385,7 @@ void PaintStructuralTableRowBandOverlays(
 	p.setClipRect(clip, Qt::IntersectClip);
 	p.setClipPath(shapePath, Qt::IntersectClip);
 	if (StructuralTableRowOverlaySelected(context.selectionState, row)) {
-		p.fillRect(row.outer, p.textPalette().selectOverlay);
+		p.fillRect(row.outer, context.textPalette->selectOverlay);
 	}
 	for (const auto cell : cells) {
 		if (!cell
@@ -1401,7 +1399,7 @@ void PaintStructuralTableRowBandOverlays(
 				*cell->editCell)) {
 			continue;
 		}
-		p.fillRect(cell->outer, p.textPalette().selectOverlay);
+		p.fillRect(cell->outer, context.textPalette->selectOverlay);
 	}
 	p.restore();
 }
@@ -1693,7 +1691,9 @@ void PaintWholeTable(
 			block.segmentIndex)) {
 		p.save();
 		p.setClipPath(shapePath, Qt::IntersectClip);
-		p.fillRect(block.visibleTableRect, p.textPalette().selectOverlay);
+		p.fillRect(
+			block.visibleTableRect,
+			context.textPalette->selectOverlay);
 		p.restore();
 	}
 	PaintStructuralTableOverlays(
@@ -1804,7 +1804,9 @@ void PaintTableRowBand(
 			block.segmentIndex)) {
 		p.save();
 		p.setClipPath(shapePath, Qt::IntersectClip);
-		p.fillRect(block.visibleTableRect, p.textPalette().selectOverlay);
+		p.fillRect(
+			block.visibleTableRect,
+			context.textPalette->selectOverlay);
 		p.restore();
 	}
 	PaintStructuralTableRowBandOverlays(
@@ -1928,7 +1930,7 @@ void PaintDisplayMathBlock(
 					block.segmentIndex)) {
 				p.fillRect(
 					block.visibleFormulaRect,
-					p.textPalette().selectOverlay);
+					formulaContext.textPalette->selectOverlay);
 			}
 
 		});
@@ -2087,7 +2089,7 @@ void PaintCodeBlock(
 			p.save();
 			p.setClipRect(clip);
 			p.setFont(font);
-			p.setPen(p.textPalette().monoFg->c);
+			p.setPen(context.textPalette->monoFg->c);
 			p.drawText(
 				position + QPoint(0, font->ascent),
 				font->elided(headerText, availableWidth));
@@ -2112,7 +2114,7 @@ void PaintCodeBlock(
 			st,
 			style::al_left,
 			selection)) {
-		p.setPen(p.textPalette().monoFg->c);
+		p.setPen(context.textPalette->monoFg->c);
 		PaintSelectableTextLeaf(
 			p,
 			block.leaf,
@@ -2256,7 +2258,9 @@ void PaintPlaceholderBlock(
 				&& WholeSegmentSelected(
 					visibleContext.selectionState,
 					block.segmentIndex)) {
-				p.fillRect(block.visibleMediaRect, p.textPalette().selectOverlay);
+				p.fillRect(
+					block.visibleMediaRect,
+					visibleContext.textPalette->selectOverlay);
 			}
 		});
 	if (!block.textRect.isEmpty()) {
@@ -2520,12 +2524,12 @@ void PaintPersistentMediaBlock(
 				if (rounding == Ui::BubbleRounding()) {
 					p.fillRect(
 						block.mediaRect,
-						p.textPalette().selectOverlay);
+						mediaContext.textPalette->selectOverlay);
 				} else {
 					auto hq = PainterHighQualityEnabler(p);
 					p.fillPath(
 						MediaRoundedRectPath(block.mediaRect, rounding, 0),
-						p.textPalette().selectOverlay);
+						mediaContext.textPalette->selectOverlay);
 				}
 			}
 		});
@@ -2675,7 +2679,7 @@ void PaintRelatedArticleBlock(
 					block.segmentIndex)) {
 				p.fillRect(
 					block.visibleMediaRect,
-					p.textPalette().selectOverlay);
+					visibleContext.textPalette->selectOverlay);
 			}
 			if (style.separator > 0) {
 				p.fillRect(
@@ -2737,7 +2741,7 @@ void PaintGroupedMediaBlock(
 					const auto &style = PaintStyle(
 						mediaContext,
 						st).groupedMedia;
-					auto overlay = p.textPalette().selectOverlay->c;
+					auto overlay = mediaContext.textPalette->selectOverlay->c;
 					overlay.setAlphaF(std::clamp(
 						style.overlayOpacity,
 						0.,
@@ -2931,10 +2935,12 @@ void PaintThinkingBlock(
 		maskPainter.translate(-logicalRect.topLeft());
 		maskPainter.setClipRect(logicalRect);
 		maskPainter.setPen(QColor(255, 255, 255));
+		auto maskContext = ClippedContext(context, contentClip);
+		maskContext.textPalette = &st::defaultTextPalette;
 		PaintSelectableTextLeaf(
 			maskPainter,
 			block.leaf,
-			ClippedContext(context, contentClip),
+			maskContext,
 			block.textRect,
 			block.textWidth,
 			block.segmentIndex,
@@ -3020,7 +3026,7 @@ void PaintStructuralBlockOverlay(
 	}
 	p.save();
 	p.setClipRect(visible, Qt::IntersectClip);
-	p.fillRect(block.outer, p.textPalette().selectOverlay);
+	p.fillRect(block.outer, context.textPalette->selectOverlay);
 	p.restore();
 }
 

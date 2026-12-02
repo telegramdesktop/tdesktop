@@ -6311,7 +6311,6 @@ void Widget::paintEvent(QPaintEvent *e) {
 		return;
 	}
 	auto p = Painter(this);
-	p.setTextPalette(st::inTextPalette);
 	const auto topLeft = articleTopLeft();
 	p.save();
 	p.translate(topLeft);

@@ -582,7 +582,7 @@ public:
 	[[nodiscard]] bool isInOneBunchWithPrevious() const;
 	void refreshForumThreadBar(Element *previous, bool enabled);
 
-	virtual void draw(Painter &p, const PaintContext &context) const = 0;
+	virtual void draw(Painter &p, PaintContext context) const = 0;
 	[[nodiscard]] virtual PointState pointState(QPoint point) const = 0;
 	[[nodiscard]] virtual TextState textState(
 		QPoint point,
@@ -743,13 +743,8 @@ public:
 	[[nodiscard]] virtual QPoint mediaTopLeft() const;
 
 	void customEmojiRepaint();
+	void prepareCustomEmojiPaint(const Ui::Text::String &text) const;
 	void prepareCustomEmojiPaint(
-		Painter &p,
-		const PaintContext &context,
-		const Ui::Text::String &text) const;
-	void prepareCustomEmojiPaint(
-		Painter &p,
-		const PaintContext &context,
 		const Reactions::InlineList &reactions) const;
 	void clearCustomEmojiRepaint() const;
 	void hideSpoilers();

@@ -449,7 +449,6 @@ void Media::drawSpoilerTag(
 			bg);
 		p.fillRect(QRect(QPoint(), size), darken);
 		p.setPen(fg);
-		p.setTextPalette(st->priceTagTextPalette());
 		if (iconSkip) {
 			st::mediaMenuIconStealth.paint(
 				p,
@@ -458,7 +457,13 @@ void Media::drawSpoilerTag(
 				size.width(),
 				fg);
 		}
-		text.draw(p, iconSkip - outer.x(), -outer.y(), width);
+		text.draw(
+			p,
+			{
+				.position = { iconSkip - outer.x(), -outer.y() },
+				.availableWidth = width,
+				.palette = &st->priceTagTextPalette(),
+			});
 		p.end();
 
 		tag->darken = darken;

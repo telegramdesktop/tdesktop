@@ -981,8 +981,20 @@ void ProxyRow::paintEvent(QPaintEvent *e) {
 
 	p.setPen(st::proxyRowTitleFg);
 	p.setFont(st::semiboldFont);
-	p.setTextPalette(st::proxyRowTitlePalette);
-	_title.drawLeftElided(p, left, top, availableWidth, width());
+	const auto titleRect = style::rtlrect(
+		left,
+		top,
+		availableWidth,
+		st::semiboldFont->height,
+		width());
+	_title.draw(
+		p,
+		{
+			.position = titleRect.topLeft(),
+			.availableWidth = availableWidth,
+			.palette = &st::proxyRowTitlePalette,
+			.elisionLines = 1,
+		});
 	top += st::semiboldFont->height + st::proxyRowSkip;
 
 	const auto statusFg = [&] {

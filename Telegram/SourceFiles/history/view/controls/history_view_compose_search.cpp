@@ -173,7 +173,6 @@ void ListController::customRowPaint(
 		.searchLowerText = QStringView(_query),
 		.width = outerWidth,
 		.selected = selected,
-		.paused = p.inactive(),
 		.search = true,
 	});
 }

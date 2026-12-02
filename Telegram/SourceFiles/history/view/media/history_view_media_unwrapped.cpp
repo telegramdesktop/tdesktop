@@ -336,9 +336,15 @@ void UnwrappedMedia::drawSurrounding(
 			rectx += st::msgReplyPadding.left();
 			recty += st::topicButtonPadding.top();
 			rectw -= st::msgReplyPadding.left() + st::topicButtonPadding.right() + st::topicButtonArrowSkip;
-			p.setTextPalette(st->serviceTextPalette());
-			topic->name.drawElided(p, rectx, recty, rectw);
-			p.restoreTextPalette();
+			topic->name.draw(
+				p,
+				{
+					.position = { rectx, recty },
+					.availableWidth = rectw,
+					.palette = &st->serviceTextPalette(),
+					.paused = context.paused,
+					.elisionLines = 1,
+				});
 
 			const auto &icon = st::topicButtonArrow;
 			icon.paint(
@@ -362,9 +368,17 @@ void UnwrappedMedia::drawSurrounding(
 			const auto textx = rectx + st::msgReplyPadding.left();
 			const auto textw = rectw - st::msgReplyPadding.left() - st::msgReplyPadding.right();
 			if (forwarded) {
-				p.setTextPalette(st->serviceTextPalette());
-				forwarded->text.drawElided(p, textx, recty + st::msgReplyPadding.top(), textw, kMaxForwardedBarLines, style::al_left, 0, -1, 0, surrounding.forwardedBreakEverywhere);
-				p.restoreTextPalette();
+				forwarded->text.draw(
+					p,
+					{
+						.position = QPoint(
+							textx,
+							recty + st::msgReplyPadding.top()),
+						.availableWidth = textw,
+						.palette = &st->serviceTextPalette(),
+						.paused = context.paused,
+						.elisionLines = kMaxForwardedBarLines,
+					});
 
 				const auto skip = std::min(
 					forwarded->text.countHeight(textw),

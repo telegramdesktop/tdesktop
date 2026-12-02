@@ -1020,12 +1020,18 @@ void Poll::Footer::draw(
 			const auto labelWidth = _totalVotesLabel.maxWidth();
 			const auto labelLeft = left
 				+ (innerWidth - labelWidth) / 2;
-			_totalVotesLabel.drawLeftElided(
+			_totalVotesLabel.draw(
 				p,
-				labelLeft,
-				layout.textY,
-				labelWidth,
-				outerWidth);
+				{
+					.position = style::rtlpoint(
+						labelLeft,
+						layout.textY,
+						outerWidth - labelWidth),
+					.availableWidth = labelWidth,
+					.palette = context.textPalette,
+					.paused = context.paused,
+					.elisionLines = 1,
+				});
 		}
 		break;
 	}
@@ -1046,23 +1052,29 @@ void Poll::Footer::draw(
 	case Layout::Kind::AdminVotes: {
 		p.setPen(stm->msgFileThumbLinkFg);
 		const auto labelWidth = _adminVotesLabel.maxWidth();
-		_adminVotesLabel.drawLeft(
+		_adminVotesLabel.draw(
 			p,
-			left + (innerWidth - labelWidth) / 2,
-			layout.textY,
-			labelWidth,
-			outerWidth);
+			{
+				.position = QPoint(
+					left + (innerWidth - labelWidth) / 2,
+					layout.textY),
+				.availableWidth = labelWidth,
+				.palette = context.textPalette,
+				.paused = context.paused,
+			});
 		break;
 	}
 	case Layout::Kind::AdminBack: {
 		p.setPen(stm->msgFileThumbLinkFg);
 		const auto backw = _adminBackVoteLabel.maxWidth();
-		_adminBackVoteLabel.drawLeft(
+		_adminBackVoteLabel.draw(
 			p,
-			left + (innerWidth - backw) / 2,
-			layout.textY,
-			backw,
-			outerWidth);
+			{
+				.position = { left + (innerWidth - backw) / 2, layout.textY },
+				.availableWidth = backw,
+				.palette = context.textPalette,
+				.paused = context.paused,
+			});
 		break;
 	}
 	case Layout::Kind::LinkButton: {
@@ -1550,8 +1562,7 @@ void Poll::Header::draw(
 	if (const auto descriptionHeight
 			= countDescriptionHeight(innerWidth)) {
 		p.setPen(stm->historyTextFg);
-		_owner->_parent->prepareCustomEmojiPaint(
-			p, context, _description);
+		_owner->_parent->prepareCustomEmojiPaint(_description);
 		_description.draw(p, {
 			.position = { left, tshift },
 			.outerWidth = outerWidth,
@@ -1574,7 +1585,7 @@ void Poll::Header::draw(
 	}
 
 	p.setPen(stm->historyTextFg);
-	_owner->_parent->prepareCustomEmojiPaint(p, context, _question);
+	_owner->_parent->prepareCustomEmojiPaint(_question);
 	_question.draw(p, {
 		.position = { left, tshift },
 		.outerWidth = outerWidth,
@@ -1589,8 +1600,18 @@ void Poll::Header::draw(
 		+ st::historyPollSubtitleSkip;
 
 	p.setPen(stm->msgDateFg);
-	_subtitle.drawLeftElided(
-		p, left, tshift, innerWidth, outerWidth);
+	_subtitle.draw(
+		p,
+		{
+			.position = style::rtlpoint(
+				left,
+				tshift,
+				outerWidth - innerWidth),
+			.availableWidth = innerWidth,
+			.palette = context.textPalette,
+			.paused = context.paused,
+			.elisionLines = 1,
+		});
 	paintRecentVoters(
 		p, left + _subtitle.maxWidth(), tshift, context);
 	paintShowSolution(
@@ -3661,7 +3682,7 @@ void Poll::Header::paintSolutionBlock(
 	yshift += st::semiboldFont->height + st::historyPollExplanationTitleSkip;
 
 	p.setPen(stm->historyTextFg);
-	_owner->_parent->prepareCustomEmojiPaint(p, context, _solutionText);
+	_owner->_parent->prepareCustomEmojiPaint(_solutionText);
 	_solutionText.draw(p, {
 		.position = { innerLeft, yshift },
 		.outerWidth = _owner->width(),

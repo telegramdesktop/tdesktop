@@ -175,9 +175,6 @@ private:
 
 	void paintUserpic(int x, int y, Row::Type type, int index, QString letters);
 
-	void setTextPalette(const style::TextPalette &st);
-	void restoreTextPalette();
-
 	const Instance &_theme;
 	const style::palette &_palette;
 	const CurrentData _current;
@@ -203,8 +200,6 @@ private:
 
 	int _historyBottom = 0;
 	std::vector<Bubble> _bubbles;
-
-	style::TextPalette _textPalette;
 
 };
 
@@ -432,7 +427,6 @@ QImage Generator::generate() {
 		Painter p(&result);
 		auto hq = PainterHighQualityEnabler(p);
 		_p = &p;
-		setTextPalette(st::defaultTextPalette);
 
 		_p->fillRect(_body, QColor(0, 0, 0));
 		_p->fillRect(_body, st::windowBg[_palette]);
@@ -808,11 +802,21 @@ void Generator::paintRow(const Row &row) {
 		availableWidth -= icon.width() + st::dialogsUnreadPadding;
 	}
 	auto textRect = QRect(nameleft, texttop, availableWidth, st::dialogsTextFont->height);
-	setTextPalette(row.active ? st::dialogsTextPaletteActive : (row.selected ? st::dialogsTextPaletteOver : st::dialogsTextPalette));
+	const auto palette = _st.value(row.active
+		? st::dialogsTextPaletteActive
+		: row.selected
+		? st::dialogsTextPaletteOver
+		: st::dialogsTextPalette);
 	_p->setFont(st::dialogsTextFont);
 	_p->setPen(row.active ? st::dialogsTextFgActive[_palette] : (row.selected ? st::dialogsTextFgOver[_palette] : st::dialogsTextFg[_palette]));
-	row.text.drawElided(*_p, textRect.left(), textRect.top(), textRect.width(), textRect.height() / st::dialogsTextFont->height);
-	restoreTextPalette();
+	row.text.draw(
+		*_p,
+		{
+			.position = textRect.topLeft(),
+			.availableWidth = textRect.width(),
+			.palette = &palette,
+			.elisionLines = 1,
+		});
 
 	auto sendStateIcon = ([&row]() -> const style::icon* {
 		if (row.status == Status::Sent) {
@@ -949,10 +953,18 @@ void Generator::paintBubble(const Bubble &bubble) {
 	}
 
 	if (!bubble.text.isEmpty()) {
-		setTextPalette(bubble.outbg ? st::outTextPalette : st::inTextPalette);
+		const auto palette = _st.value(bubble.outbg
+			? st::outTextPalette
+			: st::inTextPalette);
 		_p->setPen(bubble.outbg ? st::historyTextOutFg[_palette] : st::historyTextInFg[_palette]);
 		_p->setFont(st::msgFont);
-		bubble.text.draw(*_p, trect.x(), trect.y(), trect.width());
+		bubble.text.draw(
+			*_p,
+			{
+				.position = trect.topLeft(),
+				.availableWidth = trect.width(),
+				.palette = &palette,
+			});
 	} else if (!bubble.waveform.isEmpty()) {
 		const auto &st = st::msgFileLayout;
 		auto nameleft = x + st.padding.left() + st.thumbSize + st.thumbSkip;
@@ -1116,24 +1128,6 @@ void Generator::paintHistoryShadows() {
 	_p->fillRect(_history.x() + st::lineWidth, _history.y(), _history.width() - st::lineWidth, st::lineWidth, st::shadowFg[_palette]);
 	_p->fillRect(_history.x() + st::lineWidth, _history.y() + _history.height() - st::lineWidth, _history.width() - st::lineWidth, st::lineWidth, st::shadowFg[_palette]);
 	_p->fillRect(_history.x(), _body.y(), st::lineWidth, _body.height(), st::shadowFg[_palette]);
-}
-
-void Generator::setTextPalette(const style::TextPalette &st) {
-	_textPalette.linkFg = st.linkFg[_palette].clone();
-	_textPalette.monoFg = st.monoFg[_palette].clone();
-	_textPalette.markBg = st.markBg[_palette].clone();
-	_textPalette.spoilerFg = st.spoilerFg[_palette].clone();
-	_textPalette.selectBg = st.selectBg[_palette].clone();
-	_textPalette.selectFg = st.selectFg[_palette].clone();
-	_textPalette.selectLinkFg = st.selectLinkFg[_palette].clone();
-	_textPalette.selectMonoFg = st.selectMonoFg[_palette].clone();
-	_textPalette.selectSpoilerFg = st.selectSpoilerFg[_palette].clone();
-	_textPalette.selectOverlay = st.selectOverlay[_palette].clone();
-	_p->setTextPalette(_textPalette);
-}
-
-void Generator::restoreTextPalette() {
-	setTextPalette(st::defaultTextPalette);
 }
 
 } // namespace

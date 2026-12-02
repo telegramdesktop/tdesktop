@@ -244,32 +244,28 @@ AnimatedLabel::AnimatedLabel(
 
 		p.setFont(_st.style.font);
 		p.setPen(_st.textFg);
-		p.setTextPalette(_st.palette);
 
 		const auto textHeight = contentHeight();
 		const auto diffHeight = height() - textHeight;
 		const auto center = diffHeight / 2;
 
+		auto context = Text::PaintContext{
+			.availableWidth = width(),
+			.align = style::al_center,
+			.palette = &_st.palette,
+			.elisionLines = 1,
+		};
 		p.setOpacity(1. - progress);
 		if (p.opacity()) {
-			_previousText.drawElided(
-				p,
-				0,
-				anim::interpolate(center, diffHeight, progress),
-				width(),
-				1,
-				style::al_center);
+			const auto top = anim::interpolate(center, diffHeight, progress);
+			context.position.setY(top);
+			_previousText.draw(p, context);
 		}
 
 		p.setOpacity(progress);
 		if (p.opacity()) {
-			_text.drawElided(
-				p,
-				0,
-				anim::interpolate(0, center, progress),
-				width(),
-				1,
-				style::al_center);
+			context.position.setY(anim::interpolate(0, center, progress));
+			_text.draw(p, context);
 		}
 	}, lifetime());
 }

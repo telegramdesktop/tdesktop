@@ -301,12 +301,14 @@ void BottomInfo::paint(
 
 	const auto authorEditedWidth = _authorEditedDate.maxWidth();
 	right -= authorEditedWidth;
-	_authorEditedDate.drawLeft(
+	_authorEditedDate.draw(
 		p,
-		right,
-		position.y(),
-		authorEditedWidth,
-		outerWidth);
+		{
+			.position = { right, position.y() },
+			.availableWidth = authorEditedWidth,
+			.palette = context.textPalette,
+			.paused = context.paused,
+		});
 
 	if (_data.flags & Data::Flag::Silent) {
 		const auto &icon = inverted
@@ -345,7 +347,14 @@ void BottomInfo::paint(
 	if (!_views.isEmpty()) {
 		const auto viewsWidth = _views.maxWidth();
 		right -= st::historyViewsSpace + viewsWidth;
-		_views.drawLeft(p, right, position.y(), viewsWidth, outerWidth);
+		_views.draw(
+			p,
+			{
+				.position = { right, position.y() },
+				.availableWidth = viewsWidth,
+				.palette = context.textPalette,
+				.paused = context.paused,
+			});
 
 		const auto &icon = inverted
 			? st->historyViewsInvertedIcon()
@@ -360,7 +369,14 @@ void BottomInfo::paint(
 	if (!_replies.isEmpty()) {
 		const auto repliesWidth = _replies.maxWidth();
 		right -= st::historyViewsSpace + repliesWidth;
-		_replies.drawLeft(p, right, position.y(), repliesWidth, outerWidth);
+		_replies.draw(
+			p,
+			{
+				.position = { right, position.y() },
+				.availableWidth = repliesWidth,
+				.palette = context.textPalette,
+				.paused = context.paused,
+			});
 
 		const auto &icon = inverted
 			? st->historyRepliesInvertedIcon()

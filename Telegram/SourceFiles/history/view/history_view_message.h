@@ -201,7 +201,7 @@ public:
 
 	int marginTop() const override;
 	int marginBottom() const override;
-	void draw(Painter &p, const PaintContext &context) const override;
+	void draw(Painter &p, PaintContext context) const override;
 	PointState pointState(QPoint point) const override;
 	TextState textState(
 		QPoint point,

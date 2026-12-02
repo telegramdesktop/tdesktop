@@ -127,7 +127,6 @@ void PaintEphemeralPlate(
 		outerWidth,
 		st->msgServiceFg()->c);
 	p.setPen(st->msgServiceFg());
-	p.setTextPalette(st->serviceTextPalette());
 	const auto textx = x
 		+ st::msgReplyPadding.left()
 		+ icon.width()
@@ -137,13 +136,15 @@ void PaintEphemeralPlate(
 		- icon.width()
 		- st::historyEphemeralIconSkip
 		- st::msgReplyPadding.right();
-	text.drawElided(
+	text.draw(
 		p,
-		textx,
-		y + st::msgReplyPadding.top(),
-		textw,
-		kMaxLines);
-	p.restoreTextPalette();
+		{
+			.position = { textx, y + st::msgReplyPadding.top() },
+			.availableWidth = textw,
+			.palette = &st->serviceTextPalette(),
+			.paused = context.paused,
+			.elisionLines = kMaxLines,
+		});
 }
 
 bool EphemeralPlateState(

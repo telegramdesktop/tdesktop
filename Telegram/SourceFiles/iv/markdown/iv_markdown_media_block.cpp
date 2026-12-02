@@ -81,19 +81,21 @@ void PaintTextLeaf(
 		int width,
 		style::align align = style::al_left) {
 	const auto availableWidth = std::max(width, 1);
-	leaf.draw(p, {
-		.position = rect.topLeft(),
-		.availableWidth = availableWidth,
-		.geometry = TextGeometry(availableWidth),
-		.align = align,
-		.clip = context.clip,
-		.palette = &p.textPalette(),
-		.pre = context.caches.pre,
-		.blockquote = context.caches.blockquote,
-		.colors = context.caches.colors,
-		.spoiler = Ui::Text::DefaultSpoilerCache(),
-		.now = context.now,
-	});
+	leaf.draw(
+		p,
+		{
+			.position = rect.topLeft(),
+			.availableWidth = availableWidth,
+			.geometry = TextGeometry(availableWidth),
+			.align = align,
+			.clip = context.clip,
+			.palette = context.textPalette,
+			.pre = context.caches.pre,
+			.blockquote = context.caches.blockquote,
+			.colors = context.caches.colors,
+			.spoiler = Ui::Text::DefaultSpoilerCache(),
+			.now = context.now,
+		});
 }
 
 void PaintCardSurface(

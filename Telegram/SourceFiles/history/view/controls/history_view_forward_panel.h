@@ -42,7 +42,8 @@ public:
 		int x,
 		int y,
 		int available,
-		int outerWidth) const;
+		int outerWidth,
+		bool paused) const;
 
 	[[nodiscard]] rpl::producer<> itemsUpdated() const;
 

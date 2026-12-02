@@ -486,7 +486,6 @@ void MarkdownDocumentWidget::paintEvent(QPaintEvent *e) {
 		return;
 	}
 	auto p = Painter(this);
-	p.setTextPalette(st::inTextPalette);
 	const auto scale = zoomScale();
 	const auto clip = (scale == 1.)
 		? e->rect()

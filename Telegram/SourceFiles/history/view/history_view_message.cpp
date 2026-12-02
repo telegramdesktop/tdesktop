@@ -1819,7 +1819,7 @@ int Message::marginBottom() const {
 	return result;
 }
 
-void Message::draw(Painter &p, const PaintContext &context) const {
+void Message::draw(Painter &p, PaintContext context) const {
 	auto g = countGeometry();
 	if (g.width() < 1) {
 		return;
@@ -1955,7 +1955,7 @@ void Message::draw(Painter &p, const PaintContext &context) const {
 		p.translate(-g.center());
 	}
 
-	p.setTextPalette(stm->textPalette);
+	context.textPalette = &stm->textPalette;
 
 	if (_reactions && !reactionsInBubble) {
 		const auto reactionsHeight = st::mediaInBubbleSkip + _reactions->height();
@@ -1965,7 +1965,7 @@ void Message::draw(Painter &p, const PaintContext &context) const {
 		g.setHeight(g.height() - reactionsHeight);
 		const auto reactionsPosition = QPoint(reactionsLeft + g.left(), g.top() + g.height() + st::mediaInBubbleSkip);
 		p.translate(reactionsPosition);
-		prepareCustomEmojiPaint(p, context, *_reactions);
+		prepareCustomEmojiPaint(*_reactions);
 		_reactions->paint(p, context, g.width(), context.clip.translated(-reactionsPosition));
 		if (context.reactionInfo) {
 			context.reactionInfo->position = reactionsPosition;
@@ -2066,7 +2066,7 @@ void Message::draw(Painter &p, const PaintContext &context) const {
 			trect.setHeight(trect.height() - reactionsHeight);
 			const auto reactionsPosition = QPoint(trect.left(), trect.top() + trect.height() + reactionsTop);
 			p.translate(reactionsPosition);
-			prepareCustomEmojiPaint(p, context, *_reactions);
+			prepareCustomEmojiPaint(*_reactions);
 			_reactions->paint(p, context, g.width(), context.clip.translated(-reactionsPosition));
 			if (context.reactionInfo) {
 				context.reactionInfo->position = reactionsPosition;
@@ -2308,8 +2308,6 @@ void Message::draw(Painter &p, const PaintContext &context) const {
 		}
 		p.translate(-g.topLeft());
 	}
-
-	p.restoreTextPalette();
 
 	if (context.highlightPathCache
 		&& !context.highlightPathCache->isEmpty()) {
@@ -2837,12 +2835,19 @@ void Message::paintEphemeralBadge(
 	icon.paint(p, trect.x(), iconTop, width());
 	const auto skip = icon.width() + st::historyEphemeralIconSkip;
 	p.setPen(stm->msgServiceFg);
-	badge->text.drawLeftElided(
+	const auto available = trect.width() - skip;
+	badge->text.draw(
 		p,
-		trect.x() + skip,
-		trect.y(),
-		trect.width() - skip,
-		width());
+		{
+			.position = style::rtlpoint(
+				trect.x() + skip,
+				trect.y(),
+				width() - available),
+			.availableWidth = available,
+			.palette = context.textPalette,
+			.paused = context.paused,
+			.elisionLines = 1,
+		});
 	trect.setY(trect.y() + badge->height);
 }
 
@@ -2893,12 +2898,15 @@ void Message::paintTopicButton(
 	}
 	clearCustomEmojiRepaint();
 	p.setPen(stm->msgServiceFg);
-	p.setTextPalette(stm->fwdTextPalette);
-	button->name.drawElided(
+	button->name.draw(
 		p,
-		trect.x() + padding.left(),
-		trect.y() + padding.top(),
-		width - padding.left() - skip);
+		{
+			.position = trect.marginsRemoved(padding).topLeft(),
+			.availableWidth = width - padding.left() - skip,
+			.palette = &stm->fwdTextPalette,
+			.paused = context.paused,
+			.elisionLines = 1,
+		});
 
 	const auto &icon = st::topicButtonArrow;
 	icon.paint(
@@ -2981,15 +2989,17 @@ void Message::paintForwardedInfo(
 		};
 		const auto needHighlight = needRippleMask
 			|| !hiddenSenderRange.empty();
-		forwarded->text.draw(p, {
-			.position = { trect.x(), trect.y() },
-			.availableWidth = useWidth,
-			.palette = &fwdPalette,
-			.paused = p.inactive(),
-			.highlight = needHighlight ? &highlightRequest : nullptr,
-			.elisionLines = 2,
-			.elisionBreakEverywhere = breakEverywhere,
-		});
+		forwarded->text.draw(
+			p,
+			{
+				.position = { trect.x(), trect.y() },
+				.availableWidth = useWidth,
+				.palette = &fwdPalette,
+				.paused = context.paused,
+				.highlight = needHighlight ? &highlightRequest : nullptr,
+				.elisionLines = 2,
+				.elisionBreakEverywhere = breakEverywhere,
+			});
 		if (recomputeHidden) {
 			hiddenTooltip->cachedWidth = useWidth;
 			if (!hiddenSenderRange.empty() && !highlightPath.isEmpty()) {
@@ -3007,8 +3017,6 @@ void Message::paintForwardedInfo(
 		} else if (needRippleMask) {
 			_linkRipple = nullptr;
 		}
-		p.setTextPalette(stm->textPalette);
-
 		if (!forwarded->psaType.isEmpty()
 			&& (Message::context() != Context::MediaEditor)) {
 			const auto entry = Get<PsaTooltipState>();
@@ -3110,12 +3118,15 @@ void Message::paintText(
 	p.setPen(stm->historyTextFg);
 	p.setFont(st::msgFont);
 	if (const auto botTop = Get<FakeBotAboutTop>()) {
-		botTop->text.drawLeftElided(
+		botTop->text.draw(
 			p,
-			trect.x(),
-			trect.y(),
-			trect.width(),
-			width());
+			{
+				.position = style::rtlrect(trect, width()).topLeft(),
+				.availableWidth = trect.width(),
+				.palette = context.textPalette,
+				.paused = context.paused,
+				.elisionLines = 1,
+			});
 		trect.setY(trect.y() + botTop->height);
 	}
 	if (const auto rich = const_cast<Message*>(this)->richpage()) {
@@ -3128,7 +3139,7 @@ void Message::paintText(
 		&& !context.gestureHorizontal.translation) {
 		return;
 	}
-	prepareCustomEmojiPaint(p, context, text());
+	prepareCustomEmojiPaint(text());
 
 	const auto rippleLinkRange = (_linkRipple && _linkRipple->link)
 		? text().linkRangeFor(_linkRipple->link)

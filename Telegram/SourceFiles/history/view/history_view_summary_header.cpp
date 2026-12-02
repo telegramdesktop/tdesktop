@@ -200,18 +200,23 @@ void SummaryHeader::paint(
 		const auto namew = textw;
 		if (namew > 0) {
 			p.setPen(nameColor);
-			_name.drawLeftElided(
+			_name.draw(
 				p,
-				x + st::historyReplyPadding.left(),
-				y + st::historyReplyPadding.top(),
-				namew,
-				w + 2 * x,
-				1);
+				{
+					.position = style::rtlpoint(
+						x + st::historyReplyPadding.left(),
+						y + st::historyReplyPadding.top(),
+						w + 2 * x - namew),
+					.availableWidth = namew,
+					.palette = context.textPalette,
+					.paused = context.paused,
+					.elisionLines = 1,
+				});
 
 			p.setPen(inBubble
 				? stm->historyTextFg
 				: st->msgImgReplyBarColor());
-			view->prepareCustomEmojiPaint(p, context, _text);
+			view->prepareCustomEmojiPaint(_text);
 			auto replyToTextPalette = &(!inBubble
 				? st->imgReplyTextPalette()
 				: stm->replyTextPalette);
@@ -227,7 +232,6 @@ void SummaryHeader::paint(
 					|| On(PowerSaving::kChatSpoiler)),
 				.elisionLines = 1,
 			});
-			p.setTextPalette(stm->textPalette);
 		}
 	}
 

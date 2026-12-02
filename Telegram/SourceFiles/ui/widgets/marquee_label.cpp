@@ -265,7 +265,6 @@ void MarqueeLabel::paintEvent(QPaintEvent *e) {
 	} else {
 		p.setPen(_st.textFg);
 	}
-	p.setTextPalette(_st.palette);
 	_text.draw(p, {
 		.position = { 0, 0 },
 		.availableWidth = width(),
@@ -299,7 +298,6 @@ void MarqueeLabel::validateTape() {
 	} else {
 		q.setPen(_st.textFg);
 	}
-	q.setTextPalette(_st.palette);
 	_text.draw(q, {
 		.position = { 0, 0 },
 		.availableWidth = natural,
@@ -377,7 +375,6 @@ void MarqueeLabel::validateFrame(float64 offset, TextSelection selection) {
 		} else {
 			q.setPen(_st.textFg);
 		}
-		q.setTextPalette(_st.palette);
 		const auto drawText = [&](float64 left) {
 			q.translate(left, 0);
 			_text.draw(q, {

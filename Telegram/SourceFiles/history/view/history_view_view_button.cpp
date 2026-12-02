@@ -246,15 +246,20 @@ void ViewButton::draw(
 				? _inner->text.maxWidth()
 				: availableWidth;
 			p.setPen(cache->icon);
-			_inner->text.drawElided(
+			_inner->text.draw(
 				p,
-				r.left()
-					+ padding.left()
-					+ (availableWidth - textWidth) / 2,
-				r.top() + padding.top(),
-				textWidth,
-				1,
-				style::al_top);
+				{
+					.position = QPoint(
+						r.left()
+							+ padding.left()
+							+ (availableWidth - textWidth) / 2,
+						r.top() + padding.top()),
+					.availableWidth = textWidth,
+					.align = style::al_top,
+					.palette = context.textPalette,
+					.paused = context.paused,
+					.elisionLines = 1,
+				});
 		}
 	} else {
 		const auto radius = st::historyPagePreview.radius;
@@ -270,13 +275,18 @@ void ViewButton::draw(
 		p.drawRoundedRect(r, radius, radius);
 
 		p.setPen(cache->icon);
-		_inner->text.drawElided(
+		_inner->text.draw(
 			p,
-			r.left(),
-			r.top() + (r.height() - _inner->text.minHeight()) / 2,
-			r.width(),
-			1,
-			style::al_top);
+			{
+				.position = QPoint(
+					r.left(),
+					r.top() + (r.height() - _inner->text.minHeight()) / 2),
+				.availableWidth = r.width(),
+				.align = style::al_top,
+				.palette = context.textPalette,
+				.paused = context.paused,
+				.elisionLines = 1,
+			});
 
 		if (_inner->externalLink) {
 			const auto &icon = st::msgBotKbUrlIcon;

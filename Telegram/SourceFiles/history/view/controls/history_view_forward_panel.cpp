@@ -271,13 +271,13 @@ void ForwardPanel::paint(
 		int x,
 		int y,
 		int available,
-		int outerWidth) const {
+		int outerWidth,
+		bool paused) const {
 	if (empty()) {
 		return;
 	}
 	const_cast<ForwardPanel*>(this)->checkTexts();
 	const auto now = crl::now();
-	const auto paused = p.inactive();
 	const auto pausedSpoiler = paused || On(PowerSaving::kChatSpoiler);
 	const auto firstItem = _data.items.front();
 	const auto firstMedia = firstItem->media();
@@ -312,11 +312,14 @@ void ForwardPanel::paint(
 		available -= skip;
 	}
 	p.setPen(st::historyReplyNameFg);
-	_from.drawElided(
+	_from.draw(
 		p,
-		x,
-		y + st::msgReplyPadding.top(),
-		available);
+		{
+			.position = { x, y + st::msgReplyPadding.top() },
+			.availableWidth = available,
+			.paused = paused,
+			.elisionLines = 1,
+		});
 	p.setPen(st::historyComposeAreaFg);
 	_text.draw(p, {
 		.position = QPoint(

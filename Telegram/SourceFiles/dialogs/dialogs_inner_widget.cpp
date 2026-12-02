@@ -1166,8 +1166,6 @@ void InnerWidget::showSavedSublists() {
 void InnerWidget::paintEvent(QPaintEvent *e) {
 	Painter p(this);
 
-	p.setInactive(
-		_controller->isGifPausedAtLeastFor(Window::GifPauseReason::Any));
 	if (!_savedSublists && _controller->contentOverlapped(this, e)) {
 		return;
 	}
@@ -1362,7 +1360,6 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 						view->resetLastPaintGeometry();
 					}
 					auto q = Painter(&image);
-					q.setInactive(p.inactive());
 					Ui::RowPainter::Paint(q, row, nullptr, context);
 					auto cached = CachedRow();
 					cached.badge = badge.emojiStatusRect();
@@ -2200,7 +2197,14 @@ void InnerWidget::paintPeerSearchResult(
 	}
 
 	p.setPen(context.active ? st::dialogsTextFgActive : st::dialogsNameFg);
-	result->name.drawElided(p, rectForName.left(), rectForName.top(), rectForName.width());
+	result->name.draw(
+		p,
+		{
+			.position = rectForName.topLeft(),
+			.availableWidth = rectForName.width(),
+			.paused = context.paused,
+			.elisionLines = 1,
+		});
 }
 
 QBrush InnerWidget::currentBg() const {
@@ -4019,7 +4023,6 @@ void InnerWidget::paintAnimatedPreview(
 		cached.bandDirty = false;
 		cached.band.fill(st::dialogsBg->c);
 		auto q = Painter(&cached.band);
-		q.setInactive(p.inactive());
 		q.translate(-geometry.topLeft());
 		view->paint(q, geometry, context);
 	}

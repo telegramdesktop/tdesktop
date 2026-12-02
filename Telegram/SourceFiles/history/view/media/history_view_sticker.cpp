@@ -287,7 +287,14 @@ void Sticker::paintSensitiveTag(
 			outer.width(),
 			context.st->msgServiceFg()->c);
 	}
-	text.draw(p, real.x() + iconSkip, real.y(), width);
+	text.draw(
+		p,
+		{
+			.position = { real.x() + iconSkip, real.y() },
+			.availableWidth = width,
+			.palette = context.textPalette,
+			.paused = context.paused,
+		});
 }
 
 ClickHandlerPtr Sticker::link() {

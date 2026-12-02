@@ -515,7 +515,7 @@ void Contact::draw(Painter &p, const PaintContext &context) const {
 		}
 		if (context.selected()) {
 			auto hq = PainterHighQualityEnabler(p);
-			p.setBrush(p.textPalette().selectOverlay);
+			p.setBrush(context.textPalette->selectOverlay);
 			p.setPen(Qt::NoPen);
 			p.drawEllipse(left, top, _pixh, _pixh);
 		}
@@ -527,31 +527,30 @@ void Contact::draw(Painter &p, const PaintContext &context) const {
 
 	{
 		p.setPen(cache->icon);
-		p.setTextPalette(useColorCollectible
+		const auto &titlePalette = useColorCollectible
 			? st->collectibleTextPalette(selected, colorCollectible)
 			: useColorIndex
 			? st->coloredTextPalette(selected, colorIndex)
-			: stm->semiboldPalette);
+			: stm->semiboldPalette;
 
 		const auto endskip = _nameLine.hasSkipBlock()
 			? _parent->skipBlockWidth()
 			: 0;
-		_nameLine.drawLeftElided(
+		_nameLine.draw(
 			p,
-			lineLeft,
-			tshift,
-			lineWidth,
-			width(),
-			1,
-			style::al_left,
-			0,
-			-1,
-			endskip,
-			false,
-			context.selection);
+			{
+				.position = style::rtlpoint(
+					lineLeft,
+					tshift,
+					width() - lineWidth),
+				.availableWidth = lineWidth,
+				.palette = &titlePalette,
+				.paused = context.paused,
+				.selection = context.selection,
+				.elisionLines = 1,
+				.elisionRemoveFromEnd = endskip,
+			});
 		tshift += lineHeight;
-
-		p.setTextPalette(stm->textPalette);
 	}
 	p.setPen(stm->historyTextFg);
 	tshift += st::lineWidth * 3; // Additional skip.
@@ -560,19 +559,20 @@ void Contact::draw(Painter &p, const PaintContext &context) const {
 		const auto endskip = phone.hasSkipBlock()
 			? _parent->skipBlockWidth()
 			: 0;
-		phone.drawLeftElided(
+		phone.draw(
 			p,
-			lineLeft,
-			tshift,
-			lineWidth,
-			width(),
-			1,
-			style::al_left,
-			0,
-			-1,
-			endskip,
-			false,
-			selection);
+			{
+				.position = style::rtlpoint(
+					lineLeft,
+					tshift,
+					width() - lineWidth),
+				.availableWidth = lineWidth,
+				.palette = &stm->textPalette,
+				.paused = context.paused,
+				.selection = selection,
+				.elisionLines = 1,
+				.elisionRemoveFromEnd = endskip,
+			});
 		selection = UnshiftItemSelection(selection, phone);
 		tshift += 1 * lineHeight;
 	}

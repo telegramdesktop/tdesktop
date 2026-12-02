@@ -253,32 +253,31 @@ void Game::draw(Painter &p, const PaintContext &context) const {
 	auto lineHeight = UnitedLineHeight();
 	if (_titleLines) {
 		p.setPen(cache->icon);
-		p.setTextPalette(useColorCollectible
+		const auto &titlePalette = useColorCollectible
 			? st->collectibleTextPalette(selected, colorCollectible)
 			: useColorIndex
 			? st->coloredTextPalette(selected, colorIndex)
-			: stm->semiboldPalette);
+			: stm->semiboldPalette;
 
 		auto endskip = 0;
 		if (_title.hasSkipBlock()) {
 			endskip = _parent->skipBlockWidth();
 		}
-		_title.drawLeftElided(
+		_title.draw(
 			p,
-			inner.left(),
-			tshift,
-			paintw,
-			width(),
-			_titleLines,
-			style::al_left,
-			0,
-			-1,
-			endskip,
-			false,
-			context.selection);
+			{
+				.position = style::rtlpoint(
+					inner.left(),
+					tshift,
+					width() - paintw),
+				.availableWidth = paintw,
+				.palette = &titlePalette,
+				.paused = context.paused,
+				.selection = context.selection,
+				.elisionLines = _titleLines,
+				.elisionRemoveFromEnd = endskip,
+			});
 		tshift += _titleLines * lineHeight;
-
-		p.setTextPalette(stm->textPalette);
 	}
 	if (_descriptionLines) {
 		p.setPen(stm->historyTextFg);
@@ -286,7 +285,7 @@ void Game::draw(Painter &p, const PaintContext &context) const {
 		if (_description.hasSkipBlock()) {
 			endskip = _parent->skipBlockWidth();
 		}
-		_parent->prepareCustomEmojiPaint(p, context, _description);
+		_parent->prepareCustomEmojiPaint(_description);
 		_description.draw(p, {
 			.position = { inner.left(), tshift },
 			.outerWidth = width(),

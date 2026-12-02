@@ -200,7 +200,7 @@ bool DrawThumbnailAsSongCover(
 	const style::color &colored,
 	const std::shared_ptr<Data::DocumentMedia> &dataMedia,
 	const QRect &rect,
-	bool selected = false);
+	const style::color *selectionOverlay = nullptr);
 
 rpl::producer<> TTLVoiceStops(FullMsgId fullId);
 

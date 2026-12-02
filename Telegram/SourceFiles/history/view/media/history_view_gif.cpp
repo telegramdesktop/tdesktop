@@ -1024,10 +1024,17 @@ void Gif::draw(Painter &p, const PaintContext &context) const {
 			const auto textx = rectx + st::msgReplyPadding.left();
 			const auto textw = rectw - st::msgReplyPadding.left() - st::msgReplyPadding.right();
 			if (forwarded) {
-				p.setTextPalette(st->serviceTextPalette());
-				auto breakEverywhere = (forwardedHeightReal > forwardedHeight);
-				forwarded->text.drawElided(p, textx, recty + st::msgReplyPadding.top(), textw, kMaxGifForwardedBarLines, style::al_left, 0, -1, 0, breakEverywhere);
-				p.restoreTextPalette();
+				forwarded->text.draw(
+					p,
+					{
+						.position = QPoint(
+							textx,
+							recty + st::msgReplyPadding.top()),
+						.availableWidth = textw,
+						.palette = &st->serviceTextPalette(),
+						.paused = context.paused,
+						.elisionLines = kMaxGifForwardedBarLines,
+					});
 
 				const auto skip = std::min(
 					forwarded->text.countHeight(textw),

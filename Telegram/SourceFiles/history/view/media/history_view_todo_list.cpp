@@ -466,7 +466,18 @@ void TodoList::draw(Painter &p, const PaintContext &context) const {
 	tshift += _title.countHeight(paintw) + st::historyPollSubtitleSkip;
 
 	p.setPen(stm->msgDateFg);
-	_subtitle.drawLeftElided(p, padding.left(), tshift, paintw, width());
+	_subtitle.draw(
+		p,
+		{
+			.position = style::rtlpoint(
+				padding.left(),
+				tshift,
+				width() - paintw),
+			.availableWidth = paintw,
+			.palette = context.textPalette,
+			.paused = context.paused,
+			.elisionLines = 1,
+		});
 	tshift += st::msgDateFont->height + st::historyPollAnswersSkip;
 
 	auto heavy = false;
@@ -510,7 +521,15 @@ void TodoList::paintBottom(
 	const auto stm = context.messageStyle();
 
 	p.setPen(stm->msgDateFg);
-	_completionStatusLabel.draw(p, left, stringtop, paintw, style::al_top);
+	_completionStatusLabel.draw(
+		p,
+		{
+			.position = { left, stringtop },
+			.availableWidth = paintw,
+			.align = style::al_top,
+			.palette = context.textPalette,
+			.paused = context.paused,
+		});
 }
 
 void TodoList::radialAnimationCallback() const {
@@ -574,7 +593,14 @@ int TodoList::paintTask(
 			+ st::historyChecklistCheckedTop
 			- st::normalFont->height;
 		p.setPen(stm->msgDateFg);
-		task.name.drawLeft(p, aleft, nameTop, awidth, outerWidth);
+		task.name.draw(
+			p,
+			{
+				.position = { aleft, nameTop },
+				.availableWidth = awidth,
+				.palette = context.textPalette,
+				.paused = context.paused,
+			});
 	}
 	return height;
 }

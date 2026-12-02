@@ -172,7 +172,6 @@ int RichDraftPreview::resizeGetHeight(
 void RichDraftPreview::paint(QRect clip) {
 	Painter p(this);
 	const auto paused = _paused && _paused();
-	p.setInactive(paused);
 	p.fillRect(rect(), st::historyComposeAreaBg);
 
 	if (_style && (_paletteVersion != _style->paletteVersion())) {

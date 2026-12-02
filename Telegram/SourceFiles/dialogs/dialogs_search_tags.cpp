@@ -352,10 +352,13 @@ void SearchTags::paint(
 			p.drawImage(image.topLeft(), tag.image);
 		}
 	}
-	paintAdditionalText(p, position);
+	paintAdditionalText(p, position, paused);
 }
 
-void SearchTags::paintAdditionalText(Painter &p, QPoint position) const {
+void SearchTags::paintAdditionalText(
+		Painter &p,
+		QPoint position,
+		bool paused) const {
 	if (_additionalText.isEmpty()) {
 		return;
 	}
@@ -364,7 +367,13 @@ void SearchTags::paintAdditionalText(Painter &p, QPoint position) const {
 	const auto height = st::dialogsSearchTagPromo.font->height;
 	const auto y = position.y() + tag.y() + (tag.height() - height) / 2;
 	p.setPen(st::windowSubTextFg);
-	_additionalText.drawLeft(p, x, y, _width - _additionalLeft, _width);
+	_additionalText.draw(
+		p,
+		{
+			.position = { x, y },
+			.availableWidth = _width - _additionalLeft,
+			.paused = paused,
+		});
 }
 
 void SearchTags::paintBackground(

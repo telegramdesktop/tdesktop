@@ -219,6 +219,7 @@ struct ChatPaintHighlight {
 
 struct ChatPaintContext {
 	not_null<const ChatStyle*> st;
+	not_null<const style::TextPalette*> textPalette = &st::defaultTextPalette;
 	const BubblePattern *bubblesPattern = nullptr;
 	std::optional<QColor> bubblesPatternAverage;
 	std::optional<QColor> backgroundAverage;
@@ -231,7 +232,7 @@ struct ChatPaintContext {
 	const HistoryView::MessageSelection *messageSelection = nullptr;
 	ChatPaintHighlight highlight;
 	QPainterPath *highlightPathCache = nullptr;
-	mutable QRect highlightInterpolateTo;
+	QRect highlightInterpolateTo;
 	crl::time now = 0;
 	Ui::Controls::SwipeContextData gestureHorizontal;
 

@@ -65,7 +65,7 @@ private:
 	[[nodiscard]] std::vector<Data::ReactionId> collectSelected() const;
 	[[nodiscard]] QColor bgColor(bool selected, bool promo) const;
 	[[nodiscard]] const QImage &validateBg(bool selected, bool promo) const;
-	void paintAdditionalText(Painter &p, QPoint position) const;
+	void paintAdditionalText(Painter &p, QPoint position, bool paused) const;
 	void paintBackground(QPainter &p, QRect geometry, const Tag &tag) const;
 	void paintText(QPainter &p, QRect geometry, const Tag &tag) const;
 

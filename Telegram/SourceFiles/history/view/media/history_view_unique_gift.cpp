@@ -262,7 +262,7 @@ void UniqueGiftMessagePart::draw(
 		textColor.setAlphaF(st::uniqueGiftMessagePlaceholderOpacity);
 	}
 	p.setPen(textColor);
-	_parent->prepareCustomEmojiPaint(p, context, _text);
+	_parent->prepareCustomEmojiPaint(_text);
 	_text.draw(p, {
 		.position = _layout.text.topLeft(),
 		.outerWidth = outerWidth,
@@ -404,10 +404,13 @@ void ButtonPart::draw(
 	p.setPen(fg);
 	_text.draw(
 		p,
-		0,
-		(_size.height() - _text.minHeight()) / 2,
-		_size.width(),
-		style::al_top);
+		{
+			.position = { 0, (_size.height() - _text.minHeight()) / 2 },
+			.availableWidth = _size.width(),
+			.align = style::al_top,
+			.palette = context.textPalette,
+			.paused = context.paused,
+		});
 
 	p.translate(-position);
 }
