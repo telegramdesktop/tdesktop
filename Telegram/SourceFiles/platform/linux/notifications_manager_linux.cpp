@@ -12,6 +12,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/platform/base_platform_info.h"
 #include "base/platform/linux/base_linux_dbus_utilities.h"
 #include "platform/platform_specific.h"
+#include "calls/group/calls_group_call.h"
+#include "calls/calls_call.h"
+#include "calls/calls_instance.h"
 #include "core/application.h"
 #include "core/sandbox.h"
 #include "core/version.h"
@@ -22,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "main/main_session.h"
 #include "media/audio/media_audio_local_cache.h"
+#include "media/audio/media_audio_track.h"
 #include "lang/lang_keys.h"
 #include "base/weak_ptr.h"
 #include "window/notifications_utilities.h"
@@ -150,6 +154,14 @@ bool UseGNotification() {
 	return KSandbox::isFlatpak() && !ServiceRegistered;
 }
 
+[[nodiscard]] bool ScreenSharingWithAudio() {
+	const auto &calls = Core::App().calls();
+	const auto call = calls.currentCall();
+	const auto group = calls.currentGroupCall();
+	return (call && call->isSharingScreen() && call->screenSharingWithAudio())
+		|| (group && group->screenSharingWithAudio());
+}
+
 } // namespace
 
 class Manager::Private : public base::has_weak_ptr {
@@ -177,11 +189,15 @@ private:
 	};
 	using Notification = std::unique_ptr<NotificationData>;
 
+	void playSound(const Media::Audio::LocalSound &sound);
+
 	const not_null<Manager*> _manager;
 	Gio::Application _application;
 	XdgNotifications::NotificationsProxy _proxy;
 	XdgNotifications::Notifications _interface;
 	Media::Audio::LocalDiskCache _sounds;
+	std::unique_ptr<Media::Audio::Track> _soundTrack;
+	DocumentId _soundTrackId = 0;
 	base::flat_map<
 		ContextId,
 		base::flat_map<MsgId, Notification>> _notifications;
@@ -572,6 +588,7 @@ void Manager::Private::showNotification(
 
 	std::vector<gi::cstring> actions;
 	auto hints = GLib::VariantDict::new_();
+	auto sound = std::optional<Media::Audio::LocalSound>();
 	if (notification) {
 		notification.set_body(info.subtitle.isEmpty()
 			? info.message.toStdString()
@@ -687,23 +704,9 @@ void Manager::Private::showNotification(
 		}
 
 		if (HasCapability("sound")) {
-			const auto sound = info.sound
+			sound = info.sound
 				? info.sound()
 				: Media::Audio::LocalSound();
-
-			const auto path = sound
-				? _sounds.path(sound).toStdString()
-				: std::string();
-
-			if (!path.empty()) {
-				hints.insert_value(
-					"sound-file",
-					GLib::Variant::new_string(path));
-			} else {
-				hints.insert_value(
-					"suppress-sound",
-					GLib::Variant::new_boolean(true));
-			}
 		}
 
 		if (HasCapability("x-canonical-append")) {
@@ -780,6 +783,30 @@ void Manager::Private::showNotification(
 		StartServiceAsync(
 			_proxy.get_connection(),
 			crl::guard(weak, [=]() mutable {
+				if (sound) {
+					// A screen share with sound captures the service's player.
+					const auto local = *sound && ScreenSharingWithAudio();
+					if (local) {
+						invokeIfNotInhibited([=] {
+							playSound(*sound);
+						});
+					}
+
+					const auto path = (*sound && !local)
+						? _sounds.path(*sound).toStdString()
+						: std::string();
+
+					if (!path.empty()) {
+						hints.insert_value(
+							"sound-file",
+							GLib::Variant::new_string(path));
+					} else {
+						hints.insert_value(
+							"suppress-sound",
+							GLib::Variant::new_boolean(true));
+					}
+				}
+
 				const auto hasImage = !imageKey.empty()
 					&& hints.lookup_value(imageKey);
 
@@ -914,6 +941,17 @@ void Manager::Private::invokeIfNotInhibited(Fn<void()> callback) {
 	if (!_interface.get_inhibited()) {
 		callback();
 	}
+}
+
+void Manager::Private::playSound(const Media::Audio::LocalSound &sound) {
+	if (!_soundTrack
+		|| _soundTrackId != sound.id
+		|| _soundTrack->failed()) {
+		_soundTrack = Media::Audio::Current().createTrack();
+		_soundTrack->fillFromData(bytes::make_vector(sound.wav));
+		_soundTrackId = sound.id;
+	}
+	_soundTrack->playOnce(1.);
 }
 
 Manager::Manager(not_null<Window::Notifications::System*> system)
