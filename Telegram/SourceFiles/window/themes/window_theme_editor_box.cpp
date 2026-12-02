@@ -144,9 +144,9 @@ void BackgroundSelector::paintEvent(QPaintEvent *e) {
 
 	p.setPen(st::boxTextFg);
 	p.setFont(st::boxTextFont);
-	p.drawTextLeft(left, 0, width(), _imageText);
+	Ui::DrawTextLeft(p, left, 0, width(), _imageText);
 
-	p.drawPixmapLeft(0, 0, width(), _thumbnail);
+	Ui::DrawPixmapLeft(p, 0, 0, width(), _thumbnail);
 }
 
 int BackgroundSelector::resizeGetHeight(int newWidth) {

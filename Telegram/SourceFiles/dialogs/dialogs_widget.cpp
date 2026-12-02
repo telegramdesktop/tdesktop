@@ -5072,7 +5072,7 @@ void Widget::paintEvent(QPaintEvent *e) {
 		if (top > aboveBottom) {
 			p.fillRect(0, aboveBottom, width(), top - aboveBottom, bg);
 		}
-		p.drawPixmapLeft(0, top, width(), _widthAnimationCache);
+		Ui::DrawPixmapLeft(p, 0, top, width(), _widthAnimationCache);
 		belowTop = top
 			+ (_widthAnimationCache.height() / style::DevicePixelRatio());
 	}

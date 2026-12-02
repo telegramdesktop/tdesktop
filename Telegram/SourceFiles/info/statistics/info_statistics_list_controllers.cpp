@@ -1122,7 +1122,12 @@ void CreditsRow::rightActionPaint(
 			}
 			return;
 		}
-		p.drawTextRight(rightSkip, y - statusFont->height / 2, outerWidth, t);
+		Ui::DrawTextRight(
+			p,
+			rightSkip,
+			y - statusFont->height / 2,
+			outerWidth,
+			t);
 		return;
 	}
 	p.setPen(_entry.pending

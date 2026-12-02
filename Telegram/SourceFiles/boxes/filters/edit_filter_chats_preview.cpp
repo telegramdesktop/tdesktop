@@ -115,7 +115,8 @@ void FilterChatsPreview::paintEvent(QPaintEvent *e) {
 			st.photoSize);
 
 		p.setPen(st::contactsNameFg);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			nameLeft,
 			top + nameTop,
 			width(),
@@ -152,7 +153,8 @@ void FilterChatsPreview::paintEvent(QPaintEvent *e) {
 					st.photoSize);
 			}
 			p.setPen(st::contactsNameFg);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				nameLeft,
 				top + nameTop,
 				width(),

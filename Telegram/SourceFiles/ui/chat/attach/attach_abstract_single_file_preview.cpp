@@ -205,15 +205,18 @@ void AbstractSingleFilePreview::paintEvent(QPaintEvent *e) {
 	_selectCheck.paint(p, check.x(), check.y(), width());
 	p.setFont(st::semiboldFont);
 	p.setPen(_st.files.nameFg);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		x + nameleft,
-		y + nametop, width(),
+		y + nametop,
+		width(),
 		_data.name,
 		_data.nameWidth);
 
 	p.setFont(st::normalFont);
 	p.setPen(_st.files.statusFg);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		x + nameleft,
 		y + statustop,
 		width(),

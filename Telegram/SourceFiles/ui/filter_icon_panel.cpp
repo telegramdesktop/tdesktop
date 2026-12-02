@@ -123,7 +123,8 @@ void FilterIconPanel::setupInner() {
 		_innerBg.paint(p, _inner->rect());
 		p.setFont(st::emojiPanHeaderFont);
 		p.setPen(st::emojiPanHeaderFg);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			st::windowFilterIconHeaderPosition.x(),
 			st::windowFilterIconHeaderPosition.y(),
 			_inner->width(),

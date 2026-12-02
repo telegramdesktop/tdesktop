@@ -1225,7 +1225,7 @@ void FieldAutocomplete::Inner::paintStickers(Painter &p, QRect clip) {
 						},
 						paused ? 0 : now));
 			} else if (const auto image = media->getStickerSmall()) {
-				p.drawPixmapLeft(innerPos, width(), image->pix(size));
+				Ui::DrawPixmapLeft(p, innerPos, width(), image->pix(size));
 			} else {
 				PaintStickerThumbnailPath(
 					p,

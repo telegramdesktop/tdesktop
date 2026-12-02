@@ -347,7 +347,8 @@ void MemberListRow::paintColoredPill(
 	}
 	p.setFont(st::normalFont);
 	p.setPen(color);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		x + (w - textWidth) / 2,
 		y + pad.top(),
 		outerWidth,
@@ -407,7 +408,8 @@ void MemberListRow::paintTag(
 			}
 			p.setFont(st::normalFont);
 			p.setPen(st::rankUserFg);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				x + (w - _tagTextWidth) / 2,
 				y + pad.top(),
 				outerWidth,
@@ -416,8 +418,7 @@ void MemberListRow::paintTag(
 		} else {
 			p.setFont(st::normalFont);
 			p.setPen(st::rankUserFg);
-			p.drawTextLeft(
-				x, y, outerWidth, _tagText, _tagTextWidth);
+			Ui::DrawTextLeft(p, x, y, outerWidth, _tagText, _tagTextWidth);
 		}
 	} break;
 	case TagMode::AddTag: {
@@ -438,7 +439,8 @@ void MemberListRow::paintTag(
 		p.setPen(over
 			? st::lightButtonFgOver
 			: st::lightButtonFg);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			x + (w - _tagTextWidth) / 2,
 			y + pad.top(),
 			outerWidth,
@@ -485,7 +487,8 @@ void MemberListRow::paintRemove(
 	}
 	p.setFont(st::normalFont);
 	p.setPen(over ? st::lightButtonFgOver : st::lightButtonFg);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		x + (w - _removeTextWidth) / 2,
 		y + pad.top(),
 		outerWidth,

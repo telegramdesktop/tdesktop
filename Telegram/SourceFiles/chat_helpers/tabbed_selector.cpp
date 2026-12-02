@@ -1653,7 +1653,8 @@ void TabbedSelector::Inner::paintEmptySearchResults(
 		height() - 2 * st::normalFont->height);
 	p.setFont(st::normalFont);
 	p.setPen(_st.tabs.labelFg);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		(width() - textWidth) / 2,
 		textTop,
 		width(),

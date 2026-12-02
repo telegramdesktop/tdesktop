@@ -2767,7 +2767,8 @@ void SendFilesBox::paintEvent(QPaintEvent *e) {
 
 		p.setFont(st::boxTitleFont);
 		p.setPen(getDelegate()->style().title.textFg);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			st::boxPhotoTitlePosition.x(),
 			st::boxTitlePosition.y() - st::boxTopMargin,
 			width(),

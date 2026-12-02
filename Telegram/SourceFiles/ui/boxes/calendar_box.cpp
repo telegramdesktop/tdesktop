@@ -1225,7 +1225,8 @@ void CalendarBox::Title::paintEvent(QPaintEvent *e) {
 
 	p.setFont(st::calendarTitleFont);
 	p.setPen(_styleColors.titleTextColor);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		_textLeft + triangleSize * 2,
 		(st::calendarTitleHeight - st::calendarTitleFont->height) / 2,
 		width(),

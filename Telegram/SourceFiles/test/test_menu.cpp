@@ -1923,9 +1923,10 @@ void HarnessCustomRow::paintEvent(QPaintEvent *e) {
 	p.fillRect(rect(), isSelected() ? _st.itemBgOver : _st.itemBg);
 	p.setFont(font);
 	p.setPen(_enabled ? _st.itemFg : _st.itemFgDisabled);
-	p.drawTextLeft(padding.left(), padding.top(), width(), _label);
+	Ui::DrawTextLeft(p, padding.left(), padding.top(), width(), _label);
 	p.setPen(_st.itemFgShortcut);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		padding.left(),
 		padding.top() + font->height,
 		width(),

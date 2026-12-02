@@ -182,7 +182,7 @@ void PaintTtlLabel(
 	Ui::FillRoundRect(p, around, sti->msgDateImgBg, sti->msgDateImgBgCorners);
 	p.setFont(st::normalFont);
 	p.setPen(context.st->msgDateImgFg());
-	p.drawTextLeft(left, top, outerWidth, text, width - 2 * padding.x());
+	Ui::DrawTextLeft(p, left, top, outerWidth, text, width - 2 * padding.x());
 }
 
 void PaintTtlSingleViewBadge(

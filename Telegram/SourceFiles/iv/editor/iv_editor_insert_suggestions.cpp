@@ -487,13 +487,15 @@ void InsertSuggestions::Inner::paintEvent(QPaintEvent *e) {
 			0);
 		p.setFont(font);
 		p.setPen(selected ? _st.itemFgOver : _st.itemFg);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			_st.itemPadding.left(),
 			top + _st.itemPadding.top(),
 			width(),
 			font->elided(entry->title(tr::now), available));
 		p.setPen(selected ? _st.itemFgShortcutOver : _st.itemFgShortcut);
-		p.drawTextRight(
+		Ui::DrawTextRight(
+			p,
 			right,
 			top + _st.itemPadding.top(),
 			width(),

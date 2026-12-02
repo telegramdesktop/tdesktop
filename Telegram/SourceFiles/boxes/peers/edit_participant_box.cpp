@@ -331,7 +331,8 @@ void EditParticipantBox::Inner::paintEvent(QPaintEvent *e) {
 	}();
 	p.setFont(st::contactsStatusFont);
 	p.setPen(st::contactsStatusFg);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		namex,
 		st::rightsPhotoMargin.top() + st::rightsStatusTop,
 		width(),

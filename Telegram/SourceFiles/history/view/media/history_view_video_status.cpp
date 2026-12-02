@@ -67,7 +67,8 @@ void PaintVideoCornerStatus(
 	Ui::FillRoundRect(p, around, sti->msgDateImgBg, sti->msgDateImgBgCorners);
 	p.setFont(font);
 	p.setPen(st->msgDateImgFg());
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		statusX + addLeft,
 		statusTextTop,
 		outerWidth,
@@ -78,7 +79,8 @@ void PaintVideoCornerStatus(
 			+ font->height
 			+ (2 * freeHeight / 3)
 			- padding.y();
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			statusX + addLeft,
 			downloadTextTop,
 			outerWidth,

@@ -329,7 +329,12 @@ void Game::draw(Painter &p, const PaintContext &context) const {
 
 		p.setFont(st::msgDateFont);
 		p.setPen(st->msgDateImgFg());
-		p.drawTextLeft(gameX + st::msgDateImgPadding.x(), gameY + st::msgDateImgPadding.y(), pixwidth, tr::lng_game_tag(tr::now, tr::upper));
+		Ui::DrawTextLeft(
+			p,
+			gameX + st::msgDateImgPadding.x(),
+			gameY + st::msgDateImgPadding.y(),
+			pixwidth,
+			tr::lng_game_tag(tr::now, tr::upper));
 
 		p.translate(-attachLeft, -attachTop);
 	}

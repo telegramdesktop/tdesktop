@@ -2279,13 +2279,18 @@ void PeerListContent::paintRowContent(
 				highlightedPart = st::contactsStatusFont->elided(highlightedPart, availableWidth);
 			}
 			p.setPen(st.statusFgActive);
-			p.drawTextLeft(statusx, statusy, width(), highlightedPart);
+			Ui::DrawTextLeft(p, statusx, statusy, width(), highlightedPart);
 		} else {
 			grayedPart = st::contactsStatusFont->elided(grayedPart, availableWidth - highlightedWidth);
 			p.setPen(st.statusFgActive);
-			p.drawTextLeft(statusx, statusy, width(), highlightedPart);
+			Ui::DrawTextLeft(p, statusx, statusy, width(), highlightedPart);
 			p.setPen(selected ? st.statusFgOver : st.statusFg);
-			p.drawTextLeft(statusx + highlightedWidth, statusy, width(), grayedPart);
+			Ui::DrawTextLeft(
+				p,
+				statusx + highlightedWidth,
+				statusy,
+				width(),
+				grayedPart);
 		}
 	} else {
 		row->paintStatusText(p, st, statusx, statusy, statusw, width(), selected);

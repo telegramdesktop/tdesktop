@@ -130,7 +130,8 @@ void Call::draw(Painter &p, const PaintContext &context) const {
 		- st::historyCallIconPosition.x();
 	p.setFont(st::semiboldFont);
 	p.setPen(stm->historyFileNameFg);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		nameleft,
 		nametop,
 		paintw,
@@ -148,7 +149,7 @@ void Call::draw(Painter &p, const PaintContext &context) const {
 
 	p.setFont(st::normalFont);
 	p.setPen(stm->mediaFg);
-	p.drawTextLeft(statusleft, statustop, paintw, _status);
+	Ui::DrawTextLeft(p, statusleft, statustop, paintw, _status);
 
 	icon.paint(p, paintw - st::historyCallIconPosition.x() - icon.width(), st::historyCallIconPosition.y() - topMinus, paintw);
 }

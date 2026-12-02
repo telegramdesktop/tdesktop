@@ -202,7 +202,8 @@ void Row::paintEvent(QPaintEvent *e) {
 
 	p.setPen(paintOver ? _st.statusFgOver : _st.statusFg);
 	p.setFont(st::contactsStatusFont);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		left,
 		_st.statusPosition.y(),
 		width() - left - right,

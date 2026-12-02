@@ -1174,7 +1174,7 @@ void PanelDetailsRow::paintEvent(QPaintEvent *e) {
 		st::passportDetailsField.placeholderFgError,
 		error));
 	const auto padding = st::passportDetailsPadding;
-	p.drawTextLeft(padding.left(), padding.top(), width(), _label);
+	Ui::DrawTextLeft(p, padding.left(), padding.top(), width(), _label);
 }
 
 } // namespace Passport::Ui

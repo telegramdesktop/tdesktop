@@ -855,7 +855,13 @@ void Video::paint(
 			p.setPen(st::msgDateImgFg);
 			icon.paint(p, statusX, statusY + (st::normalFont->height - icon.height()) / 2, _width);
 			if (showText) {
-				p.drawTextLeft(statusX + icon.width() + padding.x(), statusY, _width, text, statusW - 2 * padding.x());
+				Ui::DrawTextLeft(
+					p,
+					statusX + icon.width() + padding.x(),
+					statusY,
+					_width,
+					text,
+					statusW - 2 * padding.x());
 			}
 		}
 	}
@@ -1203,7 +1209,13 @@ void Voice::paint(Painter &p, const QRect &clip, TextSelection selection, const 
 			unreadx += _details.maxWidth();
 		} else {
 			int32 statusw = st::normalFont->width(_status.text());
-			p.drawTextLeft(nameleft, statustop, _width, _status.text(), statusw);
+			Ui::DrawTextLeft(
+				p,
+				nameleft,
+				statustop,
+				_width,
+				_status.text(),
+				statusw);
 			unreadx += statusw;
 		}
 		auto captionLeft = unreadx + st::mediaUnreadSkip;
@@ -1669,14 +1681,14 @@ void Document::paint(Painter &p, const QRect &clip, TextSelection selection, con
 	if (clip.intersects(style::rtlrect(nameleft, statustop, availwidth, st::normalFont->height, _width))) {
 		p.setFont(st::normalFont);
 		p.setPen((isSong && selected) ? st::mediaInFgSelected : st::mediaInFg);
-		p.drawTextLeft(nameleft, statustop, _width, _status.text());
+		Ui::DrawTextLeft(p, nameleft, statustop, _width, _status.text());
 	}
 	if (datetop >= 0 && clip.intersects(style::rtlrect(nameleft, datetop, _datew, st::normalFont->height, _width))) {
 		p.setFont((_msgl && ClickHandler::showAsActive(_msgl))
 			? st::normalFont->underline()
 			: st::normalFont);
 		p.setPen(st::mediaInFg);
-		p.drawTextLeft(nameleft, datetop, _width, _date, _datew);
+		Ui::DrawTextLeft(p, nameleft, datetop, _width, _date, _datew);
 	}
 
 	const auto checkDelta = (isSong ? _st.songThumbSize : _st.fileThumbSize)
@@ -2406,7 +2418,12 @@ void Link::paint(Painter &p, const QRect &clip, TextSelection selection, const P
 				std::min(w, _titlew),
 				st::semiboldFont->height,
 				_width))) {
-			p.drawTextLeft(left, top, _width, (w < _titlew) ? st::semiboldFont->elided(_title, w) : _title);
+			Ui::DrawTextLeft(
+				p,
+				left,
+				top,
+				_width,
+				(w < _titlew) ? st::semiboldFont->elided(_title, w) : _title);
 		}
 		top += st::semiboldFont->height;
 	}

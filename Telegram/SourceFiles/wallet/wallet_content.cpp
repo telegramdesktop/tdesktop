@@ -6771,7 +6771,7 @@ void TonNameResultRow::paintStatusText(
 		: font->elided(_address, availableWidth, Qt::ElideMiddle);
 	p.setFont(font);
 	p.setPen(selected ? st.statusFgOver : st.statusFg);
-	p.drawTextLeft(x, y, outerWidth, text);
+	Ui::DrawTextLeft(p, x, y, outerWidth, text);
 }
 
 TonNameResultController::TonNameResultController(
@@ -16086,7 +16086,7 @@ void CurrencyListWidget::paintEvent(QPaintEvent *e) {
 		const auto textTop = y + st::walletCurrencyRowPadding.top();
 		p.setFont(st::walletCurrencyRowCodeFont);
 		p.setPen(st::walletCurrencyRowCodeFg);
-		p.drawTextLeft(left, textTop, width(), row.code);
+		Ui::DrawTextLeft(p, left, textTop, width(), row.code);
 		if (!row.name.isEmpty()) {
 			const auto codeWidth = st::walletCurrencyRowCodeFont->width(
 				row.code);
@@ -16100,7 +16100,8 @@ void CurrencyListWidget::paintEvent(QPaintEvent *e) {
 				- st::walletCurrencyRowNameSkip;
 			p.setFont(st::normalFont);
 			p.setPen(st::walletCurrencyRowNameFg);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				nameLeft,
 				textTop,
 				width(),

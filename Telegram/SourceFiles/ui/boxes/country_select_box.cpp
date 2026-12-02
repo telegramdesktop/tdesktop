@@ -402,14 +402,15 @@ void CountrySelectBox::Inner::paintEvent(QPaintEvent *e) {
 
 		p.setFont(nameFont);
 		p.setPen(st::countryRowNameFg);
-		p.drawTextLeft(padding.left(), y + padding.top(), width(), name);
+		Ui::DrawTextLeft(p, padding.left(), y + padding.top(), width(), name);
 
 		if (_type == Type::Phones) {
 			p.setFont(codeFont);
 			p.setPen(selected
 				? st::countryRowCodeFgOver
 				: st::countryRowCodeFg);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				padding.left() + nameWidth + padding.right(),
 				y + padding.top(),
 				width(),

@@ -371,7 +371,8 @@ void CollectibleActionButton::paintEvent(QPaintEvent *e) {
 	const auto textWidth = font->width(text);
 	p.setFont(font);
 	p.setPen(st::windowBoldFg);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		(width() - textWidth) / 2,
 		st::walletCollectibleActionTextTop,
 		width(),

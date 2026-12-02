@@ -884,7 +884,7 @@ void Video::paint(Painter &p, const QRect &clip, const PaintContext *context) co
 		if (_thumb.isNull()) {
 			p.fillRect(style::rtlrect(0, st::inlineRowMargin, st::inlineThumbSize, st::inlineThumbSize, _width), st::overviewPhotoBg);
 		} else {
-			p.drawPixmapLeft(0, st::inlineRowMargin, _width, _thumb);
+			Ui::DrawPixmapLeft(p, 0, st::inlineRowMargin, _width, _thumb);
 		}
 	} else {
 		p.fillRect(style::rtlrect(0, st::inlineRowMargin, st::inlineThumbSize, st::inlineThumbSize, _width), st::overviewVideoBg);
@@ -1094,7 +1094,7 @@ void File::paint(Painter &p, const QRect &clip, const PaintContext *context) con
 	}
 	if (drawStatusSize) {
 		p.setFont(st::normalFont);
-		p.drawTextLeft(left, descriptionTop, _width, _statusText);
+		Ui::DrawTextLeft(p, left, descriptionTop, _width, _statusText);
 	}
 
 	if (!context->lastRow) {
@@ -1260,7 +1260,7 @@ void Contact::paint(Painter &p, const QRect &clip, const PaintContext *context) 
 	left = st::inlineFileSize + st::inlineThumbSkip;
 	prepareThumbnail(st::inlineFileSize, st::inlineFileSize);
 	QRect rthumb(style::rtlrect(0, st::inlineRowMargin, st::inlineFileSize, st::inlineFileSize, _width));
-	p.drawPixmapLeft(rthumb.topLeft(), _width, _thumb);
+	Ui::DrawPixmapLeft(p, rthumb.topLeft(), _width, _thumb);
 
 	int titleTop = st::inlineRowMargin + st::inlineRowFileNameTop;
 	int descriptionTop = st::inlineRowMargin + st::inlineRowFileDescriptionTop;
@@ -1566,7 +1566,7 @@ void Article::paint(Painter &p, const QRect &clip, const PaintContext *context) 
 				p.fillRect(rthumb, st::overviewPhotoBg);
 			}
 		} else {
-			p.drawPixmapLeft(rthumb.topLeft(), _width, _thumb);
+			Ui::DrawPixmapLeft(p, rthumb.topLeft(), _width, _thumb);
 		}
 	}
 
@@ -1584,7 +1584,13 @@ void Article::paint(Painter &p, const QRect &clip, const PaintContext *context) 
 		int32 descriptionHeight = std::min(
 			_description.countHeight(_width - left),
 			st::normalFont->height * descriptionLines);
-		p.drawTextLeft(left, st::inlineRowMargin + titleHeight + descriptionHeight, _width, _urlText, _urlWidth);
+		Ui::DrawTextLeft(
+			p,
+			left,
+			st::inlineRowMargin + titleHeight + descriptionHeight,
+			_width,
+			_urlText,
+			_urlWidth);
 	}
 
 	if (!context->lastRow) {

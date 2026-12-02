@@ -309,7 +309,13 @@ void ThemeDocument::draw(Painter &p, const PaintContext &context) const {
 			Ui::FillRoundRect(p, style::rtlrect(statusX - st::msgDateImgPadding.x(), statusY - st::msgDateImgPadding.y(), statusW, statusH, width()), sti->msgDateImgBg, sti->msgDateImgBgCorners);
 			p.setFont(st::normalFont);
 			p.setPen(st->msgDateImgFg());
-			p.drawTextLeft(statusX, statusY, width(), _statusText, statusW - 2 * st::msgDateImgPadding.x());
+			Ui::DrawTextLeft(
+				p,
+				statusX,
+				statusY,
+				width(),
+				_statusText,
+				statusW - 2 * st::msgDateImgPadding.x());
 		}
 		if ((radial || (!loaded && !_data->loading()))
 			&& (_parent->context() != Context::MediaEditor)) {

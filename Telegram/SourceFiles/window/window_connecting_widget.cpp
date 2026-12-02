@@ -563,14 +563,16 @@ void ConnectionState::Widget::paintEvent(QPaintEvent *e) {
 		p.setFont(st::normalFont);
 		p.setPen(st::windowSubTextFg);
 		if (available >= _currentLayout.textWidth) {
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				text.x(),
 				text.y(),
 				width(),
 				_currentLayout.text,
 				_currentLayout.textWidth);
 		} else {
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				text.x(),
 				text.y(),
 				width(),

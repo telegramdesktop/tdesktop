@@ -1037,7 +1037,7 @@ void ProxyRow::paintEvent(QPaintEvent *e) {
 			+ st::proxyCheckingAnimation.size.width()
 			+ st::proxyCheckingSkip;
 	}
-	p.drawTextLeft(statusLeft, top, width(), status);
+	Ui::DrawTextLeft(p, statusLeft, top, width(), status);
 	top += st::normalFont->height + st::proxyRowPadding.bottom();
 }
 

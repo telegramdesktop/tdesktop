@@ -168,7 +168,8 @@ void Viewport::VideoTile::PaintPinButton(
 		pinned ? 1. : 0.);
 	p.setPen(st::groupCallVideoTextFg);
 	p.setFont(st::semiboldFont);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		(x
 			+ st.pinPadding.left()
 			+ st::groupCallVideoTile.pin.icon.width()
@@ -214,7 +215,8 @@ void Viewport::VideoTile::PaintBackButton(
 		outerWidth);
 	p.setPen(st::groupCallVideoTextFg);
 	p.setFont(st::semiboldFont);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		(x
 			+ st.pinPadding.left()
 			+ st::groupCallVideoTile.pin.icon.width()

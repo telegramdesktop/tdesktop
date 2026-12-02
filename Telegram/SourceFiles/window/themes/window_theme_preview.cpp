@@ -1016,7 +1016,12 @@ void Generator::paintBubble(const Bubble &bubble) {
 		auto status = bubble.outbg ? st::mediaOutFg[_palette] : st::mediaInFg[_palette];
 		_p->setFont(st::normalFont);
 		_p->setPen(status);
-		_p->drawTextLeft(nameleft, statustop, _rect.width(), bubble.wavestatus);
+		Ui::DrawTextLeft(
+			*_p,
+			nameleft,
+			statustop,
+			_rect.width(),
+			bubble.wavestatus);
 	}
 
 	_p->setFont(st::msgDateFont);

@@ -1207,7 +1207,8 @@ void Controller::paintButton(
 	}
 	p.setFont(st.style.font);
 	p.setPen(over ? st.textFgOver : st.textFg);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		geometry.x() + (geometry.width() - textWidth) / 2,
 		geometry.y() + st.textTop,
 		outerWidth,

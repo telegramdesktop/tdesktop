@@ -159,7 +159,8 @@ void NewsHiddenCard::Option::paintEvent(QPaintEvent *e) {
 	const auto available = std::max(width() - left - padding.right(), 0);
 	p.setPen(st::windowFg);
 	p.setFont(font);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		left,
 		(height() - font->height) / 2,
 		width(),
@@ -328,7 +329,8 @@ void NewsHiddenCard::paintHeader(Painter &p, QRect card) const {
 		- st::newsRowHeaderSkip;
 	p.setPen(st::dialogsNameFg);
 	p.setFont(font);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		left,
 		inner.y() + (header - font->height) / 2,
 		width(),
@@ -360,7 +362,8 @@ void NewsHiddenCard::paintConfirmation(Painter &p, QRect card) const {
 	const auto textWidth = font->width(text);
 	p.setPen(st::windowSubTextFg);
 	p.setFont(font);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		inner.x() + (inner.width() - textWidth) / 2,
 		top + icon.height() + skip,
 		width(),

@@ -1369,7 +1369,8 @@ void StickersListWidget::paintWeatherButton(
 	const auto slide = float64(font->height);
 	if (animating) {
 		p.setOpacity(1. - progress);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			textLeft,
 			textTop + int(slide * progress),
 			width(),
@@ -1377,7 +1378,8 @@ void StickersListWidget::paintWeatherButton(
 			button.slide->previousWidth);
 	}
 	p.setOpacity(animating ? progress : 1.);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		textLeft,
 		textTop - int(animating ? (slide * (1. - progress)) : 0.),
 		width(),
@@ -1455,7 +1457,8 @@ void StickersListWidget::paintMediaButtons(Painter &p, QRect clip) {
 			+ st::stickersPhotoButtonIconSkip;
 		p.setFont(font);
 		p.setPen(st().textFg);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			textLeft,
 			rect.y() + (rect.height() - font->height) / 2,
 			width(),
@@ -1909,7 +1912,8 @@ void StickersListWidget::paintSearchShortcuts(Painter &p, QRect clip) {
 		}
 		p.setFont(font);
 		p.setPen(st().headerFg);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			st().searchBackTextLeft,
 			back.y() + st().searchBackTextTop,
 			width(),
@@ -1970,7 +1974,8 @@ void StickersListWidget::paintSearchShortcuts(Painter &p, QRect clip) {
 			: (rect.x() + st().searchPackTextPadding);
 		p.setFont(st::normalFont);
 		p.setPen(st().textFg);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			titleLeft,
 			rect.y() + st().searchPackTextTop,
 			width(),
@@ -1986,7 +1991,8 @@ void StickersListWidget::paintSearchShortcuts(Painter &p, QRect clip) {
 			+ st().searchPacksBottom;
 		p.setFont(st::emojiPanHeaderFont);
 		p.setPen(st().headerFg);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			st().headerLeft - st().margin.left(),
 			top + st().searchResultsTextTop,
 			width(),
@@ -2017,7 +2023,7 @@ void StickersListWidget::paintSearchShortcutIcon(
 		(rect.height() - size.height()) / 2);
 	if (const auto image = media->getStickerSmall()) {
 		const auto pixmap = image->pixSingle(size, { .outer = size });
-		p.drawPixmapLeft(point, width(), pixmap);
+		Ui::DrawPixmapLeft(p, point, width(), pixmap);
 	} else {
 		PaintStickerThumbnailPath(
 			p,
@@ -2109,7 +2115,8 @@ void StickersListWidget::paintStickers(Painter &p, QRect clip) {
 					: st::stickersTrendingAdd;
 				p.setFont(st.style.font);
 				p.setPen(selected ? st.textFgOver : st.textFg);
-				p.drawTextLeft(
+				Ui::DrawTextLeft(
+					p,
 					add.x() - (st.width / 2),
 					add.y() + st.textTop,
 					width(),
@@ -2134,7 +2141,8 @@ void StickersListWidget::paintStickers(Painter &p, QRect clip) {
 			}
 			p.setFont(st::stickersTrendingHeaderFont);
 			p.setPen(st().trendingHeaderFg);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				st().headerLeft - st().margin.left(),
 				info.top + st::stickersTrendingHeaderTop,
 				width(),
@@ -2166,7 +2174,8 @@ void StickersListWidget::paintStickers(Painter &p, QRect clip) {
 				: tr::lng_contacts_loading(tr::now);
 			p.setFont(st::stickersTrendingSubheaderFont);
 			p.setPen(st().trendingSubheaderFg);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				st().headerLeft - st().margin.left(),
 				info.top + st::stickersTrendingSubheaderTop,
 				width(),
@@ -2251,7 +2260,8 @@ void StickersListWidget::paintStickers(Painter &p, QRect clip) {
 			}
 			p.setFont(st::emojiPanHeaderFont);
 			p.setPen(st().headerFg);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				st().headerLeft - st().margin.left(),
 				info.top + st().headerTop,
 				width(),
@@ -2448,7 +2458,8 @@ void StickersListWidget::paintMegagroupEmptySet(
 	p.setPen(buttonSelected
 		? st::stickerGroupCategoryAdd.textFgOver
 		: st::stickerGroupCategoryAdd.textFg);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		button.x() - (st::stickerGroupCategoryAdd.width / 2),
 		button.y() + st::stickerGroupCategoryAdd.textTop,
 		width(),
@@ -2726,7 +2737,7 @@ void StickersListWidget::paintSticker(
 			}
 		} else if (image) {
 			const auto pixmap = image->pixSingle(size, { .outer = size });
-			p.drawPixmapLeft(ppos, width(), pixmap);
+			Ui::DrawPixmapLeft(p, ppos, width(), pixmap);
 			if (sticker.savedFrame.isNull()) {
 				sticker.savedFrame = pixmap.toImage().convertToFormat(
 					QImage::Format_ARGB32_Premultiplied);

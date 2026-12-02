@@ -348,7 +348,8 @@ void FilterRowButton::paintEvent(QPaintEvent *e) {
 
 	p.setFont(st::contactsStatusFont);
 	p.setPen(st::contactsStatusFg);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		left,
 		st::contactsPadding.top() + st::contactsStatusTop,
 		width(),

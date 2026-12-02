@@ -7106,7 +7106,7 @@ void OverlayWidget::paintThemePreviewContent(
 		const auto elided = st::themePreviewTitleFont->elided(
 			title,
 			titleRect.width());
-		p.drawTextLeft(titleRect.x(), titleRect.y(), width(), elided);
+		Ui::DrawTextLeft(p, titleRect.x(), titleRect.y(), width(), elided);
 	}
 
 	auto buttonsRect = QRect(
@@ -7165,13 +7165,28 @@ void OverlayWidget::paintDocumentBubbleContent(
 		}
 	}
 	if (!icon.contains(clip)) {
+		const auto textLeft = outer.x()
+			+ 2 * st::mediaviewFilePadding
+			+ st::mediaviewFileIconSize;
 		p.setPen(st::mediaviewFileNameFg);
 		p.setFont(st::mediaviewFileNameFont);
-		p.drawTextLeft(outer.x() + 2 * st::mediaviewFilePadding + st::mediaviewFileIconSize, outer.y() + st::mediaviewFilePadding + st::mediaviewFileNameTop, width(), _docName, _docNameWidth);
+		Ui::DrawTextLeft(
+			p,
+			textLeft,
+			outer.y() + st::mediaviewFilePadding + st::mediaviewFileNameTop,
+			width(),
+			_docName,
+			_docNameWidth);
 
 		p.setPen(st::mediaviewFileSizeFg);
 		p.setFont(st::mediaviewFont);
-		p.drawTextLeft(outer.x() + 2 * st::mediaviewFilePadding + st::mediaviewFileIconSize, outer.y() + st::mediaviewFilePadding + st::mediaviewFileSizeTop, width(), _docSize, _docSizeWidth);
+		Ui::DrawTextLeft(
+			p,
+			textLeft,
+			outer.y() + st::mediaviewFilePadding + st::mediaviewFileSizeTop,
+			width(),
+			_docSize,
+			_docSizeWidth);
 	}
 }
 
@@ -7730,7 +7745,8 @@ void OverlayWidget::paintCaptionContent(
 			p.setFont(underline
 				? st::storiesShowMoreFont->underline()
 				: st::storiesShowMoreFont);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				showMoreLeft,
 				showMoreTop,
 				width(),

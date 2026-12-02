@@ -39,7 +39,7 @@ void BlockWidget::paintTitle(Painter &p) {
 	p.setPen(st::profileBlockTitleFg);
 	int titleLeft = st::profileBlockTitlePosition.x();
 	int titleTop = st::profileBlockMarginTop + st::profileBlockTitlePosition.y();
-	p.drawTextLeft(titleLeft, titleTop, width(), _title);
+	Ui::DrawTextLeft(p, titleLeft, titleTop, width(), _title);
 }
 
 } // namespace Profile

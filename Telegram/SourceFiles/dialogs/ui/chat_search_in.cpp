@@ -349,7 +349,8 @@ void ChatSearchIn::paintEvent(QPaintEvent *e) {
 
 	p.setFont(st::searchedBarFont);
 	p.setPen(st::searchedBarFg);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		st::searchedBarPosition.x(),
 		st::searchedBarPosition.y(),
 		width(),

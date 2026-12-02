@@ -199,7 +199,7 @@ void PeerListRowWithLink::rightActionPaint(
 		bool actionSelected) {
 	p.setFont(actionSelected ? st::linkFontOver : st::linkFont);
 	p.setPen(actionSelected ? st::defaultLinkButton.overColor : st::defaultLinkButton.color);
-	p.drawTextLeft(x, y, outerWidth, _action, _actionWidth);
+	Ui::DrawTextLeft(p, x, y, outerWidth, _action, _actionWidth);
 }
 
 PeerListRowWithMenu::PeerListRowWithMenu(

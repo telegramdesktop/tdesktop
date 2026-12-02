@@ -653,7 +653,7 @@ void UserpicButton::paintEvent(QPaintEvent *e) {
 			_st.photoSize);
 	} else {
 		if (_a_appearance.animating()) {
-			p.drawPixmapLeft(photoPosition, width(), _oldUserpic);
+			Ui::DrawPixmapLeft(p, photoPosition, width(), _oldUserpic);
 			p.setOpacity(_a_appearance.value(1.));
 		}
 		paintUserpicFrame(p, photoPosition);
@@ -784,7 +784,7 @@ void UserpicButton::paintUserpicFrame(Painter &p, QPoint photoPosition) {
 			_streamed->markFrameShown();
 		}
 	} else {
-		p.drawPixmapLeft(photoPosition, width(), _userpic);
+		Ui::DrawPixmapLeft(p, photoPosition, width(), _userpic);
 	}
 }
 

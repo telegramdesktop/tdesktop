@@ -279,7 +279,8 @@ void RecordingAction::paint(Painter &p) {
 	if (_startAt) {
 		p.setFont(st::groupCallRecordingTimerFont);
 		p.setPen(selected ? _st.itemFgShortcutOver : _st.itemFgShortcut);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			_st.itemPadding.left(),
 			smallTop + _st.itemStyle.font->height,
 			width(),

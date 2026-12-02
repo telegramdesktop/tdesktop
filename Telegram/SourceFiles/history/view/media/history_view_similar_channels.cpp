@@ -336,7 +336,8 @@ void SimilarChannels::draw(Painter &p, const PaintContext &context) const {
 	}
 	p.setPen(stm->historyTextFg);
 	p.setFont(st::chatSimilarTitle);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		st::chatSimilarTitlePosition.x(),
 		st::chatSimilarTitlePosition.y(),
 		width(),
@@ -349,7 +350,8 @@ void SimilarChannels::draw(Painter &p, const PaintContext &context) const {
 		: st::normalFont);
 	p.setPen(stm->textPalette.linkFg);
 	const auto add = st::normalFont->ascent - st::chatSimilarTitle->ascent;
-	p.drawTextRight(
+	Ui::DrawTextRight(
+		p,
 		st::chatSimilarTitlePosition.x(),
 		st::chatSimilarTitlePosition.y() + add,
 		width(),

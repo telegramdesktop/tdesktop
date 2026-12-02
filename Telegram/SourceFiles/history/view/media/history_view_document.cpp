@@ -817,7 +817,13 @@ void Document::draw(
 			bool over = ClickHandler::showAsActive(lnk);
 			p.setFont(over ? st::semiboldFont->underline() : st::semiboldFont);
 			p.setPen(stm->msgFileThumbLinkFg);
-			p.drawTextLeft(nameleft, linktop, width, thumbed->link, thumbed->linkw);
+			Ui::DrawTextLeft(
+				p,
+				nameleft,
+				linktop,
+				width,
+				thumbed->link,
+				thumbed->linkw);
 		}
 	} else {
 		p.setPen(Qt::NoPen);
@@ -1070,7 +1076,7 @@ void Document::draw(
 	auto statusText = voiceStatusOverride.isEmpty() ? _statusText : voiceStatusOverride;
 	p.setFont(st::normalFont);
 	p.setPen(stm->mediaFg);
-	p.drawTextLeft(nameleft, statustop, width, statusText);
+	Ui::DrawTextLeft(p, nameleft, statustop, width, statusText);
 
 	if (_realParent->isUnreadMedia() && !mediaEditor) {
 		auto w = st::normalFont->width(statusText);

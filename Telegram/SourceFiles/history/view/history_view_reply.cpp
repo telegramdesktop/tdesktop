@@ -1065,7 +1065,8 @@ void Reply::paint(
 		} else {
 			p.setFont(st::msgDateFont);
 			p.setPen(cache->icon);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				textLeft,
 				(y
 					+ st::historyReplyPadding.top()

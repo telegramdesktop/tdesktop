@@ -294,7 +294,8 @@ void GroupCallBar::paintTitleAndStatus(Painter &p) {
 
 	const auto available = (_join ? _join->x() : _open->x()) - left;
 	const auto titleWidth = font->width(_content.title);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		left,
 		titleTop,
 		width,
@@ -337,7 +338,8 @@ void GroupCallBar::paintTitleAndStatus(Painter &p) {
 				time);
 		}
 	}();
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		left,
 		textTop,
 		width,

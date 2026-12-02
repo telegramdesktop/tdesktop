@@ -372,7 +372,12 @@ void UnwrappedMedia::drawSurrounding(
 				recty += skip;
 			} else if (via) {
 				p.setFont(st::msgDateFont);
-				p.drawTextLeft(textx, recty + st::msgReplyPadding.top(), 2 * textx + textw, via->text);
+				Ui::DrawTextLeft(
+					p,
+					textx,
+					recty + st::msgReplyPadding.top(),
+					2 * textx + textw,
+					via->text);
 
 				const auto skip = st::msgServiceNameFont->height
 					+ (reply ? st::msgReplyPadding.top() : 0);

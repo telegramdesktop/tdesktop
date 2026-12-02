@@ -669,7 +669,8 @@ void Controller::setupAboveJoinedWidget() {
 				: QString();
 			p.setPen(st.statusFg);
 			p.setFont(st::contactsStatusFont);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				st.statusPosition.x(),
 				st.statusPosition.y(),
 				widget->width() - st.statusPosition.x(),

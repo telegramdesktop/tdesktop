@@ -2474,7 +2474,7 @@ void StickerSetBox::Inner::paintSticker(
 				paused ? 0 : now));
 	} else if (const auto image = media->getStickerSmall()) {
 		const auto pixmap = image->pix(size);
-		p.drawPixmapLeft(innerPos, width(), pixmap);
+		Ui::DrawPixmapLeft(p, innerPos, width(), pixmap);
 		if (premium) {
 			lottieFrame = pixmap.toImage().convertToFormat(
 				QImage::Format_ARGB32_Premultiplied);

@@ -642,7 +642,8 @@ void DragArea::paintEvent(QPaintEvent *e) {
 	const auto inner = rect() - st::dragPadding;
 
 	if (!_cache.isNull()) {
-		p.drawPixmapLeft(
+		Ui::DrawPixmapLeft(
+			p,
 			inner.x() - st::boxRoundShadow.extend.left(),
 			inner.y() - st::boxRoundShadow.extend.top(),
 			width(),

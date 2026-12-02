@@ -288,7 +288,7 @@ void AccountCard::paintEvent(QPaintEvent *e) {
 		+ st::walletSendUserCardTextSkip;
 	p.setFont(font);
 	p.setPen(st::windowSubTextFg);
-	p.drawTextLeft(left, phoneTop, width(), phone, font->width(phone));
+	Ui::DrawTextLeft(p, left, phoneTop, width(), phone, font->width(phone));
 }
 
 [[nodiscard]] rpl::producer<TextWithEntities> MyGiftsPathText() {

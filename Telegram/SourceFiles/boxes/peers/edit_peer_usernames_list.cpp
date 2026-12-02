@@ -191,7 +191,8 @@ void UsernamesList::Row::paintEvent(QPaintEvent *e) {
 		? _st.statusFgOver
 		: _st.statusFg);
 	p.setFont(st::contactsStatusFont);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		_st.statusPosition.x(),
 		_st.statusPosition.y(),
 		width() - _st.statusPosition.x(),

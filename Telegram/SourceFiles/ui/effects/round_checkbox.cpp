@@ -428,7 +428,7 @@ void RoundImageCheckbox::paintFrame(
 		auto from = QRect(QPoint(0, 0), _wideCache.size());
 
 		auto hq = PainterHighQualityEnabler(p);
-		p.drawPixmapLeft(to, outerWidth, _wideCache, from);
+		Ui::DrawPixmapLeft(p, to, outerWidth, _wideCache, from);
 	} else {
 		auto userpicRadius = checked() ? _st.imageSmallRadius : _st.imageRadius;
 		auto userpicShift = _st.imageRadius - userpicRadius;

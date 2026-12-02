@@ -1516,7 +1516,13 @@ void StickersBox::Inner::paintRow(
 
 	p.setFont(st::contactsNameStyle.font);
 	p.setPen(_st.nameFg);
-	p.drawTextLeft(nameLeft, nameTop, width(), row->title, row->titleWidth);
+	Ui::DrawTextLeft(
+		p,
+		nameLeft,
+		nameTop,
+		width(),
+		row->title,
+		row->titleWidth);
 
 	if (row->isUnread()) {
 		p.setPen(Qt::NoPen);
@@ -1541,7 +1547,7 @@ void StickersBox::Inner::paintRow(
 
 	p.setFont(st::contactsStatusFont);
 	p.setPen(_st.statusFg);
-	p.drawTextLeft(statusLeft, statusTop, width(), statusText);
+	Ui::DrawTextLeft(p, statusLeft, statusTop, width(), statusText);
 
 	p.setOpacity(1);
 	if (yShift) {
@@ -1601,7 +1607,8 @@ void StickersBox::Inner::paintRowThumbnail(
 				},
 				paused ? 0 : crl::now()));
 	} else if (thumb) {
-		p.drawPixmapLeft(
+		Ui::DrawPixmapLeft(
+			p,
 			x,
 			y,
 			width(),
@@ -1724,7 +1731,8 @@ void StickersBox::Inner::paintFakeButton(
 		}
 		p.setFont(st.style.font);
 		p.setPen(st.textFg);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			rect.x() - (st.width / 2),
 			rect.y() + st.textTop,
 			width(),
@@ -1770,7 +1778,8 @@ void StickersBox::Inner::paintFakeButton(
 			}
 			p.setFont(st.style.font);
 			p.setPen(selected ? st.textFgOver : st.textFg);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				rect.x() - (st.width / 2),
 				rect.y() + st.textTop,
 				width(),

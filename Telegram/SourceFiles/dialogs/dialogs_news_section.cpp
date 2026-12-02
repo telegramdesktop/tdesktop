@@ -377,7 +377,8 @@ void NewsSection::TopBar::paintEvent(QPaintEvent *e) {
 		: _title;
 	p.setPen(st::dialogsNameFg);
 	p.setFont(font);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		left,
 		shift + (height() - font->height) / 2,
 		width(),

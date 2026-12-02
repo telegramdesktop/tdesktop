@@ -552,7 +552,7 @@ void RequestsBoxController::RowHelper::paintButton(
 	const auto textTop = geometry.y() + st.textTop;
 	p.setFont(st.style.font);
 	p.setPen(over ? st.textFgOver : st.textFg);
-	p.drawTextLeft(textLeft, textTop, outerWidth, text);
+	Ui::DrawTextLeft(p, textLeft, textTop, outerWidth, text);
 }
 
 std::unique_ptr<PeerListRow> RequestsBoxController::createRow(

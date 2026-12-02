@@ -1209,7 +1209,8 @@ void EditCaptionBox::paintEvent(QPaintEvent *e) {
 	if (!_error.isEmpty()) {
 		p.setFont(st::normalFont);
 		p.setPen(st::boxTextFgError);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			_field->x(),
 			_field->y() + _field->height() + errorTopSkip(),
 			width(),

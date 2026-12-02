@@ -316,7 +316,8 @@ void NewsPill::paintEvent(QPaintEvent *e) {
 		});
 	} else {
 		p.setFont(font);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			titleLeft,
 			titleTop,
 			width(),
@@ -662,7 +663,8 @@ void NewsSettingsBlock::paintEvent(QPaintEvent *e) {
 		const auto headingWidth = font->width(heading);
 		p.setPen(st::dialogsNameFg);
 		p.setFont(font);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			padding.left() + (available - headingWidth) / 2,
 			_headingTop,
 			width(),
@@ -982,7 +984,8 @@ void NewsInterestsSaveButton::paintEvent(QPaintEvent *e) {
 	const auto &font = st::newsInterestsSaveFont;
 	p.setPen(st::newsInterestsSaveFg);
 	p.setFont(font);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		padding,
 		(height() - font->height) / 2,
 		width(),
