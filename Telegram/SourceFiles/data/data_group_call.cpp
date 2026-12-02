@@ -1065,7 +1065,8 @@ void GroupCall::requestUnknownParticipants() {
 		_unknownParticipantPeersRequestId = 0;
 		const auto now = crl::now();
 		for (const auto &[ssrc, when] : ssrcs) {
-			if (when.voice || when.anything) {
+			if ((when.voice || when.anything)
+				&& _participantPeerByAudioSsrc.contains(ssrc)) {
 				applyLastSpoke(ssrc, when, now);
 			}
 			_unknownSpokenSsrcs.remove(ssrc);
