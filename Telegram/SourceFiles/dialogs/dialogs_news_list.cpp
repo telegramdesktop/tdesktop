@@ -1236,7 +1236,7 @@ void NewsList::confirmHidden(int visibleTop, int visibleBottom) {
 	}
 	if (!confirmed.empty()) {
 		mutate([&] {
-			for (const auto row : confirmed) {
+			for (const auto &row : confirmed) {
 				finishCollapse(row);
 			}
 		});
