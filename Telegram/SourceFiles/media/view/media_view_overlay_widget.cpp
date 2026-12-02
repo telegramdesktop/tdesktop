@@ -7732,6 +7732,11 @@ void OverlayWidget::handleKeyPress(not_null<QKeyEvent*> e) {
 	}
 	_processingKeyPress = true;
 	const auto guard = gsl::finally([&] { _processingKeyPress = false; });
+	// Ctrl + S is claimed against other shortcuts in eventFilter().
+	if (e == QKeySequence::Save || e == QKeySequence::SaveAs) {
+		saveAs();
+		return;
+	}
 	const auto key = LayoutIndependentKey(e);
 	const auto modifiers = e->modifiers();
 	const auto ctrl = modifiers.testFlag(Qt::ControlModifier);
@@ -7833,9 +7838,6 @@ void OverlayWidget::handleKeyPress(not_null<QKeyEvent*> e) {
 		} else {
 			close();
 		}
-	// Ctrl + S is claimed against other shortcuts in eventFilter().
-	} else if (e == QKeySequence::Save || e == QKeySequence::SaveAs) {
-		saveAs();
 	} else if (key == Qt::Key_Copy || (key == Qt::Key_C && ctrl)) {
 		if (!copyRecognitionSelection()) {
 			copyMedia();
@@ -9233,7 +9235,7 @@ bool OverlayWidget::filterApplicationEvent(
 			return true;
 		} else if (event == QKeySequence::SaveAs
 			|| event == QKeySequence::Save) {
-			saveAs();
+			event->accept();
 			return true;
 		}
 		return false;
