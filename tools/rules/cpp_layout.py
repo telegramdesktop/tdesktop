@@ -939,7 +939,7 @@ def qstring_chain_edit(node, source, starts, line_at):
     return (start, stop, replacement) if replacement != source[start:stop] else None
 
 
-def layout_errors(source, added_lines, path=""):
+def layout_errors(source, added_lines, path="", deletion_lines=()):
     file = Path(path)
     application = file.parts[:2] == ("Telegram", "SourceFiles")
     check_tooltips = (application
@@ -951,6 +951,21 @@ def layout_errors(source, added_lines, path=""):
         return bisect_right(line_starts, offset)
 
     tree = Parser(CPP).parse(source)
+    touched = sorted(set(added_lines).union(deletion_lines))
+    for node in changed_nodes(tree.root_node, touched, line_at):
+        if node.type != "class_specifier":
+            continue
+        body = node.child_by_field_name("body")
+        if body is None or not any(child.type == "access_specifier"
+                for child in body.named_children):
+            continue
+        closer = body.children[-1]
+        if closer.type != "}" or closer.is_missing:
+            continue
+        line = line_at(closer.start_byte)
+        if (line <= 1 or source[line_starts[line - 2]:line_starts[line - 1]].strip()
+                or source[line_starts[line - 1]:closer.start_byte].strip()):
+            yield line, "Add an empty line before the closing brace of the class."
     for first, last, formatted in include_edits(
             source, tree.root_node, path, line_starts, line_at):
         change = bisect_left(added_lines, line_at(first))

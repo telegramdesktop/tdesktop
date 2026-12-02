@@ -707,6 +707,15 @@ class StagedHook(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("a.cpp:1: 79 columns (limit 78, tab width 4)", why)
 
+    def test_blank_line_before_class_close(self):
+        source = "struct Point { int x; };\nclass Grid {\nprivate:\n\tint x;\n\n};\n"
+        code, why = self.stage({"grid.h": source})
+        self.assertEqual(code, 0, why)
+        self.repo.commit({"grid.h": source})
+        code, why = self.stage({"grid.h": source.replace("\n\n", "\n")})
+        self.assertEqual(code, 1)
+        self.assertIn("grid.h:5: Add an empty line", why)
+
     def test_only_staged_changes_count(self):
         long_line = "x" * 79 + "\n"
         self.repo.commit({"a.cpp": long_line + "int a;\n"})
