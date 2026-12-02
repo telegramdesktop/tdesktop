@@ -616,9 +616,7 @@ GroupCall::~GroupCall() {
 	_e2e = nullptr;
 	destroyScreencast();
 	destroyController();
-	if (!_rtmp) {
-		Core::App().mediaDevices().setCaptureMuteTracker(this, false);
-	}
+	Core::App().mediaDevices().setCaptureMuteTracker(this, false);
 	_messages->undoScheduledPaidOnDestroy();
 }
 
