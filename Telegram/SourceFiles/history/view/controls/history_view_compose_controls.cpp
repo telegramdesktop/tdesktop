@@ -4543,20 +4543,26 @@ void ComposeControls::initVoiceRecordBar() {
 	});
 
 	_voiceRecordBar->recordingTipRequests(
-	) | rpl::on_next([=] {
+	) | rpl::on_next([=](bool refused) {
+		const auto both = Webrtc::RecordAvailability::VideoAndAudio;
+		if (refused && _recordAvailability != both) {
+			return;
+		}
 		const auto textOnly = _voiceRecordBar->recordTextOnly();
 		if (!textOnly) {
 			Core::App().settings().setRecordVideoMessages(
 				!Core::App().settings().recordVideoMessages());
 		}
 		updateSendButtonType();
+		if (refused) {
+			return;
+		}
 		switch (_send->type()) {
-		case Ui::SendButton::Type::Record: {
-			const auto both = Webrtc::RecordAvailability::VideoAndAudio;
+		case Ui::SendButton::Type::Record:
 			_show->showToast((_recordAvailability == both && !textOnly)
 				? tr::lng_record_voice_tip(tr::now)
 				: tr::lng_record_hold_tip(tr::now));
-		} break;
+			break;
 		case Ui::SendButton::Type::Round:
 			_show->showToast(tr::lng_record_video_tip(tr::now));
 			break;

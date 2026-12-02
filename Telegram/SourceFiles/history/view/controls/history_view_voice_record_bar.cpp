@@ -2822,6 +2822,8 @@ void VoiceRecordBar::init() {
 	}) | rpl::on_next([=](not_null<QEvent*> e) {
 		if (e->type() == QEvent::MouseButtonPress) {
 			if (startRefused()) {
+				_recordingTipRequire = crl::now();
+				_recordingTipRefused = true;
 				return;
 			}
 			prepareOnSendPress();
@@ -2856,6 +2858,7 @@ void VoiceRecordBar::init() {
 
 void VoiceRecordBar::prepareOnSendPress() {
 	_recordingTipRequire = crl::now();
+	_recordingTipRefused = false;
 	_recordingVideo = (_send->type() == Ui::SendButton::Type::Round);
 	_fullRecord = false;
 	_ttlButton = nullptr;
@@ -3308,7 +3311,7 @@ void VoiceRecordBar::checkTipRequired() {
 		+ (kMinSamples * crl::time(1000)
 			/ ::Media::Player::kDefaultFrequency);
 	if (require && (require + duration > crl::now())) {
-		_recordingTipRequests.fire({});
+		_recordingTipRequests.fire_copy(_recordingTipRefused);
 	}
 }
 
@@ -3759,7 +3762,7 @@ rpl::producer<> VoiceRecordBar::updateSendButtonTypeRequests() const {
 		}));
 }
 
-rpl::producer<> VoiceRecordBar::recordingTipRequests() const {
+rpl::producer<bool> VoiceRecordBar::recordingTipRequests() const {
 	return _recordingTipRequests.events();
 }
 

@@ -104,7 +104,7 @@ public:
 	[[nodiscard]] rpl::producer<bool> lockShowStarts() const;
 	[[nodiscard]] rpl::producer<not_null<QEvent*>> lockViewportEvents() const;
 	[[nodiscard]] rpl::producer<> updateSendButtonTypeRequests() const;
-	[[nodiscard]] rpl::producer<> recordingTipRequests() const;
+	[[nodiscard]] rpl::producer<bool> recordingTipRequests() const;
 	[[nodiscard]] rpl::producer<Error> errors() const;
 
 	void requestToSendWithOptions(Api::SendOptions options);
@@ -247,8 +247,9 @@ private:
 	int _recordingSamples = 0;
 	float64 _redCircleProgress = 0.;
 
-	rpl::event_stream<> _recordingTipRequests;
+	rpl::event_stream<bool> _recordingTipRequests;
 	crl::time _recordingTipRequire = 0;
+	bool _recordingTipRefused = false;
 	bool _lockFromBottom = false;
 
 	std::unique_ptr<Ui::RoundVideoRecorder> _videoRecorder;
