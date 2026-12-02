@@ -24,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <al.h>
 #include <alc.h>
+#include <alext.h>
 
 #include <numeric>
 
@@ -281,6 +282,27 @@ void Mixer::Track::createStream(AudioMsgId::Type type) {
 			alGetEnumValue("AL_REMIX_UNMATCHED_SOFT"));
 	}
 	alGenBuffers(3, stream.buffers);
+}
+
+// The device may still have mixed samples queued for playback.
+ALint alGetSourceLatencyFrames(ALuint source, int32 frequency) {
+	static const auto hasSourceLatency = bool(
+		alIsExtensionPresent("AL_SOFT_source_latency"));
+	if (!hasSourceLatency) {
+		return 0;
+	}
+	static const auto getSourceLatency
+		= reinterpret_cast<LPALGETSOURCEDVSOFT>(
+			alGetProcAddress("alGetSourcedvSOFT"));
+	if (!getSourceLatency) {
+		return 0;
+	}
+	ALdouble offsetLatency[2] = { 0., 0. };
+	getSourceLatency(
+		source,
+		AL_SEC_OFFSET_LATENCY_SOFT,
+		offsetLatency);
+	return ALint(std::max(offsetLatency[1], 0.) * frequency);
 }
 
 void Mixer::Track::destroyStream() {
@@ -628,7 +650,11 @@ void Mixer::resetFadeStartPosition(AudioMsgId::Type type, int positionInBuffered
 						|| IsStoppedAtEnd(track->state.state)));
 			positionInBuffered = stoppedAtEnd
 				? track->withSpeed.bufferedLength
-				: alSampleOffset;
+				: std::max<int64>(
+					alSampleOffset - alGetSourceLatencyFrames(
+						track->stream.source,
+						track->state.frequency),
+					-track->withSpeed.bufferedPosition);
 		} else {
 			positionInBuffered = 0;
 		}
@@ -1223,7 +1249,11 @@ int32 Fader::updateOnePlayback(Mixer::Track *track, bool &hasPlaying, bool &hasF
 				|| IsStoppedAtEnd(track->state.state)));
 	const auto positionInBuffered = stoppedAtEnd
 		? track->withSpeed.bufferedLength
-		: alSampleOffset;
+		: std::max<int64>(
+			alSampleOffset - alGetSourceLatencyFrames(
+				track->stream.source,
+				track->state.frequency),
+			-track->withSpeed.bufferedPosition);
 	const auto waitingForDataOld = track->state.waitingForData;
 	track->state.waitingForData = stoppedAtEnd
 		&& (track->state.state != State::Stopping);
