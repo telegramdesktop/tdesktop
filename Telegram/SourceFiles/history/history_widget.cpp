@@ -1369,9 +1369,10 @@ void HistoryWidget::initVoiceRecordBar() {
 	_voiceRecordBar->setStartRecordingFilter([=] {
 		const auto error = [&]() -> Data::SendError {
 			if (_peer) {
-				if (const auto error = Data::RestrictionError(
+				using namespace HistoryView::Controls;
+				if (const auto error = RecordRestrictionError(
 						_peer,
-						ChatRestriction::SendVoiceMessages)) {
+						_send->type() == Ui::SendButton::Type::Round)) {
 					return error;
 				}
 			}
@@ -7099,10 +7100,8 @@ void HistoryWidget::updateSendButtonType() {
 		if (!_peer) {
 			return false;
 		}
-		const auto restriction = (type == Type::Record)
-			? ChatRestriction::SendVoiceMessages
-			: ChatRestriction::SendVideoMessages;
-		return !!Data::RestrictionError(_peer, restriction);
+		using namespace HistoryView::Controls;
+		return !!RecordRestrictionError(_peer, type == Type::Round);
 	}();
 	// This logic is duplicated in ChatWidget.
 	const auto disabledBySlowmode = _peer

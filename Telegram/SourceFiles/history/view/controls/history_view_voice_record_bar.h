@@ -18,6 +18,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/rp_widget.h"
 
 struct VoiceData;
+class PeerData;
+
+namespace Data {
+struct SendError;
+} // namespace Data
 
 namespace style {
 struct RecordBar;
@@ -246,5 +251,9 @@ private:
 	Ui::Animations::Simple _showAnimation;
 
 };
+
+[[nodiscard]] Data::SendError RecordRestrictionError(
+	not_null<PeerData*> peer,
+	bool round);
 
 } // namespace HistoryView::Controls

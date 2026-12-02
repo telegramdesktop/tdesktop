@@ -4513,9 +4513,9 @@ void ComposeControls::initVoiceRecordBar() {
 		const auto error = [&]() -> Data::SendError {
 			const auto peer = _history ? _history->peer.get() : nullptr;
 			if (peer) {
-				if (const auto error = Data::RestrictionError(
+				if (const auto error = Controls::RecordRestrictionError(
 						peer,
-						ChatRestriction::SendVoiceMessages)) {
+						_send->type() == Ui::SendButton::Type::Round)) {
 					return error;
 				}
 			}
@@ -5029,10 +5029,9 @@ void ComposeControls::updateSendButtonType() {
 		if (!_history) {
 			return false;
 		}
-		const auto restriction = (type == Type::Record)
-			? ChatRestriction::SendVoiceMessages
-			: ChatRestriction::SendVideoMessages;
-		return !!Data::RestrictionError(_history->peer, restriction);
+		return !!Controls::RecordRestrictionError(
+			_history->peer,
+			type == Type::Round);
 	}();
 	const auto delay = [&] {
 		return (type != Type::Cancel

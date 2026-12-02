@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "calls/calls_instance.h"
 #include "chat_helpers/compose/compose_show.h"
 #include "core/application.h"
+#include "data/data_chat_participant_status.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_session.h"
@@ -2875,14 +2876,16 @@ void VoiceRecordBar::initLevelGeometry() {
 }
 
 void VoiceRecordBar::startRecordingAndLock(bool round) {
+	const auto was = _send->state();
 	{
-		auto sendState = _send->state();
+		auto sendState = was;
 		sendState.type = round
 			? Ui::SendButton::Type::Round
 			: Ui::SendButton::Type::Record;
 		_send->setState(std::move(sendState));
 	}
 	if (_startRecordingFilter && _startRecordingFilter()) {
+		_send->setState(was);
 		return;
 	}
 	prepareOnSendPress();
@@ -3697,6 +3700,15 @@ bool VoiceRecordBar::createVideoRecorder() {
 	}, _videoCapturerLifetime);
 
 	return true;
+}
+
+Data::SendError RecordRestrictionError(
+		not_null<PeerData*> peer,
+		bool round) {
+	const auto restriction = round
+		? ChatRestriction::SendVideoMessages
+		: ChatRestriction::SendVoiceMessages;
+	return Data::RestrictionError(peer, restriction);
 }
 
 } // namespace HistoryView::Controls
