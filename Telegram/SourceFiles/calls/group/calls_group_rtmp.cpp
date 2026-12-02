@@ -89,7 +89,7 @@ void StartWithBox(
 		const auto top = box->addTopButton(st::infoTopBarMenu);
 		top->setClickedCallback([=] {
 			state->menu = base::make_unique_q<Ui::PopupMenu>(
-				top,
+				box,
 				st::popupMenuWithIcons);
 			state->menu->addAction(
 				tr::lng_group_invite_context_revoke(tr::now),
