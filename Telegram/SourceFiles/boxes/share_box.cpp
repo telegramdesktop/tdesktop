@@ -80,6 +80,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace {
 constexpr auto kStoryRepostLottieStartDelay = crl::time(450);
+
+struct DestinationRequest {
+	not_null<PeerData*> peer;
+	Fn<QPoint()> globalAnchor;
+	Fn<void(not_null<Data::Thread*>)> chosen;
+};
+
 [[nodiscard]] bool IsCommunity(not_null<PeerData*> peer) {
 	const auto channel = peer->asChannel();
 	return channel && channel->isCommunity();
@@ -96,8 +103,7 @@ public:
 
 	void setPeerSelectedChangedCallback(
 		Fn<void(not_null<Data::Thread*> thread, bool selected)> callback);
-	Fn<void(not_null<PeerData*>, Fn<QPoint()>,
-		Fn<void(not_null<Data::Thread*>)>)> showTopics;
+	Fn<void(DestinationRequest)> showTopics;
 	QPointer<ShareTopicGrid> topicGrid;
 	[[nodiscard]] QRect cellRect(int index) const;
 	[[nodiscard]] Data::Thread *selectionFor(not_null<PeerData*> peer) const;
@@ -183,7 +189,8 @@ private:
 	void loadProfilePhotos();
 	void preloadUserpic(not_null<Dialogs::Entry*> entry);
 	void changeCheckState(Chat *chat);
-	void chooseDestination(not_null<PeerData*> peer);
+	[[nodiscard]] DestinationRequest destinationRequest(
+		not_null<PeerData*> peer);
 	void chooseMonoforumSublist(not_null<Data::SavedMessages*> monoforum);
 	enum class ChangeStateWay {
 		Default,
@@ -341,13 +348,11 @@ void ShareBox::prepare() {
 		getTopScrollSkip(),
 		getBottomScrollSkip());
 
-	_inner->showTopics = [=](
-			not_null<PeerData*> peer,
-			Fn<QPoint()> anchor,
-			Fn<void(not_null<Data::Thread*>)> chosen) {
+	_inner->showTopics = [=](DestinationRequest request) {
 		if (_topics) {
 			return;
 		}
+		const auto &[peer, anchor, chosen] = request;
 		const auto originalTop = scrollTop();
 		_recipientQuery = _select->getQuery();
 		_topics = Ui::CreateChild<ShareTopicGrid>(
@@ -1724,18 +1729,17 @@ void ShareBox::Inner::changeCheckState(Chat *chat) {
 	const auto forum = chat->peer->forum();
 	const auto monoforum = chat->peer->monoforum();
 	const auto community = IsCommunity(chat->peer);
-	if (community) {
-		chooseDestination(chat->peer);
-	} else if (checked || (!forum && !monoforum)) {
+	if (community || (!checked && forum)) {
+		showTopics(destinationRequest(chat->peer));
+	} else if (checked || !monoforum) {
 		changePeerCheckState(chat, !checked);
-	} else if (forum) {
-		chooseDestination(chat->peer);
-	} else if (monoforum) {
+	} else {
 		chooseMonoforumSublist(monoforum);
 	}
 }
 
-void ShareBox::Inner::chooseDestination(not_null<PeerData*> peer) {
+DestinationRequest ShareBox::Inner::destinationRequest(
+		not_null<PeerData*> peer) {
 	const auto original = cellRect(chatIndex(peer));
 	const auto fallback = mapToGlobal(rect::center(original));
 	const auto anchor = [=] {
@@ -1769,7 +1773,11 @@ void ShareBox::Inner::chooseDestination(not_null<PeerData*> peer) {
 		updateChatName(chat);
 		changePeerCheckState(chat, true);
 	};
-	showTopics(peer, anchor, std::move(chosen));
+	return {
+		.peer = peer,
+		.globalAnchor = anchor,
+		.chosen = std::move(chosen),
+	};
 }
 
 void ShareBox::Inner::chooseMonoforumSublist(
