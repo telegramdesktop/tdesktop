@@ -53,7 +53,7 @@ function(build)
         --target-dir "${HELPER_OUT}/target")
 endfunction()
 
-if (NOT "${HELPER_ARCHS}" STREQUAL "")
+if (HELPER_ARCHS)
     string(REPLACE "," ";" archs "${HELPER_ARCHS}")
     set(built)
     foreach (arch IN LISTS archs)
