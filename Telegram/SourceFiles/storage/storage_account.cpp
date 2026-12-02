@@ -4021,6 +4021,22 @@ void Account::writePrefImpl<bool>(std::string_view key, bool value) {
 }
 
 template <>
+std::optional<int> Account::readPrefImpl<int>(std::string_view key) {
+	if (const auto data = readPrefGeneric(key)) {
+		auto ok = false;
+		if (const auto result = data->toInt(&ok); ok) {
+			return result;
+		}
+	}
+	return {};
+}
+
+template <>
+void Account::writePrefImpl<int>(std::string_view key, int value) {
+	writePrefGeneric(key, QByteArray::number(value));
+}
+
+template <>
 std::optional<QString> Account::readPrefImpl<QString>(
 		std::string_view key) {
 	if (const auto data = readPrefGeneric(key)) {

@@ -215,6 +215,8 @@ public:
 	}
 
 	void setMuted(bool mute);
+	void setPlaybackVolume(int percent);
+	[[nodiscard]] int playbackVolume() const;
 	[[nodiscard]] bool muted() const {
 		return _muted.current();
 	}
@@ -396,6 +398,8 @@ private:
 	const std::unique_ptr<Webrtc::VideoTrack> _videoOutgoing;
 
 	std::unique_ptr<Media::Audio::Track> _waitingTrack;
+
+	int _playbackVolume = 100;
 
 	rpl::lifetime _instanceLifetime;
 	rpl::lifetime _lifetime;

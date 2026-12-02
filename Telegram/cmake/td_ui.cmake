@@ -541,6 +541,8 @@ PRIVATE
     ui/chat/torn_edge.h
     ui/chat/unsupported_notice.cpp
     ui/chat/unsupported_notice.h
+    ui/controls/menu_volume_item.cpp
+    ui/controls/menu_volume_item.h
     ui/controls/button_busy.cpp
     ui/controls/button_busy.h
     ui/controls/button_context_menu.cpp

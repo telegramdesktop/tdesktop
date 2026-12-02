@@ -10,11 +10,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document.h"
 #include "editor/scene/scene.h"
 #include "editor/video/video_segment_player.h"
-#include "editor/editor_audio_menu.h"
 #include "editor/editor_message_render.h"
 #include "editor/editor_message_source.h"
 #include "editor/editor_message_video.h"
 #include "lang/lang_keys.h"
+#include "ui/controls/menu_volume_item.h"
 #include "ui/effects/radial_animation.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/painter.h"
@@ -22,6 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/themes/window_theme.h"
 
 #include "styles/style_chat.h"
+#include "styles/style_editor.h"
 #include "styles/style_menu_icons.h"
 
 #include <QtCore/QCoreApplication>
@@ -469,9 +470,11 @@ void ItemMessage::fillContextMenu(not_null<Ui::PopupMenu*> menu) {
 			&st::mediaMenuIconEdit);
 	}
 	if (_clip && _clip->hasAudio()) {
-		AddVolumeAction(menu, _clip->volume(), [=](float64 volume) {
-			_clip->setVolume(volume);
-		});
+		Ui::AddVolumeAction(
+			menu,
+			_clip->volume(),
+			[=](float64 volume) { _clip->setVolume(volume); },
+			st::photoEditorAudioVolumeItem);
 	}
 }
 

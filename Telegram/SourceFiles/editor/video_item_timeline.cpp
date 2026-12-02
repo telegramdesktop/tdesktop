@@ -10,7 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "editor/video/video_clip.h"
 #include "editor/video/video_timeline.h"
 #include "editor/video/video_timeline_seeker.h"
-#include "editor/editor_audio_menu.h"
+#include "ui/controls/menu_volume_item.h"
 #include "ui/widgets/popup_menu.h"
 
 #include "styles/style_editor.h"
@@ -96,9 +96,11 @@ void VideoItemTimeline::contextMenuEvent(QContextMenuEvent *e) {
 		this,
 		st::photoEditorMediaMenu);
 	const auto clip = _clip;
-	AddVolumeAction(_menu.get(), clip->volume(), [=](float64 volume) {
-		clip->setVolume(volume);
-	});
+	Ui::AddVolumeAction(
+		_menu.get(),
+		clip->volume(),
+		[=](float64 volume) { clip->setVolume(volume); },
+		st::photoEditorAudioVolumeItem);
 	_menu->popup(e->globalPos());
 	e->accept();
 }
