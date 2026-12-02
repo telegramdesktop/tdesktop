@@ -413,17 +413,10 @@ void ChooseJoinAsProcess::requestList() {
 			return list;
 		});
 		processList(std::move(list));
-	}).fail([=] {
-		auto info = JoinInfo{
-			.peer = _request->peer,
-			.joinAs = _request->peer->session().user(),
-		};
-		if (_request->context == Context::CreateScheduled) {
-			showScheduleBox(std::move(info));
-		} else {
-			finish(std::move(info));
-		}
-	}).send();
+	}).fail(crl::guard(&_request->guard, [=](const MTP::Error &error) {
+		const auto request = base::take(_request);
+		MTP::ShowErrorFallback(request->show, error);
+	})).send();
 }
 
 void ChooseJoinAsProcess::finish(JoinInfo info) {
