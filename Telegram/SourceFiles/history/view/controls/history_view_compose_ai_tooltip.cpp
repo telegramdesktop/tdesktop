@@ -22,11 +22,9 @@ ComposeTooltipManager::ComposeTooltipManager(
 	not_null<QWidget*> parent,
 	not_null<Ui::RpWidget*> button,
 	rpl::producer<TextWithEntities> text,
-	base::const_string prefKey,
-	Fn<int()> widthProvider)
+	base::const_string prefKey)
 : _button(button)
-, _prefKey(prefKey)
-, _widthProvider(std::move(widthProvider)) {
+, _prefKey(prefKey) {
 	_tooltip.reset(Ui::CreateChild<Ui::ImportantTooltip>(
 		parent,
 		Ui::MakeTooltipWithClose(
@@ -37,7 +35,7 @@ ComposeTooltipManager::ComposeTooltipManager(
 			st::importantTooltipHide,
 			st::defaultImportantTooltip.padding,
 			[=] { hideAndRemember(); }),
-		st::historyRecordTooltip));
+		st::historyAiComposeTooltip));
 	_tooltip->toggleFast(false);
 	_button->geometryValue(
 	) | rpl::on_next([=](const QRect &geometry) {
@@ -72,24 +70,13 @@ void ComposeTooltipManager::updateGeometry() {
 	if (_button->isHidden()) {
 		return;
 	}
-	const auto geometry = _button->geometry();
-	const auto origin = Ui::MapFrom(
+	const auto skip = st::historyAiComposeTooltipSkip;
+	const auto position = Ui::MapFrom(
 		_tooltip->parentWidget(),
-		_button->parentWidget(),
+		_button,
 		QPoint());
-	const auto maxWidth = _widthProvider();
-	const auto countPosition = [=](QSize size) {
-		const auto left = geometry.x()
-			+ geometry.width()
-			- size.width();
-		return origin + QPoint(
-			std::max(std::min(left, maxWidth - size.width()), 0),
-			geometry.y() - size.height() - st::historyAiComposeTooltipSkip);
-	};
-	_tooltip->pointAt(
-		geometry.translated(origin),
-		RectPart::Top,
-		countPosition);
+	const auto area = QRect(position, _button->size());
+	_tooltip->pointAt(area.adjusted(0, -skip, 0, skip));
 }
 
 void ComposeTooltipManager::raise() {
