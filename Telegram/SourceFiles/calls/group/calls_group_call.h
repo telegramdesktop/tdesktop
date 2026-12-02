@@ -812,6 +812,7 @@ private:
 
 	SubChainState _subchains[kSubChainsCount];
 
+	rpl::lifetime _realLifetime;
 	rpl::lifetime _lifetime;
 
 };

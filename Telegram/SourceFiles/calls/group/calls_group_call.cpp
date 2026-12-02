@@ -822,6 +822,11 @@ void GroupCall::setScheduledDate(TimeId date) {
 	const auto was = _scheduleDate;
 	_scheduleDate = date;
 	if (was && !date) {
+		if (_id && !lookupReal()) {
+			_realLifetime.destroy();
+			hangup();
+			return;
+		}
 		initialJoin();
 	}
 }
@@ -836,12 +841,12 @@ void GroupCall::subscribeToReal(not_null<Data::GroupCall*> real) {
 	real->scheduleDateValue(
 	) | rpl::on_next([=](TimeId date) {
 		setScheduledDate(date);
-	}, _lifetime);
+	}, _realLifetime);
 
 	real->messagesEnabledValue(
 	) | rpl::on_next([=](bool enabled) {
 		setMessagesEnabled(enabled);
-	}, _lifetime);
+	}, _realLifetime);
 
 	// Postpone creating video tracks, so that we know if Panel
 	// supports OpenGL and we don't need ARGB32 frames at all.
@@ -850,7 +855,7 @@ void GroupCall::subscribeToReal(not_null<Data::GroupCall*> real) {
 			real->participantsReloaded(
 			) | rpl::on_next([=] {
 				fillActiveVideoEndpoints();
-			}, _lifetime);
+			}, _realLifetime);
 			fillActiveVideoEndpoints();
 		}
 	});
@@ -931,7 +936,7 @@ void GroupCall::subscribeToReal(not_null<Data::GroupCall*> real) {
 				wasScreenEndpoint,
 			}, nowScreenPaused);
 		}
-	}, _lifetime);
+	}, _realLifetime);
 
 	real->participantsResolved(
 	) | rpl::on_next([=](
@@ -941,7 +946,7 @@ void GroupCall::subscribeToReal(not_null<Data::GroupCall*> real) {
 		checkMediaChannelDescriptions([&](uint32 ssrc) {
 			return ssrcs->contains(ssrc);
 		});
-	}, _lifetime);
+	}, _realLifetime);
 
 	real->participantSpeaking(
 	) | rpl::filter([=] {
@@ -977,7 +982,7 @@ void GroupCall::subscribeToReal(not_null<Data::GroupCall*> real) {
 			|| tryEndpoint(Type::Camera, GetCameraEndpoint(params))) {
 			_videoLargeTillTime = now + kFixSpeakingLargeVideoDuration;
 		}
-	}, _lifetime);
+	}, _realLifetime);
 }
 
 void GroupCall::checkGlobalShortcutAvailability() {
