@@ -95,9 +95,7 @@ void MediaEditManager::showMenu(
 		return;
 	}
 	const auto media = _item->media();
-	const auto hasPreview = media && media->hasReplyPreview();
-	const auto preview = hasPreview ? media->replyPreview() : nullptr;
-	if (!preview || (media && media->webpage())) {
+	if (!media || media->webpage()) {
 		return;
 	}
 	_menu = base::make_unique_q<Ui::PopupMenu>(
@@ -107,14 +105,16 @@ void MediaEditManager::showMenu(
 		apply(action, show);
 	};
 	const auto position = QCursor::pos();
-	SendMenu::FillSendMenu(
+	const auto result = SendMenu::FillSendMenu(
 		_menu.get(),
 		nullptr,
 		sendMenuDetails(hasCaptionText),
 		callback,
 		&st::defaultComposeIcons,
 		position);
-	_menu->popup(position);
+	if (result == SendMenu::FillMenuResult::Prepared) {
+		_menu->popupPrepared();
+	}
 }
 
 Image *MediaEditManager::mediaPreview() {

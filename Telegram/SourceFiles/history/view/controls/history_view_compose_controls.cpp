@@ -758,17 +758,17 @@ void FieldHeader::paintEditOrReplyToMessage(Painter &p) {
 		: nullptr;
 	const auto pollMediaHasPreview = pollMediaPtr
 		&& (pollMediaPtr->photo || pollMediaPtr->document);
-	_shownMessageHasPreview = pollMediaHasPreview
-		|| (media && media->hasReplyPreview());
+	const auto hasMediaPreview = media && media->hasReplyPreview();
 	const auto preview = _mediaEditManager
 		? _mediaEditManager.mediaPreview()
 		: pollMediaHasPreview
 		? (pollMediaPtr->photo
 			? pollMediaPtr->photo->getReplyPreview(_shownMessage)
 			: pollMediaPtr->document->getReplyPreview(_shownMessage))
-		: (media && media->hasReplyPreview())
+		: hasMediaPreview
 		? media->replyPreview()
 		: nullptr;
+	_shownMessageHasPreview = preview || pollMediaHasPreview || hasMediaPreview;
 	const auto spoilered = _mediaEditManager.spoilered();
 	if (!spoilered) {
 		_shownPreviewSpoiler = nullptr;
