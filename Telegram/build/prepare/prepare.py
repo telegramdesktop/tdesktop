@@ -2028,7 +2028,9 @@ stage('tinylid', """
 # stages above. The profile lives on the command line because a dependency's
 # own [profile] is ignored by cargo; lto and panic cannot be set per package,
 # so they are stated once, while opt-level keeps the level each library asked
-# for. The commands below never name the pinned revisions, they only point
+# for. On macOS the proc macros stay unstripped: rustc's strip can misalign
+# their string table, which macOS 27 refuses to load when built with SDK 27 or
+# newer. The commands below never name the pinned revisions, they only point
 # cargo at the checkouts, so nothing in this stage's key would change when one
 # of them is repinned and a warm cache would keep the previous binding. The
 # revisions ride in the version for that, and the counter in front of them
@@ -2109,6 +2111,7 @@ mac:
             --config "profile.release.package.tlottie.opt-level=3" \\
             --config "profile.release.package.tinyasr.opt-level=3" \\
             --config "profile.release.package.tinylid.opt-level=3" \\
+            --config "profile.release.build-override.strip=false" \\
             -- --print native-static-libs
     }
     buildOneArch aarch64-apple-darwin
