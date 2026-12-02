@@ -787,7 +787,7 @@ void AddResaleGiftsList(
 			const auto expiryTimer = preview->lifetime().make_state<
 				base::Timer>();
 			const auto clearRows = [=] {
-				for (const auto row : *rowLabels) {
+				for (const auto &row : *rowLabels) {
 					row->setText(QString());
 					row->setAccessibleName(QString());
 					row->setAccessibleDescription(QString());
