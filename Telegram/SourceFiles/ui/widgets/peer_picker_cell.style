@@ -12,4 +12,10 @@ PeerPickerCell {
 	photoTop: pixels;
 	nameTop: pixels;
 	columnSkip: pixels;
+	smallAvatar: pixels;
+	labelGap: pixels;
+	stackStepMin: pixels;
+	stackStepMax: pixels;
+	rowAvatar: pixels;
+	rowInset: pixels;
 }

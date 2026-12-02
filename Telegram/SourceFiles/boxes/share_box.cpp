@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/qthelp_url.h"
 #include "base/random.h"
 #include "boxes/peer_list_controllers.h"
+#include "boxes/share_community_cells.h"
 #include "boxes/share_topic_grid.h"
 #include "chat_helpers/emoji_suggestions_widget.h"
 #include "chat_helpers/message_field.h"
@@ -79,6 +80,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace {
 constexpr auto kStoryRepostLottieStartDelay = crl::time(450);
+[[nodiscard]] bool IsCommunity(not_null<PeerData*> peer) {
+	const auto channel = peer->asChannel();
+	return channel && channel->isCommunity();
+}
+
 } // namespace
 
 class ShareBox::Inner final : public Ui::RpWidget {
@@ -90,10 +96,11 @@ public:
 
 	void setPeerSelectedChangedCallback(
 		Fn<void(not_null<Data::Thread*> thread, bool selected)> callback);
-	Fn<void(not_null<Data::Forum*>, Fn<QPoint()>,
+	Fn<void(not_null<PeerData*>, Fn<QPoint()>,
 		Fn<void(not_null<Data::Thread*>)>)> showTopics;
 	QPointer<ShareTopicGrid> topicGrid;
 	[[nodiscard]] QRect cellRect(int index) const;
+	[[nodiscard]] Data::Thread *selectionFor(not_null<PeerData*> peer) const;
 	void peerUnselected(not_null<PeerData*> peer);
 
 	[[nodiscard]] std::vector<not_null<Data::Thread*>> selected() const;
@@ -176,9 +183,8 @@ private:
 	void loadProfilePhotos();
 	void preloadUserpic(not_null<Dialogs::Entry*> entry);
 	void changeCheckState(Chat *chat);
-	void chooseForumTopic(not_null<Data::Forum*> forum);
+	void chooseDestination(not_null<PeerData*> peer);
 	void chooseMonoforumSublist(not_null<Data::SavedMessages*> monoforum);
-	void chooseCommunityChat(not_null<Data::CommunityInfo*> community);
 	enum class ChangeStateWay {
 		Default,
 		SkipCallback,
@@ -189,6 +195,7 @@ private:
 		ChangeStateWay useCallback = ChangeStateWay::Default);
 
 	not_null<Chat*> getChat(not_null<Dialogs::Row*> row);
+	not_null<Chat*> getChat(not_null<History*> history);
 	void setActive(int active);
 	void updateUpon(const QPoint &pos);
 
@@ -216,7 +223,9 @@ private:
 	std::vector<not_null<Dialogs::Row*>> _filtered;
 
 	std::map<not_null<PeerData*>, std::unique_ptr<Chat>> _dataMap;
-	base::flat_set<not_null<Data::Thread*>> _selected;
+	std::vector<not_null<Data::Thread*>> _selected;
+	base::flat_map<PeerId, Ui::PeerUserpicView> _memberAvatars;
+	Ui::CommunityUserpicEffect _communityUserpic;
 
 	Fn<void(not_null<Data::Thread*>, bool)> _peerSelectedChangedCallback;
 	bool _hasStoryRepost = false;
@@ -317,9 +326,15 @@ void ShareBox::prepare() {
 	_select->resizeToWidth(st::boxWideWidth);
 	Ui::SendPendingMoveResizeEvents(_select);
 
-	setTitle(_descriptor.titleOverride
-		? std::move(_descriptor.titleOverride)
-		: tr::lng_share_title());
+	auto title = rpl::combine(
+		_descriptor.titleOverride
+			? std::move(_descriptor.titleOverride)
+			: tr::lng_share_title(),
+		_destinationTitle.value(),
+		[](QString title, QString nested) {
+			return nested.isEmpty() ? title : nested;
+		});
+	setTitle(std::move(title));
 
 	_inner = setInnerWidget(
 		object_ptr<Inner>(this, _descriptor, uiShow()),
@@ -327,28 +342,41 @@ void ShareBox::prepare() {
 		getBottomScrollSkip());
 
 	_inner->showTopics = [=](
-			not_null<Data::Forum*> forum,
+			not_null<PeerData*> peer,
 			Fn<QPoint()> anchor,
 			Fn<void(not_null<Data::Thread*>)> chosen) {
 		if (_topics) {
 			return;
 		}
+		const auto originalTop = scrollTop();
 		_recipientQuery = _select->getQuery();
 		_topics = Ui::CreateChild<ShareTopicGrid>(
 			this,
-			forum,
+			peer,
 			_descriptor.filterCallback,
+			[=](QString query) { _select->setQuery(query); },
+			[=](QString title) { _destinationTitle = std::move(title); },
+			[=](not_null<PeerData*> peer) {
+				return _inner->selectionFor(peer);
+			},
+			!_recipientQuery.isEmpty(),
 			[=](not_null<Data::Thread*> thread) {
 				chosen(thread);
-				_recipientQuery.clear();
-				applyFilterUpdate({});
+				if (!IsCommunity(peer) || !_recipientQuery.isEmpty()) {
+					_recipientQuery.clear();
+					applyFilterUpdate({});
+				}
 			},
 			[=] {
 				_inner->topicGrid = nullptr;
 				_topics->deleteLater();
 				_topics = nullptr;
+				_destinationTitle = QString();
 				_select->setQuery(_recipientQuery);
 				updateScrollSkips();
+				if (IsCommunity(peer)) {
+					scrollToY(originalTop);
+				}
 				createButtons();
 				setInnerFocus();
 			});
@@ -356,7 +384,13 @@ void ShareBox::prepare() {
 		_select->clearQuery();
 		updateScrollSkips();
 		createButtons();
-		_topics->open(std::move(anchor), [=] { _inner->update(); });
+		const auto transitionAnchor = [=] {
+			if (IsCommunity(peer)) {
+				scrollToY(originalTop);
+			}
+			return anchor();
+		};
+		_topics->open(transitionAnchor, [=] { _inner->update(); });
 		_select->setInnerFocus();
 	};
 
@@ -477,7 +511,10 @@ void ShareBox::updateScrollSkips() {
 	setInnerTopSkip(getTopScrollSkip(), true);
 	setInnerBottomSkip(getBottomScrollSkip());
 	if (_topics) {
-		_topics->setGeometry(rect().adjusted(0, _select->height(), 0, 0));
+		const auto bottom = _topics->community() ? getBottomScrollSkip() : 0;
+		const auto area = rect().adjusted(0, _select->height(), 0, -bottom);
+		_topics->setHeaderHeight(getTopScrollSkip() - _select->height());
+		_topics->setGeometry(area);
 	}
 }
 
@@ -695,7 +732,7 @@ void ShareBox::showMenu(not_null<Ui::RpWidget*> parent) {
 
 void ShareBox::createButtons() {
 	clearButtons();
-	if (_topics) {
+	if (_topics && !_topics->community()) {
 		addButton(tr::lng_create_group_back(), [=] { _topics->dismiss(); });
 		return;
 	}
@@ -721,7 +758,11 @@ void ShareBox::createButtons() {
 	} else if (_descriptor.copyCallback) {
 		addButton(_copyLinkText.value(), [=] { copyLink(); });
 	}
-	addButton(tr::lng_cancel(), [=] { closeBox(); });
+	if (_topics) {
+		addButton(tr::lng_create_group_back(), [=] { _topics->dismiss(); });
+	} else {
+		addButton(tr::lng_cancel(), [=] { closeBox(); });
+	}
 }
 
 void ShareBox::applyFilterUpdate(const QString &query) {
@@ -954,7 +995,7 @@ ShareBox::Inner::Inner(
 			if (const auto history = row->history()) {
 				if (!history->peer->isSelf()
 					&& (history->asForum()
-						|| JoinedCommunityChats(history->peer)
+						|| IsCommunity(history->peer)
 						|| _descriptor.filterCallback(history))) {
 					_defaultChatsIndexed->addToEnd(history);
 				}
@@ -1290,10 +1331,15 @@ auto ShareBox::Inner::getChat(not_null<Dialogs::Row*> row)
 	if (const auto data = static_cast<Chat*>(row->attached)) {
 		return data;
 	}
-	const auto history = row->history();
+	const auto chat = getChat(row->history());
+	row->attached = chat.get();
+	return chat;
+}
+
+auto ShareBox::Inner::getChat(not_null<History*> history)
+-> not_null<Chat*> {
 	const auto peer = history->peer;
 	if (const auto i = _dataMap.find(peer); i != end(_dataMap)) {
-		row->attached = i->second.get();
 		return i->second.get();
 	}
 	const auto &[i, ok] = _dataMap.emplace(
@@ -1303,7 +1349,6 @@ auto ShareBox::Inner::getChat(not_null<Dialogs::Row*> row)
 		}));
 	updateChatName(i->second.get());
 	initChatRestriction(i->second.get());
-	row->attached = i->second.get();
 	return i->second.get();
 }
 
@@ -1339,6 +1384,29 @@ void ShareBox::Inner::paintChat(
 	auto outerWidth = width();
 	auto photoLeft = (_rowWidth - (_st.item.checkbox.imageRadius * 2)) / 2;
 	auto photoTop = st::sharePhotoTop;
+	const auto community = IsCommunity(chat->peer);
+	const auto members = community
+		? SelectedCommunityPeers(chat->peer, _selected)
+		: std::vector<not_null<PeerData*>>();
+	if (community) {
+		const auto size = _st.item.checkbox.imageRadius * 2;
+		const auto area = style::rtlrect(
+			x + photoLeft,
+			y + photoTop,
+			size,
+			size,
+			width());
+		Ui::PaintCommunityUserpicEffect(
+			p,
+			_communityUserpic,
+			area.x(),
+			area.y(),
+			size,
+			st::windowSubTextFg->c);
+		if (chat->checkbox.checked() != !members.empty()) {
+			chat->checkbox.setChecked(!members.empty());
+		}
+	}
 	chat->checkbox.paint(p, x + photoLeft, y + photoTop, outerWidth);
 
 	if (chat->restriction) {
@@ -1359,7 +1427,25 @@ void ShareBox::Inner::paintChat(
 	auto nameWidth = (_rowWidth - st::shareColumnSkip);
 	auto nameLeft = st::shareColumnSkip / 2;
 	auto nameTop = photoTop + _st.item.checkbox.imageRadius * 2 + st::shareNameTop;
-	chat->name.drawLeftElided(p, x + nameLeft, y + nameTop, nameWidth, outerWidth, 2, style::al_top, 0, -1, 0, true);
+	if (!members.empty()) {
+		PaintCommunitySelection(
+			p,
+			members,
+			_memberAvatars,
+			cellRect(index),
+			y + nameTop);
+		return;
+	}
+	const auto context = Ui::Text::PaintContext{
+		.position = { x + nameLeft, y + nameTop },
+		.outerWidth = outerWidth,
+		.availableWidth = nameWidth,
+		.align = style::al_top,
+		.pausedEmoji = !isActiveWindow(),
+		.elisionLines = 2,
+		.elisionBreakEverywhere = true,
+	};
+	chat->name.draw(p, context);
 }
 
 ShareBox::Inner::Chat::Chat(
@@ -1637,20 +1723,19 @@ void ShareBox::Inner::changeCheckState(Chat *chat) {
 	const auto checked = chat->checkbox.checked();
 	const auto forum = chat->peer->forum();
 	const auto monoforum = chat->peer->monoforum();
-	const auto community = JoinedCommunityChats(chat->peer);
-	if (checked || (!forum && !monoforum && !community)) {
+	const auto community = IsCommunity(chat->peer);
+	if (community) {
+		chooseDestination(chat->peer);
+	} else if (checked || (!forum && !monoforum)) {
 		changePeerCheckState(chat, !checked);
 	} else if (forum) {
-		chooseForumTopic(forum);
+		chooseDestination(chat->peer);
 	} else if (monoforum) {
 		chooseMonoforumSublist(monoforum);
-	} else if (community) {
-		chooseCommunityChat(community);
 	}
 }
 
-void ShareBox::Inner::chooseForumTopic(not_null<Data::Forum*> forum) {
-	const auto peer = forum->peer();
+void ShareBox::Inner::chooseDestination(not_null<PeerData*> peer) {
 	const auto original = cellRect(chatIndex(peer));
 	const auto fallback = mapToGlobal(rect::center(original));
 	const auto anchor = [=] {
@@ -1660,23 +1745,31 @@ void ShareBox::Inner::chooseForumTopic(not_null<Data::Forum*> forum) {
 			: mapToGlobal(rect::center(cellRect(index)));
 	};
 	auto chosen = [=](not_null<Data::Thread*> thread) {
-		const auto row = _chatsIndexed->getRow(thread->owningHistory());
-		if (!row) {
+		const auto chat = getChat(thread->owningHistory());
+		if (chat->checkbox.checked()) {
+			changePeerCheckState(chat, false);
 			return;
 		}
-		const auto chat = getChat(row);
+		if (showLockedError(chat)) {
+			return;
+		}
 		if (const auto topic = thread->asTopic()) {
-			Assert(!chat->topic);
 			chat->topic = topic;
 			chat->topic->destroyed(
 			) | rpl::on_next([=] {
 				changePeerCheckState(chat, false);
 			}, chat->topicLifetime);
 		}
+		if (const auto sublist = thread->asSublist()) {
+			chat->sublist = sublist;
+			sublist->destroyed() | rpl::on_next([=] {
+				changePeerCheckState(chat, false);
+			}, chat->sublistLifetime);
+		}
 		updateChatName(chat);
 		changePeerCheckState(chat, true);
 	};
-	showTopics(forum, anchor, std::move(chosen));
+	showTopics(peer, anchor, std::move(chosen));
 }
 
 void ShareBox::Inner::chooseMonoforumSublist(
@@ -1695,7 +1788,9 @@ void ShareBox::Inner::chooseMonoforumSublist(
 			return;
 		}
 		const auto chat = getChat(row);
-		Assert(!chat->sublist);
+		if (chat->checkbox.checked()) {
+			changePeerCheckState(chat, false);
+		}
 		chat->sublist = sublist;
 		chat->sublist->destroyed(
 		) | rpl::on_next([=] {
@@ -1727,66 +1822,6 @@ void ShareBox::Inner::chooseMonoforumSublist(
 	_show->showBox(std::move(box));
 }
 
-void ShareBox::Inner::chooseCommunityChat(
-		not_null<Data::CommunityInfo*> community) {
-	const auto guard = base::make_weak(this);
-	const auto weak = std::make_shared<base::weak_qptr<Ui::BoxContent>>();
-	auto chosen = [=](not_null<Data::Thread*> thread) {
-		if (const auto strong = *weak) {
-			strong->closeBox();
-		}
-		if (!guard) {
-			return;
-		}
-		const auto history = thread->owningHistory();
-		auto row = _chatsIndexed->getRow(history);
-		if (!row) {
-			row = _chatsIndexed->addToEnd(history).main;
-		}
-		const auto chat = getChat(row);
-		if (chat->checkbox.checked()) {
-			changePeerCheckState(chat, false);
-		}
-		_chatsIndexed->moveToTop(history);
-		refresh();
-		if (const auto topic = thread->asTopic()) {
-			chat->topic = topic;
-			chat->topic->destroyed(
-			) | rpl::on_next([=] {
-				changePeerCheckState(chat, false);
-			}, chat->topicLifetime);
-		}
-		updateChatName(chat);
-		changePeerCheckState(chat, true);
-	};
-	auto initBox = [=](not_null<PeerListBox*> box) {
-		box->addButton(tr::lng_cancel(), [=] {
-			box->closeBox();
-		});
-
-		community->channel()->flagsValue(
-		) | rpl::filter([=](const ChannelData::Flags::Change &update) {
-			using Flag = ChannelData::Flag;
-			return (update.diff & Flag::Community)
-				&& !(update.value & Flag::Community);
-		}) | rpl::on_next([=] {
-			box->closeBox();
-		}, box->lifetime());
-	};
-	auto filter = [=](not_null<Data::Thread*> thread) {
-		return guard
-			&& (thread->asForum() || _descriptor.filterCallback(thread));
-	};
-	auto box = Box<PeerListBox>(
-		std::make_unique<ChooseCommunityChatBoxController>(
-			community,
-			std::move(chosen),
-			std::move(filter)),
-		std::move(initBox));
-	*weak = box.data();
-	_show->showBox(std::move(box));
-}
-
 void ShareBox::Inner::peerUnselected(not_null<PeerData*> peer) {
 	if (const auto i = _dataMap.find(peer); i != end(_dataMap)) {
 		changePeerCheckState(
@@ -1808,10 +1843,12 @@ void ShareBox::Inner::changePeerCheckState(
 	chat->checkbox.setChecked(checked);
 	const auto thread = chatThread(chat);
 	if (checked) {
-		_selected.emplace(thread);
-		setActive(chatIndex(chat->peer));
+		_selected.push_back(thread);
+		if (!topicGrid || !topicGrid->community()) {
+			setActive(chatIndex(chat->peer));
+		}
 	} else {
-		_selected.remove(thread);
+		std::erase(_selected, thread);
 		if (chat->topic) {
 			chat->topicLifetime.destroy();
 			chat->topic = nullptr;
@@ -1823,6 +1860,10 @@ void ShareBox::Inner::changePeerCheckState(
 			updateChatName(chat);
 		}
 	}
+	if (topicGrid) {
+		topicGrid->updateSelection();
+	}
+	update();
 	if (useCallback != ChangeStateWay::SkipCallback
 		&& _peerSelectedChangedCallback) {
 		_peerSelectedChangedCallback(thread, checked);
@@ -1884,7 +1925,7 @@ void ShareBox::Inner::applyChatFilter(FilterId id) {
 			for (const auto &row : list->all()) {
 				if (const auto history = row->history()) {
 					if (history->asForum()
-							|| JoinedCommunityChats(history->peer)
+							|| IsCommunity(history->peer)
 							|| _descriptor.filterCallback(history)) {
 						_customChatsIndexed->addToEnd(history);
 					}
@@ -1924,7 +1965,7 @@ void ShareBox::Inner::peopleReceived(
 				const auto history = _descriptor.session->data().history(
 					peer);
 				if (!history->asForum()
-					&& !JoinedCommunityChats(peer)
+					&& !IsCommunity(peer)
 					&& !_descriptor.filterCallback(history)) {
 					continue;
 				} else if (history && _chatsIndexed->getRow(history)) {
@@ -1971,14 +2012,14 @@ not_null<Data::Thread*> ShareBox::Inner::chatThread(
 }
 
 std::vector<not_null<Data::Thread*>> ShareBox::Inner::selected() const {
-	auto result = std::vector<not_null<Data::Thread*>>();
-	result.reserve(_dataMap.size());
-	for (const auto &[peer, chat] : _dataMap) {
-		if (chat->checkbox.checked()) {
-			result.push_back(chatThread(chat.get()));
-		}
-	}
-	return result;
+	return _selected;
+}
+
+Data::Thread *ShareBox::Inner::selectionFor(not_null<PeerData*> peer) const {
+	const auto i = _dataMap.find(peer);
+	return (i != end(_dataMap) && i->second->checkbox.checked())
+		? chatThread(i->second.get()).get()
+		: nullptr;
 }
 
 ChatHelpers::ForwardedMessagePhraseArgs CreateForwardedMessagePhraseArgs(

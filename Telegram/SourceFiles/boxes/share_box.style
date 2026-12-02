@@ -42,4 +42,13 @@ sharePickerCell: PeerPickerCell {
 	photoTop: sharePhotoTop;
 	nameTop: shareNameTop;
 	columnSkip: shareColumnSkip;
+	smallAvatar: 16px;
+	labelGap: 2px;
+	stackStepMin: 4px;
+	stackStepMax: 10px;
+	rowAvatar: 42px;
+	rowInset: 12px;
 }
+shareCommunityColumnWidth: 72px;
+shareCommunityListRowHeight: 60px;
+shareCommunityGridRowHeight: 100px;
