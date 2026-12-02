@@ -1263,11 +1263,11 @@ int32 Fader::updateOnePlayback(Mixer::Track *track, bool &hasPlaying, bool &hasF
 				|| IsStoppedAtEnd(track->state.state)));
 	const auto positionInBuffered = stoppedAtEnd
 		? track->withSpeed.bufferedLength
-		: std::max(
+		: std::max<int64>(
 			alSampleOffset - alGetSourceLatencyFrames(
 				track->stream.source,
 				track->state.frequency),
-			ALint(0));
+			-track->withSpeed.bufferedPosition);
 	const auto waitingForDataOld = track->state.waitingForData;
 	track->state.waitingForData = stoppedAtEnd
 		&& (track->state.state != State::Stopping);
