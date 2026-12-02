@@ -225,7 +225,7 @@ public:
 
 private:
 	void paintEvent(QPaintEvent *event) override {
-		auto p = Painter(this);
+		auto p = QPainter(this);
 		if (_icon) {
 			_icon->paintInCenter(p, rect());
 			if (_resetPending && !_icon->animating()) {
@@ -262,6 +262,7 @@ private:
 	std::unique_ptr<Lottie::Icon> _icon;
 	bool _hovered = false;
 	bool _resetPending = false;
+
 };
 
 std::vector<QColor> PaletteColors() {

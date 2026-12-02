@@ -543,7 +543,7 @@ void Editor::Inner::selectSkipPage(int delta, int direction) {
 }
 
 void Editor::Inner::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	p.setFont(st::boxTitleFont);
 	p.setPen(st::windowFg);
@@ -913,7 +913,7 @@ void Editor::focusInEvent(QFocusEvent *e) {
 }
 
 void Editor::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	p.fillRect(e->rect(), st::dialogsBg);
 

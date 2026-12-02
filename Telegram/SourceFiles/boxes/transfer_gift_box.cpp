@@ -879,7 +879,7 @@ void MoveToWalletBox(
 		-> PaintRoundImageCallback override {
 			const auto toWallet = _toWallet;
 			return [=](
-					Painter &p,
+					QPainter &p,
 					int x,
 					int y,
 					int outerWidth,
@@ -1432,7 +1432,7 @@ object_ptr<Ui::GenericBox> MakeResaleGiftPriceChangeBox(
 }
 
 void PaintGiftMoveUserpic(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,

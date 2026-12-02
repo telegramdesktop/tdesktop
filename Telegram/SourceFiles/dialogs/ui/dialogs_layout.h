@@ -10,6 +10,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/ui/dialogs_quick_action_context.h"
 #include "ui/cached_round_corners.h"
 
+class QPainter;
+
 namespace style {
 struct DialogRow;
 struct VerifiedBadge;
@@ -92,12 +94,12 @@ extern const char kOptionDialogsMuteIcon[];
 class RowPainter {
 public:
 	static void Paint(
-		Painter &p,
+		QPainter &p,
 		not_null<const Row*> row,
 		VideoUserpic *videoUserpic,
 		const PaintContext &context);
 	static void Paint(
-		Painter &p,
+		QPainter &p,
 		not_null<const FakeRow*> row,
 		const PaintContext &context);
 	static QRect SendActionAnimationRect(
@@ -106,12 +108,13 @@ public:
 		QRect rect,
 		int fullWidth,
 		bool textUpdated);
+
 };
 
 [[nodiscard]] int CollapsedRowTextBaseline();
 
 void PaintCollapsedRow(
-	Painter &p,
+	QPainter &p,
 	const BasicRow &row,
 	Data::Folder *folder,
 	const QString &text,

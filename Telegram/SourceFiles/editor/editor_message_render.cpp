@@ -316,7 +316,7 @@ QImage MessageRenderer::renderFull(int ratio) {
 	result.setDevicePixelRatio(ratio);
 	result.fill(Qt::transparent);
 
-	auto p = Painter(&result);
+	auto p = QPainter(&result);
 	auto hq = PainterHighQualityEnabler(p);
 	const auto rect = Rect(full);
 	auto context = _theme->preparePaintContext(
@@ -331,7 +331,7 @@ QImage MessageRenderer::renderFull(int ratio) {
 	return result;
 }
 
-void MessageRenderer::paintUserpic(Painter &p, int width, int height) {
+void MessageRenderer::paintUserpic(QPainter &p, int width, int height) {
 	if (!_element->displayFromPhoto()) {
 		return;
 	}

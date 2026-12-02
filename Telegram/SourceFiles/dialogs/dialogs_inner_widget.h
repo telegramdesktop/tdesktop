@@ -24,6 +24,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/rp_widget.h"
 #include "ui/userpic_view.h"
 
+class QPainter;
+
 namespace style {
 struct DialogRow;
 struct DialogRightButton;
@@ -435,12 +437,12 @@ private:
 	void invalidateCachedRow(uint64 rowId);
 	void invalidateLoadedUserpics();
 	void paintCachedRowOverlays(
-		Painter &p,
+		QPainter &p,
 		not_null<Row*> row,
 		uint64 rowId,
 		const Ui::PaintContext &context);
 	void paintAnimatedPreview(
-		Painter &p,
+		QPainter &p,
 		not_null<Ui::MessageView*> view,
 		CachedRow &cached,
 		const Ui::PaintContext &context);
@@ -515,50 +517,19 @@ private:
 	[[nodiscard]] bool communityModeShown() const;
 
 	void paintCollapsedRows(
-		Painter &p,
+		QPainter &p,
 		QRect clip) const;
 	void paintCollapsedRow(
-		Painter &p,
+		QPainter &p,
 		not_null<const CollapsedRow*> row,
 		bool selected) const;
 	void paintPeerSearchResult(
-		Painter &p,
+		QPainter &p,
 		not_null<const PeerSearchResult*> result,
 		const Ui::PaintContext &context);
 	void paintSearchTags(
-		Painter &p,
+		QPainter &p,
 		const Ui::PaintContext &context) const;
-	//void paintSearchInChat(
-	//	Painter &p,
-	//	const Ui::PaintContext &context) const;
-	//void paintSearchInPeer(
-	//	Painter &p,
-	//	not_null<PeerData*> peer,
-	//	Ui::PeerUserpicView &userpic,
-	//	int top,
-	//	const Ui::Text::String &text) const;
-	//void paintSearchInSaved(
-	//	Painter &p,
-	//	int top,
-	//	const Ui::Text::String &text) const;
-	//void paintSearchInReplies(
-	//	Painter &p,
-	//	int top,
-	//	const Ui::Text::String &text) const;
-	//void paintSearchInTopic(
-	//	Painter &p,
-	//	const Ui::PaintContext &context,
-	//	not_null<Data::ForumTopic*> topic,
-	//	Ui::PeerUserpicView &userpic,
-	//	int top,
-	//	const Ui::Text::String &text) const;
-	//template <typename PaintUserpic>
-	//void paintSearchInFilter(
-	//	Painter &p,
-	//	PaintUserpic paintUserpic,
-	//	int top,
-	//	const style::icon *icon,
-	//	const Ui::Text::String &text) const;
 	[[nodiscard]] bool archiveSearchActive() const;
 	[[nodiscard]] bool communitySearchActive() const;
 	void updateSearchIn();

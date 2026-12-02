@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "history/view/media/history_view_media.h"
 
+class QPainter;
+
 namespace Ui {
 class RippleAnimation;
 } // namespace Ui
@@ -50,7 +52,7 @@ public:
 		return {};
 	}
 	virtual void draw(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &geometry) = 0;
 	[[nodiscard]] virtual ClickHandlerPtr createViewLink() = 0;
@@ -70,6 +72,7 @@ public:
 
 	[[nodiscard]] virtual bool hasHeavyPart() = 0;
 	virtual void unloadHeavyPart() = 0;
+
 };
 
 class ServiceBox final : public Media {
@@ -82,7 +85,7 @@ public:
 	QSize countOptimalSize() override;
 	QSize countCurrentSize(int newWidth) override;
 
-	void draw(Painter &p, const PaintContext &context) const override;
+	void draw(QPainter &p, const PaintContext &context) const override;
 	TextState textState(QPoint point, StateRequest request) const override;
 
 	[[nodiscard]] bool toggleSelectionByHandlerClick(

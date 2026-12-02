@@ -122,7 +122,7 @@ void DetailedSettingsButton::onStateChanged(
 }
 
 void DetailedSettingsButton::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto over = isOver() || isDown();
 	p.fillRect(
 		e->rect(),

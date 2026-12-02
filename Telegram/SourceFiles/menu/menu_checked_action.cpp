@@ -12,11 +12,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/premium_graphics.h"
 #include "ui/widgets/menu/menu_action.h"
 #include "ui/widgets/popup_menu.h"
-#include "ui/painter.h"
 
 #include "styles/style_media_player.h"
 #include "styles/style_widgets.h"
 
+#include <QtGui/QPainter>
 #include <QtSvg/QSvgRenderer>
 
 namespace {
@@ -130,7 +130,7 @@ ActiveColorAction::ActiveColorAction(
 void ActiveColorAction::paintEvent(QPaintEvent *e) {
 	Ui::Menu::Action::paintEvent(e);
 
-	Painter p(this);
+	auto p = QPainter(this);
 	if (_active && _activeIcon) {
 		_activeIcon->paint(
 			p,
@@ -187,7 +187,7 @@ void CheckedAction::paintEvent(QPaintEvent *e) {
 		return;
 	}
 
-	Painter p(this);
+	auto p = QPainter(this);
 	const auto &icon = st::mediaPlayerMenuCheck;
 	const auto left = width() - st().itemRightSkip - icon.width();
 	const auto top = (height() - icon.height()) / 2;

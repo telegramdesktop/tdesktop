@@ -15,6 +15,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 #include "styles/style_widgets.h"
 
+#include <QtGui/QPainter>
+
 namespace HistoryView::ReplyButton {
 namespace {
 

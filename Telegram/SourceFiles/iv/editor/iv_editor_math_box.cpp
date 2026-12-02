@@ -162,7 +162,7 @@ void MathPreview::relayout() {
 }
 
 void MathPreview::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(st::ivFormulaPreviewBg);

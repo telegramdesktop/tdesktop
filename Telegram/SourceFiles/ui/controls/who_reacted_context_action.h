@@ -12,6 +12,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text_custom_emoji.h"
 #include "ui/widgets/menu/menu_item_base.h"
 
+class QPainter;
+
 namespace Ui {
 
 class PopupMenu;
@@ -116,7 +118,7 @@ private:
 	QPoint prepareRippleStartPosition() const override;
 	QImage prepareRippleMask() const override;
 
-	void paint(Painter &&p);
+	void paint(QPainter &&p);
 	void refreshDimensions();
 	[[nodiscard]] bool closeAffordanceActive() const;
 	void refreshCloseMouseTracking();

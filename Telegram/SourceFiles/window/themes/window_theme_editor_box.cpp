@@ -138,7 +138,7 @@ BackgroundSelector::BackgroundSelector(
 }
 
 void BackgroundSelector::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	const auto left = _thumbnailSize + st::themesSmallSkip;
 
@@ -163,7 +163,7 @@ void BackgroundSelector::updateThumbnail() {
 		QImage::Format_ARGB32_Premultiplied);
 	back.setDevicePixelRatio(style::DevicePixelRatio());
 	{
-		Painter p(&back);
+		auto p = QPainter(&back);
 		auto hq = PainterHighQualityEnabler(p);
 
 		const auto &pix = _background;

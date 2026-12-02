@@ -109,14 +109,14 @@ QImage CommunityServiceUserpic::image(int size) {
 		_frame.fill(Qt::transparent);
 
 		if (hasUserpic) {
-			auto p = Painter(&_frame);
+			auto p = QPainter(&_frame);
 			_community->paintUserpic(p, _subscribed->view, {
 				.position = QPoint(),
 				.size = size,
 				.shape = Ui::PeerUserpicShape::Forum,
 			});
 		} else {
-			auto p = Painter(&_frame);
+			auto p = QPainter(&_frame);
 			auto hq = PainterHighQualityEnabler(p);
 			const auto radius = size * Ui::ForumUserpicRadiusMultiplier();
 			p.setPen(Qt::NoPen);

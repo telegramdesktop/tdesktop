@@ -29,10 +29,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/confirm_box.h"
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
-#include "ui/painter.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat.h"
+
+#include <QtGui/QPainter>
 
 namespace HistoryView {
 namespace {
@@ -112,7 +113,7 @@ void ShowUserpicSuggestion(
 		QImage::Format_ARGB32_Premultiplied);
 	frame.fill(Qt::transparent);
 	frame.setDevicePixelRatio(ratio);
-	auto p = Painter(&frame);
+	auto p = QPainter(&frame);
 	strong->paintUserpicFrame(p, QPoint(0, 0), false);
 	p.end();
 	return frame;
@@ -251,7 +252,7 @@ ClickHandlerPtr UserpicSuggestion::createViewLink() {
 }
 
 void UserpicSuggestion::draw(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &geometry) {
 	p.translate(geometry.topLeft());

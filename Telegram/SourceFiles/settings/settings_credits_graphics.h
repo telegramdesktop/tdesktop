@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+class QPainter;
+
 template <typename Object>
 class object_ptr;
 
@@ -244,7 +246,7 @@ void ShowRefundInfoBox(
 
 [[nodiscard]] object_ptr<Ui::RpWidget> GenericEntryPhoto(
 	not_null<Ui::RpWidget*> parent,
-	Fn<Fn<void(Painter &, int, int, int, int)>(Fn<void()> update)> callback,
+	Fn<Fn<void(QPainter &, int, int, int, int)>(Fn<void()> update)> callback,
 	int photoSize);
 
 [[nodiscard]] object_ptr<Ui::RpWidget> HistoryEntryPhoto(

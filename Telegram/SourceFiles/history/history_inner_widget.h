@@ -27,6 +27,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtGui/QPainterPath>
 
+class QPainter;
+
 struct ClickContext;
 struct ClickHandlerContext;
 struct HistorySelectedTextParts;
@@ -441,7 +443,7 @@ private:
 	void performDrag();
 
 	void paintEmpty(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		int width,
 		int height);

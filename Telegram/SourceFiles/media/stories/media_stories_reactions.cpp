@@ -450,7 +450,7 @@ not_null<HistoryView::ElementDelegate*> ReactionView::delegate() {
 }
 
 void ReactionView::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	if (!_size) {
 		return;
 	}
@@ -643,7 +643,7 @@ bool WeatherView::contains(QPoint point) {
 }
 
 void WeatherView::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	ClipToContentRect(p, _contentRect, geometry());
 	if (_background.size() != size() * style::DevicePixelRatio()) {
 		cacheBackground();

@@ -324,7 +324,7 @@ void CardFloat::paint(QRect clip) {
 	if (!shown() || !_fold.valid) {
 		return;
 	}
-	auto p = Painter(_layer.get());
+	auto p = QPainter(_layer.get());
 	paintShadow(p);
 	_paint(p, _fold, clip);
 }

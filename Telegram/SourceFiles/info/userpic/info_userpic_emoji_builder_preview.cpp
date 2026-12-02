@@ -18,6 +18,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/painter.h"
 #include "ui/rect.h"
 
+#include "styles/style_basic.h"
+
 namespace UserpicBuilder {
 
 PreviewPainter::PreviewPainter(int size)

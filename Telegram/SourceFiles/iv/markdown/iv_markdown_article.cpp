@@ -30,6 +30,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_iv.h"
 #include "styles/style_widgets.h"
 
+#include <QtGui/QPainter>
 #include <algorithm>
 #include <limits>
 #include <map>
@@ -3779,7 +3780,7 @@ public:
 
 	void setVisibleTopBottom(int visibleTop, int visibleBottom);
 
-	void paint(Painter &p, const MarkdownArticlePaintContext &context);
+	void paint(QPainter &p, const MarkdownArticlePaintContext &context);
 
 	[[nodiscard]] MarkdownArticleHitTestResult hitTest(
 		QPoint point,
@@ -4597,7 +4598,7 @@ void MarkdownArticle::Impl::setVisibleTopBottom(int visibleTop, int visibleBotto
 }
 
 void MarkdownArticle::Impl::paint(
-		Painter &p,
+		QPainter &p,
 		const MarkdownArticlePaintContext &context) {
 	const auto &st = layoutStyle();
 	auto local = context;
@@ -7070,7 +7071,7 @@ void MarkdownArticle::setVisibleTopBottom(int visibleTop, int visibleBottom) {
 }
 
 void MarkdownArticle::paint(
-		Painter &p,
+		QPainter &p,
 		const MarkdownArticlePaintContext &context) const {
 	_impl->paint(p, context);
 }

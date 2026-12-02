@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "history/view/media/history_view_media.h"
 
+class QPainter;
+
 namespace Ui {
 class DynamicImage;
 class RippleAnimation;
@@ -21,7 +23,7 @@ public:
 	explicit SimilarChannels(not_null<Element*> parent);
 	~SimilarChannels();
 
-	void draw(Painter &p, const PaintContext &context) const override;
+	void draw(QPainter &p, const PaintContext &context) const override;
 	TextState textState(QPoint point, StateRequest request) const override;
 
 	void clickHandlerActiveChanged(

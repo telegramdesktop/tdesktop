@@ -636,10 +636,10 @@ private:
 	void setupControls(View &&view);
 	int countAvailableWidth() const;
 	void radialAnimationCallback();
-	void paintCheck(Painter &p);
-	void paintRadio(Painter &p);
-	void paintChosen(Painter &p);
-	void paintMenuToggle(Painter &p);
+	void paintCheck(QPainter &p);
+	void paintRadio(QPainter &p);
+	void paintChosen(QPainter &p);
+	void paintMenuToggle(QPainter &p);
 	void showMenu();
 	void fillMenu(const AddAction &addAction);
 
@@ -962,7 +962,7 @@ int ProxyRow::resizeGetHeight(int newWidth) {
 }
 
 void ProxyRow::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	if (!_view.deleted) {
 		paintRipple(p, 0, 0);
@@ -1053,7 +1053,7 @@ void ProxyRow::paintEvent(QPaintEvent *e) {
 	top += st::normalFont->height + st::proxyRowPadding.bottom();
 }
 
-void ProxyRow::paintCheck(Painter &p) {
+void ProxyRow::paintCheck(QPainter &p) {
 	const auto selecting = _selectingAnimation.value(_selecting ? 1. : 0.);
 	const auto opacity = p.opacity();
 	if (selecting < 1.) {
@@ -1067,7 +1067,7 @@ void ProxyRow::paintCheck(Painter &p) {
 	p.setOpacity(opacity);
 }
 
-void ProxyRow::paintChosen(Painter &p) {
+void ProxyRow::paintChosen(QPainter &p) {
 	const auto &radio = st::defaultRadio;
 	const auto size = st::proxyRowCheck.size;
 	const auto left = st::proxyRowPadding.left()
@@ -1087,7 +1087,7 @@ void ProxyRow::paintChosen(Painter &p) {
 	_check.paint(p, left, top, width());
 }
 
-void ProxyRow::paintMenuToggle(Painter &p) {
+void ProxyRow::paintMenuToggle(QPainter &p) {
 	if (!_menuToggle->isHidden()) {
 		return;
 	}
@@ -1105,7 +1105,7 @@ void ProxyRow::paintMenuToggle(Painter &p) {
 	p.setOpacity(opacity);
 }
 
-void ProxyRow::paintRadio(Painter &p) {
+void ProxyRow::paintRadio(QPainter &p) {
 	const auto loading = _progress
 		? _progress->computeState()
 		: Ui::RadialState{ 0., 0, arc::kFullLength };

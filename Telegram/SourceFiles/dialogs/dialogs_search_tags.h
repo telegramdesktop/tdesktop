@@ -9,7 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/weak_ptr.h"
 
-class Painter;
+class QPainter;
 
 namespace Data {
 class Session;
@@ -43,7 +43,7 @@ public:
 	[[nodiscard]] rpl::producer<Data::ReactionId> menuRequests() const;
 
 	void paint(
-		Painter &p,
+		QPainter &p,
 		QPoint position,
 		crl::time now,
 		bool paused) const;
@@ -65,7 +65,7 @@ private:
 	[[nodiscard]] std::vector<Data::ReactionId> collectSelected() const;
 	[[nodiscard]] QColor bgColor(bool selected, bool promo) const;
 	[[nodiscard]] const QImage &validateBg(bool selected, bool promo) const;
-	void paintAdditionalText(Painter &p, QPoint position, bool paused) const;
+	void paintAdditionalText(QPainter &p, QPoint position, bool paused) const;
 	void paintBackground(QPainter &p, QRect geometry, const Tag &tag) const;
 	void paintText(QPainter &p, QRect geometry, const Tag &tag) const;
 

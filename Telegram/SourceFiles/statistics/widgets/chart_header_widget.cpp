@@ -7,9 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "statistics/widgets/chart_header_widget.h"
 
-#include "ui/painter.h"
-
+#include "styles/style_basic.h"
 #include "styles/style_statistics.h"
+
+#include <QtGui/QPainter>
 
 namespace Statistic {
 
@@ -40,7 +41,7 @@ void Header::setSubTitle(QString subTitle) {
 }
 
 void Header::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	p.fillRect(rect(), st::boxBg);
 

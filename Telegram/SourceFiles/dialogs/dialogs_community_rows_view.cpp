@@ -11,6 +11,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_row.h"
 #include "history/history.h"
 
+#include <QtGui/QPainter>
+
 namespace Dialogs {
 
 CommunityRowsView::CommunityRowsView() = default;
@@ -91,7 +93,7 @@ bool CommunityRowsView::contains(not_null<History*> history) const {
 }
 
 void CommunityRowsView::paint(
-		Painter &p,
+		QPainter &p,
 		QRect clip,
 		Fn<void(not_null<Row*>, int index, int top)> paintRow) const {
 	if (_rows.empty() || clip.top() >= height()) {

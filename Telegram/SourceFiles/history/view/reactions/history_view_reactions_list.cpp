@@ -30,11 +30,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
 #include "ui/widgets/popup_menu.h"
-#include "ui/painter.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_menu_icons.h"
 #include "styles/style_widgets.h"
+
+#include <QtGui/QPainter>
 
 namespace HistoryView::Reactions {
 namespace {
@@ -62,7 +63,7 @@ public:
 	QMargins rightActionMargins() const override;
 	bool rightActionDisabled() const override;
 	void rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -211,7 +212,7 @@ bool Row::rightActionDisabled() const {
 }
 
 void Row::rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,

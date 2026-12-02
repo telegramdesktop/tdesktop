@@ -16,10 +16,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_row.h"
 #include "history/history.h"
 #include "main/main_session.h"
-#include "ui/painter.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_dialogs.h"
+
+#include <QtGui/QPainter>
 
 namespace Dialogs {
 namespace {
@@ -152,7 +153,7 @@ int CommunityChatsList::resizeGetHeight(int newWidth) {
 }
 
 void CommunityChatsList::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	const auto clip = e->rect();
 	p.fillRect(clip, st::dialogsBg);

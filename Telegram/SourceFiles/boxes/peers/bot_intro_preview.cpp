@@ -219,7 +219,7 @@ void Preview::paintEvent(QPaintEvent *e) {
 	if (!view) {
 		return;
 	}
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	const auto clip = e->rect();
 	p.setClipRect(clip);

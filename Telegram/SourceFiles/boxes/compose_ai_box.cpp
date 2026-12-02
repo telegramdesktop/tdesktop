@@ -645,7 +645,7 @@ ComposeAiMode ComposeAiModeButton::mode() const {
 }
 
 void ComposeAiModeButton::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 	auto hq = PainterHighQualityEnabler(p);
 
 	const auto radius = ComposeAiPillRadius(height());
@@ -756,7 +756,7 @@ int ComposeAiModeTabs::resizeGetHeight(int newWidth) {
 }
 
 void ComposeAiModeTabs::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(st::aiComposeTabsBg);
@@ -1120,7 +1120,7 @@ int ComposeAiPreviewCard::resizeGetHeight(int newWidth) {
 }
 
 void ComposeAiPreviewCard::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(st::aiComposeCardBg);
@@ -1300,7 +1300,7 @@ void ComposeAiRichBody::paintEvent(QPaintEvent *e) {
 		_paletteVersion = _style->paletteVersion();
 		_article.invalidatePaletteCache();
 	}
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	auto context = Iv::Markdown::MarkdownArticlePaintContext(
 		_theme->preparePaintContext(
 			_style.get(),

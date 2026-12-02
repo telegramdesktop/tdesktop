@@ -20,6 +20,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/cached_round_corners.h"
 #include "ui/rp_widget.h"
 
+class QPainter;
+
 namespace InlineBots {
 struct ResultSelected;
 } // namespace InlineBots
@@ -452,7 +454,7 @@ protected:
 	void preventHideWithBox(base::weak_qptr<Ui::BoxContent> weak);
 
 	void paintEmptySearchResults(
-		Painter &p,
+		QPainter &p,
 		const style::icon &icon,
 		const QString &text,
 		bool skipIcon = false) const;

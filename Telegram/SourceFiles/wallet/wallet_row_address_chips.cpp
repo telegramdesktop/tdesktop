@@ -222,7 +222,7 @@ not_null<Ui::RpWidget*> AddHistoryRowTitle(
 		int lineHeight,
 		style::margins margins,
 		not_null<QWidget*> button,
-		Fn<void(Fn<void(Painter&)>)> paintUnderRipple) {
+		Fn<void(Fn<void(QPainter&)>)> paintUnderRipple) {
 	if (auto chips = AddressChips::FromAddress(address)) {
 		const auto label = container->add(
 			object_ptr<AddressChipsLabel>(
@@ -231,7 +231,7 @@ not_null<Ui::RpWidget*> AddHistoryRowTitle(
 				title,
 				lineHeight),
 			margins);
-		paintUnderRipple([=](Painter &p) {
+		paintUnderRipple([=](QPainter &p) {
 			label->chips().paintPlates(
 				p,
 				Ui::MapFrom(button, label, label->rect()));

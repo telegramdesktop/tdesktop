@@ -41,6 +41,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_iv.h"
 #include "styles/style_menu_icons.h"
 
+#include <QtGui/QPainter>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QMimeData>
 #include <QtCore/QPointer>
@@ -485,7 +486,7 @@ void MarkdownDocumentWidget::paintEvent(QPaintEvent *e) {
 	if (!_article) {
 		return;
 	}
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto scale = zoomScale();
 	const auto clip = (scale == 1.)
 		? e->rect()

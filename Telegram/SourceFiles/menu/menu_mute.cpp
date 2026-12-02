@@ -25,10 +25,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/menu/menu_action.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/popup_menu.h"
-#include "ui/painter.h"
 
 #include "styles/style_info.h" // infoTopBarMenu
 #include "styles/style_menu_icons.h"
+
+#include <QtGui/QPainter>
 
 namespace MuteMenu {
 namespace {
@@ -119,7 +120,7 @@ MuteItem::MuteItem(
 }
 
 void MuteItem::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	const auto progress = _animation.value(_isMuted ? 1. : 0.);
 	const auto color = anim::color(

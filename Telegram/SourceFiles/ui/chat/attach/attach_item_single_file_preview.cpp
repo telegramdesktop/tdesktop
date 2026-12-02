@@ -17,9 +17,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/text/format_song_name.h"
 #include "ui/text/format_values.h"
-#include "ui/painter.h"
 
 #include "styles/style_chat.h"
+
+#include <QtGui/QPainter>
 
 namespace Ui {
 namespace {
@@ -90,7 +91,7 @@ void ItemSingleFilePreview::preparePreview(not_null<DocumentData*> document) {
 					st::attachPreviewLayout.thumbSize);
 				auto thumb = QPixmap(size);
 				thumb.fill(Qt::transparent);
-				Painter p(&thumb);
+				auto p = QPainter(&thumb);
 
 				HistoryView::DrawThumbnailAsSongCover(
 					p,

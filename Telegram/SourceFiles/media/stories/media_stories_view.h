@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+class QPainter;
 class ClickHandlerHost;
 
 namespace Calls {
@@ -106,7 +107,7 @@ public:
 	void showFullCaption();
 
 	[[nodiscard]] QMargins repostCaptionPadding() const;
-	void drawRepostInfo(Painter &p, int x, int y, int availableWidth) const;
+	void drawRepostInfo(QPainter &p, int x, int y, int availableWidth) const;
 	[[nodiscard]] RepostClickHandler lookupRepostHandler(
 		QPoint position) const;
 

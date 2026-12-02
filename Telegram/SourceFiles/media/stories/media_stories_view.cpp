@@ -15,6 +15,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/stories/media_stories_reply.h"
 #include "media/stories/media_stories_slider.h"
 
+#include <QtGui/QPainter>
+
 namespace Media::Stories {
 
 View::View(not_null<Delegate*> delegate)
@@ -164,7 +166,7 @@ QMargins View::repostCaptionPadding() const {
 }
 
 void View::drawRepostInfo(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int availableWidth) const {

@@ -632,7 +632,7 @@ void DragArea::setIcon(const style::icon *icon) {
 }
 
 void DragArea::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	const auto opacity = _a_opacity.value(_hiding ? 0. : 1.);
 	if (!_a_opacity.animating() && _hiding) {

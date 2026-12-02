@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_send_progress.h"
 #include "ui/effects/send_action_animations.h"
 
+class QPainter;
 class UserData;
 
 namespace Main {
@@ -34,7 +35,7 @@ public:
 	void setTopic(Data::ForumTopic *topic);
 
 	bool paint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int availableWidth,

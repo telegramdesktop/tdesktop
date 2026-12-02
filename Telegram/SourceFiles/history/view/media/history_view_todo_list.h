@@ -12,6 +12,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/media/history_view_media.h"
 #include "ui/effects/animations.h"
 
+class QPainter;
+
 namespace Ui {
 class RippleAnimation;
 class FireworksAnimation;
@@ -29,7 +31,7 @@ public:
 		Element *replacing);
 	~TodoList();
 
-	void draw(Painter &p, const PaintContext &context) const override;
+	void draw(QPainter &p, const PaintContext &context) const override;
 	TextState textState(QPoint point, StateRequest request) const override;
 
 	bool toggleSelectionByHandlerClick(const ClickHandlerPtr &p) const override {
@@ -53,7 +55,7 @@ public:
 	TextForMimeData selectedText(TextSelection selection) const override;
 
 	void paintBubbleFireworks(
-		Painter &p,
+		QPainter &p,
 		const QRect &bubble,
 		crl::time ms) const override;
 
@@ -92,7 +94,7 @@ private:
 	void setupPreviousState(const std::vector<TodoTaskInfo> &info);
 
 	int paintTask(
-		Painter &p,
+		QPainter &p,
 		const Task &task,
 		int left,
 		int top,
@@ -100,19 +102,19 @@ private:
 		int outerWidth,
 		const PaintContext &context) const;
 	void paintRadio(
-		Painter &p,
+		QPainter &p,
 		const Task &task,
 		int left,
 		int top,
 		const PaintContext &context) const;
 	void paintStatus(
-		Painter &p,
+		QPainter &p,
 		const Task &task,
 		int left,
 		int top,
 		const PaintContext &context) const;
 	void paintBottom(
-		Painter &p,
+		QPainter &p,
 		int left,
 		int top,
 		int paintw,

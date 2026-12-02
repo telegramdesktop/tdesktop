@@ -25,6 +25,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/section_widget.h"
 #include "window/window_session_controller.h"
 
+class QPainter;
+
 enum class SendMediaType;
 class MessageLinksParser;
 struct InlineBotQuery;
@@ -670,9 +672,9 @@ private:
 
 	void sendInlineResult(InlineBots::ResultSelected result);
 
-	void drawField(Painter &p, const QRect &rect);
+	void drawField(QPainter &p, const QRect &rect);
 	void paintEditHeader(
-		Painter &p,
+		QPainter &p,
 		const QRect &rect,
 		int left,
 		int top) const;

@@ -28,6 +28,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/dragging_scroll_manager.h"
 #include "ui/rp_widget.h"
 
+class QPainter;
+
 struct ClickHandlerContext;
 struct HistorySelectedTextParts;
 
@@ -202,7 +204,7 @@ public:
 		FullMsgId context,
 		bool showInMediaView) = 0;
 	virtual void listPaintEmpty(
-		Painter &p,
+		QPainter &p,
 		const Ui::ChatPaintContext &context) = 0;
 	virtual QString listElementAuthorRank(not_null<const Element*> view) = 0;
 	virtual bool listElementHideTopicButton(not_null<const Element*> view) = 0;
@@ -254,6 +256,7 @@ public:
 	virtual bool listShowForumThreadBars() const { return false; }
 	virtual AboutView *listAboutView() { return nullptr; }
 	virtual bool listInvertedOrder() { return false; }
+
 };
 
 class WindowListDelegate : public ListDelegate {
@@ -977,16 +980,16 @@ private:
 		not_null<const HistoryView::Element*> view);
 
 	void paintUserpics(
-		Painter &p,
+		QPainter &p,
 		const Ui::ChatPaintContext &context,
 		QRect clip);
 	VideoUserpic *validateVideoUserpic(not_null<PeerData*> peer);
 	void paintDates(
-		Painter &p,
+		QPainter &p,
 		const Ui::ChatPaintContext &context,
 		QRect clip);
 	void paintForumThreadBars(
-		Painter &p,
+		QPainter &p,
 		const Ui::ChatPaintContext &context,
 		QRect clip);
 

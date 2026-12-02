@@ -168,7 +168,7 @@ void ValidateBackgroundEmoji(
 				QImage::Format_ARGB32_Premultiplied);
 			data->firstGiftFrame.fill(Qt::transparent);
 			data->firstGiftFrame.setDevicePixelRatio(style::DevicePixelRatio());
-			auto p = Painter(&data->firstGiftFrame);
+			auto p = QPainter(&data->firstGiftFrame);
 			data->gift->paint(p, {
 				.textColor = QColor(255, 255, 255),
 				.position = QPoint(0, 0),
@@ -197,7 +197,7 @@ void ValidateBackgroundEmoji(
 			QImage::Format_ARGB32_Premultiplied);
 		data->firstFrameMask.fill(Qt::transparent);
 		data->firstFrameMask.setDevicePixelRatio(style::DevicePixelRatio());
-		auto p = Painter(&data->firstFrameMask);
+		auto p = QPainter(&data->firstFrameMask);
 		data->emoji->paint(p, {
 			.textColor = QColor(255, 255, 255),
 			.position = QPoint(0, 0),
@@ -824,7 +824,7 @@ QSize Reply::countMultilineOptimalSize(
 }
 
 void Reply::paint(
-		Painter &p,
+		QPainter &p,
 		not_null<const Element*> view,
 		const Ui::ChatPaintContext &context,
 		int x,

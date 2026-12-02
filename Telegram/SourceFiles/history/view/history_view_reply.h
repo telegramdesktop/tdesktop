@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "history/view/history_view_element.h"
 
+class QPainter;
+
 namespace Data {
 class Session;
 } // namespace Data
@@ -93,7 +95,7 @@ public:
 	bool expand();
 
 	void paint(
-		Painter &p,
+		QPainter &p,
 		not_null<const Element*> view,
 		const Ui::ChatPaintContext &context,
 		int x,

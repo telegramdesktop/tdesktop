@@ -154,7 +154,7 @@ NSImage *CreateNSImageFromEmoji(EmojiPtr emoji) {
 	image.setDevicePixelRatio(style::DevicePixelRatio());
 	image.fill(Qt::black);
 	{
-		Painter paint(&image);
+		auto paint = QPainter(&image);
 		auto hq = PainterHighQualityEnabler(paint);
 		Ui::Emoji::Draw(
 			paint,

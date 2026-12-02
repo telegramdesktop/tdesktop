@@ -170,7 +170,7 @@ ChatStyleButton::ChatStyleButton(
 }
 
 void ChatStyleButton::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto over = (isOver() || isDown()) && !isDisabled();
 	{
 		auto hq = PainterHighQualityEnabler(p);

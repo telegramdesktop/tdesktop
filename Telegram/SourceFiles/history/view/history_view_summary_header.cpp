@@ -22,13 +22,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_options.h"
 #include "ui/text/text_utilities.h"
-#include "ui/painter.h"
 #include "ui/power_saving.h"
 #include "ui/rect.h"
 #include "ui/ui_utility.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat.h"
+
+#include <QtGui/QPainter>
 
 namespace HistoryView {
 
@@ -101,7 +102,7 @@ QMargins SummaryHeader::margins() const {
 }
 
 void SummaryHeader::paint(
-		Painter &p,
+		QPainter &p,
 		not_null<const Element*> view,
 		const Ui::ChatPaintContext &context,
 		int x,

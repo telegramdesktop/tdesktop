@@ -10,10 +10,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/invoke_queued.h"
 #include "history/view/controls/history_view_bot_menu_hold.h"
 #include "ui/abstract_button.h"
-#include "ui/painter.h"
 #include "ui/qt_object_factory.h"
 #include "ui/widgets/rp_window.h"
 
+#include <QtGui/QPainter>
 #include <crl/crl_time.h>
 #include <QCoreApplication>
 #include <QDebug>
@@ -90,7 +90,7 @@ protected:
 	}
 
 	void paintEvent(QPaintEvent *e) override {
-		Painter p(this);
+		auto p = QPainter(this);
 		p.fillRect(rect(), QColor(255, 255, 255));
 		for (auto i = 0; i != kRows; ++i) {
 			p.fillRect(

@@ -10,6 +10,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/media/history_view_media_unwrapped.h"
 #include "ui/text/text_isolated_emoji.h"
 
+class QPainter;
+
 namespace Stickers {
 struct LargeEmojiImage;
 } // namespace Stickers
@@ -34,7 +36,7 @@ public:
 
 	QSize countOptimalSize() override;
 	void draw(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &r) override;
 

@@ -24,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/gl/gl_surface.h"
 #include "ui/rp_widget.h"
 
+class QPainter;
 class History;
 struct PollAnswer;
 
@@ -563,26 +564,26 @@ private:
 
 	void paintRadialLoading(not_null<Renderer*> renderer);
 	void paintRadialLoadingContent(
-		Painter &p,
+		QPainter &p,
 		QRect inner,
 		bool radial,
 		float64 radialOpacity) const;
-	void paintThemePreviewContent(Painter &p, QRect outer, QRect clip);
+	void paintThemePreviewContent(QPainter &p, QRect outer, QRect clip);
 	void paintDocumentBubbleContent(
-		Painter &p,
+		QPainter &p,
 		QRect outer,
 		QRect icon,
 		QRect clip) const;
-	void paintSaveMsgContent(Painter &p, QRect outer, QRect clip);
+	void paintSaveMsgContent(QPainter &p, QRect outer, QRect clip);
 	void paintControls(not_null<Renderer*> renderer, float64 opacity);
 	void paintFooterContent(
-		Painter &p,
+		QPainter &p,
 		QRect outer,
 		QRect clip,
 		float64 opacity);
 	[[nodiscard]] QRect footerGeometry() const;
 	void paintCaptionContent(
-		Painter &p,
+		QPainter &p,
 		QRect outer,
 		QRect clip,
 		float64 opacity);
@@ -591,7 +592,7 @@ private:
 	void updateStoryCaptionLayer();
 	[[nodiscard]] QRect storyCaptionShadow() const;
 	void paintGroupThumbsContent(
-		Painter &p,
+		QPainter &p,
 		QRect outer,
 		QRect clip,
 		float64 opacity);
@@ -602,14 +603,14 @@ private:
 	[[nodiscard]] bool isSaveMsgShown() const;
 
 	void showChapterIndicator(const QString &name, int direction);
-	void paintChapterContent(Painter &p, QRect outer, QRect clip);
+	void paintChapterContent(QPainter &p, QRect outer, QRect clip);
 	[[nodiscard]] bool isChapterShown() const;
 	void updateChapter();
 
 	void startSpeedBoost();
 	void stopSpeedBoost();
 	void updateSpeedBoostRect();
-	void paintSpeedBoostContent(Painter &p, QRect outer, QRect clip);
+	void paintSpeedBoostContent(QPainter &p, QRect outer, QRect clip);
 	[[nodiscard]] bool isSpeedBoostShown() const;
 	void updateSpeedBoost();
 

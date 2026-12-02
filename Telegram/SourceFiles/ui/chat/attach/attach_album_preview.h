@@ -13,6 +13,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text.h"
 #include "ui/rp_widget.h"
 
+class QPainter;
+
 namespace style {
 struct ComposeControls;
 } // namespace style
@@ -92,9 +94,9 @@ private:
 		QMouseEvent *e,
 		not_null<AlbumThumbnail*> thumb) const;
 
-	void paintAlbum(Painter &p) const;
-	void paintPhotos(Painter &p, QRect clip) const;
-	void paintFiles(Painter &p, QRect clip) const;
+	void paintAlbum(QPainter &p) const;
+	void paintPhotos(QPainter &p, QRect clip) const;
+	void paintFiles(QPainter &p, QRect clip) const;
 
 	void applyCursor(style::cursor cursor);
 	int contentLeft() const;

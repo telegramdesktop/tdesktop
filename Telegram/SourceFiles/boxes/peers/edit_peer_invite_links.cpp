@@ -102,7 +102,7 @@ public:
 	bool rightActionDisabled() const override;
 	QMargins rightActionMargins() const override;
 	void rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -346,7 +346,7 @@ QMargins Row::rightActionMargins() const {
 }
 
 void Row::rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,

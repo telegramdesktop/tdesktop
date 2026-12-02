@@ -268,7 +268,7 @@ int SectionItem::contentHeight() const {
 }
 
 void SectionItem::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	p.fillRect(rect(), _st.itemBg);
 
 	const auto &padding = _st.itemPadding;

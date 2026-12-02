@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/effects/drifting_particles.h"
 
+#include "ui/style/style_core_scale.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
 

@@ -17,9 +17,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "ui/chat/chat_style.h"
 #include "ui/chat/chat_theme.h"
-#include "ui/painter.h"
 #include "window/themes/window_theme.h"
 
+#include <QtGui/QPainter>
 #include <QtGui/QLinearGradient>
 #include <QtGui/QMouseEvent>
 
@@ -170,7 +170,7 @@ int RichDraftPreview::resizeGetHeight(
 }
 
 void RichDraftPreview::paint(QRect clip) {
-	Painter p(this);
+	auto p = QPainter(this);
 	const auto paused = _paused && _paused();
 	p.fillRect(rect(), st::historyComposeAreaBg);
 

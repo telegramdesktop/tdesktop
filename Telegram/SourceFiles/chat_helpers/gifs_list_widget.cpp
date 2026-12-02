@@ -39,12 +39,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/popup_menu.h"
-#include "ui/painter.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat_helpers.h"
 #include "styles/style_menu_icons.h"
 
+#include <QtGui/QPainter>
 #include <QtWidgets/QApplication>
 
 namespace ChatHelpers {
@@ -347,14 +347,14 @@ void GifsListWidget::inlineResultsDone(const MTPmessages_BotResults &result) {
 }
 
 void GifsListWidget::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 	auto clip = e->rect();
 	p.fillRect(clip, st().bg);
 
 	paintInlineItems(p, clip);
 }
 
-void GifsListWidget::paintInlineItems(Painter &p, QRect clip) {
+void GifsListWidget::paintInlineItems(QPainter &p, QRect clip) {
 	if (_mosaic.empty()) {
 		p.setFont(st::normalFont);
 		p.setPen(st::noContactsColor);

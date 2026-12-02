@@ -23,11 +23,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/custom_emoji_helper.h"
 #include "ui/text/text_options.h"
 #include "ui/text/text_utilities.h"
-#include "ui/painter.h"
 #include "ui/power_saving.h"
 #include "ui/rect.h"
 
 #include "styles/style_dialogs.h"
+
+#include <QtGui/QPainter>
 
 namespace {
 
@@ -272,7 +273,7 @@ void MessageView::prepare(
 						image.setDevicePixelRatio(style::DevicePixelRatio());
 						image.fill(Qt::transparent);
 						{
-							auto p = Painter(&image);
+							auto p = QPainter(&image);
 							icon.paintInCenter(
 								p,
 								Rect(icon.size()),
@@ -411,7 +412,7 @@ void MessageView::resetLastPaintGeometry() {
 }
 
 void MessageView::paint(
-		Painter &p,
+		QPainter &p,
 		const QRect &geometry,
 		const PaintContext &context) const {
 	if (geometry.isEmpty()) {
@@ -556,7 +557,7 @@ void MessageView::paint(
 }
 
 void MessageView::paintJumpToLast(
-		Painter &p,
+		QPainter &p,
 		const QRect &rect,
 		const PaintContext &context,
 		int width1) const {

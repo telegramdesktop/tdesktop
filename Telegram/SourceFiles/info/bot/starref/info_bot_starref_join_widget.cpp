@@ -140,7 +140,7 @@ public:
 		QImage *link = nullptr);
 
 	void paintStatusText(
-		Painter &p,
+		QPainter &p,
 		const style::PeerListItem &st,
 		int x,
 		int y,
@@ -170,7 +170,7 @@ Row::Row(
 }
 
 void Row::paintStatusText(
-		Painter &p,
+		QPainter &p,
 		const style::PeerListItem &st,
 		int x,
 		int y,
@@ -204,7 +204,7 @@ PaintRoundImageCallback Row::generatePaintUserpicCallback(
 		return PeerListRow::generatePaintUserpicCallback(forceRound);
 	}
 	return [=](
-			Painter &p,
+			QPainter &p,
 			int x,
 			int y,
 			int outerWidth,
@@ -219,7 +219,7 @@ PaintRoundImageCallback Row::generatePaintUserpicCallback(
 		}
 		_userpic.fill(Qt::transparent);
 
-		auto q = Painter(&_userpic);
+		auto q = QPainter(&_userpic);
 		auto hq = PainterHighQualityEnabler(q);
 		auto paint = PeerListRow::generatePaintUserpicCallback(forceRound);
 		paint(q, 0, 0, size, size);

@@ -305,7 +305,7 @@ void FilterRowButton::setColorIndexProgress(float64 progress) {
 }
 
 void FilterRowButton::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	const auto over = isOver() || isDown();
 	if (_state == State::Normal) {

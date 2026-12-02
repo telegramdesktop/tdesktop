@@ -191,7 +191,7 @@ QMargins PeerListRowWithLink::rightActionMargins() const {
 }
 
 void PeerListRowWithLink::rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -226,7 +226,7 @@ QMargins PeerListRowWithMenu::rightActionMargins() const {
 }
 
 void PeerListRowWithMenu::rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -382,7 +382,7 @@ void RecipientRow::setRestriction(Api::MessageMoneyRestriction restriction) {
 }
 
 void RecipientRow::paintUserpicOverlay(
-		Painter &p,
+		QPainter &p,
 		const style::PeerListItem &st,
 		int x,
 		int y,
@@ -1166,7 +1166,7 @@ auto ChooseTopicBoxController::Row::generatePaintUserpicCallback(
 	bool forceRound)
 -> PaintRoundImageCallback {
 	return [=](
-			Painter &p,
+			QPainter &p,
 			int x,
 			int y,
 			int outerWidth,
@@ -1225,7 +1225,7 @@ auto ChooseTopicBoxController::AllMessagesRow::generatePaintUserpicCallback(
 	bool forceRound)
 -> PaintRoundImageCallback {
 	return [userCreatesTopics = _userCreatesTopics](
-			Painter &p,
+			QPainter &p,
 			int x,
 			int y,
 			int outerWidth,
@@ -1570,7 +1570,7 @@ auto ChooseCommunityChatBoxController::createRow(not_null<History*> history)
 }
 
 void PaintRestrictionBadge(
-		Painter &p,
+		QPainter &p,
 		not_null<const style::PeerListItem*> st,
 		int stars,
 		RestrictionBadgeCache &cache,

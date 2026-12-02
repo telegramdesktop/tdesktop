@@ -166,7 +166,7 @@ int RichButtonPreviewRow::resizeGetHeight(int newWidth) {
 }
 
 void RichButtonPreviewRow::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto clip = e->rect();
 	const auto now = crl::now();
 	for (const auto &button : _buttons) {

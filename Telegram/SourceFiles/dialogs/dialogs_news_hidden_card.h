@@ -9,7 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "ui/rp_widget.h"
 
-class Painter;
+class QPainter;
 class PeerData;
 
 namespace Ui {
@@ -40,8 +40,8 @@ private:
 
 	void setState(State state);
 	void refresh();
-	void paintHeader(Painter &p, QRect card) const;
-	void paintConfirmation(Painter &p, QRect card) const;
+	void paintHeader(QPainter &p, QRect card) const;
+	void paintConfirmation(QPainter &p, QRect card) const;
 
 	const not_null<PeerData*> _peer;
 	const not_null<Ui::RoundButton*> _undo;

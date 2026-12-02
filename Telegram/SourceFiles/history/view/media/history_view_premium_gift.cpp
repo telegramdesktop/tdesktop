@@ -38,6 +38,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_chat.h"
 
+#include <QtGui/QPainter>
+
 namespace HistoryView {
 namespace {
 
@@ -375,7 +377,7 @@ int PremiumGift::buttonSkip() {
 }
 
 void PremiumGift::draw(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &geometry) {
 	if (_sticker) {

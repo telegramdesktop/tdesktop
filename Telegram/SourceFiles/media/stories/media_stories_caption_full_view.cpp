@@ -16,10 +16,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/elastic_scroll.h"
 #include "ui/widgets/labels.h"
 #include "ui/click_handler.h"
-#include "ui/painter.h"
 #include "ui/ui_utility.h"
 
 #include "styles/style_media_view.h"
+
+#include <QtGui/QPainter>
 
 namespace Media::Stories {
 
@@ -144,7 +145,7 @@ CaptionFullView::CaptionFullView(not_null<Controller*> controller)
 
 	_wrap->paintRequest() | rpl::on_next([=] {
 		if (_controller->repost()) {
-			auto p = Painter(_wrap.get());
+			auto p = QPainter(_wrap.get());
 			_controller->drawRepostInfo(
 				p,
 				st::mediaviewCaptionPadding.left(),

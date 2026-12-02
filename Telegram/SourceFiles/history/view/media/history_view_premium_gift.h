@@ -11,6 +11,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/media/history_view_sticker.h"
 #include "info/peer_gifts/info_peer_gifts_common.h"
 
+class QPainter;
+
 namespace Data {
 class MediaGiftBox;
 struct GiftCode;
@@ -36,7 +38,7 @@ public:
 	QImage cornerTag(const PaintContext &context) override;
 	int buttonSkip() override;
 	void draw(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &geometry) override;
 	ClickHandlerPtr createViewLink() override;

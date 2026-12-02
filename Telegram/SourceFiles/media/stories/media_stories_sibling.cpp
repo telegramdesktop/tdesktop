@@ -24,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/platform_specific.h"
 #include "ui/painter.h"
 
+#include "styles/style_basic.h"
 #include "styles/style_media_view.h"
 
 namespace Media::Stories {
@@ -406,7 +407,7 @@ QImage Sibling::nameImage(const SiblingLayout &layout) {
 			}
 			_nameImage.setDevicePixelRatio(ratio);
 			_nameImage.fill(Qt::transparent);
-			auto p = Painter(&_nameImage);
+			auto p = QPainter(&_nameImage);
 			auto hq = PainterHighQualityEnabler(p);
 			p.setFont(_nameStyle->font);
 			p.setPen(Qt::white);

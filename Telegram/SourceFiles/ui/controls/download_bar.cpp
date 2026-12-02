@@ -47,7 +47,7 @@ DownloadBar::DownloadBar(
 	_button.entity()->resize(0, st::downloadBarHeight);
 	_button.entity()->paintRequest(
 	) | rpl::on_next([=](QRect clip) {
-		auto p = Painter(_button.entity());
+		auto p = QPainter(_button.entity());
 		paint(p, clip);
 	}, lifetime());
 
@@ -178,7 +178,7 @@ rpl::lifetime &DownloadBar::lifetime() {
 	return _button.lifetime();
 }
 
-void DownloadBar::paint(Painter &p, QRect clip) {
+void DownloadBar::paint(QPainter &p, QRect clip) {
 	const auto button = _button.entity();
 	const auto outerw = button->width();
 	const auto over = button->isOver() || button->isDown();

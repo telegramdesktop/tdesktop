@@ -360,7 +360,7 @@ public:
 	[[nodiscard]] GramTransferHandover takeHandover();
 
 	void draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const override;
@@ -481,7 +481,7 @@ public:
 	~GramTransferCommentPart();
 
 	void draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const override;
@@ -1836,7 +1836,7 @@ void GramTransferCardPart::paintReveal(
 }
 
 void GramTransferCardPart::draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const {
@@ -2157,7 +2157,7 @@ int GramTransferCommentPart::resolveLayout(int outerWidth) {
 }
 
 void GramTransferCommentPart::draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const {

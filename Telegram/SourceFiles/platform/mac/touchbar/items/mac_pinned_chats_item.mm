@@ -29,9 +29,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/empty_userpic.h"
 #include "ui/userpic_view.h"
 #include "ui/unread_badge_paint.h"
-#include "ui/painter.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
+
+#include <QtGui/QPainter>
 
 #import <AppKit/NSColor.h>
 #import <AppKit/NSGraphicsContext.h>
@@ -65,7 +66,7 @@ QImage PrepareImage() {
 
 QImage SavedMessagesUserpic() {
 	auto result = PrepareImage();
-	Painter paint(&result);
+	auto paint = QPainter(&result);
 
 	const auto s = result.width();
 	Ui::EmptyUserpic::PaintSavedMessages(paint, 0, 0, s, s);
@@ -74,7 +75,7 @@ QImage SavedMessagesUserpic() {
 
 QImage RepliesMessagesUserpic() {
 	auto result = PrepareImage();
-	Painter paint(&result);
+	auto paint = QPainter(&result);
 
 	const auto s = result.width();
 	Ui::EmptyUserpic::PaintRepliesMessages(paint, 0, 0, s, s);
@@ -83,7 +84,7 @@ QImage RepliesMessagesUserpic() {
 
 QImage ArchiveUserpic(not_null<Data::Folder*> folder) {
 	auto result = PrepareImage();
-	Painter paint(&result);
+	auto paint = QPainter(&result);
 
 	folder->paintUserpic(paint, 0, 0, result.width());
 	return result;
@@ -113,7 +114,7 @@ QImage UnreadBadge(not_null<PeerData*> peer) {
 		QSize(kCircleDiameter, kUnreadBadgeSize) * style::DevicePixelRatio(),
 		QImage::Format_ARGB32_Premultiplied);
 	result.fill(Qt::transparent);
-	Painter p(&result);
+	auto p = QPainter(&result);
 
 	Ui::PaintUnreadBadge(
 		p,
@@ -513,7 +514,7 @@ NSRect PeerRectByIndex(int index) {
 			return;
 		}
 		auto userpic = PrepareImage();
-		Painter p(&userpic);
+		auto p = QPainter(&userpic);
 
 		pin->peer->paintUserpic(p, pin->userpicView, 0, 0, userpic.width());
 		userpic.setDevicePixelRatio(style::DevicePixelRatio());

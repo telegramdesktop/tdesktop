@@ -14,6 +14,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/radial_animation.h"
 #include "ui/text/text.h"
 
+class QPainter;
+
 namespace Lottie {
 class SinglePlayer;
 } // namespace Lottie
@@ -74,7 +76,10 @@ public:
 		return true;
 	}
 
-	void paint(Painter &p, const QRect &clip, const PaintContext *context) const override;
+	void paint(
+		QPainter &p,
+		const QRect &clip,
+		const PaintContext *context) const override;
 	TextState getState(
 		QPoint point,
 		StateRequest request) const override;
@@ -152,7 +157,10 @@ public:
 		return true;
 	}
 
-	void paint(Painter &p, const QRect &clip, const PaintContext *context) const override;
+	void paint(
+		QPainter &p,
+		const QRect &clip,
+		const PaintContext *context) const override;
 	TextState getState(
 		QPoint point,
 		StateRequest request) const override;
@@ -194,7 +202,10 @@ public:
 	}
 	void preload() const override;
 
-	void paint(Painter &p, const QRect &clip, const PaintContext *context) const override;
+	void paint(
+		QPainter &p,
+		const QRect &clip,
+		const PaintContext *context) const override;
 	TextState getState(
 		QPoint point,
 		StateRequest request) const override;
@@ -234,7 +245,10 @@ public:
 
 	void initDimensions() override;
 
-	void paint(Painter &p, const QRect &clip, const PaintContext *context) const override;
+	void paint(
+		QPainter &p,
+		const QRect &clip,
+		const PaintContext *context) const override;
 	TextState getState(
 		QPoint point,
 		StateRequest request) const override;
@@ -275,7 +289,10 @@ public:
 
 	void initDimensions() override;
 
-	void paint(Painter &p, const QRect &clip, const PaintContext *context) const override;
+	void paint(
+		QPainter &p,
+		const QRect &clip,
+		const PaintContext *context) const override;
 	TextState getState(
 		QPoint point,
 		StateRequest request) const override;
@@ -352,7 +369,10 @@ public:
 
 	void initDimensions() override;
 
-	void paint(Painter &p, const QRect &clip, const PaintContext *context) const override;
+	void paint(
+		QPainter &p,
+		const QRect &clip,
+		const PaintContext *context) const override;
 	TextState getState(
 		QPoint point,
 		StateRequest request) const override;
@@ -379,7 +399,7 @@ public:
 	}
 
 	void paint(
-		Painter &p,
+		QPainter &p,
 		const QRect &clip,
 		const PaintContext *context) const override;
 	TextState getState(
@@ -414,7 +434,10 @@ public:
 	void initDimensions() override;
 	int resizeGetHeight(int width) override;
 
-	void paint(Painter &p, const QRect &clip, const PaintContext *context) const override;
+	void paint(
+		QPainter &p,
+		const QRect &clip,
+		const PaintContext *context) const override;
 	TextState getState(
 		QPoint point,
 		StateRequest request) const override;
@@ -448,7 +471,10 @@ public:
 	void initDimensions() override;
 	int resizeGetHeight(int width) override;
 
-	void paint(Painter &p, const QRect &clip, const PaintContext *context) const override;
+	void paint(
+		QPainter &p,
+		const QRect &clip,
+		const PaintContext *context) const override;
 	TextState getState(
 		QPoint point,
 		StateRequest request) const override;

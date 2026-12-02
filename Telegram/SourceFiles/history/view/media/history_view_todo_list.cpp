@@ -440,7 +440,7 @@ void TodoList::updateCompletionStatus() {
 	_completionStatusLabel.setText(st::msgDateTextStyle, string);
 }
 
-void TodoList::draw(Painter &p, const PaintContext &context) const {
+void TodoList::draw(QPainter &p, const PaintContext &context) const {
 	if (width() < st::msgPadding.left() + st::msgPadding.right() + 1) return;
 	auto paintw = width();
 
@@ -510,7 +510,7 @@ void TodoList::draw(Painter &p, const PaintContext &context) const {
 }
 
 void TodoList::paintBottom(
-		Painter &p,
+		QPainter &p,
 		int left,
 		int top,
 		int paintw,
@@ -539,7 +539,7 @@ void TodoList::radialAnimationCallback() const {
 }
 
 int TodoList::paintTask(
-		Painter &p,
+		QPainter &p,
 		const Task &task,
 		int left,
 		int top,
@@ -633,7 +633,7 @@ void TodoList::appendTaskHighlight(
 }
 
 void TodoList::paintRadio(
-		Painter &p,
+		QPainter &p,
 		const Task &task,
 		int left,
 		int top,
@@ -731,7 +731,7 @@ void TodoList::paintRadio(
 }
 
 void TodoList::paintStatus(
-		Painter &p,
+		QPainter &p,
 		const Task &task,
 		int left,
 		int top,
@@ -835,7 +835,7 @@ TextState TodoList::textState(QPoint point, StateRequest request) const {
 }
 
 void TodoList::paintBubbleFireworks(
-		Painter &p,
+		QPainter &p,
 		const QRect &bubble,
 		crl::time ms) const {
 	if (!_fireworksAnimation || _fireworksAnimation->paint(p, bubble)) {

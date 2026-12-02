@@ -31,7 +31,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <optional>
 #include <vector>
 
-class Painter;
+class QPainter;
 class QEvent;
 class QContextMenuEvent;
 class QInputMethodEvent;
@@ -954,8 +954,8 @@ private:
 		QImage source,
 		bool spoiler,
 		State::ReplaceTarget target);
-	void paintMediaControls(Painter &p, QPoint topLeft);
-	void paintButtonRowControls(Painter &p, QPoint topLeft);
+	void paintMediaControls(QPainter &p, QPoint topLeft);
+	void paintButtonRowControls(QPainter &p, QPoint topLeft);
 	struct MediaControlLayout {
 		QRect threeDots;
 		QRect plus;
@@ -1107,6 +1107,7 @@ private:
 	int _inlineFieldRevealSuppressionDepth = 0;
 	std::unique_ptr<SearchController> _search;
 	rpl::variable<int> _searchSlideHeight = 0;
+
 };
 
 } // namespace Iv::Editor

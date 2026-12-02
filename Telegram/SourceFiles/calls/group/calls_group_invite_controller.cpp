@@ -31,7 +31,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/scroll_area.h"
-#include "ui/painter.h"
 #include "ui/vertical_list.h"
 #include "window/window_session_controller.h"
 
@@ -39,6 +38,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_calls.h"
 #include "styles/style_dialogs.h" // searchedBarHeight
 #include "styles/style_layers.h" // boxWideWidth
+
+#include <QtGui/QPainter>
 
 namespace Calls::Group {
 namespace {
@@ -99,7 +100,7 @@ public:
 		Fn<void()> updateCallback) override;
 	void elementsStopLastRipple() override;
 	void elementsPaint(
-		Painter &p,
+		QPainter &p,
 		int outerWidth,
 		bool selected,
 		int selectedElement) override;
@@ -299,7 +300,7 @@ void ConfInviteRow::elementsStopLastRipple() {
 }
 
 void ConfInviteRow::elementsPaint(
-		Painter &p,
+		QPainter &p,
 		int outerWidth,
 		bool selected,
 		int selectedElement) {

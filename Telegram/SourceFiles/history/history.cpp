@@ -88,6 +88,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_dialogs.h"
 
+#include <QtGui/QPainter>
+
 namespace {
 
 constexpr auto kNewBlockEachMessage = 50;
@@ -3003,7 +3005,7 @@ void History::chatListPreloadData() {
 }
 
 void History::paintUserpic(
-		Painter &p,
+		QPainter &p,
 		Ui::PeerUserpicView &view,
 		const Dialogs::Ui::PaintContext &context) const {
 	peer->paintUserpic(

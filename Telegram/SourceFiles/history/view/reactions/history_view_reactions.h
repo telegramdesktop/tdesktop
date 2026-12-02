@@ -10,6 +10,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_message_reaction_id.h"
 #include "history/view/history_view_object.h"
 
+class QPainter;
+
 namespace Data {
 class Reactions;
 } // namespace Data
@@ -76,7 +78,7 @@ public:
 	void unloadCustomEmoji();
 
 	void paint(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		int outerWidth,
 		const QRect &clip) const;
@@ -126,13 +128,13 @@ private:
 	[[nodiscard]] Button prepareButtonWithId(const ReactionId &id);
 	void resolveUserpicsImage(const Button &button) const;
 	void paintCustomFrame(
-		Painter &p,
+		QPainter &p,
 		not_null<Ui::Text::CustomEmoji*> emoji,
 		QPoint innerTopLeft,
 		const PaintContext &context,
 		const QColor &textColor) const;
 	void paintTagBg(
-		Painter &p,
+		QPainter &p,
 		const QRect &fill,
 		const QColor &color) const;
 

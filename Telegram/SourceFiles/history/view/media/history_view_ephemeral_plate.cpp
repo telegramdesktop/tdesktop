@@ -95,7 +95,7 @@ QSize EphemeralPlateSize(const Ui::Text::String &text, int available) {
 }
 
 void PaintEphemeralPlate(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const Ui::Text::String &text,
 		int x,

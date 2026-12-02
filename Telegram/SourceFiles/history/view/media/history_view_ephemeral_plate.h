@@ -10,7 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_cursor_state.h"
 #include "ui/text/text.h"
 
-class Painter;
+class QPainter;
 
 namespace Ui {
 struct ChatPaintContext;
@@ -32,7 +32,7 @@ void RefreshEphemeralPlate(
 	int available);
 
 void PaintEphemeralPlate(
-	Painter &p,
+	QPainter &p,
 	const PaintContext &context,
 	const Ui::Text::String &text,
 	int x,

@@ -53,10 +53,10 @@ public:
 private:
 	void layout();
 
-	void paintBubble(Painter &p);
-	void paintContent(Painter &p);
-	void paintReply(Painter &p);
-	void paintMessage(Painter &p);
+	void paintBubble(QPainter &p);
+	void paintContent(QPainter &p);
+	void paintReply(QPainter &p);
+	void paintMessage(QPainter &p);
 
 	void validateBubbleCache();
 
@@ -601,14 +601,14 @@ PreviewPainter::PreviewPainter(const QImage &bg, PreviewRequest request)
 		QImage::Format_ARGB32_Premultiplied);
 	_result.setDevicePixelRatio(ratio);
 
-	auto p = Painter(&_result);
+	auto p = QPainter(&_result);
 	p.drawImage(0, 0, bg);
 
 	p.translate(_bubble.topLeft());
 	paintBubble(p);
 }
 
-void PreviewPainter::paintBubble(Painter &p) {
+void PreviewPainter::paintBubble(QPainter &p) {
 	validateBubbleCache();
 	const auto bubble = QRect(QPoint(), _bubble.size());
 	const auto cornerShadow = _bubbleShadowBottomRight.size()
@@ -644,7 +644,7 @@ void PreviewPainter::validateBubbleCache() {
 		= Ui::PrepareCornerPixmaps(radius, _msgShadow.color()).p[3];
 }
 
-void PreviewPainter::paintContent(Painter &p) {
+void PreviewPainter::paintContent(QPainter &p) {
 	paintReply(p);
 
 	p.translate(_message.topLeft());
@@ -653,7 +653,7 @@ void PreviewPainter::paintContent(Painter &p) {
 	paintMessage(p);
 }
 
-void PreviewPainter::paintReply(Painter &p) {
+void PreviewPainter::paintReply(QPainter &p) {
 	{
 		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
@@ -696,7 +696,7 @@ void PreviewPainter::paintReply(Painter &p) {
 		_outer.width());
 }
 
-void PreviewPainter::paintMessage(Painter &p) {
+void PreviewPainter::paintMessage(QPainter &p) {
 	p.setPen(_request.textFg);
 	_messageText.drawLeft(p, 0, 0, _message.width(), _message.width());
 }

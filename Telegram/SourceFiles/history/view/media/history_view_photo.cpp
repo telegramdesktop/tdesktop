@@ -104,7 +104,7 @@ struct Photo::Enlarge final {
 	void press(QPoint origin);
 	void release();
 	void paint(
-		Painter &p,
+		QPainter &p,
 		int outerWidth,
 		const style::icon &icon,
 		const QColor &rippleColor);
@@ -168,7 +168,7 @@ void Photo::Enlarge::release() {
 }
 
 void Photo::Enlarge::paint(
-		Painter &p,
+		QPainter &p,
 		int outerWidth,
 		const style::icon &icon,
 		const QColor &rippleColor) {
@@ -433,7 +433,7 @@ int Photo::adjustHeightForLessCrop(QSize dimensions, QSize current) const {
 		current.width() * dimensions.height() / dimensions.width());
 }
 
-void Photo::draw(Painter &p, const PaintContext &context) const {
+void Photo::draw(QPainter &p, const PaintContext &context) const {
 	if (width() < st::msgPadding.left() + st::msgPadding.right() + 1) {
 		return;
 	} else if (_storyId && _data->isNull()) {
@@ -604,7 +604,7 @@ void Photo::draw(Painter &p, const PaintContext &context) const {
 }
 
 void Photo::drawSpoilerTag(
-		Painter &p,
+		QPainter &p,
 		QRect rthumb,
 		const PaintContext &context,
 		Fn<QImage()> generateBackground) const {
@@ -728,7 +728,7 @@ QImage Photo::prepareImageCacheWithLarge(QSize outer, Image *large) const {
 }
 
 bool Photo::paintUserpicFrame(
-	Painter &p,
+	QPainter &p,
 	QPoint photoPosition,
 	bool markFrameShown) const {
 	const auto autoplay = _data->videoCanBePlayed()
@@ -789,7 +789,7 @@ bool Photo::paintUserpicFrame(
 }
 
 void Photo::paintUserpicFrame(
-	Painter &p,
+	QPainter &p,
 	const PaintContext &context,
 	QPoint photoPosition) const {
 	if (!paintUserpicFrame(p, photoPosition, !context.paused)
@@ -934,7 +934,7 @@ QSize Photo::sizeForGrouping(int width) const {
 }
 
 void Photo::drawGrouped(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &geometry,
 		RectParts sides,

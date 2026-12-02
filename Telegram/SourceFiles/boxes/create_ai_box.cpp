@@ -82,7 +82,7 @@ private:
 	void mouseReleaseEvent(QMouseEvent *e) override;
 	bool eventHook(QEvent *e) override;
 
-	void paintArticle(Painter &p, QRect clip);
+	void paintArticle(QPainter &p, QRect clip);
 	void requestArticleRepaint(QRect articleRect);
 	void detachArticleBindings();
 
@@ -257,7 +257,7 @@ bool ResponseIsland::eventHook(QEvent *e) {
 	return RpWidget::eventHook(e);
 }
 
-void ResponseIsland::paintArticle(Painter &p, QRect clip) {
+void ResponseIsland::paintArticle(QPainter &p, QRect clip) {
 	if (!_hasArticle) {
 		return;
 	}
@@ -311,7 +311,7 @@ int ResponseIsland::controlRowHeight() const {
 }
 
 void ResponseIsland::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	{
 		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);

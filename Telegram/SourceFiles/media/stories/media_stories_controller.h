@@ -11,6 +11,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_stories.h"
 #include "ui/effects/animations.h"
 
+class QPainter;
+
 namespace style {
 struct ReportBox;
 } // namespace style
@@ -150,7 +152,7 @@ public:
 	void captionClosed();
 
 	[[nodiscard]] QMargins repostCaptionPadding() const;
-	void drawRepostInfo(Painter &p, int x, int y, int availableWidth) const;
+	void drawRepostInfo(QPainter &p, int x, int y, int availableWidth) const;
 	[[nodiscard]] RepostClickHandler lookupRepostHandler(
 		QPoint position) const;
 

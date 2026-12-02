@@ -11,7 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "calls/group/calls_group_common.h"
 
 class PeerData;
-class Painter;
+class QPainter;
 
 namespace Data {
 struct GroupCallParticipant;
@@ -120,7 +120,7 @@ public:
 	bool rightActionDisabled() const override;
 	QMargins rightActionMargins() const override;
 	void rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -132,7 +132,7 @@ public:
 	PaintRoundImageCallback generatePaintUserpicCallback(
 		bool forceRound) override;
 	void paintComplexUserpic(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -142,7 +142,7 @@ public:
 		bool selected = false);
 
 	void paintStatusText(
-		Painter &p,
+		QPainter &p,
 		const style::PeerListItem &st,
 		int x,
 		int y,
@@ -150,7 +150,7 @@ public:
 		int outerWidth,
 		bool selected) override;
 	void paintComplexStatusText(
-		Painter &p,
+		QPainter &p,
 		const style::PeerListItem &st,
 		int x,
 		int y,
@@ -174,7 +174,7 @@ private:
 	int statusIconWidth(bool skipIcon) const;
 	int statusIconHeight() const;
 	void paintStatusIcon(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		const style::PeerListItem &st,
@@ -192,13 +192,13 @@ private:
 		Ui::PeerUserpicView &view,
 		int size);
 	void paintBlobs(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int sizew,
 		int sizeh, PanelMode mode);
 	void paintScaledUserpic(
-		Painter &p,
+		QPainter &p,
 		Ui::PeerUserpicView &userpic,
 		int x,
 		int y,

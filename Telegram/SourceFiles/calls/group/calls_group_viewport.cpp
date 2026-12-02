@@ -27,11 +27,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/gl/gl_surface.h"
 #include "ui/abstract_button.h"
 #include "ui/integration.h"
-#include "ui/painter.h"
 #include "webrtc/webrtc_video_track.h"
 
 #include "styles/style_calls.h"
 
+#include <QtGui/QPainter>
 #include <QOpenGLShader>
 #include <QtGui/QtEvents>
 #include <QOpenGLWidget>
@@ -1027,7 +1027,7 @@ void Viewport::ensureBorrowedCleared() {
 	base::take(_borrowedRenderer);
 }
 
-void Viewport::borrowedPaint(Painter &p, const QRegion &clip) {
+void Viewport::borrowedPaint(QPainter &p, const QRegion &clip) {
 	Expects(_borrowedRenderer != nullptr);
 	Expects(!_opengl);
 

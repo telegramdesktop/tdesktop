@@ -87,7 +87,7 @@ int SendStoryRow::resizeGetHeight(int newWidth) {
 }
 
 void SendStoryRow::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	paintRipple(p, 0, 0);
 
 	if (_radio) {

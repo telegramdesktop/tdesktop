@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/gl/gl_shader.h"
 #include "ui/painter.h"
 
+#include "styles/style_basic.h"
 #include "styles/style_media_view.h"
 
 namespace Media::View {
@@ -724,49 +725,83 @@ void OverlayWidget::RendererGL::paintRadialLoading(
 		QRect inner,
 		bool radial,
 		float64 radialOpacity) {
-	paintUsingRaster(_radialImage, inner, [&](Painter &&p) {
+	const auto paintContent = [&](QPainter &&p) {
 		const auto newInner = QRect(QPoint(), inner.size());
 		_owner->paintRadialLoadingContent(p, newInner, radial, radialOpacity);
-	}, kRadialLoadingOffset, true);
+	};
+	paintUsingRaster(
+		_radialImage,
+		inner,
+		paintContent,
+		kRadialLoadingOffset,
+		true);
 }
 
 void OverlayWidget::RendererGL::paintThemePreview(QRect outer) {
-	paintUsingRaster(_themePreviewImage, outer, [&](Painter &&p) {
+	const auto paintContent = [&](QPainter &&p) {
 		p.translate(-outer.topLeft());
 		_owner->paintThemePreviewContent(p, outer, outer);
-	}, kThemePreviewOffset);
+	};
+	paintUsingRaster(
+		_themePreviewImage,
+		outer,
+		paintContent,
+		kThemePreviewOffset);
 }
 
 void OverlayWidget::RendererGL::paintDocumentBubble(
 		QRect outer,
 		QRect icon) {
-	paintUsingRaster(_documentBubbleImage, outer, [&](Painter &&p) {
+	const auto paintContent = [&](QPainter &&p) {
 		const auto newOuter = QRect(QPoint(), outer.size());
 		const auto newIcon = icon.translated(-outer.topLeft());
 		_owner->paintDocumentBubbleContent(p, newOuter, newIcon, newOuter);
-	}, kDocumentBubbleOffset);
+	};
+	paintUsingRaster(
+		_documentBubbleImage,
+		outer,
+		paintContent,
+		kDocumentBubbleOffset);
 	_owner->paintRadialLoading(this);
 }
 
 void OverlayWidget::RendererGL::paintSaveMsg(QRect outer) {
-	paintUsingRaster(_saveMsgImage, outer, [&](Painter &&p) {
+	const auto paintContent = [&](QPainter &&p) {
 		const auto newOuter = QRect(QPoint(), outer.size());
 		_owner->paintSaveMsgContent(p, newOuter, newOuter);
-	}, kSaveMsgOffset, true);
+	};
+	paintUsingRaster(
+		_saveMsgImage,
+		outer,
+		paintContent,
+		kSaveMsgOffset,
+		true);
 }
 
 void OverlayWidget::RendererGL::paintChapter(QRect outer) {
-	paintUsingRaster(_chapterImage, outer, [&](Painter &&p) {
+	const auto paintContent = [&](QPainter &&p) {
 		const auto newOuter = QRect(QPoint(), outer.size());
 		_owner->paintChapterContent(p, newOuter, newOuter);
-	}, kChapterOffset, true);
+	};
+	paintUsingRaster(
+		_chapterImage,
+		outer,
+		paintContent,
+		kChapterOffset,
+		true);
 }
 
 void OverlayWidget::RendererGL::paintSpeedBoost(QRect outer) {
-	paintUsingRaster(_speedBoostImage, outer, [&](Painter &&p) {
+	const auto paintContent = [&](QPainter &&p) {
 		const auto newOuter = QRect(QPoint(), outer.size());
 		_owner->paintSpeedBoostContent(p, newOuter, newOuter);
-	}, kSpeedBoostOffset, true);
+	};
+	paintUsingRaster(
+		_speedBoostImage,
+		outer,
+		paintContent,
+		kSpeedBoostOffset,
+		true);
 }
 
 void OverlayWidget::RendererGL::paintControlsStart() {
@@ -967,26 +1002,39 @@ void OverlayWidget::RendererGL::validateControlsFade() {
 }
 
 void OverlayWidget::RendererGL::paintFooter(QRect outer, float64 opacity) {
-	paintUsingRaster(_footerImage, outer, [&](Painter &&p) {
+	const auto paintContent = [&](QPainter &&p) {
 		const auto newOuter = QRect(QPoint(), outer.size());
 		_owner->paintFooterContent(p, newOuter, newOuter, opacity);
-	}, kFooterOffset, true);
+	};
+	paintUsingRaster(_footerImage, outer, paintContent, kFooterOffset, true);
 }
 
 void OverlayWidget::RendererGL::paintCaption(QRect outer, float64 opacity) {
-	paintUsingRaster(_captionImage, outer, [&](Painter &&p) {
+	const auto paintContent = [&](QPainter &&p) {
 		const auto newOuter = QRect(QPoint(), outer.size());
 		_owner->paintCaptionContent(p, newOuter, newOuter, opacity);
-	}, kCaptionOffset, true);
+	};
+	paintUsingRaster(
+		_captionImage,
+		outer,
+		paintContent,
+		kCaptionOffset,
+		true);
 }
 
 void OverlayWidget::RendererGL::paintGroupThumbs(
 		QRect outer,
 		float64 opacity) {
-	paintUsingRaster(_groupThumbsImage, outer, [&](Painter &&p) {
+	const auto paintContent = [&](QPainter &&p) {
 		const auto newOuter = QRect(QPoint(), outer.size());
 		_owner->paintGroupThumbsContent(p, newOuter, newOuter, opacity);
-	}, kGroupThumbsOffset, true);
+	};
+	paintUsingRaster(
+		_groupThumbsImage,
+		outer,
+		paintContent,
+		kGroupThumbsOffset,
+		true);
 }
 
 void OverlayWidget::RendererGL::paintRoundedCorners(int radius) {
@@ -1135,7 +1183,7 @@ void OverlayWidget::RendererGL::paintStoriesSiblingPart(
 void OverlayWidget::RendererGL::paintUsingRaster(
 		Ui::GL::Image &image,
 		QRect rect,
-		Fn<void(Painter&&)> method,
+		Fn<void(QPainter&&)> method,
 		int bufferOffset,
 		bool transparent) {
 	auto raster = image.takeImage();
@@ -1156,7 +1204,7 @@ void OverlayWidget::RendererGL::paintUsingRaster(
 	if (transparent) {
 		raster.fill(Qt::transparent);
 	}
-	method(Painter(&raster));
+	method(QPainter(&raster));
 
 	_f->glActiveTexture(GL_TEXTURE0);
 

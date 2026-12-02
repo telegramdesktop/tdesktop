@@ -7,14 +7,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "base/basic_types.h"
-#include "ui/painter.h"
+#include "ui/style/style_core_types.h"
 
 #include <QtCore/QRect>
 #include <QtCore/QSize>
 #include <QtGui/QColor>
 #include <QtGui/QImage>
 #include <QtGui/QPainterPath>
+
+class QPainter;
 
 namespace style {
 struct MarkdownGroupedMedia;
@@ -30,7 +31,7 @@ namespace Iv::Markdown {
 [[nodiscard]] QPainterPath RoundedRectPath(QRect rect, int radius);
 
 void PaintRoundButton(
-	Painter &p,
+	QPainter &p,
 	QRect rect,
 	const style::color &bg,
 	const style::icon &icon);
@@ -71,7 +72,7 @@ struct SlideshowDotsBackdrop {
 	const style::MarkdownGroupedMedia &st);
 
 void PaintSlideshowDots(
-	Painter &p,
+	QPainter &p,
 	const SlideshowDotsGeometry &dots,
 	int active,
 	const style::MarkdownGroupedMedia &st,

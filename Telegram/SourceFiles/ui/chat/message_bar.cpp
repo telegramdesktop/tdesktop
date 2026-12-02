@@ -74,7 +74,7 @@ void MessageBar::setup() {
 	_widget.resize(0, st::historyReplyHeight);
 	_widget.paintRequest(
 	) | rpl::on_next([=](QRect rect) {
-		auto p = Painter(&_widget);
+		auto p = QPainter(&_widget);
 		_customEmojiRepaintScheduled = false;
 		if (_imageRefreshScheduled) {
 			refreshImage();
@@ -341,7 +341,7 @@ void MessageBar::finishAnimating() {
 	}
 }
 
-void MessageBar::paint(Painter &p) {
+void MessageBar::paint(QPainter &p) {
 	const auto progress = _animation ? _animation->bodyMoved.value(1.) : 1.;
 	const auto imageFinal = _image.isNull() ? 0. : 1.;
 	const auto imageShown = _animation
@@ -542,7 +542,7 @@ void MessageBar::ensureGradientsCreated(int size) {
 	_topBarGradient = Images::PixmapFast(std::move(top));
 }
 
-void MessageBar::paintLeftBar(Painter &p) {
+void MessageBar::paintLeftBar(QPainter &p) {
 	const auto state = countBarState();
 	const auto gradientSize = int(std::ceil(state.size * 2.5));
 	if (_content.count > 4) {

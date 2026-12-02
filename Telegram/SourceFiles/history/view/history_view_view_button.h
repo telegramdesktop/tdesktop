@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "ui/chat/chat_style.h"
 
+class QPainter;
+
 namespace Data {
 class Media;
 } // namespace Data
@@ -46,7 +48,7 @@ public:
 	[[nodiscard]] bool belowMessageInfo() const;
 
 	void draw(
-		Painter &p,
+		QPainter &p,
 		const QRect &r,
 		const Ui::ChatPaintContext &context);
 
@@ -65,6 +67,7 @@ private:
 
 	struct Inner;
 	const std::unique_ptr<Inner> _inner;
+
 };
 
 } // namespace HistoryView

@@ -800,7 +800,7 @@ int UnreadBar::marginTop() {
 }
 
 void UnreadBar::paint(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		int y,
 		int w,
@@ -863,7 +863,7 @@ int DateBadge::height() const {
 }
 
 void DateBadge::paint(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		int y,
 		int w,
@@ -913,7 +913,7 @@ int ForumThreadBar::height() const {
 }
 
 void ForumThreadBar::paint(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		int y,
 		int w,
@@ -935,7 +935,7 @@ void ForumThreadBar::paint(
 }
 
 int ForumThreadBar::PaintForGetWidth(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		not_null<Element*> itemView,
 		Ui::PeerUserpicView &userpicView,
@@ -985,7 +985,7 @@ int ForumThreadBar::PaintForGetWidth(
 }
 
 void ForumThreadBar::Paint(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		not_null<Data::Thread*> thread,
 		const Ui::Text::String &text,
@@ -1133,7 +1133,7 @@ int ServicePreMessage::resizeToWidth(int newWidth, ElementChatMode mode) {
 }
 
 void ServicePreMessage::paint(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		QRect g,
 		ElementChatMode mode) const {
@@ -1446,7 +1446,7 @@ void Element::repaint(QRect r) const {
 }
 
 void Element::paintHighlight(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		int geometryHeight) const {
 	if (context.highlight.opacity == 0.) {
@@ -1462,7 +1462,7 @@ void Element::paintHighlight(
 }
 
 void Element::paintSwipeReplyIcon(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		QRect g) const {
 	constexpr auto kShiftRatio = 1.5;
@@ -1541,7 +1541,7 @@ void Element::paintSwipeReplyIcon(
 }
 
 void Element::paintCustomHighlight(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		int y,
 		int height,
@@ -2911,7 +2911,7 @@ std::optional<QSize> Element::rightActionSize() const {
 }
 
 void Element::drawRightAction(
-	Painter &p,
+	QPainter &p,
 	const PaintContext &context,
 	int left,
 	int top,
@@ -3252,7 +3252,7 @@ Element *Element::nextDisplayedInBlocks() const {
 }
 
 void Element::drawInfo(
-	Painter &p,
+	QPainter &p,
 	const PaintContext &context,
 	int right,
 	int bottom,

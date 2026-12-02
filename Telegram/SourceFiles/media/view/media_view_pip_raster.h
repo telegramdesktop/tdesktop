@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "media/view/media_view_pip_renderer.h"
 
+class QPainter;
+
 namespace Media::View {
 
 class Pip::RendererSW final : public Pip::Renderer {
@@ -16,7 +18,7 @@ public:
 	explicit RendererSW(not_null<Pip*> owner);
 
 	void paintFallback(
-		Painter &p,
+		QPainter &p,
 		const QRegion &clip,
 		Ui::GL::Backend backend) override;
 
@@ -51,7 +53,7 @@ private:
 
 	const not_null<Pip*> _owner;
 
-	Painter *_p = nullptr;
+	QPainter *_p = nullptr;
 	const QRegion *_clip = nullptr;
 	QRect _clipOuter;
 

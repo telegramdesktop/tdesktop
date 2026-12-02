@@ -2107,7 +2107,7 @@ void AmountRow::paintAnimated(QPainter &p, crl::time now) const {
 }
 
 void AmountRow::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	auto hq = PainterHighQualityEnabler(p);
 	const auto now = crl::now();
 	if (flowPainted()) {
@@ -2453,7 +2453,7 @@ void EquivalentLabel::paintAnimated(QPainter &p, crl::time now) const {
 }
 
 void EquivalentLabel::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto &st = st::walletSendUserFiatButton;
 	p.setPen(st.textFg);
 	if (_animation.animating()) {

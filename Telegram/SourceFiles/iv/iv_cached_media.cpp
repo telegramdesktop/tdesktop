@@ -803,7 +803,7 @@ QImage CachedPageMapDynamicImage::image(int size) {
 	const auto width = int(loaded.width() / ratio);
 	const auto height = int(loaded.height() / ratio);
 	const auto markerSize = std::min(width, height);
-	auto p = Painter(&_prepared);
+	auto p = QPainter(&_prepared);
 	auto hq = PainterHighQualityEnabler(p);
 	const auto pinScale = std::min({
 		1.0,

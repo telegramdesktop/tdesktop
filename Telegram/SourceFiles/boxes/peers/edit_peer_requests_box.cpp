@@ -47,17 +47,18 @@ public:
 	[[nodiscard]] virtual QSize rowAcceptButtonSize() = 0;
 	[[nodiscard]] virtual QSize rowRejectButtonSize() = 0;
 	virtual void rowPaintAccept(
-		Painter &p,
+		QPainter &p,
 		QRect geometry,
 		std::unique_ptr<Ui::RippleAnimation> &ripple,
 		int outerWidth,
 		bool over) = 0;
 	virtual void rowPaintReject(
-		Painter &p,
+		QPainter &p,
 		QRect geometry,
 		std::unique_ptr<Ui::RippleAnimation> &ripple,
 		int outerWidth,
 		bool over) = 0;
+
 };
 
 class Row final : public PeerListRow {
@@ -77,7 +78,7 @@ public:
 		Fn<void()> updateCallback) override;
 	void elementsStopLastRipple() override;
 	void elementsPaint(
-		Painter &p,
+		QPainter &p,
 		int outerWidth,
 		bool selected,
 		int selectedElement) override;
@@ -167,7 +168,7 @@ void Row::elementsStopLastRipple() {
 }
 
 void Row::elementsPaint(
-		Painter &p,
+		QPainter &p,
 		int outerWidth,
 		bool selected,
 		int selectedElement) {
@@ -200,13 +201,13 @@ public:
 	[[nodiscard]] QSize rowAcceptButtonSize() override;
 	[[nodiscard]] QSize rowRejectButtonSize() override;
 	void rowPaintAccept(
-		Painter &p,
+		QPainter &p,
 		QRect geometry,
 		std::unique_ptr<Ui::RippleAnimation> &ripple,
 		int outerWidth,
 		bool over) override;
 	void rowPaintReject(
-		Painter &p,
+		QPainter &p,
 		QRect geometry,
 		std::unique_ptr<Ui::RippleAnimation> &ripple,
 		int outerWidth,
@@ -214,7 +215,7 @@ public:
 
 private:
 	void paintButton(
-		Painter &p,
+		QPainter &p,
 		QRect geometry,
 		const style::RoundButton &st,
 		const Ui::RoundRect &rect,
@@ -488,7 +489,7 @@ QSize RequestsBoxController::RowHelper::rowRejectButtonSize() {
 }
 
 void RequestsBoxController::RowHelper::rowPaintAccept(
-		Painter &p,
+		QPainter &p,
 		QRect geometry,
 		std::unique_ptr<Ui::RippleAnimation> &ripple,
 		int outerWidth,
@@ -507,7 +508,7 @@ void RequestsBoxController::RowHelper::rowPaintAccept(
 }
 
 void RequestsBoxController::RowHelper::rowPaintReject(
-		Painter &p,
+		QPainter &p,
 		QRect geometry,
 		std::unique_ptr<Ui::RippleAnimation> &ripple,
 		int outerWidth,
@@ -526,7 +527,7 @@ void RequestsBoxController::RowHelper::rowPaintReject(
 }
 
 void RequestsBoxController::RowHelper::paintButton(
-		Painter &p,
+		QPainter &p,
 		QRect geometry,
 		const style::RoundButton &st,
 		const Ui::RoundRect &rect,

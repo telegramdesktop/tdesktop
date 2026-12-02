@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "editor/scene/scene_emoji_document.h"
 
+#include "ui/style/style_core_scale.h"
 #include "ui/emoji_config.h"
 #include "ui/painter.h"
 

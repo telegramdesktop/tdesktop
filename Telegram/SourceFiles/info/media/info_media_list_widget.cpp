@@ -1330,7 +1330,7 @@ bool ListWidget::eventHook(QEvent *e) {
 }
 
 void ListWidget::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	if (_zoom->paint(p)) {
 		return;

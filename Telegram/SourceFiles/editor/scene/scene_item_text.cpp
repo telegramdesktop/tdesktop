@@ -248,7 +248,7 @@ void AlignAction::cycle(TextAlignment alignment) {
 }
 
 void AlignAction::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto selected = isSelected();
 	paintBackground(p, selected);
 	paintRipple(p, 0, 0);

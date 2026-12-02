@@ -219,7 +219,7 @@ bool ViewButton::belowMessageInfo() const {
 }
 
 void ViewButton::draw(
-		Painter &p,
+		QPainter &p,
 		const QRect &r,
 		const Ui::ChatPaintContext &context) {
 	const auto st = context.st;

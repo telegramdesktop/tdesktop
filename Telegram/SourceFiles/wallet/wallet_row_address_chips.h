@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-class Painter;
+class QPainter;
 
 namespace Ui {
 class RpWidget;
@@ -39,7 +39,7 @@ private:
 	int lineHeight,
 	style::margins margins,
 	not_null<QWidget*> button,
-	Fn<void(Fn<void(Painter&)>)> paintUnderRipple);
+	Fn<void(Fn<void(QPainter&)>)> paintUnderRipple);
 
 void PaintSendingRowTitle(
 	QPainter &p,

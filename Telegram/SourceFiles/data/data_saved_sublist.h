@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_thread.h"
 #include "dialogs/ui/dialogs_message_view.h"
 
+class QPainter;
 class PeerData;
 class History;
 
@@ -114,7 +115,7 @@ public:
 
 	void chatListPreloadData() override;
 	void paintUserpic(
-		Painter &p,
+		QPainter &p,
 		Ui::PeerUserpicView &view,
 		const Dialogs::Ui::PaintContext &context) const override;
 

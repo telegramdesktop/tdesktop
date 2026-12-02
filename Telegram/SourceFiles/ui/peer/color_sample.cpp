@@ -110,7 +110,7 @@ void ColorSample::setSelected(bool selected) {
 }
 
 void ColorSample::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	auto hq = PainterHighQualityEnabler(p);
 
 	if (_profileProvider) {

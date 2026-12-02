@@ -47,7 +47,7 @@ void GenerateUserpicsInRow(
 	result.fill(Qt::transparent);
 	result.setDevicePixelRatio(ratio);
 
-	auto q = Painter(&result);
+	auto q = QPainter(&result);
 	auto hq = PainterHighQualityEnabler(q);
 	auto pen = QPen(Qt::transparent);
 	pen.setWidth(st.stroke);

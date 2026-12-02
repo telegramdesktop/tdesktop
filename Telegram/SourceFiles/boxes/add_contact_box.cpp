@@ -1149,7 +1149,7 @@ void SetupChannelBox::keyPressEvent(QKeyEvent *e) {
 }
 
 void SetupChannelBox::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	p.fillRect(e->rect(), st::boxBg);
 	p.setPen(st::newGroupAboutFg);

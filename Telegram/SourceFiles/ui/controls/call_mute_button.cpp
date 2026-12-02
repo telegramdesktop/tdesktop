@@ -239,7 +239,7 @@ AnimatedLabel::AnimatedLabel(
 
 	paintRequest(
 	) | rpl::on_next([=] {
-		Painter p(this);
+		auto p = QPainter(this);
 		const auto progress = _animation.value(1.);
 
 		p.setFont(_st.style.font);
@@ -408,7 +408,7 @@ void BlobsWidget::computeCircleRect() {
 void BlobsWidget::init(int diameter) {
 	setAttribute(Qt::WA_TransparentForMouseEvents);
 
-	const auto cutRect = [](Painter &p, const QRectF &r) {
+	const auto cutRect = [](QPainter &p, const QRectF &r) {
 		p.save();
 		p.setOpacity(1.);
 		p.setBrush(st::groupCallBg);
@@ -427,7 +427,7 @@ void BlobsWidget::init(int diameter) {
 
 	paintRequest(
 	) | rpl::on_next([=] {
-		Painter p(this);
+		auto p = QPainter(this);
 		auto hq = PainterHighQualityEnabler(p);
 
 		p.setPen(Qt::NoPen);
@@ -893,7 +893,7 @@ void CallMuteButton::init() {
 	// Paint.
 	_content->paintRequest(
 	) | rpl::on_next([=](QRect clip) {
-		Painter p(_content);
+		auto p = QPainter(_content);
 
 		const auto expand = _state.current().expandType;
 		if (expand == CallMuteButtonExpandType::Expanded) {

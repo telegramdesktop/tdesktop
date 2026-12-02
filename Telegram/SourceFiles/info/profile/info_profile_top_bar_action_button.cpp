@@ -143,7 +143,7 @@ void TopBarActionButton::setDragHover(bool hover) {
 }
 
 void TopBarActionButton::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	const auto progress = float64(height())
 		/ st::infoProfileTopBarActionButtonSize;

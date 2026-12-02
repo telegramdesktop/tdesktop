@@ -971,7 +971,7 @@ int Rows::countAvailableWidth() const {
 }
 
 void Rows::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	const auto clip = e->rect();
 

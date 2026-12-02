@@ -88,7 +88,7 @@ public:
 	rpl::producer<QString> button() override;
 	std::optional<Ui::Premium::MiniStarsType> buttonMinistars() override;
 	void draw(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &geometry) override;
 	ClickHandlerPtr createViewLink() override;
@@ -153,7 +153,7 @@ public:
 	explicit NewBotThreadDottedLine(not_null<Element*> parent);
 
 	void draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const override;
@@ -223,7 +223,7 @@ NewBotThreadDottedLine::NewBotThreadDottedLine(not_null<Element*> parent)
 }
 
 void NewBotThreadDottedLine::draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const {
@@ -341,7 +341,7 @@ auto GenerateNewBotThread(
 				st::newThreadAboutIconOuter,
 				st::newThreadAboutIconOuter + st::newThreadAboutIconSkip),
 			[=](
-				Painter &p,
+				QPainter &p,
 				not_null<const MediaGeneric*> owner,
 				const PaintContext &context,
 				int outerWidth) {
@@ -366,7 +366,7 @@ auto GenerateNewBotThread(
 		push(std::make_unique<LambdaGenericPart>(
 			st::newBotThreadDown.size() / 4 * 3,
 			[=, h = st::newBotThreadDown.height() / 2 + st::lineWidth * 4](
-				Painter &p,
+				QPainter &p,
 				not_null<const MediaGeneric*> owner,
 				const PaintContext &context,
 				int outerWidth) {
@@ -578,7 +578,7 @@ ClickHandlerPtr EmptyChatLockedBox::createViewLink() {
 }
 
 void EmptyChatLockedBox::draw(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &geometry) {
 	p.setBrush(context.st->msgServiceBg()); // ?

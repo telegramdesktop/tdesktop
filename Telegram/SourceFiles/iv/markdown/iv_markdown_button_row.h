@@ -15,10 +15,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/style/style_core_types.h"
 #include "ui/text/text.h"
 #include "ui/click_handler.h"
-#include "ui/painter.h"
 
 #include <memory>
 #include <vector>
+
+class QPainter;
 
 namespace style {
 struct Markdown;
@@ -145,13 +146,13 @@ void PaintRichButtonLoading(
 	QRect rect,
 	int radius);
 void PaintButtonRow(
-	Painter &p,
+	QPainter &p,
 	const LaidOutBlock &block,
 	const style::Markdown &st,
 	const MarkdownArticlePaintContext &context,
 	int outerWidth);
 void PaintRichButtonPreview(
-	Painter &p,
+	QPainter &p,
 	const LaidOutButton &button,
 	const style::Markdown &st,
 	QRect clip,

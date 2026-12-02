@@ -13,7 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 class DocumentData;
 class PhotoData;
 class Image;
-class Painter;
+class QPainter;
 
 namespace HistoryView {
 class Element;
@@ -57,7 +57,7 @@ struct TtlPaintState : RuntimeComponent<TtlPaintState, Element> {
 };
 
 void PaintTtlLabel(
-	Painter &p,
+	QPainter &p,
 	QPoint position,
 	int outerWidth,
 	not_null<HistoryItem*> item,

@@ -93,7 +93,7 @@ QImage CreateBadge(
 	result.fill(Qt::transparent);
 	result.setDevicePixelRatio(style::DevicePixelRatio());
 	{
-		auto p = Painter(&result);
+		auto p = QPainter(&result);
 
 		p.setPen(Qt::NoPen);
 		p.setBrush(bg);

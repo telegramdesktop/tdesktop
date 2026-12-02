@@ -342,7 +342,7 @@ void StickersListFooter::clearHeavyData() {
 }
 
 void StickersListFooter::paintExpanding(
-		Painter &p,
+		QPainter &p,
 		QRect clip,
 		float64 radius,
 		RectPart origin) {
@@ -623,14 +623,14 @@ void StickersListFooter::leaveToChildEvent(QEvent *e, QWidget *child) {
 }
 
 void StickersListFooter::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	_repaintScheduled = false;
 	paint(p, {});
 }
 
 void StickersListFooter::paint(
-		Painter &p,
+		QPainter &p,
 		const ExpandingContext &context) const {
 	if (_icons.empty()) {
 		return;
@@ -1284,7 +1284,7 @@ void StickersListFooter::updateSetIconAt(int left) {
 }
 
 void StickersListFooter::paintSetIcon(
-		Painter &p,
+		QPainter &p,
 		const ExpandingContext &context,
 		const IconInfo &info,
 		crl::time now,
@@ -1335,7 +1335,7 @@ void StickersListFooter::prepareSetIcon(
 		crl::time now,
 		bool paused) const {
 	_setIconCache.fill(Qt::transparent);
-	auto p = Painter(&_setIconCache);
+	auto p = QPainter(&_setIconCache);
 	paintSetIconToCache(p, context, info, now, paused);
 	const auto &icon = _icons[info.index];
 	auto hq = PainterHighQualityEnabler(p);
@@ -1371,7 +1371,7 @@ void StickersListFooter::prepareSetIcon(
 }
 
 void StickersListFooter::paintSetIconToCache(
-		Painter &p,
+		QPainter &p,
 		const ExpandingContext &context,
 		const IconInfo &info,
 		crl::time now,

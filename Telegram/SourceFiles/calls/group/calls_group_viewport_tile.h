@@ -11,7 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "calls/group/calls_group_viewport.h"
 #include "ui/effects/animations.h"
 
-class Painter;
+class QPainter;
 class QOpenGLFunctions;
 
 namespace Ui {
@@ -93,7 +93,7 @@ public:
 
 	[[nodiscard]] static QSize PinInnerSize(bool pinned);
 	static void PaintPinButton(
-		Painter &p,
+		QPainter &p,
 		bool pinned,
 		int x,
 		int y,
@@ -103,7 +103,7 @@ public:
 
 	[[nodiscard]] static QSize BackInnerSize();
 	static void PaintBackButton(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,

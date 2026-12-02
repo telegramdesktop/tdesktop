@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-class Painter;
+class QPainter;
 
 // Alphabetical section headers ("A", "B", ..., "#") shown above the first
 // row of every letter group. Pure layout/geometry helper: it owns the
@@ -38,7 +38,7 @@ public:
 	// -1 when y falls into a header band or outside any row content.
 	[[nodiscard]] int rowFromY(int y) const;
 
-	void paint(Painter &p, int outerWidth, const QString &text) const;
+	void paint(QPainter &p, int outerWidth, const QString &text) const;
 
 private:
 	std::vector<int> _prefix;

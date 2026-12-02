@@ -152,7 +152,7 @@ QSize Viewport::VideoTile::PinInnerSize(bool pinned) {
 }
 
 void Viewport::VideoTile::PaintPinButton(
-		Painter &p,
+		QPainter &p,
 		bool pinned,
 		int x,
 		int y,
@@ -201,7 +201,7 @@ QSize Viewport::VideoTile::BackInnerSize() {
 }
 
 void Viewport::VideoTile::PaintBackButton(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,

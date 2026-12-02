@@ -15,6 +15,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/round_area_with_shadow.h"
 #include "ui/rp_widget.h"
 
+class QPainter;
+
 namespace Data {
 struct Reaction;
 struct ReactionId;
@@ -161,7 +163,7 @@ private:
 
 	void paintAppearing(QPainter &p);
 	void paintCollapsed(QPainter &p);
-	void paintExpanding(Painter &p, float64 progress);
+	void paintExpanding(QPainter &p, float64 progress);
 	void paintExpandingBg(QPainter &p, const ExpandingRects &rects);
 	void paintFadingExpandIcon(QPainter &p, float64 progress);
 	void paintExpanded(QPainter &p);

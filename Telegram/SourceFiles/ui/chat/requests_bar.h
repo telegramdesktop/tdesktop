@@ -13,7 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text.h"
 #include "ui/wrap/slide_wrap.h"
 
-class Painter;
+class QPainter;
 
 namespace Ui {
 
@@ -60,7 +60,7 @@ private:
 	void updateControlsGeometry(QRect wrapGeometry);
 	void updateUserpics();
 	void setupInner();
-	void paint(Painter &p);
+	void paint(QPainter &p);
 
 	SlideWrap<> _wrap;
 	not_null<RpWidget*> _inner;

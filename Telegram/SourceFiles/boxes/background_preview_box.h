@@ -15,6 +15,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/radial_animation.h"
 #include "ui/layers/box_content.h"
 
+class QPainter;
+
 namespace Data {
 class DocumentMedia;
 } // namespace Data
@@ -81,9 +83,9 @@ private:
 	void setScaledFromThumb();
 	void setScaledFromImage(QImage &&image, QImage &&blurred);
 	void updateServiceBg(const std::vector<QColor> &bg);
-	void paintImage(Painter &p);
-	void paintRadial(Painter &p);
-	void paintTexts(Painter &p, crl::time ms);
+	void paintImage(QPainter &p);
+	void paintRadial(QPainter &p);
+	void paintTexts(QPainter &p, crl::time ms);
 	void recreateBlurCheckbox();
 	int textsTop() const;
 	void startFadeInFrom(QPixmap previous);

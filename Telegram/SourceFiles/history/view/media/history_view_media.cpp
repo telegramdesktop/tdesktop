@@ -245,7 +245,7 @@ bool Media::hasPurchasedTag() const {
 }
 
 void Media::drawPurchasedTag(
-		Painter &p,
+		QPainter &p,
 		QRect outer,
 		const PaintContext &context) const {
 	const auto purchased = parent()->enforcePurchasedTag();
@@ -376,7 +376,7 @@ void Media::fillImageSpoiler(
 }
 
 void Media::drawSpoilerTag(
-		Painter &p,
+		QPainter &p,
 		not_null<MediaSpoiler*> spoiler,
 		std::unique_ptr<MediaSpoilerTag> &tag,
 		QRect rthumb,
@@ -438,7 +438,7 @@ void Media::drawSpoilerTag(
 			QImage::Format_ARGB32_Premultiplied);
 		cache.setDevicePixelRatio(ratio);
 		cache.fill(Qt::black);
-		auto p = Painter(&cache);
+		auto p = QPainter(&cache);
 		auto hq = PainterHighQualityEnabler(p);
 		p.drawImage(
 			QRect(

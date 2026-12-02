@@ -15,7 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <memory>
 #include <vector>
 
-class Painter;
+class QPainter;
 
 namespace Data {
 struct UniqueGift;
@@ -59,13 +59,13 @@ public:
 	[[nodiscard]] CollectibleView view(const QString &item) const;
 	[[nodiscard]] QString collection(const QString &item) const;
 	void paint(
-		Painter &p,
+		QPainter &p,
 		const QString &item,
 		QRect rect,
 		int outerWidth,
 		int radius);
 	bool paintArtwork(
-		Painter &p,
+		QPainter &p,
 		const QString &item,
 		QRect rect,
 		int outerWidth,

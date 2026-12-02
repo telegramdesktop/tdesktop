@@ -300,7 +300,7 @@ int EditParticipantBox::Inner::resizeGetHeight(int newWidth) {
 }
 
 void EditParticipantBox::Inner::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	p.fillRect(e->rect(), st::boxBg);
 

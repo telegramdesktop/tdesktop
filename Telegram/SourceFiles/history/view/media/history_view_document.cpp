@@ -248,7 +248,7 @@ void FillWaveform(VoiceData *roundData) {
 }
 
 void PaintWaveform(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const VoiceData *voiceData,
 		int availableWidth,
@@ -714,12 +714,12 @@ QSize Document::countCurrentSize(int newWidth) {
 	return { newWidth, newHeight };
 }
 
-void Document::draw(Painter &p, const PaintContext &context) const {
+void Document::draw(QPainter &p, const PaintContext &context) const {
 	draw(p, context, width(), LayoutMode::Full, adjustedBubbleRounding());
 }
 
 void Document::draw(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		int width,
 		LayoutMode mode,
@@ -1258,7 +1258,7 @@ bool Document::downloadInCorner() const {
 }
 
 void Document::drawCornerDownload(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		LayoutMode mode) const {
 	if (dataLoaded()
@@ -1884,7 +1884,7 @@ QSize Document::sizeForGrouping(int width) const {
 }
 
 void Document::drawGrouped(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &geometry,
 		RectParts sides,
@@ -1931,7 +1931,7 @@ TextState Document::getStateGrouped(
 }
 
 void Document::paintPlaybackBlobs(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		QRect inner) const {
 	if (anim::Disabled() || _drawTtl) {
@@ -2131,7 +2131,7 @@ void Document::TooltipFilename::updateTooltipForState(
 }
 
 bool DrawThumbnailAsSongCover(
-		Painter &p,
+		QPainter &p,
 		const style::color &colored,
 		const std::shared_ptr<Data::DocumentMedia> &dataMedia,
 		const QRect &rect,

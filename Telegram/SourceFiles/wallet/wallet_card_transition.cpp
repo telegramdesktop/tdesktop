@@ -272,7 +272,7 @@ void CardLookTransition::setLook(CardLook look, CardLookChange change) {
 }
 
 void CardLookTransition::paint(
-		Painter &p,
+		QPainter &p,
 		const QRect &card,
 		float64 angle) {
 	const auto frame = prepare(p, card);
@@ -280,22 +280,22 @@ void CardLookTransition::paint(
 		_layers[frame.from].painter->paint(p, card, angle);
 		return;
 	}
-	compose(frame, [&](Painter &q, int index) {
+	compose(frame, [&](QPainter &q, int index) {
 		paintBackground(q, frame, index, angle);
 	});
 	DrawDevicePixels(p, frame.pixels, _composed);
 }
 
 void CardLookTransition::paintForeground(
-		Painter &p,
+		QPainter &p,
 		const QRect &card,
-		const Fn<void(Painter&, QColor)> &foreground) {
+		const Fn<void(QPainter&, QColor)> &foreground) {
 	const auto frame = prepare(p, card);
 	if (frame.pixels.isEmpty()) {
 		foreground(p, _layers[frame.from].painter->stripInk());
 		return;
 	}
-	compose(frame, [&](Painter &q, int index) {
+	compose(frame, [&](QPainter &q, int index) {
 		foreground(q, _layers[index].painter->stripInk());
 	});
 	DrawDevicePixels(p, frame.pixels, _composed);
@@ -376,7 +376,7 @@ void CardLookTransition::refresh() {
 }
 
 void CardLookTransition::paintBackground(
-		Painter &p,
+		QPainter &p,
 		const Frame &frame,
 		int index,
 		float64 angle) {
@@ -398,10 +398,10 @@ void CardLookTransition::paintBackground(
 
 void CardLookTransition::compose(
 		const Frame &frame,
-		const Fn<void(Painter&, int)> &layer) {
+		const Fn<void(QPainter&, int)> &layer) {
 	const auto draw = [&](QImage &image, int index) {
 		PrepareScratch(image, frame.pixels.size(), frame.ratio);
-		auto q = Painter(&image);
+		auto q = QPainter(&image);
 		auto hq = PainterHighQualityEnabler(q);
 		SetDeviceTransform(q, frame.transform);
 		layer(q, index);

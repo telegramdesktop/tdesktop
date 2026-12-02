@@ -66,6 +66,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_media_view.h"
 #include "styles/style_userpic_button.h"
 
+#include <QtGui/QPainter>
 #include <QtGui/QWindow>
 
 namespace Media::Stories {
@@ -647,7 +648,7 @@ QMargins Controller::repostCaptionPadding() const {
 }
 
 void Controller::drawRepostInfo(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int availableWidth) const {

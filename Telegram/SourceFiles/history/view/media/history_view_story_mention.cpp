@@ -98,7 +98,7 @@ ClickHandlerPtr StoryMention::createViewLink() {
 }
 
 void StoryMention::draw(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &geometry) {
 	const auto showStory = _story->forbidsForward() ? 0 : 1;

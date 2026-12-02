@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/animations.h"
 #include "ui/round_rect.h"
 
+class QPainter;
 class StickerPremiumMark;
 
 namespace Main {
@@ -329,7 +330,7 @@ private:
 	void checkVisibleFeatured(int visibleTop, int visibleBottom);
 	void readVisibleFeatured(int visibleTop, int visibleBottom);
 
-	void paintStickers(Painter &p, QRect clip);
+	void paintStickers(QPainter &p, QRect clip);
 	struct WeatherSlide;
 	struct MediaButton {
 		enum class Kind {
@@ -356,8 +357,8 @@ private:
 	[[nodiscard]] static std::vector<MediaButton> MakeMediaButtons(
 		const ComposeFeatures &features,
 		const style::EmojiPan &st);
-	void paintMediaButtons(Painter &p, QRect clip);
-	void paintWeatherButton(Painter &p, MediaButton &button, QRect rect);
+	void paintMediaButtons(QPainter &p, QRect clip);
+	void paintWeatherButton(QPainter &p, MediaButton &button, QRect rect);
 	void checkWeatherSlide();
 	[[nodiscard]] int mediaButtonsRowHeight() const;
 	[[nodiscard]] int mediaButtonsRowCount() const;
@@ -365,14 +366,14 @@ private:
 	[[nodiscard]] QRect mediaButtonRect(int index) const;
 	[[nodiscard]] int mediaButtonIndexAt(QPoint point) const;
 	void paintReactionButton(
-		Painter &p,
+		QPainter &p,
 		MediaButton &button,
 		QRect rect);
 	void animateMediaButtonPress(int index, bool pressed);
 	void pickMediaButtonReaction(MediaButton &button);
-	void paintMegagroupEmptySet(Painter &p, int y, bool buttonSelected);
+	void paintMegagroupEmptySet(QPainter &p, int y, bool buttonSelected);
 	void paintSticker(
-		Painter &p,
+		QPainter &p,
 		Set &set,
 		int y,
 		int section,
@@ -481,8 +482,8 @@ private:
 	[[nodiscard]] QRect searchShortcutRect(int index) const;
 	void refreshSearchShortcutsScroll(int newWidth);
 	void scrollSearchShortcutsTo(int value);
-	void paintSearchShortcuts(Painter &p, QRect clip);
-	void paintSearchShortcutIcon(Painter &p, Set &set, QRect rect);
+	void paintSearchShortcuts(QPainter &p, QRect clip);
+	void paintSearchShortcutIcon(QPainter &p, Set &set, QRect rect);
 	void toggleSearchShortcut(int index);
 	void backToSearchResults();
 	void fillFilteredStickersRow();

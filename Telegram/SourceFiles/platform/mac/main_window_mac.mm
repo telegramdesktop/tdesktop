@@ -44,7 +44,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/popup_menu.h"
 #include "ui/dynamic_image.h"
 #include "ui/dynamic_thumbnails.h"
-#include "ui/painter.h"
 #include "ui/unread_counter_format.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
@@ -53,6 +52,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_widgets.h"
 #include "styles/style_window.h"
 
+#include <QtGui/QPainter>
 #include <QtCore/QPointer>
 #include <QtGui/QContextMenuEvent>
 #include <QtWidgets/QLineEdit>
@@ -191,7 +191,7 @@ protected:
 			return;
 		}
 
-		Painter p(this);
+		auto p = QPainter(this);
 		const auto iconTop = (height() - kTitleUserpicSize) / 2;
 		if (_topicIconData.isEmpty()) {
 			p.drawImage(

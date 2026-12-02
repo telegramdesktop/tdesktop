@@ -97,7 +97,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/inactive_press.h"
-#include "ui/painter.h"
 #include "ui/power_saving.h"
 #include "ui/rect.h"
 #include "ui/screen_reader_mode.h"
@@ -110,6 +109,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 #include "styles/style_window.h" // columnMaximalWidthLeft
 
+#include <QtGui/QPainter>
 #include <QtWidgets/QApplication>
 #include <QtCore/QMimeData>
 
@@ -3566,7 +3566,7 @@ void ListWidget::paintEvent(QPaintEvent *e) {
 		_userpicsCache.clear();
 	});
 
-	Painter p(this);
+	auto p = QPainter(this);
 
 	_pathGradient->startFrame(
 		0,
@@ -3761,7 +3761,7 @@ void ListWidget::paintEvent(QPaintEvent *e) {
 }
 
 void ListWidget::paintUserpics(
-		Painter &p,
+		QPainter &p,
 		const Ui::ChatPaintContext &context,
 		QRect clip) {
 	if (_context == Context::ShortcutMessages) {
@@ -3872,7 +3872,7 @@ ListWidget::VideoUserpic *ListWidget::validateVideoUserpic(
 }
 
 void ListWidget::paintDates(
-		Painter &p,
+		QPainter &p,
 		const Ui::ChatPaintContext &context,
 		QRect clip) {
 	if (HidesDates(_context)) {
@@ -3927,7 +3927,7 @@ void ListWidget::paintDates(
 }
 
 void ListWidget::paintForumThreadBars(
-		Painter &p,
+		QPainter &p,
 		const Ui::ChatPaintContext &context,
 		QRect clip) {
 	p.setOpacity(1.);

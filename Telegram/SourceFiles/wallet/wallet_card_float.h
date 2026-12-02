@@ -11,7 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/animations.h"
 #include "wallet/wallet_card_space.h"
 
-class Painter;
+class QPainter;
 
 namespace Ui {
 class RpWidget;
@@ -23,7 +23,7 @@ struct CardFloatArgs {
 	not_null<Ui::RpWidget*> body;
 	Fn<CardFold()> inPlace;
 	rpl::producer<bool> arriving;
-	Fn<void(Painter&, const CardFold&, QRect)> paint;
+	Fn<void(QPainter&, const CardFold&, QRect)> paint;
 	Fn<void()> changed;
 };
 
@@ -59,7 +59,7 @@ private:
 	void validateShadow();
 
 	const Fn<CardFold()> _inPlace;
-	const Fn<void(Painter&, const CardFold&, QRect)> _paint;
+	const Fn<void(QPainter&, const CardFold&, QRect)> _paint;
 	const Fn<void()> _changed;
 	base::unique_qptr<Ui::RpWidget> _layer;
 	CardFold _fold;

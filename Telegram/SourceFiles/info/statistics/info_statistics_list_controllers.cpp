@@ -179,7 +179,7 @@ PaintRoundImageCallback PeerListRowWithFullId::generatePaintUserpicCallback(
 	const auto line = st::dialogsStoriesFull.lineTwice;
 	const auto penWidth = line / 2.;
 	const auto offset = 1.5 * penWidth * 2;
-	return [=](Painter &p, int x, int y, int outerWidth, int size) mutable {
+	return [=](QPainter &p, int x, int y, int outerWidth, int size) mutable {
 		const auto rect = QRect(QPoint(x, y), Size(size));
 		peer->paintUserpicLeft(
 			p,
@@ -453,7 +453,7 @@ public:
 		bool forceRound) override;
 
 	int paintNameIconGetWidth(
-		Painter &p,
+		QPainter &p,
 		Fn<void()> repaint,
 		crl::time now,
 		int nameLeft,
@@ -464,21 +464,19 @@ public:
 		bool selected) override;
 
 	int paintNameIconGetLeadingWidth(
-		Painter &p,
-		Fn<void()> repaint,
-		crl::time now,
-		int nameLeft,
-		int nameTop,
-		int outerWidth,
-		bool selected) override {
-		return 0;
-	}
+	QPainter &p,
+	Fn<void()> repaint,
+	crl::time now,
+	int nameLeft,
+	int nameTop,
+	int outerWidth,
+	bool selected) override;
 
 	QSize rightActionSize() const override;
 	QMargins rightActionMargins() const override;
 	bool rightActionDisabled() const override;
 	void rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -496,6 +494,17 @@ private:
 	PaintRoundImageCallback _paintUserpicCallback;
 
 };
+
+int BoostRow::paintNameIconGetLeadingWidth(
+	QPainter &p,
+	Fn<void()> repaint,
+	crl::time now,
+	int nameLeft,
+	int nameTop,
+	int outerWidth,
+	bool selected) {
+	return 0;
+}
 
 BoostRow::BoostRow(not_null<PeerData*> peer, const Data::Boost &boost)
 : PeerListRow(peer, UniqueRowIdFromString(boost.id))
@@ -524,7 +533,7 @@ void BoostRow::init() {
 	} else if (_boost.credits) {
 		const auto creditsIcon = std::make_shared<QImage>();
 		_paintUserpicCallback = [=](
-				Painter &p,
+				QPainter &p,
 				int x,
 				int y,
 				int outerWidth,
@@ -537,7 +546,7 @@ void BoostRow::init() {
 		};
 	} else {
 		_paintUserpicCallback = [=](
-				Painter &p,
+				QPainter &p,
 				int x,
 				int y,
 				int outerWidth,
@@ -637,7 +646,7 @@ bool BoostRow::rightActionDisabled() const {
 }
 
 void BoostRow::rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -649,7 +658,7 @@ void BoostRow::rightActionPaint(
 }
 
 int BoostRow::paintNameIconGetWidth(
-		Painter &p,
+		QPainter &p,
 		Fn<void()> repaint,
 		crl::time now,
 		int nameLeft,
@@ -816,7 +825,7 @@ public:
 	QMargins rightActionMargins() const override;
 	bool rightActionDisabled() const override;
 	void rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -824,7 +833,7 @@ public:
 		bool actionSelected) override;
 
 	void paintStatusText(
-		Painter &p,
+		QPainter &p,
 		const style::PeerListItem &st,
 		int x,
 		int y,
@@ -855,6 +864,7 @@ private:
 	QImage _descriptionThumbnailCache;
 
 	base::has_weak_ptr _guard;
+
 };
 
 CreditsRow::CreditsRow(
@@ -1089,7 +1099,7 @@ bool CreditsRow::rightActionDisabled() const {
 }
 
 void CreditsRow::rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -1153,7 +1163,7 @@ void CreditsRow::rightActionPaint(
 }
 
 void CreditsRow::paintStatusText(
-		Painter &p,
+		QPainter &p,
 		const style::PeerListItem &st,
 		int x,
 		int y,

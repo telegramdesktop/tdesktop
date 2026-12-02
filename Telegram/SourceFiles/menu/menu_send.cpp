@@ -442,7 +442,7 @@ void EffectPreview::repaintBackground() {
 	bg.setDevicePixelRatio(ratio);
 
 	{
-		auto p = Painter(&bg);
+		auto p = QPainter(&bg);
 		Window::SectionWidget::PaintBackground(
 			p,
 			_theme.get(),

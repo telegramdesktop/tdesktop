@@ -455,7 +455,7 @@ int InsertSuggestions::Inner::indexAt(QPoint position) const {
 }
 
 void InsertSuggestions::Inner::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	const auto clip = e->rect();
 	const auto from = std::max(clip.top() / _rowHeight, 0);

@@ -8,10 +8,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/title_sub_widget.h"
 
 #include "ui/text/text.h"
-#include "ui/painter.h"
 #include "ui/rp_widget.h"
 
+#include "styles/style_basic.h"
 #include "styles/style_window.h"
+
+#include <QtGui/QPainter>
 
 namespace Ui {
 
@@ -68,7 +70,7 @@ not_null<RpWidget*> CreateTitleSubWidget(
 
 	result->paintRequest(
 	) | rpl::on_next([=](QRect clip) {
-		auto p = Painter(result);
+		auto p = QPainter(result);
 		const auto active = result->window()->isActiveWindow();
 		const auto &left = st::titleSubWidgetLeft;
 		const auto &right = st::titleSubWidgetRight;

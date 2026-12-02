@@ -28,7 +28,7 @@ void OverlayWidget::setupStoryCaptionLayer() {
 		if (!_stories || _stories->skipCaption()) {
 			return;
 		}
-		auto p = Painter(_storyCaptionLayer.get());
+		auto p = QPainter(_storyCaptionLayer.get());
 		const auto position = _storyCaptionLayer->pos();
 		p.translate(-position);
 		const auto layout = _stories->contentLayout();

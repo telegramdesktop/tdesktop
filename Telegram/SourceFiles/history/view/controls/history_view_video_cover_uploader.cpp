@@ -383,7 +383,7 @@ bool VideoCoverUploader::uploading() const {
 	return _uploading;
 }
 
-void VideoCoverUploader::paintUploading(Painter &p, QRect to) {
+void VideoCoverUploader::paintUploading(QPainter &p, QRect to) {
 	if (!_uploading && !_radial.animating()) {
 		return;
 	}

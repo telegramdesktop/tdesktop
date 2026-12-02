@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/markdown/iv_markdown_prepare.h"
 #include "rpl/lifetime.h"
 #include "styles/palette.h"
+#include "ui/painter.h"
 
 #include "styles/style_iv.h"
 
@@ -74,7 +75,7 @@ void SetPlainTextLeaf(
 }
 
 void PaintTextLeaf(
-		Painter &p,
+		QPainter &p,
 		const Ui::Text::String &leaf,
 		const MarkdownArticlePaintContext &context,
 		QRect rect,
@@ -99,7 +100,7 @@ void PaintTextLeaf(
 }
 
 void PaintCardSurface(
-		Painter &p,
+		QPainter &p,
 		QRect rect,
 		int border,
 		const style::color &borderFg,
@@ -153,7 +154,7 @@ public:
 	[[nodiscard]] int firstLineBaseline() const override;
 
 	void paint(
-			Painter &p,
+			QPainter &p,
 			const MarkdownArticlePaintContext &context) const override;
 
 	[[nodiscard]] ClickHandlerPtr linkAt(QPoint point) const override;
@@ -198,6 +199,7 @@ private:
 	int _firstLineBaseline = 0;
 	bool _joinVisible = false;
 	bool _channelResolved = false;
+
 };
 
 ChannelMediaBlock::ChannelMediaBlock(
@@ -247,7 +249,7 @@ int ChannelMediaBlock::firstLineBaseline() const {
 }
 
 void ChannelMediaBlock::paint(
-		Painter &p,
+		QPainter &p,
 		const MarkdownArticlePaintContext &context) const {
 	const auto visible = context.clip.intersected(_geometry);
 	if (visible.isEmpty()) {

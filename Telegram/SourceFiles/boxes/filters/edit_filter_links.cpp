@@ -198,7 +198,7 @@ public:
 	QSize rightActionSize() const override;
 	QMargins rightActionMargins() const override;
 	void rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -306,7 +306,7 @@ QMargins LinkRow::rightActionMargins() const {
 }
 
 void LinkRow::rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -337,7 +337,7 @@ PaintRoundImageCallback ChatRow::generatePaintUserpicCallback(
 		? Ui::PeerUserpicView()
 		: ensureUserpicView();
 	auto paint = [=](
-			Painter &p,
+			QPainter &p,
 			int x,
 			int y,
 			int outerWidth,
@@ -357,7 +357,7 @@ PaintRoundImageCallback ChatRow::generatePaintUserpicCallback(
 		return paint;
 	}
 	return [=](
-			Painter &p,
+			QPainter &p,
 			int x,
 			int y,
 			int outerWidth,
@@ -382,7 +382,7 @@ PaintRoundImageCallback ChatRow::generatePaintUserpicCallback(
 			_userpicKey = peer->userpicUniqueKey(userpic);
 
 			_disabledFrame.fill(Qt::transparent);
-			auto p = Painter(&_disabledFrame);
+			auto p = QPainter(&_disabledFrame);
 			paint(p, 0, 0, wide, size);
 
 			auto hq = PainterHighQualityEnabler(p);

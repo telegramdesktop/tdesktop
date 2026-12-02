@@ -1204,7 +1204,7 @@ int EditCaptionBox::errorTopSkip() const {
 void EditCaptionBox::paintEvent(QPaintEvent *e) {
 	BoxContent::paintEvent(e);
 
-	Painter p(this);
+	auto p = QPainter(this);
 
 	if (!_error.isEmpty()) {
 		p.setFont(st::normalFont);

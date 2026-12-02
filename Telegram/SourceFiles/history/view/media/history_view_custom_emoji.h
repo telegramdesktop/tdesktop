@@ -11,6 +11,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/stickers/data_custom_emoji.h"
 #include "history/view/media/history_view_media_unwrapped.h"
 
+class QPainter;
+
 namespace Ui::Text {
 struct OnlyCustomEmoji;
 } // namespace Ui::Text
@@ -45,7 +47,7 @@ public:
 	QSize countOptimalSize() override;
 	QSize countCurrentSize(int newWidth) override;
 	void draw(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &r) override;
 	ClickHandlerPtr link() override;
@@ -60,19 +62,19 @@ public:
 
 private:
 	void paintElement(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		LargeCustomEmoji &element,
 		const PaintContext &context);
 	void paintSticker(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		not_null<Sticker*> sticker,
 		const PaintContext &context);
 	void paintCustom(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		not_null<Ui::Text::CustomEmoji*> emoji,

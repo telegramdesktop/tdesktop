@@ -10,6 +10,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/media/history_view_media.h"
 #include "ui/userpic_view.h"
 
+class QPainter;
+
 namespace Data {
 struct SharedContact;
 } // namespace Data
@@ -29,7 +31,7 @@ public:
 		const Data::SharedContact &data);
 	~Contact();
 
-	void draw(Painter &p, const PaintContext &context) const override;
+	void draw(QPainter &p, const PaintContext &context) const override;
 	TextState textState(QPoint point, StateRequest request) const override;
 
 	bool toggleSelectionByHandlerClick(

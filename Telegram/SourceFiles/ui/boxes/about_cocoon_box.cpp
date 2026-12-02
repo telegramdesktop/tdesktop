@@ -136,7 +136,7 @@ void AddCocoonBoxCover(not_null<Ui::GenericBox*> box) {
 	});
 
 	cover->paintRequest() | rpl::on_next([=] {
-		auto p = Painter(cover);
+		auto p = QPainter(cover);
 
 		const auto width = cover->width();
 		const auto ratio = style::DevicePixelRatio();

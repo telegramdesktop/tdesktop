@@ -31,7 +31,7 @@ struct PreparedFile;
 
 class HistoryItem;
 class Image;
-class Painter;
+class QPainter;
 class PhotoData;
 
 namespace HistoryView {
@@ -51,7 +51,7 @@ public:
 	[[nodiscard]] PhotoData *photo() const;
 	[[nodiscard]] bool uploading() const;
 
-	void paintUploading(Painter &p, QRect to);
+	void paintUploading(QPainter &p, QRect to);
 
 private:
 	void chosen(std::shared_ptr<Ui::PreparedFile> file);

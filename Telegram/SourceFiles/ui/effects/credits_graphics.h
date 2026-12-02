@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+class QPainter;
 class PhotoData;
 class DocumentData;
 
@@ -31,7 +32,7 @@ class RpWidget;
 class VerticalLayout;
 
 using PaintRoundImageCallback = Fn<void(
-	Painter &p,
+	QPainter &p,
 	int x,
 	int y,
 	int outerWidth,

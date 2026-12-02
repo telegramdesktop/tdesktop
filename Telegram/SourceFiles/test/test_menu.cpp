@@ -1917,7 +1917,7 @@ void HarnessCustomRow::handleKeyPress(not_null<QKeyEvent*> e) {
 }
 
 void HarnessCustomRow::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto &padding = _st.itemPadding;
 	const auto &font = _st.itemStyle.font;
 	p.fillRect(rect(), isSelected() ? _st.itemBgOver : _st.itemBg);

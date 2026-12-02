@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/animation_value.h"
 #include "ui/style/style_core_scale.h"
 #include "ui/color_contrast.h"
+#include "ui/painter.h"
 
 #include "styles/style_chat.h"
 #include "styles/style_iv.h"
@@ -325,7 +326,7 @@ void PaintButtonPill(
 }
 
 void PaintPlainButton(
-		Painter &p,
+		QPainter &p,
 		const LaidOutButton &button,
 		const RichButtonPillColors &colors,
 		Ui::RippleAnimation *ripple,
@@ -352,7 +353,7 @@ void PaintPlainButton(
 }
 
 void PaintPrimaryButton(
-		Painter &p,
+		QPainter &p,
 		const LaidOutButton &button,
 		const RichButtonPillColors &colors,
 		Ui::RippleAnimation *ripple,
@@ -389,7 +390,7 @@ void PaintPrimaryButton(
 }
 
 void PaintOneButton(
-		Painter &p,
+		QPainter &p,
 		const LaidOutButton &button,
 		const RichButtonPillColors &colors,
 		Ui::RippleAnimation *ripple,
@@ -827,7 +828,7 @@ RichButtonPillColors PrimaryPillColors(
 }
 
 void PaintButtonRow(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		const style::Markdown &st,
 		const MarkdownArticlePaintContext &context,
@@ -877,7 +878,7 @@ void PaintButtonRow(
 }
 
 void PaintRichButtonPreview(
-		Painter &p,
+		QPainter &p,
 		const LaidOutButton &button,
 		const style::Markdown &st,
 		QRect clip,

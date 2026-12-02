@@ -102,7 +102,7 @@ protected:
 	void mouseReleaseEvent(QMouseEvent *e) override;
 
 private:
-	void paintEmptyBoard(Painter &p, QRectF bounds, float64 hover);
+	void paintEmptyBoard(QPainter &p, QRectF bounds, float64 hover);
 
 	const QImage _image;
 	const std::shared_ptr<Data::DocumentMedia> _media;
@@ -247,7 +247,7 @@ void DraftTile::onStateChanged(State was, StateChangeSource source) {
 }
 
 void DraftTile::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	auto hq = PainterHighQualityEnabler(p);
 	const auto margins = st::stickerPackTileMargins;
 	const auto bounds = QRectF(rect().marginsRemoved(margins));
@@ -303,7 +303,7 @@ void DraftTile::paintEvent(QPaintEvent *e) {
 	p.drawText(emojiBounds, style::al_bottom, text);
 }
 
-void DraftTile::paintEmptyBoard(Painter &p, QRectF bounds, float64 hover) {
+void DraftTile::paintEmptyBoard(QPainter &p, QRectF bounds, float64 hover) {
 	const auto side = st::stickerPackEmptyCardSize;
 	const auto center = QPointF(
 		rect::center(bounds).x(),

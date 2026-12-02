@@ -40,7 +40,7 @@ private:
 
 	void prepare();
 	void refreshAutoDeleteText();
-	void paint(Painter &p);
+	void paint(QPainter &p);
 
 	const style::Menu &_st;
 	const TimeId _destroyAt = 0;
@@ -84,7 +84,7 @@ ActionWithTimer::ActionWithTimer(
 
 	paintRequest(
 	) | rpl::on_next([=] {
-		Painter p(this);
+		auto p = QPainter(this);
 		paint(p);
 	}, lifetime());
 
@@ -92,7 +92,7 @@ ActionWithTimer::ActionWithTimer(
 	prepare();
 }
 
-void ActionWithTimer::paint(Painter &p) {
+void ActionWithTimer::paint(QPainter &p) {
 	const auto selected = isSelected();
 	if (selected && _st.itemBgOver->c.alpha() < 255) {
 		p.fillRect(0, 0, width(), _height, _st.itemBg);

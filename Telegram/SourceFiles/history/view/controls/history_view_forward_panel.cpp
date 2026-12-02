@@ -28,13 +28,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/spoiler_mess.h"
 #include "ui/text/text_options.h"
 #include "ui/text/text_utilities.h"
-#include "ui/painter.h"
 #include "ui/power_saving.h"
 #include "window/window_peer_menu.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
+
+#include <QtGui/QPainter>
 
 namespace HistoryView::Controls {
 namespace {
@@ -267,7 +268,7 @@ void ForwardPanel::editToNextOption() {
 }
 
 void ForwardPanel::paint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int available,

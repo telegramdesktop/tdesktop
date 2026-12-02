@@ -32,7 +32,7 @@ class DropdownMenu;
 
 class Image;
 class HistoryItem;
-class Painter;
+class QPainter;
 
 namespace HistoryView {
 
@@ -65,10 +65,10 @@ public:
 
 	[[nodiscard]] Image *mediaPreview();
 	static void PaintPreviewHover(
-		Painter &p,
+		QPainter &p,
 		QRect rect,
 		float64 opacity);
-	void paintCoverUpload(Painter &p, QRect to);
+	void paintCoverUpload(QPainter &p, QRect to);
 
 	[[nodiscard]] std::shared_ptr<Api::AlbumOrder> albumOrder() const;
 	[[nodiscard]] bool spoilered() const;

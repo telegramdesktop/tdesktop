@@ -415,7 +415,7 @@ QSize Contact::countOptimalSize() {
 	return { maxWidth, minHeight };
 }
 
-void Contact::draw(Painter &p, const PaintContext &context) const {
+void Contact::draw(QPainter &p, const PaintContext &context) const {
 	if (width() < rect::m::sum::h(st::msgPadding) + 1) {
 		return;
 	}

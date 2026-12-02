@@ -33,7 +33,7 @@ public:
 				_frame.setDevicePixelRatio(ratio);
 			}
 			_frame.fill(Qt::transparent);
-			auto p = Painter(&_frame);
+			auto p = QPainter(&_frame);
 			auto hq = PainterHighQualityEnabler(p);
 			p.setPen(Qt::NoPen);
 			p.setBrush(st::windowBgOver);

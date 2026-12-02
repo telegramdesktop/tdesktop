@@ -30,7 +30,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/tooltip.h"
-#include "ui/painter.h"
 #include "ui/rect.h"
 #include "ui/ui_utility.h"
 #include "window/themes/window_theme.h"
@@ -41,6 +40,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_dialogs.h"
+
+#include <QtGui/QPainter>
 
 namespace ChatHelpers {
 namespace {
@@ -106,7 +107,7 @@ public:
 
 private:
 	void paintEvent(QPaintEvent *e) override;
-	void paintElement(Painter &p);
+	void paintElement(QPainter &p);
 	void createView();
 	[[nodiscard]] bool goodItem() const;
 	void clear();
@@ -419,7 +420,7 @@ void PreviewWrap::placePresenter() {
 
 void PreviewWrap::paintPresenter() {
 	const auto crop = presenterCrop();
-	auto p = Painter(_presenter.get());
+	auto p = QPainter(_presenter.get());
 	Ui::RenderWidget(
 		p,
 		parentWidget(),
@@ -435,7 +436,7 @@ void PreviewWrap::paintPresenter() {
 	Ui::RenderWidget(p, this, QPoint(), crop, QWidget::DrawChildren);
 }
 
-void PreviewWrap::paintElement(Painter &p) {
+void PreviewWrap::paintElement(QPainter &p) {
 	auto context = _theme->preparePaintContext(
 		_style.get(),
 		Rect(_element->currentSize()),
@@ -468,7 +469,7 @@ void PreviewWrap::paintEvent(QPaintEvent *e) {
 		return;
 	}
 
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	p.translate(_elementGeometry.topLeft());
 	if (!_lastFrameCache.isNull()) {
 		p.drawImage(0, 0, _lastFrameCache);

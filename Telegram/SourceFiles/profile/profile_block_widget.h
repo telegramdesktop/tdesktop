@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "ui/rp_widget.h"
 
+class QPainter;
+
 namespace Profile {
 
 class SectionMemento;
@@ -27,7 +29,7 @@ public:
 
 protected:
 	void paintEvent(QPaintEvent *e) override;
-	virtual void paintContents(Painter &p) {
+	virtual void paintContents(QPainter &p) {
 	}
 
 	// Where does the block content start (after the title).
@@ -49,7 +51,7 @@ protected:
 	}
 
 private:
-	void paintTitle(Painter &p);
+	void paintTitle(QPainter &p);
 
 	PeerData *_peer;
 	QString _title;

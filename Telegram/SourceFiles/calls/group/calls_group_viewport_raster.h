@@ -13,6 +13,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text.h"
 #include "ui/round_rect.h"
 
+class QPainter;
+
 namespace Calls::Group {
 
 class Viewport::RendererSW final : public Ui::GL::Renderer {
@@ -20,7 +22,7 @@ public:
 	explicit RendererSW(not_null<Viewport*> owner);
 
 	void paintFallback(
-		Painter &p,
+		QPainter &p,
 		const QRegion &clip,
 		Ui::GL::Backend backend) override;
 
@@ -31,19 +33,19 @@ private:
 		bool stale = false;
 	};
 	void paintTile(
-		Painter &p,
+		QPainter &p,
 		not_null<VideoTile*> tile,
 		const QRect &clip,
 		QRegion &bg);
 	void paintTileOutline(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int width,
 		int height,
 		not_null<VideoTile*> tile);
 	void paintTileControls(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int width,

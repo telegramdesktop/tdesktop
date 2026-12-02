@@ -17,10 +17,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/format_values.h"
 #include "ui/cached_round_corners.h"
 #include "ui/item_text_options.h"
-#include "ui/painter.h"
 #include "ui/power_saving.h"
 
 #include "styles/style_chat.h"
+
+#include <QtGui/QPainter>
 
 namespace {
 
@@ -241,7 +242,7 @@ void Invoice::refreshParentId(not_null<HistoryItem*> realParent) {
 	}
 }
 
-void Invoice::draw(Painter &p, const PaintContext &context) const {
+void Invoice::draw(QPainter &p, const PaintContext &context) const {
 	if (width() < st::msgPadding.left() + st::msgPadding.right() + 1) return;
 	auto paintw = width();
 

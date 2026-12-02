@@ -61,7 +61,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/popup_menu.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
-#include "ui/painter.h"
 #include "ui/ui_utility.h"
 #include "ui/vertical_list.h"
 #include "window/window_session_controller.h"
@@ -76,6 +75,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_share_box.h"
 #include "styles/style_widgets.h"
 
+#include <QtGui/QPainter>
 #include <QtCore/QPointer>
 #include <QtCore/QTimer>
 
@@ -675,7 +675,7 @@ void GlobalMusicSearchSection::visibleTopBottomUpdated(
 }
 
 void GlobalMusicSearchSection::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 	const auto clip = e->rect();
 	const auto paused = _controller->isGifPausedAtLeastFor(
 		Window::GifPauseReason::Layer);

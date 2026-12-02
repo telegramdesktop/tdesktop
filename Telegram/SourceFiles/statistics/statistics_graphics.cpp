@@ -9,9 +9,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "data/data_statistics_chart.h"
 #include "ui/effects/credits_graphics.h" // GenerateStars.
-#include "ui/painter.h"
 
 #include "styles/style_statistics.h"
+
+#include <QtGui/QPainter>
 
 namespace Statistic {
 
@@ -27,7 +28,7 @@ QImage ChartCurrencyIcon(
 		result.setDevicePixelRatio(style::DevicePixelRatio());
 		result.fill(Qt::transparent);
 		{
-			auto p = Painter(&result);
+			auto p = QPainter(&result);
 			if (const auto w = iconSize.width(); w && color) {
 				st::statisticsCurrencyIcon.paint(p, 0, 0, w, *color);
 			} else {

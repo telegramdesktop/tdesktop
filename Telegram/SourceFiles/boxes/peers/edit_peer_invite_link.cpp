@@ -98,7 +98,7 @@ public:
 	QSize rightActionSize() const override;
 	QMargins rightActionMargins() const override;
 	void rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -137,7 +137,7 @@ QMargins SubscriptionRow::rightActionMargins() const {
 }
 
 void SubscriptionRow::rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -155,7 +155,7 @@ public:
 	QSize rightActionSize() const override;
 	QMargins rightActionMargins() const override;
 	void rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -184,7 +184,7 @@ QMargins RequestedRow::rightActionMargins() const {
 }
 
 void RequestedRow::rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -647,7 +647,7 @@ void Controller::setupAboveJoinedWidget() {
 		const auto allCredits = current.subscription.credits * current.usage;
 		widget->paintRequest(
 		) | rpl::on_next([=] {
-			auto p = Painter(widget);
+			auto p = QPainter(widget);
 			p.setBrush(Qt::NoBrush);
 			p.setPen(st.nameFg);
 			name->draw(p, {

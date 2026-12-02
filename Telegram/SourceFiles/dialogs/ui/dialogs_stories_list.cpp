@@ -1189,7 +1189,7 @@ void List::validateName(not_null<Item*> item) {
 		QImage::Format_ARGB32_Premultiplied);
 	item->nameCache.setDevicePixelRatio(ratio);
 	item->nameCache.fill(Qt::transparent);
-	auto p = Painter(&item->nameCache);
+	auto p = QPainter(&item->nameCache);
 	p.setPen(color);
 	text.drawElided(p, 0, 0, available, 1, style::al_top);
 }

@@ -9,7 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "ui/text/text.h"
 
-class Painter;
+class QPainter;
 
 namespace Ui {
 
@@ -26,12 +26,12 @@ public:
 	int resizeGetHeight(int availableWidth);
 
 	void paint(
-		Painter &p,
+		QPainter &p,
 		const ChatPaintContext &context,
 		QRect cardRect,
 		RippleAnimation *ripple) const;
 	void paintInBubble(
-		Painter &p,
+		QPainter &p,
 		const ChatPaintContext &context,
 		QRect cardRect,
 		RippleAnimation *ripple) const;
@@ -54,7 +54,7 @@ private:
 	};
 
 	void paintColored(
-		Painter &p,
+		QPainter &p,
 		const ChatPaintContext &context,
 		QRect cardRect,
 		RippleAnimation *ripple,

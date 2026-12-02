@@ -179,7 +179,7 @@ void FileGroup::paintRow(not_null<Ui::RpWidget*> row, int index) const {
 		.outbg = out,
 		.paused = true,
 	};
-	auto p = Painter(row);
+	auto p = QPainter(row);
 	const auto background = Ui::SimpleBubble{
 		.st = &_style,
 		.geometry = bubble,

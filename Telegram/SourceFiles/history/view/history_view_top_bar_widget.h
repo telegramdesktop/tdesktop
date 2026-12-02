@@ -16,6 +16,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/rp_widget.h"
 #include "ui/unread_badge.h"
 
+class QPainter;
+
 namespace style {
 struct UserpicButton;
 } // namespace style
@@ -174,7 +176,7 @@ private:
 
 	void handleEmojiInteractionSeen(const QString &emoticon);
 	bool paintSendAction(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int availableWidth,
@@ -187,15 +189,15 @@ private:
 	int countSelectedButtonsTop(float64 selectedShown);
 	void connectingAnimationCallback();
 
-	void paintTopBar(Painter &p);
+	void paintTopBar(QPainter &p);
 	[[nodiscard]] PeerData *titleNamePeer() const;
 	void paintStatus(
-		Painter &p,
+		QPainter &p,
 		int left,
 		int top,
 		int availableWidth,
 		int outerWidth);
-	bool paintConnectingState(Painter &p, int left, int top, int outerWidth);
+	bool paintConnectingState(QPainter &p, int left, int top, int outerWidth);
 	[[nodiscard]] QRect getMembersShowAreaGeometry() const;
 	[[nodiscard]] bool trackOnlineOf(not_null<PeerData*> user) const;
 	void updateMembersShowArea();

@@ -11,6 +11,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "layout/layout_mosaic.h"
 #include "ui/text/text.h"
 
+class QPainter;
+
 namespace Info::Media {
 
 class ListSection {
@@ -48,12 +50,12 @@ public:
 	const Items &items() const;
 
 	void paint(
-		Painter &p,
+		QPainter &p,
 		const ListContext &context,
 		QRect clip,
 		int outerWidth) const;
 
-	void paintFloatingHeader(Painter &p, int visibleTop, int outerWidth);
+	void paintFloatingHeader(QPainter &p, int visibleTop, int outerWidth);
 
 private:
 	[[nodiscard]] int headerHeight() const;

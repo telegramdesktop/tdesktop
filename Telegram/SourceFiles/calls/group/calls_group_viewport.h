@@ -10,7 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/animations.h"
 #include "ui/rp_widget.h"
 
-class Painter;
+class QPainter;
 class QOpenGLFunctions;
 class QRhi;
 class QRhiRenderTarget;
@@ -115,7 +115,7 @@ public:
 
 	void ensureBorrowedRenderer();
 	void ensureBorrowedCleared();
-	void borrowedPaint(Painter &p, const QRegion &clip);
+	void borrowedPaint(QPainter &p, const QRegion &clip);
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
 	void borrowedPaintOffscreen(QRhi *rhi, QRhiRenderTarget *rt, QRhiCommandBuffer *cb);

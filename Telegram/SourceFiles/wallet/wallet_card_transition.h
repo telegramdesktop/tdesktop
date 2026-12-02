@@ -10,7 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/animations.h"
 #include "wallet/wallet_card_look.h"
 
-class Painter;
+class QPainter;
 
 namespace Wallet {
 
@@ -52,11 +52,11 @@ public:
 	~CardLookTransition();
 
 	void setLook(CardLook look, CardLookChange change = {});
-	void paint(Painter &p, const QRect &card, float64 angle);
+	void paint(QPainter &p, const QRect &card, float64 angle);
 	void paintForeground(
-		Painter &p,
+		QPainter &p,
 		const QRect &card,
-		const Fn<void(Painter&, QColor)> &foreground);
+		const Fn<void(QPainter&, QColor)> &foreground);
 	[[nodiscard]] CardMarkTint markTint(
 		const QRect &card,
 		const QRect &mark) const;
@@ -75,11 +75,11 @@ private:
 	void settle();
 	void refresh();
 	void paintBackground(
-		Painter &p,
+		QPainter &p,
 		const Frame &frame,
 		int index,
 		float64 angle);
-	void compose(const Frame &frame, const Fn<void(Painter&, int)> &layer);
+	void compose(const Frame &frame, const Fn<void(QPainter&, int)> &layer);
 	void reveal(const Layer &layer, const Frame &frame);
 
 	const Fn<void()> _repaint;

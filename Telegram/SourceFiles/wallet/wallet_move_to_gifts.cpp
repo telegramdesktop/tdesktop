@@ -189,7 +189,7 @@ QString MoveToGiftsRow::generateShortName() {
 
 PaintRoundImageCallback MoveToGiftsRow::generatePaintUserpicCallback(
 		bool forceRound) {
-	return [](Painter &p, int x, int y, int outerWidth, int size) {
+	return [](QPainter &p, int x, int y, int outerWidth, int size) {
 		PaintGiftMoveUserpic(
 			p,
 			x,
@@ -254,7 +254,7 @@ int AccountCard::resizeGetHeight(int newWidth) {
 }
 
 void AccountCard::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto radius = st::walletSendUserCardRadius;
 	{
 		auto hq = PainterHighQualityEnabler(p);

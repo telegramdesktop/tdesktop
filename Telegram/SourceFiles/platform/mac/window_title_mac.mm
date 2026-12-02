@@ -36,7 +36,7 @@ QImage PreviewWindowSystemButton(QColor inner, QColor border) {
 	auto result = QImage(fullSize, fullSize, QImage::Format_ARGB32_Premultiplied);
 	result.fill(Qt::transparent);
 	{
-		Painter p(&result);
+		auto p = QPainter(&result);
 		auto hq = PainterHighQualityEnabler(p);
 
 		p.setPen(border);
@@ -47,7 +47,12 @@ QImage PreviewWindowSystemButton(QColor inner, QColor border) {
 	return result;
 }
 
-void PreviewWindowTitle(Painter &p, const style::palette &palette, QRect body, int titleHeight, int outerWidth) {
+void PreviewWindowTitle(
+		QPainter &p,
+		const style::palette &palette,
+		QRect body,
+		int titleHeight,
+		int outerWidth) {
 	auto titleRect = QRect(body.x(), body.y() - titleHeight, body.width(), titleHeight);
 	p.fillRect(titleRect, QColor(0, 0, 0));
 	p.fillRect(titleRect, st::titleBgActive[palette]);
@@ -129,7 +134,7 @@ void PreviewWindowFramePaint(QImage &preview, const style::palette &palette, QCo
 	auto retina = style::DevicePixelRatio();
 	auto titleHeight = PreviewTitleHeight();
 	{
-		Painter p(&preview);
+		auto p = QPainter(&preview);
 		PreviewWindowTitle(p, palette, body, titleHeight, outerWidth);
 	}
 	auto inner = QRect(body.x(), body.y() - titleHeight, body.width(), body.height() + titleHeight);
@@ -139,7 +144,7 @@ void PreviewWindowFramePaint(QImage &preview, const style::palette &palette, QCo
 	roundMask.setDevicePixelRatio(style::DevicePixelRatio());
 	roundMask.fill(Qt::transparent);
 	{
-		Painter p(&roundMask);
+		auto p = QPainter(&roundMask);
 		auto hq = PainterHighQualityEnabler(p);
 
 		p.setPen(Qt::NoPen);
@@ -171,7 +176,7 @@ void PreviewWindowFramePaint(QImage &preview, const style::palette &palette, QCo
 	auto right = topRight.copy(topRight.width() - (extend.right() * retina), topRight.height() - retina, extend.right() * retina, retina);
 	auto bottom = bottomRight.copy(0, bottomRight.height() - (extend.bottom() * retina), retina, extend.bottom() * retina);
 	{
-		Painter p(&preview);
+		auto p = QPainter(&preview);
 		p.drawImage(inner.x() - extend.left(), inner.y() - extend.top(), topLeft);
 		p.drawImage(inner.x() + inner.width() + extend.right() - (topRight.width() / retina), inner.y() - extend.top(), topRight);
 		p.drawImage(inner.x() - extend.left(), inner.y() + inner.height() + extend.bottom() - (bottomLeft.height() / retina), bottomLeft);

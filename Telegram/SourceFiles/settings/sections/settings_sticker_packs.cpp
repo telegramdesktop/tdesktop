@@ -434,7 +434,7 @@ void PackRow::loadCover() {
 }
 
 void PackRow::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto &st = st::stickersRowItem;
 	const auto over = isOver() || isDown();
 	paintBg(p, e->rect(), over);
@@ -494,7 +494,8 @@ void PackRow::paintEvent(QPaintEvent *e) {
 		width());
 	p.setPen(over ? st.statusFgOver : st.statusFg);
 	p.setFont(st::contactsStatusFont);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		st.statusPosition.x(),
 		st.statusPosition.y(),
 		width(),
@@ -956,7 +957,7 @@ void PackList::setupSearch(not_null<Ui::VerticalLayout*> container) {
 	const auto icon = Ui::CreateChild<Ui::RpWidget>(field);
 	icon->setAttribute(Qt::WA_TransparentForMouseEvents);
 	icon->paintRequest() | rpl::on_next([=] {
-		auto p = Painter(icon);
+		auto p = QPainter(icon);
 		st::dialogsSearchForNarrowFilters.icon.paintInCenter(p, icon->rect());
 	}, icon->lifetime());
 

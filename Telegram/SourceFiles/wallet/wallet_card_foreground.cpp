@@ -145,7 +145,7 @@ void CardForeground::compose(const QImage &gifts) {
 		image->fill(Qt::transparent);
 	}
 	{
-		auto q = Painter(&_content);
+		auto q = QPainter(&_content);
 		auto hq = PainterHighQualityEnabler(q);
 		q.translate(-_origin);
 		_paint(q, _fold, bounds);
@@ -202,7 +202,7 @@ void CardForeground::composeSecondary(QRect bounds, const QImage &gifts) {
 		q.drawImage(QRectF(_fold.rest), gifts);
 	}
 	{
-		auto q = Painter(&_secondary);
+		auto q = QPainter(&_secondary);
 		auto hq = PainterHighQualityEnabler(q);
 		q.translate(-_secondaryOrigin);
 		_halo.paint(q, _fold, area);

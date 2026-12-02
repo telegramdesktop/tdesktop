@@ -14,11 +14,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/popup_menu.h"
 #include "ui/inactive_press.h"
 #include "ui/integration.h"
-#include "ui/painter.h"
 
 #include "styles/style_marquee_label.h"
 #include "styles/style_widgets.h"
 
+#include <QtGui/QPainter>
 #include <QtWidgets/QApplication>
 #include <QtGui/QClipboard>
 #include <QtGui/QCursor>
@@ -250,7 +250,7 @@ void MarqueeLabel::paintEvent(QPaintEvent *e) {
 	if (_text.isEmpty()) {
 		return;
 	}
-	Painter p(this);
+	auto p = QPainter(this);
 	const auto selection = !_selection.empty()
 		? _selection
 		: _menu
@@ -292,7 +292,7 @@ void MarqueeLabel::validateTape() {
 	_tape = QImage(size * ratio, QImage::Format_ARGB32_Premultiplied);
 	_tape.setDevicePixelRatio(ratio);
 	_tape.fill(Qt::transparent);
-	auto q = Painter(&_tape);
+	auto q = QPainter(&_tape);
 	if (_textColorOverride) {
 		q.setPen(*_textColorOverride);
 	} else {
@@ -360,7 +360,7 @@ void MarqueeLabel::validateFrame(float64 offset, TextSelection selection) {
 	const auto hasNext = (offset + width() > total);
 	const auto hasPrevious = (offset < -gap);
 	_frame.fill(Qt::transparent);
-	auto q = Painter(&_frame);
+	auto q = QPainter(&_frame);
 	if (selection.empty()) {
 		q.drawImage(QPointF(-offset, 0), _tape);
 		if (hasNext) {
@@ -424,7 +424,7 @@ void MarqueeLabel::validateFrame(float64 offset, TextSelection selection) {
 	}
 }
 
-void MarqueeLabel::paintMarquee(Painter &p, TextSelection selection) {
+void MarqueeLabel::paintMarquee(QPainter &p, TextSelection selection) {
 	const auto ratio = style::DevicePixelRatio();
 	validateFrame(std::round(_offset * ratio) / ratio, selection);
 	p.drawImage(0, 0, _frame);

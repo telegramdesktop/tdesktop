@@ -71,6 +71,7 @@ public:
 	}
 	virtual void restoreState(std::unique_ptr<MediaTabState> state) {
 	}
+
 };
 
 struct MediaTabDescriptor {

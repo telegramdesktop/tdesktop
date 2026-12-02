@@ -59,7 +59,7 @@ TimecodeAction::TimecodeAction(
 void TimecodeAction::paintEvent(QPaintEvent *e) {
 	Ui::Menu::Action::paintEvent(e);
 
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	if (_replyIcon) {
 		const auto pos = st().itemIconPosition;
 		const auto iconW = _replyIcon->width();

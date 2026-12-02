@@ -19,7 +19,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/image/image_opaque_bounds.h"
 #include "ui/text/text_isolated_emoji.h"
 #include "ui/widgets/fields/input_field.h"
-#include "ui/painter.h"
 #include "ui/power_saving.h"
 #include "ui/rect.h"
 #include "ui/ui_utility.h"
@@ -27,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 
+#include <QtGui/QPainter>
 #include <QtGui/QTextBlock>
 #include <QtGui/QTextDocument>
 #include <QtGui/QTextLayout>
@@ -186,7 +186,7 @@ void ApplyTopFade(QImage &image, not_null<InputField*> field) {
 		SkipDrawingParts skip,
 		QRect rect) {
 	auto result = TransparentImage(rect.size());
-	auto p = Painter(&result);
+	auto p = QPainter(&result);
 	p.translate(-rect.topLeft());
 	if (skip == SkipDrawingParts::Bubble) {
 		p.setClipRect(QRect(0, 0, 0, 0));
@@ -798,7 +798,7 @@ ChatPaintContext MessageSendingTextFlight::prepareContext(
 }
 
 void MessageSendingTextFlight::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	p.translate(-_bounds.topLeft());
 
 	const auto elapsed = _progress * kDuration;

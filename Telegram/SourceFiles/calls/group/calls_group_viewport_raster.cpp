@@ -38,7 +38,7 @@ Viewport::RendererSW::RendererSW(not_null<Viewport*> owner)
 }
 
 void Viewport::RendererSW::paintFallback(
-		Painter &p,
+		QPainter &p,
 		const QRegion &clip,
 		Ui::GL::Backend backend) {
 	auto bg = clip;
@@ -91,7 +91,7 @@ void Viewport::RendererSW::validateUserpicFrame(
 }
 
 void Viewport::RendererSW::paintTile(
-		Painter &p,
+		QPainter &p,
 		not_null<VideoTile*> tile,
 		const QRect &clip,
 		QRegion &bg) {
@@ -181,7 +181,7 @@ void Viewport::RendererSW::paintTile(
 }
 
 void Viewport::RendererSW::paintTileOutline(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int width,
@@ -205,7 +205,7 @@ void Viewport::RendererSW::paintTileOutline(
 }
 
 void Viewport::RendererSW::paintTileControls(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int width,

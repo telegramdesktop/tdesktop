@@ -17,9 +17,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "ui/chat/chat_style.h"
 #include "ui/image/image.h"
-#include "ui/painter.h"
 
 #include "styles/style_chat.h"
+
+#include <QtGui/QPainter>
 
 namespace HistoryView {
 namespace {
@@ -87,7 +88,7 @@ QSize LargeEmoji::countOptimalSize() {
 }
 
 void LargeEmoji::draw(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &r) {
 	_parent->clearCustomEmojiRepaint();

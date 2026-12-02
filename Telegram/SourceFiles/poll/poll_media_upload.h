@@ -14,6 +14,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/buttons.h"
 #include "ui/dynamic_image.h"
 
+class QPainter;
+
 struct FilePrepareResult;
 
 namespace Api {
@@ -96,7 +98,7 @@ protected:
 
 private:
 	void paintCover(
-		Painter &p,
+		QPainter &p,
 		QRect target,
 		QImage image,
 		bool rounded) const;

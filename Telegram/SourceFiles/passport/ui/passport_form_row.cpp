@@ -8,10 +8,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "passport/ui/passport_form_row.h"
 
 #include "ui/text/text_options.h"
-#include "ui/painter.h"
 
 #include "styles/style_layers.h"
 #include "styles/style_passport.h"
+
+#include <QtGui/QPainter>
 
 namespace Passport::Ui {
 
@@ -84,7 +85,7 @@ int FormRow::countAvailableWidth() const {
 }
 
 void FormRow::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	paintRipple(p, 0, 0);
 

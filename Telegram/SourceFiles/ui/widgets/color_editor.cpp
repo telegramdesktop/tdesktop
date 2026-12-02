@@ -1095,7 +1095,7 @@ void ColorEditor::resizeEvent(QResizeEvent *e) {
 }
 
 void ColorEditor::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 	Ui::Shadow::paint(
 		p,
 		_picker->geometry(),

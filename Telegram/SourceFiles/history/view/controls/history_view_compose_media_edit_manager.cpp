@@ -253,7 +253,7 @@ Image *MediaEditManager::mediaPreview() {
 }
 
 void MediaEditManager::PaintPreviewHover(
-		Painter &p,
+		QPainter &p,
 		QRect rect,
 		float64 opacity) {
 	if (opacity <= 0.) {
@@ -269,7 +269,7 @@ void MediaEditManager::PaintPreviewHover(
 	p.setOpacity(1.);
 }
 
-void MediaEditManager::paintCoverUpload(Painter &p, QRect to) {
+void MediaEditManager::paintCoverUpload(QPainter &p, QRect to) {
 	_coverUploader.paintUploading(p, to);
 }
 

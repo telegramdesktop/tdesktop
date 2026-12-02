@@ -2103,7 +2103,7 @@ BlockPart DetailsFiller::makePersonalChannel(not_null<UserData*> user) {
 			preview->resize(0, st::infoLabeled.style.font->height);
 			preview->paintRequest(
 			) | rpl::on_next([=] {
-				auto p = Painter(preview);
+				auto p = QPainter(preview);
 				const auto item = state->item;
 				if (!item) {
 					p.setPen(st::infoPersonalChannelDateLabel.textFg);

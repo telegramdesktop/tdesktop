@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "boxes/peer_list_box.h"
 
+class QPainter;
+
 namespace Ui {
 class VerticalLayout;
 } // namespace Ui
@@ -20,7 +22,7 @@ public:
 		not_null<PeerListController*> controller);
 
 	crl::time paintRow(
-		Painter &p,
+		QPainter &p,
 		crl::time now,
 		bool selected,
 		not_null<PeerListRow*> row);
@@ -39,6 +41,7 @@ private:
 	std::vector<std::unique_ptr<PeerListRow>> _rows;
 	std::map<PeerListRowId, not_null<PeerListRow*>> _rowsById;
 	std::map<PeerData*, std::vector<not_null<PeerListRow*>>> _rowsByPeer;
+
 };
 
 class PeerListWidgetsDelegate : public PeerListDelegate {

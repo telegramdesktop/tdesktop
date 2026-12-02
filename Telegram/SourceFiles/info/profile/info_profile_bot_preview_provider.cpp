@@ -22,11 +22,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "overview/overview_layout_delegate.h"
 #include "storage/storage_shared_media.h"
-#include "ui/painter.h"
 
 #include "styles/style_info_profile_bot_media_previews.h"
 #include "styles/style_overview.h"
 #include "styles/style_widgets.h"
+
+#include <QtGui/QPainter>
 
 namespace Info::Profile {
 namespace {
@@ -40,7 +41,7 @@ public:
 	void initDimensions() override;
 	int32 resizeGetHeight(int32 width) override;
 	void paint(
-		Painter &p,
+		QPainter &p,
 		const QRect &clip,
 		TextSelection selected,
 		const Overview::Layout::PaintContext *context) override;
@@ -88,7 +89,7 @@ int32 UploadTile::resizeGetHeight(int32 width) {
 }
 
 void UploadTile::paint(
-		Painter &p,
+		QPainter &p,
 		const QRect &clip,
 		TextSelection selected,
 		const Overview::Layout::PaintContext *context) {

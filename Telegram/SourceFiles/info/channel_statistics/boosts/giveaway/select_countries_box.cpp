@@ -35,7 +35,7 @@ namespace {
 	roundPaintCache.fill(Qt::transparent);
 	{
 		const auto size = st.height;
-		auto p = Painter(&roundPaintCache);
+		auto p = QPainter(&roundPaintCache);
 		auto hq = PainterHighQualityEnabler(p);
 		const auto flagText = Ui::Text::String(st::defaultTextStyle, flag);
 		p.setPen(st.textBg);
@@ -125,7 +125,7 @@ void SelectCountriesBox(
 		}
 
 		const auto roundPaintCache = CacheFlagEmoji(flag);
-		const auto paintCallback = [=](Painter &p, int x, int y, int, int) {
+		const auto paintCallback = [=](QPainter &p, int x, int y, int, int) {
 			p.drawImage(x, y, roundPaintCache);
 		};
 		const auto choose = [=](bool clicked) {

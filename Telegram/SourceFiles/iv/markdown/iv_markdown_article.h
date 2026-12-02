@@ -21,7 +21,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/style/style_core_types.h"
 #include "ui/text/text.h"
 #include "ui/click_handler.h"
-#include "ui/painter.h"
 
 #include <QtGui/QColor>
 
@@ -29,6 +28,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <optional>
 #include <span>
 #include <vector>
+
+class QPainter;
 
 namespace style {
 struct Markdown;
@@ -465,7 +466,7 @@ public:
 	[[nodiscard]] auto countRevealLinesGeometry(int width)
 	-> std::vector<MarkdownArticleRevealLine>;
 	void setVisibleTopBottom(int visibleTop, int visibleBottom);
-	void paint(Painter &p, const MarkdownArticlePaintContext &context) const;
+	void paint(QPainter &p, const MarkdownArticlePaintContext &context) const;
 	[[nodiscard]] MarkdownArticleHitTestResult hitTest(
 		QPoint point,
 		Ui::Text::StateRequest::Flags flags) const;

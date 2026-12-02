@@ -13,7 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text.h"
 #include "ui/rp_widget.h"
 
-class Painter;
+class QPainter;
 
 namespace style {
 struct FlatLabel;
@@ -62,7 +62,7 @@ private:
 	void setText(const QString &text);
 	void refreshMarqueeState();
 	bool marqueeStep(crl::time now);
-	void paintMarquee(Painter &p, TextSelection selection);
+	void paintMarquee(QPainter &p, TextSelection selection);
 	void invalidateCache();
 	void validateTape();
 	void validateFades();

@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "layout/layout_item_base.h"
 #include "ui/text/text.h"
 
+class QPainter;
 class Image;
 
 namespace Ui {
@@ -71,7 +72,10 @@ public:
 	//ItemBase(not_null<Context*> context, PhotoData *photo) : _photo(photo), _context(context) {
 	//}
 
-	virtual void paint(Painter &p, const QRect &clip, const PaintContext *context) const = 0;
+	virtual void paint(
+		QPainter &p,
+		const QRect &clip,
+		const PaintContext *context) const = 0;
 
 	virtual bool isFullLine() const {
 		return true;

@@ -9,7 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "history/view/history_view_service_message.h"
 #include "ui/chat/chat_style.h"
-#include "ui/painter.h"
+
+#include <QtGui/QPainter>
 
 namespace HistoryView {
 
@@ -41,7 +42,7 @@ void EmptyListBubbleWidget::updateGeometry(const QSize &size) {
 }
 
 void EmptyListBubbleWidget::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	const auto r = rect();
 	HistoryView::ServiceMessagePainter::PaintBubble(p, _st, r);

@@ -142,7 +142,7 @@ void AddPremiumTopBarWithDefaultTitleBar(
 	closeTopBar->resize(box->width(), st::boxTitleHeight);
 	closeTopBar->paintRequest(
 	) | rpl::on_next([=] {
-		auto p = Painter(closeTopBar);
+		auto p = QPainter(closeTopBar);
 		const auto r = closeTopBar->rect();
 		const auto radius = st::boxRadius;
 		const auto progress = state->animation.value(isCloseBarShown()

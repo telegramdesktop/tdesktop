@@ -45,7 +45,7 @@ public:
 	TextLinesPart(QMargins margins);
 
 	void draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const override;
@@ -74,7 +74,7 @@ QSize TextLinesPart::countCurrentSize(int newWidth) {
 }
 
 void TextLinesPart::draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const {
@@ -314,7 +314,7 @@ void EditTagControl::PreviewWidget::setTagText(const QString &text) {
 }
 
 void EditTagControl::PreviewWidget::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	const auto clip = e->rect();
 	if (!clip.isEmpty()) {

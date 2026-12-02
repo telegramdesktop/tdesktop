@@ -10,19 +10,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_card_space.h"
 #include "wallet/wallet_card_tint.h"
 
-class Painter;
+class QPainter;
 
 namespace Wallet {
 
 struct CardForegroundHalo {
 	Fn<QRect(const CardFold&)> area;
-	Fn<void(Painter&, const CardFold&, QRect)> paint;
+	Fn<void(QPainter&, const CardFold&, QRect)> paint;
 	Fn<CardMarkTint()> tint;
 	Fn<QImage()> gifts;
 };
 
 struct CardForegroundArgs {
-	Fn<void(Painter&, const CardFold&, QRect)> paint;
+	Fn<void(QPainter&, const CardFold&, QRect)> paint;
 	CardForegroundHalo halo;
 	Fn<void()> repaint;
 	rpl::producer<> changes;
@@ -40,7 +40,7 @@ private:
 	void compose(const QImage &gifts);
 	void composeSecondary(QRect bounds, const QImage &gifts);
 
-	const Fn<void(Painter&, const CardFold&, QRect)> _paint;
+	const Fn<void(QPainter&, const CardFold&, QRect)> _paint;
 	const CardForegroundHalo _halo;
 	const Fn<void()> _repaint;
 	CardFold _fold;

@@ -33,11 +33,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/shadow.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/integration.h"
-#include "ui/painter.h"
 #include "ui/rect.h"
 #include "ui/ui_utility.h"
 #include "window/window_session_controller.h"
 
+#include <QtGui/QPainter>
 #include <QCoreApplication>
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
@@ -693,7 +693,7 @@ void Selector::paintCollapsed(QPainter &p) {
 		false);
 }
 
-void Selector::paintExpanding(Painter &p, float64 progress) {
+void Selector::paintExpanding(QPainter &p, float64 progress) {
 	const auto rects = updateExpandingRects(progress);
 	paintExpandingBg(p, rects);
 	progress /= kFullDuration;
@@ -871,7 +871,7 @@ void Selector::paintBubble(QPainter &p, int innerWidth) {
 }
 
 void Selector::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	if (_strip && _appearing && _useTransparency) {
 		paintAppearing(p);
 	} else if (_strip && !_expanded) {

@@ -13,6 +13,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/round_rect.h"
 #include "ui/rp_widget.h"
 
+class QPainter;
+
 namespace Ui {
 class DynamicImage;
 class LinkButton;
@@ -98,7 +100,7 @@ private:
 	bool finishDragging();
 	void subscribeUserpic(Entry &entry);
 	void unsubscribeUserpics(bool all = false);
-	void paintUserpic(Painter &p, int x, int y, int index, bool selected);
+	void paintUserpic(QPainter &p, int x, int y, int index, bool selected);
 	void clearSelection();
 	void selectByMouse(QPoint globalPosition);
 

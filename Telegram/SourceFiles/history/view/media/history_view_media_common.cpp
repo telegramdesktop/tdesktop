@@ -150,7 +150,7 @@ std::unique_ptr<Ui::TtlCountdown> MakeTtlCountdown(
 }
 
 void PaintTtlLabel(
-		Painter &p,
+		QPainter &p,
 		QPoint position,
 		int outerWidth,
 		not_null<HistoryItem*> item,

@@ -77,7 +77,7 @@ private:
 	};
 
 	void refreshPreviews();
-	void paintPreview(Painter &p, Preview &preview, QRect cell, bool paused);
+	void paintPreview(QPainter &p, Preview &preview, QRect cell, bool paused);
 
 	const not_null<Window::SessionController*> _controller;
 	const uint64 _id;
@@ -246,7 +246,7 @@ void TrendingStickerPackRow::refreshPreviews() {
 }
 
 void TrendingStickerPackRow::paintPreview(
-		Painter &p,
+		QPainter &p,
 		Preview &preview,
 		QRect cell,
 		bool paused) {
@@ -321,7 +321,7 @@ void TrendingStickerPackRow::paintPreview(
 }
 
 void TrendingStickerPackRow::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	paintBg(p, e->rect(), isOver() || isDown());
 	paintRipple(p, 0, 0);
 	const auto padding = st::settingsTrendingStickerPackPadding;
@@ -337,7 +337,8 @@ void TrendingStickerPackRow::paintEvent(QPaintEvent *e) {
 		width());
 	p.setFont(st::stickersTrendingSubheaderFont);
 	p.setPen(st::stickersTrendingSubheaderFg);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		padding,
 		st::stickersTrendingSubheaderTop,
 		width(),

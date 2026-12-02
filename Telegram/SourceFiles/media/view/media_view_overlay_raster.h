@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "media/view/media_view_overlay_renderer.h"
 
+class QPainter;
+
 namespace Media::View {
 
 class OverlayWidget::RendererSW final : public OverlayWidget::Renderer {
@@ -16,7 +18,7 @@ public:
 	explicit RendererSW(not_null<OverlayWidget*> owner);
 
 	void paintFallback(
-		Painter &p,
+		QPainter &p,
 		const QRegion &clip,
 		Ui::GL::Backend backend) override;
 
@@ -74,7 +76,7 @@ private:
 	const not_null<OverlayWidget*> _owner;
 	QBrush _transparentBrush;
 
-	Painter *_p = nullptr;
+	QPainter *_p = nullptr;
 	const QRegion *_clip = nullptr;
 	QRect _clipOuter;
 

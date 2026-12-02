@@ -981,7 +981,7 @@ void WebPage::unloadHeavyPart() {
 	}
 }
 
-void WebPage::draw(Painter &p, const PaintContext &context) const {
+void WebPage::draw(QPainter &p, const PaintContext &context) const {
 	if (width() < rect::m::sum::h(st::msgPadding) + 1) {
 		return;
 	}

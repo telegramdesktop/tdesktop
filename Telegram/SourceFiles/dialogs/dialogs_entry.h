@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_common.h"
 #include "ui/unread_badge.h"
 
+class QPainter;
 class HistoryItem;
 class History;
 class UserData;
@@ -163,7 +164,7 @@ public:
 
 	virtual void chatListPreloadData() = 0;
 	virtual void paintUserpic(
-		Painter &p,
+		QPainter &p,
 		Ui::PeerUserpicView &view,
 		const Ui::PaintContext &context) const = 0;
 

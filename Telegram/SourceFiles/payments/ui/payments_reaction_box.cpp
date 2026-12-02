@@ -89,7 +89,7 @@ void AddArrowDown(not_null<RpWidget*> widget) {
 		arrow->moveToRight(left - skip, -st::lineWidth, width);
 	}, widget->lifetime());
 	arrow->paintRequest() | rpl::on_next([=] {
-		Painter p(arrow);
+		auto p = QPainter(arrow);
 		auto hq = PainterHighQualityEnabler(p);
 		p.setBrush(st::activeButtonBg);
 		p.setPen(st::activeButtonFg);
@@ -145,7 +145,7 @@ void AddArrowDown(not_null<RpWidget*> widget) {
 		state->badge = QImage();
 	}, result->lifetime());
 	result->paintRequest() | rpl::on_next([=] {
-		auto p = Painter(result);
+		auto p = QPainter(result);
 		const auto left = (result->width() - st::paidReactTopUserpic) / 2;
 		p.drawImage(left, top, photo->image(st::paidReactTopUserpic));
 

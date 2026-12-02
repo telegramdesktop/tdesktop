@@ -183,7 +183,7 @@ QSize ServiceBox::countCurrentSize(int newWidth) {
 	return _size;
 }
 
-void ServiceBox::draw(Painter &p, const PaintContext &context) const {
+void ServiceBox::draw(QPainter &p, const PaintContext &context) const {
 	p.translate(0, st::msgServiceGiftBoxTopSkip);
 
 	auto hq = PainterHighQualityEnabler(p);

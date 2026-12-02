@@ -1113,7 +1113,7 @@ object_ptr<Ui::RpWidget> ForwardsPrivacyController::setupAboveWidget(
 			widget,
 			rect);
 
-		Painter p(widget);
+		auto p = QPainter(widget);
 		const auto theme = controller->defaultChatTheme().get();
 		auto context = theme->preparePaintContext(
 			_chatStyle.get(),

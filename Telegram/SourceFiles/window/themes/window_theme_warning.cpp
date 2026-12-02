@@ -44,7 +44,7 @@ void WarningWidget::keyPressEvent(QKeyEvent *e) {
 }
 
 void WarningWidget::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	if (!_cache.isNull()) {
 		if (!_animation.animating()) {

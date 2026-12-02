@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/painter.h"
 #include "ui/rect.h"
 
+#include "styles/style_basic.h"
 #include "styles/style_statistics.h"
 
 namespace Statistic {

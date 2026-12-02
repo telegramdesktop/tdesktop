@@ -9,7 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "ui/effects/animations.h"
 
-class Painter;
+class QPainter;
 
 namespace Ui {
 struct ChatPaintContext;
@@ -29,7 +29,7 @@ public:
 	void setGrabbed(bool grabbed);
 
 	void paint(
-		Painter &p,
+		QPainter &p,
 		const Ui::ChatPaintContext &context,
 		QRect rthumb,
 		bool shown,
@@ -43,7 +43,7 @@ public:
 
 private:
 	void validateShadow(QSize size) const;
-	void paintShadow(Painter &p, QRect rthumb, float64 shown) const;
+	void paintShadow(QPainter &p, QRect rthumb, float64 shown) const;
 
 	const Fn<void()> _repaint;
 

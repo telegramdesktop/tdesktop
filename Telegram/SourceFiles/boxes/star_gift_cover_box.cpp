@@ -153,7 +153,7 @@ int UniqueGiftCoverMessageWidget::resizeGetHeight(int newWidth) {
 }
 
 void UniqueGiftCoverMessageWidget::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	UniqueGiftMessageBubble::Paint(
 		p,
 		st::chatUniqueMessageBubble,

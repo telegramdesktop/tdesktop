@@ -272,7 +272,7 @@ QPoint CallButton::iconPosition(not_null<const style::CallButton*> st) const {
 void CallButton::mixIconMasks() {
 	_iconMixedMask.fill(Qt::black);
 
-	Painter p(&_iconMixedMask);
+	auto p = QPainter(&_iconMixedMask);
 	auto hq = PainterHighQualityEnabler(p);
 	auto paintIconMask = [this, &p](const QImage &mask, float64 angle) {
 		auto skipFrom = _stFrom->bgSize / 2;

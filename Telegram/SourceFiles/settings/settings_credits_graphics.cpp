@@ -524,7 +524,7 @@ void AddViewMediaHandler(
 void PaintLottieIcon(
 		not_null<Ui::RpWidget*> icon,
 		const std::unique_ptr<Lottie::SinglePlayer> &lottie) {
-	auto p = Painter(icon);
+	auto p = QPainter(icon);
 	const auto factor = style::DevicePixelRatio();
 	const auto request = Lottie::FrameRequest{
 		.box = icon->size() * factor,
@@ -1699,14 +1699,14 @@ void GenericCreditsEntryCover(
 		const auto widget = content->add(
 			object_ptr<Ui::RpWidget>(content),
 			style::al_top);
-		using Draw = Fn<void(Painter &, int, int, int, int)>;
+		using Draw = Fn<void(QPainter &, int, int, int, int)>;
 		const auto draw = widget->lifetime().make_state<Draw>(
 			Ui::GenerateCreditsPaintUserpicCallback(e));
 		widget->resize(Size(stUser.photoSize));
 		widget->setNaturalWidth(stUser.photoSize);
 		widget->paintRequest(
 		) | rpl::on_next([=] {
-			auto p = Painter(widget);
+			auto p = QPainter(widget);
 			(*draw)(p, 0, 0, stUser.photoSize, stUser.photoSize);
 		}, widget->lifetime());
 	}
@@ -2024,7 +2024,7 @@ void GenericCreditsEntryBody(
 			+ (minorText ? minorText->maxWidth() : 0);
 		amount->paintRequest(
 		) | rpl::on_next([=] {
-			auto p = Painter(amount);
+			auto p = QPainter(amount);
 			p.setPen(e.soldOutInfo
 				? st::menuIconAttentionColor
 				: s
@@ -3229,7 +3229,7 @@ void ShowRefundInfoBox(
 
 object_ptr<Ui::RpWidget> GenericEntryPhoto(
 		not_null<Ui::RpWidget*> parent,
-		Fn<Fn<void(Painter &, int, int, int, int)>(Fn<void()>)> callback,
+		Fn<Fn<void(QPainter &, int, int, int, int)>(Fn<void()>)> callback,
 		int photoSize) {
 	auto owned = object_ptr<Ui::RpWidget>(parent);
 	const auto widget = owned.data();
@@ -3240,7 +3240,7 @@ object_ptr<Ui::RpWidget> GenericEntryPhoto(
 		crl::guard(widget, [=] { widget->update(); }));
 	widget->paintRequest(
 	) | rpl::on_next([=] {
-		auto p = Painter(widget);
+		auto p = QPainter(widget);
 		draw(p, 0, 0, photoSize, photoSize);
 	}, widget->lifetime());
 

@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/peer_list_box.h"
 #include "mtproto/sender.h"
 
+class QPainter;
 class History;
 
 namespace style {
@@ -67,7 +68,7 @@ protected:
 	QSize rightActionSize() const override;
 	QMargins rightActionMargins() const override;
 	void rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -90,7 +91,7 @@ public:
 	QSize rightActionSize() const override;
 	QMargins rightActionMargins() const override;
 	void rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -145,7 +146,7 @@ struct RestrictionBadgeCache {
 	QImage badge;
 };
 void PaintRestrictionBadge(
-	Painter &p,
+	QPainter &p,
 	not_null<const style::PeerListItem*> st,
 	int stars,
 	RestrictionBadgeCache &cache,
@@ -172,7 +173,7 @@ public:
 		return _maybeHistory;
 	}
 	void paintUserpicOverlay(
-		Painter &p,
+		QPainter &p,
 		const style::PeerListItem &st,
 		int x,
 		int y,

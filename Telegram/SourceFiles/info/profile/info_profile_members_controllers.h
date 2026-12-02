@@ -12,6 +12,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/animations.h"
 #include "ui/unread_badge.h"
 
+class QPainter;
+
 namespace Ui {
 class ChatStyle;
 } // namespace Ui
@@ -66,7 +68,7 @@ public:
 		Fn<void()> updateCallback) override;
 	void elementsStopLastRipple() override;
 	int paintNameIconGetLeadingWidth(
-		Painter &p,
+		QPainter &p,
 		Fn<void()> repaint,
 		crl::time now,
 		int nameLeft,
@@ -74,7 +76,7 @@ public:
 		int outerWidth,
 		bool selected) override;
 	void elementsPaint(
-		Painter &p,
+		QPainter &p,
 		int outerWidth,
 		bool selected,
 		int selectedElement) override;
@@ -95,13 +97,13 @@ private:
 	[[nodiscard]] int pillHeight() const;
 	[[nodiscard]] const QImage &ensurePillCircle(const QColor &color) const;
 	void paintPill(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int width,
 		const QColor &bgColor) const;
 	void paintColoredPill(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int w,
@@ -112,12 +114,12 @@ private:
 		std::unique_ptr<Ui::RippleAnimation> &ripple,
 		int outerWidth);
 	void paintTag(
-		Painter &p,
+		QPainter &p,
 		QRect geometry,
 		int outerWidth,
 		bool over);
 	void paintRemove(
-		Painter &p,
+		QPainter &p,
 		QRect geometry,
 		int outerWidth,
 		bool over);

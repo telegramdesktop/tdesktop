@@ -10,7 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/weak_ptr.h"
 #include "ui/chat/chat_style.h"
 
-class Painter;
+class QPainter;
 
 namespace Data {
 class Story;
@@ -35,7 +35,7 @@ public:
 	~RepostView();
 
 	[[nodiscard]] int height() const;
-	void draw(Painter &p, int x, int y, int availableWidth);
+	void draw(QPainter &p, int x, int y, int availableWidth);
 	[[nodiscard]] RepostClickHandler lookupHandler(QPoint position);
 
 	[[nodiscard]] PeerData *fromPeer() const;

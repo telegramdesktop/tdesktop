@@ -70,7 +70,7 @@ GiftResaleFilterAction::GiftResaleFilterAction(
 void GiftResaleFilterAction::paintEvent(QPaintEvent *e) {
 	Action::paintEvent(e);
 
-	Painter p(this);
+	auto p = QPainter(this);
 
 	const auto enabled = isEnabled();
 	const auto selected = isSelected();

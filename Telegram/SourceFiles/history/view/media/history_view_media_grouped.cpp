@@ -24,10 +24,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/message_bubble.h"
 #include "ui/text/text_options.h"
 #include "ui/grouped_layout.h"
-#include "ui/painter.h"
 #include "ui/power_saving.h"
 
 #include "styles/style_chat.h"
+
+#include <QtGui/QPainter>
 
 namespace HistoryView {
 namespace {
@@ -349,7 +350,7 @@ QImage GroupedMedia::generateSpoilerTagBackground(QRect full) const {
 }
 
 void GroupedMedia::drawHighlight(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		int top) const {
 	if (context.highlight.opacity == 0.) {
@@ -394,7 +395,7 @@ void GroupedMedia::drawHighlight(
 	}
 }
 
-void GroupedMedia::draw(Painter &p, const PaintContext &context) const {
+void GroupedMedia::draw(QPainter &p, const PaintContext &context) const {
 	auto wasCache = false;
 	auto nowCache = false;
 	const auto groupPadding = groupedPadding();

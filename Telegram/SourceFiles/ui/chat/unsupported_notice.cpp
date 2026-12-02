@@ -97,7 +97,7 @@ int UnsupportedNoticeCard::resizeGetHeight(int availableWidth) {
 }
 
 void UnsupportedNoticeCard::paint(
-		Painter &p,
+		QPainter &p,
 		const ChatPaintContext &context,
 		QRect cardRect,
 		RippleAnimation *ripple) const {
@@ -112,7 +112,7 @@ void UnsupportedNoticeCard::paint(
 }
 
 void UnsupportedNoticeCard::paintInBubble(
-		Painter &p,
+		QPainter &p,
 		const ChatPaintContext &context,
 		QRect cardRect,
 		RippleAnimation *ripple) const {
@@ -127,7 +127,7 @@ void UnsupportedNoticeCard::paintInBubble(
 }
 
 void UnsupportedNoticeCard::paintColored(
-		Painter &p,
+		QPainter &p,
 		const ChatPaintContext &context,
 		QRect cardRect,
 		RippleAnimation *ripple,

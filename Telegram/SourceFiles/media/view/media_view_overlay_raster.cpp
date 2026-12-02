@@ -56,7 +56,7 @@ bool OverlayWidget::RendererSW::handleHideWorkaround() {
 }
 
 void OverlayWidget::RendererSW::paintFallback(
-		Painter &p,
+		QPainter &p,
 		const QRegion &clip,
 		Ui::GL::Backend backend) {
 	if (handleHideWorkaround()) {
@@ -389,7 +389,7 @@ void OverlayWidget::RendererSW::validateOverControlImage() {
 	_overControlImage.setDevicePixelRatio(style::DevicePixelRatio());
 	_overControlImage.fill(Qt::transparent);
 
-	Painter p(&_overControlImage);
+	auto p = QPainter(&_overControlImage);
 	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	auto color = OverBackgroundColor();

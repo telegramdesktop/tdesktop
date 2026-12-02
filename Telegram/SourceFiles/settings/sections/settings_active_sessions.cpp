@@ -106,7 +106,7 @@ public:
 		Fn<void()> updateCallback) override;
 	void elementsStopLastRipple() override;
 	void elementsPaint(
-		Painter &p,
+		QPainter &p,
 		int outerWidth,
 		bool selected,
 		int selectedElement) override;
@@ -575,7 +575,7 @@ void Row::elementsStopLastRipple() {
 }
 
 void Row::elementsPaint(
-		Painter &p,
+		QPainter &p,
 		int outerWidth,
 		bool selected,
 		int selectedElement) {
@@ -796,7 +796,7 @@ void SessionsContent::resizeEvent(QResizeEvent *e) {
 void SessionsContent::paintEvent(QPaintEvent *e) {
 	RpWidget::paintEvent(e);
 
-	Painter p(this);
+	auto p = QPainter(this);
 
 	if (_loading.current()) {
 		p.setFont(st::noContactsFont);

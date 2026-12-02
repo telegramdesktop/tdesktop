@@ -10,9 +10,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/platform/base_platform_haptic.h"
 #include "ui/effects/shake_animation.h"
 #include "ui/widgets/checkbox.h"
-#include "ui/painter.h"
 
 #include "styles/style_media_player.h"
+
+#include <QtGui/QPainter>
 
 namespace Menu {
 
@@ -58,7 +59,7 @@ void ItemWithCheck::paintEvent(QPaintEvent *e) {
 		Action::paintEvent(e);
 		return;
 	}
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto selected = isSelected();
 	paintBackground(p, selected);
 	paintRipple(p, 0, 0);

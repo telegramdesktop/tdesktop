@@ -252,7 +252,7 @@ Ui::AccessibilityState NewsPill::accessibilityState() const {
 }
 
 void NewsPill::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	auto hq = PainterHighQualityEnabler(p);
 
 	const auto &fg = _selected
@@ -650,7 +650,7 @@ int NewsSettingsBlock::resizeGetHeight(int newWidth) {
 }
 
 void NewsSettingsBlock::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	p.fillRect(e->rect(), st::dialogsBg);
 
 	const auto &padding = st::newsRowPadding;
@@ -964,7 +964,7 @@ void NewsInterestsSaveButton::updatePosition() {
 }
 
 void NewsInterestsSaveButton::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	auto hq = PainterHighQualityEnabler(p);
 
 	const auto &bg = (isOver() || isDown())

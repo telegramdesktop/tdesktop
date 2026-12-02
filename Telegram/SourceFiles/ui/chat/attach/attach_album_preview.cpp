@@ -403,7 +403,7 @@ void AlbumPreview::updateSize() {
 }
 
 void AlbumPreview::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	if (!_sendWay.sendImagesAsPhotos()) {
 		paintFiles(p, e->rect());
@@ -414,7 +414,7 @@ void AlbumPreview::paintEvent(QPaintEvent *e) {
 	}
 }
 
-void AlbumPreview::paintAlbum(Painter &p) const {
+void AlbumPreview::paintAlbum(QPainter &p) const {
 	const auto shrink = _shrinkAnimation.value(_draggedThumb ? 1. : 0.);
 	const auto moveProgress = _finishDragAnimation.value(1.);
 	const auto left = contentLeft();
@@ -441,7 +441,7 @@ void AlbumPreview::paintAlbum(Painter &p) const {
 	}
 }
 
-void AlbumPreview::paintPhotos(Painter &p, QRect clip) const {
+void AlbumPreview::paintPhotos(QPainter &p, QRect clip) const {
 	const auto left = (st::boxWideWidth - st::sendMediaPreviewSize) / 2;
 	auto top = 0;
 	const auto outerWidth = width();
@@ -464,7 +464,7 @@ void AlbumPreview::paintPhotos(Painter &p, QRect clip) const {
 	}
 }
 
-void AlbumPreview::paintFiles(Painter &p, QRect clip) const {
+void AlbumPreview::paintFiles(QPainter &p, QRect clip) const {
 	const auto left = (st::boxWideWidth - st::sendMediaPreviewSize) / 2;
 	const auto outerWidth = width();
 	if (!_hasMixedFileHeights) {

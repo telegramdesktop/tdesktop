@@ -70,7 +70,7 @@ public:
 
 	void preloadUserpic() override;
 	void paintUserpicOverlay(
-		Painter &p,
+		QPainter &p,
 		const style::PeerListItem &st,
 		int x,
 		int y,
@@ -322,7 +322,7 @@ PaintRoundImageCallback ForbiddenRow::generatePaintUserpicCallback(
 		? Ui::PeerUserpicView()
 		: ensureUserpicView();
 	auto paint = [=](
-			Painter &p,
+			QPainter &p,
 			int x,
 			int y,
 			int outerWidth,
@@ -333,7 +333,7 @@ PaintRoundImageCallback ForbiddenRow::generatePaintUserpicCallback(
 		return paint;
 	}
 	return [=](
-			Painter &p,
+			QPainter &p,
 			int x,
 			int y,
 			int outerWidth,
@@ -359,7 +359,7 @@ PaintRoundImageCallback ForbiddenRow::generatePaintUserpicCallback(
 			_userpicKey = peer->userpicUniqueKey(userpic);
 
 			_disabledFrame.fill(Qt::transparent);
-			auto p = Painter(&_disabledFrame);
+			auto p = QPainter(&_disabledFrame);
 			paint(p, 0, 0, wide, size);
 
 			auto hq = PainterHighQualityEnabler(p);
@@ -405,7 +405,7 @@ void ForbiddenRow::setRestriction(Api::MessageMoneyRestriction restriction) {
 }
 
 void ForbiddenRow::paintUserpicOverlay(
-		Painter &p,
+		QPainter &p,
 		const style::PeerListItem &st,
 		int x,
 		int y,

@@ -18,7 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QPoint>
 #include <QtCore/QRect>
 
-class Painter;
+class QPainter;
 
 namespace style {
 struct Markdown;
@@ -66,7 +66,7 @@ public:
 	[[nodiscard]] virtual int firstLineBaseline() const = 0;
 	void setLayoutStyle(const style::Markdown &st);
 	virtual void paint(
-		Painter &p,
+		QPainter &p,
 		const MarkdownArticlePaintContext &context) const = 0;
 	[[nodiscard]] virtual ClickHandlerPtr linkAt(QPoint point) const = 0;
 	[[nodiscard]] virtual MediaActivation activationAt(QPoint point) const = 0;

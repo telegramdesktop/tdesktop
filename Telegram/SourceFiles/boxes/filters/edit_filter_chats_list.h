@@ -24,7 +24,7 @@ namespace Main {
 class Session;
 } // namespace Main
 
-class Painter;
+class QPainter;
 
 [[nodiscard]] QString FilterChatsTypeName(Data::ChatFilter::Flag flag);
 void PaintFilterChatsTypeIcon(

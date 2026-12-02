@@ -15,9 +15,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "dialogs/ui/dialogs_layout.h"
 #include "dialogs/dialogs_entry.h"
-#include "ui/painter.h"
 
 #include "styles/style_dialogs.h"
+
+#include <QtGui/QPainter>
 
 namespace Dialogs::Ui {
 
@@ -33,7 +34,7 @@ int VideoUserpic::frameIndex() const {
 }
 
 void VideoUserpic::paintLeft(
-		Painter &p,
+		QPainter &p,
 		Ui::PeerUserpicView &view,
 		int x,
 		int y,
@@ -134,7 +135,7 @@ void VideoUserpic::clipCallback(Media::Clip::Notification notification) {
 }
 
 void PaintUserpic(
-		Painter &p,
+		QPainter &p,
 		not_null<Entry*> entry,
 		PeerData *peer,
 		VideoUserpic *videoUserpic,
@@ -157,7 +158,7 @@ void PaintUserpic(
 }
 
 void PaintUserpic(
-		Painter &p,
+		QPainter &p,
 		not_null<PeerData*> peer,
 		Ui::VideoUserpic *videoUserpic,
 		Ui::PeerUserpicView &view,

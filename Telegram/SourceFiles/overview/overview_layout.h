@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/animations.h"
 #include "ui/effects/radial_animation.h"
 
+class QPainter;
 class Image;
 
 namespace style {
@@ -55,7 +56,7 @@ public:
 	~ItemBase();
 
 	virtual void paint(
-		Painter &p,
+		QPainter &p,
 		const QRect &clip,
 		TextSelection selection,
 		const PaintContext *context) = 0;
@@ -97,7 +98,7 @@ protected:
 		return _delegate;
 	}
 	void paintCheckbox(
-		Painter &p,
+		QPainter &p,
 		QPoint position,
 		bool selected,
 		const PaintContext *context);
@@ -224,7 +225,11 @@ public:
 
 	void initDimensions() override;
 	int32 resizeGetHeight(int32 width) override;
-	void paint(Painter &p, const QRect &clip, TextSelection selection, const PaintContext *context) override;
+	void paint(
+		QPainter &p,
+		const QRect &clip,
+		TextSelection selection,
+		const PaintContext *context) override;
 	[[nodiscard]] bool elementsAnimating() const override;
 	TextState getState(
 		QPoint point,
@@ -276,7 +281,7 @@ public:
 	void initDimensions() override;
 	int32 resizeGetHeight(int32 width) override;
 	void paint(
-		Painter &p,
+		QPainter &p,
 		const QRect &clip,
 		TextSelection selection,
 		const PaintContext *context) override;
@@ -341,7 +346,11 @@ public:
 
 	void initDimensions() override;
 	int32 resizeGetHeight(int32 width) override;
-	void paint(Painter &p, const QRect &clip, TextSelection selection, const PaintContext *context) override;
+	void paint(
+		QPainter &p,
+		const QRect &clip,
+		TextSelection selection,
+		const PaintContext *context) override;
 	[[nodiscard]] bool elementsAnimating() const override;
 	TextState getState(
 		QPoint point,
@@ -401,7 +410,11 @@ public:
 		bool globalSearch);
 
 	void initDimensions() override;
-	void paint(Painter &p, const QRect &clip, TextSelection selection, const PaintContext *context) override;
+	void paint(
+		QPainter &p,
+		const QRect &clip,
+		TextSelection selection,
+		const PaintContext *context) override;
 	[[nodiscard]] bool elementsAnimating() const override;
 	TextState getState(
 		QPoint point,
@@ -466,7 +479,11 @@ public:
 		const style::OverviewFileLayout &st);
 
 	void initDimensions() override;
-	void paint(Painter &p, const QRect &clip, TextSelection selection, const PaintContext *context) override;
+	void paint(
+		QPainter &p,
+		const QRect &clip,
+		TextSelection selection,
+		const PaintContext *context) override;
 	[[nodiscard]] bool elementsAnimating() const override;
 	TextState getState(
 		QPoint point,
@@ -497,7 +514,7 @@ private:
 
 	[[nodiscard]] bool songLayout() const;
 	void ensureDataMediaCreated() const;
-	void paintThumbnail(Painter &p, QRect rthumb, bool wthumb, bool withExt);
+	void paintThumbnail(QPainter &p, QRect rthumb, bool wthumb, bool withExt);
 	[[nodiscard]] auto externalLoading() const
 	-> std::optional<DocumentExternalLoading>;
 	[[nodiscard]] bool activeLoading() const;
@@ -535,7 +552,11 @@ public:
 
 	void initDimensions() override;
 	int32 resizeGetHeight(int32 width) override;
-	void paint(Painter &p, const QRect &clip, TextSelection selection, const PaintContext *context) override;
+	void paint(
+		QPainter &p,
+		const QRect &clip,
+		TextSelection selection,
+		const PaintContext *context) override;
 	[[nodiscard]] bool elementsAnimating() const override;
 	TextState getState(
 		QPoint point,

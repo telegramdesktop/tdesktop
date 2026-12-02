@@ -690,7 +690,7 @@ void EditorBlock::leaveEventHook(QEvent *e) {
 }
 
 void EditorBlock::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	auto clip = e->rect();
 	if (_data.empty()) {
@@ -711,7 +711,7 @@ void EditorBlock::paintEvent(QPaintEvent *e) {
 	});
 }
 
-void EditorBlock::paintRow(Painter &p, int index, const Row &row) {
+void EditorBlock::paintRow(QPainter &p, int index, const Row &row) {
 	auto rowTop = row.top() + st::themeEditorMargin.top();
 
 	auto rect = QRect(0, row.top(), width(), row.height());

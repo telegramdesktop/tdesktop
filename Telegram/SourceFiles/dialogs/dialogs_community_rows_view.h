@@ -8,7 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 class History;
-class Painter;
+class QPainter;
 
 namespace Dialogs {
 
@@ -40,7 +40,7 @@ public:
 	[[nodiscard]] bool contains(not_null<History*> history) const;
 
 	void paint(
-		Painter &p,
+		QPainter &p,
 		QRect clip,
 		Fn<void(not_null<Row*>, int index, int top)> paintRow) const;
 

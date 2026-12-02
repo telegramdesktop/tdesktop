@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
 
+class QPainter;
 class QRhi;
 class QRhiBuffer;
 class QRhiTexture;
@@ -122,7 +123,7 @@ private:
 
 	void paintUsingRaster(
 		QRect rect,
-		Fn<void(Painter&)> method,
+		Fn<void(QPainter&)> method,
 		bool transparent = false,
 		float opacity = 1.f);
 

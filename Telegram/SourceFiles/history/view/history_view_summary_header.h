@@ -11,6 +11,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lottie/lottie_icon.h"
 #include "ui/effects/ministar_particles.h"
 
+class QPainter;
+
 namespace HistoryView {
 
 class SummaryHeader final : public RuntimeComponent<SummaryHeader, Element> {
@@ -30,7 +32,7 @@ public:
 	[[nodiscard]] QMargins margins() const;
 
 	void paint(
-		Painter &p,
+		QPainter &p,
 		not_null<const Element*> view,
 		const Ui::ChatPaintContext &context,
 		int x,

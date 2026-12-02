@@ -169,7 +169,7 @@ PaintRoundImageCallback Row::generatePaintUserpicCallback(
 			u" "_q);
 	}
 	const auto empty = _empty;
-	return [=](Painter &p, int x, int y, int outerWidth, int size) {
+	return [=](QPainter &p, int x, int y, int outerWidth, int size) {
 		empty->paintCircle(p, x, y, outerWidth, size);
 	};
 }
@@ -184,7 +184,7 @@ PaintRoundImageCallback Row::peerPaintUserpicCallback() {
 		_userpic = peer->createUserpicView();
 	}
 	auto userpic = _userpic;
-	return [=](Painter &p, int x, int y, int outerWidth, int size) mutable {
+	return [=](QPainter &p, int x, int y, int outerWidth, int size) mutable {
 		peer->paintUserpicLeft(p, userpic, x, y, outerWidth, size);
 	};
 }
@@ -678,7 +678,7 @@ object_ptr<Ui::RpWidget> CreateUserpicsTransfer(
 		}
 		state->layer.fill(Qt::transparent);
 
-		auto q = Painter(&state->layer);
+		auto q = QPainter(&state->layer);
 		auto hq = PainterHighQualityEnabler(q);
 		const auto stroke = st->stroke;
 		const auto half = stroke / 2.;
@@ -1090,7 +1090,7 @@ object_ptr<Ui::RpWidget> CreateGiftTransfer(
 		}
 		state->layer.fill(Qt::transparent);
 
-		auto q = Painter(&state->layer);
+		auto q = QPainter(&state->layer);
 		auto hq = PainterHighQualityEnabler(q);
 		state->paintGift(
 			q,

@@ -30,10 +30,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text_custom_emoji.h"
 #include "ui/text/text_utilities.h"
 #include "ui/color_int_conversion.h"
-#include "ui/painter.h"
 
 #include "styles/style_dialogs.h"
 
+#include <QtGui/QPainter>
 #include <QtSvg/QSvgRenderer>
 
 namespace Data {
@@ -632,7 +632,7 @@ void ForumTopic::chatListPreloadData() {
 }
 
 void ForumTopic::paintUserpic(
-		Painter &p,
+		QPainter &p,
 		Ui::PeerUserpicView &view,
 		const Dialogs::Ui::PaintContext &context) const {
 	const auto &st = context.st;

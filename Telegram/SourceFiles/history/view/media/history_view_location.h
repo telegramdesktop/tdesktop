@@ -10,6 +10,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_location.h"
 #include "history/view/media/history_view_media.h"
 
+class QPainter;
+
 namespace Data {
 class CloudImage;
 } // namespace Data
@@ -38,7 +40,7 @@ public:
 		const QString &description);
 	~Location();
 
-	void draw(Painter &p, const PaintContext &context) const override;
+	void draw(QPainter &p, const PaintContext &context) const override;
 	TextState textState(QPoint point, StateRequest request) const override;
 
 	[[nodiscard]] TextSelection adjustSelection(

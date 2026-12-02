@@ -15,6 +15,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/grouped_layout.h"
 #include "ui/round_rect.h"
 
+class QPainter;
+
 namespace style {
 struct ComposeControls;
 } // namespace style
@@ -64,12 +66,12 @@ public:
 		float64 moveProgress,
 		bool showHighQualityBadge);
 	void paintPhoto(
-		Painter &p,
+		QPainter &p,
 		int left,
 		int top,
 		int outerWidth,
 		bool showHighQualityBadge);
-	void paintFile(Painter &p, int left, int top, int outerWidth);
+	void paintFile(QPainter &p, int left, int top, int outerWidth);
 
 	[[nodiscard]] QRect geometry() const;
 	[[nodiscard]] bool containsPoint(QPoint position) const;

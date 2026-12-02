@@ -49,7 +49,7 @@ PaintRoundImageCallback MultiThumbnail(
 		PaintRoundImageCallback second,
 		int totalCount) {
 	const auto cache = std::make_shared<QImage>();
-	return [=](Painter &p, int x, int y, int outerWidth, int size) {
+	return [=](QPainter &p, int x, int y, int outerWidth, int size) {
 		const auto stroke = st::lineWidth * 2;
 		const auto shift = stroke * 3;
 		if (size <= 2 * shift) {
@@ -64,7 +64,7 @@ PaintRoundImageCallback MultiThumbnail(
 			cache->setDevicePixelRatio(ratio);
 		}
 		cache->fill(Qt::transparent);
-		auto q = Painter(cache.get());
+		auto q = QPainter(cache.get());
 		second(q, shift, 0, outerWidth, smaller);
 		q.setCompositionMode(QPainter::CompositionMode_Source);
 		q.setPen(QPen(Qt::transparent, 2 * stroke));
@@ -213,7 +213,7 @@ PaintRoundImageCallback GenerateCreditsPaintUserpicCallback(
 	using PeerType = Data::CreditsHistoryEntry::PeerType;
 	if (entry.peerType == PeerType::PremiumBot) {
 		const auto svg = std::make_shared<QSvgRenderer>(Ui::Premium::Svg());
-		return [=](Painter &p, int x, int y, int, int size) mutable {
+		return [=](QPainter &p, int x, int y, int, int size) mutable {
 			const auto hq = PainterHighQualityEnabler(p);
 			p.setPen(Qt::NoPen);
 			{
@@ -259,7 +259,7 @@ PaintRoundImageCallback GenerateCreditsPaintUserpicCallback(
 	if (entry.peerType == PeerType::API) {
 		const auto svg = std::make_shared<QSvgRenderer>(Ui::Premium::Svg());
 		const auto image = std::make_shared<QImage>();
-		return [=](Painter &p, int x, int y, int outer, int size) mutable {
+		return [=](QPainter &p, int x, int y, int outer, int size) mutable {
 			userpic->paintCircle(p, x, y, outer, size);
 			if (image->isNull()) {
 				*image = QImage(
@@ -312,7 +312,7 @@ PaintRoundImageCallback GenerateCreditsPaintUserpicCallback(
 			p.drawImage(x, y, *image);
 		};
 	}
-	return [=](Painter &p, int x, int y, int outerWidth, int size) mutable {
+	return [=](QPainter &p, int x, int y, int outerWidth, int size) mutable {
 		userpic->paintCircle(p, x, y, outerWidth, size);
 		const auto rect = QRect(x, y, size, size);
 		(entry.postsSearch
@@ -361,7 +361,7 @@ PaintRoundImageCallback GenerateCreditsPaintEntryCallback(
 		}
 	}, state->downloadLifetime);
 
-	return [=](Painter &p, int x, int y, int outerWidth, int size) {
+	return [=](QPainter &p, int x, int y, int outerWidth, int size) {
 		if (state->imagePtr
 			&& (!state->entryImageLoaded || state->image.isNull())) {
 			const auto image = state->imagePtr->original();
@@ -406,7 +406,7 @@ PaintRoundImageCallback GenerateCreditsPaintEntryCallback(
 		}
 	}, state->downloadLifetime);
 
-	return [=](Painter &p, int x, int y, int outerWidth, int size) {
+	return [=](QPainter &p, int x, int y, int outerWidth, int size) {
 		if (state->imagePtr
 			&& (!state->entryImageLoaded || state->image.isNull())) {
 			const auto image = state->imagePtr->original();
@@ -466,7 +466,7 @@ PaintRoundImageCallback GeneratePaidPhotoPaintCallback(
 	};
 	const auto state = std::make_shared<State>(update);
 
-	return [=](Painter &p, int x, int y, int outerWidth, int size) {
+	return [=](QPainter &p, int x, int y, int outerWidth, int size) {
 		if (state->image.isNull()) {
 			const auto media = photo->createMediaView();
 			const auto thumbnail = media->thumbnailInline();

@@ -44,7 +44,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/shadow.h"
-#include "ui/painter.h"
 #include "ui/ui_utility.h"
 #include "ui/unread_badge.h"
 #include "window/themes/window_theme.h"
@@ -54,6 +53,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_settings.h"
+
+#include <QtGui/QPainter>
 
 #ifdef Q_OS_WIN
 #include "ui/platform/win/ui_windows_direct_manipulation.h"
@@ -144,7 +145,7 @@ private:
 		FullMsgId context,
 		bool showInMediaView) override;
 	void listPaintEmpty(
-		Painter &p,
+		QPainter &p,
 		const Ui::ChatPaintContext &context) override;
 	QString listElementAuthorRank(not_null<const Element*> view) override;
 	bool listElementHideTopicButton(not_null<const Element*> view) override;
@@ -338,7 +339,7 @@ void Item::setupTop() {
 		return thread ? thread->sendActionPainter() : nullptr;
 	};
 	_top->paintRequest() | rpl::on_next([=](QRect clip) {
-		auto p = Painter(_top.get());
+		auto p = QPainter(_top.get());
 		p.fillRect(clip, st::topBarBg);
 		const auto sendAction = currentSendAction();
 		if (sendAction && !sendAction->actionText().isEmpty()) {
@@ -877,7 +878,7 @@ void Item::listOpenDocument(
 }
 
 void Item::listPaintEmpty(
-	Painter &p,
+	QPainter &p,
 	const Ui::ChatPaintContext &context) {
 	// #TODO
 }

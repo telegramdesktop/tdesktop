@@ -21,12 +21,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "ui/effects/animation_value.h"
 #include "ui/text/text_utilities.h"
-#include "ui/painter.h"
 #include "ui/power_saving.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat.h"
 #include "styles/style_dialogs.h"
+
+#include <QtGui/QPainter>
 
 namespace Dialogs {
 namespace {
@@ -313,7 +314,7 @@ rpl::producer<Data::ReactionId> SearchTags::menuRequests() const {
 }
 
 void SearchTags::paint(
-		Painter &p,
+		QPainter &p,
 		QPoint position,
 		crl::time now,
 		bool paused) const {
@@ -356,7 +357,7 @@ void SearchTags::paint(
 }
 
 void SearchTags::paintAdditionalText(
-		Painter &p,
+		QPainter &p,
 		QPoint position,
 		bool paused) const {
 	if (_additionalText.isEmpty()) {

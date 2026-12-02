@@ -75,7 +75,7 @@ void AddAboutHeader(
 	const auto widget = box->addRow(std::move(owned), style::al_top);
 	widget->paintRequest(
 	) | rpl::on_next([=] {
-		auto p = Painter(widget);
+		auto p = QPainter(widget);
 		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
 		p.setBrush(st::activeButtonBg);
@@ -115,7 +115,7 @@ not_null<Ui::FlatLabel*> AddAboutEntry(
 	const auto left = Ui::CreateChild<Ui::RpWidget>(content.get());
 	left->paintRequest(
 	) | rpl::on_next([=] {
-		auto p = Painter(left);
+		auto p = QPainter(left);
 		icon.paint(p, 0, 0, left->width());
 	}, left->lifetime());
 	left->resize(icon.size());

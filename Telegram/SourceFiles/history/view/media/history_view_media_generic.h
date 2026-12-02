@@ -10,6 +10,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/media/history_view_media.h"
 #include "history/view/media/history_view_sticker.h"
 
+class QPainter;
+
 namespace Ui {
 class DynamicImage;
 class RippleAnimation;
@@ -31,7 +33,7 @@ class MediaGeneric;
 class MediaGenericPart : public Object {
 public:
 	using PaintBg = Fn<void(
-		Painter&,
+		QPainter&,
 		const PaintContext&,
 		not_null<const MediaGeneric*>)>;
 	using PaintBgFactory = Fn<PaintBg()>;
@@ -39,7 +41,7 @@ public:
 	virtual ~MediaGenericPart() = default;
 
 	virtual void draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const = 0;
@@ -67,6 +69,7 @@ public:
 		TextSelectType type) const;
 	[[nodiscard]] virtual TextForMimeData selectedText(
 		TextSelection selection) const;
+
 };
 
 struct MediaGenericDescriptor {
@@ -97,7 +100,7 @@ public:
 	}
 	[[nodiscard]] Part *partAt(int index) const;
 
-	void draw(Painter &p, const PaintContext &context) const override;
+	void draw(QPainter &p, const PaintContext &context) const override;
 	TextState textState(QPoint point, StateRequest request) const override;
 
 	[[nodiscard]] bool hasTextForCopy() const override;
@@ -177,7 +180,7 @@ public:
 		style::align align = style::al_top);
 
 	void draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const override;
@@ -198,7 +201,7 @@ public:
 
 protected:
 	virtual void setupPen(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context) const;
 	virtual int elisionLines() const;
@@ -215,7 +218,7 @@ public:
 	TextDelimeterPart(const QString &text, QMargins margins);
 
 	void draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const override;
@@ -234,13 +237,13 @@ public:
 	LambdaGenericPart(
 		QSize size,
 		Fn<void(
-			Painter &p,
+			QPainter &p,
 			not_null<const MediaGeneric*> owner,
 			const PaintContext &context,
 			int outerWidth)> draw);
 
 	void draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const override;
@@ -251,7 +254,7 @@ public:
 private:
 	QSize _size;
 	Fn<void(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth)> _draw;
@@ -286,7 +289,7 @@ public:
 	}
 
 	void draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const override;
@@ -328,7 +331,7 @@ public:
 	~DynamicImagePart();
 
 	void draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const override;
@@ -367,7 +370,7 @@ public:
 		std::optional<QColor> colorOverride);
 
 	void draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const override;
@@ -387,7 +390,7 @@ public:
 
 private:
 	void validateBadge(const PaintContext &context) const;
-	void paintBadge(Painter &p, const PaintContext &context) const;
+	void paintBadge(QPainter &p, const PaintContext &context) const;
 
 	const QImage _customLeftIcon;
 	StickerInBubblePart _sticker;
@@ -408,7 +411,7 @@ public:
 	~PeerBubbleListPart();
 
 	void draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const override;

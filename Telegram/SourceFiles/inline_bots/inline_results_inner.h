@@ -18,6 +18,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/abstract_button.h"
 #include "ui/rp_widget.h"
 
+class QPainter;
+
 namespace Api {
 struct SendOptions;
 } // namespace Api
@@ -127,7 +129,7 @@ private:
 	bool isRestrictedView();
 	void clearHeavyData();
 
-	void paintInlineItems(Painter &p, const QRect &r);
+	void paintInlineItems(QPainter &p, const QRect &r);
 
 	void refreshSwitchPmButton(const CacheEntry *entry);
 	void refreshMosaicOffset();

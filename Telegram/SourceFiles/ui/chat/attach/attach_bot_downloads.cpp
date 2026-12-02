@@ -14,9 +14,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/menu/menu_item_base.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
-#include "ui/painter.h"
 
 #include "styles/style_chat.h"
+
+#include <QtGui/QPainter>
 
 namespace Ui::BotWebView {
 namespace {
@@ -43,7 +44,7 @@ private:
 	int contentHeight() const override { return _height; }
 
 	void prepare();
-	void paint(Painter &p);
+	void paint(QPainter &p);
 
 	const style::Menu &_st = st::defaultMenu;
 
@@ -80,7 +81,7 @@ Action::Action(
 
 	paintRequest(
 	) | rpl::on_next([=] {
-		Painter p(this);
+		auto p = QPainter(this);
 		paint(p);
 	}, lifetime());
 
@@ -105,7 +106,7 @@ Action::Action(
 	refresh(entry);
 }
 
-void Action::paint(Painter &p) {
+void Action::paint(QPainter &p) {
 	const auto selected = isSelected();
 	if (selected && _st.itemBgOver->c.alpha() < 255) {
 		p.fillRect(0, 0, width(), _height, _st.itemBg);

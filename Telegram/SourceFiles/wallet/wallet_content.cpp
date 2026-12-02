@@ -425,11 +425,11 @@ public:
 	void setFold(const CardFold &fold);
 	[[nodiscard]] const CardFold &fold() const;
 	void paintFold(
-		Painter &p,
+		QPainter &p,
 		const CardFold &fold,
 		not_null<QWidget*> paintOwner);
 	void liftForeground();
-	void paintForeground(Painter &p, const CardFold &fold);
+	void paintForeground(QPainter &p, const CardFold &fold);
 	void invalidateCache();
 	[[nodiscard]] rpl::producer<> invalidations() const;
 	void followCursor();
@@ -445,8 +445,8 @@ private:
 	[[nodiscard]] float64 paintAngle(
 		not_null<QWidget*> paintOwner,
 		QRectF rect);
-	void paintContent(Painter &p, float64 angle);
-	void paintFace(Painter &p);
+	void paintContent(QPainter &p, float64 angle);
+	void paintFace(QPainter &p);
 	void validateCache(float64 angle);
 	void setAddress(const QString &address);
 
@@ -1366,7 +1366,7 @@ void SetRowItemAmount(
 	SetAmountColor(major, minor, RowAmountColor(incoming, false, failed));
 }
 
-void PaintRowAvatar(Painter &p, QRect rect, RowAvatar avatar) {
+void PaintRowAvatar(QPainter &p, QRect rect, RowAvatar avatar) {
 	auto hq = PainterHighQualityEnabler(p);
 	const auto in = (avatar == RowAvatar::In);
 	const auto flat = (avatar == RowAvatar::KeyChange)
@@ -1612,23 +1612,23 @@ class HistoryRowButton final : public Ui::SettingsButton {
 public:
 	using Ui::SettingsButton::SettingsButton;
 
-	void addPaintUnderRipple(Fn<void(Painter&)> paint);
+	void addPaintUnderRipple(Fn<void(QPainter&)> paint);
 
 protected:
 	void paintEvent(QPaintEvent *e) override;
 
 private:
-	std::vector<Fn<void(Painter&)>> _paintUnderRipple;
+	std::vector<Fn<void(QPainter&)>> _paintUnderRipple;
 
 };
 
-void HistoryRowButton::addPaintUnderRipple(Fn<void(Painter&)> paint) {
+void HistoryRowButton::addPaintUnderRipple(Fn<void(QPainter&)> paint) {
 	_paintUnderRipple.push_back(std::move(paint));
 	update();
 }
 
 void HistoryRowButton::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto over = (isOver() || isDown()) && !isDisabled();
 	paintBg(p, e->rect(), over);
 	for (const auto &paint : _paintUnderRipple) {
@@ -1641,7 +1641,7 @@ void HistoryRowButton::paintEvent(QPaintEvent *e) {
 }
 
 void PaintHistoryRowChipPlate(
-		Painter &p,
+		QPainter &p,
 		int outerWidth,
 		const HistoryRowChipState &state) {
 	const auto side = st::walletRowIconSize;
@@ -1658,7 +1658,7 @@ void PaintHistoryRowChipPlate(
 }
 
 void PaintHistoryRowChipArtwork(
-		Painter &p,
+		QPainter &p,
 		int outerWidth,
 		const HistoryRowChipState &state,
 		const std::shared_ptr<CollectibleMedia> &media) {
@@ -1687,7 +1687,7 @@ void PaintHistoryRowChipArtwork(
 }
 
 void PaintHistoryRowChipText(
-		Painter &p,
+		QPainter &p,
 		int outerWidth,
 		const HistoryRowChipState &state) {
 	const auto side = st::walletRowIconSize;
@@ -1795,11 +1795,11 @@ void AddHistoryRowChip(
 	};
 	chip->paintRequest(
 	) | rpl::on_next([=] {
-		auto p = Painter(chip);
+		auto p = QPainter(chip);
 		PaintHistoryRowChipArtwork(p, chip->width(), *state, media);
 		PaintHistoryRowChipText(p, chip->width(), *state);
 	}, chip->lifetime());
-	button->addPaintUnderRipple([=](Painter &p) {
+	button->addPaintUnderRipple([=](QPainter &p) {
 		const auto origin = Ui::MapFrom(button, chip, QPoint());
 		p.translate(origin);
 		PaintHistoryRowChipPlate(p, chip->width(), *state);
@@ -1889,7 +1889,7 @@ not_null<Ui::RpWidget*> AddHistoryRow(
 		}, circle->lifetime());
 		circle->paintRequest(
 		) | rpl::on_next([=] {
-			auto p = Painter(circle);
+			auto p = QPainter(circle);
 			peer->paintUserpicLeft(
 				p,
 				*userpic,
@@ -1902,7 +1902,7 @@ not_null<Ui::RpWidget*> AddHistoryRow(
 		const auto avatar = content.avatar;
 		circle->paintRequest(
 		) | rpl::on_next([=] {
-			auto p = Painter(circle);
+			auto p = QPainter(circle);
 			PaintRowAvatar(p, circle->rect(), avatar);
 		}, circle->lifetime());
 	}
@@ -2017,26 +2017,26 @@ private:
 	void updateSurfaceGeometry();
 	void paintSurface();
 	void paintAvatar(
-		Painter &p,
+		QPainter &p,
 		const SendingRowLayout &layout,
 		float64 cutout,
 		float64 swap);
 	void paintTexts(
-		Painter &p,
+		QPainter &p,
 		const SendingRowLayout &layout,
 		const SendingRowSettleTarget &target,
 		const SendingRowSettleProgress &progress);
 	void paintSettleAmount(
-		Painter &p,
+		QPainter &p,
 		const SendingRowLayout &layout,
 		const SendingRowSettleTarget &target,
 		const SendingRowSettleProgress &progress,
 		crl::time now);
 	void paintItemAmount(
-		Painter &p,
+		QPainter &p,
 		const SendingRowSettleProgress &progress,
 		crl::time now);
-	void paintChip(Painter &p);
+	void paintChip(QPainter &p);
 	void paintDiamond(QPainter &p, QRectF canvas, crl::time now);
 	void startAnimation();
 	void startSettle(HistoryRowContent content, bool burst, Fn<void()> done);
@@ -2740,7 +2740,7 @@ QTransform SendingHistoryRow::surfaceTransform(crl::time now) const {
 }
 
 void SendingHistoryRow::paintSurface() {
-	auto p = Painter(_surface.get());
+	auto p = QPainter(_surface.get());
 	const auto now = crl::now();
 	if (!_started) {
 		_started = now;
@@ -2851,7 +2851,7 @@ void SendingHistoryRow::paintSurface() {
 }
 
 void SendingHistoryRow::paintAvatar(
-		Painter &p,
+		QPainter &p,
 		const SendingRowLayout &layout,
 		float64 cutout,
 		float64 swap) {
@@ -2897,7 +2897,7 @@ void SendingHistoryRow::paintAvatar(
 }
 
 void SendingHistoryRow::paintTexts(
-		Painter &p,
+		QPainter &p,
 		const SendingRowLayout &layout,
 		const SendingRowSettleTarget &target,
 		const SendingRowSettleProgress &progress) {
@@ -2998,7 +2998,7 @@ void SendingHistoryRow::paintTexts(
 }
 
 void SendingHistoryRow::paintSettleAmount(
-		Painter &p,
+		QPainter &p,
 		const SendingRowLayout &layout,
 		const SendingRowSettleTarget &target,
 		const SendingRowSettleProgress &progress,
@@ -3069,7 +3069,7 @@ void SendingHistoryRow::paintSettleAmount(
 }
 
 void SendingHistoryRow::paintItemAmount(
-		Painter &p,
+		QPainter &p,
 		const SendingRowSettleProgress &progress,
 		crl::time now) {
 	const auto &text = _settle ? _settle->text : _text;
@@ -3094,7 +3094,7 @@ void SendingHistoryRow::paintItemAmount(
 	draw(text.minor, place.minor, st::walletRowAmountMinorLabel);
 }
 
-void SendingHistoryRow::paintChip(Painter &p) {
+void SendingHistoryRow::paintChip(QPainter &p) {
 	const auto &padding = st::walletRowPadding;
 	const auto outer = std::max(width() - padding.left() - padding.right(), 0);
 	const auto origin = QPoint(
@@ -3538,7 +3538,7 @@ void AddDetailsCollectibleHeader(
 	artwork->show();
 	artwork->paintRequest(
 	) | rpl::on_next([=] {
-		auto p = Painter(artwork);
+		auto p = QPainter(artwork);
 		media->paint(
 			p,
 			key,
@@ -3747,7 +3747,7 @@ int ActionRow::resizeGetHeight(int newWidth) {
 }
 
 void ActionRow::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto size = st::walletRowIconSize;
 	PaintRowAvatar(
 		p,
@@ -5515,7 +5515,7 @@ int SendCommentBubble::resizeGetHeight(int newWidth) {
 }
 
 void SendCommentBubble::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	{
 		auto hq = PainterHighQualityEnabler(p);
 		if (_clickable && _button->isOver()) {
@@ -5622,7 +5622,7 @@ int SendRecipientCard::resizeGetHeight(int newWidth) {
 }
 
 void SendRecipientCard::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(st::windowBgOver);
@@ -6665,7 +6665,7 @@ public:
 	PaintRoundImageCallback generatePaintUserpicCallback(
 		bool forceRound) override;
 	void paintStatusText(
-		Painter &p,
+		QPainter &p,
 		const style::PeerListItem &st,
 		int x,
 		int y,
@@ -6752,13 +6752,13 @@ QString TonNameResultRow::generateShortName() {
 
 PaintRoundImageCallback TonNameResultRow::generatePaintUserpicCallback(
 		bool forceRound) {
-	return [](Painter &p, int x, int y, int outerWidth, int size) {
+	return [](QPainter &p, int x, int y, int outerWidth, int size) {
 		Ui::EmptyUserpic::PaintCurrency(p, x, y, outerWidth, size);
 	};
 }
 
 void TonNameResultRow::paintStatusText(
-		Painter &p,
+		QPainter &p,
 		const style::PeerListItem &st,
 		int x,
 		int y,
@@ -10301,7 +10301,7 @@ void WalletPhraseWarningBox(
 		const auto left = Ui::CreateChild<Ui::RpWidget>(container);
 		left->paintRequest(
 		) | rpl::on_next([=] {
-			auto p = Painter(left);
+			auto p = QPainter(left);
 			icon.paint(p, 0, 0, left->width());
 		}, left->lifetime());
 		left->resize(icon.size());
@@ -14009,19 +14009,19 @@ void Card::validateCache(float64 angle) {
 	_cache = QImage(size, QImage::Format_ARGB32_Premultiplied);
 	_cache.setDevicePixelRatio(ratio);
 	_cache.fill(Qt::transparent);
-	auto q = Painter(&_cache);
+	auto q = QPainter(&_cache);
 	auto hq = PainterHighQualityEnabler(q);
 	paintContent(q, angle);
 }
 
 void Card::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	p.translate(-x(), -y());
 	paintFold(p, _fold, this);
 }
 
 void Card::paintFold(
-		Painter &p,
+		QPainter &p,
 		const CardFold &fold,
 		not_null<QWidget*> paintOwner) {
 	if (!fold.valid || fold.opacity <= 0.) {
@@ -14044,7 +14044,7 @@ void Card::paintFold(
 	p.restore();
 }
 
-void Card::paintForeground(Painter &p, const CardFold &fold) {
+void Card::paintForeground(QPainter &p, const CardFold &fold) {
 	if (!_lifted || !fold.valid || fold.opacity <= 0.) {
 		return;
 	}
@@ -14057,18 +14057,18 @@ void Card::paintForeground(Painter &p, const CardFold &fold) {
 	p.restore();
 }
 
-void Card::paintContent(Painter &p, float64 angle) {
+void Card::paintContent(QPainter &p, float64 angle) {
 	_look.paint(p, QRect(QPoint(), restRect().size()), angle);
 	if (!_lifted) {
 		paintFace(p);
 	}
 }
 
-void Card::paintFace(Painter &p) {
+void Card::paintFace(QPainter &p) {
 	const auto size = restRect().size();
 	const auto qr = CardQrRect(size.width());
 	const auto layout = ComputeCardTextLayout(size, _nameStyle.font);
-	const auto foreground = [&](Painter &q, QColor ink) {
+	const auto foreground = [&](QPainter &q, QColor ink) {
 		PaintCardQrPlate(q, qr);
 		st::walletCardQrIcon.paintInCenter(q, qr, CardQrIconFg());
 
@@ -14292,7 +14292,7 @@ void Content::setupContent() {
 		const auto left = Ui::CreateChild<Ui::RpWidget>(about);
 		left->paintRequest(
 		) | rpl::on_next([=] {
-			auto p = Painter(left);
+			auto p = QPainter(left);
 			icon.paint(p, 0, 0, left->width());
 		}, left->lifetime());
 		left->resize(icon.size());
@@ -15059,7 +15059,7 @@ void Content::setupBalance() {
 		OwnCardStickersValue(&_show->session()),
 		repaintCard);
 	_cardForeground = std::make_unique<CardForeground>(CardForegroundArgs{
-		.paint = [=](Painter &p, const CardFold &fold, QRect clip) {
+		.paint = [=](QPainter &p, const CardFold &fold, QRect clip) {
 			_card->paintForeground(p, fold);
 			_ink->paint(
 				p,
@@ -15073,7 +15073,7 @@ void Content::setupBalance() {
 			.area = [=](const CardFold &fold) {
 				return _ink->boundingRect(fold);
 			},
-			.paint = [=](Painter &p, const CardFold &fold, QRect clip) {
+			.paint = [=](QPainter &p, const CardFold &fold, QRect clip) {
 				_ink->paint(
 					p,
 					fold,
@@ -15129,7 +15129,7 @@ void Content::setupBalance() {
 			_cardLook->runningValue(),
 			rpl::mappers::_1 || rpl::mappers::_2 || rpl::mappers::_3
 		) | rpl::distinct_until_changed(),
-		.paint = [=](Painter &p, const CardFold &fold, QRect clip) {
+		.paint = [=](QPainter &p, const CardFold &fold, QRect clip) {
 			_card->paintFold(p, fold, _cardFloat->widget());
 			paintInkAndStickers(p, fold, clip);
 		},
@@ -16037,7 +16037,7 @@ rpl::producer<Ui::ScrollToRequest> CurrencyListWidget::mustScrollTo() const {
 }
 
 void CurrencyListWidget::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto clip = e->rect();
 	p.setClipRect(clip);
 

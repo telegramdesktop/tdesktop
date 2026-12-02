@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/object_ptr.h"
 
+class QPainter;
+
 namespace style {
 struct UserpicsRow;
 } // namespace style
@@ -86,7 +88,7 @@ enum class UserpicsTransferType {
 	not_null<PeerData*> to);
 
 using PaintRoundImageCallback = Fn<void(
-	Painter &p,
+	QPainter &p,
 	int x,
 	int y,
 	int outerWidth,

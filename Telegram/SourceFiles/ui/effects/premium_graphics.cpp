@@ -285,7 +285,7 @@ void Line::setColorOverride(QBrush brush) {
 }
 
 void Line::paintEvent(QPaintEvent *event) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	const auto ratio = _animation.value(_ratio);
 	const auto left = int(base::SafeRound(ratio * width()));
@@ -384,7 +384,7 @@ void Line::recache(const QSize &s) {
 	};
 	{
 		auto leftPixmap = pixmap(width);
-		auto p = Painter(&leftPixmap);
+		auto p = QPainter(&leftPixmap);
 		auto hq = PainterHighQualityEnabler(p);
 		fill(p, pathRound(width), _st.gradientFromLeft);
 		if (_dynamic) {
@@ -399,7 +399,7 @@ void Line::recache(const QSize &s) {
 	}
 	{
 		auto rightPixmap = pixmap(width);
-		auto p = Painter(&rightPixmap);
+		auto p = QPainter(&rightPixmap);
 		auto hq = PainterHighQualityEnabler(p);
 		fill(p, pathRound(width), !_st.gradientFromLeft);
 		if (_dynamic) {
@@ -600,7 +600,7 @@ void AddAccountsRow(
 
 		widget->paintRequest(
 		) | rpl::on_next([=] {
-			Painter p(widget);
+			auto p = QPainter(widget);
 			const auto width = widget->width();
 			const auto photoLeft = (width - (imageRadius * 2)) / 2;
 			const auto photoTop = checkSelectWidth;

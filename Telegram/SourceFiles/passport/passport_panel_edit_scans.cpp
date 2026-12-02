@@ -382,7 +382,7 @@ int ScanButton::countAvailableWidth() const {
 }
 
 void ScanButton::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	const auto left = _st.padding.left();
 	const auto top = _st.padding.top();

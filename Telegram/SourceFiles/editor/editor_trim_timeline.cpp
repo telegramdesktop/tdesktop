@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/rect.h"
 #include "ui/ui_utility.h"
 
+#include "styles/style_basic.h"
 #include "styles/style_editor.h"
 
 #include <QtGui/QPainterPath>

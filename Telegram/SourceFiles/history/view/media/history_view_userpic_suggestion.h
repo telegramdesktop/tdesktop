@@ -12,6 +12,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/media/history_view_photo.h"
 #include "history/view/media/history_view_service_box.h"
 
+class QPainter;
+
 namespace Data {
 class MediaGiftBox;
 } // namespace Data
@@ -33,7 +35,7 @@ public:
 	TextWithEntities subtitle() override;
 	rpl::producer<QString> button() override;
 	void draw(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &geometry) override;
 	ClickHandlerPtr createViewLink() override;

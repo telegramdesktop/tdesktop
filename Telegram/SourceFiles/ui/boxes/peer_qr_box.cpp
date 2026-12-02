@@ -319,7 +319,7 @@ void AboutAction::handleKeyPress(not_null<QKeyEvent*> e) {
 }
 
 void AboutAction::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto selected = isSelected();
 	if (selected && _st.itemBgOver->c.alpha() < 255) {
 		p.fillRect(0, 0, width(), _height, _st.itemBg);

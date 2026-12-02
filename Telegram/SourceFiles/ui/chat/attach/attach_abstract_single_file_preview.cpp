@@ -157,7 +157,7 @@ void AbstractSingleFilePreview::prepareThumbFor(
 }
 
 void AbstractSingleFilePreview::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	const auto w = width()
 		- st::boxPhotoPadding.left()

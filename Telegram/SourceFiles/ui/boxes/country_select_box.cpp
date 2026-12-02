@@ -345,7 +345,7 @@ void CountrySelectBox::Inner::focusInEvent(QFocusEvent *e) {
 }
 
 void CountrySelectBox::Inner::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto clip = e->rect();
 	p.setClipRect(clip);
 

@@ -11,6 +11,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_photo.h"
 #include "history/view/media/history_view_media.h"
 
+class QPainter;
+
 namespace Data {
 class Media;
 } // namespace Data
@@ -35,10 +37,10 @@ public:
 	bool hideMessageText() const override;
 
 	void drawHighlight(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		int top) const override;
-	void draw(Painter &p, const PaintContext &context) const override;
+	void draw(QPainter &p, const PaintContext &context) const override;
 	PointState pointState(QPoint point) const override;
 	TextState textState(
 		QPoint point,

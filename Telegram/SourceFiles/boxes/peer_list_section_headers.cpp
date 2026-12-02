@@ -76,7 +76,7 @@ int PeerListSectionHeaders::rowFromY(int y) const {
 }
 
 void PeerListSectionHeaders::paint(
-		Painter &p,
+		QPainter &p,
 		int outerWidth,
 		const QString &text) const {
 	p.setFont(st::contactsSortHeaderFont);

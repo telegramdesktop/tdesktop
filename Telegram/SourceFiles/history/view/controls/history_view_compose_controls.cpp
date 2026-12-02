@@ -284,10 +284,10 @@ private:
 	void updateShownMessageText();
 	void customEmojiRepaint();
 
-	void paintWebPage(Painter &p, bool paused);
-	void paintEditOrReplyToMessage(Painter &p, bool paused);
-	void paintEditTimeLeft(Painter &p, int textLeft, int availableWidth);
-	void paintForwardInfo(Painter &p, bool paused);
+	void paintWebPage(QPainter &p, bool paused);
+	void paintEditOrReplyToMessage(QPainter &p, bool paused);
+	void paintEditTimeLeft(QPainter &p, int textLeft, int availableWidth);
+	void paintForwardInfo(QPainter &p, bool paused);
 
 	bool hasPreview() const;
 
@@ -403,7 +403,7 @@ void FieldHeader::init() {
 
 	paintRequest(
 	) | rpl::on_next([=] {
-		Painter p(this);
+		auto p = QPainter(this);
 		const auto paused = _show->paused(Window::GifPauseReason::Any);
 		p.fillRect(rect(), st::historyComposeAreaBg);
 
@@ -699,7 +699,7 @@ bool FieldHeader::mediaEditCoverUploading() const {
 	return _mediaEditManager.videoCoverUploading();
 }
 
-void FieldHeader::paintWebPage(Painter &p, bool paused) {
+void FieldHeader::paintWebPage(QPainter &p, bool paused) {
 	Expects(!!_preview.parsed);
 
 	const auto textTop = st::msgReplyPadding.top();
@@ -741,7 +741,7 @@ void FieldHeader::paintWebPage(Painter &p, bool paused) {
 		});
 }
 
-void FieldHeader::paintEditOrReplyToMessage(Painter &p, bool paused) {
+void FieldHeader::paintEditOrReplyToMessage(QPainter &p, bool paused) {
 	_repaintScheduled = false;
 
 	const auto replySkip = st::historyReplySkip;
@@ -866,7 +866,7 @@ void FieldHeader::paintEditOrReplyToMessage(Painter &p, bool paused) {
 }
 
 void FieldHeader::paintEditTimeLeft(
-		Painter &p,
+		QPainter &p,
 		int textLeft,
 		int availableWidth) {
 	if (!_shownMessage
@@ -917,7 +917,7 @@ void FieldHeader::paintEditTimeLeft(
 		editTimeLeftText);
 }
 
-void FieldHeader::paintForwardInfo(Painter &p, bool paused) {
+void FieldHeader::paintForwardInfo(QPainter &p, bool paused) {
 	_repaintScheduled = false;
 
 	const auto replySkip = st::historyReplySkip;

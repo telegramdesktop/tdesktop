@@ -597,7 +597,7 @@ QString CollectibleMedia::collection(const QString &item) const {
 }
 
 void CollectibleMedia::paint(
-		Painter &p,
+		QPainter &p,
 		const QString &item,
 		QRect rect,
 		int outerWidth,
@@ -612,7 +612,7 @@ void CollectibleMedia::paint(
 }
 
 bool CollectibleMedia::paintArtwork(
-		Painter &p,
+		QPainter &p,
 		const QString &item,
 		QRect rect,
 		int outerWidth,

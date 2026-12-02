@@ -102,7 +102,7 @@ public:
 	explicit RendererSW(not_null<Incoming*> owner);
 
 	void paintFallback(
-		Painter &p,
+		QPainter &p,
 		const QRegion &clip,
 		Ui::GL::Backend backend) override;
 
@@ -436,7 +436,7 @@ Panel::Incoming::RendererSW::RendererSW(not_null<Incoming*> owner)
 }
 
 void Panel::Incoming::RendererSW::paintFallback(
-		Painter &p,
+		QPainter &p,
 		const QRegion &clip,
 		Ui::GL::Backend backend) {
 	const auto markGuard = gsl::finally([&] {

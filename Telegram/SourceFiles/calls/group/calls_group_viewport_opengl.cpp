@@ -1149,7 +1149,7 @@ void Viewport::RendererGL::ensureButtonsImage() {
 	image.fill(Qt::transparent);
 	image.setDevicePixelRatio(_ifactor);
 	{
-		auto p = Painter(&image);
+		auto p = QPainter(&image);
 		auto hq = PainterHighQualityEnabler(p);
 
 		_pinOn = QRect(QPoint(), pinOnSize * _ifactor);
@@ -1315,7 +1315,7 @@ void Viewport::RendererGL::validateDatas() {
 		paintToImage.fill(Qt::transparent);
 	}
 	{
-		auto p = Painter(&paintToImage);
+		auto p = QPainter(&paintToImage);
 		p.setPen(st::groupCallVideoTextFg);
 		if (!image.isNull()) {
 			p.setCompositionMode(QPainter::CompositionMode_Source);

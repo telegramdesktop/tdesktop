@@ -17,6 +17,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 
+#include <QtGui/QPainter>
+
 namespace HistoryView {
 namespace {
 
@@ -137,7 +139,7 @@ bool Dice::updateItemData() {
 	return true;
 }
 
-void Dice::draw(Painter &p, const PaintContext &context, const QRect &r) {
+void Dice::draw(QPainter &p, const PaintContext &context, const QRect &r) {
 	if (!_start) {
 		if (const auto document = Lookup(_parent, _dice->emoji(), 0)) {
 			const auto skipPremiumEffect = false;

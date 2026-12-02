@@ -26,13 +26,13 @@ int BlockWidget::contentTop() const {
 }
 
 void BlockWidget::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	paintTitle(p);
 	paintContents(p);
 }
 
-void BlockWidget::paintTitle(Painter &p) {
+void BlockWidget::paintTitle(QPainter &p) {
 	if (emptyTitle()) return;
 
 	p.setFont(st::profileBlockTitleFont);

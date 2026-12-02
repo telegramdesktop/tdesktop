@@ -14,7 +14,7 @@ struct RoundCheckbox;
 struct RoundImageCheckbox;
 } // namespace style
 
-class Painter;
+class QPainter;
 enum class ImageRoundRadius;
 
 namespace Ui {
@@ -55,7 +55,7 @@ private:
 class RoundImageCheckbox {
 public:
 	using PaintRoundImage = Fn<void(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -68,7 +68,7 @@ public:
 	RoundImageCheckbox(RoundImageCheckbox&&);
 	~RoundImageCheckbox();
 
-	void paint(Painter &p, int x, int y, int outerWidth) const;
+	void paint(QPainter &p, int x, int y, int outerWidth) const;
 	float64 checkedAnimationRatio() const;
 
 	void setColorOverride(std::optional<QBrush> fg);
@@ -89,7 +89,7 @@ public:
 
 private:
 	void prepareWideCache();
-	void paintFrame(Painter &p, int x, int y, int outerWidth) const;
+	void paintFrame(QPainter &p, int x, int y, int outerWidth) const;
 
 	const style::RoundImageCheckbox &_st;
 	Fn<void()> _updateCallback;

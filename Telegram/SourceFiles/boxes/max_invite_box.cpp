@@ -17,12 +17,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
-#include "ui/painter.h"
 
 #include "styles/style_add_contact_box.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_layers.h"
 
+#include <QtGui/QPainter>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QClipboard>
 
@@ -123,7 +123,7 @@ void MaxInviteBox::updateSelected(const QPoint &cursorGlobalPosition) {
 void MaxInviteBox::paintEvent(QPaintEvent *e) {
 	BoxContent::paintEvent(e);
 
-	Painter p(this);
+	auto p = QPainter(this);
 
 	// draw box title / text
 	p.setPen(st::boxTextFg);

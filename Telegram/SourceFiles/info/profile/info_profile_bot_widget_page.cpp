@@ -940,7 +940,7 @@ void BotWidgetPage::routeWheels(not_null<Ui::RpWidget*> control) {
 }
 
 void BotWidgetPage::paintBody(QRect clip) {
-	auto p = Painter(_body.get());
+	auto p = QPainter(_body.get());
 	const auto ready = applyRenderTarget();
 	const auto core = _runtime->core();
 	const auto document = QRect(0, 0, _width, documentHeight().value_or(0));

@@ -25,7 +25,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/chat_style.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/effects/numbers_animation.h"
-#include "ui/painter.h"
 #include "ui/rect.h"
 #include "ui/ui_utility.h"
 #include "window/themes/window_theme.h"
@@ -33,6 +32,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/section_widget.h"
 #include "window/window_peer_menu.h"
 #include "window/window_session_controller.h"
+
+#include <QtGui/QPainter>
 
 namespace Info::Saved {
 namespace {
@@ -118,7 +119,7 @@ private:
 		FullMsgId context,
 		bool showInMediaView) override;
 	void listPaintEmpty(
-		Painter &p,
+		QPainter &p,
 		const Ui::ChatPaintContext &context) override;
 	QString listElementAuthorRank(
 		not_null<const HistoryView::Element*> view) override;
@@ -459,8 +460,8 @@ void InlineSublistInner::listOpenDocument(
 }
 
 void InlineSublistInner::listPaintEmpty(
-		Painter &p,
-		const Ui::ChatPaintContext &context) {
+	QPainter &p,
+	const Ui::ChatPaintContext &context) {
 }
 
 QString InlineSublistInner::listElementAuthorRank(

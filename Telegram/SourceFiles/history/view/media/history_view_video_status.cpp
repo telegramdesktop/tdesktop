@@ -29,7 +29,7 @@ QRect VideoCornerDownloadRect(QPoint position) {
 }
 
 void PaintVideoCornerStatus(
-		Painter &p,
+		QPainter &p,
 		const Ui::ChatPaintContext &context,
 		const VideoCornerStatus &status) {
 	const auto st = context.st;
@@ -110,7 +110,7 @@ void PaintVideoCornerStatus(
 }
 
 void PaintVideoTimestampMark(
-		Painter &p,
+		QPainter &p,
 		QRect rthumb,
 		std::optional<Ui::BubbleRounding> rounding,
 		crl::time position,

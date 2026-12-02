@@ -9,7 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "history/view/media/history_view_media_generic.h"
 
-class Painter;
+class QPainter;
 
 namespace Data {
 class MediaGiftBox;
@@ -40,7 +40,7 @@ public:
 	BirthdayTable(Data::Birthday birthday, QMargins margins);
 
 	void draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const override;

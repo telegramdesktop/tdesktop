@@ -744,7 +744,7 @@ int TopPeersStrip::scrollLeft() const {
 }
 
 void TopPeersStrip::paintStrip(QRect clip) {
-	auto p = Painter(&_strip);
+	auto p = QPainter(&_strip);
 
 	const auto &st = st::topPeers;
 	const auto scroll = scrollLeft();
@@ -811,7 +811,7 @@ void TopPeersStrip::paintStrip(QRect clip) {
 }
 
 void TopPeersStrip::paintUserpic(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int index,

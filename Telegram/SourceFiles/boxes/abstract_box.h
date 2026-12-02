@@ -9,8 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "ui/layers/box_layer_widget.h"
 
-class Painter;
-
 namespace style {
 struct RoundButton;
 struct IconButton;

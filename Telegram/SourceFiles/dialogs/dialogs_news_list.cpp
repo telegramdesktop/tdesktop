@@ -2239,7 +2239,7 @@ void NewsList::hideEvent(QHideEvent *e) {
 }
 
 void NewsList::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	const auto clip = e->rect();
 	const auto till = clip.y() + clip.height();

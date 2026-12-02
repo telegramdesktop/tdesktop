@@ -447,7 +447,7 @@ void InlineList::flipToRight() {
 }
 
 void InlineList::paint(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		int outerWidth,
 		const QRect &clip) const {
@@ -705,7 +705,7 @@ void InlineList::validateTagBg(const QColor &color) const {
 }
 
 void InlineList::paintTagBg(
-		Painter &p,
+		QPainter &p,
 		const QRect &fill,
 		const QColor &color) const {
 	validateTagBg(color);
@@ -841,7 +841,7 @@ void InlineList::resolveUserpicsImage(const Button &button) const {
 }
 
 void InlineList::paintCustomFrame(
-		Painter &p,
+		QPainter &p,
 		not_null<Ui::Text::CustomEmoji*> emoji,
 		QPoint innerTopLeft,
 		const PaintContext &context,

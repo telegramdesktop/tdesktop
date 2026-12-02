@@ -9,7 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "ui/userpic_view.h"
 
-class Painter;
+class QPainter;
 
 namespace HistoryView {
 class Element;
@@ -47,7 +47,7 @@ private:
 	void repaint();
 	[[nodiscard]] QImage renderFull(int ratio);
 	[[nodiscard]] QRect elementMediaRect() const;
-	void paintUserpic(Painter &p, int width, int height);
+	void paintUserpic(QPainter &p, int width, int height);
 
 	rpl::lifetime _lifetime;
 	const std::shared_ptr<MessageSource> _source;

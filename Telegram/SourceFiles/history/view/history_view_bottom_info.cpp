@@ -31,11 +31,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/format_values.h"
 #include "ui/text/text_options.h"
 #include "ui/text/text_utilities.h"
-#include "ui/painter.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat.h"
 #include "styles/style_credits.h"
+
+#include <QtGui/QPainter>
 
 namespace HistoryView {
 namespace {
@@ -264,7 +265,7 @@ bool BottomInfo::isSignedAuthorElided() const {
 }
 
 void BottomInfo::paint(
-		Painter &p,
+		QPainter &p,
 		QPoint position,
 		int outerWidth,
 		bool unread,
@@ -414,7 +415,7 @@ void BottomInfo::paint(
 }
 
 void BottomInfo::paintEffect(
-		Painter &p,
+		QPainter &p,
 		QPoint origin,
 		int left,
 		int top,

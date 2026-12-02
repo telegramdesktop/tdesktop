@@ -144,7 +144,7 @@ QSize UnwrappedMedia::countCurrentSize(int newWidth) {
 	return { newWidth, newHeight };
 }
 
-void UnwrappedMedia::draw(Painter &p, const PaintContext &context) const {
+void UnwrappedMedia::draw(QPainter &p, const PaintContext &context) const {
 	if (width() < st::msgPadding.left() + st::msgPadding.right() + 1) {
 		return;
 	}
@@ -261,7 +261,7 @@ UnwrappedMedia::SurroundingInfo UnwrappedMedia::surroundingInfo(
 }
 
 void UnwrappedMedia::drawSurrounding(
-		Painter &p,
+		QPainter &p,
 		const QRect &inner,
 		const PaintContext &context,
 		const TopicButton *topic,

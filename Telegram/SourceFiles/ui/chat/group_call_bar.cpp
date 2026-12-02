@@ -216,7 +216,7 @@ void GroupCallBar::setupInner() {
 	_inner->resize(0, st::historyReplyHeight);
 	_inner->paintRequest(
 	) | rpl::on_next([=](QRect rect) {
-		auto p = Painter(_inner);
+		auto p = QPainter(_inner);
 		paint(p);
 	}, _inner->lifetime());
 
@@ -273,7 +273,7 @@ void GroupCallBar::setupRightButton(not_null<RoundButton*> button) {
 	RefreshVisualTabOrder(button);
 }
 
-void GroupCallBar::paint(Painter &p) {
+void GroupCallBar::paint(QPainter &p) {
 	p.fillRect(_inner->rect(), st::historyComposeAreaBg);
 
 	const auto narrow = (_inner->width() < st::columnMinimalWidthLeft / 2);
@@ -283,7 +283,7 @@ void GroupCallBar::paint(Painter &p) {
 	}
 }
 
-void GroupCallBar::paintTitleAndStatus(Painter &p) {
+void GroupCallBar::paintTitleAndStatus(QPainter &p) {
 	const auto left = st::topBarArrowPadding.right();
 	const auto titleTop = st::msgReplyPadding.top();
 	const auto textTop = titleTop + st::msgServiceNameFont->height;
@@ -357,7 +357,7 @@ void GroupCallBar::paintTitleAndStatus(Painter &p) {
 			: tr::lng_group_call_no_members(tr::now)));
 }
 
-void GroupCallBar::paintUserpics(Painter &p) {
+void GroupCallBar::paintUserpics(QPainter &p) {
 	const auto size = st::historyGroupCallUserpics.size;
 	// Skip shadow of the bar above.
 	const auto top = (st::historyReplyHeight - st::lineWidth - size) / 2

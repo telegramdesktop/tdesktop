@@ -67,7 +67,7 @@ bool VideoMessageSeek::grabPoint(QRect rthumb, QPoint point) const {
 }
 
 void VideoMessageSeek::paint(
-		Painter &p,
+		QPainter &p,
 		const Ui::ChatPaintContext &context,
 		QRect rthumb,
 		bool shown,
@@ -177,7 +177,7 @@ void VideoMessageSeek::validateShadow(QSize size) const {
 }
 
 void VideoMessageSeek::paintShadow(
-		Painter &p,
+		QPainter &p,
 		QRect rthumb,
 		float64 shown) const {
 	validateShadow(rthumb.size());

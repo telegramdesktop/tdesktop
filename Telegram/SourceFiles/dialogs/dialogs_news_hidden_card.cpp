@@ -125,7 +125,7 @@ void NewsHiddenCard::Option::refresh() {
 }
 
 void NewsHiddenCard::Option::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	{
 		auto hq = PainterHighQualityEnabler(p);
 		const auto radius = st::newsHiddenCardOptionRadius;
@@ -275,7 +275,7 @@ int NewsHiddenCard::resizeGetHeight(int newWidth) {
 }
 
 void NewsHiddenCard::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	p.fillRect(e->rect(), st::dialogsBg);
 
 	const auto card = CardRect(width());
@@ -311,7 +311,7 @@ void NewsHiddenCard::refresh() {
 	update();
 }
 
-void NewsHiddenCard::paintHeader(Painter &p, QRect card) const {
+void NewsHiddenCard::paintHeader(QPainter &p, QRect card) const {
 	const auto inner = InnerRect(card);
 	const auto header = HeaderHeight();
 	const auto &icon = st::newsHiddenCardIcon;
@@ -339,7 +339,7 @@ void NewsHiddenCard::paintHeader(Painter &p, QRect card) const {
 			std::max(right - left, 0)));
 }
 
-void NewsHiddenCard::paintConfirmation(Painter &p, QRect card) const {
+void NewsHiddenCard::paintConfirmation(QPainter &p, QRect card) const {
 	const auto inner = InnerRect(card);
 	const auto &icon = st::newsHiddenCardCheck;
 	const auto &font = st::normalFont;

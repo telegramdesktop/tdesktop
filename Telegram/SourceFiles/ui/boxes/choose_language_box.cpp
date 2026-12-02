@@ -173,7 +173,7 @@ int Row::resizeGetHeight(int newWidth) {
 }
 
 void Row::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	const auto paintOver = (isOver() || isDown()) && !isDisabled();
 	SettingsButton::paintBg(p, e->rect(), paintOver);

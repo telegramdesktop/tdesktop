@@ -9,7 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "media/clip/media_clip_reader.h"
 
-class Painter;
+class QPainter;
 
 namespace Data {
 class PhotoMedia;
@@ -37,7 +37,7 @@ public:
 	[[nodiscard]] int frameIndex() const;
 
 	void paintLeft(
-		Painter &p,
+		QPainter &p,
 		PeerUserpicView &view,
 		int x,
 		int y,
@@ -61,7 +61,7 @@ private:
 };
 
 void PaintUserpic(
-	Painter &p,
+	QPainter &p,
 	not_null<Entry*> entry,
 	PeerData *peer,
 	VideoUserpic *videoUserpic,
@@ -69,7 +69,7 @@ void PaintUserpic(
 	const Ui::PaintContext &context);
 
 void PaintUserpic(
-	Painter &p,
+	QPainter &p,
 	not_null<PeerData*> peer,
 	VideoUserpic *videoUserpic,
 	PeerUserpicView &view,

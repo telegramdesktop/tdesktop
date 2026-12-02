@@ -250,7 +250,7 @@ void PaintInaccessibleAccountInner(
 	result.setDevicePixelRatio(style::DevicePixelRatio());
 	result.fill(Qt::transparent);
 	{
-		Painter p(&result);
+		auto p = QPainter(&result);
 		callback(p);
 	}
 	return result;

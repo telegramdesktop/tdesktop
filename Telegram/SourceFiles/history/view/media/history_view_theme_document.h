@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/media/history_view_service_box.h"
 #include "history/view/media/history_view_sticker.h"
 
+class QPainter;
 class Image;
 struct HistoryMessageSuggestion;
 
@@ -33,7 +34,7 @@ public:
 		int serviceWidth = 0);
 	~ThemeDocument();
 
-	void draw(Painter &p, const PaintContext &context) const override;
+	void draw(QPainter &p, const PaintContext &context) const override;
 	TextState textState(QPoint point, StateRequest request) const override;
 
 	DocumentData *getDocument() const override {
@@ -105,7 +106,7 @@ public:
 	TextWithEntities subtitle() override;
 	rpl::producer<QString> button() override;
 	void draw(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &geometry) override;
 	ClickHandlerPtr createViewLink() override;
@@ -150,7 +151,7 @@ public:
 	int buttonSkip() override;
 	std::optional<Ui::Premium::MiniStarsType> buttonMinistars() override;
 	void draw(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &geometry) override;
 	ClickHandlerPtr createViewLink() override;
