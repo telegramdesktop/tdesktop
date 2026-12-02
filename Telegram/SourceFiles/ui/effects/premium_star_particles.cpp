@@ -87,8 +87,11 @@ constexpr auto kRotationDegPerSec = std::array{ 9., 7.2, 6. };
 
 } // namespace
 
-StarParticles::StarParticles(Fn<void(const QRect &)> update)
+StarParticles::StarParticles(
+	Fn<void(const QRect &)> update,
+	int countOverride)
 : _update(std::move(update))
+, _countOverride(countOverride)
 , _animation([=](crl::time now) {
 	if (++_idleCounter >= kIdleLimit) {
 		_animation.stop();
@@ -223,7 +226,9 @@ void StarParticles::ensureParticles() {
 	}
 	const auto now = crl::now();
 	const auto perMs = driftStep(crl::time(1));
-	_particles.resize((_glyph == Glyph::Dollar)
+	_particles.resize(_countOverride
+		? _countOverride
+		: (_glyph == Glyph::Dollar)
 		? kDollarParticleCount
 		: (_glyph == Glyph::Star)
 		? kGlyphParticleCount

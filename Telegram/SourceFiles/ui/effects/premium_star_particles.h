@@ -20,7 +20,9 @@ public:
 		Dollar,
 	};
 
-	explicit StarParticles(Fn<void(const QRect &)> update);
+	explicit StarParticles(
+		Fn<void(const QRect &)> update,
+		int countOverride = 0);
 
 	void setColor(QColor color);
 	void setColors(QColor color1, QColor color2);
@@ -54,6 +56,7 @@ private:
 	[[nodiscard]] float64 driftStep(crl::time delta) const;
 
 	const Fn<void(const QRect &)> _update;
+	const int _countOverride;
 
 	static constexpr int kColorSteps = 20;
 	std::array<std::array<Sprite, kColorSteps>, 3> _sprites;
