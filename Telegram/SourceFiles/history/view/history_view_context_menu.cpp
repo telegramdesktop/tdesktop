@@ -138,9 +138,6 @@ public:
 		const style::Menu &st,
 		Fn<void()> callback);
 
-	bool isEnabled() const override;
-	not_null<QAction*> action() const override;
-
 	void handleKeyPress(not_null<QKeyEvent*> e) override;
 
 private:
@@ -154,7 +151,6 @@ private:
 	void resizeToMenuWidth(int width);
 	void paint(Painter &p);
 
-	const not_null<QAction*> _dummyAction;
 	const style::Menu &_st;
 
 	Ui::Text::String _text;
@@ -170,7 +166,6 @@ RevertAction::RevertAction(
 	const style::Menu &st,
 	Fn<void()> callback)
 : ItemBase(parent, st)
-, _dummyAction(new QAction(parent))
 , _st(st) {
 	setAcceptBoth(true);
 	prepare();
@@ -266,14 +261,6 @@ void RevertAction::paint(Painter &p) {
 		st::ttlItemPadding.top() + _st.itemStyle.font->height,
 		_aboutWidth,
 		width());
-}
-
-bool RevertAction::isEnabled() const {
-	return true;
-}
-
-not_null<QAction*> RevertAction::action() const {
-	return _dummyAction;
 }
 
 QPoint RevertAction::prepareRippleStartPosition() const {
@@ -1622,26 +1609,23 @@ void EditTagBox(
 		not_null<Window::SessionController*> controller) {
 	const auto parent = menu->menu();
 	const auto user = std::make_shared<UserData*>(nullptr);
-	const auto action = Ui::Menu::CreateAction(
+	auto result = base::make_unique_q<Ui::Menu::Action>(
 		parent,
+		st::whoSentItem,
 		tr::lng_contacts_loading(tr::now),
-		[=] { if (*user) { controller->showPeerInfo(*user); } });
-	action->setDisabled(true);
-	auto lifetime = LookupMessageAuthor(
+		[=] { if (*user) { controller->showPeerInfo(*user); } },
+		nullptr,
+		nullptr);
+	const auto action = result.get();
+	action->setEnabled(false);
+	LookupMessageAuthor(
 		item
 	) | rpl::on_next([=](not_null<UserData*> author) {
 		action->setText(
 			tr::lng_context_sent_by(tr::now, lt_user, author->name()));
-		action->setDisabled(false);
+		action->setEnabled(true);
 		*user = author;
-	});
-	auto result = base::make_unique_q<Ui::Menu::Action>(
-		menu->menu(),
-		st::whoSentItem,
-		action,
-		nullptr,
-		nullptr);
-	result->lifetime().add(std::move(lifetime));
+	}, result->lifetime());
 	return result;
 }
 
@@ -1700,13 +1684,10 @@ void InsertPollMenuLabel(
 		std::move(text));
 	label->setAttribute(Qt::WA_TransparentForMouseEvents);
 	menu->insertAction(0, std::move(label));
-	const auto sepAction = new QAction(menu->menu());
-	sepAction->setSeparator(true);
 	auto separator = base::make_unique_q<Ui::Menu::Separator>(
 		menu->menu(),
 		menu->st().menu,
-		separatorSt,
-		sepAction);
+		separatorSt);
 	menu->insertAction(1, std::move(separator));
 }
 
@@ -1940,7 +1921,7 @@ void FillContextMenuItems(
 	AddCopyLinkAction(result, link);
 	AddMessageActions(result, request, list);
 
-	const auto wasAmount = result->actions().size();
+	const auto wasAmount = result->items().size();
 	if (const auto textItem = view ? view->textItem() : item) {
 		AddEmojiPacksAction(
 			result,
@@ -1949,7 +1930,7 @@ void FillContextMenuItems(
 			list->controller());
 	}
 	if (item) {
-		const auto added = (result->actions().size() > wasAmount);
+		const auto added = (result->items().size() > wasAmount);
 		AddSelectRestrictionAction(result, item, !added);
 	}
 	if (!skipWhoReacted) {
@@ -2684,10 +2665,8 @@ void ShowTagMenu(
 	(*menu)->addAction(base::make_unique_q<Ui::Menu::Action>(
 		(*menu)->menu(),
 		st::menuWithIconsAttention,
-		Ui::Menu::CreateAction(
-			(*menu)->menu(),
-			tr::lng_context_remove_tag(tr::now),
-			removeTag),
+		tr::lng_context_remove_tag(tr::now),
+		removeTag,
 		&st::menuIconTagRemoveAttention,
 		&st::menuIconTagRemoveAttention));
 

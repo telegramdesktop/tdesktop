@@ -4102,14 +4102,13 @@ void Widget::handleFieldContextMenuRequest(
 		const auto popupMenu = popup->menu();
 		auto position = 0;
 		const auto addSubmenu = [&](const QString &text, const auto &fill) {
-			const auto action = new QAction(text, popupMenu.get());
-			action->setMenu(new QMenu(popupMenu.get()));
-			popup->insertAction(
+			const auto action = popup->insertAction(
 				position++,
 				base::make_unique_q<Ui::Menu::Action>(
 					popupMenu,
 					popupMenu->st(),
-					action,
+					text,
+					nullptr,
 					nullptr,
 					nullptr));
 			const auto submenu = popup->ensureSubmenu(
@@ -4139,15 +4138,12 @@ void Widget::handleFieldContextMenuRequest(
 				});
 		}
 		if (position > 0) {
-			const auto separator = new QAction(popupMenu.get());
-			separator->setSeparator(true);
 			popup->insertAction(
 				position,
 				base::make_unique_q<Ui::Menu::Separator>(
 					popupMenu,
 					popupMenu->st(),
-					popupMenu->st().separator,
-					separator));
+					popupMenu->st().separator));
 		}
 	});
 }

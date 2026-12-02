@@ -23,7 +23,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QEvent>
 #include <QtGui/QCursor>
 #include <QtGui/QPainter>
-#include <QAction>
 
 namespace Iv {
 namespace {
@@ -65,7 +64,8 @@ ZoomMenuAction::ZoomMenuAction(
 : Ui::Menu::Action(
 	menu,
 	st,
-	Ui::CreateChild<QAction>(menu.get()),
+	QString(),
+	nullptr,
 	nullptr,
 	nullptr)
 , _delegate(delegate)

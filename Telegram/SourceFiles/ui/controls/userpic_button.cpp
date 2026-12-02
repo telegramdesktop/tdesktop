@@ -504,22 +504,21 @@ auto UserpicButton::makeResetToOriginalAction(not_null<UserData*> user)
 	auto item = base::make_unique_q<Menu::Action>(
 		_menu->menu(),
 		_menu->st().menu,
-		Menu::CreateAction(
-			_menu.get(),
-			tr::lng_profile_photo_reset(tr::now),
-			[=] {
-				_controller->show(Ui::MakeConfirmBox({
-					.text = tr::lng_profile_photo_reset_sure(
-						tr::now,
-						lt_user,
-						user->shortName()),
-					.confirmed = [user](Fn<void()> close) {
-						user->session().api().peerPhoto().clearPersonal(user);
-						close();
-					},
-					.confirmText = tr::lng_profile_photo_reset_button(tr::now),
-				}));
-			}),
+		tr::lng_profile_photo_reset(tr::now),
+		[=] {
+			auto box = Ui::MakeConfirmBox({
+				.text = tr::lng_profile_photo_reset_sure(
+					tr::now,
+					lt_user,
+					user->shortName()),
+				.confirmed = [user](Fn<void()> close) {
+					user->session().api().peerPhoto().clearPersonal(user);
+					close();
+				},
+				.confirmText = tr::lng_profile_photo_reset_button(tr::now),
+			});
+			_controller->show(std::move(box));
+		},
 		nullptr,
 		nullptr);
 	const auto icon = CreateChild<UserpicButton>(

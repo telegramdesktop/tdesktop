@@ -958,14 +958,10 @@ void StickerSetBox::updateButtons() {
 					base::make_unique_q<Ui::Menu::Action>(
 						menu->menu(),
 						st::menuWithIconsAttention,
-						Ui::Menu::CreateAction(
-							menu->menu().get(),
-							tr::lng_stickers_context_delete_pack(tr::now),
-							nullptr),
+						tr::lng_stickers_context_delete_pack(tr::now),
+						nullptr,
 						&st::menuIconDeleteAttention,
 						&st::menuIconDeleteAttention));
-				deleteAction->setMenu(
-					Ui::CreateChild<QMenu>(menu->menu().get()));
 				const auto sub = menu->ensureSubmenu(
 					deleteAction,
 					st::popupMenuWithIcons);

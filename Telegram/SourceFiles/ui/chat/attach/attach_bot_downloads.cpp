@@ -29,7 +29,6 @@ public:
 		Fn<void(DownloadsAction)> callback);
 
 	bool isEnabled() const override;
-	not_null<QAction*> action() const override { return _dummyAction; }
 	void handleKeyPress(not_null<QKeyEvent*> e) override;
 
 	void refresh(const DownloadsEntry &entry);
@@ -46,7 +45,6 @@ private:
 	void prepare();
 	void paint(Painter &p);
 
-	const not_null<QAction*> _dummyAction;
 	const style::Menu &_st = st::defaultMenu;
 
 	DownloadsEntry _entry;
@@ -55,6 +53,7 @@ private:
 	IconButton _cancel;
 	int _textWidth = 0;
 	const int _height;
+
 };
 
 Action::Action(
@@ -62,7 +61,6 @@ Action::Action(
 	const DownloadsEntry &entry,
 	Fn<void(DownloadsAction)> callback)
 : ItemBase(parent, st::defaultMenu)
-, _dummyAction(new QAction(parent))
 , _progress(this, st::botDownloadProgress)
 , _cancel(this, st::botDownloadCancel)
 , _height(st::ttlItemPadding.top()

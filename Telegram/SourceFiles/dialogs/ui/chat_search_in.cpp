@@ -32,9 +32,6 @@ public:
 		bool chosen);
 	~Action();
 
-	bool isEnabled() const override;
-	not_null<QAction*> action() const override;
-
 	void handleKeyPress(not_null<QKeyEvent*> e) override;
 
 protected:
@@ -50,7 +47,6 @@ private:
 	void refreshDimensions();
 
 	const not_null<Ui::PopupMenu*> _parentMenu;
-	const not_null<QAction*> _dummyAction;
 	const style::Menu &_st;
 	const int _height = 0;
 
@@ -95,7 +91,6 @@ Action::Action(
 	bool chosen)
 : ItemBase(parentMenu->menu(), parentMenu->menu()->st())
 , _parentMenu(parentMenu)
-, _dummyAction(CreateChild<QAction>(parentMenu->menu().get()))
 , _st(parentMenu->menu()->st())
 , _height(st::dialogsSearchInHeight)
 , _icon(std::move(icon))
@@ -171,14 +166,6 @@ void Action::paint(Painter &p) {
 		const auto icony = (height() - icon.height()) / 2;
 		icon.paint(p, x, icony, width());
 	}
-}
-
-bool Action::isEnabled() const {
-	return true;
-}
-
-not_null<QAction*> Action::action() const {
-	return _dummyAction;
 }
 
 QPoint Action::prepareRippleStartPosition() const {
@@ -328,7 +315,7 @@ void ChatSearchIn::showMenu() {
 		}
 		const auto value = tab.tab;
 		if (value == active) {
-			activeIndex = _menu->actions().size();
+			activeIndex = _menu->items().size();
 		}
 		auto action = base::make_unique_q<Action>(
 			_menu.get(),
@@ -340,7 +327,7 @@ void ChatSearchIn::showMenu() {
 		});
 		_menu->addAction(std::move(action));
 	}
-	const auto count = int(_menu->actions().size());
+	const auto count = int(_menu->items().size());
 	const auto bottomLeft = (activeIndex * 2 >= count);
 	const auto single = st::dialogsSearchInHeight;
 	const auto in = mapToGlobal(_in.outer->pos()

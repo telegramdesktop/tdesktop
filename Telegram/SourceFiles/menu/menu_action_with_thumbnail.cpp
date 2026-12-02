@@ -15,10 +15,11 @@ namespace Menu {
 ActionWithThumbnail::ActionWithThumbnail(
 	not_null<Ui::Menu::Menu*> parent,
 	const style::Menu &st,
-	not_null<QAction*> action,
+	const QString &text,
+	Fn<void()> callback,
 	std::shared_ptr<Ui::DynamicImage> thumbnail,
 	int thumbnailSize)
-: Ui::Menu::Action(parent, st, action, nullptr, nullptr)
+: Ui::Menu::Action(parent, st, text, std::move(callback), nullptr, nullptr)
 , _thumbnail(std::move(thumbnail))
 , _thumbnailSize(thumbnailSize) {
 	if (_thumbnail) {

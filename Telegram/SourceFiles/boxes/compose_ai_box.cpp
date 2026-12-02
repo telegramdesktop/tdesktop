@@ -2321,11 +2321,11 @@ void ComposeAiBox(not_null<Ui::GenericBox*> box, ComposeAiBoxArgs &&args) {
 					auto item = base::make_unique_q<Menu::ItemWithCheck>(
 						(*contextMenu)->menu(),
 						st::popupMenuWithIcons.menu,
-						Ui::CreateChild<QAction>(
-							(*contextMenu)->menu().get()),
+						QString(),
+						nullptr,
 						nullptr,
 						nullptr);
-					item->action()->setText(label);
+					item->setText(label);
 					item->init(checked);
 					item->checkView()->checkedChanges(
 					) | rpl::on_next([=](bool toggled) {
@@ -2366,17 +2366,12 @@ void ComposeAiBox(not_null<Ui::GenericBox*> box, ComposeAiBoxArgs &&args) {
 			(*contextMenu)->addAction(base::make_unique_q<Ui::Menu::Action>(
 				(*contextMenu)->menu(),
 				st::menuWithIconsAttention,
-				Ui::Menu::CreateAction(
-					(*contextMenu)->menu().get(),
-					toneCopy.creator
-						? tr::lng_ai_compose_tone_delete(tr::now)
-						: tr::lng_ai_compose_tone_remove(tr::now),
-					[=] {
-						ConfirmDeleteAiTone(
-							box->uiShow(),
-							session,
-							toneCopy);
-					}),
+				toneCopy.creator
+					? tr::lng_ai_compose_tone_delete(tr::now)
+					: tr::lng_ai_compose_tone_remove(tr::now),
+				[=] {
+					ConfirmDeleteAiTone(box->uiShow(), session, toneCopy);
+				},
 				&st::menuIconDeleteAttention,
 				&st::menuIconDeleteAttention));
 			(*contextMenu)->popup(globalPos);

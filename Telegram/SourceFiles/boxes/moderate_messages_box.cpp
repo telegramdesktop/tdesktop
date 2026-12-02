@@ -269,10 +269,8 @@ void FillMenuModerateCommonGroups(
 		auto item = base::make_unique_q<Ui::Menu::Action>(
 			menu->menu(),
 			menu->st().menu,
-			Ui::Menu::CreateAction(
-				menu->menu(),
-				group->name(),
-				[] {}),
+			group->name(),
+			[] {},
 			nullptr,
 			nullptr);
 		const auto state = item->lifetime().make_state<State>();
@@ -339,8 +337,8 @@ void FillMenuModerateCommonGroups(
 			.submenuSt = &st::foldersMenu,
 		});
 		if (!hasActions) {
-			menu->removeAction(menu->actions().size() - 1);
-			menu->removeAction(menu->actions().size() - 1); // Separator.
+			menu->removeAction(menu->items().size() - 1);
+			menu->removeAction(menu->items().size() - 1); // Separator.
 		}
 	}
 	menu->addSeparator();
@@ -348,10 +346,8 @@ void FillMenuModerateCommonGroups(
 		auto item = base::make_unique_q<Ui::Menu::Action>(
 			menu->menu(),
 			menu->st().menu,
-			Ui::Menu::CreateAction(
-				menu->menu(),
-				tr::lng_remember(tr::now),
-				[] {}),
+			tr::lng_remember(tr::now),
+			[] {},
 			nullptr,
 			nullptr);
 		item->setPreventClose(true);

@@ -1265,7 +1265,8 @@ public:
 	DurationIconAction(
 		not_null<Ui::Menu::Menu*> parent,
 		const style::Menu &st,
-		not_null<QAction*> action,
+		const QString &text,
+		Fn<void()> callback,
 		const QString &tinyText);
 
 protected:
@@ -1279,9 +1280,10 @@ private:
 DurationIconAction::DurationIconAction(
 	not_null<Ui::Menu::Menu*> parent,
 	const style::Menu &st,
-	not_null<QAction*> action,
+	const QString &text,
+	Fn<void()> callback,
 	const QString &tinyText)
-: Ui::Menu::Action(parent, st, action, nullptr, nullptr)
+: Ui::Menu::Action(parent, st, text, std::move(callback), nullptr, nullptr)
 , _tinyText(tinyText) {
 }
 
@@ -3019,13 +3021,11 @@ object_ptr<Ui::RpWidget> CreatePollBox::setupContent() {
 			auto item = base::make_unique_q<DurationIconAction>(
 				state->durationMenu->menu(),
 				menuSt,
-				Ui::Menu::CreateAction(
-					state->durationMenu->menu().get(),
-					text,
-					[=] {
-						state->closePeriod = seconds;
-						state->closeDate = TimeId(0);
-					}),
+				text,
+				[=] {
+					state->closePeriod = seconds;
+					state->closeDate = TimeId(0);
+				},
 				Ui::FormatTTLTiny(seconds));
 			state->durationMenu->addAction(std::move(item));
 		}

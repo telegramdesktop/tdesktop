@@ -223,7 +223,7 @@ struct ClipboardRoundTripArgs {
 // a wait until the clipboard equals |expected| would put the product's
 // outcome into a stage's |until|, which the stage contract forbids, and
 // Test::TriggerContextMenuAction (test_menu.h) already delivers a copy
-// entry's queued Ui::Menu::CreateAction callback before it returns, so the
+// entry's queued menu callback before it returns, so the
 // product's write has happened when the caller reads. Take a round trip
 // first as the premise that this host's clipboard reads back at all. On
 // Windows owns=0 right after a product copy means the copy's set failed or

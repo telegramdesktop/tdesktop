@@ -58,7 +58,7 @@ GiftResaleFilterAction::GiftResaleFilterAction(
 	const Text::MarkedContext &context,
 	QString iconEmojiData,
 	const style::icon *icon)
-: Action(parent, st, new QAction(parent), icon, icon)
+: Action(parent, st, QString(), nullptr, icon, icon)
 , _iconEmoji(iconEmojiData.isEmpty()
 	? nullptr
 	: context.customEmojiFactory(

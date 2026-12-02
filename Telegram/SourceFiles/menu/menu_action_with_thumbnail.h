@@ -20,7 +20,8 @@ public:
 	ActionWithThumbnail(
 		not_null<Ui::Menu::Menu*> parent,
 		const style::Menu &st,
-		not_null<QAction*> action,
+		const QString &text,
+		Fn<void()> callback,
 		std::shared_ptr<Ui::DynamicImage> thumbnail,
 		int thumbnailSize);
 	~ActionWithThumbnail();

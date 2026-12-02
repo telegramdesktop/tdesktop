@@ -640,16 +640,16 @@ void SetupEmailLockWidget::showAccountsMenu() {
 		if (user == session->user()) {
 			continue;
 		}
-		const auto action = new QAction(user->name(), _accountsMenu);
-		QObject::connect(action, &QAction::triggered, [=] {
-			Core::App().domain().maybeActivate(account);
-		});
 		auto owned = base::make_unique_q<Ui::Menu::Action>(
 			_accountsMenu->menu(),
 			_accountsMenu->menu()->st(),
-			action,
+			user->name(),
+			nullptr,
 			nullptr,
 			nullptr);
+		owned->setActionTriggered([=] {
+			Core::App().domain().maybeActivate(account);
+		});
 		const auto userpic = Ui::CreateChild<Ui::UserpicButton>(
 			owned.get(),
 			user,

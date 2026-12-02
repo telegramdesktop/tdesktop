@@ -235,7 +235,7 @@ void AppendPopupMenuCaptureSelfTest(not_null<Runner*> runner);
 // synchronously (_menu = nullptr), which correctly reads no-menu. A
 // handler that re-pops a menu it kept from an earlier event builds nothing
 // new, so it reads no-menu with reshown above zero. The texts are every
-// non-separator entry in order, an entry whose QAction has no text kept in
+// non-separator entry in order, an entry with empty command text kept in
 // place as an empty string so positions match, and |actions| counts the
 // separators too. A trailing separator is already gone from a popped menu:
 // popup() removes it (prepareGeometryFor -> Menu::clearLastSeparator).
@@ -279,36 +279,11 @@ void AppendPopupMenuCaptureSelfTest(not_null<Runner*> runner);
 // beside a positive control that the same helper built in the same
 // widget; on its own it says nothing about the product.
 //
-// Trigger. Every Ui::Menu entry a user activates ends in QAction::trigger()
-// (PopupMenu::handleTriggered, ui/widgets/popup_menu.cpp), and
-// Ui::Menu::CreateAction connects QAction::triggered with
-// Qt::QueuedConnection and the action itself as the context
-// (ui/widgets/menu/menu_common.cpp), so an entry's callback is a
-// QMetaCallEvent posted to its action. TriggerContextMenuAction finds the
-// one non-separator entry whose text equals |text| exactly on the
-// still-live menu and, inside Test::Settle, calls trigger() and then
-// QCoreApplication::sendPostedEvents(action, QEvent::MetaCall), which
-// delivers exactly the calls posted to that action and leaves every other
-// receiver's queued call pending. The callback has therefore run when it
-// returns, before any event-loop turn. It does not hide the menu - the
-// click path's hideMenu() is handleTriggered's own - and |after| says
-// whether the menu is still open. Work the callback itself queues through
-// crl::on_main, InvokeQueued or a timer still needs a bounded wait.
-//
-// Trigger refusals, each with nothing triggered: menu-gone (the reading
-// holds no live menu), no-such-action (its reason lists the texts the
-// menu holds), several-actions (an ambiguous text is refused, never
-// resolved by taking the first match), action-disabled (a user cannot
-// trigger a disabled entry, and Qt 5's QAction::activate emits triggered
-// for one while Qt 6's ignores it, so the helper refuses it on both) and
-// submenu-entry (a user's click opens the submenu instead of running the
-// entry's callback). The last is decided by action->menu(), which covers
-// both lib_ui routes that give an entry a submenu through a QMenu:
-// MenuCallback's .fillSubmenu, which sets a dummy child QMenu, and
-// PopupMenu::addAction(text, submenu). An entry given a submenu by a bare
-// ensureSubmenu with no QMenu (ui/controls/who_reacted_context_action.cpp,
-// for example) cannot be told apart through public API and is triggered
-// like an ordinary entry.
+// TriggerContextMenuAction triggers the unique enabled leaf with the exact
+// text. It flushes MetaCall events on that row to deliver its queued callback
+// before returning. Work posted to other receivers still needs a wait.
+// The helper refuses a missing menu, missing or ambiguous text, disabled
+// rows and submenus. It leaves closing the popup to the caller.
 //
 // Neither function Notes nor Fails; the caller judges the reading, as
 // with DropText.
@@ -458,29 +433,19 @@ struct MenuTrigger {
 // A custom row, read by its exact full accessible name and activated by real
 // keys (docs/helpers/test_menu.md#accessible-custom-rows).
 //
-// ReadMenuItem walks |popup|'s current Ui::Menu: every non-separator action
-// resolved to its row by Menu::itemForAction and compared by the row's whole
-// accessibilityName() - never by index, prefix or QAction::text(), which a
-// custom row such as AboutAction (ui/boxes/peer_qr_box.cpp) leaves empty.
-// |names| lists every row's name. Exactly one enabled match is found(), and
-// only then are the row and its QAction held, beside the popup and the Menu.
-// Refusals: menu-gone (no live Ui::PopupMenu), no-such-item (also an empty
-// name), several-items and item-disabled.
-//
-// ActivateMenuItem sends nothing for a refused reading. Otherwise it checks
-// the binding before any key and after every Down - the popup alive, its
-// current Menu the captured one, the row and its QAction alive and still
-// mapped to each other there under the same name, still unique and enabled,
+// ReadMenuItem binds one enabled non-separator row by its whole accessible
+// name and keeps weak references to the popup, current Menu and row.
+// ActivateMenuItem checks the same row's membership, name and enabled state
+// before every key. It also requires
 // the popup ready - refusing menu-gone, menu-replaced, item-gone, item-stale,
 // several-items or item-disabled; a same-named replacement or a live row of
 // a replaced Menu is never taken for the captured one. It sends Down through
 // Test::PressKey until the captured row is the Menu's Keyboard-selected row,
 // at most |bound| (the Menu's actions, separators included) times, else
 // not-selected, then exactly one Return. Nothing is read after the Return:
-// |returnSent| is not proof that a callback ran. It never triggers a QAction,
-// calls a callback, activates a window or turns the event loop. Neither
-// function Notes or Fails, and a reading owns nothing and prints safely after
-// its objects die.
+// |returnSent| is not proof that a callback ran. It never triggers a row
+// directly, calls a callback, activates a window or turns the event loop.
+// Readings remain printable after their objects die.
 enum class MenuItemRefusal {
 	None,
 	MenuGone,
@@ -497,7 +462,6 @@ struct MenuItemReading {
 	QPointer<QWidget> popup;
 	QPointer<QWidget> menu;
 	QPointer<QWidget> item;
-	QPointer<QObject> action;
 	QString name;
 	QStringList names;
 	QString reason;
@@ -553,10 +517,10 @@ struct MenuItemActivation {
 //     for a null receiver, a submenu built the product way not counted as
 //     a second menu, and several-actions and submenu-entry from the
 //     trigger.
-//  6. Trigger: First's Ui::Menu::CreateAction callback has run when
+//  6. Trigger: First's queued callback has run when
 //     TriggerContextMenuAction returns while a marker queued just before
 //     it has not, the marker runs on a later turn, and a raw trigger() of
-//     a standalone CreateAction action stays queued until then and is not
+//     a row in a separate menu stays queued until then and is not
 //     delivered by the helper (the premise); then no-such-action,
 //     action-disabled and, once the fixture dropped the menu, menu-gone.
 //  7. The at-build observer: for a handler that builds its menu and queues

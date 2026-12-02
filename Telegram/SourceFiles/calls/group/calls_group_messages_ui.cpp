@@ -222,14 +222,15 @@ void ReceiveSomeMouseEvents(
 			langDayOfMonthFull(date),
 			lt_time,
 			time);
-	const auto action = Ui::Menu::CreateAction(parent, text, [] {});
-	action->setDisabled(true);
-	return base::make_unique_q<Ui::Menu::Action>(
-		menu->menu(),
+	auto result = base::make_unique_q<Ui::Menu::Action>(
+		parent,
 		st::storiesCommentSentAt,
-		action,
+		text,
+		nullptr,
 		nullptr,
 		nullptr);
+	result->setEnabled(false);
+	return result;
 }
 
 void ShowDeleteMessageConfirmation(

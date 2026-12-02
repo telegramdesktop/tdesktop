@@ -187,9 +187,6 @@ public:
 	QAccessible::Role accessibilityRole() override;
 	QString accessibilityName() override;
 
-	bool isEnabled() const override;
-	not_null<QAction*> action() const override;
-
 	void handleKeyPress(not_null<QKeyEvent*> e) override;
 
 protected:
@@ -199,7 +196,6 @@ private:
 	QImage prepareRippleMask() const override;
 	int contentHeight() const override;
 
-	const not_null<QAction*> _dummyAction;
 	const style::Menu &_st;
 	const style::icon *_icon = nullptr;
 	const QString _text;
@@ -282,7 +278,6 @@ AboutAction::AboutAction(
 	const style::icon *icon,
 	Fn<void()> callback)
 : ItemBase(parent, st)
-, _dummyAction(CreateChild<QAction>(parent))
 , _st(st)
 , _icon(icon)
 , _text(text)
@@ -311,14 +306,6 @@ QAccessible::Role AboutAction::accessibilityRole() {
 
 QString AboutAction::accessibilityName() {
 	return _text + u", "_q + _about;
-}
-
-bool AboutAction::isEnabled() const {
-	return true;
-}
-
-not_null<QAction*> AboutAction::action() const {
-	return _dummyAction;
 }
 
 void AboutAction::handleKeyPress(not_null<QKeyEvent*> e) {
