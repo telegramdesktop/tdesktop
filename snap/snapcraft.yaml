@@ -167,7 +167,7 @@ parts:
   patches:
     source: https://github.com/desktop-app/patches.git
     source-depth: 1
-    source-commit: cb0462cbe5e54f7db94d91a5986ecd32ce65943b
+    source-commit: 758e2a3f389176ec66a13e2ad3f24b2fbd3bbdc2
     plugin: nil
     override-pull: |
       craftctl default
