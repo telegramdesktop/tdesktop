@@ -29,7 +29,7 @@ std::vector<not_null<PeerData*>> SelectedCommunityPeers(
 		const std::vector<not_null<Data::Thread*>> &selected) {
 	auto result = std::vector<not_null<PeerData*>>();
 	const auto id = peerToChannel(community->id);
-	for (const auto thread : selected) {
+	for (const auto &thread : selected) {
 		if (Data::PeerLinkedCommunityId(thread->peer()) == id) {
 			result.push_back(thread->peer());
 		}

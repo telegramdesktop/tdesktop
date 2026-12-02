@@ -56,7 +56,7 @@ void ChooseContactRecipient(
 					nullptr));
 			return;
 		}
-		for (const auto thread : threads) {
+		for (const auto &thread : threads) {
 			const auto error = GetErrorForSending(
 				thread,
 				{
@@ -74,7 +74,7 @@ void ChooseContactRecipient(
 		if (!checkPaid()) {
 			return;
 		}
-		for (const auto thread : threads) {
+		for (const auto &thread : threads) {
 			auto action = Api::SendAction(thread, options);
 			action.clearDraft = false;
 			send(action, comment);
