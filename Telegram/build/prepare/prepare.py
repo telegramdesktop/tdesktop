@@ -1971,13 +1971,17 @@ release:
 # that skips them and cannot rebuild tdesktop_rust. The version re-clones
 # them once over such a cache. The revisions are named here because the
 # umbrella stage has to see them, see there.
-tlottieRevision = '92df98dc20'
+# Both fetch the pin into an empty tree: the Windows batch finds git in the
+# current directory first, so no git may run inside an unpinned checkout.
+tlottieRevision = '92df98dc209bc39b1e567ec74a8c86a0af5239de'
 walletEngineRevision = 'e59e0d89d7ee90c388bf36e3334c5b276f396697'
 stage('tlottie', """
 version: 3
-    git clone https://github.com/dkaraush/tlottie.git
+    git init tlottie
     cd tlottie
-    git checkout """ + tlottieRevision + """
+    git remote add origin https://github.com/dkaraush/tlottie.git
+    git fetch --depth=1 origin """ + tlottieRevision + """
+    git checkout FETCH_HEAD
 """)
 
 stage('wallet-engine', """
@@ -1988,9 +1992,11 @@ win:
 mac:
     export GIT_LFS_SKIP_SMUDGE=1
 win_mac:
-    git clone https://github.com/i582/wallet-engine.git
+    git init wallet-engine
     cd wallet-engine
-    git checkout """ + walletEngineRevision + """
+    git remote add origin https://github.com/i582/wallet-engine.git
+    git fetch --depth=1 origin """ + walletEngineRevision + """
+    git checkout FETCH_HEAD
     git apply ../patches/wallet-engine.patch
 """)
 
