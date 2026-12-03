@@ -165,7 +165,7 @@ PRIVATE
 target_link_libraries(td_iv
 PRIVATE
     desktop-app::external_cmark_gfm
-    desktop-app::external_microtex
+    desktop-app::external_tmath
     td_iv_reorder_warning_off
     desktop-app::lib_spellcheck
 )

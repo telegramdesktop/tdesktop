@@ -8,8 +8,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/markdown/iv_markdown_microtex.h"
 
 #include "base/base_file_utilities.h"
-#include "latex.h"
 #include "platform/qt/graphic_qt.h"
+#include "tmath.h"
+#include "tmath_replay.h"
 
 #include <QtCore/QSize>
 #include <QtCore/QString>
@@ -37,17 +38,10 @@ constexpr auto kBytesPerPixel = int64(4);
 constexpr auto kMaxFormulaImageBytes = int64(128) * 1024 * 1024;
 constexpr auto kFormulaForegroundRgba = 0xFFFFFFFFU;
 
-// MicroTeX parses on this thread, and the render caps below only apply once
-// parsing has finished, so an article can stall the interface long before any
-// of them is consulted. Refusing absurd input up front bounds that. The value
-// is not a formatting rule: real formulas run to a few hundred characters,
-// and Ui::Text::String cannot address past 0xFFFF anyway, so nothing that
-// could previously be laid out and displayed comes close to this.
+// Layout runs on this thread before the render caps, so cap the source first.
 constexpr auto kMaxFormulaTexLength = 32 * 1024;
 
-std::once_flag MicrotexInitOnce;
-bool MicrotexInitialized = false;
-QString MicrotexInitError;
+std::once_flag MicrotexFontsOnce;
 
 struct PreparedMicrotexRequest {
 	QString trimmedTex;
@@ -60,8 +54,14 @@ struct PreparedMicrotexRequest {
 	int metricRenderHeightCap = 0;
 };
 
+struct FormulaDeleter {
+	void operator()(TMathFormula *formula) const {
+		tmath_free(formula);
+	}
+};
+
 struct ParsedMicrotexFormula {
-	std::unique_ptr<tex::TeXRender> render;
+	std::unique_ptr<TMathFormula, FormulaDeleter> formula;
 	MeasuredFormula measured;
 };
 
@@ -69,13 +69,22 @@ struct ParsedMicrotexFormula {
 	return QString::fromUtf8(exception.what());
 }
 
-[[nodiscard]] std::wstring ToWide(const QString &value) {
-	auto result = std::wstring();
-	result.reserve(size_t(value.size()));
-	for (const auto ch : value) {
-		result.push_back(wchar_t(ch.unicode()));
-	}
-	return result;
+[[nodiscard]] QString ErrorText(const TMathFormula *formula) {
+	auto length = size_t();
+	const auto text = tmath_error(formula, &length);
+	return QString::fromUtf8(
+		reinterpret_cast<const char*>(text),
+		qsizetype(length));
+}
+
+void RegisterFormulaFonts() {
+	std::call_once(MicrotexFontsOnce, [] {
+#ifdef Q_OS_MACOS // Use resources from the .app bundle on macOS.
+		base::RegisterBundledResources(u"external_microtex_bundled.rcc"_q);
+#else // Q_OS_MACOS
+		InitIvMarkdownMicrotexBundledResource();
+#endif // Q_OS_MACOS
+	});
 }
 
 [[nodiscard]] bool PhysicalImageRejected(int64 width, int64 height) {
@@ -179,27 +188,24 @@ struct ParsedMicrotexFormula {
 }
 
 [[nodiscard]] FormulaExactMetrics ExtractExactMetrics(
-		tex::TeXRender &render) {
+		const TMathFormula *formula) {
 	// Floored at zero before use: a box measurement that came out negative or
 	// non-finite saturates to INT_MIN when the render size is taken, and this
 	// runs before the caller checks the size for validity, so the clamp below
 	// would get an upper bound under its lower one.
 	const auto scaledSize = QSize(
-		std::max(render.getWidth(), 0),
-		std::max(render.getHeight(), 0));
+		std::max(tmath_width(formula), 0),
+		std::max(tmath_height(formula), 0));
 	const auto scaledAscent = std::clamp(
-		int(std::lround(render.getBaseline() * scaledSize.height())),
+		int(std::lround(tmath_baseline(formula) * scaledSize.height())),
 		0,
 		scaledSize.height());
-	const auto insets = render.getInsets();
+	auto insets = std::array<int32_t, 4>();
+	tmath_insets(formula, insets.data());
 	return {
 		.scaledSize = scaledSize,
 		.scaledAscent = scaledAscent,
-		.scaledInsets = QMargins(
-			insets.left,
-			insets.top,
-			insets.right,
-			insets.bottom),
+		.scaledInsets = QMargins(insets[0], insets[1], insets[2], insets[3]),
 	};
 }
 
@@ -238,9 +244,7 @@ void FinalizeFailure(MeasuredFormula *result) {
 	if (!prepared || !result) {
 		return false;
 	}
-	if (!EnsureMicrotexInitialized(&result->error)) {
-		return false;
-	}
+	RegisterFormulaFonts();
 	if (request.textSize <= 0) {
 		result->error = u"invalid-text-size"_q;
 		return false;
@@ -297,81 +301,49 @@ void FinalizeFailure(MeasuredFormula *result) {
 [[nodiscard]] ParsedMicrotexFormula ParseFormula(
 		const PreparedMicrotexRequest &request) {
 	auto result = ParsedMicrotexFormula();
-	try {
-		auto render = std::unique_ptr<tex::TeXRender>(tex::LaTeX::parse(
-			ToWide(PreparedTeX(request.kind, request.trimmedTex)),
+	const auto latex = PreparedTeX(request.kind, request.trimmedTex);
+	auto formula = std::unique_ptr<TMathFormula, FormulaDeleter>(
+		tmath_layout(
+			reinterpret_cast<const uint16_t*>(latex.utf16()),
+			size_t(latex.size()),
 			request.metricRenderWidthCap,
 			float(request.metricTextSize),
 			float(request.metricTextSize) * 0.25f,
-			kFormulaForegroundRgba));
-		if (!render) {
-			result.measured.error = u"parse-returned-null"_q;
-			return result;
-		}
-		FillMeasuredMetrics(&result.measured, ExtractExactMetrics(*render));
-		const auto logicalSize = result.measured.logicalSize;
-		if (logicalSize.width() <= 0 || logicalSize.height() <= 0) {
-			result.measured.error = u"invalid-render-size"_q;
-			return result;
-		}
-		// In partial mode MicroTeX swallows parse errors inside arguments
-		// (e.g. of \displaystyle) and renders an EmptyAtom, which measures
-		// 1x1 scaled units. Fall back to the source text instead of
-		// painting an invisible formula.
-		const auto scaledSize = result.measured.exact.scaledSize;
-		if (scaledSize.width() <= 1 && scaledSize.height() <= 1) {
-			result.measured.error = u"empty-render"_q;
-			return result;
-		}
-		if (logicalSize.width() > request.renderWidthCap
-			|| logicalSize.height() > request.renderHeightCap) {
-			result.measured.error = u"logical-size-cap-exceeded"_q;
-			result.measured.overflow = true;
-			result.measured.tooLarge = true;
-			return result;
-		}
-		result.measured.success = true;
-		result.render = std::move(render);
-		return result;
-	} catch (const std::exception &exception) {
-		result.measured.error = ExceptionText(exception);
-		return result;
-	} catch (...) {
-		result.measured.error = u"unknown-exception"_q;
+			kFormulaForegroundRgba,
+			tmath::MeasureText,
+			nullptr));
+	if (tmath_status(formula.get()) != TMATH_OK) {
+		result.measured.error = ErrorText(formula.get());
 		return result;
 	}
+	FillMeasuredMetrics(&result.measured, ExtractExactMetrics(formula.get()));
+	const auto logicalSize = result.measured.logicalSize;
+	if (logicalSize.width() <= 0 || logicalSize.height() <= 0) {
+		result.measured.error = u"invalid-render-size"_q;
+		return result;
+	}
+	// In partial mode MicroTeX swallows parse errors inside arguments
+	// (e.g. of \displaystyle) and renders an EmptyAtom, which measures
+	// 1x1 scaled units. Fall back to the source text instead of
+	// painting an invisible formula.
+	const auto scaledSize = result.measured.exact.scaledSize;
+	if (scaledSize.width() <= 1 && scaledSize.height() <= 1) {
+		result.measured.error = u"empty-render"_q;
+		return result;
+	}
+	if (logicalSize.width() > request.renderWidthCap
+		|| logicalSize.height() > request.renderHeightCap) {
+		result.measured.error = u"logical-size-cap-exceeded"_q;
+		result.measured.overflow = true;
+		result.measured.tooLarge = true;
+		return result;
+	}
+	result.measured.success = true;
+	result.formula = std::move(formula);
+	return result;
 }
 
 } // namespace
-
-bool EnsureMicrotexInitialized(QString *error) {
-	std::call_once(MicrotexInitOnce, [] {
-		try {
-#ifdef Q_OS_MACOS // Use resources from the .app bundle on macOS.
-
-			base::RegisterBundledResources(u"external_microtex_bundled.rcc"_q);
-
-#else // Q_OS_MACOS
-
-			InitIvMarkdownMicrotexBundledResource();
-
-#endif // Q_OS_MACOS
-
-			tex::LaTeX::initBundled();
-			MicrotexInitialized = true;
-		} catch (const std::exception &exception) {
-			MicrotexInitError = ExceptionText(exception);
-		} catch (...) {
-			MicrotexInitError = u"unknown-exception"_q;
-		}
-	});
-	if (!MicrotexInitialized && error) {
-		*error = MicrotexInitError;
-	} else if (MicrotexInitialized && error) {
-		error->clear();
-	}
-	return MicrotexInitialized;
-}
 
 MeasuredFormula MeasureWithMicrotex(const MicrotexMeasureRequest &request) {
 	auto prepared = PreparedMicrotexRequest();
@@ -437,7 +409,11 @@ MicrotexRenderResult RenderWithMicrotex(const MicrotexRenderRequest &request) {
 			1. / double(kFormulaExactMetricScale),
 			1. / double(kFormulaExactMetricScale));
 		tex::Graphics2D_qt graphics(&painter);
-		parsed.render->draw(graphics, 0, 0);
+		if (!tmath::Replay(parsed.formula.get(), graphics)) {
+			result.measured.success = false;
+			result.measured.error = u"invalid-display-list"_q;
+			return result;
+		}
 	} catch (const std::exception &exception) {
 		// The parse path is exception-safe, and a measured-good formula can
 		// still fail here (allocation pressure on ~100k glyph paths), so the
