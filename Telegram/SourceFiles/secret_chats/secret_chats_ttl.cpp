@@ -75,11 +75,11 @@ void Chat::destroyExpiredRecords() {
 		targets.push_back({ record.msgId, record.randomId });
 		expired.push_back(record.msgId);
 	}
-	const auto result = session().local().beginSecretChatDeletion({
+	const auto result = beginDeletion({
 		.chatId = id().bare,
 		.origin = Storage::details::DeletionOrigin::Expired,
 		.targets = std::move(targets),
-	});
+	}, false);
 	if (result.accepted()) {
 		const auto wasDematerializing = _dematerializing;
 		const auto wasMaterializing = _materializing;
@@ -92,7 +92,7 @@ void Chat::destroyExpiredRecords() {
 			auto &record = _history[index];
 			scrubRecordMedia(record);
 			WipeRecordPayload(record);
-			forgetPendingUpload(record.msgId);
+			cancelPendingUpload(record.msgId);
 		}
 		for (const auto msgId : expired) {
 			if (const auto item = session().data().message(

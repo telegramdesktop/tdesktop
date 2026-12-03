@@ -50,6 +50,7 @@ enum class HeadFlag : qint32 {
 	Sealed = (1 << 5),
 	Unread = (1 << 6),
 	FileMissing = (1 << 7),
+	SendFailed = (1 << 8),
 };
 
 enum class OpFlag : qint32 {
@@ -63,6 +64,7 @@ enum class RecordFlag : qint32 {
 	Unread = (1 << 1),
 	TtlChange = (1 << 2),
 	Screenshot = (1 << 3),
+	SendFailed = (1 << 4),
 };
 
 enum class NotifyFlag : qint32 {
@@ -314,6 +316,7 @@ QByteArray SerializeHead(const HistoryRecord &record) {
 			| (record.screenshot ? qint32(
 				HeadFlag::Screenshot) : 0)
 			| (record.hasMedia ? qint32(HeadFlag::HasMedia) : 0)
+			| (record.sendFailed ? qint32(HeadFlag::SendFailed) : 0)
 			| (record.fileMissing ? qint32(
 				HeadFlag::FileMissing) : 0)
 			| (record.payloadSealed ? qint32(
@@ -371,6 +374,7 @@ std::optional<HistoryRecord> DeserializeHead(const QByteArray &serialized) {
 	result.ttlChange = (flags & qint32(HeadFlag::TtlChange)) != 0;
 	result.screenshot = (flags & qint32(HeadFlag::Screenshot)) != 0;
 	result.hasMedia = (flags & qint32(HeadFlag::HasMedia)) != 0;
+	result.sendFailed = (flags & qint32(HeadFlag::SendFailed)) != 0;
 	result.fileMissing = (flags & qint32(HeadFlag::FileMissing)) != 0;
 	result.payloadSealed = (flags & qint32(HeadFlag::Sealed)) != 0;
 	result.unread = (flags & qint32(HeadFlag::Unread)) != 0;
@@ -876,6 +880,7 @@ QByteArray SerializeRecord(const HistoryRecord &record) {
 			<< qint64(record.msgId)
 			<< quint64(record.randomId)
 			<< ((record.out ? qint32(RecordFlag::Out) : 0)
+				| (record.sendFailed ? qint32(RecordFlag::SendFailed) : 0)
 				| (record.unread ? qint32(
 					RecordFlag::Unread) : 0)
 				| (record.ttlChange ? qint32(
@@ -941,6 +946,7 @@ std::optional<HistoryRecord> DeserializeRecord(const QByteArray &payload) {
 		return std::nullopt;
 	}
 	result.out = (flags & qint32(RecordFlag::Out)) != 0;
+	result.sendFailed = (flags & qint32(RecordFlag::SendFailed)) != 0;
 	result.unread = (flags & qint32(RecordFlag::Unread)) != 0;
 	result.ttlChange = (flags & qint32(RecordFlag::TtlChange)) != 0;
 	result.screenshot = (flags & qint32(RecordFlag::Screenshot)) != 0;
@@ -965,7 +971,7 @@ QByteArray SerializeOutboxOp(const OutboxOp &op) {
 		auto stream = QDataStream(&buffer);
 		stream.setVersion(QDataStream::Qt_5_1);
 		stream
-			<< qint32(kOutboxOpVersion)
+			<< kOutboxOpVersion
 			<< qint32(op.seq)
 			<< quint64(op.randomId)
 			<< qint64(op.msgId)
@@ -979,7 +985,8 @@ QByteArray SerializeOutboxOp(const OutboxOp &op) {
 			<< quint64(op.file.accessHash)
 			<< qint32(op.file.parts)
 			<< qint32(op.file.fingerprint)
-			<< qint32(op.file.big ? 1 : 0);
+			<< qint32(op.file.big ? 1 : 0)
+			<< qint32(op.inSeqNo);
 	}
 	return result;
 }
@@ -994,8 +1001,7 @@ std::optional<OutboxOp> ReadOutboxOp(
 	auto version = qint32();
 	stream >> version;
 	if (stream.status() != QDataStream::Ok
-		|| version < 1
-		|| version > kOutboxOpVersion) {
+		|| version != kOutboxOpVersion) {
 		LOG(("SecretChats Error: could not parse an outbox op."));
 		return std::nullopt;
 	}
@@ -1026,7 +1032,12 @@ std::optional<OutboxOp> ReadOutboxOp(
 		>> result.file.accessHash
 		>> result.file.parts
 		>> result.file.fingerprint
-		>> big;
+		>> big
+		>> result.inSeqNo;
+	if (result.inSeqNo < 0 || result.inSeqNo > INT_MAX / 2) {
+		WipeAndClear(result.wrapper);
+		return std::nullopt;
+	}
 	if (stream.status() != QDataStream::Ok) {
 		LOG(("SecretChats Error: could not parse an outbox op."));
 		WipeAndClear(result.wrapper);

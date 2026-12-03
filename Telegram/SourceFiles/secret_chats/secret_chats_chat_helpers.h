@@ -9,6 +9,11 @@ namespace SecretChats::ChatHelpers {
 		ChatState &state,
 		int xIn,
 		const SecretApi::MTPDecryptedMessage &message);
+[[nodiscard]] QByteArray BuildWrapper(
+	int layer,
+	int inSeqNo,
+	int outSeqNo,
+	const SecretApi::MTPDecryptedMessage &message);
 [[nodiscard]] EntitiesInText RecordEntities(
 		not_null<Main::Session*> session,
 		const HistoryRecord &record,

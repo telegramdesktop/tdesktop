@@ -71,6 +71,7 @@ struct OutboxOp {
 	OutboxFile file;
 	bool wireEncrypted = false;
 	bool storedCiphertext = false;
+	int32 inSeqNo = 0;
 };
 
 struct StoredNotifySound {
@@ -185,6 +186,7 @@ struct HistoryRecord {
 	bool externalStickerVerified = false;
 	bool hasMedia = false;
 	bool fileMissing = false;
+	bool sendFailed = false;
 };
 
 void WipeState(ChatState &state);

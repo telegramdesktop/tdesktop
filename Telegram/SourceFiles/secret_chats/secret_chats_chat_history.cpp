@@ -382,7 +382,11 @@ void Chat::loadHistoryRecords() {
 		return;
 	}
 	for (const auto &record : *unfinished) {
-		if (ranges::contains(_state.outbox, record.msgId, &OutboxOp::msgId)) {
+		if (record.sendFailed
+			|| ranges::contains(
+				_state.outbox,
+				record.msgId,
+				&OutboxOp::msgId)) {
 			continue;
 		}
 		const auto index = cacheHead(record);

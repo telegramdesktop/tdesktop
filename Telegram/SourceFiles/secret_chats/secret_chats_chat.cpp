@@ -39,10 +39,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_lifetime.h"
 #include "secret_chats/secret_chats_media.h"
+#include "secret_chats/secret_chats_outbox_revoke.h"
 #include "secret_chats/secret_chats_search_text.h"
 #include "secret_chats/secret_chats_tl_view.h"
 #include "secret_scheme.h"
 #include "storage/details/storage_secret_chat_records.h"
+#include "storage/file_upload.h"
 #include "storage/storage_account.h"
 #include "ui/text/format_values.h"
 
@@ -160,19 +162,27 @@ QByteArray BuildWrapper(
 		ChatState &state,
 		int xIn,
 		const SecretApi::MTPDecryptedMessage &message) {
-	auto randomBytes = QByteArray(kWrapperRandomBytes, Qt::Uninitialized);
-	base::RandomFill(randomBytes.data(), randomBytes.size());
-	const auto layer = std::clamp(
-		state.hisLayer,
-		73,
-		int(SecretApi::details::kCurrentLayer));
 	const auto inSeqNo = 2 * state.inSeqNo + xIn;
 	const auto outSeqNo = 2 * state.outSeqNo + (1 - xIn);
 	++state.outSeqNo;
+	return BuildWrapper(state.hisLayer, inSeqNo, outSeqNo, message);
+}
+
+QByteArray BuildWrapper(
+		int layer,
+		int inSeqNo,
+		int outSeqNo,
+		const SecretApi::MTPDecryptedMessage &message) {
+	auto randomBytes = QByteArray(kWrapperRandomBytes, Qt::Uninitialized);
+	base::RandomFill(randomBytes.data(), randomBytes.size());
+	const auto supported = std::clamp(
+		layer,
+		73,
+		int(SecretApi::details::kCurrentLayer));
 	const auto wrapped = SecretApi::MTPDecryptedMessageLayer(
 		SecretApi::MTP_decryptedMessageLayer(
 			MTP_bytes(randomBytes),
-			MTP_int(layer),
+			MTP_int(supported),
 			MTP_int(inSeqNo),
 			MTP_int(outSeqNo),
 			message));
@@ -959,27 +969,30 @@ void Chat::refreshServiceMessages() {
 }
 
 bool Chat::flushHistory(bool revoke) {
-	const auto clear = [&] { return _owner->clearHistory(id()); };
-	const auto committed = revoke && _state.state == State::Ready
-		? sendServiceAction(
-			SecretApi::MTP_decryptedMessageActionFlushHistory(),
-			nullptr,
-			clear)
-		: session().local().secretChatTransaction(clear);
-	if (committed) {
-		historyCleared();
-	}
-	return committed;
+	return clearHistory([&](Fn<bool()> clear) {
+		return revoke && _state.state == State::Ready
+			? sendServiceAction(
+				SecretApi::MTP_decryptedMessageActionFlushHistory(),
+				nullptr,
+				std::move(clear))
+			: session().local().secretChatTransaction(clear);
+	});
 }
 
 void Chat::historyCleared() {
+	cancelPendingUploads();
 	invalidateSearchCache();
 	_randomIdToMsgId.clear();
-	for (auto &record : _history) {
+	for (auto &record : base::take(_history)) {
 		scrubRecordMedia(record);
+		if (const auto item = session().data().message(
+				_peer->id,
+				MsgId(record.msgId))) {
+			item->destroy();
+		}
 		WipeRecord(record);
 	}
-	_history.clear();
+	_lastSlice = {};
 	_owner->wipeChatMedia(id());
 	_windowLo = _windowHi = -1;
 	if (const auto history = session().data().historyLoaded(_peer)) {
@@ -1002,6 +1015,7 @@ bool Chat::enqueueAndSend(
 	WipeAndClear(op.wrapper);
 	op.wrapper = std::move(wire);
 	op.wireEncrypted = true;
+	op.inSeqNo = _state.inSeqNo;
 	++_state.keyOutCount;
 	_state.outbox.push_back(std::move(op));
 	const auto committed = session().local().secretChatTransaction([&] {
@@ -1070,21 +1084,32 @@ void Chat::sendOpWithWrapper(const OutboxOp &op, const QByteArray &wrapper) {
 			_state.keyFingerprint,
 			bytes::make_span(wrapper),
 			_state.out);
+	const auto finished = [=](mtpRequestId requestId) {
+		const auto i = _sendRequests.find(randomId);
+		if (i != end(_sendRequests)) {
+			i->second.remove(requestId);
+			if (i->second.empty()) {
+				_sendRequests.erase(i);
+			}
+		}
+	};
 	const auto done = [=](
-		const MTPmessages_SentEncryptedMessage &result) {
+		const MTPmessages_SentEncryptedMessage &result, mtpRequestId id) {
+		finished(id);
 		result.match([&](const auto &data) {
 			applySent(randomId, data.vdate().v);
 		});
 	};
-	const auto fail = [=](const MTP::Error &error) {
+	const auto fail = [=](const MTP::Error &error, mtpRequestId id) {
+		finished(id);
 		failSent(randomId, error);
 	};
 
 	const auto history = this->history();
 	if (op.file.kind != OutboxFileKind::None) {
 		const auto fileDone = [=](
-			const MTPmessages_SentEncryptedMessage
-						      &result) {
+			const MTPmessages_SentEncryptedMessage &result, mtpRequestId id) {
+			finished(id);
 			result.match(
 				[&](const MTPDmessages_sentEncryptedFile
 						&data) {
@@ -1108,30 +1133,31 @@ void Chat::sendOpWithWrapper(const OutboxOp &op, const QByteArray &wrapper) {
 		).done(fileDone).fail(fail).afterRequest(
 			history->sendRequestId
 		).send();
-		return;
-	}
-	history->sendRequestId = op.service
-		? _api.request(
-			MTPmessages_SendEncryptedService(
+	} else {
+		history->sendRequestId = op.service
+			? _api.request(
+				MTPmessages_SendEncryptedService(
+					inputChat(),
+					MTP_long(randomId),
+					MTP_bytes(data)
+				)).done(done).fail(fail).afterRequest(
+				history->sendRequestId
+			).send()
+			: _api.request(MTPmessages_SendEncrypted(
+				MTP_flags(MTPmessages_SendEncrypted::Flag(0)),
 				inputChat(),
 				MTP_long(randomId),
 				MTP_bytes(data)
 			)).done(done).fail(fail).afterRequest(
-			history->sendRequestId
-		).send()
-		: _api.request(MTPmessages_SendEncrypted(
-			MTP_flags(MTPmessages_SendEncrypted::Flag(0)),
-			inputChat(),
-			MTP_long(randomId),
-			MTP_bytes(data)
-		)).done(done).fail(fail).afterRequest(
-			history->sendRequestId
-		).send();
+				history->sendRequestId
+			).send();
+	}
+	_sendRequests[randomId].emplace(history->sendRequestId);
 }
 
 void Chat::resendUnsent() {
 	for (const auto &op : _state.outbox) {
-		if (!op.sent) {
+		if (!op.sent && !_sendRequests.contains(op.randomId)) {
 			sendOp(op);
 		}
 	}
@@ -1142,8 +1168,10 @@ void Chat::applySent(uint64 randomId, TimeId date) {
 }
 
 void Chat::failUploadedFile(int64 msgId) {
-	forgetPendingUpload(msgId);
-	dropSendingMedia(msgId);
+	if (_pendingUploads.contains(msgId)) {
+		forgetPendingUpload(msgId);
+		dropSendingMedia(msgId);
+	}
 }
 
 void Chat::forgetPendingUpload(int64 msgId) {
@@ -1177,9 +1205,7 @@ void Chat::failSent(uint64 randomId, const MTP::Error &error) {
 		sendOp(*op);
 		return;
 	}
-	if (const auto item = outboxItem(*op); item && item->isSending()) {
-		item->sendFailed();
-	}
+	failOutgoing(randomId);
 }
 
 OutboxOp *Chat::opByRandomId(uint64 randomId) {
@@ -1188,12 +1214,6 @@ OutboxOp *Chat::opByRandomId(uint64 randomId) {
 		randomId,
 		&OutboxOp::randomId);
 	return (i != end(_state.outbox)) ? &*i : nullptr;
-}
-
-HistoryItem *Chat::outboxItem(const OutboxOp &op) const {
-	return op.msgId
-		? session().data().message(_peer->id, MsgId(op.msgId))
-		: nullptr;
 }
 
 bool Chat::wipeOutbox() {
@@ -1223,9 +1243,27 @@ bool Chat::wipeOutbox() {
 			}
 		}
 		_sendRetries.clear();
-		wipePendingUploads();
+		while (!_sendRequests.empty()) {
+			cancelSendRequests(_sendRequests.begin()->first);
+		}
+		cancelPendingUploads();
 	});
 	return stored;
+}
+
+void Chat::cancelPendingUpload(int64 msgId) {
+	if (_pendingUploads.contains(msgId)) {
+		forgetPendingUpload(msgId);
+		session().uploader().cancel({ _peer->id, MsgId(msgId) });
+	}
+}
+
+void Chat::cancelPendingUploads() {
+	for (auto &[msgId, pending] : base::take(_pendingUploads)) {
+		WipeAndClear(pending.mediaTl);
+		WipeAndClear(pending.entitiesTl);
+		session().uploader().cancel({ _peer->id, MsgId(msgId) });
+	}
 }
 
 void Chat::wipePendingUploads() {
@@ -1852,14 +1890,12 @@ bool Chat::commitInboundAction(
 	}
 	if (action.type()
 		== SecretApi::mtpc_decryptedMessageActionFlushHistory) {
-		if (!commitInbound(
-			message,
-			nullptr,
-			[&] { return _owner->clearHistory(id()); })) {
+		if (!clearHistory([&](Fn<bool()> clear) {
+			return commitInbound(message, nullptr, std::move(clear));
+		})) {
 			return false;
 		}
 		rememberRandomId(randomId);
-		historyCleared();
 		return true;
 	}
 	return applyInboundAction(message, randomId, action)
@@ -1909,13 +1945,15 @@ bool Chat::commitInbound(
 		}
 	}
 	const auto committed = session().local().secretChatTransaction([&] {
+		if (storeChanges && !storeChanges()) {
+			return false;
+		}
 		for (const auto randomId : acknowledged) {
 			if (!outboxLogRemove(randomId)) {
 				return false;
 			}
 		}
-		return (!storeChanges || storeChanges())
-			&& (!record || logAppend(*record))
+		return (!record || logAppend(*record))
 			&& _owner->saveState(state);
 	});
 	if (!committed) {
@@ -1927,6 +1965,7 @@ bool Chat::commitInbound(
 	std::swap(_state, state);
 	for (const auto randomId : acknowledged) {
 		_sendRetries.remove(randomId);
+		afterProtocolCommit([=] { cancelSendRequests(randomId); });
 	}
 	if (record) {
 		rememberRandomId(record->randomId);
@@ -2024,6 +2063,7 @@ HistoryItem *Chat::createMaterializedItem(const HistoryRecord &record) {
 			{
 				.id = MsgId(record.msgId),
 				.flags = MessageFlag::Local
+					| OutboxSendStatus(_state, record)
 					| MessageFlag::HasFromId
 					| (replyTo
 						? MessageFlag::HasReplyInfo

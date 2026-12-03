@@ -20,6 +20,7 @@
 #include "secret_chats/secret_chats_entities.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_media.h"
+#include "secret_chats/secret_chats_outbox_revoke.h"
 #include "storage/storage_account.h"
 
 namespace SecretChats {
@@ -92,13 +93,8 @@ void Chat::sendUploadedFile(int64 msgId, const Api::RemoteFileInfo &info) {
 	}
 	auto pending = std::move(i->second);
 	_pendingUploads.erase(i);
-	if (_state.state == State::Ready) {
+	if (_state.state == State::Ready && recordAccessible(MsgId(msgId))) {
 		enqueueUploadedFile(msgId, pending, info);
-	} else {
-		LOG(
-			("SecretChats Error: upload finished for not-ready "
-				"chat %1."
-			).arg(_state.rawId));
 	}
 	WipeAndClear(pending.mediaTl);
 	WipeAndClear(pending.entitiesTl);
@@ -240,9 +236,7 @@ HistoryItem *Chat::createMaterializedMediaItem(const HistoryRecord &record) {
 	auto fields = HistoryItemCommonFields{
 		.id = MsgId(record.msgId),
 		.flags = MessageFlag::Local
-			| (record.out && record.fileMissing
-				? MessageFlag::BeingSent
-				: MessageFlag())
+			| OutboxSendStatus(_state, record)
 			| MessageFlag::HasFromId
 			| (replyTo
 				? MessageFlag::HasReplyInfo

@@ -249,6 +249,16 @@ private:
 		HistoryRecord *record = nullptr,
 		Fn<void(HistoryRecord&)> show = nullptr,
 		Fn<bool()> storeChanges = nullptr);
+	using OutboxCommit = Fn<bool(Fn<bool()>)>;
+	bool revokeOutgoing(
+		Fn<bool(const OutboxOp&)> matches,
+		OutboxCommit commit);
+	Storage::DeletionResult beginDeletion(
+		Storage::details::PendingDeletion request,
+		bool notifyPeer);
+	bool clearHistory(OutboxCommit commit);
+	void cancelSendRequests(uint64 randomId);
+	void failOutgoing(uint64 randomId);
 	void dropUnsentOp();
 	void sendOp(const OutboxOp &op);
 	void sendOpWithWrapper(const OutboxOp &op, const QByteArray &wrapper);
@@ -263,8 +273,9 @@ private:
 		const MTPEncryptedFile &file);
 	void failSent(uint64 randomId, const MTP::Error &error);
 	[[nodiscard]] OutboxOp *opByRandomId(uint64 randomId);
-	[[nodiscard]] HistoryItem *outboxItem(const OutboxOp &op) const;
 	bool wipeOutbox();
+	void cancelPendingUpload(int64 msgId);
+	void cancelPendingUploads();
 	void wipePendingUploads();
 
 	void enqueueUploadedFile(
@@ -442,6 +453,7 @@ private:
 
 	base::flat_map<TimeId, TimeId> _pendingReadReceipts;
 	base::flat_map<uint64, int> _sendRetries;
+	base::flat_map<uint64, base::flat_set<mtpRequestId>> _sendRequests;
 	base::flat_map<int32, int32> _deferredResends;
 
 	crl::time _resendWindowStart = 0;

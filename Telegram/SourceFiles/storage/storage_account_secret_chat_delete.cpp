@@ -289,7 +289,23 @@ bool Account::publishSecretChatDeletions(
 
 DeletionResult Account::beginSecretChatDeletion(
 	details::PendingDeletion request,
-	bool notifyPeer) {
+	bool notifyPeer,
+	Fn<bool()> rewriteOutbox) {
+	if (rewriteOutbox) {
+		auto previous = _secretChatDeletions;
+		auto result = DeletionResult();
+		if (secretChatTransaction([&] {
+			if (!rewriteOutbox()) {
+				return false;
+			}
+			result = beginSecretChatDeletion(std::move(request), notifyPeer);
+			return result.accepted();
+		})) {
+			return result;
+		}
+		_secretChatDeletions = std::move(previous);
+		return {};
+	}
 	if (!loadSecretChatDeletions()) {
 		return {};
 	}

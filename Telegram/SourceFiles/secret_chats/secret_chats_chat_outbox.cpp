@@ -40,6 +40,7 @@ QByteArray Chat::outboxWrapper(const OutboxOp &op) const {
 	if (!stored
 		|| stored->sent != op.sent
 		|| !stored->wireEncrypted
+		|| stored->inSeqNo != op.inSeqNo
 		|| stored->seq != op.seq
 		|| stored->msgId != op.msgId
 		|| stored->service != op.service
@@ -90,7 +91,7 @@ void Chat::deferResend(int32 first, int32 last, int delay) {
 
 void Chat::finishSent(uint64 randomId, std::optional<EnvelopeFile> file) {
 	const auto op = opByRandomId(randomId);
-	if (!op || op->sent) {
+	if (!op || op->sent || (op->service && file)) {
 		return;
 	}
 	const auto msgId = op->msgId;
@@ -167,8 +168,11 @@ void Chat::finishSent(uint64 randomId, std::optional<EnvelopeFile> file) {
 		base::call_delayed(
 			delay,
 			[weak = base::make_weak(this), randomId,
-			file] {
-			if (weak) {
+			service = op->service, file] {
+			const auto current = weak
+				? weak->opByRandomId(randomId)
+				: nullptr;
+			if (current && current->service == service) {
 				weak->finishSent(randomId, file);
 			}
 		});
@@ -176,6 +180,9 @@ void Chat::finishSent(uint64 randomId, std::optional<EnvelopeFile> file) {
 	}
 	std::swap(_state, state);
 	_sendRetries.remove(randomId);
+	if (retire) {
+		cancelSendRequests(randomId);
+	}
 	if (rejectedFile) {
 		dropSendingMedia(msgId, true);
 		return;

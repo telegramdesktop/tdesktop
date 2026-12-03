@@ -1157,10 +1157,10 @@ bool SecretChatDatabase::visitOutbox(
 		const std::function<bool(qint64, QByteArray, int)> &visit) const {
 	auto rows = Prepare(
 		_handle,
-		"SELECT id,CASE WHEN length(value)>64 AND substr(value,25,4) "
+		"SELECT id,CASE WHEN length(value)>68 AND substr(value,25,4) "
 		"IN (x'00000004',x'00000005',x'00000006',x'00000007') "
 		"THEN CAST(substr(value,1,32) || "
-		"substr(value,-32) AS BLOB) ELSE value END,length(value) "
+		"substr(value,-36) AS BLOB) ELSE value END,length(value) "
 		"FROM records WHERE chat=? AND kind=? ORDER BY id");
 	if (!Bind(rows, chat, Collection::Outbox)) {
 		return false;

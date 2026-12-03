@@ -375,7 +375,8 @@ public:
 	[[nodiscard]] bool loadSecretChatDeletions();
 	[[nodiscard]] DeletionResult beginSecretChatDeletion(
 		details::PendingDeletion request,
-		bool notifyPeer = false);
+		bool notifyPeer = false,
+		Fn<bool()> rewriteOutbox = nullptr);
 	[[nodiscard]] DeletionResult retrySecretChatDeletion();
 	[[nodiscard]] auto pendingPeerDeletions(SecretChatId id)
 		-> std::optional<std::vector<details::PendingDeletion>>;

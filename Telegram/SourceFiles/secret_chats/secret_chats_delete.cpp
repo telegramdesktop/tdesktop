@@ -107,7 +107,7 @@ Storage::DeletionResult Chat::deleteRecords(
 			ensurePayloadAt(index);
 		}
 	}
-	const auto result = session().local().beginSecretChatDeletion(
+	const auto result = beginDeletion(
 		{
 			.chatId = id().bare,
 			.origin = origin,
@@ -142,7 +142,7 @@ void Chat::scrubDeletedRecords(
 		_materializing = wasMaterializing;
 	});
 	for (const auto &target : targets) {
-		forgetPendingUpload(target.msgId);
+		cancelPendingUpload(target.msgId);
 		auto i = ranges::find(
 			_history,
 			target.msgId,
