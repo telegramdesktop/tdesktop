@@ -265,7 +265,7 @@ if (APPLE AND NOT DESKTOP_APP_USE_PACKAGED
             "$<TARGET_FILE_DIR:td_iv_article_test>/Contents/Resources"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_BINARY_DIR}/lib_ui.rcc"
-            "${CMAKE_BINARY_DIR}/external_microtex_bundled.rcc"
+            "${CMAKE_BINARY_DIR}/external_tmath.rcc"
             "$<TARGET_FILE_DIR:td_iv_article_test>/Contents/Resources/"
         VERBATIM
     )

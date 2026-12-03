@@ -1056,7 +1056,7 @@ cd ..
 git init tmath
 cd tmath
 git remote add origin https://github.com/desktop-app/tmath.git
-git fetch --depth=1 origin 4c502b795af738635e742bb7e6e3aa247f2d3837
+git fetch --depth=1 origin 07d318749f99f6fb876d94191fb816595eb32eb3
 git reset --hard FETCH_HEAD
 cd ..
 # One archive for every Rust library. Each staticlib carries its own copy of
@@ -1081,7 +1081,8 @@ cp $CARGO_TARGET_DIR/release/libtdesktop_rust.a $DESTDIR/usr/local/lib64/libtdes
 cp ../tlottie/include/tlottie.h $DESTDIR/usr/local/include/tlottie/tlottie.h
 cp ../tinyasr/include/tinyasr.h $DESTDIR/usr/local/include/tinyasr/tinyasr.h
 cp ../tinylid/include/tinylid.h $DESTDIR/usr/local/include/tinylid/tinylid.h
-cp ../tmath/include/tmath.h ../tmath/replay/tmath_replay.h ../tmath/replay/tmath_replay.cpp $DESTDIR/usr/local/include/tmath/
+cp ../tmath/include/tmath.h $DESTDIR/usr/local/include/tmath/
+cp -R ../tmath/replay/. $DESTDIR/usr/local/include/tmath/
 cargo run --manifest-path ../wallet-engine/bindgen/cpp/bindgen/Cargo.toml --locked -- \
 	--library --out-dir $DESTDIR/usr/local/include/wallet_engine \
 	$CARGO_TARGET_DIR/release/libtdesktop_rust.so

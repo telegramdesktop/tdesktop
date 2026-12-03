@@ -196,7 +196,7 @@ def assemble(builds, destination, toolchain, target, configuration):
             'Contents/Resources/Icon.icns', 'Contents/Resources/Assets.car',
             'Contents/Resources/Telegram.rcc',
             'Contents/Resources/lib_ui.rcc', 'Contents/Resources/lib_spellcheck.rcc',
-            'Contents/Resources/external_microtex_bundled.rcc']
+            'Contents/Resources/external_tmath.rcc']
         if target == 'macstore':
             resources.extend(('Contents/Frameworks/Breakpad.framework/Versions/A/Breakpad',
                 'Contents/Frameworks/Breakpad.framework/Versions/A/Resources/breakpadUtilities.dylib',

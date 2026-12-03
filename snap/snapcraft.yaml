@@ -548,7 +548,8 @@ parts:
       cp ../../tlottie/src/include/tlottie.h "$INCLUDEDIR/tlottie/tlottie.h"
       cp ../../tinyasr/src/include/tinyasr.h "$INCLUDEDIR/tinyasr/tinyasr.h"
       cp ../../tinylid/src/include/tinylid.h "$INCLUDEDIR/tinylid/tinylid.h"
-      cp ../../tmath/src/include/tmath.h ../../tmath/src/replay/tmath_replay.h ../../tmath/src/replay/tmath_replay.cpp "$INCLUDEDIR/tmath/"
+      cp ../../tmath/src/include/tmath.h "$INCLUDEDIR/tmath/"
+      cp -R ../../tmath/src/replay/. "$INCLUDEDIR/tmath/"
       cargo run --manifest-path ../../wallet-engine/src/bindgen/cpp/bindgen/Cargo.toml --locked -- \
         --library --out-dir "$INCLUDEDIR/wallet_engine" \
         target/release/libtdesktop_rust.so
@@ -601,7 +602,7 @@ parts:
   tmath:
     source: https://github.com/desktop-app/tmath.git
     source-depth: 1
-    source-commit: 4c502b795af738635e742bb7e6e3aa247f2d3837
+    source-commit: 07d318749f99f6fb876d94191fb816595eb32eb3
     source-submodules: []
     plugin: nil
     prime: [-./*]

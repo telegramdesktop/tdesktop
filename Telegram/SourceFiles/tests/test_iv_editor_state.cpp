@@ -3478,7 +3478,7 @@ void CheckSpans(Expect &expect, const StaleCase &test) {
 	const auto folder = base::Platform::BundledResourcesPath();
 	const auto names = std::array{
 		u"/lib_ui.rcc"_q,
-		u"/external_microtex_bundled.rcc"_q,
+		u"/external_tmath.rcc"_q,
 	};
 	for (const auto &name : names) {
 		const auto path = folder + name;

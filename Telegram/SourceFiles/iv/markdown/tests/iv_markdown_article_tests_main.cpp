@@ -111,7 +111,7 @@ int main(int argc, char *argv[]) {
 
 	const auto resources = std::array{
 		u"/lib_ui.rcc"_q,
-		u"/external_microtex_bundled.rcc"_q,
+		u"/external_tmath.rcc"_q,
 	};
 	for (const auto &resource : resources) {
 		const auto path = base::Platform::BundledResourcesPath() + resource;

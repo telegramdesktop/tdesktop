@@ -8,7 +8,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/markdown/iv_markdown_microtex.h"
 
 #include "base/base_file_utilities.h"
-#include "platform/qt/graphic_qt.h"
 #include "tmath.h"
 #include "tmath_replay.h"
 
@@ -26,8 +25,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <utility>
 
 #ifndef Q_OS_MACOS
-void InitIvMarkdownMicrotexBundledResource() {
-	Q_INIT_RESOURCE(bundled);
+void InitIvMarkdownFormulaFontsResource() {
+	Q_INIT_RESOURCE(tmath_fonts);
 }
 #endif // !Q_OS_MACOS
 
@@ -41,7 +40,7 @@ constexpr auto kFormulaForegroundRgba = 0xFFFFFFFFU;
 // Layout runs on this thread before the render caps, so cap the source first.
 constexpr auto kMaxFormulaTexLength = 32 * 1024;
 
-std::once_flag MicrotexFontsOnce;
+std::once_flag FormulaFontsOnce;
 
 struct PreparedMicrotexRequest {
 	QString trimmedTex;
@@ -78,11 +77,11 @@ struct ParsedMicrotexFormula {
 }
 
 void RegisterFormulaFonts() {
-	std::call_once(MicrotexFontsOnce, [] {
+	std::call_once(FormulaFontsOnce, [] {
 #ifdef Q_OS_MACOS // Use resources from the .app bundle on macOS.
-		base::RegisterBundledResources(u"external_microtex_bundled.rcc"_q);
+		base::RegisterBundledResources(u"external_tmath.rcc"_q);
 #else // Q_OS_MACOS
-		InitIvMarkdownMicrotexBundledResource();
+		InitIvMarkdownFormulaFontsResource();
 #endif // Q_OS_MACOS
 	});
 }
@@ -408,8 +407,7 @@ MicrotexRenderResult RenderWithMicrotex(const MicrotexRenderRequest &request) {
 		painter.scale(
 			1. / double(kFormulaExactMetricScale),
 			1. / double(kFormulaExactMetricScale));
-		tex::Graphics2D_qt graphics(&painter);
-		if (!tmath::Replay(parsed.formula.get(), graphics)) {
+		if (!tmath::Replay(parsed.formula.get(), painter)) {
 			result.measured.success = false;
 			result.measured.error = u"invalid-display-list"_q;
 			return result;

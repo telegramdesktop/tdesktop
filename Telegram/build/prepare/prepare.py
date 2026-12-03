@@ -2019,7 +2019,7 @@ stage('tinylid', """
     git checkout FETCH_HEAD
 """)
 
-tmathRevision = '4c502b795af738635e742bb7e6e3aa247f2d3837'
+tmathRevision = '07d318749f99f6fb876d94191fb816595eb32eb3'
 stage('tmath', """
     git init tmath
     cd tmath
@@ -2097,8 +2097,7 @@ win:
     copy ..\\tinyasr\\include\\tinyasr.h out\\include\\tinyasr\\tinyasr.h
     copy ..\\tinylid\\include\\tinylid.h out\\include\\tinylid\\tinylid.h
     copy ..\\tmath\\include\\tmath.h out\\include\\tmath\\tmath.h
-    copy ..\\tmath\\replay\\tmath_replay.h out\\include\\tmath\\tmath_replay.h
-    copy ..\\tmath\\replay\\tmath_replay.cpp out\\include\\tmath\\tmath_replay.cpp
+    xcopy /E /I /Y /Q ..\\tmath\\replay out\\include\\tmath
     cargo run --manifest-path ..\\wallet-engine\\bindgen\\cpp\\bindgen\\Cargo.toml --locked -- ^
         --library --out-dir out\\include\\wallet_engine ^
         target\\%RUST_TARGET%\\release\\tdesktop_rust.dll
@@ -2138,7 +2137,8 @@ mac:
     cp ../tlottie/include/tlottie.h $USED_PREFIX/include/tlottie/tlottie.h
     cp ../tinyasr/include/tinyasr.h $USED_PREFIX/include/tinyasr/tinyasr.h
     cp ../tinylid/include/tinylid.h $USED_PREFIX/include/tinylid/tinylid.h
-    cp ../tmath/include/tmath.h ../tmath/replay/tmath_replay.h ../tmath/replay/tmath_replay.cpp $USED_PREFIX/include/tmath/
+    cp ../tmath/include/tmath.h $USED_PREFIX/include/tmath/
+    cp -R ../tmath/replay/. $USED_PREFIX/include/tmath/
     cargo run --manifest-path ../wallet-engine/bindgen/cpp/bindgen/Cargo.toml --locked -- \\
         --library --out-dir $USED_PREFIX/include/wallet_engine \\
         target/aarch64-apple-darwin/release/libtdesktop_rust.dylib

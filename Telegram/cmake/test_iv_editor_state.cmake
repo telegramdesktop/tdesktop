@@ -143,13 +143,13 @@ if ((APPLE OR WIN32) AND NOT DESKTOP_APP_USE_PACKAGED
                 "$<TARGET_FILE_DIR:test_iv_editor_state>/Contents/Resources"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 "${CMAKE_BINARY_DIR}/lib_ui.rcc"
-                "${CMAKE_BINARY_DIR}/external_microtex_bundled.rcc"
+                "${CMAKE_BINARY_DIR}/external_tmath.rcc"
                 "$<TARGET_FILE_DIR:test_iv_editor_state>/Contents/Resources/"
             VERBATIM
         )
         add_dependencies(test_iv_editor_state_resources
             lib_ui
-            external_microtex_bundled
+            external_tmath
         )
         set_target_properties(test_iv_editor_state_resources PROPERTIES
             EXCLUDE_FROM_ALL TRUE

@@ -66,7 +66,7 @@ jobs:
       WALLET_ENGINE: "e59e0d89d7ee90c388bf36e3334c5b276f396697"
       TINYASR: "e034289132667fa8e87dd8d474a4dc59d447b2dc"
       TINYLID: "dc720ee2289ff0cbf5959a888294be1b928ac072"
-      TMATH: "4c502b795af738635e742bb7e6e3aa247f2d3837"
+      TMATH: "07d318749f99f6fb876d94191fb816595eb32eb3"
       RUST_PATCHES: "71afe87937d8e0a8d7b316fa458b632ad9d68578"
       RUST_TOOLCHAIN: "1.96.1"
       UPLOAD_ARTIFACT: "true"
@@ -196,7 +196,8 @@ jobs:
           install -m 644 ../tlottie/include/tlottie.h "$LibrariesPath/local/tdesktop_rust/include/tlottie/tlottie.h"
           install -m 644 ../tinyasr/include/tinyasr.h "$LibrariesPath/local/tdesktop_rust/include/tinyasr/tinyasr.h"
           install -m 644 ../tinylid/include/tinylid.h "$LibrariesPath/local/tdesktop_rust/include/tinylid/tinylid.h"
-          install -m 644 ../tmath/include/tmath.h ../tmath/replay/tmath_replay.h ../tmath/replay/tmath_replay.cpp "$LibrariesPath/local/tdesktop_rust/include/tmath/"
+          install -m 644 ../tmath/include/tmath.h "$LibrariesPath/local/tdesktop_rust/include/tmath/"
+          cp -R ../tmath/replay/. "$LibrariesPath/local/tdesktop_rust/include/tmath/"
           cargo run --manifest-path ../wallet-engine/bindgen/cpp/bindgen/Cargo.toml --locked -- \
             --library --out-dir "$LibrariesPath/local/tdesktop_rust/include/wallet_engine" \
             target/release/libtdesktop_rust.dylib
