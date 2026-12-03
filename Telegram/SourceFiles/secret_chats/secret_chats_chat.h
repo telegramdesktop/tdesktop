@@ -273,7 +273,7 @@ private:
 	void sendOp(const OutboxOp &op);
 	void sendOpWithWrapper(const OutboxOp &op, const QByteArray &wrapper);
 	void resendUnsent();
-	void serveResendRange(int32 first, int32 last, int retryDelay);
+	bool serveResendRange(int32 first, int32 last, int retryDelay);
 	void deferResend(int32 first, int32 last, int delay);
 	void applySent(uint64 randomId, TimeId date);
 	void finishSent(uint64 randomId, std::optional<EnvelopeFile> file);
@@ -449,8 +449,8 @@ private:
 	void publishDeadlines(const base::flat_map<int64, TimeId> &deadlines);
 	void readUpToDate(TimeId maxDate, MsgId tillId);
 	bool requestResend(int32 fromRaw, int32 tillRaw);
-	void serveResend(int32 startWire, int32 endWire);
-	void maybeServeEarlyResend(const PendingInbound &message);
+	bool serveResend(int32 startWire, int32 endWire);
+	bool maybeServeEarlyResend(const PendingInbound &message);
 
 	const not_null<Instance*> _owner;
 	MTP::Sender _api;

@@ -69,12 +69,12 @@ auto Chat::readOutboxWrapper(const OutboxOp &op) const
 	return std::move(stored->wrapper);
 }
 
-void Chat::serveResendRange(int32 first, int32 last, int retryDelay) {
+bool Chat::serveResendRange(int32 first, int32 last, int retryDelay) {
 	for (auto seq = int64(first); seq <= last; ++seq) {
 		const auto i = ranges::find(_state.outbox, seq, &OutboxOp::seq);
 		if (i == end(_state.outbox)) {
-			failAndDiscard(u"Cannot serve a resend request."_q);
-			return;
+			return failAndDiscard(u"Cannot serve a resend request."_q)
+				== InboundAdmission::Accepted;
 		} else if (!i->service
 			&& _pendingSendFailures.contains(i->randomId)) {
 			continue;
@@ -82,10 +82,11 @@ void Chat::serveResendRange(int32 first, int32 last, int retryDelay) {
 		const auto wrapper = outboxWrapper(*i);
 		if (i->storedCiphertext && wrapper.isEmpty()) {
 			deferResend(int32(seq), last, retryDelay);
-			return;
+			return true;
 		}
 		sendOpWithWrapper(*i, wrapper);
 	}
+	return true;
 }
 
 void Chat::deferResend(int32 first, int32 last, int delay) {
