@@ -4256,7 +4256,7 @@ void ComposeControls::applyDraft(FieldHistoryAction fieldHistoryAction) {
 		_header->editMessage({}, {});
 		if (_preview) {
 			_preview->apply({ .removed = true });
-			_preview->setDisabled(false);
+			_preview->setDisabled(!_features.webpagePreview);
 		}
 		_canReplaceMedia = _canAddMedia = false;
 		_photoEditMedia = nullptr;
@@ -4273,7 +4273,7 @@ void ComposeControls::applyDraft(FieldHistoryAction fieldHistoryAction) {
 		_header->editMessage({}, {});
 		if (_preview) {
 			_preview->apply({ .removed = true });
-			_preview->setDisabled(false);
+			_preview->setDisabled(!_features.webpagePreview);
 		}
 		_canReplaceMedia = _canAddMedia = false;
 		_photoEditMedia = nullptr;
@@ -4308,7 +4308,7 @@ void ComposeControls::applyDraft(FieldHistoryAction fieldHistoryAction) {
 	}
 	draft->cursor.applyTo(_field);
 	_textUpdateEvents = TextUpdateEvent::SaveDraft | TextUpdateEvent::SendTyping;
-	if (_preview) {
+	if (_preview && _features.webpagePreview) {
 		_preview->apply(draft->webpage, draft != editDraft);
 	}
 
@@ -4351,7 +4351,6 @@ void ComposeControls::applyDraft(FieldHistoryAction fieldHistoryAction) {
 					suggest,
 					_photoEditMedia || canEditVideo);
 				if (_preview) {
-					_preview->setDisabled(media && !media->webpage());
 					_preview->setDisabled(
 						(media && !media->webpage())
 						|| !_features.webpagePreview);
@@ -5082,7 +5081,8 @@ void ComposeControls::initVoiceRecordBar() {
 				showRichEditor();
 				return true;
 			});
-		_preview
+		_features.webpagePreview
+			&& _preview
 			&& (_previewShown
 				|| _preview->draft().removed
 				|| _preview->disabled())
@@ -6606,7 +6606,7 @@ void ComposeControls::cancelEditMessage() {
 	updateReplaceMediaButton();
 	_header->editMessage({}, {});
 	if (_preview) {
-		_preview->setDisabled(false);
+		_preview->setDisabled(!_features.webpagePreview);
 	}
 	_history->clearDraft(draftKey(DraftType::Edit));
 	if (wasEditing && _preview && _preview->draft().manual) {
