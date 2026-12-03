@@ -2510,6 +2510,10 @@ VoiceRecordBar::~VoiceRecordBar() {
 	if (isActive()) {
 		stopRecording(StopType::Cancel);
 	}
+
+	// The composer is half-destroyed here, it must not hear the close.
+	_listenChanges.fire_done();
+	_listen = nullptr;
 }
 
 void VoiceRecordBar::updateMessageGeometry() {
@@ -2702,13 +2706,11 @@ void VoiceRecordBar::init() {
 		_showLockAnimation.start(std::move(callback), from, to, duration);
 	}, lifetime());
 
-	const auto setLevelAsSend = [=] {
+	const auto setLevelAsSend = [=](Fn<void()> callback) {
 		_level->setType(VoiceRecordButton::Type::Send);
 
 		_level->clicks(
-		) | rpl::on_next([=] {
-			stop(true);
-		}, _recordingLifetime);
+		) | rpl::on_next([=] { callback(); }, _recordingLifetime);
 
 		rpl::single(
 			false
@@ -2728,6 +2730,13 @@ void VoiceRecordBar::init() {
 		update();
 	};
 
+	const auto pauseCallback = [=](float64 value) {
+		paintShowListenCallback(value);
+		if (value == 1.) {
+			_recordingLifetime.destroy();
+		}
+	};
+
 	_lock->setClickedCallback([=] {
 		if (isListenState()) {
 			if (!applyListenTrimForResume()) {
@@ -2743,7 +2752,16 @@ void VoiceRecordBar::init() {
 					_data = {};
 				}
 			}, 1., 0., st::universalDuration * 2);
-			setLevelAsSend();
+			setLevelAsSend([=] {
+				if (!_paused.current() || _pauseInsteadSend) {
+					stop(true);
+					return;
+				}
+				_showAnimation.stop();
+				_showListenAnimation.stop();
+				pauseCallback(1.);
+				requestToSendWithOptions({});
+			});
 
 			return;
 		}
@@ -2763,18 +2781,11 @@ void VoiceRecordBar::init() {
 			return;
 		}
 
-		const auto to = 1.;
-		auto callback = [=](float64 value) {
-			paintShowListenCallback(value);
-			if (to == value) {
-				_recordingLifetime.destroy();
-			}
-		};
 		_showListenAnimation.stop();
 		_showListenAnimation.start(
-			std::move(callback),
+			pauseCallback,
 			0.,
-			to,
+			1.,
 			st::universalDuration);
 	}, lifetime());
 
@@ -2791,7 +2802,7 @@ void VoiceRecordBar::init() {
 		}
 		updateTTLGeometry(TTLAnimationType::RightTopStatic, 0);
 
-		setLevelAsSend();
+		setLevelAsSend([=] { stop(true); });
 
 		auto callback = [=](float64 value) {
 			_lock->requestPaintLockToStopProgress(value);
@@ -3375,6 +3386,7 @@ void VoiceRecordBar::finish() {
 	_lockToStopAnimation.stop();
 	_showListenAnimation.stop();
 
+	_level->hide();
 	_listen = nullptr;
 
 	[[maybe_unused]] const auto s = takeTTLState();
