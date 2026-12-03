@@ -202,7 +202,7 @@ void PickMuteBox(
 			return;
 		}
 		state->menu = base::make_unique_q<Ui::PopupMenu>(
-			top,
+			box,
 			st::popupMenuWithIcons);
 		state->menu->addAction(
 			tr::lng_manage_messages_ttl_after_custom(tr::now),

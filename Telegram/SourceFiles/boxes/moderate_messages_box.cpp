@@ -559,7 +559,7 @@ void CreateModerateMessagesBox(
 		crl::guard(box, [=](CommonGroups groups, not_null<UserData*> user) {
 			using namespace Ui;
 			const auto top = box->addTopButton(st::infoTopBarMenu);
-			auto &lifetime = top->lifetime();
+			auto &lifetime = box->lifetime();
 			const auto menu
 				= lifetime.make_state<base::unique_qptr<Ui::PopupMenu>>();
 
@@ -616,7 +616,7 @@ void CreateModerateMessagesBox(
 			top->setClickedCallback([=] {
 				top->setForceRippled(true);
 				*menu = base::make_unique_q<Ui::PopupMenu>(
-					top,
+					box,
 					st::popupMenuExpandedSeparator);
 				const auto onDestroyedCallback = [=, weak = top] {
 					if (const auto strong = weak.data()) {
