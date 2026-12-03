@@ -136,6 +136,10 @@ private:
 	[[nodiscard]] HandleResult handleBindResponse(
 		mtpMsgId requestMsgId,
 		const mtpBuffer &response);
+	void queueResponse(
+		mtpBuffer &&reply,
+		mtpMsgId outerMsgId,
+		mtpRequestId requestId);
 	mtpBuffer ungzip(
 		const mtpPrime *from,
 		const mtpPrime *end,
@@ -172,6 +176,7 @@ private:
 	void checkAuthKey();
 	void authKeyChecked();
 	void destroyTemporaryKey();
+	void keyWasPossiblyDestroyed();
 	void clearUnboundKeyCreator();
 	void releaseKeyCreationOnFail();
 	void applyAuthKey(AuthKeyPtr &&encryptionKey);
@@ -194,6 +199,7 @@ private:
 	int _state = DisconnectedState;
 
 	bool _needSessionReset = false;
+	bool _destroyAnswerQueued = false;
 
 	ConnectionPointer _connection;
 	std::vector<TestConnection> _testConnections;

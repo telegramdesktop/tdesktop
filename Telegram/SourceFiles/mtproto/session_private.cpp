@@ -80,6 +80,12 @@ using namespace details;
 	return idsStr + "]";
 }
 
+[[nodiscard]] bool IsDestroyAuthKeyRequest(const SerializedRequest &request) {
+	const auto body = request->constData()
+		+ SerializedRequest::kMessageBodyPosition;
+	return (mtpTypeId(*body) == mtpc_destroy_auth_key);
+}
+
 [[nodiscard]] QString ComputeAppVersion() {
 #if defined Q_OS_WIN && defined Q_PROCESSOR_X86_64
 	const auto arch = u" x64"_q;
@@ -1116,7 +1122,7 @@ void SessionPrivate::connectToServer(bool afterConfig) {
 	if (_testConnections.empty()) {
 		if (_instance->isKeysDestroyer()) {
 			LOG(("MTP Error: DC %1 options for not found for auth key destruction!").arg(_shiftedDcId));
-			_instance->keyWasPossiblyDestroyed(_shiftedDcId);
+			keyWasPossiblyDestroyed();
 			return;
 		} else if (afterConfig) {
 			LOG(("MTP Error: DC %1 options for not found right after config load!").arg(_shiftedDcId));
@@ -1957,12 +1963,7 @@ SessionPrivate::HandleResult SessionPrivate::handleOneReceived(
 		const auto requestId = wasSent(requestMsgId);
 		if (requestId && requestId != mtpRequestId(0xFFFFFFFF)) {
 			// Save rpc_result for processing in the main thread.
-			QWriteLocker locker(_sessionData->haveReceivedMutex());
-			_sessionData->haveReceivedMessages().push_back({
-				.reply = std::move(response),
-				.outerMsgId = info.outerMsgId,
-				.requestId = requestId,
-			});
+			queueResponse(std::move(response), info.outerMsgId, requestId);
 		} else {
 			DEBUG_LOG(("RPC Info: requestId not found for msgId %1").arg(requestMsgId));
 		}
@@ -2046,6 +2047,46 @@ SessionPrivate::HandleResult SessionPrivate::handleOneReceived(
 		requestsAcked(ids, true);
 	} return HandleResult::Success;
 
+	case mtpc_destroy_auth_key_ok:
+	case mtpc_destroy_auth_key_none:
+	case mtpc_destroy_auth_key_fail: {
+		if (!_instance->isKeysDestroyer()
+			|| info.badTime
+			|| (end - from) != 1) {
+			break;
+		}
+		auto sentMsgId = mtpMsgId();
+		auto requestId = mtpRequestId();
+		{
+			QReadLocker locker(_sessionData->haveSentMutex());
+			for (const auto &[id, request] : _sessionData->haveSentMap()) {
+				if (IsDestroyAuthKeyRequest(request)) {
+					sentMsgId = id;
+					requestId = request->requestId;
+					break;
+				}
+			}
+		}
+		if (!requestId) {
+			QReadLocker locker(_sessionData->toSendMutex());
+			const auto &toSend = _sessionData->toSendMap();
+			for (const auto &[id, resendingId] : _resendingIds) {
+				const auto i = toSend.find(resendingId);
+				if (i != toSend.cend() && IsDestroyAuthKeyRequest(i->second)) {
+					sentMsgId = id;
+					requestId = resendingId;
+					break;
+				}
+			}
+		}
+		if (!requestId) {
+			break;
+		}
+		requestsAcked(QVector<MTPlong>(1, MTP_long(sentMsgId)), true);
+		queueResponse(mtpBuffer(1, *from), info.outerMsgId, requestId);
+		_destroyAnswerQueued = true;
+	} return HandleResult::Success;
+
 	}
 
 	if (info.badTime) {
@@ -2071,6 +2112,18 @@ SessionPrivate::HandleResult SessionPrivate::handleOneReceived(
 	}
 
 	return HandleResult::Success;
+}
+
+void SessionPrivate::queueResponse(
+		mtpBuffer &&reply,
+		mtpMsgId outerMsgId,
+		mtpRequestId requestId) {
+	QWriteLocker locker(_sessionData->haveReceivedMutex());
+	_sessionData->haveReceivedMessages().push_back({
+		.reply = std::move(reply),
+		.outerMsgId = outerMsgId,
+		.requestId = requestId,
+	});
 }
 
 SessionPrivate::HandleResult SessionPrivate::handleBindResponse(
@@ -2559,7 +2612,7 @@ void SessionPrivate::applyAuthKey(AuthKeyPtr &&encryptionKey) {
 		// We are here to destroy an old key, so we're done.
 		LOG(("MTP Error: No key %1 in updateAuthKey() for destroying."
 			).arg(_shiftedDcId));
-		_instance->keyWasPossiblyDestroyed(_shiftedDcId);
+		keyWasPossiblyDestroyed();
 	} else if (!_keyCreator) {
 		const auto dcType = tryAcquireKeyCreation();
 		if (_keyCreator && dcType != _currentDcType) {
@@ -2740,7 +2793,7 @@ void SessionPrivate::handleError(int errorCode) {
 void SessionPrivate::destroyTemporaryKey() {
 	if (_instance->isKeysDestroyer()) {
 		LOG(("MTP Info: -404 error received in destroyer %1, assuming key was destroyed.").arg(_shiftedDcId));
-		_instance->keyWasPossiblyDestroyed(_shiftedDcId);
+		keyWasPossiblyDestroyed();
 		return;
 	}
 	LOG(("MTP Info: -404 error received in %1 with temporary key, assuming it was destroyed.").arg(_shiftedDcId));
@@ -2754,6 +2807,12 @@ void SessionPrivate::destroyTemporaryKey() {
 		WakeKeyWaiters(_instance, _shiftedDcId);
 	}
 	restart();
+}
+
+void SessionPrivate::keyWasPossiblyDestroyed() {
+	if (!_destroyAnswerQueued) {
+		_instance->keyWasPossiblyDestroyed(_shiftedDcId);
+	}
 }
 
 bool SessionPrivate::sendSecureRequest(
