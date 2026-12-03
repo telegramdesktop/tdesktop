@@ -1072,9 +1072,6 @@ cargo add --path ../tinylid --features c-api
 cargo add --path ../tmath/ffi
 cargo rustc --lib --release \
 	--crate-type staticlib --crate-type cdylib \
-	--config "profile.release.package.tinyasr.opt-level=3" \
-	--config "profile.release.package.tinylid.opt-level=3" \
-	--config "profile.release.package.tmath.opt-level=3" \
 	-- --print native-static-libs
 mkdir -p $DESTDIR/usr/local/lib64 $DESTDIR/usr/local/include/tlottie $DESTDIR/usr/local/include/wallet_engine $DESTDIR/usr/local/include/tinyasr $DESTDIR/usr/local/include/tinylid $DESTDIR/usr/local/include/tmath
 cp $CARGO_TARGET_DIR/release/libtdesktop_rust.a $DESTDIR/usr/local/lib64/libtdesktop_rust.a

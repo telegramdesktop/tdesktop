@@ -537,9 +537,6 @@ parts:
       cargo add --path ../../tmath/src/ffi
       cargo rustc --lib --release \
         --crate-type staticlib --crate-type cdylib \
-        --config "profile.release.package.tinyasr.opt-level=3" \
-        --config "profile.release.package.tinylid.opt-level=3" \
-        --config "profile.release.package.tmath.opt-level=3" \
         -- --print native-static-libs
       LIBDIR="$CRAFT_PART_INSTALL/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR"
       INCLUDEDIR="$CRAFT_PART_INSTALL/usr/include"
