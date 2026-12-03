@@ -3788,8 +3788,7 @@ bool SessionController::openFakeItemStory(
 		const auto context = stories
 			? *stories
 			: StoriesContext{ StoriesContextSingle() };
-		_window->openInMediaView(
-			::Media::View::OpenRequest(this, story, context));
+		openPeerStory(story->peer(), story->id(), context);
 	}
 	return true;
 }
@@ -4153,7 +4152,15 @@ void SessionController::openPeerStory(
 	invalidate_weak_ptrs(&_storyOpenGuard);
 	auto &stories = session().data().stories();
 	const auto from = stories.lookup({ peer->id, storyId });
-	if (from) {
+	if (from && (*from)->call()) {
+		const auto id = (*from)->fullId();
+		// Built inside a timer handler, a live viewer stalls call audio.
+		InvokeQueued(widget(), crl::guard(&_storyOpenGuard, [=] {
+			if (const auto story = session().data().stories().lookup(id)) {
+				window().openInMediaView(OpenRequest(this, *story, context));
+			}
+		}));
+	} else if (from) {
 		window().openInMediaView(OpenRequest(this, *from, context));
 	} else if (from.error() == Data::NoStory::Unknown) {
 		const auto done = crl::guard(&_storyOpenGuard, [=] {
