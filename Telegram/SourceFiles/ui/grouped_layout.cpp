@@ -190,9 +190,12 @@ std::vector<GroupMediaLayout> Layouter::layoutOne() const {
 	Expects(_count == 1);
 
 	const auto width = _maxWidth;
-	const auto height = std::max(
-		(_sizes[0].height() * width) / _sizes[0].width(),
-		1);
+	const auto size = _sizes.front();
+	const auto height = size.isEmpty() ? _maxHeight : int(
+		std::clamp(
+			(int64(size.height()) * width) / size.width(),
+			int64(1),
+			int64(_maxHeight)));
 
 	return {
 		{
