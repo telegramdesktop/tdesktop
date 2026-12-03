@@ -1109,6 +1109,13 @@ project skips these steps):
    commits the base pins. A replay conflict leaves the checkout as it was;
    resolve it by reading both sides' intent, as the `/rebase` skill does,
    then run `project-sync` again.
+
+   A sync can build the task's submodule commits on a leftover `<slug>`
+   branch whose commits the base took in with a hand-resolved diff. For
+   such a known leftover in a submodule this task changes, review and record
+   it before the sync as step 3 describes, with the submodule's
+   `origin/<slug>` tip after `git -C <submodule> fetch origin` as `<tip>`,
+   and the newest pin this task's commits set for that submodule as `<pin>`.
 2. When it reports `build_required`, build Debug with `BUILD`. Nothing is
    rebuilt otherwise. A failure in the project's own code is fixed by amending
    the commit that introduced it: this task's commits after an ordinary sync,
@@ -1127,14 +1134,35 @@ project skips these steps):
    base fix exists: that fix is fast-forwarded onto the base branch first.
    Submodule branches are pushed before tdesktop. A submodule project
    branch left from an earlier cycle, whose every commit the pin already
-   carries under another hash, is rebased onto the pin, which drops them:
-   the push moves it to the pin under a lease, and a sync builds on the pin
-   instead of it. After a base rebase the
+   carries as the same patch under another hash, is rebased onto the pin,
+   which drops them: the push moves it to the pin under a lease, and a sync
+   builds on the pin instead of it. After a base rebase the
    new submodule commits go first to this checkout's own staging branch
    `_staging/<slug>/<checkout-tag>`, so every pin is fetchable, then tdesktop
    moves under its lease, then the submodule project branches; if one of
    those fails, rerun `project-push` until it completes. A rejected push
    means another checkout published first: go back to step 1.
+
+   A leftover whose commit the base took in with a hand-resolved diff has
+   another patch, so the push refuses with
+   `<submodule> branch <slug> moved since project-sync` and a second line
+   `<submodule>: tip <tip>, pin <pin>`, and another sync does not change
+   that. Use the printed tip and pin: the pin is the one the push
+   publishes, which can differ from the pin `HEAD` names. List the
+   leftover's own commits with
+   `git -C <submodule> log --oneline <pin>..<tip>`, compare them with
+   `git -C <submodule> range-diff <tip>...<pin>`, and read the paired diffs:
+   the pin must carry every listed commit, including the changes the
+   resolution adjusted. A pairing alone proves nothing; inspect a commit
+   directly when anything stays unclear. If any commit is not verified,
+   write no record and follow the ordinary sync or reconciliation path.
+   Otherwise write the decision in `work/decisions.md` by submodule and
+   commit subjects, without hashes, add the line `<tip> <pin> <submodule>`
+   with the full hashes and the submodule's path, separated by single
+   spaces, to `LOCAL_DIR/absorbed`, one line per verified submodule, and
+   rerun the same `project-push`: it moves the branch to that pin under a
+   lease. Both commands honour only that exact tip, pin and path, so when
+   the tip or the pin changes, review the new pair afresh.
 4. Only then run `finish`.
 
 A task that is set aside with `Block` publishes nothing to the

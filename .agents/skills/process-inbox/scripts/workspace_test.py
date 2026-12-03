@@ -9377,8 +9377,12 @@ class ProjectBranchTest(unittest.TestCase):
 		self.push(second, second_slot, "xps-second", TASK_B)
 		self.assertEqual(git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"), pin)
 
-	def leave_absorbed_module_branch(self, genuine=False):
-		"""An earlier cycle's dep project branch the base took in under new hashes."""
+	def leave_absorbed_module_branch(self, genuine=False, resolved=False):
+		"""An earlier cycle's dep project branch the base took in under new hashes.
+
+		With resolved, the base's copy of the earlier fix wraps its line, as a
+		hand-resolved conflict leaves it, so its patch differs.
+		"""
 		work = self.root / "leftover"
 		git(self.root, "clone", "--quiet", str(self.dep), str(work))
 		write_file(work, "earlier.txt", "earlier\n")
@@ -9395,7 +9399,12 @@ class ProjectBranchTest(unittest.TestCase):
 		write_file(work, "master.txt", "master\n")
 		git(work, "add", "master.txt")
 		git(work, "commit", "-m", "Advance module master")
-		git(work, "cherry-pick", earlier)
+		if resolved:
+			write_file(work, "earlier.txt", "if (resolved) {\n\tearlier\n}\n")
+			git(work, "add", "earlier.txt")
+			git(work, "commit", "-C", earlier)
+		else:
+			git(work, "cherry-pick", earlier)
 		git(work, "push", "--quiet", "origin", "HEAD:refs/heads/master")
 		absorbed = git(work, "rev-parse", "HEAD")
 		base = self.clone("absorb")
@@ -9422,6 +9431,31 @@ class ProjectBranchTest(unittest.TestCase):
 			git(first, "rev-parse", "HEAD"),
 		)
 
+	def test_push_moves_a_verified_resolved_module_branch(self):
+		leftover, absorbed = self.leave_absorbed_module_branch(resolved=True)
+		first = self.clone("first")
+		slot = project_slot(self.root, TASK_A, "xps-first")
+		begin_task(first, TASK_A)
+		commit_task(first, TASK_A, "first.txt", "first-module.txt")
+		self.sync(first, slot, "xps-first", TASK_A)
+		pin = git(first, "rev-parse", "HEAD:dep")
+		self.assertEqual(git(first / "dep", "rev-parse", f"{pin}^"), absorbed)
+		with self.assertRaisesRegex(workspace.WorkspaceError, "moved since project-sync"):
+			self.push(first, slot, "xps-first", TASK_A)
+		self.assertEqual(git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"), leftover)
+		write_file(slot / "tasks" / TASK_A, ".local/absorbed", f"{leftover} {pin} dep\n")
+		with mock.patch.object(
+			workspace, "push_branch", wraps=workspace.push_branch,
+		) as push_branch:
+			pushed = self.push(first, slot, "xps-first", TASK_A)
+		push_branch.assert_any_call(first / "dep", "origin", pin, PROJECT, lease=leftover)
+		self.assertEqual(pushed["submodules"], ["dep"])
+		self.assertEqual(git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"), pin)
+		self.assertEqual(
+			git(self.private, "rev-parse", f"refs/heads/{PROJECT}"),
+			git(first, "rev-parse", "HEAD"),
+		)
+
 	def test_push_keeps_a_module_branch_with_work_the_pin_lacks(self):
 		leftover, _ = self.leave_absorbed_module_branch(genuine=True)
 		first = self.clone("first")
@@ -9433,6 +9467,40 @@ class ProjectBranchTest(unittest.TestCase):
 			self.push(first, slot, "xps-first", TASK_A)
 		self.assertEqual(git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"), leftover)
 
+	def test_push_refuses_a_record_for_an_earlier_module_tip(self):
+		leftover, absorbed = self.leave_absorbed_module_branch(genuine=True, resolved=True)
+		first = self.clone("first")
+		slot = project_slot(self.root, TASK_A, "xps-first")
+		begin_task(first, TASK_A)
+		commit_task(first, TASK_A, "first.txt")
+		self.sync(first, slot, "xps-first", TASK_A)
+		earlier = git(self.dep, "rev-parse", f"{leftover}^")
+		write_file(slot / "tasks" / TASK_A, ".local/absorbed", f"{earlier} {absorbed} dep\n")
+		with self.assertRaisesRegex(workspace.WorkspaceError, "moved since project-sync"):
+			self.push(first, slot, "xps-first", TASK_A)
+		self.assertEqual(git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"), leftover)
+
+	def test_push_refuses_a_record_for_a_different_publication_pin(self):
+		leftover, absorbed = self.leave_absorbed_module_branch(resolved=True)
+		first = self.clone("first")
+		slot = project_slot(self.root, TASK_A, "xps-first")
+		begin_task(first, TASK_A)
+		commit_task(first, TASK_A, "first.txt")
+		self.sync(first, slot, "xps-first", TASK_A)
+		write_file(slot / "tasks" / TASK_A, ".local/absorbed", f"{leftover} {absorbed} dep\n")
+		commit_task(first, TASK_A, "second.txt", "second-module.txt")
+		newer = git(first, "rev-parse", "HEAD:dep")
+		git(first / "dep", "checkout", "--quiet", "--detach", absorbed)
+		git(first, "add", "dep")
+		commit_task(first, TASK_A, "third.txt")
+		self.assertEqual(git(first, "rev-parse", "HEAD:dep"), absorbed)
+		with self.assertRaisesRegex(
+			workspace.WorkspaceError, "moved since project-sync",
+		) as refusal:
+			self.push(first, slot, "xps-first", TASK_A)
+		self.assertIn(f"dep: tip {leftover}, pin {newer}", str(refusal.exception))
+		self.assertEqual(git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"), leftover)
+
 	def test_sync_builds_module_work_on_the_pin_not_an_absorbed_branch(self):
 		_, absorbed = self.leave_absorbed_module_branch()
 		first = self.clone("first")
@@ -9442,6 +9510,23 @@ class ProjectBranchTest(unittest.TestCase):
 		begin_task(first, TASK_A)
 		commit_task(first, TASK_A, "first.txt", "first-module.txt")
 		pin = git(first, "rev-parse", "HEAD:dep")
+		result = self.sync(first, slot, "xps-first", TASK_A)
+		self.assertFalse(result["synced"])
+		self.assertEqual(git(first, "rev-parse", "HEAD:dep"), pin)
+		self.assertEqual(git(first / "dep", "rev-parse", f"{pin}^"), absorbed)
+		self.push(first, slot, "xps-first", TASK_A)
+		self.assertEqual(git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"), pin)
+
+	def test_sync_uses_a_verified_resolved_module_pin(self):
+		leftover, absorbed = self.leave_absorbed_module_branch(resolved=True)
+		first = self.clone("first")
+		git(self.private, "update-ref", "-d", f"refs/heads/{PROJECT}")
+		git(first, "fetch", "--quiet", "--prune", "private")
+		slot = project_slot(self.root, TASK_A, "xps-first")
+		begin_task(first, TASK_A)
+		commit_task(first, TASK_A, "first.txt", "first-module.txt")
+		pin = git(first, "rev-parse", "HEAD:dep")
+		write_file(slot / "tasks" / TASK_A, ".local/absorbed", f"{leftover} {pin} dep\n")
 		result = self.sync(first, slot, "xps-first", TASK_A)
 		self.assertFalse(result["synced"])
 		self.assertEqual(git(first, "rev-parse", "HEAD:dep"), pin)

@@ -2603,7 +2603,8 @@ def reconcile_task_refs(source, task_id, carried_from=None):
 def project_task_config(args):
 	config, slot = task_action_config(args)
 	source = Path(config["source_root"])
-	task = load_state(slot, state_path(slot, args.task))
+	state = state_path(slot, args.task)
+	task = load_state(slot, state)
 	if task["project"] is None:
 		raise WorkspaceError(f"{args.task} is standalone; it has no project branch")
 	ensure_task_branch(config, slot, task)
@@ -2615,7 +2616,7 @@ def project_task_config(args):
 		raise WorkspaceError("The local task baseline ref is missing")
 	if MIRROR_REMOTE not in run_git(source, "remote").stdout.split():
 		raise WorkspaceError(f"Project branches need a {MIRROR_REMOTE} remote")
-	return config, source, task
+	return config, source, task, state.parent / ".local" / "absorbed"
 
 
 def remote_branch_tip(repo, remote, branch):
@@ -2698,7 +2699,7 @@ def command_project_sync(args):
 	the shared branch or one of those moves first, that unpublished rewrite
 	is discarded and redone on the new history instead of overwriting it.
 	"""
-	config, source, task = project_task_config(args)
+	config, source, task, record = project_task_config(args)
 	project = task["project"]
 	fetch_remote(source, MIRROR_REMOTE)
 	remote_tip = remote_branch_tip(source, MIRROR_REMOTE, project)
@@ -2737,7 +2738,7 @@ def command_project_sync(args):
 		module = source / path
 		pinned = gitlink_at(source, remote_tip, path) if remote_tip else None
 		tip = tips[path]
-		if absorbed_branch(module, pin, tip):
+		if absorbed_branch(module, pin, tip, record, path):
 			# A leftover whose commits the pin carries is no work to build on;
 			# project-push moves it to the pin.
 			tip = None
@@ -2881,17 +2882,29 @@ def live_branch_tip(repo, remote, branch):
 	return listed[0] if listed else None
 
 
-def absorbed_branch(repo, pin, tip):
+def absorbed_branch(repo, pin, tip, record, path):
 	"""Whether every commit of a submodule project branch is already in pin.
 
 	A project branch left over from an earlier cycle, whose commits the base
 	took in under new hashes, rebases onto pin as pin itself. A tip that is
-	pin's ancestor is not a leftover; callers handle it first.
+	pin's ancestor is not a leftover; callers handle it first. A commit the
+	base took in with a hand-resolved diff has another patch, so such a
+	leftover counts only when the performer, having compared it with pin,
+	put the line `<tip> <pin> <path>` for exactly these values in record,
+	the task's `.local/absorbed`.
 	"""
-	return tip is not None and not is_ancestor(repo, tip, pin) and not any(
+	if tip is None or is_ancestor(repo, tip, pin):
+		return False
+	if not any(
 		line.startswith("+")
 		for line in run_git(repo, "cherry", pin, tip).stdout.splitlines()
-	)
+	):
+		return True
+	try:
+		lines = record.read_bytes().splitlines()
+	except FileNotFoundError:
+		return False
+	return f"{tip} {pin} {path}".encode("utf-8") in lines
 
 
 def module_publications(source, head, project):
@@ -2952,7 +2965,7 @@ def command_project_push(args):
 	project-slug grammar, which makes every pin fetchable, then
 	tdesktop moves, then the submodule project branches.
 	"""
-	config, source, task = project_task_config(args)
+	config, source, task, record = project_task_config(args)
 	project = task["project"]
 	fetch_remote(source, MIRROR_REMOTE)
 	head = resolved_ref(source, "HEAD")
@@ -2990,12 +3003,13 @@ def command_project_push(args):
 			or live_branch_tip(source, MIRROR_REMOTE, project) == head
 		):
 			push_branch(module, "origin", pin, project, lease=tip)
-		elif absorbed_branch(module, pin, tip):
+		elif absorbed_branch(module, pin, tip, record, path):
 			# Rebasing the leftover onto the pin drops all of its commits.
 			push_branch(module, "origin", pin, project, lease=tip)
 		else:
 			raise WorkspaceError(
-				f"{path} branch {project} moved since project-sync; rerun project-sync"
+				f"{path} branch {project} moved since project-sync; rerun project-sync\n"
+				f"{path}: tip {tip}, pin {pin}"
 			)
 		modules.append(path)
 	if args.base_fix:
