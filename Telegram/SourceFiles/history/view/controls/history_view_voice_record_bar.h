@@ -168,7 +168,7 @@ private:
 	void startRecording();
 	void lockRecognizer();
 	void prepareOnSendPress();
-	void applyListenTrimForResume();
+	[[nodiscard]] bool applyListenTrimForResume();
 	void clearResumePrefix();
 	void clearResumeState();
 	void setupResumePrefixFromCurrentData();
