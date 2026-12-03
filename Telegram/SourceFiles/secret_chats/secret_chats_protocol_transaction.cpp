@@ -74,10 +74,6 @@ bool Chat::retryStorageOperations() {
 		|| (_pendingSendFailures.size() < failures.size());
 }
 
-void Chat::markClosed() {
-	closeChat(false, false);
-}
-
 void Chat::discard(bool deleteHistory) {
 	closeChat(true, deleteHistory);
 }

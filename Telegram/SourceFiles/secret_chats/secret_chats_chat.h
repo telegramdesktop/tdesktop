@@ -199,7 +199,6 @@ private:
 		bool notifyServer,
 		bool deleteHistory,
 		bool *retryable = nullptr);
-	void markClosed();
 	InboundAdmission failAndDiscard(const QString &reason);
 	void sendDiscard();
 	void checkStillExists();

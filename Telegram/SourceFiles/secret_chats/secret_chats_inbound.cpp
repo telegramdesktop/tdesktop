@@ -103,15 +103,17 @@ void Instance::applyClosedRpcError(not_null<Chat*> chat) {
 }
 
 void Instance::finishInitialDifference(int32 serverQts) {
-	if (_initialDifferenceComplete || _inboundStorageRefused
-		|| !updatesAllowed() || (serverQts > 0 && qts() < serverQts)) {
+	if ((_initialDifferenceComplete && _differenceDiscards.empty())
+		|| _inboundStorageRefused || !updatesAllowed()
+		|| (serverQts > 0 && qts() < serverQts)) {
 		return;
 	}
 	_initialDifferenceComplete = true;
 	for (const auto rawId : base::take(_earlyClosedChats)) {
-		if (const auto chat = chatByRawId(rawId)) {
-			chat->applyDiscarded(false);
-		}
+		_differenceDiscards.try_emplace(rawId, false);
+	}
+	if (!_differenceDiscards.empty()) {
+		applyDifference({}, std::max(qts(), 0));
 	}
 }
 
