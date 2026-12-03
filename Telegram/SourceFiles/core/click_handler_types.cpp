@@ -557,7 +557,8 @@ void HiddenUrlClickHandler::Open(QString url, QVariant context) {
 			= RequiresConfirmationAfterIvFallback(parsedUrl)
 			&& !my.ignoreIv
 			&& !skipConfirmation;
-		const auto canTryIv = (my.sessionWindow.get() != nullptr);
+		const auto canTryIv = my.sessionWindow.get()
+			&& !peerIsSecretChat(my.itemId.peer);
 		if (confirmAfterIvFallback && canTryIv) {
 			my.forceExternalUrlConfirmation = true;
 			openContext = QVariant::fromValue(my);
