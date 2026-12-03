@@ -24,7 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
-#include "media/media_video_encode.h"
+#include "storage/file_upload_prepare.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "storage/file_download.h"
 #include "storage/localimageloader.h"
@@ -362,9 +362,7 @@ void Uploader::upload(
 				secretChatId);
 		document->uploadingData = std::make_unique<Data::UploadState>(
 			document->size);
-		preparing = (file->animationJob != nullptr)
-			|| (file->videoSource != nullptr)
-			|| (file->archive != nullptr);
+		preparing = NeedsUploadPreparation(*file);
 		if (preparing) {
 			document->uploadingData->preparing = true;
 		}
@@ -469,7 +467,6 @@ void Uploader::runTranscode(FullMsgId itemId) {
 	Assert(i != end(_queue));
 	auto &entry = *i;
 	const auto file = entry.file;
-	const auto job = file->animationJob;
 	const auto archiveWork = (file->archive != nullptr);
 	const auto archiveLimit = session().premium()
 		? kFileSizePremiumLimit
@@ -478,7 +475,6 @@ void Uploader::runTranscode(FullMsgId itemId) {
 	entry.cancelPreparing = cancel;
 	crl::async([
 		=,
-		entries = base::take(file->archiveEntries),
 		weak = base::make_weak(this)]() mutable {
 		auto lastReported = -1.;
 		const auto progress = [&](float64 value) {
@@ -490,42 +486,11 @@ void Uploader::runTranscode(FullMsgId itemId) {
 			}
 			return !cancel->load();
 		};
-		auto bytes = QByteArray();
-		auto path = QString();
-		auto archiveStatus = ArchiveWriteResult::Status::Done;
-		auto archiveSize = int64();
-		if (job) {
-			auto result = Media::Encode::Run(
-				Media::Encode::Job(*job),
-				progress);
-			if (result.bytes.isEmpty() && !cancel->load()) {
-				auto fallback = Media::Encode::Job(*job);
-				fallback.overlay.erase(
-					ranges::remove_if(
-						fallback.overlay,
-						[](const Media::Encode::Layer &layer) {
-							return !std::get_if<QImage>(&layer);
-						}),
-					end(fallback.overlay));
-				using StillSource = Media::Encode::StillSource;
-				if (const auto still = std::get_if<StillSource>(
-						&fallback.source)) {
-					still->music.clear();
-				}
-				result = Media::Encode::Run(std::move(fallback), nullptr);
-			}
-			bytes = std::move(result.bytes);
-		} else if (const auto &source = file->videoSource) {
-			path = Media::Encode::TranscodeVideo(*source, progress).path;
-		} else if (entries) {
-			const auto written = WriteArchive(
-				std::move(*entries),
-				archiveLimit,
-				progress);
-			archiveStatus = written.status;
-			archiveSize = written.size;
-			path = written.path;
-		}
+		auto prepared = PrepareUploadContent(*file, archiveLimit, progress);
+		auto bytes = std::move(prepared.bytes);
+		const auto path = std::move(prepared.path);
+		const auto archiveStatus = prepared.status;
+		const auto archiveSize = prepared.size;
 		crl::on_main([=, bytes = std::move(bytes)]() mutable {
 			const auto strong = weak.get();
 			if (!strong) {

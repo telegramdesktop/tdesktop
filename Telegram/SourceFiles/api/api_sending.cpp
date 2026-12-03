@@ -1419,17 +1419,19 @@ void AddConfirmedLocalPlaceholder(const ConfirmedLocalFile &local) {
 void SendConfirmedFile(
 		not_null<Main::Session*> session,
 		const std::shared_ptr<FilePrepareResult> &file) {
-	if (const auto peer = session->data().peerLoaded(file->to.peer)) {
-		if (const auto secret = peer->asSecretChat()) {
-			auto action = SendAction(
-				session->data().history(peer),
-				file->to.options);
-			action.clearDraft = false;
-			action.replyTo = file->to.replyTo;
-			session->api().sendAction(action);
-			session->secretChats().sendFile(secret, file);
+	if (peerIsSecretChat(file->to.peer)) {
+		const auto peer = session->data().peerLoaded(file->to.peer);
+		if (!peer) {
 			return;
 		}
+		auto action = SendAction(
+			session->data().history(peer),
+			file->to.options);
+		action.clearDraft = false;
+		action.replyTo = file->to.replyTo;
+		session->api().sendAction(action);
+		session->secretChats().sendFile(peer->asSecretChat(), file);
+		return;
 	}
 	const auto welcomeTemplate = file->to.options.welcomeTemplate;
 	if (welcomeTemplate && file->to.replaceMediaOf) {

@@ -34,6 +34,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/media_video_frames.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "storage/file_download.h"
+#include "storage/file_upload_prepare.h"
 #include "storage/storage_folder_archive.h"
 #include "storage/storage_media_prepare.h"
 #include "ui/boxes/confirm_box.h"
@@ -1264,6 +1265,16 @@ void FileLoadTask::process(ProcessArgs &&args) {
 			}
 			thumbnail = PrepareFileThumbnail(std::move(fullimage));
 		}
+	}
+	if (peerIsSecretChat(_to.peer)
+		&& Storage::NeedsUploadPreparation(*_result)) {
+		Storage::PrepareSecretUploadContent(*_result);
+		filesize = _result->filesize;
+		if (filesize <= 0 || filesize > kFileSizePremiumLimit) {
+			return;
+		}
+		_filepath.clear();
+		_content = std::move(_result->content);
 	}
 	thumbnail = FinalizeFileThumbnail(
 		std::move(thumbnail),

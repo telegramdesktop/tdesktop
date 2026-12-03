@@ -37,6 +37,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/details/storage_secret_chat_records.h"
 #include "storage/file_download.h"
 #include "storage/file_upload.h"
+#include "storage/file_upload_prepare.h"
 #include "storage/localimageloader.h"
 #include "storage/storage_account.h"
 #include "storage/storage_domain.h"
@@ -449,6 +450,10 @@ void Instance::sendFile(
 			).arg(peer->rawId()));
 		return;
 	}
+	if (Storage::NeedsUploadPreparation(*file)) {
+		LOG(("SecretChats Error: unfinished file preparation."));
+		return;
+	}
 	auto plain = QByteArray();
 	if (file->type == SendMediaType::Photo) {
 		auto plainSize = 0;
@@ -465,6 +470,11 @@ void Instance::sendFile(
 			auto disk = QFile(file->filepath);
 			if (disk.open(QIODevice::ReadOnly)) {
 				plain = disk.readAll();
+				if (disk.error() != QFileDevice::NoError
+					|| plain.size() != disk.size()) {
+					WipeAndClear(plain);
+					return;
+				}
 			}
 		}
 	}
@@ -523,6 +533,7 @@ void Instance::sendFile(
 			MTPint());
 	}());
 
+	file->videoCover.reset();
 	EncryptFileContentsInPlace(secret, plain);
 	file->filepath = QString();
 	file->filesize = plain.size();

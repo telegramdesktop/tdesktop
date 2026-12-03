@@ -465,7 +465,9 @@ std::optional<SecretApi::MTPDecryptedMessageMedia> BuildOutgoingMedia(
 		const QString &caption) {
 	Expects(secret.valid());
 
-	const auto thumb = OutgoingThumb(prepared);
+	const auto thumb = OutgoingThumb(prepared.videoCover
+		? *prepared.videoCover
+		: prepared);
 	if (prepared.type == SendMediaType::Photo) {
 		auto width = 0;
 		auto height = 0;
