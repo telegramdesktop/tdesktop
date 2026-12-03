@@ -513,6 +513,10 @@ newsRowTextPalette: TextPalette(defaultTextPalette) {
 	monoFg: windowFg;
 	spoilerFg: windowFg;
 }
+newsRowForwardIcon: IconEmoji {
+	icon: icon {{ "mini_forward", windowFg }};
+	padding: margins(0px, 2px, 2px, 0px);
+}
 newsInterestsHeadingFont: semiboldFont;
 newsInterestsPillHeight: 28px;
 newsInterestsPillPadding: margins(10px, 0px, 12px, 0px);

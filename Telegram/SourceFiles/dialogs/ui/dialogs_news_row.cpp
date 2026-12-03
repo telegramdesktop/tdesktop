@@ -21,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_item_preview.h"
 #include "history/history.h"
 #include "history/history_item.h"
+#include "history/history_item_components.h"
 #include "iv/iv_rich_page.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
@@ -261,6 +262,42 @@ NewsPreviewMedia BlocksPreview(
 	return false;
 }
 
+[[nodiscard]] TextWithEntities ForwardedFrom(const HistoryItemsList &items) {
+	const auto forwarded = items.empty()
+		? nullptr
+		: items.front()->Get<HistoryMessageForwarded>();
+	if (!forwarded || forwarded->imported) {
+		return {};
+	}
+	const auto sender = forwarded->originalSender;
+	return Text::IconEmoji(&st::newsRowForwardIcon).append(
+		Text::Semibold(st::wrap_rtl(sender
+			? sender->name()
+			: forwarded->originalHiddenSenderInfo->name)));
+}
+
+[[nodiscard]] TextWithEntities WithForwardedFrom(
+		const HistoryItemsList &items,
+		TextWithEntities text) {
+	auto from = ForwardedFrom(items);
+	if (from.empty()) {
+		return text;
+	} else if (text.empty()) {
+		return from;
+	}
+	return tr::lng_dialogs_text_with_from(
+		tr::now,
+		lt_from_part,
+		tr::lng_dialogs_text_from_wrapped(
+			tr::now,
+			lt_from,
+			std::move(from),
+			tr::marked),
+		lt_message,
+		std::move(text),
+		tr::marked);
+}
+
 [[nodiscard]] TextWithEntities ComputeRowText(
 		const HistoryItemsList &items,
 		const QString &unavailable,
@@ -273,21 +310,21 @@ NewsPreviewMedia BlocksPreview(
 				item->originalText())
 			: NewsPreviewText(item->originalText());
 		if (!text.empty()) {
-			return text;
+			return WithForwardedFrom(items, std::move(text));
 		}
 	}
 	if (!unavailable.isEmpty()) {
 		return NewsPreviewText(tr::marked(unavailable));
 	} else if (preview || items.empty()) {
-		return {};
+		return ForwardedFrom(items);
 	} else if (items.size() > 1) {
-		return AlbumDescription(items);
+		return WithForwardedFrom(items, AlbumDescription(items));
 	}
-	return NewsPreviewText(items.front()->toPreview({
+	return WithForwardedFrom(items, NewsPreviewText(items.front()->toPreview({
 		.hideSender = true,
 		.generateImages = false,
 		.ignoreGroup = true,
-	}).text);
+	}).text));
 }
 
 [[nodiscard]] std::optional<Data::PhotoSize> PhotoRequestSize(
