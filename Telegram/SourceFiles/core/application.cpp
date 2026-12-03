@@ -480,7 +480,7 @@ void Application::run() {
 
 	_openInMediaViewRequests.events(
 	) | rpl::on_next([=](Media::View::OpenRequest &&request) {
-		if (_mediaView) {
+		if (_mediaView && !passcodeLocked()) {
 			_mediaView->show(std::move(request));
 		}
 	}, _lifetime);
