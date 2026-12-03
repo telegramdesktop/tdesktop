@@ -67,6 +67,7 @@ enum class ReadKeyDataResult {
 // those, so raw stream fields would not be covered by its md5.
 constexpr auto kKeyDataMagic = quint32(0x4B443200);
 constexpr auto kKeyDataFormatVersion = quint32(2);
+constexpr auto kPendingAccountReset = qint32(-0x525354);
 constexpr auto kMaxWrapCount = quint32(2);
 
 [[nodiscard]] QString BaseGlobalPath() {
@@ -724,6 +725,11 @@ Domain::StartModernResult Domain::startModern(
 	LOG(("App Info: reading encrypted info..."));
 	auto count = qint32();
 	info.stream >> count;
+	if (count == kPendingAccountReset && info.stream.atEnd()) {
+		return finishResetFromScratch()
+			? StartModernResult::Success
+			: StartModernResult::Failed;
+	}
 	if (count <= 0 || count > Main::Domain::kPremiumMaxAccounts) {
 		LOG(("App Error: bad accounts count: %1").arg(count));
 		return StartModernResult::Failed;
@@ -948,17 +954,33 @@ bool Domain::startFromScratch() {
 	auto previousKeyData = std::exchange(*_keyData, KeyData());
 	auto previousLocalKey = std::exchange(_localKey, nullptr);
 	generateLocalKey();
-	if (!writeKeyDataChecked(*_keyData, prepareAccountsInfo({ 0 }))) {
+	auto pending = EncryptedDescriptor(sizeof(qint32));
+	pending.stream << kPendingAccountReset;
+	if (!writeKeyDataChecked(
+			*_keyData,
+			PrepareEncrypted(pending, _localKey))) {
 		LOG(("App Error: the reset was not applied, the old data is "
 			"kept."));
 		*_keyData = std::move(previousKeyData);
 		_localKey = std::move(previousLocalKey);
 		return false;
 	}
+	return finishResetFromScratch();
+}
+
+bool Domain::finishResetFromScratch() {
+	if (!eraseSecretChatStores()) {
+		LOG(("SecretChats Error: could not clear the discarded "
+			"account stores."));
+		return false;
+	}
 	if (!removeWalletKeyring()) {
 		LOG(("Wallet Error: could not remove the discarded device keyring."));
 	}
 	Tgw::EraseDomainStorage(_owner, _dataName);
+	if (!writeKeyDataChecked(*_keyData, prepareAccountsInfo({ 0 }))) {
+		return false;
+	}
 	_keyDataDirty = false;
 	setSecretChatsPasscodeSecret({});
 	_verificationNonce = 0;

@@ -10,10 +10,59 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "secret_chats/secret_chats_encryption.h"
+#include "storage/details/storage_secret_chat_file.h"
+#include "storage/details/storage_secret_chat_keystore.h"
 #include "storage/storage_account.h"
 #include "storage/storage_domain.h"
 
+#include <QtCore/QDir>
+
 namespace Storage {
+
+bool Domain::eraseSecretChatStores() {
+	for (auto index = 0;
+			index != Main::Domain::kPremiumMaxAccounts;
+			++index) {
+		const auto account = Main::Account(_owner, _dataName, index);
+		const auto path = account.local().basePath();
+		const auto dir = QDir(path);
+		const auto folder = QFileInfo(dir.absolutePath());
+		if (folder.isSymLink()) {
+			return false;
+		} else if (!folder.exists()) {
+			details::RemoveSecretChatKeystoreElement(path);
+			continue;
+		} else if (!folder.isDir() || !dir.isReadable()) {
+			return false;
+		}
+		if (!details::RemoveSecretChatMasterFiles(path)) {
+			return false;
+		}
+		const auto entries = dir.entryInfoList({
+			u"secret-chats.db"_q,
+			u"secret-chats.db-*"_q,
+			u"secret-chats.db.anchor"_q,
+			u"secret-chats.db.anchor-*"_q,
+			u"scmedia_*"_q,
+			u"keysecret_scmk"_q,
+		}, QDir::AllEntries | QDir::Hidden | QDir::System);
+		for (const auto &entry : entries) {
+			if (entry.isDir() && !entry.isSymLink()
+				&& entry.fileName().startsWith(u"scmedia_"_q)) {
+				if (!QDir(entry.absoluteFilePath()).removeRecursively()) {
+					return false;
+				}
+			} else if (!QFile::remove(entry.absoluteFilePath())) {
+				return false;
+			}
+		}
+		if (!details::SyncDirectoryToDisk(path + u"scmk"_q)) {
+			return false;
+		}
+		details::RemoveSecretChatKeystoreElement(path);
+	}
+	return true;
+}
 
 bool Domain::secretChatsMayUsePasscode() const {
 	for (const auto &entry : _owner->accounts()) {
