@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "mtproto/details/mtproto_rsa_public_key.h"
 #include "mtproto/connection_abstract.h"
+#include "mtproto/facade.h"
 #include "mtproto/mtproto_dh_utils.h"
 #include "base/openssl_help.h"
 #include "base/random.h"
@@ -825,16 +826,18 @@ void DcKeyCreator::done() {
 	Assert(_temporary.stage == Stage::Ready);
 	Assert(_persistent.stage == Stage::Ready || _persistent.stage == Stage::None);
 
+	const auto realDcId = getRealIdFromTemporaryDcId(_dcId);
+	const auto dcId = realDcId ? realDcId : _dcId;
 	auto result = DcKeyResult();
 	result.temporaryKey = std::make_shared<AuthKey>(
 		AuthKey::Type::Temporary,
-		_dcId,
+		dcId,
 		_temporary.authKey);
 	result.temporaryServerSalt = _temporary.data.doneSalt;
 	if (_persistent.stage == Stage::Ready) {
 		result.persistentKey = std::make_shared<AuthKey>(
 			AuthKey::Type::Generated,
-			_dcId,
+			dcId,
 			_persistent.authKey);
 		result.persistentServerSalt = _persistent.data.doneSalt;
 	}

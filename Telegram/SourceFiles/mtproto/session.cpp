@@ -189,7 +189,7 @@ Session::~Session() {
 void Session::watchDcKeyChanges() {
 	_instance->dcTemporaryKeyChanged(
 	) | rpl::filter([=](DcId dcId) {
-		return (dcId == _shiftedDcId) || (dcId == BareDcId(_shiftedDcId));
+		return (dcId == _shiftedDcId) || (dcId == _dc->id());
 	}) | rpl::on_next([=] {
 		DEBUG_LOG(("AuthKey Info: dcTemporaryKeyChanged in Session %1"
 			).arg(_shiftedDcId));
