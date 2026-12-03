@@ -144,17 +144,21 @@ PreviewWrap::PreviewWrap(
 	[=] { update(_elementGeometry); }))
 , _globalViewport(std::move(viewportValue)) {
 	const auto closeCallback = [=] { _closeRequests.fire({}); };
-	HistoryView::TTLVoiceStops(
-		item->fullId()
-	) | rpl::on_next([=] {
-		_lastFrameCache = Ui::GrabWidgetToImage(this, _elementGeometry);
-		closeCallback();
-	}, lifetime());
-
 	const auto isRound = _item
 		&& _item->media()
 		&& _item->media()->document()
 		&& _item->media()->document()->isVideoMessage();
+
+	HistoryView::TTLVoiceStops(
+		item->fullId()
+	) | rpl::on_next([=] {
+		if (isRound && !_item->out()) {
+			clear();
+		} else {
+			_lastFrameCache = Ui::GrabWidgetToImage(this, _elementGeometry);
+		}
+		closeCallback();
+	}, lifetime());
 
 	std::move(
 		theme
@@ -369,6 +373,30 @@ void ShowTTLMediaLayerWidget(
 		not_null<HistoryItem*> item) {
 	const auto parent = controller->content();
 	const auto show = controller->uiShow();
+	auto stops = rpl::lifetime();
+	const auto media = item->media();
+	const auto document = media ? media->document() : nullptr;
+	if (!item->out() && document && document->isVideoMessage()) {
+		const auto data = &item->history()->owner();
+		const auto fullId = item->fullId();
+		const auto streamable = document->supportsStreaming();
+		HistoryView::TTLVoiceStops(
+			fullId
+		) | rpl::on_next([=] {
+			const auto item = data->message(fullId);
+			if (!item) {
+				return;
+			}
+			const auto streamFailed = streamable
+				&& !document->supportsStreaming();
+			if (item->isIncomingUnreadMedia()
+				&& (streamFailed || Core::Quitting())) {
+				return;
+			}
+			data->markMediaRead(document);
+			item->clearMediaAsExpired();
+		}, stops);
+	}
 	auto preview = base::make_unique_q<PreviewWrap>(
 		parent,
 		item,
@@ -384,7 +412,10 @@ void ShowTTLMediaLayerWidget(
 	auto layer = std::make_unique<Editor::LayerWidget>(
 		parent,
 		std::move(preview));
-	layer->lifetime().add([] { ::Media::Player::instance()->stop(); });
+	layer->lifetime().add(std::move(stops));
+	layer->lifetime().add([] {
+		::Media::Player::instance()->stop(AudioMsgId::Type::Voice);
+	});
 	Core::App().screenshotProtection().addContentReason(
 		controller->widget(),
 		rpl::single(true),

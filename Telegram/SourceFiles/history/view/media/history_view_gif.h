@@ -256,6 +256,7 @@ private:
 		QPoint position) const;
 	[[nodiscard]] Action currentAction(bool fullFeatured) const;
 	[[nodiscard]] ClickHandlerPtr currentVideoLink(bool fullFeatured) const;
+	[[nodiscard]] bool ttlRoundDownload() const;
 
 	void togglePollingStory(bool enabled) const;
 

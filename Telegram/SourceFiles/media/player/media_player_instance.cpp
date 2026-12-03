@@ -163,6 +163,15 @@ bool IsRealPlaybackContext(not_null<const HistoryItem*> item) {
 	return result;
 }
 
+[[nodiscard]] bool IsViewOnceRound(const AudioMsgId &audioId) {
+	const auto document = audioId.audio();
+	const auto item = document->isVideoMessage()
+		? document->owner().message(audioId.contextId())
+		: nullptr;
+	const auto media = item ? item->media() : nullptr;
+	return media && media->ttlSeconds();
+}
+
 Instance::Streamed::Streamed(
 	AudioMsgId id,
 	std::shared_ptr<Streaming::Document> document)
@@ -931,7 +940,8 @@ void Instance::play(
 		}
 		playStreamed(audioId, std::move(shared));
 	}
-	if (document->isVoiceMessage() || document->isVideoMessage()) {
+	if (document->isVoiceMessage()
+		|| (document->isVideoMessage() && !IsViewOnceRound(audioId))) {
 		document->owner().markMediaRead(document);
 	}
 	_playerStartedPlay.fire_copy({audioId.type()});
@@ -1576,6 +1586,10 @@ void Instance::handleStreamingUpdate(
 	}, [&](PreloadedVideo) {
 		//emitUpdate(data->type, [](AudioMsgId) { return true; });
 	}, [&](UpdateVideo) {
+		if (IsViewOnceRound(data->streamed->id)) {
+			const auto document = data->streamed->id.audio();
+			document->owner().markMediaRead(document);
+		}
 		emitUpdate(data->type);
 	}, [&](PreloadedAudio) {
 		//emitUpdate(data->type, [](AudioMsgId) { return true; });

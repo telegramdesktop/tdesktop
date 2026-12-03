@@ -238,6 +238,9 @@ void Streaming::forgetFailed(
 		bool keepForSave) {
 	const auto i = _fileDocuments.find(document);
 	if (i != end(_fileDocuments) && i->second.lock().get() == shared) {
+		if (keepForSave) {
+			keepAlive(document);
+		}
 		_fileDocuments.erase(i);
 	}
 	const auto j = _fileReaders.find(document);
