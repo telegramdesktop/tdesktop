@@ -8,7 +8,7 @@ Source contract: [test_menu.h](../../test_menu.h).
 
 ## Use when
 
-Same-turn menu readings, actions and captures. Read the contract below and the source header before use. A custom `Ui::Menu::ItemBase` row with empty command text is activated by its full accessible name and real keys instead: [Accessible custom rows](#accessible-custom-rows). A receiver that accepts the event and builds its menu only on a later turn is read with a retake of the same reading: [Menus built on a later turn](#menus-built-on-a-later-turn).
+Same-turn menu readings, actions and captures. Read the contract below and the source header before use. A custom `Ui::Menu::ItemBase` row with empty command text is activated by its full accessible name and real keys instead: [Accessible custom rows](#accessible-custom-rows). A row of a `Ui::DropdownMenu`, such as the group call panel's menu, is read and activated the same way; open it from its toggle without `Test::Click`'s Leave: [Dropdown menus](#dropdown-menus). A receiver that accepts the event and builds its menu only on a later turn is read with a retake of the same reading: [Menus built on a later turn](#menus-built-on-a-later-turn).
 
 ## Contract and usage
 
@@ -191,7 +191,8 @@ for ordinary text commands.
 
 Read and activate in the turn that opened the popup, in the same stage action.
 On an unattended console a popup may be closed before the next turn. The
-popup must be open and ready (`PopupMenuReady`); a closed one is refused, and
+popup must be open and ready (`PopupMenuReady`; a dropdown: shown and not
+fading out, [Dropdown menus](#dropdown-menus)); a closed one is refused, and
 the helper never reopens it. For a context menu, pass `reading.menu.data()`
 from `OpenContextMenu`, or `reading.menu.menu.data()` from a `built()`
 `OpenChatListContextMenu` reading. The name is the row's whole
@@ -229,7 +230,7 @@ runner->add({
 
 `ReadMenuItem` walks the popup's current `Ui::Menu`. It reads each
 non-separator row's whole accessible name into `names`. For a single enabled
-exact match the reading holds weak pointers to the popup, menu and row. Its refusals are `menu-gone` (no live `Ui::PopupMenu`),
+exact match the reading holds weak pointers to the popup, menu and row. Its refusals are `menu-gone` (no live `Ui::PopupMenu` or `Ui::DropdownMenu`),
 `no-such-item` (no row has this full name; an empty name matches none),
 `several-items` (an ambiguous name binds no row) and `item-disabled`.
 
@@ -243,7 +244,8 @@ Before any key and after every Down it checks the binding, in this order:
 - `item-stale`: the row left the Menu or its accessible name changed.
 - `several-items` or `item-disabled`: a recheck by name. The recheck never
   adopts the target it finds.
-- `menu-gone`: the popup is no longer open for input.
+- `menu-gone`: the menu is no longer open for input (a popup not
+  `PopupMenuReady`, a dropdown hidden or fading out).
 
 It then sends `Qt::Key_Down` through `Test::PressKey` until the captured row is
 the Menu's selected row with source Keyboard. It sends at most `bound` Downs,
@@ -259,8 +261,9 @@ A reading owns nothing and stays printable after its objects die. Nothing is
 read after the Return, because the product may destroy the menu from it:
 `activated()` means the key was sent, never that a callback ran or a product
 state changed. Return reaches the row's `handleKeyPress`, its
-`setClicked(Keyboard)`, `PopupMenu::handleTriggered` and finally
-`ItemBase::trigger()`. A callback connected with `ItemBase::setActionTriggered`
+`setClicked(Keyboard)`, `PopupMenu::handleTriggered` (for a dropdown
+`DropdownMenu::handleTriggered`, which starts the menu's fade first) and
+finally `ItemBase::trigger()`. A callback connected with `ItemBase::setActionTriggered`
 is direct, so it has run when the helper returns. An ordinary text row callback is queued, so it runs a turn later. Assert the
 product outcome in a later `then` or a bounded wait. The helper owns nothing
 and needs no cleanup; the selection its Downs moved and the menu's close on
@@ -269,7 +272,7 @@ Return are the product's own.
 ### Verification
 
 `AppendMenuItemActivationSelfTest` is the design-level proof of this route.
-It runs in five Runner stages over popups of its own, parented to the primary
+It runs in six Runner stages over menus of its own, parented to the primary
 window, with one custom row class modeled on `AboutAction`:
 
 1. Lookup: the custom row's exact binding and full name, an ordinary sibling
@@ -286,12 +289,135 @@ window, with one custom row class modeled on `AboutAction`:
    guarded `Ui::PostponeCall`, which the Down's settlement drains. It
    destroys the popup (`menu-gone`) or stashes its Menu (`menu-replaced`). No
    Return is sent and no callback runs.
-5. Teardown, which `Runner::onFinish` repeats.
+5. Dropdown: an ordinary row of a `Ui::DropdownMenu` on the primary window,
+   after an ordinary row and a separator, shown with `showAnimated()` and
+   driven in that same call. It is bound by its text, needs at least one
+   Down, its queued callback has run exactly once by the stage's `then`, and
+   no other callback runs. A second try right after the Return, while the
+   dropdown fades out, refuses `menu-gone` with no key.
+6. Teardown, which `Runner::onFinish` repeats.
 
 It needs no account, session or network. A missing primary window fails its
 first fixture-gate Check, and the later stages but the teardown are N/A.
 Approval needs every Check to PASS with no N/A. This page describes that
 design; executed results belong to the run's task evidence.
+
+## Dropdown menus
+
+### When to use it
+
+A `Ui::DropdownMenu` is a menu drawn inside its window as a child widget, not
+a popup window of its own. Examples: the group call panel's main menu
+(`Panel::showMainMenu()` in `calls_group_panel.cpp`, filled by `FillMenu()` in
+`calls_group_menu.cpp`; in the narrow panel of an ordinary voice chat it is
+the only way to Settings), the media viewer's "..." menu, and a poll answer's
+menu (`FillPollAnswerMenu`). Hand the dropdown to
+`ReadMenuItem(dropdown, name)` and `ActivateMenuItem(reading)`, just like a
+popup. An ordinary text row's accessible name is its text
+(`Ui::Menu::Action::accessibilityName()`), so use this route for ordinary
+dropdown rows too: `TriggerContextMenuAction` takes only a popup read by
+`OpenContextMenu`.
+
+### Preconditions and limits
+
+- Readings, refusals, timing and the self-test are those of
+  [Accessible custom rows](#accessible-custom-rows). Only "open for input"
+  differs: the dropdown must be visible and not fading out
+  (`InnerDropdown::isHiding()`). A fading dropdown has already hidden its
+  rows and no user can use it, so it is refused `menu-gone` with no key.
+- Do not wait for the rows to become visible.
+  `InnerDropdown::startShowAnimation()` hides them, and only a paint after
+  the show animation shows them again (`InnerDropdown::paintEvent`). In a
+  window that gets no paints they stay hidden. Keys select and activate
+  hidden rows.
+- It is not a Qt popup, so the [popup hold](test_popup_hold.md) does not
+  apply. It hides on a Leave of its own; on a Leave or a second left-button
+  release from a widget it watches (next subsection); when it loses focus
+  after taking it (`DropdownMenu::focusOutEvent`; the media viewer's dropdown
+  takes focus); and on macOS when its window is deactivated
+  (`macWindowDeactivateEvents()` in the `InnerDropdown` constructor). Open,
+  read and activate it in one stage action, as with a popup.
+
+### The Leave trap: opening it from a toggle
+
+`Test::Click` always ends with a `QEvent::Leave` to the widget it clicked.
+Many dropdowns watch the button that opened them: `Panel::showMainMenu()`
+installs the new menu as an event filter on the toggle
+(`installEventFilter(_menu)`) before `showAnimated()`. Check the product's
+opener for such a call. `InnerDropdown::eventFilter` turns the Leave into
+`InnerDropdown::otherLeave()`. That starts hiding the menu at once while its
+show animation runs (`hideAnimated()`), and otherwise on the next turn. So
+the click that opened the menu also closes it. A later stage finds no menu
+(the group call panel deletes its menu when the fade ends), and a same-turn
+`ActivateMenuItem` refuses the fading menu `menu-gone`.
+
+The way around: press and release the toggle yourself, each inside
+`Test::Settle`, with no Leave after them, like a real pointer that stays over
+the button. Then find the dropdown and drive its row in the same stage
+action. Do not send the toggle a Leave or another click while the menu is
+open: either one closes it. The toggle stays hovered until a later Leave; if
+a later check reads its pixels, send it one after the menu has closed. This
+is the hand-made route of
+`2026/12/03/keep-group-call-settings-from-stalling-sounds-while-the-microphone-permission-is-undecided`
+(`work/test.md`, "Panel menu").
+
+### Minimal use
+
+```cpp
+runner->add({
+	.name = u"panel menu: settings row"_q,
+	.run = [=] {
+		const auto toggle = state->toggle; // QPointer<QWidget>, alive here.
+		const auto local = QPointF(toggle->rect().center());
+		const auto global = QPointF(toggle->mapToGlobal(local));
+		Test::Settle([&] {
+			auto press = QMouseEvent(
+				QEvent::MouseButtonPress,
+				local,
+				global,
+				Qt::LeftButton,
+				Qt::LeftButton,
+				Qt::NoModifier);
+			QApplication::sendEvent(toggle.data(), &press);
+		});
+		if (toggle) {
+			Test::Settle([&] {
+				auto release = QMouseEvent(
+					QEvent::MouseButtonRelease,
+					local,
+					global,
+					Qt::LeftButton,
+					Qt::NoButton,
+					Qt::NoModifier);
+				QApplication::sendEvent(toggle.data(), &release);
+			});
+		}
+		// No QEvent::Leave: the menu watches the toggle.
+		const auto menus = Test::FindVisible<Ui::DropdownMenu>(state->window);
+		Test::Check(
+			menus.size() == 1,
+			u"panel menu: exactly one dropdown is open"_q,
+			u"menus=%1"_q.arg(menus.size()));
+		if (menus.size() != 1) {
+			return;
+		}
+		const auto row = Test::ReadMenuItem(
+			menus.front(),
+			tr::lng_group_call_settings(tr::now));
+		const auto key = Test::ActivateMenuItem(row);
+		Test::Check(
+			key.activated(),
+			u"panel menu: Return sent to the Settings row"_q,
+			Test::MenuItemReadingDetails(row)
+				+ u" "_q
+				+ Test::MenuItemActivationDetails(key));
+	},
+	.then = [=] {
+		// An ordinary row's callback is queued: assert its outcome here, or
+		// wait for it in a bounded until of a later stage.
+	},
+});
+```
 
 ## Menus built on a later turn
 

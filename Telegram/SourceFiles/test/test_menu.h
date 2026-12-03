@@ -430,16 +430,20 @@ struct MenuTrigger {
 	const QString &text);
 [[nodiscard]] QString MenuTriggerDetails(const MenuTrigger &trigger);
 
-// A custom row, read by its exact full accessible name and activated by real
-// keys (docs/helpers/test_menu.md#accessible-custom-rows).
+// A menu row of a Ui::PopupMenu or a Ui::DropdownMenu, read by its exact full
+// accessible name and activated by real keys
+// (docs/helpers/test_menu.md#accessible-custom-rows,
+// docs/helpers/test_menu.md#dropdown-menus).
 //
 // ReadMenuItem binds one enabled non-separator row by its whole accessible
-// name and keeps weak references to the popup, current Menu and row.
-// ActivateMenuItem checks the same row's membership, name and enabled state
-// before every key. It also requires
-// the popup ready - refusing menu-gone, menu-replaced, item-gone, item-stale,
-// several-items or item-disabled; a same-named replacement or a live row of
-// a replaced Menu is never taken for the captured one. It sends Down through
+// name and keeps weak references to the popup or dropdown (|popup|), its
+// current Menu and the row; anything else is menu-gone. ActivateMenuItem
+// checks the same row's membership, name and enabled state before every key.
+// It also requires the menu open for input - a popup PopupMenuReady, a
+// dropdown visible and not fading out (InnerDropdown::isHiding()) -
+// refusing menu-gone, menu-replaced, item-gone, item-stale, several-items or
+// item-disabled; a same-named replacement or a live row of a replaced Menu
+// is never taken for the captured one. It sends Down through
 // Test::PressKey until the captured row is the Menu's Keyboard-selected row,
 // at most |bound| (the Menu's actions, separators included) times, else
 // not-selected, then exactly one Return. Nothing is read after the Return:
@@ -541,16 +545,19 @@ struct MenuItemActivation {
 // asserted as a passing Check whose details print the reading.
 void AppendContextMenuReaderSelfTest(not_null<Runner*> runner);
 
-// The accessible-row route measuring itself, in five stages, over popups of
+// The accessible-row route measuring itself, in six stages, over menus of
 // its own parented to the primary window: lookup (an empty-text custom row
 // bound by its full name beside an ordinary sibling, while a missing name,
 // the label alone, a duplicate and a disabled row refuse with no key and the
 // old trigger refuses the label), activation (the row's callback runs exactly
 // once), lifetime before input and across a Down's settlement (destroyed
 // rows, destroyed popups and stashed Menus against same-named replacements),
-// and teardown. It needs no session or account; a missing primary window
-// fails the first stage's fixture-gate Check and makes every later stage but
-// the teardown N/A, and Runner::onFinish repeats the teardown's release.
+// a dropdown case (an ordinary row of a Ui::DropdownMenu shown the product
+// way runs its callback exactly once, and a second try while the dropdown
+// fades out refuses menu-gone with no key), and teardown. It needs no
+// session or account; a missing primary window fails the first stage's
+// fixture-gate Check and makes every later stage but the teardown N/A, and
+// Runner::onFinish repeats the teardown's release.
 void AppendMenuItemActivationSelfTest(not_null<Runner*> runner);
 
 } // namespace Test
