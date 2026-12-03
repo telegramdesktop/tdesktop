@@ -2,6 +2,7 @@
 
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "storage/storage_account.h"
 
 namespace SecretChats {
@@ -65,7 +66,7 @@ void Chat::discard(bool deleteHistory) {
 
 bool Chat::closeChat(bool notifyServer, bool deleteHistory) {
 	if (_state.state == State::Closed) {
-		return true;
+		return !deleteHistory || flushHistory(false);
 	}
 	return commitProtocolState(
 		[&] {
@@ -73,10 +74,14 @@ bool Chat::closeChat(bool notifyServer, bool deleteHistory) {
 		wipeKeys();
 		clearHandshake();
 		if (!wipeOutbox()
-			|| !session().local().clearDeferredSecretMessages(id())) {
+			|| !session().local().clearDeferredSecretMessages(id())
+			|| (deleteHistory && !_owner->clearHistory(id()))) {
 			return false;
 		}
 		afterProtocolCommit([=] {
+			if (deleteHistory) {
+				historyCleared();
+			}
 			syncPeer();
 			if (notifyServer) {
 				sendDiscard();

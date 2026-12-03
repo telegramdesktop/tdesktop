@@ -192,7 +192,7 @@ private:
 
 	void applyWaiting(const MTPDencryptedChatWaiting &data);
 	void applyReady(const MTPDencryptedChat &data);
-	void applyDiscarded(const MTPDencryptedChatDiscarded &data);
+	void applyDiscarded(bool deleteHistory);
 	void becomeReady();
 	bool closeChat(bool notifyServer, bool deleteHistory);
 	void markClosed();

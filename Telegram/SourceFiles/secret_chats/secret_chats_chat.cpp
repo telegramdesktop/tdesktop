@@ -607,7 +607,9 @@ void Chat::apply(const MTPEncryptedChat &chat) {
 	}, [&](const MTPDencryptedChat &data) {
 		applyReady(data);
 	}, [&](const MTPDencryptedChatDiscarded &data) {
-		applyDiscarded(data);
+		if (data.vid().v == rawId()) {
+			applyDiscarded(data.is_history_deleted());
+		}
 	}, [&](const MTPDencryptedChatRequested &data) {
 		LOG(("SecretChats Error: "
 			"got encryptedChatRequested for existing chat %1."
@@ -2859,8 +2861,16 @@ void Chat::maybeServeEarlyResend(const PendingInbound &message) {
 	});
 }
 
-void Chat::applyDiscarded(const MTPDencryptedChatDiscarded &data) {
-	markClosed();
+void Chat::applyDiscarded(bool deleteHistory) {
+	if (!closeChat(false, deleteHistory)) {
+		base::call_delayed(
+			1000,
+			[weak = base::make_weak(this), deleteHistory] {
+				if (weak) {
+					weak->applyDiscarded(deleteHistory);
+				}
+			});
+	}
 }
 
 void Chat::sendDiscard() {
