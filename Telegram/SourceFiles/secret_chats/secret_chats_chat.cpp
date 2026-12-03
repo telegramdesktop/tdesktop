@@ -1214,7 +1214,7 @@ void Chat::failSent(uint64 randomId, const MTP::Error &error) {
 	} else if (error.type() == u"ENCRYPTION_DECLINED"_q
 		|| error.type() == u"CHAT_ID_INVALID"_q
 		|| error.type() == u"ENCRYPTION_ID_INVALID"_q) {
-		markClosed();
+		_owner->applyClosedRpcError(this);
 		return;
 	}
 
@@ -2994,7 +2994,7 @@ void Chat::checkStillExists() {
 		if (error.type() == u"CHAT_ID_INVALID"_q
 			|| error.type() == u"ENCRYPTION_ID_INVALID"_q
 			|| error.type() == u"ENCRYPTION_DECLINED"_q) {
-			markClosed();
+			_owner->applyClosedRpcError(this);
 		}
 	}).send();
 }

@@ -148,6 +148,8 @@ public:
 		return (_qts < 0 && (_locked || _inboundStorageRefused)) ? 0 : _qts;
 	}
 	void seedQts(int32 qts);
+	void finishInitialDifference(int32 qts);
+	void applyClosedRpcError(not_null<Chat*> chat);
 	void applyDifference(
 		const QVector<MTPEncryptedMessage> &messages,
 		int32 stateQts,
@@ -308,6 +310,8 @@ private:
 	bool _deliveringDeletionActions = false;
 	bool _peerDeletionRetry = false;
 	bool _inboundStorageRefused = false;
+	base::flat_set<int32> _earlyClosedChats;
+	bool _initialDifferenceComplete = false;
 	base::flat_map<int32, bool> _differenceDiscards;
 	QVector<MTPEncryptedMessage> _refusedDifference;
 	int32 _refusedDifferenceQts = -1;

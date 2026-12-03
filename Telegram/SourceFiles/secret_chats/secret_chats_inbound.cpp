@@ -94,6 +94,27 @@ void Instance::drainPendingMessages() {
 	}
 }
 
+void Instance::applyClosedRpcError(not_null<Chat*> chat) {
+	if (_initialDifferenceComplete) {
+		chat->applyDiscarded(false);
+	} else {
+		_earlyClosedChats.emplace(chat->rawId());
+	}
+}
+
+void Instance::finishInitialDifference(int32 serverQts) {
+	if (_initialDifferenceComplete || _inboundStorageRefused
+		|| !updatesAllowed() || (serverQts > 0 && qts() < serverQts)) {
+		return;
+	}
+	_initialDifferenceComplete = true;
+	for (const auto rawId : base::take(_earlyClosedChats)) {
+		if (const auto chat = chatByRawId(rawId)) {
+			chat->applyDiscarded(false);
+		}
+	}
+}
+
 void Instance::applyDifference(
 		const QVector<MTPEncryptedMessage> &messages,
 		int32 stateQts,

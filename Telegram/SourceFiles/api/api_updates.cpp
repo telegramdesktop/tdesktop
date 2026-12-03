@@ -558,6 +558,7 @@ void Updates::stateDone(const MTPupdates_State &state) {
 		getDifference();
 	}
 
+	session().secretChats().finishInitialDifference(d.vqts().v);
 	if (_repeatStartPending && !simRestricted()) {
 		repeatStart();
 	} else {
@@ -601,6 +602,7 @@ void Updates::differenceDone(const MTPupdates_Difference &result) {
 		_noUpdatesTimer.callOnce(kNoUpdatesTimeout);
 
 		_ptsWaiter.setRequesting(false);
+		session().secretChats().finishInitialDifference(_updatesQts);
 		if (_repeatStartPending && !simRestricted()) {
 			repeatStart();
 		}
