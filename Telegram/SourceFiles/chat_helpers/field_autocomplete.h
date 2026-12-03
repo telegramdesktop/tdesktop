@@ -59,7 +59,7 @@ public:
 		QString query,
 		bool addInlineBots);
 
-	void showStickers(EmojiPtr emoji);
+	void showStickers(EmojiPtr emoji, bool localOnly);
 	[[nodiscard]] EmojiPtr stickersEmoji() const;
 
 	void setBoundings(QRect boundings);
@@ -182,6 +182,7 @@ private:
 	UserData *_user = nullptr;
 	ChannelData *_channel = nullptr;
 	EmojiPtr _emoji = nullptr;
+	bool _localStickersOnly = false;
 	uint64 _stickersSeed = 0;
 	Type _type = Type::Mentions;
 	QString _filter;

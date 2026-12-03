@@ -809,7 +809,7 @@ void StickersListWidget::searchForSets(
 		_filteredStickers = session().data().stickers().getListByEmoji(
 			std::move(emoji),
 			0,
-			true);
+			Data::Stickers::EmojiSuggestions::All);
 	}
 	if (_searchNextQuery != cleaned) {
 		toggleSearchLoading(false);

@@ -1468,8 +1468,8 @@ std::vector<not_null<DocumentData*>> Stickers::getPremiumList(uint64 seed) {
 std::vector<not_null<DocumentData*>> Stickers::getListByEmoji(
 		std::vector<EmojiPtr> emoji,
 		uint64 seed,
-		bool forceAllResults) {
-	const auto suggestions = forceAllResults
+		EmojiSuggestions source) {
+	const auto suggestions = (source == EmojiSuggestions::All)
 		? StickerSuggestions::All
 		: GetStickerSuggestions();
 	if (suggestions == StickerSuggestions::None) {
@@ -1531,8 +1531,10 @@ std::vector<not_null<DocumentData*>> Stickers::getListByEmoji(
 			}
 			const auto set = it->second.get();
 			if (set->emoji.empty()) {
-				setsToRequest.emplace(set->id, set->accessHash);
-				set->flags |= SetFlag::NotLoaded;
+				if (source != EmojiSuggestions::Local) {
+					setsToRequest.emplace(set->id, set->accessHash);
+					set->flags |= SetFlag::NotLoaded;
+				}
 				continue;
 			}
 			const auto my = (set->flags & SetFlag::Installed);
@@ -1578,7 +1580,7 @@ std::vector<not_null<DocumentData*>> Stickers::getListByEmoji(
 		session().api().requestStickerSets();
 	}
 
-	if (suggestions == StickerSuggestions::All) {
+	if (source != EmojiSuggestions::Local && suggestions == StickerSuggestions::All) {
 		const auto key = ranges::accumulate(
 			all,
 			QString(),
@@ -1593,7 +1595,7 @@ std::vector<not_null<DocumentData*>> Stickers::getListByEmoji(
 					document,
 					CreateOtherSortKey(document));
 			}
-		} else if (!forceAllResults) {
+		} else if (source == EmojiSuggestions::Default) {
 			return {};
 		}
 	}

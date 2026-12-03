@@ -280,10 +280,11 @@ public:
 
 	[[nodiscard]] std::vector<not_null<DocumentData*>> getPremiumList(
 		uint64 seed);
+	enum class EmojiSuggestions { Local, Default, All };
 	[[nodiscard]] std::vector<not_null<DocumentData*>> getListByEmoji(
 		std::vector<EmojiPtr> emoji,
 		uint64 seed,
-		bool forceAllResults = false);
+		EmojiSuggestions source = EmojiSuggestions::Default);
 	[[nodiscard]] auto getEmojiListFromSet(not_null<DocumentData*> document)
 		-> std::optional<std::vector<not_null<EmojiPtr>>>;
 
