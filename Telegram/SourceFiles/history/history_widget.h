@@ -1025,6 +1025,7 @@ private:
 
 	crl::time _saveDraftStart = 0;
 	bool _saveDraftText = false;
+	bool _draftHeldByRecording = false;
 	base::Timer _saveDraftTimer;
 	base::Timer _saveCloudDraftTimer;
 	rpl::lifetime _threadFieldVisibleLifetime;

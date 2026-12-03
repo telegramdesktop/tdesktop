@@ -58,6 +58,18 @@ struct MessageDraft {
 	Data::WebPageDraft webpage;
 };
 
+[[nodiscard]] inline MessageDraft MessageDraftFrom(
+		const Data::Draft *draft) {
+	return draft
+		? MessageDraft{
+			draft->reply,
+			draft->suggest,
+			draft->textWithTags,
+			draft->webpage,
+		}
+		: MessageDraft();
+}
+
 struct MessageDraftSource {
 	Fn<MessageDraft()> draft;
 	Fn<MessageCursor()> cursor;
