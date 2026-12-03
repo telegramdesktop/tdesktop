@@ -292,16 +292,24 @@ namespace {
 	return unsupported ? std::nullopt : std::make_optional(fields);
 }
 
-QByteArray SerializeMedia(const SecretApi::MTPDecryptedMessageMedia &media) {
+QByteArray SerializeMedia(
+		const SecretApi::MTPDecryptedMessageMedia &media,
+		const QByteArray &localFileReference) {
 	auto serialized = mtpBuffer();
 	media.write(serialized);
+	if (!localFileReference.isEmpty()) {
+		Expects(media.type()
+			== SecretApi::mtpc_decryptedMessageMediaExternalDocument);
+		MTP_bytes(localFileReference).write(serialized);
+	}
 	return QByteArray(
 		reinterpret_cast<const char*>(serialized.constData()),
 		serialized.size() * sizeof(mtpPrime));
 }
 
 std::optional<SecretApi::MTPDecryptedMessageMedia> ParseMedia(
-		const QByteArray &serialized) {
+		const QByteArray &serialized,
+		QByteArray *localFileReference) {
 	if (serialized.isEmpty() || (serialized.size() % 4 != 0)) {
 		return std::nullopt;
 	}
@@ -311,6 +319,17 @@ std::optional<SecretApi::MTPDecryptedMessageMedia> ParseMedia(
 	auto result = SecretApi::MTPDecryptedMessageMedia();
 	if (!result.read(from, end)) {
 		return std::nullopt;
+	}
+	auto reference = MTPbytes();
+	if (from != end) {
+		const auto external = (result.type()
+			== SecretApi::mtpc_decryptedMessageMediaExternalDocument);
+		if (!external || !reference.read(from, end) || from != end) {
+			return std::nullopt;
+		}
+	}
+	if (localFileReference) {
+		*localFileReference = std::move(reference.v);
 	}
 	return result;
 }

@@ -35,7 +35,7 @@ struct MaterializedMedia {
 [[nodiscard]] std::optional<MaterializedMedia> MaterializeMedia(
 	not_null<Main::Session*> session,
 	const EnvelopeFile &file,
-	const SecretApi::MTPDecryptedMessageMedia &media,
+	const QByteArray &serialized,
 	TimeId date,
 	SecretChatId chatId,
 	TimeId destroyAt = 0,

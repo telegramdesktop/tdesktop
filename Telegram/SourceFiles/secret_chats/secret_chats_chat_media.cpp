@@ -203,17 +203,14 @@ void Chat::dropSendingMedia(int64 msgId, bool storageRemoved) {
 }
 
 HistoryItem *Chat::createMaterializedMediaItem(const HistoryRecord &record) {
-	const auto media = ParseMedia(record.mediaTl);
-	auto materialized = media
-		? MaterializeMedia(
-			&session(),
-			record.file,
-			*media,
-			record.date,
-			id(),
-			record.destroyAt,
-			{ record.msgId, record.randomId })
-		: std::nullopt;
+	auto materialized = MaterializeMedia(
+		&session(),
+		record.file,
+		record.mediaTl,
+		record.date,
+		id(),
+		record.destroyAt,
+		{ record.msgId, record.randomId });
 	if (!materialized) {
 		LOG(
 			("SecretChats Error: could not materialize media %1 "

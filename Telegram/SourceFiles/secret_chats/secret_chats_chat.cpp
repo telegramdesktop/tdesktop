@@ -758,7 +758,7 @@ void Chat::sendSticker(
 		.out = true,
 		.ttl = _state.ttl,
 		.date = date,
-		.mediaTl = SerializeMedia(media),
+		.mediaTl = SerializeMedia(media, document->fileReference()),
 		.replyToRandomId = replyToRandomId,
 	};
 

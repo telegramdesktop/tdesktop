@@ -218,7 +218,9 @@ void WipeUnsharedImagePixels(QImage &image) {
 [[nodiscard]] std::optional<MaterializedMedia> MaterializeExternal(
 		not_null<Main::Session*> session,
 		const SecretApi::
-			MTPDdecryptedMessageMediaExternalDocument &data) {
+			MTPDdecryptedMessageMediaExternalDocument &data,
+		const QByteArray &reference,
+		TimeId messageDate) {
 	if (!data.vid().v || !data.vdc_id().v || data.vsize().v <= 0) {
 		return std::nullopt;
 	}
@@ -226,12 +228,11 @@ void WipeUnsharedImagePixels(QImage &image) {
 		data.vid().v)) {
 		return MaterializedMedia{ .document = existing };
 	}
-	const auto reference = qba(data.vfile_reference());
 	const auto document = session->data().document(
 		data.vid().v,
 		data.vaccess_hash().v,
 		reference,
-		data.vdate().v,
+		data.vdate().v ? data.vdate().v : messageDate,
 		ConvertAttributes(data.vattributes().v),
 		qs(data.vmime_type()),
 		InlineImageLocation(),
@@ -248,14 +249,19 @@ void WipeUnsharedImagePixels(QImage &image) {
 std::optional<MaterializedMedia> MaterializeMedia(
 		not_null<Main::Session*> session,
 		const EnvelopeFile &file,
-		const SecretApi::MTPDecryptedMessageMedia &media,
+		const QByteArray &serialized,
 		TimeId date,
 		SecretChatId chatId,
 		TimeId destroyAt,
 		Storage::details::DeletionTarget target) {
-	const auto fields = ReadFileFields(media);
+	auto reference = QByteArray();
+	const auto media = ParseMedia(serialized, &reference);
+	if (!media) {
+		return std::nullopt;
+	}
+	const auto fields = ReadFileFields(*media);
 	if (!fields) {
-		const auto external = (media.type()
+		const auto external = (media->type()
 			== SecretApi::
 				mtpc_decryptedMessageMediaExternalDocument);
 		if (!external) {
@@ -263,7 +269,9 @@ std::optional<MaterializedMedia> MaterializeMedia(
 		}
 		return MaterializeExternal(
 			session,
-			media.c_decryptedMessageMediaExternalDocument());
+			media->c_decryptedMessageMediaExternalDocument(),
+			reference,
+			date);
 	}
 	return MaterializeFile(
 		session,
@@ -531,8 +539,7 @@ std::optional<SecretApi::MTPDecryptedMessageMedia> BuildExternalDocument(
 		SecretApi::MTP_photoSizeEmpty(MTP_string(QString())),
 		MTP_int(data.vdc_id().v),
 		MTP_vector<SecretApi::MTPDocumentAttribute>(
-			ConvertAttributesToSecret(data.vattributes().v)),
-		MTP_bytes(data.vfile_reference().v));
+			ConvertAttributesToSecret(data.vattributes().v)));
 }
 
 std::optional<SecretApi::MTPDecryptedMessageMedia> BuildExternalDocument(

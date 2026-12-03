@@ -49,9 +49,11 @@ struct FileFields {
 	const SecretApi::MTPDecryptedMessageMedia &media);
 
 [[nodiscard]] QByteArray SerializeMedia(
-	const SecretApi::MTPDecryptedMessageMedia &media);
+	const SecretApi::MTPDecryptedMessageMedia &media,
+	const QByteArray &localFileReference = {});
 [[nodiscard]] std::optional<SecretApi::MTPDecryptedMessageMedia> ParseMedia(
-	const QByteArray &serialized);
+	const QByteArray &serialized,
+	QByteArray *localFileReference = nullptr);
 [[nodiscard]] bool MediaNeedsFile(const QByteArray &serialized);
 
 } // namespace SecretChats
