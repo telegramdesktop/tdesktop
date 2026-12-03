@@ -7,8 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/dictionaries_manager.h"
 
-#ifndef TDESKTOP_DISABLE_SPELLCHECK
-
 #include "base/event_filter.h"
 #include "chat_helpers/spellchecker_common.h"
 #include "core/application.h"
@@ -468,5 +466,3 @@ void ManageDictionariesBox::prepare() {
 }
 
 } // namespace Ui
-
-#endif // !TDESKTOP_DISABLE_SPELLCHECK

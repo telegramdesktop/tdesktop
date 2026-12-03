@@ -7,8 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "chat_helpers/spellchecker_common.h"
 
-#ifndef TDESKTOP_DISABLE_SPELLCHECK
-
 #include "base/platform/base_platform_info.h"
 #include "base/weak_ptr.h"
 #include "base/zlib_help.h"
@@ -863,5 +861,3 @@ void Start(not_null<Main::Session*> session) {
 }
 
 } // namespace Spellchecker
-
-#endif // !TDESKTOP_DISABLE_SPELLCHECK

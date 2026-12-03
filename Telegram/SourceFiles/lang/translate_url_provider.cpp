@@ -27,12 +27,8 @@ namespace {
 }
 
 [[nodiscard]] QString DetectFromLanguage(const QString &text) {
-#ifndef TDESKTOP_DISABLE_SPELLCHECK
 	const auto result = Platform::Language::Recognize(text);
 	return result.known() ? result.twoLetterCode() : u"auto"_q;
-#else // TDESKTOP_DISABLE_SPELLCHECK
-	return u"auto"_q;
-#endif // !TDESKTOP_DISABLE_SPELLCHECK
 }
 
 [[nodiscard]] QString JsonValueToText(const QJsonValue &v) {

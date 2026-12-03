@@ -539,13 +539,9 @@ bool SkipTranslate(TextWithEntities textWithEntities) {
 	if (!hasLetters) {
 		return true;
 	}
-#ifndef TDESKTOP_DISABLE_SPELLCHECK
 	const auto result = Platform::Language::Recognize(text);
 	const auto skip = Core::App().settings().skipTranslationLanguages();
 	return result.known() && ranges::contains(skip, result);
-#else
-	return false;
-#endif
 }
 
 object_ptr<BoxContent> EditSkipTranslationLanguages() {

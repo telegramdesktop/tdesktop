@@ -13,10 +13,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text.h"
 #include "ui/widgets/fields/input_field.h"
 
-#ifndef TDESKTOP_DISABLE_SPELLCHECK
 #include "boxes/dictionaries_manager.h"
 #include "spellcheck/spelling_highlighter.h"
-#endif // TDESKTOP_DISABLE_SPELLCHECK
 
 #include <QtGui/QClipboard>
 
