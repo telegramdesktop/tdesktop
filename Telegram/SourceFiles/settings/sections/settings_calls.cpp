@@ -406,7 +406,8 @@ void BuildOtherSection(SectionBuilder &builder) {
 			Ui::NewBadge::AddAfterButtonText(
 				transcription,
 				tr::lng_settings_transcription(),
-				st::settingsButton);
+				st::settingsButton,
+				QDate(2026, 12, 3));
 		}
 	}
 

@@ -2724,13 +2724,6 @@ bool AttachWebView::disclaimerAccepted(const AttachWebViewBot &bot) const {
 	return _disclaimerAccepted.contains(bot.user);
 }
 
-bool AttachWebView::showMainMenuNewBadge(
-		const AttachWebViewBot &bot) const {
-	return bot.inMainMenu
-		&& bot.disclaimerRequired
-		&& !disclaimerAccepted(bot);
-}
-
 void AttachWebView::requestAddToMenu(
 		not_null<UserData*> bot,
 		Fn<void(AddToMenuResult, PeerTypes supported)> done) {

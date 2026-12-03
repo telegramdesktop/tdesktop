@@ -102,7 +102,14 @@ void AddAfterLabel(
 void AddAfterButtonText(
 		not_null<Ui::RpWidget*> button,
 		rpl::producer<QString> text,
-		const style::SettingsButton &st) {
+		const style::SettingsButton &st,
+		QDate firstPublicReleaseDateWithBadge,
+		int extraDays) {
+	const auto expires = firstPublicReleaseDateWithBadge.addMonths(2)
+		.addDays(extraDays);
+	if (QDate::currentDate() >= expires) {
+		return;
+	}
 	const auto badge = CreateNewBadge(
 		button,
 		tr::lng_premium_summary_new_badge());

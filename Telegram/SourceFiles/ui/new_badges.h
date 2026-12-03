@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "ui/text/custom_emoji_helper.h"
 
+#include <QtCore/QDate>
+
 namespace style {
 struct SettingsButton;
 } // namespace style
@@ -34,6 +36,8 @@ void AddAfterLabel(
 void AddAfterButtonText(
 	not_null<Ui::RpWidget*> button,
 	rpl::producer<QString> text,
-	const style::SettingsButton &st);
+	const style::SettingsButton &st,
+	QDate firstPublicReleaseDateWithBadge,
+	int extraDays = 0);
 
 } // namespace Ui::NewBadge
