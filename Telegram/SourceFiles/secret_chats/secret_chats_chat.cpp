@@ -1612,6 +1612,7 @@ void Chat::drainPendingInbound() {
 			return;
 		}
 		const auto seq = i->first;
+		next.ack = std::max(next.ack, _state.hisInSeqNo);
 		if (processInbound(std::move(next))
 			== InboundAdmission::RetryStorage) {
 			return;
