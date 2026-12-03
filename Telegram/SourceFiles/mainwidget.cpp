@@ -476,6 +476,9 @@ MainWidget::MainWidget(
 }
 
 MainWidget::~MainWidget() {
+	// ~HistoryWidget may stop a voice, don't handle that in a dying window.
+	lifetime().destroy();
+	_player.destroy();
 	if (_controller->activeChatCurrent()) {
 		session().api().saveCurrentDraftToCloud();
 	}
@@ -1040,6 +1043,7 @@ void MainWidget::playerHeightUpdated() {
 	if (!_playerHeight && _player->isHidden()) {
 		const auto state = Media::Player::instance()->getState(Media::Player::instance()->getActiveType());
 		if (!state.id || Media::Player::IsStoppedOrStopping(state.state)) {
+			_player->lifetime().destroy();
 			_player.destroyDelayed();
 		}
 	}
