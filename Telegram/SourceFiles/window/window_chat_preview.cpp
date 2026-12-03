@@ -29,7 +29,8 @@ constexpr auto kChatPreviewDelay = crl::time(1000);
 [[nodiscard]] bool SkipChatPreviewFor(Dialogs::Key key) {
 	const auto peer = key.peer();
 	const auto channel = peer ? peer->asChannel() : nullptr;
-	return channel && channel->isCommunity();
+	return (peer && peer->isSecretChat())
+		|| (channel && channel->isCommunity());
 }
 
 } // namespace
