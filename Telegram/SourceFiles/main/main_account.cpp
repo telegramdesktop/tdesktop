@@ -590,8 +590,11 @@ void Account::destroyMtpKeys(MTP::AuthKeysList &&keys) {
 	) | rpl::on_next([=] {
 		LOG(("MTP Info: all keys scheduled for destroy are destroyed."));
 		crl::on_main(this, [=] {
-			_mtpForKeysDestroy = nullptr;
-			local().writeMtpData();
+			if (_mtpForKeysDestroy
+				&& _mtpForKeysDestroy->getKeysForWrite().empty()) {
+				_mtpForKeysDestroy = nullptr;
+				local().writeMtpData();
+			}
 		});
 	}, _mtpForKeysDestroy->lifetime());
 }
