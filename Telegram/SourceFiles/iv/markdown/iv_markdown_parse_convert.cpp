@@ -9,15 +9,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <algorithm>
 #include <array>
-#include <cmark-gfm-core-extensions.h>
-#include <cmark-gfm-extension_api.h>
 #include <cstddef>
 #include <cstdint>
-#include <mutex>
+#include <limits>
 #include <utility>
 
 namespace Iv::Markdown {
 namespace {
+
+constexpr auto kParseMemoryLimit = std::size_t(120) * 1024 * 1024;
 
 void AddWarning(ParserState *state, QString warning) {
 	if (state && state->warnings && !warning.isEmpty()) {
@@ -25,98 +25,74 @@ void AddWarning(ParserState *state, QString warning) {
 	}
 }
 
-[[nodiscard]] QString FromCmarkString(const char *value) {
-	return value ? QString::fromUtf8(value) : QString();
+[[nodiscard]] const TMarkdownNode &Node(const ParsedTree &tree, int index) {
+	return tree.nodes[index];
 }
 
-[[nodiscard]] QString RawTypeString(cmark_node *node) {
-	return node ? FromCmarkString(cmark_node_get_type_string(node)) : QString();
+// cmark's getters gave empty strings for these fields, never null ones.
+[[nodiscard]] QString StringOf(
+		const ParsedTree &tree,
+		TMarkdownString value) {
+	static const auto kEmpty = char();
+	const auto data = value.length
+		? reinterpret_cast<const char*>(tree.strings + value.offset)
+		: &kEmpty;
+	return QString::fromUtf8(data, value.length);
 }
 
-[[nodiscard]] bool IsCoreNodeType(cmark_node_type type) {
-	constexpr auto kCoreTypes = std::array{
-		CMARK_NODE_DOCUMENT,
-		CMARK_NODE_BLOCK_QUOTE,
-		CMARK_NODE_LIST,
-		CMARK_NODE_ITEM,
-		CMARK_NODE_CODE_BLOCK,
-		CMARK_NODE_HTML_BLOCK,
-		CMARK_NODE_CUSTOM_BLOCK,
-		CMARK_NODE_PARAGRAPH,
-		CMARK_NODE_HEADING,
-		CMARK_NODE_THEMATIC_BREAK,
-		CMARK_NODE_FOOTNOTE_DEFINITION,
-		CMARK_NODE_TEXT,
-		CMARK_NODE_SOFTBREAK,
-		CMARK_NODE_LINEBREAK,
-		CMARK_NODE_CODE,
-		CMARK_NODE_HTML_INLINE,
-		CMARK_NODE_CUSTOM_INLINE,
-		CMARK_NODE_EMPH,
-		CMARK_NODE_STRONG,
-		CMARK_NODE_LINK,
-		CMARK_NODE_IMAGE,
-		CMARK_NODE_FOOTNOTE_REFERENCE,
-	};
-	return std::find(kCoreTypes.begin(), kCoreTypes.end(), type)
-		!= kCoreTypes.end();
+[[nodiscard]] bool IsTaskListItem(const TMarkdownNode &node) {
+	return (node.type == TMARKDOWN_NODE_ITEM)
+		&& (node.extension == TMARKDOWN_EXT_TASKLIST);
 }
 
-[[nodiscard]] QString CmarkKind(cmark_node *node) {
-	if (!node) {
-		return u"unknown"_q;
+[[nodiscard]] QString NodeTypeName(const TMarkdownNode &node) {
+	switch (node.type) {
+	case TMARKDOWN_NODE_NONE: return u"none"_q;
+	case TMARKDOWN_NODE_DOCUMENT: return u"document"_q;
+	case TMARKDOWN_NODE_BLOCK_QUOTE: return u"block_quote"_q;
+	case TMARKDOWN_NODE_LIST: return u"list"_q;
+	case TMARKDOWN_NODE_ITEM: return u"item"_q;
+	case TMARKDOWN_NODE_CODE_BLOCK: return u"code_block"_q;
+	case TMARKDOWN_NODE_HTML_BLOCK: return u"html_block"_q;
+	case TMARKDOWN_NODE_CUSTOM_BLOCK: return u"custom_block"_q;
+	case TMARKDOWN_NODE_PARAGRAPH: return u"paragraph"_q;
+	case TMARKDOWN_NODE_HEADING: return u"heading"_q;
+	case TMARKDOWN_NODE_THEMATIC_BREAK: return u"thematic_break"_q;
+	case TMARKDOWN_NODE_FOOTNOTE_DEFINITION: return u"footnote_definition"_q;
+	case TMARKDOWN_NODE_TABLE: return u"table"_q;
+	case TMARKDOWN_NODE_TABLE_ROW:
+		return node.table_header ? u"table_header"_q : u"table_row"_q;
+	case TMARKDOWN_NODE_TABLE_CELL: return u"table_cell"_q;
+	case TMARKDOWN_NODE_TEXT: return u"text"_q;
+	case TMARKDOWN_NODE_SOFTBREAK: return u"softbreak"_q;
+	case TMARKDOWN_NODE_LINEBREAK: return u"linebreak"_q;
+	case TMARKDOWN_NODE_CODE: return u"code"_q;
+	case TMARKDOWN_NODE_HTML_INLINE: return u"html_inline"_q;
+	case TMARKDOWN_NODE_CUSTOM_INLINE: return u"custom_inline"_q;
+	case TMARKDOWN_NODE_EMPH: return u"emph"_q;
+	case TMARKDOWN_NODE_STRONG: return u"strong"_q;
+	case TMARKDOWN_NODE_LINK: return u"link"_q;
+	case TMARKDOWN_NODE_IMAGE: return u"image"_q;
+	case TMARKDOWN_NODE_FOOTNOTE_REFERENCE: return u"footnote_reference"_q;
+	case TMARKDOWN_NODE_STRIKETHROUGH: return u"strikethrough"_q;
 	}
-	const auto type = cmark_node_get_type(node);
-	const auto raw = RawTypeString(node);
-	if (!IsCoreNodeType(type)) {
-		return raw.isEmpty() ? u"unknown"_q : raw;
-	}
-	switch (type) {
-	case CMARK_NODE_DOCUMENT: return u"document"_q;
-	case CMARK_NODE_BLOCK_QUOTE: return u"block_quote"_q;
-	case CMARK_NODE_LIST: return u"list"_q;
-	case CMARK_NODE_ITEM: return u"item"_q;
-	case CMARK_NODE_CODE_BLOCK: return u"code_block"_q;
-	case CMARK_NODE_HTML_BLOCK: return u"html_block"_q;
-	case CMARK_NODE_CUSTOM_BLOCK: return u"custom_block"_q;
-	case CMARK_NODE_PARAGRAPH: return u"paragraph"_q;
-	case CMARK_NODE_HEADING: return u"heading"_q;
-	case CMARK_NODE_THEMATIC_BREAK: return u"thematic_break"_q;
-	case CMARK_NODE_FOOTNOTE_DEFINITION:
-		return u"footnote_definition"_q;
-	case CMARK_NODE_TEXT: return u"text"_q;
-	case CMARK_NODE_SOFTBREAK: return u"softbreak"_q;
-	case CMARK_NODE_LINEBREAK: return u"linebreak"_q;
-	case CMARK_NODE_CODE: return u"code"_q;
-	case CMARK_NODE_HTML_INLINE: return u"html_inline"_q;
-	case CMARK_NODE_CUSTOM_INLINE: return u"custom_inline"_q;
-	case CMARK_NODE_EMPH: return u"emph"_q;
-	case CMARK_NODE_STRONG: return u"strong"_q;
-	case CMARK_NODE_LINK: return u"link"_q;
-	case CMARK_NODE_IMAGE: return u"image"_q;
-	case CMARK_NODE_FOOTNOTE_REFERENCE:
-		return u"footnote_reference"_q;
-	case CMARK_NODE_NONE: return u"none"_q;
-	}
-	return raw.isEmpty() ? u"unknown"_q : raw;
+	return u"unknown"_q;
 }
 
 [[nodiscard]] SourceRange NodeRange(
-		cmark_node *node,
+		const TMarkdownNode &node,
 		const std::vector<int> &lineStarts,
 		int sourceSize) {
-	return node
-		? RangeFromLineColumns(
-			lineStarts,
-			sourceSize,
-			cmark_node_get_start_line(node),
-			cmark_node_get_start_column(node),
-			cmark_node_get_end_line(node),
-			cmark_node_get_end_column(node))
-		: SourceRange();
+	return RangeFromLineColumns(
+		lineStarts,
+		sourceSize,
+		node.start_line,
+		node.start_column,
+		node.end_line,
+		node.end_column);
 }
 
-[[nodiscard, maybe_unused]] QString SourceSlice(
+[[nodiscard]] QString SourceSlice(
 		const QByteArray &source,
 		const SourceRange &range) {
 	if (!range.available) {
@@ -141,16 +117,6 @@ template <std::size_t Size>
 	return false;
 }
 
-[[nodiscard]] bool HasCmarkSourceRange(cmark_node *node) {
-	return node
-		&& cmark_node_get_start_line(node) > 0
-		&& cmark_node_get_end_line(node) > 0;
-}
-
-[[nodiscard]] bool IsBlockNodeType(cmark_node_type type) {
-	return (type & CMARK_NODE_TYPE_MASK) == CMARK_NODE_TYPE_BLOCK;
-}
-
 void MarkMaskRange(std::vector<bool> *mask, const SourceRange &range) {
 	if (!mask || !range.available) {
 		return;
@@ -163,35 +129,18 @@ void MarkMaskRange(std::vector<bool> *mask, const SourceRange &range) {
 	}
 }
 
-[[nodiscard]] bool IsMathMaskedNode(cmark_node *node) {
-	if (!node) {
-		return false;
+[[nodiscard]] bool IsMathMaskedNode(const TMarkdownNode &node) {
+	switch (node.type) {
+	case TMARKDOWN_NODE_CODE:
+	case TMARKDOWN_NODE_CODE_BLOCK:
+	case TMARKDOWN_NODE_HTML_INLINE:
+	case TMARKDOWN_NODE_HTML_BLOCK:
+		return true;
 	}
-	constexpr auto kMaskedTypes = std::array{
-		CMARK_NODE_CODE,
-		CMARK_NODE_CODE_BLOCK,
-		CMARK_NODE_HTML_INLINE,
-		CMARK_NODE_HTML_BLOCK,
-	};
-	const auto type = cmark_node_get_type(node);
-	return std::find(kMaskedTypes.begin(), kMaskedTypes.end(), type)
-		!= kMaskedTypes.end();
+	return false;
 }
 
-[[nodiscard]] bool IsTaskListItem(cmark_node *node) {
-	if (!node
-		|| cmark_node_get_type(node) != CMARK_NODE_ITEM
-		|| RawTypeString(node) != u"tasklist"_q) {
-		return false;
-	}
-	return true;
-}
-
-[[nodiscard]] bool IsBlockForMathParent(cmark_node *node) {
-	if (!node) {
-		return false;
-	}
-	const auto kind = CmarkKind(node);
+[[nodiscard]] bool IsBlockForMathParent(const QString &kind) {
 	static const auto kBlockKinds = std::array{
 		u"paragraph"_q,
 		u"heading"_q,
@@ -207,20 +156,16 @@ void MarkMaskRange(std::vector<bool> *mask, const SourceRange &range) {
 		u"table_cell"_q,
 		u"footnote_definition"_q,
 	};
-	if (IsAnyKind(kind, kBlockKinds)) {
-		return true;
-	}
-	const auto type = cmark_node_get_type(node);
-	return !IsCoreNodeType(type)
-		&& IsBlockNodeType(type)
-		&& HasCmarkSourceRange(node);
+	return IsAnyKind(kind, kBlockKinds);
 }
 
-void RecordCapabilities(cmark_node *node, ParserState *state) {
-	if (!node || !state || !state->stats) {
+void RecordCapabilities(
+		const TMarkdownNode &node,
+		const QString &kind,
+		ParserState *state) {
+	if (!state || !state->stats) {
 		return;
 	}
-	const auto kind = CmarkKind(node);
 	static const auto kTableKinds = std::array{
 		u"table"_q,
 		u"table_header"_q,
@@ -249,81 +194,56 @@ void RecordCapabilities(cmark_node *node, ParserState *state) {
 	return false;
 }
 
-[[nodiscard]] NodeKind ExtensionNodeKind(const QString &raw) {
-	struct Entry {
-		QString name;
-		NodeKind kind = NodeKind::Unsupported;
-	};
-	static const auto kEntries = std::array{
-		Entry{ u"strikethrough"_q, NodeKind::Strike },
-		Entry{ u"table"_q, NodeKind::Table },
-		Entry{ u"table_header"_q, NodeKind::TableRow },
-		Entry{ u"table_row"_q, NodeKind::TableRow },
-		Entry{ u"table_cell"_q, NodeKind::TableCell },
-	};
-	for (const auto &entry : kEntries) {
-		if (raw == entry.name) {
-			return entry.kind;
-		}
+[[nodiscard]] NodeKind NodeKindFor(const TMarkdownNode &node) {
+	switch (node.type) {
+	case TMARKDOWN_NODE_DOCUMENT: return NodeKind::Document;
+	case TMARKDOWN_NODE_BLOCK_QUOTE: return NodeKind::Blockquote;
+	case TMARKDOWN_NODE_LIST: return NodeKind::List;
+	case TMARKDOWN_NODE_ITEM: return NodeKind::ListItem;
+	case TMARKDOWN_NODE_CODE_BLOCK: return NodeKind::CodeBlock;
+	case TMARKDOWN_NODE_HTML_BLOCK: return NodeKind::HtmlBlock;
+	case TMARKDOWN_NODE_PARAGRAPH: return NodeKind::Paragraph;
+	case TMARKDOWN_NODE_HEADING: return NodeKind::Heading;
+	case TMARKDOWN_NODE_THEMATIC_BREAK: return NodeKind::ThematicBreak;
+	case TMARKDOWN_NODE_FOOTNOTE_DEFINITION:
+		return NodeKind::FootnoteDefinition;
+	case TMARKDOWN_NODE_TABLE: return NodeKind::Table;
+	case TMARKDOWN_NODE_TABLE_ROW: return NodeKind::TableRow;
+	case TMARKDOWN_NODE_TABLE_CELL: return NodeKind::TableCell;
+	case TMARKDOWN_NODE_TEXT: return NodeKind::Text;
+	case TMARKDOWN_NODE_SOFTBREAK: return NodeKind::SoftBreak;
+	case TMARKDOWN_NODE_LINEBREAK: return NodeKind::LineBreak;
+	case TMARKDOWN_NODE_CODE: return NodeKind::InlineCode;
+	case TMARKDOWN_NODE_HTML_INLINE: return NodeKind::HtmlInline;
+	case TMARKDOWN_NODE_EMPH: return NodeKind::Emphasis;
+	case TMARKDOWN_NODE_STRONG: return NodeKind::Strong;
+	case TMARKDOWN_NODE_LINK: return NodeKind::Link;
+	case TMARKDOWN_NODE_FOOTNOTE_REFERENCE:
+		return NodeKind::FootnoteReference;
+	case TMARKDOWN_NODE_STRIKETHROUGH: return NodeKind::Strike;
 	}
 	return NodeKind::Unsupported;
 }
 
-[[nodiscard]] NodeKind NodeKindFor(cmark_node *node) {
-	if (!node) {
-		return NodeKind::Unsupported;
-	}
-	const auto type = cmark_node_get_type(node);
-	switch (type) {
-	case CMARK_NODE_DOCUMENT: return NodeKind::Document;
-	case CMARK_NODE_BLOCK_QUOTE: return NodeKind::Blockquote;
-	case CMARK_NODE_LIST: return NodeKind::List;
-	case CMARK_NODE_ITEM: return NodeKind::ListItem;
-	case CMARK_NODE_CODE_BLOCK: return NodeKind::CodeBlock;
-	case CMARK_NODE_HTML_BLOCK: return NodeKind::HtmlBlock;
-	case CMARK_NODE_PARAGRAPH: return NodeKind::Paragraph;
-	case CMARK_NODE_HEADING: return NodeKind::Heading;
-	case CMARK_NODE_THEMATIC_BREAK: return NodeKind::ThematicBreak;
-	case CMARK_NODE_FOOTNOTE_DEFINITION: return NodeKind::FootnoteDefinition;
-	case CMARK_NODE_TEXT: return NodeKind::Text;
-	case CMARK_NODE_SOFTBREAK: return NodeKind::SoftBreak;
-	case CMARK_NODE_LINEBREAK: return NodeKind::LineBreak;
-	case CMARK_NODE_CODE: return NodeKind::InlineCode;
-	case CMARK_NODE_HTML_INLINE: return NodeKind::HtmlInline;
-	case CMARK_NODE_EMPH: return NodeKind::Emphasis;
-	case CMARK_NODE_STRONG: return NodeKind::Strong;
-	case CMARK_NODE_LINK: return NodeKind::Link;
-	case CMARK_NODE_FOOTNOTE_REFERENCE: return NodeKind::FootnoteReference;
-	default: break;
-	}
-	return ExtensionNodeKind(RawTypeString(node));
-}
-
-[[nodiscard]] ListKind ListKindFor(cmark_node *node) {
-	return (node && cmark_node_get_list_type(node) == CMARK_ORDERED_LIST)
+[[nodiscard]] ListKind ListKindFor(const TMarkdownNode &node) {
+	return (node.list_type == TMARKDOWN_ORDERED_LIST)
 		? ListKind::Ordered
 		: ListKind::Bullet;
 }
 
-[[nodiscard]] ListDelimiter ListDelimiterFor(cmark_node *node) {
-	if (!node) {
-		return ListDelimiter::None;
-	}
-	switch (cmark_node_get_list_delim(node)) {
-	case CMARK_PERIOD_DELIM: return ListDelimiter::Period;
-	case CMARK_PAREN_DELIM: return ListDelimiter::Parenthesis;
-	case CMARK_NO_DELIM: return ListDelimiter::None;
+[[nodiscard]] ListDelimiter ListDelimiterFor(const TMarkdownNode &node) {
+	switch (node.list_delimiter) {
+	case TMARKDOWN_PERIOD_DELIM: return ListDelimiter::Period;
+	case TMARKDOWN_PAREN_DELIM: return ListDelimiter::Parenthesis;
 	}
 	return ListDelimiter::None;
 }
 
-[[nodiscard]] TaskState TaskStateFor(cmark_node *node) {
+[[nodiscard]] TaskState TaskStateFor(const TMarkdownNode &node) {
 	if (!IsTaskListItem(node)) {
 		return TaskState::None;
 	}
-	return cmark_gfm_extensions_get_tasklist_item_checked(node)
-		? TaskState::Checked
-		: TaskState::Unchecked;
+	return node.task_checked ? TaskState::Checked : TaskState::Unchecked;
 }
 
 [[nodiscard]] TableAlignment TableAlignmentFor(uint8_t value) {
@@ -335,40 +255,27 @@ void RecordCapabilities(cmark_node *node, ParserState *state) {
 	}
 }
 
-[[nodiscard]] std::vector<TableAlignment> TableAlignmentsFor(cmark_node *node) {
+[[nodiscard]] std::vector<TableAlignment> TableAlignmentsFor(
+		const ParsedTree &tree,
+		const TMarkdownNode &node) {
 	auto result = std::vector<TableAlignment>();
-	if (!node) {
-		return result;
-	}
-	const auto columns = cmark_gfm_extensions_get_table_columns(node);
-	if (!columns) {
-		return result;
-	}
+	const auto columns = node.alignments.length;
 	result.reserve(columns);
-	const auto alignments = cmark_gfm_extensions_get_table_alignments(node);
-	for (auto i = uint16_t(0); i != columns; ++i) {
-		result.push_back(
-			alignments
-				? TableAlignmentFor(alignments[i])
-				: TableAlignment::None);
+	for (auto i = uint32_t(0); i != columns; ++i) {
+		result.push_back(TableAlignmentFor(
+			tree.strings[node.alignments.offset + i]));
 	}
 	return result;
 }
 
-[[nodiscard]] bool TableRowIsHeader(cmark_node *node) {
-	return node && cmark_gfm_extensions_get_table_row_is_header(node) != 0;
-}
-
-[[nodiscard]] int TableCellColumn(cmark_node *node) {
-	if (!node) {
-		return -1;
-	}
+[[nodiscard]] int TableCellColumn(const ParsedTree &tree, int index) {
 	auto result = 0;
-	for (auto previous = cmark_node_previous(node); previous;) {
-		if (NodeKindFor(previous) == NodeKind::TableCell) {
+	for (auto previous = Node(tree, index).prev; previous >= 0;) {
+		const auto &node = Node(tree, previous);
+		if (NodeKindFor(node) == NodeKind::TableCell) {
 			++result;
 		}
-		previous = cmark_node_previous(previous);
+		previous = node.prev;
 	}
 	return result;
 }
@@ -464,20 +371,22 @@ void RecordCapabilities(cmark_node *node, ParserState *state) {
 }
 
 void FillNodeAttributes(
-		cmark_node *node,
+		const ParsedTree &tree,
+		int index,
 		ParserState *state,
 		MarkdownNode *out) {
+	const auto &node = Node(tree, index);
 	switch (out->kind) {
 	case NodeKind::Text:
 	case NodeKind::InlineCode:
-		out->text = FromCmarkString(cmark_node_get_literal(node));
+		out->text = StringOf(tree, node.literal);
 		break;
 	case NodeKind::CodeBlock:
-		out->text = FromCmarkString(cmark_node_get_literal(node));
-		out->info = FromCmarkString(cmark_node_get_fence_info(node));
+		out->text = StringOf(tree, node.literal);
+		out->info = StringOf(tree, node.info);
 		break;
 	case NodeKind::HtmlBlock: {
-		out->raw = FromCmarkString(cmark_node_get_literal(node));
+		out->raw = StringOf(tree, node.literal);
 		const auto trimmed = out->raw.trimmed();
 		if (trimmed.startsWith(u"<!--"_q) && trimmed.endsWith(u"-->"_q)) {
 			out->htmlBlockKind = HtmlBlockKind::Comment;
@@ -508,41 +417,43 @@ void FillNodeAttributes(
 		}
 	} break;
 	case NodeKind::HtmlInline:
-		out->raw = FromCmarkString(cmark_node_get_literal(node));
+		out->raw = StringOf(tree, node.literal);
 		break;
 	case NodeKind::SoftBreak:
 	case NodeKind::LineBreak:
 		out->text = u"\n"_q;
 		break;
 	case NodeKind::Heading:
-		out->headingLevel = cmark_node_get_heading_level(node);
+		out->headingLevel = node.heading_level;
 		break;
 	case NodeKind::List:
 		out->listKind = ListKindFor(node);
 		out->listDelimiter = ListDelimiterFor(node);
-		out->listStart = cmark_node_get_list_start(node);
-		out->tight = cmark_node_get_list_tight(node) != 0;
+		out->listStart = node.list_start;
+		out->tight = (node.list_tight != 0);
 		break;
 	case NodeKind::ListItem:
 		out->taskState = TaskStateFor(node);
 		break;
 	case NodeKind::Table:
-		out->tableAlignments = TableAlignmentsFor(node);
+		out->tableAlignments = TableAlignmentsFor(tree, node);
 		break;
 	case NodeKind::TableRow:
-		out->tableHeader = TableRowIsHeader(node);
+		out->tableHeader = (node.table_header != 0);
 		break;
 	case NodeKind::TableCell:
-		out->tableColumn = TableCellColumn(node);
+		out->tableColumn = TableCellColumn(tree, index);
 		break;
 	case NodeKind::Link:
-		out->url = FromCmarkString(cmark_node_get_url(node));
-		out->title = FromCmarkString(cmark_node_get_title(node));
+		out->url = StringOf(tree, node.url);
+		out->title = StringOf(tree, node.title);
 		break;
 	case NodeKind::FootnoteReference:
 		out->raw = SourceSlice(state->normalizedSource, out->range);
-		if (const auto parent = cmark_node_parent_footnote_def(node)) {
-			out->footnoteLabel = FromCmarkString(cmark_node_get_literal(parent));
+		if (node.footnote_definition >= 0) {
+			out->footnoteLabel = StringOf(
+				tree,
+				Node(tree, node.footnote_definition).literal);
 		}
 		if (out->footnoteLabel.isEmpty()) {
 			out->footnoteLabel = ExtractFootnoteLabel(out->raw, false);
@@ -550,7 +461,7 @@ void FillNodeAttributes(
 		break;
 	case NodeKind::FootnoteDefinition:
 		out->raw = SourceSlice(state->normalizedSource, out->range);
-		out->footnoteLabel = FromCmarkString(cmark_node_get_literal(node));
+		out->footnoteLabel = StringOf(tree, node.literal);
 		if (out->footnoteLabel.isEmpty()) {
 			out->footnoteLabel = ExtractFootnoteLabel(out->raw, true);
 		}
@@ -560,211 +471,48 @@ void FillNodeAttributes(
 	}
 }
 
-void EnsureCmarkExtensionsRegistered() {
-	static std::once_flag once;
-	std::call_once(once, [] {
-		cmark_gfm_core_extensions_ensure_registered();
-	});
-}
-
-// cmark allocates a couple of hundred bytes of heap for every node it
-// creates, and several markdown constructs create multiple nodes per
-// input byte (nested block quotes, dense lists, emphasis runs), so a
-// hostile multi-megabyte source transiently allocates gigabytes on the
-// main thread before any post-parse limit is consulted. Parsing runs
-// under this budget instead: when the running total crosses the limit,
-// the allocator raises an abort flag and keeps serving allocations, and
-// the parser polls that flag at checkpoints
-// (cmark_parser_set_allocation_abort_flag) chosen so that stopping
-// there leaves every temporary on a normal cleanup path. Nothing is
-// unwound from inside the parser, so nothing is leaked or half-freed,
-// and cmark_parser_finish() frees the partial tree and returns NULL.
-constexpr auto kCmarkParseMemoryLimit = std::size_t(128) * 1024 * 1024;
-
-// Headroom between the flag tripping and the next parser checkpoint:
-// one checkpoint gap can still finish a single inline step or grow a
-// content buffer bounded by the maximal line, so this keeps the real
-// peak close to the limit.
-constexpr auto kCmarkParseMemoryReserve = std::size_t(8) * 1024 * 1024;
-
-static_assert(
-	kCmarkParseMemoryLimit > kCmarkParseMemoryReserve,
-	"the trip threshold limit - reserve must not wrap");
-
-struct CmarkBudget {
-	cmark_mem base; // must stay the first member: nodes store &base
-	cmark_mem *fallback = nullptr;
-	int *abortFlag = nullptr;
-	std::size_t used = 0;
-	std::size_t limit = 0;
-};
-
-// Outlives every parsed tree: nodes keep the cmark_mem pointer they
-// were created with, and freeing them after the parse goes through the
-// same table. Parsed trees exist only on the main thread, one at a time.
-CmarkBudget BudgetInstance = {
-	{},
-	nullptr,
-	nullptr,
-	0,
-	0,
-};
-
-// Every budgeted allocation is prefixed with this header so that free
-// and realloc know the exact accounted size without any platform
-// specific usable-size API (which is not available everywhere the
-// project builds). The size and alignment keep the payload exactly as
-// aligned as the underlying allocator's own result.
-struct alignas(16) CmarkAllocationHeader {
-	std::size_t size = 0; // accounted bytes: header + payload
-};
-
-static_assert(sizeof(CmarkAllocationHeader) == 16, "keep payload aligned");
-
-void *BudgetCalloc(std::size_t count, std::size_t size) {
-	auto &budget = BudgetInstance;
-	const auto payload = count * size;
-	const auto total = payload + sizeof(CmarkAllocationHeader);
-	// Compare in additive form so no subtraction can wrap; the additions
-	// cannot overflow, because cmark allocation sizes stay far below
-	// SIZE_MAX.
-	if (budget.abortFlag
-		&& budget.used + total
-			> budget.limit - kCmarkParseMemoryReserve) {
-		*budget.abortFlag = 1;
-	}
-	const auto header = static_cast<CmarkAllocationHeader *>(
-		budget.fallback->calloc(1, total));
-	budget.used += total;
-	header->size = total;
-	return header + 1;
-}
-
-void *BudgetRealloc(void *ptr, std::size_t size) {
-	auto &budget = BudgetInstance;
-	const auto oldHeader = ptr
-		? static_cast<CmarkAllocationHeader *>(ptr) - 1
-		: nullptr;
-	const auto oldTotal = oldHeader ? oldHeader->size : 0;
-	const auto total = size + sizeof(CmarkAllocationHeader);
-	if (budget.abortFlag
-		&& budget.used + total
-			> oldTotal + budget.limit - kCmarkParseMemoryReserve) {
-		*budget.abortFlag = 1;
-	}
-	const auto header = static_cast<CmarkAllocationHeader *>(
-		budget.fallback->realloc(oldHeader, total));
-	if (total >= oldTotal) {
-		budget.used += total - oldTotal;
-	} else {
-		budget.used -= oldTotal - total;
-	}
-	header->size = total;
-	return header + 1;
-}
-
-void BudgetFree(void *ptr) {
-	auto &budget = BudgetInstance;
-	if (!ptr) {
-		return;
-	}
-	const auto header = static_cast<CmarkAllocationHeader *>(ptr) - 1;
-	// Accounting stays exact whether or not a parse is running: every
-	// wrapped allocation added exactly its total, so freeing one can
-	// always subtract it back.
-	budget.used -= header->size;
-	budget.fallback->free(header);
-}
-
-cmark_node *RunUnguardedCmarkParse(
-		int parserOptions,
-		const char *data,
-		std::size_t size,
-		int *abortFlag) {
-	constexpr auto kExtensions = std::array<const char *, 5>{
-		"table",
-		"strikethrough",
-		"autolink",
-		"tagfilter",
-		"tasklist",
-	};
-	const auto parser = cmark_parser_new_with_mem(
-		parserOptions,
-		&BudgetInstance.base);
-	if (!parser) {
-		return nullptr;
-	}
-	cmark_parser_set_allocation_abort_flag(parser, abortFlag);
-	for (const auto name : kExtensions) {
-		const auto extension = cmark_find_syntax_extension(name);
-		if (!extension
-			|| !cmark_parser_attach_syntax_extension(parser, extension)) {
-			cmark_parser_free(parser);
-			return nullptr;
-		}
-	}
-	cmark_parser_feed(parser, data, size);
-	// On an aborted parse finish() frees the partial tree itself and
-	// leaves the parser in a clean reusable state.
-	const auto root = cmark_parser_finish(parser);
-	cmark_parser_free(parser);
-	return root;
-}
-
 } // namespace
 
-void ParserDeleter::operator()(cmark_parser *parser) const {
-	if (parser) {
-		cmark_parser_free(parser);
-	}
+void DocumentDeleter::operator()(TMarkdownDocument *document) const {
+	tmarkdown_free(document);
 }
 
-void NodeDeleter::operator()(cmark_node *node) const {
-	if (node) {
-		cmark_node_free(node);
-	}
-}
-
-BudgetedParseResult RunBudgetedCmarkParse(
+BudgetedParseResult RunBudgetedParse(
 		const QByteArray &source,
-		int parserOptions) {
-	EnsureCmarkExtensionsRegistered();
-
-	auto abortFlag = int(0);
-
-	auto &budget = BudgetInstance;
-	budget.fallback = cmark_get_default_mem_allocator();
-	budget.base.calloc = &BudgetCalloc;
-	budget.base.realloc = &BudgetRealloc;
-	budget.base.free = &BudgetFree;
-	budget.used = 0;
-	budget.limit = kCmarkParseMemoryLimit;
-	budget.abortFlag = &abortFlag;
-
-	const auto root = RunUnguardedCmarkParse(
-		parserOptions,
-		source.constData(),
+		uint32_t parserOptions) {
+	auto document = DocumentPointer(tmarkdown_parse(
+		reinterpret_cast<const uint8_t*>(source.constData()),
 		std::size_t(source.size()),
-		&abortFlag);
-
-	// Detach the flag before returning: the returned tree keeps
-	// allocating lazily through this allocator while Telegram walks it
-	// (getters like cmark_node_get_literal copy literals on first
-	// call), and past this return the flag's storage no longer exists.
-	budget.abortFlag = nullptr;
-
+		parserOptions,
+		TMARKDOWN_EXT_ALL,
+		kParseMemoryLimit));
 	auto result = BudgetedParseResult();
-	result.overMemoryLimit = (abortFlag != 0);
-	result.root = result.overMemoryLimit ? nullptr : root;
+	const auto status = tmarkdown_status(document.get());
+	result.overMemoryLimit = (status == TMARKDOWN_MEMORY_LIMIT);
+	if (status != TMARKDOWN_OK) {
+		return result;
+	}
+	auto count = std::size_t();
+	const auto nodes = tmarkdown_nodes(document.get(), &count);
+	if (!nodes
+		|| !count
+		|| count > std::size_t(std::numeric_limits<int>::max())) {
+		return result;
+	}
+	result.tree.nodes = nodes;
+	result.tree.count = int(count);
+	result.tree.strings = tmarkdown_strings(document.get(), nullptr);
+	result.tree.document = std::move(document);
 	return result;
 }
 
 bool CollectScanMetadata(
-		cmark_node *node,
+		const ParsedTree &tree,
+		int index,
 		ParserState *state,
 		int depth) {
 	const auto &limits = ParseLimitsForIv();
-	if (!node || !state || state->failed) {
+	if (index < 0 || index >= tree.count || !state || state->failed) {
 		return false;
 	}
 	if (state->stats) {
@@ -779,20 +527,22 @@ bool CollectScanMetadata(
 			return FailScanMetadata(state, u"too-many-cmark-nodes"_q);
 		}
 	}
-	RecordCapabilities(node, state);
+	const auto &node = Node(tree, index);
+	const auto kind = NodeTypeName(node);
+	RecordCapabilities(node, kind, state);
 	const auto range = NodeRange(
 		node,
 		state->lineStarts,
 		static_cast<int>(state->normalizedSource.size()));
-	if (IsBlockForMathParent(node) && state->scanBlocks) {
-		state->scanBlocks->push_back(MathScanBlock{ range, CmarkKind(node) });
+	if (IsBlockForMathParent(kind) && state->scanBlocks) {
+		state->scanBlocks->push_back(MathScanBlock{ range, kind });
 	}
 	if (IsMathMaskedNode(node)) {
 		MarkMaskRange(state->mask, range);
 	}
-	for (auto child = cmark_node_first_child(node); child;) {
-		const auto next = cmark_node_next(child);
-		if (!CollectScanMetadata(child, state, depth + 1)) {
+	for (auto child = node.first_child; child >= 0;) {
+		const auto next = Node(tree, child).next;
+		if (!CollectScanMetadata(tree, child, state, depth + 1)) {
 			return false;
 		}
 		child = next;
@@ -811,31 +561,33 @@ QString NormalizeParsedFragmentId(QString fragment) {
 }
 
 bool ConvertNode(
-		cmark_node *node,
+		const ParsedTree &tree,
+		int index,
 		ParserState *state,
 		int depth,
 		MarkdownNode *out) {
 	const auto &limits = ParseLimitsForIv();
-	if (!node || !state || !out || state->failed) {
+	if (index < 0 || index >= tree.count || !state || !out || state->failed) {
 		return false;
 	}
 	if (depth > limits.maxNesting) {
 		return FailScanMetadata(state, u"cmark-nesting-too-deep"_q);
 	}
+	const auto &node = Node(tree, index);
 	out->kind = NodeKindFor(node);
 	out->range = NodeRange(
 		node,
 		state->lineStarts,
 		static_cast<int>(state->normalizedSource.size()));
 	if (out->kind == NodeKind::Unsupported) {
-		out->unsupportedKind = CmarkKind(node);
+		out->unsupportedKind = NodeTypeName(node);
 		out->raw = SourceSlice(state->normalizedSource, out->range);
 	}
-	FillNodeAttributes(node, state, out);
-	for (auto child = cmark_node_first_child(node); child;) {
-		const auto next = cmark_node_next(child);
+	FillNodeAttributes(tree, index, state, out);
+	for (auto child = node.first_child; child >= 0;) {
+		const auto next = Node(tree, child).next;
 		auto converted = MarkdownNode();
-		if (!ConvertNode(child, state, depth + 1, &converted)) {
+		if (!ConvertNode(tree, child, state, depth + 1, &converted)) {
 			return false;
 		}
 		out->children.push_back(std::move(converted));

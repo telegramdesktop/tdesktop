@@ -767,26 +767,24 @@ void NormalizeDisplayMathBlocks(
 ParseResult ParseMarkdownForIv(ValidatedMarkdownSource source) {
 	const auto &limits = ParseLimitsForIv();
 	auto mask = std::vector<bool>(source.normalized.size(), false);
-	const auto parserOptions = CMARK_OPT_DEFAULT
-		| CMARK_OPT_SOURCEPOS
-		| CMARK_OPT_FOOTNOTES
-		| CMARK_OPT_STRIKETHROUGH_DOUBLE_TILDE;
+	const auto parserOptions = uint32_t(TMARKDOWN_OPT_DEFAULT
+		| TMARKDOWN_OPT_SOURCEPOS
+		| TMARKDOWN_OPT_FOOTNOTES
+		| TMARKDOWN_OPT_STRIKETHROUGH_DOUBLE_TILDE);
 	// The parse runs under a memory budget: without it a hostile source
 	// can transiently allocate gigabytes inside cmark before any of the
 	// post-parse limits below is ever consulted.
-	const auto budgeted = RunBudgetedCmarkParse(
-		source.normalized,
-		parserOptions);
+	const auto budgeted = RunBudgetedParse(source.normalized, parserOptions);
 	if (budgeted.overMemoryLimit) {
 		return Failure(
 			std::move(source.sourceName),
 			u"cmark-memory-limit"_q);
-	} else if (!budgeted.root) {
+	} else if (!budgeted.tree.count) {
 		return Failure(
 			std::move(source.sourceName),
 			u"cmark-parser-failed"_q);
 	}
-	auto root = NodePointer(budgeted.root);
+	const auto &tree = budgeted.tree;
 	auto document = EmptyDocument(std::move(source.sourceName));
 	document.sourceText = std::move(source.decoded);
 	auto scanBlocks = std::vector<MathScanBlock>();
@@ -799,7 +797,7 @@ ParseResult ParseMarkdownForIv(ValidatedMarkdownSource source) {
 		&document.stats,
 		&document.warnings,
 	};
-	if (!CollectScanMetadata(root.get(), &state, 0)) {
+	if (!CollectScanMetadata(tree, 0, &state, 0)) {
 		return Failure(std::move(document.sourceName), std::move(state.error));
 	}
 	if (!ExtractMathRegions(
@@ -813,11 +811,7 @@ ParseResult ParseMarkdownForIv(ValidatedMarkdownSource source) {
 			&error)) {
 		return Failure(std::move(document.sourceName), std::move(error));
 	}
-	if (!ConvertNode(
-			root.get(),
-			&state,
-			0,
-			&document.document)) {
+	if (!ConvertNode(tree, 0, &state, 0, &document.document)) {
 		return Failure(
 			std::move(document.sourceName),
 			state.error.isEmpty()

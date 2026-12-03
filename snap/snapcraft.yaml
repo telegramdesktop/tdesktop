@@ -529,24 +529,26 @@ parts:
     rust-channel: 1.96.1
     override-build: |
       cargo init --lib --vcs none --name tdesktop_rust
-      printf 'pub use ::tlottie;\npub use ::wallet_engine;\npub use ::tinyasr;\npub use ::tinylid;\npub use ::tmath_c;\n' > src/lib.rs
+      printf 'pub use ::tlottie;\npub use ::wallet_engine;\npub use ::tinyasr;\npub use ::tinylid;\npub use ::tmath_c;\npub use ::tmarkdown_c;\n' > src/lib.rs
       cargo add --path ../../tlottie/src --features c-api
       cargo add --path ../../wallet-engine/src
       cargo add --path ../../tinyasr/src --features c-api
       cargo add --path ../../tinylid/src --features c-api
       cargo add --path ../../tmath/src/ffi
+      cargo add --path ../../tmarkdown/src/ffi
       cargo rustc --lib --release \
         --crate-type staticlib --crate-type cdylib \
         -- --print native-static-libs
       LIBDIR="$CRAFT_PART_INSTALL/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR"
       INCLUDEDIR="$CRAFT_PART_INSTALL/usr/include"
-      mkdir -p "$LIBDIR" "$INCLUDEDIR/tlottie" "$INCLUDEDIR/wallet_engine" "$INCLUDEDIR/tinyasr" "$INCLUDEDIR/tinylid" "$INCLUDEDIR/tmath"
+      mkdir -p "$LIBDIR" "$INCLUDEDIR/tlottie" "$INCLUDEDIR/wallet_engine" "$INCLUDEDIR/tinyasr" "$INCLUDEDIR/tinylid" "$INCLUDEDIR/tmath" "$INCLUDEDIR/tmarkdown"
       cp target/release/libtdesktop_rust.a "$LIBDIR/libtdesktop_rust.a"
       cp ../../tlottie/src/include/tlottie.h "$INCLUDEDIR/tlottie/tlottie.h"
       cp ../../tinyasr/src/include/tinyasr.h "$INCLUDEDIR/tinyasr/tinyasr.h"
       cp ../../tinylid/src/include/tinylid.h "$INCLUDEDIR/tinylid/tinylid.h"
       cp ../../tmath/src/include/tmath.h "$INCLUDEDIR/tmath/"
       cp -R ../../tmath/src/replay/. "$INCLUDEDIR/tmath/"
+      cp ../../tmarkdown/src/include/tmarkdown.h "$INCLUDEDIR/tmarkdown/"
       cargo run --manifest-path ../../wallet-engine/src/bindgen/cpp/bindgen/Cargo.toml --locked -- \
         --library --out-dir "$INCLUDEDIR/wallet_engine" \
         target/release/libtdesktop_rust.so
@@ -556,6 +558,7 @@ parts:
       - tinyasr
       - tinylid
       - tmath
+      - tmarkdown
     prime: [-./*]
 
   tlottie:
@@ -600,6 +603,14 @@ parts:
     source: https://github.com/desktop-app/tmath.git
     source-depth: 1
     source-commit: 07d318749f99f6fb876d94191fb816595eb32eb3
+    source-submodules: []
+    plugin: nil
+    prime: [-./*]
+
+  tmarkdown:
+    source: https://github.com/desktop-app/tmarkdown.git
+    source-depth: 1
+    source-commit: dd7cf4866be733acc1e22becc257143f4720c198
     source-submodules: []
     plugin: nil
     prime: [-./*]

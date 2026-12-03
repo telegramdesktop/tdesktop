@@ -10,5 +10,5 @@
 cd "$1" || exit
 binding=$2
 shift 2
-sources=( '(' -path './tlottie/*' -o -path './wallet-engine/*' -o -path './tmath/*' ')' ! -path '*/target/*' ! -path '*/.git/*' )
+sources=( '(' -path './tlottie/*' -o -path './wallet-engine/*' -o -path './tmath/*' -o -path './tmarkdown/*' ')' ! -path '*/target/*' ! -path '*/.git/*' )
 find . '(' '(' ! '(' "$@" -o -path "./$binding/src/wallet_engine/wallet_engine.cpp" -o '(' "${sources[@]}" ')' ')' -type f ')' -o '(' -empty ! '(' -type f "${sources[@]}" ')' ')' ')' -delete

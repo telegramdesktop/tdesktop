@@ -10,23 +10,25 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/markdown/iv_markdown_math.h"
 #include "iv/markdown/iv_markdown_parse.h"
 
-#include <cmark-gfm.h>
+#include <tmarkdown.h>
 
 #include <memory>
 #include <vector>
 
 namespace Iv::Markdown {
 
-struct ParserDeleter {
-	void operator()(cmark_parser *parser) const;
+struct DocumentDeleter {
+	void operator()(TMarkdownDocument *document) const;
 };
 
-struct NodeDeleter {
-	void operator()(cmark_node *node) const;
-};
+using DocumentPointer = std::unique_ptr<TMarkdownDocument, DocumentDeleter>;
 
-using ParserPointer = std::unique_ptr<cmark_parser, ParserDeleter>;
-using NodePointer = std::unique_ptr<cmark_node, NodeDeleter>;
+struct ParsedTree {
+	DocumentPointer document;
+	const TMarkdownNode *nodes = nullptr;
+	int count = 0;
+	const uint8_t *strings = nullptr;
+};
 
 struct ParserState {
 	const QByteArray &normalizedSource;
@@ -47,31 +49,24 @@ struct ParsedDetailsBlock {
 };
 
 struct BudgetedParseResult {
-	cmark_node *root = nullptr;
+	ParsedTree tree;
 	bool overMemoryLimit = false;
 };
 
-// Runs the whole cmark parse (parser construction, extension attach,
-// feed and finish) under a memory budget. cmark allocates a couple of
-// hundred bytes of heap per node and several markdown constructs create
-// multiple nodes per input byte, so without a budget a hostile source of
-// a few megabytes transiently allocates gigabytes on the main thread
-// before any Telegram-side limit is consulted. When cmark heap usage
-// crosses the limit, the parser stops at its next abort checkpoint,
-// frees everything through normal cleanup paths and finish() returns
-// NULL. The returned root (on success) stays owned by the budgeted
-// allocator until it is freed with cmark_node_free().
-[[nodiscard]] BudgetedParseResult RunBudgetedCmarkParse(
+// tmarkdown drops a parse past the limit, so hostile input can't hold GBs.
+[[nodiscard]] BudgetedParseResult RunBudgetedParse(
 	const QByteArray &source,
-	int parserOptions);
+	uint32_t parserOptions);
 
 [[nodiscard]] bool CollectScanMetadata(
-	cmark_node *node,
+	const ParsedTree &tree,
+	int node,
 	ParserState *state,
 	int depth);
 [[nodiscard]] QString NormalizeParsedFragmentId(QString fragment);
 [[nodiscard]] bool ConvertNode(
-	cmark_node *node,
+	const ParsedTree &tree,
+	int node,
 	ParserState *state,
 	int depth,
 	MarkdownNode *out);
