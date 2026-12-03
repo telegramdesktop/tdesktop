@@ -1119,16 +1119,32 @@ project skips these steps):
 2. When it reports `build_required`, build Debug with `BUILD`. Nothing is
    rebuilt otherwise. A failure in the project's own code is fixed by amending
    the commit that introduced it: this task's commits after an ordinary sync,
-   any project commit after a base rebase. Use `git commit --fixup` and a
-   non-interactive autosquash rebase, then `source-begin` to refresh the
-   task refs. A failure in the base's own code, which does not build by
+   any project commit after a base rebase. Use `git commit --fixup <commit>`
+   and an in-place autosquash that keeps empty commits,
+   `git -c sequence.editor=: rebase -i --autosquash --empty=keep <commit>^`,
+   then `source-begin` to refresh the task refs; it follows the rewritten
+   commits one for one, so do not reorder, drop or add commits in that
+   rebase. A failure in the base's own code, which does not build by
    itself, is fixed in one new commit with a plain `Fix build.`-style subject
    that touches only files no project commit changes; run `source-begin` so
    the task refs include it, then
    `project-sync --onto <base> --base-fix <commit>`, which moves it first on
-   the branch, directly on the base, and reports it as `base_fix`. When a sync
-   reports `rewrite_discarded`, another checkout published first and the base
-   rebase was undone: redo it with `--onto`, and redo its build fixes.
+   the branch, directly on the base, and reports it as `base_fix`.
+
+   When a sync reports `rewrite_discarded`, another checkout published first
+   and the base rebase was undone: redo it with `--onto` if that sync had
+   none, and redo its build fixes, including fixups squashed into commits
+   from before the rebase. The task's commits made after the rebase stay:
+   the sync replays them last, on top of the redone history and its base
+   rebase. If one of them conflicts there, the sync changes nothing. Then
+   note the commits that `HEAD` and `refs/ai-tasks/<TASK_ID>/rewrite-to`
+   point at; the later commits are the range between them, which the reflog
+   also keeps. Reset the branch to `rewrite-to`, update the submodules, and
+   run `source-begin` and the same `project-sync`, which now has nothing
+   later to replay. Cherry-pick the noted range onto the result, resolving
+   the conflict and moving any submodule commits it pins onto the new pins,
+   then run `source-begin` again. A sync needs a clean checkout with the
+   submodules at their pins.
 3. Run `workspace.py project-push --task <TASK_ID>`, with `--rewritten` after
    a base rebase, and `--base-fix <base_fix> --base <remote>/<branch>` when a
    base fix exists: that fix is fast-forwarded onto the base branch first.

@@ -8847,6 +8847,116 @@ class ProjectBranchTest(unittest.TestCase):
 		self.assertEqual(workspace.source_changed_paths(first), [])
 		self.assertIsNone(self.switch(first, slot, PROJECT)["base_refresh"])
 
+	def test_switch_recreates_a_deleted_project_branch_for_its_base_refresh(self):
+		first = self.clone("first")
+		slot = self.switch_slot()
+		write_project_task(slot, TASK_A, PROJECT, "approved", "2026-10-28")
+		commit_task(first, TASK_A, "first.txt", "first-module.txt")
+		git(first, "push", "--quiet", "private", f"HEAD:refs/heads/{PROJECT}")
+		release = self.public_release(first, alpha=False)
+		git(self.private, "update-ref", "-d", f"refs/heads/{PROJECT}")
+		git(first, "config", "remote.private.prune", "false")
+
+		refresh = self.switch(first, slot, PROJECT)["base_refresh"]
+		self.assertNotIn("error", refresh)
+		self.assertEqual(refresh["onto"], "origin/dev")
+		self.assertEqual(git(first, "rev-parse", "HEAD^"), release)
+		self.assertEqual(self.shared_tip(), git(first, "rev-parse", "HEAD"))
+
+	def test_switch_refreshes_a_deleted_project_branch_that_left_alpha(self):
+		first = self.clone("first")
+		slot = self.switch_slot()
+		write_project_task(slot, TASK_A, PROJECT, "approved", "2026-10-28")
+		commit_task(first, TASK_A, "first.txt")
+		git(first, "push", "--quiet", "private", f"HEAD:refs/heads/{PROJECT}")
+		self.public_release(first, alpha=False)
+		self.assertEqual(
+			self.switch(first, slot, PROJECT)["base_refresh"]["onto"], "origin/dev",
+		)
+		release = self.public_release(version="v1.0.2")
+		second = self.clone("second")
+		git(second, "remote", "add", "origin", str(self.root / "public.git"))
+		git(self.private, "update-ref", "-d", f"refs/heads/{PROJECT}")
+		git(second, "config", "remote.private.prune", "false")
+
+		refresh = self.switch(second, slot, PROJECT)["base_refresh"]
+		self.assertNotIn("error", refresh)
+		self.assertEqual(refresh["onto"], "origin/dev")
+		self.assertEqual(git(second, "rev-parse", "HEAD^"), release)
+		self.assertEqual(git(second, "log", "-1", "--format=%s"), "Add first.txt")
+		self.assertEqual(self.shared_tip(), git(second, "rev-parse", "HEAD"))
+
+	def test_switch_enters_a_deleted_project_branch_after_a_late_module_push_failure(self):
+		first = self.clone("first")
+		slot = self.switch_slot()
+		write_project_task(slot, TASK_A, PROJECT, "approved", "2026-10-28")
+		commit_task(first, TASK_A, "first.txt")
+		git(first, "push", "--quiet", "private", f"HEAD:refs/heads/{PROJECT}")
+		self.public_release(first, alpha=False)
+		self.switch(first, slot, PROJECT)
+		release = self.public_release(version="v1.0.2")
+		second = self.clone("second")
+		git(second, "remote", "add", "origin", str(self.root / "public.git"))
+		commit_task(second, TASK_A, "second.txt", "second-module.txt")
+		git(self.private, "update-ref", "-d", f"refs/heads/{PROJECT}")
+		git(second, "config", "remote.private.prune", "false")
+		push = workspace.push_branch
+
+		def rejected(repo, remote, revision, branch, **options):
+			if remote == "origin" and branch == PROJECT:
+				raise workspace.WorkspaceError("Pushing dep net was rejected")
+			return push(repo, remote, revision, branch, **options)
+
+		with mock.patch.object(workspace, "push_branch", side_effect=rejected):
+			with self.assertRaisesRegex(workspace.WorkspaceError, "Pushing dep net was rejected"):
+				self.switch(second, slot, PROJECT)
+		self.assertEqual(self.shared_tip(), git(second, "rev-parse", "HEAD"))
+		self.assertEqual(
+			git(self.dep, "rev-parse", f"refs/heads/_staging/{PROJECT}/xps-first"),
+			git(second, "rev-parse", "HEAD:dep"),
+		)
+		self.assertIsNone(self.switch(second, slot, PROJECT)["base_refresh"])
+		self.assertEqual(git(second, "rev-parse", "HEAD~2"), release)
+		self.assertEqual(self.shared_tip(), git(second, "rev-parse", "HEAD"))
+
+		git(self.dep, "branch", PROJECT, git(second, "rev-parse", "HEAD:dep"))
+		git(first / "dep", "fetch", "--quiet", "origin")
+		release = self.public_release(version="v1.0.3", alpha=False)
+		git(self.private, "update-ref", "-d", f"refs/heads/{PROJECT}")
+		git(first, "switch", "--quiet", "--detach", "private/alpha")
+		git(first, "branch", "--quiet", "-D", PROJECT)
+		with mock.patch.object(workspace, "push_branch", side_effect=rejected):
+			with self.assertRaisesRegex(workspace.WorkspaceError, "Pushing dep net was rejected"):
+				self.switch(first, slot, PROJECT)
+		self.assertEqual(git(first, "rev-parse", "HEAD"), release)
+		self.assertEqual(self.shared_tip(), release)
+		self.assertIsNone(self.switch(first, slot, PROJECT)["base_refresh"])
+		self.assertEqual(git(first, "rev-parse", "HEAD"), release)
+		self.assertEqual(self.shared_tip(), release)
+
+	def test_switch_restores_the_branch_when_a_module_push_fails_after_the_parent(self):
+		first = self.clone("first")
+		slot = self.switch_slot()
+		write_project_task(slot, TASK_A, PROJECT, "approved", "2026-10-28")
+		commit_task(first, TASK_A, "first.txt", "first-module.txt")
+		git(first, "push", "--quiet", "private", f"HEAD:refs/heads/{PROJECT}")
+		self.public_release(first)
+		head = git(first, "rev-parse", "HEAD")
+		push = workspace.push_branch
+
+		def rejected(repo, remote, revision, branch, **options):
+			if remote == "origin" and branch == PROJECT:
+				raise workspace.WorkspaceError("Pushing dep net was rejected")
+			return push(repo, remote, revision, branch, **options)
+
+		with mock.patch.object(workspace, "push_branch", side_effect=rejected):
+			refresh = self.switch(first, slot, PROJECT)["base_refresh"]
+		self.assertIn("Pushing dep net was rejected", refresh["error"])
+		self.assertIsNone(refresh["onto"])
+		self.assertNotIn("previous_tip", refresh)
+		self.assertNotEqual(self.shared_tip(), head)
+		self.assertEqual(git(first, "rev-parse", "HEAD"), head)
+
 	def test_switch_moves_a_project_onto_alpha_when_its_task_needs_it(self):
 		first = self.clone("first")
 		slot = self.switch_slot()
@@ -9364,6 +9474,224 @@ class ProjectBranchTest(unittest.TestCase):
 		self.push(second, second_slot, "xps-second", TASK_B, rewritten=True)
 		self.assertEqual(
 			git(self.private, "show", f"refs/heads/{PROJECT}:third.txt"), "third",
+		)
+
+	def test_a_rewritten_push_creates_a_deleted_project_branch(self):
+		first = self.clone("first")
+		slot = project_slot(self.root, TASK_A, "xps-first")
+		begin_task(first, TASK_A)
+		commit_task(first, TASK_A, "first.txt")
+		git(first, "push", "--quiet", "private", f"HEAD:refs/heads/{PROJECT}")
+		base_tip, _ = self.advance_base()
+		git(self.private, "update-ref", "-d", f"refs/heads/{PROJECT}")
+		git(first, "config", "remote.private.prune", "false")
+
+		self.sync(first, slot, "xps-first", TASK_A, onto="private/alpha")
+		self.push(first, slot, "xps-first", TASK_A, rewritten=True)
+		self.assertEqual(git(first, "rev-parse", "HEAD^"), base_tip)
+		self.assertEqual(self.shared_tip(), git(first, "rev-parse", "HEAD"))
+
+	def move_shared_branch(self):
+		third = self.clone("third")
+		write_file(third, "third.txt", "third\n")
+		git(third, "add", "third.txt")
+		git(third, "commit", "-m", f"Third\n\nTask: {TASK_A}")
+		git(third, "push", "--quiet", "private", f"HEAD:refs/heads/{PROJECT}")
+
+	def test_a_discard_keeps_task_commits_made_after_the_rebase(self):
+		first, first_slot, second, second_slot = self.two_checkouts()
+		self.push(first, first_slot, "xps-first", TASK_A)
+		self.advance_base()
+		self.sync(second, second_slot, "xps-second", TASK_B, onto="private/alpha")
+		commit_task(second, TASK_B, "base.txt", "later-module.txt")
+		self.move_shared_branch()
+
+		result = self.sync(
+			second, second_slot, "xps-second", TASK_B, onto="private/alpha",
+		)
+		self.assertTrue(result["rewrite_discarded"])
+		self.assertEqual(git(second, "show", "HEAD:third.txt"), "third")
+		green = workspace.task_ref(second, TASK_B, "green")
+		for revision in ("HEAD", green):
+			self.assertEqual(git(second, "show", f"{revision}:base.txt"), "base.txt")
+		pin = git(second, "rev-parse", "HEAD:dep")
+		self.assertEqual(
+			git(second / "dep", "show", f"{pin}:later-module.txt"), "later-module.txt",
+		)
+		self.push(second, second_slot, "xps-second", TASK_B, rewritten=True)
+		self.assertEqual(self.shared_tip(), git(second, "rev-parse", "HEAD"))
+		self.assertEqual(git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"), pin)
+
+	def test_a_discard_keeps_later_commits_through_build_fixes(self):
+		first, first_slot, second, second_slot = self.two_checkouts()
+		self.push(first, first_slot, "xps-first", TASK_A)
+		self.advance_base()
+		self.sync(second, second_slot, "xps-second", TASK_B, onto="private/alpha")
+		commit_task(second, TASK_B, "later.txt")
+		write_file(second, "fix.txt", "fix\n")
+		git(second, "add", "fix.txt")
+		git(second, "commit", "-m", "Fix build.")
+		fix = git(second, "rev-parse", "HEAD")
+		self.run_task(
+			workspace.command_source_begin, second, second_slot, "xps-second",
+			task=TASK_B,
+		)
+		self.sync(
+			second, second_slot, "xps-second", TASK_B,
+			onto="private/alpha", base_fix=fix,
+		)
+		target = git(second, "log", "-1", "--format=%H", "--", "second.txt")
+		write_file(second, "second.txt", "second.txt, fixed\n")
+		git(second, "add", "second.txt")
+		git(second, "commit", "--quiet", f"--fixup={target}")
+		git(
+			second, "-c", "sequence.editor=:", "rebase", "--quiet", "--interactive",
+			"--autosquash", "--empty=keep", f"{target}^",
+		)
+		self.run_task(
+			workspace.command_source_begin, second, second_slot, "xps-second",
+			task=TASK_B,
+		)
+		self.move_shared_branch()
+
+		result = self.sync(
+			second, second_slot, "xps-second", TASK_B, onto="private/alpha",
+		)
+		self.assertTrue(result["rewrite_discarded"])
+		green = workspace.task_ref(second, TASK_B, "green")
+		for revision in ("HEAD", green):
+			self.assertEqual(git(second, "show", f"{revision}:later.txt"), "later.txt")
+		self.assertEqual(git(second, "show", "HEAD:third.txt"), "third")
+		self.assertEqual(git(second, "ls-tree", "--name-only", "HEAD", "--", "fix.txt"), "")
+
+	def test_a_discard_that_cannot_replay_a_later_commit_changes_nothing(self):
+		first, first_slot, second, second_slot = self.two_checkouts()
+		self.push(first, first_slot, "xps-first", TASK_A)
+		self.advance_base()
+		self.sync(second, second_slot, "xps-second", TASK_B, onto="private/alpha")
+		commit_task(second, TASK_B, "third.txt")
+		self.move_shared_branch()
+		head = git(second, "rev-parse", "HEAD")
+		module_head = git(second / "dep", "rev-parse", "HEAD")
+		refs = [
+			(second, "base"), (second, "green"), (second, "run"), (second, "shared"),
+			(second, "rewrite-from"), (second, "rewrite-to"),
+			(second / "dep", "shared"), (second / "dep", "rewrite-from"),
+		]
+		before = [workspace.task_ref(repo, TASK_B, name) for repo, name in refs]
+
+		with self.assertRaisesRegex(workspace.WorkspaceError, "conflicts in: third.txt"):
+			self.sync(second, second_slot, "xps-second", TASK_B, onto="private/alpha")
+		self.assertEqual(git(second, "rev-parse", "HEAD"), head)
+		self.assertEqual(git(second, "branch", "--show-current"), PROJECT)
+		self.assertEqual(git(second / "dep", "rev-parse", "HEAD"), module_head)
+		self.assertEqual(workspace.source_changed_paths(second), [])
+		self.assertEqual(
+			[workspace.task_ref(repo, TASK_B, name) for repo, name in refs], before,
+		)
+
+	def test_a_discard_builds_later_module_work_on_the_live_module_branch(self):
+		first = self.clone("first")
+		second = self.clone("second")
+		first_slot = project_slot(self.root, TASK_A, "xps-first")
+		second_slot = project_slot(self.root, TASK_B, "xps-second")
+		begin_task(first, TASK_A)
+		begin_task(second, TASK_B)
+		commit_task(first, TASK_A, "first.txt")
+		commit_task(second, TASK_B, "second.txt")
+		self.push(first, first_slot, "xps-first", TASK_A)
+		self.public_release(second, alpha=False)
+		self.sync(second, second_slot, "xps-second", TASK_B, onto="origin/dev")
+		commit_task(second, TASK_B, "later.txt", "later-module.txt")
+		peer = self.root / "peer-dep"
+		git(self.root, "clone", "--quiet", str(self.dep), str(peer))
+		write_file(peer, "peer-module.txt", "peer\n")
+		git(peer, "add", "peer-module.txt")
+		git(peer, "commit", "-m", "Add peer-module.txt")
+		git(peer, "push", "--quiet", "origin", f"HEAD:refs/heads/{PROJECT}")
+		peer_tip = git(peer, "rev-parse", "HEAD")
+		self.move_shared_branch()
+
+		result = self.sync(second, second_slot, "xps-second", TASK_B, onto="origin/dev")
+		self.assertTrue(result["rewrite_discarded"])
+		green = workspace.task_ref(second, TASK_B, "green")
+		for revision in ("HEAD", green):
+			self.assertEqual(git(second, "show", f"{revision}:later.txt"), "later.txt")
+		self.assertEqual(git(second, "show", "HEAD:third.txt"), "third")
+		pin = git(second, "rev-parse", "HEAD:dep")
+		self.assertEqual(git(second / "dep", "rev-parse", f"{pin}^"), peer_tip)
+		retry = self.sync(second, second_slot, "xps-second", TASK_B, onto="origin/dev")
+		self.assertFalse(retry["rewrite_discarded"])
+		self.assertFalse(retry["build_required"])
+		self.push(second, second_slot, "xps-second", TASK_B, rewritten=True)
+		self.assertEqual(self.shared_tip(), git(second, "rev-parse", "HEAD"))
+		self.assertEqual(git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"), pin)
+
+	def test_a_discard_stops_on_a_module_branch_its_later_work_cannot_build_on(self):
+		first = self.clone("first")
+		slot = project_slot(self.root, TASK_A, "xps-first")
+		begin_task(first, TASK_A)
+		commit_task(first, TASK_A, "first.txt")
+		peer = self.root / "peer-dep"
+		git(self.root, "clone", "--quiet", str(self.dep), str(peer))
+		self.advance_base()
+		self.sync(first, slot, "xps-first", TASK_A, onto="private/alpha")
+		commit_task(first, TASK_A, "later.txt", "later-module.txt")
+		write_file(peer, "peer-module.txt", "peer\n")
+		git(peer, "add", "peer-module.txt")
+		git(peer, "commit", "-m", "Add peer-module.txt")
+		git(peer, "push", "--quiet", "origin", f"HEAD:refs/heads/{PROJECT}")
+		peer_tip = git(peer, "rev-parse", "HEAD")
+		git(self.private, "update-ref", "-d", f"refs/heads/{PROJECT}")
+		head = git(first, "rev-parse", "HEAD")
+		refs = [
+			(first, "base"), (first, "green"), (first, "run"), (first, "shared"),
+			(first, "rewrite-from"), (first, "rewrite-to"),
+			(first / "dep", "shared"), (first / "dep", "rewrite-from"),
+		]
+		before = [workspace.task_ref(repo, TASK_A, name) for repo, name in refs]
+
+		with self.assertRaisesRegex(workspace.WorkspaceError, "dep branch net has commits"):
+			self.sync(first, slot, "xps-first", TASK_A, onto="private/alpha")
+		self.assertEqual(git(first, "rev-parse", "HEAD"), head)
+		self.assertEqual(workspace.source_changed_paths(first), [])
+		self.assertEqual(
+			[workspace.task_ref(repo, TASK_A, name) for repo, name in refs], before,
+		)
+		with self.assertRaises(workspace.WorkspaceError):
+			self.push(first, slot, "xps-first", TASK_A, rewritten=True)
+		self.assertEqual(git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"), peer_tip)
+
+	def test_a_discard_replays_a_module_branch_its_later_work_builds_on(self):
+		first = self.clone("first")
+		slot = project_slot(self.root, TASK_A, "xps-first")
+		begin_task(first, TASK_A)
+		commit_task(first, TASK_A, "first.txt")
+		peer = self.root / "peer-dep"
+		git(self.root, "clone", "--quiet", str(self.dep), str(peer))
+		write_file(peer, "peer-module.txt", "peer\n")
+		git(peer, "add", "peer-module.txt")
+		git(peer, "commit", "-m", "Add peer-module.txt")
+		git(peer, "push", "--quiet", "origin", f"HEAD:refs/heads/{PROJECT}")
+		peer_tip = git(peer, "rev-parse", "HEAD")
+		self.public_release(first)
+		self.sync(first, slot, "xps-first", TASK_A, onto="private/alpha")
+		git(first / "dep", "fetch", "--quiet", "origin")
+		git(first / "dep", "checkout", "--quiet", "--detach", peer_tip)
+		commit_task(first, TASK_A, "later.txt", "later-module.txt")
+		_, base_pin = self.advance_base()
+		git(self.private, "update-ref", "-d", f"refs/heads/{PROJECT}")
+
+		result = self.sync(first, slot, "xps-first", TASK_A, onto="private/alpha")
+		self.assertTrue(result["rewrite_discarded"])
+		green = workspace.task_ref(first, TASK_A, "green")
+		for revision in ("HEAD", green):
+			self.assertEqual(git(first, "show", f"{revision}:later.txt"), "later.txt")
+		pin = git(first, "rev-parse", "HEAD:dep")
+		self.assertEqual(git(first / "dep", "rev-parse", f"{pin}~2"), base_pin)
+		self.assertEqual(git(first / "dep", "show", f"{pin}:peer-module.txt"), "peer")
+		self.assertEqual(
+			git(first / "dep", "show", f"{pin}:later-module.txt"), "later-module.txt",
 		)
 
 	def test_a_submodule_branch_ahead_of_its_parent_is_synced(self):
@@ -10028,6 +10356,28 @@ class ProjectBranchTest(unittest.TestCase):
 			git(self.dep, "rev-parse", f"refs/heads/_staging/{PROJECT}/xps-second"),
 			pin,
 		)
+		self.assertEqual(git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"), pin)
+
+	def test_a_rewritten_push_stages_a_pin_whose_staging_branch_was_deleted(self):
+		first = self.clone("first")
+		slot = project_slot(self.root, TASK_A, "xps-first")
+		begin_task(first, TASK_A)
+		commit_task(first, TASK_A, "first.txt", "first-module.txt")
+		self.push(first, slot, "xps-first", TASK_A)
+		commit_task(first, TASK_A, "later.txt", "later-module.txt")
+		staging = f"refs/heads/_staging/{PROJECT}/xps-first"
+		git(first / "dep", "push", "--quiet", "origin", f"HEAD:{staging}")
+		pin = git(first, "rev-parse", "HEAD:dep")
+		self.public_release(first, alpha=False)
+		self.sync(first, slot, "xps-first", TASK_A, onto="origin/dev")
+		self.assertEqual(git(first, "rev-parse", "HEAD:dep"), pin)
+		for ref in (f"refs/heads/{PROJECT}", staging):
+			git(self.dep, "update-ref", "-d", ref)
+		git(first / "dep", "config", "remote.origin.prune", "false")
+
+		self.push(first, slot, "xps-first", TASK_A, rewritten=True)
+		self.assertEqual(self.shared_tip(), git(first, "rev-parse", "HEAD"))
+		self.assertEqual(git(self.dep, "rev-parse", staging), pin)
 		self.assertEqual(git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"), pin)
 
 	def test_source_prepare_refuses_local_commits_above_the_shared_tip(self):
