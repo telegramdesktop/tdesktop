@@ -390,7 +390,7 @@ void Uploader::upload(
 		if (wallpaper) {
 			document->forceToCache(true);
 			document->setDataAndCache(file->content, Data::kImageCacheTag);
-		} else if (!preparing && !file->content.isEmpty()) {
+		} else if (!secret && !preparing && !file->content.isEmpty()) {
 			document->setDataAndCache(file->content);
 		}
 		if (!preparing
@@ -398,6 +398,7 @@ void Uploader::upload(
 			&& !file->temporaryPath) {
 			document->setLocation(Core::FileLocation(file->filepath));
 		} else if (!preparing
+			&& !secret
 			&& !file->content.isEmpty()
 			&& !wallpaper
 			&& !document->saveToCache()

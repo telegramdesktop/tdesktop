@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_download_manager.h"
 #include "data/data_photo.h"
 #include "data/data_session.h"
+#include "history/history_item.h"
 #include "main/main_session.h"
 #include "window/window_session_controller.h"
 
@@ -95,6 +96,18 @@ void DocumentSaveClickHandler::Save(
 		// If we call file dialog synchronously, it will stop
 		// background thread timers from working which would
 		// stop audio playback in voice chats / live streams.
+		const auto canSave = [&] {
+			if (!data->isSecretFile()) {
+				return true;
+			}
+			const auto id = std::get_if<FullMsgId>(&origin.data);
+			const auto item = id ? data->owner().message(*id) : nullptr;
+			return data->mediaAccessible()
+				&& (!id || (item && !item->forbidsSaving()));
+		};
+		if (!canSave()) {
+			return;
+		}
 		if (mode != Mode::ToNewFile && data->saveFromDataSilent()) {
 			if (started) {
 				started();
@@ -112,13 +125,13 @@ void DocumentSaveClickHandler::Save(
 		const auto weak = base::make_weak(&data->session());
 		const auto savename = DocumentFileNameForSave(
 			data,
-			(mode == Mode::ToNewFile),
+			(mode == Mode::ToNewFile || data->isSecretFile()),
 			filename,
 			filedir);
 		if (!weak) {
 			return;
 		}
-		if (!savename.isEmpty()) {
+		if (!savename.isEmpty() && canSave()) {
 			data->save(origin, savename);
 			if (started) {
 				started();

@@ -1198,6 +1198,7 @@ void DocumentData::forceToCache(bool force) {
 bool DocumentData::saveToCache() const {
 	return (size < Storage::kMaxFileInMemory)
 		&& ((type == StickerDocument)
+			|| (isSecretFile() && useStreamingLoader())
 			|| (_flags & Flag::ForceToCache)
 			|| isAnimation()
 			|| isVoiceMessage()
@@ -1704,7 +1705,7 @@ bool DocumentData::saveFromDataSilent() {
 }
 
 bool DocumentData::saveFromDataChecked() {
-	if (forbidsFileSave()) {
+	if (forbidsFileSave() || isSecretFile()) {
 		return false;
 	}
 	const auto media = activeMediaView();

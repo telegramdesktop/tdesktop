@@ -372,7 +372,7 @@ void DocumentMedia::automaticLoad(
 		return;
 	}
 	const auto toCache = _owner->saveToCache();
-	if (!toCache && _owner->forbidsFileSave()) {
+	if (!toCache && (_owner->forbidsFileSave() || _owner->isSecretFile())) {
 		return;
 	} else if (!toCache && !Core::App().canSaveFileWithoutAskingForPath()) {
 		// We need a filename, but we're supposed to ask user for it.

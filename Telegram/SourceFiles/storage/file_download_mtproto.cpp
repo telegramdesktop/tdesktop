@@ -195,26 +195,48 @@ bool mtpFileLoader::decryptSecretFile() {
 	if (!secret) {
 		return fail(u"no key"_q);
 	}
-	auto data = _fileIsOpen
-		? readLoadedPartBack(0, _file.size())
-		: base::take(_data);
-	if (data.isEmpty()) {
-		return fail(u"no data"_q);
-	}
-	if (!SecretChats::DecryptFileContentsInPlace(*secret, data)) {
-		return fail(u"bad size %1 for %2"_q
-			.arg(data.size())
-			.arg(secret->size));
-	}
 	if (_fileIsOpen) {
-		if (!_file.resize(data.size())
-			|| !_file.seek(0)
-			|| _file.write(data) != data.size()) {
+		const auto size = _file.size();
+		if (_skippedBytes || size < secret->size || size % 16
+			|| size - secret->size >= 16) {
+			return fail(u"invalid encrypted file size"_q);
+		}
+		const auto weak = base::make_weak(static_cast<FileLoader*>(this));
+		auto part = *secret;
+		for (auto offset = int64(0); offset < size;) {
+			const auto length = int(
+				std::min<int64>(
+					Storage::kDownloadPartSize,
+					size - offset));
+			auto data = readLoadedPartBack(offset, length);
+			if (!weak || weak->cancelled()) {
+				return false;
+			} else if (data.size() != length) {
+				return fail(u"file read failed"_q);
+			}
+			part.size = std::min<int64>(length, secret->size - offset);
+			const auto nextIv = data.right(16);
+			if (!SecretChats::DecryptFileContentsInPlace(part, data)) {
+				return fail(u"invalid encrypted part"_q);
+			}
+			if (offset + length < size) {
+				part.iv = nextIv + data.right(16);
+			}
+			const auto written = _file.seek(offset)
+				&& _file.write(data) == data.size();
+			SecretChats::WipeAndClear(data);
+			if (!written) {
+				cancel(FailureReason::FileWriteFailure);
+				return false;
+			}
+			offset += length;
+		}
+		if (!_file.resize(secret->size) || !_file.flush()) {
 			cancel(FailureReason::FileWriteFailure);
 			return false;
 		}
-	} else {
-		_data = std::move(data);
+	} else if (!SecretChats::DecryptFileContentsInPlace(*secret, _data)) {
+		return fail(u"invalid encrypted file size"_q);
 	}
 	_fullSize = _loadSize = secret->size;
 	return true;
