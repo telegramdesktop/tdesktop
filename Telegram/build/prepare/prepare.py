@@ -2019,6 +2019,15 @@ stage('tinylid', """
     git checkout FETCH_HEAD
 """)
 
+tmathRevision = '4c502b795af738635e742bb7e6e3aa247f2d3837'
+stage('tmath', """
+    git init tmath
+    cd tmath
+    git remote add origin https://github.com/desktop-app/tmath.git
+    git fetch --depth=1 origin """ + tmathRevision + """
+    git checkout FETCH_HEAD
+""")
+
 # Every Rust library is built into one archive. A Rust staticlib carries its
 # own copy of the standard library, so building them separately defines the
 # runtime symbols that must stay global twice, which the linker refuses, and
@@ -2037,7 +2046,7 @@ stage('tinylid', """
 # flushes a cache whose generated source the CI prune had already deleted.
 # The wallet-engine patch rewrites those sources, so it is a dependency here.
 stage('tdesktop_rust', """
-version: 3.""" + tlottieRevision + '.' + walletEngineRevision + '.' + tinyasrRevision + '.' + tinylidRevision + """
+version: 3.""" + tlottieRevision + '.' + walletEngineRevision + '.' + tinyasrRevision + '.' + tinylidRevision + '.' + tmathRevision + """
 depends:patches/wallet-engine.patch
 win:
     SET "RUSTUP_HOME=%THIRDPARTY_DIR%\\rust\\rustup"
@@ -2062,10 +2071,12 @@ win:
     echo pub use ::wallet_engine;>> src\\lib.rs
     echo pub use ::tinyasr;>> src\\lib.rs
     echo pub use ::tinylid;>> src\\lib.rs
+    echo pub use ::tmath_c;>> src\\lib.rs
     cargo add --path ..\\tlottie --features c-api
     cargo add --path ..\\wallet-engine
     cargo add --path ..\\tinyasr --features c-api
     cargo add --path ..\\tinylid --features c-api
+    cargo add --path ..\\tmath\\ffi
     cargo rustc --lib --release ^
         --crate-type staticlib --crate-type cdylib ^
         %RUST_BUILD_STD% ^
@@ -2077,13 +2088,17 @@ win:
         --config "profile.release.package.tlottie.opt-level=3" ^
         --config "profile.release.package.tinyasr.opt-level=3" ^
         --config "profile.release.package.tinylid.opt-level=3" ^
+        --config "profile.release.package.tmath.opt-level=3" ^
         --config "target.%RUST_TARGET%.rustflags=['-C','target-feature=+crt-static']" ^
         -- --print native-static-libs
-    mkdir out\\lib out\\include out\\include\\tlottie out\\include\\wallet_engine out\\include\\tinyasr out\\include\\tinylid out\\src out\\src\\wallet_engine
+    mkdir out\\lib out\\include out\\include\\tlottie out\\include\\wallet_engine out\\include\\tinyasr out\\include\\tinylid out\\include\\tmath out\\src out\\src\\wallet_engine
     copy target\\%RUST_TARGET%\\release\\tdesktop_rust.lib out\\lib\\tdesktop_rust.lib
     copy ..\\tlottie\\include\\tlottie.h out\\include\\tlottie\\tlottie.h
     copy ..\\tinyasr\\include\\tinyasr.h out\\include\\tinyasr\\tinyasr.h
     copy ..\\tinylid\\include\\tinylid.h out\\include\\tinylid\\tinylid.h
+    copy ..\\tmath\\include\\tmath.h out\\include\\tmath\\tmath.h
+    copy ..\\tmath\\replay\\tmath_replay.h out\\include\\tmath\\tmath_replay.h
+    copy ..\\tmath\\replay\\tmath_replay.cpp out\\include\\tmath\\tmath_replay.cpp
     cargo run --manifest-path ..\\wallet-engine\\bindgen\\cpp\\bindgen\\Cargo.toml --locked -- ^
         --library --out-dir out\\include\\wallet_engine ^
         target\\%RUST_TARGET%\\release\\tdesktop_rust.dll
@@ -2095,11 +2110,12 @@ mac:
     export PATH=$CARGO_HOME/bin:$PATH
     cargo new --lib --vcs none tdesktop_rust
     cd tdesktop_rust
-    printf 'pub use ::tlottie;\\npub use ::wallet_engine;\\npub use ::tinyasr;\\npub use ::tinylid;\\n' > src/lib.rs
+    printf 'pub use ::tlottie;\\npub use ::wallet_engine;\\npub use ::tinyasr;\\npub use ::tinylid;\\npub use ::tmath_c;\\n' > src/lib.rs
     cargo add --path ../tlottie --features c-api
     cargo add --path ../wallet-engine
     cargo add --path ../tinyasr --features c-api
     cargo add --path ../tinylid --features c-api
+    cargo add --path ../tmath/ffi
     buildOneArch() {
         cargo rustc --lib --release \\
             --crate-type staticlib --crate-type cdylib \\
@@ -2111,16 +2127,18 @@ mac:
             --config "profile.release.package.tlottie.opt-level=3" \\
             --config "profile.release.package.tinyasr.opt-level=3" \\
             --config "profile.release.package.tinylid.opt-level=3" \\
+            --config "profile.release.package.tmath.opt-level=3" \\
             --config "profile.release.build-override.strip=false" \\
             -- --print native-static-libs
     }
     buildOneArch aarch64-apple-darwin
     buildOneArch x86_64-apple-darwin
-    mkdir -p $USED_PREFIX/lib $USED_PREFIX/include/tlottie $USED_PREFIX/include/wallet_engine $USED_PREFIX/include/tinyasr $USED_PREFIX/include/tinylid $USED_PREFIX/src/wallet_engine
+    mkdir -p $USED_PREFIX/lib $USED_PREFIX/include/tlottie $USED_PREFIX/include/wallet_engine $USED_PREFIX/include/tinyasr $USED_PREFIX/include/tinylid $USED_PREFIX/include/tmath $USED_PREFIX/src/wallet_engine
     lipo -create target/aarch64-apple-darwin/release/libtdesktop_rust.a target/x86_64-apple-darwin/release/libtdesktop_rust.a -output $USED_PREFIX/lib/libtdesktop_rust.a
     cp ../tlottie/include/tlottie.h $USED_PREFIX/include/tlottie/tlottie.h
     cp ../tinyasr/include/tinyasr.h $USED_PREFIX/include/tinyasr/tinyasr.h
     cp ../tinylid/include/tinylid.h $USED_PREFIX/include/tinylid/tinylid.h
+    cp ../tmath/include/tmath.h ../tmath/replay/tmath_replay.h ../tmath/replay/tmath_replay.cpp $USED_PREFIX/include/tmath/
     cargo run --manifest-path ../wallet-engine/bindgen/cpp/bindgen/Cargo.toml --locked -- \\
         --library --out-dir $USED_PREFIX/include/wallet_engine \\
         target/aarch64-apple-darwin/release/libtdesktop_rust.dylib

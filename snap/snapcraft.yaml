@@ -529,23 +529,26 @@ parts:
     rust-channel: 1.96.1
     override-build: |
       cargo init --lib --vcs none --name tdesktop_rust
-      printf 'pub use ::tlottie;\npub use ::wallet_engine;\npub use ::tinyasr;\npub use ::tinylid;\n' > src/lib.rs
+      printf 'pub use ::tlottie;\npub use ::wallet_engine;\npub use ::tinyasr;\npub use ::tinylid;\npub use ::tmath_c;\n' > src/lib.rs
       cargo add --path ../../tlottie/src --features c-api
       cargo add --path ../../wallet-engine/src
       cargo add --path ../../tinyasr/src --features c-api
       cargo add --path ../../tinylid/src --features c-api
+      cargo add --path ../../tmath/src/ffi
       cargo rustc --lib --release \
         --crate-type staticlib --crate-type cdylib \
         --config "profile.release.package.tinyasr.opt-level=3" \
         --config "profile.release.package.tinylid.opt-level=3" \
+        --config "profile.release.package.tmath.opt-level=3" \
         -- --print native-static-libs
       LIBDIR="$CRAFT_PART_INSTALL/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR"
       INCLUDEDIR="$CRAFT_PART_INSTALL/usr/include"
-      mkdir -p "$LIBDIR" "$INCLUDEDIR/tlottie" "$INCLUDEDIR/wallet_engine" "$INCLUDEDIR/tinyasr" "$INCLUDEDIR/tinylid"
+      mkdir -p "$LIBDIR" "$INCLUDEDIR/tlottie" "$INCLUDEDIR/wallet_engine" "$INCLUDEDIR/tinyasr" "$INCLUDEDIR/tinylid" "$INCLUDEDIR/tmath"
       cp target/release/libtdesktop_rust.a "$LIBDIR/libtdesktop_rust.a"
       cp ../../tlottie/src/include/tlottie.h "$INCLUDEDIR/tlottie/tlottie.h"
       cp ../../tinyasr/src/include/tinyasr.h "$INCLUDEDIR/tinyasr/tinyasr.h"
       cp ../../tinylid/src/include/tinylid.h "$INCLUDEDIR/tinylid/tinylid.h"
+      cp ../../tmath/src/include/tmath.h ../../tmath/src/replay/tmath_replay.h ../../tmath/src/replay/tmath_replay.cpp "$INCLUDEDIR/tmath/"
       cargo run --manifest-path ../../wallet-engine/src/bindgen/cpp/bindgen/Cargo.toml --locked -- \
         --library --out-dir "$INCLUDEDIR/wallet_engine" \
         target/release/libtdesktop_rust.so
@@ -554,6 +557,7 @@ parts:
       - wallet-engine
       - tinyasr
       - tinylid
+      - tmath
     prime: [-./*]
 
   tlottie:
@@ -591,6 +595,14 @@ parts:
     source: https://github.com/dkaraush/tinylid.git
     source-depth: 1
     source-commit: dc720ee2289ff0cbf5959a888294be1b928ac072
+    plugin: nil
+    prime: [-./*]
+
+  tmath:
+    source: https://github.com/desktop-app/tmath.git
+    source-depth: 1
+    source-commit: 4c502b795af738635e742bb7e6e3aa247f2d3837
+    source-submodules: []
     plugin: nil
     prime: [-./*]
 

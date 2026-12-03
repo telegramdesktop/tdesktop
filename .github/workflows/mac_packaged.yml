@@ -66,6 +66,7 @@ jobs:
       WALLET_ENGINE: "e59e0d89d7ee90c388bf36e3334c5b276f396697"
       TINYASR: "e034289132667fa8e87dd8d474a4dc59d447b2dc"
       TINYLID: "dc720ee2289ff0cbf5959a888294be1b928ac072"
+      TMATH: "4c502b795af738635e742bb7e6e3aa247f2d3837"
       RUST_PATCHES: "71afe87937d8e0a8d7b316fa458b632ad9d68578"
       RUST_TOOLCHAIN: "1.96.1"
       UPLOAD_ARTIFACT: "true"
@@ -112,7 +113,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ env.LibrariesPath }}/local/tdesktop_rust
-          key: ${{ runner.OS }}-tdesktop-rust-${{ env.TLOTTIE }}-${{ env.WALLET_ENGINE }}-${{ env.TINYASR }}-${{ env.TINYLID }}-${{ env.RUST_PATCHES }}-${{ env.RUST_TOOLCHAIN }}-${{ env.CACHE_KEY }}
+          key: ${{ runner.OS }}-tdesktop-rust-${{ env.TLOTTIE }}-${{ env.WALLET_ENGINE }}-${{ env.TINYASR }}-${{ env.TINYLID }}-${{ env.TMATH }}-${{ env.RUST_PATCHES }}-${{ env.RUST_TOOLCHAIN }}-${{ env.CACHE_KEY }}
       - name: Rust libraries.
         if: steps.cache-tdesktop-rust.outputs.cache-hit != 'true'
         run: |
@@ -162,13 +163,21 @@ jobs:
           git reset --hard FETCH_HEAD
           cd "$LibrariesPath"
 
+          git init tmath
+          cd tmath
+          git remote add origin "$GIT/desktop-app/tmath.git"
+          git fetch --depth=1 origin "$TMATH"
+          git reset --hard FETCH_HEAD
+          cd "$LibrariesPath"
+
           cargo new --lib --vcs none tdesktop_rust
           cd tdesktop_rust
-          printf 'pub use ::tlottie;\npub use ::wallet_engine;\npub use ::tinyasr;\npub use ::tinylid;\n' > src/lib.rs
+          printf 'pub use ::tlottie;\npub use ::wallet_engine;\npub use ::tinyasr;\npub use ::tinylid;\npub use ::tmath_c;\n' > src/lib.rs
           cargo add --path ../tlottie --features c-api
           cargo add --path ../wallet-engine
           cargo add --path ../tinyasr --features c-api
           cargo add --path ../tinylid --features c-api
+          cargo add --path ../tmath/ffi
           # macOS 27 rejects SDK 27+ proc macros if rustc's strip misaligns their string table.
           cargo rustc --lib --release \
             --crate-type staticlib --crate-type cdylib \
@@ -179,13 +188,15 @@ jobs:
             --config "profile.release.package.tlottie.opt-level=3" \
             --config "profile.release.package.tinyasr.opt-level=3" \
             --config "profile.release.package.tinylid.opt-level=3" \
+            --config "profile.release.package.tmath.opt-level=3" \
             --config "profile.release.build-override.strip=false" \
             -- --print native-static-libs
-          install -d "$LibrariesPath/local/tdesktop_rust/lib" "$LibrariesPath/local/tdesktop_rust/include/tlottie" "$LibrariesPath/local/tdesktop_rust/include/wallet_engine" "$LibrariesPath/local/tdesktop_rust/include/tinyasr" "$LibrariesPath/local/tdesktop_rust/include/tinylid"
+          install -d "$LibrariesPath/local/tdesktop_rust/lib" "$LibrariesPath/local/tdesktop_rust/include/tlottie" "$LibrariesPath/local/tdesktop_rust/include/wallet_engine" "$LibrariesPath/local/tdesktop_rust/include/tinyasr" "$LibrariesPath/local/tdesktop_rust/include/tinylid" "$LibrariesPath/local/tdesktop_rust/include/tmath"
           install -m 644 target/release/libtdesktop_rust.a "$LibrariesPath/local/tdesktop_rust/lib/libtdesktop_rust.a"
           install -m 644 ../tlottie/include/tlottie.h "$LibrariesPath/local/tdesktop_rust/include/tlottie/tlottie.h"
           install -m 644 ../tinyasr/include/tinyasr.h "$LibrariesPath/local/tdesktop_rust/include/tinyasr/tinyasr.h"
           install -m 644 ../tinylid/include/tinylid.h "$LibrariesPath/local/tdesktop_rust/include/tinylid/tinylid.h"
+          install -m 644 ../tmath/include/tmath.h ../tmath/replay/tmath_replay.h ../tmath/replay/tmath_replay.cpp "$LibrariesPath/local/tdesktop_rust/include/tmath/"
           cargo run --manifest-path ../wallet-engine/bindgen/cpp/bindgen/Cargo.toml --locked -- \
             --library --out-dir "$LibrariesPath/local/tdesktop_rust/include/wallet_engine" \
             target/release/libtdesktop_rust.dylib

@@ -1053,31 +1053,40 @@ git remote add origin https://github.com/dkaraush/tinylid.git
 git fetch --depth=1 origin dc720ee2289ff0cbf5959a888294be1b928ac072
 git reset --hard FETCH_HEAD
 cd ..
+git init tmath
+cd tmath
+git remote add origin https://github.com/desktop-app/tmath.git
+git fetch --depth=1 origin 4c502b795af738635e742bb7e6e3aa247f2d3837
+git reset --hard FETCH_HEAD
+cd ..
 # One archive for every Rust library. Each staticlib carries its own copy of
 # the Rust standard library, so separate builds define the runtime symbols
 # that must stay global twice and the linker refuses the binary.
 cargo new --lib --vcs none tdesktop_rust
 cd tdesktop_rust
-printf 'pub use ::tlottie;\npub use ::wallet_engine;\npub use ::tinyasr;\npub use ::tinylid;\n' > src/lib.rs
+printf 'pub use ::tlottie;\npub use ::wallet_engine;\npub use ::tinyasr;\npub use ::tinylid;\npub use ::tmath_c;\n' > src/lib.rs
 cargo add --path ../tlottie --features c-api
 cargo add --path ../wallet-engine
 cargo add --path ../tinyasr --features c-api
 cargo add --path ../tinylid --features c-api
+cargo add --path ../tmath/ffi
 cargo rustc --lib --release \
 	--crate-type staticlib --crate-type cdylib \
 	--config "profile.release.package.tinyasr.opt-level=3" \
 	--config "profile.release.package.tinylid.opt-level=3" \
+	--config "profile.release.package.tmath.opt-level=3" \
 	-- --print native-static-libs
-mkdir -p $DESTDIR/usr/local/lib64 $DESTDIR/usr/local/include/tlottie $DESTDIR/usr/local/include/wallet_engine $DESTDIR/usr/local/include/tinyasr $DESTDIR/usr/local/include/tinylid
+mkdir -p $DESTDIR/usr/local/lib64 $DESTDIR/usr/local/include/tlottie $DESTDIR/usr/local/include/wallet_engine $DESTDIR/usr/local/include/tinyasr $DESTDIR/usr/local/include/tinylid $DESTDIR/usr/local/include/tmath
 cp $CARGO_TARGET_DIR/release/libtdesktop_rust.a $DESTDIR/usr/local/lib64/libtdesktop_rust.a
 cp ../tlottie/include/tlottie.h $DESTDIR/usr/local/include/tlottie/tlottie.h
 cp ../tinyasr/include/tinyasr.h $DESTDIR/usr/local/include/tinyasr/tinyasr.h
 cp ../tinylid/include/tinylid.h $DESTDIR/usr/local/include/tinylid/tinylid.h
+cp ../tmath/include/tmath.h ../tmath/replay/tmath_replay.h ../tmath/replay/tmath_replay.cpp $DESTDIR/usr/local/include/tmath/
 cargo run --manifest-path ../wallet-engine/bindgen/cpp/bindgen/Cargo.toml --locked -- \
 	--library --out-dir $DESTDIR/usr/local/include/wallet_engine \
 	$CARGO_TARGET_DIR/release/libtdesktop_rust.so
 cd ..
-rm -rf tlottie wallet-engine tinyasr tinylid tdesktop_rust
+rm -rf tlottie wallet-engine tinyasr tinylid tmath tdesktop_rust
 EOF
 
 FROM builder
