@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/shortcuts.h"
 #include "data/data_changes.h"
 #include "data/data_document.h"
+#include "data/data_document_media.h"
 #include "data/data_file_click_handler.h"
 #include "data/data_file_origin.h"
 #include "data/data_media_types.h"
@@ -623,6 +624,11 @@ bool Instance::moveInPlaylist(
 				return false;
 			}
 			if (const auto document = media->document()) {
+				if (document->isVideoMessage()
+					&& !document->supportsStreaming()
+					&& !document->createMediaView()->canBePlayed()) {
+					return false;
+				}
 				if (autonext) {
 					_switchToNext.fire({
 						data->current,
@@ -1615,7 +1621,8 @@ void Instance::handleStreamingError(
 
 	const auto document = data->streamed->id.audio();
 	const auto contextId = data->streamed->id.contextId();
-	if (error == Streaming::Error::NotStreamable) {
+	if (error == Streaming::Error::NotStreamable
+		&& !document->isVideoMessage()) {
 		DocumentSaveClickHandler::SaveAndTrack(
 			contextId,
 			document);

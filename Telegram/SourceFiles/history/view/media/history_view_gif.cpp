@@ -624,6 +624,11 @@ void Gif::draw(Painter &p, const PaintContext &context) const {
 	_smallGroupPart = false;
 
 	ensureDataMediaCreated();
+	if (_data->isVideoMessage()
+		&& !_data->supportsStreaming()
+		&& _data->saveToCache()) {
+		_dataMedia->automaticLoad(_realParent->fullId(), _realParent);
+	}
 	const auto item = _parent->data();
 	const auto loaded = dataLoaded();
 	const auto displayLoading = (item->isSending() || _data->displayLoading());
@@ -2032,7 +2037,10 @@ Gif::Action Gif::currentAction(bool fullFeatured) const {
 	if ((dataLoaded() || _dataMedia->canBePlayed())
 		&& (!_data->displayLoading() || cornerDownload)) {
 		return Action::Open;
-	} else if (_data->loading()) {
+	} else if (_data->loading()
+		&& (!_data->isVideoMessage()
+			|| _data->supportsStreaming()
+			|| _data->displayLoading())) {
 		return Action::Cancel;
 	}
 	return Action::Download;
@@ -2352,6 +2360,7 @@ bool Gif::hasHeavyPart() const {
 
 void Gif::unloadHeavyPart() {
 	stopAnimation();
+	_failedStream = nullptr;
 	_dataMedia = nullptr;
 	_videoCoverMedia = nullptr;
 	if (_spoiler) {
@@ -2632,6 +2641,11 @@ void Gif::handleStreamingUpdate(::Media::Streaming::Update &&update) {
 }
 
 void Gif::handleStreamingError(::Media::Streaming::Error &&error) {
+	if (_data->isVideoMessage()
+		&& error == ::Media::Streaming::Error::NotStreamable) {
+		_failedStream = _streamed->instance.shared();
+		setStreamed(nullptr);
+	}
 }
 
 void Gif::repaintStreamedContent() {

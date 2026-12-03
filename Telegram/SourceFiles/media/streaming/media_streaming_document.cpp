@@ -249,16 +249,24 @@ bool Document::checkSwitchToLowerQuality() {
 
 void Document::handleError(Error &&error) {
 	if (_document) {
+		const auto failedRound = (error == Error::NotStreamable)
+			&& _document->isVideoMessage();
 		if (error == Error::NotStreamable) {
 			_document->setNotSupportsStreaming();
 		} else if (error == Error::OpenFailed) {
 			_document->setInappPlaybackFailed();
-		} else if (error == Error::LoadFailed) {
+		}
+		if (failedRound || error == Error::LoadFailed) {
 			// The reader keeps its error, so a retry needs a new one.
 			_document->owner().streaming().forgetFailed(
 				_document,
 				this,
-				_reader);
+				_reader,
+				failedRound && !_document->loading());
+			if (failedRound) {
+				_radial.stop(anim::type::instant);
+				_document->owner().requestDocumentViewRepaint(_document);
+			}
 		}
 	} else if (_photo) {
 		if (error == Error::NotStreamable || error == Error::OpenFailed) {
