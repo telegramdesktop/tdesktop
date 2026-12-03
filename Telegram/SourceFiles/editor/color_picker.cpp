@@ -85,7 +85,7 @@ public:
 private:
 	void paintEvent(QPaintEvent *event) override {
 		auto p = QPainter(this);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 
 		const auto border = st::photoEditorColorButtonBorder;
 		const auto half = border / 2.;

@@ -153,7 +153,7 @@ NSImage *CreateNSImageFromEmoji(EmojiPtr emoji) {
 	image.fill(Qt::black);
 	{
 		Painter paint(&image);
-		PainterHighQualityEnabler hq(paint);
+		auto hq = PainterHighQualityEnabler(paint);
 		Ui::Emoji::Draw(
 			paint,
 			emoji,

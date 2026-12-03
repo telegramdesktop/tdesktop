@@ -66,7 +66,7 @@ void EmojiButton::paintEvent(QPaintEvent *e) {
 		p.setPen(pen);
 		p.setBrush(Qt::NoBrush);
 
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		if (loadingState.arcLength < RadialState::kFull) {
 			p.drawArc(inner, loadingState.arcFrom, loadingState.arcLength);
 		} else {

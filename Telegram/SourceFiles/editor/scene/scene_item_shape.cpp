@@ -55,7 +55,7 @@ void ItemShape::paint(
 		QPainter *p,
 		const QStyleOptionGraphicsItem *option,
 		QWidget *w) {
-	PainterHighQualityEnabler hq(*p);
+	auto hq = PainterHighQualityEnabler(*p);
 	p->save();
 	p->setPen(QPen(
 		_color,

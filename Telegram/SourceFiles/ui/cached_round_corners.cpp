@@ -35,7 +35,7 @@ std::array<std::array<QImage, 4>, kCachedCornerRadiusCount> CachedMasks;
 	rect.fill(Qt::transparent);
 	{
 		auto p = QPainter(&rect);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 
 		p.setCompositionMode(QPainter::CompositionMode_Source);
 		p.setPen(Qt::NoPen);

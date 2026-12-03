@@ -71,7 +71,7 @@ void BulletPointPart::draw(
 
 	p.setBrush(context.st->msgServiceFg());
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.drawEllipse(_bulletLeft, top, size, size);
 }

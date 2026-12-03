@@ -273,7 +273,7 @@ void Folder::paintUserpic(
 	p.setPen(Qt::NoPen);
 	p.setBrush(overrideBg ? *overrideBg : st::historyPeerArchiveUserpicBg);
 	{
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.drawEllipse(x, y, size, size);
 	}
 	if (size == st::defaultDialogRow.photoSize) {

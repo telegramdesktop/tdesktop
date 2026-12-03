@@ -33,7 +33,7 @@ SignalBars::SignalBars(
 void SignalBars::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(_st.color);
 	for (auto i = 0; i < Call::kSignalBarCount; ++i) {

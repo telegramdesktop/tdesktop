@@ -171,7 +171,7 @@ void CallButton::paintEvent(QPaintEvent *e) {
 		auto outerRect = QRectF(myrtlrect(bgPosition.x(), bgPosition.y(), _stFrom->bgSize, _stFrom->bgSize));
 		outerRect = outerRect.marginsAdded(QMarginsF(outerPixels, outerPixels, outerPixels, outerPixels));
 
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		if (paintFrom) {
 			p.setBrush(_stFrom->outerBg);
 		} else if (paintTo) {
@@ -190,7 +190,7 @@ void CallButton::paintEvent(QPaintEvent *e) {
 		p.setPen(Qt::NoPen);
 		p.setBrush(*_bgOverride);
 
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.drawEllipse(QRect(_stFrom->bgPosition, QSize(s, s)));
 	} else if (paintFrom) {
 		p.drawPixmap(bgPosition, _bgFrom);
@@ -273,7 +273,7 @@ void CallButton::mixIconMasks() {
 	_iconMixedMask.fill(Qt::black);
 
 	Painter p(&_iconMixedMask);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	auto paintIconMask = [this, &p](const QImage &mask, float64 angle) {
 		auto skipFrom = _stFrom->bgSize / 2;
 		p.translate(skipFrom, skipFrom);

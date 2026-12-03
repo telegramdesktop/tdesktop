@@ -1623,7 +1623,7 @@ void FillComplexEllipse(
 		QPainter &p,
 		not_null<const ChatStyle*> st,
 		QRect rect) {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(st->msgSelectOverlay());
 	p.drawEllipse(rect);

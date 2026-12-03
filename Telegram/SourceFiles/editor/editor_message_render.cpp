@@ -317,7 +317,7 @@ QImage MessageRenderer::renderFull(int ratio) {
 	result.fill(Qt::transparent);
 
 	auto p = Painter(&result);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	const auto rect = Rect(full);
 	auto context = _theme->preparePaintContext(
 		_style.get(),

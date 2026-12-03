@@ -325,7 +325,7 @@ struct ForwardedTooltip {
 		path.lineTo(arrowLeft + arrowSize, bottom - arrowSize);
 		path.lineTo(arrowLeft - arrowSize, bottom - arrowSize);
 		{
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.setPen(Qt::NoPen);
 			p.fillPath(path, st::toastBg);
 		}

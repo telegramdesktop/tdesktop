@@ -1064,7 +1064,7 @@ void ProxyRow::paintChosen(Painter &p) {
 		+ (radio.diameter - size) / 2;
 	const auto half = radio.thickness / 2.;
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	auto pen = QPen(radio.untoggledFg);
 	pen.setWidth(radio.thickness);
 	p.setPen(pen);
@@ -1102,7 +1102,7 @@ void ProxyRow::paintRadio(Painter &p) {
 	const auto _st = &st::defaultRadio;
 	const auto set = _setAnimation.value(_set ? 1. : 0.);
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 
 	const auto left = st::proxyRowPadding.left();
 	const auto top = (height() - _st->diameter - _st->thickness) / 2;

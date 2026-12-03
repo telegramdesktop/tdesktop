@@ -430,7 +430,7 @@ QImage Generator::generate() {
 
 	{
 		Painter p(&result);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		_p = &p;
 		setTextPalette(st::defaultTextPalette);
 
@@ -534,7 +534,7 @@ void Generator::paintHistoryBackground() {
 		}
 	}
 	if (!tiled) {
-		PainterHighQualityEnabler hq(*_p);
+		auto hq = PainterHighQualityEnabler(*_p);
 
 		auto fill = QSize(_topBar.width(), _body.height());
 		const auto rects = Ui::ComputeChatBackgroundRects(
@@ -623,7 +623,7 @@ void Generator::paintComposeArea() {
 	_p->setPen(pen);
 	_p->setBrush(Qt::NoBrush);
 
-	PainterHighQualityEnabler hq(*_p);
+	auto hq = PainterHighQualityEnabler(*_p);
 	const auto skipx = emojiIcon.width() / 4;
 	const auto skipy = emojiIcon.height() / 4;
 	const auto inner = QRect(
@@ -680,7 +680,7 @@ void Generator::paintDialogs() {
 	_p->setPen(pen);
 	_p->setBrush(st::dialogsFilter.textBg[_palette]);
 	{
-		PainterHighQualityEnabler hq(*_p);
+		auto hq = PainterHighQualityEnabler(*_p);
 		const auto radius = st::dialogsFilter.borderRadius
 			- (st::dialogsFilter.border / 2.);
 		_p->drawRoundedRect(

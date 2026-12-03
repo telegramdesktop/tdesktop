@@ -119,7 +119,7 @@ void Strip::paint(
 	const auto skip = st::reactionAppearStartSkip;
 	const auto animationRect = clip.marginsRemoved({ 0, skip, 0, skip });
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	const auto countTarget = resolveCountTargetMethod(scale);
 	for (auto &icon : _icons) {
 		const auto target = countTarget(icon).translated(position);

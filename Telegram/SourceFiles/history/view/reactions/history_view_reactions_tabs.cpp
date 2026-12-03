@@ -80,7 +80,7 @@ not_null<Ui::AbstractButton*> CreateTab(
 			p.setPen(Qt::NoPen);
 			p.setBrush(state->selected ? stm->textActiveBg : stm->textBg);
 			{
-				PainterHighQualityEnabler hq(p);
+				auto hq = PainterHighQualityEnabler(p);
 				p.drawRoundedRect(result->rect(), radius, radius);
 			}
 			const auto skip = st::reactionsTabIconSkip;

@@ -118,7 +118,7 @@ struct Preview {
 			sent.height());
 		const auto radius = st::chatThemeBubbleRadius;
 
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
 		if (const auto pattern = theme->bubblesBackgroundPattern()) {
 			auto bubble = pattern->pixmap.toImage().scaled(

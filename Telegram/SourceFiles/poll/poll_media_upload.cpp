@@ -69,7 +69,7 @@ QImage GenerateDocumentFilePreview(
 	result.setDevicePixelRatio(ratio);
 
 	auto p = QPainter(&result);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(color);
 	p.drawRoundedRect(

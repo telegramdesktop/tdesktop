@@ -194,7 +194,7 @@ void Pip::RendererSW::paintTransformedImage(
 			_p->save();
 			_p->rotate(rotation);
 		}
-		PainterHighQualityEnabler hq(*_p);
+		auto hq = PainterHighQualityEnabler(*_p);
 		_p->drawImage(RotatedRect(rect, rotation), image);
 		if (rotation) {
 			_p->restore();

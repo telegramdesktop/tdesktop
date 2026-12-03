@@ -542,7 +542,7 @@ rpl::producer<> ConnectionState::Widget::refreshStateRequests() const {
 
 void ConnectionState::Widget::paintEvent(QPaintEvent *e) {
 	Painter p(this);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 
 	p.setPen(Qt::NoPen);
 	p.setBrush(st::windowBg);

@@ -872,7 +872,7 @@ void Video::paint(
 		}
 
 		{
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.drawEllipse(inner);
 		}
 
@@ -1127,7 +1127,7 @@ void Voice::paint(Painter &p, const QRect &clip, TextSelection selection, const 
 				{ .options = options });
 			p.drawPixmap(inner.topLeft(), thumb);
 		} else if (_data->hasThumbnail()) {
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.setBrush(st::imageBg);
 			p.drawEllipse(inner);
 		}
@@ -1146,7 +1146,7 @@ void Voice::paint(Painter &p, const QRect &clip, TextSelection selection, const 
 			p.setBrush(anim::brush(st::msgFileInBg, st::msgFileInBgOver, _a_iconOver.value(over ? 1. : 0.)));
 		}
 		{
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.drawEllipse(inner);
 		}
 
@@ -1212,7 +1212,7 @@ void Voice::paint(Painter &p, const QRect &clip, TextSelection selection, const 
 			p.setBrush(selected ? st::msgFileInBgSelected : st::msgFileInBg);
 
 			{
-				PainterHighQualityEnabler hq(p);
+				auto hq = PainterHighQualityEnabler(p);
 				p.drawEllipse(style::rtlrect(unreadx + st::mediaUnreadSkip, statustop + st::mediaUnreadTop, st::mediaUnreadSize, st::mediaUnreadSize, _width));
 			}
 			captionLeft += st::mediaUnreadSkip + st::mediaUnreadSize;
@@ -1550,7 +1550,7 @@ void Document::paint(Painter &p, const QRect &clip, TextSelection selection, con
 						_st.songOverBg,
 						_a_iconOver.value(over ? 1. : 0.)));
 				}
-				PainterHighQualityEnabler hq(p);
+				auto hq = PainterHighQualityEnabler(p);
 				p.drawEllipse(inner);
 			}
 
@@ -1636,7 +1636,7 @@ void Document::paint(Painter &p, const QRect &clip, TextSelection selection, con
 					p.setOpacity(radialOpacity * p.opacity());
 
 					{
-						PainterHighQualityEnabler hq(p);
+						auto hq = PainterHighQualityEnabler(p);
 						p.drawEllipse(inner);
 					}
 
@@ -1799,7 +1799,7 @@ void Document::drawCornerDownload(QPainter &p, bool selected, const PaintContext
 		p.setBrush(_st.songIconBg);
 	}
 	{
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.drawEllipse(inner);
 	}
 	const auto icon = [&] {

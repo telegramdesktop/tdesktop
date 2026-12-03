@@ -842,7 +842,7 @@ void Gif::draw(Painter &p, const PaintContext &context) const {
 		p.setOpacity(radialOpacity * p.opacity());
 
 		{
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.drawEllipse(inner);
 		}
 
@@ -902,7 +902,7 @@ void Gif::draw(Painter &p, const PaintContext &context) const {
 		auto muteRect = style::rtlrect(rthumb.x() + (rthumb.width() - st::historyVideoMessageMuteSize) / 2, rthumb.y() + st::msgDateImgDelta, st::historyVideoMessageMuteSize, st::historyVideoMessageMuteSize, width());
 		p.setPen(Qt::NoPen);
 		p.setBrush(sti->msgDateImgBg);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.drawEllipse(muteRect);
 		sti->historyVideoMessageMute.paintInCenter(p, muteRect);
 	}
@@ -949,7 +949,7 @@ void Gif::draw(Painter &p, const PaintContext &context) const {
 				p.setBrush(st->msgServiceFg());
 
 				{
-					PainterHighQualityEnabler hq(p);
+					auto hq = PainterHighQualityEnabler(p);
 					p.drawEllipse(style::rtlrect(statusX - st::msgDateImgPadding.x() + statusW - st::msgDateImgPadding.x() - st::mediaUnreadSize, statusY + st::mediaUnreadTop, st::mediaUnreadSize, st::mediaUnreadSize, width()));
 				}
 			}
@@ -1926,7 +1926,7 @@ void Gif::drawGrouped(
 		p.setOpacity(radialOpacity * p.opacity());
 
 		{
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.drawEllipse(inner);
 		}
 

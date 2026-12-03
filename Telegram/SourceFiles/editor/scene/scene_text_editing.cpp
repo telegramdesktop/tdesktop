@@ -132,7 +132,7 @@ private:
 				std::move(lines),
 				_fontSize);
 			painter->save();
-			PainterHighQualityEnabler hq(*painter);
+			auto hq = PainterHighQualityEnabler(*painter);
 			painter->setPen(Qt::NoPen);
 			painter->setBrush(bg);
 			painter->drawPath(path);
@@ -165,7 +165,7 @@ private:
 			std::move(lines),
 			_fontSize);
 		painter->save();
-		PainterHighQualityEnabler hq(*painter);
+		auto hq = PainterHighQualityEnabler(*painter);
 		painter->setPen(Qt::NoPen);
 		painter->setBrush(bg);
 		painter->drawPath(path);

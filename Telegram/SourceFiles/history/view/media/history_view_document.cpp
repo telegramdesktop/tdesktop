@@ -783,7 +783,7 @@ void Document::draw(
 			p.setOpacity(backOpacity * p.opacity());
 
 			{
-				PainterHighQualityEnabler hq(p);
+				auto hq = PainterHighQualityEnabler(p);
 				p.drawEllipse(inner);
 			}
 
@@ -1079,7 +1079,7 @@ void Document::draw(
 			p.setBrush(stm->msgFileBg);
 
 			{
-				PainterHighQualityEnabler hq(p);
+				auto hq = PainterHighQualityEnabler(p);
 				p.drawEllipse(style::rtlrect(nameleft + w + st::mediaUnreadSkip, statustop + st::mediaUnreadTop, st::mediaUnreadSize, st::mediaUnreadSize, width));
 			}
 		}
@@ -1275,7 +1275,7 @@ void Document::drawCornerDownload(
 	}
 	p.setBrush(stm->msgFileBg);
 	{
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.drawEllipse(inner);
 	}
 	const auto &icon = _data->loading()

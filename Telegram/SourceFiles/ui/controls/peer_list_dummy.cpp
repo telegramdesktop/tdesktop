@@ -24,7 +24,7 @@ PeerListDummy::PeerListDummy(
 void PeerListDummy::paintEvent(QPaintEvent *e) {
 	QPainter p(this);
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 
 	const auto fill = e->rect();
 	const auto [from, till] = Ui::RowsInRange(

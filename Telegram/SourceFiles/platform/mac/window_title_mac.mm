@@ -37,7 +37,7 @@ QImage PreviewWindowSystemButton(QColor inner, QColor border) {
 	result.fill(Qt::transparent);
 	{
 		Painter p(&result);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 
 		p.setPen(border);
 		p.setBrush(inner);
@@ -140,7 +140,7 @@ void PreviewWindowFramePaint(QImage &preview, const style::palette &palette, QCo
 	roundMask.fill(Qt::transparent);
 	{
 		Painter p(&roundMask);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 
 		p.setPen(Qt::NoPen);
 		p.setBrush(QColor(255, 255, 255));

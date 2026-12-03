@@ -432,7 +432,7 @@ void BlobsWidget::init(int diameter) {
 	paintRequest(
 	) | rpl::on_next([=] {
 		Painter p(this);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 
 		p.setPen(Qt::NoPen);
 

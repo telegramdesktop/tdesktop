@@ -357,7 +357,7 @@ void PaintCubeFace(
 		return;
 	}
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.save();
 	p.setTransform(transform, true);
 	const auto delta = source.isEmpty()

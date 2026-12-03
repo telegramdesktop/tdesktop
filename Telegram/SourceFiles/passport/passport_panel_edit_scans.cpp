@@ -401,7 +401,7 @@ void ScanButton::paintEvent(QPaintEvent *e) {
 	if (_image.isNull()) {
 		p.fillRect(left, top, _st.size, _st.size, Qt::black);
 	} else {
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		const auto fromRect = [&] {
 			if (_image.width() > _image.height()) {
 				const auto shift = (_image.width() - _image.height()) / 2;

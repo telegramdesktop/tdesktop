@@ -120,7 +120,7 @@ void PaintInterpolatedIcon(
 		const style::icon &b,
 		float64 b_ratio,
 		QRect rect) {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.save();
 	p.translate(rect.center());
 	p.setOpacity(b_ratio);

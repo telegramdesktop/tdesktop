@@ -1228,7 +1228,7 @@ void UserpicButton::showUploadProgress() {
 }
 
 void UserpicButton::fillShape(QPainter &p, QBrush brush) const {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(brush);
 	const auto size = _st.photoSize;

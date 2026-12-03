@@ -119,7 +119,7 @@ void VoiceRecordButton::init() {
 		const auto complete = (showProgress == 1.);
 
 		p.translate(_center, _center);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		const auto brush = QBrush(anim::color(
 			st::historyRecordVoiceFgInactive,
 			st::historyRecordVoiceFgActive,

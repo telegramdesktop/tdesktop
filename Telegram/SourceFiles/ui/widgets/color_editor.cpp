@@ -79,7 +79,7 @@ QCursor ColorEditor::Picker::generateCursor() {
 	cursor.fill(Qt::transparent);
 	{
 		auto p = QPainter(&cursor);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 
 		p.setBrush(Qt::NoBrush);
 		auto pen = QPen(Qt::white);
@@ -131,7 +131,7 @@ void ColorEditor::Picker::paintEvent(QPaintEvent *e) {
 
 	const auto x = anim::interpolate(0, width() - 1, _x);
 	const auto y = anim::interpolate(0, height() - 1, _y);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 
 	p.drawEllipse(QRect(x, y, 0, 0) + Margins(st::colorPickerMarkRadius));
 }

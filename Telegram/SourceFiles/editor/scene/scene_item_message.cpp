@@ -294,7 +294,7 @@ void ItemMessage::paintLoading(QPainter *p) const {
 		center.y() - side / 2. + line,
 		side - 2 * line,
 		side - 2 * line);
-	PainterHighQualityEnabler hq(*p);
+	auto hq = PainterHighQualityEnabler(*p);
 	_radial->draw(*p, inner, line, st::historyFileThumbRadialFg);
 }
 

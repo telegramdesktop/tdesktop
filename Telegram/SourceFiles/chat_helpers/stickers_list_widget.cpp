@@ -2137,7 +2137,7 @@ void StickersListWidget::paintStickers(Painter &p, QRect clip) {
 				p.setBrush(st().trendingUnreadFg);
 
 				{
-					PainterHighQualityEnabler hq(p);
+					auto hq = PainterHighQualityEnabler(p);
 					p.drawEllipse(
 						style::rtlrect(
 							st().headerLeft

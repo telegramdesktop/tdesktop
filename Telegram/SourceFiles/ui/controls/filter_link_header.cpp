@@ -451,7 +451,7 @@ void Widget::paintEvent(QPaintEvent *e) {
 	const auto titlePathRect = _titlePath.boundingRect();
 
 	// Title.
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setOpacity(1.);
 	p.setFont(_titleFont);
 	p.setPen(st::boxTitleFg);

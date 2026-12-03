@@ -2130,7 +2130,7 @@ void Members::setupFakeRoundCorners() {
 		image->fill(st::groupCallBg->c);
 		{
 			QPainter p(image.get());
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.setCompositionMode(QPainter::CompositionMode_Source);
 			p.setPen(Qt::NoPen);
 			p.setBrush(Qt::transparent);

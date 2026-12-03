@@ -273,7 +273,7 @@ void Row::paintRadio(QPainter &p) {
 	const auto active = _active.value(isActiveSet ? 1. : 0.);
 	const auto _st = &st::defaultRadio;
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 
 	const auto left = width()
 		- st::manageEmojiMarginRight

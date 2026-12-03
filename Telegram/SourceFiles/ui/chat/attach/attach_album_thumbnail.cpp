@@ -375,7 +375,7 @@ void AlbumThumbnail::paintPlayVideo(QPainter &p, QRect geometry) {
 		innerSize,
 		innerSize);
 	{
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
 		p.setBrush(st::msgDateImgBg);
 		p.drawEllipse(inner);

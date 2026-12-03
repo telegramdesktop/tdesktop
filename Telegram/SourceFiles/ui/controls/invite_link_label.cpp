@@ -63,7 +63,7 @@ InviteLinkLabel::InviteLinkLabel(
 		p.setPen(Qt::NoPen);
 		p.setBrush(st::filterInputInactiveBg);
 		{
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.drawRoundedRect(
 				_outer->rect(),
 				st::inviteLinkFieldRadius,

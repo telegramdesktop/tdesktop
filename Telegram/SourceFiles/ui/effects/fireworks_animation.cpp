@@ -70,7 +70,7 @@ bool FireworksAnimation::paint(QPainter &p, const QRect &rect) {
 	if (rect.isEmpty()) {
 		return false;
 	}
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setClipRect(rect);
 	for (auto &particle : _particles) {

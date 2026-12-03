@@ -645,7 +645,7 @@ ComposeAiMode ComposeAiModeButton::mode() const {
 
 void ComposeAiModeButton::paintEvent(QPaintEvent *e) {
 	Painter p(this);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 
 	const auto radius = ComposeAiPillRadius(height());
 	if (_selected) {
@@ -756,7 +756,7 @@ int ComposeAiModeTabs::resizeGetHeight(int newWidth) {
 
 void ComposeAiModeTabs::paintEvent(QPaintEvent *e) {
 	Painter p(this);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(st::aiComposeTabsBg);
 	const auto radius = st::aiComposeTabsRadius;
@@ -1120,7 +1120,7 @@ int ComposeAiPreviewCard::resizeGetHeight(int newWidth) {
 
 void ComposeAiPreviewCard::paintEvent(QPaintEvent *e) {
 	Painter p(this);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(st::aiComposeCardBg);
 	p.drawRoundedRect(

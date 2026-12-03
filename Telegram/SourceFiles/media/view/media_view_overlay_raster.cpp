@@ -256,7 +256,7 @@ void OverlayWidget::RendererSW::paintTransformedImage(
 		QRect rect,
 		int rotation,
 		const QRectF &sourceRect) {
-	PainterHighQualityEnabler hq(*_p);
+	auto hq = PainterHighQualityEnabler(*_p);
 	if (UsePainterRotation(rotation)) {
 		if (rotation) {
 			_p->save();
@@ -390,7 +390,7 @@ void OverlayWidget::RendererSW::validateOverControlImage() {
 	_overControlImage.fill(Qt::transparent);
 
 	Painter p(&_overControlImage);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	auto color = OverBackgroundColor();
 	color.setAlpha(alpha);

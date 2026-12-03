@@ -1023,7 +1023,7 @@ void Rows::paintEvent(QPaintEvent *e) {
 		if (hasMenu(&row)) {
 			p.setOpacity(1.);
 			if (selected && row.removed) {
-				PainterHighQualityEnabler hq(p);
+				auto hq = PainterHighQualityEnabler(p);
 				p.setPen(Qt::NoPen);
 				p.setBrush(st::windowBgOver);
 				p.drawEllipse(menu);

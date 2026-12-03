@@ -179,7 +179,7 @@ void AbstractSingleFilePreview::paintEvent(QPaintEvent *e) {
 			p.drawPixmap(inner.topLeft(), _data.fileThumb);
 		} else {
 			p.setBrush(_st.files.iconBg);
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.drawEllipse(inner);
 		}
 		const auto &icon = _data.fileIsAudio

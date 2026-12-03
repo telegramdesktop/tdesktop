@@ -1040,7 +1040,7 @@ void File::paint(Painter &p, const QRect &clip, const PaintContext *context) con
 			_documentMedia,
 			inner);
 	if (!coverDrawn) {
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		if (isThumbAnimation()) {
 			const auto over = _animation->a_thumbOver.value(1.);
 			p.setBrush(

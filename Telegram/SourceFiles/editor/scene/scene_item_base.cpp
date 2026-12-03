@@ -186,7 +186,7 @@ void ItemBase::paint(
 	if (!(option->state & QStyle::State_Selected)) {
 		return;
 	}
-	PainterHighQualityEnabler hq(*p);
+	auto hq = PainterHighQualityEnabler(*p);
 	const auto hasFocus = (option->state & QStyle::State_HasFocus);
 	p->setPen(hasFocus ? _pens.select : _pens.selectInactive);
 	p->drawRect(innerRect());

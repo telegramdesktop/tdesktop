@@ -925,7 +925,7 @@ void BackgroundPreviewBox::paintRadial(Painter &p) {
 	p.setBrush(st::radialBg);
 
 	{
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.drawEllipse(inner);
 	}
 

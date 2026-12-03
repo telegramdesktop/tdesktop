@@ -71,7 +71,7 @@ base::EventFilterResult SkeletonAnimation::paint() {
 		return base::EventFilterResult::Cancel;
 	}
 	auto p = QPainter(_label);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 
 	const auto &st = _label->st();
 	const auto lineHeight = st.style.lineHeight

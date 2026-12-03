@@ -708,7 +708,7 @@ void StickersListFooter::paintSelectionBg(
 	} else if (selw == _subiconsWidth) {
 		_subselectionBg.paint(p, rect);
 	} else {
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		const auto progress = (selw - _singleWidth)
 			/ float64(_subiconsWidth - _singleWidth);
 		const auto radius = anim::interpolate(

@@ -264,7 +264,7 @@ void ViewButton::draw(
 				_inner->ripple = nullptr;
 			}
 		}
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
 		p.setBrush(cache->bg);
 		p.drawRoundedRect(r, radius, radius);

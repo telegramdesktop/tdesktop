@@ -53,7 +53,7 @@ void SendAsButton::paintEvent(QPaintEvent *e) {
 		p.setPen(Qt::NoPen);
 		p.setBrush(_st.activeBg);
 		{
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.drawEllipse(left, top, _st.size, _st.size);
 		}
 

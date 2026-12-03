@@ -122,7 +122,7 @@ DiscardPrompt::DiscardPrompt(
 	_panel->paintRequest(
 	) | rpl::on_next([=] {
 		auto p = QPainter(_panel);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
 		p.setBrush(st::mediaviewMenuBg);
 		p.drawRoundedRect(_panel->rect(), st::boxRadius, st::boxRadius);

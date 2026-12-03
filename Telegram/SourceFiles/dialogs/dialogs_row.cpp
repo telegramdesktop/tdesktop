@@ -195,7 +195,7 @@ constexpr auto kBlurRadius = 24;
 	result.setDevicePixelRatio(ratio);
 
 	auto q = QPainter(&result);
-	PainterHighQualityEnabler hq(q);
+	auto hq = PainterHighQualityEnabler(q);
 
 	const auto innerRect = QRect(QPoint(), partRect.size())
 		- st::dialogsTTLBadgeInnerMargins;
@@ -237,7 +237,7 @@ constexpr auto kBlurRadius = 24;
 	result.setDevicePixelRatio(ratio);
 
 	auto q = QPainter(&result);
-	PainterHighQualityEnabler hq(q);
+	auto hq = PainterHighQualityEnabler(q);
 
 	st::dialogsCommunityHiddenBadgeIcon.paintInCenter(
 		q,

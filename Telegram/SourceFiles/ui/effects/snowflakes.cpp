@@ -56,7 +56,7 @@ namespace {
 	result.fill(Qt::transparent);
 	{
 		auto p = QPainter(&result);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(pen);
 		p.setBrush(Qt::NoBrush);
 		p.translate(x, y);
@@ -121,7 +121,7 @@ crl::time Snowflakes::timeNow() const {
 
 void Snowflakes::paint(QPainter &p, const QRectF &rect) {
 	const auto opacity = p.opacity();
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(_brush);
 	const auto now = timeNow();

@@ -164,7 +164,7 @@ void BackgroundSelector::updateThumbnail() {
 	back.setDevicePixelRatio(style::DevicePixelRatio());
 	{
 		Painter p(&back);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 
 		const auto &pix = _background;
 		int sx = (pix.width() > pix.height()) ? ((pix.width() - pix.height()) / 2) : 0;

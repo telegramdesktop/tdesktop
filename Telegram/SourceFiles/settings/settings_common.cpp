@@ -134,14 +134,14 @@ HighlightOverlay::HighlightOverlay(
 		switch (_args.shape) {
 		case HighlightShape::Rect:
 			if (_args.radius > 0) {
-				PainterHighQualityEnabler hq(p);
+				auto hq = PainterHighQualityEnabler(p);
 				p.drawRoundedRect(r, _args.radius, _args.radius);
 			} else {
 				p.drawRect(r);
 			}
 			break;
 		case HighlightShape::Ellipse:
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.drawEllipse(r);
 			break;
 		}
@@ -401,7 +401,7 @@ void Icon::paint(QPainter &p, int x, int y) const {
 	if (_background) {
 		_background->paint(p, { { x, y }, _icon->size() });
 	} else if (_backgroundBrush) {
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
 		p.setBrush(_backgroundBrush->second);
 		p.drawRoundedRect(

@@ -166,7 +166,7 @@ void SendButton::paintEvent(QPaintEvent *e) {
 
 	auto changed = _stateChangeAnimation.value(1.);
 	if (changed < 1.) {
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		const auto ratio = style::DevicePixelRatio();
 
 		p.setOpacity(1. - changed);
@@ -356,7 +356,7 @@ void SendButton::paintStop(QPainter &p, bool over) {
 void SendButton::paintStarsToSend(QPainter &p, bool over) {
 	const auto geometry = starsGeometry();
 	{
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
 		if (_state.fillBgOverride.isValid()) {
 			p.setBrush(_state.fillBgOverride);
@@ -382,7 +382,7 @@ void SendButton::paintStarsToSend(QPainter &p, bool over) {
 void SendButton::paintSchedule(QPainter &p, bool over) {
 	const auto ellipse = scheduleEllipseRect();
 	{
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
 		p.setBrush(over ? st::historySendIconFgOver : st::historySendIconFg);
 		p.drawEllipse(ellipse);

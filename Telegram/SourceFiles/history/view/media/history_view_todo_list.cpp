@@ -616,7 +616,7 @@ void TodoList::paintRadio(
 
 	const auto stm = context.messageStyle();
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	const auto &radio = st::historyPollRadio;
 	const auto over = ClickHandler::showAsActive(task.handler);
 	const auto &regular = stm->msgDateFg;
@@ -682,7 +682,7 @@ void TodoList::paintRadio(
 		const auto paintContent = [&](QPainter &p) {
 			p.setPen(bgpen);
 			p.setBrush(Qt::NoBrush);
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.drawEllipse(outline);
 		};
 		if (usesBubblePattern(context)) {
@@ -730,7 +730,7 @@ void TodoList::paintStatus(
 		p.setPen(Qt::NoPen);
 		p.setBrush(stm->msgFileBg);
 
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.drawEllipse(style::centerrect(
 			rect,
 			QRect(0, 0, st::mediaUnreadSize, st::mediaUnreadSize)));

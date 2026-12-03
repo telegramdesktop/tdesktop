@@ -127,7 +127,7 @@ void TypingAnimation::paint(
 		int y,
 		int outerWidth,
 		crl::time now) {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(color);
 	auto frameMs = frameTime(now);
@@ -202,7 +202,7 @@ void RecordAnimation::paint(
 		int y,
 		int outerWidth,
 		crl::time now) {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	const auto frameMs = frameTime(now);
 	auto pen = color->p;
 	pen.setWidth(st::historySendActionRecordStrokeNumerator
@@ -335,7 +335,7 @@ void UploadAnimation::paint(
 		int y,
 		int outerWidth,
 		crl::time now) {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	const auto frameMs = frameTime(now);
 	auto pen = color->p;
 	pen.setWidth(st::historySendActionUploadStrokeNumerator
@@ -497,7 +497,7 @@ void SpeakingAnimation::PaintFrame(
 		int outerWidth,
 		int frameMs,
 		float64 started) {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 
 	const auto line = st::dialogsSpeakingStrokeNumerator
 		/ (2 * st::dialogsSpeakingDenominator);
@@ -640,7 +640,7 @@ void ChooseStickerAnimation::paint(
 		int y,
 		int outerWidth,
 		crl::time now) {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	const auto frameMs = frameTime(now);
 	auto pen = color->p;
 	pen.setJoinStyle(Qt::RoundJoin);

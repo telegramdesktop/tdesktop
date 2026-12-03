@@ -165,7 +165,7 @@ void MediaGeneric::draw(Painter &p, const PaintContext &context) const {
 	if (_paintBg) {
 		_paintBg(p, context, this);
 	} else if (_service) {
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		const auto radius = st::msgServiceGiftBoxRadius;
 		p.setPen(Qt::NoPen);
 		p.setBrush(context.st->msgServiceBg());

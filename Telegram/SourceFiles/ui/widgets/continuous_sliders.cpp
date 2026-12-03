@@ -232,7 +232,7 @@ float64 FilledSlider::getOverDuration() const {
 
 void FilledSlider::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 
 	p.setPen(Qt::NoPen);
 
@@ -342,7 +342,7 @@ void MediaSlider::paintEvent(QPaintEvent *e) {
 		return;
 	}
 	auto p = QPainter(this);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 
 	p.setPen(Qt::NoPen);
 	p.setOpacity(fadeOpacity());

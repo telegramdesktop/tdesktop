@@ -67,7 +67,7 @@ void TopBarAbstract::setRoundEdges(bool value) {
 void TopBarAbstract::paintEdges(QPainter &p, const QBrush &brush) const {
 	const auto r = rect();
 	if (_roundEdges) {
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		const auto radius = st::boxRadius;
 		p.setPen(Qt::NoPen);
 		p.setBrush(brush);
@@ -451,7 +451,7 @@ void TopBar::paintEvent(QPaintEvent *e) {
 	const auto titlePathRect = _titlePath.boundingRect();
 
 	// Title.
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setOpacity(1.);
 	p.setFont(_titleFont);
 	const auto fullStarRect = starRect(1., 1.);

@@ -1302,7 +1302,7 @@ void DurationIconAction::paintEvent(QPaintEvent *e) {
 	const auto innerRect = rect - st::createPollDurationIconMargins;
 
 	Painter p(this);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 
 	Ui::PaintTimerIcon(p, innerRect, _tinyText, st::menuIconColor->c);
 }

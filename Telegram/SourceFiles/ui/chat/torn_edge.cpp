@@ -47,7 +47,7 @@ namespace {
 	path.closeSubpath();
 
 	auto p = QPainter(&result);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(Qt::white);
 	p.drawPath(path);

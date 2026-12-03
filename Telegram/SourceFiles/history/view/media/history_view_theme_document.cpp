@@ -332,7 +332,7 @@ void ThemeDocument::draw(Painter &p, const PaintContext &context) const {
 			p.setOpacity(radialOpacity * p.opacity());
 
 			{
-				PainterHighQualityEnabler hq(p);
+				auto hq = PainterHighQualityEnabler(p);
 				p.drawEllipse(inner);
 			}
 
