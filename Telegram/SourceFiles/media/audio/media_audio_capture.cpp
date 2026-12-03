@@ -521,17 +521,19 @@ void Instance::Inner::freeFFmpeg() {
 }
 
 void Instance::Inner::pause(bool value, Fn<void(Result&&)> callback) {
-	if (value && !_paused && _timer.isActive() && !_externalProcessing) {
+	if (_paused != value && _timer.isActive() && !_externalProcessing) {
 		process();
-		if (!_timer.isActive() || writePackets() < 0) {
-			return;
-		}
-		const auto flushed = av_write_frame(d->fmtContext, nullptr);
-		if (flushed < 0) {
-			LOG(("Audio Error: Unable to flush the muxer for capture, "
-				"error %1").arg(flushed));
-			fail();
-			return;
+		if (value) {
+			if (!_timer.isActive() || writePackets() < 0) {
+				return;
+			}
+			const auto flushed = av_write_frame(d->fmtContext, nullptr);
+			if (flushed < 0) {
+				LOG(("Audio Error: Unable to flush the muxer for capture, "
+					"error %1").arg(flushed));
+				fail();
+				return;
+			}
 		}
 	}
 	_paused = value;
@@ -557,7 +559,7 @@ void Instance::Inner::stop(Fn<void(Result&&)> callback) {
 		}
 		return;
 	}
-	_paused = false;
+	const auto pausedVoice = base::take(_paused) && !_externalProcessing;
 	_timer.cancel();
 
 	const auto needResult = (callback != nullptr);
@@ -566,7 +568,7 @@ void Instance::Inner::stop(Fn<void(Result&&)> callback) {
 		alcCaptureStop(d->device);
 		if (d->processing) {
 			Assert(!needResult); // stop in the middle of processing - error.
-		} else {
+		} else if (!pausedVoice) {
 			process(); // get last data
 		}
 		alcCaptureCloseDevice(d->device);
@@ -650,7 +652,7 @@ void Instance::Inner::stop(Fn<void(Result&&)> callback) {
 void Instance::Inner::process() {
 	Expects(!d->processing);
 
-	if (_paused) {
+	if (_paused && _externalProcessing) {
 		return;
 	}
 
@@ -678,6 +680,9 @@ void Instance::Inner::process() {
 		alcCaptureSamples(d->device, (ALCvoid *)(_captured.data() + s), samples);
 		if (ErrorHappened(d->device)) {
 			fail();
+			return;
+		} else if (_paused) {
+			_captured.resize(s);
 			return;
 		} else if (_externalProcessing) {
 			_externalProcessing({
