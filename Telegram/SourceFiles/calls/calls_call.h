@@ -390,6 +390,7 @@ private:
 	bool _videoCaptureIsScreencast = false;
 	bool _screenWithAudio = false;
 	uint32 _screenGeneration = 0;
+	uint32 _screenToggleGeneration = 0;
 	std::unique_ptr<Webrtc::SystemAudioCapture> _systemAudioCapture;
 	const std::unique_ptr<Webrtc::VideoTrack> _videoIncoming;
 	const std::unique_ptr<Webrtc::VideoTrack> _videoOutgoing;
