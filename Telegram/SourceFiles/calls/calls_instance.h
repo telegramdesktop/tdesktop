@@ -246,7 +246,7 @@ private:
 
 	base::flat_map<CallId, ConferenceInvites> _conferenceInvites;
 
-	base::flat_set<std::unique_ptr<crl::semaphore>> _asyncWaiters;
+	base::flat_set<std::shared_ptr<crl::semaphore>> _asyncWaiters;
 
 	base::flat_map<
 		not_null<Main::Session*>,
