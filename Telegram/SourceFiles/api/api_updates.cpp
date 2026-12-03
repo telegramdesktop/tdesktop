@@ -608,7 +608,7 @@ void Updates::differenceDone(const MTPupdates_Difference &result) {
 	case mtpc_updates_differenceSlice: {
 		const auto &d = result.c_updates_differenceSlice();
 		const auto wasPts = _ptsWaiter.current();
-		feedDifference(
+		const auto discards = feedDifference(
 			d.vusers(),
 			d.vchats(),
 			d.vnew_messages(),
@@ -618,7 +618,8 @@ void Updates::differenceDone(const MTPupdates_Difference &result) {
 		const auto &s = d.vintermediate_state().c_updates_state();
 		session().secretChats().applyDifference(
 			d.vnew_encrypted_messages().v,
-			s.vqts().v);
+			s.vqts().v,
+			discards);
 		setState(s.vpts().v, s.vdate().v, s.vqts().v, s.vseq().v);
 
 		_ptsWaiter.setRequesting(false);
@@ -637,7 +638,7 @@ void Updates::differenceDone(const MTPupdates_Difference &result) {
 	} break;
 	case mtpc_updates_difference: {
 		const auto &d = result.c_updates_difference();
-		feedDifference(
+		const auto discards = feedDifference(
 			d.vusers(),
 			d.vchats(),
 			d.vnew_messages(),
@@ -646,7 +647,8 @@ void Updates::differenceDone(const MTPupdates_Difference &result) {
 
 		session().secretChats().applyDifference(
 			d.vnew_encrypted_messages().v,
-			d.vstate().c_updates_state().vqts().v);
+			d.vstate().c_updates_state().vqts().v,
+			discards);
 		stateDone(d.vstate());
 	} break;
 	};
@@ -737,7 +739,7 @@ bool Updates::updateAndApply(int32 pts, int32 ptsCount) {
 	return _ptsWaiter.updateAndApply(nullptr, pts, ptsCount);
 }
 
-void Updates::feedDifference(
+base::flat_map<int32, bool> Updates::feedDifference(
 		const MTPVector<MTPUser> &users,
 		const MTPVector<MTPChat> &chats,
 		const MTPVector<MTPMessage> &msgs,
@@ -750,11 +752,29 @@ void Updates::feedDifference(
 	applyConvertToScheduledOnSend(other);
 	feedMessageIds(other);
 	session().data().processMessages(msgs, NewMessageType::Unread);
-	feedUpdateVector(other, SkipUpdatePolicy::SkipMessageIds);
+	auto discards = base::flat_map<int32, bool>();
+	auto updates = other;
+	auto &list = updates.v;
+	const auto discardUpdate = [&](const MTPUpdate &entry) {
+		if (entry.type() != mtpc_updateEncryption) {
+			return false;
+		}
+		const auto &chat = entry.c_updateEncryption().vchat();
+		if (chat.type() != mtpc_encryptedChatDiscarded) {
+			return false;
+		}
+		const auto &discard = chat.c_encryptedChatDiscarded();
+		discards[discard.vid().v] |= discard.is_history_deleted();
+		return true;
+	};
+	list.erase(std::remove_if(
+		list.begin(), list.end(), discardUpdate), list.end());
+	feedUpdateVector(updates, SkipUpdatePolicy::SkipMessageIds);
 	// WHY: applying before the messages spares them a topic request, but
 	// older service edits and other_updates then overwrite the entries,
 	// which hold the current state, so they are applied again on top.
 	Data::ApplyResponseTopics(&session().data(), topics, msgs.v);
+	return discards;
 }
 
 void Updates::differenceFail(const MTP::Error &error) {

@@ -150,7 +150,8 @@ public:
 	void seedQts(int32 qts);
 	void applyDifference(
 		const QVector<MTPEncryptedMessage> &messages,
-		int32 stateQts);
+		int32 stateQts,
+		const base::flat_map<int32, bool> &discards = {});
 
 	[[nodiscard]] bool saveState(ChatState &state);
 	[[nodiscard]] bool writeHead(
@@ -307,6 +308,7 @@ private:
 	bool _deliveringDeletionActions = false;
 	bool _peerDeletionRetry = false;
 	bool _inboundStorageRefused = false;
+	base::flat_map<int32, bool> _differenceDiscards;
 	QVector<MTPEncryptedMessage> _refusedDifference;
 	int32 _refusedDifferenceQts = -1;
 	bool _refusedDifferenceDropped = false;

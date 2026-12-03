@@ -87,6 +87,7 @@ public:
 	void sendRequest();
 	void sendAccept();
 	void apply(const MTPEncryptedChat &chat);
+	bool applyDiscarded(bool deleteHistory);
 	void discard(bool deleteHistory);
 
 	void sendText(const TextWithEntities &text, MsgId replyTo);
@@ -193,7 +194,6 @@ private:
 
 	void applyWaiting(const MTPDencryptedChatWaiting &data);
 	void applyReady(const MTPDencryptedChat &data);
-	void applyDiscarded(bool deleteHistory);
 	void becomeReady();
 	bool closeChat(
 		bool notifyServer,

@@ -96,8 +96,12 @@ void Instance::drainPendingMessages() {
 
 void Instance::applyDifference(
 		const QVector<MTPEncryptedMessage> &messages,
-		int32 stateQts) {
-	if (!_started && messages.empty()) {
+		int32 stateQts,
+		const base::flat_map<int32, bool> &discards) {
+	for (const auto &[rawId, revoke] : discards) {
+		_differenceDiscards[rawId] |= revoke;
+	}
+	if (!_started && messages.empty() && _differenceDiscards.empty()) {
 		if (stateQts > _qts && stateQts > 0) {
 			_qts = stateQts;
 		}
@@ -127,6 +131,30 @@ void Instance::applyDifference(
 		case InboundAdmission::RetryStorage: refused.push_back(message);
 			break;
 		}
+	}
+	if (!_differenceDiscards.empty() && refused.empty()
+		&& !_inboundStorageRefused) {
+		if (!saveDeferredInbound(deferred, std::nullopt, deferredChats)) {
+			refused += deferred;
+		} else {
+			for (auto i = _differenceDiscards.begin();
+					i != _differenceDiscards.end();) {
+				const auto id = secretChatIdFromRawId(i->first);
+				if (_deferredInboundRetry.contains(id)) {
+					replayDeferredInbound(id);
+				}
+				const auto chat = loadStoredChat(id);
+				if ((chat && (_deferredInboundRetry.contains(id)
+						|| !chat->applyDiscarded(i->second)))
+					|| (!chat && _session->local().hasStoredSecretChat(id))) {
+					_inboundStorageRefused = true;
+					++i;
+				} else {
+					i = _differenceDiscards.erase(i);
+				}
+			}
+		}
+		deferred.clear();
 	}
 	const auto canAdvance = refused.empty()
 		&& !_inboundStorageRefused
