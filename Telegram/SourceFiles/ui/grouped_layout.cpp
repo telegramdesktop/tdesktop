@@ -351,23 +351,20 @@ std::vector<GroupMediaLayout> Layouter::layoutFourTopAndOther() const {
 	const auto h0 = Round(std::min(
 		w / _ratios[0],
 		(_maxHeight - _spacing) * 0.66));
-	const auto h = Round(
-		(_maxWidth - 2 * _spacing)
-			/ (_ratios[1] + _ratios[2] + _ratios[3]));
-	const auto w0 = std::max(
-		_minWidth,
-		Round(std::min(
-			(_maxWidth - 2 * _spacing) * 0.4,
-			h * _ratios[1])));
-	const auto w2 = Round(std::max(
-		std::max(
-			_minWidth * 1.,
-			(_maxWidth - 2 * _spacing) * 0.33),
-		h * _ratios[3]));
-	const auto w1 = w - w0 - w2 - 2 * _spacing;
-	const auto h1 = std::min(
-		_maxHeight - h0 - _spacing,
-		h);
+	const auto rowWidth = w - 2 * _spacing;
+	const auto minWidth = std::min(_minWidth, rowWidth / 3);
+	const auto h = std::round(
+		rowWidth / (_ratios[1] + _ratios[2] + _ratios[3]));
+	const auto w0 = std::clamp(
+		Round(std::min(rowWidth * 0.4, h * _ratios[1])),
+		minWidth,
+		rowWidth - 2 * minWidth);
+	const auto w2 = std::clamp(
+		Round(std::max(rowWidth * 0.33, h * _ratios[3])),
+		minWidth,
+		rowWidth - w0 - minWidth);
+	const auto w1 = rowWidth - w0 - w2;
+	const auto h1 = Round(std::min(h, float64(_maxHeight - h0 - _spacing)));
 
 	return {
 		{
