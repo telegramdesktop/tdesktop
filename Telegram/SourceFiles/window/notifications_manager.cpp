@@ -14,10 +14,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/qt/qt_key_modifiers.h"
 #include "base/options.h"
 #include "base/unixtime.h"
+#include "chat_helpers/message_field.h"
 #include "core/application.h"
 #include "core/version.h"
 #include "data/notify/data_notify_settings.h"
 #include "data/stickers/data_custom_emoji.h"
+#include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
@@ -180,6 +182,48 @@ base::options::toggle HideReplyButtonOption({
 [[nodiscard]] bool AllowNotificationActions(not_null<PeerData*> peer) {
 	return (Platform::IsMac() || Platform::IsLinux())
 		&& peer->isNotificationsUser();
+}
+
+void AppendToLocalDraft(
+		not_null<History*> history,
+		const FullReplyTo &replyTo,
+		const TextWithTags &added) {
+	const auto existing = history->localDraft(
+		replyTo.topicRootId,
+		replyTo.monoforumPeerId);
+	const auto fresh = Data::DraftIsNull(existing);
+	const auto convert = [](const TextWithTags &text) {
+		return TextWithEntities{
+			text.text,
+			TextUtilities::ConvertTextTagsToEntities(text.tags)
+		};
+	};
+	auto text = existing
+		? convert(existing->textWithTags)
+		: TextWithEntities();
+	if (!text.text.isEmpty() && !text.text.back().isSpace()) {
+		text.append(u" "_q);
+	}
+	text.append(convert(added));
+	text = PreventInlineBotQuery(std::move(text));
+
+	const auto textWithTags = TextWithTags{
+		text.text,
+		TextUtilities::ConvertEntitiesToTextTags(text.entities)
+	};
+	const auto length = int(text.text.size());
+	const auto cursor = MessageCursor{ length, length, Ui::kQFixedMax };
+	if (fresh) {
+		history->setLocalDraft(std::make_unique<Data::Draft>(
+			textWithTags,
+			replyTo,
+			SuggestOptions(),
+			cursor,
+			Data::WebPageDraft()));
+	} else {
+		existing->textWithTags = textWithTags;
+		existing->cursor = cursor;
+	}
 }
 
 } // namespace
@@ -1415,34 +1459,37 @@ void Manager::notificationActivated(
 			id.msgId);
 		const auto topic = item ? item->topic() : nullptr;
 		const auto sublist = item ? item->savedSublist() : nullptr;
-		if (!options.draft.text.isEmpty()) {
-			const auto topicRootId = topic
-				? topic->rootId()
-				: id.contextId.topicRootId;
-			const auto monoforumPeerId = (sublist && sublist->parentChat())
-				? sublist->sublistPeer()->id
-				: id.contextId.monoforumPeerId;
-			const auto replyToId = (id.msgId > 0
-				&& !history->peer->isUser()
-				&& id.msgId != topicRootId)
-				? FullMsgId(history->peer->id, id.msgId)
-				: FullMsgId();
-			const auto length = int(options.draft.text.size());
-			auto draft = std::make_unique<Data::Draft>(
-				std::move(options.draft),
-				FullReplyTo{
-					.messageId = replyToId,
-					.topicRootId = topicRootId,
-					.monoforumPeerId = monoforumPeerId,
-				},
-				SuggestOptions(),
-				MessageCursor{
-					length,
-					length,
-					Ui::kQFixedMax,
-				},
-				Data::WebPageDraft());
-			history->setLocalDraft(std::move(draft));
+		const auto topicRootId = topic
+			? topic->rootId()
+			: (history->peer->isForum() && !history->peer->isBot())
+			? id.contextId.topicRootId
+			: MsgId();
+		const auto monoforumPeerId = (sublist && sublist->parentChat())
+			? sublist->sublistPeer()->id
+			: id.contextId.monoforumPeerId;
+		const auto replyToId = (id.msgId > 0
+			&& !history->peer->isUser()
+			&& id.msgId != topicRootId)
+			? FullMsgId(history->peer->id, id.msgId)
+			: FullMsgId();
+		const auto replyTo = FullReplyTo{
+			.messageId = replyToId,
+			.topicRootId = topicRootId,
+			.monoforumPeerId = monoforumPeerId,
+		};
+		const auto typed = !options.draft.text.isEmpty();
+		const auto thread = typed
+			? history->threadFor(topicRootId, monoforumPeerId)
+			: nullptr;
+		const auto shown = thread
+			&& ranges::any_of(session->windows(), [&](const auto &window) {
+				return (window->activeChatCurrent().thread() == thread);
+			});
+		const auto append = [=, draft = std::move(options.draft)] {
+			AppendToLocalDraft(history, replyTo, draft);
+		};
+		if (typed && !shown) {
+			append();
 		}
 		const auto openSeparated = options.allowNewWindow
 			&& base::IsCtrlPressed();
@@ -1450,6 +1497,16 @@ void Manager::notificationActivated(
 			history,
 			id.msgId,
 			openSeparated);
+		if (shown) {
+			Core::App().materializeLocalDrafts();
+			append();
+			const auto current = history->threadFor(
+				topicRootId,
+				monoforumPeerId);
+			if (current) {
+				session->changes().localDraftAdded(current, append);
+			}
+		}
 		onAfterNotificationActivated(id, window);
 	}
 }

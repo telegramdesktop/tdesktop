@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_changes.h"
 
+#include "history/history.h"
 #include "main/main_session.h"
 
 namespace Data {
@@ -74,6 +75,14 @@ rpl::producer<UpdateType> Changes::Manager<DataType, UpdateType>::flagsValue(
 	return rpl::single(
 		UpdateType{ data, flags }
 	) | rpl::then(updates(data, flags));
+}
+
+template <typename DataType, typename UpdateType>
+bool Changes::Manager<DataType, UpdateType>::scheduled(
+		not_null<DataType*> data,
+		Flags flags) const {
+	const auto i = _updates.find(data);
+	return (i != _updates.end()) && (i->second & flags);
 }
 
 template <typename DataType, typename UpdateType>
@@ -329,6 +338,41 @@ void Changes::chatMemberRankChanged(
 
 rpl::producer<ChatMemberRankChange> Changes::chatMemberRankChanges() const {
 	return _chatMemberRankChanges.events();
+}
+
+void Changes::localDraftAdded(
+		not_null<Thread*> thread,
+		Fn<void()> append) {
+	_localDraftAdditions.fire({
+		.thread = thread,
+		.append = std::move(append),
+	});
+}
+
+rpl::producer<LocalDraftAddition> Changes::localDraftAdditions() const {
+	return _localDraftAdditions.events();
+}
+
+bool Changes::localDraftAwaitsField(not_null<Thread*> thread) const {
+	const auto draft = thread->owningHistory()->localDraft(
+		thread->topicRootId(),
+		thread->monoforumPeerId());
+	if (!draft || draft->textWithTags.text.isEmpty()) {
+		return false;
+	} else if (_entryChanges.scheduled(
+			thread,
+			EntryUpdate::Flag::LocalDraftSet)) {
+		return true;
+	} else if (const auto topic = thread->asTopic()) {
+		return _topicChanges.scheduled(topic, TopicUpdate::Flag::CloudDraft);
+	} else if (const auto sublist = thread->asSublist()) {
+		return _sublistChanges.scheduled(
+			sublist,
+			SublistUpdate::Flag::CloudDraft);
+	}
+	return _historyChanges.scheduled(
+		thread->owningHistory(),
+		HistoryUpdate::Flag::CloudDraft);
 }
 
 void Changes::scheduleNotifications() {
