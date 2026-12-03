@@ -1502,21 +1502,22 @@ InboundAdmission Chat::handleDecrypted(
 		maybeServeEarlyResend(message);
 		const auto requestTill = outRaw - 1;
 		if (requestTill > _state.resendRequestedTill) {
-			requestResend(
-				std::max(
-					_state.inSeqNo,
-					_state.resendRequestedTill + 1),
-				requestTill);
+			const auto from = std::max(
+				_state.inSeqNo,
+				_state.resendRequestedTill + 1);
+			if (!requestResend(from, requestTill)) {
+				return InboundAdmission::RetryStorage;
+			}
 			_state.resendRequestedTill = requestTill;
 		}
 		WipeAndClear(message.object);
 		_state.pendingInbound[outRaw] = std::move(message);
-		const auto saved = persist();
-		if (!saved) {
+		if (!persist()) {
 			LOG(("SecretChats Error: gap envelope persistence "
 				"refused."));
+			return InboundAdmission::RetryStorage;
 		}
-		return InboundAdmission::RetryStorage;
+		return InboundAdmission::Accepted;
 	}
 	const auto admission = processInbound(std::move(message));
 	if (admission == InboundAdmission::Accepted) {
@@ -2783,7 +2784,7 @@ void Chat::applyMessagesRead(TimeId maxDate, TimeId readAt) {
 	}
 }
 
-void Chat::requestResend(int32 fromRaw, int32 tillRaw) {
+bool Chat::requestResend(int32 fromRaw, int32 tillRaw) {
 	Expects(fromRaw <= tillRaw);
 
 	LOG(("SecretChats Info: requesting resend %1..%2 in chat %3."
@@ -2792,7 +2793,7 @@ void Chat::requestResend(int32 fromRaw, int32 tillRaw) {
 		).arg(
 			tillRaw
 		).arg(_state.rawId));
-	sendServiceAction(
+	return sendServiceAction(
 		SecretApi::MTP_decryptedMessageActionResend(
 			MTP_int(2 * fromRaw + xIn()),
 			MTP_int(2 * tillRaw + xIn())));

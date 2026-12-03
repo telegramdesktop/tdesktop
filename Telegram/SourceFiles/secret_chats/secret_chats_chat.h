@@ -427,7 +427,7 @@ private:
 		TimeId> &deadlines);
 	void publishDeadlines(const base::flat_map<int64, TimeId> &deadlines);
 	void readUpToDate(TimeId maxDate, MsgId tillId);
-	void requestResend(int32 fromRaw, int32 tillRaw);
+	bool requestResend(int32 fromRaw, int32 tillRaw);
 	void serveResend(int32 startWire, int32 endWire);
 	void maybeServeEarlyResend(const PendingInbound &message);
 
