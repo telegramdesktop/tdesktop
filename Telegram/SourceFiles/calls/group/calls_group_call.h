@@ -94,6 +94,8 @@ enum class MuteState {
 	not_null<PeerData*> peer,
 	not_null<PeerData*> participantPeer);
 
+[[nodiscard]] bool MicrophonePermissionUndecided();
+
 struct LevelUpdate {
 	uint32 ssrc = 0;
 	float value = 0.;
