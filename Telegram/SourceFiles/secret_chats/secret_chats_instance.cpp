@@ -32,6 +32,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_media.h"
+#include "secret_chats/secret_chats_sticker_sets.h"
 #include "secret_chats/secret_chats_store.h"
 #include "secret_scheme.h"
 #include "storage/details/storage_secret_chat_records.h"
@@ -87,6 +88,7 @@ struct Instance::ExistingDocumentSend {
 
 Instance::Instance(not_null<Main::Session*> session)
 : _session(session)
+, _stickerSets(std::make_unique<StickerSets>(session))
 , _qts(session->local().secretChatsQts())
 , _qtsGapTimer([=] { checkQtsGap(); })
 , _receivedQueueTimer([=] { sendReceivedQueue(); })
@@ -585,16 +587,13 @@ void Instance::sendSticker(
 			).arg(peer->rawId()));
 		return;
 	}
-	const auto media = BuildExternalDocument(document);
-	if (!media) {
-		LOG(("SecretChats Error: bad sticker for chat "
-			"%1.").arg(peer->rawId()));
-		return;
+	if (document.type() == mtpc_document) {
+		_stickerSets->send(
+			chat,
+			_session->data().processDocument(document),
+			replyTo,
+			document);
 	}
-	chat->sendSticker(
-		_session->data().processDocument(document),
-		*media,
-		replyTo);
 }
 
 void Instance::sendSticker(
@@ -608,13 +607,7 @@ void Instance::sendSticker(
 			).arg(peer->rawId()));
 		return;
 	}
-	const auto media = BuildExternalDocument(document);
-	if (!media) {
-		LOG(("SecretChats Error: bad sticker for chat "
-			"%1.").arg(peer->rawId()));
-		return;
-	}
-	chat->sendSticker(document, *media, replyTo);
+	_stickerSets->send(chat, document, replyTo);
 }
 
 void Instance::sendExistingDocument(
@@ -624,7 +617,9 @@ void Instance::sendExistingDocument(
 		MsgId replyTo) {
 	if (const auto sticker
 		= document->sticker(); sticker
-		&& sticker->set) {
+		&& sticker->set
+		&& document->hasRemoteLocation()
+		&& !document->isSecretFile()) {
 		sendSticker(peer, document, replyTo);
 		return;
 	}

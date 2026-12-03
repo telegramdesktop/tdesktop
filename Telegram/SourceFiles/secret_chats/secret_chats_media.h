@@ -24,7 +24,7 @@ class Session;
 
 namespace SecretChats {
 
-struct EnvelopeFile;
+struct HistoryRecord;
 
 struct MaterializedMedia {
 	PhotoData *photo = nullptr;
@@ -34,12 +34,8 @@ struct MaterializedMedia {
 
 [[nodiscard]] std::optional<MaterializedMedia> MaterializeMedia(
 	not_null<Main::Session*> session,
-	const EnvelopeFile &file,
-	const QByteArray &serialized,
-	TimeId date,
-	SecretChatId chatId,
-	TimeId destroyAt = 0,
-	Storage::details::DeletionTarget target = {});
+	const HistoryRecord &record,
+	SecretChatId chatId);
 
 [[nodiscard]] bool CoveredMedia(
 	const SecretApi::MTPDecryptedMessageMedia &media,
@@ -61,10 +57,14 @@ struct MaterializedMedia {
 	const QString &caption)
 -> std::optional<SecretApi::MTPDecryptedMessageMedia>;
 
-[[nodiscard]] auto BuildExternalDocument(const MTPDocument &document)
+[[nodiscard]] auto BuildExternalDocument(
+	const MTPDocument &document,
+	const QString &shortName)
 -> std::optional<SecretApi::MTPDecryptedMessageMedia>;
 
-[[nodiscard]] auto BuildExternalDocument(not_null<DocumentData*> document)
+[[nodiscard]] auto BuildExternalDocument(
+	not_null<DocumentData*> document,
+	const QString &shortName)
 -> std::optional<SecretApi::MTPDecryptedMessageMedia>;
 
 [[nodiscard]] std::shared_ptr<FilePrepareResult> PrepareExistingDocument(

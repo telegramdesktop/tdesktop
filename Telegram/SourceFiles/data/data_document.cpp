@@ -77,19 +77,6 @@ QString JoinStringList(const QStringList &list, const QString &separator) {
 	return result;
 }
 
-void UpdateStickerSetIdentifier(
-		StickerSetIdentifier &now,
-		const MTPInputStickerSet &from) {
-	now = from.match([&](const MTPDinputStickerSetID &data) {
-		return StickerSetIdentifier{
-			.id = data.vid().v,
-			.accessHash = data.vaccess_hash().v,
-		};
-	}, [](const auto &) {
-		return StickerSetIdentifier();
-	});
-}
-
 [[nodiscard]] crl::time MillisecondsFromSeconds(float64 seconds) {
 	constexpr auto limit = float64(std::numeric_limits<crl::time>::max());
 	const auto milliseconds = seconds * 1000.;
@@ -541,7 +528,7 @@ void DocumentData::setattributes(
 					info->type = StickerType::Webm;
 				}
 				info->alt = qs(data.valt());
-				UpdateStickerSetIdentifier(info->set, data.vstickerset());
+				info->set = Data::FromInputSet(data.vstickerset());
 			}
 		}, [&](const MTPDdocumentAttributeCustomEmoji &data) {
 			const auto was = type;
@@ -563,7 +550,7 @@ void DocumentData::setattributes(
 				if (data.is_text_color()) {
 					_flags |= Flag::UseTextColor;
 				}
-				UpdateStickerSetIdentifier(info->set, data.vstickerset());
+				info->set = Data::FromInputSet(data.vstickerset());
 			}
 		}, [&](const MTPDdocumentAttributeVideo &data) {
 			if (type == FileDocument) {

@@ -182,6 +182,7 @@ struct HistoryRecord {
 	bool payloadLoaded = false;
 	bool payloadSealed = false;
 	bool payloadUnreadable = false;
+	bool externalStickerVerified = false;
 	bool hasMedia = false;
 	bool fileMissing = false;
 };

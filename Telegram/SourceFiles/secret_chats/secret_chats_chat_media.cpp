@@ -202,15 +202,32 @@ void Chat::dropSendingMedia(int64 msgId, bool storageRemoved) {
 	}
 }
 
+void Chat::rememberVerifiedSticker(
+		Storage::details::DeletionTarget target,
+		not_null<DocumentData*> document,
+		const QString &shortName) {
+	const auto index = ensureHead(target.msgId);
+	if (index < 0 || _history[index].randomId != target.randomId
+		|| !recordAccessible(MsgId(target.msgId))) {
+		return;
+	}
+	ensurePayloadAt(index);
+	auto &record = _history[index];
+	if (record.externalStickerVerified || record.payloadUnreadable) {
+		return;
+	}
+	if (const auto media = BuildExternalDocument(document, shortName)) {
+		auto updated = record;
+		updated.mediaTl = SerializeMedia(*media, document->fileReference());
+		updated.externalStickerVerified = true;
+		if (writeRecord(updated, true)) {
+			record = std::move(updated);
+		}
+	}
+}
+
 HistoryItem *Chat::createMaterializedMediaItem(const HistoryRecord &record) {
-	auto materialized = MaterializeMedia(
-		&session(),
-		record.file,
-		record.mediaTl,
-		record.date,
-		id(),
-		record.destroyAt,
-		{ record.msgId, record.randomId });
+	const auto materialized = MaterializeMedia(&session(), record, id());
 	if (!materialized) {
 		LOG(
 			("SecretChats Error: could not materialize media %1 "
@@ -252,10 +269,12 @@ HistoryItem *Chat::createMaterializedMediaItem(const HistoryRecord &record) {
 		captionText,
 		RecordEntities(&session(), record, captionText),
 	};
-	return !materialized
+	const auto missing = !materialized
+		|| (!materialized->document && !materialized->photo);
+	return missing
 		? history->makeMessage(
 			std::move(fields),
-			tr::marked(),
+			caption,
 			MTP_messageMediaUnsupported()).get()
 		: materialized->photo
 		? history->makeMessage(

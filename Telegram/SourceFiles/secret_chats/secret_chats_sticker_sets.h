@@ -1,0 +1,58 @@
+#pragma once
+
+#include "data/data_types.h"
+#include "mtproto/sender.h"
+#include "storage/details/storage_secret_chat_deletion_snapshot.h"
+
+class DocumentData;
+
+namespace Storage {
+class DownloadMtprotoTask;
+} // namespace Storage
+
+namespace Main {
+class Session;
+} // namespace Main
+
+namespace Data {
+class StickersSet;
+} // namespace Data
+
+namespace SecretChats {
+
+class Chat;
+
+class StickerSets final {
+public:
+	explicit StickerSets(not_null<Main::Session*> session);
+
+	void send(
+		not_null<Chat*> chat,
+		not_null<DocumentData*> document,
+		MsgId replyTo,
+		const MTPDocument &original = MTP_documentEmpty(MTP_long(0)));
+	[[nodiscard]] DocumentData *resolve(
+		const QString &shortName,
+		DocumentId id,
+		int32 dcId,
+		SecretChatId chatId,
+		Storage::details::DeletionTarget target);
+
+	[[nodiscard]] bool refreshFileReference(
+		not_null<Storage::DownloadMtprotoTask*> task,
+		int requestId,
+		const QByteArray &current);
+
+private:
+	using Done = Fn<void(Data::StickersSet*)>;
+
+	[[nodiscard]] Data::StickersSet *cached(const QString &shortName) const;
+	void request(StickerSetIdentifier set, Done done);
+
+	const not_null<Main::Session*> _session;
+	MTP::Sender _api;
+	base::flat_map<std::pair<uint64, QString>, std::vector<Done>> _pending;
+
+};
+
+} // namespace SecretChats

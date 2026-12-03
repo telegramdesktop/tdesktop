@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_instance.h"
+#include "secret_chats/secret_chats_sticker_sets.h"
 #include "secret_chats/secret_chats_store.h"
 #include "storage/localimageloader.h"
 #include "ui/image/image_location.h"
@@ -215,24 +216,58 @@ void WipeUnsharedImagePixels(QImage &image) {
 	return result;
 }
 
+[[nodiscard]] std::optional<QString> ExternalStickerSetName(
+		const SecretApi::MTPDdecryptedMessageMediaExternalDocument &data) {
+	for (const auto &attribute : data.vattributes().v) {
+		if (attribute.type() == SecretApi::mtpc_documentAttributeSticker) {
+			const auto &sticker = attribute.c_documentAttributeSticker();
+			const auto &set = sticker.vstickerset();
+			if (set.type() == SecretApi::mtpc_inputStickerSetShortName) {
+				const auto &named = set.c_inputStickerSetShortName();
+				return qs(named.vshort_name());
+			}
+		}
+	}
+	return std::nullopt;
+}
+
 [[nodiscard]] std::optional<MaterializedMedia> MaterializeExternal(
 		not_null<Main::Session*> session,
 		const SecretApi::
 			MTPDdecryptedMessageMediaExternalDocument &data,
 		const QByteArray &reference,
-		TimeId messageDate) {
+		const HistoryRecord &record,
+		SecretChatId chatId) {
 	if (!data.vid().v || !data.vdc_id().v || data.vsize().v <= 0) {
 		return std::nullopt;
 	}
+	const auto local = record.externalStickerVerified
+		|| (record.out && !reference.isEmpty());
+	if (!local) {
+		if (const auto name = ExternalStickerSetName(data)) {
+			auto &sets = session->secretChats().stickerSets();
+			return MaterializedMedia{ .document = sets.resolve(
+				*name,
+				data.vid().v,
+				data.vdc_id().v,
+				chatId,
+				{ record.msgId, record.randomId }) };
+		}
+	}
 	if (const auto existing = session->data().documentIfExists(
 		data.vid().v)) {
-		return MaterializedMedia{ .document = existing };
+		if (!record.externalStickerVerified
+			|| (existing->sticker() && existing->dcId() == data.vdc_id().v)) {
+			return MaterializedMedia{ .document = existing };
+		} else if (!existing->isNull()) {
+			return std::nullopt;
+		}
 	}
 	const auto document = session->data().document(
 		data.vid().v,
 		data.vaccess_hash().v,
 		reference,
-		data.vdate().v ? data.vdate().v : messageDate,
+		data.vdate().v ? data.vdate().v : record.date,
 		ConvertAttributes(data.vattributes().v),
 		qs(data.vmime_type()),
 		InlineImageLocation(),
@@ -248,14 +283,10 @@ void WipeUnsharedImagePixels(QImage &image) {
 
 std::optional<MaterializedMedia> MaterializeMedia(
 		not_null<Main::Session*> session,
-		const EnvelopeFile &file,
-		const QByteArray &serialized,
-		TimeId date,
-		SecretChatId chatId,
-		TimeId destroyAt,
-		Storage::details::DeletionTarget target) {
+		const HistoryRecord &record,
+		SecretChatId chatId) {
 	auto reference = QByteArray();
-	const auto media = ParseMedia(serialized, &reference);
+	const auto media = ParseMedia(record.mediaTl, &reference);
 	if (!media) {
 		return std::nullopt;
 	}
@@ -271,16 +302,17 @@ std::optional<MaterializedMedia> MaterializeMedia(
 			session,
 			media->c_decryptedMessageMediaExternalDocument(),
 			reference,
-			date);
+			record,
+			chatId);
 	}
 	return MaterializeFile(
 		session,
-		file,
+		record.file,
 		*fields,
-		date,
+		record.date,
 		chatId,
-		destroyAt,
-		target);
+		record.destroyAt,
+		{ record.msgId, record.randomId });
 }
 
 namespace {
@@ -331,7 +363,8 @@ struct InlineThumb {
 }
 
 [[nodiscard]] auto ConvertAttributesToSecret(
-	const QVector<MTPDocumentAttribute> &list)
+	const QVector<MTPDocumentAttribute> &list,
+	const QString &shortName = {})
 -> QVector<SecretApi::MTPDocumentAttribute> {
 	auto result = QVector<SecretApi::MTPDocumentAttribute>();
 	result.reserve(list.size());
@@ -346,10 +379,18 @@ struct InlineThumb {
 			result.push_back(
 				SecretApi::MTP_documentAttributeAnimated());
 		}, [&](const MTPDdocumentAttributeSticker &data) {
+			const auto set = Data::FromInputSet(data.vstickerset());
+			const auto &name = shortName.isEmpty()
+				? set.shortName
+				: shortName;
 			result.push_back(
 				SecretApi::MTP_documentAttributeSticker(
-				MTP_string(qs(data.valt())),
-				SecretApi::MTP_inputStickerSetEmpty()));
+					MTP_string(qs(data.valt())),
+					name.isEmpty()
+						? SecretApi::MTPInputStickerSet(
+							SecretApi::MTP_inputStickerSetEmpty())
+						: SecretApi::MTP_inputStickerSetShortName(
+							MTP_string(name))));
 		}, [&](const MTPDdocumentAttributeVideo &data) {
 			using Flag
 				= SecretApi::MTPDdocumentAttributeVideo::Flag;
@@ -525,7 +566,8 @@ std::optional<SecretApi::MTPDecryptedMessageMedia> BuildOutgoingMedia(
 }
 
 std::optional<SecretApi::MTPDecryptedMessageMedia> BuildExternalDocument(
-		const MTPDocument &document) {
+		const MTPDocument &document,
+		const QString &shortName) {
 	if (document.type() != mtpc_document) {
 		return std::nullopt;
 	}
@@ -539,11 +581,12 @@ std::optional<SecretApi::MTPDecryptedMessageMedia> BuildExternalDocument(
 		SecretApi::MTP_photoSizeEmpty(MTP_string(QString())),
 		MTP_int(data.vdc_id().v),
 		MTP_vector<SecretApi::MTPDocumentAttribute>(
-			ConvertAttributesToSecret(data.vattributes().v)));
+			ConvertAttributesToSecret(data.vattributes().v, shortName)));
 }
 
 std::optional<SecretApi::MTPDecryptedMessageMedia> BuildExternalDocument(
-		not_null<DocumentData*> document) {
+		not_null<DocumentData*> document,
+		const QString &shortName) {
 	const auto input = document->mtpInput();
 	if (input.type() != mtpc_inputDocument) {
 		return std::nullopt;
@@ -564,7 +607,8 @@ std::optional<SecretApi::MTPDecryptedMessageMedia> BuildExternalDocument(
 			MTP_int(document->dcId()),
 			MTP_vector<MTPDocumentAttribute>(
 				std::move(
-				attributes))));
+				attributes))),
+		shortName);
 }
 
 std::shared_ptr<FilePrepareResult> PrepareExistingDocument(

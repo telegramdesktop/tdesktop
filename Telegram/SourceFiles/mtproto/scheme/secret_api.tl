@@ -67,6 +67,7 @@ documentAttributeSticker23#fb0a5727 = DocumentAttribute;
 documentAttributeVideo23#5910cccb duration:int w:int h:int = DocumentAttribute;
 documentAttributeAudio23#51448e5 duration:int = DocumentAttribute;
 documentAttributeFilename#15590068 file_name:string = DocumentAttribute;
+photoStrippedSize#e0b0bc2e type:string bytes:bytes = PhotoSize;
 photoSizeEmpty#e17e23c type:string = PhotoSize;
 photoSize#77bfb61b type:string location:FileLocation w:int h:int size:int = PhotoSize;
 photoCachedSize#e9a734fa type:string location:FileLocation w:int h:int bytes:bytes = PhotoSize;

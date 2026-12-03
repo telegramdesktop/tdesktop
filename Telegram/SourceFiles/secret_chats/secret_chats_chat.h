@@ -98,6 +98,10 @@ public:
 		uint64 groupedId,
 		MsgId replyTo,
 		int32 ttlOverride);
+	void rememberVerifiedSticker(
+		Storage::details::DeletionTarget target,
+		not_null<DocumentData*> document,
+		const QString &shortName);
 	void sendUploadedFile(int64 msgId, const Api::RemoteFileInfo &info);
 	void failUploadedFile(int64 msgId);
 	void sendSticker(

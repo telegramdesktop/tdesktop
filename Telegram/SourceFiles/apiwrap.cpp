@@ -103,6 +103,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mainwidget.h"
 #include "mtproto/mtproto_config.h"
 #include "secret_chats/secret_chats_instance.h"
+#include "secret_chats/secret_chats_sticker_sets.h"
 #include "settings/sections/settings_premium.h"
 #include "speech/speech_catalog.h"
 #include "speech/speech_store.h"
@@ -3133,6 +3134,10 @@ void ApiWrap::refreshFileReference(
 		not_null<Storage::DownloadMtprotoTask*> task,
 		int requestId,
 		const QByteArray &current) {
+	auto &sets = _session->secretChats().stickerSets();
+	if (sets.refreshFileReference(task, requestId, current)) {
+		return;
+	}
 	return refreshFileReference(origin, crl::guard(task, [=](
 			const UpdatedFileReferences &data) {
 		task->refreshFileReferenceFrom(data, requestId, current);
@@ -3163,6 +3168,21 @@ void ApiWrap::refreshFileReference(
 		}
 	};
 	v::match(origin.data, [&](Data::FileOriginMessage data) {
+		if (peerIsSecretChat(data.peer)) {
+			const auto item = _session->data().message(data);
+			const auto media = item ? item->media() : nullptr;
+			const auto doc = media ? media->document() : nullptr;
+			const auto sticker = (doc && !doc->isSecretFile())
+				? doc->sticker()
+				: nullptr;
+			const auto set = sticker
+				? sticker->setOrigin()
+				: Data::FileOrigin();
+			if (set) {
+				return refreshFileReference(set, std::move(handler));
+			}
+			return fail();
+		}
 		if (const auto item = _session->data().message(data)) {
 			if (const auto iv = item->Get<HistoryMessageMediaForInstantView>()) {
 				if (!iv->url.isEmpty()) {

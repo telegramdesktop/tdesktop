@@ -156,6 +156,7 @@ void WipeRecordPayload(HistoryRecord &record) {
 	WipeAndClear(record.entitiesTl);
 	WipeAndClear(record.mediaTl);
 	WipeAndClear(record.viaBotName);
+	record.externalStickerVerified = false;
 	record.payloadLoaded = false;
 }
 
@@ -396,6 +397,9 @@ QByteArray SerializePayload(const HistoryRecord &record) {
 			<< qint32(record.file.fingerprint)
 			<< record.entitiesTl
 			<< record.viaBotName;
+		if (record.externalStickerVerified) {
+			stream << true;
+		}
 	}
 	return result;
 }
@@ -426,6 +430,13 @@ bool ApplyPayload(HistoryRecord &record, const QByteArray &serialized) {
 		>> fileFingerprint
 		>> record.entitiesTl
 		>> record.viaBotName;
+	record.externalStickerVerified = false;
+	if (!stream.atEnd()) {
+		stream >> record.externalStickerVerified;
+		if (!record.externalStickerVerified || !stream.atEnd()) {
+			return false;
+		}
+	}
 	if (stream.status() != QDataStream::Ok) {
 		return false;
 	}

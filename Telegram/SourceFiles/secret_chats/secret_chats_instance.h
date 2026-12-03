@@ -45,6 +45,7 @@ struct MessagesSlice;
 namespace SecretChats {
 
 class Chat;
+class StickerSets;
 struct ChatState;
 
 bool OpenTimedMedia(not_null<HistoryItem*> item);
@@ -78,6 +79,10 @@ public:
 		Fn<void(const QString &)> fail);
 	void discard(not_null<SecretChatData*> peer, bool deleteHistory);
 	void deleteChat(not_null<SecretChatData*> peer, bool revokeHistory);
+
+	[[nodiscard]] StickerSets &stickerSets() const {
+		return *_stickerSets;
+	}
 
 	void sendText(
 		not_null<SecretChatData*> peer,
@@ -246,6 +251,7 @@ private:
 	void sendReceivedQueue();
 
 	const not_null<Main::Session*> _session;
+	const std::unique_ptr<StickerSets> _stickerSets;
 
 	base::flat_map<SecretChatId, std::unique_ptr<Chat>> _chats;
 
