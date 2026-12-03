@@ -144,7 +144,7 @@ void FileLoader::finishWithBytes(const QByteArray &data) {
 			return;
 		}
 		_file.seek(0);
-		if (_file.write(_data) != qint64(_data.size())) {
+		if (_file.write(_data) != qint64(_data.size()) || !_file.flush()) {
 			cancel(FailureReason::FileWriteFailure);
 			return;
 		}
@@ -386,7 +386,10 @@ bool FileLoader::writeResultPart(int64 offset, bytes::const_span buffer) {
 			_skippedBytes += offset - fsize;
 		}
 		_file.seek(offset);
-		if (_file.write(reinterpret_cast<const char*>(buffer.data()), buffer.size()) != qint64(buffer.size())) {
+		if (_file.write(
+				reinterpret_cast<const char*>(buffer.data()),
+				buffer.size()) != qint64(buffer.size())
+			|| !_file.flush()) {
 			cancel(FailureReason::FileWriteFailure);
 			return false;
 		}
