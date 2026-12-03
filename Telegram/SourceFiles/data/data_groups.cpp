@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_groups.h"
 
+#include "data/data_document.h"
 #include "data/data_forum.h"
 #include "data/data_forum_topic.h"
 #include "data/data_media_types.h"
@@ -19,6 +20,28 @@ namespace Data {
 namespace {
 
 constexpr auto kMaxItemsInGroup = 10;
+
+[[nodiscard]] bool ValidSecretAlbum(const HistoryItemsList &items) {
+	auto previous = (HistoryItem*)nullptr;
+	auto column = false;
+	for (const auto &item : items) {
+		const auto media = item->media();
+		if (!media || !media->canBeGrouped()) {
+			return false;
+		}
+		const auto document = media->document();
+		const auto file = document
+			&& !document->isVideoFile()
+			&& !document->isAnimation();
+		if (previous
+			&& (item->id.bare - previous->id.bare != 1 || file != column)) {
+			return false;
+		}
+		previous = item;
+		column = file;
+	}
+	return true;
+}
 
 } // namespace
 
@@ -103,6 +126,9 @@ void Groups::refreshMessage(
 	const auto position = findPositionForItem(items, item);
 	auto current = ranges::find(items, item);
 	if (current == end(items)) {
+		if (items.size() >= kMaxItemsInGroup) {
+			return;
+		}
 		items.insert(position, item);
 	} else if (position == current + 1) {
 		return;
@@ -141,7 +167,10 @@ const Group *Groups::find(not_null<const HistoryItem*> item) const {
 	const auto i = _groups.find(groupId);
 	if (i != _groups.end()) {
 		const auto &result = i->second;
-		if (result.items.size() > 1) {
+		if (result.items.size() > 1
+			&& ranges::contains(result.items, item)
+			&& (!item->history()->peer->isSecretChat()
+				|| ValidSecretAlbum(result.items))) {
 			return &result;
 		}
 	}
