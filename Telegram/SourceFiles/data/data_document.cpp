@@ -1748,7 +1748,7 @@ bool DocumentData::saveFromDataChecked() {
 void DocumentData::refreshPossibleCoverThumbnail() {
 	Expects(isSong());
 
-	if (_thumbnail.location.valid()) {
+	if (isSecretFile() || _thumbnail.location.valid()) {
 		return;
 	}
 	const auto songData = song();
