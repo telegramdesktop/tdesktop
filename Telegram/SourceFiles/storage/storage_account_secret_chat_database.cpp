@@ -104,12 +104,23 @@ bool Account::resetIncompatibleSecretChats() {
 	return !_secretChatsIndexUnreadable;
 }
 
-bool Account::secretChatTransaction(const std::function<bool()> &operation) {
+bool Account::retryableSecretChatReadError() const {
+	return _secretChatDatabase
+		? _secretChatDatabase->retryableError()
+		: !_secretChatDatabaseVersionUnsupported;
+}
+
+bool Account::secretChatTransaction(
+		const std::function<bool()> &operation,
+		bool *retryable) {
 	const auto db = secretChatDatabase();
 	if (!db || _secretChatsIndexUnreadable) {
+		if (retryable) {
+			*retryable = !_secretChatDatabaseVersionUnsupported;
+		}
 		return false;
 	}
-	return db->transaction(operation);
+	return db->transaction(operation, retryable);
 }
 
 bool Account::writeSecretChatSession(

@@ -1064,6 +1064,9 @@ void Chat::dropUnsentOp() {
 }
 
 void Chat::sendOp(const OutboxOp &op) {
+	if (!op.service && _pendingSendFailures.contains(op.randomId)) {
+		return;
+	}
 	const auto wrapper = outboxWrapper(op);
 	if (op.storedCiphertext && wrapper.isEmpty()) {
 		deferResend(op.seq, op.seq, 1);
@@ -2902,14 +2905,19 @@ void Chat::maybeServeEarlyResend(const PendingInbound &message) {
 }
 
 void Chat::applyDiscarded(bool deleteHistory) {
-	if (!closeChat(false, deleteHistory)) {
-		base::call_delayed(
-			1000,
-			[weak = base::make_weak(this), deleteHistory] {
-				if (weak) {
-					weak->applyDiscarded(deleteHistory);
-				}
-			});
+	if (_pendingDiscard) {
+		*_pendingDiscard |= deleteHistory;
+		return;
+	}
+	auto retryable = false;
+	if (closeChat(false, deleteHistory, &retryable)) {
+		return;
+	} else if (retryable) {
+		_pendingDiscard = deleteHistory;
+		_owner->scheduleChatStorageRetry(id());
+	} else {
+		LOG(("SecretChats Error: could not persist discard for chat %1."
+			).arg(rawId()));
 	}
 }
 

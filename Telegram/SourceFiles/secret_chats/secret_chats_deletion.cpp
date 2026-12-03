@@ -22,7 +22,7 @@ void Instance::finishDeletion(
 		const auto retried
 			= _session->local().retrySecretChatDeletion();
 		if (retried.advanced) {
-			_deletionRetryDelay = 1000;
+			_deletionRetryDelay = kInitialDeletionRetryDelay;
 		}
 	}
 	scheduleDeletionRetry();
@@ -60,17 +60,25 @@ void Instance::deliverDeletionActions() {
 	}
 }
 
+void Instance::scheduleChatStorageRetry(SecretChatId id) {
+	_chatStorageRetries.emplace(id);
+	scheduleDeletionRetry();
+}
+
 void Instance::scheduleDeletionRetry() {
-	if (_started
-		&& !_locked
-		&& !Core::App().passcodeLocked()
-		&& !_deletionTimer.isActive()
-		&& (_session->local().secretChatDeletionPending()
-			|| _inboundStorageRefused
-			|| _peerDeletionRetry
-			|| !_deferredInboundRetry.empty()
-			|| !_unknownKeyRetry.empty())) {
+	if (!_started || _locked || Core::App().passcodeLocked()
+		|| _retryingDeletions || _deletionTimer.isActive()) {
+		return;
+	}
+	if (_session->local().secretChatDeletionPending()
+		|| _inboundStorageRefused
+		|| _peerDeletionRetry
+		|| !_deferredInboundRetry.empty()
+		|| !_unknownKeyRetry.empty()
+		|| !_chatStorageRetries.empty()) {
 		_deletionTimer.callOnce(_deletionRetryDelay);
+	} else {
+		_deletionRetryDelay = kInitialDeletionRetryDelay;
 	}
 }
 
@@ -78,12 +86,19 @@ void Instance::retryDeletions() {
 	if (Core::App().passcodeLocked() || !updatesAllowed()) {
 		return;
 	}
-	const auto result = _session->local().retrySecretChatDeletion();
+	_retryingDeletions = true;
+	auto advanced = _session->local().retrySecretChatDeletion().advanced;
+	for (const auto id : base::take(_chatStorageRetries)) {
+		if (const auto chat = chatByRawId(rawIdFromSecretChatId(id))) {
+			advanced |= chat->retryStorageOperations();
+		}
+	}
 	deliverDeletionActions();
 	retryDeferredInbound();
 	retryRefusedInbound();
-	_deletionRetryDelay = result.advanced
-		? 1000
+	_retryingDeletions = false;
+	_deletionRetryDelay = advanced
+		? kInitialDeletionRetryDelay
 		: std::min(_deletionRetryDelay * 2, 30000);
 	scheduleDeletionRetry();
 }

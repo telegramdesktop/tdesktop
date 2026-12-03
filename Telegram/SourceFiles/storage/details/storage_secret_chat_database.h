@@ -67,8 +67,10 @@ public:
 	SecretChatDatabase(const SecretChatDatabase &) = delete;
 	SecretChatDatabase &operator=(const SecretChatDatabase &) = delete;
 
+	[[nodiscard]] bool retryableError() const;
 	[[nodiscard]] bool transaction(
-		const std::function<bool()> &operation);
+		const std::function<bool()> &operation,
+		bool *retryable = nullptr);
 	[[nodiscard]] bool put(
 		quint64 chat,
 		Collection kind,

@@ -108,7 +108,7 @@ Instance::Instance(not_null<Main::Session*> session)
 			_deletionTimer.cancel();
 			wipeSearchCaches();
 		} else {
-			_deletionRetryDelay = 1000;
+			_deletionRetryDelay = kInitialDeletionRetryDelay;
 			scheduleDeletionRetry();
 		}
 	}, _lifetime);
@@ -339,6 +339,7 @@ void Instance::deleteChat(
 		_chats.erase(i);
 	}
 	scheduleHintRefresh();
+	_chatStorageRetries.remove(id);
 	_deferredInboundRetry.remove(id);
 	_unknownKeyRetry.remove(id);
 	_replayDeferredAgain.remove(id);

@@ -33,11 +33,29 @@ using ChatHelpers::BuildWrapper;
 using ChatHelpers::RecordEntities;
 
 QByteArray Chat::outboxWrapper(const OutboxOp &op) const {
+	return readOutboxWrapper(op).value_or(QByteArray());
+}
+
+auto Chat::readOutboxWrapper(const OutboxOp &op) const
+-> base::expected<QByteArray, OutboxError> {
 	if (!op.storedCiphertext) {
 		return op.wrapper;
 	}
-	auto stored = session().local().readSecretChatOutboxOp(id(), op.randomId);
+	auto entry = session().local().readSecretChatOutboxEntry(
+		id(),
+		op.randomId);
+	if (!entry) {
+		return base::make_unexpected(
+			session().local().retryableSecretChatReadError()
+			? OutboxError::StorageUnavailable
+			: OutboxError::Invalid);
+	} else if (entry->isEmpty()) {
+		return base::make_unexpected(OutboxError::Invalid);
+	}
+	auto stored = DeserializeOutboxOp(*entry);
+	WipeAndClear(*entry);
 	if (!stored
+		|| stored->randomId != op.randomId
 		|| stored->sent != op.sent
 		|| !stored->wireEncrypted
 		|| stored->inSeqNo != op.inSeqNo
@@ -46,7 +64,7 @@ QByteArray Chat::outboxWrapper(const OutboxOp &op) const {
 		|| stored->service != op.service
 		|| stored->file != op.file) {
 		if (stored) WipeAndClear(stored->wrapper);
-		return {};
+		return base::make_unexpected(OutboxError::Invalid);
 	}
 	return std::move(stored->wrapper);
 }
@@ -57,6 +75,9 @@ void Chat::serveResendRange(int32 first, int32 last, int retryDelay) {
 		if (i == end(_state.outbox)) {
 			failAndDiscard(u"Cannot serve a resend request."_q);
 			return;
+		} else if (!i->service
+			&& _pendingSendFailures.contains(i->randomId)) {
+			continue;
 		}
 		const auto wrapper = outboxWrapper(*i);
 		if (i->storedCiphertext && wrapper.isEmpty()) {

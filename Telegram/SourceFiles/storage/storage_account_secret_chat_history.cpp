@@ -391,7 +391,11 @@ bool Account::restoreSecretChatOutbox(
 				size - value.size())
 			: SecretChats::DeserializeOutboxOp(value);
 		if (compact && !op) {
-			op = readSecretChatOutboxOp(id, uint64(row));
+			auto full = readSecretChatOutboxEntry(id, uint64(row));
+			if (full) {
+				op = SecretChats::DeserializeOutboxOp(*full);
+				SecretChats::WipeAndClear(*full);
+			}
 		}
 		SecretChats::WipeAndClear(value);
 		if (!op || qint64(op->randomId) != row) {
@@ -418,21 +422,12 @@ bool Account::restoreSecretChatOutbox(
 	return true;
 }
 
-auto Account::readSecretChatOutboxOp(SecretChatId id, uint64 randomId)
--> std::optional<SecretChats::OutboxOp> {
+auto Account::readSecretChatOutboxEntry(SecretChatId id, uint64 randomId)
+-> std::optional<QByteArray> {
 	const auto db = secretChatDatabase();
-	auto value = db ? db->get(id.bare, Collection::Outbox, qint64(randomId))
+	return db
+		? db->get(id.bare, Collection::Outbox, qint64(randomId))
 		: std::nullopt;
-	if (!value || value->isEmpty()) {
-		return std::nullopt;
-	}
-	auto op = SecretChats::DeserializeOutboxOp(*value);
-	SecretChats::WipeAndClear(*value);
-	if (op && op->randomId != randomId) {
-		SecretChats::WipeAndClear(op->wrapper);
-		return std::nullopt;
-	}
-	return op;
 }
 
 std::vector<QByteArray> Account::readSecretChatOutbox(

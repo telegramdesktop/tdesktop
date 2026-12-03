@@ -288,7 +288,11 @@ private:
 	base::Timer _qtsGapTimer;
 	base::Timer _receivedQueueTimer;
 	base::Timer _deletionTimer;
-	int _deletionRetryDelay = 1000;
+	static constexpr auto kInitialDeletionRetryDelay = 1000;
+	int _deletionRetryDelay = kInitialDeletionRetryDelay;
+	bool _retryingDeletions = false;
+	base::flat_set<SecretChatId> _chatStorageRetries;
+	void scheduleChatStorageRetry(SecretChatId id);
 	void retryDeletions();
 	void deliverDeletionActions();
 	void retryRefusedInbound();

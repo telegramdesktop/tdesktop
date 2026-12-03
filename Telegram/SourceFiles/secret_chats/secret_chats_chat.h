@@ -71,6 +71,7 @@ public:
 	[[nodiscard]] not_null<UserData*> user() const;
 
 	void resume();
+	bool retryStorageOperations();
 	void showInChatList();
 	void notifyNameChanged();
 	void refreshServiceMessages();
@@ -194,7 +195,10 @@ private:
 	void applyReady(const MTPDencryptedChat &data);
 	void applyDiscarded(bool deleteHistory);
 	void becomeReady();
-	bool closeChat(bool notifyServer, bool deleteHistory);
+	bool closeChat(
+		bool notifyServer,
+		bool deleteHistory,
+		bool *retryable = nullptr);
 	void markClosed();
 	InboundAdmission failAndDiscard(const QString &reason);
 	void sendDiscard();
@@ -250,13 +254,19 @@ private:
 		Fn<void(HistoryRecord&)> show = nullptr,
 		Fn<bool()> storeChanges = nullptr);
 	using OutboxCommit = Fn<bool(Fn<bool()>)>;
-	bool revokeOutgoing(
+	enum class OutboxError {
+		Invalid,
+		StorageUnavailable,
+	};
+	base::expected<void, OutboxError> revokeOutgoing(
 		Fn<bool(const OutboxOp&)> matches,
 		OutboxCommit commit);
 	Storage::DeletionResult beginDeletion(
 		Storage::details::PendingDeletion request,
 		bool notifyPeer);
 	bool clearHistory(OutboxCommit commit);
+	base::expected<QByteArray, OutboxError> readOutboxWrapper(
+		const OutboxOp &op) const;
 	void cancelSendRequests(uint64 randomId);
 	void failOutgoing(uint64 randomId);
 	void dropUnsentOp();
@@ -447,7 +457,11 @@ private:
 	ChatState _state;
 	SecretChatData *_peer = nullptr;
 	bool _rekeyConfigPending = false;
-	[[nodiscard]] bool commitProtocolState(Fn<bool()> operation);
+	std::optional<bool> _pendingDiscard;
+	base::flat_set<uint64> _pendingSendFailures;
+	[[nodiscard]] bool commitProtocolState(
+		Fn<bool()> operation,
+		bool *retryable = nullptr);
 	void afterProtocolCommit(Fn<void()> effect);
 	std::vector<Fn<void()>> *_afterProtocolCommit = nullptr;
 

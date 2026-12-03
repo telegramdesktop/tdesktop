@@ -331,8 +331,10 @@ public:
 		return _secretChatsQts;
 	}
 	[[nodiscard]] bool writeSecretChatsQts(int32 qts);
+	[[nodiscard]] bool retryableSecretChatReadError() const;
 	[[nodiscard]] bool secretChatTransaction(
-		const std::function<bool()> &operation);
+		const std::function<bool()> &operation,
+		bool *retryable = nullptr);
 	[[nodiscard]] bool writeSecretChatSession(
 		SecretChatId id,
 		const QByteArray &state,
@@ -420,7 +422,7 @@ public:
 		bool *loaded = nullptr);
 	[[nodiscard]] bool restoreSecretChatOutbox(SecretChatId id,
 		std::vector<SecretChats::OutboxOp> &result);
-	[[nodiscard]] std::optional<SecretChats::OutboxOp> readSecretChatOutboxOp(
+	[[nodiscard]] std::optional<QByteArray> readSecretChatOutboxEntry(
 		SecretChatId id, uint64 randomId);
 	[[nodiscard]] bool removeSecretChat(
 		SecretChatId id,

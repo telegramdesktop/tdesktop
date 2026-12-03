@@ -716,19 +716,47 @@ auto SecretChatDatabase::Open(
 	return initialized ? std::move(result) : nullptr;
 }
 
-bool SecretChatDatabase::transaction(const std::function<bool()> &operation) {
+bool SecretChatDatabase::retryableError() const {
+	const auto code = tdesktop_sqlite3_extended_errcode(_handle);
+	if (code == SQLITE_IOERR_DATA || code == SQLITE_IOERR_CORRUPTFS) {
+		return false;
+	}
+	switch (code & 0xFF) {
+	case SQLITE_BUSY:
+	case SQLITE_LOCKED:
+	case SQLITE_READONLY:
+	case SQLITE_FULL:
+	case SQLITE_IOERR:
+	case SQLITE_CANTOPEN:
+	case SQLITE_PERM:
+	case SQLITE_NOMEM:
+	case SQLITE_INTERRUPT:
+	case SQLITE_PROTOCOL: return true;
+	}
+	return false;
+}
+
+bool SecretChatDatabase::transaction(
+		const std::function<bool()> &operation,
+		bool *retryable) {
+	const auto result = [&](bool ok) {
+		if (!ok && retryable) {
+			*retryable = retryableError();
+		}
+		return ok;
+	};
 	if (_inTransaction) {
 		if (_rollback || tdesktop_sqlite3_get_autocommit(_handle)) {
-			return false;
+			return result(false);
 		}
 		const auto ok = operation();
 		_rollback = _rollback
 			|| !ok
 			|| tdesktop_sqlite3_get_autocommit(_handle);
-		return !_rollback;
+		return result(!_rollback);
 	}
 	if (!Execute(_handle, "BEGIN IMMEDIATE")) {
-		return false;
+		return result(false);
 	}
 	_inTransaction = true;
 	_rollback = false;
@@ -743,7 +771,7 @@ bool SecretChatDatabase::transaction(const std::function<bool()> &operation) {
 		|| !operation()
 		|| _rollback
 		|| tdesktop_sqlite3_get_autocommit(_handle)) {
-		return false;
+		return result(false);
 	}
 	if (tdesktop_sqlite3_total_changes64(_handle) != before
 		&& !Execute(
@@ -753,9 +781,9 @@ bool SecretChatDatabase::transaction(const std::function<bool()> &operation) {
 			"UPDATE witness.generation SET stamp=(SELECT stamp "
 			"FROM "
 				"main.generation WHERE id=1) WHERE id=1;")) {
-		return false;
+		return result(false);
 	}
-	return Execute(_handle, "COMMIT");
+	return result(Execute(_handle, "COMMIT"));
 }
 
 bool SecretChatDatabase::write(tdesktop_sqlite3_stmt *statement) {

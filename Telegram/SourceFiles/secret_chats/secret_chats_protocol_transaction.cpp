@@ -16,23 +16,25 @@ void SetClosedState(
 	state.discardWithHistory = deleteHistory;
 }
 
-bool Chat::commitProtocolState(Fn<bool()> operation) {
+bool Chat::commitProtocolState(Fn<bool()> operation, bool *retryable) {
 	auto &local = session().local();
 	if (_afterProtocolCommit) {
 		return local.secretChatTransaction([&] { return operation()
-			&& persist(); });
+			&& persist(); }, retryable);
 	}
 	auto previous = _state;
 	const auto wipe = gsl::finally([&] { WipeState(previous); });
 	auto retries = _sendRetries;
 	auto effects = std::vector<Fn<void()>>();
-	const auto committed = local.secretChatTransaction([&] {
+	const auto committed = local.secretChatTransaction(
+		[&] {
 		_afterProtocolCommit = &effects;
 		const auto reset = gsl::finally([&] {
 			_afterProtocolCommit = nullptr;
 		});
 		return operation() && persist();
-	});
+	},
+		retryable);
 	if (!committed) {
 		std::swap(_state, previous);
 		std::swap(_sendRetries, retries);
@@ -56,6 +58,22 @@ void Chat::afterProtocolCommit(Fn<void()> effect) {
 	}
 }
 
+bool Chat::retryStorageOperations() {
+	const auto discard = std::exchange(_pendingDiscard, std::nullopt);
+	if (discard) {
+		applyDiscarded(*discard);
+		if (_pendingDiscard) {
+			return false;
+		}
+	}
+	const auto failures = base::take(_pendingSendFailures);
+	for (const auto randomId : failures) {
+		failOutgoing(randomId);
+	}
+	return discard.has_value()
+		|| (_pendingSendFailures.size() < failures.size());
+}
+
 void Chat::markClosed() {
 	closeChat(false, false);
 }
@@ -64,9 +82,14 @@ void Chat::discard(bool deleteHistory) {
 	closeChat(true, deleteHistory);
 }
 
-bool Chat::closeChat(bool notifyServer, bool deleteHistory) {
+bool Chat::closeChat(
+		bool notifyServer,
+		bool deleteHistory,
+		bool *retryable) {
 	if (_state.state == State::Closed) {
-		return !deleteHistory || flushHistory(false);
+		return !deleteHistory || clearHistory([&](Fn<bool()> clear) {
+			return session().local().secretChatTransaction(clear, retryable);
+		});
 	}
 	return commitProtocolState(
 		[&] {
@@ -88,7 +111,8 @@ bool Chat::closeChat(bool notifyServer, bool deleteHistory) {
 			}
 		});
 		return true;
-	});
+	},
+		retryable);
 }
 
 InboundAdmission Chat::failAndDiscard(const QString &reason) {

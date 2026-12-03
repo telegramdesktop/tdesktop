@@ -1,6 +1,5 @@
 #include "secret_chats/secret_chats_outbox_revoke.h"
 
-#include "base/call_delayed.h"
 #include "base/unixtime.h"
 #include "data/data_secret_chat.h"
 #include "data/data_session.h"
@@ -27,9 +26,9 @@ void Chat::cancelSendRequests(uint64 randomId) {
 	}
 }
 
-bool Chat::revokeOutgoing(
+auto Chat::revokeOutgoing(
 		Fn<bool(const OutboxOp&)> matches,
-		OutboxCommit commit) {
+		OutboxCommit commit) -> base::expected<void, OutboxError> {
 	auto replacements = std::vector<OutboxOp>();
 	for (const auto &op : _state.outbox) {
 		if (op.service || !matches(op)) {
@@ -44,9 +43,8 @@ bool Chat::revokeOutgoing(
 			continue;
 		}
 		next.inSeqNo = op.inSeqNo;
-		if (op.inSeqNo < 0 || op.inSeqNo > INT_MAX / 2 || op.seq > INT_MAX / 2
-			|| _state.key.size() != kKeySize) {
-			return false;
+		if (op.inSeqNo < 0 || op.inSeqNo > INT_MAX / 2 || op.seq > INT_MAX / 2 || _state.key.size() != kKeySize) {
+			return base::make_unexpected(OutboxError::Invalid);
 		}
 		const auto plain = ChatHelpers::BuildWrapper(
 			_state.hisLayer,
@@ -62,10 +60,7 @@ bool Chat::revokeOutgoing(
 			_state.out);
 		next.wireEncrypted = true;
 	}
-	if (replacements.empty()) {
-		return commit(nullptr);
-	}
-	if (!commit([&] {
+	const auto write = [&] {
 		for (const auto &op : replacements) {
 			if (!(op.wrapper.isEmpty()
 					? outboxLogRemove(op.randomId)
@@ -74,8 +69,9 @@ bool Chat::revokeOutgoing(
 			}
 		}
 		return true;
-	})) {
-		return false;
+	};
+	if (!commit(replacements.empty() ? Fn<bool()>() : Fn<bool()>(write))) {
+		return base::make_unexpected(OutboxError::StorageUnavailable);
 	}
 	auto retired = std::vector<int32>();
 	for (auto &next : replacements) {
@@ -105,7 +101,7 @@ bool Chat::revokeOutgoing(
 			return ranges::binary_search(retired, op.seq);
 		});
 	}
-	return true;
+	return {};
 }
 
 MessageFlag OutboxSendStatus(
@@ -126,6 +122,9 @@ MessageFlag OutboxSendStatus(
 }
 
 void Chat::failOutgoing(uint64 randomId) {
+	if (_pendingSendFailures.contains(randomId)) {
+		return;
+	}
 	const auto op = opByRandomId(randomId);
 	if (!op || op->service || op->sent) {
 		return;
@@ -134,24 +133,50 @@ void Chat::failOutgoing(uint64 randomId) {
 		return;
 	}
 	const auto msgId = op->msgId;
-	auto head = readHead(msgId);
+	cancelSendRequests(randomId);
+	const auto retry = [&] {
+		_pendingSendFailures.emplace(randomId);
+		_owner->scheduleChatStorageRetry(id());
+	};
+	const auto rows = session().local().querySecretChatHeads(id(), {
+		.first = msgId,
+		.last = msgId,
+		.limit = 1,
+	});
+	if (!rows) {
+		if (session().local().retryableSecretChatReadError()) {
+			retry();
+		}
+		return;
+	}
+	auto head = rows->empty()
+		? std::nullopt
+		: DeserializeHead(rows->front().value);
+	const auto mark = head
+		&& head->msgId == msgId
+		&& head->randomId == randomId;
 	const auto matches = [&](const OutboxOp &entry) {
 		return entry.randomId == randomId;
 	};
+	auto retryable = true;
 	const auto commit = [&](Fn<bool()> rewrite) {
-		head->sendFailed = true;
+		if (mark) {
+			head->sendFailed = true;
+		}
 		return session().local().secretChatTransaction([&] {
-			return rewrite() && writeHead(*head);
-		});
+			return rewrite() && (!mark || writeHead(*head));
+		}, &retryable);
 	};
-	if (!head
-		|| head->randomId != randomId
-		|| !revokeOutgoing(matches, commit)) {
-		base::call_delayed(1000, [weak = base::make_weak(this), randomId] {
-			if (weak) {
-				weak->failOutgoing(randomId);
-			}
-		});
+	const auto result = revokeOutgoing(matches, commit);
+	if (!result) {
+		if (result.error() == OutboxError::StorageUnavailable && retryable) {
+			retry();
+		} else {
+			LOG(("SecretChats Error: unrecoverable send failure in chat %1."
+				).arg(rawId()));
+		}
+		return;
+	} else if (!mark) {
 		return;
 	}
 	if (const auto cached = cachedHead(msgId)) {
@@ -192,7 +217,7 @@ bool Chat::clearHistory(OutboxCommit commit) {
 	if (cleared) {
 		historyCleared();
 	}
-	return cleared;
+	return cleared.has_value();
 }
 
 } // namespace SecretChats
