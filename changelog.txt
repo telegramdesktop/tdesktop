@@ -1,3 +1,12 @@
+7.5 (03.12.26)
+
+- Read posts from your channels and recommended posts in News.
+- Speak a voice message and send it as text with Dictation.
+- Stake Grams from your Money section.
+- HTML profile pages of bots.
+- Share app sound in one-to-one screen shares.
+- Many crash fixes and other bug fixes.
+
 7.4.7 (26.11.26)
 
 - Add music to stories.
