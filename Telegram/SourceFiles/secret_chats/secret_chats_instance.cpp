@@ -957,7 +957,6 @@ void Instance::requestDhConfig() {
 			MTP_int(_dhConfig.version),
 			MTP_int(MTP::ModExpFirst::kRandomPowerSize)
 		)).done([=](const MTPmessages_DhConfig &result) {
-		_dhRequestId = 0;
 		const auto random = result.match([&](
 				const MTPDmessages_dhConfig &data)
 			-> bytes::const_span {
@@ -998,6 +997,7 @@ void Instance::requestDhConfig() {
 			return bytes::make_span(data.vrandom().v);
 		});
 		if (random.size() != MTP::ModExpFirst::kRandomPowerSize) {
+			_dhRequestId = 0;
 			const auto waiters = base::take(_dhWaiters);
 			for (const auto &[done, fail] : waiters) {
 				fail(u"Bad DH config received."_q);
@@ -1009,6 +1009,7 @@ void Instance::requestDhConfig() {
 		const auto [done, fail] = std::move(_dhWaiters.front());
 		_dhWaiters.erase(_dhWaiters.begin());
 		done(_dhConfig, random);
+		_dhRequestId = 0;
 		if (!_dhWaiters.empty()) {
 			requestDhConfig();
 		}
