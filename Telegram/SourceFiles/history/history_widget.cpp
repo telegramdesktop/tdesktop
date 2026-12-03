@@ -5956,6 +5956,9 @@ void HistoryWidget::sendVoice(const VoiceToSend &data) {
 	}
 
 	const auto withPaymentApproved = [=](int approved) {
+		if (data.outdated && data.outdated()) {
+			return;
+		}
 		auto copy = data;
 		copy.options.starsApproved = approved;
 		sendVoice(copy);

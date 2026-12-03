@@ -795,8 +795,8 @@ public:
 		Fn<void(VoiceLiveText::Trim, bool)> trimChanged);
 
 	void requestPaintProgress(float64 progress);
-	[[nodiscard]] QImage grabSendAnimationCache();
-	void setSendAnimationCache(QImage cache);
+	void prepareSendAnimation();
+	void startSendAnimation();
 	[[nodiscard]] rpl::producer<> stopRequests() const;
 	[[nodiscard]] bool trimSelected() const;
 	[[nodiscard]] bool applyTrimBeforeSend();
@@ -844,6 +844,7 @@ private:
 	[[nodiscard]] float64 trimProgressFromPosition(int x) const;
 	[[nodiscard]] float64 minimumTrimProgress() const;
 	[[nodiscard]] float64 minimumControlTrimProgress() const;
+	[[nodiscard]] crl::time fullDuration() const;
 	[[nodiscard]] crl::time selectedDuration() const;
 	[[nodiscard]] std::optional<TrimRange> selectedTrimRange() const;
 	[[nodiscard]] TrimBoundaries selectedTrimBoundaries() const;
@@ -1554,7 +1555,7 @@ void ListenWrap::initPlayProgress() {
 					updateDurationText();
 				} else {
 					_duration = FormatTrimDuration(crl::time(base::SafeRound(
-						_originalDuration * handleProgress)));
+						fullDuration() * handleProgress)));
 					_durationWidth = _durationFont->width(_duration);
 				}
 				updateTrimGeometry();
@@ -1608,7 +1609,7 @@ float64 ListenWrap::trimProgressFromPosition(int x) const {
 
 float64 ListenWrap::minimumTrimProgress() const {
 	const auto samplesProgress = [&] {
-		const auto samples = int((_data->duration
+		const auto samples = int((fullDuration()
 			* ::Media::Player::kDefaultFrequency) / crl::time(1000));
 		if (samples <= 0) {
 			return 0.;
@@ -1644,6 +1645,10 @@ float64 ListenWrap::minimumControlTrimProgress() const {
 	return std::clamp(float64(minControlWidth) / previewRange, 0., 1.);
 }
 
+crl::time ListenWrap::fullDuration() const {
+	return _video ? _originalDuration : _data->duration;
+}
+
 crl::time ListenWrap::selectedDuration() const {
 	if (!canTrim()) {
 		return _data->duration;
@@ -1651,7 +1656,7 @@ crl::time ListenWrap::selectedDuration() const {
 	if (const auto range = selectedTrimRange()) {
 		return std::max(crl::time(0), range->till - range->from);
 	}
-	return _data->duration;
+	return fullDuration();
 }
 
 std::optional<ListenWrap::TrimRange> ListenWrap::selectedTrimRange() const {
@@ -1663,10 +1668,7 @@ std::optional<ListenWrap::TrimRange> ListenWrap::selectedTrimRange() const {
 	if ((left <= 0.) && (right >= 1.)) {
 		return std::nullopt;
 	}
-	const auto duration = _video
-		? _originalDuration
-		: _data->duration;
-	const auto currentSamples = int((duration
+	const auto currentSamples = int((fullDuration()
 		* ::Media::Player::kDefaultFrequency) / crl::time(1000));
 	if (currentSamples <= 0) {
 		return std::nullopt;
@@ -1687,7 +1689,7 @@ std::optional<ListenWrap::TrimRange> ListenWrap::selectedTrimRange() const {
 }
 
 ListenWrap::TrimBoundaries ListenWrap::selectedTrimBoundaries() const {
-	const auto dur = _video ? _originalDuration : _data->duration;
+	const auto dur = fullDuration();
 	if (const auto range = selectedTrimRange(); range && (dur > 0)) {
 		const auto left = std::clamp(float64(range->from) / dur, 0., 1.);
 		const auto right = std::clamp(float64(range->till) / dur, left, 1.);
@@ -1914,7 +1916,7 @@ bool ListenWrap::applyTrimBeforeSend() {
 	const auto selectedSamples = int((selected
 		* ::Media::Player::kDefaultFrequency) / crl::time(1000));
 	if (selectedSamples < kMinSamples) {
-		return _video;
+		return false;
 	}
 	if (_video) {
 		const auto [waveLeft, waveRight] = selectedTrimBoundaries();
@@ -1988,33 +1990,33 @@ bool ListenWrap::trimSelected() const {
 	return selectedTrimRange().has_value();
 }
 
-QImage ListenWrap::grabSendAnimationCache() {
+void ListenWrap::prepareSendAnimation() {
 	if (_waveformBgRect.isEmpty()) {
-		return QImage();
+		_sendAnimationCache = QImage();
+		return;
 	}
 	const auto cacheRect = _waveformBgRect
 		- style::margins(_st.remove.width, 0, _send->width(), 0);
 	if (cacheRect.isEmpty()) {
-		return QImage();
+		_sendAnimationCache = QImage();
+		return;
 	}
 	const auto deleteVisible = _delete->isVisible();
 	if (deleteVisible) {
 		_delete->hide();
 	}
-	auto result = Ui::GrabWidgetToImage(_parent, cacheRect);
+	_sendAnimationCache = Ui::GrabWidgetToImage(_parent, cacheRect);
 	if (deleteVisible) {
 		_delete->show();
 	}
-	return result;
 }
 
-void ListenWrap::setSendAnimationCache(QImage cache) {
-	if (cache.isNull()) {
+void ListenWrap::startSendAnimation() {
+	if (_sendAnimationCache.isNull()) {
 		return;
 	}
-	_sendAnimationCache = std::move(cache);
 	_useSendAnimationCache = true;
-	if (_playPauseButton->isVisible()) {
+	if (!_playPauseButton->isHidden()) {
 		_playPauseButton->hide();
 		_playPauseHiddenForSendAnimation = true;
 	}
@@ -3680,13 +3682,17 @@ void VoiceRecordBar::drawMessage(QPainter &p, float64 recordActive) {
 
 void VoiceRecordBar::requestToSendWithOptions(Api::SendOptions options) {
 	if (isListenState() && !voiceSendRefused()) {
-		auto cache = _listen->grabSendAnimationCache();
+		_listen->prepareSendAnimation();
 		if (!applyListenTrimForResume()) {
 			return;
 		}
-		_listen->setSendAnimationCache(std::move(cache));
-		if (takeTTLState()) {
+		const auto outdated = std::make_shared<bool>(false);
+		if (peekTTLState()) {
 			options.ttlSeconds = std::numeric_limits<int>::max();
+		} else if (_ttlButton) {
+			_ttlButton->addClickHandler([=] {
+				*outdated = peekTTLState();
+			});
 		}
 		_sendVoiceRequests.fire({
 			.bytes = _data.content,
@@ -3695,6 +3701,7 @@ void VoiceRecordBar::requestToSendWithOptions(Api::SendOptions options) {
 			.options = options,
 			.video = _recordingVideo,
 			.videoSource = _data.videoSource,
+			.outdated = [=] { return *outdated; },
 		});
 	}
 }
@@ -3826,6 +3833,8 @@ float64 VoiceRecordBar::activeAnimationRatio() const {
 
 void VoiceRecordBar::clearListenState() {
 	if (isListenState()) {
+		_listen->startSendAnimation();
+		[[maybe_unused]] const auto s = takeTTLState();
 		hideAnimated();
 	}
 }

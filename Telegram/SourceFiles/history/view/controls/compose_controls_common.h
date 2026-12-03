@@ -43,6 +43,7 @@ struct VoiceToSend {
 	Api::SendOptions options;
 	bool video = false;
 	std::shared_ptr<::Media::Encode::VideoSource> videoSource;
+	Fn<bool()> outdated;
 };
 struct SendActionUpdate {
 	Api::SendProgressType type = Api::SendProgressType();
