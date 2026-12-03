@@ -663,7 +663,9 @@ void Uploader::notifyFailed(const Entry &entry) {
 		|| type == SendMediaType::ThemeFile
 		|| type == SendMediaType::Audio
 		|| type == SendMediaType::Round) {
-		const auto document = session().data().document(entry.file->id);
+		const auto document = peerIsSecretChat(entry.itemId.peer)
+			? session().data().secretDocument(entry.file->id)
+			: session().data().document(entry.file->id);
 		if (document->uploading()) {
 			document->uploadingData->preparing = false;
 			document->status = FileUploadFailed;
@@ -1041,7 +1043,9 @@ void Uploader::partLoaded(const MTPBool &result, mtpRequestId requestId) {
 	}
 
 	if (entry.file->type == SendMediaType::Photo) {
-		const auto photo = session().data().photo(entry.file->id);
+		const auto photo = peerIsSecretChat(itemId.peer)
+			? session().data().secretPhoto(entry.file->id)
+			: session().data().photo(entry.file->id);
 		if (photo->uploading()) {
 			photo->uploadingData->size = entry.file->partssize;
 			photo->uploadingData->offset = entry.sentSize;
@@ -1051,7 +1055,9 @@ void Uploader::partLoaded(const MTPBool &result, mtpRequestId requestId) {
 		|| entry.file->type == SendMediaType::ThemeFile
 		|| entry.file->type == SendMediaType::Audio
 		|| entry.file->type == SendMediaType::Round) {
-		const auto document = session().data().document(entry.file->id);
+		const auto document = peerIsSecretChat(entry.itemId.peer)
+			? session().data().secretDocument(entry.file->id)
+			: session().data().document(entry.file->id);
 		if (document->uploading()) {
 			document->uploadingData->offset = std::min(
 				document->uploadingData->size,

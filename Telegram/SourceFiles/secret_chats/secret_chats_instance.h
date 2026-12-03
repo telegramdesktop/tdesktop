@@ -90,8 +90,7 @@ public:
 		MsgId replyTo);
 	void sendFile(
 		not_null<SecretChatData*> peer,
-		std::shared_ptr<FilePrepareResult> file,
-		DocumentData *previewDocument = nullptr);
+		std::shared_ptr<FilePrepareResult> file);
 	void sendSticker(
 		not_null<SecretChatData*> peer,
 		const MTPDocument &document,
@@ -189,6 +188,10 @@ public:
 		return !_chats.empty();
 	}
 
+	[[nodiscard]] static uint64 localFileId(
+		SecretChatId chatId,
+		Storage::details::DeletionTarget target);
+	[[nodiscard]] uint64 remoteFileId(uint64 localId) const;
 	bool registerFileSecret(
 		uint64 fileId,
 		FileSecret secret,
@@ -263,6 +266,8 @@ private:
 	struct RegisteredFile {
 		FileSecret secret;
 		SecretChatId chatId;
+		Storage::details::DeletionTarget target;
+		uint64 remoteId = 0;
 		TimeId destroyAt = 0;
 	};
 	base::flat_map<uint64, RegisteredFile> _fileSecrets;

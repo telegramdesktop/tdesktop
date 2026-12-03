@@ -727,6 +727,7 @@ public:
 		-> rpl::producer<SublistReadTillUpdate>;
 
 	[[nodiscard]] not_null<PhotoData*> photo(PhotoId id);
+	[[nodiscard]] not_null<PhotoData*> secretPhoto(PhotoId id);
 	not_null<PhotoData*> processPhoto(const MTPPhoto &data);
 	not_null<PhotoData*> processPhoto(const MTPDphoto &data);
 	not_null<PhotoData*> processPhoto(
@@ -756,6 +757,7 @@ public:
 		const ImageLocation &thumbnailLocation);
 
 	[[nodiscard]] not_null<DocumentData*> document(DocumentId id);
+	[[nodiscard]] not_null<DocumentData*> secretDocument(DocumentId id);
 	[[nodiscard]] DocumentData *documentIfExists(DocumentId id) const;
 	not_null<DocumentData*> processDocument(
 		const MTPDocument &data,
@@ -1346,6 +1348,7 @@ private:
 	std::unordered_map<
 		PhotoId,
 		std::unique_ptr<PhotoData>> _photos;
+	decltype(_photos) _secretPhotos;
 	std::unordered_map<
 		not_null<const PhotoData*>,
 		base::flat_map<not_null<HistoryItem*>, int>> _photoItems;
@@ -1354,6 +1357,7 @@ private:
 	std::unordered_map<
 		DocumentId,
 		std::unique_ptr<DocumentData>> _documents;
+	decltype(_documents) _secretDocuments;
 	std::unordered_map<
 		not_null<const DocumentData*>,
 		base::flat_set<not_null<HistoryItem*>>> _documentItems;

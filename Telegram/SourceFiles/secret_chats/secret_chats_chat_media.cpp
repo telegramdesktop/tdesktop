@@ -33,8 +33,7 @@ std::optional<FullMsgId> Chat::sendFile(
 		const FileSecret &secret,
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		const TextWithEntities &caption,
-		const MTPMessageMedia &previewMedia,
-		DocumentData *previewDocument,
+		const MaterializedMedia &preview,
 		uint64 groupedId,
 		MsgId replyTo,
 		int32 ttlOverride) {
@@ -68,7 +67,7 @@ std::optional<FullMsgId> Chat::sendFile(
 		dropSendingMedia(msgId);
 		return std::nullopt;
 	}
-	addLocalFileItem(record, caption, previewMedia, previewDocument);
+	addLocalFileItem(record, caption, preview);
 	if (arrivalWindowed()) {
 		registerArrivedIndex(int(_history.size()) - 1);
 	}

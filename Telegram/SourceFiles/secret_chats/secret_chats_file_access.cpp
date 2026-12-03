@@ -1,5 +1,6 @@
 #include "secret_chats/secret_chats_file_access.h"
 
+#include "base/openssl_help.h"
 #include "base/unixtime.h"
 #include "data/data_document.h"
 #include "data/data_photo.h"
@@ -37,6 +38,22 @@ Fn<bool()> ItemAccessGuard(HistoryItem *item) {
 	};
 }
 
+uint64 Instance::localFileId(
+		SecretChatId chatId,
+		Storage::details::DeletionTarget target) {
+	const auto identity = std::array<uint64, 3>{
+		chatId.bare, uint64(target.msgId), target.randomId };
+	const auto hash = openssl::Sha256(bytes::object_as_span(&identity));
+	auto result = uint64();
+	memcpy(&result, hash.data(), sizeof(result));
+	return result;
+}
+
+uint64 Instance::remoteFileId(uint64 localId) const {
+	const auto i = _fileSecrets.find(localId);
+	return (i != end(_fileSecrets)) ? i->second.remoteId : 0;
+}
+
 bool Instance::registerFileSecret(
 		uint64 fileId,
 		FileSecret secret,
@@ -45,7 +62,7 @@ bool Instance::registerFileSecret(
 		TimeId destroyAt) {
 	Expects(secret.valid());
 	const auto chat = chatByRawId(rawIdFromSecretChatId(chatId));
-	const auto allowed = chat
+	const auto allowed = chatId && fileId && chat
 		&& chat->recordAccessible(MsgId(target.msgId))
 		&& chat->recordMatches(target.msgId, target.randomId);
 	if (!allowed) {
@@ -53,23 +70,35 @@ bool Instance::registerFileSecret(
 		WipeAndClear(secret.iv);
 		return false;
 	}
-	const auto i = _fileSecrets.find(fileId);
+	const auto localId = localFileId(chatId, target);
+	const auto i = _fileSecrets.find(localId);
 	if (i != end(_fileSecrets)) {
-		const auto earlier = i->second.destroyAt;
-		if (earlier > 0 && (destroyAt <= 0 || earlier < destroyAt)) {
-			destroyAt = earlier;
+		const auto &bound = i->second;
+		if (bound.chatId != chatId
+			|| bound.target != target
+			|| bound.remoteId != fileId
+			|| bound.secret.key != secret.key
+			|| bound.secret.iv != secret.iv
+			|| bound.secret.size != secret.size) {
+			WipeAndClear(secret.key);
+			WipeAndClear(secret.iv);
+			return false;
 		}
-		WipeAndClear(i->second.secret.key);
-		WipeAndClear(i->second.secret.iv);
-		i->second = { std::move(secret), chatId, destroyAt };
+		if (i->second.destroyAt > 0
+			&& (destroyAt <= 0 || i->second.destroyAt < destroyAt)) {
+			destroyAt = i->second.destroyAt;
+		}
+		i->second.destroyAt = destroyAt;
+		WipeAndClear(secret.key);
+		WipeAndClear(secret.iv);
 	} else {
 		_fileSecrets.emplace(
-			fileId,
+			localId,
 			RegisteredFile{
-				std::move(secret), chatId, destroyAt });
+				std::move(secret), chatId, target, fileId, destroyAt });
 	}
-	_session->data().document(fileId)->setSecretExpiration(destroyAt);
-	_session->data().photo(fileId)->setSecretExpiration(destroyAt);
+	_session->data().secretDocument(localId)->setSecretExpiration(destroyAt);
+	_session->data().secretPhoto(localId)->setSecretExpiration(destroyAt);
 	return true;
 }
 
@@ -81,16 +110,16 @@ void Instance::setFileExpiration(uint64 fileId, TimeId destroyAt) {
 			|| destroyAt < i->second.destroyAt)) {
 		i->second.destroyAt = destroyAt;
 	}
-	_session->data().document(fileId)->setSecretExpiration(destroyAt);
-	_session->data().photo(fileId)->setSecretExpiration(destroyAt);
+	_session->data().secretDocument(fileId)->setSecretExpiration(destroyAt);
+	_session->data().secretPhoto(fileId)->setSecretExpiration(destroyAt);
 }
 
 bool Instance::fileAccessible(uint64 fileId) const {
 	const auto i = _fileSecrets.find(fileId);
 	return i != end(_fileSecrets)
 		&& !ExpiredAt(i->second.destroyAt, base::unixtime::now())
-		&& _session->data().document(fileId)->mediaAccessible()
-		&& _session->data().photo(fileId)->mediaAccessible();
+		&& _session->data().secretDocument(fileId)->mediaAccessible()
+		&& _session->data().secretPhoto(fileId)->mediaAccessible();
 }
 
 std::optional<FileSecret> Instance::fileSecret(uint64 fileId) const {

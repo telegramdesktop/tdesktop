@@ -65,6 +65,11 @@ public:
 	};
 
 	StorageFileLocation() = default;
+	[[nodiscard]] static StorageFileLocation Encrypted(
+		int32 dc,
+		uint64 remoteId,
+		uint64 accessHash,
+		uint64 localId);
 	StorageFileLocation(
 		int32 dcId,
 		UserId self,
@@ -77,6 +82,7 @@ public:
 
 	[[nodiscard]] int32 dcId() const;
 	[[nodiscard]] uint64 objectId() const;
+	[[nodiscard]] uint64 encryptedRemoteId() const;
 	[[nodiscard]] MTPInputFileLocation tl(UserId self) const;
 
 	[[nodiscard]] QByteArray serialize() const;

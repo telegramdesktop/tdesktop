@@ -72,11 +72,4 @@ struct MaterializedMedia {
 	QByteArray content,
 	TextWithTags caption);
 
-bool RegisterFileSecret(
-	not_null<Main::Session*> session,
-	uint64 fileId,
-	const SecretApi::MTPDecryptedMessageMedia &media,
-	SecretChatId chatId,
-	Storage::details::DeletionTarget target);
-
 } // namespace SecretChats

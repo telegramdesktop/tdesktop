@@ -804,8 +804,7 @@ void Chat::sendSticker(
 		addLocalFileItem(
 			stored,
 			tr::marked(),
-			MTP_messageMediaEmpty(),
-			document);
+			MaterializedMedia{ .document = document });
 		if (arrivalWindowed()) {
 			registerArrivedIndex(int(_history.size()) - 1);
 		}
@@ -2124,8 +2123,7 @@ void Chat::materializeNewRecord(const HistoryRecord &record) {
 void Chat::addLocalFileItem(
 		HistoryRecord &record,
 		const TextWithEntities &caption,
-		const MTPMessageMedia &previewMedia,
-		DocumentData *previewDocument) {
+		const MaterializedMedia &preview) {
 	const auto shownCaption = TextWithEntities{
 		caption.text,
 		RecordEntities(&session(), record, caption.text),
@@ -2144,16 +2142,16 @@ void Chat::addLocalFileItem(
 		.groupedId = record.groupedId,
 		.mediaSpoiler = isCovered(record),
 	};
-	if (previewDocument) {
+	if (preview.document) {
 		history()->addNewLocalMessage(
 			std::move(fields),
-			previewDocument,
+			preview.document,
 			shownCaption);
 	} else {
 		history()->addNewLocalMessage(
 			std::move(fields),
-			shownCaption,
-			previewMedia);
+			not_null<PhotoData*>(preview.photo),
+			shownCaption);
 	}
 }
 
@@ -2283,7 +2281,9 @@ void Chat::rememberItem(uint64 randomId, int64 msgId) {
 void Chat::startDestroyCountdown(HistoryRecord &record, TimeId destroyAt) {
 	record.destroyAt = destroyAt;
 	if (record.file.valid()) {
-		_owner->setFileExpiration(record.file.id, destroyAt);
+		const auto localId = Instance::localFileId(
+			id(), { record.msgId, record.randomId });
+		_owner->setFileExpiration(localId, destroyAt);
 	}
 	if (const auto item = session().data().message(
 			_peer->id,
@@ -2433,22 +2433,39 @@ void Chat::scrubRecordMedia(const HistoryRecord &record) {
 	const auto cache = data.secretChatCache(id());
 	const auto item = data.message(_peer->id, MsgId(record.msgId));
 	const auto view = item ? item->media() : nullptr;
-	const auto liveDocument = view ? view->document() : nullptr;
-	const auto livePhoto = view ? view->photo() : nullptr;
+	const auto document = view ? view->document() : nullptr;
+	const auto photo = view ? view->photo() : nullptr;
+	const auto liveDocument = (document && document->secretChatId() == id())
+		? document : nullptr;
+	const auto livePhoto = (photo && photo->secretChatId() == id())
+		? photo : nullptr;
+	const auto localId = Instance::localFileId(
+		id(), { record.msgId, record.randomId });
 	const auto envelopeDocument = record.file.valid()
-		? data.document(record.file.id).get()
+		? data.secretDocument(localId).get()
 		: nullptr;
 	const auto envelopePhoto = record.file.valid()
-		? data.photo(record.file.id).get()
+		? data.secretPhoto(localId).get()
 		: nullptr;
 
 	if (cache && record.file.valid()) {
+		cache->remove(StorageFileLocation::Encrypted(
+			record.file.dcId, record.file.id, record.file.accessHash, localId
+		).cacheKey());
 		const auto location = StorageFileLocation(
 			record.file.dcId,
 			session().userId(),
 			MTP_inputEncryptedFileLocation(
 				MTP_long(record.file.id),
 				MTP_long(record.file.accessHash)));
+		cache->remove(
+			Data::DocumentCacheKey(
+				record.file.dcId,
+				record.file.id));
+		cache->remove(
+			Data::DocumentThumbCacheKey(
+				record.file.dcId,
+				record.file.id));
 		if (const auto key = location.cacheKey()) {
 			cache->remove(key);
 		}
@@ -2501,7 +2518,7 @@ void Chat::scrubRecordMedia(const HistoryRecord &record) {
 		}
 	}
 	if (record.file.valid()) {
-		_owner->releaseFileSecret(record.file.id);
+		_owner->releaseFileSecret(localId);
 	}
 }
 

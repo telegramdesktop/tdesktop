@@ -445,10 +445,9 @@ void Instance::sendText(
 
 void Instance::sendFile(
 		not_null<SecretChatData*> peer,
-		std::shared_ptr<FilePrepareResult> file,
-		DocumentData *previewDocument) {
+		std::shared_ptr<FilePrepareResult> file) {
 	const auto chat = chatByRawId(peer->rawId());
-	if (!chat || chat->state().state != State::Ready) {
+	if (!chat || !chat->id() || chat->state().state != State::Ready) {
 		LOG(("SecretChats Error: sendFile into a not-ready chat %1."
 			).arg(peer->rawId()));
 		return;
@@ -502,39 +501,14 @@ void Instance::sendFile(
 			).arg(peer->rawId()));
 		return;
 	}
-	if (file->type == SendMediaType::Photo
-		&& !file->photoThumbs.empty()) {
-		_session->data().processPhoto(
-			file->photo,
-			file->photoThumbs,
-			chat->id());
+	auto preview = MaterializedMedia();
+	if (file->type == SendMediaType::Photo) {
+		preview.photo = _session->data().processPhoto(
+			file->photo, file->photoThumbs, chat->id());
+	} else {
+		preview.document = _session->data().processDocument(
+			file->document, nullptr, chat->id());
 	}
-	const auto ttl = file->to.options.ttlSeconds
-		? int32(file->to.options.ttlSeconds)
-		: chat->state().ttl;
-	const auto covered = CoveredMedia(*media, ttl);
-	const auto previewMedia = MTPMessageMedia([&] {
-		if (file->type == SendMediaType::Photo) {
-			using Flag = MTPDmessageMediaPhoto::Flag;
-			return MTP_messageMediaPhoto(
-				MTP_flags(Flag::f_photo
-					| (covered
-						? Flag::f_spoiler
-						: Flag())),
-				file->photo,
-				MTPint(),
-				MTPDocument());
-		}
-		using Flag = MTPDmessageMediaDocument::Flag;
-		return MTP_messageMediaDocument(
-			MTP_flags(Flag::f_document
-				| (covered ? Flag::f_spoiler : Flag())),
-			file->document,
-			MTPVector<MTPDocument>(),
-			MTPPhoto(),
-			MTPint(),
-			MTPint());
-	}());
 
 	file->videoCover.reset();
 	EncryptFileContentsInPlace(secret, plain);
@@ -566,8 +540,7 @@ void Instance::sendFile(
 		secret,
 		*media,
 		caption,
-		previewMedia,
-		previewDocument,
+		preview,
 		groupedId,
 		replyTo,
 		int32(file->to.options.ttlSeconds));
@@ -699,7 +672,7 @@ bool Instance::tryFinishExistingDocumentSend(ExistingDocumentSend &send) {
 		prepared->to.replyTo.messageId = FullMsgId(
 			send.peer->id,
 			send.replyTo);
-		sendFile(send.peer, prepared, document);
+		sendFile(send.peer, prepared);
 	}
 	RemoveSendTempFile(send.tempPath);
 	return true;

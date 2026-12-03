@@ -131,10 +131,14 @@ uint64 mtpFileLoader::objId() const {
 Storage::Cache::Database *mtpFileLoader::cacheDatabase() const {
 	const auto storage = std::get_if<StorageFileLocation>(
 		&location().data);
-	return (storage
-		&& storage->type() == StorageFileLocation::Type::Encrypted)
+	if (!storage || storage->type() != StorageFileLocation::Type::Encrypted) {
+		return FileLoader::cacheDatabase();
+	}
+	const auto remoteId = storage->encryptedRemoteId();
+	return (remoteId
+		&& remoteId == _session->secretChats().remoteFileId(objId()))
 		? _session->data().secretChatCacheForFile(objId())
-		: FileLoader::cacheDatabase();
+		: nullptr;
 }
 
 bool mtpFileLoader::readyToRequest() const {
@@ -191,7 +195,12 @@ bool mtpFileLoader::decryptSecretFile() {
 		cancel(FailureReason::OtherFailure);
 		return false;
 	};
-	const auto secret = _session->secretChats().fileSecret(objId());
+	auto &owner = _session->secretChats();
+	if (!storage->encryptedRemoteId()
+		|| storage->encryptedRemoteId() != owner.remoteFileId(objId())) {
+		return fail(u"unbound file"_q);
+	}
+	const auto secret = owner.fileSecret(objId());
 	if (!secret) {
 		return fail(u"no key"_q);
 	}
@@ -293,7 +302,10 @@ Storage::Cache::Key mtpFileLoader::cacheKey() const {
 }
 
 std::optional<MediaKey> mtpFileLoader::fileLocationKey() const {
-	if (_locationType != UnknownFileLocation) {
+	const auto storage = std::get_if<StorageFileLocation>(&location().data);
+	if (_locationType != UnknownFileLocation
+		&& (!storage
+			|| storage->type() != StorageFileLocation::Type::Encrypted)) {
 		return mediaKey(_locationType, dcId(), objId());
 	}
 	return std::nullopt;

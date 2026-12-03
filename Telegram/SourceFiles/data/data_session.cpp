@@ -667,7 +667,9 @@ void Session::clear() {
 	_polls.clear();
 	_games.clear();
 	_documents.clear();
+	_secretDocuments.clear();
 	_photos.clear();
+	_secretPhotos.clear();
 }
 
 void Session::keepAlive(std::shared_ptr<PhotoMedia> media) {
@@ -2203,14 +2205,18 @@ void Session::enumerateItemViews(
 }
 
 void Session::photoLoadSettingsChanged() {
-	for (const auto &[id, photo] : _photos) {
-		photo->automaticLoadSettingsChanged();
+	for (const auto map : { &_photos, &_secretPhotos }) {
+		for (const auto &[id, photo] : *map) {
+			photo->automaticLoadSettingsChanged();
+		}
 	}
 }
 
 void Session::documentLoadSettingsChanged() {
-	for (const auto &[id, document] : _documents) {
-		document->automaticLoadSettingsChanged();
+	for (const auto map : { &_documents, &_secretDocuments }) {
+		for (const auto &[id, document] : *map) {
+			document->automaticLoadSettingsChanged();
+		}
 	}
 }
 
@@ -4034,6 +4040,16 @@ not_null<PhotoData*> Session::photo(PhotoId id) {
 	return i->second.get();
 }
 
+not_null<PhotoData*> Session::secretPhoto(PhotoId id) {
+	auto i = _secretPhotos.find(id);
+	if (i == _secretPhotos.end()) {
+		i = _secretPhotos.emplace(
+			id,
+			std::make_unique<PhotoData>(this, id)).first;
+	}
+	return i->second.get();
+}
+
 not_null<PhotoData*> Session::processPhoto(const MTPPhoto &data) {
 	return data.match([&](const MTPDphoto &data) {
 		return processPhoto(data);
@@ -4096,7 +4112,7 @@ not_null<PhotoData*> Session::processPhoto(
 			crl::time(0),
 			secretChatId);
 	}, [&](const MTPDphotoEmpty &data) {
-		return photo(data.vid().v);
+		return secretChatId ? secretPhoto(data.vid().v) : photo(data.vid().v);
 	});
 }
 
@@ -4115,7 +4131,7 @@ not_null<PhotoData*> Session::photo(
 		const ImageWithLocation &videoLarge,
 		crl::time videoStartTime,
 		SecretChatId secretChatId) {
-	const auto result = photo(id);
+	const auto result = secretChatId ? secretPhoto(id) : photo(id);
 	if (secretChatId) {
 		result->setSecretChatId(secretChatId);
 	}
@@ -4352,6 +4368,16 @@ not_null<DocumentData*> Session::document(DocumentId id) {
 	return i->second.get();
 }
 
+not_null<DocumentData*> Session::secretDocument(DocumentId id) {
+	auto i = _secretDocuments.find(id);
+	if (i == _secretDocuments.cend()) {
+		i = _secretDocuments.emplace(
+			id,
+			std::make_unique<DocumentData>(this, id)).first;
+	}
+	return i->second.get();
+}
+
 not_null<DocumentData*> Session::processDocument(
 		const MTPDocument &data,
 		const MTPVector<MTPDocument> *qualities,
@@ -4359,7 +4385,9 @@ not_null<DocumentData*> Session::processDocument(
 	return data.match([&](const MTPDdocument &data) {
 		return processDocument(data, qualities, secretChatId);
 	}, [&](const MTPDdocumentEmpty &data) {
-		return document(data.vid().v);
+		return secretChatId
+			? secretDocument(data.vid().v)
+			: document(data.vid().v);
 	});
 }
 
@@ -4367,7 +4395,9 @@ not_null<DocumentData*> Session::processDocument(
 		const MTPDdocument &data,
 		const MTPVector<MTPDocument> *qualities,
 		SecretChatId secretChatId) {
-	const auto result = document(data.vid().v);
+	const auto result = secretChatId
+		? secretDocument(data.vid().v)
+		: document(data.vid().v);
 	if (secretChatId) {
 		result->setIsSecretFile();
 		result->setSecretChatId(secretChatId);
@@ -4399,7 +4429,9 @@ not_null<DocumentData*> Session::processDocument(
 			data.vsize().v,
 			secretChatId);
 	}, [&](const MTPDdocumentEmpty &data) {
-		return document(data.vid().v);
+		return secretChatId
+			? secretDocument(data.vid().v)
+			: document(data.vid().v);
 	});
 }
 
@@ -4417,7 +4449,7 @@ not_null<DocumentData*> Session::document(
 		int32 dc,
 		int64 size,
 		SecretChatId secretChatId) {
-	const auto result = document(id);
+	const auto result = secretChatId ? secretDocument(id) : document(id);
 	if (secretChatId) {
 		result->setIsSecretFile();
 		result->setSecretChatId(secretChatId);

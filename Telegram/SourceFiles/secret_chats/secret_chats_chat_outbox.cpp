@@ -5,7 +5,11 @@
 #include "base/call_delayed.h"
 #include "base/unixtime.h"
 #include "data/data_document.h"
+#include "data/data_document_media.h"
+#include "data/data_groups.h"
+#include "data/data_media_types.h"
 #include "data/data_photo.h"
+#include "data/data_photo_media.h"
 #include "data/data_secret_chat.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
@@ -24,10 +28,6 @@
 #include "storage/storage_account.h"
 
 namespace SecretChats {
-
-bool RejectedFile(const std::optional<EnvelopeFile> &file) {
-	return file && !file->id;
-}
 
 using ChatHelpers::BuildWrapper;
 using ChatHelpers::RecordEntities;
@@ -117,7 +117,7 @@ void Chat::finishSent(uint64 randomId, std::optional<EnvelopeFile> file) {
 		return;
 	}
 	const auto msgId = op->msgId;
-	const auto rejectedFile = RejectedFile(file);
+	const auto rejectedFile = file && !file->id;
 	auto state = _state;
 	auto staged = ranges::find(
 		state.outbox,
@@ -209,27 +209,18 @@ void Chat::finishSent(uint64 randomId, std::optional<EnvelopeFile> file) {
 		dropSendingMedia(msgId, true);
 		return;
 	}
+	auto materialized = std::optional<MaterializedMedia>();
 	if (record) {
 		std::swap(_history[index], *record);
-		const auto &updated = _history[index];
 		if (recordAccessible(MsgId(msgId))) {
-			if (const auto media = ParseMedia(updated.mediaTl)) {
-				RegisterFileSecret(
-					&session(),
-					file->id,
-					*media,
-					id(),
-					{
-						msgId,
-						randomId
-					});
-			}
+			materialized = MaterializeMedia(
+				&session(),
+				_history[index],
+				id());
 		}
 	}
-	if (const auto item = session().data().message(
-		_peer->id,
-		MsgId(
-		msgId))) {
+	auto &data = session().data();
+	if (const auto item = data.message(_peer->id, MsgId(msgId))) {
 		item->markSent();
 		if (const auto media = item->media(); file && media) {
 			if (const auto photo = media->photo()) {
@@ -238,7 +229,33 @@ void Chat::finishSent(uint64 randomId, std::optional<EnvelopeFile> file) {
 				document->status = FileReady;
 				document->uploadingData = nullptr;
 			}
-			session().data().requestItemRepaint(item);
+			if (materialized
+				&& (TransferPreview(media->photo(), materialized->photo)
+					|| TransferPreview(
+						media->document(),
+						materialized->document))) {
+				scrubRecordMedia(HistoryRecord{ .msgId = msgId });
+			}
+			if (materialized && materialized->photo) {
+				item->overrideMedia(
+					std::make_unique<Data::MediaPhoto>(
+						item,
+						materialized->photo,
+						Data::MediaPhoto::Args{
+							.spoiler = media->hasSpoiler(),
+						}));
+			} else if (materialized && materialized->document) {
+				item->overrideMedia(
+					std::make_unique<Data::MediaFile>(
+						item,
+						materialized->document,
+						Data::MediaFile::Args{
+							.skipPremiumEffect = !session().premium(),
+							.spoiler = media->hasSpoiler(),
+						}));
+			}
+			data.groups().refreshMessage(item, true);
+			data.requestItemViewRefresh(item);
 		}
 	}
 }

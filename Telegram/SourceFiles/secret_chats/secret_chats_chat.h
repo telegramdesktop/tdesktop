@@ -48,6 +48,7 @@ namespace SecretChats {
 
 class Instance;
 struct DhConfig;
+struct MaterializedMedia;
 
 class Chat final : public base::has_weak_ptr {
 public:
@@ -94,8 +95,7 @@ public:
 		const FileSecret &secret,
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		const TextWithEntities &caption,
-		const MTPMessageMedia &previewMedia,
-		DocumentData *previewDocument,
+		const MaterializedMedia &preview,
 		uint64 groupedId,
 		MsgId replyTo,
 		int32 ttlOverride);
@@ -431,8 +431,7 @@ private:
 	void addLocalFileItem(
 		HistoryRecord &record,
 		const TextWithEntities &caption,
-		const MTPMessageMedia &previewMedia,
-		DocumentData *previewDocument);
+		const MaterializedMedia &preview);
 	void scheduleTtlCheck();
 	void destroyExpiredRecords();
 	void applyHistoryCounts();

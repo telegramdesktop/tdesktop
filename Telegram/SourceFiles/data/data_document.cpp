@@ -33,6 +33,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/streaming/media_streaming_loader_mtproto.h"
 #include "media/streaming/media_streaming_reader.h"
 #include "platform/platform_file_utilities.h"
+#include "secret_chats/secret_chats_instance.h"
 #include "storage/file_download_mtproto.h"
 #include "storage/file_download_web.h"
 #include "storage/localstorage.h"
@@ -1307,11 +1308,11 @@ void DocumentData::setLoadedInMediaCache(bool loaded) {
 	}
 	_flags = flags;
 	if (filepath().isEmpty()) {
-		if (loadedInMediaCache()) {
+		if (!isSecretFile() && loadedInMediaCache()) {
 			session().local().writeFileLocation(
 				mediaKey(),
 				Core::FileLocation::InMediaCacheLocation());
-		} else {
+		} else if (!isSecretFile()) {
 			session().local().removeFileLocation(mediaKey());
 		}
 		owner().requestDocumentViewRepaint(this);
@@ -1406,9 +1407,13 @@ void DocumentData::save(
 					QFileInfo(file).absoluteFilePath());
 
 				setLocation(Core::FileLocation(toFile));
-				session().local().writeFileLocation(
-					mediaKey(),
-					Core::FileLocation(toFile));
+				if (!isSecretFile()) {
+					if (!isSecretFile()) {
+						session().local().writeFileLocation(
+							mediaKey(),
+							Core::FileLocation(toFile));
+					}
+				}
 			} else if (l.accessEnable()) {
 				auto copied = false;
 				const auto &alreadyName = l.name();
@@ -1423,9 +1428,11 @@ void DocumentData::save(
 				l.accessDisable();
 				if (copied) {
 					setLocation(Core::FileLocation(toFile));
-					session().local().writeFileLocation(
-						mediaKey(),
-						Core::FileLocation(toFile));
+					if (!isSecretFile()) {
+						session().local().writeFileLocation(
+							mediaKey(),
+							Core::FileLocation(toFile));
+					}
 				}
 			}
 		}
@@ -1484,13 +1491,15 @@ void DocumentData::save(
 				autoLoading,
 				cacheTag());
 		} else {
+			const auto remoteId = isSecretFile()
+				? session().secretChats().remoteFileId(id)
+				: 0;
+			if (isSecretFile() && !remoteId) {
+				return;
+			}
 			const auto location = isSecretFile()
-				? StorageFileLocation(
-					_dc,
-					session().userId(),
-					MTP_inputEncryptedFileLocation(
-						MTP_long(id),
-						MTP_long(_access)))
+				? StorageFileLocation::Encrypted(
+					_dc, remoteId, _access, id)
 				: StorageFileLocation(
 					_dc,
 					session().userId(),
@@ -1672,7 +1681,7 @@ const Core::FileLocation &DocumentData::location(bool check) const {
 		static const auto kEmpty = Core::FileLocation();
 		return kEmpty;
 	}
-	if (check && !_location.check()) {
+	if (check && !isSecretFile() && !_location.check()) {
 		const auto location = session().local().readFileLocation(mediaKey());
 		const auto that = const_cast<DocumentData*>(this);
 		if (location.inMediaCache()) {
@@ -1730,7 +1739,9 @@ bool DocumentData::saveFromDataChecked() {
 	Platform::File::PostprocessDownloaded(
 		QFileInfo(file).absoluteFilePath());
 	_location = Core::FileLocation(path);
-	session().local().writeFileLocation(mediaKey(), _location);
+	if (!isSecretFile()) {
+		session().local().writeFileLocation(mediaKey(), _location);
+	}
 	return true;
 }
 
@@ -2219,7 +2230,7 @@ void DocumentData::setRemoteLocation(
 	if (_dc != dc || _access != access) {
 		_dc = dc;
 		_access = access;
-		if (!isNull()) {
+		if (!isNull() && !isSecretFile()) {
 			if (_location.check()) {
 				session().local().writeFileLocation(mediaKey(), _location);
 			} else {
@@ -2267,12 +2278,11 @@ SecretChatId DocumentData::secretChatId() const {
 }
 
 Storage::Cache::Key DocumentData::secretFileCacheKey() const {
-	return StorageFileLocation(
+	return StorageFileLocation::Encrypted(
 		_dc,
-		session().userId(),
-		MTP_inputEncryptedFileLocation(
-			MTP_long(id),
-			MTP_long(_access))).cacheKey();
+		session().secretChats().remoteFileId(id),
+		_access,
+		id).cacheKey();
 }
 
 void DocumentData::setContentUrl(const QString &url) {

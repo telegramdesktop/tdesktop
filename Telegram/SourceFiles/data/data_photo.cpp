@@ -522,7 +522,7 @@ MediaKey PhotoData::mediaKey() const {
 }
 
 const Core::FileLocation &PhotoData::location(bool check) const {
-	if (check && !_location.check()) {
+	if (check && !isSecret() && !_location.check()) {
 		const auto location = session().local().readFileLocation(mediaKey());
 		const auto that = const_cast<PhotoData*>(this);
 		if (!location.inMediaCache()) {
@@ -535,7 +535,9 @@ const Core::FileLocation &PhotoData::location(bool check) const {
 void PhotoData::setLocation(const Core::FileLocation &loc) {
 	if (!loc.inMediaCache() && loc.check()) {
 		_location = loc;
-		session().local().writeFileLocation(mediaKey(), _location);
+		if (!isSecret()) {
+			session().local().writeFileLocation(mediaKey(), _location);
+		}
 	}
 }
 

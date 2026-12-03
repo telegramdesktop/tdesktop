@@ -1,9 +1,18 @@
 #pragma once
 
-#include "secret_chats/secret_chats_store.h"
-
 namespace SecretChats {
 
-[[nodiscard]] bool RejectedFile(const std::optional<EnvelopeFile> &file);
+template <typename Media>
+bool TransferPreview(Media *preview, Media *stored) {
+	if (!preview || !stored || preview == stored) {
+		return false;
+	}
+	if (const auto local = preview->activeMediaView()) {
+		auto media = stored->createMediaView();
+		media->collectLocalData(local.get());
+		stored->owner().keepAlive(std::move(media));
+	}
+	return true;
+}
 
 } // namespace SecretChats

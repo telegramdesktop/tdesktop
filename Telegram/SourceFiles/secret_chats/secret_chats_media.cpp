@@ -162,6 +162,7 @@ void WipeUnsharedImagePixels(QImage &image) {
 		}
 	}
 
+	const auto localId = Instance::localFileId(chatId, target);
 	auto result = MaterializedMedia{ .caption = fields.caption };
 	if (fields.photo) {
 		auto photoW = std::clamp(fields.photoW, 0, kMaxDimension);
@@ -172,18 +173,14 @@ void WipeUnsharedImagePixels(QImage &image) {
 		}
 		const auto location = ImageWithLocation{
 			.location = ImageLocation(
-				DownloadLocation{ StorageFileLocation(
-					file.dcId,
-					session->userId(),
-					MTP_inputEncryptedFileLocation(
-						MTP_long(file.id),
-						MTP_long(file.accessHash))) },
+				DownloadLocation{ StorageFileLocation::Encrypted(
+					file.dcId, file.id, file.accessHash, localId) },
 				photoW,
 				photoH),
 			.bytesCount = int(file.size),
 		};
 		result.photo = session->data().photo(
-			file.id,
+			localId,
 			file.accessHash,
 			QByteArray(),
 			date,
@@ -199,7 +196,7 @@ void WipeUnsharedImagePixels(QImage &image) {
 			chatId);
 	} else {
 		result.document = session->data().document(
-			file.id,
+			localId,
 			file.accessHash,
 			QByteArray(),
 			date,
@@ -627,7 +624,7 @@ std::shared_ptr<FilePrepareResult> PrepareExistingDocument(
 
 	result->document = MTP_document(
 		MTP_flags(0),
-		MTP_long(base::RandomValue<uint64>()),
+		MTP_long(result->id),
 		MTP_long(0),
 		MTP_bytes(QByteArray()),
 		MTP_int(document->date),
@@ -773,31 +770,6 @@ bool MediaIsPhoto(const SecretApi::MTPDecryptedMessageMedia &media) {
 QByteArray MediaThumbBytes(const SecretApi::MTPDecryptedMessageMedia &media) {
 	const auto fields = ReadFileFields(media);
 	return fields ? fields->thumb : QByteArray();
-}
-
-bool RegisterFileSecret(
-		not_null<Main::Session*> session,
-		uint64 fileId,
-		const SecretApi::MTPDecryptedMessageMedia &media,
-		SecretChatId chatId,
-		Storage::details::DeletionTarget target) {
-	const auto fields = ReadFileFields(media);
-	if (!fields) {
-		return false;
-	}
-	auto secret = FileSecret{
-		.key = fields->key,
-		.iv = fields->iv,
-		.size = fields->size,
-	};
-	if (!secret.valid()) {
-		return false;
-	}
-	return session->secretChats().registerFileSecret(
-		fileId,
-		std::move(secret),
-		chatId,
-		target);
 }
 
 } // namespace SecretChats
