@@ -124,16 +124,12 @@ PRIVATE
     desktop-app::external_auto_updates
     desktop-app::external_openssl
     desktop-app::external_openal
+    desktop-app::external_tinyasr
+    desktop-app::external_tinylid
     desktop-app::external_wallet_engine
     desktop-app::external_xxhash
     $<$<OR:$<CONFIG:Debug>,$<AND:$<CONFIG:Release>,$<BOOL:${TDESKTOP_RELEASE_TEST_HARNESS}>>>:desktop-app::external_webrtc>
 )
-
-if (TARGET desktop-app::external_tdesktop_rust)
-    target_link_libraries(Telegram PRIVATE desktop-app::external_tdesktop_rust)
-else()
-    target_compile_definitions(Telegram PRIVATE TDESKTOP_DISABLE_SPEECH_NATIVE)
-endif()
 
 if (NOT DESKTOP_APP_DISABLE_SWIFT6)
     telegram_add_apple_swift_runtime(Telegram)
