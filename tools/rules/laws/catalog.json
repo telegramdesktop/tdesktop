@@ -342,6 +342,23 @@
       }
     },
     {
+      "id": "api.base-timer",
+      "scope": "QTimer identifiers and includes on staged C++ lines or in edit payloads.",
+      "exceptions": "Comments, literals outside include directives, and longer identifiers such as QTimerEvent.",
+      "diagnostic": "Use base::Timer from base/timer.h.",
+      "fix": "No automatic edit.",
+      "implementations": {
+        "python": {
+          "match": "QTimer is banned -- use base::Timer from base/timer\\.h\\.",
+          "inputs": "C++ source with comments and literals masked, plus the original text of quoted includes.",
+          "modes": [
+            "staged",
+            "edit"
+          ]
+        }
+      }
+    },
+    {
       "id": "comment.single-line",
       "scope": "New multiline comment blocks in staged C++ or edit payloads.",
       "exceptions": "License blocks, blocks carrying a reference URL, moved comments, and test harness files.",

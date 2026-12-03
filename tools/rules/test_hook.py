@@ -36,6 +36,22 @@ def run(payload):
 
 
 class EditHook(unittest.TestCase):
+    def test_qtimer_requires_base_timer(self):
+        for source in ("QTimer timer;", "QTimer::singleShot(0, callback);",
+                "#include <QtCore/QTimer>", '#include "QtCore/QTimer"'):
+            with self.subTest(source=source):
+                code, why = edit(source)
+                self.assertEqual(code, 2, why)
+                self.assertIn("use base::Timer from base/timer.h", why)
+
+    def test_qtimer_mentions_and_other_types_pass(self):
+        source = ('auto name = R"(QTimer)";\n'
+            'auto message = "QTimer";\n'
+            '// #include "QTimer"\n'
+            'QTimerEvent *event;\n'
+            'base::Timer timer;\n')
+        self.assertEqual(edit(source)[0], 0)
+
     def test_one_line_comment_passes(self):
         self.assertEqual(edit("// the server rejects more\n++count;\n")[0], 0)
 
@@ -718,6 +734,23 @@ class StagedHook(unittest.TestCase):
             "}\n"})
         self.assertEqual(code, 1)
         self.assertIn("a.cpp:2: qMax is banned -- write std::max", why)
+
+    def test_qtimer_checks_only_added_lines_in_the_index(self):
+        name = "a.cpp"
+        original = "QTimer legacy;\n"
+        self.repo.commit({name: original})
+        self.repo.put({name: original + "QTimer added;\n"})
+        path = Path(self.repo.path) / name
+        path.write_text(original + "base::Timer added;\n")
+        code, why = self.repo.staged()
+        self.assertEqual(code, 1, why)
+        self.assertIn("a.cpp:2: QTimer is banned -- use base::Timer", why)
+        self.assertNotIn("a.cpp:1:", why)
+
+        self.repo.put({name: original + "base::Timer added;\n"})
+        path.write_text(original + "QTimer added;\n")
+        code, why = self.repo.staged()
+        self.assertEqual(code, 0, why)
 
     def test_harness_is_exempt_from_comment_rules(self):
         code, why = self.stage({"Telegram/SourceFiles/test/t.cpp":

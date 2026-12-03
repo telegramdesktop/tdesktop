@@ -23,6 +23,10 @@ CPP_TOKEN = re.compile(
     r"|'(?:[^'\\\r\n]|\\(?:\r\n|[\s\S]))*')"
     r"|\b\d[\w.]*(?:'[\w.]+)*")
 QRECT_METHOD = re.compile(r"\b(?:bottomLeft|bottomRight|center|topRight)\b")
+QT_TIMER = re.compile(r"\bQTimer\b")
+QUOTED_INCLUDE = re.compile(r'\s*#\s*include\s*(?=\0)')
+QT_TIMER_HEADER = re.compile(r'"(?:[^"\n]*/)?QTimer"')
+QT_TIMER_DIAGNOSTIC = "QTimer is banned -- use base::Timer from base/timer.h."
 
 
 def clang_source(path):
@@ -58,6 +62,12 @@ def lexical_views(text):
         previous = end
     suffix = text[previous:]
     return "".join(literals_masked) + suffix, "".join(code_only) + suffix
+
+
+def uses_qtimer(line, code):
+    include = QUOTED_INCLUDE.match(code)
+    return QT_TIMER.search(code) or (
+        include and QT_TIMER_HEADER.match(line, include.end()))
 
 
 def comment_start(body):
@@ -153,6 +163,10 @@ def check_edit(payload, path):
     for name, into in found:
         print(f"{name} is banned in this repository -- write {into} instead.",
             file=sys.stderr)
+    if any(uses_qtimer(line, masked)
+            for line, masked in zip(text.split("\n"), code.split("\n"))):
+        found.append(True)
+        print(QT_TIMER_DIAGNOSTIC, file=sys.stderr)
     was = replaced(payload, path)
     numbers = enumerate(text.split("\n"), 1)
     for _, block in ([] if HARNESS in path
@@ -241,6 +255,9 @@ def staged():
             print(f"{path}:{number}: {message}", file=sys.stderr)
             bad += 1
         for number, line in lines:
+            if uses_qtimer(line, code_lines[number - 1]):
+                print(f"{path}:{number}: {QT_TIMER_DIAGNOSTIC}", file=sys.stderr)
+                bad += 1
             width = line_width(line)
             if width > MAX_COLUMNS:
                 print(f"{path}:{number}: {width} columns (limit {MAX_COLUMNS},"
