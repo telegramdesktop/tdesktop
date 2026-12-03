@@ -2460,6 +2460,14 @@ void GenericCreditsEntryBody(
 	} else {
 		addGiftLinkTON();
 	}
+	if (inResale) {
+		Ui::AddBuyWithGramsLink(
+			box,
+			show,
+			e.uniqueGift,
+			resaleRecipient,
+			crl::guard(box, [=] { box->closeBox(); }));
+	}
 	if (s) {
 		const auto user = peer ? peer->asUser() : nullptr;
 		const auto bot = (user && !user->isSelf()) ? user : nullptr;

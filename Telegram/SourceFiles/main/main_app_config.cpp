@@ -215,6 +215,10 @@ bool AppConfig::giftOnchainOffersEnabled() const {
 	return get<bool>(u"onchain_stargift_offers_enabled"_q, true);
 }
 
+bool AppConfig::starsResaleTonTopupEnabled() const {
+	return get<bool>(u"stars_resale_ton_topup_enabled"_q, false);
+}
+
 int AppConfig::pollOptionsLimit() const {
 	return get<int>(u"poll_answers_max"_q, 12);
 }

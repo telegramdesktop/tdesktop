@@ -4389,6 +4389,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_gift_buy_onchain_earnings_proceed" = "Proceed";
 "lng_gift_buy_onchain_gas" = "Gas";
 "lng_gift_buy_onchain_total" = "Total";
+"lng_gift_buy_onchain_network_fee" = "Network fee";
+"lng_gift_buy_wallet_repriced" = "The price in Grams has changed. Check the new amount and press Buy again.";
+"lng_gift_buy_wallet_link" = "Buy with Grams from My Wallet {arrow}";
+"lng_gift_buy_wallet_warnings" = "• Pay the exact amount in one transfer. Partial or split payments are lost.\n• Paying more buys no extra Stars: exactly the listing's price is credited.\n• The same payment is never credited twice.\n• If the purchase fails, the Stars stay on your balance, even if the gift was for someone else.";
+"lng_gift_buy_wallet_done" = "You will receive {gift} once the payment is confirmed. If the purchase fails, the Stars will stay on your balance.";
+"lng_gift_buy_wallet_done_recipient" = "{user} will receive {gift} once the payment is confirmed. If the purchase fails, the Stars will stay on your balance.";
 "lng_gift_onchain_offer_withdraw" = "Withdraw";
 "lng_gift_onchain_offer_withdraw_for" = "Withdraw for {amount}";
 "lng_gift_onchain_offer_withdraw_title" = "Withdraw Offer?";

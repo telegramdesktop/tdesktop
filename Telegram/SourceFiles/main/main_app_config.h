@@ -113,6 +113,7 @@ public:
 	[[nodiscard]] GiftResaleFilterMode giftResaleTonFilter() const;
 	[[nodiscard]] GiftResaleFilterMode giftResaleStarsFilter() const;
 	[[nodiscard]] bool giftOnchainOffersEnabled() const;
+	[[nodiscard]] bool starsResaleTonTopupEnabled() const;
 
 	[[nodiscard]] int pollOptionsLimit() const;
 	[[nodiscard]] int pollAnswerDeletePeriod() const;

@@ -33,6 +33,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/ton_common.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/custom_emoji_helper.h"
+#include "ui/text/text_utilities.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/separate_panel.h"
@@ -47,7 +48,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_session_served.h"
 #include "window/window_session_controller.h"
 
+#include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
+#include "styles/style_credits.h"
 #include "styles/style_giveaway.h"
 #include "styles/style_layers.h"
 #include "styles/style_wallet.h"
@@ -60,6 +63,8 @@ using Wallet::SendError;
 
 constexpr auto kWalletWait = 15 * crl::time(1000);
 constexpr auto kFixedSaleGasAllowance = int64(100'000'000);
+constexpr auto kRepricedToastDuration = 4 * crl::time(1000);
+constexpr auto kTopupDoneToastDuration = 5 * crl::time(1000);
 
 enum class Stage : uchar {
 	Waiting,
@@ -89,6 +94,7 @@ struct Completion {
 	Fn<void()> bought;
 	base::weak_ptr<Main::Session> session;
 	std::optional<Wallet::TransferWalletIdentity> identity;
+	bool topup = false;
 };
 
 class OnchainPurchase final : public base::has_weak_ptr {
@@ -98,6 +104,7 @@ public:
 		std::shared_ptr<ChatHelpers::Show> show,
 		std::shared_ptr<Data::UniqueGift> gift,
 		not_null<PeerData*> to,
+		OnchainBuyKind kind,
 		base::weak_ptr<OnchainBuyMemory> memory,
 		ResaleGiftMessage message,
 		Fn<void()> bought);
@@ -118,6 +125,7 @@ public:
 	void addFunds();
 
 private:
+	[[nodiscard]] bool topup() const;
 	[[nodiscard]] bool current() const;
 	[[nodiscard]] bool idle() const;
 	[[nodiscard]] bool assessable() const;
@@ -155,11 +163,12 @@ private:
 	void withdrawalEnded();
 	void recheck();
 	void buy();
-	void request();
+	void request(int64 expected);
 	void answered(
 		const MTPpayments_StarGiftOnchainSalePayload &answer,
 		int64 expected);
 	void fixedAnswered(Wallet::ServedOperation operation);
+	void requote();
 	void reread();
 	void reloaded(const MTPpayments_UniqueStarGift &result);
 	void failed(const MTP::Error &error, const QString &method);
@@ -178,6 +187,7 @@ private:
 	const std::shared_ptr<ChatHelpers::Show> _show;
 	const std::shared_ptr<Data::UniqueGift> _gift;
 	const not_null<PeerData*> _to;
+	const OnchainBuyKind _kind;
 	const ResaleGiftMessage _message;
 	const Fn<void()> _bought;
 	const base::weak_ptr<OnchainBuyMemory> _memory;
@@ -188,6 +198,7 @@ private:
 	base::Timer _waitTimer;
 	QString _address;
 	std::optional<Wallet::TransferWalletIdentity> _identity;
+	std::optional<Wallet::ServedOperation> _quote;
 	std::optional<Wallet::ServedOperation> _served;
 	base::weak_qptr<GenericBox> _priceBox;
 	base::weak_qptr<GenericBox> _earningsBox;
@@ -317,12 +328,14 @@ void CompletePurchase(Completion completion) {
 		return;
 	}
 	const auto &gift = completion.gift;
-	gift->starsForResale = 0;
-	gift->nanoTonForResale = 0;
-	session->data().notifyGiftUpdate({
-		.slug = gift->slug,
-		.action = Data::GiftUpdate::Action::ResaleChange,
-	});
+	if (!completion.topup) {
+		gift->starsForResale = 0;
+		gift->nanoTonForResale = 0;
+		session->data().notifyGiftUpdate({
+			.slug = gift->slug,
+			.action = Data::GiftUpdate::Action::ResaleChange,
+		});
+	}
 	if (completion.bought) {
 		completion.bought();
 	}
@@ -330,6 +343,27 @@ void CompletePurchase(Completion completion) {
 	if (!completion.session
 		|| !show->valid()
 		|| (&show->session() != session)) {
+		return;
+	} else if (completion.topup) {
+		const auto name = tr::bold(Data::UniqueGiftName(*gift));
+		const auto user = completion.recipientId
+			? session->data().peer(completion.recipientId)->shortName()
+			: QString();
+		show->showToast(
+			(completion.recipientId
+				? tr::lng_gift_buy_wallet_done_recipient(
+					tr::now,
+					lt_user,
+					tr::bold(user),
+					lt_gift,
+					name,
+					tr::marked)
+				: tr::lng_gift_buy_wallet_done(
+					tr::now,
+					lt_gift,
+					name,
+					tr::marked)),
+			kTopupDoneToastDuration);
 		return;
 	} else if (completion.recipientId) {
 		const auto recipient = session->data().peer(completion.recipientId);
@@ -358,6 +392,7 @@ OnchainPurchase::OnchainPurchase(
 	std::shared_ptr<ChatHelpers::Show> show,
 	std::shared_ptr<Data::UniqueGift> gift,
 	not_null<PeerData*> to,
+	OnchainBuyKind kind,
 	base::weak_ptr<OnchainBuyMemory> memory,
 	ResaleGiftMessage message,
 	Fn<void()> bought)
@@ -365,6 +400,7 @@ OnchainPurchase::OnchainPurchase(
 , _show(std::move(show))
 , _gift(std::move(gift))
 , _to(to)
+, _kind(kind)
 , _message(std::move(message))
 , _bought(std::move(bought))
 , _memory(std::move(memory))
@@ -374,8 +410,10 @@ OnchainPurchase::OnchainPurchase(
 , _api(&_session->mtp())
 , _waitTimer([=] { waited(); })
 , _address(_gift->giftAddress)
-, _price(_gift->nanoTonForResale)
-, _total(_gift->nanoTonForResale)
+, _price((kind == OnchainBuyKind::Lot)
+	? _gift->nanoTonForResale
+	: int64())
+, _total(_price.current())
 , _fixed(_gift->fixedSale)
 , _signing({
 	.box = box,
@@ -480,6 +518,10 @@ void OnchainPurchase::addFunds() {
 	const auto session = _session;
 	const auto panel = Wallet::ShowWallet(session);
 	Wallet::ShowWalletReceiveBox(session, panel->uiShow());
+}
+
+bool OnchainPurchase::topup() const {
+	return (_kind == OnchainBuyKind::StarsTopup);
 }
 
 bool OnchainPurchase::current() const {
@@ -587,6 +629,7 @@ Completion OnchainPurchase::completion() const {
 		.bought = _bought,
 		.session = _weakSession,
 		.identity = _identity,
+		.topup = topup(),
 	};
 }
 
@@ -610,6 +653,15 @@ void OnchainPurchase::subscribe() {
 	Lang::Updated() | rpl::on_next([=] {
 		refresh();
 	}, _lifetime);
+	if (topup()) {
+		_session->appConfig().refreshed() | rpl::filter([=] {
+			return (_stage != Stage::Closed)
+				&& !_signing.submitted()
+				&& !CanBuyOnchainGift(_to, *_gift, _kind);
+		}) | rpl::on_next([=] {
+			_signing.close();
+		}, _lifetime);
+	}
 }
 
 void OnchainPurchase::walletUpdated() {
@@ -633,7 +685,11 @@ void OnchainPurchase::walletUpdated() {
 void OnchainPurchase::walletChanged() {
 	if (!current()) {
 		_signing.close();
-	} else if (walletUsable()) {
+	} else if (!walletUsable()) {
+		return;
+	} else if (topup() && !_quote) {
+		request(0);
+	} else {
 		preflight();
 	}
 }
@@ -674,14 +730,14 @@ void OnchainPurchase::preflight() {
 	refresh();
 	_wallet->estimateServed(
 		_signing.owner(),
-		Wallet::ServedOperation{
+		_quote.value_or(Wallet::ServedOperation{
 			.messages = { Wallet::ServedMessage{
 				.destination = (_address.isEmpty()
 					? _identity->address
 					: _address),
 				.value = _total.current(),
 			} },
-		},
+		}),
 		crl::guard(this, [=](Wallet::FeeResult result) {
 			preflighted(std::move(result));
 		}));
@@ -779,7 +835,7 @@ void OnchainPurchase::earningsLoaded(int64 earnings) {
 void OnchainPurchase::ready() {
 	_stage = Stage::Ready;
 	_offer = offerable();
-	if (_offer) {
+	if (_offer || (topup() && Insufficient(_error))) {
 		_fee = _spend;
 	}
 	refresh();
@@ -946,16 +1002,16 @@ void OnchainPurchase::buy() {
 	} else if (_served) {
 		sign();
 	} else {
-		request();
+		request(_price.current());
 	}
 }
 
-void OnchainPurchase::request() {
+void OnchainPurchase::request(int64 expected) {
 	using Flag = MTPpayments_BuyStarGiftOnchain::Flag;
 	const auto forRecipient = !_to->isSelf();
-	const auto expected = _price.current();
 	const auto &message = _message.text;
 	_stage = Stage::Buying;
+	_busy = true;
 	refresh();
 	_requestId = _api.request(MTPpayments_BuyStarGiftOnchain(
 		MTP_flags((forRecipient ? Flag::f_peer : Flag())
@@ -975,10 +1031,14 @@ void OnchainPurchase::request() {
 		answered(result, expected);
 	}).fail([=](const MTP::Error &error) {
 		_requestId = 0;
+		const auto changed = (error.type()
+			== u"STARGIFT_ONCHAIN_PRICE_CHANGED"_q);
 		if (_stage != Stage::Buying) {
 			return;
-		} else if (error.type() == u"STARGIFT_ONCHAIN_PRICE_CHANGED"_q) {
+		} else if (changed && !topup()) {
 			reread();
+		} else if (changed && expected) {
+			requote();
 		} else {
 			failed(error, u"payments.buyStarGiftOnchain"_q);
 		}
@@ -993,10 +1053,35 @@ void OnchainPurchase::answered(
 	}
 	auto operation = Wallet::ServedOperationFromSale(answer);
 	if (answer.type() == mtpc_payments_starGiftOnchainFixedSalePayload) {
-		fixedAnswered(std::move(operation));
+		if (topup()) {
+			LOG(("API Error: payments.buyStarGiftOnchain answered a fixed "
+				"sale for a Stars listing."));
+			_signing.closeWithToast(tr::lng_gift_buy_onchain_error(tr::now));
+		} else {
+			fixedAnswered(std::move(operation));
+		}
 		return;
 	}
 	const auto amount = operation.messages.front().value;
+	if (topup()) {
+		const auto size = operation.messages.front().body.size();
+		operation.gaslessAvailable = false;
+		if (amount <= 0 || !size) {
+			LOG(("API Error: payments.buyStarGiftOnchain answered %1 "
+				"with a %2 byte body for a Stars listing."
+				).arg(amount
+				).arg(size));
+			_signing.closeWithToast(tr::lng_gift_buy_onchain_error(tr::now));
+			return;
+		} else if (!expected) {
+			_quote = std::move(operation);
+			_price = amount;
+			_total = amount;
+			_busy = false;
+			walletChanged();
+			return;
+		}
+	}
 	if (amount != expected) {
 		LOG(("API Error: payments.buyStarGiftOnchain answered %1 for %2."
 			).arg(amount).arg(expected));
@@ -1032,6 +1117,21 @@ void OnchainPurchase::fixedAnswered(Wallet::ServedOperation operation) {
 	_busy = false;
 	_fee = std::nullopt;
 	walletChanged();
+}
+
+void OnchainPurchase::requote() {
+	if (!current()) {
+		_signing.close();
+		return;
+	}
+	_quote = std::nullopt;
+	_price = 0;
+	_total = 0;
+	_fee = std::nullopt;
+	_show->showToast(
+		tr::lng_gift_buy_wallet_repriced(tr::now),
+		kRepricedToastDuration);
+	request(0);
 }
 
 void OnchainPurchase::reread() {
@@ -1142,6 +1242,10 @@ void OnchainPurchase::sign() {
 }
 
 void OnchainPurchase::refused(SendError error) {
+	if (topup() && !CanBuyOnchainGift(_to, *_gift, _kind)) {
+		_signing.close();
+		return;
+	}
 	_retries = _signing.retries();
 	abandon(error);
 }
@@ -1282,11 +1386,81 @@ void AddPurchaseTerms(
 	terms->finishAnimating();
 }
 
+void AddTopupTerms(
+		not_null<GenericBox*> box,
+		not_null<OnchainPurchase*> purchase) {
+	const auto table = box->addRow(
+		object_ptr<TableLayout>(box, st::giveawayGiftCodeTable),
+		st::giveawayGiftCodeTableMargin);
+	auto helper = Text::CustomEmojiHelper();
+	const auto mark = Wallet::GramMark(
+		helper,
+		st::giveawayGiftMessage.style.font);
+	const auto context = helper.context();
+	const auto gram = [=](
+			rpl::producer<std::optional<int64>> value,
+			rpl::producer<bool> unavailableValue) {
+		return object_ptr<FlatLabel>(
+			table,
+			rpl::combine(
+				std::move(value),
+				std::move(unavailableValue)
+			) | rpl::map([=](std::optional<int64> nanos, bool unavailable)
+			-> rpl::producer<TextWithEntities> {
+				if (nanos) {
+					auto result = mark;
+					result.append(QChar(' ')).append(
+						FormatTonAmount(*nanos).full);
+					return rpl::single(std::move(result));
+				} else if (unavailable) {
+					return rpl::single(tr::marked(u"—"_q));
+				}
+				return tr::lng_contacts_loading(tr::marked);
+			}) | rpl::flatten_latest(),
+			st::giveawayGiftMessage,
+			st::defaultPopupMenu,
+			context);
+	};
+	const auto settled = [=] {
+		return rpl::combine(
+			purchase->shortValue(),
+			purchase->refusalValue()
+		) | rpl::map([](bool shortage, const QString &refusal) {
+			return shortage || !refusal.isEmpty();
+		});
+	};
+	AddTableRow(
+		table,
+		tr::lng_gift_resale_price(),
+		gram(purchase->priceValue(
+		) | rpl::map([](int64 nanos) {
+			return (nanos > 0) ? std::make_optional(nanos) : std::nullopt;
+		}), rpl::single(false)));
+	AddTableRow(
+		table,
+		tr::lng_gift_buy_onchain_network_fee(),
+		gram(purchase->feeValue(), settled()));
+	AddTableRow(
+		table,
+		tr::lng_gift_buy_onchain_total(),
+		gram(rpl::combine(
+			purchase->priceValue(),
+			purchase->feeValue()
+		) | rpl::map([](int64 price, std::optional<int64> fee) {
+			const auto known = (price > 0)
+				&& fee
+				&& (*fee >= 0)
+				&& (*fee <= std::numeric_limits<int64>::max() - price);
+			return known ? std::make_optional(price + *fee) : std::nullopt;
+		}), settled()));
+}
+
 void OnchainBuyBox(
 		not_null<GenericBox*> box,
 		std::shared_ptr<ChatHelpers::Show> show,
 		std::shared_ptr<Data::UniqueGift> gift,
 		not_null<PeerData*> to,
+		OnchainBuyKind kind,
 		base::weak_ptr<OnchainBuyMemory> memory,
 		ResaleGiftMessage message,
 		Fn<void()> bought) {
@@ -1295,9 +1469,11 @@ void OnchainBuyBox(
 		show,
 		gift,
 		to,
+		kind,
 		std::move(memory),
 		std::move(message),
 		std::move(bought));
+	const auto topup = (kind == OnchainBuyKind::StarsTopup);
 	const auto &padding = st::boxPadding;
 	const auto margins = QMargins(padding.left(), 0, padding.right(), 0);
 
@@ -1307,12 +1483,17 @@ void OnchainBuyBox(
 			gift,
 			to),
 		QMargins(0, padding.top(), 0, 0));
-	auto price = rpl::combine(
-		purchase->totalValue(),
-		rpl::single(rpl::empty) | rpl::then(Lang::Updated())
-	) | rpl::map([](int64 nanos, rpl::empty_value) {
-		return tr::bold(Data::FormatGiftGramAmountWithUnit(nanos));
-	});
+	auto price = topup
+		? tr::lng_action_gift_for_stars(
+			lt_count_decimal,
+			rpl::single(gift->starsForResale * 1.),
+			tr::bold)
+		: (rpl::combine(
+			purchase->totalValue(),
+			rpl::single(rpl::empty) | rpl::then(Lang::Updated())
+		) | rpl::map([](int64 nanos, rpl::empty_value) {
+			return tr::bold(Data::FormatGiftGramAmountWithUnit(nanos));
+		}) | rpl::type_erased);
 	box->addRow(
 		object_ptr<FlatLabel>(
 			box,
@@ -1333,30 +1514,39 @@ void OnchainBuyBox(
 					tr::marked),
 			st::boxLabel),
 		QMargins(padding.left(), padding.top(), padding.right(), 0));
-	AddPurchaseTerms(box, purchase);
-
-	auto feeAmount = purchase->feeValue(
-	) | rpl::filter([](std::optional<int64> fee) {
-		return fee.has_value();
-	}) | rpl::map([](std::optional<int64> fee) {
-		return Data::FormatGiftGramAmount(*fee);
-	});
-	const auto fee = box->addRow(
-		object_ptr<SlideWrap<FlatLabel>>(
-			box,
+	if (topup) {
+		AddTopupTerms(box, purchase);
+		box->addRow(
 			object_ptr<FlatLabel>(
 				box,
-				tr::lng_wallet_send_network_fee(
-					lt_amount,
-					std::move(feeAmount)),
-				st::walletSendUserBalanceLabel)),
-		margins,
-		style::al_justify);
-	fee->toggleOn(purchase->feeValue(
-	) | rpl::map([](std::optional<int64> fee) {
-		return fee.has_value();
-	}));
-	fee->finishAnimating();
+				tr::lng_gift_buy_wallet_warnings(),
+				st::walletCommentCaptionLabel),
+			st::walletCommentCaptionMargin);
+	} else {
+		AddPurchaseTerms(box, purchase);
+		auto feeAmount = purchase->feeValue(
+		) | rpl::filter([](std::optional<int64> fee) {
+			return fee.has_value();
+		}) | rpl::map([](std::optional<int64> fee) {
+			return Data::FormatGiftGramAmount(*fee);
+		});
+		const auto fee = box->addRow(
+			object_ptr<SlideWrap<FlatLabel>>(
+				box,
+				object_ptr<FlatLabel>(
+					box,
+					tr::lng_wallet_send_network_fee(
+						lt_amount,
+						std::move(feeAmount)),
+					st::walletSendUserBalanceLabel)),
+			margins,
+			style::al_justify);
+		fee->toggleOn(purchase->feeValue(
+		) | rpl::map([](std::optional<int64> fee) {
+			return fee.has_value();
+		}));
+		fee->finishAnimating();
+	}
 
 	const auto shortage = box->addRow(
 		object_ptr<SlideWrap<VerticalLayout>>(
@@ -1405,20 +1595,29 @@ void OnchainBuyBox(
 		rpl::single(QString()),
 		crl::guard(purchase, [=] { purchase->press(); })).data();
 	buy->setText(purchase->totalValue(
-	) | rpl::map([](int64 nanos) {
+	) | rpl::map([=](int64 nanos) {
 		return tr::lng_gift_buy_resale_button(
 			lt_cost,
-			rpl::single(Data::FormatGiftResaleTon(nanos)),
+			rpl::single(topup
+				? Text::IconEmoji(&st::tonIconEmoji).append(
+					FormatTonAmount(nanos).full)
+				: Data::FormatGiftResaleTon(nanos)),
 			tr::marked);
 	}) | rpl::flatten_latest());
+	auto masked = rpl::combine(
+		purchase->busyValue(),
+		purchase->totalValue()
+	) | rpl::map([](bool busy, int64 nanos) {
+		return busy || (nanos <= 0);
+	});
 	const auto loading = Info::Statistics::InfiniteRadialAnimationWidget(
 		buy,
 		buy->height() / 2,
 		&st::editStickerSetNameLoading);
 	Info::Statistics::AddChildToWidgetCenter(buy, loading);
-	loading->showOn(purchase->busyValue());
+	loading->showOn(rpl::duplicate(masked));
 	rpl::combine(
-		purchase->busyValue(),
+		std::move(masked),
 		purchase->pressableValue(),
 		rpl::single(rpl::empty) | rpl::then(style::PaletteChanged())
 	) | rpl::on_next([=](bool busy, bool pressable, rpl::empty_value) {
@@ -1441,11 +1640,12 @@ void OnchainBuyBox(
 [[nodiscard]] bool ReadyToOpenPurchase(
 		const std::shared_ptr<ChatHelpers::Show> &show,
 		const std::shared_ptr<Data::UniqueGift> &gift,
-		not_null<PeerData*> to) {
+		not_null<PeerData*> to,
+		OnchainBuyKind kind) {
 	if (!show
 		|| !show->valid()
 		|| !gift
-		|| !CanBuyOnchainGift(to, *gift)) {
+		|| !CanBuyOnchainGift(to, *gift, kind)) {
 		return false;
 	}
 	const auto session = &show->session();
@@ -1458,17 +1658,11 @@ void OnchainBuyBox(
 	return true;
 }
 
-} // namespace
-
-OnchainBuyRefusal LookupOnchainBuyRefusal(
+[[nodiscard]] OnchainBuyRefusal LookupWalletBuyRefusal(
 		not_null<Main::Session*> session,
 		const Data::UniqueGift &gift) {
 	using Refusal = OnchainBuyRefusal;
-	if (gift.fixedSale && !gift.onchainSale) {
-		return Refusal::SaleFlagsInvalid;
-	} else if (!Data::UniqueGiftOnchainPurchase(gift)) {
-		return Refusal::NotOnchainLot;
-	} else if (!session->appConfig().walletAvailable()) {
+	if (!session->appConfig().walletAvailable()) {
 		return Refusal::WalletUnavailable;
 	} else if (session->supportMode()) {
 		return Refusal::SupportMode;
@@ -1479,6 +1673,20 @@ OnchainBuyRefusal LookupOnchainBuyRefusal(
 		return Refusal::OwnGift;
 	}
 	return Refusal::None;
+}
+
+} // namespace
+
+OnchainBuyRefusal LookupOnchainBuyRefusal(
+		not_null<Main::Session*> session,
+		const Data::UniqueGift &gift) {
+	using Refusal = OnchainBuyRefusal;
+	if (gift.fixedSale && !gift.onchainSale) {
+		return Refusal::SaleFlagsInvalid;
+	} else if (!Data::UniqueGiftOnchainPurchase(gift)) {
+		return Refusal::NotOnchainLot;
+	}
+	return LookupWalletBuyRefusal(session, gift);
 }
 
 QString OnchainBuyRefusalText(OnchainBuyRefusal refusal) {
@@ -1507,9 +1715,22 @@ QString OnchainBuyRefusalText(OnchainBuyRefusal refusal) {
 
 bool CanBuyOnchainGift(
 		not_null<PeerData*> recipient,
-		const Data::UniqueGift &gift) {
-	return (recipient->isSelf() || gift.fixedSale)
-		&& (LookupOnchainBuyRefusal(&recipient->session(), gift)
+		const Data::UniqueGift &gift,
+		OnchainBuyKind kind) {
+	const auto session = &recipient->session();
+	if (kind == OnchainBuyKind::Lot) {
+		return (recipient->isSelf() || gift.fixedSale)
+			&& (LookupOnchainBuyRefusal(session, gift)
+				== OnchainBuyRefusal::None);
+	}
+	return recipient->isUser()
+		&& (gift.starsForResale > 0)
+		&& !gift.onchainSale
+		&& !gift.fixedSale
+		&& !gift.onlyAcceptTon
+		&& !gift.mySale
+		&& session->appConfig().starsResaleTonTopupEnabled()
+		&& (LookupWalletBuyRefusal(session, gift)
 			== OnchainBuyRefusal::None);
 }
 
@@ -1518,11 +1739,18 @@ void ShowBuyOnchainGiftBox(
 		std::shared_ptr<Data::UniqueGift> gift,
 		not_null<PeerData*> to,
 		base::weak_ptr<OnchainBuyMemory> memory,
-		Fn<void()> bought) {
-	if (!ReadyToOpenPurchase(show, gift, to)) {
+		Fn<void()> bought,
+		OnchainBuyKind kind) {
+	if (!ReadyToOpenPurchase(show, gift, to, kind)) {
 		return;
 	}
-	const auto cost = Data::FormatGiftResaleTon(*gift);
+	const auto lot = (kind == OnchainBuyKind::Lot);
+	const auto cost = lot
+		? Data::FormatGiftResaleTon(*gift)
+		: Data::FormatGiftResaleStars(*gift);
+	if (!lot) {
+		memory = nullptr;
+	}
 	ShowResaleGiftComposer(
 		show,
 		gift,
@@ -1530,7 +1758,7 @@ void ShowBuyOnchainGiftBox(
 		cost,
 		[=](not_null<GenericBox*> composer, ResaleGiftMessage message)
 		-> base::weak_qptr<GenericBox> {
-			if (!ReadyToOpenPurchase(show, gift, to)) {
+			if (!ReadyToOpenPurchase(show, gift, to, kind)) {
 				return nullptr;
 			}
 			const auto weak = base::make_weak(composer);
@@ -1547,10 +1775,41 @@ void ShowBuyOnchainGiftBox(
 				show,
 				gift,
 				to,
+				kind,
 				memory,
 				std::move(message),
 				done));
 		});
+}
+
+void AddBuyWithGramsLink(
+		not_null<GenericBox*> box,
+		std::shared_ptr<ChatHelpers::Show> show,
+		std::shared_ptr<Data::UniqueGift> gift,
+		not_null<PeerData*> to,
+		Fn<void()> bought) {
+	const auto kind = OnchainBuyKind::StarsTopup;
+	const auto link = box->addRow(
+		object_ptr<SlideWrap<FlatLabel>>(
+			box,
+			object_ptr<FlatLabel>(
+				box,
+				tr::lng_gift_buy_wallet_link(
+					lt_arrow,
+					rpl::single(Text::IconEmoji(&st::textMoreIconEmoji)),
+					tr::link),
+				st::creditsBoxAboutDivider),
+			QMargins(0, st::defaultVerticalListSkip, 0, 0)),
+		style::al_top);
+	link->entity()->setClickHandlerFilter([=](const auto &...) {
+		ShowBuyOnchainGiftBox(show, gift, to, nullptr, bought, kind);
+		return false;
+	});
+	link->toggleOn(to->session().appConfig().value(
+	) | rpl::map([=] {
+		return CanBuyOnchainGift(to, *gift, kind);
+	}));
+	link->finishAnimating();
 }
 
 } // namespace Ui
