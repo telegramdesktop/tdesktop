@@ -24,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_user.h"
 #include "history/view/controls/history_view_voice_live_text.h"
 #include "history/view/controls/history_view_voice_record_button.h"
+#include "history/view/controls/history_view_voice_record_keys.h"
 #include "history/history_item_components.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
@@ -2481,7 +2482,10 @@ VoiceRecordBar::VoiceRecordBar(
 , _lock(std::make_unique<RecordLock>(_outerContainer, _st.lock))
 , _level(std::make_unique<VoiceRecordButton>(_outerContainer, _st))
 , _cancel(std::make_unique<CancelButton>(this, _st, descriptor.recorderHeight))
-, _startTimer([=] { startRecording(); })
+, _startTimer([=] {
+	FocusComposer(parentWidget(), _outerContainer);
+	startRecording();
+})
 , _message(
 	st::historyRecordTextStyle,
 	(!descriptor.customCancelText.isEmpty()
@@ -2741,7 +2745,7 @@ void VoiceRecordBar::init() {
 
 	_lock->setClickedCallback([=] {
 		if (isListenState()) {
-			if (!applyListenTrimForResume()) {
+			if (_showAnimation.animating() || !applyListenTrimForResume()) {
 				return;
 			}
 			startRecording();
@@ -2855,6 +2859,7 @@ void VoiceRecordBar::init() {
 	}) | rpl::on_next([=] {
 		_listen->stopRequests(
 		) | rpl::take(1) | rpl::on_next([=] {
+			*_deleted = true;
 			hideAnimated();
 		}, _listen->lifetime());
 
@@ -2864,6 +2869,7 @@ void VoiceRecordBar::init() {
 	}, lifetime());
 
 	_cancel->setClickedCallback([=] {
+		*_deleted = true;
 		hideAnimated();
 	});
 
@@ -3072,6 +3078,9 @@ void VoiceRecordBar::startRecordingAndLock(bool round) {
 void VoiceRecordBar::startRecording() {
 	if (isRecording()) {
 		return;
+	}
+	if (!_paused.current()) {
+		_deleted = std::make_shared<bool>(false);
 	}
 	auto appearanceCallback = [=] {
 		if (_showAnimation.animating()) {
@@ -3681,11 +3690,14 @@ void VoiceRecordBar::drawMessage(QPainter &p, float64 recordActive) {
 }
 
 void VoiceRecordBar::requestToSendWithOptions(Api::SendOptions options) {
-	if (isListenState() && !voiceSendRefused()) {
+	if (isListenState()
+		&& !_showAnimation.animating()
+		&& !voiceSendRefused()) {
 		_listen->prepareSendAnimation();
 		if (!applyListenTrimForResume()) {
 			return;
 		}
+		const auto deleted = _deleted;
 		const auto outdated = std::make_shared<bool>(false);
 		if (peekTTLState()) {
 			options.ttlSeconds = std::numeric_limits<int>::max();
@@ -3701,7 +3713,7 @@ void VoiceRecordBar::requestToSendWithOptions(Api::SendOptions options) {
 			.options = options,
 			.video = _recordingVideo,
 			.videoSource = _data.videoSource,
-			.outdated = [=] { return *outdated; },
+			.outdated = [=] { return *deleted || *outdated; },
 		});
 	}
 }
@@ -3899,6 +3911,10 @@ void VoiceRecordBar::installListenStateFilter() {
 			const auto isSpace = (key == Qt::Key_Space);
 			const auto isEnter = (key == Qt::Key_Enter
 				|| key == Qt::Key_Return);
+			if ((!isSpace && !isEnter)
+				|| !KeyMeantForComposer(parentWidget(), _outerContainer)) {
+				return Result::Continue;
+			}
 			if (isSpace && !keyEvent->isAutoRepeat() && _listen) {
 				_listen->playPause();
 				return Result::Cancel;
@@ -3914,7 +3930,7 @@ void VoiceRecordBar::installListenStateFilter() {
 	};
 
 	auto keyFilter = base::install_event_filter(
-		QCoreApplication::instance(),
+		KeyPressSource(this),
 		std::move(keyFilterCallback));
 
 	_listen->lifetime().make_state<base::unique_qptr<QObject>>(
@@ -3927,7 +3943,9 @@ void VoiceRecordBar::showDiscardBox(
 	if (!isActive() || _showAnimation.animating()) {
 		return;
 	}
-	auto sure = [=, callback = std::move(callback)](Fn<void()> &&close) {
+	auto sure = [=, deleted = _deleted, callback = std::move(callback)](
+			Fn<void()> &&close) {
+		*deleted = true;
 		if (animated == anim::type::instant) {
 			hideFast();
 			stopRecording(StopType::Cancel);

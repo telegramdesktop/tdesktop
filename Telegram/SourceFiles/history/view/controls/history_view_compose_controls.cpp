@@ -4532,6 +4532,9 @@ void ComposeControls::initVoiceRecordBar() {
 	});
 
 	_voiceRecordBar->setTTLFilter([=] {
+		if (_mode == Mode::Scheduled) {
+			return false;
+		}
 		if (const auto peer = _history ? _history->peer.get() : nullptr) {
 			if (const auto user = peer->asUser()) {
 				if (!user->isSelf() && !user->isBot()) {
