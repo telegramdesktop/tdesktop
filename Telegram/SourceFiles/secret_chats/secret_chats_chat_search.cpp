@@ -26,7 +26,8 @@ namespace SecretChats {
 Chat::SearchResult Chat::searchLocal(
 		const QString &query,
 		MsgId below,
-		int limit) {
+		int limit,
+		const void *searchOwner) {
 	const auto trimmed = query.trimmed();
 	if (trimmed.isEmpty() || limit <= 0) {
 		return {};
@@ -45,6 +46,7 @@ Chat::SearchResult Chat::searchLocal(
 		}
 	}
 	return session().local().searchSecretChatMessages(
+		searchOwner,
 		id(),
 		_searchQuery,
 		below.bare,

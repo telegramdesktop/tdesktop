@@ -156,7 +156,8 @@ public:
 	[[nodiscard]] SearchResult searchLocal(
 		const QString &query,
 		MsgId below,
-		int limit);
+		int limit,
+			const void *searchOwner = nullptr);
 	void wipeSearchCache() {
 		invalidateSearchCache();
 	}

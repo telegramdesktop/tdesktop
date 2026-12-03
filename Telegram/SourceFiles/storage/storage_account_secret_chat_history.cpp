@@ -323,6 +323,7 @@ bool Account::indexSecretChatMessage(
 }
 
 auto Account::searchSecretChatMessages(
+		const void *searchOwner,
 		SecretChatId id,
 		const std::shared_ptr<const QString> &query,
 		int64 below,
@@ -341,7 +342,14 @@ auto Account::searchSecretChatMessages(
 			}
 		}
 	}
-	return db->searchMessages(id.bare, query, below, limit, now, hidden);
+	return db->searchMessages(
+		id.bare, query, below, limit, now, hidden, searchOwner);
+}
+
+void Account::releaseSecretChatSearch(const void *searchOwner) {
+	if (_secretChatDatabase) {
+		_secretChatDatabase->releaseSearch(searchOwner);
+	}
 }
 
 bool Account::writeSecretChatOutbox(

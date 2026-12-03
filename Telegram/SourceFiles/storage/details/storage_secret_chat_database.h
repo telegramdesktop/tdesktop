@@ -96,7 +96,9 @@ public:
 		qint64 below,
 		int limit,
 		qint32 now,
-		std::span<const qint64> hidden);
+		std::span<const qint64> hidden,
+		const void *searchOwner = nullptr);
+	void releaseSearch(const void *searchOwner);
 	[[nodiscard]] std::optional<QByteArray> get(
 		quint64 chat,
 		Collection kind,
@@ -139,6 +141,7 @@ private:
 	[[nodiscard]] bool write(tdesktop_sqlite3_stmt *statement);
 	[[nodiscard]] bool collectSearchMatches(
 		quint64 chat, const QString &folded);
+	const void *_searchOwner = nullptr;
 	std::weak_ptr<const QString> _searchQuery;
 	QByteArray _searchGeneration;
 	quint64 _searchChat = 0;

@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_messages_search.h"
 
+#include "storage/storage_account.h"
+
 #include "apiwrap.h"
 #include "data/data_channel.h"
 #include "data/data_histories.h"
@@ -95,6 +97,9 @@ MessagesSearch::MessagesSearch(not_null<History*> history)
 }
 
 MessagesSearch::~MessagesSearch() {
+	if (_history->peer->isSecretChat()) {
+		_history->session().local().releaseSecretChatSearch(this);
+	}
 	_history->owner().histories().cancelRequest(
 		base::take(_searchInHistoryRequest));
 }
@@ -197,11 +202,14 @@ void MessagesSearch::searchLocal() {
 		? _history->session().secretChats().chatByRawId(
 			secret->rawId())
 		: nullptr;
-	if (chat && !query.isEmpty()) {
+	if (!chat || query.isEmpty()) {
+		_history->session().local().releaseSecretChatSearch(this);
+	} else {
 		const auto result = chat->searchLocal(
 			query,
 			_offsetId,
-			kSearchPerPage);
+			kSearchPerPage,
+			this);
 		found.total = result.total;
 		found.messages.reserve(result.ids.size());
 		for (const auto msgId : result.ids) {

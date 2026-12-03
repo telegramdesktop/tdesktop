@@ -400,6 +400,7 @@ public:
 		int64 msgId,
 		const QString &folded);
 	[[nodiscard]] auto searchSecretChatMessages(
+			const void *searchOwner,
 		SecretChatId id,
 		const std::shared_ptr<const QString> &query,
 		int64 below,
@@ -407,6 +408,8 @@ public:
 		TimeId now,
 		std::vector<int64> hidden)
 		-> std::optional<details::SecretChatDatabase::SearchPage>;
+
+	void releaseSecretChatSearch(const void *searchOwner);
 
 	[[nodiscard]] bool writeSecretChatOutbox(
 		SecretChatId id,

@@ -569,6 +569,7 @@ auto SecretChatDatabase::Open(
 		"PRAGMA main.synchronous=EXTRA; PRAGMA "
 		"witness.synchronous=EXTRA;"
 			"PRAGMA temp_store=MEMORY;"
+			"PRAGMA temp.auto_vacuum=INCREMENTAL;"
 			"CREATE TEMP TABLE search_matches(id INTEGER PRIMARY KEY);"
 			"CREATE TEMP TABLE search_hidden(id INTEGER PRIMARY KEY);"
 			"PRAGMA fullfsync=ON; PRAGMA secure_delete=ON; "
@@ -963,13 +964,28 @@ bool SecretChatDatabase::collectSearchMatches(
 	return tdesktop_sqlite3_step(statement.get()) == SQLITE_DONE;
 }
 
+void SecretChatDatabase::releaseSearch(const void *searchOwner) {
+	if (_searchOwner != searchOwner) {
+		return;
+	}
+	_searchOwner = nullptr;
+	_searchQuery.reset();
+	_searchChat = 0;
+	_searchGeneration.clear();
+	(void)Execute(
+		_handle,
+		"DELETE FROM search_matches; DELETE FROM search_hidden;"
+		"PRAGMA temp.incremental_vacuum;");
+}
+
 auto SecretChatDatabase::searchMessages(
 		quint64 chat,
 		const std::shared_ptr<const QString> &query,
 		qint64 below,
 		int limit,
 		qint32 now,
-		std::span<const qint64> hidden)
+		std::span<const qint64> hidden,
+		const void *searchOwner)
 -> std::optional<SearchPage> {
 	if (!query || query->isEmpty() || limit <= 0) {
 		return SearchPage();
@@ -981,6 +997,7 @@ auto SecretChatDatabase::searchMessages(
 		return std::nullopt;
 	}
 	const auto generation = Blob(snapshot, 0);
+	_searchOwner = searchOwner;
 	if (_searchQuery.lock() != query
 		|| _searchChat != chat
 		|| _searchGeneration != generation
