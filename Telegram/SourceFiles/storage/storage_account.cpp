@@ -1487,21 +1487,10 @@ void Account::writeDrafts(not_null<History*> history) {
 		sources,
 		[&](auto&&...) { ++count; });
 	if (!count) {
-		auto i = _draftsMap.find(peerId);
-		if (i != _draftsMap.cend()) {
-			ClearKey(i->second, _basePath);
-			_draftsMap.erase(i);
-			writeMapDelayed();
-		}
+		clearDraftFile(peerId, DraftPart::Text);
 
 		_draftsNotReadMap.remove(peerId);
 		return;
-	}
-
-	auto i = _draftsMap.find(peerId);
-	if (i == _draftsMap.cend()) {
-		i = _draftsMap.emplace(peerId, GenerateKey(_basePath)).first;
-		writeMapQueued();
 	}
 
 	auto size = int(sizeof(quint64) * 2 + sizeof(quint32));
@@ -1574,8 +1563,7 @@ void Account::writeDrafts(not_null<History*> history) {
 
 	Serialize::writeDraftReplies(data.stream, &history->session(), replies);
 
-	FileWriteDescriptor file(i->second, _basePath);
-	file.writeEncrypted(data, _localKey);
+	writeDraftFile(peerId, DraftPart::Text, data);
 
 	_draftsNotReadMap.remove(peerId);
 }
@@ -1598,12 +1586,6 @@ void Account::writeDraftCursors(not_null<History*> history) {
 		clearDraftCursors(peerId);
 		return;
 	}
-	auto i = _draftCursorsMap.find(peerId);
-	if (i == _draftCursorsMap.cend()) {
-		i = _draftCursorsMap.emplace(peerId, GenerateKey(_basePath)).first;
-		writeMapQueued();
-	}
-
 	auto size = int(sizeof(quint64) * 2
 		+ sizeof(quint32)
 		+ (sizeof(qint64) + sizeof(qint32) * 3) * count);
@@ -1633,28 +1615,16 @@ void Account::writeDraftCursors(not_null<History*> history) {
 		sources,
 		writeCallback);
 
-	FileWriteDescriptor file(i->second, _basePath);
-	file.writeEncrypted(data, _localKey);
+	writeDraftFile(peerId, DraftPart::Cursor, data);
 }
 
 void Account::clearDraftCursors(PeerId peerId) {
-	const auto i = _draftCursorsMap.find(peerId);
-	if (i != _draftCursorsMap.cend()) {
-		ClearKey(i->second, _basePath);
-		_draftCursorsMap.erase(i);
-		writeMapDelayed();
-	}
+	clearDraftFile(peerId, DraftPart::Cursor);
 }
 
 void Account::readDraftCursors(PeerId peerId, Data::HistoryDrafts &map) {
-	const auto j = _draftCursorsMap.find(peerId);
-	if (j == _draftCursorsMap.cend()) {
-		return;
-	}
-
 	FileReadDescriptor draft;
-	if (!ReadEncryptedFile(draft, j->second, _basePath, _localKey)) {
-		clearDraftCursors(peerId);
+	if (!readDraftFile(peerId, DraftPart::Cursor, draft)) {
 		return;
 	}
 	quint64 tag = 0;
@@ -1741,20 +1711,17 @@ void Account::readDraftsWithCursors(not_null<History*> history) {
 
 	PeerId peerId = history->peer->id;
 	if (!_draftsNotReadMap.remove(peerId)) {
-		clearDraftCursors(peerId);
+		if (!peerIsSecretChat(peerId)) {
+			clearDraftCursors(peerId);
+		}
 		return;
 	}
 
-	const auto j = _draftsMap.find(peerId);
-	if (j == _draftsMap.cend()) {
-		clearDraftCursors(peerId);
-		return;
-	}
 	FileReadDescriptor draft;
-	if (!ReadEncryptedFile(draft, j->second, _basePath, _localKey)) {
-		ClearKey(j->second, _basePath);
-		_draftsMap.erase(j);
-		clearDraftCursors(peerId);
+	if (!readDraftFile(peerId, DraftPart::Text, draft)) {
+		if (!peerIsSecretChat(peerId)) {
+			clearDraftCursors(peerId);
+		}
 		return;
 	}
 
@@ -1772,8 +1739,7 @@ void Account::readDraftsWithCursors(not_null<History*> history) {
 	draft.stream >> draftPeerSerialized >> count;
 	const auto draftPeer = DeserializePeerId(draftPeerSerialized);
 	if (!count || count > 1000 || draftPeer != peerId) {
-		ClearKey(j->second, _basePath);
-		_draftsMap.erase(j);
+		clearDraftFile(peerId, DraftPart::Text);
 		clearDraftCursors(peerId);
 		return;
 	}
@@ -1862,8 +1828,7 @@ void Account::readDraftsWithCursors(not_null<History*> history) {
 		}
 	}
 	if (draft.stream.status() != QDataStream::Ok) {
-		ClearKey(j->second, _basePath);
-		_draftsMap.erase(j);
+		clearDraftFile(peerId, DraftPart::Text);
 		clearDraftCursors(peerId);
 		return;
 	}
@@ -1947,7 +1912,17 @@ void Account::readDraftsWithCursorsLegacy(
 }
 
 bool Account::hasDraftCursors(PeerId peer) {
-	return _draftCursorsMap.contains(peer);
+	if (!peerIsSecretChat(peer)) {
+		return _draftCursorsMap.contains(peer);
+	}
+	const auto id = peerToSecretChat(peer);
+	const auto db = hasStoredSecretChat(id) && !_secretChatsIndexUnreadable
+		? secretChatDatabase()
+		: nullptr;
+	const auto bytes = db ? db->get(id.bare,
+		details::SecretChatDatabase::Collection::Draft,
+		int(DraftPart::Cursor)) : std::nullopt;
+	return bytes && !bytes->isEmpty();
 }
 
 void Account::writeFileLocation(MediaKey location, const Core::FileLocation &local) {
@@ -3897,6 +3872,10 @@ bool Account::removeSecretChat(SecretChatId id, std::optional<bool> revoke) {
 		return false;
 	}
 	_secretChatsMap.remove(id);
+	const auto peer = peerFromSecretChat(id);
+	_draftsNotReadMap.remove(peer);
+	clearDraftFile(peer, DraftPart::Text);
+	clearDraftFile(peer, DraftPart::Cursor);
 	return true;
 }
 

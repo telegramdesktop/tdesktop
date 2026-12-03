@@ -27,6 +27,7 @@ public:
 		Account = 8,
 		PeerDeletion,
 		PendingDeletion = 12,
+		Draft,
 	};
 	struct Record {
 		qint64 id = 0;

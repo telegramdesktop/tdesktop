@@ -281,7 +281,7 @@ bool Account::readSecretChats() {
 	_secretChatsDhVerified = std::move(dh);
 	_secretChatsTombstones = std::move(tombstones);
 	_secretChatsQts = qts;
-	return true;
+	return migrateSecretDrafts();
 }
 
 } // namespace Storage

@@ -1,0 +1,100 @@
+#include "storage/storage_account_secret_chat_drafts.h"
+
+#include "core/version.h"
+#include "storage/details/storage_file_utilities.h"
+#include "storage/storage_account.h"
+
+namespace Storage {
+namespace {
+
+using Collection = details::SecretChatDatabase::Collection;
+
+} // namespace
+
+void Account::writeDraftFile(
+		PeerId peer,
+		DraftPart part,
+		details::EncryptedDescriptor &data) {
+	if (peerIsSecretChat(peer)) {
+		const auto id = peerToSecretChat(peer);
+		if (hasStoredSecretChat(id) && !_secretChatsIndexUnreadable) {
+			const auto db = secretChatDatabase();
+			if (!db || !db->put(id.bare, Collection::Draft, int(part),
+					data.data.mid(sizeof(quint32)))) {
+				LOG(("SecretChats Error: could not save local draft."));
+			}
+		}
+		return;
+	}
+	auto &map = (part == DraftPart::Text) ? _draftsMap : _draftCursorsMap;
+	auto i = map.find(peer);
+	if (i == map.end()) {
+		i = map.emplace(peer, details::GenerateKey(_basePath)).first;
+		writeMapQueued();
+	}
+	auto file = details::FileWriteDescriptor(i->second, _basePath);
+	file.writeEncrypted(data, _localKey);
+}
+
+void Account::clearDraftFile(PeerId peer, DraftPart part) {
+	if (peerIsSecretChat(peer)) {
+		const auto id = peerToSecretChat(peer);
+		if (hasStoredSecretChat(id) && !_secretChatsIndexUnreadable) {
+			const auto db = secretChatDatabase();
+			if (!db || !db->erase(id.bare, Collection::Draft, int(part))) {
+				LOG(("SecretChats Error: could not clear local draft."));
+			}
+		}
+	}
+	auto &map = (part == DraftPart::Text) ? _draftsMap : _draftCursorsMap;
+	if (const auto i = map.find(peer); i != map.end()) {
+		details::ClearKey(i->second, _basePath);
+		map.erase(i);
+		writeMapDelayed();
+	}
+}
+
+bool Account::readDraftFile(
+		PeerId peer,
+		DraftPart part,
+		details::FileReadDescriptor &data) {
+	if (!peerIsSecretChat(peer)) {
+		const auto &map = (part == DraftPart::Text)
+			? _draftsMap
+			: _draftCursorsMap;
+		const auto i = map.find(peer);
+		if (i == map.end()) {
+			return false;
+		} else if (ReadEncryptedFile(data, i->second, _basePath, _localKey)) {
+			return true;
+		}
+		clearDraftFile(peer, part);
+		return false;
+	}
+	const auto id = peerToSecretChat(peer);
+	const auto db = hasStoredSecretChat(id) && !_secretChatsIndexUnreadable
+		? secretChatDatabase()
+		: nullptr;
+	auto bytes = db
+		? db->get(id.bare, Collection::Draft, int(part))
+		: std::nullopt;
+	if (!bytes || bytes->isEmpty()) {
+		return false;
+	}
+	data.version = AppVersion;
+	data.data = std::move(*bytes);
+	data.buffer.setBuffer(&data.data);
+	data.buffer.open(QIODevice::ReadOnly);
+	data.stream.setDevice(&data.buffer);
+	data.stream.setVersion(QDataStream::Qt_5_1);
+	return true;
+}
+
+bool Account::migrateSecretDrafts() {
+	for (const auto &[id, entry] : _secretChatsMap) {
+		_draftsNotReadMap.emplace(peerFromSecretChat(id), true);
+	}
+	return true;
+}
+
+} // namespace Storage

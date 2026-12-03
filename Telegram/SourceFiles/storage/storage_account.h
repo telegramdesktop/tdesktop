@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/details/storage_secret_chat_records.h"
 #include "storage/storage_account_secret_chat_database.h"
 #include "storage/storage_account_secret_chat_delete.h"
+#include "storage/storage_account_secret_chat_drafts.h"
 #include "storage/storage_encryption.h"
 #include "webview/webview_common.h"
 
@@ -59,6 +60,7 @@ namespace Storage {
 namespace details {
 struct ReadSettingsContext;
 struct FileReadDescriptor;
+struct EncryptedDescriptor;
 struct SecretChatLogOp;
 class SecretChatMasterKey;
 } // namespace details
@@ -512,6 +514,17 @@ private:
 		details::FileReadDescriptor &draft,
 		quint64 draftPeerSerialized,
 		Data::HistoryDrafts &map);
+	using DraftPart = Storage::DraftPart;
+	void writeDraftFile(
+		PeerId peer,
+		DraftPart part,
+		details::EncryptedDescriptor &data);
+	[[nodiscard]] bool readDraftFile(
+		PeerId peer,
+		DraftPart part,
+		details::FileReadDescriptor &data);
+	void clearDraftFile(PeerId peer, DraftPart part);
+	bool migrateSecretDrafts();
 	void clearDraftCursors(PeerId peerId);
 	void readDraftsWithCursorsLegacy(
 		not_null<History*> history,

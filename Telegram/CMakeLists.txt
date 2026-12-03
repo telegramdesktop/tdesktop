@@ -2549,6 +2549,8 @@ PRIVATE
     storage/storage_account_stickers.h
     storage/storage_account_secret_chat_database.cpp
     storage/storage_account_secret_chat_database.h
+    storage/storage_account_secret_chat_drafts.cpp
+    storage/storage_account_secret_chat_drafts.h
     storage/storage_account_secret_chat_delete.cpp
     storage/storage_account_secret_chat_delete.h
     storage/storage_account_secret_chat_history.cpp

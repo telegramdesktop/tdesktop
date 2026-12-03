@@ -1621,10 +1621,10 @@ void ComposeControls::setHistory(SetHistoryArgs &&args) {
 	_historyLifetime.destroy();
 	_header->setHistory(args);
 	trackThreadFieldVisibility();
-	registerDraftSource();
 	_selector->setCurrentPeer(history ? history->peer.get() : nullptr);
 	initFieldAutocomplete();
 	initWebpageProcess();
+	registerDraftSource();
 	initWriteRestriction();
 	initForwardProcess();
 	updateBotCommandShown();
