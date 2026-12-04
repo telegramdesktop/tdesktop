@@ -5299,7 +5299,10 @@ void ChatWidget::maybeUpdateLastKeyboardFromSlice(
 	}
 	if (currentId || !inited) {
 		if (mode() == Mode::History) {
-			_history->clearLastKeyboard();
+			// The keyboard message may be above a slice not reaching the top.
+			if (slice.skippedBefore == 0) {
+				_history->clearLastKeyboard();
+			}
 			return;
 		}
 		// Keep a keyboard of a message above the loaded slice.
