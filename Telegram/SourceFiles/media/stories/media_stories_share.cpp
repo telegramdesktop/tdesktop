@@ -195,6 +195,7 @@ namespace Media::Stories {
 					Data::Histories::ReplyToPlaceholder(),
 					MTP_inputMediaStory(peer->input(), MTP_int(id.story)),
 					MTPstring(),
+					MTPVector<MTPTranscriptionTimestamp>(), // transcription_timestamps
 					MTP_long(randomId),
 					MTPReplyMarkup(),
 					MTPVector<MTPMessageEntity>(),

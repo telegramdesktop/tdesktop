@@ -103,7 +103,8 @@ public:
 				MTP_vector<MTPint>(ids),
 				MTPVector<MTPTextWithEntities>(),
 				MTP_string(to.twoLetterCode()),
-				MTPstring() // tone
+				MTPstring(), // tone
+				MTPstring() // ref
 			)).done([=](const MTPmessages_TranslatedText &result) {
 				doneFromList(result.data().vresult().v);
 			}).fail([=](const MTP::Error &) {
@@ -142,7 +143,8 @@ public:
 			MTPVector<MTPint>(),
 			MTP_vector<MTPTextWithEntities>(text),
 			MTP_string(to.twoLetterCode()),
-			MTPstring() // tone
+			MTPstring(), // tone
+			MTPstring() // ref
 		)).done([=](const MTPmessages_TranslatedText &result) {
 			doneFromList(result.data().vresult().v);
 		}).fail([=](const MTP::Error &) {

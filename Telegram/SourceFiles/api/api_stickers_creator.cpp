@@ -532,7 +532,8 @@ void StickerUpload::uploadReady(const MTPInputFile &file) {
 			MTP_int(size.height()),
 			MTPint(), // preload_prefix_size
 			MTPdouble(), // video_start_ts
-			MTPstring())); // video_codec
+			MTPstring(), // video_codec
+			MTPVideoMessageDisplayMetadata())); // display_metadata
 	} else {
 		attributes.push_back(MTP_documentAttributeImageSize(
 			MTP_int(size.width()),

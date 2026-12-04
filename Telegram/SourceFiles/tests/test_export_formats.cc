@@ -1646,6 +1646,7 @@ MTPMessage TextMessage(const TextFixture &data) {
 			: MTPMessageReplyHeader()),
 		MTP_int(data.date),
 		MTP_string(data.text),
+		MTPVector<MTPTranscriptionTimestamp>(), // transcription_timestamps
 		data.media.value_or(MTPMessageMedia()),
 		MTPReplyMarkup(),
 		MTP_vector<MTPMessageEntity>(data.entities),

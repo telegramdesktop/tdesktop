@@ -54,7 +54,9 @@ Data::BotInfoTransport MakeBotInfoTransport(not_null<UserData*> bot) {
 				MTP_string(langCode),
 				MTP_string(change.name.value_or(QString())),
 				MTP_string(change.about.value_or(QString())),
-				MTP_string(change.description.value_or(QString()))
+				MTP_string(change.description.value_or(QString())),
+				MTPInputPhoto(), // description_photo
+				MTPInputDocument() // description_document
 			)).done([=] {
 				if (langCode.isEmpty() && change.about) {
 					bot->setAbout(*change.about);
@@ -80,7 +82,8 @@ Data::BotInfoTransport MakeBotInfoTransport(not_null<UserData*> bot) {
 				MTPVector<MTPint>(),
 				MTP_vector<MTPTextWithEntities>(list),
 				MTP_string(langCode),
-				MTPstring() // tone
+				MTPstring(), // tone
+				MTPstring() // ref
 			)).done([=](const MTPmessages_TranslatedText &result) {
 				done(ranges::views::all(
 					result.data().vresult().v

@@ -398,7 +398,8 @@ bool ShowRichArticlePage(
 				MTP_vector<MTPint>(1, MTP_int(msgId)),
 				MTPVector<MTPInputRichMessage>(),
 				MTP_string(id.twoLetterCode()),
-				MTPstring())
+				MTPstring(), // tone
+				MTPstring()) // ref
 		).done([=](const MTPmessages_TranslatedRichMessage &result) {
 			state->requestId = 0;
 			const auto &list = result.data().vresult().v;

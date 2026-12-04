@@ -115,7 +115,8 @@ using OfferDeclinedFlag = MTPDmessageActionStarGiftPurchaseOfferDeclined::Flag;
 		MTPPeerColor(),
 		MTPPeer(),
 		MTPint(),
-		MTPint());
+		MTPint(),
+		MTPlong());
 }
 
 [[nodiscard]] MTPPollAnswer PollAnswerFixture(const char *text) {

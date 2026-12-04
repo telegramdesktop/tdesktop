@@ -2170,7 +2170,8 @@ void FormController::startPhoneVerification(not_null<Value*> value) {
 			MTP_flags(0),
 			MTPVector<MTPbytes>(),
 			MTPstring(),
-			MTPBool())
+			MTPBool(),
+			MTPInputSimStatus()) // sim_status
 	)).done([=](const MTPauth_SentCode &result) {
 		result.match([&](const MTPDauth_sentCode &data) {
 			const auto next = data.vnext_type();

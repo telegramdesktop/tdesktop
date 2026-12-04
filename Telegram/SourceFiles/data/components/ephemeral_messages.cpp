@@ -1043,6 +1043,7 @@ void EphemeralMessages::request(
 			bot->inputUser(),
 			MTPlong(), // query_id
 			MTP_string(text.text),
+			MTPVector<MTPTranscriptionTimestamp>(), // transcription_timestamps
 			entities,
 			media,
 			MTPReplyMarkup(),

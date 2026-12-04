@@ -187,6 +187,7 @@ MTPMessage PrepareLogMessage(const MTPMessage &message, TimeId newDate) {
 			reply.value_or(MTPMessageReplyHeader()),
 			MTP_int(newDate),
 			data.vmessage(),
+			MTPVector<MTPTranscriptionTimestamp>(), // transcription_timestamps
 			data.vmedia() ? *data.vmedia() : MTPMessageMedia(),
 			data.vreply_markup() ? *data.vreply_markup() : MTPReplyMarkup(),
 			(data.ventities()

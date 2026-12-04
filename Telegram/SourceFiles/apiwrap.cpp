@@ -5440,6 +5440,7 @@ void ApiWrap::sendMessage(
 					Data::Histories::ReplyToPlaceholder(),
 					Data::WebPageForMTP(message.webPage, true),
 					msgText,
+					MTPVector<MTPTranscriptionTimestamp>(), // transcription_timestamps
 					MTP_long(randomId),
 					MTPReplyMarkup(),
 					sentEntities,
@@ -5873,6 +5874,7 @@ void ApiWrap::sendMediaWithRandomId(
 					MTPstring()))
 				: media),
 			MTP_string(caption.text),
+			MTPVector<MTPTranscriptionTimestamp>(), // transcription_timestamps
 			MTP_long(randomId),
 			MTPReplyMarkup(),
 			sentEntities,
@@ -5964,6 +5966,7 @@ void ApiWrap::sendMultiPaidMedia(
 				MTP_vector<MTPInputMedia>(std::move(medias)),
 				MTPstring()),
 			MTP_string(caption.text),
+			MTPVector<MTPTranscriptionTimestamp>(), // transcription_timestamps
 			MTP_long(randomId),
 			MTPReplyMarkup(),
 			sentEntities,

@@ -39,6 +39,7 @@ namespace {
 		data.vreply_to() ? *data.vreply_to() : MTPMessageReplyHeader(),
 		data.vdate(),
 		data.vmessage(),
+		MTPVector<MTPTranscriptionTimestamp>(), // transcription_timestamps
 		data.vmedia() ? *data.vmedia() : MTPMessageMedia(),
 		data.vreply_markup() ? *data.vreply_markup() : MTPReplyMarkup(),
 		(data.ventities()

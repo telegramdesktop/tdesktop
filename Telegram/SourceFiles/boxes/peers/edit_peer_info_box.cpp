@@ -2697,7 +2697,9 @@ void Controller::saveTitle() {
 				MTPstring(), // Lang code.
 				MTP_string(now), // Name.
 				MTPstring(), // About.
-				MTPstring() // Description.
+				MTPstring(), // Description.
+				MTPInputPhoto(), // Description photo.
+				MTPInputDocument() // Description document.
 			)).done([=] {
 				continueSave();
 			}).fail(std::move(onFail)
@@ -2736,7 +2738,9 @@ void Controller::saveDescription() {
 				MTPstring(), // Lang code.
 				MTPstring(), // Name.
 				MTP_string(now), // About.
-				MTPstring() // Description.
+				MTPstring(), // Description.
+				MTPInputPhoto(), // Description photo.
+				MTPInputDocument() // Description document.
 			)).done([=] {
 				successCallback();
 			}).fail([=](const MTP::Error &error) {

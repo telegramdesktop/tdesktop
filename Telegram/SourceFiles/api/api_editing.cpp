@@ -197,6 +197,7 @@ mtpRequestId SuggestMedia(
 		ReplyToForMTP(item->history(), replyTo),
 		inputMedia.value_or(Data::WebPageForMTP(webpage, text.isEmpty())),
 		MTP_string(text),
+		MTPVector<MTPTranscriptionTimestamp>(), // transcription_timestamps
 		MTP_long(randomId),
 		MTPReplyMarkup(),
 		sentEntities,
@@ -337,6 +338,7 @@ mtpRequestId EditMessage(
 		item->history()->peer->input(),
 		MTP_int(id),
 		MTP_string(text),
+		MTPVector<MTPTranscriptionTimestamp>(), // transcription_timestamps
 		inputMedia.value_or(Data::WebPageForMTP(webpage, text.isEmpty())),
 		MTPReplyMarkup(),
 		sentEntities,
@@ -809,6 +811,7 @@ mtpRequestId EditRichMessage(
 			item->history()->peer->input(),
 			MTP_int(id),
 			MTPstring(),
+			MTPVector<MTPTranscriptionTimestamp>(), // transcription_timestamps
 			MTPInputMedia(),
 			MTPReplyMarkup(),
 			sentEntities,

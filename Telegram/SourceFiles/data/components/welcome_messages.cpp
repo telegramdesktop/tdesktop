@@ -286,6 +286,7 @@ void WelcomeMessages::send(
 		MTP_inputUserEmpty(),
 		MTPlong(), // query_id
 		MTP_string(text.text),
+		MTPVector<MTPTranscriptionTimestamp>(), // transcription_timestamps
 		entities,
 		MTPInputMedia(),
 		MTPReplyMarkup(),
@@ -341,6 +342,7 @@ void WelcomeMessages::sendMedia(
 			MTP_inputUserEmpty(),
 			MTPlong(),
 			MTP_string(text.text),
+			MTPVector<MTPTranscriptionTimestamp>(), // transcription_timestamps
 			entities,
 			media,
 			MTPReplyMarkup(),
@@ -397,6 +399,7 @@ void WelcomeMessages::sendRich(
 			MTP_inputUserEmpty(),
 			MTPlong(), // query_id
 			MTP_string(),
+			MTPVector<MTPTranscriptionTimestamp>(), // transcription_timestamps
 			MTPVector<MTPMessageEntity>(),
 			MTPInputMedia(),
 			MTPReplyMarkup(),
@@ -443,6 +446,7 @@ void WelcomeMessages::edit(
 		MTP_inputUserEmpty(),
 		MTP_int(ephemeralId),
 		MTP_string(text.text),
+		MTPVector<MTPTranscriptionTimestamp>(), // transcription_timestamps
 		MTPInputMedia(),
 		entities,
 		MTPReplyMarkup(),
@@ -488,6 +492,7 @@ void WelcomeMessages::editRich(
 			MTP_inputUserEmpty(),
 			MTP_int(ephemeralId),
 			MTPstring(),
+			MTPVector<MTPTranscriptionTimestamp>(), // transcription_timestamps
 			MTPInputMedia(),
 			MTPVector<MTPMessageEntity>(),
 			MTPReplyMarkup(),

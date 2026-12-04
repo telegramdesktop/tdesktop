@@ -1664,6 +1664,7 @@ void CheckLegacyOpened(SelfTestState &state) {
 			MTPMessageReplyHeader(), // reply_to
 			MTP_int(base::unixtime::now()), // date
 			MTP_string(text), // message
+			MTPVector<MTPTranscriptionTimestamp>(), // transcription_timestamps
 			MTPMessageMedia(), // media
 			MTPReplyMarkup(), // reply_markup
 			MTPVector<MTPMessageEntity>(), // entities
