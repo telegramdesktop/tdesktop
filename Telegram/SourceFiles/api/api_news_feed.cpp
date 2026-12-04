@@ -307,6 +307,7 @@ void NewsFeed::requestNext(int limit) {
 	_requestId = _api.request(MTPfeed_GetFeed(
 		MTP_flags(_offset ? Flag::f_offset_position : Flag()),
 		MTP_int(kAddedFeedFilterId),
+		MTPFeedSourcesSettings(), // settings
 		_offset ? PositionToMTP(_offset) : MTPFeedPosition(),
 		MTP_int(0),
 		MTP_int(limit),
@@ -591,6 +592,7 @@ void NewsReadMark::requestConfirmation(Data::MessagePosition till) {
 	_requestId = _api.request(MTPfeed_GetFeed(
 		MTP_flags(0),
 		MTP_int(kAddedFeedFilterId),
+		MTPFeedSourcesSettings(), // settings
 		MTPFeedPosition(),
 		MTP_int(0),
 		MTP_int(1),
