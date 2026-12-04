@@ -2467,6 +2467,9 @@ QPoint CancelButton::prepareRippleStartPosition() const {
 }
 
 void CancelButton::requestPaintProgress(float64 progress) {
+	if (_showProgress.current() == progress) {
+		return;
+	}
 	_showProgress = progress;
 	update();
 }
