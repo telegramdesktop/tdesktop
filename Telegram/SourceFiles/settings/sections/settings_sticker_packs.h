@@ -28,6 +28,7 @@ enum class StickerPacksList {
 	Featured,
 	FeaturedPreview,
 	Archived,
+	Created,
 };
 
 rpl::producer<bool> AddStickerPacks(

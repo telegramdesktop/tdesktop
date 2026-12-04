@@ -903,6 +903,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_settings_archive_packs_sure#other" = "Archive {count} selected packs?";
 "lng_settings_remove_packs_sure#one" = "Remove {count} selected pack?";
 "lng_settings_remove_packs_sure#other" = "Remove {count} selected packs?";
+"lng_settings_stickers_created" = "Sticker sets I created";
 "lng_settings_emoji_packs" = "Emoji packs";
 "lng_settings_stickers_installed" = "My sticker sets";
 "lng_settings_emoji_installed" = "My emoji packs";

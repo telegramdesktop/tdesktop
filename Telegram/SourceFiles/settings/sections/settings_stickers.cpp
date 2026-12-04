@@ -34,6 +34,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/ui_utility.h"
 #include "ui/vertical_list.h"
 #include "window/window_session_controller.h"
+#include "window/window_session_controller_link_info.h"
 
 #include "styles/style_media_player.h"
 #include "styles/style_menu_icons.h"
@@ -50,6 +51,7 @@ constexpr auto kUnknownArchiveCount = -1;
 extern const BuildHelper kStickers;
 extern const BuildHelper kEmoji;
 extern const BuildHelper kTrending;
+extern const BuildHelper kCreated;
 extern const BuildHelper kArchived;
 extern const BuildHelper kArchivedEmoji;
 
@@ -115,6 +117,7 @@ void StickerPage<Title, Meta>::selectionAction(Info::SelectionAction action) {
 using Stickers = StickerPage<tr::lng_settings_stickers_emoji, kStickers>;
 using Emoji = StickerPage<tr::lng_settings_emoji_packs, kEmoji>;
 using Trending = StickerPage<tr::lng_stickers_featured_tab, kTrending>;
+using Created = StickerPage<tr::lng_settings_stickers_created, kCreated>;
 using Archived = StickerPage<tr::lng_stickers_archived_tab, kArchived>;
 using ArchivedEmoji = StickerPage<
 	tr::lng_stickers_archived_tab,
@@ -366,7 +369,12 @@ void FillStickers(
 		rpl::single() | rpl::then(stickers->updated(emoji)) | rpl::map([=] {
 			return int(stickers->emojiSetsOrder().size());
 		}));
-	AddPackCreator(builder, type);
+	builder.addButton({
+		.id = u"stickers/created"_q,
+		.title = tr::lng_settings_stickers_created(),
+		.icon = { &st::menuIconStickers },
+		.onClick = [show = builder.showOther()] { show(Created::Id()); },
+	});
 	builder.addSkip();
 	builder.addSubsectionTitle(tr::lng_menu_settings());
 	const auto suggestions = builder.addButton({
@@ -484,6 +492,24 @@ const BuildHelper kTrending({
 	.icon = &st::settingsStickersTrending,
 }, [](SectionBuilder &builder) {
 	AddPacks(builder, StickersType::Stickers, StickerPacksList::Featured);
+});
+
+const BuildHelper kCreated({
+	.id = Created::Id(),
+	.parentId = Stickers::Id(),
+	.title = &tr::lng_settings_stickers_created,
+	.icon = &st::menuIconStickers,
+}, [](SectionBuilder &builder) {
+	AddPackCreator(builder, StickersType::Stickers);
+	AddPacks(builder, StickersType::Stickers, StickerPacksList::Created);
+	builder.addButton({
+		.id = u"stickers/creator-bot"_q,
+		.title = rpl::single(u"@Stickers"_q),
+		.onClick = [controller = builder.controller()] {
+			controller->showPeerByLink(
+				Window::PeerByLinkInfo{ .usernameOrId = u"Stickers"_q });
+		},
+	});
 });
 
 const BuildHelper kArchived({

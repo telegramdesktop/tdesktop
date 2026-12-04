@@ -70,6 +70,7 @@ struct Entry {
 	uint64 id = 0;
 	uint64 accessHash = 0;
 	QString name;
+	QString link;
 	int count = 0;
 	TimeId installDate = 0;
 	DocumentData *cover = nullptr;
@@ -82,6 +83,9 @@ struct Entry {
 };
 
 QString PackStatus(Type type, const Entry &entry) {
+	if (!entry.link.isEmpty()) {
+		return entry.link;
+	}
 	auto status = ((type == Type::Emoji)
 		? tr::lng_custom_emoji_count
 		: tr::lng_stickers_count)(tr::now, lt_count, entry.count);
@@ -153,6 +157,7 @@ private:
 	void confirmClearRecent();
 	void updateFooter(int count);
 	void loadArchived();
+	void loadCreated();
 	void setupArchiveAction(not_null<PackRow*> row, uint64 id);
 	void setupSearch(not_null<Ui::VerticalLayout*> container);
 	void loadTrending();
@@ -182,6 +187,7 @@ private:
 	MTP::Sender _api;
 	const std::shared_ptr<base::flat_set<uint64>> _changing
 		= std::make_shared<base::flat_set<uint64>>();
+	Data::StickersSetsOrder _created;
 	Data::StickersSetsOrder _archived;
 	Data::StickersSetsOrder _olderFeatured;
 	Data::StickersSetsOrder _searchResults;
@@ -476,7 +482,9 @@ PackList::PackList(
 			scheduleRefresh();
 		}, _lifetime);
 	}
-	if (_list == List::Archived) {
+	if (_list == List::Created) {
+		loadCreated();
+	} else if (_list == List::Archived) {
 		loadArchived();
 	} else if (_type == Type::Emoji) {
 		_session->api().updateCustomEmoji();
@@ -513,6 +521,10 @@ Data::StickersSetsOrder PackList::order() const {
 	const auto &stickers = _session->data().stickers();
 	if (_list == List::Archived) {
 		return _archived;
+	} else if (_list == List::Created) {
+		auto result = _created;
+		std::reverse(result.begin(), result.end());
+		return result;
 	} else if (_list == List::Installed) {
 		return (_type == Type::Emoji)
 			? stickers.emojiSetsOrder()
@@ -552,6 +564,10 @@ std::vector<Entry> PackList::entries() const {
 			.id = id,
 			.accessHash = set->accessHash,
 			.name = set->title,
+			.link = (_list == List::Created && !set->shortName.isEmpty())
+				? _session->createInternalLink(
+					u"addstickers/"_q + set->shortName)
+				: QString(),
 			.count = set->count,
 			.installDate = (_list == List::Installed) ? set->installDate : 0,
 			.cover = (_list == List::Featured)
@@ -653,7 +669,7 @@ void PackList::refresh() {
 				object_ptr<PackRow>(_rows, _controller, _type, entry));
 			if (_list == List::Archived) {
 				setupArchiveAction(row, id);
-			} else if (entry.installed) {
+			} else if (_list == List::Created || entry.installed) {
 				auto menu = object_ptr<Ui::IconButton>(
 					row,
 					st::stickerSetBoxMenu);
@@ -789,10 +805,11 @@ void PackList::confirmClearRecent() {
 void PackList::updateFooter(int count) {
 	_footer->clear();
 	const auto archived = (_list == List::Archived);
+	const auto created = (_list == List::Created);
 	if (_request || _searchDelay.isActive()) {
 		Ui::AddDividerText(_footer, tr::lng_contacts_loading());
 	} else if ((_list == List::FeaturedPreview && !_expanded && count > 3)
-		|| (archived && !_finished)
+		|| ((archived || created) && !_finished)
 		|| (_list == List::Featured
 			&& (_failed || (_query.isEmpty() && !_finished)))) {
 		const auto button = _footer->add(
@@ -803,7 +820,9 @@ void PackList::updateFooter(int count) {
 					: tr::lng_stories_show_more(),
 				st::settingsButtonActive));
 		button->setClickedCallback([=] {
-			if (archived) {
+			if (created) {
+				loadCreated();
+			} else if (archived) {
 				loadArchived();
 			} else if (_list == List::Featured) {
 				loadTrending();
@@ -812,7 +831,7 @@ void PackList::updateFooter(int count) {
 				scheduleRefresh();
 			}
 		});
-	} else if (!count && (archived || _list == List::Featured)) {
+	} else if (!count && (created || archived || _list == List::Featured)) {
 		Ui::AddDividerText(
 			_footer,
 			_query.isEmpty()
@@ -936,6 +955,33 @@ void PackList::loadTrending() {
 			scheduleRefresh();
 		}).fail(failed).send();
 	}
+	scheduleRefresh();
+}
+
+void PackList::loadCreated() {
+	if (_request || _finished) {
+		return;
+	}
+	_failed = false;
+	_request = _api.request(
+		MTPmessages_GetMyStickers(
+			MTP_long(_offset),
+			MTP_int(30)
+		)).done([=](const MTPmessages_MyStickers &result) {
+		_request = 0;
+		const auto size = _created.size();
+		appendSets(_created, result.data().vsets().v);
+		_finished = (_created.size() == size)
+			|| (_created.size() >= result.data().vcount().v);
+		if (!_finished) {
+			_offset = _created.back();
+		}
+		scheduleRefresh();
+	}).fail([=] {
+		_request = 0;
+		_failed = true;
+		scheduleRefresh();
+	}).send();
 	scheduleRefresh();
 }
 
