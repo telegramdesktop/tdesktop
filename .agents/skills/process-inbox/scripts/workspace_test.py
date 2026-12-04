@@ -8655,7 +8655,7 @@ class ProjectBranchTest(unittest.TestCase):
 		with self.assertRaises(workspace.WorkspaceError):
 			self.push(second, second_slot, "xps-second", TASK_B)
 
-	def advance_base(self):
+	def advance_base(self, name="base-module.txt", text="base\n"):
 		base = self.root / "base"
 		subprocess.run(
 			[
@@ -8666,8 +8666,8 @@ class ProjectBranchTest(unittest.TestCase):
 		)
 		git(base, "submodule", "update", "--quiet", "--init")
 		module = base / "dep"
-		write_file(module, "base-module.txt", "base\n")
-		git(module, "add", "base-module.txt")
+		write_file(module, name, text)
+		git(module, "add", name)
 		git(module, "commit", "-m", "Advance module")
 		git(module, "push", "--quiet", "origin", "HEAD:refs/heads/master")
 		write_file(base, "base.txt", "base\n")
@@ -8823,6 +8823,35 @@ class ProjectBranchTest(unittest.TestCase):
 			git(clone, "remote", "add", "origin", str(public))
 		return release
 
+	def stage_module_release(self, parent, change=None):
+		"""Stage a new dep commit on parent, also put on dep master, for public_release().
+
+		The commit is empty, or a cherry-pick of change.
+		"""
+		_, work = self.public_init()
+		module = work / "dep"
+		git(work, "submodule", "update", "--quiet", "--init")
+		git(module, "fetch", "--quiet", "origin")
+		git(module, "checkout", "--quiet", "--detach", parent)
+		if change is None:
+			git(module, "commit", "--quiet", "--allow-empty", "-m", "Release the module")
+		else:
+			git(module, "cherry-pick", change)
+		git(module, "push", "--quiet", "origin", "HEAD:refs/heads/master")
+		git(work, "add", "dep")
+		return git(module, "rev-parse", "HEAD")
+
+	def hand_module_commit(self, parent, text="hand\n", branch=PROJECT):
+		"""Push a commit made by hand on parent, adding hand.txt, to a dep branch."""
+		work = self.root / f"hand-{branch}"
+		git(self.root, "clone", "--quiet", str(self.dep), str(work))
+		git(work, "checkout", "--quiet", "--detach", parent)
+		write_file(work, "hand.txt", text)
+		git(work, "add", "hand.txt")
+		git(work, "commit", "--quiet", "-m", "Add hand.txt")
+		git(work, "push", "--quiet", "origin", f"HEAD:refs/heads/{branch}")
+		return git(work, "rev-parse", "HEAD")
+
 	def test_switch_moves_a_project_that_skipped_a_release_onto_dev(self):
 		first = self.clone("first")
 		slot = self.switch_slot()
@@ -8919,9 +8948,11 @@ class ProjectBranchTest(unittest.TestCase):
 		self.assertEqual(git(second, "rev-parse", "HEAD~2"), release)
 		self.assertEqual(self.shared_tip(), git(second, "rev-parse", "HEAD"))
 
-		git(self.dep, "branch", PROJECT, git(second, "rev-parse", "HEAD:dep"))
-		git(first / "dep", "fetch", "--quiet", "origin")
+		tip = git(second, "rev-parse", "HEAD:dep")
+		git(self.dep, "branch", PROJECT, tip)
+		self.stage_module_release(tip)
 		release = self.public_release(version="v1.0.3", alpha=False)
+		git(first / "dep", "fetch", "--quiet", "origin")
 		git(self.private, "update-ref", "-d", f"refs/heads/{PROJECT}")
 		git(first, "switch", "--quiet", "--detach", "private/alpha")
 		git(first, "branch", "--quiet", "-D", PROJECT)
@@ -8956,6 +8987,52 @@ class ProjectBranchTest(unittest.TestCase):
 		self.assertNotIn("previous_tip", refresh)
 		self.assertNotEqual(self.shared_tip(), head)
 		self.assertEqual(git(first, "rev-parse", "HEAD"), head)
+
+	def test_switch_refresh_keeps_module_commits_the_new_pin_lacks(self):
+		first = self.clone("first")
+		slot = self.switch_slot()
+		write_project_task(slot, TASK_A, PROJECT, "approved", "2026-10-28")
+		commit_task(first, TASK_A, "first.txt")
+		git(first, "push", "--quiet", "private", f"HEAD:refs/heads/{PROJECT}")
+		pin = git(first, "rev-parse", "HEAD:dep")
+		hand = self.hand_module_commit(pin)
+		git(first / "dep", "fetch", "--quiet", "origin")
+		self.public_release(first)
+
+		refresh = self.switch(first, slot, PROJECT)["base_refresh"]
+		self.assertEqual(refresh["onto"], "origin/dev")
+		self.assertEqual(git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"), hand)
+		self.assertEqual(refresh["submodules"], [])
+		self.assertEqual(git(first, "rev-parse", "HEAD:dep"), pin)
+		refreshed = git(first, "rev-parse", "HEAD")
+		self.assertEqual(self.shared_tip(), refreshed)
+
+		# git cherry takes this one for the hand commit, as it ignores spaces.
+		spaced = self.hand_module_commit(pin, "ha nd\n", "spaced")
+		release_pin = self.stage_module_release(pin, spaced)
+		self.public_release(version="v1.0.2", alpha=False)
+		git(first / "dep", "fetch", "--quiet", "origin")
+		refresh = self.switch(first, slot, PROJECT)["base_refresh"]
+		self.assertIn("dep branch net has commits the rebased pin lacks", refresh["error"])
+		self.assertIn(f"dep: tip {hand}, pin {release_pin}", refresh["error"])
+		self.assertIsNone(refresh["onto"])
+		self.assertEqual(git(first, "rev-parse", "HEAD"), refreshed)
+		self.assertEqual(self.shared_tip(), refreshed)
+		self.assertEqual(git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"), hand)
+
+		release_module = self.root / "public-work" / "dep"
+		git(release_module, "revert", "--no-edit", "HEAD")
+		release_pin = self.stage_module_release(
+			git(release_module, "rev-parse", "HEAD"), hand,
+		)
+		self.public_release(version="v1.0.3", alpha=False)
+		git(first / "dep", "fetch", "--quiet", "origin")
+		refresh = self.switch(first, slot, PROJECT)["base_refresh"]
+		self.assertNotIn("error", refresh)
+		self.assertEqual(refresh["submodules"], ["dep"])
+		self.assertEqual(git(first, "rev-parse", "HEAD:dep"), release_pin)
+		self.assertEqual(self.shared_tip(), git(first, "rev-parse", "HEAD"))
+		self.assertEqual(git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"), release_pin)
 
 	def test_switch_moves_a_project_onto_alpha_when_its_task_needs_it(self):
 		first = self.clone("first")
@@ -9795,6 +9872,76 @@ class ProjectBranchTest(unittest.TestCase):
 			self.push(first, slot, "xps-first", TASK_A)
 		self.assertEqual(git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"), leftover)
 
+	def test_a_rewritten_push_keeps_a_module_commit_the_rebased_pin_lacks(self):
+		first = self.clone("first")
+		slot = project_slot(self.root, TASK_A, "xps-first")
+		begin_task(first, TASK_A)
+		commit_task(first, TASK_A, "first.txt", "first-module.txt")
+		self.sync(first, slot, "xps-first", TASK_A)
+		self.push(first, slot, "xps-first", TASK_A)
+		published = self.shared_tip()
+		hand = self.hand_module_commit(git(first, "rev-parse", "HEAD:dep"))
+		self.advance_base()
+		result = self.sync(first, slot, "xps-first", TASK_A, onto="private/alpha")
+		self.assertTrue(result["rebased_onto_base"])
+		self.assertEqual(workspace.task_ref(first / "dep", TASK_A, "shared"), hand)
+		pin = git(first, "rev-parse", "HEAD:dep")
+		lacks = "dep branch net has commits the rebased pin lacks"
+		with self.assertRaisesRegex(workspace.WorkspaceError, lacks) as refusal:
+			self.push(first, slot, "xps-first", TASK_A, rewritten=True)
+		self.assertIn(f"dep: tip {hand}, pin {pin}", str(refusal.exception))
+		self.assertEqual(self.shared_tip(), published)
+		self.assertEqual(git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"), hand)
+
+		git(self.private, "update-ref", "-d", f"refs/heads/{PROJECT}")
+		with self.assertRaisesRegex(workspace.WorkspaceError, lacks) as refusal:
+			self.push(first, slot, "xps-first", TASK_A, rewritten=True)
+		self.assertIn(f"dep: tip {hand}, pin {pin}", str(refusal.exception))
+		self.assertEqual(git(self.private, "for-each-ref", f"refs/heads/{PROJECT}"), "")
+		self.assertEqual(git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"), hand)
+
+		module = first / "dep"
+		write_file(module, "hand.txt", "hand, resolved\n")
+		git(module, "add", "hand.txt")
+		git(module, "commit", "--quiet", "-m", "Bring in hand.txt")
+		git(first, "add", "dep")
+		commit_task(first, TASK_A, "resolved.txt")
+		resolved = git(first, "rev-parse", "HEAD:dep")
+		self.assertIn(f"+ {hand}", git(module, "cherry", resolved, hand).splitlines())
+		write_file(slot / "tasks" / TASK_A, ".local/absorbed", f"{hand} {resolved} dep\n")
+		self.push(first, slot, "xps-first", TASK_A, rewritten=True)
+		self.assertEqual(self.shared_tip(), git(first, "rev-parse", "HEAD"))
+		self.assertEqual(git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"), resolved)
+
+	def test_a_rewritten_push_checks_the_module_tip_a_base_only_pin_change_read(self):
+		first = self.clone("first")
+		slot = project_slot(self.root, TASK_A, "xps-first")
+		begin_task(first, TASK_A)
+		commit_task(first, TASK_A, "first.txt")
+		git(first, "push", "--quiet", "private", f"HEAD:refs/heads/{PROJECT}")
+		published = self.shared_tip()
+		older = git(self.dep, "rev-parse", "master")
+		git(self.dep, "branch", PROJECT, older)
+		# A sync while the task changes dep records the dep tip as shared;
+		# the task then drops that change.
+		commit_task(first, TASK_A, "second.txt", "second-module.txt")
+		self.sync(first, slot, "xps-first", TASK_A)
+		git(first, "reset", "--quiet", "--hard", "HEAD^")
+		git(first, "submodule", "update", "--quiet")
+		commit_task(first, TASK_A, "second.txt")
+		hand = self.hand_module_commit(older)
+		self.advance_base()
+		self.sync(first, slot, "xps-first", TASK_A, onto="private/alpha")
+		self.assertEqual(workspace.task_ref(first / "dep", TASK_A, "shared"), older)
+		self.assertEqual(workspace.task_ref(first / "dep", TASK_A, "rewrite-from"), hand)
+		pin = git(first, "rev-parse", "HEAD:dep")
+		lacks = "dep branch net has commits the rebased pin lacks"
+		with self.assertRaisesRegex(workspace.WorkspaceError, lacks) as refusal:
+			self.push(first, slot, "xps-first", TASK_A, rewritten=True)
+		self.assertIn(f"dep: tip {hand}, pin {pin}", str(refusal.exception))
+		self.assertEqual(self.shared_tip(), published)
+		self.assertEqual(git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"), hand)
+
 	def test_push_refuses_a_record_for_an_earlier_module_tip(self):
 		leftover, absorbed = self.leave_absorbed_module_branch(genuine=True, resolved=True)
 		first = self.clone("first")
@@ -10417,6 +10564,116 @@ class ProjectBranchTest(unittest.TestCase):
 			git(self.dep, "show", f"refs/heads/{PROJECT}:later-module.txt"), "later",
 		)
 		self.assertTrue(workspace.is_ancestor(self.dep, pin, f"refs/heads/{PROJECT}"))
+
+	def move_a_published_pin_back(self, publish_back):
+		"""Publish a dep edit, move the pin back, and rebase onto a base editing nearby.
+
+		The dep project branch keeps the published edit, whose replay gets
+		another patch. Returns the checkout and its slot.
+		"""
+		first = self.clone("first")
+		slot = project_slot(self.root, TASK_A, "xps-first")
+		begin_task(first, TASK_A)
+		module = first / "dep"
+		start = git(module, "rev-parse", "HEAD")
+		write_file(module, "module.txt", "first\nmodule\n")
+		git(module, "commit", "--quiet", "-am", "Edit module.txt")
+		git(first, "add", "dep")
+		commit_task(first, TASK_A, "first.txt")
+		self.push(first, slot, "xps-first", TASK_A)
+		git(module, "checkout", "--quiet", "--detach", start)
+		git(first, "add", "dep")
+		commit_task(first, TASK_A, "back.txt")
+		if publish_back:
+			self.push(first, slot, "xps-first", TASK_A)
+		self.advance_base("module.txt", "module\nbase\n")
+		self.sync(first, slot, "xps-first", TASK_A, onto="private/alpha")
+		tip = git(self.dep, "rev-parse", f"refs/heads/{PROJECT}")
+		replayed = git(first, "rev-parse", "HEAD~1:dep")
+		self.assertIn(f"+ {tip}", git(module, "cherry", replayed, tip).splitlines())
+		return first, slot
+
+	def test_a_rewritten_push_moves_a_module_branch_past_a_published_move_back(self):
+		first, slot = self.move_a_published_pin_back(True)
+		self.push(first, slot, "xps-first", TASK_A, rewritten=True)
+		self.assertEqual(self.shared_tip(), git(first, "rev-parse", "HEAD"))
+		self.assertEqual(
+			git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"),
+			git(first, "rev-parse", "HEAD~1:dep"),
+		)
+
+	def test_a_rewritten_push_finishes_after_a_late_module_push_failure(self):
+		first, slot = self.move_a_published_pin_back(False)
+		tip = git(self.dep, "rev-parse", f"refs/heads/{PROJECT}")
+		push = workspace.push_branch
+
+		def rejected(repo, remote, revision, branch, **options):
+			if remote == "origin" and branch == PROJECT:
+				retry = options.get("retry", "project-sync")
+				raise workspace.WorkspaceError(f"Pushing dep net was rejected; rerun {retry}")
+			return push(repo, remote, revision, branch, **options)
+
+		with mock.patch.object(workspace, "push_branch", side_effect=rejected):
+			with self.assertRaisesRegex(
+					workspace.WorkspaceError, "Pushing dep net was rejected") as failure:
+				self.push(first, slot, "xps-first", TASK_A, rewritten=True)
+		head = git(first, "rev-parse", "HEAD")
+		self.assertEqual(self.shared_tip(), head)
+		self.assertEqual(git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"), tip)
+		self.push(first, slot, "xps-first", TASK_A, rewritten=True)
+		self.assertEqual(self.shared_tip(), head)
+		self.assertEqual(
+			git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"),
+			git(first, "rev-parse", "HEAD:dep"),
+		)
+		self.assertIn("rerun project-push", str(failure.exception))
+
+	def test_a_rewritten_push_retry_refuses_an_older_pin_until_the_work_is_pinned(self):
+		first = self.clone("first")
+		slot = project_slot(self.root, TASK_A, "xps-first")
+		begin_task(first, TASK_A)
+		commit_task(first, TASK_A, "first.txt", "first-module.txt")
+		self.push(first, slot, "xps-first", TASK_A)
+		hand = self.hand_module_commit(git(first, "rev-parse", "HEAD:dep"))
+		self.advance_base()
+		self.sync(first, slot, "xps-first", TASK_A, onto="private/alpha")
+		module = first / "dep"
+		back = git(first, "rev-parse", "HEAD:dep")
+		write_file(module, "hand.txt", "hand, resolved\n")
+		git(module, "add", "hand.txt")
+		git(module, "commit", "--quiet", "-m", "Bring in hand.txt")
+		resolved = git(module, "rev-parse", "HEAD")
+		git(first, "add", "dep")
+		commit_task(first, TASK_A, "resolved.txt")
+		git(module, "checkout", "--quiet", "--detach", back)
+		git(first, "add", "dep")
+		commit_task(first, TASK_A, "back.txt")
+		write_file(slot / "tasks" / TASK_A, ".local/absorbed", f"{hand} {resolved} dep\n")
+		push = workspace.push_branch
+
+		def rejected(repo, remote, revision, branch, **options):
+			if remote == "origin" and branch == PROJECT:
+				raise workspace.WorkspaceError("Pushing dep net was rejected")
+			return push(repo, remote, revision, branch, **options)
+
+		with mock.patch.object(workspace, "push_branch", side_effect=rejected):
+			with self.assertRaisesRegex(workspace.WorkspaceError, "Pushing dep net was rejected"):
+				self.push(first, slot, "xps-first", TASK_A, rewritten=True)
+		staging = f"refs/heads/_staging/{PROJECT}/xps-first"
+		self.assertEqual(self.shared_tip(), git(first, "rev-parse", "HEAD"))
+		self.assertEqual(git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"), hand)
+		self.assertEqual(git(self.dep, "rev-parse", staging), resolved)
+		with self.assertRaisesRegex(workspace.WorkspaceError, "rebased pin lacks") as refusal:
+			self.push(first, slot, "xps-first", TASK_A, rewritten=True)
+		self.assertIn(f"dep: tip {hand}, pin {back}", str(refusal.exception))
+		self.assertEqual(self.shared_tip(), git(first, "rev-parse", "HEAD"))
+		self.assertEqual(git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"), hand)
+		self.assertEqual(git(self.dep, "rev-parse", staging), resolved)
+		git(module, "checkout", "--quiet", "--detach", resolved)
+		git(first, "add", "dep")
+		commit_task(first, TASK_A, "again.txt")
+		self.push(first, slot, "xps-first", TASK_A, rewritten=True)
+		self.assertEqual(git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"), resolved)
 
 	def test_a_split_carrier_inherits_the_sync_state(self):
 		first, first_slot, second, second_slot = self.two_checkouts()

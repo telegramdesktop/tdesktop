@@ -261,7 +261,10 @@ helper never leaves work behind:
    one of its tasks, and those without a trailer that neither `origin/dev`
    nor `private/alpha` has. Other tasks' commits and the old base are
    replaced by the new base, and commits it already has are dropped. The
-   branch is force-pushed with leases, submodule branches included. A base
+   branch is force-pushed with leases, submodule branches included, except
+   one at or ahead of its new pin, which stays. A submodule branch with
+   commits that neither its new pin nor the old branch carries stops the
+   refresh with `error` before anything moves. A base
    is used only when it brings what is missing and has every prerequisite of
    the task and of every project task the branch carries, so a move never
    drops code the project builds on, and never when the branch already

@@ -1156,7 +1156,7 @@ project skips these steps):
    new submodule commits go first to this checkout's own staging branch
    `_staging/<slug>/<checkout-tag>`, so every pin is fetchable, then tdesktop
    moves under its lease, then the submodule project branches; if one of
-   those fails, rerun `project-push` until it completes. A rejected push
+   those fails, rerun the same `project-push` once. A rejected push
    means another checkout published first: go back to step 1.
 
    A leftover whose commit the base took in with a hand-resolved diff has
@@ -1179,6 +1179,21 @@ project skips these steps):
    rerun the same `project-push`: it moves the branch to that pin under a
    lease. Both commands honour only that exact tip, pin and path, so when
    the tip or the pin changes, review the new pair afresh.
+
+   With `--rewritten` the push first checks each submodule `<slug>` tip the
+   sync read. If that tip has commits that neither the new pin nor the
+   branch before the rebase carries, nothing moves and the push refuses with
+   `<submodule> branch <slug> has commits the rebased pin lacks` and the
+   same tip and pin line. The rerun after a late failure can refuse this
+   way too: it moves nothing, and tdesktop stays published. When the pin
+   lacks that work, bring it in: cherry-pick those commits onto the task's
+   submodule commits, commit the new pin with this task's trailer and run
+   `source-begin`. Build Debug with `BUILD` as step 2 does and rerun the
+   checks the new pin affects. Then rerun the push without syncing again.
+   It moves the branch when every
+   picked commit kept its patch. When it refuses again, or the pin already
+   carried the work under another patch, review and record the printed
+   pair as above, then rerun the same `project-push`.
 4. Only then run `finish`.
 
 A task that is set aside with `Block` publishes nothing to the

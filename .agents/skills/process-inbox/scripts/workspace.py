@@ -2992,7 +2992,24 @@ def live_branch_tip(repo, remote, branch):
 	return listed[0] if listed else None
 
 
-def absorbed_branch(repo, pin, tip, record, path):
+def patch_ids(repo, revisions):
+	"""The patch id of each non-merge commit of revisions that has a diff.
+
+	Unlike git cherry, these ids keep whitespace, so two changes that differ
+	only in spaces, even inside a string, do not match.
+	"""
+	log = run_git_binary(
+		repo, "log", "-p", "--no-merges", "--no-color", "--format=commit %H", revisions,
+	)
+	listed = run_git_process(
+		["git", "-C", str(repo), "patch-id", "--verbatim"],
+		input=log,
+		stdout=subprocess.PIPE,
+	).stdout.decode("ascii").split()
+	return dict(zip(listed[1::2], listed[0::2]))
+
+
+def absorbed_branch(repo, pin, tip, record, path, verbatim=False):
 	"""Whether every commit of a submodule project branch is already in pin.
 
 	A project branch left over from an earlier cycle, whose commits the base
@@ -3001,20 +3018,56 @@ def absorbed_branch(repo, pin, tip, record, path):
 	base took in with a hand-resolved diff has another patch, so such a
 	leftover counts only when the performer, having compared it with pin,
 	put the line `<tip> <pin> <path>` for exactly these values in record,
-	the task's `.local/absorbed`.
+	the task's `.local/absorbed`. With verbatim, patches must also match in
+	whitespace, and a merge or an empty commit has no patch id, so it needs
+	that line too. Without a record (None) only the automatic test applies.
 	"""
 	if tip is None or is_ancestor(repo, tip, pin):
 		return False
-	if not any(
+	if verbatim:
+		carried = set(patch_ids(repo, f"{tip}..{pin}").values())
+		own = patch_ids(repo, f"{pin}..{tip}")
+		commits = run_git(repo, "rev-list", f"{pin}..{tip}").stdout.split()
+		if all(own.get(commit) in carried for commit in commits):
+			return True
+	elif not any(
 		line.startswith("+")
 		for line in run_git(repo, "cherry", pin, tip).stdout.splitlines()
 	):
 		return True
+	if record is None:
+		return False
 	try:
 		lines = record.read_bytes().splitlines()
 	except FileNotFoundError:
 		return False
 	return f"{tip} {pin} {path}".encode("utf-8") in lines
+
+
+def ensure_module_work_kept(source, path, slug, pin, tip, head, previous, record):
+	"""Refuse to move a submodule project branch from tip to pin if that drops work.
+
+	Nothing is lost when tip is absent, or behind, at or ahead of pin. Nor
+	when tip is at or below a pin set before the rebase to head: by a
+	tdesktop head in previous, or by one of its commits that head lacks,
+	since the rebase carried that work onto pin. Nor when pin already
+	carries tip as a leftover (absorbed_branch).
+	"""
+	module = source / path
+	if tip is None or is_ancestor(module, tip, pin) or is_ancestor(module, pin, tip):
+		return
+	replaced = run_git(
+		source, "rev-list", *previous, "--not", head, "--", path,
+	).stdout.split()
+	for commit in [*previous, *replaced]:
+		old = gitlink_at(source, commit, path)
+		if old is not None and is_ancestor(module, tip, old):
+			return
+	if not absorbed_branch(module, pin, tip, record, path, verbatim=True):
+		raise WorkspaceError(
+			f"{path} branch {slug} has commits the rebased pin lacks\n"
+			f"{path}: tip {tip}, pin {pin}"
+		)
 
 
 def on_remote_branch(repo, commit):
@@ -3099,23 +3152,38 @@ def command_project_push(args):
 			f"{MIRROR_REMOTE}/{project} has commits this branch lacks; rerun project-sync"
 		)
 	publications = module_publications(source, head, project)
+	# A rewritten push moves the parent first, or its retry finds it moved,
+	# and the loop below then forces a module tip the sync read either way.
+	landed = args.rewritten and (rewritten or remote_tip == head)
+	if args.rewritten:
+		previous = {task_ref(source, args.task, "rewrite-from"), shared} - {None}
+		names = ("shared", "rewrite-from") if landed else ("shared",)
+		for path, module, pin, _ in publications:
+			tip = remote_branch_tip(module, "origin", project)
+			if tip in {task_ref(module, args.task, name) for name in names}:
+				ensure_module_work_kept(
+					source, path, project, pin, tip, head, previous, record,
+				)
 	if rewritten:
 		staging = f"_staging/{project}/{config['checkout_tag']}"
 		for _, module, pin, contained in publications:
 			if not contained:
 				push_branch(module, "origin", pin, staging, force=True)
 		push_branch(source, MIRROR_REMOTE, head, project, lease=shared)
+	# Once the parent landed, only this same push finishes the rewrite:
+	# project-sync would drop the refs it checks.
+	retry = {"retry": "project-push"} if landed else {}
 	modules = []
 	for path, module, pin, contained in publications:
 		tip = remote_branch_tip(module, "origin", project)
 		if tip is None:
 			if contained:
 				continue
-			push_branch(module, "origin", pin, project)
+			push_branch(module, "origin", pin, project, **retry)
 		elif tip == pin or is_ancestor(module, pin, tip):
 			continue
 		elif is_ancestor(module, tip, pin):
-			push_branch(module, "origin", pin, project)
+			push_branch(module, "origin", pin, project, **retry)
 		elif args.rewritten and (
 			tip == task_ref(module, args.task, "shared")
 			# Nobody published on top of this rewrite, so a commit there that
@@ -3123,10 +3191,10 @@ def command_project_push(args):
 			# unpublished half, which that checkout replays at its next sync.
 			or live_branch_tip(source, MIRROR_REMOTE, project) == head
 		):
-			push_branch(module, "origin", pin, project, lease=tip)
-		elif absorbed_branch(module, pin, tip, record, path):
+			push_branch(module, "origin", pin, project, lease=tip, **retry)
+		elif absorbed_branch(module, pin, tip, record, path, verbatim=args.rewritten):
 			# Rebasing the leftover onto the pin drops all of its commits.
-			push_branch(module, "origin", pin, project, lease=tip)
+			push_branch(module, "origin", pin, project, lease=tip, **retry)
 		else:
 			raise WorkspaceError(
 				f"{path} branch {project} moved since project-sync; rerun project-sync\n"
@@ -3397,25 +3465,32 @@ def commit_records(source, span):
 	return result
 
 
-def push_rebased_project(source, slug, head, lease, tag):
+def push_rebased_project(source, slug, head, lease, tag, previous):
 	"""Publish a rebased project branch the way project-push --rewritten does.
 
 	New submodule commits go first to this checkout's staging branch, so every
 	pin is fetchable, then tdesktop moves under its lease, then the submodule
-	project branches under theirs.
+	project branches under theirs. A submodule branch at or ahead of its pin
+	stays, and nothing moves when one has commits that neither its pin nor
+	previous, the branch before the rebase, carries.
 	"""
 	publications = module_publications(source, head, slug)
-	staging = f"_staging/{slug}/{tag}"
 	tips = {}
-	for path, module, pin, contained in publications:
+	for path, module, pin, _ in publications:
 		tips[path] = remote_branch_tip(module, "origin", slug)
+		ensure_module_work_kept(source, path, slug, pin, tips[path], head, [previous], None)
+	staging = f"_staging/{slug}/{tag}"
+	for _, module, pin, contained in publications:
 		if not contained:
 			push_branch(module, "origin", pin, staging, force=True, retry="project-switch")
 	push_branch(source, MIRROR_REMOTE, head, slug, lease=lease, retry="project-switch")
 	pushed = []
 	for path, module, pin, contained in publications:
 		tip = tips[path]
-		if tip == pin or (tip is None and contained):
+		if tip is None:
+			if contained:
+				continue
+		elif tip == pin or is_ancestor(module, pin, tip):
 			continue
 		push_branch(module, "origin", pin, slug, lease=tip, retry="project-switch")
 		pushed.append(path)
@@ -3510,7 +3585,7 @@ def rebase_project_branch(source, own, slug, onto, bases, tag):
 			run_git(source, "reset", "--quiet", "--hard", onto)
 			update_source_submodules(source)
 			new_head = onto
-		submodules = push_rebased_project(source, slug, new_head, lease, tag)
+		submodules = push_rebased_project(source, slug, new_head, lease, tag, head)
 	except BaseException:
 		created = None if lease else remote_branch_tip(source, MIRROR_REMOTE, slug)
 		if resolved_ref(source, "HEAD") not in (head, created):
