@@ -27,7 +27,11 @@ inline constexpr auto kStartupStageTimeout = crl::time(30000);
 // that reason, skips |run|, |until| and |then|, and moves to the next stage
 // in the same turn, so a false gate never waits and never times out. A stage
 // appended inside Runner::addGated also inherits that group's gate, read
-// before its own |skipReason|.
+// before its own |skipReason|. The first stage begins in Runner::start().
+// After that, the runner's 50 ms timer only posts a check to the event
+// loop, and every later callback runs in that posted check, never inside
+// the timer's handler. A nested event loop inside a callback does not
+// start a second check.
 struct Stage {
 	QString name;
 	Fn<QString()> skipReason;
@@ -164,6 +168,7 @@ private:
 	int _index = 0;
 	bool _started = false;
 	bool _finished = false;
+	bool _tickQueued = false;
 	crl::time _stageStarted = 0;
 	base::Timer _ticker;
 	base::Timer _watchdog;
@@ -202,5 +207,13 @@ void AppendFinishReleaseSelfTest(
 	not_null<Runner*> runner,
 	FinishReleasePath path,
 	bool registerRelease = true);
+
+// Self-test for where stage callbacks run; needs no account. A stage
+// action keeps the main thread busy 300 ms while a 10 ms precise timer
+// ticks on its own thread. One Check passes when that timer ticked before
+// and after the action and its largest gap stayed under 100 ms; it prints
+// largestGapMs and busyMs on both verdicts. Usage:
+// docs/helpers/test_runner.md.
+void AppendStageTimingSelfTest(not_null<Runner*> runner);
 
 } // namespace Test

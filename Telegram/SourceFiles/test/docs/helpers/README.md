@@ -10,7 +10,7 @@ should call.
 | Module | Kind | Use |
 | --- | --- | --- |
 | [test_agent](test_agent.md) | API | Runtime gate, startup overrides with `TDESKTOP_TEST_*` escapes (scale, a fresh run download folder or a startup refusal, update checks suppressed per process, no automatic URL-handler registration, macOS App Nap hold), their product queries and fixture access |
-| [test_runner](test_runner.md) | API | Stages, gated groups, bounded readiness and exact-object actions |
+| [test_runner](test_runner.md) | API | Stages, gated groups, bounded readiness and exact-object actions; stage checks posted outside the runner's precise timer, with their timing self-test |
 | [test_gated_stage](test_gated_stage.md) | Self-test | Self-tests for explicit and inherited gated skips |
 | [test_session_gate](test_session_gate.md) | API | Test-account gate, switching, restoration and explicit production legs |
 | [test_controller_ready](test_controller_ready.md) | API | Exact account/session window controllers from the window registry, observation-only readiness with named refusals and one guarded action |

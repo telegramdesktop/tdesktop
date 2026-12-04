@@ -19,7 +19,9 @@ composed group of stages (`addGated`) with explicitly declared restoration
 stages (`addRecovery`, see
 [gated groups and recovery stages](#gated-groups-and-recovery-stages)),
 `onFinish` release hook (and its finish-release self-test), the scenario
-watchdog and termination.
+watchdog and termination, and stage checks that run outside the runner's
+precise timer ([when stage callbacks run](#when-stage-callbacks-run), with
+its stage timing self-test).
 
 `Runner::start()` arms one wall-clock watchdog for the whole scenario, 120 s
 by default. `TDESKTOP_TEST_WATCHDOG` overrides it in whole seconds, `1..3600`
@@ -108,6 +110,113 @@ production account a declaration authorized (acting as a non-Test account
 still needs that declaration), and owns switching back before the run ends.
 The harness's own switch is the Test-session helper's (`Test::UseTestSession`),
 inside the gate and before any stage, undone by its last stage.
+
+## When stage callbacks run
+
+The first stage begins inside `Runner::start()`, which
+`Core::Application::run()` calls; no timer is involved. After that the
+runner checks the current stage every 50 ms (`kTickInterval` in
+`test_runner.cpp`). The 50 ms timer does not run the check itself: its
+handler only posts one call to Qt's event queue (`InvokeQueued` on the
+application object) and returns. That posted call is `Runner::tick()`. It
+calls the current stage's `until`. When the stage is ready, it runs that
+stage's `then`, writes the next stage's `TEST_STEP` row and runs the next
+stage's `run` (or skips that stage), all in that one call and in that
+order. The stage timeout is checked in the same call.
+
+Only one check is waiting or running at a time. A flag is set when the
+check is posted and cleared when `tick()` returns, and timer ticks that
+come while it is set do nothing. So a stage callback that runs a nested
+event loop (a modal `exec()`, `processEvents()`) never starts a second
+check of the same stage. A check still waiting when a timeout or the
+watchdog has finished the run does nothing, because `tick()` returns once
+the runner has finished.
+
+Why the post: on Windows, Qt 6.12 runs a `Qt::PreciseTimer` shorter than
+1 s as a Windows multimedia timer. Windows calls all of a process's
+multimedia timers from one shared thread, and Qt holds that timer's lock
+(`fastTimerMutex`, see `qt_fast_timer_proc()` and
+`QEventDispatcherWin32Private::sendTimerEvent()` in
+`qeventdispatcher_win.cpp`) while its handler runs. When a handler runs
+long, the shared thread waits for that lock, so every precise timer in the
+process stops, on every thread, such as a call's 10 ms audio timer. A
+scenario that measures another thread around a heavy stage action would
+then read a pause that a real click does not cause. A posted call runs
+after the handler has returned and released the lock. `crl::on_main()` is
+not used for this: `Core::Sandbox::notify()` drains its queue whenever a
+widget update request is handled, which an immediate repaint does at once,
+so a `crl::on_main()` call can still run inside another timer's handler. On
+macOS and Linux a long handler does not stop other threads' timers, and the
+posted check behaves the same there.
+
+A scenario that wants its action inside a precise timer on purpose arms its
+own timer, for example a `base::Timer` with a timeout of 240 ms or less
+(precise by default) that does the work in its first timeout and then
+stops.
+
+### AppendStageTimingSelfTest
+
+`Test::AppendStageTimingSelfTest(runner)` protects the hand-off above: stage
+work must start after the runner's precise timer handler has returned. It
+is a harness self-test, not a helper for product scenarios.
+
+Fixture: none. It needs no account, session, network or widget, so an
+account-free `--portable-root` sandbox is enough. Select it in a disposable
+`SetupScenario()` overlay after the usual first wait:
+
+```cpp
+void SetupScenario(not_null<Runner*> runner) {
+	runner->waitEvent(u"launch_finished"_q);
+	Test::AppendStageTimingSelfTest(runner);
+}
+```
+
+It appends two stages:
+
+- `stage timing self-test: start the meter`. Its `run` starts a worker
+  thread with `QThread::create()`. The worker creates its own 10 ms
+  `Qt::PreciseTimer` and runs its own event loop; each timeout appends
+  `crl::now()` to a list under a short lock. The worker touches no app
+  state. `until` waits for two ticks, so the meter is running before the
+  action.
+- `stage timing self-test: busy stage action`. Its `run` begins from the
+  first stage's completion, the exact place that used to run inside the
+  runner's precise timer handler. It keeps the main thread busy for 300 ms
+  by looping on `crl::now()`, with no event processing and without taking
+  the lock. `until` waits for a meter tick at or after the end of the busy
+  loop. `then` stops the meter and finds the largest gap between two
+  adjacent ticks whose span overlaps the busy loop, including the pairs
+  that cross its start or its end.
+
+The verdict is one row, with the same readings on PASS and FAIL:
+
+```text
+TEST_RESULT: PASS: stage timing self-test: another thread's 10 ms precise timer kept ticking through the busy stage action - largestGapMs=<n> busyMs=<n> ticks=<n> tickBefore=<0|1> tickAfter=<0|1>
+```
+
+It passes only when a tick came at or before the start of the busy loop
+(`tickBefore=1`), a tick came at or after its end (`tickAfter=1`) and
+`largestGapMs` is under 100. `busyMs` is at least 300 by construction, and
+`ticks` counts every tick the meter recorded before the reading. An empty
+or stalled meter cannot pass: without a tick on both sides of the busy loop
+the check fails, and a meter that never ticks twice, or never ticks after
+the loop, ends the run with a `stage timed out` FAIL on that stage.
+
+Expected readings on Windows: with the posted check, PASS with
+`largestGapMs` near the 10 ms period. The deliberate mutation it catches is
+a ticker whose handler calls `tick()` directly, as the runner did before
+this self-test existed; the expected reading there is a FAIL with
+`largestGapMs` near 300 ms (about 250 to 300 ms, because the stall starts
+at the runner's next 50 ms period inside the busy loop). Compare two
+readings only under similar host load (`test-run --host-load`). On macOS
+and Linux the self-test should pass with either dispatch, so it proves the
+hand-off only on Windows.
+
+Cleanup: `then` stops the meter thread and waits for it to exit. If the run
+ends before that (a stage timeout or the watchdog), the runner releases its
+stages after `finish()`, and the self-test's state stops and joins the
+thread before it frees the tick list that thread writes to. No `onFinish`
+release is needed, and nothing outlives the run.
 
 ## Gated groups and recovery stages
 

@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "test/test_log.h"
 #include "test/test_session_gate.h"
 #include "base/call_delayed.h"
+#include "base/invoke_queued.h"
 #include "core/application.h"
 #include "data/data_session.h"
 #include "main/main_account.h"
@@ -21,10 +22,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "settings.h"
 
+#include <QtCore/QCoreApplication>
+#include <QtCore/QEventLoop>
 #include <QtCore/QPointer>
+#include <QtCore/QThread>
 #include <QtCore/QTimer>
 
 #include <limits>
+#include <mutex>
 
 namespace Test {
 namespace {
@@ -44,6 +49,11 @@ constexpr auto kAbortAfterQuit = 10 * crl::time(1000);
 // already queued by then; it stands in for no observable condition,
 // main-queue quiescence having none.
 constexpr auto kFinishDrainDelay = crl::time(500);
+
+constexpr auto kTimingMeterInterval = crl::time(10);
+constexpr auto kTimingMeterWarmup = 2;
+constexpr auto kTimingBusySpin = crl::time(300);
+constexpr auto kTimingMaxGap = crl::time(100);
 
 static_assert(kMaxWatchdogSeconds
 	<= std::numeric_limits<int>::max() / 1000);
@@ -264,6 +274,56 @@ void CompleteAfterSessionDrain(
 
 [[nodiscard]] std::vector<Fn<bool(not_null<Runner*>)>> &ScenarioProviders() {
 	static auto result = std::vector<Fn<bool(not_null<Runner*>)>>();
+	return result;
+}
+
+// Appended on the timing meter's thread, read on the main thread.
+struct TimingTicks {
+	std::mutex mutex;
+	std::vector<crl::time> list;
+};
+
+struct TimingGap {
+	crl::time largest = 0;
+	bool before = false;
+	bool after = false;
+};
+
+// The meter thread's function. The timer is created here, so it starts,
+// fires and is destroyed on this thread.
+void RunTimingMeter(not_null<TimingTicks*> ticks) {
+	auto loop = QEventLoop();
+	auto timer = base::Timer([=] {
+		const auto now = crl::now();
+		const auto lock = std::lock_guard(ticks->mutex);
+		ticks->list.push_back(now);
+	});
+	timer.callEach(kTimingMeterInterval, Qt::PreciseTimer);
+	loop.exec();
+}
+
+[[nodiscard]] std::vector<crl::time> TimingTicksCopy(
+		not_null<TimingTicks*> ticks) {
+	const auto lock = std::lock_guard(ticks->mutex);
+	return ticks->list;
+}
+
+// The largest gap between two adjacent ticks whose span overlaps
+// [from, till], including the pairs that cross |from| or |till|, and
+// whether a tick came at or before |from| and at or after |till|.
+[[nodiscard]] TimingGap ReadTimingGap(
+		const std::vector<crl::time> &ticks,
+		crl::time from,
+		crl::time till) {
+	auto result = TimingGap{
+		.before = !ticks.empty() && (ticks.front() <= from),
+		.after = !ticks.empty() && (ticks.back() >= till),
+	};
+	for (auto i = 1; i < int(ticks.size()); ++i) {
+		if (ticks[i] > from && ticks[i - 1] < till) {
+			result.largest = std::max(result.largest, ticks[i] - ticks[i - 1]);
+		}
+	}
 	return result;
 }
 
@@ -488,7 +548,21 @@ void Runner::start() {
 	if (_finished) {
 		return;
 	}
-	_ticker.setCallback([=] { tick(); });
+	// On Windows every precise timer of the process stops while a precise
+	// timer's handler runs, so the check runs from a call posted to Qt's
+	// queue (crl::on_main() can run inside another handler's repaint). The
+	// flag stays set until tick() returns, so a nested event loop inside a
+	// stage callback starts no second check.
+	_ticker.setCallback([this] {
+		if (_tickQueued) {
+			return;
+		}
+		_tickQueued = true;
+		InvokeQueued(QCoreApplication::instance(), [this] {
+			tick();
+			_tickQueued = false;
+		});
+	});
 	_ticker.callEach(kTickInterval);
 }
 
@@ -690,6 +764,67 @@ void AppendFinishReleaseSelfTest(
 		return;
 	}
 	Unexpected("Unknown FinishReleasePath");
+}
+
+void AppendStageTimingSelfTest(not_null<Runner*> runner) {
+	struct State {
+		TimingTicks ticks;
+		crl::time spinStart = 0;
+		crl::time spinEnd = 0;
+		// Declared last, so it is destroyed first: it stops the meter's
+		// thread and waits for it before |ticks|, which that thread uses,
+		// is destroyed.
+		std::unique_ptr<QThread> meter;
+	};
+	const auto state = std::make_shared<State>();
+	runner->add({
+		.name = u"stage timing self-test: start the meter"_q,
+		.run = [=] {
+			state->meter.reset(QThread::create([ticks = &state->ticks] {
+				RunTimingMeter(ticks);
+			}));
+			state->meter->start();
+		},
+		.until = [=] {
+			const auto ticks = TimingTicksCopy(&state->ticks);
+			return int(ticks.size()) >= kTimingMeterWarmup;
+		},
+	});
+	runner->add({
+		.name = u"stage timing self-test: busy stage action"_q,
+		// Begins from the first stage's completion, which used to run
+		// inside the runner's precise timer handler.
+		.run = [=] {
+			state->spinStart = crl::now();
+			while (crl::now() < state->spinStart + kTimingBusySpin) {
+			}
+			state->spinEnd = crl::now();
+		},
+		.until = [=] {
+			const auto ticks = TimingTicksCopy(&state->ticks);
+			return !ticks.empty() && (ticks.back() >= state->spinEnd);
+		},
+		.then = [=] {
+			const auto ticks = TimingTicksCopy(&state->ticks);
+			// Joins the meter now, so it does not tick through later stages.
+			state->meter = nullptr;
+			const auto gap = ReadTimingGap(
+				ticks,
+				state->spinStart,
+				state->spinEnd);
+			Check(
+				gap.before && gap.after && (gap.largest < kTimingMaxGap),
+				u"stage timing self-test: another thread's 10 ms precise "
+				"timer kept ticking through the busy stage action"_q,
+				u"largestGapMs=%1 busyMs=%2 ticks=%3 tickBefore=%4 "
+				"tickAfter=%5"_q.arg(
+					QString::number(gap.largest),
+					QString::number(state->spinEnd - state->spinStart),
+					QString::number(ticks.size()),
+					gap.before ? u"1"_q : u"0"_q,
+					gap.after ? u"1"_q : u"0"_q));
+		},
+	});
 }
 
 } // namespace Test
