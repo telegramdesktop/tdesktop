@@ -28,6 +28,8 @@ namespace HistoryView::Controls {
 [[nodiscard]] std::unique_ptr<Ui::Paint::Blobs> MakeVoiceRecordBlobs(
 	float maxLevel);
 
+struct RecordBubbleFrame;
+
 class VoiceRecordButton final : public Ui::AbstractButton {
 public:
 	VoiceRecordButton(
@@ -55,9 +57,14 @@ public:
 
 private:
 	void init();
+	void refreshBubble(bool iconChanged);
+	[[nodiscard]] RecordBubbleFrame bubbleFrame() const;
 	void initVoiceRoundIcon(int index);
 
 	std::unique_ptr<Ui::Paint::Blobs> _blobs;
+	std::unique_ptr<Ui::RpWidgetWrap> _overlay;
+	bool _overlayShown = false;
+	bool _overlayFailed = false;
 	std::array<std::unique_ptr<Lottie::Icon>, 2> _voiceRoundIcons;
 
 	crl::time _lastUpdateTime = 0;
@@ -72,6 +79,7 @@ private:
 	// so it should be a Basic, not a Simple animation.
 	Ui::Animations::Basic _animation;
 	Ui::Animations::Simple _stateChangedAnimation;
+
 };
 
 } // namespace HistoryView::Controls
