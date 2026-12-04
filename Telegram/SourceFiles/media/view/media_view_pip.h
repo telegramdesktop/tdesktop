@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_file_origin.h"
 #include "media/streaming/media_streaming_instance.h"
 #include "media/media_common.h"
+#include "media/system_media_controls_video.h"
 #include "ui/effects/animations.h"
 #include "ui/round_rect.h"
 #include "ui/rp_widget.h"
@@ -134,7 +135,7 @@ private:
 
 };
 
-class Pip final {
+class Pip final : public SystemMediaControlsVideoDelegate {
 public:
 	class Delegate {
 	public:
@@ -158,6 +159,10 @@ public:
 	~Pip();
 
 	[[nodiscard]] std::shared_ptr<Streaming::Document> shared() const;
+	void startSystemMediaControls(
+		not_null<SystemMediaControlsVideoSink*> sink,
+		SystemMediaControlsVideoSink::VideoState metadata,
+		const QImage &thumbnail);
 
 private:
 	enum class OverState {
@@ -214,6 +219,18 @@ private:
 	void saveGeometry();
 
 	void updatePlaybackState();
+	[[nodiscard]] auto systemMediaControlsState(
+		const Player::TrackState &state) const
+	-> SystemMediaControlsVideoSink::VideoState;
+	void smtcPlay() override;
+	void smtcPause() override;
+	void smtcPlayPause() override;
+	void smtcStop() override;
+	void smtcNext() override;
+	void smtcPrevious() override;
+	void smtcSeek(crl::time position) override;
+	void smtcSetVolume(float64 volume) override;
+	void smtcSetSpeed(float64 speed) override;
 	void updatePowerSaveBlocker(const Player::TrackState &state);
 	void updatePlayPauseResumeState(const Player::TrackState &state);
 	void restartAtSeekPosition(crl::time position);
@@ -312,6 +329,9 @@ private:
 
 	FnMut<void()> _closeAndContinue;
 	FnMut<void()> _destroy;
+
+	SystemMediaControlsVideoSink *_smtcSink = nullptr;
+	SystemMediaControlsVideoSink::VideoState _smtcMetadata;
 
 	mutable QImage _preparedCoverStorage;
 	mutable ThumbState _preparedCoverState = ThumbState::Empty;
