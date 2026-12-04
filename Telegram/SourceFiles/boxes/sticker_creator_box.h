@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "data/stickers/data_stickers.h"
 
+#include <QtGui/QImage>
+
 class DocumentData;
 
 namespace ChatHelpers {
@@ -20,6 +22,19 @@ class GenericBox;
 } // namespace Ui
 
 namespace Api {
+
+struct PreparedSticker {
+	QByteArray bytes;
+	QSize dimensions;
+	QString emoji;
+	QImage preview;
+	crl::time videoDuration = 0;
+};
+
+void OpenPrepareStickerFlow(
+	std::shared_ptr<ChatHelpers::Show> show,
+	Data::StickersType type,
+	Fn<void(PreparedSticker)> prepared);
 
 void OpenCreateStickerFlow(
 	std::shared_ptr<ChatHelpers::Show> show,

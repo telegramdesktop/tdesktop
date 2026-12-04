@@ -96,13 +96,17 @@ public:
 		Fn<void(QString)> fail,
 		Fn<void(int /*percent*/)> progress = nullptr);
 
+	void startDocument(
+		Fn<void(MTPInputDocument)> done,
+		Fn<void(QString)> fail,
+		Fn<void(int /*percent*/)> progress = nullptr);
+
 	void cancel();
 
 private:
 	void uploadReady(const MTPInputFile &file);
 	void uploadFailed();
 	void uploadProgressed();
-	void requestAddSticker(const MTPInputDocument &document);
 
 	const not_null<Main::Session*> _session;
 	StickerSetIdentifier _set;
@@ -115,9 +119,9 @@ private:
 	rpl::lifetime _uploadLifetime;
 	FullMsgId _uploadId;
 	DocumentId _documentId = 0;
-	mtpRequestId _addRequestId = 0;
+	mtpRequestId _requestId = 0;
 
-	Fn<void(MTPmessages_StickerSet)> _done;
+	Fn<void(MTPInputDocument)> _done;
 	Fn<void(QString)> _fail;
 	Fn<void(int)> _progress;
 	int _lastReportedPercent = -1;
