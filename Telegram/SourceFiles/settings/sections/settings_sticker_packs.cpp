@@ -153,6 +153,7 @@ private:
 	void confirmClearRecent();
 	void updateFooter(int count);
 	void loadArchived();
+	void setupArchiveAction(not_null<PackRow*> row, uint64 id);
 	void setupSearch(not_null<Ui::VerticalLayout*> container);
 	void loadTrending();
 	void appendSets(
@@ -542,7 +543,7 @@ std::vector<Entry> PackList::entries() const {
 			|| (_list == List::FeaturedPreview);
 		const auto archived = !!(set->flags & Flag::Archived);
 		const auto installed = !archived && (set->flags & Flag::Installed);
-		if ((_list == List::Archived && !archived)
+		if ((_list == List::Archived && !archived && !installed)
 			|| (_list == List::Installed && !installed)
 			|| (_list == List::FeaturedPreview && installed)) {
 			continue;
@@ -560,7 +561,7 @@ std::vector<Entry> PackList::entries() const {
 				? Storage::Cache::Key()
 				: set->thumbnailLocation().file().cacheKey(),
 			.thumbnailId = set->thumbnailDocumentId,
-			.installed = installed,
+			.installed = (_list != List::Archived) && installed,
 			.unread = featured && (set->flags & Flag::Unread),
 		});
 	}
@@ -650,7 +651,9 @@ void PackList::refresh() {
 			}
 			const auto row = _rows->add(
 				object_ptr<PackRow>(_rows, _controller, _type, entry));
-			if (entry.installed) {
+			if (_list == List::Archived) {
+				setupArchiveAction(row, id);
+			} else if (entry.installed) {
 				auto menu = object_ptr<Ui::IconButton>(
 					row,
 					st::stickerSetBoxMenu);
@@ -940,8 +943,10 @@ void PackList::loadArchived() {
 	if (_request || _finished) {
 		return;
 	}
-	using Flag = MTPmessages_GetArchivedStickers::Flag;
-	const auto flags = (_type == Type::Emoji) ? Flag::f_emojis : Flag(0);
+	using RequestFlag = MTPmessages_GetArchivedStickers::Flag;
+	const auto flags = (_type == Type::Emoji)
+		? RequestFlag::f_emojis
+		: RequestFlag(0);
 	constexpr auto kPage = 30;
 	_failed = false;
 	_request = _api.request(
@@ -963,9 +968,13 @@ void PackList::loadArchived() {
 			}
 		}
 		stickers.setArchivedCount(_type, count);
+		const auto archived = ranges::count_if(_archived, [=](uint64 id) {
+			const auto set = lookup(id);
+			return set && (set->flags & Flag::Archived);
+		});
 		_finished = sets.empty()
 			|| (_offset == previous)
-			|| _archived.size() >= count;
+			|| (archived >= count);
 		scheduleRefresh();
 	}).fail([=] {
 		_request = 0;
@@ -973,6 +982,46 @@ void PackList::loadArchived() {
 		scheduleRefresh();
 	}).send();
 	scheduleRefresh();
+}
+
+void PackList::setupArchiveAction(not_null<PackRow*> row, uint64 id) {
+	auto wrapper = object_ptr<Ui::RpWidget>(row);
+	const auto action = wrapper.data();
+	const auto add = Ui::CreateChild<Ui::RoundButton>(
+		action,
+		tr::lng_stickers_featured_add(),
+		st::stickersTrendingAdd);
+	add->setFullRadius(true);
+	add->setClickedCallback([=] { addPack(id); });
+	const auto remove = Ui::CreateChild<Ui::RoundButton>(
+		action,
+		tr::lng_box_remove(),
+		st::stickersTrendingInstalled);
+	remove->setFullRadius(true);
+	remove->setClickedCallback([=] {
+		if (const auto set = lookup(id)) {
+			changePack(set, true);
+		}
+	});
+
+	auto installed = rpl::single() | rpl::then(
+		_session->data().stickers().updated(_type)
+	) | rpl::map([=] {
+		const auto set = lookup(id);
+		return set
+			&& (set->flags & Flag::Installed)
+			&& !(set->flags & Flag::Archived);
+	}) | rpl::distinct_until_changed();
+	rpl::combine(
+		std::move(installed),
+		add->sizeValue(),
+		remove->sizeValue()
+	) | rpl::on_next([=](bool installed, QSize addSize, QSize removeSize) {
+		add->setVisible(!installed);
+		remove->setVisible(installed);
+		action->resize(installed ? removeSize : addSize);
+	}, action->lifetime());
+	row->setAction(std::move(wrapper));
 }
 
 void PackList::showPack(uint64 id) {
