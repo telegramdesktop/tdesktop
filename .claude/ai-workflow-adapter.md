@@ -133,6 +133,15 @@ This file adapts harness mechanics and removes unnecessary text normalization.
   replacement. If the replacement hits a usage limit, report a global
   hard stop. At either hard stop, leave the task `in-progress` and
   retain its artifacts for the next invocation.
+
+  Before reporting either stop, check the failed worker's writers as
+  above. At the second stop, that worker is the replacement. If any
+  writer may still run, write the `writers not shown stopped:` record
+  that the stalled-leaf rule below describes, naming each one, and put
+  its path and those writers in the stop report. That rule also covers
+  a final report that arrives late. A performer writes the record to
+  the failed leaf's phase result log. A scheduler whose performer failed
+  writes it to `work/logs/phase-performer.result.md` in that task.
 - Before relaunching a phase whose leaf stalled, follow the usage-limit rule
   above for a Claude account usage-limit failure. For other stalls, check
   whether the original leaf and any child or command that can still write
