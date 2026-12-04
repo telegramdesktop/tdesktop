@@ -2656,40 +2656,6 @@ void VoiceRecordBar::init() {
 		updateMessageGeometry();
 	}, lifetime());
 
-	paintRequest(
-	) | rpl::on_next([=](const QRect &clip) {
-		auto p = QPainter(this);
-		if (_showAnimation.animating()) {
-			p.setOpacity(showAnimationRatio());
-		}
-		if (_backgroundRect) {
-			_backgroundRect->paint(p, rect());
-		} else {
-			p.fillRect(clip, _st.bg);
-		}
-
-		p.setOpacity(std::min(p.opacity(), 1. - showListenAnimationRatio()));
-		const auto opacity = p.opacity();
-		_cancel->requestPaintProgress(_lock->isStopState()
-			? (opacity * _lock->lockToStopProgress())
-			: 0.);
-
-		if (!opacity) {
-			return;
-		}
-		if (clip.intersects(_messageRect)) {
-			// The message should be painted first to avoid flickering.
-			drawMessage(p, activeAnimationRatio());
-		}
-		if (clip.intersects(_durationRect)) {
-			drawDuration(p);
-		}
-		if (clip.intersects(_redCircleRect)) {
-			// Should be the last to be drawn.
-			drawRedCircle(p);
-		}
-	}, lifetime());
-
 	_inField.changes(
 	) | rpl::on_next([=](bool value) {
 		activeAnimate(value);
@@ -3636,6 +3602,40 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 				.options = options,
 			});
 		}));
+	}
+}
+
+void VoiceRecordBar::paintEvent(QPaintEvent *e) {
+	auto p = QPainter(this);
+	if (_showAnimation.animating()) {
+		p.setOpacity(showAnimationRatio());
+	}
+	if (_backgroundRect) {
+		_backgroundRect->paint(p, rect());
+	} else {
+		p.fillRect(e->rect(), _st.bg);
+	}
+
+	p.setOpacity(std::min(p.opacity(), 1. - showListenAnimationRatio()));
+	const auto opacity = p.opacity();
+	_cancel->requestPaintProgress(_lock->isStopState()
+		? (opacity * _lock->lockToStopProgress())
+		: 0.);
+
+	if (!opacity) {
+		return;
+	}
+	const auto &region = e->region();
+	if (region.intersects(_messageRect)) {
+		// The message should be painted first to avoid flickering.
+		drawMessage(p, activeAnimationRatio());
+	}
+	if (region.intersects(_durationRect)) {
+		drawDuration(p);
+	}
+	if (region.intersects(_redCircleRect)) {
+		// Should be the last to be drawn.
+		drawRedCircle(p);
 	}
 }
 

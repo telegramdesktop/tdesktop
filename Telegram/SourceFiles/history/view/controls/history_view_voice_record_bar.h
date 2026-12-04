@@ -126,6 +126,9 @@ public:
 	[[nodiscard]] bool isTTLButtonShown() const;
 	[[nodiscard]] Speech::Recognizer *recognizer() const;
 
+protected:
+	void paintEvent(QPaintEvent *e) override;
+
 private:
 	enum class StopType {
 		Cancel,
