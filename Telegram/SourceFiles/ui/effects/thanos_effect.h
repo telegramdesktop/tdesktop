@@ -57,6 +57,7 @@ private:
 
 	std::unique_ptr<RpWidgetWrap> _surface;
 	ThanosEffectRenderer *_renderer = nullptr;
+	rpl::variable<float64> _devicePixelRatio = 1.;
 	bool _shown = false;
 
 	Ui::Animations::Basic _animation;
