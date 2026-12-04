@@ -14,18 +14,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "ui/effects/ripple_animation.h"
-#include "ui/layers/generic_box.h"
 #include "ui/text/text_custom_emoji.h"
 #include "ui/widgets/buttons.h"
-#include "ui/widgets/labels.h"
-#include "ui/wrap/slide_wrap.h"
 #include "ui/painter.h"
 #include "ui/power_saving.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_basic.h"
 #include "styles/style_dialogs.h"
-#include "styles/style_layers.h"
 
 namespace Dialogs {
 namespace {
@@ -183,16 +179,13 @@ NewsInterestsSelector::NewsInterestsSelector(
 	QWidget *parent,
 	not_null<Window::SessionController*> controller,
 	ChatHelpers::PauseReason pauseReason,
-	rpl::producer<base::flat_set<int>> selected,
-	Fn<void(int)> toggle)
+	not_null<rpl::variable<base::flat_set<int>>*> selected)
 : RpWidget(parent)
 , _controller(controller)
 , _pauseReason(pauseReason)
-, _toggle(std::move(toggle)) {
-	std::move(
-		selected
-	) | rpl::on_next([=](base::flat_set<int> &&ids) {
-		_selected = std::move(ids);
+, _selected(selected) {
+	_selected->changes(
+	) | rpl::on_next([=] {
 		applySelected();
 	}, lifetime());
 
@@ -239,7 +232,11 @@ void NewsInterestsSelector::refresh() {
 				paused);
 			const auto id = category.id;
 			pill->setClickedCallback([=] {
-				_toggle(id);
+				auto selected = _selected->current();
+				if (!selected.remove(id)) {
+					selected.emplace(id);
+				}
+				*_selected = std::move(selected);
 			});
 			pill->show();
 			_pills.push_back(std::move(pill));
@@ -255,8 +252,9 @@ void NewsInterestsSelector::refresh() {
 }
 
 void NewsInterestsSelector::applySelected() {
+	const auto &selected = _selected->current();
 	for (const auto &pill : _pills) {
-		pill->setSelected(_selected.contains(pill->id()));
+		pill->setSelected(selected.contains(pill->id()));
 	}
 }
 
@@ -297,14 +295,7 @@ NewsInterestsBlock::NewsInterestsBlock(
 	this,
 	controller,
 	Window::GifPauseReason::Any,
-	_chosen.value(),
-	[=](int id) {
-		auto chosen = _chosen.current();
-		if (!chosen.remove(id)) {
-			chosen.emplace(id);
-		}
-		_chosen = std::move(chosen);
-	})) {
+	&_chosen)) {
 	setAttribute(Qt::WA_OpaquePaintEvent);
 	setCursor(style::cur_default);
 
@@ -521,69 +512,6 @@ void NewsInterestsSaveButton::paintEvent(QPaintEvent *e) {
 
 QImage NewsInterestsSaveButton::prepareRippleMask() const {
 	return Ui::RippleAnimation::RoundRectMask(size(), height() / 2);
-}
-
-void NewsInterestsBox(
-		not_null<Ui::GenericBox*> box,
-		not_null<Window::SessionController*> controller) {
-	using Status = Api::NewsInterestsStatus;
-
-	box->setWidth(st::boxWideWidth);
-	box->setTitle(tr::lng_news_interests());
-
-	auto &interests = controller->session().api().newsInterests();
-	interests.reload();
-
-	const auto failedState = box->lifetime().make_state<rpl::variable<bool>>();
-	auto text = failedState->value() | rpl::map([](bool failed) {
-		return failed
-			? tr::lng_news_interests_load_error()
-			: tr::lng_contacts_loading();
-	}) | rpl::flatten_latest();
-	const auto label = box->addRow(
-		object_ptr<Ui::SlideWrap<Ui::FlatLabel>>(
-			box,
-			object_ptr<Ui::FlatLabel>(box, std::move(text), st::boxLabel),
-			st::boxPadding),
-		style::margins());
-	auto selected = rpl::single(rpl::empty) | rpl::then(
-		interests.changes()
-	) | rpl::map([=] {
-		return controller->session().api().newsInterests().selected();
-	});
-	const auto toggle = [=](int id) {
-		controller->session().api().newsInterests().toggle(id);
-	};
-	const auto pills = box->addRow(
-		object_ptr<Ui::SlideWrap<NewsInterestsSelector>>(
-			box,
-			object_ptr<NewsInterestsSelector>(
-				box,
-				controller,
-				Window::GifPauseReason::Layer,
-				std::move(selected),
-				toggle),
-			st::boxPadding),
-		style::margins());
-
-	rpl::combine(
-		interests.statusValue(),
-		rpl::single(rpl::empty) | rpl::then(interests.changes())
-	) | rpl::on_next([=](Status status, rpl::empty_value) {
-		const auto empty = controller->session().api().newsInterests(
-		).categories().empty();
-		const auto failed = (status == Status::Failed)
-			|| (status == Status::Loaded && empty);
-		const auto shown = !failed && !empty;
-		pills->toggle(shown, anim::type::instant);
-		label->toggle(!shown, anim::type::instant);
-		*failedState = failed;
-	}, box->lifetime());
-
-	box->addButton(tr::lng_close(), [=] { box->closeBox(); });
-	box->boxClosing() | rpl::on_next([=] {
-		controller->session().api().newsInterests().flush();
-	}, box->lifetime());
 }
 
 } // namespace Dialogs

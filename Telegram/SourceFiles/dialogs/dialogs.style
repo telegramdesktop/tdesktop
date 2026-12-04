@@ -575,6 +575,9 @@ newsExpandIcon: icon {{ "top_bar_news_expand-32x32", menuIconFg }};
 newsExpandIconOver: icon {{ "top_bar_news_expand-32x32", menuIconFgOver }};
 newsCollapseIcon: icon {{ "top_bar_news_collapse-32x32", menuIconFg }};
 newsCollapseIconOver: icon {{ "top_bar_news_collapse-32x32", menuIconFgOver }};
+newsSettingsSavedTooltip: ImportantTooltip(defaultImportantTooltip) {
+	arrowSkipMin: 11px;
+}
 
 dialogsUnreadMediaDotEmoji: IconEmoji {
 	icon: icon{{ "dialogs/dialogs_unread_media_dot", dialogsTextFgService }};

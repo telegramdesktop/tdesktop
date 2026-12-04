@@ -20,8 +20,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Api {
 namespace {
 
-constexpr auto kSaveDelay = crl::time(3000);
-
 [[nodiscard]] NewsInterestCategory ParseCategory(
 		const MTPfeed_InterestCategory &category) {
 	const auto &data = category.data();
@@ -37,8 +35,7 @@ constexpr auto kSaveDelay = crl::time(3000);
 
 NewsInterests::NewsInterests(not_null<ApiWrap*> api)
 : _session(&api->session())
-, _api(&api->instance())
-, _saveTimer([=] { flush(); }) {
+, _api(&api->instance()) {
 }
 
 void NewsInterests::reload() {
@@ -59,46 +56,22 @@ void NewsInterests::reload() {
 	}).afterRequest(_saveRequestId).send();
 }
 
-void NewsInterests::toggle(int id) {
-	if (!_selected.remove(id)) {
-		_selected.emplace(id);
-	}
-	++_version;
-	_dirty = true;
-	_saveTimer.callOnce(kSaveDelay);
-	_changes.fire({});
-}
-
 void NewsInterests::save(
 		base::flat_set<int> ids,
 		Fn<void()> done,
 		Fn<void()> fail) {
-	_saveTimer.cancel();
-	_sendAfter = false;
 	_selected = ids;
 	++_version;
-	_dirty = true;
 	_pendingSaves.push_back({
 		.ids = std::move(ids),
 		.done = std::move(done),
 		.fail = std::move(fail),
 	});
-	if (!_saveRequestId) {
-		send();
-	}
+	send();
 	_changes.fire({});
 }
 
-void NewsInterests::flush() {
-	if (!_dirty) {
-		return;
-	}
-	_saveTimer.cancel();
-	send();
-}
-
 bool NewsInterests::isQuitPrevent() {
-	flush();
 	if (!_saveRequestId) {
 		return false;
 	}
@@ -139,7 +112,7 @@ void NewsInterests::loadDone(const MTPfeed_InterestCategories &result) {
 			_categories = std::move(categories);
 			changed = true;
 		}
-		if (_version != _loadVersion || _dirty || _saveRequestId) {
+		if (_version != _loadVersion || _saveRequestId) {
 			return;
 		}
 		auto selected = base::flat_set<int>();
@@ -164,53 +137,49 @@ void NewsInterests::loadDone(const MTPfeed_InterestCategories &result) {
 }
 
 void NewsInterests::send() {
-	if (_saveRequestId) {
-		_sendAfter = true;
+	if (_saveRequestId || _pendingSaves.empty()) {
 		return;
 	}
-	auto request = SaveRequest();
-	if (_pendingSaves.empty()) {
-		request.ids = _selected;
-	} else {
-		request = std::move(_pendingSaves.front());
-		_pendingSaves.erase(begin(_pendingSaves));
-	}
-	_dirty = (_selected != request.ids);
+	auto request = std::move(_pendingSaves.front());
+	_pendingSaves.erase(begin(_pendingSaves));
 	++_version;
 	auto ids = QVector<MTPint>();
 	ids.reserve(request.ids.size());
 	for (const auto id : request.ids) {
 		ids.push_back(MTP_int(id));
 	}
-	_saveRequestId = _api.request(MTPfeed_SetInterestCategories(
-		MTP_vector<MTPint>(std::move(ids))
-	)).done([=, done = std::move(request.done)] {
-		sendDone();
-		if (done) {
-			done();
-		}
-	}).fail([=, fail = std::move(request.fail)](const MTP::Error &error) {
+	const auto failed = [=, fail = std::move(request.fail)](
+			const MTP::Error &error) {
 		sendFail(error);
 		if (fail) {
 			fail();
 		}
-	}).send();
+	};
+	_saveRequestId = _api.request(MTPfeed_SetInterestCategories(
+		MTP_vector<MTPint>(std::move(ids))
+	)).done([=, done = std::move(request.done)](const MTPBool &result) {
+		if (!mtpIsTrue(result)) {
+			failed(MTP::Error::Local(
+				u"INTEREST_CATEGORIES_FALSE"_q,
+				u"feed.setInterestCategories returned false"_q));
+			return;
+		}
+		sendDone();
+		if (done) {
+			done();
+		}
+	}).fail(failed).send();
 }
 
 void NewsInterests::sendDone() {
 	_saveRequestId = 0;
-	if (!_pendingSaves.empty() || (base::take(_sendAfter) && _dirty)) {
-		send();
-	}
+	send();
 	checkQuitPreventFinished();
 }
 
 void NewsInterests::sendFail(const MTP::Error &error) {
 	const auto dropped = base::take(_pendingSaves);
 	_saveRequestId = 0;
-	_saveTimer.cancel();
-	_dirty = false;
-	_sendAfter = false;
 	if (!CloseNewsOnError(_session, error) && !MTP::IgnoreError(error)) {
 		showSaveError();
 	}

@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/object_ptr.h"
 #include "base/timer.h"
+#include "base/weak_ptr.h"
+#include "ui/controls/warning_tooltip.h"
 #include "window/section_memento.h"
 #include "window/section_widget.h"
 
@@ -49,6 +51,9 @@ public:
 		QWidget *parent,
 		not_null<Window::SessionController*> controller);
 	~NewsSection();
+
+	[[nodiscard]] Fn<void()> startSettingsVisit();
+	void showSettingsSaved();
 
 	bool showInternal(
 		not_null<Window::SectionMemento*> memento,
@@ -92,6 +97,7 @@ private:
 	void updateListVisibleArea(const List &list);
 	void closeSearch();
 	void requestClose();
+	void retireSettingsSaved();
 
 	const object_ptr<TopBar> _topBar;
 	const object_ptr<Ui::SlidingTabs> _body;
@@ -101,7 +107,10 @@ private:
 	List _results;
 	QString _searchQuery;
 	base::Timer _searchTimer;
+	Ui::WarningTooltip _settingsSaved;
+	base::has_weak_ptr _settingsSavedGuard;
 	int _active = 0;
+	bool _settingsSavedPending = false;
 	rpl::lifetime _protection;
 
 };

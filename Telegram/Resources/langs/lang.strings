@@ -5263,6 +5263,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_news_interests_save_error" = "Couldn't save your interests.";
 "lng_news_interests_save" = "Save Interests";
 "lng_news_interests_saved" = "Interests saved.";
+"lng_news_settings_title" = "News Settings";
+"lng_news_settings_interests_about" = "Posts on these topics appear in For You.";
+"lng_news_settings_saved" = "**Settings saved**\nYou can change them here anytime.";
 "lng_news_rate_interesting" = "Interesting";
 "lng_news_rate_not_interested" = "Not interested";
 "lng_news_rated_interesting" = "You'll see more posts like this.";

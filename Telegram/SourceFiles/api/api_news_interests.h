@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "base/timer.h"
 #include "data/data_types.h"
 #include "mtproto/sender.h"
 
@@ -41,9 +40,7 @@ public:
 	explicit NewsInterests(not_null<ApiWrap*> api);
 
 	void reload();
-	void toggle(int id);
 	void save(base::flat_set<int> ids, Fn<void()> done, Fn<void()> fail);
-	void flush();
 	[[nodiscard]] bool isQuitPrevent();
 
 	[[nodiscard]] NewsInterestsStatus status() const;
@@ -71,7 +68,6 @@ private:
 	std::vector<NewsInterestCategory> _categories;
 	base::flat_set<int> _selected;
 	std::vector<SaveRequest> _pendingSaves;
-	base::Timer _saveTimer;
 	rpl::variable<NewsInterestsStatus> _status
 		= NewsInterestsStatus::Loading;
 	rpl::event_stream<> _changes;
@@ -79,8 +75,6 @@ private:
 	mtpRequestId _saveRequestId = 0;
 	int _version = 0;
 	int _loadVersion = 0;
-	bool _dirty = false;
-	bool _sendAfter = false;
 
 };
 

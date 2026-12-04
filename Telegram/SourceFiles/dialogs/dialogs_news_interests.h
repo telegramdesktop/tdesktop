@@ -17,10 +17,6 @@ namespace ChatHelpers {
 enum class PauseReason;
 } // namespace ChatHelpers
 
-namespace Ui {
-class GenericBox;
-} // namespace Ui
-
 namespace Window {
 class SessionController;
 } // namespace Window
@@ -33,8 +29,7 @@ public:
 		QWidget *parent,
 		not_null<Window::SessionController*> controller,
 		ChatHelpers::PauseReason pauseReason,
-		rpl::producer<base::flat_set<int>> selected,
-		Fn<void(int)> toggle);
+		not_null<rpl::variable<base::flat_set<int>>*> selected);
 	~NewsInterestsSelector();
 
 	[[nodiscard]] rpl::producer<> layoutChanges() const;
@@ -50,10 +45,9 @@ private:
 
 	const not_null<Window::SessionController*> _controller;
 	const ChatHelpers::PauseReason _pauseReason;
-	const Fn<void(int)> _toggle;
+	const not_null<rpl::variable<base::flat_set<int>>*> _selected;
 	std::vector<Api::NewsInterestCategory> _categories;
 	std::vector<base::unique_qptr<Pill>> _pills;
-	base::flat_set<int> _selected;
 	rpl::event_stream<> _layoutChanges;
 
 };
@@ -107,9 +101,5 @@ private:
 	bool _shown = false;
 
 };
-
-void NewsInterestsBox(
-	not_null<Ui::GenericBox*> box,
-	not_null<Window::SessionController*> controller);
 
 } // namespace Dialogs
