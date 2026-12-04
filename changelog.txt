@@ -1,3 +1,10 @@
+7.5.1 (04.12.26)
+
+- Add a volume slider to the call audio menu.
+- Fix launching on Windows 7.
+- Fix Replies and forum topic icons in the macOS window title.
+- Many crash fixes and other bug fixes.
+
 7.5 (03.12.26)
 
 - Read posts from your channels and recommended posts in News.
