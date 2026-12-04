@@ -1442,7 +1442,9 @@ Streaming::Instance *Instance::roundVideoStreamed(HistoryItem *item) const {
 		return nullptr;
 	} else if (const auto data = getData(AudioMsgId::Type::Voice)) {
 		if (const auto streamed = data->streamed.get()) {
-			if (streamed->id.contextId() == item->fullId()) {
+			if (streamed->id.contextId() == item->fullId()
+				&& (&streamed->id.audio()->session()
+					== &item->history()->session())) {
 				const auto player = &streamed->instance.player();
 				if (player->ready() && !player->videoSize().isEmpty()) {
 					return &streamed->instance;

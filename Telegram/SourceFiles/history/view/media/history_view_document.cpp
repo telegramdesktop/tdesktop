@@ -406,33 +406,11 @@ Document::Document(
 	const auto media = _parent->data()->media();
 	if ((_data->isVoiceMessage() || isRound)
 		&& media
-		&& media->ttlSeconds()) {
-		const auto fullId = _realParent->fullId();
-		if (_parent->delegate()->elementContext() == Context::TTLViewer) {
-			_drawTtl = CreateTtlPaintCallback(
-				TTLVoiceStops(fullId),
-				[=] { repaint(); });
-		} else if (!_parent->data()->out()) {
-			const auto &data = &_parent->data()->history()->owner();
-			setDocumentLinks(_data, realParent, [=] {
-				_openl = nullptr;
-
-				auto lifetime = std::make_shared<rpl::lifetime>();
-				TTLVoiceStops(fullId) | rpl::on_next([=]() mutable {
-					if (lifetime) {
-						base::take(lifetime)->destroy();
-					}
-					if (const auto item = data->message(fullId)) {
-						// Destroys this.
-						item->clearMediaAsExpired();
-					}
-				}, *lifetime);
-
-				return false;
-			});
-		} else {
-			setDocumentLinks(_data, realParent);
-		}
+		&& media->ttlSeconds()
+		&& (_parent->delegate()->elementContext() == Context::TTLViewer)) {
+		_drawTtl = CreateTtlPaintCallback(
+			TTLVoiceStops(_realParent->fullId()),
+			[=] { repaint(); });
 	} else {
 		setDocumentLinks(_data, realParent);
 	}

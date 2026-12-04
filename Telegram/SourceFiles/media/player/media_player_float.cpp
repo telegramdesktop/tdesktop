@@ -52,7 +52,14 @@ bool RoundPainter::fillFrame(const QSize &size) {
 	auto frameInner = [&] {
 		return QRect(QPoint(), _frame.size() / ratio);
 	};
-	if (const auto streamed = instance()->roundVideoStreamed(_item)) {
+	const auto media = _item->media();
+	const auto covered = media
+		&& media->ttlSeconds()
+		&& _item->isIncomingUnreadMedia();
+	const auto streamed = covered
+		? nullptr
+		: instance()->roundVideoStreamed(_item);
+	if (streamed) {
 		auto request = Streaming::FrameRequest::NonStrict();
 		request.outer = request.resize = _frame.size();
 		if (_roundingMask.size() != request.outer) {

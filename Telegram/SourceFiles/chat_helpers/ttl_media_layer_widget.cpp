@@ -337,6 +337,14 @@ void PreviewWrap::paintEvent(QPaintEvent *e) {
 			Rect(_element->currentSize()),
 			!window()->isActiveWindow());
 		context.outbg = _element->hasOutLayout();
+		const auto media = _item->media();
+		const auto document = media ? media->document() : nullptr;
+		if (document
+			&& document->isVideoMessage()
+			&& _item->isIncomingUnreadMedia()) {
+			context.skipDrawingParts
+				= Ui::ChatPaintContext::SkipDrawingParts::Content;
+		}
 		_element->draw(p, context);
 	}
 }
@@ -376,10 +384,33 @@ void ShowTTLMediaLayerWidget(
 	auto stops = rpl::lifetime();
 	const auto media = item->media();
 	const auto document = media ? media->document() : nullptr;
-	if (!item->out() && document && document->isVideoMessage()) {
+	if (!item->out()
+		&& document
+		&& (document->isVoiceMessage() || document->isVideoMessage())) {
 		const auto data = &item->history()->owner();
 		const auto fullId = item->fullId();
+		const auto isRound = document->isVideoMessage();
 		const auto streamable = document->supportsStreaming();
+		const auto failed = stops.make_state<bool>(false);
+		const auto failedState = [=](
+				const ::Media::Player::TrackState &state) {
+			return (state.state == ::Media::Player::State::StoppedAtError)
+				&& (state.id.audio() == document)
+				&& (state.id.contextId() == fullId);
+		};
+		if (isRound) {
+			::Media::Player::instance()->updatedNotifier(
+			) | rpl::filter(
+				failedState
+			) | rpl::on_next([=] {
+				const auto item = data->message(fullId);
+				if (!item || !item->isIncomingUnreadMedia() || *failed) {
+					return;
+				}
+				*failed = true;
+				::Media::Player::instance()->stop(AudioMsgId::Type::Voice);
+			}, stops);
+		}
 		HistoryView::TTLVoiceStops(
 			fullId
 		) | rpl::on_next([=] {
@@ -387,13 +418,22 @@ void ShowTTLMediaLayerWidget(
 			if (!item) {
 				return;
 			}
-			const auto streamFailed = streamable
-				&& !document->supportsStreaming();
-			if (item->isIncomingUnreadMedia()
-				&& (streamFailed || Core::Quitting())) {
-				return;
+			if (isRound) {
+				const auto player = ::Media::Player::instance();
+				if (failedState(player->getState(AudioMsgId::Type::Voice))) {
+					*failed = true;
+				}
+				const auto streamFailed = streamable
+					&& !document->supportsStreaming();
+				if (item->isIncomingUnreadMedia()
+					&& (*failed
+						|| streamFailed
+						|| document->inappPlaybackFailed()
+						|| Core::Quitting())) {
+					return;
+				}
+				data->markMediaRead(document);
 			}
-			data->markMediaRead(document);
 			item->clearMediaAsExpired();
 		}, stops);
 	}
