@@ -35,9 +35,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "mainwindow.h"
+#include "mtproto/mtproto_response.h"
+#include "ui/boxes/confirm_box.h"
 #include "ui/controls/swipe_handler.h"
 #include "ui/controls/swipe_handler_data.h"
 #include "ui/toast/toast.h"
+#include "ui/widgets/menu/menu_add_action_callback.h"
+#include "ui/widgets/menu/menu_add_action_callback_factory.h"
 #include "ui/widgets/elastic_scroll.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
@@ -47,6 +51,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_chat.h"
 #include "styles/style_dialogs.h"
+#include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 
 namespace Dialogs {
@@ -663,6 +668,28 @@ void NewsList::refreshPeer(not_null<PeerData*> peer) {
 			if (row->history()->peer == peer) {
 				row->invalidate();
 			}
+		}
+	});
+}
+
+void NewsList::removePeer(not_null<PeerData*> peer) {
+	const auto matches = [&](const std::unique_ptr<Ui::NewsRow> &row) {
+		return (row->history()->peer == peer);
+	};
+	if (!ranges::any_of(_rows, matches)) {
+		return;
+	}
+	mutate([&] {
+		for (auto i = int(_rows.size()) - 1; i >= 0; --i) {
+			if (!matches(_rows[i])) {
+				continue;
+			}
+			const auto row = _rows[i].get();
+			for (const auto &item : row->items()) {
+				_byItem.remove(item);
+				_seenItems.remove(item->fullId());
+			}
+			removeRow(row);
 		}
 	});
 }
@@ -1920,7 +1947,11 @@ void NewsList::contextMenuEvent(QContextMenuEvent *e) {
 	const auto rates = ratesRows();
 	const auto copies = HasPublicLink(item);
 	const auto forwards = AllowsForward(item);
-	if (!rates && !copies && !forwards) {
+	const auto channel = (_type == Api::NewsFeedType::Added)
+		? item->history()->peer->asBroadcast()
+		: nullptr;
+	const auto unsubscribes = (channel != nullptr);
+	if (!rates && !copies && !forwards && !unsubscribes) {
 		return;
 	}
 	if (const auto pressed = _pressed) {
@@ -1980,6 +2011,17 @@ void NewsList::contextMenuEvent(QContextMenuEvent *e) {
 			forward,
 			&st::menuIconForward);
 	}
+	if (unsubscribes) {
+		if (copies || forwards) {
+			_menu->addSeparator(&st::expandedMenuSeparator);
+		}
+		Ui::Menu::CreateAddActionCallback(_menu)({
+			.text = tr::lng_news_unsubscribe(tr::now),
+			.handler = crl::guard(this, [=] { confirmUnsubscribe(channel); }),
+			.icon = &st::menuIconLeaveAttention,
+			.isAttention = true,
+		});
+	}
 	const auto updateAfterMenuDestroyed = [=] {
 		repaintRow(base::take(_menuRow));
 		const auto position = mapFromGlobal(QCursor::pos());
@@ -2033,6 +2075,38 @@ void NewsList::open(not_null<Ui::NewsRow*> row) {
 	auto params = Window::SectionShow(Window::SectionShow::Way::ClearStack);
 	params.fromNews = true;
 	_controller->showPeerHistory(peerId, params, msgId);
+}
+
+void NewsList::confirmUnsubscribe(not_null<ChannelData*> channel) {
+	const auto removed = crl::guard(this, [=] { removePeer(channel); });
+	const auto show = _controller->uiShow();
+	const auto failed = [=](const MTP::Error &error) {
+		MTP::ShowErrorFallback(show, error);
+	};
+	const auto requestId = std::make_shared<mtpRequestId>(0);
+	_controller->show(Ui::MakeConfirmBox({
+		.text = tr::lng_news_unsubscribe_sure(
+			tr::now,
+			lt_channel,
+			tr::bold(channel->name()),
+			tr::marked),
+		.confirmed = [=](Fn<void()> close) {
+			const auto leave = [=] {
+				channel->session().api().leaveChannel(
+					channel,
+					removed,
+					failed);
+			};
+			if (channel->amCreator()) {
+				Window::LeaveAsCreator(show, channel, requestId, leave);
+			} else {
+				leave();
+			}
+			close();
+		},
+		.confirmText = tr::lng_news_unsubscribe(),
+		.confirmStyle = &st::attentionBoxButton,
+	}));
 }
 
 } // namespace Dialogs

@@ -5275,6 +5275,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_news_hidden_like_this" = "Don't show posts like this";
 "lng_news_hidden_fewer" = "You'll see fewer posts like this";
 "lng_news_hidden_no_channel" = "You won't see posts from \"{channel}\"";
+"lng_news_unsubscribe" = "Unsubscribe";
+"lng_news_unsubscribe_sure" = "Are you sure you want to unsubscribe from {channel}?";
 "lng_saved_messages" = "Saved Messages";
 "lng_saved_short" = "Save";
 "lng_saved_forward_here" = "Forward messages here for quick access";

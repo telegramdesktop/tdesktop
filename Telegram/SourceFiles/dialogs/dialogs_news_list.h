@@ -142,6 +142,7 @@ private:
 	void scheduleRefresh(not_null<const HistoryItem*> item);
 	void applyRefresh();
 	void refreshPeer(not_null<PeerData*> peer);
+	void removePeer(not_null<PeerData*> peer);
 	void placeRow(not_null<Ui::NewsRow*> row);
 	void removeRow(not_null<Ui::NewsRow*> row);
 	void clearData();
@@ -213,6 +214,7 @@ private:
 	void setSelected(Ui::NewsRow *row);
 	void setPressed(Ui::NewsRow *row);
 	void open(not_null<Ui::NewsRow*> row);
+	void confirmUnsubscribe(not_null<ChannelData*> channel);
 
 	const not_null<Window::SessionController*> _controller;
 	const Api::NewsFeedType _type;

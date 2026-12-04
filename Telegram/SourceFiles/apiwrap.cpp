@@ -2057,7 +2057,10 @@ void ApiWrap::joinChannel(
 	}
 }
 
-void ApiWrap::leaveChannel(not_null<ChannelData*> channel) {
+void ApiWrap::leaveChannel(
+		not_null<ChannelData*> channel,
+		Fn<void()> done,
+		Fn<void(const MTP::Error &)> fail) {
 	if (!channel->amParticipant()) {
 		session().changes().peerUpdated(
 			channel,
@@ -2071,10 +2074,16 @@ void ApiWrap::leaveChannel(not_null<ChannelData*> channel) {
 			if (channel->isBroadcast() && !channel->isForbidden()) {
 				chatParticipants().requestSelf(channel);
 			}
-		}).fail([=] {
+			if (done) {
+				done();
+			}
+		}).fail([=](const MTP::Error &error) {
 			_channelAmInRequests.remove(channel);
 			if (channel->inNews()) {
 				chatParticipants().requestSelf(channel);
+			}
+			if (fail) {
+				fail(error);
 			}
 		}).send();
 
