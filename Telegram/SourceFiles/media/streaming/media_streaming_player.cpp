@@ -279,7 +279,7 @@ bool Player::fileReady(int headerSize, Stream &&video, Stream &&audio) {
 			_audioId = AudioMsgId::ForVideo();
 		}
 		_audio = std::make_unique<AudioTrack>(
-			_options,
+			_launchOptions,
 			std::move(audio),
 			_audioId,
 			ready,
@@ -293,8 +293,8 @@ bool Player::fileReady(int headerSize, Stream &&video, Stream &&audio) {
 		_audioId = AudioMsgId();
 	}
 	if (video.codec) {
-		auto videoOptions = _options;
-		videoOptions.loop = _options.loop && !stepping;
+		auto videoOptions = _launchOptions;
+		videoOptions.loop = _launchOptions.loop && !stepping;
 		_video = std::make_unique<VideoTrack>(
 			videoOptions,
 			std::move(video),
@@ -508,9 +508,11 @@ void Player::provideStartInformation() {
 	} else {
 		_stage = Stage::Ready;
 
-		if (_audio && _audioFinished) {
-			// Audio was stopped before it was ready.
-			_audio->stop();
+		if (!EqualSpeeds(_options.speed, _launchOptions.speed)) {
+			setTracksSpeed(_options.speed);
+		}
+		if (_audio && _options.volume != _launchOptions.volume) {
+			_audio->setVolume(_options.volume);
 		}
 
 		// Don't keep the reference to the video cover.
@@ -547,11 +549,18 @@ void Player::play(const PlaybackOptions &options) {
 	// Looping video with audio is not supported for now.
 	Expects(!options.loop || (options.mode != Mode::Both));
 
-	const auto previous = getCurrentReceivedTill(computeTotalDuration());
+	const auto duration = (_stage == Stage::Initializing)
+		? kTimeUnknown
+		: computeTotalDuration();
+	const auto previous = getCurrentReceivedTill(duration);
 
 	stop(!finished());
 	_lastFailure = std::nullopt;
 
+	const auto known = computeTotalDuration();
+	if (known > 0 && known != kDurationUnavailable) {
+		_lastKnownDuration = known;
+	}
 	savePreviousReceivedTill(options, previous);
 	_options = options;
 	if (!Media::Audio::SupportsSpeedControl()) {
@@ -560,6 +569,7 @@ void Player::play(const PlaybackOptions &options) {
 	if (!_options.seekable) {
 		_options.position = 0;
 	}
+	_launchOptions = _options;
 	_stage = Stage::Initializing;
 	auto seekPts = _options.videoSeekPts;
 	if (seekPts && _options.frameSeek == FrameSeek::Backward) {
@@ -658,14 +668,11 @@ void Player::stop() {
 }
 
 void Player::stopAudio() {
-	if (!_video) {
+	if (!ready() || !_video) {
 		stop();
 	} else if (_audio) {
 		_audioFinished = true;
-		if (_information.audio.state.duration != kTimeUnknown) {
-			// Audio is ready.
-			_audio->stop();
-		}
+		_audio->stop();
 	}
 }
 
@@ -880,14 +887,18 @@ void Player::setSpeed(float64 speed) {
 	}
 	if (!EqualSpeeds(_options.speed, speed)) {
 		_options.speed = speed;
-		if (active()) {
-			if (_audio) {
-				_audio->setSpeed(speed);
-			}
-			if (_video) {
-				_video->setSpeed(speed);
-			}
+		if (ready() && active()) {
+			setTracksSpeed(speed);
 		}
+	}
+}
+
+void Player::setTracksSpeed(float64 speed) {
+	if (_audio) {
+		_audio->setSpeed(speed);
+	}
+	if (_video) {
+		_video->setSpeed(speed);
 	}
 }
 
@@ -896,7 +907,7 @@ void Player::setVolume(float64 volume) {
 
 	if (_options.volume != volume) {
 		_options.volume = volume;
-		if (active() && _audio) {
+		if (ready() && active() && _audio) {
 			_audio->setVolume(volume);
 		}
 	}
@@ -905,7 +916,7 @@ void Player::setVolume(float64 volume) {
 void Player::setWaitForMarkAsShown(bool wait) {
 	if (_options.waitForMarkAsShown != wait) {
 		_options.waitForMarkAsShown = wait;
-		if (_video) {
+		if (ready() && _video) {
 			_video->setWaitForMarkAsShown(wait);
 		}
 	}
@@ -990,7 +1001,7 @@ QImage Player::currentFrameImage() const {
 }
 
 void Player::unregisterInstance(not_null<const Instance*> instance) {
-	if (_video) {
+	if (ready() && _video) {
 		_video->unregisterInstance(instance);
 	}
 }
@@ -998,8 +1009,11 @@ void Player::unregisterInstance(not_null<const Instance*> instance) {
 Media::Player::TrackState Player::prepareLegacyState() const {
 	using namespace Media::Player;
 
+	const auto initializing = (_stage == Stage::Initializing);
 	auto result = Media::Player::TrackState();
-	result.id = _audioId.externalPlayId() ? _audioId : _options.audioId;
+	result.id = (!initializing && _audioId.externalPlayId())
+		? _audioId
+		: _options.audioId;
 	result.state = (_lastFailure == Error::OpenFailed
 		|| _lastFailure == Error::NotStreamable)
 		? State::StoppedAtStart
@@ -1015,7 +1029,7 @@ Media::Player::TrackState Player::prepareLegacyState() const {
 	result.position = std::max(
 		_information.audio.state.position,
 		_information.video.state.position);
-	result.length = computeTotalDuration();
+	result.length = initializing ? kTimeUnknown : computeTotalDuration();
 	if (result.position == kTimeUnknown) {
 		result.position = _options.position;
 	} else if (_options.loop && result.length > 0) {
@@ -1033,6 +1047,8 @@ Media::Player::TrackState Player::prepareLegacyState() const {
 		const auto duration = document ? document->duration() : 0;
 		if (duration > 0) {
 			result.length = duration;
+		} else if (initializing && _lastKnownDuration > 0) {
+			result.length = _lastKnownDuration;
 		} else {
 			result.length = std::max(
 				crl::time(result.position),

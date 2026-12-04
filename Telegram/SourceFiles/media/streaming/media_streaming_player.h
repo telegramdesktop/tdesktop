@@ -130,6 +130,7 @@ private:
 	void videoPlayedTill(crl::time position);
 
 	void updatePausedState();
+	void setTracksSpeed(float64 speed);
 	[[nodiscard]] bool trackReceivedEnough(
 		const TrackState &state,
 		crl::time amount) const;
@@ -182,6 +183,9 @@ private:
 	// '.speed' and '.volume' are changed from the main thread.
 	PlaybackOptions _options;
 
+	// File thread reads it while starting, set only before _file->start().
+	PlaybackOptions _launchOptions;
+
 	// Belongs to the File thread while File is active.
 	bool _readTillEnd = false;
 	bool _waitingForData = false;
@@ -215,6 +219,9 @@ private:
 	std::atomic<int> _durationByPackets = 0;
 	int _durationByLastAudioPacket = 0;
 	int _durationByLastVideoPacket = 0;
+
+	// Belongs to the main thread, saved only after the File thread is joined.
+	crl::time _lastKnownDuration = kTimeUnknown;
 
 	int _locks = 0;
 
