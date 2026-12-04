@@ -645,6 +645,10 @@ private:
 	void addEdgesToSharedMedia();
 
 	void addItemsToLists(const std::vector<not_null<HistoryItem*>> &items);
+	void applyLoadedReplyKeyboard(
+		not_null<HistoryItem*> item,
+		base::flat_set<not_null<PeerData*>> *markupSenders);
+	void reinitLastKeyboard();
 	bool clearUnreadOnClientSide() const;
 	bool skipUnreadUpdate() const;
 

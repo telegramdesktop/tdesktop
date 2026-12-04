@@ -721,6 +721,7 @@ not_null<HistoryItem*> History::insertItem(
 void History::destroyMessage(not_null<HistoryItem*> item) {
 	Expects(item->isHistoryEntry() || !item->mainView());
 
+	const auto wasLastKeyboard = (item->id == lastKeyboardId);
 	if (item->isHistoryEntry()) {
 		// All this must be done for all items manually in History::clear()!
 		item->destroyHistoryEntry();
@@ -757,6 +758,9 @@ void History::destroyMessage(not_null<HistoryItem*> item) {
 
 	if (documentToCancel) {
 		session().data().documentMessageRemoved(documentToCancel);
+	}
+	if (wasLastKeyboard) {
+		reinitLastKeyboard();
 	}
 }
 
@@ -2024,57 +2028,64 @@ void History::addItemsToLists(
 				}
 			}
 		}
-		if (item->author()->id) {
-			if (markupSenders) { // chats with bots
-				if (!lastKeyboardInited && item->definesReplyKeyboard() && !item->out()) {
-					const auto markupFlags = item->replyKeyboardFlags();
-					if (!(markupFlags & ReplyMarkupFlag::Selective) || item->mentionsMe()) {
-						bool wasKeyboardHide = markupSenders->contains(item->author());
-						if (!wasKeyboardHide) {
-							markupSenders->insert(item->author());
-						}
-						if (!(markupFlags & ReplyMarkupFlag::None)) {
-							if (!lastKeyboardInited) {
-								bool botNotInChat = false;
-								if (peer->isChat()) {
-									botNotInChat = (!Data::CanSendAnything(peer)
-										|| !peer->asChat()->participants.empty())
-										&& item->author()->isUser()
-										&& !peer->asChat()->participants.contains(item->author()->asUser());
-								} else if (peer->isMegagroup()) {
-									botNotInChat = (!Data::CanSendAnything(peer)
-										|| peer->asChannel()->mgInfo->botStatus != Data::BotStatus::Unknown)
-										&& item->author()->isUser()
-										&& !peer->asChannel()->mgInfo->bots.contains(item->author()->asUser());
-								}
-								if (wasKeyboardHide || botNotInChat) {
-									clearLastKeyboard();
-								} else {
-									lastKeyboardInited = true;
-									lastKeyboardId = item->id;
-									lastKeyboardFrom = item->author()->id;
-									lastKeyboardUsed = false;
-								}
-							}
-						}
-					}
+		applyLoadedReplyKeyboard(item, markupSenders);
+	}
+
+}
+
+void History::applyLoadedReplyKeyboard(
+		not_null<HistoryItem*> item,
+		base::flat_set<not_null<PeerData*>> *markupSenders) {
+	if (!item->author()->id) {
+		return;
+	}
+	if (markupSenders) { // chats with bots
+		if (!lastKeyboardInited && item->definesReplyKeyboard() && !item->out()) {
+			const auto markupFlags = item->replyKeyboardFlags();
+			if (!(markupFlags & ReplyMarkupFlag::Selective) || item->mentionsMe()) {
+				bool wasKeyboardHide = markupSenders->contains(item->author());
+				if (!wasKeyboardHide) {
+					markupSenders->insert(item->author());
 				}
-			} else if (!lastKeyboardInited && item->definesReplyKeyboard() && !item->out()) { // conversations with bots
-				const auto markupFlags = item->replyKeyboardFlags();
-				if (!(markupFlags & ReplyMarkupFlag::Selective) || item->mentionsMe()) {
-					if (markupFlags & ReplyMarkupFlag::None) {
-						clearLastKeyboard();
-					} else {
-						lastKeyboardInited = true;
-						lastKeyboardId = item->id;
-						lastKeyboardFrom = item->author()->id;
-						lastKeyboardUsed = false;
+				if (!(markupFlags & ReplyMarkupFlag::None)) {
+					if (!lastKeyboardInited) {
+						bool botNotInChat = false;
+						if (peer->isChat()) {
+							botNotInChat = (!Data::CanSendAnything(peer)
+								|| !peer->asChat()->participants.empty())
+								&& item->author()->isUser()
+								&& !peer->asChat()->participants.contains(item->author()->asUser());
+						} else if (peer->isMegagroup()) {
+							botNotInChat = (!Data::CanSendAnything(peer)
+								|| peer->asChannel()->mgInfo->botStatus != Data::BotStatus::Unknown)
+								&& item->author()->isUser()
+								&& !peer->asChannel()->mgInfo->bots.contains(item->author()->asUser());
+						}
+						if (wasKeyboardHide || botNotInChat) {
+							clearLastKeyboard();
+						} else {
+							lastKeyboardInited = true;
+							lastKeyboardId = item->id;
+							lastKeyboardFrom = item->author()->id;
+							lastKeyboardUsed = false;
+						}
 					}
 				}
 			}
 		}
+	} else if (!lastKeyboardInited && item->definesReplyKeyboard() && !item->out()) { // conversations with bots
+		const auto markupFlags = item->replyKeyboardFlags();
+		if (!(markupFlags & ReplyMarkupFlag::Selective) || item->mentionsMe()) {
+			if (markupFlags & ReplyMarkupFlag::None) {
+				clearLastKeyboard();
+			} else {
+				lastKeyboardInited = true;
+				lastKeyboardId = item->id;
+				lastKeyboardFrom = item->author()->id;
+				lastKeyboardUsed = false;
+			}
+		}
 	}
-
 }
 
 void History::checkAddAllToUnreadMentions() {
