@@ -43,6 +43,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <IOKit/hidsystem/ev_keymap.h>
 #include <mach-o/dyld.h>
 #include <AVFoundation/AVFoundation.h>
+#include <QuartzCore/QuartzCore.h>
 
 namespace {
 
@@ -529,10 +530,14 @@ void SetWindowScreenshotProtection(not_null<QWidget*> window, bool enabled) {
 	// Do not read sharingType back to check this: once it has been set to
 	// NSWindowSharingNone the getter keeps returning that on macOS 26 even
 	// after the window is capturable again. The assignment itself works in
-	// both directions and takes effect immediately.
+	// both directions.
 	nsWindow.sharingType = enabled
 		? NSWindowSharingNone
 		: NSWindowSharingReadOnly;
+}
+
+void FlushWindowScreenshotProtection() {
+	[CATransaction flush];
 }
 
 void LaunchMaps(const Data::LocationPoint &point, Fn<void()> fail) {

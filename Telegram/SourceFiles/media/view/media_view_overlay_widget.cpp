@@ -9375,7 +9375,9 @@ Window::SessionController *OverlayWidget::findWindow(bool switchTo) const {
 
 // #TODO unite and check
 void OverlayWidget::clearBeforeHide() {
-	_retireProtectedWindow = false;
+	if (base::take(_retireProtectedWindow)) {
+		_screenshotProtected = true;
+	}
 	_screenshotProtectionLifetime.destroy();
 	checkSingleViewMediaBurn();
 	_message = nullptr;

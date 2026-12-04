@@ -31,6 +31,8 @@ inline bool SkipTaskbarSupported() {
 
 void ActivateThisProcess();
 
+void FlushWindowScreenshotProtection();
+
 inline uint64 ActivationWindowId(not_null<QWidget*> window) {
 	return 1;
 }
