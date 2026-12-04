@@ -57,6 +57,13 @@ Compare the resulting functions or files with upstream and name the ordinary
 playback or lifecycle check still needed. Weigh the smallest complete backport
 against a pinned maintenance release with the surviving local patches.
 
+For a proposed base update, identify which patches the candidate already
+includes, which to retain and which need adaptation. Cite the equivalent code
+for each patch to drop. A failed forward or reverse apply can mean the source
+has drifted. Compare the resulting code before deciding. Check the retained
+series in recipe order with each applicable platform overlay. Report the
+remaining patches and any unresolved differences beside the update decision.
+
 ## Decisions
 
 - **Update:** expected benefit warrants adoption; relevant release trust and

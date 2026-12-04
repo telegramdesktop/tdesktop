@@ -115,9 +115,13 @@ upstream commits and open bug reports/PRs, not only release tags or CVEs.
 On the first audit establish a baseline across all discovered dependencies.
 On subsequent runs reuse verified source mappings, imported revisions and
 backport evidence, but refresh release/advisory metadata on every scheduled run
-even if `origin/dev` did not move. Recheck evidence when a pin, patch set, relevant code, upstream fix
-or advisory changes. First inspect high-exposure libraries and existing urgent
-findings, then finish the rest. Follow API pagination; conditional requests and
+even if `origin/dev` did not move. For patched dependencies, record the last
+reviewed upstream maintenance commit alongside the consumed pin and patch-set
+revision. When that branch advances between tags, check the new range for
+prerequisites, corrections and reversions affecting our patches. Recheck the
+affected findings when these inputs, relevant code or advisories change.
+First inspect high-exposure libraries and existing urgent findings, then finish
+the rest. Follow API pagination; conditional requests and
 cached Git objects can reduce work without skipping unresolved history.
 
 Maintain `latest.json` with the snapshot commit/time, per-dependency check times,
