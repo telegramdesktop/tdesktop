@@ -48,7 +48,7 @@ when running in Grok Build, read `.grok/commands/rebase.md`.
 - **Checkout kind.** In a native Windows checkout run git directly. In the
   WSL checkout reached through `\\wsl.localhost\...`, route every git command
   through `wsl.exe -d {distro} --cd /home/{user}/Telegram/tdesktop -- git ...`
-  per `AGENTS.md`; native Windows git over that UNC path fails with
+  per `.agents/shared/wsl-checkout.md`; native Windows git over that UNC path fails with
   `detected dubious ownership`.
 - **Line endings.** Keep each file's existing convention — CRLF in a native
   Windows checkout, LF in the WSL checkout — and never add a BOM. A

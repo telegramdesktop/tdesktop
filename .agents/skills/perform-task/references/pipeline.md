@@ -76,8 +76,8 @@ build-reservation wait from `AGENTS.md` "### Build Commands", followed by the
 host's build line, in the same shell and source tree; where that line comes
 from `AGENTS.md`, the wait shown with it is this same one. On WSL the wait is
 the same command and reaches the Windows machine's build reservation through
-the `TDESKTOP_WINDOWS_BUILD_WAIT` shim set up in `AGENTS.md` "### Build
-Commands".
+the `TDESKTOP_WINDOWS_BUILD_WAIT` shim set up in
+`.agents/shared/wsl-checkout.md`.
 
 On macOS, pass the outer `.app` containing the resolved executable to a UI
 driver. Never mix native Windows commands with a WSL tree. Build Debug only.

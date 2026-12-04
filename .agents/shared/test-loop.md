@@ -979,7 +979,7 @@ command, environment, exit-code, log, artifact and control evidence.
     worktree sees it, whatever its folder or branch; a checkout outside that layout must export the
     same `AI_TDESKTOP_ROOT` to its campaign and build commands. A Windows machine's build
     reservation is the native Windows one: WSL builds on that machine wait on it through the
-    `TDESKTOP_WINDOWS_BUILD_WAIT` shim set up in `AGENTS.md` "### Build Commands", and a WSL
+    `TDESKTOP_WINDOWS_BUILD_WAIT` shim set up in `.agents/shared/wsl-checkout.md`, and a WSL
     checkout without that setup is not held (the host-load wait and trace see its build as other
     load, never as a build tool). It does not reach another machine, builds started outside the
     workflow, or a checkout whose branch predates these commands.
@@ -1110,15 +1110,15 @@ implementation or overlay verdict:
 - the same signature occurs on two launches.
 
 Before changing recovery strategies, preserve the current overlay and account and stop only the
-exact-path app. Then run the clean rebuild in `AGENTS.md` ("### Forcing a full recompile on macOS"
-under "## Troubleshooting") once, exactly as written there, its precondition and checks included.
+exact-path app. Then run the clean rebuild in `.agents/shared/macos-full-recompile.md`
+("## Procedure") once, exactly as written there, its precondition and checks included.
 It deletes only the intermediate tree `out/build`, never runs an Xcode clean, and
 rebuilds with `BUILD`. Its check before the rebuild must show that `out/build`, which holds every
 intermediate object file, is gone; its check after the rebuild must show that the rebuild
 compiled every object file and that every entry `out/Debug` held before is still present. The
 step has no accepted failure: any other result stops the recovery. Do not substitute an Xcode
-clean (`--target clean`, `--clean-first` or a Clean in the Xcode app): `AGENTS.md`
-("### Build Commands" under "## Build Configuration") explains how `--target clean` and
+clean (`--target clean`, `--clean-first` or a Clean in the Xcode app):
+`.agents/shared/macos-full-recompile.md` ("## Why never an Xcode clean") explains how `--target clean` and
 `--target Telegram --clean-first` can delete `out/Debug` with every portable folder, and why an
 exit 65 from `--target clean` does not prove that `out/Debug` survived. Never mark `out/Debug`
 deletable (`xattr -w com.apple.xcode.CreatedByBuildSystem true`, the hint in Xcode's refusal to
