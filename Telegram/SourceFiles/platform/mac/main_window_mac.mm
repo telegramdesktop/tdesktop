@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "history/admin_log/history_admin_log_inner.h"
 #include "history/view/history_view_list_widget.h"
+#include "history/history.h"
 #include "history/history_inner_widget.h"
 #include "history/history_widget.h"
 #include "lang/lang_keys.h"
@@ -412,13 +413,13 @@ void MainWindow::initHook() {
 void MainWindow::updateWindowIcon() {
 }
 
-void MainWindow::setDialogTitle(const QString &text, PeerData *peer) {
+void MainWindow::setDialogTitle(const QString &text, Data::Thread *thread) {
 	const auto canCustomize = sessionController()
 		&& !Core::App().passcodeLocked();
 	if (!canCustomize || !WindowTitleChatIconShown()) {
-		peer = nullptr;
+		thread = nullptr;
 	}
-	if (!peer) {
+	if (!thread) {
 		if (_private->_dialogTitle) {
 			_private->_dialogTitle->setContent({}, nullptr);
 		}
@@ -436,7 +437,7 @@ void MainWindow::setDialogTitle(const QString &text, PeerData *peer) {
 	// Keep the window list and accessibility title as plain text.
 	title->setText({});
 	setWindowTitle(text);
-	_private->_dialogTitle->setContent(text, peer);
+	_private->_dialogTitle->setContent(text, thread->owningHistory()->peer);
 }
 
 void MainWindow::showTitleContextMenu(QPoint position) {

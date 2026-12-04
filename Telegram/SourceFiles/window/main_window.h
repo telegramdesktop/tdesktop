@@ -12,6 +12,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/core_settings.h"
 #include "ui/widgets/rp_window.h"
 
+namespace Data {
+class Thread;
+} // namespace Data
+
 namespace Main {
 class Session;
 class Account;
@@ -151,6 +155,8 @@ public:
 	}
 
 protected:
+	virtual void setDialogTitle(const QString &text, Data::Thread *thread);
+
 	void handleStateChanged(Qt::WindowState state);
 	void handleActiveChanged(bool active);
 	void handleVisibleChanged(bool visible);

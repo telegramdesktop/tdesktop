@@ -13,8 +13,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QTimer>
 
-class PeerData;
-
 namespace Platform {
 
 class MainWindow : public Window::MainWindow {
@@ -28,7 +26,6 @@ public:
 	~MainWindow();
 
 	void updateWindowIcon() override;
-	void setDialogTitle(const QString &text, PeerData *peer);
 
 	rpl::producer<QPoint> globalForceClicks() override {
 		return _forceClicks.events();
@@ -37,6 +34,7 @@ public:
 	class Private;
 
 protected:
+	void setDialogTitle(const QString &text, Data::Thread *thread) override;
 	bool eventFilter(QObject *obj, QEvent *evt) override;
 
 	void stateChangedHook(Qt::WindowState state) override;
