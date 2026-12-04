@@ -2516,8 +2516,9 @@ def rewrite_project_history(source, commits, onto, ranges, targets):
 
 	ranges maps a submodule path to the (older, newer) pins its project
 	commits span; targets maps it to the commit those are rebased onto. Every
-	pin a replayed commit sets is rewritten to its rebased copy. On failure
-	every touched repository is restored to where it was.
+	pin a replayed commit sets is rewritten to its rebased copy. A submodule
+	that lacks its target fetches its origin first. On failure every touched
+	repository is restored to where it was.
 	"""
 	branch = current_branch(source)
 	original = resolved_ref(source, "HEAD")
@@ -2525,7 +2526,10 @@ def rewrite_project_history(source, commits, onto, ranges, targets):
 	for path, (older, _) in ranges.items():
 		target = targets.get(path)
 		if target is not None and target != older:
-			protect_worktrees_from_submodule_target(source / path, target)
+			module = source / path
+			if resolved_ref(module, target) is None:
+				fetch_remote(module, "origin")
+			protect_worktrees_from_submodule_target(module, target)
 	with git_safe_termination():
 		return replay_project_history(
 			source, commits, onto, ranges, targets, branch, original,
@@ -3009,32 +3013,32 @@ def patch_ids(repo, revisions):
 	return dict(zip(listed[1::2], listed[0::2]))
 
 
-def absorbed_branch(repo, pin, tip, record, path, verbatim=False):
+def absorbed_branch(repo, pin, tip, record, path):
 	"""Whether every commit of a submodule project branch is already in pin.
 
 	A project branch left over from an earlier cycle, whose commits the base
 	took in under new hashes, rebases onto pin as pin itself. A tip that is
-	pin's ancestor is not a leftover; callers handle it first. A commit the
-	base took in with a hand-resolved diff has another patch, so such a
-	leftover counts only when the performer, having compared it with pin,
-	put the line `<tip> <pin> <path>` for exactly these values in record,
-	the task's `.local/absorbed`. With verbatim, patches must also match in
-	whitespace, and a merge or an empty commit has no patch id, so it needs
-	that line too. Without a record (None) only the automatic test applies.
+	pin's ancestor is not a leftover; callers handle it first. Each leftover
+	commit counts as carried only when git cherry finds it in pin and pin
+	has the same patch id for it, spaces included. A commit the base took in
+	with a hand-resolved diff, or with other spaces, has another patch, and
+	a merge or an empty commit has no patch id. Such a leftover counts only
+	when the performer, having compared it with pin, put the line
+	`<tip> <pin> <path>` for exactly these values in record, the task's
+	`.local/absorbed`. Without a record (None) only the automatic test
+	applies.
 	"""
 	if tip is None or is_ancestor(repo, tip, pin):
 		return False
-	if verbatim:
+	if not any(
+		line.startswith("+")
+		for line in run_git(repo, "cherry", pin, tip).stdout.splitlines()
+	):
 		carried = set(patch_ids(repo, f"{tip}..{pin}").values())
 		own = patch_ids(repo, f"{pin}..{tip}")
 		commits = run_git(repo, "rev-list", f"{pin}..{tip}").stdout.split()
 		if all(own.get(commit) in carried for commit in commits):
 			return True
-	elif not any(
-		line.startswith("+")
-		for line in run_git(repo, "cherry", pin, tip).stdout.splitlines()
-	):
-		return True
 	if record is None:
 		return False
 	try:
@@ -3063,7 +3067,7 @@ def ensure_module_work_kept(source, path, slug, pin, tip, head, previous, record
 		old = gitlink_at(source, commit, path)
 		if old is not None and is_ancestor(module, tip, old):
 			return
-	if not absorbed_branch(module, pin, tip, record, path, verbatim=True):
+	if not absorbed_branch(module, pin, tip, record, path):
 		raise WorkspaceError(
 			f"{path} branch {slug} has commits the rebased pin lacks\n"
 			f"{path}: tip {tip}, pin {pin}"
@@ -3192,7 +3196,7 @@ def command_project_push(args):
 			or live_branch_tip(source, MIRROR_REMOTE, project) == head
 		):
 			push_branch(module, "origin", pin, project, lease=tip, **retry)
-		elif absorbed_branch(module, pin, tip, record, path, verbatim=args.rewritten):
+		elif absorbed_branch(module, pin, tip, record, path):
 			# Rebasing the leftover onto the pin drops all of its commits.
 			push_branch(module, "origin", pin, project, lease=tip, **retry)
 		else:

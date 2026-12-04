@@ -9034,6 +9034,26 @@ class ProjectBranchTest(unittest.TestCase):
 		self.assertEqual(self.shared_tip(), git(first, "rev-parse", "HEAD"))
 		self.assertEqual(git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"), release_pin)
 
+	def test_switch_refresh_fetches_a_new_module_pin_it_replays_onto(self):
+		first = self.clone("first")
+		slot = self.switch_slot()
+		write_project_task(slot, TASK_A, PROJECT, "approved", "2026-10-28")
+		start = git(first, "rev-parse", "HEAD:dep")
+		commit_task(first, TASK_A, "first.txt", "first-module.txt")
+		git(first, "push", "--quiet", "private", f"HEAD:refs/heads/{PROJECT}")
+		release_pin = self.stage_module_release(start)
+		release = self.public_release(first, alpha=False)
+		# The release moves dep to a commit this checkout has not fetched.
+		self.assertIsNone(workspace.resolved_ref(first / "dep", release_pin))
+
+		refresh = self.switch(first, slot, PROJECT)["base_refresh"]
+		self.assertNotIn("error", refresh)
+		self.assertEqual(refresh["onto"], "origin/dev")
+		self.assertEqual(git(first, "rev-parse", "HEAD^"), release)
+		self.assertEqual(self.shared_tip(), git(first, "rev-parse", "HEAD"))
+		pin = git(first, "rev-parse", "HEAD:dep")
+		self.assertEqual(git(first / "dep", "rev-parse", f"{pin}^"), release_pin)
+
 	def test_switch_moves_a_project_onto_alpha_when_its_task_needs_it(self):
 		first = self.clone("first")
 		slot = self.switch_slot()
@@ -9782,11 +9802,12 @@ class ProjectBranchTest(unittest.TestCase):
 		self.push(second, second_slot, "xps-second", TASK_B)
 		self.assertEqual(git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"), pin)
 
-	def leave_absorbed_module_branch(self, genuine=False, resolved=False):
+	def leave_absorbed_module_branch(self, genuine=False, resolved=False, spaced=False):
 		"""An earlier cycle's dep project branch the base took in under new hashes.
 
 		With resolved, the base's copy of the earlier fix wraps its line, as a
-		hand-resolved conflict leaves it, so its patch differs.
+		hand-resolved conflict leaves it, so its patch differs. With spaced,
+		that copy differs from the fix only by a space.
 		"""
 		work = self.root / "leftover"
 		git(self.root, "clone", "--quiet", str(self.dep), str(work))
@@ -9804,8 +9825,9 @@ class ProjectBranchTest(unittest.TestCase):
 		write_file(work, "master.txt", "master\n")
 		git(work, "add", "master.txt")
 		git(work, "commit", "-m", "Advance module master")
-		if resolved:
-			write_file(work, "earlier.txt", "if (resolved) {\n\tearlier\n}\n")
+		if resolved or spaced:
+			copy = "ear lier\n" if spaced else "if (resolved) {\n\tearlier\n}\n"
+			write_file(work, "earlier.txt", copy)
 			git(work, "add", "earlier.txt")
 			git(work, "commit", "-C", earlier)
 		else:
@@ -9871,6 +9893,30 @@ class ProjectBranchTest(unittest.TestCase):
 		with self.assertRaisesRegex(workspace.WorkspaceError, "moved since project-sync"):
 			self.push(first, slot, "xps-first", TASK_A)
 		self.assertEqual(git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"), leftover)
+
+	def test_push_keeps_a_module_commit_that_differs_from_the_pin_only_in_spaces(self):
+		leftover, _ = self.leave_absorbed_module_branch(spaced=True)
+		first = self.clone("first")
+		slot = project_slot(self.root, TASK_A, "xps-first")
+		begin_task(first, TASK_A)
+		commit_task(first, TASK_A, "first.txt", "first-module.txt")
+		pin = git(first, "rev-parse", "HEAD:dep")
+		# git cherry takes the leftover for the pin's copy, as it ignores spaces.
+		self.assertEqual(git(first / "dep", "cherry", pin, leftover), f"- {leftover}")
+		result = self.sync(first, slot, "xps-first", TASK_A)
+		pin = git(first, "rev-parse", "HEAD:dep")
+		published = self.shared_tip()
+		refusal = None
+		try:
+			self.push(first, slot, "xps-first", TASK_A)
+		except workspace.WorkspaceError as error:
+			refusal = str(error)
+		self.assertEqual(git(self.dep, "rev-parse", f"refs/heads/{PROJECT}"), leftover)
+		self.assertEqual(self.shared_tip(), published)
+		self.assertTrue(result["synced"])
+		self.assertIsNotNone(refusal)
+		self.assertIn("dep branch net moved since project-sync", refusal)
+		self.assertIn(f"dep: tip {leftover}, pin {pin}", refusal)
 
 	def test_a_rewritten_push_keeps_a_module_commit_the_rebased_pin_lacks(self):
 		first = self.clone("first")
