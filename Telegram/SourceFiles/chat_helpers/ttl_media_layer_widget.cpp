@@ -384,11 +384,11 @@ void ShowTTLMediaLayerWidget(
 	auto stops = rpl::lifetime();
 	const auto media = item->media();
 	const auto document = media ? media->document() : nullptr;
+	const auto fullId = item->fullId();
 	if (!item->out()
 		&& document
 		&& (document->isVoiceMessage() || document->isVideoMessage())) {
 		const auto data = &item->history()->owner();
-		const auto fullId = item->fullId();
 		const auto isRound = document->isVideoMessage();
 		const auto streamable = document->supportsStreaming();
 		const auto failed = stops.make_state<bool>(false);
@@ -453,8 +453,12 @@ void ShowTTLMediaLayerWidget(
 		parent,
 		std::move(preview));
 	layer->lifetime().add(std::move(stops));
-	layer->lifetime().add([] {
-		::Media::Player::instance()->stop(AudioMsgId::Type::Voice);
+	layer->lifetime().add([=] {
+		const auto player = ::Media::Player::instance();
+		const auto current = player->current(AudioMsgId::Type::Voice);
+		if (current.contextId() == fullId) {
+			player->stop(AudioMsgId::Type::Voice);
+		}
 	});
 	Core::App().screenshotProtection().addContentReason(
 		controller->widget(),

@@ -75,6 +75,13 @@ TimeId DurationForTimestampLinks(not_null<DocumentData*> document) {
 QString TimestampLinkBase(
 		not_null<DocumentData*> document,
 		FullMsgId context) {
+	if (document->isVoiceMessage()) {
+		const auto item = document->owner().message(context);
+		const auto media = item ? item->media() : nullptr;
+		if (!item || (!item->out() && media && media->ttlSeconds())) {
+			return QString();
+		}
+	}
 	return QString(
 		"internal:media_timestamp?base=doc%1_%2_%3&t="
 	).arg(document->id).arg(context.peer.value).arg(context.msg.bare);
