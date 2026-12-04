@@ -2889,6 +2889,8 @@ FileChosen EmojiListWidget::lookupChosen(
 		QSize(_customSingleSize, _customSingleSize)
 	) : QRect();
 
+	options.fromStickerSet = over
+		&& (_searchMode ? over->section > 0 : over->section >= _staticCount);
 	return {
 		.document = custom.document,
 		.options = options,

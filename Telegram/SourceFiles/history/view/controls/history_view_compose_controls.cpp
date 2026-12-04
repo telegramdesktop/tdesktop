@@ -32,6 +32,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "calls/group/ui/calls_group_stars_coloring.h"
 #include "calls/group/calls_group_stars_box.h"
 #include "chat_helpers/compose/compose_show.h"
+#include "chat_helpers/emoji_pack_source.h"
 #include "chat_helpers/emoji_suggestions_widget.h"
 #include "chat_helpers/field_autocomplete.h"
 #include "chat_helpers/message_field.h"
@@ -2517,6 +2518,10 @@ void ComposeControls::showForGrab() {
 	showFinished();
 }
 
+bool ComposeControls::hasEmojiFromPack() const {
+	return ChatHelpers::HasEmojiFromPack(_field);
+}
+
 TextWithTags ComposeControls::getTextWithAppliedMarkdown() const {
 	return _field->getTextWithAppliedMarkdown();
 }
@@ -4144,7 +4149,7 @@ void ComposeControls::initTabbedSelector() {
 					_unavailableEmojiPasted(data.document);
 				}
 			} else {
-				Data::InsertCustomEmoji(_field, data.document);
+				ChatHelpers::InsertEmojiFromPicker(_field, data);
 			}
 		} else if (data.needsCaption && _history) {
 			const auto document = data.document;

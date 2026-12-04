@@ -472,6 +472,7 @@ void ScheduledWidget::setupComposeControls() {
 		controller()->hideLayer(anim::type::normal);
 		const auto document = data.document;
 		const auto callback = crl::guard(this, [=](Api::SendOptions options) {
+			options.fromStickerSet = data.options.fromStickerSet;
 			auto messageToSend = Api::MessageToSend(
 				prepareSendAction(options));
 			messageToSend.textWithTags = data.caption;
@@ -797,6 +798,7 @@ void ScheduledWidget::send() {
 }
 
 void ScheduledWidget::send(Api::SendOptions options) {
+	options.fromStickerSet = _composeControls->hasEmojiFromPack();
 	const auto webPageDraft = _composeControls->webPageDraft();
 
 	auto message = Api::MessageToSend(prepareSendAction(options));

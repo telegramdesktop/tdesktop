@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/send_credits_box.h"
 #include "boxes/send_files_box_reply_header.h"
 #include "boxes/send_gif_with_caption_box.h"
+#include "chat_helpers/emoji_pack_source.h"
 #include "chat_helpers/emoji_suggestions_widget.h"
 #include "chat_helpers/field_autocomplete.h"
 #include "chat_helpers/message_field.h"
@@ -2538,7 +2539,7 @@ void SendFilesBox::setupEmojiPanel() {
 			&& !Data::AllowEmojiWithoutPremium(_toPeer, data.document)) {
 			ShowPremiumPreviewBox(_show, PremiumFeature::AnimatedEmoji);
 		} else {
-			Data::InsertCustomEmoji(_caption.data(), data.document);
+			ChatHelpers::InsertEmojiFromPicker(_caption.data(), data);
 		}
 	}, lifetime());
 
@@ -2963,6 +2964,8 @@ void SendFilesBox::send(
 			|| (_limits & SendFilesAllow::Videos);
 		Storage::ApplyModifications(_list, animated);
 		saveSendWaySettings(_wayRemember && _wayRemember->checked());
+		options.fromStickerSet = !_caption->isHidden()
+			&& ChatHelpers::HasEmojiFromPack(_caption.data());
 		options.invertCaption = _invertCaption;
 		options.price = hasPrice() ? _price.current() : 0;
 		if (options.price > 0) {

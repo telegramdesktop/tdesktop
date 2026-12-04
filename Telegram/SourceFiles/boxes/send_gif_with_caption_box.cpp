@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/event_filter.h"
 #include "boxes/premium_preview_box.h"
 #include "chat_helpers/compose/compose_show.h"
+#include "chat_helpers/emoji_pack_source.h"
 #include "chat_helpers/field_autocomplete.h"
 #include "chat_helpers/message_field.h"
 #include "chat_helpers/tabbed_panel.h"
@@ -110,7 +111,7 @@ void SetupCaptionFieldInBox(
 			&& !controller->session().premium()) {
 			ShowPremiumPreviewBox(controller, premiumFeature);
 		} else {
-			Data::InsertCustomEmoji(field, data.document);
+			ChatHelpers::InsertEmojiFromPicker(field, data);
 		}
 	}, field->lifetime());
 
@@ -609,6 +610,7 @@ void CaptionBox(
 			return;
 		}
 		*confirmed = true;
+		options.fromStickerSet = ChatHelpers::HasEmojiFromPack(input);
 		done(std::move(options), textWithTags);
 	};
 	if (cancelled) {

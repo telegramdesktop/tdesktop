@@ -3080,7 +3080,9 @@ base::unique_qptr<Ui::PopupMenu> StickersListWidget::fillContextMenu(
 	auto menu = base::make_unique_q<Ui::PopupMenu>(this, st().menu);
 
 	const auto document = set.stickers[sticker->index].document;
+	const auto fromSet = (set.set != nullptr);
 	const auto send = crl::guard(this, [=](Api::SendOptions options) {
+		options.fromStickerSet = fromSet;
 		_chosen.fire({
 			.document = document,
 			.options = options,
@@ -3336,6 +3338,7 @@ void StickersListWidget::mouseReleaseEvent(QMouseEvent *e) {
 			} else {
 				_chosen.fire({
 					.document = document,
+					.options = { .fromStickerSet = (set.set != nullptr) },
 					.messageSendingFrom = messageSentAnimationInfo(
 						sticker->section,
 						sticker->index,

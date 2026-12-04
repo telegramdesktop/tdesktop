@@ -2514,6 +2514,7 @@ void ChatWidget::send(Api::SendOptions options) {
 		}
 	}
 
+	options.fromStickerSet = _composeControls->hasEmojiFromPack();
 	sendTextWithTags(
 		_composeControls->getTextWithAppliedMarkdown(),
 		true,

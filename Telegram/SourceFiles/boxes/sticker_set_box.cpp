@@ -1694,6 +1694,7 @@ void StickerSetBox::Inner::chosen(
 	const auto animation = options.scheduled
 		? Ui::MessageSendingAnimationFrom()
 		: messageSentAnimationInfo(index, sticker);
+	options.fromStickerSet = true;
 	_show->processChosenSticker({
 		.document = sticker,
 		.options = options,

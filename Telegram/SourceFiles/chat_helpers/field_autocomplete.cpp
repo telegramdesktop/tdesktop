@@ -24,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/components/recent_inline_bots.h"
 #include "data/components/top_peers.h"
 #include "data/stickers/data_stickers.h"
+#include "data/stickers/data_stickers_settings.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
@@ -2160,8 +2161,9 @@ void InitFieldAutocomplete(
 		}
 	}, raw->lifetime());
 
-	peer->owner().stickers().updated(
-		Data::StickersType::Stickers
+	rpl::merge(
+		peer->owner().stickers().updated(Data::StickersType::Stickers),
+		Data::StickerSuggestionsValue() | rpl::skip(1) | rpl::to_empty
 	) | rpl::on_next(updateStickersByEmoji, raw->lifetime());
 
 	QObject::connect(

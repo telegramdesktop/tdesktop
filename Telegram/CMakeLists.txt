@@ -624,6 +624,8 @@ PRIVATE
     chat_helpers/emoji_keywords.h
     chat_helpers/emoji_list_widget.cpp
     chat_helpers/emoji_list_widget.h
+    chat_helpers/emoji_pack_source.cpp
+    chat_helpers/emoji_pack_source.h
     chat_helpers/emoji_picker_overlay.cpp
     chat_helpers/emoji_picker_overlay.h
     chat_helpers/emoji_sets_manager.cpp
@@ -786,6 +788,8 @@ PRIVATE
     data/stickers/data_custom_emoji.h
     data/stickers/data_stickers_set.cpp
     data/stickers/data_stickers_set.h
+    data/stickers/data_stickers_settings.cpp
+    data/stickers/data_stickers_settings.h
     data/stickers/data_stickers.cpp
     data/stickers/data_stickers.h
     data/data_abstract_sparse_ids.h

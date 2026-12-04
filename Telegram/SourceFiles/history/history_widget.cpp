@@ -42,6 +42,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/star_gift_box.h"
 #include "calls/calls_instance.h"
 #include "chat_helpers/bot_keyboard.h"
+#include "chat_helpers/emoji_pack_source.h"
 #include "chat_helpers/emoji_suggestions_widget.h"
 #include "chat_helpers/field_autocomplete.h"
 #include "chat_helpers/message_field.h"
@@ -2652,7 +2653,7 @@ void HistoryWidget::fileChosen(ChatHelpers::FileChosen &&data) {
 					data.document))) {
 			showPremiumToast(data.document);
 		} else if (!_field->isHidden()) {
-			Data::InsertCustomEmoji(_field.data(), data.document);
+			ChatHelpers::InsertEmojiFromPicker(_field.data(), data);
 		}
 	} else if (_history) {
 		if (data.needsCaption) {
@@ -6074,6 +6075,7 @@ void HistoryWidget::send(Api::SendOptions options) {
 		return;
 	}
 
+	options.fromStickerSet = ChatHelpers::HasEmojiFromPack(_field.data());
 	sendTextWithTags(
 		_field->getTextWithAppliedMarkdown(),
 		true,

@@ -62,6 +62,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/components/scheduled_messages.h"
 #include "data/components/welcome_messages.h"
 #include "data/notify/data_notify_settings.h"
+#include "data/stickers/data_stickers_settings.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
@@ -5087,6 +5088,12 @@ void ApiWrap::sendMessage(
 			_session,
 			sending.entities,
 			Api::ConvertOption::SkipLocal);
+		if (action.options.fromStickerSet && Data::DynamicPackOrder()) {
+			sendFlags
+				|= MTPmessages_SendMessage::Flag::f_update_stickersets_order;
+			mediaFlags
+				|= MTPmessages_SendMedia::Flag::f_update_stickersets_order;
+		}
 		if (!sentEntities.v.isEmpty()) {
 			sendFlags |= MTPmessages_SendMessage::Flag::f_entities;
 			mediaFlags |= MTPmessages_SendMedia::Flag::f_entities;
@@ -5602,6 +5609,9 @@ void ApiWrap::sendMediaWithRandomId(
 			? Flag::f_silent
 			: Flag(0))
 		| (!sentEntities.v.isEmpty() ? Flag::f_entities : Flag(0))
+		| ((options.fromStickerSet && Data::DynamicPackOrder())
+			? Flag::f_update_stickersets_order
+			: Flag(0))
 		| (options.scheduled ? Flag::f_schedule_date : Flag(0))
 		| ((options.scheduled && options.scheduleRepeatPeriod)
 			? Flag::f_schedule_repeat_period
@@ -5691,6 +5701,9 @@ void ApiWrap::sendMultiPaidMedia(
 			? Flag::f_silent
 			: Flag(0))
 		| (!sentEntities.v.isEmpty() ? Flag::f_entities : Flag(0))
+		| ((options.fromStickerSet && Data::DynamicPackOrder())
+			? Flag::f_update_stickersets_order
+			: Flag(0))
 		| (options.scheduled ? Flag::f_schedule_date : Flag(0))
 		| (options.scheduleRepeatPeriod
 			? Flag::f_schedule_repeat_period
@@ -5851,6 +5864,9 @@ void ApiWrap::sendAlbumIfReady(not_null<SendingAlbum*> album) {
 	}
 	using Flag = MTPmessages_SendMultiMedia::Flag;
 	const auto flags = Flag(0)
+		| ((album->options.fromStickerSet && Data::DynamicPackOrder())
+			? Flag::f_update_stickersets_order
+			: Flag(0))
 		| (replyTo ? Flag::f_reply_to : Flag(0))
 		| (ShouldSendSilent(history->peer, album->options)
 			? Flag::f_silent

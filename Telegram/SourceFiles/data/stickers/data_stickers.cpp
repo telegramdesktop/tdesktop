@@ -13,8 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/abstract_box.h" // Ui::show().
 #include "boxes/premium_limits_box.h"
 #include "chat_helpers/compose/compose_show.h"
-#include "core/application.h"
-#include "core/core_settings.h"
+#include "data/stickers/data_stickers_settings.h"
 #include "data/data_document.h"
 #include "data/data_premium_limits.h"
 #include "data/data_session.h"
@@ -1364,6 +1363,12 @@ std::vector<not_null<DocumentData*>> Stickers::getListByEmoji(
 		std::vector<EmojiPtr> emoji,
 		uint64 seed,
 		bool forceAllResults) {
+	const auto suggestions = forceAllResults
+		? StickerSuggestions::All
+		: GetStickerSuggestions();
+	if (suggestions == StickerSuggestions::None) {
+		return {};
+	}
 	auto all = base::flat_set<EmojiPtr>();
 	for (const auto &one : emoji) {
 		all.emplace(one->original());
@@ -1467,7 +1472,7 @@ std::vector<not_null<DocumentData*>> Stickers::getListByEmoji(
 		session().api().requestStickerSets();
 	}
 
-	if (forceAllResults || Core::App().settings().suggestStickersByEmoji()) {
+	if (suggestions == StickerSuggestions::All) {
 		const auto key = ranges::accumulate(
 			all,
 			QString(),
