@@ -8,6 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_sticker_packs.h"
 
 #include "apiwrap.h"
+#include "base/algorithm.h"
+#include "base/unixtime.h"
 #include "boxes/share_box.h"
 #include "boxes/sticker_set_box.h"
 #include "chat_helpers/compose/compose_show.h"
@@ -69,6 +71,7 @@ struct Entry {
 	uint64 accessHash = 0;
 	QString name;
 	int count = 0;
+	TimeId installDate = 0;
 	DocumentData *cover = nullptr;
 	Storage::Cache::Key thumbnailKey;
 	DocumentId thumbnailId = 0;
@@ -77,6 +80,17 @@ struct Entry {
 
 	friend bool operator==(const Entry &, const Entry &) = default;
 };
+
+QString PackStatus(Type type, const Entry &entry) {
+	auto status = ((type == Type::Emoji)
+		? tr::lng_custom_emoji_count
+		: tr::lng_stickers_count)(tr::now, lt_count, entry.count);
+	if (entry.installDate > 1) {
+		const auto date = base::unixtime::parse(entry.installDate).date();
+		status.append(u" · "_q).append(langDayOfMonth(date));
+	}
+	return status;
+}
 
 class PackRow final : public Ui::SettingsButton {
 public:
@@ -105,7 +119,7 @@ private:
 	const not_null<Window::SessionController*> _controller;
 	const Type _type;
 	const Entry _entry;
-	const QString _count;
+	const QString _status;
 	Ui::Text::String _name;
 	Ui::RpWidget *_action = nullptr;
 	std::unique_ptr<Ui::RoundCheckbox> _check;
@@ -132,6 +146,7 @@ private:
 	[[nodiscard]] Data::StickersSet *lookup(uint64 id) const;
 	[[nodiscard]] Data::StickersSetsOrder order() const;
 	[[nodiscard]] std::vector<Entry> entries() const;
+	[[nodiscard]] bool reorderExistingRows(const std::vector<Entry> &data);
 	void scheduleRefresh();
 	void refresh();
 	void refreshRecent();
@@ -194,9 +209,7 @@ PackRow::PackRow(
 , _controller(controller)
 , _type(type)
 , _entry(entry)
-, _count(((type == Type::Emoji)
-	? tr::lng_custom_emoji_count
-	: tr::lng_stickers_count)(tr::now, lt_count, entry.count))
+, _status(PackStatus(type, entry))
 , _name(st::stickersRowItem.nameStyle, entry.name) {
 }
 
@@ -248,7 +261,7 @@ Ui::AccessibilityState PackRow::accessibilityState() const {
 }
 
 QString PackRow::accessibilityName() {
-	return _entry.name + u", "_q + _count;
+	return _entry.name + u", "_q + _status;
 }
 
 int PackRow::resizeGetHeight(int width) {
@@ -431,7 +444,7 @@ void PackRow::paintEvent(QPaintEvent *e) {
 		st.statusPosition.x(),
 		st.statusPosition.y(),
 		width(),
-		st::contactsStatusFont->elided(_count, std::max(available, 0)));
+		st::contactsStatusFont->elided(_status, std::max(available, 0)));
 }
 
 PackList::PackList(
@@ -539,6 +552,7 @@ std::vector<Entry> PackList::entries() const {
 			.accessHash = set->accessHash,
 			.name = set->title,
 			.count = set->count,
+			.installDate = (_list == List::Installed) ? set->installDate : 0,
 			.cover = (_list == List::Featured)
 				? nullptr
 				: set->lookupThumbnailDocument(),
@@ -564,6 +578,35 @@ void PackList::scheduleRefresh() {
 	});
 }
 
+bool PackList::reorderExistingRows(const std::vector<Entry> &data) {
+	if (_list != List::Installed
+		|| !std::is_permutation(
+			begin(_entries),
+			end(_entries),
+			begin(data),
+			end(data))) {
+		return false;
+	}
+	if (_reorder) {
+		_reorder->cancel();
+	}
+	const auto first = begin(_entries);
+	const auto end = _entries.end();
+	for (auto to = 0, size = int(data.size()); to != size; ++to) {
+		if (_entries[to] == data[to]) {
+			continue;
+		}
+		const auto i = std::find(first + to, end, data[to]);
+		const auto from = int(i - first);
+		_rows->reorderRows(from, to);
+		base::reorder(_entries, from, to);
+	}
+	if (_reorder && (!_selection || !_selection->active())) {
+		_reorder->start();
+	}
+	return true;
+}
+
 void PackList::refresh() {
 	if (_dragging) {
 		return;
@@ -575,7 +618,8 @@ void PackList::refresh() {
 	if (_list == List::FeaturedPreview && !_expanded && count > 3) {
 		data.resize(3);
 	}
-	if (_entries != data || _rowsQuery != _query) {
+	if ((_entries != data || _rowsQuery != _query)
+		&& !reorderExistingRows(data)) {
 		_rowsQuery = _query;
 		_reorder = nullptr;
 		_rows->clear();
@@ -651,9 +695,12 @@ void PackList::refresh() {
 					_dragging = true;
 				} else if (_dragging) {
 					if (update.state == State::Applied) {
-						move(
-							_entries[update.oldPosition].id,
-							_entries[update.newPosition].id);
+						const auto from = update.oldPosition;
+						const auto to = update.newPosition;
+						const auto id = _entries[from].id;
+						const auto target = _entries[to].id;
+						base::reorder(_entries, from, to);
+						move(id, target);
 					}
 					Ui::PostponeCall(_rows.get(), [=] {
 						_dragging = false;

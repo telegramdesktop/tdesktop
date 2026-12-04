@@ -1901,7 +1901,7 @@ void ApiWrap::saveStickerSets(
 		}
 	}
 
-	orderRef.clear();
+	const auto previousOrder = base::take(orderRef);
 	for (const auto setId : std::as_const(localOrder)) {
 		auto it = sets.find(setId);
 		if (it == sets.cend()) {
@@ -1932,7 +1932,8 @@ void ApiWrap::saveStickerSets(
 		}
 		orderRef.push_back(setId);
 		set->flags |= Flag::Installed;
-		if (!set->installDate) {
+		if (!set->installDate
+			&& (archived || !previousOrder.contains(setId))) {
 			set->installDate = base::unixtime::now();
 		}
 	}

@@ -1680,10 +1680,7 @@ not_null<StickersSet*> Stickers::feedSet(const MTPStickerSet &info) {
 				| SetFlag::Special
 				| SetFlag::Installed);
 		set->flags = flags | clientFlags;
-		const auto installDate = data.vinstalled_date();
-		set->installDate = installDate
-			? (installDate->v ? installDate->v : base::unixtime::now())
-			: TimeId(0);
+		set->installDate = data.vinstalled_date().value_or_empty();
 		if (set->count != data.vcount().v
 			|| set->hash != data.vhash().v
 			|| set->emoji.empty()) {
