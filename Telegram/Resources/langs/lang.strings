@@ -5022,13 +5022,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_sticker_pack_create" = "Create Sticker Pack";
 "lng_sticker_pack_create_emoji" = "Create Emoji Pack";
 "lng_sticker_pack_name" = "Pack name";
-"lng_sticker_pack_link" = "Link name (optional)";
-"lng_sticker_pack_invalid_link" = "Start with a letter. Use English letters, numbers and single underscores.";
-"lng_sticker_pack_rejected_link" = "This link name isn’t available. Try a different one.";
-"lng_sticker_pack_taken" = "This link name is taken. Try another.";
-"lng_sticker_pack_empty" = "Choose a matching emoji for each sticker in the editor.";
-"lng_sticker_pack_move_earlier" = "Move Earlier";
-"lng_sticker_pack_move_later" = "Move Later";
+"lng_sticker_pack_link" = "Short link name (optional)";
 "lng_sticker_pack_publish" = "Publish Pack";
 "lng_sticker_pack_discard" = "Discard this pack draft?";
 "lng_sticker_pack_preparing" = "Preparing pack…";

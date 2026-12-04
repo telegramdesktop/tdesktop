@@ -418,6 +418,9 @@ void CreateMediaBox(
 	const auto state = box->lifetime().make_state<State>();
 	const auto session = &show->session();
 
+	if (args.target.prepared) {
+		box->setCloseByOutsideClick(false);
+	}
 	box->setTitle(isEmoji
 		? tr::lng_emoji_create_image_title()
 		: tr::lng_stickers_create_image_title());
@@ -507,11 +510,15 @@ void CreateMediaBox(
 				QSize dimensions,
 				crl::time videoDuration) {
 			if (target.prepared) {
+				const auto previewSide = std::min(kPreviewSide, side);
 				auto prepared = PreparedSticker{
 					.bytes = std::move(bytes),
 					.dimensions = dimensions,
 					.emoji = emoji,
-					.preview = image,
+					.preview = image.scaled(
+						Size(previewSide),
+						Qt::KeepAspectRatio,
+						Qt::SmoothTransformation),
 					.videoDuration = videoDuration,
 				};
 				target.prepared(std::move(prepared));
@@ -761,7 +768,7 @@ void RunVideoEditorAndCreate(
 		std::move(initial));
 }
 
-void RunImageEditorAndCreate(
+bool RunImageEditorAndCreate(
 		std::shared_ptr<ChatHelpers::Show> show,
 		CreateMediaTarget target,
 		QImage image,
@@ -769,7 +776,7 @@ void RunImageEditorAndCreate(
 	auto state = PrepareEditorState(std::move(image), kStickerSide);
 	if (!state) {
 		show->showToast(tr::lng_stickers_create_open_failed(tr::now));
-		return;
+		return false;
 	}
 	if (type != Data::StickersType::Stickers) {
 		state->originalRatio = 0.;
@@ -780,6 +787,38 @@ void RunImageEditorAndCreate(
 		std::move(state),
 		type,
 		{});
+	return true;
+}
+
+bool RunFileEditorAndCreate(
+		std::shared_ptr<ChatHelpers::Show> show,
+		CreateMediaTarget target,
+		const QString &path,
+		Data::StickersType type,
+		std::shared_ptr<QTemporaryFile> file = nullptr) {
+	auto image = LoadImageFromFile(path);
+	if (image.isNull() && target.prepared) {
+		const auto info = Media::Video::ReadFileInfo(path);
+		if (info.valid()) {
+			auto video = std::make_shared<StickerVideoSource>();
+			video->file = std::move(file);
+			video->path = path;
+			video->info = info;
+			video->editorData = VideoStickerEditorData(type);
+			ShowVideoEditorThenCreate(
+				show,
+				std::move(target),
+				std::move(video),
+				type,
+				{});
+			return true;
+		}
+	}
+	return RunImageEditorAndCreate(
+		std::move(show),
+		std::move(target),
+		std::move(image),
+		type);
 }
 
 void ChooseImageThenCreate(
@@ -788,39 +827,36 @@ void ChooseImageThenCreate(
 		Data::StickersType type) {
 	const auto parent = QPointer<QWidget>(show->toastParent());
 	const auto draft = bool(target.prepared);
-
 	const auto onChosen = [=, target = std::move(target)](
 			FileDialog::OpenResult &&result) mutable {
-		if (result.paths.isEmpty() && result.remoteContent.isEmpty()) {
-			return;
-		}
-		const auto path = result.paths.isEmpty()
-			? QString()
-			: result.paths.front();
-		auto image = path.isEmpty()
-			? QImage::fromData(result.remoteContent)
-			: LoadImageFromFile(path);
-		if (image.isNull() && target.prepared && !path.isEmpty()) {
-			const auto info = Media::Video::ReadFileInfo(path);
-			if (info.valid()) {
-				auto video = std::make_shared<StickerVideoSource>();
-				video->path = path;
-				video->info = info;
-				video->editorData = VideoStickerEditorData(type);
-				ShowVideoEditorThenCreate(
-					show,
-					std::move(target),
-					std::move(video),
-					type,
-					{});
-				return;
+		if (!result.paths.isEmpty()) {
+			RunFileEditorAndCreate(
+				show,
+				std::move(target),
+				result.paths.front(),
+				type);
+		} else if (!result.remoteContent.isEmpty()) {
+			auto image = QImage::fromData(result.remoteContent);
+			if (image.isNull() && draft) {
+				const auto file = WriteStickerTempFile(
+					result.remoteContent,
+					u"media"_q);
+				if (file) {
+					RunFileEditorAndCreate(
+						show,
+						std::move(target),
+						file->fileName(),
+						type,
+						file);
+					return;
+				}
 			}
+			RunImageEditorAndCreate(
+				show,
+				std::move(target),
+				std::move(image),
+				type);
 		}
-		RunImageEditorAndCreate(
-			show,
-			std::move(target),
-			std::move(image),
-			type);
 	};
 
 	FileDialog::GetOpenPath(
@@ -952,6 +988,30 @@ void OpenPrepareStickerFlow(
 	ChooseImageThenCreate(
 		std::move(show),
 		{ .prepared = std::move(prepared) },
+		type);
+}
+
+void OpenPrepareStickerFlow(
+		std::shared_ptr<ChatHelpers::Show> show,
+		Data::StickersType type,
+		QImage image,
+		Fn<void(PreparedSticker)> prepared) {
+	RunImageEditorAndCreate(
+		std::move(show),
+		{ .prepared = std::move(prepared) },
+		std::move(image),
+		type);
+}
+
+bool OpenPrepareStickerFlow(
+		std::shared_ptr<ChatHelpers::Show> show,
+		Data::StickersType type,
+		QString path,
+		Fn<void(PreparedSticker)> prepared) {
+	return RunFileEditorAndCreate(
+		std::move(show),
+		{ .prepared = std::move(prepared) },
+		path,
 		type);
 }
 

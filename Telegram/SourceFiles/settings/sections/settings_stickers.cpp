@@ -366,7 +366,6 @@ void FillStickers(
 		rpl::single() | rpl::then(stickers->updated(emoji)) | rpl::map([=] {
 			return int(stickers->emojiSetsOrder().size());
 		}));
-	builder.addSkip();
 	AddPackCreator(builder, type);
 	builder.addSkip();
 	builder.addSubsectionTitle(tr::lng_menu_settings());

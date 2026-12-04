@@ -34,6 +34,14 @@ inline constexpr auto kStickersInOwnedSetMax = 120;
 inline constexpr auto kEmojiInOwnedSetMax = 200;
 inline constexpr auto kEmojiStickerSideMax = 100;
 
+[[nodiscard]] MTPInputStickerSetItem MakeStickerSetItem(
+	const MTPInputDocument &document,
+	const QString &emoji);
+
+[[nodiscard]] bool RefreshStickerFileReferences(
+	const std::vector<not_null<DocumentData*>> &documents,
+	Fn<void()> done);
+
 void AddExistingStickerToSet(
 	not_null<Main::Session*> session,
 	const StickerSetIdentifier &set,
@@ -106,7 +114,6 @@ public:
 private:
 	void uploadReady(const MTPInputFile &file);
 	void uploadFailed();
-	void uploadProgressed();
 
 	const not_null<Main::Session*> _session;
 	StickerSetIdentifier _set;
@@ -118,7 +125,6 @@ private:
 	MTP::Sender _api;
 	rpl::lifetime _uploadLifetime;
 	FullMsgId _uploadId;
-	DocumentId _documentId = 0;
 	mtpRequestId _requestId = 0;
 
 	Fn<void(MTPInputDocument)> _done;
