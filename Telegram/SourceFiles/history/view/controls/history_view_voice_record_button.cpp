@@ -75,10 +75,9 @@ VoiceRecordButton::~VoiceRecordButton() = default;
 
 void VoiceRecordButton::requestPaintLevel(quint16 level) {
 	if (_blobsHideLastTime) {
-		 return;
+		return;
 	}
 	_blobs->setLevel(level);
-	refreshBubble(false);
 }
 
 float64 VoiceRecordButton::currentLevel() const {
