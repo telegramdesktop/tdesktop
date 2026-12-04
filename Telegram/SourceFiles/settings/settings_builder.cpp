@@ -61,6 +61,7 @@ BuildHelper::BuildHelper(
 		.showOther = std::move(showOther),
 		.isPaused = isPaused,
 		.highlights = highlights,
+		.showFinished = rpl::duplicate(showFinished),
 	});
 	_method(builder);
 
@@ -467,6 +468,12 @@ Fn<void(Type)> SectionBuilder::showOther() const {
 	}, [](const SearchContext &) -> Fn<void(Type)> {
 		return nullptr;
 	});
+}
+
+rpl::producer<> SectionBuilder::showFinishes() const {
+	return v::match(_context, [](const WidgetContext &ctx) {
+		return rpl::duplicate(ctx.showFinished);
+	}, [](const SearchContext &) { return rpl::producer<>(); });
 }
 
 HighlightRegistry *SectionBuilder::highlights() const {

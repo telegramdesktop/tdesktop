@@ -1,0 +1,975 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#include "settings/sections/settings_sticker_packs.h"
+
+#include "apiwrap.h"
+#include "boxes/share_box.h"
+#include "boxes/sticker_set_box.h"
+#include "chat_helpers/compose/compose_show.h"
+#include "chat_helpers/stickers_list_widget.h"
+#include "chat_helpers/stickers_lottie.h"
+#include "data/stickers/data_custom_emoji.h"
+#include "data/stickers/data_stickers_settings.h"
+#include "data/data_document.h"
+#include "data/data_document_media.h"
+#include "data/data_file_origin.h"
+#include "data/data_session.h"
+#include "lang/lang_keys.h"
+#include "lottie/lottie_animation.h"
+#include "lottie/lottie_single_player.h"
+#include "main/main_session.h"
+#include "media/clip/media_clip_reader.h"
+#include "settings/sections/settings_premium.h"
+#include "settings/sections/settings_sticker_pack_selection.h"
+#include "ui/boxes/confirm_box.h"
+#include "ui/chat/attach/attach_prepare.h"
+#include "ui/image/image.h"
+#include "ui/text/text_utilities.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/popup_menu.h"
+#include "ui/widgets/shadow.h"
+#include "ui/wrap/vertical_layout.h"
+#include "ui/wrap/vertical_layout_reorder.h"
+#include "ui/dynamic_image.h"
+#include "ui/dynamic_thumbnails.h"
+#include "ui/painter.h"
+#include "ui/power_saving.h"
+#include "ui/rect.h"
+#include "ui/ui_utility.h"
+#include "ui/vertical_list.h"
+#include "window/window_session_controller.h"
+
+#include "styles/style_boxes.h"
+#include "styles/style_chat_helpers.h"
+#include "styles/style_layers.h"
+#include "styles/style_menu_icons.h"
+#include "styles/style_settings.h"
+
+namespace Settings {
+namespace {
+
+using Type = Data::StickersType;
+using List = StickerPacksList;
+using Flag = Data::StickersSetFlag;
+
+struct Entry {
+	uint64 id = 0;
+	uint64 accessHash = 0;
+	QString name;
+	int count = 0;
+	DocumentData *cover = nullptr;
+	Storage::Cache::Key thumbnailKey;
+	DocumentId thumbnailId = 0;
+	bool installed = false;
+	bool unread = false;
+
+	friend bool operator==(const Entry &, const Entry &) = default;
+};
+
+class PackRow final : public Ui::SettingsButton {
+public:
+	PackRow(
+		QWidget *parent,
+		not_null<Window::SessionController*> controller,
+		Type type,
+		const Entry &entry);
+
+	void setAction(not_null<Ui::AbstractButton*> action);
+	[[nodiscard]] QString accessibilityName() override;
+
+protected:
+	int resizeGetHeight(int width) override;
+	void paintEvent(QPaintEvent *e) override;
+
+private:
+	void loadCover();
+	void setPlayer(std::unique_ptr<Lottie::SinglePlayer> player);
+	void readSetCover(not_null<Data::StickersSet*> set);
+
+	const not_null<Window::SessionController*> _controller;
+	const Type _type;
+	const Entry _entry;
+	const QString _count;
+	Ui::Text::String _name;
+	Ui::AbstractButton *_action = nullptr;
+	std::shared_ptr<Ui::DynamicImage> _cover;
+	QImage _setCover;
+	std::unique_ptr<Lottie::SinglePlayer> _player;
+	bool _requested = false;
+
+};
+
+class PackList final {
+public:
+	PackList(
+		not_null<Ui::VerticalLayout*> container,
+		not_null<Window::SessionController*> controller,
+		Type type,
+		List list);
+
+	[[nodiscard]] rpl::producer<bool> hasPacks() const;
+
+private:
+	[[nodiscard]] Data::StickersSet *lookup(uint64 id) const;
+	[[nodiscard]] Data::StickersSetsOrder order() const;
+	[[nodiscard]] std::vector<Entry> entries() const;
+	void scheduleRefresh();
+	void refresh();
+	void refreshRecent();
+	void confirmClearRecent();
+	void updateFooter(int count);
+	void loadArchived();
+	void setupSearch(not_null<Ui::VerticalLayout*> container);
+	void loadTrending();
+	void appendSets(
+		Data::StickersSetsOrder &to,
+		const QVector<MTPStickerSetCovered> &sets);
+	void showPack(uint64 id);
+	void addPack(uint64 id);
+	void changePack(not_null<Data::StickersSet*> set, bool archive);
+	void showMenu(
+		not_null<Ui::RpWidget*> anchor,
+		uint64 id,
+		std::optional<QPoint> cursor = std::nullopt);
+	void move(uint64 id, uint64 target);
+
+	const not_null<Window::SessionController*> _controller;
+	const not_null<Main::Session*> _session;
+	const Type _type;
+	const List _list;
+	Ui::VerticalLayout * const _recent;
+	const not_null<Ui::VerticalLayout*> _rows;
+	const not_null<Ui::VerticalLayout*> _footer;
+	std::unique_ptr<Ui::VerticalLayoutReorder> _reorder;
+	std::vector<Entry> _entries;
+	std::optional<Entry> _recentEntry;
+	MTP::Sender _api;
+	const std::shared_ptr<base::flat_set<uint64>> _changing
+		= std::make_shared<base::flat_set<uint64>>();
+	Data::StickersSetsOrder _archived;
+	Data::StickersSetsOrder _olderFeatured;
+	Data::StickersSetsOrder _searchResults;
+	QString _query;
+	base::Timer _searchDelay;
+	int _featuredOffset = 0;
+	uint64 _offset = 0;
+	mtpRequestId _request = 0;
+	bool _expanded = false;
+	bool _finished = false;
+	bool _failed = false;
+	bool _scheduled = false;
+	bool _dragging = false;
+	rpl::variable<bool> _hasPacks;
+	rpl::lifetime _lifetime;
+
+};
+
+PackRow::PackRow(
+	QWidget *parent,
+	not_null<Window::SessionController*> controller,
+	Type type,
+	const Entry &entry)
+: SettingsButton(parent, nullptr, st::settingsButton)
+, _controller(controller)
+, _type(type)
+, _entry(entry)
+, _count(((type == Type::Emoji)
+	? tr::lng_custom_emoji_count
+	: tr::lng_stickers_count)(tr::now, lt_count, entry.count))
+, _name(st::stickersRowItem.nameStyle, entry.name) {
+}
+
+void PackRow::setAction(not_null<Ui::AbstractButton*> action) {
+	_action = action;
+	rpl::combine(sizeValue(), action->sizeValue()) | rpl::on_next([=] {
+		action->moveToRight(
+			st::settingsButtonNoIcon.padding.right(),
+			(height() - action->height()) / 2);
+	}, action->lifetime());
+}
+
+QString PackRow::accessibilityName() {
+	return _entry.name + u", "_q + _count;
+}
+
+int PackRow::resizeGetHeight(int width) {
+	return st::stickersRowItem.height;
+}
+
+QImage DecodeSetCover(StickerType type, const QByteArray &content) {
+	if (type == StickerType::Webm) {
+		auto info = Media::Clip::PrepareForSending({}, content);
+		using Video = Ui::PreparedFileInformation::Video;
+		return v::get<Video>(info.media).thumbnail;
+	}
+	return Lottie::ReadThumbnail(content);
+}
+
+void PackRow::setPlayer(std::unique_ptr<Lottie::SinglePlayer> player) {
+	if (!player) {
+		return;
+	}
+	_player = std::move(player);
+	_player->updates() | rpl::on_next([=] { update(); }, lifetime());
+	rpl::merge(
+		_controller->uiShow()->pauseChanged(),
+		PowerSaving::Changes()
+	) | rpl::on_next([=] { update(); }, lifetime());
+	update();
+}
+
+void PackRow::readSetCover(not_null<Data::StickersSet*> set) {
+	const auto media = set->createThumbnailView();
+	const auto type = set->thumbnailType();
+	set->loadThumbnail();
+	rpl::single(rpl::empty) | rpl::then(
+		set->session().downloaderTaskFinished()
+	) | rpl::filter([=] {
+		return media->image() || !media->content().isEmpty();
+	}) | rpl::take(1) | rpl::on_next([=] {
+		if (const auto image = media->image()) {
+			_setCover = image->original();
+			update();
+		} else if (type == StickerType::Tgs) {
+			const auto size = Size(st::stickersRowItem.photoSize);
+			auto player = ChatHelpers::LottieThumbnail(
+				media.get(),
+				nullptr,
+				ChatHelpers::StickerLottieSize::SetsListThumbnail,
+				size * style::DevicePixelRatio());
+			setPlayer(std::move(player));
+		} else {
+			const auto weak = base::make_weak(this);
+			const auto content = media->content();
+			crl::async([=] {
+				auto image = DecodeSetCover(type, content);
+				crl::on_main(weak, [=, image = std::move(image)] {
+					_setCover = image;
+					update();
+				});
+			});
+		}
+	}, lifetime());
+}
+
+void PackRow::loadCover() {
+	auto &session = _controller->session();
+	auto &api = session.api();
+	const auto &sets = session.data().stickers().sets();
+	const auto i = sets.find(_entry.id);
+	const auto hasThumbnail = i != sets.end() && i->second->hasThumbnail();
+	if (hasThumbnail) {
+		readSetCover(i->second.get());
+	}
+	const auto setDocument = [=](not_null<DocumentData*> document) {
+		_cover = Ui::MakeDocumentThumbnailFit(
+			document,
+			Data::FileOriginStickerSet(_entry.id, _entry.accessHash));
+		_cover->subscribeToUpdates([=] { update(); });
+		update();
+	};
+	if (_entry.cover) {
+		setDocument(_entry.cover);
+	}
+	if (_entry.thumbnailId && !hasThumbnail) {
+		session.data().customEmojiManager().resolve(
+			_entry.thumbnailId
+		) | rpl::on_next([=](not_null<DocumentData*> document) {
+			setDocument(document);
+			if (!document->sticker()->isLottie()) {
+				return;
+			}
+			const auto media = document->createMediaView();
+			const auto origin = Data::FileOriginStickerSet(
+				_entry.id,
+				_entry.accessHash);
+			media->automaticLoad(origin, nullptr);
+			rpl::single(rpl::empty) | rpl::then(
+				document->session().downloaderTaskFinished()
+			) | rpl::filter([=] {
+				return media->loaded();
+			}) | rpl::take(1) | rpl::on_next([=] {
+				auto player = ChatHelpers::LottieThumbnail(
+					nullptr,
+					media.get(),
+					ChatHelpers::StickerLottieSize::SetsListThumbnail,
+					Size(st::stickersRowItem.photoSize)
+						* style::DevicePixelRatio());
+				setPlayer(std::move(player));
+			}, lifetime());
+		}, lifetime());
+	} else if (!_entry.cover && i != sets.end() && !hasThumbnail) {
+		api.scheduleStickerSetRequest(_entry.id, _entry.accessHash);
+		api.requestStickerSets();
+	}
+	if (_entry.unread) {
+		api.readFeaturedSetDelayed(_entry.id);
+	}
+}
+
+void PackRow::paintEvent(QPaintEvent *e) {
+	auto p = Painter(this);
+	const auto &st = st::stickersRowItem;
+	const auto over = isOver() || isDown();
+	paintBg(p, e->rect(), over);
+	paintRipple(p, 0, 0);
+	if (!_requested) {
+		_requested = true;
+		loadCover();
+	}
+	const auto rect = style::rtlrect(
+		QRect(st.photoPosition, QSize(st.photoSize, st.photoSize)),
+		width());
+	const auto animated = _player && _player->ready();
+	const auto image = animated
+		? _player->frame()
+		: !_setCover.isNull()
+		? _setCover
+		: _cover
+		? _cover->image(st.photoSize)
+		: QImage();
+	if (!image.isNull()) {
+		const auto size = image.size().scaled(
+			rect.size(),
+			Qt::KeepAspectRatio);
+		auto target = QRect(QPoint(), size);
+		target.moveCenter(rect::center(rect));
+		auto hq = PainterHighQualityEnabler(p);
+		p.drawImage(target, image);
+		if (animated
+			&& !PowerSaving::On(PowerSaving::kStickersPanel)
+			&& !_controller->isGifPausedAtLeastFor(
+				Window::GifPauseReason::Layer)) {
+			_player->markFrameShown();
+		}
+	} else {
+		((_type == Type::Emoji)
+			? st::menuIconEmoji
+			: st::menuIconStickers).paintInCenter(p, rect);
+	}
+	const auto available = width()
+		- st.namePosition.x()
+		- st::settingsButtonNoIcon.padding.right()
+		- (_action ? _action->width() + st::stickersRemoveSkip : 0);
+	p.setPen(st.nameFg);
+	_name.drawLeftElided(
+		p,
+		st.namePosition.x(),
+		st.namePosition.y(),
+		std::max(available, 0),
+		width());
+	p.setPen(over ? st.statusFgOver : st.statusFg);
+	p.setFont(st::contactsStatusFont);
+	p.drawTextLeft(
+		st.statusPosition.x(),
+		st.statusPosition.y(),
+		width(),
+		st::contactsStatusFont->elided(_count, std::max(available, 0)));
+}
+
+PackList::PackList(
+	not_null<Ui::VerticalLayout*> container,
+	not_null<Window::SessionController*> controller,
+	Type type,
+	List list)
+: _controller(controller)
+, _session(&controller->session())
+, _type(type)
+, _list(list)
+, _recent((list == List::Installed && type == Type::Stickers)
+	? container->add(object_ptr<Ui::VerticalLayout>(container))
+	: nullptr)
+, _rows(container->add(object_ptr<Ui::VerticalLayout>(container)))
+, _footer(container->add(object_ptr<Ui::VerticalLayout>(container)))
+, _api(&_session->mtp()) {
+	_session->data().stickers().updated(type) | rpl::on_next([=] {
+		scheduleRefresh();
+	}, _lifetime);
+	if (_list == List::Featured) {
+		setupSearch(container);
+	}
+	if (_recent) {
+		_session->data().stickers().recentUpdated(_type) | rpl::on_next([=] {
+			scheduleRefresh();
+		}, _lifetime);
+	}
+	if (_list == List::Archived) {
+		loadArchived();
+	} else if (_type == Type::Emoji) {
+		_session->api().updateCustomEmoji();
+	} else {
+		_session->api().updateStickers();
+	}
+	refresh();
+}
+
+rpl::producer<bool> PackList::hasPacks() const {
+	return _hasPacks.value();
+}
+
+Data::StickersSet *PackList::lookup(uint64 id) const {
+	const auto &sets = _session->data().stickers().sets();
+	const auto i = sets.find(id);
+	return (i != sets.end()) ? i->second.get() : nullptr;
+}
+
+Data::StickersSetsOrder PackList::order() const {
+	const auto &stickers = _session->data().stickers();
+	if (_list == List::Archived) {
+		return _archived;
+	} else if (_list == List::Installed) {
+		return (_type == Type::Emoji)
+			? stickers.emojiSetsOrder()
+			: stickers.setsOrder();
+	}
+	if (_type == Type::Emoji) {
+		return stickers.featuredEmojiSetsOrder();
+	} else if (!_query.isEmpty()) {
+		return _searchResults;
+	}
+	auto result = stickers.featuredSetsOrder();
+	for (const auto id : _olderFeatured) {
+		if (!result.contains(id)) {
+			result.push_back(id);
+		}
+	}
+	return result;
+}
+
+std::vector<Entry> PackList::entries() const {
+	auto result = std::vector<Entry>();
+	for (const auto id : order()) {
+		const auto set = lookup(id);
+		if (!set || set->type() != _type || (set->flags & Flag::Special)) {
+			continue;
+		}
+		const auto featured = (_list == List::Featured)
+			|| (_list == List::FeaturedPreview);
+		const auto archived = !!(set->flags & Flag::Archived);
+		const auto installed = !archived && (set->flags & Flag::Installed);
+		if ((_list == List::Archived && !archived)
+			|| (_list == List::Installed && !installed)
+			|| (_list == List::FeaturedPreview && installed)) {
+			continue;
+		}
+		result.push_back({
+			.id = id,
+			.accessHash = set->accessHash,
+			.name = set->title,
+			.count = set->count,
+			.cover = set->lookupThumbnailDocument(),
+			.thumbnailKey = set->thumbnailLocation().file().cacheKey(),
+			.thumbnailId = set->thumbnailDocumentId,
+			.installed = installed,
+			.unread = featured && (set->flags & Flag::Unread),
+		});
+	}
+	return result;
+}
+
+void PackList::scheduleRefresh() {
+	if (_scheduled) {
+		return;
+	}
+	_scheduled = true;
+	Ui::PostponeCall(_rows.get(), [=] {
+		_scheduled = false;
+		refresh();
+	});
+}
+
+void PackList::refresh() {
+	if (_dragging) {
+		return;
+	}
+	auto data = entries();
+	const auto count = int(data.size());
+	refreshRecent();
+	_hasPacks = (count > 0) || _recentEntry.has_value();
+	if (_list == List::FeaturedPreview && !_expanded && count > 3) {
+		data.resize(3);
+	}
+	if (_entries != data) {
+		_reorder = nullptr;
+		_rows->clear();
+		_entries = std::move(data);
+		for (const auto &entry : _entries) {
+			const auto id = entry.id;
+			const auto row = _rows->add(
+				object_ptr<PackRow>(_rows, _controller, _type, entry));
+			if (entry.installed) {
+				const auto menu = Ui::CreateChild<Ui::IconButton>(
+					row,
+					st::stickerSetBoxMenu);
+				menu->setAccessibleName(
+					tr::lng_profile_action_short_more(tr::now));
+				menu->setIsMenuButton(true);
+				menu->setClickedCallback([=] { showMenu(menu, id); });
+				row->setAction(menu);
+			} else {
+				const auto add = Ui::CreateChild<Ui::RoundButton>(
+					row,
+					tr::lng_stickers_featured_add(),
+					st::stickersTrendingAdd);
+				add->setFullRadius(true);
+				add->setClickedCallback([=] { addPack(id); });
+				row->setAction(add);
+			}
+			row->addClickHandler([=](Qt::MouseButton which) {
+				if (which == Qt::RightButton) {
+					showMenu(row, id, QCursor::pos());
+				} else if (!_dragging) {
+					showPack(id);
+				}
+			});
+			row->setAcceptBoth(true);
+		}
+		if (_list == List::Installed && _entries.size() > 1) {
+			_reorder = std::make_unique<Ui::VerticalLayoutReorder>(_rows);
+			_reorder->updates() | rpl::on_next([=](
+					Ui::VerticalLayoutReorder::Single update) {
+				using State = Ui::VerticalLayoutReorder::State;
+				if (update.state == State::Started) {
+					_dragging = true;
+				} else if (_dragging) {
+					if (update.state == State::Applied) {
+						move(
+							_entries[update.oldPosition].id,
+							_entries[update.newPosition].id);
+					}
+					Ui::PostponeCall(_rows.get(), [=] {
+						_dragging = false;
+						refresh();
+					});
+				}
+			}, _rows->widgetAt(0)->lifetime());
+			_reorder->start();
+		}
+	}
+	updateFooter(count);
+}
+
+void PackList::refreshRecent() {
+	if (!_recent) {
+		return;
+	}
+	constexpr auto kRecent = Data::Stickers::CloudRecentSetId;
+	auto documents = base::flat_set<DocumentData*>();
+	auto cover = (DocumentData*)nullptr;
+	const auto add = [&](DocumentData *document) {
+		documents.insert(document);
+		if (!cover) {
+			cover = document;
+		}
+	};
+	const auto addSet = [&](uint64 id) {
+		if (const auto set = lookup(id)) {
+			for (const auto document : set->stickers) {
+				add(document);
+			}
+		}
+	};
+	addSet(kRecent);
+	for (const auto &recent : _session->data().stickers().getRecentPack()) {
+		add(recent.first);
+	}
+	addSet(Data::Stickers::CustomSetId);
+
+	auto entry = std::optional<Entry>();
+	if (cover) {
+		entry = Entry{
+			.id = kRecent,
+			.name = tr::lng_recent_stickers(tr::now),
+			.count = int(documents.size()),
+			.cover = cover,
+		};
+	}
+	if (_recentEntry == entry) {
+		return;
+	}
+	_recent->clear();
+	_recentEntry = std::move(entry);
+	if (!_recentEntry) {
+		return;
+	}
+	const auto row = _recent->add(
+		object_ptr<PackRow>(_recent, _controller, _type, *_recentEntry));
+	const auto clear = Ui::CreateChild<Ui::IconButton>(
+		row,
+		st::stickersRemove);
+	clear->setAccessibleName(tr::lng_settings_clear_recent_stickers(tr::now));
+	clear->setClickedCallback([=] { confirmClearRecent(); });
+	row->setAction(clear);
+}
+
+void PackList::confirmClearRecent() {
+	const auto session = _session;
+	const auto show = _controller->uiShow();
+	auto box = Ui::MakeConfirmBox({
+		.text = tr::lng_settings_clear_recent_stickers_sure(),
+		.confirmed = [=] {
+			session->api().clearRecentStickers(false, [=] {
+				show->showToast(Lang::Hard::ServerError());
+			});
+		},
+		.confirmText = tr::lng_settings_clear_recent_stickers(),
+		.confirmStyle = &st::attentionBoxButton,
+	});
+	_controller->show(std::move(box));
+}
+
+void PackList::updateFooter(int count) {
+	_footer->clear();
+	const auto archived = (_list == List::Archived);
+	if (_request || _searchDelay.isActive()) {
+		Ui::AddDividerText(_footer, tr::lng_contacts_loading());
+	} else if ((_list == List::FeaturedPreview && !_expanded && count > 3)
+		|| (archived && !_finished)
+		|| (_list == List::Featured
+			&& (_failed || (_query.isEmpty() && !_finished)))) {
+		const auto button = _footer->add(
+			object_ptr<Ui::SettingsButton>(
+				_footer,
+				_failed
+					? tr::lng_bot_download_retry()
+					: tr::lng_stories_show_more(),
+				st::settingsButtonActive));
+		button->setClickedCallback([=] {
+			if (archived) {
+				loadArchived();
+			} else if (_list == List::Featured) {
+				loadTrending();
+			} else {
+				_expanded = true;
+				scheduleRefresh();
+			}
+		});
+	} else if (!count && (archived || _list == List::Featured)) {
+		Ui::AddDividerText(
+			_footer,
+			_query.isEmpty()
+				? tr::lng_settings_sticker_packs_empty()
+				: tr::lng_search_messages_none());
+	}
+}
+
+void PackList::setupSearch(not_null<Ui::VerticalLayout*> container) {
+	const auto field = container->insert(
+		0,
+		object_ptr<Ui::InputField>(
+			container,
+			st::settingsStickerPackSearch,
+			tr::lng_dlg_filter()),
+		st::settingsStickerPackSearchMargins);
+	_searchDelay.setCallback([=] { loadTrending(); });
+	field->changes() | rpl::on_next([=] {
+		const auto query = field->getLastText().trimmed();
+		if (_query == query) {
+			return;
+		}
+		_query = query;
+		_searchResults.clear();
+		_api.request(base::take(_request)).cancel();
+		_searchDelay.cancel();
+		_failed = false;
+		if (!_query.isEmpty()) {
+			_searchDelay.callOnce(300);
+		}
+		scheduleRefresh();
+	}, _lifetime);
+}
+
+void PackList::appendSets(
+		Data::StickersSetsOrder &to,
+		const QVector<MTPStickerSetCovered> &sets) {
+	auto &stickers = _session->data().stickers();
+	for (const auto &covered : sets) {
+		const auto set = stickers.feedSet(covered);
+		if (!to.contains(set->id)) {
+			to.push_back(set->id);
+		}
+	}
+}
+
+void PackList::loadTrending() {
+	if (_request) {
+		return;
+	}
+	const auto failed = [=] {
+		_request = 0;
+		_failed = true;
+		scheduleRefresh();
+	};
+	_failed = false;
+	if (_query.isEmpty()) {
+		constexpr auto kPage = 40;
+		_request = _api.request(
+			MTPmessages_GetOldFeaturedStickers(
+				MTP_int(_featuredOffset),
+				MTP_int(kPage),
+				MTP_long(0)
+			)).done([=](const MTPmessages_FeaturedStickers &result) {
+			_request = 0;
+			_finished = true;
+			if (result.type() == mtpc_messages_featuredStickers) {
+				const auto &data = result.c_messages_featuredStickers();
+				const auto &sets = data.vsets().v;
+				appendSets(_olderFeatured, sets);
+				_featuredOffset += sets.size();
+				_finished = (sets.size() < kPage);
+			}
+			scheduleRefresh();
+		}).fail(failed).send();
+	} else {
+		_request = _api.request(
+			MTPmessages_SearchStickerSets(
+				MTP_flags(0),
+				MTP_string(_query),
+				MTP_long(0)
+			)).done([=](const MTPmessages_FoundStickerSets &result) {
+			_request = 0;
+			if (result.type() == mtpc_messages_foundStickerSets) {
+				appendSets(
+					_searchResults,
+					result.c_messages_foundStickerSets().vsets().v);
+			}
+			scheduleRefresh();
+		}).fail(failed).send();
+	}
+	scheduleRefresh();
+}
+
+void PackList::loadArchived() {
+	if (_request || _finished) {
+		return;
+	}
+	using Flag = MTPmessages_GetArchivedStickers::Flag;
+	const auto flags = (_type == Type::Emoji) ? Flag::f_emojis : Flag(0);
+	constexpr auto kPage = 30;
+	_failed = false;
+	_request = _api.request(
+		MTPmessages_GetArchivedStickers(
+			MTP_flags(flags),
+			MTP_long(_offset),
+			MTP_int(kPage)
+		)).done([=](const MTPmessages_ArchivedStickers &result) {
+		_request = 0;
+		const auto &sets = result.data().vsets().v;
+		const auto count = result.data().vcount().v;
+		auto &stickers = _session->data().stickers();
+		const auto previous = _offset;
+		for (const auto &item : sets) {
+			const auto set = stickers.feedSet(item);
+			_offset = set->id;
+			if (!_archived.contains(set->id)) {
+				_archived.push_back(set->id);
+			}
+		}
+		stickers.setArchivedCount(_type, count);
+		_finished = sets.empty()
+			|| (_offset == previous)
+			|| _archived.size() >= count;
+		scheduleRefresh();
+	}).fail([=] {
+		_request = 0;
+		_failed = true;
+		scheduleRefresh();
+	}).send();
+	scheduleRefresh();
+}
+
+void PackList::showPack(uint64 id) {
+	if (const auto set = lookup(id)) {
+		_controller->show(Box<StickerSetBox>(_controller->uiShow(), set));
+	}
+}
+
+void PackList::addPack(uint64 id) {
+	const auto set = lookup(id);
+	if (!set) {
+		return;
+	}
+	if (_type == Type::Emoji
+		&& !_session->premium()
+		&& _session->premiumPossible()) {
+		if (set->stickers.empty()) {
+			showPack(id);
+			return;
+		} else if (set->stickers.front()->isPremiumEmoji()) {
+			ShowPremium(_controller, u"animated_emoji"_q);
+			return;
+		}
+	}
+	changePack(set, false);
+}
+
+void PackList::changePack(not_null<Data::StickersSet*> set, bool archive) {
+	const auto id = set->id;
+	const auto pending = _changing;
+	if (!pending->emplace(id).second) {
+		return;
+	}
+	const auto session = _session;
+	const auto show = _controller->uiShow();
+	const auto hash = set->accessHash;
+	session->api().request(
+		MTPmessages_InstallStickerSet(
+			set->mtpInput(),
+			MTP_bool(archive)
+		)).done([=](const MTPmessages_StickerSetInstallResult &result) {
+		pending->remove(id);
+		auto &stickers = session->data().stickers();
+		if (archive) {
+			stickers.archiveLocally(id);
+		} else {
+			stickers.installLocally(id);
+			const auto i = stickers.sets().find(id);
+			if (i == stickers.sets().end() || i->second->stickers.empty()) {
+				session->api().scheduleStickerSetRequest(id, hash);
+				session->api().requestStickerSets();
+			}
+		}
+		using Archive = MTPDmessages_stickerSetInstallResultArchive;
+		result.match([&](const Archive &d) {
+			stickers.applyArchivedResult(d);
+		}, [](const MTPDmessages_stickerSetInstallResultSuccess &) {
+		});
+	}).fail([=] {
+		pending->remove(id);
+		show->showToast(Lang::Hard::ServerError());
+	}).send();
+}
+
+void PackList::showMenu(
+		not_null<Ui::RpWidget*> anchor,
+		uint64 id,
+		std::optional<QPoint> cursor) {
+	const auto set = lookup(id);
+	if (!set) {
+		return;
+	}
+	const auto menu = Ui::CreateChild<Ui::PopupMenu>(
+		anchor,
+		st::popupMenuWithIcons);
+	if (!set->shortName.isEmpty()) {
+		const auto path = (_type == Type::Emoji)
+			? u"addemoji/"_q
+			: u"addstickers/"_q;
+		const auto link = _session->createInternalLinkFull(
+			path + set->shortName);
+		menu->addAction(
+			tr::lng_context_copy_link(tr::now),
+			[=] {
+				TextUtilities::SetClipboardText({ link });
+				_controller->showToast(tr::lng_stickers_copied(tr::now));
+			},
+			&st::menuIconCopy);
+		menu->addAction(
+			tr::lng_chat_link_share(tr::now),
+			[=] { FastShareLink(_controller, link); },
+			&st::menuIconShare);
+	}
+	if ((set->flags & Flag::Installed) && !(set->flags & Flag::Archived)) {
+		if (_list == List::Installed) {
+			menu->addAction(
+				tr::lng_context_select_msg(tr::now),
+				[=] { SelectStickerPacks(_controller, _type, id); },
+				&st::menuIconSelect);
+			const auto i = ranges::find(_entries, id, &Entry::id);
+			if (i != _entries.end() && i != begin(_entries)) {
+				const auto target = (i - 1)->id;
+				menu->addAction(
+					tr::lng_link_move_up(tr::now),
+					[=] { move(id, target); },
+					&st::menuIconReorder);
+			}
+			if (i != _entries.end() && i + 1 != end(_entries)) {
+				const auto target = (i + 1)->id;
+				menu->addAction(
+					tr::lng_link_move_down(tr::now),
+					[=] { move(id, target); },
+					&st::menuIconReorder);
+			}
+		}
+		menu->addAction(
+			tr::lng_archived_add(tr::now),
+			[=] {
+				if (const auto set = lookup(id)) {
+					changePack(set, true);
+				}
+			},
+			&st::menuIconArchive);
+		if (!(set->flags & Flag::Official)) {
+			menu->addAction(
+				tr::lng_box_remove(tr::now),
+				[=] {
+					auto box = ChatHelpers::MakeConfirmRemoveSetBox(
+						_session,
+						st::boxLabel,
+						id);
+					if (box) {
+						_controller->show(std::move(box));
+					}
+				},
+				&st::menuIconRemove);
+		}
+	}
+	if (menu->empty()) {
+		delete menu;
+	} else if (cursor) {
+		menu->popup(*cursor);
+	} else {
+		const auto extend = Ui::BoxShadow::ExtendFor(menu->st().shadow);
+		const auto corner = QPoint(
+			anchor->width() + extend.right(),
+			anchor->height());
+		using Origin = Ui::PanelAnimation::Origin;
+		menu->setForcedOrigin(style::RightToLeft()
+			? Origin::TopLeft
+			: Origin::TopRight);
+		const auto position = Ui::PopupMenu::ConstrainToParentScreen(
+			menu,
+			anchor->mapToGlobal(corner));
+		menu->popup(position);
+	}
+}
+
+void PackList::move(uint64 id, uint64 target) {
+	auto order = this->order();
+	const auto from = order.indexOf(id);
+	const auto to = order.indexOf(target);
+	if (from < 0 || to < 0 || from == to) {
+		return;
+	}
+	order.move(from, to);
+	if (_type == Type::Stickers && Data::DynamicPackOrder()) {
+		Data::SetDynamicPackOrder(false);
+		_controller->showToast(
+			tr::lng_settings_dynamic_pack_order_off(tr::now));
+	}
+	_session->api().saveStickerSets(order, {}, _type);
+}
+
+} // namespace
+
+rpl::producer<bool> AddStickerPacks(
+		not_null<Ui::VerticalLayout*> container,
+		not_null<Window::SessionController*> controller,
+		Data::StickersType type,
+		StickerPacksList list) {
+	const auto host = container->add(
+		object_ptr<Ui::VerticalLayout>(container));
+	return host->lifetime().make_state<PackList>(
+		host,
+		controller,
+		type,
+		list)->hasPacks();
+}
+
+} // namespace Settings

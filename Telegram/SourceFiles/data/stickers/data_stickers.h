@@ -202,6 +202,8 @@ public:
 	[[nodiscard]] StickersSetsOrder &archivedMaskSetsOrderRef() {
 		return _archivedMaskSetsOrder;
 	}
+	[[nodiscard]] std::optional<int> archivedCount(StickersType type) const;
+	void setArchivedCount(StickersType type, int count);
 	[[nodiscard]] const SavedGifs &savedGifs() const {
 		return _savedGifs;
 	}
@@ -217,6 +219,11 @@ public:
 
 	void applyArchivedResult(
 		const MTPDmessages_stickerSetInstallResultArchive &d);
+	enum class Removal { Uninstall, Archive };
+	void removeFromInstalled(
+		StickersType type,
+		const StickersSetsOrder &ids,
+		Removal removal);
 	void archiveLocally(uint64 setId);
 	void installLocally(uint64 setId);
 	void undoInstallLocally(uint64 setId);
@@ -329,6 +336,7 @@ private:
 	StickersSetsOrder _featuredEmojiSetsOrder;
 	StickersSetsOrder _archivedSetsOrder;
 	StickersSetsOrder _archivedMaskSetsOrder;
+	base::flat_map<StickersType, int> _archivedCounts;
 	SavedGifs _savedGifs;
 
 };

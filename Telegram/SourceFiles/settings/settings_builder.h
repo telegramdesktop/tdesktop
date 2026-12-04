@@ -132,6 +132,7 @@ struct WidgetContext {
 	Fn<void(Type)> showOther;
 	Fn<bool()> isPaused;
 	HighlightRegistry *highlights = nullptr;
+	rpl::producer<> showFinished = nullptr;
 };
 
 struct SearchContext {
@@ -253,6 +254,7 @@ public:
 	[[nodiscard]] Window::SessionController *controller() const;
 	[[nodiscard]] not_null<::Main::Session*> session() const;
 	[[nodiscard]] Fn<void(Type)> showOther() const;
+	[[nodiscard]] rpl::producer<> showFinishes() const;
 	[[nodiscard]] HighlightRegistry *highlights() const;
 
 private:

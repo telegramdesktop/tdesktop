@@ -1697,6 +1697,57 @@ void ApiWrap::requestStickerSets() {
 	}
 }
 
+void ApiWrap::clearRecentStickers(bool attached, Fn<void()> failed) {
+	const auto pending = attached
+		? &_stickersClearRecentAttachedRequestId
+		: &_stickersClearRecentRequestId;
+	if (*pending) {
+		return;
+	}
+	using Flag = MTPmessages_ClearRecentStickers::Flag;
+	*pending = request(
+		MTPmessages_ClearRecentStickers(
+			MTP_flags(attached ? Flag::f_attached : Flag(0))
+		)).done([=](const MTPBool &result) {
+		*pending = 0;
+		if (!mtpIsTrue(result)) {
+			if (failed) {
+				failed();
+			}
+			return;
+		}
+		auto &stickers = _session->data().stickers();
+		auto &sets = stickers.setsRef();
+		if (attached) {
+			const auto old = base::take(_recentAttachedStickersUpdateRequest);
+			request(old).cancel();
+			sets.remove(Data::Stickers::CloudRecentAttachedSetId);
+			local().writeRecentMasks();
+		} else {
+			request(base::take(_recentStickersUpdateRequest)).cancel();
+			sets.remove(Data::Stickers::CloudRecentSetId);
+			local().writeRecentStickers();
+			if (sets.remove(Data::Stickers::CustomSetId)) {
+				local().writeInstalledStickers();
+			}
+			if (!stickers.getRecentPack().empty()) {
+				stickers.getRecentPack().clear();
+				_session->saveSettings();
+			}
+		}
+		const auto type = attached
+			? Data::StickersType::Masks
+			: Data::StickersType::Stickers;
+		stickers.notifyRecentUpdated(type);
+		stickers.notifyUpdated(type);
+	}).fail([=] {
+		*pending = 0;
+		if (failed) {
+			failed();
+		}
+	}).send();
+}
+
 void ApiWrap::saveStickerSets(
 		const Data::StickersSetsOrder &localOrder,
 		const Data::StickersSetsOrder &localRemoved,
@@ -1717,8 +1768,6 @@ void ApiWrap::saveStickerSets(
 		request(requestId).cancel();
 	}
 	request(base::take(reorderRequestId())).cancel();
-	request(base::take(_stickersClearRecentRequestId)).cancel();
-	request(base::take(_stickersClearRecentAttachedRequestId)).cancel();
 
 	const auto stickersSaveOrder = [=] {
 		if (localOrder.size() < 2) {
@@ -1768,12 +1817,8 @@ void ApiWrap::saveStickerSets(
 		}
 	};
 
-	auto writeInstalled = true,
-		writeRecent = false,
-		writeCloudRecent = false,
-		writeCloudRecentAttached = false,
-		writeFaved = false,
-		writeArchived = false;
+	auto writeRecent = false;
+	auto writeArchived = false;
 	auto &recent = _session->data().stickers().getRecentPack();
 	auto &sets = _session->data().stickers().setsRef();
 
@@ -1792,36 +1837,8 @@ void ApiWrap::saveStickerSets(
 	for (const auto removedSetId : localRemoved) {
 		if ((removedSetId == Data::Stickers::CloudRecentSetId)
 			|| (removedSetId == Data::Stickers::CloudRecentAttachedSetId)) {
-			if (sets.remove(Data::Stickers::CloudRecentSetId) != 0) {
-				writeCloudRecent = true;
-			}
-			if (sets.remove(Data::Stickers::CloudRecentAttachedSetId) != 0) {
-				writeCloudRecentAttached = true;
-			}
-			if (sets.remove(Data::Stickers::CustomSetId)) {
-				writeInstalled = true;
-			}
-			if (!recent.isEmpty()) {
-				recent.clear();
-				writeRecent = true;
-			}
-
-			const auto isAttached
-				= (removedSetId == Data::Stickers::CloudRecentAttachedSetId);
-			const auto flags = isAttached
-				? MTPmessages_ClearRecentStickers::Flag::f_attached
-				: MTPmessages_ClearRecentStickers::Flags(0);
-			auto &requestId = isAttached
-				? _stickersClearRecentAttachedRequestId
-				: _stickersClearRecentRequestId;
-			const auto finish = [=] {
-				(isAttached
-					? _stickersClearRecentAttachedRequestId
-					: _stickersClearRecentRequestId) = 0;
-			};
-			requestId = request(MTPmessages_ClearRecentStickers(
-				MTP_flags(flags)
-			)).done(finish).fail(finish).send();
+			clearRecentStickers(
+				removedSetId == Data::Stickers::CloudRecentAttachedSetId);
 			continue;
 		}
 
@@ -1935,14 +1952,12 @@ void ApiWrap::saveStickerSets(
 	}
 
 	auto &storage = local();
-	if (writeInstalled) {
-		if (type == Data::StickersType::Emoji) {
-			storage.writeInstalledCustomEmoji();
-		} else if (type == Data::StickersType::Masks) {
-			storage.writeInstalledMasks();
-		} else {
-			storage.writeInstalledStickers();
-		}
+	if (type == Data::StickersType::Emoji) {
+		storage.writeInstalledCustomEmoji();
+	} else if (type == Data::StickersType::Masks) {
+		storage.writeInstalledMasks();
+	} else {
+		storage.writeInstalledStickers();
 	}
 	if (writeRecent) {
 		session().saveSettings();
@@ -1954,15 +1969,6 @@ void ApiWrap::saveStickerSets(
 		} else {
 			storage.writeArchivedStickers();
 		}
-	}
-	if (writeCloudRecent) {
-		storage.writeRecentStickers();
-	}
-	if (writeCloudRecentAttached) {
-		storage.writeRecentMasks();
-	}
-	if (writeFaved) {
-		storage.writeFavedStickers();
 	}
 	_session->data().stickers().notifyUpdated(type);
 
@@ -3578,33 +3584,44 @@ void ApiWrap::readFeaturedSetDelayed(uint64 setId) {
 }
 
 void ApiWrap::readFeaturedSets() {
-	const auto &sets = _session->data().stickers().sets();
-	auto count = _session->data().stickers().featuredSetsUnreadCount();
-	QVector<MTPlong> wrappedIds;
-	wrappedIds.reserve(_featuredSetsRead.size());
-	for (const auto setId : _featuredSetsRead) {
-		const auto it = sets.find(setId);
-		if (it != sets.cend()) {
-			it->second->flags &= ~Data::StickersSetFlag::Unread;
-			wrappedIds.append(MTP_long(setId));
-			if (count) {
-				--count;
-			}
+	auto &stickers = _session->data().stickers();
+	const auto &sets = stickers.sets();
+	auto emoji = false;
+	auto read = 0;
+	auto ids = QVector<MTPlong>();
+	for (const auto id : base::take(_featuredSetsRead)) {
+		const auto i = sets.find(id);
+		if (i == sets.end()
+			|| !(i->second->flags & Data::StickersSetFlag::Unread)) {
+			continue;
+		}
+		i->second->flags &= ~Data::StickersSetFlag::Unread;
+		ids.push_back(MTP_long(id));
+		if (i->second->type() == Data::StickersType::Emoji) {
+			emoji = true;
+		} else {
+			++read;
 		}
 	}
-	_featuredSetsRead.clear();
-
-	if (!wrappedIds.empty()) {
-		auto requestData = MTPmessages_ReadFeaturedStickers(
-			MTP_vector<MTPlong>(wrappedIds));
-		request(std::move(requestData)).done([=] {
-			local().writeFeaturedStickers();
-			_session->data().stickers().notifyUpdated(
-				Data::StickersType::Stickers);
-		}).send();
-
-		_session->data().stickers().setFeaturedSetsUnreadCount(count);
+	if (ids.empty()) {
+		return;
 	}
+	if (read) {
+		stickers.setFeaturedSetsUnreadCount(
+			std::max(0, stickers.featuredSetsUnreadCount() - read));
+	}
+	request(
+		MTPmessages_ReadFeaturedStickers(MTP_vector<MTPlong>(ids))).done([=] {
+		auto &stickers = _session->data().stickers();
+		if (read) {
+			local().writeFeaturedStickers();
+			stickers.notifyUpdated(Data::StickersType::Stickers);
+		}
+		if (emoji) {
+			local().writeFeaturedCustomEmoji();
+			stickers.notifyUpdated(Data::StickersType::Emoji);
+		}
+	}).send();
 }
 
 void ApiWrap::resolveJumpToDate(

@@ -2204,6 +2204,12 @@ PRIVATE
     settings/settings_type.h
     settings/sections/settings_shortcuts.cpp
     settings/sections/settings_shortcuts.h
+    settings/sections/settings_sticker_pack_selection.cpp
+    settings/sections/settings_sticker_pack_selection.h
+    settings/sections/settings_sticker_packs.cpp
+    settings/sections/settings_sticker_packs.h
+    settings/sections/settings_stickers.cpp
+    settings/sections/settings_stickers.h
     settings/sections/settings_websites.cpp
     settings/sections/settings_websites.h
     speech/speech_catalog.cpp

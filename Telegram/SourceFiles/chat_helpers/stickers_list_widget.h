@@ -311,6 +311,7 @@ private:
 		Hidden,
 	};
 	void refreshMegagroupStickers(GroupStickersPlace place);
+	void openSettings();
 	void refreshSettingsVisibility();
 
 	void updateSelected();

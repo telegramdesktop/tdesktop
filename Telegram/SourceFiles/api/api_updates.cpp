@@ -2960,7 +2960,8 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 	} break;
 
 	case mtpc_updateReadFeaturedEmojiStickers: {
-		// We don't track read status of them for now.
+		session().data().stickers().setLastFeaturedEmojiUpdate(0);
+		session().api().updateCustomEmoji();
 	} break;
 
 	case mtpc_updateUserEmojiStatus: {
