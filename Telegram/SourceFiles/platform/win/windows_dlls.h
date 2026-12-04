@@ -128,5 +128,9 @@ inline HRESULT(__stdcall *GetDpiForMonitor)(
 	_Out_ UINT *dpiX,
 	_Out_ UINT *dpiY);
 
+inline HRESULT(__stdcall *GetScaleFactorForMonitor)(
+	_In_ HMONITOR hMon,
+	_Out_ DEVICE_SCALE_FACTOR *pScale);
+
 } // namespace Dlls
 } // namespace Platform

@@ -66,6 +66,7 @@ SafeIniter::SafeIniter() {
 
 	const auto LibShCore = LoadLibrary(L"Shcore.dll");
 	LOAD_SYMBOL(LibShCore, GetDpiForMonitor);
+	LOAD_SYMBOL(LibShCore, GetScaleFactorForMonitor);
 }
 
 SafeIniter kSafeIniter;
