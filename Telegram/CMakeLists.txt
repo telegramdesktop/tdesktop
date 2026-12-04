@@ -3226,7 +3226,7 @@ if (MSVC)
             /DELAYLOAD:API-MS-Win-Core-WinRT-Error-l1-1-0.dll
             /DELAYLOAD:API-MS-Win-Core-WinRT-String-l1-1-0.dll
             /DELAYLOAD:API-MS-Win-Security-CryptoAPI-l1-1-0.dll
-            # /DELAYLOAD:API-MS-Win-Shcore-Scaling-l1-1-1.dll # We shadowed GetDpiForMonitor
+            # /DELAYLOAD:API-MS-Win-Shcore-Scaling-l1-1-1.dll # The Shcore calls are shadowed in specific_win.cpp.
             /DELAYLOAD:secur32.dll
             /DELAYLOAD:winmm.dll
             /DELAYLOAD:ws2_32.dll

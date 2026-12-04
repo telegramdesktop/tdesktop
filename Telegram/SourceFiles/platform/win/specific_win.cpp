@@ -870,4 +870,12 @@ STDAPI GetDpiForMonitor(
 		: E_FAIL;
 }
 
+STDAPI GetScaleFactorForMonitor(
+		_In_ HMONITOR hmonitor,
+		_Out_ DEVICE_SCALE_FACTOR *scale) {
+	return Dlls::GetScaleFactorForMonitor
+		? Dlls::GetScaleFactorForMonitor(hmonitor, scale)
+		: E_FAIL;
+}
+
 } // extern "C"
