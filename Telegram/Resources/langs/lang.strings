@@ -8446,6 +8446,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_stories_my_title" = "Posted Stories";
 "lng_stories_archive_button" = "Story Archive";
 "lng_stories_recent_button" = "Recent Stories";
+"lng_stories_profile_archive_button" = "Archived Posts";
+"lng_stories_profile_recent_button" = "Posts";
 "lng_stories_archive_title" = "Story Archive";
 "lng_stories_archive_about" = "Only you can see archived stories unless you choose to post them to your profile.";
 "lng_stories_channel_archive_about" = "Only admins of the channel can see archived stories unless they are posted to the channel page.";
@@ -9485,6 +9487,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_in_dlg_widget" = "Widget";
 "lng_story_post_button" = "Post Story";
 "lng_story_add_button" = "Add Story";
+"lng_stories_profile_add_post" = "Add a post";
 "lng_story_post_title" = "New Story";
 "lng_story_my_story" = "My Story";
 "lng_story_choose_media" = "Choose photo or video";
