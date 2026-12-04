@@ -126,7 +126,12 @@ Inspect the resolved task, readiness, `other_active_task`, status, and owner.
   Continue from the first incomplete validated boundary. This creates no
   `Resume` commit.
 - If it is already `in-progress` and owned by this checkout, resume it without
-  another state commit.
+  another state commit. First, before its `project-switch` and unless a
+  `continue` scheduler already did, check its phase logs for writers that an
+  earlier stop left running, as `continue`'s
+  [Resume active batch work](../continue/SKILL.md#1-resume-active-batch-work)
+  says. While any may still run, report a recoverable hard stop without
+  switching branches or resuming the phase.
 
 Without `--batch`, `start` records this task alone as the checkout's soft
 batch mark, `batches/<checkout-tag>.yaml`, inside its `Start` commit. A

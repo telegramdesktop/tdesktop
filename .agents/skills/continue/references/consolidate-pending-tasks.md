@@ -16,15 +16,28 @@ requests without weakening any of them.
 
 ## Inputs and boundary
 
-Receive the source checkout, AI slot worktree, checkout tag, the source task's
+Receive the source checkout, checkout tag, the source task's
 `work/consolidation-pending.md`, and the scheduler's effective ordered batch
 ids. When a current invocation batch is already frozen, its `batch_task_ids`
 are authoritative. Only recovery before a new batch is frozen uses the marker's
 Batch list, which already includes every Created id. Read the discovery source
 task and newly routed ids from the marker. Do not delegate. Do not read or
 modify Telegram source, build, test, inbox, claim, or task execution state.
-Work only in the clean checkout-specific AI slot after the discovery-routing
-commit has published.
+Work only in the checkout's routing worktree, after the discovery-routing
+commit has published. Never read or write the AI slot worktree: the active
+task's local phase files live there.
+
+Start from the source checkout with
+`python3 .agents/skills/process-inbox/scripts/workspace.py route-ensure`.
+Use the `routing_worktree` it reports for the pending marker and for every
+read and edit below. If it reports any `routing_dirty` path or a
+`routing_unpublished` commit, an earlier worker's work is still there: write
+nothing and return `BLOCKED`. The scheduler recovers it, as the `continue`
+skill's "Resolve the workspace" says. Otherwise the helper has synced the
+worktree to canonical master. If the source task's
+`work/consolidation-pending.md` is gone there, this pass has nothing to do:
+write nothing, and return the result its `work/consolidation-complete.md`
+records, or `RACED` when it has none.
 
 This is one optimization pass over the queue's unfinished work, not another
 discovery planner. It may
@@ -38,13 +51,14 @@ Follow the shared [project-context policy](../../../shared/project-context.md)
 for project reads and index edits; the unfinished-state safety inventory below
 remains mandatory.
 
-Refresh canonical AI state, then inventory only unfinished work. Approved tasks
+The clean `route-ensure` above has just synced the routing worktree to
+canonical AI state. Inventory only unfinished work there. Approved tasks
 are terminal history: they never enter a candidate set, and a task becomes
 claimable only once every dependency is approved, so no approved task can depend
 on unfinished work. Every candidate, every reverse dependency able to veto one,
 every id a retirement could strand, and every cycle a replacement could create
 therefore lies inside the unfinished set. Enumerate that set with one command in
-the AI slot worktree; never walk the queue task by task:
+the routing worktree; never walk the queue task by task:
 
 ```bash
 grep -Lx 'status: approved' tasks/*/*/*/*/state.yaml
@@ -152,11 +166,21 @@ canonical `task.md` plus `state.yaml`:
 - `inbox_receipt` pointing to the new consolidation receipt.
 
 Immediately before retirement, obtain each source specification fingerprint
-from the helper while its live `state.yaml` still exists:
+from the helper's own `retained_task_digest`, run over the source's directory
+in the routing worktree. Do not use `task-content-digest`: it reads the AI
+slot. Use the host's Python 3 command. Set `SOURCE_ROOT` to the source
+checkout, `ROUTING_WORKTREE` to the worktree `route-ensure` reported, and
+`OLD_TASK_ID` to the source being retired:
 
 ```bash
-python3 .agents/skills/process-inbox/scripts/workspace.py task-content-digest \
-  --task <source-task-id>
+python3 -B -c '
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from workspace import retained_task_digest
+print(retained_task_digest(Path(sys.argv[2])))
+' "$SOURCE_ROOT/.agents/skills/process-inbox/scripts" \
+  "$ROUTING_WORKTREE/tasks/$OLD_TASK_ID"
 ```
 
 Retire each source by removing only its `state.yaml`, retaining its original
@@ -215,11 +239,13 @@ and consolidation time. Include:
   paths created, changed, or removed.
 
 Keep the proposal in worker context or an ignored temporary file. Immediately
-before writing tracked files, refresh canonical state and re-read every source
-and rewritten dependent. If any status, owner, project, dependency, or
-tracked task contents changed, write nothing and return `RACED`, leaving the
-pending marker for a later invocation. Apply all selected clusters only after
-this safety check; never produce a partial consolidation.
+before writing tracked files, refresh canonical state with `route-ensure`,
+check the source's markers again as [Inputs and boundary](#inputs-and-boundary)
+says, and re-read every source and rewritten dependent in the routing
+worktree. If any status, owner, project, dependency, or tracked task contents
+changed, write nothing and return `RACED`, leaving the pending marker for a
+later invocation. Apply all selected clusters only after this safety check;
+never produce a partial consolidation.
 
 Validate that every replacement is an unclaimed `todo`, every source criterion
 and input is accounted for, all dependencies and links exist, project
@@ -240,12 +266,15 @@ change.
 
 ## Publish and return
 
-Do not stage or commit manually. Publish through the dedicated helper, passing
-every changed source task, retired task, replacement task, rewritten dependent,
-project, and receipt path explicitly. Pass one mapping for every retired id:
+Do not stage or commit manually. Publish from the source checkout through the
+dedicated helper with `--routing`, which makes it work in the routing
+worktree. Pass every changed source task, retired task, replacement task,
+rewritten dependent, project, and receipt path explicitly. Pass one mapping
+for every retired id:
 
 ```bash
 python3 .agents/skills/process-inbox/scripts/workspace.py consolidate-publish \
+  --routing \
   --source-task <source-task-id> \
   --receipt <receipts/YYYY/MM/DD/name.md> \
   --mapping <old-task-id>=<replacement-task-id> \
@@ -264,8 +293,8 @@ it repeats validation immediately before its push; the push is the
 compare-and-swap boundary. A concurrent task that still names a retired id, a
 late source-specification edit, a new cycle, a semantic conflict, or a remote
 outage therefore preserves the commit and returns `BLOCKED`; never force-push.
-The generic `publish` command recognizes and applies the same validator when
-resuming this commit.
+The scheduler later retries a preserved commit with the same validator, as
+the `continue` skill's "Resolve the workspace" says.
 
 Return only this compact contract to the scheduler:
 

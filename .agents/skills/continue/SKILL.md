@@ -65,6 +65,49 @@ helper's `publish` command before selecting work. It recognizes a consolidation
 commit and revalidates its aliases and complete dependency graph after every
 rebase before pushing; never publish such a commit manually.
 
+Before selecting work, run `workspace.py route-ensure` for the checkout's
+routing worktree. Clean its `routing_dirty` paths only when no routing or
+consolidation worker, and no command they started, can still write there.
+Wait for a known live worker and account for its result. Show that the
+others ended as [Resume active batch work](#1-resume-active-batch-work)
+checks a writer. Every dirty path must also be unfinished routing or
+consolidation output under `tasks/`, `projects/` or `receipts/`, which
+published task results and pending markers can redo. Otherwise leave the
+worktree as it is and hard-stop. To clean, restore the reported tracked
+paths to the routing branch head and delete the untracked ones. Then run
+`route-ensure` again. Discovery reruns while its published result lacks
+`work/discovered-routed.md`. A marker still pending reruns its
+consolidation pass, at most once per invocation. A landed consolidation
+supplies its result and mapping instead. Publish a
+`routing_unpublished` commit, then refresh the queue. Its subject says how:
+
+- `Route follow-ups from <id>`: run `route-publish --source-task <id>` with
+  no paths.
+- `Consolidate pending tasks after <id>`: run the command below from the
+  source checkout. It applies the consolidation validator before each push.
+
+```bash
+python3 -B -c '
+import os, sys
+from pathlib import Path
+from types import SimpleNamespace
+sys.path.insert(0, ".agents/skills/process-inbox/scripts")
+import workspace as w
+w.enable_git_long_paths(os.environ)
+a = SimpleNamespace(source_root=None, ai_main=None, worktrees_root=None)
+c = w.routing_worktree_config(a)
+check = w.consolidation_validation_for_head(Path(c["routing_worktree"]))
+w.publish_routing(c, check or sys.exit("not a consolidation commit"))
+'
+```
+
+Once a consolidation commit lands, its source task's
+`work/consolidation-complete.md` lists its mappings and receipt. After the
+batch is frozen, apply them as
+[Consolidate pending tasks after discovery](#consolidate-pending-tasks-after-discovery)
+says for a worker's result. If the publication fails or dirty paths remain,
+leave the worktree as it is and hard-stop.
+
 The canonical lifecycle is deliberately small:
 
 - `todo` with `claimed_by: null` is ready shared work;
@@ -310,9 +353,18 @@ whose saved artifacts prove Phase 1 completed: it has crossed the task
 boundary, so resume the performer and let the after-Phase-1 rule publish the
 task-local Block.
 
+An already-active project task that has not completed Phase 1 is the other
+exception. It holds the checkout, so `start` and `retry` refuse every other
+task while it waits. Whether its gate fails at startup or right before its
+resume, or its performer returns a pre-Phase-1 lineage stop, take the
+recoverable hard stop in [Spawn one performer](#spawn-one-performer), with
+the lineage report as its reason. The task stays `in-progress`, any routing
+or consolidation already in flight still lands, and the next invocation runs
+its gate again.
+
 After the batch is frozen, run `project-switch` and then the same gate
-immediately before each Start, Retry, or pre-Phase-1 resume. A mismatch found
-here for a task of a project leaves that task for a later invocation with the
+immediately before each Start, Retry, or pre-Phase-1 resume. A mismatch before
+the Start or Retry of a project task leaves it for a later invocation with the
 same report; continue with the rest of the batch. For a legacy task without a
 project, a mismatch is recoverable queue routing: while it has not completed
 Phase 1, switch this checkout to a compatible existing non-project local
@@ -432,6 +484,22 @@ select it and spawn one performer. Its task-scoped dirty AI artifacts are the
 resumption handoff. There must be at most one active task. Stop on an active
 task outside the batch instead of silently expanding the batch or stealing
 ownership.
+
+Before its `project-switch` and before that spawn, look in the task's
+`work/logs/` for every phase result whose `BLOCKER:` begins
+`writers not shown stopped:`. A host leaves one when it stops a phase whose
+stalled leaf may still be writing. Every writer those logs name must have
+ended before the task runs again. A writer that its log's `NOTES:` records as
+ended needs no new proof. Show that each other one ended. A host's native
+leaf has ended when that host's adapter says so. The exit of the session
+that ran it counts only for a leaf that cannot outlive that session. For a
+Codex CLI leaf, use the recovery check in
+[Codex CLI leaves](../../shared/codex-cli-leaves.md). Any other command
+needs its own completion, shown as that host's adapter says, or a read-only
+check that its exact process is gone. Add each one shown to its log's
+`NOTES:`, with how. While any may still run, take the recoverable hard stop in
+[Spawn one performer](#spawn-one-performer) again. Without such a log,
+resume as usual.
 
 ### 2. Start a carried implementation
 
@@ -624,7 +692,8 @@ such a genuine task-local Block: continue with batch tasks that do not depend
 on it and whose own lineage gates pass. A pre-Phase-1 lineage stop is not a
 Block or global hard stop: for a legacy task without a project apply the safe
 mid-queue branch-switch rule above and resume the same performer, and for a
-project task leave it for a later invocation as that gate says. Once this run
+project task take the recoverable hard stop the source-lineage gate names,
+without recovering the performer through its saved target. Once this run
 has started a task, dirty source it cannot account for never stops the loop:
 save it with `workspace.py wip-save --reason "<what is
 unknown>"`, which commits it to a new side branch
@@ -652,9 +721,13 @@ whenever it lacks `work/discovered-routed.md` and either says
 project task's result every time, even without either: its routing worker is
 also the project's planner (below). Routing runs
 beside task selection, not before it: spawn the worker, then continue
-selecting and starting recorded batch work immediately. Keep at most one
-routing worker in flight, and never reach the invocation's normal stop while
-any routing or consolidation is unlanded.
+selecting and starting recorded batch work immediately. Routing and
+consolidation take turns in the one routing worktree: spawn the routing
+worker only when no routing or consolidation worker is in flight, as
+[Resolve the workspace](#resolve-the-workspace) does for pending markers.
+Otherwise spawn it as soon as the one in flight lands, even while the batch
+is ending after a recoverable hard stop. Never reach the invocation's normal
+stop while any routing or consolidation is unlanded.
 Both are unfinished work leaving the pipeline; the only difference is that
 `Discovered:` names work nobody has started and `Unverified:` names behavior that
 already shipped without proof. An approved task whose unverified behavior was
@@ -674,9 +747,12 @@ the `routing/<tag>` worktree), writes every artifact there, and publishes with
 `workspace.py route-publish --source-task <id> --path <path> ...`, which
 stages exactly the named paths, commits `Route follow-ups from <id>`, and
 rebases onto canonical master before pushing. The slot worktree stays
-untouched, so an active performer's local phase state never conflicts. After a
-crash, an unpublished routing commit is resumed by rerunning
-`route-publish --source-task <id>` with no paths.
+untouched, so an active performer's local phase state never conflicts. When
+`route-ensure` reports `routing_dirty` paths or a `routing_unpublished`
+commit, an earlier worker's work is still there. The worker then writes
+nothing and returns `BLOCKED`. The scheduler recovers the routing worktree as
+[Resolve the workspace](#resolve-the-workspace) says and spawns the worker
+again.
 
 The worker must deduplicate existing tasks, create independently testable
 unclaimed `todo` tasks and justified project updates, write a discovery
@@ -864,11 +940,12 @@ going until its planner records `Project: complete` and the batch drains.
 Whenever discovery routing publishes `work/consolidation-pending.md`, run one
 fresh consolidation pass once that routing has landed; it runs beside the next
 task, publishing through the routing worktree with
-`consolidate-publish --routing`, with at most one consolidation in flight. Do not run it for a
+`consolidate-publish --routing`. Start it only when no routing or consolidation
+worker is in flight, since both use that one worktree. Do not run it for a
 receipt-only routing or a routing that only reused existing tasks. Do not reuse
 the performer or routing worker: spawn one disposable worker with
 `fork_turns: "none"`, instruct it not to delegate, and give it `source_root`,
-`slot_worktree`, `checkout_tag`, the pending marker, and effective batch ids.
+`checkout_tag`, the pending marker, and effective batch ids.
 Use the current frozen `batch_task_ids` when one exists; only recovery before a
 new batch is frozen uses the marker's Batch list. The marker always supplies the
 source task and newly created ids after scheduler context is lost.
@@ -886,11 +963,13 @@ the pending marker, so it cannot be repeated after a restart. A pre-commit race
 leaves the pending marker intact; refresh the queue, record it as attempted for
 this invocation, and continue without treating the optimization as a blocker.
 If the worker created a commit that cannot be published safely, preserve it and
-hard-stop exactly as for discovery routing.
+hard-stop exactly as for discovery routing. If it returns `BLOCKED` for an
+earlier worker's work in the routing worktree, recover that worktree as
+[Resolve the workspace](#resolve-the-workspace) says.
 
-Process any older pending marker whenever no consolidation is in flight, then
-the marker created by the newest routing, in publication order. Attempt each
-marker at most once per invocation.
+Process any older pending marker whenever no routing or consolidation is in
+flight, then the marker created by the newest routing, in publication order.
+Attempt each marker at most once per invocation.
 
 For each published old-to-new mapping, rewrite `batch_task_ids` by placing the
 replacement at the earliest position occupied by any of its sources and removing

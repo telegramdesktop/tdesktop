@@ -60,7 +60,13 @@ This file adapts harness mechanics and removes unnecessary text normalization.
   Only direct live children defer that report. A leaf that has ended its
   turn no longer defers it, even while its own command still runs.
   If the leaf's final report reaches the scheduler, the scheduler relays it
-  to the same performer with `SendMessage`.
+  to the same performer with `SendMessage`. The exception is a performer
+  whose recoverable or global hard stop the scheduler has already accepted
+  under the `continue` skill's "Spawn one performer". Never relay to that
+  performer: not while in-flight routing or consolidation still lands, and
+  not when the report arrives after the invocation has ended. If that stop
+  named the leaf as a possible writer, record the report as the stalled-leaf
+  rule below says.
 
   Where the harness also moves long foreground commands, run those
   commands in the performer. Append this instruction after the compact
@@ -141,6 +147,31 @@ This file adapts harness mechanics and removes unnecessary text normalization.
   writes source or other checkout state, report a recoverable hard stop
   and leave the task `in-progress` with its artifacts for the next
   invocation.
+
+  Before reporting that stop, write the phase's
+  `work/logs/phase-<phase-name>.result.md` with `STATUS: BLOCKED` and a
+  `BLOCKER:` that begins `writers not shown stopped:`. Name there each
+  writer that may still run. Name a leaf by its Claude session, its agent
+  id and which prompt or `SendMessage` it was last sent, where shown. Name a
+  command by its handle or command line, working directory and PID where
+  known. Put that log path and those writers in the stop report too.
+
+  A later invocation checks that log before it resumes the task, as the
+  `continue` skill's "1. Resume active batch work" says. In Claude Code, a
+  Claude leaf has ended once its final report to that last prompt or
+  `SendMessage` has arrived, or once the Claude Code session that ran it is
+  shown to have exited. A report or command request that answered an
+  earlier prompt does not count. When that final report arrives as a task
+  notification, it also shows that the leaf's own background commands
+  ended, except any command it names as still running. Check every other
+  named command by its completion notification or a read-only process
+  check. For a Codex leaf, use the recovery check in
+  [Codex CLI leaves](../.agents/shared/codex-cli-leaves.md). A turn end,
+  elapsed time or a new session alone does not show that a writer ended.
+  The session that receives that final report after the stop updates that
+  log and resumes nothing. First it adds to `BLOCKER:` each command the
+  report names as still running, even one the log did not name. Then it
+  adds to `NOTES:` only the writers the report shows ended.
 
   Two attempts writing the same artifact can leave the verdict up to write
   order. Re-read a completed artifact carrying two conflicting passes
@@ -246,9 +277,10 @@ leaf:
 
 - The parent `continue` command runs the startup `source-lineage` scan before
   freezing the batch. A mismatched task stays out of the batch and its lineage
-  JSON goes into the run's report; the rest of the batch proceeds. Do not
-  perform or route a cherry-pick, rebase, merge, backport, forward-port, or
-  branch-sync task at this boundary.
+  JSON goes into the run's report; the rest of the batch proceeds. An
+  already-active task follows the shared gate's exceptions for active tasks
+  instead. Do not perform or route a cherry-pick, rebase, merge, backport,
+  forward-port, or branch-sync task at this boundary.
 - The parent scheduler owns every branch switch, and the owner never checks a
   branch out by hand. Before each Start, Retry, or resume it runs the shared
   `workspace.py project-switch --project <slug> --task <id>` for the task's
@@ -303,12 +335,12 @@ publish through the checkout's `routing/<tag>` worktree
 Claude Code run these two workers as BACKGROUND Agent calls: a background
 child's completion notification is delivered to the scheduler session, which
 validates the landed publication and updates its batch records before acting
-on it. Keep at most one routing worker and one consolidation worker in flight.
-On builds with synchronous `Agent` calls, keep performers and all other
-leaves in the foreground. Never end
-the invocation while a routing or consolidation is unlanded; after a crash,
-`route-ensure` reports the unpublished commit and `route-publish
---source-task <id>` with no paths resumes the publication.
+on it. The two workers share that one worktree, so keep only one of them in
+flight at a time. On builds with synchronous `Agent` calls, keep performers
+and all other leaves in the foreground. Never end the invocation while a
+routing or consolidation is unlanded. After a crash, the next invocation
+recovers the routing worktree as the shared skill's "Resolve the workspace"
+says.
 
 For a Claude usage-limit failure, follow the Delegation rule. For other
 stops, resume the Claude phase leaf through a synchronous foreground
