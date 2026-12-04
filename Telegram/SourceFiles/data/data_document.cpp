@@ -1345,6 +1345,31 @@ void DocumentData::save(
 	// _owner->notifyDocumentLayoutChanged(this);
 }
 
+void DocumentData::downloadToCache(Data::FileOrigin origin) {
+	if (_loader || status != FileReady) {
+		return;
+	} else if (const auto media = activeMediaView(); media && media->loaded(true)) {
+		return;
+	}
+	auto reader = owner().streaming().sharedReader(this, origin, true);
+	if (!reader) {
+		return;
+	}
+	resetCancelled();
+	_loader = createStreamedDownloader(
+		std::move(reader),
+		origin,
+		mediaKey(),
+		QString(),
+		LoadToCacheAsWell,
+		LoadFromCloudOrLocal,
+		false);
+	handleLoaderUpdates();
+	if (loading()) {
+		_loader->start();
+	}
+}
+
 void DocumentData::handleLoaderUpdates() {
 	_loader->updates(
 	) | rpl::on_next_error_done([=] {

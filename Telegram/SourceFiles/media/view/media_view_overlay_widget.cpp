@@ -1424,6 +1424,18 @@ void OverlayWidget::markTimedMediaRead() {
 	const auto item = _message;
 	if (!item || !item->isTtlCoveredMedia()) {
 		return;
+	}
+	const auto media = item->media();
+	const auto loaded = [&] {
+		if (const auto photo = media->photo()) {
+			return photo->createMediaView()->loaded();
+		} else if (const auto document = media->document()) {
+			return document->createMediaView()->loaded();
+		}
+		return false;
+	}();
+	if (!loaded) {
+		return;
 	} else if (item->isIncomingUnreadMedia()) {
 		item->history()->session().api().markContentsRead(item);
 	}

@@ -867,7 +867,9 @@ void Gif::draw(Painter &p, const PaintContext &context) const {
 			}
 			Unexpected("Action in Gif::draw.");
 		}();
-		if (ttlCovered && !radial && !_data->loading()) {
+		if (ttlCovered && !loaded && !radial && !_data->loading()) {
+			sti->historyFileThumbDownload.paintInCenter(p, inner);
+		} else if (ttlCovered && loaded && !radial && !_data->loading()) {
 			paintTtlFire(p, inner);
 			paintTtlCountdown(
 				p,
@@ -1534,7 +1536,7 @@ TextState Gif::textState(QPoint point, StateRequest request) const {
 			const auto media = _parent->data()->media();
 			result.link = _sensitiveSpoiler
 				? spoilerTagLink()
-				: (isRound && media && media->ttlSeconds())
+				: (isRound && media && media->ttlSeconds() && dataLoaded())
 				? _openl
 				: _spoiler->link;
 		} else if (_seekl && isRoundSeekable()) {
