@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_stickers.h"
 
 #include "apiwrap.h"
+#include "boxes/sticker_pack_creator_box.h"
 #include "chat_helpers/emoji_sets_manager.h"
 #include "core/application.h"
 #include "core/core_settings.h"
@@ -18,7 +19,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "info/info_wrap_widget.h"
 #include "lang/lang_keys.h"
-#include "lang/lang_tag.h"
 #include "main/main_session.h"
 #include "settings/sections/settings_chat.h"
 #include "settings/sections/settings_sticker_pack_selection.h"
@@ -34,7 +34,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/ui_utility.h"
 #include "ui/vertical_list.h"
 #include "window/window_session_controller.h"
-#include "window/window_session_controller_link_info.h"
 
 #include "styles/style_media_player.h"
 #include "styles/style_menu_icons.h"
@@ -258,23 +257,20 @@ void AddArchiveLink(
 		knownPacks);
 }
 
-void AddBotLink(SectionBuilder &builder, StickersType type) {
-	if (const auto container = builder.container()) {
-		const auto controller = builder.controller();
-		const auto &text = (type == StickersType::Emoji)
-			? tr::lng_settings_emoji_bot_about
-			: tr::lng_settings_stickers_bot_about;
-		const auto label = Ui::AddDividerText(
-			container,
-			text(lt_bot, rpl::single(tr::link(u"@stickers"_q)), tr::marked));
-		label->setClickHandlerFilter([=](const auto &...) {
-			controller->showPeerByLink({
-				.usernameOrId = u"stickers"_q,
-				.resolveType = Window::ResolveType::Mention,
-			});
-			return false;
-		});
-	}
+void AddPackCreator(SectionBuilder &builder, StickersType type) {
+	const auto controller = builder.controller();
+	const auto emoji = (type == StickersType::Emoji);
+	builder.addButton({
+		.id = emoji ? u"emoji/create-pack"_q : u"stickers/create-pack"_q,
+		.title = emoji
+			? tr::lng_sticker_pack_create_emoji()
+			: tr::lng_sticker_pack_create(),
+		.icon = { &st::menuIconStickerCreate },
+		.onClick = [=] {
+			ShowStickerPackCreator(controller->uiShow(), type);
+		},
+		.keywords = { u"create"_q, u"stickers"_q, u"emoji"_q },
+	});
 }
 
 using Suggestions = Data::StickerSuggestions;
@@ -371,7 +367,7 @@ void FillStickers(
 			return int(stickers->emojiSetsOrder().size());
 		}));
 	builder.addSkip();
-	AddBotLink(builder, type);
+	AddPackCreator(builder, type);
 	builder.addSkip();
 	builder.addSubsectionTitle(tr::lng_menu_settings());
 	const auto suggestions = builder.addButton({
@@ -465,7 +461,7 @@ void FillEmoji(
 		{
 			.title = tr::lng_stickers_featured_tab(),
 		});
-	AddBotLink(builder, type);
+	AddPackCreator(builder, type);
 }
 
 const BuildHelper kStickers({

@@ -906,8 +906,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_settings_emoji_packs" = "Emoji packs";
 "lng_settings_stickers_installed" = "My sticker sets";
 "lng_settings_emoji_installed" = "My emoji packs";
-"lng_settings_stickers_bot_about" = "Create and manage your own sticker sets with {bot}.";
-"lng_settings_emoji_bot_about" = "Create and manage your own emoji packs with {bot}.";
 "lng_settings_sticker_suggestions" = "Suggest stickers by emoji";
 "lng_settings_sticker_suggestions_all" = "All sets";
 "lng_settings_sticker_suggestions_my" = "My sets";
@@ -5021,6 +5019,23 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_stickers_create_emoji_required" = "Please choose an emoji.";
 "lng_stickers_create_upload_failed" = "Sticker upload failed. Please try again.";
 "lng_stickers_create_added" = "Sticker added.";
+"lng_sticker_pack_create" = "Create Sticker Pack";
+"lng_sticker_pack_create_emoji" = "Create Emoji Pack";
+"lng_sticker_pack_name" = "Pack name";
+"lng_sticker_pack_link" = "Link name (optional)";
+"lng_sticker_pack_invalid_link" = "Start with a letter. Use English letters, numbers and single underscores.";
+"lng_sticker_pack_rejected_link" = "This link name isn’t available. Try a different one.";
+"lng_sticker_pack_taken" = "This link name is taken. Try another.";
+"lng_sticker_pack_empty" = "Choose a matching emoji for each sticker in the editor.";
+"lng_sticker_pack_move_earlier" = "Move Earlier";
+"lng_sticker_pack_move_later" = "Move Later";
+"lng_sticker_pack_publish" = "Publish Pack";
+"lng_sticker_pack_discard" = "Discard this pack draft?";
+"lng_sticker_pack_preparing" = "Preparing pack…";
+"lng_sticker_pack_uploading" = "Uploading {index} of {total} · {percent}%";
+"lng_sticker_pack_publishing" = "Publishing pack…";
+"lng_sticker_pack_created" = "Your pack is ready to share.";
+"lng_sticker_pack_publish_failed" = "Could not publish your pack. Your draft is ready to retry.";
 
 "lng_in_dlg_photo" = "Photo";
 "lng_in_dlg_album" = "Album";

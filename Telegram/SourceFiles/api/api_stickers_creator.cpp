@@ -483,18 +483,16 @@ void StickerUpload::startDocument(
 }
 
 void StickerUpload::cancel() {
-	if (_uploadId) {
-		_session->uploader().cancel(_uploadId);
-		_uploadId = FullMsgId();
-	}
-	if (_requestId) {
-		_api.request(_requestId).cancel();
-		_requestId = 0;
-	}
 	_uploadLifetime.destroy();
 	_done = nullptr;
 	_fail = nullptr;
 	_progress = nullptr;
+	if (const auto id = base::take(_uploadId)) {
+		_session->uploader().cancel(id);
+	}
+	if (const auto id = base::take(_requestId)) {
+		_api.request(id).cancel();
+	}
 }
 
 void StickerUpload::uploadProgressed() {

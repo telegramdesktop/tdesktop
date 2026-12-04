@@ -1,0 +1,29 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+using "ui/layers/layers.style";
+
+stickerPackBoxMaxHeight: 566px;
+stickerPackTileSize: 94px;
+stickerPackTileMargins: margins(4px, 4px, 4px, 4px);
+stickerPackTileImageMargins: margins(10px, 8px, 10px, 25px);
+stickerPackTileEmojiMargins: margins(5px, 0px, 5px, 5px);
+stickerPackTileRadius: 12px;
+stickerPackTileSlide: 9px;
+stickerPackTileEmoji: font(13px);
+stickerPackTileAdd: icon {{ "menu/sticker_add", windowActiveTextFg }};
+stickerPackEmptyHeight: 122px;
+stickerPackEmptyCardSize: 48px;
+stickerPackEmptyCardsTop: 47px;
+stickerPackEmptyCardSpread: 24px;
+stickerPackEmptyCardHoverSpread: 19px;
+stickerPackEmptyCenterLift: 7px;
+stickerPackEmptyTitle: font(14px semibold);
+stickerPackEmptyTitleMargins: margins(12px, 0px, 12px, 17px);
+stickerPackLinkErrorPadding: margins(0px, 6px, 0px, 2px);
+stickerPackBoardMargins: margins(24px, 12px, 24px, 10px);
+stickerPackStatusMargins: margins(24px, 8px, 24px, 6px);
