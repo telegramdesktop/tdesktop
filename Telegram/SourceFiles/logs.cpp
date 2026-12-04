@@ -48,12 +48,9 @@ enum LogDataType {
 	LogDataCount
 };
 
-QMutex *_logsMutex(LogDataType type, bool clear = false) {
+QMutex *_logsMutex(LogDataType type) {
 	static QMutex *LogsMutexes = 0;
-	if (clear) {
-		delete[] LogsMutexes;
-		LogsMutexes = 0;
-	} else if (!LogsMutexes) {
+	if (!LogsMutexes) {
 		LogsMutexes = new QMutex[LogDataCount];
 	}
 	return &LogsMutexes[type];
@@ -474,16 +471,10 @@ void start() {
 }
 
 void finish() {
-	delete LogsData;
-	LogsData = 0;
-
-	if (LogsInMemory && LogsInMemory != DeletedLogsInMemory) {
-		delete LogsInMemory;
+	// Background threads may still log, so the logger is never freed.
+	if (LogsData) {
+		LogsData->closeMain();
 	}
-	LogsInMemory = DeletedLogsInMemory;
-
-	_logsMutex(LogDataMain, true);
-
 	CrashReports::FinishCatching();
 }
 
