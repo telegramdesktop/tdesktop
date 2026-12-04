@@ -43,9 +43,14 @@ public:
 	virtual void videoStart(
 		not_null<SystemMediaControlsVideoDelegate*> delegate,
 		VideoState state) = 0;
-	virtual void videoUpdate(VideoState state) = 0;
-	virtual void videoSeeked() = 0;
-	virtual void videoSetThumbnail(const QImage &thumbnail) = 0;
+	virtual void videoUpdate(
+		not_null<SystemMediaControlsVideoDelegate*> delegate,
+		VideoState state) = 0;
+	virtual void videoSeeked(
+		not_null<SystemMediaControlsVideoDelegate*> delegate) = 0;
+	virtual void videoSetThumbnail(
+		not_null<SystemMediaControlsVideoDelegate*> delegate,
+		const QImage &thumbnail) = 0;
 	virtual void videoFinish(
 		not_null<SystemMediaControlsVideoDelegate*> delegate) = 0;
 

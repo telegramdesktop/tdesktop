@@ -5293,17 +5293,20 @@ bool OverlayWidget::initStreaming(const StartStreaming &startStreaming) {
 		return false;
 	}
 
+	const auto &player = _streamed->instance.player();
 	const auto continuing = startStreaming.continueStreaming
 		&& _pip
 		&& (_pip->wrapped.shared().get()
-			== _streamed->instance.shared().get());
+			== _streamed->instance.shared().get())
+		&& (player.active() || player.finished());
 	if (startStreaming.continueStreaming) {
+		if (continuing) {
+			refreshSystemMediaControls();
+		}
 		pipClosing();
 		_pip = nullptr;
 	}
-	if (!continuing
-		|| (!_streamed->instance.player().active()
-			&& !_streamed->instance.player().finished())) {
+	if (!continuing) {
 		startStreamingPlayer(startStreaming);
 	} else {
 		if (_streamed->instance.player().ready()) {
@@ -5975,7 +5978,8 @@ void OverlayWidget::startStreamingAt(
 
 	updatePlaybackState();
 	if (reportSeek) {
-		_smtcSink->videoSeeked();
+		_smtcSink->videoSeeked(
+			static_cast<SystemMediaControlsVideoDelegate*>(this));
 	}
 }
 
@@ -6196,6 +6200,12 @@ void OverlayWidget::switchToPip() {
 			pipClosing();
 			_pip = nullptr;
 		});
+	if (_smtcSink && _streamed->withSound) {
+		_pip->wrapped.startSystemMediaControls(
+			_smtcSink,
+			systemMediaControlsMetadata(),
+			_screenshotProtected ? QImage() : systemMediaControlsThumbnail());
+	}
 
 	if (const auto raw = _message) {
 		raw->history()->owner().itemRemoved(
@@ -6486,40 +6496,41 @@ void OverlayWidget::refreshSystemMediaControls() {
 	if (state.position == kTimeUnknown || state.length == kTimeUnknown) {
 		return;
 	}
-	const auto channel = _from && _from->isBroadcast();
-	const auto filename = _document ? _document->filename() : QString();
-	auto title = channel ? _fromName : filename;
-	if (title.isEmpty()) {
-		title = _fromName;
-	}
-	auto video = SystemMediaControlsVideoSink::VideoState{
-		.title = title,
-		.artist = channel ? filename : _fromName,
-		.position = std::max(state.position, int64(0)),
-		.duration = std::max(state.length, int64(0)),
-		.speed = _streamed->instance.speed(),
-		.playing = (!player.paused() && !player.finished()),
-		.nextAvailable = _rightNavVisible,
-		.previousAvailable = _leftNavVisible,
-		.seekable = !_stories,
-		.speedControllable = (_streamed->controls != nullptr)
-			&& !_stories
-			&& Media::Audio::SupportsSpeedControl(),
-	};
+	auto video = systemMediaControlsMetadata();
+	video.position = std::max(state.position, int64(0));
+	video.duration = std::max(state.length, int64(0));
+	video.speed = _streamed->instance.speed();
+	video.playing = !player.paused() && !player.finished();
+	video.nextAvailable = _rightNavVisible;
+	video.previousAvailable = _leftNavVisible;
+	video.seekable = !_stories;
+	video.speedControllable = (_streamed->controls != nullptr)
+		&& !_stories
+		&& Media::Audio::SupportsSpeedControl();
 	if (_smtcDocument != _document) {
 		_smtcDocument = _document;
 		_smtcThumbnailSet = false;
 		_smtcSink->videoStart(self, video);
 	} else {
-		_smtcSink->videoUpdate(video);
+		_smtcSink->videoUpdate(self, video);
 	}
 	if (!_screenshotProtected && !_smtcThumbnailSet) {
 		const auto cover = systemMediaControlsThumbnail();
 		if (!cover.isNull()) {
-			_smtcSink->videoSetThumbnail(cover);
+			_smtcSink->videoSetThumbnail(self, cover);
 			_smtcThumbnailSet = true;
 		}
 	}
+}
+
+auto OverlayWidget::systemMediaControlsMetadata() const
+-> SystemMediaControlsVideoSink::VideoState {
+	const auto channel = _from && _from->isBroadcast();
+	const auto filename = _document ? _document->filename() : QString();
+	return {
+		.title = (channel || filename.isEmpty()) ? _fromName : filename,
+		.artist = channel ? filename : _fromName,
+	};
 }
 
 QImage OverlayWidget::systemMediaControlsThumbnail() const {
