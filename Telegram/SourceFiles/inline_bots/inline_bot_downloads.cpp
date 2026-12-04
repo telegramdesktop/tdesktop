@@ -342,6 +342,9 @@ void Downloads::read() {
 }
 
 void Downloads::write() {
+	const auto isCompleted = [](const DownloadsEntry &entry) {
+		return entry.total > 0 && entry.ready == entry.total;
+	};
 	auto size = sizeof(quint32) // version
 		+ sizeof(quint32); // lists count
 
@@ -349,7 +352,7 @@ void Downloads::write() {
 		size += sizeof(quint64) // botId
 			+ sizeof(quint32); // list count
 		for (const auto &entry : list.list) {
-			if (entry.total > 0 && entry.ready == entry.total) {
+			if (isCompleted(entry)) {
 				size += Serialize::stringSize(entry.url)
 					+ Serialize::stringSize(entry.path)
 					+ sizeof(quint64); // size
@@ -367,9 +370,10 @@ void Downloads::write() {
 	stream << quint32(kDownloadsVersion) << quint32(_lists.size());
 
 	for (const auto &[botId, list] : _lists) {
-		stream << SerializePeerId(botId) << quint32(list.list.size());
+		const auto count = ranges::count_if(list.list, isCompleted);
+		stream << SerializePeerId(botId) << quint32(count);
 		for (const auto &entry : list.list) {
-			if (entry.total > 0 && entry.ready == entry.total) {
+			if (isCompleted(entry)) {
 				stream << entry.url << entry.path << entry.total;
 			}
 		}
