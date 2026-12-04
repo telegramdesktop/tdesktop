@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/premium_preview_box.h"
 #include "boxes/share_box.h"
 #include "boxes/sticker_creator_box.h"
+#include "boxes/sticker_set_cover.h"
 #include "chat_helpers/compose/compose_show.h"
 #include "chat_helpers/stickers_list_widget.h"
 #include "chat_helpers/stickers_lottie.h"
@@ -500,6 +501,7 @@ public:
 	}
 
 	void applySet(const TLStickerSet &set);
+	void chooseCover() { _cover.chooseImage(); }
 	void setOuterContainer(
 		QPointer<QWidget> container,
 		Fn<int()> boxTop);
@@ -657,6 +659,7 @@ private:
 	base::Timer _updateItemsTimer;
 
 	StickerSetIdentifier _input;
+	StickerSetCover _cover;
 	QMargins _padding;
 
 	mtpRequestId _installRequest = 0;
@@ -698,8 +701,10 @@ StickerSetBox::StickerSetBox(
 StickerSetBox::StickerSetBox(
 	QWidget *parent,
 	std::shared_ptr<ChatHelpers::Show> show,
-	not_null<Data::StickersSet*> set)
+	not_null<Data::StickersSet*> set,
+	bool startEditing)
 : StickerSetBox(parent, std::move(show), set->identifier(), set->type()) {
+	_startEditing = startEditing;
 }
 
 base::weak_qptr<Ui::BoxContent> StickerSetBox::Show(
@@ -825,6 +830,11 @@ void StickerSetBox::handleError(Error error) {
 }
 
 void StickerSetBox::updateTitleAndButtons() {
+	if (_inner->loaded()
+		&& base::take(_startEditing)
+		&& _inner->amSetCreator()) {
+		_inner->setReorderState(true);
+	}
 	setTitle(_inner->title());
 	updateButtons();
 }
@@ -872,6 +882,12 @@ void StickerSetBox::updateButtons() {
 						raw->applySet(set);
 					}
 				};
+				if (_inner->setType() != Data::StickersType::Emoji) {
+					menu->addAction(
+						tr::lng_sticker_cover_change(tr::now),
+						[=] { _inner->chooseCover(); },
+						&st::menuIconPhoto);
+				}
 				menu->addAction(
 					tr::lng_stickers_context_edit_name(tr::now),
 					[=] {
@@ -1131,6 +1147,7 @@ StickerSetBox::Inner::Inner(
 , _premiumMark(_session, st::stickersPremiumLock)
 , _updateItemsTimer([=] { updateItems(); })
 , _input(set)
+, _cover(_show, set, [=](const TLStickerSet &result) { applySet(result); })
 , _padding((type == Data::StickersType::Emoji)
 	? st::emojiSetPadding
 	: st::stickersPadding)
@@ -1735,12 +1752,43 @@ void StickerSetBox::Inner::contextMenuEvent(QContextMenuEvent *e) {
 		this,
 		st::popupMenuWithIcons);
 	const auto details = _show->sendMenuDetails();
+	if (amSetCreator()) {
+		const auto emoji = (setType() == Data::StickersType::Emoji);
+		const auto &element = _elements[index];
+		auto frame = QImage();
+		if (!emoji) {
+			if (element.lottie && element.lottie->ready()) {
+				frame = element.lottie->frame();
+			} else if (element.webm && element.webm->started()) {
+				const auto size = ChatHelpers::ComputeStickerSize(
+					chosenDocument,
+					boundingBoxSize());
+				frame = element.webm->current(
+					{ .frame = size, .keepAlpha = true },
+					crl::now());
+			} else if (const auto image
+					= element.documentMedia->getStickerSmall()) {
+				frame = image->original();
+			}
+		}
+		_menu->addAction(
+			tr::lng_sticker_cover_use(tr::now),
+			[=] {
+				if (emoji) {
+					_cover.selectEmoji(chosenDocument->id);
+				} else {
+					_cover.useImage(frame);
+				}
+			},
+			&st::menuIconPhoto)->setEnabled(emoji || !frame.isNull());
+	}
 	if (setType() == Data::StickersType::Emoji) {
 		EmojiStatusMenu::AddSetAsStatusAction(
 			Ui::Menu::CreateAddActionCallback(_menu.get()),
 			_show,
 			chosenDocument,
 			&st::menuIconEmoji);
+
 		const auto text = PrepareTextFromEmoji(chosenDocument);
 		if (!text.empty()) {
 			_menu->addAction(tr::lng_mediaview_copy(tr::now), [=] {
@@ -2889,3 +2937,14 @@ void StickerSetBox::Inner::startAdaptStickerToEmojiFlow() {
 }
 
 StickerSetBox::Inner::~Inner() = default;
+
+void ShowRenameStickerSet(
+		std::shared_ptr<ChatHelpers::Show> show,
+		const StickerSetIdentifier &set) {
+	show->showBox(
+		Box(
+			ChangeSetNameBox,
+			&show->session().data(),
+			set,
+			[](MTPmessages_StickerSet) {}));
+}

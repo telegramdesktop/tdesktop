@@ -34,7 +34,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/ui_utility.h"
 #include "ui/vertical_list.h"
 #include "window/window_session_controller.h"
-#include "window/window_session_controller_link_info.h"
 
 #include "styles/style_media_player.h"
 #include "styles/style_menu_icons.h"
@@ -268,7 +267,10 @@ void AddPackCreator(SectionBuilder &builder, StickersType type) {
 		.title = emoji
 			? tr::lng_sticker_pack_create_emoji()
 			: tr::lng_sticker_pack_create(),
-		.icon = { &st::menuIconStickerCreate },
+		.st = emoji ? &st::settingsButton : &st::settingsButtonActive,
+		.icon = { emoji
+			? &st::menuIconStickerCreate
+			: &st::menuIconStickerCreateActive },
 		.onClick = [=] {
 			ShowStickerPackCreator(controller->uiShow(), type);
 		},
@@ -500,16 +502,10 @@ const BuildHelper kCreated({
 	.title = &tr::lng_settings_stickers_created,
 	.icon = &st::menuIconStickers,
 }, [](SectionBuilder &builder) {
+	builder.addSkip();
 	AddPackCreator(builder, StickersType::Stickers);
 	AddPacks(builder, StickersType::Stickers, StickerPacksList::Created);
-	builder.addButton({
-		.id = u"stickers/creator-bot"_q,
-		.title = rpl::single(u"@Stickers"_q),
-		.onClick = [controller = builder.controller()] {
-			controller->showPeerByLink(
-				Window::PeerByLinkInfo{ .usernameOrId = u"Stickers"_q });
-		},
-	});
+
 });
 
 const BuildHelper kArchived({

@@ -199,6 +199,7 @@ menuIconOrderPrice: icon {{ "menu/order_price", menuIconColor }};
 menuIconOrderDate: icon {{ "menu/order_date", menuIconColor }};
 menuIconOrderNumber: icon {{ "menu/order_number", menuIconColor }};
 menuIconAdd: icon {{ "menu/add", menuIconColor }};
+menuIconStickerCreateActive: icon {{ "menu/sticker_add", windowActiveTextFg }};
 menuIconStickerCreate: icon {{ "menu/sticker_add", menuIconColor }};
 menuIconStickerAdd: icon {{ "menu/sticker_select", menuIconColor }};
 menuIconRatingGifts: icon {{ "menu/rating_gifts-24x24", menuIconColor }};

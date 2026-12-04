@@ -383,6 +383,16 @@ stickersTrendingSubheaderFg: windowSubTextFg;
 stickersTrendingSubheaderTop: 31px;
 
 stickersHeaderBadgeFont: font(10px);
+stickersRowEdit: RoundButton(defaultLightButton) {
+	style: TextStyle(defaultTextStyle) { font: stickersHeaderBadgeFont; }
+	width: -12px;
+	height: 15px;
+	textTop: 1px;
+	textFg: windowSubTextFg;
+	textFgOver: windowFg;
+	textBg: windowBgOver;
+	textBgOver: windowBgRipple;
+}
 stickersHeaderBadgeFontTop: 12px;
 stickersHeaderBadgeFontSkip: 12px;
 

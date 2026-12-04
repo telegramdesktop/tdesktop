@@ -903,7 +903,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_settings_archive_packs_sure#other" = "Archive {count} selected packs?";
 "lng_settings_remove_packs_sure#one" = "Remove {count} selected pack?";
 "lng_settings_remove_packs_sure#other" = "Remove {count} selected packs?";
-"lng_settings_stickers_created" = "Sticker sets I created";
+"lng_settings_stickers_created" = "Created by You";
 "lng_settings_emoji_packs" = "Emoji packs";
 "lng_settings_stickers_installed" = "My sticker sets";
 "lng_settings_emoji_installed" = "My emoji packs";
@@ -5014,6 +5014,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_emoji_create_image_title" = "New Emoji";
 "lng_emoji_create_emoji_about" = "Choose emojis that match your emoji";
 "lng_stickers_create_image_title" = "New Sticker";
+"lng_sticker_cover_change" = "Change Pack Cover";
+"lng_sticker_cover_use" = "Use as Pack Cover";
+"lng_sticker_cover_updated" = "Pack cover updated";
 "lng_stickers_create_choose_image" = "Choose Image";
 "lng_stickers_create_open_failed" = "Could not load image.";
 "lng_stickers_create_emoji_about" = "Choose emojis that match your sticker";

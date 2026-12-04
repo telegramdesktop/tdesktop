@@ -76,11 +76,19 @@ struct Entry {
 	DocumentData *cover = nullptr;
 	Storage::Cache::Key thumbnailKey;
 	DocumentId thumbnailId = 0;
+	bool editable = false;
 	bool installed = false;
 	bool unread = false;
 
 	friend bool operator==(const Entry &, const Entry &) = default;
 };
+
+QString PackLinkPath(not_null<Data::StickersSet*> set) {
+	const auto prefix = (set->type() == Type::Emoji)
+		? u"addemoji/"_q
+		: u"addstickers/"_q;
+	return prefix + set->shortName;
+}
 
 QString PackStatus(Type type, const Entry &entry) {
 	if (!entry.link.isEmpty()) {
@@ -107,6 +115,7 @@ public:
 	void setAction(
 		object_ptr<Ui::RpWidget> action,
 		StickerPackSelection *selection = nullptr);
+	void addEditButton(Fn<void()> edit);
 	void bindSelection(not_null<StickerPackSelection*> selection);
 	[[nodiscard]] Ui::AccessibilityState accessibilityState() const override;
 	[[nodiscard]] QString accessibilityName() override;
@@ -116,6 +125,7 @@ protected:
 	void paintEvent(QPaintEvent *e) override;
 
 private:
+	[[nodiscard]] int availableWidth() const;
 	void loadCover();
 	void setPlayer(std::unique_ptr<Lottie::SinglePlayer> player);
 	void readSetCover(not_null<Data::StickersSet*> set);
@@ -126,6 +136,7 @@ private:
 	const QString _status;
 	Ui::Text::String _name;
 	Ui::RpWidget *_action = nullptr;
+	Ui::RoundButton *_edit = nullptr;
 	std::unique_ptr<Ui::RoundCheckbox> _check;
 	bool _selecting = false;
 	std::shared_ptr<Ui::DynamicImage> _cover;
@@ -164,7 +175,7 @@ private:
 	void appendSets(
 		Data::StickersSetsOrder &to,
 		const QVector<MTPStickerSetCovered> &sets);
-	void showPack(uint64 id);
+	void showPack(uint64 id, bool edit = false);
 	void addPack(uint64 id);
 	void changePack(not_null<Data::StickersSet*> set, bool archive);
 	void showMenu(
@@ -241,10 +252,41 @@ void PackRow::setAction(
 	}, action->lifetime());
 }
 
+int PackRow::availableWidth() const {
+	return width()
+		- st::stickersRowItem.namePosition.x()
+		- st::settingsButtonNoIcon.padding.right()
+		- (_action ? _action->width() + st::stickersRemoveSkip : 0);
+}
+
+void PackRow::addEditButton(Fn<void()> edit) {
+	_edit = Ui::CreateChild<Ui::RoundButton>(
+		this,
+		tr::lng_stickers_creator_badge(),
+		st::stickersRowEdit);
+	_edit->setFullRadius(true);
+	_edit->setClickedCallback(std::move(edit));
+	rpl::combine(widthValue(), _edit->widthValue()) | rpl::on_next([=] {
+		const auto &st = st::stickersRowItem;
+		const auto skip = st::stickersFeaturedUnreadSkip;
+		const auto title = std::clamp(
+			availableWidth() - _edit->width() - skip,
+			0,
+			_name.maxWidth());
+		_edit->moveToLeft(
+			st.namePosition.x() + title + skip,
+			st.namePosition.y()
+				+ (st.nameStyle.font->height - _edit->height()) / 2);
+	}, _edit->lifetime());
+}
+
 void PackRow::bindSelection(not_null<StickerPackSelection*> selection) {
 	using State = StickerPackSelection::RowState;
 	selection->rowStateValue(_entry.id) | rpl::on_next([=](State state) {
 		_selecting = (state != State::Normal);
+		if (_edit) {
+			_edit->setVisible(!_selecting);
+		}
 		if (!_selecting) {
 			_check = nullptr;
 		} else if (state == State::Checked && !_check) {
@@ -434,16 +476,16 @@ void PackRow::paintEvent(QPaintEvent *e) {
 		const auto bottom = rect.y() + rect.height() - 3 * size / 4;
 		_check->paint(p, trailing, bottom, width());
 	}
-	const auto available = width()
-		- st.namePosition.x()
-		- st::settingsButtonNoIcon.padding.right()
-		- (_action ? _action->width() + st::stickersRemoveSkip : 0);
+	const auto available = availableWidth();
+	const auto editSkip = (_edit && !_selecting)
+		? _edit->width() + st::stickersFeaturedUnreadSkip
+		: 0;
 	p.setPen(st.nameFg);
 	_name.drawLeftElided(
 		p,
 		st.namePosition.x(),
 		st.namePosition.y(),
-		std::max(available, 0),
+		std::max(available - editSkip, 0),
 		width());
 	p.setPen(over ? st.statusFgOver : st.statusFg);
 	p.setFont(st::contactsStatusFont);
@@ -565,8 +607,7 @@ std::vector<Entry> PackList::entries() const {
 			.accessHash = set->accessHash,
 			.name = set->title,
 			.link = (_list == List::Created && !set->shortName.isEmpty())
-				? _session->createInternalLink(
-					u"addstickers/"_q + set->shortName)
+				? _session->createInternalLink(PackLinkPath(set))
 				: QString(),
 			.count = set->count,
 			.installDate = (_list == List::Installed) ? set->installDate : 0,
@@ -577,6 +618,8 @@ std::vector<Entry> PackList::entries() const {
 				? Storage::Cache::Key()
 				: set->thumbnailLocation().file().cacheKey(),
 			.thumbnailId = set->thumbnailDocumentId,
+			.editable = (_list == List::Installed)
+				&& (set->flags & Flag::AmCreator),
 			.installed = (_list != List::Archived) && installed,
 			.unread = featured && (set->flags & Flag::Unread),
 		});
@@ -665,8 +708,12 @@ void PackList::refresh() {
 						std::move(args)));
 				continue;
 			}
-			const auto row = _rows->add(
-				object_ptr<PackRow>(_rows, _controller, _type, entry));
+			auto widget = object_ptr<PackRow>(
+				_rows,
+				_controller,
+				_type,
+				entry);
+			const auto row = widget.data();
 			if (_list == List::Archived) {
 				setupArchiveAction(row, id);
 			} else if (_list == List::Created || entry.installed) {
@@ -680,6 +727,9 @@ void PackList::refresh() {
 					showMenu(anchor, id);
 				});
 				row->setAction(std::move(menu), _selection);
+				if (entry.editable) {
+					row->addEditButton([=] { showPack(id, true); });
+				}
 				if (_selection) {
 					row->bindSelection(_selection);
 				}
@@ -704,6 +754,7 @@ void PackList::refresh() {
 				}
 			});
 			row->setAcceptBoth(true);
+			_rows->add(std::move(widget));
 		}
 		if (_list == List::Installed && _entries.size() > 1) {
 			_reorder = std::make_unique<Ui::VerticalLayoutReorder>(_rows);
@@ -1070,9 +1121,10 @@ void PackList::setupArchiveAction(not_null<PackRow*> row, uint64 id) {
 	row->setAction(std::move(wrapper));
 }
 
-void PackList::showPack(uint64 id) {
+void PackList::showPack(uint64 id, bool edit) {
 	if (const auto set = lookup(id)) {
-		_controller->show(Box<StickerSetBox>(_controller->uiShow(), set));
+		_controller->show(
+			Box<StickerSetBox>(_controller->uiShow(), set, edit));
 	}
 }
 
@@ -1143,12 +1195,16 @@ void PackList::showMenu(
 	const auto menu = Ui::CreateChild<Ui::PopupMenu>(
 		anchor,
 		st::popupMenuWithIcons);
+	if (_list == List::Created) {
+		menu->addAction(
+			tr::lng_stickers_context_edit_name(tr::now),
+			[show = _controller->uiShow(), input = set->identifier()] {
+				ShowRenameStickerSet(show, input);
+			},
+			&st::menuIconEdit);
+	}
 	if (!set->shortName.isEmpty()) {
-		const auto path = (_type == Type::Emoji)
-			? u"addemoji/"_q
-			: u"addstickers/"_q;
-		const auto link = _session->createInternalLinkFull(
-			path + set->shortName);
+		const auto link = _session->createInternalLinkFull(PackLinkPath(set));
 		menu->addAction(
 			tr::lng_context_copy_link(tr::now),
 			[=] {
@@ -1177,13 +1233,7 @@ void PackList::showMenu(
 					[=] { move(id, target); },
 					&st::menuIconReorder);
 			}
-			if (i != _entries.end() && i + 1 != end(_entries)) {
-				const auto target = (i + 1)->id;
-				menu->addAction(
-					tr::lng_link_move_down(tr::now),
-					[=] { move(id, target); },
-					&st::menuIconReorder);
-			}
+
 		}
 		menu->addAction(
 			tr::lng_archived_add(tr::now),

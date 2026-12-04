@@ -498,6 +498,8 @@ PRIVATE
     boxes/sticker_pack_creator_box.h
     boxes/sticker_pack_picker.cpp
     boxes/sticker_pack_picker.h
+    boxes/sticker_set_cover.cpp
+    boxes/sticker_set_cover.h
     boxes/sticker_set_box.cpp
     boxes/sticker_set_box.h
     boxes/stickers_box.cpp

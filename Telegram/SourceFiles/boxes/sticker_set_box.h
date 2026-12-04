@@ -19,6 +19,10 @@ namespace ChatHelpers {
 class Show;
 } // namespace ChatHelpers
 
+void ShowRenameStickerSet(
+	std::shared_ptr<ChatHelpers::Show> show,
+	const StickerSetIdentifier &set);
+
 class StickerPremiumMark final {
 public:
 	StickerPremiumMark(
@@ -59,7 +63,8 @@ public:
 	StickerSetBox(
 		QWidget*,
 		std::shared_ptr<ChatHelpers::Show> show,
-		not_null<Data::StickersSet*> set);
+		not_null<Data::StickersSet*> set,
+		bool startEditing = false);
 
 	static base::weak_qptr<Ui::BoxContent> Show(
 		std::shared_ptr<ChatHelpers::Show> show,
@@ -90,5 +95,6 @@ private:
 	class Inner;
 	QPointer<Inner> _inner;
 	DocumentId _previewDocumentId = 0;
+	bool _startEditing = false;
 
 };
