@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "base/binary_guard.h"
 #include "base/call_delayed.h"
+#include "base/invoke_queued.h"
 #include "boxes/peers/edit_peer_requests_box.h"
 #include "calls/calls_instance.h"
 #include "core/application.h"
@@ -283,7 +284,7 @@ void TopControls::setRepliesRootVisible(bool shown) {
 			_repliesRootView->finishAnimating();
 			if (!_repliesRootViewInitScheduled) {
 				_repliesRootViewInitScheduled = true;
-				base::call_delayed(0, _wrap.get(), [=] {
+				InvokeQueued(_wrap.get(), [=] {
 					_repliesRootViewInited = true;
 				});
 			}
