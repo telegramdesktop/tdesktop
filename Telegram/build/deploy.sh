@@ -220,6 +220,19 @@ if [ "$DeployLinux" == "1" ]; then
   fi
 fi
 
+declare -a Win7Files
+if [ "$DeployWin" == "1" ]; then
+  Win7Files+=("$WinDeployPath/$WinPortableFile")
+fi
+if [ "$DeployWin64" == "1" ]; then
+  Win7Files+=("$Win64DeployPath/$Win64PortableFile")
+fi
+if [ ${#Win7Files[@]} -gt 0 ]; then
+  if ! python3 "$FullScriptPath/check_win7_imports.py" "${Win7Files[@]}"; then
+    Error "Windows builds can't start on Windows 7!"
+  fi
+fi
+
 $FullScriptPath/../../../DesktopPrivate/mount.sh
 
 declare -a Files
