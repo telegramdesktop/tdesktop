@@ -783,32 +783,10 @@ void StickerSetBox::prepare() {
 	_inner->setArchived(
 	) | rpl::on_next([=](uint64 setId) {
 		const auto type = _inner->setType();
-		if (type == Data::StickersType::Emoji) {
-			return;
-		}
-
 		showToast((type == Data::StickersType::Masks)
 			? tr::lng_masks_has_been_archived(tr::now)
 			: tr::lng_stickers_has_been_archived(tr::now));
-
-		auto &order = (type == Data::StickersType::Masks)
-			? _session->data().stickers().maskSetsOrderRef()
-			: _session->data().stickers().setsOrderRef();
-		const auto index = order.indexOf(setId);
-		if (index != -1) {
-			order.removeAt(index);
-
-			auto &local = _session->local();
-			if (type == Data::StickersType::Masks) {
-				local.writeInstalledMasks();
-				local.writeArchivedMasks();
-			} else {
-				local.writeInstalledStickers();
-				local.writeArchivedStickers();
-			}
-		}
-
-		_session->data().stickers().notifyUpdated(type);
+		_session->data().stickers().archiveLocally(setId);
 
 		closeBox();
 	}, lifetime());

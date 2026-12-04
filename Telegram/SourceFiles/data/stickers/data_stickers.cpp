@@ -458,12 +458,15 @@ void Stickers::applyArchivedResult(
 
 	auto masksCount = 0;
 	auto stickersCount = 0;
+	auto emojiCount = 0;
 	for (const auto &data : v) {
 		const auto set = feedSet(data);
 		if (set->flags & SetFlag::NotLoaded) {
 			setsToRequest.insert(set->id, set->accessHash);
 		}
 		if (set->type() == StickersType::Emoji) {
+			emojiSetsOrderRef().removeOne(set->id);
+			++emojiCount;
 			continue;
 		}
 		const auto isMasks = (set->type() == StickersType::Masks);
@@ -490,6 +493,11 @@ void Stickers::applyArchivedResult(
 		session().local().writeArchivedMasks();
 	}
 
+	if (emojiCount) {
+		session().local().writeInstalledCustomEmoji();
+		notifyUpdated(StickersType::Emoji);
+	}
+
 	// TODO async toast.
 	Ui::Toast::Show(Ui::Toast::Config{
 		.text = { tr::lng_stickers_packs_archived(tr::now) },
@@ -504,6 +512,36 @@ void Stickers::applyArchivedResult(
 	if (masksCount) {
 		notifyUpdated(StickersType::Masks);
 	}
+}
+
+void Stickers::archiveLocally(uint64 setId) {
+	const auto i = sets().find(setId);
+	if (i == sets().end()) {
+		return;
+	}
+	const auto set = i->second.get();
+	set->flags |= SetFlag::Archived;
+	const auto type = set->type();
+	if (type == StickersType::Emoji) {
+		emojiSetsOrderRef().removeOne(setId);
+		session().local().writeInstalledCustomEmoji();
+	} else {
+		const auto masks = (type == StickersType::Masks);
+		(masks ? maskSetsOrderRef() : setsOrderRef()).removeOne(setId);
+		auto &archived = masks
+			? archivedMaskSetsOrderRef()
+			: archivedSetsOrderRef();
+		archived.removeOne(setId);
+		archived.push_front(setId);
+		if (masks) {
+			session().local().writeInstalledMasks();
+			session().local().writeArchivedMasks();
+		} else {
+			session().local().writeInstalledStickers();
+			session().local().writeArchivedStickers();
+		}
+	}
+	notifyUpdated(type);
 }
 
 void Stickers::installLocally(uint64 setId) {
@@ -546,7 +584,13 @@ void Stickers::installLocally(uint64 setId) {
 			sets.erase(customIt);
 		}
 	}
-	session().local().writeInstalledStickers();
+	if (isEmoji) {
+		session().local().writeInstalledCustomEmoji();
+	} else if (isMasks) {
+		session().local().writeInstalledMasks();
+	} else {
+		session().local().writeInstalledStickers();
+	}
 	if (!isMasks && (changedFlags & SetFlag::Unread)) {
 		if (isEmoji) {
 			session().local().writeFeaturedCustomEmoji();
@@ -1599,7 +1643,8 @@ not_null<StickersSet*> Stickers::feedSet(const MTPStickerSet &info) {
 	set->setThumbnail(thumbnail, thumbnailType);
 	set->thumbnailDocumentId = data.vthumb_document_id().value_or_empty();
 	auto changedFlags = (oldFlags ^ set->flags);
-	if (changedFlags & SetFlag::Archived) {
+	if ((changedFlags & SetFlag::Archived)
+		&& set->type() != StickersType::Emoji) {
 		const auto isMasks = (set->type() == StickersType::Masks);
 		auto &archivedOrder = isMasks
 			? archivedMaskSetsOrderRef()

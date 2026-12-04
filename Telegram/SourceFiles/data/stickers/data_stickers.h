@@ -217,6 +217,7 @@ public:
 
 	void applyArchivedResult(
 		const MTPDmessages_stickerSetInstallResultArchive &d);
+	void archiveLocally(uint64 setId);
 	void installLocally(uint64 setId);
 	void undoInstallLocally(uint64 setId);
 	[[nodiscard]] bool isFaved(not_null<const DocumentData*> document) const;
