@@ -69,18 +69,27 @@ struct SelectedItem {
 	bool storyInProfile = false;
 };
 
+struct SelectedStickerPacks {
+	int count = 0;
+	bool canShare = false;
+	bool canRemove = false;
+	bool sending = false;
+};
+
 struct SelectedItems {
 	SelectedItems() = default;
 	explicit SelectedItems(Storage::SharedMediaType type);
 
 	Fn<Ui::StringWithNumbers(int)> title;
 	std::vector<SelectedItem> list;
+	std::optional<SelectedStickerPacks> stickerPacks;
 };
 
 enum class SelectionAction {
 	Clear,
 	Forward,
 	Delete,
+	Archive,
 	ToggleStoryPin,
 	ToggleStoryToProfile,
 	ToggleStoryToArchive,

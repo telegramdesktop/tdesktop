@@ -115,6 +115,9 @@ class BuildHelper {
 public:
 	BuildHelper(SectionMeta &&meta, FnMut<void(SectionBuilder&)> method);
 
+	[[nodiscard]] static SectionBuildMethod Build(
+		Fn<void(SectionBuilder&)> method);
+
 	const SectionBuildMethod build;
 
 	[[nodiscard]] std::vector<SearchEntry> index(

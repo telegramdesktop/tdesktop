@@ -897,8 +897,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_settings_peer_to_peer_about" = "Disabling peer-to-peer will relay all calls through Telegram servers to avoid revealing your IP address, but may decrease audio and video quality.";
 "lng_settings_advanced" = "Advanced";
 "lng_settings_stickers_emoji" = "Stickers and emoji";
-"lng_settings_pack_actions" = "Actions";
-"lng_settings_select_packs" = "Select packs";
+"lng_settings_packs_selected#one" = "{count} pack selected";
+"lng_settings_packs_selected#other" = "{count} packs selected";
 "lng_settings_archive_packs_sure#one" = "Archive {count} selected pack?";
 "lng_settings_archive_packs_sure#other" = "Archive {count} selected packs?";
 "lng_settings_remove_packs_sure#one" = "Remove {count} selected pack?";

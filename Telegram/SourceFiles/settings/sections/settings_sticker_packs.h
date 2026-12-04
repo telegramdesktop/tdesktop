@@ -21,6 +21,8 @@ class SessionController;
 
 namespace Settings {
 
+class StickerPackSelection;
+
 enum class StickerPacksList {
 	Installed,
 	Featured,
@@ -32,6 +34,7 @@ rpl::producer<bool> AddStickerPacks(
 	not_null<Ui::VerticalLayout*> container,
 	not_null<Window::SessionController*> controller,
 	Data::StickersType type,
-	StickerPacksList list);
+	StickerPacksList list,
+	StickerPackSelection *selection = nullptr);
 
 } // namespace Settings

@@ -42,40 +42,7 @@ namespace {
 BuildHelper::BuildHelper(
 	SectionMeta &&meta,
 	FnMut<void(SectionBuilder&)> method)
-: build([=](
-		not_null<Ui::VerticalLayout*> container,
-		not_null<Window::SessionController*> controller,
-		Fn<void(Type)> showOther,
-		rpl::producer<> showFinished) {
-	auto &lifetime = container->lifetime();
-	const auto highlights = lifetime.make_state<HighlightRegistry>();
-	const auto isPaused = Window::PausedIn(
-		controller,
-		Window::GifPauseReason::Layer);
-	auto builder = SectionBuilder(WidgetContext{
-		.container = static_cast<Ui::VerticalLayout*>(
-			container->add(object_ptr<Ui::OverrideMargins>(
-				container,
-				object_ptr<Ui::VerticalLayout>(container)))->entity()),
-		.controller = controller,
-		.showOther = std::move(showOther),
-		.isPaused = isPaused,
-		.highlights = highlights,
-		.showFinished = rpl::duplicate(showFinished),
-	});
-	_method(builder);
-
-	std::move(showFinished) | rpl::on_next([=] {
-		for (const auto &[id, entry] : *highlights) {
-			if (entry.widget) {
-				controller->checkHighlightControl(
-					id,
-					entry.widget,
-					base::duplicate(entry.args));
-			}
-		}
-	}, lifetime);
-})
+: build(Build([this](SectionBuilder &builder) { _method(builder); }))
 , _meta(std::move(meta))
 , _method(std::move(method)) {
 	Expects(_method != nullptr);
@@ -83,6 +50,45 @@ BuildHelper::BuildHelper(
 	SearchRegistry::Instance().add(
 		&_meta,
 		[=](not_null<::Main::Session*> session) { return index(session); });
+}
+
+SectionBuildMethod BuildHelper::Build(Fn<void(SectionBuilder&)> method) {
+	return [method = std::move(method)](
+		not_null<Ui::VerticalLayout*> container,
+		not_null<Window::SessionController*> controller,
+		Fn<void(Type)> showOther,
+		rpl::producer<> showFinished) {
+		auto &lifetime = container->lifetime();
+		const auto highlights = lifetime.make_state<HighlightRegistry>();
+		const auto isPaused = Window::PausedIn(
+			controller,
+			Window::GifPauseReason::Layer);
+		const auto inner = container->add(
+			object_ptr<Ui::OverrideMargins>(
+				container,
+				object_ptr<Ui::VerticalLayout>(container)));
+		auto context = WidgetContext{
+			.container = static_cast<Ui::VerticalLayout*>(inner->entity()),
+			.controller = controller,
+			.showOther = std::move(showOther),
+			.isPaused = isPaused,
+			.highlights = highlights,
+			.showFinished = rpl::duplicate(showFinished),
+		};
+		auto builder = SectionBuilder(std::move(context));
+		method(builder);
+
+		std::move(showFinished) | rpl::on_next([=] {
+			for (const auto &[id, entry] : *highlights) {
+				if (entry.widget) {
+					controller->checkHighlightControl(
+						id,
+						entry.widget,
+						base::duplicate(entry.args));
+				}
+			}
+		}, lifetime);
+	};
 }
 
 SearchRegistry &SearchRegistry::Instance() {

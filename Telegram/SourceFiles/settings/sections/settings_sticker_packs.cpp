@@ -28,12 +28,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_sticker_pack_selection.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/attach/attach_prepare.h"
+#include "ui/effects/round_checkbox.h"
 #include "ui/image/image.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/shadow.h"
+#include "ui/wrap/fade_wrap.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/wrap/vertical_layout_reorder.h"
 #include "ui/dynamic_image.h"
@@ -50,6 +52,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
+#include "styles/style_widgets.h"
 
 namespace Settings {
 namespace {
@@ -80,7 +83,11 @@ public:
 		Type type,
 		const Entry &entry);
 
-	void setAction(not_null<Ui::AbstractButton*> action);
+	void setAction(
+		object_ptr<Ui::RpWidget> action,
+		StickerPackSelection *selection = nullptr);
+	void bindSelection(not_null<StickerPackSelection*> selection);
+	[[nodiscard]] Ui::AccessibilityState accessibilityState() const override;
 	[[nodiscard]] QString accessibilityName() override;
 
 protected:
@@ -97,7 +104,9 @@ private:
 	const Entry _entry;
 	const QString _count;
 	Ui::Text::String _name;
-	Ui::AbstractButton *_action = nullptr;
+	Ui::RpWidget *_action = nullptr;
+	std::unique_ptr<Ui::RoundCheckbox> _check;
+	bool _selecting = false;
 	std::shared_ptr<Ui::DynamicImage> _cover;
 	QImage _setCover;
 	std::unique_ptr<Lottie::SinglePlayer> _player;
@@ -111,7 +120,8 @@ public:
 		not_null<Ui::VerticalLayout*> container,
 		not_null<Window::SessionController*> controller,
 		Type type,
-		List list);
+		List list,
+		StickerPackSelection *selection);
 
 	[[nodiscard]] rpl::producer<bool> hasPacks() const;
 
@@ -143,6 +153,7 @@ private:
 	const not_null<Main::Session*> _session;
 	const Type _type;
 	const List _list;
+	StickerPackSelection * const _selection;
 	Ui::VerticalLayout * const _recent;
 	const not_null<Ui::VerticalLayout*> _rows;
 	const not_null<Ui::VerticalLayout*> _footer;
@@ -185,13 +196,51 @@ PackRow::PackRow(
 , _name(st::stickersRowItem.nameStyle, entry.name) {
 }
 
-void PackRow::setAction(not_null<Ui::AbstractButton*> action) {
-	_action = action;
+void PackRow::setAction(
+		object_ptr<Ui::RpWidget> widget,
+		StickerPackSelection *selection) {
+	if (selection) {
+		const auto wrap = Ui::CreateChild<Ui::FadeWrap<>>(
+			this,
+			std::move(widget));
+		auto active = selection->activeValue();
+		wrap->toggleOn(std::move(active) | rpl::map(std::logical_not<>()));
+		_action = wrap;
+	} else {
+		_action = widget.release();
+	}
+	const auto action = _action;
 	rpl::combine(sizeValue(), action->sizeValue()) | rpl::on_next([=] {
 		action->moveToRight(
 			st::settingsButtonNoIcon.padding.right(),
 			(height() - action->height()) / 2);
 	}, action->lifetime());
+}
+
+void PackRow::bindSelection(not_null<StickerPackSelection*> selection) {
+	using State = StickerPackSelection::RowState;
+	selection->rowStateValue(_entry.id) | rpl::on_next([=](State state) {
+		_selecting = (state != State::Normal);
+		if (!_selecting) {
+			_check = nullptr;
+		} else if (state == State::Checked && !_check) {
+			_check = std::make_unique<Ui::RoundCheckbox>(
+				st::sendBoxFileSelectCheck,
+				[=] { update(); });
+		}
+		if (_check) {
+			_check->setChecked(state == State::Checked);
+		}
+		accessibilityStateChanged({ .checkable = true, .checked = true });
+		update();
+	}, lifetime());
+}
+
+Ui::AccessibilityState PackRow::accessibilityState() const {
+	auto result = SettingsButton::accessibilityState();
+	result.checkable = _selecting;
+	result.checked = _check && _check->checked();
+	return result;
 }
 
 QString PackRow::accessibilityName() {
@@ -353,6 +402,14 @@ void PackRow::paintEvent(QPaintEvent *e) {
 			? st::menuIconEmoji
 			: st::menuIconStickers).paintInCenter(p, rect);
 	}
+	if (_check) {
+		const auto size = st::sendBoxFileSelectCheck.size;
+		const auto trailing = style::RightToLeft()
+			? rect.x() - size / 4
+			: rect.x() + rect.width() - 3 * size / 4;
+		const auto bottom = rect.y() + rect.height() - 3 * size / 4;
+		_check->paint(p, trailing, bottom, width());
+	}
 	const auto available = width()
 		- st.namePosition.x()
 		- st::settingsButtonNoIcon.padding.right()
@@ -377,11 +434,13 @@ PackList::PackList(
 	not_null<Ui::VerticalLayout*> container,
 	not_null<Window::SessionController*> controller,
 	Type type,
-	List list)
+	List list,
+	StickerPackSelection *selection)
 : _controller(controller)
 , _session(&controller->session())
 , _type(type)
 , _list(list)
+, _selection(selection)
 , _recent((list == List::Installed && type == Type::Stickers)
 	? container->add(object_ptr<Ui::VerticalLayout>(container))
 	: nullptr)
@@ -407,6 +466,19 @@ PackList::PackList(
 		_session->api().updateStickers();
 	}
 	refresh();
+	if (_selection) {
+		_selection->activeValue() | rpl::skip(1) | rpl::on_next(
+			[=](bool active) {
+				if (_reorder) {
+					if (active) {
+						_reorder->cancel();
+					} else {
+						_reorder->start();
+					}
+				}
+			},
+			_lifetime);
+	}
 }
 
 rpl::producer<bool> PackList::hasPacks() const {
@@ -504,25 +576,34 @@ void PackList::refresh() {
 			const auto row = _rows->add(
 				object_ptr<PackRow>(_rows, _controller, _type, entry));
 			if (entry.installed) {
-				const auto menu = Ui::CreateChild<Ui::IconButton>(
+				auto menu = object_ptr<Ui::IconButton>(
 					row,
 					st::stickerSetBoxMenu);
 				menu->setAccessibleName(
 					tr::lng_profile_action_short_more(tr::now));
 				menu->setIsMenuButton(true);
-				menu->setClickedCallback([=] { showMenu(menu, id); });
-				row->setAction(menu);
+				menu->setClickedCallback([=, anchor = menu.data()] {
+					showMenu(anchor, id);
+				});
+				row->setAction(std::move(menu), _selection);
+				if (_selection) {
+					row->bindSelection(_selection);
+				}
 			} else {
-				const auto add = Ui::CreateChild<Ui::RoundButton>(
+				auto add = object_ptr<Ui::RoundButton>(
 					row,
 					tr::lng_stickers_featured_add(),
 					st::stickersTrendingAdd);
 				add->setFullRadius(true);
 				add->setClickedCallback([=] { addPack(id); });
-				row->setAction(add);
+				row->setAction(std::move(add));
 			}
 			row->addClickHandler([=](Qt::MouseButton which) {
-				if (which == Qt::RightButton) {
+				if (_selection && _selection->active()) {
+					if (which == Qt::LeftButton) {
+						_selection->toggle(id);
+					}
+				} else if (which == Qt::RightButton) {
 					showMenu(row, id, QCursor::pos());
 				} else if (!_dragging) {
 					showPack(id);
@@ -549,7 +630,9 @@ void PackList::refresh() {
 					});
 				}
 			}, _rows->widgetAt(0)->lifetime());
-			_reorder->start();
+			if (!_selection || !_selection->active()) {
+				_reorder->start();
+			}
 		}
 	}
 	updateFooter(count);
@@ -600,12 +683,10 @@ void PackList::refreshRecent() {
 	}
 	const auto row = _recent->add(
 		object_ptr<PackRow>(_recent, _controller, _type, *_recentEntry));
-	const auto clear = Ui::CreateChild<Ui::IconButton>(
-		row,
-		st::stickersRemove);
+	auto clear = object_ptr<Ui::IconButton>(row, st::stickersRemove);
 	clear->setAccessibleName(tr::lng_settings_clear_recent_stickers(tr::now));
 	clear->setClickedCallback([=] { confirmClearRecent(); });
-	row->setAction(clear);
+	row->setAction(std::move(clear), _selection);
 }
 
 void PackList::confirmClearRecent() {
@@ -877,10 +958,12 @@ void PackList::showMenu(
 	}
 	if ((set->flags & Flag::Installed) && !(set->flags & Flag::Archived)) {
 		if (_list == List::Installed) {
-			menu->addAction(
-				tr::lng_context_select_msg(tr::now),
-				[=] { SelectStickerPacks(_controller, _type, id); },
-				&st::menuIconSelect);
+			if (_selection) {
+				menu->addAction(
+					tr::lng_context_select_msg(tr::now),
+					[=] { _selection->toggle(id); },
+					&st::menuIconSelect);
+			}
 			const auto i = ranges::find(_entries, id, &Entry::id);
 			if (i != _entries.end() && i != begin(_entries)) {
 				const auto target = (i - 1)->id;
@@ -956,20 +1039,22 @@ void PackList::move(uint64 id, uint64 target) {
 	_session->api().saveStickerSets(order, {}, _type);
 }
 
-} // namespace
+}
 
 rpl::producer<bool> AddStickerPacks(
 		not_null<Ui::VerticalLayout*> container,
 		not_null<Window::SessionController*> controller,
 		Data::StickersType type,
-		StickerPacksList list) {
+		StickerPacksList list,
+		StickerPackSelection *selection) {
 	const auto host = container->add(
 		object_ptr<Ui::VerticalLayout>(container));
 	return host->lifetime().make_state<PackList>(
 		host,
 		controller,
 		type,
-		list)->hasPacks();
+		list,
+		selection)->hasPacks();
 }
 
 } // namespace Settings

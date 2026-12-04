@@ -11,30 +11,21 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/share_box.h"
 #include "data/stickers/data_stickers.h"
 #include "data/data_session.h"
+#include "info/info_wrap_widget.h"
 #include "lang/lang_keys.h"
+#include "lang/lang_numbers_animation.h"
 #include "main/main_session.h"
+#include "mtproto/mtproto_response.h"
 #include "ui/boxes/confirm_box.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/checkbox.h"
-#include "ui/widgets/popup_menu.h"
-#include "ui/wrap/vertical_layout.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_layers.h"
-#include "styles/style_menu_icons.h"
 
 namespace Settings {
 namespace {
 
 using Removal = Data::Stickers::Removal;
 using Flag = Data::StickersSetFlag;
-
-struct Selection {
-	base::flat_set<uint64> checked;
-	std::vector<std::pair<uint64, QString>> rows;
-	Ui::RoundButton *actions = nullptr;
-	bool sending = false;
-};
 
 struct ChosenPacks {
 	Data::StickersSetsOrder ids;
@@ -43,213 +34,217 @@ struct ChosenPacks {
 	bool removable = true;
 };
 
+bool CanSelect(const Data::StickersSet *set, Data::StickersType type) {
+	return set
+		&& (set->type() == type)
+		&& (set->flags & Flag::Installed)
+		&& !(set->flags & (Flag::Special | Flag::Archived));
+}
+
 ChosenPacks CollectPacks(
 		not_null<Main::Session*> session,
 		Data::StickersType type,
-		const Selection &selection) {
+		const base::flat_set<uint64> &selected) {
 	auto result = ChosenPacks();
 	const auto emoji = (type == Data::StickersType::Emoji);
 	const auto prefix = emoji ? u"addemoji/"_q : u"addstickers/"_q;
 	const auto &stickers = session->data().stickers();
-	for (const auto &[id, title] : selection.rows) {
+	const auto &order = emoji
+		? stickers.emojiSetsOrder()
+		: stickers.setsOrder();
+	for (const auto id : order) {
+		if (!selected.contains(id)) {
+			continue;
+		}
 		const auto i = stickers.sets().find(id);
-		if (!selection.checked.contains(id) || i == stickers.sets().end()) {
+		if (i == stickers.sets().end() || !CanSelect(i->second.get(), type)) {
 			continue;
 		}
 		const auto set = i->second.get();
-		if (!(set->flags & Flag::Installed)
-			|| (set->flags & Flag::Archived)) {
-			continue;
-		}
 		result.ids.push_back(id);
 		result.inputs.push_back(set->mtpInput());
 		if (!set->shortName.isEmpty()) {
 			result.links.push_back(
 				session->createInternalLinkFull(prefix + set->shortName));
 		}
-		if (!emoji && (set->flags & Flag::Official)) {
-			result.removable = false;
-		}
+		result.removable &= emoji || !(set->flags & Flag::Official);
 	}
 	return result;
 }
 
-void UpdateActions(not_null<Selection*> state) {
-	state->actions->setDisabled(state->sending || state->checked.empty());
-}
-
-void ConfirmChange(
-		not_null<Ui::GenericBox*> box,
-		not_null<Window::SessionController*> controller,
-		not_null<Selection*> state,
-		Data::StickersType type,
-		ChosenPacks packs,
-		Removal removal) {
-	const auto archive = (removal == Removal::Archive);
-	const auto session = &controller->session();
-	const auto show = controller->uiShow();
-	const auto weak = base::make_weak(box);
-	controller->show(
-		Ui::MakeConfirmBox({
-			.text = (archive
-				? tr::lng_settings_archive_packs_sure
-				: tr::lng_settings_remove_packs_sure)(
-					lt_count,
-					rpl::single(float64(packs.ids.size()))),
-			.confirmed = [=](Fn<void()> close) {
-				close();
-				if (!weak || state->sending) {
-					return;
-				}
-				state->sending = true;
-				weak->verticalLayout()->setEnabled(false);
-				UpdateActions(state);
-				const auto failed = [=] {
-					if (weak) {
-						state->sending = false;
-						weak->verticalLayout()->setEnabled(true);
-						UpdateActions(state);
-					}
-					show->showToast(Lang::Hard::ServerError());
-				};
-				using Flag = MTPmessages_ToggleStickerSets::Flag;
-				const auto flags = archive
-					? Flag::f_archive
-					: Flag::f_uninstall;
-				const auto inputs = MTP_vector(packs.inputs);
-				auto call = session->api().request(
-					MTPmessages_ToggleStickerSets(MTP_flags(flags), inputs));
-				call.done([=](const MTPBool &result) {
-					if (!mtpIsTrue(result)) {
-						failed();
-						return;
-					}
-					session->data().stickers().removeFromInstalled(
-						type,
-						packs.ids,
-						removal);
-					if (weak) {
-						weak->closeBox();
-					}
-				}).fail(failed).send();
-			},
-			.confirmText = archive
-				? tr::lng_archived_add()
-				: tr::lng_box_remove(),
-			.confirmStyle = archive ? nullptr : &st::attentionBoxButton,
-		}),
-		Ui::LayerOption::KeepOther);
-}
-
-void ShowActions(
-		not_null<Ui::GenericBox*> box,
-		not_null<Window::SessionController*> controller,
-		not_null<Selection*> state,
-		Data::StickersType type) {
-	const auto packs = CollectPacks(&controller->session(), type, *state);
-	if (state->sending || packs.ids.empty()) {
-		return;
-	}
-	const auto button = state->actions;
-	const auto menu = Ui::CreateChild<Ui::PopupMenu>(
-		button,
-		st::popupMenuWithIcons);
-	if (packs.links.size() == packs.ids.size()) {
-		menu->addAction(
-			tr::lng_chat_link_share(tr::now),
-			[=] { FastShareLink(controller, packs.links.join('\n')); },
-			&st::menuIconShare);
-	}
-	const auto change = [=](Removal removal) {
-		ConfirmChange(box, controller, state, type, packs, removal);
-	};
-	menu->addAction(
-		tr::lng_archived_add(tr::now),
-		[=] { change(Removal::Archive); },
-		&st::menuIconArchive);
-	if (packs.removable) {
-		menu->addAction(
-			tr::lng_box_remove(tr::now),
-			[=] { change(Removal::Uninstall); },
-			&st::menuIconRemove);
-	}
-	menu->popup(button->mapToGlobal(QPoint(button->width(), 0)));
-}
-
-void FillSelection(
-		not_null<Ui::GenericBox*> box,
-		not_null<Window::SessionController*> controller,
-		Data::StickersType type,
-		uint64 first) {
-	box->setTitle(tr::lng_settings_select_packs());
-	const auto state = box->lifetime().make_state<Selection>();
-	state->checked.emplace(first);
-	state->actions = box->addButton(tr::lng_settings_pack_actions(), [=] {
-		ShowActions(box, controller, state, type);
-	});
-	box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
-
-	const auto layout = box->verticalLayout();
-	const auto stickers = &controller->session().data().stickers();
-	rpl::single() | rpl::then(
-		stickers->updated(type)
-	) | rpl::on_next([=] {
-		const auto &order = (type == Data::StickersType::Emoji)
-			? stickers->emojiSetsOrder()
-			: stickers->setsOrder();
-		auto rows = std::vector<std::pair<uint64, QString>>();
-		for (const auto id : order) {
-			const auto i = stickers->sets().find(id);
-			if (i == stickers->sets().end()) {
-				continue;
-			}
-			const auto set = i->second.get();
-			if (set->type() == type
-				&& (set->flags & Flag::Installed)
-				&& !(set->flags & (Flag::Special | Flag::Archived))) {
-				rows.emplace_back(id, set->title);
-			}
-		}
-		if (rows == state->rows && !rows.empty()) {
-			return;
-		}
-		state->rows = std::move(rows);
-		const auto previous = base::take(state->checked);
-		const auto skip = st::boxLittleSkip;
-		const auto padding = st::boxRowPadding + QMargins(0, skip, 0, skip);
-		layout->clear();
-		for (const auto &[id, title] : state->rows) {
-			const auto checked = previous.contains(id);
-			if (checked) {
-				state->checked.emplace(id);
-			}
-			const auto row = layout->add(
-				object_ptr<Ui::Checkbox>(
-					layout,
-					title,
-					checked,
-					st::defaultBoxCheckbox),
-				padding);
-			row->checkedChanges() | rpl::on_next([=, id = id](bool value) {
-				if (value) {
-					state->checked.emplace(id);
-				} else {
-					state->checked.remove(id);
-				}
-				UpdateActions(state);
-			}, row->lifetime());
-		}
-		UpdateActions(state);
-	}, box->lifetime());
-}
-
 } // namespace
 
-void SelectStickerPacks(
-		not_null<Window::SessionController*> controller,
-		Data::StickersType type,
-		uint64 first) {
-	controller->show(Box(FillSelection, controller, type, first));
+StickerPackSelection::StickerPackSelection(
+	not_null<Ui::RpWidget*> owner,
+	not_null<Window::SessionController*> controller,
+	Data::StickersType type)
+: _owner(owner)
+, _controller(controller)
+, _type(type) {
+	const auto stickers = &controller->session().data().stickers();
+	stickers->updated(type) | rpl::on_next([=] {
+		auto selected = _selected.current();
+		const auto &order = (_type == Data::StickersType::Emoji)
+			? stickers->emojiSetsOrder()
+			: stickers->setsOrder();
+		for (const auto id : _selected.current()) {
+			const auto i = stickers->sets().find(id);
+			if (i == stickers->sets().end()
+				|| !CanSelect(i->second.get(), _type)
+				|| !order.contains(id)) {
+				selected.remove(id);
+			}
+		}
+		_selected = std::move(selected);
+	}, owner->lifetime());
+}
+
+bool StickerPackSelection::active() const {
+	return !_selected.current().empty();
+}
+
+rpl::producer<bool> StickerPackSelection::activeValue() const {
+	return _selected.value() | rpl::map([](const auto &selected) {
+		return !selected.empty();
+	}) | rpl::distinct_until_changed();
+}
+
+auto StickerPackSelection::rowStateValue(uint64 id) const
+-> rpl::producer<RowState> {
+	return _selected.value() | rpl::map([=](const auto &selected) {
+		return selected.empty()
+			? RowState::Normal
+			: selected.contains(id) ? RowState::Checked : RowState::Unchecked;
+	}) | rpl::distinct_until_changed();
+}
+
+void StickerPackSelection::toggle(uint64 id) {
+	if (_sending.current()) {
+		return;
+	}
+	auto selected = _selected.current();
+	if (!selected.remove(id)) {
+		selected.emplace(id);
+	}
+	_selected = std::move(selected);
+}
+
+void StickerPackSelection::clear() {
+	if (!_sending.current()) {
+		_selected = base::flat_set<uint64>();
+	}
+}
+
+auto StickerPackSelection::selectedItemsValue() const
+-> rpl::producer<Info::SelectedItems> {
+	const auto session = &_controller->session();
+	return rpl::combine(
+		_selected.value(),
+		_sending.value()
+	) | rpl::map([=](const base::flat_set<uint64> &selected, bool sending) {
+		const auto packs = CollectPacks(session, _type, selected);
+		auto result = Info::SelectedItems();
+		result.title = [](int count) {
+			return tr::lng_settings_packs_selected(
+				tr::now,
+				lt_count,
+				count,
+				Ui::StringWithNumbers::FromString);
+		};
+		result.stickerPacks = Info::SelectedStickerPacks{
+			.count = int(packs.ids.size()),
+			.canShare = (packs.links.size() == packs.ids.size()),
+			.canRemove = packs.removable,
+			.sending = sending,
+		};
+		return result;
+	});
+}
+
+void StickerPackSelection::selectionAction(Info::SelectionAction action) {
+	if (_sending.current()) {
+		return;
+	}
+	using Action = Info::SelectionAction;
+	switch (action) {
+	case Action::Clear: clear(); break;
+	case Action::Forward: share(); break;
+	case Action::Archive: confirmChange(true); break;
+	case Action::Delete: confirmChange(false); break;
+	default: break;
+	}
+}
+
+void StickerPackSelection::share() {
+	const auto packs = CollectPacks(
+		&_controller->session(),
+		_type,
+		_selected.current());
+	if (!packs.ids.empty() && packs.links.size() == packs.ids.size()) {
+		FastShareLink(_controller, packs.links.join(u'\n'));
+	}
+}
+
+void StickerPackSelection::confirmChange(bool archive) {
+	const auto session = &_controller->session();
+	const auto type = _type;
+	const auto selected = _selected.current();
+	const auto packs = CollectPacks(session, type, selected);
+	if (packs.ids.empty() || (!archive && !packs.removable)) {
+		return;
+	}
+	const auto show = _controller->uiShow();
+	auto box = Ui::MakeConfirmBox({
+		.text = (archive
+			? tr::lng_settings_archive_packs_sure
+			: tr::lng_settings_remove_packs_sure)(
+				lt_count,
+				rpl::single(float64(packs.ids.size()))),
+		.confirmed = crl::guard(_owner, [=] {
+			if (_sending.current()) {
+				return;
+			}
+			const auto packs = CollectPacks(session, type, selected);
+			if (packs.ids.empty() || (!archive && !packs.removable)) {
+				return;
+			}
+			_sending = true;
+			const auto reset = crl::guard(_owner, [=](bool done) {
+				_sending = false;
+				if (done) {
+					clear();
+				}
+			});
+			using Flag = MTPmessages_ToggleStickerSets::Flag;
+			const auto flags = archive ? Flag::f_archive : Flag::f_uninstall;
+			auto request = MTPmessages_ToggleStickerSets(
+				MTP_flags(flags),
+				MTP_vector(packs.inputs));
+			auto call = session->api().request(std::move(request));
+			call.done([=, ids = packs.ids](const MTPBool &result) {
+				const auto done = mtpIsTrue(result);
+				if (done) {
+					session->data().stickers().removeFromInstalled(
+						type,
+						ids,
+						archive ? Removal::Archive : Removal::Uninstall);
+				} else {
+					show->showToast(Lang::Hard::ServerError());
+				}
+				reset(done);
+			}).fail([=](const MTP::Error &error) {
+				reset(false);
+				if (!MTP::IgnoreError(error)) {
+					show->showToast(Lang::Hard::ServerError());
+				}
+			}).send();
+		}),
+		.confirmText = archive
+			? tr::lng_archived_add()
+			: tr::lng_box_remove(),
+		.confirmStyle = archive ? nullptr : &st::attentionBoxButton,
+	});
+	_controller->show(std::move(box));
 }
 
 } // namespace Settings

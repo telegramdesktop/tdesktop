@@ -16,10 +16,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_chat_participant_status.h"
 #include "data/data_peer_values.h"
 #include "data/data_session.h"
+#include "info/info_wrap_widget.h"
 #include "lang/lang_keys.h"
 #include "lang/lang_tag.h"
 #include "main/main_session.h"
 #include "settings/sections/settings_chat.h"
+#include "settings/sections/settings_sticker_pack_selection.h"
 #include "settings/sections/settings_sticker_packs.h"
 #include "settings/settings_builder.h"
 #include "settings/settings_common_session.h"
@@ -46,12 +48,27 @@ using Data::StickersType;
 
 constexpr auto kUnknownArchiveCount = -1;
 
+extern const BuildHelper kStickers;
+extern const BuildHelper kEmoji;
+extern const BuildHelper kTrending;
+extern const BuildHelper kArchived;
+extern const BuildHelper kArchivedEmoji;
+
+void FillStickers(SectionBuilder &builder, StickerPackSelection *selection);
+void FillEmoji(SectionBuilder &builder, StickerPackSelection *selection);
+
 template <const tr::phrase<> &Title, const BuildHelper &Meta>
 class StickerPage final : public Section<StickerPage<Title, Meta>> {
 public:
 	StickerPage(QWidget *parent, not_null<Window::SessionController*> window);
 
 	[[nodiscard]] rpl::producer<QString> title() override;
+	[[nodiscard]] auto selectedListValue()
+		-> rpl::producer<Info::SelectedItems> override;
+	void selectionAction(Info::SelectionAction action) override;
+
+private:
+	StickerPackSelection *_selection = nullptr;
 
 };
 
@@ -61,7 +78,20 @@ StickerPage<Title, Meta>::StickerPage(
 	not_null<Window::SessionController*> window)
 : Section<StickerPage<Title, Meta>>(parent, window) {
 	const auto content = Ui::CreateChild<Ui::VerticalLayout>(this);
-	this->build(content, Meta.build);
+	if constexpr (&Meta == &kStickers || &Meta == &kEmoji) {
+		constexpr auto kStickersPage = (&Meta == &kStickers);
+		auto &lifetime = this->lifetime();
+		_selection = lifetime.template make_state<StickerPackSelection>(
+			this,
+			window,
+			kStickersPage ? StickersType::Stickers : StickersType::Emoji);
+		const auto fill = [=](SectionBuilder &builder) {
+			(kStickersPage ? FillStickers : FillEmoji)(builder, _selection);
+		};
+		this->build(content, BuildHelper::Build(fill));
+	} else {
+		this->build(content, Meta.build);
+	}
 	Ui::ResizeFitChild(this, content);
 }
 
@@ -70,11 +100,18 @@ rpl::producer<QString> StickerPage<Title, Meta>::title() {
 	return Title();
 }
 
-extern const BuildHelper kStickers;
-extern const BuildHelper kEmoji;
-extern const BuildHelper kTrending;
-extern const BuildHelper kArchived;
-extern const BuildHelper kArchivedEmoji;
+template <const tr::phrase<> &Title, const BuildHelper &Meta>
+auto StickerPage<Title, Meta>::selectedListValue()
+-> rpl::producer<Info::SelectedItems> {
+	return _selection ? _selection->selectedItemsValue() : nullptr;
+}
+
+template <const tr::phrase<> &Title, const BuildHelper &Meta>
+void StickerPage<Title, Meta>::selectionAction(Info::SelectionAction action) {
+	if (_selection) {
+		_selection->selectionAction(action);
+	}
+}
 
 using Stickers = StickerPage<tr::lng_settings_stickers_emoji, kStickers>;
 using Emoji = StickerPage<tr::lng_settings_emoji_packs, kEmoji>;
@@ -97,7 +134,8 @@ void AddInlinePacks(
 		SectionBuilder &builder,
 		StickersType type,
 		StickerPacksList list,
-		SectionBuilder::SubsectionTitleArgs title) {
+		SectionBuilder::SubsectionTitleArgs title,
+		StickerPackSelection *selection = nullptr) {
 	auto hasPacks = rpl::producer<bool>();
 	builder.scope(
 		[&] {
@@ -108,7 +146,8 @@ void AddInlinePacks(
 					container,
 					builder.controller(),
 					type,
-					list);
+					list,
+					selection);
 			}
 			builder.addSkip();
 		},
@@ -291,7 +330,9 @@ Ui::SettingsButton *AddToggle(
 	return button;
 }
 
-void FillStickers(SectionBuilder &builder) {
+void FillStickers(
+		SectionBuilder &builder,
+		StickerPackSelection *selection) {
 	const auto controller = builder.controller();
 	const auto session = builder.session();
 	const auto stickers = &session->data().stickers();
@@ -379,10 +420,13 @@ void FillStickers(SectionBuilder &builder) {
 			.id = u"chat/my-stickers"_q,
 			.title = tr::lng_settings_stickers_installed(),
 			.keywords = { u"stickers"_q, u"manage"_q, u"installed"_q },
-		});
+		},
+		selection);
 }
 
-void FillEmoji(SectionBuilder &builder) {
+void FillEmoji(
+		SectionBuilder &builder,
+		StickerPackSelection *selection) {
 	const auto controller = builder.controller();
 	const auto session = builder.session();
 	const auto type = StickersType::Emoji;
@@ -412,7 +456,8 @@ void FillEmoji(SectionBuilder &builder) {
 			.id = u"emoji/installed"_q,
 			.title = tr::lng_settings_emoji_installed(),
 			.keywords = { u"custom"_q, u"packs"_q, u"installed"_q },
-		});
+		},
+		selection);
 	AddInlinePacks(
 		builder,
 		type,
@@ -428,14 +473,14 @@ const BuildHelper kStickers({
 	.parentId = ChatId(),
 	.title = &tr::lng_settings_stickers_emoji,
 	.icon = &st::menuIconStickers,
-}, FillStickers);
+}, [](SectionBuilder &builder) { FillStickers(builder, nullptr); });
 
 const BuildHelper kEmoji({
 	.id = Emoji::Id(),
 	.parentId = Stickers::Id(),
 	.title = &tr::lng_settings_emoji_packs,
 	.icon = &st::settingsStickersEmoji,
-}, FillEmoji);
+}, [](SectionBuilder &builder) { FillEmoji(builder, nullptr); });
 
 const BuildHelper kTrending({
 	.id = Trending::Id(),
