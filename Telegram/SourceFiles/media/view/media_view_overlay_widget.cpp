@@ -4882,11 +4882,12 @@ void OverlayWidget::show(OpenRequest request) {
 		preloadData(0);
 		activateControls();
 	} else if (continuing
-		&& (request.startTime() == 0)
 		&& _streamed
-		&& !_streamed->instance.player().failed()) {
+		&& !_streamed->instance.player().failed()
+		&& ((request.startTime() == 0)
+			|| (request.seekToStartTime() && !_streamed->withSound))) {
 		_streamingStartPaused = false;
-		restartAtSeekPosition(0);
+		restartAtSeekPosition(request.startTime().value_or(0));
 		displayFinished(anim::activation::normal);
 		activateControls();
 	} else if (story || document || call) {
@@ -4934,7 +4935,8 @@ void OverlayWidget::show(OpenRequest request) {
 					: Data::CloudTheme()),
 				StartStreaming(
 					request.continueStreaming(),
-					request.startTime().value_or(0)));
+					request.startTime().value_or(0),
+					request.seekToStartTime()));
 		}
 		if (!isHidden()) {
 			preloadData(0);
@@ -5389,13 +5391,11 @@ void OverlayWidget::startStreamingPlayer(
 	Expects(_streamed != nullptr);
 
 	const auto &player = _streamed->instance.player();
-	if (player.playing()) {
-		if (!_streamed->withSound) {
+	if (!_streamed->withSound && player.playing()) {
+		if (!startStreaming.seekToStartTime) {
 			markStreamedReady();
 			return;
 		}
-		pipClosing();
-		_pip = nullptr;
 	} else if (!player.paused() && !player.finished() && !player.failed()) {
 		pipClosing();
 		_pip = nullptr;

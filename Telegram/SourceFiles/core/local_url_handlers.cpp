@@ -929,7 +929,9 @@ bool OpenMediaTimestamp(
 				context ? context->topicRootId() : MsgId(0),
 				context ? context->sublistPeerId() : PeerId(0),
 				false,
-				time));
+				time,
+				false,
+				true));
 		} else if (document->isSong() || document->isVoiceMessage()) {
 			session->local().setMediaLastPlaybackPosition(documentId, time);
 			Media::Player::instance()->play({ document, itemId });

@@ -210,11 +210,16 @@ private:
 	struct StartStreaming {
 		StartStreaming() : continueStreaming(false), startTime(0) {
 		}
-		StartStreaming(bool continueStreaming, crl::time startTime)
+		StartStreaming(
+			bool continueStreaming,
+			crl::time startTime,
+			bool seekToStartTime = false)
 		: continueStreaming(continueStreaming)
+		, seekToStartTime(seekToStartTime)
 		, startTime(startTime) {
 		}
 		const bool continueStreaming = false;
+		const bool seekToStartTime = false;
 		const crl::time startTime = 0;
 	};
 
