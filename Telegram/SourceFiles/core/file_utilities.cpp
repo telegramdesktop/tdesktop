@@ -405,7 +405,7 @@ QString ImagesOrAllFilter() {
 QString PhotoVideoFilesFilter() {
 	return u"Image and Video Files (*"_q
 		+ Ui::ImageExtensions().join(u" *"_q)
-		+ u" *.mp4 *.mov *.m4v);;"_q
+		+ u" *.mp4 *.mov *.m4v *.webm);;"_q
 		+ AllFilesFilter();
 }
 
