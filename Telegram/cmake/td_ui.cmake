@@ -122,6 +122,8 @@ PRIVATE
     boxes/peers/translate_bot_info_box.cpp
     boxes/peers/translate_bot_info_box.h
 
+    boxes/stacked_box_actions.cpp
+    boxes/stacked_box_actions.h
     boxes/url_auth_box_content.cpp
     boxes/url_auth_box_content.h
     boxes/translate_box_content.cpp

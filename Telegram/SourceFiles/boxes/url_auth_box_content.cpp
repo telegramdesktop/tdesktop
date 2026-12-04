@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/url_auth_box_content.h"
 
 #include "base/qthelp_url.h"
+#include "boxes/stacked_box_actions.h"
 #include "lang/lang_keys.h"
 #include "ui/controls/button_busy.h"
 #include "ui/effects/ripple_animation.h"
@@ -33,17 +34,6 @@ namespace UrlAuthBox {
 namespace {
 
 constexpr auto kEmojiAnimationActiveFor = crl::time(250);
-
-void PrepareFullWidthRoundButton(
-		not_null<Ui::RoundButton*> button,
-		not_null<Ui::VerticalLayout*> content,
-		const style::margins &padding) {
-	button->setFullRadius(true);
-	const auto paddingHorizontal = padding.left() + padding.right();
-	content->widthValue() | rpl::on_next([=](int w) {
-		button->resize(w - paddingHorizontal, button->height());
-	}, button->lifetime());
-}
 
 [[nodiscard]] bool TitleFitsBesideSwitcher(const TextWithEntities &title) {
 	const auto &st = st::urlAuthBoxTitle;
@@ -72,7 +62,7 @@ void ShowMatchCodesBox(
 		Fn<void(QString)> callback,
 		bool isApp) {
 	box->setWidth(st::boxWidth);
-	box->setStyle(st::urlAuthBox);
+	auto actions = Ui::StackedBoxActions(box, st::urlAuthBox);
 
 	const auto content = box->verticalLayout();
 
@@ -214,14 +204,9 @@ void ShowMatchCodesBox(
 	Ui::AddSkip(content);
 	Ui::AddSkip(content);
 	{
-		const auto &padding = st::boxRowPadding;
-		const auto button = content->add(
-			object_ptr<Ui::RoundButton>(
-				content,
-				tr::lng_cancel(),
-				st::attentionBoxButton),
-			padding);
-		PrepareFullWidthRoundButton(button, content, padding);
+		const auto button = actions.add(
+			tr::lng_cancel(),
+			st::attentionBoxButton);
 		button->setClickedCallback([=] {
 			box->closeBox();
 		});
@@ -598,15 +583,9 @@ void ShowDetails(
 	}, box->lifetime());
 
 	Ui::AddSkip(bottom);
+	auto actions = Ui::StackedBoxActions(bottom);
 	{
-		const auto &padding = st::boxRowPadding;
-		const auto button = bottom->add(
-			object_ptr<Ui::RoundButton>(
-				bottom,
-				tr::lng_url_auth_login_button(),
-				st::defaultLightButton),
-			padding);
-		PrepareFullWidthRoundButton(button, bottom, padding);
+		const auto button = actions.add(tr::lng_url_auth_login_button());
 		if (busy) {
 			std::move(busy) | rpl::on_next([=](bool value) {
 				Ui::SetButtonBusy(button, value);
@@ -639,16 +618,10 @@ void ShowDetails(
 			}));
 		});
 	}
-	Ui::AddSkip(bottom);
 	{
-		const auto &padding = st::boxRowPadding;
-		const auto button = bottom->add(
-			object_ptr<Ui::RoundButton>(
-				bottom,
-				tr::lng_suggest_action_decline(),
-				st::attentionBoxButton),
-			padding);
-		PrepareFullWidthRoundButton(button, bottom, padding);
+		const auto button = actions.add(
+			tr::lng_suggest_action_decline(),
+			st::attentionBoxButton);
 		button->setClickedCallback([=] {
 			box->closeBox();
 		});

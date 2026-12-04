@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/passcode_box.h"
 #include "boxes/peer_list_controllers.h"
 #include "boxes/peer_lists_box.h"
+#include "boxes/stacked_box_actions.h"
 #include "core/application.h"
 #include "core/core_cloud_password.h"
 #include "data/data_channel.h"
@@ -316,36 +317,20 @@ void SelectFutureOwnerbox(
 	Ui::AddSkip(content);
 	Ui::AddSkip(content);
 
-	const auto select = content->add(
-		object_ptr<Ui::RoundButton>(
-			content,
-			!adminsAreEqual
-				? tr::lng_select_next_owner_box()
-				: tr::lng_select_next_owner_box_admin(),
-			st::defaultLightButton),
-		st::boxRowPadding,
-		style::al_justify);
-	Ui::AddSkip(content);
-	const auto cancel = content->add(
-		object_ptr<Ui::RoundButton>(
-			content,
-			tr::lng_cancel(),
-			st::defaultLightButton),
-		st::boxRowPadding,
-		style::al_justify);
+	auto actions = Ui::StackedBoxActions(box);
+	const auto select = actions.add(
+		!adminsAreEqual
+			? tr::lng_select_next_owner_box()
+			: tr::lng_select_next_owner_box_admin());
+	const auto cancel = actions.add(tr::lng_cancel());
 	cancel->setClickedCallback([=] {
 		box->closeBox();
 	});
-	Ui::AddSkip(content);
-	const auto leave = content->add(
-		object_ptr<Ui::RoundButton>(
-			content,
-			isGroup
-				? tr::lng_profile_leave_group()
-				: tr::lng_profile_leave_channel(),
-			st::attentionBoxButton),
-		st::boxRowPadding,
-		style::al_justify);
+	const auto leave = actions.add(
+		isGroup
+			? tr::lng_profile_leave_group()
+			: tr::lng_profile_leave_channel(),
+		st::attentionBoxButton);
 	leave->setClickedCallback([=] {
 		box->closeBox();
 		leaveChat();
@@ -524,8 +509,4 @@ void SelectFutureOwnerbox(
 		box->uiShow()->showBox(
 			Box<PeerListsBox>(std::move(controllers), initBox));
 	});
-	for (const auto &b : { select, cancel, leave }) {
-		b->setFullRadius(true);
-	}
-	box->setStyle(st::futureOwnerBox);
 }

@@ -23,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/passcode_box.h"
 #include "boxes/peer_list_box.h"
 #include "boxes/peer_list_controllers.h"
+#include "boxes/stacked_box_actions.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "core/credits_amount.h"
@@ -13175,7 +13176,7 @@ void WalletConflictBox(
 	box->lifetime().add(closed);
 	const auto wallet = &show->session().wallet();
 
-	box->setStyle(st::walletConflictBox);
+	auto boxActions = Ui::StackedBoxActions(box, st::walletConflictBox);
 	Ui::AddSkip(box->verticalLayout(), st::walletConflictBoxTopSkip);
 	box->addRow(
 		object_ptr<Ui::FlatLabel>(
@@ -13220,26 +13221,15 @@ void WalletConflictBox(
 				Ui::AddSkip(content);
 			}
 			const auto key = record.publicKey;
-			const auto showPhrase = content->add(
-				object_ptr<Ui::RoundButton>(
-					content,
-					tr::lng_wallet_keys_show_phrase(),
-					st::defaultLightButton),
-				st::boxRowPadding,
-				style::al_justify);
-			showPhrase->setFullRadius(true);
+			auto actions = Ui::StackedBoxActions(content);
+			const auto showPhrase = actions.add(
+				tr::lng_wallet_keys_show_phrase());
 			showPhrase->setClickedCallback([=] {
 				WalletRevealFlow(show, key);
 			});
-			Ui::AddSkip(content);
-			const auto switchNow = content->add(
-				object_ptr<Ui::RoundButton>(
-					content,
-					tr::lng_wallet_conflict_switch(),
-					st::attentionBoxButton),
-				st::boxRowPadding,
-				style::al_justify);
-			switchNow->setFullRadius(true);
+			const auto switchNow = actions.add(
+				tr::lng_wallet_conflict_switch(),
+				st::attentionBoxButton);
 			switchNow->setClickedCallback([=] {
 				if (state->busy) {
 					return;
@@ -13289,14 +13279,7 @@ void WalletConflictBox(
 	}, box->lifetime());
 
 	Ui::AddSkip(box->verticalLayout());
-	const auto cancel = box->verticalLayout()->add(
-		object_ptr<Ui::RoundButton>(
-			box,
-			tr::lng_cancel(),
-			st::defaultLightButton),
-		st::boxRowPadding,
-		style::al_justify);
-	cancel->setFullRadius(true);
+	const auto cancel = boxActions.add(tr::lng_cancel());
 	cancel->setClickedCallback([=] {
 		box->closeBox();
 	});

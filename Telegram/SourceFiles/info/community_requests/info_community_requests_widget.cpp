@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/peers/manage_community_box.h"
 #include "boxes/peers/prepare_short_info_box.h"
 #include "boxes/peer_list_box.h"
+#include "boxes/stacked_box_actions.h"
 #include "data/data_channel.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
@@ -213,7 +214,7 @@ void MessageGroupOwnerBox(
 		not_null<PeerData*> chat,
 		UserData *owner,
 		not_null<Window::SessionNavigation*> navigation) {
-	box->setStyle(st::futureOwnerBox);
+	auto actions = Ui::StackedBoxActions(box);
 	box->setWidth(st::boxWideWidth);
 
 	const auto content = box->verticalLayout();
@@ -273,17 +274,13 @@ void MessageGroupOwnerBox(
 	)->setTryMakeSimilarLines(true);
 
 	Ui::AddSkip(content, st::messageOwnerInfoSkip);
-	const auto message = content->add(
-		object_ptr<Ui::RoundButton>(
-			content,
-			(bot
-				? tr::lng_community_request_message_owner_bot()
-				: broadcast
-				? tr::lng_community_request_message_owner_channel()
-				: tr::lng_community_request_message_owner()),
-			st::defaultActiveButton),
-		st::boxRowPadding,
-		style::al_justify);
+	const auto message = actions.add(
+		(bot
+			? tr::lng_community_request_message_owner_bot()
+			: broadcast
+			? tr::lng_community_request_message_owner_channel()
+			: tr::lng_community_request_message_owner()),
+		st::defaultActiveButton);
 	message->setClickedCallback([=] {
 		box->closeBox();
 		if (owner) {
@@ -293,22 +290,12 @@ void MessageGroupOwnerBox(
 				ShowAtUnreadMsgId);
 		}
 	});
-	Ui::AddSkip(content);
-	const auto cancel = content->add(
-		object_ptr<Ui::RoundButton>(
-			content,
-			tr::lng_cancel(),
-			st::defaultLightButton),
-		st::boxRowPadding,
-		style::al_justify);
+	const auto cancel = actions.add(tr::lng_cancel());
 	cancel->setClickedCallback([=] {
 		box->closeBox();
 	});
 	Ui::AddSkip(content);
 
-	for (const auto &b : { message, cancel }) {
-		b->setFullRadius(true);
-	}
 }
 
 class Row final : public PeerListRow {

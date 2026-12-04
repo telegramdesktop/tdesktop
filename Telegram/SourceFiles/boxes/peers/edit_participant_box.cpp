@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/peers/edit_peer_permissions_box.h"
 #include "boxes/peers/edit_tag_control.h"
 #include "boxes/peers/replace_boost_box.h"
+#include "boxes/stacked_box_actions.h"
 #include "chat_helpers/emoji_suggestions_widget.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
@@ -73,7 +74,7 @@ constexpr auto kSecondsInWeek = 7 * kSecondsInDay;
 		not_null<UserData*> replacement,
 		Fn<void(Fn<void()>)> confirmed) {
 	return Box([=](not_null<Ui::GenericBox*> box) {
-		box->setStyle(st::guardBotReplaceBox);
+		auto actions = Ui::StackedBoxActions(box);
 		const auto content = box->verticalLayout();
 		const auto weak = base::make_weak(box);
 		content->add(
@@ -107,27 +108,18 @@ constexpr auto kSecondsInWeek = 7 * kSecondsInDay;
 				st::boxPadding.right(),
 				st::boxPadding.bottom()));
 		Ui::AddSkip(content);
-		const auto use = content->add(
-			object_ptr<Ui::RoundButton>(
-				content,
-				rpl::single(tr::lng_guard_bot_replace_confirm(
+		const auto use = actions.add(
+			rpl::single(
+				tr::lng_guard_bot_replace_confirm(
 					tr::now,
 					lt_bot,
-					replacement->shortName())),
-				st::defaultLightButton),
-			st::boxRowPadding,
-			style::al_justify);
-		Ui::AddSkip(content);
-		const auto keep = content->add(
-			object_ptr<Ui::RoundButton>(
-				content,
-				rpl::single(tr::lng_guard_bot_replace_cancel(
+					replacement->shortName())));
+		const auto keep = actions.add(
+			rpl::single(
+				tr::lng_guard_bot_replace_cancel(
 					tr::now,
 					lt_bot,
-					current->shortName())),
-				st::defaultLightButton),
-			st::boxRowPadding,
-			style::al_justify);
+					current->shortName())));
 		use->setClickedCallback([=] {
 			confirmed(crl::guard(weak, [=] { weak->closeBox(); }));
 		});

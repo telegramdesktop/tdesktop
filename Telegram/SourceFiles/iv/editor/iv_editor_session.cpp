@@ -24,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/weak_ptr.h"
 #include "base/weak_qptr.h"
 #include "boxes/premium_preview_box.h"
+#include "boxes/stacked_box_actions.h"
 #include "chat_helpers/compose/compose_show.h"
 #include "core/application.h"
 #include "core/core_settings.h"
@@ -4839,7 +4840,9 @@ void OfferRichMessagePremiumChoice(
 	}
 	show->showBox(Box([=](not_null<Ui::GenericBox*> box) {
 		box->setWidth(st::boxWidth);
-		box->setStyle(st::ivEditorPremiumChoiceBox);
+		auto actions = Ui::StackedBoxActions(
+			box,
+			st::ivEditorPremiumChoiceBox);
 
 		const auto icon = box->addRow(
 			object_ptr<Ui::RpWidget>(box),
@@ -4888,47 +4891,27 @@ void OfferRichMessagePremiumChoice(
 		Ui::AddSkip(box->verticalLayout());
 		Ui::AddSkip(box->verticalLayout());
 		Ui::AddSkip(box->verticalLayout());
-		const auto subscribe = box->addRow(
-			object_ptr<Ui::RoundButton>(
-				box,
-				tr::lng_posts_subscribe(),
-				st::defaultActiveButton),
-			st::boxRowPadding,
-			style::al_justify);
+		const auto subscribe = actions.add(
+			tr::lng_posts_subscribe(),
+			st::defaultActiveButton);
 		subscribe->setClickedCallback([=] {
 			box->closeBox();
 			Settings::ShowPremium(session, u"rich_message"_q);
 		});
-		Ui::AddSkip(box->verticalLayout());
-		const auto plain = box->addRow(
-			object_ptr<Ui::RoundButton>(
-				box,
-				(save
-					? tr::lng_article_premium_choice_plain_save()
-					: tr::lng_article_premium_choice_plain()),
-				st::defaultLightButton),
-			st::boxRowPadding,
-			style::al_justify);
+		const auto plain = actions.add(
+			(save
+				? tr::lng_article_premium_choice_plain_save()
+				: tr::lng_article_premium_choice_plain()));
 		plain->setClickedCallback([=] {
 			box->closeBox();
 			if (sendWithoutFormatting) {
 				sendWithoutFormatting();
 			}
 		});
-		Ui::AddSkip(box->verticalLayout());
-		const auto cancel = box->addRow(
-			object_ptr<Ui::RoundButton>(
-				box,
-				tr::lng_cancel(),
-				st::defaultLightButton),
-			st::boxRowPadding,
-			style::al_justify);
+		const auto cancel = actions.add(tr::lng_cancel());
 		cancel->setClickedCallback([=] {
 			box->closeBox();
 		});
-		for (const auto &button : { subscribe, plain, cancel }) {
-			button->setFullRadius(true);
-		}
 		Ui::AddSkip(
 			box->verticalLayout(),
 			st::defaultVerticalListSkip / 2);
