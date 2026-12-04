@@ -209,9 +209,20 @@ void ClearPeerCloudDraft(
 	if (history->skipCloudDraftUpdate(topicRootId, monoforumPeerId, date)) {
 		return;
 	}
+	const auto key = DraftKey::Local(topicRootId, monoforumPeerId);
+	const auto cloud = history->cloudDraft(topicRootId, monoforumPeerId);
+	const auto local = (cloud && cloud->hasRichMessage())
+		? history->draft(key)
+		: nullptr;
+	auto kept = (local && !local->textWithTags.text.isEmpty())
+		? std::make_unique<Draft>(*local)
+		: nullptr;
 
 	history->clearCloudDraft(topicRootId, monoforumPeerId);
 	history->applyCloudDraft(topicRootId, monoforumPeerId);
+	if (kept) {
+		history->setDraft(key, std::move(kept));
+	}
 }
 
 void SetChatLinkDraft(not_null<PeerData*> peer, TextWithEntities draft) {

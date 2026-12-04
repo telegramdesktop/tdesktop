@@ -789,9 +789,9 @@ void MainWidget::textDrop(
 		thread,
 		text,
 		[=](const QString &text) {
-			(_mainSection
+			return _mainSection
 				? _mainSection->insertTextAtCursor(text)
-				: _history->insertTextAtCursor(text));
+				: _history->insertTextAtCursor(text);
 		});
 }
 

@@ -1723,6 +1723,12 @@ void HistoryWidget::sendTextAsFile(
 			restorePosition,
 			QString());
 	}));
+	box->takeTextWithTagsRequests(
+	) | rpl::on_next(crl::guard(this, [=](TextWithTags &&caption) {
+		const auto joined = JoinDraftTexts(restoreText, caption);
+		const auto length = int(joined.text.size());
+		restoreFieldText(joined, length, length, QString());
+	}), box->lifetime());
 
 	Window::ActivateWindow(controller());
 	controller()->show(std::move(box));
@@ -7026,11 +7032,13 @@ bool HistoryWidget::insertBotCommand(const QString &cmd) {
 	return false;
 }
 
-void HistoryWidget::insertTextAtCursor(const QString &text) {
-	if (!_canSendTexts) {
-		return;
+bool HistoryWidget::insertTextAtCursor(const QString &text) {
+	if (shouldShowRichDraftPreview()) {
+		return false;
+	} else if (_canSendTexts) {
+		Menu::InsertTextAtCursor(_field, text);
 	}
-	Menu::InsertTextAtCursor(_field, text);
+	return true;
 }
 
 bool HistoryWidget::eventFilter(QObject *obj, QEvent *e) {

@@ -404,9 +404,7 @@ private:
 	void updateAiButtonVisibility();
 	void updateAiButtonGeometry();
 	void initSendAsFileButton();
-	void fireSendTextAsFile(
-		const QString &fileText,
-		Fn<void()> restoreText);
+	void fireSendTextAsFile(const QString &fileText);
 	[[nodiscard]] bool checkLargeTextPaste(
 		not_null<const QMimeData*> data,
 		Ui::InputField::MimeAction action);

@@ -210,7 +210,8 @@ public:
 	virtual bool confirmSendingFiles(not_null<const QMimeData*> data) {
 		return false;
 	}
-	virtual void insertTextAtCursor(const QString &text) {
+	virtual bool insertTextAtCursor(const QString &text) {
+		return true;
 	}
 
 	virtual bool notify_switchInlineBotButtonReceived(

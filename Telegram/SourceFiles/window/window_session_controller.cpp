@@ -3346,6 +3346,27 @@ void SessionController::showInNewWindow(
 		showThread(id.thread, msgId, SectionShow::Way::ClearStack);
 		return;
 	}
+	const auto history = (id.type == SeparateType::Chat)
+		? id.thread->asHistory()
+		: nullptr;
+	if (history && !history->asForum() && !history->peer->monoforum()) {
+		const auto retry = crl::guard(this, [=] {
+			showInNewWindow(id, msgId);
+		});
+		for (const auto &controller : session().windows()) {
+			if (controller->windowId() != id
+				&& (controller == this
+					|| controller->windowId().hasChatsList())
+				&& controller->activeChatCurrent().thread() == id.thread) {
+				if (controller->content()->preventsCloseSection(retry)) {
+					return;
+				}
+				controller->clearSectionStack();
+			}
+		}
+		Core::App().ensureSeparateWindowFor(id, msgId);
+		return;
+	}
 	const auto active = activeChatCurrent();
 	// windows check active forum / active archive
 	const auto fromActive = active.thread()

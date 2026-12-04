@@ -23,6 +23,6 @@ void DropTextToThread(
 	not_null<SessionController*> controller,
 	not_null<Data::Thread*> thread,
 	const QString &text,
-	Fn<void(const QString &text)> insertIntoActive);
+	Fn<bool(const QString &text)> insertIntoActive);
 
 } // namespace Window

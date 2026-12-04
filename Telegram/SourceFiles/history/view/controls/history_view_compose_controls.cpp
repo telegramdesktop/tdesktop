@@ -4857,9 +4857,7 @@ void ComposeControls::initSendAsFileButton() {
 		if (_sendAsFileTooltipManager) {
 			_sendAsFileTooltipManager->hideAndRemember();
 		}
-		const auto text = _field->getTextWithTags();
-		auto restore = restoreTextCallback(QString());
-		fireSendTextAsFile(text.text, std::move(restore));
+		fireSendTextAsFile(_field->getTextWithTags().text);
 	});
 
 	_sendAsFileTooltipManager = std::make_unique<Controls::AiTooltipManager>(
@@ -5042,12 +5040,13 @@ void ComposeControls::closeSendAsFileBox(bool restoreText) {
 	}
 }
 
-void ComposeControls::fireSendTextAsFile(
-		const QString &fileText,
-		Fn<void()> restoreText) {
+void ComposeControls::fireSendTextAsFile(const QString &fileText) {
 	if (!_sendAsFileConfirmed || !_history) {
 		return;
 	}
+	const auto original = _field->getTextWithTags();
+	auto list = Ui::PrepareTextAsFile(fileText);
+	auto cancelled = restoreTextCallback(QString());
 	const auto peer = _history->peer;
 	const auto sendType = (_mode == Mode::Scheduled)
 		? (CanScheduleUntilOnline(peer)
@@ -5066,7 +5065,7 @@ void ComposeControls::fireSendTextAsFile(
 	};
 	auto box = Box<SendFilesBox>(SendFilesBoxDescriptor{
 		.show = _show,
-		.list = Ui::PrepareTextAsFile(fileText),
+		.list = std::move(list),
 		.caption = TextWithTags{},
 		.toPeer = peer,
 		.limits = DefaultLimitsForPeer(peer),
@@ -5075,9 +5074,13 @@ void ComposeControls::fireSendTextAsFile(
 		.sendMenuDetails = _sendMenuDetails,
 		.stOverride = &_st,
 		.confirmed = std::move(confirmed),
-		.cancelled = std::move(restoreText),
+		.cancelled = std::move(cancelled),
 		.replyTo = replyingToMessage(),
 	});
+	box->takeTextWithTagsRequests(
+	) | rpl::on_next(crl::guard(_field, [=](TextWithTags &&caption) {
+		restoreText(JoinDraftTexts(original, caption));
+	}), box->lifetime());
 	_sendAsFileBox = box.data();
 	_show->show(std::move(box));
 }
@@ -5092,8 +5095,7 @@ bool ComposeControls::checkLargeTextPaste(
 	if (action == Ui::InputField::MimeAction::Check) {
 		return true;
 	}
-	auto restore = restoreTextCallback(QString());
-	fireSendTextAsFile(result.resultingText, std::move(restore));
+	fireSendTextAsFile(result.resultingText);
 	return true;
 }
 

@@ -4365,10 +4365,13 @@ bool ChatWidget::confirmSendingFiles(not_null<const QMimeData*> data) {
 	return confirmSendingFiles(data, std::nullopt);
 }
 
-void ChatWidget::insertTextAtCursor(const QString &text) {
-	if (const auto field = _composeControls->fieldForMention()) {
+bool ChatWidget::insertTextAtCursor(const QString &text) {
+	if (_composeControls->shownRichMessage()) {
+		return false;
+	} else if (const auto field = _composeControls->fieldForMention()) {
 		Menu::InsertTextAtCursor(field, text);
 	}
+	return true;
 }
 
 bool ChatWidget::confirmSendingFiles(
