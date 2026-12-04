@@ -4757,7 +4757,7 @@ void ChatWidget::updateControlsGeometry() {
 				- tabsBottomSkip
 				- (_suggestOptions ? st::historyReplyHeight : 0));
 		if (_kbScroll && _kbShown && keyboardRowsVisible() && _keyboard) {
-			_keyboard->resizeToWidth(innerWidth, maxFieldHeight);
+			_keyboard->resizeToWidth(contentWidth, maxFieldHeight);
 			const auto keyboardReserve = std::min(
 				_keyboard->height(),
 				maxFieldHeight - (maxFieldHeight / 2));
@@ -4766,14 +4766,14 @@ void ChatWidget::updateControlsGeometry() {
 			const auto maxKbHeight = std::max(
 				0,
 				maxFieldHeight - _composeControls->fieldHeightCurrent());
-			_keyboard->resizeToWidth(innerWidth, maxKbHeight);
+			_keyboard->resizeToWidth(contentWidth, maxKbHeight);
 			const auto kbHeight = std::min(
 				_keyboard->height(),
 				maxKbHeight);
 			_kbScroll->setGeometry(
-				tabsLeftSkip,
+				0,
 				bottom - kbHeight,
-				innerWidth,
+				contentWidth,
 				kbHeight);
 			bottom -= kbHeight;
 		} else {
