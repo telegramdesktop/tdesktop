@@ -542,6 +542,7 @@ ChatWidget::ChatWidget(
 		this,
 		&controller->session(),
 		static_cast<ListDelegate*>(this)));
+	_bottom->setChannelBarVisit(_inner.data());
 	_inner->lower();
 	_topControls = std::make_unique<TopControls>(
 		this,

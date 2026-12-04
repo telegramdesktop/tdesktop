@@ -323,12 +323,15 @@ public:
 	};
 	void joinChannel(
 		not_null<ChannelData*> channel,
-		JoinChannelMode mode = JoinChannelMode::Chats);
+		JoinChannelMode mode = JoinChannelMode::Chats,
+		Fn<void()> done = nullptr);
 	void leaveChannel(
 		not_null<ChannelData*> channel,
 		Fn<void()> done = nullptr,
 		Fn<void(const MTP::Error &)> fail = nullptr);
-	void moveChannelToNews(not_null<ChannelData*> channel);
+	void moveChannelToNews(
+		not_null<ChannelData*> channel,
+		Fn<void()> done = nullptr);
 
 	void requestNotifySettings(const MTPInputNotifyPeer &peer);
 	void updateNotifySettingsDelayed(not_null<const Data::Thread*> thread);

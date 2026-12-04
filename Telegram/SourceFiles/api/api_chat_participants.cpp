@@ -726,6 +726,12 @@ bool ChatParticipants::resolveInNews(
 	return kept;
 }
 
+void ChatParticipants::applyNewsJoined(not_null<ChannelData*> channel) {
+	if (NewsCheckEligible(channel)) {
+		applyInNews(channel, true);
+	}
+}
+
 void ChatParticipants::sendSelfRequest(
 		not_null<ChannelData*> channel,
 		bool news) {

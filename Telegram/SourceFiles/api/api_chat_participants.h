@@ -125,6 +125,7 @@ public:
 	bool resolveInNews(
 		not_null<ChannelData*> channel,
 		std::optional<bool> inNews);
+	void applyNewsJoined(not_null<ChannelData*> channel);
 
 	void requestForAdd(
 		not_null<ChannelData*> channel,

@@ -69,6 +69,7 @@ public:
 	void updateControlsVisibility();
 	void setInReportMode(bool value);
 	void updateReportMessagesText(int selectedCount);
+	void setChannelBarVisit(not_null<QWidget*> list);
 
 	[[nodiscard]] bool isButtonActive() const;
 	[[nodiscard]] bool botStartShown() const;

@@ -1982,7 +1982,8 @@ void ApiWrap::saveStickerSets(
 
 void ApiWrap::joinChannel(
 		not_null<ChannelData*> channel,
-		JoinChannelMode mode) {
+		JoinChannelMode mode,
+		Fn<void()> done) {
 	const auto news = (mode == JoinChannelMode::News)
 		&& Api::UsesNewsSubscription(channel);
 	if (news ? channel->amParticipant() : channel->amIn()) {
@@ -2010,6 +2011,9 @@ void ApiWrap::joinChannel(
 							.fromPeerId = channel->id,
 							.joinedPeerId = channel->id,
 						});
+					}
+					if (done) {
+						done();
 					}
 				});
 		}).fail([=](const MTP::Error &error) {
@@ -2091,7 +2095,9 @@ void ApiWrap::leaveChannel(
 	}
 }
 
-void ApiWrap::moveChannelToNews(not_null<ChannelData*> channel) {
+void ApiWrap::moveChannelToNews(
+		not_null<ChannelData*> channel,
+		Fn<void()> done) {
 	if (!channel->isBroadcast()
 		|| !channel->amIn()
 		|| channel->amCreator()
@@ -2104,6 +2110,9 @@ void ApiWrap::moveChannelToNews(not_null<ChannelData*> channel) {
 	)).done([=](const MTPUpdates &result) {
 		_channelAmInRequests.remove(channel);
 		applyUpdates(result);
+		if (done) {
+			done();
+		}
 	}).fail([=](const MTP::Error &error) {
 		_channelAmInRequests.remove(channel);
 		if (const auto show = ShowForPeer(channel)) {

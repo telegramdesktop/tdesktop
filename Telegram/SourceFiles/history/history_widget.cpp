@@ -486,6 +486,7 @@ HistoryWidget::HistoryWidget(
 	_muteUnmute->addClickHandler([=] {
 		if (!HistoryView::HandleChannelBarClick(
 				_muteUnmute.data(),
+				_joinChannel.data(),
 				_history,
 				controller->uiShow())) {
 			toggleMuteUnmute();
@@ -3694,6 +3695,7 @@ void HistoryWidget::showHistory(
 
 		_list = _scroll->setOwnedWidget(
 			object_ptr<HistoryInner>(this, _scroll, controller(), _history));
+		_joinChannel->bindVisit(_list.data());
 		_pullToNext->reset(anim::type::instant);
 		_list->sendIntroSticker(
 		) | rpl::on_next([=](not_null<DocumentData*> sticker) {
@@ -6445,6 +6447,7 @@ void HistoryWidget::joinChannel() {
 		updateControlsVisibility();
 		return;
 	} else if (!HistoryView::HandleChannelBarClick(
+			_joinChannel.data(),
 			_joinChannel.data(),
 			_history,
 			controller()->uiShow())) {

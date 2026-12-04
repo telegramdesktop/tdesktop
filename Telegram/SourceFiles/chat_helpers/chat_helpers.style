@@ -1126,6 +1126,10 @@ historyChannelBarUnmutedIcon: icon {{ "profile/mute-16x16", historyChannelBarFg 
 historyChannelBarBellSkip: 4px;
 historyChannelBarArrowIcon: icon {{ "intro_country_dropdown", historyChannelBarFg }};
 historyChannelBarArrowSkip: 6px;
+historyChannelBarChatsAddIcon: icon {{ "menu/chats_add-20x20", historyChannelBarFg }};
+historyChannelBarNewsToastIcon: icon {{ "menu/news-24x24", toastFg }};
+historyChannelBarChatsToastIcon: icon {{ "menu/chats", toastFg }};
+historyChannelBarNewsRemoveToastIcon: icon {{ "menu/news_remove-24x24", toastFg }};
 historyContactStatusButton: FlatButton(historyComposeButton) {
 	height: 49px;
 	textTop: 16px;

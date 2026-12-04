@@ -107,6 +107,12 @@ void BottomControls::updateReportMessagesText(int selectedCount) {
 		: tr::lng_report_messages_none(tr::now, tr::upper));
 }
 
+void BottomControls::setChannelBarVisit(not_null<QWidget*> list) {
+	if (_joinChannel) {
+		_joinChannel->bindVisit(list);
+	}
+}
+
 void BottomControls::applyPeerUpdate(Data::PeerUpdate::Flags flags) {
 	using Flag = Data::PeerUpdate::Flag;
 	if (flags & Flag::IsBlocked) {
@@ -262,13 +268,18 @@ void BottomControls::setupButtons() {
 		});
 		_joinChannel->setClickedCallback([=] {
 			const auto show = _controller->uiShow();
-			if (!HandleChannelBarClick(_joinChannel.get(), _history, show)) {
+			const auto join = _joinChannel.get();
+			if (!HandleChannelBarClick(join, join, _history, show)) {
 				_actionRequests.fire(BottomControlsAction::JoinChannel);
 			}
 		});
 		_muteUnmute->setClickedCallback([=] {
 			const auto show = _controller->uiShow();
-			if (!HandleChannelBarClick(_muteUnmute.get(), _history, show)) {
+			if (!HandleChannelBarClick(
+					_muteUnmute.get(),
+					_joinChannel.get(),
+					_history,
+					show)) {
 				_actionRequests.fire(BottomControlsAction::MuteUnmute);
 			}
 		});
