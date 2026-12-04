@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "data/data_document.h"
 
+#include <atomic>
+
 namespace {
 
 constexpr auto kMinLengthForChangeablePlaybackSpeed = 20 * TimeId(60); // 20 minutes.
@@ -32,8 +34,12 @@ AudioMsgId::AudioMsgId(
 }
 
 uint32 AudioMsgId::CreateExternalPlayId() {
-	static auto Result = uint32(0);
-	return ++Result ? Result : ++Result;
+	static auto Next = std::atomic<uint32>(1);
+	auto result = uint32();
+	do {
+		result = Next.fetch_add(1, std::memory_order_relaxed);
+	} while (!result);
+	return result;
 }
 
 AudioMsgId AudioMsgId::ForVideo() {
