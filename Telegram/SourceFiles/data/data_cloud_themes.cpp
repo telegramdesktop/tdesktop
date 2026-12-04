@@ -349,17 +349,18 @@ void CloudThemes::resolve(
 		not_null<Window::Controller*> controller,
 		const QString &slug,
 		const FullMsgId &clickFromMessageId) {
+	const auto sessionController = controller->sessionController();
 	_session->api().request(_resolveRequestId).cancel();
 	_resolveRequestId = _session->api().request(MTPaccount_GetTheme(
 		MTP_string(Format()),
 		MTP_inputThemeSlug(MTP_string(slug))
-	)).done([=](const MTPTheme &result) {
+	)).done(crl::guard(sessionController, [=](const MTPTheme &result) {
 		showPreview(controller, result);
-	}).fail([=](const MTP::Error &error) {
+	})).fail(crl::guard(sessionController, [=](const MTP::Error &error) {
 		if (error.type() == u"THEME_FORMAT_INVALID"_q) {
 			controller->show(Ui::MakeInformBox(tr::lng_theme_no_desktop()));
 		}
-	}).send();
+	})).send();
 }
 
 void CloudThemes::showPreview(
@@ -429,12 +430,15 @@ void CloudThemes::previewFromDocument(
 	if (!sessionController) {
 		return;
 	}
+	const auto weak = base::make_weak(sessionController);
 	const auto document = _session->data().document(cloud.documentId);
 	loadDocumentAndInvoke(_previewFrom, cloud, document, [=](
 			std::shared_ptr<Data::DocumentMedia> media) {
-		const auto document = media->owner();
-		using Open = Media::View::OpenRequest;
-		controller->openInMediaView(Open(sessionController, document, cloud));
+		if (const auto strong = weak.get()) {
+			const auto document = media->owner();
+			using Open = Media::View::OpenRequest;
+			strong->window().openInMediaView(Open(strong, document, cloud));
+		}
 	});
 }
 
