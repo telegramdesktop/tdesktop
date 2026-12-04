@@ -359,6 +359,19 @@
       }
     },
     {
+      "id": "api.zero-timer",
+      "scope": "Literal zero delays passed to timer calls on staged C++ lines.",
+      "exceptions": "Comments, literals containing call text, and untouched calls.",
+      "diagnostic": "Use crl::on_main, Ui::PostponeCall, or InvokeQueued for a deferred callback.",
+      "fix": "No automatic edit.",
+      "implementations": {
+        "python": {
+          "match": "Replace the 0 ms timer with crl::on_main, Ui::PostponeCall, or InvokeQueued\\.",
+          "inputs": "C++ source with comments and literals masked, and staged lines."
+        }
+      }
+    },
+    {
       "id": "comment.single-line",
       "scope": "New multiline comment blocks in staged C++ or edit payloads.",
       "exceptions": "License blocks, blocks carrying a reference URL, moved comments, and test harness files.",
@@ -1931,6 +1944,20 @@
       "before": "fixtures/unpacked-and-aligned-initializers/before.cpp",
       "expect": {
         "python": []
+      }
+    },
+    {
+      "id": "zero-timer-staged",
+      "before": "fixtures/zero-timer-staged/before.cpp",
+      "parent": "fixtures/zero-timer-staged/parent.cpp",
+      "changed": [5, 7, 8, 9, 10, 11, 12],
+      "expect": {
+        "python": [
+          { "rule": "api.zero-timer", "line": 5, "fix": false },
+          { "rule": "api.zero-timer", "line": 7, "fix": false },
+          { "rule": "api.zero-timer", "line": 8, "fix": false },
+          { "rule": "api.zero-timer", "line": 9, "fix": false }
+        ]
       }
     },
     {
