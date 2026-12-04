@@ -7,10 +7,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/history.h"
 
+#include "data/data_changes.h"
 #include "data/data_history_messages.h"
 #include "data/data_session.h"
 #include "history/history_item.h"
 #include "history/view/history_view_element.h"
+#include "main/main_session.h"
 
 void History::reinitLastKeyboard() {
 	auto ids = base::flat_set<MsgId>();
@@ -30,15 +32,30 @@ void History::reinitLastKeyboard() {
 		}
 		ids.merge(loaded.begin(), loaded.end());
 	}
+	initLastKeyboard(ranges::views::all(
+		ids
+	) | ranges::views::transform([&](MsgId id) {
+		return FullMsgId(peer->id, id);
+	}) | ranges::to_vector);
+}
+
+void History::initLastKeyboard(const std::vector<FullMsgId> &ids) {
 	auto senders = base::flat_set<not_null<PeerData*>>();
 	const auto markupSenders = (peer->isChat() || peer->isMegagroup())
 		? &senders
 		: nullptr;
 	lastKeyboardInited = false;
-	for (auto i = ids.rbegin(); i != ids.rend(); ++i) {
-		if (const auto item = owner().message(peer->id, *i)) {
+	for (const auto &id : ranges::views::reverse(ids)) {
+		if (id.peer != peer->id) {
+			continue;
+		} else if (const auto item = owner().message(id)) {
 			applyLoadedReplyKeyboard(item, markupSenders);
 			if (lastKeyboardInited) {
+				if (lastKeyboardId) {
+					session().changes().historyUpdated(
+						this,
+						Data::HistoryUpdate::Flag::BotKeyboard);
+				}
 				return;
 			}
 		}

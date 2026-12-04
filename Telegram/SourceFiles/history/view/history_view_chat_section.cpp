@@ -5299,6 +5299,11 @@ void ChatWidget::maybeUpdateLastKeyboardFromSlice(
 		// History follows new and deleted keyboard messages itself.
 		return;
 	}
+	if (mode() == Mode::History
+			&& (_peer->isChat() || _peer->isMegagroup())) {
+		_history->initLastKeyboard(slice.ids);
+		return;
+	}
 	const auto currentId = keyboardSourceId();
 	using Flag = ReplyMarkupFlag;
 	for (auto i = slice.ids.rbegin(); i != slice.ids.rend(); ++i) {
