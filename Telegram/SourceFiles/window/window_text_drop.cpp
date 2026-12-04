@@ -72,12 +72,12 @@ void DropTextToThread(
 		int(textWithTags.text.size()),
 		Ui::kQFixedMax
 	};
+	auto reply = existing ? existing->reply : FullReplyTo();
+	reply.topicRootId = topicRootId;
+	reply.monoforumPeerId = monoforumPeerId;
 	history->setLocalDraft(std::make_unique<Data::Draft>(
 		textWithTags,
-		existing ? existing->reply : FullReplyTo{
-			.topicRootId = topicRootId,
-			.monoforumPeerId = monoforumPeerId,
-		},
+		reply,
 		existing ? existing->suggest : SuggestOptions(),
 		cursor,
 		existing ? existing->webpage : Data::WebPageDraft()));

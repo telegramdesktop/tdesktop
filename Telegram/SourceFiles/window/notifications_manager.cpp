@@ -192,26 +192,10 @@ void AppendToLocalDraft(
 		replyTo.topicRootId,
 		replyTo.monoforumPeerId);
 	const auto fresh = Data::DraftIsNull(existing);
-	const auto convert = [](const TextWithTags &text) {
-		return TextWithEntities{
-			text.text,
-			TextUtilities::ConvertTextTagsToEntities(text.tags)
-		};
-	};
-	auto text = existing
-		? convert(existing->textWithTags)
-		: TextWithEntities();
-	if (!text.text.isEmpty() && !text.text.back().isSpace()) {
-		text.append(u" "_q);
-	}
-	text.append(convert(added));
-	text = PreventInlineBotQuery(std::move(text));
-
-	const auto textWithTags = TextWithTags{
-		text.text,
-		TextUtilities::ConvertEntitiesToTextTags(text.entities)
-	};
-	const auto length = int(text.text.size());
+	const auto textWithTags = JoinDraftTexts(
+		existing ? existing->textWithTags : TextWithTags(),
+		added);
+	const auto length = int(textWithTags.text.size());
 	const auto cursor = MessageCursor{ length, length, Ui::kQFixedMax };
 	if (fresh) {
 		history->setLocalDraft(std::make_unique<Data::Draft>(

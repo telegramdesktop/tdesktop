@@ -35,6 +35,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/settings_common.h"
 #include "ui/boxes/calendar_box.h"
 #include "ui/boxes/choose_date_time.h"
+#include "ui/chat/attach/attach_prepare.h"
 #include "ui/chat/chat_style.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"
@@ -941,6 +942,60 @@ TextWithEntities PreventInlineBotQuery(TextWithEntities text) {
 		return tr::marked(u" "_q).append(std::move(text));
 	}
 	return text;
+}
+
+TextWithTags JoinDraftTexts(
+		const TextWithTags &first,
+		const TextWithTags &second) {
+	if (second.text.isEmpty()) {
+		return first;
+	}
+	const auto convert = [](const TextWithTags &text) {
+		return TextWithEntities{
+			text.text,
+			TextUtilities::ConvertTextTagsToEntities(text.tags)
+		};
+	};
+	auto text = convert(first);
+	if (!text.text.isEmpty() && !text.text.back().isSpace()) {
+		text.append(u" "_q);
+	}
+	text.append(convert(second));
+	text = PreventInlineBotQuery(std::move(text));
+	return {
+		text.text,
+		TextUtilities::ConvertEntitiesToTextTags(text.entities)
+	};
+}
+
+bool RestoreFieldText(
+		not_null<Ui::InputField*> field,
+		const TextWithTags &text,
+		int anchor,
+		int position,
+		const QString &insertOnCancel,
+		const TextWithTags &arrived) {
+	const auto insert = Ui::InsertTextOnImageCancel(insertOnCancel);
+	if (text.text.isEmpty() && !insert) {
+		return false;
+	}
+	field->setTextWithTags(text);
+	auto cursor = field->textCursor();
+	cursor.setPosition(anchor);
+	if (position != anchor) {
+		cursor.setPosition(position, QTextCursor::KeepAnchor);
+	}
+	field->setTextCursor(cursor);
+	if (insert) {
+		field->textCursor().insertText(insertOnCancel);
+	}
+	if (!arrived.text.isEmpty()) {
+		auto restored = MessageCursor(field);
+		field->setTextWithTags(
+			JoinDraftTexts(field->getTextWithTags(), arrived));
+		restored.applyTo(field);
+	}
+	return true;
 }
 
 AutocompleteQuery ParseMentionHashtagBotCommandQuery(

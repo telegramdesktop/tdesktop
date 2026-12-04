@@ -363,7 +363,12 @@ bool Changes::localDraftAwaitsField(not_null<Thread*> thread) const {
 			thread,
 			EntryUpdate::Flag::LocalDraftSet)) {
 		return true;
-	} else if (const auto topic = thread->asTopic()) {
+	}
+	return cloudDraftAwaitsField(thread);
+}
+
+bool Changes::cloudDraftAwaitsField(not_null<Thread*> thread) const {
+	if (const auto topic = thread->asTopic()) {
 		return _topicChanges.scheduled(topic, TopicUpdate::Flag::CloudDraft);
 	} else if (const auto sublist = thread->asSublist()) {
 		return _sublistChanges.scheduled(

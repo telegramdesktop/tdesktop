@@ -98,6 +98,27 @@ bool DraftsAreEqual(const Draft *a, const Draft *b) {
 		&& (a->webpage == b->webpage);
 }
 
+RichDraftDiscard PrepareRichDraftDiscard(
+		not_null<History*> history,
+		DraftKey key,
+		const FullReplyTo &reply,
+		bool previewShown) {
+	const auto local = previewShown ? history->draft(key) : nullptr;
+	const auto keepLocal = local && !local->textWithTags.text.isEmpty();
+	if (keepLocal && !history->session().supportMode()) {
+		return { .cloud = *local, .keepLocal = true };
+	}
+	return {
+		.cloud = Draft(
+			TextWithTags(),
+			reply,
+			SuggestOptions(),
+			MessageCursor(),
+			WebPageDraft()),
+		.keepLocal = keepLocal,
+	};
+}
+
 void ApplyPeerCloudDraft(
 		not_null<Main::Session*> session,
 		PeerId peerId,
@@ -166,6 +187,14 @@ void ApplyPeerCloudDraft(
 	cloudDraft->richMessage = richMessage;
 	cloudDraft->richMessageSummary = Iv::FlattenRichPageSummary(richMessage);
 
+	if (richMessage && (topicRootId || !session->supportMode())) {
+		const auto previous = history->cloudDraft(
+			topicRootId,
+			monoforumPeerId);
+		if (previous && !previous->hasRichMessage()) {
+			history->clearLocalDraft(topicRootId, monoforumPeerId);
+		}
+	}
 	history->setCloudDraft(std::move(cloudDraft));
 	history->applyCloudDraft(topicRootId, monoforumPeerId);
 }

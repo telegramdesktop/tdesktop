@@ -128,6 +128,16 @@ InlineBotQuery ParseInlineBotQuery(
 	not_null<Main::Session*> session,
 	not_null<const Ui::InputField*> field);
 [[nodiscard]] TextWithEntities PreventInlineBotQuery(TextWithEntities text);
+[[nodiscard]] TextWithTags JoinDraftTexts(
+	const TextWithTags &first,
+	const TextWithTags &second);
+bool RestoreFieldText(
+	not_null<Ui::InputField*> field,
+	const TextWithTags &text,
+	int anchor,
+	int position,
+	const QString &insertOnCancel,
+	const TextWithTags &arrived);
 
 struct AutocompleteQuery {
 	QString query;

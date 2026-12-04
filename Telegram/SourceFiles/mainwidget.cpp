@@ -129,6 +129,17 @@ void ClearBotStartToken(PeerData *peer) {
 	return true;
 }
 
+[[nodiscard]] Window::SessionController *LocalDraftWindow(
+		not_null<Data::Thread*> thread) {
+	const auto session = &thread->session();
+	for (const auto &window : session->windows()) {
+		if (window->activeChatCurrent().thread() == thread) {
+			return window;
+		}
+	}
+	return session->tryResolveWindow();
+}
+
 base::options::toggle ForceComposeSearchOneColumn({
 	.id = kForceComposeSearchOneColumn,
 	.name = "Force embedded search in chats",
@@ -394,12 +405,21 @@ MainWidget::MainWidget(
 	session().changes().entryUpdates(
 		Data::EntryUpdate::Flag::LocalDraftSet
 	) | rpl::on_next([=](const Data::EntryUpdate &update) {
+		const auto thread = update.entry->asThread();
+		const auto sublist = thread->asSublist();
+		if (thread->asTopic() || (sublist && sublist->parentChat())) {
+			if (LocalDraftWindow(thread) != controller.get()) {
+				return;
+			}
+			session().local().unregisterDraftSource(
+				thread->owningHistory(),
+				Data::DraftKey::Local(
+					thread->topicRootId(),
+					thread->monoforumPeerId()));
+		}
 		auto params = Window::SectionShow();
 		params.reapplyLocalDraft = true;
-		controller->showThread(
-			update.entry->asThread(),
-			ShowAtUnreadMsgId,
-			params);
+		controller->showThread(thread, ShowAtUnreadMsgId, params);
 		controller->hideLayer();
 	}, lifetime());
 

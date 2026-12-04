@@ -11,6 +11,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <memory>
 
+class History;
+
 namespace Ui {
 class InputField;
 } // namespace Ui
@@ -261,6 +263,16 @@ using HistoryDrafts = base::flat_map<DraftKey, std::unique_ptr<Draft>>;
 
 [[nodiscard]] bool DraftIsNull(const Draft *draft);
 [[nodiscard]] bool DraftsAreEqual(const Draft *a, const Draft *b);
+
+struct RichDraftDiscard {
+	Draft cloud;
+	bool keepLocal = false;
+};
+[[nodiscard]] RichDraftDiscard PrepareRichDraftDiscard(
+	not_null<History*> history,
+	DraftKey key,
+	const FullReplyTo &reply,
+	bool previewShown);
 
 void SetChatLinkDraft(not_null<PeerData*> peer, TextWithEntities draft);
 

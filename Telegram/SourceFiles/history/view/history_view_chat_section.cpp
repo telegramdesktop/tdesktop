@@ -1016,6 +1016,14 @@ ChatWidget::ChatWidget(
 		refreshSuggestFromDraft();
 	}, lifetime());
 
+	session().changes().entryUpdates(
+		Data::EntryUpdate::Flag::DraftReleased
+	) | rpl::on_next([=](const Data::EntryUpdate &update) {
+		if (_composeControls->applyReleasedDraft(update.entry)) {
+			refreshSuggestFromDraft();
+		}
+	}, lifetime());
+
 	if (mode() == Mode::History) {
 		using HistoryUpdateFlag = Data::HistoryUpdate::Flag;
 		session().changes().historyUpdates(
@@ -2210,7 +2218,7 @@ bool ChatWidget::confirmSendingFiles(
 	box->setCancelledCallback(_composeControls->restoreTextCallback(
 		insertTextOnCancel));
 	box->takeTextWithTagsRequests() | rpl::on_next([=](TextWithTags &&text) {
-		_composeControls->setText(std::move(text));
+		_composeControls->restoreText(text);
 	}, box->lifetime());
 
 	Window::ActivateWindow(controller());

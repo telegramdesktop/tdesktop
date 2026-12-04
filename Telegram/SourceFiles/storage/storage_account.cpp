@@ -1340,6 +1340,17 @@ void Account::unregisterDraftSource(
 	}
 }
 
+const void *Account::draftSourceOwner(
+		not_null<History*> history,
+		Data::DraftKey key) const {
+	const auto i = _draftSources.find(history);
+	if (i == _draftSources.end()) {
+		return nullptr;
+	}
+	const auto j = i->second.find(key);
+	return (j != i->second.end()) ? j->second.owner : nullptr;
+}
+
 void Account::writeDrafts(not_null<History*> history) {
 	const auto peerId = history->peer->id;
 	const auto &map = history->draftsMap();
