@@ -580,6 +580,7 @@ const BuildHelper kArchived({
 	.title = &tr::lng_stickers_archived_tab,
 	.icon = &st::settingsStickersArchived,
 }, [](SectionBuilder &builder) {
+	builder.addSkip();
 	AddPacks(builder, StickersType::Stickers, StickerPacksList::Archived);
 });
 

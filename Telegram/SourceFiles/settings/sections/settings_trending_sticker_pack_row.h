@@ -19,11 +19,19 @@ class SessionController;
 
 namespace Settings {
 
+[[nodiscard]] int TrendingStickerPackRowHeight(int width, bool emoji = false);
+void PaintTrendingStickerPackPlaceholder(
+	QPainter &p,
+	int width,
+	int index,
+	bool emoji);
+
 struct TrendingStickerPackRowArgs {
 	uint64 id = 0;
 	QString title;
 	QString query;
 	int count = 0;
+	bool emoji = false;
 	bool installed = false;
 	Fn<void()> open;
 	Fn<void()> install;

@@ -303,6 +303,7 @@ public:
 	void updateSavedGifs();
 	void updateMasks();
 	void updateCustomEmoji();
+	[[nodiscard]] rpl::producer<bool> featuredEmojiLoadingValue() const;
 	void requestSpecialStickersForce(
 		bool faved,
 		bool recent,
@@ -783,7 +784,7 @@ private:
 	mtpRequestId _recentAttachedStickersUpdateRequest = 0;
 	mtpRequestId _favedStickersUpdateRequest = 0;
 	mtpRequestId _featuredStickersUpdateRequest = 0;
-	mtpRequestId _featuredEmojiUpdateRequest = 0;
+	rpl::variable<bool> _featuredEmojiLoading = false;
 	mtpRequestId _savedGifsUpdateRequest = 0;
 
 	base::Timer _featuredSetsReadTimer;

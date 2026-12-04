@@ -33,7 +33,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Settings {
 namespace {
 
-constexpr auto kPreviewCount = 5;
+int PreviewCount(bool emoji) {
+	return emoji ? 9 : 5;
+}
 
 [[nodiscard]] TextWithEntities HighlightTitle(QString title, QString query) {
 	auto result = TextWithEntities{ std::move(title) };
@@ -74,18 +76,18 @@ private:
 		QImage premiumBackground;
 	};
 
-	[[nodiscard]] int previewHeight(int width) const;
 	void refreshPreviews();
 	void paintPreview(Painter &p, Preview &preview, QRect cell, bool paused);
 
 	const not_null<Window::SessionController*> _controller;
 	const uint64 _id;
+	const bool _emoji;
 	const QString _title;
 	const QString _count;
 	Ui::Text::String _name;
 	Ui::RpWidget *_action = nullptr;
 	StickerPremiumMark _premiumMark;
-	std::array<Preview, kPreviewCount> _previews;
+	std::vector<Preview> _previews;
 	bool _previewActive = false;
 	bool _requested = false;
 	bool _read = false;
@@ -99,10 +101,15 @@ TrendingStickerPackRow::TrendingStickerPackRow(
 : SettingsButton(parent, nullptr, st::settingsButton)
 , _controller(controller)
 , _id(args.id)
+, _emoji(args.emoji)
 , _title(std::move(args.title))
-, _count(tr::lng_stickers_count(tr::now, lt_count, args.count))
+, _count((_emoji ? tr::lng_custom_emoji_count : tr::lng_stickers_count)(
+	tr::now,
+	lt_count,
+	args.count))
 , _name(st::semiboldTextStyle, HighlightTitle(_title, std::move(args.query)))
-, _premiumMark(&controller->session(), st::stickersPremiumLock) {
+, _premiumMark(&controller->session(), st::stickersPremiumLock)
+, _previews(PreviewCount(_emoji)) {
 	if (args.installed) {
 		const auto more = Ui::CreateChild<Ui::IconButton>(
 			this,
@@ -141,7 +148,10 @@ TrendingStickerPackRow::TrendingStickerPackRow(
 	setAcceptBoth(true);
 
 	const auto session = &controller->session();
-	session->data().stickers().updated(Data::StickersType::Stickers)
+	const auto type = _emoji
+		? Data::StickersType::Emoji
+		: Data::StickersType::Stickers;
+	session->data().stickers().updated(type)
 		| rpl::on_next([=] {
 			if (_previewActive) {
 				refreshPreviews();
@@ -163,25 +173,40 @@ QString TrendingStickerPackRow::accessibilityName() {
 	return _title + u", "_q + _count;
 }
 
-int TrendingStickerPackRow::previewHeight(int width) const {
+int PreviewHeight(int width, bool emoji) {
 	const auto padding = st::settingsTrendingStickerPackPadding;
 	return std::clamp(
-		(width - 2 * padding) / kPreviewCount,
+		(width - 2 * padding) / PreviewCount(emoji),
 		0,
-		st::settingsTrendingStickerPackMaxCell);
+		emoji
+			? st::settingsTrendingEmojiPackMaxCell
+			: st::settingsTrendingStickerPackMaxCell);
+}
+
+QRect PreviewCell(int width, int index, bool emoji) {
+	const auto padding = st::settingsTrendingStickerPackPadding;
+	const auto inner = width - 2 * padding;
+	const auto left = padding + (index * inner) / PreviewCount(emoji);
+	const auto right = padding + ((index + 1) * inner) / PreviewCount(emoji);
+	return style::rtlrect(
+		QRect(
+			left,
+			st::stickersTrendingHeader,
+			right - left,
+			PreviewHeight(width, emoji)),
+		width);
 }
 
 int TrendingStickerPackRow::resizeGetHeight(int width) {
-	return st::stickersTrendingHeader
-		+ previewHeight(width)
-		+ st::stickersTrendingSkip;
+	return TrendingStickerPackRowHeight(width, _emoji);
 }
 
 void TrendingStickerPackRow::visibleTopBottomUpdated(int top, int bottom) {
 	if (_previewActive
 		&& bottom <= std::max(top, st::stickersTrendingHeader)) {
 		_previewActive = false;
-		_previews = {};
+		_previews.clear();
+		_previews.resize(PreviewCount(_emoji));
 	}
 }
 
@@ -195,7 +220,7 @@ void TrendingStickerPackRow::refreshPreviews() {
 
 	const auto set = i->second.get();
 	const auto &pack = set->stickers.empty() ? set->covers : set->stickers;
-	const auto count = std::min(int(pack.size()), kPreviewCount);
+	const auto count = std::min(int(pack.size()), PreviewCount(_emoji));
 	for (auto index = 0; index != count; ++index) {
 		const auto document = pack[index];
 		auto &preview = _previews[index];
@@ -205,7 +230,7 @@ void TrendingStickerPackRow::refreshPreviews() {
 			preview.media->checkStickerSmall();
 		}
 	}
-	for (auto index = count; index != kPreviewCount; ++index) {
+	for (auto index = count; index != PreviewCount(_emoji); ++index) {
 		_previews[index] = {};
 	}
 	auto &api = session.api();
@@ -213,7 +238,7 @@ void TrendingStickerPackRow::refreshPreviews() {
 		_read = true;
 		api.readFeaturedSetDelayed(_id);
 	}
-	if (!_requested && count < std::min(set->count, kPreviewCount)) {
+	if (!_requested && count < std::min(set->count, PreviewCount(_emoji))) {
 		_requested = true;
 		api.scheduleStickerSetRequest(_id, set->accessHash);
 		api.requestStickerSets();
@@ -259,11 +284,12 @@ void TrendingStickerPackRow::paintPreview(
 		}
 	}
 
+	const auto colored = _emoji && document->emojiUsesTextColor();
 	auto frame = QImage();
 	if (preview.player && preview.player->ready()) {
 		frame = preview.player->frame(
 			size,
-			QColor(0, 0, 0, 0),
+			colored ? st::windowFg->c : QColor(0, 0, 0, 0),
 			false,
 			crl::now(),
 			paused).image;
@@ -272,6 +298,9 @@ void TrendingStickerPackRow::paintPreview(
 		}
 	} else if (const auto image = media->getStickerSmall()) {
 		frame = image->pixSingle(size, { .outer = size }).toImage();
+		if (colored) {
+			frame = style::colorizeImage(frame, st::windowFg);
+		}
 	}
 	if (!frame.isNull()) {
 		auto hq = PainterHighQualityEnabler(p);
@@ -280,7 +309,7 @@ void TrendingStickerPackRow::paintPreview(
 		p.setBrush(st::windowBgOver);
 		ChatHelpers::PaintStickerThumbnailPath(p, media, target);
 	}
-	if (document->isPremiumSticker()) {
+	if (!_emoji && document->isPremiumSticker()) {
 		_premiumMark.paint(
 			p,
 			frame,
@@ -315,7 +344,7 @@ void TrendingStickerPackRow::paintEvent(QPaintEvent *e) {
 		st::stickersTrendingSubheaderFont->elided(_count, available));
 
 	const auto top = st::stickersTrendingHeader;
-	const auto height = previewHeight(width());
+	const auto height = PreviewHeight(width(), _emoji);
 	if (e->rect().bottom() < top || !height) {
 		return;
 	}
@@ -323,17 +352,12 @@ void TrendingStickerPackRow::paintEvent(QPaintEvent *e) {
 		_previewActive = true;
 		refreshPreviews();
 	}
-	const auto inner = width() - 2 * padding;
 	const auto paused = PowerSaving::On(PowerSaving::kStickersPanel)
 		|| _controller->isGifPausedAtLeastFor(Window::GifPauseReason::Layer);
-	for (auto i = 0; i != kPreviewCount; ++i) {
+	for (auto i = 0; i != PreviewCount(_emoji); ++i) {
 		auto &preview = _previews[i];
 		if (preview.media) {
-			const auto left = padding + (i * inner) / kPreviewCount;
-			const auto right = padding + ((i + 1) * inner) / kPreviewCount;
-			const auto cell = style::rtlrect(
-				QRect(left, top, right - left, height),
-				width());
+			const auto cell = PreviewCell(width(), i, _emoji);
 			if (e->rect().intersects(cell)) {
 				paintPreview(p, preview, cell, paused);
 			}
@@ -341,6 +365,56 @@ void TrendingStickerPackRow::paintEvent(QPaintEvent *e) {
 	}
 }
 
+}
+
+int TrendingStickerPackRowHeight(int width, bool emoji) {
+	return st::stickersTrendingHeader
+		+ PreviewHeight(width, emoji)
+		+ st::stickersTrendingSkip;
+}
+
+void PaintTrendingStickerPackPlaceholder(
+		QPainter &p,
+		int width,
+		int index,
+		bool emoji) {
+	const auto padding = st::settingsTrendingStickerPackPadding;
+	const auto &add = st::stickersTrendingAdd;
+	const auto text = tr::lng_stickers_featured_add(tr::now);
+	const auto button = add.style.font->width(text) - add.width;
+	const auto available = std::max(width - 3 * padding - button, 0);
+	const auto bar = st::stickersTrendingSubheaderFont->height / 2;
+	const auto draw = [&](QRect rect, int radius) {
+		p.drawRoundedRect(style::rtlrect(rect, width), radius, radius);
+	};
+	const auto line = [&](int top, int height, int length) {
+		draw(QRect(padding, top + (height - bar) / 2, length, bar), bar / 2);
+	};
+	line(
+		st::stickersTrendingHeaderTop,
+		st::semiboldTextStyle.font->height,
+		available * (3 + index % 3) / 9);
+	line(
+		st::stickersTrendingSubheaderTop,
+		st::stickersTrendingSubheaderFont->height,
+		std::min(available, 3 * add.height));
+	draw(
+		QRect(
+			width - padding - button,
+			(st::stickersTrendingHeader - add.height) / 2,
+			button,
+			add.height),
+		add.height / 2);
+	for (auto i = 0; i != PreviewCount(emoji); ++i) {
+		const auto cell = PreviewCell(width, i, emoji);
+		const auto side = std::min(cell.width(), cell.height())
+			- 2 * st::settingsTrendingStickerPackCellPadding;
+		if (side > 0) {
+			auto box = QRect(0, 0, side, side);
+			box.moveCenter(rect::center(cell));
+			p.drawRoundedRect(box, bar, bar);
+		}
+	}
 }
 
 object_ptr<Ui::RpWidget> CreateTrendingStickerPackRow(

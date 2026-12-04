@@ -28,6 +28,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/clip/media_clip_reader.h"
 #include "settings/sections/settings_premium.h"
 #include "settings/sections/settings_sticker_pack_selection.h"
+#include "settings/sections/settings_sticker_pack_skeleton.h"
 #include "settings/sections/settings_trending_sticker_pack_row.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/attach/attach_prepare.h"
@@ -208,8 +209,10 @@ private:
 	int _featuredOffset = 0;
 	uint64 _offset = 0;
 	mtpRequestId _request = 0;
+	Fn<void()> _revealPacks;
 	bool _finished = false;
 	bool _failed = false;
+	bool _featuredEmojiLoading = false;
 	bool _scheduled = false;
 	bool _dragging = false;
 	rpl::variable<bool> _hasPacks;
@@ -509,7 +512,12 @@ PackList::PackList(
 , _recent((list == List::Installed && type == Type::Stickers)
 	? container->add(object_ptr<Ui::VerticalLayout>(container))
 	: nullptr)
-, _rows(container->add(object_ptr<Ui::VerticalLayout>(container)))
+, _rows((list == List::Created
+		|| list == List::Featured
+		|| list == List::FeaturedEmoji
+		|| (list == List::Archived && type == Type::Stickers))
+	? AddPackRowsViewport(container)
+	: container->add(object_ptr<Ui::VerticalLayout>(container)))
 , _footer(container->add(object_ptr<Ui::VerticalLayout>(container)))
 , _api(&_session->mtp()) {
 	_session->data().stickers().updated(type) | rpl::on_next([=] {
@@ -517,6 +525,12 @@ PackList::PackList(
 	}, _lifetime);
 	if (_list == List::Featured) {
 		setupSearch(container);
+	} else if (_list == List::FeaturedEmoji) {
+		_session->api().featuredEmojiLoadingValue(
+		) | rpl::on_next([=](bool loading) {
+			_featuredEmojiLoading = loading;
+			scheduleRefresh();
+		}, _lifetime);
 	}
 	if (_recent) {
 		_session->data().stickers().recentUpdated(_type) | rpl::on_next([=] {
@@ -609,10 +623,10 @@ std::vector<Entry> PackList::entries() const {
 				: QString(),
 			.count = set->count,
 			.installDate = (_list == List::Installed) ? set->installDate : 0,
-			.cover = (_list == List::Featured)
+			.cover = featured
 				? nullptr
 				: set->lookupThumbnailDocument(),
-			.thumbnailKey = (_list == List::Featured)
+			.thumbnailKey = featured
 				? Storage::Cache::Key()
 				: set->thumbnailLocation().file().cacheKey(),
 			.thumbnailId = set->thumbnailDocumentId,
@@ -681,12 +695,13 @@ void PackList::refresh() {
 		_entries = std::move(data);
 		for (const auto &entry : _entries) {
 			const auto id = entry.id;
-			if (_list == List::Featured) {
+			if (_list == List::Featured || _list == List::FeaturedEmoji) {
 				auto args = TrendingStickerPackRowArgs{
 					.id = id,
 					.title = entry.name,
 					.query = _query,
 					.count = entry.count,
+					.emoji = (_type == Type::Emoji),
 					.installed = entry.installed,
 					.open = [=] { showPack(id); },
 					.install = [=] { addPack(id); },
@@ -777,6 +792,24 @@ void PackList::refresh() {
 				_reorder->start();
 			}
 		}
+	}
+	const auto searching = (_list == List::Featured)
+		&& !_query.isEmpty()
+		&& (_searchDelay.isActive() || _request);
+	const auto loadingEmoji = _featuredEmojiLoading && !count;
+	if ((searching || loadingEmoji) && !_revealPacks) {
+		_revealPacks = ShowStickerPackSkeleton(
+			_rows,
+			loadingEmoji
+				? PackPlaceholder::TrendingEmoji
+				: PackPlaceholder::Search);
+	}
+	if (_revealPacks) {
+		if (searching || loadingEmoji || _request) {
+			_footer->clear();
+			return;
+		}
+		base::take(_revealPacks)();
 	}
 	updateFooter(count);
 }
@@ -1004,6 +1037,11 @@ void PackList::loadCreated() {
 	if (_request || _finished) {
 		return;
 	}
+	if (_created.empty()) {
+		_revealPacks = ShowStickerPackSkeleton(
+			_rows,
+			PackPlaceholder::Created);
+	}
 	_failed = false;
 	_request = _api.request(
 		MTPmessages_GetMyStickers(
@@ -1030,6 +1068,11 @@ void PackList::loadCreated() {
 void PackList::loadArchived() {
 	if (_request || _finished) {
 		return;
+	}
+	if (_archived.empty() && _type == Type::Stickers) {
+		_revealPacks = ShowStickerPackSkeleton(
+			_rows,
+			PackPlaceholder::Archived);
 	}
 	using RequestFlag = MTPmessages_GetArchivedStickers::Flag;
 	const auto flags = (_type == Type::Emoji)

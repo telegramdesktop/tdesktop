@@ -3530,20 +3530,25 @@ void ApiWrap::requestFeaturedStickers(TimeId now) {
 	}).send();
 }
 
+rpl::producer<bool> ApiWrap::featuredEmojiLoadingValue() const {
+	return _featuredEmojiLoading.value();
+}
+
 void ApiWrap::requestFeaturedEmoji(TimeId now) {
 	if (!_session->data().stickers().featuredEmojiUpdateNeeded(now)
-		|| _featuredEmojiUpdateRequest) {
+		|| _featuredEmojiLoading.current()) {
 		return;
 	}
-	_featuredEmojiUpdateRequest = request(
+	_featuredEmojiLoading = true;
+	request(
 		MTPmessages_GetFeaturedEmojiStickers(
 			MTP_long(Api::CountFeaturedStickersHash(_session)))
 	).done([=](const MTPmessages_FeaturedStickers &result) {
-		_featuredEmojiUpdateRequest = 0;
 		_session->data().stickers().featuredEmojiSetsReceived(result);
+		_featuredEmojiLoading = false;
 	}).fail([=] {
-		_featuredEmojiUpdateRequest = 0;
 		_session->data().stickers().setLastFeaturedEmojiUpdate(crl::now());
+		_featuredEmojiLoading = false;
 		LOG(("App Fail: Failed to get featured emoji!"));
 	}).send();
 }

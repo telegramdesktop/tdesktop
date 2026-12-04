@@ -2212,6 +2212,8 @@ PRIVATE
     settings/sections/settings_shortcuts.h
     settings/sections/settings_sticker_pack_selection.cpp
     settings/sections/settings_sticker_pack_selection.h
+    settings/sections/settings_sticker_pack_skeleton.cpp
+    settings/sections/settings_sticker_pack_skeleton.h
     settings/sections/settings_sticker_packs.cpp
     settings/sections/settings_sticker_packs.h
     settings/sections/settings_trending_sticker_pack_row.cpp
