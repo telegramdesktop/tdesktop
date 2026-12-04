@@ -76,6 +76,8 @@ public:
 	[[nodiscard]] rpl::producer<> recentUpdated(StickersType type) const;
 	void notifySavedGifsUpdated();
 	[[nodiscard]] rpl::producer<> savedGifsUpdated() const;
+	void notifySetCreated(uint64 setId);
+	[[nodiscard]] rpl::producer<uint64> setCreated() const;
 	void notifyStickerSetInstalled(uint64 setId);
 	[[nodiscard]] rpl::producer<uint64> stickerSetInstalled() const;
 	void notifyGifWithCaptionSent();
@@ -315,6 +317,7 @@ private:
 	rpl::event_stream<StickersType> _updated;
 	rpl::event_stream<StickersType> _recentUpdated;
 	rpl::event_stream<> _savedGifsUpdated;
+	rpl::event_stream<uint64> _setCreated;
 	rpl::event_stream<uint64> _stickerSetInstalled;
 	rpl::event_stream<> _gifWithCaptionSent;
 	rpl::event_stream<uint64> _emojiSetInstalled;

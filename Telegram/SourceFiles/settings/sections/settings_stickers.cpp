@@ -55,11 +55,78 @@ extern const BuildHelper kEmoji;
 extern const BuildHelper kTrending;
 extern const BuildHelper kTrendingEmoji;
 extern const BuildHelper kCreated;
+extern const BuildHelper kCreatedEmoji;
 extern const BuildHelper kArchived;
 extern const BuildHelper kArchivedEmoji;
 
-void FillStickers(SectionBuilder &builder, StickerPackSelection *selection);
-void FillEmoji(SectionBuilder &builder, StickerPackSelection *selection);
+class CreatedPacks {
+public:
+	explicit CreatedPacks(not_null<Main::Session*> session);
+
+	rpl::variable<std::optional<int>> stickers;
+	rpl::variable<std::optional<int>> emoji;
+
+private:
+	void load(uint64 offset, int seen, int stickerCount, int emojiCount);
+
+	MTP::Sender _api;
+	mtpRequestId _request = 0;
+	rpl::lifetime _lifetime;
+
+};
+
+CreatedPacks::CreatedPacks(not_null<Main::Session*> session)
+: _api(&session->mtp()) {
+	auto &stickers = session->data().stickers();
+	rpl::single() | rpl::then(
+		rpl::merge(
+			stickers.updated(StickersType::Stickers),
+			stickers.updated(StickersType::Emoji))
+	) | rpl::on_next([=] {
+		_api.request(_request).cancel();
+		load(0, 0, 0, 0);
+	}, _lifetime);
+}
+
+void CreatedPacks::load(
+		uint64 offset,
+		int seen,
+		int stickerCount,
+		int emojiCount) {
+	_request = _api.request(
+		MTPmessages_GetMyStickers(MTP_long(offset), MTP_int(100))
+	).done([=](const MTPmessages_MyStickers &result) mutable {
+		const auto &sets = result.data().vsets().v;
+		auto next = offset;
+		for (const auto &covered : sets) {
+			covered.match([&](const auto &data) {
+				const auto &set = data.vset().data();
+				next = set.vid().v;
+				if (set.is_emojis()) {
+					++emojiCount;
+				} else if (!set.is_masks()) {
+					++stickerCount;
+				}
+			});
+		}
+		const auto total = seen + int(sets.size());
+		if (next == offset || total >= result.data().vcount().v) {
+			emoji = emojiCount;
+			stickers = stickerCount;
+		} else {
+			load(next, total, stickerCount, emojiCount);
+		}
+	}).send();
+}
+
+void FillStickers(
+	SectionBuilder &builder,
+	StickerPackSelection *selection,
+	CreatedPacks *created);
+void FillEmoji(
+	SectionBuilder &builder,
+	StickerPackSelection *selection,
+	CreatedPacks *created);
 
 template <const tr::phrase<> &Title, const BuildHelper &Meta>
 class StickerPage final : public Section<StickerPage<Title, Meta>> {
@@ -106,6 +173,8 @@ StickerPage<Title, Meta>::StickerPage(
 			{ stickersId, { tr::lng_switch_stickers(tr::now) } },
 			{ emojiId, { tr::lng_switch_emoji(tr::now) } },
 		});
+		const auto created = content->lifetime()
+			.template make_state<CreatedPacks>(&window->session());
 		const auto addTab = [&](StickersType type, auto fill) {
 			const auto wrap = content->add(
 				object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
@@ -118,7 +187,7 @@ StickerPage<Title, Meta>::StickerPage(
 				window,
 				type);
 			const auto build = [=](SectionBuilder &builder) {
-				fill(builder, selection);
+				fill(builder, selection, created);
 			};
 			this->build(wrap->entity(), BuildHelper::Build(build));
 			return std::pair(wrap, selection);
@@ -172,6 +241,9 @@ using TrendingEmoji = StickerPage<
 	tr::lng_stickers_featured_tab,
 	kTrendingEmoji>;
 using Created = StickerPage<tr::lng_settings_stickers_created, kCreated>;
+using CreatedEmoji = StickerPage<
+	tr::lng_settings_stickers_created,
+	kCreatedEmoji>;
 using Archived = StickerPage<tr::lng_stickers_archived_tab, kArchived>;
 using ArchivedEmoji = StickerPage<
 	tr::lng_stickers_archived_tab,
@@ -314,7 +386,11 @@ void AddArchiveLink(
 		knownPacks);
 }
 
-void AddPackCreator(SectionBuilder &builder, StickersType type) {
+void AddPackCreator(
+		SectionBuilder &builder,
+		StickersType type,
+		rpl::producer<bool> shown = {},
+		bool accented = false) {
 	const auto controller = builder.controller();
 	const auto emoji = (type == StickersType::Emoji);
 	builder.addButton({
@@ -322,15 +398,48 @@ void AddPackCreator(SectionBuilder &builder, StickersType type) {
 		.title = emoji
 			? tr::lng_sticker_pack_create_emoji()
 			: tr::lng_sticker_pack_create(),
-		.st = emoji ? &st::settingsButton : &st::settingsStickerPackCreate,
-		.icon = { emoji
-			? &st::menuIconStickerCreate
-			: &st::menuIconStickerCreateActive },
+		.st = accented ? &st::settingsStickerPackCreate : &st::settingsButton,
+		.icon = { accented
+			? &st::menuIconStickerCreateActive
+			: &st::menuIconStickerCreate },
 		.onClick = [=] {
 			ShowStickerPackCreator(controller->uiShow(), type);
 		},
 		.keywords = { u"create"_q, u"stickers"_q, u"emoji"_q },
+		.shown = std::move(shown),
 	});
+}
+
+void AddCreatedLink(
+		SectionBuilder &builder,
+		StickersType type,
+		CreatedPacks *created) {
+	const auto emoji = (type == StickersType::Emoji);
+	const auto shown = [=](bool present) -> rpl::producer<bool> {
+		if (!created) {
+			return rpl::single(true);
+		}
+		return (emoji ? created->emoji : created->stickers).value()
+			| rpl::map([=](std::optional<int> count) {
+				return count ? ((*count > 0) == present) : present;
+			});
+	};
+	builder.addButton({
+		.id = emoji ? u"emoji/created"_q : u"stickers/created"_q,
+		.title = tr::lng_settings_stickers_created(),
+		.icon = { &st::menuIconStickers },
+		.label = created
+			? (emoji ? created->emoji : created->stickers).value()
+				| rpl::map([](std::optional<int> count) {
+					return count ? FormatPackCount(*count) : QString();
+				})
+			: rpl::producer<QString>(),
+		.onClick = [show = builder.showOther(), emoji] {
+			show(emoji ? CreatedEmoji::Id() : Created::Id());
+		},
+		.shown = shown(true),
+	});
+	AddPackCreator(builder, type, shown(false));
 }
 
 using Suggestions = Data::StickerSuggestions;
@@ -388,7 +497,8 @@ Ui::SettingsButton *AddToggle(
 
 void FillStickers(
 		SectionBuilder &builder,
-		StickerPackSelection *selection) {
+		StickerPackSelection *selection,
+		CreatedPacks *created) {
 	const auto controller = builder.controller();
 	const auto session = builder.session();
 	const auto stickers = &session->data().stickers();
@@ -415,12 +525,7 @@ void FillStickers(
 			.icon = { &st::settingsStickersArchived },
 		},
 		type);
-	builder.addButton({
-		.id = u"stickers/created"_q,
-		.title = tr::lng_settings_stickers_created(),
-		.icon = { &st::menuIconStickers },
-		.onClick = [show = builder.showOther()] { show(Created::Id()); },
-	});
+	AddCreatedLink(builder, type, created);
 	builder.addSkip();
 	builder.addDivider();
 	builder.addSkip();
@@ -477,7 +582,8 @@ void FillStickers(
 
 void FillEmoji(
 		SectionBuilder &builder,
-		StickerPackSelection *selection) {
+		StickerPackSelection *selection,
+		CreatedPacks *created) {
 	const auto controller = builder.controller();
 	const auto session = builder.session();
 	const auto type = StickersType::Emoji;
@@ -510,7 +616,7 @@ void FillEmoji(
 		},
 		.keywords = { u"emoji"_q, u"sets"_q, u"artwork"_q },
 	});
-	AddPackCreator(builder, type);
+	AddCreatedLink(builder, type, created);
 	builder.addSkip();
 	builder.addDivider();
 	builder.addSkip();
@@ -535,14 +641,14 @@ const BuildHelper kStickers({
 	.parentId = ChatId(),
 	.title = &tr::lng_settings_stickers_emoji,
 	.icon = &st::menuIconStickers,
-}, [](SectionBuilder &builder) { FillStickers(builder, nullptr); });
+}, [](SectionBuilder &builder) { FillStickers(builder, nullptr, nullptr); });
 
 const BuildHelper kEmoji({
 	.id = Emoji::Id(),
 	.parentId = Stickers::Id(),
 	.title = &tr::lng_settings_emoji_packs,
 	.icon = &st::settingsStickersEmoji,
-}, [](SectionBuilder &builder) { FillEmoji(builder, nullptr); });
+}, [](SectionBuilder &builder) { FillEmoji(builder, nullptr, nullptr); });
 
 const BuildHelper kTrending({
 	.id = Trending::Id(),
@@ -569,9 +675,20 @@ const BuildHelper kCreated({
 	.icon = &st::menuIconStickers,
 }, [](SectionBuilder &builder) {
 	builder.addSkip();
-	AddPackCreator(builder, StickersType::Stickers);
+	AddPackCreator(builder, StickersType::Stickers, {}, true);
 	AddPacks(builder, StickersType::Stickers, StickerPacksList::Created);
 
+});
+
+const BuildHelper kCreatedEmoji({
+	.id = CreatedEmoji::Id(),
+	.parentId = Emoji::Id(),
+	.title = &tr::lng_settings_stickers_created,
+	.icon = &st::menuIconStickers,
+}, [](SectionBuilder &builder) {
+	builder.addSkip();
+	AddPackCreator(builder, StickersType::Emoji);
+	AddPacks(builder, StickersType::Emoji, StickerPacksList::Created);
 });
 
 const BuildHelper kArchived({

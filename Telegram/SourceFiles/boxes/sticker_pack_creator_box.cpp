@@ -1132,6 +1132,7 @@ void PackDraft::created(const MTPmessages_StickerSet &result) {
 	const auto &data = result.c_messages_stickerSet();
 	auto &stickers = _session->data().stickers();
 	const auto set = stickers.feedSetFull(data);
+	stickers.notifySetCreated(set->id);
 	if (set->flags & Data::StickersSetFlag::Installed) {
 		stickers.installLocally(set->id);
 	}

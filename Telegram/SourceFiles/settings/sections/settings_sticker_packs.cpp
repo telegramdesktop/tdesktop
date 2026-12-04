@@ -200,6 +200,7 @@ private:
 	const std::shared_ptr<base::flat_set<uint64>> _changing
 		= std::make_shared<base::flat_set<uint64>>();
 	Data::StickersSetsOrder _created;
+	Data::StickersSetsOrder _newlyCreated;
 	Data::StickersSetsOrder _archived;
 	Data::StickersSetsOrder _olderFeatured;
 	Data::StickersSetsOrder _searchResults;
@@ -538,6 +539,14 @@ PackList::PackList(
 		}, _lifetime);
 	}
 	if (_list == List::Created) {
+		_session->data().stickers().setCreated(
+		) | rpl::on_next([=](uint64 id) {
+			const auto set = lookup(id);
+			if (set && set->type() == _type) {
+				_newlyCreated.push_front(id);
+				scheduleRefresh();
+			}
+		}, _lifetime);
 		loadCreated();
 	} else if (_list == List::Archived) {
 		loadArchived();
@@ -577,8 +586,12 @@ Data::StickersSetsOrder PackList::order() const {
 	if (_list == List::Archived) {
 		return _archived;
 	} else if (_list == List::Created) {
-		auto result = _created;
-		std::reverse(result.begin(), result.end());
+		auto result = _newlyCreated;
+		for (const auto id : ranges::views::reverse(_created)) {
+			if (!_newlyCreated.contains(id)) {
+				result.push_back(id);
+			}
+		}
 		return result;
 	} else if (_list == List::Installed) {
 		return (_type == Type::Emoji)

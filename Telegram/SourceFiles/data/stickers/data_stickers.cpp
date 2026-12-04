@@ -281,6 +281,14 @@ rpl::producer<> Stickers::savedGifsUpdated() const {
 	return _savedGifsUpdated.events();
 }
 
+void Stickers::notifySetCreated(uint64 setId) {
+	_setCreated.fire(std::move(setId));
+}
+
+rpl::producer<uint64> Stickers::setCreated() const {
+	return _setCreated.events();
+}
+
 void Stickers::notifyStickerSetInstalled(uint64 setId) {
 	_stickerSetInstalled.fire(std::move(setId));
 }
