@@ -3276,7 +3276,8 @@ void VoiceRecordBar::startRecording() {
 					&& !(_liveText && _liveText->handlesKeys())
 					&& Ui::ShouldSubmit(
 						static_cast<QKeyEvent*>(e.get()),
-						Core::App().settings().sendSubmitWay())) {
+						Core::App().settings().sendSubmitWay())
+					&& KeyMeantForComposer(parentWidget(), _outerContainer)) {
 					stop(true);
 					return Result::Cancel;
 				}
@@ -3286,11 +3287,9 @@ void VoiceRecordBar::startRecording() {
 			}
 		};
 
-		_keyFilterInRecordingState = base::unique_qptr{
-			base::install_event_filter(
-				QCoreApplication::instance(),
-				std::move(keyFilterCallback)).get()
-		};
+		_keyFilterInRecordingState.reset(base::install_event_filter(
+			KeyPressSource(this),
+			std::move(keyFilterCallback)).get());
 	}, lifetime());
 }
 
