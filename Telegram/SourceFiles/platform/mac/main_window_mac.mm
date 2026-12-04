@@ -116,6 +116,8 @@ public:
 				? nullptr
 				: peer->isSelf()
 				? Ui::MakeSavedMessagesThumbnail()
+				: peer->isRepliesChat()
+				? Ui::MakeRepliesThumbnail()
 				: Ui::MakeUserpicThumbnail(peer);
 			if (_userpic) {
 				_userpic->subscribeToUpdates([=] { update(); });
