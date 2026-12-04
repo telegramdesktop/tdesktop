@@ -208,7 +208,6 @@ private:
 	int _featuredOffset = 0;
 	uint64 _offset = 0;
 	mtpRequestId _request = 0;
-	bool _expanded = false;
 	bool _finished = false;
 	bool _failed = false;
 	bool _scheduled = false;
@@ -594,12 +593,11 @@ std::vector<Entry> PackList::entries() const {
 			continue;
 		}
 		const auto featured = (_list == List::Featured)
-			|| (_list == List::FeaturedPreview);
+			|| (_list == List::FeaturedEmoji);
 		const auto archived = !!(set->flags & Flag::Archived);
 		const auto installed = !archived && (set->flags & Flag::Installed);
 		if ((_list == List::Archived && !archived && !installed)
-			|| (_list == List::Installed && !installed)
-			|| (_list == List::FeaturedPreview && installed)) {
+			|| (_list == List::Installed && !installed)) {
 			continue;
 		}
 		result.push_back({
@@ -675,9 +673,6 @@ void PackList::refresh() {
 	const auto count = int(data.size());
 	refreshRecent();
 	_hasPacks = (count > 0) || _recentEntry.has_value();
-	if (_list == List::FeaturedPreview && !_expanded && count > 3) {
-		data.resize(3);
-	}
 	if ((_entries != data || _rowsQuery != _query)
 		&& !reorderExistingRows(data)) {
 		_rowsQuery = _query;
@@ -859,8 +854,7 @@ void PackList::updateFooter(int count) {
 	const auto created = (_list == List::Created);
 	if (_request || _searchDelay.isActive()) {
 		Ui::AddDividerText(_footer, tr::lng_contacts_loading());
-	} else if ((_list == List::FeaturedPreview && !_expanded && count > 3)
-		|| ((archived || created) && !_finished)
+	} else if (((archived || created) && !_finished)
 		|| (_list == List::Featured
 			&& (_failed || (_query.isEmpty() && !_finished)))) {
 		const auto button = _footer->add(
@@ -875,14 +869,11 @@ void PackList::updateFooter(int count) {
 				loadCreated();
 			} else if (archived) {
 				loadArchived();
-			} else if (_list == List::Featured) {
-				loadTrending();
 			} else {
-				_expanded = true;
-				scheduleRefresh();
+				loadTrending();
 			}
 		});
-	} else if (!count && (created || archived || _list == List::Featured)) {
+	} else if (!count && _list != List::Installed) {
 		Ui::AddDividerText(
 			_footer,
 			_query.isEmpty()

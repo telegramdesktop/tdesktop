@@ -1125,15 +1125,13 @@ void BuildChatSectionContent(SectionBuilder &builder) {
 	BuildCloudThemesSection(builder);
 	BuildChatBackgroundSection(builder);
 	BuildChatListQuickActionSection(builder);
-	builder.addSkip();
+	BuildMessagesSection(builder);
 	builder.addSectionButton({
 		.title = tr::lng_settings_stickers_emoji(),
 		.targetSection = StickersId(),
 		.icon = { &st::menuIconStickers },
 	});
-	AddChatEmojiSettings(builder);
 	builder.addSkip();
-	BuildMessagesSection(builder);
 	BuildSensitiveContentSection(builder);
 	BuildArchiveSection(builder);
 	BuildSupportSection(builder);
@@ -1222,7 +1220,6 @@ void SetupMessages(
 		not_null<Window::SessionController*> controller,
 		not_null<Ui::VerticalLayout*> container,
 		HighlightRegistry *highlights) {
-	Ui::AddDivider(container);
 	Ui::AddSkip(container);
 
 	const auto title = Ui::AddSubsectionTitle(

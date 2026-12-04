@@ -237,7 +237,6 @@ Main::Session &Stickers::session() const {
 }
 
 void Stickers::notifyUpdated(StickersType type) {
-	_archivedCounts.remove(type);
 	_updated.fire_copy(type);
 }
 

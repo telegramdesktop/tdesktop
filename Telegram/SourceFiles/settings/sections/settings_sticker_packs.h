@@ -26,7 +26,7 @@ class StickerPackSelection;
 enum class StickerPacksList {
 	Installed,
 	Featured,
-	FeaturedPreview,
+	FeaturedEmoji,
 	Archived,
 	Created,
 };

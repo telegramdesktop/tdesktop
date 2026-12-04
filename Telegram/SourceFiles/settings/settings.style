@@ -41,6 +41,10 @@ settingsButtonNoIconLocked: SettingsButton(settingsButtonNoIcon) {
 }
 settingsButtonActive: SettingsButton(infoMainButton, settingsButton) {
 }
+settingsStickerPackCreate: SettingsButton(settingsButtonActive) {
+	padding: margins(66px, 10px, 22px, 10px);
+	iconLeft: 22px;
+}
 settingsAttentionButton: SettingsButton(settingsButtonNoIcon) {
 	textFg: attentionButtonFg;
 	textFgOver: attentionButtonFgOver;
@@ -738,8 +742,9 @@ settingsGiftIconEmoji: IconEmoji {
 settingsCreditsButton: SettingsButton(settingsButton) {
 	padding: margins(62px, 8px, 22px, 8px);
 }
+settingsStickerTabsTopSkip: 4px;
 settingsStickersTrending: icon {{ "settings/stickers_trending-24x24", menuIconColor }};
-settingsStickersArchived: icon {{ "settings/stickers_archived-24x24", menuIconColor }};
+settingsStickersArchived: icon {{ "settings/stickers_archived", menuIconColor }};
 settingsStickersEmoji: icon {{ "settings/stickers_emoji-24x24", menuIconColor }};
 settingsStickerSuggestionsMenuShift: 3px;
 settingsStickerPackSearchMargins: margins(14px, 8px, 14px, 4px);
