@@ -2208,6 +2208,8 @@ PRIVATE
     settings/sections/settings_sticker_pack_selection.h
     settings/sections/settings_sticker_packs.cpp
     settings/sections/settings_sticker_packs.h
+    settings/sections/settings_trending_sticker_pack_row.cpp
+    settings/sections/settings_trending_sticker_pack_row.h
     settings/sections/settings_stickers.cpp
     settings/sections/settings_stickers.h
     settings/sections/settings_websites.cpp

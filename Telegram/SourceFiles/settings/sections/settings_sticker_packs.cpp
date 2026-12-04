@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/clip/media_clip_reader.h"
 #include "settings/sections/settings_premium.h"
 #include "settings/sections/settings_sticker_pack_selection.h"
+#include "settings/sections/settings_trending_sticker_pack_row.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/effects/round_checkbox.h"
@@ -49,6 +50,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_boxes.h"
 #include "styles/style_chat_helpers.h"
+#include "styles/style_dialogs.h"
+#include "styles/style_dialogs_widget.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
@@ -167,6 +170,7 @@ private:
 	Data::StickersSetsOrder _olderFeatured;
 	Data::StickersSetsOrder _searchResults;
 	QString _query;
+	QString _rowsQuery;
 	base::Timer _searchDelay;
 	int _featuredOffset = 0;
 	uint64 _offset = 0;
@@ -535,8 +539,12 @@ std::vector<Entry> PackList::entries() const {
 			.accessHash = set->accessHash,
 			.name = set->title,
 			.count = set->count,
-			.cover = set->lookupThumbnailDocument(),
-			.thumbnailKey = set->thumbnailLocation().file().cacheKey(),
+			.cover = (_list == List::Featured)
+				? nullptr
+				: set->lookupThumbnailDocument(),
+			.thumbnailKey = (_list == List::Featured)
+				? Storage::Cache::Key()
+				: set->thumbnailLocation().file().cacheKey(),
 			.thumbnailId = set->thumbnailDocumentId,
 			.installed = installed,
 			.unread = featured && (set->flags & Flag::Unread),
@@ -567,12 +575,35 @@ void PackList::refresh() {
 	if (_list == List::FeaturedPreview && !_expanded && count > 3) {
 		data.resize(3);
 	}
-	if (_entries != data) {
+	if (_entries != data || _rowsQuery != _query) {
+		_rowsQuery = _query;
 		_reorder = nullptr;
 		_rows->clear();
 		_entries = std::move(data);
 		for (const auto &entry : _entries) {
 			const auto id = entry.id;
+			if (_list == List::Featured) {
+				auto args = TrendingStickerPackRowArgs{
+					.id = id,
+					.title = entry.name,
+					.query = _query,
+					.count = entry.count,
+					.installed = entry.installed,
+					.open = [=] { showPack(id); },
+					.install = [=] { addPack(id); },
+					.menu = [=](
+							not_null<Ui::RpWidget*> anchor,
+							std::optional<QPoint> cursor) {
+						showMenu(anchor, id, cursor);
+					},
+				};
+				_rows->add(
+					CreateTrendingStickerPackRow(
+						_rows,
+						_controller,
+						std::move(args)));
+				continue;
+			}
 			const auto row = _rows->add(
 				object_ptr<PackRow>(_rows, _controller, _type, entry));
 			if (entry.installed) {
@@ -745,12 +776,44 @@ void PackList::setupSearch(not_null<Ui::VerticalLayout*> container) {
 		0,
 		object_ptr<Ui::InputField>(
 			container,
-			st::settingsStickerPackSearch,
+			st::dialogsFilter,
 			tr::lng_dlg_filter()),
 		st::settingsStickerPackSearchMargins);
+	const auto buttonWidth = st::dialogsCancelSearch.width;
+	const auto margins = st::dialogsFilter.textMargins;
+	field->setAdditionalMargins({
+		buttonWidth - margins.left(),
+		0,
+		buttonWidth - margins.right(),
+		0,
+	});
+	const auto icon = Ui::CreateChild<Ui::RpWidget>(field);
+	icon->setAttribute(Qt::WA_TransparentForMouseEvents);
+	icon->paintRequest() | rpl::on_next([=] {
+		auto p = Painter(icon);
+		st::dialogsSearchForNarrowFilters.icon.paintInCenter(p, icon->rect());
+	}, icon->lifetime());
+
+	const auto clear = Ui::CreateChild<Ui::CrossButton>(
+		field,
+		st::dialogsCancelSearch);
+	clear->setAccessibleName(tr::lng_sr_clear_search(tr::now));
+	clear->hide(anim::type::instant);
+	clear->setClickedCallback([=] {
+		field->setText(QString());
+		field->setFocus();
+	});
+	field->sizeValue() | rpl::on_next([=](QSize size) {
+		icon->resize(clear->width(), size.height());
+		icon->moveToLeft(0, 0);
+		clear->moveToRight(0, (size.height() - clear->height()) / 2);
+	}, field->lifetime());
+
 	_searchDelay.setCallback([=] { loadTrending(); });
 	field->changes() | rpl::on_next([=] {
-		const auto query = field->getLastText().trimmed();
+		const auto text = field->getLastText();
+		clear->toggle(!text.isEmpty(), anim::type::normal);
+		const auto query = text.trimmed();
 		if (_query == query) {
 			return;
 		}

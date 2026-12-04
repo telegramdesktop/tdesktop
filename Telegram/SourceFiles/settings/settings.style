@@ -742,19 +742,10 @@ settingsStickersTrending: icon {{ "settings/stickers_trending-24x24", menuIconCo
 settingsStickersArchived: icon {{ "settings/stickers_archived-24x24", menuIconColor }};
 settingsStickersEmoji: icon {{ "settings/stickers_emoji-24x24", menuIconColor }};
 settingsStickerSuggestionsMenuShift: 3px;
-settingsStickerPackSearch: InputField(defaultMultiSelectSearchField) {
-	textBg: filterInputInactiveBg;
-	textBgActive: filterInputInactiveBg;
-	textMargins: margins(12px, 8px, 12px, 7px);
-	placeholderMargins: margins(0px, 0px, 0px, 0px);
-
-	borderFg: filterInputInactiveBg;
-	borderFgActive: windowBgRipple;
-	border: 1px;
-	borderRadius: 18px;
-	heightMin: 36px;
-}
 settingsStickerPackSearchMargins: margins(14px, 8px, 14px, 4px);
+settingsTrendingStickerPackPadding: 14px;
+settingsTrendingStickerPackMaxCell: 74px;
+settingsTrendingStickerPackCellPadding: 5px;
 
 settingsButtonIconGift: icon {{ "settings/gift", menuIconColor }};
 settingsButtonIconEarn: icon {{ "settings/earn", menuIconColor }};
