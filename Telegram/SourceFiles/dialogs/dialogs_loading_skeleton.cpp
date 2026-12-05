@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/dialogs_loading_skeleton.h"
 
+#include "data/data_chat_filters.h"
 #include "data/data_session.h"
 #include "dialogs/dialogs_main_list.h"
 #include "main/main_session.h"
@@ -16,35 +17,39 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/rp_widget.h"
 
 #include "styles/style_dialogs.h"
+#include "styles/style_window.h"
 
 namespace Dialogs {
 namespace {
 
 constexpr auto kDialogRows = 4;
+constexpr auto kChatFilterRows = 3;
 constexpr auto kShimmerDuration = crl::time(1400);
 constexpr auto kRevealDuration = crl::time(380);
 
 class LoadingSkeleton final : public Ui::RpWidget {
 public:
-	explicit LoadingSkeleton(not_null<Ui::RpWidget*> parent);
+	LoadingSkeleton(
+		not_null<Ui::RpWidget*> parent,
+		const style::SideBarButton *button = nullptr);
 	void finish();
 
 private:
 	void paintEvent(QPaintEvent *e) override;
 
+	const style::SideBarButton *const _button;
 	Ui::Animations::Basic _shimmer;
 	Ui::Animations::Simple _reveal;
 
 };
 
-LoadingSkeleton::LoadingSkeleton(not_null<Ui::RpWidget*> parent)
+LoadingSkeleton::LoadingSkeleton(
+	not_null<Ui::RpWidget*> parent,
+	const style::SideBarButton *button)
 : RpWidget(parent)
+, _button(button)
 , _shimmer([=] { update(); }) {
 	setAttribute(Qt::WA_TransparentForMouseEvents);
-	parent->sizeValue() | rpl::on_next([=](QSize size) {
-		const auto limit = kDialogRows * st::defaultDialogRow.height;
-		resize(size.width(), std::min(size.height(), limit));
-	}, lifetime());
 	show();
 	if (!anim::Disabled()) {
 		_shimmer.start();
@@ -70,7 +75,7 @@ void LoadingSkeleton::paintEvent(QPaintEvent *e) {
 	const auto progress = _reveal.value(0.);
 	const auto phase = (crl::now() % kShimmerDuration)
 		/ float64(kShimmerDuration);
-	auto color = st::windowSubTextFg->c;
+	auto color = (_button ? _button->textFg : st::windowSubTextFg)->c;
 	color.setAlphaF(.19);
 	auto light = color;
 	light.setAlphaF(.09);
@@ -87,10 +92,35 @@ void LoadingSkeleton::paintEvent(QPaintEvent *e) {
 	}
 	const auto available = width() - row.nameLeft - row.padding.right();
 	const auto line = st::dialogsTextFont->height / 2.;
-	for (auto y = 0; y < height(); y += row.height) {
+	const auto step = _button ? _button->minHeight : row.height;
+	for (auto y = 0; y < height(); y += step) {
 		const auto delay = .58 * y / height();
 		p.setOpacity(std::clamp(1. - (progress - delay) / .42, 0., 1.));
-		p.fillRect(0, y, width(), row.height, st::dialogsBg);
+		if (_button) {
+			p.fillRect(0, y, width(), step, _button->textBg);
+			if (y >= kChatFilterRows * step) {
+				continue;
+			}
+			const auto font = _button->style.font->height;
+			const auto icon = 2 * font;
+			if (_button != &st::windowFiltersButtonTextOnly) {
+				const auto top = (_button->iconPosition.y() < 0)
+					? (step - icon) / 2
+					: _button->iconPosition.y();
+				const auto left = (width() - icon) / 2;
+				const auto rect = QRect(left, y + top, icon, icon);
+				p.drawRoundedRect(rect, font / 3., font / 3.);
+			}
+			if (_button != &st::windowFiltersButtonIconsOnly) {
+				const auto w = width() * (.46 + .08 * ((y / step) % 3));
+				const auto h = font / 2.;
+				const auto top = y + _button->textTop + (font - h) / 2.;
+				const auto rect = QRectF((width() - w) / 2., top, w, h);
+				p.drawRoundedRect(rect, h / 2., h / 2.);
+			}
+			continue;
+		}
+		p.fillRect(0, y, width(), step, st::dialogsBg);
 		const auto photo = QRect(
 			row.padding.left(),
 			y + row.padding.top(),
@@ -127,6 +157,10 @@ void SetupLoadingSkeleton(
 		return;
 	}
 	const auto skeleton = Ui::CreateChild<LoadingSkeleton>(parent);
+	parent->sizeValue() | rpl::on_next([=](QSize size) {
+		const auto limit = kDialogRows * st::defaultDialogRow.height;
+		skeleton->resize(size.width(), std::min(size.height(), limit));
+	}, skeleton->lifetime());
 	rpl::merge(
 		data->chatsListChanges(),
 		data->chatsListLoadedEvents()
@@ -138,6 +172,26 @@ void SetupLoadingSkeleton(
 	std::move(dismiss) | rpl::take(1) | rpl::on_next([=] {
 		skeleton->hide();
 		skeleton->deleteLater();
+	}, skeleton->lifetime());
+}
+
+void SetupFiltersLoadingSkeleton(
+		not_null<Ui::RpWidget*> parent,
+		not_null<Main::Session*> session,
+		const style::SideBarButton &button,
+		rpl::producer<QRect> geometry) {
+	const auto filters = &session->data().chatsFilters();
+	if (filters->loaded()) {
+		return;
+	}
+	const auto skeleton = Ui::CreateChild<LoadingSkeleton>(parent, &button);
+	std::move(geometry) | rpl::on_next([=](QRect rect) {
+		skeleton->setGeometry(rect);
+	}, skeleton->lifetime());
+	filters->changed() | rpl::filter([=] {
+		return filters->loaded();
+	}) | rpl::take(1) | rpl::on_next([=] {
+		skeleton->finish();
 	}, skeleton->lifetime());
 }
 
