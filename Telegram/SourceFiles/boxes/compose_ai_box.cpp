@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/create_ai_tone_box.h"
 #include "boxes/premium_preview_box.h"
 #include "boxes/share_box.h"
+#include "boxes/translate_box.h"
 #include "chat_helpers/compose/compose_show.h"
 #include "chat_helpers/stickers_lottie.h"
 #include "core/application.h"
@@ -185,20 +186,6 @@ enum class CardState {
 		lt_language,
 		name,
 		tr::marked);
-}
-
-[[nodiscard]] LanguageId DefaultAiTranslateTo(LanguageId offeredFrom) {
-	const auto current = LanguageId{
-		QLocale(Lang::LanguageIdOrDefault(Lang::Id())).language()
-	};
-	if (current && (current != offeredFrom)) {
-		return current;
-	}
-	const auto english = LanguageId{ QLocale::English };
-	if (english != offeredFrom) {
-		return english;
-	}
-	return LanguageId{ QLocale::Spanish };
 }
 
 [[nodiscard]] const style::icon &ModeIcon(
@@ -1345,7 +1332,7 @@ ComposeAiContent::ComposeAiContent(
 	? Iv::FlattenRichPageSummary(*_richSource)
 	: std::move(args.text))
 , _detectedFrom(Platform::Language::Recognize(_original.text))
-, _to(DefaultAiTranslateTo(_detectedFrom))
+, _to(Ui::DefaultTranslateTo(_detectedFrom))
 , _tones(_session->data().aiComposeTones().list())
 , _stylesData(ResolveStyleDescriptors(_tones))
 , _translateStylesData(ResolveTranslateStyleDescriptors(_session, _stylesData))

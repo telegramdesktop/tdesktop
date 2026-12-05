@@ -1714,6 +1714,7 @@ PRIVATE
     lang/translate_mtproto_provider.h
     lang/translate_provider.cpp
     lang/translate_provider.h
+    lang/translate_target.h
     lang/translate_url_provider.cpp
     lang/translate_url_provider.h
     layout/layout_document_generic_preview.cpp

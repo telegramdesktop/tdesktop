@@ -18,7 +18,7 @@ namespace Ui {
 class GenericBox;
 
 [[nodiscard]] std::vector<LanguageId> TranslationLanguages();
-[[nodiscard]] QString LanguageNameTranslated(const QString &twoLetterCode);
+[[nodiscard]] QString LanguageNameTranslated(const QString &code);
 [[nodiscard]] QString LanguageNameLocal(LanguageId id);
 [[nodiscard]] QString LanguageName(LanguageId id);
 [[nodiscard]] QString LanguageNameNative(LanguageId id);
