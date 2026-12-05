@@ -83,6 +83,33 @@ private:
 
 };
 
+class NewsFoldersSelector final : public Ui::RpWidget {
+public:
+	NewsFoldersSelector(
+		QWidget *parent,
+		not_null<Window::SessionController*> controller,
+		ChatHelpers::PauseReason pauseReason,
+		not_null<rpl::variable<base::flat_set<int>>*> selected);
+	~NewsFoldersSelector();
+
+	[[nodiscard]] rpl::producer<> layoutChanges() const;
+
+protected:
+	int resizeGetHeight(int newWidth) override;
+
+private:
+	void refresh();
+	void applySelected();
+
+	const not_null<Window::SessionController*> _controller;
+	const ChatHelpers::PauseReason _pauseReason;
+	const not_null<rpl::variable<base::flat_set<int>>*> _selected;
+	std::vector<int> _ids;
+	std::vector<base::unique_qptr<NewsPill>> _pills;
+	rpl::event_stream<> _layoutChanges;
+
+};
+
 class NewsSettingsBlock : public Ui::RpWidget {
 public:
 	explicit NewsSettingsBlock(QWidget *parent);
@@ -163,6 +190,30 @@ private:
 	NewsLanguagesSelector *_languages = nullptr;
 	rpl::event_stream<> _translateRequests;
 	rpl::event_stream<> _notNowRequests;
+
+};
+
+class NewsSourcesBlock final : public NewsSettingsBlock {
+public:
+	NewsSourcesBlock(
+		QWidget *parent,
+		not_null<Window::SessionController*> controller,
+		int archived,
+		Fn<void(bool include)> answer);
+
+	[[nodiscard]] const base::flat_set<int> &chosen() const;
+	[[nodiscard]] rpl::producer<int> chosenCountValue() const;
+
+protected:
+	int resizeContent(
+		int left,
+		int top,
+		int available,
+		int outerWidth) override;
+
+private:
+	rpl::variable<base::flat_set<int>> _chosen;
+	Ui::RpWidget *_content = nullptr;
 
 };
 

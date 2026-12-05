@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_news_feed.h"
 #include "apiwrap.h"
+#include "dialogs/dialogs_news_section.h"
 #include "main/main_session.h"
 #include "storage/storage_account.h"
 
@@ -29,6 +30,25 @@ constexpr auto kTranslationOfferAnswered
 		result.doNotTranslate.emplace(qs(code));
 	}
 	return result;
+}
+
+[[nodiscard]] NewsAddedSources ParseSources(
+		const MTPFeedSettings &settings) {
+	const auto &data = settings.data();
+	auto result = NewsAddedSources{
+		.excludeArchive = data.is_exclude_archive(),
+	};
+	for (const auto &id : data.vfilter_ids().v) {
+		result.filterIds.emplace(id.v);
+	}
+	return result;
+}
+
+[[nodiscard]] NewsAddedSources ParseSources(
+		const MTPfeed_FeedMessages &result) {
+	return result.match([](const auto &data) {
+		return ParseSources(data.vsettings());
+	});
 }
 
 } // namespace
@@ -58,11 +78,16 @@ void NewsSettings::reload() {
 		return;
 	}
 	const auto revision = _revision;
+	const auto sourcesRevision = nextSourcesRevision();
 	_loadRequestId = _api.request(MTPfeed_GetSettings(
 	)).done([=](const MTPFeedSettings &result) {
 		_loadRequestId = 0;
 		if (_revision == revision) {
 			_forYou = ParseForYou(result);
+		}
+		if (sourcesRevision > _sourcesApplied) {
+			_sourcesApplied = sourcesRevision;
+			_sources = ParseSources(result);
 		}
 	}).fail([=](const MTP::Error &error) {
 		_loadRequestId = 0;
@@ -72,7 +97,18 @@ void NewsSettings::reload() {
 
 void NewsSettings::apply(const MTPFeedSettings &settings) {
 	++_revision;
+	_sourcesApplied = _sourcesIssued;
 	_forYou = ParseForYou(settings);
+	_sources = ParseSources(settings);
+}
+
+void NewsSettings::applyFeed(
+		const MTPfeed_FeedMessages &result,
+		int revision) {
+	if (revision > _sourcesApplied) {
+		_sourcesApplied = revision;
+		_sources = ParseSources(result);
+	}
 }
 
 void NewsSettings::saveForYou(
@@ -132,6 +168,64 @@ void NewsSettings::saveForYou(
 	}).afterRequest(_saveRequestId).send();
 }
 
+void NewsSettings::saveSources(
+		std::optional<bool> excludeArchive,
+		std::optional<base::flat_set<int>> filterIds,
+		Fn<void()> done,
+		Fn<void(const MTP::Error &)> fail) {
+	using Flag = MTPDfeedSourcesSettings::Flag;
+	const auto &current = _sources.current();
+	const auto exclude = excludeArchive.value_or(_sourcesRequestId
+		? _sourcesExcludeArchive
+		: (current && current->excludeArchive));
+	auto ids = QVector<MTPint>();
+	if (filterIds) {
+		ids.reserve(filterIds->size());
+		for (const auto id : *filterIds) {
+			ids.push_back(MTP_int(id));
+		}
+	}
+	const auto flags = (exclude ? Flag::f_exclude_archive : Flag())
+		| (filterIds ? Flag::f_filter_ids : Flag());
+	const auto index = ++_sourcesSaveIndex;
+	_sourcesExcludeArchive = exclude;
+	_sourcesRequestId = _api.request(MTPfeed_GetFeed(
+		MTP_flags(MTPfeed_getFeed::Flag::f_settings),
+		MTP_int(0), // filter_id
+		MTP_feedSourcesSettings(
+			MTP_flags(flags),
+			MTP_vector<MTPint>(std::move(ids))),
+		MTPFeedPosition(),
+		MTP_int(0), // add_offset
+		MTP_int(1), // limit
+		MTPFeedPosition(),
+		MTPFeedPosition(),
+		MTP_long(0)
+	)).done([=](const MTPfeed_FeedMessages &result, mtpRequestId requestId) {
+		if (_sourcesRequestId == requestId) {
+			_sourcesRequestId = 0;
+		}
+		if (_sourcesSavedIndex < index) {
+			_sourcesSavedIndex = index;
+			_sourcesApplied = _sourcesIssued;
+			_sources = ParseSources(result);
+		}
+		if (const auto section = Dialogs::FindNewsSection(_session)) {
+			section->reloadAdded();
+		}
+		if (done) {
+			done();
+		}
+	}).fail([=](const MTP::Error &error, mtpRequestId requestId) {
+		if (_sourcesRequestId == requestId) {
+			_sourcesRequestId = 0;
+		}
+		if (!CloseNewsOnError(_session, error) && fail) {
+			fail(error);
+		}
+	}).afterRequest(_sourcesRequestId).send();
+}
+
 const std::optional<NewsForYouSettings> &NewsSettings::forYou() const {
 	return _forYou.current();
 }
@@ -139,6 +233,19 @@ const std::optional<NewsForYouSettings> &NewsSettings::forYou() const {
 auto NewsSettings::forYouValue() const
 -> rpl::producer<std::optional<NewsForYouSettings>> {
 	return _forYou.value();
+}
+
+const std::optional<NewsAddedSources> &NewsSettings::sources() const {
+	return _sources.current();
+}
+
+auto NewsSettings::sourcesValue() const
+-> rpl::producer<std::optional<NewsAddedSources>> {
+	return _sources.value();
+}
+
+int NewsSettings::nextSourcesRevision() {
+	return ++_sourcesIssued;
 }
 
 void NewsSettings::answerTranslationOffer() {

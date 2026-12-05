@@ -564,6 +564,20 @@ newsTranslateOfferHeading: FlatLabel(defaultFlatLabel) {
 	textFg: dialogsNameFg;
 	style: semiboldTextStyle;
 }
+newsSourcesYes: RoundButton(defaultActiveButton) {
+	width: 68px;
+	height: newsInterestsPillHeight;
+	textTop: 5px;
+	fullRadius: true;
+}
+newsSourcesNo: RoundButton(newsSourcesYes) {
+	textFg: newsInterestsPillFg;
+	textFgOver: newsInterestsPillFg;
+	textBg: newsInterestsPillBg;
+	textBgOver: newsInterestsPillBg;
+	ripple: newsInterestsPillRipple;
+}
+newsSourcesButtonSkip: 9px;
 newsHiddenCardPadding: margins(10px, 10px, 10px, 10px);
 newsHiddenCardRadius: 16px;
 newsHiddenCardBg: windowBgOver;

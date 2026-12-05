@@ -1015,6 +1015,7 @@ PRIVATE
     dialogs/dialogs_news_list.h
     dialogs/dialogs_news_section.cpp
     dialogs/dialogs_news_section.h
+    dialogs/dialogs_news_sources.cpp
     dialogs/dialogs_news_translate.cpp
     dialogs/dialogs_news_translate.h
     dialogs/dialogs_pinned_list.cpp

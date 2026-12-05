@@ -159,6 +159,14 @@ private:
 	void checkOffer();
 	void showOffer();
 	void dismissOffer();
+	void decideSources();
+	void answerSources(bool include);
+	void saveSources(
+		std::optional<bool> excludeArchive,
+		std::optional<base::flat_set<int>> filterIds,
+		Fn<void()> visit);
+	void checkSourcesShown();
+	void markSourcesShown();
 	Ui::NewsRow *addItem(not_null<HistoryItem*> item);
 	bool addGroupMembers(
 		not_null<Ui::NewsRow*> row,
@@ -296,6 +304,7 @@ private:
 	rpl::event_stream<int> _scrollToRequests;
 	rpl::variable<base::flat_set<not_null<PeerData*>>> _shownPeers;
 	rpl::variable<std::optional<int>> _save;
+	std::optional<int> _sourcesQuestion;
 	int _visibleTop = 0;
 	int _visibleBottom = 0;
 	int _adsReach = 0;

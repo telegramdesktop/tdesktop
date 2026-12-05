@@ -85,6 +85,23 @@ constexpr auto kCollapseDuration = crl::time(150);
 		&& IsNewsPost(item);
 }
 
+[[nodiscard]] bool InAddedSources(
+		not_null<History*> history,
+		const std::optional<Api::NewsAddedSources> &sources) {
+	const auto channel = history->peer->asChannel();
+	if (channel && channel->inNews()) {
+		return true;
+	} else if (!sources
+		|| (sources->excludeArchive
+			&& (!history->folderKnown() || history->folder()))) {
+		return false;
+	}
+	return sources->filterIds.empty()
+		|| ranges::any_of(sources->filterIds, [&](FilterId id) {
+			return history->inChatList(id);
+		});
+}
+
 [[nodiscard]] bool HasPublicLink(not_null<HistoryItem*> item) {
 	const auto channel = item->history()->peer->asChannel();
 	return channel
@@ -261,6 +278,7 @@ void NewsList::checkActivation() {
 			return;
 		} else if (!_anchor.row) {
 			markSeen();
+			checkSourcesShown();
 		}
 		readSeen();
 	});
@@ -469,6 +487,7 @@ void NewsList::applyPage(const Api::NewsFeedPage &page) {
 	const auto owner = &_controller->session().data();
 	const auto forYou = (_type == Api::NewsFeedType::ForYou);
 	const auto rowsWere = _rows.size();
+	const auto first = !_receivedPage;
 	_receivedPage = true;
 	_autoLoad = !forYou && page.advanced;
 	mutate([&] {
@@ -520,6 +539,9 @@ void NewsList::applyPage(const Api::NewsFeedPage &page) {
 			}
 		}
 	});
+	if (first && !forYou) {
+		decideSources();
+	}
 }
 
 void NewsList::holdInterests() {
@@ -568,6 +590,8 @@ void NewsList::save(Fn<Fn<void()>()> startVisit) {
 		saveInterests(interests);
 	} else if (const auto offer = dynamic_cast<NewsTranslationBlock*>(block)) {
 		saveTranslation(offer, visit);
+	} else if (const auto sources = dynamic_cast<NewsSourcesBlock*>(block)) {
+		saveSources(std::nullopt, sources->chosen(), visit);
 	}
 }
 
@@ -896,9 +920,14 @@ bool NewsList::admitLiveItem(not_null<HistoryItem*> item) {
 		return false;
 	}
 	const auto groupId = item->groupId();
-	return _feed->full()
-		|| !Api::NewsFeedBefore(item->position(), _rawOldest)
-		|| (groupId && _byGroup.contains(groupId));
+	if (groupId && _byGroup.contains(groupId)) {
+		return true;
+	} else if (!_feed->full()
+		&& Api::NewsFeedBefore(item->position(), _rawOldest)) {
+		return false;
+	}
+	const auto &settings = _controller->session().api().newsSettings();
+	return InAddedSources(item->history(), settings.sources());
 }
 
 void NewsList::addLiveItem(not_null<HistoryItem*> item) {
@@ -1162,6 +1191,7 @@ void NewsList::clearData() {
 	_offerAnswered = false;
 	_offerClosed = false;
 	_offerChoosing = false;
+	_sourcesQuestion = std::nullopt;
 	_anchor = Anchor();
 	_rawOldest = Data::MessagePosition();
 	_receivedPage = false;
@@ -2097,8 +2127,12 @@ int NewsList::resizeGetHeight(int newWidth) {
 		ads->lastSlot = -1;
 		ads->viewport = viewport;
 	}
+	const auto forYou = (_type == Api::NewsFeedType::ForYou);
+	if (_block && !after && !forYou) {
+		placeBlock();
+	}
 	top = placeAd(walked, posts, top, newWidth);
-	if (_block && !after) {
+	if (_block && !after && forYou) {
 		placeBlock();
 	}
 	for (const auto &row : _rows) {

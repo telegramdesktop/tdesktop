@@ -54,6 +54,7 @@ public:
 
 	[[nodiscard]] Fn<void()> startSettingsVisit();
 	void showSettingsSaved();
+	void reloadAdded();
 
 	bool showInternal(
 		not_null<Window::SectionMemento*> memento,

@@ -11,7 +11,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "core/application.h"
 #include "core/core_settings.h"
+#include "core/ui_integration.h"
 #include "data/stickers/data_custom_emoji.h"
+#include "data/data_chat_filters.h"
 #include "data/data_session.h"
 #include "dialogs/ui/dialogs_news_row.h"
 #include "lang/lang_keys.h"
@@ -39,6 +41,11 @@ public:
 		not_null<Main::Session*> session,
 		Fn<bool()> paused);
 	NewsPill(QWidget *parent, const QString &title, bool dropdown);
+	NewsPill(
+		QWidget *parent,
+		const Data::ChatFilterTitle &title,
+		not_null<Main::Session*> session,
+		Fn<bool()> paused);
 
 	void setSelected(bool selected);
 
@@ -56,6 +63,7 @@ private:
 	const Fn<bool()> _paused;
 	std::unique_ptr<Ui::Text::CustomEmoji> _custom;
 	EmojiPtr _emoji = nullptr;
+	Ui::Text::String _marked;
 	int _titleWidth = 0;
 	bool _dropdown = false;
 	bool _selected = false;
@@ -122,6 +130,31 @@ constexpr auto kCommonLanguages = std::array{
 	return pills.empty() ? 0 : (y - skip);
 }
 
+[[nodiscard]] not_null<Ui::RpWidget*> CreateArchiveButtons(
+		not_null<Ui::RpWidget*> parent,
+		Fn<void(bool include)> answer) {
+	const auto result = Ui::CreateChild<Ui::RpWidget>(parent.get());
+	const auto yes = Ui::CreateChild<Ui::RoundButton>(
+		result,
+		tr::lng_box_yes(),
+		st::newsSourcesYes);
+	const auto no = Ui::CreateChild<Ui::RoundButton>(
+		result,
+		tr::lng_box_no(),
+		st::newsSourcesNo);
+	yes->setClickedCallback([=] { answer(true); });
+	no->setClickedCallback([=] { answer(false); });
+	result->resize(0, yes->height());
+	result->widthValue(
+	) | rpl::on_next([=](int width) {
+		const auto skip = st::newsSourcesButtonSkip;
+		const auto left = (width - yes->width() - skip - no->width()) / 2;
+		yes->moveToLeft(left, 0, width);
+		no->moveToLeft(left + yes->width() + skip, 0, width);
+	}, result->lifetime());
+	return result;
+}
+
 } // namespace
 
 QString NewsLanguageName(const QString &code) {
@@ -156,6 +189,27 @@ NewsPill::NewsPill(QWidget *parent, const QString &title, bool dropdown)
 , _title(title)
 , _titleWidth(st::newsInterestsPillFont->width(_title))
 , _dropdown(dropdown) {
+	init();
+}
+
+NewsPill::NewsPill(
+	QWidget *parent,
+	const Data::ChatFilterTitle &title,
+	not_null<Main::Session*> session,
+	Fn<bool()> paused)
+: RippleButton(parent, st::newsInterestsPillRipple)
+, _title(title.text.text)
+, _paused(std::move(paused)) {
+	_marked.setMarkedText(
+		st::semiboldTextStyle,
+		title.text,
+		kMarkupTextOptions,
+		Core::TextContext({
+			.session = session,
+			.repaint = [=] { update(); },
+			.customEmojiLoopLimit = title.isStatic ? -1 : 0,
+		}));
+	_titleWidth = _marked.maxWidth();
 	init();
 }
 
@@ -242,13 +296,27 @@ void NewsPill::paintEvent(QPaintEvent *e) {
 		- titleLeft
 		- (_dropdown ? PillDropdownWidth() : 0)
 		- padding.right();
+	const auto titleTop = (height() - font->height) / 2;
 	p.setPen(fg);
-	p.setFont(font);
-	p.drawTextLeft(
-		titleLeft,
-		(height() - font->height) / 2,
-		width(),
-		(_titleWidth > available) ? font->elided(_title, available) : _title);
+	if (!_marked.isEmpty()) {
+		_marked.draw(p, {
+			.position = QPoint(titleLeft, titleTop),
+			.outerWidth = width(),
+			.availableWidth = available,
+			.now = crl::now(),
+			.pausedEmoji = _paused(),
+			.elisionLines = 1,
+		});
+	} else {
+		p.setFont(font);
+		p.drawTextLeft(
+			titleLeft,
+			titleTop,
+			width(),
+			((_titleWidth > available)
+				? font->elided(_title, available)
+				: _title));
+	}
 	if (_dropdown) {
 		const auto &dropdown = st::giftBoxResaleTabsDropdown;
 		const auto arrowLeft = titleLeft
@@ -423,6 +491,90 @@ void NewsLanguagesSelector::addPill(const QString &code) {
 }
 
 int NewsLanguagesSelector::resizeGetHeight(int newWidth) {
+	return LayoutPills(_pills, newWidth);
+}
+
+NewsFoldersSelector::NewsFoldersSelector(
+	QWidget *parent,
+	not_null<Window::SessionController*> controller,
+	ChatHelpers::PauseReason pauseReason,
+	not_null<rpl::variable<base::flat_set<int>>*> selected)
+: RpWidget(parent)
+, _controller(controller)
+, _pauseReason(pauseReason)
+, _selected(selected) {
+	_selected->changes(
+	) | rpl::on_next([=] {
+		applySelected();
+	}, lifetime());
+
+	_controller->session().data().chatsFilters().changed(
+	) | rpl::on_next([=] {
+		refresh();
+	}, lifetime());
+
+	rpl::merge(
+		_controller->gifPauseLevelChanged(),
+		PowerSaving::Changes()
+	) | rpl::on_next([=] {
+		for (const auto &pill : _pills) {
+			pill->update();
+		}
+	}, lifetime());
+
+	refresh();
+}
+
+NewsFoldersSelector::~NewsFoldersSelector() = default;
+
+rpl::producer<> NewsFoldersSelector::layoutChanges() const {
+	return _layoutChanges.events();
+}
+
+void NewsFoldersSelector::refresh() {
+	const auto session = &_controller->session();
+	const auto paused = [=] {
+		return _controller->isGifPausedAtLeastFor(_pauseReason)
+			|| PowerSaving::On(PowerSaving::kEmojiChat);
+	};
+	_pills.clear();
+	_ids.clear();
+	for (const auto &filter : session->data().chatsFilters().list()) {
+		const auto id = filter.id();
+		if (!id) {
+			continue;
+		}
+		auto pill = base::make_unique_q<NewsPill>(
+			this,
+			filter.title(),
+			session,
+			paused);
+		pill->setClickedCallback([=] {
+			auto selected = _selected->current();
+			if (!selected.remove(id)) {
+				selected.emplace(id);
+			}
+			*_selected = std::move(selected);
+		});
+		pill->show();
+		_pills.push_back(std::move(pill));
+		_ids.push_back(id);
+	}
+	applySelected();
+	if (width() > 0) {
+		resizeToWidth(width());
+	}
+	_layoutChanges.fire({});
+}
+
+void NewsFoldersSelector::applySelected() {
+	const auto &selected = _selected->current();
+	for (auto i = 0, count = int(_ids.size()); i != count; ++i) {
+		_pills[i]->setSelected(selected.contains(_ids[i]));
+	}
+}
+
+int NewsFoldersSelector::resizeGetHeight(int newWidth) {
 	return LayoutPills(_pills, newWidth);
 }
 
@@ -661,6 +813,65 @@ int NewsTranslationBlock::resizeContent(
 	_accept->moveToLeft(x, top, outerWidth);
 	_notNow->moveToLeft(x + first + skip, top, outerWidth);
 	return _accept->height();
+}
+
+NewsSourcesBlock::NewsSourcesBlock(
+	QWidget *parent,
+	not_null<Window::SessionController*> controller,
+	int archived,
+	Fn<void(bool include)> answer)
+: NewsSettingsBlock(parent) {
+	if (archived > 0) {
+		_content = CreateArchiveButtons(this, std::move(answer));
+		setHeading(tr::lng_news_sources_archive(
+			lt_count,
+			rpl::single(archived) | tr::to_count()));
+		return;
+	}
+	const auto selector = Ui::CreateChild<NewsFoldersSelector>(
+		this,
+		controller,
+		Window::GifPauseReason::Any,
+		&_chosen);
+	_content = selector;
+	setHeading(tr::lng_news_sources_folders());
+
+	selector->layoutChanges(
+	) | rpl::on_next([=] {
+		refreshLayout();
+	}, lifetime());
+
+	const auto filters = &controller->session().data().chatsFilters();
+	filters->changed(
+	) | rpl::on_next([=] {
+		auto chosen = base::flat_set<int>();
+		for (const auto &filter : filters->list()) {
+			if (_chosen.current().contains(filter.id())) {
+				chosen.emplace(filter.id());
+			}
+		}
+		_chosen = std::move(chosen);
+	}, lifetime());
+}
+
+const base::flat_set<int> &NewsSourcesBlock::chosen() const {
+	return _chosen.current();
+}
+
+rpl::producer<int> NewsSourcesBlock::chosenCountValue() const {
+	return _chosen.value() | rpl::map([](const base::flat_set<int> &ids) {
+		return int(ids.size());
+	});
+}
+
+int NewsSourcesBlock::resizeContent(
+		int left,
+		int top,
+		int available,
+		int outerWidth) {
+	_content->resizeToWidth(available);
+	_content->moveToLeft(left, top, outerWidth);
+	return _content->height();
 }
 
 NewsInterestsSaveButton::NewsInterestsSaveButton(

@@ -605,6 +605,17 @@ void NewsSection::showSettingsSaved() {
 	});
 }
 
+void NewsSection::reloadAdded() {
+	const auto &[scroll, list] = _lists[1];
+	if (!list->_feed) {
+		return;
+	}
+	list->clearData();
+	scroll->scrollToY(0);
+	list->_autoLoad = true;
+	list->start();
+}
+
 void NewsSection::setupList(int index, Api::NewsFeedType type) {
 	const auto tab = _body->tab(index);
 	_lists[index] = createList(
@@ -640,37 +651,37 @@ void NewsSection::setupList(int index, Api::NewsFeedType type) {
 	});
 	if (type == Api::NewsFeedType::ForYou) {
 		list->setupSwipe(scroll);
-		const auto save = Ui::CreateChild<NewsInterestsSaveButton>(
-			scroll,
-			list->saveStateValue());
-		save->setClickedCallback([=] {
-			list->save([=] { return startSettingsVisit(); });
-		});
-
-		const auto fade = Ui::CreateChild<Ui::RpWidget>(scroll);
-		fade->setAttribute(Qt::WA_TransparentForMouseEvents);
-		fade->paintOn([=](QPainter &p) {
-			PaintBottomFade(
-				p,
-				fade->width(),
-				fade->height(),
-				st::dialogsBg->c);
-		});
-		fade->lower();
-		list->lower();
-		rpl::combine(
-			scroll->widthValue(),
-			save->geometryValue()
-		) | rpl::on_next([=](int width, QRect button) {
-			const auto skip = st::newsInterestsSaveBottom;
-			fade->setGeometry(
-				0,
-				button.y() - skip,
-				width,
-				button.height() + 2 * skip);
-		}, fade->lifetime());
-		fade->showOn(save->shownValue());
 	}
+	const auto save = Ui::CreateChild<NewsInterestsSaveButton>(
+		scroll,
+		list->saveStateValue());
+	save->setClickedCallback([=] {
+		list->save([=] { return startSettingsVisit(); });
+	});
+
+	const auto fade = Ui::CreateChild<Ui::RpWidget>(scroll);
+	fade->setAttribute(Qt::WA_TransparentForMouseEvents);
+	fade->paintOn([=](QPainter &p) {
+		PaintBottomFade(
+			p,
+			fade->width(),
+			fade->height(),
+			st::dialogsBg->c);
+	});
+	fade->lower();
+	list->lower();
+	rpl::combine(
+		scroll->widthValue(),
+		save->geometryValue()
+	) | rpl::on_next([=](int width, QRect button) {
+		const auto skip = st::newsInterestsSaveBottom;
+		fade->setGeometry(
+			0,
+			button.y() - skip,
+			width,
+			button.height() + 2 * skip);
+	}, fade->lifetime());
+	fade->showOn(save->shownValue());
 }
 
 NewsSection::List NewsSection::createList(

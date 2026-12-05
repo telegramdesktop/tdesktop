@@ -13,6 +13,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "core/application.h"
 #include "core/core_settings.h"
+#include "data/data_chat_filters.h"
+#include "data/data_session.h"
 #include "dialogs/dialogs_news_interests.h"
 #include "dialogs/dialogs_news_section.h"
 #include "lang/lang_keys.h"
@@ -79,6 +81,19 @@ template <typename Value>
 	return to;
 }
 
+[[nodiscard]] base::flat_set<int> VisibleFolders(
+		const base::flat_set<int> &ids,
+		const std::vector<Data::ChatFilter> &list) {
+	auto result = base::flat_set<int>();
+	for (const auto &filter : list) {
+		const auto id = filter.id();
+		if (id && ids.contains(id)) {
+			result.emplace(id);
+		}
+	}
+	return result;
+}
+
 [[nodiscard]] TextWithEntities TranslateToLink(const QString &code) {
 	return tr::link(tr::marked(
 		Dialogs::NewsLanguageName(code)
@@ -98,6 +113,9 @@ private:
 	void setupContent();
 	void setupTranslation(not_null<Ui::VerticalLayout*> container);
 	void applyForYou(const Api::NewsForYouSettings &value);
+	void setupSources(not_null<Ui::VerticalLayout*> container);
+	void setupFolders(not_null<Ui::VerticalLayout*> container);
+	void applySources(const Api::NewsAddedSources &value);
 	void chooseTranslateTo();
 	void chooseSkip();
 	void setupHiddenChannels(not_null<Ui::VerticalLayout*> container);
@@ -113,6 +131,9 @@ private:
 	rpl::variable<bool> _translate;
 	rpl::variable<QString> _translateTo;
 	rpl::variable<base::flat_set<QString>> _skip;
+	std::optional<Api::NewsAddedSources> _sources;
+	rpl::variable<bool> _includeArchive;
+	rpl::variable<base::flat_set<int>> _folders;
 	rpl::variable<int> _hiddenChannels;
 	Fn<void()> _saved;
 
@@ -217,6 +238,7 @@ void News::setupContent() {
 	Ui::AddDividerText(content, tr::lng_news_settings_interests_about());
 
 	setupTranslation(content);
+	setupSources(content);
 	setupHiddenChannels(content);
 
 	Ui::ResizeFitChild(this, content);
@@ -346,6 +368,103 @@ void News::applyForYou(const Api::NewsForYouSettings &value) {
 		_skip.current());
 }
 
+void News::setupSources(not_null<Ui::VerticalLayout*> container) {
+	using Sources = std::optional<Api::NewsAddedSources>;
+
+	const auto settings = &controller()->session().api().newsSettings();
+	if (const auto &value = settings->sources()) {
+		applySources(*value);
+	} else {
+		settings->reload();
+	}
+
+	const auto wrap = container->add(
+		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+			container,
+			object_ptr<Ui::VerticalLayout>(container)));
+	wrap->toggle(_sources.has_value(), anim::type::instant);
+	const auto content = wrap->entity();
+
+	Ui::AddDivider(content);
+	Ui::AddSkip(content);
+	const auto archive = content->add(
+		object_ptr<Ui::SettingsButton>(
+			content,
+			tr::lng_news_settings_archive(),
+			st::settingsButtonNoIcon)
+	)->toggleOn(_includeArchive.value());
+	archive->toggledChanges(
+	) | rpl::on_next([=](bool toggled) {
+		_includeArchive = toggled;
+	}, archive->lifetime());
+	Ui::AddSkip(content);
+	Ui::AddDividerText(content, tr::lng_news_settings_archive_about());
+
+	const auto filters = &controller()->session().data().chatsFilters();
+	if (filters->loaded()) {
+		setupFolders(content);
+	} else {
+		filters->changed(
+		) | rpl::filter([=] {
+			return filters->loaded();
+		}) | rpl::take(1) | rpl::on_next([=] {
+			setupFolders(content);
+		}, lifetime());
+		filters->load();
+	}
+
+	filters->changed(
+	) | rpl::on_next([=] {
+		if (_sources) {
+			_folders = ApplyChanges(
+				_sources->filterIds,
+				VisibleFolders(_sources->filterIds, filters->list()),
+				VisibleFolders(_folders.current(), filters->list()));
+		}
+	}, lifetime());
+
+	settings->sourcesValue(
+	) | rpl::filter([](const Sources &value) {
+		return value.has_value();
+	}) | rpl::on_next([=](const Sources &value) {
+		applySources(*value);
+		wrap->show(anim::type::normal);
+	}, lifetime());
+}
+
+void News::setupFolders(not_null<Ui::VerticalLayout*> container) {
+	if (!controller()->session().data().chatsFilters().has()) {
+		return;
+	}
+	Ui::AddSkip(container);
+	Ui::AddSubsectionTitle(container, tr::lng_news_settings_folders());
+	container->add(
+		object_ptr<Dialogs::NewsFoldersSelector>(
+			container,
+			controller(),
+			Window::GifPauseReason::Layer,
+			&_folders),
+		st::boxRowPadding);
+	Ui::AddSkip(container);
+	Ui::AddDividerText(container, tr::lng_news_settings_folders_about());
+}
+
+void News::applySources(const Api::NewsAddedSources &value) {
+	const auto was = std::exchange(_sources, value);
+	if (!was) {
+		_includeArchive = !value.excludeArchive;
+		_folders = value.filterIds;
+		return;
+	}
+	if (_includeArchive.current() == !was->excludeArchive) {
+		_includeArchive = !value.excludeArchive;
+	}
+	_folders = ApplyChanges(
+		value.filterIds,
+		was->filterIds,
+		_folders.current());
+}
+
 void News::chooseTranslateTo() {
 	auto selected = std::vector<LanguageId>();
 	if (const auto id = PickerLanguage(_translateTo.current())) {
@@ -399,7 +518,17 @@ void News::save() {
 	const auto forYou = chosenForYou();
 	const auto saveInterests = (chosen != interests.selected());
 	const auto saveForYou = _forYou && (forYou != *_forYou);
-	const auto count = int(saveInterests) + int(saveForYou);
+	const auto &filters = controller()->session().data().chatsFilters();
+	const auto excludeArchive = !_includeArchive.current();
+	const auto folders = VisibleFolders(_folders.current(), filters.list());
+	const auto saveArchive = _sources
+		&& (excludeArchive != _sources->excludeArchive);
+	const auto saveFolders = _sources
+		&& (folders != VisibleFolders(_sources->filterIds, filters.list()));
+	const auto saveSources = saveArchive || saveFolders;
+	const auto count = int(saveInterests)
+		+ int(saveForYou)
+		+ int(saveSources);
 	if (!count) {
 		return;
 	}
@@ -414,6 +543,13 @@ void News::save() {
 	}
 	if (saveForYou) {
 		api.newsSettings().saveForYou(forYou, done, nullptr);
+	}
+	if (saveSources) {
+		api.newsSettings().saveSources(
+			saveArchive ? std::make_optional(excludeArchive) : std::nullopt,
+			saveFolders ? std::make_optional(folders) : std::nullopt,
+			done,
+			nullptr);
 	}
 }
 

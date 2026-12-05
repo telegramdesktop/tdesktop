@@ -27,6 +27,15 @@ struct NewsForYouSettings {
 		const NewsForYouSettings &) = default;
 };
 
+struct NewsAddedSources {
+	base::flat_set<int> filterIds;
+	bool excludeArchive = false;
+
+	friend inline bool operator==(
+		const NewsAddedSources &,
+		const NewsAddedSources &) = default;
+};
+
 [[nodiscard]] QString NewsLanguageCode(LanguageId id);
 [[nodiscard]] std::optional<LanguageId> NewsLanguageId(const QString &code);
 
@@ -36,15 +45,25 @@ public:
 
 	void reload();
 	void apply(const MTPFeedSettings &settings);
+	void applyFeed(const MTPfeed_FeedMessages &result, int revision);
 	void saveForYou(
 		NewsForYouSettings settings,
 		Fn<void()> done,
 		Fn<void(const MTP::Error &)> fail,
 		bool forceReplaceExceptions = false);
+	void saveSources(
+		std::optional<bool> excludeArchive,
+		std::optional<base::flat_set<int>> filterIds,
+		Fn<void()> done,
+		Fn<void(const MTP::Error &)> fail);
 
 	[[nodiscard]] const std::optional<NewsForYouSettings> &forYou() const;
 	[[nodiscard]] auto forYouValue() const
 	-> rpl::producer<std::optional<NewsForYouSettings>>;
+	[[nodiscard]] const std::optional<NewsAddedSources> &sources() const;
+	[[nodiscard]] auto sourcesValue() const
+	-> rpl::producer<std::optional<NewsAddedSources>>;
+	[[nodiscard]] int nextSourcesRevision();
 
 	void answerTranslationOffer();
 	[[nodiscard]] rpl::producer<bool> translationOfferAnsweredValue() const;
@@ -55,10 +74,17 @@ private:
 	const not_null<Main::Session*> _session;
 	MTP::Sender _api;
 	rpl::variable<std::optional<NewsForYouSettings>> _forYou;
+	rpl::variable<std::optional<NewsAddedSources>> _sources;
 	rpl::event_stream<> _translationOfferAnswers;
 	mtpRequestId _loadRequestId = 0;
 	mtpRequestId _saveRequestId = 0;
+	mtpRequestId _sourcesRequestId = 0;
 	int _revision = 0;
+	int _sourcesIssued = 0;
+	int _sourcesApplied = 0;
+	int _sourcesSaveIndex = 0;
+	int _sourcesSavedIndex = 0;
+	bool _sourcesExcludeArchive = false;
 
 };
 

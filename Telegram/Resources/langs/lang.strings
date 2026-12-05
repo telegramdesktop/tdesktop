@@ -5272,6 +5272,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_news_settings_translate_to" = "Translate posts to {language}";
 "lng_news_settings_translate" = "Translate Posts";
 "lng_news_settings_translate_skip" = "Don't translate posts in";
+"lng_news_sources_archive#one" = "Include {count} archived channel here?";
+"lng_news_sources_archive#other" = "Include {count} archived channels here?";
+"lng_news_sources_folders" = "Show channels from these folders:";
+"lng_news_settings_archive" = "Include archived channels";
+"lng_news_settings_archive_about" = "Show posts from your archived channels.";
+"lng_news_settings_folders" = "Channels from folders";
+"lng_news_settings_folders_about" = "Select folders to see their channels in News.";
 "lng_news_settings_saved" = "**Settings saved**\nYou can change them here anytime.";
 "lng_news_translate_offer" = "Translate posts in other languages into {language}?";
 "lng_news_translate_offer_error" = "Couldn't save translation settings.";
