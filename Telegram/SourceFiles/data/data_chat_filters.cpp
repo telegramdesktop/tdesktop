@@ -324,6 +324,10 @@ bool ChatFilter::hasMyLinks() const {
 	return _flags & Flag::HasMyLinks;
 }
 
+bool ChatFilter::chosenChatsOnly() const {
+	return _never.empty() && !(_flags & Flag::RulesMask);
+}
+
 const base::flat_set<not_null<History*>> &ChatFilter::always() const {
 	return _always;
 }

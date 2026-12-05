@@ -1001,8 +1001,7 @@ std::vector<not_null<PeerData*>> CollectFilterLinkChats(
 bool GoodForExportFilterLink(
 		not_null<Window::SessionController*> window,
 		const Data::ChatFilter &filter) {
-	using Flag = Data::ChatFilter::Flag;
-	if (!filter.never().empty() || (filter.flags() & Flag::RulesMask)) {
+	if (!filter.chosenChatsOnly()) {
 		window->showToast(tr::lng_filters_link_cant(tr::now));
 		return false;
 	}

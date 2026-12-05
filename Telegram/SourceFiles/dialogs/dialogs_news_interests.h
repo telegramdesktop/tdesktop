@@ -17,6 +17,10 @@ namespace ChatHelpers {
 enum class PauseReason;
 } // namespace ChatHelpers
 
+namespace Data {
+class ChatFilter;
+} // namespace Data
+
 namespace Ui {
 class FlatLabel;
 } // namespace Ui
@@ -30,6 +34,9 @@ namespace Dialogs {
 class NewsPill;
 
 [[nodiscard]] QString NewsLanguageName(const QString &code);
+[[nodiscard]] bool NewsFolderShown(
+	const Data::ChatFilter &filter,
+	const base::flat_set<int> &saved);
 
 class NewsInterestsSelector final : public Ui::RpWidget {
 public:
@@ -92,13 +99,13 @@ public:
 		not_null<rpl::variable<base::flat_set<int>>*> selected);
 	~NewsFoldersSelector();
 
-	[[nodiscard]] rpl::producer<> layoutChanges() const;
+	void refresh(const base::flat_set<int> &saved);
+	[[nodiscard]] const std::vector<int> &ids() const;
 
 protected:
 	int resizeGetHeight(int newWidth) override;
 
 private:
-	void refresh();
 	void applySelected();
 
 	const not_null<Window::SessionController*> _controller;
@@ -106,7 +113,6 @@ private:
 	const not_null<rpl::variable<base::flat_set<int>>*> _selected;
 	std::vector<int> _ids;
 	std::vector<base::unique_qptr<NewsPill>> _pills;
-	rpl::event_stream<> _layoutChanges;
 
 };
 

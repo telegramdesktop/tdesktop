@@ -164,6 +164,13 @@ QString NewsLanguageName(const QString &code) {
 		: code;
 }
 
+bool NewsFolderShown(
+		const Data::ChatFilter &filter,
+		const base::flat_set<int> &saved) {
+	const auto id = filter.id();
+	return id && (filter.chosenChatsOnly() || saved.contains(id));
+}
+
 NewsPill::NewsPill(
 	QWidget *parent,
 	const Api::NewsInterestCategory &category,
@@ -508,11 +515,6 @@ NewsFoldersSelector::NewsFoldersSelector(
 		applySelected();
 	}, lifetime());
 
-	_controller->session().data().chatsFilters().changed(
-	) | rpl::on_next([=] {
-		refresh();
-	}, lifetime());
-
 	rpl::merge(
 		_controller->gifPauseLevelChanged(),
 		PowerSaving::Changes()
@@ -521,17 +523,11 @@ NewsFoldersSelector::NewsFoldersSelector(
 			pill->update();
 		}
 	}, lifetime());
-
-	refresh();
 }
 
 NewsFoldersSelector::~NewsFoldersSelector() = default;
 
-rpl::producer<> NewsFoldersSelector::layoutChanges() const {
-	return _layoutChanges.events();
-}
-
-void NewsFoldersSelector::refresh() {
+void NewsFoldersSelector::refresh(const base::flat_set<int> &saved) {
 	const auto session = &_controller->session();
 	const auto paused = [=] {
 		return _controller->isGifPausedAtLeastFor(_pauseReason)
@@ -540,10 +536,10 @@ void NewsFoldersSelector::refresh() {
 	_pills.clear();
 	_ids.clear();
 	for (const auto &filter : session->data().chatsFilters().list()) {
-		const auto id = filter.id();
-		if (!id) {
+		if (!NewsFolderShown(filter, saved)) {
 			continue;
 		}
+		const auto id = filter.id();
 		auto pill = base::make_unique_q<NewsPill>(
 			this,
 			filter.title(),
@@ -564,7 +560,10 @@ void NewsFoldersSelector::refresh() {
 	if (width() > 0) {
 		resizeToWidth(width());
 	}
-	_layoutChanges.fire({});
+}
+
+const std::vector<int> &NewsFoldersSelector::ids() const {
+	return _ids;
 }
 
 void NewsFoldersSelector::applySelected() {
@@ -833,24 +832,21 @@ NewsSourcesBlock::NewsSourcesBlock(
 		controller,
 		Window::GifPauseReason::Any,
 		&_chosen);
+	selector->refresh({});
 	_content = selector;
 	setHeading(tr::lng_news_sources_folders());
 
-	selector->layoutChanges(
+	controller->session().data().chatsFilters().changed(
 	) | rpl::on_next([=] {
-		refreshLayout();
-	}, lifetime());
-
-	const auto filters = &controller->session().data().chatsFilters();
-	filters->changed(
-	) | rpl::on_next([=] {
+		selector->refresh({});
 		auto chosen = base::flat_set<int>();
-		for (const auto &filter : filters->list()) {
-			if (_chosen.current().contains(filter.id())) {
-				chosen.emplace(filter.id());
+		for (const auto id : selector->ids()) {
+			if (_chosen.current().contains(id)) {
+				chosen.emplace(id);
 			}
 		}
 		_chosen = std::move(chosen);
+		refreshLayout();
 	}, lifetime());
 }
 

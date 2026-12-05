@@ -84,10 +84,13 @@ void NewsList::decideSources() {
 			archived = CountBroadcasts(folder);
 		}
 	}
+	const auto offered = [](const Data::ChatFilter &filter) {
+		return NewsFolderShown(filter, {});
+	};
 	if (!archived
 		&& (foldersAsked
 			|| !sources->filterIds.empty()
-			|| !filters.has())) {
+			|| ranges::none_of(filters.list(), offered))) {
 		return;
 	}
 	_sourcesQuestion = archived;

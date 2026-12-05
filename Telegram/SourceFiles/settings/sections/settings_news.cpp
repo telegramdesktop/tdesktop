@@ -94,6 +94,22 @@ template <typename Value>
 	return result;
 }
 
+[[nodiscard]] base::flat_set<int> ReconcileFolders(
+		const base::flat_set<int> &draft,
+		const base::flat_set<int> &saved,
+		const std::vector<Data::ChatFilter> &list) {
+	auto result = saved;
+	for (const auto &filter : list) {
+		const auto id = filter.id();
+		if (draft.contains(id) && Dialogs::NewsFolderShown(filter, saved)) {
+			result.emplace(id);
+		} else {
+			result.remove(id);
+		}
+	}
+	return result;
+}
+
 [[nodiscard]] TextWithEntities TranslateToLink(const QString &code) {
 	return tr::link(tr::marked(
 		Dialogs::NewsLanguageName(code)
@@ -416,10 +432,10 @@ void News::setupSources(not_null<Ui::VerticalLayout*> container) {
 	filters->changed(
 	) | rpl::on_next([=] {
 		if (_sources) {
-			_folders = ApplyChanges(
+			_folders = ReconcileFolders(
+				_folders.current(),
 				_sources->filterIds,
-				VisibleFolders(_sources->filterIds, filters->list()),
-				VisibleFolders(_folders.current(), filters->list()));
+				filters->list());
 		}
 	}, lifetime());
 
@@ -433,20 +449,38 @@ void News::setupSources(not_null<Ui::VerticalLayout*> container) {
 }
 
 void News::setupFolders(not_null<Ui::VerticalLayout*> container) {
-	if (!controller()->session().data().chatsFilters().has()) {
-		return;
-	}
-	Ui::AddSkip(container);
-	Ui::AddSubsectionTitle(container, tr::lng_news_settings_folders());
-	container->add(
-		object_ptr<Dialogs::NewsFoldersSelector>(
+	using Sources = std::optional<Api::NewsAddedSources>;
+
+	const auto wrap = container->add(
+		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
 			container,
+			object_ptr<Ui::VerticalLayout>(container)));
+	const auto inner = wrap->entity();
+
+	Ui::AddSkip(inner);
+	Ui::AddSubsectionTitle(inner, tr::lng_news_settings_folders());
+	const auto selector = inner->add(
+		object_ptr<Dialogs::NewsFoldersSelector>(
+			inner,
 			controller(),
 			Window::GifPauseReason::Layer,
 			&_folders),
 		st::boxRowPadding);
-	Ui::AddSkip(container);
-	Ui::AddDividerText(container, tr::lng_news_settings_folders_about());
+	Ui::AddSkip(inner);
+	Ui::AddDividerText(inner, tr::lng_news_settings_folders_about());
+
+	const auto settings = &controller()->session().api().newsSettings();
+	const auto filters = &controller()->session().data().chatsFilters();
+	rpl::combine(
+		settings->sourcesValue(
+		) | rpl::filter([](const Sources &value) {
+			return value.has_value();
+		}),
+		rpl::single(rpl::empty) | rpl::then(filters->changed())
+	) | rpl::on_next([=](const Sources &value, rpl::empty_value) {
+		selector->refresh(value->filterIds);
+		wrap->toggle(!selector->ids().empty(), anim::type::instant);
+	}, lifetime());
 }
 
 void News::applySources(const Api::NewsAddedSources &value) {
