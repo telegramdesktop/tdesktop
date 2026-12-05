@@ -25,6 +25,7 @@ extern "C" {
 #include <openssl/pem.h>
 } // extern "C"
 
+#include <algorithm>
 #include <iostream>
 #include <memory>
 #include <vector>
@@ -449,10 +450,21 @@ int main(int argc, char *argv[]) {
 			runningStable,
 			&error);
 		Check(verified.has_value(), "good stable package accepted");
-		Check(verified && verified->envelope.payload == payload,
+		Check(verified
+			&& std::ranges::equal(verified->envelope.payload(), payload),
 			"payload survives verification");
 		Check(verified && !verified->adoptManifest,
 			"same manifest version is not re-adopted");
+
+		auto borrowed = QByteArray(good.constData(), good.size());
+		const auto owning = verify(
+			QByteArray::fromRawData(borrowed.constData(), borrowed.size()),
+			Channel::Stable,
+			false,
+			runningStable);
+		borrowed.fill('x');
+		Check(owning && std::ranges::equal(owning->envelope.payload(), payload),
+			"envelope owns the bytes of a borrowed input");
 
 		const auto onlyRl = BuildSignedEnvelope(
 			Channel::Stable,

@@ -75,12 +75,12 @@ void SetError(QString *error, const QString &text) {
 	}
 }
 
-[[nodiscard]] QByteArray Sha256(const QByteArray &data) {
+[[nodiscard]] QByteArray Sha256(std::span<const char> data) {
 	auto result = QByteArray(kSha256Size, Qt::Uninitialized);
 	auto length = unsigned(0);
 	if (!EVP_Digest(
-			data.constData(),
-			size_t(data.size()),
+			data.data(),
+			data.size(),
 			reinterpret_cast<uchar*>(result.data()),
 			&length,
 			EVP_sha256(),
@@ -727,19 +727,21 @@ std::optional<Envelope> ParseEnvelope(
 		|| *payloadLength > kMaxPayloadSize) {
 		SetError(error, QStringLiteral("Bad envelope payload size."));
 		return std::nullopt;
-	}
-	const auto payload = reader.readBytes(*payloadLength);
-	if (!payload || reader.offset != reader.size) {
+	} else if (size_t(*payloadLength) != reader.size - reader.offset) {
 		SetError(error, QStringLiteral("Bad envelope payload."));
 		return std::nullopt;
 	}
-	result.payload = *payload;
+	// A fromRawData() input has capacity() < size() and doesn't own bytes.
+	result.package = (data.capacity() < data.size())
+		? QByteArray(data.constData(), data.size())
+		: data;
+	result.payloadOffset = reader.offset;
 
 	return result;
 }
 
 QByteArray SigningInput(const Envelope &envelope) {
-	const auto hash = Sha256(envelope.payload);
+	const auto hash = Sha256(envelope.payload());
 	if (hash.isEmpty() || envelope.signedRegion.isEmpty()) {
 		return QByteArray();
 	}

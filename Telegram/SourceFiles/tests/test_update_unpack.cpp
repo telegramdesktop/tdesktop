@@ -165,7 +165,7 @@ void TestFiles(const QString &parent, const QString &sentinel) {
 	const auto directory = NewDirectory(parent);
 	auto verified = VerifiedUpdate();
 	verified.envelope.version = kSignedVersion;
-	verified.envelope.payload = Compress(payload);
+	verified.envelope.package = Compress(payload);
 	auto error = QString();
 	const auto decoded = DecompressUpdatePayload(verified, &error);
 	Check(decoded && *decoded == payload, "exact decompressed fixture bytes");
@@ -294,7 +294,7 @@ void TestCompression() {
 	const auto reject = [](QByteArray payload, const char *label) {
 		Case(label);
 		auto verified = VerifiedUpdate();
-		verified.envelope.payload = std::move(payload);
+		verified.envelope.package = std::move(payload);
 		auto error = QString();
 		Check(!DecompressUpdatePayload(verified, &error),
 			"invalid compressed payload rejected");
@@ -320,7 +320,7 @@ void TestCompression() {
 	}
 	Case("repeated decoder failure cleanup");
 	auto verified = VerifiedUpdate();
-	verified.envelope.payload = compressed.chopped(1);
+	verified.envelope.package = compressed.chopped(1);
 	for (auto i = 0; i != 200; ++i) {
 		Check(!DecompressUpdatePayload(verified), "repeated failed decoder");
 	}
