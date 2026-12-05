@@ -854,6 +854,20 @@ int InnerWidget::shownHeight(int till) const {
 		: _shownList->height();
 }
 
+bool InnerWidget::hasCustomHeightRows(int top, int bottom) const {
+	const auto offset = dialogsOffset();
+	const auto &list = _shownList->all();
+	for (auto i = list.findByY(top - offset); i != list.cend(); ++i) {
+		const auto row = (*i).get();
+		if (row->top() >= bottom - offset) {
+			break;
+		} else if (row->height() != st::defaultDialogRow.height) {
+			return true;
+		}
+	}
+	return false;
+}
+
 int InnerWidget::pinnedRowsBottom() const {
 	const auto count = PinnedDialogsCount(_filterId, _shownList);
 	return count

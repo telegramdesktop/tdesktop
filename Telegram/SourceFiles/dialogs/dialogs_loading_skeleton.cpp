@@ -34,16 +34,19 @@ public:
 		not_null<Ui::RpWidget*> parent,
 		const style::SideBarButton *button = nullptr);
 	void appear();
-	void finish();
+	void finish(InnerWidget *inner = nullptr);
 
 private:
 	void paintEvent(QPaintEvent *e) override;
+	void paintRows(QPainter &p, QRect clip, float64 progress);
 
 	const style::SideBarButton *const _button;
 	Ui::Animations::Basic _shimmer;
 	float64 _strength = 1.;
 	Ui::Animations::Simple _appearance;
 	Ui::Animations::Simple _reveal;
+	bool _continuousReveal = false;
+	QImage _fadeBand;
 
 };
 
@@ -52,7 +55,12 @@ LoadingSkeleton::LoadingSkeleton(
 	const style::SideBarButton *button)
 : RpWidget(parent)
 , _button(button)
-, _shimmer([=] { update(); }) {
+, _shimmer([=] {
+	const auto rowsHeight = _button
+		? kChatFilterRows * _button->minHeight
+		: kDialogRows * st::defaultDialogRow.height;
+	update(0, 0, width(), std::min(height(), rowsHeight));
+}) {
 	setAttribute(Qt::WA_TransparentForMouseEvents);
 	show();
 	if (!anim::Disabled()) {
@@ -71,12 +79,24 @@ void LoadingSkeleton::appear() {
 	}
 }
 
-void LoadingSkeleton::finish() {
+void LoadingSkeleton::finish(InnerWidget *inner) {
 	_appearance.stop();
 	if (anim::Disabled()) {
 		hide();
 		deleteLater();
 		return;
+	}
+	if (inner) {
+		auto rows = rect();
+		rows.setHeight(kDialogRows * st::defaultDialogRow.height);
+		const auto area = rows.intersected(visibleRegion().boundingRect());
+		if (!area.isEmpty()) {
+			const auto global = mapToGlobal(area.topLeft());
+			const auto top = inner->mapFromGlobal(global).y();
+			_continuousReveal = inner->hasCustomHeightRows(
+				top,
+				top + area.height());
+		}
 	}
 	_reveal.start([=] { update(); }, 0., 1., kRevealDuration);
 	_reveal.setFinishedCallback([=] {
@@ -86,8 +106,54 @@ void LoadingSkeleton::finish() {
 }
 
 void LoadingSkeleton::paintEvent(QPaintEvent *e) {
-	const auto &row = st::defaultDialogRow;
+	auto p = QPainter(this);
+	const auto clip = e->rect();
 	const auto progress = _reveal.value(0.);
+	if (!_continuousReveal || !progress) {
+		paintRows(p, clip, progress);
+		return;
+	}
+
+	const auto visible = visibleRegion().boundingRect();
+	const auto bandHeight = st::defaultDialogRow.height;
+	const auto bottom = visible.y()
+		+ anim::interpolate(0, visible.height() + bandHeight, progress);
+	const auto band = QRect(0, bottom - bandHeight, width(), bandHeight);
+	const auto solid = clip.intersected(rect().adjusted(0, bottom, 0, 0));
+	if (!solid.isEmpty()) {
+		p.save();
+		p.setClipRect(solid);
+		paintRows(p, solid, 0.);
+		p.restore();
+	}
+	if (!band.intersects(clip)) {
+		return;
+	}
+
+	const auto ratio = devicePixelRatioF();
+	const auto size = band.size() * ratio;
+	if (_fadeBand.size() != size || _fadeBand.devicePixelRatio() != ratio) {
+		_fadeBand = QImage(size, QImage::Format_ARGB32_Premultiplied);
+		_fadeBand.setDevicePixelRatio(ratio);
+	}
+	_fadeBand.fill(Qt::transparent);
+	{
+		auto layer = QPainter(&_fadeBand);
+		layer.translate(0, -band.y());
+		paintRows(layer, band.intersected(rect()), 0.);
+		layer.resetTransform();
+		auto mask = QLinearGradient(0, 0, 0, bandHeight);
+		mask.setColorAt(0., Qt::transparent);
+		mask.setColorAt(1., Qt::black);
+		layer.setOpacity(1.);
+		layer.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+		layer.fillRect(QRect(QPoint(), band.size()), mask);
+	}
+	p.drawImage(band.topLeft(), _fadeBand);
+}
+
+void LoadingSkeleton::paintRows(QPainter &p, QRect clip, float64 progress) {
+	const auto &row = st::defaultDialogRow;
 	const auto phase = (crl::now() % kShimmerDuration)
 		/ float64(kShimmerDuration);
 	auto color = (_button ? _button->textFg : st::windowSubTextFg)->c;
@@ -97,7 +163,6 @@ void LoadingSkeleton::paintEvent(QPaintEvent *e) {
 	const auto start = width() * (2 * phase - 1);
 	auto gradient = QLinearGradient(start, 0, start + width(), 0);
 	gradient.setStops({ { 0., color }, { .5, light }, { 1., color } });
-	auto p = QPainter(this);
 	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(_shimmer.animating() ? QBrush(gradient) : QBrush(color));
@@ -111,7 +176,9 @@ void LoadingSkeleton::paintEvent(QPaintEvent *e) {
 	const auto rowsHeight = _button
 		? height()
 		: std::min(height(), kDialogRows * step);
-	for (auto y = 0; y < rowsHeight; y += step) {
+	const auto paintBottom = clip.bottom() + 1;
+	const auto first = (clip.y() / step) * step;
+	for (auto y = first; y < std::min(rowsHeight, paintBottom); y += step) {
 		const auto delay = .58 * y / rowsHeight;
 		p.setOpacity(std::clamp(1. - (progress - delay) / .42, 0., 1.));
 		if (_button) {
@@ -160,7 +227,7 @@ void LoadingSkeleton::paintEvent(QPaintEvent *e) {
 			bar(row.textTop, .84 - .08 * (index % 3));
 		}
 	}
-	if (height() > rowsHeight) {
+	if (paintBottom > rowsHeight) {
 		p.setOpacity(std::clamp((1. - progress) / .42, 0., 1.));
 		const auto remaining = height() - rowsHeight;
 		p.fillRect(0, rowsHeight, width(), remaining, st::dialogsBg);
@@ -210,10 +277,10 @@ void SetupLoadingSkeleton(
 			) | rpl::filter([](Stage stage) {
 				return stage == Stage::FirstPage;
 			}) | rpl::take(1) | rpl::on_next([=] {
-				tail->finish();
+				tail->finish(inner);
 			}, tail->lifetime());
 		}
-		skeleton->finish();
+		skeleton->finish(inner);
 	}, skeleton->lifetime());
 }
 
