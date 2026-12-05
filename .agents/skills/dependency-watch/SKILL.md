@@ -120,6 +120,12 @@ reviewed upstream maintenance commit alongside the consumed pin and patch-set
 revision. When that branch advances between tags, check the new range for
 prerequisites, corrections and reversions affecting our patches. Recheck the
 affected findings when these inputs, relevant code or advisories change.
+When a recipe switches base or fork branch, revisit previously resolved
+findings for that dependency. Record the equivalent fix in the newly consumed
+source after applying that platform's patches. If equivalence is uncertain,
+reopen the affected configuration for review and retain the earlier resolution
+with its original revision and channel. Compare against the last saved report
+when an intervening run produced only a snapshot.
 First inspect high-exposure libraries and existing urgent findings, then finish
 the rest. Follow API pagination; conditional requests and
 cached Git objects can reduce work without skipping unresolved history.
