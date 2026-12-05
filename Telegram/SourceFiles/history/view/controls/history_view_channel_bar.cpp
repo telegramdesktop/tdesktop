@@ -149,8 +149,9 @@ void AddToNews(
 			owner->showMoveToast(MoveToast(
 				tr::lng_channel_added_to_news_toast,
 				&st::historyChannelBarNewsToastIcon));
-			channel->session().api().chatParticipants().applyNewsJoined(
-				channel);
+			channel->session().api().chatParticipants().applyInNews(
+				channel,
+				true);
 			if (channel->inNews()) {
 				owner->offerChats(channel);
 			}
@@ -183,6 +184,9 @@ void RemoveFromNews(
 			if (!owner) {
 				return;
 			}
+			channel->session().api().chatParticipants().applyInNews(
+				channel,
+				false);
 			auto toast = MoveToast(
 				tr::lng_channel_removed_from_news_toast,
 				&st::historyChannelBarNewsRemoveToastIcon);
@@ -203,6 +207,7 @@ void RemoveFromNews(
 					primary->showToast(std::move(toast));
 				}
 			} else {
+				UpdateJoinBarButton(owner, channel);
 				owner->showMoveToast(std::move(toast));
 			}
 		});

@@ -125,7 +125,7 @@ public:
 	bool resolveInNews(
 		not_null<ChannelData*> channel,
 		std::optional<bool> inNews);
-	void applyNewsJoined(not_null<ChannelData*> channel);
+	void applyInNews(not_null<ChannelData*> channel, bool inNews);
 
 	void requestForAdd(
 		not_null<ChannelData*> channel,
@@ -181,7 +181,6 @@ private:
 	void cancelSelfRequest(not_null<ChannelData*> channel, bool newsOnly);
 	void checkNewsDelayed(not_null<ChannelData*> channel);
 	void sendNewsChecks();
-	void applyInNews(not_null<ChannelData*> channel, bool inNews);
 
 	const not_null<Main::Session*> _session;
 
