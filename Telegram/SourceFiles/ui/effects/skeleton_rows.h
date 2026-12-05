@@ -48,6 +48,11 @@ object_ptr<Ui::RpWidget> CreatePeerRows(
 	int lines,
 	std::optional<QColor> bgOverride);
 
+object_ptr<Ui::RpWidget> CreateStaticPeerRows(
+	not_null<Ui::RpWidget*> parent,
+	const style::PeerListItem &st,
+	int count);
+
 object_ptr<Ui::RpWidget> CreateDialogRowWidget(
 	not_null<Ui::RpWidget*> parent,
 	const style::DialogRow &st,

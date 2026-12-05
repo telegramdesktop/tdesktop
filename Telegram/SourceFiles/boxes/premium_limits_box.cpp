@@ -25,9 +25,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "settings/sections/settings_premium.h" // ShowPremium.
 #include "ui/boxes/confirm_box.h"
-#include "ui/controls/peer_list_dummy.h"
 #include "ui/effects/premium_bubble.h"
 #include "ui/effects/premium_graphics.h"
+#include "ui/effects/skeleton_rows.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/wrap/padding_wrap.h"
@@ -592,7 +592,10 @@ void ChannelsLimitBox(
 
 	const auto count = 100;
 	const auto placeholder = box->addRow(
-		object_ptr<PeerListDummy>(box, count, st::defaultPeerList),
+		Ui::Skeleton::CreateStaticPeerRows(
+			box,
+			st::defaultPeerList.item,
+			count),
 		style::margins());
 
 	using namespace rpl::mappers;
@@ -683,7 +686,10 @@ void PublicLinksLimitBox(
 
 	const auto count = defaultLimit;
 	const auto placeholder = box->addRow(
-		object_ptr<PeerListDummy>(box, count, st::defaultPeerList),
+		Ui::Skeleton::CreateStaticPeerRows(
+			box,
+			st::defaultPeerList.item,
+			count),
 		style::margins());
 
 	using namespace rpl::mappers;

@@ -18,7 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/polls/info_polls_results_widget.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
-#include "ui/controls/peer_list_dummy.h"
+#include "ui/effects/skeleton_rows.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/buttons.h"
 #include "ui/wrap/slide_wrap.h"
@@ -585,10 +585,11 @@ ListController *CreateAnswerRows(
 	const auto count = (answer.votes <= kFirstPage)
 		? answer.votes
 		: (kFirstPage - kLeavePreloaded);
-	const auto placeholder = container->add(object_ptr<PeerListDummy>(
-		container,
-		count,
-		st::infoCommonGroupsList));
+	const auto placeholder = container->add(
+		Ui::Skeleton::CreateStaticPeerRows(
+			container,
+			st::infoCommonGroupsList.item,
+			count));
 
 	controller->count(
 	) | rpl::filter(_1 > 0) | rpl::on_next([=] {

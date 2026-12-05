@@ -584,8 +584,6 @@ PRIVATE
     ui/controls/labeled_emoji_tabs.h
     ui/controls/notify_toggle_button.cpp
     ui/controls/notify_toggle_button.h
-    ui/controls/peer_list_dummy.cpp
-    ui/controls/peer_list_dummy.h
     ui/controls/popup_selector.cpp
     ui/controls/popup_selector.h
     ui/controls/round_video_recorder_data.h

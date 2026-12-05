@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/painter.h"
 #include "ui/rect.h"
 #include "ui/rp_widget.h"
+#include "ui/ui_utility.h"
 
 #include "styles/style_basic.h"
 #include "styles/style_dialogs.h"
@@ -96,6 +97,33 @@ void TextRow::paint(QPainter &p, int width) {
 	return *item;
 }
 
+void PaintPeerPhoto(QPainter &p, const style::PeerListItem &st) {
+	p.drawEllipse(
+		st.photoPosition.x(),
+		st.photoPosition.y(),
+		st.photoSize,
+		st.photoSize);
+}
+
+template <typename Callback>
+void PaintRows(
+		QPainter &p,
+		QRect clip,
+		int height,
+		int count,
+		Callback paint) {
+	const auto [from, till] = RowsInRange(
+		clip.y(),
+		clip.y() + clip.height(),
+		height,
+		count);
+	p.translate(0, height * from);
+	for (auto i = from; i != till; ++i) {
+		paint(i);
+		p.translate(0, height);
+	}
+}
+
 class PeerRow final {
 public:
 	explicit PeerRow(const style::PeerListItem &st);
@@ -129,11 +157,7 @@ void PeerRow::paint(QPainter &p, int width) {
 	p.setPen(Qt::NoPen);
 	p.setBrush(_st.button.textBgOver);
 
-	p.drawEllipse(
-		_st.photoPosition.x(),
-		_st.photoPosition.y(),
-		_st.photoSize,
-		_st.photoSize);
+	PaintPeerPhoto(p, _st);
 
 	constexpr auto kNameWidth = 60;
 	constexpr auto kStatusWidth = 100;
@@ -185,15 +209,14 @@ object_ptr<Ui::RpWidget> CreateRowsWidget(
 		std::forward<ElementArgs>(args)...);
 	raw->resize(raw->width(), element->height() * lines);
 
-	const auto draw = [=](QPainter &p) {
-		const auto countRows = lines;
-		for (auto i = 0; i < countRows; i++) {
-			const auto w = (i == countRows - 1)
+	const auto draw = [=](QPainter &p, QRect clip) {
+		const auto paint = [&](int i) {
+			const auto w = (i == lines - 1)
 				? state->lastLineWidth
 				: raw->width();
 			element->paint(p, w);
-			p.translate(0, element->height());
-		}
+		};
+		PaintRows(p, clip, element->height(), lines, paint);
 		p.resetTransform();
 
 		glare->paint(p, raw->size());
@@ -208,7 +231,7 @@ object_ptr<Ui::RpWidget> CreateRowsWidget(
 			p.scale(-1., 1.);
 			p.translate(-r.center());
 		}
-		draw(p);
+		draw(p, r);
 	}, widget->lifetime());
 
 	widget->widthValue(
@@ -247,6 +270,40 @@ object_ptr<Ui::RpWidget> CreatePeerRows(
 		bgOverride.value_or(st::dialogsBg->c),
 		rpl::single(false),
 		st);
+}
+
+object_ptr<Ui::RpWidget> CreateStaticPeerRows(
+		not_null<Ui::RpWidget*> parent,
+		const style::PeerListItem &st,
+		int count) {
+	auto widget = object_ptr<Ui::RpWidget>(parent);
+	const auto raw = widget.data();
+	raw->resize(raw->width(), count * st.height);
+	raw->paintRequest() | rpl::on_next([=, &st](QRect clip) {
+		auto p = QPainter(raw);
+		auto hq = PainterHighQualityEnabler(p);
+		p.setPen(Qt::NoPen);
+		p.setBrush(st::windowBgOver);
+		const auto paint = [&](int i) {
+			PaintPeerPhoto(p, st);
+			const auto small = int(1.5 * st.photoSize);
+			const auto large = 2 * small;
+			const auto second = (i % 2) ? large : small;
+			const auto height = st.nameStyle.font->height / 2;
+			const auto radius = height / 2;
+			const auto left = st.namePosition.x();
+			const auto top = st.namePosition.y()
+				+ (st.nameStyle.font->height - height) / 2;
+			const auto skip = st.namePosition.x()
+				- st.photoPosition.x()
+				- st.photoSize;
+			const auto next = left + small + skip;
+			p.drawRoundedRect(left, top, small, height, radius, radius);
+			p.drawRoundedRect(next, top, second, height, radius, radius);
+		};
+		PaintRows(p, clip, st.height, count, paint);
+	}, raw->lifetime());
+	return widget;
 }
 
 object_ptr<Ui::RpWidget> CreateDialogRowWidget(
