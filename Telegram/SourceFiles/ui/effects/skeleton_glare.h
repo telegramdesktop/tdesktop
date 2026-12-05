@@ -1,0 +1,31 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#pragma once
+
+#include "ui/effects/animations.h"
+#include "ui/effects/glare.h"
+
+namespace Ui {
+class RpWidget;
+} // namespace Ui
+
+namespace Ui::Skeleton {
+
+class Glare final {
+public:
+	Glare(not_null<RpWidget*> widget, QColor background);
+
+	void paint(QPainter &p, QSize size) const;
+
+private:
+	GlareEffect _effect;
+	rpl::lifetime _lifetime;
+
+};
+
+} // namespace Ui::Skeleton

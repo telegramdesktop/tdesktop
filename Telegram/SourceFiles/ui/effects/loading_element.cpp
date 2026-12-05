@@ -10,7 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/object_ptr.h"
 #include "base/random.h"
 #include "styles/palette.h"
-#include "ui/effects/glare.h"
+#include "ui/effects/skeleton_glare.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
 #include "ui/rp_widget.h"
@@ -166,12 +166,13 @@ object_ptr<Ui::RpWidget> CreateLoadingElementWidget(
 	const auto raw = widget.data();
 
 	struct State {
-		GlareEffect glare;
-		Ui::Animations::Simple animation;
 		int lastLineWidth = 0;
 		rpl::variable<bool> rtl;
 	};
 
+	const auto glare = widget->lifetime().make_state<Skeleton::Glare>(
+		raw,
+		bg);
 	const auto state = widget->lifetime().make_state<State>();
 	state->rtl = std::move(rtl);
 	state->rtl.value(
@@ -192,15 +193,7 @@ object_ptr<Ui::RpWidget> CreateLoadingElementWidget(
 		}
 		p.resetTransform();
 
-		const auto &_glare = state->glare;
-		if (_glare.glare.birthTime) {
-			const auto progress = _glare.progress(crl::now());
-			const auto x = (-_glare.width)
-				+ (raw->width() + _glare.width * 2) * progress;
-			const auto h = raw->height();
-
-			p.drawTiledPixmap(x, 0, _glare.width, h, _glare.pixmap, 0, 0);
-		}
+		glare->paint(p, raw->size());
 	};
 
 	widget->paintRequest(
@@ -215,16 +208,8 @@ object_ptr<Ui::RpWidget> CreateLoadingElementWidget(
 		draw(p);
 	}, widget->lifetime());
 
-	constexpr auto kTimeout = crl::time(1000);
-	constexpr auto kDuration = crl::time(1000);
 	widget->widthValue(
 	) | rpl::on_next([=](int width) {
-		state->glare.width = width;
-		state->glare.validate(
-			bg,
-			[=] { raw->update(); },
-			kTimeout,
-			kDuration);
 		if (width) {
 			state->lastLineWidth = (width / 4) + base::RandomIndex(width / 2);
 		}

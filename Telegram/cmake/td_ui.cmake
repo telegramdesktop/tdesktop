@@ -681,6 +681,8 @@ PRIVATE
     ui/effects/scroll_content_shadow.h
     ui/effects/skeleton_animation.cpp
     ui/effects/skeleton_animation.h
+    ui/effects/skeleton_glare.cpp
+    ui/effects/skeleton_glare.h
     ui/effects/shake_animation.cpp
     ui/effects/shake_animation.h
     ui/effects/snowflakes.cpp

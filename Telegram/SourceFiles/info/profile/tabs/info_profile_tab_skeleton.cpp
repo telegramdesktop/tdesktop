@@ -7,8 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/profile/tabs/info_profile_tab_skeleton.h"
 
-#include "ui/effects/animations.h"
-#include "ui/effects/glare.h"
+#include "ui/effects/skeleton_glare.h"
 #include "ui/painter.h"
 #include "ui/rp_widget.h"
 
@@ -80,10 +79,9 @@ object_ptr<Ui::RpWidget> CreateTabSkeleton(
 	const auto raw = widget.data();
 	raw->setAttribute(Qt::WA_TransparentForMouseEvents);
 
-	struct State {
-		Ui::GlareEffect glare;
-	};
-	const auto state = raw->lifetime().make_state<State>();
+	const auto glare = raw->lifetime().make_state<Ui::Skeleton::Glare>(
+		raw,
+		st::windowBg->c);
 
 	raw->paintRequest(
 	) | rpl::on_next([=] {
@@ -131,23 +129,7 @@ object_ptr<Ui::RpWidget> CreateTabSkeleton(
 				2);
 			break;
 		}
-		const auto &glare = state->glare;
-		if (glare.glare.birthTime) {
-			const auto progress = glare.progress(crl::now());
-			const auto x = (-glare.width)
-				+ (width + glare.width * 2) * progress;
-			p.drawTiledPixmap(x, 0, glare.width, height, glare.pixmap, 0, 0);
-		}
-	}, raw->lifetime());
-
-	raw->widthValue(
-	) | rpl::on_next([=](int width) {
-		state->glare.width = width;
-		state->glare.validate(
-			st::windowBg->c,
-			[=] { raw->update(); },
-			crl::time(1000),
-			crl::time(1000));
+		glare->paint(p, raw->size());
 	}, raw->lifetime());
 
 	return widget;
