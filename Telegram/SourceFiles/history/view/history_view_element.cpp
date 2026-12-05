@@ -531,6 +531,12 @@ TextSelection ApplyModificationsFrom(
 	return { uint16(from), uint16(to) };
 }
 
+Fn<bool(QRect)> ElementDelegate::elementEmojiRepaint(
+		not_null<const Element*> view,
+		const QPainter &p) const {
+	return nullptr;
+}
+
 Api::ReadMetricTag ElementDelegate::elementReadMetricTag(
 		not_null<HistoryItem*> item) {
 	return { .surface = ChatReadSurface(item->history()->peer) };

@@ -6226,6 +6226,27 @@ void ListWidget::setupThanosEffect() {
 		lifetime());
 }
 
+Fn<bool(QRect)> ListWidget::elementEmojiRepaint(
+		not_null<const Element*> view,
+		const QPainter &p) const {
+	const auto origin = QTransform::fromTranslate(0, itemTop(view));
+	if (p.device() != this
+		|| p.worldTransform() != origin
+		|| !collapseGaps().empty()) {
+		return nullptr;
+	}
+	const auto size = QSize(view->width(), view->height());
+	return [=](QRect rect) {
+		if (view->pendingResize()
+			|| size != QSize(view->width(), view->height())
+			|| !collapseGaps().empty()) {
+			return false;
+		}
+		view->repaint(rect);
+		return true;
+	};
+}
+
 void ListWidget::repaintItem(const Element *view) {
 	if (!view) {
 		return;

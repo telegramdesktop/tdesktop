@@ -564,6 +564,9 @@ public:
 	void elementShowHiddenSenderTooltip(
 		FullMsgId itemId,
 		const TextWithEntities &text) override;
+	Fn<bool(QRect)> elementEmojiRepaint(
+		not_null<const Element*> view,
+		const QPainter &p) const override;
 	bool elementAnimationsPaused() override;
 	bool elementHideReply(not_null<const Element*> view) override;
 	bool elementShownUnread(not_null<const Element*> view) override;

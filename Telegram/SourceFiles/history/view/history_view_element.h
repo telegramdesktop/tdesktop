@@ -176,6 +176,10 @@ public:
 	virtual Api::ReadMetricTag elementReadMetricTag(
 		not_null<HistoryItem*> item);
 
+	[[nodiscard]] virtual Fn<bool(QRect)> elementEmojiRepaint(
+		not_null<const Element*> view,
+		const QPainter &p) const;
+
 	virtual ~ElementDelegate() {
 	}
 
