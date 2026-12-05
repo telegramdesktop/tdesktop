@@ -47,11 +47,7 @@ void NewsList::decideSources() {
 	const auto session = &_controller->session();
 	const auto owner = &session->data();
 	const auto &sources = session->api().newsSettings().sources();
-	const auto archiveAsked = session->local().readPref<bool>(
-		kArchiveAskedPref);
-	const auto foldersAsked = session->local().readPref<bool>(
-		kFoldersAskedPref);
-	if (!sources || (archiveAsked && foldersAsked)) {
+	if (!sources) {
 		return;
 	}
 	auto &filters = owner->chatsFilters();
@@ -63,6 +59,28 @@ void NewsList::decideSources() {
 			decideSources();
 		}, _dataLifetime);
 		filters.load();
+		return;
+	}
+	if (!_sourcesPruned) {
+		const auto missing = ranges::any_of(sources->filterIds, [&](int id) {
+			return !ranges::contains(
+				filters.list(),
+				FilterId(id),
+				&Data::ChatFilter::id);
+		});
+		if (missing) {
+			_sourcesPruned = true;
+			const auto guard = _dataLifetime.make_state<base::has_weak_ptr>();
+			session->api().newsSettings().dropDeletedFolders(
+				crl::guard(guard, [=] { decideSources(); }));
+			return;
+		}
+	}
+	const auto archiveAsked = session->local().readPref<bool>(
+		kArchiveAskedPref);
+	const auto foldersAsked = session->local().readPref<bool>(
+		kFoldersAskedPref);
+	if (archiveAsked && foldersAsked) {
 		return;
 	}
 	auto archived = 0;

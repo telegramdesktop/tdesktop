@@ -306,6 +306,41 @@ void NewsSettings::saveSelectedTab(bool openAdded) {
 	}).send();
 }
 
+void NewsSettings::dropDeletedFolders(Fn<void()> kept) {
+	const auto &sources = _sources.current();
+	if (!sources || _foldersRequestId || _sourcesRequestId) {
+		kept();
+		return;
+	}
+	const auto selected = sources->filterIds;
+	_foldersRequestId = _api.request(MTPmessages_GetDialogFilters(
+	)).done([=](const MTPmessages_DialogFilters &result) {
+		_foldersRequestId = 0;
+		const auto &now = _sources.current();
+		if (!now || now->filterIds != selected || _sourcesRequestId) {
+			kept();
+			return;
+		}
+		auto alive = base::flat_set<int>();
+		for (const auto &filter : result.data().vfilters().v) {
+			const auto id = filter.match([](const MTPDdialogFilterDefault &) {
+				return 0;
+			}, [](const auto &data) { return data.vid().v; });
+			if (selected.contains(id)) {
+				alive.emplace(id);
+			}
+		}
+		if (alive.size() != selected.size()) {
+			saveSources(std::nullopt, std::move(alive), nullptr, nullptr);
+		} else {
+			kept();
+		}
+	}).fail([=] {
+		_foldersRequestId = 0;
+		kept();
+	}).send();
+}
+
 const std::optional<NewsForYouSettings> &NewsSettings::forYou() const {
 	return _forYou.current();
 }

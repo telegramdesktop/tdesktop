@@ -328,6 +328,7 @@ private:
 	bool _interestsAnswered = false;
 	bool _interestsFailed = false;
 	bool _blockSaving = false;
+	bool _sourcesPruned = false;
 	bool _offerOff = false;
 	bool _offerAnswered = false;
 	bool _offerClosed = false;

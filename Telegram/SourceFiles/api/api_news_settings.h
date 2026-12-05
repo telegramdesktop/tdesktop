@@ -62,6 +62,7 @@ public:
 		Fn<void()> done,
 		Fn<void(const MTP::Error &)> fail);
 	void saveSelectedTab(bool openAdded);
+	void dropDeletedFolders(Fn<void()> kept);
 
 	[[nodiscard]] const std::optional<NewsForYouSettings> &forYou() const;
 	[[nodiscard]] auto forYouValue() const
@@ -92,6 +93,7 @@ private:
 	mtpRequestId _loadRequestId = 0;
 	mtpRequestId _saveRequestId = 0;
 	mtpRequestId _sourcesRequestId = 0;
+	mtpRequestId _foldersRequestId = 0;
 	int _revision = 0;
 	int _sourcesIssued = 0;
 	int _sourcesApplied = 0;
