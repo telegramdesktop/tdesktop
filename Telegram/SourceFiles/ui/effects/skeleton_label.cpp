@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/effects/skeleton_label.h"
 
+#include "ui/effects/skeleton_glare.h"
 #include "ui/widgets/labels.h"
 #include "ui/painter.h"
 
@@ -49,7 +50,9 @@ Label::Label(not_null<FlatLabel*> label)
 void Label::start() {
 	_active = true;
 	recompute();
-	_animation.start();
+	if (!anim::Disabled()) {
+		_animation.start();
+	}
 	_label->update();
 }
 
@@ -93,7 +96,7 @@ base::EventFilterResult Label::paint() {
 	const auto gradientActive = (period < kSlideDuration);
 
 	p.setPen(Qt::NoPen);
-	if (gradientActive) {
+	if (_animation.animating() && gradientActive) {
 		const auto progress = period
 			/ float64(kSlideDuration);
 		const auto gradientWidth = textWidth;
@@ -101,19 +104,14 @@ base::EventFilterResult Label::paint() {
 			left - gradientWidth,
 			left + textWidth,
 			progress);
-		auto gradient = QLinearGradient(
-			gradientStart,
-			0,
-			gradientStart + gradientWidth,
-			0);
 		const auto centerColor = ColorWithAlpha(
 			st::windowSubTextFg,
 			kGradientAlpha);
-		gradient.setStops({
-			{ 0., baseColor },
-			{ 0.5, centerColor },
-			{ 1., baseColor },
-		});
+		const auto gradient = Gradient(
+			gradientStart,
+			gradientWidth,
+			baseColor,
+			centerColor);
 		p.setBrush(gradient);
 	} else {
 		p.setBrush(baseColor);

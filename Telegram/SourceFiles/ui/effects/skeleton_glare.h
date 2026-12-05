@@ -16,6 +16,12 @@ class RpWidget;
 
 namespace Ui::Skeleton {
 
+[[nodiscard]] QLinearGradient Gradient(
+		float64 start,
+		int width,
+		const QColor &base,
+		const QColor &center);
+
 class Glare final {
 public:
 	Glare(not_null<RpWidget*> widget, QColor background);

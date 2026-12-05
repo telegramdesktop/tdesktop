@@ -17,6 +17,16 @@ constexpr auto kSlide = crl::time(1000);
 
 } // namespace
 
+QLinearGradient Gradient(
+		float64 start,
+		int width,
+		const QColor &base,
+		const QColor &center) {
+	auto result = QLinearGradient(start, 0, start + width, 0);
+	result.setStops({ { 0., base }, { .5, center }, { 1., base } });
+	return result;
+}
+
 Glare::Glare(not_null<RpWidget*> widget, QColor background) {
 	widget->widthValue() | rpl::on_next([=](int width) {
 		_effect.width = width;

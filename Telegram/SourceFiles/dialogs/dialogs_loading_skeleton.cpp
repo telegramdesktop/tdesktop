@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_inner_widget.h"
 #include "main/main_session.h"
 #include "ui/effects/animations.h"
+#include "ui/effects/skeleton_glare.h"
 #include "ui/painter.h"
 #include "ui/qt_object_factory.h"
 #include "ui/rp_widget.h"
@@ -161,11 +162,11 @@ void LoadingSkeleton::paintRows(QPainter &p, QRect clip, float64 progress) {
 	auto light = color;
 	light.setAlphaF(.09);
 	const auto start = width() * (2 * phase - 1);
-	auto gradient = QLinearGradient(start, 0, start + width(), 0);
-	gradient.setStops({ { 0., color }, { .5, light }, { 1., color } });
 	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
-	p.setBrush(_shimmer.animating() ? QBrush(gradient) : QBrush(color));
+	p.setBrush(_shimmer.animating()
+		? QBrush(Ui::Skeleton::Gradient(start, width(), color, light))
+		: QBrush(color));
 	if (layoutDirection() == Qt::RightToLeft) {
 		p.translate(width(), 0);
 		p.scale(-1., 1.);
