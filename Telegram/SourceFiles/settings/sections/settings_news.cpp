@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "mainwidget.h"
+#include "mtproto/mtproto_response.h"
 #include "settings/sections/settings_news_hidden_channels.h"
 #include "settings/settings_common_session.h"
 #include "ui/boxes/choose_language_box.h"
@@ -572,18 +573,27 @@ void News::save() {
 			saved();
 		}
 	};
+	const auto show = controller()->uiShow();
+	const auto forYouFailed = [=](const MTP::Error &error) {
+		if (!MTP::IgnoreError(error)) {
+			show->showToast(tr::lng_news_translate_offer_error(tr::now));
+		}
+	};
+	const auto sourcesFailed = [=](const MTP::Error &error) {
+		MTP::ShowErrorFallback(show, error);
+	};
 	if (saveInterests) {
 		interests.save(chosen, done, nullptr);
 	}
 	if (saveForYou) {
-		api.newsSettings().saveForYou(forYou, done, nullptr);
+		api.newsSettings().saveForYou(forYou, done, forYouFailed);
 	}
 	if (saveSources) {
 		api.newsSettings().saveSources(
 			saveArchive ? std::make_optional(excludeArchive) : std::nullopt,
 			saveFolders ? std::make_optional(folders) : std::nullopt,
 			done,
-			nullptr);
+			sourcesFailed);
 	}
 }
 
