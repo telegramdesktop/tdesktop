@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_news.h"
 
+#include "api/api_news_hidden_channels.h"
 #include "api/api_news_interests.h"
 #include "api/api_news_settings.h"
 #include "apiwrap.h"
@@ -17,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "mainwidget.h"
+#include "settings/sections/settings_news_hidden_channels.h"
 #include "settings/settings_common_session.h"
 #include "ui/boxes/choose_language_box.h"
 #include "ui/layers/generic_box.h"
@@ -98,6 +100,7 @@ private:
 	void applyForYou(const Api::NewsForYouSettings &value);
 	void chooseTranslateTo();
 	void chooseSkip();
+	void setupHiddenChannels(not_null<Ui::VerticalLayout*> container);
 	void closeLater();
 	void save();
 
@@ -110,6 +113,7 @@ private:
 	rpl::variable<bool> _translate;
 	rpl::variable<QString> _translateTo;
 	rpl::variable<base::flat_set<QString>> _skip;
+	rpl::variable<int> _hiddenChannels;
 	Fn<void()> _saved;
 
 };
@@ -213,6 +217,7 @@ void News::setupContent() {
 	Ui::AddDividerText(content, tr::lng_news_settings_interests_about());
 
 	setupTranslation(content);
+	setupHiddenChannels(content);
 
 	Ui::ResizeFitChild(this, content);
 }
@@ -287,6 +292,38 @@ void News::setupTranslation(not_null<Ui::VerticalLayout*> container) {
 		applyForYou(*value);
 		wrap->show(anim::type::normal);
 	}, lifetime());
+}
+
+void News::setupHiddenChannels(not_null<Ui::VerticalLayout*> container) {
+	const auto wrap = container->add(
+		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+			container,
+			object_ptr<Ui::VerticalLayout>(container)));
+	const auto inner = wrap->entity();
+
+	Ui::AddDivider(inner);
+	Ui::AddSkip(inner);
+	AddButtonWithLabel(
+		inner,
+		tr::lng_news_hidden_channels(),
+		_hiddenChannels.value() | rpl::map([](int count) {
+			return QString::number(count);
+		}),
+		st::settingsButtonNoIcon
+	)->addClickHandler([=] { showOther(NewsHiddenChannelsId()); });
+	Ui::AddSkip(inner);
+	Ui::AddDividerText(inner, tr::lng_news_hidden_channels_about());
+
+	wrap->toggleOn(_hiddenChannels.value() | rpl::map(rpl::mappers::_1 > 0));
+
+	Api::RequestNewsHiddenChannels(
+		&controller()->session(),
+		QString(),
+		QString(),
+		1,
+		crl::guard(this, [=](Api::NewsHiddenChannelsSlice &&slice) {
+			_hiddenChannels = slice.total;
+		}));
 }
 
 void News::applyForYou(const Api::NewsForYouSettings &value) {

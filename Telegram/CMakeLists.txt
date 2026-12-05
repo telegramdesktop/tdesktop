@@ -205,6 +205,8 @@ PRIVATE
     api/api_messages_search_merged.h
     api/api_news_feed.cpp
     api/api_news_feed.h
+    api/api_news_hidden_channels.cpp
+    api/api_news_hidden_channels.h
     api/api_news_interests.cpp
     api/api_news_interests.h
     api/api_news_settings.cpp
@@ -2188,6 +2190,8 @@ PRIVATE
     settings/sections/settings_main.h
     settings/sections/settings_news.cpp
     settings/sections/settings_news.h
+    settings/sections/settings_news_hidden_channels.cpp
+    settings/sections/settings_news_hidden_channels.h
     settings/settings_recent_searches.cpp
     settings/settings_recent_searches.h
     settings/settings_search.cpp

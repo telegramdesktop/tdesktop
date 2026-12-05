@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_feed_events.h"
 #include "api/api_news_feed.h"
+#include "api/api_news_hidden_channels.h"
 #include "api/api_news_interests.h"
 #include "api/api_news_settings.h"
 #include "apiwrap.h"
@@ -758,9 +759,9 @@ void NewsList::refreshPeer(not_null<PeerData*> peer) {
 	});
 }
 
-void NewsList::removePeer(not_null<PeerData*> peer) {
+void NewsList::removePeer(not_null<PeerData*> peer, Ui::NewsRow *keep) {
 	const auto matches = [&](const std::unique_ptr<Ui::NewsRow> &row) {
-		return (row->history()->peer == peer);
+		return (row.get() != keep) && (row->history()->peer == peer);
 	};
 	if (!ranges::any_of(_rows, matches)) {
 		return;
@@ -1242,7 +1243,6 @@ void NewsList::hideNotInteresting(not_null<Ui::NewsRow*> row) {
 		return;
 	}
 	const auto peer = row->history()->peer;
-	const auto tag = actionTag(row->openItem());
 	auto &events = _controller->session().api().feedEvents();
 	const auto dislike = events.hold(RatingEvent(row, Api::FeedAction::HidePost));
 	mutate([&] {
@@ -1255,16 +1255,18 @@ void NewsList::hideNotInteresting(not_null<Ui::NewsRow*> row) {
 		card->confirmations(
 		) | rpl::on_next([=](bool hideChannel) {
 			_controller->session().api().feedEvents().release(dislike);
-			if (hideChannel) {
-				_controller->session().api().feedEvents().add({
-					.peer = peer,
-					.action = Api::FeedAction::HideChannel,
-					.tag = tag,
-				});
-			}
 			base::call_delayed(kCollapseDelay, raw, [=] {
 				startCollapse(row);
 			});
+			if (hideChannel) {
+				if (const auto channel = peer->asChannel()) {
+					Api::SetNewsChannelHidden(
+						_controller->uiShow(),
+						channel,
+						true);
+				}
+				removePeer(peer, row);
+			}
 		}, card->lifetime());
 		card->events(
 		) | rpl::filter([](not_null<QEvent*> e) {

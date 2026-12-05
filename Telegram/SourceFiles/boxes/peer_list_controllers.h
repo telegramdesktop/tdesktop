@@ -82,6 +82,31 @@ private:
 
 };
 
+class PeerListRowWithMenu : public PeerListRow {
+public:
+	PeerListRowWithMenu(not_null<PeerData*> peer, int itemHeight);
+	~PeerListRowWithMenu();
+
+	QSize rightActionSize() const override;
+	QMargins rightActionMargins() const override;
+	void rightActionPaint(
+		Painter &p,
+		int x,
+		int y,
+		int outerWidth,
+		bool selected,
+		bool actionSelected) override;
+	void rightActionAddRipple(
+		QPoint point,
+		Fn<void()> updateCallback) override;
+	void rightActionStopLastRipple() override;
+
+private:
+	std::unique_ptr<Ui::RippleAnimation> _actionRipple;
+	int _itemHeight = 0;
+
+};
+
 class PeerListGlobalSearchController : public PeerListSearchController {
 public:
 	explicit PeerListGlobalSearchController(not_null<Main::Session*> session);

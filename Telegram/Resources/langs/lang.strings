@@ -5284,6 +5284,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_news_hidden_no_channel" = "You won't see posts from \"{channel}\"";
 "lng_news_unsubscribe" = "Unsubscribe";
 "lng_news_unsubscribe_sure" = "Are you sure you want to unsubscribe from {channel}?";
+"lng_news_hidden_channels" = "Hidden Channels";
+"lng_news_hidden_channels_about" = "Channels you marked as not interesting.";
+"lng_news_hidden_channels_limit" = "You can't hide more channels. Unhide a channel in News Settings first.";
+"lng_news_hidden_channels_unhide" = "Unhide";
 "lng_saved_messages" = "Saved Messages";
 "lng_saved_short" = "Save";
 "lng_saved_forward_here" = "Forward messages here for quick access";

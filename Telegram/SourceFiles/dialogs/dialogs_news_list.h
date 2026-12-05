@@ -146,7 +146,9 @@ private:
 	void scheduleRefresh(not_null<const HistoryItem*> item);
 	void applyRefresh();
 	void refreshPeer(not_null<PeerData*> peer);
-	void removePeer(not_null<PeerData*> peer);
+	void removePeer(
+		not_null<PeerData*> peer,
+		Ui::NewsRow *keep = nullptr);
 	void invalidateRows();
 	void placeRow(not_null<Ui::NewsRow*> row);
 	void removeRow(not_null<Ui::NewsRow*> row);

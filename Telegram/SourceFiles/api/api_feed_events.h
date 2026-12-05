@@ -24,7 +24,6 @@ namespace Api {
 
 enum class FeedAction : uchar {
 	OpenPost,
-	HideChannel,
 	OpenLink,
 	OpenIv,
 	Forward,

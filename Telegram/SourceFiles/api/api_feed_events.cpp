@@ -35,7 +35,6 @@ constexpr auto kMaxListViews = 10000;
 [[nodiscard]] QString ActionString(FeedAction action) {
 	switch (action) {
 	case FeedAction::OpenPost: return u"open_post"_q;
-	case FeedAction::HideChannel: return u"hide_channel"_q;
 	case FeedAction::OpenLink: return u"open_link"_q;
 	case FeedAction::OpenIv: return u"open_iv"_q;
 	case FeedAction::Forward: return u"forward"_q;
