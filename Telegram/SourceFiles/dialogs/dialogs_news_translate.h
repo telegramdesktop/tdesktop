@@ -34,6 +34,8 @@ public:
 	void setRules(const Api::NewsForYouSettings &settings);
 	[[nodiscard]] bool enabled() const;
 	[[nodiscard]] TextWithEntities lookup(not_null<HistoryItem*> item);
+	void recognize(not_null<HistoryItem*> item);
+	[[nodiscard]] LanguageId language(not_null<HistoryItem*> item) const;
 	[[nodiscard]] bool hasMisses() const;
 	[[nodiscard]] HistoryItem *takeMiss();
 	bool process(not_null<HistoryItem*> item);
@@ -54,6 +56,8 @@ private:
 		TimeId version = 0;
 	};
 
+	[[nodiscard]] Entry *current(not_null<HistoryItem*> item);
+	void miss(not_null<HistoryItem*> item, Entry &entry);
 	void hold(FullMsgId id, int length);
 	void send();
 	void request(QVector<MTPInputFeedPost> posts, std::vector<Sent> sent);

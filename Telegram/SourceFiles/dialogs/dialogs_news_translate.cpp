@@ -66,30 +66,36 @@ bool NewsTranslator::enabled() const {
 }
 
 TextWithEntities NewsTranslator::lookup(not_null<HistoryItem*> item) {
-	const auto &source = item->originalText();
-	if (_to.isEmpty()
-		|| source.text.isEmpty()
-		|| source.text.size() > kLengthLimit) {
+	const auto entry = _to.isEmpty() ? nullptr : current(item);
+	if (!entry
+		|| (entry->language && ranges::contains(_skip, *entry->language))) {
 		return {};
 	}
-	const auto version = Version(item);
-	auto &entry = _entries[item->fullId()];
-	if (entry.version != version || entry.source != source) {
-		entry = Entry{ .source = source, .version = version };
-	}
-	if (entry.language && ranges::contains(_skip, *entry.language)) {
-		return {};
-	}
-	const auto i = entry.translations.find(_to);
-	if (i != end(entry.translations)) {
+	const auto i = entry->translations.find(_to);
+	if (i != end(entry->translations)) {
 		return i->second;
-	} else if (entry.submitted != _generation) {
-		entry.submitted = _generation;
-		entry.missed = true;
-		_misses.push_back(item->fullId());
-		_missed();
 	}
+	miss(item, *entry);
 	return {};
+}
+
+void NewsTranslator::recognize(not_null<HistoryItem*> item) {
+	const auto entry = _available(item) ? current(item) : nullptr;
+	if (entry && !entry->language) {
+		miss(item, *entry);
+	}
+}
+
+LanguageId NewsTranslator::language(not_null<HistoryItem*> item) const {
+	const auto i = _entries.find(item->fullId());
+	if (i == end(_entries)
+		|| !i->second.language
+		|| i->second.version != Version(item)
+		|| i->second.source != item->originalText()
+		|| !_available(item)) {
+		return LanguageId();
+	}
+	return *i->second.language;
 }
 
 bool NewsTranslator::hasMisses() const {
@@ -123,7 +129,7 @@ bool NewsTranslator::process(not_null<HistoryItem*> item) {
 	if (recognize) {
 		entry.language = Platform::Language::Recognize(entry.source.text);
 	}
-	if (!ranges::contains(_skip, *entry.language)) {
+	if (!_to.isEmpty() && !ranges::contains(_skip, *entry.language)) {
 		hold(item->fullId(), int(entry.source.text.size()));
 	}
 	return recognize;
@@ -137,6 +143,29 @@ void NewsTranslator::flush() {
 	if (_misses.empty() || ranges::any_of(_held, shown)) {
 		send();
 	}
+}
+
+NewsTranslator::Entry *NewsTranslator::current(not_null<HistoryItem*> item) {
+	const auto &source = item->originalText();
+	if (source.text.isEmpty() || source.text.size() > kLengthLimit) {
+		return nullptr;
+	}
+	const auto version = Version(item);
+	auto &entry = _entries[item->fullId()];
+	if (entry.version != version || entry.source != source) {
+		entry = Entry{ .source = source, .version = version };
+	}
+	return &entry;
+}
+
+void NewsTranslator::miss(not_null<HistoryItem*> item, Entry &entry) {
+	if (entry.submitted == _generation) {
+		return;
+	}
+	entry.submitted = _generation;
+	entry.missed = true;
+	_misses.push_back(item->fullId());
+	_missed();
 }
 
 void NewsTranslator::hold(FullMsgId id, int length) {

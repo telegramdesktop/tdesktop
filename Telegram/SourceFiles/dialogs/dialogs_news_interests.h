@@ -17,6 +17,10 @@ namespace ChatHelpers {
 enum class PauseReason;
 } // namespace ChatHelpers
 
+namespace Ui {
+class FlatLabel;
+} // namespace Ui
+
 namespace Window {
 class SessionController;
 } // namespace Window
@@ -60,12 +64,17 @@ public:
 		QWidget *parent,
 		not_null<rpl::variable<base::flat_set<QString>>*> selected,
 		Fn<void()> more);
+	NewsLanguagesSelector(
+		QWidget *parent,
+		not_null<rpl::variable<base::flat_set<QString>>*> selected,
+		const std::vector<QString> &codes);
 	~NewsLanguagesSelector();
 
 protected:
 	int resizeGetHeight(int newWidth) override;
 
 private:
+	void setupSelection();
 	void addPill(const QString &code);
 
 	const not_null<rpl::variable<base::flat_set<QString>>*> _selected;
@@ -74,27 +83,86 @@ private:
 
 };
 
-class NewsInterestsBlock final : public Ui::RpWidget {
+class NewsSettingsBlock : public Ui::RpWidget {
+public:
+	explicit NewsSettingsBlock(QWidget *parent);
+
+	void setSeparator(bool separator);
+	[[nodiscard]] rpl::producer<> layoutChanges() const;
+
+protected:
+	void setHeading(rpl::producer<QString> text);
+	void setWrappedHeading(rpl::producer<QString> text);
+	void refreshLayout();
+
+	[[nodiscard]] virtual int resizeContent(
+		int left,
+		int top,
+		int available,
+		int outerWidth) = 0;
+
+	int resizeGetHeight(int newWidth) override;
+	void paintEvent(QPaintEvent *e) override;
+
+private:
+	QString _heading;
+	Ui::FlatLabel *_label = nullptr;
+	rpl::lifetime _headingLifetime;
+	rpl::event_stream<> _layoutChanges;
+	int _headingTop = 0;
+	bool _separator = false;
+
+};
+
+class NewsInterestsBlock final : public NewsSettingsBlock {
 public:
 	NewsInterestsBlock(
 		QWidget *parent,
 		not_null<Window::SessionController*> controller);
 
-	void setSeparator(bool separator);
-	[[nodiscard]] rpl::producer<> layoutChanges() const;
 	[[nodiscard]] const base::flat_set<int> &chosen() const;
 	[[nodiscard]] rpl::producer<int> chosenCountValue() const;
 
 protected:
-	int resizeGetHeight(int newWidth) override;
-	void paintEvent(QPaintEvent *e) override;
+	int resizeContent(
+		int left,
+		int top,
+		int available,
+		int outerWidth) override;
 
 private:
 	rpl::variable<base::flat_set<int>> _chosen;
 	const not_null<NewsInterestsSelector*> _selector;
-	QString _heading;
-	rpl::event_stream<> _layoutChanges;
-	bool _separator = false;
+
+};
+
+class NewsTranslationBlock final : public NewsSettingsBlock {
+public:
+	explicit NewsTranslationBlock(QWidget *parent);
+
+	[[nodiscard]] const QString &target() const;
+	[[nodiscard]] rpl::producer<> translateRequests() const;
+	[[nodiscard]] rpl::producer<> notNowRequests() const;
+
+	void showLanguages(const std::vector<QString> &codes);
+	[[nodiscard]] bool languagesShown() const;
+	[[nodiscard]] const base::flat_set<QString> &chosen() const;
+
+protected:
+	int resizeContent(
+		int left,
+		int top,
+		int available,
+		int outerWidth) override;
+
+private:
+	const QString _target;
+	const not_null<Ui::RoundButton*> _accept;
+	const not_null<Ui::RoundButton*> _notNow;
+	rpl::variable<base::flat_set<QString>> _chosen;
+	NewsLanguagesSelector *_languages = nullptr;
+	rpl::event_stream<> _translateRequests;
+	rpl::event_stream<> _notNowRequests;
 
 };
 
@@ -102,14 +170,14 @@ class NewsInterestsSaveButton final : public Ui::RippleButton {
 public:
 	NewsInterestsSaveButton(
 		not_null<Ui::RpWidget*> parent,
-		rpl::producer<int> count);
+		rpl::producer<std::optional<int>> state);
 
 protected:
 	void paintEvent(QPaintEvent *e) override;
 	QImage prepareRippleMask() const override;
 
 private:
-	void setCount(int count);
+	void setState(std::optional<int> state, const QString &text);
 	[[nodiscard]] int badgeWidth() const;
 	void updateSize();
 	void updatePosition();

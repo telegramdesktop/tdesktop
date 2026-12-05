@@ -39,11 +39,15 @@ public:
 	void saveForYou(
 		NewsForYouSettings settings,
 		Fn<void()> done,
-		Fn<void()> fail);
+		Fn<void(const MTP::Error &)> fail,
+		bool forceReplaceExceptions = false);
 
 	[[nodiscard]] const std::optional<NewsForYouSettings> &forYou() const;
 	[[nodiscard]] auto forYouValue() const
 	-> rpl::producer<std::optional<NewsForYouSettings>>;
+
+	void answerTranslationOffer();
+	[[nodiscard]] rpl::producer<bool> translationOfferAnsweredValue() const;
 
 private:
 	void saveFail(const MTP::Error &error);
@@ -51,6 +55,7 @@ private:
 	const not_null<Main::Session*> _session;
 	MTP::Sender _api;
 	rpl::variable<std::optional<NewsForYouSettings>> _forYou;
+	rpl::event_stream<> _translationOfferAnswers;
 	mtpRequestId _loadRequestId = 0;
 	mtpRequestId _saveRequestId = 0;
 	int _revision = 0;

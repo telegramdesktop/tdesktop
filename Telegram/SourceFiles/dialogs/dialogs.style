@@ -545,6 +545,25 @@ newsInterestsSaveBadgePadding: 4px;
 newsInterestsSaveBadgeFont: font(12px semibold);
 newsInterestsSaveBadgeSkip: 7px;
 newsInterestsSaveBottom: 19px;
+newsTranslateOfferAccept: RoundButton(defaultActiveButton) {
+	width: -24px;
+	height: newsInterestsPillHeight;
+	textTop: 5px;
+	fullRadius: true;
+}
+newsTranslateOfferNotNow: RoundButton(newsTranslateOfferAccept) {
+	textFg: newsInterestsPillFg;
+	textFgOver: newsInterestsPillFg;
+	textBg: newsInterestsPillBg;
+	textBgOver: newsInterestsPillBg;
+	ripple: newsInterestsPillRipple;
+}
+newsTranslateOfferHeading: FlatLabel(defaultFlatLabel) {
+	minWidth: 32px;
+	align: align(top);
+	textFg: dialogsNameFg;
+	style: semiboldTextStyle;
+}
 newsHiddenCardPadding: margins(10px, 10px, 10px, 10px);
 newsHiddenCardRadius: 16px;
 newsHiddenCardBg: windowBgOver;

@@ -24,6 +24,7 @@ namespace Api {
 enum class NewsFeedType : uchar;
 class NewsFeed;
 struct NewsFeedPage;
+struct NewsForYouSettings;
 } // namespace Api
 
 namespace HistoryView {
@@ -55,6 +56,8 @@ namespace Dialogs {
 class NewsAd;
 class NewsHiddenCard;
 class NewsInterestsBlock;
+class NewsSettingsBlock;
+class NewsTranslationBlock;
 class NewsTranslator;
 
 class NewsList final : public Ui::RpWidget {
@@ -71,11 +74,11 @@ public:
 	void retryLoading();
 	void checkActivation();
 	void setExpanded(bool expanded);
-	void saveInterests();
+	void save(Fn<Fn<void()>()> startVisit);
 
 	[[nodiscard]] rpl::producer<int> scrollToRequests() const;
 	[[nodiscard]] rpl::producer<bool> protectedShownValue() const;
-	[[nodiscard]] rpl::producer<int> interestsChosenValue() const;
+	[[nodiscard]] rpl::producer<std::optional<int>> saveStateValue() const;
 
 protected:
 	void visibleTopBottomUpdated(
@@ -127,7 +130,35 @@ private:
 	void applyPage(const Api::NewsFeedPage &page);
 	void holdInterests();
 	void decideInterests();
+	void saveInterests(not_null<NewsInterestsBlock*> block);
 	void interestsSaved();
+	void saveTranslation(
+		not_null<NewsTranslationBlock*> block,
+		Fn<void()> visit);
+	void setBlock(
+		object_ptr<NewsSettingsBlock> block,
+		rpl::producer<std::optional<int>> state);
+	void removeBlock();
+	void setSaveState(std::optional<int> state);
+	void updateOffer(
+		const std::optional<Api::NewsForYouSettings> &settings,
+		bool answered);
+	[[nodiscard]] NewsTranslationBlock *offerBlock() const;
+	[[nodiscard]] bool offerAllowed() const;
+	[[nodiscard]] bool collectingOffer() const;
+	[[nodiscard]] QString offerTarget() const;
+	[[nodiscard]] QString offerCode(
+		not_null<HistoryItem*> item,
+		const QString &target) const;
+	[[nodiscard]] base::flat_map<QString, int> offerLanguages(
+		const QString &target) const;
+	void noteOffer(not_null<HistoryItem*> item, const QString &target);
+	void recognizeOffer(not_null<HistoryItem*> item, const QString &target);
+	[[nodiscard]] bool hasOfferItem(const QString &target);
+	void startOffer();
+	void checkOffer();
+	void showOffer();
+	void dismissOffer();
 	Ui::NewsRow *addItem(not_null<HistoryItem*> item);
 	bool addGroupMembers(
 		not_null<Ui::NewsRow*> row,
@@ -253,21 +284,23 @@ private:
 	Ui::NewsRow *_pressed = nullptr;
 	Ui::NewsRow *_menuRow = nullptr;
 	Swipe _swipe;
-	Ui::NewsRow *_interestsAfter = nullptr;
+	Ui::NewsRow *_blockAfter = nullptr;
+	FullMsgId _offerItem;
 	Anchor _anchor;
 	object_ptr<Ui::FlatLabel> _empty = { nullptr };
-	object_ptr<NewsInterestsBlock> _interests = { nullptr };
+	object_ptr<NewsSettingsBlock> _block = { nullptr };
 	base::unique_qptr<Ui::PopupMenu> _menu;
 	base::has_weak_ptr _menuGuard;
 	QImage _lineCache;
 	base::Timer _timeTimer;
 	rpl::event_stream<int> _scrollToRequests;
 	rpl::variable<base::flat_set<not_null<PeerData*>>> _shownPeers;
-	rpl::variable<int> _interestsChosen;
+	rpl::variable<std::optional<int>> _save;
 	int _visibleTop = 0;
 	int _visibleBottom = 0;
 	int _adsReach = 0;
-	int _interestsBottomPadding = 0;
+	int _saveBottomPadding = 0;
+	int _offerRows = 0;
 	int _issuedLimit = 0;
 	int _sampleUnits = 0;
 	int _sampleRows = 0;
@@ -284,7 +317,11 @@ private:
 	bool _translateQueued = false;
 	bool _interestsAnswered = false;
 	bool _interestsFailed = false;
-	bool _interestsSaving = false;
+	bool _blockSaving = false;
+	bool _offerOff = false;
+	bool _offerAnswered = false;
+	bool _offerClosed = false;
+	bool _offerChoosing = false;
 	rpl::lifetime _dataLifetime;
 
 };

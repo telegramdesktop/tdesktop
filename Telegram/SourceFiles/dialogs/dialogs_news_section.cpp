@@ -642,10 +642,9 @@ void NewsSection::setupList(int index, Api::NewsFeedType type) {
 		list->setupSwipe(scroll);
 		const auto save = Ui::CreateChild<NewsInterestsSaveButton>(
 			scroll,
-			list->interestsChosenValue());
+			list->saveStateValue());
 		save->setClickedCallback([=] {
-			retireSettingsSaved();
-			list->saveInterests();
+			list->save([=] { return startSettingsVisit(); });
 		});
 
 		const auto fade = Ui::CreateChild<Ui::RpWidget>(scroll);

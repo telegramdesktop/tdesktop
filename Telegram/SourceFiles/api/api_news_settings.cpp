@@ -9,9 +9,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_news_feed.h"
 #include "apiwrap.h"
+#include "main/main_session.h"
+#include "storage/storage_account.h"
 
 namespace Api {
 namespace {
+
+constexpr auto kTranslationOfferAnswered
+	= "news_translation_offer_answered"_cs;
 
 [[nodiscard]] NewsForYouSettings ParseForYou(
 		const MTPFeedSettings &settings) {
@@ -73,10 +78,12 @@ void NewsSettings::apply(const MTPFeedSettings &settings) {
 void NewsSettings::saveForYou(
 		NewsForYouSettings settings,
 		Fn<void()> done,
-		Fn<void()> fail) {
+		Fn<void(const MTP::Error &)> fail,
+		bool forceReplaceExceptions) {
 	using Flag = MTPfeed_setForYouSettings::Flag;
 	const auto &current = _forYou.current();
-	const auto replaceExceptions = !current
+	const auto replaceExceptions = forceReplaceExceptions
+		|| !current
 		|| (current->doNotTranslate != settings.doNotTranslate);
 	auto codes = QVector<MTPstring>();
 	if (replaceExceptions) {
@@ -108,6 +115,7 @@ void NewsSettings::saveForYou(
 			_api.request(base::take(_loadRequestId)).cancel();
 			reload();
 		}
+		answerTranslationOffer();
 		if (done) {
 			done();
 		}
@@ -119,7 +127,7 @@ void NewsSettings::saveForYou(
 			saveFail(error);
 		}
 		if (fail) {
-			fail();
+			fail(error);
 		}
 	}).afterRequest(_saveRequestId).send();
 }
@@ -131,6 +139,19 @@ const std::optional<NewsForYouSettings> &NewsSettings::forYou() const {
 auto NewsSettings::forYouValue() const
 -> rpl::producer<std::optional<NewsForYouSettings>> {
 	return _forYou.value();
+}
+
+void NewsSettings::answerTranslationOffer() {
+	_session->local().writePref<bool>(kTranslationOfferAnswered, true);
+	_translationOfferAnswers.fire({});
+}
+
+rpl::producer<bool> NewsSettings::translationOfferAnsweredValue() const {
+	return rpl::single(rpl::empty) | rpl::then(
+		_translationOfferAnswers.events()
+	) | rpl::map([=] {
+		return _session->local().readPref<bool>(kTranslationOfferAnswered);
+	});
 }
 
 void NewsSettings::saveFail(const MTP::Error &error) {
