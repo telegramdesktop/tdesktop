@@ -5282,6 +5282,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_news_settings_saved" = "**Settings saved**\nYou can change them here anytime.";
 "lng_news_translate_offer" = "Translate posts in other languages into {language}?";
 "lng_news_translate_offer_error" = "Couldn't save translation settings.";
+"lng_news_translating" = "Translating...";
+"lng_news_translated" = "Translated";
+"lng_news_translated_from" = "Translated from {language}";
 "lng_news_rate_interesting" = "Interesting";
 "lng_news_rate_not_interested" = "Not interested";
 "lng_news_rated_interesting" = "You'll see more posts like this.";

@@ -34,12 +34,12 @@ NewsTranslator::NewsTranslator(
 	not_null<Main::Session*> session,
 	Fn<bool(not_null<HistoryItem*>)> available,
 	Fn<bool(not_null<HistoryItem*>)> visible,
-	Fn<void(FullMsgId)> translated,
+	Fn<void(FullMsgId)> refresh,
 	Fn<void()> missed)
 : _session(session)
 , _available(std::move(available))
 , _visible(std::move(visible))
-, _translated(std::move(translated))
+, _refresh(std::move(refresh))
 , _missed(std::move(missed))
 , _api(&session->mtp()) {
 }
@@ -65,7 +65,7 @@ bool NewsTranslator::enabled() const {
 	return !_to.isEmpty();
 }
 
-TextWithEntities NewsTranslator::lookup(not_null<HistoryItem*> item) {
+NewsTranslation NewsTranslator::lookup(not_null<HistoryItem*> item) {
 	const auto entry = _to.isEmpty() ? nullptr : current(item);
 	if (!entry
 		|| (entry->language && ranges::contains(_skip, *entry->language))) {
@@ -73,10 +73,13 @@ TextWithEntities NewsTranslator::lookup(not_null<HistoryItem*> item) {
 	}
 	const auto i = entry->translations.find(_to);
 	if (i != end(entry->translations)) {
-		return i->second;
+		return {
+			.text = i->second,
+			.from = i->second.empty() ? std::nullopt : entry->language,
+		};
 	}
 	miss(item, *entry);
-	return {};
+	return { .pending = (entry->requested == _generation) };
 }
 
 void NewsTranslator::recognize(not_null<HistoryItem*> item) {
@@ -211,6 +214,7 @@ void NewsTranslator::send() {
 			request(base::take(posts), base::take(sent));
 			length = 0;
 		}
+		entry.requested = _generation;
 		posts.push_back(MTP_inputFeedPost(
 			item->history()->peer->input(),
 			MTP_int(item->id)));
@@ -220,6 +224,7 @@ void NewsTranslator::send() {
 			.version = entry.version,
 		});
 		length += size;
+		_refresh(id);
 	}
 	request(std::move(posts), std::move(sent));
 }
@@ -237,7 +242,7 @@ void NewsTranslator::request(
 		MTP_string(to)
 	)).done([=](const MTPmessages_TranslatedText &result) {
 		apply(generation, to, sent, result.data().vresult().v);
-	}).send();
+	}).fail([=] { apply(generation, to, sent, {}); }).send();
 }
 
 void NewsTranslator::apply(
@@ -248,8 +253,7 @@ void NewsTranslator::apply(
 	if (_generation != generation) {
 		return;
 	}
-	const auto count = std::min(int(sent.size()), int(list.size()));
-	for (auto i = 0; i != count; ++i) {
+	for (auto i = 0, count = int(sent.size()); i != count; ++i) {
 		const auto &post = sent[i];
 		const auto j = _entries.find(post.id);
 		if (j == end(_entries)
@@ -257,12 +261,14 @@ void NewsTranslator::apply(
 			|| j->second.source != post.source) {
 			continue;
 		}
-		auto text = Api::ParseTextWithEntities(_session, list[i]);
-		const auto shown = !text.empty();
-		j->second.translations[to] = std::move(text);
-		if (shown) {
-			_translated(post.id);
+		auto &entry = j->second;
+		entry.requested = -1;
+		if (i < int(list.size())) {
+			entry.translations[to] = Api::ParseTextWithEntities(
+				_session,
+				list[i]);
 		}
+		_refresh(post.id);
 	}
 }
 

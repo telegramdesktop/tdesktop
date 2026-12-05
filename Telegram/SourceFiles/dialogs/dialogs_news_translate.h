@@ -22,18 +22,24 @@ class Session;
 
 namespace Dialogs {
 
+struct NewsTranslation {
+	TextWithEntities text;
+	std::optional<LanguageId> from;
+	bool pending = false;
+};
+
 class NewsTranslator final {
 public:
 	NewsTranslator(
 		not_null<Main::Session*> session,
 		Fn<bool(not_null<HistoryItem*>)> available,
 		Fn<bool(not_null<HistoryItem*>)> visible,
-		Fn<void(FullMsgId)> translated,
+		Fn<void(FullMsgId)> refresh,
 		Fn<void()> missed);
 
 	void setRules(const Api::NewsForYouSettings &settings);
 	[[nodiscard]] bool enabled() const;
-	[[nodiscard]] TextWithEntities lookup(not_null<HistoryItem*> item);
+	[[nodiscard]] NewsTranslation lookup(not_null<HistoryItem*> item);
 	void recognize(not_null<HistoryItem*> item);
 	[[nodiscard]] LanguageId language(not_null<HistoryItem*> item) const;
 	[[nodiscard]] bool hasMisses() const;
@@ -48,6 +54,7 @@ private:
 		std::optional<LanguageId> language;
 		base::flat_map<QString, TextWithEntities> translations;
 		int submitted = -1;
+		int requested = -1;
 		bool missed = false;
 	};
 	struct Sent {
@@ -70,7 +77,7 @@ private:
 	const not_null<Main::Session*> _session;
 	const Fn<bool(not_null<HistoryItem*>)> _available;
 	const Fn<bool(not_null<HistoryItem*>)> _visible;
-	const Fn<void(FullMsgId)> _translated;
+	const Fn<void(FullMsgId)> _refresh;
 	const Fn<void()> _missed;
 	MTP::Sender _api;
 	QString _to;

@@ -517,6 +517,8 @@ newsRowForwardIcon: IconEmoji {
 	icon: icon {{ "mini_forward", windowFg }};
 	padding: margins(0px, 2px, 2px, 0px);
 }
+newsRowTranslateIcon: icon {{ "menu/translate-16x16", dialogsDateFg }};
+newsRowTranslateIconSkip: 3px;
 newsInterestsHeadingFont: semiboldFont;
 newsInterestsPillHeight: 28px;
 newsInterestsPillPadding: margins(10px, 0px, 12px, 0px);

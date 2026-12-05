@@ -401,7 +401,7 @@ void NewsList::setupTranslator() {
 		return (top < _visibleBottom)
 			&& (top + i->second->height() > _visibleTop);
 	};
-	const auto translated = [=](FullMsgId id) {
+	const auto refresh = [=](FullMsgId id) {
 		if (const auto item = session->data().message(id)) {
 			scheduleRefresh(item);
 		}
@@ -410,7 +410,7 @@ void NewsList::setupTranslator() {
 		session,
 		available,
 		visible,
-		translated,
+		refresh,
 		[=] { queueTranslate(); });
 	auto &settings = session->api().newsSettings();
 	settings.reload();

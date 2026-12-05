@@ -108,6 +108,7 @@ struct NewsShortTextContext {
 
 struct NewsExpandedLayout {
 	QRect userpic;
+	QRect label;
 	QRect text;
 	QRect media;
 	QRect mediaSlot;
@@ -160,7 +161,8 @@ void SetNewsExpandedText(
 	const Text::String &text,
 	const NewsRowMetrics &metrics,
 	int width,
-	const NewsPreviewMedia &preview);
+	const NewsPreviewMedia &preview,
+	bool label = false);
 void PaintNewsShortText(
 	QPainter &p,
 	const Text::String &text,
@@ -227,6 +229,7 @@ private:
 	struct Header {
 		int nameLeft = 0;
 		int nameWidth = 0;
+		int labelLeft = 0;
 		int viewsLeft = 0;
 		int timeLeft = 0;
 		int right = 0;
@@ -238,6 +241,11 @@ private:
 
 	void paintUserpic(QPainter &p, QRect rect, int outerWidth);
 	void paintHeader(QPainter &p, const NewsRowPaintContext &context);
+	void paintTranslation(
+		QPainter &p,
+		QRect band,
+		const style::color &fg,
+		int outerWidth) const;
 	void paintText(QPainter &p, const NewsRowPaintContext &context);
 	void paintExpandedText(
 		QPainter &p,
@@ -271,10 +279,12 @@ private:
 	rpl::lifetime _loading;
 	NewsRowMetrics _metrics;
 	QString _viewsText;
+	QString _translationText;
 	mutable QString _timeText;
 	mutable TimeId _timeChanges = 0;
 	mutable int _timeWidth = 0;
 	int _viewsWidth = 0;
+	int _translationWidth = 0;
 	int _layoutWidth = 0;
 	int _column = 0;
 	int _textHeight = 0;
@@ -288,6 +298,7 @@ private:
 	uint32 _textMixed : 1 = 0;
 	uint32 _covered : 1 = 0;
 	uint32 _expanded : 1 = 0;
+	uint32 _translating : 1 = 0;
 
 };
 
