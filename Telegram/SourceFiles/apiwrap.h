@@ -202,6 +202,16 @@ public:
 		std::optional<TimeId> videoTimestamp = {});
 	QString exportDirectStoryLink(not_null<Data::Story*> item);
 
+	enum class InitialDialogs {
+		Waiting,
+		Pinned,
+		FirstPage,
+	};
+	[[nodiscard]] auto initialDialogs() const
+	-> const rpl::variable<InitialDialogs> & {
+		return _initialDialogs;
+	}
+
 	void requestContacts();
 	void requestDialogs(Data::Folder *folder = nullptr);
 	void requestPinnedDialogs(Data::Folder *folder = nullptr);
@@ -821,6 +831,7 @@ private:
 	};
 	base::flat_set<GlobalMediaRequest> _globalMediaRequests;
 
+	rpl::variable<InitialDialogs> _initialDialogs = InitialDialogs::Waiting;
 	std::unique_ptr<DialogsLoadState> _dialogsLoadState;
 	TimeId _dialogsLoadTill = 0;
 	rpl::variable<bool> _dialogsLoadMayBlockByDate = false;

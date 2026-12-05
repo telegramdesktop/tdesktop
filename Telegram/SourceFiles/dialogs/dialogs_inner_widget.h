@@ -186,6 +186,7 @@ public:
 		PeerId pressedSublistPeerId = {});
 	bool processKeyDispatch(QKeyEvent *e);
 
+	[[nodiscard]] int pinnedRowsBottom() const;
 	void scrollToEntry(const RowDescriptor &entry);
 
 	[[nodiscard]] Data::Folder *shownFolder() const;

@@ -300,9 +300,12 @@ Widget::Widget(
 	if (_layout == Layout::Main) {
 		SetupLoadingSkeleton(
 			_scroll,
+			_inner,
 			&session(),
 			rpl::merge(
-				_search->changes() | rpl::to_empty,
+				_search->changes() | rpl::filter([=] {
+					return !_search->getLastText().isEmpty();
+				}) | rpl::to_empty,
 				_openedFolderOrForum.value() | rpl::filter([](bool open) {
 					return open;
 				}) | rpl::to_empty));

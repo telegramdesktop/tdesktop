@@ -854,6 +854,13 @@ int InnerWidget::shownHeight(int till) const {
 		: _shownList->height();
 }
 
+int InnerWidget::pinnedRowsBottom() const {
+	const auto count = PinnedDialogsCount(_filterId, _shownList);
+	return count
+		? dialogsOffset() + shownHeight(fixedOnTopCount() + count)
+		: 0;
+}
+
 int InnerWidget::pinnedOffset() const {
 	return dialogsOffset() + shownHeight(fixedOnTopCount());
 }

@@ -7,9 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/dialogs_loading_skeleton.h"
 
+#include "apiwrap.h"
 #include "data/data_chat_filters.h"
 #include "data/data_session.h"
-#include "dialogs/dialogs_main_list.h"
+#include "dialogs/dialogs_inner_widget.h"
 #include "main/main_session.h"
 #include "ui/effects/animations.h"
 #include "ui/painter.h"
@@ -32,6 +33,7 @@ public:
 	LoadingSkeleton(
 		not_null<Ui::RpWidget*> parent,
 		const style::SideBarButton *button = nullptr);
+	void appear();
 	void finish();
 
 private:
@@ -39,6 +41,8 @@ private:
 
 	const style::SideBarButton *const _button;
 	Ui::Animations::Basic _shimmer;
+	float64 _strength = 1.;
+	Ui::Animations::Simple _appearance;
 	Ui::Animations::Simple _reveal;
 
 };
@@ -56,8 +60,19 @@ LoadingSkeleton::LoadingSkeleton(
 	}
 }
 
+void LoadingSkeleton::appear() {
+	if (!anim::Disabled()) {
+		_strength = 0.;
+		const auto tick = [=](float64 value) {
+			_strength = value;
+			update();
+		};
+		_appearance.start(tick, 0., 1., kRevealDuration);
+	}
+}
+
 void LoadingSkeleton::finish() {
-	_shimmer.stop();
+	_appearance.stop();
 	if (anim::Disabled()) {
 		hide();
 		deleteLater();
@@ -93,8 +108,11 @@ void LoadingSkeleton::paintEvent(QPaintEvent *e) {
 	const auto available = width() - row.nameLeft - row.padding.right();
 	const auto line = st::dialogsTextFont->height / 2.;
 	const auto step = _button ? _button->minHeight : row.height;
-	for (auto y = 0; y < height(); y += step) {
-		const auto delay = .58 * y / height();
+	const auto rowsHeight = _button
+		? height()
+		: std::min(height(), kDialogRows * step);
+	for (auto y = 0; y < rowsHeight; y += step) {
+		const auto delay = .58 * y / rowsHeight;
 		p.setOpacity(std::clamp(1. - (progress - delay) / .42, 0., 1.));
 		if (_button) {
 			p.fillRect(0, y, width(), step, _button->textBg);
@@ -121,6 +139,7 @@ void LoadingSkeleton::paintEvent(QPaintEvent *e) {
 			continue;
 		}
 		p.fillRect(0, y, width(), step, st::dialogsBg);
+		p.setOpacity(p.opacity() * _strength);
 		const auto photo = QRect(
 			row.padding.left(),
 			y + row.padding.top(),
@@ -141,37 +160,60 @@ void LoadingSkeleton::paintEvent(QPaintEvent *e) {
 			bar(row.textTop, .84 - .08 * (index % 3));
 		}
 	}
+	if (height() > rowsHeight) {
+		p.setOpacity(std::clamp((1. - progress) / .42, 0., 1.));
+		const auto remaining = height() - rowsHeight;
+		p.fillRect(0, rowsHeight, width(), remaining, st::dialogsBg);
+	}
 }
 
 } // namespace
 
 void SetupLoadingSkeleton(
 		not_null<Ui::RpWidget*> parent,
+		not_null<InnerWidget*> inner,
 		not_null<Main::Session*> session,
 		rpl::producer<> dismiss) {
-	const auto data = &session->data();
-	const auto ready = [=] {
-		return !data->chatsList()->empty() || data->chatsListLoaded();
-	};
-	if (ready()) {
+	using Stage = ApiWrap::InitialDialogs;
+	if (session->api().initialDialogs().current() == Stage::FirstPage) {
 		return;
 	}
 	const auto skeleton = Ui::CreateChild<LoadingSkeleton>(parent);
 	parent->sizeValue() | rpl::on_next([=](QSize size) {
-		const auto limit = kDialogRows * st::defaultDialogRow.height;
-		skeleton->resize(size.width(), std::min(size.height(), limit));
+		skeleton->resize(size);
 	}, skeleton->lifetime());
-	rpl::merge(
-		data->chatsListChanges(),
-		data->chatsListLoadedEvents()
-	) | rpl::filter([=](Data::Folder *folder) {
-		return !folder && ready();
-	}) | rpl::take(1) | rpl::on_next([=] {
+	const auto cancel = [=](not_null<LoadingSkeleton*> overlay) {
+		rpl::duplicate(dismiss) | rpl::take(1) | rpl::on_next([=] {
+			overlay->hide();
+			overlay->deleteLater();
+		}, overlay->lifetime());
+	};
+	cancel(skeleton);
+	session->api().initialDialogs().value() | rpl::filter([=](Stage stage) {
+		return stage == Stage::FirstPage
+			|| (stage == Stage::Pinned && inner->pinnedRowsBottom() > 0);
+	}) | rpl::take(1) | rpl::on_next([=](Stage stage) {
+		if (stage == Stage::Pinned) {
+			const auto tail = Ui::CreateChild<LoadingSkeleton>(inner);
+			const auto place = [=] {
+				const auto top = inner->pinnedRowsBottom();
+				const auto height = std::max(0, inner->height() - top);
+				tail->setGeometry(0, top, inner->width(), height);
+			};
+			rpl::merge(
+				inner->sizeValue() | rpl::to_empty,
+				session->data().chatsListChanges() | rpl::to_empty
+			) | rpl::on_next(place, tail->lifetime());
+			tail->appear();
+			cancel(tail);
+			session->api().initialDialogs().value(
+			) | rpl::filter([](Stage stage) {
+				return stage == Stage::FirstPage;
+			}) | rpl::take(1) | rpl::on_next([=] {
+				tail->finish();
+			}, tail->lifetime());
+		}
 		skeleton->finish();
-	}, skeleton->lifetime());
-	std::move(dismiss) | rpl::take(1) | rpl::on_next([=] {
-		skeleton->hide();
-		skeleton->deleteLater();
 	}, skeleton->lifetime());
 }
 

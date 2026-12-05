@@ -23,8 +23,11 @@ class Session;
 
 namespace Dialogs {
 
+class InnerWidget;
+
 void SetupLoadingSkeleton(
 	not_null<Ui::RpWidget*> parent,
+	not_null<InnerWidget*> inner,
 	not_null<Main::Session*> session,
 	rpl::producer<> dismiss);
 
