@@ -809,17 +809,6 @@ FillMenuResult FillSendMenu(
 		? *iconsOverride
 		: st::defaultComposeIcons;
 
-	if (aiCompose != AiComposeState::None) {
-		menu->addAction(
-			((aiCompose == AiComposeState::AutoRewrite)
-				? tr::lng_ai_compose_auto_rewrite_turn_off(tr::now)
-				: tr::lng_ai_compose_rewrite_with_ai(tr::now)),
-			[=] { action({ .type = ActionType::AiCompose }, details); },
-			&st::settingsIconChatAutomation);
-		if (!empty) {
-			menu->addSeparator(&st::expandedMenuSeparator);
-		}
-	}
 	if (sending && type != Type::Reminder) {
 		AddAlternateSendAction(
 			menu,
@@ -878,6 +867,17 @@ FillMenuResult FillSendMenu(
 				: tr::lng_context_make_paid(tr::now)),
 			[=] { action({ .type = ActionType::ChangePrice }, details); },
 			&icons.menuPrice);
+	}
+	if (aiCompose != AiComposeState::None) {
+		if (!empty) {
+			menu->addSeparator(&st::expandedMenuSeparator);
+		}
+		menu->addAction(
+			((aiCompose == AiComposeState::AutoRewrite)
+				? tr::lng_ai_compose_auto_rewrite_turn_off(tr::now)
+				: tr::lng_ai_compose_rewrite_with_ai(tr::now)),
+			[=] { action({ .type = ActionType::AiCompose }, details); },
+			&st::settingsIconChatAutomation);
 	}
 
 	if (maybeShow) {
