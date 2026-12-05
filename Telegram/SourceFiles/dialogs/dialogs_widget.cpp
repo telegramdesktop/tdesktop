@@ -46,6 +46,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/ui/dialogs_top_bar_suggestion_content.h"
 #include "dialogs/dialogs_inner_widget.h"
 #include "dialogs/dialogs_key.h"
+#include "dialogs/dialogs_loading_skeleton.h"
 #include "dialogs/dialogs_quick_action.h"
 #include "dialogs/dialogs_search_from_controllers.h"
 #include "dialogs/dialogs_top_bar_suggestion.h"
@@ -296,6 +297,16 @@ Widget::Widget(
 	_scroll->widthValue() | rpl::on_next([=](int width) {
 		_innerList->resizeToWidth(width);
 	}, _innerList->lifetime());
+	if (_layout == Layout::Main) {
+		SetupLoadingSkeleton(
+			_scroll,
+			&session(),
+			rpl::merge(
+				_search->changes() | rpl::to_empty,
+				_openedFolderOrForum.value() | rpl::filter([](bool open) {
+					return open;
+				}) | rpl::to_empty));
+	}
 	_scrollToTop->raise();
 	_lockUnlock->toggle(false, anim::type::instant);
 	_addStory->toggle(false, anim::type::instant);

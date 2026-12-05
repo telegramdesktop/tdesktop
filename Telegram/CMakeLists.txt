@@ -957,6 +957,8 @@ PRIVATE
     dialogs/ui/dialogs_topics_view.h
     dialogs/ui/dialogs_video_userpic.cpp
     dialogs/ui/dialogs_video_userpic.h
+    dialogs/dialogs_loading_skeleton.cpp
+    dialogs/dialogs_loading_skeleton.h
     dialogs/dialogs_archive_slide.cpp
     dialogs/dialogs_archive_slide.h
     dialogs/dialogs_community_chats_list.cpp

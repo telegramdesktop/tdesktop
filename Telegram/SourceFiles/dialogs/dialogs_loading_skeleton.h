@@ -1,0 +1,27 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#pragma once
+
+#include <rpl/producer.h>
+
+namespace Ui {
+class RpWidget;
+} // namespace Ui
+
+namespace Main {
+class Session;
+} // namespace Main
+
+namespace Dialogs {
+
+void SetupLoadingSkeleton(
+	not_null<Ui::RpWidget*> parent,
+	not_null<Main::Session*> session,
+	rpl::producer<> dismiss);
+
+} // namespace Dialogs
