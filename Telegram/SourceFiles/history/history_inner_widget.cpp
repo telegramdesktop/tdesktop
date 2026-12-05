@@ -140,6 +140,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_menu_icons.h"
 
 #include <QtGui/QClipboard>
+#include <QtGui/QInputMethodEvent>
+#include <QtGui/QTextBlock>
+#include <QtGui/QTextLayout>
 #include <QtWidgets/QApplication>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QMimeData>
@@ -150,6 +153,16 @@ constexpr auto kScrollDateHideTimeout = 1000;
 constexpr auto kScrollDateHideOnDayCrossingTimeout = crl::time(3000);
 constexpr auto kUnloadHeavyPartsPages = 2;
 constexpr auto kClearUserpicsAfter = 50;
+
+[[nodiscard]] bool ImeEventProducesInput(
+		const QInputMethodEvent &e,
+		const QTextCursor &cursor) {
+	const auto layout = cursor.block().layout();
+	const auto preedit = layout ? layout->preeditAreaText() : QString();
+	return !e.commitString().isEmpty()
+		|| (e.preeditString() != preedit)
+		|| (e.replacementLength() > 0);
+}
 
 // Helper binary search for an item in a list that is not completely
 // above the given top of the visible area or below the given bottom of the visible area
@@ -434,6 +447,15 @@ HistoryInner::HistoryInner(
 	Assert(_theme != nullptr);
 
 	setAttribute(Qt::WA_AcceptTouchEvents);
+	setAttribute(Qt::WA_InputMethodEnabled);
+	_controller->imeCompositionStarts(
+	) | rpl::filter([=] {
+		return hasFocus();
+	}) | rpl::on_next([=] {
+		if (const auto field = _widget->imeRedirectField()) {
+			field->setFocusFast();
+		}
+	}, lifetime());
 
 	refreshAboutView();
 
@@ -4494,6 +4516,39 @@ void HistoryInner::keyPressEvent(QKeyEvent *e) {
 	} else {
 		e->ignore();
 	}
+}
+
+void HistoryInner::inputMethodEvent(QInputMethodEvent *e) {
+	const auto field = _widget->imeRedirectField();
+	if (!field) {
+		RpWidget::inputMethodEvent(e);
+		return;
+	}
+	const auto raw = field->rawTextEdit();
+	if (!ImeEventProducesInput(*e, raw->textCursor())) {
+		RpWidget::inputMethodEvent(e);
+		return;
+	}
+	field->setFocusFast();
+	QCoreApplication::sendEvent(raw, e);
+	e->accept();
+}
+
+QVariant HistoryInner::inputMethodQuery(Qt::InputMethodQuery query) const {
+	if (const auto field = _widget->imeRedirectField()) {
+		const auto raw = field->rawTextEdit();
+		if (query == Qt::ImCursorRectangle
+			|| query == Qt::ImAnchorRectangle) {
+			const auto rect = raw->inputMethodQuery(query).toRect();
+			return QRect(
+				mapFromGlobal(raw->mapToGlobal(rect.topLeft())),
+				rect.size());
+		}
+		return raw->inputMethodQuery(query);
+	} else if (query == Qt::ImEnabled) {
+		return false;
+	}
+	return RpWidget::inputMethodQuery(query);
 }
 
 void HistoryInner::markReadMetricsStale() {

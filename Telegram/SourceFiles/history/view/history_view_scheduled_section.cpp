@@ -1476,6 +1476,10 @@ void ScheduledWidget::listTryProcessKeyInput(not_null<QKeyEvent*> e) {
 	_composeControls->tryProcessKeyInput(e);
 }
 
+Ui::InputField *ScheduledWidget::listImeRedirectField() const {
+	return _composeControls ? _composeControls->imeRedirectField() : nullptr;
+}
+
 rpl::producer<Data::MessagesSlice> ScheduledWidget::listSource(
 		Data::MessagePosition aroundId,
 		int limitBefore,

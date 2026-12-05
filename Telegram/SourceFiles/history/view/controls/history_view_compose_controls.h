@@ -299,6 +299,7 @@ public:
 	bool handleCancelRequest();
 	[[nodiscard]] bool fieldTextEmpty() const;
 	void tryProcessKeyInput(not_null<QKeyEvent*> e);
+	[[nodiscard]] Ui::InputField *imeRedirectField() const;
 
 	[[nodiscard]] TextWithTags getTextWithAppliedMarkdown() const;
 	[[nodiscard]] Data::WebPageDraft webPageDraft() const;

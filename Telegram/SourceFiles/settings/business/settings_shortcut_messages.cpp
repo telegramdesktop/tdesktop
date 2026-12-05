@@ -118,6 +118,7 @@ private:
 	void listCancelRequest() override;
 	void listDeleteRequest() override;
 	void listTryProcessKeyInput(not_null<QKeyEvent*> e) override;
+	Ui::InputField *listImeRedirectField() const override;
 	rpl::producer<Data::MessagesSlice> listSource(
 		Data::MessagePosition aroundId,
 		int limitBefore,
@@ -879,6 +880,10 @@ void ShortcutMessages::listDeleteRequest() {
 
 void ShortcutMessages::listTryProcessKeyInput(not_null<QKeyEvent*> e) {
 	_composeControls->tryProcessKeyInput(e);
+}
+
+Ui::InputField *ShortcutMessages::listImeRedirectField() const {
+	return _composeControls ? _composeControls->imeRedirectField() : nullptr;
 }
 
 rpl::producer<Data::MessagesSlice> ShortcutMessages::listSource(
