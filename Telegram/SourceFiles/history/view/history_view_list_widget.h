@@ -48,6 +48,7 @@ class PopupMenu;
 class ChatTheme;
 class ElasticScroll;
 class PlainShadow;
+class InputField;
 struct ChatPaintContext;
 struct ChatPaintContextArgs;
 enum class TouchScrollState;
@@ -148,6 +149,9 @@ public:
 	virtual void listCancelRequest() = 0;
 	virtual void listDeleteRequest() = 0;
 	virtual void listTryProcessKeyInput(not_null<QKeyEvent*> e) = 0;
+	[[nodiscard]] virtual Ui::InputField *listImeRedirectField() const {
+		return nullptr;
+	}
 	virtual rpl::producer<Data::MessagesSlice> listSource(
 		Data::MessagePosition aroundId,
 		int limitBefore,
@@ -687,6 +691,8 @@ protected:
 	void paintEvent(QPaintEvent *e) override;
 	void focusInEvent(QFocusEvent *e) override;
 	void keyPressEvent(QKeyEvent *e) override;
+	void inputMethodEvent(QInputMethodEvent *e) override;
+	QVariant inputMethodQuery(Qt::InputMethodQuery query) const override;
 	void mousePressEvent(QMouseEvent *e) override;
 	void mouseMoveEvent(QMouseEvent *e) override;
 	void mouseReleaseEvent(QMouseEvent *e) override;
