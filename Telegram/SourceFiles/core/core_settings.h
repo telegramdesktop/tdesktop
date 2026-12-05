@@ -899,6 +899,7 @@ public:
 	[[nodiscard]] rpl::producer<bool> translateChatEnabledValue() const;
 	void setTranslateTo(LanguageId id);
 	[[nodiscard]] LanguageId translateTo() const;
+	[[nodiscard]] bool translateToChosen() const;
 	[[nodiscard]] rpl::producer<LanguageId> translateToValue() const;
 	void setSkipTranslationLanguages(std::vector<LanguageId> languages);
 	[[nodiscard]] std::vector<LanguageId> skipTranslationLanguages() const;
