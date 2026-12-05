@@ -7,11 +7,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/star_gift_resale_box.h"
 
+#include <ctime>
+#include <chrono>
+
+#include "base/timer.h"
 #include "boxes/star_gift_box.h"
 #include "boxes/star_gift_onchain_buy_box.h"
 #include "boxes/star_gift_onchain_sale_box.h"
 #include "boxes/transfer_gift_box.h"
 #include "chat_helpers/compose/compose_show.h"
+#include "core/application.h"
 #include "core/ui_integration.h"
 #include "data/stickers/data_custom_emoji.h"
 #include "data/data_peer.h"
@@ -32,6 +37,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
 #include "wallet/wallet_session.h"
+#include "window/window_controller.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat_helpers.h"
@@ -53,6 +59,40 @@ using Data::ResaleGiftsSort;
 using Data::ResaleGiftsFilter;
 using Data::ResaleGiftsDescriptor;
 //using Data::MyGiftsDescriptor;
+
+namespace Market = Data::ExternalGiftMarket;
+
+[[nodiscard]] Market::PreviewClock PreviewNow() {
+	return {
+		.unixSeconds = std::time(nullptr),
+		.monotonicMilliseconds = std::chrono::duration_cast<
+			std::chrono::milliseconds>(
+			std::chrono::steady_clock::now().time_since_epoch()).count(),
+	};
+}
+
+[[nodiscard]] Market::PreviewQuery PreviewQueryFor(
+		not_null<Window::SessionController*> window,
+		not_null<PeerData*> peer,
+		uint64 giftId,
+		const ResaleGiftsFilter &filter) {
+	return {
+		.scope = { uint64(window->session().userId().bare), giftId },
+		.session = reinterpret_cast<std::uintptr_t>(&window->session()),
+		.recipientSession = reinterpret_cast<std::uintptr_t>(
+			&peer->session()),
+		.selfRecipient = peer->isSelf()
+			&& window->window().sessionController() == window.get()
+			&& !window->window().locked()
+			&& !Core::App().passcodeLocked(),
+		.forCraft = filter.forCraft,
+		.starsOnly = filter.starsOnly,
+		.tonOnly = filter.tonOnly,
+		.fragmentOnly = filter.fragmentOnly,
+		.attributesSelected = !filter.attributes.empty(),
+		.sort = int(filter.sort),
+	};
+}
 
 [[nodiscard]] Text::String ResaleTabText(QString text) {
 	auto result = Text::String();
@@ -553,15 +593,22 @@ void GiftResaleBox(
 			st::boxTitle),
 		QMargins(st::boxRowPadding.left(), 0, st::boxRowPadding.right(), 0));
 
+	const auto withProvider = bool(
+		options.getgemsSource || options.getgemsPreview);
+	const auto nativeCount = [=](int count) {
+		const auto text = count < 0
+			? tr::lng_gift_getgems_native_unavailable(tr::now)
+			: count
+			? tr::lng_gift_resale_count(tr::now, lt_count, count)
+			: tr::lng_gift_resale_count_none(tr::now);
+		return withProvider
+			? tr::lng_gift_getgems_native_label(tr::now) + u" · "_q + text
+			: text;
+	};
 	const auto countLabel = titleWrap->add(
 		object_ptr<Ui::FlatLabel>(
 			titleWrap,
-			(descriptor.count
-				? tr::lng_gift_resale_count(
-					tr::now,
-					lt_count,
-					descriptor.count)
-				: tr::lng_gift_resale_count_none(tr::now)),
+			nativeCount(options.nativeUnavailable ? -1 : descriptor.count),
 			st::defaultFlatLabel),
 		QMargins(
 			st::boxRowPadding.left(),
@@ -596,14 +643,7 @@ void GiftResaleBox(
 		std::move(descriptor),
 		options,
 		nullptr,
-		[=](int count) {
-			countLabel->setText(count
-				? tr::lng_gift_resale_count(
-					tr::now,
-					lt_count,
-					count)
-				: tr::lng_gift_resale_count_none(tr::now));
-		});
+		[=](int count) { countLabel->setText(nativeCount(count)); });
 }
 
 } // namespace
@@ -681,8 +721,218 @@ void AddResaleGiftsList(
 		container->add(std::move(tabs.widget));
 	}
 
+	// An external advert must never enter the native invoice or craft list.
+	if (options.getgemsSource || options.getgemsPreview) {
+		const auto openingQuery = PreviewQueryFor(
+			window,
+			peer,
+			state->data.giftId,
+			state->filter.current());
+		if (Market::AllowedPreview(openingQuery)) {
+			const auto weak = base::make_weak(window);
+			const auto query = [=] {
+				const auto strong = weak.get();
+				if (!strong
+					|| strong->window().sessionController() != strong
+					|| strong->window().locked()
+					|| Core::App().passcodeLocked()
+					|| state->filter.current() != options.filter
+					|| state->data.giftId != openingQuery.scope.collection
+					|| reinterpret_cast<std::uintptr_t>(&strong->session())
+						!= openingQuery.session
+					|| uint64(strong->session().userId().bare)
+						!= openingQuery.scope.account) {
+					return Market::PreviewQuery{};
+				}
+				return openingQuery;
+			};
+			const auto coordinator = options.getgemsPreview
+				? options.getgemsPreview
+				: std::make_shared<Market::PreviewCoordinator>();
+			const auto preview = container->add(
+				object_ptr<VerticalLayout>(container));
+			const auto closeHandle = [=] {
+				auto closed = coordinator->takeClosedView();
+				if (closed && options.getgemsSource.close) {
+					options.getgemsSource.close(
+						closed->scope,
+						std::move(closed->handle));
+				}
+			};
+			preview->lifetime().add([coordinator, closeHandle] {
+				coordinator->cancel();
+				closeHandle();
+			});
+			const auto label = preview->add(
+				object_ptr<FlatLabel>(
+					preview,
+					tr::lng_gift_getgems_loading(),
+					st::craftYourListEmpty),
+				st::boxRowPadding);
+			const auto rowsLayout = preview->add(
+				object_ptr<VerticalLayout>(preview));
+			const auto more = preview->add(
+				object_ptr<RoundButton>(
+					preview,
+					tr::lng_gift_getgems_more(),
+					st::defaultActiveButton),
+				st::boxRowPadding);
+			more->hide();
+			const auto rowLabels = preview->lifetime().make_state<
+				std::vector<not_null<FlatLabel*>>>();
+			const auto invalidated = preview->lifetime().make_state<bool>(
+				false);
+			const auto sourceLifetime = preview->lifetime().make_state<
+				rpl::lifetime>();
+			const auto expiryTimer = preview->lifetime().make_state<
+				base::Timer>();
+			const auto clearRows = [=] {
+				for (const auto &row : *rowLabels) {
+					row->setText(QString());
+					row->setAccessibleName(QString());
+					row->setAccessibleDescription(QString());
+					row->hide();
+				}
+				rowLabels->clear();
+				more->hide();
+			};
+			const auto hide = [=] {
+				if (std::exchange(*invalidated, true)) return;
+				coordinator->cancel();
+				expiryTimer->cancel();
+				sourceLifetime->destroy();
+				clearRows();
+				label->setText(QString());
+				preview->hide();
+				closeHandle();
+			};
+			const auto refresh = [=] {
+				if (*invalidated) return;
+				const auto current = query();
+				const auto now = PreviewNow();
+				if (const auto catalog = coordinator->visible(current, now)) {
+					const auto loading = coordinator->pending(current, now);
+					const auto count = int(catalog->rows.size());
+					const auto countText = tr::lng_gift_getgems_preview_count(
+						tr::now,
+						lt_count,
+						count);
+					const auto suffix = loading
+						? tr::lng_gift_getgems_loading(tr::now)
+						: coordinator->capped()
+						? tr::lng_gift_getgems_capped(tr::now)
+						: coordinator->complete()
+						? (count
+							? tr::lng_gift_getgems_complete(tr::now)
+							: tr::lng_gift_getgems_empty(tr::now))
+						: QString();
+					label->setText(suffix.isEmpty()
+						? countText
+						: countText + u"\n"_q + suffix);
+					for (auto i = rowLabels->size();
+						i < catalog->rows.size();
+						++i) {
+						const auto &row = catalog->rows[i];
+						const auto raw = rowsLayout->add(
+							object_ptr<FlatLabel>(
+								rowsLayout,
+								tr::lng_gift_getgems_preview_row(
+									lt_gift,
+									rpl::single(QString::fromStdString(
+										Market::DisplayIdentity(row.gift))),
+									lt_price,
+									rpl::single(QString::fromStdString(
+										Market::DisplayNanoAmount(
+											row.price)))),
+								st::craftYourListEmpty),
+							st::boxRowPadding);
+						raw->setAccessibleDescription(
+							QString::fromStdString(row.gift));
+						rowLabels->push_back(raw);
+					}
+					more->setVisible(!loading
+						&& coordinator->hasMore()
+						&& bool(options.getgemsSource));
+				} else if (!Market::AllowedPreview(current)) {
+					hide();
+				} else if (!coordinator->pending(current, now)) {
+					clearRows();
+					label->setText(tr::lng_gift_getgems_unavailable(tr::now));
+					expiryTimer->cancel();
+					sourceLifetime->destroy();
+					closeHandle();
+				}
+			};
+			const auto load = [=](Market::PreviewTicket ticket) {
+				sourceLifetime->destroy();
+				options.getgemsSource.load(
+					ticket.query.scope,
+					ticket.handle,
+					ticket.continuation
+				) | rpl::take(1) | rpl::on_next(
+					crl::guard(
+						preview,
+						[=](std::optional<Market::CatalogWindow> result) {
+							if (!result
+								|| !coordinator->accept(
+										ticket,
+										query(),
+										std::move(*result),
+										PreviewNow())) {
+								coordinator->fail(ticket);
+							}
+							refresh();
+						}),
+					*sourceLifetime);
+			};
+			more->setClickedCallback(crl::guard(preview, [=] {
+				if (*invalidated || !options.getgemsSource) return;
+				if (const auto ticket = coordinator->next(
+						query(),
+						PreviewNow())) {
+					more->hide();
+					load(*ticket);
+				}
+				refresh();
+			}));
+			state->filter.changes() | rpl::on_next(hide, preview->lifetime());
+			window->window().sessionControllerValue() | rpl::on_next([=](
+					Window::SessionController *current) {
+				if (current != window.get()) {
+					hide();
+				}
+			}, preview->lifetime());
+			Core::App().passcodeLockValue() | rpl::on_next([=](bool locked) {
+				if (locked) hide();
+			}, preview->lifetime());
+			QObject::connect(
+				qApp,
+				&QGuiApplication::applicationStateChanged,
+				preview,
+				[=](Qt::ApplicationState state) {
+					if (state == Qt::ApplicationActive
+						&& !preview->isHidden()) {
+						refresh();
+					}
+				});
+			if (!*invalidated) {
+				expiryTimer->setCallback(refresh);
+				expiryTimer->callEach(crl::time(250));
+				if (options.getgemsPreview) {
+					refresh();
+				} else if (const auto ticket = coordinator->begin(
+						query(),
+						PreviewNow())) {
+					load(*ticket);
+				} else {
+					hide();
+				}
+			}
+		}
+	}
+
 	const auto session = &window->session();
-	state->filter.changes() | rpl::on_next([=](ResaleGiftsFilter value) {
+	const auto refreshNative = [=](ResaleGiftsFilter value) {
 		state->data.offset = QString();
 		state->loading = ResaleGiftsSlice(
 			session,
@@ -691,7 +941,8 @@ void AddResaleGiftsList(
 			QString()
 		) | rpl::on_next([=](ResaleGiftsDescriptor &&slice) {
 			state->loading.destroy();
-			if (slice.giftId) {
+			const auto valid = slice.giftId == state->data.giftId;
+			if (valid) {
 				PrepareResaleAttributes(slice, forCraft);
 				state->data = std::move(slice);
 			} else {
@@ -702,11 +953,19 @@ void AddResaleGiftsList(
 				state->data.offset.clear();
 			}
 			if (countChanged) {
-				countChanged(state->data.count);
+				countChanged(!valid
+					&& (options.getgemsSource || options.getgemsPreview)
+					? -1
+					: state->data.count);
 			}
 			state->updated.fire({});
 		});
-	}, container->lifetime());
+	};
+	state->filter.changes(
+	) | rpl::on_next(refreshNative, container->lifetime());
+	if (options.retryNativeOnOpen) {
+		refreshNative(state->filter.current());
+	}
 
 	session->data().giftUpdates(
 	) | rpl::on_next([=](const Data::GiftUpdate &update) {
@@ -836,6 +1095,8 @@ void AddResaleGiftsList(
 				container,
 				(forCraft
 					? tr::lng_gift_craft_search_none()
+					: (options.getgemsSource || options.getgemsPreview)
+					? tr::lng_gift_getgems_native_empty()
 					: tr::lng_gift_resale_search_none()),
 				st::craftYourListEmpty),
 			(st::boxRowPadding + QMargins(0, 0, 0, skip))),
@@ -881,31 +1142,212 @@ rpl::lifetime ShowStarGiftResale(
 		not_null<PeerData*> peer,
 		uint64 giftId,
 		QString title,
-		Fn<void()> finishRequesting) {
+		Fn<void()> finishRequesting,
+		GetgemsPreviewSource getgemsSource) {
 	const auto weak = base::make_weak(controller);
 	const auto session = &controller->session();
-	const auto options = LookupResaleGiftsOptions(peer, false);
-	return Data::ResaleGiftsSlice(
-		session,
-		giftId,
-		options.filter
-	) | rpl::on_next([=](ResaleGiftsDescriptor &&info) {
+	auto options = LookupResaleGiftsOptions(peer, false);
+	const auto openingQuery = getgemsSource
+		? PreviewQueryFor(controller, peer, giftId, options.filter)
+		: Market::PreviewQuery{};
+	if (Market::AllowedPreview(openingQuery)) {
+		options.getgemsSource = std::move(getgemsSource);
+	}
+	auto lifetime = rpl::lifetime();
+	const auto finish = [finishRequesting] {
 		if (const auto onstack = finishRequesting) {
 			onstack();
 		}
-		if (!ShouldShowResaleGifts(options, info)) {
-			return;
+	};
+	if (!options.getgemsSource) {
+		Data::ResaleGiftsSlice(
+			session,
+			giftId,
+			options.filter
+		) | rpl::on_next([=](ResaleGiftsDescriptor &&info) {
+			finish();
+			if (ShouldShowResaleGifts(options, info)) {
+				info.title = title;
+				if (const auto strong = weak.get()) {
+					strong->show(Box(
+						GiftResaleBox,
+						strong,
+						peer,
+						std::move(info),
+						options));
+				}
+			}
+		}, lifetime);
+		return lifetime;
+	}
+	struct Preflight {
+		rpl::lifetime loading;
+		base::Timer timer;
+		Market::OpeningCompletion opening;
+		Market::OpeningPhase nativePhase = Market::OpeningPhase::Pending;
+		Market::OpeningPhase providerPhase = Market::OpeningPhase::Pending;
+		std::optional<ResaleGiftsDescriptor> native;
+		std::shared_ptr<Market::PreviewCoordinator> preview
+			= std::make_shared<Market::PreviewCoordinator>();
+	};
+	const auto preflight = std::make_shared<Preflight>();
+	const auto weakState = std::weak_ptr<Preflight>(preflight);
+	const auto closePreview = [source = options.getgemsSource](
+			const auto &preview) {
+		preview->cancel();
+		auto closed = preview->takeClosedView();
+		if (source.close && closed) source.close(
+			closed->scope,
+			std::move(closed->handle));
+	};
+	lifetime.add([preflight, closePreview] {
+		if (preflight->opening.finish()) {
+			closePreview(preflight->preview);
+		}
+		preflight->timer.cancel();
+		preflight->loading.destroy();
+	});
+	const auto query = [=] {
+		const auto window = weak.get();
+		if (!window
+			|| window->window().sessionController() != window
+			|| window->window().locked()
+			|| Core::App().passcodeLocked()
+			|| reinterpret_cast<std::uintptr_t>(&window->session())
+				!= openingQuery.session
+			|| uint64(window->session().userId().bare)
+				!= openingQuery.scope.account) {
+			return Market::PreviewQuery{};
+		}
+		return openingQuery;
+	};
+	const auto complete = [=](
+			const std::shared_ptr<Preflight> &state,
+			Market::OpeningAction action) {
+		if (action == Market::OpeningAction::Wait
+			|| !state->opening.finish()) return;
+		auto withPreview = options;
+		const auto keepPreview = state->providerPhase
+			!= Market::OpeningPhase::Pending
+			&& (action == Market::OpeningAction::Native
+				|| action == Market::OpeningAction::Provider);
+		if (keepPreview) withPreview.getgemsPreview = state->preview;
+		else closePreview(state->preview);
+		state->timer.cancel();
+		state->loading.destroy();
+		auto info = state->native
+			? std::move(*state->native)
+			: ResaleGiftsDescriptor{};
+		if (action == Market::OpeningAction::Provider
+			&& (!info.giftId
+				|| state->nativePhase == Market::OpeningPhase::Pending)) {
+			info.giftId = giftId;
+			withPreview.nativeUnavailable = true;
+			withPreview.retryNativeOnOpen = state->nativePhase
+				== Market::OpeningPhase::Pending;
 		}
 		info.title = title;
-		if (const auto strong = weak.get()) {
-			strong->show(Box(
-				GiftResaleBox,
-				strong,
-				peer,
-				std::move(info),
-				options));
+		finish();
+		if (const auto strong = weak.get();
+				strong && Market::AllowedPreview(query())) {
+			if (action == Market::OpeningAction::Native
+				|| (action == Market::OpeningAction::Provider
+					&& Market::ShouldOpenPreview(
+						false,
+						state->preview.get(),
+						query(),
+						PreviewNow()))) {
+				strong->show(Box(
+					GiftResaleBox,
+					strong,
+					peer,
+					std::move(info),
+					withPreview));
+				return;
+			}
+		}
+		if (keepPreview) closePreview(state->preview);
+	};
+	preflight->timer.setCallback([=] {
+		if (const auto state = weakState.lock();
+				state && !state->opening.finished()) {
+			complete(state, Market::OpeningAction::Nothing);
 		}
 	});
+	preflight->timer.callOnce(crl::time(5000));
+	controller->window().sessionControllerValue(
+	) | rpl::on_next([=](Window::SessionController *current) {
+		if (current != controller.get()) {
+			if (const auto state = weakState.lock()) complete(
+				state,
+				Market::OpeningAction::Nothing);
+		}
+	}, preflight->loading);
+	Core::App().passcodeLockValue() | rpl::on_next([=](bool locked) {
+		if (locked) {
+			if (const auto state = weakState.lock()) complete(
+				state,
+				Market::OpeningAction::Nothing);
+		}
+	}, preflight->loading);
+	if (preflight->opening.finished()) return lifetime;
+	Data::ResaleGiftsSlice(
+		session,
+		giftId,
+		options.filter
+	) | rpl::take(1) | rpl::on_next([=](ResaleGiftsDescriptor &&info) {
+		const auto state = weakState.lock();
+		if (!state || state->opening.finished()) return;
+		const auto bound = info.giftId == giftId;
+		state->nativePhase = !bound ? Market::OpeningPhase::Failed
+			: ShouldShowResaleGifts(options, info)
+			? Market::OpeningPhase::Available
+			: Market::OpeningPhase::Empty;
+		if (bound) state->native = std::move(info);
+		complete(state, state->opening.updateNative(state->nativePhase));
+	}, preflight->loading);
+	if (preflight->opening.finished()) return lifetime;
+	if (const auto ticket = preflight->preview->begin(
+			query(),
+			PreviewNow())) {
+		options.getgemsSource.load(
+			ticket->query.scope,
+			{},
+			{}
+		) | rpl::take(1) | rpl::on_next([=](
+				std::optional<Market::CatalogWindow> result) {
+			const auto state = weakState.lock();
+			if (!state || state->opening.finished()) return;
+			const auto current = query();
+			const auto now = PreviewNow();
+			if (!result
+				|| !state->preview->accept(
+					*ticket,
+					current,
+					std::move(*result),
+					now)) {
+				state->preview->fail(*ticket);
+				state->providerPhase = Market::OpeningPhase::Failed;
+			} else {
+				state->providerPhase = Market::ShouldOpenPreview(
+					false,
+					state->preview.get(),
+					current,
+					now)
+					? Market::OpeningPhase::Available
+					: Market::OpeningPhase::Empty;
+			}
+			complete(
+				state,
+				state->opening.updateProvider(state->providerPhase));
+		}, preflight->loading);
+	} else {
+		preflight->providerPhase = Market::OpeningPhase::Failed;
+		complete(
+			preflight,
+			preflight->opening.updateProvider(preflight->providerPhase));
+	}
+	return lifetime;
 }
 
 } // namespace Ui
