@@ -1026,9 +1026,10 @@ def layout_errors(source, added_lines, path="", deletion_lines=()):
             node = node.parent
         previous = node.prev_named_sibling
         if previous is not None and previous.type == "comment":
-            if previous.start_point.row == previous.end_point.row:
+            comment_line = line_at(previous.start_byte)
+            if comment_line == line_at(previous.end_byte):
                 before = previous.prev_named_sibling
-                if before and before.end_point.row == previous.start_point.row:
+                if before and line_at(before.end_byte) == comment_line:
                     previous = before
         if previous is None or previous.type not in (
                 "declaration", "alias_declaration", "type_definition",

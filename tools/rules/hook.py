@@ -27,6 +27,11 @@ QT_TIMER = re.compile(r"\bQTimer\b")
 QUOTED_INCLUDE = re.compile(r'\s*#\s*include\s*(?=\0)')
 QT_TIMER_HEADER = re.compile(r'"(?:[^"\n]*/)?QTimer"')
 QT_TIMER_DIAGNOSTIC = "QTimer is banned -- use base::Timer from base/timer.h."
+ALPHA_SETTER = re.compile(r"(?:[.]|->)\s*(setAlphaF?)\s*\(")
+ALPHA_SUGGESTION = (
+    "For a QColor copy, consider const auto tinted = anim::with_alpha(color, factor)."
+    " It multiplies the existing alpha. Keep the setter if you need to replace"
+    " the alpha or mutate the original color.")
 ZERO_TIMER = re.compile(
     r"(?:[.]\s*|->\s*)call(?:Once|Each)"
     r"|\b(?:base\s*::\s*(?:call|fn)_delayed|QTimer\s*::\s*singleShot|startTimer)\b")
@@ -280,6 +285,12 @@ def staged():
         for number in zero_timer_lines(code, added_lines):
             print(f"{path}:{number}: {ZERO_TIMER_DIAGNOSTIC}", file=sys.stderr)
             bad += 1
+        changed = set(added_lines)
+        for setter in ALPHA_SETTER.finditer(code):
+            number = code.count("\n", 0, setter.start(1)) + 1
+            if number in changed:
+                print(f"{path}:{number}: warning: {setter[1]}()."
+                    f" {ALPHA_SUGGESTION}", file=sys.stderr)
         for number, line in lines:
             if uses_qtimer(line, code_lines[number - 1]):
                 print(f"{path}:{number}: {QT_TIMER_DIAGNOSTIC}", file=sys.stderr)
