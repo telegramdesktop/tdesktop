@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_news_feed.h"
 #include "apiwrap.h"
 #include "dialogs/dialogs_news_section.h"
+#include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "storage/storage_account.h"
 
@@ -18,6 +19,7 @@ namespace {
 
 constexpr auto kTranslationOfferAnswered
 	= "news_translation_offer_answered"_cs;
+constexpr auto kRefreshEach = 3600 * crl::time(1000);
 
 [[nodiscard]] NewsForYouSettings ParseForYou(
 		const MTPFeedSettings &settings) {
@@ -44,10 +46,10 @@ constexpr auto kTranslationOfferAnswered
 	return result;
 }
 
-[[nodiscard]] NewsAddedSources ParseSources(
+[[nodiscard]] const MTPFeedSettings &FeedSettings(
 		const MTPfeed_FeedMessages &result) {
-	return result.match([](const auto &data) {
-		return ParseSources(data.vsettings());
+	return result.match([](const auto &data) -> const MTPFeedSettings & {
+		return data.vsettings();
 	});
 }
 
@@ -70,7 +72,20 @@ std::optional<LanguageId> NewsLanguageId(const QString &code) {
 
 NewsSettings::NewsSettings(not_null<ApiWrap*> api)
 : _session(&api->session())
-, _api(&api->instance()) {
+, _api(&api->instance())
+, _refreshTimer([=] { reload(); }) {
+	_session->appConfig().received(
+	) | rpl::take(1) | rpl::map([=] {
+		return NewsAvailableValue(_session);
+	}) | rpl::flatten_latest(
+	) | rpl::on_next([=](bool available) {
+		if (available) {
+			reload();
+			_refreshTimer.callEach(kRefreshEach);
+		} else {
+			_refreshTimer.cancel();
+		}
+	}, _lifetime);
 }
 
 void NewsSettings::reload() {
@@ -87,6 +102,7 @@ void NewsSettings::reload() {
 		}
 		if (sourcesRevision > _sourcesApplied) {
 			_sourcesApplied = sourcesRevision;
+			_openAdded = result.data().is_open_added();
 			_sources = ParseSources(result);
 		}
 	}).fail([=](const MTP::Error &error) {
@@ -98,6 +114,7 @@ void NewsSettings::reload() {
 void NewsSettings::apply(const MTPFeedSettings &settings) {
 	++_revision;
 	_sourcesApplied = _sourcesIssued;
+	_openAdded = settings.data().is_open_added();
 	_forYou = ParseForYou(settings);
 	_sources = ParseSources(settings);
 }
@@ -106,8 +123,10 @@ void NewsSettings::applyFeed(
 		const MTPfeed_FeedMessages &result,
 		int revision) {
 	if (revision > _sourcesApplied) {
+		const auto &settings = FeedSettings(result);
 		_sourcesApplied = revision;
-		_sources = ParseSources(result);
+		_openAdded = settings.data().is_open_added();
+		_sources = ParseSources(settings);
 	}
 }
 
@@ -146,6 +165,7 @@ void NewsSettings::saveForYou(
 		}
 		auto parsed = ParseForYou(result);
 		if (_revision == revision) {
+			_openAdded = result.data().is_open_added();
 			_forYou = std::move(parsed);
 		} else if (latest && _forYou.current() != parsed) {
 			_api.request(base::take(_loadRequestId)).cancel();
@@ -206,9 +226,11 @@ void NewsSettings::saveSources(
 			_sourcesRequestId = 0;
 		}
 		if (_sourcesSavedIndex < index) {
+			const auto &settings = FeedSettings(result);
 			_sourcesSavedIndex = index;
 			_sourcesApplied = _sourcesIssued;
-			_sources = ParseSources(result);
+			_openAdded = settings.data().is_open_added();
+			_sources = ParseSources(settings);
 		}
 		if (const auto section = Dialogs::FindNewsSection(_session)) {
 			section->reloadAdded();
@@ -224,6 +246,17 @@ void NewsSettings::saveSources(
 			fail(error);
 		}
 	}).afterRequest(_sourcesRequestId).send();
+}
+
+void NewsSettings::saveSelectedTab(bool openAdded) {
+	_openAdded = openAdded;
+	_api.request(MTPfeed_SetSelectedTab(
+		MTP_bool(openAdded)
+	)).done([=](const MTPFeedSettings &result) {
+		_openAdded = result.data().is_open_added();
+	}).fail([=](const MTP::Error &error) {
+		CloseNewsOnError(_session, error);
+	}).send();
 }
 
 const std::optional<NewsForYouSettings> &NewsSettings::forYou() const {
@@ -242,6 +275,10 @@ const std::optional<NewsAddedSources> &NewsSettings::sources() const {
 auto NewsSettings::sourcesValue() const
 -> rpl::producer<std::optional<NewsAddedSources>> {
 	return _sources.value();
+}
+
+bool NewsSettings::openAdded() const {
+	return _openAdded;
 }
 
 int NewsSettings::nextSourcesRevision() {

@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/timer.h"
 #include "mtproto/sender.h"
 #include "spellcheck/spellcheck_types.h"
 
@@ -56,6 +57,7 @@ public:
 		std::optional<base::flat_set<int>> filterIds,
 		Fn<void()> done,
 		Fn<void(const MTP::Error &)> fail);
+	void saveSelectedTab(bool openAdded);
 
 	[[nodiscard]] const std::optional<NewsForYouSettings> &forYou() const;
 	[[nodiscard]] auto forYouValue() const
@@ -63,6 +65,7 @@ public:
 	[[nodiscard]] const std::optional<NewsAddedSources> &sources() const;
 	[[nodiscard]] auto sourcesValue() const
 	-> rpl::producer<std::optional<NewsAddedSources>>;
+	[[nodiscard]] bool openAdded() const;
 	[[nodiscard]] int nextSourcesRevision();
 
 	void answerTranslationOffer();
@@ -76,6 +79,7 @@ private:
 	rpl::variable<std::optional<NewsForYouSettings>> _forYou;
 	rpl::variable<std::optional<NewsAddedSources>> _sources;
 	rpl::event_stream<> _translationOfferAnswers;
+	base::Timer _refreshTimer;
 	mtpRequestId _loadRequestId = 0;
 	mtpRequestId _saveRequestId = 0;
 	mtpRequestId _sourcesRequestId = 0;
@@ -85,6 +89,9 @@ private:
 	int _sourcesSaveIndex = 0;
 	int _sourcesSavedIndex = 0;
 	bool _sourcesExcludeArchive = false;
+	bool _openAdded = false;
+
+	rpl::lifetime _lifetime;
 
 };
 

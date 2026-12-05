@@ -63,6 +63,7 @@ public:
 	}
 
 	[[nodiscard]] rpl::producer<> refreshed() const;
+	[[nodiscard]] rpl::producer<> received() const;
 	[[nodiscard]] rpl::producer<> value() const;
 
 	[[nodiscard]] bool newRequirePremiumFree() const;
@@ -207,6 +208,7 @@ private:
 	bool _pendingRefresh = false;
 	base::flat_map<QString, MTPJSONValue> _data;
 	rpl::event_stream<> _refreshed;
+	rpl::event_stream<> _notModified;
 
 	std::vector<QString> _ignoreRestrictionReasons;
 	rpl::event_stream<std::vector<QString>> _ignoreRestrictionChanges;

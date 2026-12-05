@@ -8,6 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_news_section.h"
 
 #include "api/api_news_feed.h"
+#include "api/api_news_settings.h"
+#include "apiwrap.h"
 #include "base/event_filter.h"
 #include "base/unique_qptr.h"
 #include "core/application.h"
@@ -525,6 +527,9 @@ NewsSection::NewsSection(
 		WatchTouchWindow(touches, window());
 	}, lifetime());
 
+	_active = controller->session().api().newsSettings().openAdded() ? 1 : 0;
+	_body->showTab(_active, anim::type::instant);
+
 	rpl::combine(
 		tr::lng_news_for_you(tr::marked),
 		tr::lng_news_added(tr::marked)
@@ -759,6 +764,7 @@ void NewsSection::showTab(int index) {
 		return;
 	}
 	_active = index;
+	controller()->session().api().newsSettings().saveSelectedTab(index == 1);
 	_strip->setActiveTab(QString::number(index));
 	_lists[index].list->start();
 	_body->showTab(index);

@@ -407,7 +407,9 @@ void AppConfig::refresh(bool force) {
 
 			DEBUG_LOG(("getAppConfig result handled."));
 			_refreshed.fire({});
-		}, [](const MTPDhelp_appConfigNotModified &) {});
+		}, [&](const MTPDhelp_appConfigNotModified &) {
+			_notModified.fire({});
+		});
 
 		if (base::take(_pendingRefresh)) {
 			refresh();
@@ -446,6 +448,10 @@ void AppConfig::updateIgnoredRestrictionReasons(std::vector<QString> was) {
 
 rpl::producer<> AppConfig::refreshed() const {
 	return _refreshed.events();
+}
+
+rpl::producer<> AppConfig::received() const {
+	return rpl::merge(_refreshed.events(), _notModified.events());
 }
 
 rpl::producer<> AppConfig::value() const {
