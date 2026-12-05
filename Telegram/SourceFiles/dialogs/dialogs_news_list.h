@@ -55,6 +55,7 @@ namespace Dialogs {
 class NewsAd;
 class NewsHiddenCard;
 class NewsInterestsBlock;
+class NewsTranslator;
 
 class NewsList final : public Ui::RpWidget {
 public:
@@ -120,6 +121,9 @@ private:
 	using Rows = std::vector<std::unique_ptr<Ui::NewsRow>>;
 
 	void subscribeToUpdates();
+	void setupTranslator();
+	void queueTranslate();
+	void translateSome();
 	void applyPage(const Api::NewsFeedPage &page);
 	void holdInterests();
 	void decideInterests();
@@ -143,6 +147,7 @@ private:
 	void applyRefresh();
 	void refreshPeer(not_null<PeerData*> peer);
 	void removePeer(not_null<PeerData*> peer);
+	void invalidateRows();
 	void placeRow(not_null<Ui::NewsRow*> row);
 	void removeRow(not_null<Ui::NewsRow*> row);
 	void clearData();
@@ -221,6 +226,7 @@ private:
 	const int _topSkip = 0;
 	std::unique_ptr<Api::NewsFeed> _feed;
 	std::unique_ptr<Ads> _ads;
+	std::unique_ptr<NewsTranslator> _translator;
 	QString _query;
 	Fn<bool()> _tabSelected;
 	Rows _rows;
@@ -273,6 +279,7 @@ private:
 	bool _receivedPage = false;
 	bool _readCheckQueued = false;
 	bool _readMetricsQueued = false;
+	bool _translateQueued = false;
 	bool _interestsAnswered = false;
 	bool _interestsFailed = false;
 	bool _interestsSaving = false;

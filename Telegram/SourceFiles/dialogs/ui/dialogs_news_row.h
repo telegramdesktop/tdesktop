@@ -34,6 +34,10 @@ class RippleAnimation;
 class SpoilerAnimation;
 } // namespace Ui
 
+namespace Dialogs {
+class NewsTranslator;
+} // namespace Dialogs
+
 namespace Dialogs::Ui {
 
 using namespace ::Ui;
@@ -125,6 +129,7 @@ struct NewsExpandedTextContext {
 	TextWithEntities text);
 [[nodiscard]] NewsPreviewMedia FindNewsPreviewMedia(
 	const HistoryItemsList &items);
+[[nodiscard]] bool NewsItemAvailable(not_null<HistoryItem*> item);
 [[nodiscard]] QString FormatNewsTime(
 	TimeId date,
 	TimeId now,
@@ -203,7 +208,7 @@ public:
 	void invalidateTime();
 	void revokeRestricted(not_null<const HistoryItem*> refreshed);
 
-	int resizeGetHeight(int width, bool expanded);
+	int resizeGetHeight(int width, bool expanded, NewsTranslator *translator);
 	[[nodiscard]] int height() const;
 	[[nodiscard]] int top() const;
 	void setTop(int top);
@@ -227,7 +232,7 @@ private:
 		int right = 0;
 	};
 
-	void prepare();
+	void prepare(NewsTranslator *translator);
 	void validateTime(TimeId now) const;
 	[[nodiscard]] Header countHeader(TimeId now) const;
 

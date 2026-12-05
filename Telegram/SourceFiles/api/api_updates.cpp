@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_chat_participants.h"
 #include "api/api_global_privacy.h"
 #include "api/api_news_feed.h"
+#include "api/api_news_settings.h"
 #include "api/api_ringtones.h"
 #include "api/api_text_entities.h"
 #include "api/api_transcribes.h"
@@ -1984,6 +1985,11 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 
 	case mtpc_updateReadFeed: {
 		session().api().newsReadMark().apply(update.c_updateReadFeed());
+	} break;
+
+	case mtpc_updateForYouSettings: {
+		session().api().newsSettings().apply(
+			update.c_updateForYouSettings().vsettings());
 	} break;
 
 	case mtpc_updateDialogUnreadMark: {

@@ -5269,6 +5269,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_news_interests_saved" = "Interests saved.";
 "lng_news_settings_title" = "News Settings";
 "lng_news_settings_interests_about" = "Posts on these topics appear in For You.";
+"lng_news_settings_translate_to" = "Translate posts to {language}";
+"lng_news_settings_translate" = "Translate Posts";
+"lng_news_settings_translate_skip" = "Don't translate posts in";
 "lng_news_settings_saved" = "**Settings saved**\nYou can change them here anytime.";
 "lng_news_rate_interesting" = "Interesting";
 "lng_news_rate_not_interested" = "Not interested";

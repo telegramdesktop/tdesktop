@@ -23,6 +23,10 @@ class SessionController;
 
 namespace Dialogs {
 
+class NewsPill;
+
+[[nodiscard]] QString NewsLanguageName(const QString &code);
+
 class NewsInterestsSelector final : public Ui::RpWidget {
 public:
 	NewsInterestsSelector(
@@ -38,8 +42,6 @@ protected:
 	int resizeGetHeight(int newWidth) override;
 
 private:
-	class Pill;
-
 	void refresh();
 	void applySelected();
 
@@ -47,8 +49,28 @@ private:
 	const ChatHelpers::PauseReason _pauseReason;
 	const not_null<rpl::variable<base::flat_set<int>>*> _selected;
 	std::vector<Api::NewsInterestCategory> _categories;
-	std::vector<base::unique_qptr<Pill>> _pills;
+	std::vector<base::unique_qptr<NewsPill>> _pills;
 	rpl::event_stream<> _layoutChanges;
+
+};
+
+class NewsLanguagesSelector final : public Ui::RpWidget {
+public:
+	NewsLanguagesSelector(
+		QWidget *parent,
+		not_null<rpl::variable<base::flat_set<QString>>*> selected,
+		Fn<void()> more);
+	~NewsLanguagesSelector();
+
+protected:
+	int resizeGetHeight(int newWidth) override;
+
+private:
+	void addPill(const QString &code);
+
+	const not_null<rpl::variable<base::flat_set<QString>>*> _selected;
+	std::vector<QString> _codes;
+	std::vector<base::unique_qptr<NewsPill>> _pills;
 
 };
 

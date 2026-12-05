@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_feed_events.h"
 #include "api/api_news_feed.h"
 #include "api/api_news_interests.h"
+#include "api/api_news_settings.h"
 #include "apiwrap.h"
 #include "base/call_delayed.h"
 #include "base/unixtime.h"
@@ -25,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_news_ad.h"
 #include "dialogs/dialogs_news_hidden_card.h"
 #include "dialogs/dialogs_news_interests.h"
+#include "dialogs/dialogs_news_translate.h"
 #include "dialogs/dialogs_quick_action.h"
 #include "history/view/history_view_context_menu.h"
 #include "history/view/history_view_element.h"
@@ -61,6 +63,8 @@ constexpr auto kKeepMediaScreens = 2;
 constexpr auto kLoadAheadHalfScreens = 9;
 constexpr auto kPortionHalfScreens = 7;
 constexpr auto kAdScreensBetween = 2;
+constexpr auto kTranslateRecognizeLimit = 10;
+constexpr auto kTranslateProcessLimit = 100;
 constexpr auto kCollapseDelay = crl::time(3000);
 constexpr auto kCollapseDuration = crl::time(150);
 
@@ -164,11 +168,7 @@ NewsList::NewsList(
 
 	Lang::Updated(
 	) | rpl::on_next([=] {
-		mutate([&] {
-			for (const auto &row : _rows) {
-				row->invalidate();
-			}
-		});
+		invalidateRows();
 	}, lifetime());
 
 	_controller->session().data().sessionDataAboutToBeCleared(
@@ -218,6 +218,7 @@ void NewsList::start() {
 			_interestsFailed = (status == Status::Failed);
 			decideInterests();
 		}, _dataLifetime);
+		setupTranslator();
 	}
 	requestAds();
 	checkPreload();
@@ -360,6 +361,91 @@ void NewsList::subscribeToUpdates() {
 			addLiveItems(items);
 		}, _dataLifetime);
 	}
+}
+
+void NewsList::setupTranslator() {
+	const auto session = &_controller->session();
+	const auto available = [=](not_null<HistoryItem*> item) {
+		const auto i = _byItem.find(item);
+		return (i != end(_byItem))
+			&& !i->second->covered()
+			&& Ui::NewsItemAvailable(item);
+	};
+	const auto visible = [=](not_null<HistoryItem*> item) {
+		const auto i = _byItem.find(item);
+		if (i == end(_byItem)) {
+			return false;
+		}
+		const auto top = i->second->top();
+		return (top < _visibleBottom)
+			&& (top + i->second->height() > _visibleTop);
+	};
+	const auto translated = [=](FullMsgId id) {
+		if (const auto item = session->data().message(id)) {
+			scheduleRefresh(item);
+		}
+	};
+	_translator = std::make_unique<NewsTranslator>(
+		session,
+		available,
+		visible,
+		translated,
+		[=] { queueTranslate(); });
+	auto &settings = session->api().newsSettings();
+	settings.reload();
+	settings.forYouValue(
+	) | rpl::map([](const std::optional<Api::NewsForYouSettings> &value) {
+		return value.value_or(Api::NewsForYouSettings());
+	}) | rpl::distinct_until_changed(
+	) | rpl::on_next([=](const Api::NewsForYouSettings &value) {
+		_translator->setRules(value);
+		if (!_rows.empty()) {
+			invalidateRows();
+		}
+	}, _dataLifetime);
+}
+
+void NewsList::queueTranslate() {
+	if (_translateQueued) {
+		return;
+	}
+	_translateQueued = true;
+	crl::on_main(this, [=] {
+		_translateQueued = false;
+		translateSome();
+	});
+}
+
+void NewsList::translateSome() {
+	if (!_translator) {
+		return;
+	}
+	auto recognized = 0;
+	const auto process = [&](not_null<HistoryItem*> item) {
+		if (recognized < kTranslateRecognizeLimit
+			&& _translator->process(item)) {
+			++recognized;
+		}
+	};
+	for (auto i = findRow(_visibleTop); i != end(_rows); ++i) {
+		const auto row = i->get();
+		if (row->top() >= _visibleBottom) {
+			break;
+		}
+		for (const auto &item : row->items()) {
+			process(item);
+		}
+	}
+	for (auto taken = 0; _translator->hasMisses(); ++taken) {
+		if (taken == kTranslateProcessLimit
+			|| recognized >= kTranslateRecognizeLimit) {
+			queueTranslate();
+			break;
+		} else if (const auto item = _translator->takeMiss()) {
+			process(item);
+		}
+	}
+	_translator->flush();
 }
 
 void NewsList::applyPage(const Api::NewsFeedPage &page) {
@@ -694,6 +780,14 @@ void NewsList::removePeer(not_null<PeerData*> peer) {
 	});
 }
 
+void NewsList::invalidateRows() {
+	mutate([&] {
+		for (const auto &row : _rows) {
+			row->invalidate();
+		}
+	});
+}
+
 void NewsList::placeRow(not_null<Ui::NewsRow*> row) {
 	if (_type == Api::NewsFeedType::ForYou) {
 		return;
@@ -767,6 +861,7 @@ void NewsList::clearData() {
 	_dataLifetime.destroy();
 	_feed = nullptr;
 	_ads = nullptr;
+	_translator = nullptr;
 	_adsReach = 0;
 	_readMetrics = nullptr;
 	_readMetricsQueued = false;
@@ -1738,7 +1833,7 @@ int NewsList::resizeGetHeight(int newWidth) {
 			card->show();
 			row->setCoverHeight(slot);
 		}
-		top += row->resizeGetHeight(newWidth, _expanded);
+		top += row->resizeGetHeight(newWidth, _expanded, _translator.get());
 		++walked;
 		if (!row->covered()) {
 			++posts;

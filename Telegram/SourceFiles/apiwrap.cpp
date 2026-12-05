@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_media.h"
 #include "api/api_news_feed.h"
 #include "api/api_news_interests.h"
+#include "api/api_news_settings.h"
 #include "api/api_peer_colors.h"
 #include "api/api_peer_photo.h"
 #include "api/api_polls.h"
@@ -289,6 +290,7 @@ ApiWrap::ApiWrap(not_null<Main::Session*> session)
 , _feedEvents(std::make_unique<Api::FeedEvents>(this))
 , _newsReadMark(std::make_unique<Api::NewsReadMark>(this))
 , _newsInterests(std::make_unique<Api::NewsInterests>(this))
+, _newsSettings(std::make_unique<Api::NewsSettings>(this))
 , _newsVisit(std::make_unique<Api::NewsVisit>())
 , _confirmPhone(std::make_unique<Api::ConfirmPhone>(this))
 , _peerPhoto(std::make_unique<Api::PeerPhoto>(this))
@@ -6152,6 +6154,10 @@ Api::NewsReadMark &ApiWrap::newsReadMark() {
 
 Api::NewsInterests &ApiWrap::newsInterests() {
 	return *_newsInterests;
+}
+
+Api::NewsSettings &ApiWrap::newsSettings() {
+	return *_newsSettings;
 }
 
 Api::NewsVisit &ApiWrap::newsVisit() {

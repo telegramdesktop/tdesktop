@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_photo.h"
 #include "data/data_photo_media.h"
 #include "data/data_session.h"
+#include "dialogs/dialogs_news_translate.h"
 #include "history/view/history_view_item_preview.h"
 #include "history/history.h"
 #include "history/history_item.h"
@@ -302,18 +303,35 @@ NewsPreviewMedia BlocksPreview(
 		const HistoryItemsList &items,
 		const QString &unavailable,
 		bool preview,
-		bool expanded) {
+		bool expanded,
+		NewsTranslator *translator) {
+	const auto process = [&](
+			not_null<HistoryItem*> item,
+			TextWithEntities text) {
+		return expanded
+			? NewsExpandedText(&item->history()->owner(), std::move(text))
+			: NewsPreviewText(std::move(text));
+	};
+	const auto translate = translator && translator->enabled();
+	auto joined = tr::marked();
 	for (const auto &item : items) {
-		auto text = expanded
-			? NewsExpandedText(
-				&item->history()->owner(),
-				item->originalText())
-			: NewsPreviewText(item->originalText());
-		if (!text.empty()) {
+		auto text = process(item, item->originalText());
+		if (text.empty()) {
+			continue;
+		} else if (!translate) {
 			return WithForwardedFrom(items, std::move(text));
 		}
+		auto translated = process(item, translator->lookup(item));
+		if (!joined.empty()) {
+			joined.append(QChar('\n'));
+		}
+		joined.append(translated.empty()
+			? std::move(text)
+			: std::move(translated));
 	}
-	if (!unavailable.isEmpty()) {
+	if (!joined.empty()) {
+		return WithForwardedFrom(items, std::move(joined));
+	} else if (!unavailable.isEmpty()) {
 		return NewsPreviewText(tr::marked(unavailable));
 	} else if (preview || items.empty()) {
 		return ForwardedFrom(items);
@@ -797,6 +815,10 @@ NewsPreviewMedia FindNewsPreviewMedia(const HistoryItemsList &items) {
 	return {};
 }
 
+bool NewsItemAvailable(not_null<HistoryItem*> item) {
+	return ItemUnavailableReason(item).isEmpty();
+}
+
 QString FormatNewsTime(TimeId date, TimeId now, TimeId *changes) {
 	const auto passed = std::max(now - date, TimeId(0));
 	const auto period = (passed < kHour)
@@ -1233,7 +1255,10 @@ void NewsRow::revokeRestricted(not_null<const HistoryItem*> refreshed) {
 	_mediaHeight = 0;
 }
 
-int NewsRow::resizeGetHeight(int width, bool expanded) {
+int NewsRow::resizeGetHeight(
+		int width,
+		bool expanded,
+		NewsTranslator *translator) {
 	if (_covered) {
 		return _height;
 	}
@@ -1249,7 +1274,7 @@ int NewsRow::resizeGetHeight(int width, bool expanded) {
 		_prepared = 0;
 	}
 	if (!_prepared) {
-		prepare();
+		prepare(translator);
 	} else if (width > 0 && _layoutWidth == width) {
 		return _height;
 	}
@@ -1396,7 +1421,7 @@ void NewsRow::unloadHeavyPart() {
 	_loading.destroy();
 }
 
-void NewsRow::prepare() {
+void NewsRow::prepare(NewsTranslator *translator) {
 	_prepared = 1;
 	_restricted.clear();
 	auto available = HistoryItemsList();
@@ -1429,7 +1454,8 @@ void NewsRow::prepare() {
 		available,
 		unavailable,
 		bool(_preview),
-		expanded);
+		expanded,
+		translator);
 	const auto views = expanded ? openItem()->viewsCount() : -1;
 	_viewsText = (views < 0)
 		? QString()

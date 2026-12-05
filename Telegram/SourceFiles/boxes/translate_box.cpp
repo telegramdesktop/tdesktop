@@ -568,6 +568,9 @@ object_ptr<BoxContent> EditSkipTranslationLanguages() {
 	};
 	auto result = Box(ChooseLanguageBox, std::move(title), [=](
 			std::vector<LanguageId> &&list) {
+		if (list.empty()) {
+			return;
+		}
 		Core::App().settings().setSkipTranslationLanguages(
 			std::move(list));
 		Core::App().saveSettingsDelayed();

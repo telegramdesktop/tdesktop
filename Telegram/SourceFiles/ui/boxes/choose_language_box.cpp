@@ -320,9 +320,7 @@ void FillChooseLanguageBox(
 			}) | ranges::views::transform([](const auto &row) {
 				return row->entity()->id();
 			}) | ranges::to_vector;
-			if (!result.empty()) {
-				callback(std::move(result));
-			}
+			callback(std::move(result));
 			box->closeBox();
 		});
 	}
@@ -411,7 +409,11 @@ void ChooseLanguagesBox(
 	FillChooseLanguageBox(
 		box,
 		std::move(title),
-		std::move(callback),
+		[=](std::vector<LanguageId> result) {
+			if (!result.empty()) {
+				callback(std::move(result));
+			}
+		},
 		std::vector<LanguageId>(),
 		true,
 		nullptr,

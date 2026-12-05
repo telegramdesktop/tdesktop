@@ -8,24 +8,80 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_news.h"
 
 #include "api/api_news_interests.h"
+#include "api/api_news_settings.h"
 #include "apiwrap.h"
 #include "core/application.h"
+#include "core/core_settings.h"
 #include "dialogs/dialogs_news_interests.h"
 #include "dialogs/dialogs_news_section.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "mainwidget.h"
 #include "settings/settings_common_session.h"
+#include "ui/boxes/choose_language_box.h"
+#include "ui/layers/generic_box.h"
+#include "ui/text/text_utilities.h"
+#include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/vertical_list.h"
 #include "window/window_session_controller.h"
 
+#include "styles/style_choose_date_time.h"
 #include "styles/style_layers.h"
+#include "styles/style_settings.h"
 
 namespace Settings {
 namespace {
+
+[[nodiscard]] QString DraftTranslateTo(
+		const Api::NewsForYouSettings &settings,
+		const QString &fallback) {
+	return settings.translateTo.isEmpty() ? fallback : settings.translateTo;
+}
+
+[[nodiscard]] std::optional<LanguageId> PickerLanguage(const QString &code) {
+	for (const auto id : Ui::TranslationLanguages()) {
+		if (id.twoLetterCode() == code) {
+			return id;
+		}
+	}
+	return std::nullopt;
+}
+
+[[nodiscard]] base::flat_set<QString> PickerCodes(
+		const std::vector<LanguageId> &ids) {
+	auto result = base::flat_set<QString>();
+	for (const auto id : ids) {
+		result.emplace(id.twoLetterCode());
+	}
+	return result;
+}
+
+template <typename Value>
+[[nodiscard]] base::flat_set<Value> ApplyChanges(
+		base::flat_set<Value> to,
+		const base::flat_set<Value> &was,
+		const base::flat_set<Value> &now) {
+	for (const auto &value : was) {
+		if (!now.contains(value)) {
+			to.remove(value);
+		}
+	}
+	for (const auto &value : now) {
+		if (!was.contains(value)) {
+			to.emplace(value);
+		}
+	}
+	return to;
+}
+
+[[nodiscard]] TextWithEntities TranslateToLink(const QString &code) {
+	return tr::link(tr::marked(
+		Dialogs::NewsLanguageName(code)
+	).append(Ui::Text::IconEmoji(&st::scheduleRepeatDropdownArrow)));
+}
 
 class News final : public Section<News> {
 public:
@@ -38,11 +94,22 @@ public:
 
 private:
 	void setupContent();
+	void setupTranslation(not_null<Ui::VerticalLayout*> container);
+	void applyForYou(const Api::NewsForYouSettings &value);
+	void chooseTranslateTo();
+	void chooseSkip();
 	void closeLater();
 	void save();
 
+	[[nodiscard]] Api::NewsForYouSettings chosenForYou() const;
+
 	rpl::variable<base::flat_set<int>> _chosen;
 	base::flat_set<int> _baseline;
+	std::optional<Api::NewsForYouSettings> _forYou;
+	QString _translateFallback;
+	rpl::variable<bool> _translate;
+	rpl::variable<QString> _translateTo;
+	rpl::variable<base::flat_set<QString>> _skip;
 	Fn<void()> _saved;
 
 };
@@ -124,18 +191,10 @@ void News::setupContent() {
 
 	interests->changes(
 	) | rpl::on_next([=] {
-		const auto &chosen = _chosen.current();
-		auto updated = interests->selected();
-		for (const auto id : _baseline) {
-			if (!chosen.contains(id)) {
-				updated.remove(id);
-			}
-		}
-		for (const auto id : chosen) {
-			if (!_baseline.contains(id)) {
-				updated.emplace(id);
-			}
-		}
+		auto updated = ApplyChanges(
+			interests->selected(),
+			_baseline,
+			_chosen.current());
 		_baseline = interests->selected();
 		_chosen = std::move(updated);
 	}, lifetime());
@@ -153,13 +212,171 @@ void News::setupContent() {
 	Ui::AddSkip(content);
 	Ui::AddDividerText(content, tr::lng_news_settings_interests_about());
 
+	setupTranslation(content);
+
 	Ui::ResizeFitChild(this, content);
 }
 
+void News::setupTranslation(not_null<Ui::VerticalLayout*> container) {
+	using ForYou = std::optional<Api::NewsForYouSettings>;
+
+	const auto settings = &controller()->session().api().newsSettings();
+	_translateFallback = Core::App().settings().translateTo().twoLetterCode();
+	if (const auto &value = settings->forYou()) {
+		applyForYou(*value);
+	} else {
+		settings->reload();
+	}
+
+	const auto wrap = container->add(
+		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+			container,
+			object_ptr<Ui::VerticalLayout>(container)));
+	wrap->toggle(_forYou.has_value(), anim::type::instant);
+	const auto content = wrap->entity();
+
+	Ui::AddSkip(content);
+	const auto title = content->add(
+		object_ptr<Ui::FlatLabel>(
+			content,
+			tr::lng_news_settings_translate_to(
+				lt_language,
+				_translateTo.value() | rpl::map(TranslateToLink),
+				tr::marked),
+			st::defaultSubsectionTitle),
+		st::defaultSubsectionTitlePadding);
+	title->setClickHandlerFilter([=](const auto &...) {
+		chooseTranslateTo();
+		return false;
+	});
+
+	const auto translate = content->add(
+		object_ptr<Ui::SettingsButton>(
+			content,
+			tr::lng_news_settings_translate(),
+			st::settingsButtonNoIcon)
+	)->toggleOn(_translate.value());
+	translate->toggledChanges(
+	) | rpl::on_next([=](bool toggled) {
+		_translate = toggled;
+	}, translate->lifetime());
+	Ui::AddSkip(content);
+
+	const auto skip = content->add(
+		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+			content,
+			object_ptr<Ui::VerticalLayout>(content)));
+	skip->toggle(_translate.current(), anim::type::instant);
+	skip->toggleOn(_translate.value());
+	const auto languages = skip->entity();
+	Ui::AddDivider(languages);
+	Ui::AddSkip(languages);
+	Ui::AddSubsectionTitle(languages, tr::lng_news_settings_translate_skip());
+	languages->add(
+		object_ptr<Dialogs::NewsLanguagesSelector>(
+			languages,
+			&_skip,
+			[=] { chooseSkip(); }),
+		st::boxRowPadding);
+	Ui::AddSkip(languages);
+
+	settings->forYouValue(
+	) | rpl::filter([](const ForYou &value) {
+		return value.has_value();
+	}) | rpl::on_next([=](const ForYou &value) {
+		applyForYou(*value);
+		wrap->show(anim::type::normal);
+	}, lifetime());
+}
+
+void News::applyForYou(const Api::NewsForYouSettings &value) {
+	const auto was = std::exchange(_forYou, value);
+	if (!was) {
+		_translate = !value.translateTo.isEmpty();
+		_translateTo = DraftTranslateTo(value, _translateFallback);
+		_skip = value.doNotTranslate;
+		return;
+	}
+	if (_translate.current() == !was->translateTo.isEmpty()) {
+		_translate = !value.translateTo.isEmpty();
+	}
+	if (_translateTo.current() == DraftTranslateTo(*was, _translateFallback)) {
+		_translateTo = DraftTranslateTo(value, _translateFallback);
+	}
+	_skip = ApplyChanges(
+		value.doNotTranslate,
+		was->doNotTranslate,
+		_skip.current());
+}
+
+void News::chooseTranslateTo() {
+	auto selected = std::vector<LanguageId>();
+	if (const auto id = PickerLanguage(_translateTo.current())) {
+		selected.push_back(*id);
+	}
+	controller()->show(Box(
+		Ui::ChooseLanguageBox,
+		tr::lng_languages(),
+		crl::guard(this, [=](std::vector<LanguageId> ids) {
+			Expects(!ids.empty());
+
+			_translateTo = ids.front().twoLetterCode();
+		}),
+		std::move(selected),
+		false,
+		nullptr));
+}
+
+void News::chooseSkip() {
+	auto selected = std::vector<LanguageId>();
+	for (const auto &code : _skip.current()) {
+		if (const auto id = PickerLanguage(code)) {
+			selected.push_back(*id);
+		}
+	}
+	const auto was = PickerCodes(selected);
+	controller()->show(Box(
+		Ui::ChooseLanguageBox,
+		tr::lng_translate_settings_choose(),
+		crl::guard(this, [=](std::vector<LanguageId> ids) {
+			_skip = ApplyChanges(_skip.current(), was, PickerCodes(ids));
+		}),
+		std::move(selected),
+		true,
+		nullptr));
+}
+
+Api::NewsForYouSettings News::chosenForYou() const {
+	return {
+		.translateTo = (_translate.current()
+			? _translateTo.current()
+			: QString()),
+		.doNotTranslate = _skip.current(),
+	};
+}
+
 void News::save() {
-	auto &interests = controller()->session().api().newsInterests();
-	if (_chosen.current() != interests.selected()) {
-		interests.save(_chosen.current(), std::move(_saved), nullptr);
+	auto &api = controller()->session().api();
+	auto &interests = api.newsInterests();
+	const auto chosen = _chosen.current();
+	const auto forYou = chosenForYou();
+	const auto saveInterests = (chosen != interests.selected());
+	const auto saveForYou = _forYou && (forYou != *_forYou);
+	const auto count = int(saveInterests) + int(saveForYou);
+	if (!count) {
+		return;
+	}
+	const auto left = std::make_shared<int>(count);
+	const auto done = [=, saved = std::move(_saved)] {
+		if (!--*left) {
+			saved();
+		}
+	};
+	if (saveInterests) {
+		interests.save(chosen, done, nullptr);
+	}
+	if (saveForYou) {
+		api.newsSettings().saveForYou(forYou, done, nullptr);
 	}
 }
 

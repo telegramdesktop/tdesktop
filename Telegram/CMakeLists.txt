@@ -207,6 +207,8 @@ PRIVATE
     api/api_news_feed.h
     api/api_news_interests.cpp
     api/api_news_interests.h
+    api/api_news_settings.cpp
+    api/api_news_settings.h
     api/api_peer_colors.cpp
     api/api_peer_colors.h
     api/api_peer_photo.cpp
@@ -1011,6 +1013,8 @@ PRIVATE
     dialogs/dialogs_news_list.h
     dialogs/dialogs_news_section.cpp
     dialogs/dialogs_news_section.h
+    dialogs/dialogs_news_translate.cpp
+    dialogs/dialogs_news_translate.h
     dialogs/dialogs_pinned_list.cpp
     dialogs/dialogs_pinned_list.h
     dialogs/dialogs_quick_action.cpp

@@ -1,0 +1,240 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#include "dialogs/dialogs_news_translate.h"
+
+#include "api/api_news_settings.h"
+#include "api/api_text_entities.h"
+#include "data/data_peer.h"
+#include "data/data_session.h"
+#include "history/history.h"
+#include "history/history_item.h"
+#include "history/history_item_components.h"
+#include "main/main_session.h"
+#include "spellcheck/platform/platform_language.h"
+
+namespace Dialogs {
+namespace {
+
+constexpr auto kCountLimit = 20;
+constexpr auto kLengthLimit = 32000;
+
+[[nodiscard]] TimeId Version(not_null<HistoryItem*> item) {
+	const auto edited = item->Get<HistoryMessageEdited>();
+	return edited ? edited->date : item->date();
+}
+
+} // namespace
+
+NewsTranslator::NewsTranslator(
+	not_null<Main::Session*> session,
+	Fn<bool(not_null<HistoryItem*>)> available,
+	Fn<bool(not_null<HistoryItem*>)> visible,
+	Fn<void(FullMsgId)> translated,
+	Fn<void()> missed)
+: _session(session)
+, _available(std::move(available))
+, _visible(std::move(visible))
+, _translated(std::move(translated))
+, _missed(std::move(missed))
+, _api(&session->mtp()) {
+}
+
+void NewsTranslator::setRules(const Api::NewsForYouSettings &settings) {
+	++_generation;
+	_to = settings.translateTo;
+	_skip.clear();
+	_misses.clear();
+	_held.clear();
+	const auto skip = [&](const QString &code) {
+		if (const auto id = Api::NewsLanguageId(code)) {
+			_skip.push_back(*id);
+		}
+	};
+	skip(_to);
+	for (const auto &code : settings.doNotTranslate) {
+		skip(code);
+	}
+}
+
+bool NewsTranslator::enabled() const {
+	return !_to.isEmpty();
+}
+
+TextWithEntities NewsTranslator::lookup(not_null<HistoryItem*> item) {
+	const auto &source = item->originalText();
+	if (_to.isEmpty()
+		|| source.text.isEmpty()
+		|| source.text.size() > kLengthLimit) {
+		return {};
+	}
+	const auto version = Version(item);
+	auto &entry = _entries[item->fullId()];
+	if (entry.version != version || entry.source != source) {
+		entry = Entry{ .source = source, .version = version };
+	}
+	if (entry.language && ranges::contains(_skip, *entry.language)) {
+		return {};
+	}
+	const auto i = entry.translations.find(_to);
+	if (i != end(entry.translations)) {
+		return i->second;
+	} else if (entry.submitted != _generation) {
+		entry.submitted = _generation;
+		entry.missed = true;
+		_misses.push_back(item->fullId());
+		_missed();
+	}
+	return {};
+}
+
+bool NewsTranslator::hasMisses() const {
+	return !_misses.empty();
+}
+
+HistoryItem *NewsTranslator::takeMiss() {
+	Expects(!_misses.empty());
+
+	const auto id = _misses.front();
+	_misses.pop_front();
+	return _session->data().message(id);
+}
+
+bool NewsTranslator::process(not_null<HistoryItem*> item) {
+	const auto i = _entries.find(item->fullId());
+	if (i == end(_entries) || !i->second.missed) {
+		return false;
+	}
+	auto &entry = i->second;
+	entry.missed = false;
+	if (entry.submitted != _generation
+		|| entry.version != Version(item)
+		|| entry.source != item->originalText()) {
+		return false;
+	} else if (!_available(item)) {
+		entry.submitted = -1;
+		return false;
+	}
+	const auto recognize = !entry.language;
+	if (recognize) {
+		entry.language = Platform::Language::Recognize(entry.source.text);
+	}
+	if (!ranges::contains(_skip, *entry.language)) {
+		hold(item->fullId(), int(entry.source.text.size()));
+	}
+	return recognize;
+}
+
+void NewsTranslator::flush() {
+	const auto shown = [&](FullMsgId id) {
+		const auto item = _session->data().message(id);
+		return item && _available(item) && _visible(item);
+	};
+	if (_misses.empty() || ranges::any_of(_held, shown)) {
+		send();
+	}
+}
+
+void NewsTranslator::hold(FullMsgId id, int length) {
+	if (ranges::contains(_held, id)) {
+		return;
+	}
+	auto total = length;
+	for (const auto &held : _held) {
+		total += int(_entries[held].source.text.size());
+	}
+	if (total > kLengthLimit) {
+		send();
+		total = length;
+	}
+	_held.push_back(id);
+	if (_held.size() == kCountLimit || total == kLengthLimit) {
+		send();
+	}
+}
+
+void NewsTranslator::send() {
+	auto posts = QVector<MTPInputFeedPost>();
+	auto sent = std::vector<Sent>();
+	auto length = 0;
+	for (const auto &id : base::take(_held)) {
+		const auto item = _session->data().message(id);
+		const auto i = _entries.find(id);
+		if (!item || i == end(_entries)) {
+			continue;
+		}
+		auto &entry = i->second;
+		if (entry.version != Version(item)
+			|| entry.source != item->originalText()
+			|| !entry.language
+			|| ranges::contains(_skip, *entry.language)) {
+			continue;
+		} else if (!_available(item)) {
+			entry.submitted = -1;
+			continue;
+		}
+		const auto size = int(entry.source.text.size());
+		if (posts.size() == kCountLimit || length + size > kLengthLimit) {
+			request(base::take(posts), base::take(sent));
+			length = 0;
+		}
+		posts.push_back(MTP_inputFeedPost(
+			item->history()->peer->input(),
+			MTP_int(item->id)));
+		sent.push_back({
+			.id = id,
+			.source = entry.source,
+			.version = entry.version,
+		});
+		length += size;
+	}
+	request(std::move(posts), std::move(sent));
+}
+
+void NewsTranslator::request(
+		QVector<MTPInputFeedPost> posts,
+		std::vector<Sent> sent) {
+	if (posts.empty()) {
+		return;
+	}
+	const auto generation = _generation;
+	const auto to = _to;
+	_api.request(MTPfeed_TranslatePosts(
+		MTP_vector<MTPInputFeedPost>(std::move(posts)),
+		MTP_string(to)
+	)).done([=](const MTPmessages_TranslatedText &result) {
+		apply(generation, to, sent, result.data().vresult().v);
+	}).send();
+}
+
+void NewsTranslator::apply(
+		int generation,
+		const QString &to,
+		const std::vector<Sent> &sent,
+		const QVector<MTPTextWithEntities> &list) {
+	if (_generation != generation) {
+		return;
+	}
+	const auto count = std::min(int(sent.size()), int(list.size()));
+	for (auto i = 0; i != count; ++i) {
+		const auto &post = sent[i];
+		const auto j = _entries.find(post.id);
+		if (j == end(_entries)
+			|| j->second.version != post.version
+			|| j->second.source != post.source) {
+			continue;
+		}
+		auto text = Api::ParseTextWithEntities(_session, list[i]);
+		const auto shown = !text.empty();
+		j->second.translations[to] = std::move(text);
+		if (shown) {
+			_translated(post.id);
+		}
+	}
+}
+
+} // namespace Dialogs

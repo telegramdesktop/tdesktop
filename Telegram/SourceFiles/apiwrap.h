@@ -106,6 +106,7 @@ class ReadMetrics;
 class FeedEvents;
 class NewsReadMark;
 class NewsInterests;
+class NewsSettings;
 class NewsVisit;
 class Usernames;
 class Websites;
@@ -514,6 +515,7 @@ public:
 	[[nodiscard]] Api::FeedEvents &feedEvents();
 	[[nodiscard]] Api::NewsReadMark &newsReadMark();
 	[[nodiscard]] Api::NewsInterests &newsInterests();
+	[[nodiscard]] Api::NewsSettings &newsSettings();
 	[[nodiscard]] Api::NewsVisit &newsVisit();
 	[[nodiscard]] Api::ConfirmPhone &confirmPhone();
 	[[nodiscard]] Api::PeerPhoto &peerPhoto();
@@ -905,6 +907,7 @@ private:
 	const std::unique_ptr<Api::FeedEvents> _feedEvents;
 	const std::unique_ptr<Api::NewsReadMark> _newsReadMark;
 	const std::unique_ptr<Api::NewsInterests> _newsInterests;
+	const std::unique_ptr<Api::NewsSettings> _newsSettings;
 	const std::unique_ptr<Api::NewsVisit> _newsVisit;
 	const std::unique_ptr<Api::ConfirmPhone> _confirmPhone;
 	const std::unique_ptr<Api::PeerPhoto> _peerPhoto;

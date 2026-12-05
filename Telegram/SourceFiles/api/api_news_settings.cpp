@@ -1,0 +1,143 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#include "api/api_news_settings.h"
+
+#include "api/api_news_feed.h"
+#include "apiwrap.h"
+
+namespace Api {
+namespace {
+
+[[nodiscard]] NewsForYouSettings ParseForYou(
+		const MTPFeedSettings &settings) {
+	const auto &data = settings.data();
+	auto result = NewsForYouSettings{
+		.translateTo = qs(data.vfor_you_translate_to_lang().value_or_empty()),
+	};
+	const auto codes = data.vfor_you_do_not_translate_langs().value_or_empty();
+	for (const auto &code : codes) {
+		result.doNotTranslate.emplace(qs(code));
+	}
+	return result;
+}
+
+} // namespace
+
+QString NewsLanguageCode(LanguageId id) {
+	const auto language = id.language();
+	return (language > QLocale::C)
+		? QLocale::languageToCode(language)
+		: QString();
+}
+
+std::optional<LanguageId> NewsLanguageId(const QString &code) {
+	const auto language = QLocale::codeToLanguage(code.section(u'-', 0, 0));
+	if (language <= QLocale::C) {
+		return std::nullopt;
+	}
+	return LanguageId{ language };
+}
+
+NewsSettings::NewsSettings(not_null<ApiWrap*> api)
+: _session(&api->session())
+, _api(&api->instance()) {
+}
+
+void NewsSettings::reload() {
+	if (_loadRequestId || _saveRequestId) {
+		return;
+	}
+	const auto revision = _revision;
+	_loadRequestId = _api.request(MTPfeed_GetSettings(
+	)).done([=](const MTPFeedSettings &result) {
+		_loadRequestId = 0;
+		if (_revision == revision) {
+			_forYou = ParseForYou(result);
+		}
+	}).fail([=](const MTP::Error &error) {
+		_loadRequestId = 0;
+		CloseNewsOnError(_session, error);
+	}).send();
+}
+
+void NewsSettings::apply(const MTPFeedSettings &settings) {
+	++_revision;
+	_forYou = ParseForYou(settings);
+}
+
+void NewsSettings::saveForYou(
+		NewsForYouSettings settings,
+		Fn<void()> done,
+		Fn<void()> fail) {
+	using Flag = MTPfeed_setForYouSettings::Flag;
+	const auto &current = _forYou.current();
+	const auto replaceExceptions = !current
+		|| (current->doNotTranslate != settings.doNotTranslate);
+	auto codes = QVector<MTPstring>();
+	if (replaceExceptions) {
+		codes.reserve(settings.doNotTranslate.size());
+		for (const auto &code : settings.doNotTranslate) {
+			codes.push_back(MTP_string(code));
+		}
+	}
+	const auto flags = (settings.translateTo.isEmpty()
+		? Flag()
+		: Flag::f_translate_to_lang)
+		| (replaceExceptions ? Flag::f_do_not_translate_langs : Flag());
+	const auto translateTo = settings.translateTo;
+	const auto revision = ++_revision;
+	_forYou = std::move(settings);
+	_saveRequestId = _api.request(MTPfeed_SetForYouSettings(
+		MTP_flags(flags),
+		MTP_string(translateTo),
+		MTP_vector<MTPstring>(std::move(codes))
+	)).done([=](const MTPFeedSettings &result, mtpRequestId requestId) {
+		const auto latest = (_saveRequestId == requestId);
+		if (latest) {
+			_saveRequestId = 0;
+		}
+		auto parsed = ParseForYou(result);
+		if (_revision == revision) {
+			_forYou = std::move(parsed);
+		} else if (latest && _forYou.current() != parsed) {
+			_api.request(base::take(_loadRequestId)).cancel();
+			reload();
+		}
+		if (done) {
+			done();
+		}
+	}).fail([=](const MTP::Error &error, mtpRequestId requestId) {
+		if (_saveRequestId == requestId) {
+			_saveRequestId = 0;
+		}
+		if (_revision == revision) {
+			saveFail(error);
+		}
+		if (fail) {
+			fail();
+		}
+	}).afterRequest(_saveRequestId).send();
+}
+
+const std::optional<NewsForYouSettings> &NewsSettings::forYou() const {
+	return _forYou.current();
+}
+
+auto NewsSettings::forYouValue() const
+-> rpl::producer<std::optional<NewsForYouSettings>> {
+	return _forYou.value();
+}
+
+void NewsSettings::saveFail(const MTP::Error &error) {
+	CloseNewsOnError(_session, error);
+	_forYou = std::nullopt;
+	_api.request(base::take(_loadRequestId)).cancel();
+	reload();
+}
+
+} // namespace Api

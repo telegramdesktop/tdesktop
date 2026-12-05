@@ -7,12 +7,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/dialogs_news_interests.h"
 
+#include "api/api_news_settings.h"
 #include "apiwrap.h"
 #include "data/stickers/data_custom_emoji.h"
 #include "data/data_session.h"
 #include "dialogs/ui/dialogs_news_row.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "ui/boxes/choose_language_box.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/text/text_custom_emoji.h"
 #include "ui/widgets/buttons.h"
@@ -21,31 +23,20 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_session_controller.h"
 
 #include "styles/style_basic.h"
+#include "styles/style_credits.h"
 #include "styles/style_dialogs.h"
 
 namespace Dialogs {
-namespace {
 
-constexpr auto kSaveShownDuration = crl::time(150);
-
-[[nodiscard]] int PillTitleLeft(bool emoji) {
-	const auto &padding = st::newsInterestsPillPadding;
-	return emoji
-		? (padding.left() + st::emojiSize + st::newsInterestsPillEmojiSkip)
-		: padding.right();
-}
-
-} // namespace
-
-class NewsInterestsSelector::Pill final : public Ui::RippleButton {
+class NewsPill final : public Ui::RippleButton {
 public:
-	Pill(
+	NewsPill(
 		QWidget *parent,
 		const Api::NewsInterestCategory &category,
 		not_null<Main::Session*> session,
 		Fn<bool()> paused);
+	NewsPill(QWidget *parent, const QString &title, bool dropdown);
 
-	[[nodiscard]] int id() const;
 	void setSelected(bool selected);
 
 	QAccessible::Role accessibilityRole() override;
@@ -56,23 +47,93 @@ protected:
 	QImage prepareRippleMask() const override;
 
 private:
-	const int _id = 0;
+	void init();
+
 	const QString _title;
 	const Fn<bool()> _paused;
 	std::unique_ptr<Ui::Text::CustomEmoji> _custom;
 	EmojiPtr _emoji = nullptr;
 	int _titleWidth = 0;
+	bool _dropdown = false;
 	bool _selected = false;
 
 };
 
-NewsInterestsSelector::Pill::Pill(
+namespace {
+
+constexpr auto kSaveShownDuration = crl::time(150);
+
+constexpr auto kCommonLanguages = std::array{
+	QLocale::English,
+	QLocale::Russian,
+	QLocale::Spanish,
+	QLocale::Persian,
+	QLocale::Arabic,
+	QLocale::French,
+	QLocale::German,
+	QLocale::Chinese,
+};
+
+[[nodiscard]] int PillTitleLeft(bool emoji) {
+	const auto &padding = st::newsInterestsPillPadding;
+	return emoji
+		? (padding.left() + st::emojiSize + st::newsInterestsPillEmojiSkip)
+		: padding.right();
+}
+
+[[nodiscard]] int PillDropdownWidth() {
+	const auto &dropdown = st::giftBoxResaleTabsDropdown;
+	return dropdown.padding.left()
+		+ dropdown.icon.width()
+		+ dropdown.padding.right();
+}
+
+[[nodiscard]] int LayoutPills(
+		const std::vector<base::unique_qptr<NewsPill>> &pills,
+		int newWidth) {
+	const auto height = st::newsInterestsPillHeight;
+	const auto skip = st::newsInterestsPillSkip;
+	const auto pillWidth = [&](const base::unique_qptr<NewsPill> &pill) {
+		return std::min(pill->naturalWidth(), newWidth);
+	};
+	auto y = 0;
+	for (auto from = begin(pills); from != end(pills);) {
+		auto till = from;
+		auto taken = 0;
+		for (; till != end(pills); ++till) {
+			const auto width = pillWidth(*till);
+			if (taken > 0 && taken + width > newWidth) {
+				break;
+			}
+			taken += width + skip;
+		}
+		auto x = (newWidth - (taken - skip)) / 2;
+		for (; from != till; ++from) {
+			const auto width = pillWidth(*from);
+			(*from)->resize(width, height);
+			(*from)->moveToLeft(x, y, newWidth);
+			x += width + skip;
+		}
+		y += height + skip;
+	}
+	return pills.empty() ? 0 : (y - skip);
+}
+
+} // namespace
+
+QString NewsLanguageName(const QString &code) {
+	const auto id = Api::NewsLanguageId(code);
+	return (id && Api::NewsLanguageCode(*id) == code)
+		? Ui::LanguageName(*id)
+		: code;
+}
+
+NewsPill::NewsPill(
 	QWidget *parent,
 	const Api::NewsInterestCategory &category,
 	not_null<Main::Session*> session,
 	Fn<bool()> paused)
 : RippleButton(parent, st::newsInterestsPillRipple)
-, _id(category.id)
 , _title(category.title)
 , _paused(std::move(paused))
 , _custom(category.emojiId
@@ -84,19 +145,28 @@ NewsInterestsSelector::Pill::Pill(
 	? Ui::Emoji::Find(category.emoji)
 	: nullptr)
 , _titleWidth(st::newsInterestsPillFont->width(_title)) {
+	init();
+}
+
+NewsPill::NewsPill(QWidget *parent, const QString &title, bool dropdown)
+: RippleButton(parent, st::newsInterestsPillRipple)
+, _title(title)
+, _titleWidth(st::newsInterestsPillFont->width(_title))
+, _dropdown(dropdown) {
+	init();
+}
+
+void NewsPill::init() {
 	setCursor(style::cur_pointer);
 	setAccessibleName(_title);
 	setNaturalWidth(PillTitleLeft(_custom || _emoji)
 		+ _titleWidth
+		+ (_dropdown ? PillDropdownWidth() : 0)
 		+ st::newsInterestsPillPadding.right());
 	resize(naturalWidth(), st::newsInterestsPillHeight);
 }
 
-int NewsInterestsSelector::Pill::id() const {
-	return _id;
-}
-
-void NewsInterestsSelector::Pill::setSelected(bool selected) {
+void NewsPill::setSelected(bool selected) {
 	if (_selected == selected) {
 		return;
 	}
@@ -105,15 +175,19 @@ void NewsInterestsSelector::Pill::setSelected(bool selected) {
 	update();
 }
 
-QAccessible::Role NewsInterestsSelector::Pill::accessibilityRole() {
-	return QAccessible::CheckBox;
+QAccessible::Role NewsPill::accessibilityRole() {
+	return _dropdown
+		? RippleButton::accessibilityRole()
+		: QAccessible::CheckBox;
 }
 
-Ui::AccessibilityState NewsInterestsSelector::Pill::accessibilityState() const {
-	return { .checkable = true, .checked = _selected };
+Ui::AccessibilityState NewsPill::accessibilityState() const {
+	return _dropdown
+		? RippleButton::accessibilityState()
+		: Ui::AccessibilityState{ .checkable = true, .checked = _selected };
 }
 
-void NewsInterestsSelector::Pill::paintEvent(QPaintEvent *e) {
+void NewsPill::paintEvent(QPaintEvent *e) {
 	auto p = Painter(this);
 	auto hq = PainterHighQualityEnabler(p);
 
@@ -161,7 +235,10 @@ void NewsInterestsSelector::Pill::paintEvent(QPaintEvent *e) {
 
 	const auto &font = st::newsInterestsPillFont;
 	const auto titleLeft = PillTitleLeft(_custom || _emoji);
-	const auto available = width() - titleLeft - padding.right();
+	const auto available = width()
+		- titleLeft
+		- (_dropdown ? PillDropdownWidth() : 0)
+		- padding.right();
 	p.setPen(fg);
 	p.setFont(font);
 	p.drawTextLeft(
@@ -169,9 +246,20 @@ void NewsInterestsSelector::Pill::paintEvent(QPaintEvent *e) {
 		(height() - font->height) / 2,
 		width(),
 		(_titleWidth > available) ? font->elided(_title, available) : _title);
+	if (_dropdown) {
+		const auto &dropdown = st::giftBoxResaleTabsDropdown;
+		const auto arrowLeft = titleLeft
+			+ std::min(_titleWidth, available)
+			+ dropdown.padding.left();
+		dropdown.icon.paint(
+			p,
+			arrowLeft,
+			(height() - dropdown.icon.height()) / 2,
+			width());
+	}
 }
 
-QImage NewsInterestsSelector::Pill::prepareRippleMask() const {
+QImage NewsPill::prepareRippleMask() const {
 	return Ui::RippleAnimation::RoundRectMask(size(), height() / 2);
 }
 
@@ -225,7 +313,7 @@ void NewsInterestsSelector::refresh() {
 				|| PowerSaving::On(PowerSaving::kEmojiChat);
 		};
 		for (const auto &category : _categories) {
-			auto pill = base::make_unique_q<Pill>(
+			auto pill = base::make_unique_q<NewsPill>(
 				this,
 				category,
 				session,
@@ -253,38 +341,70 @@ void NewsInterestsSelector::refresh() {
 
 void NewsInterestsSelector::applySelected() {
 	const auto &selected = _selected->current();
-	for (const auto &pill : _pills) {
-		pill->setSelected(selected.contains(pill->id()));
+	for (auto i = 0, count = int(_pills.size()); i != count; ++i) {
+		_pills[i]->setSelected(selected.contains(_categories[i].id));
 	}
 }
 
 int NewsInterestsSelector::resizeGetHeight(int newWidth) {
-	const auto height = st::newsInterestsPillHeight;
-	const auto skip = st::newsInterestsPillSkip;
-	const auto pillWidth = [&](const base::unique_qptr<Pill> &pill) {
-		return std::min(pill->naturalWidth(), newWidth);
-	};
-	auto y = 0;
-	for (auto from = begin(_pills); from != end(_pills);) {
-		auto till = from;
-		auto taken = 0;
-		for (; till != end(_pills); ++till) {
-			const auto width = pillWidth(*till);
-			if (taken > 0 && taken + width > newWidth) {
-				break;
-			}
-			taken += width + skip;
-		}
-		auto x = (newWidth - (taken - skip)) / 2;
-		for (; from != till; ++from) {
-			const auto width = pillWidth(*from);
-			(*from)->resize(width, height);
-			(*from)->moveToLeft(x, y, newWidth);
-			x += width + skip;
-		}
-		y += height + skip;
+	return LayoutPills(_pills, newWidth);
+}
+
+NewsLanguagesSelector::NewsLanguagesSelector(
+	QWidget *parent,
+	not_null<rpl::variable<base::flat_set<QString>>*> selected,
+	Fn<void()> more)
+: RpWidget(parent)
+, _selected(selected) {
+	auto pill = base::make_unique_q<NewsPill>(
+		this,
+		tr::lng_profile_action_short_more(tr::now),
+		true);
+	pill->setClickedCallback(std::move(more));
+	pill->show();
+	_pills.push_back(std::move(pill));
+
+	for (const auto language : kCommonLanguages) {
+		addPill(Api::NewsLanguageCode(LanguageId{ language }));
 	}
-	return _pills.empty() ? 0 : (y - skip);
+	_selected->value(
+	) | rpl::on_next([=](const base::flat_set<QString> &codes) {
+		const auto was = _codes.size();
+		for (const auto &code : codes) {
+			if (!ranges::contains(_codes, code)) {
+				addPill(code);
+			}
+		}
+		for (auto i = 0, count = int(_codes.size()); i != count; ++i) {
+			_pills[i]->setSelected(codes.contains(_codes[i]));
+		}
+		if (_codes.size() != was && width() > 0) {
+			resizeToWidth(width());
+		}
+	}, lifetime());
+}
+
+NewsLanguagesSelector::~NewsLanguagesSelector() = default;
+
+void NewsLanguagesSelector::addPill(const QString &code) {
+	auto pill = base::make_unique_q<NewsPill>(
+		this,
+		NewsLanguageName(code),
+		false);
+	pill->setClickedCallback([=] {
+		auto selected = _selected->current();
+		if (!selected.remove(code)) {
+			selected.emplace(code);
+		}
+		*_selected = std::move(selected);
+	});
+	pill->show();
+	_pills.insert(end(_pills) - 1, std::move(pill));
+	_codes.push_back(code);
+}
+
+int NewsLanguagesSelector::resizeGetHeight(int newWidth) {
+	return LayoutPills(_pills, newWidth);
 }
 
 NewsInterestsBlock::NewsInterestsBlock(
