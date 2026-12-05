@@ -23,7 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/effects/animations.h"
-#include "ui/effects/glare.h"
+#include "ui/effects/skeleton_glare.h"
 #include "ui/effects/skeleton_rows.h"
 #include "ui/layers/generic_box.h"
 #include "ui/widgets/fields/input_field.h"
@@ -48,8 +48,6 @@ namespace {
 constexpr auto kResolveDelay = crl::time(700);
 constexpr auto kLoadingTitleRatio = 0.45;
 constexpr auto kLoadingLineRatios = std::array{ 0.32, 0.58, 0.86 };
-constexpr auto kGlareTimeout = crl::time(1000);
-constexpr auto kGlareDuration = crl::time(1000);
 
 [[nodiscard]] const style::palette &DefaultPalette(bool dark) {
 	static auto cache = std::array<std::unique_ptr<style::palette>, 2>();
@@ -323,7 +321,6 @@ private:
 	void paintFrame(QPainter &p);
 	void paintContent(QPainter &p);
 	void paintLoading(QPainter &p, QRectF plate);
-	void paintGlare(QPainter &p, QRectF plate, int radius);
 	void clearLoading();
 	void validateGlare();
 	[[nodiscard]] QSize loadingSize() const;
@@ -349,7 +346,7 @@ private:
 	QSize _size;
 	QImage _from;
 	Ui::Animations::Simple _progress;
-	Ui::GlareEffect _glare;
+	Ui::Skeleton::Glare _glare;
 	rpl::event_stream<> _themeToggles;
 	rpl::event_stream<> _sourceRemovals;
 	rpl::lifetime _sourceLifetime;
@@ -404,16 +401,11 @@ QSize PreviewWidget::loadingSize() const {
 
 void PreviewWidget::clearLoading() {
 	_loading.reset();
-	_glare.animation.stop();
+	_glare.stop();
 }
 
 void PreviewWidget::validateGlare() {
-	_glare.width = _size.width();
-	_glare.validate(
-		DefaultPalette(_dark).msgInBg()->c,
-		[=] { update(); },
-		kGlareTimeout,
-		kGlareDuration);
+	_glare.validate(this, _size.width(), DefaultPalette(_dark).msgInBg()->c);
 }
 
 void PreviewWidget::setLoading(bool dark, bool captionAbove) {
@@ -627,30 +619,7 @@ void PreviewWidget::paintLoading(QPainter &p, QRectF plate) {
 	p.translate(plate.topLeft());
 	_loading->paint(p, _size.width());
 	p.restore();
-	paintGlare(p, plate, st::photoEditorLinkLoadingRadius);
-}
-
-void PreviewWidget::paintGlare(QPainter &p, QRectF plate, int radius) {
-	if (!_glare.glare.birthTime) {
-		return;
-	}
-	const auto progress = _glare.progress(crl::now());
-	if (progress < 0. || progress > 1.) {
-		return;
-	}
-	const auto width = float64(_glare.width);
-	const auto shift = plate.x()
-		- width
-		+ (plate.width() + width * 2) * progress;
-	auto path = QPainterPath();
-	path.addRoundedRect(plate, radius, radius);
-	p.save();
-	p.setClipPath(path);
-	p.drawTiledPixmap(
-		QRectF(shift, plate.y(), width, plate.height()),
-		_glare.pixmap,
-		QPointF());
-	p.restore();
+	_glare.paintRounded(p, plate, st::photoEditorLinkLoadingRadius);
 }
 
 void PreviewWidget::paintFrame(QPainter &p) {

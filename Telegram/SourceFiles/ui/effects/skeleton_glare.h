@@ -24,9 +24,13 @@ namespace Ui::Skeleton {
 
 class Glare final {
 public:
+	Glare() = default;
 	Glare(not_null<RpWidget*> widget, QColor background);
 
+	void validate(not_null<RpWidget*> widget, int width, QColor background);
+	void stop();
 	void paint(QPainter &p, QSize size) const;
+	void paintRounded(QPainter &p, QRectF rect, int radius) const;
 
 private:
 	GlareEffect _effect;
