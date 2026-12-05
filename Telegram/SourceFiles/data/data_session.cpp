@@ -107,6 +107,24 @@ namespace Test {
 namespace Data {
 namespace {
 
+[[nodiscard]] bool AllowsPhotoResize(const QByteArray &type) {
+	static constexpr auto kExcluded = std::array<std::string_view, 10>{
+		"telegram_background",
+		"telegram_channel_boost",
+		"telegram_chat",
+		"telegram_group_boost",
+		"telegram_livestream",
+		"telegram_megagroup",
+		"telegram_story",
+		"telegram_user",
+		"telegram_videochat",
+		"telegram_voicechat",
+	};
+	static_assert(std::ranges::is_sorted(kExcluded));
+	return !std::ranges::binary_search(kExcluded, std::string_view(type));
+}
+
+
 constexpr auto kNextForUpgradeGiftTimeout = 5 * crl::time(1000);
 constexpr auto kMaxServiceNotificationMessageSize = 4096;
 
@@ -4683,6 +4701,9 @@ void Session::webpageApplyFields(
 			&& resolvedPhoto
 			&& resolvedDocument->isVideoFile()
 			&& !resolvedDocument->hasThumbnail());
+	const auto allowPhotoResize = photo
+		&& !storyId
+		&& AllowsPhotoResize(data.vtype().value_or_empty());
 	webpageApplyFields(
 		page,
 		type,
@@ -4704,7 +4725,8 @@ void Session::webpageApplyFields(
 		qs(data.vauthor().value_or_empty()),
 		data.is_has_large_media(),
 		photoIsVideoCover,
-		pendingTill);
+		pendingTill,
+		allowPhotoResize);
 }
 
 void Session::webpageApplyFields(
@@ -4728,7 +4750,8 @@ void Session::webpageApplyFields(
 		const QString &author,
 		bool hasLargeMedia,
 		bool photoIsVideoCover,
-		TimeId pendingTill) {
+		TimeId pendingTill,
+		bool allowPhotoResize) {
 	const auto requestPending = (!page->pendingTill && pendingTill > 0);
 	const auto updatePhotoItems = _webpageItems.contains(page)
 		&& (page->photo != photo || page->collage.items != collage.items);
@@ -4755,7 +4778,8 @@ void Session::webpageApplyFields(
 		author,
 		hasLargeMedia,
 		photoIsVideoCover,
-		pendingTill);
+		pendingTill,
+		allowPhotoResize);
 	if (changed && updatePhotoItems) {
 		updateWebPagePhotoItems(page, previous);
 	}

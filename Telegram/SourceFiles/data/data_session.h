@@ -1155,7 +1155,8 @@ private:
 		const QString &author,
 		bool hasLargeMedia,
 		bool photoIsVideoCover,
-		TimeId pendingTill);
+		TimeId pendingTill,
+		bool allowPhotoResize = false);
 
 	void gameApplyFields(
 		not_null<GameData*> game,

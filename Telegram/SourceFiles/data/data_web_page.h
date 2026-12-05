@@ -123,7 +123,8 @@ struct WebPageData {
 		const QString &newAuthor,
 		bool newHasLargeMedia,
 		bool newPhotoIsVideoCover,
-		int newPendingTill);
+		int newPendingTill,
+		bool allowPhotoResize = false);
 
 	static void ApplyChanges(
 		not_null<Main::Session*> session,

@@ -290,7 +290,8 @@ bool WebPageData::applyChanges(
 		const QString &newAuthor,
 		bool newHasLargeMedia,
 		bool newPhotoIsVideoCover,
-		int newPendingTill) {
+		int newPendingTill,
+		bool allowPhotoResize) {
 	if (newPendingTill != 0
 		&& (!url.isEmpty() || failed)
 		&& (!pendingTill
@@ -326,8 +327,11 @@ bool WebPageData::applyChanges(
 		&& newPhoto;
 	if ((!allowLargeMediaDocument && newDocument)
 		|| !newCollage.items.empty()
-		|| !newPhoto
-		|| (hasSiteName + hasTitle + hasDescription < 2)) {
+		|| !newPhoto) {
+		newHasLargeMedia = false;
+	} else if (allowPhotoResize && (hasTitle || hasDescription)) {
+		newHasLargeMedia = true;
+	} else if (hasSiteName + hasTitle + hasDescription < 2) {
 		newHasLargeMedia = false;
 	}
 	if (!newDocument || !newDocument->isVideoFile() || !newPhoto) {
