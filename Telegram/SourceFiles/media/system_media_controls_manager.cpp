@@ -220,6 +220,7 @@ void SystemMediaControlsManager::syncPlayerStateToControls() {
 	if (!type) {
 		_cachedMediaView = nullptr;
 		_streamed = nullptr;
+		_lastAudioMsgId = AudioMsgId();
 		_controls->setEnabled(false);
 		_controls->clearMetadata();
 		return;
@@ -277,21 +278,21 @@ SystemMediaControlsManager::SystemMediaControlsManager()
 	mediaPlayer->updatedNotifier(
 	) | trackFilter | rpl::map([=](const TrackState &state) {
 		using namespace Media::Player;
-		if (_streamed) {
-			const auto &player = _streamed->player();
-			if (player.buffering() || !player.playing()) {
-				return PlaybackStatus::Paused;
-			}
-		}
-		if (IsStoppedOrStopping(state.state)) {
-			return PlaybackStatus::Stopped;
-		} else if (IsPausedOrPausing(state.state)) {
-			return PlaybackStatus::Paused;
-		}
-		return PlaybackStatus::Playing;
+		const auto waiting = _streamed
+			&& (_streamed->player().buffering()
+				|| !_streamed->player().playing());
+		const auto status = waiting
+			? PlaybackStatus::Paused
+			: IsStoppedOrStopping(state.state)
+			? PlaybackStatus::Stopped
+			: IsPausedOrPausing(state.state)
+			? PlaybackStatus::Paused
+			: PlaybackStatus::Playing;
+		return std::tuple(state.id.type(), status);
 	}) | rpl::distinct_until_changed(
-	) | rpl::on_next([=](PlaybackStatus status) {
-		if (_videoDelegate) {
+	) | rpl::on_next([=](AudioMsgId::Type type, PlaybackStatus status) {
+		if (_videoDelegate
+			|| (_lastAudioMsgId && _lastAudioMsgId.type() != type)) {
 			return;
 		}
 		_controls->setPlaybackStatus(status);
@@ -309,45 +310,42 @@ SystemMediaControlsManager::SystemMediaControlsManager()
 	}, _lifetime);
 
 	rpl::merge(
-		mediaPlayer->stops(AudioMsgId::Type::Song) | rpl::map_to(false),
-		mediaPlayer->startsPlay(AudioMsgId::Type::Song) | rpl::map_to(true),
-		mediaPlayer->stops(AudioMsgId::Type::Voice) | rpl::map_to(false),
-		mediaPlayer->startsPlay(AudioMsgId::Type::Voice) | rpl::map_to(true)
-	) | rpl::distinct_until_changed() | rpl::on_next([=](bool audio) {
-		if (_videoDelegate) {
+		mediaPlayer->startsPlay(AudioMsgId::Type::Song),
+		mediaPlayer->startsPlay(AudioMsgId::Type::Voice)
+	) | rpl::on_next([=] {
+		if (_videoDelegate || Core::App().passcodeLocked()) {
 			return;
 		}
 		const auto type = mediaPlayer->getActiveType();
-		_controls->setEnabled(audio);
-		if (audio) {
-			_controls->setIsNextEnabled(mediaPlayer->nextAvailable(type));
-			_controls->setIsPreviousEnabled(
-				mediaPlayer->previousAvailable(type));
-			_controls->setIsPlayPauseEnabled(true);
-			_controls->setIsStopEnabled(true);
-			_controls->setIsSeekEnabled(true);
-			_controls->setPlaybackStatus(PlaybackStatus::Playing);
-			_controls->updateDisplay();
-		} else {
-			_cachedMediaView = nullptr;
-			_streamed = nullptr;
-			_controls->clearMetadata();
-		}
-		_lifetimeDownload.destroy();
+		_controls->setEnabled(true);
+		_controls->setIsNextEnabled(mediaPlayer->nextAvailable(type));
+		_controls->setIsPreviousEnabled(mediaPlayer->previousAvailable(type));
+		_controls->setIsPlayPauseEnabled(true);
+		_controls->setIsStopEnabled(true);
+		_controls->setIsSeekEnabled(true);
+		_controls->setPlaybackStatus(PlaybackStatus::Playing);
+		_controls->updateDisplay();
 	}, _lifetime);
 
 	// _streamed and _cachedMediaView hold session-owned objects (the
 	// big file cache Database, the mtproto loader, DocumentData), so
 	// they must be dropped on every stop, even while a video delegate
-	// is active or when distinct_until_changed() swallows the event:
-	// on logout the player calls stopAndClear() while the session is
+	// is active: on logout the player calls stopAndClear() while the session is
 	// still alive, and destroying them later would touch freed memory.
 	rpl::merge(
 		mediaPlayer->stops(AudioMsgId::Type::Song),
-		mediaPlayer->stops(AudioMsgId::Type::Voice)
+		mediaPlayer->stops(AudioMsgId::Type::Voice),
+		mediaPlayer->tracksFinished(
+		) | rpl::filter([](AudioMsgId::Type type) {
+			return (type == AudioMsgId::Type::Voice);
+		}) | rpl::to_empty
 	) | rpl::on_next([=] {
+		_lifetimeDownload.destroy();
 		_cachedMediaView = nullptr;
 		_streamed = nullptr;
+		if (!_videoDelegate && !Core::App().passcodeLocked()) {
+			syncPlayerStateToControls();
+		}
 	}, _lifetime);
 
 	auto trackChanged = mediaPlayer->trackChanged(
