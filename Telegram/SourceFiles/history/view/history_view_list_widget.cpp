@@ -91,6 +91,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/reaction_fly_animation.h"
 #include "ui/layers/generic_box.h"
 #include "ui/toast/toast.h"
+#include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
 #include "ui/widgets/elastic_scroll.h"
 #include "ui/widgets/popup_menu.h"
@@ -109,7 +110,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 #include "styles/style_window.h" // columnMaximalWidthLeft
 
+#include <QtGui/QInputMethodEvent>
+#include <QtGui/QTextBlock>
+#include <QtGui/QTextLayout>
 #include <QtWidgets/QApplication>
+#include <QtCore/QCoreApplication>
 #include <QtCore/QMimeData>
 
 namespace HistoryView {
@@ -124,6 +129,16 @@ constexpr auto kScrollDateHideOnDayCrossingTimeout = crl::time(3000);
 constexpr auto kSendingLandingArmTimeout = crl::time(1000);
 constexpr auto kSendingLandingSettleTimeout = crl::time(600);
 constexpr auto kSendingLandingCheckDelay = crl::time(100);
+
+[[nodiscard]] bool ImeEventProducesInput(
+		const QInputMethodEvent &e,
+		const QTextCursor &cursor) {
+	const auto layout = cursor.block().layout();
+	const auto preedit = layout ? layout->preeditAreaText() : QString();
+	return !e.commitString().isEmpty()
+		|| (e.preeditString() != preedit)
+		|| (e.replacementLength() > 0);
+}
 
 [[nodiscard]] std::unique_ptr<TranslateTracker> MaybeTranslateTracker(
 		History *history) {
@@ -624,6 +639,7 @@ ListWidget::ListWidget(
 		[=] { mouseActionUpdate(QCursor::pos()); setCursor(_cursor); },
 		[=] { return window()->isActiveWindow(); }) {
 	setAttribute(Qt::WA_AcceptTouchEvents);
+	setAttribute(Qt::WA_InputMethodEnabled);
 	setMouseTracking(true);
 	setAccessibleName(tr::lng_sr_message_list(tr::now));
 	if (const auto scroll = _delegate->listScrollArea()) {
@@ -656,6 +672,15 @@ ListWidget::ListWidget(
 	_scrollDateHideTimer.setCallback([this] { scrollDateHideByTimer(); });
 
 	if (const auto window = controllerOrNull()) {
+		window->imeCompositionStarts(
+		) | rpl::filter([=] {
+			return hasFocus();
+		}) | rpl::on_next([=] {
+			if (const auto field = _delegate->listImeRedirectField()) {
+				field->setFocusFast();
+			}
+		}, lifetime());
+
 		using PlayRequest = ChatHelpers::EmojiInteractionPlayRequest;
 		window->emojiInteractions().playRequests(
 		) | rpl::filter([=](const PlayRequest &request) {
@@ -4439,6 +4464,39 @@ void ListWidget::keyPressEvent(QKeyEvent *e) {
 	} else {
 		e->ignore();
 	}
+}
+
+void ListWidget::inputMethodEvent(QInputMethodEvent *e) {
+	const auto field = _delegate->listImeRedirectField();
+	if (!field) {
+		RpWidget::inputMethodEvent(e);
+		return;
+	}
+	const auto raw = field->rawTextEdit();
+	if (!ImeEventProducesInput(*e, raw->textCursor())) {
+		RpWidget::inputMethodEvent(e);
+		return;
+	}
+	field->setFocusFast();
+	QCoreApplication::sendEvent(raw, e);
+	e->accept();
+}
+
+QVariant ListWidget::inputMethodQuery(Qt::InputMethodQuery query) const {
+	if (const auto field = _delegate->listImeRedirectField()) {
+		const auto raw = field->rawTextEdit();
+		if (query == Qt::ImCursorRectangle
+			|| query == Qt::ImAnchorRectangle) {
+			const auto rect = raw->inputMethodQuery(query).toRect();
+			return QRect(
+				mapFromGlobal(raw->mapToGlobal(rect.topLeft())),
+				rect.size());
+		}
+		return raw->inputMethodQuery(query);
+	} else if (query == Qt::ImEnabled) {
+		return false;
+	}
+	return RpWidget::inputMethodQuery(query);
 }
 
 auto ListWidget::scrollKeyEvents() const
