@@ -4033,8 +4033,7 @@ LaidOutBlock LayoutGroupedMediaBlock(
 				cell.cachedPreferredWidth = cellData.preferredWidth;
 				cell.cachedPreferredHeight = std::max(
 					displayLeaf.countHeight(
-						std::max(cellData.preferredWidth, 1),
-						true),
+						std::max(cellData.preferredWidth, 1)),
 					TextLineHeight(textStyle));
 			}
 			cellData.preferredHeight = cell.cachedPreferredHeight;
@@ -4085,9 +4084,7 @@ LaidOutBlock LayoutGroupedMediaBlock(
 				>= cellData.preferredWidth)
 				? cellData.preferredHeight
 				: std::max(
-					displayLeaf.countHeight(
-						cellData.cell->textWidth,
-						true),
+					displayLeaf.countHeight(cellData.cell->textWidth),
 					TextLineHeight(textStyle));
 			cellData.textHeight = ResolveEditableHeight(
 				naturalTextHeight,
