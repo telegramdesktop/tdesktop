@@ -37,10 +37,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document.h"
 #include "data/data_drafts.h"
 #include "data/data_folder.h"
-#include "data/data_groups.h"
 #include "data/data_forum.h"
 #include "data/data_forum_icons.h"
 #include "data/data_forum_topic.h"
+#include "data/data_groups.h"
 #include "data/data_histories.h"
 #include "data/data_media_types.h"
 #include "data/data_message_reactions.h"
@@ -82,8 +82,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_account.h"
 #include "ui/chat/chats_filter_tag.h"
 #include "ui/controls/delete_message_context_action.h"
-#include "ui/effects/loading_element.h"
 #include "ui/effects/ripple_animation.h"
+#include "ui/effects/skeleton_rows.h"
 #include "ui/effects/thanos_effect_session.h"
 #include "ui/text/text_options.h"
 #include "ui/text/text_utilities.h"
@@ -5364,7 +5364,7 @@ void InnerWidget::refreshEmpty() {
 		if ((!_searchLoading && !_searchWaiting) || !empty) {
 			_loadingAnimation.destroy();
 		} else if (!_loadingAnimation) {
-			_loadingAnimation = Ui::CreateLoadingDialogRowWidget(
+			_loadingAnimation = Ui::Skeleton::CreateDialogRowWidget(
 				this,
 				*_st,
 				2);

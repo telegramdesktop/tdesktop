@@ -5,7 +5,7 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
-#include "ui/effects/loading_element.h"
+#include "ui/effects/skeleton_rows.h"
 
 #include "base/object_ptr.h"
 #include "base/random.h"
@@ -19,19 +19,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_dialogs.h"
 #include "styles/style_widgets.h"
 
-namespace Ui {
+namespace Ui::Skeleton {
 
-LoadingLine::LoadingLine(int thickness, int skip, const QColor &color)
+Line::Line(int thickness, int skip, const QColor &color)
 : _thickness(thickness)
 , _skip(skip)
 , _color(color) {
 }
 
-int LoadingLine::height() const {
+int Line::height() const {
 	return _thickness + _skip;
 }
 
-void LoadingLine::paint(QPainter &p, int width) {
+void Line::paint(QPainter &p, int width) {
 	auto hq = PainterHighQualityEnabler(p);
 
 	p.setPen(Qt::NoPen);
@@ -42,26 +42,26 @@ void LoadingLine::paint(QPainter &p, int width) {
 
 namespace {
 
-class LoadingText final : public LoadingElement {
+class TextRow final {
 public:
-	LoadingText(const style::TextStyle &st);
+	TextRow(const style::TextStyle &st);
 
-	[[nodiscard]] int height() const override;
-	void paint(QPainter &p, int width) override;
+	[[nodiscard]] int height() const;
+	void paint(QPainter &p, int width);
 
 private:
 	const style::TextStyle &_st;
 
 };
 
-LoadingText::LoadingText(const style::TextStyle &st) : _st(st) {
+TextRow::TextRow(const style::TextStyle &st) : _st(st) {
 }
 
-int LoadingText::height() const {
-	return _st.lineHeight;
+int TextRow::height() const {
+	return _st.lineHeight ? _st.lineHeight : _st.font->height;
 }
 
-void LoadingText::paint(QPainter &p, int width) {
+void TextRow::paint(QPainter &p, int width) {
 	auto hq = PainterHighQualityEnabler(p);
 
 	p.setPen(Qt::NoPen);
@@ -96,58 +96,13 @@ void LoadingText::paint(QPainter &p, int width) {
 	return *item;
 }
 
-class LoadingPeerListItem final : public LoadingElement {
+class PeerRow final {
 public:
-	LoadingPeerListItem(const style::PeerListItem &st) : _st(st) {
-	}
-	LoadingPeerListItem(const style::DialogRow &st)
-	: _st(PeerListItemFromDialogRow(_lifetime, st)) {
-	}
+	explicit PeerRow(const style::PeerListItem &st);
+	explicit PeerRow(const style::DialogRow &st);
 
-	[[nodiscard]] int height() const override {
-		return _st.height;
-	}
-	void paint(QPainter &p, int width) override {
-		auto hq = PainterHighQualityEnabler(p);
-
-		const auto &style = _st.nameStyle;
-		const auto offset = -style.font->ascent
-			- (style.lineHeight - style.font->height);
-
-		p.setPen(Qt::NoPen);
-		p.setBrush(_st.button.textBgOver);
-
-		p.drawEllipse(
-			_st.photoPosition.x(),
-			_st.photoPosition.y(),
-			_st.photoSize,
-			_st.photoSize);
-
-		constexpr auto kNameWidth = 60;
-		constexpr auto kStatusWidth = 100;
-
-		const auto h1 = st::semiboldTextStyle.font->ascent;
-		p.drawRoundedRect(
-			_st.namePosition.x(),
-			_st.namePosition.y() + offset,
-			kNameWidth,
-			h1,
-			h1 / 2,
-			h1 / 2);
-
-		{
-			const auto h2 = st::defaultTextStyle.font->ascent;
-			const auto radius = h2 / 2;
-			const auto rect = QRect(
-				_st.statusPosition.x(),
-				_st.statusPosition.y() + offset,
-				kStatusWidth,
-				h2);
-			if (rect::bottom(rect) < height()) {
-				p.drawRoundedRect(rect, radius, radius);
-			}
-		}
-	}
+	[[nodiscard]] int height() const;
+	void paint(QPainter &p, int width);
 
 private:
 	rpl::lifetime _lifetime;
@@ -155,8 +110,59 @@ private:
 
 };
 
+PeerRow::PeerRow(const style::PeerListItem &st) : _st(st) {
+}
+PeerRow::PeerRow(const style::DialogRow &st)
+: _st(PeerListItemFromDialogRow(_lifetime, st)) {
+}
+
+int PeerRow::height() const {
+	return _st.height;
+}
+void PeerRow::paint(QPainter &p, int width) {
+	auto hq = PainterHighQualityEnabler(p);
+
+	const auto &style = _st.nameStyle;
+	const auto offset = -style.font->ascent
+		- (style.lineHeight - style.font->height);
+
+	p.setPen(Qt::NoPen);
+	p.setBrush(_st.button.textBgOver);
+
+	p.drawEllipse(
+		_st.photoPosition.x(),
+		_st.photoPosition.y(),
+		_st.photoSize,
+		_st.photoSize);
+
+	constexpr auto kNameWidth = 60;
+	constexpr auto kStatusWidth = 100;
+
+	const auto h1 = st::semiboldTextStyle.font->ascent;
+	p.drawRoundedRect(
+		_st.namePosition.x(),
+		_st.namePosition.y() + offset,
+		kNameWidth,
+		h1,
+		h1 / 2,
+		h1 / 2);
+
+	{
+		const auto h2 = st::defaultTextStyle.font->ascent;
+		const auto radius = h2 / 2;
+		const auto rect = QRect(
+			_st.statusPosition.x(),
+			_st.statusPosition.y() + offset,
+			kStatusWidth,
+			h2);
+		if (rect::bottom(rect) < height()) {
+			p.drawRoundedRect(rect, radius, radius);
+		}
+	}
+}
+
 template <typename Element, typename ...ElementArgs>
-object_ptr<Ui::RpWidget> CreateLoadingElementWidget(
+object_ptr<Ui::RpWidget> CreateRowsWidget(
 		not_null<Ui::RpWidget*> parent,
 		int lines,
 		QColor bg,
@@ -170,26 +176,23 @@ object_ptr<Ui::RpWidget> CreateLoadingElementWidget(
 		rpl::variable<bool> rtl;
 	};
 
-	const auto glare = widget->lifetime().make_state<Skeleton::Glare>(
-		raw,
-		bg);
+	const auto glare = widget->lifetime().make_state<Glare>(raw, bg);
 	const auto state = widget->lifetime().make_state<State>();
 	state->rtl = std::move(rtl);
 	state->rtl.value(
 	) | rpl::on_next([=] { raw->update(); }, raw->lifetime());
-	raw->resize(
-		raw->width(),
-		Element(std::forward<ElementArgs>(args)...).height() * lines);
+	const auto element = raw->lifetime().make_state<Element>(
+		std::forward<ElementArgs>(args)...);
+	raw->resize(raw->width(), element->height() * lines);
 
 	const auto draw = [=](QPainter &p) {
-		auto loading = Element(std::forward<ElementArgs>(args)...);
 		const auto countRows = lines;
 		for (auto i = 0; i < countRows; i++) {
 			const auto w = (i == countRows - 1)
 				? state->lastLineWidth
 				: raw->width();
-			loading.paint(p, w);
-			p.translate(0, loading.height());
+			element->paint(p, w);
+			p.translate(0, element->height());
 		}
 		p.resetTransform();
 
@@ -210,9 +213,9 @@ object_ptr<Ui::RpWidget> CreateLoadingElementWidget(
 
 	widget->widthValue(
 	) | rpl::on_next([=](int width) {
-		if (width) {
-			state->lastLineWidth = (width / 4) + base::RandomIndex(width / 2);
-		}
+		state->lastLineWidth = (width < 2)
+			? width
+			: (width / 4) + base::RandomIndex(width / 2);
 	}, widget->lifetime());
 
 	return widget;
@@ -220,12 +223,12 @@ object_ptr<Ui::RpWidget> CreateLoadingElementWidget(
 
 } // namespace
 
-object_ptr<Ui::RpWidget> CreateLoadingTextWidget(
+object_ptr<Ui::RpWidget> CreateTextWidget(
 		not_null<Ui::RpWidget*> parent,
 		const style::TextStyle &st,
 		int lines,
 		rpl::producer<bool> rtl) {
-	return CreateLoadingElementWidget<LoadingText>(
+	return CreateRowsWidget<TextRow>(
 		parent,
 		lines,
 		st::dialogsBg->c,
@@ -233,12 +236,12 @@ object_ptr<Ui::RpWidget> CreateLoadingTextWidget(
 		st);
 }
 
-object_ptr<Ui::RpWidget> CreateLoadingPeerListItemWidget(
+object_ptr<Ui::RpWidget> CreatePeerRows(
 		not_null<Ui::RpWidget*> parent,
 		const style::PeerListItem &st,
 		int lines,
 		std::optional<QColor> bgOverride) {
-	return CreateLoadingElementWidget<LoadingPeerListItem>(
+	return CreateRowsWidget<PeerRow>(
 		parent,
 		lines,
 		bgOverride.value_or(st::dialogsBg->c),
@@ -246,11 +249,11 @@ object_ptr<Ui::RpWidget> CreateLoadingPeerListItemWidget(
 		st);
 }
 
-object_ptr<Ui::RpWidget> CreateLoadingDialogRowWidget(
+object_ptr<Ui::RpWidget> CreateDialogRowWidget(
 		not_null<Ui::RpWidget*> parent,
 		const style::DialogRow &st,
 		int lines) {
-	return CreateLoadingElementWidget<LoadingPeerListItem>(
+	return CreateRowsWidget<PeerRow>(
 		parent,
 		lines,
 		st::dialogsBg->c,
@@ -258,4 +261,4 @@ object_ptr<Ui::RpWidget> CreateLoadingDialogRowWidget(
 		st);
 }
 
-} // namespace Ui
+} // namespace Ui::Skeleton

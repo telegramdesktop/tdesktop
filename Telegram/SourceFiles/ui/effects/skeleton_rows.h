@@ -17,23 +17,17 @@ struct DialogRow;
 } // namespace style
 
 namespace Ui {
-
 class RpWidget;
+} // namespace Ui
 
-class LoadingElement {
+namespace Ui::Skeleton {
+
+class Line final {
 public:
-	virtual ~LoadingElement() = default;
+	Line(int thickness, int skip, const QColor &color);
 
-	[[nodiscard]] virtual int height() const = 0;
-	virtual void paint(QPainter &p, int width) = 0;
-};
-
-class LoadingLine final : public LoadingElement {
-public:
-	LoadingLine(int thickness, int skip, const QColor &color);
-
-	[[nodiscard]] int height() const override;
-	void paint(QPainter &p, int width) override;
+	[[nodiscard]] int height() const;
+	void paint(QPainter &p, int width);
 
 private:
 	const int _thickness;
@@ -42,21 +36,21 @@ private:
 
 };
 
-object_ptr<Ui::RpWidget> CreateLoadingTextWidget(
+object_ptr<Ui::RpWidget> CreateTextWidget(
 	not_null<Ui::RpWidget*> parent,
 	const style::TextStyle &st,
 	int lines,
 	rpl::producer<bool> rtl);
 
-object_ptr<Ui::RpWidget> CreateLoadingPeerListItemWidget(
+object_ptr<Ui::RpWidget> CreatePeerRows(
 	not_null<Ui::RpWidget*> parent,
 	const style::PeerListItem &st,
 	int lines,
 	std::optional<QColor> bgOverride);
 
-object_ptr<Ui::RpWidget> CreateLoadingDialogRowWidget(
+object_ptr<Ui::RpWidget> CreateDialogRowWidget(
 	not_null<Ui::RpWidget*> parent,
 	const style::DialogRow &st,
 	int lines);
 
-} // namespace Ui
+} // namespace Ui::Skeleton

@@ -49,7 +49,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/labeled_emoji_tabs.h"
 #include "ui/controls/send_button.h"
 #include "ui/effects/ripple_animation.h"
-#include "ui/effects/skeleton_animation.h"
+#include "ui/effects/skeleton_label.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/custom_emoji_helper.h"
 #include "ui/text/custom_emoji_text_badge.h"
@@ -515,7 +515,7 @@ private:
 	int _dividerTop = 0;
 	CardState _state = CardState::Waiting;
 	ComposeAiRichBody *_richBody = nullptr;
-	Ui::SkeletonAnimation _skeleton;
+	Ui::Skeleton::Label _skeleton;
 	std::array<Ui::Text::SpecialColor, 2> _diffColors;
 
 };

@@ -9,7 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "lang/lang_keys.h"
 #include "ui/boxes/choose_language_box.h"
-#include "ui/effects/loading_element.h"
+#include "ui/effects/skeleton_rows.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/buttons.h"
@@ -199,7 +199,7 @@ void TranslateBoxContent(
 	container->resizeToWidth(box->width());
 	const auto loading = box->addRow(object_ptr<SlideWrap<RpWidget>>(
 		box,
-		CreateLoadingTextWidget(
+		Ui::Skeleton::CreateTextWidget(
 			box,
 			st::aboutLabel.style,
 			std::min(original->entity()->height() / lineHeight, kMaxLines),

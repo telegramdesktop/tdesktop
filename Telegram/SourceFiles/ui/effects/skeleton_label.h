@@ -11,12 +11,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/animations.h"
 
 namespace Ui {
-
 class FlatLabel;
+} // namespace Ui
 
-class SkeletonAnimation final {
+namespace Ui::Skeleton {
+
+class Label final {
 public:
-	explicit SkeletonAnimation(not_null<FlatLabel*> label);
+	explicit Label(not_null<FlatLabel*> label);
 
 	void start();
 	void stop();
@@ -34,4 +36,4 @@ private:
 
 };
 
-} // namespace Ui
+} // namespace Ui::Skeleton

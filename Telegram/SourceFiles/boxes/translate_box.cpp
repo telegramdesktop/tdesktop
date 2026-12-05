@@ -30,7 +30,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/sender.h"
 #include "spellcheck/platform/platform_language.h"
 #include "ui/boxes/choose_language_box.h"
-#include "ui/effects/loading_element.h"
+#include "ui/effects/skeleton_rows.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/labels.h"
@@ -356,7 +356,7 @@ bool ShowRichArticlePage(
 	constexpr auto kMaxLines = 3;
 	const auto loading = box->addRow(object_ptr<SlideWrap<RpWidget>>(
 		box,
-		CreateLoadingTextWidget(
+		Ui::Skeleton::CreateTextWidget(
 			box,
 			st::aboutLabel.style,
 			kMaxLines,

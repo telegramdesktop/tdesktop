@@ -75,10 +75,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/ton_common.h"
 #include "ui/controls/userpic_button.h"
 #include "ui/effects/credits_graphics.h"
-#include "ui/effects/loading_element.h"
 #include "ui/effects/premium_graphics.h"
 #include "ui/effects/premium_stars_colored.h"
 #include "ui/effects/premium_top_bar.h"
+#include "ui/effects/skeleton_rows.h"
 #include "ui/effects/toggle_arrow.h"
 #include "ui/image/image_prepare.h"
 #include "ui/layers/generic_box.h"
@@ -680,7 +680,7 @@ void FillCreditOptions(
 				rpl::never<QString>(),
 				st);
 			owned->setAttribute(Qt::WA_TransparentForMouseEvents);
-			auto loadingLeft = Ui::CreateLoadingTextWidget(
+			auto loadingLeft = Ui::Skeleton::CreateTextWidget(
 				owned,
 				st.style,
 				1,

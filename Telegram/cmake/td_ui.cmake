@@ -635,8 +635,8 @@ PRIVATE
     ui/effects/glare.h
     ui/effects/layer_backdrop.cpp
     ui/effects/layer_backdrop.h
-    ui/effects/loading_element.cpp
-    ui/effects/loading_element.h
+    ui/effects/skeleton_rows.cpp
+    ui/effects/skeleton_rows.h
     ui/effects/ministar_particles.cpp
     ui/effects/ministar_particles.h
     ui/effects/outline_segments.cpp
@@ -679,8 +679,8 @@ PRIVATE
     ui/effects/round_checkbox.h
     ui/effects/scroll_content_shadow.cpp
     ui/effects/scroll_content_shadow.h
-    ui/effects/skeleton_animation.cpp
-    ui/effects/skeleton_animation.h
+    ui/effects/skeleton_label.cpp
+    ui/effects/skeleton_label.h
     ui/effects/skeleton_glare.cpp
     ui/effects/skeleton_glare.h
     ui/effects/shake_animation.cpp

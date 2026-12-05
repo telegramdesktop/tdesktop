@@ -5,12 +5,12 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
-#include "ui/effects/skeleton_animation.h"
+#include "ui/effects/skeleton_label.h"
 
 #include "ui/widgets/labels.h"
 #include "ui/painter.h"
 
-namespace Ui {
+namespace Ui::Skeleton {
 namespace {
 
 constexpr auto kSlideDuration = crl::time(1000);
@@ -29,14 +29,15 @@ constexpr auto kGradientAlpha = 0.2;
 
 } // namespace
 
-SkeletonAnimation::SkeletonAnimation(not_null<FlatLabel*> label)
+Label::Label(not_null<FlatLabel*> label)
 : _label(label)
 , _animation([=] { _label->update(); }) {
-	base::install_event_filter(_label, _label, [=](not_null<QEvent*> e) {
+	const auto filter = [=](not_null<QEvent*> e) {
 		return (_active && e->type() == QEvent::Paint)
 			? paint()
 			: base::EventFilterResult::Continue;
-	});
+	};
+	base::install_event_filter(_label, filter, _lifetime);
 	_label->sizeValue(
 	) | rpl::on_next([=](QSize) {
 		if (_active) {
@@ -45,28 +46,28 @@ SkeletonAnimation::SkeletonAnimation(not_null<FlatLabel*> label)
 	}, _lifetime);
 }
 
-void SkeletonAnimation::start() {
+void Label::start() {
 	_active = true;
 	recompute();
 	_animation.start();
 	_label->update();
 }
 
-void SkeletonAnimation::stop() {
+void Label::stop() {
 	_active = false;
 	_animation.stop();
 	_label->update();
 }
 
-bool SkeletonAnimation::active() const {
+bool Label::active() const {
 	return _active;
 }
 
-void SkeletonAnimation::recompute() {
+void Label::recompute() {
 	_lineWidths = _label->countLineWidths();
 }
 
-base::EventFilterResult SkeletonAnimation::paint() {
+base::EventFilterResult Label::paint() {
 	if (_lineWidths.empty()) {
 		return base::EventFilterResult::Cancel;
 	}
@@ -134,4 +135,4 @@ base::EventFilterResult SkeletonAnimation::paint() {
 	return base::EventFilterResult::Cancel;
 }
 
-} // namespace Ui
+} // namespace Ui::Skeleton

@@ -24,7 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/chat_theme.h"
 #include "ui/effects/animations.h"
 #include "ui/effects/glare.h"
-#include "ui/effects/loading_element.h"
+#include "ui/effects/skeleton_rows.h"
 #include "ui/layers/generic_box.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/buttons.h"
@@ -61,26 +61,26 @@ constexpr auto kGlareDuration = crl::time(1000);
 	return *result;
 }
 
-class LoadingMessage final : public Ui::LoadingElement {
+class MessageSkeleton final {
 public:
-	LoadingMessage(const style::palette &palette, bool captionAbove);
+	MessageSkeleton(const style::palette &palette, bool captionAbove);
 
 	[[nodiscard]] bool captionAbove() const;
 
-	[[nodiscard]] int height() const override;
-	void paint(QPainter &p, int width) override;
+	[[nodiscard]] int height() const;
+	void paint(QPainter &p, int width);
 
 private:
 	void paintCaption(QPainter &p, int inner);
 	void paintPreview(QPainter &p, int inner);
 
 	const style::palette &_palette;
-	Ui::LoadingLine _line;
+	Ui::Skeleton::Line _line;
 	bool _captionAbove = true;
 
 };
 
-LoadingMessage::LoadingMessage(
+MessageSkeleton::MessageSkeleton(
 	const style::palette &palette,
 	bool captionAbove)
 : _palette(palette)
@@ -91,11 +91,11 @@ LoadingMessage::LoadingMessage(
 , _captionAbove(captionAbove) {
 }
 
-bool LoadingMessage::captionAbove() const {
+bool MessageSkeleton::captionAbove() const {
 	return _captionAbove;
 }
 
-int LoadingMessage::height() const {
+int MessageSkeleton::height() const {
 	const auto padding = st::photoEditorLinkLoadingPadding;
 	const auto lines = 1 + int(kLoadingLineRatios.size());
 	return padding.top()
@@ -104,7 +104,7 @@ int LoadingMessage::height() const {
 		+ padding.bottom();
 }
 
-void LoadingMessage::paint(QPainter &p, int width) {
+void MessageSkeleton::paint(QPainter &p, int width) {
 	const auto radius = st::photoEditorLinkLoadingRadius;
 	p.setPen(Qt::NoPen);
 	p.setBrush(_palette.msgInBg()->c);
@@ -122,12 +122,12 @@ void LoadingMessage::paint(QPainter &p, int width) {
 	}
 }
 
-void LoadingMessage::paintCaption(QPainter &p, int inner) {
+void MessageSkeleton::paintCaption(QPainter &p, int inner) {
 	_line.paint(p, int(inner * kLoadingTitleRatio));
 	p.translate(0, _line.height());
 }
 
-void LoadingMessage::paintPreview(QPainter &p, int inner) {
+void MessageSkeleton::paintPreview(QPainter &p, int inner) {
 	const auto quote = st::photoEditorLinkLoadingQuote;
 	const auto quoteSkip = quote + st::photoEditorLinkLoadingQuoteSkip;
 	const auto line = _line.height();
@@ -344,7 +344,7 @@ private:
 	std::unique_ptr<MessageRenderer> _renderer;
 	std::optional<LinkPreview> _pillLink;
 	std::optional<LinkPill> _pill;
-	std::optional<LoadingMessage> _loading;
+	std::optional<MessageSkeleton> _loading;
 	QImage _image;
 	QSize _size;
 	QImage _from;

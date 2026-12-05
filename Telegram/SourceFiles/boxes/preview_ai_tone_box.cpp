@@ -20,7 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/custom_emoji_toast_icon.h"
 #include "ui/effects/animation_value.h"
 #include "ui/effects/animations.h"
-#include "ui/effects/skeleton_animation.h"
+#include "ui/effects/skeleton_label.h"
 #include "ui/layers/generic_box.h"
 #include "ui/layers/show.h"
 #include "ui/text/text_custom_emoji.h"
@@ -212,8 +212,8 @@ private:
 	const not_null<Ui::FlatLabel*> _afterTitle;
 	const not_null<Ui::FlatLabel*> _afterBody;
 	const not_null<Ui::RoundButton*> _another;
-	Ui::SkeletonAnimation _beforeSkeleton;
-	Ui::SkeletonAnimation _afterSkeleton;
+	Ui::Skeleton::Label _beforeSkeleton;
+	Ui::Skeleton::Label _afterSkeleton;
 	rpl::event_stream<> _anotherExampleRequested;
 
 };

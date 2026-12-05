@@ -23,10 +23,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "mainwidget.h"
 #include "storage/file_download.h"
-#include "ui/effects/loading_element.h"
 #include "ui/effects/outline_segments.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/effects/round_checkbox.h"
+#include "ui/effects/skeleton_rows.h"
 #include "ui/text/text_options.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/multi_select.h"
@@ -1668,7 +1668,7 @@ void PeerListContent::setSearchMode(PeerListSearchMode mode) {
 				}
 			} else {
 				if (!_loadingAnimation) {
-					_loadingAnimation = Ui::CreateLoadingPeerListItemWidget(
+					_loadingAnimation = Ui::Skeleton::CreatePeerRows(
 						this,
 						_st.item,
 						2,
