@@ -12,8 +12,9 @@ Same-turn menu readings, actions and captures. Read the contract below and the s
 
 ## Contract and usage
 
-Deterministic `Ui::PopupMenu` capture whose readiness is content identity
-only, its `showingContent` reading, and its own self-test. `CapturePopupMenu`
+Deterministic `Ui::PopupMenu` capture that saves only a frame taken after
+the show animation finished ([The final-frame wait](#the-final-frame-wait)),
+its `showingContent` and `phase` readings, and its own self-test. `CapturePopupMenu`
 takes an optional trailing `skipReason` that gates both stages it appends, the
 opener and the capture; left empty the helper is unchanged. A locked Windows
 console is no reason to skip a popup-capture leg: arm `Test::ArmPopupHold`
@@ -84,6 +85,98 @@ stays queued, and the at-build observer, which runs exactly once, after the
 handler ran and before a `Ui::PostponeCall` marker the handler queued drained,
 with the marker run by the time the reader returns, and is not called for a
 receiver destroyed before the call (`receiver-gone`).
+
+### The final-frame wait
+
+`CapturePopupMenu` saves a frame only after the menu's show animation has
+painted its final frame. The animation grows the menu from a cache, so a
+frame taken before it ends can hold only the first rows and still not look
+blank, and the prepared capture's `LooksBlank` refusal alone lets it through
+(`2026/12/04/unsubscribe-from-a-channel-from-its-added-post-menu`,
+`work/test.md`, Run 3: menus saved without their last rows).
+
+The wait reads the popup's own phase. `PopupMenu::startShowAnimation()` sets
+`AnimatePhase::StartShow` and calls `hideChildren()`; during a normal open
+only the `Ui::PostponeCall` queued by the `PopupMenu::paintEvent()` that
+draws the animation's final frame calls `showChildren()` and sets
+`AnimatePhase::Shown`.
+`Runner::captureAndInspect` calls the capture's readiness only after
+`PreparedWidgetCapture::prepare()` has grabbed, and that readiness requires
+`PopupMenuReady` and, on a translucent popup (`useTransparency()`), the
+current `animatePhaseValue()` to read `Shown`. That producer is an
+`rpl::variable`'s `value()`, so the current phase arrives inside a
+subscription scoped to the call, also for a popup opened before the helper
+was appended.
+
+Why it ends without a natural paint. The grab is a synchronous
+`QWidget::render`, so a `PopupMenu::paintEvent()`, and the show animation
+ends on the `Ui::Animations::Manager`'s own timer or queued update, with no
+paint of the popup: `showAnimationCallback()` merely calls `update()`. Per
+Runner tick:
+
+1. While the animation runs, the grab paints an animation frame and the
+   phase stays `start-show`: refused, nothing logged.
+2. Once the animation has ended, the next grab, or an earlier natural paint,
+   draws the final frame and queues the postponed call; the readiness in that
+   same tick still reads `start-show`: refused.
+3. The posted tick unwinds and `Core::Sandbox` runs the postponed call: the
+   children are shown and the phase reads `shown`.
+4. The next tick's grab paints the live rows and is accepted.
+
+With `st::defaultPopupMenu`'s 200 ms show duration the frame is saved a tick
+or two after the animation ends.
+
+A popup without translucency. `startShowAnimation()` returns before
+`hideChildren()` and before setting the phase, and no show animation runs,
+so the helper takes it on `PopupMenuReady` and the blank-frame refusal
+alone.
+
+Resolver. Answer the popup from `resolve` as soon as it exists and keep any
+wait of your own out of it: a null answer makes `prepare()` refuse before it
+grabs, and on a popup that gets no natural paints nothing then draws the
+final frame. Put raster expectations in `inspect`.
+
+Timeout and the Windows hold. The popup has to survive the few ticks after
+`popup()` that the wait spans. A timed-out capture prints
+`PreparedWidgetCapture::pendingReason()`, the last refusal, as its
+`last state:`. For a popup that was hidden, or finished fading out
+(`hideMenu()`, `focusOutEvent`), that is `prepare()`'s
+`target is not visible: ...`; once the resolver answers null for a
+destroyed popup it is `target does not exist`; a blank grab leaves its
+blank-frame refusal. Only
+when `prepare()` accepted a frame and the readiness refused it is the last
+state `PopupMenuDetails`, its `phase=` and `showingContent=` fields
+included: a popup still open short of `phase=shown`. Run 5 of
+`2026/08/28/complete-server-history-details-hash-and-paging`
+(`work/test.md`), whose readiness included `menu()->isVisible()`, timed out
+with `last state: target does not exist` once `focusOutEvent` ->
+`hideMenu()` -> `hideEvent()` -> `deleteLater()` had taken the popup away,
+before `Test::ArmPopupHold` existed. On a Windows console that may be
+locked, arm `Test::ArmPopupHold` before the menu opens
+([popup hold reference](test_popup_hold.md)), as for any across-turn
+capture.
+
+What the self-test checks. Both capture legs' shared `inspect` asserts `a
+menu captured right after popup() shows all its rows, from a frame taken
+after the show animation finished`: the last
+`Ui::PopupMenu::showStateValue()` state the fixture menu emitted before
+`inspect` is the final one (`appearing=0 toggling=0`), and each of its three
+rows' device-pixel crop of the saved image (`DevicePixelRect`, `Crop`) is not
+`LooksBlank`. The open stage subscribes before its `popup()`, owned by the
+menu's `lifetime()`, so the reading spans both legs. Each `popup()` emits
+`appearing=1` from `startShowAnimation()` first, and after the final frame
+no paint emits again until the next show, so a capture that accepted an
+animation frame leaves `appearing=1`.
+
+```text
+TEST_RESULT: PASS: a menu captured right after popup() shows all its rows, from a frame taken after the show animation finished - lastShowState={appearing=0 opacity=1 widthProgress=1 heightProgress=1 appearingSize=0x0 toggling=0} rows=3 painted=3
+TEST_RESULT: FAIL: a menu captured right after popup() shows all its rows, from a frame taken after the show animation finished - lastShowState={appearing=1 opacity=<o> widthProgress=<w> heightProgress=<h> appearingSize=<w>x<h> toggling=0} rows=3 painted=<0 to 3>
+```
+
+The before-control restores the capture's readiness to `PopupMenuReady`
+alone: that capture accepts the first non-blank animation frame and the row
+FAILs. A launch whose first poll already lands after the animation ended
+passes the row even then, so that launch misses the control's stimulus.
 
 ### The opening-turn grab row
 

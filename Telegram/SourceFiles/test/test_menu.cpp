@@ -105,6 +105,30 @@ struct Fixture {
 		.arg(state->toggling ? 1 : 0);
 }
 
+// Ui::PopupMenu::animatePhaseValue() is an rpl::variable's value(), so the
+// current phase arrives inside the subscription.
+[[nodiscard]] Ui::PopupMenu::AnimatePhase ReadAnimatePhase(
+		not_null<Ui::PopupMenu*> menu) {
+	auto result = Ui::PopupMenu::AnimatePhase::Hidden;
+	auto lifetime = rpl::lifetime();
+	menu->animatePhaseValue(
+	) | rpl::take(1) | rpl::on_next([&](Ui::PopupMenu::AnimatePhase phase) {
+		result = phase;
+	}, lifetime);
+	return result;
+}
+
+[[nodiscard]] QString AnimatePhaseName(Ui::PopupMenu::AnimatePhase phase) {
+	using Phase = Ui::PopupMenu::AnimatePhase;
+	switch (phase) {
+	case Phase::Hidden: return u"hidden"_q;
+	case Phase::StartShow: return u"start-show"_q;
+	case Phase::Shown: return u"shown"_q;
+	case Phase::StartHide: return u"start-hide"_q;
+	}
+	Unexpected("Phase in Test::AnimatePhaseName.");
+}
+
 // The opening-turn grab row, decided on the state the grab's own paint
 // emitted and never on LooksBlank, the refusal the row guards: only the
 // show animation's blank first frame - appearing at opacity 0 - is what
@@ -573,19 +597,23 @@ QString PopupMenuDetails(QWidget *widget) {
 		return u"the resolved widget is not a Ui::PopupMenu: %1"_q
 			.arg(reading.identity);
 	}
+	const auto phase = ReadAnimatePhase(dynamic_cast<Ui::PopupMenu*>(widget));
 	return u"menu %1 visible=%2 size=%3x%4 actions=%5 showingContent=%6 "
-		"transparent=%7 - showingContent is reported and never required: "
-		"PopupMenu::startShowAnimation() calls hideChildren() and only the "
-		"final paintEvent's Ui::PostponeCall calls showChildren() again, so "
-		"a readiness over menu()->isVisible() can wait until the popup dies "
-		"of a focus-out"_q
+		"transparent=%7 phase=%8 - CapturePopupMenu takes a translucent "
+		"popup only at phase=shown, read after its own grab: "
+		"PopupMenu::startShowAnimation() calls hideChildren() and sets "
+		"start-show, and only the Ui::PostponeCall queued by the paintEvent "
+		"that draws the show animation's final frame calls showChildren() "
+		"and sets shown, so the capture's grab is a paint that advances the "
+		"phase; showingContent is reported, never required"_q
 		.arg(reading.identity)
 		.arg(reading.visible ? 1 : 0)
 		.arg(reading.width)
 		.arg(reading.height)
 		.arg(reading.actions)
 		.arg(reading.showingContent ? 1 : 0)
-		.arg(reading.transparent ? 1 : 0);
+		.arg(reading.transparent ? 1 : 0)
+		.arg(AnimatePhaseName(phase));
 }
 
 void CapturePopupMenu(
@@ -617,14 +645,30 @@ void CapturePopupMenu(
 			},
 		});
 	}
-	// The shared prepared capture, never a grab-check-save of its own: its
-	// blank-frame refusal is what decides when a show animation has left a
-	// frame worth saving, and it refuses without logging, so a menu that is
-	// still opening costs ticks rather than failures.
+	// The shared prepared capture, never a grab-check-save of its own: it
+	// refuses without logging, so a menu that is still opening costs ticks
+	// rather than failures. A non-blank show-animation frame can still miss
+	// the last rows, so on a translucent popup the readiness also waits for
+	// AnimatePhase::Shown. Runner::captureAndInspect calls it only after
+	// PreparedWidgetCapture::prepare() has grabbed, and that grab is a
+	// synchronous PopupMenu::paintEvent: once the Animations Manager has
+	// ended the animation, a grab draws the final frame and queues the
+	// Ui::PostponeCall that sets Shown, which runs when that posted Runner
+	// tick unwinds, and the next tick's grab saves the live rows. A popup
+	// without translucency runs no show animation and never sets the phase
+	// (docs/helpers/test_menu.md#the-final-frame-wait).
 	runner->captureAndInspect(
 		name,
 		resolve,
-		[](QWidget *widget) { return PopupMenuReady(widget); },
+		[](QWidget *widget) {
+			if (!PopupMenuReady(widget)) {
+				return false;
+			}
+			using Phase = Ui::PopupMenu::AnimatePhase;
+			const auto menu = dynamic_cast<Ui::PopupMenu*>(widget);
+			return !menu->useTransparency()
+				|| (ReadAnimatePhase(menu) == Phase::Shown);
+		},
 		inspect,
 		timeout,
 		[](QWidget *widget) { return PopupMenuDetails(widget); },
@@ -639,6 +683,7 @@ void AppendPopupMenuCaptureSelfTest(not_null<Runner*> runner) {
 		QString oneShotReason;
 		std::optional<Ui::PopupMenu::ShowState> preGrabShowState;
 		std::optional<Ui::PopupMenu::ShowState> grabShowState;
+		std::optional<Ui::PopupMenu::ShowState> latestShowState;
 		bool openTurnReady = false;
 		bool oneShotAccepted = false;
 		bool built = false;
@@ -678,6 +723,36 @@ void AppendPopupMenuCaptureSelfTest(not_null<Runner*> runner) {
 			u"the captured popup is the self-test's own menu, carrying the "
 			"actions the fixture put in it"_q,
 			PopupMenuDetails(widget));
+		// The final-frame row: the menu's own last show state says whether
+		// the accepted grab came after the show animation's final frame, and
+		// each row's crop of the saved image says that row was painted
+		// (docs/helpers/test_menu.md#the-final-frame-wait).
+		auto rows = 0;
+		auto painted = 0;
+		if (const auto menu = dynamic_cast<Ui::PopupMenu*>(widget)) {
+			for (const auto &item : menu->items()) {
+				const auto rect = QRect(
+					item->mapTo(menu, QPoint()),
+					item->size());
+				++rows;
+				if (!LooksBlank(Crop(image, DevicePixelRect(rect, ratio)))) {
+					++painted;
+				}
+			}
+		}
+		const auto &last = state->latestShowState;
+		Check(
+			last
+				&& !last->appearing
+				&& !last->toggling
+				&& (rows == kSelfTestActions)
+				&& (painted == rows),
+			u"a menu captured right after popup() shows all its rows, from a "
+			"frame taken after the show animation finished"_q,
+			u"lastShowState={%1} rows=%2 painted=%3"_q
+				.arg(ShowStateText(last))
+				.arg(rows)
+				.arg(painted));
 	};
 
 	runner->add({
@@ -699,6 +774,15 @@ void AppendPopupMenuCaptureSelfTest(not_null<Runner*> runner) {
 			ArmPopupHold(runner, u"popup-menu-self-test"_q);
 			Note(ConsoleLockText(ReadConsoleLock()));
 			const auto menu = state->fixture.menu.get();
+			// The capture legs' final-frame row reads the last state the menu
+			// emitted before their inspect. Owned by the menu, so it spans
+			// both legs and ends with the fixture; each popup() emits
+			// appearing=1 from startShowAnimation() first, so the first leg's
+			// final state never stands in for the second's.
+			menu->showStateValue(
+			) | rpl::on_next([=](const Ui::PopupMenu::ShowState &shown) {
+				state->latestShowState = shown;
+			}, menu->lifetime());
 			// The menu's own account of what it painted, which decides the
 			// one-shot grab row below. showStateValue() fires synchronously -
 			// from startShowAnimation() and from every paintEvent while the
@@ -835,11 +919,13 @@ void AppendPopupMenuCaptureSelfTest(not_null<Runner*> runner) {
 			const auto details = PopupMenuDetails(resolve());
 			Check(
 				details.contains(u"showingContent="_q)
+					&& details.contains(u"phase="_q)
 					&& details.contains(
-						u"showingContent is reported and never required"_q)
+						u"only at phase=shown, read after its own grab"_q)
 					&& details.contains(u"hideChildren()"_q),
-				u"every menu reading prints showingContent together with "
-				"the mechanism that makes it a report and never a gate"_q,
+				u"every menu reading prints showingContent and the show "
+				"phase together with the mechanism the capture's final-frame "
+				"wait reads"_q,
 				details);
 			const auto root = PaintingLayerRoot(resolve());
 			Check(

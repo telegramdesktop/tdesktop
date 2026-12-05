@@ -19,34 +19,36 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Test {
 
-// A Ui::PopupMenu cannot be waited on through the visibility of the
-// Ui::Menu it wraps. PopupMenu::startShowAnimation() ends with
-// hideChildren() (ui/widgets/popup_menu.cpp), and the only path that shows
-// them again during a normal open is the Ui::PostponeCall the final
-// paintEvent queues once the show animation has drawn its last frame.
-// showAnimationCallback() merely calls update(), and the other two
-// showChildren() calls sit inside prepareCache()'s grab-and-restore and the
-// opacity path that re-shows a menu after a hide
-// (opacityAnimationCallback()). So the inner menu is hidden for the whole
-// show animation and comes back only from a side effect no -testagent run
-// is guaranteed to reach. A readiness over menu()->isVisible() then waits
-// until focusOutEvent -> hideMenu() -> hideEvent() -> deleteLater() takes
-// the popup away underneath it, which is how runs 4 and 5 of
-// 2026/08/28/complete-server-history-details-hash-and-paging ended.
+// CapturePopupMenu saves a Ui::PopupMenu only from a frame taken after its
+// show animation finished, because an animation frame can hold only the
+// first rows and still not look blank; its self-test FAILs a capture whose
+// menu had not emitted its final show state or whose saved rows read blank.
+// On a translucent popup PopupMenu::startShowAnimation() hides the children
+// until the final frame is painted, and the capture waits for
+// AnimatePhase::Shown, set when they are shown again, reading it after each
+// of its own grabs. That grab is a paint of the popup, so it advances the
+// wait and no natural paint is needed. Keep any wait of your own out of the
+// resolver: a null answer stops those grabs, and a wait nothing paints can
+// last until the popup dies of a focus-out. The popup still has to survive
+// the ticks the wait spans, so on a locked Windows console arm
+// Test::ArmPopupHold before it opens
+// (docs/helpers/test_menu.md#the-final-frame-wait).
 //
 // The opposite mistake costs a run just as surely: a one-shot grab taken in
 // the turn that called popup() usually lands on a show-animation frame with
-// almost nothing painted on it, which is run 2's blank p1e_menu_peer_nohash.
+// almost nothing painted on it, which is run 2's blank p1e_menu_peer_nohash
+// in 2026/08/28/complete-server-history-details-hash-and-paging.
 // Usually, not always: on Windows that turn can already paint a partly
 // shown frame (docs/helpers/test_menu.md#the-opening-turn-grab-row says
 // why), so a same-turn grab is no frame to rely on either way.
 //
-// So the readiness here carries content identity only - the widget is a
+// So PopupMenuReady carries content identity only - the widget is a
 // Ui::PopupMenu, it is visible, its geometry is non-empty and it carries
-// actions - and the shared PreparedWidgetCapture decides when the frame is
-// good, because refusing a blank frame is exactly the check a menu capture
-// needs and it already exists. showingContent is read and printed in every
-// details line so a log reader sees it, and it is never part of the gate.
+// actions - for the readers that act in the turn that built the menu, and
+// CapturePopupMenu adds the final-frame wait on top of it, after its grab,
+// while the shared PreparedWidgetCapture still refuses a blank frame.
+// showingContent and the phase are printed in every details line so a log
+// reader sees them; showingContent is never part of a gate.
 //
 // Two more facts a caller gets wrong otherwise. Test::PaintingLayerRoot()
 // must not be used on a popup: PopupMenu::init() sets
@@ -57,11 +59,12 @@ namespace Test {
 // the hidden-children premise above is platform-dependent rather than
 // universal: init() takes _useTransparency from
 // Platform::TranslucentWindowsSupported() and startShowAnimation() returns
-// before hideChildren() when it is false. useTransparency() is public for
-// exactly that reason, every reading below reports it, and the self-test
-// asserts it as a named fixture gate instead of passing vacuously on a host
-// without translucent windows - on Windows it is an inline return true
-// (ui/platform/win/ui_utility_win.h).
+// before hideChildren() and before setting the phase when it is false, so
+// CapturePopupMenu takes such a popup without the phase wait.
+// useTransparency() is public for exactly that reason, every reading below
+// reports it, and the self-test asserts it as a named fixture gate instead
+// of passing vacuously on a host without translucent windows - on Windows
+// it is an inline return true (ui/platform/win/ui_utility_win.h).
 //
 // This is its own module rather than part of test_capture.h because
 // CapturePopupMenu appends Runner stages, and test_runner.cpp already
@@ -89,21 +92,38 @@ struct PopupMenuReading {
 // turn it was taken in and so a pass and a refusal print the same fields.
 [[nodiscard]] PopupMenuReading ReadPopupMenu(QWidget *widget);
 
-// Content identity only, and never menu()->isVisible(): the popup exists,
-// is visible, has non-empty geometry and carries actions.
+// Content identity only, and never menu()->isVisible() or the show phase:
+// the popup exists, is visible, has non-empty geometry and carries actions.
+// Readers in the building turn rely on exactly that; CapturePopupMenu adds
+// its final-frame wait on top.
 [[nodiscard]] bool PopupMenuReady(QWidget *widget);
 
 // The same reading as text, for a stage's timeoutDetails and for a Check's
 // details. Names a null and a widget that is not a Ui::PopupMenu, and
-// otherwise carries showingContent together with the reason it is reported
-// and never required.
+// otherwise carries showingContent and the popup's show phase
+// (phase=hidden|start-show|shown|start-hide) together with the mechanism
+// CapturePopupMenu's final-frame wait reads.
 [[nodiscard]] QString PopupMenuDetails(QWidget *widget);
 
-// Captures an open Ui::PopupMenu, or one that |open| opens. |open| runs in
-// its own stage, and only when the resolver does not already answer a ready
-// menu; the helper never calls popup() itself, because popup() on an empty
-// menu hides and deleteLater()s it (popup_menu.cpp) and only the caller
-// knows the position and the way the product opens its menu.
+// Captures an open Ui::PopupMenu, or one that |open| opens, from a frame
+// taken after its show animation finished. |open| runs in its own stage,
+// and only when the resolver does not already answer a ready menu; the
+// helper never calls popup() itself, because popup() on an empty menu hides
+// and deleteLater()s it (popup_menu.cpp) and only the caller knows the
+// position and the way the product opens its menu.
+// The capture accepts a frame only when, after PreparedWidgetCapture has
+// grabbed it, PopupMenuReady holds and, on a translucent popup
+// (useTransparency()), animatePhaseValue() reads AnimatePhase::Shown; a
+// popup without translucency runs no show animation and is taken on
+// PopupMenuReady and the blank-frame refusal alone. The grab is the paint
+// that finishes the animation, so answer the popup from |resolve| as soon
+// as it exists and keep any wait of your own out of it: a null answer
+// stops the grabs that end the wait. A timeout's last state is the last
+// refusal: PreparedWidgetCapture's own - "target is not visible" for a
+// popup that closed, "target does not exist" once the resolver answers
+// null, a blank-frame refusal - or PopupMenuDetails, phase included, only
+// when a frame was grabbed and the readiness refused it
+// (docs/helpers/test_menu.md#the-final-frame-wait).
 // |skipReason|, when given, becomes the Stage::skipReason of both stages
 // this appends - the opener and the capture - read when each begins; left
 // empty the helper behaves exactly as before. A locked Windows console is
@@ -131,6 +151,16 @@ void CapturePopupMenu(
 // that is no menu, an empty menu and a popup handed to the painting-layer
 // root resolver.
 //
+// The final-frame row, "a menu captured right after popup() shows all its
+// rows, from a frame taken after the show animation finished", is asserted
+// by both captures' inspect on the frame CapturePopupMenu saved. The open
+// stage subscribes to Ui::PopupMenu::showStateValue() before its popup(),
+// owned by the menu's lifetime() so it spans both legs, and the row
+// requires the last state emitted before inspect to be the final one -
+// neither appearing nor toggling - and every row's device-pixel crop of the
+// saved image not to read LooksBlank. A grab that painted an animation
+// frame leaves appearing=1, so a capture that accepted one FAILs the row.
+//
 // The opening-turn grab row, "a one-shot prepared grab in the opening turn
 // refuses the frame instead of saving it". Its premise is the show
 // animation's blank first frame, and it reads that premise from the menu
@@ -157,10 +187,11 @@ void CapturePopupMenu(
 // PreparedWidgetCapture::prepare()'s pendingReason() - and is asserted as a
 // passing Check whose details carry the refused reading verbatim. The one
 // exception is the opening-turn grab row's named N/A above, written when
-// that launch's grab did not paint the blank first frame. Its before-leg,
-// the wedged stage this helper removes, is produced by gating on
-// menu()->isVisible() and re-running the identical scenario, never by a
-// stage that fails on purpose.
+// that launch's grab did not paint the blank first frame. The final-frame
+// row's before-leg is produced by restoring CapturePopupMenu's readiness to
+// PopupMenuReady alone and re-running the identical scenario - that capture
+// usually saves a non-blank animation frame and the row FAILs with
+// appearing=1 - never by a stage that fails on purpose.
 //
 // A locked Windows console. The application is deactivated there and Qt
 // closes a shown popup on QEvent::ApplicationDeactivate before the next
