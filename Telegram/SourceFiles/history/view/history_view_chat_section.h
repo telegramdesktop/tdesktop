@@ -196,6 +196,7 @@ public:
 	void listCancelRequest() override;
 	void listDeleteRequest() override;
 	void listTryProcessKeyInput(not_null<QKeyEvent*> e) override;
+	Ui::InputField *listImeRedirectField() const override;
 	rpl::producer<Data::MessagesSlice> listSource(
 		Data::MessagePosition aroundId,
 		int limitBefore,
