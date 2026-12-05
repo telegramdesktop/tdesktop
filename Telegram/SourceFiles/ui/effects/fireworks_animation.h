@@ -14,6 +14,7 @@ namespace Ui {
 class FireworksAnimation final {
 public:
 	explicit FireworksAnimation(Fn<void()> repaint);
+	explicit FireworksAnimation(not_null<QWidget*> overlay);
 
 	bool paint(QPainter &p, const QRect &rect);
 
@@ -41,6 +42,10 @@ private:
 
 	void update(crl::time now);
 	void startFall();
+	[[nodiscard]] QPointF position(
+		const Particle &particle,
+		const QRect &rect) const;
+	[[nodiscard]] QRegion paintRegion(const QRect &rect) const;
 	void paintParticle(
 		QPainter &p,
 		const Particle &particle,

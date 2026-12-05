@@ -10,6 +10,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/random.h"
 #include "ui/painter.h"
 
+#include <QtWidgets/QWidget>
+
 namespace Ui {
 namespace {
 
@@ -42,6 +44,46 @@ FireworksAnimation::FireworksAnimation(Fn<void()> repaint)
 		initParticle(_particles.emplace_back(), false);
 	}
 	_animation.start();
+}
+
+FireworksAnimation::FireworksAnimation(not_null<QWidget*> overlay)
+: FireworksAnimation([=, this, last = QRegion(overlay->rect())]() mutable {
+	auto current = paintRegion(overlay->rect());
+	if (_animation.animating()) {
+		overlay->update(last + current);
+	} else {
+		overlay->update();
+	}
+	last = std::move(current);
+}) {
+}
+
+QPointF FireworksAnimation::position(
+		const Particle &particle,
+		const QRect &rect) const {
+	return {
+		rect.x() + (particle.x * rect.width() / kFireworkWidth),
+		rect.y() + (particle.y * rect.height() / kFireworkHeight),
+	};
+}
+
+QRegion FireworksAnimation::paintRegion(const QRect &rect) const {
+	auto halves = std::array<QRect, 2>();
+	for (const auto &particle : _particles) {
+		if (particle.finished) {
+			continue;
+		}
+		const auto point = position(particle, rect);
+		const auto radius = particle.size + _smallSide + 2;
+		const auto bounds = QRect(
+			int(point.x()) - radius,
+			int(point.y()) - radius,
+			2 * radius + 1,
+			2 * radius + 1);
+		const auto right = (point.x() >= rect.x() + rect.width() / 2.);
+		halves[right] |= bounds.intersected(rect);
+	}
+	return QRegion(halves[0]) + halves[1];
 }
 
 void FireworksAnimation::update(crl::time now) {
@@ -87,15 +129,14 @@ void FireworksAnimation::paintParticle(
 		const Particle &particle,
 		const QRect &rect) {
 	const auto size = particle.size;
-	const auto x = rect.x() + (particle.x * rect.width() / kFireworkWidth);
-	const auto y = rect.y() + (particle.y * rect.height() / kFireworkHeight);
+	const auto point = position(particle, rect);
 	p.setBrush(_brushes[particle.color]);
 	if (particle.type == Particle::Type::Circle) {
-		p.drawEllipse(x, y, size, size);
+		p.drawEllipse(point.x(), point.y(), size, size);
 	} else {
 		const auto rect = QRect(-size, -_smallSide, size, _smallSide);
 		p.save();
-		p.translate(x, y);
+		p.translate(point);
 		p.rotate(particle.rotation);
 		p.drawRoundedRect(rect, _smallSide, _smallSide);
 		p.restore();

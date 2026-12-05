@@ -318,9 +318,7 @@ void StartFireworks(not_null<QWidget*> parent) {
 	result->show();
 
 	auto &lifetime = result->lifetime();
-	const auto animation = lifetime.make_state<FireworksAnimation>([=] {
-		result->update();
-	});
+	const auto animation = lifetime.make_state<FireworksAnimation>(result);
 	result->paintRequest() | rpl::on_next([=] {
 		auto p = QPainter(result);
 		if (!animation->paint(p, result->rect())) {
