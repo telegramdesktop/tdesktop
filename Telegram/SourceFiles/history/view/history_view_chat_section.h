@@ -352,7 +352,8 @@ private:
 	void showAtPosition(
 		Data::MessagePosition position,
 		FullMsgId originItemId,
-		const Window::SectionShow &params);
+		const Window::SectionShow &params,
+		std::optional<TimeId> videoTimestamp = std::nullopt);
 	void finishSending(const Api::SendOptions &options);
 	void setupSendingLanding();
 	[[nodiscard]] bool showsSendingItem(not_null<HistoryItem*> item) const;
@@ -713,6 +714,12 @@ public:
 	[[nodiscard]] bool fromNews() const {
 		return _fromNews;
 	}
+	void setVideoTimestamp(std::optional<TimeId> timestamp) {
+		_videoTimestamp = timestamp;
+	}
+	[[nodiscard]] std::optional<TimeId> videoTimestamp() const {
+		return _videoTimestamp;
+	}
 
 	Data::ForumTopic *topicForRemoveRequests() const override;
 	Data::SavedSublist *sublistForRemoveRequests() const override;
@@ -746,6 +753,7 @@ private:
 	std::shared_ptr<Data::RepliesList> _replies;
 	QVector<FullMsgId> _replyReturns;
 	FullMsgId _originId;
+	std::optional<TimeId> _videoTimestamp;
 	bool _silentMissingMessage = false;
 	bool _activateChooseForReport = false;
 	bool _sendBotStart = false;

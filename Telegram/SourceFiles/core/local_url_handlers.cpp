@@ -580,6 +580,15 @@ bool SidebarRequested(const QMap<QString, QString> &params) {
 		&& value != u"0"_q;
 }
 
+std::optional<TimeId> VideoTimestampParam(
+		const QMap<QString, QString> &params) {
+	const auto value = params.value(u"t"_q);
+	if (value.isEmpty()) {
+		return std::nullopt;
+	}
+	return ParseVideoTimestamp(value);
+}
+
 bool OpenTonConnectQuery(
 		not_null<Window::SessionController*> controller,
 		const QString &query) {
@@ -746,7 +755,6 @@ bool ResolveUsernameOrPhone(
 	const auto threadParam = params.value(u"thread"_q);
 	const auto threadId = topicId ? topicId : threadParam.toInt();
 	const auto gameParam = params.value(u"game"_q);
-	const auto videot = params.value(u"t"_q);
 	const auto pollOption = PollOptionFromLink(
 		params.value(u"option"_q));
 	if (params.contains(u"direct"_q)) {
@@ -773,9 +781,7 @@ bool ResolveUsernameOrPhone(
 		.giftCollectionId = giftCollectionId,
 		.sharedMediaTab = sharedMediaTab,
 		.sidebar = SidebarRequested(params),
-		.videoTimestamp = (!videot.isEmpty()
-			? ParseVideoTimestamp(videot)
-			: std::optional<TimeId>()),
+		.videoTimestamp = VideoTimestampParam(params),
 		.text = params.value(u"text"_q),
 		.repliesInfo = commentId
 			? Window::RepliesByLinkInfo{
@@ -854,6 +860,7 @@ bool ResolvePrivatePost(
 		.pollOption = pollOption,
 		.sharedMediaTab = ParseSharedMediaType(params.value(u"tab"_q)),
 		.sidebar = SidebarRequested(params),
+		.videoTimestamp = VideoTimestampParam(params),
 		.repliesInfo = commentId
 			? Window::RepliesByLinkInfo{
 				Window::CommentId{ commentId }
@@ -2412,11 +2419,20 @@ void ResolveAndShowUniqueGift(
 TimeId ParseVideoTimestamp(QStringView value) {
 	const auto kExp = u"^(?:(\\d+)h)?(?:(\\d+)m)?(?:(\\d+)s)?$"_q;
 	const auto m = QRegularExpression(kExp).match(value);
-	return m.hasMatch()
-		? (m.capturedView(1).toInt() * 3600
-			+ m.capturedView(2).toInt() * 60
-			+ m.capturedView(3).toInt())
-		: value.toInt();
+	if (!m.hasMatch()) {
+		return value.toInt();
+	}
+	auto total = int64(0);
+	for (auto i = 1; i != 4; ++i) {
+		const auto component = m.capturedView(i);
+		auto ok = true;
+		const auto parsed = component.isEmpty() ? 0 : component.toInt(&ok);
+		if (!ok) {
+			return 0;
+		}
+		total = total * 60 + parsed;
+	}
+	return (total > std::numeric_limits<TimeId>::max()) ? 0 : TimeId(total);
 }
 
 } // namespace Core

@@ -88,6 +88,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_reply_markup.h"
 #include "history/history_view_pull_to_next_channel.h"
 #include "history/history_view_pull_to_next_channel.h"
+#include "history/history_view_timed_video.h"
 #include "info/profile/info_profile_values.h"
 #include "inline_bots/inline_bot_result.h"
 #include "iv/editor/iv_editor_session.h"
@@ -4059,7 +4060,8 @@ void ChatWidget::showAtPosition(
 void ChatWidget::showAtPosition(
 		Data::MessagePosition position,
 		FullMsgId originItemId,
-		const Window::SectionShow &params) {
+		const Window::SectionShow &params,
+		std::optional<TimeId> videoTimestamp) {
 	if (!params.fromNews) {
 		cancelNewsReconcile();
 	}
@@ -4075,6 +4077,23 @@ void ChatWidget::showAtPosition(
 		position.fullId,
 		originItemId,
 		ignore);
+	if (videoTimestamp) {
+		done = [=, jumped = std::move(done)](bool found) {
+			jumped(found);
+			crl::on_main(this, [=] {
+				if (found && _lastShownAt == position.fullId) {
+					OpenTimedVideo(
+						controller(),
+						position.fullId,
+						CanSendResolved(
+							_peer,
+							resolvedTopic(),
+							SendPermission::Files),
+						*videoTimestamp);
+				}
+			});
+		};
+	}
 	if (params.fromNews) {
 		_inner->showAtPositionKept(position, params, std::move(done));
 	} else {
@@ -4642,7 +4661,7 @@ void ChatWidget::restoreState(not_null<ChatMemento*> memento) {
 		showAtPosition(Data::MessagePosition{
 			.fullId = ResolveHighlightId(_history, highlight),
 			.date = TimeId(0),
-		}, memento->originId(), params);
+		}, memento->originId(), params, memento->videoTimestamp());
 	}
 	if (memento->activateChooseForReport()) {
 		activateChooseForReport();
