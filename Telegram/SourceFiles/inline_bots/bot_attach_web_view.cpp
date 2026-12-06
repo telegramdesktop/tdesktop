@@ -2750,6 +2750,10 @@ void AttachWebView::requestAddToMenu(
 	process.requestId = _session->api().request(
 		MTPmessages_GetAttachMenuBot(bot->inputUser())
 	).done([=](const MTPAttachMenuBotsBot &result) {
+		if (Core::App().passcodeLocked()) {
+			finish(AddToMenuResult::Cancelled, {});
+			return;
+		}
 		_addToMenu[bot].requestId = 0;
 		const auto &data = result.data();
 		_session->data().processUsers(data.vusers());
