@@ -219,6 +219,7 @@ private:
 	void rateInteresting(not_null<Ui::NewsRow*> row);
 	void hideNotInteresting(not_null<Ui::NewsRow*> row);
 	void undoNotInteresting(not_null<Ui::NewsRow*> row);
+	void addDoNotTranslate(const QString &code);
 	void startCollapse(not_null<Ui::NewsRow*> row);
 	void finishCollapse(not_null<Ui::NewsRow*> row);
 	void releaseDislikes();

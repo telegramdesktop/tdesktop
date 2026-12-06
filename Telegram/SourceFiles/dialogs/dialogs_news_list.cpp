@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "base/call_delayed.h"
 #include "base/unixtime.h"
+#include "boxes/transfer_gift_box.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "data/components/sponsored_messages.h"
@@ -40,6 +41,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "mainwindow.h"
 #include "mtproto/mtproto_response.h"
+#include "settings/sections/settings_news.h"
+#include "ui/boxes/choose_language_box.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/controls/swipe_handler.h"
 #include "ui/controls/swipe_handler_data.h"
@@ -70,6 +73,7 @@ constexpr auto kTranslateProcessLimit = 100;
 constexpr auto kTranslateOfferRows = 3;
 constexpr auto kCollapseDelay = crl::time(3000);
 constexpr auto kCollapseDuration = crl::time(150);
+constexpr auto kDontTranslateToastDuration = 4 * crl::time(1000);
 
 [[nodiscard]] bool IsNewsPost(not_null<HistoryItem*> item) {
 	return item->isRegular()
@@ -1610,6 +1614,33 @@ void NewsList::undoNotInteresting(not_null<Ui::NewsRow*> row) {
 	});
 }
 
+void NewsList::addDoNotTranslate(const QString &code) {
+	const auto controller = _controller;
+	const auto added = crl::guard(this, [=] {
+		ShowToastWithAction(
+			controller->uiShow(),
+			Ui::Toast::Config{
+				.text = tr::lng_translate_dont_added(
+					tr::now,
+					lt_name,
+					tr::bold(NewsLanguageName(code)),
+					tr::marked),
+				.duration = kDontTranslateToastDuration,
+			},
+			tr::lng_translate_settings(),
+			crl::guard(controller, [=] {
+				controller->showSettings(Settings::NewsId());
+			}));
+	});
+	const auto failed = crl::guard(this, [=] {
+		controller->showToast(tr::lng_news_translate_offer_error(tr::now));
+	});
+	controller->session().api().newsSettings().addDoNotTranslate(
+		code,
+		added,
+		failed);
+}
+
 void NewsList::startCollapse(not_null<Ui::NewsRow*> row) {
 	const auto i = _hidden.find(row);
 	if (i == end(_hidden) || i->second.collapse.animating()) {
@@ -2385,8 +2416,16 @@ void NewsList::contextMenuEvent(QContextMenuEvent *e) {
 				hideNotInteresting(_menuRow);
 			}
 		}, &st::menuIconDislike);
-		if (copies || forwards) {
+		const auto translatedFrom = row->translatedFrom();
+		if (translatedFrom || copies || forwards) {
 			_menu->addSeparator(&st::expandedMenuSeparator);
+		}
+		if (translatedFrom) {
+			const auto code = Api::NewsLanguageCode(translatedFrom);
+			_menu->addAction(
+				Ui::TranslateMenuDont(tr::now, translatedFrom),
+				crl::guard(this, [=] { addDoNotTranslate(code); }),
+				&st::menuIconBlock);
 		}
 	}
 	const auto controller = _controller;

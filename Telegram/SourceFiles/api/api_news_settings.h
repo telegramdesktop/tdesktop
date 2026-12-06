@@ -52,6 +52,10 @@ public:
 		Fn<void()> done,
 		Fn<void(const MTP::Error &)> fail,
 		bool forceReplaceExceptions = false);
+	void addDoNotTranslate(
+		const QString &code,
+		Fn<void()> done,
+		Fn<void()> fail);
 	void saveSources(
 		std::optional<bool> excludeArchive,
 		std::optional<base::flat_set<int>> filterIds,
@@ -72,6 +76,11 @@ public:
 	[[nodiscard]] rpl::producer<bool> translationOfferAnsweredValue() const;
 
 private:
+	void saveDone(
+		NewsForYouSettings parsed,
+		bool openAdded,
+		mtpRequestId requestId,
+		int revision);
 	void saveFail(const MTP::Error &error);
 
 	const not_null<Main::Session*> _session;

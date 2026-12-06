@@ -1232,6 +1232,10 @@ bool NewsRow::empty() const {
 	return _items.empty();
 }
 
+LanguageId NewsRow::translatedFrom() const {
+	return _prepared ? _translatedFrom : LanguageId();
+}
+
 void NewsRow::addItem(not_null<HistoryItem*> item) {
 	if (ranges::contains(_items, item)) {
 		return;
@@ -1507,6 +1511,7 @@ void NewsRow::prepare(NewsTranslator *translator) {
 		expanded,
 		translator);
 	const auto &text = computed.text;
+	_translatedFrom = computed.from.value_or(LanguageId());
 	const auto views = expanded ? openItem()->viewsCount() : -1;
 	_viewsText = (views < 0)
 		? QString()

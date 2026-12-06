@@ -53,6 +53,27 @@ constexpr auto kRefreshEach = 3600 * crl::time(1000);
 	});
 }
 
+[[nodiscard]] MTPfeed_SetForYouSettings ForYouRequest(
+		const NewsForYouSettings &settings,
+		bool replaceExceptions) {
+	using Flag = MTPfeed_setForYouSettings::Flag;
+	auto codes = QVector<MTPstring>();
+	if (replaceExceptions) {
+		codes.reserve(settings.doNotTranslate.size());
+		for (const auto &code : settings.doNotTranslate) {
+			codes.push_back(MTP_string(code));
+		}
+	}
+	const auto flags = (settings.translateTo.isEmpty()
+		? Flag()
+		: Flag::f_translate_to_lang)
+		| (replaceExceptions ? Flag::f_do_not_translate_langs : Flag());
+	return MTPfeed_SetForYouSettings(
+		MTP_flags(flags),
+		MTP_string(settings.translateTo),
+		MTP_vector<MTPstring>(std::move(codes)));
+}
+
 } // namespace
 
 QString NewsLanguageCode(LanguageId id) {
@@ -135,42 +156,21 @@ void NewsSettings::saveForYou(
 		Fn<void()> done,
 		Fn<void(const MTP::Error &)> fail,
 		bool forceReplaceExceptions) {
-	using Flag = MTPfeed_setForYouSettings::Flag;
 	const auto &current = _forYou.current();
 	const auto replaceExceptions = forceReplaceExceptions
 		|| !current
 		|| (current->doNotTranslate != settings.doNotTranslate);
-	auto codes = QVector<MTPstring>();
-	if (replaceExceptions) {
-		codes.reserve(settings.doNotTranslate.size());
-		for (const auto &code : settings.doNotTranslate) {
-			codes.push_back(MTP_string(code));
-		}
-	}
-	const auto flags = (settings.translateTo.isEmpty()
-		? Flag()
-		: Flag::f_translate_to_lang)
-		| (replaceExceptions ? Flag::f_do_not_translate_langs : Flag());
-	const auto translateTo = settings.translateTo;
+	auto request = ForYouRequest(settings, replaceExceptions);
 	const auto revision = ++_revision;
 	_forYou = std::move(settings);
-	_saveRequestId = _api.request(MTPfeed_SetForYouSettings(
-		MTP_flags(flags),
-		MTP_string(translateTo),
-		MTP_vector<MTPstring>(std::move(codes))
-	)).done([=](const MTPFeedSettings &result, mtpRequestId requestId) {
-		const auto latest = (_saveRequestId == requestId);
-		if (latest) {
-			_saveRequestId = 0;
-		}
-		auto parsed = ParseForYou(result);
-		if (_revision == revision) {
-			_openAdded = result.data().is_open_added();
-			_forYou = std::move(parsed);
-		} else if (latest && _forYou.current() != parsed) {
-			_api.request(base::take(_loadRequestId)).cancel();
-			reload();
-		}
+	_saveRequestId = _api.request(
+		std::move(request)
+	).done([=](const MTPFeedSettings &result, mtpRequestId requestId) {
+		saveDone(
+			ParseForYou(result),
+			result.data().is_open_added(),
+			requestId,
+			revision);
 		answerTranslationOffer();
 		if (done) {
 			done();
@@ -186,6 +186,53 @@ void NewsSettings::saveForYou(
 			fail(error);
 		}
 	}).afterRequest(_saveRequestId).send();
+}
+
+void NewsSettings::addDoNotTranslate(
+		const QString &code,
+		Fn<void()> done,
+		Fn<void()> fail) {
+	const auto &current = _forYou.current();
+	if (!current
+		|| current->translateTo.isEmpty()
+		|| current->doNotTranslate.contains(code)) {
+		return;
+	} else if (_saveRequestId) {
+		if (fail) {
+			fail();
+		}
+		return;
+	}
+	auto settings = *current;
+	settings.doNotTranslate.emplace(code);
+	const auto revision = ++_revision;
+	_saveRequestId = _api.request(
+		ForYouRequest(settings, true)
+	).done([=](const MTPFeedSettings &result, mtpRequestId requestId) {
+		auto parsed = ParseForYou(result);
+		const auto added = parsed.doNotTranslate.contains(code);
+		saveDone(
+			std::move(parsed),
+			result.data().is_open_added(),
+			requestId,
+			revision);
+		const auto &now = _forYou.current();
+		if (added
+			&& now
+			&& now->doNotTranslate.contains(code)
+			&& done) {
+			done();
+		}
+	}).fail([=](const MTP::Error &error, mtpRequestId requestId) {
+		if (_saveRequestId == requestId) {
+			_saveRequestId = 0;
+		}
+		if (!CloseNewsOnError(_session, error)
+			&& !MTP::IgnoreError(error)
+			&& fail) {
+			fail();
+		}
+	}).send();
 }
 
 void NewsSettings::saveSources(
@@ -296,6 +343,24 @@ rpl::producer<bool> NewsSettings::translationOfferAnsweredValue() const {
 	) | rpl::map([=] {
 		return _session->local().readPref<bool>(kTranslationOfferAnswered);
 	});
+}
+
+void NewsSettings::saveDone(
+		NewsForYouSettings parsed,
+		bool openAdded,
+		mtpRequestId requestId,
+		int revision) {
+	const auto latest = (_saveRequestId == requestId);
+	if (latest) {
+		_saveRequestId = 0;
+	}
+	if (_revision == revision) {
+		_openAdded = openAdded;
+		_forYou = std::move(parsed);
+	} else if (latest && _forYou.current() != parsed) {
+		_api.request(base::take(_loadRequestId)).cancel();
+		reload();
+	}
 }
 
 void NewsSettings::saveFail(const MTP::Error &error) {

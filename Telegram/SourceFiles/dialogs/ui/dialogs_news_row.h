@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "data/data_messages.h"
 #include "data/data_types.h"
+#include "spellcheck/spellcheck_types.h"
 #include "ui/userpic_view.h"
 
 class DocumentData;
@@ -203,6 +204,7 @@ public:
 	[[nodiscard]] not_null<HistoryItem*> openItem() const;
 	[[nodiscard]] Data::MessagePosition position() const;
 	[[nodiscard]] bool empty() const;
+	[[nodiscard]] LanguageId translatedFrom() const;
 
 	void addItem(not_null<HistoryItem*> item);
 	void removeItem(not_null<const HistoryItem*> item);
@@ -278,6 +280,7 @@ private:
 	QImage _cornersCache;
 	rpl::lifetime _loading;
 	NewsRowMetrics _metrics;
+	LanguageId _translatedFrom;
 	QString _viewsText;
 	QString _translationText;
 	mutable QString _timeText;
