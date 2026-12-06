@@ -64,7 +64,7 @@ public:
 
 private:
 	void paintNotSupported(QPainter &p, int left, int top, int outerWidth);
-	void paintWithColors(QPainter &p, int left, int top, int outerWidth);
+	void paintPreview(QPainter &p, int left, int top, int outerWidth);
 	void paintEmoji(QPainter &p, int outerWidth);
 	void paintOutline(QPainter &p, int outerWidth);
 	void checkedChangedHook(anim::type animated) override;
