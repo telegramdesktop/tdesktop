@@ -19,6 +19,10 @@ namespace ChatHelpers {
 class Show;
 } // namespace ChatHelpers
 
+namespace Ui::Menu {
+class Menu;
+} // namespace Ui::Menu
+
 namespace Ui {
 class PopupMenu;
 class RpWidget;
@@ -66,6 +70,12 @@ void AddAlternateSendAction(
 	const style::ComposeIcons &icons,
 	std::optional<bool> silentByDefault,
 	Fn<void(Api::SendOptions)> send);
+
+void FillMediaEditActions(
+	not_null<Ui::Menu::Menu*> menu,
+	const style::ComposeIcons &icons,
+	Details details,
+	Fn<void(Action, Details)> action);
 
 FillMenuResult FillSendMenu(
 	not_null<Ui::PopupMenu*> menu,

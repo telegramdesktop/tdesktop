@@ -222,6 +222,9 @@ public:
 	void previewReady(rpl::producer<Controls::WebpageParsed> parsed);
 	void previewUnregister();
 
+	void setupReplaceHover(
+		not_null<Ui::RpWidget*> button,
+		not_null<QWidget*> parent);
 	void mediaEditManagerApply(SendMenu::Action action);
 	[[nodiscard]] bool mediaEditCoverUploading() const;
 
@@ -562,7 +565,6 @@ void FieldHeader::init() {
 				if (inPreviewRect && isEditingMessage()) {
 					_mediaEditManager.showMenu(
 						this,
-						[=] { update(); },
 						_hasSendText(),
 						_show);
 				} else if (const auto reply = displayedReplyingToMessage()) {
@@ -680,6 +682,12 @@ void FieldHeader::previewReady(
 
 void FieldHeader::previewUnregister() {
 	_previewLifetime.destroy();
+}
+
+void FieldHeader::setupReplaceHover(
+		not_null<Ui::RpWidget*> button,
+		not_null<QWidget*> parent) {
+	_mediaEditManager.setupReplaceHover(button, parent, _hasSendText, _show);
 }
 
 void FieldHeader::mediaEditManagerApply(SendMenu::Action action) {
@@ -6111,6 +6119,9 @@ bool ComposeControls::updateReplaceMediaButton() {
 	_replaceMedia->setAccessibleName(_canReplaceMedia
 		? tr::lng_attach_replace(tr::now)
 		: tr::lng_attach(tr::now));
+	if (_canReplaceMedia) {
+		_header->setupReplaceHover(_replaceMedia.get(), _panelsParent);
+	}
 	const auto hideDuration = st::historyReplaceMedia.ripple.hideDuration;
 	_replaceMedia->setClickedCallback([=] {
 		base::call_delayed(hideDuration, _wrap.get(), [=] {

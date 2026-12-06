@@ -20,9 +20,14 @@ struct Details;
 struct Action;
 } // namespace SendMenu
 
+namespace Ui::Menu {
+class Menu;
+} // namespace Ui::Menu
+
 namespace Ui {
 class RpWidget;
 class PopupMenu;
+class DropdownMenu;
 } // namespace Ui
 
 class Image;
@@ -46,9 +51,14 @@ public:
 
 	void showMenu(
 		not_null<Ui::RpWidget*> parent,
-		Fn<void()> finished,
 		bool hasCaptionText,
 		std::shared_ptr<ChatHelpers::Show> show = nullptr);
+
+	void setupReplaceHover(
+		not_null<Ui::RpWidget*> button,
+		not_null<QWidget*> panelsParent,
+		Fn<bool()> hasCaptionText,
+		std::shared_ptr<ChatHelpers::Show> show);
 
 	[[nodiscard]] Image *mediaPreview();
 	static void PaintPreviewHover(
@@ -76,11 +86,17 @@ public:
 	[[nodiscard]] static bool CanEditVideoCover(not_null<HistoryItem*> item);
 
 private:
+	void fillMenu(
+		not_null<Ui::Menu::Menu*> menu,
+		bool hasCaptionText,
+		std::shared_ptr<ChatHelpers::Show> show);
 	void editVideoCover(std::shared_ptr<ChatHelpers::Show> show);
 	void removeVideoCover();
 	void resetCover();
 
 	base::unique_qptr<Ui::PopupMenu> _menu;
+	base::unique_qptr<Ui::DropdownMenu> _hoverMenu;
+	rpl::lifetime _hoverLifetime;
 	std::shared_ptr<Api::AlbumOrder> _albumOrder;
 	HistoryItem *_item = nullptr;
 	bool _spoilered = false;

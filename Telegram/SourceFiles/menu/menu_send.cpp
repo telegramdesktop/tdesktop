@@ -734,6 +734,49 @@ void AddAlternateSendAction(
 		silent ? &icons.menuSend : &icons.menuMute);
 }
 
+void FillMediaEditActions(
+		not_null<Ui::Menu::Menu*> menu,
+		const style::ComposeIcons &icons,
+		Details details,
+		Fn<void(Action, Details)> action) {
+	if (details.spoiler != SpoilerState::None) {
+		const auto spoilered = (details.spoiler == SpoilerState::Enabled);
+		const auto type = spoilered
+			? ActionType::SpoilerOff
+			: ActionType::SpoilerOn;
+		Menu::AddCheckedAction(
+			menu,
+			tr::lng_context_spoiler_effect(tr::now),
+			[=] { action({ .type = type }, details); },
+			&icons.menuSpoiler,
+			spoilered);
+	}
+	if (details.caption != CaptionState::None) {
+		const auto above = (details.caption == CaptionState::Above);
+		const auto type = above
+			? ActionType::CaptionDown
+			: ActionType::CaptionUp;
+		menu->addAction(
+			(above
+				? tr::lng_caption_move_down(tr::now)
+				: tr::lng_caption_move_up(tr::now)),
+			[=] { action({ .type = type }, details); },
+			above ? &icons.menuBelow : &icons.menuAbove);
+	}
+	if (details.cover != CoverState::None) {
+		menu->addAction(
+			tr::lng_context_edit_cover(tr::now),
+			[=] { action({ .type = ActionType::EditCover }, details); },
+			&icons.menuCover);
+		if (details.cover == CoverState::Has) {
+			menu->addAction(
+				tr::lng_context_clear_cover(tr::now),
+				[=] { action({ .type = ActionType::RemoveCover }, details); },
+				&icons.menuCoverRemove);
+		}
+	}
+}
+
 FillMenuResult FillSendMenu(
 		not_null<Ui::PopupMenu*> menu,
 		std::shared_ptr<ChatHelpers::Show> maybeShow,
@@ -814,42 +857,7 @@ FillMenuResult FillSendMenu(
 			&icons.menuQualityHigh,
 			high);
 	}
-	if (details.spoiler != SpoilerState::None) {
-		const auto spoilered = (details.spoiler == SpoilerState::Enabled);
-		Menu::AddCheckedAction(
-			menu,
-			tr::lng_context_spoiler_effect(tr::now),
-			[=] { action({ .type = spoilered
-				? ActionType::SpoilerOff
-				: ActionType::SpoilerOn
-			}, details); },
-			&icons.menuSpoiler,
-			spoilered);
-	}
-	if (details.caption != CaptionState::None) {
-		const auto above = (details.caption == CaptionState::Above);
-		menu->addAction(
-			(above
-				? tr::lng_caption_move_down(tr::now)
-				: tr::lng_caption_move_up(tr::now)),
-			[=] { action({ .type = above
-				? ActionType::CaptionDown
-				: ActionType::CaptionUp
-			}, details); },
-			above ? &icons.menuBelow : &icons.menuAbove);
-	}
-	if (details.cover != CoverState::None) {
-		menu->addAction(
-			tr::lng_context_edit_cover(tr::now),
-			[=] { action({ .type = ActionType::EditCover }, details); },
-			&icons.menuCover);
-		if (details.cover == CoverState::Has) {
-			menu->addAction(
-				tr::lng_context_clear_cover(tr::now),
-				[=] { action({ .type = ActionType::RemoveCover }, details); },
-				&icons.menuCoverRemove);
-		}
-	}
+	FillMediaEditActions(menu->menu(), icons, details, action);
 	if (details.price) {
 		menu->addAction(
 			((*details.price > 0)

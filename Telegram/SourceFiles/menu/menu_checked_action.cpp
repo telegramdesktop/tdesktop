@@ -204,9 +204,23 @@ not_null<Ui::Menu::ItemBase*> AddCheckedAction(
 		Fn<void()> callback,
 		const style::icon *icon,
 		bool checked) {
-	auto item = base::make_unique_q<CheckedAction>(
+	return AddCheckedAction(
 		menu->menu(),
-		menu->st().menu,
+		text,
+		std::move(callback),
+		icon,
+		checked);
+}
+
+not_null<Ui::Menu::ItemBase*> AddCheckedAction(
+		not_null<Ui::Menu::Menu*> menu,
+		const QString &text,
+		Fn<void()> callback,
+		const style::icon *icon,
+		bool checked) {
+	auto item = base::make_unique_q<CheckedAction>(
+		menu,
+		menu->st(),
 		text,
 		std::move(callback),
 		icon,
