@@ -526,6 +526,9 @@ public:
 	rpl::producer<> gifPauseLevelChanged() const {
 		return _gifPauseLevelChanged.events();
 	}
+	void notifyGifPauseLevelChanged() {
+		_gifPauseLevelChanged.fire({});
+	}
 	bool isGifPausedAtLeastFor(GifPauseReason reason) const;
 	void floatPlayerAreaUpdated();
 

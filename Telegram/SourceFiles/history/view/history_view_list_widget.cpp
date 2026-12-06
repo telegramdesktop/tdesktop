@@ -675,6 +675,12 @@ ListWidget::ListWidget(
 					std::move(emoji));
 			}
 		}, lifetime());
+		window->gifPauseLevelChanged(
+		) | rpl::on_next([=] {
+			if (!window->isGifPausedAtLeastFor(Window::GifPauseReason::Any)) {
+				update();
+			}
+		}, lifetime());
 	}
 
 	_session->data().viewRepaintRequest(
