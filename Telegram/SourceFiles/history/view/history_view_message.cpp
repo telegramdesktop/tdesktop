@@ -1242,6 +1242,35 @@ void Message::refreshRightBadge() {
 	}
 }
 
+int Message::fromNameMaxWidth() const {
+	const auto item = data();
+	const auto from = displayFrom();
+	validateFromNameText(from);
+	const auto &name = from
+		? _fromName
+		: item->displayHiddenSenderInfo()->nameText();
+	auto namew = st::msgPadding.left()
+		+ FromNameVerificationSkip(FromNameVerificationId(from))
+		+ name.maxWidth()
+		+ (_fromNameStatus
+			? st::dialogsPremiumIcon.icon.width()
+			: 0)
+		+ st::msgPadding.right();
+	const auto via = item->Get<HistoryMessageVia>();
+	if (via && !displayForwardedFrom()) {
+		namew += st::msgServiceFont->spacew
+			+ via->maxWidth
+			+ (_fromNameStatus ? st::msgServiceFont->spacew : 0);
+	}
+	if (const auto guestChat = item->Get<HistoryMessageGuestChat>()) {
+		namew += st::msgServiceFont->spacew + guestChat->maxWidth;
+	}
+	if (Has<RightBadge>()) {
+		namew += st::msgPadding.right() + rightBadgeWidth();
+	}
+	return namew;
+}
+
 int Message::rightBadgeWidth() const {
 	const auto badge = Get<RightBadge>();
 	return badge ? badge->width : 0;
@@ -1613,28 +1642,7 @@ QSize Message::performCountOptimalSize() {
 			// Count parts in maxWidth(), don't count them in minHeight().
 			// They will be added in resizeGetHeight() anyway.
 			if (displayFromName()) {
-				const auto from = displayFrom();
-				validateFromNameText(from);
-				const auto &name = from
-					? _fromName
-					: item->displayHiddenSenderInfo()->nameText();
-				auto namew = st::msgPadding.left()
-					+ FromNameVerificationSkip(FromNameVerificationId(from))
-					+ name.maxWidth()
-					+ (_fromNameStatus
-						? st::dialogsPremiumIcon.icon.width()
-						: 0)
-					+ st::msgPadding.right();
-				if (via && !displayForwardedFrom()) {
-					namew += st::msgServiceFont->spacew + via->maxWidth
-						+ (_fromNameStatus ? st::msgServiceFont->spacew : 0);
-				}
-				if (const auto guestChat = item->Get<HistoryMessageGuestChat>()) {
-					namew += st::msgServiceFont->spacew + guestChat->maxWidth;
-				}
-				if (Has<RightBadge>()) {
-					namew += st::msgPadding.right() + rightBadgeWidth();
-				}
+				const auto namew = fromNameMaxWidth();
 				accumulate_max(maxWidth, namew);
 				accumulate_max(nonTextMax, namew);
 			} else if (via && !displayForwardedFrom()) {
@@ -1657,7 +1665,8 @@ QSize Message::performCountOptimalSize() {
 					: st::historyPsaIconSkip1;
 				auto namew = st::msgPadding.left() + forwarded->text.maxWidth() + skip1 + st::msgPadding.right();
 				if (via) {
-					namew += st::msgServiceFont->spacew + via->maxWidth;
+					namew += st::msgServiceFont->spacew
+			+ via->maxWidth;
 				}
 				accumulate_max(maxWidth, namew);
 				accumulate_max(nonTextMax, namew);
@@ -2673,11 +2682,15 @@ void Message::paintFromName(
 		trect.topLeft(),
 		nameFg,
 		context.now);
-	nameText->draw(p, {
-		.position = { availableLeft, trect.top() },
-		.availableWidth = nameAvailableWidth,
-		.elisionLines = 1,
-	});
+	if (nameAvailableWidth > 0) {
+		nameText->draw(
+			p,
+			{
+				.position = { availableLeft, trect.top() },
+				.availableWidth = nameAvailableWidth,
+				.elisionLines = 1,
+			});
+	}
 	const auto skipWidth = nameWidth
 		+ (_fromNameStatus
 			? (st::dialogsPremiumIcon.icon.width()
@@ -5967,6 +5980,14 @@ int Message::minWidthForMedia() const {
 		? 0
 		: infoWidth()
 			+ 2 * (st::msgDateImgDelta + st::msgDateImgPadding.x());
+	if (const auto badge = rightBadgeWidth(); badge && displayFromName()) {
+		const auto limit = st::msgPadding.left()
+			+ st::minPhotoSize
+			+ st::msgPadding.right()
+			+ badge
+			+ st::msgPadding.right();
+		accumulate_max(result, std::min(fromNameMaxWidth(), limit));
+	}
 	const auto views = data()->Get<HistoryMessageViews>();
 	if (data()->repliesAreComments() && !views->replies.text.isEmpty()) {
 		const auto limit = HistoryMessageViews::kMaxRecentRepliers;
