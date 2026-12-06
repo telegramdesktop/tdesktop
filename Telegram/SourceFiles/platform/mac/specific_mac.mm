@@ -23,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/platform/mac/base_utilities_mac.h"
 #include "base/platform/base_platform_info.h"
 #include "platform/mac/wallet_protection_mac.h"
+#include "ui/platform/ui_platform_utility.h"
 
 #include <QtCore/QDirIterator>
 #include <QtGui/QDesktopServices>
@@ -538,6 +539,20 @@ void SetWindowScreenshotProtection(not_null<QWidget*> window, bool enabled) {
 
 void FlushWindowScreenshotProtection() {
 	[CATransaction flush];
+}
+
+void AttachChildWindow(not_null<QWidget*> child, not_null<QWidget*> owner) {
+	const auto childView = reinterpret_cast<NSView*>(child->internalWinId());
+	const auto ownerView = reinterpret_cast<NSView*>(owner->internalWinId());
+	NSWindow *childWindow = [childView window];
+	NSWindow *ownerWindow = [ownerView window];
+	if (!childWindow || !ownerWindow) {
+		return;
+	}
+	Ui::Platform::KeepOnCurrentSpace(child);
+	if ([childWindow parentWindow] != ownerWindow) {
+		[ownerWindow addChildWindow:childWindow ordered:NSWindowAbove];
+	}
 }
 
 void LaunchMaps(const Data::LocationPoint &point, Fn<void()> fail) {
