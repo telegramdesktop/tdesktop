@@ -1675,6 +1675,12 @@ void ListWidget::applyScrollTopState() {
 	}
 }
 
+Fn<Element*(const HistoryItem*)> ListWidget::viewLookup() const {
+	return [list = QPointer(this)](const HistoryItem *item) {
+		return list ? list->viewForItem(item) : nullptr;
+	};
+}
+
 Element *ListWidget::viewForItem(FullMsgId itemId) const {
 	if (const auto item = session().data().message(itemId)) {
 		return viewForItem(item);

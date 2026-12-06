@@ -198,7 +198,8 @@ void AlbumOrderBox(
 		not_null<Ui::GenericBox*> box,
 		std::shared_ptr<Api::AlbumOrder> album,
 		std::shared_ptr<ChatHelpers::Show> show,
-		bool alignRight) {
+		bool alignRight,
+		std::optional<Ui::BubbleRounding> rounding) {
 	box->setWidth(st::boxWideWidth);
 	box->setTitle(tr::lng_gift_collection_reorder());
 	const auto panel = box->addRow(
@@ -221,6 +222,7 @@ void AlbumOrderBox(
 			panel,
 			album,
 			std::move(themes),
+			rounding,
 			[=] { box->closeBox(); })
 		: MakeMosaic(panel, album);
 	rpl::combine(

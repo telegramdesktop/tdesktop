@@ -1643,6 +1643,7 @@ void ChatWidget::setupComposeControls() {
 
 	_composeControls->setHistory({
 		.history = _history.get(),
+		.lookupView = _inner->viewLookup(),
 		.topicRootId = resolvedTopicRootId(),
 		.monoforumPeerId = _monoforumPeerId,
 		.showSlowmodeError = [=] { return showSlowmodeError(); },

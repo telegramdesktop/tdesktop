@@ -36,9 +36,12 @@ class Painter;
 
 namespace HistoryView {
 
+class Element;
+
 class MediaEditManager final {
 public:
 	MediaEditManager();
+	void setViewLookup(Fn<Element*(const HistoryItem*)> lookup);
 
 	void start(
 		not_null<HistoryItem*> item,
@@ -98,6 +101,7 @@ private:
 	base::unique_qptr<Ui::DropdownMenu> _hoverMenu;
 	rpl::lifetime _hoverLifetime;
 	std::shared_ptr<Api::AlbumOrder> _albumOrder;
+	Fn<Element*(const HistoryItem*)> _lookupView;
 	HistoryItem *_item = nullptr;
 	bool _spoilered = false;
 	bool _invertCaption = false;

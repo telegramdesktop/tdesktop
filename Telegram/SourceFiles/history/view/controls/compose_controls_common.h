@@ -25,6 +25,10 @@ class GroupCall;
 
 class History;
 
+namespace HistoryView {
+class Element;
+} // namespace HistoryView
+
 namespace HistoryView::Controls {
 
 extern const char kOptionMacCmdReplyImmediately[];
@@ -82,6 +86,7 @@ struct WriteRestriction {
 
 struct SetHistoryArgs {
 	required<History*> history;
+	Fn<Element*(const HistoryItem*)> lookupView;
 	std::shared_ptr<Data::GroupCall> videoStream;
 	MsgId topicRootId = 0;
 	PeerId monoforumPeerId = 0;

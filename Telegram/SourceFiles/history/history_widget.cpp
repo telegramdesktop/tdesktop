@@ -464,6 +464,9 @@ HistoryWidget::HistoryWidget(
 		st::ivComposeSendLockBadgePosition,
 		_sendLockBadge.events());
 
+	_mediaEditManager.setViewLookup([=](const HistoryItem *item) {
+		return _list ? _list->viewByItem(item) : nullptr;
+	});
 	_mediaEditManager.updateRequests() | rpl::on_next([this] {
 		updateOverStates(mapFromGlobal(QCursor::pos()));
 		updateField();

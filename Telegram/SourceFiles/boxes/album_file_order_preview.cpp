@@ -13,7 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "history/view/media/history_view_document.h"
 #include "history/view/history_view_cursor_state.h"
-#include "history/view/history_view_element.h"
+#include "history/view/history_view_message.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "main/main_session.h"
@@ -36,6 +36,7 @@ public:
 		not_null<Ui::VerticalLayout*> list,
 		const Api::AlbumOrder &album,
 		rpl::producer<std::shared_ptr<Ui::ChatTheme>> themes,
+		std::optional<Ui::BubbleRounding> rounding,
 		Fn<void()> close);
 
 	[[nodiscard]] int width() const;
@@ -54,8 +55,9 @@ private:
 	Ui::ChatStyle _style;
 	const std::unique_ptr<Ui::PathShiftGradient> _gradient;
 	std::shared_ptr<Ui::ChatTheme> _theme;
-	std::unique_ptr<HistoryView::Element> _view;
+	std::unique_ptr<HistoryView::Message> _view;
 	std::vector<std::unique_ptr<HistoryView::Document>> _files;
+	Ui::BubbleRounding _rounding;
 	int _width = 0;
 	int _inset = 0;
 	rpl::lifetime _lifetime;
@@ -66,6 +68,7 @@ FileGroup::FileGroup(
 	not_null<Ui::VerticalLayout*> list,
 	const Api::AlbumOrder &album,
 	rpl::producer<std::shared_ptr<Ui::ChatTheme>> themes,
+	std::optional<Ui::BubbleRounding> rounding,
 	Fn<void()> close)
 : order(album.order)
 , _list(list)
@@ -83,7 +86,10 @@ FileGroup::FileGroup(
 			return;
 		}
 		if (!_view) {
-			_view = item->createView(this);
+			_view = std::make_unique<HistoryView::Message>(
+				static_cast<HistoryView::ElementDelegate*>(this),
+				item,
+				nullptr);
 			_view->initDimensions();
 			_view->resizeGetHeight(st::boxWideWidth);
 		}
@@ -96,6 +102,7 @@ FileGroup::FileGroup(
 		accumulate_max(_width, file->maxWidth());
 		_files.push_back(std::move(file));
 	}
+	_rounding = rounding ? *rounding : _view->countBubbleRounding();
 	_width = std::min(_width, st::boxWideWidth - 2 * st::msgMargin.left());
 	const auto &message = _style.messageStyle(_view->hasOutLayout(), false);
 	_inset = message.tailRight.width();
@@ -160,16 +167,7 @@ void FileGroup::paintRow(not_null<Ui::RpWidget*> row, int index) const {
 	}
 	const auto first = (row == upper);
 	const auto last = (row == lower);
-	using Corner = Ui::BubbleCornerRounding;
-	const auto right = _view->hasRightLayout();
-	const auto lowerLeft = right ? Corner::Large : Corner::Tail;
-	const auto lowerRight = right ? Corner::Tail : Corner::Large;
-	const auto rounding = Ui::BubbleRounding{
-		.topLeft = first ? Corner::Large : Corner::None,
-		.topRight = first ? Corner::Large : Corner::None,
-		.bottomLeft = last ? lowerLeft : Corner::None,
-		.bottomRight = last ? lowerRight : Corner::None,
-	};
+	const auto rounding = Ui::BubbleRoundingForPiece(_rounding, first, last);
 	const auto bubble = rect.adjusted(_inset, 0, -_inset, 0);
 	const auto out = _view->hasOutLayout();
 	const auto context = HistoryView::PaintContext{
@@ -235,12 +233,14 @@ AlbumOrderPreview MakeAlbumFileOrderPreview(
 		not_null<Ui::RpWidget*> parent,
 		std::shared_ptr<Api::AlbumOrder> album,
 		rpl::producer<std::shared_ptr<Ui::ChatTheme>> themes,
+		std::optional<Ui::BubbleRounding> rounding,
 		Fn<void()> close) {
 	const auto list = Ui::CreateChild<Ui::VerticalLayout>(parent);
 	const auto group = list->lifetime().make_state<FileGroup>(
 		list,
 		*album,
 		std::move(themes),
+		rounding,
 		std::move(close));
 	for (const auto index : group->order) {
 		const auto row = list->add(object_ptr<Ui::RpWidget>(list));

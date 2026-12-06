@@ -367,6 +367,7 @@ FieldHeader::FieldHeader(
 }
 
 void FieldHeader::setHistory(const SetHistoryArgs &args) {
+	_mediaEditManager.setViewLookup(args.lookupView);
 	_history = *args.history;
 	_topicRootId = args.topicRootId;
 	_monoforumPeerId = args.monoforumPeerId;

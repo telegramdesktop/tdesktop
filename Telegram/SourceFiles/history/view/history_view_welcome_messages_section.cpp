@@ -252,6 +252,7 @@ void WelcomeMessagesWidget::setupComposeControls() {
 	_composeControls->setPasteToastParent(_scroll.data());
 	_composeControls->setHistory({
 		.history = _history.get(),
+		.lookupView = _inner->viewLookup(),
 		.sendActionFactory = [=] { return Api::SendAction(_history); },
 		.writeRestriction = std::move(writeRestriction),
 	});

@@ -16,7 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_peer.h"
 #include "data/data_photo.h"
 #include "data/data_session.h"
-#include "history/view/history_view_element.h"
+#include "history/view/history_view_message.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
@@ -35,6 +35,11 @@ namespace HistoryView {
 
 MediaEditManager::MediaEditManager()
 : _coverUploader([=] { _updateRequests.fire({}); }) {
+}
+
+void MediaEditManager::setViewLookup(
+		Fn<Element*(const HistoryItem*)> lookup) {
+	_lookupView = std::move(lookup);
 }
 
 void MediaEditManager::start(
@@ -180,11 +185,24 @@ void MediaEditManager::fillMenu(
 				_albumOrder = Api::CaptureAlbumOrder(_item);
 			}
 			if (_albumOrder) {
-				const auto view = _item->mainView();
-				const auto alignRight = view
-					? view->hasRightLayout()
+				const auto leader = _item->history()->owner().message(
+					_albumOrder->slots.front());
+				const auto source = (_lookupView && leader)
+					? dynamic_cast<Message*>(_lookupView(leader))
+					: nullptr;
+				const auto alignRight = source
+					? source->hasRightLayout()
 					: (_item->out() && !_item->isPost());
-				show->show(Box(AlbumOrderBox, _albumOrder, show, alignRight));
+				const auto rounding = source
+					? std::optional(source->countBubbleRounding())
+					: std::nullopt;
+				show->show(
+					Box(
+						AlbumOrderBox,
+						_albumOrder,
+						show,
+						alignRight,
+						rounding));
 			}
 		};
 		menu->addAction(

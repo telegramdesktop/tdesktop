@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "ui/chat/message_bubble.h"
+
 namespace Api {
 struct AlbumOrder;
 } // namespace Api
@@ -23,4 +25,5 @@ void AlbumOrderBox(
 	not_null<Ui::GenericBox*> box,
 	std::shared_ptr<Api::AlbumOrder> album,
 	std::shared_ptr<ChatHelpers::Show> show,
-	bool alignRight);
+	bool alignRight,
+	std::optional<Ui::BubbleRounding> rounding);
