@@ -525,7 +525,12 @@ void InlineList::paint(
 				flipped ? 0 : bubbleSkip,
 				0,
 			});
-			paintSingleBg(p, fill, color, opacity);
+			p.setOpacity(opacity);
+			if (tags) {
+				paintTagBg(p, fill, color);
+			} else {
+				st->paintReactionBackground(p, fill, color);
+			}
 			if (inbubble && !chosen) {
 				p.setOpacity(bubbleProgress);
 			}
@@ -699,18 +704,10 @@ void InlineList::validateTagBg(const QColor &color) const {
 	_tagBg = PrepareTagBg(color, anim::with_alpha(color, TagDotAlpha()));
 }
 
-void InlineList::paintSingleBg(
+void InlineList::paintTagBg(
 		Painter &p,
 		const QRect &fill,
-		const QColor &color,
-		float64 opacity) const {
-	p.setOpacity(opacity);
-	if (!areTags()) {
-		const auto radius = fill.height() / 2.;
-		p.setBrush(color);
-		p.drawRoundedRect(fill, radius, radius);
-		return;
-	}
+		const QColor &color) const {
 	validateTagBg(color);
 	const auto ratio = style::DevicePixelRatio();
 	const auto left = st::reactionInlineTagLeftRadius;

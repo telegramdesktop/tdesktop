@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/chat/chat_style.h"
 
+#include "ui/chat/chat_reaction_background.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/chat/chat_theme_readability.h"
 #include "ui/image/image_prepare.h" // ImageRoundRadius
@@ -730,6 +731,7 @@ void ChatStyle::assignPalette(not_null<const style::palette*> palette) {
 		style.msgShadowCornersSmall = {};
 		style.msgShadowCornersLarge = {};
 	}
+	_reactionBackground.reset();
 	_serviceBgCornersNormal = {};
 	_serviceBgCornersInverted = {};
 	_msgBotKbOverBgAddCornersSmall = {};

@@ -48,6 +48,7 @@ namespace Ui {
 class ChatTheme;
 class ChatStyle;
 struct BubblePattern;
+struct ReactionBackgroundCache;
 
 inline constexpr auto kColorPatternsCount = Text::kMaxQuoteOutlines;
 inline constexpr auto kColorIndexCount = uint8(1 << 6);
@@ -363,6 +364,10 @@ public:
 	void apply(not_null<ChatTheme*> theme);
 	void applyCustomPalette(const style::palette *palette);
 	void applyAdjustedServiceBg(QColor serviceBg);
+	void paintReactionBackground(
+		QPainter &p,
+		QRect rect,
+		const QColor &color) const;
 
 	[[nodiscard]] bool dark() const {
 		return _dark;
@@ -708,6 +713,7 @@ private:
 		const Type &original,
 		const Type &originalSelected);
 
+	mutable std::unique_ptr<ReactionBackgroundCache> _reactionBackground;
 	mutable CornersPixmaps _serviceBgCornersNormal;
 	mutable CornersPixmaps _serviceBgCornersInverted;
 

@@ -131,11 +131,10 @@ private:
 		QPoint innerTopLeft,
 		const PaintContext &context,
 		const QColor &textColor) const;
-	void paintSingleBg(
+	void paintTagBg(
 		Painter &p,
 		const QRect &fill,
-		const QColor &color,
-		float64 opacity) const;
+		const QColor &color) const;
 
 	void validateTagBg(const QColor &color) const;
 

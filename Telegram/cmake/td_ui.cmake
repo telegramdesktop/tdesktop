@@ -517,6 +517,8 @@ PRIVATE
     ui/chat/attach/attach_single_file_preview.h
     ui/chat/attach/attach_single_media_preview.cpp
     ui/chat/attach/attach_single_media_preview.h
+    ui/chat/chat_reaction_background.cpp
+    ui/chat/chat_reaction_background.h
     ui/chat/chat_style.cpp
     ui/chat/chat_style.h
     ui/chat/chat_style_radius.cpp
