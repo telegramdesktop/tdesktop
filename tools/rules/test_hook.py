@@ -162,6 +162,7 @@ class CallLayoutFix(unittest.TestCase):
     def test_fix_orders_whole_include_groups_and_preserves_crlf(self):
         original = (
             b'#include "panel.h"\r\n\r\n'
+            b'#include <QtGui/QScreen>\r\n'
             b'#include "data/data_user.h"\r\n'
             b'#include "styles/style_panel.h"\r\n'
             b'#include "data/stickers/z.h"\r\n'
@@ -180,8 +181,9 @@ class CallLayoutFix(unittest.TestCase):
             b'#include "data/stickers/a.h" // needed by the panel\r\n'
             b'#include "data/stickers/z.h"\r\n'
             b'#include "data/data_user.h"\r\n\r\n'
-            b'#include "styles/style_panel.h"\r\n'
+            b'#include "styles/style_panel.h"\r\n\r\n'
             b'#include <QtCore/QtMath>\r\n'
+            b'#include <QtGui/QScreen>\r\n'
             b'// Keep this group separate.\r\n'
             b'#include "a.h"\r\n'
             b'#if FEATURE\r\n'
@@ -373,6 +375,17 @@ class StagedHook(unittest.TestCase):
     def stage(self, files):
         self.repo.put(files)
         return self.repo.staged()
+
+    def test_qt_include_inserted_between_project_headers(self):
+        first = '#include "ui/widgets/popup_menu.h"\n'
+        second = '#include "ui/delayed_activation.h"\n'
+        qt = '#include <QtGui/QScreen>\n'
+        self.repo.commit({"a.cpp": first + second})
+        code, why = self.stage({"a.cpp": first + "\n" + qt + second})
+        self.assertEqual(code, 1, why)
+        self.assertIn("Sort the include block", why)
+        code, why = self.stage({"a.cpp": first + second + "\n" + qt})
+        self.assertEqual(code, 0, why)
 
     def test_declaration_before_function_definition(self):
         source = ("namespace {\nconstexpr auto kDelay = 450;\n\n"
