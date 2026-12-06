@@ -1241,7 +1241,8 @@ void Document::ensureDataMediaCreated() const {
 }
 
 bool Document::downloadInCorner() const {
-	return _data->isAudioFile()
+	return !_hideCornerDownload
+		&& _data->isAudioFile()
 		&& _realParent->allowsMediaDownloadControls()
 		&& _data->canBeStreamed()
 		&& !_data->inappPlaybackFailed();

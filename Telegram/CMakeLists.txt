@@ -382,6 +382,8 @@ PRIVATE
     boxes/dictionaries_manager.h
     boxes/download_path_box.cpp
     boxes/download_path_box.h
+    boxes/album_file_order_preview.cpp
+    boxes/album_file_order_preview.h
     boxes/album_order_box.cpp
     boxes/album_order_box.h
     boxes/edit_caption_box.cpp

@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/album_order_box.h"
 
 #include "api/api_album_order.h"
+#include "boxes/album_file_order_preview.h"
 #include "chat_helpers/compose/compose_show.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
@@ -112,17 +113,12 @@ void SetupWallpaper(
 	}, panel->lifetime());
 }
 
-} // namespace
-
-void AlbumOrderBox(
-		not_null<Ui::GenericBox*> box,
-		std::shared_ptr<Api::AlbumOrder> album,
-		std::shared_ptr<ChatHelpers::Show> show,
-		bool alignRight) {
-	box->setWidth(st::boxWideWidth);
-	box->setTitle(tr::lng_gift_collection_reorder());
+AlbumOrderPreview MakeMosaic(
+		not_null<Ui::RpWidget*> panel,
+		std::shared_ptr<Api::AlbumOrder> album) {
 	const auto order = album->order;
-	const auto thumbs = box->lifetime().make_state<std::vector<Thumbnail>>();
+	auto &lifetime = panel->lifetime();
+	const auto thumbs = lifetime.make_state<std::vector<Thumbnail>>();
 	auto files = std::vector<Ui::PreparedFile>();
 	for (const auto index : order) {
 		const auto &part = album->attachments[index];
@@ -165,16 +161,6 @@ void AlbumOrderBox(
 			? file.preview.size()
 			: file.originalDimensions;
 	}
-	const auto panel = box->addRow(
-		object_ptr<Ui::RpWidget>(box),
-		style::margins());
-	const auto window = show->resolveWindow();
-	const auto peer = show->session().data().peer(album->slots.front().peer);
-	auto themes = window
-		? Window::ChatThemeValueFromPeer(window, peer)
-		: rpl::single(std::shared_ptr<Ui::ChatTheme>(
-			Window::Theme::DefaultChatThemeOn(panel->lifetime())));
-	SetupWallpaper(panel, std::move(themes));
 	const auto mosaic = Ui::CreateChild<Ui::AlbumPreview>(
 		panel,
 		st::defaultComposeControls,
@@ -182,25 +168,6 @@ void AlbumOrderBox(
 		Ui::Text::MarkedContext(),
 		Ui::SendFilesWay());
 	mosaic->setReorderOnly();
-	rpl::combine(
-		panel->widthValue(),
-		mosaic->heightValue()
-	) | rpl::on_next([=](int width, int height) {
-		const auto inset = st::msgMargin.left();
-		const auto margin = (st::boxWideWidth - st::sendMediaPreviewSize) / 2;
-		const auto left = alignRight
-			? width - inset - st::sendMediaPreviewSize
-			: inset;
-		mosaic->move(left - margin, st::historyPaddingBottom);
-		panel->resize(width, height + 2 * st::historyPaddingBottom);
-	}, panel->lifetime());
-	box->addRow(
-		object_ptr<Ui::FlatLabel>(
-			box,
-			tr::lng_bot_media_previews_reorder_hint(),
-			st::albumReorderHint),
-		st::boxPadding,
-		style::al_top);
 	const auto &first = album->attachments.front();
 	auto &session = first.photo
 		? first.photo->session()
@@ -213,11 +180,70 @@ void AlbumOrderBox(
 			}
 		}
 	}, mosaic->lifetime());
+	return {
+		.widget = mosaic,
+		.contentInset = (st::boxWideWidth - st::sendMediaPreviewSize) / 2,
+		.save = [=] {
+			const auto permutation = mosaic->takeOrder();
+			for (auto i = 0; i != int(order.size()); ++i) {
+				album->order[i] = order[permutation[i]];
+			}
+		},
+	};
+}
+
+} // namespace
+
+void AlbumOrderBox(
+		not_null<Ui::GenericBox*> box,
+		std::shared_ptr<Api::AlbumOrder> album,
+		std::shared_ptr<ChatHelpers::Show> show,
+		bool alignRight) {
+	box->setWidth(st::boxWideWidth);
+	box->setTitle(tr::lng_gift_collection_reorder());
+	const auto panel = box->addRow(
+		object_ptr<Ui::RpWidget>(box),
+		style::margins());
+	const auto window = show->resolveWindow();
+	const auto peer = show->session().data().peer(album->slots.front().peer);
+	auto themes = window
+		? Window::ChatThemeValueFromPeer(window, peer)
+		: rpl::single(std::shared_ptr<Ui::ChatTheme>(
+			Window::Theme::DefaultChatThemeOn(panel->lifetime())));
+	SetupWallpaper(panel, rpl::duplicate(themes));
+	const auto isFile = [](const Api::AlbumAttachment &part) {
+		return part.document
+			&& !part.document->isVideoFile()
+			&& !part.document->isAnimation();
+	};
+	const auto preview = ranges::all_of(album->attachments, isFile)
+		? MakeAlbumFileOrderPreview(
+			panel,
+			album,
+			std::move(themes),
+			[=] { box->closeBox(); })
+		: MakeMosaic(panel, album);
+	rpl::combine(
+		panel->widthValue(),
+		preview.widget->heightValue()
+	) | rpl::on_next([=](int width, int height) {
+		const auto inset = st::msgMargin.left();
+		const auto margin = preview.contentInset;
+		const auto left = alignRight
+			? width - inset - preview.widget->width() + 2 * margin
+			: inset;
+		preview.widget->move(left - margin, st::historyPaddingBottom);
+		panel->resize(width, height + 2 * st::historyPaddingBottom);
+	}, panel->lifetime());
+	box->addRow(
+		object_ptr<Ui::FlatLabel>(
+			box,
+			tr::lng_bot_media_previews_reorder_hint(),
+			st::albumReorderHint),
+		st::boxPadding,
+		style::al_top);
 	box->addButton(tr::lng_settings_save(), [=] {
-		const auto permutation = mosaic->takeOrder();
-		for (auto i = 0; i != int(order.size()); ++i) {
-			album->order[i] = order[permutation[i]];
-		}
+		preview.save();
 		box->closeBox();
 	});
 	box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });

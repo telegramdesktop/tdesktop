@@ -35,6 +35,10 @@ public:
 		not_null<DocumentData*> document);
 	~Document();
 
+	void hideCornerDownload() {
+		_hideCornerDownload = true;
+	}
+
 	bool hideMessageText() const override {
 		return false;
 	}
@@ -186,6 +190,7 @@ private:
 
 	mutable float64 _voiceHoverProgress = -1;
 
+	bool _hideCornerDownload = false;
 	bool _transcribedRound = false;
 
 };
