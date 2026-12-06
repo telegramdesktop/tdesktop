@@ -748,14 +748,14 @@ OverlayWidget::OverlayWidget()
 
 	Shortcuts::Requests(
 	) | rpl::on_next([=](not_null<Shortcuts::Request*> request) {
+		if (!isActive() || !_streamed) {
+			return;
+		}
 		request->check(
 			Shortcuts::Command::MediaViewerFullscreen
 		) && request->handle([=] {
-			if (_streamed) {
-				playbackToggleFullScreen();
-				return true;
-			}
-			return false;
+			playbackToggleFullScreen();
+			return true;
 		});
 	}, lifetime());
 
@@ -9260,7 +9260,7 @@ bool OverlayWidget::filterApplicationEvent(
 		not_null<QObject*> object,
 		not_null<QEvent*> e) {
 	const auto type = e->type();
-	if (type == QEvent::ShortcutOverride) {
+	if (type == QEvent::ShortcutOverride && isActive()) {
 		const auto event = static_cast<QKeyEvent*>(e.get());
 		const auto key = LayoutIndependentKey(event);
 		const auto ctrl = event->modifiers().testFlag(Qt::ControlModifier);
