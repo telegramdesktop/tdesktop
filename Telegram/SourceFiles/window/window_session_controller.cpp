@@ -674,14 +674,7 @@ void SessionNavigation::resolveChannelById(
 
 void SessionNavigation::showMessageByLinkResolved(
 		not_null<HistoryItem*> item,
-		const PeerByLinkInfo &info) {
-	auto params = SectionShow{
-		SectionShow::Way::Forward
-	};
-	params.origin = SectionShow::OriginMessage{
-		info.clickFromMessageId
-	};
-	params.highlight.pollOption = info.pollOption;
+		const SectionShow &params) {
 	const auto peer = item->history()->peer;
 	const auto topicId = peer->isForum() ? item->topicRootId() : 0;
 	if (topicId && !(peer->isBot() && peer->forum()->topicDeleted(topicId))) {
@@ -738,6 +731,8 @@ void SessionNavigation::showPeerByLinkResolved(
 		info.clickFromMessageId
 	};
 	params.highlight.pollOption = info.pollOption;
+	auto messageParams = params;
+	messageParams.videoTimestamp = info.videoTimestamp;
 	if (info.voicechatHash && peer->isChannel()) {
 		// First show the channel itself.
 		crl::on_main(this, [=] {
@@ -799,10 +794,10 @@ void SessionNavigation::showPeerByLinkResolved(
 				controller->showForum(forum);
 			}
 		}
-		showRepliesForMessage(history, threadId->id, msgId, params);
+		showRepliesForMessage(history, threadId->id, msgId, messageParams);
 	} else if (const auto commentId = std::get_if<CommentId>(&replies)) {
 		const auto history = peer->owner().history(peer);
-		showRepliesForMessage(history, msgId, commentId->id, params);
+		showRepliesForMessage(history, msgId, commentId->id, messageParams);
 	} else if (info.sidebar && resolveType == ResolveType::Default) {
 		OpenPeerWithSidebar(this, peer, info.sharedMediaTab, params, msgId);
 	} else if (resolveType == ResolveType::Profile) {
@@ -892,16 +887,20 @@ void SessionNavigation::showPeerByLinkResolved(
 			applyBotStartToken();
 			parentController()->showForum(peer->forum(), params, msgId);
 		} else if (const auto item = peer->owner().message(peer, msgId)) {
-			showMessageByLinkResolved(item, info);
+			showMessageByLinkResolved(item, messageParams);
 		} else {
 			const auto callback = crl::guard(this, [=] {
 				if (const auto item = peer->owner().message(peer, msgId)) {
-					showMessageByLinkResolved(item, info);
+					showMessageByLinkResolved(item, messageParams);
 				} else if (bot) {
 					const auto history = peer->owner().history(peer);
-					showRepliesForMessage(history, msgId, MsgId(), params);
+					showRepliesForMessage(
+						history,
+						msgId,
+						MsgId(),
+						messageParams);
 				} else {
-					showPeerHistory(peer, params, msgId);
+					showPeerHistory(peer, messageParams, msgId);
 				}
 			});
 			peer->session().api().requestMessageData(peer, msgId, callback);
@@ -988,7 +987,6 @@ void SessionNavigation::showPeerByLinkResolved(
 		} else {
 			const auto draft = info.text;
 			const auto historyInNewWindow = info.historyInNewWindow;
-			params.videoTimestamp = info.videoTimestamp;
 			crl::on_main(this, [=] {
 				if (peer->isUser() && !draft.isEmpty()) {
 					Data::SetChatLinkDraft(peer, { draft });
@@ -1001,10 +999,10 @@ void SessionNavigation::showPeerByLinkResolved(
 				if (separate) {
 					separate->sessionController()->showPeerHistory(
 						peer,
-						params,
+						messageParams,
 						msgId);
 				} else {
-					showPeerHistory(peer, params, msgId);
+					showPeerHistory(peer, messageParams, msgId);
 				}
 			});
 		}
@@ -1408,6 +1406,7 @@ void SessionNavigation::showRepliesForMessage(
 				commentId,
 				params.highlight);
 			memento->setFromTopic(topic);
+			memento->setVideoTimestamp(params.videoTimestamp);
 			showSection(std::move(memento), params);
 			return;
 		}
@@ -1495,6 +1494,7 @@ void SessionNavigation::showRepliesForMessage(
 					data.vread_inbox_max_id().value_or_empty(),
 					data.vunread_count().v,
 					data.vread_outbox_max_id().value_or_empty());
+				memento->setVideoTimestamp(params.videoTimestamp);
 				showSection(std::move(memento), params);
 			}
 		});

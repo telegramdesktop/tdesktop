@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document.h"
 #include "data/data_media_types.h"
 #include "data/data_session.h"
+#include "history/history.h"
 #include "history/history_item.h"
 #include "main/main_session.h"
 #include "window/window_session_controller.h"
@@ -35,7 +36,13 @@ void OpenTimedVideo(
 	controller->openDocument(
 		document,
 		true,
-		{ .id = itemId, .showDrawButton = showDrawButton },
+		{
+			.id = itemId,
+			.topicRootId = (item->history()->peer->isForum()
+				? item->topicRootId()
+				: MsgId()),
+			.showDrawButton = showDrawButton,
+		},
 		nullptr,
 		timestamp);
 }
