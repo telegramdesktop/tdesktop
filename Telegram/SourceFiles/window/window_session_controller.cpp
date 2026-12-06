@@ -1394,6 +1394,24 @@ void SessionNavigation::showRepliesForMessage(
 		MsgId rootId,
 		MsgId commentId,
 		const SectionShow &params) {
+	const auto activation = params.activation;
+	const auto refuseUnavailable = [=](not_null<PeerData*> peer) {
+		if (!peer->isForum()) {
+			return false;
+		}
+		const auto reason = peer->computeUnavailableReason();
+		if (reason.isEmpty()) {
+			return false;
+		} else if (activation != anim::activation::background
+			&& !parentController()->window().locked()) {
+			parentController()->show(Ui::MakeInformBox(reason));
+			parentController()->window().activate();
+		}
+		return true;
+	};
+	if (refuseUnavailable(history->peer)) {
+		return;
+	}
 	if (const auto topic = history->peer->forumTopicFor(rootId)) {
 		auto replies = topic->replies();
 		if (replies->unreadCountKnown()) {
@@ -1481,15 +1499,17 @@ void SessionNavigation::showRepliesForMessage(
 			}
 			if (deleted || item) {
 				using namespace HistoryView;
-				auto memento = item
-					? std::make_shared<ChatMemento>(
-						ChatMemento::Comments(),
-						item,
-						commentId)
-					: std::make_shared<ChatMemento>(ChatViewId{
-						.history = history,
-						.repliesRootId = rootId,
-					}, commentId);
+				const auto viewId = ChatViewId{
+					.history = item ? item->history() : history,
+					.repliesRootId = item ? item->id : rootId,
+				};
+				if (refuseUnavailable(viewId.history->peer)) {
+					return;
+				}
+				auto memento = std::make_shared<ChatMemento>(
+					viewId,
+					commentId,
+					params.highlight);
 				memento->setReadInformation(
 					data.vread_inbox_max_id().value_or_empty(),
 					data.vunread_count().v,

@@ -222,16 +222,6 @@ ChatMemento::ChatMemento(
 	}
 }
 
-ChatMemento::ChatMemento(
-	Comments,
-	not_null<HistoryItem*> commentsItem,
-	MsgId commentId)
-: ChatMemento({
-	.history = commentsItem->history(),
-	.repliesRootId = commentsItem->id,
-}, commentId) {
-}
-
 void ChatMemento::setFromTopic(not_null<Data::ForumTopic*> topic) {
 	_replies = topic->replies();
 	if (!_list.aroundPosition()) {
@@ -4311,7 +4301,11 @@ bool ChatWidget::showMessage(
 		: (currentReplyReturn != originMessage)
 		? originMessage->fullId()
 		: FullMsgId();
-	showAtPosition(message->position(), originItemId, params);
+	showAtPosition(
+		message->position(),
+		originItemId,
+		params,
+		params.videoTimestamp);
 	return true;
 }
 

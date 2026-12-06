@@ -656,13 +656,6 @@ public:
 		MsgId highlightId = 0,
 		MessageHighlightId highlight = {});
 
-	struct Comments {
-	};
-	explicit ChatMemento(
-		Comments,
-		not_null<HistoryItem*> commentsItem,
-		MsgId commentId = 0);
-
 	void setReadInformation(
 		MsgId inboxReadTillId,
 		int unreadCount,
