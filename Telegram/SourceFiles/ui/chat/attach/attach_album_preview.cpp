@@ -152,28 +152,44 @@ void AlbumPreview::setSelected(int index, bool selected) {
 
 std::vector<int> AlbumPreview::takeOrder() {
 	//Expects(_thumbs.size() == _order.size());
-	//Expects(_itemsShownDimensions.size() == _order.size());
+	//Expects(_itemDimensions.size() == _order.size());
 
 	auto reordered = std::vector<std::unique_ptr<AlbumThumbnail>>();
-	auto reorderedShownDimensions = std::vector<QSize>();
+	auto reorderedDimensions = std::vector<QSize>();
 	reordered.reserve(_thumbs.size());
-	reorderedShownDimensions.reserve(_itemsShownDimensions.size());
+	reorderedDimensions.reserve(_itemDimensions.size());
 	for (auto index : _order) {
 		reordered.push_back(std::move(_thumbs[index]));
-		reorderedShownDimensions.push_back(_itemsShownDimensions[index]);
+		reorderedDimensions.push_back(_itemDimensions[index]);
 	}
 	_thumbs = std::move(reordered);
-	_itemsShownDimensions = std::move(reorderedShownDimensions);
+	_itemDimensions = std::move(reorderedDimensions);
 	return std::exchange(_order, defaultOrder());
 }
 
 auto AlbumPreview::generateOrderedLayout() const
 -> std::vector<GroupMediaLayout> {
+	auto sizes = std::vector<QSize>();
+	sizes.reserve(_order.size());
+	for (const auto index : _order) {
+		sizes.push_back(_itemDimensions[index]);
+	}
 	auto layout = LayoutMediaGroup(
-		_itemsShownDimensions,
-		st::sendMediaPreviewSize,
-		st::historyGroupWidthMin / 2,
-		st::historyGroupSkip / 2);
+		sizes,
+		st::historyGroupWidthMax,
+		st::historyGroupWidthMin,
+		st::historyGroupSkip);
+	auto width = 0;
+	for (const auto &part : layout) {
+		accumulate_max(width, part.geometry.right() + 1);
+	}
+	const auto factor = st::sendMediaPreviewSize / float64(width);
+	for (auto &part : layout) {
+		part.geometry = ScaleGroupMediaGeometry(
+			part,
+			factor,
+			st::historyGroupSkip);
+	}
 	Assert(layout.size() == _order.size());
 	return layout;
 }
@@ -187,10 +203,13 @@ std::vector<int> AlbumPreview::defaultOrder(int count) const {
 
 void AlbumPreview::prepareThumbs(gsl::span<Ui::PreparedFile> items) {
 	_order = defaultOrder(items.size());
-	_itemsShownDimensions = ranges::views::all(
+	_itemDimensions = ranges::views::all(
 		_order
 	) | ranges::views::transform([&](int index) {
-		return items[index].shownDimensions;
+		const auto &item = items[index];
+		return item.originalDimensions.isEmpty()
+			? item.shownDimensions
+			: item.originalDimensions;
 	}) | ranges::to_vector;
 
 	const auto count = int(_order.size());

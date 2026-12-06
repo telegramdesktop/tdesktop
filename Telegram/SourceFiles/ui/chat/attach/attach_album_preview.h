@@ -111,7 +111,7 @@ private:
 	SendFilesWay _sendWay;
 	style::cursor _cursor = style::cur_default;
 	std::vector<int> _order;
-	std::vector<QSize> _itemsShownDimensions;
+	std::vector<QSize> _itemDimensions;
 	std::vector<std::unique_ptr<AlbumThumbnail>> _thumbs;
 	int _thumbsHeight = 0;
 	int _photosHeight = 0;

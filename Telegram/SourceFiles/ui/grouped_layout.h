@@ -22,6 +22,11 @@ std::vector<GroupMediaLayout> LayoutMediaGroup(
 	int minWidth,
 	int spacing);
 
+[[nodiscard]] QRect ScaleGroupMediaGeometry(
+	const GroupMediaLayout &part,
+	float64 factor,
+	int spacing);
+
 RectParts GetCornersFromSides(RectParts sides);
 QSize GetImageScaleSizeForGeometry(QSize original, QSize geometry);
 

@@ -140,6 +140,12 @@ void AlbumOrderBox(
 			thumb.file = part.document->createMediaView();
 			thumb.file->thumbnailWanted(origin);
 		}
+		if (part.document && part.document->isVideoFile()) {
+			const auto &thumb = part.document->thumbnailLocation();
+			file.originalDimensions = QSize(
+				std::max(1, thumb.width()),
+				std::max(1, thumb.height()));
+		}
 		file.type = part.photo
 			? Ui::PreparedFile::Type::Photo
 			: part.document->isVideoFile()

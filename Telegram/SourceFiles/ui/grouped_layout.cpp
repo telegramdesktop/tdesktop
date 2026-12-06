@@ -574,6 +574,22 @@ std::vector<GroupMediaLayout> LayoutMediaGroup(
 	return Layouter(sizes, maxWidth, minWidth, spacing).layout();
 }
 
+QRect ScaleGroupMediaGeometry(
+		const GroupMediaLayout &part,
+		float64 factor,
+		int spacing) {
+	const auto &rect = part.geometry;
+	const auto rightSkip = (part.sides & RectPart::Right) ? 0 : spacing;
+	const auto bottomSkip = (part.sides & RectPart::Bottom) ? 0 : spacing;
+	const auto scale = [&](int value) { return Round(value * factor); };
+	const auto left = scale(rect.x());
+	const auto top = scale(rect.y());
+	const auto right = scale(rect.right() + 1 + rightSkip) - scale(rightSkip);
+	const auto bottom = scale(rect.bottom() + 1 + bottomSkip)
+		- scale(bottomSkip);
+	return QRect(left, top, right - left, bottom - top);
+}
+
 RectParts GetCornersFromSides(RectParts sides) {
 	const auto convert = [&](
 			RectPart side1,

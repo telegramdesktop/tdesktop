@@ -225,36 +225,13 @@ QSize GroupedMedia::countCurrentSize(int newWidth) {
 		}
 		newHeight = top;
 	} else {
-		const auto initialSpacing = st::historyGroupSkip;
 		const auto factor = newWidth / float64(maxWidth());
-		const auto scale = [&](int value) {
-			return int(base::SafeRound(value * factor));
-		};
-		const auto spacing = scale(initialSpacing);
 		for (auto &part : _parts) {
-			const auto sides = part.sides;
-			const auto initialGeometry = part.initialGeometry;
-			const auto needRightSkip = !(sides & RectPart::Right);
-			const auto needBottomSkip = !(sides & RectPart::Bottom);
-			const auto initialLeft = initialGeometry.x();
-			const auto initialTop = initialGeometry.y();
-			const auto initialRight = initialLeft
-				+ initialGeometry.width()
-				+ (needRightSkip ? initialSpacing : 0);
-			const auto initialBottom = initialTop
-				+ initialGeometry.height()
-				+ (needBottomSkip ? initialSpacing : 0);
-			const auto left = scale(initialLeft);
-			const auto top = scale(initialTop);
-			const auto width = scale(initialRight)
-				- left
-				- (needRightSkip ? spacing : 0);
-			const auto height = scale(initialBottom)
-				- top
-				- (needBottomSkip ? spacing : 0);
-			part.geometry = QRect(left, top, width, height);
-
-			accumulate_max(newHeight, top + height);
+			part.geometry = Ui::ScaleGroupMediaGeometry(
+				{ part.initialGeometry, part.sides },
+				factor,
+				st::historyGroupSkip);
+			accumulate_max(newHeight, part.geometry.bottom() + 1);
 		}
 	}
 	if (_mode == Mode::Column
