@@ -57,6 +57,7 @@ public:
 		float64 opacity);
 	void paintCoverUpload(Painter &p, QRect to);
 
+	[[nodiscard]] std::shared_ptr<Api::AlbumOrder> albumOrder() const;
 	[[nodiscard]] bool spoilered() const;
 	[[nodiscard]] bool invertCaption() const;
 	[[nodiscard]] Api::VideoCoverEdit videoCover();
@@ -80,6 +81,7 @@ private:
 	void resetCover();
 
 	base::unique_qptr<Ui::PopupMenu> _menu;
+	std::shared_ptr<Api::AlbumOrder> _albumOrder;
 	HistoryItem *_item = nullptr;
 	bool _spoilered = false;
 	bool _invertCaption = false;

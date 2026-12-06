@@ -1744,7 +1744,8 @@ void ChatWidget::setupComposeControls() {
 				data.options,
 				saveEditMsgRequestId,
 				spoiler,
-				data.videoCover);
+				data.videoCover,
+				data.albumOrder);
 		}
 	}, lifetime());
 
@@ -2859,7 +2860,8 @@ void ChatWidget::edit(
 		Api::SendOptions options,
 		mtpRequestId *const saveEditMsgRequestId,
 		bool spoilered,
-		Api::VideoCoverEdit videoCover) {
+		Api::VideoCoverEdit videoCover,
+		std::shared_ptr<Api::AlbumOrder> albumOrder) {
 	if (*saveEditMsgRequestId) {
 		return;
 	}
@@ -2923,7 +2925,12 @@ void ChatWidget::edit(
 				*saveEditMsgRequestId = 0;
 			}
 
-			if (ranges::contains(Api::kDefaultEditMessagesErrors, error)) {
+			if (error == Api::kAlbumOrderFailed) {
+				controller()->showToast(
+					tr::lng_unconfirmed_auth_review_failed(tr::now));
+			} else if (ranges::contains(
+					Api::kDefaultEditMessagesErrors,
+					error)) {
 				controller()->showToast(tr::lng_edit_error(tr::now));
 			} else if (error == u"MESSAGE_NOT_MODIFIED"_q) {
 				_composeControls->cancelEditMessage();
@@ -2945,7 +2952,13 @@ void ChatWidget::edit(
 			if (const auto item = session().data().message(fullId)) {
 				auto copy = options;
 				copy.starsApproved = approved;
-				edit(item, copy, saveEditMsgRequestId, spoilered, videoCover);
+				edit(
+					item,
+					copy,
+					saveEditMsgRequestId,
+					spoilered,
+					videoCover,
+					albumOrder);
 			}
 		};
 		const auto checked = checkSendPayment(
@@ -2967,7 +2980,8 @@ void ChatWidget::edit(
 		done,
 		fail,
 		spoilered,
-		videoCover);
+		videoCover,
+		albumOrder);
 
 	_composeControls->hidePanelsAnimated();
 	doSetInnerFocus();

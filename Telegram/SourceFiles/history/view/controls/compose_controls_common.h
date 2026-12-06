@@ -35,6 +35,7 @@ struct MessageToEdit {
 	TextWithTags textWithTags;
 	bool spoilered = false;
 	Api::VideoCoverEdit videoCover;
+	std::shared_ptr<Api::AlbumOrder> albumOrder;
 };
 struct VoiceToSend {
 	QByteArray bytes;

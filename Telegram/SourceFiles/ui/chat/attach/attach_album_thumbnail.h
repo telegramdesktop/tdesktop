@@ -38,6 +38,8 @@ public:
 		Fn<void()> editCallback,
 		Fn<void()> deleteCallback);
 
+	void setReorderOnly();
+	void setAlbumImage(QImage image);
 	void moveToLayout(const GroupMediaLayout &layout);
 	void animateLayoutToInitial();
 	void resetLayoutAnimation();
@@ -91,6 +93,7 @@ public:
 	static constexpr auto kShrinkDuration = crl::time(150);
 
 private:
+	void prepareAlbumImage();
 	QRect countRealGeometry() const;
 	QRect countCurrentGeometry(float64 progress) const;
 	void prepareCache(QSize size, int shrink);
@@ -105,7 +108,8 @@ private:
 	const style::ComposeControls &_st;
 	GroupMediaLayout _layout;
 	std::optional<QRect> _animateFromGeometry;
-	const QImage _fullPreview;
+	QImage _fullPreview;
+	bool _reorderOnly = false;
 	const int _shrinkSize;
 	const bool _isPhoto;
 	const bool _isVideo;

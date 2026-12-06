@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/timer.h"
 #include "ui/chat/attach/attach_send_files_way.h"
+#include "ui/effects/animations.h"
 #include "ui/text/text.h"
 #include "ui/rp_widget.h"
 
@@ -32,6 +33,8 @@ public:
 		SendFilesWay way);
 	~AlbumPreview();
 
+	void setReorderOnly();
+	void setThumbnail(int index, QImage image);
 	void setSendWay(SendFilesWay way);
 	void setCaption(int index, const TextWithTags &caption);
 	[[nodiscard]] int indexFromPoint(QPoint position) const;

@@ -50,6 +50,17 @@ AlbumPreview::AlbumPreview(
 
 AlbumPreview::~AlbumPreview() = default;
 
+void AlbumPreview::setReorderOnly() {
+	for (const auto &thumb : _thumbs) {
+		thumb->setReorderOnly();
+	}
+}
+
+void AlbumPreview::setThumbnail(int index, QImage image) {
+	_thumbs[index]->setAlbumImage(std::move(image));
+	update();
+}
+
 void AlbumPreview::setSendWay(SendFilesWay way) {
 	if (_sendWay != way) {
 		cancelDrag();

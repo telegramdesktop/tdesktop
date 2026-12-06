@@ -443,7 +443,8 @@ void ScheduledWidget::setupComposeControls() {
 					options,
 					saveEditMsgRequestId,
 					spoiler,
-					data.videoCover);
+					data.videoCover,
+					data.albumOrder);
 			}
 		}
 	}, lifetime());
@@ -841,7 +842,8 @@ void ScheduledWidget::edit(
 		Api::SendOptions options,
 		mtpRequestId *const saveEditMsgRequestId,
 		bool spoilered,
-		Api::VideoCoverEdit videoCover) {
+		Api::VideoCoverEdit videoCover,
+		std::shared_ptr<Api::AlbumOrder> albumOrder) {
 	if (*saveEditMsgRequestId) {
 		return;
 	}
@@ -891,7 +893,10 @@ void ScheduledWidget::edit(
 			*saveEditMsgRequestId = 0;
 		}
 
-		if (ranges::contains(Api::kDefaultEditMessagesErrors, error)) {
+		if (error == Api::kAlbumOrderFailed) {
+			controller()->showToast(
+				tr::lng_unconfirmed_auth_review_failed(tr::now));
+		} else if (ranges::contains(Api::kDefaultEditMessagesErrors, error)) {
 			controller()->showToast(tr::lng_edit_error(tr::now));
 		} else if (error == u"MESSAGE_NOT_MODIFIED"_q) {
 			_composeControls->cancelEditMessage();
@@ -912,7 +917,8 @@ void ScheduledWidget::edit(
 		crl::guard(this, done),
 		crl::guard(this, fail),
 		spoilered,
-		videoCover);
+		videoCover,
+		albumOrder);
 
 	_composeControls->hidePanelsAnimated();
 	_composeControls->focus();

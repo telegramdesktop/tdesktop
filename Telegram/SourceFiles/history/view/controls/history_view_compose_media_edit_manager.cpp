@@ -7,20 +7,27 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/controls/history_view_compose_media_edit_manager.h"
 
+#include "api/api_album_order.h"
+#include "boxes/album_order_box.h"
+#include "chat_helpers/compose/compose_show.h"
 #include "data/data_document.h"
 #include "data/data_file_origin.h"
 #include "data/data_peer.h"
 #include "data/data_photo.h"
 #include "data/data_session.h"
+#include "history/view/history_view_element.h"
 #include "history/history.h"
 #include "history/history_item.h"
+#include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "menu/menu_send.h"
+#include "ui/layers/generic_box.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/painter.h"
 
 #include "styles/style_basic.h"
 #include "styles/style_chat_helpers.h"
+#include "styles/style_menu_icons.h"
 
 namespace HistoryView {
 
@@ -36,6 +43,9 @@ void MediaEditManager::start(
 	if (!media) {
 		cancel();
 		return;
+	}
+	if (_item != item) {
+		_albumOrder = nullptr;
 	}
 	resetCover();
 	_item = item;
@@ -80,6 +90,7 @@ void MediaEditManager::apply(
 void MediaEditManager::cancel() {
 	resetCover();
 	_menu = nullptr;
+	_albumOrder = nullptr;
 	_item = nullptr;
 	_spoilered = false;
 	_invertCaption = false;
@@ -104,6 +115,27 @@ void MediaEditManager::showMenu(
 	const auto callback = [=](SendMenu::Action action, const auto &) {
 		apply(action, show);
 	};
+	if (show && Api::CanReorderAlbum(_item)) {
+		const auto reorder = [=] {
+			if (!_item) {
+				return;
+			}
+			if (!_albumOrder || _albumOrder->stale) {
+				_albumOrder = Api::CaptureAlbumOrder(_item);
+			}
+			if (_albumOrder) {
+				const auto view = _item->mainView();
+				const auto alignRight = view
+					? view->hasRightLayout()
+					: (_item->out() && !_item->isPost());
+				show->show(Box(AlbumOrderBox, _albumOrder, show, alignRight));
+			}
+		};
+		_menu->addAction(
+			tr::lng_gift_collection_reorder(tr::now),
+			reorder,
+			&st::menuIconReorder);
+	}
 	const auto position = QCursor::pos();
 	const auto result = SendMenu::FillSendMenu(
 		_menu.get(),
@@ -114,6 +146,8 @@ void MediaEditManager::showMenu(
 		position);
 	if (result == SendMenu::FillMenuResult::Prepared) {
 		_menu->popupPrepared();
+	} else if (!_menu->empty()) {
+		_menu->popup(position);
 	}
 }
 
@@ -171,6 +205,10 @@ void MediaEditManager::PaintPreviewHover(
 
 void MediaEditManager::paintCoverUpload(Painter &p, QRect to) {
 	_coverUploader.paintUploading(p, to);
+}
+
+std::shared_ptr<Api::AlbumOrder> MediaEditManager::albumOrder() const {
+	return _albumOrder;
 }
 
 bool MediaEditManager::spoilered() const {

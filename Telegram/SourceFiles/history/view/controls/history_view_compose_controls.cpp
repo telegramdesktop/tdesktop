@@ -1098,6 +1098,7 @@ MessageToEdit FieldHeader::queryToEdit() {
 		},
 		.spoilered = _mediaEditManager.spoilered(),
 		.videoCover = _mediaEditManager.videoCover(),
+		.albumOrder = _mediaEditManager.albumOrder(),
 	};
 }
 

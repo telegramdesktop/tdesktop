@@ -5848,7 +5848,12 @@ void HistoryWidget::saveEditMessage(Api::SendOptions options) {
 			if (requestId == _saveEditMsgRequestId) {
 				_saveEditMsgRequestId = 0;
 			}
-			if (ranges::contains(Api::kDefaultEditMessagesErrors, error)) {
+			if (error == Api::kAlbumOrderFailed) {
+				controller()->showToast(
+					tr::lng_unconfirmed_auth_review_failed(tr::now));
+			} else if (ranges::contains(
+					Api::kDefaultEditMessagesErrors,
+					error)) {
 				controller()->showToast(tr::lng_edit_error(tr::now));
 			} else if (error == u"MESSAGE_NOT_MODIFIED"_q) {
 				cancelEdit();
@@ -5889,7 +5894,8 @@ void HistoryWidget::saveEditMessage(Api::SendOptions options) {
 		done,
 		fail,
 		_mediaEditManager.spoilered(),
-		_mediaEditManager.videoCover());
+		_mediaEditManager.videoCover(),
+		_mediaEditManager.albumOrder());
 }
 
 void HistoryWidget::hideChildWidgets() {

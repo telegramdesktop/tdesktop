@@ -182,6 +182,8 @@ PRIVATE
     api/api_credits_history_entry.h
     api/api_earn.cpp
     api/api_earn.h
+    api/api_album_order.cpp
+    api/api_album_order.h
     api/api_editing.cpp
     api/api_editing.h
     api/api_feed_events.cpp
@@ -380,6 +382,8 @@ PRIVATE
     boxes/dictionaries_manager.h
     boxes/download_path_box.cpp
     boxes/download_path_box.h
+    boxes/album_order_box.cpp
+    boxes/album_order_box.h
     boxes/edit_caption_box.cpp
     boxes/edit_caption_box.h
     boxes/edit_privacy_box.cpp

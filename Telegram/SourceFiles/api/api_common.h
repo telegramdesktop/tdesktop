@@ -92,6 +92,8 @@ struct RemoteFileInfo {
 
 };
 
+struct AlbumOrder;
+
 struct VideoCoverEdit {
 	PhotoData *photo = nullptr;
 	bool cleared = false;
