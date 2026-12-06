@@ -13,6 +13,119 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QtEndian>
 
 namespace MTP {
+namespace {
+
+constexpr auto kEvpChunkSize = 64 * AES_BLOCK_SIZE;
+
+void XorBytes(uchar *to, const uchar *a, const uchar *b, uint32 size) {
+	for (auto i = uint32(0); i != size; ++i) {
+		to[i] = a[i] ^ b[i];
+	}
+}
+
+void AddToCounter(uchar *counter, uint32 blocks) {
+	for (auto i = AES_BLOCK_SIZE - 1; i >= 0 && blocks; --i) {
+		blocks += counter[i];
+		counter[i] = uchar(blocks & 0xFF);
+		blocks >>= 8;
+	}
+}
+
+// IGE as CBC over p[i] ^ p[i - 2], xored with p[i - 1], as TDLib does.
+[[nodiscard]] uint32 EncryptIgeBlocks(
+		const uchar *src,
+		uchar *dst,
+		uint32 len,
+		const uchar *key,
+		uchar *iv) {
+	const auto context = EVP_CIPHER_CTX_new();
+	// Not std::vector: the installed new-handler crashes on failure.
+	const auto scratch = static_cast<uchar*>(
+		std::calloc(2 * AES_BLOCK_SIZE + 2 * kEvpChunkSize, 1));
+	const auto guard = gsl::finally([&] {
+		EVP_CIPHER_CTX_free(context);
+		std::free(scratch);
+	});
+	if (!context
+		|| !scratch
+		|| (EVP_EncryptInit_ex(
+			context,
+			EVP_aes_256_cbc(),
+			nullptr,
+			key,
+			iv) != 1)
+		|| (EVP_CIPHER_CTX_set_padding(context, 0) != 1)) {
+		return 0;
+	}
+	const auto twoBack = scratch;
+	const auto oneBack = twoBack + AES_BLOCK_SIZE;
+	const auto chunk = oneBack + AES_BLOCK_SIZE;
+	const auto work = chunk + kEvpChunkSize;
+	memcpy(oneBack, iv + AES_BLOCK_SIZE, AES_BLOCK_SIZE);
+	auto done = uint32(0);
+	while (len - done >= AES_BLOCK_SIZE) {
+		const auto size = std::min(len - done, uint32(kEvpChunkSize))
+			/ AES_BLOCK_SIZE
+			* AES_BLOCK_SIZE;
+		memcpy(chunk, src + done, size);
+		XorBytes(work, chunk, twoBack, size);
+		auto written = 0;
+		if ((EVP_EncryptUpdate(context, work, &written, work, int(size)) != 1)
+			|| (written != int(size))) {
+			break;
+		}
+		const auto out = dst + done;
+		XorBytes(out, work, oneBack, size);
+		memcpy(iv, out + size - AES_BLOCK_SIZE, AES_BLOCK_SIZE);
+		memcpy(iv + AES_BLOCK_SIZE, chunk + size - AES_BLOCK_SIZE, AES_BLOCK_SIZE);
+		memmove(twoBack, twoBack + size, 2 * AES_BLOCK_SIZE);
+		done += size;
+	}
+	return done;
+}
+
+[[nodiscard]] size_t EncryptCtrBlocks(
+		uchar *data,
+		size_t size,
+		const uchar *key,
+		uchar *counter) {
+	if (size < AES_BLOCK_SIZE) {
+		return 0;
+	}
+	const auto context = EVP_CIPHER_CTX_new();
+	const auto buffer = static_cast<uchar*>(std::malloc(kEvpChunkSize));
+	const auto guard = gsl::finally([&] {
+		EVP_CIPHER_CTX_free(context);
+		std::free(buffer);
+	});
+	if (!context
+		|| !buffer
+		|| (EVP_EncryptInit_ex(
+			context,
+			EVP_aes_256_ctr(),
+			nullptr,
+			key,
+			counter) != 1)) {
+		return 0;
+	}
+	auto done = size_t(0);
+	while (size - done >= AES_BLOCK_SIZE) {
+		const auto part = std::min(size - done, size_t(kEvpChunkSize))
+			/ AES_BLOCK_SIZE
+			* AES_BLOCK_SIZE;
+		auto written = 0;
+		if ((EVP_EncryptUpdate(context, buffer, &written, data + done, int(part)) != 1)
+			|| (written != int(part))) {
+			break;
+		}
+		memcpy(data + done, buffer, part);
+		AddToCounter(counter, part / AES_BLOCK_SIZE);
+		done += part;
+	}
+	return done;
+}
+
+} // namespace
 
 AuthKey::AuthKey(Type type, DcId dcId, const Data &data)
 : _type(type)
@@ -154,9 +267,15 @@ void aesIgeEncryptRaw(const void *src, void *dst, uint32 len, const void *key, c
 	memcpy(aes_key, key, 32);
 	memcpy(aes_iv, iv, 32);
 
+	const auto from = static_cast<const uchar*>(src);
+	const auto to = static_cast<uchar*>(dst);
+	const auto done = EncryptIgeBlocks(from, to, len, aes_key, aes_iv);
+	if (done == len) {
+		return;
+	}
 	AES_KEY aes;
 	AES_set_encrypt_key(aes_key, 256, &aes);
-	AES_ige_encrypt(static_cast<const uchar*>(src), static_cast<uchar*>(dst), len, &aes, aes_iv, AES_ENCRYPT);
+	AES_ige_encrypt(from + done, to + done, len - done, &aes, aes_iv, AES_ENCRYPT);
 }
 
 void aesIgeDecryptRaw(const void *src, void *dst, uint32 len, const void *key, const void *iv) {
@@ -170,16 +289,26 @@ void aesIgeDecryptRaw(const void *src, void *dst, uint32 len, const void *key, c
 }
 
 void aesCtrEncrypt(bytes::span data, const void *key, CTRState *state) {
-	AES_KEY aes;
-	AES_set_encrypt_key(static_cast<const uchar*>(key), 256, &aes);
-
 	static_assert(CTRState::IvecSize == AES_BLOCK_SIZE, "Wrong size of ctr ivec!");
 	static_assert(CTRState::EcountSize == AES_BLOCK_SIZE, "Wrong size of ctr ecount!");
 
+	auto buffer = reinterpret_cast<uchar*>(data.data());
+	auto size = data.size();
+	for (; size && state->num; ++buffer, --size) {
+		*buffer ^= state->ecount[state->num];
+		state->num = (state->num + 1) % AES_BLOCK_SIZE;
+	}
+	const auto aesKey = static_cast<const uchar*>(key);
+	const auto done = EncryptCtrBlocks(buffer, size, aesKey, state->ivec);
+	if (done == size) {
+		return;
+	}
+	AES_KEY aes;
+	AES_set_encrypt_key(aesKey, 256, &aes);
 	CRYPTO_ctr128_encrypt(
-		reinterpret_cast<const uchar*>(data.data()),
-		reinterpret_cast<uchar*>(data.data()),
-		data.size(),
+		buffer + done,
+		buffer + done,
+		size - done,
 		&aes,
 		state->ivec,
 		state->ecount,
