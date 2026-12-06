@@ -463,6 +463,10 @@ void Selector::setLowersAfterAppearance(bool low) {
 	_lowersAfterAppearance = low;
 }
 
+int Selector::collapsedTopInParent() const {
+	return y() + _outer.top() + marginsForShadow().top();
+}
+
 void Selector::initGeometry(int innerTop) {
 	const auto margins = marginsForShadow();
 	const auto parent = parentWidget()->rect();
@@ -1399,15 +1403,14 @@ AttachSelectorResult AttachSelectorToMenu(
 		not_null<HistoryItem*> item,
 		Fn<void(ChosenReaction)> chosen,
 		TextWithEntities about,
-		IconFactory iconFactory) {
+		std::optional<int> *collapsedTop) {
 	const auto result = AttachSelectorToMenu(
 		menu,
 		desiredPosition,
 		st::reactPanelEmojiPan,
 		controller->uiShow(),
 		Data::LookupPossibleReactions(item, true),
-		std::move(about),
-		std::move(iconFactory));
+		std::move(about));
 	if (!result) {
 		return result.error();
 	}
@@ -1434,6 +1437,9 @@ AttachSelectorResult AttachSelectorToMenu(
 		}
 	});
 
+	if (collapsedTop) {
+		*collapsedTop = selector->collapsedTopInParent();
+	}
 	return AttachSelectorResult::Attached;
 }
 

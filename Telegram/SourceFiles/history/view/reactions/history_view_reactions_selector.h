@@ -105,6 +105,7 @@ public:
 	void setExpandDown(bool expandDown);
 	void setLowersAfterAppearance(bool low);
 	void initGeometry(int innerTop);
+	[[nodiscard]] int collapsedTopInParent() const;
 	void beforeDestroy();
 
 	void setOpaqueHeightExpand(int expand, Fn<void(int)> apply);
@@ -264,7 +265,7 @@ AttachSelectorResult AttachSelectorToMenu(
 	not_null<HistoryItem*> item,
 	Fn<void(ChosenReaction)> chosen,
 	TextWithEntities about,
-	IconFactory iconFactory = nullptr);
+	std::optional<int> *collapsedTop = nullptr);
 
 [[nodiscard]] auto AttachSelectorToMenu(
 	not_null<Ui::PopupMenu*> menu,

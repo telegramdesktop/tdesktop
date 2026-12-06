@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/click_handler_types.h"
 #include "core/core_settings.h"
 #include "core/phone_click_handler.h"
+#include "core/shortcuts.h"
 #include "data/components/sponsored_messages.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
@@ -812,6 +813,8 @@ ListWidget::ListWidget(
 	) | rpl::on_next([=](int d) {
 		delegate->listScrollTo(_visibleTop + d, false);
 	}, lifetime());
+
+	setupHighlightedMenuShortcut();
 }
 
 Main::Session &ListWidget::session() const {
@@ -4554,7 +4557,49 @@ void ListWidget::contextMenuEvent(QContextMenuEvent *e) {
 	_widgetSelection->watch(_menu.get());
 }
 
-void ListWidget::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
+void ListWidget::setupHighlightedMenuShortcut() {
+	_highlighter.highlightingValue() | rpl::on_next([=](bool active) {
+		Shortcuts::SetHighlightedMenuShortcut(this, active);
+	}, lifetime());
+	Shortcuts::Requests(
+	) | rpl::on_next([=](not_null<Shortcuts::Request*> request) {
+		if (const auto id = _highlighter.highlightedId(); id
+			&& isVisible()
+			&& window()->isActiveWindow()
+			&& controllerOrNull()
+			&& !controller()->isLayerShown()
+			&& request->check(
+				Shortcuts::Command::ShowHighlightedMessageMenu,
+				2)) {
+			request->handle([=] {
+				if (const auto view = viewForItem(id)) {
+					showHighlightedMenu(view);
+					return true;
+				}
+				return false;
+			});
+		}
+	}, lifetime());
+}
+
+void ListWidget::showHighlightedMenu(not_null<Element*> view) {
+	const auto local = view->countGeometry().translated(0, itemTop(view));
+	if (!visibleRegion().intersects(local)) {
+		return;
+	}
+	const auto point = QPoint(rect::center(local).x(), rect::bottom(local));
+	auto event = QContextMenuEvent(
+		QContextMenuEvent::Keyboard,
+		point,
+		mapToGlobal(point));
+	showContextMenu(&event, false, HighlightedMenuTarget{ view, local });
+	_widgetSelection->watch(_menu.get());
+}
+
+void ListWidget::showContextMenu(
+		QContextMenuEvent *e,
+		bool showFromTouch,
+		std::optional<HighlightedMenuTarget> highlighted) {
 	if (!controllerOrNull()) {
 		// Every entry of this menu needs a window, like in the chat preview.
 		return;
@@ -4562,6 +4607,7 @@ void ListWidget::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 	if (e->reason() == QContextMenuEvent::Mouse) {
 		mouseActionUpdate(e->globalPos());
 	} else if (e->reason() == QContextMenuEvent::Keyboard
+		&& !highlighted
 		&& _accessibilityFocusedItem) {
 		_overItemExact = _accessibilityFocusedItem;
 		if (const auto view = viewForItem(_accessibilityFocusedItem)) {
@@ -4569,7 +4615,7 @@ void ListWidget::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 		}
 	}
 
-	const auto link = ClickHandler::getActive();
+	const auto link = highlighted ? nullptr : ClickHandler::getActive();
 	if (controller()->showFrozenError()) {
 		return;
 	} else if (link
@@ -4582,7 +4628,9 @@ void ListWidget::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 			session().data().reactions().favoriteId())) {
 		return;
 	}
-	const auto overItem = _overItemExact
+	const auto overItem = highlighted
+		? highlighted->view->data().get()
+		: _overItemExact
 		? _overItemExact
 		: _overElement
 		? _overElement->data().get()
@@ -4679,24 +4727,27 @@ void ListWidget::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 
 	auto request = ContextMenuRequest(controller());
 
-	request.link = link;
-	request.view = _overElement;
-	request.item = overItem;
-	request.pointState = _overState.pointState;
-	request.quote = (_overElement
-		&& _selectedTextItem == _overElement->data())
-		? _overElement->selectedReplyQuote(_selectedTextSelection)
-		: SelectedQuote();
-	request.selectedText = _selectedText;
-	request.selectedItems = collectSelectedItems();
-	const auto hasSelection = !request.selectedItems.empty()
-		|| !request.selectedText.empty();
-	request.overSelection = (showFromTouch && hasSelection)
-		|| (_overElement
-			&& isInsideSelection(
-				_overElement,
-				_overItemExact ? _overItemExact : _overElement->data().get(),
-				_overState));
+	if (highlighted) {
+		request.view = highlighted->view;
+		request.item = overItem;
+		request.pointState = PointState::Inside;
+	} else {
+		request.link = link;
+		request.view = _overElement;
+		request.item = overItem;
+		request.pointState = _overState.pointState;
+		request.quote = (_overElement
+			&& _selectedTextItem == _overElement->data())
+			? _overElement->selectedReplyQuote(_selectedTextSelection)
+			: SelectedQuote();
+		request.selectedText = _selectedText;
+		request.selectedItems = collectSelectedItems();
+		const auto hasSelection = !request.selectedItems.empty()
+			|| !request.selectedText.empty();
+		request.overSelection = (showFromTouch && hasSelection)
+			|| (_overElement
+				&& isInsideSelection(_overElement, overItem, _overState));
+	}
 
 	_menu = FillContextMenu(this, request);
 	if (_menu->empty()) {
@@ -4706,10 +4757,11 @@ void ListWidget::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 
 	using namespace HistoryView::Reactions;
 	const auto desiredPosition = e->globalPos();
-	const auto reactItem = (_overElement
+	const auto reactItem = highlighted ? overItem : (_overElement
 		&& _overState.pointState != PointState::Outside)
 		? _overElement->data().get()
 		: nullptr;
+	auto reactionTop = std::optional<int>();
 	const auto attached = reactItem
 		? AttachSelectorToMenu(
 			_menu.get(),
@@ -4717,14 +4769,22 @@ void ListWidget::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 			desiredPosition,
 			reactItem,
 			[=](ChosenReaction reaction) { reactionChosen(reaction); },
-			ItemReactionsAbout(reactItem))
+			ItemReactionsAbout(reactItem),
+			&reactionTop)
 		: AttachSelectorResult::Skipped;
 	if (attached == AttachSelectorResult::Failed) {
 		_menu = nullptr;
 		return;
 	}
 	HistoryView::AttachPollOptionTabs(_menu.get(), desiredPosition);
-	if (attached == AttachSelectorResult::Attached) {
+	if (highlighted) {
+		HistoryView::PopupAtHighlightedMessage(
+			_menu.get(),
+			this,
+			highlighted->bounds,
+			highlighted->view->hasRightLayout(),
+			reactionTop);
+	} else if (attached == AttachSelectorResult::Attached) {
 		_menu->popupPrepared();
 	} else {
 		_menu->popup(desiredPosition);

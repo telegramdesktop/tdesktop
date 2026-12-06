@@ -155,6 +155,7 @@ void ElementHighlighter::highlight(Highlight data) {
 				}
 			}
 			_highlighted = data;
+			_highlighting = true;
 			_animation.start((!data.part.empty()
 					|| data.todoListId
 					|| !data.pollOption.isEmpty()
@@ -191,6 +192,7 @@ void ElementHighlighter::updateMessage() {
 
 void ElementHighlighter::clear() {
 	_animation.cancel();
+	_highlighting = false;
 	_highlighted = {};
 	_lastHighlightedMessageId = FullMsgId();
 	_queue.clear();
@@ -241,6 +243,7 @@ void ElementHighlighter::AnimationManager::start(bool withTextPart) {
 		cancel();
 		_parent._lastHighlightedMessageId = base::take(
 			_parent._highlighted).itemId;
+		_parent._highlighting = false;
 		_parent.checkNextHighlight();
 	};
 	cancel();

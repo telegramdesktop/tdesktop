@@ -34,6 +34,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/click_handler_types.h"
 #include "core/file_utilities.h"
+#include "core/shortcuts.h"
 #include "data/components/ephemeral_messages.h"
 #include "data/components/factchecks.h"
 #include "data/stickers/data_custom_emoji.h"
@@ -123,8 +124,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 
-#include <QtGui/QGuiApplication>
 #include <QtGui/QClipboard>
+#include <QtGui/QGuiApplication>
+#include <QtGui/QScreen>
 
 namespace HistoryView {
 namespace {
@@ -1748,6 +1750,86 @@ void InsertPollVoteRestrictionsLabel(
 		return;
 	}
 	InsertPollMenuLabel(menu, std::move(text), st::expandedMenuSeparator);
+}
+
+void PopupAtHighlightedMessage(
+		not_null<Ui::PopupMenu*> menu,
+		not_null<QWidget*> list,
+		QRect messageBounds,
+		bool rightAligned,
+		std::optional<int> reactionTop) {
+	const auto listOrigin = list->mapToGlobal(QPoint());
+	const auto anchor = messageBounds.translated(listOrigin);
+	const auto below = anchor.top() + anchor.height();
+	const auto center = rect::center(anchor).x();
+	if (!menu->prepareGeometryFor(QPoint(center, below))) {
+		return;
+	}
+	const auto margins = menu->preparedMargins();
+	const auto size = menu->rect().marginsRemoved(margins).size();
+	const auto area = menu->screen()->availableGeometry();
+	const auto body = menu->inner();
+	const auto bodyLeftInset = body.x() - margins.left();
+	const auto bodyRightInset = size.width() - body.width() - bodyLeftInset;
+	const auto leftEdge = anchor.x()
+		- st::historyFastShareLeft
+		- body.width();
+	const auto rightStart = anchor.right() + 1 + st::historyFastShareLeft;
+	const auto rightEdge = rightStart + body.width();
+	const auto screenLeft = leftEdge >= area.left() + bodyLeftInset;
+	const auto screenRight = rightEdge <= area.right() + 1 - bodyRightInset;
+	const auto gap = st::historyMessageMenuVerticalSkip;
+	const auto roomBelow = area.bottom() + 1 - below - gap;
+	const auto roomAbove = anchor.top() - area.top() - gap;
+	const auto visibleTop = reactionTop.value_or(margins.top());
+	const auto heightBelow = size.height() - (visibleTop - margins.top());
+	const auto needsScreenWidth = roomBelow < heightBelow
+		&& roomAbove < size.height();
+	const auto fitsLeft = screenLeft
+		&& (needsScreenWidth || leftEdge >= listOrigin.x());
+	const auto fitsRight = screenRight
+		&& (needsScreenWidth || rightEdge <= listOrigin.x() + list->width());
+	const auto fitsBeside = fitsLeft || fitsRight;
+	const auto sideLeft = fitsLeft && (!fitsRight || rightAligned)
+		? leftEdge
+		: rightStart;
+	const auto down = fitsBeside
+		|| (roomBelow >= heightBelow)
+		|| (roomAbove < size.height() && roomBelow > roomAbove);
+	const auto desiredLeft = fitsBeside
+		? sideLeft - bodyLeftInset
+		: center - size.width() / 2;
+	const auto left = std::clamp(
+		desiredLeft,
+		area.left(),
+		std::max(area.left(), area.right() + 1 - size.width()));
+	menu->setForcedVerticalOrigin(down
+		? Ui::PopupMenu::VerticalOrigin::Top
+		: Ui::PopupMenu::VerticalOrigin::Bottom);
+	const auto top = fitsBeside
+		? anchor.top()
+		: down
+		? below + gap + menu->preparedPadding().top() - visibleTop
+		: anchor.top() - gap;
+	const auto x = style::RightToLeft() ? left + size.width() : left;
+	if (menu->prepareGeometryFor(QPoint(x, top))) {
+		menu->move(left - margins.left(), menu->y());
+		Shortcuts::SetHighlightedMenuShortcut(menu, true);
+		Shortcuts::Requests(
+		) | rpl::on_next([=](not_null<Shortcuts::Request*> request) {
+			if (menu->isVisible()
+				&& menu->isActiveWindow()
+				&& request->check(
+					Shortcuts::Command::ShowHighlightedMessageMenu,
+					3)) {
+				request->handle([=] {
+					menu->hideMenu(true);
+					return true;
+				});
+			}
+		}, menu->lifetime());
+		menu->popupPrepared();
+	}
 }
 
 ContextMenuRequest::ContextMenuRequest(

@@ -738,6 +738,7 @@ public:
 	void nextInBlocksRemoved();
 
 	[[nodiscard]] virtual QRect effectIconGeometry() const;
+	[[nodiscard]] virtual QRect countGeometry() const = 0;
 	[[nodiscard]] virtual QRect innerGeometry() const = 0;
 	[[nodiscard]] virtual QPoint mediaTopLeft() const;
 

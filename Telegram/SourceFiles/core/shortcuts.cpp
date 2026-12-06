@@ -128,6 +128,8 @@ const auto CommandByName = base::flat_map<QString, Command>{
 
 	{ u"read_chat"_q                     , Command::ReadChat },
 
+	{ u"show_highlighted_message_menu"_q,
+		Command::ShowHighlightedMessageMenu },
 	{ u"show_chat_menu"_q                , Command::ShowChatMenu },
 	{ u"show_chat_preview"_q             , Command::ShowChatPreview },
 
@@ -182,7 +184,10 @@ public:
 		not_null<QObject*> object) const;
 	void toggleMedia(bool toggled);
 	void toggleSupport(bool toggled);
-	void listen(not_null<QWidget*> widget);
+	void listen(
+		not_null<QWidget*> widget,
+		Qt::ShortcutContext scope,
+		bool enabled);
 	[[nodiscard]] bool handles(const QKeySequence &sequence) const;
 	[[nodiscard]] bool matchesCommand(
 		not_null<QKeyEvent*> event,
@@ -219,16 +224,21 @@ private:
 	void remove(const QKeySequence &keys, Command command);
 	void unregister(base::unique_qptr<QAction> shortcut);
 
-	void pruneListened();
+	void bindAction(not_null<QAction*> action);
 
 	QStringList _errors;
 
 	base::flat_map<QKeySequence, base::unique_qptr<QAction>> _shortcuts;
 	base::flat_multi_map<not_null<QObject*>, Command> _commandByObject;
-	std::vector<QPointer<QWidget>> _listened;
+	struct Listener {
+		QPointer<QWidget> widget;
+		Qt::ShortcutContext scope;
+	};
+	std::vector<Listener> _listened;
 
 	base::flat_map<QKeySequence, base::flat_set<Command>> _defaults;
 
+	base::flat_set<QAction*> _highlightedMenuShortcuts;
 	base::flat_set<QAction*> _mediaShortcuts;
 	base::flat_set<QAction*> _supportShortcuts;
 
@@ -310,6 +320,7 @@ void Manager::clear() {
 	_errors.clear();
 	_shortcuts.clear();
 	_commandByObject.clear();
+	_highlightedMenuShortcuts.clear();
 	_mediaShortcuts.clear();
 	_supportShortcuts.clear();
 }
@@ -407,11 +418,53 @@ void Manager::toggleSupport(bool toggled) {
 	}
 }
 
-void Manager::listen(not_null<QWidget*> widget) {
-	pruneListened();
-	_listened.push_back(widget.get());
-	for (const auto &[keys, shortcut] : _shortcuts) {
-		widget->addAction(shortcut.get());
+void Manager::listen(
+		not_null<QWidget*> widget,
+		Qt::ShortcutContext scope,
+		bool enabled) {
+	std::erase_if(_listened, [&](const Listener &entry) {
+		return !entry.widget
+			|| (entry.widget == widget.get() && entry.scope == scope);
+	});
+	if (enabled) {
+		_listened.push_back({ widget.get(), scope });
+	}
+	if (scope == Qt::WindowShortcut) {
+		for (const auto action : _highlightedMenuShortcuts) {
+			if (enabled) {
+				widget->addAction(action);
+			} else {
+				widget->removeAction(action);
+			}
+		}
+		return;
+	}
+	for (const auto &[keys, action] : _shortcuts) {
+		if (action->shortcutContext() == scope) {
+			widget->addAction(action.get());
+		}
+	}
+}
+
+void Manager::bindAction(not_null<QAction*> action) {
+	const auto commands = lookup(action.get());
+	const auto scoped = (commands.size() == 1)
+		&& (commands.front() == Command::ShowHighlightedMessageMenu);
+	const auto scope = scoped ? Qt::WindowShortcut : Qt::ApplicationShortcut;
+	if (scoped) {
+		_highlightedMenuShortcuts.emplace(action.get());
+	} else {
+		_highlightedMenuShortcuts.erase(action.get());
+	}
+	action->setShortcutContext(scope);
+	for (const auto &entry : _listened) {
+		if (!entry.widget) {
+			continue;
+		} else if (entry.scope == scope) {
+			entry.widget->addAction(action);
+		} else {
+			entry.widget->removeAction(action);
+		}
 	}
 }
 
@@ -432,16 +485,6 @@ bool Manager::matchesCommand(
 		}
 	}
 	return false;
-}
-
-void Manager::pruneListened() {
-	for (auto i = begin(_listened); i != end(_listened);) {
-		if (i->data()) {
-			++i;
-		} else {
-			i = _listened.erase(i);
-		}
-	}
 }
 
 bool Manager::readCustomFile() {
@@ -579,6 +622,7 @@ void Manager::fillDefaults() {
 	set(u"ctrl+9"_q                  , Command::ShowArchive);
 	set(u"ctrl+j"_q                  , Command::ShowContacts);
 
+	set(u"%1+space"_q.arg(ctrl)      , Command::ShowHighlightedMessageMenu);
 	set(u"ctrl+r"_q                  , Command::ReadChat);
 
 	set(u"ctrl+\\"_q                 , Command::ShowChatMenu);
@@ -760,11 +804,8 @@ void Manager::set(
 		if (isSupportShortcut) {
 			_supportShortcuts.emplace(i->second.get());
 		}
-		pruneListened();
-		for (const auto &widget : _listened) {
-			widget->addAction(i->second.get());
-		}
 	}
+	bindAction(object);
 }
 
 void Manager::remove(const QString &keys) {
@@ -792,7 +833,9 @@ void Manager::remove(const QKeySequence &keys, Command command) {
 	const auto i = _shortcuts.find(keys);
 	if (i != end(_shortcuts)) {
 		_commandByObject.remove(i->second.get(), command);
-		if (!_commandByObject.contains(i->second.get())) {
+		if (_commandByObject.contains(i->second.get())) {
+			bindAction(i->second.get());
+		} else {
 			unregister(std::move(i->second));
 			_shortcuts.erase(i);
 		}
@@ -802,6 +845,7 @@ void Manager::remove(const QKeySequence &keys, Command command) {
 void Manager::unregister(base::unique_qptr<QAction> shortcut) {
 	if (shortcut) {
 		_commandByObject.removeAll(shortcut.get());
+		_highlightedMenuShortcuts.erase(shortcut.get());
 		_mediaShortcuts.erase(shortcut.get());
 		_supportShortcuts.erase(shortcut.get());
 	}
@@ -1150,8 +1194,12 @@ void Finish() {
 	Data.clear();
 }
 
+void SetHighlightedMenuShortcut(not_null<QWidget*> widget, bool enabled) {
+	Data.listen(widget, Qt::WindowShortcut, enabled);
+}
+
 void Listen(not_null<QWidget*> widget) {
-	Data.listen(widget);
+	Data.listen(widget, Qt::ApplicationShortcut, true);
 }
 
 } // namespace Shortcuts

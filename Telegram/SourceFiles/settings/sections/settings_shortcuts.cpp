@@ -107,6 +107,8 @@ struct Labeled {
 		{ C::ReadChat, tr::lng_shortcuts_read_chat() },
 		{ C::ArchiveChat, tr::lng_shortcuts_archive_chat() },
 		{ C::ShowScheduled, tr::lng_shortcuts_scheduled() },
+		{ C::ShowHighlightedMessageMenu,
+			tr::lng_shortcuts_highlighted_message_menu() },
 		{ C::ShowChatMenu, tr::lng_shortcuts_show_chat_menu() },
 		{ C::ShowChatPreview, tr::lng_shortcuts_show_chat_preview() },
 		separator,

@@ -59,6 +59,13 @@ base::unique_qptr<Ui::PopupMenu> FillContextMenu(
 	not_null<ListWidget*> list,
 	const ContextMenuRequest &request);
 
+void PopupAtHighlightedMessage(
+	not_null<Ui::PopupMenu*> menu,
+	not_null<QWidget*> list,
+	QRect messageBounds,
+	bool rightAligned,
+	std::optional<int> reactionTop = std::nullopt);
+
 void InsertPollHiddenResultsLabel(not_null<Ui::PopupMenu*> menu);
 void InsertPollVoteRestrictionsLabel(
 	not_null<Ui::PopupMenu*> menu,

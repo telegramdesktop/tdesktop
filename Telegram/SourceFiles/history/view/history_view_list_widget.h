@@ -807,7 +807,17 @@ private:
 	void itemRemoved(not_null<const HistoryItem*> item);
 	QPoint mapPointToItem(QPoint point, const Element *view) const;
 
-	void showContextMenu(QContextMenuEvent *e, bool showFromTouch = false);
+	struct HighlightedMenuTarget {
+		not_null<Element*> view;
+		QRect bounds;
+	};
+
+	void setupHighlightedMenuShortcut();
+	void showHighlightedMenu(not_null<Element*> view);
+	void showContextMenu(
+		QContextMenuEvent *e,
+		bool showFromTouch = false,
+		std::optional<HighlightedMenuTarget> highlighted = std::nullopt);
 	void reactionChosen(ChosenReaction reaction);
 
 	void touchResetSpeed();

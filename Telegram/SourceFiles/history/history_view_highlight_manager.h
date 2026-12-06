@@ -38,6 +38,12 @@ public:
 		ViewForItem viewForItem,
 		RepaintView repaintView);
 
+	[[nodiscard]] FullMsgId highlightedId() const {
+		return _highlighted.itemId;
+	}
+	[[nodiscard]] rpl::producer<bool> highlightingValue() const {
+		return _highlighting.value();
+	}
 	void enqueue(const SelectedQuote &quote);
 	void highlight(const SelectedQuote &quote);
 	void clear();
@@ -91,6 +97,7 @@ private:
 	const ViewForItem _viewForItem;
 	const RepaintView _repaintView;
 
+	rpl::variable<bool> _highlighting = false;
 	Highlight _highlighted;
 	FullMsgId _lastHighlightedMessageId;
 	std::deque<Highlight> _queue;

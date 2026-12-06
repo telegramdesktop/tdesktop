@@ -495,6 +495,7 @@ historyAdminLogWhatIsThis: IconButton(historyAttach) {
 
 historyFastShareSize: topPeersSelectorUserpicSize;
 historyFastShareLeft: 13px;
+historyMessageMenuVerticalSkip: 9px;
 historyFastShareBottom: 5px;
 historyFastCloseSize: 30px;
 historyFastTranscribeLockPos: point(18px, 13px);

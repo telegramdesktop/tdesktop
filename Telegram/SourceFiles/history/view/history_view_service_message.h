@@ -64,7 +64,7 @@ public:
 	void animateReaction(Ui::ReactionFlyAnimationArgs &&args) override;
 
 private:
-	[[nodiscard]] QRect countGeometry() const;
+	[[nodiscard]] QRect countGeometry() const override;
 
 	QSize performCountOptimalSize() override;
 	QSize performCountCurrentSize(int newWidth) override;
