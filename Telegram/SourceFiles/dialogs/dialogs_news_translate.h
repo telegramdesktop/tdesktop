@@ -65,7 +65,7 @@ private:
 
 	[[nodiscard]] Entry *current(not_null<HistoryItem*> item);
 	void miss(not_null<HistoryItem*> item, Entry &entry);
-	void hold(FullMsgId id, int length);
+	void hold(FullMsgId id);
 	void send();
 	void request(QVector<MTPInputFeedPost> posts, std::vector<Sent> sent);
 	void apply(
@@ -85,6 +85,7 @@ private:
 	base::flat_map<FullMsgId, Entry> _entries;
 	std::deque<FullMsgId> _misses;
 	std::vector<FullMsgId> _held;
+	mtpRequestId _requestId = 0;
 	int _generation = 0;
 
 };

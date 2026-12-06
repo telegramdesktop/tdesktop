@@ -46,6 +46,7 @@ NewsTranslator::NewsTranslator(
 
 void NewsTranslator::setRules(const Api::NewsForYouSettings &settings) {
 	++_generation;
+	_api.request(base::take(_requestId)).cancel();
 	_to = settings.translateTo;
 	_skip.clear();
 	_misses.clear();
@@ -133,12 +134,15 @@ bool NewsTranslator::process(not_null<HistoryItem*> item) {
 		entry.language = Platform::Language::Recognize(entry.source.text);
 	}
 	if (!_to.isEmpty() && !ranges::contains(_skip, *entry.language)) {
-		hold(item->fullId(), int(entry.source.text.size()));
+		hold(item->fullId());
 	}
 	return recognize;
 }
 
 void NewsTranslator::flush() {
+	if (_requestId) {
+		return;
+	}
 	const auto shown = [&](FullMsgId id) {
 		const auto item = _session->data().message(id);
 		return item && _available(item) && _visible(item);
@@ -171,21 +175,9 @@ void NewsTranslator::miss(not_null<HistoryItem*> item, Entry &entry) {
 	_missed();
 }
 
-void NewsTranslator::hold(FullMsgId id, int length) {
-	if (ranges::contains(_held, id)) {
-		return;
-	}
-	auto total = length;
-	for (const auto &held : _held) {
-		total += int(_entries[held].source.text.size());
-	}
-	if (total > kLengthLimit) {
-		send();
-		total = length;
-	}
-	_held.push_back(id);
-	if (_held.size() == kCountLimit || total == kLengthLimit) {
-		send();
+void NewsTranslator::hold(FullMsgId id) {
+	if (!ranges::contains(_held, id)) {
+		_held.push_back(id);
 	}
 }
 
@@ -193,13 +185,18 @@ void NewsTranslator::send() {
 	auto posts = QVector<MTPInputFeedPost>();
 	auto sent = std::vector<Sent>();
 	auto length = 0;
-	for (const auto &id : base::take(_held)) {
+	std::stable_partition(begin(_held), end(_held), [&](FullMsgId id) {
 		const auto item = _session->data().message(id);
-		const auto i = _entries.find(id);
-		if (!item || i == end(_entries)) {
+		return item && _visible(item);
+	});
+	auto i = begin(_held);
+	for (; i != end(_held); ++i) {
+		const auto item = _session->data().message(*i);
+		const auto j = _entries.find(*i);
+		if (!item || j == end(_entries)) {
 			continue;
 		}
-		auto &entry = i->second;
+		auto &entry = j->second;
 		if (entry.version != Version(item)
 			|| entry.source != item->originalText()
 			|| !entry.language
@@ -211,21 +208,21 @@ void NewsTranslator::send() {
 		}
 		const auto size = int(entry.source.text.size());
 		if (posts.size() == kCountLimit || length + size > kLengthLimit) {
-			request(base::take(posts), base::take(sent));
-			length = 0;
+			break;
 		}
 		entry.requested = _generation;
 		posts.push_back(MTP_inputFeedPost(
 			item->history()->peer->input(),
 			MTP_int(item->id)));
 		sent.push_back({
-			.id = id,
+			.id = *i,
 			.source = entry.source,
 			.version = entry.version,
 		});
 		length += size;
-		_refresh(id);
+		_refresh(*i);
 	}
+	_held.erase(begin(_held), i);
 	request(std::move(posts), std::move(sent));
 }
 
@@ -237,12 +234,18 @@ void NewsTranslator::request(
 	}
 	const auto generation = _generation;
 	const auto to = _to;
-	_api.request(MTPfeed_TranslatePosts(
+	_requestId = _api.request(MTPfeed_TranslatePosts(
 		MTP_vector<MTPInputFeedPost>(std::move(posts)),
 		MTP_string(to)
 	)).done([=](const MTPmessages_TranslatedText &result) {
+		_requestId = 0;
 		apply(generation, to, sent, result.data().vresult().v);
-	}).fail([=] { apply(generation, to, sent, {}); }).send();
+		_missed();
+	}).fail([=] {
+		_requestId = 0;
+		apply(generation, to, sent, {});
+		_missed();
+	}).send();
 }
 
 void NewsTranslator::apply(
