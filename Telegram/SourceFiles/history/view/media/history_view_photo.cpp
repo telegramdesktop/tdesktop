@@ -627,21 +627,24 @@ void Photo::validateUserpicImageCache(QSize size, bool forum) const {
 		&& _imageCacheBlurred == blurredValue) {
 		return;
 	}
-	auto original = [&] {
+	const auto image = [&] {
 		if (large) {
-			return large->original();
+			return large;
 		} else if (const auto thumbnail = _dataMedia->image(
 				PhotoSize::Thumbnail)) {
-			return thumbnail->original();
+			return thumbnail;
 		} else if (const auto small = _dataMedia->image(
 				PhotoSize::Small)) {
-			return small->original();
-		} else if (const auto blurred = _dataMedia->thumbnailInline()) {
-			return blurred->original();
+			return small;
 		} else {
-			return Image::Empty()->original();
+			return _dataMedia->thumbnailInline();
 		}
 	}();
+	if (!image) {
+		_imageCache = QImage();
+		return;
+	}
+	auto original = image->original();
 	auto args = Images::PrepareArgs();
 	if (blurredValue) {
 		args = args.blurred();
@@ -724,7 +727,7 @@ QImage Photo::prepareImageCacheWithLarge(QSize outer, Image *large) const {
 	return PrepareWithBlurredBackground(outer, resize, large, blurred);
 }
 
-void Photo::paintUserpicFrame(
+bool Photo::paintUserpicFrame(
 	Painter &p,
 	QPoint photoPosition,
 	bool markFrameShown) const {
@@ -775,17 +778,34 @@ void Photo::paintUserpicFrame(
 				_streamed->instance.markFrameShown();
 			}
 		}
-		return;
+		return true;
 	}
 	validateUserpicImageCache(size, forum);
+	if (_imageCache.isNull()) {
+		return false;
+	}
 	p.drawImage(rect, _imageCache);
+	return true;
 }
 
 void Photo::paintUserpicFrame(
 	Painter &p,
 	const PaintContext &context,
 	QPoint photoPosition) const {
-	paintUserpicFrame(p, photoPosition, !context.paused);
+	if (!paintUserpicFrame(p, photoPosition, !context.paused)
+		&& !_realParent->isUserpicSuggestion()) {
+		const auto rect = QRect(photoPosition, QSize(width(), height()));
+		auto hq = PainterHighQualityEnabler(p);
+		p.setPen(Qt::NoPen);
+		p.setBrush(context.st->msgServiceBg());
+		if (_parent->data()->history()->isForum()) {
+			const auto radius = int(std::min(width(), height())
+				* Ui::ForumUserpicRadiusMultiplier());
+			p.drawRoundedRect(rect, radius, radius);
+		} else {
+			p.drawEllipse(rect);
+		}
+	}
 
 	if (_data->videoCanBePlayed() && !_streamed) {
 		const auto st = context.st;

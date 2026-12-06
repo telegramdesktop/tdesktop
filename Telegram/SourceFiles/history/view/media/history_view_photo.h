@@ -56,7 +56,7 @@ public:
 	}
 	void showPhoto(FullMsgId id);
 
-	void paintUserpicFrame(
+	bool paintUserpicFrame(
 		Painter &p,
 		QPoint photoPosition,
 		bool markFrameShown) const;
