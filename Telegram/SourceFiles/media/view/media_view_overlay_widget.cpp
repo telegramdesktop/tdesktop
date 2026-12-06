@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/moderate_messages_box.h"
 #include "boxes/premium_preview_box.h"
 #include "boxes/report_messages_box.h"
+#include "boxes/sticker_creator_box.h"
 #include "calls/calls_instance.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
@@ -2436,6 +2437,41 @@ void OverlayWidget::fillContextMenuActions(
 				[=] { copyMedia(); },
 				&st::mediaMenuIconCopy);
 		}
+	}
+	const auto messageMedia = _message ? _message->media() : nullptr;
+	const auto invoice = messageMedia ? messageMedia->invoice() : nullptr;
+	const auto photoImage = (_photo && !_photo->hasVideo() && _photoMedia)
+		? _photoMedia->image(Data::PhotoSize::Large)
+		: nullptr;
+	const auto fileImage = _document
+		&& _document->isImage()
+		&& !_document->isAnimation()
+		&& !_document->sticker()
+		&& !_staticContent.isNull()
+		&& !_blurred;
+	if ((photoImage || fileImage)
+		&& !hasCopyMediaRestriction()
+		&& !(invoice && invoice->isPaidMedia)
+		&& !(messageMedia && messageMedia->ttlSeconds())) {
+		const auto image = photoImage
+			? photoImage->original()
+			: _staticContent;
+		const auto rotation = finalContentRotation();
+		const auto create = [=] {
+			if (showCopyMediaRestriction()) {
+				return;
+			}
+			if (const auto window = findWindow()) {
+				const auto show = window->uiShow();
+				auto original = transformShownContent(image, rotation);
+				close();
+				Api::CreateStickerFromImage(show, std::move(original));
+			}
+		};
+		addAction(
+			tr::lng_stickers_create_new(tr::now),
+			create,
+			&st::mediaMenuIconStickers);
 	}
 	if ((_photo && _photo->hasAttachedStickers())
 		|| (_document && _document->hasAttachedStickers())) {
