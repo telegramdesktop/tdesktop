@@ -627,7 +627,8 @@ std::vector<Entry> PackList::entries() const {
 			|| (_list == List::FeaturedEmoji);
 		const auto archived = !!(set->flags & Flag::Archived);
 		const auto installed = !archived && (set->flags & Flag::Installed);
-		if ((_list == List::Archived && !archived && !installed)
+		if ((_list == List::Created && !(set->flags & Flag::AmCreator))
+			|| (_list == List::Archived && !archived && !installed)
 			|| (_list == List::Installed && !installed)) {
 			continue;
 		}

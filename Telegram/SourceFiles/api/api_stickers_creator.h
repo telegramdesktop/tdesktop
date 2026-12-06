@@ -53,6 +53,7 @@ void AddExistingStickerToSet(
 void DeleteStickerSet(
 	not_null<Main::Session*> session,
 	const StickerSetIdentifier &set,
+	Data::StickersType type,
 	Fn<void()> done,
 	Fn<void(QString)> fail);
 

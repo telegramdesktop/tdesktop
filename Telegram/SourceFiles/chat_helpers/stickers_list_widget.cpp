@@ -353,6 +353,34 @@ StickersListWidget::StickersListWidget(
 	}, lifetime());
 
 	if (!_isEffects) {
+		session().data().stickers().setDeleted(
+		) | rpl::on_next([=](uint64 id) {
+			clearSelection();
+			const auto belongs = [=](not_null<DocumentData*> document) {
+				const auto sticker = document->sticker();
+				return sticker && sticker->set.id == id;
+			};
+			std::erase_if(_filteredStickers, belongs);
+			for (auto &[query, ids] : _searchSetsCache) {
+				std::erase(ids, id);
+			}
+			for (auto &[query, ids] : _searchStickersCache) {
+				std::erase_if(ids, [&](DocumentId documentId) {
+					return belongs(session().data().document(documentId));
+				});
+			}
+			const auto row = ranges::find(_officialSets, id, &Set::id);
+			if (row != end(_officialSets)) {
+				if (row - begin(_officialSets) < _featuredSetsCount) {
+					--_featuredSetsCount;
+				}
+				_officialSets.erase(row);
+			}
+			refreshStickers();
+			if (_section == Section::Search) {
+				refreshSearchRows();
+			}
+		}, lifetime());
 		session().data().stickers().recentUpdated(_isMasks
 			? Data::StickersType::Masks
 			: Data::StickersType::Stickers

@@ -134,7 +134,7 @@ void RemoveFromSet(
 		}
 		++i;
 	}
-	if (set->stickers.empty()) {
+	if (set->stickers.empty() && !set->locked) {
 		sets.erase(it);
 	}
 }
@@ -590,6 +590,111 @@ void Stickers::removeFromInstalled(
 		session().saveSettings();
 	}
 	notifyUpdated(type);
+}
+
+void Stickers::deleteLocally(StickersType type, uint64 setId) {
+	const auto emoji = (type == StickersType::Emoji);
+	const auto masks = (type == StickersType::Masks);
+	const auto i = _sets.find(setId);
+	const auto set = (i != end(_sets)) ? i->second.get() : nullptr;
+	const auto flags = set ? set->flags : StickersSetFlags();
+	auto &installed = emoji
+		? _emojiSetsOrder
+		: masks ? _maskSetsOrder : _setsOrder;
+	auto &archived = masks ? _archivedMaskSetsOrder : _archivedSetsOrder;
+	auto &featured = emoji ? _featuredEmojiSetsOrder : _featuredSetsOrder;
+	installed.removeAll(setId);
+	const auto wasArchived = archived.removeAll(setId)
+		|| (flags & SetFlag::Archived);
+	const auto wasFeatured = featured.removeAll(setId)
+		|| (flags & SetFlag::Featured);
+	if (wasArchived) {
+		if (const auto count = archivedCount(type)) {
+			setArchivedCount(type, std::max(0, *count - 1));
+		}
+	}
+	const auto belongs = [&](not_null<DocumentData*> document) {
+		const auto sticker = document->sticker();
+		return (sticker && sticker->set.id == setId)
+			|| (set && set->stickers.contains(document));
+	};
+	const auto prune = [&](uint64 specialId) {
+		const auto j = _sets.find(specialId);
+		if (j == end(_sets)) {
+			return false;
+		}
+		const auto pack = j->second->stickers;
+		auto changed = false;
+		for (const auto document : pack) {
+			if (belongs(document)) {
+				RemoveFromSet(_sets, document, specialId);
+				changed = true;
+			}
+		}
+		return changed;
+	};
+	auto &local = session().local();
+	if (getRecentPack().removeIf([&](const auto &item) {
+		return belongs(item.first);
+	})) {
+		session().saveSettings();
+	}
+	prune(CustomSetId);
+	const auto recent = prune(
+		masks ? CloudRecentAttachedSetId : CloudRecentSetId);
+	if (recent) {
+		if (masks) {
+			local.writeRecentMasks();
+		} else {
+			local.writeRecentStickers();
+		}
+	}
+	if (prune(FavedSetId)) {
+		local.writeFavedStickers();
+	}
+	if (set) {
+		set->flags &= ~(SetFlag::Installed
+			| SetFlag::Archived
+			| SetFlag::Featured
+			| SetFlag::Unread
+			| SetFlag::AmCreator);
+		set->installDate = 0;
+		set->stickers.clear();
+		set->covers.clear();
+		set->emoji.clear();
+		set->dates.clear();
+		set->count = 0;
+	}
+	if (emoji) {
+		local.writeInstalledCustomEmoji();
+	} else if (masks) {
+		local.writeInstalledMasks();
+	} else {
+		local.writeInstalledStickers();
+	}
+	if (wasArchived && !emoji) {
+		masks ? local.writeArchivedMasks() : local.writeArchivedStickers();
+	}
+	if (wasFeatured) {
+		if (emoji) {
+			local.writeFeaturedCustomEmoji();
+		} else {
+			local.writeFeaturedStickers();
+		}
+		if (flags & SetFlag::Unread) {
+			const auto count = featuredSetsUnreadCount();
+			setFeaturedSetsUnreadCount(std::max(0, count - 1));
+		}
+	}
+	if (recent) {
+		notifyRecentUpdated(type);
+	}
+	notifyUpdated(type);
+	_setDeleted.fire(std::move(setId));
+}
+
+rpl::producer<uint64> Stickers::setDeleted() const {
+	return _setDeleted.events();
 }
 
 void Stickers::archiveLocally(uint64 setId) {

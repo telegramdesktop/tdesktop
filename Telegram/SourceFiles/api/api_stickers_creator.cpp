@@ -351,13 +351,19 @@ void AddAddToOwnedSetAction(
 void DeleteStickerSet(
 		not_null<Main::Session*> session,
 		const StickerSetIdentifier &set,
+		Data::StickersType type,
 		Fn<void()> done,
 		Fn<void(QString)> fail) {
 	session->api().request(MTPstickers_DeleteStickerSet(
 		Data::InputStickerSet(set))
-	).done([=] {
-		session->data().stickers().notifyUpdated(
-			Data::StickersType::Stickers);
+	).done([=](const MTPBool &result) {
+		if (!mtpIsTrue(result)) {
+			if (fail) {
+				fail(u"STICKERSET_DELETE_FAILED"_q);
+			}
+			return;
+		}
+		session->data().stickers().deleteLocally(type, set.id);
 		if (done) {
 			done();
 		}

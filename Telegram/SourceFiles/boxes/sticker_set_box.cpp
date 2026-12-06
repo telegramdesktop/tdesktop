@@ -465,6 +465,7 @@ public:
 	[[nodiscard]] QString shortName() const;
 	[[nodiscard]] bool isEmojiSet() const;
 	[[nodiscard]] uint64 setId() const;
+	[[nodiscard]] StickerSetIdentifier setIdentifier() const;
 	[[nodiscard]] int count() const {
 		return int(_pack.size());
 	}
@@ -909,14 +910,16 @@ void StickerSetBox::updateButtons() {
 				return Filler(nullptr);
 			}
 			const auto data = &_session->data();
-			return Filler([=, show = _show, set = _set](
-					not_null<Ui::PopupMenu*> menu) {
+			const auto set = _inner->setIdentifier();
+			const auto type = _inner->setType();
+			return Filler([=, show = _show](not_null<Ui::PopupMenu*> menu) {
 				const auto weak = base::weak_qptr<StickerSetBox>(this);
 				const auto deleteEveryone = [=] {
 					const auto confirm = [=](Fn<void()> close) {
 						Api::DeleteStickerSet(
 							&data->session(),
 							set,
+							type,
 							[=] {
 								if (const auto strong = weak.get()) {
 									strong->closeBox();
@@ -2186,6 +2189,10 @@ bool StickerSetBox::Inner::isEmojiSet() const {
 
 uint64 StickerSetBox::Inner::setId() const {
 	return _setId;
+}
+
+StickerSetIdentifier StickerSetBox::Inner::setIdentifier() const {
+	return { .id = _setId, .accessHash = _setAccessHash };
 }
 
 QSize StickerSetBox::Inner::boundingBoxSize() const {

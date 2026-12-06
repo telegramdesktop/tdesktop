@@ -226,6 +226,8 @@ public:
 		StickersType type,
 		const StickersSetsOrder &ids,
 		Removal removal);
+	void deleteLocally(StickersType type, uint64 setId);
+	[[nodiscard]] rpl::producer<uint64> setDeleted() const;
 	void archiveLocally(uint64 setId);
 	void installLocally(uint64 setId);
 	void undoInstallLocally(uint64 setId);
@@ -318,6 +320,7 @@ private:
 	rpl::event_stream<StickersType> _recentUpdated;
 	rpl::event_stream<> _savedGifsUpdated;
 	rpl::event_stream<uint64> _setCreated;
+	rpl::event_stream<uint64> _setDeleted;
 	rpl::event_stream<uint64> _stickerSetInstalled;
 	rpl::event_stream<> _gifWithCaptionSent;
 	rpl::event_stream<uint64> _emojiSetInstalled;
