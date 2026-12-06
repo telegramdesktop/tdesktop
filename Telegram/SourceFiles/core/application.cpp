@@ -200,11 +200,8 @@ Application::Application()
 	_platformIntegration->init();
 
 	passcodeLockChanges(
-	) | rpl::on_next([=](bool locked) {
+	) | rpl::on_next([=] {
 		_shouldLockAt = 0;
-		if (locked) {
-			closeAdditionalWindows();
-		}
 	}, _lifetime);
 
 	passcodeLockChanges(
@@ -1454,6 +1451,8 @@ void Application::updateWindowTitles() {
 
 void Application::lockByPasscode() {
 	_passcodeLock = true;
+	// After the lock observers: closing windows may run queued callbacks.
+	closeAdditionalWindows();
 	enumerateWindows([&](not_null<Window::Controller*> w) {
 		w->setupPasscodeLock();
 	});

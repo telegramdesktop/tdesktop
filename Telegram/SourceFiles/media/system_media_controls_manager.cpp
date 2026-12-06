@@ -66,6 +66,22 @@ void SetPlaybackRateRange(
 	return std::nullopt;
 }
 
+[[nodiscard]] auto ComputePlaybackStatus(
+		Media::Player::State state,
+		bool pausedStream)
+-> base::Platform::SystemMediaControls::PlaybackStatus {
+	using namespace Media::Player;
+	using Status = base::Platform::SystemMediaControls::PlaybackStatus;
+	if (pausedStream) {
+		return Status::Paused;
+	} else if (IsStoppedOrStopping(state)) {
+		return Status::Stopped;
+	} else if (IsPausedOrPausing(state)) {
+		return Status::Paused;
+	}
+	return Status::Playing;
+}
+
 } // namespace
 
 bool SystemMediaControlsManager::Supported() {
@@ -172,26 +188,21 @@ void SystemMediaControlsManager::applyPlayerTrack(AudioMsgId::Type audioType) {
 				: (!item->out() || item->isPost())
 				? item->fromOriginal().get()
 				: item->history()->peer.get();
-			const auto userpic = PeerData::GenerateUserpicImage(
-				peer,
-				_cachedUserpicView,
-				kUserpicSize,
-				0);
-			if (!userpic.isNull()) {
-				_controls->setThumbnail(userpic);
-			} else {
+			const auto userpic = [=] {
+				return PeerData::GenerateUserpicImage(
+					peer,
+					_cachedUserpicView,
+					kUserpicSize,
+					0);
+			};
+			_controls->setThumbnail(userpic());
+			if (Ui::PeerUserpicLoading(_cachedUserpicView)) {
 				peer->session().downloaderTaskFinished(
 				) | rpl::on_next([=] {
-					const auto userpic = PeerData::GenerateUserpicImage(
-						peer,
-						_cachedUserpicView,
-						kUserpicSize,
-						0);
-					if (!userpic.isNull()) {
-						applyLoaded(userpic);
+					if (!Ui::PeerUserpicLoading(_cachedUserpicView)) {
+						applyLoaded(userpic());
 					}
 				}, _lifetimeDownload);
-				_controls->clearThumbnail();
 			}
 		} else {
 			_controls->clearThumbnail();
@@ -221,18 +232,17 @@ void SystemMediaControlsManager::applyPlayerTrack(AudioMsgId::Type audioType) {
 }
 
 void SystemMediaControlsManager::syncPlayerStateToControls() {
-	using PlaybackStatus
-		= base::Platform::SystemMediaControls::PlaybackStatus;
-	using namespace Media::Player;
 	const auto mediaPlayer = Media::Player::instance();
-	const auto type = ActivePlayerType();
+	const auto type = Core::App().passcodeLocked()
+		? std::nullopt
+		: ActivePlayerType();
 	if (!type) {
-		_cachedMediaView = nullptr;
-		_streamed = nullptr;
-		_controls->setEnabled(false);
-		_controls->clearMetadata();
+		clearAudioTrack(true);
 		return;
 	}
+	_controls->setPlaybackStatus(ComputePlaybackStatus(
+		mediaPlayer->getState(*type).state,
+		_controls->seekingSupported() && !mediaPlayer->isPlaying(*type)));
 	_controls->setEnabled(true);
 	_controls->setIsPlayPauseEnabled(true);
 	_controls->setIsStopEnabled(true);
@@ -243,12 +253,6 @@ void SystemMediaControlsManager::syncPlayerStateToControls() {
 	if (_controls->volumeSupported()) {
 		_controls->setVolume(Core::App().settings().songVolume());
 	}
-	const auto state = mediaPlayer->getState(*type);
-	_controls->setPlaybackStatus(IsStoppedOrStopping(state.state)
-		? PlaybackStatus::Stopped
-		: IsPausedOrPausing(state.state)
-		? PlaybackStatus::Paused
-		: PlaybackStatus::Playing);
 	_lastAudioMsgId = AudioMsgId();
 	applyPlayerTrack(*type);
 	_controls->updateDisplay();
@@ -259,6 +263,17 @@ void SystemMediaControlsManager::syncLoopAndShuffleToControls() {
 	_controls->setLoopStatus(
 		RepeatModeToLoopStatus(settings.playerRepeatMode()));
 	_controls->setShuffle(settings.playerOrderMode() == OrderMode::Shuffle);
+}
+
+void SystemMediaControlsManager::clearAudioTrack(bool clearDisplay) {
+	_cachedMediaView = nullptr;
+	_streamed = nullptr;
+	_lifetimeDownload.destroy();
+	_lastAudioMsgId = AudioMsgId();
+	if (clearDisplay) {
+		_controls->setEnabled(false);
+		_controls->clearMetadata();
+	}
 }
 
 SystemMediaControlsManager::SystemMediaControlsManager()
@@ -284,26 +299,31 @@ SystemMediaControlsManager::SystemMediaControlsManager()
 	});
 
 	mediaPlayer->updatedNotifier(
-	) | trackFilter | rpl::map([=](const TrackState &state) {
-		using namespace Media::Player;
-		if (_streamed) {
-			const auto &player = _streamed->player();
-			if (player.buffering() || !player.playing()) {
-				return PlaybackStatus::Paused;
-			}
+	) | trackFilter | rpl::before_next([=](const TrackState &state) {
+		using Type = AudioMsgId::Type;
+		if (state.id.type() == Type::Song
+			&& _lastAudioMsgId.type() != Type::Song
+			&& state.state == Media::Player::State::Playing
+			&& !_videoDelegate
+			&& !Core::App().passcodeLocked()
+			&& mediaPlayer->getActiveType() == Type::Song) {
+			syncPlayerStateToControls();
 		}
-		if (IsStoppedOrStopping(state.state)) {
-			return PlaybackStatus::Stopped;
-		} else if (IsPausedOrPausing(state.state)) {
-			return PlaybackStatus::Paused;
+	}) | rpl::map([=](const TrackState &state)
+	-> std::optional<PlaybackStatus> {
+		if (state.id.type() != _lastAudioMsgId.type()) {
+			return std::nullopt;
 		}
-		return PlaybackStatus::Playing;
+		const auto pausedStream = _streamed
+			&& (_streamed->player().buffering()
+				|| !_streamed->player().playing());
+		return ComputePlaybackStatus(state.state, pausedStream);
 	}) | rpl::distinct_until_changed(
-	) | rpl::on_next([=](PlaybackStatus status) {
-		if (_videoDelegate) {
+	) | rpl::on_next([=](std::optional<PlaybackStatus> status) {
+		if (_videoDelegate || !status) {
 			return;
 		}
-		_controls->setPlaybackStatus(status);
+		_controls->setPlaybackStatus(*status);
 	}, _lifetime);
 
 	mediaPlayer->updatedNotifier(
@@ -323,25 +343,18 @@ SystemMediaControlsManager::SystemMediaControlsManager()
 		mediaPlayer->stops(AudioMsgId::Type::Voice) | rpl::map_to(false),
 		mediaPlayer->startsPlay(AudioMsgId::Type::Voice) | rpl::map_to(true)
 	) | rpl::distinct_until_changed() | rpl::on_next([=](bool audio) {
-		if (_videoDelegate) {
+		if (!audio || _videoDelegate || Core::App().passcodeLocked()) {
 			return;
 		}
 		const auto type = mediaPlayer->getActiveType();
-		_controls->setEnabled(audio);
-		if (audio) {
-			_controls->setIsNextEnabled(mediaPlayer->nextAvailable(type));
-			_controls->setIsPreviousEnabled(
-				mediaPlayer->previousAvailable(type));
-			_controls->setIsPlayPauseEnabled(true);
-			_controls->setIsStopEnabled(true);
-			_controls->setIsSeekEnabled(true);
-			_controls->setPlaybackStatus(PlaybackStatus::Playing);
-			_controls->updateDisplay();
-		} else {
-			_cachedMediaView = nullptr;
-			_streamed = nullptr;
-			_controls->clearMetadata();
-		}
+		_controls->setEnabled(true);
+		_controls->setIsNextEnabled(mediaPlayer->nextAvailable(type));
+		_controls->setIsPreviousEnabled(mediaPlayer->previousAvailable(type));
+		_controls->setIsPlayPauseEnabled(true);
+		_controls->setIsStopEnabled(true);
+		_controls->setIsSeekEnabled(true);
+		_controls->setPlaybackStatus(PlaybackStatus::Playing);
+		_controls->updateDisplay();
 	}, _lifetime);
 
 	// _streamed and _cachedMediaView hold session-owned objects (the
@@ -354,36 +367,15 @@ SystemMediaControlsManager::SystemMediaControlsManager()
 		mediaPlayer->stops(AudioMsgId::Type::Song),
 		mediaPlayer->stops(AudioMsgId::Type::Voice)
 	) | rpl::on_next([=] {
-		_cachedMediaView = nullptr;
-		_streamed = nullptr;
-		_lifetimeDownload.destroy();
-		_lastAudioMsgId = AudioMsgId();
+		clearAudioTrack(!_videoDelegate);
 	}, _lifetime);
 
-	auto trackChanged = mediaPlayer->trackChanged(
+	mediaPlayer->trackChanged(
 	) | rpl::filter([=](AudioMsgId::Type audioType) {
 		return (audioType == AudioMsgId::Type::Song)
 			|| (audioType == AudioMsgId::Type::Voice);
-	});
-
-	auto unlocked = Core::App().passcodeLockChanges(
-	) | rpl::filter([=](bool locked) {
-		return !locked && ActivePlayerType().has_value();
-	}) | rpl::map([=] {
-		return *ActivePlayerType();
-	}) | rpl::before_next([=] {
-		if (_videoDelegate) {
-			return;
-		}
-		_controls->setEnabled(true);
-		_controls->updateDisplay();
-	});
-
-	rpl::merge(
-		std::move(trackChanged),
-		std::move(unlocked)
-	) | rpl::on_next([=](AudioMsgId::Type audioType) {
-		if (_videoDelegate) {
+	}) | rpl::on_next([=](AudioMsgId::Type audioType) {
+		if (_videoDelegate || Core::App().passcodeLocked()) {
 			return;
 		}
 		applyPlayerTrack(audioType);
@@ -395,7 +387,7 @@ SystemMediaControlsManager::SystemMediaControlsManager()
 		mediaPlayer->playlistChanges(AudioMsgId::Type::Voice)
 			| rpl::map_to(AudioMsgId::Type::Voice)
 	) | rpl::on_next([=](AudioMsgId::Type type) {
-		if (_videoDelegate) {
+		if (_videoDelegate || (type != _lastAudioMsgId.type())) {
 			return;
 		}
 		_controls->setIsNextEnabled(mediaPlayer->nextAvailable(type));
@@ -579,10 +571,10 @@ SystemMediaControlsManager::SystemMediaControlsManager()
 	}
 
 	Core::App().passcodeLockValue(
-	) | rpl::filter([=](bool locked) {
-		return locked && Core::App().maybePrimarySession();
-	}) | rpl::on_next([=] {
-		_controls->setEnabled(false);
+	) | rpl::on_next([=](bool locked) {
+		if (locked || (!_videoDelegate && ActivePlayerType().has_value())) {
+			syncPlayerStateToControls();
+		}
 	}, _lifetime);
 
 	if (_controls->volumeSupported()) {

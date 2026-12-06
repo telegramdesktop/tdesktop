@@ -53,6 +53,7 @@ private:
 	void applyPlayerTrack(AudioMsgId::Type audioType);
 	void syncPlayerStateToControls();
 	void syncLoopAndShuffleToControls();
+	void clearAudioTrack(bool clearDisplay);
 
 	const std::unique_ptr<base::Platform::SystemMediaControls> _controls;
 
