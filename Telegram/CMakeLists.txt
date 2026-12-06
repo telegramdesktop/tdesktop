@@ -493,6 +493,8 @@ PRIVATE
     boxes/star_gift_resale_box.cpp
     boxes/star_gift_resale_box.h
     boxes/sticker_creator_box.cpp
+    boxes/sticker_destination_box.cpp
+    boxes/sticker_destination_box.h
     boxes/sticker_creator_box.h
     boxes/sticker_pack_creator_box.cpp
     boxes/sticker_pack_creator_box.h

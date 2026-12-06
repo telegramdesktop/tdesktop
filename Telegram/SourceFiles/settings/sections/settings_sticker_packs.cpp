@@ -154,7 +154,8 @@ public:
 		not_null<Window::SessionController*> controller,
 		Type type,
 		List list,
-		StickerPackSelection *selection);
+		StickerPackSelection *selection,
+		Fn<void(not_null<Data::StickersSet*>)> choose);
 
 	[[nodiscard]] rpl::producer<bool> hasPacks() const;
 
@@ -189,6 +190,7 @@ private:
 	const not_null<Main::Session*> _session;
 	const Type _type;
 	const List _list;
+	const Fn<void(not_null<Data::StickersSet*>)> _choose;
 	StickerPackSelection * const _selection;
 	Ui::VerticalLayout * const _recent;
 	const not_null<Ui::VerticalLayout*> _rows;
@@ -504,11 +506,13 @@ PackList::PackList(
 	not_null<Window::SessionController*> controller,
 	Type type,
 	List list,
-	StickerPackSelection *selection)
+	StickerPackSelection *selection,
+	Fn<void(not_null<Data::StickersSet*>)> choose)
 : _controller(controller)
 , _session(&controller->session())
 , _type(type)
 , _list(list)
+, _choose(std::move(choose))
 , _selection(selection)
 , _recent((list == List::Installed && type == Type::Stickers)
 	? container->add(object_ptr<Ui::VerticalLayout>(container))
@@ -772,6 +776,10 @@ void PackList::refresh() {
 					}
 				} else if (which == Qt::RightButton) {
 					showMenu(row, id, QCursor::pos());
+				} else if (_choose) {
+					if (const auto set = lookup(id)) {
+						_choose(set);
+					}
 				} else if (!_dragging) {
 					showPack(id);
 				}
@@ -1348,7 +1356,8 @@ rpl::producer<bool> AddStickerPacks(
 		not_null<Window::SessionController*> controller,
 		Data::StickersType type,
 		StickerPacksList list,
-		StickerPackSelection *selection) {
+		StickerPackSelection *selection,
+		Fn<void(not_null<Data::StickersSet*>)> choose) {
 	const auto host = container->add(
 		object_ptr<Ui::VerticalLayout>(container));
 	return host->lifetime().make_state<PackList>(
@@ -1356,7 +1365,8 @@ rpl::producer<bool> AddStickerPacks(
 		controller,
 		type,
 		list,
-		selection)->hasPacks();
+		selection,
+		std::move(choose))->hasPacks();
 }
 
 } // namespace Settings

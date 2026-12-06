@@ -375,9 +375,11 @@ StickerUpload::StickerUpload(
 	QSize dimensions,
 	QString emoji,
 	Data::StickersType type,
-	crl::time videoDuration)
+	crl::time videoDuration,
+	QString newSetTitle)
 : _session(session)
 , _set(std::move(set))
+, _newSetTitle(std::move(newSetTitle))
 , _bytes(std::move(bytes))
 , _dimensions(dimensions)
 , _emoji(std::move(emoji))
@@ -396,23 +398,41 @@ void StickerUpload::start(
 		Fn<void(int)> progress) {
 	startDocument(
 		[=, this](MTPInputDocument document) {
-			auto request = MTPstickers_AddStickerToSet(
-				Data::InputStickerSet(_set),
-				MakeStickerSetItem(document, _emoji));
-			auto pending = _api.request(std::move(request));
-			_requestId = pending.done(
-				[=, this](const MTPmessages_StickerSet &result) {
+			const auto send = [&](auto request) {
+				auto pending = _api.request(std::move(request));
+				_requestId = pending.done(
+					[=, this](const MTPmessages_StickerSet &result) {
+						_requestId = 0;
+						FeedSetIfFull(_session, result);
+						if (done) {
+							done(result);
+						}
+					}).fail([=, this](const MTP::Error &error) {
 					_requestId = 0;
-					FeedSetIfFull(_session, result);
-					if (done) {
-						done(result);
+					if (fail) {
+						fail(error.type());
 					}
-				}).fail([=, this](const MTP::Error &error) {
-				_requestId = 0;
-				if (fail) {
-					fail(error.type());
-				}
-			}).handleFloodErrors().send();
+				}).handleFloodErrors().send();
+			};
+			const auto item = MakeStickerSetItem(document, _emoji);
+			if (_newSetTitle.isEmpty()) {
+				auto request = MTPstickers_AddStickerToSet(
+					Data::InputStickerSet(_set),
+					item);
+				send(std::move(request));
+			} else {
+				const auto name = u"pack_"_q
+					+ QString::number(document.c_inputDocument().vid().v, 16);
+				auto request = MTPstickers_CreateStickerSet(
+					MTP_flags(0),
+					MTP_inputUserSelf(),
+					MTP_string(_newSetTitle),
+					MTP_string(name),
+					MTPInputDocument(),
+					MTP_vector<MTPInputStickerSetItem>(1, item),
+					MTPstring());
+				send(std::move(request));
+			}
 		},
 		fail,
 		std::move(progress));

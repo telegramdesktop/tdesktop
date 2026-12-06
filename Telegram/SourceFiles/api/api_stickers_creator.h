@@ -96,7 +96,8 @@ public:
 		QSize dimensions,
 		QString emoji,
 		Data::StickersType type = Data::StickersType::Stickers,
-		crl::time videoDuration = 0);
+		crl::time videoDuration = 0,
+		QString newSetTitle = {});
 	~StickerUpload();
 
 	void start(
@@ -117,6 +118,7 @@ private:
 
 	const not_null<Main::Session*> _session;
 	StickerSetIdentifier _set;
+	QString _newSetTitle;
 	QByteArray _bytes;
 	QSize _dimensions;
 	QString _emoji;

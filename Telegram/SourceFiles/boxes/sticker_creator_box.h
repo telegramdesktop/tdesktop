@@ -51,6 +51,10 @@ void OpenCreateStickerFlow(
 	StickerSetIdentifier set,
 	Fn<void(MTPmessages_StickerSet)> done = nullptr);
 
+void CreateStickerFromImage(
+	std::shared_ptr<ChatHelpers::Show> show,
+	QImage image);
+
 void OpenCreateEmojiFlow(
 	std::shared_ptr<ChatHelpers::Show> show,
 	StickerSetIdentifier set,

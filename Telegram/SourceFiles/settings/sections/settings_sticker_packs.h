@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 namespace Data {
+class StickersSet;
 enum class StickersType : uchar;
 } // namespace Data
 
@@ -36,6 +37,7 @@ rpl::producer<bool> AddStickerPacks(
 	not_null<Window::SessionController*> controller,
 	Data::StickersType type,
 	StickerPacksList list,
-	StickerPackSelection *selection = nullptr);
+	StickerPackSelection *selection = nullptr,
+	Fn<void(not_null<Data::StickersSet*>)> choose = nullptr);
 
 } // namespace Settings

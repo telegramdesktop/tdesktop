@@ -8,6 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/sticker_creator_box.h"
 
 #include "api/api_stickers_creator.h"
+#include "boxes/sticker_destination_box.h"
+#include "boxes/sticker_set_box.h"
 #include "chat_helpers/compose/compose_show.h"
 #include "chat_helpers/emoji_picker_overlay.h"
 #include "core/file_utilities.h"
@@ -385,6 +387,7 @@ namespace {
 
 struct CreateMediaTarget {
 	StickerSetIdentifier set;
+	QString newSetTitle;
 	Fn<void(MTPmessages_StickerSet)> done;
 	Fn<void(PreparedSticker)> prepared;
 };
@@ -532,7 +535,8 @@ void CreateMediaBox(
 				dimensions,
 				emoji,
 				type,
-				videoDuration);
+				videoDuration,
+				target.newSetTitle);
 			state->upload->start(
 				crl::guard(box, [=](MTPmessages_StickerSet result) {
 					state->upload = nullptr;
@@ -540,10 +544,11 @@ void CreateMediaBox(
 					show->showToast(isEmoji
 						? tr::lng_emoji_added(tr::now)
 						: tr::lng_stickers_create_added(tr::now));
-					if (target.done) {
-						target.done(result);
-					}
+					const auto done = target.done;
 					box->closeBox();
+					if (done) {
+						done(result);
+					}
 				}),
 				crl::guard(box, [=](QString err) {
 					state->upload = nullptr;
@@ -639,6 +644,24 @@ void CreateMediaBox(
 	}, box->lifetime());
 }
 
+void OpenSavedStickerSet(
+		std::shared_ptr<ChatHelpers::Show> show,
+		const MTPmessages_StickerSet &result) {
+	if (result.type() != mtpc_messages_stickerSet) {
+		return;
+	}
+	const auto &data = result.c_messages_stickerSet().vset().data();
+	const auto identifier = StickerSetIdentifier{
+		.id = data.vid().v,
+		.accessHash = data.vaccess_hash().v,
+	};
+	auto box = Box<StickerSetBox>(
+		show,
+		identifier,
+		Data::StickersType::Stickers);
+	show->showBox(std::move(box), Ui::LayerOption::CloseOther);
+}
+
 void ShowEditorThenCreate(
 		std::shared_ptr<ChatHelpers::Show> show,
 		CreateMediaTarget target,
@@ -646,6 +669,30 @@ void ShowEditorThenCreate(
 		Data::StickersType type,
 		std::vector<EmojiPtr> emoji) {
 	const auto edited = [=](QImage &&prepared) {
+		if (!target.set && !target.prepared) {
+			auto selected = std::make_shared<std::vector<EmojiPtr>>(emoji);
+			const auto chosen = [=](StickerSetIdentifier set, QString title) {
+				auto args = CreateMediaArgs{
+					.show = show,
+					.target = {
+						.set = set,
+						.newSetTitle = title,
+						.done = [=](MTPmessages_StickerSet result) {
+							OpenSavedStickerSet(show, result);
+						},
+					},
+					.image = prepared,
+					.type = type,
+					.emoji = *selected,
+					.back = [=](std::vector<EmojiPtr> value) {
+						*selected = std::move(value);
+					},
+				};
+				show->showBox(Box(CreateMediaBox, std::move(args)));
+			};
+			ChooseStickerDestination(show, chosen);
+			return;
+		}
 		auto args = CreateMediaArgs{
 			.show = show,
 			.target = target,
@@ -879,6 +926,16 @@ void OpenCreateStickerFlow(
 	ChooseImageThenCreate(
 		std::move(show),
 		{ .set = std::move(set), .done = std::move(done) },
+		Data::StickersType::Stickers);
+}
+
+void CreateStickerFromImage(
+		std::shared_ptr<ChatHelpers::Show> show,
+		QImage image) {
+	RunImageEditorAndCreate(
+		std::move(show),
+		{},
+		std::move(image),
 		Data::StickersType::Stickers);
 }
 
