@@ -105,7 +105,6 @@ void SystemMediaControlsManager::applyAudioPlaybackSpeed(float64 speed) {
 
 void SystemMediaControlsManager::applyPlayerTrack(AudioMsgId::Type audioType) {
 	const auto mediaPlayer = Media::Player::instance();
-	_lifetimeDownload.destroy();
 
 	const auto current = mediaPlayer->current(audioType);
 	if (!current) {
@@ -116,6 +115,7 @@ void SystemMediaControlsManager::applyPlayerTrack(AudioMsgId::Type audioType) {
 		&& (_lastAudioMsgId.type() == current.type())) {
 		return;
 	}
+	_lifetimeDownload.destroy();
 	const auto document = current.audio();
 
 	const auto &[title, performer] = (audioType
@@ -153,6 +153,15 @@ void SystemMediaControlsManager::applyPlayerTrack(AudioMsgId::Type audioType) {
 	// so we need to update the display before that.
 	_controls->updateDisplay();
 
+	const auto applyLoaded = [=](const QImage &image) {
+		const auto state = mediaPlayer->getState(audioType).state;
+		if (Media::Player::IsStoppedOrStopping(state)) {
+			_lastAudioMsgId = AudioMsgId();
+		} else {
+			_controls->setThumbnail(image);
+		}
+		_lifetimeDownload.destroy();
+	};
 	if (audioType == AudioMsgId::Type::Voice) {
 		if (const auto item = document->owner().message(
 				current.contextId())) {
@@ -179,8 +188,7 @@ void SystemMediaControlsManager::applyPlayerTrack(AudioMsgId::Type audioType) {
 						kUserpicSize,
 						0);
 					if (!userpic.isNull()) {
-						_controls->setThumbnail(userpic);
-						_lifetimeDownload.destroy();
+						applyLoaded(userpic);
 					}
 				}, _lifetimeDownload);
 				_controls->clearThumbnail();
@@ -188,7 +196,9 @@ void SystemMediaControlsManager::applyPlayerTrack(AudioMsgId::Type audioType) {
 		} else {
 			_controls->clearThumbnail();
 		}
-	} else if (document && document->isSongWithCover()) {
+	} else if (document
+		&& (document->isSongWithCover()
+			|| (document->isSong() && document->thumbnailLoading()))) {
 		const auto view = document->createMediaView();
 		view->thumbnailWanted(current.contextId());
 		_cachedMediaView = view;
@@ -198,8 +208,7 @@ void SystemMediaControlsManager::applyPlayerTrack(AudioMsgId::Type audioType) {
 			document->session().downloaderTaskFinished(
 			) | rpl::on_next([=] {
 				if (const auto imagePtr = view->thumbnail()) {
-					_controls->setThumbnail(imagePtr->original());
-					_lifetimeDownload.destroy();
+					applyLoaded(imagePtr->original());
 				}
 			}, _lifetimeDownload);
 			_controls->clearThumbnail();
@@ -333,7 +342,6 @@ SystemMediaControlsManager::SystemMediaControlsManager()
 			_streamed = nullptr;
 			_controls->clearMetadata();
 		}
-		_lifetimeDownload.destroy();
 	}, _lifetime);
 
 	// _streamed and _cachedMediaView hold session-owned objects (the
@@ -348,6 +356,8 @@ SystemMediaControlsManager::SystemMediaControlsManager()
 	) | rpl::on_next([=] {
 		_cachedMediaView = nullptr;
 		_streamed = nullptr;
+		_lifetimeDownload.destroy();
+		_lastAudioMsgId = AudioMsgId();
 	}, _lifetime);
 
 	auto trackChanged = mediaPlayer->trackChanged(
