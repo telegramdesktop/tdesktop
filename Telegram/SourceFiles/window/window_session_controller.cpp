@@ -3772,7 +3772,8 @@ void SessionController::openDocument(
 			message.monoforumPeerId,
 			false,
 			usedTimestamp,
-			message.showDrawButton));
+			message.showDrawButton,
+			videoTimestampOverride.has_value()));
 		return;
 	}
 	Data::ResolveDocument(
