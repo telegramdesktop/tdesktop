@@ -139,7 +139,8 @@ void BottomButton::paintEvent(QPaintEvent *e) {
 	if (_hasTextIcon && _quiet) {
 		p.fillRect(r, over ? st::dialogsRippleBg : st::dialogsBgOver);
 		if (!isDisabled()) {
-			paintRipple(p, 0, 0, &st::universalRippleAnimation.color->c);
+			const auto color = anim::with_alpha(st::groupCallLive2->c, .12);
+			paintRipple(p, 0, 0, &color);
 		}
 	} else if (_hasTextIcon) {
 		auto gradient = QLinearGradient(0, 0, width(), 0);
