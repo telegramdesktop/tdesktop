@@ -1856,6 +1856,7 @@ PRIVATE
     media/view/media_view_story_caption.cpp
     media/view/media_view_open_common.cpp
     media/view/media_view_open_common.h
+    media/view/media_view_overlay_navigation.cpp
     media/view/media_view_overlay_opengl.cpp
     media/view/media_view_overlay_opengl.h
     media/view/media_view_overlay_raster.cpp

@@ -1698,8 +1698,8 @@ void OverlayWidget::refreshNavVisibility() {
 		_rightNavVisible = _index
 			&& (*_index + 1 < _instantViewMediaData->size());
 	} else if (_sharedMediaData) {
-		_leftNavVisible = _index && (*_index > 0);
-		_rightNavVisible = _index && (*_index + 1 < _sharedMediaData->size());
+		_leftNavVisible = nextSharedMediaEntity(-1).has_value();
+		_rightNavVisible = nextSharedMediaEntity(1).has_value();
 	} else if (_userPhotosData) {
 		_leftNavVisible = _index && (*_index > 0);
 		_rightNavVisible = _index && (*_index + 1 < _userPhotosData->size());
@@ -4214,19 +4214,29 @@ bool OverlayWidget::validSharedMedia() const {
 	return (_sharedMedia == nullptr);
 }
 
-void OverlayWidget::validateSharedMedia() {
+void OverlayWidget::validateSharedMedia(int extendDelta) {
 	if (const auto key = sharedMediaKey()) {
 		Assert(_history != nullptr);
 
+		const auto reversed = (key->type == SharedMediaType::ChatPhoto);
+		auto limitBefore = kIdsLimit;
+		auto limitAfter = kIdsLimit;
+		if (extendDelta) {
+			const auto covered = (extendDelta < 0)
+				? *_index
+				: (_sharedMediaData->size() - *_index - 1);
+			const auto before = ((extendDelta < 0) != reversed);
+			(before ? limitBefore : limitAfter) += covered;
+		}
 		_sharedMedia = std::make_unique<SharedMedia>(*key);
-		auto viewer = (key->type == SharedMediaType::ChatPhoto)
+		auto viewer = reversed
 			? SharedMediaWithLastReversedViewer
 			: SharedMediaWithLastViewer;
 		viewer(
 			&_history->session(),
 			*key,
-			kIdsLimit,
-			kIdsLimit
+			limitBefore,
+			limitAfter
 		) | rpl::on_next([this](
 				SharedMediaWithLastSlice &&update) {
 			handleSharedMediaUpdate(std::move(update));
@@ -8205,17 +8215,17 @@ OverlayWidget::Entity OverlayWidget::entityForCollage(int index) const {
 OverlayWidget::Entity OverlayWidget::entityForItemId(const FullMsgId &itemId) const {
 	Expects(_session != nullptr);
 
-	if (const auto item = _session->data().message(itemId)) {
-		if (const auto media = item->media()) {
-			if (const auto photo = media->photo()) {
-				return { photo, item, _topicRootId, _monoforumPeerId };
-			} else if (const auto document = media->document()) {
-				return { document, item, _topicRootId, _monoforumPeerId };
-			}
+	const auto item = _session->data().message(itemId);
+	if (!item || !item->computeUnavailableReason().isEmpty()) {
+		return { v::null, nullptr };
+	} else if (const auto media = item->media()) {
+		if (const auto photo = media->photo()) {
+			return { photo, item, _topicRootId, _monoforumPeerId };
+		} else if (const auto document = media->document()) {
+			return { document, item, _topicRootId, _monoforumPeerId };
 		}
-		return { v::null, item, _topicRootId, _monoforumPeerId };
 	}
-	return { v::null, nullptr };
+	return { v::null, item, _topicRootId, _monoforumPeerId };
 }
 
 OverlayWidget::Entity OverlayWidget::entityByIndex(int index) const {
@@ -8440,13 +8450,20 @@ bool OverlayWidget::moveToNext(int delta) {
 		return _stories->subjumpFor(delta);
 	} else if (!_index) {
 		return false;
+	} else if (_gallery || _instantViewMediaData || !_sharedMediaData) {
+		return moveToEntity(entityByIndex(*_index + delta), delta);
+	} else if (const auto entity = nextSharedMediaEntity(delta)) {
+		if (entity->valid()) {
+			return moveToEntity(*entity, delta);
+		}
+		validateSharedMedia(delta);
+		return true;
 	}
-	auto newIndex = *_index + delta;
-	return moveToEntity(entityByIndex(newIndex), delta);
+	return false;
 }
 
 bool OverlayWidget::moveToEntity(const Entity &entity, int preloadDelta) {
-	if (v::is_null(entity.data) && !entity.item) {
+	if (!entity.valid()) {
 		return false;
 	}
 	if (const auto item = entity.item) {
