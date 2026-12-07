@@ -4074,7 +4074,7 @@ void ApiWrap::finishForwarding(const SendAction &action, bool forward) {
 	const auto history = action.history;
 	const auto topicRootId = action.replyTo.topicRootId;
 	const auto monoforumPeerId = action.replyTo.monoforumPeerId;
-	auto toForward = forward
+	auto toForward = (forward && !action.replyTo.storyId)
 		? history->resolveForwardDraft(topicRootId, monoforumPeerId)
 		: Data::ResolvedForwardDraft();
 	if (!toForward.items.empty()) {

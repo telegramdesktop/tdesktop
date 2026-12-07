@@ -3099,6 +3099,7 @@ void ComposeControls::init() {
 		const auto history = _history;
 		const auto topicRootId = _topicRootId;
 		const auto monoforumPeerId = _monoforumPeerId;
+		const auto hasDialogsEntry = bool(_currentDialogsEntryState.key);
 		const auto reply = _header->replyingToMessage();
 		const auto suggest = SuggestOptions();
 		const auto webpage = _preview->draft();
@@ -3112,10 +3113,12 @@ void ComposeControls::init() {
 			} else {
 				cancelReplyMessage();
 			}
-			history->setForwardDraft(
-				topicRootId,
-				monoforumPeerId,
-				std::move(forward));
+			if (hasDialogsEntry) {
+				history->setForwardDraft(
+					topicRootId,
+					monoforumPeerId,
+					std::move(forward));
+			}
 			_preview->apply(webpage);
 			_field->setFocus();
 		};
@@ -6437,9 +6440,11 @@ void ComposeControls::updateForwarding() {
 	const auto thread = (_history && (_topicRootId || _monoforumPeerId))
 		? _history->threadFor(_topicRootId, _monoforumPeerId)
 		: (Data::Thread*)_history;
-	_header->updateForwarding(thread, thread
-		? _history->resolveForwardDraft(_topicRootId, _monoforumPeerId)
-		: Data::ResolvedForwardDraft());
+	_header->updateForwarding(
+		thread,
+		(thread && _currentDialogsEntryState.key)
+			? _history->resolveForwardDraft(_topicRootId, _monoforumPeerId)
+			: Data::ResolvedForwardDraft());
 	updateSendButtonType();
 }
 
