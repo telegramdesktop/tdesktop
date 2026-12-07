@@ -1930,7 +1930,7 @@ SessionController::SessionController(
 			&& !document->filepath().isEmpty();
 	}) | rpl::on_next([=](not_null<DocumentData*> document) {
 		_pendingOpenDocumentId = {};
-		File::Launch(document->filepath());
+		File::Launch(document->filepath(), File::LaunchMode::OnlyIfUnlocked);
 	}, _lifetime);
 
 	session->downloaderTaskFinished(
@@ -1940,7 +1940,9 @@ SessionController::SessionController(
 		if (_pendingOpenPhoto.media->saveToFile(_pendingOpenPhoto.filepath)) {
 			_pendingOpenPhoto.data->setLocation(
 				Core::FileLocation(_pendingOpenPhoto.filepath));
-			File::Launch(_pendingOpenPhoto.filepath);
+			File::Launch(
+				_pendingOpenPhoto.filepath,
+				File::LaunchMode::OnlyIfUnlocked);
 		}
 		_pendingOpenPhoto = {};
 	}, _lifetime);
@@ -3700,11 +3702,13 @@ bool SessionController::openPhotoExternal(
 	if (!OptionExternalMediaViewer.value()
 		|| HasSavingRestriction(item)) {
 		return false;
+	} else if (Core::App().passcodeLocked()) {
+		return true;
 	}
 	const auto media = photo->createMediaView();
 	const auto existing = photo->location(true).name();
 	if (!existing.isEmpty()) {
-		File::Launch(existing);
+		File::Launch(existing, File::LaunchMode::OnlyIfUnlocked);
 		return true;
 	}
 	const auto filepath = FileNameForSave(
@@ -3717,7 +3721,7 @@ bool SessionController::openPhotoExternal(
 	if (media->loaded()) {
 		if (media->saveToFile(filepath)) {
 			photo->setLocation(Core::FileLocation(filepath));
-			File::Launch(filepath);
+			File::Launch(filepath, File::LaunchMode::OnlyIfUnlocked);
 		}
 		return true;
 	}
@@ -3777,6 +3781,9 @@ void SessionController::openDocument(
 		if (OptionExternalMediaViewer.value()
 			&& !document->isTheme()
 			&& !HasSavingRestriction(item)) {
+			if (Core::App().passcodeLocked()) {
+				return;
+			}
 			const auto filepath = document->filepath();
 			if (filepath.isEmpty()) {
 				if (document->loadedInMediaCache()) {
@@ -3788,7 +3795,7 @@ void SessionController::openDocument(
 					DocumentSaveClickHandler::Mode::ToFile);
 				return;
 			}
-			File::Launch(filepath);
+			File::Launch(filepath, File::LaunchMode::OnlyIfUnlocked);
 			return;
 		}
 		using namespace Media::View;

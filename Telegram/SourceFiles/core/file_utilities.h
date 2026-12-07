@@ -36,13 +36,18 @@ namespace File {
 [[nodiscard]] bool IsUrlSchemeAllowed(const QString &scheme);
 void ShowUnsupportedUrl();
 
+enum class LaunchMode {
+	Default,
+	OnlyIfUnlocked,
+};
+
 // Those functions are async wrappers to Platform::File::Unsafe* calls.
 void OpenUrl(const QString &url);
 // Only for a url that has just got our own auto-login token.
 void OpenUrlWithOwnAutoLogin(const QString &url);
 void OpenEmailLink(const QString &email);
 void OpenWith(const QString &filepath, Fn<void()> fallback);
-void Launch(const QString &filepath);
+void Launch(const QString &filepath, LaunchMode mode = LaunchMode::Default);
 void ShowInFolder(const QString &filepath);
 
 [[nodiscard]] QString DefaultDownloadPathFolder(

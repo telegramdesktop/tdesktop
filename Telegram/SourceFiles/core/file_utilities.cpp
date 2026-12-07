@@ -207,8 +207,18 @@ void OpenWith(const QString &filepath, Fn<void()> fallback) {
 	});
 }
 
-void Launch(const QString &filepath) {
+void Launch(const QString &filepath, LaunchMode mode) {
+	const auto blocked = [=] {
+		return (mode == LaunchMode::OnlyIfUnlocked)
+			&& Core::App().passcodeLocked();
+	};
+	if (blocked()) {
+		return;
+	}
 	crl::on_main([=] {
+		if (blocked()) {
+			return;
+		}
 		Ui::PreventDelayedActivation();
 		Platform::File::UnsafeLaunch(filepath);
 	});

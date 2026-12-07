@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/mac/file_utilities_mac.h"
 
 #include "base/platform/mac/base_utilities_mac.h"
+#include "core/application.h"
 #include "lang/lang_keys.h"
 #include "styles/style_window.h"
 
@@ -518,7 +519,7 @@ bool UnsafeShowOpenWith(const QString &filepath) {
 		NSArray *appsPaths = [[NSFileManager defaultManager] URLsForDirectory:NSApplicationDirectory inDomains:NSLocalDomainMask];
 		if ([appsPaths count]) [openPanel setDirectoryURL:[appsPaths firstObject]];
 		[openPanel beginWithCompletionHandler:^(NSInteger result){
-			if (result == NSModalResponseOK) {
+			if (result == NSModalResponseOK && !Core::App().passcodeLocked()) {
 				if ([[openPanel URLs] count] > 0) {
 					NSURL *app = [[openPanel URLs] objectAtIndex:0];
 					NSString *path = [app path];
