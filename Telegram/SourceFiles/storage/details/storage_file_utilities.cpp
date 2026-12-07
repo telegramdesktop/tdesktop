@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/random.h"
 #include "core/version.h"
 #include "mtproto/mtproto_auth_key.h"
+#include "secret_chats/secret_chats_encryption.h"
 
 #include <crl/crl_object_on_thread.h>
 #include <openssl/core_names.h>
@@ -640,6 +641,7 @@ FileReadDescriptor::~FileReadDescriptor() {
 		}
 		buffer.setBuffer(nullptr);
 	}
+	SecretChats::WipeAndClear(data);
 }
 
 void FileReadDescriptor::setData(QByteArray bytes, qint64 position) {

@@ -1,8 +1,11 @@
 #include "storage/storage_account_secret_chat_drafts.h"
 
 #include "core/version.h"
+#include "secret_chats/secret_chats_encryption.h"
 #include "storage/details/storage_file_utilities.h"
 #include "storage/storage_account.h"
+
+#include <gsl/gsl>
 
 namespace Storage {
 namespace {
@@ -19,8 +22,11 @@ void Account::writeDraftFile(
 		const auto id = peerToSecretChat(peer);
 		if (hasStoredSecretChat(id) && !_secretChatsIndexUnreadable) {
 			const auto db = secretChatDatabase();
-			if (!db || !db->put(id.bare, Collection::Draft, int(part),
-					data.data.mid(sizeof(quint32)))) {
+			auto payload = data.data.mid(sizeof(quint32));
+			const auto wipe = gsl::finally(
+				[&] { SecretChats::WipeAndClear(payload); });
+			if (!db
+				|| !db->put(id.bare, Collection::Draft, int(part), payload)) {
 				LOG(("SecretChats Error: could not save local draft."));
 			}
 		}
