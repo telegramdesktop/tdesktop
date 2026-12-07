@@ -35,7 +35,8 @@ struct LocalUrlHandler {
 
 [[nodiscard]] bool TryRouterForLocalUrl(
 	Window::SessionController *controller,
-	const QString &command);
+	const QString &command,
+	const QVariant &context);
 
 [[nodiscard]] const std::vector<LocalUrlHandler> &LocalUrlHandlers();
 [[nodiscard]] const std::vector<LocalUrlHandler> &InternalUrlHandlers();

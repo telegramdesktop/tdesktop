@@ -317,10 +317,15 @@ Result ShowNotificationType(
 	if (!ctx.controller) {
 		return Result::NeedsAuth;
 	}
+	const auto section = ::Settings::NotificationsType::Id(type);
 	if (!highlightId.isEmpty()) {
+		if (ctx.preview.showSettingsControl
+			&& ctx.preview.showSettingsControl(section, highlightId)) {
+			return Result::Handled;
+		}
 		ctx.controller->setHighlightControlId(highlightId);
 	}
-	ctx.controller->showSettings(::Settings::NotificationsType::Id(type));
+	ctx.controller->showSettings(section);
 	return Result::Handled;
 }
 
@@ -535,7 +540,13 @@ void RegisterSettingsHandlers(Router &router) {
 			? ctx.path.mid(slash + 1).trimmed().toLower()
 			: QString();
 		if (!key.isEmpty()) {
-			ctx.controller->setHighlightControlId(u"experimental/"_q + key);
+			const auto id = u"experimental/"_q + key;
+			const auto section = ::Settings::Experimental::Id();
+			if (ctx.preview.showSettingsControl
+				&& ctx.preview.showSettingsControl(section, id)) {
+				return Result::Handled;
+			}
+			ctx.controller->setHighlightControlId(id);
 		}
 		ctx.controller->showSettings(::Settings::Experimental::Id());
 		return Result::Handled;

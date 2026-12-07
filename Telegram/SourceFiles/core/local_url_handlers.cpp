@@ -1854,8 +1854,12 @@ bool ResolveOAuth(
 
 bool TryRouterForLocalUrl(
 		Window::SessionController *controller,
-		const QString &command) {
-	return DeepLinks::Router::Instance().tryHandle(controller, command);
+		const QString &command,
+		const QVariant &context) {
+	return DeepLinks::Router::Instance().tryHandle(
+		controller,
+		command,
+		context.value<ClickHandlerContext>().preview);
 }
 
 const std::vector<LocalUrlHandler> &LocalUrlHandlers() {

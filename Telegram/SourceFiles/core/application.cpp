@@ -1381,7 +1381,7 @@ bool Application::openLocalUrl(const QString &url, QVariant context) {
 			: _lastActivePrimaryWindow
 			? _lastActivePrimaryWindow->sessionController()
 			: nullptr;
-		if (TryRouterForLocalUrl(controller, command)) {
+		if (TryRouterForLocalUrl(controller, command, context)) {
 			return true;
 		}
 	}

@@ -717,6 +717,7 @@ PRIVATE
     core/deep_links/deep_links_contacts.h
     core/deep_links/deep_links_new.cpp
     core/deep_links/deep_links_new.h
+    core/deep_links/deep_links_preview.h
     core/deep_links/deep_links_router.cpp
     core/deep_links/deep_links_router.h
     core/deep_links/deep_links_settings.cpp

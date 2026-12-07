@@ -7,9 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "ui/basic_click_handlers.h"
-#include "ui/text/text_entity.h"
+#include "core/deep_links/deep_links_preview.h"
 #include "data/data_msg_id.h"
+#include "ui/text/text_entity.h"
+#include "ui/basic_click_handlers.h"
 
 constexpr auto kPeerLinkPeerIdProperty = 0x01;
 constexpr auto kPhotoLinkMediaProperty = 0x02;
@@ -73,6 +74,7 @@ struct ClickHandlerContext {
 	bool dark = false;
 	// Is filled from peer info.
 	PeerData *peer = nullptr;
+	Core::DeepLinks::PreviewHandlers preview;
 };
 Q_DECLARE_METATYPE(ClickHandlerContext);
 
