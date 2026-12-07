@@ -60,11 +60,8 @@ void Chat::afterProtocolCommit(Fn<void()> effect) {
 
 bool Chat::retryStorageOperations() {
 	const auto discard = std::exchange(_pendingDiscard, std::nullopt);
-	if (discard) {
-		applyDiscarded(*discard);
-		if (_pendingDiscard) {
-			return false;
-		}
+	if (discard && !applyDiscarded(*discard) && _pendingDiscard) {
+		return false;
 	}
 	const auto failures = base::take(_pendingSendFailures);
 	for (const auto randomId : failures) {
