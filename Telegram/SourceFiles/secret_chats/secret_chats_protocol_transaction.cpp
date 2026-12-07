@@ -63,11 +63,16 @@ bool Chat::retryStorageOperations() {
 	if (discard && !applyDiscarded(*discard) && _pendingDiscard) {
 		return false;
 	}
+	const auto removals = base::take(_pendingRecordRemovals);
+	for (const auto msgId : removals) {
+		dropSendingMedia(msgId);
+	}
 	const auto failures = base::take(_pendingSendFailures);
 	for (const auto randomId : failures) {
 		failOutgoing(randomId);
 	}
 	return discard.has_value()
+		|| (_pendingRecordRemovals.size() < removals.size())
 		|| (_pendingSendFailures.size() < failures.size());
 }
 

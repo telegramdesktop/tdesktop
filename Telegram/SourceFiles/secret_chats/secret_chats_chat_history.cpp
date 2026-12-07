@@ -259,14 +259,6 @@ bool Chat::writeRecord(HistoryRecord &record, bool update) {
 	return saved;
 }
 
-void Chat::removeRecordStorage(int64 msgId) {
-	if (!_owner->removeHistoryRecords(id(), { msgId })) {
-		LOG(("SecretChats Error: could not remove record %1 of chat "
-			"%2."
-			).arg(msgId).arg(_state.rawId));
-	}
-}
-
 auto Chat::queryHeads(HeadQuery query) const
 -> std::optional<std::vector<HistoryRecord>> {
 	const auto rows = session().local().querySecretChatHeads(id(), query);
@@ -389,13 +381,8 @@ void Chat::loadHistoryRecords() {
 				&OutboxOp::msgId)) {
 			continue;
 		}
-		const auto index = cacheHead(record);
-		ensurePayloadAt(index);
-		scrubRecordMedia(_history[index]);
-		_randomIdToMsgId.remove(record.randomId);
-		WipeRecord(_history[index]);
-		eraseRecordAt(index);
-		removeRecordStorage(record.msgId);
+		(void)cacheHead(record);
+		dropSendingMedia(record.msgId);
 	}
 }
 

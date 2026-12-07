@@ -2249,11 +2249,6 @@ void Chat::logUpdate(const HistoryRecord &record) {
 	(void)writeHead(record);
 }
 
-void Chat::logRemove(int64 msgId) {
-	removeRecordStorage(msgId);
-	invalidateSearchCache();
-}
-
 bool Chat::outboxLogAppend(const OutboxOp &op) {
 	return _owner->logOutbox(
 		id(),

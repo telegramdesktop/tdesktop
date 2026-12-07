@@ -415,7 +415,6 @@ private:
 	void unloadPayloads();
 	[[nodiscard]] bool writeHead(const HistoryRecord &record);
 	[[nodiscard]] bool writeRecord(HistoryRecord &record, bool update);
-	void removeRecordStorage(int64 msgId);
 	[[nodiscard]] HistoryItem *createMaterializedItem(
 		const HistoryRecord &record);
 	void materializeRecord(const HistoryRecord &record);
@@ -436,7 +435,6 @@ private:
 	void applyHistoryCounts();
 	[[nodiscard]] bool logAppend(HistoryRecord &record);
 	void logUpdate(const HistoryRecord &record);
-	void logRemove(int64 msgId);
 	[[nodiscard]] bool outboxLogAppend(const OutboxOp &op);
 	[[nodiscard]] bool outboxLogUpdate(const OutboxOp &op);
 	bool outboxLogRemove(uint64 randomId);
@@ -457,6 +455,7 @@ private:
 	bool _rekeyConfigPending = false;
 	std::optional<bool> _pendingDiscard;
 	base::flat_set<uint64> _pendingSendFailures;
+	base::flat_set<int64> _pendingRecordRemovals;
 	[[nodiscard]] bool commitProtocolState(
 		Fn<bool()> operation,
 		bool *retryable = nullptr);

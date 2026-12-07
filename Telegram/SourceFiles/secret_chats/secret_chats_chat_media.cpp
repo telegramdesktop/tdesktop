@@ -64,7 +64,7 @@ std::optional<FullMsgId> Chat::sendFile(
 	});
 	auto &record = _history.back();
 	if (!logAppend(record)) {
-		dropSendingMedia(msgId);
+		dropSendingMedia(msgId, true);
 		return std::nullopt;
 	}
 	addLocalFileItem(record, caption, preview);
@@ -184,17 +184,20 @@ void Chat::dropSendingMedia(int64 msgId, bool storageRemoved) {
 	}
 	if (index >= 0) {
 		ensurePayloadAt(index);
+	}
+	if (!storageRemoved && !_owner->removeHistoryRecords(id(), { msgId })) {
+		_pendingRecordRemovals.emplace(msgId);
+		_owner->scheduleChatStorageRetry(id());
+		return;
+	}
+	if (index >= 0) {
 		auto &record = _history[index];
 		_randomIdToMsgId.remove(record.randomId);
 		scrubRecordMedia(record);
 		WipeRecord(record);
 		eraseRecordAt(index);
-		if (storageRemoved) {
-			invalidateSearchCache();
-		} else {
-			logRemove(msgId);
-		}
 	}
+	invalidateSearchCache();
 }
 
 void Chat::rememberVerifiedSticker(
