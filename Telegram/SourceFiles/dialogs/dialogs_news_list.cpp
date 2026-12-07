@@ -2427,13 +2427,21 @@ void NewsList::mouseReleaseEvent(QMouseEvent *e) {
 	const auto pressed = _pressed;
 	setPressed(nullptr);
 	updateSelected(e->pos());
-	if (pressed && pressed == _selected) {
+	if (!pressed || pressed != _selected) {
+		return;
+	}
+	const auto point = e->pos() - QPoint(0, pressed->top());
+	if (pressed->revealsAt(point, width())) {
+		mutate([&] {
+			pressed->reveal();
+		});
+	} else {
 		open(pressed);
 	}
 }
 
 void NewsList::mouseDoubleClickEvent(QMouseEvent *e) {
-	// The first click has opened the post, the second one does not.
+	// The first click has opened or revealed the post, the second does not.
 	registerReadMetricsActivity();
 }
 

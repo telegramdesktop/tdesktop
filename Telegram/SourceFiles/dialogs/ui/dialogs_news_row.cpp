@@ -49,6 +49,7 @@ namespace {
 
 constexpr auto kMaxLines = 3;
 constexpr auto kMaxLinesWithPreview = 2;
+constexpr auto kExpandedMaxLines = 10;
 constexpr auto kMaxMediaRatio = 20; // the service's limit for a photo
 constexpr auto kMinute = TimeId(60);
 constexpr auto kHour = 60 * kMinute;
@@ -480,13 +481,39 @@ NewsPreviewMedia BlocksPreview(
 	return fallback ? fallback : column;
 }
 
+[[nodiscard]] NewsExpandedBody CountExpandedBody(
+		const Text::String &text,
+		int column,
+		bool limit) {
+	const auto natural = (column >= text.maxWidth());
+	const auto budget = kExpandedMaxLines * text.lineHeight();
+	if (!limit || (natural && text.minHeight() <= budget)) {
+		return { .height = text.countHeight(column) };
+	}
+	const auto lines = text.countLinesGeometry(column);
+	if (int(lines.size()) > kExpandedMaxLines) {
+		return {
+			.height = lines[kExpandedMaxLines - 1].bottom,
+			.cut = true,
+		};
+	}
+	return {
+		.height = natural
+			? text.minHeight()
+			: lines.empty()
+			? 0
+			: lines.back().bottom,
+	};
+}
+
 [[nodiscard]] NewsExpandedLayout ComputeExpandedLayout(
 		const NewsRowMetrics &metrics,
 		int column,
 		int textHeight,
 		int mediaHeight,
 		bool duration,
-		bool label) {
+		bool label,
+		bool more) {
 	const auto &padding = st::newsRowPadding;
 	const auto left = st::defaultDialogRow.nameLeft;
 	const auto userpic = st::defaultDialogRow.photoSize;
@@ -503,8 +530,17 @@ NewsPreviewMedia BlocksPreview(
 		.text = QRect(left, textTop, column, textHeight),
 	};
 	auto bottom = textHeight ? (textTop + textHeight) : header;
+	if (more) {
+		const auto top = bottom + st::newsRowTextSkip;
+		const auto height = st::normalFont->height;
+		result.more = QRect(left, top, column, height);
+		bottom = top + height;
+	}
+	const auto shrink = more ? (st::newsRowTextSkip + st::lineWidth) : 0;
 	if (mediaHeight) {
-		const auto top = textHeight ? (bottom + padding.top()) : textTop;
+		const auto top = textHeight
+			? (bottom + padding.top() - shrink)
+			: textTop;
 		const auto badge = st::normalFont->height
 			+ 2 * st::msgDateImgPadding.y()
 			+ 2 * st::msgDateImgDelta;
@@ -516,7 +552,8 @@ NewsPreviewMedia BlocksPreview(
 		bottom = top + slot;
 	}
 	result.height = std::max(padding.top() + userpic, bottom)
-		+ padding.bottom();
+		+ padding.bottom()
+		- (mediaHeight ? 0 : shrink);
 	return result;
 }
 
@@ -1004,18 +1041,26 @@ NewsExpandedLayout CountNewsExpandedLayout(
 		const NewsRowMetrics &metrics,
 		int width,
 		const NewsPreviewMedia &preview,
-		bool label) {
+		bool label,
+		bool limit,
+		std::optional<NewsExpandedBody> natural) {
 	const auto column = width
 		- st::defaultDialogRow.nameLeft
 		- st::newsRowPadding.right();
 	const auto shown = (column > 0);
+	const auto body = (!shown || text.isEmpty())
+		? NewsExpandedBody()
+		: (natural && column >= text.maxWidth())
+		? *natural
+		: CountExpandedBody(text, column, limit);
 	return ComputeExpandedLayout(
 		metrics,
 		std::max(column, 0),
-		(shown && !text.isEmpty()) ? text.countHeight(column) : 0,
+		body.height,
 		(shown && preview) ? ExpandedMediaHeight(preview, column) : 0,
 		preview.duration,
-		label);
+		label,
+		body.cut);
 }
 
 void PaintNewsShortText(
@@ -1317,6 +1362,9 @@ int NewsRow::resizeGetHeight(
 		_metrics = metrics;
 		_prepared = 0;
 	}
+	const auto natural = _prepared
+		&& (_layoutWidth > 0)
+		&& (_column >= _text.maxWidth());
 	if (!_prepared) {
 		prepare(translator);
 	} else if (width > 0 && _layoutWidth == width) {
@@ -1328,11 +1376,18 @@ int NewsRow::resizeGetHeight(
 			_metrics,
 			width,
 			_preview,
-			!_translationText.isEmpty());
+			!_translationText.isEmpty(),
+			!_revealed,
+			(natural
+				? std::make_optional(NewsExpandedBody{
+					.height = _textHeight,
+					.cut = (_overflow != 0),
+				})
+				: std::nullopt));
 		_column = layout.text.width();
 		_layoutWidth = (_column > 0) ? width : 0;
 		_lines = 0;
-		_overflow = 0;
+		_overflow = layout.more.isEmpty() ? 0 : 1;
 		_textHeight = layout.text.height();
 		_mediaHeight = layout.media.height();
 		_height = layout.height;
@@ -1409,13 +1464,7 @@ void NewsRow::paint(QPainter &p, const NewsRowPaintContext &context) {
 	paintHeader(p, context);
 	auto loading = false;
 	if (expanded) {
-		const auto layout = ComputeExpandedLayout(
-			_metrics,
-			_column,
-			_textHeight,
-			_mediaHeight,
-			_preview.duration,
-			!_translationText.isEmpty());
+		const auto layout = expandedLayout();
 		paintUserpic(p, layout.userpic, context.width);
 		if (!_translationText.isEmpty()) {
 			paintTranslation(
@@ -1424,7 +1473,7 @@ void NewsRow::paint(QPainter &p, const NewsRowPaintContext &context) {
 				context.selected ? st::dialogsDateFgOver : st::dialogsDateFg,
 				context.width);
 		}
-		paintExpandedText(p, context, layout.text);
+		paintExpandedText(p, context, layout);
 		loading = paintPreview(
 			p,
 			context,
@@ -1442,6 +1491,19 @@ void NewsRow::paint(QPainter &p, const NewsRowPaintContext &context) {
 			ImageRoundRadius::Small);
 	}
 	validateLoading(loading || PeerUserpicLoading(_userpic));
+}
+
+bool NewsRow::revealsAt(QPoint point, int outerWidth) const {
+	if (!_expanded || !_overflow) {
+		return false;
+	}
+	const auto media = expandedLayout().media;
+	return !style::rtlrect(media, outerWidth).contains(point);
+}
+
+void NewsRow::reveal() {
+	_revealed = 1;
+	_layoutWidth = 0;
 }
 
 void NewsRow::addRipple(
@@ -1582,6 +1644,17 @@ NewsRow::Header NewsRow::countHeader(TimeId now) const {
 		.timeLeft = header.labelLeft + label,
 		.right = header.right,
 	};
+}
+
+NewsExpandedLayout NewsRow::expandedLayout() const {
+	return ComputeExpandedLayout(
+		_metrics,
+		_column,
+		_textHeight,
+		_mediaHeight,
+		_preview.duration,
+		!_translationText.isEmpty(),
+		(_overflow != 0));
 }
 
 void NewsRow::paintUserpic(QPainter &p, QRect rect, int outerWidth) {
@@ -1741,7 +1814,15 @@ void NewsRow::paintText(QPainter &p, const NewsRowPaintContext &context) {
 void NewsRow::paintExpandedText(
 		QPainter &p,
 		const NewsRowPaintContext &context,
-		QRect text) {
+		const NewsExpandedLayout &layout) {
+	const auto &text = layout.text;
+	const auto &more = layout.more;
+	if (!more.isEmpty()) {
+		p.save();
+		p.setClipRect(
+			QRect(0, 0, context.width, text.y() + text.height()),
+			Qt::IntersectClip);
+	}
 	PaintNewsExpandedText(p, _text, text, {
 		.chatStyle = context.chatStyle,
 		.now = context.now,
@@ -1750,6 +1831,21 @@ void NewsRow::paintExpandedText(
 		.colorIndex = _history->peer->colorIndex(),
 		.paused = context.paused,
 	});
+	if (more.isEmpty()) {
+		return;
+	}
+	p.restore();
+	const auto &font = st::normalFont;
+	const auto label = tr::lng_stories_show_more(tr::now);
+	const auto rect = style::rtlrect(
+		more.x(),
+		more.y(),
+		font->width(label),
+		more.height(),
+		context.width);
+	p.setFont(font);
+	p.setPen(st::windowActiveTextFg);
+	p.drawText(rect.x(), rect.y() + font->ascent, label);
 }
 
 bool NewsRow::paintPreview(

@@ -107,10 +107,16 @@ struct NewsShortTextContext {
 	bool paused = false;
 };
 
+struct NewsExpandedBody {
+	int height = 0;
+	bool cut = false;
+};
+
 struct NewsExpandedLayout {
 	QRect userpic;
 	QRect label;
 	QRect text;
+	QRect more;
 	QRect media;
 	QRect mediaSlot;
 	int height = 0;
@@ -163,7 +169,9 @@ void SetNewsExpandedText(
 	const NewsRowMetrics &metrics,
 	int width,
 	const NewsPreviewMedia &preview,
-	bool label = false);
+	bool label = false,
+	bool limit = false,
+	std::optional<NewsExpandedBody> natural = std::nullopt);
 void PaintNewsShortText(
 	QPainter &p,
 	const Text::String &text,
@@ -223,6 +231,8 @@ public:
 	[[nodiscard]] TimeId timeChanges(TimeId now) const;
 
 	void paint(QPainter &p, const NewsRowPaintContext &context);
+	[[nodiscard]] bool revealsAt(QPoint point, int outerWidth) const;
+	void reveal();
 	void addRipple(QPoint origin, QSize size, Fn<void()> updateCallback);
 	void stopLastRipple();
 	void unloadHeavyPart();
@@ -240,6 +250,7 @@ private:
 	void prepare(NewsTranslator *translator);
 	void validateTime(TimeId now) const;
 	[[nodiscard]] Header countHeader(TimeId now) const;
+	[[nodiscard]] NewsExpandedLayout expandedLayout() const;
 
 	void paintUserpic(QPainter &p, QRect rect, int outerWidth);
 	void paintHeader(QPainter &p, const NewsRowPaintContext &context);
@@ -252,7 +263,7 @@ private:
 	void paintExpandedText(
 		QPainter &p,
 		const NewsRowPaintContext &context,
-		QRect text);
+		const NewsExpandedLayout &layout);
 	[[nodiscard]] bool paintPreview(
 		QPainter &p,
 		const NewsRowPaintContext &context,
@@ -302,6 +313,7 @@ private:
 	uint32 _covered : 1 = 0;
 	uint32 _expanded : 1 = 0;
 	uint32 _translating : 1 = 0;
+	uint32 _revealed : 1 = 0;
 
 };
 
