@@ -366,12 +366,37 @@ void Chat::continueRekeyAccept() {
 				rawId
 			).arg(error));
 		if (const auto chat = owner->chatByRawId(rawId)) {
-			chat->_rekeyConfigPending = false;
+			chat->retryRekeyConfig();
 		}
 	});
 }
 
+void Chat::retryRekeyConfig() {
+	if (_state.state != State::Ready
+		|| _state.rekeyState != RekeyState::Accepting) {
+		_rekeyConfigPending = false;
+		return;
+	}
+	_rekeyConfigRetrySeconds = std::clamp(
+		_rekeyConfigRetrySeconds * 2,
+		1,
+		30);
+	base::call_delayed(
+		_rekeyConfigRetrySeconds * 1000,
+		[weak = base::make_weak(this)] {
+			if (!weak) {
+				return;
+			}
+			weak->_rekeyConfigPending = false;
+			if (weak->_state.state == State::Ready
+				&& weak->_state.rekeyState == RekeyState::Accepting) {
+				weak->continueRekeyAccept();
+			}
+		});
+}
+
 void Chat::acceptRekeyWith(const DhConfig &config, bytes::const_span random) {
+	_rekeyConfigRetrySeconds = 0;
 	_rekeyConfigPending = false;
 	if (_state.state != State::Ready
 		|| _state.rekeyState != RekeyState::Accepting) {
@@ -467,6 +492,7 @@ void Chat::maybeSendNoop() {
 }
 
 void Chat::clearRekey() {
+	_rekeyConfigRetrySeconds = 0;
 	_state.rekeyState = RekeyState::None;
 	_state.rekeyExchangeId = 0;
 	WipeAndClear(_state.rekeyExponent);

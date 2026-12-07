@@ -238,6 +238,7 @@ private:
 		const QByteArray &ga);
 	void applyRekeyAbort(int64 exchangeId);
 	void continueRekeyAccept();
+	void retryRekeyConfig();
 	void acceptRekeyWith(
 		const DhConfig &config,
 		bytes::const_span random);
@@ -453,6 +454,7 @@ private:
 	ChatState _state;
 	SecretChatData *_peer = nullptr;
 	bool _rekeyConfigPending = false;
+	int _rekeyConfigRetrySeconds = 0;
 	std::optional<bool> _pendingDiscard;
 	base::flat_set<uint64> _pendingSendFailures;
 	base::flat_set<int64> _pendingRecordRemovals;
