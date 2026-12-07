@@ -371,7 +371,7 @@ void SearchTags::paintAdditionalText(
 	_additionalText.draw(
 		p,
 		{
-			.position = { x, y },
+			.position = style::rtlpoint(x, y, _additionalLeft),
 			.availableWidth = _width - _additionalLeft,
 			.paused = paused,
 		});

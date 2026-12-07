@@ -345,9 +345,10 @@ void Invoice::draw(QPainter &p, const PaintContext &context) const {
 		_status.draw(
 			p,
 			{
-				.position = QPoint(
+				.position = style::rtlpoint(
 					padding.left(),
-					tshift + st::mediaInBubbleSkip),
+					tshift + st::mediaInBubbleSkip,
+					width() - paintw),
 				.availableWidth = paintw,
 				.palette = context.textPalette,
 				.paused = context.paused,

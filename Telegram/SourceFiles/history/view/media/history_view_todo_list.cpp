@@ -596,7 +596,10 @@ int TodoList::paintTask(
 		task.name.draw(
 			p,
 			{
-				.position = { aleft, nameTop },
+				.position = style::rtlpoint(
+					aleft,
+					nameTop,
+					outerWidth - awidth),
 				.availableWidth = awidth,
 				.palette = context.textPalette,
 				.paused = context.paused,

@@ -305,7 +305,10 @@ void BottomInfo::paint(
 	_authorEditedDate.draw(
 		p,
 		{
-			.position = { right, position.y() },
+			.position = style::rtlpoint(
+				right,
+				position.y(),
+				outerWidth - authorEditedWidth),
 			.availableWidth = authorEditedWidth,
 			.palette = context.textPalette,
 			.paused = context.paused,
@@ -351,7 +354,10 @@ void BottomInfo::paint(
 		_views.draw(
 			p,
 			{
-				.position = { right, position.y() },
+				.position = style::rtlpoint(
+					right,
+					position.y(),
+					outerWidth - viewsWidth),
 				.availableWidth = viewsWidth,
 				.palette = context.textPalette,
 				.paused = context.paused,
@@ -373,7 +379,10 @@ void BottomInfo::paint(
 		_replies.draw(
 			p,
 			{
-				.position = { right, position.y() },
+				.position = style::rtlpoint(
+					right,
+					position.y(),
+					outerWidth - repliesWidth),
 				.availableWidth = repliesWidth,
 				.palette = context.textPalette,
 				.paused = context.paused,
