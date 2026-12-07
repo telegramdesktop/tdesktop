@@ -3826,10 +3826,10 @@ void UpgradePriceValue::update() {
 	}
 
 	const auto next = std::min({
-		partDate ? partDate : TimeId(INT_MAX),
-		fullDate ? fullDate : TimeId(INT_MAX),
+		partDate ? partDate : std::numeric_limits<TimeId>::max(),
+		fullDate ? fullDate : std::numeric_limits<TimeId>::max(),
 	});
-	if (next != TimeId(INT_MAX)) {
+	if (next != std::numeric_limits<TimeId>::max()) {
 		_tillNext = next - now;
 	} else {
 		_tillNext = 0;

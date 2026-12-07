@@ -596,7 +596,7 @@ void FloatController::updateColumnCorner(QPoint center) {
 	Expects(!_items.empty());
 
 	auto size = _items.back()->widget->size();
-	auto min = INT_MAX;
+	auto min = std::numeric_limits<int>::max();
 	auto column = Core::App().settings().floatPlayerColumn();
 	auto corner = Core::App().settings().floatPlayerCorner();
 	auto checkSection = [&](

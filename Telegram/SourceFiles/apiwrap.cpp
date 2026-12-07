@@ -2866,7 +2866,8 @@ void ApiWrap::resolveWebPages() {
 	MessageIdsByChannel idsByChannel; // temp_req_id = -index - 2
 
 	ids.reserve(_webPagesPending.size());
-	int32 t = base::unixtime::now(), m = INT_MAX;
+	auto t = int32(base::unixtime::now());
+	auto m = int32(std::numeric_limits<int32>::max());
 	for (auto &[page, requestId] : _webPagesPending) {
 		if (requestId > 0) {
 			continue;
@@ -2932,7 +2933,7 @@ void ApiWrap::resolveWebPages() {
 			}
 		}
 	}
-	if (m < INT_MAX) {
+	if (m < std::numeric_limits<int32>::max()) {
 		_webPagesTimer.callOnce(std::min(m, 86400) * crl::time(1000));
 	}
 }

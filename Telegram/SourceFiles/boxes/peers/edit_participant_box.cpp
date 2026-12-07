@@ -1257,7 +1257,7 @@ void EditRestrictedBox::createUntilVariants() {
 	addVariant(kUntilOneDay, tr::lng_rights_chat_banned_day(tr::now, lt_count, 1));
 	addCurrentVariant(nextDay, nextWeek);
 	addVariant(kUntilOneWeek, tr::lng_rights_chat_banned_week(tr::now, lt_count, 1));
-	addCurrentVariant(nextWeek, INT_MAX);
+	addCurrentVariant(nextWeek, std::numeric_limits<TimeId>::max());
 	addVariant(kUntilCustom, tr::lng_rights_chat_banned_custom(tr::now));
 }
 

@@ -42,7 +42,7 @@ inline bool CanReadDirectory(const QString &path) {
 
 } // namespace base
 
-static const int32 ScrollMax = INT_MAX;
+static const int32 ScrollMax = std::numeric_limits<int32>::max();
 
 extern uint64 _SharedMemoryLocation[];
 template <typename T, unsigned int N>

@@ -338,8 +338,12 @@ void CalendarBox::Context::applyMonth(const QDate &month, bool forced) {
 	_daysShift = DaysShiftForMonth(month, _min, _firstDayOfWeek);
 	_rowsCount = RowsCountForMonth(month, _min, _max, _firstDayOfWeek);
 	_highlightedIndex = month.daysTo(_highlighted);
-	_minDayIndex = _min.isNull() ? INT_MIN : month.daysTo(_min);
-	_maxDayIndex = _max.isNull() ? INT_MAX : month.daysTo(_max);
+	_minDayIndex = _min.isNull()
+		? std::numeric_limits<int>::min()
+		: month.daysTo(_min);
+	_maxDayIndex = _max.isNull()
+		? std::numeric_limits<int>::max()
+		: month.daysTo(_max);
 	const auto shift = was.isNull() ? 0 : month.daysTo(was);
 	auto updated = false;
 	const auto update = [&](const QDate &date, int &index) {
@@ -585,7 +589,8 @@ private:
 
 	Fn<void(QDate)> _dateChosenCallback;
 
-	static constexpr auto kEmptySelection = INT_MIN / 2;
+	static constexpr auto kEmptySelection
+		= std::numeric_limits<int>::min() / 2;
 	int _selected = kEmptySelection;
 	int _pressed = kEmptySelection;
 	bool _pointerCursor = false;

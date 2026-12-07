@@ -82,7 +82,9 @@ bool CheckPhoneByPrefixesRules(const QString &phone, const QString &rules) {
 QByteArray ConcatenateDnsTxtFields(const std::vector<DnsEntry> &response) {
 	auto entries = QMultiMap<int, QString>();
 	for (const auto &entry : response) {
-		entries.insert(INT_MAX - entry.data.size(), entry.data);
+		entries.insert(
+			std::numeric_limits<int>::max() - entry.data.size(),
+			entry.data);
 	}
 	return QStringList(entries.values()).join(QString()).toLatin1();
 }

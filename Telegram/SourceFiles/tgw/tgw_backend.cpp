@@ -550,7 +550,7 @@ void AppendPngChunk(
 		const auto intact = twlite::png_intact_rows(
 			reinterpret_cast<const uint8_t*>(bytes.constData()),
 			size_t(bytes.size()));
-		if (intact != SIZE_MAX) {
+		if (intact != std::numeric_limits<size_t>::max()) {
 			return DecodeDamagedPng(bytes, *header, intact, budget);
 		}
 	}

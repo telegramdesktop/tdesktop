@@ -314,7 +314,8 @@ public:
 
 	[[nodiscard]] static ChatRestrictionsInfo KickedRestrictedRights(
 		not_null<PeerData*> participant);
-	static constexpr auto kRestrictUntilForever = TimeId(INT_MAX);
+	static constexpr auto kRestrictUntilForever
+		= std::numeric_limits<TimeId>::max();
 	[[nodiscard]] static bool IsRestrictedForever(TimeId until) {
 		return !until || (until == kRestrictUntilForever);
 	}
