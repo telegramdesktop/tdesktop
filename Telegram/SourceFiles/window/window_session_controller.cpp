@@ -788,6 +788,7 @@ void SessionNavigation::showPeerByLinkResolved(
 		const auto controller = parentController();
 		if (const auto forum = peer->forum()) {
 			if (controller->windowId().hasChatsList()
+				&& (controller->windowId().type != SeparateType::News)
 				&& !controller->adaptive().isOneColumn()
 				&& controller->shownForum().current() != forum
 				&& !forum->peer()->useSubsectionTabs()) {
@@ -1627,6 +1628,17 @@ void SessionNavigation::showByInitialId(
 		clearSectionStack(instant);
 		parent->openFolder(id.folder());
 		break;
+	case SeparateType::News: {
+		clearSectionStack(instant);
+		const auto shown = Dialogs::FindNewsSection(&parent->session());
+		if (shown && shown->controller() != parent) {
+			shown->controller()->closeNews();
+		}
+		parent->content()->showFirstSection(
+			std::make_shared<Dialogs::NewsMemento>(),
+			anim::type::instant);
+		break;
+	}
 	case SeparateType::Forum:
 		clearSectionStack(instant);
 		parent->showForum(id.forum(), instant);
@@ -2311,7 +2323,8 @@ bool SessionController::openFolderInDifferentWindow(
 }
 
 void SessionController::openFolder(not_null<Data::Folder*> folder) {
-	if (openFolderInDifferentWindow(folder)) {
+	if (openFolderInDifferentWindow(folder)
+		|| (windowId().type == SeparateType::News)) {
 		return;
 	} else if (_openedFolder.current() != folder) {
 		resetFakeUnreadWhileOpened();
@@ -2409,12 +2422,16 @@ SessionController::openedCommunity() const {
 }
 
 void SessionController::openNews() {
-	if (!_hasDialogs || !Api::NewsAvailable(&session())) {
+	if (!Api::NewsAvailable(&session())) {
 		return;
 	}
 	const auto shown = Dialogs::FindNewsSection(&session());
-	if (shown && shown->controller() != this) {
+	if (shown
+		&& ((shown->controller() != this)
+			|| (windowId().type == SeparateType::News))) {
 		shown->controller()->window().activate();
+		return;
+	} else if (!_hasDialogs) {
 		return;
 	}
 	content()->showFirstSection(
@@ -2449,7 +2466,8 @@ bool SessionController::showForumInDifferentWindow(
 		window->sessionController()->showForum(forum, params, showAtMsgId);
 		window->activate();
 		return true;
-	} else if (windowId().hasChatsList()) {
+	} else if (windowId().hasChatsList()
+		&& (windowId().type != SeparateType::News)) {
 		return false;
 	}
 	const auto account = not_null(&session().account());

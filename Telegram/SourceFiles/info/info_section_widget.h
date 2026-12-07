@@ -19,6 +19,7 @@ namespace Info {
 class Memento;
 class MoveMemento;
 class Controller;
+class Section;
 class WrapWidget;
 enum class Wrap;
 
@@ -74,5 +75,9 @@ private:
 	std::unique_ptr<Window::ConnectionState> _connecting;
 
 };
+
+[[nodiscard]] bool LayerForbidden(
+	not_null<Window::SessionController*> window,
+	const Section &section);
 
 } // namespace Info

@@ -891,9 +891,10 @@ void MainWidget::searchMessages(
 		return;
 	}
 	auto tags = Data::SearchTagsFromQuery(query);
-	const auto archiveWindow = (_controller->windowId().type
-		== Window::SeparateType::Archive);
+	const auto type = _controller->windowId().type;
+	const auto archiveWindow = (type == Window::SeparateType::Archive);
 	if (_dialogs
+		&& (type != Window::SeparateType::News)
 		&& (!archiveWindow || inChat.folder())
 		&& (!ForceComposeSearchOneColumn.value()
 			|| !isOneColumn()
@@ -1511,7 +1512,8 @@ void MainWidget::showHistory(
 		}
 		const auto unavailable = peer->computeUnavailableReason();
 		if (!unavailable.isEmpty()) {
-			if (!isPrimary()) {
+			if (!isPrimary()
+				&& (windowId().type != Window::SeparateType::News)) {
 				_controller->window().close();
 			} else if (params.activation != anim::activation::background) {
 				_controller->show(Ui::MakeInformBox(unavailable));
@@ -1940,7 +1942,8 @@ void MainWidget::showFirstSection(
 }
 
 void MainWidget::closeFirstSection(anim::type animated) {
-	if (!_firstSection) {
+	if (!_firstSection
+		|| (windowId().type == Window::SeparateType::News)) {
 		return;
 	}
 	const auto shown = !_firstSection->isHidden();
@@ -3318,7 +3321,10 @@ bool MainWidget::eventFilter(QObject *o, QEvent *e) {
 			if (event->button() == Qt::BackButton) {
 				const auto fromFirstSection = _firstSection
 					&& (widget == _firstSection.data()
-						|| _firstSection->isAncestorOf(widget));
+						|| _firstSection->isAncestorOf(widget)
+						|| (!_firstSection->isHidden()
+							&& (windowId().type
+								== Window::SeparateType::News)));
 				if (!Core::App().hideMediaView()
 					&& !_controller->window().closeLayerByBackButton()) {
 					if (fromFirstSection) {

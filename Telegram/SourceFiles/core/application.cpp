@@ -1738,12 +1738,13 @@ Window::Controller *Application::activeWindow() const {
 }
 
 bool Application::closeNonLastAsync(not_null<Window::Controller*> window) {
+	const auto news = (window->id().type == Window::SeparateType::News);
 	const auto hasOther = [&] {
 		for (const auto &[id, controller] : _windows) {
 			if (id.primary()
 				&& !_closingAsyncWindows.contains(controller.get())
 				&& controller.get() != window
-				&& controller->maybeSession()) {
+				&& (news || controller->maybeSession())) {
 				return true;
 			}
 		}

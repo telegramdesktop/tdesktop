@@ -13,8 +13,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/info_memento.h"
 #include "info/info_wrap_widget.h"
 #include "main/main_session.h"
+#include "settings/sections/settings_news.h"
 #include "window/window_adaptive.h"
 #include "window/window_connecting_widget.h"
+#include "window/window_separate_id.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_layers.h"
@@ -133,7 +135,8 @@ std::shared_ptr<Window::SectionMemento> SectionWidget::createMemento() {
 object_ptr<Ui::LayerWidget> SectionWidget::moveContentToLayer(
 		QRect bodyGeometry) {
 	if (_content->controller()->wrap() != Wrap::Narrow
-		|| width() < LayerWidget::MinimalSupportedWidth()) {
+		|| width() < LayerWidget::MinimalSupportedWidth()
+		|| LayerForbidden(controller(), _content->controller()->section())) {
 		return nullptr;
 	}
 	return MoveMemento(
@@ -152,6 +155,14 @@ bool SectionWidget::floatPlayerHandleWheelEvent(QEvent *e) {
 
 QRect SectionWidget::floatPlayerAvailableRect() {
 	return _content->floatPlayerAvailableRect();
+}
+
+bool LayerForbidden(
+		not_null<Window::SessionController*> window,
+		const Section &section) {
+	return (window->windowId().type == Window::SeparateType::News)
+		&& (section.type() == Section::Type::Settings)
+		&& (section.settingsType() == ::Settings::NewsId());
 }
 
 } // namespace Info

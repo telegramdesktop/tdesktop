@@ -204,7 +204,8 @@ struct ControllerReading {
 //     request=[window=<account-primary|exact-live|exact-gone>
 //     session=<live|none>] registered=<n> accountWindows=<n>
 //     activationSize=<n> entry=[none|index=<i|none>
-//     type=<Primary|Archive|Chat|Forum|Community|SavedSublist|SharedMedia>
+//     type=<Primary|Archive|Chat|Forum|Community|SavedSublist|SharedMedia
+//       |News>
 //     test=<0|1> session=<same|other|none> controller=<present|none>
 //     shown=<same|other|none> visible=<0|1> minimized=<0|1> sized=<0|1>
 //     locked=<0|1> activation=<rank|absent> activePrimary=<0|1>]

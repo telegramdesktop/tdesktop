@@ -37,6 +37,7 @@ enum class SeparateType {
 	Community,
 	SavedSublist,
 	SharedMedia,
+	News,
 };
 
 struct SeparateSharedMedia {
@@ -58,7 +59,7 @@ struct SeparateId {
 	SeparateType type = SeparateType::Primary;
 	Storage::SharedMediaType sharedMediaType = {};
 	Main::Account *account = nullptr;
-	Data::Thread *thread = nullptr; // For types except Main and Archive.
+	Data::Thread *thread = nullptr; // For types except Main, Archive, News.
 	[[nodiscard]] bool valid() const {
 		return account != nullptr;
 	}

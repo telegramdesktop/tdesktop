@@ -93,7 +93,8 @@ bool SeparateId::hasChatsList() const {
 	return (type == SeparateType::Primary)
 		|| (type == SeparateType::Archive)
 		|| (type == SeparateType::Forum)
-		|| (type == SeparateType::Community);
+		|| (type == SeparateType::Community)
+		|| (type == SeparateType::News);
 }
 
 bool SeparateWindowThreadAvailable(SeparateId id) {

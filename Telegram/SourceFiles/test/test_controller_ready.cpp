@@ -51,6 +51,7 @@ struct ControllerRegistry {
 	case Type::Community: return u"Community"_q;
 	case Type::SavedSublist: return u"SavedSublist"_q;
 	case Type::SharedMedia: return u"SharedMedia"_q;
+	case Type::News: return u"News"_q;
 	}
 	Unexpected("Type in Test::SeparateTypeName.");
 }

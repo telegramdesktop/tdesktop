@@ -35,6 +35,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/wrap/vertical_layout.h"
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
+#include "window/window_separate_id.h"
 #include "window/window_session_controller.h"
 
 #include <QtGui/QWindow>
@@ -178,7 +179,10 @@ void WatchTouchWindow(
 
 class NewsSection::TopBar final : public Ui::RpWidget {
 public:
-	TopBar(QWidget *parent, not_null<Api::NewsSettings*> settings);
+	TopBar(
+		QWidget *parent,
+		not_null<Api::NewsSettings*> settings,
+		bool withBack);
 
 	[[nodiscard]] rpl::producer<> backRequests() const;
 	[[nodiscard]] rpl::producer<> searchCancelRequests() const;
@@ -222,13 +226,15 @@ private:
 
 NewsSection::TopBar::TopBar(
 	QWidget *parent,
-	not_null<Api::NewsSettings*> settings)
+	not_null<Api::NewsSettings*> settings,
+	bool withBack)
 : RpWidget(parent)
 , _back(this, st::historyTopBarBack)
 , _expand(this, st::topBarSearch)
 , _menuToggle(this, st::topBarMenuToggle) {
 	setAttribute(Qt::WA_OpaquePaintEvent);
 
+	_back->setVisible(withBack);
 	_back->setClickedCallback([=] {
 		InvokeQueued(_back.data(), [=] {
 			_backRequests.fire({});
@@ -386,7 +392,9 @@ void NewsSection::TopBar::paintEvent(QPaintEvent *e) {
 }
 
 int NewsSection::TopBar::titleLeft() const {
-	return _back->width() + st::normalFont->spacew;
+	return _back->isHidden()
+		? st::topBarArrowPadding.right()
+		: (_back->width() + st::normalFont->spacew);
 }
 
 int NewsSection::TopBar::searchTop() const {
@@ -470,7 +478,10 @@ NewsSection::NewsSection(
 	QWidget *parent,
 	not_null<Window::SessionController*> controller)
 : SectionWidget(parent, controller)
-, _topBar(this, &controller->session().api().newsSettings())
+, _topBar(
+	this,
+	&controller->session().api().newsSettings(),
+	controller->windowId().type != Window::SeparateType::News)
 , _body(this, kTabsCount, st::dialogsBg)
 , _stripBand(this)
 , _strip(
