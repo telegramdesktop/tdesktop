@@ -309,7 +309,9 @@ public:
 
 	void clearLastKeyboard();
 	void setLastKeyboard(MsgId id, PeerId from);
-	void initLastKeyboard(const std::vector<FullMsgId> &ids);
+	void initLastKeyboard(
+		const std::vector<FullMsgId> &ids,
+		bool clearOnMiss = true);
 	void clearUnreadMentionsFor(MsgId topicRootId);
 	void clearUnreadReactionsFor(
 		MsgId topicRootId,

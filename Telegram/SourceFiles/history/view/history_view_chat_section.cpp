@@ -5328,9 +5328,11 @@ void ChatWidget::maybeUpdateLastKeyboardFromSlice(
 		// History follows new and deleted keyboard messages itself.
 		return;
 	}
+	const auto clearOnMiss = (mode() == Mode::History)
+		&& (_history->lastKeyboardId || (slice.skippedBefore == 0));
 	if (mode() == Mode::History
 			&& (_peer->isChat() || _peer->isMegagroup())) {
-		_history->initLastKeyboard(slice.ids);
+		_history->initLastKeyboard(slice.ids, clearOnMiss);
 		return;
 	}
 	const auto currentId = keyboardSourceId();
@@ -5374,7 +5376,9 @@ void ChatWidget::maybeUpdateLastKeyboardFromSlice(
 	}
 	if (currentId || !inited) {
 		if (mode() == Mode::History) {
-			_history->clearLastKeyboard();
+			if (clearOnMiss || !_peer->isBot()) {
+				_history->clearLastKeyboard();
+			}
 			return;
 		}
 		// Keep a keyboard of a message above the loaded slice.

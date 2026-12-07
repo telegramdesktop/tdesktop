@@ -39,7 +39,9 @@ void History::reinitLastKeyboard() {
 	}) | ranges::to_vector);
 }
 
-void History::initLastKeyboard(const std::vector<FullMsgId> &ids) {
+void History::initLastKeyboard(
+		const std::vector<FullMsgId> &ids,
+		bool clearOnMiss) {
 	auto senders = base::flat_set<not_null<PeerData*>>();
 	const auto markupSenders = (peer->isChat() || peer->isMegagroup())
 		? &senders
@@ -60,5 +62,7 @@ void History::initLastKeyboard(const std::vector<FullMsgId> &ids) {
 			}
 		}
 	}
-	clearLastKeyboard();
+	if (clearOnMiss) {
+		clearLastKeyboard();
+	}
 }
