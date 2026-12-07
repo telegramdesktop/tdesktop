@@ -84,6 +84,49 @@ void AddToCounter(uchar *counter, uint32 blocks) {
 	return done;
 }
 
+// IGE decryption is serial, so one block per call, as TDLib does.
+[[nodiscard]] uint32 DecryptIgeBlocks(
+		const uchar *src,
+		uchar *dst,
+		uint32 len,
+		const uchar *key,
+		uchar *iv) {
+	const auto context = EVP_CIPHER_CTX_new();
+	const auto guard = gsl::finally([&] { EVP_CIPHER_CTX_free(context); });
+	if (!context
+		|| (EVP_DecryptInit_ex(
+			context,
+			EVP_aes_256_ecb(),
+			nullptr,
+			key,
+			nullptr) != 1)
+		|| (EVP_CIPHER_CTX_set_padding(context, 0) != 1)) {
+		return 0;
+	}
+	const auto previousCipher = iv;
+	const auto previousPlain = iv + AES_BLOCK_SIZE;
+	uchar block[AES_BLOCK_SIZE];
+	auto done = uint32(0);
+	for (; len - done >= AES_BLOCK_SIZE; done += AES_BLOCK_SIZE) {
+		XorBytes(block, src + done, previousPlain, AES_BLOCK_SIZE);
+		auto written = 0;
+		if ((EVP_DecryptUpdate(
+				context,
+				block,
+				&written,
+				block,
+				AES_BLOCK_SIZE) != 1)
+			|| (written != AES_BLOCK_SIZE)) {
+			break;
+		}
+		XorBytes(block, block, previousCipher, AES_BLOCK_SIZE);
+		memcpy(previousCipher, src + done, AES_BLOCK_SIZE);
+		memcpy(dst + done, block, AES_BLOCK_SIZE);
+		memcpy(previousPlain, block, AES_BLOCK_SIZE);
+	}
+	return done;
+}
+
 [[nodiscard]] size_t EncryptCtrBlocks(
 		uchar *data,
 		size_t size,
@@ -283,9 +326,21 @@ void aesIgeDecryptRaw(const void *src, void *dst, uint32 len, const void *key, c
 	memcpy(aes_key, key, 32);
 	memcpy(aes_iv, iv, 32);
 
+	const auto from = static_cast<const uchar*>(src);
+	const auto to = static_cast<uchar*>(dst);
+	const auto done = DecryptIgeBlocks(from, to, len, aes_key, aes_iv);
+	if (done == len) {
+		return;
+	}
 	AES_KEY aes;
 	AES_set_decrypt_key(aes_key, 256, &aes);
-	AES_ige_encrypt(static_cast<const uchar*>(src), static_cast<uchar*>(dst), len, &aes, aes_iv, AES_DECRYPT);
+	AES_ige_encrypt(
+		from + done,
+		to + done,
+		len - done,
+		&aes,
+		aes_iv,
+		AES_DECRYPT);
 }
 
 void aesCtrEncrypt(bytes::span data, const void *key, CTRState *state) {

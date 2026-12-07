@@ -6,7 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "mtproto/mtproto_auth_key.h"
-
+#include "storage/storage_encryption.h"
 #include "tests/test_named_checks.hpp"
 
 #include <openssl/aes.h>
@@ -185,6 +185,102 @@ struct IgeVector {
 	return QString();
 }
 
+[[nodiscard]] Bytes ReferenceIgeDecrypt(
+		const Bytes &key,
+		const Bytes &iv,
+		const Bytes &encrypted) {
+	auto ivCopy = iv;
+	auto aes = AES_KEY();
+	AES_set_decrypt_key(key.data(), 256, &aes);
+	auto result = Bytes(encrypted.size());
+	AES_ige_encrypt(
+		encrypted.data(),
+		result.data(),
+		encrypted.size(),
+		&aes,
+		ivCopy.data(),
+		AES_DECRYPT);
+	return result;
+}
+
+[[nodiscard]] QString CheckIgeDecrypt(int size, bool inPlace) {
+	const auto seed = 0xDEC0 + uint32(size) * 2 + (inPlace ? 1 : 0);
+	const auto key = Generate(kKeySize, seed * 4 + 1);
+	const auto iv = Generate(kIgeIvSize, seed * 4 + 2);
+	const auto encrypted = Generate(size, seed * 4 + 3);
+	const auto expected = ReferenceIgeDecrypt(key, iv, encrypted);
+	auto callerKey = key;
+	auto callerIv = iv;
+	auto input = encrypted;
+	auto separate = Bytes(inPlace ? 0 : size, uchar(0xA5));
+	auto &output = inPlace ? input : separate;
+	MTP::aesIgeDecryptRaw(
+		input.data(),
+		output.data(),
+		size,
+		callerKey.data(),
+		callerIv.data());
+	const auto prefix = u"size=%1: "_q.arg(size);
+	if (output != expected) {
+		const auto at = FirstDifference(output, expected);
+		return prefix + u"plaintext differs at byte %1"_q.arg(at);
+	} else if (callerIv != iv) {
+		return prefix + u"caller iv changed"_q;
+	} else if (callerKey != key) {
+		return prefix + u"caller key changed"_q;
+	} else if (!inPlace && input != encrypted) {
+		return prefix + u"input changed"_q;
+	}
+	return QString();
+}
+
+[[nodiscard]] std::vector<int> DownloadMessageSizes() {
+	return { 32832, 131136, 131152, 524368, 1048656 };
+}
+
+[[nodiscard]] QString CheckIgeDecryptSizes(
+		const std::vector<int> &sizes,
+		bool inPlace) {
+	for (const auto size : sizes) {
+		const auto failure = CheckIgeDecrypt(size, inPlace);
+		if (!failure.isEmpty()) {
+			return failure;
+		}
+	}
+	return QString();
+}
+
+[[nodiscard]] QString CheckIgeDecryptContinuation(int first, int second) {
+	const auto size = first + second;
+	const auto key = Generate(kKeySize, 0xD1CE + uint32(first));
+	const auto iv = Generate(kIgeIvSize, 0xD1CF + uint32(first));
+	const auto encrypted = Generate(size, 0xD1D0 + uint32(first));
+	const auto expected = ReferenceIgeDecrypt(key, iv, encrypted);
+	auto parts = Bytes(size);
+	MTP::aesIgeDecryptRaw(
+		encrypted.data(),
+		parts.data(),
+		first,
+		key.data(),
+		iv.data());
+	auto next = Bytes(kIgeIvSize);
+	std::copy_n(encrypted.data() + first - kBlock, kBlock, next.data());
+	std::copy_n(parts.data() + first - kBlock, kBlock, next.data() + kBlock);
+	MTP::aesIgeDecryptRaw(
+		encrypted.data() + first,
+		parts.data() + first,
+		second,
+		key.data(),
+		next.data());
+	if (parts != expected) {
+		return u"split=%1+%2: two calls differ at byte %3"_q
+			.arg(first)
+			.arg(second)
+			.arg(FirstDifference(parts, expected));
+	}
+	return QString();
+}
+
 [[nodiscard]] Bytes RandomCounter(uint32 seed) {
 	return Generate(CTRState::IvecSize, 0xC7 + seed);
 }
@@ -311,6 +407,104 @@ void ReferenceCtrEncrypt(
 	return { 64, 131180, 73, 65628, 57, 524396, 105, 32860 };
 }
 
+constexpr auto kStorageHardwareMin = 4096;
+constexpr auto kStorageChunkBlocks = 1024;
+
+// The keystream at an offset is the tail of one stream from the start.
+[[nodiscard]] Bytes ReferenceStorageCtr(
+		const Bytes &key,
+		const Bytes &iv,
+		const Bytes &data,
+		int offset) {
+	auto stream = Bytes(offset, uchar(0));
+	stream.insert(end(stream), begin(data), end(data));
+	auto state = MakeCtrState(iv);
+	ReferenceCtrEncrypt(stream.data(), int(stream.size()), key, state);
+	return Bytes(begin(stream) + offset, end(stream));
+}
+
+[[nodiscard]] QString CheckStorageCtr(
+		const Bytes &iv,
+		int offset,
+		int size,
+		uint32 seed) {
+	const auto key = Generate(kKeySize, seed * 2 + 1);
+	const auto plain = Generate(size, seed * 2 + 2);
+	const auto expected = ReferenceStorageCtr(key, iv, plain, offset);
+	auto state = Storage::CtrState(
+		bytes::make_span(key),
+		bytes::make_span(iv));
+	auto encrypted = plain;
+	state.encrypt(bytes::make_span(encrypted), offset);
+	const auto prefix = u"offset=%1 size=%2: "_q.arg(offset).arg(size);
+	if (encrypted != expected) {
+		const auto at = FirstDifference(encrypted, expected);
+		return prefix + u"encrypted bytes differ at %1"_q.arg(at);
+	}
+	auto decrypted = encrypted;
+	state.decrypt(bytes::make_span(decrypted), offset);
+	if (decrypted != plain) {
+		const auto at = FirstDifference(decrypted, plain);
+		return prefix + u"decrypted bytes differ at %1"_q.arg(at);
+	}
+	auto again = plain;
+	state.encrypt(bytes::make_span(again), offset);
+	if (again != expected) {
+		return prefix + u"second call on the same state differs"_q;
+	}
+	return QString();
+}
+
+[[nodiscard]] QString CheckStorageCtrSplit(
+		const Bytes &iv,
+		int first,
+		int second,
+		uint32 seed) {
+	const auto key = Generate(kKeySize, seed * 2 + 1);
+	const auto plain = Generate(first + second, seed * 2 + 2);
+	const auto expected = ReferenceStorageCtr(key, iv, plain, 0);
+	auto state = Storage::CtrState(
+		bytes::make_span(key),
+		bytes::make_span(iv));
+	auto parts = plain;
+	state.encrypt(bytes::make_span(parts).subspan(first), first);
+	state.encrypt(bytes::make_span(parts).subspan(0, first), 0);
+	if (parts != expected) {
+		return u"split=%1+%2: bytes differ at %3"_q
+			.arg(first)
+			.arg(second)
+			.arg(FirstDifference(parts, expected));
+	}
+	return QString();
+}
+
+[[nodiscard]] QString CheckStorageCtrSizes(
+		const Bytes &iv,
+		int offset,
+		const std::vector<int> &sizes,
+		uint32 seed) {
+	for (const auto size : sizes) {
+		const auto failure = CheckStorageCtr(iv, offset, size, seed);
+		if (!failure.isEmpty()) {
+			return failure;
+		}
+	}
+	return QString();
+}
+
+[[nodiscard]] std::vector<int> StorageBoundarySizes() {
+	auto result = std::vector<int>{ 0, kBlock, 2 * kBlock };
+	for (const auto delta : { -kBlock, 0, kBlock }) {
+		result.push_back(kStorageHardwareMin + delta);
+	}
+	for (const auto chunks : { 1, 2, 3 }) {
+		for (const auto delta : { -1, 0, 1 }) {
+			result.push_back((chunks * kStorageChunkBlocks + delta) * kBlock);
+		}
+	}
+	return result;
+}
+
 [[nodiscard]] std::vector<Check> Checks() {
 	return {
 		{ "ige.block.separate", [] {
@@ -342,6 +536,33 @@ void ReferenceCtrEncrypt(
 				CheckIgeContinuation(kBlock, kBlock),
 				CheckIgeContinuation(kChunkBlocks * kBlock, 3 * kBlock),
 				CheckIgeContinuation(67 * kBlock, 130 * kBlock),
+			});
+		} },
+		{ "ige-decrypt.block.separate", [] {
+			return CheckIgeDecryptSizes({ kBlock }, false);
+		} },
+		{ "ige-decrypt.block.in-place", [] {
+			return CheckIgeDecryptSizes({ kBlock }, true);
+		} },
+		{ "ige-decrypt.every-size-to-260-blocks.separate", [] {
+			return CheckIgeDecryptSizes(EverySize(260), false);
+		} },
+		{ "ige-decrypt.every-size-to-260-blocks.in-place", [] {
+			return CheckIgeDecryptSizes(EverySize(260), true);
+		} },
+		{ "ige-decrypt.download-messages.separate", [] {
+			return CheckIgeDecryptSizes(DownloadMessageSizes(), false);
+		} },
+		{ "ige-decrypt.download-messages.in-place", [] {
+			return CheckIgeDecryptSizes(DownloadMessageSizes(), true);
+		} },
+		{ "ige-decrypt.continuation-state", [] {
+			return FirstFailure({
+				CheckIgeDecryptContinuation(kBlock, kBlock),
+				CheckIgeDecryptContinuation(
+					kChunkBlocks * kBlock,
+					3 * kBlock),
+				CheckIgeDecryptContinuation(67 * kBlock, 130 * kBlock),
 			});
 		} },
 		{ "ctr.empty", [] {
@@ -397,6 +618,76 @@ void ReferenceCtrEncrypt(
 		} },
 		{ "ctr.transport-stream", [] {
 			return CheckCtrCalls(RandomCounter(13), TransportStreamSizes(), 13);
+		} },
+		{ "storage-ctr.boundaries", [] {
+			return CheckStorageCtrSizes(
+				RandomCounter(20),
+				0,
+				StorageBoundarySizes(),
+				20);
+		} },
+		{ "storage-ctr.offsets", [] {
+			return FirstFailure({
+				CheckStorageCtrSizes(
+					RandomCounter(21),
+					kBlock,
+					{ kBlock, 4096 },
+					21),
+				CheckStorageCtrSizes(
+					RandomCounter(22),
+					4096,
+					{ 65536 + kBlock },
+					22),
+				CheckStorageCtrSizes(
+					RandomCounter(23),
+					512 * 1024,
+					{ 512 * 1024 },
+					23),
+			});
+		} },
+		{ "storage-ctr.carry-low-word", [] {
+			return FirstFailure({
+				CheckStorageCtrSizes(
+					LowWordCarryCounter(0xF0),
+					0,
+					{ 4096 },
+					24),
+				CheckStorageCtrSizes(
+					LowWordCarryCounter(0xFF),
+					8 * kBlock,
+					{ 64 * 1024 },
+					25),
+			});
+		} },
+		{ "storage-ctr.carry-full-counter", [] {
+			return FirstFailure({
+				CheckStorageCtrSizes(FullCarryCounter(0xF0), 0, { 4096 }, 26),
+				CheckStorageCtrSizes(
+					FullCarryCounter(0xFF),
+					0,
+					{ 32 * 1024 },
+					27),
+				CheckStorageCtrSizes(
+					FullCarryCounter(0xC0),
+					1024,
+					{ kBlock },
+					28),
+			});
+		} },
+		{ "storage-ctr.split-equals-one-call", [] {
+			return FirstFailure({
+				CheckStorageCtrSplit(RandomCounter(29), kBlock, 4096, 29),
+				CheckStorageCtrSplit(
+					RandomCounter(30),
+					kStorageChunkBlocks * kBlock,
+					77 * kBlock,
+					30),
+				CheckStorageCtrSplit(
+					FullCarryCounter(0xF8),
+					9 * kBlock,
+					300 * kBlock,
+					31),
+			});
 		} },
 	};
 }

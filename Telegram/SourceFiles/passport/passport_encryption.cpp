@@ -48,6 +48,36 @@ AesParams PrepareAesParams(bytes::const_span bytesForEncryptionKey) {
 	return PrepareAesParamsWithHash(openssl::Sha512(bytesForEncryptionKey));
 }
 
+namespace {
+
+[[nodiscard]] bool EncryptOrDecryptEvp(
+		bytes::const_span initial,
+		bytes::span result,
+		const AesParams &params,
+		int encryptOrDecrypt) {
+	const auto context = EVP_CIPHER_CTX_new();
+	const auto guard = gsl::finally([&] { EVP_CIPHER_CTX_free(context); });
+	auto written = 0;
+	return context
+		&& (EVP_CipherInit_ex(
+			context,
+			EVP_aes_256_cbc(),
+			nullptr,
+			reinterpret_cast<const uchar*>(params.key.data()),
+			reinterpret_cast<const uchar*>(params.iv.data()),
+			(encryptOrDecrypt == AES_ENCRYPT) ? 1 : 0) == 1)
+		&& (EVP_CIPHER_CTX_set_padding(context, 0) == 1)
+		&& (EVP_CipherUpdate(
+			context,
+			reinterpret_cast<uchar*>(result.data()),
+			&written,
+			reinterpret_cast<const uchar*>(initial.data()),
+			int(initial.size())) == 1)
+		&& (written == int(initial.size()));
+}
+
+} // namespace
+
 bytes::vector EncryptOrDecrypt(
 		bytes::const_span initial,
 		AesParams &&params,
@@ -56,6 +86,10 @@ bytes::vector EncryptOrDecrypt(
 	Expects(params.key.size() == kAesKeyLength);
 	Expects(params.iv.size() == kAesIvLength);
 
+	auto result = bytes::vector(initial.size());
+	if (EncryptOrDecryptEvp(initial, result, params, encryptOrDecrypt)) {
+		return result;
+	}
 	auto aesKey = AES_KEY();
 	const auto error = (encryptOrDecrypt == AES_ENCRYPT)
 		? AES_set_encrypt_key(
@@ -71,7 +105,6 @@ bytes::vector EncryptOrDecrypt(
 			).arg(error));
 		return {};
 	}
-	auto result = bytes::vector(initial.size());
 	AES_cbc_encrypt(
 		reinterpret_cast<const uchar*>(initial.data()),
 		reinterpret_cast<uchar*>(result.data()),
