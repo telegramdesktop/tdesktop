@@ -3512,9 +3512,6 @@ void Session::unregisterMessage(not_null<HistoryItem*> item) {
 	const auto peerId = item->history()->peer->id;
 	const auto itemId = item->id;
 	_itemRemoved.fire_copy(item);
-	if (item->hasPossibleRestrictions()) {
-		_possiblyRestricted.remove(item);
-	}
 	session().changes().messageUpdated(
 		item,
 		Data::MessageUpdate::Flag::Destroyed);
@@ -3531,6 +3528,9 @@ void Session::unregisterMessage(not_null<HistoryItem*> item) {
 
 	if (!peerIsChannel(peerId) && IsServerMsgId(itemId)) {
 		_nonChannelMessages.erase(itemId);
+	}
+	if (item->hasPossibleRestrictions()) {
+		_possiblyRestricted.remove(item);
 	}
 }
 

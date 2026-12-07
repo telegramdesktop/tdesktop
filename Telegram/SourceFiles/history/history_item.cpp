@@ -5031,7 +5031,10 @@ const HiddenSenderInfo *HistoryItem::savedFromHiddenSenderInfo() const {
 TextWithEntities HistoryItem::notificationText(
 		NotificationTextOptions options) const {
 	auto result = [&] {
-		if (_media && !isService()) {
+		const auto unavailable = computeUnavailableReason();
+		if (!unavailable.isEmpty()) {
+			return tr::italic(unavailable);
+		} else if (_media && !isService()) {
 			return _media->notificationText();
 		}
 		const auto request = Get<HistoryServiceTonConnectRequest>();
@@ -5080,7 +5083,10 @@ ItemPreview HistoryItem::toPreview(ToPreviewOptions options) const {
 	}
 
 	auto result = [&]() -> ItemPreview {
-		if (_media) {
+		const auto unavailable = computeUnavailableReason();
+		if (!unavailable.isEmpty()) {
+			return { .text = tr::italic(unavailable) };
+		} else if (_media) {
 			return _media->toPreview(options);
 		} else if (!emptyText()) {
 			return {
