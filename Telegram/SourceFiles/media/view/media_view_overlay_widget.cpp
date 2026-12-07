@@ -3538,6 +3538,7 @@ void OverlayWidget::saveAs() {
 				filter = mimeType.filterString() + u";;"_q + FileDialog::AllFilesFilter();
 			}
 
+			const auto document = _document;
 			file = FileNameForSave(
 				_session,
 				tr::lng_save_file(tr::now),
@@ -3546,6 +3547,9 @@ void OverlayWidget::saveAs() {
 				name,
 				true,
 				alreadyDir);
+			if (_document != document) {
+				return;
+			}
 			if (!file.isEmpty() && file != location.name()) {
 				auto saved = false;
 				if (bytes.isEmpty()) {
