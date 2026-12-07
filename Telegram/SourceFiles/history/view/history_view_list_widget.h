@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_element.h"
 #include "history/view/history_view_keyboard_text_selection.h"
+#include "history/view/history_view_link_preview.h"
 #include "history/view/history_view_touch_scroll.h"
 #include "history/history_inner_widget_accessibility.h"
 #include "history/history_view_highlight_manager.h"
@@ -1119,6 +1120,7 @@ private:
 	FullMsgId _barItemId;
 	rpl::variable<QString> _barText;
 
+	LinkPreview _linkPreview;
 	MouseAction _mouseAction = MouseAction::None;
 	TextSelectType _mouseSelectType = TextSelectType::Letters;
 	QPoint _mousePosition;

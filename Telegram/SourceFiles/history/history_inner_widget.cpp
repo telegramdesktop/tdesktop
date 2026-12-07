@@ -138,11 +138,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 #include "styles/style_menu_icons.h"
 
-#include <QtGui/QPainter>
-#include <QtGui/QClipboard>
-#include <QtWidgets/QApplication>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QMimeData>
+#include <QtGui/QClipboard>
+#include <QtGui/QPainter>
+#include <QtWidgets/QApplication>
 
 namespace {
 
@@ -2636,12 +2636,17 @@ void HistoryInner::mouseActionFinish(
 			: _mouseActionItem
 			? _mouseActionItem->fullId()
 			: FullMsgId();
-		const auto weak = base::make_weak(_controller);
+		auto context = prepareClickHandlerContext(pressedItemId);
+		context.preview = _linkPreview.handlers(
+			this,
+			_scroll,
+			_controller,
+			screenPos);
 		mouseActionCancel();
 		ActivateClickHandler(
 			window(),
 			activated,
-			prepareClickContext(button, pressedItemId));
+			{ button, QVariant::fromValue(std::move(context)) });
 		return;
 	}
 	if (needItemSelectionToggle) {

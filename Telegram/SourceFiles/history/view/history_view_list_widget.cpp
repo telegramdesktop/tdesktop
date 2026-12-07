@@ -109,9 +109,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 #include "styles/style_window.h" // columnMaximalWidthLeft
 
+#include <QtCore/QMimeData>
 #include <QtGui/QPainter>
 #include <QtWidgets/QApplication>
-#include <QtCore/QMimeData>
 
 namespace HistoryView {
 namespace {
@@ -5628,8 +5628,16 @@ void ListWidget::mouseActionFinish(
 	if (_mouseAction == MouseAction::Dragging || needItemSelectionToggle) {
 		activated = nullptr;
 	} else if (activated) {
-		mouseActionCancel();
 		auto context = prepareClickHandlerContext(pressState.itemId);
+		if (_context != Context::ChatPreview) {
+			const auto scroll = _delegate->listScrollArea();
+			context.preview = _linkPreview.handlers(
+				this,
+				scroll,
+				controllerOrNull(),
+				globalPosition);
+		}
+		mouseActionCancel();
 		context.exactItemId = pressExactId;
 		ActivateClickHandler(window(), activated, {
 			button,
