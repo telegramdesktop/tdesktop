@@ -54,6 +54,10 @@ void Chat::initiateRekey() {
 			).arg(error));
 		if (const auto chat = owner->chatByRawId(rawId)) {
 			chat->_rekeyConfigPending = false;
+			if (chat->_state.state == State::Ready
+				&& chat->_state.rekeyState == RekeyState::Accepting) {
+				chat->continueRekeyAccept();
+			}
 		}
 	});
 }
@@ -61,6 +65,10 @@ void Chat::initiateRekey() {
 void Chat::continueRekeyInitiation(
 		const DhConfig &config,
 		bytes::const_span random) {
+	if (_state.rekeyState == RekeyState::Accepting) {
+		acceptRekeyWith(config, random);
+		return;
+	}
 	_rekeyConfigPending = false;
 	if (_state.state != State::Ready
 		|| _state.rekeyState != RekeyState::None) {
