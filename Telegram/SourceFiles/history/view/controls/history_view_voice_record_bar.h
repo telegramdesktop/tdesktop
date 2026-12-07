@@ -220,6 +220,7 @@ private:
 	rpl::variable<bool> _paused;
 	std::shared_ptr<bool> _deleted;
 	base::has_weak_ptr _resultGuard;
+	PeerData *_recordingPeer = nullptr;
 
 	base::Timer _startTimer;
 

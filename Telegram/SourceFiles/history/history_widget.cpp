@@ -6036,14 +6036,14 @@ Api::SendAction HistoryWidget::prepareSendAction(
 }
 
 void HistoryWidget::sendVoice(const VoiceToSend &data) {
-	if (!canWriteMessage() || data.bytes.isEmpty() || !_history) {
+	if (!canWriteMessage()
+		|| data.bytes.isEmpty()
+		|| !_history
+		|| (data.outdated && data.outdated())) {
 		return;
 	}
 
 	const auto withPaymentApproved = [=](int approved) {
-		if (data.outdated && data.outdated()) {
-			return;
-		}
 		auto copy = data;
 		copy.options.starsApproved = approved;
 		sendVoice(copy);

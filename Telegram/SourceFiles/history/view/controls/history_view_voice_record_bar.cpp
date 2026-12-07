@@ -3050,6 +3050,7 @@ void VoiceRecordBar::startRecording() {
 	}
 	if (!_paused.current()) {
 		_deleted = std::make_shared<bool>(false);
+		_recordingPeer = currentPeer();
 	}
 	auto appearanceCallback = [=] {
 		if (_showAnimation.animating()) {
@@ -3573,11 +3574,16 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 			}));
 		}
 	} else if (type == StopType::Send) {
+		const auto weak = base::make_weak(this);
+		const auto peer = _recordingPeer;
+		const auto outdated = [=] {
+			return !weak || weak->currentPeer() != peer;
+		};
 		if (_videoRecorder) {
-			const auto weak = base::make_weak(&_resultGuard);
+			const auto guard = base::make_weak(&_resultGuard);
 			_videoRecorder->hide([=](Ui::RoundVideoResult data) {
 				crl::on_main([=, data = std::move(data)]() mutable {
-					if (weak) {
+					if (guard) {
 						window()->raise();
 						window()->activateWindow();
 						const auto options = Api::SendOptions{
@@ -3591,6 +3597,7 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 							.duration = data.duration,
 							.options = options,
 							.video = true,
+							.outdated = outdated,
 						});
 					}
 				});
@@ -3620,6 +3627,7 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 				.waveform = _data.waveform,
 				.duration = _data.duration,
 				.options = options,
+				.outdated = outdated,
 			});
 		}));
 	}
