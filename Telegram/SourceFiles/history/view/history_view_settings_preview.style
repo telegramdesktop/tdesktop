@@ -1,0 +1,17 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+using "ui/layers/layers.style";
+
+historySettingsPreviewShadow: BoxShadow(defaultBoxShadow) {
+	blurRadius: 14px;
+	offset: point(0px, 1px);
+}
+
+historyPreviewTooltipPaddingY: 5px;
+historyPreviewTooltipArrowSize: 7px;
+historyPreviewRevealShift: 5px;
