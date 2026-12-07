@@ -1611,7 +1611,9 @@ void ComposeControls::setHistory(SetHistoryArgs &&args) {
 			_wrap.get(),
 			peer->asChannel());
 	}
-	session().local().readDraftsWithCursors(_history);
+	if (_currentDialogsEntryState.key) {
+		session().local().readDraftsWithCursors(_history);
+	}
 	applyDraft();
 	orderControls();
 	_field->setMode(args.videoStream
@@ -3256,8 +3258,10 @@ void ComposeControls::clearListenState() {
 	}
 }
 
-void ComposeControls::discardVoiceRecognition() {
+void ComposeControls::discardVoiceRecording() {
 	_voiceRecordBar->discardRecognition();
+	_voiceRecordBar->discardPendingResults();
+	_voiceRecordBar->dismiss();
 }
 
 void ComposeControls::clearChosenStarsForMessage() {
@@ -3736,6 +3740,9 @@ Data::DraftKey ComposeControls::draftKey(DraftType type) const {
 	using Section = Dialogs::EntryState::Section;
 	using Key = Data::DraftKey;
 
+	if (!_currentDialogsEntryState.key) {
+		return Key::None();
+	}
 	switch (_currentDialogsEntryState.section) {
 	case Section::History:
 	case Section::Replies:

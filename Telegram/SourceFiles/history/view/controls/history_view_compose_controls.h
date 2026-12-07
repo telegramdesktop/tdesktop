@@ -312,7 +312,7 @@ public:
 	void clear(bool keepReply = false, const TextWithTags *sent = nullptr);
 	void hidePanelsAnimated();
 	void clearListenState();
-	void discardVoiceRecognition();
+	void discardVoiceRecording();
 
 	void clearChosenStarsForMessage();
 	[[nodiscard]] int chosenStarsForMessage() const;
