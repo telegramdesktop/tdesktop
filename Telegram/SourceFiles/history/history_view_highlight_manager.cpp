@@ -89,7 +89,9 @@ ElementHighlighter::Highlight ElementHighlighter::computeHighlight(
 		const auto i = ranges::find(group->items, item);
 		if (i != end(group->items)) {
 			const auto index = int(i - begin(group->items));
-			if (quote.highlight.empty()) {
+			if (quote.highlight.empty()
+				|| (item != leader
+					&& !item->computeUnavailableReason().isEmpty())) {
 				return { leaderId, AddGroupItemSelection({}, index) };
 			} else if (const auto leaderView = _viewForItem(leader)) {
 				return {
