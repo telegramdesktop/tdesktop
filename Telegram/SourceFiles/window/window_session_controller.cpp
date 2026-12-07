@@ -1396,7 +1396,7 @@ void SessionNavigation::showRepliesForMessage(
 		const SectionShow &params) {
 	const auto activation = params.activation;
 	const auto refuseUnavailable = [=](not_null<PeerData*> peer) {
-		if (!peer->isForum()) {
+		if (peer->isBroadcast()) {
 			return false;
 		}
 		const auto reason = peer->computeUnavailableReason();
