@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_chat.h"
 
 #include "api/api_common.h"
+#include "api/api_updates.h"
 #include "apiwrap.h"
 #include "base/call_delayed.h"
 #include "base/random.h"
@@ -3080,7 +3081,9 @@ void Chat::applyTyping() {
 		MsgId(0),
 		user(),
 		MTP_sendMessageTypingAction(),
-		base::unixtime::now());
+		session().updates().requestingDifference()
+			? 0
+			: base::unixtime::now());
 }
 
 } // namespace SecretChats
