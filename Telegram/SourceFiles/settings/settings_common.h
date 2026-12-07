@@ -98,12 +98,37 @@ void RevealWidget(not_null<QWidget*> target, int margin = 0);
 
 [[nodiscard]] HighlightArgs SubsectionTitleHighlight();
 
+struct PreviewRow {
+	QWidget *widget = nullptr;
+	QString title;
+};
+
 struct HighlightEntry {
 	QPointer<QWidget> widget;
 	HighlightArgs args;
+	QString previewActionTitle;
+	QPointer<Ui::AbstractButton> previewButton;
+	QString previewTitle;
 };
 
-using HighlightRegistry = std::vector<std::pair<QString, HighlightEntry>>;
+class HighlightRegistry {
+public:
+	using Entry = std::pair<QString, HighlightEntry>;
+
+	HighlightRegistry() = default;
+	explicit HighlightRegistry(QString controlId);
+
+	void push_back(Entry entry);
+	[[nodiscard]] auto begin() const { return _entries.begin(); }
+	[[nodiscard]] auto end() const { return _entries.end(); }
+
+	const QString controlId;
+	QString subsectionTitle;
+
+private:
+	std::vector<Entry> _entries;
+
+};
 
 using SectionBuildMethod = Fn<void(
 	not_null<Ui::VerticalLayout*> container,

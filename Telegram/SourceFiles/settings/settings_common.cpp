@@ -326,6 +326,22 @@ void RevealWidget(not_null<QWidget*> target, int margin) {
 	}
 }
 
+HighlightRegistry::HighlightRegistry(QString controlId)
+: controlId(std::move(controlId)) {
+}
+
+void HighlightRegistry::push_back(Entry entry) {
+	if (!controlId.isEmpty()) {
+		if (entry.first != controlId) {
+			return;
+		}
+		if (!entry.second.previewButton) {
+			entry.second.previewTitle = subsectionTitle;
+		}
+	}
+	_entries.push_back(std::move(entry));
+}
+
 HighlightArgs SubsectionTitleHighlight() {
 	const auto radius = st::roundRadiusSmall;
 	return { .margin = { -radius, 0, -radius, 0 }, .radius = radius };
@@ -566,33 +582,32 @@ SeparatedToggle AddSeparatedToggle(
 		not_null<Button*> button,
 		const style::SettingsButton &st,
 		bool checked) {
-	const auto container = button->parentWidget();
-	const auto toggle = Ui::CreateChild<Button>(container, nullptr, st);
+	auto padding = st.padding;
+	padding.setRight(st::rightsButtonToggleWidth + st::lineWidth);
+	button->setPaddingOverride(padding);
+	const auto toggle = Ui::CreateChild<Button>(button.get(), nullptr, st);
 	const auto checkView = button->lifetime().make_state<Ui::ToggleView>(
 		st.toggle,
 		checked,
 		[=] { toggle->update(); });
 
-	const auto separator = Ui::CreateChild<Ui::RpWidget>(container);
+	const auto separator = Ui::CreateChild<Ui::RpWidget>(button.get());
 	separator->paintRequest(
 	) | rpl::on_next([=, bg = st.textBgOver] {
 		auto p = QPainter(separator);
 		p.fillRect(separator->rect(), bg);
 	}, separator->lifetime());
 	const auto separatorHeight = 2 * st.toggle.border + st.toggle.diameter;
-	button->geometryValue(
-	) | rpl::on_next([=](const QRect &r) {
+	button->sizeValue(
+	) | rpl::on_next([=](QSize size) {
 		const auto width = st::rightsButtonToggleWidth;
-		toggle->setGeometry(
-			r.x() + r.width() - width,
-			r.y(),
+		toggle->resize(width, size.height());
+		toggle->moveToRight(0, 0, size.width());
+		separator->resize(st::lineWidth, separatorHeight);
+		separator->moveToRight(
 			width,
-			r.height());
-		separator->setGeometry(
-			toggle->x() - st::lineWidth,
-			r.y() + (r.height() - separatorHeight) / 2,
-			st::lineWidth,
-			separatorHeight);
+			(size.height() - separatorHeight) / 2,
+			size.width());
 	}, toggle->lifetime());
 
 	const auto checkWidget = Ui::CreateChild<Ui::RpWidget>(toggle);
