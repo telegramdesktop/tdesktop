@@ -136,6 +136,7 @@ private:
 	void chooseTranslateTo();
 	void chooseSkip();
 	void setupHiddenChannels(not_null<Ui::VerticalLayout*> container);
+	void setupExpandedView(not_null<Ui::VerticalLayout*> container);
 	void closeLater();
 	void save();
 
@@ -152,6 +153,7 @@ private:
 	rpl::variable<bool> _includeArchive;
 	rpl::variable<base::flat_set<int>> _folders;
 	rpl::variable<int> _hiddenChannels;
+	Ui::SettingsButton *_expanded = nullptr;
 	Fn<void()> _saved;
 
 };
@@ -257,6 +259,7 @@ void News::setupContent() {
 	setupTranslation(content);
 	setupSources(content);
 	setupHiddenChannels(content);
+	setupExpandedView(content);
 
 	Ui::ResizeFitChild(this, content);
 }
@@ -363,6 +366,33 @@ void News::setupHiddenChannels(not_null<Ui::VerticalLayout*> container) {
 		crl::guard(this, [=](Api::NewsHiddenChannelsSlice &&slice) {
 			_hiddenChannels = slice.total;
 		}));
+}
+
+void News::setupExpandedView(not_null<Ui::VerticalLayout*> container) {
+	const auto settings = &controller()->session().api().newsSettings();
+	const auto wrap = container->add(
+		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+			container,
+			object_ptr<Ui::VerticalLayout>(container)));
+	const auto content = wrap->entity();
+
+	Ui::AddSkip(content);
+	_expanded = content->add(
+		object_ptr<Ui::SettingsButton>(
+			content,
+			tr::lng_news_settings_expanded(),
+			st::settingsButtonNoIcon)
+	)->toggleOn(settings->expandedViewValue(
+	) | rpl::map([](std::optional<bool> value) {
+		return value.value_or(false);
+	}));
+	Ui::AddSkip(content);
+	Ui::AddDividerText(content, tr::lng_news_settings_expanded_about());
+
+	wrap->toggleOn(settings->expandedViewValue(
+	) | rpl::map([](std::optional<bool> value) {
+		return value.has_value();
+	}));
 }
 
 void News::applyForYou(const Api::NewsForYouSettings &value) {
@@ -561,9 +591,13 @@ void News::save() {
 	const auto saveFolders = _sources
 		&& (folders != VisibleFolders(_sources->filterIds, filters.list()));
 	const auto saveSources = saveArchive || saveFolders;
+	const auto expanded = _expanded->toggled();
+	const auto expandedWas = api.newsSettings().expandedView();
+	const auto saveExpanded = expandedWas && (expanded != *expandedWas);
 	const auto count = int(saveInterests)
 		+ int(saveForYou)
-		+ int(saveSources);
+		+ int(saveSources)
+		+ int(saveExpanded);
 	if (!count) {
 		return;
 	}
@@ -579,9 +613,12 @@ void News::save() {
 			show->showToast(tr::lng_news_translate_offer_error(tr::now));
 		}
 	};
-	const auto sourcesFailed = [=](const MTP::Error &error) {
+	const auto failed = [=](const MTP::Error &error) {
 		MTP::ShowErrorFallback(show, error);
 	};
+	if (saveExpanded) {
+		api.newsSettings().saveExpandedView(expanded, done, failed);
+	}
 	if (saveInterests) {
 		interests.save(chosen, done, nullptr);
 	}
@@ -593,7 +630,7 @@ void News::save() {
 			saveArchive ? std::make_optional(excludeArchive) : std::nullopt,
 			saveFolders ? std::make_optional(folders) : std::nullopt,
 			done,
-			sourcesFailed);
+			failed);
 	}
 }
 

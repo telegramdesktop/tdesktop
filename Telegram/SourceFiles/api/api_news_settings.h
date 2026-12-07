@@ -62,6 +62,10 @@ public:
 		Fn<void()> done,
 		Fn<void(const MTP::Error &)> fail);
 	void saveSelectedTab(bool openAdded);
+	void saveExpandedView(
+		bool expanded,
+		Fn<void()> done,
+		Fn<void(const MTP::Error &)> fail);
 	void dropDeletedFolders(Fn<void()> kept);
 
 	[[nodiscard]] const std::optional<NewsForYouSettings> &forYou() const;
@@ -71,15 +75,18 @@ public:
 	[[nodiscard]] auto sourcesValue() const
 	-> rpl::producer<std::optional<NewsAddedSources>>;
 	[[nodiscard]] bool openAdded() const;
+	[[nodiscard]] std::optional<bool> expandedView() const;
+	[[nodiscard]] rpl::producer<std::optional<bool>> expandedViewValue() const;
 	[[nodiscard]] int nextSourcesRevision();
 
 	void answerTranslationOffer();
 	[[nodiscard]] rpl::producer<bool> translationOfferAnsweredValue() const;
 
 private:
+	void applyView(const MTPFeedSettings &settings);
 	void saveDone(
 		NewsForYouSettings parsed,
-		bool openAdded,
+		const MTPFeedSettings &settings,
 		mtpRequestId requestId,
 		int revision);
 	void saveFail(const MTP::Error &error);
@@ -88,6 +95,7 @@ private:
 	MTP::Sender _api;
 	rpl::variable<std::optional<NewsForYouSettings>> _forYou;
 	rpl::variable<std::optional<NewsAddedSources>> _sources;
+	rpl::variable<std::optional<bool>> _expandedView;
 	rpl::event_stream<> _translationOfferAnswers;
 	base::Timer _refreshTimer;
 	mtpRequestId _loadRequestId = 0;

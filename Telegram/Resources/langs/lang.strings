@@ -5279,6 +5279,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_news_settings_archive_about" = "Show posts from your archived channels.";
 "lng_news_settings_folders" = "Channels from folders";
 "lng_news_settings_folders_about" = "Select folders to see their channels in News.";
+"lng_news_settings_expanded" = "Expanded View";
+"lng_news_settings_expanded_about" = "Show posts in full, with larger media.";
 "lng_news_settings_saved" = "**Settings saved**\nYou can change them here anytime.";
 "lng_news_translate_offer" = "Translate posts in other languages into {language}?";
 "lng_news_translate_offer_error" = "Couldn't save translation settings.";

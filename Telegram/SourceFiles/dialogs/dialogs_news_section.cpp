@@ -14,7 +14,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/unique_qptr.h"
 #include "core/application.h"
 #include "core/core_screenshot_protection.h"
-#include "core/core_settings.h"
 #include "dialogs/ui/dialogs_pill.h"
 #include "dialogs/dialogs_news_interests.h"
 #include "dialogs/dialogs_news_list.h"
@@ -51,7 +50,6 @@ namespace {
 
 constexpr auto kSearchRequestDelay = crl::time(900);
 constexpr auto kSettingsSavedDuration = crl::time(4000);
-constexpr auto kPostsExpandedPref = "news-posts-expanded"_cs;
 
 struct TouchContact {
 	QPoint position;
@@ -180,7 +178,7 @@ void WatchTouchWindow(
 
 class NewsSection::TopBar final : public Ui::RpWidget {
 public:
-	explicit TopBar(QWidget *parent);
+	TopBar(QWidget *parent, not_null<Api::NewsSettings*> settings);
 
 	[[nodiscard]] rpl::producer<> backRequests() const;
 	[[nodiscard]] rpl::producer<> searchCancelRequests() const;
@@ -222,12 +220,13 @@ private:
 
 };
 
-NewsSection::TopBar::TopBar(QWidget *parent)
+NewsSection::TopBar::TopBar(
+	QWidget *parent,
+	not_null<Api::NewsSettings*> settings)
 : RpWidget(parent)
 , _back(this, st::historyTopBarBack)
 , _expand(this, st::topBarSearch)
-, _menuToggle(this, st::topBarMenuToggle)
-, _expanded(Core::App().settings().readPref<bool>(kPostsExpandedPref)) {
+, _menuToggle(this, st::topBarMenuToggle) {
 	setAttribute(Qt::WA_OpaquePaintEvent);
 
 	_back->setClickedCallback([=] {
@@ -236,10 +235,12 @@ NewsSection::TopBar::TopBar(QWidget *parent)
 		});
 	});
 	_back->setAccessibleName(tr::lng_go_back(tr::now));
+	_expanded = settings->expandedViewValue(
+	) | rpl::map([](std::optional<bool> expanded) {
+		return expanded.value_or(false);
+	});
 	_expand->setClickedCallback([=] {
-		const auto expanded = !_expanded.current();
-		Core::App().settings().writePref<bool>(kPostsExpandedPref, expanded);
-		_expanded = expanded;
+		settings->saveExpandedView(!_expanded.current(), nullptr, nullptr);
 	});
 	_expanded.value(
 	) | rpl::on_next([=](bool expanded) {
@@ -468,7 +469,7 @@ NewsSection::NewsSection(
 	QWidget *parent,
 	not_null<Window::SessionController*> controller)
 : SectionWidget(parent, controller)
-, _topBar(this)
+, _topBar(this, &controller->session().api().newsSettings())
 , _body(this, kTabsCount, st::dialogsBg)
 , _stripBand(this)
 , _strip(

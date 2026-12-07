@@ -123,7 +123,7 @@ void NewsSettings::reload() {
 		}
 		if (sourcesRevision > _sourcesApplied) {
 			_sourcesApplied = sourcesRevision;
-			_openAdded = result.data().is_open_added();
+			applyView(result);
 			_sources = ParseSources(result);
 		}
 	}).fail([=](const MTP::Error &error) {
@@ -135,7 +135,7 @@ void NewsSettings::reload() {
 void NewsSettings::apply(const MTPFeedSettings &settings) {
 	++_revision;
 	_sourcesApplied = _sourcesIssued;
-	_openAdded = settings.data().is_open_added();
+	applyView(settings);
 	_forYou = ParseForYou(settings);
 	_sources = ParseSources(settings);
 }
@@ -146,7 +146,7 @@ void NewsSettings::applyFeed(
 	if (revision > _sourcesApplied) {
 		const auto &settings = FeedSettings(result);
 		_sourcesApplied = revision;
-		_openAdded = settings.data().is_open_added();
+		applyView(settings);
 		_sources = ParseSources(settings);
 	}
 }
@@ -166,11 +166,7 @@ void NewsSettings::saveForYou(
 	_saveRequestId = _api.request(
 		std::move(request)
 	).done([=](const MTPFeedSettings &result, mtpRequestId requestId) {
-		saveDone(
-			ParseForYou(result),
-			result.data().is_open_added(),
-			requestId,
-			revision);
+		saveDone(ParseForYou(result), result, requestId, revision);
 		answerTranslationOffer();
 		if (done) {
 			done();
@@ -211,11 +207,7 @@ void NewsSettings::addDoNotTranslate(
 	).done([=](const MTPFeedSettings &result, mtpRequestId requestId) {
 		auto parsed = ParseForYou(result);
 		const auto added = parsed.doNotTranslate.contains(code);
-		saveDone(
-			std::move(parsed),
-			result.data().is_open_added(),
-			requestId,
-			revision);
+		saveDone(std::move(parsed), result, requestId, revision);
 		const auto &now = _forYou.current();
 		if (added
 			&& now
@@ -276,7 +268,7 @@ void NewsSettings::saveSources(
 			const auto &settings = FeedSettings(result);
 			_sourcesSavedIndex = index;
 			_sourcesApplied = _sourcesIssued;
-			_openAdded = settings.data().is_open_added();
+			applyView(settings);
 			_sources = ParseSources(settings);
 		}
 		if (const auto section = Dialogs::FindNewsSection(_session)) {
@@ -300,10 +292,29 @@ void NewsSettings::saveSelectedTab(bool openAdded) {
 	_api.request(MTPfeed_SetSelectedTab(
 		MTP_bool(openAdded)
 	)).done([=](const MTPFeedSettings &result) {
-		_openAdded = result.data().is_open_added();
+		applyView(result);
 	}).fail([=](const MTP::Error &error) {
 		CloseNewsOnError(_session, error);
 	}).send();
+}
+
+void NewsSettings::saveExpandedView(
+		bool expanded,
+		Fn<void()> done,
+		Fn<void(const MTP::Error &)> fail) {
+	_api.request(MTPfeed_SetExpandedView(
+		MTP_bool(expanded)
+	)).done([=](const MTPFeedSettings &result) {
+		applyView(result);
+		if (done) {
+			done();
+		}
+	}).fail([=](const MTP::Error &error) {
+		if (!CloseNewsOnError(_session, error) && fail) {
+			fail(error);
+		}
+	}).send();
+	_expandedView = expanded;
 }
 
 void NewsSettings::dropDeletedFolders(Fn<void()> kept) {
@@ -363,6 +374,14 @@ bool NewsSettings::openAdded() const {
 	return _openAdded;
 }
 
+std::optional<bool> NewsSettings::expandedView() const {
+	return _expandedView.current();
+}
+
+rpl::producer<std::optional<bool>> NewsSettings::expandedViewValue() const {
+	return _expandedView.value();
+}
+
 int NewsSettings::nextSourcesRevision() {
 	return ++_sourcesIssued;
 }
@@ -380,9 +399,15 @@ rpl::producer<bool> NewsSettings::translationOfferAnsweredValue() const {
 	});
 }
 
+void NewsSettings::applyView(const MTPFeedSettings &settings) {
+	const auto &data = settings.data();
+	_openAdded = data.is_open_added();
+	_expandedView = data.is_expanded_view();
+}
+
 void NewsSettings::saveDone(
 		NewsForYouSettings parsed,
-		bool openAdded,
+		const MTPFeedSettings &settings,
 		mtpRequestId requestId,
 		int revision) {
 	const auto latest = (_saveRequestId == requestId);
@@ -390,7 +415,7 @@ void NewsSettings::saveDone(
 		_saveRequestId = 0;
 	}
 	if (_revision == revision) {
-		_openAdded = openAdded;
+		applyView(settings);
 		_forYou = std::move(parsed);
 	} else if (latest && _forYou.current() != parsed) {
 		_api.request(base::take(_loadRequestId)).cancel();
