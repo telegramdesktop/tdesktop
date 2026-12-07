@@ -204,7 +204,7 @@ bool RefreshStickerFileReferences(
 		const std::vector<not_null<DocumentData*>> &documents,
 		Fn<void()> done) {
 	auto origins = base::flat_set<Data::FileOrigin>();
-	for (const auto document : documents) {
+	for (const auto &document : documents) {
 		if (const auto origin = document->stickerSetOrigin()) {
 			origins.insert(origin);
 		}

@@ -100,7 +100,7 @@ std::shared_ptr<AlbumOrder> CaptureAlbumOrder(not_null<HistoryItem*> item) {
 	}
 	const auto result = std::make_shared<AlbumOrder>();
 	const auto group = item->history()->owner().groups().find(item);
-	for (const auto part : group->items) {
+	for (const auto &part : group->items) {
 		result->order.push_back(int(result->slots.size()));
 		result->slots.push_back(part->fullId());
 		result->attachments.push_back(Attachment(part));

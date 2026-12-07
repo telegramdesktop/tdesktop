@@ -3373,7 +3373,7 @@ void SessionController::showInNewWindow(
 		const auto retry = crl::guard(this, [=] {
 			showInNewWindow(id, msgId);
 		});
-		for (const auto controller : session().windows()) {
+		for (const auto &controller : session().windows()) {
 			const auto owner = controller->windowId().chat();
 			if (controller->windowId() != id
 				&& (controller == this
