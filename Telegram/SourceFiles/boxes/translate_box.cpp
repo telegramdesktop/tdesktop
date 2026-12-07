@@ -625,7 +625,10 @@ LanguageId ChooseTranslateTo(
 		LanguageId offeredFrom,
 		LanguageId savedTo,
 		const std::vector<LanguageId> &skip) {
-	return (offeredFrom != savedTo) ? savedTo : skip.front();
+	return (offeredFrom != savedTo
+		|| Core::App().settings().translateToChosen())
+		? savedTo
+		: skip.front();
 }
 
 } // namespace Ui

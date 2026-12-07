@@ -2061,6 +2061,10 @@ LanguageId Settings::translateTo() const {
 	return DefaultSkipLanguages().front();
 }
 
+bool Settings::translateToChosen() const {
+	return _translateToRaw.current() != 0;
+}
+
 rpl::producer<LanguageId> Settings::translateToValue() const {
 	return _translateToRaw.value() | rpl::map([=](int raw) {
 		return raw
