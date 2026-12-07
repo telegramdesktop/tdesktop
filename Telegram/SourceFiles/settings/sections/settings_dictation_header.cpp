@@ -235,7 +235,7 @@ private:
 
 Header::Header(QWidget *parent)
 : RpWidget(parent)
-, _phrase(tr::lng_dictation_info_sample(tr::now) + u"  ·  "_q)
+, _phrase(tr::lng_dictation_info_sample(tr::now) + u"  \u00B7  "_q)
 , _scale(style::ConvertScaleExact(1.))
 , _levels(GenerateLevels())
 , _blobs(HistoryView::Controls::MakeVoiceRecordBlobs(kBlobMaxLevel))

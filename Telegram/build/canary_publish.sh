@@ -128,7 +128,7 @@ fi
 # WHY: `git log | head` under pipefail dies with SIGPIPE (141) and
 # aborts before sendDocument. The changelog is optional; a missing
 # or huge range still has to publish the builds.
-CAPTION="Canary #$COUNTER · $COMMIT"
+CAPTION="Canary #$COUNTER"$' \302\267 '"$COMMIT"
 if [ -n "$NOTE" ]; then
   CAPTION=$(printf '%s\n%s' "$CAPTION" "$NOTE")
 fi

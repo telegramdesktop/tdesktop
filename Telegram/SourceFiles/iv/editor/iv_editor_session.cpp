@@ -1831,7 +1831,9 @@ private:
 			? st::wrap_rtl(_session->user()->name())
 			: QString();
 		return word
-			+ (name.isEmpty() ? QString() : u" · "_q + st::wrap_rtl(name))
+			+ (name.isEmpty()
+				? QString()
+				: u" \u00B7 "_q + st::wrap_rtl(name))
 			+ (user.isEmpty() ? QString() : u" @ "_q + user);
 	}
 

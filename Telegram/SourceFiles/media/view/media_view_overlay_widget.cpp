@@ -1884,10 +1884,11 @@ void OverlayWidget::updateControls() {
 		const auto left = std::max(
 			destroyAt - base::unixtime::now(),
 			TimeId(0));
-		_dateText += u" · %1"_q.arg(tr::lng_mediaview_ttl_in(
+		const auto ttl = tr::lng_mediaview_ttl_in(
 			tr::now,
 			lt_time,
-			tr::lng_seconds_tiny(tr::now, lt_count, left)));
+			tr::lng_seconds_tiny(tr::now, lt_count, left));
+		_dateText += u" \u00B7 %1"_q.arg(ttl);
 		_ttlTimer.callOnce(crl::time(1000));
 	} else {
 		_ttlTimer.cancel();

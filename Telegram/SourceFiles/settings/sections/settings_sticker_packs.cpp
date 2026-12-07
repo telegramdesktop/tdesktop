@@ -100,7 +100,7 @@ QString PackStatus(Type type, const Entry &entry) {
 		: tr::lng_stickers_count)(tr::now, lt_count, entry.count);
 	if (entry.installDate > 1) {
 		const auto date = base::unixtime::parse(entry.installDate).date();
-		status.append(u" · "_q).append(langDayOfMonth(date));
+		status.append(u" \u00B7 "_q).append(langDayOfMonth(date));
 	}
 	return status;
 }

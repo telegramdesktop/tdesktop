@@ -1900,7 +1900,8 @@ void LocalStorage::setupControls(not_null<Ui::VerticalLayout*> container) {
 			const auto percent = int(base::SafeRound(
 				sizes[index] / float64(total) * 100.));
 			if (percent > 0) {
-				result.append(u" · "_q).append(QString::number(percent) + '%');
+				result.append(u" \u00B7 "_q).append(
+					QString::number(percent) + '%');
 			}
 		}
 		return result;
