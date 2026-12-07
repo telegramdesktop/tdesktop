@@ -8,12 +8,21 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/details/storage_secret_chat_log_batch.h"
 
 #include "logs.h"
+#include "secret_chats/secret_chats_encryption.h"
+
+#include <gsl/gsl>
 
 namespace Storage::details {
 namespace {
 
 constexpr auto kBatchMagic = qint32(0x54434253); // "SBCT" little-endian
 constexpr auto kBatchVersion = qint32(1);
+
+void WipePayloads(std::vector<SecretChatLogBatchEntry> &entries) {
+	for (auto &entry : entries) {
+		SecretChats::WipeAndClear(entry.payload);
+	}
+}
 
 } // namespace
 
@@ -70,10 +79,15 @@ constexpr auto kBatchVersion = qint32(1);
 	}
 	auto offset = kBatchHeaderSize;
 	const auto size = int64(payload.size());
-	entries->clear();
+	const auto wipeDecoded = [&] {
+		WipePayloads(*entries);
+		entries->clear();
+	};
+	wipeDecoded();
 	entries->reserve(count);
 	for (auto i = 0; i != int(count); ++i) {
 		if (offset + kBatchRecordSize > size) {
+			wipeDecoded();
 			return false;
 		}
 		auto key = qint64();
@@ -87,6 +101,7 @@ constexpr auto kBatchVersion = qint32(1);
 		if (length < 0
 			|| length > kMaxPayloadSize
 			|| offset + length > size) {
+			wipeDecoded();
 			return false;
 		}
 		entries->push_back(
@@ -98,7 +113,11 @@ constexpr auto kBatchVersion = qint32(1);
 			});
 		offset += length;
 	}
-	return (offset == size);
+	if (offset != size) {
+		wipeDecoded();
+		return false;
+	}
+	return true;
 }
 
 [[nodiscard]] bool FrameOpValid(const SecretChatLogOp &op) {
@@ -109,6 +128,7 @@ constexpr auto kBatchVersion = qint32(1);
 		return false;
 	}
 	auto decoded = std::vector<SecretChatLogBatchEntry>();
+	const auto wipe = gsl::finally([&] { WipePayloads(decoded); });
 	return (op.type != SecretChatLogOp::Type::AppendBatch)
 		|| DecodeBatch(op.payload, &decoded);
 }
@@ -142,6 +162,7 @@ constexpr auto kBatchVersion = qint32(1);
 		break;
 	case SecretChatLogOp::Type::AppendBatch: {
 		auto records = std::vector<SecretChatLogBatchEntry>();
+		const auto wipe = gsl::finally([&] { WipePayloads(records); });
 		if (!DecodeBatch(payload, &records)) {
 			return false;
 		}
