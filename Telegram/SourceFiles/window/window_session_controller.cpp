@@ -3711,6 +3711,7 @@ bool SessionController::openPhotoExternal(
 		File::Launch(existing, File::LaunchMode::OnlyIfUnlocked);
 		return true;
 	}
+	const auto weak = base::make_weak(this);
 	const auto filepath = FileNameForSave(
 		&session(),
 		tr::lng_save_photo(tr::now),
@@ -3718,6 +3719,9 @@ bool SessionController::openPhotoExternal(
 		u"photo"_q,
 		u".jpg"_q,
 		false);
+	if (!weak) {
+		return true;
+	}
 	if (media->loaded()) {
 		if (media->saveToFile(filepath)) {
 			photo->setLocation(Core::FileLocation(filepath));
