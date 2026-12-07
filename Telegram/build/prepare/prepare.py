@@ -530,7 +530,7 @@ if customRunCommand:
 stage('patches', """
     git clone https://github.com/desktop-app/patches.git
     cd patches
-    git checkout cb0462cbe5e54f7db94d91a5986ecd32ce65943b
+    git checkout 482722d5eb9fd93105e4804af36a8530df5e1f1f
 mac:
     sed -i '' "s/10.13/$MACOSX_DEPLOYMENT_TARGET/g" macos_meson_*.txt
     git clone https://github.com/desktop-app/qt6_highsierra_patches.git qt6_highsierra
@@ -1621,7 +1621,7 @@ if win:
 win32_win64:
     git clone https://github.com/desktop-app/qt6_windows7_patches.git qt6_windows7
     cd qt6_windows7
-    git checkout fd8d5035b25bce04b849b6f87818ad3a2ba66c7d
+    git checkout b62c36f7ab27a325527fc7c0a3e0741628b19e24
 """)
 
 if win:
@@ -1791,7 +1791,7 @@ win:
 stage('tg_owt', """
     git clone https://github.com/desktop-app/tg_owt.git
     cd tg_owt
-    git checkout 2567fb2cec34554d5a34b60ab81314d808e285a6
+    git checkout 8d2bb7cdd798a327f224c8410e0e14c249766f50
     git submodule update --init --recursive
 depends:cache_keys/opus
 win:

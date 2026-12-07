@@ -1,4 +1,4 @@
-# macOS High Sierra launch gate: builds with the Qt 6.12.0 High Sierra
+# macOS High Sierra launch gate: builds with the Qt 6.12.1 High Sierra
 # patch stack and verifies the bundle against the 10.13 export snapshot.
 name: Private macOS gate.
 

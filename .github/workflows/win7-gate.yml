@@ -215,8 +215,8 @@ jobs:
             echo "qt $(grep -oE '[0-9]+\.[0-9]+\.[0-9]+' "$TBUILD/$REPO_NAME/Telegram/build/qt_version.py")"
             echo "patches $(git -C "$LibrariesPath/patches" rev-parse HEAD 2>/dev/null || echo missing)"
             echo "qt6_windows7 $(git -C "$LibrariesPath/qt6_windows7" rev-parse HEAD 2>/dev/null || echo missing)"
-            echo "qtbase $(git -C "$LibrariesPath/qt_6.12.0/qtbase" rev-parse HEAD 2>/dev/null || echo missing)"
-            echo "qtbase_dirty_files $(git -C "$LibrariesPath/qt_6.12.0/qtbase" status --porcelain 2>/dev/null | wc -l)"
+            echo "qtbase $(git -C "$LibrariesPath/qt_6.12.1/qtbase" rev-parse HEAD 2>/dev/null || echo missing)"
+            echo "qtbase_dirty_files $(git -C "$LibrariesPath/qt_6.12.1/qtbase" status --porcelain 2>/dev/null | wc -l)"
             echo "win7_db_sha256 $(tr -d '\r' < "$LibrariesPath/qt6_windows7/win7_gate/win7sp1_exports.txt" | sha256sum | awk '{ print $1 }')"
             echo "exe_sha256 $(sha256sum out/Release/Telegram.exe | awk '{ print $1 }')"
           } | tee build_dep_revisions.txt

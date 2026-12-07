@@ -195,7 +195,7 @@ RUN <<EOF
 git init patches
 cd patches
 git remote add origin https://github.com/desktop-app/patches.git
-git fetch --depth=1 origin cb0462cbe5e54f7db94d91a5986ecd32ce65943b
+git fetch --depth=1 origin 482722d5eb9fd93105e4804af36a8530df5e1f1f
 git reset --hard FETCH_HEAD
 rm -rf .git
 EOF
@@ -903,7 +903,7 @@ COPY --link --from=openssl /usr/src/openssl-cache /
 COPY --link --from=xkbcommon /usr/src/xkbcommon-cache /
 
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
-QT=6.12.0
+QT=6.12.1
 git clone -b v$QT --depth=1 https://github.com/qt/qt5.git
 cd qt5
 git submodule update --init --recursive --depth=1 \
@@ -986,7 +986,7 @@ RUN --mount=type=cache,target=/var/cache/ccache <<EOF
 git init tg_owt
 cd tg_owt
 git remote add origin https://github.com/desktop-app/tg_owt.git
-git fetch --depth=1 origin 2567fb2cec34554d5a34b60ab81314d808e285a6
+git fetch --depth=1 origin 8d2bb7cdd798a327f224c8410e0e14c249766f50
 git reset --hard FETCH_HEAD
 git submodule update --init --recursive --depth=1
 cmake -B build . -DTG_OWT_DLOPEN_PIPEWIRE=ON

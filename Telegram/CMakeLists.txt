@@ -3255,9 +3255,10 @@ if (MSVC)
     PRIVATE
         # Keep delay-load protection across Qt variants with different imports.
         /IGNORE:4199
+        /DELAYLOAD:icu.dll
     )
     if (DESKTOP_APP_WIN7_PROBE)
-        # Delay-load only Win8+ api-sets; other imports resolve at load time.
+        # Probe ordinary imports while keeping the optional Win8+ API sets delayed.
         target_link_options(Telegram
         PRIVATE
             /DELAYLOAD:API-MS-Win-Core-Console-l1-1-0.dll
@@ -3329,7 +3330,6 @@ if (MSVC)
             /DELAYLOAD:d3d12.dll
             /DELAYLOAD:setupapi.dll
             /DELAYLOAD:winhttp.dll
-            /DELAYLOAD:icu.dll
         )
     endif()
     if (NOT build_winarm)
