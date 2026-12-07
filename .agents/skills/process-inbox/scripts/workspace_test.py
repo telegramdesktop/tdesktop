@@ -3132,6 +3132,103 @@ class MechanicsTest(unittest.TestCase):
 			},
 		)
 
+	def test_build_lock_recovery_skips_another_build_trees_processes(self):
+		build = Path(
+			"C:/Telegram/twin/out" if os.name == "nt" else "/Telegram/twin/out"
+		)
+		root = build.as_posix()
+		windows = root.replace("/", "\\")
+		checkout = build.parent.as_posix()
+		project = "Telegram/Telegram.vcxproj"
+		commands = {
+			20: f"MSBuild.exe {checkout}/out-timing/{project} -m",
+			21: "cl.exe @compile.rsp",
+			22: f'MSBuild.exe "{checkout}/out timing/{project}"',
+			23: f"MSBuild.exe {root}/../out-timing/{project}",
+			24: subprocess.list2cmdline([
+				"cmake.exe",
+				f"{checkout}/out\u00a0timing/{project}",
+			]),
+			25: subprocess.list2cmdline([
+				"MSBuild.exe",
+				f'/p:Note="{checkout}/out timing/{project}"',
+			]),
+			26: subprocess.list2cmdline([
+				"cmake.exe",
+				f"-DNOTE=built from {root}/Telegram",
+			]),
+			30: f"cmake.exe --build {root} --config Debug",
+			31: f'MSBuild.exe "{root}/{project}"',
+			32: f'link.exe @"{root}/Telegram/link.rsp"',
+			33: f'cl.exe /Fo"{windows}\\Telegram\\Debug\\\\" /c',
+			34: subprocess.list2cmdline([
+				"cmake.exe",
+				'-DNOTE=say "hi',
+				f"-B{root}",
+				f"-S{checkout}",
+			]),
+			35: f"link.exe {windows}\\Debug\\*.obj",
+			40: subprocess.list2cmdline([
+				"cmake.exe",
+				f"-S{checkout}",
+				f"-B{checkout}/out-timing",
+				f"-DCMAKE_PREFIX_PATH={checkout}/out-timing"
+				";D:/sdk/../../out/deps",
+			]),
+			41: "MSBuild.exe cmTC_1.vcxproj",
+			42: subprocess.list2cmdline([
+				"MSBuild.exe",
+				f"{checkout}/out-timing/Telegram/gen/ui/Telegram.vcxproj",
+				f"/p:OutDir={checkout}/out-timing/"
+				",IntDir=../../../out/obj/",
+			]),
+			43: "cl.exe @compile.rsp",
+			44: subprocess.list2cmdline([
+				"MSBuild.exe",
+				f"{checkout}/out-timing/Telegram/gen/ui/Telegram.vcxproj",
+				f"/dl:{checkout}/out-timing/Central.dll"
+				"*../../../out/Forward.dll",
+			]),
+			45: "cl.exe @compile.rsp",
+			46: subprocess.list2cmdline([
+				"cmake.exe",
+				f"-S{checkout}",
+				f"-B{checkout}/out-timing",
+				f"-DCMAKE_PREFIX_PATH={root}/..;{checkout}/out-timing/deps",
+			]),
+			47: "MSBuild.exe ALL_BUILD.vcxproj",
+			48: "cl.exe @compile.rsp",
+		}
+		records = [
+			{
+				"pid": pid,
+				"parent_pid": {
+					21: 20, 41: 40, 43: 42, 45: 44, 47: 46, 48: 47,
+				}.get(pid, 1),
+				"name": command_line.split()[0].casefold(),
+				"executable": "C:/Tools/" + command_line.split()[0],
+				"command_line": command_line,
+			}
+			for pid, command_line in commands.items()
+		]
+		selected = workspace.recoverable_build_processes(
+			records,
+			build,
+			build / "Debug/Telegram.exe",
+			set(),
+		)
+		self.assertEqual(
+			{process["pid"]: process["reason"] for process in selected},
+			{
+				30: "exact-build-tree-command",
+				31: "exact-build-tree-command",
+				32: "exact-build-tree-command",
+				33: "exact-build-tree-command",
+				34: "exact-build-tree-command",
+				35: "exact-build-tree-command",
+			},
+		)
+
 	def test_build_lock_recovery_deletes_only_named_build_artifacts(self):
 		with tempfile.TemporaryDirectory() as temporary:
 			root = Path(temporary).resolve()

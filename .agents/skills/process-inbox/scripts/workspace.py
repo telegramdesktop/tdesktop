@@ -102,6 +102,7 @@ BUILD_LOCK_PROCESS_NAMES = {
 	"rcc.exe",
 	"uic.exe",
 }
+BUILD_OPTION_PREFIX_PATTERN = re.compile(r"@?|[-/][\w:=-]*")
 # mspdbsrv.exe idles on after the build it served; its CPU still counts
 HOST_LOAD_BUILD_TOOLS = BUILD_LOCK_PROCESS_NAMES - {"mspdbsrv.exe"}
 COMPILE_ERROR_MARK_PATTERN = re.compile(r"\berror C[0-9]+")
@@ -4831,6 +4832,55 @@ def normalized_path_text(path):
 	return os.path.normcase(str(Path(path).expanduser().resolve())).casefold()
 
 
+def windows_command_arguments(command_line):
+	argument = ""
+	quoted = False
+	slashes = 0
+	index = 0
+	while index < len(command_line):
+		character = command_line[index]
+		index += 1
+		if character == "\\":
+			slashes += 1
+			continue
+		if character == '"':
+			argument += "\\" * (slashes // 2)
+			if slashes % 2:
+				argument += '"'
+			elif quoted and command_line[index:index + 1] == '"':
+				argument += '"'
+				index += 1
+			else:
+				quoted = not quoted
+		else:
+			argument += "\\" * slashes
+			if quoted or character not in " \t":
+				argument += character
+			else:
+				yield argument
+				argument = ""
+		slashes = 0
+	yield argument + "\\" * slashes
+
+
+def command_names_build_tree(command_line, build_text):
+	for argument in windows_command_arguments(command_line):
+		text = argument.casefold().replace("\\", "/")
+		index = text.find(build_text)
+		if index < 0:
+			continue
+		prefix, path = text[:index], text[index:]
+		if prefix.endswith("//?/") and build_text[1:2] == ":":
+			prefix = prefix[:-4]
+		if (
+			BUILD_OPTION_PREFIX_PATTERN.fullmatch(prefix)
+			and ".." not in path
+			and path_is_covered(path, [build_text])
+		):
+			return True
+	return False
+
+
 def recoverable_build_processes(records, build_root, exe, holder_pids):
 	build_text = normalized_path_text(build_root)
 	build_command_text = build_text.replace("\\", "/")
@@ -4850,6 +4900,7 @@ def recoverable_build_processes(records, build_root, exe, holder_pids):
 			name in BUILD_LOCK_PROCESS_NAMES
 			and build_command_text
 			in command_line.casefold().replace("\\", "/")
+			and command_names_build_tree(command_line, build_command_text)
 		):
 			reasons[pid] = "exact-build-tree-command"
 	changed = True
