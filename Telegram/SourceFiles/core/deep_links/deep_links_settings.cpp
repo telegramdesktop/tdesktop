@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/components/passkeys.h"
 #include "data/notify/data_notify_settings.h"
 #include "data/data_user.h"
+#include "history/view/history_view_version_preview.h"
 #include "info/bot/earn/info_bot_earn_widget.h"
 #include "info/bot/starref/info_bot_starref_common.h"
 #include "info/bot/starref/info_bot_starref_join_widget.h"
@@ -361,9 +362,23 @@ Result ShowPrivacyBox(
 	return Result::Handled;
 }
 
+Result ShowVersion(const Context &ctx) {
+	if (ctx.preview.showVersion) {
+		ctx.preview.showVersion();
+		return Result::Handled;
+	}
+	return HistoryView::ShowVersionBox(ctx.controller)
+		? Result::Handled
+		: Result::NotFound;
+}
+
 } // namespace
 
 void RegisterSettingsHandlers(Router &router) {
+	router.add(
+		u"version"_q,
+		{ .action = CodeBlock{ ShowVersion }, .requiresAuth = false });
+
 	router.add(u"settings"_q, {
 		.path = QString(),
 		.action = SettingsSection{ ::Settings::MainId() },

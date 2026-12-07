@@ -13,6 +13,7 @@ namespace Core::DeepLinks {
 
 struct PreviewHandlers {
 	Fn<bool(::Settings::Type, const QString&)> showSettingsControl;
+	Fn<void()> showVersion;
 };
 
 } // namespace Core::DeepLinks

@@ -943,6 +943,10 @@ void PinnedWidget::listAddTranslatedItems(
 	not_null<TranslateTracker*> tracker) {
 }
 
+PreviewDestination PinnedWidget::listSendDestination() {
+	return { _thread };
+}
+
 Ui::ElasticScroll *PinnedWidget::listScrollArea() const {
 	return _scroll.get();
 }

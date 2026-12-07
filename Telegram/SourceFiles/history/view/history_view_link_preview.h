@@ -9,8 +9,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "core/deep_links/deep_links_preview.h"
 #include "crl/crl_time.h"
+#include "data/data_msg_id.h"
 
 #include <variant>
+
+namespace Data {
+class Thread;
+} // namespace Data
 
 namespace Ui {
 class ElasticScroll;
@@ -24,12 +29,18 @@ namespace HistoryView {
 
 class PreviewTooltip;
 
+struct PreviewDestination {
+	Data::Thread *thread = nullptr;
+	MsgId repliesRootId = 0;
+};
+
 class LinkPreview final {
 public:
 	[[nodiscard]] Core::DeepLinks::PreviewHandlers handlers(
 		not_null<QWidget*> source,
 		Ui::ElasticScroll *scroll,
 		Window::SessionController *controller,
+		PreviewDestination destination,
 		QPoint globalPoint);
 
 private:
@@ -50,6 +61,12 @@ private:
 		not_null<Window::SessionController*> controller,
 		QPoint globalPoint,
 		Setting setting);
+	void showVersion(
+		not_null<QWidget*> source,
+		not_null<Ui::ElasticScroll*> scroll,
+		not_null<Window::SessionController*> controller,
+		PreviewDestination destination,
+		QPoint globalPoint);
 	void showTooltip(
 		not_null<QWidget*> source,
 		not_null<PreviewTooltip*> tooltip,

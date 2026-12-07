@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_link_preview.h"
 
+#include "data/data_thread.h"
 #include "history/view/history_view_preview_tooltip.h"
 #include "settings/settings_common_session.h"
 #include "ui/widgets/elastic_scroll.h"
@@ -60,11 +61,14 @@ Core::DeepLinks::PreviewHandlers LinkPreview::handlers(
 		not_null<QWidget*> source,
 		Ui::ElasticScroll *scroll,
 		Window::SessionController *controller,
+		PreviewDestination destination,
 		QPoint globalPoint) {
 	if (!scroll || !controller) {
 		return {};
 	}
 	const auto weak = base::make_weak(controller);
+	const auto thread = base::make_weak(destination.thread);
+	const auto rootId = destination.repliesRootId;
 	const auto ready = [owner = QPointer(source.get()),
 			area = QPointer(scroll),
 			weak] {
@@ -83,6 +87,16 @@ Core::DeepLinks::PreviewHandlers LinkPreview::handlers(
 				controller,
 				globalPoint,
 				{ section, id });
+		},
+		.showVersion = [=, this] {
+			if (ready()) {
+				showVersion(
+					source,
+					scroll,
+					controller,
+					{ thread.get(), rootId },
+					globalPoint);
+			}
 		},
 	};
 }

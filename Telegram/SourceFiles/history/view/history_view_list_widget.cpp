@@ -5635,6 +5635,7 @@ void ListWidget::mouseActionFinish(
 				this,
 				scroll,
 				controllerOrNull(),
+				_delegate->listSendDestination(),
 				globalPosition);
 		}
 		mouseActionCancel();

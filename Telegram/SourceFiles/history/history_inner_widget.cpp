@@ -2641,6 +2641,7 @@ void HistoryInner::mouseActionFinish(
 			this,
 			_scroll,
 			_controller,
+			{ _history->peer->amMonoforumAdmin() ? nullptr : _history.get() },
 			screenPos);
 		mouseActionCancel();
 		ActivateClickHandler(

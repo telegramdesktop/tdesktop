@@ -34,3 +34,10 @@ historySettingsPreviewInset: 8px;
 historySettingsPreviewActionsGap: 4px;
 historySettingsPreviewTitleOffset: 2px;
 historySettingsPreviewAnchorGap: 7px;
+
+historyVersionPreviewButton: IconButton(boxTitleClose) {
+	width: 36px;
+	height: 36px;
+	rippleAreaPosition: point(0px, 0px);
+	rippleAreaSize: 36px;
+}

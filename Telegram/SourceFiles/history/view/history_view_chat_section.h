@@ -260,6 +260,7 @@ public:
 		Ui::ChatPaintContextArgs &&args) override;
 	base::unique_qptr<Ui::PopupMenu> listFillSenderUserpicMenu(
 		PeerId userpicPeerId) override;
+	PreviewDestination listSendDestination() override;
 	Ui::ElasticScroll *listScrollArea() const override;
 	bool listShowForumThreadBars() const override;
 
