@@ -144,12 +144,14 @@ void NewsList::saveSources(
 		Fn<void()> visit) {
 	markSourcesShown();
 	const auto block = _block.data();
+	block->setEnabled(false);
 	_controller->session().api().newsSettings().saveSources(
 		excludeArchive,
 		std::move(filterIds),
 		std::move(visit),
 		crl::guard(block, [=](const MTP::Error &error) {
 			_blockSaving = false;
+			block->setEnabled(true);
 			MTP::ShowErrorFallback(_controller->uiShow(), error);
 		}));
 }

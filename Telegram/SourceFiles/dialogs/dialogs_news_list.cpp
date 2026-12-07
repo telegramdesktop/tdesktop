@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_peer.h"
 #include "data/data_peer_values.h"
 #include "data/data_session.h"
+#include "dialogs/ui/chat_search_empty.h"
 #include "dialogs/ui/dialogs_news_row.h"
 #include "dialogs/dialogs_news_ad.h"
 #include "dialogs/dialogs_news_hidden_card.h"
@@ -210,10 +211,15 @@ void NewsList::start() {
 	if (_feed) {
 		return;
 	}
-	_feed = std::make_unique<Api::NewsFeed>(
+	installFeed(std::make_unique<Api::NewsFeed>(
 		&_controller->session(),
 		_type,
-		_query);
+		_query));
+	checkPreload();
+}
+
+void NewsList::installFeed(std::unique_ptr<Api::NewsFeed> feed) {
+	_feed = std::move(feed);
 	_readMetrics = std::make_unique<HistoryView::ReadMetricsTracker>(
 		&_controller->session(),
 		[=](not_null<HistoryItem*> item) {
@@ -225,7 +231,9 @@ void NewsList::start() {
 	}, _dataLifetime);
 	_feed->pages(
 	) | rpl::on_next([=](const Api::NewsFeedPage &page) {
-		applyPage(page);
+		if (!_pendingFeed) {
+			applyPage(page);
+		}
 	}, _dataLifetime);
 	subscribeToUpdates();
 	if (_type == Api::NewsFeedType::ForYou && !_query.isEmpty()) {
@@ -245,7 +253,37 @@ void NewsList::start() {
 		setupTranslator();
 	}
 	requestAds();
-	checkPreload();
+}
+
+void NewsList::reload() {
+	if (!_feed) {
+		return;
+	}
+	_pendingFeed = std::make_unique<Api::NewsFeed>(
+		&_controller->session(),
+		_type,
+		_query);
+	_pendingFeed->pages(
+	) | rpl::on_next([=](const Api::NewsFeedPage &page) {
+		applyReloaded(page);
+	}, _dataLifetime);
+	dropPendingRead();
+	_receivedPage = false;
+	_issuedLimit = 0;
+	retryLoading();
+}
+
+void NewsList::applyReloaded(const Api::NewsFeedPage &page) {
+	if (!page.units && !_pendingFeed->full()) {
+		return;
+	}
+	auto feed = base::take(_pendingFeed);
+	const auto limit = _issuedLimit;
+	resetData();
+	_scrollToRequests.fire(0);
+	installFeed(std::move(feed));
+	_issuedLimit = limit;
+	applyPage(page);
 }
 
 void NewsList::search(const QString &query) {
@@ -917,7 +955,7 @@ bool NewsList::admitLiveItem(not_null<HistoryItem*> item) {
 		|| _byItem.contains(item)
 		|| !IsLivePost(item)) {
 		return false;
-	} else if (!_rawOldest && !_feed->full()) {
+	} else if (_pendingFeed || (!_rawOldest && !_feed->full())) {
 		if (!ranges::contains(_pendingLive, item)) {
 			_pendingLive.push_back(item);
 		}
@@ -1157,18 +1195,27 @@ void NewsList::removeRow(not_null<Ui::NewsRow*> row) {
 }
 
 void NewsList::clearData() {
+	resetData();
+	_pendingLive.clear();
+	refreshShownPeers();
+	refreshEmpty();
+	resizeToWidth(width());
+	update();
+}
+
+void NewsList::resetData() {
 	_menu = nullptr;
 	_menuRow = nullptr;
 	dropPendingRead();
 	_dataLifetime.destroy();
 	_feed = nullptr;
+	_pendingFeed = nullptr;
 	_ads = nullptr;
 	_translator = nullptr;
 	_adsReach = 0;
 	_readMetrics = nullptr;
 	_readMetricsQueued = false;
 	_timeTimer.cancel();
-	_pendingLive.clear();
 	releaseDislikes();
 	_hidden.clear();
 	_dirtyRows.clear();
@@ -1203,10 +1250,6 @@ void NewsList::clearData() {
 	_sampleUnits = 0;
 	_sampleRows = 0;
 	_rows.clear();
-	refreshShownPeers();
-	refreshEmpty();
-	resizeToWidth(width());
-	update();
 }
 
 void NewsList::requestAds() {
@@ -1850,12 +1893,27 @@ void NewsList::refreshEmpty() {
 		return;
 	} else if (_empty) {
 		return;
+	} else if (!forYou) {
+		auto added = object_ptr<SearchEmpty>(
+			this,
+			SearchEmptyIcon::NoResults,
+			tr::lng_news_empty(tr::marked));
+		const auto raw = added.data();
+		raw->setMinimalHeight(st::recentPeersEmptyHeightMin);
+		raw->move(0, _topSkip);
+		raw->events(
+		) | rpl::filter([](not_null<QEvent*> e) {
+			return (e->type() == QEvent::Show);
+		}) | rpl::on_next([=] {
+			raw->animate();
+		}, raw->lifetime());
+		_empty = std::move(added);
+		_empty->show();
+		return;
 	}
-	_empty.create(
+	_empty = object_ptr<Ui::FlatLabel>(
 		this,
-		(!forYou
-			? tr::lng_news_empty()
-			: _query.isEmpty()
+		(_query.isEmpty()
 			? tr::lng_news_for_you_empty()
 			: tr::lng_news_search_empty()),
 		st::dialogsEmptyLabel);
@@ -1947,15 +2005,16 @@ void NewsList::refreshShownPeers() {
 }
 
 void NewsList::checkPreload() {
-	if (!_autoLoad || !_feed || _feed->full()) {
+	const auto feed = _pendingFeed ? _pendingFeed.get() : _feed.get();
+	if (!_autoLoad || !feed || feed->full()) {
 		return;
-	} else if (_feed->loading()) {
+	} else if (feed->loading()) {
 		_autoLoad = false;
 		return;
 	} else if (!_query.isEmpty()) {
 		if (_visibleBottom >= height()) {
 			_autoLoad = false;
-			_feed->requestNext();
+			feed->requestNext();
 		}
 		return;
 	} else if (readingHeight() <= 0
@@ -1965,10 +2024,10 @@ void NewsList::checkPreload() {
 		return;
 	}
 	const auto ahead = HalfScreens(kLoadAheadHalfScreens, viewportHeight());
-	if (rowsBottom() - _visibleBottom < ahead) {
+	if (_pendingFeed || rowsBottom() - _visibleBottom < ahead) {
 		_issuedLimit = portionLimit();
 		_autoLoad = false;
-		_feed->requestNext(_issuedLimit);
+		feed->requestNext(_issuedLimit);
 	}
 }
 
@@ -2196,6 +2255,10 @@ int NewsList::resizeGetHeight(int newWidth) {
 	}
 	if (_empty) {
 		_saveBottomPadding = 0;
+		if (!forYou) {
+			_empty->resizeToWidth(newWidth);
+			return _topSkip + _empty->height();
+		}
 		_empty->resizeToWidth(
 			std::max(newWidth - 2 * st::dialogsEmptySkip, 0));
 		return _topSkip + st::dialogsEmptyHeight;

@@ -624,14 +624,7 @@ void NewsSection::showSettingsSaved() {
 }
 
 void NewsSection::reloadAdded() {
-	const auto &[scroll, list] = _lists[1];
-	if (!list->_feed) {
-		return;
-	}
-	list->clearData();
-	scroll->scrollToY(0);
-	list->_autoLoad = true;
-	list->start();
+	_lists[1].list->reload();
 }
 
 void NewsSection::setupList(int index, Api::NewsFeedType type) {

@@ -33,7 +33,6 @@ class ReadMetricsTracker;
 
 namespace Ui {
 class ElasticScroll;
-class FlatLabel;
 class PopupMenu;
 } // namespace Ui
 
@@ -123,6 +122,9 @@ private:
 	};
 	using Rows = std::vector<std::unique_ptr<Ui::NewsRow>>;
 
+	void installFeed(std::unique_ptr<Api::NewsFeed> feed);
+	void reload();
+	void applyReloaded(const Api::NewsFeedPage &page);
 	void subscribeToUpdates();
 	void setupTranslator();
 	void queueTranslate();
@@ -192,6 +194,7 @@ private:
 	void placeRow(not_null<Ui::NewsRow*> row);
 	void removeRow(not_null<Ui::NewsRow*> row);
 	void clearData();
+	void resetData();
 
 	void requestAds();
 	[[nodiscard]] int placeAd(int row, int posts, int top, int newWidth);
@@ -267,6 +270,7 @@ private:
 	const Api::NewsFeedType _type;
 	const int _topSkip = 0;
 	std::unique_ptr<Api::NewsFeed> _feed;
+	std::unique_ptr<Api::NewsFeed> _pendingFeed;
 	std::unique_ptr<Ads> _ads;
 	std::unique_ptr<NewsTranslator> _translator;
 	QString _query;
@@ -296,7 +300,7 @@ private:
 	Ui::NewsRow *_blockAfter = nullptr;
 	FullMsgId _offerItem;
 	Anchor _anchor;
-	object_ptr<Ui::FlatLabel> _empty = { nullptr };
+	object_ptr<Ui::RpWidget> _empty = { nullptr };
 	object_ptr<NewsSettingsBlock> _block = { nullptr };
 	base::unique_qptr<Ui::PopupMenu> _menu;
 	base::has_weak_ptr _menuGuard;
