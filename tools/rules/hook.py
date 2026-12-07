@@ -27,6 +27,10 @@ QT_TIMER = re.compile(r"\bQTimer\b")
 QUOTED_INCLUDE = re.compile(r'\s*#\s*include\s*(?=\0)')
 QT_TIMER_HEADER = re.compile(r'"(?:[^"\n]*/)?QTimer"')
 QT_TIMER_DIAGNOSTIC = "QTimer is banned -- use base::Timer from base/timer.h."
+MIDDLE_DOT = "\u00B7"
+MIDDLE_DOT_DIAGNOSTIC = (
+    r"Replace literal U+00B7 with \u00B7 in C++ string or character literals."
+    " In a raw string, concatenate an ordinary literal containing the escape.")
 ALPHA_SETTER = re.compile(r"(?:[.]|->)\s*(setAlphaF?)\s*\(")
 ALPHA_SUGGESTION = (
     "For a QColor copy, consider const auto tinted = anim::with_alpha(color, factor)."
@@ -191,6 +195,9 @@ def check_edit(payload, path):
     for name, into in found:
         print(f"{name} is banned in this repository -- write {into} instead.",
             file=sys.stderr)
+    if MIDDLE_DOT in text:
+        found.append(True)
+        print(MIDDLE_DOT_DIAGNOSTIC, file=sys.stderr)
     if any(uses_qtimer(line, masked)
             for line, masked in zip(text.split("\n"), code.split("\n"))):
         found.append(True)
@@ -292,6 +299,9 @@ def staged():
                 print(f"{path}:{number}: warning: {setter[1]}()."
                     f" {ALPHA_SUGGESTION}", file=sys.stderr)
         for number, line in lines:
+            if MIDDLE_DOT in line:
+                print(f"{path}:{number}: {MIDDLE_DOT_DIAGNOSTIC}", file=sys.stderr)
+                bad += 1
             if uses_qtimer(line, code_lines[number - 1]):
                 print(f"{path}:{number}: {QT_TIMER_DIAGNOSTIC}", file=sys.stderr)
                 bad += 1

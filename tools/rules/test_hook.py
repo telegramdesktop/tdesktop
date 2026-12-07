@@ -748,6 +748,20 @@ class StagedHook(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("a.cpp:2: qMax is banned -- write std::max", why)
 
+    def test_middle_dot_checks_added_lines_in_the_index(self):
+        original = 'auto old = u"\u00B7";\n'
+        literal = 'auto added = u"\u00B7";\n'
+        escaped = 'auto added = u"\\u00B7";\n'
+        self.repo.commit({"a.cpp": original})
+        self.repo.put({"a.cpp": original + literal})
+        (Path(self.repo.path) / "a.cpp").write_text(original + escaped)
+        code, why = self.repo.staged()
+        self.assertEqual(code, 1, why)
+        self.assertIn(r"a.cpp:2: Replace literal U+00B7 with \u00B7", why)
+        self.repo.git("add", "a.cpp")
+        code, why = self.repo.staged()
+        self.assertEqual(code, 0, why)
+
     def test_qtimer_checks_only_added_lines_in_the_index(self):
         name = "a.cpp"
         original = "QTimer legacy;\n"
