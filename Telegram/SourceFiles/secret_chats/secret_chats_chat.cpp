@@ -3072,7 +3072,9 @@ void Chat::sendTyping(bool typing) {
 	_api.request(
 		MTPmessages_SetEncryptedTyping(
 			inputChat(),
-			MTP_bool(typing))).send();
+			MTP_bool(typing))).done([] {
+	}).fail([] {
+	}).handleAllErrors().send();
 }
 
 void Chat::applyTyping() {
