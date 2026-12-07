@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_lifetime.h"
+#include "secret_chats/secret_chats_media_tl.h"
 #include "secret_chats/secret_chats_search_text.h"
 #include "storage/details/storage_secret_chat_log.h"
 #include "storage/storage_account.h"
@@ -76,6 +77,53 @@ void ApplyHistoryPayload(HistoryRecord &record, const QByteArray &payload) {
 }
 
 } // namespace
+
+std::optional<FileSecret> Chat::readFileSecret(
+		Storage::details::DeletionTarget target,
+		uint64 remoteId) const {
+	auto record = readHead(target.msgId);
+	if (!record
+		|| record->randomId != target.randomId
+		|| ExpiredAt(record->destroyAt, base::unixtime::now())
+		|| session().local().secretChatRecordDenied(id(), target.msgId)) {
+		return std::nullopt;
+	}
+	auto payloads = _owner->loadHistoryPayloads(
+		id(),
+		{{
+		target.msgId,
+		{
+			.offset = record->payloadOffset,
+			.seq = record->payloadSeq,
+			.mac = record->payloadMac,
+		},
+	}});
+	if (!payloads || payloads->empty()) {
+		return std::nullopt;
+	}
+	const auto wipe = gsl::finally([&] {
+		WipeRecord(*record);
+		for (auto &payload : *payloads) {
+			WipeAndClear(payload);
+		}
+	});
+	ApplyHistoryPayload(*record, payloads->front());
+	if (record->payloadUnreadable
+		|| !record->file.valid()
+		|| record->file.id != remoteId) {
+		return std::nullopt;
+	}
+	const auto media = ParseMedia(record->mediaTl);
+	auto fields = media ? ReadFileFields(*media) : std::nullopt;
+	if (!fields) {
+		return std::nullopt;
+	}
+	return FileSecret{
+		.key = std::move(fields->key),
+		.iv = std::move(fields->iv),
+		.size = fields->size,
+	};
+}
 
 void Chat::ensurePayloadAt(int index) {
 	ensurePayloads(index, index);

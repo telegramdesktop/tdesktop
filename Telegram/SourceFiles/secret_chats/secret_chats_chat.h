@@ -149,6 +149,9 @@ public:
 	[[nodiscard]] std::optional<HistoryRecord> recordHead(MsgId msgId) const {
 		return readHead(msgId.bare);
 	}
+	[[nodiscard]] std::optional<FileSecret> readFileSecret(
+		Storage::details::DeletionTarget target,
+		uint64 remoteId) const;
 	void loadAllPayloadsForTest();
 	void unloadAllPayloadsForTest();
 	[[nodiscard]] QByteArray outboxWrapper(const OutboxOp &op) const;

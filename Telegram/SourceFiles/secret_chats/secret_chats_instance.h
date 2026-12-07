@@ -14,6 +14,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_encryption.h"
 #include "storage/details/storage_secret_chat_records.h"
 
+#include <deque>
+
 namespace Core::SecretChatsSelftests {
 struct Access;
 } // namespace Core::SecretChatsSelftests
@@ -217,6 +219,8 @@ public:
 	}
 
 private:
+	void evictFileSecret(uint64 fileId);
+
 	void start();
 	friend struct Core::SecretChatsSelftests::Access;
 	friend class Chat;
@@ -267,13 +271,15 @@ private:
 	mtpRequestId _dhRequestId = 0;
 
 	struct RegisteredFile {
-		FileSecret secret;
+		bytes::vector secretHash;
 		SecretChatId chatId;
 		Storage::details::DeletionTarget target;
 		uint64 remoteId = 0;
 		TimeId destroyAt = 0;
 	};
-	base::flat_map<uint64, RegisteredFile> _fileSecrets;
+	base::flat_map<uint64, RegisteredFile> _registeredFiles;
+	base::flat_map<uint64, FileSecret> _fileSecrets;
+	std::deque<uint64> _fileSecretOrder;
 
 	std::vector<
 		std::unique_ptr<

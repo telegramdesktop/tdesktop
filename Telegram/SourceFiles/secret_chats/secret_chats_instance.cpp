@@ -133,8 +133,8 @@ Instance::~Instance() {
 		RemoveSendTempFile(send->tempPath);
 	}
 	for (auto &[fileId, file] : _fileSecrets) {
-		WipeAndClear(file.secret.key);
-		WipeAndClear(file.secret.iv);
+		WipeAndClear(file.key);
+		WipeAndClear(file.iv);
 	}
 }
 
@@ -895,7 +895,7 @@ Chat *Instance::chatByRawId(int32 rawId) const {
 void Instance::wipeChatMedia(SecretChatId id) {
 	_session->data().removeSecretChatMediaCache(id);
 	auto files = std::vector<uint64>();
-	for (const auto &[fileId, file] : _fileSecrets) {
+	for (const auto &[fileId, file] : _registeredFiles) {
 		if (file.chatId == id) {
 			files.push_back(fileId);
 		}

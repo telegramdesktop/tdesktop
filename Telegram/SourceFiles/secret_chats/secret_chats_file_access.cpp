@@ -15,6 +15,19 @@
 
 namespace SecretChats {
 
+namespace {
+
+constexpr auto kMaxResidentFileSecrets = 32;
+
+[[nodiscard]] bytes::vector FileSecretHash(const FileSecret &secret) {
+	return openssl::Sha256(
+		bytes::make_span(secret.key),
+		bytes::make_span(secret.iv),
+		bytes::object_as_span(&secret.size));
+}
+
+} // namespace
+
 bool ExpiredItem(not_null<const HistoryItem*> item) {
 	return item->history()->peer->isSecretChat()
 		&& ExpiredAt(item->ttlDestroyAt(), base::unixtime::now());
@@ -50,8 +63,8 @@ uint64 Instance::localFileId(
 }
 
 uint64 Instance::remoteFileId(uint64 localId) const {
-	const auto i = _fileSecrets.find(localId);
-	return (i != end(_fileSecrets)) ? i->second.remoteId : 0;
+	const auto i = _registeredFiles.find(localId);
+	return (i != end(_registeredFiles)) ? i->second.remoteId : 0;
 }
 
 bool Instance::registerFileSecret(
@@ -71,31 +84,38 @@ bool Instance::registerFileSecret(
 		return false;
 	}
 	const auto localId = localFileId(chatId, target);
-	const auto i = _fileSecrets.find(localId);
-	if (i != end(_fileSecrets)) {
+	auto hash = FileSecretHash(secret);
+	const auto i = _registeredFiles.find(localId);
+	if (i != end(_registeredFiles)) {
 		const auto &bound = i->second;
 		if (bound.chatId != chatId
 			|| bound.target != target
 			|| bound.remoteId != fileId
-			|| bound.secret.key != secret.key
-			|| bound.secret.iv != secret.iv
-			|| bound.secret.size != secret.size) {
+			|| bound.secretHash != hash) {
 			WipeAndClear(secret.key);
 			WipeAndClear(secret.iv);
 			return false;
 		}
-		if (i->second.destroyAt > 0
-			&& (destroyAt <= 0 || i->second.destroyAt < destroyAt)) {
-			destroyAt = i->second.destroyAt;
+		if (bound.destroyAt > 0
+			&& (destroyAt <= 0 || bound.destroyAt < destroyAt)) {
+			destroyAt = bound.destroyAt;
 		}
 		i->second.destroyAt = destroyAt;
+	} else {
+		_registeredFiles.emplace(
+			localId,
+			RegisteredFile{
+				std::move(hash), chatId, target, fileId, destroyAt });
+	}
+	if (_fileSecrets.contains(localId)) {
 		WipeAndClear(secret.key);
 		WipeAndClear(secret.iv);
 	} else {
-		_fileSecrets.emplace(
-			localId,
-			RegisteredFile{
-				std::move(secret), chatId, target, fileId, destroyAt });
+		if (_fileSecrets.size() == kMaxResidentFileSecrets) {
+			evictFileSecret(_fileSecretOrder.front());
+		}
+		_fileSecrets.emplace(localId, std::move(secret));
+		_fileSecretOrder.push_back(localId);
 	}
 	_session->data().secretDocument(localId)->setSecretExpiration(destroyAt);
 	_session->data().secretPhoto(localId)->setSecretExpiration(destroyAt);
@@ -103,8 +123,8 @@ bool Instance::registerFileSecret(
 }
 
 void Instance::setFileExpiration(uint64 fileId, TimeId destroyAt) {
-	const auto i = _fileSecrets.find(fileId);
-	if (i != end(_fileSecrets)
+	const auto i = _registeredFiles.find(fileId);
+	if (i != end(_registeredFiles)
 		&& destroyAt > 0
 		&& (!i->second.destroyAt
 			|| destroyAt < i->second.destroyAt)) {
@@ -115,33 +135,55 @@ void Instance::setFileExpiration(uint64 fileId, TimeId destroyAt) {
 }
 
 bool Instance::fileAccessible(uint64 fileId) const {
-	const auto i = _fileSecrets.find(fileId);
-	return i != end(_fileSecrets)
+	const auto i = _registeredFiles.find(fileId);
+	return i != end(_registeredFiles)
 		&& !ExpiredAt(i->second.destroyAt, base::unixtime::now())
 		&& _session->data().secretDocument(fileId)->mediaAccessible()
 		&& _session->data().secretPhoto(fileId)->mediaAccessible();
 }
 
 std::optional<FileSecret> Instance::fileSecret(uint64 fileId) const {
-	const auto i = _fileSecrets.find(fileId);
-	return (i != end(_fileSecrets) && fileAccessible(fileId))
-		? std::make_optional(i->second.secret)
+	if (!fileAccessible(fileId)) {
+		return std::nullopt;
+	}
+	if (const auto i = _fileSecrets.find(fileId); i != end(_fileSecrets)) {
+		return i->second;
+	}
+	const auto &bound = _registeredFiles.find(fileId)->second;
+	const auto chat = chatByRawId(rawIdFromSecretChatId(bound.chatId));
+	auto result = chat
+		? chat->readFileSecret(bound.target, bound.remoteId)
 		: std::nullopt;
+	if (result && FileSecretHash(*result) != bound.secretHash) {
+		WipeAndClear(result->key);
+		WipeAndClear(result->iv);
+		return std::nullopt;
+	}
+	return result;
 }
 
 std::optional<SecretChatId> Instance::fileSecretChat(uint64 fileId) const {
-	const auto i = _fileSecrets.find(fileId);
-	return (i != end(_fileSecrets) && fileAccessible(fileId))
+	if (!fileAccessible(fileId)) {
+		return std::nullopt;
+	}
+	const auto i = _registeredFiles.find(fileId);
+	return (i != end(_registeredFiles))
 		? std::make_optional(i->second.chatId)
 		: std::nullopt;
 }
 
 void Instance::releaseFileSecret(uint64 fileId) {
+	_registeredFiles.remove(fileId);
+	evictFileSecret(fileId);
+}
+
+void Instance::evictFileSecret(uint64 fileId) {
 	const auto i = _fileSecrets.find(fileId);
 	if (i != end(_fileSecrets)) {
-		WipeAndClear(i->second.secret.key);
-		WipeAndClear(i->second.secret.iv);
+		WipeAndClear(i->second.key);
+		WipeAndClear(i->second.iv);
 		_fileSecrets.erase(i);
+		std::erase(_fileSecretOrder, fileId);
 	}
 }
 
