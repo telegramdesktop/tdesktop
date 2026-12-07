@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/ui_integration.h" // TextContext
 #include "data/components/credits.h"
+#include "data/stickers/data_custom_emoji.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_forum_topic.h"
@@ -25,14 +26,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
-#include "data/stickers/data_custom_emoji.h"
+#include "history/view/history_view_group_call_bar.h" // GenerateUserpics...
 #include "history/history.h"
 #include "history/history_item_helpers.h" // GetErrorForSending.
-#include "history/view/history_view_group_call_bar.h" // GenerateUserpics...
 #include "info/channel_statistics/earn/earn_icons.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
-#include "qr/qr_generate.h"
 #include "settings/settings_credits_graphics.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/boxes/edit_invite_link.h"
@@ -41,20 +40,22 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/invite_link_buttons.h"
 #include "ui/controls/invite_link_label.h"
 #include "ui/controls/userpic_button.h"
-#include "ui/painter.h"
-#include "ui/rect.h"
 #include "ui/text/custom_emoji_helper.h"
 #include "ui/text/format_values.h"
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
-#include "ui/vertical_list.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/wrap/padding_wrap.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
+#include "ui/painter.h"
+#include "ui/rect.h"
+#include "ui/vertical_list.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_boxes.h"
+#include "styles/style_chat_helpers.h"
 #include "styles/style_credits.h"
 #include "styles/style_dialogs.h"
 #include "styles/style_giveaway.h"
@@ -71,8 +72,6 @@ namespace {
 
 constexpr auto kFirstPage = 20;
 constexpr auto kPerPage = 100;
-// constexpr auto kShareQrSize = 768;
-// constexpr auto kShareQrPadding = 16;
 constexpr auto kMaxShownJoined = 3;
 
 using LinkData = Api::InviteLink;
@@ -295,111 +294,6 @@ private:
 [[nodiscard]] bool ClosingLinkBox(const LinkData &updated, bool revoked) {
 	return updated.link.isEmpty() || (!revoked && updated.revoked);
 }
-
-#if 0
-
-QImage QrExact(const Qr::Data &data, int pixel, QColor color) {
-	const auto image = [](int size) {
-		auto result = QImage(
-			size,
-			size,
-			QImage::Format_ARGB32_Premultiplied);
-		result.fill(Qt::transparent);
-		{
-			QPainter p(&result);
-			const auto skip = size / 12;
-			const auto logoSize = size - 2 * skip;
-			p.drawImage(
-				skip,
-				skip,
-				Window::LogoNoMargin().scaled(
-					logoSize,
-					logoSize,
-					Qt::IgnoreAspectRatio,
-					Qt::SmoothTransformation));
-		}
-		return result;
-	};
-	return Qr::ReplaceCenter(
-		Qr::Generate(data, pixel, color),
-		image(Qr::ReplaceSize(data, pixel)));
-}
-
-QImage Qr(const Qr::Data &data, int pixel, int max = 0) {
-	Expects(data.size > 0);
-
-	if (max > 0 && data.size * pixel > max) {
-		pixel = std::max(max / data.size, 1);
-	}
-	return QrExact(data, pixel * style::DevicePixelRatio(), st::windowFg->c);
-}
-
-QImage Qr(const QString &text, int pixel, int max) {
-	return Qr(Qr::Encode(text), pixel, max);
-}
-
-QImage QrForShare(const QString &text) {
-	const auto data = Qr::Encode(text);
-	const auto size = (kShareQrSize - 2 * kShareQrPadding);
-	const auto image = QrExact(data, size / data.size, Qt::black);
-	auto result = QImage(
-		kShareQrPadding * 2 + image.width(),
-		kShareQrPadding * 2 + image.height(),
-		QImage::Format_ARGB32_Premultiplied);
-	result.fill(Qt::white);
-	{
-		auto p = QPainter(&result);
-		p.drawImage(kShareQrPadding, kShareQrPadding, image);
-	}
-	return result;
-}
-
-void QrBox(
-		not_null<Ui::GenericBox*> box,
-		const QString &link,
-		rpl::producer<QString> title,
-		rpl::producer<QString> about,
-		Fn<void(QImage, std::shared_ptr<Ui::Show>)> share) {
-	box->setTitle(std::move(title));
-
-	box->addButton(tr::lng_about_done(), [=] { box->closeBox(); });
-
-	const auto copyCallback = [=, show = box->uiShow()] {
-		share(QrForShare(link), show);
-	};
-
-	const auto qr = Qr(
-		link,
-		st::inviteLinkQrPixel,
-		st::boxWidth - st::boxRowPadding.left() - st::boxRowPadding.right());
-	const auto size = qr.width() / style::DevicePixelRatio();
-	const auto height = st::inviteLinkQrSkip * 2 + size;
-	const auto container = box->addRow(
-		object_ptr<Ui::BoxContentDivider>(box, height),
-		st::inviteLinkQrMargin);
-	const auto button = Ui::CreateChild<Ui::AbstractButton>(container);
-	button->resize(size, size);
-	button->paintRequest(
-	) | rpl::on_next([=] {
-		QPainter(button).drawImage(QRect(0, 0, size, size), qr);
-	}, button->lifetime());
-	container->widthValue(
-	) | rpl::on_next([=](int width) {
-		button->move((width - size) / 2, st::inviteLinkQrSkip);
-	}, button->lifetime());
-	button->setClickedCallback(copyCallback);
-
-	box->addRow(
-		object_ptr<Ui::FlatLabel>(
-			box,
-			std::move(about),
-			st::boxLabel),
-		st::inviteLinkQrValuePadding);
-
-	box->addLeftButton(tr::lng_group_invite_context_copy(), copyCallback);
-}
-
-#endif
 
 Controller::Controller(
 	not_null<PeerData*> peer,
@@ -716,16 +610,12 @@ void Controller::setupAboveJoinedWidget() {
 			auto p = QPainter(&userpic);
 			emptyUserpic.paintCircle(p, 0, 0, st.photoSize, st.photoSize);
 
-			auto svg = QSvgRenderer(u":/gui/links_subscription.svg"_q);
 			const auto size = st.photoSize / 4. * 3.;
-			const auto r = QRectF(
+			PaintSubscriptionBadge(p, QRectF(
 				(st.photoSize - size) / 2.,
 				(st.photoSize - size) / 2.,
 				size,
-				size);
-			p.setPen(st::historyPeerUserpicFg);
-			p.setBrush(Qt::NoBrush);
-			svg.render(&p, r);
+				size));
 		}
 		name->setMarkedText(
 			st.nameStyle,
@@ -1204,6 +1094,32 @@ Main::Session &SingleRowController::session() const {
 
 } // namespace
 
+void PaintSubscriptionBadge(QPainter &p, const QRectF &rect) {
+	const auto part = [&](
+			const QString &file,
+			std::optional<QRectF> clip) {
+		auto svg = QSvgRenderer(file);
+		if (clip) {
+			p.save();
+			p.setClipRect(*clip, Qt::IntersectClip);
+		}
+		svg.render(&p, rect);
+		if (clip) {
+			p.restore();
+		}
+	};
+	const auto band = [&](qreal from, qreal till) {
+		return QRectF(
+			rect.x(),
+			rect.y() + rect.height() * from,
+			rect.width(),
+			rect.height() * (till - from));
+	};
+	part(u":/gui/links_subscription_arc.svg"_q, band(0., 37. / 72.));
+	part(u":/gui/links_subscription_dashes.svg"_q, band(28. / 72., 1.));
+	part(u":/gui/links_subscription.svg"_q, std::nullopt);
+}
+
 bool IsExpiredLink(const Api::InviteLink &data, TimeId now) {
 	return (data.expireDate > 0 && data.expireDate <= now)
 		|| (data.usageLimit > 0 && data.usageLimit <= data.usage);
@@ -1455,7 +1371,11 @@ void AddPermanentLinkBlock(
 
 void CopyInviteLink(std::shared_ptr<Ui::Show> show, const QString &link) {
 	QGuiApplication::clipboard()->setText(link);
-	show->showToast(tr::lng_group_invite_copied(tr::now));
+	show->showToast({
+		.text = { tr::lng_group_invite_copied(tr::now) },
+		.iconLottie = u"toast/voip_invite"_q,
+		.iconLottieSize = st::toastLottieIconSize,
+	});
 }
 
 object_ptr<Ui::BoxContent> ShareInviteLinkBox(
@@ -1480,9 +1400,15 @@ object_ptr<Ui::BoxContent> ShareInviteLinkBox(
 
 	auto copyCallback = [=] {
 		QGuiApplication::clipboard()->setText(link);
-		showToast(copied.isEmpty()
-			? tr::lng_group_invite_copied(tr::now)
-			: copied);
+		if (*box) {
+			(*box)->showToast({
+				.text = { copied.isEmpty()
+					? tr::lng_group_invite_copied(tr::now)
+					: copied },
+				.iconLottie = u"toast/voip_invite"_q,
+				.iconLottieSize = st::toastLottieIconSize,
+			});
+		}
 	};
 	auto countMessagesCallback = [=](const TextWithTags &comment) {
 		return 1;
@@ -1561,8 +1487,7 @@ object_ptr<Ui::BoxContent> InviteLinkQrBox(
 		rpl::producer<QString> about) {
 	return Box([=, t = std::move(title), a = std::move(about)](
 			not_null<Ui::GenericBox*> box) {
-		Ui::FillPeerQrBox(box, peer, link, std::move(a));
-		box->setTitle(std::move(t));
+		Ui::FillPeerQrBox(box, peer, link, std::move(a), std::move(t));
 	});
 }
 
@@ -1619,6 +1544,16 @@ object_ptr<Ui::BoxContent> EditLinkBox(
 	};
 	const auto isGroup = !peer->isBroadcast();
 	const auto isPublic = peer->isChannel() && peer->asChannel()->isPublic();
+	const auto globalRequestApproval = peer->isChannel()
+		&& peer->asChannel()->requestToJoin();
+	const auto guardBot = [&]() -> UserData* {
+		const auto channel = peer->asChannel();
+		return channel ? channel->guardBot() : nullptr;
+	}();
+	const auto guardBotUsername = guardBot ? guardBot->username() : QString();
+	const auto guardBotLink = guardBotUsername.isEmpty()
+		? QString()
+		: peer->session().createInternalLink(guardBotUsername);
 	auto object = Box([=](not_null<Ui::GenericBox*> box) {
 		const auto fill = isGroup
 			? Fn<Ui::InviteLinkSubscriptionToggle()>(nullptr)
@@ -1626,7 +1561,15 @@ object_ptr<Ui::BoxContent> EditLinkBox(
 				return Ui::FillCreateInviteLinkSubscriptionToggle(box, peer);
 			};
 		if (creating) {
-			Ui::CreateInviteLinkBox(box, fill, isGroup, isPublic, done);
+			Ui::CreateInviteLinkBox(
+				box,
+				fill,
+				isGroup,
+				isPublic,
+				globalRequestApproval,
+				guardBotUsername,
+				guardBotLink,
+				done);
 		} else {
 			Ui::EditInviteLinkBox(
 				box,
@@ -1640,6 +1583,9 @@ object_ptr<Ui::BoxContent> EditLinkBox(
 					.requestApproval = data.requestApproval,
 					.isGroup = isGroup,
 					.isPublic = isPublic,
+					.globalRequestApproval = globalRequestApproval,
+					.guardBotUsername = guardBotUsername,
+					.guardBotLink = guardBotLink,
 				},
 				done);
 		}

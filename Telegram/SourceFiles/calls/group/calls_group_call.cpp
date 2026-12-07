@@ -7,40 +7,48 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "calls/group/calls_group_call.h"
 
-#include "calls/group/calls_group_common.h"
-#include "calls/group/calls_group_messages.h"
-#include "calls/calls_instance.h"
-#include "main/session/session_show.h"
-#include "main/main_app_config.h"
-#include "main/main_session.h"
+#include "api/api_filter_updates.h"
 #include "api/api_send_progress.h"
 #include "api/api_updates.h"
 #include "apiwrap.h"
-#include "lang/lang_keys.h"
-#include "lang/lang_hardcoded.h"
-#include "boxes/peers/edit_participants_box.h" // SubscribeToMigration.
-#include "ui/text/text_utilities.h"
-#include "ui/toast/toast.h"
-#include "ui/ui_utility.h"
+#include "base/global_shortcuts.h"
+#include "base/platform/base_platform_info.h"
+#include "base/random.h"
 #include "base/unixtime.h"
+#include "boxes/peers/edit_participants_box.h" // SubscribeToMigration.
+#include "calls/broadcast/calls_broadcast_listener_player.h"
+#include "calls/broadcast/calls_broadcast_unified_player.h"
+#include "calls/group/calls_group_common.h"
+#include "calls/group/calls_group_engine.h"
+#include "calls/group/calls_group_messages.h"
+#include "calls/calls_instance.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "data/data_changes.h"
-#include "data/data_user.h"
-#include "data/data_chat.h"
 #include "data/data_channel.h"
+#include "data/data_chat.h"
 #include "data/data_group_call.h"
 #include "data/data_peer_values.h"
 #include "data/data_session.h"
-#include "base/global_shortcuts.h"
-#include "base/random.h"
+#include "data/data_user.h"
+#include "lang/lang_hardcoded.h"
+#include "lang/lang_keys.h"
+#include "main/session/session_show.h"
+#include "main/main_app_config.h"
+#include "main/main_session.h"
+#include "platform/platform_specific.h"
 #include "tde2e/tde2e_api.h"
 #include "tde2e/tde2e_integration.h"
-#include "webrtc/webrtc_video_track.h"
+#include "test/test_call_microphone.h"
+#include "ui/text/text_utilities.h"
+#include "ui/toast/toast.h"
+#include "ui/ui_utility.h"
 #include "webrtc/webrtc_create_adm.h"
 #include "webrtc/webrtc_environment.h"
+#include "webrtc/webrtc_video_track.h"
 
-#include <tgcalls/group/GroupInstanceCustomImpl.h>
+#include <macos/Sources/BroadcastAudio/BroadcastAudioCore.h>
+#include <tgcalls/group/GroupInstanceImpl.h>
 #include <tgcalls/VideoCaptureInterface.h>
 #include <tgcalls/StaticThreads.h>
 #include <QtCore/QJsonDocument>
@@ -66,15 +74,6 @@ constexpr auto kShortPollChainBlocksPerRequest = 50;
 		not_null<PeerData*> participantPeer) {
 	const auto real = call->lookupReal();
 	return real ? real->participantByPeer(participantPeer) : nullptr;
-}
-
-[[nodiscard]] double TimestampFromMsgId(mtpMsgId msgId) {
-	return msgId / double(1ULL << 32);
-}
-
-[[nodiscard]] int64 TimestampInMsFromMsgId(mtpMsgId msgId) {
-	// return (msgId * 1000) / (1ULL << 32); // Almost... But this overflows.
-	return ((msgId / (1ULL << 10)) * 1000) / (1ULL << 22);
 }
 
 [[nodiscard]] uint64 FindLocalRaisedHandRating(
@@ -135,49 +134,6 @@ using JoinClientFields = std::variant<
 
 } // namespace
 
-class GroupCall::LoadPartTask final : public tgcalls::BroadcastPartTask {
-public:
-	using Quality = tgcalls::VideoChannelDescription::Quality;
-	LoadPartTask(
-		base::weak_ptr<GroupCall> call,
-		int64 time,
-		int64 period,
-		Fn<void(tgcalls::BroadcastPart&&)> done);
-	LoadPartTask(
-		base::weak_ptr<GroupCall> call,
-		int64 time,
-		int64 period,
-		int32 videoChannel,
-		Quality videoQuality,
-		Fn<void(tgcalls::BroadcastPart&&)> done);
-
-	[[nodiscard]] int64 time() const {
-		return _time;
-	}
-	[[nodiscard]] int32 scale() const {
-		return _scale;
-	}
-	[[nodiscard]] int32 videoChannel() const {
-		return _videoChannel;
-	}
-	[[nodiscard]] Quality videoQuality() const {
-		return _videoQuality;
-	}
-
-	void done(tgcalls::BroadcastPart &&part);
-	void cancel() override;
-
-private:
-	const base::weak_ptr<GroupCall> _call;
-	const int64 _time = 0;
-	const int32 _scale = 0;
-	const int32 _videoChannel = 0;
-	const Quality _videoQuality = {};
-	Fn<void(tgcalls::BroadcastPart &&)> _done;
-	QMutex _mutex;
-
-};
-
 class GroupCall::MediaChannelDescriptionsTask final
 	: public tgcalls::RequestMediaChannelDescriptionTask {
 public:
@@ -202,23 +158,6 @@ private:
 	base::flat_set<uint32> _screenAdded;
 	std::vector<tgcalls::MediaChannelDescription> _result;
 	Fn<void(std::vector<tgcalls::MediaChannelDescription>&&)> _done;
-	QMutex _mutex;
-
-};
-
-class GroupCall::RequestCurrentTimeTask final
-	: public tgcalls::BroadcastPartTask {
-public:
-	RequestCurrentTimeTask(
-		base::weak_ptr<GroupCall> call,
-		Fn<void(int64)> done);
-
-	void done(int64 value);
-	void cancel() override;
-
-private:
-	const base::weak_ptr<GroupCall> _call;
-	Fn<void(int64)> _done;
 	QMutex _mutex;
 
 };
@@ -274,6 +213,13 @@ GroupCall::VideoTrack::VideoTrack(
 	return false;
 }
 
+bool MicrophonePermissionUndecided() {
+	return Platform::IsMac()
+		&& (Platform::GetPermissionStatus(
+			Platform::PermissionType::Microphone)
+			== Platform::PermissionStatus::CanRequest);
+}
+
 bool VideoEndpoint::rtmp() const noexcept {
 	return (id == Data::RtmpEndpointId());
 }
@@ -313,19 +259,22 @@ struct ParticipantVideoParams {
 			return false;
 		}
 		const auto &list = data.vsource_groups().v;
-		if (list.size() != was.ssrcGroups.size()) {
-			return false;
-		}
+		const auto count = int(was.ssrcGroups.size());
 		auto index = 0;
 		for (const auto &group : list) {
 			const auto equal = group.match([&](
 					const MTPDgroupCallParticipantVideoSourceGroup &data) {
+				const auto list = data.vsources().v;
+				if (list.isEmpty()) {
+					return true; // ParseVideoParams() drops such groups.
+				} else if (index >= count) {
+					return false;
+				}
 				const auto &group = was.ssrcGroups[index++];
 				if (gsl::make_span(data.vsemantics().v)
 					!= gsl::make_span(group.semantics)) {
 					return false;
 				}
-				const auto list = data.vsources().v;
 				if (list.size() != group.ssrcs.size()) {
 					return false;
 				}
@@ -341,7 +290,7 @@ struct ParticipantVideoParams {
 				return false;
 			}
 		}
-		return true;
+		return (index == count);
 	});
 }
 
@@ -361,6 +310,9 @@ struct ParticipantVideoParams {
 			group.match([&](
 					const MTPDgroupCallParticipantVideoSourceGroup &data) {
 				const auto &list = data.vsources().v;
+				if (list.isEmpty()) {
+					return; // tgcalls reads the first ssrc of a group.
+				}
 				auto ssrcs = std::vector<uint32_t>();
 				ssrcs.reserve(list.size());
 				for (const auto &ssrc : list) {
@@ -423,62 +375,6 @@ std::shared_ptr<ParticipantVideoParams> ParseVideoParams(
 	return data;
 }
 
-GroupCall::LoadPartTask::LoadPartTask(
-	base::weak_ptr<GroupCall> call,
-	int64 time,
-	int64 period,
-	Fn<void(tgcalls::BroadcastPart&&)> done)
-: LoadPartTask(std::move(call), time, period, 0, {}, std::move(done)) {
-}
-
-GroupCall::LoadPartTask::LoadPartTask(
-	base::weak_ptr<GroupCall> call,
-	int64 time,
-	int64 period,
-	int32 videoChannel,
-	tgcalls::VideoChannelDescription::Quality videoQuality,
-	Fn<void(tgcalls::BroadcastPart&&)> done)
-: _call(std::move(call))
-, _time(time ? time : (base::unixtime::now() * int64(1000)))
-, _scale([&] {
-	switch (period) {
-	case 1000: return 0;
-	case 500: return 1;
-	case 250: return 2;
-	case 125: return 3;
-	}
-	Unexpected("Period in LoadPartTask.");
-}())
-, _videoChannel(videoChannel)
-, _videoQuality(videoQuality)
-, _done(std::move(done)) {
-}
-
-void GroupCall::LoadPartTask::done(tgcalls::BroadcastPart &&part) {
-	QMutexLocker lock(&_mutex);
-	if (_done) {
-		base::take(_done)(std::move(part));
-	}
-}
-
-void GroupCall::LoadPartTask::cancel() {
-	QMutexLocker lock(&_mutex);
-	if (!_done) {
-		return;
-	}
-	_done = nullptr;
-	lock.unlock();
-
-	if (_call) {
-		const auto that = this;
-		crl::on_main(_call, [weak = _call, that] {
-			if (const auto strong = weak.get()) {
-				strong->broadcastPartCancel(that);
-			}
-		});
-	}
-}
-
 GroupCall::MediaChannelDescriptionsTask::MediaChannelDescriptionsTask(
 	base::weak_ptr<GroupCall> call,
 	const std::vector<std::uint32_t> &ssrcs,
@@ -536,25 +432,6 @@ void GroupCall::MediaChannelDescriptionsTask::cancel() {
 	}
 }
 
-GroupCall::RequestCurrentTimeTask::RequestCurrentTimeTask(
-	base::weak_ptr<GroupCall> call,
-	Fn<void(int64)> done)
-: _call(call)
-, _done(std::move(done)) {
-}
-
-void GroupCall::RequestCurrentTimeTask::done(int64 value) {
-	QMutexLocker lock(&_mutex);
-	if (_done) {
-		base::take(_done)(value);
-	}
-}
-
-void GroupCall::RequestCurrentTimeTask::cancel() {
-	QMutexLocker lock(&_mutex);
-	_done = nullptr;
-}
-
 not_null<PeerData*> GroupCall::TrackPeer(
 		const std::unique_ptr<VideoTrack> &track) {
 	return track->peer;
@@ -583,6 +460,7 @@ GroupCall::GroupCall(
 : GroupCall(delegate, Group::JoinInfo{
 	.peer = info.call ? info.call->peer() : info.show->session().user(),
 	.joinAs = info.show ? info.show->session().user() : info.call->peer(),
+	.rtmp = (info.call && info.call->rtmp()),
 }, info, info.call
 	? info.call->input()
 	: MTP_inputGroupCall(MTP_long(0), MTP_long(0))) {
@@ -747,9 +625,7 @@ GroupCall::~GroupCall() {
 	_e2e = nullptr;
 	destroyScreencast();
 	destroyController();
-	if (!_rtmp) {
-		Core::App().mediaDevices().setCaptureMuteTracker(this, false);
-	}
+	Core::App().mediaDevices().setCaptureMuteTracker(this, false);
 	_messages->undoScheduledPaidOnDestroy();
 }
 
@@ -955,6 +831,11 @@ void GroupCall::setScheduledDate(TimeId date) {
 	const auto was = _scheduleDate;
 	_scheduleDate = date;
 	if (was && !date) {
+		if (_id && !lookupReal()) {
+			_realLifetime.destroy();
+			hangup();
+			return;
+		}
 		initialJoin();
 	}
 }
@@ -969,12 +850,12 @@ void GroupCall::subscribeToReal(not_null<Data::GroupCall*> real) {
 	real->scheduleDateValue(
 	) | rpl::on_next([=](TimeId date) {
 		setScheduledDate(date);
-	}, _lifetime);
+	}, _realLifetime);
 
 	real->messagesEnabledValue(
 	) | rpl::on_next([=](bool enabled) {
 		setMessagesEnabled(enabled);
-	}, _lifetime);
+	}, _realLifetime);
 
 	// Postpone creating video tracks, so that we know if Panel
 	// supports OpenGL and we don't need ARGB32 frames at all.
@@ -982,8 +863,10 @@ void GroupCall::subscribeToReal(not_null<Data::GroupCall*> real) {
 		if (const auto real = lookupReal()) {
 			real->participantsReloaded(
 			) | rpl::on_next([=] {
-				fillActiveVideoEndpoints();
-			}, _lifetime);
+				if (!_scheduleDate || lookupReal()) {
+					fillActiveVideoEndpoints();
+				}
+			}, _realLifetime);
 			fillActiveVideoEndpoints();
 		}
 	});
@@ -1064,7 +947,7 @@ void GroupCall::subscribeToReal(not_null<Data::GroupCall*> real) {
 				wasScreenEndpoint,
 			}, nowScreenPaused);
 		}
-	}, _lifetime);
+	}, _realLifetime);
 
 	real->participantsResolved(
 	) | rpl::on_next([=](
@@ -1074,7 +957,7 @@ void GroupCall::subscribeToReal(not_null<Data::GroupCall*> real) {
 		checkMediaChannelDescriptions([&](uint32 ssrc) {
 			return ssrcs->contains(ssrc);
 		});
-	}, _lifetime);
+	}, _realLifetime);
 
 	real->participantSpeaking(
 	) | rpl::filter([=] {
@@ -1110,7 +993,7 @@ void GroupCall::subscribeToReal(not_null<Data::GroupCall*> real) {
 			|| tryEndpoint(Type::Camera, GetCameraEndpoint(params))) {
 			_videoLargeTillTime = now + kFixSpeakingLargeVideoDuration;
 		}
-	}, _lifetime);
+	}, _realLifetime);
 }
 
 void GroupCall::checkGlobalShortcutAvailability() {
@@ -1256,10 +1139,6 @@ bool GroupCall::listenersHidden() const {
 	return _listenersHidden;
 }
 
-bool GroupCall::emptyRtmp() const {
-	return _emptyRtmp.current();
-}
-
 rpl::producer<bool> GroupCall::emptyRtmpValue() const {
 	return _emptyRtmp.value();
 }
@@ -1351,6 +1230,15 @@ void GroupCall::initialJoinRequested() {
 	) | rpl::filter([=](const Update &update) {
 		return (_instance != nullptr);
 	}) | rpl::on_next([=](const Update &update) {
+		if (update.was && update.now) {
+			const auto wasAdditional = GetAdditionalAudioSsrc(
+				update.was->videoParams);
+			const auto nowAdditional = GetAdditionalAudioSsrc(
+				update.now->videoParams);
+			if (wasAdditional && wasAdditional != nowAdditional) {
+				_instance->removeSsrcs({ wasAdditional });
+			}
+		}
 		if (!update.now) {
 			_instance->removeSsrcs({
 				update.was->ssrc,
@@ -1358,7 +1246,7 @@ void GroupCall::initialJoinRequested() {
 			});
 		} else if (videoStream()) {
 			const auto value = singleSourceVolumeValue();
-			_instance->setVolume(update.now->ssrc, value);
+			setSsrcVolume(update.now->ssrc, value);
 		} else if (!_rtmp) {
 			updateInstanceVolume(update.was, *update.now);
 		}
@@ -1439,8 +1327,16 @@ void GroupCall::addVideoOutput(
 		}
 	} else if (_instance) {
 		_instance->addIncomingVideoOutput(endpoint, std::move(sink.data));
+	} else if (_broadcast && endpoint == Data::RtmpEndpointId()) {
+		_broadcast->setVideoSink(std::move(sink.data));
 	} else {
 		_pendingVideoOutputs.emplace(endpoint, std::move(sink));
+	}
+}
+
+void GroupCall::addPendingVideoOutputs() {
+	for (auto &[endpoint, sink] : base::take(_pendingVideoOutputs)) {
+		addVideoOutput(endpoint, std::move(sink));
 	}
 }
 
@@ -1551,9 +1447,6 @@ void GroupCall::startRejoin() {
 		// Don't reset _e2e in that case, if rejoin() is a no-op.
 		return;
 	}
-	for (const auto &[task, part] : _broadcastParts) {
-		_api.request(part.requestId).cancel();
-	}
 	if (conference()) {
 		initConferenceE2E();
 	}
@@ -1602,19 +1495,51 @@ void GroupCall::rejoin(not_null<PeerData*> as) {
 		toggleVideo(false);
 		toggleScreenSharing(std::nullopt);
 	}
+	const auto resume = [=] {
+		_voipModelWaiting = false;
+		rejoin();
+	};
+	if (_voipModelWaiting
+		|| (!_instance
+			&& !_rtmp
+			&& Core::App().calls().waitForVoipModel(
+				_lifetime,
+				resume))) {
+		_voipModelWaiting = true;
+		setJoinAs(as);
+		return;
+	}
 
 	_joinState.action = JoinAction::Joining;
 	_joinState.ssrc = 0;
 	_initialMuteStateSent = false;
+	_systemMuteReconciled = false;
 	setState(State::Joining);
-	if (!tryCreateController()) {
+	const auto stream = _rtmp && !_instance;
+	const auto renew = base::take(_renewInstanceOnRejoin);
+	if (renew) {
+		destroyController();
 		setInstanceMode(InstanceMode::None);
+	}
+	if (stream || !tryCreateController()) {
+		setInstanceMode(InstanceMode::None);
+	} else if (renew) {
+		for (const auto &[endpoint, track] : _activeVideoTracks) {
+			const auto &id = endpoint.id;
+			if (id != _cameraEndpoint && id != _screenEndpoint) {
+				addVideoOutput(id, { track->track.sink() });
+			}
+		}
 	}
 	applyMeInCallLocally();
 	LOG(("Call Info: Requesting join payload."));
 
 	setJoinAs(as);
 
+	if (stream) {
+		sendStreamJoinRequest();
+		return;
+	}
 	const auto weak = base::make_weak(&_instanceGuard);
 	_instance->emitJoinPayload([=](tgcalls::GroupJoinPayload payload) {
 		crl::on_main(weak, [=, payload = std::move(payload)] {
@@ -1669,14 +1594,8 @@ void GroupCall::sendJoinRequest() {
 		(_e2e ? TdE2E::PublicKeyToMTP(_e2e->myKey()) : MTPint256()),
 		MTP_bytes(joinBlock),
 		MTP_dataJSON(MTP_bytes(_joinState.payload.json))
-	)).done([=](
-			const MTPUpdates &result,
-			const MTP::Response &response) {
-		joinDone(
-			TimestampInMsFromMsgId(response.outerMsgId),
-			result,
-			wasMuteState,
-			wasVideoStopped);
+	)).done([=](const MTPUpdates &result) {
+		joinDone(result, wasMuteState, wasVideoStopped);
 	}).fail([=](const MTP::Error &error) {
 		joinFail(error.type());
 	}).send();
@@ -1747,9 +1666,7 @@ void GroupCall::startConference() {
 		TdE2E::PublicKeyToMTP(_e2e->myKey()),
 		MTP_bytes(joinBlock),
 		MTP_dataJSON(MTP_bytes(_joinState.payload.json))
-	)).done([=](
-			const MTPUpdates &result,
-			const MTP::Response &response) {
+	)).done([=](const MTPUpdates &result) {
 		_createRequestId = 0;
 		_sharedCall = _peer->owner().sharedConferenceCallFind(result);
 		if (!_sharedCall) {
@@ -1760,12 +1677,7 @@ void GroupCall::startConference() {
 		_realChanges.fire_copy(_sharedCall.get());
 
 		initialJoinRequested();
-		joinDone(
-			TimestampInMsFromMsgId(response.outerMsgId),
-			result,
-			wasMuteState,
-			wasVideoStopped,
-			true);
+		joinDone(result, wasMuteState, wasVideoStopped, true);
 	}).fail([=](const MTP::Error &error) {
 		_createRequestId = 0;
 		LOG(("Call Error: Could not create, error: %1"
@@ -1775,15 +1687,11 @@ void GroupCall::startConference() {
 }
 
 void GroupCall::joinDone(
-		int64 serverTimeMs,
 		const MTPUpdates &result,
 		MuteState wasMuteState,
 		bool wasVideoStopped,
 		bool justCreated) {
 	Expects(!justCreated || _startConferenceInfo != nullptr);
-
-	_serverTimeMs = serverTimeMs;
-	_serverTimeMsGotAt = crl::now();
 
 	_joinState.finish(_joinState.payload.ssrc);
 	_mySsrcs.emplace(_joinState.ssrc);
@@ -1794,17 +1702,40 @@ void GroupCall::joinDone(
 		: State::Joined);
 	applyMeInCallLocally();
 	maybeSendMutedUpdate(wasMuteState);
+	_systemMuteReconciled = true;
+	if (!_rtmp && !videoStream()) {
+		const auto state = muted();
+		const auto nowMuted = (state != MuteState::Active)
+			&& (state != MuteState::PushToTalk);
+		Core::App().mediaDevices().setCaptureMuted(nowMuted);
+	}
 
 	for (auto &state : _subchains) {
 		// Accept initial join blocks.
 		_api.request(base::take(state.requestId)).cancel();
 		state.inShortPoll = true;
 	}
+	const auto ssrc = _joinState.ssrc;
+	const auto stream = _rtmp && !_instance;
+	const auto params = stream
+		? StreamJoinParams(result)
+		: QByteArray();
+	auto answer = std::optional<Group::RtmpInfo>();
+	if (!params.isEmpty()) {
+		const auto response = ParseJoinResponse(params);
+		const auto data = std::get_if<JoinBroadcastStream>(&response);
+		if (data && data->rtmp) {
+			answer = data->rtmpInfo;
+		}
+	}
 	_messages->setApplyingInitial(true);
-	_peer->session().api().applyUpdates(result);
+	applyJoinUpdates(result);
 	_messages->setApplyingInitial(false);
 	for (auto &state : _subchains) {
 		state.inShortPoll = false;
+	}
+	if (stream) {
+		finishStreamJoin(ssrc, answer ? &*answer : nullptr);
 	}
 
 	if (justCreated) {
@@ -1970,8 +1901,14 @@ void GroupCall::rejoinPresentation() {
 
 	_screenJoinState.action = JoinAction::Joining;
 	_screenJoinState.ssrc = 0;
+	if (_screenInstance
+		&& Group::KeepsTransportOnRejoin(_screenInstance.get())) {
+		destroyScreencast();
+	}
 	if (!tryCreateScreencast()) {
-		setScreenInstanceMode(InstanceMode::None);
+		using Mode = tgcalls::GroupConnectionMode;
+		_screenInstance->setConnectionMode(
+			Mode::GroupConnectionModeNone);
 	}
 	LOG(("Call Info: Requesting join screen payload."));
 
@@ -1997,7 +1934,7 @@ void GroupCall::rejoinPresentation() {
 				_screenJoinState.finish(ssrc);
 				_mySsrcs.emplace(ssrc);
 
-				_peer->session().api().applyUpdates(updates);
+				applyJoinUpdates(updates);
 				checkNextJoinAction();
 				if (isScreenPaused()) {
 					sendSelfUpdate(SendUpdateType::ScreenPaused);
@@ -2285,7 +2222,12 @@ void GroupCall::addVideoOutput(
 }
 
 void GroupCall::setMuted(MuteState mute) {
+	const auto token = ++_setMutedToken;
 	const auto set = [=] {
+		if ((token != _setMutedToken)
+			|| (mute == MuteState::PushToTalk && !_pushToTalkPressed)) {
+			return;
+		}
 		const auto was = muted();
 		const auto wasSpeaking = (was == MuteState::Active)
 			|| (was == MuteState::PushToTalk);
@@ -2316,7 +2258,11 @@ void GroupCall::setMuted(MuteState mute) {
 		}
 	};
 	if (mute == MuteState::Active || mute == MuteState::PushToTalk) {
-		_delegate->groupCallRequestPermissionsOrFail(crl::guard(this, set));
+		_delegate->groupCallRequestPermissionsOrFail(crl::guard(this, [=] {
+			if (!MicrophonePermissionUndecided()) {
+				set();
+			}
+		}));
 	} else {
 		set();
 	}
@@ -2368,15 +2314,13 @@ void GroupCall::handlePossibleCreateOrJoinResponse(
 			initialJoin();
 		}
 		return;
-	} else if (_id != data.vid().v || !_instance) {
+	} else if (_id != data.vid().v
+		|| (!_instance && (!_rtmp || !lookupReal()))) {
 		return;
 	}
 	setScheduledDate(data.vschedule_date().value_or_empty());
 	if (!conference()) {
 		setMessagesEnabled(data.is_messages_enabled());
-	}
-	if (const auto streamDcId = data.vstream_dc_id()) {
-		_broadcastDcId = MTP::BareDcId(streamDcId->v);
 	}
 }
 
@@ -2386,7 +2330,8 @@ void GroupCall::handlePossibleCreateOrJoinResponse(
 		if (!_screenInstance) {
 			return;
 		}
-		setScreenInstanceMode(InstanceMode::Rtc);
+		_screenInstance->setConnectionMode(
+			tgcalls::GroupConnectionMode::GroupConnectionModeRtc);
 		data.vparams().match([&](const MTPDdataJSON &data) {
 			const auto json = data.vdata().v;
 			const auto response = ParseJoinResponse(json);
@@ -2407,11 +2352,9 @@ void GroupCall::handlePossibleCreateOrJoinResponse(
 			const auto response = ParseJoinResponse(json);
 			const auto stream = std::get_if<JoinBroadcastStream>(&response);
 			const auto endpoint = std::get_if<JoinVideoEndpoint>(&response);
+			const auto hadListenerCore
+				= (_listenerAudio->core() != nullptr);
 			if (stream) {
-				if (!_broadcastDcId) {
-					LOG(("Api Error: Empty stream_dc_id in groupCall."));
-					_broadcastDcId = _peer->session().mtp().mainDcId();
-				}
 				if (stream->rtmp) {
 					_rtmp = true;
 					_rtmpUrl = stream->rtmpInfo.url;
@@ -2421,14 +2364,29 @@ void GroupCall::handlePossibleCreateOrJoinResponse(
 			} else {
 				setInstanceMode(InstanceMode::Rtc);
 				setCameraEndpoint(endpoint ? endpoint->id : std::string());
+				_renewInstanceOnRejoin
+					= Group::KeepsTransportOnRejoin(
+						_instance.get());
 				_instance->setJoinResponsePayload(json.toStdString());
 			}
-			updateInstanceVolumes();
+			if (hadListenerCore || !_listenerAudio->core()) {
+				updateInstanceVolumes();
+			}
 			fillActiveVideoEndpoints();
 			updateRequestedVideoChannels();
 			checkMediaChannelDescriptions();
 		});
 	}
+}
+
+void GroupCall::applyJoinUpdates(const MTPUpdates &updates) {
+	_peer->session().api().applyUpdates(updates);
+	Api::ForEachUpdate(updates, [&](const MTPUpdate &update) {
+		if (update.type() == mtpc_updateGroupCallConnection) {
+			handlePossibleCreateOrJoinResponse(
+				update.c_updateGroupCallConnection());
+		}
+	});
 }
 
 void GroupCall::handleIncomingMessage(
@@ -2583,7 +2541,7 @@ void GroupCall::applySubChainUpdate(
 		int next) {
 	Expects(subchain >= 0 && subchain < kSubChainsCount);
 
-	auto &entry = _subchains[subchain];
+	const auto &entry = _subchains[subchain];
 	auto raw = std::vector<TdE2E::Block>();
 	raw.reserve(blocks.size());
 	for (const auto &block : blocks) {
@@ -2642,7 +2600,7 @@ void GroupCall::applySelfUpdate(const MTPDgroupCallParticipant &data) {
 		startRejoin();
 	} else if (mutedByAdmin()) {
 		setMuted(MuteState::Muted);
-		if (!_instanceTransitioning) {
+		if (instanceState() != InstanceState::TransitionToRtc) {
 			notifyAboutAllowedToSpeak();
 		}
 	} else if (data.is_muted() && muted() != MuteState::Muted) {
@@ -2693,14 +2651,15 @@ void GroupCall::setupMediaDevices() {
 		_cameraCapture->switchToDevice(deviceId.value.toStdString(), false);
 	}, _lifetime);
 
-	if (!_rtmp) {
+	if (!_rtmp && !videoStream()) {
 		_muted.value() | rpl::on_next([=](MuteState state) {
 			const auto devices = &Core::App().mediaDevices();
 			const auto muted = (state != MuteState::Active)
 				&& (state != MuteState::PushToTalk);
-			const auto track = !muted || (state == MuteState::Muted);
-			devices->setCaptureMuteTracker(this, track);
+			const auto track = (!muted || (state == MuteState::Muted))
+				&& !MicrophonePermissionUndecided();
 			devices->setCaptureMuted(muted);
+			devices->setCaptureMuteTracker(this, track);
 		}, _lifetime);
 	}
 }
@@ -2712,7 +2671,19 @@ void GroupCall::captureMuteChanged(bool mute) {
 			|| oldState == MuteState::RaisedHand
 			|| oldState == MuteState::Muted)) {
 		return;
+	} else if (!mute
+		&& (oldState == MuteState::ForceMuted
+			|| oldState == MuteState::RaisedHand)) {
+		crl::on_main(this, [] {
+			Core::App().mediaDevices().setCaptureMuted(true);
+		});
+		return;
 	} else if (!mute && oldState != MuteState::Muted) {
+		return;
+	} else if (!mute && !_systemMuteReconciled) {
+		crl::on_main(this, [] {
+			Core::App().mediaDevices().setCaptureMuted(true);
+		});
 		return;
 	}
 	setMutedAndUpdate(mute ? MuteState::Muted : MuteState::Active);
@@ -2990,6 +2961,8 @@ bool GroupCall::tryCreateController() {
 
 	const auto weak = base::make_weak(&_instanceGuard);
 	const auto myLevel = std::make_shared<tgcalls::GroupLevelValue>();
+	const auto listenerAudio
+		= std::make_shared<Broadcast::ListenerAudio>();
 	const auto playbackDeviceIdInitial = _playbackDeviceId.current();
 	const auto captureDeviceIdInitial = _captureDeviceId.current();
 	const auto saveSetDeviceIdCallback = [=](
@@ -3020,14 +2993,15 @@ bool GroupCall::tryCreateController() {
 		.threads = tgcalls::StaticThreads::getThreads(),
 		.config = tgcalls::GroupConfig{
 		},
-		.networkStateUpdated = [=](tgcalls::GroupNetworkState networkState) {
-			crl::on_main(weak, [=] { setInstanceConnected(networkState); });
-		},
 		.audioLevelsUpdated = [=](const tgcalls::GroupLevelsUpdate &data) {
 			const auto &updates = data.updates;
 			if (updates.empty()) {
 				return;
-			} else if (updates.size() == 1 && !updates.front().ssrc) {
+			}
+			const auto listener = listenerAudio->core();
+			if (updates.size() == 1
+				&& !updates.front().ssrc
+				&& !(listener && listener->isActive())) {
 				const auto &value = updates.front().value;
 				// Don't send many 0 while we're muted.
 				if (myLevel->level == value.level
@@ -3036,55 +3010,18 @@ bool GroupCall::tryCreateController() {
 				}
 				*myLevel = updates.front().value;
 			}
-			crl::on_main(weak, [=] { audioLevelsUpdated(data); });
+			crl::on_main(weak, [=, levels = data]() mutable {
+				if (_listener) {
+					_listener->mergeLevels(levels);
+				}
+				audioLevelsUpdated(levels);
+			});
 		},
 		.initialInputDeviceId = captureDeviceIdInitial.value.toStdString(),
 		.initialOutputDeviceId = playbackDeviceIdInitial.value.toStdString(),
 		.createAudioDeviceModule = Webrtc::AudioDeviceModuleCreator(
 			saveSetDeviceIdCallback),
 		.videoCapture = _cameraCapture,
-		.requestCurrentTime = [=, call = base::make_weak(this)](
-				std::function<void(int64_t)> done) {
-			auto result = std::make_shared<RequestCurrentTimeTask>(
-				call,
-				std::move(done));
-			crl::on_main(weak, [=] {
-				requestCurrentTimeStart(std::move(result));
-			});
-			return result;
-		},
-		.requestAudioBroadcastPart = [=, call = base::make_weak(this)](
-				int64_t time,
-				int64_t period,
-				std::function<void(tgcalls::BroadcastPart &&)> done) {
-			auto result = std::make_shared<LoadPartTask>(
-				call,
-				time,
-				period,
-				std::move(done));
-			crl::on_main(weak, [=]() mutable {
-				broadcastPartStart(std::move(result));
-			});
-			return result;
-		},
-		.requestVideoBroadcastPart = [=, call = base::make_weak(this)](
-				int64_t time,
-				int64_t period,
-				int32_t channel,
-				tgcalls::VideoChannelDescription::Quality quality,
-				std::function<void(tgcalls::BroadcastPart &&)> done) {
-			auto result = std::make_shared<LoadPartTask>(
-				call,
-				time,
-				period,
-				channel,
-				quality,
-				std::move(done));
-			crl::on_main(weak, [=]() mutable {
-				broadcastPartStart(std::move(result));
-			});
-			return result;
-		},
 		.videoContentType = tgcalls::VideoContentType::Generic,
 		.initialEnableNoiseSuppression
 			= settings.groupCallNoiseSuppression(),
@@ -3121,16 +3058,17 @@ bool GroupCall::tryCreateController() {
 	} else {
 		descriptor.config.need_log = false;
 	}
+	setupListener(descriptor, listenerAudio);
+	Test::ApplyCallMicrophoneTone(descriptor);
 
 	LOG(("Call Info: Creating group instance"));
-	_instance = std::make_unique<tgcalls::GroupInstanceCustomImpl>(
+	_instance = Group::CreateInstance(
+		&_peer->session(),
 		std::move(descriptor));
 
 	updateInstanceMuteState();
 	updateInstanceVolumes();
-	for (auto &[endpoint, sink] : base::take(_pendingVideoOutputs)) {
-		_instance->addIncomingVideoOutput(endpoint, std::move(sink.data));
-	}
+	addPendingVideoOutputs();
 	//raw->setAudioOutputDuckingEnabled(settings.callAudioDuckingEnabled());
 	return true;
 }
@@ -3140,16 +3078,10 @@ bool GroupCall::tryCreateScreencast() {
 		return false;
 	}
 
-	const auto weak = base::make_weak(&_screenInstanceGuard);
 	tgcalls::GroupInstanceDescriptor descriptor = {
 		.threads = tgcalls::StaticThreads::getThreads(),
 		.config = tgcalls::GroupConfig{
 			.need_log = Logs::DebugEnabled(),
-		},
-		.networkStateUpdated = [=](tgcalls::GroupNetworkState networkState) {
-			crl::on_main(weak, [=] {
-				setScreenInstanceConnected(networkState);
-			});
 		},
 		.createAudioDeviceModule = Webrtc::LoopbackAudioDeviceModuleCreator(),
 		.videoCapture = _screenCapture,
@@ -3159,92 +3091,13 @@ bool GroupCall::tryCreateScreencast() {
 	};
 
 	LOG(("Call Info: Creating group screen instance"));
-	_screenInstance = std::make_unique<tgcalls::GroupInstanceCustomImpl>(
+	_screenInstance = Group::CreateInstance(
+		&_peer->session(),
 		std::move(descriptor));
 
 	_screenInstance->setIsMuted(!_screenWithAudio);
 
 	return true;
-}
-
-void GroupCall::broadcastPartStart(std::shared_ptr<LoadPartTask> task) {
-	const auto raw = task.get();
-	const auto time = raw->time();
-	const auto scale = raw->scale();
-	const auto videoChannel = raw->videoChannel();
-	const auto videoQuality = raw->videoQuality();
-	const auto finish = [=](tgcalls::BroadcastPart &&part) {
-		raw->done(std::move(part));
-		_broadcastParts.erase(raw);
-	};
-	using Status = tgcalls::BroadcastPart::Status;
-	using Quality = tgcalls::VideoChannelDescription::Quality;
-	using Flag = MTPDinputGroupCallStream::Flag;
-	const auto requestId = _api.request(MTPupload_GetFile(
-		MTP_flags(0),
-		MTP_inputGroupCallStream(
-			MTP_flags(videoChannel
-				? (Flag::f_video_channel | Flag::f_video_quality)
-				: Flag(0)),
-			inputCall(),
-			MTP_long(time),
-			MTP_int(scale),
-			MTP_int(videoChannel),
-			MTP_int((videoQuality == Quality::Full)
-				? 2
-				: (videoQuality == Quality::Medium)
-				? 1
-				: 0)),
-		MTP_long(0),
-		MTP_int(128 * 1024)
-	)).done([=](
-			const MTPupload_File &result,
-			const MTP::Response &response) {
-		result.match([&](const MTPDupload_file &data) {
-			const auto size = data.vbytes().v.size();
-			auto bytes = std::vector<uint8_t>(size);
-			memcpy(bytes.data(), data.vbytes().v.constData(), size);
-			finish({
-				.timestampMilliseconds = time,
-				.responseTimestamp = TimestampFromMsgId(response.outerMsgId),
-				.status = Status::Success,
-				.data = std::move(bytes),
-			});
-		}, [&](const MTPDupload_fileCdnRedirect &data) {
-			LOG(("Voice Chat Stream Error: fileCdnRedirect received."));
-			finish({
-				.timestampMilliseconds = time,
-				.responseTimestamp = TimestampFromMsgId(response.outerMsgId),
-				.status = Status::ResyncNeeded,
-			});
-		});
-	}).fail([=](const MTP::Error &error, const MTP::Response &response) {
-		if (error.type() == u"GROUPCALL_JOIN_MISSING"_q
-			|| error.type() == u"GROUPCALL_FORBIDDEN"_q) {
-			startRejoin();
-			return;
-		}
-		const auto status = (MTP::IsFloodError(error)
-			|| error.type() == u"TIME_TOO_BIG"_q)
-			? Status::NotReady
-			: Status::ResyncNeeded;
-		finish({
-			.timestampMilliseconds = time,
-			.responseTimestamp = TimestampFromMsgId(response.outerMsgId),
-			.status = status,
-		});
-	}).handleAllErrors().toDC(
-		MTP::groupCallStreamDcId(_broadcastDcId)
-	).send();
-	_broadcastParts.emplace(raw, LoadingPart{ std::move(task), requestId });
-}
-
-void GroupCall::broadcastPartCancel(not_null<LoadPartTask*> task) {
-	const auto i = _broadcastParts.find(task);
-	if (i != end(_broadcastParts)) {
-		_api.request(i->second.requestId).cancel();
-		_broadcastParts.erase(i);
-	}
 }
 
 void GroupCall::mediaChannelDescriptionsStart(
@@ -3302,64 +3155,6 @@ void GroupCall::mediaChannelDescriptionsCancel(
 	if (i != end(_mediaChannelDescriptionses)) {
 		_mediaChannelDescriptionses.erase(i);
 	}
-}
-
-void GroupCall::requestCurrentTimeStart(
-		std::shared_ptr<RequestCurrentTimeTask> task) {
-	if (!_rtmp) {
-		task->done(approximateServerTimeInMs());
-		return;
-	}
-	_requestCurrentTimes.emplace(std::move(task));
-	if (_requestCurrentTimeRequestId) {
-		return;
-	}
-	const auto finish = [=](int64 value) {
-		_requestCurrentTimeRequestId = 0;
-		for (const auto &task : base::take(_requestCurrentTimes)) {
-			task->done(value);
-		}
-	};
-	_requestCurrentTimeRequestId = _api.request(
-		MTPphone_GetGroupCallStreamChannels(inputCall())
-	).done([=](const MTPphone_GroupCallStreamChannels &result) {
-		result.match([&](const MTPDphone_groupCallStreamChannels &data) {
-			const auto &list = data.vchannels().v;
-			const auto empty = list.isEmpty();
-			if (!empty) {
-				const auto &first = list.front();
-				first.match([&](const MTPDgroupCallStreamChannel &data) {
-					finish(data.vlast_timestamp_ms().v);
-				});
-			} else {
-				finish(0);
-			}
-			_emptyRtmp = empty;
-		});
-	}).fail([=](const MTP::Error &error) {
-		finish(0);
-
-		if (error.type() == u"GROUPCALL_JOIN_MISSING"_q
-			|| error.type() == u"GROUPCALL_FORBIDDEN"_q) {
-			startRejoin();
-		}
-	}).handleAllErrors().toDC(
-		MTP::groupCallStreamDcId(_broadcastDcId)
-	).send();
-}
-
-void GroupCall::requestCurrentTimeCancel(
-		not_null<RequestCurrentTimeTask*> task) {
-	const auto i = _requestCurrentTimes.find(task.get());
-	if (i != end(_requestCurrentTimes)) {
-		_requestCurrentTimes.erase(i);
-	}
-}
-
-int64 GroupCall::approximateServerTimeInMs() const {
-	Expects(_serverTimeMs != 0);
-
-	return _serverTimeMs + (crl::now() - _serverTimeMsGotAt);
 }
 
 void GroupCall::updateRequestedVideoChannels() {
@@ -3466,6 +3261,7 @@ void GroupCall::updateRequestedVideoChannels() {
 			}
 		}
 	}
+	syncListenerVideo(channels);
 	_instance->setRequestedVideoChannels(std::move(channels));
 }
 
@@ -3496,10 +3292,11 @@ void GroupCall::fillActiveVideoEndpoints() {
 		return;
 	}
 
+	// A missing self row is a rejoin or a gap, not a video withdrawal.
 	const auto me = real->participantByPeer(joinAs());
 	if (me && me->videoJoined) {
 		_videoIsWorking = true;
-	} else {
+	} else if (me) {
 		_videoIsWorking = false;
 		toggleVideo(false);
 		toggleScreenSharing(std::nullopt);
@@ -3571,8 +3368,11 @@ float64 GroupCall::singleSourceVolumeValue() const {
 }
 
 void GroupCall::updateInstanceVolumes() {
+	if (_broadcast) {
+		_broadcast->setVolume(singleSourceVolumeValue());
+	}
 	const auto real = lookupReal();
-	if (!real) {
+	if (!real || !_instance) {
 		return;
 	}
 
@@ -3581,7 +3381,7 @@ void GroupCall::updateInstanceVolumes() {
 	} else if (videoStream()) {
 		const auto value = singleSourceVolumeValue();
 		for (const auto &participant : real->participants()) {
-			_instance->setVolume(participant.ssrc, value);
+			setSsrcVolume(participant.ssrc, value);
 		}
 	} else {
 		const auto &participants = real->participants();
@@ -3610,10 +3410,10 @@ void GroupCall::updateInstanceVolume(
 		? 0.
 		: (now.volume / float64(Group::kDefaultVolume));
 	if (set) {
-		_instance->setVolume(now.ssrc, localVolume);
+		setSsrcVolume(now.ssrc, localVolume);
 	}
 	if (additionalSet) {
-		_instance->setVolume(additionalSsrc, localVolume);
+		setSsrcVolume(additionalSsrc, localVolume);
 	}
 }
 
@@ -3647,6 +3447,7 @@ void GroupCall::audioLevelsUpdated(const tgcalls::GroupLevelsUpdate &data) {
 			continue;
 		}
 		if (me
+			&& !ignore
 			&& voice
 			&& (!_lastSendProgressUpdate
 				|| _lastSendProgressUpdate + kUpdateSendActionEach < now)) {
@@ -3697,7 +3498,7 @@ void GroupCall::checkLastSpoke() {
 	const auto now = crl::now();
 	auto list = base::take(_lastSpoke);
 	for (auto i = list.begin(); i != list.end();) {
-		const auto &[ssrc, when] = *i;
+		const auto [ssrc, when] = *i;
 		if (when.anything + kKeepInListFor >= now) {
 			hasRecent = true;
 			++i;
@@ -3760,24 +3561,20 @@ void GroupCall::checkJoined() {
 	}).send();
 }
 
-void GroupCall::setInstanceConnected(
-		tgcalls::GroupNetworkState networkState) {
-	const auto inTransit = networkState.isTransitioningFromBroadcastToRtc;
-	const auto instanceState = !networkState.isConnected
+void GroupCall::setInstanceConnected(bool connected, bool transitioning) {
+	const auto instanceState = !connected
 		? InstanceState::Disconnected
-		: inTransit
+		: transitioning
 		? InstanceState::TransitionToRtc
 		: InstanceState::Connected;
-	const auto connected = (instanceState != InstanceState::Disconnected);
-	if (_instanceState.current() == instanceState
-		&& _instanceTransitioning == inTransit) {
+	const auto was = _instanceState.current();
+	if (was == instanceState) {
 		return;
 	}
 	const auto nowCanSpeak = connected
-		&& _instanceTransitioning
-		&& !inTransit
+		&& (was == InstanceState::TransitionToRtc)
+		&& !transitioning
 		&& (muted() == MuteState::Muted);
-	_instanceTransitioning = inTransit;
 	_instanceState = instanceState;
 	if (state() == State::Connecting && connected) {
 		setState(State::Joined);
@@ -3790,20 +3587,6 @@ void GroupCall::setInstanceConnected(
 	if (!_hadJoinedState && state() == State::Joined) {
 		checkFirstTimeJoined();
 	}
-}
-
-void GroupCall::setScreenInstanceConnected(
-		tgcalls::GroupNetworkState networkState) {
-	const auto inTransit = networkState.isTransitioningFromBroadcastToRtc;
-	const auto screenInstanceState = !networkState.isConnected
-		? InstanceState::Disconnected
-		: inTransit
-		? InstanceState::TransitionToRtc
-		: InstanceState::Connected;
-	if (_screenInstanceState.current() == screenInstanceState) {
-		return;
-	}
-	_screenInstanceState = screenInstanceState;
 }
 
 void GroupCall::checkFirstTimeJoined() {
@@ -3825,35 +3608,20 @@ void GroupCall::notifyAboutAllowedToSpeak() {
 }
 
 void GroupCall::setInstanceMode(InstanceMode mode) {
-	Expects(_instance != nullptr);
-
 	_instanceMode = mode;
 
+	if (!_instance) {
+		const auto stream = (_instanceMode == InstanceMode::Stream);
+		setInstanceConnected(stream, false);
+		return;
+	}
+	setListenerMode();
 	using Mode = tgcalls::GroupConnectionMode;
-	_instance->setConnectionMode([&] {
-		switch (_instanceMode) {
-		case InstanceMode::None: return Mode::GroupConnectionModeNone;
-		case InstanceMode::Rtc: return Mode::GroupConnectionModeRtc;
-		case InstanceMode::Stream: return Mode::GroupConnectionModeBroadcast;
-		}
-		Unexpected("Mode in GroupCall::setInstanceMode.");
-	}(), true, _rtmp);
-}
-
-void GroupCall::setScreenInstanceMode(InstanceMode mode) {
-	Expects(_screenInstance != nullptr);
-
-	_screenInstanceMode = mode;
-
-	using Mode = tgcalls::GroupConnectionMode;
-	_screenInstance->setConnectionMode([&] {
-		switch (_screenInstanceMode) {
-		case InstanceMode::None: return Mode::GroupConnectionModeNone;
-		case InstanceMode::Rtc: return Mode::GroupConnectionModeRtc;
-		case InstanceMode::Stream: return Mode::GroupConnectionModeBroadcast;
-		}
-		Unexpected("Mode in GroupCall::setInstanceMode.");
-	}(), true, false);
+	const auto rtc = (_instanceMode == InstanceMode::Rtc);
+	_instance->setConnectionMode(rtc
+		? Mode::GroupConnectionModeRtc
+		: Mode::GroupConnectionModeNone);
+	syncListener();
 }
 
 void GroupCall::maybeSendMutedUpdate(MuteState previous) {
@@ -3956,6 +3724,9 @@ void GroupCall::showVideoEndpointLarge(VideoEndpoint endpoint) {
 void GroupCall::setVideoEndpointLarge(VideoEndpoint endpoint) {
 	if (!endpoint) {
 		_videoEndpointPinned = false;
+	}
+	if (_listener && endpoint.id != _videoEndpointLarge.current().id) {
+		updateRequestedVideoChannelsDelayed();
 	}
 	_videoEndpointLarge = endpoint;
 }
@@ -4183,6 +3954,7 @@ void GroupCall::applyGlobalShortcutChanges() {
 }
 
 void GroupCall::pushToTalk(bool pressed, crl::time delay) {
+	_pushToTalkPressed = pressed;
 	if (mutedByAdmin() || muted() == MuteState::Active) {
 		return;
 	} else if (pressed) {
@@ -4238,7 +4010,9 @@ MTPInputGroupCall GroupCall::inputCallSafe() const {
 }
 
 void GroupCall::destroyController() {
+	_broadcast = nullptr;
 	if (_instance) {
+		destroyListener();
 		DEBUG_LOG(("Call Info: Destroying call controller.."));
 		invalidate_weak_ptrs(&_instanceGuard);
 

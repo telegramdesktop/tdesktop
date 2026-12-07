@@ -7,23 +7,46 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "storage/file_download.h"
 
+#include "apiwrap.h"
+#include "base/bytes.h"
+#include "core/application.h"
+#include "core/crash_reports.h"
+#include "core/file_location.h"
 #include "data/data_document.h"
-#include "data/data_session.h"
 #include "data/data_file_origin.h"
+#include "data/data_session.h"
+#include "main/main_session.h"
 #include "mainwidget.h"
 #include "mainwindow.h"
-#include "core/application.h"
-#include "core/file_location.h"
-#include "storage/storage_account.h"
+#include "platform/platform_file_utilities.h"
 #include "storage/file_download_mtproto.h"
 #include "storage/file_download_web.h"
-#include "platform/platform_file_utilities.h"
-#include "main/main_session.h"
-#include "apiwrap.h"
-#include "core/crash_reports.h"
-#include "base/bytes.h"
+#include "storage/storage_account.h"
 
 namespace {
+
+constexpr char kPartialPrefix[] = "partial:";
+constexpr auto kPartialPrefixSize = int(sizeof(kPartialPrefix) - 1);
+
+[[nodiscard]] QByteArray OwningBytes(const QByteArray &data) {
+	// QByteArray::fromRawData() makes an array whose bytes live outside its
+	// own refcounted block, and every copy of it keeps pointing there, so it
+	// dangles once those bytes are freed. Qt marks such an array by leaving
+	// its allocated capacity at zero, while an array that owns its block
+	// always reports a capacity of at least size(), so only a borrowing one
+	// can report capacity() < size(). Measured on Qt 5.15.19 and 6.11.1.
+	return (data.capacity() < data.size())
+		? QByteArray(data.constData(), data.size())
+		: data;
+}
+
+[[nodiscard]] QByteArray LoadedImageContent(
+		const QByteArray &data,
+		int64 loadSize) {
+	return (loadSize > 0 && loadSize < data.size())
+		? QByteArray::fromRawData(data.constData(), loadSize)
+		: data;
+}
 
 class FromMemoryLoader final : public FileLoader {
 public:
@@ -123,7 +146,7 @@ Main::Session &FileLoader::session() const {
 }
 
 void FileLoader::finishWithBytes(const QByteArray &data) {
-	_data = data;
+	_data = OwningBytes(data);
 	_localStatus = LocalStatus::Loaded;
 	if (!_filename.isEmpty() && _toCache == LoadToCacheAsWell) {
 		if (!_fileIsOpen) _fileIsOpen = _file.open(QIODevice::WriteOnly);
@@ -132,7 +155,7 @@ void FileLoader::finishWithBytes(const QByteArray &data) {
 			return;
 		}
 		_file.seek(0);
-		if (_file.write(_data) != qint64(_data.size())) {
+		if (_file.write(_data) != qint64(_data.size()) || !_file.flush()) {
 			cancel(FailureReason::FileWriteFailure);
 			return;
 		}
@@ -150,18 +173,20 @@ void FileLoader::finishWithBytes(const QByteArray &data) {
 	session->notifyDownloaderTaskFinished();
 }
 
-QImage FileLoader::imageData(int progressiveSizeLimit) const {
-	if (_imageData.isNull() && _locationType == UnknownFileLocation) {
-		readImage(progressiveSizeLimit);
+QImage FileLoader::imageData() const {
+	if (_imageData.isNull()
+		&& !_imageRead
+		&& _locationType == UnknownFileLocation) {
+		readImage();
 	}
 	return _imageData;
 }
 
-void FileLoader::readImage(int progressiveSizeLimit) const {
-	const auto buffer = progressiveSizeLimit
-		? QByteArray::fromRawData(_data.data(), progressiveSizeLimit)
-		: _data;
-	auto read = Images::Read({ .content = buffer });
+void FileLoader::readImage() const {
+	auto read = Images::Read({
+		.content = LoadedImageContent(_data, _loadSize),
+	});
+	_imageRead = true;
 	if (!read.image.isNull()) {
 		_imageData = std::move(read.image);
 		_imageFormat = read.format;
@@ -201,6 +226,40 @@ void FileLoader::increaseLoadSize(int64 size, bool autoLoading) {
 	_autoLoading = autoLoading;
 }
 
+void FileLoader::decodeImageInBackground() {
+	_decodeImageInBackground = true;
+}
+
+void FileLoader::decodeImageAndFinish() {
+	const auto weak = base::make_weak(this);
+	crl::async([weak, data = _data, loadSize = _loadSize] {
+		if (!weak) {
+			return;
+		}
+		auto read = Images::Read({
+			.content = LoadedImageContent(data, loadSize),
+		});
+		crl::on_main(weak, [weak, read = std::move(read)]() mutable {
+			if (weak->_cancelled) {
+				return;
+			}
+			weak->_imageRead = true;
+			if (!read.image.isNull()) {
+				weak->_imageData = std::move(read.image);
+				weak->_imageFormat = std::move(read.format);
+			}
+			weak->notifyFinished();
+		});
+	});
+}
+
+void FileLoader::notifyFinished() {
+	_finished = true;
+	const auto session = _session;
+	_updates.fire_done();
+	session->notifyDownloaderTaskFinished();
+}
+
 void FileLoader::notifyAboutProgress() {
 	_updates.fire({});
 }
@@ -215,9 +274,9 @@ void FileLoader::localLoaded(
 		start();
 		return;
 	}
-	const auto partial = result.data.startsWith("partial:");
-	constexpr auto kPrefix = 8;
-	if (partial	&& result.data.size() < _loadSize + kPrefix) {
+	const auto partial = result.data.startsWith(kPartialPrefix);
+	if (partial
+		&& result.data.size() < _loadSize + kPartialPrefixSize) {
 		_localStatus = LocalStatus::NotFound;
 		if (checkForOpen()) {
 			startLoadingWithPartial(result.data);
@@ -230,8 +289,8 @@ void FileLoader::localLoaded(
 	}
 	finishWithBytes(partial
 		? QByteArray::fromRawData(
-			result.data.data() + kPrefix,
-			result.data.size() - kPrefix)
+			result.data.data() + kPartialPrefixSize,
+			result.data.size() - kPartialPrefixSize)
 		: result.data);
 }
 
@@ -280,27 +339,24 @@ void FileLoader::loadLocal(const Storage::Cache::Key &key) {
 				std::move(image));
 		});
 	};
-	_session->data().cache().get(key, [=, callback = std::move(done)](
-			QByteArray &&value) mutable {
-		if (readImage && !value.startsWith("partial:")) {
+	_session->data().cache().get(
+		key,
+		[=, callback = std::move(done)](QByteArray &&value) mutable {
+			if (!readImage || value.startsWith(kPartialPrefix)) {
+				callback(std::move(value), {}, {});
+				return;
+			}
 			crl::async([
 				value = std::move(value),
 				done = std::move(callback)
 			]() mutable {
 				auto read = Images::Read({ .content = value });
-				if (!read.image.isNull()) {
-					done(
-						std::move(value),
-						std::move(read.image),
-						std::move(read.format));
-				} else {
-					done(std::move(value), {}, {});
-				}
+				done(
+					std::move(value),
+					std::move(read.image),
+					std::move(read.format));
 			});
-		} else {
-			callback(std::move(value), {}, {});
-		}
-	});
+		});
 }
 
 bool FileLoader::tryLoadLocal() {
@@ -339,10 +395,8 @@ void FileLoader::cancel(FailureReason fail) {
 
 	_cancelled = true;
 	_finished = true;
-	if (_fileIsOpen) {
-		_file.close();
-		_fileIsOpen = false;
-		_file.remove();
+	if (base::take(_fileIsOpen)) {
+		Platform::File::CloseAndRemoveIfUnmoved(_file);
 	}
 	_data = QByteArray();
 
@@ -376,7 +430,10 @@ bool FileLoader::writeResultPart(int64 offset, bytes::const_span buffer) {
 			_skippedBytes += offset - fsize;
 		}
 		_file.seek(offset);
-		if (_file.write(reinterpret_cast<const char*>(buffer.data()), buffer.size()) != qint64(buffer.size())) {
+		if (_file.write(
+				reinterpret_cast<const char*>(buffer.data()),
+				buffer.size()) != qint64(buffer.size())
+			|| !_file.flush()) {
 			cancel(FailureReason::FileWriteFailure);
 			return false;
 		}
@@ -428,6 +485,10 @@ QByteArray FileLoader::readLoadedPartBack(int64 offset, int size) {
 bool FileLoader::finalizeResult() {
 	Expects(!_finished);
 
+	if (_skippedBytes != 0) {
+		cancel(FailureReason::OtherFailure);
+		return false;
+	}
 	if (!_filename.isEmpty() && (_toCache == LoadToCacheAsWell)) {
 		if (!_fileIsOpen) {
 			_fileIsOpen = _file.open(QIODevice::WriteOnly);
@@ -438,11 +499,16 @@ bool FileLoader::finalizeResult() {
 			return false;
 		}
 	}
+	if (_fileIsOpen && !_file.flush()) {
+		cancel(FailureReason::FileWriteFailure);
+		return false;
+	}
 
-	_finished = true;
-	if (_fileIsOpen) {
+	if (base::take(_fileIsOpen)) {
+		if (!Platform::File::IsUnmoved(_file)) {
+			_filename = QString();
+		}
 		_file.close();
-		_fileIsOpen = false;
 		Platform::File::PostprocessDownloaded(
 			QFileInfo(_file).absoluteFilePath());
 	}
@@ -463,13 +529,17 @@ bool FileLoader::finalizeResult() {
 				Storage::Cache::Database::TaggedValue(
 					base::duplicate((!_fullSize || _data.size() == _fullSize)
 						? _data
-						: ("partial:" + _data)),
+						: (QByteArray(kPartialPrefix) + _data)),
 					_cacheTag));
 		}
 	}
-	const auto session = _session;
-	_updates.fire_done();
-	session->notifyDownloaderTaskFinished();
+	if (_decodeImageInBackground
+		&& !_data.isEmpty()
+		&& _loadSize >= _fullSize) {
+		decodeImageAndFinish();
+	} else {
+		notifyFinished();
+	}
 	return true;
 }
 

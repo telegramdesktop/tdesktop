@@ -7,44 +7,99 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_document.h"
 
+#include "api/api_transcribes.h"
+#include "apiwrap.h"
 #include "base/random.h"
-#include "lang/lang_keys.h"
-#include "lottie/lottie_icon.h"
-#include "storage/localstorage.h"
-#include "main/main_session.h"
-#include "media/player/media_player_float.h" // Media::Player::RoundPainter.
-#include "media/audio/media_audio.h"
-#include "media/player/media_player_instance.h"
-#include "history/history_item_components.h"
-#include "history/history_item.h"
-#include "history/history.h"
 #include "core/click_handler_types.h" // kDocumentFilenameTooltipProperty.
-#include "history/view/history_view_element.h"
-#include "history/view/history_view_cursor_state.h"
-#include "history/view/history_view_transcribe_button.h"
-#include "history/view/media/history_view_media_common.h"
-#include "ui/text/format_values.h"
-#include "ui/text/format_song_document_name.h"
-#include "ui/text/text_lottie_custom_emoji.h"
-#include "ui/text/text_utilities.h"
-#include "ui/chat/chat_style.h"
-#include "ui/painter.h"
-#include "ui/power_saving.h"
-#include "ui/rect.h"
-#include "data/data_session.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_document_resolver.h"
 #include "data/data_file_click_handler.h"
-#include "api/api_transcribes.h"
-#include "apiwrap.h"
+#include "data/data_session.h"
+#include "history/view/media/history_view_media_common.h"
+#include "history/view/history_view_cursor_state.h"
+#include "history/view/history_view_element.h"
+#include "history/view/history_view_message.h"
+#include "history/view/history_view_transcribe_button.h"
+#include "history/history.h"
+#include "history/history_item.h"
+#include "history/history_item_components.h"
+#include "lang/lang_keys.h"
+#include "lottie/lottie_icon.h"
+#include "main/main_session.h"
+#include "media/audio/media_audio.h"
+#include "media/player/media_player_float.h" // Media::Player::RoundPainter.
+#include "media/player/media_player_instance.h"
+#include "storage/localstorage.h"
+#include "ui/chat/chat_style.h"
+#include "ui/effects/voice_once_particles.h"
+#include "ui/paint/blobs.h"
+#include "ui/text/format_song_document_name.h"
+#include "ui/text/format_values.h"
+#include "ui/text/text_lottie_custom_emoji.h"
+#include "ui/text/text_utilities.h"
+#include "ui/painter.h"
+#include "ui/power_saving.h"
+#include "ui/rect.h"
+
 #include "styles/style_chat.h"
+#include "styles/style_chat_style.h"
 #include "styles/style_dialogs.h"
 
 namespace HistoryView {
 namespace {
 
 constexpr auto kAudioVoiceMsgUpdateView = crl::time(100);
+
+constexpr auto kVoiceBlobAlpha = 0.25;
+constexpr auto kVoiceBlobMaxSpeed = 2.5;
+constexpr auto kVoiceBlobLevelDuration = 100. + 500. * 0.33;
+constexpr auto kVoiceBlobMinorScale = 0.88;
+constexpr auto kVoiceBlobMajorScale = 0.85;
+constexpr auto kVoiceBlobIdleLevel = 0.45;
+constexpr auto kTranscribeHighlightOpacity = 0.25;
+
+[[nodiscard]] std::vector<Ui::Paint::Blobs::BlobData> VoicePlaybackBlobs() {
+	return {
+		{
+			.segmentsCount = 6,
+			.minScale = kVoiceBlobMinorScale,
+			.minRadius = float(st::msgVoicePlaybackMinorBlobMinRadius),
+			.maxRadius = float(st::msgVoicePlaybackMinorBlobMaxRadius),
+			.speedScale = 1.,
+			.alpha = kVoiceBlobAlpha,
+			.maxSpeed = kVoiceBlobMaxSpeed,
+		},
+		{
+			.segmentsCount = 8,
+			.minScale = kVoiceBlobMajorScale,
+			.minRadius = float(st::msgVoicePlaybackMajorBlobMinRadius),
+			.maxRadius = float(st::msgVoicePlaybackMajorBlobMaxRadius),
+			.speedScale = 1.,
+			.alpha = kVoiceBlobAlpha,
+			.maxSpeed = kVoiceBlobMaxSpeed,
+		},
+	};
+}
+
+[[nodiscard]] bool IsHostedInstantViewMedia(not_null<const Element*> parent) {
+	return parent->Get<InstantViewMediaRuntime>() != nullptr;
+}
+
+[[nodiscard]] TextSelection TranscribedUnitSelection(
+		const Api::Transcribes::Unit &unit,
+		const Ui::Text::String &text) {
+	const auto [from, to] = ApplyModificationsFrom(
+		unit.from,
+		unit.till,
+		text);
+	const auto till = std::min(to, int64(text.length()));
+	return (0 <= from
+		&& from < till
+		&& till <= std::numeric_limits<uint16>::max())
+		? TextSelection(uint16(from), uint16(till))
+		: TextSelection();
+}
 
 [[nodiscard]] QRect TTLRectFromInner(const QRect &inner) {
 	return QRect(
@@ -61,17 +116,18 @@ constexpr auto kAudioVoiceMsgUpdateView = crl::time(100);
 }
 
 [[nodiscard]] HistoryView::TtlPaintCallback CreateTtlPaintCallback(
-		std::shared_ptr<rpl::lifetime> lifetime,
+		rpl::producer<> stops,
 		Fn<void()> update) {
 	struct State final {
 		std::unique_ptr<Lottie::Icon> start;
 		std::unique_ptr<Lottie::Icon> idle;
 		bool started = false;
+		rpl::lifetime lifetime;
 	};
 	const auto iconSize = Size(std::min(
 		st::historyFileInPause.width(),
 		st::historyFileInPause.height()));
-	const auto state = lifetime->make_state<State>();
+	const auto state = std::make_shared<State>();
 	//state->start = Lottie::MakeIcon({
 	//	.name = u"voice_ttl_start"_q,
 	//	.color = &st::historyFileInIconFg,
@@ -82,10 +138,14 @@ constexpr auto kAudioVoiceMsgUpdateView = crl::time(100);
 		.color = &st::historyFileInIconFg,
 		.sizeOverride = iconSize,
 	});
+	std::move(stops) | rpl::on_next([raw = state.get()] {
+		raw->lifetime.destroy();
+		raw->start = nullptr;
+		raw->idle = nullptr;
+	}, state->lifetime);
 
-	const auto weak = std::weak_ptr(lifetime);
 	return [=](QPainter &p, QRect r, QColor c) {
-		if (weak.expired()) {
+		if (!state->idle && !state->start) {
 			return;
 		}
 		{
@@ -170,7 +230,7 @@ void FillThumbnailOverlay(
 }
 
 void FillWaveform(VoiceData *roundData) {
-	if (!roundData->waveform.empty()) {
+	if (!roundData || !roundData->waveform.empty()) {
 		return;
 	}
 	const auto &size = ::Media::Player::kWaveformSamplesCount;
@@ -194,7 +254,8 @@ void PaintWaveform(
 		int availableWidth,
 		float64 progress,
 		bool ttl,
-		float64 hoverProgress = -1) {
+		float64 hoverProgress = -1,
+		Ui::WaveformParticles *ttlParticles = nullptr) {
 	const auto wf = [&]() -> const VoiceWaveform* {
 		if (!voiceData) {
 			return nullptr;
@@ -230,6 +291,9 @@ void PaintWaveform(
 	const auto maxDelta = st::msgWaveformMax - st::msgWaveformMin;
 	p.setPen(Qt::NoPen);
 	auto hq = PainterHighQualityEnabler(p);
+	auto edgeTop = 0.;
+	auto edgeHeight = 0.;
+	auto edgeFound = false;
 	for (auto i = 0, barLeft = 0, sum = 0, maxValue = 0; i < wfSize; ++i) {
 		const auto value = wf ? wf->at(i) : 0;
 		if (sum + barCount < wfSize) {
@@ -247,6 +311,11 @@ void PaintWaveform(
 		const auto barHeight = st::msgWaveformMin + barValue;
 		const auto barTop = st::lineWidth + (st::msgWaveformMax - barValue) / 2.;
 
+		if (barLeft < activeWidth) {
+			edgeTop = barTop;
+			edgeHeight = barHeight;
+			edgeFound = true;
+		}
 		if ((barLeft < activeWidth) && (barLeft + barWidth > activeWidth)) {
 			const auto leftWidth = activeWidth - barLeft;
 			const auto rightWidth = barWidth - leftWidth;
@@ -278,6 +347,16 @@ void PaintWaveform(
 		barLeft += barWidth + st::msgWaveformSkip;
 
 		maxValue = (sum < (barCount + 1) / 2) ? 0 : value;
+	}
+	if (ttl && ttlParticles) {
+		const auto emitArea = (edgeFound && activeWidth < availableWidth)
+			? QRectF(
+				activeWidth - barWidth,
+				edgeTop,
+				barWidth * 2.,
+				edgeHeight)
+			: QRectF();
+		ttlParticles->paint(p, emitArea, active->c, 1.);
 	}
 }
 
@@ -324,39 +403,14 @@ Document::Document(
 		_tooltipFilename.setTooltipText(named->name.toString());
 	}
 
+	const auto media = _parent->data()->media();
 	if ((_data->isVoiceMessage() || isRound)
-		&& _parent->data()->media()->ttlSeconds()) {
-		const auto fullId = _realParent->fullId();
-		if (_parent->delegate()->elementContext() == Context::TTLViewer) {
-			auto lifetime = std::make_shared<rpl::lifetime>();
-			TTLVoiceStops(fullId) | rpl::on_next([=]() mutable {
-				if (lifetime) {
-					base::take(lifetime)->destroy();
-				}
-			}, *lifetime);
-			_drawTtl = CreateTtlPaintCallback(lifetime, [=] { repaint(); });
-		} else if (!_parent->data()->out()) {
-			const auto &data = &_parent->data()->history()->owner();
-			_parent->data()->removeFromSharedMediaIndex();
-			setDocumentLinks(_data, realParent, [=] {
-				_openl = nullptr;
-
-				auto lifetime = std::make_shared<rpl::lifetime>();
-				TTLVoiceStops(fullId) | rpl::on_next([=]() mutable {
-					if (lifetime) {
-						base::take(lifetime)->destroy();
-					}
-					if (const auto item = data->message(fullId)) {
-						// Destroys this.
-						item->clearMediaAsExpired();
-					}
-				}, *lifetime);
-
-				return false;
-			});
-		} else {
-			setDocumentLinks(_data, realParent);
-		}
+		&& media
+		&& media->ttlSeconds()
+		&& (_parent->delegate()->elementContext() == Context::TTLViewer)) {
+		_drawTtl = CreateTtlPaintCallback(
+			TTLVoiceStops(_realParent->fullId()),
+			[=] { repaint(); });
 	} else {
 		setDocumentLinks(_data, realParent);
 	}
@@ -395,6 +449,8 @@ void Document::createComponents() {
 		if (_data->hasThumbnail() && !_data->isSong()) {
 			_data->loadThumbnail(_realParent->fullId());
 			mask |= HistoryDocumentThumbed::Bit();
+		} else if (_data->isSvgImage()) {
+			mask |= HistoryDocumentThumbed::Bit();
 		}
 	}
 	UpdateComponents(mask);
@@ -413,7 +469,8 @@ void Document::createComponents() {
 			_realParent->fullId());
 	}
 	if (const auto voice = Get<HistoryDocumentVoice>()) {
-		voice->seekl = !_parent->data()->media()->ttlSeconds()
+		const auto media = _parent->data()->media();
+		voice->seekl = (!media || !media->ttlSeconds())
 			? std::make_shared<VoiceSeekClickHandler>(_data, [](FullMsgId) {})
 			: nullptr;
 		if (_transcribedRound) {
@@ -436,13 +493,17 @@ QSize Document::countOptimalSize() {
 		const auto history = _realParent->history();
 		const auto session = &history->session();
 		const auto transcribes = &session->api().transcribes();
-		if (_parent->data()->media()->ttlSeconds()
+		const auto media = _parent->data()->media();
+		const auto restricted = !session->premium()
+			&& !transcribes->onDevice(_realParent);
+		if ((media && media->ttlSeconds())
+			|| IsHostedInstantViewMedia(_parent)
 			|| _realParent->isScheduled()
 			|| _realParent->isAdminLogEntry()
-			|| (!session->premium()
+			|| (restricted
 				&& !transcribes->freeFor(_realParent)
 				&& !transcribes->trialsSupport())
-			|| (!session->premium()
+			|| (restricted
 				&& _data->duration() > transcribes->trialsMaxLengthMs())) {
 			voice->transcribe = nullptr;
 			voice->transcribeText = {};
@@ -472,6 +533,8 @@ QSize Document::countOptimalSize() {
 				? tr::italic(tr::lng_audio_transcribe_long(tr::now))
 				: entry.failed
 				? tr::italic(tr::lng_attach_failed(tr::now))
+				: entry.unrecognized
+				? tr::italic(tr::lng_dictation_no_words(tr::now))
 				: TextWithEntities{ entry.result }.append(
 					pending
 						? Ui::Text::LottieEmoji(descriptor)
@@ -503,16 +566,23 @@ QSize Document::countOptimalSize() {
 				}
 			}
 		}
+		if (voice->playback) {
+			voice->playback->transcribeUnit = -1;
+		}
 	}
 
 	auto thumbed = Get<HistoryDocumentThumbed>();
 	const auto &st = thumbed ? st::msgFileThumbLayout : st::msgFileLayout;
 	if (thumbed) {
-		const auto &location = _data->thumbnailLocation();
-		auto tw = style::ConvertScale(location.width());
-		auto th = style::ConvertScale(location.height());
-		if (tw > th) {
-			thumbed->thumbw = (tw * st.thumbSize) / th;
+		if (_data->hasThumbnail()) {
+			const auto &location = _data->thumbnailLocation();
+			auto tw = style::ConvertScale(location.width());
+			auto th = style::ConvertScale(location.height());
+			if (tw > th) {
+				thumbed->thumbw = (tw * st.thumbSize) / th;
+			} else {
+				thumbed->thumbw = st.thumbSize;
+			}
 		} else {
 			thumbed->thumbw = st.thumbSize;
 		}
@@ -584,8 +654,12 @@ QSize Document::countCurrentSize(int newWidth) {
 	const auto hasTranscribe = voice && !voice->transcribeText.isEmpty();
 	const auto thumbed = Get<HistoryDocumentThumbed>();
 	const auto &st = thumbed ? st::msgFileThumbLayout : st::msgFileLayout;
+	const auto hostedInstantView = IsHostedInstantViewMedia(_parent);
 	if (!captioned && !hasTranscribe) {
 		auto result = File::countCurrentSize(newWidth);
+		if (hostedInstantView) {
+			result.setWidth(std::max(newWidth, result.width()));
+		}
 		if (isBubbleBottom()) {
 			const auto thumbedWidth = thumbedLinkMaxWidth();
 			const auto statusWidth = thumbedWidth
@@ -599,7 +673,7 @@ QSize Document::countCurrentSize(int newWidth) {
 							+ st::mediaUnreadSkip)
 					+ (thumbedWidth + statusWidth)
 					+ st.thumbSkip
-					+ (_realParent->hasUnreadMediaFlag()
+					+ (_realParent->isUnreadMedia()
 						? st::mediaUnreadSkip + st::mediaUnreadSize
 						: 0)
 					+ _parent->bottomInfoFirstLineWidth()
@@ -614,7 +688,9 @@ QSize Document::countCurrentSize(int newWidth) {
 		return result;
 	}
 
-	accumulate_min(newWidth, maxWidth());
+	if (!hostedInstantView) {
+		accumulate_min(newWidth, maxWidth());
+	}
 	auto newHeight = st.padding.top() + st.thumbSize + st.padding.bottom();
 	if (!isBubbleTop()) {
 		newHeight -= st::msgFileTopMinus;
@@ -653,6 +729,7 @@ void Document::draw(
 	ensureDataMediaCreated();
 
 	const auto cornerDownload = downloadInCorner();
+	const auto mediaEditor = (_parent->context() == Context::MediaEditor);
 
 	if (!_dataMedia->canBePlayed()) {
 		_dataMedia->automaticLoad(_realParent->fullId(), _realParent);
@@ -663,13 +740,14 @@ void Document::draw(
 
 	int captionw = width - st::msgPadding.left() - st::msgPadding.right();
 
-	if (displayLoading) {
+	if (displayLoading && !mediaEditor) {
 		ensureAnimation();
 		if (!_animation->radial.animating()) {
 			_animation->radial.start(dataProgress());
 		}
 	}
-	const auto showPause = updateStatusText();
+	auto voicePosition = std::optional<int>();
+	const auto showPause = updateStatusText(&voicePosition);
 	const auto radial = isRadialAnimation();
 
 	const auto topMinus = isBubbleTop() ? 0 : st::msgFileTopMinus;
@@ -695,14 +773,17 @@ void Document::draw(
 			FillThumbnailOverlay(p, rthumb, rounding, context);
 		}
 
-		if (radial || (!loaded && !_data->loading()) || _data->waitingForAlbum()) {
+		if (!mediaEditor
+			&& (radial
+				|| (!loaded && !_data->loading())
+				|| _data->waitingForAlbum())) {
 			const auto backOpacity = (loaded && !_data->uploading()) ? radialOpacity : 1.;
 			p.setPen(Qt::NoPen);
 			p.setBrush(sti->msgDateImgBg);
 			p.setOpacity(backOpacity * p.opacity());
 
 			{
-				PainterHighQualityEnabler hq(p);
+				auto hq = PainterHighQualityEnabler(p);
 				p.drawEllipse(inner);
 			}
 
@@ -727,7 +808,7 @@ void Document::draw(
 			}
 		}
 
-		if (_data->status != FileUploadFailed) {
+		if (_data->status != FileUploadFailed && !mediaEditor) {
 			const auto &lnk = (_data->loading() || _data->uploading())
 				? thumbed->linkcancell
 				: dataLoaded()
@@ -745,6 +826,10 @@ void Document::draw(
 			&& _parent->data()->media()->ttlSeconds()
 			&& _openl;
 		const auto ttlRect = hasTtlBadge ? TTLRectFromInner(inner) : QRect();
+
+		if (!mediaEditor) {
+			paintPlaybackBlobs(p, context, inner);
+		}
 
 		const auto coverDrawn = _data->isSongWithCover()
 			&& DrawThumbnailAsSongCover(
@@ -777,11 +862,12 @@ void Document::draw(
 		}
 
 		const auto &icon = [&]() -> const style::icon& {
-			if (_data->waitingForAlbum()) {
+			if (!mediaEditor && _data->waitingForAlbum()) {
 				return _data->isSongWithCover()
 					? sti->historyFileThumbWaiting
 					: stm->historyFileWaiting;
-			} else if (!cornerDownload
+			} else if (!mediaEditor
+				&& !cornerDownload
 				&& (_data->loading() || _data->uploading())) {
 				return _data->isSongWithCover()
 					? sti->historyFileThumbCancel
@@ -790,7 +876,7 @@ void Document::draw(
 				return _data->isSongWithCover()
 					? sti->historyFileThumbPause
 					: stm->historyFilePause;
-			} else if (loaded || _dataMedia->canBePlayed()) {
+			} else if (mediaEditor || loaded || _dataMedia->canBePlayed()) {
 				return _dataMedia->canBePlayed()
 					? (_data->isSongWithCover()
 						? sti->historyFileThumbPlay
@@ -837,7 +923,7 @@ void Document::draw(
 				icon.paintInCenter(q, inner);
 			}
 
-			if (radial && !cornerDownload) {
+			if (radial && !cornerDownload && !mediaEditor) {
 				QRect rinner(inner.marginsRemoved(QMargins(st::msgFileRadialLine, st::msgFileRadialLine, st::msgFileRadialLine, st::msgFileRadialLine)));
 				_animation->radial.draw(q, rinner, st::msgFileRadialLine, stm->historyFileRadialFg);
 			}
@@ -868,7 +954,38 @@ void Document::draw(
 				_iconCache);
 		}
 
-		drawCornerDownload(p, context, mode);
+		if (_drawTtl) {
+			const auto voice = Get<HistoryDocumentVoice>();
+			const auto progress = (voice && voice->playback)
+				? voice->playback->progress.current()
+				: 0.;
+			if (voice && progress > 0.) {
+				if (!voice->once) {
+					voice->once
+						= std::make_unique<Ui::VoiceOnceParticles>();
+				}
+				const auto stepInside = style::ConvertScaleExact(1.5) * 2;
+				const auto arcRect = QRectF(inner - Margins(stepInside));
+				const auto center = arcRect.center();
+				const auto radius = arcRect.width() / 2.;
+				const auto degrees = 90. + 360. * (1. - progress);
+				const auto angle = degrees * M_PI / 180.;
+				const auto cosa = std::cos(angle);
+				const auto sina = std::sin(angle);
+				voice->once->radial.paint(
+					p,
+					QPointF(
+						center.x() + radius * cosa,
+						center.y() - radius * sina),
+					QPointF(-sina, -cosa),
+					stm->msgBg->c,
+					1.);
+			}
+		}
+
+		if (!mediaEditor) {
+			drawCornerDownload(p, context, mode);
+		}
 	}
 	auto namewidth = width - nameleft - nameright;
 	auto statuswidth = namewidth;
@@ -906,8 +1023,12 @@ void Document::draw(
 			voiceStatusOverride = Ui::FormatPlayedText(
 				base::SafeRound(progress * voice->lastDurationMs) / 1000,
 				voice->lastDurationMs / 1000);
+		} else if (_voiceHoverProgress >= 0 && voice->lastDurationMs > 0) {
+			voiceStatusOverride = Ui::FormatPlayedText(
+				base::SafeRound(_voiceHoverProgress * voice->lastDurationMs) / 1000,
+				voice->lastDurationMs / 1000);
 		}
-		if (voice->transcribe) {
+		if (voice->transcribe && !mediaEditor) {
 			const auto size = voice->transcribe->size();
 			namewidth -= st::historyTranscribeSkip + size.width();
 			const auto x = nameleft + namewidth + st::historyTranscribeSkip;
@@ -922,13 +1043,17 @@ void Document::draw(
 		}
 		const auto inTTLViewer = _parent->delegate()->elementContext()
 			== Context::TTLViewer;
+		if (inTTLViewer && !voice->once) {
+			voice->once = std::make_unique<Ui::VoiceOnceParticles>();
+		}
 		PaintWaveform(p,
 			context,
 			_transcribedRound ? _data->round() : _data->voice(),
 			namewidth + st::msgWaveformSkip,
 			progress,
 			inTTLViewer,
-			_voiceHoverProgress);
+			_voiceHoverProgress,
+			inTTLViewer ? &voice->once->waveform : nullptr);
 		p.restore();
 	} else if (const auto named = Get<HistoryDocumentNamed>()) {
 		p.setPen(stm->historyFileNameFg);
@@ -947,14 +1072,14 @@ void Document::draw(
 	p.setPen(stm->mediaFg);
 	p.drawTextLeft(nameleft, statustop, width, statusText);
 
-	if (_realParent->hasUnreadMediaFlag()) {
+	if (_realParent->isUnreadMedia() && !mediaEditor) {
 		auto w = st::normalFont->width(statusText);
 		if (w + st::mediaUnreadSkip + st::mediaUnreadSize <= statuswidth) {
 			p.setPen(Qt::NoPen);
 			p.setBrush(stm->msgFileBg);
 
 			{
-				PainterHighQualityEnabler hq(p);
+				auto hq = PainterHighQualityEnabler(p);
 				p.drawEllipse(style::rtlrect(nameleft + w + st::mediaUnreadSkip, statustop + st::mediaUnreadTop, st::mediaUnreadSize, st::mediaUnreadSize, width));
 			}
 		}
@@ -962,13 +1087,38 @@ void Document::draw(
 
 	auto selection = context.selection;
 	auto captiontop = bottom;
+	const auto captioned = Get<HistoryDocumentCaptioned>();
 	if (voice && !voice->transcribeText.isEmpty()) {
+		const auto range = voicePosition
+			? transcribeHighlight(*voicePosition)
+			: TextSelection();
+		auto path = QPainterPath();
+		auto highlight = Ui::Text::HighlightInfoRequest{
+			.range = range,
+			.outPath = &path,
+		};
 		p.setPen(stm->historyTextFg);
-		voice->transcribeText.draw(p, st::msgPadding.left(), bottom, captionw, style::al_left, 0, -1, selection);
-		captiontop += voice->transcribeText.countHeight(captionw) + st::mediaCaptionSkip;
+		voice->transcribeText.draw(p, {
+			.position = { st::msgPadding.left(), bottom },
+			.availableWidth = captionw,
+			.clip = context.clip,
+			.palette = &p.textPalette(),
+			.paused = p.inactive(),
+			.selection = selection,
+			.highlight = range.empty() ? nullptr : &highlight,
+		});
+		if (!path.isEmpty()) {
+			auto color = stm->textPalette.linkFg->c;
+			color.setAlpha(int(kTranscribeHighlightOpacity * 255));
+			path.setFillRule(Qt::WindingFill);
+			p.fillPath(path, color);
+		}
+		if (captioned) {
+			captiontop += voice->transcribeText.countHeight(captionw) + st::mediaCaptionSkip;
+		}
 		selection = HistoryView::UnshiftItemSelection(selection, voice->transcribeText);
 	}
-	if (const auto captioned = Get<HistoryDocumentCaptioned>()) {
+	if (captioned) {
 		p.setPen(stm->historyTextFg);
 		_parent->prepareCustomEmojiPaint(p, context, captioned->caption);
 
@@ -1017,9 +1167,16 @@ void Document::validateThumbnail(
 		not_null<const HistoryDocumentThumbed*> thumbed,
 		int size,
 		Ui::BubbleRounding rounding) const {
-	const auto normal = _dataMedia->thumbnail();
+	const auto good = _data->isSvgImage()
+		? _dataMedia->goodThumbnail()
+		: nullptr;
+	const auto normal = good ? good : _dataMedia->thumbnail();
 	const auto blurred = _dataMedia->thumbnailInline();
 	if (!normal && !blurred) {
+		if (_data->isSvgImage()) {
+			_dataMedia->goodThumbnailWanted();
+			Data::DocumentMedia::CheckGoodThumbnail(_data);
+		}
 		return;
 	}
 	const auto outer = QSize(size, size);
@@ -1076,12 +1233,16 @@ void Document::ensureDataMediaCreated() const {
 		|| _transcribedRound) {
 		_dataMedia->thumbnailWanted(_realParent->fullId());
 	}
+	if (_data->isSvgImage()) {
+		_dataMedia->goodThumbnailWanted();
+		Data::DocumentMedia::CheckGoodThumbnail(_data);
+	}
 	history()->owner().registerHeavyViewPart(_parent);
 }
 
 bool Document::downloadInCorner() const {
 	return _data->isAudioFile()
-		&& _realParent->allowsForward()
+		&& _realParent->allowsMediaDownloadControls()
 		&& _data->canBeStreamed()
 		&& !_data->inappPlaybackFailed();
 }
@@ -1114,7 +1275,7 @@ void Document::drawCornerDownload(
 	}
 	p.setBrush(stm->msgFileBg);
 	{
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.drawEllipse(inner);
 	}
 	const auto &icon = _data->loading()
@@ -1477,10 +1638,10 @@ bool Document::uploading() const {
 	return _data->uploading();
 }
 
-[[nodiscard]] int Document::thumbedLinkMaxWidth() const {
+int Document::thumbedLinkMaxWidth() const {
 	if (Has<HistoryDocumentThumbed>()) {
 		const auto w = [](const QString &text) {
-			return st::semiboldFont->width(text.toUpper());
+			return st::semiboldFont->width(Ui::Text::Upper(text));
 		};
 		return std::max({
 			w(tr::lng_media_download(tr::now)),
@@ -1504,26 +1665,31 @@ void Document::setStatusSize(int64 newSize, TimeId realDuration) const {
 		realDuration);
 	if (auto thumbed = Get<HistoryDocumentThumbed>()) {
 		if (_statusSize == Ui::FileStatusSizeReady) {
-			thumbed->link = tr::lng_media_download(tr::now).toUpper();
+			thumbed->link = tr::lng_media_download(tr::now, tr::upper);
 		} else if (_statusSize == Ui::FileStatusSizeLoaded) {
-			thumbed->link = tr::lng_media_open_with(tr::now).toUpper();
+			thumbed->link = tr::lng_media_open_with(tr::now, tr::upper);
 		} else if (_statusSize == Ui::FileStatusSizeFailed) {
-			thumbed->link = tr::lng_media_download(tr::now).toUpper();
+			thumbed->link = tr::lng_media_download(tr::now, tr::upper);
 		} else if (_statusSize >= 0) {
-			thumbed->link = tr::lng_media_cancel(tr::now).toUpper();
+			thumbed->link = tr::lng_media_cancel(tr::now, tr::upper);
 		} else {
-			thumbed->link = tr::lng_media_open_with(tr::now).toUpper();
+			thumbed->link = tr::lng_media_open_with(tr::now, tr::upper);
 		}
 		thumbed->linkw = st::semiboldFont->width(thumbed->link);
 	}
 }
 
-bool Document::updateStatusText() const {
+bool Document::updateStatusText(std::optional<int> *voicePositionMs) const {
 	auto showPause = false;
 	auto statusSize = int64();
 	auto realDuration = TimeId();
+	const auto mediaEditor = (_parent->context() == Context::MediaEditor);
 	if (_data->status == FileDownloadFailed || _data->status == FileUploadFailed) {
 		statusSize = Ui::FileStatusSizeFailed;
+	} else if (mediaEditor) {
+		statusSize = dataLoaded()
+			? Ui::FileStatusSizeLoaded
+			: Ui::FileStatusSizeReady;
 	} else if (_data->uploading()) {
 		statusSize = _data->uploadingData->offset;
 	} else if (_data->loading()) {
@@ -1534,7 +1700,8 @@ bool Document::updateStatusText() const {
 		statusSize = Ui::FileStatusSizeReady;
 	}
 
-	if (_data->isVoiceMessage() || _transcribedRound) {
+	if (mediaEditor) {
+	} else if (_data->isVoiceMessage() || _transcribedRound) {
 		const auto state = ::Media::Player::instance()->getState(AudioMsgId::Type::Voice);
 		if (state.id == AudioMsgId(_data, _realParent->fullId(), state.id.externalPlayId())
 			&& !::Media::Player::IsStoppedOrStopping(state.state)) {
@@ -1557,6 +1724,14 @@ bool Document::updateStatusText() const {
 					voice->playback->progressAnimation.start();
 				}
 				voice->lastDurationMs = static_cast<int>((state.length * 1000LL) / state.frequency); // Bad :(
+				if (voicePositionMs && state.frequency > 0) {
+					*voicePositionMs = voice->seeking()
+						? int(voice->seekingCurrent()
+							* state.length
+							* 1000.
+							/ state.frequency)
+						: int(state.position * 1000 / state.frequency);
+				}
 			}
 
 			statusSize = -1 - (state.position / state.frequency);
@@ -1587,7 +1762,39 @@ bool Document::updateStatusText() const {
 	if (statusSize != _statusSize) {
 		setStatusSize(statusSize, realDuration);
 	}
+	if (_data->uploading() && _data->uploadingData->preparing) {
+		const auto percent = int(base::SafeRound(
+			_data->uploadingData->prepareProgress * 100));
+		_statusText = tr::lng_send_video_preparing(
+			tr::now,
+			lt_progress,
+			QString::number(percent));
+		_statusSize = Ui::FileStatusSizeReady;
+	}
 	return showPause;
+}
+
+TextSelection Document::transcribeHighlight(int positionMs) const {
+	const auto session = &_realParent->history()->session();
+	const auto &units = session->api().transcribes().entry(_realParent).units;
+	const auto i = ranges::upper_bound(
+		units,
+		positionMs,
+		ranges::less(),
+		&Api::Transcribes::Unit::startMs);
+	if (i == begin(units)) {
+		return {};
+	}
+	const auto index = int(i - begin(units)) - 1;
+	const auto voice = Get<HistoryDocumentVoice>();
+	const auto playback = voice->playback.get();
+	if (playback->transcribeUnit != index) {
+		playback->transcribeUnit = index;
+		playback->transcribeHighlight = TranscribedUnitSelection(
+			units[index],
+			voice->transcribeText);
+	}
+	return playback->transcribeHighlight;
 }
 
 QMargins Document::bubbleMargins() const {
@@ -1599,35 +1806,51 @@ QMargins Document::bubbleMargins() const {
 }
 
 void Document::refreshCaption(bool last) {
-	const auto now = Get<HistoryDocumentCaptioned>();
-	auto caption = createCaption();
-	if (!caption.isEmpty()) {
-		if (now) {
-			return;
-		}
-		AddComponents(HistoryDocumentCaptioned::Bit());
-		auto captioned = Get<HistoryDocumentCaptioned>();
-		captioned->caption = std::move(caption);
+	const auto applySkipBlock = [&](Ui::Text::String &caption) {
 		const auto skip = last ? _parent->skipBlockWidth() : 0;
 		if (skip) {
-			captioned->caption.updateSkipBlock(
+			caption.updateSkipBlock(
 				_parent->skipBlockWidth(),
 				_parent->skipBlockHeight());
 		} else {
-			captioned->caption.removeSkipBlock();
+			caption.removeSkipBlock();
 		}
-	} else if (now) {
-		RemoveComponents(HistoryDocumentCaptioned::Bit());
+	};
+	if (const auto now = Get<HistoryDocumentCaptioned>()) {
+		applySkipBlock(now->caption);
+		return;
 	}
+	auto caption = createCaption();
+	if (caption.isEmpty()) {
+		return;
+	}
+	AddComponents(HistoryDocumentCaptioned::Bit());
+	const auto captioned = Get<HistoryDocumentCaptioned>();
+	captioned->caption = std::move(caption);
+	applySkipBlock(captioned->caption);
+}
+
+int Document::widenGroupingMaxWidth(int current, bool last) {
+	refreshCaption(last);
+	const auto captioned = Get<HistoryDocumentCaptioned>();
+	if (!captioned) {
+		return current;
+	}
+	const auto &caption = captioned->caption;
+	const auto padding = st::msgPadding.left() + st::msgPadding.right();
+	const auto proseFull = padding + caption.maxWidth();
+	const auto proseCapped = std::min(proseFull, int(st::msgMaxWidth));
+	const auto monospaceRaw = caption.countMaxMonospaceWidth();
+	const auto monospaceFull = monospaceRaw
+		? (padding + monospaceRaw)
+		: 0;
+	return std::max({ current, proseCapped, monospaceFull });
 }
 
 QSize Document::sizeForGroupingOptimal(int maxWidth, bool last) const {
 	const auto thumbed = Get<HistoryDocumentThumbed>();
 	const auto &st = (thumbed ? st::msgFileThumbLayoutGrouped : st::msgFileLayoutGrouped);
 	auto height = st.padding.top() + st.thumbSize + st.padding.bottom();
-
-	const_cast<Document*>(this)->refreshCaption(last);
-
 	if (const auto captioned = Get<HistoryDocumentCaptioned>()) {
 		auto captionw = maxWidth
 			- st::msgPadding.left()
@@ -1661,7 +1884,16 @@ void Document::drawGrouped(
 		not_null<QPixmap*> cache) const {
 	const auto maybeMediaHighlight = context.highlightPathCache
 		&& context.highlightPathCache->isEmpty();
-	p.translate(geometry.topLeft());
+	const auto origin = geometry.topLeft();
+#if defined(Q_OS_WIN) && defined(_M_ARM64)
+	// Workaround MSVC ARM64 /O2 codegen bug: QPointF(QPoint(0, -3))
+	// produces yp == ~4.29e9 instead of -3.0 here. Touching the ints
+	// through a volatile load first forces correct sign-extension on
+	// the path that feeds QPointF's int->double conversion.
+	[[maybe_unused]] volatile auto touch = 0 + origin.x() + origin.y();
+#endif // defined(Q_OS_WIN) && defined(_M_ARM64)
+	const auto forigin = QPointF(origin);
+	p.translate(forigin);
 	draw(
 		p,
 		context.translated(-geometry.topLeft()),
@@ -1688,6 +1920,64 @@ TextState Document::getStateGrouped(
 		LayoutMode::Grouped);
 }
 
+void Document::paintPlaybackBlobs(
+		Painter &p,
+		const PaintContext &context,
+		QRect inner) const {
+	if (anim::Disabled() || _drawTtl) {
+		return;
+	}
+	const auto voice = Get<HistoryDocumentVoice>();
+	if (!voice || !voice->playback) {
+		return;
+	}
+	const auto voiceData = _transcribedRound
+		? _data->round()
+		: _data->voice();
+	if (!voiceData) {
+		return;
+	}
+	auto &playback = *voice->playback;
+	if (!playback.blobs) {
+		playback.blobs = std::make_unique<Ui::Paint::Blobs>(
+			VoicePlaybackBlobs(),
+			kVoiceBlobLevelDuration,
+			1.);
+	}
+
+	const auto &waveform = voiceData->waveform;
+	auto loudness = 0.;
+	if (!waveform.isEmpty() && waveform.at(0) >= 0) {
+		const auto count = int(waveform.size());
+		const auto progress = std::clamp(playback.progress.current(), 0., 1.);
+		const auto center = std::clamp(int(progress * count), 0, count - 1);
+		auto peak = 0;
+		for (auto i = center - 1; i <= center + 1; ++i) {
+			if (i >= 0 && i < count) {
+				peak = std::max(peak, int(waveform.at(i)));
+			}
+		}
+		const auto maxValue = std::max(1, int(voiceData->wavemax));
+		loudness = std::sqrt(std::clamp(peak / float64(maxValue), 0., 1.));
+	}
+	const auto level = kVoiceBlobIdleLevel
+		+ (1. - kVoiceBlobIdleLevel) * loudness;
+	playback.blobs->setLevel(level);
+
+	const auto now = context.now;
+	if (!playback.blobsLastUpdate) {
+		playback.blobsLastUpdate = now;
+	}
+	playback.blobs->updateLevel(now - playback.blobsLastUpdate);
+	playback.blobsLastUpdate = now;
+
+	p.save();
+	p.translate(QRectF(inner).center());
+	auto hq = PainterHighQualityEnabler(p);
+	playback.blobs->paint(p, QBrush(context.messageStyle()->msgFileBg->c));
+	p.restore();
+}
+
 bool Document::voiceProgressAnimationCallback(crl::time now) {
 	if (anim::Disabled()) {
 		now += (2 * kAudioVoiceMsgUpdateView);
@@ -1700,13 +1990,26 @@ bool Document::voiceProgressAnimationCallback(crl::time now) {
 				voice->playback->progressAnimation.stop();
 				voice->playback->progress.finish();
 			} else {
-				voice->playback->progress.update(qMin(dt, 1.), anim::linear);
+				voice->playback->progress.update(
+					std::min(dt, 1.),
+					anim::linear);
 			}
 			repaint();
 			return (dt < 1.);
 		}
 	}
 	return false;
+}
+
+void Document::clickHandlerActiveChanged(const ClickHandlerPtr &p, bool active) {
+	if (!active && _voiceHoverProgress >= 0) {
+		if (const auto voice = Get<HistoryDocumentVoice>()) {
+			if (p == voice->seekl) {
+				_voiceHoverProgress = -1;
+				repaint();
+			}
+		}
+	}
 }
 
 void Document::clickHandlerPressedChanged(const ClickHandlerPtr &p, bool pressed) {
@@ -1739,6 +2042,11 @@ void Document::refreshParentId(not_null<HistoryItem*> realParent) {
 	if (auto thumbed = Get<HistoryDocumentThumbed>()) {
 		if (thumbed->linksavel) {
 			thumbed->linksavel->setMessageId(fullId);
+		}
+		if (thumbed->linkopenwithl) {
+			thumbed->linkopenwithl->setMessageId(fullId);
+		}
+		if (thumbed->linkcancell) {
 			thumbed->linkcancell->setMessageId(fullId);
 		}
 	}
@@ -1761,6 +2069,13 @@ void Document::hideSpoilers() {
 
 Ui::Text::String Document::createCaption() const {
 	return File::createCaption(_realParent);
+}
+
+int Document::contributedMaxMonospaceWidth() const {
+	if (const auto captioned = Get<HistoryDocumentCaptioned>()) {
+		return captioned->caption.countMaxMonospaceWidth();
+	}
+	return 0;
 }
 
 void Document::TooltipFilename::setElided(bool value) {
@@ -1849,12 +2164,9 @@ rpl::producer<> TTLVoiceStops(FullMsgId fullId) {
 	return rpl::merge(
 		::Media::Player::instance()->updatedNotifier(
 		) | rpl::filter([=](::Media::Player::TrackState state) {
-			using State = ::Media::Player::State;
-			const auto badState = state.state == State::Stopped
-				|| state.state == State::StoppedAtEnd
-				|| state.state == State::StoppedAtError
-				|| state.state == State::StoppedAtStart;
-			return (state.id.contextId() != fullId) && !badState;
+			return (state.id.contextId() != fullId)
+				&& !::Media::Player::IsStoppedOrStopping(state.state)
+				&& !::Media::Player::IsPausedOrPausing(state.state);
 		}) | rpl::to_empty,
 		::Media::Player::instance()->tracksFinished(
 		) | rpl::filter([=](AudioMsgId::Type type) {

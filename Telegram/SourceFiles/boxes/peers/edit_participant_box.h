@@ -7,9 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "ui/layers/box_content.h"
 #include "base/unique_qptr.h"
 #include "data/data_chat_participant_status.h"
+#include "ui/layers/box_content.h"
 
 namespace Ui {
 class FlatLabel;
@@ -101,6 +101,7 @@ private:
 		return _saveCallback != nullptr;
 	}
 	void finishAddAdmin();
+	void confirmGuardBotSave(ChatAdminRightsInfo rights, Fn<void()> done);
 	void refreshButtons();
 	[[nodiscard]] bool canTransferOwnership() const;
 	not_null<Ui::SlideWrap<Ui::RpWidget>*> setupTransferButton(

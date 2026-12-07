@@ -8,41 +8,48 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/stickers/data_stickers.h"
 
 #include "api/api_hash.h"
+#include "apiwrap.h"
+#include "base/unixtime.h"
+#include "boxes/abstract_box.h" // Ui::show().
+#include "boxes/premium_limits_box.h"
 #include "chat_helpers/compose/compose_show.h"
+#include "core/application.h"
+#include "core/core_settings.h"
 #include "data/data_document.h"
+#include "data/data_premium_limits.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
-#include "ui/boxes/confirm_box.h"
-#include "ui/text/text_utilities.h"
-#include "lang/lang_keys.h"
-#include "data/data_premium_limits.h"
-#include "boxes/premium_limits_box.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
-#include "apiwrap.h"
-#include "storage/storage_account.h"
-#include "settings/sections/settings_premium.h"
-#include "core/application.h"
-#include "core/core_settings.h"
-#include "main/main_session.h"
+#include "lang/lang_keys.h"
 #include "main/main_app_config.h"
+#include "main/main_session.h"
+#include "mainwindow.h"
 #include "mtproto/mtproto_config.h"
-#include "ui/toast/toast.h"
+#include "settings/sections/settings_premium.h"
+#include "storage/storage_account.h"
+#include "ui/boxes/confirm_box.h"
 #include "ui/image/image_location_factory.h"
+#include "ui/text/text_utilities.h"
+#include "ui/toast/toast.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
-#include "mainwindow.h"
-#include "base/unixtime.h"
-#include "boxes/abstract_box.h" // Ui::show().
+
 #include "styles/style_chat_helpers.h"
 
 namespace Data {
 namespace {
 
 constexpr auto kPremiumToastDuration = 5 * crl::time(1000);
+constexpr auto kSlice = 65536;
 
 using SetFlag = StickersSetFlag;
+
+struct StickerWithDate {
+	not_null<DocumentData*> document;
+	TimeId date = 0;
+};
 
 [[nodiscard]] TextWithEntities SavedGifsToast(
 		const Data::PremiumLimits &limits) {
@@ -131,6 +138,90 @@ void RemoveFromSet(
 	if (set->stickers.empty()) {
 		sets.erase(it);
 	}
+}
+
+void AddStickerWithDate(
+		std::vector<StickerWithDate> &result,
+		not_null<DocumentData*> document,
+		TimeId date) {
+	if (ranges::find(result, document, [](const StickerWithDate &data) {
+		return data.document;
+	}) == result.end()) {
+		result.push_back({ document, date });
+	}
+}
+
+[[nodiscard]] TimeId CreateSortKey(
+		not_null<DocumentData*> document,
+		int base,
+		uint64 seed) {
+	if (document->sticker() && document->sticker()->isAnimated()) {
+		base += kSlice;
+	}
+	return TimeId(base + int((document->id ^ seed) % kSlice));
+}
+
+[[nodiscard]] TimeId CreateRecentSortKey(
+		not_null<DocumentData*> document,
+		uint64 seed) {
+	return CreateSortKey(document, kSlice * 6, seed);
+}
+
+[[nodiscard]] int CreateMySortKey(
+		not_null<DocumentData*> document,
+		int &myCounter) {
+	auto base = kSlice * 6;
+	if (!document->sticker() || !document->sticker()->isAnimated()) {
+		base -= kSlice;
+	}
+	return (base - (++myCounter));
+}
+
+[[nodiscard]] TimeId CreateFeaturedSortKey(
+		not_null<DocumentData*> document,
+		uint64 seed) {
+	return CreateSortKey(document, kSlice * 2, seed);
+}
+
+[[nodiscard]] TimeId InstallDateAdjusted(
+		TimeId date,
+		not_null<DocumentData*> document) {
+	return (document->sticker() && document->sticker()->isAnimated())
+		? date
+		: date / 2;
+}
+
+[[nodiscard]] TimeId RecentInstallDate(
+		const StickersSets &sets,
+		not_null<DocumentData*> document) {
+	Expects(document->sticker() != nullptr);
+
+	const auto sticker = document->sticker();
+	if (sticker->set.id) {
+		const auto setIt = sets.find(sticker->set.id);
+		if (setIt != sets.end()) {
+			return InstallDateAdjusted(setIt->second->installDate, document);
+		}
+	}
+	return TimeId(0);
+}
+
+void AddRecentSticker(
+		std::vector<StickerWithDate> &result,
+		const StickersSets &sets,
+		not_null<const StickersSet*> recent,
+		not_null<DocumentData*> document,
+		int index,
+		uint64 seed) {
+	const auto usageDate = (recent->dates.empty() || index < 0)
+		? 0
+		: recent->dates[index];
+	const auto date = usageDate
+		? usageDate
+		: RecentInstallDate(sets, document);
+	result.push_back({
+		document,
+		date ? date : CreateRecentSortKey(document, seed) });
 }
 
 } // namespace
@@ -360,7 +451,7 @@ void Stickers::checkSavedGif(not_null<HistoryItem*> item) {
 
 void Stickers::applyArchivedResult(
 		const MTPDmessages_stickerSetInstallResultArchive &d) {
-	auto &v = d.vsets().v;
+	const auto &v = d.vsets().v;
 	StickersSetsOrder archived;
 	archived.reserve(v.size());
 	QMap<uint64, uint64> setsToRequest;
@@ -636,7 +727,7 @@ void Stickers::requestSetToPushFaved(
 			auto list = std::vector<not_null<EmojiPtr>>();
 			list.reserve(data.vpacks().v.size());
 			for (const auto &mtpPack : data.vpacks().v) {
-				auto &pack = mtpPack.c_stickerPack();
+				const auto &pack = mtpPack.c_stickerPack();
 				for (const auto &documentId : pack.vdocuments().v) {
 					if (documentId.v == document->id) {
 						if (const auto emoji = Ui::Emoji::Find(qs(mtpPack.c_stickerPack().vemoticon()))) {
@@ -804,10 +895,10 @@ void Stickers::setPackAndEmoji(
 	set.emoji.clear();
 	for (const auto &mtpPack : packs) {
 		Assert(mtpPack.type() == mtpc_stickerPack);
-		auto &pack = mtpPack.c_stickerPack();
+		const auto &pack = mtpPack.c_stickerPack();
 		if (auto emoji = Ui::Emoji::Find(qs(pack.vemoticon()))) {
 			emoji = emoji->original();
-			auto &stickers = pack.vdocuments().v;
+			const auto &stickers = pack.vdocuments().v;
 
 			auto p = StickersPack();
 			p.reserve(stickers.size());
@@ -1156,64 +1247,10 @@ void Stickers::gifsReceived(const QVector<MTPDocument> &items, uint64 hash) {
 }
 
 std::vector<not_null<DocumentData*>> Stickers::getPremiumList(uint64 seed) {
-	struct StickerWithDate {
-		not_null<DocumentData*> document;
-		TimeId date = 0;
-	};
 	auto result = std::vector<StickerWithDate>();
 	auto &sets = setsRef();
 	auto setsToRequest = base::flat_map<uint64, uint64>();
-
-	const auto add = [&](not_null<DocumentData*> document, TimeId date) {
-		if (ranges::find(result, document, [](const StickerWithDate &data) {
-			return data.document;
-		}) == result.end()) {
-			result.push_back({ document, date });
-		}
-	};
-
-	constexpr auto kSlice = 65536;
-	const auto CreateSortKey = [&](
-			not_null<DocumentData*> document,
-			int base) {
-		if (document->sticker() && document->sticker()->isAnimated()) {
-			base += kSlice;
-		}
-		return TimeId(base + int((document->id ^ seed) % kSlice));
-	};
-	const auto CreateRecentSortKey = [&](not_null<DocumentData*> document) {
-		return CreateSortKey(document, kSlice * 6);
-	};
 	auto myCounter = 0;
-	const auto CreateMySortKey = [&](not_null<DocumentData*> document) {
-		auto base = kSlice * 6;
-		if (!document->sticker() || !document->sticker()->isAnimated()) {
-			base -= kSlice;
-		}
-		return (base - (++myCounter));
-	};
-	const auto CreateFeaturedSortKey = [&](not_null<DocumentData*> document) {
-		return CreateSortKey(document, kSlice * 2);
-	};
-	const auto InstallDateAdjusted = [&](
-			TimeId date,
-			not_null<DocumentData*> document) {
-		return (document->sticker() && document->sticker()->isAnimated())
-			? date
-			: date / 2;
-	};
-	const auto RecentInstallDate = [&](not_null<DocumentData*> document) {
-		Expects(document->sticker() != nullptr);
-
-		const auto sticker = document->sticker();
-		if (sticker->set.id) {
-			const auto setIt = sets.find(sticker->set.id);
-			if (setIt != sets.end()) {
-				return InstallDateAdjusted(setIt->second->installDate, document);
-			}
-		}
-		return TimeId(0);
-	};
 
 	auto recentIt = sets.find(Stickers::CloudRecentSetId);
 	if (recentIt != sets.cend()) {
@@ -1228,15 +1265,7 @@ std::vector<not_null<DocumentData*>> Stickers::getPremiumList(uint64 seed) {
 			} else {
 				index = recent->stickers.indexOf(document);
 			}
-			const auto usageDate = (recent->dates.empty() || index < 0)
-				? 0
-				: recent->dates[index];
-			const auto date = usageDate
-				? usageDate
-				: RecentInstallDate(document);
-			result.push_back({
-				document,
-				date ? date : CreateRecentSortKey(document) });
+			AddRecentSticker(result, sets, recent, document, index, seed);
 		}
 	}
 	const auto addList = [&](
@@ -1263,9 +1292,9 @@ std::vector<not_null<DocumentData*>> Stickers::getPremiumList(uint64 seed) {
 				const auto date = (installDate > 1)
 					? InstallDateAdjusted(installDate, document)
 					: my
-					? CreateMySortKey(document)
-					: CreateFeaturedSortKey(document);
-				add(document, date);
+					? CreateMySortKey(document, myCounter)
+					: CreateFeaturedSortKey(document, seed);
+				AddStickerWithDate(result, document, date);
 			}
 		}
 	};
@@ -1297,66 +1326,12 @@ std::vector<not_null<DocumentData*>> Stickers::getListByEmoji(
 	}
 	const auto single = (all.size() == 1) ? all.front() : nullptr;
 
-	struct StickerWithDate {
-		not_null<DocumentData*> document;
-		TimeId date = 0;
-	};
 	auto result = std::vector<StickerWithDate>();
 	auto &sets = setsRef();
 	auto setsToRequest = base::flat_map<uint64, uint64>();
-
-	const auto add = [&](not_null<DocumentData*> document, TimeId date) {
-		if (ranges::find(result, document, [](const StickerWithDate &data) {
-			return data.document;
-		}) == result.end()) {
-			result.push_back({ document, date });
-		}
-	};
-
-	constexpr auto kSlice = 65536;
-	const auto CreateSortKey = [&](
-			not_null<DocumentData*> document,
-			int base) {
-		if (document->sticker() && document->sticker()->isAnimated()) {
-			base += kSlice;
-		}
-		return TimeId(base + int((document->id ^ seed) % kSlice));
-	};
-	const auto CreateRecentSortKey = [&](not_null<DocumentData*> document) {
-		return CreateSortKey(document, kSlice * 6);
-	};
 	auto myCounter = 0;
-	const auto CreateMySortKey = [&](not_null<DocumentData*> document) {
-		auto base = kSlice * 6;
-		if (!document->sticker() || !document->sticker()->isAnimated()) {
-			base -= kSlice;
-		}
-		return (base - (++myCounter));
-	};
-	const auto CreateFeaturedSortKey = [&](not_null<DocumentData*> document) {
-		return CreateSortKey(document, kSlice * 2);
-	};
 	const auto CreateOtherSortKey = [&](not_null<DocumentData*> document) {
-		return CreateSortKey(document, 0);
-	};
-	const auto InstallDateAdjusted = [&](
-			TimeId date,
-			not_null<DocumentData*> document) {
-		return (document->sticker() && document->sticker()->isAnimated())
-			? date
-			: date / 2;
-	};
-	const auto RecentInstallDate = [&](not_null<DocumentData*> document) {
-		Expects(document->sticker() != nullptr);
-
-		const auto sticker = document->sticker();
-		if (sticker->set.id) {
-			const auto setIt = sets.find(sticker->set.id);
-			if (setIt != sets.end()) {
-				return InstallDateAdjusted(setIt->second->installDate, document);
-			}
-		}
-		return TimeId(0);
+		return CreateSortKey(document, 0, seed);
 	};
 
 	auto recentIt = sets.find(Stickers::CloudRecentSetId);
@@ -1387,15 +1362,7 @@ std::vector<not_null<DocumentData*>> Stickers::getListByEmoji(
 				} else {
 					index = recent->stickers.indexOf(document);
 				}
-				const auto usageDate = (recent->dates.empty() || index < 0)
-					? 0
-					: recent->dates[index];
-				const auto date = usageDate
-					? usageDate
-					: RecentInstallDate(document);
-				result.push_back({
-					document,
-					date ? date : CreateRecentSortKey(document) });
+				AddRecentSticker(result, sets, recent, document, index, seed);
 			}
 		}
 	}
@@ -1438,9 +1405,9 @@ std::vector<not_null<DocumentData*>> Stickers::getListByEmoji(
 					const auto date = (installDate > 1)
 						? InstallDateAdjusted(installDate, document)
 						: my
-						? CreateMySortKey(document)
-						: CreateFeaturedSortKey(document);
-					add(document, date);
+						? CreateMySortKey(document, myCounter)
+						: CreateFeaturedSortKey(document, seed);
+					AddStickerWithDate(result, document, date);
 				}
 			}
 		}
@@ -1466,7 +1433,10 @@ std::vector<not_null<DocumentData*>> Stickers::getListByEmoji(
 		if (others) {
 			result.reserve(result.size() + others->size());
 			for (const auto &document : *others) {
-				add(document, CreateOtherSortKey(document));
+				AddStickerWithDate(
+					result,
+					document,
+					CreateOtherSortKey(document));
 			}
 		} else if (!forceAllResults) {
 			return {};
@@ -1541,7 +1511,7 @@ std::vector<not_null<DocumentData*>> Stickers::getListByEmoji(
 std::optional<std::vector<not_null<EmojiPtr>>> Stickers::getEmojiListFromSet(
 		not_null<DocumentData*> document) {
 	if (auto sticker = document->sticker()) {
-		auto &inputSet = sticker->set;
+		const auto &inputSet = sticker->set;
 		if (!inputSet.id) {
 			return std::nullopt;
 		}
@@ -1609,7 +1579,8 @@ not_null<StickersSet*> Stickers::feedSet(const MTPStickerSet &info) {
 			& (SetFlag::Featured
 				| SetFlag::Unread
 				| SetFlag::NotLoaded
-				| SetFlag::Special);
+				| SetFlag::Special
+				| SetFlag::Installed);
 		set->flags = flags | clientFlags;
 		const auto installDate = data.vinstalled_date();
 		set->installDate = installDate
@@ -1657,7 +1628,12 @@ not_null<StickersSet*> Stickers::feedSet(
 	const auto set = data.match([&](const auto &data) {
 		return feedSet(data.vset());
 	});
-	data.match([](const MTPDstickerSetCovered &data) {
+	data.match([&](const MTPDstickerSetCovered &data) {
+		set->covers = StickersPack();
+		const auto cover = session().data().processDocument(data.vcover());
+		if (cover->sticker()) {
+			set->covers.push_back(cover);
+		}
 	}, [&](const MTPDstickerSetNoCovered &data) {
 	}, [&](const MTPDstickerSetMultiCovered &data) {
 		feedSetCovers(set, data.vcovers().v);
@@ -1728,7 +1704,7 @@ void Stickers::feedSetStickers(
 		const auto &pack = packs[i].data();
 		if (auto emoji = Ui::Emoji::Find(qs(pack.vemoticon()))) {
 			emoji = emoji->original();
-			auto &stickers = pack.vdocuments().v;
+			const auto &stickers = pack.vdocuments().v;
 
 			auto p = StickersPack();
 			p.reserve(stickers.size());
@@ -1835,7 +1811,7 @@ RecentStickerPack &Stickers::getRecentPack() const {
 			const auto document = owner().document(preloaded.first);
 			if (!document || !document->sticker()) continue;
 
-			recent.push_back(qMakePair(document, preloaded.second));
+			recent.push_back({ document, preloaded.second });
 		}
 	}
 	return cRefRecentStickers();

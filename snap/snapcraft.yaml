@@ -2,7 +2,7 @@ name: telegram-desktop
 adopt-info: telegram
 icon: Telegram/Resources/art/icon512@2x.png
 
-base: core24
+base: core26
 grade: stable
 confinement: strict
 compression: lzo
@@ -17,13 +17,16 @@ apps:
     plugs:
       - audio-playback
       - audio-record
+      - bluez
       - camera
       - hardware-observe
       - home
+      - login-session-observe
       - network
       - network-bind
       - network-status
       - removable-media
+      - u2f-devices
     slots:
       - mpris
 
@@ -38,16 +41,20 @@ parts:
     source-type: git
     parse-info: [usr/share/metainfo/org.telegram.desktop.metainfo.xml]
     build-environment:
-      - LDFLAGS: ${LDFLAGS:+$LDFLAGS} -Wl,--push-state,--no-as-needed,-ldav1d,-lhwy,--pop-state -s
+      - PKG_CONFIG_PATH: $CRAFT_STAGE/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}
+      - CARGO_BUILD_JOBS: ${CRAFT_PARALLEL_BUILD_COUNT}
+      - CARGO_PROFILE_RELEASE_DEBUG: none
+      - CARGO_PROFILE_RELEASE_OPT_LEVEL: 3
+      - CARGO_PROFILE_RELEASE_LTO: 'off'
+      - CARGO_PROFILE_RELEASE_PANIC: unwind
     build-packages:
-      - clang
       - libboost-regex-dev
       - libheif-dev
       - libjxl-dev
+      - liblz4-dev
       - libssl-dev
       - libxcb-keysyms1-dev
       - libxcb-record0-dev
-      - libxcb-screensaver0-dev
     cmake-generator: Ninja
     cmake-parameters:
       - -DCMAKE_BUILD_TYPE=Release
@@ -70,6 +77,8 @@ parts:
       craftctl set version="$version"
     override-build: |
       craftctl default
+      "$CRAFT_PART_SRC/Telegram/build/minidebug.sh" "$CRAFT_PART_INSTALL/usr/bin/Telegram"
+      "$CRAFT_PART_SRC/Telegram/build/minidebug.sh" "$CRAFT_PART_INSTALL/usr/libexec/TelegramDesktop/TelegramWidgetHelper"
       mv "$CRAFT_PART_INSTALL"/usr/bin/{Telegram,telegram-desktop}
 
       APP_ID=org.telegram.desktop
@@ -84,45 +93,81 @@ parts:
         ln -sfn "$RELATIVE" "$DEST"
       done
     after:
-      - ada
       - avif
       - ffmpeg
-      - jpegli
+      - minizip
+      - mozjpeg
       - openal
-      - protobuf
+      - opus
       - qt
       - rnnoise
       - tde2e
+      - tdesktop_rust
       - webrtc
 
   pkgs:
     plugin: nil
     stage-packages:
-      - gstreamer1.0-fdkaac
       - gstreamer1.0-plugins-bad
       - libgeoclue-2-0
-      - libopenh264-7
+      - libopenh264-8
       - libxcb-cursor0
+      - libxcb-icccm4
+      - libxcb-image0
+      - libxcb-keysyms1
       - libxcb-record0
-      - libxcb-screensaver0
+      - libxcb-render-util0
+      - libxcb-shape0
+      - libxcb-util1
+      - libxcb-xkb1
+      - libxkbcommon-x11-0
     stage:
+      - ./usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/gstreamer-1.0/libgstaom.so
       - ./usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/gstreamer-1.0/libgstde265.so
-      - ./usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/gstreamer-1.0/libgstfdkaac.so
+      - ./usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/gstreamer-1.0/libgstfaad.so
       - ./usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/gstreamer-1.0/libgstopenh264.so
+      - ./usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/gstreamer-1.0/libgstopusparse.so
       - ./usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/gstreamer-1.0/libgstsubenc.so
-      - ./usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/gstreamer-1.0/libgstva.so
       - ./usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/gstreamer-1.0/libgstvideoparsersbad.so
-      - ./usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libfdk-aac.so*
+      - ./usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libfaad.so*
       - ./usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libgeoclue-2.so*
       - ./usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libopenh264.so*
       - ./usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libxcb-cursor.so*
+      - ./usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libxcb-icccm.so*
+      - ./usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libxcb-image.so*
+      - ./usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libxcb-keysyms.so*
       - ./usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libxcb-record.so*
-      - ./usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libxcb-screensaver.so*
+      - ./usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libxcb-render-util.so*
+      - ./usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libxcb-shape.so*
+      - ./usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libxcb-util.so*
+      - ./usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libxcb-xkb.so*
+      - ./usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libxkbcommon-x11.so*
+
+  implib:
+    source: https://github.com/yugr/Implib.so.git
+    source-depth: 1
+    source-commit: ecf7bb51a92a0fb16834c5b698570ab25f9f1d21
+    plugin: nil
+    override-build: |
+      LIBDIR="$CRAFT_PART_INSTALL/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR"
+      mkdir -p build "$LIBDIR/pkgconfig"
+      cd build
+      implib() {
+        ../implib-gen.py -q "$(pkg-config --variable=libdir $1)/lib$2.so"
+        gcc $CFLAGS -c -o lib$2.so.tramp.o lib$2.so.tramp.S
+        gcc $CFLAGS -c -o lib$2.so.init.o lib$2.so.init.c
+        ar rcs "$LIBDIR/lib$2.a" lib$2.so.tramp.o lib$2.so.init.o
+        sed "s,^prefix=.*,prefix=/usr,;s,^includedir=.*,includedir=$(pkg-config --variable=includedir $1)," \
+          "$(pkg-config --variable=pcfiledir $1)/$1.pc" > "$LIBDIR/pkgconfig/$1.pc"
+      }
+      implib gtk+-3.0 gtk-3
+      implib gdk-3.0 gdk-3
+    prime: [-./*]
 
   patches:
     source: https://github.com/desktop-app/patches.git
     source-depth: 1
-    source-commit: 4519c85c924b9da81f29d4aac045886f896ee479
+    source-commit: cb0462cbe5e54f7db94d91a5986ecd32ce65943b
     plugin: nil
     override-pull: |
       craftctl default
@@ -130,27 +175,11 @@ parts:
     override-prime: |
       rm -rf patches
 
-  ada:
-    source: https://github.com/ada-url/ada.git
-    source-depth: 1
-    source-tag: v3.2.4
-    plugin: cmake
-    cmake-generator: Ninja
-    cmake-parameters:
-      - -DCMAKE_BUILD_TYPE=Release
-      - -DCMAKE_INSTALL_PREFIX=/usr
-      - -DADA_TESTING=OFF
-      - -DADA_TOOLS=OFF
-      - -DADA_INCLUDE_URL_PATTERN=OFF
-    prime: [-./*]
-
   avif:
     source: https://github.com/AOMediaCodec/libavif.git
     source-depth: 1
-    source-tag: v1.3.0
+    source-tag: v1.4.2
     plugin: cmake
-    build-packages:
-      - libdav1d-dev
     cmake-generator: Ninja
     cmake-parameters:
       - -DCMAKE_BUILD_TYPE=Release
@@ -158,32 +187,50 @@ parts:
       - -DBUILD_SHARED_LIBS=OFF
       - -DAVIF_CODEC_DAV1D=SYSTEM
       - -DAVIF_LIBYUV=OFF
+    override-pull: |
+      craftctl default
+      sed -i 's/ -lavif$/& -ldav1d/' libavif.pc.cmake
+    prime: [-./*]
+    after:
+      - dav1d
+
+  dav1d:
+    source: https://github.com/videolan/dav1d.git
+    source-depth: 1
+    source-tag: 1.5.4
+    plugin: meson
+    build-packages:
+      - meson
+      - nasm
+    meson-parameters:
+      - --buildtype=release
+      - --prefix=/usr
+      - --default-library=static
+      - -Denable_tools=false
+      - -Denable_tests=false
     prime: [-./*]
 
   ffmpeg:
     source: https://github.com/FFmpeg/FFmpeg.git
     source-depth: 1
-    source-branch: n6.1.1
+    source-commit: e22a4510c982b048945052bd6a503475014b7ba0
     plugin: autotools
     build-packages:
       - nasm
-      - libdav1d-dev
       - libopenh264-dev
-      - libopus-dev
       - libvdpau-dev
       - libvpx-dev
       - libxv-dev
     autotools-configure-parameters:
       - --prefix=/usr
       - --libdir=/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR
-      - --extra-cflags="-DCONFIG_SAFE_BITSTREAM_READER=1"
-      - --extra-cxxflags="-DCONFIG_SAFE_BITSTREAM_READER=1"
       - --disable-debug
       - --disable-programs
       - --disable-doc
       - --disable-network
       - --disable-autodetect
       - --disable-everything
+      - --extra-libs=-lm
       - --enable-libdav1d
       - --enable-libopenh264
       - --enable-libopus
@@ -194,9 +241,9 @@ parts:
       - --enable-libdrm
       - --enable-ffnvcodec
       - --enable-nvdec
-      - --enable-cuvid
       - --enable-protocol=file
       - --enable-hwaccel=av1_vaapi
+      - --enable-hwaccel=av1_vdpau
       - --enable-hwaccel=av1_nvdec
       - --enable-hwaccel=h264_vaapi
       - --enable-hwaccel=h264_vdpau
@@ -204,6 +251,8 @@ parts:
       - --enable-hwaccel=hevc_vaapi
       - --enable-hwaccel=hevc_vdpau
       - --enable-hwaccel=hevc_nvdec
+      - --enable-hwaccel=mpeg1_vdpau
+      - --enable-hwaccel=mpeg1_nvdec
       - --enable-hwaccel=mpeg2_vaapi
       - --enable-hwaccel=mpeg2_vdpau
       - --enable-hwaccel=mpeg2_nvdec
@@ -219,7 +268,6 @@ parts:
       - --enable-decoder=ac3
       - --enable-decoder=alac
       - --enable-decoder=av1
-      - --enable-decoder=av1_cuvid
       - --enable-decoder=eac3
       - --enable-decoder=flac
       - --enable-decoder=gif
@@ -233,11 +281,11 @@ parts:
       - --enable-decoder=mp2
       - --enable-decoder=mp2float
       - --enable-decoder=mp3
-      - --enable-decoder=mp3adu
-      - --enable-decoder=mp3adufloat
       - --enable-decoder=mp3float
       - --enable-decoder=mp3on4
       - --enable-decoder=mp3on4float
+      - --enable-decoder=mpeg1video
+      - --enable-decoder=mpeg2video
       - --enable-decoder=mpeg4
       - --enable-decoder=msmpeg4v2
       - --enable-decoder=msmpeg4v3
@@ -247,23 +295,16 @@ parts:
       - --enable-decoder=pcm_f32le
       - --enable-decoder=pcm_f64be
       - --enable-decoder=pcm_f64le
-      - --enable-decoder=pcm_lxf
       - --enable-decoder=pcm_mulaw
       - --enable-decoder=pcm_s16be
-      - --enable-decoder=pcm_s16be_planar
       - --enable-decoder=pcm_s16le
-      - --enable-decoder=pcm_s16le_planar
       - --enable-decoder=pcm_s24be
-      - --enable-decoder=pcm_s24daud
       - --enable-decoder=pcm_s24le
-      - --enable-decoder=pcm_s24le_planar
       - --enable-decoder=pcm_s32be
       - --enable-decoder=pcm_s32le
-      - --enable-decoder=pcm_s32le_planar
       - --enable-decoder=pcm_s64be
       - --enable-decoder=pcm_s64le
       - --enable-decoder=pcm_s8
-      - --enable-decoder=pcm_s8_planar
       - --enable-decoder=pcm_u16be
       - --enable-decoder=pcm_u16le
       - --enable-decoder=pcm_u24be
@@ -271,7 +312,6 @@ parts:
       - --enable-decoder=pcm_u32be
       - --enable-decoder=pcm_u32le
       - --enable-decoder=pcm_u8
-      - --enable-decoder=pcm_zork
       - --enable-decoder=vorbis
       - --enable-decoder=vp8
       - --enable-decoder=wavpack
@@ -282,87 +322,75 @@ parts:
       - --enable-decoder=wmavoice
       - --enable-encoder=aac
       - --enable-encoder=libopenh264
+      - --enable-encoder=libvpx_vp9
       - --enable-encoder=libopus
       - --enable-encoder=pcm_s16le
       - --enable-filter=atempo
       - --enable-parser=aac
       - --enable-parser=aac_latm
+      - --enable-parser=ac3
       - --enable-parser=flac
       - --enable-parser=gif
       - --enable-parser=h264
       - --enable-parser=hevc
       - --enable-parser=mpeg4video
       - --enable-parser=mpegaudio
+      - --enable-parser=mpegvideo
       - --enable-parser=opus
       - --enable-parser=vorbis
       - --enable-demuxer=aac
       - --enable-demuxer=flac
       - --enable-demuxer=gif
-      - --enable-demuxer=h264
-      - --enable-demuxer=hevc
       - --enable-demuxer=matroska
-      - --enable-demuxer=m4v
       - --enable-demuxer=mov
       - --enable-demuxer=mp3
       - --enable-demuxer=ogg
       - --enable-demuxer=wav
       - --enable-muxer=mp4
-      - --enable-muxer=ogg
       - --enable-muxer=opus
       - --enable-muxer=wav
+      - --enable-muxer=webm
     override-pull: |
       craftctl default
-      sed -i 's/disable ffnvcodec cuvid nvdec nvenc/:/g' configure
+      find $CRAFT_STAGE/patches/ffmpeg -type f -name '*.patch' -print0 | sort -z | xargs -r0 git apply -v
     prime: [-./*]
     after:
+      - dav1d
       - nv-codec-headers
+      - opus
+      - patches
 
-  jpegli:
-    source: https://github.com/libjxl/libjxl.git
+  minizip:
+    source: https://github.com/madler/zlib.git
     source-depth: 1
-    source-tag: v0.11.2
+    source-commit: e3dc0a85b7032e98380dec011bc8f2c2ee0d8fca
+    source-subdir: contrib/minizip
+    plugin: autotools
+    autotools-configure-parameters:
+      - --prefix=/usr
+      - --libdir=\${exec_prefix}/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR
+      - --disable-shared
+    prime: [-./*]
+
+  mozjpeg:
+    source: https://github.com/mozilla/mozjpeg.git
+    source-depth: 1
+    source-tag: v4.1.5
     plugin: cmake
-    build-packages:
-      - curl
-      - libhwy-dev
     cmake-generator: Ninja
     cmake-parameters:
       - -DCMAKE_BUILD_TYPE=Release
       - -DCMAKE_INSTALL_PREFIX=/usr
-      - -DBUILD_SHARED_LIBS=OFF
-      - -DBUILD_TESTING=OFF
-      - -DJPEGXL_ENABLE_DEVTOOLS=OFF
-      - -DJPEGXL_ENABLE_TOOLS=OFF
-      - -DJPEGXL_INSTALL_JPEGLI_LIBJPEG=ON
-      - -DJPEGXL_ENABLE_DOXYGEN=OFF
-      - -DJPEGXL_ENABLE_MANPAGES=OFF
-      - -DJPEGXL_ENABLE_BENCHMARK=OFF
-      - -DJPEGXL_ENABLE_EXAMPLES=OFF
-      - -DJPEGXL_ENABLE_JNI=OFF
-      - -DJPEGXL_ENABLE_SJPEG=OFF
-      - -DJPEGXL_ENABLE_OPENEXR=OFF
-      - -DJPEGXL_ENABLE_SKCMS=OFF
-      - -DJPEGXL_FORCE_SYSTEM_BROTLI=ON
-      - -DJPEGXL_FORCE_SYSTEM_LCMS2=ON
-      - -DJPEGXL_FORCE_SYSTEM_HWY=ON
-    override-pull: |
-      craftctl default
-      curl -sSL https://github.com/libjxl/libjxl/commit/ee3955b1553bcc10304d45b85dfef9afa9349d72.patch | sed 's/offset + t/offset + i/' | git apply
-    override-build: |
-      craftctl default
-      cp lib/libjpegli-static.a "$CRAFT_PART_INSTALL"/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libjpeg.a
-      ar rcs "$CRAFT_PART_INSTALL"/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libjpeg.a lib/CMakeFiles/jpegli-libjpeg-obj.dir/jpegli/libjpeg_wrapper.cc.o
-    stage:
-      - ./usr/include/jconfig.h
-      - ./usr/include/jmorecfg.h
-      - ./usr/include/jpeglib.h
-      - ./usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/libjpeg.a
+      - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+      - -DENABLE_SHARED=OFF
+      - -DWITH_JPEG8=ON
+      - -DPNG_SUPPORTED=OFF
     prime: [-./*]
 
   openal:
     source: https://github.com/kcat/openal-soft.git
     source-depth: 1
-    source-tag: 1.24.3
+    source-tag: 1.25.2
     plugin: cmake
     build-packages:
       - libpipewire-0.3-dev
@@ -388,22 +416,25 @@ parts:
       - LIBDIR=lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR
     prime: [-./*]
 
-  protobuf:
-    source: https://github.com/protocolbuffers/protobuf.git
-    source-depth: 1
-    source-tag: v30.2
-    plugin: cmake
-    cmake-generator: Ninja
-    cmake-parameters:
-      - -DCMAKE_BUILD_TYPE=Release
-      - -DCMAKE_INSTALL_PREFIX=/usr
-      - -Dprotobuf_BUILD_TESTS=OFF
+  opus:
+    source: https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz
+    source-checksum: sha256/6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1
+    plugin: autotools
+    build-environment:
+      - CFLAGS: ${CFLAGS:+$CFLAGS }-O2 -DUSE_WEIGHTS_FILE
+    autotools-configure-parameters:
+      - --prefix=/usr
+      - --libdir=\${exec_prefix}/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR
+      - --disable-shared
+      - --disable-doc
+      - --disable-extra-programs
+      - --enable-dred
     prime: [-./*]
 
   qt:
     source: https://github.com/qt/qt5.git
     source-depth: 1
-    source-tag: v6.11.0
+    source-tag: v6.12.0
     source-submodules:
       - qtbase
       - qtdeclarative
@@ -413,8 +444,9 @@ parts:
       - qtwayland
     plugin: cmake
     build-environment:
-      - LDFLAGS: ${LDFLAGS:+$LDFLAGS} -Wl,--push-state,--no-as-needed,-lhwy,--pop-state
+      - PKG_CONFIG_PATH: $CRAFT_STAGE/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}
     build-packages:
+      - libgl-dev
       - libssl-dev
       - libxcb-cursor-dev
       - libxcb-glx0-dev
@@ -441,14 +473,13 @@ parts:
     override-pull: |
       craftctl default
       QT="$(grep 'set(QT_REPO_MODULE_VERSION' qtbase/.cmake.conf | sed -r 's/.*"(.*)".*/\1/')"
-      cd qtbase
-      find $CRAFT_STAGE/patches/qtbase_${QT} -type f -print0 | sort -z | xargs -r0 git apply
-      cd ../qtwayland
-      find $CRAFT_STAGE/patches/qtwayland_${QT} -type f -print0 | sort -z | xargs -r0 git apply
-      cd ..
+      find $CRAFT_STAGE/patches/qtbase_${QT} -type f -print0 | sort -z | xargs -r0 git -C qtbase apply
+      find $CRAFT_STAGE/patches/qtsvg_${QT} -type f -print0 | sort -z | xargs -r0 git -C qtsvg apply
+      find $CRAFT_STAGE/patches/qtwayland_${QT} -type f -print0 | sort -z | xargs -r0 git -C qtwayland apply
     prime: [-./*]
     after:
-      - jpegli
+      - implib
+      - mozjpeg
       - patches
 
   rnnoise:
@@ -485,14 +516,114 @@ parts:
       - -DTD_E2E_ONLY=ON
     prime: [-./*]
 
+  tdesktop_rust:
+    source: ''
+    plugin: rust
+    build-environment:
+      - LD_LIBRARY_PATH: ''
+      - CARGO_BUILD_JOBS: ${CRAFT_PARALLEL_BUILD_COUNT}
+      - CARGO_PROFILE_RELEASE_DEBUG: none
+      - CARGO_PROFILE_RELEASE_OPT_LEVEL: 3
+      - CARGO_PROFILE_RELEASE_LTO: 'off'
+      - CARGO_PROFILE_RELEASE_PANIC: unwind
+    rust-channel: 1.96.1
+    override-build: |
+      cargo init --lib --vcs none --name tdesktop_rust
+      printf 'pub use ::tlottie;\npub use ::wallet_engine;\npub use ::tinyasr;\npub use ::tinylid;\npub use ::tmath_c;\npub use ::tmarkdown_c;\n' > src/lib.rs
+      cargo add --path ../../tlottie/src --features c-api
+      cargo add --path ../../wallet-engine/src
+      cargo add --path ../../tinyasr/src --features c-api
+      cargo add --path ../../tinylid/src --features c-api
+      cargo add --path ../../tmath/src/ffi
+      cargo add --path ../../tmarkdown/src/ffi
+      cargo rustc --lib --release \
+        --crate-type staticlib --crate-type cdylib \
+        -- --print native-static-libs
+      LIBDIR="$CRAFT_PART_INSTALL/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR"
+      INCLUDEDIR="$CRAFT_PART_INSTALL/usr/include"
+      mkdir -p "$LIBDIR" "$INCLUDEDIR/tlottie" "$INCLUDEDIR/wallet_engine" "$INCLUDEDIR/tinyasr" "$INCLUDEDIR/tinylid" "$INCLUDEDIR/tmath" "$INCLUDEDIR/tmarkdown"
+      cp target/release/libtdesktop_rust.a "$LIBDIR/libtdesktop_rust.a"
+      cp ../../tlottie/src/include/tlottie.h "$INCLUDEDIR/tlottie/tlottie.h"
+      cp ../../tinyasr/src/include/tinyasr.h "$INCLUDEDIR/tinyasr/tinyasr.h"
+      cp ../../tinylid/src/include/tinylid.h "$INCLUDEDIR/tinylid/tinylid.h"
+      cp ../../tmath/src/include/tmath.h "$INCLUDEDIR/tmath/"
+      cp -R ../../tmath/src/replay/. "$INCLUDEDIR/tmath/"
+      cp ../../tmarkdown/src/include/tmarkdown.h "$INCLUDEDIR/tmarkdown/"
+      cargo run --manifest-path ../../wallet-engine/src/bindgen/cpp/bindgen/Cargo.toml --locked -- \
+        --library --out-dir "$INCLUDEDIR/wallet_engine" \
+        target/release/libtdesktop_rust.so
+    after:
+      - tlottie
+      - wallet-engine
+      - tinyasr
+      - tinylid
+      - tmath
+      - tmarkdown
+    prime: [-./*]
+
+  tlottie:
+    source: https://github.com/dkaraush/tlottie.git
+    source-depth: 1
+    source-commit: 92df98dc209bc39b1e567ec74a8c86a0af5239de
+    plugin: nil
+    prime: [-./*]
+
+  wallet-engine:
+    source: https://github.com/i582/wallet-engine.git
+    source-depth: 1
+    source-commit: e59e0d89d7ee90c388bf36e3334c5b276f396697
+    plugin: nil
+    override-pull: |
+      craftctl default
+      git apply "$CRAFT_STAGE/patches/wallet-engine.patch"
+    prime: [-./*]
+    after:
+      - patches
+
+  tinyasr:
+    plugin: nil
+    build-packages:
+      - git
+    override-pull: |
+      git init .
+      git remote add origin https://github.com/dkaraush/tinyasr.git
+      git sparse-checkout set --cone include src
+      git fetch --depth=1 --filter=blob:none origin e034289132667fa8e87dd8d474a4dc59d447b2dc
+      git checkout FETCH_HEAD
+    prime: [-./*]
+
+  tinylid:
+    source: https://github.com/dkaraush/tinylid.git
+    source-depth: 1
+    source-commit: dc720ee2289ff0cbf5959a888294be1b928ac072
+    plugin: nil
+    prime: [-./*]
+
+  tmath:
+    source: https://github.com/desktop-app/tmath.git
+    source-depth: 1
+    source-commit: 07d318749f99f6fb876d94191fb816595eb32eb3
+    source-submodules: []
+    plugin: nil
+    prime: [-./*]
+
+  tmarkdown:
+    source: https://github.com/desktop-app/tmarkdown.git
+    source-depth: 1
+    source-commit: dd7cf4866be733acc1e22becc257143f4720c198
+    source-submodules: []
+    plugin: nil
+    prime: [-./*]
+
   webrtc:
     source: https://github.com/desktop-app/tg_owt.git
     source-depth: 1
-    source-commit: 26068e29bfa8d74a9dc9c8f7f94172fafbc262b8
+    source-commit: a9aea5d1b0bb02a9646941906d671186e9b8bace
     plugin: cmake
+    build-environment:
+      - CXXFLAGS: ${CXXFLAGS:+$CXXFLAGS }-include /usr/include/c++/$(c++ -dumpversion)/math.h
     build-packages:
       - libopenh264-dev
-      - libopus-dev
       - libpipewire-0.3-dev
       - libssl-dev
       - libvpx-dev
@@ -503,4 +634,5 @@ parts:
     prime: [-./*]
     after:
       - ffmpeg
-      - jpegli
+      - mozjpeg
+      - opus

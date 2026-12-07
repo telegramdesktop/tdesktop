@@ -7,11 +7,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "ui/text/text_variant.h"
-#include "ui/rp_widget.h"
-#include "ui/round_rect.h"
 #include "base/object_ptr.h"
+#include "base/weak_qptr.h"
 #include "settings/settings_type.h"
+#include "ui/text/text_variant.h"
+#include "ui/round_rect.h"
+#include "ui/rp_widget.h"
 
 #include <any>
 
@@ -24,6 +25,14 @@ struct SelectedItems;
 enum class SelectionAction;
 } // namespace Info
 
+namespace ChatHelpers {
+struct FileChosen;
+} // namespace ChatHelpers
+
+namespace SendMenu {
+struct Details;
+} // namespace SendMenu
+
 namespace Main {
 class Session;
 } // namespace Main
@@ -31,9 +40,12 @@ class Session;
 namespace Ui {
 class VerticalLayout;
 class FlatLabel;
+class InputField;
+class SearchFieldController;
 class SettingsButton;
 class AbstractButton;
 class MediaSlider;
+class ToggleView;
 } // namespace Ui
 
 namespace Ui::Menu {
@@ -55,6 +67,8 @@ struct IconDescriptor;
 } // namespace Lottie
 
 namespace Settings {
+
+class KeyNavigation;
 
 using Button = Ui::SettingsButton;
 
@@ -80,6 +94,7 @@ struct HighlightArgs {
 
 void HighlightWidget(QWidget *target, HighlightArgs &&args = {});
 void ScrollToWidget(not_null<QWidget*> target);
+void RevealWidget(not_null<QWidget*> target, int margin = 0);
 
 [[nodiscard]] HighlightArgs SubsectionTitleHighlight();
 
@@ -101,6 +116,7 @@ public:
 	AbstractSection(
 		QWidget *parent,
 		not_null<Window::SessionController*> controller);
+	~AbstractSection();
 
 	[[nodiscard]] not_null<Window::SessionController*> controller() const {
 		return _controller;
@@ -123,9 +139,14 @@ public:
 		close();
 	}
 	[[nodiscard]] virtual rpl::producer<QString> title() = 0;
+	[[nodiscard]] virtual rpl::producer<QString> titleBadge() {
+		return nullptr;
+	}
 	virtual void sectionSaveChanges(FnMut<void()> done) {
 		done();
 	}
+	virtual SendMenu::Details sendMenuDetails() const;
+	virtual bool processChosenSticker(ChatHelpers::FileChosen &&chosen);
 	virtual void showFinished() {
 		_showFinished.fire({});
 	}
@@ -182,16 +203,20 @@ public:
 			showOther(type);
 		});
 	}
+	void setNavigationAnchor(not_null<QWidget*> widget);
 
 protected:
 	void build(
 		not_null<Ui::VerticalLayout*> container,
 		SectionBuildMethod method);
 
+	void keyPressEvent(QKeyEvent *e) override;
+
 private:
 	const not_null<Window::SessionController*> _controller;
 	rpl::event_stream<Type> _showOtherRequests;
 	rpl::event_stream<> _showFinished;
+	std::unique_ptr<KeyNavigation> _keyNavigation;
 
 };
 
@@ -258,6 +283,15 @@ void CreateRightLabel(
 	rpl::producer<QString> buttonText,
 	Ui::Text::MarkedContext context = {});
 
+struct SeparatedToggle {
+	not_null<Ui::SettingsButton*> button;
+	not_null<Ui::ToggleView*> checkView;
+};
+[[nodiscard]] SeparatedToggle AddSeparatedToggle(
+	not_null<Button*> button,
+	const style::SettingsButton &st,
+	bool checked);
+
 struct DividerWithLottieDescriptor {
 	QString lottie;
 	std::optional<anim::repeat> lottieRepeat;
@@ -275,6 +309,7 @@ void AddDividerTextWithLottie(
 struct LottieIcon {
 	object_ptr<Ui::RpWidget> widget;
 	Fn<void(anim::repeat repeat)> animate;
+	Fn<bool()> animating;
 };
 [[nodiscard]] LottieIcon CreateLottieIcon(
 	not_null<QWidget*> parent,
@@ -305,5 +340,21 @@ void AddPremiumStar(
 	not_null<Button*> button,
 	bool credits,
 	Fn<bool()> isPaused);
+
+struct SectionSearchRow {
+	std::unique_ptr<Ui::SearchFieldController> controller;
+	not_null<Ui::RpWidget*> row;
+	not_null<Ui::InputField*> field;
+};
+
+[[nodiscard]] SectionSearchRow CreateSectionSearchRow(
+	not_null<QWidget*> parent,
+	const QString &query = QString());
+
+[[nodiscard]] QStringList SearchWords(const QString &text);
+
+[[nodiscard]] bool MatchesWords(
+	const QStringList &terms,
+	const QStringList &words);
 
 } // namespace Settings

@@ -7,17 +7,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_send_action.h"
 
-#include "data/data_user.h"
-#include "data/data_send_action.h"
 #include "data/data_forum_topic.h"
+#include "data/data_send_action.h"
 #include "data/data_session.h"
-#include "main/main_session.h"
+#include "data/data_user.h"
 #include "history/history.h"
 #include "lang/lang_instance.h" // Instance::supportChoosingStickerReplacement
 #include "lang/lang_keys.h"
+#include "main/main_session.h"
 #include "ui/effects/animations.h"
 #include "ui/text/text_options.h"
 #include "ui/painter.h"
+
 #include "styles/style_dialogs.h"
 
 namespace HistoryView {
@@ -132,8 +133,10 @@ bool SendActionPainter::updateNeedsAnimating(
 	}, [&](const MTPDsendMessageEmojiInteractionSeen &) {
 		// #TODO interaction
 	}, [&](const MTPDsendMessageTextDraftAction &) {
+	}, [&](const MTPDsendMessageRichMessageDraftAction &) {
 	}, [&](const MTPDsendMessageCancelAction &) {
 		Unexpected("CancelAction here.");
+	}, [&](const auto &) {
 	});
 	return updateNeedsAnimating(now, true);
 }
@@ -387,17 +390,10 @@ bool SendActionPainter::updateNeedsAnimating(crl::time now, bool force) {
 	if (force
 		|| sendActionChanged
 		|| (sendActionResult && !anim::Disabled())) {
-		const auto left = 0;
-		const auto top = Ui::Emoji::GetCustomSkipNormal();
 		const auto width = _sendActionAnimation.width() + _animationLeft;
-		const auto height = std::max({
-			st::normalFont->height - top,
-			st::dialogsMiniPreviewTop + st::dialogsMiniPreview - top,
-			Ui::Emoji::GetCustomSizeNormal(),
-		});
 		_history->peer->owner().sendActionManager().updateAnimation({
 			_topic ? ((Data::Thread*)_topic) : _history,
-			{ left, top, width, height },
+			{ 0, 0, width, st::normalFont->height },
 			(force || sendActionChanged)
 		});
 	}

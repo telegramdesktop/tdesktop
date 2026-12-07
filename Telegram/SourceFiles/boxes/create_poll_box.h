@@ -7,10 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "ui/layers/box_content.h"
 #include "api/api_common.h"
-#include "data/data_poll.h"
 #include "base/flags.h"
+#include "data/data_poll.h"
+#include "ui/layers/box_content.h"
 
 struct PollData;
 
@@ -68,6 +68,7 @@ private:
 		Solution = 0x10,
 		Media    = 0x20,
 		Deadline = 0x40,
+		Country  = 0x80,
 	};
 	friend constexpr inline bool is_flag_type(Error) { return true; }
 	using Errors = base::flags<Error>;

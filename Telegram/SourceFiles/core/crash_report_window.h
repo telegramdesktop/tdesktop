@@ -33,7 +33,7 @@ public:
 
 protected:
 
-	int _size;
+	int _size = 0;
 
 };
 
@@ -41,6 +41,9 @@ class PreLaunchLabel : public QLabel {
 public:
 	PreLaunchLabel(QWidget *parent);
 	void setText(const QString &text);
+
+protected:
+	void contextMenuEvent(QContextMenuEvent *e) override;
 
 };
 

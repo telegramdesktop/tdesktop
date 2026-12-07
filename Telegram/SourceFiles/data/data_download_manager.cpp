@@ -7,34 +7,37 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_download_manager.h"
 
-#include "data/data_session.h"
-#include "data/data_photo.h"
-#include "data/data_document.h"
-#include "data/data_document_media.h"
-#include "data/data_web_page.h"
-#include "data/data_changes.h"
-#include "data/data_user.h"
-#include "data/data_channel.h"
-#include "data/data_file_origin.h"
-#include "base/unixtime.h"
+#include "apiwrap.h"
 #include "base/random.h"
-#include "main/main_session.h"
-#include "main/main_account.h"
-#include "lang/lang_keys.h"
-#include "storage/storage_account.h"
-#include "history/history.h"
-#include "history/history_item.h"
-#include "history/history_item_helpers.h"
+#include "base/unixtime.h"
 #include "core/application.h"
 #include "core/mime_type.h"
-#include "ui/controls/download_bar.h"
-#include "ui/text/format_song_document_name.h"
-#include "ui/layers/generic_box.h"
-#include "ui/ui_utility.h"
+#include "data/data_changes.h"
+#include "data/data_channel.h"
+#include "data/data_document.h"
+#include "data/data_document_media.h"
+#include "data/data_file_origin.h"
+#include "data/data_photo.h"
+#include "data/data_session.h"
+#include "data/data_user.h"
+#include "data/data_web_page.h"
+#include "history/history.h"
+#include "history/history_item.h"
+#include "history/history_item_components.h"
+#include "history/history_item_helpers.h"
+#include "iv/iv_rich_page.h"
+#include "lang/lang_keys.h"
+#include "main/main_account.h"
+#include "main/main_session.h"
 #include "storage/serialize_common.h"
+#include "storage/storage_account.h"
+#include "ui/controls/download_bar.h"
+#include "ui/layers/generic_box.h"
+#include "ui/text/format_song_document_name.h"
+#include "ui/ui_utility.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
-#include "apiwrap.h"
+
 #include "styles/style_layers.h"
 
 namespace Data {
@@ -67,6 +70,13 @@ constexpr auto ByDocument = [](const auto &entry) {
 }
 
 [[nodiscard]] bool ItemContainsMedia(const DownloadObject &object) {
+	if (const auto iv = object.item->Get<HistoryMessageMediaForInstantView>()) {
+		if (object.document && iv->documents.contains(object.document)) {
+			return true;
+		} else if (object.photo && iv->photos.contains(object.photo)) {
+			return true;
+		}
+	}
 	if (const auto photo = object.photo) {
 		if (const auto media = object.item->media()) {
 			if (const auto page = media->webpage()) {
@@ -110,6 +120,33 @@ struct DocumentDescriptor {
 	DocumentId documentId = 0;
 	FullMsgId itemId;
 };
+
+[[nodiscard]] QString RichExportFolderToRemove(const QString &filePath) {
+	if (!filePath.endsWith(u".html"_q, Qt::CaseInsensitive)) {
+		return QString();
+	}
+	const auto info = QFileInfo(filePath);
+	const auto folder = info.absolutePath();
+	if (QDir(folder).dirName() != info.completeBaseName()) {
+		return QString();
+	}
+	auto file = QFile(filePath);
+	if (!file.open(QIODevice::ReadOnly)) {
+		return QString();
+	}
+	const auto head = QString::fromUtf8(file.read(2048));
+	if (!head.contains(Iv::RichExportGeneratorMarker())) {
+		return QString();
+	}
+	const auto entries = QDir(folder).entryList(
+		QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden);
+	for (const auto &entry : entries) {
+		if ((entry != info.fileName()) && (entry != u"media"_q)) {
+			return QString();
+		}
+	}
+	return folder;
+}
 
 } // namespace
 
@@ -248,6 +285,136 @@ void DownloadManager::addLoading(DownloadObject object) {
 	check(item);
 }
 
+not_null<HistoryItem*> DownloadManager::generateExternalItem(
+		not_null<DocumentData*> document) {
+	_generatedDocuments.emplace(document);
+	return generateFakeItem(document);
+}
+
+void DownloadManager::addLoadingExternal(
+		DownloadObject object,
+		const QString &path,
+		int64 total,
+		Fn<void()> cancel) {
+	Expects(object.item != nullptr);
+	Expects(object.document != nullptr);
+	Expects(cancel != nullptr);
+
+	const auto item = object.item;
+	auto &data = sessionData(item);
+
+	data.downloading.push_back({
+		.object = object,
+		.started = computeNextStartDate(),
+		.path = path,
+		.externalCancel = std::move(cancel),
+		.total = total,
+	});
+	_loading.emplace(item);
+	_loadingProgress = DownloadProgress{
+		.ready = _loadingProgress.current().ready,
+		.total = _loadingProgress.current().total + total,
+	};
+	_loadingListChanges.fire({});
+	_clearLoadingTimer.cancel();
+}
+
+auto DownloadManager::lookupExternal(not_null<const HistoryItem*> item)
+-> std::pair<SessionData*, std::vector<DownloadingId>::iterator> {
+	const auto session = &item->history()->session();
+	const auto i = _sessions.find(session);
+	if (i == end(_sessions)) {
+		return {};
+	}
+	const auto j = ranges::find(i->second.downloading, item, ByItem);
+	if (j == end(i->second.downloading) || !j->externalCancel) {
+		return {};
+	}
+	return { &i->second, j };
+}
+
+void DownloadManager::updateLoadingExternal(
+		not_null<const HistoryItem*> item,
+		int64 ready,
+		int64 total) {
+	const auto [data, i] = lookupExternal(item);
+	if (!data || i->done) {
+		return;
+	}
+	const auto readyChange = ready - i->ready;
+	const auto totalChange = total - i->total;
+	if (!readyChange && !totalChange) {
+		return;
+	}
+	i->ready += readyChange;
+	i->total += totalChange;
+	_loadingProgress = DownloadProgress{
+		.ready = _loadingProgress.current().ready + readyChange,
+		.total = _loadingProgress.current().total + totalChange,
+	};
+	item->history()->owner().requestItemRepaint(item);
+}
+
+auto DownloadManager::loadingExternalState(
+	not_null<const HistoryItem*> item)
+-> std::optional<ExternalLoadingState> {
+	const auto [data, i] = lookupExternal(item);
+	if (!data) {
+		return std::nullopt;
+	}
+	return ExternalLoadingState{
+		.ready = i->ready,
+		.total = i->total,
+		.done = i->done,
+	};
+}
+
+void DownloadManager::cancelLoadingExternal(
+		not_null<const HistoryItem*> item) {
+	const auto [data, i] = lookupExternal(item);
+	if (data) {
+		cancel(*data, i);
+	}
+}
+
+void DownloadManager::finishLoadingExternal(
+		not_null<const HistoryItem*> item,
+		const QString &path) {
+	const auto [data, i] = lookupExternal(item);
+	if (!data) {
+		return;
+	}
+	const auto object = i->object;
+	const auto started = i->started;
+	if (!i->done) {
+		const auto readyChange = i->total - i->ready;
+		i->ready += readyChange;
+		i->done = true;
+		_loading.remove(object.item);
+		_loadingDone.emplace(object.item);
+		_loadingProgress = DownloadProgress{
+			.ready = _loadingProgress.current().ready + readyChange,
+			.total = _loadingProgress.current().total,
+		};
+		_loadingListChanges.fire({});
+		if (_loading.empty()) {
+			_clearLoadingTimer.callOnce(kClearLoadingTimeout);
+		}
+		item->history()->owner().requestItemRepaint(item);
+	}
+	addLoaded(object, path, started);
+}
+
+void DownloadManager::removeLoadingExternal(
+		not_null<const HistoryItem*> item) {
+	const auto [data, i] = lookupExternal(item);
+	if (!data) {
+		return;
+	}
+	i->externalCancel = nullptr;
+	remove(*data, i);
+}
+
 void DownloadManager::check(not_null<const HistoryItem*> item) {
 	auto &data = sessionData(item);
 	const auto i = ranges::find(data.downloading, item, ByItem);
@@ -270,7 +437,9 @@ void DownloadManager::check(
 		std::vector<DownloadingId>::iterator i) {
 	auto &entry = *i;
 
-	if (!ItemContainsMedia(entry.object)) {
+	if (entry.externalCancel) {
+		return;
+	} else if (!ItemContainsMedia(entry.object)) {
 		cancel(data, i);
 		return;
 	}
@@ -387,20 +556,31 @@ void DownloadManager::deleteFiles(const std::vector<GlobalMsgId> &ids) {
 				cancel(data, j);
 			}
 
-			const auto k = ranges::find(data.downloaded, item, ByItem);
-			if (k != end(data.downloaded)) {
-				const auto document = k->object->document;
-				descriptor.files.emplace(k->path, DocumentDescriptor{
+			// Addressed by item, and one item may own several downloaded
+			// files, so every one of them goes. Removing just the first left
+			// the rest on disk while loadedRemoved already hid the row.
+			auto erased = false;
+			for (auto k = 0; k != int(data.downloaded.size());) {
+				if (ByItem(data.downloaded[k]) != item) {
+					++k;
+					continue;
+				}
+				const auto &entry = data.downloaded[k];
+				const auto document = entry.object->document;
+				descriptor.files.emplace(entry.path, DocumentDescriptor{
 					.sessionUniqueId = id.sessionUniqueId,
 					.documentId = document ? document->id : DocumentId(),
 					.itemId = id.itemId,
 				});
-				_loaded.remove(item);
-				_generated.remove(item);
 				if (document) {
 					_generatedDocuments.remove(document);
 				}
-				data.downloaded.erase(k);
+				data.downloaded.erase(begin(data.downloaded) + k);
+				erased = true;
+			}
+			if (erased) {
+				_generated.remove(item);
+				_loaded.remove(item);
 				_loadedRemoved.fire_copy(item);
 
 				descriptor.sessions.emplace(session);
@@ -422,6 +602,10 @@ void DownloadManager::deleteAll() {
 		while (!data.downloading.empty()) {
 			cancel(data, data.downloading.end() - 1);
 		}
+		// resolveNeeded / resolveSentTotal index into downloaded, and
+		// resolve requests may still be in flight, so drop them together.
+		data.resolveNeeded = 0;
+		data.resolveSentTotal = 0;
 		for (auto &id : base::take(data.downloaded)) {
 			const auto object = id.object.get();
 			const auto document = object ? object->document : nullptr;
@@ -452,7 +636,12 @@ void DownloadManager::finishFilesDelete(DeleteFilesDescriptor &&descriptor) {
 	}
 	crl::async([files = std::move(descriptor.files)]{
 		for (const auto &file : files) {
-			QFile(file.first).remove();
+			const auto folder = RichExportFolderToRemove(file.first);
+			if (!folder.isEmpty()) {
+				QDir(folder).removeRecursively();
+			} else {
+				QFile(file.first).remove();
+			}
 			crl::on_main([descriptor = file.second] {
 				if (const auto session = SessionByUniqueId(
 						descriptor.sessionUniqueId)) {
@@ -494,10 +683,6 @@ auto DownloadManager::loadingList() const
 			return &id;
 		});
 	}) | ranges::views::join;
-}
-
-DownloadProgress DownloadManager::loadingProgress() const {
-	return _loadingProgress.current();
 }
 
 rpl::producer<> DownloadManager::loadingListChanges() const {
@@ -647,7 +832,7 @@ void DownloadManager::resolve(
 		uint64 peerAccessHash = 0;
 		QVector<MTPInputMessage> ids;
 	};
-	auto &owner = session->data();
+	const auto &owner = session->data();
 	auto prepared = base::flat_map<PeerId, Prepared>();
 	auto last = begin(data.downloaded);
 	auto from = last + (data.resolveNeeded - data.resolveSentTotal);
@@ -711,7 +896,7 @@ void DownloadManager::resolve(
 void DownloadManager::resolveRequestsFinished(
 		not_null<Main::Session*> session,
 		SessionData &data) {
-	auto &owner = session->data();
+	const auto &owner = session->data();
 	for (; data.resolveSentTotal > 0; --data.resolveSentTotal) {
 		const auto i = begin(data.downloaded) + (--data.resolveNeeded);
 		if (i->path.isEmpty()) {
@@ -809,6 +994,10 @@ void DownloadManager::remove(
 	_loadingDone.remove(i->object.item);
 	if (const auto document = i->object.document) {
 		_loadingDocuments.remove(document);
+		if (i->externalCancel && !_loaded.contains(i->object.item)) {
+			_generated.remove(i->object.item);
+			_generatedDocuments.remove(document);
+		}
 	}
 	data.downloading.erase(i);
 	_loadingListChanges.fire({});
@@ -823,6 +1012,11 @@ void DownloadManager::cancel(
 		std::vector<DownloadingId>::iterator i) {
 	const auto object = i->object;
 	const auto item = object.item;
+	if (auto external = base::take(i->externalCancel)) {
+		remove(data, i);
+		external();
+		return;
+	}
 	remove(data, i);
 	if (!item->isAdminLogEntry()) {
 		if (const auto document = object.document) {
@@ -836,15 +1030,21 @@ void DownloadManager::cancel(
 void DownloadManager::changed(not_null<const HistoryItem*> item) {
 	if (_loaded.contains(item)) {
 		auto &data = sessionData(item);
-		const auto i = ranges::find(data.downloaded, item.get(), ByItem);
-		Assert(i != end(data.downloaded));
 
-		const auto media = item->media();
-		const auto photo = media ? media->photo() : nullptr;
-		const auto document = media ? media->document() : nullptr;
-		if (i->object->photo != photo || i->object->document != document) {
-			detach(*i);
+		// One item may be referenced by several downloaded entries, each
+		// with its own object, so all of them have to be re-checked.
+		// Indexed, because detach() emits and the list can move under us.
+		auto found = false;
+		for (auto i = 0; i != int(data.downloaded.size()); ++i) {
+			if (ByItem(data.downloaded[i]) != item.get()) {
+				continue;
+			}
+			found = true;
+			if (!ItemContainsMedia(*data.downloaded[i].object)) {
+				detach(data, data.downloaded[i]);
+			}
 		}
+		Assert(found);
 	}
 	if (_loading.contains(item) || _loadingDone.contains(item)) {
 		check(item);
@@ -854,9 +1054,16 @@ void DownloadManager::changed(not_null<const HistoryItem*> item) {
 void DownloadManager::removed(not_null<const HistoryItem*> item) {
 	if (_loaded.contains(item)) {
 		auto &data = sessionData(item);
-		const auto i = ranges::find(data.downloaded, item.get(), ByItem);
+		auto i = ranges::find(data.downloaded, item.get(), ByItem);
 		Assert(i != end(data.downloaded));
-		detach(*i);
+
+		// One item may be referenced by several downloaded entries, and
+		// every one of them must be detached, or the rest keep pointing
+		// at the destroyed HistoryItem.
+		do {
+			detach(data, *i);
+			i = ranges::find(data.downloaded, item.get(), ByItem);
+		} while (i != end(data.downloaded));
 	}
 	if (_loading.contains(item) || _loadingDone.contains(item)) {
 		auto &data = sessionData(item);
@@ -909,19 +1116,25 @@ not_null<HistoryItem*> DownloadManager::generateItem(
 	return result;
 }
 
-void DownloadManager::detach(DownloadedId &id) {
+void DownloadManager::detach(SessionData &data, DownloadedId &id) {
 	Expects(id.object != nullptr);
-	Expects(_loaded.contains(id.object->item));
 	Expects(!_generated.contains(id.object->item));
 
 	// Maybe generate new document?
 	const auto was = id.object->item;
 	const auto now = regenerateItem(*id.object);
-	_loaded.remove(was);
-	_loaded.emplace(now);
 	id.object->item = now;
+	_loaded.emplace(now);
 
-	_loadedRemoved.fire_copy(was);
+	// One item may have several downloaded entries, so it leaves _loaded -
+	// and the downloads list - only when the last of them was detached.
+	// Reporting it removed while another entry still holds it would drop a
+	// row that is still backed by a file.
+	if (!ranges::contains(data.downloaded, was.get(), ByItem)) {
+		_loaded.remove(was);
+		_loadedRemoved.fire_copy(was);
+	}
+
 	_loadedAdded.fire_copy(&id);
 }
 

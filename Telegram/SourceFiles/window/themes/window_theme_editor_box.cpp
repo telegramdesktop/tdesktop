@@ -7,45 +7,46 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/themes/window_theme_editor_box.h"
 
+#include "apiwrap.h"
+#include "base/base_file_utilities.h"
+#include "base/event_filter.h"
+#include "base/random.h"
+#include "base/unixtime.h"
+#include "base/zlib_help.h"
+#include "core/application.h"
+#include "core/file_utilities.h"
+#include "data/data_cloud_themes.h"
+#include "data/data_document.h"
+#include "data/data_session.h"
+#include "lang/lang_keys.h"
+#include "main/main_account.h"
+#include "main/main_session.h"
+#include "mainwindow.h"
+#include "storage/file_upload.h"
+#include "storage/localstorage.h"
+#include "ui/boxes/confirm_box.h"
+#include "ui/image/image_prepare.h"
+#include "ui/style/style_palette_colorizer.h"
+#include "ui/text/format_values.h"
+#include "ui/text/text_utilities.h"
+#include "ui/toast/toast.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/fields/special_fields.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/checkbox.h"
+#include "ui/widgets/labels.h"
+#include "ui/painter.h"
+#include "ui/ui_utility.h"
 #include "window/themes/window_theme.h"
 #include "window/themes/window_theme_editor.h"
 #include "window/themes/window_theme_preview.h"
 #include "window/themes/window_themes_generate_name.h"
 #include "window/window_controller.h"
-#include "ui/boxes/confirm_box.h"
-#include "ui/text/text_utilities.h"
-#include "ui/widgets/fields/input_field.h"
-#include "ui/widgets/checkbox.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/labels.h"
-#include "ui/image/image_prepare.h"
-#include "ui/toast/toast.h"
-#include "ui/text/format_values.h"
-#include "ui/style/style_palette_colorizer.h"
-#include "ui/widgets/fields/special_fields.h"
-#include "ui/painter.h"
-#include "ui/ui_utility.h"
-#include "main/main_account.h"
-#include "main/main_session.h"
-#include "storage/localstorage.h"
-#include "core/file_utilities.h"
-#include "core/application.h"
-#include "lang/lang_keys.h"
-#include "base/event_filter.h"
-#include "base/base_file_utilities.h"
-#include "base/zlib_help.h"
-#include "base/unixtime.h"
-#include "base/random.h"
-#include "data/data_session.h"
-#include "data/data_document.h"
-#include "data/data_cloud_themes.h"
-#include "storage/file_upload.h"
-#include "mainwindow.h"
-#include "apiwrap.h"
+
+#include "styles/style_boxes.h"
+#include "styles/style_layers.h"
 #include "styles/style_widgets.h"
 #include "styles/style_window.h"
-#include "styles/style_layers.h"
-#include "styles/style_boxes.h"
 
 #include <QtCore/QBuffer>
 
@@ -72,6 +73,7 @@ public:
 
 	[[nodiscard]] ParsedTheme result() const;
 	[[nodiscard]] QImage image() const;
+	[[nodiscard]] bool chosen() const;
 
 	int resizeGetHeight(int newWidth) override;
 
@@ -90,6 +92,7 @@ private:
 	QString _imageText;
 	int _thumbnailSize = 0;
 	QPixmap _thumbnail;
+	bool _chosen = false;
 
 };
 
@@ -161,9 +164,9 @@ void BackgroundSelector::updateThumbnail() {
 	back.setDevicePixelRatio(style::DevicePixelRatio());
 	{
 		Painter p(&back);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 
-		auto &pix = _background;
+		const auto &pix = _background;
 		int sx = (pix.width() > pix.height()) ? ((pix.width() - pix.height()) / 2) : 0;
 		int sy = (pix.height() > pix.width()) ? ((pix.height() - pix.width()) / 2) : 0;
 		int s = (pix.width() > pix.height()) ? pix.height() : pix.width();
@@ -191,6 +194,7 @@ void BackgroundSelector::chooseBackgroundFromFile() {
 				&& (read.format == "jpeg"
 					|| read.format == "jpg"
 					|| read.format == "png")) {
+				_chosen = true;
 				_background = std::move(read.image);
 				_parsed.background = content;
 				_parsed.isPng = (read.format == "png");
@@ -221,6 +225,39 @@ ParsedTheme BackgroundSelector::result() const {
 
 QImage BackgroundSelector::image() const {
 	return _background;
+}
+
+bool BackgroundSelector::chosen() const {
+	return _chosen;
+}
+
+[[nodiscard]] MTPVector<MTPInputThemeSettings> PrepareThemeSettings(
+		not_null<Main::Session*> session) {
+	const auto paper = Background()->paper();
+	if (!Data::IsCloudWallPaper(paper) || paper.isLocal()) {
+		return MTPVector<MTPInputThemeSettings>();
+	}
+	const auto serialize = [](const QColor &color) {
+		return int(((uint32(color.red()) & 0xFFU) << 16)
+			| ((uint32(color.green()) & 0xFFU) << 8)
+			| (uint32(color.blue()) & 0xFFU));
+	};
+	using Flag = MTPDinputThemeSettings::Flag;
+	const auto dark = IsNightMode();
+	return MTP_vector<MTPInputThemeSettings>(
+		QVector<MTPInputThemeSettings>{
+			MTP_inputThemeSettings(
+			MTP_flags(Flag::f_message_colors
+				| Flag::f_wallpaper
+				| Flag::f_wallpaper_settings),
+			(dark ? MTP_baseThemeTinted() : MTP_baseThemeClassic()),
+			MTP_int(serialize(st::windowActiveTextFg->c)),
+			MTP_int(0),
+			MTP_vector<MTPint>(
+				QVector<MTPint>{ MTP_int(serialize(st::msgOutBg->c)) }),
+			paper.mtpInput(session),
+			paper.mtpSettings()),
+		});
 }
 
 bool PaletteChanged(
@@ -444,6 +481,7 @@ Fn<void()> SavePreparedTheme(
 		not_null<Window::Controller*> window,
 		const ParsedTheme &parsed,
 		const QImage &background,
+		bool backgroundChosen,
 		const QByteArray &originalContent,
 		const ParsedTheme &originalParsed,
 		const Data::CloudTheme &fields,
@@ -479,7 +517,7 @@ Fn<void()> SavePreparedTheme(
 		done();
 
 		const auto cloud = result.match([&](const MTPDtheme &data) {
-			const auto result = Data::CloudTheme::Parse(session, data);
+			const auto result = Data::CloudTheme::Parse(session, data, true);
 			session->data().cloudThemes().savedFromEditor(result);
 			return result;
 		});
@@ -496,14 +534,22 @@ Fn<void()> SavePreparedTheme(
 			background);
 	};
 
+	const auto themeSettings = backgroundChosen
+		? MTPVector<MTPInputThemeSettings>()
+		: PrepareThemeSettings(session);
+
 	const auto createTheme = [=](const MTPDocument &data) {
+		using Flag = MTPaccount_CreateTheme::Flag;
 		const auto document = session->data().processDocument(data);
 		state->requestId = api->request(MTPaccount_CreateTheme(
-			MTP_flags(MTPaccount_CreateTheme::Flag::f_document),
+			MTP_flags(Flag::f_document
+				| (themeSettings.v.isEmpty()
+					? Flag(0)
+					: Flag::f_settings)),
 			MTP_string(fields.slug),
 			MTP_string(fields.title),
 			document->mtpInput(),
-			MTPVector<MTPInputThemeSettings>()
+			themeSettings
 		)).done([=](const MTPTheme &result) {
 			finish(result);
 		}).fail([=](const MTP::Error &error) {
@@ -518,7 +564,10 @@ Fn<void()> SavePreparedTheme(
 			| Flag::f_slug
 			| (data.type() == mtpc_documentEmpty
 				? Flag(0)
-				: Flag::f_document);
+				: Flag::f_document)
+			| (themeSettings.v.isEmpty()
+				? Flag(0)
+				: Flag::f_settings);
 		state->requestId = api->request(MTPaccount_UpdateTheme(
 			MTP_flags(flags),
 			MTP_string(Data::CloudThemes::Format()),
@@ -526,7 +575,7 @@ Fn<void()> SavePreparedTheme(
 			MTP_string(fields.slug),
 			MTP_string(fields.title),
 			document->mtpInput(),
-			MTPVector<MTPInputThemeSettings>()
+			themeSettings
 		)).done([=](const MTPTheme &result) {
 			finish(result);
 		}).fail([=](const MTP::Error &error) {
@@ -906,6 +955,7 @@ void SaveThemeBox(
 			window,
 			back->result(),
 			back->image(),
+			back->chosen(),
 			collected.originalContent,
 			collected.originalParsed,
 			fields,

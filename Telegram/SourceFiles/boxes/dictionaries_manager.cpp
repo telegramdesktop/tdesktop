@@ -7,8 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/dictionaries_manager.h"
 
-#ifndef TDESKTOP_DISABLE_SPELLCHECK
-
 #include "base/event_filter.h"
 #include "chat_helpers/spellchecker_common.h"
 #include "core/application.h"
@@ -19,17 +17,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mainwidget.h"
 #include "mtproto/dedicated_file_loader.h"
 #include "spellcheck/spellcheck_utils.h"
-#include "ui/wrap/vertical_layout.h"
+#include "ui/effects/animations.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/multi_select.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/wrap/slide_wrap.h"
-#include "ui/effects/animations.h"
+#include "ui/wrap/vertical_layout.h"
+
 #include "styles/style_layers.h"
-#include "styles/style_settings.h"
-#include "styles/style_boxes.h"
 #include "styles/style_menu_icons.h"
+#include "styles/style_settings.h"
 
 namespace Ui {
 namespace {
@@ -115,6 +113,7 @@ Dictionaries Inner::enabledRows() const {
 
 auto AddButtonWithLoader(
 		not_null<Ui::VerticalLayout*> content,
+		int position,
 		not_null<Main::Session*> session,
 		const Spellchecker::Dict &dict,
 		bool buttonEnabled,
@@ -129,7 +128,8 @@ auto AddButtonWithLoader(
 		QLocale::countryToString(locale.country())
 	};
 
-	const auto wrap = content->add(
+	const auto wrap = content->insert(
+		position,
 		object_ptr<Ui::SlideWrap<Ui::SettingsButton>>(
 			content,
 			object_ptr<Ui::SettingsButton>(
@@ -211,6 +211,7 @@ auto AddButtonWithLoader(
 		buttonState->value() | rpl::map(StateDescription),
 		st::settingsUpdateState);
 	label->setAttribute(Qt::WA_TransparentForMouseEvents);
+	label->show();
 
 	rpl::combine(
 		button->widthValue(),
@@ -305,7 +306,7 @@ auto AddButtonWithLoader(
 	const auto contextMenu = button->lifetime()
 		.make_state<base::unique_qptr<Ui::PopupMenu>>();
 	const auto showMenu = [=] {
-		if (!DictExists(id)) {
+		if (!Spellchecker::DictionaryDownloaded(id)) {
 			return false;
 		}
 		*contextMenu = base::make_unique_q<Ui::PopupMenu>(
@@ -344,10 +345,14 @@ void Inner::setupContent(
 	const auto queryStream = content->lifetime()
 		.make_state<rpl::event_stream<QStringView>>();
 
-	for (const auto &dict : Spellchecker::Dictionaries()) {
+	const auto added = content->lifetime().make_state<Dictionaries>();
+	const auto systemRows = content->lifetime().make_state<int>(0);
+	const auto addRow = [=](const Spellchecker::Dict &dict, int position) {
 		const auto id = dict.id;
+		added->push_back(id);
 		const auto row = AddButtonWithLoader(
 			content,
+			position,
 			session,
 			dict,
 			ranges::contains(enabledDictionaries, id),
@@ -361,7 +366,27 @@ void Inner::setupContent(
 				rows.erase(ranges::remove(rows, id), end(rows));
 			}
 		}, row->lifetime());
-	}
+	};
+	// The manifest is fetched lazily, so its rows go after the system ones
+	const auto buildRows = [=] {
+		for (const auto &dict : Spellchecker::DictionariesFromSystem()) {
+			if (!ranges::contains(*added, dict.id)) {
+				addRow(dict, (*systemRows)++);
+			}
+		}
+		for (const auto &dict : Spellchecker::Dictionaries()) {
+			if (!ranges::contains(*added, dict.id)) {
+				addRow(dict, content->count());
+			}
+		}
+	};
+
+	buildRows();
+	rpl::merge(
+		Spellchecker::DictionariesChanged(),
+		Spellchecker::SystemDictionariesChanged()
+	) | rpl::on_next(buildRows, content->lifetime());
+	Spellchecker::RefreshDictionariesManifest(session);
 
 	_queryCallback = [=](const QString &query) {
 		if (query.size() >= kMaxQueryLength) {
@@ -403,11 +428,6 @@ void ManageDictionariesBox::prepare() {
 		multiSelect->setInnerFocus();
 	};
 
-	// The initial list of enabled rows may differ from the list of languages
-	// in settings, so we should store it when box opens
-	// and save it when box closes (don't do it when "Save" was pressed).
-	const auto initialEnabledRows = inner->enabledRows();
-
 	setTitle(tr::lng_settings_manage_dictionaries());
 
 	addButton(tr::lng_settings_save(), [=] {
@@ -421,8 +441,12 @@ void ManageDictionariesBox::prepare() {
 	addButton(tr::lng_close(), [=] { closeBox(); });
 
 	boxClosing() | rpl::on_next([=] {
-		Core::App().settings().setDictionariesEnabled(
-			FilterEnabledDict(initialEnabledRows));
+		const auto &current = Core::App().settings().dictionariesEnabled();
+		const auto filtered = FilterEnabledDict(current);
+		if (filtered.size() == current.size()) {
+			return;
+		}
+		Core::App().settings().setDictionariesEnabled(filtered);
 		Core::App().saveSettingsDelayed();
 	}, lifetime());
 
@@ -442,5 +466,3 @@ void ManageDictionariesBox::prepare() {
 }
 
 } // namespace Ui
-
-#endif // !TDESKTOP_DISABLE_SPELLCHECK

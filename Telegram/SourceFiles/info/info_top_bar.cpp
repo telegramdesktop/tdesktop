@@ -7,25 +7,26 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/info_top_bar.h"
 
-#include "dialogs/ui/dialogs_stories_list.h"
-#include "lang/lang_keys.h"
-#include "info/info_wrap_widget.h"
-#include "info/info_controller.h"
-#include "info/profile/info_profile_values.h"
-#include "storage/storage_shared_media.h"
 #include "boxes/delete_messages_box.h"
 #include "boxes/peer_list_controllers.h"
+#include "data/data_channel.h"
+#include "data/data_session.h"
+#include "data/data_user.h"
+#include "dialogs/ui/dialogs_stories_list.h"
+#include "info/profile/info_profile_values.h"
+#include "info/info_controller.h"
+#include "info/info_wrap_widget.h"
+#include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "storage/storage_shared_media.h"
+#include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
-#include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/shadow.h"
 #include "ui/wrap/fade_wrap.h"
 #include "ui/wrap/padding_wrap.h"
 #include "ui/search_field_controller.h"
-#include "data/data_session.h"
-#include "data/data_channel.h"
-#include "data/data_user.h"
+
 #include "styles/style_dialogs.h"
 #include "styles/style_info.h"
 
@@ -83,6 +84,9 @@ void TopBar::setTitle(TitleDescriptor descriptor) {
 	if (_subtitle) {
 		delete _subtitle;
 	}
+	if (_badge) {
+		delete _badge;
+	}
 	const auto withSubtitle = !!descriptor.subtitle;
 	if (withSubtitle) {
 		_subtitle = Ui::CreateChild<Ui::FadeWrap<Ui::FlatLabel>>(
@@ -114,6 +118,27 @@ void TopBar::setTitle(TitleDescriptor descriptor) {
 	registerToggleControlCallback(_title.data(), [=] {
 		return !selectionMode() && !storiesTitle() && !searchMode();
 	});
+	if (descriptor.badge) {
+		_badge = Ui::CreateChild<Ui::FadeWrap<Ui::FlatLabel>>(
+			this,
+			object_ptr<Ui::FlatLabel>(
+				this,
+				std::move(descriptor.badge),
+				_st.badge),
+			st::infoTopBarScale);
+		_badge->setDuration(st::infoTopBarDuration);
+		_badge->toggle(
+			!selectionMode() && !storiesTitle(),
+			anim::type::instant);
+		registerToggleControlCallback(_badge.data(), [=] {
+			return !selectionMode() && !storiesTitle() && !searchMode();
+		});
+		_badge->setAttribute(Qt::WA_TransparentForMouseEvents);
+		_badge->widthValue(
+		) | rpl::on_next([=] {
+			updateControlsGeometry(width());
+		}, _badge->lifetime());
+	}
 
 	if (_back) {
 		_title->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -241,6 +266,7 @@ void TopBar::createSearchView(
 	});
 
 	_searchField = field;
+	field->customUpDown(true);
 	auto fieldWrap = Ui::CreateChild<Ui::FadeWrap<Ui::InputField>>(
 		wrap,
 		object_ptr<Ui::InputField>::fromRaw(field),
@@ -376,6 +402,14 @@ void TopBar::updateDefaultControlsGeometry(int newWidth) {
 		button->moveToRight(right, 0, newWidth);
 		right += button->width();
 	}
+	if (_badge) {
+		right += _st.badgeSkip;
+		_badge->moveToRight(
+			right,
+			(_st.height - _badge->height()) / 2,
+			newWidth);
+		right += _badge->width() + _st.badgeSkip;
+	}
 	if (_back) {
 		_back->setGeometryToLeft(
 			0,
@@ -393,10 +427,17 @@ void TopBar::updateDefaultControlsGeometry(int newWidth) {
 		const auto y = _subtitle
 			? _st.titleWithSubtitlePosition.y()
 			: _st.titlePosition.y();
+		const auto available = std::max(newWidth - right - x, 0);
+		_title->entity()->resizeToWidth(available);
 		_title->moveToLeft(x, y, newWidth);
 		if (_subtitle) {
+			const auto subtitleX = _back
+				? _st.back.width
+				: _st.subtitlePosition.x();
+			_subtitle->entity()->resizeToWidth(
+				std::max(newWidth - right - subtitleX, 0));
 			_subtitle->moveToLeft(
-				_back ? _st.back.width : _st.subtitlePosition.x(),
+				subtitleX,
 				_st.subtitlePosition.y(),
 				newWidth);
 		}
@@ -465,40 +506,14 @@ void TopBar::updateStoriesGeometry(int newWidth) {
 void TopBar::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 
-	auto highlight = _a_highlight.value(_highlight ? 1. : 0.);
-	if (_highlight && !_a_highlight.animating()) {
-		_highlight = false;
-		startHighlightAnimation();
-	}
 	if (!_roundRect) {
-		const auto brush = anim::brush(_st.bg, _st.highlightBg, highlight);
-		p.fillRect(e->rect(), brush);
-	} else if (highlight > 0.) {
-		p.setPen(Qt::NoPen);
-		p.setBrush(anim::brush(_st.bg, _st.highlightBg, highlight));
-		p.drawRoundedRect(
-			rect() + style::margins(0, 0, 0, _st.radius * 2),
-			_st.radius,
-			_st.radius);
+		p.fillRect(e->rect(), _st.bg);
 	} else {
 		_roundRect->paintSomeRounded(
 			p,
 			rect(),
 			RectPart::TopLeft | RectPart::TopRight);
 	}
-}
-
-void TopBar::highlight() {
-	_highlight = true;
-	startHighlightAnimation();
-}
-
-void TopBar::startHighlightAnimation() {
-	_a_highlight.start(
-		[this] { update(); },
-		_highlight ? 0. : 1.,
-		_highlight ? 1. : 0.,
-		_st.highlightDuration);
 }
 
 void TopBar::updateControlsVisibility(anim::type animated) {
@@ -834,14 +849,6 @@ bool TopBar::storiesTitle() const {
 
 bool TopBar::searchMode() const {
 	return _searchModeAvailable && _searchModeEnabled;
-}
-
-void TopBar::performForward() {
-	_selectionActionRequests.fire(SelectionAction::Forward);
-}
-
-void TopBar::performDelete() {
-	_selectionActionRequests.fire(SelectionAction::Delete);
 }
 
 } // namespace Info

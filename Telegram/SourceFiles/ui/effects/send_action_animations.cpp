@@ -11,8 +11,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/never_freed_pointer.h"
 #include "ui/effects/animation_value.h"
 #include "ui/painter.h"
-#include "styles/style_widgets.h"
+
 #include "styles/style_dialogs.h"
+#include "styles/style_widgets.h"
 
 namespace Ui {
 namespace {
@@ -20,6 +21,7 @@ namespace {
 constexpr int kTypingDotsCount = 3;
 constexpr int kRecordArcsCount = 4;
 constexpr int kUploadArrowsCount = 3;
+constexpr auto kRoundPeriod = 800;
 constexpr auto kSpeakingDuration = 3200;
 constexpr auto kSpeakingFadeDuration = 400;
 
@@ -33,7 +35,7 @@ public:
 	}
 
 	struct MetaData {
-		int index;
+		int index = 0;
 		std::unique_ptr<Impl>(*creator)();
 	};
 	virtual const MetaData *metaData() const = 0;
@@ -125,7 +127,7 @@ void TypingAnimation::paint(
 		int y,
 		int outerWidth,
 		crl::time now) {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(color);
 	auto frameMs = frameTime(now);
@@ -200,7 +202,7 @@ void RecordAnimation::paint(
 		int y,
 		int outerWidth,
 		crl::time now) {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	const auto frameMs = frameTime(now);
 	auto pen = color->p;
 	pen.setWidth(st::historySendActionRecordStrokeNumerator
@@ -225,6 +227,71 @@ void RecordAnimation::paint(
 		p.drawArc(rect, kAngleStart, kAngleSpan);
 		size += st::historySendActionRecordDelta;
 	}
+	p.setOpacity(1.);
+}
+
+class RoundAnimation : public SendActionAnimation::Impl {
+public:
+	RoundAnimation() : Impl(kRoundPeriod) {
+	}
+
+	static const MetaData kMeta;
+	static std::unique_ptr<Impl> create() {
+		return std::make_unique<RoundAnimation>();
+	}
+	const MetaData *metaData() const override {
+		return &kMeta;
+	}
+
+	int width() const override {
+		return 2 * st::historySendActionRoundPosition.x()
+			+ 2 * st::historySendActionRoundRadius
+			+ 2 * st::lineWidth;
+	}
+
+	void paint(
+		QPainter &p,
+		style::color color,
+		int x,
+		int y,
+		int outerWidth,
+		crl::time now) override;
+
+};
+
+const RoundAnimation::MetaData RoundAnimation::kMeta = {
+	0,
+	&RoundAnimation::create,
+};
+
+void RoundAnimation::paint(
+		QPainter &p,
+		style::color color,
+		int x,
+		int y,
+		int outerWidth,
+		crl::time now) {
+	auto hq = PainterHighQualityEnabler(p);
+	p.setPen(Qt::NoPen);
+	p.setBrush(color);
+
+	const auto frameMs = frameTime(now);
+	const auto half = period() / 2;
+	const auto progress = anim::Disabled()
+		? 1.
+		: (frameMs < half)
+		? (frameMs / float64(half))
+		: (1. - (frameMs - half) / float64(half));
+
+	constexpr auto kMinOpacity = 55. / 255.;
+	p.setOpacity(kMinOpacity + (1. - kMinOpacity) * progress);
+
+	const auto radius = float64(st::historySendActionRoundRadius);
+	const auto center = QPointF(
+		x + st::historySendActionRoundPosition.x() + radius,
+		y + st::historySendActionRoundPosition.y());
+	p.drawEllipse(center, radius, radius);
+
 	p.setOpacity(1.);
 }
 
@@ -268,7 +335,7 @@ void UploadAnimation::paint(
 		int y,
 		int outerWidth,
 		crl::time now) {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	const auto frameMs = frameTime(now);
 	auto pen = color->p;
 	pen.setWidth(st::historySendActionUploadStrokeNumerator
@@ -430,7 +497,7 @@ void SpeakingAnimation::PaintFrame(
 		int outerWidth,
 		int frameMs,
 		float64 started) {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 
 	const auto line = st::dialogsSpeakingStrokeNumerator
 		/ (2 * st::dialogsSpeakingDenominator);
@@ -546,17 +613,17 @@ public:
 
 private:
 	const struct {
-		const float64 outWidth;
-		const float64 outHeight;
-		const float64 step;
-		const float64 inLeftOffset;
-		const float64 inRightOffset;
-		const float64 outXOffset;
-		const float64 outStrokeWidth;
-		const float64 inStrokeWidth;
-		const float64 inSize;
-		const float64 minProgress;
-		const float64 outHeightOffset;
+		const float64 outWidth = 0.;
+		const float64 outHeight = 0.;
+		const float64 step = 0.;
+		const float64 inLeftOffset = 0.;
+		const float64 inRightOffset = 0.;
+		const float64 outXOffset = 0.;
+		const float64 outStrokeWidth = 0.;
+		const float64 inStrokeWidth = 0.;
+		const float64 inSize = 0.;
+		const float64 minProgress = 0.;
+		const float64 outHeightOffset = 0.;
 	} _eye;
 
 };
@@ -573,7 +640,7 @@ void ChooseStickerAnimation::paint(
 		int y,
 		int outerWidth,
 		crl::time now) {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	const auto frameMs = frameTime(now);
 	auto pen = color->p;
 	pen.setJoinStyle(Qt::RoundJoin);
@@ -640,7 +707,6 @@ void CreateImplementationsMap() {
 	static constexpr auto kRecordTypes = {
 		Type::RecordVideo,
 		Type::RecordVoice,
-		Type::RecordRound,
 	};
 	for (const auto type : kRecordTypes) {
 		Implementations->insert(type, &RecordAnimation::kMeta);
@@ -650,10 +716,16 @@ void CreateImplementationsMap() {
 		Type::UploadPhoto,
 		Type::UploadVideo,
 		Type::UploadVoice,
-		Type::UploadRound,
 	};
 	for (const auto type : kUploadTypes) {
 		Implementations->insert(type, &UploadAnimation::kMeta);
+	}
+	static constexpr auto kRoundTypes = {
+		Type::RecordRound,
+		Type::UploadRound,
+	};
+	for (const auto type : kRoundTypes) {
+		Implementations->insert(type, &RoundAnimation::kMeta);
 	}
 	Implementations->insert(Type::Speaking, &SpeakingAnimation::kMeta);
 	Implementations->insert(

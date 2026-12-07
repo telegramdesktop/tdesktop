@@ -7,21 +7,20 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_custom_emoji.h"
 
+#include "chat_helpers/stickers_emoji_pack.h"
+#include "chat_helpers/stickers_lottie.h"
+#include "data/stickers/data_custom_emoji.h"
+#include "data/data_document.h"
+#include "data/data_session.h"
 #include "history/view/media/history_view_sticker.h"
 #include "history/view/history_view_element.h"
 #include "history/history.h"
 #include "history/history_item.h"
-#include "data/data_session.h"
-#include "data/data_document.h"
-#include "data/stickers/data_custom_emoji.h"
 #include "main/main_session.h"
-#include "chat_helpers/stickers_emoji_pack.h"
-#include "chat_helpers/stickers_lottie.h"
 #include "ui/chat/chat_style.h"
 #include "ui/text/text_isolated_emoji.h"
 #include "ui/painter.h"
 #include "ui/power_saving.h"
-#include "styles/style_chat.h"
 
 namespace HistoryView {
 namespace {
@@ -269,7 +268,7 @@ void CustomEmoji::paintCustom(
 		_parent->history()->owner().registerHeavyViewPart(_parent);
 	}
 	//const auto preview = context.imageStyle()->msgServiceBg->c;
-	auto &textst = context.st->messageStyle(false, false);
+	const auto &textst = context.st->messageStyle(false, false);
 	const auto paused = context.paused || On(PowerSaving::kEmojiChat);
 	if (context.selected()) {
 		const auto factor = style::DevicePixelRatio();

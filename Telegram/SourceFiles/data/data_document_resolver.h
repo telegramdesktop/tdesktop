@@ -9,8 +9,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/binary_guard.h"
 
+#include <gsl/util>
+
+#include <optional>
+
 class DocumentData;
 class HistoryItem;
+
+namespace Core {
+class Settings;
+struct LaunchType;
+} // namespace Core
 
 namespace Window {
 class SessionController;
@@ -19,6 +28,35 @@ class SessionController;
 namespace Data {
 
 class DocumentMedia;
+
+enum class ImageOpenSource : uchar {
+	None,
+	Location,
+	Bytes,
+};
+
+struct ImageOpenCheck {
+	QString mime;
+	ImageOpenSource source = ImageOpenSource::None;
+	bool sizeOverLimit = false;
+	bool readable = false;
+	bool openInApp = false;
+	std::optional<gsl::final_action<Fn<void()>>> accessGuard;
+};
+
+[[nodiscard]] ImageOpenCheck CheckImageOpenInApp(
+	not_null<DocumentData*> document,
+	const std::shared_ptr<DocumentMedia> &media);
+
+[[nodiscard]] bool LauncherWouldWarn(
+	const Core::Settings &settings,
+	const Core::LaunchType &type,
+	HistoryItem *item);
+
+void LaunchWithWarning(
+	const QString &name,
+	HistoryItem *item,
+	Fn<void()> launched = nullptr);
 
 base::binary_guard ReadBackgroundImageAsync(
 	not_null<Data::DocumentMedia*> media,
@@ -31,6 +69,7 @@ void ResolveDocument(
 	HistoryItem *item,
 	MsgId topicRootId,
 	PeerId monoforumPeerId,
-	bool showDrawButton);
+	bool showDrawButton,
+	Fn<void()> opened = nullptr);
 
 } // namespace Data

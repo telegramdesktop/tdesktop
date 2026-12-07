@@ -24,9 +24,6 @@ public:
 		const style::Menu &st,
 		Fn<void(bool)> rate);
 
-	not_null<QAction*> action() const override;
-	bool isEnabled() const override;
-
 protected:
 	int contentHeight() const override;
 	void handleKeyPress(not_null<QKeyEvent*> e) override;
@@ -39,7 +36,6 @@ private:
 	};
 
 	int _desiredHeight = 0;
-	not_null<QAction*> _dummyAction;
 	not_null<Ui::RippleButton*> _leftButton;
 	not_null<Ui::RippleButton*> _rightButton;
 	SelectedButton _selectedButton = SelectedButton::None;

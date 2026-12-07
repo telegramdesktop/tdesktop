@@ -12,13 +12,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_messages_search.h"
 #include "api/api_report.h"
 #include "apiwrap.h"
+#include "base/qt/qt_key_modifiers.h"
 #include "base/event_filter.h"
 #include "base/options.h"
 #include "base/timer.h"
-#include "boxes/delete_messages_box.h"
+#include "boxes/peers/community_box.h"
 #include "boxes/peers/edit_peer_permissions_box.h"
+#include "boxes/choose_filter_box.h"
+#include "boxes/delete_messages_box.h"
+#include "boxes/peer_list_box.h"
 #include "core/application.h"
 #include "core/ui_integration.h"
+#include "data/stickers/data_custom_emoji.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
 #include "data/data_chat_filters.h"
@@ -28,49 +33,48 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
-#include "data/stickers/data_custom_emoji.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
 #include "lottie/lottie_icon.h"
 #include "main/main_session.h"
+#include "main/main_session_settings.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/controls/userpic_button.h"
 #include "ui/effects/ripple_animation.h"
+#include "ui/effects/round_checkbox.h"
+#include "ui/effects/toggle_arrow.h"
 #include "ui/layers/generic_box.h"
-#include "ui/painter.h"
-#include "ui/rect.h"
-#include "ui/rect_part.h"
 #include "ui/text/text_lottie_custom_emoji.h"
 #include "ui/text/text_utilities.h"
-#include "ui/vertical_list.h"
+#include "ui/widgets/menu/menu_action.h"
+#include "ui/widgets/menu/menu_add_action_callback.h"
+#include "ui/widgets/menu/menu_add_action_callback_factory.h"
+#include "ui/widgets/menu/menu_multiline_action.h"
+#include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/expandable_peer_list.h"
 #include "ui/widgets/participants_check_view.h"
+#include "ui/widgets/popup_menu.h"
 #include "ui/wrap/slide_wrap.h"
-#include "ui/ui_utility.h"
-#include "styles/style_boxes.h"
-#include "styles/style_layers.h"
-#include "styles/style_window.h"
-
-#include "window/window_session_controller.h"
-#include "window/window_controller.h"
-#include "boxes/choose_filter_box.h"
-#include "boxes/peer_list_box.h"
-#include "main/main_session_settings.h"
+#include "ui/painter.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
-#include "ui/widgets/menu/menu_add_action_callback_factory.h"
-#include "ui/widgets/menu/menu_add_action_callback.h"
-#include "ui/widgets/menu/menu_multiline_action.h"
-#include "ui/widgets/popup_menu.h"
-#include "ui/widgets/menu/menu_action.h"
-#include "base/qt/qt_key_modifiers.h"
-#include "ui/effects/round_checkbox.h"
+#include "ui/rect.h"
+#include "ui/rect_part.h"
+#include "ui/ui_utility.h"
+#include "ui/vertical_list.h"
+#include "window/window_controller.h"
+#include "window/window_session_controller.h"
+
+#include "styles/style_boxes.h"
 #include "styles/style_chat.h"
-#include "styles/style_menu_icons.h"
 #include "styles/style_info.h"
+#include "styles/style_layers.h"
 #include "styles/style_media_player.h" // mediaPlayerMenuCheck
+#include "styles/style_menu_icons.h"
+#include "styles/style_moderate_messages_box.h"
+#include "styles/style_window.h"
 
 base::options::toggle ModerateCommonGroups({
 	.id = kModerateCommonGroups,
@@ -81,23 +85,46 @@ const char kModerateCommonGroups[] = "moderate-common-groups";
 
 namespace {
 
+constexpr auto kModerateMessagesBoxAnimationDuration = crl::time(80);
+
 struct ModerateOptions final {
-	bool allCanBan = false;
-	bool allCanDelete = false;
+	bool reportSpam = false;
+	bool deleteAllMessages = false;
+	bool deleteAllReactions = false;
+	bool banOrRestrict = false;
 	Participants participants;
 };
+
+[[nodiscard]] bool PeerCanDeleteMessages(not_null<PeerData*> peer) {
+	if (const auto chat = peer->asChat()) {
+		return chat->canDeleteMessages();
+	}
+	const auto channel = peer->asChannel();
+	return channel && channel->canDeleteMessages();
+}
+
+[[nodiscard]] bool IsExcludedModerateParticipant(
+		not_null<PeerData*> peer,
+		not_null<PeerData*> participant) {
+	if ((participant == peer) || participant->isSelf()) {
+		return true;
+	} else if (const auto channel = participant->asChannel()) {
+		return (channel->discussionLink() == peer);
+	}
+	return false;
+}
 
 ModerateOptions CalculateModerateOptions(const HistoryItemsList &items) {
 	Expects(!items.empty());
 
 	auto result = ModerateOptions{
-		.allCanBan = true,
-		.allCanDelete = true,
+		.deleteAllMessages = true,
+		.banOrRestrict = true,
 	};
 
 	const auto peer = items.front()->history()->peer;
 	for (const auto &item : items) {
-		if (!result.allCanBan && !result.allCanDelete) {
+		if (!result.deleteAllMessages && !result.banOrRestrict) {
 			return {};
 		}
 		if (peer != item->history()->peer) {
@@ -114,10 +141,10 @@ ModerateOptions CalculateModerateOptions(const HistoryItemsList &items) {
 			}
 		}
 		if (!item->suggestBanReport()) {
-			result.allCanBan = false;
+			result.banOrRestrict = false;
 		}
 		if (!item->suggestDeleteAllReport()) {
-			result.allCanDelete = false;
+			result.deleteAllMessages = false;
 		}
 		if (const auto p = item->from()) {
 			if (!ranges::contains(result.participants, not_null{ p })) {
@@ -125,7 +152,48 @@ ModerateOptions CalculateModerateOptions(const HistoryItemsList &items) {
 			}
 		}
 	}
+	result.deleteAllReactions = result.deleteAllMessages;
+	result.reportSpam = result.deleteAllMessages || result.banOrRestrict;
 	return result;
+}
+
+ModerateOptions CalculateModerateOptions(const ModerateReactionEntry &reaction) {
+	auto result = ModerateOptions{
+		.participants = { reaction.participant },
+	};
+	if (IsExcludedModerateParticipant(reaction.peer, reaction.participant)) {
+		return result;
+	}
+	result.reportSpam = Api::GetReactionReportCapabilities(
+		reaction.peer,
+		reaction.participant
+	).canReport || (reaction.peer->asChannel() != nullptr);
+	result.deleteAllReactions = PeerCanDeleteMessages(reaction.peer);
+	if (const auto channel = reaction.peer->asChannel()) {
+		result.deleteAllMessages = channel->canDeleteMessages();
+		result.banOrRestrict = channel->canRestrictParticipant(
+			reaction.participant);
+	}
+	return result;
+}
+
+[[nodiscard]] bool HasModerateActions(const ModerateOptions &options) {
+	return options.reportSpam
+		|| options.deleteAllMessages
+		|| options.deleteAllReactions
+		|| options.banOrRestrict;
+}
+
+[[nodiscard]] TextWithEntities ParticipantsExpanderText(int count) {
+	return tr::marked()
+		.append(st::moderateBoxExpand)
+		.append(QString::number(count));
+}
+
+[[nodiscard]] TextWithEntities DeleteOptionsExpanderText(
+		int checkedCount,
+		int totalCount) {
+	return tr::marked(u"%1 / %2"_q.arg(checkedCount).arg(totalCount));
 }
 
 [[nodiscard]] rpl::producer<base::flat_map<PeerId, int>> MessagesCountValue(
@@ -201,10 +269,8 @@ void FillMenuModerateCommonGroups(
 		auto item = base::make_unique_q<Ui::Menu::Action>(
 			menu->menu(),
 			menu->st().menu,
-			Ui::Menu::CreateAction(
-				menu->menu(),
-				group->name(),
-				[] {}),
+			group->name(),
+			[] {},
 			nullptr,
 			nullptr);
 		const auto state = item->lifetime().make_state<State>();
@@ -271,8 +337,8 @@ void FillMenuModerateCommonGroups(
 			.submenuSt = &st::foldersMenu,
 		});
 		if (!hasActions) {
-			menu->removeAction(menu->actions().size() - 1);
-			menu->removeAction(menu->actions().size() - 1); // Separator.
+			menu->removeAction(menu->items().size() - 1);
+			menu->removeAction(menu->items().size() - 1); // Separator.
 		}
 	}
 	menu->addSeparator();
@@ -280,10 +346,8 @@ void FillMenuModerateCommonGroups(
 		auto item = base::make_unique_q<Ui::Menu::Action>(
 			menu->menu(),
 			menu->st().menu,
-			Ui::Menu::CreateAction(
-				menu->menu(),
-				tr::lng_remember(tr::now),
-				[] {}),
+			tr::lng_remember(tr::now),
+			[] {},
 			nullptr,
 			nullptr);
 		item->setPreventClose(true);
@@ -310,7 +374,7 @@ void ProccessCommonGroups(
 		Fn<void(CommonGroups, not_null<UserData*>)> processHas) {
 	const auto moderateOptions = CalculateModerateOptions(items);
 	if (moderateOptions.participants.size() != 1
-		|| !moderateOptions.allCanBan) {
+		|| !moderateOptions.banOrRestrict) {
 		return;
 	}
 	const auto participant = moderateOptions.participants.front();
@@ -345,19 +409,75 @@ void ProccessCommonGroups(
 	});
 }
 
+[[nodiscard]] bool CanDeleteChatForEveryone(not_null<PeerData*> peer) {
+	if (const auto channel = peer->asChannel()) {
+		return channel->canDelete() && !channel->isMonoforum();
+	}
+	return peer->canRevokeFullHistory();
+}
+
+[[nodiscard]] std::vector<FilterId> FiltersWithChat(
+		not_null<History*> history) {
+	auto result = std::vector<FilterId>();
+	for (const auto &filter : history->owner().chatsFilters().list()) {
+		if (filter.withoutAlways(history) != filter) {
+			result.push_back(filter.id());
+		}
+	}
+	return result;
+}
+
+void RemoveChatFromFilters(not_null<PeerData*> peer) {
+	const auto history = peer->owner().history(peer).get();
+	const auto removeFrom = FiltersWithChat(history);
+	for (const auto &filter : peer->owner().chatsFilters().list()) {
+		if (!ranges::contains(removeFrom, filter.id())) {
+			continue;
+		}
+		const auto result = filter.withoutAlways(history);
+		if (result == filter) {
+			continue;
+		}
+		const auto tl = result.tl();
+		peer->owner().chatsFilters().apply(MTP_updateDialogFilter(
+			MTP_flags(MTPDupdateDialogFilter::Flag::f_filter),
+			MTP_int(filter.id()),
+			tl));
+		peer->session().api().request(MTPmessages_UpdateDialogFilter(
+			MTP_flags(MTPmessages_UpdateDialogFilter::Flag::f_filter),
+			MTP_int(filter.id()),
+			tl
+		)).send();
+	}
+}
+
 } // namespace
 
 void CreateModerateMessagesBox(
 		not_null<Ui::GenericBox*> box,
-		const HistoryItemsList &items,
+		ModerateMessagesBoxEntry entry,
 		Fn<void()> confirmed,
 		ModerateMessagesBoxOptions options) {
-	Expects(!items.empty());
+	const auto &items = entry.items;
+	const auto reaction = entry.reaction;
+	Expects(!items.empty() || reaction.has_value());
+
+	box->setLayerAnimationDuration(kModerateMessagesBoxAnimationDuration);
+
+	const auto hasItems = !items.empty();
+	const auto hasReaction = reaction.has_value();
+	const auto itemsCount = hasItems ? int(items.size()) : 0;
 
 	using Controller = Ui::ExpandablePeerListController;
 
-	const auto [allCanBan, allCanDelete, participants]
-		= CalculateModerateOptions(items);
+	const auto moderateOptions = hasItems
+		? CalculateModerateOptions(items)
+		: CalculateModerateOptions(*reaction);
+	const auto reportSpam = moderateOptions.reportSpam;
+	const auto deleteAllMessages = moderateOptions.deleteAllMessages;
+	const auto deleteAllReactions = moderateOptions.deleteAllReactions;
+	const auto banOrRestrict = moderateOptions.banOrRestrict;
+	const auto &participants = moderateOptions.participants;
 	const auto inner = box->verticalLayout();
 
 	Assert(!participants.empty());
@@ -371,18 +491,54 @@ void CreateModerateMessagesBox(
 		: QMargins(
 			0,
 			0,
-			Ui::ParticipantsCheckView::ComputeSize(
-				participants.size()).width(),
+			Ui::ExpanderButton::ComputeSize(
+				ParticipantsExpanderText(int(participants.size()))).width(),
 			0);
 
-	const auto itemsCount = int(items.size());
-	const auto firstItem = items.front();
-	const auto history = firstItem->history();
-	const auto session = &history->session();
-	const auto historyPeerId = history->peer->id;
-	const auto ids = session->data().itemsToIds(items);
+	const auto firstItem = hasItems ? items.front().get() : nullptr;
+	const auto session = hasItems
+		? &firstItem->history()->session()
+		: &reaction->peer->session();
+	const auto peer = hasItems
+		? firstItem->history()->peer
+		: reaction->peer;
+	const auto history = hasItems
+		? firstItem->history().get()
+		: session->data().historyLoaded(peer);
+	const auto historyPeerId = peer->id;
+	const auto ids = hasItems
+		? session->data().itemsToIds(items)
+		: MessageIdsList{ FullMsgId(reaction->peer->id, reaction->msgId) };
+	const auto selectedMessagesByParticipant = [&] {
+		auto result = base::flat_map<PeerId, int>();
+		if (!hasItems && !hasReaction) {
+			return result;
+		}
+		if (hasItems) {
+			for (const auto &item : items) {
+				const auto from = item->from();
+				if (!from) {
+					continue;
+				}
+				const auto i = result.find(from->id);
+				if (i == result.end()) {
+					result.emplace(from->id, 1);
+				} else {
+					++i->second;
+				}
+			}
+		} else {
+			result.emplace(reaction->participant->id, 1);
+		}
+		return result;
+	}();
+	const auto participantIds = ranges::views::all(
+		participants
+	) | ranges::views::transform([](not_null<PeerData*> peer) {
+		return peer->id;
+	}) | ranges::to_vector;
 
-	{
+	if (hasItems) {
 		const auto remainingIds
 			= box->lifetime().make_state<base::flat_set<FullMsgId>>(
 				ids.begin(),
@@ -396,13 +552,14 @@ void CreateModerateMessagesBox(
 		}, box->lifetime());
 	}
 
-	if (ModerateCommonGroups.value() || session->supportMode()) {
+	if (hasItems
+		&& (ModerateCommonGroups.value() || session->supportMode())) {
 	ProccessCommonGroups(
 		items,
 		crl::guard(box, [=](CommonGroups groups, not_null<UserData*> user) {
 			using namespace Ui;
 			const auto top = box->addTopButton(st::infoTopBarMenu);
-			auto &lifetime = top->lifetime();
+			auto &lifetime = box->lifetime();
 			const auto menu
 				= lifetime.make_state<base::unique_qptr<Ui::PopupMenu>>();
 
@@ -459,7 +616,7 @@ void CreateModerateMessagesBox(
 			top->setClickedCallback([=] {
 				top->setForceRippled(true);
 				*menu = base::make_unique_q<Ui::PopupMenu>(
-					top,
+					box,
 					st::popupMenuExpandedSeparator);
 				const auto onDestroyedCallback = [=, weak = top] {
 					if (const auto strong = weak.data()) {
@@ -547,9 +704,10 @@ void CreateModerateMessagesBox(
 		return base::EventFilterResult::Continue;
 	});
 
-	const auto handleSubmition = [=](not_null<Ui::Checkbox*> checkbox) {
-		base::install_event_filter(box, [=](not_null<QEvent*> event) {
-			if (!isEnter(event) || !checkbox->checked()) {
+	const auto handleSubmitionIf = [=](Fn<bool()> enabled) {
+		base::install_event_filter(box, [=, enabled = std::move(enabled)](
+				not_null<QEvent*> event) {
+			if (!isEnter(event) || !enabled()) {
 				return base::EventFilterResult::Continue;
 			}
 			box->uiShow()->show(Ui::MakeConfirmBox({
@@ -564,21 +722,58 @@ void CreateModerateMessagesBox(
 			return base::EventFilterResult::Cancel;
 		});
 	};
+	const auto handleSubmition = [=](not_null<Ui::Checkbox*> checkbox) {
+		handleSubmitionIf([=] {
+			return checkbox->checked();
+		});
+	};
+	auto deleteOptions = (Ui::Checkbox*)nullptr;
+	auto deleteMessages = (Ui::Checkbox*)nullptr;
+	auto deleteMessagesController = (Controller*)nullptr;
+	auto deleteMessagesCounts
+		= (rpl::variable<base::flat_map<PeerId, int>>*)nullptr;
+	auto deleteReactions = (Ui::Checkbox*)nullptr;
+	auto deleteReactionsController = (Controller*)nullptr;
+	const auto effectiveCheckedParticipants = [](
+			Ui::Checkbox *checkbox,
+			Controller *controller) {
+		if (!checkbox || !controller || !controller->collectRequests) {
+			return Participants();
+		} else if (!checkbox->checked()
+			&& (controller->data.participants.size() == 1)) {
+			return Participants();
+		}
+		return controller->collectRequests();
+	};
+	const auto checkedParticipantsValue = [=](
+			not_null<Ui::Checkbox*> checkbox,
+			not_null<Controller*> controller)
+				-> rpl::producer<Participants> {
+		if (controller->data.participants.size() == 1) {
+			return checkbox->checkedValue() | rpl::map([=](bool) {
+				return effectiveCheckedParticipants(checkbox, controller);
+			});
+		}
+		return rpl::merge(
+			rpl::single(false),
+			controller->checkAllRequests.events(),
+			controller->toggleRequestsFromInner.events()
+		) | rpl::map([=](bool) {
+			return effectiveCheckedParticipants(checkbox, controller);
+		});
+	};
 
-	Ui::AddSkip(inner);
-	const auto title = box->addRow(
-		object_ptr<Ui::FlatLabel>(
+	const auto subtitle = box->addRow(
+		object_ptr<Ui::SlideWrap<Ui::FlatLabel>>(
 			box,
-			(itemsCount == 1)
-				? tr::lng_selected_delete_sure_this()
-				: tr::lng_selected_delete_sure(
-					lt_count,
-					rpl::single(itemsCount) | tr::to_count()),
-			st::boxLabel));
+			object_ptr<Ui::FlatLabel>(
+				box,
+				QString(),
+				st::boxLabel)));
+	subtitle->entity()->setTextColorOverride(st::windowSubTextFg->c);
+	subtitle->hide(anim::type::instant);
 	Ui::AddSkip(inner);
-	Ui::AddSkip(inner);
-	Ui::AddSkip(inner);
-	{
+	if (reportSpam) {
 		const auto report = box->addRow(
 			object_ptr<Ui::Checkbox>(
 				box,
@@ -591,121 +786,508 @@ void CreateModerateMessagesBox(
 		Ui::AddExpandablePeerList(report, controller, inner);
 		handleSubmition(report);
 
+		const auto show = box->uiShow();
 		handleConfirmation(report, controller, [=](
 				not_null<PeerData*> p,
 				not_null<ChannelData*> c) {
-			Api::ReportSpam(p, ids);
+			if (reaction.has_value()
+				&& Api::GetReactionReportCapabilities(
+					reaction->peer,
+					p
+				).canReport) {
+				Api::ReportReaction(
+					show,
+					reaction->peer,
+					reaction->msgId,
+					p);
+			} else {
+				Api::ReportSpam(p, ids);
+			}
 		});
 	}
 
-	if (allCanDelete) {
+	const auto showMessagesCheckbox = deleteAllMessages;
+	const auto showReactionsCheckbox = deleteAllReactions;
+	const auto useSingleDeleteOptions = isSingle
+		&& showMessagesCheckbox
+		&& showReactionsCheckbox;
+	if (showMessagesCheckbox || showReactionsCheckbox) {
 		Ui::AddSkip(inner);
 		Ui::AddSkip(inner);
+		const auto checkedParticipants = options.deleteAll
+			? participantIds
+			: std::vector<PeerId>();
 
-		const auto deleteAll = inner->add(
-			object_ptr<Ui::Checkbox>(
-				inner,
-				!(isSingle)
-					? tr::lng_delete_all_from_users(
-						tr::now,
-						tr::marked)
-					: tr::lng_delete_all_from_user(
-						tr::now,
+		if (useSingleDeleteOptions) {
+			const auto participant = participants.front();
+			Assert(history != nullptr);
+			deleteMessagesCounts = box->lifetime().make_state<
+				rpl::variable<base::flat_map<PeerId, int>>>(
+					base::flat_map<PeerId, int>());
+			MessagesCountValue(
+				history,
+				participants
+			) | rpl::on_next([=](base::flat_map<PeerId, int> counts) {
+				deleteMessagesCounts->force_assign(std::move(counts));
+			}, box->lifetime());
+			deleteMessagesController = box->lifetime().make_state<Controller>(
+				Controller::Data{
+					.messagesCounts = deleteMessagesCounts->value(),
+					.participants = Participants{ participant },
+					.checked = checkedParticipants,
+				});
+			deleteReactionsController = box->lifetime().make_state<Controller>(
+				Controller::Data{
+					.participants = Participants{ participant },
+					.checked = checkedParticipants,
+				});
+
+			const auto deleteOptionsSize = Ui::ExpanderButton::ComputeSize(
+				DeleteOptionsExpanderText(2, 2));
+			const auto deleteOptionsPadding = QMargins(
+				0,
+				0,
+				deleteOptionsSize.width(),
+				0);
+			deleteOptions = inner->add(
+				object_ptr<Ui::Checkbox>(
+					inner,
+					tr::lng_delete_all_from_user(
 						lt_user,
-						tr::bold(firstItem->from()->name()),
-						tr::marked),
-				options.deleteAll,
-				st::defaultBoxCheckbox),
-			st::boxRowPadding + buttonPadding);
-		auto messagesCounts = MessagesCountValue(history, participants);
+						rpl::single(participant->shortName())),
+					options.deleteAll,
+					st::defaultBoxCheckbox),
+				st::boxRowPadding + deleteOptionsPadding);
+			const auto button = Ui::CreateChild<Ui::ExpanderButton>(
+				inner,
+				DeleteOptionsExpanderText(2, 2));
+			button->resize(deleteOptionsSize);
+			deleteOptions->geometryValue(
+			) | rpl::on_next([=](const QRect &rect) {
+				button->moveToRight(
+					st::moderateBoxExpandRight,
+					rect.top() + (rect.height() - button->height()) / 2,
+					inner->width());
+				button->raise();
+			}, button->lifetime());
 
-		const auto controller = box->lifetime().make_state<Controller>(
-			Controller::Data{
-				.messagesCounts = rpl::duplicate(messagesCounts),
-				.participants = participants,
+			const auto wrap = inner->add(
+				object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+					inner,
+					object_ptr<Ui::VerticalLayout>(inner)));
+			wrap->toggle(false, anim::type::instant);
+			button->setClickedCallback([=] {
+				button->checkView()->setChecked(
+					!button->checkView()->checked(),
+					anim::type::normal);
+				wrap->toggle(
+					button->checkView()->checked(),
+					anim::type::normal);
 			});
-		Ui::AddExpandablePeerList(deleteAll, controller, inner);
-		{
-			auto itemFromIds = items | ranges::views::transform([](
-					const auto &item) {
-				return item->from()->id;
-			}) | ranges::to_vector;
 
-			rpl::combine(
-				std::move(messagesCounts),
-				isSingle
-					? deleteAll->checkedValue()
-					: rpl::merge(
-						controller->toggleRequestsFromInner.events(),
-						controller->checkAllRequests.events())
-			) | rpl::map([=](const auto &map, bool c) {
-				const auto checked = (isSingle && !c)
-					? Participants()
-					: controller->collectRequests
-					? controller->collectRequests()
+			const auto container = wrap->entity();
+			const auto optionCheckRect = deleteOptions->checkRect();
+			const auto childOptionPadding = st::boxRowPadding
+				+ QMargins(
+					optionCheckRect.width()
+						+ st::defaultBoxCheckbox.textPosition.x()
+						- optionCheckRect.x(),
+					0,
+					0,
+					0);
+			Ui::AddSkip(container);
+			Ui::AddSkip(container);
+			deleteMessages = container->add(
+				object_ptr<Ui::Checkbox>(
+					container,
+					tr::lng_delete_sub_messages(tr::now),
+					options.deleteAll,
+					st::defaultBoxCheckbox),
+				childOptionPadding);
+			Ui::AddSkip(container);
+			Ui::AddSkip(container);
+			deleteReactions = container->add(
+				object_ptr<Ui::Checkbox>(
+					container,
+					tr::lng_delete_sub_reactions(tr::now),
+					options.deleteAll,
+					st::defaultBoxCheckbox),
+				childOptionPadding);
+			deleteMessagesController->collectRequests = [=] {
+				return deleteMessages->checked()
+					? Participants{ participant }
 					: Participants();
-				auto result = 0;
-				for (const auto &[peerId, count] : map) {
-					for (const auto &peer : checked) {
-						if (peer->id == peerId) {
-							result += count;
-							break;
-						}
+			};
+			deleteReactionsController->collectRequests = [=] {
+				return deleteReactions->checked()
+					? Participants{ participant }
+					: Participants();
+			};
+			const auto updateDeleteOptions = [=] {
+				const auto count = (deleteMessages->checked() ? 1 : 0)
+					+ (deleteReactions->checked() ? 1 : 0);
+				deleteOptions->setChecked(
+					count == 2,
+					Ui::Checkbox::NotifyAboutChange::DontNotify);
+				button->setText(DeleteOptionsExpanderText(count, 2));
+			};
+			deleteOptions->checkedChanges(
+			) | rpl::on_next([=](bool checked) {
+				deleteMessages->setChecked(checked);
+				deleteReactions->setChecked(checked);
+				updateDeleteOptions();
+			}, deleteOptions->lifetime());
+			deleteMessages->checkedChanges(
+			) | rpl::on_next(updateDeleteOptions, deleteMessages->lifetime());
+			deleteReactions->checkedChanges(
+			) | rpl::on_next(updateDeleteOptions, deleteReactions->lifetime());
+			updateDeleteOptions();
+			handleSubmitionIf([=] {
+				return deleteMessages->checked()
+					|| deleteReactions->checked();
+			});
+			handleConfirmation(
+				not_null{ deleteMessages },
+				not_null{ deleteMessagesController },
+				[=](
+					not_null<PeerData*> p,
+					not_null<ChannelData*> c) {
+					p->session().api().deleteAllFromParticipant(c, p);
+			});
+			confirms->events() | rpl::on_next([=] {
+				if (deleteReactions->checked()
+					&& deleteReactionsController->collectRequests
+					&& !effectiveCheckedParticipants(
+						deleteReactions,
+						deleteReactionsController).empty()) {
+					for (const auto &participant
+							: deleteReactionsController->collectRequests()) {
+						const auto useOriginReaction = reaction
+							&& (participant == reaction->participant);
+						const auto originMsgId = useOriginReaction
+							? reaction->msgId
+							: MsgId();
+						const auto originReaction = useOriginReaction
+							? reaction->reaction
+							: Data::ReactionId();
+						peer->session().api().deleteAllReactionsFromParticipant(
+							peer,
+							participant,
+							originMsgId,
+							originReaction);
 					}
 				}
-				for (const auto &fromId : itemFromIds) {
-					for (const auto &peer : checked) {
-						if (peer->id == fromId) {
-							result--;
-							break;
-						}
-					}
-					result++;
-				}
-				return float64(result);
-			}) | rpl::on_next([=](int amount) {
-				auto text = tr::lng_selected_delete_sure(
-					tr::now,
-					lt_count,
-					float64(amount));
-				if (amount > 0) {
-					title->setText(std::move(text));
-				} else {
-					const auto zeroIndex = text.indexOf('0');
-					if (zeroIndex != -1) {
-						auto descriptor = Lottie::IconDescriptor{
-							.name = u"transcribe_loading"_q,
-							.color = &st::attentionButtonFg, // Any contrast.
-							.sizeOverride = Size(
-								st::historyTranscribeLoadingSize),
-							.colorizeUsingAlpha = true,
-						};
-						auto result = TextWithEntities()
-							.append(text.mid(0, zeroIndex))
-							.append(Ui::Text::LottieEmoji(descriptor))
-							.append(text.mid(zeroIndex + 1));
-						using namespace Ui::Text;
-						title->setMarkedText(
-							std::move(result),
-							LottieEmojiContext(std::move(descriptor)));
-					} else {
-						title->setText(std::move(text));
-					}
-				}
-				title->resizeToWidth(inner->width()
-					- rect::m::sum::h(st::boxRowPadding));
-			}, title->lifetime());
-		}
-		handleSubmition(deleteAll);
+			}, deleteReactions->lifetime());
+		} else {
+			if (showMessagesCheckbox) {
+				Assert(history != nullptr);
+				deleteMessagesCounts = box->lifetime().make_state<
+					rpl::variable<base::flat_map<PeerId, int>>>(
+						base::flat_map<PeerId, int>());
+				MessagesCountValue(
+					history,
+					participants
+				) | rpl::on_next([=](base::flat_map<PeerId, int> counts) {
+					deleteMessagesCounts->force_assign(std::move(counts));
+				}, box->lifetime());
+				deleteMessagesController = box->lifetime().make_state<Controller>(
+					Controller::Data{
+						.messagesCounts = deleteMessagesCounts->value(),
+						.participants = participants,
+						.checked = checkedParticipants,
+					});
+				deleteMessages = inner->add(
+					object_ptr<Ui::Checkbox>(
+						inner,
+						tr::lng_delete_sub_messages(tr::now),
+						options.deleteAll,
+						st::defaultBoxCheckbox),
+					st::boxRowPadding + buttonPadding);
+				Ui::AddExpandablePeerList(
+					not_null{ deleteMessages },
+					not_null{ deleteMessagesController },
+					inner);
+				handleSubmition(not_null{ deleteMessages });
+				handleConfirmation(
+					not_null{ deleteMessages },
+					not_null{ deleteMessagesController },
+					[=](
+						not_null<PeerData*> p,
+						not_null<ChannelData*> c) {
+						p->session().api().deleteAllFromParticipant(c, p);
+				});
+			}
 
-		handleConfirmation(deleteAll, controller, [=](
-				not_null<PeerData*> p,
-				not_null<ChannelData*> c) {
-			p->session().api().deleteAllFromParticipant(c, p);
-		});
+			if (deleteMessages && showReactionsCheckbox) {
+				Ui::AddSkip(inner);
+				Ui::AddSkip(inner);
+			}
+
+			if (showReactionsCheckbox) {
+				deleteReactionsController = box->lifetime().make_state<Controller>(
+					Controller::Data{
+						.participants = participants,
+						.checked = checkedParticipants,
+					});
+				deleteReactions = inner->add(
+					object_ptr<Ui::Checkbox>(
+						inner,
+						tr::lng_delete_sub_reactions(tr::now),
+						options.deleteAll,
+						st::defaultBoxCheckbox),
+					st::boxRowPadding + buttonPadding);
+				Ui::AddExpandablePeerList(
+					not_null{ deleteReactions },
+					not_null{ deleteReactionsController },
+					inner);
+				handleSubmition(not_null{ deleteReactions });
+				confirms->events() | rpl::on_next([=] {
+					if (deleteReactions->checked()
+						&& deleteReactionsController->collectRequests
+						&& !effectiveCheckedParticipants(
+							deleteReactions,
+							deleteReactionsController).empty()) {
+						for (const auto &participant
+								: deleteReactionsController->collectRequests()) {
+							const auto useOriginReaction = reaction
+								&& (participant == reaction->participant);
+							peer->session().api()
+								.deleteAllReactionsFromParticipant(
+									peer,
+									participant,
+									useOriginReaction ? reaction->msgId : MsgId(),
+									useOriginReaction
+										? reaction->reaction
+										: Data::ReactionId());
+						}
+					}
+				}, deleteReactions->lifetime());
+			}
+		}
 	}
-	if (allCanBan) {
-		const auto peer = items.front()->history()->peer;
+	const auto makeTitleLoadingDescriptor = [] {
+		return Lottie::IconDescriptor{
+			.name = u"transcribe_loading"_q,
+			.color = &st::attentionButtonFg,
+			.sizeOverride = Size(st::historyTranscribeLoadingSize),
+			.colorizeUsingAlpha = true,
+		};
+	};
+	const auto titleLoadingEmojiData = Ui::Text::LottieEmojiData(
+		makeTitleLoadingDescriptor());
+	struct MessageTitleData final {
+		int count = 0;
+		bool resolved = false;
+	};
+	const auto baseMessagesCount = int(ids.size());
+	const auto langUpdated = rpl::single(
+		0
+	) | rpl::then(Lang::Updated() | rpl::map([] {
+		return 0;
+	}));
+	const auto makeMessageTitleData = [=](
+			const base::flat_map<PeerId, int> &messagesCounts,
+			const Participants &checked) {
+		auto result = MessageTitleData{
+			.count = baseMessagesCount,
+			.resolved = true,
+		};
+		for (const auto &peer : checked) {
+			const auto i = messagesCounts.find(peer->id);
+			if (i == end(messagesCounts)) {
+				result.resolved = false;
+			} else {
+				result.count += i->second;
+			}
+			if (const auto j = selectedMessagesByParticipant.find(peer->id);
+				j != end(selectedMessagesByParticipant)) {
+				result.count -= j->second;
+			}
+		}
+		return result;
+	};
+	auto title = [&]() -> rpl::producer<TextWithEntities> {
+		if (showMessagesCheckbox && !(hasReaction && !hasItems)) {
+			auto messageTitleData = rpl::combine(
+				deleteMessagesCounts->value(),
+				checkedParticipantsValue(
+					not_null{ deleteMessages },
+					not_null{ deleteMessagesController })
+			) | rpl::map(makeMessageTitleData);
+			return rpl::combine(
+				std::move(messageTitleData),
+				rpl::duplicate(langUpdated)
+			) | rpl::map([=](const MessageTitleData &data, int) {
+				const auto count = data.count;
+				const auto resolved = data.resolved;
+				const auto text = (count == 1)
+					? tr::lng_delete_title_message_one(tr::now)
+					: tr::lng_delete_title_message_many(
+						tr::now,
+						lt_count,
+						count);
+				if (resolved || count != 0) {
+					return TextWithEntities{ text };
+				}
+				const auto zeroIndex = text.indexOf('0');
+				return (zeroIndex == -1)
+					? TextWithEntities{ text }
+					: TextWithEntities()
+						.append(text.mid(0, zeroIndex))
+						.append(Ui::Text::LottieEmoji(
+							makeTitleLoadingDescriptor()))
+						.append(text.mid(zeroIndex + 1));
+			});
+		} else if (hasReaction && showMessagesCheckbox) {
+			auto messageTitleData = rpl::combine(
+				deleteMessagesCounts->value(),
+				checkedParticipantsValue(
+					not_null{ deleteMessages },
+					not_null{ deleteMessagesController })
+			) | rpl::map(makeMessageTitleData);
+			auto deleteReactionsChecked = deleteReactions
+				? deleteReactions->checkedValue()
+				: rpl::single(false);
+			return rpl::combine(
+				deleteMessages->checkedValue(),
+				std::move(messageTitleData),
+				std::move(deleteReactionsChecked),
+				rpl::duplicate(langUpdated)
+			) | rpl::map([=](
+					bool deleteMessagesChecked,
+					const MessageTitleData &data,
+					bool deleteReactionsChecked,
+					int) {
+				if (!deleteMessagesChecked) {
+					return TextWithEntities{ deleteReactionsChecked
+						? tr::lng_delete_title_reaction_all(tr::now)
+						: tr::lng_delete_title_reaction_this(tr::now) };
+				}
+				const auto count = data.count;
+				const auto resolved = data.resolved;
+				const auto text = (count == 1)
+					? tr::lng_delete_title_message_one(tr::now)
+					: tr::lng_delete_title_message_many(
+						tr::now,
+						lt_count,
+						count);
+				if (resolved || count != 0) {
+					return TextWithEntities{ text };
+				}
+				const auto zeroIndex = text.indexOf('0');
+				return (zeroIndex == -1)
+					? TextWithEntities{ text }
+					: TextWithEntities()
+						.append(text.mid(0, zeroIndex))
+						.append(Ui::Text::LottieEmoji(
+							makeTitleLoadingDescriptor()))
+						.append(text.mid(zeroIndex + 1));
+			});
+		} else if (hasItems) {
+			return rpl::duplicate(langUpdated) | rpl::map([=](int) {
+				return (itemsCount == 1)
+					? TextWithEntities{
+						tr::lng_delete_title_message_one(tr::now)
+					}
+					: TextWithEntities{
+						tr::lng_delete_title_message_many(
+							tr::now,
+							lt_count,
+							itemsCount)
+					};
+			});
+		} else if (deleteReactions) {
+			return rpl::combine(
+				deleteReactions->checkedValue(),
+				rpl::duplicate(langUpdated)
+			) | rpl::map([=](bool checked, int) {
+				return TextWithEntities{ checked
+					? tr::lng_delete_title_reaction_all(tr::now)
+					: tr::lng_delete_title_reaction_this(tr::now) };
+			});
+		}
+		return rpl::duplicate(langUpdated) | rpl::map([](int) {
+			return TextWithEntities{
+				tr::lng_delete_title_reaction_this(tr::now)
+			};
+		});
+	}();
+	auto titleContext = Core::TextContext({ .session = session });
+	auto titleFactory = std::move(titleContext.customEmojiFactory);
+	titleContext.customEmojiFactory = [
+		titleFactory = std::move(titleFactory),
+		titleLoadingEmojiData,
+		makeTitleLoadingDescriptor
+	](QStringView data, const Ui::Text::MarkedContext &context)
+			-> std::unique_ptr<Ui::Text::CustomEmoji> {
+		if (data == titleLoadingEmojiData) {
+			return std::make_unique<Ui::Text::LottieCustomEmoji>(
+				makeTitleLoadingDescriptor(),
+				context.repaint);
+		}
+		return titleFactory(data, context);
+	};
+	box->getDelegate()->setTitle(std::move(title), std::move(titleContext));
+	enum class SubtitleKind {
+		None,
+		ThisReaction,
+		SomeReactions,
+		AllReactions,
+	};
+	if (hasItems || (hasReaction && showMessagesCheckbox)) {
+		const auto subtitleKind = box->lifetime().make_state<
+			rpl::variable<SubtitleKind>>(SubtitleKind::None);
+		auto reactionsCheckedValue = showReactionsCheckbox
+			? checkedParticipantsValue(
+				not_null{ deleteReactions },
+				not_null{ deleteReactionsController })
+			: rpl::single(Participants());
+		auto messageTitleShownValue = [&] {
+			return hasItems
+				? rpl::single(true)
+				: (hasReaction && showMessagesCheckbox)
+				? deleteMessages->checkedValue()
+				: rpl::single(false);
+		}();
+		rpl::combine(
+			subtitleKind->value(),
+			rpl::duplicate(langUpdated)
+		) | rpl::map([](SubtitleKind kind, int) {
+			switch (kind) {
+			case SubtitleKind::ThisReaction:
+				return tr::lng_delete_label_also_this_reaction(tr::now);
+			case SubtitleKind::SomeReactions:
+				return tr::lng_delete_label_also_some_reactions(tr::now);
+			case SubtitleKind::AllReactions:
+				return tr::lng_delete_label_also_all_reactions(tr::now);
+			case SubtitleKind::None:
+				return QString();
+			}
+			Unexpected("Bad subtitle kind.");
+		}) | rpl::on_next([=](const QString &text) {
+			subtitle->entity()->setText(text);
+		}, subtitle->lifetime());
+		rpl::combine(
+			std::move(reactionsCheckedValue),
+			std::move(messageTitleShownValue)
+		) | rpl::on_next([=](
+				const Participants &checked,
+				bool messageTitleShown) {
+			auto kind = SubtitleKind::None;
+			if (messageTitleShown) {
+				if (!checked.empty()) {
+					kind = (checked.size() == participants.size())
+						? SubtitleKind::AllReactions
+						: SubtitleKind::SomeReactions;
+				} else if (hasReaction) {
+					kind = SubtitleKind::ThisReaction;
+				}
+			}
+			subtitleKind->force_assign(kind);
+			subtitle->toggle(kind != SubtitleKind::None, anim::type::normal);
+		}, subtitle->lifetime());
+	}
+	if (banOrRestrict) {
 		auto ownedWrap = peer->isMonoforum()
 			? nullptr
 			: object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
@@ -728,11 +1310,16 @@ void CreateModerateMessagesBox(
 						rpl::single(participants.size()) | tr::to_count()),
 					rpl::conditional(
 						rpl::single(isSingle),
-						tr::lng_ban_user(),
+						tr::lng_ban_specific_user(
+							lt_user,
+							rpl::single(participants.front()->shortName())),
 						tr::lng_ban_users())),
 				options.banUser,
 				st::defaultBoxCheckbox),
 			st::boxRowPadding + buttonPadding);
+		if (isSingle) {
+			ban->setAllowTextLines();
+		}
 		const auto controller = box->lifetime().make_state<Controller>(
 			Controller::Data{ .participants = participants });
 		Ui::AddExpandablePeerList(ban, controller, inner);
@@ -784,12 +1371,12 @@ void CreateModerateMessagesBox(
 			wrap->toggledValue(
 			) | rpl::map([isSingle, emojiUp, emojiDown](bool toggled) {
 				return ((toggled && isSingle)
-					? tr::lng_restrict_user_part
-					: (toggled && !isSingle)
-					? tr::lng_restrict_users_part
-					: isSingle
 					? tr::lng_restrict_user_full
-					: tr::lng_restrict_users_full)(
+					: (toggled && !isSingle)
+					? tr::lng_restrict_users_full
+					: isSingle
+					? tr::lng_restrict_user_part
+					: tr::lng_restrict_users_part)(
 						lt_emoji,
 						rpl::single(toggled ? emojiUp : emojiDown),
 						tr::marked);
@@ -854,6 +1441,74 @@ void CreateModerateMessagesBox(
 			container->add(std::move(checkboxes));
 		}
 
+		const auto communityBan = [&]() -> Ui::Checkbox* {
+			const auto channel = isSingle ? peer->asChannel() : nullptr;
+			const auto communityId = channel
+				? channel->linkedCommunityId()
+				: ChannelId();
+			const auto community = communityId
+				? channel->owner().channelLoaded(communityId)
+				: nullptr;
+			if (!community
+				|| !(community->amCreator()
+					|| (community->adminRights()
+						& ChatAdminRight::BanUsers))) {
+				return nullptr;
+			}
+			Ui::AddSkip(inner);
+			Ui::AddSkip(inner);
+			const auto result = inner->add(
+				object_ptr<Ui::Checkbox>(
+					box,
+					tr::lng_community_ban_toggle(tr::now),
+					false,
+					st::defaultBoxCheckbox),
+				st::boxRowPadding + buttonPadding);
+			Ui::AddSkip(inner);
+			Ui::AddSkip(inner);
+			const auto info = community->communityInfo();
+			const auto chatsCount = info
+				? int(info->linkedPeers().size())
+				: 0;
+			if (chatsCount > 0) {
+				const auto aboutWrap = inner->add(
+					object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+						inner,
+						object_ptr<Ui::VerticalLayout>(inner)));
+				aboutWrap->entity()->add(object_ptr<Ui::DividerLabel>(
+					aboutWrap->entity(),
+					object_ptr<Ui::FlatLabel>(
+						aboutWrap->entity(),
+						tr::lng_community_ban_about(
+							tr::now,
+							lt_count,
+							chatsCount),
+						st::moderateBoxDividerLabel),
+					st::defaultBoxDividerLabelPadding));
+				aboutWrap->toggleOn(result->checkedValue());
+				aboutWrap->finishAnimating();
+			}
+			return result;
+		}();
+		if (communityBan) {
+			confirms->events() | rpl::on_next([=] {
+				if (!communityBan->checked()) {
+					return;
+				}
+				const auto channel = peer->asChannel();
+				const auto community = channel
+					? channel->owner().channelLoaded(
+						channel->linkedCommunityId())
+					: nullptr;
+				if (community) {
+					BanFromCommunityWithWarning(
+						box->uiShow(),
+						community,
+						participants.front());
+				}
+			}, communityBan->lifetime());
+		}
+
 		// Handle confirmation manually.
 		confirms->events() | rpl::on_next([=] {
 			if (ban->checked() && controller->collectRequests) {
@@ -902,25 +1557,36 @@ void CreateModerateMessagesBox(
 	}
 
 	const auto close = crl::guard(box, [=] { box->closeBox(); });
-	{
-		const auto data = &participants.front()->session().data();
-		const auto ids = data->itemsToIds(items);
-		box->addButton(tr::lng_box_delete(), [=] {
-			confirms->fire({});
-			if (confirmed) {
-				confirmed();
-			}
-			data->histories().deleteMessages(ids, true);
-			data->sendHistoryChangeNotifications();
-			close();
-		});
-	}
+	box->addButton(tr::lng_box_delete(), [=] {
+		confirms->fire({});
+		if (confirmed) {
+			confirmed();
+		}
+		if (hasItems) {
+			session->data().histories().deleteMessages(ids, true);
+			session->data().sendHistoryChangeNotifications();
+		}
+		const auto deleteThisReaction = reaction
+			&& !ranges::contains(
+				effectiveCheckedParticipants(
+					deleteReactions,
+					deleteReactionsController),
+				reaction->participant);
+		if (deleteThisReaction) {
+			session->api().deleteParticipantReaction(
+				reaction->peer,
+				reaction->msgId,
+				reaction->participant,
+				reaction->reaction);
+		}
+		close();
+	});
 	box->addButton(tr::lng_cancel(), close);
 }
 
 bool CanCreateModerateMessagesBox(const HistoryItemsList &items) {
 	const auto options = CalculateModerateOptions(items);
-	return (options.allCanBan || options.allCanDelete)
+	return HasModerateActions(options)
 		&& !options.participants.empty();
 }
 
@@ -946,7 +1612,10 @@ void SafeSubmitOnEnter(not_null<Ui::GenericBox*> box) {
 	});
 }
 
-void DeleteChatBox(not_null<Ui::GenericBox*> box, not_null<PeerData*> peer) {
+void DeleteChatBox(
+		not_null<Ui::GenericBox*> box,
+		not_null<PeerData*> peer,
+		Fn<void(Fn<void()> leave)> leaveAsCreator) {
 	const auto container = box->verticalLayout();
 
 	const auto userpicPeer = peer->userpicPaintingPeer();
@@ -996,7 +1665,7 @@ void DeleteChatBox(not_null<Ui::GenericBox*> box, not_null<PeerData*> peer) {
 			st::boxLabel));
 
 	const auto maybeCheckbox = [&]() -> Ui::Checkbox* {
-		if (!peer->canRevokeFullHistory()) {
+		if (!CanDeleteChatForEveryone(peer)) {
 			return nullptr;
 		}
 		Ui::AddSkip(container);
@@ -1031,22 +1700,11 @@ void DeleteChatBox(not_null<Ui::GenericBox*> box, not_null<PeerData*> peer) {
 				st::defaultBoxCheckbox));
 	}();
 
-	const auto removeFromChatsFilters = [=](
-			not_null<History*> history) -> std::vector<FilterId> {
-		auto result = std::vector<FilterId>();
-		for (const auto &filter : peer->owner().chatsFilters().list()) {
-			if (filter.withoutAlways(history) != filter) {
-				result.push_back(filter.id());
-			}
-		}
-		return result;
-	};
-
 	const auto maybeChatsFiltersCheckbox = [&]() -> Ui::Checkbox* {
 		const auto history = (isBot || !maybeUser)
 			? peer->owner().history(peer).get()
 			: nullptr;
-		if (!history || removeFromChatsFilters(history).empty()) {
+		if (!history || FiltersWithChat(history).empty()) {
 			return nullptr;
 		}
 		Ui::AddSkip(container);
@@ -1075,38 +1733,16 @@ void DeleteChatBox(not_null<Ui::GenericBox*> box, not_null<PeerData*> peer) {
 			return checked ? tr::lng_box_delete() : tr::lng_box_leave();
 		}) | rpl::flatten_latest();
 
-	const auto close = crl::guard(box, [=] { box->closeBox(); });
-	box->addButton(std::move(buttonText), [=] {
-		const auto revoke = maybeCheckbox && maybeCheckbox->checked();
-		const auto stopBot = maybeBotCheckbox && maybeBotCheckbox->checked();
-		const auto removeFromChats = maybeChatsFiltersCheckbox
-			&& maybeChatsFiltersCheckbox->checked();
+	const auto finish = [=](
+			bool revoke,
+			bool stopBot,
+			bool removeFromChats) {
 		Core::App().closeChatFromWindows(peer);
 		if (stopBot) {
 			peer->session().api().blockedPeers().block(peer);
 		}
 		if (removeFromChats) {
-			const auto history = peer->owner().history(peer).get();
-			const auto removeFrom = removeFromChatsFilters(history);
-			for (const auto &filter : peer->owner().chatsFilters().list()) {
-				if (!ranges::contains(removeFrom, filter.id())) {
-					continue;
-				}
-				const auto result = filter.withoutAlways(history);
-				if (result == filter) {
-					continue;
-				}
-				const auto tl = result.tl();
-				peer->owner().chatsFilters().apply(MTP_updateDialogFilter(
-					MTP_flags(MTPDupdateDialogFilter::Flag::f_filter),
-					MTP_int(filter.id()),
-					tl));
-				peer->session().api().request(MTPmessages_UpdateDialogFilter(
-					MTP_flags(MTPmessages_UpdateDialogFilter::Flag::f_filter),
-					MTP_int(filter.id()),
-					tl
-				)).send();
-			}
+			RemoveChatFromFilters(peer);
 		}
 		// Don't delete old history by default,
 		// because Android app doesn't.
@@ -1115,6 +1751,18 @@ void DeleteChatBox(not_null<Ui::GenericBox*> box, not_null<PeerData*> peer) {
 		//	peer->session().api().deleteConversation(from, false);
 		//}
 		peer->session().api().deleteConversation(peer, revoke);
+	};
+	const auto close = crl::guard(box, [=] { box->closeBox(); });
+	box->addButton(std::move(buttonText), [=] {
+		const auto revoke = maybeCheckbox && maybeCheckbox->checked();
+		const auto stopBot = maybeBotCheckbox && maybeBotCheckbox->checked();
+		const auto removeFromChats = maybeChatsFiltersCheckbox
+			&& maybeChatsFiltersCheckbox->checked();
+		if (!revoke && leaveAsCreator) {
+			leaveAsCreator([=] { finish(false, stopBot, removeFromChats); });
+		} else {
+			finish(revoke, stopBot, removeFromChats);
+		}
 		close();
 	}, st::attentionBoxButton);
 	box->addButton(tr::lng_cancel(), close);

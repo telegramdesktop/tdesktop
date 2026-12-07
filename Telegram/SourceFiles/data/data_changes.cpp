@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_changes.h"
 
+#include "history/history.h"
 #include "main/main_session.h"
 
 namespace Data {
@@ -34,7 +35,7 @@ void Changes::Manager<DataType, UpdateType>::sendRealtimeNotifications(
 		not_null<DataType*> data,
 		Flags flags) {
 	for (auto i = 0; i != kCount; ++i) {
-		const auto flag = static_cast<Flag>(1U << i);
+		const auto flag = static_cast<Flag>(1ULL << i);
 		if (flags & flag) {
 			_realtimeStreams[i].fire({ data, flags });
 		}
@@ -74,6 +75,14 @@ rpl::producer<UpdateType> Changes::Manager<DataType, UpdateType>::flagsValue(
 	return rpl::single(
 		UpdateType{ data, flags }
 	) | rpl::then(updates(data, flags));
+}
+
+template <typename DataType, typename UpdateType>
+bool Changes::Manager<DataType, UpdateType>::scheduled(
+		not_null<DataType*> data,
+		Flags flags) const {
+	const auto i = _updates.find(data);
+	return (i != _updates.end()) && (i->second & flags);
 }
 
 template <typename DataType, typename UpdateType>
@@ -134,11 +143,6 @@ rpl::producer<PeerUpdate> Changes::peerFlagsValue(
 	return _peerChanges.flagsValue(peer, flags);
 }
 
-rpl::producer<PeerUpdate> Changes::realtimePeerUpdates(
-		PeerUpdate::Flag flag) const {
-	return _peerChanges.realtimeUpdates(flag);
-}
-
 void Changes::historyUpdated(
 		not_null<History*> history,
 		HistoryUpdate::Flags flags) {
@@ -157,15 +161,15 @@ rpl::producer<HistoryUpdate> Changes::historyUpdates(
 	return _historyChanges.updates(history, flags);
 }
 
+rpl::producer<HistoryUpdate> Changes::realtimeHistoryUpdates(
+		HistoryUpdate::Flag flag) const {
+	return _historyChanges.realtimeUpdates(flag);
+}
+
 rpl::producer<HistoryUpdate> Changes::historyFlagsValue(
 		not_null<History*> history,
 		HistoryUpdate::Flags flags) const {
 	return _historyChanges.flagsValue(history, flags);
-}
-
-rpl::producer<HistoryUpdate> Changes::realtimeHistoryUpdates(
-		HistoryUpdate::Flag flag) const {
-	return _historyChanges.realtimeUpdates(flag);
 }
 
 void Changes::topicUpdated(
@@ -195,11 +199,6 @@ rpl::producer<TopicUpdate> Changes::topicFlagsValue(
 	return _topicChanges.flagsValue(topic, flags);
 }
 
-rpl::producer<TopicUpdate> Changes::realtimeTopicUpdates(
-		TopicUpdate::Flag flag) const {
-	return _topicChanges.realtimeUpdates(flag);
-}
-
 void Changes::topicRemoved(not_null<ForumTopic*> topic) {
 	_topicChanges.drop(topic);
 }
@@ -223,17 +222,6 @@ rpl::producer<SublistUpdate> Changes::sublistUpdates(
 		not_null<SavedSublist*> sublist,
 		SublistUpdate::Flags flags) const {
 	return _sublistChanges.updates(sublist, flags);
-}
-
-rpl::producer<SublistUpdate> Changes::sublistFlagsValue(
-		not_null<SavedSublist*> sublist,
-		SublistUpdate::Flags flags) const {
-	return _sublistChanges.flagsValue(sublist, flags);
-}
-
-rpl::producer<SublistUpdate> Changes::realtimeSublistUpdates(
-		SublistUpdate::Flag flag) const {
-	return _sublistChanges.realtimeUpdates(flag);
 }
 
 void Changes::sublistRemoved(not_null<SavedSublist*> sublist) {
@@ -299,11 +287,6 @@ rpl::producer<EntryUpdate> Changes::entryFlagsValue(
 	return _entryChanges.flagsValue(entry, flags);
 }
 
-rpl::producer<EntryUpdate> Changes::realtimeEntryUpdates(
-		EntryUpdate::Flag flag) const {
-	return _entryChanges.realtimeUpdates(flag);
-}
-
 void Changes::entryRemoved(not_null<Dialogs::Entry*> entry) {
 	_entryChanges.drop(entry);
 }
@@ -327,17 +310,6 @@ rpl::producer<StoryUpdate> Changes::storyUpdates(
 		not_null<Story*> story,
 		StoryUpdate::Flags flags) const {
 	return _storyChanges.updates(story, flags);
-}
-
-rpl::producer<StoryUpdate> Changes::storyFlagsValue(
-		not_null<Story*> story,
-		StoryUpdate::Flags flags) const {
-	return _storyChanges.flagsValue(story, flags);
-}
-
-rpl::producer<StoryUpdate> Changes::realtimeStoryUpdates(
-		StoryUpdate::Flag flag) const {
-	return _storyChanges.realtimeUpdates(flag);
 }
 
 void Changes::chatAdminChanged(
@@ -366,6 +338,41 @@ void Changes::chatMemberRankChanged(
 
 rpl::producer<ChatMemberRankChange> Changes::chatMemberRankChanges() const {
 	return _chatMemberRankChanges.events();
+}
+
+void Changes::localDraftAdded(
+		not_null<Thread*> thread,
+		Fn<void()> append) {
+	_localDraftAdditions.fire({
+		.thread = thread,
+		.append = std::move(append),
+	});
+}
+
+rpl::producer<LocalDraftAddition> Changes::localDraftAdditions() const {
+	return _localDraftAdditions.events();
+}
+
+bool Changes::localDraftAwaitsField(not_null<Thread*> thread) const {
+	const auto draft = thread->owningHistory()->localDraft(
+		thread->topicRootId(),
+		thread->monoforumPeerId());
+	if (!draft || draft->textWithTags.text.isEmpty()) {
+		return false;
+	} else if (_entryChanges.scheduled(
+			thread,
+			EntryUpdate::Flag::LocalDraftSet)) {
+		return true;
+	} else if (const auto topic = thread->asTopic()) {
+		return _topicChanges.scheduled(topic, TopicUpdate::Flag::CloudDraft);
+	} else if (const auto sublist = thread->asSublist()) {
+		return _sublistChanges.scheduled(
+			sublist,
+			SublistUpdate::Flag::CloudDraft);
+	}
+	return _historyChanges.scheduled(
+		thread->owningHistory(),
+		HistoryUpdate::Flag::CloudDraft);
 }
 
 void Changes::scheduleNotifications() {

@@ -14,12 +14,23 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "main/main_account.h"
 #include "main/main_session.h"
+#include "test/test_l10n_seams.h"
 #include "ui/chat/chat_style.h"
 
 namespace Main {
 namespace {
 
 constexpr auto kRefreshTimeout = 3600 * crl::time(1000);
+
+[[nodiscard]] GiftResaleFilterMode ParseGiftResaleFilterMode(
+		const QString &value) {
+	if (value == u"visible"_q) {
+		return GiftResaleFilterMode::Visible;
+	} else if (value == u"hidden"_q) {
+		return GiftResaleFilterMode::Hidden;
+	}
+	return GiftResaleFilterMode::Default;
+}
 
 } // namespace
 
@@ -117,6 +128,10 @@ float64 AppConfig::currencySellRate() const {
 	return get<float64>(u"ton_usd_rate"_q, 1);
 }
 
+bool AppConfig::starsSpendTopupInvoiceDisabled() const {
+	return get<bool>(u"stars_spend_topup_invoice_disabled"_q, false);
+}
+
 bool AppConfig::paidMessagesAvailable() const {
 	return get<bool>(u"stars_paid_messages_available"_q, false);
 }
@@ -135,14 +150,6 @@ int AppConfig::paidMessageChannelStarsDefault() const {
 
 int AppConfig::pinnedGiftsLimit() const {
 	return get<int>(u"stargifts_pinned_to_top_limit"_q, 6);
-}
-
-int AppConfig::giftCollectionsLimit() const {
-	return get<int>(u"stargifts_collections_limit"_q, 10);
-}
-
-int AppConfig::giftCollectionGiftsLimit() const {
-	return get<int>(u"stargifts_collection_gifts_limit"_q, 500);
 }
 
 bool AppConfig::callsDisabledForSession() const {
@@ -190,12 +197,38 @@ int AppConfig::giftResaleNanoTonThousandths() const {
 	return get<int>(u"ton_stargift_resale_commission_permille"_q, 800);
 }
 
+bool AppConfig::giftResaleFragmentEnabled() const {
+	return get<bool>(u"stargifts_fragment_resale_enabled"_q, false);
+}
+
+GiftResaleFilterMode AppConfig::giftResaleTonFilter() const {
+	return ParseGiftResaleFilterMode(
+		get<QString>(u"stargifts_ton_resale"_q, u"default"_q));
+}
+
+GiftResaleFilterMode AppConfig::giftResaleStarsFilter() const {
+	return ParseGiftResaleFilterMode(
+		get<QString>(u"stargifts_stars_resale"_q, u"default"_q));
+}
+
+bool AppConfig::giftOnchainOffersEnabled() const {
+	return get<bool>(u"onchain_stargift_offers_enabled"_q, true);
+}
+
 int AppConfig::pollOptionsLimit() const {
 	return get<int>(u"poll_answers_max"_q, 12);
 }
 
 int AppConfig::pollAnswerDeletePeriod() const {
 	return get<int>(u"poll_answer_delete_period"_q, 300);
+}
+
+int AppConfig::pollCountriesMax() const {
+	return get<int>(u"poll_countries_max"_q, 12);
+}
+
+QString AppConfig::phoneCountryIso2() const {
+	return get<QString>(u"phone_country_iso2"_q, QString());
 }
 
 int AppConfig::todoListItemsLimit() const {
@@ -266,12 +299,41 @@ QString AppConfig::ageVerifyBotUsername() const {
 	return get<QString>(u"verify_age_bot_username"_q, QString());
 }
 
-int AppConfig::storiesAlbumsLimit() const {
-	return get<int>(u"stories_albums_limit"_q, 100);
+QString AppConfig::oldWalletBotUsername() const {
+	return get<QString>(u"old_wallet_bot_username"_q, u"wallet"_q);
+}
+
+bool AppConfig::walletAvailable() const {
+	return get<bool>(u"wallet_available"_q, true);
+}
+
+QString AppConfig::speechToText() const {
+	const auto key = u"speech_to_text"_q;
+	return get<QString>(key, _data.contains(key) ? QString() : u"enabled"_q);
 }
 
 int AppConfig::storiesAlbumLimit() const {
 	return get<int>(u"stories_album_stories_limit"_q, 1000);
+}
+
+bool AppConfig::storiesPostingAvailable() const {
+	const auto value = get<QString>(u"stories_posting"_q, u"enabled"_q);
+	return (value != u"disabled"_q);
+}
+
+bool AppConfig::storiesPostingPremiumOnly() const {
+	const auto value = get<QString>(u"stories_posting"_q, u"enabled"_q);
+	return (value == u"premium"_q);
+}
+
+bool AppConfig::storiesEntitiesPremiumOnly() const {
+	const auto value = get<QString>(u"stories_entities"_q, u"premium"_q);
+	return (value == u"premium"_q);
+}
+
+bool AppConfig::storiesEntitiesAvailable() const {
+	const auto value = get<QString>(u"stories_entities"_q, u"premium"_q);
+	return (value != u"disabled"_q);
 }
 
 int AppConfig::groupCallMessageLengthLimit() const {
@@ -341,7 +403,6 @@ void AppConfig::refresh(bool force) {
 			}
 			updateIgnoredRestrictionReasons(std::move(was));
 
-			_aiComposeStyles.reset();
 			_groupCallColorings = {};
 
 			DEBUG_LOG(("getAppConfig result handled."));
@@ -400,6 +461,9 @@ auto AppConfig::getValue(const QString &key, Extractor &&extractor) const {
 }
 
 bool AppConfig::getBool(const QString &key, bool fallback) const {
+	if (const auto value = Test::OverrideAppConfigBool(key)) {
+		return *value;
+	}
 	return getValue(key, [&](const MTPJSONValue &value) {
 		return value.match([&](const MTPDjsonBool &data) {
 			return mtpIsTrue(data.vvalue());
@@ -410,6 +474,9 @@ bool AppConfig::getBool(const QString &key, bool fallback) const {
 }
 
 double AppConfig::getDouble(const QString &key, double fallback) const {
+	if (const auto value = Test::OverrideAppConfigDouble(key)) {
+		return *value;
+	}
 	return getValue(key, [&](const MTPJSONValue &value) {
 		return value.match([&](const MTPDjsonNumber &data) {
 			return data.vvalue().v;
@@ -422,6 +489,9 @@ double AppConfig::getDouble(const QString &key, double fallback) const {
 QString AppConfig::getString(
 		const QString &key,
 		const QString &fallback) const {
+	if (const auto value = Test::OverrideAppConfigString(key)) {
+		return *value;
+	}
 	return getValue(key, [&](const MTPJSONValue &value) {
 		return value.match([&](const MTPDjsonString &data) {
 			return qs(data.vvalue());
@@ -550,39 +620,6 @@ bool AppConfig::newRequirePremiumFree() const {
 	return get<bool>(
 		u"new_noncontact_peers_require_premium_without_ownpremium"_q,
 		false);
-}
-
-std::vector<AppConfig::AiComposeStyle> AppConfig::aiComposeStyles() const {
-	if (_aiComposeStyles) {
-		return *_aiComposeStyles;
-	}
-	_aiComposeStyles = getValue(u"ai_compose_styles"_q, [&](const auto &value) {
-		return value.match([&](const MTPDjsonArray &data) {
-			auto result = std::vector<AiComposeStyle>();
-			result.reserve(data.vvalue().v.size());
-			for (const auto &entry : data.vvalue().v) {
-				if (entry.type() != mtpc_jsonArray) {
-					return std::vector<AiComposeStyle>();
-				}
-				const auto &list = entry.c_jsonArray().vvalue().v;
-				if (list.size() < 3
-					|| (list[0].type() != mtpc_jsonString)
-					|| (list[1].type() != mtpc_jsonString)
-					|| (list[2].type() != mtpc_jsonString)) {
-					return std::vector<AiComposeStyle>();
-				}
-				result.push_back({
-					.type = qs(list[0].c_jsonString().vvalue()),
-					.emojiId = qs(list[1].c_jsonString().vvalue()).toULongLong(),
-					.title = qs(list[2].c_jsonString().vvalue()),
-				});
-			}
-			return result;
-		}, [&](const auto &) {
-			return std::vector<AiComposeStyle>();
-		});
-	});
-	return *_aiComposeStyles;
 }
 
 auto AppConfig::groupCallColorings() const -> std::vector<StarsColoring> {
@@ -726,6 +763,10 @@ std::vector<std::vector<int>> AppConfig::craftAttributePermilles() const {
 			{ 70, 190, 460 },
 			{ 60, 180, 450, 1000 },
 		});
+}
+
+bool AppConfig::craftMintedFirstSource() const {
+	return get<bool>(u"stargifts_craft_minted_first_source"_q, false);
 }
 
 } // namespace Main

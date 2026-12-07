@@ -7,24 +7,47 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/dialogs_quick_action.h"
 
-#include "dialogs/ui/dialogs_quick_action_context.h"
 #include "apiwrap.h"
+#include "data/data_channel.h"
+#include "data/data_community.h"
 #include "data/data_histories.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
+#include "dialogs/ui/dialogs_quick_action_context.h"
 #include "dialogs/dialogs_entry.h"
 #include "history/history.h"
 #include "lang/lang_instance.h"
 #include "lang/lang_keys.h"
 #include "lottie/lottie_icon.h"
 #include "main/main_session.h"
+#include "menu/menu_mark_as_read.h"
 #include "menu/menu_mute.h"
+#include "ui/toast/toast.h"
 #include "window/window_peer_menu.h"
 #include "window/window_session_controller.h"
+
+#include "styles/style_chat_helpers.h"
 #include "styles/style_dialogs.h"
 
 namespace Dialogs {
 namespace {
+
+[[nodiscard]] style::font FitSwipeActionFont(
+		const QString &text,
+		int availableWidth) {
+	constexpr auto kNormalFontSize = 13;
+	constexpr auto kMinFontSize = 5;
+	for (auto i = kNormalFontSize; i >= kMinFontSize; --i) {
+		auto font = style::font(
+			style::ConvertScale(i, style::Scale()),
+			st::semiboldFont->flags(),
+			st::semiboldFont->family());
+		if (font->width(text) <= availableWidth || i == kMinFontSize) {
+			return font;
+		}
+	}
+	Unexpected("FitSwipeActionFont: can't find font.");
+}
 
 const style::font &SwipeActionFont(
 		Dialogs::Ui::QuickDialogActionLabel action,
@@ -42,24 +65,60 @@ const style::font &SwipeActionFont(
 			}
 		}
 	}
-	constexpr auto kNormalFontSize = 13;
-	constexpr auto kMinFontSize = 5;
-	for (auto i = kNormalFontSize; i >= kMinFontSize; --i) {
-		auto font = style::font(
-			style::ConvertScale(i, style::Scale()),
-			st::semiboldFont->flags(),
-			st::semiboldFont->family());
-		if (font->width(ResolveQuickDialogLabel(action)) <= availableWidth
-			|| i == kMinFontSize) {
-			Fonts.emplace_back(Entry{
-				.action = action,
-				.langId = Lang::GetInstance().id(),
-				.font = std::move(font),
-			});
-			return Fonts.back().font;
+	Fonts.emplace_back(Entry{
+		.action = action,
+		.langId = Lang::GetInstance().id(),
+		.font = FitSwipeActionFont(
+			ResolveQuickDialogLabel(action),
+			availableWidth),
+	});
+	return Fonts.back().font;
+}
+
+const style::font &SwipeActionFont(
+		const QString &label,
+		int availableWidth) {
+	struct Entry final {
+		QString label;
+		int availableWidth = 0;
+		style::font font;
+	};
+	static auto Fonts = std::vector<Entry>();
+	for (const auto &entry : Fonts) {
+		if (entry.label == label && entry.availableWidth == availableWidth) {
+			return entry.font;
 		}
 	}
-	Unexpected("SwipeActionFont: can't find font.");
+	Fonts.emplace_back(Entry{
+		.label = label,
+		.availableWidth = availableWidth,
+		.font = FitSwipeActionFont(label, availableWidth),
+	});
+	return Fonts.back().font;
+}
+
+[[nodiscard]] Data::CommunityInfo *QuickActionCommunity(
+		not_null<History*> history) {
+	const auto channel = history->peer->asChannel();
+	return (channel && channel->isCommunity())
+		? channel->communityInfo()
+		: nullptr;
+}
+
+[[nodiscard]] ChannelData *QuickActionUngroupCommunity(
+		not_null<History*> history,
+		Ui::QuickDialogAction action) {
+	const auto info = QuickActionCommunity(history);
+	if (!info || action == Dialogs::Ui::QuickDialogAction::Disabled) {
+		return nullptr;
+	} else if (action == Dialogs::Ui::QuickDialogAction::Mute
+		|| action == Dialogs::Ui::QuickDialogAction::Pin) {
+		return nullptr;
+	} else if (action == Dialogs::Ui::QuickDialogAction::Read
+		&& MarkAsReadMenu::IsUnreadThread(history)) {
+		return nullptr;
+	}
+	return info->channel();
 }
 
 } // namespace
@@ -70,32 +129,48 @@ void PerformQuickDialogAction(
 		Ui::QuickDialogAction action,
 		FilterId filterId) {
 	const auto history = peer->owner().history(peer);
-	if (action == Dialogs::Ui::QuickDialogAction::Mute) {
-		const auto isMuted = rpl::variable<bool>(
-			MuteMenu::ThreadDescriptor(history).isMutedValue()).current();
-		MuteMenu::ThreadDescriptor(history).updateMutePeriod(isMuted
-			? 0
-			: std::numeric_limits<TimeId>::max());
-		controller->showToast(isMuted
-			? tr::lng_quick_dialog_action_toast_unmute_success(tr::now)
-			: tr::lng_quick_dialog_action_toast_mute_success(tr::now));
+	if (const auto community = QuickActionUngroupCommunity(history, action)) {
+		Window::PeerMenuUngroupCommunity(controller, community);
+	} else if (action == Dialogs::Ui::QuickDialogAction::Mute) {
+		const auto muted = MuteMenu::ToggleMuteForever(history);
+		controller->showToast({
+			.text = { muted
+				? tr::lng_quick_dialog_action_toast_mute_success(tr::now)
+				: tr::lng_quick_dialog_action_toast_unmute_success(tr::now) },
+			.iconLottie = muted
+				? u"toast/mute"_q
+				: u"toast/unmute"_q,
+			.iconLottieSize = st::toastLottieIconSize,
+		});
 	} else if (action == Dialogs::Ui::QuickDialogAction::Pin) {
 		const auto entry = (Dialogs::Entry*)(history);
 		const auto isPinned = entry->isPinnedDialog(filterId);
 		const auto onToggled = isPinned
 			? Fn<void()>(nullptr)
 			: [=] {
-				controller->showToast(
-					tr::lng_quick_dialog_action_toast_pin_success(tr::now));
+				controller->showToast({
+					.text = { tr::lng_quick_dialog_action_toast_pin_success(
+						tr::now) },
+					.iconLottie = u"toast/pin"_q,
+					.iconLottieSize = st::toastLottieIconSize,
+				});
 			};
 		Window::TogglePinnedThread(controller, entry, filterId, onToggled);
 		if (isPinned) {
-			controller->showToast(
-				tr::lng_quick_dialog_action_toast_unpin_success(tr::now));
+			controller->showToast({
+				.text = { tr::lng_quick_dialog_action_toast_unpin_success(
+					tr::now) },
+				.iconLottie = u"toast/unpin"_q,
+				.iconLottieSize = st::toastLottieIconSize,
+			});
 		}
 	} else if (action == Dialogs::Ui::QuickDialogAction::Read) {
-		if (Window::IsUnreadThread(history)) {
-			Window::MarkAsReadThread(history);
+		if (MarkAsReadMenu::IsUnreadThread(history)) {
+			if (const auto info = QuickActionCommunity(history)) {
+				MarkAsReadMenu::MarkAsReadChatList(info->chatsList());
+			} else {
+				MarkAsReadMenu::MarkAsReadThread(history);
+			}
 			controller->showToast(
 				tr::lng_quick_dialog_action_toast_read_success(tr::now));
 		} else if (history) {
@@ -137,6 +212,8 @@ QString ResolveQuickDialogLottieIconName(Ui::QuickDialogActionLabel action) {
 		return u"swipe_unarchive"_q;
 	case Ui::QuickDialogActionLabel::Delete:
 		return u"swipe_delete"_q;
+	case Ui::QuickDialogActionLabel::Ungroup:
+		return u"swipe_ungroup"_q;
 	default:
 		return u"swipe_disabled"_q;
 	}
@@ -146,7 +223,9 @@ Ui::QuickDialogActionLabel ResolveQuickDialogLabel(
 		not_null<History*> history,
 		Ui::QuickDialogAction action,
 		FilterId filterId) {
-	if (action == Dialogs::Ui::QuickDialogAction::Mute) {
+	if (QuickActionUngroupCommunity(history, action)) {
+		return Ui::QuickDialogActionLabel::Ungroup;
+	} else if (action == Dialogs::Ui::QuickDialogAction::Mute) {
 		if (history->peer->isSelf()) {
 			return Ui::QuickDialogActionLabel::Disabled;
 		}
@@ -161,7 +240,7 @@ Ui::QuickDialogActionLabel ResolveQuickDialogLabel(
 			? Ui::QuickDialogActionLabel::Unpin
 			: Ui::QuickDialogActionLabel::Pin;
 	} else if (action == Dialogs::Ui::QuickDialogAction::Read) {
-		const auto unread = Window::IsUnreadThread(history);
+		const auto unread = MarkAsReadMenu::IsUnreadThread(history);
 		if (history->isForum() && !unread) {
 			return Ui::QuickDialogActionLabel::Disabled;
 		}
@@ -201,6 +280,8 @@ QString ResolveQuickDialogLabel(Ui::QuickDialogActionLabel action) {
 		return tr::lng_settings_quick_dialog_action_unarchive(tr::now);
 	case Ui::QuickDialogActionLabel::Delete:
 		return tr::lng_settings_quick_dialog_action_delete(tr::now);
+	case Ui::QuickDialogActionLabel::Ungroup:
+		return tr::lng_community_ungroup(tr::now);
 	default:
 		return tr::lng_settings_quick_dialog_action_disabled(tr::now);
 	};
@@ -210,6 +291,7 @@ const style::color &ResolveQuickActionBg(
 		Ui::QuickDialogActionLabel action) {
 	switch (action) {
 	case Ui::QuickDialogActionLabel::Delete:
+	case Ui::QuickDialogActionLabel::Ungroup:
 		return st::attentionButtonFg;
 	case Ui::QuickDialogActionLabel::Disabled:
 		return st::windowSubTextFgOver;
@@ -262,6 +344,30 @@ void DrawQuickAction(
 			ResolveQuickDialogLabel(label),
 			style::al_bottom);
 	}
+}
+
+void DrawQuickAction(
+		QPainter &p,
+		const QRect &rect,
+		const style::icon &icon,
+		const QString &label) {
+	const auto iconSize = st::dialogsQuickActionSize;
+	const auto innerHeight = iconSize * 2;
+	const auto top = rect.y() + (rect.height() - innerHeight) / 2;
+	icon.paintInCenter(
+		p,
+		QRect(
+			rect.x() + (rect.width() - iconSize) / 2,
+			top,
+			iconSize,
+			iconSize));
+	p.setPen(st::premiumButtonFg);
+	p.setBrush(Qt::NoBrush);
+	p.setFont(SwipeActionFont(label, rect.width()));
+	p.drawText(
+		QRect(rect.x(), top, rect.width(), innerHeight),
+		label,
+		style::al_bottom);
 }
 
 } // namespace Dialogs

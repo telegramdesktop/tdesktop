@@ -7,17 +7,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_web_page.h"
 
-#include "main/main_session.h"
 #include "apiwrap.h"
-#include "mainwidget.h"
-#include "data/data_session.h"
-#include "data/data_photo.h"
+#include "core/local_url_handlers.h"
 #include "data/data_channel.h"
 #include "data/data_document.h"
+#include "data/data_photo.h"
+#include "data/data_session.h"
 #include "data/data_star_gift.h"
-#include "core/local_url_handlers.h"
-#include "lang/lang_keys.h"
 #include "iv/iv_data.h"
+#include "lang/lang_keys.h"
+#include "main/main_session.h"
+#include "mainwidget.h"
 #include "ui/image/image.h"
 #include "ui/text/text_entity.h"
 
@@ -59,7 +59,8 @@ namespace {
 			return true;
 		}, [&](const MTPDpageBlockVideo &data) {
 			const auto document = owner->document(data.vvideo_id().v);
-			if (!document->isVideoFile()) {
+			if (document->isVideoMessage()
+				|| (!document->isVideoFile() && !document->isAnimation())) {
 				return false;
 			}
 			result.items.emplace_back(document);
@@ -182,6 +183,10 @@ WebPageType ParseWebPageType(
 		return WebPageType::Auction;
 	} else if (type == u"telegram_newbot"_q) {
 		return WebPageType::NewBot;
+	} else if (type == u"telegram_botinvite"_q) {
+		return WebPageType::BotInvite;
+	} else if (type == u"telegram_aicomposetone"_q) {
+		return WebPageType::ComposeAiTone;
 	} else if (hasIV) {
 		return WebPageType::ArticleWithIV;
 	} else {
@@ -190,8 +195,7 @@ WebPageType ParseWebPageType(
 }
 
 bool IgnoreIv(WebPageType type) {
-	return !Iv::ShowButton()
-		|| (type == WebPageType::Message)
+	return (type == WebPageType::Message)
 		|| (type == WebPageType::Album);
 }
 
@@ -200,6 +204,49 @@ WebPageType ParseWebPageType(const MTPDwebPage &page) {
 		qs(page.vtype().value_or_empty()),
 		page.vembed_url().value_or_empty(),
 		!!page.vcached_page());
+}
+
+namespace {
+
+[[nodiscard]] QString SimplifyUrl(const QString &url) {
+	auto result = url.split('#')[0].toLower();
+	if (result.endsWith('/')) {
+		result.chop(1);
+	}
+	const auto prefixes = { u"http://"_q, u"https://"_q };
+	for (const auto &prefix : prefixes) {
+		if (result.startsWith(prefix)) {
+			result = result.mid(prefix.size());
+			break;
+		}
+	}
+	return result;
+}
+
+} // namespace
+
+QString ExtractHash(
+		not_null<WebPageData*> webpage,
+		const TextWithEntities &text) {
+	const auto simplified = SimplifyUrl(webpage->url);
+	for (const auto &entity : text.entities) {
+		const auto link = (entity.type() == EntityType::Url)
+			? text.text.mid(entity.offset(), entity.length())
+			: (entity.type() == EntityType::CustomUrl)
+			? entity.data()
+			: QString();
+		if (SimplifyUrl(link) == simplified) {
+			const auto i = link.indexOf('#');
+			return (i > 0) ? link.mid(i + 1) : QString();
+		}
+	}
+	return QString();
+}
+
+bool UrlMatchesWebPage(
+		not_null<WebPageData*> webpage,
+		const QString &url) {
+	return SimplifyUrl(url) == SimplifyUrl(webpage->url);
 }
 
 WebPageCollage::WebPageCollage(
@@ -238,6 +285,7 @@ bool WebPageData::applyChanges(
 		std::unique_ptr<WebPageStickerSet> newStickerSet,
 		std::shared_ptr<Data::UniqueGift> newUniqueGift,
 		std::unique_ptr<WebPageAuction> newAuction,
+		DocumentId newComposeToneEmojiId,
 		int newDuration,
 		const QString &newAuthor,
 		bool newHasLargeMedia,
@@ -297,10 +345,12 @@ bool WebPageData::applyChanges(
 		&& document == newDocument
 		&& collage.items == newCollage.items
 		&& (!iv == !newIv)
-		&& (!iv || iv->partial() == newIv->partial())
+		&& (!iv || (iv->partial() == newIv->partial()
+			&& iv->hash() == newIv->hash()))
 		&& (!stickerSet == !newStickerSet)
 		&& (!uniqueGift == !newUniqueGift)
 		&& (!auction == !newAuction)
+		&& composeToneEmojiId == newComposeToneEmojiId
 		&& duration == newDuration
 		&& author == resultAuthor
 		&& hasLargeMedia == (newHasLargeMedia ? 1 : 0)
@@ -327,6 +377,7 @@ bool WebPageData::applyChanges(
 	stickerSet = std::move(newStickerSet);
 	uniqueGift = std::move(newUniqueGift);
 	auction = std::move(newAuction);
+	composeToneEmojiId = newComposeToneEmojiId;
 	duration = newDuration;
 	author = resultAuthor;
 	pendingTill = newPendingTill;

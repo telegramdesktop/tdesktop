@@ -13,27 +13,29 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/choose_filter_box.h"
 #include "chat_helpers/share_message_phrase_factory.h"
 #include "core/ui_integration.h"
+#include "data/stickers/data_custom_emoji.h"
 #include "data/data_chat_filters.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
-#include "data/stickers/data_custom_emoji.h"
+#include "history/view/reactions/history_view_reactions_selector.h"
 #include "history/history.h"
 #include "history/history_item.h"
-#include "history/view/reactions/history_view_reactions_selector.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
-#include "ui/rect.h"
 #include "ui/effects/show_animation.h"
 #include "ui/text/text_utilities.h"
-#include "ui/toast/toast_widget.h"
 #include "ui/toast/toast.h"
+#include "ui/toast/toast_widget.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/tooltip.h"
+#include "ui/rect.h"
 #include "window/window_session_controller.h"
+
+#include "styles/style_boxes.h"
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
-#include "styles/style_info.h"
+#include "styles/style_premium.h"
 
 namespace HistoryView {
 namespace {
@@ -136,7 +138,18 @@ void SelfForwardsTagger::showSelectorForMessages(
 		[] { return false; },
 		false);
 	selector->setBubbleUp(true);
+	selector->setExpandDown(true);
 
+	const auto destroyFast = [
+			selectorWeak = base::make_weak(selector),
+			toastWidgetWeak = _toast] {
+		if (const auto toast = toastWidgetWeak.get()) {
+			delete toast->widget();
+		}
+		if (const auto selector = selectorWeak.get()) {
+			delete selector;
+		}
+	};
 	const auto hideAndDestroy = [
 			selectorWeak = base::make_weak(selector),
 			toastWidgetWeak = _toast] {
@@ -181,9 +194,7 @@ void SelfForwardsTagger::showSelectorForMessages(
 	};
 	base::install_event_filter(selector, _parent, eventFilterCallback);
 	if (const auto list = _listWidget()) {
-		list->lifetime().add([=] {
-			hideAndDestroy();
-		});
+		list->lifetime().add(destroyFast);
 		base::install_event_filter(selector, list, eventFilterCallback);
 	}
 
@@ -226,6 +237,8 @@ void SelfForwardsTagger::showToast(
 		.textContext = Core::TextContext({
 			.session = &_controller->session(),
 		}),
+		.filter = ChatHelpers::ForwardedToSavedMessagesFilter(
+			&_controller->session()),
 		.iconLottie = u"toast/saved_messages"_q,
 		.iconPadding = st::selfForwardsTaggerIconPadding,
 		.st = &st::selfForwardsTaggerToast,

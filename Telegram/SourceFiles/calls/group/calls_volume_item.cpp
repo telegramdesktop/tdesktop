@@ -8,14 +8,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "calls/group/calls_volume_item.h"
 
 #include "calls/group/calls_group_common.h"
-#include "ui/color_int_conversion.h"
 #include "ui/effects/animation_value.h"
 #include "ui/effects/cross_line.h"
-#include "ui/widgets/continuous_sliders.h"
-#include "ui/rect.h"
-#include "styles/style_calls.h"
-
 #include "ui/paint/arcs.h"
+#include "ui/widgets/continuous_sliders.h"
+#include "ui/color_int_conversion.h"
+#include "ui/rect.h"
+
+#include "styles/style_calls.h"
 
 namespace Calls {
 namespace {
@@ -54,7 +54,6 @@ MenuVolumeItem::MenuVolumeItem(
 , _cloudMuted(muted)
 , _localMuted(muted)
 , _slider(base::make_unique_q<Ui::MediaSlider>(this, stSlider))
-, _dummyAction(new QAction(parent))
 , _st(st)
 , _stCross(st::groupCallMuteCrossLine)
 , _padding(padding)
@@ -196,10 +195,14 @@ MenuVolumeItem::MenuVolumeItem(
 				return snap.first;
 			}
 		}
-		return value;
+		return _canMute ? value : std::max(value, 1. / kMaxVolumePercent);
 	});
 
 	initArcsAnimation();
+}
+
+void MenuVolumeItem::setCanMute(bool canMute) {
+	_canMute = canMute;
 }
 
 void MenuVolumeItem::initArcsAnimation() {
@@ -268,14 +271,6 @@ void MenuVolumeItem::updateSliderColor(float64 value) {
 			? anim::color(colors[1], colors[2], (value - 0.25) / 0.25)
 			: anim::color(colors[2], colors[3], (value - 0.5) / 0.5),
 	});
-}
-
-not_null<QAction*> MenuVolumeItem::action() const {
-	return _dummyAction;
-}
-
-bool MenuVolumeItem::isEnabled() const {
-	return true;
 }
 
 int MenuVolumeItem::contentHeight() const {

@@ -60,6 +60,7 @@ private:
 	void paintDocumentBubble(QRect outer, QRect icon) override;
 	void paintSaveMsg(QRect outer) override;
 	void paintChapter(QRect outer) override;
+	void paintSpeedBoost(QRect outer) override;
 	void paintControlsStart() override;
 	void paintControl(
 		Over control,
@@ -134,11 +135,13 @@ private:
 	Ui::GL::Textures<6> _textures; // image, sibling, right sibling, y, u, v
 	QSize _rgbaSize[3];
 	QSize _lumaSize;
-	QSize _chromaSize;
+	QSize _chromaSize; // size of texture 4 (UV for NV12, U for YUV420)
+	QSize _chromaSizeV; // size of texture 5 (V for YUV420 only)
 	qint64 _cacheKeys[3] = { 0 }; // image, sibling, right sibling
 	int _trackFrameIndex = 0;
 	int _streamedIndex = 0;
 	bool _chromaNV12 = false;
+	GLenum _nv12ChromaFormat = GL_RG;
 
 	Ui::GL::Image _controlsFadeImage;
 	Ui::GL::Image _radialImage;
@@ -146,6 +149,7 @@ private:
 	Ui::GL::Image _themePreviewImage;
 	Ui::GL::Image _saveMsgImage;
 	Ui::GL::Image _chapterImage;
+	Ui::GL::Image _speedBoostImage;
 	Ui::GL::Image _footerImage;
 	Ui::GL::Image _captionImage;
 	Ui::GL::Image _groupThumbsImage;

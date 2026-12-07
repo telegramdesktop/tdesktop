@@ -12,27 +12,29 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_media_types.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
+#include "history/view/media/history_view_media_common.h"
+#include "history/view/history_view_cursor_state.h"
+#include "history/view/history_view_list_widget.h"
+#include "history/view/history_view_reply.h"
 #include "history/history.h"
 #include "history/history_item_components.h"
-#include "history/view/history_view_cursor_state.h"
-#include "history/view/history_view_reply.h"
-#include "history/view/media/history_view_media_common.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "ui/chat/chat_style.h"
-#include "ui/empty_userpic.h"
 #include "ui/layers/generic_box.h"
-#include "ui/painter.h"
-#include "ui/power_saving.h"
-#include "ui/rect.h"
 #include "ui/text/format_values.h" // Ui::FormatPhone
 #include "ui/text/text_options.h"
 #include "ui/text/text_utilities.h" // Ui::Text::Wrapped.
+#include "ui/empty_userpic.h"
+#include "ui/painter.h"
+#include "ui/power_saving.h"
+#include "ui/rect.h"
 #include "ui/vertical_list.h"
+#include "window/window_peer_menu_contact.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_chat.h"
-#include "styles/style_layers.h"
 
 namespace HistoryView {
 namespace {
@@ -108,6 +110,16 @@ ClickHandlerPtr AddContactClickHandler(not_null<HistoryItem*> item) {
 	return clickHandlerPtr;
 }
 
+[[nodiscard]] bool IsPhone(Data::SharedContact::VcardItemType type) {
+	using Type = Data::SharedContact::VcardItemType;
+	return (type == Type::Phone)
+		|| (type == Type::PhoneMain)
+		|| (type == Type::PhoneHome)
+		|| (type == Type::PhoneMobile)
+		|| (type == Type::PhoneWork)
+		|| (type == Type::PhoneOther);
+}
+
 [[nodiscard]] Fn<void(not_null<Ui::GenericBox*>)> VcardBoxFactory(
 		const Data::SharedContact::VcardItems &vcardItems) {
 	if (vcardItems.empty()) {
@@ -128,14 +140,11 @@ ClickHandlerPtr AddContactClickHandler(not_null<HistoryItem*> item) {
 			}
 			return (Ui::FlatLabel*)(nullptr);
 		};
-		for (const auto &[type, value] : vcardItems) {
+		for (const auto &item : vcardItems) {
+			const auto type = item.type;
+			const auto &value = item.value;
 			using Type = Data::SharedContact::VcardItemType;
-			const auto isPhoneType = (type == Type::Phone)
-				|| (type == Type::PhoneMain)
-				|| (type == Type::PhoneHome)
-				|| (type == Type::PhoneMobile)
-				|| (type == Type::PhoneWork)
-				|| (type == Type::PhoneOther);
+			const auto isPhoneType = IsPhone(type);
 			const auto typePhrase = (type == Type::Phone)
 				? tr::lng_contact_details_phone
 				: (type == Type::PhoneMain)
@@ -160,6 +169,16 @@ ClickHandlerPtr AddContactClickHandler(not_null<HistoryItem*> item) {
 				? tr::lng_contact_details_birthday
 				: (type == Type::Organization)
 				? tr::lng_contact_details_organization
+				: (type == Type::Nickname)
+				? tr::lng_contact_details_nickname
+				: (type == Type::JobTitle)
+				? tr::lng_contact_details_jobtitle
+				: (type == Type::Role)
+				? tr::lng_contact_details_role
+				: (type == Type::Messenger)
+				? tr::lng_contact_details_messenger
+				: (type == Type::Social)
+				? tr::lng_contact_details_social
 				: tr::lng_payments_info_name;
 			if (const auto label = add(value, typePhrase)) {
 				const auto copyText = isPhoneType
@@ -181,9 +200,10 @@ ClickHandlerPtr AddContactClickHandler(not_null<HistoryItem*> item) {
 				} else if (isPhoneType) {
 					label->setText(Ui::FormatPhone(value));
 				}
+				label->setSelectable(true);
 				using Request = Ui::FlatLabel::ContextMenuRequest;
 				label->setContextMenuHook([=](Request r) {
-					label->fillContextMenu(r.link
+					label->fillContextMenu((r.link || r.uponSelection)
 						? r
 						: Request{ .menu = r.menu, .fullSelection = true });
 				});
@@ -201,6 +221,39 @@ ClickHandlerPtr AddContactClickHandler(not_null<HistoryItem*> item) {
 	};
 }
 
+void AddShareButton(
+		not_null<Ui::GenericBox*> box,
+		base::weak_ptr<Window::SessionController> window,
+		FullMsgId id) {
+	const auto shareable = [=]() -> const Data::SharedContact* {
+		const auto controller = window.get();
+		const auto item = controller
+			? controller->session().data().message(id)
+			: nullptr;
+		if (!item
+			|| !item->allowsForward()
+			|| CopyRestrictionTypeFor(item->history()->peer, item)
+				!= CopyRestrictionType::None) {
+			return nullptr;
+		}
+		return item->media()
+			? item->media()->sharedContact()
+			: nullptr;
+	};
+	if (shareable()) {
+		const auto share = [=] {
+			if (const auto card = shareable()) {
+				const auto close = crl::guard(box, [=] { box->closeBox(); });
+				Window::PeerMenuShareContactBox(
+					window.get(),
+					*card,
+					close);
+			}
+		};
+		box->addLeftButton(tr::lng_info_share_contact(), share);
+	}
+}
+
 } // namespace
 
 Contact::Contact(
@@ -209,24 +262,39 @@ Contact::Contact(
 : Media(parent)
 , _st(st::historyPagePreview)
 , _pixh(st::contactsPhotoSize)
-, _userId(data.userId)
-, _vcardBoxFactory(VcardBoxFactory(data.vcardItems)) {
+, _userId(data.userId) {
+	const auto items = Data::SharedContact::ParseVcard(data.vcard);
+	_vcardBoxFactory = VcardBoxFactory(items);
 	history()->owner().registerContactView(data.userId, parent);
 
 	_nameLine.setText(
 		st::webPageTitleStyle,
-		tr::lng_full_name(
-			tr::now,
-			lt_first_name,
-			data.firstName,
-			lt_last_name,
-			data.lastName).trimmed(),
+		langFullName(data.firstName, data.lastName),
 		Ui::WebpageTextTitleOptions());
 
-	_phoneLine.setText(
-		st::webPageDescriptionStyle,
-		Ui::FormatPhone(data.phoneNumber),
-		Ui::WebpageTextTitleOptions());
+	auto seen = base::flat_set<QString>();
+	const auto addPhone = [&](const QString &value) {
+		const auto number = value.trimmed();
+		auto digits = QString();
+		for (const auto ch : number) {
+			if (ch.isDigit()) {
+				digits += ch;
+			}
+		}
+		const auto &key = digits.isEmpty() ? number : digits;
+		if (!number.isEmpty() && seen.emplace(key).second) {
+			_phoneLines.emplace_back().setText(
+				st::webPageDescriptionStyle,
+				Ui::FormatPhone(number),
+				Ui::WebpageTextTitleOptions());
+		}
+	};
+	for (const auto &item : items) {
+		if (IsPhone(item.type)) {
+			addPhone(item.value);
+		}
+	}
+	addPhone(data.phoneNumber);
 }
 
 Contact::~Contact() {
@@ -261,16 +329,19 @@ QSize Contact::countOptimalSize() {
 	}
 
 	const auto vcardBoxFactory = _vcardBoxFactory;
+	const auto mediaEditor = (_parent->context() == Context::MediaEditor);
 	_buttons.clear();
-	if (_contact) {
-		const auto message = tr::lng_contact_send_message(tr::now).toUpper();
+	if (mediaEditor) {
+		_mainButton.link = nullptr;
+	} else if (_contact) {
+		const auto message = tr::lng_contact_send_message(tr::now, tr::upper);
 		_buttons.push_back({
 			message,
 			st::semiboldFont->width(message),
 			SendMessageClickHandler(_contact),
 		});
 		if (!_contact->isContact()) {
-			const auto add = tr::lng_contact_add(tr::now).toUpper();
+			const auto add = tr::lng_contact_add(tr::now, tr::upper);
 			_buttons.push_back({
 				add,
 				st::semiboldFont->width(add),
@@ -278,21 +349,33 @@ QSize Contact::countOptimalSize() {
 			});
 		}
 		_mainButton.link = _buttons.front().link;
-	} else if (vcardBoxFactory) {
-		const auto view = tr::lng_contact_details_button(tr::now).toUpper();
-		_buttons.push_back({
-			view,
-			st::semiboldFont->width(view),
-			AddContactClickHandler(_parent->data()),
-		});
 	}
-	if (vcardBoxFactory) {
+	if (vcardBoxFactory && !mediaEditor) {
+		const auto id = _parent->data()->fullId();
+		const auto sessionId = history()->session().uniqueId();
 		_mainButton.link = std::make_shared<LambdaClickHandler>([=](
 				const ClickContext &context) {
 			const auto my = context.other.value<ClickHandlerContext>();
-			if (const auto controller = my.sessionWindow.get()) {
-				controller->uiShow()->show(Box(vcardBoxFactory));
+			const auto window = my.sessionWindow;
+			const auto w = window.get();
+			if (!w || w->session().uniqueId() != sessionId) {
+				return;
 			}
+			const auto fill = [=](not_null<Ui::GenericBox*> box) {
+				vcardBoxFactory(box);
+				AddShareButton(box, window, id);
+			};
+			w->uiShow()->show(Box(fill));
+		});
+	}
+	if (!_contact && vcardBoxFactory && !mediaEditor) {
+		const auto view = tr::lng_contact_details_button(
+			tr::now,
+			tr::upper);
+		_buttons.push_back({
+			view,
+			st::semiboldFont->width(view),
+			_mainButton.link,
 		});
 	}
 
@@ -311,11 +394,13 @@ QSize Contact::countOptimalSize() {
 		accumulate_max(maxWidth, lineLeft + _nameLine.maxWidth());
 		textMinHeight += 1 * lineHeight;
 	}
-	if (!_phoneLine.isEmpty()) {
-		accumulate_max(maxWidth, lineLeft + _phoneLine.maxWidth());
+	for (const auto &phone : _phoneLines) {
+		accumulate_max(maxWidth, lineLeft + phone.maxWidth());
 		textMinHeight += 1 * lineHeight;
 	}
-	minHeight = std::max(textMinHeight, st::contactsPhotoSize);
+	minHeight = std::max(
+		textMinHeight + (_phoneLines.empty() ? 0 : 3 * st::lineWidth),
+		st::contactsPhotoSize);
 
 	if (!_buttons.empty()) {
 		auto buttonsWidth = rect::m::sum::h(st::historyPageButtonPadding);
@@ -469,12 +554,13 @@ void Contact::draw(Painter &p, const PaintContext &context) const {
 		p.setTextPalette(stm->textPalette);
 	}
 	p.setPen(stm->historyTextFg);
-	{
-		tshift += st::lineWidth * 3; // Additional skip.
-		const auto endskip = _phoneLine.hasSkipBlock()
+	tshift += st::lineWidth * 3; // Additional skip.
+	auto selection = toTitleSelection(context.selection);
+	for (const auto &phone : _phoneLines) {
+		const auto endskip = phone.hasSkipBlock()
 			? _parent->skipBlockWidth()
 			: 0;
-		_phoneLine.drawLeftElided(
+		phone.drawLeftElided(
 			p,
 			lineLeft,
 			tshift,
@@ -486,7 +572,8 @@ void Contact::draw(Painter &p, const PaintContext &context) const {
 			-1,
 			endskip,
 			false,
-			toTitleSelection(context.selection));
+			selection);
+		selection = UnshiftItemSelection(selection, phone);
 		tshift += 1 * lineHeight;
 	}
 
@@ -651,10 +738,6 @@ int Contact::bottomInfoPadding() const {
 
 TextSelection Contact::toTitleSelection(TextSelection selection) const {
 	return UnshiftItemSelection(selection, _nameLine);
-}
-
-TextSelection Contact::toDescriptionSelection(TextSelection selection) const {
-	return UnshiftItemSelection(toTitleSelection(selection), _phoneLine);
 }
 
 } // namespace HistoryView

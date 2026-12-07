@@ -7,53 +7,53 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_peer.h"
 
+#include "api/api_chat_participants.h"
 #include "api/api_sensitive_content.h"
-#include "data/data_user.h"
+#include "apiwrap.h"
+#include "base/crc32hash.h"
+#include "base/unixtime.h"
+#include "core/application.h"
+#include "core/click_handler_types.h"
+#include "data/data_changes.h"
+#include "data/data_channel.h"
 #include "data/data_chat.h"
 #include "data/data_chat_participant_status.h"
-#include "data/data_channel.h"
-#include "data/data_changes.h"
+#include "data/data_cloud_themes.h"
 #include "data/data_emoji_statuses.h"
-#include "data/data_message_reaction_id.h"
-#include "data/data_photo.h"
+#include "data/data_file_origin.h"
 #include "data/data_folder.h"
 #include "data/data_forum.h"
 #include "data/data_forum_topic.h"
+#include "data/data_histories.h"
+#include "data/data_message_reaction_id.h"
+#include "data/data_photo.h"
 #include "data/data_saved_messages.h"
 #include "data/data_session.h"
-#include "data/data_file_origin.h"
-#include "data/data_histories.h"
-#include "data/data_cloud_themes.h"
-#include "base/unixtime.h"
-#include "base/crc32hash.h"
+#include "data/data_user.h"
+#include "history/view/history_view_element.h"
+#include "history/history.h"
+#include "history/history_item.h"
 #include "lang/lang_keys.h"
-#include "apiwrap.h"
-#include "api/api_chat_participants.h"
-#include "ui/boxes/confirm_box.h"
+#include "main/main_app_config.h"
+#include "main/main_domain.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
-#include "main/main_domain.h"
-#include "main/main_app_config.h"
 #include "mtproto/mtproto_config.h"
-#include "core/application.h"
-#include "core/click_handler_types.h"
-#include "window/notifications_manager.h"
-#include "window/window_session_controller.h"
-#include "window/main_window.h" // Window::LogoNoMargin.
-#include "ui/image/image.h"
-#include "ui/chat/chat_style.h"
-#include "ui/empty_userpic.h"
-#include "ui/text/text_options.h"
-#include "ui/painter.h"
-#include "ui/unread_badge.h"
-#include "ui/ui_utility.h"
-#include "history/history.h"
-#include "history/view/history_view_element.h"
-#include "history/history_item.h"
 #include "storage/file_download.h"
 #include "storage/storage_account.h"
 #include "storage/storage_facade.h"
 #include "storage/storage_shared_media.h"
+#include "ui/boxes/confirm_box.h"
+#include "ui/chat/chat_style.h"
+#include "ui/image/image.h"
+#include "ui/text/text_options.h"
+#include "ui/empty_userpic.h"
+#include "ui/painter.h"
+#include "ui/ui_utility.h"
+#include "ui/unread_badge.h"
+#include "window/main_window.h" // Window::LogoNoMargin.
+#include "window/notifications_manager.h"
+#include "window/window_session_controller.h"
 
 namespace {
 
@@ -230,20 +230,6 @@ PeerData *PeerFromInputMTP(
 		return (PeerData*)owner->session().user();
 	}, [&](const auto &data) {
 		return (PeerData*)nullptr;
-	});
-}
-
-UserData *UserFromInputMTP(
-		not_null<Session*> owner,
-		const MTPInputUser &input) {
-	return input.match([&](const MTPDinputUser &data) {
-		const auto user = owner->user(data.vuser_id().v);
-		user->setAccessHash(data.vaccess_hash().v);
-		return user.get();
-	}, [&](const MTPDinputUserSelf &data) {
-		return owner->session().user().get();
-	}, [](const auto &data) {
-		return (UserData*)nullptr;
 	});
 }
 
@@ -464,11 +450,7 @@ void PeerData::paintUserpic(
 	const auto cloud = userpicCloudImage(view);
 	const auto ratio = style::DevicePixelRatio();
 	if (context.shape == Ui::PeerUserpicShape::Auto) {
-		context.shape = (isForum() && !isBot())
-			? Ui::PeerUserpicShape::Forum
-			: isMonoforum()
-			? Ui::PeerUserpicShape::Monoforum
-			: Ui::PeerUserpicShape::Circle;
+		context.shape = userpicShape();
 	}
 	Ui::ValidateUserpicCache(
 		view,
@@ -505,6 +487,9 @@ bool PeerData::useEmptyUserpic(Ui::PeerUserpicView &view) const {
 }
 
 InMemoryKey PeerData::userpicUniqueKey(Ui::PeerUserpicView &view) const {
+	if (const auto broadcast = monoforumBroadcast()) {
+		return broadcast->userpicUniqueKey(view);
+	}
 	return useEmptyUserpic(view)
 		? ensureEmptyUserpic()->uniqueKey()
 		: inMemoryKey(_userpic.location());
@@ -696,7 +681,7 @@ bool PeerData::canPinMessages() const {
 	Unexpected("Peer type in PeerData::canPinMessages.");
 }
 
-bool PeerData::canCreatePolls() const {
+bool PeerData::canCreatePolls(bool forbidInForums) const {
 	if (const auto user = asUser()) {
 		return user->isSelf()
 			|| (user->isBot()
@@ -706,15 +691,16 @@ bool PeerData::canCreatePolls() const {
 	} else if (isMonoforum()) {
 		return false;
 	}
-	return Data::CanSend(this, ChatRestriction::SendPolls);
+	return Data::CanSend(this, ChatRestriction::SendPolls, forbidInForums);
 }
 
-bool PeerData::canCreateTodoLists() const {
+bool PeerData::canCreateTodoLists(bool forbidInForums) const {
 	if (isMonoforum() || isBroadcast()) {
 		return false;
 	}
 	return session().premium()
-		&& (Data::CanSend(this, ChatRestriction::SendPolls) || isUser());
+		&& (Data::CanSend(this, ChatRestriction::SendPolls, forbidInForums)
+			|| isUser());
 }
 
 bool PeerData::canCreateTopics() const {
@@ -790,7 +776,7 @@ bool PeerData::canExportChatHistory() const {
 	if (isRepliesChat() || isVerifyCodes() || !allowsForwarding()) {
 		return false;
 	} else if (const auto channel = asChannel()) {
-		if (!channel->amIn() && channel->invitePeekExpires()) {
+		if (!channel->amParticipant() && channel->invitePeekExpires()) {
 			return false;
 		}
 	}
@@ -838,7 +824,9 @@ void PeerData::clearBusinessBot() {
 	if (const auto details = _barDetails.get()) {
 		if (details->requestChatDate
 			|| details->paysPerMessage
-			|| !details->phoneCountryCode.isEmpty()) {
+			|| !details->phoneCountryCode.isEmpty()
+			|| details->botInviter
+			|| details->botOwner) {
 			details->businessBot = nullptr;
 			details->businessBotManageUrl = QString();
 		} else {
@@ -881,14 +869,19 @@ void PeerData::saveTranslationDisabled(bool disabled) {
 
 void PeerData::setBarSettings(const MTPPeerSettings &data) {
 	data.match([&](const MTPDpeerSettings &data) {
+		const auto wasSettings = _barSettings.current();
 		const auto wasPaysPerMessage = paysPerMessage();
+		const auto wasBotInviter = botInviter();
+		const auto wasBotOwner = botOwner();
 		if (!data.vbusiness_bot_id()
 			&& !data.vrequest_chat_title()
 			&& !data.vcharge_paid_message_stars()
 			&& !data.vphone_country()
 			&& !data.vregistration_month()
 			&& !data.vname_change_date()
-			&& !data.vphoto_change_date()) {
+			&& !data.vphoto_change_date()
+			&& !data.vbot_inviter_id()
+			&& !data.vbot_owner_id()) {
 			_barDetails = nullptr;
 		} else if (!_barDetails) {
 			_barDetails = std::make_unique<PeerBarDetails>();
@@ -913,7 +906,14 @@ void PeerData::setBarSettings(const MTPPeerSettings &data) {
 				= qs(data.vbusiness_bot_manage_url().value_or_empty());
 			_barDetails->paysPerMessage
 				= data.vcharge_paid_message_stars().value_or_empty();
+			_barDetails->botInviter = data.vbot_inviter_id()
+				? _owner->user(data.vbot_inviter_id()->v).get()
+				: nullptr;
+			_barDetails->botOwner = data.vbot_owner_id()
+				? _owner->user(data.vbot_owner_id()->v).get()
+				: nullptr;
 		}
+		setSpamMarked(data.is_spam());
 		using Flag = PeerBarSetting;
 		setBarSettings((data.is_add_contact() ? Flag::AddContact : Flag())
 			| (data.is_autoarchived() ? Flag::AutoArchived : Flag())
@@ -935,7 +935,13 @@ void PeerData::setBarSettings(const MTPPeerSettings &data) {
 				: Flag())
 			| (data.is_business_bot_can_reply()
 				? Flag::BusinessBotCanReply
-				: Flag()));
+				: Flag())
+			| (data.vbot_inviter_id() ? Flag::HasBotInviter : Flag())
+			| (data.is_spam() ? Flag::Spam : Flag()));
+		if (_barSettings.current() == wasSettings
+			&& (wasBotInviter != botInviter() || wasBotOwner != botOwner())) {
+			session().changes().peerUpdated(this, UpdateFlag::BarSettings);
+		}
 		if (wasPaysPerMessage != paysPerMessage()) {
 			session().changes().peerUpdated(
 				this,
@@ -945,6 +951,7 @@ void PeerData::setBarSettings(const MTPPeerSettings &data) {
 }
 
 void PeerData::setBarSettings(PeerBarSettings which) {
+	const auto wasSettings = _barSettings.current();
 	const auto was = hideLinks();
 	_barSettings.set(which);
 	if (was && !hideLinks()) {
@@ -961,6 +968,29 @@ void PeerData::setBarSettings(PeerBarSettings which) {
 			}
 		}
 	}
+	if (_barSettings.current() != wasSettings) {
+		session().changes().peerUpdated(this, UpdateFlag::BarSettings);
+	}
+}
+
+bool PeerData::isSpamMarked() const {
+	return _spamMarked != 0;
+}
+
+void PeerData::setSpamMarked(bool marked) {
+	if (isSpamMarked() != marked) {
+		_spamMarked = marked ? 1 : 0;
+		_notSpamRequestId = 0;
+		session().changes().peerUpdated(this, UpdateFlag::SpamMark);
+	}
+}
+
+mtpRequestId PeerData::notSpamRequestId() const {
+	return _notSpamRequestId;
+}
+
+void PeerData::setNotSpamRequestId(mtpRequestId requestId) {
+	_notSpamRequestId = requestId;
 }
 
 int PeerData::paysPerMessage() const {
@@ -972,7 +1002,9 @@ void PeerData::clearPaysPerMessage() {
 		if (details->paysPerMessage) {
 			if (details->businessBot
 				|| details->requestChatDate
-				|| !details->phoneCountryCode.isEmpty()) {
+				|| !details->phoneCountryCode.isEmpty()
+				|| details->botInviter
+				|| details->botOwner) {
 				details->paysPerMessage = 0;
 			} else {
 				_barDetails = nullptr;
@@ -995,6 +1027,14 @@ bool PeerData::hideLinks() const {
 	return !settings || (*settings & PeerBarSetting::ReportSpam);
 }
 
+bool PeerData::hideEmojiStatus() const {
+	if (const auto to = migrateTo()) {
+		return to->hideEmojiStatus();
+	}
+	const auto settings = barSettings();
+	return settings && (*settings & PeerBarSetting::ReportSpam);
+}
+
 QString PeerData::requestChatTitle() const {
 	return _barDetails ? _barDetails->requestChatTitle : QString();
 }
@@ -1009,6 +1049,14 @@ UserData *PeerData::businessBot() const {
 
 QString PeerData::businessBotManageUrl() const {
 	return _barDetails ? _barDetails->businessBotManageUrl : QString();
+}
+
+UserData *PeerData::botInviter() const {
+	return _barDetails ? _barDetails->botInviter : nullptr;
+}
+
+UserData *PeerData::botOwner() const {
+	return _barDetails ? _barDetails->botOwner : nullptr;
 }
 
 QString PeerData::phoneCountryCode() const {
@@ -1295,7 +1343,10 @@ not_null<const PeerData*> PeerData::userpicPaintingPeer() const {
 }
 
 Ui::PeerUserpicShape PeerData::userpicShape() const {
-	return isForum() && !isBot()
+	const auto channel = asChannel();
+	return (isForum() && !isBot())
+		? Ui::PeerUserpicShape::Forum
+		: (channel && channel->isCommunity())
 		? Ui::PeerUserpicShape::Forum
 		: isMonoforum()
 		? Ui::PeerUserpicShape::Monoforum
@@ -1685,6 +1736,9 @@ Data::SavedSublist *PeerData::monoforumSublistFor(
 		PeerId sublistPeerId) const {
 	if (!sublistPeerId) {
 		return nullptr;
+	} else if (isSelf()) {
+		return owner().savedMessages().sublistLoaded(
+			owner().peer(sublistPeerId));
 	} else if (const auto monoforum = this->monoforum()) {
 		return monoforum->sublistLoaded(owner().peer(sublistPeerId));
 	}
@@ -1698,6 +1752,23 @@ bool PeerData::useSubsectionTabs() const {
 		return channel->useSubsectionTabs();
 	}
 	return false;
+}
+
+bool PeerData::displayAsForum() const {
+	if (!isForum()) {
+		return false;
+	} else if (Data::IsBotCreatesTopics(this)) {
+		const auto forum = asBot()->botInfo->forum();
+		return forum && !forum->topicsList()->empty();
+	}
+	return true;
+}
+
+bool PeerData::displaySubsectionTabs() const {
+	if (asBot()) {
+		return displayAsForum();
+	}
+	return useSubsectionTabs();
 }
 
 bool PeerData::viewForumAsMessages() const {
@@ -1875,8 +1946,23 @@ bool PeerData::canManageRanks() const {
 		return chat->amCreator()
 			|| (chat->adminRights() & ChatAdminRight::ManageRanks);
 	} else if (const auto channel = asChannel()) {
+		if (channel->isCommunity()) {
+			return false;
+		}
 		return channel->amCreator()
 			|| (channel->adminRights() & ChatAdminRight::ManageRanks);
+	}
+	return false;
+}
+
+bool PeerData::canManageWelcomeMessages() const {
+	if (const auto chat = asChat()) {
+		return chat->amCreator()
+			|| (chat->adminRights() & ChatAdminRight::ManageWelcomeMessages);
+	} else if (const auto channel = asChannel()) {
+		return channel->amCreator()
+			|| (channel->adminRights()
+				& ChatAdminRight::ManageWelcomeMessages);
 	}
 	return false;
 }
@@ -2028,6 +2114,17 @@ int PeerData::peerGiftsCount() const {
 	return 0;
 }
 
+void PeerData::setMainProfileTab(Data::ProfileTab tab) {
+	if (_mainProfileTab != tab) {
+		_mainProfileTab = tab;
+		session().changes().peerUpdated(this, UpdateFlag::MainProfileTab);
+	}
+}
+
+Data::ProfileTab PeerData::mainProfileTab() const {
+	return _mainProfileTab;
+}
+
 MTPInputPeer PeerData::input() const {
 	if (const auto user = asUser()) {
 		const auto specific = user->inputUser();
@@ -2119,14 +2216,35 @@ void SetTopPinnedMessageId(
 			0);
 		session.saveSettingsDelayed();
 	}
-	session.storage().add(Storage::SharedMediaAddExisting(
-		peer->id,
-		MsgId(0), // topicRootId
-		PeerId(0), // monoforumPeerId
-		Storage::SharedMediaType::Pinned,
+	ApplyPinnedMessageId(
+		peer,
 		messageId,
-		{ messageId, ServerMaxMsgId }));
-	peer->owner().history(peer)->setHasPinnedMessages(true);
+		MsgId(0), // topicRootId
+		PeerId(0)); // monoforumPeerId
+}
+
+void ApplyPinnedMessageId(
+		not_null<PeerData*> peer,
+		MsgId messageId,
+		MsgId topicRootId,
+		PeerId monoforumPeerId) {
+	auto &session = peer->session();
+	if (const auto item = peer->owner().message(peer->id, messageId)) {
+		item->setIsPinned(true);
+		session.storage().add(Storage::SharedMediaAddSlice(
+			peer->id,
+			MsgId(0), // topicRootId
+			PeerId(0), // monoforumPeerId
+			Storage::SharedMediaType::Pinned,
+			{},
+			{ messageId, ServerMaxMsgId }));
+	} else {
+		session.api().requestPinnedMessagesIfNeeded(
+			peer,
+			messageId,
+			topicRootId,
+			monoforumPeerId);
+	}
 }
 
 FullMsgId ResolveTopPinnedId(
@@ -2233,9 +2351,54 @@ std::optional<uint8> ColorIndexFromColor(const MTPPeerColor *color) {
 	});
 }
 
+ProfileTab ParseProfileTab(const MTPProfileTab *tab) {
+	if (!tab) {
+		return ProfileTab::None;
+	}
+	return tab->match([](const MTPDprofileTabPosts &) {
+		return ProfileTab::Posts;
+	}, [](const MTPDprofileTabGifts &) {
+		return ProfileTab::Gifts;
+	}, [](const MTPDprofileTabMedia &) {
+		return ProfileTab::Media;
+	}, [](const MTPDprofileTabFiles &) {
+		return ProfileTab::Files;
+	}, [](const MTPDprofileTabMusic &) {
+		return ProfileTab::Music;
+	}, [](const MTPDprofileTabVoice &) {
+		return ProfileTab::Voice;
+	}, [](const MTPDprofileTabLinks &) {
+		return ProfileTab::Links;
+	}, [](const MTPDprofileTabGifs &) {
+		return ProfileTab::Gifs;
+	});
+}
+
+MTPProfileTab ProfileTabToMTP(ProfileTab tab) {
+	switch (tab) {
+	case ProfileTab::Posts: return MTP_profileTabPosts();
+	case ProfileTab::Gifts: return MTP_profileTabGifts();
+	case ProfileTab::Media: return MTP_profileTabMedia();
+	case ProfileTab::Files: return MTP_profileTabFiles();
+	case ProfileTab::Music: return MTP_profileTabMusic();
+	case ProfileTab::Voice: return MTP_profileTabVoice();
+	case ProfileTab::Links: return MTP_profileTabLinks();
+	case ProfileTab::Gifs: return MTP_profileTabGifs();
+	case ProfileTab::None: break;
+	}
+	Unexpected("Tab in Data::ProfileTabToMTP.");
+}
+
 bool IsBotUserCreatesTopics(not_null<PeerData*> peer) {
 	if (const auto user = peer->asUser()) {
 		return user->botInfo && user->botInfo->userCreatesTopics;
+	}
+	return false;
+}
+
+bool IsBotCreatesTopics(not_null<const PeerData*> peer) {
+	if (const auto user = peer->asUser()) {
+		return user->botInfo && !user->botInfo->userCreatesTopics;
 	}
 	return false;
 }

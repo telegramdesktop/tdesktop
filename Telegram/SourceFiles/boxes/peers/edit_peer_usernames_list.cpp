@@ -19,15 +19,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/layers/show.h"
-#include "ui/painter.h"
 #include "ui/text/text_utilities.h" // tr::rich.
 #include "ui/toast/toast.h"
-#include "ui/ui_utility.h"
-#include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/wrap/vertical_layout_reorder.h"
+#include "ui/painter.h"
+#include "ui/ui_utility.h"
+#include "ui/vertical_list.h"
+
 #include "styles/style_boxes.h" // contactsStatusFont.
+#include "styles/style_chat_helpers.h"
 #include "styles/style_info.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
@@ -121,8 +123,13 @@ UsernamesList::Row::Row(
 			tr::lng_group_invite_context_copy(tr::now),
 			[=] {
 				QGuiApplication::clipboard()->setText(link);
-				show->showToast(
-					tr::lng_create_channel_link_copied(tr::now));
+				show->showToast({
+					.text = {
+						tr::lng_create_channel_link_copied(tr::now),
+					},
+					.iconLottie = u"toast/voip_invite"_q,
+					.iconLottieSize = st::toastLottieIconSize,
+				});
 			},
 			&st::menuIconCopy);
 		_menu->popup(QCursor::pos());
@@ -391,6 +398,16 @@ void UsernamesList::rebuild(const Data::Usernames &usernames) {
 					_rows,
 					data.oldPosition,
 					data.newPosition);
+				if (_isBot) {
+					auto &usernames = _peer->session().api().usernames();
+					_reorderLifetime.destroy();
+					_reorderLifetime = usernames.reorder(
+						_peer,
+						order()
+					) | rpl::on_done(crl::guard(this, [=] {
+						_reorderLifetime.destroy();
+					}));
+				}
 			}
 		}
 	}, content->lifetime());

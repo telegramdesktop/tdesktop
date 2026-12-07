@@ -7,8 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#ifndef TDESKTOP_DISABLE_SPELLCHECK
-
 #include "ui/layers/box_content.h"
 
 namespace Main {
@@ -32,5 +30,3 @@ private:
 };
 
 } // namespace Ui
-
-#endif // !TDESKTOP_DISABLE_SPELLCHECK

@@ -10,12 +10,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/text/text_utilities.h"
+#include "ui/widgets/menu/menu_item_base.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/shadow.h"
-#include "ui/widgets/menu/menu_item_base.h"
 #include "ui/dynamic_image.h"
 #include "ui/painter.h"
+
 #include "styles/style_dialogs.h"
 #include "styles/style_window.h"
 
@@ -30,9 +31,6 @@ public:
 		const QString &label,
 		bool chosen);
 	~Action();
-
-	bool isEnabled() const override;
-	not_null<QAction*> action() const override;
 
 	void handleKeyPress(not_null<QKeyEvent*> e) override;
 
@@ -49,7 +47,6 @@ private:
 	void refreshDimensions();
 
 	const not_null<Ui::PopupMenu*> _parentMenu;
-	const not_null<QAction*> _dummyAction;
 	const style::Menu &_st;
 	const int _height = 0;
 
@@ -79,6 +76,10 @@ private:
 		Unexpected("Type in Dialogs::TabLabel.");
 	case ChatSearchTab::PublicPosts:
 		return tr::lng_search_tab_public_posts(tr::now);
+	case ChatSearchTab::Archive:
+		return tr::lng_search_tab_archive(tr::now);
+	case ChatSearchTab::ThisCommunity:
+		return tr::lng_search_tab_this_community(tr::now);
 	}
 	Unexpected("Tab in Dialogs::TabLabel.");
 }
@@ -90,7 +91,6 @@ Action::Action(
 	bool chosen)
 : ItemBase(parentMenu->menu(), parentMenu->menu()->st())
 , _parentMenu(parentMenu)
-, _dummyAction(CreateChild<QAction>(parentMenu->menu().get()))
 , _st(parentMenu->menu()->st())
 , _height(st::dialogsSearchInHeight)
 , _icon(std::move(icon))
@@ -166,14 +166,6 @@ void Action::paint(Painter &p) {
 		const auto icony = (height() - icon.height()) / 2;
 		icon.paint(p, x, icony, width());
 	}
-}
-
-bool Action::isEnabled() const {
-	return true;
-}
-
-not_null<QAction*> Action::action() const {
-	return _dummyAction;
 }
 
 QPoint Action::prepareRippleStartPosition() const {
@@ -323,7 +315,7 @@ void ChatSearchIn::showMenu() {
 		}
 		const auto value = tab.tab;
 		if (value == active) {
-			activeIndex = _menu->actions().size();
+			activeIndex = _menu->items().size();
 		}
 		auto action = base::make_unique_q<Action>(
 			_menu.get(),
@@ -335,7 +327,7 @@ void ChatSearchIn::showMenu() {
 		});
 		_menu->addAction(std::move(action));
 	}
-	const auto count = int(_menu->actions().size());
+	const auto count = int(_menu->items().size());
 	const auto bottomLeft = (activeIndex * 2 >= count);
 	const auto single = st::dialogsSearchInHeight;
 	const auto in = mapToGlobal(_in.outer->pos()

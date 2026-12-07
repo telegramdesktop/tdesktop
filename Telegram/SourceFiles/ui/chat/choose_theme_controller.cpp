@@ -7,35 +7,36 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/chat/choose_theme_controller.h"
 
+#include "apiwrap.h"
 #include "boxes/background_box.h"
 #include "boxes/transfer_gift_box.h"
-#include "ui/dynamic_image.h"
-#include "ui/dynamic_thumbnails.h"
-#include "ui/rp_widget.h"
+#include "data/stickers/data_custom_emoji.h"
+#include "data/data_cloud_themes.h"
+#include "data/data_document.h"
+#include "data/data_document_media.h"
+#include "data/data_peer.h"
+#include "data/data_session.h"
+#include "lang/lang_keys.h"
+#include "main/main_session.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/chat/message_bubble.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"
-#include "ui/widgets/shadow.h"
-#include "ui/widgets/labels.h"
 #include "ui/widgets/buttons.h"
+#include "ui/widgets/labels.h"
+#include "ui/widgets/shadow.h"
 #include "ui/wrap/vertical_layout.h"
+#include "ui/dynamic_image.h"
+#include "ui/dynamic_thumbnails.h"
 #include "ui/painter.h"
-#include "main/main_session.h"
-#include "window/window_session_controller.h"
+#include "ui/rp_widget.h"
 #include "window/themes/window_theme.h"
-#include "data/stickers/data_custom_emoji.h"
-#include "data/data_session.h"
-#include "data/data_peer.h"
-#include "data/data_cloud_themes.h"
-#include "data/data_document.h"
-#include "data/data_document_media.h"
-#include "lang/lang_keys.h"
-#include "apiwrap.h"
-#include "styles/style_widgets.h"
+#include "window/window_session_controller.h"
+
 #include "styles/style_layers.h" // boxTitle.
 #include "styles/style_settings.h"
+#include "styles/style_widgets.h"
 #include "styles/style_window.h"
 
 #include <QtWidgets/QApplication>
@@ -52,10 +53,10 @@ struct Preview {
 
 [[nodiscard]] Preview GeneratePreview(
 		not_null<Ui::ChatTheme*> theme,
-		const std::shared_ptr<Ui::DynamicImage> &takenUserpic) {
+		const std::shared_ptr<Ui::DynamicImage> &takenUserpic,
+		QSize size = st::chatThemePreviewSize) {
 	const auto &background = theme->background();
 	const auto &colors = background.colors;
-	const auto size = st::chatThemePreviewSize;
 	auto prepared = background.prepared;
 	const auto paintPattern = [&](QPainter &p, bool inverted) {
 		if (prepared.isNull()) {
@@ -117,7 +118,7 @@ struct Preview {
 			sent.height());
 		const auto radius = st::chatThemeBubbleRadius;
 
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
 		if (const auto pattern = theme->bubblesBackgroundPattern()) {
 			auto bubble = pattern->pixmap.toImage().scaled(

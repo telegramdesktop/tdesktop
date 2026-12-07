@@ -8,18 +8,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/common_groups/info_common_groups_inner_widget.h"
 
 #include "base/weak_ptr.h"
+#include "data/data_session.h"
+#include "data/data_user.h"
 #include "info/common_groups/info_common_groups_widget.h"
 #include "info/info_controller.h"
 #include "lang/lang_keys.h"
-#include "mtproto/sender.h"
 #include "main/main_session.h"
-#include "window/window_session_controller.h"
+#include "mtproto/sender.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/search_field_controller.h"
-#include "data/data_user.h"
-#include "data/data_session.h"
+#include "window/window_session_controller.h"
+
 #include "styles/style_info.h"
-#include "styles/style_widgets.h"
 
 namespace Info {
 namespace CommonGroups {
@@ -33,7 +33,7 @@ class ListController final
 	, public base::has_weak_ptr {
 public:
 	ListController(
-		not_null<Controller*> controller,
+		not_null<AbstractController*> controller,
 		not_null<UserData*> user);
 
 	Main::Session &session() const override;
@@ -57,7 +57,7 @@ private:
 		bool allLoaded = false;
 		bool wasLoading = false;
 	};
-	const not_null<Controller*> _controller;
+	const not_null<AbstractController*> _controller;
 	MTP::Sender _api;
 	not_null<UserData*> _user;
 	mtpRequestId _preloadRequestId = 0;
@@ -67,7 +67,7 @@ private:
 };
 
 ListController::ListController(
-	not_null<Controller*> controller,
+	not_null<AbstractController*> controller,
 	not_null<UserData*> user)
 : PeerListController()
 , _controller(controller)
@@ -192,7 +192,7 @@ void ListController::rowClicked(not_null<PeerListRow*> row) {
 
 InnerWidget::InnerWidget(
 	QWidget *parent,
-	not_null<Controller*> controller,
+	not_null<AbstractController*> controller,
 	not_null<UserData*> user)
 : RpWidget(parent)
 , _show(controller->uiShow())
@@ -203,11 +203,13 @@ InnerWidget::InnerWidget(
 	setContent(_list.data());
 	_listController->setDelegate(static_cast<PeerListDelegate*>(this));
 
-	_controller->searchFieldController()->queryValue(
-	) | rpl::on_next([this](QString &&query) {
-		peerListScrollToTop();
-		content()->searchQueryChanged(std::move(query));
-	}, lifetime());
+	if (const auto search = _controller->searchFieldController()) {
+		search->queryValue(
+		) | rpl::on_next([this](QString &&query) {
+			peerListScrollToTop();
+			content()->searchQueryChanged(std::move(query));
+		}, lifetime());
+	}
 }
 
 void InnerWidget::visibleTopBottomUpdated(
@@ -230,10 +232,10 @@ rpl::producer<Ui::ScrollToRequest> InnerWidget::scrollToRequests() const {
 
 int InnerWidget::desiredHeight() const {
 	auto desired = 0;
-	auto count = qMax(_user->commonChatsCount(), 1);
-	desired += qMax(count, _list->fullRowsCount())
+	auto count = std::max(_user->commonChatsCount(), 1);
+	desired += std::max(count, _list->fullRowsCount())
 		* st::infoCommonGroupsList.item.height;
-	return qMax(height(), desired);
+	return std::max(height(), desired);
 }
 
 object_ptr<InnerWidget::ListWidget> InnerWidget::setupList(

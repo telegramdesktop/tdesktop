@@ -38,7 +38,6 @@ public:
 		ShiftedDcId shiftedDcId);
 	~SessionPrivate();
 
-	[[nodiscard]] int32 getShiftedDcId() const;
 	void dcOptionsChanged();
 	void cdnConfigChanged();
 
@@ -46,7 +45,7 @@ public:
 	[[nodiscard]] QString transport() const;
 
 	void updateAuthKey();
-	void restartNow();
+	void restartNow(uint64 reInitGeneration);
 	void sendPingForce();
 	void tryToSend();
 
@@ -81,7 +80,7 @@ private:
 		qint32 errorCode);
 	void onConnected(not_null<AbstractConnection*> connection);
 	void onDisconnected(not_null<AbstractConnection*> connection);
-	void onSentSome(uint64 size);
+	void onSentSome(uint64 size, bool behindUnanswered);
 	void onReceivedSome();
 
 	void handleReceived();
@@ -116,7 +115,9 @@ private:
 
 	bool sendSecureRequest(
 		SerializedRequest &&request,
-		bool needAnyResponse);
+		bool needAnyResponse,
+		bool behindUnanswered);
+	[[nodiscard]] uint64 haveSentBytes() const;
 	mtpRequestId wasSent(mtpMsgId msgId) const;
 
 	struct OuterInfo {
@@ -129,11 +130,20 @@ private:
 		const mtpPrime *from,
 		const mtpPrime *end,
 		uint64 msgId,
-		OuterInfo info);
+		OuterInfo info,
+		int &unpackedBudget,
+		int gzipDepth);
 	[[nodiscard]] HandleResult handleBindResponse(
 		mtpMsgId requestMsgId,
 		const mtpBuffer &response);
-	mtpBuffer ungzip(const mtpPrime *from, const mtpPrime *end) const;
+	void queueResponse(
+		mtpBuffer &&reply,
+		mtpMsgId outerMsgId,
+		mtpRequestId requestId);
+	mtpBuffer ungzip(
+		const mtpPrime *from,
+		const mtpPrime *end,
+		int sizeLimit) const;
 	void handleMsgsStates(const QVector<MTPlong> &ids, const QByteArray &states);
 
 	// _sessionDataMutex must be locked for read.
@@ -166,10 +176,10 @@ private:
 	void checkAuthKey();
 	void authKeyChecked();
 	void destroyTemporaryKey();
+	void keyWasPossiblyDestroyed();
 	void clearUnboundKeyCreator();
 	void releaseKeyCreationOnFail();
 	void applyAuthKey(AuthKeyPtr &&encryptionKey);
-	[[nodiscard]] bool noMediaKeyWithExistingRegularKey() const;
 	bool destroyOldEnoughPersistentKey();
 
 	void setCurrentKeyId(uint64 newKeyId);
@@ -189,6 +199,7 @@ private:
 	int _state = DisconnectedState;
 
 	bool _needSessionReset = false;
+	bool _destroyAnswerQueued = false;
 
 	ConnectionPointer _connection;
 	std::vector<TestConnection> _testConnections;
@@ -218,6 +229,7 @@ private:
 
 	std::shared_ptr<SessionData> _sessionData;
 	std::unique_ptr<SessionOptions> _options;
+	uint64 _reInitGeneration = 0;
 	AuthKeyPtr _encryptionKey;
 	uint64 _keyId = 0;
 	uint64 _sessionId = 0;

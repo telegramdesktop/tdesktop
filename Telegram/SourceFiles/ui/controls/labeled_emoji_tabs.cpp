@@ -8,17 +8,21 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/labeled_emoji_tabs.h"
 
 #include "base/object_ptr.h"
-#include "ui/abstract_button.h"
 #include "ui/effects/ripple_animation.h"
-#include "ui/painter.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/scroll_area.h"
+#include "ui/abstract_button.h"
+#include "ui/painter.h"
+
 #include "styles/style_basic.h"
-#include "styles/style_boxes.h"
+#include "styles/style_compose_ai_box.h"
+#include "styles/style_labeled_emoji_tabs.h"
+#include "styles/style_widgets.h"
 
 #include <algorithm>
 #include <cmath>
 
+#include <QtGui/QContextMenuEvent>
 #include <QtGui/QMouseEvent>
 #include <QtWidgets/QApplication>
 
@@ -58,15 +62,18 @@ public:
 
 	void setSelected(bool selected);
 	void setExtraPadding(int extra);
+	void setContextMenuCallback(Fn<void(QPoint)> callback);
 	[[nodiscard]] const QString &id() const;
 
 protected:
 	void paintEvent(QPaintEvent *e) override;
+	void contextMenuEvent(QContextMenuEvent *e) override;
 	[[nodiscard]] QImage prepareRippleMask() const override;
 
 private:
 	const LabeledEmojiTab _descriptor;
 	std::unique_ptr<Text::CustomEmoji> _custom;
+	Fn<void(QPoint)> _contextMenuCallback;
 	bool _selected = false;
 	int _extraPadding = 0;
 
@@ -106,11 +113,12 @@ LabeledEmojiTabs::Button::Button(
 		{ .repaint = [this] { update(); } })
 	: nullptr) {
 	setCursor(style::cur_pointer);
+	setAccessibleName(_descriptor.label);
 	setNaturalWidth([&] {
 		const auto padding = st::aiComposeStyleButtonPadding;
 		const auto labelWidth = st::aiComposeStyleLabelFont->width(
 			_descriptor.label);
-		const auto emojiWidth = (_custom || _descriptor.emoji)
+		const auto emojiWidth = (_custom || _descriptor.emoji || _descriptor.icon)
 			? (Emoji::GetSizeLarge() / style::DevicePixelRatio())
 			: 0;
 		return padding.left()
@@ -139,7 +147,7 @@ const QString &LabeledEmojiTabs::Button::id() const {
 
 void LabeledEmojiTabs::Button::paintEvent(QPaintEvent *e) {
 	Painter p(this);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 
 	const auto radius = TabsRadius();
 	if (_selected) {
@@ -170,6 +178,7 @@ void LabeledEmojiTabs::Button::paintEvent(QPaintEvent *e) {
 				left + skip,
 				st::aiComposeStyleEmojiTop + skip,
 			},
+			.paused = !window()->isActiveWindow(),
 		});
 	} else if (_descriptor.emoji) {
 		const auto size = Emoji::GetSizeLarge() / style::DevicePixelRatio();
@@ -180,6 +189,13 @@ void LabeledEmojiTabs::Button::paintEvent(QPaintEvent *e) {
 			Emoji::GetSizeLarge(),
 			left,
 			st::aiComposeStyleEmojiTop);
+	} else if (_descriptor.icon) {
+		const auto &icon = _selected
+			? *_descriptor.iconActive
+			: *_descriptor.icon;
+		icon.paintInCenter(
+			p,
+			QRect(0, 0, width(), st::aiComposeStyleLabelTop));
 	}
 
 	p.setPen(_selected
@@ -203,6 +219,17 @@ QImage LabeledEmojiTabs::Button::prepareRippleMask() const {
 		const auto radius = TabsRadius();
 		p.drawRoundedRect(rect(), radius, radius);
 	});
+}
+
+void LabeledEmojiTabs::Button::setContextMenuCallback(
+		Fn<void(QPoint)> callback) {
+	_contextMenuCallback = std::move(callback);
+}
+
+void LabeledEmojiTabs::Button::contextMenuEvent(QContextMenuEvent *e) {
+	if (_contextMenuCallback) {
+		_contextMenuCallback(e->globalPos());
+	}
 }
 
 LabeledEmojiScrollTabs::DragScroll::DragScroll(
@@ -332,6 +359,18 @@ void LabeledEmojiTabs::setChangedCallback(Fn<void(int)> callback) {
 	_changed = std::move(callback);
 }
 
+void LabeledEmojiTabs::setContextMenuCallback(
+		Fn<void(int, QPoint)> callback) {
+	_contextMenu = std::move(callback);
+	for (auto i = 0; i != int(_buttons.size()); ++i) {
+		_buttons[i]->setContextMenuCallback([=](QPoint globalPos) {
+			if (_contextMenu) {
+				_contextMenu(i, globalPos);
+			}
+		});
+	}
+}
+
 void LabeledEmojiTabs::setActive(int index) {
 	if (index < -1 || index >= int(_buttons.size())) {
 		return;
@@ -420,7 +459,7 @@ rpl::producer<ScrollToRequest> LabeledEmojiTabs::requestShown() const {
 
 void LabeledEmojiTabs::paintEvent(QPaintEvent *e) {
 	Painter p(this);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(st::aiComposeStyleTabsBg);
 	const auto radius = TabsRadius();
@@ -488,11 +527,12 @@ LabeledEmojiScrollTabs::LabeledEmojiScrollTabs(
 		corner->setAttribute(Qt::WA_TransparentForMouseEvents);
 		corner->paintRequest() | rpl::on_next([=] {
 			auto p = QPainter(corner);
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			const auto width = corner->width();
-			const auto height = corner->height();
+			const auto height = corner->height()
+				+ (_paintBottomOuterCorners ? 0 : width);
 			auto mask = QPainterPath();
-			mask.addRect(0, 0, width, height);
+			mask.addRect(0, 0, width, corner->height());
 			auto rounded = QPainterPath();
 			if (left) {
 				rounded.addRoundedRect(0, 0, width * 2, height, width, width);
@@ -530,6 +570,11 @@ void LabeledEmojiScrollTabs::setChangedCallback(Fn<void(int)> callback) {
 	_inner->setChangedCallback(std::move(callback));
 }
 
+void LabeledEmojiScrollTabs::setContextMenuCallback(
+		Fn<void(int, QPoint)> callback) {
+	_inner->setContextMenuCallback(std::move(callback));
+}
+
 void LabeledEmojiScrollTabs::setActive(int index) {
 	_inner->setActive(index);
 }
@@ -543,10 +588,20 @@ void LabeledEmojiScrollTabs::setPaintOuterCorners(bool paint) {
 	_cornerRight->setVisible(paint);
 }
 
+void LabeledEmojiScrollTabs::setPaintBottomOuterCorners(bool paint) {
+	if (_paintBottomOuterCorners == paint) {
+		return;
+	}
+	_paintBottomOuterCorners = paint;
+	_cornerLeft->update();
+	_cornerRight->update();
+}
+
 void LabeledEmojiScrollTabs::scrollToActive() {
 	const auto index = _inner->_active;
 	if (index < 0 || index >= int(_inner->_buttons.size())) {
 		_scrollToActivePending = false;
+		_pendingScrollLeft.reset();
 		return;
 	}
 	const auto button = _inner->_buttons[index];
@@ -555,7 +610,21 @@ void LabeledEmojiScrollTabs::scrollToActive() {
 		return;
 	}
 	_scrollToActivePending = false;
+	_pendingScrollLeft.reset();
 	scrollToButton(button->x(), button->x() + button->width(), false);
+}
+
+int LabeledEmojiScrollTabs::scrollLeft() const {
+	return _scroll->scrollLeft();
+}
+
+void LabeledEmojiScrollTabs::setScrollLeft(int value) {
+	if (_scroll->width() <= 0) {
+		_pendingScrollLeft = value;
+		return;
+	}
+	_pendingScrollLeft.reset();
+	_scroll->scrollToX(std::max(0, value));
 }
 
 QString LabeledEmojiScrollTabs::currentId() const {
@@ -595,6 +664,8 @@ int LabeledEmojiScrollTabs::resizeGetHeight(int newWidth) {
 	}
 	if (_scrollToActivePending) {
 		scrollToActive();
+	} else if (_pendingScrollLeft) {
+		setScrollLeft(*_pendingScrollLeft);
 	}
 
 	updateFades();
@@ -634,7 +705,8 @@ void LabeledEmojiScrollTabs::scrollToButton(
 		return;
 	}
 	_scrollAnimation.start([=] {
-		_scroll->scrollToX(qRound(_scrollAnimation.value(target)));
+		const auto value = _scrollAnimation.value(target);
+		_scroll->scrollToX(int(base::SafeRound(value)));
 	}, scrollLeft, target, st::slideDuration, anim::sineInOut);
 }
 

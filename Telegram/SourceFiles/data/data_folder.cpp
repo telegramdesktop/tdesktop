@@ -7,26 +7,24 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_folder.h"
 
-#include "data/data_session.h"
+#include "apiwrap.h"
+#include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_histories.h"
-#include "data/data_changes.h"
-#include "dialogs/dialogs_key.h"
+#include "data/data_session.h"
 #include "dialogs/ui/dialogs_layout.h"
+#include "dialogs/dialogs_key.h"
 #include "history/history.h"
 #include "history/history_item.h"
-#include "ui/painter.h"
-#include "ui/text/text_options.h"
-#include "ui/text/text_utilities.h"
 #include "lang/lang_keys.h"
-#include "storage/storage_facade.h"
-#include "core/application.h"
-#include "core/core_settings.h"
 #include "main/main_account.h"
 #include "main/main_session.h"
 #include "mtproto/mtproto_config.h"
-#include "apiwrap.h"
-#include "mainwidget.h"
+#include "storage/storage_facade.h"
+#include "ui/text/text_options.h"
+#include "ui/text/text_utilities.h"
+#include "ui/painter.h"
+
 #include "styles/style_dialogs.h"
 
 namespace Data {
@@ -143,6 +141,13 @@ Folder::Folder(not_null<Session*> owner, FolderId id)
 	) | rpl::on_next([=] {
 		updateChatListEntryPostponed();
 	}, _lifetime);
+
+	Lang::Updated(
+	) | rpl::on_next([=] {
+		_name = tr::lng_archived_name(tr::now);
+		++_nameVersion;
+		updateChatListEntry();
+	}, _lifetime);
 }
 
 FolderId Folder::id() const {
@@ -173,7 +178,7 @@ void Folder::unregisterOne(not_null<History*> history) {
 }
 
 int Folder::chatListNameVersion() const {
-	return 1;
+	return _nameVersion;
 }
 
 void Folder::oneListMessageChanged(HistoryItem *from, HistoryItem *to) {
@@ -268,7 +273,7 @@ void Folder::paintUserpic(
 	p.setPen(Qt::NoPen);
 	p.setBrush(overrideBg ? *overrideBg : st::historyPeerArchiveUserpicBg);
 	{
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.drawEllipse(x, y, size, size);
 	}
 	if (size == st::defaultDialogRow.photoSize) {

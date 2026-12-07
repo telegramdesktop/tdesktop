@@ -7,8 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "history/view/media/history_view_file.h"
 #include "base/runtime_composer.h"
+#include "history/view/media/history_view_file.h"
 
 struct HistoryDocumentNamed;
 struct HistoryDocumentThumbed;
@@ -71,6 +71,8 @@ public:
 
 	QSize sizeForGroupingOptimal(int maxWidth, bool last) const override;
 	QSize sizeForGrouping(int width) const override;
+	int widenGroupingMaxWidth(int current, bool last) override;
+	int contributedMaxMonospaceWidth() const override;
 	void drawGrouped(
 		Painter &p,
 		const PaintContext &context,
@@ -88,6 +90,7 @@ public:
 
 	bool voiceProgressAnimationCallback(crl::time now);
 
+	void clickHandlerActiveChanged(const ClickHandlerPtr &p, bool active) override;
 	void clickHandlerPressedChanged(const ClickHandlerPtr &p, bool pressed) override;
 
 	void refreshParentId(not_null<HistoryItem*> realParent) override;
@@ -138,7 +141,9 @@ private:
 		Ui::BubbleRounding rounding) const;
 
 	void setStatusSize(int64 newSize, TimeId realDuration = 0) const;
-	bool updateStatusText() const; // returns showPause
+	bool updateStatusText(
+		std::optional<int> *voicePositionMs = nullptr) const; // returns showPause
+	[[nodiscard]] TextSelection transcribeHighlight(int positionMs) const;
 	[[nodiscard]] int thumbedLinkMaxWidth() const;
 
 	[[nodiscard]] bool downloadInCorner() const;
@@ -146,6 +151,10 @@ private:
 		Painter &p,
 		const PaintContext &context,
 		LayoutMode mode) const;
+	void paintPlaybackBlobs(
+		Painter &p,
+		const PaintContext &context,
+		QRect inner) const;
 	[[nodiscard]] TextState cornerDownloadTextState(
 		QPoint point,
 		StateRequest request,

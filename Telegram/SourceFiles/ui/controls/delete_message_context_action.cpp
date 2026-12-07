@@ -7,13 +7,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/controls/delete_message_context_action.h"
 
-#include "ui/widgets/menu/menu_action.h"
-#include "ui/effects/ripple_animation.h"
-#include "ui/painter.h"
-#include "lang/lang_keys.h"
 #include "base/call_delayed.h"
-#include "base/unixtime.h"
 #include "base/timer.h"
+#include "base/unixtime.h"
+#include "lang/lang_keys.h"
+#include "ui/effects/ripple_animation.h"
+#include "ui/widgets/menu/menu_action.h"
+#include "ui/painter.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_menu_icons.h"
 
@@ -29,9 +30,6 @@ public:
 		Fn<void()> callback,
 		Fn<void()> destroyByTimerCallback);
 
-	bool isEnabled() const override;
-	not_null<QAction*> action() const override;
-
 	void handleKeyPress(not_null<QKeyEvent*> e) override;
 
 private:
@@ -44,7 +42,6 @@ private:
 	void refreshAutoDeleteText();
 	void paint(Painter &p);
 
-	const not_null<QAction*> _dummyAction;
 	const style::Menu &_st;
 	const TimeId _destroyAt = 0;
 	const Fn<void()> _destroyByTimerCallback;
@@ -72,7 +69,6 @@ ActionWithTimer::ActionWithTimer(
 	Fn<void()> callback,
 	Fn<void()> destroyByTimerCallback)
 : ItemBase(parent, st)
-, _dummyAction(new QAction(parent))
 , _st(st)
 , _destroyAt(destroyAt)
 , _destroyByTimerCallback(destroyByTimerCallback)
@@ -199,14 +195,6 @@ void ActionWithTimer::prepare() {
 	update();
 }
 
-bool ActionWithTimer::isEnabled() const {
-	return true;
-}
-
-not_null<QAction*> ActionWithTimer::action() const {
-	return _dummyAction;
-}
-
 QPoint ActionWithTimer::prepareRippleStartPosition() const {
 	return mapFromGlobal(QCursor::pos());
 }
@@ -240,10 +228,8 @@ base::unique_qptr<Menu::ItemBase> DeleteMessageContextAction(
 		return base::make_unique_q<Menu::Action>(
 			menu,
 			menu->st(),
-			Menu::CreateAction(
-				menu,
-				tr::lng_context_delete_msg(tr::now),
-				std::move(callback)),
+			tr::lng_context_delete_msg(tr::now),
+			std::move(callback),
 			&st::menuIconDelete,
 			&st::menuIconDelete);
 	}

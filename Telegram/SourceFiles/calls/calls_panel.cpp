@@ -7,65 +7,70 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "calls/calls_panel.h"
 
+#include "apiwrap.h"
+#include "base/platform/base_platform_info.h"
+#include "base/event_filter.h"
+#include "base/power_save_blocker.h"
 #include "boxes/peers/replace_boost_box.h" // CreateUserpicsWithMoreBadge
-#include "calls/calls_panel_background.h"
-#include "data/data_photo.h"
-#include "data/data_session.h"
-#include "data/data_user.h"
-#include "data/data_file_origin.h"
-#include "data/data_photo_media.h"
-#include "data/data_cloud_file.h"
-#include "data/data_changes.h"
 #include "calls/group/calls_group_common.h"
 #include "calls/group/calls_group_invite_controller.h"
 #include "calls/ui/calls_device_menu.h"
 #include "calls/calls_emoji_fingerprint.h"
 #include "calls/calls_instance.h"
+#include "calls/calls_panel_background.h"
+#include "calls/calls_rate_call.h"
 #include "calls/calls_signal_bars.h"
 #include "calls/calls_userpic.h"
 #include "calls/calls_video_bubble.h"
 #include "calls/calls_video_incoming.h"
 #include "calls/calls_window.h"
-#include "ui/platform/ui_platform_window_title.h"
-#include "ui/widgets/call_button.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/labels.h"
-#include "ui/widgets/popup_menu.h"
-#include "ui/widgets/shadow.h"
-#include "ui/widgets/rp_window.h"
-#include "ui/layers/layer_manager.h"
-#include "ui/layers/generic_box.h"
-#include "ui/image/image.h"
-#include "ui/text/format_values.h"
-#include "ui/wrap/fade_wrap.h"
-#include "ui/wrap/padding_wrap.h"
-#include "ui/platform/ui_platform_utility.h"
-#include "ui/gl/gl_surface.h"
-#include "ui/gl/gl_shader.h"
-#include "ui/toast/toast.h"
-#include "ui/empty_userpic.h"
-#include "ui/emoji_config.h"
-#include "ui/painter.h"
-#include "ui/rect.h"
-#include "ui/integration.h"
 #include "core/application.h"
 #include "core/core_settings.h"
+#include "data/data_changes.h"
+#include "data/data_cloud_file.h"
+#include "data/data_file_origin.h"
+#include "data/data_photo.h"
+#include "data/data_photo_media.h"
+#include "data/data_session.h"
+#include "data/data_user.h"
 #include "lang/lang_keys.h"
 #include "main/session/session_show.h"
 #include "main/main_session.h"
-#include "apiwrap.h"
-#include "platform/platform_specific.h"
-#include "base/event_filter.h"
-#include "base/platform/base_platform_info.h"
-#include "base/power_save_blocker.h"
 #include "media/streaming/media_streaming_utility.h"
-#include "window/main_window.h"
-#include "window/window_controller.h"
+#include "platform/platform_specific.h"
+#include "ui/controls/call_button.h"
+#include "ui/controls/menu_volume_item.h"
+#include "ui/gl/gl_shader.h"
+#include "ui/gl/gl_surface.h"
+#include "ui/image/image.h"
+#include "ui/layers/generic_box.h"
+#include "ui/layers/layer_manager.h"
+#include "ui/platform/ui_platform_utility.h"
+#include "ui/platform/ui_platform_window_title.h"
+#include "ui/text/format_values.h"
+#include "ui/toast/toast.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/labels.h"
+#include "ui/widgets/popup_menu.h"
+#include "ui/widgets/rp_window.h"
+#include "ui/widgets/shadow.h"
+#include "ui/widgets/tooltip.h"
+#include "ui/wrap/fade_wrap.h"
+#include "ui/wrap/padding_wrap.h"
+#include "ui/emoji_config.h"
+#include "ui/empty_userpic.h"
+#include "ui/integration.h"
+#include "ui/painter.h"
+#include "ui/rect.h"
 #include "webrtc/webrtc_create_adm.h"
 #include "webrtc/webrtc_environment.h"
 #include "webrtc/webrtc_video_track.h"
+#include "window/main_window.h"
+#include "window/window_controller.h"
+#include "window/window_unlock_passcode_box.h"
+
 #include "styles/style_calls.h"
-#include "styles/style_chat.h"
+#include "styles/style_chat_helpers.h"
 
 #include <QtWidgets/QApplication>
 #include <QtGui/QWindow>
@@ -77,6 +82,7 @@ namespace {
 
 constexpr auto kHideControlsTimeout = 5 * crl::time(1000);
 constexpr auto kHideControlsQuickTimeout = 2 * crl::time(1000);
+constexpr auto kNameFadeDuration = crl::time(70);
 
 [[nodiscard]] QByteArray BatterySvg(
 		const QSize &s,
@@ -324,11 +330,14 @@ void Panel::initWindow() {
 		const auto buttonsWidth = buttonWidth * 4;
 		const auto inControls = (_fingerprint
 			&& _fingerprint->geometry().contains(widgetPoint))
+			|| pinOnTopRect().contains(widgetPoint)
 			|| QRect(
 				(widget()->width() - buttonsWidth) / 2,
 				_answerHangupRedial->y(),
 				buttonsWidth,
 				_answerHangupRedial->height()).contains(widgetPoint)
+			|| (_rateCall && _rateCall->geometry().contains(widgetPoint))
+			|| (_rateClose && _rateClose->geometry().contains(widgetPoint))
 			|| (!_outgoingPreviewInBody
 				&& _outgoingVideoBubble->geometry().contains(widgetPoint));
 		if (inControls) {
@@ -342,6 +351,12 @@ void Panel::initWindow() {
 
 	_window->maximizeRequests() | rpl::on_next([=](bool maximized) {
 		toggleFullScreen(maximized);
+	}, lifetime());
+
+	_window->controlsLayoutChanges(
+	) | rpl::on_next([=] {
+		// _pinOnTop geometry depends on _controls arrangement.
+		crl::on_main(this, [=] { updateControlsGeometry(); });
 	}, lifetime());
 	// Don't do that, it looks awful :(
 //#ifdef Q_OS_WIN
@@ -385,6 +400,14 @@ void Panel::initWidget() {
 }
 
 void Panel::initControls() {
+	if (!Platform::IsWayland()) {
+		createPinOnTop();
+	}
+
+	for (const auto &button : bottomButtons()) {
+		setupButtonTooltip(button);
+	}
+
 	_hangupShown = (_call->type() == Type::Outgoing);
 	_mute->entity()->setClickedCallback([=] {
 		if (_call) {
@@ -422,40 +445,7 @@ void Panel::initControls() {
 		}
 		_call->toggleCameraSharing(!_call->isSharingCamera());
 	});
-	_addPeople->entity()->setClickedCallback([=] {
-		if (!_call || _call->state() != Call::State::Established) {
-			uiShow()->showToast(tr::lng_call_error_add_not_started(tr::now));
-			return;
-		}
-		const auto call = _call;
-		const auto creating = std::make_shared<bool>();
-		const auto create = [=](std::vector<InviteRequest> users) {
-			if (*creating) {
-				return;
-			}
-			*creating = true;
-			const auto sharingLink = users.empty();
-			Core::App().calls().startOrJoinConferenceCall({
-				.show = sessionShow(),
-				.invite = std::move(users),
-				.sharingLink = sharingLink,
-				.migrating = true,
-				.muted = call->muted(),
-				.videoCapture = (call->isSharingVideo()
-					? call->peekVideoCapture()
-					: nullptr),
-				.videoCaptureScreenId = call->screenSharingDeviceId(),
-			});
-		};
-		const auto invite = crl::guard(call, [=](
-				std::vector<InviteRequest> users) {
-			create(std::move(users));
-		});
-		const auto share = crl::guard(call, [=] {
-			create({});
-		});
-		uiShow()->showBox(Group::PrepareInviteBox(call, invite, share));
-	});
+	_addPeople->entity()->setClickedCallback([=] { addPeople(); });
 
 	_updateDurationTimer.setCallback([this] {
 		if (_call) {
@@ -499,6 +489,47 @@ void Panel::initControls() {
 	_decline->finishAnimating();
 	_cancel->finishAnimating();
 	_screencast->finishAnimating();
+}
+
+void Panel::addPeople() {
+	if (::Window::ShowUnlockPasscodeBox(
+			uiShow(),
+			Group::DarkUnlockPasscodeBoxStyle(),
+			crl::guard(this, [=] { addPeople(); }))) {
+		return;
+	}
+	if (!_call || _call->state() != Call::State::Established) {
+		uiShow()->showToast(tr::lng_call_error_add_not_started(tr::now));
+		return;
+	}
+	const auto call = _call;
+	const auto creating = std::make_shared<bool>();
+	const auto create = [=](std::vector<InviteRequest> users) {
+		if (*creating) {
+			return;
+		}
+		*creating = true;
+		const auto sharingLink = users.empty();
+		Core::App().calls().startOrJoinConferenceCall({
+			.show = sessionShow(),
+			.invite = std::move(users),
+			.sharingLink = sharingLink,
+			.migrating = true,
+			.muted = call->muted(),
+			.videoCapture = (call->isSharingVideo()
+				? call->peekVideoCapture()
+				: nullptr),
+			.videoCaptureScreenId = call->screenSharingDeviceId(),
+		});
+	};
+	const auto invite = crl::guard(call, [=](
+			std::vector<InviteRequest> users) {
+		create(std::move(users));
+	});
+	const auto share = crl::guard(call, [=] {
+		create({});
+	});
+	uiShow()->showBox(Group::PrepareInviteBox(call, invite, share));
 }
 
 void Panel::initConferenceInvite() {
@@ -628,6 +659,16 @@ void Panel::refreshIncomingGeometry() {
 
 void Panel::reinitWithCall(Call *call) {
 	_callLifetime.destroy();
+	_rateNameFade.stop();
+	_rateCall = nullptr;
+	_rateClose = nullptr;
+	_rateNameSwapped = false;
+	_endedDuration = 0;
+	_rateEndedIconPosition = QPoint();
+	_name->setOpacity(1.);
+	_bodySt = _outgoingPreviewInBody
+		? &st::callBodyWithPreview
+		: &st::callBodyLayout;
 	_call = call;
 	const auto guard = gsl::finally([&] {
 		updateControlsShown();
@@ -993,10 +1034,17 @@ void Panel::showControls() {
 	Expects(_call != nullptr);
 
 	widget()->showChildren();
-	_decline->setVisible(_decline->toggled());
-	_cancel->setVisible(_cancel->toggled());
-	_screencast->setVisible(_screencast->toggled());
-	_addPeople->setVisible(_addPeople->toggled());
+	if (_pinOnTop) {
+		_pinOnTop->setVisible(!_fullScreenOrMaximized.current());
+	}
+	if (_rateCall) {
+		hideControlsForRating();
+	} else {
+		_decline->setVisible(_decline->toggled());
+		_cancel->setVisible(_cancel->toggled());
+		_screencast->setVisible(_screencast->toggled());
+		_addPeople->setVisible(_addPeople->toggled());
+	}
 
 	const auto shown = !_incomingFrameSize.isEmpty();
 	_incoming->widget()->setVisible(shown);
@@ -1084,6 +1132,16 @@ void Panel::showDevicesMenu(
 		&Core::App().mediaDevices(),
 		std::move(types),
 		chosen);
+	if (button == _audioDeviceToggle && !_call->conferenceInvite()) {
+		_devicesMenu->addSeparator();
+		Ui::AddVolumeAction(
+			_devicesMenu.get(),
+			_call->playbackVolume() / 200.,
+			crl::guard(_call, [call = _call](float64 value) {
+				call->setPlaybackVolume(base::SafeRound(value * 200));
+			}),
+			_devicesMenu->st().menu);
+	}
 	_devicesMenu->setForcedVerticalOrigin(
 		Ui::PopupMenu::VerticalOrigin::Bottom);
 	_devicesMenu->popup(button->mapToGlobal(QPoint())
@@ -1103,6 +1161,158 @@ void Panel::refreshOutgoingPreviewInBody(State state) {
 	_outgoingPreviewInBody = inBody;
 	_bodySt = inBody ? &st::callBodyWithPreview : &st::callBodyLayout;
 	updateControlsGeometry();
+}
+
+void Panel::showRateCall() {
+	Expects(_call != nullptr);
+	Expects(_rateCall == nullptr);
+
+	_call->takeRatingToPanel();
+	const auto local = int(_call->getDurationMs() / 1000);
+	_endedDuration = local ? local : _call->discardedDuration();
+	_bodySt = &st::callBodyWithPreview;
+
+	_rateCall = base::make_unique_q<RateCall>(widget());
+	_rateCall->ratingValue(
+	) | rpl::on_next([=](int rating) {
+		if (_call) {
+			_call->setRating(rating);
+		}
+	}, _rateCall->lifetime());
+	_rateClose = base::make_unique_q<EndCloseButton>(widget());
+
+	hideControlsForRating();
+	updateControlsGeometry();
+	updateTextColors();
+	updateStatusText(_call->state());
+
+	_rateCall->show();
+	_rateCall->showAnimated();
+	_rateClose->switchToClose(hangupCircleRect(), [=] { finishRateCall(); });
+
+	_rateNameFade.start([=] {
+		const auto value = _rateNameFade.value(1.);
+		if (!_rateNameSwapped && value >= 0.5) {
+			_rateNameSwapped = true;
+			_name->setText(tr::lng_call_ended_title(tr::now));
+			updateControlsGeometry();
+		}
+		_name->setOpacity(std::abs(2. * value - 1.));
+	}, 0., 1., 2 * kNameFadeDuration);
+
+	widget()->update();
+}
+
+void Panel::finishRateCall() {
+	if (_call) {
+		_call->finishRating();
+	}
+}
+
+void Panel::hideControlsForRating() {
+	_answerHangupRedial->hide();
+	_camera->hide();
+	if (_startVideo) {
+		_startVideo->hide();
+	}
+	_decline->hide(anim::type::instant);
+	_cancel->hide(anim::type::instant);
+	_screencast->hide(anim::type::instant);
+	_mute->hide(anim::type::instant);
+	_addPeople->hide(anim::type::instant);
+	if (_fingerprint) {
+		_fingerprint->hide();
+	}
+	if (_remoteAudioMute) {
+		_remoteAudioMute->hide();
+	}
+	if (_remoteLowBattery) {
+		_remoteLowBattery->hide();
+	}
+	hideButtonTooltip();
+}
+
+QRect Panel::hangupCircleRect() const {
+	const auto &st = st::callHangup;
+	return QRect(
+		_answerHangupRedial->x() + st.bgPosition.x(),
+		_answerHangupRedial->y() + st.bgPosition.y(),
+		st.bgSize,
+		st.bgSize);
+}
+
+QRect Panel::rateCloseRect() const {
+	const auto circle = hangupCircleRect();
+	const auto width = std::min(
+		st::callRateCloseWidth,
+		widget()->width() - 2 * st::callRateCloseSkip);
+	const auto height = st::callRateCloseHeight;
+	return QRect(
+		(widget()->width() - width) / 2,
+		circle.y() + (circle.height() - height) / 2,
+		width,
+		height);
+}
+
+void Panel::createPinOnTop() {
+	const auto wrap = _window->controlsWrap();
+	_pinOnTop = base::make_unique_q<Ui::IconButton>(
+		wrap ? wrap : widget().get(),
+		wrap ? st::callTitlePinOnTop : st::callPinOnTop);
+	const auto pinnedIcon = wrap
+		? &st::callTitlePinnedIcon
+		: &st::callPinnedOnTopIcon;
+	const auto pinnedIconOver = wrap
+		? &st::callTitlePinnedIconOver
+		: &st::callPinnedOnTopIcon;
+	const auto updateIcon = [=](bool pinned) {
+		_pinOnTop->setIconOverride(
+			pinned ? pinnedIcon : nullptr,
+			pinned ? pinnedIconOver : nullptr);
+	};
+	const auto pin = [=](bool pin) {
+		_window->setPinnedOnTop(pin);
+		updateIcon(pin);
+	};
+	updateIcon(_window->pinnedOnTop());
+
+	_fullScreenOrMaximized.value(
+	) | rpl::on_next([=](bool fullScreenOrMaximized) {
+		_pinOnTop->setVisible(!fullScreenOrMaximized);
+		if (!fullScreenOrMaximized) {
+			if (_unpinnedMaximized) {
+				_unpinnedMaximized = false;
+				pin(false);
+			}
+		} else if (_window->pinnedOnTop()) {
+			if (_window->unpinFromTopMaximized()) {
+				_unpinnedMaximized = true;
+			} else {
+				pin(false);
+			}
+		}
+	}, _pinOnTop->lifetime());
+
+	_pinOnTop->setClickedCallback([=] {
+		const auto now = !_window->pinnedOnTop();
+		pin(now);
+		uiShow()->showToast({
+			.text = { now
+				? tr::lng_call_window_pinned_on_top(tr::now)
+				: tr::lng_call_window_unpinned_on_top(tr::now) },
+			.iconLottie = now ? u"toast/pin"_q : u"toast/unpin"_q,
+			.iconLottieSize = st::toastLottieIconSize,
+		});
+	});
+}
+
+QRect Panel::pinOnTopRect() const {
+	if (!_pinOnTop || _pinOnTop->isHidden()) {
+		return QRect();
+	}
+	return QRect(
+		_pinOnTop->mapTo(widget().get(), QPoint()),
+		_pinOnTop->size());
 }
 
 void Panel::toggleFullScreen(bool fullscreen) {
@@ -1140,9 +1350,13 @@ void Panel::updateControlsShown() {
 	const auto shown = !_incoming
 		|| _incoming->widget()->isHidden()
 		|| _controlsShownForce
+		|| _rateCall
 		|| !_hideControlsRequested;
 	if (_controlsShown != shown) {
 		_controlsShown = shown;
+		if (!shown) {
+			hideButtonTooltip();
+		}
 		_controlsShownAnimation.start([=] {
 			updateControlsGeometry();
 		}, shown ? 0. : 1., shown ? 1. : 0., st::slideDuration);
@@ -1160,19 +1374,23 @@ void Panel::updateControlsGeometry() {
 	const auto shown = _controlsShownAnimation.value(
 		_controlsShown ? 1. : 0.);
 	if (_fingerprint) {
-#ifndef Q_OS_MAC
+#ifndef Q_OS_MACOS
 		const auto controlsGeometry = _window->controlsGeometry();
 		const auto halfWidth = widget()->width() / 2;
+		const auto controlsWidth = controlsGeometry.width()
+			+ ((_pinOnTop && !_pinOnTop->isHidden())
+				? _pinOnTop->width()
+				: 0);
 		const auto minLeft = (controlsGeometry.center().x() < halfWidth)
-			? (controlsGeometry.width() + st::callFingerprintTop)
+			? (controlsWidth + st::callFingerprintTop)
 			: 0;
 		const auto minRight = (controlsGeometry.center().x() >= halfWidth)
-			? (controlsGeometry.width() + st::callFingerprintTop)
+			? (controlsWidth + st::callFingerprintTop)
 			: 0;
 		_incoming->setControlsAlignment(minLeft
 			? style::al_left
 			: style::al_right);
-#else // !Q_OS_MAC
+#else // !Q_OS_MACOS
 		const auto minLeft = 0;
 		const auto minRight = 0;
 #endif // _controls
@@ -1187,6 +1405,20 @@ void Panel::updateControlsGeometry() {
 			_fingerprint->moveToRight(std::max(desired, minRight), top);
 		}
 	}
+	if (_pinOnTop) {
+		if (_window->controlsWrap()) {
+			const auto controls = _window->controlsGeometry();
+			const auto onTheLeft = (controls.center().x()
+				< widget()->width() / 2);
+			_pinOnTop->move(
+				(onTheLeft
+					? (controls.x() + controls.width())
+					: (controls.x() - _pinOnTop->width())),
+				controls.y());
+		} else {
+			_pinOnTop->moveToRight(0, 0);
+		}
+	}
 	const auto innerHeight = std::max(widget()->height(), st::callHeightMin);
 	const auto innerWidth = widget()->width() - 2 * st::callInnerPadding;
 	const auto availableTop = st::callFingerprintTop
@@ -1195,25 +1427,34 @@ void Panel::updateControlsGeometry() {
 	const auto available = widget()->height()
 		- st::callBottomControlsHeight
 		- availableTop;
+	const auto bodyContentHeight = _bodySt->height
+		+ (_conferenceParticipants
+			? (_bodySt->participantsTop - _bodySt->statusTop)
+			: 0);
 	const auto bodyPreviewSizeMax = st::callOutgoingPreviewMin
 		+ ((st::callOutgoingPreview
 			- st::callOutgoingPreviewMin)
 			* (innerHeight - st::callHeightMin)
 			/ (st::callHeight - st::callHeightMin));
+	const auto bodyPreviewHeightMax = std::max(
+		available - bodyContentHeight - 3 * st::callOutgoingPreviewSkipMin,
+		st::callOutgoingPreviewMin.height());
 	const auto bodyPreviewSize = QSize(
 		std::min(
 			bodyPreviewSizeMax.width(),
 			std::min(innerWidth, st::callOutgoingPreviewMax.width())),
-		std::min(
+		std::min({
 			bodyPreviewSizeMax.height(),
-			st::callOutgoingPreviewMax.height()));
-	const auto bodyContentHeight = _bodySt->height
-		+ (_conferenceParticipants
-			? (_bodySt->participantsTop - _bodySt->statusTop)
-			: 0);
+			st::callOutgoingPreviewMax.height(),
+			bodyPreviewHeightMax,
+		}));
+	const auto rateHeight = _rateCall
+		? (st::callRateSkip + st::callRateHeight)
+		: 0;
 	const auto contentHeight = bodyContentHeight
+		+ rateHeight
 		+ (_outgoingPreviewInBody ? bodyPreviewSize.height() : 0);
-	const auto remainingHeight = available - contentHeight;
+	const auto remainingHeight = std::max(available - contentHeight, 0);
 	const auto skipHeight = remainingHeight
 		/ (_outgoingPreviewInBody ? 3 : 2);
 
@@ -1234,13 +1475,19 @@ void Panel::updateControlsGeometry() {
 		_bodySt->muteSize,
 		_bodySt->muteStroke);
 
-	if (_name->naturalWidth() > innerWidth) {
-		_name->resizeToWidth(innerWidth);
-	}
+	_name->resizeToNaturalWidth(innerWidth);
 	_name->moveToLeft(
 		(widget()->width() - _name->width()) / 2,
 		_bodyTop + _bodySt->nameTop);
 	updateStatusGeometry();
+
+	if (_rateCall) {
+		_rateCall->setGeometry(
+			(widget()->width() - st::callRateWidth) / 2,
+			_bodyTop + bodyContentHeight + st::callRateSkip,
+			st::callRateWidth,
+			RateCall::Height());
+	}
 
 	if (_remoteAudioMute) {
 		_remoteAudioMute->moveToLeft(
@@ -1274,6 +1521,10 @@ void Panel::updateControlsGeometry() {
 	}
 
 	updateHangupGeometry();
+	if (_rateClose) {
+		_rateClose->setGeometry(rateCloseRect());
+	}
+	updateButtonTooltipGeometry();
 }
 
 void Panel::updateOutgoingVideoBubbleGeometry() {
@@ -1317,9 +1568,148 @@ void Panel::updateHangupGeometry() {
 }
 
 void Panel::updateStatusGeometry() {
-	_status->moveToLeft(
-		(widget()->width() - _status->width()) / 2,
-		_bodyTop + _bodySt->statusTop);
+	if (widget()->size().isEmpty()) {
+		return;
+	}
+	const auto &icon = st::callRateEndedIcon;
+	const auto showIcon = (_rateCall && _endedDuration > 0);
+	const auto skip = showIcon
+		? (icon.width() + st::callRateEndedSkip)
+		: 0;
+	_status->resizeToNaturalWidth(
+		widget()->width() - 2 * st::callInnerPadding - skip);
+	const auto top = _bodyTop + _bodySt->statusTop;
+	const auto left = (widget()->width() - _status->width() - skip) / 2;
+	_status->moveToLeft(left + skip, top);
+	_rateEndedIconPosition = showIcon
+		? QPoint(left, top + (_status->height() - icon.height()) / 2)
+		: QPoint();
+}
+
+auto Panel::bottomButtons() const
+-> std::vector<not_null<Ui::CallButton*>> {
+	auto result = std::vector<not_null<Ui::CallButton*>>{
+		_answerHangupRedial.get(),
+		_decline->entity(),
+		_cancel->entity(),
+		_screencast->entity(),
+		_camera.get(),
+		_mute->entity(),
+		_addPeople->entity(),
+	};
+	if (_startVideo) {
+		result.push_back(_startVideo.get());
+	}
+	return result;
+}
+
+void Panel::refreshButtonLabelsShown() {
+	auto shown = true;
+	for (const auto &button : bottomButtons()) {
+		if (!button->textFits()) {
+			shown = false;
+			break;
+		}
+	}
+	if (_buttonLabelsShown == shown) {
+		return;
+	}
+	_buttonLabelsShown = shown;
+	for (const auto &button : bottomButtons()) {
+		button->setLabelShown(shown);
+	}
+	if (shown) {
+		hideButtonTooltip();
+	}
+}
+
+void Panel::setupButtonTooltip(not_null<Ui::CallButton*> button) {
+	button->textFitsValue() | rpl::on_next([=] {
+		refreshButtonLabelsShown();
+	}, button->lifetime());
+
+	const auto over = button->lifetime().make_state<bool>(false);
+	button->events(
+	) | rpl::on_next([=](not_null<QEvent*> e) {
+		const auto type = e->type();
+		if (type == QEvent::Enter) {
+			// Enter events may come from widget destructors,
+			// in that case sync-showing tooltip crashes the whole thing.
+			*over = true;
+			crl::on_main(button, [=] {
+				if (*over) {
+					showButtonTooltip(button);
+				}
+			});
+		} else if (type == QEvent::Leave) {
+			*over = false;
+			crl::on_main(button, [=] {
+				if (!*over && _buttonTooltipFor == button) {
+					hideButtonTooltip();
+				}
+			});
+		}
+	}, button->lifetime());
+}
+
+void Panel::showButtonTooltip(not_null<Ui::CallButton*> button) {
+	hideButtonTooltip();
+	if (_buttonLabelsShown || !_controlsShown || button->isHidden()) {
+		return;
+	}
+	const auto label = Ui::CreateChild<Ui::FlatLabel>(
+		widget().get(),
+		button->textValue(),
+		st::groupCallNiceTooltipLabel);
+	label->naturalWidthValue() | rpl::on_next([=](int width) {
+		label->resizeToWidth(width);
+		updateButtonTooltipGeometry();
+	}, label->lifetime());
+	_buttonTooltip.create(
+		widget().get(),
+		object_ptr<Ui::RpWidget>::fromRaw(label),
+		st::groupCallNiceTooltip);
+	const auto raw = _buttonTooltip.data();
+	const auto weak = base::make_weak(raw);
+	raw->setAttribute(Qt::WA_TransparentForMouseEvents);
+	raw->setHiddenCallback([=] {
+		delete weak.get();
+	});
+	raw->raise();
+	_buttonTooltipFor = button;
+	updateButtonTooltipGeometry();
+	raw->toggleAnimated(true);
+}
+
+void Panel::hideButtonTooltip() {
+	_buttonTooltipFor = nullptr;
+	if (_buttonTooltip) {
+		_buttonTooltip.release()->toggleAnimated(false);
+	}
+}
+
+void Panel::updateButtonTooltipGeometry() {
+	if (!_buttonTooltip) {
+		return;
+	} else if (!_buttonTooltipFor || _buttonTooltipFor->isHidden()) {
+		hideButtonTooltip();
+		return;
+	}
+	const auto button = _buttonTooltipFor.data();
+	const auto geometry = QRect(
+		button->mapTo(widget().get(), QPoint()),
+		button->size());
+	const auto countPosition = [=](QSize size) {
+		const auto skip = st::callInnerPadding;
+		const auto left = std::clamp(
+			geometry.center().x() - size.width() / 2,
+			skip,
+			std::max(widget()->width() - skip - size.width(), skip));
+		return QPoint(
+			left,
+			geometry.y() - st::groupCallNiceTooltipTop - size.height());
+	};
+	_buttonTooltip->pointAt(geometry, RectPart::Top, countPosition);
 }
 
 void Panel::paint(QRect clip) {
@@ -1344,6 +1734,18 @@ void Panel::paint(QRect clip) {
 		}
 	}
 
+	if (_rateCall && !_rateEndedIconPosition.isNull()) {
+		const auto fg = st::callName.textFg;
+		const auto color = (_background
+			? _background->textColorOverride(fg)
+			: std::optional<QColor>()).value_or(fg->c);
+		st::callRateEndedIcon.paint(
+			p,
+			_rateEndedIconPosition,
+			widget()->width(),
+			color);
+	}
+
 	if (_incoming && _incoming->widget()->isHidden()) {
 		_call->videoIncoming()->markFrameShown();
 	}
@@ -1351,13 +1753,20 @@ void Panel::paint(QRect clip) {
 
 bool Panel::handleClose() const {
 	if (_call) {
-		if (_call->state() == Call::State::WaitingUserConfirmation
+		if (_call->ratingInPanel()) {
+			_call->finishRating();
+		} else if (_call->state() == Call::State::WaitingUserConfirmation
 			|| _call->state() == Call::State::Busy
 			|| _call->state() == Call::State::Starting
 			|| _call->state() == Call::State::WaitingIncoming) {
 			_call->hangup();
 		} else {
 			window()->hide();
+			if (Platform::IsWayland()) {
+				if (const auto handle = window()->windowHandle()) {
+					handle->destroy();
+				}
+			}
 		}
 		return true;
 	}
@@ -1385,6 +1794,13 @@ void Panel::stateChanged(State state) {
 	const auto isWaitingUser = (state == State::WaitingUserConfirmation);
 	_window->togglePowerSaveBlocker(!isBusy && !isWaitingUser);
 
+	if (!_rateCall
+		&& _call->ratingRequested()
+		&& !window()->isHidden()
+		&& (state == State::Ended || state == State::EndedByOtherDevice)) {
+		showRateCall();
+	}
+
 	if ((state != State::HangingUp)
 		&& (state != State::MigrationHangingUp)
 		&& (state != State::Ended)
@@ -1398,6 +1814,8 @@ void Panel::stateChanged(State state) {
 				widget(),
 				st::callStartVideo);
 			_startVideo->show();
+			_startVideo->setLabelShown(_buttonLabelsShown);
+			setupButtonTooltip(_startVideo.get());
 			_startVideo->setText(tr::lng_call_start_video());
 			_startVideo->setAccessibleName(tr::lng_call_start_video(tr::now));
 			_startVideo->clicks() | rpl::map_to(true) | rpl::start_to_stream(
@@ -1472,6 +1890,9 @@ void Panel::refreshAnswerHangupRedialLabel() {
 
 void Panel::updateStatusText(State state) {
 	auto statusText = [this, state]() -> QString {
+		if (_rateCall && _endedDuration > 0) {
+			return Ui::FormatDurationText(_endedDuration);
+		}
 		switch (state) {
 		case State::Starting:
 		case State::WaitingInit:
@@ -1509,15 +1930,31 @@ void Panel::updateStatusText(State state) {
 }
 
 void Panel::updateTextColors() {
+	const auto statusFg = _rateCall
+		? st::callName.textFg
+		: st::callStatus.textFg;
 	if (!_background) {
 		_name->setTextColorOverride(std::nullopt);
-		_status->setTextColorOverride(std::nullopt);
+		_status->setTextColorOverride(_rateCall
+			? std::make_optional(statusFg->c)
+			: std::nullopt);
+		if (_rateCall) {
+			_rateCall->setTextColorOverride(std::nullopt);
+		}
 		return;
 	}
 	_name->setTextColorOverride(
 		_background->textColorOverride(st::callName.textFg));
-	_status->setTextColorOverride(
-		_background->textColorOverride(st::callStatus.textFg));
+	auto status = _background->textColorOverride(statusFg);
+	if (_rateCall && !status) {
+		status = statusFg->c;
+	}
+	_status->setTextColorOverride(status);
+	if (_rateCall) {
+		_rateCall->setTextColorOverride(
+			_background->textColorOverride(st::callRateTitle.textFg));
+		_rateCall->setCardOverlay(_background->cardOverlay());
+	}
 }
 
 void Panel::startDurationUpdateTimer(crl::time currentDuration) {

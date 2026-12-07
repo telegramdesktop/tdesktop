@@ -7,6 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_premium.h"
 
+#include "api/api_premium.h"
+#include "apiwrap.h"
+#include "base/unixtime.h"
 #include "boxes/premium_preview_box.h"
 #include "boxes/sticker_set_box.h"
 #include "chat_helpers/stickers_lottie.h" // LottiePlayerFromDocument.
@@ -14,32 +17,31 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/click_handler_types.h"
 #include "core/local_url_handlers.h" // Core::TryConvertUrlToLocal.
 #include "core/ui_integration.h" // TextContext.
+#include "data/stickers/data_custom_emoji.h" // SerializeCustomEmojiId.
+#include "data/stickers/data_stickers.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_emoji_statuses.h"
 #include "data/data_peer_values.h"
 #include "data/data_session.h"
-#include "data/stickers/data_custom_emoji.h" // SerializeCustomEmojiId.
-#include "data/stickers/data_stickers.h"
 #include "history/view/media/history_view_sticker.h" // EmojiSize.
 #include "history/view/media/history_view_sticker_player.h"
-#include "info/info_wrap_widget.h" // Info::Wrap.
 #include "info/profile/info_profile_values.h"
 #include "info/settings/info_settings_widget.h" // SectionCustomTopBarData.
+#include "info/info_wrap_widget.h" // Info::Wrap.
 #include "lang/lang_keys.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "settings/sections/settings_main.h"
+#include "settings/sections/settings_premium_common.h"
 #include "settings/settings_builder.h"
 #include "settings/settings_common_session.h"
-#include "ui/abstract_button.h"
-#include "ui/basic_click_handlers.h"
+#include "ui/controls/swipe_handler.h"
+#include "ui/controls/swipe_handler_data.h"
 #include "ui/effects/gradient.h"
 #include "ui/effects/premium_graphics.h"
 #include "ui/effects/premium_stars_colored.h"
 #include "ui/effects/premium_top_bar.h"
-#include "ui/controls/swipe_handler.h"
-#include "ui/controls/swipe_handler_data.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/format_values.h"
 #include "ui/text/text_utilities.h"
@@ -51,6 +53,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/wrap/padding_wrap.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
+#include "ui/abstract_button.h"
+#include "ui/basic_click_handlers.h"
 #include "ui/new_badges.h"
 #include "ui/painter.h"
 #include "ui/power_saving.h"
@@ -58,15 +62,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
 #include "window/window_session_controller_link_info.h"
-#include "base/unixtime.h"
-#include "apiwrap.h"
-#include "api/api_premium.h"
+
 #include "styles/style_chat_helpers.h"
-#include "styles/style_menu_icons.h"
-#include "styles/style_premium.h"
 #include "styles/style_info.h"
 #include "styles/style_layers.h"
+#include "styles/style_menu_icons.h"
+#include "styles/style_premium.h"
 #include "styles/style_settings.h"
+#include "styles/style_settings_premium.h"
 #include "styles/style_widgets.h"
 
 namespace Settings {
@@ -216,7 +219,7 @@ struct Data {
 } // namespace Ref
 
 struct Entry {
-	const style::icon *icon;
+	const style::icon *icon = nullptr;
 	rpl::producer<QString> title;
 	rpl::producer<QString> description;
 	PremiumFeature section = PremiumFeature::DoubleLimits;
@@ -258,6 +261,7 @@ using Order = std::vector<QString>;
 		u"business"_q,
 		u"effects"_q,
 		u"ai_compose"_q,
+		u"rich_formatting"_q,
 	};
 }
 
@@ -477,7 +481,15 @@ using Order = std::vector<QString>;
 				tr::lng_premium_summary_subtitle_ai_compose(),
 				tr::lng_premium_summary_about_ai_compose(),
 				PremiumFeature::AiCompose,
-				true,
+			},
+		},
+		{
+			u"rich_formatting"_q,
+			Entry{
+				&st::settingsPremiumIconRich,
+				tr::lng_premium_summary_subtitle_rich_formatting(),
+				tr::lng_premium_summary_about_rich_formatting(),
+				PremiumFeature::RichFormatting,
 			},
 		},
 	};
@@ -1045,6 +1057,8 @@ void TopBarWithSticker::resizeEvent(QResizeEvent *e) {
 		return tr::lng_premium_summary_subtitle_no_forwards(tr::now);
 	} else if (key == u"ai_compose"_q) {
 		return tr::lng_premium_summary_subtitle_ai_compose(tr::now);
+	} else if (key == u"rich_formatting"_q) {
+		return tr::lng_premium_summary_subtitle_rich_formatting(tr::now);
 	}
 	return QString();
 }
@@ -1131,90 +1145,16 @@ void AddSummaryPremium(
 		const QString &ref,
 		Fn<void(PremiumFeature)> buttonCallback,
 		std::shared_ptr<PremiumState> state) {
-	const auto &stDefault = st::settingsButton;
-	const auto &stLabel = st::defaultFlatLabel;
-	const auto iconSize = st::settingsPremiumIconDouble.size();
-	const auto &titlePadding = st::settingsPremiumRowTitlePadding;
-	const auto &descriptionPadding = st::settingsPremiumRowAboutPadding;
-
 	auto entryMap = EntryMap();
 	auto iconContainers = std::vector<Ui::AbstractButton*>();
 	iconContainers.reserve(int(entryMap.size()));
 
 	const auto addRow = [&](const QString &key, Entry &entry) {
-		const auto labelAscent = stLabel.style.font->ascent;
-		const auto button = Ui::CreateChild<Ui::SettingsButton>(
-			content.get(),
-			rpl::single(QString()));
-
-		const auto label = content->add(
-			object_ptr<Ui::FlatLabel>(
-				content,
-				std::move(entry.title) | rpl::map(tr::bold),
-				stLabel),
-			titlePadding);
-		label->setAttribute(Qt::WA_TransparentForMouseEvents);
-		const auto description = content->add(
-			object_ptr<Ui::FlatLabel>(
-				content,
-				std::move(entry.description),
-				st::boxDividerLabel),
-			descriptionPadding);
-		description->setAttribute(Qt::WA_TransparentForMouseEvents);
-
-		if (entry.newBadge) {
-			Ui::NewBadge::AddAfterLabel(content, label);
-		}
-		const auto dummy = Ui::CreateChild<Ui::AbstractButton>(content.get());
-		dummy->setAttribute(Qt::WA_TransparentForMouseEvents);
-
-		content->sizeValue(
-		) | rpl::on_next([=](const QSize &s) {
-			dummy->resize(s.width(), iconSize.height());
-		}, dummy->lifetime());
-
-		label->geometryValue(
-		) | rpl::on_next([=](const QRect &r) {
-			dummy->moveToLeft(0, r.y() + (r.height() - labelAscent));
-		}, dummy->lifetime());
-
-		rpl::combine(
-			content->widthValue(),
-			label->heightValue(),
-			description->heightValue()
-		) | rpl::on_next([=,
-			topPadding = titlePadding,
-			bottomPadding = descriptionPadding](
-				int width,
-				int topHeight,
-				int bottomHeight) {
-			button->resize(
-				width,
-				topPadding.top()
-					+ topHeight
-					+ topPadding.bottom()
-					+ bottomPadding.top()
-					+ bottomHeight
-					+ bottomPadding.bottom());
-		}, button->lifetime());
-		label->topValue(
-		) | rpl::on_next([=, padding = titlePadding.top()](int top) {
-			button->moveToLeft(0, top - padding);
-		}, button->lifetime());
-		const auto arrow = Ui::CreateChild<Ui::IconButton>(
-			button,
-			st::backButton);
-		arrow->setIconOverride(
-			&st::settingsPremiumArrow,
-			&st::settingsPremiumArrowOver);
-		arrow->setAttribute(Qt::WA_TransparentForMouseEvents);
-		button->sizeValue(
-		) | rpl::on_next([=](const QSize &s) {
-			const auto &point = st::settingsPremiumArrowShift;
-			arrow->moveToRight(
-				-point.x(),
-				point.y() + (s.height() - arrow->height()) / 2);
-		}, arrow->lifetime());
+		const auto [button, icon] = AddPremiumSummaryRow(
+			content,
+			std::move(entry.title),
+			std::move(entry.description),
+			entry.newBadge);
 
 		const auto section = entry.section;
 		button->setClickedCallback([=] { buttonCallback(section); });
@@ -1223,7 +1163,7 @@ void AddSummaryPremium(
 			state->featureButtons[key] = button;
 		}
 
-		iconContainers.push_back(dummy);
+		iconContainers.push_back(icon);
 	};
 
 	auto icons = std::vector<const style::icon *>();
@@ -1249,41 +1189,7 @@ void AddSummaryPremium(
 		SendScreenShow(controller, mtpOrder, ref);
 	}
 
-	content->resizeToWidth(content->height());
-
-	// Icons.
-	Assert(iconContainers.size() > 2);
-	const auto from = iconContainers.front()->y();
-	const auto to = iconContainers.back()->y() + iconSize.height();
-	auto gradient = QLinearGradient(0, 0, 0, to - from);
-	gradient.setStops(Ui::Premium::FullHeightGradientStops());
-	for (auto i = 0; i < int(icons.size()); i++) {
-		const auto &iconContainer = iconContainers[i];
-
-		const auto pointTop = iconContainer->y() - from;
-		const auto pointBottom = pointTop + iconContainer->height();
-		const auto ratioTop = pointTop / float64(to - from);
-		const auto ratioBottom = pointBottom / float64(to - from);
-
-		auto resultGradient = QLinearGradient(
-			QPointF(),
-			QPointF(0, pointBottom - pointTop));
-
-		resultGradient.setColorAt(
-			.0,
-			anim::gradient_color_at(gradient, ratioTop));
-		resultGradient.setColorAt(
-			.1,
-			anim::gradient_color_at(gradient, ratioBottom));
-
-		const auto brush = QBrush(resultGradient);
-		AddButtonIcon(
-			iconContainer,
-			stDefault,
-			{ .icon = icons[i], .backgroundBrush = brush });
-	}
-
-	Ui::AddSkip(content, descriptionPadding.bottom());
+	AddPremiumSummaryIcons(content, iconContainers, icons);
 }
 
 void BuildPremiumSectionContent(
@@ -1299,19 +1205,8 @@ void BuildPremiumSectionContent(
 				state->ref,
 				state->radioGroup);
 
-			auto buttonCallback = [controller, state](PremiumFeature section) {
-				if (state->setPaused) {
-					state->setPaused(true);
-				}
-				const auto hidden = crl::guard(
-					(QObject*)controller->widget(),
-					[state] {
-						if (state->setPaused) {
-							state->setPaused(false);
-						}
-					});
-
-				ShowPremiumPreviewToBuy(controller, section, hidden);
+			auto buttonCallback = [controller](PremiumFeature section) {
+				ShowPremiumPreviewToBuy(controller, section, nullptr);
 			};
 			AddSummaryPremium(
 				ctx.container,
@@ -1350,7 +1245,6 @@ public:
 
 private:
 	void setupContent();
-	void setupSwipeBack();
 
 	std::shared_ptr<PremiumState> _state;
 
@@ -1375,7 +1269,7 @@ Premium::Premium(
 	.radioGroup = std::make_shared<Ui::RadiobuttonGroup>(),
 })) {
 	setupContent();
-	setupSwipeBack();
+	SetupSectionSwipeBack(this, &_showBack);
 	controller->session().api().premium().reload();
 }
 
@@ -1399,46 +1293,6 @@ void Premium::setStepDataReference(std::any &data) {
 		) | rpl::map_to(true);
 		_wrap = std::move(my->wrapValue);
 	}
-}
-
-void Premium::setupSwipeBack() {
-	using namespace Ui::Controls;
-
-	auto swipeBackData = lifetime().make_state<SwipeBackResult>();
-
-	auto update = [=](SwipeContextData data) {
-		if (data.translation > 0) {
-			if (!swipeBackData->callback) {
-				(*swipeBackData) = SetupSwipeBack(
-					this,
-					[]() -> std::pair<QColor, QColor> {
-						return {
-							st::historyForwardChooseBg->c,
-							st::historyForwardChooseFg->c,
-						};
-					});
-			}
-			swipeBackData->callback(data);
-			return;
-		} else if (swipeBackData->lifetime) {
-			(*swipeBackData) = {};
-		}
-	};
-
-	auto init = [=](int, Qt::LayoutDirection direction) {
-		return (direction == Qt::RightToLeft)
-			? DefaultSwipeBackHandlerFinishData([=] {
-				_showBack.fire({});
-			})
-			: SwipeHandlerFinishData();
-	};
-
-	SetupSwipeHandler({
-		.widget = this,
-		.scroll = v::null,
-		.update = std::move(update),
-		.init = std::move(init),
-	});
 }
 
 void Premium::setupContent() {
@@ -1561,6 +1415,8 @@ base::weak_qptr<Ui::RpWidget> Premium::createPinnedToTop(
 				.clickContextOther = clickContextOther,
 				.title = std::move(title),
 				.about = std::move(about),
+				.use3dStar = true,
+				.showFinished = _showFinished.events(),
 			});
 	}();
 	_state->setPaused = [=](bool paused) {
@@ -1569,6 +1425,10 @@ base::weak_qptr<Ui::RpWidget> Premium::createPinnedToTop(
 			_subscribe->setGlarePaused(paused);
 		}
 	};
+	controller()->boxShownValue(
+	) | rpl::on_next([=](bool shown) {
+		_state->setPaused(shown);
+	}, content->lifetime());
 
 	_wrap.value(
 	) | rpl::on_next([=](Info::Wrap wrap) {
@@ -1728,35 +1588,11 @@ base::weak_qptr<Ui::RpWidget> Premium::createPinnedToBottom(
 		callback(0);
 	}
 
-	_showFinished.events(
-	) | rpl::take(1) | rpl::on_next([=] {
-		_subscribe->startGlareAnimation();
-	}, _subscribe->lifetime());
-
-	content->widthValue(
-	) | rpl::on_next([=](int width) {
-		const auto padding = st::settingsPremiumButtonPadding;
-		_subscribe->resizeToWidth(width - padding.left() - padding.right());
-	}, _subscribe->lifetime());
-
-	rpl::combine(
-		_subscribe->heightValue(),
-		Data::AmPremiumValue(session),
-		session->premiumPossibleValue()
-	) | rpl::on_next([=](
-			int buttonHeight,
-			bool premium,
-			bool premiumPossible) {
-		const auto padding = st::settingsPremiumButtonPadding;
-		const auto finalHeight = !premiumPossible
-			? 0
-			: !premium
-			? (padding.top() + buttonHeight + padding.bottom())
-			: 0;
-		content->resize(content->width(), finalHeight);
-		_subscribe->moveToLeft(padding.left(), padding.top());
-		_subscribe->setVisible(!premium && premiumPossible);
-	}, _subscribe->lifetime());
+	SetupPinnedSubscribeButton(
+		content,
+		_subscribe,
+		session,
+		_showFinished.events());
 
 	return base::make_weak(not_null<Ui::RpWidget*>{ content });
 }
@@ -1815,6 +1651,7 @@ void ShowPremium(not_null<::Main::Session*> session, const QString &ref) {
 void ShowPremium(
 		not_null<Window::SessionController*> controller,
 		const QString &ref) {
+	controller->window().activate();
 	if (!controller->session().premiumPossible()) {
 		controller->show(Box(PremiumUnavailableBox));
 		return;
@@ -2028,6 +1865,7 @@ not_null<Ui::GradientButton*> CreateSubscribeButton(
 			Settings::ShowPremium(window, computeRef());
 			return;
 		}
+		window->window().activate();
 		const auto url = computeBotUrl ? computeBotUrl() : QString();
 		if (!url.isEmpty()) {
 			const auto local = Core::TryConvertUrlToLocal(url);
@@ -2082,6 +1920,214 @@ not_null<Ui::GradientButton*> CreateSubscribeButton(
 	return result;
 }
 
+PremiumSummaryRow AddPremiumSummaryRow(
+		not_null<Ui::VerticalLayout*> content,
+		rpl::producer<QString> title,
+		rpl::producer<QString> about,
+		bool newBadge) {
+	const auto &stLabel = st::defaultFlatLabel;
+	const auto iconSize = st::settingsPremiumIconDouble.size();
+	const auto &titlePadding = st::settingsPremiumRowTitlePadding;
+	const auto &descriptionPadding = st::settingsPremiumRowAboutPadding;
+
+	const auto labelAscent = stLabel.style.font->ascent;
+	const auto button = Ui::CreateChild<Ui::SettingsButton>(
+		content.get(),
+		rpl::single(QString()));
+
+	const auto label = content->add(
+		object_ptr<Ui::FlatLabel>(
+			content,
+			std::move(title) | rpl::map(tr::bold),
+			stLabel),
+		titlePadding);
+	label->setAttribute(Qt::WA_TransparentForMouseEvents);
+	const auto description = content->add(
+		object_ptr<Ui::FlatLabel>(
+			content,
+			std::move(about),
+			st::boxDividerLabel),
+		descriptionPadding);
+	description->setAttribute(Qt::WA_TransparentForMouseEvents);
+
+	if (newBadge) {
+		Ui::NewBadge::AddAfterLabel(content, label);
+	}
+	const auto dummy = Ui::CreateChild<Ui::AbstractButton>(content.get());
+	dummy->setAttribute(Qt::WA_TransparentForMouseEvents);
+
+	content->sizeValue(
+	) | rpl::on_next([=](const QSize &s) {
+		dummy->resize(s.width(), iconSize.height());
+	}, dummy->lifetime());
+
+	label->geometryValue(
+	) | rpl::on_next([=](const QRect &r) {
+		dummy->moveToLeft(0, r.y() + (r.height() - labelAscent));
+	}, dummy->lifetime());
+
+	rpl::combine(
+		content->widthValue(),
+		label->heightValue(),
+		description->heightValue()
+	) | rpl::on_next([=,
+		topPadding = titlePadding,
+		bottomPadding = descriptionPadding](
+			int width,
+			int topHeight,
+			int bottomHeight) {
+		button->resize(
+			width,
+			topPadding.top()
+				+ topHeight
+				+ topPadding.bottom()
+				+ bottomPadding.top()
+				+ bottomHeight
+				+ bottomPadding.bottom());
+	}, button->lifetime());
+	label->topValue(
+	) | rpl::on_next([=, padding = titlePadding.top()](int top) {
+		button->moveToLeft(0, top - padding);
+	}, button->lifetime());
+	const auto arrow = Ui::CreateChild<Ui::IconButton>(
+		button,
+		st::backButton);
+	arrow->setIconOverride(
+		&st::settingsPremiumArrow,
+		&st::settingsPremiumArrowOver);
+	arrow->setAttribute(Qt::WA_TransparentForMouseEvents);
+	button->sizeValue(
+	) | rpl::on_next([=](const QSize &s) {
+		const auto &point = st::settingsPremiumArrowShift;
+		arrow->moveToRight(
+			-point.x(),
+			point.y() + (s.height() - arrow->height()) / 2);
+	}, arrow->lifetime());
+
+	return { .button = button, .icon = dummy };
+}
+
+void AddPremiumSummaryIcons(
+		not_null<Ui::VerticalLayout*> content,
+		const std::vector<Ui::AbstractButton*> &iconContainers,
+		const std::vector<const style::icon*> &icons) {
+	const auto &stDefault = st::settingsButton;
+	const auto iconSize = st::settingsPremiumIconDouble.size();
+	const auto &descriptionPadding = st::settingsPremiumRowAboutPadding;
+
+	content->resizeToWidth(content->height());
+
+	Assert(iconContainers.size() > 2);
+	const auto from = iconContainers.front()->y();
+	const auto to = iconContainers.back()->y() + iconSize.height();
+	auto gradient = QLinearGradient(0, 0, 0, to - from);
+	gradient.setStops(Ui::Premium::FullHeightGradientStops());
+	for (auto i = 0; i < int(icons.size()); i++) {
+		const auto &iconContainer = iconContainers[i];
+
+		const auto pointTop = iconContainer->y() - from;
+		const auto pointBottom = pointTop + iconContainer->height();
+		const auto ratioTop = pointTop / float64(to - from);
+		const auto ratioBottom = pointBottom / float64(to - from);
+
+		auto resultGradient = QLinearGradient(
+			QPointF(),
+			QPointF(0, pointBottom - pointTop));
+
+		resultGradient.setColorAt(
+			.0,
+			anim::gradient_color_at(gradient, ratioTop));
+		resultGradient.setColorAt(
+			.1,
+			anim::gradient_color_at(gradient, ratioBottom));
+
+		const auto brush = QBrush(resultGradient);
+		AddButtonIcon(
+			iconContainer,
+			stDefault,
+			{ .icon = icons[i], .backgroundBrush = brush });
+	}
+
+	Ui::AddSkip(content, descriptionPadding.bottom());
+}
+
+void SetupPinnedSubscribeButton(
+		not_null<Ui::RpWidget*> parent,
+		not_null<Ui::GradientButton*> button,
+		not_null<::Main::Session*> session,
+		rpl::producer<> showFinished) {
+	std::move(showFinished) | rpl::take(1) | rpl::on_next([=] {
+		button->startGlareAnimation();
+	}, button->lifetime());
+
+	parent->widthValue(
+	) | rpl::on_next([=](int width) {
+		const auto padding = st::settingsPremiumButtonPadding;
+		button->resizeToWidth(width - padding.left() - padding.right());
+	}, button->lifetime());
+
+	rpl::combine(
+		button->heightValue(),
+		Data::AmPremiumValue(session),
+		session->premiumPossibleValue()
+	) | rpl::on_next([=](
+			int buttonHeight,
+			bool premium,
+			bool premiumPossible) {
+		const auto padding = st::settingsPremiumButtonPadding;
+		const auto finalHeight = !premiumPossible
+			? 0
+			: !premium
+			? (padding.top() + buttonHeight + padding.bottom())
+			: 0;
+		parent->resize(parent->width(), finalHeight);
+		button->moveToLeft(padding.left(), padding.top());
+		button->setVisible(!premium && premiumPossible);
+	}, button->lifetime());
+}
+
+void SetupSectionSwipeBack(
+		not_null<Ui::RpWidget*> section,
+		not_null<rpl::event_stream<>*> showBack) {
+	using namespace Ui::Controls;
+
+	auto swipeBackData = section->lifetime().make_state<SwipeBackResult>();
+
+	auto update = [=](SwipeContextData data) {
+		if (data.translation > 0) {
+			if (!swipeBackData->callback) {
+				(*swipeBackData) = SetupSwipeBack(
+					section,
+					[]() -> std::pair<QColor, QColor> {
+						return {
+							st::historyForwardChooseBg->c,
+							st::historyForwardChooseFg->c,
+						};
+					});
+			}
+			swipeBackData->callback(data);
+			return;
+		} else if (swipeBackData->lifetime) {
+			(*swipeBackData) = {};
+		}
+	};
+
+	auto init = [=](Ui::Controls::SwipeHandlerInitData data) {
+		return (data.direction == Qt::RightToLeft)
+			? DefaultSwipeBackHandlerFinishData([=] {
+				showBack->fire({});
+			})
+			: SwipeHandlerFinishData();
+	};
+
+	SetupSwipeHandler({
+		.widget = section,
+		.scroll = v::null,
+		.update = std::move(update),
+		.init = std::move(init),
+	});
+}
+
 std::vector<PremiumFeature> PremiumFeaturesOrder(
 		not_null<::Main::Session*> session) {
 	const auto mtpOrder = session->appConfig().get<Order>(
@@ -2134,6 +2180,8 @@ std::vector<PremiumFeature> PremiumFeaturesOrder(
 			return PremiumFeature::NoForwards;
 		} else if (s == u"ai_compose"_q) {
 			return PremiumFeature::AiCompose;
+		} else if (s == u"rich_formatting"_q) {
+			return PremiumFeature::RichFormatting;
 		}
 		return PremiumFeature::kCount;
 	}) | ranges::views::filter([](PremiumFeature type) {

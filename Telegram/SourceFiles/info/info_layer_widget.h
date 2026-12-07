@@ -7,8 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "ui/layers/layer_widget.h"
 #include "media/player/media_player_float.h"
+#include "ui/layers/layer_widget.h"
 
 namespace Window {
 class SessionController;
@@ -41,8 +41,10 @@ public:
 		const Window::SectionShow &params) override;
 
 	bool closeByOutsideClick() const override;
+	bool closeByBackButton() override;
 
 	static int MinimalSupportedWidth();
+	[[nodiscard]] static QSize MaxVisibleSize(QSize parent);
 
 	~LayerWidget();
 
@@ -70,6 +72,7 @@ private:
 
 	void setupHeightConsumers();
 	void setContentHeight(int height);
+	void unregisterActiveLayerSection();
 	[[nodiscard]] QRect countGeometry(int newWidth);
 
 	not_null<Window::SessionController*> _controller;

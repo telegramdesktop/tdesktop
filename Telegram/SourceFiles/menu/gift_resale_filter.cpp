@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/ripple_animation.h"
 #include "ui/text/text_custom_emoji.h"
 #include "ui/painter.h"
+
 #include "styles/style_credits.h" // giftBoxResaleColorSize
 #include "styles/style_media_player.h" // mediaPlayerMenuCheck
 
@@ -57,7 +58,7 @@ GiftResaleFilterAction::GiftResaleFilterAction(
 	const Text::MarkedContext &context,
 	QString iconEmojiData,
 	const style::icon *icon)
-: Action(parent, st, new QAction(parent), icon, icon)
+: Action(parent, st, QString(), nullptr, icon, icon)
 , _iconEmoji(iconEmojiData.isEmpty()
 	? nullptr
 	: context.customEmojiFactory(

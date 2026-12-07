@@ -8,8 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/timer.h"
-#include "data/data_message_reaction_id.h"
 #include "data/stickers/data_custom_emoji.h"
+#include "data/data_message_reaction_id.h"
 
 namespace Calls {
 class GroupCall;
@@ -109,7 +109,6 @@ public:
 		Effects,
 	};
 	[[nodiscard]] const std::vector<Reaction> &list(Type type) const;
-	[[nodiscard]] const std::vector<MyTagInfo> &myTagsInfo() const;
 	[[nodiscard]] const QString &myTagTitle(const ReactionId &id) const;
 	[[nodiscard]] ReactionId favoriteId() const;
 	[[nodiscard]] const Reaction *favorite() const;
@@ -222,8 +221,6 @@ private:
 
 	void recentUpdated();
 	void defaultUpdated();
-	void myTagsUpdated();
-	void tagsUpdated();
 	void effectsUpdated();
 
 	[[nodiscard]] std::optional<Reaction> resolveById(const ReactionId &id);
@@ -405,6 +402,9 @@ public:
 
 	void add(const ReactionId &id, bool addToRecent);
 	void remove(const ReactionId &id);
+	bool removeFromParticipant(
+		not_null<PeerData*> participant,
+		const ReactionId &knownReaction);
 	bool change(
 		const QVector<MTPReactionCount> &list,
 		const QVector<MTPMessagePeerReaction> &recent,

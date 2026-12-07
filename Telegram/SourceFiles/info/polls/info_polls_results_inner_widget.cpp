@@ -7,27 +7,27 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/polls/info_polls_results_inner_widget.h"
 
-#include "info/polls/info_polls_results_widget.h"
-#include "lang/lang_keys.h"
+#include "base/unixtime.h"
+#include "boxes/peer_list_box.h"
 #include "core/ui_integration.h"
 #include "data/data_peer.h"
 #include "data/data_poll.h"
 #include "data/data_session.h"
-#include "ui/controls/peer_list_dummy.h"
-#include "ui/widgets/buttons.h"
-#include "ui/wrap/vertical_layout.h"
-#include "ui/wrap/slide_wrap.h"
-#include "ui/text/text_utilities.h"
-#include "ui/vertical_list.h"
-#include "ui/painter.h"
-#include "base/unixtime.h"
-#include "boxes/peer_list_box.h"
-#include "main/main_session.h"
 #include "history/history.h"
 #include "history/history_item.h"
-#include "styles/style_boxes.h"
-#include "styles/style_layers.h"
+#include "info/polls/info_polls_results_widget.h"
+#include "lang/lang_keys.h"
+#include "main/main_session.h"
+#include "ui/controls/peer_list_dummy.h"
+#include "ui/text/text_utilities.h"
+#include "ui/widgets/buttons.h"
+#include "ui/wrap/slide_wrap.h"
+#include "ui/wrap/vertical_layout.h"
+#include "ui/painter.h"
+#include "ui/vertical_list.h"
+
 #include "styles/style_info.h"
+#include "styles/style_layers.h"
 #include "styles/style_polls.h"
 
 namespace Info::Polls {
@@ -554,7 +554,9 @@ ListController *CreateAnswerRows(
 		context,
 		answer.option);
 
-	const auto percent = answer.votes * 100 / poll->totalVoters;
+	const auto percent = (poll->totalVoters > 0)
+		? (int64(answer.votes) * 100 / poll->totalVoters)
+		: 0;
 	const auto phrase = poll->quiz()
 		? tr::lng_polls_answers_count
 		: tr::lng_polls_votes_count;
@@ -745,7 +747,7 @@ int InnerWidget::desiredHeight() const {
 	//auto count = qMax(_user->commonChatsCount(), 1);
 	//desired += qMax(count, _list->fullRowsCount())
 	//	* st::infoCommonGroupsList.item.height;
-	return qMax(height(), desired);
+	return std::max(height(), desired);
 }
 
 void InnerWidget::setupContent() {

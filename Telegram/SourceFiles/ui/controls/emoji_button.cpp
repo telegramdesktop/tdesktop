@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/radial_animation.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/painter.h"
+
 #include "styles/style_chat_helpers.h"
 
 namespace Ui {
@@ -65,7 +66,7 @@ void EmojiButton::paintEvent(QPaintEvent *e) {
 		p.setPen(pen);
 		p.setBrush(Qt::NoBrush);
 
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		if (loadingState.arcLength < RadialState::kFull) {
 			p.drawArc(inner, loadingState.arcFrom, loadingState.arcLength);
 		} else {

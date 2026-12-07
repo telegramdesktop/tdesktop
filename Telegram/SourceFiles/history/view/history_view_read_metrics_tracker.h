@@ -7,16 +7,29 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "api/api_read_metrics.h"
 #include "base/timer.h"
 
 class PeerData;
 class HistoryItem;
 
+namespace Main {
+class Session;
+} // namespace Main
+
 namespace HistoryView {
+
+[[nodiscard]] Api::EventSurface ChatReadSurface(not_null<PeerData*> peer);
+
+// The channel post a read or an action is about: a channel's own post, or
+// elsewhere the source of a forwarded channel post. Nothing for the rest.
+[[nodiscard]] std::optional<FullMsgId> ReadSource(not_null<HistoryItem*> item);
 
 class ReadMetricsTracker final {
 public:
-	explicit ReadMetricsTracker(not_null<PeerData*> peer);
+	using TagResolver = Fn<Api::ReadMetricTag(not_null<HistoryItem*>)>;
+
+	ReadMetricsTracker(not_null<Main::Session*> session, TagResolver tag);
 	~ReadMetricsTracker();
 
 	void startBatch(int visibleTop, int visibleBottom);
@@ -24,30 +37,33 @@ public:
 	void endBatch();
 	void registerActivity();
 	void setScreenActive(bool active);
-	void pauseTracking();
-	void resumeTracking();
+	void refreshTags();
 
 private:
+	// The part of a post on screen in the last batch.
+	struct Seen {
+		int top = 0;
+		int bottom = 0;
+		int baseHeight = 0;
+		FullMsgId source;
+		Api::ReadMetricTag tag;
+	};
 	struct TrackedItem {
 		uint64 viewId = 0;
-		crl::time entryGraceStart = 0;
-		crl::time trackingStarted = 0;
 		crl::time lastUpdate = 0;
+		crl::time exitStart = 0; // Out of view since, 0 while in view.
 		crl::time totalInView = 0;
 		crl::time activeInView = 0;
-		int seenTop = std::numeric_limits<int>::max();
-		int seenBottom = 0;
-		int maxItemHeight = 0;
+		std::vector<std::pair<int, int>> seenRanges; // Sorted, disjoint.
+		int maxBaseHeight = 0;
 		int maxViewportHeight = 0;
-		bool entryGracePending = false;
-		bool exitGracePending = false;
-		crl::time exitGraceStart = 0;
+		FullMsgId source;
+		Api::ReadMetricTag tag;
 	};
 
-	void onTimeout();
 	void sync(crl::time now);
-	void processTransitions(crl::time now, crl::time activeUntil);
-	void accumulate(crl::time now, crl::time activeUntil);
+	void apply(crl::time now);
+	void see(TrackedItem &tracked, const Seen &seen) const;
 	void refreshPaused(crl::time now);
 	void restartTimer();
 	[[nodiscard]] crl::time activeUntil() const;
@@ -56,23 +72,24 @@ private:
 		crl::time from,
 		crl::time till,
 		crl::time activeUntil) const;
-	void finalize(MsgId msgId, const TrackedItem &tracked);
+	void finalize(const TrackedItem &tracked);
 	void finalizeAll();
-	[[nodiscard]] static bool ShouldTrack(not_null<HistoryItem*> item);
 
-	const not_null<PeerData*> _peer;
-	base::flat_map<MsgId, TrackedItem> _tracked;
-	base::flat_set<MsgId> _currentlyVisible;
+	const not_null<Main::Session*> _session;
+	const TagResolver _tag;
+	base::flat_map<FullMsgId, TrackedItem> _tracked;
+	base::flat_map<FullMsgId, Seen> _visible;
+	base::flat_set<FullMsgId> _parked; // Capped without input, in view.
+	int _viewportHeight = 0;
 	crl::time _batchNow = 0;
 	int _batchViewportHeight = 0;
 	int _batchVisibleTop = 0;
 	int _batchVisibleBottom = 0;
-	base::flat_set<MsgId> _batchVisible;
+	base::flat_map<FullMsgId, Seen> _batchVisible;
 	crl::time _lastActivity = 0;
 	bool _appActive = true;
 	bool _screenActive = true;
 	bool _paused = false;
-	crl::time _pausedSince = 0;
 	base::Timer _timer;
 	rpl::lifetime _lifetime;
 

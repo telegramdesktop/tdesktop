@@ -16,6 +16,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 class QLockFile;
 
+namespace Test {
+
+// Defined in test/test_popup_hold.cpp, so core includes no test/ header.
+[[nodiscard]] bool KeepPopupsOnDeactivate();
+
+} // namespace Test
+
 namespace Core {
 
 extern const char kOptionDeadlockDetector[];
@@ -43,6 +50,17 @@ public:
 	void refreshGlobalProxy();
 
 	void postponeCall(FnMut<void()> &&callable);
+
+	// Test-agent-only seam: runs every pending postponed call, and any
+	// calls they queue, regardless of loop-nesting tags. No-op without
+	// the -testagent switch. Call only from a top-level event context.
+	void drainPostponedCalls();
+
+	// Test-agent-only seam: while set, postponed calls queue but never
+	// run at event unwinds. The harness brackets synthetic dispatch with
+	// it and then drains explicitly. No-op without the -testagent switch.
+	void setPostponedCallsDeferred(bool deferred);
+
 	bool notify(QObject *receiver, QEvent *e) override;
 
 	template <typename Callable>
@@ -69,15 +87,17 @@ protected:
 	bool event(QEvent *e) override;
 
 private:
-	typedef QPair<QLocalSocket*, QByteArray> LocalClient;
+	struct LocalClient {
+		QLocalSocket *socket = nullptr;
+		QByteArray buffer;
+		bool externalUrlReceived = false;
+	};
 	typedef QList<LocalClient> LocalClients;
 
 	struct PostponedCall {
 		int loopNestingLevel = 0;
 		FnMut<void()> callable;
 	};
-
-	bool notifyOrInvoke(QObject *receiver, QEvent *e);
 
 	void closeApplication(); // will be done in aboutToQuit()
 	void checkForQuit(); // will be done in exec()
@@ -104,6 +124,7 @@ private:
 	void socketWritten(qint64 bytes);
 	void socketReading();
 	void newInstanceConnected();
+	int stopRunningInstance();
 
 	void readClients();
 	void removeClients();
@@ -114,6 +135,7 @@ private:
 	int _loopNestingLevel = 0;
 	std::vector<int> _previousLoopNestingLevels;
 	std::vector<PostponedCall> _postponedCalls;
+	bool _postponedCallsDeferred = false;
 
 	std::unique_ptr<Application> _application;
 
@@ -134,6 +156,8 @@ private:
 	rpl::event_stream<> _widgetUpdateRequests;
 
 	std::unique_ptr<QThread> _deadlockDetector;
+
+	rpl::lifetime _lifetime;
 
 };
 

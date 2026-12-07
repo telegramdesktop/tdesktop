@@ -29,16 +29,25 @@ public:
 
 	void moveLine(const QPoint &position);
 	void setCanvasRect(const QRect &rect);
-	void setVisible(bool visible);
+	void setVisible(
+		bool visible,
+		anim::type animated = anim::type::instant);
+	void setColor(const QColor &color);
+	void setToolSelectionVisible(bool visible);
 	bool preventHandleKeyPress() const;
 
 	rpl::producer<Brush> saveBrushRequests() const;
+	rpl::producer<> toolClicks() const;
 
 private:
 	void paintSizeControl(QPainter &p);
 	void rebuildPalette();
 	void updateToolButtonsGeometry();
 	void updateToolSelection(bool animated);
+	void setRowVisible(bool visible);
+	[[nodiscard]] QRect rowRect() const;
+	[[nodiscard]] QImage grabRow() const;
+	void startRowFade(bool shown);
 	void setTool(Brush::Tool tool);
 	void storeCurrentBrush();
 	void updateColorButtonColor(const QColor &color, bool animated);
@@ -70,11 +79,15 @@ private:
 	const base::unique_qptr<Ui::RpWidget> _sizeControl;
 	const base::unique_qptr<Ui::RpWidget> _toolSelection;
 	std::vector<base::unique_qptr<Ui::AbstractButton>> _toolButtons;
+	const base::unique_qptr<Ui::RpWidget> _rowFade;
+	QImage _rowFadeImage;
+	bool _rowFadeShown = false;
 
 	struct {
 		int y = 0;
 		bool pressed = false;
 	} _sizeDown;
+	bool _toolSelectionSuppressed = false;
 	bool _sizeHoverAreaHovered = false;
 	bool _sizeControlHovered = false;
 	bool _sizeControlExpanded = false;
@@ -92,8 +105,10 @@ private:
 	Ui::Animations::Simple _sizeControlPositionAnimation;
 	Ui::Animations::Simple _colorButtonAnimation;
 	Ui::Animations::Simple _toolSelectionAnimation;
+	Ui::Animations::Simple _rowFadeAnimation;
 
 	rpl::event_stream<Brush> _saveBrushRequests;
+	rpl::event_stream<> _toolClicks;
 
 	std::vector<base::unique_qptr<Ui::ColorSample>> _paletteButtons;
 	base::unique_qptr<Ui::AbstractButton> _palettePlus;

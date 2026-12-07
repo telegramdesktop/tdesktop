@@ -59,7 +59,7 @@ enum class ValidateIconAnimations {
 
 struct GifSection {
 	DocumentData *document = nullptr;
-	EmojiPtr emoji;
+	EmojiPtr emoji = nullptr;
 
 	friend inline constexpr auto operator<=>(
 		GifSection,
@@ -70,7 +70,8 @@ struct GifSection {
 
 [[nodiscard]] std::vector<EmojiPtr> SearchEmoji(
 	const std::vector<QString> &query,
-	base::flat_set<EmojiPtr> &outResultSet);
+	base::flat_set<EmojiPtr> &outResultSet,
+	bool exact = false);
 
 struct StickerIcon {
 	explicit StickerIcon(uint64 setId);
@@ -98,6 +99,7 @@ struct StickerIcon {
 	mutable Ui::PeerUserpicView megagroupUserpic;
 	int pixw = 0;
 	int pixh = 0;
+	bool premiumRequired : 1 = false;
 	mutable rpl::lifetime lifetime;
 };
 
@@ -114,6 +116,10 @@ private:
 	rpl::lifetime _lifetime;
 
 };
+
+[[nodiscard]] bool MatchAllPreparedSearchWords(
+	const QStringList &titleWords,
+	const QStringList &searchWords);
 
 class StickersListFooter final : public TabbedSelector::InnerFooter {
 public:

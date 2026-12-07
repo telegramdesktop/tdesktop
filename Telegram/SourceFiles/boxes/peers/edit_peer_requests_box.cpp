@@ -6,31 +6,32 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/peers/edit_peer_requests_box.h"
+#include "boxes/peers/edit_peer_requests_box.h"
 
 #include "api/api_invite_links.h"
 #include "apiwrap.h"
 #include "base/unixtime.h"
-#include "boxes/peer_list_controllers.h"
 #include "boxes/peers/edit_participants_box.h" // SubscribeToMigration
 #include "boxes/peers/edit_peer_invite_link.h" // PrepareRequestedRowStatus
-#include "boxes/peers/edit_peer_requests_box.h"
+#include "boxes/peer_list_controllers.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "history/view/history_view_requests_bar.h" // kRecentRequestsLimit
+#include "info/requests_list/info_requests_list_widget.h"
 #include "info/info_controller.h"
 #include "info/info_memento.h"
-#include "info/requests_list/info_requests_list_widget.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "mtproto/sender.h"
 #include "ui/effects/ripple_animation.h"
+#include "ui/text/text_utilities.h"
 #include "ui/painter.h"
 #include "ui/round_rect.h"
-#include "ui/text/text_utilities.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_boxes.h"
 
 namespace {
@@ -105,13 +106,13 @@ QRect Row::elementGeometry(int element, int outerWidth) const {
 	switch (element) {
 	case kAcceptButton: {
 		const auto size = _delegate->rowAcceptButtonSize();
-		return QRect(st::requestAcceptPosition, size);
+		return QRect(st::communityRequestAcceptPosition, size);
 	} break;
 	case kRejectButton: {
 		const auto accept = _delegate->rowAcceptButtonSize();
 		const auto size = _delegate->rowRejectButtonSize();
 		return QRect(
-			(st::requestAcceptPosition
+			(st::communityRequestAcceptPosition
 				+ QPoint(accept.width() + st::requestButtonsSkip, 0)),
 			size);
 	} break;
@@ -145,7 +146,7 @@ void Row::elementAddRipple(
 			(element == kAcceptButton
 				? _delegate->rowAcceptButtonSize()
 				: _delegate->rowRejectButtonSize()),
-			st::buttonRadius);
+			st::requestsAcceptButton.height / 2);
 		ripple = std::make_unique<Ui::RippleAnimation>(
 			(element == kAcceptButton
 				? st::requestsAcceptButton.ripple
@@ -236,10 +237,18 @@ private:
 };
 
 RequestsBoxController::RowHelper::RowHelper(bool isGroup)
-: _acceptRect(st::buttonRadius, st::requestsAcceptButton.textBg)
-, _acceptRectOver(st::buttonRadius, st::requestsAcceptButton.textBgOver)
-, _rejectRect(st::buttonRadius, st::requestsRejectButton.textBg)
-, _rejectRectOver(st::buttonRadius, st::requestsRejectButton.textBgOver)
+: _acceptRect(
+	st::requestsAcceptButton.height / 2,
+	st::requestsAcceptButton.textBg)
+, _acceptRectOver(
+	st::requestsAcceptButton.height / 2,
+	st::requestsAcceptButton.textBgOver)
+, _rejectRect(
+	st::requestsAcceptButton.height / 2,
+	st::requestsRejectButton.textBg)
+, _rejectRectOver(
+	st::requestsAcceptButton.height / 2,
+	st::requestsRejectButton.textBgOver)
 , _acceptText(isGroup
 	? tr::lng_group_requests_add(tr::now)
 	: tr::lng_group_requests_add_channel(tr::now))
@@ -256,7 +265,7 @@ RequestsBoxController::RequestsBoxController(
 , _helper(std::make_unique<RowHelper>(!peer->isBroadcast()))
 , _peer(peer)
 , _api(&_peer->session().mtp()) {
-	setStyleOverrides(&st::requestsBoxList);
+	setStyleOverrides(&st::communityRequestsBoxList);
 	subscribeToMigration();
 }
 

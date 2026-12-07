@@ -7,25 +7,24 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "media/audio/media_audio.h"
 
-#include "media/audio/media_audio_ffmpeg_loader.h"
-#include "media/audio/media_child_ffmpeg_loader.h"
-#include "media/audio/media_audio_loaders.h"
-#include "media/audio/media_audio_track.h"
-#include "media/media_common.h"
-#include "media/streaming/media_streaming_utility.h"
-#include "webrtc/webrtc_environment.h"
+#include "core/application.h"
+#include "core/core_settings.h"
 #include "data/data_document.h"
 #include "data/data_file_origin.h"
 #include "data/data_session.h"
-#include "core/application.h"
-#include "core/core_settings.h"
 #include "main/main_session.h"
+#include "media/audio/media_audio_ffmpeg_loader.h"
+#include "media/audio/media_audio_loaders.h"
+#include "media/audio/media_audio_track.h"
+#include "media/audio/media_child_ffmpeg_loader.h"
+#include "media/streaming/media_streaming_utility.h"
+#include "media/media_audio_waveform.h"
+#include "media/media_common.h"
 #include "ui/chat/attach/attach_prepare.h"
+#include "webrtc/webrtc_environment.h"
 
 #include <al.h>
 #include <alc.h>
-
-#include <numeric>
 
 Q_DECLARE_METATYPE(AudioMsgId);
 Q_DECLARE_METATYPE(VoiceWaveform);
@@ -34,11 +33,11 @@ namespace {
 
 constexpr auto kSuppressRatioAll = 0.2;
 constexpr auto kSuppressRatioSong = 0.05;
-constexpr auto kWaveformCounterBufferSize = 256 * 1024;
 
 QMutex AudioMutex;
-ALCdevice *AudioDevice = nullptr;
-ALCcontext *AudioContext = nullptr;
+auto AudioDevice = (ALCdevice*)nullptr;
+auto AudioContext = (ALCcontext*)nullptr;
+auto AudioFrequency = Media::Player::kDefaultFrequency;
 Webrtc::DeviceResolvedId AudioDeviceLastUsedId{
 	.type = Webrtc::DeviceType::Playback
 };
@@ -52,7 +51,7 @@ namespace Media {
 namespace Audio {
 namespace {
 
-Player::Mixer *MixerInstance = nullptr;
+auto MixerInstance = (Player::Mixer*)nullptr;
 
 // Thread: Any.
 bool ContextErrorHappened() {
@@ -86,6 +85,7 @@ void DestroyPlaybackDevice() {
 		alcCloseDevice(AudioDevice);
 		AudioDevice = nullptr;
 	}
+	AudioFrequency = Player::kDefaultFrequency;
 }
 
 // Thread: Any. Must be locked: AudioMutex.
@@ -113,6 +113,10 @@ bool CreatePlaybackDevice() {
 		DestroyPlaybackDevice();
 		return false;
 	}
+
+	ALCint frequency = 0;
+	alcGetIntegerv(AudioDevice, ALC_FREQUENCY, 1, &frequency);
+	AudioFrequency = (frequency > 0) ? frequency : Player::kDefaultFrequency;
 
 	ALfloat v[] = { 0.f, 0.f, -1.f, 0.f, 1.f, 0.f };
 	alListener3f(AL_POSITION, 0.f, 0.f, 0.f);
@@ -147,8 +151,8 @@ void Start(not_null<Instance*> instance) {
 	qRegisterMetaType<AudioMsgId>();
 	qRegisterMetaType<VoiceWaveform>();
 
-	const auto loglevel = getenv("ALSOFT_LOGLEVEL");
-	LOG(("OpenAL Logging Level: %1").arg(loglevel ? loglevel : "(not set)"));
+	LOG(("OpenAL Logging Level: %1").arg(
+		qEnvironmentVariable("ALSOFT_LOGLEVEL", u"(not set)"_q)));
 
 	MixerInstance = new Player::Mixer(instance);
 }
@@ -192,6 +196,11 @@ bool AttachToDevice() {
 		}
 	});
 	return true;
+}
+
+// Thread: Any. Must be locked: AudioMutex.
+int DeviceFrequency() {
+	return AudioFrequency;
 }
 
 void ScheduleDetachFromDeviceSafe() {
@@ -283,6 +292,29 @@ void Mixer::Track::createStream(AudioMsgId::Type type) {
 	alGenBuffers(3, stream.buffers);
 }
 
+// The device may still have mixed samples queued for playback.
+ALint alGetSourceLatencyFrames(ALuint source, int32 frequency) {
+	static const auto hasSourceLatency = bool(
+		alIsExtensionPresent("AL_SOFT_source_latency"));
+	if (!hasSourceLatency) {
+		return 0;
+	}
+	static const auto getSourceLatency = reinterpret_cast<void(*)(
+			ALuint source,
+			ALenum param,
+			ALdouble *values
+		)>(alGetProcAddress("alGetSourcedvSOFT"));
+	if (!getSourceLatency) {
+		return 0;
+	}
+	ALdouble offsetLatency[2] = { 0., 0. };
+	getSourceLatency(
+		source,
+		alGetEnumValue("AL_SEC_OFFSET_LATENCY_SOFT"),
+		offsetLatency);
+	return ALint(std::max(offsetLatency[1], 0.) * frequency);
+}
+
 void Mixer::Track::destroyStream() {
 	if (isStreamCreated()) {
 		alDeleteBuffers(3, stream.buffers);
@@ -317,11 +349,11 @@ void Mixer::Track::reattach(AudioMsgId::Type type) {
 	alSourcei(
 		stream.source,
 		AL_SAMPLE_OFFSET,
-		qMax(withSpeed.position - withSpeed.bufferedPosition, 0LL));
+		std::max(withSpeed.position - withSpeed.bufferedPosition, 0LL));
 	if (!IsStopped(state.state)
 		&& (state.state != State::PausedAtEnd)
 		&& !state.waitingForData) {
-		alSourcef(stream.source, AL_GAIN, ComputeVolume(type));
+		alSourcef(stream.source, AL_GAIN, ComputeVolume(type) * volume);
 		alSourcePlay(stream.source);
 		if (IsPaused(state.state)) {
 			// We must always start the source if we want the AL_SAMPLE_OFFSET to be applied.
@@ -424,6 +456,7 @@ int Mixer::Track::getNotQueuedBufferIndex() {
 void Mixer::Track::setExternalData(
 		std::unique_ptr<ExternalSoundData> data) {
 	nextSpeed = speed = data ? data->speed : 1.;
+	volume = data ? data->volume : 1.;
 	externalData = std::move(data);
 }
 
@@ -627,7 +660,11 @@ void Mixer::resetFadeStartPosition(AudioMsgId::Type type, int positionInBuffered
 						|| IsStoppedAtEnd(track->state.state)));
 			positionInBuffered = stoppedAtEnd
 				? track->withSpeed.bufferedLength
-				: alSampleOffset;
+				: std::max<int64>(
+					alSampleOffset - alGetSourceLatencyFrames(
+						track->stream.source,
+						track->state.frequency),
+					-track->withSpeed.bufferedPosition);
 		} else {
 			positionInBuffered = 0;
 		}
@@ -759,6 +796,26 @@ void Mixer::setSpeedFromExternal(const AudioMsgId &audioId, float64 speed) {
 	}
 }
 
+// Thread: Main. Locks: AudioMutex.
+void Mixer::setVolumeFromExternal(
+		const AudioMsgId &audioId,
+		float64 volume) {
+	QMutexLocker lock(&AudioMutex);
+	const auto type = audioId.type();
+	const auto track = trackForType(type);
+	if (!track || track->state.id != audioId || track->volume == volume) {
+		return;
+	}
+	track->volume = volume;
+	if (track->isStreamCreated() && track->state.state == State::Playing) {
+		alSourcef(
+			track->stream.source,
+			AL_GAIN,
+			ComputeVolume(type) * volume);
+		checkCurrentALError(type);
+	}
+}
+
 Streaming::TimePoint Mixer::getExternalSyncTimePoint(
 		const AudioMsgId &audio) const {
 	Expects(audio.externalPlayId() != 0);
@@ -771,21 +828,6 @@ Streaming::TimePoint Mixer::getExternalSyncTimePoint(
 	if (track && track->state.id == audio && track->lastUpdateWhen > 0) {
 		result.trackTime = track->lastUpdatePosition;
 		result.worldTime = track->lastUpdateWhen;
-	}
-	return result;
-}
-
-crl::time Mixer::getExternalCorrectedTime(const AudioMsgId &audio, crl::time frameMs, crl::time systemMs) {
-	auto result = frameMs;
-	const auto type = audio.type();
-
-	QMutexLocker lock(&AudioMutex);
-	const auto track = trackForType(type);
-	if (track && track->state.id == audio && track->lastUpdateWhen > 0) {
-		result = static_cast<crl::time>(track->lastUpdatePosition);
-		if (systemMs > track->lastUpdateWhen) {
-			result += (systemMs - track->lastUpdateWhen);
-		}
 	}
 	return result;
 }
@@ -897,14 +939,20 @@ void Mixer::resume(const AudioMsgId &audio, bool fast) {
 						return;
 					}
 
-					alSourcef(track->stream.source, AL_GAIN, ComputeVolume(type));
+					alSourcef(
+						track->stream.source,
+						AL_GAIN,
+						ComputeVolume(type) * track->volume);
 					if (!checkCurrentALError(type)) return;
 
 					if (state == AL_STOPPED) {
 						alSourcei(
 							track->stream.source,
 							AL_SAMPLE_OFFSET,
-							qMax(track->withSpeed.position - track->withSpeed.bufferedPosition, 0LL));
+							std::max(
+								track->withSpeed.position
+									- track->withSpeed.bufferedPosition,
+								0LL));
 						if (!checkCurrentALError(type)) return;
 					}
 					alSourcePlay(track->stream.source);
@@ -969,7 +1017,8 @@ void Mixer::stop(const AudioMsgId &audio, State state) {
 }
 
 void Mixer::stopAndClear() {
-	Track *current_audio = nullptr, *current_song = nullptr;
+	auto current_audio = (Track*)nullptr;
+	auto current_song = (Track*)nullptr;
 	{
 		QMutexLocker lock(&AudioMutex);
 		if ((current_audio = trackForType(AudioMsgId::Type::Voice))) {
@@ -1067,7 +1116,7 @@ void Mixer::reattachTracks() {
 }
 
 void Mixer::setSongVolume(float64 volume) {
-	_volumeSong.storeRelease(qRound(volume * kVolumeRound));
+	_volumeSong.storeRelease(int(base::SafeRound(volume * kVolumeRound)));
 }
 
 float64 Mixer::getSongVolume() const {
@@ -1075,7 +1124,7 @@ float64 Mixer::getSongVolume() const {
 }
 
 void Mixer::setVideoVolume(float64 volume) {
-	_volumeVideo.storeRelease(qRound(volume * kVolumeRound));
+	_volumeVideo.storeRelease(int(base::SafeRound(volume * kVolumeRound)));
 }
 
 float64 Mixer::getVideoVolume() const {
@@ -1147,7 +1196,12 @@ void Fader::onTimer() {
 		auto track = mixer()->trackForType(type, index);
 		if (IsStopped(track->state.state) || track->state.state == State::Paused || !track->isStreamCreated()) return;
 
-		auto emitSignals = updateOnePlayback(track, hasPlaying, hasFading, volumeMultiplier, suppressGainChanged);
+		auto emitSignals = updateOnePlayback(
+			track,
+			hasPlaying,
+			hasFading,
+			volumeMultiplier * track->volume,
+			suppressGainChanged);
 		if (emitSignals & EmitError) error(track->state.id);
 		if (emitSignals & EmitStopped) audioStopped(track->state.id);
 		if (emitSignals & EmitPositionUpdated) playPositionUpdated(track->state.id);
@@ -1205,7 +1259,11 @@ int32 Fader::updateOnePlayback(Mixer::Track *track, bool &hasPlaying, bool &hasF
 				|| IsStoppedAtEnd(track->state.state)));
 	const auto positionInBuffered = stoppedAtEnd
 		? track->withSpeed.bufferedLength
-		: alSampleOffset;
+		: std::max<int64>(
+			alSampleOffset - alGetSourceLatencyFrames(
+				track->stream.source,
+				track->state.frequency),
+			-track->withSpeed.bufferedPosition);
 	const auto waitingForDataOld = track->state.waitingForData;
 	track->state.waitingForData = stoppedAtEnd
 		&& (track->state.state != State::Stopping);
@@ -1477,6 +1535,8 @@ public:
 		return 0;
 	}
 
+	[[nodiscard]] bool isOggOpus() const;
+
 	QString title() {
 		return _title;
 	}
@@ -1513,6 +1573,17 @@ private:
 
 };
 
+bool FFMpegAttributesReader::isOggOpus() const {
+	const auto params = fmtContext->streams[streamId]->codecpar;
+	const auto container = std::string_view(fmtContext->iformat->name);
+	const auto channels = params->ch_layout.nb_channels;
+	return (fmtContext->nb_streams == 1)
+		&& (container == "ogg")
+		&& (params->codec_id == AV_CODEC_ID_OPUS)
+		&& (channels >= 1)
+		&& (channels <= 2);
+}
+
 namespace Player {
 
 Ui::PreparedFileInformation PrepareForSending(
@@ -1526,6 +1597,7 @@ Ui::PreparedFileInformation PrepareForSending(
 		result.title = reader.title();
 		result.performer = reader.performer();
 		result.cover = reader.cover();
+		result.isOggOpus = reader.isOggOpus();
 	}
 	return { .media = result };
 }
@@ -1542,8 +1614,6 @@ public:
 			return false;
 		}
 
-		QByteArray buffer;
-		buffer.reserve(kWaveformCounterBufferSize);
 		const auto samplesCount = samplesFrequency() * duration() / 1000;
 		int64 countbytes = sampleSize() * samplesCount;
 		int64 processed = 0;
@@ -1552,17 +1622,25 @@ public:
 			return false;
 		}
 
-		QVector<uint16> peaks;
-		peaks.reserve(Media::Player::kWaveformSamplesCount);
+		constexpr auto kCount = Media::Player::kWaveformSamplesCount;
+		constexpr auto kFineCount = 10 * kCount;
+		auto finePeaks = QVector<uint16>();
+		finePeaks.reserve(kFineCount);
 
-		auto fmt = format();
+		const auto fmt = format();
+		const auto is8Bit = (fmt == AL_FORMAT_MONO8)
+			|| (fmt == AL_FORMAT_STEREO8);
+		const auto bytesPerSample = is8Bit
+			? sizeof(uchar)
+			: sizeof(int16);
+		const auto step = kFineCount * int64(bytesPerSample);
 		auto peak = uint16(0);
 		auto callback = [&](uint16 sample) {
 			accumulate_max(peak, sample);
-			sumbytes += Media::Player::kWaveformSamplesCount;
+			sumbytes += step;
 			if (sumbytes >= countbytes) {
 				sumbytes -= countbytes;
-				peaks.push_back(peak);
+				finePeaks.push_back(peak);
 				peak = 0;
 			}
 		};
@@ -1576,8 +1654,12 @@ public:
 				break;
 			}
 			Assert(v::is<bytes::const_span>(result));
-			const auto sampleBytes = v::get<bytes::const_span>(result);
-			Assert(!sampleBytes.empty());
+			const auto pcm = v::get<bytes::const_span>(result);
+			Assert(!pcm.empty());
+			const auto remaining = countbytes - processed;
+			const auto length = int64(pcm.size());
+			const auto size = std::min(length, remaining);
+			const auto sampleBytes = pcm.subspan(0, size);
 			if (fmt == AL_FORMAT_MONO8 || fmt == AL_FORMAT_STEREO8) {
 				Media::Audio::IterateSamples<uchar>(sampleBytes, callback);
 			} else if (fmt == AL_FORMAT_MONO16 || fmt == AL_FORMAT_STEREO16) {
@@ -1585,20 +1667,18 @@ public:
 			}
 			processed += sampleBytes.size();
 		}
-		if (sumbytes > 0 && peaks.size() < Media::Player::kWaveformSamplesCount) {
-			peaks.push_back(peak);
+		if (sumbytes > 0 && finePeaks.size() < kFineCount) {
+			finePeaks.push_back(peak);
 		}
 
-		if (peaks.isEmpty()) {
+		if (finePeaks.isEmpty()) {
 			return false;
 		}
 
-		auto sum = std::accumulate(peaks.cbegin(), peaks.cend(), 0LL);
-		peak = qMax(int32(sum * 1.8 / peaks.size()), 2500);
-
-		result.resize(peaks.size());
-		for (int32 i = 0, l = peaks.size(); i != l; ++i) {
-			result[i] = char(qMin(31U, uint32(qMin(peaks.at(i), peak)) * 31 / peak));
+		const auto reduced = Media::Audio::ReduceWaveform(finePeaks, kCount);
+		result.resize(kCount);
+		for (auto i = 0; i != kCount; ++i) {
+			result[i] = char(reduced.bars[i] * 31 / reduced.peak);
 		}
 
 		return true;

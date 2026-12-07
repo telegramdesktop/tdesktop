@@ -7,8 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_notifications.h"
 
-#include "settings/settings_common_session.h"
-
 #include "api/api_authorizations.h"
 #include "api/api_reactions_notify_settings.h"
 #include "api/api_ringtones.h"
@@ -16,10 +14,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/platform/base_platform_info.h"
 #include "boxes/ringtones_box.h"
 #include "core/application.h"
-#include "data/data_chat_filters.h"
-#include "data/data_session.h"
+#include "core/version.h"
 #include "data/notify/data_notify_settings.h"
 #include "data/notify/data_peer_notify_volume.h"
+#include "data/data_chat_filters.h"
+#include "data/data_session.h"
 #include "lang/lang_keys.h"
 #include "main/main_account.h"
 #include "main/main_domain.h"
@@ -27,37 +26,42 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mainwindow.h"
 #include "platform/platform_notifications_manager.h"
 #include "platform/platform_specific.h"
-#include "settings/settings_builder.h"
 #include "settings/sections/settings_main.h"
-#include "settings/settings_notifications_common.h"
 #include "settings/sections/settings_notifications_reactions.h"
 #include "settings/sections/settings_notifications_type.h"
+#include "settings/settings_builder.h"
+#include "settings/settings_common_session.h"
+#include "settings/settings_notifications_common.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/controls/chat_service_checkbox.h"
 #include "ui/effects/animations.h"
-#include "ui/painter.h"
-#include "ui/ui_utility.h"
-#include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/continuous_sliders.h"
 #include "ui/widgets/discrete_sliders.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
+#include "ui/painter.h"
+#include "ui/ui_utility.h"
+#include "ui/vertical_list.h"
+#include "window/themes/window_theme.h"
 #include "window/notifications_manager.h"
 #include "window/section_widget.h"
-#include "window/themes/window_theme.h"
 #include "window/window_session_controller.h"
-#include "styles/style_boxes.h"
+
+#include "styles/style_background_preview_box.h"
 #include "styles/style_chat.h"
 #include "styles/style_dialogs.h"
+#include "styles/style_edit_peer_members.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
+#include "styles/style_settings_notifications.h"
 #include "styles/style_window.h"
 
 #include <QtGui/QGuiApplication>
+#include <QtGui/QPainterPath>
 #include <QtGui/QScreen>
 #include <QSvgRenderer>
 
@@ -419,7 +423,7 @@ void NotificationsCount::prepareNotificationSampleSmall() {
 	sampleImage.fill(st::notificationBg->c);
 	{
 		Painter p(&sampleImage);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 
 		p.setPen(Qt::NoPen);
 
@@ -560,7 +564,7 @@ void NotificationsCount::setOverCorner(ScreenCorner corner) {
 	auto &samples = _cornerSamples[static_cast<int>(_overCorner)];
 	auto samplesAlready = int(samples.size());
 	auto samplesNeeded = _oldCount;
-	auto samplesLeave = qMin(samplesAlready, samplesNeeded);
+	auto samplesLeave = std::min(samplesAlready, samplesNeeded);
 	for (int i = 0; i != samplesLeave; ++i) {
 		samples[i]->showFast();
 	}
@@ -775,7 +779,13 @@ void NotifyPreview::paint(Painter &p, int x, int y) {
 		QSize{ st::notifyPreviewUserpicSize, st::notifyPreviewUserpicSize });
 
 	if (_nameShown) {
+		auto hq = PainterHighQualityEnabler(p);
+		p.save();
+		auto clip = QPainterPath();
+		clip.addEllipse(QRectF(userpic));
+		p.setClipPath(clip, Qt::IntersectClip);
 		_userpic.render(&p, QRectF(userpic));
+		p.restore();
 	} else {
 		p.drawImage(userpic.topLeft(), _logo);
 	}

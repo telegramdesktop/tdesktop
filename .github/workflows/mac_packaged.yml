@@ -2,6 +2,13 @@ name: MacOS Packaged.
 
 on:
   push:
+    # Pushes to the canary or private-ci branches run their own workflows.
+    branches-ignore:
+      - public-canary
+      - private-canary
+      - 'private-ci/**'
+      - 'private-ci-*'
+      - 'win7-gate-*'
     paths-ignore:
       - 'docs/**'
       - '**.md'
@@ -40,7 +47,7 @@ jobs:
 
   macos:
     name: MacOS
-    runs-on: macos-latest
+    runs-on: ${{ (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/nightly') && 'depot-macos-latest' || 'macos-latest' }}
 
     strategy:
       matrix:
@@ -54,6 +61,15 @@ jobs:
       CMAKE_BUILD_PARALLEL_LEVEL: ""
       CMAKE_PREFIX_PATH: "/opt/homebrew/opt/ffmpeg@6:/opt/homebrew/opt/openal-soft"
       TDE2E: "51743dfd01dff6179e2d8f7095729caa4e2222e9"
+      WEBRTC: "a9aea5d1b0bb02a9646941906d671186e9b8bace"
+      TLOTTIE: "92df98dc209bc39b1e567ec74a8c86a0af5239de"
+      WALLET_ENGINE: "e59e0d89d7ee90c388bf36e3334c5b276f396697"
+      TINYASR: "e034289132667fa8e87dd8d474a4dc59d447b2dc"
+      TINYLID: "dc720ee2289ff0cbf5959a888294be1b928ac072"
+      TMATH: "07d318749f99f6fb876d94191fb816595eb32eb3"
+      TMARKDOWN: "dd7cf4866be733acc1e22becc257143f4720c198"
+      RUST_PATCHES: "71afe87937d8e0a8d7b316fa458b632ad9d68578"
+      RUST_TOOLCHAIN: "1.96.1"
       UPLOAD_ARTIFACT: "true"
       ONLY_CACHE: "false"
       MANUAL_CACHING: "1"
@@ -64,21 +80,22 @@ jobs:
         run: echo "REPO_NAME=${GITHUB_REPOSITORY##*/}" >> $GITHUB_ENV
 
       - name: Clone.
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           submodules: recursive
           path: ${{ env.REPO_NAME }}
 
       - name: First set up.
         run: |
+          libs="ffmpeg@6 jpeg-xl libavif libheif minizip openal-soft openh264 openssl opus qtbase qtimageformats qtshadertools qtsvg xz"
           brew update
           brew upgrade || true
-          brew install ada-url autoconf automake boost cmake ffmpeg@6 jpeg-xl libavif libheif libtool openal-soft openh264 openssl opus ninja pkg-config python qtbase qtimageformats qtsvg xz || true
+          brew install autoconf automake boost cmake libtool ninja pkg-config python $libs
           sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
           sudo sed -i '' '/CMAKE_${lang}_FLAGS_DEBUG_INIT/s/ -g//' /opt/homebrew/share/cmake/Modules/Compiler/GNU.cmake
 
           xcodebuild -version > CACHE_KEY.txt
-          brew list --versions >> CACHE_KEY.txt
+          brew list --versions $libs >> CACHE_KEY.txt
           echo $MANUAL_CACHING >> CACHE_KEY.txt
           echo "$GITHUB_WORKSPACE" >> CACHE_KEY.txt
           if [ "$AUTO_CACHING" = "1" ]; then
@@ -91,11 +108,114 @@ jobs:
           echo "LibrariesPath=`pwd`" >> $GITHUB_ENV
 
           echo "RNNOISE=`curl -sSL --header 'Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}' https://api.github.com/repos/xiph/rnnoise/git/refs/heads/master | jq -r .object.sha`" >> $GITHUB_ENV
-          echo "WEBRTC=`curl -sSL --header 'Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}' https://api.github.com/repos/desktop-app/tg_owt/git/refs/heads/master | jq -r .object.sha`" >> $GITHUB_ENV
+
+      - name: Rust libraries cache.
+        id: cache-tdesktop-rust
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.LibrariesPath }}/local/tdesktop_rust
+          key: ${{ runner.OS }}-tdesktop-rust-${{ env.TLOTTIE }}-${{ env.WALLET_ENGINE }}-${{ env.TINYASR }}-${{ env.TINYLID }}-${{ env.TMATH }}-${{ env.TMARKDOWN }}-${{ env.RUST_PATCHES }}-${{ env.RUST_TOOLCHAIN }}-${{ env.CACHE_KEY }}
+      - name: Rust libraries.
+        if: steps.cache-tdesktop-rust.outputs.cache-hit != 'true'
+        run: |
+          cd "$LibrariesPath"
+          export RUSTUP_HOME="$LibrariesPath/rustup"
+          export CARGO_HOME="$LibrariesPath/cargo"
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o rustup-init.sh
+          sh rustup-init.sh -y --no-modify-path --profile minimal --default-toolchain "$RUST_TOOLCHAIN"
+          export RUSTUP_TOOLCHAIN="$RUST_TOOLCHAIN"
+          export PATH="$CARGO_HOME/bin:$PATH"
+
+          git init rust-patches
+          cd rust-patches
+          git remote add origin "$GIT/desktop-app/patches.git"
+          git fetch --depth=1 origin "$RUST_PATCHES"
+          git reset --hard FETCH_HEAD
+          cd "$LibrariesPath"
+
+          git init tlottie
+          cd tlottie
+          git remote add origin "$GIT/dkaraush/tlottie.git"
+          git fetch --depth=1 origin "$TLOTTIE"
+          git reset --hard FETCH_HEAD
+          cd "$LibrariesPath"
+
+          export GIT_LFS_SKIP_SMUDGE=1
+          git init wallet-engine
+          cd wallet-engine
+          git remote add origin "$GIT/i582/wallet-engine.git"
+          git fetch --depth=1 origin "$WALLET_ENGINE"
+          git reset --hard FETCH_HEAD
+          git apply ../rust-patches/wallet-engine.patch
+          cd "$LibrariesPath"
+
+          git init tinyasr
+          cd tinyasr
+          git remote add origin "$GIT/dkaraush/tinyasr.git"
+          git sparse-checkout set --cone include src
+          git fetch --depth=1 --filter=blob:none origin "$TINYASR"
+          git checkout FETCH_HEAD
+          cd "$LibrariesPath"
+
+          git init tinylid
+          cd tinylid
+          git remote add origin "$GIT/dkaraush/tinylid.git"
+          git fetch --depth=1 origin "$TINYLID"
+          git reset --hard FETCH_HEAD
+          cd "$LibrariesPath"
+
+          git init tmath
+          cd tmath
+          git remote add origin "$GIT/desktop-app/tmath.git"
+          git fetch --depth=1 origin "$TMATH"
+          git reset --hard FETCH_HEAD
+          cd "$LibrariesPath"
+
+          git init tmarkdown
+          cd tmarkdown
+          git remote add origin "$GIT/desktop-app/tmarkdown.git"
+          git fetch --depth=1 origin "$TMARKDOWN"
+          git reset --hard FETCH_HEAD
+          cd "$LibrariesPath"
+
+          cargo new --lib --vcs none tdesktop_rust
+          cd tdesktop_rust
+          printf 'pub use ::tlottie;\npub use ::wallet_engine;\npub use ::tinyasr;\npub use ::tinylid;\npub use ::tmath_c;\npub use ::tmarkdown_c;\n' > src/lib.rs
+          cargo add --path ../tlottie --features c-api
+          cargo add --path ../wallet-engine
+          cargo add --path ../tinyasr --features c-api
+          cargo add --path ../tinylid --features c-api
+          cargo add --path ../tmath/ffi
+          cargo add --path ../tmarkdown/ffi
+          # macOS 27 rejects SDK 27+ proc macros if rustc's strip misaligns their string table.
+          cargo rustc --lib --release \
+            --crate-type staticlib --crate-type cdylib \
+            --config "profile.release.opt-level='z'" \
+            --config "profile.release.lto='thin'" \
+            --config "profile.release.codegen-units=1" \
+            --config "profile.release.panic='unwind'" \
+            --config "profile.release.package.tlottie.opt-level=3" \
+            --config "profile.release.package.tinyasr.opt-level=3" \
+            --config "profile.release.package.tinylid.opt-level=3" \
+            --config "profile.release.package.tmath.opt-level=3" \
+            --config "profile.release.package.tmarkdown.opt-level=3" \
+            --config "profile.release.build-override.strip=false" \
+            -- --print native-static-libs
+          install -d "$LibrariesPath/local/tdesktop_rust/lib" "$LibrariesPath/local/tdesktop_rust/include/tlottie" "$LibrariesPath/local/tdesktop_rust/include/wallet_engine" "$LibrariesPath/local/tdesktop_rust/include/tinyasr" "$LibrariesPath/local/tdesktop_rust/include/tinylid" "$LibrariesPath/local/tdesktop_rust/include/tmath" "$LibrariesPath/local/tdesktop_rust/include/tmarkdown"
+          install -m 644 target/release/libtdesktop_rust.a "$LibrariesPath/local/tdesktop_rust/lib/libtdesktop_rust.a"
+          install -m 644 ../tlottie/include/tlottie.h "$LibrariesPath/local/tdesktop_rust/include/tlottie/tlottie.h"
+          install -m 644 ../tinyasr/include/tinyasr.h "$LibrariesPath/local/tdesktop_rust/include/tinyasr/tinyasr.h"
+          install -m 644 ../tinylid/include/tinylid.h "$LibrariesPath/local/tdesktop_rust/include/tinylid/tinylid.h"
+          install -m 644 ../tmath/include/tmath.h "$LibrariesPath/local/tdesktop_rust/include/tmath/"
+          cp -R ../tmath/replay/. "$LibrariesPath/local/tdesktop_rust/include/tmath/"
+          install -m 644 ../tmarkdown/include/tmarkdown.h "$LibrariesPath/local/tdesktop_rust/include/tmarkdown/"
+          cargo run --manifest-path ../wallet-engine/bindgen/cpp/bindgen/Cargo.toml --locked -- \
+            --library --out-dir "$LibrariesPath/local/tdesktop_rust/include/wallet_engine" \
+            target/release/libtdesktop_rust.dylib
 
       - name: RNNoise cache.
         id: cache-rnnoise
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ${{ env.LibrariesPath }}/local/rnnoise
           key: ${{ runner.OS }}-rnnoise-${{ env.RNNOISE }}-${{ env.CACHE_KEY }}
@@ -113,7 +233,7 @@ jobs:
 
       - name: WebRTC cache.
         id: cache-webrtc
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ${{ env.LibrariesPath }}/local/tg_owt
           key: ${{ runner.OS }}-webrtc-${{ env.WEBRTC }}-${{ env.CACHE_KEY }}
@@ -122,8 +242,12 @@ jobs:
         run: |
           cd $LibrariesPath
 
-          git clone --depth=1 --recursive --shallow-submodules $GIT/desktop-app/tg_owt.git
+          git init tg_owt
           cd tg_owt
+          git remote add origin $GIT/desktop-app/tg_owt.git
+          git fetch --depth=1 origin $WEBRTC
+          git reset --hard FETCH_HEAD
+          git submodule update --init --recursive --depth=1
 
           cmake -Bbuild . -DCMAKE_INSTALL_PREFIX=$LibrariesPath/local/tg_owt
           cmake --build build
@@ -131,7 +255,7 @@ jobs:
 
       - name: TDE2E cache.
         id: cache-tde2e
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ${{ env.LibrariesPath }}/local/tde2e
           key: ${{ runner.OS }}-tde2e-${{ env.TDE2E }}-${{ env.CACHE_KEY }}
@@ -182,3 +306,4 @@ jobs:
         with:
           name: ${{ env.ARTIFACT_NAME }}
           path: ${{ env.REPO_NAME }}/build/artifact/
+          retention-days: 1

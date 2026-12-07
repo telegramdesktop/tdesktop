@@ -7,88 +7,81 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_chat.h"
 
-#include "settings/settings_common_session.h"
-
+#include "base/platform/base_platform_info.h"
 #include "base/timer_rpl.h"
-#include "settings/settings_builder.h"
-#include "settings/sections/settings_advanced.h"
-#include "settings/sections/settings_main.h"
-#include "settings/sections/settings_privacy_security.h"
-#include "settings/settings_experimental.h"
-#include "settings/sections/settings_shortcuts.h"
-#include "boxes/abstract_box.h"
 #include "boxes/peers/edit_peer_color_box.h"
-#include "boxes/connection_box.h"
-#include "boxes/auto_download_box.h"
-#include "boxes/reactions_settings_box.h"
-#include "boxes/stickers_box.h"
-#include "ui/boxes/confirm_box.h"
+#include "boxes/abstract_box.h"
 #include "boxes/background_box.h"
 #include "boxes/background_preview_box.h"
-#include "boxes/download_path_box.h"
-#include "boxes/local_storage_box.h"
-#include "dialogs/ui/dialogs_quick_action_context.h"
-#include "dialogs/dialogs_quick_action.h"
-#include "ui/boxes/choose_font_box.h"
-#include "ui/wrap/vertical_layout.h"
-#include "ui/wrap/slide_wrap.h"
-#include "ui/widgets/fields/input_field.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/checkbox.h"
-#include "ui/widgets/color_editor.h"
-#include "ui/widgets/labels.h"
-#include "ui/chat/attach/attach_extensions.h"
-#include "ui/chat/chat_style.h"
-#include "ui/chat/chat_theme.h"
-#include "ui/layers/generic_box.h"
-#include "ui/effects/radial_animation.h"
-#include "ui/style/style_palette_colorizer.h"
-#include "ui/toast/toast.h"
-#include "ui/image/image.h"
-#include "ui/painter.h"
-#include "ui/rect.h"
-#include "ui/vertical_list.h"
-#include "ui/ui_utility.h"
-#include "ui/widgets/menu/menu_add_action_callback.h"
-#include "history/view/history_view_quick_action.h"
-#include "lang/lang_keys.h"
-#include "lottie/lottie_icon.h"
-#include "export/export_manager.h"
-#include "window/themes/window_theme.h"
-#include "window/themes/window_themes_embedded.h"
-#include "window/themes/window_theme_editor_box.h"
-#include "window/themes/window_themes_cloud_list.h"
-#include "window/window_adaptive.h"
-#include "window/window_session_controller.h"
-#include "window/window_controller.h"
-#include "info/downloads/info_downloads_widget.h"
-#include "info/info_memento.h"
-#include "storage/localstorage.h"
-#include "core/file_utilities.h"
+#include "boxes/connection_box.h"
+#include "boxes/reactions_settings_box.h"
+#include "boxes/stickers_box.h"
+#include "chat_helpers/emoji_sets_manager.h"
 #include "core/application.h"
 #include "core/core_settings.h"
-#include "data/data_session.h"
+#include "core/file_utilities.h"
 #include "data/data_cloud_themes.h"
 #include "data/data_file_origin.h"
 #include "data/data_message_reactions.h"
 #include "data/data_peer_values.h"
+#include "data/data_session.h"
 #include "data/data_user.h"
-#include "chat_helpers/emoji_sets_manager.h"
-#include "base/platform/base_platform_info.h"
-#include "base/call_delayed.h"
-#include "support/support_common.h"
-#include "support/support_templates.h"
+#include "dialogs/ui/dialogs_quick_action_context.h"
+#include "dialogs/dialogs_quick_action.h"
+#include "history/view/history_view_quick_action.h"
+#include "info/info_memento.h"
+#include "lang/lang_keys.h"
+#include "lottie/lottie_icon.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
 #include "mainwidget.h"
+#include "settings/sections/settings_advanced.h"
+#include "settings/sections/settings_main.h"
+#include "settings/sections/settings_privacy_security.h"
+#include "settings/sections/settings_shortcuts.h"
+#include "settings/sections/settings_silent_send.h"
+#include "settings/settings_builder.h"
+#include "settings/settings_common_session.h"
+#include "storage/localstorage.h"
+#include "support/support_common.h"
+#include "support/support_templates.h"
+#include "ui/boxes/choose_font_box.h"
+#include "ui/boxes/confirm_box.h"
+#include "ui/chat/attach/attach_extensions.h"
+#include "ui/chat/chat_style.h"
+#include "ui/chat/chat_theme.h"
+#include "ui/effects/radial_animation.h"
+#include "ui/image/image.h"
+#include "ui/layers/generic_box.h"
+#include "ui/style/style_palette_colorizer.h"
+#include "ui/toast/toast.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/menu/menu_add_action_callback.h"
+#include "ui/widgets/menu/menu_item_base.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/checkbox.h"
+#include "ui/widgets/color_editor.h"
+#include "ui/widgets/labels.h"
+#include "ui/wrap/slide_wrap.h"
+#include "ui/wrap/vertical_layout.h"
+#include "ui/painter.h"
+#include "ui/rect.h"
+#include "ui/ui_utility.h"
+#include "ui/vertical_list.h"
+#include "window/themes/window_theme.h"
+#include "window/themes/window_theme_editor_box.h"
+#include "window/themes/window_themes_cloud_list.h"
+#include "window/themes/window_themes_embedded.h"
+#include "window/window_adaptive.h"
+#include "window/window_controller.h"
+#include "window/window_session_controller.h"
+
 #include "styles/style_chat_helpers.h" // stickersRemove
-#include "styles/style_settings.h"
+#include "styles/style_dialogs.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
+#include "styles/style_settings.h"
 #include "styles/style_window.h"
-#include "styles/style_dialogs.h"
-
-#include <QAction>
 
 namespace Settings {
 namespace {
@@ -99,11 +92,7 @@ const auto kSchemesList = Window::Theme::EmbeddedThemes();
 constexpr auto kCustomColorButtonParts = 7;
 
 [[nodiscard]] bool IsSystemAccentColorSupported() {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-	return true;
-#else
-	return !Platform::IsWindows() || !Platform::IsWindows8OrGreater();
-#endif
+	return Window::Theme::SystemAccentColor().has_value();
 }
 
 class ColorsPalette final {
@@ -194,6 +183,7 @@ ColorsPalette::Button::Button(
 , _colors(std::move(colors))
 , _selected(selected) {
 	_widget.show();
+	_widget.setIsListItem(true);
 	_widget.resize(st::settingsAccentColorSize, st::settingsAccentColorSize);
 	_widget.paintRequest(
 	) | rpl::on_next([=] {
@@ -242,7 +232,7 @@ Ui::RpWidget *ColorsPalette::Button::widget() const {
 
 void ColorsPalette::Button::paint() {
 	auto p = QPainter(&_widget);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 
 	if (_colors.size() == 1) {
 		PaintRoundColorButton(
@@ -523,7 +513,7 @@ void BackgroundRow::paintEvent(QPaintEvent *e) {
 		p.setBrush(st::radialBg);
 
 		{
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.drawEllipse(inner);
 		}
 
@@ -544,9 +534,9 @@ int BackgroundRow::resizeGetHeight(int newWidth) {
 	auto linkLeft = st::settingsBackgroundThumb + st::settingsThumbSkip;
 	auto linkWidth = newWidth - linkLeft;
 	_chooseFromGallery->resizeToWidth(
-		qMin(linkWidth, _chooseFromGallery->naturalWidth()));
+		std::min(linkWidth, _chooseFromGallery->naturalWidth()));
 	_chooseFromFile->resizeToWidth(
-		qMin(linkWidth, _chooseFromFile->naturalWidth()));
+		std::min(linkWidth, _chooseFromFile->naturalWidth()));
 	_chooseFromGallery->moveToLeft(linkLeft, linkTop, newWidth);
 	linkTop += _chooseFromGallery->height() + st::settingsFromFileTop;
 	_chooseFromFile->moveToLeft(linkLeft, linkTop, newWidth);
@@ -657,7 +647,7 @@ void BackgroundRow::updateImage() {
 			return result;
 		}
 		auto p = QPainter(&result);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		const auto w = prepared.width();
 		const auto h = prepared.height();
 		const auto s = std::min(w, h);
@@ -726,71 +716,6 @@ void ChooseFromFile(
 		tr::lng_choose_image(tr::now),
 		filters.join(u";;"_q),
 		crl::guard(parent, callback));
-}
-
-void SetupSupportSwitchSettings(
-		not_null<Window::SessionController*> controller,
-		not_null<Ui::VerticalLayout*> container) {
-	using SwitchType = Support::SwitchSettings;
-	const auto group = std::make_shared<Ui::RadioenumGroup<SwitchType>>(
-		controller->session().settings().supportSwitch());
-	const auto add = [&](SwitchType value, const QString &label) {
-		container->add(
-			object_ptr<Ui::Radioenum<SwitchType>>(
-				container,
-				group,
-				value,
-				label,
-				st::settingsSendType),
-			st::settingsSendTypePadding);
-	};
-	add(SwitchType::None, "Just send the reply");
-	add(SwitchType::Next, "Send and switch to next");
-	add(SwitchType::Previous, "Send and switch to previous");
-	group->setChangedCallback([=](SwitchType value) {
-		controller->session().settings().setSupportSwitch(value);
-		controller->session().saveSettingsDelayed();
-	});
-}
-
-void SetupSupportChatsLimitSlice(
-		not_null<Window::SessionController*> controller,
-		not_null<Ui::VerticalLayout*> container) {
-	constexpr auto kDayDuration = 24 * 60 * 60;
-	struct Option {
-		int days = 0;
-		QString label;
-	};
-	const auto options = std::vector<Option>{
-		{ 1, "1 day" },
-		{ 7, "1 week" },
-		{ 30, "1 month" },
-		{ 365, "1 year" },
-		{ 0, "All of them" },
-	};
-	const auto current = controller->session().settings().supportChatsTimeSlice();
-	const auto days = current / kDayDuration;
-	const auto best = ranges::min_element(
-		options,
-		std::less<>(),
-		[&](const Option &option) { return std::abs(option.days - days); });
-
-	const auto group = std::make_shared<Ui::RadiobuttonGroup>(best->days);
-	for (const auto &option : options) {
-		container->add(
-			object_ptr<Ui::Radiobutton>(
-				container,
-				group,
-				option.days,
-				option.label,
-				st::settingsSendType),
-			st::settingsSendTypePadding);
-	}
-	group->setChangedCallback([=](int days) {
-		controller->session().settings().setSupportChatsTimeSlice(
-			days * kDayDuration);
-		controller->session().saveSettingsDelayed();
-	});
 }
 
 void BuildThemeOptionsSection(SectionBuilder &builder) {
@@ -1123,7 +1048,6 @@ void BuildSensitiveContentSection(SectionBuilder &builder) {
 
 void BuildArchiveSection(SectionBuilder &builder) {
 	const auto controller = builder.controller();
-	const auto showOther = builder.showOther();
 	const auto session = builder.session();
 
 	builder.addSkip();
@@ -1621,7 +1545,7 @@ void SetupMessages(
 				value,
 				text,
 				st::settingsSendType),
-			st::settingsSendTypePadding);
+			st::settingsSendKeyPadding);
 	};
 	const auto sendEnter = addSend(
 		SendByType::Enter,
@@ -1632,11 +1556,21 @@ void SetupMessages(
 			{ .radius = st::boxRadius },
 		} });
 	}
-	addSend(
+	const auto sendModified = addSend(
 		SendByType::CtrlEnter,
 		(Platform::IsMac()
 			? tr::lng_settings_send_cmdenter(tr::now)
 			: tr::lng_settings_send_ctrlenter(tr::now)));
+
+	SetupSilentSendToggle(
+		inner,
+		sendEnter,
+		sendModified,
+		Core::App().settings().sendSilentByDefault(),
+		[](bool silent) {
+			Core::App().settings().setSendSilentByDefault(silent);
+			Core::App().saveSettingsDelayed();
+		});
 
 	groupSend->setChangedCallback([=](SendByType value) {
 		Core::App().settings().setSendSubmitWay(value);
@@ -1806,196 +1740,20 @@ void SetupMessages(
 		} });
 	}
 
-	Ui::AddSkip(inner);
-}
-
-void SetupArchive(
-		not_null<Window::SessionController*> controller,
-		not_null<Ui::VerticalLayout*> container,
-		Fn<void(Type)> showOther) {
-	Ui::AddSkip(container);
-
-	AddButtonWithIcon(
-		container,
-		tr::lng_settings_shortcuts(),
-		st::settingsButton,
-		{ &st::menuIconShortcut }
-	)->addClickHandler([=] {
-		showOther(ShortcutsId());
-	});
-
-	PreloadArchiveSettings(&controller->session());
-	AddButtonWithIcon(
-		container,
-		tr::lng_context_archive_settings(),
-		st::settingsButton,
-		{ &st::menuIconArchive }
-	)->addClickHandler([=] {
-		controller->show(Box(Settings::ArchiveSettingsBox, controller));
-	});
-}
-
-void SetupExport(
-		not_null<Window::SessionController*> controller,
-		not_null<Ui::VerticalLayout*> container,
-		Fn<void(Type)> showOther) {
-	AddButtonWithIcon(
-		container,
-		tr::lng_settings_export_data(),
-		st::settingsButton,
-		{ &st::menuIconExport }
-	)->addClickHandler([=] {
-		const auto session = &controller->session();
-		controller->window().hideSettingsAndLayer();
-		base::call_delayed(
-			st::boxDuration,
-			session,
-			[=] { Core::App().exportManager().start(session); });
-	});
-
-	AddButtonWithIcon(
-		container,
-		tr::lng_settings_experimental(),
-		st::settingsButton,
-		{ &st::menuIconExperimental }
-	)->addClickHandler([=] {
-		showOther(Experimental::Id());
-	});
-}
-
-void SetupLocalStorage(
-		not_null<Window::SessionController*> controller,
-		not_null<Ui::VerticalLayout*> container) {
-	AddButtonWithIcon(
-		container,
-		tr::lng_settings_manage_local_storage(),
-		st::settingsButton,
-		{ &st::menuIconStorage }
-	)->addClickHandler([=] { LocalStorageBox::Show(controller); });
-}
-
-void SetupDataStorage(
-		not_null<Window::SessionController*> controller,
-		not_null<Ui::VerticalLayout*> container) {
-	using namespace rpl::mappers;
-
-	Ui::AddSkip(container);
-
-	Ui::AddSubsectionTitle(container, tr::lng_settings_data_storage());
-
-	SetupConnectionType(
-		&controller->window(),
-		&controller->session().account(),
-		container);
-
-#ifndef OS_WIN_STORE
-	const auto showpath = container->lifetime(
-	).make_state<rpl::event_stream<bool>>();
-
-	const auto path = container->add(
-		object_ptr<Ui::SlideWrap<Button>>(
-			container,
-			CreateButtonWithIcon(
-				container,
-				tr::lng_download_path(),
-				st::settingsButton,
-				{ &st::menuIconShowInFolder })));
-	auto pathtext = Core::App().settings().downloadPathValue(
-	) | rpl::map([](const QString &text) {
-		if (text.isEmpty()) {
-			return Core::App().canReadDefaultDownloadPath()
-				? tr::lng_download_path_default(tr::now)
-				: tr::lng_download_path_temp(tr::now);
-		} else if (text == FileDialog::Tmp()) {
-			return tr::lng_download_path_temp(tr::now);
-		}
-		return QDir::toNativeSeparators(text);
-	});
-	CreateRightLabel(
-		path->entity(),
-		std::move(pathtext),
-		st::settingsButton,
-		tr::lng_download_path());
-	path->entity()->addClickHandler([=] {
-		controller->show(Box<DownloadPathBox>(controller));
-	});
-#endif // OS_WIN_STORE
-
-	SetupLocalStorage(controller, container);
-
-	AddButtonWithIcon(
-		container,
-		tr::lng_downloads_section(),
-		st::settingsButton,
-		{ &st::menuIconDownload }
-	)->setClickedCallback([=] {
-		controller->showSection(
-			Info::Downloads::Make(controller->session().user()));
-	});
-
-	const auto ask = container->add(object_ptr<Ui::SettingsButton>(
-		container,
-		tr::lng_download_path_ask(),
-		st::settingsButtonNoIcon
-	))->toggleOn(rpl::single(Core::App().settings().askDownloadPath()));
-
-	ask->toggledValue(
-	) | rpl::filter([](bool checked) {
-		return (checked != Core::App().settings().askDownloadPath());
-	}) | rpl::on_next([=](bool checked) {
-		Core::App().settings().setAskDownloadPath(checked);
+	const auto pullToNext = inner->add(
+		object_ptr<Ui::Checkbox>(
+			inner,
+			tr::lng_settings_pull_to_next_channel(tr::now),
+			Core::App().settings().pullToNextChannel(),
+			st::settingsCheckbox),
+		st::settingsCheckboxPadding);
+	pullToNext->checkedChanges(
+	) | rpl::on_next([=](bool checked) {
+		Core::App().settings().setPullToNextChannel(checked);
 		Core::App().saveSettingsDelayed();
+	}, inner->lifetime());
 
-#ifndef OS_WIN_STORE
-		showpath->fire_copy(!checked);
-#endif // OS_WIN_STORE
-
-	}, ask->lifetime());
-
-#ifndef OS_WIN_STORE
-	path->toggleOn(ask->toggledValue() | rpl::map(!_1));
-#endif // OS_WIN_STORE
-
-	Ui::AddSkip(container, st::settingsCheckboxesSkip);
-}
-
-void SetupAutoDownload(
-		not_null<Window::SessionController*> controller,
-		not_null<Ui::VerticalLayout*> container) {
-	Ui::AddDivider(container);
-	Ui::AddSkip(container);
-
-	Ui::AddSubsectionTitle(container, tr::lng_media_auto_settings());
-
-	using Source = Data::AutoDownload::Source;
-	const auto add = [&](
-		rpl::producer<QString> label,
-		Source source,
-		IconDescriptor &&descriptor) {
-		AddButtonWithIcon(
-			container,
-			std::move(label),
-			st::settingsButton,
-			std::move(descriptor)
-		)->addClickHandler([=] {
-			controller->show(
-				Box<AutoDownloadBox>(&controller->session(), source));
-		});
-	};
-	add(
-		tr::lng_media_auto_in_private(),
-		Source::User,
-		{ &st::menuIconProfile });
-	add(
-		tr::lng_media_auto_in_groups(),
-		Source::Group,
-		{ &st::menuIconGroups });
-	add(
-		tr::lng_media_auto_in_channels(),
-		Source::Channel,
-		{ &st::menuIconChannel });
-
-	Ui::AddSkip(container, st::settingsCheckboxesSkip);
+	Ui::AddSkip(inner);
 }
 
 void SetupChatBackground(
@@ -2254,6 +2012,8 @@ void SetupChatListQuickAction(
 					? tr::lng_settings_quick_dialog_action_pin
 					: (value == Dialogs::Ui::QuickDialogAction::Read)
 					? tr::lng_settings_quick_dialog_action_read
+					: (value == Dialogs::Ui::QuickDialogAction::Delete)
+					? tr::lng_settings_quick_dialog_action_delete
 					: (value == Dialogs::Ui::QuickDialogAction::Archive)
 					? tr::lng_settings_quick_dialog_action_archive
 					: tr::lng_settings_quick_dialog_action_disabled)();
@@ -2456,7 +2216,7 @@ void SetupDefaultThemes(
 			IsSystemAccentColorSupported() && (type != Type(-1)),
 			anim::type::instant);
 	};
-	group->setChangedCallback([=](Type type) {
+	group->setChangedCallback([=, raw = group.get()](Type type) {
 		const auto scheme = ranges::find(
 			kSchemesList,
 			type,
@@ -2464,7 +2224,7 @@ void SetupDefaultThemes(
 		if (scheme != end(kSchemesList)) {
 			apply(*scheme);
 		} else {
-			group->setValue(chosen());
+			raw->setValue(chosen());
 		}
 	});
 	for (const auto &scheme : kSchemesList) {
@@ -2775,6 +2535,9 @@ void SetupThemeSettings(
 		std::move(label),
 		st::settingsButton,
 		{ &st::menuIconFont });
+	const auto themeLifetime = container->lifetime().make_state<
+		rpl::lifetime
+	>();
 	fontButton->setClickedCallback([=] {
 		const auto save = [=](QString chosen) {
 			*family = chosen;
@@ -2783,8 +2546,11 @@ void SetupThemeSettings(
 			Core::Restart();
 		};
 
+		// Not container->lifetime(): that outlives the box, so every tap
+		// left another dead background subscription behind in it.
+		themeLifetime->destroy();
 		const auto theme = std::shared_ptr<Ui::ChatTheme>(
-			Window::Theme::DefaultChatThemeOn(container->lifetime()));
+			Window::Theme::DefaultChatThemeOn(*themeLifetime));
 		const auto generateBg = [=] {
 			const auto size = st::boxWidth;
 			const auto ratio = style::DevicePixelRatio();
@@ -2812,67 +2578,6 @@ void SetupThemeSettings(
 	}
 
 	Ui::AddSkip(container, st::settingsCheckboxesSkip);
-}
-
-void SetupSupport(
-		not_null<Window::SessionController*> controller,
-		not_null<Ui::VerticalLayout*> container) {
-	Ui::AddSkip(container);
-
-	Ui::AddSubsectionTitle(container, rpl::single(u"Support settings"_q));
-
-	Ui::AddSkip(container, st::settingsSendTypeSkip);
-
-	const auto skip = st::settingsSendTypeSkip;
-	auto wrap = object_ptr<Ui::VerticalLayout>(container);
-	const auto inner = wrap.data();
-	container->add(
-		object_ptr<Ui::OverrideMargins>(
-			container,
-			std::move(wrap),
-			QMargins(0, skip, 0, skip)));
-
-	SetupSupportSwitchSettings(controller, inner);
-
-	Ui::AddSkip(inner, st::settingsCheckboxesSkip);
-
-	inner->add(
-		object_ptr<Ui::Checkbox>(
-			inner,
-			"Enable templates autocomplete",
-			controller->session().settings().supportTemplatesAutocomplete(),
-			st::settingsCheckbox),
-		st::settingsSendTypePadding
-	)->checkedChanges(
-	) | rpl::on_next([=](bool checked) {
-		controller->session().settings().setSupportTemplatesAutocomplete(
-			checked);
-		controller->session().saveSettingsDelayed();
-	}, inner->lifetime());
-
-	inner->add(
-		object_ptr<Ui::Checkbox>(
-			inner,
-			"Send all messages without sound",
-			controller->session().settings().supportAllSilent(),
-			st::settingsCheckbox),
-		st::settingsSendTypePadding
-	)->checkedChanges(
-	) | rpl::on_next([=](bool checked) {
-		controller->session().settings().setSupportAllSilent(
-			checked);
-		controller->session().saveSettingsDelayed();
-	}, inner->lifetime());
-
-	Ui::AddSkip(inner, st::settingsCheckboxesSkip);
-
-	Ui::AddSubsectionTitle(inner, rpl::single(u"Load chats for a period"_q));
-
-	SetupSupportChatsLimitSlice(controller, inner);
-
-	Ui::AddSkip(inner, st::settingsCheckboxesSkip);
-
-	Ui::AddSkip(inner);
 }
 
 Type ChatId() {

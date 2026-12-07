@@ -7,8 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "ui/effects/send_action_animations.h"
 #include "api/api_send_progress.h"
+#include "ui/effects/send_action_animations.h"
 
 class UserData;
 
@@ -56,6 +56,10 @@ public:
 		not_null<UserData*> user,
 		const MTPSendMessageAction &action);
 	void clear(not_null<UserData*> from);
+
+	[[nodiscard]] QString actionText() const {
+		return _sendActionString;
+	}
 
 private:
 	const not_null<History*> _history;

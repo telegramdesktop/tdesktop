@@ -23,6 +23,8 @@ bool SupportsSpeedControl();
 
 namespace Streaming {
 
+inline constexpr auto kMaxFrameArea = 3840 * 2160;
+
 inline bool SupportsSpeedControl() {
 	return Media::Audio::SupportsSpeedControl();
 }
@@ -37,17 +39,26 @@ enum class Mode {
 	Inspection,
 };
 
+enum class FrameSeek {
+	None,
+	Forward,
+	Backward,
+};
+
 struct PlaybackOptions {
 	Mode mode = Mode::Both;
 	crl::time position = 0;
 	crl::time durationOverride = 0;
 	float64 speed = 1.; // Valid values between 0.5 and 2.
+	float64 volume = 1.; // Valid values between 0. and 1.
 	AudioMsgId audioId;
 	bool syncVideoByAudio = true;
 	bool waitForMarkAsShown = false;
 	bool hwAllowed = false;
 	bool seekable = true;
 	bool loop = false;
+	FrameSeek frameSeek = FrameSeek::None;
+	std::optional<int64> videoSeekPts;
 };
 
 struct TrackState {
@@ -59,6 +70,7 @@ struct TrackState {
 struct VideoInformation {
 	TrackState state;
 	QSize size;
+	QSize realSize;
 	QImage cover;
 	int rotation = 0;
 	bool alpha = false;
@@ -173,6 +185,7 @@ enum class FrameFormat {
 	ARGB32,
 	YUV420,
 	NV12,
+	NativeTexture,
 };
 
 struct FrameChannel {
@@ -188,9 +201,16 @@ struct FrameYUV {
 	FrameChannel v;
 };
 
+struct NativeFrame {
+	void *pixelBuffer = nullptr;
+	QSize size;
+	QSize chromaSize;
+};
+
 struct FrameWithInfo {
 	QImage image;
 	FrameYUV *yuv = nullptr;
+	NativeFrame *nativeFrame = nullptr;
 	FrameFormat format = FrameFormat::None;
 	int index = -1;
 	bool alpha = false;

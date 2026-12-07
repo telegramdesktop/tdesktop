@@ -9,13 +9,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/platform/base_platform_info.h"
 #include "lang/lang_keys.h"
+#include "ui/widgets/fields/masked_input_field.h"
+#include "ui/widgets/shadow.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
 #include "ui/ui_utility.h"
-#include "ui/widgets/fields/masked_input_field.h"
-#include "ui/widgets/shadow.h"
-#include "styles/style_boxes.h"
-#include "styles/style_media_view.h"
+
+#include "styles/style_color_editor.h"
+#include "styles/style_widgets.h"
 
 class ColorEditor::Picker : public Ui::RpWidget {
 public:
@@ -78,7 +79,7 @@ QCursor ColorEditor::Picker::generateCursor() {
 	cursor.fill(Qt::transparent);
 	{
 		auto p = QPainter(&cursor);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 
 		p.setBrush(Qt::NoBrush);
 		auto pen = QPen(Qt::white);
@@ -130,7 +131,7 @@ void ColorEditor::Picker::paintEvent(QPaintEvent *e) {
 
 	const auto x = anim::interpolate(0, width() - 1, _x);
 	const auto y = anim::interpolate(0, height() - 1, _y);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 
 	p.drawEllipse(QRect(x, y, 0, 0) + Margins(st::colorPickerMarkRadius));
 }

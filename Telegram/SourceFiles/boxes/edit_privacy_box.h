@@ -7,9 +7,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "ui/layers/box_content.h"
-#include "mtproto/sender.h"
 #include "api/api_user_privacy.h"
+#include "mtproto/sender.h"
+#include "ui/layers/box_content.h"
+
+namespace style {
+struct Checkbox;
+} // namespace style
+
+namespace Main {
+class Session;
+} // namespace Main
 
 namespace Ui {
 class GenericBox;
@@ -172,6 +180,13 @@ private:
 	QPointer<QWidget> _never;
 
 };
+
+void AddPremiumRequiredRow(
+	not_null<Ui::RpWidget*> widget,
+	not_null<Main::Session*> session,
+	Fn<void()> clickedCallback,
+	Fn<void()> setDefaultOption,
+	const style::Checkbox &st);
 
 void EditMessagesPrivacyBox(
 	not_null<Ui::GenericBox*> box,

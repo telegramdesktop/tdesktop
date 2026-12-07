@@ -7,22 +7,23 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "base/weak_ptr.h"
-#include "base/timer.h"
 #include "base/bytes.h"
-#include "mtproto/sender.h"
+#include "base/timer.h"
+#include "base/weak_ptr.h"
 #include "mtproto/mtproto_auth_key.h"
+#include "mtproto/sender.h"
 #include "webrtc/webrtc_device_common.h"
 #include "webrtc/webrtc_device_resolver.h"
 
 class History;
 
 namespace tgcalls {
-class GroupInstanceCustomImpl;
+class GroupInstanceInterface;
+struct GroupInstanceDescriptor;
 struct GroupLevelsUpdate;
-struct GroupNetworkState;
 struct GroupParticipantDescription;
 class VideoCaptureInterface;
+struct VideoChannelDescription;
 enum class VideoCodecName;
 } // namespace tgcalls
 
@@ -62,6 +63,13 @@ enum class Error;
 class Messages;
 } // namespace Calls::Group
 
+namespace Calls::Broadcast {
+class Handoff;
+class ListenerAudio;
+class ListenerPlayer;
+class UnifiedPlayer;
+} // namespace Calls::Broadcast
+
 namespace Calls {
 
 struct InviteRequest;
@@ -85,6 +93,8 @@ enum class MuteState {
 [[nodiscard]] bool IsGroupCallAdmin(
 	not_null<PeerData*> peer,
 	not_null<PeerData*> participantPeer);
+
+[[nodiscard]] bool MicrophonePermissionUndecided();
 
 struct LevelUpdate {
 	uint32 ssrc = 0;
@@ -260,7 +270,6 @@ public:
 	[[nodiscard]] bool videoStream() const;
 	[[nodiscard]] Data::GroupCallOrigin origin() const;
 	[[nodiscard]] bool listenersHidden() const;
-	[[nodiscard]] bool emptyRtmp() const;
 	[[nodiscard]] rpl::producer<bool> emptyRtmpValue() const;
 	[[nodiscard]] int rtmpVolume() const;
 
@@ -284,8 +293,6 @@ public:
 	void initialJoinRequested();
 	void handleUpdate(const MTPUpdate &update);
 	void handlePossibleCreateOrJoinResponse(const MTPDupdateGroupCall &data);
-	void handlePossibleCreateOrJoinResponse(
-		const MTPDupdateGroupCallConnection &data);
 	void handleIncomingMessage(const MTPDupdateGroupCallMessage &data);
 	void handleIncomingMessage(
 		const MTPDupdateGroupCallEncryptedMessage &data);
@@ -312,7 +319,6 @@ public:
 	bool emitShareCameraError();
 
 	void joinDone(
-		int64 serverTimeMs,
 		const MTPUpdates &result,
 		MuteState wasMuteState,
 		bool wasVideoStopped,
@@ -477,20 +483,13 @@ public:
 	}
 
 private:
-	class LoadPartTask;
 	class MediaChannelDescriptionsTask;
-	class RequestCurrentTimeTask;
 	using GlobalShortcutValue = base::GlobalShortcutValue;
 	using Error = Group::Error;
 	struct SinkPointer;
 
 	static constexpr uint32 kDisabledSsrc = uint32(-1);
 	static constexpr int kSubChainsCount = 2;
-
-	struct LoadingPart {
-		std::shared_ptr<LoadPartTask> task;
-		mtpRequestId requestId = 0;
-	};
 
 	enum class FinishType {
 		None,
@@ -549,17 +548,10 @@ private:
 		StartConferenceInfo conference,
 		const MTPInputGroupCall &inputCall);
 
-	void broadcastPartStart(std::shared_ptr<LoadPartTask> task);
-	void broadcastPartCancel(not_null<LoadPartTask*> task);
 	void mediaChannelDescriptionsStart(
 		std::shared_ptr<MediaChannelDescriptionsTask> task);
 	void mediaChannelDescriptionsCancel(
 		not_null<MediaChannelDescriptionsTask*> task);
-	void requestCurrentTimeStart(
-		std::shared_ptr<RequestCurrentTimeTask> task);
-	void requestCurrentTimeCancel(
-		not_null<RequestCurrentTimeTask*> task);
-	[[nodiscard]] int64 approximateServerTimeInMs() const;
 
 	[[nodiscard]] bool mediaChannelDescriptionsFill(
 		not_null<MediaChannelDescriptionsTask*> task,
@@ -567,6 +559,9 @@ private:
 	void checkMediaChannelDescriptions(Fn<bool(uint32)> resolved = nullptr);
 
 	void handlePossibleCreateOrJoinResponse(const MTPDgroupCall &data);
+	void handlePossibleCreateOrJoinResponse(
+		const MTPDupdateGroupCallConnection &data);
+	void applyJoinUpdates(const MTPUpdates &updates);
 	void handlePossibleDiscarded(const MTPDgroupCallDiscarded &data);
 	void handleUpdate(const MTPDupdateGroupCall &data);
 	void handleUpdate(const MTPDupdateGroupCallParticipants &data);
@@ -608,15 +603,29 @@ private:
 	void leavePresentation();
 	void checkNextJoinAction();
 	void sendJoinRequest();
+	void sendStreamJoinRequest();
+	[[nodiscard]] static QByteArray StreamJoinParams(
+		const MTPUpdates &result);
+	void finishStreamJoin(uint32 ssrc, const Group::RtmpInfo *answer);
+	void startBroadcast(not_null<Data::GroupCall*> real);
+	void setupListener(
+		tgcalls::GroupInstanceDescriptor &descriptor,
+		std::shared_ptr<Broadcast::ListenerAudio> audio);
+	void setListenerMode();
+	void syncListener();
+	void startListener(not_null<Data::GroupCall*> real, int play);
+	void syncListenerVideo(
+		const std::vector<
+			tgcalls::VideoChannelDescription> &channels);
+	void destroyListener();
+	void setSsrcVolume(uint32 ssrc, float64 volume);
 	void refreshLastBlockAndJoin();
 	void requestSubchainBlocks(int subchain, int height);
 	void sendOutboundBlock(QByteArray block);
 
 	void audioLevelsUpdated(const tgcalls::GroupLevelsUpdate &data);
-	void setInstanceConnected(tgcalls::GroupNetworkState networkState);
+	void setInstanceConnected(bool connected, bool transitioning);
 	void setInstanceMode(InstanceMode mode);
-	void setScreenInstanceConnected(tgcalls::GroupNetworkState networkState);
-	void setScreenInstanceMode(InstanceMode mode);
 	void checkLastSpoke();
 	void pushToTalkCancel();
 
@@ -657,6 +666,7 @@ private:
 	void setScreenEndpoint(std::string endpoint);
 	void setCameraEndpoint(std::string endpoint);
 	void addVideoOutput(const std::string &endpoint, SinkPointer sink);
+	void addPendingVideoOutputs();
 	void setVideoEndpointLarge(VideoEndpoint endpoint);
 
 	void markEndpointActive(
@@ -698,35 +708,28 @@ private:
 	bool _recordingStoppedByMe = false;
 	bool _requestedVideoChannelsUpdateScheduled = false;
 
-	MTP::DcId _broadcastDcId = 0;
-	base::flat_map<not_null<LoadPartTask*>, LoadingPart> _broadcastParts;
 	base::flat_set<
 		std::shared_ptr<MediaChannelDescriptionsTask>,
 		base::pointer_comparator<
 			MediaChannelDescriptionsTask>> _mediaChannelDescriptionses;
-	base::flat_set<
-		std::shared_ptr<RequestCurrentTimeTask>,
-		base::pointer_comparator<
-			RequestCurrentTimeTask>> _requestCurrentTimes;
-	mtpRequestId _requestCurrentTimeRequestId = 0;
 
 	rpl::variable<not_null<PeerData*>> _joinAs;
 	std::vector<not_null<PeerData*>> _possibleJoinAs;
 	QString _joinHash;
 	QString _conferenceLinkSlug;
 	MsgId _conferenceJoinMessageId;
-	int64 _serverTimeMs = 0;
-	crl::time _serverTimeMsGotAt = 0;
 
 	QString _rtmpUrl;
 	QString _rtmpKey;
 
 	rpl::variable<MuteState> _muted = MuteState::Muted;
+	uint64 _setMutedToken = 0;
 	rpl::variable<bool> _canManage = false;
 	rpl::variable<bool> _videoIsWorking = false;
 	rpl::variable<bool> _emptyRtmp = false;
 	rpl::variable<bool> _messagesEnabled = false;
 	bool _initialMuteStateSent = false;
+	bool _systemMuteReconciled = false;
 	bool _acceptFields = false;
 
 	rpl::event_stream<Group::ParticipantState> _otherParticipantStateValue;
@@ -742,22 +745,20 @@ private:
 	base::flat_set<uint32> _mySsrcs;
 	mtpRequestId _createRequestId = 0;
 	mtpRequestId _selfUpdateRequestId = 0;
+	bool _voipModelWaiting = false;
 
 	rpl::variable<InstanceState> _instanceState
 		= InstanceState::Disconnected;
-	bool _instanceTransitioning = false;
 	InstanceMode _instanceMode = InstanceMode::None;
-	std::unique_ptr<tgcalls::GroupInstanceCustomImpl> _instance;
+	bool _renewInstanceOnRejoin = false;
+	std::unique_ptr<tgcalls::GroupInstanceInterface> _instance;
 	base::has_weak_ptr _instanceGuard;
 	std::shared_ptr<tgcalls::VideoCaptureInterface> _cameraCapture;
 	rpl::variable<Webrtc::VideoState> _cameraState;
 	rpl::variable<bool> _isSharingCamera = false;
 	base::flat_map<std::string, SinkPointer> _pendingVideoOutputs;
 
-	rpl::variable<InstanceState> _screenInstanceState
-		= InstanceState::Disconnected;
-	InstanceMode _screenInstanceMode = InstanceMode::None;
-	std::unique_ptr<tgcalls::GroupInstanceCustomImpl> _screenInstance;
+	std::unique_ptr<tgcalls::GroupInstanceInterface> _screenInstance;
 	base::has_weak_ptr _screenInstanceGuard;
 	std::shared_ptr<tgcalls::VideoCaptureInterface> _screenCapture;
 	rpl::variable<Webrtc::VideoState> _screenState;
@@ -792,11 +793,19 @@ private:
 	Webrtc::DeviceResolver _playbackDeviceId;
 	Webrtc::DeviceResolver _captureDeviceId;
 	Webrtc::DeviceResolver _cameraDeviceId;
+	std::unique_ptr<Broadcast::UnifiedPlayer> _broadcast;
+	std::shared_ptr<Broadcast::ListenerAudio> _listenerAudio;
+	std::shared_ptr<Broadcast::Handoff> _handoff;
+	std::unique_ptr<Broadcast::ListenerPlayer> _listener;
+	int _listenerPlay = 0;
+	bool _listenerResetDue = false;
 
 	std::shared_ptr<GlobalShortcutManager> _shortcutManager;
 	std::shared_ptr<GlobalShortcutValue> _pushToTalk;
 	base::Timer _pushToTalkCancelTimer;
 	base::Timer _connectingSoundTimer;
+	base::Timer _handoffTimer;
+	bool _pushToTalkPressed = false;
 	bool _hadJoinedState = false;
 	bool _listenersHidden = false;
 	bool _rtmp = false;
@@ -805,6 +814,7 @@ private:
 
 	SubChainState _subchains[kSubChainsCount];
 
+	rpl::lifetime _realLifetime;
 	rpl::lifetime _lifetime;
 
 };

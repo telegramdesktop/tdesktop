@@ -9,21 +9,21 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/random.h"
 #include "base/timer.h"
+#include "data/stickers/data_custom_emoji.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_session.h"
-#include "data/stickers/data_custom_emoji.h"
 #include "info/userpic/info_userpic_emoji_builder.h"
 #include "info/userpic/info_userpic_emoji_builder_common.h"
 #include "info/userpic/info_userpic_emoji_builder_widget.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "ui/widgets/menu/menu_action.h"
-#include "ui/widgets/menu/menu_common.h"
 #include "ui/widgets/popup_menu.h"
 #include "window/window_session_controller.h"
-#include "styles/style_boxes.h"
+
 #include "styles/style_menu_icons.h"
+#include "styles/style_userpic_button.h"
 
 #include <random>
 
@@ -177,16 +177,14 @@ void AddEmojiBuilderAction(
 	auto item = base::make_unique_q<Ui::Menu::Action>(
 		menu->menu(),
 		menu->st().menu,
-		Ui::Menu::CreateAction(
-			menu.get(),
-			tr::lng_attach_profile_emoji(tr::now),
-			[=, done = std::move(done), docs = rpl::duplicate(documents)] {
-				const auto id = state->manager.documentId();
-				UserpicBuilder::ShowLayer(
-					controller,
-					{ id, state->colorIndex.current(), docs, {}, isForum },
-					base::duplicate(done));
-			}),
+		tr::lng_attach_profile_emoji(tr::now),
+		[=, done = std::move(done), docs = rpl::duplicate(documents)] {
+			const auto id = state->manager.documentId();
+			UserpicBuilder::ShowLayer(
+				controller,
+				{ id, state->colorIndex.current(), docs, {}, isForum },
+				base::duplicate(done));
+		},
 		nullptr,
 		nullptr);
 	const auto icon = UserpicBuilder::CreateEmojiUserpic(

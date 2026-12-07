@@ -1,0 +1,68 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+#pragma once
+
+#include "ui/effects/animations.h"
+#include "ui/rp_widget.h"
+
+namespace Ui {
+
+class ScrollArea;
+
+class AnimatedGrid : public RpWidget {
+public:
+	void setHeaderHeight(int height);
+	void transformParentCell(
+		QPainter &p,
+		not_null<QWidget*> grid,
+		QRect cell) const;
+	void updateSelection();
+
+protected:
+	AnimatedGrid(QWidget *parent, bool list, int top, Fn<void()> finished);
+	void prepareOpen(Fn<QPoint()> globalAnchor, Fn<void()> updateParent);
+	void animate(bool opening);
+	void closeGrid();
+	void layoutCells();
+	[[nodiscard]] QRect cellRect(int index) const;
+	bool navigate(int key);
+	void resizeEvent(QResizeEvent *e) override;
+
+	virtual int columns() const = 0;
+	virtual int rowHeight() const = 0;
+	virtual int itemCount() const = 0;
+	virtual uint64 itemKey(int index) const = 0;
+	virtual void choose() = 0;
+	virtual void paintCell(QPainter &p, int index, QRect cell) = 0;
+	virtual void paintEmpty(QPainter &p, QRect clip) = 0;
+	virtual AnimatedGrid *childGrid() const;
+
+	ScrollArea *const _scroll;
+	RpWidget *const _canvas;
+	const bool _list;
+	int _active = -1;
+	bool _closing = false;
+
+private:
+	bool eventFilter(QObject *object, QEvent *event) override;
+	[[nodiscard]] int indexAt(QPoint point) const;
+	void paintCells(QPainter &p, QRect clip, float64 progress);
+
+	const int _top;
+	int _headerHeight = 0;
+	std::optional<uint64> _pressed;
+	Fn<void()> _finished;
+	Fn<QPoint()> _globalAnchor;
+	Fn<void()> _updateParent;
+	float64 _progress = 0.;
+	QPoint _anchor;
+	Animations::Simple _animation;
+
+};
+
+} // namespace Ui

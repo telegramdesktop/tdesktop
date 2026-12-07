@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/emoji_config.h"
 #include "ui/integration.h"
 #include "ui/painter.h"
+
 #include "styles/style_dialogs.h"
 
 namespace Ui {
@@ -282,7 +283,7 @@ std::unique_ptr<Text::CustomEmoji> MakeScaledSimpleEmoji(EmojiPtr emoji) {
 
 std::unique_ptr<Text::CustomEmoji> MakeScaledCustomEmoji(
 		std::unique_ptr<Text::CustomEmoji> wrapped) {
-	return std::make_unique<ScaledCustomEmoji>(std::move(wrapped));
+	return MakeWrappedEmoji<ScaledCustomEmoji>(std::move(wrapped));
 }
 
 } // namespace Ui

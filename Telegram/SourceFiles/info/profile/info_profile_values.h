@@ -20,10 +20,6 @@ class Thread;
 class Birthday;
 } // namespace Data
 
-namespace Main {
-class Session;
-} // namespace Main
-
 namespace Ui {
 class RpWidget;
 template <typename Widget>
@@ -54,8 +50,13 @@ rpl::producer<not_null<PeerData*>> MigratedOrMeValue(
 	not_null<Data::ForumTopic*> topic);
 [[nodiscard]] rpl::producer<TextWithEntities> PhoneValue(
 	not_null<UserData*> user);
+[[nodiscard]] QString PublicLinkByPhone(not_null<UserData*> user);
 [[nodiscard]] rpl::producer<TextWithEntities> PhoneOrHiddenValue(
 	not_null<UserData*> user);
+[[nodiscard]] rpl::producer<TextWithEntities> PhoneWithSpoilerValue(
+	not_null<UserData*> user,
+	rpl::producer<TextWithEntities> phone);
+void CopyPhoneToClipboard(rpl::producer<TextWithEntities> phone);
 [[nodiscard]] rpl::producer<TextWithEntities> UsernameValue(
 	not_null<PeerData*> peer,
 	bool primary = false);
@@ -90,6 +91,7 @@ struct LinkWithUrl {
 [[nodiscard]] rpl::producer<bool> NotificationsEnabledValue(
 	not_null<Data::Thread*> thread);
 [[nodiscard]] rpl::producer<bool> IsContactValue(not_null<UserData*> user);
+[[nodiscard]] bool CanReportBot(not_null<UserData*> user);
 [[nodiscard]] rpl::producer<QString> InviteToChatButton(
 	not_null<UserData*> user);
 [[nodiscard]] rpl::producer<QString> InviteToChatAbout(
@@ -130,8 +132,6 @@ struct LinkWithUrl {
 	not_null<PeerData*> peer);
 [[nodiscard]] rpl::producer<bool> CanAddMemberValue(
 	not_null<PeerData*> peer);
-[[nodiscard]] rpl::producer<int> FullReactionsCountValue(
-	not_null<Main::Session*> peer);
 [[nodiscard]] rpl::producer<bool> CanViewParticipantsValue(
 	not_null<ChannelData*> megagroup);
 
@@ -139,8 +139,13 @@ enum class BadgeType : uchar;
 [[nodiscard]] rpl::producer<BadgeType> BadgeValue(not_null<PeerData*> peer);
 [[nodiscard]] rpl::producer<EmojiStatusId> EmojiStatusIdValue(
 	not_null<PeerData*> peer);
+[[nodiscard]] rpl::producer<EmojiStatusId> ShownEmojiStatusIdValue(
+	not_null<PeerData*> peer);
 
 [[nodiscard]] rpl::producer<QString> BirthdayLabelText(
+	rpl::producer<Data::Birthday> birthday);
+[[nodiscard]] rpl::producer<TextWithEntities> BirthdayValueMarkedText(
+	not_null<UserData*> user,
 	rpl::producer<Data::Birthday> birthday);
 [[nodiscard]] rpl::producer<QString> BirthdayValueText(
 	rpl::producer<Data::Birthday> birthday,

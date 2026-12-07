@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_peer.h"
 #include "data/data_photo.h"
 #include "data/data_session.h"
+#include "data/data_web_page.h"
 #include "lang/lang_keys.h"
 #include "layout/layout_document_generic_preview.h"
 #include "main/main_session.h"
@@ -24,11 +25,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/localimageloader.h"
 #include "storage/storage_media_prepare.h"
 #include "ui/chat/attach/attach_prepare.h"
-#include "ui/dynamic_thumbnails.h"
 #include "ui/effects/ripple_animation.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/dynamic_thumbnails.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
-#include "ui/widgets/fields/input_field.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_overview.h"
 #include "styles/style_polls.h"
@@ -67,13 +69,13 @@ QImage GenerateDocumentFilePreview(
 	result.setDevicePixelRatio(ratio);
 
 	auto p = QPainter(&result);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(color);
 	p.drawRoundedRect(
 		QRect(0, 0, size, size),
-		st::roundRadiusSmall,
-		st::roundRadiusSmall);
+		st::pollAttachRadius,
+		st::pollAttachRadius);
 
 	if (!ext.isEmpty()) {
 		const auto refSize = st::overviewFileLayout.fileThumbSize;
@@ -200,6 +202,8 @@ void PollMediaButton::paintEvent(QPaintEvent *e) {
 		p,
 		_st.rippleAreaPosition,
 		_rippleColorOverride ? &*_rippleColorOverride : nullptr);
+	const auto isLinkWithPhoto = _state->media.webpage
+		&& _state->media.webpage->photo;
 	if (_state->thumbnail) {
 		const auto target = rippleRect();
 		paintCover(
@@ -208,6 +212,23 @@ void PollMediaButton::paintEvent(QPaintEvent *e) {
 			_state->thumbnail->image(
 				std::max(target.width(), target.height())),
 			_state->rounded);
+		if (isLinkWithPhoto) {
+			p.save();
+			auto hq = PainterHighQualityEnabler(p);
+			auto path = QPainterPath();
+			path.addRoundedRect(
+				target,
+				st::pollAttachRadius,
+				st::pollAttachRadius);
+			p.setClipPath(path);
+			p.fillRect(target, st::songCoverOverlayFg);
+			const auto center = QPointF(rect::center(target));
+			p.translate(center);
+			p.rotate(-45.);
+			p.translate(-center);
+			st::pollAttachLink.paintInCenter(p, target);
+			p.restore();
+		}
 	} else if (_iconColorOverride) {
 		const auto &icon = (isOver() && !_st.iconOver.empty())
 			? _st.iconOver
@@ -226,7 +247,7 @@ void PollMediaButton::paintEvent(QPaintEvent *e) {
 			target,
 			image->image(std::max(target.width(), target.height())));
 	}
-	if (_state->thumbnail && !_state->uploading) {
+	if (_state->thumbnail && !_state->uploading && !isLinkWithPhoto) {
 		const auto viewOpacity = _viewShown.value(
 			(isOver() || isDown()) ? 1. : 0.);
 		if (viewOpacity > 0.) {
@@ -235,8 +256,8 @@ void PollMediaButton::paintEvent(QPaintEvent *e) {
 			auto path = QPainterPath();
 			path.addRoundedRect(
 				rippleRect(),
-				st::roundRadiusSmall,
-				st::roundRadiusSmall);
+				st::pollAttachRadius,
+				st::pollAttachRadius);
 			p.setClipPath(path);
 			p.fillRect(rippleRect(), st::songCoverOverlayFg);
 			st::pollAttachView.paintInCenter(p, rippleRect());
@@ -252,8 +273,8 @@ void PollMediaButton::paintEvent(QPaintEvent *e) {
 			auto path = QPainterPath();
 			path.addRoundedRect(
 				rippleRect(),
-				st::roundRadiusSmall,
-				st::roundRadiusSmall);
+				st::pollAttachRadius,
+				st::pollAttachRadius);
 			p.setClipPath(path);
 			p.fillRect(rippleRect(), st::songCoverOverlayFg);
 			p.restore();
@@ -338,12 +359,13 @@ void PollMediaButton::paintCover(
 		size.width(),
 		size.height());
 	p.save();
+	auto hq = PainterHighQualityEnabler(p);
 	if (rounded) {
 		auto path = QPainterPath();
 		path.addRoundedRect(
 			target,
-			st::roundRadiusSmall,
-			st::roundRadiusSmall);
+			st::pollAttachRadius,
+			st::pollAttachRadius);
 		p.setClipPath(path);
 	}
 	p.drawImage(geometry, image, source);
@@ -424,6 +446,7 @@ PollMediaUploader::PollMediaUploader(Args &&args)
 : _session(args.session)
 , _peer(args.peer)
 , _showError(std::move(args.showError))
+, _api(&_session->mtp())
 , _prepareQueue(std::make_unique<TaskQueue>()) {
 	subscribeToUploader();
 }
@@ -431,7 +454,7 @@ PollMediaUploader::PollMediaUploader(Args &&args)
 PollMediaUploader::~PollMediaUploader() = default;
 
 void PollMediaUploader::subscribeToUploader() {
-	auto &uploader = _session->uploader();
+	const auto &uploader = _session->uploader();
 
 	uploader.photoReady(
 	) | rpl::on_next([=](const Storage::UploadedMedia &data) {
@@ -603,7 +626,7 @@ void PollMediaUploader::applyUploaded(
 		MTP_vector<MTPInputDocument>(QVector<MTPInputDocument>()),
 		MTPint(),
 		MTPInputDocument());
-	_session->api().request(MTPmessages_UploadMedia(
+	_api.request(MTPmessages_UploadMedia(
 		MTP_flags(0),
 		MTPstring(),
 		_peer->input(),
@@ -659,7 +682,7 @@ void PollMediaUploader::applyUploadedDocument(
 		MTPInputPhoto(),
 		MTP_int(0),
 		MTP_int(0));
-	_session->api().request(MTPmessages_UploadMedia(
+	_api.request(MTPmessages_UploadMedia(
 		MTP_flags(0),
 		MTPstring(),
 		_peer->input(),

@@ -7,28 +7,34 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_media_grouped.h"
 
-#include "history/history_item_components.h"
-#include "history/history_item.h"
-#include "history/history.h"
-#include "history/view/history_view_element.h"
-#include "history/view/history_view_cursor_state.h"
 #include "data/data_document.h"
 #include "data/data_media_types.h"
 #include "data/data_session.h"
-#include "storage/storage_shared_media.h"
+#include "history/view/history_view_cursor_state.h"
+#include "history/view/history_view_element.h"
+#include "history/view/history_view_message.h"
+#include "history/history.h"
+#include "history/history_item.h"
+#include "history/history_item_components.h"
 #include "lang/lang_keys.h"
+#include "layout/layout_selection.h"
 #include "media/streaming/media_streaming_utility.h"
-#include "ui/grouped_layout.h"
+#include "storage/storage_shared_media.h"
 #include "ui/chat/chat_style.h"
 #include "ui/chat/message_bubble.h"
 #include "ui/text/text_options.h"
+#include "ui/grouped_layout.h"
 #include "ui/painter.h"
 #include "ui/power_saving.h"
-#include "layout/layout_selection.h"
+
 #include "styles/style_chat.h"
 
 namespace HistoryView {
 namespace {
+
+[[nodiscard]] bool IsHostedInstantViewMedia(not_null<const Element*> parent) {
+	return parent->Get<InstantViewMediaRuntime>() != nullptr;
+}
 
 std::vector<Ui::GroupMediaLayout> LayoutPlaylist(
 		const std::vector<QSize> &sizes) {
@@ -127,7 +133,9 @@ bool GroupedMedia::hideMessageText() const {
 
 GroupedMedia::Mode GroupedMedia::DetectMode(not_null<Data::Media*> media) {
 	const auto document = media->document();
-	return (document && !document->isVideoFile())
+	return (document
+		&& !document->isVideoFile()
+		&& !document->isAnimation())
 		? Mode::Column
 		: Mode::Grid;
 }
@@ -145,6 +153,13 @@ QSize GroupedMedia::countOptimalSize() {
 			media->setBubbleRounding(bubbleRounding());
 			media->initDimensions();
 			accumulate_max(maxWidth, media->maxWidth());
+		}
+		auto index = 0;
+		for (const auto &part : _parts) {
+			const auto last = (++index == _parts.size());
+			accumulate_max(
+				maxWidth,
+				part.content->widenGroupingMaxWidth(maxWidth, last));
 		}
 	}
 	auto index = 0;
@@ -193,7 +208,11 @@ QSize GroupedMedia::countOptimalSize() {
 }
 
 QSize GroupedMedia::countCurrentSize(int newWidth) {
-	accumulate_min(newWidth, maxWidth());
+	const auto hostedInstantView = (_mode == Mode::Grid)
+		&& IsHostedInstantViewMedia(_parent);
+	if (!hostedInstantView) {
+		accumulate_min(newWidth, maxWidth());
+	}
 	auto newHeight = 0;
 	if (_mode == Mode::Grid && newWidth < st::historyGroupWidthMin) {
 		return { newWidth, newHeight };
@@ -311,7 +330,10 @@ QRect GroupedMedia::groupItemRect(int index) const {
 }
 
 Media *GroupedMedia::lookupSpoilerTagMedia() const {
-	if (_parts.empty()) {
+	// Only Photo and Gif parts implement the spoiler tag methods, and they
+	// are the only kinds a Mode::Grid group holds. A Mode::Column group is
+	// built from Document parts, which would hit the base class Unexpected().
+	if (_parts.empty() || _mode == Mode::Column) {
 		return nullptr;
 	}
 	const auto media = _parts.front().content.get();
@@ -400,13 +422,13 @@ void GroupedMedia::draw(Painter &p, const PaintContext &context) const {
 	auto nowCache = false;
 	const auto groupPadding = groupedPadding();
 	auto selection = context.selection;
-	const auto fullSelection = (selection == FullSelection);
+	const auto fullSelection = context.selected();
 	const auto textSelection = (_mode == Mode::Column)
 		&& !fullSelection
 		&& !IsSubGroupSelection(selection);
 	const auto inWebPage = (_parent->media() != this);
 	constexpr auto kSmall = Ui::BubbleCornerRounding::Small;
-	const auto rounding = inWebPage
+	const auto rounding = (inWebPage && !IsHostedInstantViewMedia(_parent))
 		? Ui::BubbleRounding{ kSmall, kSmall, kSmall, kSmall }
 		: adjustedBubbleRounding();
 	auto highlight = context.highlight.range;
@@ -459,7 +481,7 @@ void GroupedMedia::draw(Painter &p, const PaintContext &context) const {
 		history()->owner().registerHeavyViewPart(_parent);
 	}
 
-	if (tagged) {
+	if (tagged && (_parent->context() != Context::MediaEditor)) {
 		tagged->drawSpoilerTag(p, fullRect, context, [&] {
 			return generateSpoilerTagBackground(fullRect);
 		});
@@ -501,7 +523,7 @@ TextState GroupedMedia::getPartState(
 				part.sides,
 				point,
 				request);
-			result.symbol += shift;
+			AddTextStateOffset(&result, uint16(shift));
 			result.itemId = part.item->fullId();
 			return result;
 		}
@@ -893,6 +915,19 @@ bool GroupedMedia::enforceBubbleWidth() const {
 	return _mode == Mode::Grid;
 }
 
+int GroupedMedia::contributedMaxMonospaceWidth() const {
+	if (_mode != Mode::Column) {
+		return 0;
+	}
+	auto result = 0;
+	for (const auto &part : _parts) {
+		accumulate_max(
+			result,
+			part.content->contributedMaxMonospaceWidth());
+	}
+	return result;
+}
+
 bool GroupedMedia::computeNeedBubble() const {
 	Expects(_mode == Mode::Column || _captionItem.has_value());
 
@@ -900,8 +935,7 @@ bool GroupedMedia::computeNeedBubble() const {
 		return true;
 	}
 	if (const auto item = _parent->data()) {
-		if (item->repliesAreComments()
-			|| item->externalReply()
+		if (_parent->hasCommentsButton()
 			|| item->viaBot()
 			|| _parent->displayReply()
 			|| _parent->displayForwardedFrom()

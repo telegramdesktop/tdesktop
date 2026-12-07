@@ -32,7 +32,13 @@ enum class QuickDialogActionLabel {
 	Archive,
 	Unarchive,
 	Delete,
+	Ungroup,
 	Disabled,
+};
+
+enum class QuickActionTrigger {
+	Swipe,
+	MiddleButton,
 };
 
 struct QuickActionContext {
@@ -41,7 +47,10 @@ struct QuickActionContext {
 	std::unique_ptr<Ui::RippleAnimation> ripple;
 	std::unique_ptr<Ui::RippleAnimation> rippleFg;
 	QuickDialogAction action;
+	QuickDialogActionLabel label = QuickDialogActionLabel::Disabled;
+	QuickActionTrigger trigger = QuickActionTrigger::Swipe;
 	crl::time finishedAt = 0;
+	bool staticFeedback = false;
 };
 
 } // namespace Dialogs::Ui

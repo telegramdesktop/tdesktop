@@ -8,13 +8,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/attach/attach_bot_downloads.h"
 
 #include "lang/lang_keys.h"
-#include "ui/widgets/menu/menu_item_base.h"
-#include "ui/widgets/labels.h"
-#include "ui/widgets/popup_menu.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/text/format_values.h"
 #include "ui/text/text_utilities.h"
+#include "ui/widgets/menu/menu_item_base.h"
+#include "ui/widgets/labels.h"
+#include "ui/widgets/popup_menu.h"
 #include "ui/painter.h"
+
 #include "styles/style_chat.h"
 
 namespace Ui::BotWebView {
@@ -28,7 +29,6 @@ public:
 		Fn<void(DownloadsAction)> callback);
 
 	bool isEnabled() const override;
-	not_null<QAction*> action() const override { return _dummyAction; }
 	void handleKeyPress(not_null<QKeyEvent*> e) override;
 
 	void refresh(const DownloadsEntry &entry);
@@ -45,7 +45,6 @@ private:
 	void prepare();
 	void paint(Painter &p);
 
-	const not_null<QAction*> _dummyAction;
 	const style::Menu &_st = st::defaultMenu;
 
 	DownloadsEntry _entry;
@@ -54,6 +53,7 @@ private:
 	IconButton _cancel;
 	int _textWidth = 0;
 	const int _height;
+
 };
 
 Action::Action(
@@ -61,7 +61,6 @@ Action::Action(
 	const DownloadsEntry &entry,
 	Fn<void(DownloadsAction)> callback)
 : ItemBase(parent, st::defaultMenu)
-, _dummyAction(new QAction(parent))
 , _progress(this, st::botDownloadProgress)
 , _cancel(this, st::botDownloadCancel)
 , _height(st::ttlItemPadding.top()
@@ -146,7 +145,7 @@ void Action::prepare() {
 		lt_total,
 		"0000",
 		lt_mb,
-		"MB"));
+		tr::lng_size_megabytes(tr::now)));
 	const auto maxStartingWidth = countWidth(
 		tr::lng_bot_download_starting(tr::now));
 	const auto maxFailedWidth = countWidth(tr::lng_bot_download_failed(

@@ -10,6 +10,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/parse_helper.h"
 #include "base/debug_log.h"
 
+#include "lang_auto_counts.h" // kKeysCount.
+
 #include <QtCore/QTextStream>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
@@ -17,7 +19,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Lang {
 namespace {
 
-constexpr auto kLangFileLimit = 1024 * 1024;
+// A full pack in a script of three-byte letters is over 1 MB.
+constexpr auto kLangFileLimit = 4 * 1024 * 1024;
 
 } // namespace
 

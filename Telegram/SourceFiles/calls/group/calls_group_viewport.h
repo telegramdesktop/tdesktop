@@ -7,16 +7,23 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "ui/rp_widget.h"
 #include "ui/effects/animations.h"
+#include "ui/rp_widget.h"
 
 class Painter;
 class QOpenGLFunctions;
+class QRhi;
+class QRhiRenderTarget;
+class QRhiCommandBuffer;
 
 namespace Ui {
 class AbstractButton;
 class RpWidgetWrap;
 } // namespace Ui
+
+namespace Ui::Rhi {
+class Renderer;
+} // namespace Ui::Rhi
 
 namespace Ui::GL {
 enum class Backend;
@@ -88,8 +95,10 @@ public:
 		VideoTileTrack track,
 		rpl::producer<QSize> trackSize,
 		rpl::producer<bool> pinned,
-		bool self);
+		bool self,
+		bool shown);
 	void remove(const VideoEndpoint &endpoint);
+	void removeByRow(not_null<MembersRow*> row);
 	void showLarge(const VideoEndpoint &endpoint);
 
 	[[nodiscard]] bool requireARGB32() const;
@@ -108,6 +117,14 @@ public:
 	void ensureBorrowedCleared();
 	void borrowedPaint(Painter &p, const QRegion &clip);
 
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+	void borrowedPaintOffscreen(QRhi *rhi, QRhiRenderTarget *rt, QRhiCommandBuffer *cb);
+	void borrowedPaintOnscreen(QRhi *rhi, QRhiRenderTarget *rt, QRhiCommandBuffer *cb);
+private:
+	[[nodiscard]] Ui::Rhi::Renderer *ensureBorrowedRhi(QRhi *rhi, QRhiRenderTarget *rt, QRhiCommandBuffer *cb);
+public:
+#endif
+
 	[[nodiscard]] QPoint borrowedOrigin() const;
 
 	[[nodiscard]] rpl::lifetime &lifetime();
@@ -119,6 +136,7 @@ private:
 	class VideoTile;
 	class RendererSW;
 	class RendererGL;
+	class RendererRhi;
 	using TileId = quintptr;
 
 	struct Geometry {
@@ -191,7 +209,8 @@ private:
 
 	PanelMode _mode = PanelMode();
 	bool _opengl = false;
-	const std::unique_ptr<Ui::RpWidgetWrap> _content;
+	bool _qrhi = false;
+	std::unique_ptr<Ui::RpWidgetWrap> _content;
 	std::vector<std::unique_ptr<VideoTile>> _tiles;
 	std::vector<not_null<VideoTile*>> _tilesForOrder;
 	rpl::variable<int> _fullHeight = 0;
@@ -216,6 +235,7 @@ private:
 	Ui::RpWidgetWrap * const _borrowed = nullptr;
 	QRect _borrowedGeometry;
 	std::unique_ptr<Ui::GL::Renderer> _borrowedRenderer;
+	QRhi *_borrowedRhi = nullptr;
 	QMetaObject::Connection _borrowedConnection;
 
 	rpl::lifetime _lifetime;

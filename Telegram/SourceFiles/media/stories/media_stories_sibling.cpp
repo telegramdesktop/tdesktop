@@ -22,6 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/streaming/media_streaming_instance.h"
 #include "media/streaming/media_streaming_player.h"
 #include "ui/painter.h"
+
 #include "styles/style_media_view.h"
 
 namespace Media::Stories {
@@ -354,7 +355,7 @@ QImage Sibling::nameImage(const SiblingLayout &layout) {
 		const auto family = 0; // Default font family.
 		const auto font = style::font(
 			_nameFontSize,
-			style::FontFlag::Semibold,
+			style::FontFlag::Bold,
 			family);
 		_name.reset();
 		_nameStyle = std::make_unique<style::TextStyle>(style::TextStyle{
@@ -385,6 +386,11 @@ QImage Sibling::nameImage(const SiblingLayout &layout) {
 			_nameImage = QImage(
 				QSize(w, h) * ratio,
 				QImage::Format_ARGB32_Premultiplied);
+			if (_nameImage.isNull()) {
+				// Zero or negative available width, a painter on a null
+				// image has no paint engine and text drawing crashes.
+				return _nameImage;
+			}
 			_nameImage.setDevicePixelRatio(ratio);
 			_nameImage.fill(Qt::transparent);
 			auto p = Painter(&_nameImage);

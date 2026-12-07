@@ -7,25 +7,32 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "intro/intro_widget.h"
 
-#include "intro/intro_start.h"
+#include "api/api_text_entities.h"
+#include "base/platform/base_platform_info.h"
+#include "base/qt/qt_common_adapters.h"
+#include "boxes/abstract_box.h"
+#include "core/application.h"
+#include "core/update_checker.h"
+#include "countries/countries_instance.h"
+#include "data/components/promo_suggestions.h"
+#include "data/data_user.h"
+#include "history/history.h"
+#include "history/history_item.h"
+#include "intro/intro_code.h"
+#include "intro/intro_password_check.h"
 #include "intro/intro_phone.h"
 #include "intro/intro_qr.h"
-#include "intro/intro_code.h"
 #include "intro/intro_signup.h"
-#include "intro/intro_password_check.h"
-#include "lang/lang_keys.h"
-#include "lang/lang_instance.h"
+#include "intro/intro_start.h"
 #include "lang/lang_cloud_manager.h"
-#include "storage/localstorage.h"
+#include "lang/lang_instance.h"
+#include "lang/lang_keys.h"
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
 #include "mainwindow.h"
-#include "history/history.h"
-#include "history/history_item.h"
-#include "data/data_user.h"
-#include "data/components/promo_suggestions.h"
-#include "countries/countries_instance.h"
+#include "mtproto/mtproto_dc_options.h"
+#include "storage/localstorage.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/text/format_values.h" // Ui::FormatPhone
 #include "ui/text/text_utilities.h"
@@ -33,20 +40,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/labels.h"
 #include "ui/wrap/fade_wrap.h"
 #include "ui/ui_utility.h"
-#include "boxes/abstract_box.h"
-#include "core/update_checker.h"
-#include "core/application.h"
-#include "mtproto/mtproto_dc_options.h"
-#include "window/window_slide_animation.h"
+#include "window/section_widget.h"
 #include "window/window_connecting_widget.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
-#include "window/section_widget.h"
-#include "base/platform/base_platform_info.h"
-#include "api/api_text_entities.h"
-#include "styles/style_layers.h"
+#include "window/window_slide_animation.h"
+
 #include "styles/style_intro.h"
-#include "base/qt/qt_common_adapters.h"
+#include "styles/style_layers.h"
 
 namespace Intro {
 namespace {
@@ -73,10 +74,14 @@ Widget::Widget(
 	QWidget *parent,
 	not_null<Window::Controller*> controller,
 	not_null<Main::Account*> account,
-	EnterPoint point)
+	EnterPoint point,
+	Main::Account *accountBeforeIntro)
 : RpWidget(parent)
 , _account(account)
-, _data(details::Data{ .controller = controller })
+, _data(details::Data{
+	.controller = controller,
+	.accountBeforeIntro = base::make_weak(accountBeforeIntro),
+})
 , _nextStyle(&st::introNextButton)
 , _back(this, object_ptr<Ui::IconButton>(this, st::introBackButton))
 , _settings(
@@ -182,11 +187,6 @@ rpl::producer<> Widget::showSettingsRequested() const {
 
 not_null<Media::Player::FloatDelegate*> Widget::floatPlayerDelegate() {
 	return static_cast<Media::Player::FloatDelegate*>(this);
-}
-
-auto Widget::floatPlayerSectionDelegate()
--> not_null<Media::Player::FloatSectionDelegate*> {
-	return static_cast<Media::Player::FloatSectionDelegate*>(this);
 }
 
 not_null<Ui::RpWidget*> Widget::floatPlayerWidget() {
@@ -473,6 +473,9 @@ void Widget::appendStep(Step *step) {
 			moveToStep(step, action, animate);
 		}
 	});
+	step->setStepBelowCallback([=]() -> Step* {
+		return (_stepHistory.size() > 1) ? getStep(1) : nullptr;
+	});
 	step->setShowResetCallback([=] {
 		showResetButton();
 	});
@@ -614,9 +617,9 @@ void Widget::resetAccount() {
 			} else if (type == u"2FA_RECENT_CONFIRM"_q) {
 				Ui::show(Ui::MakeInformBox(
 					tr::lng_signin_reset_cancelled()));
-			} else {
+			} else if (!MTP::IgnoreError(error)) {
 				getData()->controller->hideLayer();
-				getStep()->showError(rpl::single(Lang::Hard::ServerError()));
+				getStep()->showError(rpl::single(type));
 			}
 		}).send();
 	});
@@ -885,8 +888,12 @@ void Widget::keyPressEvent(QKeyEvent *e) {
 }
 
 void Widget::backRequested() {
+	const auto back = getData()->accountBeforeIntro.get();
 	if (_stepHistory.size() > 1) {
 		historyMove(StackAction::Back, Animate::Back);
+	} else if (back && back->sessionExists()) {
+		Core::App().setActivePrimaryWindow(getData()->controller);
+		back->domain().activate(back);
 	} else if (const auto parent
 		= Core::App().domain().maybeLastOrSomeAuthedAccount()) {
 		Core::App().domain().activate(parent);

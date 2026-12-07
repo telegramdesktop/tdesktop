@@ -7,16 +7,20 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "history/view/history_view_element.h"
-#include "history/admin_log/history_admin_log_item.h"
-#include "history/admin_log/history_admin_log_filter_value.h"
-#include "menu/menu_antispam_validator.h"
-#include "ui/rp_widget.h"
-#include "ui/effects/animations.h"
-#include "ui/widgets/tooltip.h"
-#include "ui/widgets/scroll_area.h"
-#include "mtproto/sender.h"
 #include "base/timer.h"
+#include "history/admin_log/history_admin_log_filter_value.h"
+#include "history/admin_log/history_admin_log_item.h"
+#include "history/view/history_view_cursor_state.h"
+#include "history/view/history_view_element.h"
+#include "history/history_view_highlight_manager.h"
+#include "menu/menu_antispam_validator.h"
+#include "mtproto/sender.h"
+#include "tgw/tgw_scroll.h"
+#include "ui/controls/swipe_handler.h"
+#include "ui/effects/animations.h"
+#include "ui/widgets/scroll_area.h"
+#include "ui/widgets/tooltip.h"
+#include "ui/rp_widget.h"
 
 struct ChatRestrictionsInfo;
 
@@ -40,6 +44,12 @@ struct PeerUserpicView;
 struct ChatPaintContext;
 } // namespace Ui
 
+namespace Tgw {
+class ListSelection;
+class WidgetSelection;
+class WidgetTouch;
+} // namespace Tgw
+
 namespace Window {
 class SessionController;
 } // namespace Window
@@ -47,6 +57,14 @@ class SessionController;
 namespace AdminLog {
 
 class SectionMemento;
+
+struct DeleteGroup {
+	uint64 eventId = 0;
+	UserId adminId;
+	int startIndex = -1;
+	int endIndex = -1;
+	int eventCount = 0;
+};
 
 class InnerWidget final
 	: public Ui::RpWidget
@@ -66,6 +84,10 @@ public:
 	[[nodiscard]] rpl::producer<> showSearchSignal() const;
 	[[nodiscard]] rpl::producer<int> scrollToSignal() const;
 	[[nodiscard]] rpl::producer<> cancelSignal() const;
+	[[nodiscard]] rpl::producer<int> newEventsCountValue() const;
+	[[nodiscard]] Ui::Controls::SwipeHandoff touchSwipeHandoff();
+	void resetNewEventsCount();
+	[[nodiscard]] bool canCopySelected() const;
 
 	[[nodiscard]] not_null<ChannelData*> channel() const {
 		return _channel;
@@ -76,13 +98,18 @@ public:
 	// Set the correct scroll position after being resized.
 	void restoreScrollPosition();
 
-	void resizeToWidth(int newWidth, int minHeight) {
-		_minHeight = minHeight;
-		return RpWidget::resizeToWidth(newWidth);
-	}
+	void resizeToWidth(int newWidth, int minHeight);
 
 	void saveState(not_null<SectionMemento*> memento);
 	void restoreState(not_null<SectionMemento*> memento);
+
+	// Whether the top / bottom edge has no more events to page in.
+	[[nodiscard]] bool loadedAtTop() const {
+		return _upLoaded;
+	}
+	[[nodiscard]] bool loadedAtBottom() const {
+		return _downLoaded;
+	}
 
 	// Empty "flags" means all events.
 	void applyFilter(FilterValue &&value);
@@ -122,10 +149,16 @@ public:
 		not_null<DocumentData*> document,
 		FullMsgId context,
 		bool showInMediaView = false) override;
+	bool elementScrollToLocalY(
+		not_null<const HistoryView::Element*> view,
+		int localTop) override;
 	void elementCancelUpload(const FullMsgId &context) override;
 	void elementShowTooltip(
 		const TextWithEntities &text,
 		Fn<void()> hiddenCallback) override;
+	void elementShowHiddenSenderTooltip(
+		FullMsgId itemId,
+		const TextWithEntities &text) override;
 	bool elementAnimationsPaused() override;
 	bool elementHideReply(
 		not_null<const HistoryView::Element*> view) override;
@@ -155,6 +188,7 @@ public:
 		not_null<const HistoryView::Element*> view) override;
 	bool elementHideTopicButton(
 		not_null<const HistoryView::Element*> view) override;
+	HistoryView::GramReadLine *elementGramReadLine() override;
 
 	~InnerWidget();
 
@@ -178,6 +212,9 @@ protected:
 	int resizeGetHeight(int newWidth) override;
 
 private:
+	friend class Tgw::ListScroll;
+	friend class Tgw::ListSelection;
+
 	using Element = HistoryView::Element;
 	enum class Direction {
 		Up,
@@ -195,6 +232,7 @@ private:
 	};
 	using TextState = HistoryView::TextState;
 	using CursorState = HistoryView::CursorState;
+	using MessageSelection = HistoryView::MessageSelection;
 	using PointState = HistoryView::PointState;
 	using StateRequest = HistoryView::StateRequest;
 
@@ -225,6 +263,10 @@ private:
 	void suggestRestrictParticipant(
 		not_null<PeerData*> participant,
 		FullMsgId realId);
+	void showUnbanMenu(
+		not_null<Ui::PopupMenu*> parent,
+		not_null<PeerData*> participant);
+	void unbanParticipant(not_null<PeerData*> participant);
 	void restrictParticipant(
 		not_null<PeerData*> participant,
 		ChatRestrictionsInfo oldRights,
@@ -232,13 +274,32 @@ private:
 	void restrictParticipantDone(
 		not_null<PeerData*> participant,
 		ChatRestrictionsInfo rights);
+	void requestBanState(
+		not_null<PeerData*> participant,
+		Fn<void(std::optional<bool> banned)> done);
+	void setParticipantBanned(not_null<PeerData*> participant, bool banned);
 	[[nodiscard]] bool canRestrict() const;
 
 	void requestAdmins();
 	void checkPreloadMore();
+	[[nodiscard]] int displayItemsAboveVisibleTop() const;
 	void updateVisibleTopItem();
 	void preloadMore(Direction direction);
-	void itemsAdded(Direction direction, int addedCount);
+	void requestNewEvents();
+	void fetchNewEventsBatch(
+		uint64 pollMinId,
+		uint64 maxId,
+		std::shared_ptr<QVector<MTPChannelAdminLogEvent>> accumulated);
+	void flushNewEvents(const QVector<MTPChannelAdminLogEvent> &events);
+
+	struct ScrollAnchor {
+		Element *view = nullptr;
+		int delta = 0;
+		Tgw::ScrollSnapshot snapshot;
+	};
+	[[nodiscard]] ScrollAnchor captureScrollAnchor() const;
+	[[nodiscard]] int computeScrollFromAnchor(
+		const ScrollAnchor &anchor) const;
 	void updateSize();
 	void updateMinMaxIds();
 	void updateEmptyText();
@@ -248,6 +309,33 @@ private:
 	void addEvents(
 		Direction direction,
 		const QVector<MTPChannelAdminLogEvent> &events);
+	enum class DisplayPointerScope {
+		Transient,
+		All,
+	};
+	void computeDeleteGroups();
+	void rebuildDisplayItems();
+	void clearDisplayItems(DisplayPointerScope pointerScope);
+	void clearDisplayPointers(DisplayPointerScope pointerScope);
+	[[nodiscard]] bool displayPointerMatches(
+		const Element *view,
+		DisplayPointerScope pointerScope) const;
+	void toggleDeleteGroup(uint64 groupEventId);
+	void expandGroupContaining(not_null<HistoryItem*> item);
+	void jumpToMessageInLog(
+		not_null<HistoryItem*> item,
+		MessageHighlightId highlight);
+	[[nodiscard]] int jumpTarget(
+		not_null<Element*> view,
+		const MessageHighlightId &highlight) const;
+	OwnedItem createGroupSummaryItem(
+		const DeleteGroup &group,
+		bool expanded);
+	void setupExpandButton(
+		not_null<HistoryItem*> item,
+		int hiddenCount,
+		uint64 groupEventId);
+	void clearExpandButtons();
 	[[nodiscard]] Element *viewForItem(const HistoryItem *item);
 	[[nodiscard]] bool myView(
 		not_null<const HistoryView::Element*> view) const;
@@ -258,6 +346,7 @@ private:
 	void scrollDateHide();
 	void scrollDateCheck();
 	void scrollDateHideByTimer();
+	void scrollDateCheckDownward();
 
 	// This function finds all history items that are displayed and calls template method
 	// for each found message (in given direction) in the passed history with passed top offset.
@@ -299,6 +388,9 @@ private:
 	const std::unique_ptr<Ui::PathShiftGradient> _pathGradient;
 	std::shared_ptr<Ui::ChatTheme> _theme;
 
+	HistoryView::ElementHighlighter _highlighter;
+	QPainterPath _highlightPathCache;
+
 	std::vector<OwnedItem> _items;
 	std::set<uint64> _eventIds;
 	std::map<not_null<const HistoryItem*>, not_null<Element*>> _itemsByData;
@@ -307,6 +399,34 @@ private:
 	base::flat_map<not_null<PeerData*>, Ui::PeerUserpicView> _userpics;
 	base::flat_map<not_null<PeerData*>, Ui::PeerUserpicView> _userpicsCache;
 	base::flat_map<FullMsgId, MsgId> _realIdsForReport;
+	base::flat_map<MsgId, not_null<HistoryItem*>> _itemsByRealMsgId;
+	base::flat_map<PeerId, bool> _banStates;
+	PeerData *_showUnbanFor = nullptr;
+
+	// Delete event grouping.
+	struct DisplayEntry {
+		Element *view = nullptr;
+		// Largest _items index covered by this entry (reverse layout).
+		int topItemsIndex = 0;
+	};
+	std::vector<DisplayEntry> _displayItems;
+	std::vector<DeleteGroup> _deleteGroups;
+	std::set<uint64> _expandedGroups;
+	std::vector<OwnedItem> _summaryItems;
+	base::flat_map<not_null<const HistoryItem*>, uint64> _itemEventIds;
+	base::flat_map<uint64, UserId> _eventAdminIds;
+	base::flat_map<uint64, TimeId> _eventDates;
+	// Old-edge eventId of each group from the previous pass; sticky boundary.
+	base::flat_set<uint64> _previousDeleteGroupAnchors;
+	base::flat_set<not_null<HistoryItem*>> _expandMarkupItems;
+	Tgw::ScrollFlight _toggleFlight;
+	Ui::Animations::Simple _toggleAnimation;
+	Tgw::ScrollFlight _scrollToFlight;
+	Ui::Animations::Simple _scrollToAnimation;
+	bool _skipScrollRestore = false;
+	bool _skipUnreadEventPrune = false;
+	bool _beingDestroyed = false;
+
 	int _itemsTop = 0;
 	int _itemsWidth = 0;
 	int _itemsHeight = 0;
@@ -316,6 +436,7 @@ private:
 	int _visibleBottom = 0;
 	Element *_visibleTopItem = nullptr;
 	int _visibleTopFromItem = 0;
+	int _visibleTopDisplayIndex = -1;
 
 	bool _isChatWide = false;
 	bool _scrollDateShown = false;
@@ -324,12 +445,17 @@ private:
 	base::Timer _scrollDateHideTimer;
 	Element *_scrollDateLastItem = nullptr;
 	int _scrollDateLastItemTop = 0;
+	bool _scrollDateAfterDayCrossing = false;
 
 	// Up - max, Down - min.
 	uint64 _maxId = 0;
 	uint64 _minId = 0;
 	mtpRequestId _preloadUpRequestId = 0;
 	mtpRequestId _preloadDownRequestId = 0;
+	mtpRequestId _newEventsRequestId = 0;
+	base::Timer _newEventsTimer;
+	rpl::variable<int> _newEventsCount = 0;
+	base::flat_set<uint64> _unreadEventIds;
 
 	// Don't load anything until the memento was read.
 	bool _upLoaded = true;
@@ -343,11 +469,12 @@ private:
 	QPoint _mousePosition;
 	Element *_mouseActionItem = nullptr;
 	CursorState _mouseCursorState = CursorState();
-	uint16 _mouseTextSymbol = 0;
+	TextState _mouseTextAnchor;
 	bool _pressWasInactive = false;
+	bool _overSenderUserpic = false;
 
 	Element *_selectedItem = nullptr;
-	TextSelection _selectedText;
+	MessageSelection _selectedTextSelection;
 	bool _wasSelectedText = false; // was some text selected in current drag action
 	Qt::CursorShape _cursor = style::cur_default;
 
@@ -359,6 +486,8 @@ private:
 
 	base::Timer _touchSelectTimer;
 	base::Timer _touchScrollTimer;
+	std::unique_ptr<Tgw::WidgetTouch> _widgetTouch;
+	std::unique_ptr<Tgw::WidgetSelection> _widgetSelection;
 
 	// Touch scroll support.
 	bool _touchScroll = false;

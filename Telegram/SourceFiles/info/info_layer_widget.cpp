@@ -7,21 +7,21 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/info_layer_widget.h"
 
+#include "core/application.h"
 #include "info/info_content_widget.h"
-#include "info/info_top_bar.h"
 #include "info/info_memento.h"
-#include "ui/rp_widget.h"
-#include "ui/focus_persister.h"
+#include "info/info_top_bar.h"
+#include "main/main_session.h"
 #include "ui/widgets/buttons.h"
 #include "ui/cached_round_corners.h"
+#include "ui/focus_persister.h"
+#include "ui/rp_widget.h"
+#include "window/main_window.h"
 #include "window/section_widget.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
-#include "window/main_window.h"
-#include "main/main_session.h"
-#include "core/application.h"
+
 #include "styles/style_info.h"
-#include "styles/style_window.h"
 #include "styles/style_layers.h"
 
 namespace Info {
@@ -31,6 +31,7 @@ LayerWidget::LayerWidget(
 	not_null<Memento*> memento)
 : _controller(controller)
 , _contentWrap(this, controller, Wrap::Layer, memento) {
+	controller->registerActiveLayerSection(_contentWrap.data());
 	setupHeightConsumers();
 	controller->window().replaceFloatPlayerDelegate(floatPlayerDelegate());
 }
@@ -40,6 +41,7 @@ LayerWidget::LayerWidget(
 	not_null<MoveMemento*> memento)
 : _controller(controller)
 , _contentWrap(memento->takeContent(this, Wrap::Layer)) {
+	controller->registerActiveLayerSection(_contentWrap.data());
 	setupHeightConsumers();
 	controller->window().replaceFloatPlayerDelegate(floatPlayerDelegate());
 }
@@ -129,7 +131,11 @@ void LayerWidget::setupHeightConsumers() {
 			_heightAnimation.start([=] {
 				setContentHeight(_heightAnimation.value(_desiredHeight));
 			}, _contentWrapHeight, _desiredHeight, st::slideDuration);
-			resizeToWidth(width());
+			if (_inResize) {
+				_pendingResize = true;
+			} else {
+				resizeToWidth(width());
+			}
 		}
 	}, lifetime());
 }
@@ -147,6 +153,12 @@ void LayerWidget::setContentHeight(int height) {
 }
 
 void LayerWidget::showFinished() {
+	if (!_contentWrap) {
+		// parentResized() may have moved the content out into a
+		// MoveMemento and only queued hideSpecialLayer(), so we stay
+		// alive with no content for at least one event loop turn.
+		return;
+	}
 	floatPlayerShowVisible();
 	_contentWrap->showFast();
 }
@@ -161,6 +173,7 @@ void LayerWidget::parentResized() {
 	if (parentWidth < MinimalSupportedWidth()) {
 		Ui::FocusPersister persister(this);
 		restoreFloatPlayerDelegate();
+		unregisterActiveLayerSection();
 
 		auto memento = std::make_shared<MoveMemento>(std::move(_contentWrap));
 
@@ -192,10 +205,7 @@ void LayerWidget::parentResized() {
 	//} else if (_controller->canShowThirdSectionWithoutResize()) {
 	//	takeToThirdSection();
 	} else {
-		auto newWidth = qMin(
-			parentWidth - 2 * st::infoMinimalLayerMargin,
-			st::infoDesiredWidth);
-		resizeToWidth(newWidth);
+		resizeToWidth(MaxVisibleSize(parentSize).width());
 	}
 }
 
@@ -247,9 +257,27 @@ bool LayerWidget::closeByOutsideClick() const {
 	return _contentWrap ? _contentWrap->closeByOutsideClick() : true;
 }
 
+bool LayerWidget::closeByBackButton() {
+	return _contentWrap
+		? _contentWrap->closeByBackButton()
+		: Ui::LayerWidget::closeByBackButton();
+}
+
 int LayerWidget::MinimalSupportedWidth() {
 	const auto minimalMargins = 2 * st::infoMinimalLayerMargin;
 	return st::infoMinimalWidth + minimalMargins;
+}
+
+QSize LayerWidget::MaxVisibleSize(QSize parent) {
+	const auto top = std::clamp(
+		parent.height() / 24,
+		st::infoLayerTopMinimal,
+		st::infoLayerTopMaximal);
+	return QSize(
+		std::min(
+			parent.width() - 2 * st::infoMinimalLayerMargin,
+			st::infoDesiredWidth),
+		parent.height() - top);
 }
 
 int LayerWidget::resizeGetHeight(int newWidth) {
@@ -282,15 +310,12 @@ QRect LayerWidget::countGeometry(int newWidth) {
 	const auto &parentSize = parentWidget()->size();
 	const auto windowWidth = parentSize.width();
 	const auto windowHeight = parentSize.height();
+	const auto maxVisibleHeight = MaxVisibleSize(parentSize).height();
 	const auto newLeft = (windowWidth - newWidth) / 2;
-	const auto newTop = std::clamp(
-		windowHeight / 24,
-		st::infoLayerTopMinimal,
-		st::infoLayerTopMaximal);
+	const auto newTop = windowHeight - maxVisibleHeight;
 	const auto newBottom = newTop;
 
 	const auto bottomRadius = st::boxRadius;
-	const auto maxVisibleHeight = windowHeight - newTop;
 	// Top rounding is included in _contentWrapHeight.
 	auto desiredHeight = _contentWrapHeight + bottomRadius;
 	accumulate_min(desiredHeight, maxVisibleHeight - newBottom);
@@ -322,7 +347,7 @@ QRect LayerWidget::countGeometry(int newWidth) {
 		contentTop,
 		contentWidth,
 		contentHeight,
-	}, expanding, additionalScroll, maxVisibleHeight);
+	}, expanding, _contentTillBottom, additionalScroll, maxVisibleHeight);
 
 	return QRect(newLeft, newTop, newWidth, desiredHeight);
 }
@@ -334,6 +359,12 @@ void LayerWidget::doSetInnerFocus() {
 }
 
 void LayerWidget::paintEvent(QPaintEvent *e) {
+	if (!_contentWrap) {
+		// parentResized() may have moved the content out into a MoveMemento
+		// and only queued hideSpecialLayer(), and LayerStackWidget renders
+		// us synchronously through Ui::Shadow::grab() during transitions.
+		return;
+	}
 	auto p = QPainter(this);
 
 	const auto clip = e->rect();
@@ -374,11 +405,19 @@ void LayerWidget::restoreFloatPlayerDelegate() {
 	}
 }
 
+void LayerWidget::unregisterActiveLayerSection() {
+	if (_contentWrap) {
+		_controller->unregisterActiveLayerSection(_contentWrap.data());
+	}
+}
+
 void LayerWidget::closeHook() {
+	unregisterActiveLayerSection();
 	restoreFloatPlayerDelegate();
 }
 
 LayerWidget::~LayerWidget() {
+	unregisterActiveLayerSection();
 	if (!Core::Quitting()) {
 		restoreFloatPlayerDelegate();
 	}

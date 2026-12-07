@@ -10,22 +10,28 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_chat_participants.h"
 #include "api/api_invite_links.h"
 #include "api/api_premium.h"
+#include "apiwrap.h"
+#include "base/unixtime.h"
 #include "boxes/peers/edit_participant_box.h"
 #include "boxes/peers/edit_peer_type_box.h"
 #include "boxes/peers/replace_boost_box.h"
 #include "boxes/max_invite_box.h"
 #include "chat_helpers/message_field.h"
-#include "lang/lang_keys.h"
+#include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
-#include "data/data_user.h"
-#include "data/data_session.h"
 #include "data/data_folder.h"
-#include "data/data_changes.h"
 #include "data/data_peer_values.h"
+#include "data/data_session.h"
+#include "data/data_user.h"
+#include "dialogs/dialogs_indexed_list.h"
 #include "history/history.h"
 #include "history/history_item_helpers.h"
-#include "dialogs/dialogs_indexed_list.h"
+#include "info/profile/info_profile_icon.h"
+#include "lang/lang_keys.h"
+#include "main/main_session.h"
+#include "mtproto/mtproto_config.h"
+#include "settings/sections/settings_premium.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/boxes/show_or_premium_box.h"
 #include "ui/effects/premium_graphics.h"
@@ -36,14 +42,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/gradient_round_button.h"
 #include "ui/wrap/padding_wrap.h"
 #include "ui/painter.h"
-#include "base/unixtime.h"
-#include "main/main_session.h"
-#include "mtproto/mtproto_config.h"
-#include "settings/sections/settings_premium.h"
 #include "window/window_session_controller.h"
-#include "info/profile/info_profile_icon.h"
-#include "apiwrap.h"
+
 #include "styles/style_boxes.h"
+#include "styles/style_edit_peer_members.h"
 #include "styles/style_layers.h"
 #include "styles/style_premium.h"
 
@@ -837,9 +839,9 @@ int AddParticipantsBoxController::alreadyInCount() const {
 		return 1; // self
 	}
 	if (const auto chat = _peer->asChat()) {
-		return qMax(chat->count, 1);
+		return std::max(chat->count, 1);
 	} else if (const auto channel = _peer->asChannel()) {
-		return qMax(channel->membersCount(), int(_alreadyIn.size()));
+		return std::max(channel->membersCount(), int(_alreadyIn.size()));
 	}
 	Unexpected("User in AddParticipantsBoxController::alreadyInCount");
 }
@@ -1250,8 +1252,11 @@ void AddSpecialBoxController::prepare() {
 	setDescriptionText(tr::lng_contacts_loading(tr::now));
 	setSearchNoResultsText(tr::lng_blocked_list_not_found(tr::now));
 
+	const auto channel = _peer->asChannel();
 	if (const auto chat = _peer->asChat()) {
 		prepareChatRows(chat);
+	} else if (channel && channel->isCommunity()) {
+		prepareCommunityRows();
 	} else {
 		loadMoreRows();
 	}
@@ -1291,7 +1296,7 @@ void AddSpecialBoxController::rebuildChatRows(not_null<ChatData*> chat) {
 		return;
 	}
 
-	auto &participants = chat->participants;
+	const auto &participants = chat->participants;
 	auto count = delegate()->peerListFullRowsCount();
 	for (auto i = 0; i != count;) {
 		auto row = delegate()->peerListRowAt(i);
@@ -1315,10 +1320,39 @@ void AddSpecialBoxController::rebuildChatRows(not_null<ChatData*> chat) {
 	setDescriptionText(QString());
 }
 
+void AddSpecialBoxController::prepareCommunityRows() {
+	// Communities have no participants list, suggest contacts instead.
+	session().data().contactsLoaded().value(
+	) | rpl::on_next([=] {
+		rebuildCommunityRows();
+	}, lifetime());
+}
+
+void AddSpecialBoxController::rebuildCommunityRows() {
+	for (const auto &row : session().data().contactsList()->all()) {
+		if (const auto history = row->history()) {
+			if (const auto user = history->peer->asUser()) {
+				appendRow(user);
+			}
+		}
+	}
+	sortByName();
+	setDescriptionText(delegate()->peerListFullRowsCount()
+		? QString()
+		: session().data().contactsLoaded().current()
+		? tr::lng_contacts_not_found(tr::now)
+		: tr::lng_contacts_loading(tr::now));
+	delegate()->peerListRefreshRows();
+}
+
 void AddSpecialBoxController::loadMoreRows() {
+	const auto channel = _peer->asChannel();
 	if (searchController() && searchController()->loadMoreRows()) {
 		return;
-	} else if (!_peer->isChannel() || _loadRequestId || _allLoaded) {
+	} else if (!channel
+		|| channel->isCommunity()
+		|| _loadRequestId
+		|| _allLoaded) {
 		return;
 	}
 
@@ -1327,7 +1361,6 @@ void AddSpecialBoxController::loadMoreRows() {
 		? kParticipantsPerPage
 		: kParticipantsFirstPageCount;
 	const auto participantsHash = uint64(0);
-	const auto channel = _peer->asChannel();
 
 	_loadRequestId = _api.request(MTPchannels_GetParticipants(
 		channel->inputChannel(),
@@ -1472,7 +1505,8 @@ void AddSpecialBoxController::showAdmin(
 			showBox(Ui::MakeInformBox(tr::lng_error_cant_add_admin_unban()));
 			return;
 		}
-	} else if (_additional.isExternal(user)) {
+	} else if (_additional.isExternal(user)
+		&& !(channel && channel->isCommunity())) {
 		// The user is not in the group yet.
 		if (canAddMembers) {
 			if (!sure) {
@@ -1779,6 +1813,11 @@ bool AddSpecialBoxSearchController::loadMoreRows() {
 	if (_globalLoaded) {
 		return true;
 	}
+	const auto channel = _peer->asChannel();
+	if (channel && channel->isCommunity()) {
+		// Communities have no participants list to search in.
+		_participantsLoaded = true;
+	}
 	if (_participantsLoaded || _chatMembersAdded) {
 		if (!_chatsContactsAdded) {
 			addChatsContacts();
@@ -1899,6 +1938,7 @@ void AddSpecialBoxSearchController::requestGlobal() {
 
 	auto perPage = SearchPeopleLimit;
 	_requestId = _api.request(MTPcontacts_Search(
+		MTP_flags(0),
 		MTP_string(_query),
 		MTP_int(perPage)
 	)).done([=](const MTPcontacts_Found &result, mtpRequestId requestId) {

@@ -25,8 +25,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/popup_menu.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/vertical_list.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_calls.h"
+#include "styles/style_chat_helpers.h"
 #include "styles/style_info.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
@@ -36,8 +38,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Calls::Group {
 namespace {
-
-constexpr auto kPasswordCharAmount = 24;
 
 void StartWithBox(
 		not_null<Ui::GenericBox*> box,
@@ -89,7 +89,7 @@ void StartWithBox(
 		const auto top = box->addTopButton(st::infoTopBarMenu);
 		top->setClickedCallback([=] {
 			state->menu = base::make_unique_q<Ui::PopupMenu>(
-				top,
+				box,
 				st::popupMenuWithIcons);
 			state->menu->addAction(
 				tr::lng_group_invite_context_revoke(tr::now),
@@ -130,8 +130,7 @@ void StartRtmpProcess::start(
 			_request->done = std::move(done);
 			return;
 		}
-		session->api().request(_request->id).cancel();
-		_request = nullptr;
+		close();
 	}
 	_request = std::make_unique<RtmpRequest>(
 		RtmpRequest{
@@ -159,6 +158,9 @@ void StartRtmpProcess::close() {
 
 void StartRtmpProcess::requestUrl(bool revoke) {
 	const auto session = &_request->peer->session();
+	if (session->api().pending(_request->id)) {
+		return;
+	}
 	_request->id = session->api().request(MTPphone_GetGroupCallStreamRtmpUrl(
 		MTP_flags(0),
 		_request->peer->input(),
@@ -215,6 +217,8 @@ void StartRtmpProcess::createBox() {
 		_request->data.value());
 	object->boxClosing(
 	) | rpl::on_next([=] {
+		_request->peer->session().api().request(
+			_request->id).cancel();
 		_request = nullptr;
 	}, _request->lifetime);
 	_request->box = base::make_weak(object.data());
@@ -247,9 +251,6 @@ void StartRtmpProcess::FillRtmpRows(
 		data
 	) | rpl::map([=](const auto &d) { return d.url; });
 
-	const auto showToast = [=](const QString &text) {
-		show->showToast(text);
-	};
 	const auto addButton = [&](
 			bool key,
 			rpl::producer<QString> &&text) {
@@ -261,11 +262,19 @@ void StartRtmpProcess::FillRtmpRows(
 		button->setClickedCallback(key
 			? Fn<void()>([=] {
 				QGuiApplication::clipboard()->setText(state->key.current());
-				showToast(tr::lng_group_call_rtmp_key_copied(tr::now));
+				show->showToast({
+					.text = { tr::lng_group_call_rtmp_key_copied(tr::now) },
+					.iconLottie = u"toast/copy"_q,
+					.iconLottieSize = st::toastLottieIconSize,
+				});
 			})
 			: Fn<void()>([=] {
 				QGuiApplication::clipboard()->setText(state->url.current());
-				showToast(tr::lng_group_call_rtmp_url_copied(tr::now));
+				show->showToast({
+					.text = { tr::lng_group_call_rtmp_url_copied(tr::now) },
+					.iconLottie = u"toast/voip_invite"_q,
+					.iconLottieSize = st::toastLottieIconSize,
+				});
 			}));
 		Ui::AddSkip(container, st::groupCallRtmpCopyButtonTopSkip);
 		const auto weak = container->add(std::move(wrap), rowPadding);

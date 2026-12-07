@@ -7,11 +7,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "media/audio/media_audio_capture.h"
 
+#include "base/timer.h"
+#include "ffmpeg/ffmpeg_utility.h"
 #include "media/audio/media_audio_capture_common.h"
 #include "media/audio/media_audio_ffmpeg_loader.h"
 #include "media/audio/media_audio_track.h"
-#include "ffmpeg/ffmpeg_utility.h"
-#include "base/timer.h"
+#include "webrtc/webrtc_environment.h"
 
 #include <al.h>
 #include <alc.h>
@@ -28,7 +29,7 @@ constexpr auto kCaptureFadeInDuration = crl::time(300);
 constexpr auto kCaptureBufferSlice = 256 * 1024;
 constexpr auto kCaptureUpdateDelta = crl::time(100);
 
-Instance *CaptureInstance = nullptr;
+auto CaptureInstance = (Instance*)nullptr;
 
 bool ErrorHappened(ALCdevice *device) {
 	ALenum errCode;
@@ -66,13 +67,13 @@ bool ErrorHappened(ALCdevice *device) {
 		}
 
 		auto sum = std::accumulate(peaks.cbegin(), peaks.cend(), 0LL);
-		peak = qMax(int32(sum * 1.8 / peaks.size()), 2500);
+		peak = std::max(int32(sum * 1.8 / peaks.size()), 2500);
 
 		waveform.resize(peaks.size());
 		for (int32 i = 0, l = peaks.size(); i != l; ++i) {
-			waveform[i] = char(qMin(
+			waveform[i] = char(std::min(
 				31U,
-				uint32(qMin(peaks.at(i), peak)) * 31 / peak));
+				uint32(std::min(peaks.at(i), peak)) * 31 / peak));
 		}
 	}
 	return waveform;
@@ -89,7 +90,8 @@ public:
 		Webrtc::DeviceResolvedId id,
 		Fn<void(Update)> updated,
 		Fn<void()> error,
-		Fn<void(Chunk)> externalProcessing);
+		Fn<void(Chunk)> externalProcessing,
+		Fn<void(gsl::span<const int16>)> tap);
 	void stop(Fn<void(Result&&)> callback = nullptr);
 	void pause(bool value, Fn<void(Result&&)> callback);
 
@@ -97,6 +99,7 @@ private:
 	void process();
 
 	bool initializeFFmpeg();
+	void freeFFmpeg();
 	[[nodiscard]] bool processFrame(int32 offset, int32 framesize);
 	void fail();
 
@@ -107,6 +110,7 @@ private:
 	[[nodiscard]] int writePackets();
 
 	Fn<void(Chunk)> _externalProcessing;
+	Fn<void(gsl::span<const int16>)> _tap;
 	Fn<void(Update)> _updated;
 	Fn<void()> _error;
 
@@ -134,7 +138,9 @@ Instance::Instance() : _inner(std::make_unique<Inner>(&_thread)) {
 	_thread.start();
 }
 
-void Instance::start(Fn<void(Chunk)> externalProcessing) {
+void Instance::start(
+		Fn<void(Chunk)> externalProcessing,
+		Fn<void(gsl::span<const int16>)> tap) {
 	_updates.fire_done();
 	const auto id = Audio::Current().captureDeviceId();
 	InvokeQueued(_inner.get(), [=] {
@@ -146,7 +152,7 @@ void Instance::start(Fn<void(Chunk)> externalProcessing) {
 			crl::on_main(this, [=] {
 				_updates.fire_error(Error::Other);
 			});
-		}, externalProcessing);
+		}, externalProcessing, tap);
 		crl::on_main(this, [=] {
 			_started = true;
 		});
@@ -154,14 +160,15 @@ void Instance::start(Fn<void(Chunk)> externalProcessing) {
 }
 
 void Instance::stop(Fn<void(Result&&)> callback) {
-	InvokeQueued(_inner.get(), [=] {
+	const auto inner = _inner.get();
+	InvokeQueued(inner, [=] {
 		if (!callback) {
-			_inner->stop();
+			inner->stop();
 			crl::on_main(this, [=] { _started = false; });
 			return;
 		}
-		_inner->stop([=](Result &&result) {
-			crl::on_main([=, result = std::move(result)]() mutable {
+		inner->stop([=](Result &&result) {
+			crl::on_main(this, [=, result = std::move(result)]() mutable {
 				callback(std::move(result));
 				_started = false;
 			});
@@ -184,6 +191,7 @@ void Instance::pause(bool value, Fn<void(Result&&)> callback) {
 
 void Instance::check() {
 	_available = false;
+	auto lock = QMutexLocker(Webrtc::OpenALDeviceListMutex());
 	if (auto device = alcGetString(0, ALC_CAPTURE_DEFAULT_DEVICE_SPECIFIER)) {
 		if (!QString::fromUtf8(device).isEmpty()) {
 			_available = true;
@@ -244,7 +252,9 @@ struct Instance::Inner::Private {
 	static int ReadData(void *opaque, uint8_t *buf, int buf_size) {
 		auto l = reinterpret_cast<Private*>(opaque);
 
-		int32 nbytes = qMin(l->data.size() - l->dataPos, int32(buf_size));
+		int32 nbytes = std::min(
+			static_cast<int32>(l->data.size()) - l->dataPos,
+			buf_size);
 		if (nbytes <= 0) {
 			return AVERROR_EOF;
 		}
@@ -310,8 +320,10 @@ void Instance::Inner::start(
 		Webrtc::DeviceResolvedId id,
 		Fn<void(Update)> updated,
 		Fn<void()> error,
-		Fn<void(Chunk)> externalProcessing) {
+		Fn<void(Chunk)> externalProcessing,
+		Fn<void(gsl::span<const int16>)> tap) {
 	_externalProcessing = std::move(externalProcessing);
+	_tap = std::move(tap);
 	_updated = std::move(updated);
 	_error = std::move(error);
 	if (_paused) {
@@ -331,16 +343,13 @@ void Instance::Inner::start(
 		return;
 	}
 	alcCaptureStart(d->device);
-	if (ErrorHappened(d->device)) {
+	if (ErrorHappened(d->device)
+		|| (!_externalProcessing && !initializeFFmpeg())) {
 		alcCaptureCloseDevice(d->device);
 		d->device = nullptr;
+		freeFFmpeg();
 		fail();
 		return;
-	} else if (!_externalProcessing) {
-		if (!initializeFFmpeg()) {
-			fail();
-			return;
-		}
 	}
 	_timer.callEach(50);
 	_captured.clear();
@@ -356,8 +365,8 @@ bool Instance::Inner::initializeFFmpeg() {
 	d->ioContext = avio_alloc_context(d->ioBuffer, FFmpeg::kAVBlockSize, 1, static_cast<void*>(d.get()), &Private::ReadData, &Private::WriteData, &Private::SeekData);
 	int res = 0;
 	char err[AV_ERROR_MAX_STRING_SIZE] = { 0 };
-	const AVOutputFormat *fmt = nullptr;
-	void *i = nullptr;
+	auto fmt = (const AVOutputFormat*)nullptr;
+	auto i = (void*)nullptr;
 	while ((fmt = av_muxer_iterate(&i))) {
 		if (fmt->name == u"opus"_q) {
 			break;
@@ -459,7 +468,74 @@ bool Instance::Inner::initializeFFmpeg() {
 	return true;
 }
 
+void Instance::Inner::freeFFmpeg() {
+	if (d->codecContext) {
+		avcodec_free_context(&d->codecContext);
+		d->codecContext = nullptr;
+	}
+	if (d->srcSamplesData) {
+		if (d->srcSamplesData[0]) {
+			av_freep(&d->srcSamplesData[0]);
+		}
+		av_freep(&d->srcSamplesData);
+	}
+	if (d->dstSamplesData) {
+		if (d->dstSamplesData[0]) {
+			av_freep(&d->dstSamplesData[0]);
+		}
+		av_freep(&d->dstSamplesData);
+	}
+	d->fullSamples = 0;
+	if (d->swrContext) {
+		swr_free(&d->swrContext);
+		d->swrContext = nullptr;
+	}
+	if (d->opened) {
+		avformat_close_input(&d->fmtContext);
+		d->opened = false;
+	}
+	if (d->ioContext) {
+		av_freep(&d->ioContext->buffer);
+		av_freep(&d->ioContext);
+		d->ioBuffer = nullptr;
+	} else if (d->ioBuffer) {
+		av_freep(&d->ioBuffer);
+	}
+	if (d->fmtContext) {
+		avformat_free_context(d->fmtContext);
+		d->fmtContext = nullptr;
+	}
+	d->fmt = nullptr;
+	d->stream = nullptr;
+	d->codec = nullptr;
+
+	d->lastUpdate = 0;
+	d->levelMax = 0;
+
+	d->dataPos = 0;
+	d->data.clear();
+
+	d->waveformMod = 0;
+	d->waveformPeak = 0;
+	d->waveform.clear();
+}
+
 void Instance::Inner::pause(bool value, Fn<void(Result&&)> callback) {
+	if (_paused != value && _timer.isActive() && !_externalProcessing) {
+		process();
+		if (value) {
+			if (!_timer.isActive() || writePackets() < 0) {
+				return;
+			}
+			const auto flushed = av_write_frame(d->fmtContext, nullptr);
+			if (flushed < 0) {
+				LOG(("Audio Error: Unable to flush the muxer for capture, "
+					"error %1").arg(flushed));
+				fail();
+				return;
+			}
+		}
+	}
 	_paused = value;
 	if (!_paused) {
 		return;
@@ -478,9 +554,12 @@ void Instance::Inner::pause(bool value, Fn<void(Result&&)> callback) {
 
 void Instance::Inner::stop(Fn<void(Result&&)> callback) {
 	if (!_timer.isActive()) {
-		return; // in stop() already
+		if (callback) {
+			callback({});
+		}
+		return;
 	}
-	_paused = false;
+	const auto pausedVoice = base::take(_paused) && !_externalProcessing;
 	_timer.cancel();
 
 	const auto needResult = (callback != nullptr);
@@ -489,18 +568,20 @@ void Instance::Inner::stop(Fn<void(Result&&)> callback) {
 		alcCaptureStop(d->device);
 		if (d->processing) {
 			Assert(!needResult); // stop in the middle of processing - error.
-		} else {
+		} else if (!pausedVoice) {
 			process(); // get last data
 		}
 		alcCaptureCloseDevice(d->device);
 		d->device = nullptr;
 	}
+	_tap = nullptr;
 
 	// Write what is left
 	if (needResult && !_captured.isEmpty()) {
 		auto fadeSamples = kCaptureFadeInDuration * kCaptureFrequency / 1000;
 		auto capturedSamples = static_cast<int>(_captured.size() / sizeof(short));
-		if ((_captured.size() % sizeof(short)) || (d->fullSamples + capturedSamples < kCaptureFrequency) || (capturedSamples < fadeSamples)) {
+		// fail() in the last process() took _error, _captured is unusable.
+		if (!_error || (_captured.size() % sizeof(short)) || (d->fullSamples + capturedSamples < kCaptureFrequency) || (capturedSamples < fadeSamples)) {
 			d->fullSamples = 0;
 			d->dataPos = 0;
 			d->data.clear();
@@ -511,7 +592,7 @@ void Instance::Inner::stop(Fn<void(Result&&)> callback) {
 			float64 coef = 1. / fadeSamples, fadedFrom = 0;
 			for (short *ptr = ((short*)_captured.data()) + capturedSamples, *end = ptr - fadeSamples; ptr != end; ++fadedFrom) {
 				--ptr;
-				*ptr = qRound(fadedFrom * coef * *ptr);
+				*ptr = int(base::SafeRound(fadedFrom * coef * *ptr));
 			}
 			if (capturedSamples % d->srcSamples) {
 				int32 s = _captured.size();
@@ -556,55 +637,7 @@ void Instance::Inner::stop(Fn<void(Result&&)> callback) {
 		waveform = CollectWaveform(d->waveform);
 	}
 	if (hadDevice) {
-		if (d->codecContext) {
-			avcodec_free_context(&d->codecContext);
-			d->codecContext = nullptr;
-		}
-		if (d->srcSamplesData) {
-			if (d->srcSamplesData[0]) {
-				av_freep(&d->srcSamplesData[0]);
-			}
-			av_freep(&d->srcSamplesData);
-		}
-		if (d->dstSamplesData) {
-			if (d->dstSamplesData[0]) {
-				av_freep(&d->dstSamplesData[0]);
-			}
-			av_freep(&d->dstSamplesData);
-		}
-		d->fullSamples = 0;
-		if (d->swrContext) {
-			swr_free(&d->swrContext);
-			d->swrContext = nullptr;
-		}
-		if (d->opened) {
-			avformat_close_input(&d->fmtContext);
-			d->opened = false;
-		}
-		if (d->ioContext) {
-			av_freep(&d->ioContext->buffer);
-			av_freep(&d->ioContext);
-			d->ioBuffer = nullptr;
-		} else if (d->ioBuffer) {
-			av_freep(&d->ioBuffer);
-		}
-		if (d->fmtContext) {
-			avformat_free_context(d->fmtContext);
-			d->fmtContext = nullptr;
-		}
-		d->fmt = nullptr;
-		d->stream = nullptr;
-		d->codec = nullptr;
-
-		d->lastUpdate = 0;
-		d->levelMax = 0;
-
-		d->dataPos = 0;
-		d->data.clear();
-
-		d->waveformMod = 0;
-		d->waveformPeak = 0;
-		d->waveform.clear();
+		freeFFmpeg();
 	}
 
 	if (needResult) {
@@ -619,7 +652,7 @@ void Instance::Inner::stop(Fn<void(Result&&)> callback) {
 void Instance::Inner::process() {
 	Expects(!d->processing);
 
-	if (_paused) {
+	if (_paused && _externalProcessing) {
 		return;
 	}
 
@@ -648,6 +681,9 @@ void Instance::Inner::process() {
 		if (ErrorHappened(d->device)) {
 			fail();
 			return;
+		} else if (_paused) {
+			_captured.resize(s);
+			return;
 		} else if (_externalProcessing) {
 			_externalProcessing({
 				.finished = crl::now(),
@@ -656,6 +692,11 @@ void Instance::Inner::process() {
 			});
 			return;
 		}
+		if (_tap) {
+			_tap(gsl::make_span(
+				reinterpret_cast<const int16*>(_captured.constData() + s),
+				samples));
+		}
 
 		// Count new recording level and update view
 		auto skipSamples = kCaptureSkipDuration * kCaptureFrequency / 1000;
@@ -663,9 +704,12 @@ void Instance::Inner::process() {
 		auto levelindex = d->fullSamples + static_cast<int>(s / sizeof(short));
 		for (auto ptr = (const short*)(_captured.constData() + s), end = (const short*)(_captured.constData() + news); ptr < end; ++ptr, ++levelindex) {
 			if (levelindex > skipSamples) {
-				uint16 value = qAbs(*ptr);
+				uint16 value = std::abs(int(*ptr));
 				if (levelindex < skipSamples + fadeSamples) {
-					value = qRound(value * float64(levelindex - skipSamples) / fadeSamples);
+					const auto faded = value
+						* float64(levelindex - skipSamples)
+						/ fadeSamples;
+					value = int(base::SafeRound(faded));
 				}
 				if (d->levelMax < value) {
 					d->levelMax = value;
@@ -718,20 +762,26 @@ bool Instance::Inner::processFrame(int32 offset, int32 framesize) {
 	auto skipSamples = static_cast<int>(kCaptureSkipDuration * kCaptureFrequency / 1000);
 	auto fadeSamples = static_cast<int>(kCaptureFadeInDuration * kCaptureFrequency / 1000);
 	if (d->fullSamples < skipSamples + fadeSamples) {
-		int32 fadedCnt = qMin(samplesCnt, skipSamples + fadeSamples - d->fullSamples);
+		int32 fadedCnt = std::min(
+			samplesCnt,
+			skipSamples + fadeSamples - d->fullSamples);
 		float64 coef = 1. / fadeSamples, fadedFrom = d->fullSamples - skipSamples;
-		short *ptr = srcSamplesDataChannel, *zeroEnd = ptr + qMin(samplesCnt, qMax(0, skipSamples - d->fullSamples)), *end = ptr + fadedCnt;
+		short *ptr = srcSamplesDataChannel, *zeroEnd = ptr
+			+ std::min(
+				samplesCnt,
+				std::max(0, skipSamples - d->fullSamples)), *end = ptr
+			+ fadedCnt;
 		for (; ptr != zeroEnd; ++ptr, ++fadedFrom) {
 			*ptr = 0;
 		}
 		for (; ptr != end; ++ptr, ++fadedFrom) {
-			*ptr = qRound(fadedFrom * coef * *ptr);
+			*ptr = int(base::SafeRound(fadedFrom * coef * *ptr));
 		}
 	}
 
 	d->waveform.reserve(d->waveform.size() + (samplesCnt / d->waveformEach) + 1);
 	for (short *ptr = srcSamplesDataChannel, *end = ptr + samplesCnt; ptr != end; ++ptr) {
-		uint16 value = qAbs(*ptr);
+		uint16 value = std::abs(int(*ptr));
 		if (d->waveformPeak < value) {
 			d->waveformPeak = value;
 		}
@@ -764,7 +814,7 @@ bool Instance::Inner::processFrame(int32 offset, int32 framesize) {
 
 	// Write audio frame
 
-	AVFrame *frame = av_frame_alloc();
+	const auto frame = FFmpeg::MakeFramePointer();
 
 	frame->format = d->codecContext->sample_fmt;
 	av_channel_layout_copy(&frame->ch_layout, &d->codecContext->ch_layout);
@@ -772,15 +822,14 @@ bool Instance::Inner::processFrame(int32 offset, int32 framesize) {
 	frame->nb_samples = d->dstSamples;
 	frame->pts = av_rescale_q(d->fullSamples, AVRational { 1, d->codecContext->sample_rate }, d->codecContext->time_base);
 
-	avcodec_fill_audio_frame(frame, d->channels, d->codecContext->sample_fmt, d->dstSamplesData[0], d->dstSamplesSize, 0);
+	avcodec_fill_audio_frame(frame.get(), d->channels, d->codecContext->sample_fmt, d->dstSamplesData[0], d->dstSamplesSize, 0);
 
-	if (!writeFrame(frame)) {
+	if (!writeFrame(frame.get())) {
 		return false;
 	}
 
 	d->fullSamples += samplesCnt;
 
-	av_frame_free(&frame);
 	return true;
 }
 
@@ -797,7 +846,7 @@ bool Instance::Inner::writeFrame(AVFrame *frame) {
 				fail();
 				return false;
 			}
-			return true;
+			return (packetsWritten == AVERROR_EOF);
 		} else if (!packetsWritten) {
 			LOG(("Audio Error: No packets received when EAGAIN was got in avcodec_send_frame()"));
 			fail();
@@ -843,8 +892,8 @@ int Instance::Inner::writePackets() {
 
 		av_packet_rescale_ts(pkt, d->codecContext->time_base, d->stream->time_base);
 		pkt->stream_index = d->stream->index;
-		if ((res = av_interleaved_write_frame(d->fmtContext, pkt)) < 0) {
-			LOG(("Audio Error: Unable to av_interleaved_write_frame for capture, error %1, %2").arg(res).arg(av_make_error_string(err, sizeof(err), res)));
+		if ((res = av_write_frame(d->fmtContext, pkt)) < 0) {
+			LOG(("Audio Error: Unable to av_write_frame for capture, error %1, %2").arg(res).arg(av_make_error_string(err, sizeof(err), res)));
 			fail();
 			return -1;
 		}

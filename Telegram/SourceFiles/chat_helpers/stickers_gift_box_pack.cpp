@@ -27,10 +27,6 @@ rpl::producer<> GiftBoxPack::updated() const {
 	return _premium.updated.events();
 }
 
-rpl::producer<> GiftBoxPack::tonUpdated() const {
-	return _ton.updated.events();
-}
-
 int GiftBoxPack::monthsForStars(int stars) const {
 	if (stars <= 1000) {
 		return 3;
@@ -60,7 +56,7 @@ DocumentData *GiftBoxPack::lookup(
 	if (it == begin(pack.dividers)) {
 		return fallback;
 	} else if (it == end(pack.dividers)) {
-		return pack.documents.back();
+		return pack.documents.empty() ? nullptr : pack.documents.back();
 	}
 	const auto shift = exact
 		? ((*it > divider) ? 1 : 0)

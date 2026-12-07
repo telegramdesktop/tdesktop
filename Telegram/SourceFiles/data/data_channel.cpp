@@ -7,36 +7,38 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_channel.h"
 
+#include "api/api_chat_invite.h"
 #include "api/api_credits.h"
 #include "api/api_global_privacy.h"
+#include "api/api_invite_links.h"
+#include "api/api_share_themes.h"
 #include "api/api_statistics.h"
+#include "apiwrap.h"
 #include "base/timer_rpl.h"
+#include "base/unixtime.h"
+#include "core/application.h"
 #include "data/components/credits.h"
+#include "data/notify/data_notify_settings.h"
 #include "data/data_changes.h"
 #include "data/data_channel_admins.h"
-#include "data/data_user.h"
 #include "data/data_chat.h"
-#include "data/data_session.h"
-#include "data/data_stories.h"
 #include "data/data_folder.h"
 #include "data/data_forum.h"
 #include "data/data_forum_icons.h"
-#include "data/data_histories.h"
 #include "data/data_group_call.h"
+#include "data/data_histories.h"
 #include "data/data_message_reactions.h"
 #include "data/data_saved_messages.h"
+#include "data/data_session.h"
+#include "data/data_stories.h"
+#include "data/data_user.h"
 #include "data/data_wall_paper.h"
-#include "data/notify/data_notify_settings.h"
-#include "main/main_session.h"
-#include "main/session/send_as_peers.h"
-#include "base/unixtime.h"
-#include "core/application.h"
 #include "history/history.h"
 #include "history/history_item.h"
-#include "api/api_chat_invite.h"
-#include "api/api_invite_links.h"
-#include "apiwrap.h"
+#include "main/session/send_as_peers.h"
+#include "main/main_session.h"
 #include "storage/storage_account.h"
+#include "tgw/tgw_storage.h"
 #include "ui/unread_badge.h"
 #include "window/notifications_manager.h"
 
@@ -191,6 +193,9 @@ void ChannelData::setFlags(ChannelDataFlags which) {
 	if ((which & Flag::Megagroup) && !mgInfo) {
 		mgInfo = std::make_unique<MegagroupInfo>();
 	}
+	if ((which & Flag::Community) && !_communityInfo) {
+		_communityInfo = std::make_unique<Data::CommunityInfo>(this);
+	}
 
 	// Let Data::Forum live till the end of _flags.set.
 	// That way the data can be used in changes handler.
@@ -203,6 +208,7 @@ void ChannelData::setFlags(ChannelDataFlags which) {
 		? mgInfo->takeMonoforumData()
 		: nullptr;
 	const auto wasIn = amIn();
+	const auto wasParticipant = amParticipant();
 	if ((diff & Flag::MonoforumAdmin) && (which & Flag::MonoforumAdmin)) {
 		mgInfo->ensureMonoforum(this);
 	} else if ((diff & Flag::Forum) && (which & Flag::Forum)) {
@@ -215,9 +221,28 @@ void ChannelData::setFlags(ChannelDataFlags which) {
 			session().changes().peerUpdated(this, UpdateFlag::Migration);
 		}
 
-		if (wasIn && !amIn()) {
+		// A membership change in a community member chat moves its history
+		// between the community's joined and other-linked lists.
+		if (const auto communityId = linkedCommunityId()) {
+			if (const auto community = owner().channelLoaded(communityId)) {
+				if (const auto info = community->communityInfo()) {
+					if (const auto history = owner().historyLoaded(this)) {
+						info->refreshOneMembership(history);
+					}
+					community->session().api().reloadFullPeer(community);
+				}
+			}
+		}
+	}
+	if ((diff & (Flag::Left | Flag::Forbidden | Flag::InNews))
+		&& wasParticipant) {
+		const auto lostAccess = [=] {
+			return !amParticipant()
+				&& (wasIn || isForbidden() || !isPublic());
+		};
+		if (lostAccess()) {
 			crl::on_main(&session(), [=] {
-				if (!amIn()) {
+				if (lostAccess()) {
 					Core::App().closeChatFromWindows(this);
 				}
 			});
@@ -261,6 +286,20 @@ void ChannelData::setFlags(ChannelDataFlags which) {
 			}
 		}
 	}
+	if ((which & Flag::Community)
+		&& (diff & (Flag::Community
+			| Flag::CommunityCollapsed
+			| Flag::Forbidden
+			| Flag::Left))) {
+		if (const auto info = communityInfo()) {
+			info->collapsedChanged();
+			if (const auto history = owner().historyLoaded(this)) {
+				if (history->inChatList() && !wasFullUpdated()) {
+					session().api().requestFullPeer(this);
+				}
+			}
+		}
+	}
 	if (const auto raw = takenForum.get()) {
 		owner().forumIcons().clearUserpicsReset(raw);
 	}
@@ -290,14 +329,15 @@ void ChannelData::setLocation(const MTPChannelLocation &data) {
 	const auto was = mgInfo->getLocation();
 	const auto wasValue = was ? *was : ChannelLocation();
 	data.match([&](const MTPDchannelLocation &data) {
-		data.vgeo_point().match([&](const MTPDgeoPoint &point) {
+		const auto point = Data::LocationPoint::FromMTP(data.vgeo_point());
+		if (point) {
 			mgInfo->setLocation({
 				qs(data.vaddress()),
-				Data::LocationPoint(point)
+				*point
 			});
-		}, [&](const MTPDgeoPointEmpty &) {
+		} else {
 			mgInfo->setLocation(ChannelLocation());
-		});
+		}
 	}, [&](const MTPDchannelLocationEmpty &) {
 		mgInfo->setLocation(ChannelLocation());
 	});
@@ -362,6 +402,40 @@ ChannelData *ChannelData::monoforumLink() const {
 
 bool ChannelData::monoforumDisabled() const {
 	return flags() & Flag::MonoforumDisabled;
+}
+
+void ChannelData::setLinkedCommunityId(ChannelId id) {
+	if (_linkedCommunityId == id) {
+		return;
+	}
+	_linkedCommunityId = id;
+	if (const auto history = owner().historyLoaded(this)) {
+		history->updateCommunityRegistration();
+		history->updateChatListSortPosition();
+		history->updateChatListExistence();
+	}
+}
+
+not_null<Data::CommunityInfo*> ChannelData::ensuredCommunityInfo() {
+	if (!_communityInfo) {
+		_communityInfo = std::make_unique<Data::CommunityInfo>(this);
+	}
+	return _communityInfo.get();
+}
+
+ChannelId ChannelData::linkedCommunityId() const {
+	return _linkedCommunityId;
+}
+
+bool ChannelData::canManageLinkedPeers() const {
+	return isCommunity()
+		&& (amCreator()
+			|| (adminRights() & AdminRight::ManageLinkedPeers));
+}
+
+bool ChannelData::communityAnyoneCanAddPeers() const {
+	return isCommunity()
+		&& !(defaultRestrictions() & Restriction::ManageLinkedPeers);
 }
 
 void ChannelData::setMembersCount(int newMembersCount) {
@@ -860,9 +934,16 @@ void ChannelData::setAdminRights(ChatAdminRights rights) {
 		this,
 		UpdateFlag::Rights | UpdateFlag::Admins | UpdateFlag::BannedUsers);
 	if (isBroadcast() && _monoforumLink) {
-		const auto flags = _monoforumLink->flags();
-		_monoforumLink->setFlags((flags & ~Flag::MonoforumAdmin)
-			| (canAccessMonoforum() ? Flag::MonoforumAdmin : Flag()));
+		if (canAccessMonoforum()) {
+			_monoforumLink->addFlags(Flag::MonoforumAdmin);
+		} else if (_monoforumLink->amMonoforumAdmin()) {
+			// A reply may revoke these rights while still using the sublists.
+			Core::App().postponeCall(crl::guard(&session(), [=] {
+				if (_monoforumLink && !canAccessMonoforum()) {
+					_monoforumLink->removeFlags(Flag::MonoforumAdmin);
+				}
+			}));
+		}
 	}
 }
 
@@ -1208,6 +1289,16 @@ TimeId ChannelData::subscriptionUntilDate() const {
 	return _subscriptionUntilDate;
 }
 
+UserData *ChannelData::guardBot() const {
+	return _guardBotId
+		? owner().userLoaded(_guardBotId)
+		: nullptr;
+}
+
+void ChannelData::setGuardBotId(UserId userId) {
+	_guardBotId = userId;
+}
+
 void ChannelData::updateSubscriptionUntilDate(TimeId subscriptionUntilDate) {
 	_subscriptionUntilDate = subscriptionUntilDate;
 }
@@ -1259,6 +1350,7 @@ void ApplyChannelUpdate(
 	}
 
 	channel->setAvailableMinId(update.vavailable_min_id().value_or_empty());
+	Tgw::ClearHistoryStorage(session, channel->id, channel->availableMinId());
 	auto canViewAdmins = channel->canViewAdmins();
 	auto canViewMembers = channel->canViewMembers();
 	auto canEditStickers = channel->canEditStickers();
@@ -1277,6 +1369,7 @@ void ApplyChannelUpdate(
 	channel->setMessagesTTL(update.vttl_period().value_or_empty());
 	channel->setStarsPerMessage(
 		update.vsend_paid_messages_stars().value_or_empty());
+	channel->setGuardBotId(UserId(update.vguard_bot_id().value_or_empty()));
 	using Flag = ChannelDataFlag;
 	const auto mask = Flag::CanSetUsername
 		| Flag::CanViewParticipants
@@ -1293,7 +1386,8 @@ void ApplyChannelUpdate(
 		| Flag::StargiftsAvailable
 		| Flag::PaidMessagesAvailable
 		| (channel->starsPerMessage() ? Flag::HasStarsPerMessage : Flag())
-		| Flag::StarsPerMessageKnown;
+		| Flag::StarsPerMessageKnown
+		| Flag::HasWelcomeMessages;
 	channel->setFlags((channel->flags() & ~mask)
 		| (update.is_can_set_username() ? Flag::CanSetUsername : Flag())
 		| (update.is_can_view_participants()
@@ -1322,7 +1416,10 @@ void ApplyChannelUpdate(
 			? Flag::PaidMessagesAvailable
 			: Flag())
 		| (channel->starsPerMessage() ? Flag::HasStarsPerMessage : Flag())
-		| Flag::StarsPerMessageKnown);
+		| Flag::StarsPerMessageKnown
+		| (update.is_has_welcome_messages()
+			? Flag::HasWelcomeMessages
+			: Flag()));
 	channel->setUserpicPhoto(update.vchat_photo());
 	if (const auto migratedFrom = update.vmigrated_from_chat_id()) {
 		channel->addFlags(Flag::Megagroup);
@@ -1336,6 +1433,10 @@ void ApplyChannelUpdate(
 	channel->setKickedCount(update.vkicked_count().value_or_empty());
 	channel->setSlowmodeSeconds(update.vslowmode_seconds().value_or_empty());
 	channel->setPeerGiftsCount(update.vstargifts_count().value_or_empty());
+	channel->setMainProfileTab(Data::ParseProfileTab(update.vmain_tab()));
+	channel->session().api().shareThemes().apply(
+		channel,
+		update.vshare_theme());
 	if (const auto next = update.vslowmode_next_send_date()) {
 		channel->growSlowmodeLastMessage(
 			next->v - channel->slowmodeSeconds());
@@ -1516,6 +1617,24 @@ void ApplyChannelUpdate(
 
 	// For clearUpTill() call.
 	channel->owner().sendHistoryChangeNotifications();
+}
+
+void ApplyCommunityUpdate(
+		not_null<ChannelData*> channel,
+		const MTPDcommunityFull &update) {
+	channel->setUserpicPhoto(update.vchat_photo());
+	channel->setAbout(qs(update.vabout()));
+	channel->setAdminsCount(update.vadmins_count().value_or(1));
+	channel->setPendingRequestsCount(
+		update.vpeer_link_requests_pending().value_or_empty(),
+		QVector<MTPlong>());
+	if (const auto info = channel->communityInfo()) {
+		info->applyLinkedPeers(update.vlinked_peers().v);
+	}
+	if (const auto settings = update.vnotify_settings()) {
+		channel->owner().notifySettings().apply(channel, *settings);
+	}
+	channel->fullUpdated();
 }
 
 } // namespace Data

@@ -7,8 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "boxes/peer_list_controllers.h"
 #include "boxes/peers/edit_participants_box.h"
+#include "boxes/peer_list_controllers.h"
 
 struct ChatAdminRightsInfo;
 struct ChatRestrictionsInfo;
@@ -128,6 +128,9 @@ private:
 
 	void prepareChatRows(not_null<ChatData*> chat);
 	void rebuildChatRows(not_null<ChatData*> chat);
+
+	void prepareCommunityRows();
+	void rebuildCommunityRows();
 
 	void showAdmin(not_null<UserData*> user, bool sure = false);
 	void editAdminDone(

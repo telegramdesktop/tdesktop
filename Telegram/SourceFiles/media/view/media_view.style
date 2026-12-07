@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 
 using "ui/basic.style";
+using "ui/chat/chat.style";
 using "ui/widgets/widgets.style";
 using "ui/menu_icons.style";
 using "media/player/media_player.style";
@@ -80,7 +81,6 @@ mediaviewPipButton: IconButton(mediaviewControlsButton) {
 	iconPosition: point(4px, 4px);
 }
 
-mediaviewPipMargins: callShadowExtend;
 mediaviewPipShadow: callShadow;
 
 mediaviewFullScreenButtonSkip: 4px;
@@ -204,6 +204,9 @@ mediaviewPopupMenu: PopupMenu(defaultPopupMenu) {
 	menu: mediaviewMenu;
 	animation: mediaviewPanelAnimation;
 }
+mediaviewSponsorInfoMenu: PopupMenu(mediaviewPopupMenu) {
+	maxHeight: 420px;
+}
 mediaviewDropdownMenu: DropdownMenu(defaultDropdownMenu) {
 	menu: mediaviewMenu;
 	wrap: InnerDropdown(defaultInnerDropdown) {
@@ -236,13 +239,26 @@ mediaviewChapterArrowSlide: 350;
 mediaviewChapterArrowPause: 1500;
 mediaviewChapterArrowFade: 300;
 
+mediaviewSpeedBoostPadding: margins(12px, 6px, 12px, 6px);
+mediaviewSpeedBoostFont: font(16px semibold);
+mediaviewSpeedBoostShowing: 150;
+mediaviewSpeedBoostHiding: 200;
+mediaviewSpeedBoostArrowHeight: 9px;
+mediaviewSpeedBoostArrowWidth: 7px;
+mediaviewSpeedBoostArrowGap: 2px;
+mediaviewSpeedBoostArrowOverlap: 2px;
+mediaviewSpeedBoostTextRight: 8px;
+mediaviewSpeedBoostTop: 12px;
+mediaviewSpeedBoostHoldDelay: 200;
+mediaviewSpeedBoostDragPerUnit: 300px;
+
 mediaviewTextPalette: TextPalette(defaultTextPalette) {
 	linkFg: mediaviewTextLinkFg;
 	monoFg: mediaviewCaptionFg;
 	spoilerFg: mediaviewCaptionFg;
 }
 
-mediaviewCaptionStyle: defaultTextStyle;
+mediaviewCaptionStyle: historyTextStyle;
 
 mediaviewThickFont: semiboldFont;
 mediaviewFont: normalFont;
@@ -257,6 +273,9 @@ mediaviewTextTop: 26px;
 mediaviewControlSize: 90px;
 mediaviewIconSize: size(46px, 54px);
 mediaviewIconOver: 36px;
+
+mediaviewTtlSkip: 16px;
+mediaviewTtlTooltipSkip: 8px;
 
 mediaviewWaitHide: 1100;
 mediaviewHideDuration: 600;
@@ -457,8 +476,6 @@ pipVolumeIcon1Over: icon {{ "player/player_volume_small", mediaviewPipControlsFg
 pipVolumeIcon2: icon {{ "player/player_volume_on", mediaviewPipControlsFg }};
 pipVolumeIcon2Over: icon {{ "player/player_volume_on", mediaviewPipControlsFgOver }};
 
-speedSliderDividerSize: size(2px, 8px);
-
 storiesMaxSize: size(540px, 960px);
 storiesSiblingWidthMin: 200px; // Try making sibling not less than this.
 storiesMaxNameFontSize: 17px;
@@ -575,6 +592,13 @@ storiesPopupMenuWithIcons: PopupMenu(storiesPopupMenu) {
 	scrollPadding: margins(0px, 5px, 0px, 5px);
 	menu: storiesMenuWithIcons;
 }
+storiesMusicMenuTitle: FlatLabel(historyHasCustomEmoji) {
+	textFg: groupCallMemberNotJoinedStatus;
+}
+storiesMenuWithIconsAttention: Menu(storiesMenuWithIcons) {
+	itemFg: attentionButtonFg;
+	itemFgOver: attentionButtonFgOver;
+}
 
 storiesBoxLabel: FlatLabel(boxLabel) {
 	textFg: groupCallMembersFg;
@@ -641,8 +665,20 @@ storiesEmojiPan: EmojiPan(defaultEmojiPan) {
 	categoriesBgOver: storiesComposeBgOver;
 	fadeLeft: icon {{ "fade_horizontal-flip_horizontal", storiesComposeBg }};
 	fadeRight: icon {{ "fade_horizontal", storiesComposeBg }};
+	photoButtonIcon: icon {{
+		"photo_editor/camera-24x24",
+		storiesComposeWhiteText
+	}};
+	audioButtonIcon: icon {{
+		"photo_editor/widget_music",
+		storiesComposeWhiteText
+	}};
+	linkButtonIcon: icon {{ "limits/links", storiesComposeWhiteText }};
+	locationButtonIcon: icon {{ "chat/filled_location", storiesComposeWhiteText }};
 	menu: storiesPopupMenuWithIcons;
+	menuAttention: storiesMenuWithIconsAttention;
 	expandedSeparator: mediaviewWideMenuSeparator;
+	searchPackRipple: storiesComposeRippleLight;
 	tabs: SettingsSlider(emojiTabs) {
 		barFgActive: storiesComposeBlue;
 		labelFg: storiesComposeGrayText;
@@ -685,13 +721,26 @@ storiesEmojiPan: EmojiPan(defaultEmojiPan) {
 		menuRecentRemove: icon {{ "menu/delete", storiesComposeWhiteText }};
 		menuGifAdd: icon {{ "menu/gif", storiesComposeWhiteText }};
 		menuGifRemove: icon {{ "menu/delete", storiesComposeWhiteText }};
+		menuGifCaption: icon {{ "menu/edit", storiesComposeWhiteText }};
+		menuSetAdd: icon {{ "menu/add", storiesComposeWhiteText }};
+		menuSetShare: icon {{ "menu/share", storiesComposeWhiteText }};
+		menuSetCopyLink: icon {{ "menu/link", storiesComposeWhiteText }};
+		menuSetRemove: icon {{ "menu/delete", storiesComposeWhiteText }};
+		menuEmojiStatus: icon {{ "menu/emoji", storiesComposeWhiteText }};
+		menuEmojiCopy: icon {{ "menu/copy", storiesComposeWhiteText }};
+		menuEmojiViewPack: icon {{ "menu/all_media", storiesComposeWhiteText }};
+		menuEmojiRemoveRecent: icon {{ "menu/cancel", storiesComposeWhiteText }};
+		menuSend: icon {{ "menu/send", storiesComposeWhiteText }};
 		menuMute: icon {{ "menu/mute", storiesComposeWhiteText }};
 		menuSchedule: icon {{ "menu/calendar", storiesComposeWhiteText }};
 		menuWhenOnline: icon {{ "menu/send_when_online", storiesComposeWhiteText }};
+		menuReply: icon {{ "menu/reply", storiesComposeWhiteText }};
 		menuSpoiler: icon {{ "menu/spoiler_on", storiesComposeWhiteText }};
 		menuBelow: icon {{ "menu/link_below", storiesComposeWhiteText }};
 		menuAbove: icon {{ "menu/link_above", storiesComposeWhiteText }};
 		menuQualityHigh: icon {{ "menu/quality_hd", storiesComposeWhiteText }};
+		menuCover: icon {{ "menu/edit", storiesComposeWhiteText }};
+		menuCoverRemove: icon {{ "menu/cancel", storiesComposeWhiteText }};
 		menuPrice: icon {{ "menu/earn", storiesComposeWhiteText }};
 		menuEditStars: icon {{ "chat/input_paid", storiesComposeWhiteText, point(-8px, -8px) }};
 
@@ -733,9 +782,10 @@ storiesChooseSendAs: ChooseSendAs(defaultChooseSendAs) {
 storiesCommentSentAt: Menu(storiesMenu, whoSentItem) {
 	itemFgDisabled: groupCallMembersFg;
 }
+storiesComposeRadius: 21px;
 storiesComposeControls: ComposeControls(defaultComposeControls) {
 	bg: storiesComposeBg;
-	radius: 21px;
+	radius: storiesComposeRadius;
 	padding: margins(1px, 8px, 1px, 6px);
 	field: InputField(historyComposeField) {
 		textMargins: margins(2px, 0px, 2px, 0px);
@@ -808,7 +858,7 @@ storiesComposeControls: ComposeControls(defaultComposeControls) {
 	record: RecordBar(defaultRecordBar) {
 		bg: storiesComposeBg;
 		durationFg: storiesComposeWhiteText;
-		radius: storiesRadius;
+		radius: storiesComposeRadius;
 		cancel: storiesComposeGrayText;
 		cancelActive: storiesComposeBlue;
 		cancelRipple: storiesComposeRippleLight;
@@ -824,6 +874,76 @@ storiesComposeControls: ComposeControls(defaultComposeControls) {
 			icon: icon {{ "info/info_media_delete", storiesComposeGrayIcon }};
 			iconOver: icon {{ "info/info_media_delete", storiesComposeGrayIcon }};
 			iconPosition: point(10px, 11px);
+		}
+		live: RecordBarLive(defaultRecordBarLive) {
+			radius: storiesComposeRadius;
+			settings: IconButton(historyRecordLiveSettings) {
+				icon: icon {{ "menu/settings", storiesComposeGrayIcon }};
+				iconOver: icon {{ "menu/settings", storiesComposeGrayIcon }};
+				ripple: storiesComposeRipple;
+			}
+			language: RoundButton(historyRecordLiveLanguage) {
+				textFg: storiesComposeWhiteText;
+				textFgOver: storiesComposeWhiteText;
+				textBg: storiesComposeBg;
+				textBgOver: storiesComposeBgOver;
+				icon: icon {{ "settings/language", storiesComposeGrayIcon }};
+				iconOver: icon {{ "settings/language", storiesComposeGrayIcon }};
+				ripple: storiesComposeRipple;
+			}
+			send: RoundButton(historyRecordLiveSend) {
+				textFg: storiesComposeBlue;
+				textFgOver: storiesComposeBlue;
+				textBg: storiesComposeBg;
+				textBgOver: storiesComposeBgOver;
+				icon: icon {{ "menu/chat_bubble", storiesComposeBlue }};
+				iconOver: icon {{ "menu/chat_bubble", storiesComposeBlue }};
+				ripple: storiesComposeRipple;
+			}
+			menu: PopupMenu(storiesPopupMenuWithIcons) {
+				maxHeight: 400px;
+			}
+			field: InputField(historyComposeField) {
+				textFg: storiesComposeWhiteText;
+				textBg: storiesComposeBg;
+				menu: storiesPopupMenu;
+			}
+			fieldSend: IconButton(storiesAttach) {
+				icon: icon {{ "chat/input_send", storiesComposeBlue }};
+				iconOver: icon {{ "chat/input_send", storiesComposeBlue }};
+			}
+			loading: InfiniteRadialAnimation(historyRecordLiveLoading) {
+				color: storiesComposeBlue;
+			}
+			enhance: RoundButton(historyRecordLiveEnhance) {
+				textFg: storiesComposeWhiteText;
+				textFgOver: storiesComposeWhiteText;
+				textBg: storiesComposeBg;
+				textBgOver: storiesComposeBgOver;
+				icon: icon {
+					{ "chat/ai_letters-20x20", storiesComposeGrayIcon },
+					{ "chat/ai_star1-20x20", storiesComposeGrayIcon },
+					{ "chat/ai_star2-20x20", storiesComposeGrayIcon },
+				};
+				iconOver: icon {
+					{ "chat/ai_letters-20x20", storiesComposeGrayIcon },
+					{ "chat/ai_star1-20x20", storiesComposeGrayIcon },
+					{ "chat/ai_star2-20x20", storiesComposeGrayIcon },
+				};
+				ripple: storiesComposeRipple;
+			}
+			styles: RoundButton(historyRecordLiveStyles) {
+				textBg: storiesComposeBg;
+				textBgOver: storiesComposeBgOver;
+				icon: icon {{ "info/edit/expand_arrow_small-flip_vertical", storiesComposeWhiteText }};
+				iconOver: icon {{ "info/edit/expand_arrow_small-flip_vertical", storiesComposeWhiteText }};
+				ripple: storiesComposeRipple;
+			}
+			reset: IconButton(historyRecordLiveReset) {
+				icon: icon {{ "menu/tabs_undo-24x24", storiesComposeGrayIcon }};
+				iconOver: icon {{ "menu/tabs_undo-24x24", storiesComposeGrayIcon }};
+				ripple: storiesComposeRipple;
+			}
 		}
 	}
 	files: ComposeFiles(defaultComposeFiles) {
@@ -857,6 +977,14 @@ storiesComposeControls: ComposeControls(defaultComposeControls) {
 		}
 		buttonFileEdit: icon {{ "send_media/send_media_replace", storiesComposeGrayIcon }};
 		buttonFileDelete: icon {{ "send_media/send_media_delete", storiesComposeGrayIcon }};
+		selectCheck: RoundCheckbox(sendBoxFileSelectCheck) {
+			border: storiesComposeBg;
+			check: icon {{
+				"default_checkbox_check",
+				storiesComposeWhiteText,
+				point(3px, 6px)
+			}};
+		}
 		iconBg: storiesComposeBlue;
 		iconPlay: icon {{ "history_file_play", storiesComposeWhiteText }};
 		iconImage: icon {{ "history_file_image", storiesComposeWhiteText }};
@@ -928,6 +1056,37 @@ storiesWhoViewed: WhoRead(defaultWhoRead) {
 		align: align(left);
 	}
 }
+mediaviewEmojiPan: EmojiPan(storiesEmojiPan) {
+	showAnimation: PanelAnimation(emojiPanAnimation) {
+		fadeBg: groupCallMenuBg;
+	}
+	bg: groupCallMenuBg;
+	overBg: groupCallMenuBgOver;
+	pathBg: groupCallMenuBgRipple;
+	pathFg: groupCallMenuBgOver;
+	categoriesBg: groupCallMenuBg;
+	categoriesBgOver: groupCallMenuBgOver;
+	fadeLeft: icon {{ "fade_horizontal-flip_horizontal", groupCallMenuBg }};
+	fadeRight: icon {{ "fade_horizontal", groupCallMenuBg }};
+	tabs: SettingsSlider(emojiTabs) {
+		barFgActive: storiesComposeBlue;
+		labelFg: storiesComposeGrayText;
+		labelFgActive: storiesComposeBlue;
+		rippleBg: groupCallMenuBgOver;
+		rippleBgActive: groupCallMenuBgOver;
+	}
+	search: TabbedSearch(storiesEmojiTabbedSearch) {
+		outer: groupCallMenuBg;
+		bg: groupCallMenuBgOver;
+		bgActive: groupCallMenuBgRipple;
+		fadeLeft: icon {{
+			"fade_horizontal-flip_horizontal",
+			groupCallMenuBgOver
+		}};
+		fadeRight: icon {{ "fade_horizontal", groupCallMenuBgOver }};
+	}
+}
+
 storiesReactionsPan: EmojiPan(storiesEmojiPan) {
 	margin: margins(reactStripSkip, 0px, reactStripSkip, 0px);
 	padding: margins(reactStripSkip, 0px, reactStripSkip, reactStripSkip);
@@ -942,6 +1101,7 @@ storiesReactionsPan: EmojiPan(storiesEmojiPan) {
 
 storiesReactionsWidth: 210px;
 storiesReactionsBottomSkip: 29px;
+storiesEditorReactionsSkip: 4px;
 storiesReactionsAddedTop: 200px;
 storiesLikeReactionsPosition: point(85px, 30px);
 
@@ -1110,6 +1270,7 @@ storiesStealthToast: Toast(defaultMultilineToast) {
 
 storiesStealthStyle: StealthBoxStyle {
 	box: storiesStealthBox;
+	dark: true;
 	buttonLabel: FlatLabel(defaultFlatLabel) {
 		style: semiboldTextStyle;
 		textFg: storiesComposeWhiteText;
@@ -1133,6 +1294,86 @@ storiesStealthStyle: StealthBoxStyle {
 	featureNextIcon: icon{{ "stories/stealth_25m", storiesComposeBlue }};
 	logoIcon: icon{{ "stories/stealth_logo", storiesComposeWhiteText }};
 	logoBg: storiesComposeBlue;
+}
+
+storiesPremiumPreviewBox: Box(groupCallBox) {
+	buttonPadding: margins(12px, 12px, 12px, 12px);
+	buttonHeight: 44px;
+}
+storiesPremiumPreviewLimits: PremiumLimits(defaultPremiumLimits) {
+	listTitle: FlatLabel(defaultFlatLabel) {
+		textFg: groupCallMembersFg;
+		palette: groupCallTextPalette;
+	}
+	listAbout: FlatLabel(boxDividerLabel) {
+		textFg: groupCallMemberNotJoinedStatus;
+		palette: groupCallTextPalette;
+	}
+}
+
+storiesSendStoryRadio: Radio(defaultRadio) {
+	untoggledFg: storiesComposeGrayText;
+	toggledFg: storiesComposeBlue;
+}
+storiesSendStoryRowStyle: SendStoryRowStyle {
+	radio: storiesSendStoryRadio;
+	titleFg: storiesComposeWhiteText;
+	subtitleFg: storiesComposeGrayText;
+	subtitleLinkFg: storiesComposeBlue;
+	dividerBg: storiesComposeBgOver;
+	ripple: storiesComposeRipple;
+}
+storiesPeersChooserItem: PeerListItem(defaultPeerListItem) {
+	button: OutlineButton(defaultPeerListButton) {
+		textBg: storiesComposeBg;
+		textBgOver: storiesComposeBgOver;
+		textFg: storiesComposeGrayText;
+		textFgOver: storiesComposeGrayText;
+		ripple: storiesComposeRipple;
+	}
+	disabledCheckFg: groupCallMemberNotJoinedStatus;
+	checkbox: groupCallMembersListCheckbox;
+	nameFg: storiesComposeWhiteText;
+	nameFgChecked: storiesComposeWhiteText;
+	statusFg: storiesComposeGrayText;
+	statusFgOver: storiesComposeGrayText;
+	statusFgActive: groupCallMemberActiveStatus;
+}
+storiesPeersChooserList: PeerList(defaultPeerList) {
+	bg: storiesComposeBg;
+	about: FlatLabel(defaultPeerListAbout) {
+		textFg: groupCallMemberNotJoinedStatus;
+	}
+	item: storiesPeersChooserItem;
+}
+storiesSendStoryBoxStyle: SendStoryBoxStyle {
+	box: Box(storiesStealthBox) {
+		buttonWide: true;
+		buttonPadding: margins(16px, 12px, 16px, 12px);
+		button: RoundButton(defaultBoxButton) {
+			height: 42px;
+			radius: 21px;
+			textTop: 12px;
+			style: semiboldTextStyle;
+
+			textFg: storiesComposeWhiteText;
+			textFgOver: storiesComposeWhiteText;
+			numbersTextFg: storiesComposeWhiteText;
+			numbersTextFgOver: storiesComposeWhiteText;
+			textBg: storiesComposeBlue;
+			textBgOver: storiesComposeBlue;
+
+			ripple: universalRippleAnimation;
+		}
+	}
+	close: storiesStealthBoxClose;
+	subsectionTitle: FlatLabel(defaultSubsectionTitle) {
+		textFg: storiesComposeBlue;
+	}
+	dividerText: groupCallDividerLabel;
+	row: storiesSendStoryRowStyle;
+	peerList: storiesPeersChooserList;
+	multiSelect: groupCallMultiSelect;
 }
 
 storiesViewsPosition: point(4px, 29px);

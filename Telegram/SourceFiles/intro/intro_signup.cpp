@@ -8,16 +8,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "intro/intro_signup.h"
 
 #include "boxes/abstract_box.h"
-#include "intro/intro_widget.h"
 #include "core/file_utilities.h"
-#include "ui/boxes/confirm_box.h"
+#include "intro/intro_widget.h"
 #include "lang/lang_keys.h"
+#include "ui/boxes/confirm_box.h"
 #include "ui/controls/userpic_button.h"
-#include "ui/widgets/buttons.h"
 #include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
+
 #include "styles/style_intro.h"
-#include "styles/style_boxes.h"
+#include "styles/style_userpic_button.h"
 
 namespace Intro {
 namespace details {
@@ -41,6 +42,12 @@ SignupWidget::SignupWidget(
 	) | rpl::on_next([=] {
 		refreshLang();
 	}, lifetime());
+
+	const auto submitted = [=] { submit(); };
+	_first->submits(
+	) | rpl::on_next(submitted, _first->lifetime());
+	_last->submits(
+	) | rpl::on_next(submitted, _last->lifetime());
 
 	if (_invertOrder) {
 		setTabOrder(_last, _first);
@@ -115,6 +122,7 @@ void SignupWidget::nameSubmitDone(const MTPauth_Authorization &result) {
 }
 
 void SignupWidget::nameSubmitFail(const MTP::Error &error) {
+	_sentRequest = 0;
 	if (MTP::IsFloodError(error)) {
 		showError(tr::lng_flood_error());
 		if (_invertOrder) {
@@ -125,7 +133,7 @@ void SignupWidget::nameSubmitFail(const MTP::Error &error) {
 		return;
 	}
 
-	auto &err = error.type();
+	const auto &err = error.type();
 	if (err == u"PHONE_NUMBER_FLOOD"_q) {
 		Ui::show(Ui::MakeInformBox(tr::lng_error_phone_flood()));
 	} else if (err == u"PHONE_NUMBER_INVALID"_q
@@ -141,12 +149,8 @@ void SignupWidget::nameSubmitFail(const MTP::Error &error) {
 	} else if (err == "LASTNAME_INVALID") {
 		showError(tr::lng_bad_name());
 		_last->setFocus();
-	} else {
-		if (Logs::DebugEnabled()) { // internal server error
-			showError(rpl::single(err + ": " + error.description()));
-		} else {
-			showError(rpl::single(Lang::Hard::ServerError()));
-		}
+	} else if (!MTP::IgnoreError(error)) {
+		showError(rpl::single(err));
 		if (_invertOrder) {
 			_last->setFocus();
 		} else {

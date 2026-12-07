@@ -24,4 +24,22 @@ void PerformForUpdate(
 	});
 }
 
+inline void ForEachUpdate(
+		const MTPUpdates &updates,
+		Fn<void(const MTPUpdate &)> visit) {
+	const auto each = [&](const MTPVector<MTPUpdate> &list) {
+		for (const auto &update : list.v) {
+			visit(update);
+		}
+	};
+	updates.match([&](const MTPDupdates &data) {
+		each(data.vupdates());
+	}, [&](const MTPDupdatesCombined &data) {
+		each(data.vupdates());
+	}, [&](const MTPDupdateShort &data) {
+		visit(data.vupdate());
+	}, [](const auto &) {
+	});
+}
+
 } // namespace Api

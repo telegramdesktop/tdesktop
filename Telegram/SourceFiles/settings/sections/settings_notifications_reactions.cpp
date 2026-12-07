@@ -16,12 +16,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/settings_common.h"
 #include "settings/settings_notifications_common.h"
 #include "ui/layers/generic_box.h"
-#include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/wrap/vertical_layout.h"
+#include "ui/vertical_list.h"
 #include "window/window_session_controller.h"
-#include "styles/style_boxes.h"
+
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
@@ -143,7 +143,7 @@ void BuildNotificationsReactionsContent(SectionBuilder &builder) {
 
 	builder.add([](const WidgetContext &ctx) {
 		const auto session = &ctx.controller->session();
-		auto &rs = session->api().reactionsNotifySettings();
+		const auto &rs = session->api().reactionsNotifySettings();
 
 		AddToggleRow(
 			ctx.container,
@@ -194,7 +194,7 @@ void BuildNotificationsReactionsContent(SectionBuilder &builder) {
 
 	builder.add([](const WidgetContext &ctx) {
 		const auto session = &ctx.controller->session();
-		auto &rs = session->api().reactionsNotifySettings();
+		const auto &rs = session->api().reactionsNotifySettings();
 
 		const auto showSender = AddButtonWithIcon(
 			ctx.container,

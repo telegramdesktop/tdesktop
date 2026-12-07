@@ -42,11 +42,13 @@ public:
 	void finishAnimating();
 	void setText(const QString &text);
 	void setStyle(const TopBarActionButtonStyle &style);
+	void setDragHover(bool hover);
 
 	~TopBarActionButton();
 
 protected:
 	void paintEvent(QPaintEvent *e) override;
+	void onStateChanged(State was, StateChangeSource source) override;
 
 	QImage prepareRippleMask() const override;
 	QPoint prepareRippleStartPosition() const override;
@@ -68,7 +70,9 @@ private:
 
 	QColor _bgColor;
 	std::optional<QColor> _fgColor;
-	std::optional<QColor> _shadowColor;
+	std::optional<QColor> _rippleColor;
+	bool _dragHover = false;
+	Ui::Animations::Simple _overAnimation;
 
 };
 

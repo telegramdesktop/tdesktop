@@ -7,23 +7,29 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "calls/group/calls_group_viewport.h"
 
-#include "calls/group/calls_group_viewport_tile.h"
 #include "calls/group/calls_group_viewport_opengl.h"
 #include "calls/group/calls_group_viewport_raster.h"
-#include "calls/group/calls_group_common.h"
-#include "calls/group/calls_group_call.h"
-#include "calls/group/calls_group_members_row.h"
-#include "media/view/media_view_pip.h"
+#include "calls/group/calls_group_viewport_tile.h"
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#include "calls/group/calls_group_viewport_rhi.h"
+#include "ui/rhi/rhi_renderer.h"
+#include <rhi/qrhi.h>
+#endif
 #include "base/platform/base_platform_info.h"
-#include "webrtc/webrtc_video_track.h"
-#include "ui/integration.h"
-#include "ui/painter.h"
-#include "ui/abstract_button.h"
-#include "ui/gl/gl_surface.h"
-#include "ui/effects/animations.h"
-#include "ui/effects/cross_line.h"
+#include "calls/group/calls_group_call.h"
+#include "calls/group/calls_group_common.h"
+#include "calls/group/calls_group_members_row.h"
 #include "data/data_group_call.h" // MuteButtonTooltip.
 #include "lang/lang_keys.h"
+#include "media/view/media_view_pip.h"
+#include "ui/effects/animations.h"
+#include "ui/effects/cross_line.h"
+#include "ui/gl/gl_surface.h"
+#include "ui/abstract_button.h"
+#include "ui/integration.h"
+#include "ui/painter.h"
+#include "webrtc/webrtc_video_track.h"
+
 #include "styles/style_calls.h"
 
 #include <QOpenGLShader>
@@ -57,6 +63,7 @@ Viewport::Viewport(
 	bool borrowedOpenGL)
 : _mode(mode)
 , _opengl(borrowedOpenGL)
+, _qrhi(borrowedRp && (backend == Ui::GL::Backend::QRhi))
 , _content(borrowedRp
 	? nullptr
 	: Ui::GL::CreateSurface(parent, chooseRenderer(backend)))
@@ -66,7 +73,8 @@ Viewport::Viewport(
 
 Viewport::~Viewport() {
 	if (_borrowed) {
-		if (_opengl) {
+		// QRhi sets _opengl too, but must drop its QRhi cleanup callback.
+		if (_opengl && !_qrhi) {
 			const auto w = static_cast<QOpenGLWidget*>(widget().get());
 			w->makeCurrent();
 			const auto context = w->context();
@@ -78,6 +86,7 @@ Viewport::~Viewport() {
 			ensureBorrowedCleared();
 		}
 	}
+	_content.release();
 }
 
 not_null<QWidget*> Viewport::widget() const {
@@ -287,14 +296,22 @@ void Viewport::add(
 		VideoTileTrack track,
 		rpl::producer<QSize> trackSize,
 		rpl::producer<bool> pinned,
-		bool self) {
+		bool self,
+		bool shown) {
+	// Tiles are added async (see Panel::setupVideo), so a quick
+	// deactivate + activate of the same endpoint queues two additions,
+	// while the removal between them is a no-op (no tile added yet).
+	// A duplicate tile is never removed afterwards and outlives both
+	// its member row and its video track, crashing the GL renderer.
+	remove(endpoint);
 	_tiles.push_back(std::make_unique<VideoTile>(
 		endpoint,
 		track,
 		std::move(trackSize),
 		std::move(pinned),
 		[=] { updateMyWidgetPart(); },
-		self));
+		self,
+		shown));
 
 	_tiles.back()->trackSizeValue(
 	) | rpl::filter([](QSize size) {
@@ -341,6 +358,18 @@ void Viewport::remove(const VideoEndpoint &endpoint) {
 		startLargeChangeAnimation();
 	} else {
 		updateTilesGeometry();
+	}
+}
+
+void Viewport::removeByRow(not_null<MembersRow*> row) {
+	auto endpoints = std::vector<VideoEndpoint>();
+	for (const auto &tile : _tiles) {
+		if (tile->row().get() == row.get()) {
+			endpoints.push_back(tile->endpoint());
+		}
+	}
+	for (const auto &endpoint : endpoints) {
+		remove(endpoint);
 	}
 }
 
@@ -885,6 +914,23 @@ void Viewport::setPressed(Selection value) {
 }
 
 Ui::GL::ChosenRenderer Viewport::chooseRenderer(Ui::GL::Backend backend) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+	if (backend == Ui::GL::Backend::QRhi) {
+		_opengl = true;
+		_qrhi = true;
+		return {
+			.renderer = std::make_unique<RendererRhi>(this),
+			.backend = Ui::GL::Backend::QRhi,
+		};
+	}
+#else
+	if (backend == Ui::GL::Backend::QRhi) {
+		return {
+			.renderer = std::make_unique<RendererSW>(this),
+			.backend = Ui::GL::Backend::QRhi,
+		};
+	}
+#endif
 	_opengl = (backend == Ui::GL::Backend::OpenGL);
 	return {
 		.renderer = makeRenderer(),
@@ -893,6 +939,11 @@ Ui::GL::ChosenRenderer Viewport::chooseRenderer(Ui::GL::Backend backend) {
 }
 
 std::unique_ptr<Ui::GL::Renderer> Viewport::makeRenderer() {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+	if (_qrhi) {
+		return std::make_unique<RendererRhi>(this);
+	}
+#endif
 	return _opengl
 		? std::unique_ptr<Ui::GL::Renderer>(
 			std::make_unique<RendererGL>(this))
@@ -966,8 +1017,13 @@ void Viewport::ensureBorrowedRenderer() {
 
 void Viewport::ensureBorrowedCleared() {
 	Expects(_borrowed != nullptr);
-	Expects(!_opengl);
+	Expects(!_opengl || _qrhi);
 
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+	if (const auto rhi = base::take(_borrowedRhi)) {
+		rhi->removeCleanupCallback(this);
+	}
+#endif
 	base::take(_borrowedRenderer);
 }
 
@@ -977,6 +1033,61 @@ void Viewport::borrowedPaint(Painter &p, const QRegion &clip) {
 
 	_borrowedRenderer->paintFallback(p, clip, Ui::GL::Backend::Raster);
 }
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
+Ui::Rhi::Renderer *Viewport::ensureBorrowedRhi(
+		QRhi *rhi,
+		QRhiRenderTarget *rt,
+		QRhiCommandBuffer *cb) {
+	Expects(_borrowed != nullptr);
+
+	if (!_borrowedRenderer) {
+		_borrowedRenderer = makeRenderer();
+	}
+	if (const auto r = dynamic_cast<Ui::Rhi::Renderer*>(
+			_borrowedRenderer.get())) {
+		if (_borrowedRhi != rhi) {
+			if (_borrowedRhi) {
+				_borrowedRhi->removeCleanupCallback(this);
+			}
+			r->releaseResources();
+			_borrowedRhi = rhi;
+			rhi->addCleanupCallback(this, [=](QRhi*) {
+				_borrowedRhi = nullptr;
+				if (const auto renderer = dynamic_cast<Ui::Rhi::Renderer*>(
+						_borrowedRenderer.get())) {
+					renderer->releaseResources();
+				}
+			});
+		}
+		r->initialize(rhi, rt, cb);
+		return r;
+	}
+	return nullptr;
+}
+
+void Viewport::borrowedPaintOffscreen(
+		QRhi *rhi,
+		QRhiRenderTarget *rt,
+		QRhiCommandBuffer *cb) {
+	if (const auto r = ensureBorrowedRhi(rhi, rt, cb)) {
+		r->renderOffscreen(rhi, rt, cb);
+	}
+}
+
+void Viewport::borrowedPaintOnscreen(
+		QRhi *rhi,
+		QRhiRenderTarget *rt,
+		QRhiCommandBuffer *cb) {
+	if (_borrowedRhi != rhi) {
+		return;
+	}
+	if (const auto r = dynamic_cast<Ui::Rhi::Renderer*>(
+			_borrowedRenderer.get())) {
+		r->renderOnscreen(rhi, rt, cb);
+	}
+}
+#endif
 
 QPoint Viewport::borrowedOrigin() const {
 	return _borrowed ? _borrowedGeometry.topLeft() : QPoint();

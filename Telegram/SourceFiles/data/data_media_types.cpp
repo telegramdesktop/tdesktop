@@ -7,42 +7,73 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_media_types.h"
 
+#include "api/api_sending.h"
+#include "api/api_transcribes.h"
+#include "apiwrap.h"
 #include "base/random.h"
 #include "boxes/send_credits_box.h" // CreditsEmoji.
+#include "calls/calls_instance.h"
+#include "chat_helpers/stickers_dice_pack.h" // Stickers::DicePacks::IsSlot.
+#include "chat_helpers/stickers_gift_box_pack.h"
+#include "core/application.h"
+#include "core/click_handler_types.h" // ClickHandlerContext
+#include "data/components/credits.h"
+#include "data/data_auto_download.h"
+#include "data/data_channel.h"
+#include "data/data_document.h"
+#include "data/data_document_media.h"
+#include "data/data_file_origin.h"
+#include "data/data_game.h"
+#include "data/data_photo.h"
+#include "data/data_photo_media.h"
+#include "data/data_poll.h"
+#include "data/data_session.h"
+#include "data/data_stories.h"
+#include "data/data_story.h"
+#include "data/data_todo_list.h"
+#include "data/data_user.h"
+#include "data/data_web_page.h"
+#include "dialogs/ui/dialogs_message_view.h"
+#include "history/view/media/history_view_birthday_suggestion.h"
+#include "history/view/media/history_view_call.h"
+#include "history/view/media/history_view_contact.h"
+#include "history/view/media/history_view_dice.h"
+#include "history/view/media/history_view_document.h"
+#include "history/view/media/history_view_game.h"
+#include "history/view/media/history_view_gif.h"
+#include "history/view/media/history_view_giveaway.h"
+#include "history/view/media/history_view_invoice.h"
+#include "history/view/media/history_view_location.h"
+#include "history/view/media/history_view_media_generic.h"
+#include "history/view/media/history_view_media_grouped.h"
+#include "history/view/media/history_view_photo.h"
+#include "history/view/media/history_view_poll.h"
+#include "history/view/media/history_view_premium_gift.h"
+#include "history/view/media/history_view_service_box.h"
+#include "history/view/media/history_view_slot_machine.h"
+#include "history/view/media/history_view_sticker.h"
+#include "history/view/media/history_view_story_mention.h"
+#include "history/view/media/history_view_theme_document.h"
+#include "history/view/media/history_view_todo_list.h"
+#include "history/view/media/history_view_unique_gift.h"
+#include "history/view/media/history_view_userpic_suggestion.h"
+#include "history/view/media/history_view_web_page.h"
+#include "history/view/history_view_element.h"
+#include "history/view/history_view_item_preview.h"
 #include "history/history.h"
 #include "history/history_item.h" // CreateMedia.
 #include "history/history_item_components.h"
 #include "history/history_location_manager.h"
-#include "history/view/history_view_element.h"
-#include "history/view/history_view_item_preview.h"
-#include "history/view/media/history_view_birthday_suggestion.h"
-#include "history/view/media/history_view_photo.h"
-#include "history/view/media/history_view_sticker.h"
-#include "history/view/media/history_view_gif.h"
-#include "history/view/media/history_view_document.h"
-#include "history/view/media/history_view_contact.h"
-#include "history/view/media/history_view_location.h"
-#include "history/view/media/history_view_game.h"
-#include "history/view/media/history_view_giveaway.h"
-#include "history/view/media/history_view_invoice.h"
-#include "history/view/media/history_view_media_generic.h"
-#include "history/view/media/history_view_media_grouped.h"
-#include "history/view/media/history_view_call.h"
-#include "history/view/media/history_view_web_page.h"
-#include "history/view/media/history_view_poll.h"
-#include "history/view/media/history_view_theme_document.h"
-#include "history/view/media/history_view_todo_list.h"
-#include "history/view/media/history_view_slot_machine.h"
-#include "history/view/media/history_view_dice.h"
-#include "history/view/media/history_view_service_box.h"
-#include "history/view/media/history_view_story_mention.h"
-#include "history/view/media/history_view_premium_gift.h"
-#include "history/view/media/history_view_unique_gift.h"
-#include "history/view/media/history_view_userpic_suggestion.h"
-#include "dialogs/ui/dialogs_message_view.h"
+#include "lang/lang_keys.h"
+#include "main/main_session.h"
+#include "main/main_session_settings.h"
+#include "storage/file_upload.h"
+#include "storage/localstorage.h"
+#include "storage/storage_shared_media.h"
 #include "ui/boxes/emoji_stake_box.h"
-#include "ui/image/image.h"
+#include "ui/controls/ton_common.h"
 #include "ui/effects/spoiler_mess.h"
+#include "ui/image/image.h"
 #include "ui/text/format_song_document_name.h"
 #include "ui/text/format_values.h"
 #include "ui/text/text_entity.h"
@@ -50,36 +81,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
 #include "ui/emoji_config.h"
-#include "api/api_sending.h"
-#include "api/api_transcribes.h"
-#include "storage/storage_shared_media.h"
-#include "storage/localstorage.h"
-#include "chat_helpers/stickers_dice_pack.h" // Stickers::DicePacks::IsSlot.
-#include "chat_helpers/stickers_gift_box_pack.h"
-#include "data/data_session.h"
-#include "data/data_auto_download.h"
-#include "data/data_photo.h"
-#include "data/data_photo_media.h"
-#include "data/data_document.h"
-#include "data/data_document_media.h"
-#include "data/data_game.h"
-#include "data/data_web_page.h"
-#include "data/data_poll.h"
-#include "data/data_channel.h"
-#include "data/data_file_origin.h"
-#include "data/data_stories.h"
-#include "data/data_story.h"
-#include "data/data_todo_list.h"
-#include "data/data_user.h"
-#include "main/main_session.h"
-#include "main/main_session_settings.h"
-#include "calls/calls_instance.h"
-#include "core/application.h"
-#include "core/click_handler_types.h" // ClickHandlerContext
-#include "lang/lang_keys.h"
-#include "storage/file_upload.h"
 #include "window/window_session_controller.h" // SessionController::uiShow.
-#include "apiwrap.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_dialogs.h"
 
@@ -101,11 +104,11 @@ struct AlbumCounts {
 };
 
 [[nodiscard]] TextWithEntities WithCaptionNotificationText(
-		const QString &attachType,
+		TextWithEntities attachType,
 		const TextWithEntities &caption,
 		bool hasMiniImages = false) {
 	if (caption.text.isEmpty()) {
-		return Ui::Text::Colorized(attachType);
+		return Ui::Text::Colorized(std::move(attachType));
 	}
 	auto wrapped = st::wrap_rtl(caption);
 	return hasMiniImages
@@ -116,11 +119,21 @@ struct AlbumCounts {
 			tr::lng_dialogs_text_media_wrapped(
 				tr::now,
 				lt_media,
-				Ui::Text::Colorized(attachType),
+				Ui::Text::Colorized(std::move(attachType)),
 				tr::marked),
 			lt_caption,
 			wrapped,
 			tr::marked);
+}
+
+[[nodiscard]] TextWithEntities WithCaptionNotificationText(
+		const QString &attachType,
+		const TextWithEntities &caption,
+		bool hasMiniImages = false) {
+	return WithCaptionNotificationText(
+		Ui::Text::WithEntities(attachType),
+		caption,
+		hasMiniImages);
 }
 
 [[nodiscard]] QImage PreparePreviewImage(
@@ -352,7 +365,10 @@ bool UpdateExtendedMedia(
 			photo->setExtendedMediaPreview(size, thumbnail, videoDuration);
 		}
 		if (!media) {
-			media = std::make_unique<MediaPhoto>(item, photo, true);
+			media = std::make_unique<MediaPhoto>(
+				item,
+				photo,
+				MediaPhoto::Args{ .spoiler = true });
 		}
 		return changed;
 	}, [&](const MTPDmessageExtendedMedia &data) {
@@ -368,11 +384,18 @@ bool UpdateExtendedMedia(
 	auto changed = false;
 	const auto count = int(media.size());
 	for (auto i = 0; i != count; ++i) {
-		if (i <= invoice.extendedMedia.size()) {
+		if (i == invoice.extendedMedia.size()) {
 			invoice.extendedMedia.emplace_back();
 			changed = true;
 		}
-		UpdateExtendedMedia(invoice.extendedMedia[i], item, media[i]);
+		changed = UpdateExtendedMedia(
+			invoice.extendedMedia[i],
+			item,
+			media[i]) || changed;
+		if (!invoice.extendedMedia[i]) {
+			invoice.extendedMedia.clear();
+			return true;
+		}
 	}
 	if (count < invoice.extendedMedia.size()) {
 		invoice.extendedMedia.resize(count);
@@ -755,8 +778,16 @@ bool Media::hasSpoiler() const {
 	return false;
 }
 
+bool Media::hasSpoilerForPreview() const {
+	return hasSpoiler() || ttlSeconds();
+}
+
 crl::time Media::ttlSeconds() const {
 	return 0;
+}
+
+bool Media::ttlSecondsSingleView() const {
+	return (ttlSeconds() == kTimeToLiveSingleView);
 }
 
 bool Media::consumeMessageText(const TextWithEntities &text) {
@@ -830,10 +861,11 @@ ItemPreview Media::toGroupPreview(
 MediaPhoto::MediaPhoto(
 	not_null<HistoryItem*> parent,
 	not_null<PhotoData*> photo,
-	bool spoiler)
+	Args &&args)
 : Media(parent)
 , _photo(photo)
-, _spoiler(spoiler) {
+, _ttlSeconds(args.ttlSeconds)
+, _spoiler(args.spoiler) {
 	parent->history()->owner().registerPhotoItem(_photo, parent);
 
 	if (_spoiler) {
@@ -861,7 +893,10 @@ MediaPhoto::~MediaPhoto() {
 std::unique_ptr<Media> MediaPhoto::clone(not_null<HistoryItem*> parent) {
 	return _chat
 		? std::make_unique<MediaPhoto>(parent, _chat, _photo)
-		: std::make_unique<MediaPhoto>(parent, _photo, _spoiler);
+		: std::make_unique<MediaPhoto>(parent, _photo, Args{
+			.ttlSeconds = _ttlSeconds,
+			.spoiler = _spoiler,
+		});
 }
 
 PhotoData *MediaPhoto::photo() const {
@@ -876,6 +911,8 @@ Storage::SharedMediaTypesMask MediaPhoto::sharedMediaTypes() const {
 	using Type = Storage::SharedMediaType;
 	if (_chat) {
 		return Type::ChatPhoto;
+	} else if (ttlSeconds()) {
+		return {};
 	}
 	return Storage::SharedMediaTypesMask{}
 		.added(Type::Photo)
@@ -895,13 +932,16 @@ Image *MediaPhoto::replyPreview() const {
 }
 
 bool MediaPhoto::replyPreviewLoaded() const {
-	return _photo->replyPreviewLoaded(_spoiler);
+	return _photo->replyPreviewLoaded(hasSpoilerForPreview());
 }
 
 TextWithEntities MediaPhoto::notificationText() const {
+	const auto ttl = ttlSeconds();
 	return WithCaptionNotificationText(
-		tr::lng_in_dlg_photo(tr::now),
-		parent()->originalText());
+		(ttl
+			? tr::lng_in_dlg_photo_ttl
+			: tr::lng_in_dlg_photo)(tr::now),
+		ttl ? TextWithEntities() : parent()->originalText());
 }
 
 ItemPreview MediaPhoto::toPreview(ToPreviewOptions options) const {
@@ -917,11 +957,12 @@ ItemPreview MediaPhoto::toPreview(ToPreviewOptions options) const {
 	const auto radius = _chat
 		? ImageRoundRadius::Ellipse
 		: ImageRoundRadius::Small;
+	const auto spoilered = hasSpoilerForPreview();
 	if (auto found = FindCachedPreview(
 			options.existing,
 			_photo,
 			radius,
-			_spoiler)) {
+			spoilered)) {
 		images.push_back(std::move(found));
 	} else {
 		const auto media = _photo->createMediaView();
@@ -929,7 +970,7 @@ ItemPreview MediaPhoto::toPreview(ToPreviewOptions options) const {
 				parent(),
 				media,
 				radius,
-				_spoiler)
+				spoilered)
 			; prepared || !prepared.cacheKey) {
 			images.push_back(std::move(prepared));
 			if (!prepared.cacheKey) {
@@ -937,8 +978,12 @@ ItemPreview MediaPhoto::toPreview(ToPreviewOptions options) const {
 			}
 		}
 	}
-	const auto type = tr::lng_in_dlg_photo(tr::now);
-	const auto caption = (options.hideCaption || options.ignoreMessageText)
+	const auto type = ttlSeconds()
+		? tr::lng_in_dlg_photo_ttl(tr::now)
+		: tr::lng_in_dlg_photo(tr::now);
+	const auto caption = (options.hideCaption
+		|| options.ignoreMessageText
+		|| ttlSeconds())
 		? TextWithEntities()
 		: Dialogs::Ui::DialogsPreviewText(options.translated
 			? parent()->translatedText()
@@ -964,11 +1009,19 @@ bool MediaPhoto::allowsEditCaption() const {
 }
 
 bool MediaPhoto::allowsEditMedia() const {
-	return true;
+	return !ttlSeconds();
 }
 
 bool MediaPhoto::hasSpoiler() const {
 	return _spoiler;
+}
+
+crl::time MediaPhoto::ttlSeconds() const {
+	return _ttlSeconds;
+}
+
+bool MediaPhoto::allowsForward() const {
+	return !ttlSeconds();
 }
 
 bool MediaPhoto::updateInlineResultMedia(const MTPMessageMedia &media) {
@@ -977,7 +1030,7 @@ bool MediaPhoto::updateInlineResultMedia(const MTPMessageMedia &media) {
 	}
 	const auto &data = media.c_messageMediaPhoto();
 	const auto content = data.vphoto();
-	if (content && !data.vttl_seconds()) {
+	if (content) {
 		const auto photo = parent()->history()->owner().processPhoto(
 			*content);
 		if (photo == _photo) {
@@ -988,7 +1041,7 @@ bool MediaPhoto::updateInlineResultMedia(const MTPMessageMedia &media) {
 	} else {
 		LOG(("API Error: "
 			"Got MTPMessageMediaPhoto without photo "
-			"or with ttl_seconds in updateInlineResultMedia()"));
+			"in updateInlineResultMedia()"));
 	}
 	return false;
 }
@@ -999,10 +1052,10 @@ bool MediaPhoto::updateSentMedia(const MTPMessageMedia &media) {
 	}
 	const auto &mediaPhoto = media.c_messageMediaPhoto();
 	const auto content = mediaPhoto.vphoto();
-	if (!content || mediaPhoto.vttl_seconds()) {
+	if (!content) {
 		LOG(("Api Error: "
 			"Got MTPMessageMediaPhoto without photo "
-			"or with ttl_seconds in updateSentMedia()"));
+			"in updateSentMedia()"));
 		return false;
 	}
 	parent()->history()->owner().photoConvert(_photo, *content);
@@ -1050,6 +1103,10 @@ MediaFile::MediaFile(
 , _hasQualitiesList(args.hasQualitiesList)
 , _spoiler(args.spoiler) {
 	parent->history()->owner().registerDocumentItem(_document, parent);
+
+	if (_ttlSeconds) {
+		_document->setForbidsFileSave();
+	}
 
 	if (!_emoji.isEmpty()) {
 		if (const auto emoji = Ui::Emoji::Find(_emoji)) {
@@ -1127,9 +1184,9 @@ Storage::SharedMediaTypesMask MediaFile::sharedMediaTypes() const {
 }
 
 bool MediaFile::canBeGrouped() const {
-	if (_document->sticker() || _document->isAnimation()) {
+	if (_document->sticker() || _document->isVideoMessage()) {
 		return false;
-	} else if (_document->isVideoFile()) {
+	} else if (_document->isVideoFile() || _document->isAnimation()) {
 		return true;
 	} else if (_document->isTheme() && _document->hasThumbnail()) {
 		return false;
@@ -1146,7 +1203,7 @@ Image *MediaFile::replyPreview() const {
 }
 
 bool MediaFile::replyPreviewLoaded() const {
-	return _document->replyPreviewLoaded(_spoiler);
+	return _document->replyPreviewLoaded(hasSpoilerForPreview());
 }
 
 ItemPreview MediaFile::toPreview(ToPreviewOptions options) const {
@@ -1163,8 +1220,7 @@ ItemPreview MediaFile::toPreview(ToPreviewOptions options) const {
 	auto images = std::vector<ItemPreviewImage>();
 	auto context = std::any();
 	const auto existing = options.existing;
-	const auto spoilered = _spoiler
-		|| (_document->isVideoMessage() && ttlSeconds());
+	const auto spoilered = hasSpoilerForPreview();
 	const auto radius = _document->isVideoMessage()
 		? ImageRoundRadius::Ellipse
 		: ImageRoundRadius::Small;
@@ -1209,29 +1265,50 @@ ItemPreview MediaFile::toPreview(ToPreviewOptions options) const {
 			}
 		}
 	}
-	const auto type = [&] {
+	auto typeIcon = (const style::IconEmoji*)nullptr;
+	auto type = [&]() -> TextWithEntities {
 		using namespace Ui::Text;
 		if (_document->isVideoMessage()) {
-			return (item->media() && item->media()->ttlSeconds())
+			return WithEntities((item->media() && item->media()->ttlSeconds())
 				? tr::lng_in_dlg_video_message_ttl(tr::now)
-				: tr::lng_in_dlg_video_message(tr::now);
+				: tr::lng_in_dlg_video_message(tr::now));
 		} else if (_document->isAnimation()) {
-			return u"GIF"_q;
+			return WithEntities(u"GIF"_q);
 		} else if (_document->isVideoFile()) {
-			return tr::lng_in_dlg_video(tr::now);
+			return WithEntities((item->media() && item->media()->ttlSeconds())
+				? tr::lng_in_dlg_video_ttl(tr::now)
+				: tr::lng_in_dlg_video(tr::now));
 		} else if (_document->isVoiceMessage()) {
-			return (item->media() && item->media()->ttlSeconds())
-				? tr::lng_in_dlg_voice_message_ttl(tr::now)
-				: tr::lng_in_dlg_audio(tr::now);
+			if (item->media() && item->media()->ttlSeconds()) {
+				return WithEntities(
+					tr::lng_in_dlg_voice_message_ttl(tr::now));
+			} else if (item->isUnreadMedia()) {
+				return tr::lng_in_dlg_audio_unread(
+					tr::now,
+					lt_emoji,
+					IconEmoji(&st::dialogsUnreadMediaDotEmoji),
+					tr::rich);
+			}
+			return WithEntities(tr::lng_in_dlg_audio(tr::now));
 		} else if (const auto name = FormatSongNameFor(_document).string();
 				!name.isEmpty()) {
-			return name;
+			typeIcon = (_document->isSong() || _document->isAudioFile())
+				? &st::dialogsMiniAudioIcon
+				: &st::dialogsMiniFileIcon;
+			return WithEntities(name);
 		} else if (_document->isAudioFile()) {
-			return tr::lng_in_dlg_audio_file(tr::now);
+			typeIcon = &st::dialogsMiniAudioIcon;
+			return WithEntities(tr::lng_in_dlg_audio_file(tr::now));
 		}
-		return tr::lng_in_dlg_file(tr::now);
+		typeIcon = &st::dialogsMiniFileIcon;
+		return WithEntities(tr::lng_in_dlg_file(tr::now));
 	}();
-	const auto caption = (options.hideCaption || options.ignoreMessageText)
+	if (typeIcon && images.empty()) {
+		type = Ui::Text::IconEmoji(typeIcon).append(std::move(type));
+	}
+	const auto caption = (options.hideCaption
+		|| options.ignoreMessageText
+		|| ttlSeconds())
 		? TextWithEntities()
 		: Dialogs::Ui::DialogsPreviewText(options.translated
 			? parent()->translatedText()
@@ -1260,7 +1337,10 @@ TextWithEntities MediaFile::notificationText() const {
 		} else if (_document->isAnimation()) {
 			return u"GIF"_q;
 		} else if (_document->isVideoFile()) {
-			return tr::lng_in_dlg_video(tr::now);
+			const auto media = parent()->media();
+			return (media && media->ttlSeconds())
+				? tr::lng_in_dlg_video_ttl(tr::now)
+				: tr::lng_in_dlg_video(tr::now);
 		} else if (_document->isVoiceMessage()) {
 			const auto media = parent()->media();
 			return (media && media->ttlSeconds())
@@ -1273,7 +1353,9 @@ TextWithEntities MediaFile::notificationText() const {
 		}
 		return tr::lng_in_dlg_file(tr::now);
 	}();
-	return WithCaptionNotificationText(type, parent()->originalText());
+	return WithCaptionNotificationText(
+		type,
+		ttlSeconds() ? TextWithEntities() : parent()->originalText());
 }
 
 QString MediaFile::pinnedTextSubstring() const {
@@ -1332,7 +1414,8 @@ bool MediaFile::allowsEditCaption() const {
 bool MediaFile::allowsEditMedia() const {
 	return !_document->isVideoMessage()
 		&& !_document->sticker()
-		&& !_document->isVoiceMessage();
+		&& !_document->isVoiceMessage()
+		&& !ttlSeconds();
 }
 
 bool MediaFile::forwardedBecomesUnread() const {
@@ -1342,7 +1425,7 @@ bool MediaFile::forwardedBecomesUnread() const {
 }
 
 bool MediaFile::dropForwardedInfo() const {
-	return _document->isSong();
+	return false;
 }
 
 bool MediaFile::hasSpoiler() const {
@@ -1363,7 +1446,7 @@ bool MediaFile::updateInlineResultMedia(const MTPMessageMedia &media) {
 	}
 	const auto &data = media.c_messageMediaDocument();
 	const auto content = data.vdocument();
-	if (content && !data.vttl_seconds()) {
+	if (content) {
 		const auto document = parent()->history()->owner().processDocument(
 			*content);
 		if (document == _document) {
@@ -1374,7 +1457,7 @@ bool MediaFile::updateInlineResultMedia(const MTPMessageMedia &media) {
 	} else {
 		LOG(("API Error: "
 			"Got MTPMessageMediaDocument without document "
-			"or with ttl_seconds in updateInlineResultMedia()"));
+			"in updateInlineResultMedia()"));
 	}
 	return false;
 }
@@ -1385,10 +1468,10 @@ bool MediaFile::updateSentMedia(const MTPMessageMedia &media) {
 	}
 	const auto &data = media.c_messageMediaDocument();
 	const auto content = data.vdocument();
-	if (!content || data.vttl_seconds()) {
+	if (!content) {
 		LOG(("Api Error: "
 			"Got MTPMessageMediaDocument without document "
-			"or with ttl_seconds in updateSentMedia()"));
+			"in updateSentMedia()"));
 		return false;
 	}
 	const auto owner = &parent()->history()->owner();
@@ -1470,12 +1553,34 @@ SharedContact::VcardItems SharedContact::ParseVcard(const QString &data) {
 
 	using Type = SharedContact::VcardItemType;
 	auto items = SharedContact::VcardItems();
-	for (const auto &item : data.split('\n')) {
-		const auto parts = item.split(':');
-		if (parts.size() == 2) {
-			const auto &type = parts.front();
+	auto lines = QStringList();
+	auto quotedPrintable = false;
+	for (auto line : data.split('\n')) {
+		if (line.endsWith('\r')) {
+			line.chop(1);
+		}
+		const auto folded = line.startsWith(' ')
+			|| line.startsWith('\t');
+		if (quotedPrintable && lines.back().endsWith('=')) {
+			lines.back().chop(1);
+			lines.back() += folded ? line.mid(1) : line;
+		} else if (!lines.isEmpty() && folded) {
+			lines.back() += line.mid(1);
+		} else {
+			quotedPrintable = line.section(':', 0, 0).contains(
+				"ENCODING=QUOTED-PRINTABLE",
+				Qt::CaseInsensitive);
+			lines.push_back(line);
+		}
+	}
+	for (const auto &item : lines) {
+		const auto separator = item.indexOf(':');
+		if (separator > 0) {
+			const auto type = item.left(separator).toUpper();
 			const auto attributes = type.split(';', Qt::SkipEmptyParts);
-
+			const auto property = type.section(';', 0, 0)
+				.section('.', -1);
+			const auto raw = item.mid(separator + 1);
 			const auto c = Qt::CaseInsensitive;
 			auto isQuotedPrintable = false;
 			for (const auto &attribute : attributes) {
@@ -1490,11 +1595,38 @@ SharedContact::VcardItems SharedContact::ParseVcard(const QString &data) {
 				}
 			}
 
-			const auto &value = isQuotedPrintable
-				? decode(parts[1].toUtf8())
-				: parts[1];
+			const auto decoded = isQuotedPrintable
+				? decode(raw.toUtf8())
+				: raw;
+			const auto structured = (property == "N")
+				|| (property == "ORG")
+				|| (property == "ADR");
+			auto value = QString();
+			for (auto i = 0; i < decoded.size(); ++i) {
+				const auto ch = decoded[i];
+				if (ch == '\\' && i + 1 < decoded.size()) {
+					const auto escaped = decoded[++i];
+					value += (escaped.toLower() == 'n')
+						? QChar('\n')
+						: escaped;
+				} else if (structured && ch == ';') {
+					if (!value.isEmpty()
+						&& !value.endsWith(' ')) {
+						value += ' ';
+					}
+				} else {
+					value += ch;
+				}
+			}
+			value = value.trimmed();
+			if (value.isEmpty()) {
+				continue;
+			}
 
-			if (type.startsWith("TEL")) {
+			const auto add = [&](Type type) {
+				items.push_back({ type, value });
+			};
+			if (property == "TEL") {
 				const auto telType = type.contains("PREF")
 					? Type::PhoneMain
 					: type.contains("HOME")
@@ -1507,25 +1639,31 @@ SharedContact::VcardItems SharedContact::ParseVcard(const QString &data) {
 					: type.contains("OTHER")
 					? Type::PhoneOther
 					: Type::Phone;
-				items[telType] = value;
-			} else if (type.startsWith("EMAIL")) {
-				items[Type::Email] = value;
-			} else if (type.startsWith("URL")) {
-				items[Type::Url] = value;
-			} else if (type.startsWith("NOTE")) {
-				items[Type::Note] = value;
-			} else if (type.startsWith("ORG")) {
-				items[Type::Organization] = base::duplicate(value)
-					.replace(';', ' ')
-					.trimmed();
-			} else if (type.startsWith("ADR")) {
-				items[Type::Address] = value;
-			} else if (type.startsWith("BDAY")) {
-				items[Type::Birthday] = value;
-			} else if (type.startsWith("N")) {
-				items[Type::Name] = base::duplicate(value)
-					.replace(';', ' ')
-					.trimmed();
+				add(telType);
+			} else if (property == "EMAIL") {
+				add(Type::Email);
+			} else if (property == "URL") {
+				add(Type::Url);
+			} else if (property == "NOTE") {
+				add(Type::Note);
+			} else if (property == "ORG") {
+				add(Type::Organization);
+			} else if (property == "ADR") {
+				add(Type::Address);
+			} else if (property == "BDAY") {
+				add(Type::Birthday);
+			} else if (property == "NICKNAME") {
+				add(Type::Nickname);
+			} else if (property == "TITLE") {
+				add(Type::JobTitle);
+			} else if (property == "ROLE") {
+				add(Type::Role);
+			} else if (property == "IMPP") {
+				add(Type::Messenger);
+			} else if (property == "X-SOCIALPROFILE") {
+				add(Type::Social);
+			} else if (property == "N") {
+				add(Type::Name);
 			}
 		}
 	}
@@ -1538,14 +1676,14 @@ MediaContact::MediaContact(
 	const QString &firstName,
 	const QString &lastName,
 	const QString &phoneNumber,
-	const SharedContact::VcardItems &vcardItems)
+	const QString &vcard)
 : Media(parent)
 , _contact(SharedContact{
 	.userId = userId,
 	.firstName = firstName,
 	.lastName = lastName,
 	.phoneNumber = phoneNumber,
-	.vcardItems = vcardItems,
+	.vcard = vcard,
 }) {
 	parent->history()->owner().registerContactItem(userId, parent);
 }
@@ -1563,15 +1701,34 @@ std::unique_ptr<Media> MediaContact::clone(not_null<HistoryItem*> parent) {
 		_contact.firstName,
 		_contact.lastName,
 		_contact.phoneNumber,
-		_contact.vcardItems);
+		_contact.vcard);
 }
 
 const SharedContact *MediaContact::sharedContact() const {
 	return &_contact;
 }
 
+ItemPreview MediaContact::toPreview(ToPreviewOptions options) const {
+	const auto caption = (options.hideCaption
+		|| options.ignoreMessageText)
+		? tr::marked()
+		: Dialogs::Ui::DialogsPreviewText(options.translated
+			? parent()->translatedText()
+			: parent()->originalText());
+	const auto text = WithCaptionNotificationText(
+		tr::lng_in_dlg_contact(tr::now),
+		caption);
+	return {
+		.text = Ui::Text::Colorized(
+			Ui::Text::IconEmoji(&st::dialogsMiniContactIcon)
+		).append(text),
+	};
+}
+
 TextWithEntities MediaContact::notificationText() const {
-	return Ui::Text::Colorized(tr::lng_in_dlg_contact(tr::now));
+	return WithCaptionNotificationText(
+		tr::lng_in_dlg_contact(tr::now),
+		parent()->originalText());
 }
 
 QString MediaContact::pinnedTextSubstring() const {
@@ -1582,15 +1739,14 @@ TextForMimeData MediaContact::clipboardText() const {
 	const auto text = u"[ "_q
 		+ tr::lng_in_dlg_contact(tr::now)
 		+ u" ]\n"_q
-		+ tr::lng_full_name(
-			tr::now,
-			lt_first_name,
-			_contact.firstName,
-			lt_last_name,
-			_contact.lastName).trimmed()
+		+ langFullName(_contact.firstName, _contact.lastName)
 		+ '\n'
 		+ _contact.phoneNumber;
-	return TextForMimeData::Simple(text);
+	auto result = TextForMimeData::Simple(text);
+	if (auto caption = parent()->clipboardText(); !caption.empty()) {
+		result.append('\n').append(std::move(caption));
+	}
+	return result;
 }
 
 bool MediaContact::updateInlineResultMedia(const MTPMessageMedia &media) {
@@ -1672,7 +1828,9 @@ QString MediaLocation::typeString() const {
 }
 
 ItemPreview MediaLocation::toPreview(ToPreviewOptions options) const {
-	const auto type = typeString();
+	const auto type = Ui::Text::IconEmoji(
+		&st::dialogsMiniLocationIcon
+	).append(typeString());
 	const auto hasMiniImages = false;
 	const auto text = TextWithEntities{ .text = _title };
 	return {
@@ -1767,6 +1925,21 @@ std::unique_ptr<Media> MediaCall::clone(not_null<HistoryItem*> parent) {
 
 const Call *MediaCall::call() const {
 	return &_call;
+}
+
+ItemPreview MediaCall::toPreview(ToPreviewOptions options) const {
+	const auto out = parent()->out();
+	const auto icon = _call.video
+		? (out
+			? &st::dialogsMiniVideoCallOutgoingIcon
+			: &st::dialogsMiniVideoCallIncomingIcon)
+		: (out
+			? &st::dialogsMiniCallOutgoingIcon
+			: &st::dialogsMiniCallIncomingIcon);
+	return {
+		.text = Ui::Text::Colorized(
+			Ui::Text::IconEmoji(icon).append(notificationText())),
+	};
 }
 
 TextWithEntities MediaCall::notificationText() const {
@@ -2177,7 +2350,11 @@ TextWithEntities MediaInvoice::notificationText() const {
 
 ItemPreview MediaInvoice::toPreview(ToPreviewOptions options) const {
 	if (!_invoice.isPaidMedia || _invoice.extendedMedia.empty()) {
-		return Media::toPreview(options);
+		return {
+			.text = Ui::Text::IconEmoji(
+				&st::dialogsMiniInvoiceIcon
+			).append(notificationText()),
+		};
 	}
 	auto counts = AlbumCounts();
 	auto images = std::vector<ItemPreviewImage>();
@@ -2290,7 +2467,8 @@ std::unique_ptr<HistoryView::Media> MediaInvoice::createView(
 			message,
 			realParent,
 			replacing);
-	} else if (!_invoice.extendedMedia.empty()) {
+	} else if (!_invoice.extendedMedia.empty()
+		&& ranges::all_of(_invoice.extendedMedia, &Media::canBeGrouped)) {
 		return std::make_unique<HistoryView::GroupedMedia>(
 			message,
 			_invoice.extendedMedia);
@@ -2329,7 +2507,9 @@ ItemPreview MediaPoll::toPreview(ToPreviewOptions options) const {
 		: Dialogs::Ui::DialogsPreviewText(options.translated
 			? parent()->translatedText()
 			: parent()->originalText());
-	const auto type = u"\xD83D\xDCCA "_q + _poll->question.text;
+	const auto type = Ui::Text::IconEmoji(
+		&st::dialogsMiniPollIcon
+	).append(_poll->question.text);
 	return {
 		.text = WithCaptionNotificationText(type, caption),
 	};
@@ -2378,7 +2558,12 @@ bool MediaPoll::updateInlineResultMedia(const MTPMessageMedia &media) {
 }
 
 bool MediaPoll::updateSentMedia(const MTPMessageMedia &media) {
-	return false;
+	return media.match([&](const MTPDmessageMediaPoll &data) {
+		parent()->history()->owner().processPoll(data);
+		return true;
+	}, [](const auto &) {
+		return false;
+	});
 }
 
 std::unique_ptr<HistoryView::Media> MediaPoll::createView(
@@ -2407,6 +2592,20 @@ std::unique_ptr<Media> MediaTodoList::clone(not_null<HistoryItem*> parent) {
 
 TodoListData *MediaTodoList::todolist() const {
 	return _todolist;
+}
+
+ItemPreview MediaTodoList::toPreview(ToPreviewOptions options) const {
+	const auto caption = (options.hideCaption || options.ignoreMessageText)
+		? TextWithEntities()
+		: Dialogs::Ui::DialogsPreviewText(options.translated
+			? parent()->translatedText()
+			: parent()->originalText());
+	const auto type = Ui::Text::IconEmoji(
+		&st::dialogsMiniTodoListIcon
+	).append(_todolist->title);
+	return {
+		.text = WithCaptionNotificationText(type, caption),
+	};
 }
 
 TextWithEntities MediaTodoList::notificationText() const {
@@ -2465,6 +2664,7 @@ MediaDice::MediaDice(
 , _outcome(outcome)
 , _emoji(emoji)
 , _value(value) {
+	parent->history()->session().credits().tonLoad();
 }
 
 std::unique_ptr<Media> MediaDice::clone(not_null<HistoryItem*> parent) {
@@ -2526,6 +2726,9 @@ bool MediaDice::updateSentMedia(const MTPMessageMedia &media) {
 		};
 	} else {
 		_outcome = {};
+	}
+	if (parent()->out() && _outcome.stakeNanoTon > 0) {
+		parent()->history()->session().credits().tonLoad(true);
 	}
 	parent()->history()->owner().notifyItemDataChange(parent());
 	return true;
@@ -2623,6 +2826,23 @@ ClickHandlerPtr MediaDice::MakeHandler(
 				const auto window = weak.get();
 				const auto seedHash = options.seedHash;
 				const auto sendWithStake = [=](int64 stakeNanoTon) {
+					if (stakeNanoTon > 0 && window) {
+						const auto session = &window->session();
+						const auto credits = &session->credits();
+						const auto required = CreditsAmount(
+							stakeNanoTon / Ui::kNanosInOne,
+							stakeNanoTon % Ui::kNanosInOne,
+							CreditsType::Ton);
+						if (credits->tonLoaded()
+							&& credits->tonBalance() < required) {
+							HideExisting();
+							window->uiShow()->show(Box(
+								Ui::InsufficientTonBox,
+								session,
+								required));
+							return;
+						}
+					}
 					sendWith(seedHash, stakeNanoTon);
 				};
 				if (!options || !window) {
@@ -2707,19 +2927,31 @@ std::unique_ptr<HistoryView::Media> MediaGiftBox::createView(
 				.hideServiceText = true,
 			});
 	} else if (_data.type == GiftType::ChatTheme
-		|| _data.type == GiftType::GiftOffer) {
+		|| _data.type == GiftType::GiftOffer
+		|| _data.type == GiftType::OnchainOffer) {
 		return std::make_unique<HistoryView::ServiceBox>(
 			message,
 			std::make_unique<HistoryView::GiftServiceBox>(message, this));
 	} else if (const auto &unique = _data.unique) {
 		return std::make_unique<HistoryView::MediaGeneric>(
 			message,
-			HistoryView::GenerateUniqueGiftMedia(message, replacing, unique),
+			HistoryView::GenerateUniqueGiftMedia(message, replacing, {
+				.gift = unique,
+				.message = (_data.messageFromUniqueAction
+					? _data.message
+					: tr::marked()),
+				.messageAuthor = (_data.anonymous
+					? nullptr
+					: _data.messageAuthor),
+				.upgrade = _data.upgrade,
+			}),
 			HistoryView::MediaGenericDescriptor{
-				.maxWidth = st::msgServiceGiftBoxSize.width(),
+				.maxWidth = st::chatUniqueGiftMaxWidth,
+				.minWidth = st::msgServiceGiftBoxSize.width(),
 				.paintBgFactory = [=] {
 					return HistoryView::UniqueGiftBg(message, unique);
 				},
+				.fitToContent = true,
 				.service = true,
 			});
 	}
@@ -2850,6 +3082,14 @@ bool MediaStory::storyMention() const {
 	return _mention;
 }
 
+ItemPreview MediaStory::toPreview(ToPreviewOptions options) const {
+	return {
+		.text = Ui::Text::Colorized(
+			Ui::Text::IconEmoji(&st::dialogsMiniStoryIcon)
+		).append(notificationText()),
+	};
+}
+
 TextWithEntities MediaStory::notificationText() const {
 	const auto stories = &parent()->history()->owner().stories();
 	const auto maybeStory = stories->lookup(_storyId);
@@ -2965,6 +3205,14 @@ const GiveawayStart *MediaGiveawayStart::giveawayStart() const {
 	return &_data;
 }
 
+ItemPreview MediaGiveawayStart::toPreview(ToPreviewOptions options) const {
+	return {
+		.text = Ui::Text::IconEmoji(
+			&st::dialogsMiniGiveawayIcon
+		).append(notificationText()),
+	};
+}
+
 TextWithEntities MediaGiveawayStart::notificationText() const {
 	return {
 		.text = tr::lng_prizes_title(tr::now, lt_count, _data.quantity),
@@ -3012,6 +3260,15 @@ std::unique_ptr<Media> MediaGiveawayResults::clone(
 
 const GiveawayResults *MediaGiveawayResults::giveawayResults() const {
 	return &_data;
+}
+
+ItemPreview MediaGiveawayResults::toPreview(
+		ToPreviewOptions options) const {
+	return {
+		.text = Ui::Text::Colorized(
+			Ui::Text::IconEmoji(&st::dialogsMiniGiveawayIcon)
+		).append(notificationText()),
+	};
 }
 
 TextWithEntities MediaGiveawayResults::notificationText() const {

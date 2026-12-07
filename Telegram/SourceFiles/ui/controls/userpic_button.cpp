@@ -7,55 +7,57 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/controls/userpic_button.h"
 
-#include "apiwrap.h"
 #include "api/api_peer_photo.h"
-#include "ui/effects/upload_progress_overlay.h"
+#include "api/api_peer_photo.h"
 #include "api/api_user_privacy.h"
+#include "apiwrap.h"
+#include "apiwrap.h"
 #include "base/call_delayed.h"
-#include "boxes/edit_privacy_box.h"
 #include "boxes/peers/edit_peer_info_box.h" // EditPeerInfoBox::Available.
-#include "ui/effects/ripple_animation.h"
-#include "ui/empty_userpic.h"
-#include "data/data_photo.h"
-#include "data/data_session.h"
-#include "data/data_changes.h"
-#include "data/data_user.h"
-#include "data/data_histories.h"
-#include "data/data_streaming.h"
-#include "data/data_file_origin.h"
-#include "data/data_photo_media.h"
-#include "history/history.h"
+#include "boxes/edit_privacy_box.h"
 #include "calls/calls_instance.h"
 #include "core/application.h"
+#include "data/data_changes.h"
+#include "data/data_file_origin.h"
+#include "data/data_histories.h"
+#include "data/data_photo.h"
+#include "data/data_photo_media.h"
+#include "data/data_session.h"
+#include "data/data_streaming.h"
+#include "data/data_user.h"
+#include "editor/video/video_editor_layer.h"
+#include "editor/photo_editor_common.h"
+#include "editor/photo_editor_layer_widget.h"
+#include "history/history.h"
+#include "info/userpic/info_userpic_emoji_builder_common.h"
+#include "info/userpic/info_userpic_emoji_builder_menu_item.h"
+#include "lang/lang_keys.h"
+#include "main/main_session.h"
+#include "media/streaming/media_streaming_document.h"
+#include "media/streaming/media_streaming_instance.h"
+#include "media/streaming/media_streaming_player.h"
+#include "settings/sections/settings_calls.h" // AddCameraSubsection.
+#include "settings/settings_privacy_controllers.h"
+#include "ui/boxes/confirm_box.h"
 #include "ui/effects/premium_graphics.h"
+#include "ui/effects/ripple_animation.h"
+#include "ui/effects/upload_progress_overlay.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/menu/menu_action.h"
+#include "ui/widgets/popup_menu.h"
+#include "ui/empty_userpic.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
 #include "ui/ui_utility.h"
-#include "editor/photo_editor_common.h"
-#include "editor/photo_editor_layer_widget.h"
-#include "info/userpic/info_userpic_emoji_builder_common.h"
-#include "info/userpic/info_userpic_emoji_builder_menu_item.h"
-#include "media/streaming/media_streaming_instance.h"
-#include "media/streaming/media_streaming_player.h"
-#include "media/streaming/media_streaming_document.h"
-#include "settings/sections/settings_calls.h" // AddCameraSubsection.
-#include "settings/settings_privacy_controllers.h"
 #include "webrtc/webrtc_environment.h"
 #include "webrtc/webrtc_video_track.h"
-#include "ui/widgets/popup_menu.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
-#include "lang/lang_keys.h"
-#include "main/main_session.h"
-#include "apiwrap.h"
-#include "api/api_peer_photo.h"
-#include "styles/style_boxes.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_menu_icons.h"
-#include "styles/style_premium.h"
+#include "styles/style_userpic_button.h"
 
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
@@ -247,10 +249,16 @@ void UserpicButton::prepare() {
 	}
 }
 
+void UserpicButton::setVideoAllowed(bool allowed) {
+	_videoAllowed = allowed;
+}
+
 void UserpicButton::showCustomOnChosen() {
 	chosenImages(
 	) | rpl::on_next([=](ChosenImage &&chosen) {
 		showCustom(std::move(chosen.image));
+		// After showCustom, which clears any previously picked clip.
+		_resultVideo = std::move(chosen.video);
 	}, lifetime());
 }
 
@@ -276,21 +284,21 @@ bool UserpicButton::canSuggestPhoto(not_null<UserData*> user) const {
 
 bool UserpicButton::hasPersonalPhotoLocally() const {
 	if (const auto user = _peer->asUser()) {
-		return _overrideHasPersonalPhoto.value_or(user->hasPersonalPhoto());
+		return user->hasPersonalPhoto();
 	}
 	return false;
 }
 
 void UserpicButton::setClickHandlerByRole() {
-	requestSuggestAvailability();
-
 	switch (_role) {
 	case Role::ChoosePhoto:
 	case Role::ChangePhoto:
+		requestSuggestAvailability();
 		addClickHandler([=] { choosePhotoLocally(); });
 		break;
 
 	case Role::OpenPhoto:
+		requestSuggestAvailability();
 		addClickHandler([=] { openPeerPhoto(); });
 		break;
 	}
@@ -311,6 +319,13 @@ void UserpicButton::choosePhotoLocally() {
 	const auto callback = [=](ChosenType type) {
 		return [=](QImage &&image) {
 			_chosenImages.fire({ std::move(image), type });
+		};
+	};
+	const auto mediaCallback = [=](ChosenType type) {
+		return [=](Editor::ProfileMedia &&media) {
+			auto chosen = ChosenImage{ std::move(media.image), type };
+			chosen.video = std::move(media.video);
+			_chosenImages.fire(std::move(chosen));
 		};
 	};
 	const auto editorData = [=](ChosenType type) {
@@ -338,21 +353,33 @@ void UserpicButton::choosePhotoLocally() {
 			.confirm = ((type == ChosenType::Suggest)
 				? tr::lng_profile_suggest_button(tr::now)
 				: tr::lng_profile_set_photo_button(tr::now)),
+			.confirmVideo = ((type == ChosenType::Suggest)
+				? tr::lng_profile_suggest_button(tr::now)
+				: tr::lng_profile_video_confirm_button(tr::now)),
 			.cropType = (useForumShape()
 				? Editor::EditorData::CropType::RoundedRect
 				: Editor::EditorData::CropType::Ellipse),
 			.keepAspectRatio = true,
+			.forOtherUser = (user && !user->isSelf()),
 		};
 	};
 	const auto chooseFile = [=](ChosenType type) {
 		base::call_delayed(
 			_st.changeButton.ripple.hideDuration,
 			crl::guard(this, [=] {
-				PrepareProfilePhotoFromFile(
-					this,
-					_window,
-					editorData(type),
-					callback(type));
+				if (_videoAllowed) {
+					Editor::PrepareProfileMediaFromFile(
+						this,
+						_window,
+						editorData(type),
+						mediaCallback(type));
+				} else {
+					PrepareProfilePhotoFromFile(
+						this,
+						_window,
+						editorData(type),
+						callback(type));
+				}
 			}));
 	};
 	const auto user = _peer ? _peer->asUser() : nullptr;
@@ -373,7 +400,7 @@ void UserpicButton::choosePhotoLocally() {
 				? Api::PeerPhoto::EmojiListType::Profile
 				: Api::PeerPhoto::EmojiListType::Group),
 			done,
-			_peer ? (_peer->isForum() && !_peer->isBot()) : false);
+			useForumShape());
 	};
 	const auto addFromClipboard = [=](ChosenType type, tr::phrase<> text) {
 		if (const auto data = QGuiApplication::clipboard()->mimeData()) {
@@ -384,7 +411,7 @@ void UserpicButton::choosePhotoLocally() {
 						_window,
 						editorData(type),
 						callback(type),
-						qvariant_cast<QImage>(data->imageData()));
+						QGuiApplication::clipboard()->image());
 				});
 				_menu->addAction(
 					std::move(text)(tr::now),
@@ -416,12 +443,16 @@ void UserpicButton::choosePhotoLocally() {
 		addUserpicBuilder(ChosenType::Set);
 		if (hasPersonalPhotoLocally()) {
 			_menu->addSeparator(&st::expandedMenuSeparator);
-			_menu->addAction(makeResetToOriginalAction());
+			_menu->addAction(makeResetToOriginalAction(user));
 		}
 	} else {
 		const auto hasCamera = IsCameraAvailable();
 		if (hasCamera || _controller) {
-			_menu->addAction(tr::lng_attach_file(tr::now), [=] {
+			// Say what can actually be picked, which depends on the caller.
+			const auto choose = _videoAllowed
+				? tr::lng_attach_photo_or_video(tr::now)
+				: tr::lng_attach_file(tr::now);
+			_menu->addAction(choose, [=] {
 				chooseFile(ChosenType::Set);
 			}, &st::menuIconPhoto);
 			if (hasCamera) {
@@ -468,15 +499,26 @@ void UserpicButton::choosePhotoLocally() {
 	_menu->popup(position);
 }
 
-auto UserpicButton::makeResetToOriginalAction()
+auto UserpicButton::makeResetToOriginalAction(not_null<UserData*> user)
 -> base::unique_qptr<Menu::ItemBase> {
 	auto item = base::make_unique_q<Menu::Action>(
 		_menu->menu(),
 		_menu->st().menu,
-		Menu::CreateAction(
-			_menu.get(),
-			tr::lng_profile_photo_reset(tr::now),
-			[=] { _resetPersonalRequests.fire({}); }),
+		tr::lng_profile_photo_reset(tr::now),
+		[=] {
+			auto box = Ui::MakeConfirmBox({
+				.text = tr::lng_profile_photo_reset_sure(
+					tr::now,
+					lt_user,
+					user->shortName()),
+				.confirmed = [user](Fn<void()> close) {
+					user->session().api().peerPhoto().clearPersonal(user);
+					close();
+				},
+				.confirmText = tr::lng_profile_photo_reset_button(tr::now),
+			});
+			_controller->show(std::move(box));
+		},
 		nullptr,
 		nullptr);
 	const auto icon = CreateChild<UserpicButton>(
@@ -757,9 +799,12 @@ QPoint UserpicButton::countPhotoPosition() const {
 }
 
 QImage UserpicButton::prepareRippleMask() const {
-	return Ui::RippleAnimation::EllipseMask(QSize(
-		_st.photoSize,
-		_st.photoSize));
+	const auto size = QSize(_st.photoSize, _st.photoSize);
+	return useForumShape()
+		? Ui::RippleAnimation::RoundRectMask(
+			size,
+			int(_st.photoSize * Ui::ForumUserpicRadiusMultiplier()))
+		: Ui::RippleAnimation::EllipseMask(size);
 }
 
 QPoint UserpicButton::prepareRippleStartPosition() const {
@@ -970,9 +1015,8 @@ void UserpicButton::processNewPeerPhoto() {
 bool UserpicButton::useForumShape() const {
 	return (_shape == PeerUserpicShape::Forum)
 		|| (_peer
-			&& _peer->isForum()
 			&& _shape == PeerUserpicShape::Auto
-			&& !_peer->isBot());
+			&& _peer->userpicShape() == PeerUserpicShape::Forum);
 }
 
 void UserpicButton::grabOldUserpic() {
@@ -1121,6 +1165,8 @@ void UserpicButton::showCustom(QImage &&image) {
 	_userpic.setDevicePixelRatio(style::DevicePixelRatio());
 	_userpicUniqueKey = {};
 	_result = std::move(image);
+	// A plain still replaces whatever clip was picked before it.
+	_resultVideo = nullptr;
 
 	startNewPhotoShowing();
 }
@@ -1138,22 +1184,13 @@ void UserpicButton::showSource(Source source) {
 	_source = source;
 
 	_result = QImage();
+	_resultVideo = nullptr;
 
 	processPeerPhoto();
 	setupPeerViewers();
 
 	prepareUserpicPixmap();
 	update();
-}
-
-void UserpicButton::overrideHasPersonalPhoto(bool has) {
-	Expects(_peer && _peer->isUser());
-
-	_overrideHasPersonalPhoto = has;
-}
-
-rpl::producer<> UserpicButton::resetPersonalRequests() const {
-	return _resetPersonalRequests.events();
 }
 
 void UserpicButton::showUploadProgress() {
@@ -1191,7 +1228,7 @@ void UserpicButton::showUploadProgress() {
 }
 
 void UserpicButton::fillShape(QPainter &p, QBrush brush) const {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(brush);
 	const auto size = _st.photoSize;

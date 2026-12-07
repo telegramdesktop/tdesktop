@@ -7,15 +7,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/chat/attach/attach_abstract_single_file_preview.h"
 
-#include "base/timer_rpl.h"
 #include "ui/image/image_prepare.h"
-#include "ui/painter.h"
 #include "ui/text/text_options.h"
-#include "ui/ui_utility.h"
 #include "ui/widgets/buttons.h"
+#include "ui/painter.h"
+#include "ui/ui_utility.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
+#include "styles/style_chat_style.h"
 
 namespace Ui {
 
@@ -29,7 +30,8 @@ AbstractSingleFilePreview::AbstractSingleFilePreview(
 , _type(type)
 , _captionContext(captionContext)
 , _editMedia(this, _st.files.buttonFile)
-, _deleteMedia(this, _st.files.buttonFile) {
+, _deleteMedia(this, _st.files.buttonFile)
+, _selectCheck(_st.files.selectCheck, [=] { update(); }) {
 	const auto repaint = _captionContext.repaint;
 	_captionContext.repaint = [=] {
 		if (repaint) {
@@ -56,14 +58,21 @@ AbstractSingleFilePreview::AbstractSingleFilePreview(
 		_deleteMedia->hide();
 		_editMedia->hide();
 	}
+	setMouseTracking(true);
 }
 
 AbstractSingleFilePreview::~AbstractSingleFilePreview() = default;
 
 rpl::producer<> AbstractSingleFilePreview::editRequests() const {
-	return _editMedia->clicks() | rpl::map([] {
-		return base::timer_once(st::historyAttach.ripple.hideDuration);
-	}) | rpl::flatten_latest();
+	return _editMedia->clicks() | rpl::to_empty;
+}
+
+rpl::producer<> AbstractSingleFilePreview::renameRequests() const {
+	return _renameRequests.events();
+}
+
+rpl::producer<> AbstractSingleFilePreview::selectRequests() const {
+	return _selectRequests.events();
 }
 
 rpl::producer<> AbstractSingleFilePreview::deleteRequests() const {
@@ -72,6 +81,35 @@ rpl::producer<> AbstractSingleFilePreview::deleteRequests() const {
 
 rpl::producer<> AbstractSingleFilePreview::modifyRequests() const {
 	return rpl::never<>();
+}
+
+void AbstractSingleFilePreview::setRenameEnabled(bool enabled) {
+	if (_renameEnabled == enabled) {
+		return;
+	}
+	_renameEnabled = enabled;
+	if (!_renameEnabled) {
+		_namePressed = false;
+		applyCursor(style::cur_default);
+	}
+}
+
+void AbstractSingleFilePreview::setSelectable(bool selectable) {
+	_selectable = selectable && (_type == AttachControls::Type::Full);
+}
+
+void AbstractSingleFilePreview::setSelectionMode(bool enabled) {
+	_selectionMode = enabled;
+}
+
+void AbstractSingleFilePreview::setSelected(
+		bool selected,
+		anim::type animated) {
+	_selectCheck.setChecked(selected, animated);
+}
+
+bool AbstractSingleFilePreview::selected() const {
+	return _selectCheck.checked();
 }
 
 void AbstractSingleFilePreview::setDisplayName(const QString &displayName) {
@@ -141,10 +179,10 @@ void AbstractSingleFilePreview::paintEvent(QPaintEvent *e) {
 			p.drawPixmap(inner.topLeft(), _data.fileThumb);
 		} else {
 			p.setBrush(_st.files.iconBg);
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.drawEllipse(inner);
 		}
-		auto &icon = _data.fileIsAudio
+		const auto &icon = _data.fileIsAudio
 			? (_data.fileThumb.isNull()
 				? _st.files.iconPlay
 				: st::historyFileThumbPlay)
@@ -157,6 +195,14 @@ void AbstractSingleFilePreview::paintEvent(QPaintEvent *e) {
 			style::rtlrect(x, y, st.thumbSize, st.thumbSize, width()));
 		p.drawPixmap(rthumb.topLeft(), _data.fileThumb);
 	}
+	const auto checkSize = _st.files.selectCheck.size;
+	const auto check = style::rtlrect(
+		x + st.thumbSize - checkSize,
+		y + st.thumbSize - checkSize,
+		checkSize,
+		checkSize,
+		width());
+	_selectCheck.paint(p, check.x(), check.y(), width());
 	p.setFont(st::semiboldFont);
 	p.setPen(_st.files.nameFg);
 	p.drawTextLeft(
@@ -277,6 +323,69 @@ void AbstractSingleFilePreview::setData(Data data) {
 	_data = std::move(data);
 	updateTextWidthFor(_data);
 	updateDataGeometry();
+}
+
+void AbstractSingleFilePreview::mousePressEvent(QMouseEvent *e) {
+	if (e->button() != Qt::LeftButton) {
+		return;
+	} else if (selectingByClick(e->modifiers())) {
+		_selectPressed = true;
+	} else if (isOverName(e->pos())) {
+		_namePressed = true;
+	}
+}
+
+void AbstractSingleFilePreview::mouseMoveEvent(QMouseEvent *e) {
+	applyCursor(isOverName(e->pos())
+		? style::cur_pointer
+		: style::cur_default);
+}
+
+void AbstractSingleFilePreview::mouseReleaseEvent(QMouseEvent *e) {
+	const auto selectPressed = base::take(_selectPressed);
+	const auto namePressed = base::take(_namePressed);
+	if (e->button() != Qt::LeftButton) {
+		return;
+	} else if (selectPressed && rect().contains(e->pos())) {
+		_selectRequests.fire({});
+	} else if (namePressed && isOverName(e->pos())) {
+		_renameRequests.fire({});
+	}
+}
+
+QRect AbstractSingleFilePreview::nameRect() const {
+	const auto w = width()
+		- st::boxPhotoPadding.left()
+		- st::boxPhotoPadding.right();
+	const auto &st = !isThumbedLayout(_data)
+		? st::attachPreviewLayout
+		: st::attachPreviewThumbLayout;
+	const auto nameleft = st.thumbSize + st.thumbSkip;
+	const auto nametop = st.nameTop;
+	const auto x = (width() - w) / 2, y = 0;
+	return style::rtlrect(
+		x + nameleft,
+		y + nametop,
+		_data.nameWidth,
+		st::semiboldFont->height,
+		width());
+}
+
+bool AbstractSingleFilePreview::isOverName(QPoint point) const {
+	return _renameEnabled && !_selectionMode && nameRect().contains(point);
+}
+
+bool AbstractSingleFilePreview::selectingByClick(
+		Qt::KeyboardModifiers modifiers) const {
+	return _selectable
+		&& (_selectionMode || modifiers.testFlag(Qt::ControlModifier));
+}
+
+void AbstractSingleFilePreview::applyCursor(style::cursor cursor) {
+	if (_cursor != cursor) {
+		_cursor = cursor;
+		setCursor(_cursor);
+	}
 }
 
 } // namespace Ui

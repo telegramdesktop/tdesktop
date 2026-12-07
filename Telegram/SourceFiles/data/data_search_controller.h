@@ -7,11 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "data/data_sparse_ids.h"
-#include "storage/storage_sparse_ids_list.h"
-#include "storage/storage_shared_media.h"
-#include "base/timer.h"
 #include "base/qt/qt_compare.h"
+#include "base/timer.h"
+#include "data/data_sparse_ids.h"
+#include "storage/storage_shared_media.h"
+#include "storage/storage_sparse_ids_list.h"
 
 namespace Main {
 class Session;
@@ -40,8 +40,10 @@ using HistoryRequestResult = MTPmessages_Messages;
 using GlobalMediaRequest = MTPmessages_SearchGlobal;
 struct GlobalMediaResult {
 	std::vector<Data::MessagePosition> messageIds;
+	Data::MessagePosition offsetPosition;
 	int32 offsetRate = 0;
 	int fullCount = 0;
+	int filteredCount = 0;
 };
 
 [[nodiscard]] MTPMessagesFilter PrepareSearchFilter(
@@ -56,7 +58,8 @@ struct GlobalMediaResult {
 
 [[nodiscard]] GlobalMediaResult ParseGlobalMediaResult(
 	not_null<Main::Session*> session,
-	const MTPmessages_Messages &data);
+	const MTPmessages_Messages &data,
+	bool onlyForwardable);
 
 [[nodiscard]] std::optional<SearchRequest> PrepareSearchRequest(
 	not_null<PeerData*> peer,
@@ -84,6 +87,11 @@ struct GlobalMediaResult {
 	MsgId messageId,
 	Data::LoadDirection direction,
 	const HistoryRequestResult &data);
+
+[[nodiscard]] std::optional<MsgRange> HistoryRequestCoverage(
+	MsgId messageId,
+	Data::LoadDirection direction,
+	const std::vector<MsgId> &answered);
 
 class SearchController final {
 public:

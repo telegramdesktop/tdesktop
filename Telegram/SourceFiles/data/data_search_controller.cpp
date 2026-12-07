@@ -7,14 +7,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_search_controller.h"
 
-#include "main/main_session.h"
-#include "data/data_session.h"
-#include "data/data_messages.h"
+#include "apiwrap.h"
 #include "data/data_channel.h"
 #include "data/data_histories.h"
+#include "data/data_messages.h"
+#include "data/data_session.h"
 #include "history/history.h"
 #include "history/history_item.h"
-#include "apiwrap.h"
+#include "main/main_session.h"
 
 namespace Api {
 namespace {
@@ -23,6 +23,43 @@ constexpr auto kSharedMediaLimit = 100;
 constexpr auto kFirstSharedMediaLimit = 0;
 constexpr auto kHistoryLimit = 50;
 constexpr auto kDefaultSearchTimeoutMs = crl::time(200);
+
+struct HistoryWindow {
+	int offsetId = 0;
+	int addOffset = 0;
+	int limit = 0;
+};
+
+[[nodiscard]] HistoryWindow PrepareHistoryWindow(
+		MsgId messageId,
+		Data::LoadDirection direction) {
+	const auto limit = kHistoryLimit;
+	const auto offsetId = [&] {
+		switch (direction) {
+		case Data::LoadDirection::Before:
+		case Data::LoadDirection::Around: return messageId;
+		case Data::LoadDirection::After: return messageId + 1;
+		}
+		Unexpected("Direction in PrepareSearchRequest");
+	}();
+	const auto addOffset = [&] {
+		switch (direction) {
+		case Data::LoadDirection::Before: return 0;
+		case Data::LoadDirection::Around: return -limit / 2;
+		case Data::LoadDirection::After: return -limit;
+		}
+		Unexpected("Direction in PrepareSearchRequest");
+	}();
+	const auto mtpOffsetId = int(std::clamp(
+		offsetId.bare,
+		int64(0),
+		int64(0x3FFFFFFF)));
+	return {
+		.offsetId = mtpOffsetId,
+		.addOffset = addOffset,
+		.limit = limit,
+	};
+}
 
 } // namespace
 
@@ -79,6 +116,7 @@ std::optional<GlobalMediaRequest> PrepareGlobalMediaRequest(
 	return MTPmessages_SearchGlobal(
 		MTP_flags(MTPmessages_SearchGlobal::Flag::f_folder_id), // No archive
 		MTP_int(folderId),
+		MTPInputChannel(),
 		MTP_string(query),
 		filter,
 		MTP_int(minDate),
@@ -93,7 +131,8 @@ std::optional<GlobalMediaRequest> PrepareGlobalMediaRequest(
 
 GlobalMediaResult ParseGlobalMediaResult(
 		not_null<Main::Session*> session,
-		const MTPmessages_Messages &data) {
+		const MTPmessages_Messages &data,
+		bool onlyForwardable) {
 	auto result = GlobalMediaResult();
 
 	auto messages = (const QVector<MTPMessage>*)nullptr;
@@ -125,7 +164,12 @@ GlobalMediaResult ParseGlobalMediaResult(
 			MessageFlags(),
 			addType);
 		if (item) {
-			result.messageIds.push_back(item->position());
+			result.offsetPosition = item->position();
+			if (onlyForwardable && !item->allowsForward()) {
+				++result.filteredCount;
+			} else {
+				result.messageIds.push_back(item->position());
+			}
 		}
 	}
 	return result;
@@ -141,6 +185,8 @@ std::optional<SearchRequest> PrepareSearchRequest(
 		Data::LoadDirection direction) {
 	const auto filter = PrepareSearchFilter(type);
 	if (query.isEmpty() && filter.type() == mtpc_inputMessagesFilterEmpty) {
+		return std::nullopt;
+	} else if (topicRootId && type == Storage::SharedMediaType::ChatPhoto) {
 		return std::nullopt;
 	}
 
@@ -286,38 +332,18 @@ HistoryRequest PrepareHistoryRequest(
 		not_null<PeerData*> peer,
 		MsgId messageId,
 		Data::LoadDirection direction) {
+	const auto window = PrepareHistoryWindow(messageId, direction);
 	const auto minId = 0;
 	const auto maxId = 0;
-	const auto limit = kHistoryLimit;
-	const auto offsetId = [&] {
-		switch (direction) {
-		case Data::LoadDirection::Before:
-		case Data::LoadDirection::Around: return messageId;
-		case Data::LoadDirection::After: return messageId + 1;
-		}
-		Unexpected("Direction in PrepareSearchRequest");
-	}();
-	const auto addOffset = [&] {
-		switch (direction) {
-		case Data::LoadDirection::Before: return 0;
-		case Data::LoadDirection::Around: return -limit / 2;
-		case Data::LoadDirection::After: return -limit;
-		}
-		Unexpected("Direction in PrepareSearchRequest");
-	}();
 	const auto hash = uint64(0);
 	const auto offsetDate = int32(0);
 
-	const auto mtpOffsetId = int(std::clamp(
-		offsetId.bare,
-		int64(0),
-		int64(0x3FFFFFFF)));
 	return MTPmessages_GetHistory(
 		peer->input(),
-		MTP_int(mtpOffsetId),
+		MTP_int(window.offsetId),
 		MTP_int(offsetDate),
-		MTP_int(addOffset),
-		MTP_int(limit),
+		MTP_int(window.addOffset),
+		MTP_int(window.limit),
 		MTP_int(maxId),
 		MTP_int(minId),
 		MTP_long(hash));
@@ -334,6 +360,31 @@ HistoryResult ParseHistoryResult(
 		messageId,
 		direction,
 		data);
+}
+
+std::optional<MsgRange> HistoryRequestCoverage(
+		MsgId messageId,
+		Data::LoadDirection direction,
+		const std::vector<MsgId> &answered) {
+	const auto window = PrepareHistoryWindow(messageId, direction);
+	const auto pivot = MsgId(window.offsetId);
+	const auto newerHalf = -window.addOffset;
+	const auto olderHalf = window.limit + window.addOffset;
+	if (pivot <= 0 || newerHalf <= 0 || olderHalf <= 0) {
+		return std::nullopt;
+	}
+	auto newer = std::vector<MsgId>();
+	auto older = std::vector<MsgId>();
+	for (const auto id : answered) {
+		((id >= pivot) ? newer : older).push_back(id);
+	}
+	const auto till = (int(newer.size()) < newerHalf)
+		? ServerMaxMsgId
+		: ranges::max(newer);
+	const auto from = (int(older.size()) < olderHalf)
+		? MsgId(0)
+		: ranges::min(older);
+	return MsgRange{ from, till };
 }
 
 SearchController::CacheEntry::CacheEntry(

@@ -11,15 +11,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/abstract_box.h" // Ui::show().
 #include "chat_helpers/ttl_media_layer_widget.h"
 #include "core/application.h"
+#include "core/click_handler_types.h"
 #include "core/core_settings.h"
 #include "core/mime_type.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_file_click_handler.h"
 #include "data/data_session.h"
+#include "history/view/media/history_view_gif.h"
 #include "history/history.h"
 #include "history/history_item.h"
-#include "history/view/media/history_view_gif.h"
+#include "iv/iv_instance.h"
 #include "lang/lang_keys.h"
 #include "media/player/media_player_instance.h"
 #include "platform/platform_file_utilities.h"
@@ -29,6 +31,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/checkbox.h"
 #include "ui/wrap/slide_wrap.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_layers.h"
 
 #include <QtCore/QBuffer>
@@ -44,6 +47,17 @@ void ConfirmDontWarnBox(
 		rpl::producer<QString> &&check,
 		rpl::producer<QString> &&confirm,
 		Fn<void(bool)> callback) {
+	if (!check) {
+		Ui::ConfirmBox(box, {
+			.text = std::move(text),
+			.confirmed = [=] {
+				box->closeBox();
+				callback(false);
+			},
+			.confirmText = std::move(confirm),
+		});
+		return;
+	}
 	auto checkbox = object_ptr<Ui::Checkbox>(
 		box.get(),
 		std::move(check),
@@ -72,26 +86,21 @@ void ConfirmDontWarnBox(
 	))->toggleOn(weak->checkedValue());
 }
 
+} // namespace
+
 void LaunchWithWarning(
 		// not_null<Window::Controller*> controller,
 		const QString &name,
-		HistoryItem *item) {
-	const auto nameType = Core::DetectNameType(name);
-	const auto isIpReveal = (nameType != Core::NameType::Executable)
-		&& Core::IsIpRevealingPath(name);
-	const auto extension = Core::FileExtension(name).toLower();
+		HistoryItem *item,
+		Fn<void()> launched) {
+	const auto type = Core::DetectLaunchType(name);
+	const auto nameType = type.nameType;
+	const auto extension = type.extension;
 
 	auto &app = Core::App();
 	auto &settings = app.settings();
-	const auto warn = [&] {
-		if (item && item->history()->peer->isVerified()) {
-			return false;
-		}
-		return (isIpReveal && settings.ipRevealWarning())
-			|| ((nameType == Core::NameType::Executable
-				|| nameType == Core::NameType::Unknown)
-				&& !settings.noWarningExtensions().contains(extension));
-	}();
+	const auto isIpReveal = type.ipRevealing && settings.ipRevealWarning();
+	const auto warn = LauncherWouldWarn(settings, type, item);
 	if (extension.isEmpty()) {
 		// If you launch a file without extension, like "test", in case
 		// there is an executable file with the same name in this folder,
@@ -101,10 +110,16 @@ void LaunchWithWarning(
 		//
 		// Let's force it for all platforms for files without extension.
 		crl::on_main([=] {
+			if (launched) {
+				launched();
+			}
 			Platform::File::UnsafeShowOpenWith(name);
 		});
 		return;
 	} else if (!warn) {
+		if (launched) {
+			launched();
+		}
 		File::Launch(name);
 		return;
 	}
@@ -119,6 +134,9 @@ void LaunchWithWarning(
 			}
 			app.saveSettingsDelayed();
 		}
+		if (launched) {
+			launched();
+		}
 		File::Launch(name);
 	};
 	auto text = isIpReveal
@@ -129,9 +147,13 @@ void LaunchWithWarning(
 				lt_extension,
 				rpl::single(tr::bold('.' + extension)),
 				tr::marked);
-	auto check = (isIpReveal
-		? tr::lng_launch_exe_dont_ask
-		: tr::lng_launch_dont_ask)();
+	const auto canRemember = isIpReveal
+		|| (!type.byContent && !extension.contains(' '));
+	auto check = !canRemember
+		? rpl::producer<QString>()
+		: isIpReveal
+		? tr::lng_launch_exe_dont_ask()
+		: tr::lng_launch_dont_ask();
 	auto confirm = ((nameType == Core::NameType::Executable)
 		? tr::lng_launch_exe_sure
 		: tr::lng_launch_other_sure)();
@@ -143,7 +165,56 @@ void LaunchWithWarning(
 		callback));
 }
 
-} // namespace
+ImageOpenCheck CheckImageOpenInApp(
+		not_null<DocumentData*> document,
+		const std::shared_ptr<DocumentMedia> &media) {
+	auto result = ImageOpenCheck();
+	if (document->size >= Images::kReadBytesLimit) {
+		result.sizeOverLimit = true;
+		return result;
+	}
+	const auto &location = document->location(true);
+	const auto mime = u"image/"_q;
+	if (!location.isEmpty() && location.accessEnable()) {
+		result.accessGuard.emplace(gsl::finally(Fn<void()>(
+			[location = Core::FileLocation(location)] {
+				location.accessDisable();
+			})));
+		const auto path = location.name();
+		result.source = ImageOpenSource::Location;
+		result.mime = Core::MimeTypeForFile(QFileInfo(path)).name();
+		if (result.mime.startsWith(mime)) {
+			result.readable = QImageReader(path).canRead();
+			result.openInApp = result.readable;
+		}
+		if (!result.openInApp) {
+			result.accessGuard.reset();
+		}
+	} else if (document->mimeString().startsWith(mime)
+		&& !media->bytes().isEmpty()) {
+		auto bytes = media->bytes();
+		auto buffer = QBuffer(&bytes);
+		result.source = ImageOpenSource::Bytes;
+		result.mime = document->mimeString();
+		result.readable = QImageReader(&buffer).canRead();
+		result.openInApp = result.readable;
+	}
+	return result;
+}
+
+bool LauncherWouldWarn(
+		const Core::Settings &settings,
+		const Core::LaunchType &type,
+		HistoryItem *item) {
+	if (item && item->history()->peer->isVerified()) {
+		return false;
+	}
+	return (type.ipRevealing && settings.ipRevealWarning())
+		|| ((type.nameType == Core::NameType::Executable
+			|| type.nameType == Core::NameType::Unknown)
+			&& (type.byContent
+				|| !settings.noWarningExtensions().contains(type.extension)));
+}
 
 base::binary_guard ReadBackgroundImageAsync(
 		not_null<Data::DocumentMedia*> media,
@@ -183,7 +254,8 @@ void ResolveDocument(
 		HistoryItem *item,
 		MsgId topicRootId,
 		PeerId monoforumPeerId,
-		bool showDrawButton) {
+		bool showDrawButton,
+		Fn<void()> opened) {
 	if (document->isNull()) {
 		return;
 	}
@@ -199,33 +271,6 @@ void ResolveDocument(
 	};
 
 	const auto media = document->createMediaView();
-	const auto openImageInApp = [&] {
-		if (document->size >= Images::kReadBytesLimit) {
-			return false;
-		}
-		const auto &location = document->location(true);
-		const auto mime = u"image/"_q;
-		if (!location.isEmpty() && location.accessEnable()) {
-			const auto guard = gsl::finally([&] {
-				location.accessDisable();
-			});
-			const auto path = location.name();
-			if (Core::MimeTypeForFile(QFileInfo(path)).name().startsWith(mime)
-				&& QImageReader(path).canRead()) {
-				showDocument();
-				return true;
-			}
-		} else if (document->mimeString().startsWith(mime)
-			&& !media->bytes().isEmpty()) {
-			auto bytes = media->bytes();
-			auto buffer = QBuffer(&bytes);
-			if (QImageReader(&buffer).canRead()) {
-				showDocument();
-				return true;
-			}
-		}
-		return false;
-	};
 	const auto &location = document->location(true);
 	if (document->isTheme() && media->loaded(true)) {
 		showDocument();
@@ -234,7 +279,12 @@ void ResolveDocument(
 		if (document->isAudioFile()
 			|| document->isVoiceMessage()
 			|| document->isVideoMessage()) {
-			::Media::Player::instance()->playPause({ document, msgId });
+			::Media::Player::instance()->playPause(
+				{ document, msgId },
+				::Media::Player::PlaylistContext{
+					topicRootId,
+					monoforumPeerId,
+				});
 			if (controller
 				&& item
 				&& item->media()
@@ -246,15 +296,35 @@ void ResolveDocument(
 		}
 	} else {
 		document->saveFromDataSilent();
-		if (!openImageInApp()) {
-			if (!document->filepath(true).isEmpty()) {
-				LaunchWithWarning(location.name(), item);
-			} else if (document->status == FileReady
-				|| document->status == FileDownloadFailed) {
-				DocumentSaveClickHandler::Save(
-					item ? item->fullId() : Data::FileOrigin(),
-					document);
+		const auto image = CheckImageOpenInApp(
+			document,
+			media);
+		if (image.openInApp) {
+			showDocument();
+			return;
+		}
+		const auto path = document->filepath(true);
+		if (!path.isEmpty()) {
+			auto context = QVariant();
+			if (item) {
+				auto clickHandlerContext = ClickHandlerContext();
+				clickHandlerContext.itemId = item->fullId();
+				if (controller) {
+					clickHandlerContext.sessionWindow = controller;
+					clickHandlerContext.show = controller->uiShow();
+				}
+				context = QVariant::fromValue(clickHandlerContext);
 			}
+			if (!Core::App().iv().showMarkdown(path, context)) {
+				LaunchWithWarning(path, item, std::move(opened));
+			} else if (opened) {
+				opened();
+			}
+		} else if (document->status == FileReady
+			|| document->status == FileDownloadFailed) {
+			DocumentSaveClickHandler::Save(
+				item ? item->fullId() : Data::FileOrigin(),
+				document);
 		}
 	}
 }

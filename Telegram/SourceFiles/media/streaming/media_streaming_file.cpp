@@ -7,9 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "media/streaming/media_streaming_file.h"
 
-#include "media/streaming/media_streaming_loader.h"
-#include "media/streaming/media_streaming_file_delegate.h"
 #include "ffmpeg/ffmpeg_utility.h"
+#include "media/streaming/media_streaming_file_delegate.h"
+#include "media/streaming/media_streaming_loader.h"
 
 namespace Media {
 namespace Streaming {
@@ -170,11 +170,18 @@ Stream File::Context::initStream(
 			return Stream();
 		}
 		result.codec = FFmpeg::MakeCodecPointer({
-			.stream = info,
+			.parameters = info->codecpar,
+			.timeBase = info->time_base,
 			.hwAllowed = options.hwAllow,
+			.videoMaxArea = kMaxFrameArea,
 		});
 		if (!result.codec) {
 			return result;
+		} else if (result.codec->codec
+			!= FFmpeg::FindDecoder(result.codec.get())) {
+			result.parameters = FFmpeg::CopyCodecParameters(
+				info->codecpar);
+			result.softwareFallback = bool(result.parameters);
 		}
 		result.rotation = FFmpeg::ReadRotationFromMetadata(info);
 		result.aspect = FFmpeg::ValidateAspectRatio(
@@ -184,7 +191,10 @@ Stream File::Context::initStream(
 		if (!result.frequency) {
 			return result;
 		}
-		result.codec = FFmpeg::MakeCodecPointer({ .stream = info });
+		result.codec = FFmpeg::MakeCodecPointer({
+			.parameters = info->codecpar,
+			.timeBase = info->time_base,
+		});
 		if (!result.codec) {
 			return result;
 		}
@@ -220,13 +230,18 @@ Stream File::Context::initStream(
 void File::Context::seekToPosition(
 		not_null<AVFormatContext*> format,
 		const Stream &stream,
-		crl::time position) {
-	auto error = FFmpeg::AvErrorWrap();
-
-	if (!position) {
-		return;
-	} else if (stream.duration == kDurationUnavailable) {
-		// Seek in files with unknown duration is not supported.
+		crl::time position,
+		std::optional<int64> seekPts) {
+	if (seekPts) {
+		const auto native = format->streams[stream.index];
+		const auto start = native->start_time;
+		const auto first = avformat_index_get_entry(native, 0);
+		if (*seekPts == AV_NOPTS_VALUE
+			|| (start != AV_NOPTS_VALUE && *seekPts <= start)
+			|| (first && *seekPts <= first->timestamp)) {
+			return;
+		}
+	} else if (!position || stream.duration == kDurationUnavailable) {
 		return;
 	}
 	//
@@ -243,13 +258,16 @@ void File::Context::seekToPosition(
 	//	return;
 	//}
 	//
-	error = av_seek_frame(
+	const auto pts = seekPts
+		? *seekPts
+		: FFmpeg::TimeToPts(
+			std::clamp(position, crl::time(0), stream.duration - 1),
+			stream.timeBase);
+	const auto error = FFmpeg::AvErrorWrap(av_seek_frame(
 		format,
 		stream.index,
-		FFmpeg::TimeToPts(
-			std::clamp(position, crl::time(0), stream.duration - 1),
-			stream.timeBase),
-		AVSEEK_FLAG_BACKWARD);
+		pts,
+		AVSEEK_FLAG_BACKWARD));
 	if (!error) {
 		return;
 	}
@@ -319,7 +337,8 @@ void File::Context::start(StartOptions options) {
 		seekToPosition(
 			format.get(),
 			video.codec ? video : audio,
-			options.position);
+			options.position,
+			video.codec ? options.videoSeekPts : std::nullopt);
 	}
 	if (unroll()) {
 		return;

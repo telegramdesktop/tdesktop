@@ -7,38 +7,40 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/reactions/history_view_reactions_selector.h"
 
-#include "ui/widgets/labels.h"
-#include "ui/widgets/scroll_area.h"
-#include "ui/widgets/popup_menu.h"
-#include "ui/widgets/shadow.h"
-#include "ui/wrap/vertical_layout.h"
+#include "apiwrap.h"
+#include "base/call_delayed.h"
+#include "boxes/premium_preview_box.h"
+#include "chat_helpers/emoji_list_widget.h"
+#include "chat_helpers/stickers_list_footer.h"
+#include "chat_helpers/stickers_list_widget.h"
+#include "data/stickers/data_custom_emoji.h"
+#include "data/data_document.h"
+#include "data/data_document_media.h"
+#include "data/data_session.h"
+#include "history/view/media/history_view_sticker.h"
+#include "history/history.h"
+#include "history/history_item.h"
+#include "lang/lang_keys.h"
+#include "main/main_session.h"
+#include "mainwidget.h"
+#include "menu/menu_send.h"
+#include "ui/platform/ui_platform_utility.h"
 #include "ui/text/text_custom_emoji.h"
 #include "ui/text/text_utilities.h"
-#include "ui/platform/ui_platform_utility.h"
+#include "ui/widgets/labels.h"
+#include "ui/widgets/popup_menu.h"
+#include "ui/widgets/scroll_area.h"
+#include "ui/widgets/shadow.h"
+#include "ui/wrap/vertical_layout.h"
 #include "ui/integration.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
 #include "ui/ui_utility.h"
-#include "history/view/media/history_view_sticker.h"
-#include "history/history.h"
-#include "history/history_item.h"
-#include "data/data_document.h"
-#include "data/data_document_media.h"
-#include "data/data_session.h"
-#include "data/stickers/data_custom_emoji.h"
-#include "lang/lang_keys.h"
-#include "main/main_session.h"
-#include "menu/menu_send.h"
-#include "chat_helpers/emoji_list_widget.h"
-#include "chat_helpers/stickers_list_footer.h"
-#include "chat_helpers/stickers_list_widget.h"
 #include "window/window_session_controller.h"
-#include "boxes/premium_preview_box.h"
-#include "mainwidget.h"
-#include "apiwrap.h"
-#include "base/call_delayed.h"
-#include "styles/style_chat_helpers.h"
+
+#include <QCoreApplication>
 #include "styles/style_chat.h"
+#include "styles/style_chat_helpers.h"
 
 namespace HistoryView::Reactions {
 namespace {
@@ -47,6 +49,7 @@ constexpr auto kExpandDuration = crl::time(300);
 constexpr auto kScaleDuration = crl::time(120);
 constexpr auto kFullDuration = kExpandDuration + kScaleDuration;
 constexpr auto kExpandDelay = crl::time(40);
+constexpr auto kAcceptClicksAfter = crl::time(300);
 constexpr auto kDefaultColumns = 8;
 constexpr auto kMinNonTransparentColumns = 7;
 
@@ -182,14 +185,14 @@ UnifiedFactoryOwner::RecentFactory UnifiedFactoryOwner::factory() {
 			&& !i->second.custom();
 		const auto manager = &_session->data().customEmojiManager();
 		auto result = isDefaultReaction
-			? std::make_unique<Ui::Text::ShiftedEmoji>(
+			? MakeWrappedEmoji<Ui::Text::ShiftedEmoji>(
 				manager->create(id, std::move(repaint), tag, sizeOverride),
 				_defaultReactionShift)
 			: manager->create(id, std::move(repaint), tag);
 		const auto j = _defaultReactionInStripMap.find(id);
 		if (j != end(_defaultReactionInStripMap)) {
 			Assert(_strip != nullptr);
-			return std::make_unique<StripEmoji>(
+			return MakeWrappedEmoji<StripEmoji>(
 				std::move(result),
 				_strip,
 				-_stripPaintOneShift,
@@ -208,7 +211,8 @@ Selector::Selector(
 	Fn<void(bool fast)> close,
 	IconFactory iconFactory,
 	Fn<bool()> paused,
-	bool child)
+	bool child,
+	QWidget *mediaPreviewParent)
 : Selector(
 	parent,
 	st,
@@ -224,31 +228,9 @@ Selector::Selector(
 	std::move(iconFactory),
 	std::move(paused),
 	std::move(close),
-	child) {
+	child,
+	mediaPreviewParent) {
 }
-
-#if 0 // not ready
-Selector::Selector(
-	not_null<QWidget*> parent,
-	const style::EmojiPan &st,
-	std::shared_ptr<ChatHelpers::Show> show,
-	ChatHelpers::EmojiListMode mode,
-	std::vector<DocumentId> recent,
-	Fn<void(bool fast)> close,
-	bool child)
-: Selector(
-	parent,
-	st,
-	std::move(show),
-	{ .customAllowed = true },
-	mode,
-	std::move(recent),
-	{},
-	nullptr,
-	close,
-	child) {
-}
-#endif
 
 Selector::Selector(
 	not_null<QWidget*> parent,
@@ -261,7 +243,8 @@ Selector::Selector(
 	IconFactory iconFactory,
 	Fn<bool()> paused,
 	Fn<void(bool fast)> close,
-	bool child)
+	bool child,
+	QWidget *mediaPreviewParent)
 : RpWidget(parent)
 , _st(st)
 , _show(std::move(show))
@@ -269,6 +252,7 @@ Selector::Selector(
 , _recent(std::move(recent))
 , _listMode(mode)
 , _paused(std::move(paused))
+, _mediaPreviewParent(mediaPreviewParent)
 , _jumpedToPremium([=] { close(false); })
 , _cachedRound(
 	QSize(2 * st::reactStripSkip + st::reactStripSize, st::reactStripHeight),
@@ -278,7 +262,9 @@ Selector::Selector(
 	_st,
 	QRect(0, 0, st::reactStripSize, st::reactStripSize),
 	st::reactStripImage,
-	crl::guard(this, [=] { update(_inner); }),
+	crl::guard(this, [=] {
+		update(_inner.translated(0, -skipYBubbleUpShift()));
+	}),
 	std::move(iconFactory)))
 , _about(about.empty()
 	? nullptr
@@ -464,6 +450,17 @@ void Selector::setBubbleUp(bool bubbleUp) {
 		return;
 	}
 	_bubbleUp = bubbleUp;
+	if (!_appearing && !_expandScheduled) {
+		_paintBuffer = QImage();
+	}
+}
+
+void Selector::setExpandDown(bool expandDown) {
+	_expandDown = expandDown;
+}
+
+void Selector::setLowersAfterAppearance(bool low) {
+	_lowersAfterAppearance = low;
 }
 
 void Selector::initGeometry(int innerTop) {
@@ -475,10 +472,11 @@ void Selector::initGeometry(int innerTop) {
 		? (innerWidth + margins.left() + margins.right())
 		: parent.width();
 	const auto forAbout = width - margins.left() - margins.right();
-	_collapsedTopSkip = _useTransparency
+	const auto categoriesAndAboutTop = _useTransparency
 		? (extendTopForCategoriesAndAbout(forAbout) + _specialExpandTopSkip)
 		: opaqueExtendTopAbout(forAbout);
-	_topAddOnExpand = _collapsedTopSkip - _aboutExtend;
+	_collapsedTopSkip = _expandDown ? _aboutExtend : categoriesAndAboutTop;
+	_topAddOnExpand = categoriesAndAboutTop - _aboutExtend;
 	const auto height = margins.top()
 		+ _aboutExtend
 		+ innerHeight
@@ -495,6 +493,9 @@ void Selector::initGeometry(int innerTop) {
 	setGeometry(_outerWithBubble.marginsAdded(
 		{ 0, _outer.y(), 0, 0}
 	).translated(left, top));
+	if (!_about) {
+		setMask(QRect(QPoint(0, _outer.y()), _outerWithBubble.size()));
+	}
 	_inner = _outer.marginsRemoved(
 		margins + QMargins{ 0, _aboutExtend, 0, 0 });
 	if (_about) {
@@ -551,7 +552,7 @@ void Selector::updateShowState(
 	} else if (_toggling && !isHidden()) {
 		hide();
 	}
-	if (!_appearing && !_low) {
+	if (!_appearing && !_low && _lowersAfterAppearance) {
 		_low = true;
 		lower();
 	}
@@ -576,19 +577,30 @@ void Selector::paintAppearing(QPainter &p) {
 	const auto appearedWidth = countAppearedWidth(_appearProgress);
 	const auto fullWidth = _inner.x() + appearedWidth + margins.right();
 	const auto size = QSize(fullWidth, _outer.height());
-
-	q.translate(_inner.topLeft() - QPoint(0, _outer.y()));
+	if (_bubbleUp) {
+		q.translate(_inner.topLeft()
+			- QPoint(0, _outer.y())
+			+ QPoint(0, -skipYBubbleUpShift()));
+	} else {
+		q.translate(_inner.topLeft() - QPoint(0, _outer.y()));
+	}
 	_strip->paint(
 		q,
-		{ _skipx, _skipy - skipYBubbleUpShift() },
+		{ _skipx, _skipy },
 		{ _size, 0 },
 		{ 0, 0, appearedWidth, _inner.height() },
 		1.,
 		false);
+	q.resetTransform();
 
 	_cachedRound.setBackgroundColor(_st.bg->c);
 	_cachedRound.setShadowColor(st::shadowFg->c);
-	q.translate(QPoint(0, _outer.y()) - _inner.topLeft());
+	if (_bubbleUp) {
+		const auto centerY = _paintBuffer.height() / (2. * factor);
+		q.translate(0, centerY);
+		q.scale(1., -1.);
+		q.translate(0, -centerY);
+	}
 	const auto radius = st::reactStripHeight / 2;
 	_cachedRound.overlayExpandedBorder(
 		q,
@@ -868,11 +880,32 @@ void Selector::paintEvent(QPaintEvent *e) {
 	}
 }
 
+void Selector::showEvent(QShowEvent *e) {
+	_shownAt = crl::now();
+}
+
+bool Selector::eventFilter(QObject *obj, QEvent *e) {
+	if (_expandScheduled
+		&& e->type() == QEvent::MouseButtonPress
+		&& !QRect(mapToGlobal(QPoint(0, 0)), size()).contains(
+			static_cast<QMouseEvent*>(e)->globalPosition().toPoint())) {
+		_escapes.fire({});
+	}
+	return RpWidget::eventFilter(obj, e);
+}
+
 void Selector::mouseMoveEvent(QMouseEvent *e) {
 	if (!_strip) {
 		return;
 	}
 	setSelected(lookupSelectedIndex(e->pos()));
+}
+
+bool Selector::inVisibleArea(QPoint position) const {
+	return !_strip
+		|| _expandScheduled
+		|| _outerWithBubble.isEmpty()
+		|| _outerWithBubble.contains(position);
 }
 
 int Selector::lookupSelectedIndex(QPoint position) const {
@@ -912,14 +945,25 @@ void Selector::leaveEventHook(QEvent *e) {
 }
 
 void Selector::mousePressEvent(QMouseEvent *e) {
-	if (!_strip) {
+	if (!inVisibleArea(e->pos())) {
+		e->ignore();
+		return;
+	} else if (!_strip) {
 		return;
 	}
+	_shownAt = 0;
 	_pressed = lookupSelectedIndex(e->pos());
 }
 
 void Selector::mouseReleaseEvent(QMouseEvent *e) {
-	if (!_strip) {
+	if (!inVisibleArea(e->pos())) {
+		e->ignore();
+		return;
+	} else if (!_strip) {
+		return;
+	} else if (e->button() == Qt::RightButton
+		&& crl::now() < _shownAt + kAcceptClicksAfter) {
+		_pressed = -1;
 		return;
 	}
 	if (_pressed != lookupSelectedIndex(e->pos())) {
@@ -984,6 +1028,7 @@ void Selector::expand() {
 		return;
 	}
 	_expandScheduled = true;
+	const auto parentTopBefore = parentWidget()->y();
 	_willExpand.fire({});
 	preloadAllRecentsAnimations();
 	const auto parent = parentWidget()->geometry();
@@ -992,17 +1037,50 @@ void Selector::expand() {
 		? st::emojiPanMaxHeight
 		: minimalHeight(width());
 	const auto opaqueAdded = _useTransparency ? 0 : _opaqueHeightExpand;
+	const auto shift = _bubbleUp ? -skipYBubbleUpShift() : 0;
+	const auto parentGrown = parentWidget()->y() - parentTopBefore;
+	const auto additionalTop = _expandDown ? _topAddOnExpand : 0;
 	const auto willBeHeight = std::min(
-		parent.height() - y() + opaqueAdded,
+		parent.height()
+			- y()
+			+ opaqueAdded
+			+ additionalTop
+			- shift
+			- parentGrown,
 		margins.top() + heightLimit + margins.bottom());
 	const auto additionalBottom = willBeHeight - height();
 	const auto additional = _specialExpandTopSkip + additionalBottom;
 	if (additionalBottom < 0 || additional <= 0) {
+		_expandScheduled = false;
 		return;
-	} else if (additionalBottom > 0) {
-		resize(width(), height() + additionalBottom);
+	} else if (additionalBottom > 0 || additionalTop > 0) {
+		setGeometry(
+			x(),
+			y() - additionalTop + shift + parentGrown,
+			width(),
+			height()
+				+ additionalTop
+				+ additionalBottom
+				- shift
+				- parentGrown);
 		raise();
+		if (additionalTop > 0) {
+			_outer.translate(0, additionalTop);
+			_outerWithBubble.translate(0, additionalTop);
+			_inner.translate(0, additionalTop);
+			if (_about) {
+				_about->move(
+					_about->x(),
+					_about->y() + additionalTop - shift);
+			}
+		}
 	}
+	if (_bubbleUp) {
+		_bubbleUp = false;
+		paintBackgroundToBuffer();
+	}
+	clearMask();
+	QCoreApplication::instance()->installEventFilter(this);
 
 	createList();
 	cacheExpandIcon();
@@ -1085,13 +1163,16 @@ void Selector::createList() {
 			.customRecentFactory = _unifiedFactoryOwner->factory(),
 			.freeEffects = std::move(freeEffects),
 			.st = st,
-			.mediaPreviewParent = this,
+			.mediaPreviewParent = _mediaPreviewParent
+				? _mediaPreviewParent
+				: this,
 			.mediaPreviewMargins = marginsForShadow(),
+			.mediaPreviewPanelStyle = (_mediaPreviewParent == nullptr),
 		}));
 	if (!_reactions.stickers.empty()) {
 		auto descriptors = ranges::views::all(
 			_reactions.stickers
-		) | ranges::view::transform([](const Data::Reaction &reaction) {
+		) | ranges::views::transform([](const Data::Reaction &reaction) {
 			return ChatHelpers::StickerCustomRecentDescriptor{
 				reaction.selectAnimation,
 				reaction.title
@@ -1311,78 +1392,6 @@ bool AdjustMenuGeometryForSelector(
 	return menu->prepareGeometryFor(desiredPosition);
 }
 
-#if 0 // not ready
-AttachSelectorResult MakeJustSelectorMenu(
-		not_null<Ui::PopupMenu*> menu,
-		not_null<Window::SessionController*> controller,
-		QPoint desiredPosition,
-		ChatHelpers::EmojiListMode mode,
-		std::vector<DocumentId> recent,
-		Fn<void(ChosenReaction)> chosen) {
-	const auto selector = Ui::CreateChild<Selector>(
-		menu.get(),
-		st::reactPanelEmojiPan,
-		controller->uiShow(),
-		mode,
-		std::move(recent),
-		[=](bool fast) { menu->hideMenu(fast); },
-		false); // child
-	if (!AdjustMenuGeometryForSelector(menu, desiredPosition, selector)) {
-		return AttachSelectorResult::Failed;
-	}
-	if (mode != ChatHelpers::EmojiListMode::RecentReactions) {
-		Ui::Platform::FixPopupMenuNativeEmojiPopup(menu);
-	}
-	const auto selectorInnerTop = menu->preparedPadding().top()
-		- st::reactStripExtend.top();
-	menu->animatePhaseValue(
-	) | rpl::on_next([=](Ui::PopupMenu::AnimatePhase phase) {
-		if (phase == Ui::PopupMenu::AnimatePhase::StartHide) {
-			selector->beforeDestroy();
-		}
-	}, selector->lifetime());
-	selector->initGeometry(selectorInnerTop);
-	selector->show();
-
-	selector->chosen() | rpl::on_next([=](ChosenReaction reaction) {
-		menu->hideMenu();
-		chosen(std::move(reaction));
-	}, selector->lifetime());
-
-	const auto correctTop = selector->y();
-	menu->showStateValue(
-	) | rpl::on_next([=](Ui::PopupMenu::ShowState state) {
-		const auto origin = menu->preparedOrigin();
-		using Origin = Ui::PanelAnimation::Origin;
-		if (origin == Origin::BottomLeft || origin == Origin::BottomRight) {
-			const auto add = state.appearing
-				? (menu->rect().marginsRemoved(
-					menu->preparedPadding()
-				).height() - state.appearingHeight)
-				: 0;
-			selector->move(selector->x(), correctTop + add);
-		}
-		selector->updateShowState(
-			state.widthProgress * state.heightProgress,
-			state.opacity,
-			state.appearing,
-			state.toggling);
-	}, selector->lifetime());
-
-	const auto weak = base::make_weak(controller);
-	controller->enableGifPauseReason(
-		Window::GifPauseReason::MediaPreview);
-	QObject::connect(menu.get(), &QObject::destroyed, [weak] {
-		if (const auto strong = weak.get()) {
-			strong->disableGifPauseReason(
-				Window::GifPauseReason::MediaPreview);
-		}
-	});
-
-	return AttachSelectorResult::Attached;
-}
-#endif
-
 AttachSelectorResult AttachSelectorToMenu(
 		not_null<Ui::PopupMenu*> menu,
 		not_null<Window::SessionController*> controller,
@@ -1452,6 +1461,7 @@ auto AttachSelectorToMenu(
 		std::move(iconFactory),
 		std::move(paused),
 		false); // child
+	selector->setLowersAfterAppearance(true);
 	if (!AdjustMenuGeometryForSelector(menu, desiredPosition, selector)) {
 		return base::make_unexpected(AttachSelectorResult::Failed);
 	}

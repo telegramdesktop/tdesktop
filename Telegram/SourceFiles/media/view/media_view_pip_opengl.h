@@ -30,11 +30,6 @@ public:
 	std::optional<QColor> clearColor() override;
 
 private:
-	struct Control {
-		int index = -1;
-		not_null<const style::icon*> icon;
-		not_null<const style::icon*> iconOver;
-	};
 	void createShadowTexture();
 
 	void paintTransformedVideoFrame(ContentGeometry geometry) override;
@@ -102,10 +97,12 @@ private:
 	Ui::GL::Textures<4> _textures;
 	QSize _rgbaSize;
 	QSize _lumaSize;
-	QSize _chromaSize;
+	QSize _chromaSize; // size of texture 2 (UV for NV12, U for YUV420)
+	QSize _chromaSizeV; // size of texture 3 (V for YUV420 only)
 	quint64 _cacheKey = 0;
 	int _trackFrameIndex = 0;
 	bool _chromaNV12 = false;
+	GLenum _nv12ChromaFormat = GL_RG;
 
 	Ui::GL::Image _radialImage;
 	Ui::GL::Image _controlsImage;
@@ -113,7 +110,6 @@ private:
 	Ui::GL::Image _volumeControllerImage;
 	Ui::GL::Image _shadowImage;
 
-	static constexpr auto kControlsCount = 7;
 	[[nodiscard]] static Control ControlMeta(
 		OverState control,
 		int index = 0);

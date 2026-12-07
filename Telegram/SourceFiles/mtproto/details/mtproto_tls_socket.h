@@ -16,8 +16,7 @@ public:
 	TlsSocket(
 		not_null<QThread*> thread,
 		const bytes::vector &secret,
-		const QNetworkProxy &proxy,
-		bool protocolForFiles);
+		const QNetworkProxy &proxy);
 
 	void connectToHost(const QString &address, int port) override;
 	bool isGoodStartNonce(bytes::const_span nonce) override;
@@ -61,7 +60,7 @@ private:
 	QByteArray _incoming;
 	int _incomingGoodDataOffset = 0;
 	int _incomingGoodDataLimit = 0;
-	int16 _serverHelloLength = 0;
+	int _serverHelloLength = 0;
 
 };
 

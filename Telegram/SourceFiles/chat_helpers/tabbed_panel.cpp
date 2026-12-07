@@ -7,16 +7,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "chat_helpers/tabbed_panel.h"
 
-#include "ui/widgets/shadow.h"
-#include "ui/image/image_prepare.h"
-#include "ui/ui_utility.h"
-#include "chat_helpers/tabbed_selector.h"
-#include "window/window_session_controller.h"
-#include "main/main_session.h"
-#include "data/data_session.h"
-#include "data/stickers/data_stickers.h"
-#include "core/application.h"
 #include "base/options.h"
+#include "chat_helpers/tabbed_selector.h"
+#include "core/application.h"
+#include "data/stickers/data_stickers.h"
+#include "data/data_session.h"
+#include "main/main_session.h"
+#include "ui/image/image_prepare.h"
+#include "ui/widgets/shadow.h"
+#include "ui/ui_utility.h"
+#include "window/window_session_controller.h"
+
 #include "styles/style_chat_helpers.h"
 
 namespace ChatHelpers {
@@ -80,13 +81,11 @@ TabbedPanel::TabbedPanel(
 		if (_regularWindow) {
 			_regularWindow->enableGifPauseReason(_selector->level());
 		}
-		_pauseAnimations.fire(true);
 	});
 	_selector->setBeforeHidingCallback([=](SelectorTab tab) {
 		if (_regularWindow) {
 			_regularWindow->disableGifPauseReason(_selector->level());
 		}
-		_pauseAnimations.fire(false);
 	});
 	_selector->showRequests(
 	) | rpl::on_next([=] {
@@ -150,14 +149,6 @@ not_null<TabbedSelector*> TabbedPanel::selector() const {
 	return _selector;
 }
 
-rpl::producer<bool> TabbedPanel::pauseAnimations() const {
-	return _pauseAnimations.events();
-}
-
-bool TabbedPanel::isSelectorStolen() const {
-	return (_selector->parent() != this);
-}
-
 void TabbedPanel::moveBottomRight(int bottom, int right) {
 	const auto isNew = (_bottom != bottom || _right != right);
 	_bottom = bottom;
@@ -192,6 +183,10 @@ void TabbedPanel::setDesiredHeightValues(
 	updateContentHeight();
 }
 
+void TabbedPanel::setShowAnimationOrigin(Ui::PanelAnimation::Origin origin) {
+	_showAnimationOrigin = origin;
+}
+
 void TabbedPanel::setDropDown(bool dropDown) {
 	selector()->setDropDown(dropDown);
 	_dropDown = dropDown;
@@ -203,8 +198,8 @@ void TabbedPanel::updateContentHeight() {
 	auto availableHeight = _dropDown
 		? (parentWidget()->height() - _top - marginsHeight)
 		: (_bottom - marginsHeight);
-	auto wantedContentHeight = qRound(_heightRatio * availableHeight)
-		- addedHeight;
+	const auto wanted = int(base::SafeRound(_heightRatio * availableHeight));
+	auto wantedContentHeight = wanted - addedHeight;
 	auto contentHeight = marginsHeight + std::clamp(
 		wantedContentHeight,
 		_minContentHeight,
@@ -378,19 +373,24 @@ void TabbedPanel::startOpacityAnimation(bool hiding) {
 
 void TabbedPanel::startShowAnimation() {
 	if (!_a_show.animating()) {
+		const auto ratio = style::DevicePixelRatio();
 		auto image = grabForAnimation();
+		if (image.size() != size() * ratio) {
+			// Rendering the selector can relayout the window and resize us.
+			image = grabForAnimation();
+		}
 
+		const auto origin = _showAnimationOrigin.value_or(_dropDown
+			? Ui::PanelAnimation::Origin::TopRight
+			: Ui::PanelAnimation::Origin::BottomRight);
 		_showAnimation = std::make_unique<Ui::PanelAnimation>(
 			_selector->st().showAnimation,
-			(_dropDown
-				? Ui::PanelAnimation::Origin::TopRight
-				: Ui::PanelAnimation::Origin::BottomRight));
-		auto inner = rect().marginsRemoved(st::emojiPanMargins);
+			origin);
+		const auto full = QRect(QPoint(), image.size() / ratio);
+		const auto inner = full.marginsRemoved(st::emojiPanMargins);
 		_showAnimation->setFinalImage(
 			std::move(image),
-			QRect(
-				inner.topLeft() * style::DevicePixelRatio(),
-				inner.size() * style::DevicePixelRatio()),
+			QRect(inner.topLeft() * ratio, inner.size() * ratio),
 			st::emojiPanRadius);
 		_showAnimation->setCornerMasks(Images::CornersMask(st::emojiPanRadius));
 		_showAnimation->start();

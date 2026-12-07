@@ -7,9 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/peer_list_widgets.h"
 
-#include "ui/painter.h"
 #include "ui/widgets/buttons.h"
 #include "ui/wrap/vertical_layout.h"
+#include "ui/painter.h"
+
 #include "styles/style_boxes.h"
 
 namespace {
@@ -91,11 +92,20 @@ crl::time PeerListWidgets::paintRow(
 			+ rightActionMargins.right()
 			- skipRight;
 	}
-	namew -= row->paintNameIconGetWidth(
+	const auto leading = row->paintNameIconGetLeadingWidth(
 		p,
 		[=] { updateRow(row); },
 		now,
 		namex,
+		namey,
+		w,
+		selected);
+	namew -= leading;
+	namew -= row->paintNameIconGetWidth(
+		p,
+		[=] { updateRow(row); },
+		now,
+		namex + leading,
 		namey,
 		name.maxWidth(),
 		namew,
@@ -103,7 +113,7 @@ crl::time PeerListWidgets::paintRow(
 		selected);
 	auto nameCheckedRatio = row->disabled() ? 0. : row->checkedRatio();
 	p.setPen(anim::pen(st.nameFg, st.nameFgChecked, nameCheckedRatio));
-	name.drawLeftElided(p, namex, namey, namew, w);
+	name.drawLeftElided(p, namex + leading, namey, namew, w);
 
 	p.setFont(st::contactsStatusFont);
 	row->paintStatusText(p, st, statusx, statusy, statusw, w, selected);
@@ -162,7 +172,7 @@ int PeerListWidgets::fullRowsCount() {
 	return _rows.size();
 }
 
-[[nodiscard]] not_null<PeerListRow*> PeerListWidgets::rowAt(int index) {
+not_null<PeerListRow*> PeerListWidgets::rowAt(int index) {
 	Expects(index >= 0 && index < _rows.size());
 
 	return _rows[index].get();

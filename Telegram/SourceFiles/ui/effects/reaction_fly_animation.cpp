@@ -7,14 +7,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/effects/reaction_fly_animation.h"
 
+#include "base/random.h"
+#include "data/data_document.h"
+#include "data/data_document_media.h"
+#include "data/data_message_reactions.h"
+#include "data/data_session.h"
 #include "ui/text/text_custom_emoji.h"
 #include "ui/animated_icon.h"
 #include "ui/painter.h"
-#include "data/data_message_reactions.h"
-#include "data/data_session.h"
-#include "data/data_document.h"
-#include "data/data_document_media.h"
-#include "base/random.h"
+
 #include "styles/style_chat.h"
 
 namespace Ui {
@@ -36,6 +37,9 @@ ReactionFlyAnimationArgs ReactionFlyAnimationArgs::translated(QPoint point) cons
 		.id = id,
 		.flyIcon = flyIcon,
 		.flyFrom = flyFrom.translated(point),
+		.flyUp = flyUp,
+		.centerSizeMultiplier = centerSizeMultiplier,
+		.flyKeepSize = flyKeepSize,
 	};
 }
 
@@ -68,8 +72,10 @@ ReactionFlyAnimation::ReactionFlyAnimation(
 : _owner(owner)
 , _repaint(std::move(repaint))
 , _flyFrom(args.flyFrom)
+, _flyUp(args.flyUp ? args.flyUp : st::reactionFlyUp)
 , _scaleOutDuration(args.scaleOutDuration)
 , _scaleOutTarget(args.scaleOutTarget)
+, _flyKeepSize(args.flyKeepSize)
 , _forceFirstFrame(args.forceFirstFrame) {
 	const auto &list = owner->list(::Data::Reactions::Type::All);
 	auto centerIcon = (DocumentData*)nullptr;
@@ -102,6 +108,9 @@ ReactionFlyAnimation::ReactionFlyAnimation(
 		aroundAnimation = i->aroundAnimation;
 		_centerSizeMultiplier = i->centerIcon ? 1. : 0.5;
 	}
+	if (!_custom && args.centerSizeMultiplier > 0.) {
+		_centerSizeMultiplier = args.centerSizeMultiplier;
+	}
 	const auto resolve = [&](
 			std::unique_ptr<AnimatedIcon> &icon,
 			DocumentData *document,
@@ -121,9 +130,11 @@ ReactionFlyAnimation::ReactionFlyAnimation(
 		return true;
 	};
 	generateMiniCopies(size + size / 2, args.miniCopyMultiplier);
+	const auto centerSize = int(base::SafeRound(
+		size * std::max(_centerSizeMultiplier, 1.)));
 	if (args.effectOnly) {
 		_effectOnly = true;
-	} else if (!_custom && !resolve(_center, centerIcon, size)) {
+	} else if (!_custom && !resolve(_center, centerIcon, centerSize)) {
 		return;
 	}
 	resolve(_effect, aroundAnimation, size * 2);
@@ -198,8 +209,8 @@ QRect ReactionFlyAnimation::paintGetArea(
 		return area;
 	}
 	const auto from = _flyFrom.translated(origin);
-	const auto lshift = target.width() / 4;
-	const auto rshift = target.width() / 2 - lshift;
+	const auto lshift = _flyKeepSize ? 0 : (target.width() / 4);
+	const auto rshift = _flyKeepSize ? 0 : (target.width() / 2 - lshift);
 	const auto margins = QMargins{ lshift, lshift, rshift, rshift };
 	target = target.marginsRemoved(margins);
 	const auto progress = _fly.value(1.);
@@ -209,7 +220,7 @@ QRect ReactionFlyAnimation::paintGetArea(
 			_cached,
 			from.y(),
 			target.y(),
-			st::reactionFlyUp,
+			_flyUp,
 			progress),
 		anim::interpolate(from.width(), target.width(), progress),
 		anim::interpolate(from.height(), target.height(), progress));
@@ -345,14 +356,7 @@ void ReactionFlyAnimation::generateMiniCopies(
 	}
 }
 
-int ReactionFlyAnimation::computeParabolicTop(
-		Parabolic &cache,
-		int from,
-		int to,
-		int top,
-		float64 progress) const {
-	const auto t = progress;
-
+FlyParabola ComputeFlyParabola(int from, int to, int top) {
 	// result = a * t * t + b * t + c
 
 	// y = a * t * t + b * t
@@ -364,20 +368,32 @@ int ReactionFlyAnimation::computeParabolicTop(
 	// b = 2 * t_0 * y_1 / (2 * t_0 - 1)
 	// t_0 = (y_0 / y_1) +- sqrt((y_0 / y_1) * (y_0 / y_1 - 1))
 	const auto y_1 = to - from;
+	const auto y_0 = std::min(0, y_1) - top;
+	const auto ratio = y_1 ? (float64(y_0) / y_1) : 0.;
+	const auto root = y_1 ? sqrt(ratio * (ratio - 1)) : 0.;
+	const auto t_0 = !y_1
+		? 0.5
+		: (y_1 > 0)
+		? (ratio + root)
+		: (ratio - root);
+	const auto a = y_1 ? (y_1 / (1 - 2 * t_0)) : (-4 * y_0);
+	const auto b = y_1 - a;
+	return { a, b };
+}
+
+int ReactionFlyAnimation::computeParabolicTop(
+		Parabolic &cache,
+		int from,
+		int to,
+		int top,
+		float64 progress) const {
+	const auto t = progress;
+	const auto y_1 = to - from;
 	if (cache.key != y_1) {
-		const auto y_0 = std::min(0, y_1) - top;
-		const auto ratio = y_1 ? (float64(y_0) / y_1) : 0.;
-		const auto root = y_1 ? sqrt(ratio * (ratio - 1)) : 0.;
-		const auto t_0 = !y_1
-			? 0.5
-			: (y_1 > 0)
-			? (ratio + root)
-			: (ratio - root);
-		const auto a = y_1 ? (y_1 / (1 - 2 * t_0)) : (-4 * y_0);
-		const auto b = y_1 - a;
+		const auto parabola = ComputeFlyParabola(from, to, top);
 		cache.key = y_1;
-		cache.a = a;
-		cache.b = b;
+		cache.a = parabola.a;
+		cache.b = parabola.b;
 	}
 
 	return int(base::SafeRound(cache.a * t * t + cache.b * t + from));
@@ -417,6 +433,10 @@ bool ReactionFlyAnimation::finished() const {
 			&& (!_effect || !_effect->animating())
 			&& !_noEffectScaleAnimation.animating()
 			&& !_minis.animating());
+}
+
+bool ReactionFlyAnimation::centerInDefaultState() {
+	return !_custom || _custom->readyInDefaultState();
 }
 
 ReactionFlyCenter ReactionFlyAnimation::takeCenter() {

@@ -8,8 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "history/view/controls/history_view_compose_media_edit_manager.h"
-#include "ui/layers/box_content.h"
 #include "ui/chat/attach/attach_prepare.h"
+#include "ui/layers/box_content.h"
 
 namespace ChatHelpers {
 class TabbedPanel;
@@ -32,6 +32,7 @@ namespace Ui {
 class AbstractSinglePreview;
 class InputField;
 class EmojiButton;
+class PopupMenu;
 class VerticalLayout;
 enum class AlbumType;
 } // namespace Ui
@@ -67,7 +68,7 @@ public:
 		bool spoilered,
 		bool invertCaption,
 		Fn<void()> saved);
-	static void StartPhotoEdit(
+	static void StartMediaEdit(
 		not_null<Window::SessionController*> controller,
 		std::shared_ptr<Data::PhotoMedia> media,
 		FullMsgId itemId,
@@ -90,6 +91,8 @@ protected:
 private:
 	void rebuildPreview();
 	void setupEditEventHandler();
+	void showMenu(QPoint globalPos, bool forceTopRight);
+	void renameCurrentFile();
 	void setupPhotoEditorEventHandler();
 	void setupEditCoverHandler();
 	void setupClearCoverHandler();
@@ -137,6 +140,7 @@ private:
 	std::unique_ptr<ChatHelpers::FieldAutocomplete> _autocomplete;
 
 	base::unique_qptr<Ui::AbstractSinglePreview> _content;
+	base::unique_qptr<Ui::PopupMenu> _previewMenu;
 	base::unique_qptr<ChatHelpers::TabbedPanel> _emojiPanel;
 	base::unique_qptr<QObject> _emojiFilter;
 

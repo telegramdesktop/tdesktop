@@ -67,7 +67,6 @@ struct SponsoredMessage {
 	QByteArray randomId;
 	SponsoredFrom from;
 	TextWithEntities textWithEntities;
-	not_null<History*> history;
 	QString link;
 	TextWithEntities sponsorInfo;
 	TextWithEntities additionalInfo;
@@ -77,6 +76,7 @@ struct SponsoredMessage {
 
 struct SponsoredMessageDetails {
 	std::vector<TextWithEntities> info;
+	TextWithEntities text;
 	QString link;
 	QString buttonText;
 	PhotoId photoId = PhotoId(0);
@@ -111,6 +111,12 @@ struct SponsoredForVideo {
 	SponsoredForVideoState state;
 };
 
+struct SponsoredForNews {
+	std::vector<SponsoredMessage> list;
+	int firstAfter = 0;
+	int postsBetween = 0;
+};
+
 class SponsoredMessages final {
 public:
 	enum class AppendResult {
@@ -123,6 +129,11 @@ public:
 		AppendToEnd,
 		InjectToMiddle,
 		AppendToTopBar,
+	};
+	struct InjectState {
+		HistoryItem *lastInjected = nullptr;
+		int postsBetween = 0;
+		bool injectedAny = false;
 	};
 	using Details = SponsoredMessageDetails;
 	using RandomId = QByteArray;
@@ -139,6 +150,8 @@ public:
 	void updateForVideo(
 		FullMsgId itemId,
 		SponsoredForVideoState state);
+	[[nodiscard]] SponsoredForNews parseForNews(
+		const MTPmessages_sponsoredMessages &list) const;
 	void clearItems(not_null<History*> history);
 	[[nodiscard]] Details lookupDetails(const FullMsgId &fullId) const;
 	[[nodiscard]] Details lookupDetails(const SponsoredMessage &data) const;
@@ -160,17 +173,25 @@ public:
 		MsgId injectAfterMsgId,
 		int betweenHeight,
 		int fallbackWidth);
+	[[nodiscard]] std::optional<InjectState> injectState(
+		not_null<History*> history);
+	[[nodiscard]] HistoryItem *injectItem(
+		not_null<History*> history,
+		not_null<HistoryItem*> after);
 
 	void view(const FullMsgId &fullId);
 	void view(const QByteArray &randomId);
 
 	[[nodiscard]] State state(not_null<History*> history) const;
 
+	[[nodiscard]] bool hasUnshownFor(not_null<History*> history) const;
+
 	[[nodiscard]] SponsoredReportAction createReportCallback(
 		const FullMsgId &fullId);
 	[[nodiscard]] SponsoredReportAction createReportCallback(
 		const QByteArray &randomId,
-		Fn<void()> erase);
+		Fn<void()> erase,
+		bool eraseOnHidden = false);
 
 	void clear();
 
@@ -216,6 +237,8 @@ private:
 	void parseForVideo(
 		not_null<PeerData*> peer,
 		const MTPmessages_sponsoredMessages &list);
+	[[nodiscard]] SponsoredMessage parseMessage(
+		const MTPSponsoredMessage &message) const;
 	void append(
 		Fn<not_null<std::vector<Entry>*>()> entries,
 		not_null<History*> history,

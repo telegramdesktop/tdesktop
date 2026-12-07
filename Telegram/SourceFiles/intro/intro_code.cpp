@@ -7,21 +7,22 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "intro/intro_code.h"
 
-#include "lang/lang_keys.h"
-#include "intro/intro_code_input.h"
-#include "intro/intro_signup.h"
-#include "intro/intro_password_check.h"
 #include "boxes/abstract_box.h"
 #include "core/file_utilities.h"
 #include "core/update_checker.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/labels.h"
-#include "ui/widgets/fields/masked_input_field.h"
-#include "ui/text/format_values.h" // Ui::FormatPhone
-#include "ui/text/text_utilities.h"
-#include "ui/boxes/confirm_box.h"
+#include "intro/intro_code_input.h"
+#include "intro/intro_password_check.h"
+#include "intro/intro_signup.h"
+#include "lang/lang_keys.h"
 #include "main/main_account.h"
 #include "mtproto/mtp_instance.h"
+#include "ui/boxes/confirm_box.h"
+#include "ui/text/format_values.h" // Ui::FormatPhone
+#include "ui/text/text_utilities.h"
+#include "ui/widgets/fields/masked_input_field.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/labels.h"
+
 #include "styles/style_intro.h"
 
 namespace Intro {
@@ -56,10 +57,10 @@ CodeWidget::CodeWidget(
 			: tr::lng_intro_fragment_title();
 	}) | rpl::flatten_latest());
 
-	account->setHandleLoginCode([=](const QString &code) {
+	account->setHandleLoginCode(crl::guard(this, [=](const QString &code) {
 		_code->setCode(code);
 		_code->requestCode();
-	});
+	}));
 
 	_code->codeCollected(
 	) | rpl::on_next([=](const QString &code) {
@@ -292,10 +293,8 @@ void CodeWidget::codeSubmitFail(const MTP::Error &error) {
 		}).fail([=](const MTP::Error &error) {
 			codeSubmitFail(error);
 		}).handleFloodErrors().send();
-	} else if (Logs::DebugEnabled()) { // internal server error
-		showCodeError(rpl::single(err + ": " + error.description()));
-	} else {
-		showCodeError(rpl::single(Lang::Hard::ServerError()));
+	} else if (!MTP::IgnoreError(error)) {
+	    showCodeError(rpl::single(err));
 	}
 }
 
@@ -479,20 +478,12 @@ void CodeWidget::noTelegramCodeDone(const MTPauth_SentCode &result) {
 }
 
 void CodeWidget::noTelegramCodeFail(const MTP::Error &error) {
-	if (MTP::IsFloodError(error)) {
-		_noTelegramCodeRequestId = 0;
-		showCodeError(tr::lng_flood_error());
-		return;
-	} else if (error.type() == u"SEND_CODE_UNAVAILABLE"_q) {
-		_noTelegramCodeRequestId = 0;
-		return;
-	}
-
 	_noTelegramCodeRequestId = 0;
-	if (Logs::DebugEnabled()) { // internal server error
-		showCodeError(rpl::single(error.type() + ": " + error.description()));
-	} else {
-		showCodeError(rpl::single(Lang::Hard::ServerError()));
+	if (MTP::IsFloodError(error)) {
+		showCodeError(tr::lng_flood_error());
+	} else if (error.type() != u"SEND_CODE_UNAVAILABLE"_q
+	    && !MTP::IgnoreError(error)) {
+		showCodeError(rpl::single(error.type()));
 	}
 }
 

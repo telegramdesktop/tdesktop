@@ -80,6 +80,8 @@ public:
 		not_null<Memento*> memento);
 
 	void saveChanges(FnMut<void()> done) override;
+	[[nodiscard]] SendMenu::Details sendMenuDetails() const override;
+	bool processChosenSticker(ChatHelpers::FileChosen &&chosen) override;
 
 	void showFinished() override;
 	void setInnerFocus() override;
@@ -91,6 +93,7 @@ public:
 	void checkBeforeClose(Fn<void()> close) override;
 	void checkBeforeCloseByEscape(Fn<void()> close) override;
 	rpl::producer<QString> title() override;
+	rpl::producer<QString> titleBadge() override;
 
 	void enableBackButton() override;
 

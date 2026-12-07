@@ -8,10 +8,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "data/notify/data_peer_notify_settings.h"
-#include "data/data_types.h"
-#include "data/data_flags.h"
 #include "data/data_cloud_file.h"
+#include "data/data_flags.h"
 #include "data/data_peer_common.h"
+#include "data/data_types.h"
 #include "ui/userpic_view.h"
 
 struct BotInfo;
@@ -121,6 +121,18 @@ enum class AllowedReactionsType : uchar {
 	Some,
 };
 
+enum class ProfileTab : uchar {
+	None,
+	Posts,
+	Gifts,
+	Media,
+	Files,
+	Music,
+	Voice,
+	Links,
+	Gifs,
+};
+
 struct AllowedReactions {
 	std::vector<ReactionId> some;
 	int maxCount = 0;
@@ -139,9 +151,6 @@ struct AllowedReactions {
 [[nodiscard]] PeerData *PeerFromInputMTP(
 	not_null<Session*> owner,
 	const MTPInputPeer &input);
-[[nodiscard]] UserData *UserFromInputMTP(
-	not_null<Session*> owner,
-	const MTPInputUser &input);
 
 [[nodiscard]] Ui::ColorCollectible ParseColorCollectible(
 	const MTPDpeerColorCollectible &data);
@@ -174,7 +183,9 @@ enum class PeerBarSetting {
 	HasBusinessBot = (1 << 8),
 	BusinessBotPaused = (1 << 9),
 	BusinessBotCanReply = (1 << 10),
-	Unknown = (1 << 11),
+	HasBotInviter = (1 << 11),
+	Unknown = (1 << 12),
+	Spam = (1 << 13),
 };
 inline constexpr bool is_flag_type(PeerBarSetting) { return true; };
 using PeerBarSettings = base::flags<PeerBarSetting>;
@@ -185,8 +196,10 @@ struct PeerBarDetails {
 	TimeId nameChangeDate = 0;
 	TimeId photoChangeDate = 0;
 	QString requestChatTitle;
-	TimeId requestChatDate;
+	TimeId requestChatDate = 0;
 	UserData *businessBot = nullptr;
+	UserData *botInviter = nullptr;
+	UserData *botOwner = nullptr;
 	QString businessBotManageUrl;
 	int paysPerMessage = 0;
 };
@@ -298,6 +311,8 @@ public:
 		PeerId sublistPeerId) const;
 
 	[[nodiscard]] bool useSubsectionTabs() const;
+	[[nodiscard]] bool displaySubsectionTabs() const;
+	[[nodiscard]] bool displayAsForum() const;
 	[[nodiscard]] bool viewForumAsMessages() const;
 	void processTopics(const MTPVector<MTPForumTopic> &topics);
 
@@ -318,6 +333,7 @@ public:
 	[[nodiscard]] int slowmodeSecondsLeft() const;
 	[[nodiscard]] bool canManageGroupCall() const;
 	[[nodiscard]] bool canManageRanks() const;
+	[[nodiscard]] bool canManageWelcomeMessages() const;
 	[[nodiscard]] bool amMonoforumAdmin() const;
 
 	[[nodiscard]] int starsPerMessage() const;
@@ -461,8 +477,8 @@ public:
 
 	[[nodiscard]] bool canPinMessages() const;
 	[[nodiscard]] bool canEditMessagesIndefinitely() const;
-	[[nodiscard]] bool canCreatePolls() const;
-	[[nodiscard]] bool canCreateTodoLists() const;
+	[[nodiscard]] bool canCreatePolls(bool forbidInForums = true) const;
+	[[nodiscard]] bool canCreateTodoLists(bool forbidInForums = true) const;
 	[[nodiscard]] bool canCreateTopics() const;
 	[[nodiscard]] bool canManageTopics() const;
 	[[nodiscard]] bool canPostStories() const;
@@ -492,14 +508,21 @@ public:
 			? _barSettings.changes()
 			: (_barSettings.value() | rpl::type_erased);
 	}
+	[[nodiscard]] bool isSpamMarked() const;
+	void setSpamMarked(bool marked);
+	[[nodiscard]] mtpRequestId notSpamRequestId() const;
+	void setNotSpamRequestId(mtpRequestId requestId);
 	[[nodiscard]] int paysPerMessage() const;
 	void clearPaysPerMessage();
 	[[nodiscard]] bool hideLinks() const;
+	[[nodiscard]] bool hideEmojiStatus() const;
 	[[nodiscard]] QString requestChatTitle() const;
 	[[nodiscard]] TimeId requestChatDate() const;
 	[[nodiscard]] UserData *businessBot() const;
 	[[nodiscard]] QString businessBotManageUrl() const;
 	void clearBusinessBot();
+	[[nodiscard]] UserData *botInviter() const;
+	[[nodiscard]] UserData *botOwner() const;
 	[[nodiscard]] QString phoneCountryCode() const;
 	[[nodiscard]] int registrationMonth() const;
 	[[nodiscard]] int registrationYear() const;
@@ -585,6 +608,9 @@ public:
 
 	[[nodiscard]] int peerGiftsCount() const;
 
+	void setMainProfileTab(Data::ProfileTab tab);
+	[[nodiscard]] Data::ProfileTab mainProfileTab() const;
+
 	[[nodiscard]] MTPInputPeer input() const;
 
 	const PeerId id;
@@ -633,12 +659,14 @@ private:
 	crl::time _lastFullUpdate = 0;
 
 	QString _name;
-	uint32 _nameVersion : 29 = 1;
+	uint32 _nameVersion : 16 = 1;
 	uint32 _sensitiveContent : 1 = 0;
 	uint32 _wallPaperOverriden : 1 = 0;
 	uint32 _checkedTrustedPayForMessage : 1 = 0;
+	uint32 _spamMarked : 1 = 0;
 
 	TimeId _ttlPeriod = 0;
+	mtpRequestId _notSpamRequestId = 0;
 
 	BarSettings _barSettings = PeerBarSettings(PeerBarSetting::Unknown);
 	std::unique_ptr<PeerBarDetails> _barDetails;
@@ -648,6 +676,7 @@ private:
 	BlockStatus _blockStatus = BlockStatus::Unknown;
 	LoadedStatus _loadedStatus = LoadedStatus::Not;
 	TranslationFlag _translationFlag = TranslationFlag::Unknown;
+	Data::ProfileTab _mainProfileTab = Data::ProfileTab::None;
 	uint8 _colorIndex : 6 = 0;
 	uint8 _colorIndexCloud : 1 = 0;
 	std::optional<uint8> _colorProfileIndex;
@@ -664,6 +693,11 @@ namespace Data {
 void SetTopPinnedMessageId(
 	not_null<PeerData*> peer,
 	MsgId messageId);
+void ApplyPinnedMessageId(
+	not_null<PeerData*> peer,
+	MsgId messageId,
+	MsgId topicRootId = 0,
+	PeerId monoforumPeerId = 0);
 [[nodiscard]] FullMsgId ResolveTopPinnedId(
 	not_null<PeerData*> peer,
 	MsgId topicRootId,
@@ -678,6 +712,10 @@ void SetTopPinnedMessageId(
 [[nodiscard]] uint64 BackgroundEmojiIdFromColor(const MTPPeerColor *color);
 [[nodiscard]] std::optional<uint8> ColorIndexFromColor(const MTPPeerColor *);
 
+[[nodiscard]] ProfileTab ParseProfileTab(const MTPProfileTab *tab);
+[[nodiscard]] MTPProfileTab ProfileTabToMTP(ProfileTab tab);
+
 [[nodiscard]] bool IsBotUserCreatesTopics(not_null<PeerData*>);
+[[nodiscard]] bool IsBotCreatesTopics(not_null<const PeerData*>);
 
 } // namespace Data

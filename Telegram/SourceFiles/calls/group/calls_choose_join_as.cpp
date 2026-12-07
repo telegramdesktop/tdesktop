@@ -7,26 +7,26 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "calls/group/calls_choose_join_as.h"
 
+#include "apiwrap.h"
+#include "base/timer_rpl.h"
+#include "base/unixtime.h"
+#include "boxes/peer_list_box.h"
 #include "calls/group/calls_group_common.h"
 #include "calls/group/calls_group_menu.h"
-#include "data/data_peer.h"
-#include "data/data_user.h"
 #include "data/data_channel.h"
-#include "data/data_session.h"
 #include "data/data_group_call.h"
-#include "main/main_session.h"
-#include "main/main_account.h"
+#include "data/data_peer.h"
+#include "data/data_session.h"
+#include "data/data_user.h"
 #include "lang/lang_keys.h"
-#include "apiwrap.h"
-#include "ui/layers/generic_box.h"
+#include "main/main_account.h"
+#include "main/main_session.h"
 #include "ui/boxes/choose_date_time.h"
+#include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
-#include "boxes/peer_list_box.h"
-#include "base/unixtime.h"
-#include "base/timer_rpl.h"
+
 #include "styles/style_boxes.h"
-#include "styles/style_layers.h"
 #include "styles/style_calls.h"
 #include "styles/style_chat_helpers.h"
 
@@ -325,7 +325,7 @@ void ChooseJoinAsProcess::start(
 			_request->changingJoinAsFrom = changingJoinAsFrom;
 			return;
 		}
-		session->api().request(_request->id).cancel();
+		_request->peer->session().api().request(_request->id).cancel();
 		_request = nullptr;
 	}
 
@@ -338,11 +338,15 @@ void ChooseJoinAsProcess::start(
 			.changingJoinAsFrom = changingJoinAsFrom });
 	};
 
-	if (isScheduled) {
+	if (isScheduled && peer->isBroadcast()) {
 		auto box = Box(
 			ScheduleGroupCallBox,
 			JoinInfo{ .peer = peer, .joinAs = peer },
 			[=, createRequest = std::move(createRequest)](JoinInfo info) {
+				if (const auto was = _request.get()) {
+					was->peer->session().api().request(
+						was->id).cancel();
+				}
 				createRequest();
 				finish(info);
 			});
@@ -356,7 +360,39 @@ void ChooseJoinAsProcess::start(
 		_request = nullptr;
 	}, _request->lifetime);
 
-	requestList();
+	const auto call = peer->groupCall();
+	const auto joining = (context == Context::Join)
+		|| (context == Context::JoinWithConfirm);
+	if (joining && call && !call->loaded() && !call->rtmp()) {
+		requestCall(call);
+	} else {
+		requestList();
+	}
+}
+
+void ChooseJoinAsProcess::requestCall(not_null<Data::GroupCall*> call) {
+	const auto peer = _request->peer;
+	const auto id = call->id();
+	const auto limit = 5;
+	_request->id = peer->session().api().request(MTPphone_GetGroupCall(
+		call->input(),
+		MTP_int(limit)
+	)).done([=](const MTPphone_GroupCall &result) {
+		const auto guard = base::make_weak(&_request->guard);
+		const auto now = peer->groupCall();
+		if (now && now->id() == id && !now->loaded()) {
+			now->processFullCall(result);
+			if (!guard) {
+				return;
+			}
+		}
+		const auto ready = peer->groupCall();
+		if (ready && ready->id() == id && ready->loaded()) {
+			requestList();
+		} else {
+			_request = nullptr;
+		}
+	}).fail([=] { _request = nullptr; }).send();
 }
 
 void ChooseJoinAsProcess::requestList() {
@@ -381,12 +417,10 @@ void ChooseJoinAsProcess::requestList() {
 			return list;
 		});
 		processList(std::move(list));
-	}).fail([=] {
-		finish({
-			.peer = _request->peer,
-			.joinAs = _request->peer->session().user(),
-		});
-	}).send();
+	}).fail(crl::guard(&_request->guard, [=](const MTP::Error &error) {
+		const auto request = base::take(_request);
+		MTP::ShowErrorFallback(request->show, error);
+	})).send();
 }
 
 void ChooseJoinAsProcess::finish(JoinInfo info) {
@@ -397,6 +431,12 @@ void ChooseJoinAsProcess::finish(JoinInfo info) {
 	if (const auto strong = box.get()) {
 		strong->closeBox();
 	}
+}
+
+void ChooseJoinAsProcess::showScheduleBox(JoinInfo info) {
+	const auto request = base::take(_request);
+	request->show->showBox(
+		Box(ScheduleGroupCallBox, std::move(info), request->done));
 }
 
 void ChooseJoinAsProcess::processList(
@@ -425,6 +465,11 @@ void ChooseJoinAsProcess::processList(
 			: list.front();
 	}();
 	info.possibleJoinAs = std::move(list);
+
+	if (_request->context == Context::CreateScheduled) {
+		showScheduleBox(std::move(info));
+		return;
+	}
 
 	const auto onlyByMe = (info.possibleJoinAs.size() == 1)
 		&& (info.possibleJoinAs.front() == self);

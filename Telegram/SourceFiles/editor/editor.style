@@ -10,6 +10,7 @@ using "ui/basic.style";
 using "window/window.style";
 using "ui/widgets/widgets.style";
 using "ui/chat/chat.style";
+using "media/view/media_view.style";
 
 // photoEditorControlsBottomSkip * 2 + photoEditorControlsCenterSkip + photoEditorButtonBarHeight * 2
 photoEditorControlsHeight: 146px;
@@ -23,7 +24,7 @@ photoEditorContentMargins: margins(
 	photoEditorControlsBottomSkip,
 	photoEditorControlsHeight);
 
-photoEditorBarAnimationDuration: 200;
+photoEditorBarAnimationDuration: 100;
 
 photoEditorButtonIconFg: mediaviewPipControlsFg;
 photoEditorButtonIconFgOver: mediaviewPipControlsFgOver;
@@ -41,7 +42,6 @@ photoEditorTextButtonPadding: margins(22px, 0px, 22px, 0px);
 photoEditorButtonStyle: TextStyle(semiboldTextStyle) {
 	font: font(14px semibold);
 }
-photoEditorButtonTextTop: 15px;
 
 photoEditorAbout: FlatLabel(defaultFlatLabel) {
 	textFg: mediaviewCaptionFg;
@@ -73,14 +73,20 @@ photoEditorPaintModeButton: IconButton(photoEditorRotateButton) {
 }
 photoEditorPaintIconActive: icon {{ "photo_editor/paint", photoEditorButtonIconFgActive }};
 
+photoEditorSaveButton: IconButton(photoEditorRotateButton) {
+	icon: icon {{ "mediaview/download", photoEditorButtonIconFg }};
+	iconOver: icon {{ "mediaview/download", photoEditorButtonIconFgOver }};
+}
+photoEditorButtonDisabledOpacity: 0.35;
+
 photoEditorUndoButton: IconButton(photoEditorRotateButton) {
-	icon: icon {{ "photo_editor/undo", photoEditorButtonIconFg }};
-	iconOver: icon {{ "photo_editor/undo", photoEditorButtonIconFgOver }};
+	icon: icon {{ "menu/tabs_undo-24x24", photoEditorButtonIconFg }};
+	iconOver: icon {{ "menu/tabs_undo-24x24", photoEditorButtonIconFgOver }};
 }
 
 photoEditorRedoButton: IconButton(photoEditorRotateButton) {
-	icon: icon {{ "photo_editor/undo-flip_horizontal", photoEditorButtonIconFg }};
-	iconOver: icon {{ "photo_editor/undo-flip_horizontal", photoEditorButtonIconFgOver }};
+	icon: icon {{ "menu/tabs_redo-24x24", photoEditorButtonIconFg }};
+	iconOver: icon {{ "menu/tabs_redo-24x24", photoEditorButtonIconFgOver }};
 }
 
 photoEditorStickersButton: IconButton(photoEditorRotateButton) {
@@ -89,20 +95,84 @@ photoEditorStickersButton: IconButton(photoEditorRotateButton) {
 }
 photoEditorStickersIconActive: icon {{ "settings/settings_stickers", photoEditorButtonIconFgActive }};
 
+photoEditorTextButtonSize: size(42px, 42px);
+photoEditorTextButtonGlyphSkip: 3px;
+
+photoEditorTextEmojiButton: IconButton(photoEditorRotateButton) {
+	icon: icon {{ "photo_editor/emoji-28x28", photoEditorButtonIconFg }};
+	iconOver: icon {{ "photo_editor/emoji-28x28", photoEditorButtonIconFgOver }};
+}
+
+photoEditorShapesButton: IconButton(photoEditorRotateButton) {
+	icon: icon {{ "photo_editor/shapes-28x28", photoEditorButtonIconFg }};
+	iconOver: icon {{ "photo_editor/shapes-28x28", photoEditorButtonIconFgOver }};
+}
+photoEditorShapesIconActive: icon {{ "photo_editor/shapes-28x28", photoEditorButtonIconFgActive }};
+photoEditorShapeCircle: icon {{ "photo_editor/shape_circle-24x24", mediaviewMenuFg }};
+photoEditorShapeCircleFill: icon {{ "photo_editor/shape_circle_fill-24x24", mediaviewMenuFg }};
+photoEditorShapeRectangle: icon {{ "photo_editor/shape_rectangle-24x24", mediaviewMenuFg }};
+photoEditorShapeRectangleFill: icon {{ "photo_editor/shape_rectangle_fill-24x24", mediaviewMenuFg }};
+photoEditorShapeStar: icon {{ "photo_editor/shape_star-24x24", mediaviewMenuFg }};
+photoEditorShapeStarFill: icon {{ "photo_editor/shape_star_fill-24x24", mediaviewMenuFg }};
+photoEditorShapeBubble: icon {{ "photo_editor/shape_bubble-24x24", mediaviewMenuFg }};
+photoEditorShapeBubbleFill: icon {{ "photo_editor/shape_bubble_fill-24x24", mediaviewMenuFg }};
+photoEditorShapeArrow: icon {{ "photo_editor/shape_arrow-24x24", mediaviewMenuFg }};
+
 photoEditorCropRatioButton: IconButton(photoEditorRotateButton) {
 	icon: icon {{ "photo_editor/ratio-23x23", photoEditorButtonIconFg, point(0px, 1px) }};
 	iconOver: icon {{ "photo_editor/ratio-23x23", photoEditorButtonIconFgOver, point(0px, 1px) }};
 }
 photoEditorCropRatioIconActive: icon {{ "photo_editor/ratio-23x23", photoEditorButtonIconFgActive, point(0px, 1px) }};
 
-photoEditorCropRatioMenu: PopupMenu(popupMenuWithIcons) {
-	menu: Menu(menuWithIcons) {
+photoEditorCornersButton: IconButton(photoEditorRotateButton) {
+	icon: icon {{ "photo_editor/corners-23x23", photoEditorButtonIconFg, point(0px, 1px) }};
+	iconOver: icon {{ "photo_editor/corners-23x23", photoEditorButtonIconFgOver, point(0px, 1px) }};
+}
+photoEditorCornersIconActive: icon {{ "photo_editor/corners-23x23", photoEditorButtonIconFgActive, point(0px, 1px) }};
+
+photoEditorCornersMenuAboutLabel: FlatLabel(defaultFlatLabel) {
+	style: TextStyle(defaultTextStyle) {
+		font: font(11px);
+	}
+	minWidth: 136px;
+	textFg: groupCallMemberNotJoinedStatus;
+}
+photoEditorCornersMenuAboutPosition: point(12px, 4px);
+
+photoEditorMenuSubmenuArrow: icon {{ "menu/submenu_arrow", groupCallMemberNotJoinedStatus }};
+
+photoEditorMenuCheck: Check(defaultCheck) {
+	untoggledFg: groupCallMemberNotJoinedStatus;
+	toggledFg: groupCallActiveFg;
+	icon: icon {{ "default_checkbox_check", groupCallMembersFg, point(4px, 7px) }};
+}
+photoEditorMenuCheckLabel: FlatLabel(defaultFlatLabel) {
+	style: TextStyle(defaultTextStyle) {
+		font: font(12px);
+	}
+	minWidth: 100px;
+	textFg: groupCallMembersFg;
+}
+photoEditorShapeFillDuration: 160;
+photoEditorShapeFillRadius: 13px;
+photoEditorAlignIconSize: 24px;
+photoEditorMenuRoundCheckUntoggledFg: groupCallMemberNotJoinedStatus;
+photoEditorMenuRoundCheck: RoundCheckbox(defaultRoundCheckbox) {
+	size: 20px;
+	border: groupCallActiveFg;
+	bgActive: groupCallActiveFg;
+	check: icon {{ "default_checkbox_check", groupCallMembersFg, point(3px, 6px) }};
+}
+
+photoEditorCropRatioMenu: PopupMenu(mediaviewPopupMenu) {
+	menu: Menu(mediaviewMenu) {
 		widthMin: 108px;
+		arrow: photoEditorMenuSubmenuArrow;
 	}
 }
 
-photoEditorUndoButtonInactive: icon {{ "photo_editor/undo", photoEditorButtonIconFgInactive }};
-photoEditorRedoButtonInactive: icon {{ "photo_editor/undo-flip_horizontal", photoEditorButtonIconFgInactive }};
+photoEditorUndoButtonInactive: icon {{ "menu/tabs_undo-24x24", photoEditorButtonIconFgInactive }};
+photoEditorRedoButtonInactive: icon {{ "menu/tabs_redo-24x24", photoEditorButtonIconFgInactive }};
 
 photoEditorColorButtonSize: 24px;
 photoEditorColorButtonBorder: 1px;
@@ -110,7 +180,6 @@ photoEditorColorButtonBorderFg: mediaviewCaptionFg;
 photoEditorColorPaletteItemSize: 20px;
 photoEditorColorPaletteGap: 6px;
 photoEditorColorPaletteSelectionWidth: 2px;
-photoEditorColorPaletteSelectionFg: mediaviewCaptionFg;
 photoEditorColorPalettePlusLine: 2px;
 photoEditorColorPalettePlusFg: mediaviewCaptionFg;
 
@@ -135,9 +204,9 @@ photoEditorBlurSizeMultiplier: 3.0;
 photoEditorBlurPreviewOpacity: 0.25;
 photoEditorBlurRadius: 20;
 
-photoEditorBrushSizeControlLeftSkip: 0px;
+photoEditorBrushSizeControlLeftSkip: -3px;
 photoEditorBrushSizeControlHeight: 280px;
-photoEditorBrushSizeControlCollapsedWidth: 2px;
+photoEditorBrushSizeControlCollapsedWidth: 6px;
 photoEditorBrushSizeControlExpandedTopWidth: 25px;
 photoEditorBrushSizeControlExpandedBottomWidth: 4px;
 photoEditorBrushSizeControlExpandShift: 14px;
@@ -148,3 +217,272 @@ photoEditorCropPointSize: 10px;
 photoEditorCropMinSize: 20px;
 
 photoEditorItemHandleSize: 10px;
+photoEditorStickyTrigger: 12px;
+photoEditorStickyLineWidth: 2px;
+
+photoEditorKeysButton: IconButton(photoEditorRotateButton) {
+	icon: icon {{ "photo_editor/keyboard", photoEditorButtonIconFg }};
+	iconOver: icon {{ "photo_editor/keyboard", photoEditorButtonIconFgOver }};
+}
+photoEditorKeysButtonLeft: 16px;
+photoEditorKeysMenuSkip: 6px;
+photoEditorKeysMenu: PopupMenu(photoEditorCropRatioMenu) {
+	scrollPadding: margins(0px, 4px, 0px, 4px);
+	menu: Menu(mediaviewMenu) {
+		widthMin: 220px;
+		widthMax: 600px;
+		itemPadding: margins(14px, 8px, 14px, 8px);
+		arrow: photoEditorMenuSubmenuArrow;
+	}
+}
+photoEditorKeysTitleStyle: TextStyle(semiboldTextStyle) {
+	font: font(12px semibold);
+}
+photoEditorKeysTitleFg: groupCallMemberNotJoinedStatus;
+photoEditorKeysTitleSkip: 6px;
+photoEditorKeysRowSkip: 6px;
+photoEditorKeysCapStyle: TextStyle(semiboldTextStyle) {
+	font: font(12px semibold);
+}
+photoEditorKeysCapHeight: 20px;
+photoEditorKeysCapMinWidth: 22px;
+photoEditorKeysCapMaxWidth: 120px;
+photoEditorKeysCapPadding: 6px;
+photoEditorKeysCapRadius: 4px;
+photoEditorKeysCapSkip: 4px;
+photoEditorKeysCapBg: groupCallMenuBgOver;
+photoEditorKeysCapBorder: groupCallMemberNotJoinedStatus;
+photoEditorKeysCapFg: groupCallMembersFg;
+photoEditorKeysTextSkip: 12px;
+photoEditorKeysTextWidth: 360px;
+photoEditorKeysTextMinWidth: 100px;
+photoEditorKeysTextFg: groupCallMembersFg;
+
+photoEditorAudioDiscSkip: 12px;
+photoEditorVideoLayerIconBody: icon {{ "photo_editor/video_locked-24x24", photoEditorButtonIconFg }};
+photoEditorVideoLayerIconBodyOver: icon {{ "photo_editor/video_locked-24x24", photoEditorButtonIconFgOver }};
+photoEditorVideoLayerIconBadge: icon {{ "photo_editor/video_locked_badge-24x24", photoEditorButtonIconFg }};
+photoEditorVideoLayerIconBadgeOver: icon {{ "photo_editor/video_locked_badge-24x24", photoEditorButtonIconFgOver }};
+photoEditorVideoLayerIconActive: icon {{ "photo_editor/video_unlocked-24x24", photoEditorButtonIconFgActive }};
+photoEditorMenuDelete: icon {{ "menu/delete", mediaviewMenuFg }};
+photoEditorMediaMenu: PopupMenu(photoEditorCropRatioMenu) {
+	scrollPadding: margins(0px, 3px, 0px, 8px);
+	menu: Menu(mediaviewMenu) {
+		widthMin: 210px;
+		arrow: photoEditorMenuSubmenuArrow;
+	}
+}
+photoEditorAudioVolumeItem: Menu(mediaviewMenu) {
+	itemBgOver: groupCallMenuBg;
+	arrow: photoEditorMenuSubmenuArrow;
+}
+photoEditorAudioVolumePadding: margins(15px, 6px, 17px, 5px);
+photoEditorAudioVolumeMargin: margins(54px, 0px, 17px, 0px);
+
+photoEditorAudioTimelineBarWidth: 2px;
+photoEditorAudioTimelineBarSkip: 3px;
+photoEditorAudioTimelineBarMin: 1px;
+photoEditorAudioTimelineBarRatio: 0.6;
+photoEditorAudioTimelineBarOpacity: 0.4;
+photoEditorAudioTimelineIcon: 13px;
+photoEditorAudioTimelineIconSkip: 3px;
+photoEditorAudioTimelineDotSkip: 10px;
+photoEditorAudioTimelineDotRadius: 1px;
+photoEditorAudioTimelineTextSkip: 12px;
+photoEditorAudioTimelineFade: 8px;
+photoEditorAudioTimelineAuthorFont: font(12px semibold);
+photoEditorAudioTimelineFont: font(12px);
+photoEditorTrimShortestIconSize: 24px;
+
+videoTimelineStripHeight: 54px;
+videoTimelineLabelHeight: 18px;
+// Wide enough to hold the cover dot without it touching either side.
+videoTimelineLabelSkip: 17px;
+videoTimelineTrimStripHeight: 32px;
+videoTimelineTrimLabelSkip: 10px;
+videoTimelineDotSize: 5px;
+videoTimelineDotActiveSize: 9px;
+videoTimelineDotSkip: 2px;
+videoTimelineDotFg: callAnswerBg;
+videoTimelineRadius: 6px;
+videoTimelineHandleWidth: 11px;
+videoTimelineHandleMinWidth: 4px;
+videoTimelineHandleGripWidth: 2px;
+videoTimelineHandleGripHeight: 16px;
+videoTimelineHandleHitSlop: 12px;
+videoTimelinePlayheadWidth: 3px;
+videoTimelinePlayheadOutline: 1px;
+videoTimelinePlayheadOverflow: 5px;
+videoTimelineFg: mediaviewControlFg;
+videoTimelineDimBg: mediaviewCaptionBg;
+videoTimelinePlaceholderBg: mediaviewPipPlaybackInactive;
+videoTimelineDurationFg: mediaviewCaptionFg;
+videoTimelineSizeFg: mediaviewCaptionFg;
+videoTimelineSizeSkip: 12px;
+videoTimelineScrollHeight: 2px;
+videoTimelineScrollSkip: 3px;
+videoTimelineScrollMinWidth: 16px;
+videoTimelineOverviewSelectionHeight: 3px;
+videoTimelineOverviewFg: windowBgActive;
+videoTimelineHintSkip: 4px;
+videoTimelineHintWidth: 18px;
+videoTimelineHintHeight: 20px;
+videoTimelineHintRadius: 6px;
+videoTimelineHintStroke: 2px;
+videoTimelineHintArrowWidth: 5px;
+videoTimelineHintArrowHeight: 10px;
+videoTimelineDurationStyle: TextStyle(defaultTextStyle) {
+	font: font(12px semibold);
+}
+videoTimelineDurationFieldSkip: 4px;
+videoTimelineDurationField: InputField(defaultInputField) {
+	textBg: transparent;
+	textFg: videoTimelineDurationFg;
+	textMargins: margins(0px, 0px, 0px, 0px);
+	border: 0px;
+	borderActive: 0px;
+	style: videoTimelineDurationStyle;
+}
+
+videoEditorGifButton: IconButton(photoEditorRotateButton) {
+	icon: icon {{ "photo_editor/gif", photoEditorButtonIconFg }};
+	iconOver: icon {{ "photo_editor/gif", photoEditorButtonIconFgOver }};
+}
+videoEditorGifIconActive: icon {
+	{ "photo_editor/gif", photoEditorButtonIconFgActive }
+};
+videoEditorGifTooltipMaxWidth: 320px;
+
+videoQualitySliderDotSize: 7px;
+videoQualitySliderDotActiveSize: 11px;
+videoQualitySliderLineWidth: 2px;
+videoQualitySliderLineGap: 4px;
+videoQualitySliderLabelSkip: 5px;
+videoQualitySliderSideSkip: 18px;
+videoQualitySliderFg: mediaviewPipPlaybackInactive;
+videoQualitySliderActiveFg: mediaviewControlFg;
+videoQualitySliderLabelFg: mediaviewCaptionFg;
+videoQualitySliderLabelActiveFg: mediaviewControlFg;
+videoQualitySliderStyle: TextStyle(defaultTextStyle) {
+	font: font(12px semibold);
+}
+// videoQualitySliderDotActiveSize + videoQualitySliderLabelSkip + font height
+videoQualitySliderHeight: 32px;
+
+videoEditorTimelineTop: 10px;
+photoEditorTimelineSkip: 6px;
+videoEditorHintSkip: 8px;
+videoEditorQualitySkip: 6px;
+videoEditorBarSkip: 12px;
+videoEditorBarBottomSkip: 16px;
+videoEditorContentSkip: 20px;
+videoEditorHint: FlatLabel(defaultFlatLabel) {
+	textFg: mediaviewCaptionFg;
+	align: align(top);
+}
+
+videoEditorBubbleSize: 62px;
+videoEditorBubbleSkip: 8px;
+videoEditorBubbleBorder: 2px;
+videoEditorFlashFg: mediaviewControlFg;
+videoEditorPlayIcon: icon {{ "player/player_play", mediaviewControlFg }};
+videoEditorPlayBadgeSize: 68px;
+videoEditorPlayBadgeBg: mediaviewCaptionBg;
+videoEditorAbout: FlatLabel(photoEditorAbout) {
+}
+videoEditorAboutMargin: margins(10px, 10px, 10px, 0px);
+videoEditorBarButtonRippleSkip: 5px;
+videoEditorCaptionSkip: 8px;
+
+storyCaptionBg: storiesComposeBg;
+storyCaptionRadius: 21px;
+storyCaptionHeightMin: 42px;
+storyCaptionEmojiLeft: 0px;
+storyCaptionFieldSkip: 2px;
+storyCaptionPeriodSize: 42px;
+storyCaptionPeriodRipple: 36px;
+storyCaptionPeriodDiameter: 21px;
+storyCaptionPeriodStroke: 2px;
+storyCaptionPeriodFg: storiesComposeWhiteText;
+storyCaptionPeriodFont: font(11px semibold);
+storyCaptionField: InputField(defaultInputField) {
+	style: boxTextStyle;
+	textMargins: margins(0px, 0px, 0px, 0px);
+	textAlign: align(left);
+	textFg: storiesComposeWhiteText;
+	textBg: transparent;
+	textBgActive: transparent;
+	heightMin: 20px;
+	heightMax: 108px;
+	placeholderFg: storiesComposeGrayText;
+	placeholderFgActive: storiesComposeGrayText;
+	placeholderFgError: storiesComposeGrayText;
+	placeholderMargins: margins(2px, 0px, 2px, 0px);
+	placeholderAlign: align(topleft);
+	placeholderScale: 0.;
+	placeholderFont: boxTextFont;
+	placeholderShift: -50px;
+	border: 0px;
+	borderActive: 0px;
+	duration: 100;
+	menu: storiesPopupMenu;
+}
+storyCaptionEmoji: EmojiButton(storiesAttachEmoji) {
+	bg: transparent;
+	lineFgOver: storiesComposeWhiteText;
+	inner: IconButton(storiesAttachEmojiInner) {
+		icon: icon {{ "chat/input_smile_face", storiesComposeGrayIcon }};
+		iconOver: icon {{ "chat/input_smile_face", storiesComposeWhiteText }};
+		rippleAreaPosition: point(0px, 0px);
+		rippleAreaSize: 42px;
+	}
+}
+storyCaptionRound: IconButton(storiesAttach) {
+	icon: icon {{ "chat/input_video", storiesComposeGrayIcon }};
+	iconOver: icon {{ "chat/input_video", storiesComposeWhiteText }};
+	rippleAreaPosition: point(0px, 0px);
+	rippleAreaSize: 42px;
+}
+storyRecordDotLeft: 21px;
+storyRecordDotRadius: 5px;
+storyRecordDotFg: attentionButtonFg;
+storyRecordTimerLeft: 33px;
+storyRecordFont: font(15px semibold);
+storyRecordTimerFg: storiesComposeWhiteText;
+storyRecordCancelPadding: 12px;
+storyRecordCancelFg: storiesComposeGrayText;
+storyRecordButtonRadius: 20px;
+storyRecordButtonLevelRadius: 15px;
+storyRecordButtonMaxRadius: 27px;
+storyRecordButtonBg: storiesComposeBlue;
+storyRecordButtonFg: storiesComposeWhiteText;
+storyRecordStopSize: 10px;
+storyRecordStopRadius: 3px;
+storyRecordMinorBlobMinRadius: 35px;
+storyRecordMinorBlobMaxRadius: 42px;
+storyRecordMajorBlobMinRadius: 35px;
+storyRecordMajorBlobMaxRadius: 40px;
+
+photoEditorMessageReferenceWidth: 600px;
+photoEditorLinkPreviewMargin: margins(24px, 12px, 24px, 6px);
+photoEditorLinkPreviewMaxHeight: 320px;
+photoEditorLinkPreviewPadding: 12px;
+photoEditorLinkPillIcon: icon {{ "photo_editor/link", windowFg }};
+photoEditorLocationPillIcon: icon {{ "chat/filled_location", windowFg }};
+photoEditorLinkThemeSize: 36px;
+photoEditorLinkThemeIconSize: 28px;
+photoEditorLinkThemeSkip: 6px;
+photoEditorLinkThemeBg: mediaviewCaptionBg;
+photoEditorLinkLoadingRadius: bubbleRadiusLarge;
+photoEditorLinkLoadingPadding: margins(12px, 11px, 12px, 11px);
+photoEditorLinkLoadingLine: 10px;
+photoEditorLinkLoadingSkip: 8px;
+photoEditorLinkLoadingQuote: 3px;
+photoEditorLinkLoadingQuoteSkip: 8px;
+photoEditorEnhanceTitleMinSize: 16px;
+photoEditorEnhanceTitleMaxSize: 36px;
+photoEditorEnhanceValueMinSize: 30px;
+photoEditorEnhanceValueMaxSize: 60px;
+photoEditorEnhanceShadowShift: 2px;
+photoEditorEnhanceShadow: mediaviewControlBg;
+photoEditorEnhanceFg: windowFgActive;

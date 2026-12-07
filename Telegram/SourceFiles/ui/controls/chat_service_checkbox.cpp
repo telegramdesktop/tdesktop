@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "ui/widgets/checkbox.h"
 #include "ui/painter.h"
+
 #include "styles/style_layers.h"
 
 #include <QCoreApplication>
@@ -109,7 +110,7 @@ void ServiceCheck::Generator::FillFrame(
 	Expects(index >= 0 && index < count);
 
 	auto p = QPainter(&image);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 
 	p.translate(index * st->diameter, 0);
 	const auto progress = index / float64(count - 1);
@@ -251,7 +252,7 @@ void SetupBackground(not_null<Checkbox*> checkbox, Fn<QColor()> bg) {
 		return color.alpha() > 0;
 	}) | rpl::on_next([=](const QColor &color) {
 		auto p = QPainter(checkbox);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
 		p.setBrush(color);
 		const auto radius = checkbox->height() / 2.;

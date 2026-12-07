@@ -8,6 +8,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/qt/qt_compare.h"
+#include "base/basic_types.h"
+
+#include <variant>
+
+namespace tl {
+template <typename bare>
+class boxed;
+} // namespace tl
+
+class MTPreaction;
+using MTPReaction = tl::boxed<MTPreaction>;
+using DocumentId = uint64;
 
 namespace Data {
 
@@ -73,6 +85,7 @@ struct HashtagWithUsername {
 	QStringView query);
 
 [[nodiscard]] QString ReactionEntityData(const ReactionId &id);
+[[nodiscard]] ReactionId ReactionFromEntityData(QStringView data);
 
 [[nodiscard]] ReactionId ReactionFromMTP(const MTPReaction &reaction);
 [[nodiscard]] MTPReaction ReactionToMTP(ReactionId id);

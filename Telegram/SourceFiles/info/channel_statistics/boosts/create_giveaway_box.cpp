@@ -18,41 +18,40 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/channel_statistics/boosts/giveaway/giveaway_type_row.h"
 #include "info/channel_statistics/boosts/giveaway/select_countries_box.h"
 #include "info/channel_statistics/boosts/info_boosts_widget.h"
+#include "info/statistics/info_statistics_list_controllers.h"
 #include "info/info_controller.h"
 #include "info/info_memento.h"
-#include "info/statistics/info_statistics_list_controllers.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "payments/payments_checkout_process.h" // Payments::CheckoutProcess
 #include "payments/payments_form.h" // Payments::InvoicePremiumGiftCode
-#include "settings/settings_common.h"
 #include "settings/sections/settings_premium.h" // Settings::ShowPremium
+#include "settings/settings_common.h"
 #include "ui/boxes/choose_date_time.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/effects/credits_graphics.h"
 #include "ui/effects/premium_graphics.h"
 #include "ui/effects/premium_top_bar.h"
 #include "ui/layers/generic_box.h"
-#include "ui/painter.h"
-#include "ui/rect.h"
 #include "ui/text/format_values.h"
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
-#include "ui/vertical_list.h"
+#include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/continuous_sliders.h"
-#include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/labels.h"
 #include "ui/wrap/slide_wrap.h"
+#include "ui/painter.h"
+#include "ui/rect.h"
 #include "ui/ui_utility.h"
+#include "ui/vertical_list.h"
+
 #include "styles/style_color_indices.h"
 #include "styles/style_credits.h"
 #include "styles/style_giveaway.h"
 #include "styles/style_info.h"
 #include "styles/style_layers.h"
-#include "styles/style_premium.h"
 #include "styles/style_settings.h"
-#include "styles/style_statistics.h"
 
 #include <xxhash.h> // XXH64.
 
@@ -469,6 +468,33 @@ void CreateGiveawayBox(
 			return w.users;
 		}) | ranges::to_vector;
 	};
+	const auto creditsIndexValue = [=] {
+		return rpl::single(
+			creditsGroup->current()
+		) | rpl::then(creditsGroup->changes());
+	};
+	const auto boostsValue = [=]() -> rpl::producer<int> {
+		if (prepaid && prepaid->boosts) {
+			return rpl::single(prepaid->boosts);
+		}
+		return rpl::combine(
+			state->typeValue.value(),
+			hideSpecificUsersOn(),
+			state->sliderValue.value(),
+			creditsIndexValue()
+		) | rpl::map([=](
+				GiveawayType type,
+				bool random,
+				int quantity,
+				int creditsIndex) {
+			return (type == GiveawayType::Credits)
+				? creditsOption(creditsIndex).yearlyBoosts
+				: (state->apiOptions.giveawayBoostsPerPremium()
+					* (random
+						? quantity
+						: int(state->selectedToAward.size())));
+		});
+	};
 	const auto creditsTypeWrap = contentWrap->entity()->add(
 		object_ptr<Ui::VerticalLayout>(contentWrap->entity()));
 	const auto fillCreditsTypeWrap = [=] {
@@ -535,11 +561,7 @@ void CreateGiveawayBox(
 		rightLabel->show();
 
 		rpl::combine(
-			tr::lng_giveaway_quantity(
-				lt_count,
-				creditsGroup->value() | rpl::map([=](int i) -> float64 {
-					return creditsOption(i).yearlyBoosts;
-				})),
+			tr::lng_giveaway_quantity(lt_count, boostsValue() | tr::to_count()),
 			title->positionValue(),
 			content->geometryValue()
 		) | rpl::on_next([=](QString s, const QPoint &p, QRect) {
@@ -743,12 +765,7 @@ void CreateGiveawayBox(
 		floatLabel->show();
 
 		rpl::combine(
-			tr::lng_giveaway_quantity(
-				lt_count,
-				state->sliderValue.value(
-				) | rpl::map([=](int v) -> float64 {
-					return state->apiOptions.giveawayBoostsPerPremium() * v;
-				})),
+			tr::lng_giveaway_quantity(lt_count, boostsValue() | tr::to_count()),
 			title->positionValue(),
 			sliderContainer->geometryValue()
 		) | rpl::on_next([=](QString s, const QPoint &p, QRect) {
@@ -821,7 +838,7 @@ void CreateGiveawayBox(
 			const auto &values = isCredits
 				? creditsOptionWinners(credits)
 				: availablePresets;
-			const auto count = values.size();
+			const auto count = int(values.size());
 			if (count <= 1) {
 				return;
 			}
@@ -889,12 +906,7 @@ void CreateGiveawayBox(
 			? tr::lng_giveaway_channels_this_group
 			: tr::lng_giveaway_channels_this)(
 				lt_count,
-				state->sliderValue.value(
-				) | rpl::map([=](int v) -> float64 {
-					return (prepaid && prepaid->boosts)
-						? prepaid->boosts
-						: (state->apiOptions.giveawayBoostsPerPremium() * v);
-				})));
+				boostsValue() | tr::to_count()));
 
 		using IconType = Settings::IconType;
 		Settings::AddButtonWithIcon(
@@ -971,7 +983,8 @@ void CreateGiveawayBox(
 				Ui::SelectCountriesBox,
 				state->countriesValue.current(),
 				std::move(done),
-				std::move(error)));
+				std::move(error),
+				Countries::Naming::Default));
 		};
 
 		const auto createCallback = [=](GiveawayType type) {
@@ -1352,23 +1365,7 @@ void CreateGiveawayBox(
 				hideSpecificUsersOn(),
 				tr::lng_giveaway_start(),
 				tr::lng_giveaway_award()),
-			(prepaid && prepaid->boosts)
-				? rpl::single(prepaid->boosts) | rpl::type_erased
-				: rpl::conditional(
-					state->typeValue.value(
-					) | rpl::map(rpl::mappers::_1 == GiveawayType::Credits),
-					creditsGroup->value() | rpl::map([=](int v) {
-						return creditsOption(v).yearlyBoosts;
-					}),
-					rpl::combine(
-						state->sliderValue.value(),
-						hideSpecificUsersOn()
-					) | rpl::map([=](int value, bool random) -> int {
-						return state->apiOptions.giveawayBoostsPerPremium()
-							* (random
-								? value
-								: int(state->selectedToAward.size()));
-					})),
+			boostsValue(),
 			state->confirmButtonBusy.value() | rpl::map(!rpl::mappers::_1));
 
 		{

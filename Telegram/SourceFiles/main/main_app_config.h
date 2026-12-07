@@ -7,8 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "mtproto/sender.h"
 #include "base/algorithm.h"
+#include "mtproto/sender.h"
 
 namespace Ui {
 struct ColorIndicesCompressed;
@@ -22,6 +22,12 @@ struct StarsColoring;
 namespace Main {
 
 class Account;
+
+enum class GiftResaleFilterMode : uchar {
+	Default,
+	Visible,
+	Hidden,
+};
 
 class AppConfig final {
 public:
@@ -84,14 +90,13 @@ public:
 	[[nodiscard]] float64 currencyWithdrawRate() const;
 	[[nodiscard]] float64 starsSellRate() const;
 	[[nodiscard]] float64 currencySellRate() const;
+	[[nodiscard]] bool starsSpendTopupInvoiceDisabled() const;
 	[[nodiscard]] bool paidMessagesAvailable() const;
 	[[nodiscard]] int paidMessageStarsMax() const;
 	[[nodiscard]] int paidMessageCommission() const;
 	[[nodiscard]] int paidMessageChannelStarsDefault() const;
 
 	[[nodiscard]] int pinnedGiftsLimit() const;
-	[[nodiscard]] int giftCollectionsLimit() const;
-	[[nodiscard]] int giftCollectionGiftsLimit() const;
 
 	[[nodiscard]] bool callsDisabledForSession() const;
 	[[nodiscard]] int confcallSizeLimit() const;
@@ -103,9 +108,15 @@ public:
 	[[nodiscard]] int64 giftResaleNanoTonMin() const;
 	[[nodiscard]] int64 giftResaleNanoTonMax() const;
 	[[nodiscard]] int giftResaleNanoTonThousandths() const;
+	[[nodiscard]] bool giftResaleFragmentEnabled() const;
+	[[nodiscard]] GiftResaleFilterMode giftResaleTonFilter() const;
+	[[nodiscard]] GiftResaleFilterMode giftResaleStarsFilter() const;
+	[[nodiscard]] bool giftOnchainOffersEnabled() const;
 
 	[[nodiscard]] int pollOptionsLimit() const;
 	[[nodiscard]] int pollAnswerDeletePeriod() const;
+	[[nodiscard]] int pollCountriesMax() const;
+	[[nodiscard]] QString phoneCountryIso2() const;
 	[[nodiscard]] int todoListItemsLimit() const;
 	[[nodiscard]] int todoListTitleLimit() const;
 	[[nodiscard]] int todoListItemTextLimit() const;
@@ -125,8 +136,16 @@ public:
 	[[nodiscard]] int ageVerifyMinAge() const;
 	[[nodiscard]] QString ageVerifyBotUsername() const;
 
-	[[nodiscard]] int storiesAlbumsLimit() const;
+	[[nodiscard]] QString oldWalletBotUsername() const;
+	[[nodiscard]] bool walletAvailable() const;
+
+	[[nodiscard]] QString speechToText() const;
+
 	[[nodiscard]] int storiesAlbumLimit() const;
+	[[nodiscard]] bool storiesPostingAvailable() const;
+	[[nodiscard]] bool storiesPostingPremiumOnly() const;
+	[[nodiscard]] bool storiesEntitiesPremiumOnly() const;
+	[[nodiscard]] bool storiesEntitiesAvailable() const;
 
 	[[nodiscard]] int groupCallMessageLengthLimit() const;
 	[[nodiscard]] TimeId groupCallMessageTTL() const;
@@ -138,17 +157,11 @@ public:
 	[[nodiscard]] int64 stakeDiceNanoTonMax() const;
 	[[nodiscard]] std::vector<int64> stakeDiceNanoTonSuggested() const;
 
-	struct AiComposeStyle {
-		QString type;
-		DocumentId emojiId = 0;
-		QString title;
-	};
-	[[nodiscard]] std::vector<AiComposeStyle> aiComposeStyles() const;
-
 	using StarsColoring = Calls::Group::Ui::StarsColoring;
 	[[nodiscard]] std::vector<StarsColoring> groupCallColorings() const;
 
 	[[nodiscard]] std::vector<std::vector<int>> craftAttributePermilles() const;
+	[[nodiscard]] bool craftMintedFirstSource() const;
 
 	void refresh(bool force = false);
 
@@ -200,7 +213,6 @@ private:
 
 	std::vector<QString> _startRefPrefixes;
 
-	mutable std::optional<std::vector<AiComposeStyle>> _aiComposeStyles;
 	mutable std::vector<StarsColoring> _groupCallColorings;
 
 	crl::time _lastFrozenRefresh = 0;

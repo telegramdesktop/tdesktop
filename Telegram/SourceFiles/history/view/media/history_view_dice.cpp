@@ -7,16 +7,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_dice.h"
 
-#include "data/data_session.h"
 #include "chat_helpers/stickers_dice_pack.h"
+#include "data/data_session.h"
+#include "history/view/history_view_element.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
 #include "history/history_item_helpers.h"
-#include "history/view/history_view_element.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
-#include "styles/style_chat.h"
 
 namespace HistoryView {
 namespace {
@@ -75,19 +74,22 @@ void Dice::updateOutcomeMessage() {
 		? forwarded->originalHiddenSenderInfo->name
 		: from->name();
 	const auto out = (item->out() || from->isSelf()) && !forwarded;
-	const auto won = (_outcomeNanoTon - _outcomeStakeNanoTon);
+	const auto won = (_outcomeNanoTon > 0);
+	const auto displayNano = won ? _outcomeNanoTon : _outcomeStakeNanoTon;
 	const auto amount = tr::marked(QString::fromUtf8("\xf0\x9f\x92\x8e")
 		+ " "
-		+ QString::number(std::abs(won) / 1e9));
+		+ QString::number(displayNano / 1e9).replace(
+			'.',
+			QLocale().decimalPoint()));
 	const auto text = out
-		? (won >= 0
+		? (won
 			? tr::lng_action_stake_game_won_you
 			: tr::lng_action_stake_game_lost_you)(
 				tr::now,
 				lt_amount,
 				amount,
 				tr::marked)
-		: (won >= 0
+		: (won
 			? tr::lng_action_stake_game_won
 			: tr::lng_action_stake_game_lost)(
 				tr::now,

@@ -7,10 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_add_poll_option.h"
 
-#include "history/view/history_view_element.h"
-#include "history/view/history_view_element_overlay.h"
-#include "history/view/media/history_view_media.h"
-#include "history/view/media/menu/history_view_poll_menu.h"
 #include "api/api_polls.h"
 #include "apiwrap.h"
 #include "base/event_filter.h"
@@ -18,26 +14,37 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/tabbed_selector.h"
 #include "core/file_utilities.h"
 #include "core/ui_integration.h"
+#include "data/stickers/data_custom_emoji.h"
 #include "data/data_peer.h"
 #include "data/data_poll.h"
-#include "data/data_user.h"
 #include "data/data_session.h"
-#include "data/stickers/data_custom_emoji.h"
+#include "data/data_user.h"
+#include "data/data_web_page.h"
+#include "history/view/controls/history_view_webpage_processor.h"
+#include "history/view/media/menu/history_view_poll_menu.h"
+#include "history/view/media/history_view_media.h"
+#include "history/view/history_view_element.h"
+#include "history/view/history_view_element_overlay.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
+#include "poll/poll_link_box.h"
+#include "poll/poll_link_thumbnail.h"
 #include "poll/poll_media_upload.h"
 #include "ui/chat/attach/attach_prepare.h"
-#include "ui/dynamic_thumbnails.h"
 #include "ui/chat/chat_style.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/fields/input_field.h"
-#include "ui/widgets/popup_menu.h"
+#include "ui/layers/generic_box.h"
+#include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/popup_menu.h"
+#include "ui/dynamic_thumbnails.h"
 #include "window/section_widget.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_menu_icons.h"
@@ -45,6 +52,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace HistoryView {
 namespace {
+
+[[nodiscard]] int EmojiOverflowLeft() {
+	return std::max(
+		(st::historyPollAddOptionEmoji.width
+			- st::historyPollRadio.diameter) / 2,
+		0);
+}
 
 class AddPollOptionWidget final : public Ui::RpWidget {
 public:
@@ -68,6 +82,11 @@ private:
 	void setupAttach();
 	void showStickerPanel();
 	void subscribeToPollUpdates();
+	void chooseLink();
+	void resolveLink(QString url);
+	void applyResolvedWebPage(not_null<WebPageData*> page);
+	void subscribeToWebPageUpdates(not_null<WebPageData*> page);
+	void clearMedia();
 	[[nodiscard]] static QString mapErrorToText(const QString &error);
 
 	const not_null<PollData*> _poll;
@@ -83,6 +102,8 @@ private:
 	base::unique_qptr<Ui::PopupMenu> _mediaMenu;
 	std::unique_ptr<PollMediaUpload::PollMediaUploader> _uploader;
 	std::shared_ptr<PollMediaUpload::PollMediaState> _mediaState;
+	std::shared_ptr<HistoryView::Controls::WebpageResolver> _webpageResolver;
+	rpl::lifetime _webpageLifetime;
 
 	rpl::event_stream<> _submittedEvents;
 	rpl::event_stream<> _cancelledEvents;
@@ -99,7 +120,9 @@ AddPollOptionWidget::AddPollOptionWidget(
 , _itemId(itemId)
 , _controller(controller)
 , _session(&controller->session())
-, _mediaState(std::make_shared<PollMediaUpload::PollMediaState>()) {
+, _mediaState(std::make_shared<PollMediaUpload::PollMediaState>())
+, _webpageResolver(
+	std::make_shared<HistoryView::Controls::WebpageResolver>(_session)) {
 	const auto item = _session->data().message(_itemId);
 	const auto peer = item ? item->history()->peer.get() : nullptr;
 	if (peer) {
@@ -144,10 +167,15 @@ void AddPollOptionWidget::setupField() {
 	const auto attach = _attach;
 	sizeValue(
 	) | rpl::on_next([field, emoji, attach](QSize size) {
-		field->setGeometry(0, 0, size.width(), size.height());
+		const auto overflow = EmojiOverflowLeft();
+		field->setGeometry(
+			overflow,
+			0,
+			size.width() - overflow,
+			size.height());
 		const auto bsize = st::historyPollAddOptionButtonSize;
 		const auto by = (size.height() - bsize) / 2;
-		emoji->moveToLeft(st::historyPollAddOptionEmojiLeft, by);
+		emoji->moveToLeft(0, by);
 		attach->moveToRight(0, by, size.width());
 	}, _field->lifetime());
 
@@ -242,7 +270,7 @@ void AddPollOptionWidget::setupAttach() {
 					_mediaState,
 					std::move(list));
 			},
-			.remove = [=] { _uploader->clearMedia(_mediaState); },
+			.remove = [=] { clearMedia(); },
 		})) {
 			return;
 		}
@@ -263,9 +291,95 @@ void AddPollOptionWidget::setupAttach() {
 			tr::lng_chat_intro_choose_sticker(tr::now),
 			[=] { showStickerPanel(); },
 			&st::menuIconStickers);
+		_mediaMenu->addAction(
+			tr::lng_polls_create_option_link(tr::now),
+			[=] { chooseLink(); },
+			&st::menuIconLink);
 		_mediaMenu->popup(QCursor::pos());
 	});
 	_uploader->installDropToField(_field, _mediaState, false);
+}
+
+void AddPollOptionWidget::chooseLink() {
+	const auto initial = _mediaState->media.url;
+	const auto callback = crl::guard(this, [=](QString url) {
+		auto pollMedia = PollMedia();
+		pollMedia.url = url;
+		_uploader->setMedia(
+			_mediaState,
+			pollMedia,
+			Poll::MakeLinkThumbnail(),
+			false);
+		resolveLink(url);
+	});
+	const auto box = _controller->show(Box(
+		Poll::AddPollOptionLinkBox,
+		initial,
+		callback));
+	if (const auto raw = box.get()) {
+		raw->boxClosing(
+		) | rpl::on_next(crl::guard(this, [this] {
+			_field->setFocus();
+		}), raw->lifetime());
+	}
+}
+
+void AddPollOptionWidget::applyResolvedWebPage(
+		not_null<WebPageData*> page) {
+	auto pollMedia = PollMedia();
+	pollMedia.webpage = page;
+	pollMedia.url = page->url.isEmpty()
+		? _mediaState->media.url
+		: page->url;
+	auto thumb = page->photo
+		? Ui::MakePhotoThumbnailCenterCrop(page->photo, FullMsgId())
+		: Poll::MakeLinkThumbnail();
+	const auto rounded = (page->photo != nullptr);
+	_uploader->setMedia(_mediaState, pollMedia, std::move(thumb), rounded);
+}
+
+void AddPollOptionWidget::subscribeToWebPageUpdates(
+		not_null<WebPageData*> page) {
+	_session->data().webPageUpdates(
+	) | rpl::filter([=](not_null<WebPageData*> updated) {
+		return (updated == page) && (_mediaState->media.webpage == page);
+	}) | rpl::on_next([=] {
+		applyResolvedWebPage(page);
+	}, _webpageLifetime);
+}
+
+void AddPollOptionWidget::resolveLink(QString url) {
+	_webpageLifetime.destroy();
+	const auto token = _mediaState->token;
+	const auto apply = [=](const QString &resolvedUrl) {
+		if (_mediaState->token != token || resolvedUrl != url) {
+			return;
+		}
+		const auto cached = _webpageResolver->lookup(url);
+		if (!cached || !*cached) {
+			return;
+		}
+		const auto page = *cached;
+		applyResolvedWebPage(page);
+		subscribeToWebPageUpdates(page);
+	};
+	if (const auto cached = _webpageResolver->lookup(url)) {
+		if (*cached) {
+			applyResolvedWebPage(*cached);
+			subscribeToWebPageUpdates(*cached);
+		}
+		return;
+	}
+	_webpageResolver->resolved(
+	) | rpl::filter([=](const QString &resolvedUrl) {
+		return (resolvedUrl == url) && (_mediaState->token == token);
+	}) | rpl::take(1) | rpl::on_next(apply, _webpageLifetime);
+	_webpageResolver->request(url);
+}
+
+void AddPollOptionWidget::clearMedia() {
+	_webpageLifetime.destroy();
+	_uploader->clearMedia(_mediaState);
 }
 
 void AddPollOptionWidget::showStickerPanel() {
@@ -328,8 +442,13 @@ void AddPollOptionWidget::subscribeToPollUpdates() {
 }
 
 void AddPollOptionWidget::triggerSubmit() {
-	const auto text = _field->getLastText().trimmed();
-	if (text.isEmpty()) {
+	const auto textWithTags = _field->getTextWithAppliedMarkdown();
+	auto fullText = TextWithEntities{
+		textWithTags.text,
+		TextUtilities::ConvertTextTagsToEntities(textWithTags.tags),
+	};
+	TextUtilities::Trim(fullText);
+	if (fullText.text.isEmpty()) {
 		return;
 	}
 	if (int(_poll->answers.size())
@@ -345,7 +464,7 @@ void AddPollOptionWidget::triggerSubmit() {
 	const auto media = _mediaState ? _mediaState->media : PollMedia();
 	_session->api().polls().addAnswer(
 		_itemId,
-		{ text },
+		fullText,
 		media,
 		[=] { _submittedEvents.fire({}); },
 		[=](QString error) {
@@ -368,10 +487,11 @@ QString AddPollOptionWidget::mapErrorToText(const QString &error) {
 }
 
 void AddPollOptionWidget::updatePosition(QPoint topLeft, int w) {
+	const auto overflow = EmojiOverflowLeft();
 	setGeometry(
-		topLeft.x(),
+		topLeft.x() - overflow,
 		topLeft.y() + st::historyPollAddOptionTop,
-		w,
+		w + overflow,
 		st::historyPollAddOptionField.heightMin);
 }
 

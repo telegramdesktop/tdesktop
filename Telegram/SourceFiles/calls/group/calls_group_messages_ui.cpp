@@ -21,9 +21,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/stickers/data_custom_emoji.h"
 #include "data/stickers/data_stickers.h"
 #include "data/data_document.h"
-#include "data/data_peer.h"
-#include "data/data_message_reactions.h"
 #include "data/data_message_reaction_id.h"
+#include "data/data_message_reactions.h"
+#include "data/data_peer.h"
 #include "data/data_session.h"
 #include "lang/lang_keys.h"
 #include "main/main_app_config.h"
@@ -38,8 +38,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/custom_emoji_text_badge.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/fields/input_field.h"
-#include "ui/widgets/menu/menu_item_base.h"
 #include "ui/widgets/menu/menu_action.h"
+#include "ui/widgets/menu/menu_item_base.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/elastic_scroll.h"
 #include "ui/widgets/popup_menu.h"
@@ -47,13 +47,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
 #include "ui/userpic_view.h"
+
 #include "styles/style_calls.h"
-#include "styles/style_chat_helpers.h"
 #include "styles/style_chat.h"
+#include "styles/style_chat_helpers.h"
 #include "styles/style_credits.h"
 #include "styles/style_info_levels.h"
 #include "styles/style_media_view.h"
 #include "styles/style_menu_icons.h"
+#include "styles/style_premium.h"
 
 #include <QtGui/QGuiApplication>
 #include <QtGui/QWindow>
@@ -65,6 +67,102 @@ constexpr auto kMessageBgOpacity = 0.8;
 constexpr auto kDarkOverOpacity = 0.25;
 constexpr auto kColoredMessageBgOpacity = 0.65;
 constexpr auto kAdminBadgeTextOpacity = 0.6;
+
+class TransparentMessagesEventFilter final : public QObject {
+public:
+	explicit TransparentMessagesEventFilter(
+		not_null<Ui::ElasticScroll*> scroll,
+		Fn<bool(QPoint)> inputReserved,
+		Fn<bool(QPoint)> handleClick);
+
+private:
+	bool eventFilter(QObject *watched, QEvent *event) override;
+	bool mousePressFilter(
+		QObject *watched,
+		not_null<QMouseEvent*> event);
+	bool wheelFilter(QObject *watched, not_null<QWheelEvent*> event);
+
+	Fn<bool(QPoint)> _inputReserved;
+	Fn<bool(QPoint)> _handleClick;
+
+};
+
+TransparentMessagesEventFilter::TransparentMessagesEventFilter(
+	not_null<Ui::ElasticScroll*> scroll,
+	Fn<bool(QPoint)> inputReserved,
+	Fn<bool(QPoint)> handleClick)
+: QObject(scroll)
+, _inputReserved(std::move(inputReserved))
+, _handleClick(std::move(handleClick)) {
+}
+
+bool TransparentMessagesEventFilter::eventFilter(
+		QObject *watched,
+		QEvent *event) {
+	if (event->type() == QEvent::MouseButtonPress) {
+		return mousePressFilter(
+			watched,
+			static_cast<QMouseEvent*>(event));
+	} else if (event->type() == QEvent::Wheel) {
+		return wheelFilter(
+			watched,
+			static_cast<QWheelEvent*>(event));
+	}
+	return false;
+}
+
+bool TransparentMessagesEventFilter::mousePressFilter(
+		QObject *watched,
+		not_null<QMouseEvent*> event) {
+	Expects(parent()->isWidgetType());
+
+	const auto scroll = static_cast<Ui::ElasticScroll*>(parent());
+	if (watched != scroll->window()->windowHandle()) {
+		return false;
+	}
+	const auto global = event->globalPos();
+	const auto local = scroll->mapFromGlobal(global);
+	if (!scroll->rect().contains(local)) {
+		return false;
+	}
+	if (_inputReserved && _inputReserved(global)) {
+		return false;
+	}
+	return _handleClick(local + QPoint(0, scroll->scrollTop()));
+}
+
+bool TransparentMessagesEventFilter::wheelFilter(
+		QObject *watched,
+		not_null<QWheelEvent*> event) {
+	Expects(parent()->isWidgetType());
+
+	const auto scroll = static_cast<Ui::ElasticScroll*>(parent());
+	if (watched != scroll->window()->windowHandle()
+		|| !scroll->scrollTopMax()) {
+		return false;
+	}
+	const auto global = event->globalPosition().toPoint();
+	const auto local = scroll->mapFromGlobal(global);
+	if (!scroll->rect().contains(local)) {
+		return false;
+	}
+	if (_inputReserved && _inputReserved(global)) {
+		return false;
+	}
+	auto e = QWheelEvent(
+		event->position(),
+		event->globalPosition(),
+		event->pixelDelta(),
+		event->angleDelta(),
+		event->buttons(),
+		event->modifiers(),
+		event->phase(),
+		event->inverted(),
+		event->source());
+	e.setTimestamp(crl::now());
+	QGuiApplication::sendEvent(scroll, &e);
+	return true;
+}
 
 [[nodiscard]] int CountMessageRadius() {
 	const auto minHeight = st::groupCallMessagePadding.top()
@@ -94,82 +192,13 @@ constexpr auto kAdminBadgeTextOpacity = 0.6;
 
 void ReceiveSomeMouseEvents(
 		not_null<Ui::ElasticScroll*> scroll,
+		Fn<bool(QPoint)> inputReserved,
 		Fn<bool(QPoint)> handleClick) {
-	class EventFilter final : public QObject {
-	public:
-		explicit EventFilter(
-			not_null<Ui::ElasticScroll*> scroll,
-			Fn<bool(QPoint)> handleClick)
-		: QObject(scroll)
-		, _handleClick(std::move(handleClick)) {
-		}
-
-		bool eventFilter(QObject *watched, QEvent *event) {
-			if (event->type() == QEvent::MouseButtonPress) {
-				return mousePressFilter(
-					watched,
-					static_cast<QMouseEvent*>(event));
-			} else if (event->type() == QEvent::Wheel) {
-				return wheelFilter(
-					watched,
-					static_cast<QWheelEvent*>(event));
-			}
-			return false;
-		}
-
-		bool mousePressFilter(
-				QObject *watched,
-				not_null<QMouseEvent*> event) {
-			Expects(parent()->isWidgetType());
-
-			const auto scroll = static_cast<Ui::ElasticScroll*>(parent());
-			if (watched != scroll->window()->windowHandle()) {
-				return false;
-			}
-			const auto global = event->globalPos();
-			const auto local = scroll->mapFromGlobal(global);
-			if (!scroll->rect().contains(local)) {
-				return false;
-			}
-			return _handleClick(local + QPoint(0, scroll->scrollTop()));
-		}
-
-		bool wheelFilter(QObject *watched, not_null<QWheelEvent*> event) {
-			Expects(parent()->isWidgetType());
-
-			const auto scroll = static_cast<Ui::ElasticScroll*>(parent());
-			if (watched != scroll->window()->windowHandle()
-				|| !scroll->scrollTopMax()) {
-				return false;
-			}
-			const auto global = event->globalPosition().toPoint();
-			const auto local = scroll->mapFromGlobal(global);
-			if (!scroll->rect().contains(local)) {
-				return false;
-			}
-			auto e = QWheelEvent(
-				event->position(),
-				event->globalPosition(),
-				event->pixelDelta(),
-				event->angleDelta(),
-				event->buttons(),
-				event->modifiers(),
-				event->phase(),
-				event->inverted(),
-				event->source());
-			e.setTimestamp(crl::now());
-			QGuiApplication::sendEvent(scroll, &e);
-			return true;
-		}
-
-	private:
-		Fn<bool(QPoint)> _handleClick;
-
-	};
-
 	scroll->setAttribute(Qt::WA_TransparentForMouseEvents);
-	qApp->installEventFilter(
-		new EventFilter(scroll, std::move(handleClick)));
+	qApp->installEventFilter(new TransparentMessagesEventFilter(
+		scroll,
+		std::move(inputReserved),
+		std::move(handleClick)));
 }
 
 [[nodiscard]] base::unique_qptr<Ui::Menu::ItemBase> MakeMessageDateAction(
@@ -193,14 +222,15 @@ void ReceiveSomeMouseEvents(
 			langDayOfMonthFull(date),
 			lt_time,
 			time);
-	const auto action = Ui::Menu::CreateAction(parent, text, [] {});
-	action->setDisabled(true);
-	return base::make_unique_q<Ui::Menu::Action>(
-		menu->menu(),
+	auto result = base::make_unique_q<Ui::Menu::Action>(
+		parent,
 		st::storiesCommentSentAt,
-		action,
+		text,
+		nullptr,
 		nullptr,
 		nullptr);
+	result->setEnabled(false);
+	return result;
 }
 
 void ShowDeleteMessageConfirmation(
@@ -353,10 +383,12 @@ MessagesUi::MessagesUi(
 	rpl::producer<std::vector<not_null<PeerData*>>> topDonorsValue,
 	rpl::producer<MessageIdUpdate> idUpdates,
 	rpl::producer<bool> canManageValue,
-	rpl::producer<bool> shown)
+	rpl::producer<bool> shown,
+	Fn<bool(QPoint)> inputReserved)
 : _parent(parent)
 , _show(std::move(show))
 , _mode(mode)
+, _inputReserved(std::move(inputReserved))
 , _canManage(std::move(canManageValue))
 , _messageBg([] {
 	auto result = st::groupCallBg->c;
@@ -380,7 +412,7 @@ void MessagesUi::setupBadges() {
 	auto helper = Ui::Text::CustomEmojiHelper();
 	const auto liveText = helper.paletteDependent(
 		Ui::Text::CustomEmojiTextBadge(
-			tr::lng_video_stream_live(tr::now).toUpper(),
+			tr::lng_video_stream_live(tr::now, tr::upper),
 			st::groupCallMessageBadge,
 			st::groupCallMessageBadgeMargin));
 	_liveBadge.setMarkedText(
@@ -1412,7 +1444,7 @@ void MessagesUi::setupMessagesWidget() {
 }
 
 void MessagesUi::receiveSomeMouseEvents() {
-	ReceiveSomeMouseEvents(_scroll.get(), [=](QPoint point) {
+	ReceiveSomeMouseEvents(_scroll.get(), _inputReserved, [=](QPoint point) {
 		for (const auto &entry : _views) {
 			if (entry.failed || entry.top + entry.height <= point.y()) {
 				continue;
@@ -1536,10 +1568,16 @@ void MessagesUi::setupPinnedWidget() {
 
 	struct Animation {
 		base::Timer seconds;
-		Ui::Animations::Simple smooth;
+		crl::time smoothDuration = 0;
+		Ui::Animations::Basic smooth; // Simple would pause mtproto delivery
 		bool requiresSmooth = false;
 	};
 	const auto animation = _pinned->lifetime().make_state<Animation>();
+	animation->smooth.init([=](crl::time now) {
+		_pinned->update();
+		const auto time = now - animation->smooth.started();
+		return !anim::Disabled() && (time < animation->smoothDuration);
+	});
 	animation->seconds.setCallback([=] {
 		const auto now = crl::now();
 		auto smooth = false;
@@ -1555,9 +1593,8 @@ void MessagesUi::setupPinnedWidget() {
 			}
 		}
 		if (smooth && !anim::Disabled()) {
-			animation->smooth.start([=] {
-				_pinned->update();
-			}, 0., 1., 900.);
+			animation->smoothDuration = crl::time(900) * anim::SlowMultiplier();
+			animation->smooth.start();
 		} else {
 			_pinned->update();
 		}

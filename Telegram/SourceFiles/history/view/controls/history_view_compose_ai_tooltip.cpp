@@ -9,36 +9,33 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "core/application.h"
 #include "core/core_settings.h"
-#include "history/view/controls/history_view_compose_ai_button.h"
 #include "lang/lang_keys.h"
 #include "ui/widgets/tooltip.h"
+#include "ui/ui_utility.h"
+
 #include "styles/style_chat_helpers.h"
 #include "styles/style_widgets.h"
 
 namespace HistoryView::Controls {
-namespace {
 
-constexpr auto kAiComposeTooltipHiddenPref = "ai_compose_tooltip_hidden"_cs;
-
-} // namespace
-
-AiTooltipManager::AiTooltipManager(
+ComposeTooltipManager::ComposeTooltipManager(
 	not_null<QWidget*> parent,
-	not_null<ComposeAiButton*> button,
-	Fn<int()> widthProvider)
+	not_null<Ui::RpWidget*> button,
+	rpl::producer<TextWithEntities> text,
+	base::const_string prefKey)
 : _button(button)
-, _widthProvider(std::move(widthProvider)) {
+, _prefKey(prefKey) {
 	_tooltip.reset(Ui::CreateChild<Ui::ImportantTooltip>(
 		parent,
 		Ui::MakeTooltipWithClose(
 			parent,
-			tr::lng_ai_compose_tooltip(tr::rich),
+			std::move(text),
 			st::historyMessagesTTLLabel.minWidth,
 			st::ttlMediaImportantTooltipLabel,
 			st::importantTooltipHide,
 			st::defaultImportantTooltip.padding,
 			[=] { hideAndRemember(); }),
-		st::historyRecordTooltip));
+		st::historyAiComposeTooltip));
 	_tooltip->toggleFast(false);
 	_button->geometryValue(
 	) | rpl::on_next([=](const QRect &geometry) {
@@ -48,21 +45,17 @@ AiTooltipManager::AiTooltipManager(
 	}, _tooltip->lifetime());
 }
 
-void AiTooltipManager::hideAndRemember() {
-	if (!Core::App().settings().readPref<bool>(
-			kAiComposeTooltipHiddenPref)) {
-		Core::App().settings().writePref<bool>(
-			kAiComposeTooltipHiddenPref,
-			true);
+void ComposeTooltipManager::hideAndRemember() {
+	if (!Core::App().settings().readPref<bool>(_prefKey)) {
+		Core::App().settings().writePref<bool>(_prefKey, true);
 	}
 	_shown = false;
 	_tooltip->toggleAnimated(false);
 }
 
-void AiTooltipManager::updateVisibility(bool buttonShown) {
+void ComposeTooltipManager::updateVisibility(bool buttonShown) {
 	const auto showTooltip = buttonShown
-		&& !Core::App().settings().readPref<bool>(
-			kAiComposeTooltipHiddenPref);
+		&& !Core::App().settings().readPref<bool>(_prefKey);
 	if (showTooltip) {
 		updateGeometry();
 	}
@@ -73,25 +66,30 @@ void AiTooltipManager::updateVisibility(bool buttonShown) {
 	}
 }
 
-void AiTooltipManager::updateGeometry() {
+void ComposeTooltipManager::updateGeometry() {
 	if (_button->isHidden()) {
 		return;
 	}
-	const auto geometry = _button->geometry();
-	const auto maxWidth = _widthProvider();
-	const auto countPosition = [=](QSize size) {
-		const auto left = geometry.x()
-			+ geometry.width()
-			- size.width();
-		return QPoint(
-			std::max(std::min(left, maxWidth - size.width()), 0),
-			geometry.y() - size.height() - st::historyAiComposeTooltipSkip);
-	};
-	_tooltip->pointAt(geometry, RectPart::Top, countPosition);
+	const auto skip = st::historyAiComposeTooltipSkip;
+	const auto position = Ui::MapFrom(
+		_tooltip->parentWidget(),
+		_button,
+		QPoint());
+	const auto area = QRect(position, _button->size());
+	_tooltip->pointAt(area.adjusted(0, -skip, 0, skip));
 }
 
-void AiTooltipManager::raise() {
+void ComposeTooltipManager::raise() {
 	_tooltip->raise();
+}
+
+void ComposeTooltipManager::hideFast() {
+	_tooltip->toggleFast(false);
+}
+
+void ComposeTooltipManager::showFinished() {
+	hideFast();
+	updateVisibility(!_button->isHidden());
 }
 
 } // namespace HistoryView::Controls

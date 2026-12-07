@@ -7,10 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "layout/layout_item_base.h"
-#include "layout/layout_document_generic_preview.h"
-#include "media/clip/media_clip_reader.h"
 #include "core/click_handler_types.h"
+#include "layout/layout_document_generic_preview.h"
+#include "layout/layout_item_base.h"
+#include "media/clip/media_clip_reader.h"
 #include "ui/effects/animations.h"
 #include "ui/effects/radial_animation.h"
 
@@ -22,6 +22,7 @@ struct OverviewFileLayout;
 } // namespace style
 
 namespace Data {
+struct FileOrigin;
 class Media;
 class PhotoMedia;
 class DocumentMedia;
@@ -59,11 +60,21 @@ public:
 		TextSelection selection,
 		const PaintContext *context) = 0;
 
+	[[nodiscard]] virtual bool elementsAnimating() const {
+		return false;
+	}
+
 	[[nodiscard]] QDateTime dateTime() const;
 
 	[[nodiscard]] not_null<HistoryItem*> getItem() const {
 		return _parent;
 	}
+
+	[[nodiscard]] virtual DocumentData *getDocument() const {
+		return nullptr;
+	}
+
+	[[nodiscard]] virtual bool selectionConsumesClick(QPoint point) const;
 
 	void clickHandlerActiveChanged(const ClickHandlerPtr &action, bool active) override;
 	void clickHandlerPressedChanged(const ClickHandlerPtr &action, bool pressed) override;
@@ -112,6 +123,10 @@ public:
 	RadialProgressItem(const RadialProgressItem &other) = delete;
 
 	void clickHandlerActiveChanged(const ClickHandlerPtr &action, bool active) override;
+
+	[[nodiscard]] bool elementsAnimating() const override {
+		return isRadialAnimation() || _a_iconOver.animating();
+	}
 
 	virtual void clearSpoiler() {
 	}
@@ -183,7 +198,7 @@ private:
 
 };
 
-struct Info : RuntimeComponent<Info, LayoutItemBase> {
+struct Info : RuntimeComponent<Info, AbstractLayoutItem> {
 	int top = 0;
 };
 
@@ -194,6 +209,8 @@ struct MediaOptions {
 	bool storyShowPinned = false;
 	bool storyHidden = false;
 	bool storyShowHidden = false;
+	float aspectRatio = 0.;
+	std::shared_ptr<const Data::FileOrigin> origin;
 };
 
 class Photo final : public ItemBase {
@@ -208,6 +225,7 @@ public:
 	void initDimensions() override;
 	int32 resizeGetHeight(int32 width) override;
 	void paint(Painter &p, const QRect &clip, TextSelection selection, const PaintContext *context) override;
+	[[nodiscard]] bool elementsAnimating() const override;
 	TextState getState(
 		QPoint point,
 		StateRequest request) const override;
@@ -220,16 +238,22 @@ public:
 private:
 	void ensureDataMediaCreated() const;
 	void setPixFrom(not_null<Image*> image);
+	void requestGoodPix();
+	void goodPixReady(QImage image, uint32 id);
 	[[nodiscard]] ClickHandlerPtr makeOpenPhotoHandler();
 	void clearSpoiler();
 
 	const not_null<PhotoData*> _data;
+	const float _aspectRatio;
+	const std::shared_ptr<const Data::FileOrigin> _origin;
 	mutable std::shared_ptr<Data::PhotoMedia> _dataMedia;
 	std::unique_ptr<Ui::SpoilerAnimation> _spoiler;
 
+	uint32 _goodRequestId = 0;
 	QImage _pix;
 	QImage _hiddenBgCache;
 	bool _goodLoaded : 1 = false;
+	bool _goodRequested : 1 = false;
 	bool _sensitiveSpoiler : 1 = false;
 	bool _story : 1 = false;
 	bool _storyPinned : 1 = false;
@@ -256,6 +280,7 @@ public:
 		const QRect &clip,
 		TextSelection selection,
 		const PaintContext *context) override;
+	[[nodiscard]] bool elementsAnimating() const override;
 	TextState getState(
 		QPoint point,
 		StateRequest request) const override;
@@ -301,6 +326,7 @@ private:
 	QImage _thumb;
 	bool _thumbGood = false;
 	bool _sensitiveSpoiler = false;
+	bool _inlineOverCap = false;
 
 };
 
@@ -316,6 +342,7 @@ public:
 	void initDimensions() override;
 	int32 resizeGetHeight(int32 width) override;
 	void paint(Painter &p, const QRect &clip, TextSelection selection, const PaintContext *context) override;
+	[[nodiscard]] bool elementsAnimating() const override;
 	TextState getState(
 		QPoint point,
 		StateRequest request) const override;
@@ -335,19 +362,26 @@ protected:
 private:
 	void ensureDataMediaCreated() const;
 	void updateStatusText();
+	void requestGoodPix(not_null<Image*> image);
+	void goodPixReady(QImage image, uint32 id);
 
 	const not_null<DocumentData*> _data;
 	PhotoData *_videoCover = nullptr;
+	const float _aspectRatio;
+	const std::shared_ptr<const Data::FileOrigin> _origin;
 	mutable std::shared_ptr<Data::DocumentMedia> _dataMedia;
 	mutable std::shared_ptr<Data::PhotoMedia> _videoCoverMedia;
 	StatusText _status;
 
 	QString _duration;
+	int _durationw = 0;
 	std::unique_ptr<Ui::SpoilerAnimation> _spoiler;
 
+	uint32 _goodRequestId = 0;
 	QImage _pix;
 	QImage _hiddenBgCache;
 	bool _pixBlurred : 1 = true;
+	bool _goodRequested : 1 = false;
 	bool _sensitiveSpoiler : 1 = false;
 	bool _story : 1 = false;
 	bool _storyPinned : 1 = false;
@@ -363,13 +397,19 @@ public:
 		not_null<Delegate*> delegate,
 		not_null<HistoryItem*> parent,
 		not_null<DocumentData*> voice,
-		const style::OverviewFileLayout &st);
+		const style::OverviewFileLayout &st,
+		bool globalSearch);
 
 	void initDimensions() override;
 	void paint(Painter &p, const QRect &clip, TextSelection selection, const PaintContext *context) override;
+	[[nodiscard]] bool elementsAnimating() const override;
 	TextState getState(
 		QPoint point,
 		StateRequest request) const override;
+
+	[[nodiscard]] DocumentData *getDocument() const override {
+		return _data;
+	}
 
 	void clearHeavyPart() override;
 
@@ -389,21 +429,32 @@ private:
 	ClickHandlerPtr _namel;
 
 	const style::OverviewFileLayout &_st;
+	const bool _globalSearch;
 
 	Ui::Text::String _name;
 	Ui::Text::String _details;
 	Ui::Text::String _caption;
 	int _nameVersion = 0;
+	rpl::lifetime _searchNameLifetime;
 
 	void updateName();
+	void watchSearchName();
+	void updateSearchName();
 	bool updateStatusText();
 
+};
+
+struct DocumentExternalLoading {
+	int64 ready = 0;
+	int64 total = 0;
 };
 
 struct DocumentFields {
 	not_null<DocumentData*> document;
 	TimeId dateOverride = 0;
 	bool forceFileLayout = false;
+	Fn<std::optional<DocumentExternalLoading>()> externalLoading;
+	Fn<void()> externalCancel;
 };
 
 class Document final : public RadialProgressItem {
@@ -416,11 +467,19 @@ public:
 
 	void initDimensions() override;
 	void paint(Painter &p, const QRect &clip, TextSelection selection, const PaintContext *context) override;
+	[[nodiscard]] bool elementsAnimating() const override;
 	TextState getState(
 		QPoint point,
 		StateRequest request) const override;
+	[[nodiscard]] bool selectionConsumesClick(QPoint point) const override;
+
+	[[nodiscard]] DocumentData *getDocument() const override {
+		return _data;
+	}
 
 	void clearHeavyPart() override;
+
+	[[nodiscard]] QImage dragPreviewImage();
 
 protected:
 	float64 dataProgress() const override;
@@ -438,6 +497,10 @@ private:
 
 	[[nodiscard]] bool songLayout() const;
 	void ensureDataMediaCreated() const;
+	void paintThumbnail(Painter &p, QRect rthumb, bool wthumb, bool withExt);
+	[[nodiscard]] auto externalLoading() const
+	-> std::optional<DocumentExternalLoading>;
+	[[nodiscard]] bool activeLoading() const;
 
 	not_null<DocumentData*> _data;
 	mutable std::shared_ptr<Data::DocumentMedia> _dataMedia;
@@ -446,6 +509,7 @@ private:
 
 	const style::OverviewFileLayout &_st;
 	const ::Layout::DocumentGenericPreview _generic;
+	const Fn<std::optional<DocumentExternalLoading>()> _externalLoading;
 
 	bool _thumbLoaded = false;
 	bool _forceFileLayout = false;
@@ -472,6 +536,7 @@ public:
 	void initDimensions() override;
 	int32 resizeGetHeight(int32 width) override;
 	void paint(Painter &p, const QRect &clip, TextSelection selection, const PaintContext *context) override;
+	[[nodiscard]] bool elementsAnimating() const override;
 	TextState getState(
 		QPoint point,
 		StateRequest request) const override;
@@ -485,8 +550,13 @@ private:
 	void ensurePhotoMediaCreated();
 	void ensureDocumentMediaCreated();
 	void validateThumbnail();
+	void setupLinks(
+		const TextWithEntities &text,
+		const QString &mainUrl,
+		EntityType mainType);
 
 	ClickHandlerPtr _photol;
+	ClickHandlerPtr _titlel;
 
 	QString _title, _letter;
 	int _titlew = 0;
@@ -501,13 +571,18 @@ private:
 
 	struct LinkEntry {
 		LinkEntry() = default;
-		LinkEntry(const QString &url, const QString &text);
+		LinkEntry(
+			const QString &url,
+			const QString &display,
+			EntityType type);
 
-		QString text;
-		int width = 0;
-		std::shared_ptr<TextClickHandler> lnk;
+		QString url;
+		QString display;
+		Ui::Text::String text;
+		ClickHandlerPtr handler;
+		EntityType type = EntityType::Url;
 	};
-	QVector<LinkEntry> _links;
+	std::vector<LinkEntry> _links;
 
 };
 

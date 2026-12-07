@@ -7,9 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/media/info_media_empty_widget.h"
 
-#include "ui/widgets/labels.h"
-#include "styles/style_info.h"
 #include "lang/lang_keys.h"
+#include "ui/widgets/labels.h"
+
+#include "styles/style_info.h"
 
 namespace Info {
 namespace Media {
@@ -37,6 +38,7 @@ void EmptyWidget::setType(Type type) {
 	_icon = [&] {
 		switch (_type) {
 		case Type::Photo:
+		case Type::PhotoVideo:
 		case Type::GIF: return &st::infoEmptyPhoto;
 		case Type::Video: return &st::infoEmptyVideo;
 		case Type::MusicFile: return &st::infoEmptyAudio;
@@ -53,6 +55,7 @@ void EmptyWidget::setSearchQuery(const QString &query) {
 	_text->setText([&] {
 		switch (_type) {
 		case Type::Photo:
+		case Type::PhotoVideo:
 			return tr::lng_media_photo_empty(tr::now);
 		case Type::GIF:
 			return tr::lng_media_gif_empty(tr::now);
@@ -71,7 +74,9 @@ void EmptyWidget::setSearchQuery(const QString &query) {
 				? tr::lng_media_link_empty(tr::now)
 				: tr::lng_media_link_empty_search(tr::now);
 		case Type::RoundVoiceFile:
-			return tr::lng_media_audio_empty(tr::now);
+			return query.isEmpty()
+				? tr::lng_media_audio_empty(tr::now)
+				: tr::lng_media_audio_empty_search(tr::now);
 		}
 		Unexpected("Bad type in EmptyWidget::setSearchQuery()");
 	}());
@@ -83,6 +88,7 @@ void EmptyWidget::setLoading(bool loading) {
 		return;
 	}
 	_loading = loading;
+	_text->setVisible(!_loading);
 	resizeToWidth(width());
 	update();
 }
@@ -112,6 +118,7 @@ void EmptyWidget::paintEvent(QPaintEvent *e) {
 }
 
 int EmptyWidget::resizeGetHeight(int newWidth) {
+	_text->setVisible(!_loading);
 	if (!_loading) {
 		auto labelTop = _height - st::infoEmptyLabelTop;
 		auto labelWidth = newWidth - 2 * st::infoEmptyLabelSkip;

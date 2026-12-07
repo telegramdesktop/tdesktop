@@ -30,6 +30,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/mac/touchbar/mac_touchbar_common.h"
 #include "styles/style_basic.h"
 #include "styles/style_settings.h"
+#include "styles/style_settings_premium.h"
 #include "ui/widgets/fields/input_field.h"
 #include "window/section_widget.h"
 #include "window/window_controller.h"
@@ -94,8 +95,7 @@ struct PickerScrubberItem {
 	}
 	PickerScrubberItem(DocumentData *document) : document(document) {
 		mediaView = document->createMediaView();
-		mediaView->checkStickerSmall();
-		updateThumbnail();
+		setThumbnail(mediaView->getStickerSmallNow());
 	}
 	PickerScrubberItem(EmojiPtr emoji) : emoji(emoji) {
 	}
@@ -104,7 +104,10 @@ struct PickerScrubberItem {
 		if (!document || !image.isNull()) {
 			return;
 		}
-		const auto sticker = mediaView->getStickerSmall();
+		setThumbnail(mediaView->getStickerSmall());
+	}
+
+	void setThumbnail(Image *sticker) {
 		if (!sticker) {
 			return;
 		}
@@ -152,7 +155,7 @@ NSImage *CreateNSImageFromEmoji(EmojiPtr emoji) {
 	image.fill(Qt::black);
 	{
 		Painter paint(&image);
-		PainterHighQualityEnabler hq(paint);
+		auto hq = PainterHighQualityEnabler(paint);
 		Ui::Emoji::Draw(
 			paint,
 			emoji,

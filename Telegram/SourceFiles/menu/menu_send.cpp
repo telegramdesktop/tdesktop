@@ -7,9 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "menu/menu_send.h"
 
-#include "menu/menu_checked_action.h"
-
 #include "api/api_common.h"
+#include "apiwrap.h"
 #include "base/event_filter.h"
 #include "base/unixtime.h"
 #include "boxes/abstract_box.h"
@@ -18,6 +17,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/compose/compose_show.h"
 #include "chat_helpers/stickers_emoji_pack.h"
 #include "core/shortcuts.h"
+#include "data/data_document.h"
+#include "data/data_document_media.h"
+#include "data/data_forum.h"
+#include "data/data_forum_topic.h"
+#include "data/data_message_reactions.h"
+#include "data/data_peer.h"
+#include "data/data_saved_sublist.h"
+#include "data/data_session.h"
 #include "history/admin_log/history_admin_log_item.h"
 #include "history/view/media/history_view_sticker.h"
 #include "history/view/reactions/history_view_reactions_selector.h"
@@ -29,6 +36,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_unread_things.h"
 #include "lang/lang_keys.h"
 #include "lottie/lottie_single_player.h"
+#include "main/main_session.h"
+#include "menu/menu_checked_action.h"
+#include "settings/sections/settings_premium.h"
 #include "ui/chat/chat_style.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/effects/path_shift_gradient.h"
@@ -42,19 +52,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/wrap/padding_wrap.h"
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
-#include "data/data_document.h"
-#include "data/data_document_media.h"
-#include "data/data_peer.h"
-#include "data/data_forum.h"
-#include "data/data_forum_topic.h"
-#include "data/data_message_reactions.h"
-#include "data/data_saved_sublist.h"
-#include "data/data_session.h"
-#include "main/main_session.h"
-#include "apiwrap.h"
-#include "settings/sections/settings_premium.h"
 #include "window/themes/window_theme.h"
 #include "window/section_widget.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_menu_icons.h"
@@ -521,10 +521,15 @@ void EffectPreview::setupSend(Details details) {
 		_send->setClickedCallback([=] {
 			_actionWithEffect({}, details);
 		});
-		const auto type = details.type;
-		SetupMenuAndShortcuts(_send.get(), _show, [=] {
-			return Details{ .type = type };
-		}, _actionWithEffect);
+		const auto childDetails = Details{
+			.type = details.type,
+			.silentByDefault = details.silentByDefault,
+		};
+		SetupMenuAndShortcuts(
+			_send.get(),
+			_show,
+			[=] { return childDetails; },
+			_actionWithEffect);
 	} else {
 		_premiumPromoLabel->entity()->setClickHandlerFilter([=](auto&&...) {
 			const auto window = _show->resolveWindow();
@@ -628,7 +633,9 @@ FillMenuResult AttachSendMenuEffect(
 		? AttachSelectorToMenu(
 			menu,
 			position,
-			st::reactPanelEmojiPan,
+			(details.effectsPan
+				? *details.effectsPan
+				: st::reactPanelEmojiPan),
 			show,
 			LookupPossibleEffects(&show->session()),
 			{ tr::lng_effect_add_title(tr::now) },
@@ -712,6 +719,21 @@ FillMenuResult FillEditCommentPriceMenu(
 	return FillMenuResult::Prepared;
 }
 
+void AddAlternateSendAction(
+		not_null<Ui::PopupMenu*> menu,
+		const style::ComposeIcons &icons,
+		std::optional<bool> silentByDefault,
+		Fn<void(Api::SendOptions)> send) {
+	const auto defaults = Api::SendOptions{ .silent = silentByDefault };
+	const auto silent = defaults.sendSilent();
+	menu->addAction(
+		silent
+			? tr::lng_shortcuts_just_send(tr::now)
+			: tr::lng_send_silent_message(tr::now),
+		[=] { send({ .silent = !silent }); },
+		silent ? &icons.menuSend : &icons.menuMute);
+}
+
 FillMenuResult FillSendMenu(
 		not_null<Ui::PopupMenu*> menu,
 		std::shared_ptr<ChatHelpers::Show> maybeShow,
@@ -725,6 +747,7 @@ FillMenuResult FillSendMenu(
 		&& (details.spoiler == SpoilerState::None)
 		&& (details.caption == CaptionState::None)
 		&& (details.photoQuality == PhotoQualityState::None)
+		&& (details.cover == CoverState::None)
 		&& !details.price.has_value();
 	if (empty || !action) {
 		return FillMenuResult::Skipped;
@@ -742,10 +765,11 @@ FillMenuResult FillSendMenu(
 		: st::defaultComposeIcons;
 
 	if (sending && type != Type::Reminder) {
-		menu->addAction(
-			tr::lng_send_silent_message(tr::now),
-			[=] { action({ Api::SendOptions{ .silent = true } }, details); },
-			&icons.menuMute);
+		AddAlternateSendAction(
+			menu,
+			icons,
+			details.silentByDefault,
+			[=](Api::SendOptions options) { action({ options }, details); });
 	}
 	if (sending && type != Type::SilentOnly) {
 		menu->addAction(
@@ -763,11 +787,18 @@ FillMenuResult FillSendMenu(
 				details); },
 			&icons.menuWhenOnline);
 	}
+	if (sending && details.replyToForward) {
+		menu->addAction(
+			tr::lng_send_reply_to_forward(tr::now),
+			[=] { action({ .type = ActionType::ReplyToForward }, details); },
+			&icons.menuReply);
+	}
 
 	if ((type != Type::Disabled)
 		&& ((details.spoiler != SpoilerState::None)
 			|| (details.caption != CaptionState::None)
 			|| (details.photoQuality != PhotoQualityState::None)
+			|| (details.cover != CoverState::None)
 			|| details.price.has_value())) {
 		menu->addSeparator(&st::expandedMenuSeparator);
 	}
@@ -806,6 +837,18 @@ FillMenuResult FillSendMenu(
 				: ActionType::CaptionUp
 			}, details); },
 			above ? &icons.menuBelow : &icons.menuAbove);
+	}
+	if (details.cover != CoverState::None) {
+		menu->addAction(
+			tr::lng_context_edit_cover(tr::now),
+			[=] { action({ .type = ActionType::EditCover }, details); },
+			&icons.menuCover);
+		if (details.cover == CoverState::Has) {
+			menu->addAction(
+				tr::lng_context_clear_cover(tr::now),
+				[=] { action({ .type = ActionType::RemoveCover }, details); },
+				&icons.menuCoverRemove);
+		}
 	}
 	if (details.price) {
 		menu->addAction(
@@ -907,29 +950,29 @@ void SetupReadAllMenu(
 		Fn<Data::Thread*()> currentThread,
 		const QString &text,
 		Fn<void(not_null<Data::Thread*>, Fn<void()>)> sendReadRequest) {
-	struct State {
-		base::unique_qptr<Ui::PopupMenu> menu;
-		base::flat_set<base::weak_ptr<Data::Thread>> sentForEntries;
-	};
-	const auto state = std::make_shared<State>();
+	using Entries = base::flat_set<base::weak_ptr<Data::Thread>>;
+	const auto menu = std::make_shared<base::unique_qptr<Ui::PopupMenu>>();
+	const auto sentForEntries = std::make_shared<Entries>();
 	const auto showMenu = [=] {
 		const auto thread = base::make_weak(currentThread());
 		if (!thread) {
 			return;
 		}
-		state->menu = base::make_unique_q<Ui::PopupMenu>(
+		*menu = base::make_unique_q<Ui::PopupMenu>(
 			button,
 			st::popupMenuWithIcons);
-		state->menu->addAction(text, [=] {
+		// The action can't own the menu that owns it: the last reference
+		// would go inside ~QWidget of the menu and delete it once again.
+		(*menu)->addAction(text, [=] {
 			const auto strong = thread.get();
-			if (!strong || !state->sentForEntries.emplace(thread).second) {
+			if (!strong || !sentForEntries->emplace(thread).second) {
 				return;
 			}
 			sendReadRequest(strong, [=] {
-				state->sentForEntries.remove(thread);
+				sentForEntries->remove(thread);
 			});
 		}, &st::menuIconMarkRead);
-		state->menu->popup(QCursor::pos());
+		(*menu)->popup(QCursor::pos());
 	};
 
 	base::install_event_filter(button, [=](not_null<QEvent*> e) {

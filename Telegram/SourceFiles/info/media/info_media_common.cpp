@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "history/history_item.h"
 #include "storage/storage_shared_media.h"
+
 #include "styles/style_info.h"
 #include "styles/style_overview.h"
 
@@ -26,6 +27,10 @@ UniversalMsgId GetUniversalId(not_null<const HistoryItem*> item) {
 
 UniversalMsgId GetUniversalId(not_null<const BaseLayout*> layout) {
 	return GetUniversalId(layout->getItem()->fullId());
+}
+
+uint64 GetLayoutCacheKey(not_null<const BaseLayout*> layout) {
+	return uint64(reinterpret_cast<quintptr>(layout.get()));
 }
 
 bool ChangeItemSelection(
@@ -56,12 +61,13 @@ bool ChangeItemSelection(
 }
 
 int MinItemHeight(Type type, int width) {
-	auto &songSt = st::overviewFileLayout;
+	const auto &songSt = st::overviewFileLayout;
 
 	switch (type) {
 	case Type::Photo:
 	case Type::GIF:
 	case Type::Video:
+	case Type::PhotoVideo:
 	case Type::RoundFile: {
 		auto itemsLeft = st::infoMediaSkip;
 		auto itemsInRow = (width - itemsLeft)

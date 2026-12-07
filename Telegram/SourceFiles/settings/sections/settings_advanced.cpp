@@ -7,25 +7,24 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_advanced.h"
 
-#include "settings/settings_common_session.h"
-
 #include "api/api_global_privacy.h"
 #include "apiwrap.h"
-#include "base/call_delayed.h"
 #include "base/platform/base_platform_custom_app_icon.h"
 #include "base/platform/base_platform_info.h"
+#include "base/call_delayed.h"
 #include "base/screen_reader_state.h"
 #include "boxes/about_box.h"
 #include "boxes/auto_download_box.h"
 #include "boxes/connection_box.h"
 #include "boxes/download_path_box.h"
-#include "boxes/local_storage_box.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "core/file_utilities.h"
 #include "core/launcher.h"
+#include "core/update_channel.h"
 #include "core/update_checker.h"
 #include "data/data_auto_download.h"
+#include "data/data_session.h"
 #include "export/export_manager.h"
 #include "info/downloads/info_downloads_widget.h"
 #include "info/info_memento.h"
@@ -33,15 +32,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
+#include "main/main_session_settings.h"
 #include "mtproto/facade.h"
 #include "mtproto/mtp_instance.h"
 #include "platform/platform_specific.h"
-#include "settings/settings_builder.h"
-#include "settings/sections/settings_main.h"
 #include "settings/sections/settings_chat.h"
+#include "settings/sections/settings_local_storage.h"
+#include "settings/sections/settings_main.h"
+#include "settings/sections/settings_privacy_security.h"
+#include "settings/settings_builder.h"
+#include "settings/settings_common_session.h"
 #include "settings/settings_experimental.h"
 #include "settings/settings_power_saving.h"
-#include "settings/sections/settings_privacy_security.h"
 #include "storage/localstorage.h"
 #include "storage/storage_domain.h"
 #include "tray.h"
@@ -49,46 +51,49 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/single_choice_box.h"
 #include "ui/gl/gl_detection.h"
 #include "ui/layers/generic_box.h"
-#include "ui/painter.h"
 #include "ui/platform/ui_platform_window.h"
-#include "ui/power_saving.h"
-#include "ui/rp_widget.h"
-#include "ui/screen_reader_mode.h"
 #include "ui/text/format_values.h"
-#include "ui/ui_utility.h"
-#include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/labels.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
+#include "ui/painter.h"
+#include "ui/power_saving.h"
+#include "ui/rp_widget.h"
+#include "ui/screen_reader_mode.h"
+#include "ui/ui_utility.h"
+#include "ui/vertical_list.h"
 #include "window/window_controller.h"
+#include "window/window_saved_windows.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
 #include "base/platform/mac/base_confirm_quit.h"
-#endif // Q_OS_MAC
+#include "platform/mac/window_title_settings_mac.h"
+#endif // Q_OS_MACOS
 
-#ifndef TDESKTOP_DISABLE_SPELLCHECK
 #include "boxes/dictionaries_manager.h"
 #include "chat_helpers/spellchecker_common.h"
 #include "spellcheck/platform/platform_spellcheck.h"
-#endif // !TDESKTOP_DISABLE_SPELLCHECK
+
+#include <ksandbox.h>
 
 namespace Settings {
 namespace {
 
 using namespace Builder;
 
-#if defined Q_OS_MAC && !defined OS_MAC_STORE
+#if defined Q_OS_MACOS && !defined OS_MAC_STORE
 [[nodiscard]] const QImage &IconMacRound() {
 	static const auto result = QImage(u":/gui/art/icon_round512@2x.png"_q);
 	return result;
 }
-#endif // Q_OS_MAC && !OS_MAC_STORE
+#endif // Q_OS_MACOS && !OS_MAC_STORE
 
 void BuildDataStorageSection(SectionBuilder &builder) {
 	const auto controller = builder.controller();
@@ -167,7 +172,7 @@ void BuildDataStorageSection(SectionBuilder &builder) {
 		.title = tr::lng_settings_manage_local_storage(),
 		.icon = { &st::menuIconStorage },
 		.onClick = [=] {
-			LocalStorageBox::Show(controller);
+			controller->showSettings(LocalStorageId());
 		},
 		.keywords = { u"storage"_q, u"cache"_q, u"local"_q },
 	});
@@ -211,6 +216,7 @@ void BuildDataStorageSection(SectionBuilder &builder) {
 
 void BuildAutoDownloadSection(SectionBuilder &builder) {
 	const auto controller = builder.controller();
+	const auto container = builder.container();
 	const auto session = builder.session();
 	builder.addDivider();
 	builder.addSkip();
@@ -222,38 +228,112 @@ void BuildAutoDownloadSection(SectionBuilder &builder) {
 
 	using Source = Data::AutoDownload::Source;
 
-	builder.addButton({
-		.id = u"advanced/auto_download_private"_q,
-		.title = tr::lng_media_auto_in_private(),
-		.icon = { &st::menuIconProfile },
-		.onClick = [=] {
-			controller->show(Box<AutoDownloadBox>(session, Source::User));
-		},
-		.keywords = { u"auto"_q, u"download"_q, u"private"_q, u"media"_q },
-	});
+	struct State {
+		rpl::event_stream<> changes;
+	};
+	const auto state = container
+		? container->lifetime().make_state<State>()
+		: nullptr;
+	const auto shouldBeChecked = [=](Source source) {
+		return HasEnabledTypes(session->settings().autoDownload(), source);
+	};
+	const auto add = [&](
+			QString id,
+			rpl::producer<QString> title,
+			const style::icon *icon,
+			Source source,
+			QStringList keywords) {
+		const auto row = builder.addButton({
+			.id = std::move(id),
+			.title = std::move(title),
+			.icon = { icon },
+			.onClick = [=] {
+				auto box = Box<AutoDownloadBox>(session, source);
+				box->boxClosing() | rpl::on_next(crl::guard(container, [=] {
+					state->changes.fire({});
+				}), box->lifetime());
+				controller->show(std::move(box));
+			},
+			.keywords = std::move(keywords),
+		});
+		if (!row) {
+			return;
+		}
+		const auto [toggle, checkView] = AddSeparatedToggle(
+			row,
+			st::settingsButton,
+			shouldBeChecked(source));
+		state->changes.events() | rpl::on_next([=] {
+			checkView->setChecked(shouldBeChecked(source), anim::type::normal);
+		}, row->lifetime());
+		toggle->clicks() | rpl::on_next([=] {
+			auto &data = session->settings().autoDownload();
+			const auto enable = !checkView->checked();
+			if (enable) {
+				SetDefaultsForSource(data, source);
+				session->data().photoLoadSettingsChanged();
+				session->data().documentLoadSettingsChanged();
+			} else {
+				SetDisabledForSource(data, source);
+				session->data().checkPlayingAnimations();
+			}
+			session->saveSettingsDelayed();
+			state->changes.fire({});
+		}, toggle->lifetime());
+	};
 
-	builder.addButton({
-		.id = u"advanced/auto_download_groups"_q,
-		.title = tr::lng_media_auto_in_groups(),
-		.icon = { &st::menuIconGroups },
-		.onClick = [=] {
-			controller->show(Box<AutoDownloadBox>(session, Source::Group));
-		},
-		.keywords = { u"auto"_q, u"download"_q, u"groups"_q, u"media"_q },
-	});
-
-	builder.addButton({
-		.id = u"advanced/auto_download_channels"_q,
-		.title = tr::lng_media_auto_in_channels(),
-		.icon = { &st::menuIconChannel },
-		.onClick = [=] {
-			controller->show(Box<AutoDownloadBox>(session, Source::Channel));
-		},
-		.keywords = { u"auto"_q, u"download"_q, u"channels"_q, u"media"_q },
-	});
+	add(
+		u"advanced/auto_download_private"_q,
+		tr::lng_media_auto_in_private(),
+		&st::menuIconProfile,
+		Source::User,
+		{ u"auto"_q, u"download"_q, u"private"_q, u"media"_q });
+	add(
+		u"advanced/auto_download_groups"_q,
+		tr::lng_media_auto_in_groups(),
+		&st::menuIconGroups,
+		Source::Group,
+		{ u"auto"_q, u"download"_q, u"groups"_q, u"media"_q });
+	add(
+		u"advanced/auto_download_channels"_q,
+		tr::lng_media_auto_in_channels(),
+		&st::menuIconChannel,
+		Source::Channel,
+		{ u"auto"_q, u"download"_q, u"channels"_q, u"media"_q });
 
 	builder.addSkip(st::settingsCheckboxesSkip);
 }
+
+void BindTitleChatNameCheckbox(not_null<Ui::Checkbox*> checkbox) {
+	const auto settings = &Core::App().settings();
+	settings->windowTitleContentChanges(
+	) | rpl::on_next([=](Core::WindowTitleContent content) {
+		checkbox->setChecked(
+			!content.hideChatName,
+			Ui::Checkbox::NotifyAboutChange::DontNotify);
+	}, checkbox->lifetime());
+	checkbox->checkedChanges() | rpl::on_next([=](bool checked) {
+		auto updated = settings->windowTitleContent();
+		if (checked == updated.hideChatName) {
+			updated.hideChatName = !checked;
+			settings->setWindowTitleContent(updated);
+			Core::App().saveSettingsDelayed();
+		}
+	}, checkbox->lifetime());
+}
+
+#ifdef Q_OS_MACOS
+void BindTitleChatIconCheckbox(not_null<Ui::Checkbox*> checkbox) {
+	Platform::WindowTitleCustomizationChanges() | rpl::on_next([=] {
+		checkbox->setChecked(
+			Platform::WindowTitleChatIconShown(),
+			Ui::Checkbox::NotifyAboutChange::DontNotify);
+	}, checkbox->lifetime());
+	checkbox->checkedChanges() | rpl::on_next([](bool checked) {
+		Platform::SetWindowTitleChatIconShown(checked);
+	}, checkbox->lifetime());
+}
+#endif // Q_OS_MACOS
 
 void BuildWindowTitleSection(SectionBuilder &builder) {
 	const auto settings = &Core::App().settings();
@@ -277,16 +357,19 @@ void BuildWindowTitleSection(SectionBuilder &builder) {
 		.keywords = { u"title"_q, u"chat"_q, u"name"_q },
 	});
 	if (showChatName) {
-		showChatName->checkedChanges(
-		) | rpl::filter([=](bool checked) {
-			return (checked == content().hideChatName);
-		}) | rpl::on_next([=](bool checked) {
-			auto updated = content();
-			updated.hideChatName = !checked;
-			settings->setWindowTitleContent(updated);
-			Core::App().saveSettingsDelayed();
-		}, showChatName->lifetime());
+		BindTitleChatNameCheckbox(showChatName);
 	}
+
+#ifdef Q_OS_MACOS
+	if (const auto icon = builder.addCheckbox({
+		.id = u"advanced/title_chat_icon"_q,
+		.title = tr::lng_settings_title_chat_icon(),
+		.checked = Platform::WindowTitleChatIconShown(),
+		.keywords = { u"title"_q, u"chat"_q, u"icon"_q, u"photo"_q },
+	})) {
+		BindTitleChatIconCheckbox(icon);
+	}
+#endif // Q_OS_MACOS
 
 	const auto showAccountName = (Core::App().domain().accountsAuthedCount() > 1)
 		? builder.addCheckbox({
@@ -349,7 +432,7 @@ void BuildWindowTitleSection(SectionBuilder &builder) {
 	builder.addSkip();
 }
 
-#if !defined Q_OS_WIN && !defined Q_OS_MAC
+#if !defined Q_OS_WIN && !defined Q_OS_MACOS
 void BuildWindowCloseBehaviorSection(SectionBuilder &builder) {
 	using Behavior = Core::Settings::CloseBehavior;
 
@@ -411,7 +494,7 @@ void BuildWindowCloseBehaviorSection(SectionBuilder &builder) {
 		builder.addSkip();
 	}, std::move(shown));
 }
-#endif // !Q_OS_WIN && !Q_OS_MAC
+#endif // !Q_OS_WIN && !Q_OS_MACOS
 
 void BuildSystemIntegrationSection(SectionBuilder &builder) {
 	const auto controller = builder.controller();
@@ -518,7 +601,7 @@ void BuildSystemIntegrationSection(SectionBuilder &builder) {
 		}
 	}
 
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
 	const auto warnBeforeQuit = builder.addCheckbox({
 		.id = u"advanced/warn_before_quit"_q,
 		.title = tr::lng_settings_mac_warn_before_quit(
@@ -582,7 +665,7 @@ void BuildSystemIntegrationSection(SectionBuilder &builder) {
 		}, roundIcon->lifetime());
 	}
 #endif // OS_MAC_STORE
-#elif defined Q_OS_WIN // Q_OS_MAC
+#elif defined Q_OS_WIN // Q_OS_MACOS
 	using Behavior = Core::Settings::CloseBehavior;
 
 	const auto container = builder.container();
@@ -618,10 +701,11 @@ void BuildSystemIntegrationSection(SectionBuilder &builder) {
 			Local::writeSettings();
 		}, closeToTaskbar->lifetime());
 	}
-#endif // Q_OS_MAC || Q_OS_WIN
+#endif // Q_OS_MACOS || Q_OS_WIN
 
 	if (Platform::AutostartSupported()) {
 		const auto minimizedToggled = [=] {
+			// Starting hidden must not conceal a verified launch lock.
 			return cStartMinimized()
 				&& controller
 				&& !controller->session().domain().local().hasLocalPasscode();
@@ -680,6 +764,7 @@ void BuildSystemIntegrationSection(SectionBuilder &builder) {
 			) | rpl::filter([=](bool checked) {
 				return (checked != minimizedToggled());
 			}) | rpl::on_next([=](bool checked) {
+				// Refuse a verified launch lock, as the checkbox does.
 				if (controller->session().domain().local().hasLocalPasscode()) {
 					minimized->setChecked(false);
 					controller->show(Ui::MakeInformBox(
@@ -695,6 +780,28 @@ void BuildSystemIntegrationSection(SectionBuilder &builder) {
 				minimized->setChecked(minimizedToggled());
 			}, minimized->lifetime());
 		}
+	}
+
+	const auto restoreWindows = builder.addCheckbox({
+		.id = u"advanced/restore_windows"_q,
+		.title = tr::lng_settings_restore_windows(),
+		.checked = Core::App().savedWindows()->restoreOnLaunch(),
+		.keywords = {
+			u"restore"_q,
+			u"windows"_q,
+			u"launch"_q,
+			u"startup"_q,
+			u"reopen"_q,
+			u"session"_q,
+		},
+	});
+	if (restoreWindows) {
+		restoreWindows->checkedChanges(
+		) | rpl::filter([=](bool checked) {
+			return (checked != Core::App().savedWindows()->restoreOnLaunch());
+		}) | rpl::on_next([=](bool checked) {
+			Core::App().savedWindows()->setRestoreOnLaunch(checked);
+		}, restoreWindows->lifetime());
 	}
 
 	if (Platform::IsWindows() && !Platform::IsWindowsStoreBuild()) {
@@ -875,7 +982,6 @@ void BuildPerformanceSection(SectionBuilder &builder) {
 }
 
 void BuildSpellcheckerSection(SectionBuilder &builder) {
-#ifndef TDESKTOP_DISABLE_SPELLCHECK
 	const auto controller = builder.controller();
 	const auto session = builder.session();
 	const auto settings = &Core::App().settings();
@@ -943,7 +1049,102 @@ void BuildSpellcheckerSection(SectionBuilder &builder) {
 	}
 
 	builder.addSkip();
-#endif // !TDESKTOP_DISABLE_SPELLCHECK
+}
+
+void ShowDownloadProgress(
+		not_null<rpl::event_stream<QString>*> texts,
+		not_null<rpl::event_stream<bool>*> downloading,
+		int64 ready,
+		int64 total,
+		bool preferPercent) {
+	const auto formatted = [&] {
+		if (!preferPercent) {
+			return Ui::FormatDownloadText(ready, total);
+		}
+		const auto percent = (total > 0)
+			? std::clamp((ready * 100) / float64(total), 0., 100.)
+			: 0.;
+		auto result = QString::number(percent, 'f', 2);
+		if (result.contains('.')) {
+			while (result.endsWith('0')) {
+				result.chop(1);
+			}
+			if (result.endsWith('.')) {
+				result.chop(1);
+			}
+		}
+		return result + '%';
+	}();
+	texts->fire(tr::lng_settings_downloading_update(
+		tr::now,
+		lt_progress,
+		formatted));
+	downloading->fire(true);
+}
+
+void SetDefaultStatus(
+		const Core::UpdateChecker &checker,
+		not_null<rpl::event_stream<QString>*> texts,
+		not_null<rpl::event_stream<bool>*> downloading,
+		not_null<Ui::SettingsButton*> update,
+		const QString &version) {
+	using State = Core::UpdateChecker::State;
+	const auto state = checker.state();
+	switch (state) {
+	case State::Download:
+		ShowDownloadProgress(
+			texts,
+			downloading,
+			checker.already(),
+			checker.size(),
+			checker.percent());
+		break;
+	case State::Ready:
+		texts->fire(tr::lng_settings_update_ready(tr::now));
+		update->show();
+		break;
+	default:
+		texts->fire_copy(version);
+		break;
+	}
+}
+
+void SubscribeToUpdateChecker(
+		const Core::UpdateChecker &checker,
+		not_null<Ui::SlideWrap<Ui::VerticalLayout>*> options,
+		not_null<rpl::event_stream<QString>*> texts,
+		not_null<rpl::event_stream<bool>*> downloading,
+		not_null<Ui::SettingsButton*> update) {
+	checker.checking() | rpl::on_next([=] {
+		options->setAttribute(Qt::WA_TransparentForMouseEvents);
+		texts->fire(tr::lng_settings_update_checking(tr::now));
+		downloading->fire(false);
+	}, options->lifetime());
+	checker.isLatest() | rpl::on_next([=] {
+		options->setAttribute(Qt::WA_TransparentForMouseEvents, false);
+		texts->fire(tr::lng_settings_latest_installed(tr::now));
+		downloading->fire(false);
+	}, options->lifetime());
+	checker.progress(
+	) | rpl::on_next([=](Core::UpdateChecker::Progress progress) {
+		ShowDownloadProgress(
+			texts,
+			downloading,
+			progress.already,
+			progress.size,
+			progress.percent);
+	}, options->lifetime());
+	checker.failed() | rpl::on_next([=] {
+		options->setAttribute(Qt::WA_TransparentForMouseEvents, false);
+		texts->fire(tr::lng_settings_update_fail(tr::now));
+		downloading->fire(false);
+	}, options->lifetime());
+	checker.ready() | rpl::on_next([=] {
+		options->setAttribute(Qt::WA_TransparentForMouseEvents, false);
+		texts->fire(tr::lng_settings_update_ready(tr::now));
+		update->show();
+		downloading->fire(false);
+	}, options->lifetime());
 }
 
 void BuildUpdateSection(SectionBuilder &builder, bool atTop) {
@@ -1014,7 +1215,9 @@ void BuildUpdateSection(SectionBuilder &builder, bool atTop) {
 	auto install = (Ui::SettingsButton*)nullptr;
 	auto check = (Ui::SettingsButton*)nullptr;
 	builder.scope([&] {
-		install = cAlphaVersion()
+		install = (cAlphaVersion()
+			|| Core::BuildIsCanary
+			|| KSandbox::isInside())
 			? nullptr
 			: builder.addButton({
 				.id = u"advanced/install_beta"_q,
@@ -1050,31 +1253,6 @@ void BuildUpdateSection(SectionBuilder &builder, bool atTop) {
 			update->moveToLeft(0, 0);
 		}, update->lifetime());
 
-		const auto showDownloadProgress = [=](int64 ready, int64 total) {
-			texts->fire(tr::lng_settings_downloading_update(
-				tr::now,
-				lt_progress,
-				Ui::FormatDownloadText(ready, total)));
-			downloading->fire(true);
-		};
-		const auto setDefaultStatus = [=](
-				const Core::UpdateChecker &checker) {
-			using State = Core::UpdateChecker::State;
-			const auto state = checker.state();
-			switch (state) {
-			case State::Download:
-				showDownloadProgress(checker.already(), checker.size());
-				break;
-			case State::Ready:
-				texts->fire(tr::lng_settings_update_ready(tr::now));
-				update->show();
-				break;
-			default:
-				texts->fire_copy(version);
-				break;
-			}
-		};
-
 		toggle->toggledValue(
 		) | rpl::filter([](bool toggled) {
 			return (toggled != cAutoUpdate());
@@ -1086,7 +1264,7 @@ void BuildUpdateSection(SectionBuilder &builder, bool atTop) {
 				checker.start();
 			} else {
 				checker.stop();
-				setDefaultStatus(checker);
+				SetDefaultStatus(checker, texts, downloading, update, version);
 			}
 		}, toggle->lifetime());
 
@@ -1107,34 +1285,8 @@ void BuildUpdateSection(SectionBuilder &builder, bool atTop) {
 		}
 
 		Core::UpdateChecker checker;
-
-		checker.checking() | rpl::on_next([=] {
-			options->setAttribute(Qt::WA_TransparentForMouseEvents);
-			texts->fire(tr::lng_settings_update_checking(tr::now));
-			downloading->fire(false);
-		}, options->lifetime());
-		checker.isLatest() | rpl::on_next([=] {
-			options->setAttribute(Qt::WA_TransparentForMouseEvents, false);
-			texts->fire(tr::lng_settings_latest_installed(tr::now));
-			downloading->fire(false);
-		}, options->lifetime());
-		checker.progress(
-		) | rpl::on_next([=](Core::UpdateChecker::Progress progress) {
-			showDownloadProgress(progress.already, progress.size);
-		}, options->lifetime());
-		checker.failed() | rpl::on_next([=] {
-			options->setAttribute(Qt::WA_TransparentForMouseEvents, false);
-			texts->fire(tr::lng_settings_update_fail(tr::now));
-			downloading->fire(false);
-		}, options->lifetime());
-		checker.ready() | rpl::on_next([=] {
-			options->setAttribute(Qt::WA_TransparentForMouseEvents, false);
-			texts->fire(tr::lng_settings_update_ready(tr::now));
-			update->show();
-			downloading->fire(false);
-		}, options->lifetime());
-
-		setDefaultStatus(checker);
+		SubscribeToUpdateChecker(checker, options, texts, downloading, update);
+		SetDefaultStatus(checker, texts, downloading, update, version);
 
 		update->setClickedCallback([] {
 			if (!Core::UpdaterDisabled()) {
@@ -1247,7 +1399,7 @@ const auto kMeta = BuildHelper({
 	BuildDataStorageSection(builder);
 	BuildAutoDownloadSection(builder);
 	BuildWindowTitleSection(builder);
-#if !defined Q_OS_WIN && !defined Q_OS_MAC
+#if !defined Q_OS_WIN && !defined Q_OS_MACOS
 	BuildWindowCloseBehaviorSection(builder);
 #endif
 	BuildSystemIntegrationSection(builder);
@@ -1344,7 +1496,9 @@ void SetupUpdate(not_null<Ui::VerticalLayout*> container) {
 			container,
 			object_ptr<Ui::VerticalLayout>(container)));
 	const auto inner = options->entity();
-	const auto install = cAlphaVersion()
+	const auto install = (cAlphaVersion()
+		|| Core::BuildIsCanary
+		|| KSandbox::isInside())
 		? nullptr
 		: inner->add(object_ptr<Button>(
 			inner,
@@ -1375,30 +1529,6 @@ void SetupUpdate(not_null<Ui::VerticalLayout*> container) {
 	}, label->lifetime());
 	label->setAttribute(Qt::WA_TransparentForMouseEvents);
 
-	const auto showDownloadProgress = [=](int64 ready, int64 total) {
-		texts->fire(tr::lng_settings_downloading_update(
-			tr::now,
-			lt_progress,
-			Ui::FormatDownloadText(ready, total)));
-		downloading->fire(true);
-	};
-	const auto setDefaultStatus = [=](const Core::UpdateChecker &checker) {
-		using State = Core::UpdateChecker::State;
-		const auto state = checker.state();
-		switch (state) {
-		case State::Download:
-			showDownloadProgress(checker.already(), checker.size());
-			break;
-		case State::Ready:
-			texts->fire(tr::lng_settings_update_ready(tr::now));
-			update->show();
-			break;
-		default:
-			texts->fire_copy(version);
-			break;
-		}
-	};
-
 	toggle->toggleOn(rpl::single(cAutoUpdate()));
 	toggle->toggledValue(
 	) | rpl::filter([](bool toggled) {
@@ -1412,7 +1542,7 @@ void SetupUpdate(not_null<Ui::VerticalLayout*> container) {
 			checker.start();
 		} else {
 			checker.stop();
-			setDefaultStatus(checker);
+			SetDefaultStatus(checker, texts, downloading, update, version);
 		}
 	}, toggle->lifetime());
 
@@ -1443,33 +1573,8 @@ void SetupUpdate(not_null<Ui::VerticalLayout*> container) {
 		return check && !downloading;
 	}));
 
-	checker.checking() | rpl::on_next([=] {
-		options->setAttribute(Qt::WA_TransparentForMouseEvents);
-		texts->fire(tr::lng_settings_update_checking(tr::now));
-		downloading->fire(false);
-	}, options->lifetime());
-	checker.isLatest() | rpl::on_next([=] {
-		options->setAttribute(Qt::WA_TransparentForMouseEvents, false);
-		texts->fire(tr::lng_settings_latest_installed(tr::now));
-		downloading->fire(false);
-	}, options->lifetime());
-	checker.progress(
-	) | rpl::on_next([=](Core::UpdateChecker::Progress progress) {
-		showDownloadProgress(progress.already, progress.size);
-	}, options->lifetime());
-	checker.failed() | rpl::on_next([=] {
-		options->setAttribute(Qt::WA_TransparentForMouseEvents, false);
-		texts->fire(tr::lng_settings_update_fail(tr::now));
-		downloading->fire(false);
-	}, options->lifetime());
-	checker.ready() | rpl::on_next([=] {
-		options->setAttribute(Qt::WA_TransparentForMouseEvents, false);
-		texts->fire(tr::lng_settings_update_ready(tr::now));
-		update->show();
-		downloading->fire(false);
-	}, options->lifetime());
-
-	setDefaultStatus(checker);
+	SubscribeToUpdateChecker(checker, options, texts, downloading, update);
+	SetDefaultStatus(checker, texts, downloading, update, version);
 
 	check->addClickHandler([] {
 		Core::UpdateChecker checker;
@@ -1510,15 +1615,14 @@ void SetupWindowTitleContent(
 		const auto showChatName = addCheckbox(
 			tr::lng_settings_title_chat_name(),
 			!content().hideChatName);
-		showChatName->checkedChanges(
-		) | rpl::filter([=](bool checked) {
-			return (checked == content().hideChatName);
-		}) | rpl::on_next([=](bool checked) {
-			auto updated = content();
-			updated.hideChatName = !checked;
-			settings->setWindowTitleContent(updated);
-			Core::App().saveSettingsDelayed();
-		}, showChatName->lifetime());
+		BindTitleChatNameCheckbox(showChatName);
+
+#ifdef Q_OS_MACOS
+		const auto showChatIcon = addCheckbox(
+			tr::lng_settings_title_chat_icon(),
+			Platform::WindowTitleChatIconShown());
+		BindTitleChatIconCheckbox(showChatIcon);
+#endif // Q_OS_MACOS
 
 		if (Core::App().domain().accountsAuthedCount() > 1) {
 			const auto showAccountName = addCheckbox(
@@ -1676,7 +1780,7 @@ void SetupSystemIntegrationContent(
 		}
 	}
 
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
 	const auto warnBeforeQuit = addCheckbox(
 		tr::lng_settings_mac_warn_before_quit(
 			lt_text,
@@ -1714,7 +1818,7 @@ void SetupSystemIntegrationContent(
 		Core::App().saveSettings();
 	}, roundIcon->lifetime());
 #endif // OS_MAC_STORE
-#elif defined Q_OS_WIN // Q_OS_MAC
+#elif defined Q_OS_WIN // Q_OS_MACOS
 	using Behavior = Core::Settings::CloseBehavior;
 	const auto closeToTaskbar = addSlidingCheckbox(
 		tr::lng_settings_close_to_taskbar(),
@@ -1738,10 +1842,11 @@ void SetupSystemIntegrationContent(
 		settings->setCloseBehavior(value);
 		Local::writeSettings();
 	}, closeToTaskbar->lifetime());
-#endif // Q_OS_MAC || Q_OS_WIN
+#endif // Q_OS_MACOS || Q_OS_WIN
 
 	if (Platform::AutostartSupported() && controller) {
 		const auto minimizedToggled = [=] {
+			// This path also avoids hiding a verified launch prompt.
 			return cStartMinimized()
 				&& !controller->session().domain().local().hasLocalPasscode();
 		};
@@ -1785,6 +1890,7 @@ void SetupSystemIntegrationContent(
 		) | rpl::filter([=](bool checked) {
 			return (checked != minimizedToggled());
 		}) | rpl::on_next([=](bool checked) {
+			// Keep the verified prompt refusal in this path too.
 			if (controller->session().domain().local().hasLocalPasscode()) {
 				minimized->entity()->setChecked(false);
 				controller->show(Ui::MakeInformBox(

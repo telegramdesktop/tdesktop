@@ -9,9 +9,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/object_ptr.h"
 #include "mtproto/sender.h"
+#include "ui/effects/animations.h"
 #include "ui/text/text_variant.h"
 #include "ui/rp_widget.h"
-#include "ui/effects/animations.h"
 
 namespace style {
 struct RoundButton;
@@ -72,6 +72,7 @@ public:
 
 	void setGoCallback(
 		Fn<void(Step *step, StackAction action, Animate animate)> callback);
+	void setStepBelowCallback(Fn<Step*()> callback);
 	void setShowResetCallback(Fn<void()> callback);
 	void setShowTermsCallback(Fn<void()> callback);
 	void setCancelNearestDcCallback(Fn<void()> callback);
@@ -115,9 +116,6 @@ protected:
 
 	void fillSentCodeData(const MTPDauth_sentCode &type);
 
-	void showDescription();
-	void hideDescription();
-
 	[[nodiscard]] not_null<Data*> getData() const {
 		return _data;
 	}
@@ -134,6 +132,15 @@ protected:
 	template <typename StepType>
 	void goNext() {
 		goNext(new StepType(parentWidget(), _account, _data));
+	}
+
+	template <typename StepType>
+	void goNextOrBack() {
+		if (dynamic_cast<StepType*>(stepBelow())) {
+			goBack();
+		} else {
+			goNext<StepType>();
+		}
 	}
 
 	template <typename StepType>
@@ -184,6 +191,7 @@ private:
 
 	void goNext(Step *step);
 	void goReplace(Step *step, Animate animate);
+	[[nodiscard]] Step *stepBelow() const;
 
 	[[nodiscard]] CoverAnimation prepareCoverAnimation(Step *step);
 	[[nodiscard]] QPixmap prepareContentSnapshot();
@@ -199,6 +207,7 @@ private:
 
 	bool _hasCover = false;
 	Fn<void(Step *step, StackAction action, Animate animate)> _goCallback;
+	Fn<Step*()> _stepBelowCallback;
 	Fn<void()> _showResetCallback;
 	Fn<void()> _showTermsCallback;
 	Fn<void()> _cancelNearestDcCallback;

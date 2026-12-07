@@ -8,28 +8,29 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_members.h"
 
 #include <rpl/combine.h>
-#include "info/profile/info_profile_widget.h"
-#include "info/profile/info_profile_values.h"
-#include "info/profile/info_profile_icon.h"
-#include "info/profile/info_profile_values.h"
-#include "info/profile/info_profile_members_controllers.h"
-#include "info/members/info_members_widget.h"
-#include "info/info_content_widget.h"
-#include "info/info_controller.h"
-#include "info/info_memento.h"
-#include "ui/widgets/labels.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/fields/input_field.h"
-#include "ui/widgets/scroll_area.h"
-#include "ui/wrap/padding_wrap.h"
-#include "ui/search_field_controller.h"
-#include "lang/lang_keys.h"
-#include "ui/boxes/confirm_box.h"
 #include "boxes/peers/add_participants_box.h"
-#include "window/window_session_controller.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
 #include "data/data_user.h"
+#include "info/members/info_members_widget.h"
+#include "info/profile/info_profile_icon.h"
+#include "info/profile/info_profile_members_controllers.h"
+#include "info/profile/info_profile_values.h"
+#include "info/profile/info_profile_values.h"
+#include "info/profile/info_profile_widget.h"
+#include "info/info_content_widget.h"
+#include "info/info_controller.h"
+#include "info/info_memento.h"
+#include "lang/lang_keys.h"
+#include "ui/boxes/confirm_box.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/labels.h"
+#include "ui/widgets/scroll_area.h"
+#include "ui/wrap/padding_wrap.h"
+#include "ui/search_field_controller.h"
+#include "window/window_session_controller.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_info.h"
 
@@ -43,10 +44,12 @@ constexpr auto kEnableSearchMembersAfterCount = 20;
 
 Members::Members(
 	QWidget *parent,
-	not_null<Controller*> controller)
+	not_null<Controller*> controller,
+	bool skipHeader)
 : RpWidget(parent)
 , _show(controller->uiShow())
 , _controller(controller)
+, _skipHeader(skipHeader)
 , _peer(_controller->key().peer())
 , _listController(CreateMembersController(controller, _peer)) {
 	_listController->setStoriesShown(true);
@@ -70,17 +73,8 @@ Members::Members(
 
 int Members::desiredHeight() const {
 	auto desired = _header ? _header->height() : 0;
-	auto count = [this] {
-		if (auto chat = _peer->asChat()) {
-			return chat->count;
-		} else if (auto channel = _peer->asChannel()) {
-			return channel->membersCount();
-		}
-		return 0;
-	}();
-	desired += qMax(count, _list->fullRowsCount())
-		* st::infoMembersList.item.height;
-	return qMax(height(), desired);
+	desired += _list->fullRowsCount() * st::infoMembersList.item.height;
+	return std::max(height(), desired);
 }
 
 rpl::producer<int> Members::onlineCountValue() const {
@@ -93,6 +87,27 @@ rpl::producer<int> Members::fullCountValue() const {
 
 rpl::producer<Ui::ScrollToRequest> Members::scrollToRequests() const {
 	return _scrollToRequests.events();
+}
+
+void Members::applySearchQuery(const QString &query) {
+	peerListScrollToTop();
+	content()->searchQueryChanged(query);
+}
+
+void Members::setGroupByRole(bool grouped) {
+	_listController->setGroupByRole(grouped);
+}
+
+rpl::producer<bool> Members::groupByRoleValue() const {
+	return _listController->groupByRoleValue();
+}
+
+rpl::producer<bool> Members::groupByRoleAvailableValue() const {
+	return _listController->groupByRoleAvailableValue();
+}
+
+rpl::producer<bool> Members::rowsVisibleValue() const {
+	return _rowsVisible.value();
 }
 
 std::unique_ptr<MembersState> Members::saveState() {
@@ -120,7 +135,8 @@ void Members::restoreState(std::unique_ptr<MembersState> state) {
 }
 
 void Members::setupHeader() {
-	if (_controller->section().type() == Section::Type::Members) {
+	if (_skipHeader
+		|| (_controller->section().type() == Section::Type::Members)) {
 		return;
 	}
 	_header = object_ptr<Ui::FixedHeightWidget>(
@@ -434,6 +450,9 @@ void Members::visibleTopBottomUpdated(
 		int visibleTop,
 		int visibleBottom) {
 	setChildVisibleTopBottom(_list, visibleTop, visibleBottom);
+	const auto top = _list->y();
+	_rowsVisible = (visibleBottom > top)
+		&& (visibleTop < top + _list->height());
 }
 
 void Members::peerListSetTitle(rpl::producer<QString> title) {

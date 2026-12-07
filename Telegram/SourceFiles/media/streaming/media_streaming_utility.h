@@ -7,8 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "media/streaming/media_streaming_common.h"
 #include "ffmpeg/ffmpeg_utility.h"
+#include "media/streaming/media_streaming_common.h"
 
 namespace Media {
 namespace Streaming {
@@ -29,6 +29,7 @@ struct Stream {
 	int index = -1;
 	crl::time duration = kTimeUnknown;
 	AVRational timeBase = FFmpeg::kUniversalTimeBase;
+	FFmpeg::CodecParametersPointer parameters;
 	FFmpeg::CodecPointer codec;
 	FFmpeg::FramePointer decodedFrame;
 	FFmpeg::FramePointer transferredFrame;
@@ -42,8 +43,10 @@ struct Stream {
 	int rotation = 0;
 	AVRational aspect = FFmpeg::kNormalAspect;
 	FFmpeg::SwscalePointer swscale;
+	bool softwareFallback = false;
 };
 
+[[nodiscard]] int64 FramePts(const Stream &stream);
 [[nodiscard]] crl::time FramePosition(const Stream &stream);
 [[nodiscard]] FFmpeg::AvErrorWrap ProcessPacket(
 	Stream &stream,

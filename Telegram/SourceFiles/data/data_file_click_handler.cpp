@@ -7,13 +7,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_file_click_handler.h"
 
+#include "core/application.h"
 #include "core/click_handler_types.h"
 #include "core/file_utilities.h"
-#include "core/application.h"
 #include "data/data_document.h"
-#include "data/data_session.h"
+#include "data/data_document_resolver.h"
 #include "data/data_download_manager.h"
 #include "data/data_photo.h"
+#include "data/data_session.h"
 #include "main/main_session.h"
 
 FileClickHandler::FileClickHandler(FullMsgId context)
@@ -80,9 +81,12 @@ void DocumentSaveClickHandler::Save(
 		return;
 	}
 
-	auto savename = QString();
-	if (mode == Mode::ToCacheOrFile && data->saveToCache()) {
-		data->save(origin, savename);
+	const auto toCache = (mode == Mode::ToCacheOrFile && data->saveToCache());
+	if (data->forbidsFileSave() && !(toCache && data->isVideoMessage())) {
+		return;
+	}
+	if (toCache) {
+		data->save(origin, QString());
 		return;
 	}
 	InvokeQueued(qApp, crl::guard(&data->session(), [=] {
@@ -96,8 +100,7 @@ void DocumentSaveClickHandler::Save(
 			return;
 		}
 		const auto filepath = data->filepath(true);
-		const auto fileinfo = QFileInfo(
-			);
+		const auto fileinfo = QFileInfo(filepath);
 		const auto filedir = filepath.isEmpty()
 			? QDir()
 			: fileinfo.dir();
@@ -171,7 +174,13 @@ void DocumentOpenWithClickHandler::Open(
 	data->saveFromDataSilent();
 	const auto path = data->filepath(true);
 	if (!path.isEmpty()) {
-		File::OpenWith(path);
+		const auto session = &data->session();
+		const auto itemId = v::is<FullMsgId>(origin.data)
+			? v::get<FullMsgId>(origin.data)
+			: FullMsgId();
+		File::OpenWith(path, crl::guard(session, [=] {
+			Data::LaunchWithWarning(path, session->data().message(itemId));
+		}));
 	} else {
 		DocumentSaveClickHandler::Save(
 			origin,

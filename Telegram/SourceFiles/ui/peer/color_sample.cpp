@@ -9,11 +9,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/algorithm.h"
 #include "ui/chat/chat_style.h"
+#include "ui/text/text_utilities.h"
+#include "ui/widgets/buttons.h"
 #include "ui/color_contrast.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
-#include "ui/text/text_utilities.h"
-#include "ui/widgets/buttons.h"
+
 #include "styles/style_settings.h"
 
 #include <QtMath>
@@ -22,7 +23,6 @@ namespace Ui {
 namespace {
 
 constexpr auto kSelectAnimationDuration = crl::time(150);
-constexpr auto kUnsetColorIndex = uint8(0xFF);
 constexpr auto kProfileColorIndexCount = uint8(8);
 
 } // namespace

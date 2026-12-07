@@ -7,25 +7,26 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_transcribe_button.h"
 
+#include "api/api_transcribes.h"
+#include "apiwrap.h"
 #include "base/unixtime.h"
 #include "boxes/premium_preview_box.h"
 #include "core/click_handler_types.h" // ClickHandlerContext
-#include "history/history.h"
-#include "history/history_item.h"
 #include "data/data_document.h"
 #include "data/data_session.h"
-#include "main/main_session.h"
+#include "history/history.h"
+#include "history/history_item.h"
 #include "lang/lang_keys.h"
+#include "main/main_session.h"
 #include "settings/sections/settings_premium.h"
 #include "ui/chat/chat_style.h"
 #include "ui/effects/radial_animation.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
-#include "api/api_transcribes.h"
-#include "apiwrap.h"
-#include "styles/style_chat.h"
 #include "window/window_session_controller.h"
+
+#include "styles/style_chat.h"
 
 namespace HistoryView {
 namespace {
@@ -338,7 +339,9 @@ bool TranscribeButton::hasLock() const {
 	if (_summarize) {
 		return transcribes->summary(_item).premiumRequired;
 	}
-	if (transcribes->freeFor(_item) || transcribes->trialsCount()) {
+	if (transcribes->onDevice(_item)
+		|| transcribes->freeFor(_item)
+		|| transcribes->trialsCount()) {
 		return false;
 	}
 	const auto until = transcribes->trialsRefreshAt();
@@ -378,8 +381,9 @@ ClickHandlerPtr TranscribeButton::link() {
 		if (!item) {
 			return;
 		}
-		if (session->premium()) {
-			auto &transcribes = session->api().transcribes();
+		auto &transcribes = session->api().transcribes();
+		if (session->premium()
+			|| (!summarize && transcribes.onDevice(item))) {
 			return summarize
 				? transcribes.toggleSummary(item)
 				: transcribes.toggle(item);

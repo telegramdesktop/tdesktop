@@ -7,46 +7,48 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "mainwindow.h"
 
+#include "api/api_updates.h"
+#include "apiwrap.h"
+#include "base/options.h"
+#include "boxes/connection_box.h"
+#include "core/application.h"
+#include "core/sandbox.h"
 #include "data/data_document.h"
-#include "data/data_session.h"
 #include "data/data_document_media.h"
+#include "data/data_session.h"
 #include "dialogs/ui/dialogs_layout.h"
+#include "export/export_manager.h"
 #include "history/history.h"
-#include "ui/widgets/popup_menu.h"
+#include "history/history_drag_area.h"
+#include "inline_bots/bot_attach_web_view.h" // AttachWebView::cancel.
+#include "intro/intro_widget.h"
+#include "lang/lang_cloud_manager.h"
+#include "lang/lang_instance.h"
+#include "main/main_account.h" // Account::sessionValue.
+#include "main/main_domain.h"
+#include "main/main_session.h"
+#include "mainwidget.h"
+#include "settings/settings_intro.h"
+#include "storage/localstorage.h"
+#include "storage/storage_account.h"
+#include "ui/boxes/confirm_box.h"
+#include "ui/effects/layer_backdrop.h"
 #include "ui/widgets/buttons.h"
+#include "ui/widgets/popup_menu.h"
 #include "ui/widgets/shadow.h"
 #include "ui/widgets/tooltip.h"
 #include "ui/emoji_config.h"
 #include "ui/ui_utility.h"
-#include "lang/lang_cloud_manager.h"
-#include "lang/lang_instance.h"
-#include "core/sandbox.h"
-#include "core/application.h"
-#include "export/export_manager.h"
-#include "inline_bots/bot_attach_web_view.h" // AttachWebView::cancel.
-#include "intro/intro_widget.h"
-#include "main/main_session.h"
-#include "main/main_account.h" // Account::sessionValue.
-#include "main/main_domain.h"
-#include "mainwidget.h"
-#include "ui/boxes/confirm_box.h"
-#include "boxes/connection_box.h"
-#include "storage/storage_account.h"
-#include "storage/localstorage.h"
-#include "apiwrap.h"
-#include "api/api_updates.h"
-#include "settings/settings_intro.h"
-#include "base/options.h"
-#include "window/notifications_manager.h"
+#include "wallet/wallet_panel.h"
 #include "window/themes/window_theme.h"
 #include "window/themes/window_theme_warning.h"
-#include "window/window_main_menu.h"
+#include "window/notifications_manager.h"
 #include "window/window_controller.h" // App::wnd.
+#include "window/window_main_menu.h"
+#include "window/window_media_preview.h"
 #include "window/window_session_controller.h"
 #include "window/window_setup_email.h"
-#include "window/window_media_preview.h"
-#include "styles/style_dialogs.h"
-#include "styles/style_layers.h"
+
 #include "styles/style_window.h"
 
 #include <QtGui/QWindow>
@@ -117,7 +119,7 @@ void MainWindow::applyInitialWorkMode() {
 	workmodeUpdated(workMode);
 
 	if (controller().isPrimary()) {
-		if (Core::App().settings().windowPosition().maximized) {
+		if (positionMaximized()) {
 			DEBUG_LOG(("Window Pos: First show, setting maximized."));
 			setWindowState(Qt::WindowMaximized);
 		}
@@ -168,7 +170,8 @@ void MainWindow::clearWidgetsHook() {
 }
 
 QPixmap MainWindow::grabForSlideAnimation() {
-	return Ui::GrabWidget(bodyWidget());
+	const auto body = bodyWidget();
+	return body->size().isEmpty() ? QPixmap() : Ui::GrabWidget(body);
 }
 
 void MainWindow::preventOrInvoke(Fn<void()> callback) {
@@ -191,6 +194,7 @@ void MainWindow::setupPasscodeLock() {
 	if (_intro) {
 		_intro->hide();
 	}
+	checkActivation();
 	if (animated) {
 		_passcodeLock->showAnimated(std::move(oldContentCache));
 	} else {
@@ -218,6 +222,7 @@ void MainWindow::setupSetupEmailLock() {
 	if (_passcodeLock) {
 		_passcodeLock->hide();
 	}
+	checkActivation();
 	if (animated) {
 		_setupEmailLock->showAnimated(std::move(oldContentCache));
 	} else {
@@ -226,6 +231,7 @@ void MainWindow::setupSetupEmailLock() {
 	}
 	if (const auto sessionController = controller().sessionController()) {
 		sessionController->session().attachWebView().closeAll();
+		Wallet::CloseWallet(&sessionController->session());
 	}
 }
 
@@ -248,7 +254,6 @@ void MainWindow::clearSetupEmailLock() {
 		_main->show();
 		updateControlsGeometry();
 		_main->showAnimated(std::move(oldContentCache), true);
-		Core::App().checkStartUrls();
 	}
 }
 
@@ -279,6 +284,7 @@ void MainWindow::clearPasscodeLock() {
 
 void MainWindow::setupIntro(
 		Intro::EnterPoint point,
+		Main::Account *accountBeforeIntro,
 		QPixmap oldContentCache) {
 	auto animated = (_main || _passcodeLock || _setupEmailLock);
 
@@ -287,7 +293,8 @@ void MainWindow::setupIntro(
 		bodyWidget(),
 		&controller(),
 		&account(),
-		point);
+		point,
+		accountBeforeIntro);
 	created->showSettingsRequested(
 	) | rpl::on_next([=] {
 		showSettings();
@@ -295,6 +302,9 @@ void MainWindow::setupIntro(
 
 	clearWidgets();
 	_intro = std::move(created);
+	DragArea::SetupProxyDropArea(_intro.data(), [](const QString &localUrl) {
+		Core::App().openLocalUrl(localUrl, {});
+	});
 	if (_passcodeLock || _setupEmailLock) {
 		_intro->hide();
 	} else {
@@ -363,6 +373,7 @@ void MainWindow::showSettings() {
 	if (const auto session = sessionController()) {
 		session->showSettings();
 	} else {
+		controller().hideLayer(anim::type::instant);
 		showSpecialLayer(
 			Box<Settings::LayerWidget>(&controller()),
 			anim::type::normal);
@@ -411,6 +422,7 @@ void MainWindow::ensureLayerCreated() {
 	_layer = base::make_unique_q<Ui::LayerStackWidget>(
 		bodyWidget(),
 		crl::guard(this, [=] { return controller().uiShow(); }));
+	_layerShown = true;
 
 	_layer->hideFinishEvents(
 	) | rpl::filter([=] {
@@ -419,9 +431,17 @@ void MainWindow::ensureLayerCreated() {
 		destroyLayer();
 	}, _layer->lifetime());
 
+	_layer->boxShownValue(
+	) | rpl::on_next([=](bool shown) {
+		_boxShown = shown;
+	}, _layer->lifetime());
+
 	if (const auto controller = sessionController()) {
 		controller->enableGifPauseReason(Window::GifPauseReason::Layer);
 	}
+	InvokeQueued(this, [=] {
+		checkActivation();
+	});
 }
 
 void MainWindow::destroyLayer() {
@@ -430,6 +450,8 @@ void MainWindow::destroyLayer() {
 	}
 
 	auto layer = base::take(_layer);
+	_boxShown = false;
+	_layerShown = false;
 	const auto resetFocus = Ui::InFocusChain(layer);
 	if (resetFocus) {
 		setFocus();
@@ -497,6 +519,18 @@ bool MainWindow::ui_isLayerShown() const {
 	return _layer != nullptr;
 }
 
+rpl::producer<bool> MainWindow::ui_layerShownValue() const {
+	return _layerShown.value();
+}
+
+rpl::producer<bool> MainWindow::ui_boxShownValue() const {
+	return _boxShown.value();
+}
+
+bool MainWindow::closeLayerByBackButton() {
+	return _layer && _layer->closeCurrentByBackButton();
+}
+
 bool MainWindow::showMediaPreview(
 		Data::FileOrigin origin,
 		not_null<DocumentData*> document) {
@@ -511,7 +545,7 @@ bool MainWindow::showMediaPreview(
 		updateControlsGeometry();
 	}
 	if (_mediaPreview->isHidden()) {
-		fixOrder();
+		raiseMediaPreview();
 	}
 	_mediaPreview->showPreview(origin, document);
 	return true;
@@ -525,7 +559,7 @@ bool MainWindow::showMediaPreview(
 		updateControlsGeometry();
 	}
 	if (_mediaPreview->isHidden()) {
-		fixOrder();
+		raiseMediaPreview();
 	}
 	_mediaPreview->showPreview(origin, photo);
 	return true;
@@ -574,15 +608,23 @@ void MainWindow::themeUpdated(const Window::Theme::BackgroundUpdate &data) {
 }
 
 bool MainWindow::markingAsRead() const {
+	return contentShown()
+		&& (AutoScrollInactiveChat.value()
+			|| (isActive() && !_main->session().updates().isIdle()));
+}
+
+bool MainWindow::countingReads() const {
+	return contentShown() && isActive();
+}
+
+bool MainWindow::contentShown() const {
 	return _main
 		&& !_main->isHidden()
 		&& !_main->animatingShow()
 		&& !_layer
 		&& !isHidden()
 		&& !isMinimized()
-		&& windowHandle()->isExposed()
-		&& (AutoScrollInactiveChat.value()
-			|| (isActive() && !_main->session().updates().isIdle()));
+		&& windowHandle()->isExposed();
 }
 
 void MainWindow::checkActivation() {
@@ -594,7 +636,9 @@ void MainWindow::checkActivation() {
 
 bool MainWindow::contentOverlapped(const QRect &globalRect) {
 	return (_main && _main->contentOverlapped(globalRect))
-		|| (_layer && _layer->contentOverlapped(globalRect));
+		|| (_layer
+			&& !Ui::CapturingUnderLayer()
+			&& _layer->contentOverlapped(globalRect));
 }
 
 void MainWindow::setInnerFocus() {
@@ -676,7 +720,7 @@ bool MainWindow::eventFilter(QObject *object, QEvent *e) {
 	case QEvent::Move:
 	case QEvent::Resize: {
 		if (object == this) {
-			positionUpdated();
+			positionUpdated(e->spontaneous());
 		}
 	} break;
 	}
@@ -692,6 +736,10 @@ void MainWindow::fixOrder() {
 	if (_setupEmailLock) _setupEmailLock->raise();
 	if (_passcodeLock) _passcodeLock->raise();
 	if (_layer) _layer->raise();
+	raiseMediaPreview();
+}
+
+void MainWindow::raiseMediaPreview() {
 	if (_mediaPreview) _mediaPreview->raise();
 	if (_testingThemeWarning) _testingThemeWarning->raise();
 }
@@ -751,14 +799,14 @@ void MainWindow::updateControlsGeometry() {
 	if (_main) _main->checkMainSectionToLayer();
 }
 
-void MainWindow::sendPaths() {
+void MainWindow::handleStartFiles(QStringList paths) {
 	if (controller().locked()) {
 		return;
 	}
 	Core::App().hideMediaView();
 	ui_hideSettingsAndLayer(anim::type::instant);
 	if (_main) {
-		_main->activate();
+		_main->handleStartFiles(std::move(paths));
 	}
 }
 

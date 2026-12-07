@@ -7,9 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "ui/rp_widget.h"
 #include "base/object_ptr.h"
 #include "media/media_common.h"
+#include "ui/rp_widget.h"
 
 namespace Ui {
 class CrossFadeLabel;
@@ -46,10 +46,11 @@ public:
 		[[nodiscard]] virtual float64 playbackControlsCurrentSpeed(
 			bool lastNonDefault) = 0;
 		[[nodiscard]] virtual auto playbackControlsQualities()
-			-> std::vector<int> = 0;
+			-> std::vector<Media::VideoQuality> = 0;
 		[[nodiscard]] virtual auto playbackControlsCurrentQuality()
 			-> VideoQuality = 0;
-		virtual void playbackControlsQualityChanged(int quality) = 0;
+		virtual void playbackControlsQualityChanged(
+			Media::VideoQuality quality) = 0;
 		virtual void playbackControlsToFullScreen() = 0;
 		virtual void playbackControlsFromFullScreen() = 0;
 		virtual void playbackControlsToPictureInPicture() = 0;
@@ -71,6 +72,9 @@ public:
 	void setLoadingProgress(int64 ready, int64 total);
 	void setTimestamps(std::vector<TimestampData> timestamps);
 	void setInFullScreen(bool inFullScreen);
+	void updatePlaybackSpeed(float64 speed);
+	void updatePlaybackVolume(float64 volume);
+	void updateSpeedToggleQuality();
 	[[nodiscard]] bool hasTimestamps() const;
 	[[nodiscard]] std::optional<TimestampData> nextTimestamp(
 		float64 progress) const;
@@ -96,7 +100,6 @@ private:
 	[[nodiscard]] float64 countDownloadedTillPercent(
 		const Player::TrackState &state) const;
 
-	void updatePlaybackSpeed(float64 speed);
 	void updateVolumeToggleIcon();
 	void updateDownloadProgressPosition();
 
@@ -107,14 +110,13 @@ private:
 	[[nodiscard]] float64 speedLookup(bool lastNonDefault) const;
 	void saveSpeed(float64 speed);
 
-	void saveQuality(int quality);
-	void updateSpeedToggleQuality();
+	void saveQuality(Media::VideoQuality quality);
 	void updateTimestampLabel();
 
 	const not_null<Delegate*> _delegate;
 
 	bool _speedControllable = false;
-	std::vector<int> _qualitiesList;
+	std::vector<Media::VideoQuality> _qualitiesList;
 
 	bool _inFullScreen = false;
 	bool _showPause = false;

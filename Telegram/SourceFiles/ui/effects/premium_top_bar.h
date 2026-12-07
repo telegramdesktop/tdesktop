@@ -8,8 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/object_ptr.h"
-#include "ui/rp_widget.h"
 #include "ui/effects/premium_stars_colored.h"
+#include "ui/rp_widget.h"
 
 namespace style {
 struct PremiumCover;
@@ -28,6 +28,11 @@ class Icon;
 } // namespace Lottie
 
 namespace Ui::Premium {
+
+class Star;
+class Diamond;
+class Coin;
+class StarParticles;
 
 class TopBarAbstract : public RpWidget {
 public:
@@ -71,7 +76,15 @@ struct TopBarDescriptor {
 	rpl::producer<TextWithEntities> about;
 	bool light = false;
 	bool optimizeMinistars = true;
+	bool use3dStar = false;
+	bool star3dGolden = false;
+	bool use3dDiamond = false;
+	bool use3dCoin = false;
 	std::optional<QGradientStops> gradientStops;
+	rpl::producer<> showFinished;
+	QString lottie;
+	QSize lottieSize;
+	int lottieTop = 0;
 };
 
 class TopBar final : public TopBarAbstract {
@@ -92,16 +105,24 @@ protected:
 	void resizeEvent(QResizeEvent *e) override;
 
 private:
+	[[nodiscard]] QRect lottieRect() const;
+
 	const bool _light = false;
 	const QString _logo;
 	const style::font &_titleFont;
 	const style::margins &_titlePadding;
 	const int _aboutMaxWidth = 0;
+	const int _lottieTop = 0;
 	object_ptr<FlatLabel> _about;
 	ColoredMiniStars _ministars;
 	QSvgRenderer _star;
 	QImage _dollar;
 	std::unique_ptr<Lottie::Icon> _lottie;
+	Star *_star3d = nullptr;
+	bool _star3dGolden = false;
+	Diamond *_diamond3d = nullptr;
+	Coin *_coin3d = nullptr;
+	std::unique_ptr<StarParticles> _particles3d;
 
 	struct {
 		float64 top = 0.;

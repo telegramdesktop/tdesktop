@@ -7,11 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "base/timer.h"
 #include "base/flags.h"
-#include "storage/cache/storage_cache_database.h"
+#include "base/timer.h"
 #include "data/stickers/data_stickers_set.h"
 #include "data/data_drafts.h"
+#include "storage/cache/storage_cache_database.h"
 #include "webview/webview_common.h"
 
 class History;
@@ -58,9 +58,32 @@ struct MessageDraft {
 	Data::WebPageDraft webpage;
 };
 
+[[nodiscard]] inline MessageDraft MessageDraftFrom(
+		const Data::Draft *draft) {
+	return draft
+		? MessageDraft{
+			draft->reply,
+			draft->suggest,
+			draft->textWithTags,
+			draft->webpage,
+		}
+		: MessageDraft();
+}
+
 struct MessageDraftSource {
 	Fn<MessageDraft()> draft;
 	Fn<MessageCursor()> cursor;
+};
+
+struct WalletEngineValue {
+	enum class State : uchar {
+		Read,
+		Absent,
+		Broken,
+	};
+
+	State state = State::Absent;
+	QByteArray bytes;
 };
 
 class Account final {
@@ -78,6 +101,9 @@ public:
 
 	[[nodiscard]] QString tempDirectory() const;
 	[[nodiscard]] QString supportModePath() const;
+	[[nodiscard]] QString basePath() const {
+		return _basePath;
+	}
 
 	[[nodiscard]] MTP::AuthKeyPtr peekLegacyLocalKey() const {
 		return _localKey;
@@ -98,7 +124,6 @@ public:
 	void readDraftsWithCursors(not_null<History*> history);
 	void writeDraftCursors(not_null<History*> history);
 	[[nodiscard]] bool hasDraftCursors(PeerId peerId);
-	[[nodiscard]] bool hasDraft(PeerId peerId);
 
 	void writeFileLocation(
 		MediaKey location,
@@ -207,6 +232,20 @@ public:
 
 	void writeBotStorage(PeerId botId, const QByteArray &serialized);
 	[[nodiscard]] QByteArray readBotStorage(PeerId botId);
+
+	// Per-key encrypted records owned by the wallet engine bridge
+	// (protected secrets and the send journal). Broken reports a record
+	// that exists but cannot be read; it is kept on disk, never silently
+	// dropped, so corruption can't masquerade as absence. The write
+	// reports whether the record durably reached disk.
+	[[nodiscard]] WalletEngineValue readWalletEngineValue(
+		const QString &key);
+	[[nodiscard]] bool writeWalletEngineValue(
+		const QString &key,
+		const QByteArray &bytes);
+	bool removeWalletEngineValue(const QString &key);
+	[[nodiscard]] std::vector<QString> walletEngineStorageKeys(
+		const QString &prefix) const;
 
 	[[nodiscard]] bool encrypt(
 		const void *src,
@@ -359,6 +398,7 @@ private:
 	FileKey _roundPlaceholderKey = 0;
 	FileKey _inlineBotsDownloadsKey = 0;
 	FileKey _mediaLastPlaybackPositionsKey = 0;
+	base::flat_map<QString, FileKey> _walletEngineStoragesMap;
 
 	qint64 _cacheTotalSizeLimit = 0;
 	qint64 _cacheBigFileTotalSizeLimit = 0;

@@ -7,10 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/timer.h"
+#include "base/unique_qptr.h"
 #include "ui/effects/animations.h"
 #include "ui/rp_widget.h"
-#include "base/unique_qptr.h"
-#include "base/timer.h"
 
 #include <QtWidgets/QTextEdit>
 
@@ -54,6 +54,10 @@ public:
 		const Options &options);
 
 	void raise();
+	[[nodiscard]] bool shown() const {
+		return _shown && !_forceHidden;
+	}
+	[[nodiscard]] bool consumesEnter() const;
 	void setReplaceCallback(Fn<void(
 		int from,
 		int till,

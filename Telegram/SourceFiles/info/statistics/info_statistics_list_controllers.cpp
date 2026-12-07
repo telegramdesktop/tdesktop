@@ -12,47 +12,49 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/peers/replace_boost_box.h" // GenerateGiftUniqueUserpicCallback
 #include "boxes/peer_list_controllers.h"
 #include "boxes/peer_list_widgets.h"
-#include "info/channel_statistics/earn/earn_icons.h"
-#include "info/channel_statistics/earn/earn_format.h"
 #include "chat_helpers/stickers_gift_box_pack.h"
 #include "core/ui_integration.h" // TextContext
+#include "data/stickers/data_custom_emoji.h"
 #include "data/data_channel.h"
 #include "data/data_credits.h"
 #include "data/data_session.h"
 #include "data/data_stories.h"
 #include "data/data_user.h"
-#include "data/stickers/data_custom_emoji.h"
 #include "history/history_item.h"
 #include "info/channel_statistics/boosts/giveaway/boost_badge.h"
+#include "info/channel_statistics/earn/earn_format.h"
+#include "info/channel_statistics/earn/earn_icons.h"
 #include "lang/lang_keys.h"
-#include "main/main_session.h"
 #include "main/session/session_show.h"
+#include "main/main_session.h"
 #include "settings/settings_credits_graphics.h" // PaintSubscriptionRightLabelCallback
-#include "ui/dynamic_image.h"
-#include "ui/dynamic_thumbnails.h"
 #include "ui/effects/credits_graphics.h"
 #include "ui/effects/outline_segments.h" // Ui::UnreadStoryOutlineGradient.
 #include "ui/effects/toggle_arrow.h"
-#include "ui/painter.h"
-#include "ui/rect.h"
+#include "ui/style/style_core_palette.h"
 #include "ui/text/format_values.h"
+#include "ui/text/text_custom_emoji.h"
 #include "ui/text/text_utilities.h"
-#include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
+#include "ui/dynamic_image.h"
+#include "ui/dynamic_thumbnails.h"
+#include "ui/painter.h"
+#include "ui/rect.h"
+#include "ui/vertical_list.h"
+
 #include "styles/style_boxes.h"
-#include "styles/style_color_indices.h"
 #include "styles/style_channel_earn.h"
+#include "styles/style_chat.h"
+#include "styles/style_color_indices.h"
 #include "styles/style_credits.h"
 #include "styles/style_dialogs.h" // dialogsStoriesFull.
 #include "styles/style_layers.h" // boxRowPadding.
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 #include "styles/style_statistics.h"
-#include "styles/style_window.h"
-#include "styles/style_chat.h"
 
 namespace Info::Statistics {
 namespace {
@@ -65,7 +67,8 @@ using BoostCallback = Fn<void(const Data::Boost &)>;
 		+ (entry.refunded ? '1' : '0')
 		+ (entry.pending ? '1' : '0')
 		+ (entry.failed ? '1' : '0')
-		+ (entry.in ? '1' : '0'));
+		+ (entry.in ? '1' : '0')
+		+ (entry.giftOffer ? '1' : '0'));
 }
 
 void AddSubtitle(
@@ -123,7 +126,7 @@ struct PublicForwardsDescriptor final {
 struct MembersDescriptor final {
 	not_null<Main::Session*> session;
 	Fn<void(not_null<PeerData*>)> showPeerInfo;
-	Data::SupergroupStatistics data;
+	Data::StatisticsLists data;
 };
 
 struct BoostsDescriptor final {
@@ -139,6 +142,7 @@ struct CreditsDescriptor final {
 	bool in = false;
 	bool out = false;
 	bool subscription = false;
+	bool currency = false;
 };
 
 class PeerListRowWithFullId : public PeerListRow {
@@ -215,7 +219,7 @@ private:
 
 	const not_null<Main::Session*> _session;
 	Fn<void(not_null<PeerData*>)> _showPeerInfo;
-	Data::SupergroupStatistics _data;
+	Data::StatisticsLists _data;
 	int _limit = 0;
 
 };
@@ -459,6 +463,17 @@ public:
 		int outerWidth,
 		bool selected) override;
 
+	int paintNameIconGetLeadingWidth(
+		Painter &p,
+		Fn<void()> repaint,
+		crl::time now,
+		int nameLeft,
+		int nameTop,
+		int outerWidth,
+		bool selected) override {
+		return 0;
+	}
+
 	QSize rightActionSize() const override;
 	QMargins rightActionMargins() const override;
 	bool rightActionDisabled() const override;
@@ -485,7 +500,7 @@ private:
 BoostRow::BoostRow(not_null<PeerData*> peer, const Data::Boost &boost)
 : PeerListRow(peer, UniqueRowIdFromString(boost.id))
 , _boost(boost)
-, _userpic(Ui::EmptyUserpic::UserpicColor(0), QString()) {
+, _userpic(Ui::EmptyUserpic::UserpicColor(st::colorIndexRed), QString()) {
 	init();
 }
 
@@ -891,6 +906,7 @@ void CreditsRow::init() {
 		? u"%1 #%2"_q.arg(_entry.uniqueGift->title).arg(Lang::FormatCountDecimal(_entry.uniqueGift->number))
 		: ((!_entry.subscriptionUntil.isNull() && !isSpecial)
 			|| (_entry.giftResale && !isSpecial)
+			|| (_entry.giftOffer && !isSpecial)
 			|| _entry.title.isEmpty())
 		? name
 		: _entry.title;
@@ -996,10 +1012,7 @@ void CreditsRow::init() {
 				TextWithEntities()
 					.append(Info::ChannelEarn::MinorPart(_entry.credits))
 					.append(QChar(' '))
-					.append(
-						Ui::Text::SingleCustomEmoji(_entry.in
-							? u"ton:in"_q
-							: u"ton:out"_q)),
+					.append(Ui::Text::SingleCustomEmoji(u"ton"_q)),
 				kMarkupTextOptions,
 				_context);
 		}
@@ -1116,6 +1129,8 @@ void CreditsRow::rightActionPaint(
 		? st::creditsStroke
 		: _entry.in
 		? st::boxTextFgGood
+		: _entry.credits.ton()
+		? st::windowBoldFg
 		: st::menuIconAttentionColor);
 	const auto xMinor = outerWidth - _rightMinorText.maxWidth() - rightSkip;
 	_rightMinorText.draw(p, Ui::Text::PaintContext{
@@ -1169,6 +1184,9 @@ const style::PeerListItem &CreditsRow::computeSt(
 		: st::boostsListBox.item;
 }
 
+constexpr auto kCreditsAutoLoadThreshold = 100;
+constexpr auto kCreditsAutoLoadBatchSize = 20;
+
 class CreditsController final : public PeerListController {
 public:
 	explicit CreditsController(CreditsDescriptor d);
@@ -1179,12 +1197,20 @@ public:
 	void loadMoreRows() override;
 
 	[[nodiscard]] bool skipRequest() const;
-	void requestNext();
+	void requestNext(int limit = 0);
 
-	[[nodiscard]] rpl::producer<bool> allLoadedValue() const;
+	[[nodiscard]] rpl::producer<bool> showMoreShownValue() const;
 
 private:
+	struct IconCache {
+		QImage credits;
+		QImage ton;
+		int tonPaletteVersion = 0;
+		uint64 tonPaletteIdentity = 0;
+	};
+
 	void applySlice(const Data::CreditsStatusSlice &slice);
+	[[nodiscard]] QImage tonIcon();
 
 	const not_null<Main::Session*> _session;
 	const bool _subscription;
@@ -1193,11 +1219,13 @@ private:
 	Api::CreditsHistory _api;
 	Data::CreditsStatusSlice _firstSlice;
 	Data::CreditsStatusSlice::OffsetToken _apiToken;
+	IconCache _iconCache;
 	Ui::Text::MarkedContext _context;
 
 	base::flat_map<PeerListRowId, not_null<PeerListRow*>> _rowsById;
 
 	rpl::variable<bool> _allLoaded = false;
+	rpl::variable<int> _loadedCount = 0;
 	bool _requesting = false;
 
 };
@@ -1206,7 +1234,7 @@ CreditsController::CreditsController(CreditsDescriptor d)
 : _session(&d.peer->session())
 , _subscription(d.subscription)
 , _entryClickedCallback(std::move(d.entryClickedCallback))
-, _api(d.peer, d.in, d.out)
+, _api(d.peer, d.in, d.out, d.currency)
 , _firstSlice(std::move(d.firstSlice))
 , _context([&]() -> Ui::Text::MarkedContext {
 	const auto height = st::creditsHistoryRowRightStyle.font->height
@@ -1216,20 +1244,20 @@ CreditsController::CreditsController(CreditsDescriptor d)
 			const Ui::Text::MarkedContext &context
 		) -> std::unique_ptr<Ui::Text::CustomEmoji> {
 		if (data == Ui::kCreditsCurrency) {
-			return std::make_unique<Ui::Text::ShiftedEmoji>(
-				Ui::MakeCreditsIconEmoji(height, 1),
+			if (_iconCache.credits.isNull()) {
+				_iconCache.credits = Ui::GenerateStars(height, 1);
+			}
+			return MakeWrappedEmoji<Ui::Text::ShiftedEmoji>(
+				std::make_unique<Ui::CustomEmoji::Internal>(
+					u"credits_icon:%1:1"_q.arg(height),
+					_iconCache.credits),
 				QPoint(-st::lineWidth, st::lineWidth));
 		}
-		if (data.startsWith(u"ton"_q)) {
-			const auto in = data.split(u":"_q)[1].startsWith(u"in"_q);
-			return std::make_unique<Ui::Text::ShiftedEmoji>(
-				std::make_unique<Ui::CustomEmoji::Internal>(
-					data.toString(),
-					Ui::Earn::IconCurrencyColored(
-						st::tonFieldIconSize,
-						in
-							? st::boxTextFgGood->c
-							: st::menuIconAttentionColor->c)),
+		if (data == u"ton"_q) {
+			return MakeWrappedEmoji<Ui::Text::ShiftedEmoji>(
+				std::make_unique<Ui::Text::PaletteDependentCustomEmoji>(
+					[=] { return tonIcon(); },
+					data.toString()),
 				QPoint(0, st::lineWidth));
 		}
 		const auto desc = DeserializeCreditsRowDescriptionData(
@@ -1259,7 +1287,7 @@ bool CreditsController::skipRequest() const {
 	return _requesting || _allLoaded.current();
 }
 
-void CreditsController::requestNext() {
+void CreditsController::requestNext(int limit) {
 	_requesting = true;
 	const auto done = [=](const Data::CreditsStatusSlice &s) {
 		_requesting = false;
@@ -1268,7 +1296,7 @@ void CreditsController::requestNext() {
 	if (_subscription) {
 		return _api.requestSubscriptions(_apiToken, done);
 	}
-	_api.request(_apiToken, done);
+	_api.request(_apiToken, done, limit);
 }
 
 void CreditsController::prepare() {
@@ -1277,11 +1305,20 @@ void CreditsController::prepare() {
 }
 
 void CreditsController::loadMoreRows() {
+	if (_subscription
+		|| skipRequest()
+		|| _loadedCount.current() >= kCreditsAutoLoadThreshold) {
+		return;
+	}
+	requestNext(kCreditsAutoLoadBatchSize);
 }
 
 void CreditsController::applySlice(const Data::CreditsStatusSlice &slice) {
 	_allLoaded = slice.allLoaded;
 	_apiToken = _subscription ? slice.tokenSubscriptions : slice.token;
+	_loadedCount = _loadedCount.current()
+		+ int(slice.list.size())
+		+ int(slice.subscriptions.size());
 
 	auto create = [&](
 			const Data::CreditsHistoryEntry &i,
@@ -1327,6 +1364,21 @@ void CreditsController::applySlice(const Data::CreditsStatusSlice &slice) {
 	delegate()->peerListRefreshRows();
 }
 
+QImage CreditsController::tonIcon() {
+	const auto version = style::PaletteVersion();
+	const auto identity = style::main_palette::CurrentOverrideIdentity();
+	if (_iconCache.ton.isNull()
+		|| _iconCache.tonPaletteVersion != version
+		|| _iconCache.tonPaletteIdentity != identity) {
+		_iconCache.ton = Ui::Earn::IconCurrencyTwoTone(
+			st::tonFieldIconSize,
+			st::windowActiveTextFg->c);
+		_iconCache.tonPaletteVersion = version;
+		_iconCache.tonPaletteIdentity = identity;
+	}
+	return _iconCache.ton;
+}
+
 void CreditsController::rowClicked(not_null<PeerListRow*> row) {
 	if (_entryClickedCallback) {
 		const auto r = static_cast<const CreditsRow*>(row.get());
@@ -1334,8 +1386,16 @@ void CreditsController::rowClicked(not_null<PeerListRow*> row) {
 	}
 }
 
-rpl::producer<bool> CreditsController::allLoadedValue() const {
-	return _allLoaded.value();
+rpl::producer<bool> CreditsController::showMoreShownValue() const {
+	if (_subscription) {
+		return _allLoaded.value() | rpl::map(!rpl::mappers::_1);
+	}
+	return rpl::combine(
+		_allLoaded.value(),
+		_loadedCount.value()
+	) | rpl::map([](bool allLoaded, int count) {
+		return !allLoaded && (count >= kCreditsAutoLoadThreshold);
+	});
 }
 
 } // namespace
@@ -1378,7 +1438,7 @@ void AddPublicForwards(
 }
 
 void AddMembersList(
-		Data::SupergroupStatistics data,
+		Data::StatisticsLists data,
 		not_null<Ui::VerticalLayout*> container,
 		Fn<void(not_null<PeerData*>)> showPeerInfo,
 		not_null<PeerData*> peer,
@@ -1484,7 +1544,8 @@ void AddCreditsHistoryList(
 		not_null<PeerData*> bot,
 		bool in,
 		bool out,
-		bool subs) {
+		bool subs,
+		bool currency) {
 	struct State final {
 		State(CreditsDescriptor d) : controller(std::move(d)) {
 		}
@@ -1493,7 +1554,15 @@ void AddCreditsHistoryList(
 		CreditsController controller;
 	};
 	const auto state = container->lifetime().make_state<State>(
-		CreditsDescriptor{ firstSlice, callback, bot, in, out, subs });
+		CreditsDescriptor{
+			firstSlice,
+			callback,
+			bot,
+			in,
+			out,
+			subs,
+			currency,
+		});
 	if (subs) {
 		state->subscriptionDelegate.emplace();
 		state->subscriptionDelegate->setUiShow(show);
@@ -1522,7 +1591,7 @@ void AddCreditsHistoryList(
 		}
 	};
 	wrap->toggleOn(
-		state->controller.allLoadedValue() | rpl::map(!rpl::mappers::_1),
+		state->controller.showMoreShownValue(),
 		anim::type::instant);
 	wrap->entity()->setClickedCallback(showMore);
 }

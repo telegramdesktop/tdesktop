@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/timer.h"
+#include "base/weak_ptr.h"
 
 class PeerData;
 
@@ -56,8 +57,6 @@ struct GroupCallParticipant {
 
 	[[nodiscard]] const std::string &cameraEndpoint() const;
 	[[nodiscard]] const std::string &screenEndpoint() const;
-	[[nodiscard]] bool cameraPaused() const;
-	[[nodiscard]] bool screenPaused() const;
 };
 
 enum class GroupCallOrigin : uchar {
@@ -66,7 +65,7 @@ enum class GroupCallOrigin : uchar {
 	VideoStream,
 };
 
-class GroupCall final {
+class GroupCall final : public base::has_weak_ptr {
 public:
 	GroupCall(
 		not_null<PeerData*> peer,
@@ -117,6 +116,12 @@ public:
 	[[nodiscard]] rpl::producer<TimeId> scheduleDateChanges() const {
 		return _scheduleDate.changes();
 	}
+	[[nodiscard]] MTP::DcId streamDcId() const {
+		return _streamDcId.current();
+	}
+	[[nodiscard]] rpl::producer<MTP::DcId> streamDcIdChanges() const {
+		return _streamDcId.changes();
+	}
 	[[nodiscard]] bool scheduleStartSubscribed() const {
 		return _scheduleStartSubscribed.current();
 	}
@@ -157,8 +162,6 @@ public:
 		-> rpl::producer<not_null<Participant*>>;
 
 	void setParticipantsWithAccess(base::flat_set<UserId> list);
-	[[nodiscard]] auto participantsWithAccessCurrent() const
-		-> const base::flat_set<UserId> &;
 	[[nodiscard]] auto participantsWithAccessValue() const
 		-> rpl::producer<base::flat_set<UserId>>;
 	[[nodiscard]] auto staleParticipantIds() const
@@ -189,7 +192,7 @@ public:
 	[[nodiscard]] QString conferenceInviteLink() const;
 
 	void setInCall();
-	void reload();
+	void reload(Fn<void(bool)> done = nullptr);
 	void reloadIfStale();
 	void processFullCall(const MTPphone_GroupCall &call);
 
@@ -256,6 +259,7 @@ private:
 	[[nodiscard]] bool requestParticipantsAfterReload(
 		const MTPphone_GroupCall &call) const;
 	[[nodiscard]] bool processSavedFullCall();
+	void runReloadCallbacks(bool success);
 	void finishParticipantsSliceRequest();
 	[[nodiscard]] Participant *findParticipant(not_null<PeerData*> peer);
 
@@ -264,10 +268,11 @@ private:
 
 	not_null<PeerData*> _peer;
 	int _version = 0;
-	rpl::event_stream<bool> _loadedChanges;
+	rpl::variable<bool> _loaded = false;
 	mtpRequestId _participantsRequestId = 0;
 	mtpRequestId _reloadRequestId = 0;
 	crl::time _reloadLastFinished = 0;
+	std::vector<Fn<void(bool)>> _reloadCallbacks;
 	rpl::variable<QString> _title;
 	QString _conferenceInviteLink;
 
@@ -289,6 +294,7 @@ private:
 	rpl::variable<int> _messagesMinPrice = 0;
 	rpl::variable<TimeId> _recordStartDate = 0;
 	rpl::variable<TimeId> _scheduleDate = 0;
+	rpl::variable<MTP::DcId> _streamDcId = 0;
 	rpl::variable<bool> _scheduleStartSubscribed = false;
 
 	base::flat_map<uint32, LastSpokeTimes> _unknownSpokenSsrcs;

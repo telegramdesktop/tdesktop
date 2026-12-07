@@ -18,14 +18,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "platform/platform_specific.h"
+#include "settings/sections/settings_dictation.h"
 #include "settings/sections/settings_main.h"
 #include "settings/settings_builder.h"
 #include "settings/settings_common_session.h"
+#include "speech/speech_catalog.h"
 #include "tgcalls/VideoCaptureInterface.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/boxes/single_choice_box.h"
 #include "ui/effects/animations.h"
-#include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/continuous_sliders.h"
@@ -33,11 +34,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/level_meter.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
+#include "ui/new_badges.h"
+#include "ui/vertical_list.h"
 #include "webrtc/webrtc_audio_input_tester.h"
 #include "webrtc/webrtc_create_adm.h"
 #include "webrtc/webrtc_environment.h"
 #include "webrtc/webrtc_video_track.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
@@ -115,8 +119,6 @@ void InitCaptureButton(
 		std::unique_ptr<Webrtc::DeviceResolver> deviceId;
 		std::unique_ptr<Webrtc::AudioInputTester> tester;
 		base::Timer timer;
-		Ui::Animations::Simple animation;
-		float level = 0.;
 	};
 	const auto level = container->add(
 		object_ptr<Ui::LevelMeter>(
@@ -127,11 +129,9 @@ void InitCaptureButton(
 	level->resize(QSize(0, st::defaultLevelMeter.height));
 
 	state->timer.setCallback([=] {
-		const auto was = state->level;
-		state->level = state->tester->getAndResetLevel();
-		state->animation.start([=] {
-			level->setValue(state->animation.value(state->level));
-		}, was, state->level, kMicTestAnimationDuration);
+		level->animateTo(
+			state->tester->getAndResetLevel(),
+			kMicTestAnimationDuration);
 	});
 	testingMicrophone->value() | rpl::on_next([=](bool testing) {
 		if (testing) {
@@ -144,7 +144,7 @@ void InitCaptureButton(
 			state->timer.callEach(kMicTestUpdateInterval);
 		} else {
 			state->timer.cancel();
-			state->animation.stop();
+			level->stopAnimation();
 			state->tester = nullptr;
 			state->deviceId = nullptr;
 		}
@@ -385,6 +385,32 @@ void BuildOtherSection(SectionBuilder &builder) {
 		.keywords = { u"calls"_q, u"accept"_q, u"system"_q },
 	});
 
+	const auto &catalog = Core::App().speechCatalog();
+	if (controller || catalog.supported(session)) {
+		const auto transcription = builder.addButton({
+			.id = u"calls/transcription"_q,
+			.title = tr::lng_settings_transcription(),
+			.icon = { &st::settingsIconDictation },
+			.onClick = [=] {
+				controller->show(Box(DictationBox, controller->uiShow()));
+			},
+			.keywords = {
+				u"dictation"_q,
+				u"speech"_q,
+				u"voice"_q,
+				tr::lng_settings_dictation(tr::now),
+			},
+			.shown = catalog.supportedValue(session),
+		});
+		if (transcription) {
+			Ui::NewBadge::AddAfterButtonText(
+				transcription,
+				tr::lng_settings_transcription(),
+				st::settingsButton,
+				QDate(2026, 12, 3));
+		}
+	}
+
 	const auto api = &session->api();
 	const auto authorizations = &api->authorizations();
 	authorizations->reload();
@@ -427,11 +453,9 @@ void BuildOtherSection(SectionBuilder &builder) {
 	builder.addSkip();
 }
 
-void BuildCallsSectionContent(SectionBuilder &builder) {
-	auto *testingMicrophone = builder.container()
-		? builder.container()->lifetime().make_state<rpl::variable<bool>>()
-		: nullptr;
-
+void BuildCallsSectionContent(
+		SectionBuilder &builder,
+		rpl::variable<bool> *testingMicrophone = nullptr) {
 	BuildOutputSection(builder);
 	BuildInputSection(builder, testingMicrophone);
 	BuildCallDevicesSection(builder);
@@ -639,6 +663,7 @@ public:
 
 	[[nodiscard]] rpl::producer<QString> title() override;
 	void sectionSaveChanges(FnMut<void()> done) override;
+	void showFinished() override;
 
 private:
 	void setupContent();
@@ -669,10 +694,20 @@ void Calls::sectionSaveChanges(FnMut<void()> done) {
 	done();
 }
 
+void Calls::showFinished() {
+	const auto session = &controller()->session();
+	if (controller()->takeHighlightControlId(u"calls/transcription"_q)
+		&& Core::App().speechCatalog().supported(session)) {
+		controller()->show(Box(DictationBox, controller()->uiShow()));
+	}
+	Section<Calls>::showFinished();
+}
+
 void Calls::setupContent() {
 	const auto content = Ui::CreateChild<Ui::VerticalLayout>(this);
 
-	const SectionBuildMethod buildMethod = [](
+	const auto testingMicrophone = &_testingMicrophone;
+	const SectionBuildMethod buildMethod = [testingMicrophone](
 			not_null<Ui::VerticalLayout*> container,
 			not_null<Window::SessionController*> controller,
 			Fn<void(Type)> showOther,
@@ -686,7 +721,7 @@ void Calls::setupContent() {
 			.showOther = std::move(showOther),
 			.isPaused = isPaused,
 		});
-		BuildCallsSectionContent(builder);
+		BuildCallsSectionContent(builder, testingMicrophone);
 	};
 
 	build(content, buildMethod);

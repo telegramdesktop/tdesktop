@@ -1,0 +1,22 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+using "ui/chat/chat.style";
+
+TgwStoppedBadge {
+	font: font;
+	padding: point;
+	skip: pixels;
+}
+
+tgwPlaceholderHeight: 160px;
+tgwBubbleInfoSkip: mediaInBubbleSkip;
+tgwStoppedBadge: TgwStoppedBadge {
+	font: msgDateFont;
+	padding: msgDateImgPadding;
+	skip: msgDateImgDelta;
+}

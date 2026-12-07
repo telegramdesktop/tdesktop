@@ -7,39 +7,40 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/themes/window_theme.h"
 
-#include "window/themes/window_theme_preview.h"
-#include "window/themes/window_themes_embedded.h"
-#include "window/themes/window_theme_editor.h"
-#include "window/window_controller.h"
-#include "platform/platform_specific.h"
-#include "mainwidget.h"
-#include "main/main_session.h"
 #include "apiwrap.h"
-#include "storage/localstorage.h"
-#include "storage/localimageloader.h"
-#include "storage/file_upload.h"
-#include "base/random.h"
-#include "base/parse_helper.h"
-#include "base/zlib_help.h"
-#include "base/unixtime.h"
 #include "base/crc32hash.h"
 #include "base/never_freed_pointer.h"
+#include "base/parse_helper.h"
 #include "base/qt_signal_producer.h"
-#include "data/data_session.h"
-#include "data/data_document_resolver.h"
-#include "main/main_account.h" // Account::local.
-#include "main/main_domain.h" // Domain::activeSessionValue.
-#include "lang/lang_keys.h"
-#include "ui/chat/chat_theme.h"
-#include "ui/image/image.h"
-#include "ui/style/style_palette_colorizer.h"
-#include "ui/ui_utility.h"
-#include "ui/boxes/confirm_box.h"
+#include "base/random.h"
+#include "base/unixtime.h"
+#include "base/zlib_help.h"
 #include "boxes/background_box.h"
 #include "core/application.h"
+#include "data/data_document_resolver.h"
+#include "data/data_session.h"
+#include "lang/lang_keys.h"
+#include "main/main_account.h" // Account::local.
+#include "main/main_domain.h" // Domain::activeSessionValue.
+#include "main/main_session.h"
+#include "mainwidget.h"
+#include "platform/platform_specific.h"
+#include "storage/file_upload.h"
+#include "storage/localimageloader.h"
+#include "storage/localstorage.h"
+#include "ui/boxes/confirm_box.h"
+#include "ui/chat/chat_theme.h"
+#include "ui/chat/chat_theme_readability.h"
+#include "ui/image/image.h"
+#include "ui/image/image_prepare.h"
+#include "ui/style/style_palette_colorizer.h"
+#include "ui/ui_utility.h"
 #include "webview/webview_common.h"
-#include "styles/style_widgets.h"
-#include "styles/style_chat.h"
+#include "window/themes/window_theme_editor.h"
+#include "window/themes/window_theme_preview.h"
+#include "window/themes/window_themes_chat.h"
+#include "window/themes/window_themes_embedded.h"
+#include "window/window_controller.h"
 
 #include <QtCore/QBuffer>
 #include <QtCore/QJsonDocument>
@@ -52,7 +53,6 @@ namespace Window {
 namespace Theme {
 namespace {
 
-constexpr auto kThemeFileSizeLimit = 5 * 1024 * 1024;
 constexpr auto kBackgroundSizeLimit = 25 * 1024 * 1024;
 constexpr auto kNightThemeFile = ":/gui/night.tdesktop-theme"_cs;
 constexpr auto kDarkValueThreshold = 0.5;
@@ -232,6 +232,20 @@ bool loadColorScheme(
 	});
 }
 
+void EnsureAccentReadable(
+		const style::palette &palette,
+		const QByteArray &content) {
+	auto reference = Instance();
+	if (!loadColorScheme(content, style::colorizer(), &reference)) {
+		return;
+	}
+	reference.palette.finalize();
+	Ui::EnsureBubblesReadable(palette, {
+		.dark = Ui::IsDarkPalette(reference.palette),
+		.reference = &reference.palette,
+	});
+}
+
 void applyBackground(QImage &&background, bool tiled, Instance *out) {
 	if (out) {
 		out->background = std::move(background);
@@ -275,12 +289,38 @@ bool loadBackground(zlib::FileToRead &file, QByteArray *outBackground, bool *out
 	return true;
 }
 
+std::optional<QByteArray> ReadPaletteContent(
+		zlib::FileToRead &file,
+		const QByteArray &content,
+		const std::optional<QByteArray> &editedPalette) {
+	unz_global_info globalInfo = { 0 };
+	file.getGlobalInfo(&globalInfo);
+	if (file.error() != UNZ_OK) {
+		// Looks like it is not a .zip theme.
+		return editedPalette.value_or(content);
+	}
+	auto schemeContent = editedPalette.value_or(QByteArray());
+	if (schemeContent.isEmpty()) {
+		schemeContent = file.readFileContent("colors.tdesktop-theme", zlib::kCaseInsensitive, kThemeSchemeSizeLimit);
+	}
+	if (schemeContent.isEmpty()) {
+		file.clearError();
+		schemeContent = file.readFileContent("colors.tdesktop-palette", zlib::kCaseInsensitive, kThemeSchemeSizeLimit);
+	}
+	if (file.error() != UNZ_OK) {
+		LOG(("Theme Error: could not read 'colors.tdesktop-theme' or 'colors.tdesktop-palette' in the theme file."));
+		return std::nullopt;
+	}
+	return schemeContent;
+}
+
 bool LoadTheme(
 		const QByteArray &content,
 		const style::colorizer &colorizer,
 		const std::optional<QByteArray> &editedPalette,
 		Cached *cache = nullptr,
-		Instance *out = nullptr) {
+		Instance *out = nullptr,
+		bool ensureReadable = false) {
 	if (content.size() < 4) {
 		LOG(("Theme Error: Bad theme content size: %1").arg(content.size()));
 		return false;
@@ -293,30 +333,20 @@ bool LoadTheme(
 
 	const auto emptyColorizer = style::colorizer();
 	const auto &paletteColorizer = editedPalette ? emptyColorizer : colorizer;
-
-	unz_global_info globalInfo = { 0 };
-	file.getGlobalInfo(&globalInfo);
+	const auto paletteContent = ReadPaletteContent(
+		file,
+		content,
+		editedPalette);
+	if (!paletteContent) {
+		return false;
+	} else if (!loadColorScheme(*paletteContent, paletteColorizer, out)) {
+		DEBUG_LOG(("Theme: Could not loadColorScheme."));
+		return false;
+	}
+	if (!out) {
+		Background()->saveAdjustableColors();
+	}
 	if (file.error() == UNZ_OK) {
-		auto schemeContent = editedPalette.value_or(QByteArray());
-		if (schemeContent.isEmpty()) {
-			schemeContent = file.readFileContent("colors.tdesktop-theme", zlib::kCaseInsensitive, kThemeSchemeSizeLimit);
-		}
-		if (schemeContent.isEmpty()) {
-			file.clearError();
-			schemeContent = file.readFileContent("colors.tdesktop-palette", zlib::kCaseInsensitive, kThemeSchemeSizeLimit);
-		}
-		if (file.error() != UNZ_OK) {
-			LOG(("Theme Error: could not read 'colors.tdesktop-theme' or 'colors.tdesktop-palette' in the theme file."));
-			return false;
-		}
-		if (!loadColorScheme(schemeContent, paletteColorizer, out)) {
-			DEBUG_LOG(("Theme: Could not loadColorScheme."));
-			return false;
-		}
-		if (!out) {
-			Background()->saveAdjustableColors();
-		}
-
 		auto backgroundTiled = false;
 		auto backgroundContent = QByteArray();
 		if (!loadBackground(file, &backgroundContent, &backgroundTiled)) {
@@ -327,9 +357,13 @@ bool LoadTheme(
 		if (!backgroundContent.isEmpty()) {
 			auto check = QBuffer(&backgroundContent);
 			auto reader = QImageReader(&check);
+			if (Images::IsSvgFormat(reader.format())) {
+				LOG(("Theme Error: SVG background is not supported."));
+				return false;
+			}
 			const auto size = reader.size();
 			if (size.isEmpty()
-				|| (size.width() * size.height() > kBackgroundSizeLimit)) {
+				|| (int64(size.width()) * size.height() > kBackgroundSizeLimit)) {
 				LOG(("Theme Error: bad background image size in the theme file."));
 				return false;
 			}
@@ -337,6 +371,7 @@ bool LoadTheme(
 				.content = backgroundContent,
 				.forceOpaque = true,
 			}).image;
+			background = Ui::PreprocessBackgroundImage(std::move(background));
 			if (background.isNull()) {
 				LOG(("Theme Error: could not read background image in the theme file."));
 				return false;
@@ -354,18 +389,14 @@ bool LoadTheme(
 			}
 			applyBackground(std::move(background), backgroundTiled, out);
 		}
-	} else {
-		// Looks like it is not a .zip theme.
-		if (!loadColorScheme(editedPalette.value_or(content), paletteColorizer, out)) {
-			DEBUG_LOG(("Theme: Could not loadColorScheme from non-zip."));
-			return false;
-		}
-		if (!out) {
-			Background()->saveAdjustableColors();
-		}
 	}
 	if (out) {
 		out->palette.finalize(paletteColorizer);
+	}
+	if (ensureReadable && paletteColorizer) {
+		EnsureAccentReadable(
+			out ? out->palette : *style::main_palette::get(),
+			*paletteContent);
 	}
 	if (cache) {
 		if (out) {
@@ -394,7 +425,14 @@ bool InitializeFromCache(
 		QDataStream stream(cache.background);
 		QImageReader reader(stream.device());
 		reader.setAutoTransform(true);
-		if (!reader.read(&background) || background.isNull()) {
+		const auto size = reader.size();
+		if (size.isEmpty()
+			|| (int64(size.width()) * size.height() > kBackgroundSizeLimit)
+			|| !reader.read(&background)) {
+			return false;
+		}
+		background = Ui::PreprocessBackgroundImage(std::move(background));
+		if (background.isNull()) {
 			return false;
 		}
 	}
@@ -431,8 +469,28 @@ bool InitializeFromSaved(Saved &&saved) {
 		return true;
 	}
 
+	if (!editing
+		&& !saved.object.cloud.emoticon.isEmpty()
+		&& !saved.object.cloud.settings.empty()) {
+		auto preview = PreviewFromChatTheme(saved.object.cloud, IsNightMode());
+		if (preview) {
+			style::main_palette::apply(preview->instance.palette);
+			Background()->saveAdjustableColors();
+			saved.object.content = std::move(preview->object.content);
+			saved.cache = std::move(preview->instance.cached);
+			Local::writeTheme(saved);
+			return true;
+		}
+	}
+
 	const auto colorizer = ColorizerForTheme(saved.object.pathAbsolute);
-	if (!LoadTheme(saved.object.content, colorizer, editing, &saved.cache)) {
+	if (!LoadTheme(
+			saved.object.content,
+			colorizer,
+			editing,
+			&saved.cache,
+			nullptr,
+			true)) {
 		DEBUG_LOG(("Theme: Could not load from saved."));
 		return false;
 	}
@@ -885,12 +943,6 @@ QImage ChatBackground::gradientForFill() const {
 	return _gradient;
 }
 
-void ChatBackground::recacheGradientForFill(QImage gradient) {
-	if (_gradient.size() == gradient.size()) {
-		_gradient = std::move(gradient);
-	}
-}
-
 QImage ChatBackground::createCurrentImage() const {
 	if (const auto fill = colorForFill()) {
 		auto result = QImage(512, 512, QImage::Format_ARGB32_Premultiplied);
@@ -1099,7 +1151,16 @@ void ChatBackground::setTestingDefaultTheme() {
 }
 
 void ChatBackground::applyDefaultThemeAccentColorizer() {
-	style::main_palette::reset(ColorizerForTheme(QString()));
+	const auto colorizer = ColorizerForTheme(QString());
+	style::main_palette::reset(colorizer);
+	if (colorizer) {
+		auto reference = style::palette();
+		reference.finalize();
+		Ui::EnsureBubblesReadable(*style::main_palette::get(), {
+			.dark = Ui::IsDarkPalette(reference),
+			.reference = &reference,
+		});
+	}
 	saveAdjustableColors();
 }
 
@@ -1219,7 +1280,8 @@ void ChatBackground::reapplyWithNightMode(
 			ColorizerForTheme(path),
 			std::nullopt,
 			&preview->instance.cached,
-			&preview->instance);
+			&preview->instance,
+			true);
 		if (!loaded) {
 			return false;
 		}
@@ -1279,6 +1341,24 @@ ChatBackground *Background() {
 
 bool IsEmbeddedTheme(const QString &path) {
 	return path.isEmpty() || path.startsWith(u":/gui/"_q);
+}
+
+std::optional<EmbeddedType> CurrentEmbeddedType() {
+	if (Background()->editingTheme().has_value()) {
+		return std::nullopt;
+	}
+	const auto &object = AreTestingTheme()
+		? GlobalApplying.data.object
+		: Background()->themeObject();
+	if (object.cloud.id) {
+		return std::nullopt;
+	}
+	const auto schemes = EmbeddedThemes();
+	const auto i = ranges::find(
+		schemes,
+		object.pathAbsolute,
+		&EmbeddedScheme::path);
+	return (i != end(schemes)) ? std::make_optional(i->type) : std::nullopt;
 }
 
 bool Initialize(Saved &&saved) {
@@ -1470,8 +1550,17 @@ bool LoadFromFile(
 		not_null<Instance*> out,
 		Cached *outCache,
 		QByteArray *outContent) {
-	const auto colorizer = ColorizerForTheme(path);
-	return LoadFromFile(path, out, outCache, outContent, colorizer);
+	const auto content = readThemeContent(path);
+	if (outContent) {
+		*outContent = content;
+	}
+	return LoadTheme(
+		content,
+		ColorizerForTheme(path),
+		std::nullopt,
+		outCache,
+		out,
+		true);
 }
 
 bool LoadFromFile(
@@ -1497,6 +1586,15 @@ bool LoadFromContent(
 		std::nullopt,
 		outCache,
 		out);
+}
+
+std::optional<QByteArray> ReadPaletteContent(const QString &path) {
+	const auto content = readThemeContent(path);
+	if (content.isEmpty()) {
+		return std::nullopt;
+	}
+	auto file = zlib::FileToRead(content);
+	return ReadPaletteContent(file, content, std::nullopt);
 }
 
 rpl::producer<bool> IsThemeDarkValue() {
@@ -1661,7 +1759,14 @@ std::shared_ptr<FilePrepareResult> PrepareWallPaper(
 std::unique_ptr<Ui::ChatTheme> DefaultChatThemeOn(rpl::lifetime &lifetime) {
 	auto result = std::make_unique<Ui::ChatTheme>();
 
-	const auto push = [=, raw = result.get()] {
+	// The subscription below lives in the caller-provided lifetime, while
+	// the theme is owned by the returned pointer, and callers may destroy
+	// the theme first (see the font preview in chat settings).
+	const auto push = [=, weak = base::make_weak(result.get())] {
+		const auto raw = weak.get();
+		if (!raw) {
+			return;
+		}
 		const auto background = Background();
 		const auto &paper = background->paper();
 		raw->setBackground({

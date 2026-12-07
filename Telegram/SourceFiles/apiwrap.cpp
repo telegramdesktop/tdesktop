@@ -7,90 +7,115 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "apiwrap.h"
 
-#include "api/api_authorizations.h"
 #include "api/api_attached_stickers.h"
+#include "api/api_authorizations.h"
 #include "api/api_blocked_peers.h"
+#include "api/api_bot_info.h"
+#include "api/api_chat_invite.h"
 #include "api/api_chat_links.h"
 #include "api/api_chat_participants.h"
 #include "api/api_cloud_password.h"
+#include "api/api_communities.h"
+#include "api/api_compose_with_ai.h"
+#include "api/api_confirm_phone.h"
+#include "api/api_feed_events.h"
+#include "api/api_global_privacy.h"
 #include "api/api_hash.h"
 #include "api/api_invite_links.h"
 #include "api/api_media.h"
+#include "api/api_news_feed.h"
+#include "api/api_news_interests.h"
 #include "api/api_peer_colors.h"
 #include "api/api_peer_photo.h"
 #include "api/api_polls.h"
+#include "api/api_premium.h"
+#include "api/api_reactions_notify_settings.h"
+#include "api/api_read_metrics.h"
+#include "api/api_rich_tasks.h"
+#include "api/api_ringtones.h"
+#include "api/api_self_destruct.h"
 #include "api/api_sending.h"
+#include "api/api_sensitive_content.h"
+#include "api/api_share_themes.h"
+#include "api/api_stories.h"
 #include "api/api_text_entities.h"
 #include "api/api_todo_lists.h"
-#include "api/api_self_destruct.h"
-#include "api/api_sensitive_content.h"
-#include "api/api_global_privacy.h"
-#include "api/api_reactions_notify_settings.h"
-#include "api/api_updates.h"
-#include "api/api_user_privacy.h"
-#include "api/api_read_metrics.h"
-#include "api/api_views.h"
-#include "api/api_confirm_phone.h"
-#include "api/api_unread_things.h"
-#include "api/api_ringtones.h"
-#include "api/api_compose_with_ai.h"
 #include "api/api_transcribes.h"
-#include "api/api_premium.h"
+#include "api/api_unread_things.h"
+#include "api/api_updates.h"
 #include "api/api_user_names.h"
+#include "api/api_user_privacy.h"
+#include "api/api_views.h"
 #include "api/api_websites.h"
+#include "base/call_delayed.h"
+#include "base/random.h"
+#include "base/unixtime.h"
+#include "boxes/add_contact_box.h"
+#include "boxes/premium_limits_box.h"
+#include "boxes/sticker_set_box.h"
+#include "chat_helpers/message_field.h"
+#include "core/application.h"
+#include "core/core_cloud_password.h"
 #include "data/business/data_shortcut_messages.h"
+#include "data/components/credits.h"
+#include "data/components/ephemeral_messages.h"
 #include "data/components/scheduled_messages.h"
+#include "data/components/welcome_messages.h"
 #include "data/notify/data_notify_settings.h"
 #include "data/data_changes.h"
-#include "data/data_web_page.h"
+#include "data/data_channel.h"
+#include "data/data_chat.h"
+#include "data/data_chat_filters.h"
+#include "data/data_chat_participant_status.h"
+#include "data/data_drafts.h"
 #include "data/data_folder.h"
-#include "data/data_forum_topic.h"
 #include "data/data_forum.h"
+#include "data/data_forum_topic.h"
+#include "data/data_histories.h"
+#include "data/data_history_messages.h"
+#include "data/data_media_types.h"
+#include "data/data_message_reaction_id.h"
+#include "data/data_premium_limits.h"
 #include "data/data_saved_messages.h"
 #include "data/data_saved_music.h"
 #include "data/data_saved_sublist.h"
 #include "data/data_search_controller.h"
 #include "data/data_session.h"
-#include "data/data_channel.h"
-#include "data/data_chat.h"
 #include "data/data_user.h"
-#include "data/data_chat_filters.h"
-#include "data/data_histories.h"
-#include "data/data_history_messages.h"
-#include "core/core_cloud_password.h"
-#include "core/application.h"
-#include "base/unixtime.h"
-#include "base/random.h"
-#include "base/call_delayed.h"
-#include "lang/lang_keys.h"
-#include "mainwidget.h"
-#include "boxes/add_contact_box.h"
-#include "mtproto/mtproto_config.h"
+#include "data/data_web_page.h"
+#include "history/view/controls/history_view_forward_panel.h"
 #include "history/history.h"
 #include "history/history_item_components.h"
 #include "history/history_item_helpers.h"
+#include "inline_bots/inline_bot_result.h"
+#include "iv/editor/iv_editor_session.h"
+#include "iv/iv_rich_message_serializer.h"
+#include "lang/lang_keys.h"
+#include "main/main_account.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
-#include "main/main_account.h"
+#include "mainwidget.h"
+#include "mtproto/mtproto_config.h"
+#include "settings/sections/settings_premium.h"
+#include "speech/speech_catalog.h"
+#include "speech/speech_store.h"
+#include "storage/download_manager_mtproto.h"
+#include "storage/file_upload.h"
+#include "storage/localimageloader.h"
+#include "storage/storage_account.h"
+#include "support/support_helper.h"
+#include "tgw/tgw_storage.h"
 #include "ui/boxes/confirm_box.h"
-#include "boxes/sticker_set_box.h"
-#include "boxes/premium_limits_box.h"
+#include "ui/boxes/emoji_stake_box.h"
+#include "ui/chat/attach/attach_prepare.h"
+#include "ui/controls/ton_common.h"
+#include "ui/text/text_utilities.h"
+#include "ui/toast/toast.h"
+#include "ui/item_text_options.h"
 #include "window/notifications_manager.h"
 #include "window/window_controller.h"
 #include "window/window_lock_widgets.h"
 #include "window/window_session_controller.h"
-#include "inline_bots/inline_bot_result.h"
-#include "chat_helpers/message_field.h"
-#include "ui/item_text_options.h"
-#include "ui/text/text_utilities.h"
-#include "ui/chat/attach/attach_prepare.h"
-#include "ui/toast/toast.h"
-#include "support/support_helper.h"
-#include "settings/sections/settings_premium.h"
-#include "storage/localimageloader.h"
-#include "storage/download_manager_mtproto.h"
-#include "storage/file_upload.h"
-#include "storage/storage_account.h"
 
 namespace {
 
@@ -98,6 +123,7 @@ namespace {
 constexpr auto kSaveCloudDraftTimeout = 1000;
 
 constexpr auto kSmallDelayMs = 5;
+constexpr auto kDeleteHistoryRetryLimit = 8;
 constexpr auto kReadFeaturedSetsTimeout = crl::time(1000);
 constexpr auto kFileLoaderQueueStopTimeout = crl::time(5000);
 constexpr auto kStickersByEmojiInvalidateTimeout = crl::time(6 * 1000);
@@ -109,6 +135,21 @@ constexpr auto kStatsSessionKillTimeout = 10 * crl::time(1000);
 using PhotoFileLocationId = Data::PhotoFileLocationId;
 using DocumentFileLocationId = Data::DocumentFileLocationId;
 using UpdatedFileReferences = Data::UpdatedFileReferences;
+
+[[nodiscard]] bool ShouldSkipPlainDraftCloudSave(
+		not_null<Main::Session*> session,
+		not_null<Data::Thread*> thread) {
+	const auto history = thread->owningHistory();
+	const auto topicRootId = thread->topicRootId();
+	const auto monoforumPeerId = thread->monoforumPeerId();
+	const auto cloudDraft = history->cloudDraft(topicRootId, monoforumPeerId);
+	return (Iv::Editor::IsComposeBoxOpen(
+			session,
+			history->peer->id,
+			topicRootId,
+			monoforumPeerId)
+		|| (cloudDraft && cloudDraft->hasRichMessage()));
+}
 
 [[nodiscard]] std::shared_ptr<ChatHelpers::Show> ShowForPeer(
 		not_null<PeerData*> peer) {
@@ -142,6 +183,29 @@ void ShowChannelsLimitBox(not_null<PeerData*> peer) {
 		action.replaceMediaOf);
 }
 
+[[nodiscard]] std::unique_ptr<FileLoadTask> PrepareVideoCoverTask(
+		not_null<Main::Session*> session,
+		Ui::PreparedFile &file,
+		const FileLoadTo &to) {
+	return file.videoCover
+		? std::make_unique<FileLoadTask>(FileLoadTask::Args{
+			.session = session,
+			.filepath = file.videoCover->path,
+			.content = file.videoCover->content,
+			.information = std::move(file.videoCover->information),
+			.videoCover = nullptr,
+			.type = SendMediaType::Photo,
+			.to = to,
+			.caption = TextWithTags(),
+			.spoiler = false,
+			.album = nullptr,
+			.forceFile = false,
+			.sendLargePhotos = false,
+			.idOverride = 0,
+		})
+		: nullptr;
+}
+
 [[nodiscard]] QString FormatVideoTimestamp(TimeId seconds) {
 	const auto minutes = seconds / 60;
 	const auto hours = minutes / 60;
@@ -150,6 +214,40 @@ void ShowChannelsLimitBox(not_null<PeerData*> peer) {
 		: minutes
 		? u"%1m%2s"_q.arg(minutes).arg(seconds % 60)
 		: QString::number(seconds);
+}
+
+[[nodiscard]] MessageIdsList SentMessageIds(
+		const MTPUpdates &updates,
+		PeerId peerId) {
+	auto result = MessageIdsList();
+	updates.match([&](const MTPDupdates &data) {
+		for (const auto &update : data.vupdates().v) {
+			update.match([&](const MTPDupdateMessageID &id) {
+				result.push_back(FullMsgId(peerId, id.vid().v));
+			}, [](const auto &) {});
+		}
+	}, [](const auto &) {});
+	return result;
+}
+
+[[nodiscard]] std::optional<MsgRange> HistorySearchedRange(
+		const Api::HistoryRequestResult &result,
+		MsgRange noSkipRange,
+		MsgId messageId,
+		Data::LoadDirection direction) {
+	if (result.type() == mtpc_messages_messagesNotModified) {
+		return std::nullopt;
+	}
+	auto searched = noSkipRange;
+	if (direction == Data::LoadDirection::Before) {
+		searched.till = std::min(searched.till, messageId - 1);
+	} else if (direction == Data::LoadDirection::After) {
+		searched.from = std::max(searched.from, messageId + 1);
+	}
+	if (searched.from > searched.till) {
+		return std::nullopt;
+	}
+	return searched;
 }
 
 } // namespace
@@ -187,11 +285,18 @@ ApiWrap::ApiWrap(not_null<Main::Session*> session)
 , _chatLinks(std::make_unique<Api::ChatLinks>(this))
 , _views(std::make_unique<Api::ViewsManager>(this))
 , _readMetrics(std::make_unique<Api::ReadMetrics>(this))
+, _feedEvents(std::make_unique<Api::FeedEvents>(this))
+, _newsReadMark(std::make_unique<Api::NewsReadMark>(this))
+, _newsInterests(std::make_unique<Api::NewsInterests>(this))
+, _newsVisit(std::make_unique<Api::NewsVisit>())
 , _confirmPhone(std::make_unique<Api::ConfirmPhone>(this))
 , _peerPhoto(std::make_unique<Api::PeerPhoto>(this))
+, _stories(std::make_unique<Api::Stories>(this))
 , _polls(std::make_unique<Api::Polls>(this))
 , _todoLists(std::make_unique<Api::TodoLists>(this))
+, _richTasks(std::make_unique<Api::RichTasks>(this))
 , _chatParticipants(std::make_unique<Api::ChatParticipants>(this))
+, _communities(std::make_unique<Api::Communities>(this))
 , _unreadThings(std::make_unique<Api::UnreadThings>(this))
 , _ringtones(std::make_unique<Api::Ringtones>(this))
 , _composeWithAi(std::make_unique<Api::ComposeWithAi>(this))
@@ -199,7 +304,10 @@ ApiWrap::ApiWrap(not_null<Main::Session*> session)
 , _premium(std::make_unique<Api::Premium>(this))
 , _usernames(std::make_unique<Api::Usernames>(this))
 , _websites(std::make_unique<Api::Websites>(this))
-, _peerColors(std::make_unique<Api::PeerColors>(this)) {
+, _peerColors(std::make_unique<Api::PeerColors>(this))
+, _shareThemes(std::make_unique<Api::ShareThemes>(this))
+, _botInfoLocalizations(
+	std::make_unique<Api::BotInfoLocalizations>()) {
 	crl::on_main(session, [=] {
 		// You can't use _session->lifetime() in the constructor,
 		// only queued, because it is not constructed yet.
@@ -222,14 +330,7 @@ void ApiWrap::ProcessRecentSelfForwards(
 		const MTPUpdates &updates,
 		PeerId targetPeerId,
 		PeerId fromPeerId) {
-	auto newIds = MessageIdsList();
-	updates.match([&](const MTPDupdates &data) {
-		for (const auto &update : data.vupdates().v) {
-			update.match([&](const MTPDupdateMessageID &d) {
-				newIds.push_back(FullMsgId(targetPeerId, d.vid().v));
-			}, [](const auto &) {});
-		}
-	}, [](const auto &) {});
+	const auto newIds = SentMessageIds(updates, targetPeerId);
 	if (!newIds.empty()) {
 		session->data().addRecentSelfForwards({
 			.fromPeerId = fromPeerId,
@@ -375,6 +476,10 @@ void ApiWrap::savePinnedOrder(Data::Folder *folder) {
 	const auto &order = _session->data().pinnedChatsOrder(folder);
 	const auto input = [](Dialogs::Key key) {
 		if (const auto history = key.history()) {
+			if (const auto channel = history->peer->asChannel()
+				; channel && channel->isCommunity()) {
+				return MTP_inputDialogPeerCommunity(channel->inputChannel());
+			}
 			return MTP_inputDialogPeer(history->peer->input());
 		} else if (const auto folder = key.folder()) {
 			return MTP_inputDialogPeerFolder(MTP_int(folder->id()));
@@ -558,6 +663,30 @@ void ApiWrap::sendMessageFail(
 			}
 		}
 		peer->updateFull();
+	} else if (error == u"BALANCE_TOO_LOW"_q) {
+		const auto item = _session->data().message(itemId);
+		const auto stake = (item && item->media())
+			? item->media()->diceGameOutcome().stakeNanoTon
+			: int64(0);
+		if (stake > 0) {
+			const auto required = CreditsAmount(
+				stake / Ui::kNanosInOne,
+				stake % Ui::kNanosInOne,
+				CreditsType::Ton);
+			if (randomId) {
+				_session->data().unregisterMessageRandomId(randomId);
+			}
+			item->destroy();
+			if (show) {
+				show->show(Box(
+					Ui::InsufficientTonBox,
+					_session,
+					required));
+			}
+			return;
+		} else if (show) {
+			show->showToast(error);
+		}
 	} else if (show) {
 		show->showToast(error);
 	}
@@ -571,6 +700,9 @@ void ApiWrap::sendMessageFail(
 				topic->setClosed(true);
 			}
 		}
+	}
+	if (itemId) {
+		_session->data().histories().checkReplyTargetSent(itemId, MsgId());
 	}
 }
 
@@ -905,6 +1037,10 @@ void ApiWrap::requestMoreDialogs(Data::Folder *folder) {
 		}, [&](const auto &data) {
 			_session->data().processUsers(data.vusers());
 			_session->data().processChats(data.vchats());
+			Data::ApplyResponseTopics(
+				&_session->data(),
+				data.vtopics(),
+				data.vmessages().v);
 			_session->data().applyDialogs(
 				folder,
 				data.vmessages().v,
@@ -970,7 +1106,7 @@ void ApiWrap::updateDialogsOffset(
 	auto lastPeer = PeerId(0);
 	auto lastMsgId = MsgId(0);
 	for (const auto &dialog : ranges::views::reverse(dialogs)) {
-		dialog.match([&](const auto &dialog) {
+		dialog.match([&](const MTPDdialog &dialog) {
 			const auto peer = peerFromMTP(dialog.vpeer());
 			const auto messageId = dialog.vtop_message().v;
 			if (!peer || !messageId) {
@@ -991,6 +1127,8 @@ void ApiWrap::updateDialogsOffset(
 					return;
 				}
 			}
+		}, [&](const MTPDdialogFolder &) {
+		}, [&](const MTPDdialogCommunity &) {
 		});
 		if (lastDate) {
 			break;
@@ -1042,20 +1180,38 @@ void ApiWrap::requestPinnedDialogs(Data::Folder *folder) {
 		return;
 	}
 
-	const auto finalize = [=] {
+	state->pinnedRequestId = sendPinnedDialogsRequest(folder, [=] {
 		if (const auto state = dialogsLoadState(folder)) {
 			state->pinnedRequestId = 0;
 			state->pinnedReceived = true;
 			dialogsLoadFinish(folder);
 		}
-	};
-	state->pinnedRequestId = request(MTPmessages_GetPinnedDialogs(
+	});
+}
+
+void ApiWrap::reloadPinnedDialogs(Data::Folder *folder) {
+	if (!_pinnedDialogsReloads.emplace(folder).second) {
+		return;
+	}
+	sendPinnedDialogsRequest(folder, [=] {
+		_pinnedDialogsReloads.remove(folder);
+	});
+}
+
+mtpRequestId ApiWrap::sendPinnedDialogsRequest(
+		Data::Folder *folder,
+		Fn<void()> finish) {
+	return request(MTPmessages_GetPinnedDialogs(
 		MTP_int(folder ? folder->id() : 0)
 	)).done([=](const MTPmessages_PeerDialogs &result) {
-		finalize();
+		finish();
 		result.match([&](const MTPDmessages_peerDialogs &data) {
 			_session->data().processUsers(data.vusers());
 			_session->data().processChats(data.vchats());
+			Data::ApplyResponseTopics(
+				&_session->data(),
+				data.vtopics(),
+				data.vmessages().v);
 			_session->data().clearPinnedChats(folder);
 			_session->data().applyDialogs(
 				folder,
@@ -1065,7 +1221,7 @@ void ApiWrap::requestPinnedDialogs(Data::Folder *folder) {
 			_session->data().notifyPinnedDialogsOrderUpdated();
 		});
 	}).fail([=] {
-		finalize();
+		finish();
 	}).send();
 }
 
@@ -1169,6 +1325,18 @@ void ApiWrap::requestFullPeer(not_null<PeerData*> peer) {
 	_fullPeerRequests.emplace(peer, requestId);
 }
 
+void ApiWrap::reloadFullPeer(not_null<PeerData*> peer) {
+	// Force a fresh full-peer fetch even if one is already in flight, so the
+	// result reflects the latest server state instead of a possibly stale
+	// in-flight response (used after a mutation like approving a join request).
+	if (const auto i = _fullPeerRequests.find(peer)
+		; i != end(_fullPeerRequests)) {
+		request(i->second).cancel();
+		_fullPeerRequests.erase(i);
+	}
+	requestFullPeer(peer);
+}
+
 void ApiWrap::processFullPeer(
 		not_null<PeerData*> peer,
 		const MTPmessages_ChatFull &result) {
@@ -1194,6 +1362,13 @@ void ApiWrap::gotChatFull(
 	}, [&](const MTPDchannelFull &data) {
 		if (const auto channel = peer->asChannel()) {
 			Data::ApplyChannelUpdate(channel, data);
+		} else {
+			LOG(("MTP Error: bad type in gotChatFull for chat: %1"
+				).arg(d.vfull_chat().type()));
+		}
+	}, [&](const MTPDcommunityFull &data) {
+		if (const auto channel = peer->asChannel()) {
+			Data::ApplyCommunityUpdate(channel, data);
 		} else {
 			LOG(("MTP Error: bad type in gotChatFull for chat: %1"
 				).arg(d.vfull_chat().type()));
@@ -1391,15 +1566,19 @@ void ApiWrap::markContentsRead(not_null<HistoryItem*> item) {
 void ApiWrap::deleteAllFromParticipant(
 		not_null<ChannelData*> channel,
 		not_null<PeerData*> from) {
+	Tgw::ClearParticipantStorage(_session, channel->id, from->id);
 	const auto history = _session->data().historyLoaded(channel);
 	const auto ids = history
 		? history->collectMessagesFromParticipantToDelete(from)
 		: std::vector<MsgId>();
+	auto items = std::vector<not_null<HistoryItem*>>();
+	items.reserve(ids.size());
 	for (const auto &msgId : ids) {
 		if (const auto item = _session->data().message(channel->id, msgId)) {
-			item->destroy();
+			items.push_back(item);
 		}
 	}
+	_session->data().destroyMessagesWithCacheCleanup(items);
 
 	_session->data().sendHistoryChangeNotifications();
 
@@ -1419,6 +1598,43 @@ void ApiWrap::deleteAllFromParticipantSend(
 		} else if (const auto history = _session->data().historyLoaded(channel)) {
 			history->requestChatListMessage();
 		}
+	}).send();
+}
+
+void ApiWrap::deleteAllReactionsFromParticipant(
+		not_null<PeerData*> peer,
+		not_null<PeerData*> participant,
+		MsgId originMsgId,
+		const Data::ReactionId &originReaction) {
+	_session->data().removeReactionsFromParticipant(
+		peer,
+		0,
+		participant,
+		originReaction,
+		originMsgId);
+	request(MTPmessages_DeleteParticipantReactions(
+		peer->input(),
+		participant->input()
+	)).send();
+}
+
+void ApiWrap::deleteParticipantReaction(
+		not_null<PeerData*> peer,
+		MsgId msgId,
+		not_null<PeerData*> participant,
+		const Data::ReactionId &reaction) {
+	_session->data().removeReactionsFromParticipant(
+		peer,
+		msgId,
+		participant,
+		reaction,
+		0);
+	request(MTPmessages_DeleteParticipantReaction(
+		peer->input(),
+		MTP_int(msgId.bare),
+		participant->input()
+	)).done([=](const MTPUpdates &result) {
+		applyUpdates(result);
 	}).send();
 }
 
@@ -1552,7 +1768,7 @@ void ApiWrap::saveStickerSets(
 	auto &recent = _session->data().stickers().getRecentPack();
 	auto &sets = _session->data().stickers().setsRef();
 
-	auto &order = (type == Data::StickersType::Emoji)
+	const auto &order = (type == Data::StickersType::Emoji)
 		? _session->data().stickers().emojiSetsOrder()
 		: (type == Data::StickersType::Masks)
 		? _session->data().stickers().maskSetsOrder()
@@ -1748,22 +1964,38 @@ void ApiWrap::saveStickerSets(
 	}
 }
 
-void ApiWrap::joinChannel(not_null<ChannelData*> channel) {
-	if (channel->amIn()) {
+void ApiWrap::joinChannel(
+		not_null<ChannelData*> channel,
+		JoinChannelMode mode) {
+	const auto news = (mode == JoinChannelMode::News)
+		&& Api::UsesNewsSubscription(channel);
+	if (news ? channel->amParticipant() : channel->amIn()) {
 		session().changes().peerUpdated(
 			channel,
 			Data::PeerUpdate::Flag::ChannelAmIn);
 	} else if (!_channelAmInRequests.contains(channel)) {
+		using JoinFlag = MTPchannels_JoinChannel::Flag;
 		const auto requestId = request(MTPchannels_JoinChannel(
+			MTP_flags(news ? JoinFlag::f_for_news : JoinFlag(0)),
 			channel->inputChannel()
-		)).done([=](const MTPUpdates &result) {
+		)).done([=](const MTPmessages_ChatInviteJoinResult &result) {
 			_channelAmInRequests.remove(channel);
-			applyUpdates(result);
 
-			session().data().addRecentJoinChat({
-				.fromPeerId = channel->id,
-				.joinedPeerId = channel->id,
-			});
+			Api::ProcessChatInviteJoinResult(
+				_session,
+				ShowForPeer(channel),
+				result,
+				[=](const MTPUpdates &updates) {
+					applyUpdates(updates);
+					if (news) {
+						chatParticipants().requestSelf(channel);
+					} else {
+						session().data().addRecentJoinChat({
+							.fromPeerId = channel->id,
+							.joinedPeerId = channel->id,
+						});
+					}
+				});
 		}).fail([=](const MTP::Error &error) {
 			const auto &type = error.type();
 
@@ -1773,6 +2005,8 @@ void ApiWrap::joinChannel(not_null<ChannelData*> channel) {
 				channel->privateErrorReceived();
 			} else if (type == u"CHANNELS_TOO_MUCH"_q) {
 				ShowChannelsLimitBox(channel);
+			} else if (news && type == u"USER_ALREADY_PARTICIPANT"_q) {
+				chatParticipants().requestSelf(channel);
 			} else {
 				const auto text = [&] {
 					if (type == u"INVITE_REQUEST_SENT"_q) {
@@ -1799,14 +2033,16 @@ void ApiWrap::joinChannel(not_null<ChannelData*> channel) {
 
 		_channelAmInRequests.emplace(channel, requestId);
 
-		using Flag = ChannelDataFlag;
-		chatParticipants().loadSimilarPeers(channel);
-		channel->setFlags(channel->flags() | Flag::SimilarExpanded);
+		if (!news) {
+			using Flag = ChannelDataFlag;
+			chatParticipants().loadSimilarPeers(channel);
+			channel->setFlags(channel->flags() | Flag::SimilarExpanded);
+		}
 	}
 }
 
 void ApiWrap::leaveChannel(not_null<ChannelData*> channel) {
-	if (!channel->amIn()) {
+	if (!channel->amParticipant()) {
 		session().changes().peerUpdated(
 			channel,
 			Data::PeerUpdate::Flag::ChannelAmIn);
@@ -1816,12 +2052,41 @@ void ApiWrap::leaveChannel(not_null<ChannelData*> channel) {
 		)).done([=](const MTPUpdates &result) {
 			_channelAmInRequests.remove(channel);
 			applyUpdates(result);
+			if (channel->isBroadcast() && !channel->isForbidden()) {
+				chatParticipants().requestSelf(channel);
+			}
 		}).fail([=] {
 			_channelAmInRequests.remove(channel);
+			if (channel->inNews()) {
+				chatParticipants().requestSelf(channel);
+			}
 		}).send();
 
 		_channelAmInRequests.emplace(channel, requestId);
 	}
+}
+
+void ApiWrap::moveChannelToNews(not_null<ChannelData*> channel) {
+	if (!channel->isBroadcast()
+		|| !channel->amIn()
+		|| channel->amCreator()
+		|| _channelAmInRequests.contains(channel)) {
+		return;
+	}
+	const auto requestId = request(MTPchannels_EditChannelNews(
+		channel->inputChannel(),
+		MTP_bool(true)
+	)).done([=](const MTPUpdates &result) {
+		_channelAmInRequests.remove(channel);
+		applyUpdates(result);
+	}).fail([=](const MTP::Error &error) {
+		_channelAmInRequests.remove(channel);
+		if (const auto show = ShowForPeer(channel)) {
+			MTP::ShowErrorFallback(show, error);
+		}
+	}).send();
+
+	_channelAmInRequests.emplace(channel, requestId);
 }
 
 void ApiWrap::requestNotifySettings(const MTPInputNotifyPeer &peer) {
@@ -1840,6 +2105,12 @@ void ApiWrap::requestNotifySettings(const MTPInputNotifyPeer &peer) {
 	}, [&](const MTPDinputNotifyForumTopic &data) {
 		if (data.vpeer().type() == mtpc_inputPeerEmpty) {
 			LOG(("Api Error: Requesting settings for empty peer topic."));
+			return true;
+		}
+		return false;
+	}, [&](const MTPDinputNotifyCommunity &data) {
+		if (data.vcommunity().type() == mtpc_inputChannelEmpty) {
+			LOG(("Api Error: Requesting settings for empty community."));
 			return true;
 		}
 		return false;
@@ -1878,6 +2149,15 @@ void ApiWrap::requestNotifySettings(const MTPInputNotifyPeer &peer) {
 			peerFromInput(data.vpeer()),
 			data.vtop_msg_id().v,
 		};
+	}, [&](const MTPDinputNotifyCommunity &data) {
+		return NotifySettingsKey{ peerFromChannel(data.vcommunity().match(
+			[](const MTPDinputChannel &d) {
+				return d.vchannel_id().v;
+			}, [](const MTPDinputChannelFromMessage &d) {
+				return d.vchannel_id().v;
+			}, [](const MTPDinputChannelEmpty &) {
+				return uint64(0);
+			})) };
 	});
 	if (_notifySettingRequests.contains(key)) {
 		return;
@@ -1946,8 +2226,11 @@ void ApiWrap::sendNotifySettingsUpdates() {
 		)).afterDelay(kSmallDelayMs).send();
 	}
 	for (const auto &peer : base::take(_updateNotifyPeers)) {
+		const auto channel = peer->asChannel();
 		request(MTPaccount_UpdateNotifySettings(
-			MTP_inputNotifyPeer(peer->input()),
+			(channel && channel->isCommunity())
+				? MTP_inputNotifyCommunity(channel->inputChannel())
+				: MTP_inputNotifyPeer(peer->input()),
 			peer->notify().serialize()
 		)).afterDelay(kSmallDelayMs).send();
 	}
@@ -1962,7 +2245,15 @@ void ApiWrap::sendNotifySettingsUpdates() {
 }
 
 void ApiWrap::saveDraftToCloudDelayed(not_null<Data::Thread*> thread) {
-	_draftsSaveRequestIds.emplace(base::make_weak(thread), 0);
+	if (ShouldSkipPlainDraftCloudSave(_session, thread)) {
+		return;
+	}
+	const auto [i, inserted] = _draftSaves.emplace(
+		base::make_weak(thread),
+		DraftSaveState());
+	if (!inserted && i->second.requestId) {
+		i->second.changedWhileSaving = true;
+	}
 	if (!_draftsSaveTimer.isActive()) {
 		_draftsSaveTimer.callOnce(kSaveCloudDraftTimeout);
 	}
@@ -2023,7 +2314,9 @@ void ApiWrap::clearHistory(not_null<PeerData*> peer, bool revoke) {
 }
 
 void ApiWrap::deleteConversation(not_null<PeerData*> peer, bool revoke) {
-	if (const auto chat = peer->asChat()) {
+	const auto chat = peer->asChat();
+	// Leaving first hands a legacy group to its successor at once.
+	if (chat && !(revoke && chat->amCreator())) {
 		request(MTPmessages_DeleteChatUser(
 			MTP_flags(0),
 			chat->inputChat(),
@@ -2043,6 +2336,14 @@ void ApiWrap::deleteHistory(
 		not_null<PeerData*> peer,
 		bool justClear,
 		bool revoke) {
+	deleteHistory(peer, justClear, revoke, 0);
+}
+
+void ApiWrap::deleteHistory(
+		not_null<PeerData*> peer,
+		bool justClear,
+		bool revoke,
+		int retries) {
 	auto deleteTillId = MsgId(0);
 	const auto history = _session->data().history(peer);
 	if (justClear) {
@@ -2054,16 +2355,25 @@ void ApiWrap::deleteHistory(
 				return;
 			} else if (!last->isRegular()) {
 				// Destroy client-side message locally.
-				last->destroy();
+				history->owner().destroyMessageWithCacheCleanup(last);
 			} else {
 				break;
 			}
 		}
 		if (!history->lastMessageKnown()) {
+			if (retries >= kDeleteHistoryRetryLimit) {
+				// The entry keeps coming back without a known last message
+				// - offline, or a flood wait. Give up instead of spinning
+				// requests forever.
+				return;
+			}
 			history->owner().histories().requestDialogEntry(history, [=] {
-				Expects(history->lastMessageKnown());
-
-				deleteHistory(peer, justClear, revoke);
+				// The last message may be not known here again: callbacks
+				// of one dialog entry request are invoked back to back and
+				// an earlier one could destroy a client-side last message,
+				// which makes it unknown. deleteHistory() just requests
+				// the entry once more in that case.
+				deleteHistory(peer, justClear, revoke, retries + 1);
 			});
 			return;
 		}
@@ -2153,6 +2463,9 @@ void ApiWrap::saveCurrentDraftToCloud() {
 			const auto cloudDraft = history->cloudDraft(
 				topicRootId,
 				monoforumPeerId);
+			if (ShouldSkipPlainDraftCloudSave(_session, thread)) {
+				continue;
+			}
 			if (!Data::DraftsAreEqual(localDraft, cloudDraft)
 				&& !_session->supportMode()) {
 				saveDraftToCloudDelayed(thread);
@@ -2161,74 +2474,181 @@ void ApiWrap::saveCurrentDraftToCloud() {
 	}
 }
 
-void ApiWrap::saveDraftsToCloud() {
-	for (auto i = begin(_draftsSaveRequestIds); i != end(_draftsSaveRequestIds);) {
-		const auto weak = i->first;
-		const auto thread = weak.get();
-		if (!thread) {
-			i = _draftsSaveRequestIds.erase(i);
-			continue;
-		} else if (i->second) {
-			++i;
-			continue; // sent already
-		}
+mtpRequestId ApiWrap::saveDraftToCloud(
+		not_null<Data::Thread*> thread,
+		const Data::Draft &draft,
+		Fn<void()> done,
+		Fn<void(const MTP::Error &)> fail) {
+	const auto weak = base::make_weak(thread);
+	const auto requestId = savePreparedDraftToCloud(
+		thread,
+		draft,
+		false,
+		std::move(done),
+		std::move(fail));
+	if (!requestId) {
+		return 0;
+	}
+	_draftSaves.emplace_or_assign(weak, DraftSaveState{ requestId });
+	return requestId;
+}
 
-		const auto history = thread->owningHistory();
-		const auto topicRootId = thread->topicRootId();
-		const auto monoforumPeerId = thread->monoforumPeerId();
-		auto cloudDraft = history->cloudDraft(topicRootId, monoforumPeerId);
-		auto localDraft = history->localDraft(topicRootId, monoforumPeerId);
-		if (cloudDraft && cloudDraft->saveRequestId) {
-			request(base::take(cloudDraft->saveRequestId)).cancel();
-		}
-		if (!_session->supportMode()) {
-			cloudDraft = history->createCloudDraft(
-				topicRootId,
-				monoforumPeerId,
-				localDraft);
-		} else if (!cloudDraft) {
-			cloudDraft = history->createCloudDraft(
-				topicRootId,
-				monoforumPeerId,
-				nullptr);
-		}
+mtpRequestId ApiWrap::savePreparedDraftToCloud(
+		not_null<Data::Thread*> thread,
+		const Data::Draft &draft,
+		bool clearOnFail,
+		Fn<void()> done,
+		Fn<void(const MTP::Error &)> fail) {
+	const auto weak = base::make_weak(thread);
+	const auto history = thread->owningHistory();
+	const auto topicRootId = thread->topicRootId();
+	const auto monoforumPeerId = thread->monoforumPeerId();
+	struct Callbacks {
+		Fn<void()> done;
+		Fn<void(const MTP::Error &)> fail;
+	};
+	const auto callbacks = (done || fail)
+		? std::make_shared<Callbacks>(Callbacks{
+			.done = std::move(done),
+			.fail = std::move(fail),
+		})
+		: std::shared_ptr<Callbacks>();
 
-		auto flags = MTPmessages_SaveDraft::Flags(0);
-		auto &textWithTags = cloudDraft->textWithTags;
-		if (cloudDraft->webpage.removed) {
-			flags |= MTPmessages_SaveDraft::Flag::f_no_webpage;
-		} else if (!cloudDraft->webpage.url.isEmpty()) {
-			flags |= MTPmessages_SaveDraft::Flag::f_media;
-		}
-		if (cloudDraft->reply.messageId
-			|| cloudDraft->reply.topicRootId
-			|| cloudDraft->reply.monoforumPeerId) {
-			flags |= MTPmessages_SaveDraft::Flag::f_reply_to;
-		}
-		if (!textWithTags.tags.isEmpty()) {
-			flags |= MTPmessages_SaveDraft::Flag::f_entities;
-		}
-		if (cloudDraft->suggest) {
-			flags |= MTPmessages_SaveDraft::Flag::f_suggested_post;
-		}
-		auto entities = Api::EntitiesToMTP(
+	auto reply = draft.reply;
+	const auto replyItem = _session->data().message(reply.messageId);
+	if (replyItem && replyItem->isEphemeral()) {
+		reply.messageId = FullMsgId();
+	}
+
+	auto flags = MTPmessages_SaveDraft::Flags(0);
+	const auto &textWithTags = draft.textWithTags;
+	if (draft.webpage.removed) {
+		flags |= MTPmessages_SaveDraft::Flag::f_no_webpage;
+	} else if (!draft.webpage.url.isEmpty()) {
+		flags |= MTPmessages_SaveDraft::Flag::f_media;
+	}
+	if (reply.messageId
+		|| reply.topicRootId
+		|| reply.monoforumPeerId) {
+		flags |= MTPmessages_SaveDraft::Flag::f_reply_to;
+	}
+	if (!textWithTags.tags.isEmpty()) {
+		flags |= MTPmessages_SaveDraft::Flag::f_entities;
+	}
+	if (draft.suggest) {
+		flags |= MTPmessages_SaveDraft::Flag::f_suggested_post;
+	}
+	auto richMessage = MTPInputRichMessage();
+	if (draft.hasRichMessage()) {
+		const auto serialized = Iv::SerializeInputRichMessage(
 			_session,
-			TextUtilities::ConvertTextTagsToEntities(textWithTags.tags),
-			Api::ConvertOption::SkipLocal);
+			*draft.richMessage,
+			Iv::SerializeInputRichMessageMode::Draft);
+		if (serialized.status != Iv::SerializeInputRichMessageStatus::Success
+			|| !serialized.value) {
+			return 0;
+		}
+		flags |= MTPmessages_SaveDraft::Flag::f_rich_message;
+		richMessage = std::move(*serialized.value);
+	}
+	auto entities = Api::EntitiesToMTP(
+		_session,
+		TextUtilities::ConvertTextTagsToEntities(textWithTags.tags),
+		Api::ConvertOption::SkipLocal);
+	const auto richDraftOrigin = Data::FileOrigin(Data::FileOriginCloudDraft{
+		.peerId = history->peer->id,
+		.topicRootId = topicRootId,
+		.monoforumPeerId = monoforumPeerId,
+	});
+	const auto serializeCurrent = [=]() -> std::optional<MTPInputRichMessage> {
+		if (!draft.hasRichMessage()) {
+			return MTPInputRichMessage();
+		}
+		const auto serialized = Iv::SerializeInputRichMessage(
+			_session,
+			*draft.richMessage,
+			Iv::SerializeInputRichMessageMode::Draft);
+		return (serialized.status
+				== Iv::SerializeInputRichMessageStatus::Success)
+			&& serialized.value
+			? std::make_optional(std::move(*serialized.value))
+			: std::nullopt;
+	};
 
-		history->startSavingCloudDraft(topicRootId, monoforumPeerId);
-		cloudDraft->saveRequestId = request(MTPmessages_SaveDraft(
+	const auto currentCloudDraft = history->cloudDraft(
+		topicRootId,
+		monoforumPeerId);
+	if (currentCloudDraft) {
+		if (currentCloudDraft->saveRequestId) {
+			request(base::take(currentCloudDraft->saveRequestId)).cancel();
+		}
+	}
+
+	history->startSavingCloudDraft(topicRootId, monoforumPeerId);
+	const auto trackRequestId = [=](mtpRequestId id) {
+		const auto cloudDraft = history->cloudDraft(
+			topicRootId,
+			monoforumPeerId);
+		if (cloudDraft) {
+			cloudDraft->saveRequestId = id;
+		}
+		const auto i = _draftSaves.find(weak);
+		if (i != _draftSaves.cend()) {
+			i->second.requestId = id;
+		}
+	};
+	const auto failCleanup = [=](
+			const MTP::Error &error,
+			const MTP::Response &response) {
+		const auto requestId = response.requestId;
+		history->finishSavingCloudDraft(
+			topicRootId,
+			monoforumPeerId,
+			Api::UnixtimeFromMsgId(response.outerMsgId));
+		const auto cloudDraft = history->cloudDraft(
+			topicRootId,
+			monoforumPeerId);
+		if (cloudDraft) {
+			if (cloudDraft->saveRequestId == requestId) {
+				cloudDraft->saveRequestId = 0;
+				if (clearOnFail) {
+					history->clearCloudDraft(topicRootId, monoforumPeerId);
+				}
+			}
+		}
+		const auto i = _draftSaves.find(weak);
+		if (i != _draftSaves.cend()
+			&& i->second.requestId == requestId) {
+			const auto changed = i->second.changedWhileSaving;
+			_draftSaves.erase(i);
+			checkQuitPreventFinished();
+			if (changed) {
+				if (const auto strong = weak.get()) {
+					saveDraftToCloudDelayed(strong);
+				}
+			}
+		}
+		if (callbacks && callbacks->fail) {
+			callbacks->fail(error);
+		}
+	};
+	const auto performRequest = [=](
+			const auto &repeatRequest,
+			MTPInputRichMessage currentRichMessage,
+			bool refreshed) -> mtpRequestId {
+		const auto requestId = request(MTPmessages_SaveDraft(
 			MTP_flags(flags),
-			ReplyToForMTP(history, cloudDraft->reply),
+			ReplyToForMTP(history, reply),
 			history->peer->input(),
 			MTP_string(textWithTags.text),
 			entities,
 			Data::WebPageForMTP(
-				cloudDraft->webpage,
+				draft.webpage,
 				textWithTags.text.isEmpty()),
 			MTP_long(0), // effect
-			Api::SuggestToMTP(cloudDraft->suggest)
-		)).done([=](const MTPBool &result, const MTP::Response &response) {
+			Api::SuggestToMTP(draft.suggest),
+			std::move(currentRichMessage)
+		)).done([=](const MTPBool &, const MTP::Response &response) {
 			const auto requestId = response.requestId;
 			history->finishSavingCloudDraft(
 				topicRootId,
@@ -2243,50 +2663,112 @@ void ApiWrap::saveDraftsToCloud() {
 					history->draftSavedToCloud(topicRootId, monoforumPeerId);
 				}
 			}
-			const auto i = _draftsSaveRequestIds.find(weak);
-			if (i != _draftsSaveRequestIds.cend()
-				&& i->second == requestId) {
-				_draftsSaveRequestIds.erase(i);
+			const auto i = _draftSaves.find(weak);
+			if (i != _draftSaves.cend()
+				&& i->second.requestId == requestId) {
+				const auto changed = i->second.changedWhileSaving;
+				_draftSaves.erase(i);
 				checkQuitPreventFinished();
-			}
-		}).fail([=](const MTP::Error &error, const MTP::Response &response) {
-			const auto requestId = response.requestId;
-			history->finishSavingCloudDraft(
-				topicRootId,
-				monoforumPeerId,
-				Api::UnixtimeFromMsgId(response.outerMsgId));
-			const auto cloudDraft = history->cloudDraft(
-				topicRootId,
-				monoforumPeerId);
-			if (cloudDraft) {
-				if (cloudDraft->saveRequestId == requestId) {
-					history->clearCloudDraft(topicRootId, monoforumPeerId);
+				if (changed) {
+					if (const auto strong = weak.get()) {
+						saveDraftToCloudDelayed(strong);
+					}
 				}
 			}
-			const auto i = _draftsSaveRequestIds.find(weak);
-			if (i != _draftsSaveRequestIds.cend()
-				&& i->second == requestId) {
-				_draftsSaveRequestIds.erase(i);
-				checkQuitPreventFinished();
+			if (callbacks && callbacks->done) {
+				callbacks->done();
 			}
+		}).fail([=](const MTP::Error &error, const MTP::Response &response) {
+			if (!refreshed
+				&& (error.code() == 400)
+				&& error.type().startsWith(u"FILE_REFERENCE_"_q)
+				&& draft.hasRichMessage()) {
+				refreshFileReference(richDraftOrigin, [=](const auto &) {
+					if (auto refreshedRichMessage = serializeCurrent()) {
+						const auto newId = repeatRequest(
+							repeatRequest,
+							std::move(*refreshedRichMessage),
+							true);
+						trackRequestId(newId);
+					} else {
+						failCleanup(error, response);
+					}
+				});
+				return;
+			}
+			failCleanup(error, response);
 		}).send();
+		return requestId;
+	};
+	const auto requestId = performRequest(
+		performRequest,
+		std::move(richMessage),
+		false);
+	const auto cloudDraft = history->cloudDraft(
+		topicRootId,
+		monoforumPeerId);
+	if (cloudDraft) {
+		cloudDraft->saveRequestId = requestId;
+	}
+	return requestId;
+}
 
-		i->second = cloudDraft->saveRequestId;
+void ApiWrap::saveDraftsToCloud() {
+	for (auto i = begin(_draftSaves); i != end(_draftSaves);) {
+		const auto weak = i->first;
+		const auto thread = weak.get();
+		if (!thread) {
+			i = _draftSaves.erase(i);
+			continue;
+		} else if (i->second.requestId) {
+			++i;
+			continue; // sent already - keep in-flight saves tracked so
+			          // quit prevention waits for their done/fail handler.
+		} else if (ShouldSkipPlainDraftCloudSave(_session, thread)) {
+			i = _draftSaves.erase(i);
+			continue;
+		}
+
+		const auto history = thread->owningHistory();
+		const auto topicRootId = thread->topicRootId();
+		const auto monoforumPeerId = thread->monoforumPeerId();
+		auto cloudDraft = history->cloudDraft(topicRootId, monoforumPeerId);
+		auto localDraft = history->localDraft(topicRootId, monoforumPeerId);
+		if (!_session->supportMode()) {
+			cloudDraft = history->createCloudDraft(
+				topicRootId,
+				monoforumPeerId,
+				localDraft);
+		} else if (!cloudDraft) {
+			cloudDraft = history->createCloudDraft(
+				topicRootId,
+				monoforumPeerId,
+				nullptr);
+		}
+		const auto requestId = savePreparedDraftToCloud(
+			thread,
+			*cloudDraft,
+			true);
+		if (!requestId) {
+			i = _draftSaves.erase(i);
+			continue;
+		}
+		i->second = DraftSaveState{ requestId };
 		++i;
 	}
 }
 
 bool ApiWrap::isQuitPrevent() {
-	if (_draftsSaveRequestIds.empty()) {
+	if (_draftSaves.empty()) {
 		return false;
 	}
 	LOG(("ApiWrap prevents quit, saving drafts..."));
 	saveDraftsToCloud();
-	return true;
+	return !_draftSaves.empty();
 }
 
 void ApiWrap::checkQuitPreventFinished() {
-	if (_draftsSaveRequestIds.empty()) {
+	if (_draftSaves.empty()) {
 		if (Core::Quitting()) {
 			LOG(("ApiWrap doesn't prevent quit any more."));
 		}
@@ -2337,11 +2819,6 @@ void ApiWrap::clearWebPageRequest(not_null<WebPageData*> page) {
 	if (_webPagesPending.empty() && _webPagesTimer.isActive()) {
 		_webPagesTimer.cancel();
 	}
-}
-
-void ApiWrap::clearWebPageRequests() {
-	_webPagesPending.clear();
-	_webPagesTimer.cancel();
 }
 
 void ApiWrap::resolveWebPages() {
@@ -2511,6 +2988,21 @@ void ApiWrap::refreshFileReference(
 	};
 	v::match(origin.data, [&](Data::FileOriginMessage data) {
 		if (const auto item = _session->data().message(data)) {
+			if (const auto iv = item->Get<HistoryMessageMediaForInstantView>()) {
+				if (!iv->url.isEmpty()) {
+					return refreshFileReference(
+						Data::FileOriginWebPage{ iv->url },
+						std::move(handler));
+				}
+			}
+			if (const auto source
+					= item->Get<HistoryMessageRichPageSource>()) {
+				if (source->draftOrigin) {
+					return refreshFileReference(
+						Data::FileOrigin(*source->draftOrigin),
+						std::move(handler));
+				}
+			}
 			const auto media = item->media();
 			const auto mediaStory = media ? media->storyId() : FullStoryId();
 			const auto storyId = mediaStory
@@ -2527,6 +3019,10 @@ void ApiWrap::refreshFileReference(
 				request(MTPstories_GetStoriesByID(
 					_session->data().peer(storyId.peer)->input(),
 					MTP_vector<MTPint>(1, MTP_int(storyId.story))));
+			} else if ((item->isScheduled() || item->isBusinessShortcut())
+				&& (item->isSending() || item->hasFailed())) {
+				// Not sent yet, there is no server id to request.
+				fail();
 			} else if (item->isScheduled()) {
 				const auto realId = _session->scheduledMessages().lookupId(
 					item);
@@ -2593,6 +3089,26 @@ void ApiWrap::refreshFileReference(
 		} else {
 			fail();
 		}
+	}, [&](Data::FileOriginCloudDraft data) {
+		const auto peer = _session->data().peer(data.peerId);
+		if (data.topicRootId) {
+			request(MTPmessages_GetForumTopicsByID(
+				peer->input(),
+				MTP_vector<MTPint>(1, MTP_int(data.topicRootId.bare))));
+		} else if (data.monoforumPeerId) {
+			const auto sublistPeer = _session->data().peer(data.monoforumPeerId);
+			using Flag = MTPmessages_GetSavedDialogsByID::Flag;
+			const auto hasParent = !peer->isSelf();
+			request(MTPmessages_GetSavedDialogsByID(
+				MTP_flags(hasParent ? Flag::f_parent_peer : Flag(0)),
+				hasParent ? peer->input() : MTPInputPeer(),
+				MTP_vector<MTPInputPeer>(1, sublistPeer->input())));
+		} else {
+			request(MTPmessages_GetPeerDialogs(
+				MTP_vector<MTPInputDialogPeer>(
+					1,
+					MTP_inputDialogPeer(peer->input()))));
+		}
 	}, [&](Data::FileOriginStickerSet data) {
 		const auto isRecentAttached
 			= (data.setId == Data::Stickers::CloudRecentAttachedSetId);
@@ -2650,6 +3166,10 @@ void ApiWrap::refreshFileReference(
 		request(MTPaccount_GetSavedRingtones(MTP_long(0)));
 	}, [&](Data::FileOriginPremiumPreviews data) {
 		request(MTPhelp_GetPremiumPromo());
+	}, [&](Data::FileOriginTranscriptionModels data) {
+		Core::App().speechCatalog().store().refreshReference(
+			data.documentId,
+			crl::guard(_session, std::move(handler)));
 	}, [&](Data::FileOriginWebPage data) {
 		request(MTPmessages_GetWebPage(
 			MTP_string(data.url),
@@ -2658,6 +3178,16 @@ void ApiWrap::refreshFileReference(
 		request(MTPstories_GetStoriesByID(
 			_session->data().peer(data.peer)->input(),
 			MTP_vector<MTPint>(1, MTP_int(data.story))));
+	}, [&](const Data::FileOriginBotMediaPreview &data) {
+		const auto bot = _session->data().user(data.botId);
+		if (data.language) {
+			request(
+				MTPbots_GetPreviewInfo(
+					bot->inputUser(),
+					MTP_string(*data.language)));
+		} else {
+			request(MTPbots_GetPreviewMedias(bot->inputUser()));
+		}
 	}, [&](v::null_t) {
 		fail();
 	});
@@ -2909,7 +3439,7 @@ void ApiWrap::requestRecentStickers(
 		switch (result.type()) {
 		case mtpc_messages_recentStickersNotModified: return;
 		case mtpc_messages_recentStickers: {
-			auto &d = result.c_messages_recentStickers();
+			const auto &d = result.c_messages_recentStickers();
 			_session->data().stickers().specialSetReceived(
 				attached
 					? Data::Stickers::CloudRecentAttachedSetId
@@ -2929,6 +3459,10 @@ void ApiWrap::requestRecentStickers(
 	}).send();
 }
 
+void ApiWrap::refreshFavedStickers() {
+	requestFavedStickers(std::nullopt);
+}
+
 void ApiWrap::requestFavedStickers(std::optional<TimeId> now) {
 	if (now) {
 		if (!_session->data().stickers().favedUpdateNeeded(*now)
@@ -2945,7 +3479,7 @@ void ApiWrap::requestFavedStickers(std::optional<TimeId> now) {
 		switch (result.type()) {
 		case mtpc_messages_favedStickersNotModified: return;
 		case mtpc_messages_favedStickers: {
-			auto &d = result.c_messages_favedStickers();
+			const auto &d = result.c_messages_favedStickers();
 			_session->data().stickers().specialSetReceived(
 				Data::Stickers::FavedSetId,
 				Lang::Hard::FavedSetTitle(),
@@ -3012,7 +3546,7 @@ void ApiWrap::requestSavedGifs(TimeId now) {
 		switch (result.type()) {
 		case mtpc_messages_savedGifsNotModified: return;
 		case mtpc_messages_savedGifs: {
-			auto &d = result.c_messages_savedGifs();
+			const auto &d = result.c_messages_savedGifs();
 			_session->data().stickers().gifsReceived(
 				d.vgifs().v,
 				d.vhash().v);
@@ -3068,6 +3602,16 @@ void ApiWrap::resolveJumpToDate(
 		Dialogs::Key chat,
 		const QDate &date,
 		Fn<void(not_null<PeerData*>, MsgId)> callback) {
+	resolveJumpToTime(
+		chat,
+		TimeId(date.startOfDay().toSecsSinceEpoch()),
+		std::move(callback));
+}
+
+void ApiWrap::resolveJumpToTime(
+		Dialogs::Key chat,
+		TimeId when,
+		Fn<void(not_null<PeerData*>, MsgId)> callback) {
 	if (const auto peer = chat.peer()) {
 		const auto topic = chat.topic();
 		const auto sublist = chat.sublist();
@@ -3075,27 +3619,27 @@ void ApiWrap::resolveJumpToDate(
 		const auto monoforumPeerId = sublist
 			? sublist->sublistPeer()->id
 			: PeerId();
-		resolveJumpToHistoryDate(
+		resolveJumpToHistoryTime(
 			peer,
 			rootId,
 			monoforumPeerId,
-			date,
+			when,
 			std::move(callback));
 	}
 }
 
 template <typename Callback>
-void ApiWrap::requestMessageAfterDate(
+void ApiWrap::requestMessageAfterTime(
 	not_null<PeerData*> peer,
 	MsgId topicRootId,
 	PeerId monoforumPeerId,
-	const QDate &date,
+	TimeId when,
 	Callback &&callback) {
 	// API returns a message with date <= offset_date.
 	// So we request a message with offset_date = desired_date - 1 and add_offset = -1.
 	// This should give us the first message with date >= desired_date.
 	const auto offsetId = 0;
-	const auto offsetDate = static_cast<int>(date.startOfDay().toSecsSinceEpoch()) - 1;
+	const auto offsetDate = when - 1;
 	const auto addOffset = -1;
 	const auto limit = 1;
 	const auto maxId = 0;
@@ -3183,37 +3727,37 @@ void ApiWrap::requestMessageAfterDate(
 	}
 }
 
-void ApiWrap::resolveJumpToHistoryDate(
+void ApiWrap::resolveJumpToHistoryTime(
 		not_null<PeerData*> peer,
 		MsgId topicRootId,
 		PeerId monoforumPeerId,
-		const QDate &date,
+		TimeId when,
 		Fn<void(not_null<PeerData*>, MsgId)> callback) {
 	if (const auto channel = peer->migrateTo()) {
-		return resolveJumpToHistoryDate(
+		return resolveJumpToHistoryTime(
 			channel,
 			topicRootId,
 			monoforumPeerId,
-			date,
+			when,
 			std::move(callback));
 	}
 	const auto jumpToDateInPeer = [=] {
-		requestMessageAfterDate(
+		requestMessageAfterTime(
 			peer,
 			topicRootId,
 			monoforumPeerId,
-			date,
+			when,
 			[=](MsgId itemId) { callback(peer, itemId); });
 	};
 	const auto migrated = (topicRootId || monoforumPeerId)
 		? nullptr
 		: peer->migrateFrom();
 	if (migrated) {
-		requestMessageAfterDate(
+		requestMessageAfterTime(
 			migrated,
 			MsgId(),
 			PeerId(),
-			date,
+			when,
 			[=](MsgId itemId) {
 				if (itemId) {
 					callback(migrated, itemId);
@@ -3229,14 +3773,19 @@ void ApiWrap::resolveJumpToHistoryDate(
 void ApiWrap::requestHistory(
 		not_null<History*> history,
 		MsgId messageId,
-		SliceType slice) {
+		SliceType slice,
+		Fn<void(const MTPmessages_Messages&)> received) {
 	const auto peer = history->peer;
 	const auto key = HistoryRequest{
 		peer,
 		messageId,
 		slice,
 	};
-	if (_historyRequests.contains(key)) {
+	const auto [i, inserted] = _historyRequests.emplace(key);
+	if (received) {
+		i->second.push_back(std::move(received));
+	}
+	if (!inserted) {
 		return;
 	}
 
@@ -3247,23 +3796,42 @@ void ApiWrap::requestHistory(
 		return request(
 			std::move(prepared)
 		).done([=](const Api::HistoryRequestResult &result) {
-			_historyRequests.remove(key);
+			const auto callbacks = _historyRequests.take(key);
 			auto parsed = Api::ParseHistoryResult(
 				peer,
 				messageId,
 				slice,
 				result);
-			history->messages().addSlice(
+			const auto searchedRange = HistorySearchedRange(
+				result,
+				parsed.noSkipRange,
+				messageId,
+				slice);
+			if (callbacks) {
+				for (const auto &callback : *callbacks) {
+					callback(result);
+				}
+			}
+			history->messages().addReceivedSlice(
 				std::move(parsed.messageIds),
 				parsed.noSkipRange,
-				parsed.fullCount);
+				parsed.fullCount,
+				searchedRange);
 			finish();
-		}).fail([=] {
+		}).fail([=](const MTP::Error &error) {
 			_historyRequests.remove(key);
+			if (error.type() == u"CHANNEL_PRIVATE"_q
+				&& peer->isChannel()
+				&& peer->asChannel()->invitePeekExpires()) {
+				peer->asChannel()->privateErrorReceived();
+			} else if (error.type() == u"CHANNEL_PRIVATE"_q
+				|| error.type() == u"CHANNEL_PUBLIC_GROUP_NA"_q
+				|| error.type() == u"USER_BANNED_IN_CHANNEL"_q) {
+				history->owner().notifyHistoryAccessLost(history);
+			}
 			finish();
 		}).send();
 	});
-	_historyRequests.emplace(key);
 }
 
 void ApiWrap::requestSharedMedia(
@@ -3326,6 +3894,45 @@ void ApiWrap::requestSharedMedia(
 	_sharedMediaRequests.emplace(key);
 }
 
+void ApiWrap::requestPinnedMessagesIfNeeded(
+		not_null<PeerData*> peer,
+		MsgId messageId,
+		MsgId topicRootId,
+		PeerId monoforumPeerId) {
+	if (!IsServerMsgId(messageId)) {
+		return;
+	}
+	const auto requestOne = [&](MsgId topic, PeerId mono) {
+		const auto snapshot = _session->storage().snapshot(
+			Storage::SharedMediaQuery(
+				Storage::SharedMediaKey(
+					peer->id,
+					topic,
+					mono,
+					SharedMediaType::Pinned,
+					messageId),
+				0,
+				0));
+		if (!snapshot.count || snapshot.messageIds.contains(messageId)) {
+			return;
+		}
+		requestSharedMedia(
+			peer,
+			topic,
+			mono,
+			SharedMediaType::Pinned,
+			messageId,
+			SliceType::Around);
+	};
+	requestOne(MsgId(0), PeerId(0));
+	if (topicRootId && peer->forumTopicFor(topicRootId)) {
+		requestOne(topicRootId, PeerId(0));
+	}
+	if (monoforumPeerId && peer->monoforumSublistFor(monoforumPeerId)) {
+		requestOne(MsgId(0), monoforumPeerId);
+	}
+}
+
 void ApiWrap::sharedMediaDone(
 		not_null<PeerData*> peer,
 		MsgId topicRootId,
@@ -3363,6 +3970,7 @@ mtpRequestId ApiWrap::requestGlobalMedia(
 		const QString &query,
 		int32 offsetRate,
 		Data::MessagePosition offsetPosition,
+		bool onlyForwardable,
 		Fn<void(Api::GlobalMediaResult)> done) {
 	auto prepared = Api::PrepareGlobalMediaRequest(
 		_session,
@@ -3377,7 +3985,7 @@ mtpRequestId ApiWrap::requestGlobalMedia(
 	return request(
 		std::move(*prepared)
 	).done([=](const Api::SearchRequestResult &result) {
-		done(Api::ParseGlobalMediaResult(_session, result));
+		done(Api::ParseGlobalMediaResult(_session, result, onlyForwardable));
 	}).fail([=] {
 		done({});
 	}).send();
@@ -3397,7 +4005,7 @@ void ApiWrap::sendAction(const SendAction &action) {
 			: nullptr;
 		if (topic) {
 			topic->readTillEnd();
-		} else if (sublist) {
+		} else if (sublist && sublist->parentChat()) {
 			sublist->readTillEnd();
 		} else {
 			_session->data().histories().readInbox(action.history);
@@ -3407,13 +4015,13 @@ void ApiWrap::sendAction(const SendAction &action) {
 	_sendActions.fire_copy(action);
 }
 
-void ApiWrap::finishForwarding(const SendAction &action) {
+void ApiWrap::finishForwarding(const SendAction &action, bool forward) {
 	const auto history = action.history;
 	const auto topicRootId = action.replyTo.topicRootId;
 	const auto monoforumPeerId = action.replyTo.monoforumPeerId;
-	auto toForward = history->resolveForwardDraft(
-		topicRootId,
-		monoforumPeerId);
+	auto toForward = forward
+		? history->resolveForwardDraft(topicRootId, monoforumPeerId)
+		: Data::ResolvedForwardDraft();
 	if (!toForward.items.empty()) {
 		const auto error = GetErrorForSending(
 			history->peer,
@@ -3439,10 +4047,11 @@ void ApiWrap::finishForwarding(const SendAction &action) {
 	}
 }
 
-void ApiWrap::forwardMessages(
+FullMsgId ApiWrap::forwardMessages(
 		Data::ResolvedForwardDraft &&draft,
 		SendAction action,
-		FnMut<void()> &&successCallback) {
+		FnMut<void()> &&successCallback,
+		Fn<void(const MessageIdsList&)> sentCallback) {
 	Expects(!draft.items.empty());
 
 	auto &histories = _session->data().histories();
@@ -3460,7 +4069,22 @@ void ApiWrap::forwardMessages(
 		if (successCallback) {
 			successCallback();
 		}
-		return;
+		return {};
+	}
+	draft.options = HistoryView::Controls::NormalizeForwardOptions(
+		_session,
+		draft.items,
+		draft.options);
+
+	const auto collected = CollectForwardRanges(draft.items);
+	if (collected.empty()) {
+		if (successCallback) {
+			successCallback();
+		}
+		if (sentCallback) {
+			sentCallback({});
+		}
+		return {};
 	}
 
 	struct SharedCallback {
@@ -3476,7 +4100,8 @@ void ApiWrap::forwardMessages(
 
 	const auto count = int(draft.items.size());
 	const auto genClientSideMessage = action.generateLocal
-		&& (count < 2)
+		&& (count == 1)
+		&& !draft.items.front()->isEphemeral()
 		&& (draft.options == Data::ForwardOptions::PreserveInfo);
 	const auto history = action.history;
 	const auto peer = history->peer;
@@ -3536,12 +4161,17 @@ void ApiWrap::forwardMessages(
 		sendFlags |= SendFlag::f_reply_to;
 	}
 
-	auto forwardFrom = draft.items.front()->history()->peer;
+	auto forwardFrom = collected.front().items.front()->history()->peer;
+	auto fromEphemeral = false;
 	auto ids = QVector<MTPint>();
 	auto randomIds = QVector<MTPlong>();
 	auto localIds = std::shared_ptr<base::flat_map<uint64, FullMsgId>>();
+	auto localId = FullMsgId();
 
 	const auto sendAccumulated = [&] {
+		if (ids.isEmpty()) {
+			return;
+		}
 		if (shared) {
 			++shared->requestsLeft;
 		}
@@ -3551,6 +4181,11 @@ void ApiWrap::forwardMessages(
 			action.options.starsApproved,
 			int(ids.size() * peer->starsPerMessageChecked()));
 		auto oneFlags = sendFlags;
+		if (fromEphemeral) {
+			oneFlags |= SendFlag::f_from_ephemeral;
+		} else {
+			oneFlags &= ~SendFlag::f_from_ephemeral;
+		}
 		if (starsPaid) {
 			action.options.starsApproved -= starsPaid;
 			oneFlags |= SendFlag::f_allow_paid_stars;
@@ -3597,13 +4232,18 @@ void ApiWrap::forwardMessages(
 		};
 		histories.sendPreparedMessage(
 			history,
-			FullReplyTo{ .topicRootId = topicRootId },
+			(action.options.suggest
+				? action.replyTo
+				: FullReplyTo{ .topicRootId = topicRootId }),
 			uint64(0),
 			std::move(buildMessage),
 			[=](const MTPUpdates &result, const MTP::Response &) {
 				if (!scheduled) {
 					_session->api().updates().checkForSentToScheduled(
 						result);
+				}
+				if (sentCallback) {
+					sentCallback(SentMessageIds(result, peer->id));
 				}
 				if (shared && !--shared->requestsLeft) {
 					shared->callback();
@@ -3617,6 +4257,9 @@ void ApiWrap::forwardMessages(
 				}
 			},
 			[=](const MTP::Error &error, const MTP::Response &) {
+				if (sentCallback) {
+					sentCallback({});
+				}
 				if (idsCopy) {
 					for (const auto &[randomId, itemId] : *idsCopy) {
 						_session->api().sendMessageFail(
@@ -3637,44 +4280,51 @@ void ApiWrap::forwardMessages(
 
 	ids.reserve(count);
 	randomIds.reserve(count);
-	for (const auto &item : draft.items) {
-		const auto randomId = base::RandomValue<uint64>();
-		if (genClientSideMessage) {
-			const auto newId = FullMsgId(
-				peer->id,
-				_session->data().nextLocalMessageId());
-			history->addNewLocalMessage({
-				.id = newId.msg,
-				.flags = flags,
-				.from = NewMessageFromId(action),
-				.replyTo = {
-					.topicRootId = topMsgId,
-					.monoforumPeerId = monoforumPeerId,
-				},
-				.date = NewMessageDate(action.options),
-				.shortcutId = action.options.shortcutId,
-				.starsPaid = action.options.starsApproved,
-				.postAuthor = NewMessagePostAuthor(action),
-				.suggest = HistoryMessageSuggestInfo(action.options),
-				// forwarded messages don't have effects
-				//.effectId = action.options.effectId,
-			}, item);
-			_session->data().registerMessageRandomId(randomId, newId);
-			if (!localIds) {
-				localIds = std::make_shared<base::flat_map<uint64, FullMsgId>>();
+	for (const auto &range : collected) {
+		fromEphemeral = range.fromEphemeral;
+		for (const auto &item : range.items) {
+			const auto randomId = base::RandomValue<uint64>();
+			if (genClientSideMessage) {
+				const auto newId = FullMsgId(
+					peer->id,
+					_session->data().nextLocalMessageId());
+				history->addNewLocalMessage({
+					.id = newId.msg,
+					.flags = flags,
+					.from = NewMessageFromId(action),
+					.replyTo = {
+						.topicRootId = topMsgId,
+						.monoforumPeerId = monoforumPeerId,
+					},
+					.date = NewMessageDate(action.options),
+					.shortcutId = action.options.shortcutId,
+					.starsPaid = action.options.starsApproved,
+					.postAuthor = NewMessagePostAuthor(action),
+					.suggest = HistoryMessageSuggestInfo(action.options),
+					// forwarded messages don't have effects
+					//.effectId = action.options.effectId,
+				}, item);
+				_session->data().registerMessageRandomId(randomId, newId);
+				if (!localIds) {
+					localIds = std::make_shared<base::flat_map<uint64, FullMsgId>>();
+				}
+				localIds->emplace(randomId, newId);
+				localId = newId;
 			}
-			localIds->emplace(randomId, newId);
+			const auto newFrom = item->history()->peer;
+			if (forwardFrom != newFrom) {
+				sendAccumulated();
+				forwardFrom = newFrom;
+			}
+			ids.push_back(range.fromEphemeral
+				? MTP_int(_session->ephemeralMessages().lookupId(item))
+				: MTP_int(item->id));
+			randomIds.push_back(MTP_long(randomId));
 		}
-		const auto newFrom = item->history()->peer;
-		if (forwardFrom != newFrom) {
-			sendAccumulated();
-			forwardFrom = newFrom;
-		}
-		ids.push_back(MTP_int(item->id));
-		randomIds.push_back(MTP_long(randomId));
+		sendAccumulated();
 	}
-	sendAccumulated();
 	_session->data().sendHistoryChangeNotifications();
+	return localId;
 }
 
 void ApiWrap::shareContact(
@@ -3689,6 +4339,8 @@ void ApiWrap::shareContact(
 		firstName,
 		lastName,
 		userId,
+		QString(),
+		{},
 		action,
 		std::move(done));
 }
@@ -3696,7 +4348,8 @@ void ApiWrap::shareContact(
 void ApiWrap::shareContact(
 		not_null<UserData*> user,
 		const SendAction &action,
-		Fn<void(bool)> done) {
+		Fn<void(bool)> done,
+		const TextWithTags &caption) {
 	const auto userId = peerToUser(user->id);
 	const auto phone = _session->data().findContactPhone(user);
 	if (phone.isEmpty()) {
@@ -3710,8 +4363,25 @@ void ApiWrap::shareContact(
 		user->firstName,
 		user->lastName,
 		userId,
+		QString(),
+		caption,
 		action,
 		std::move(done));
+}
+
+void ApiWrap::shareContact(
+		const Data::SharedContact &contact,
+		const SendAction &action,
+		const TextWithTags &caption) {
+	sendSharedContact(
+		contact.phoneNumber,
+		contact.firstName,
+		contact.lastName,
+		contact.userId,
+		contact.vcard,
+		caption,
+		action,
+		nullptr);
 }
 
 void ApiWrap::sendSharedContact(
@@ -3719,6 +4389,8 @@ void ApiWrap::sendSharedContact(
 		const QString &firstName,
 		const QString &lastName,
 		UserId userId,
+		const QString &vcard,
+		const TextWithTags &caption,
 		const SendAction &action,
 		Fn<void(bool)> done) {
 	sendAction(action);
@@ -3740,29 +4412,41 @@ void ApiWrap::sendSharedContact(
 	if (action.options.shortcutId) {
 		flags |= MessageFlag::ShortcutMessage;
 	}
-	const auto item = history->addNewLocalMessage({
-		.id = newId.msg,
-		.flags = flags,
-		.from = NewMessageFromId(action),
-		.replyTo = action.replyTo,
-		.date = NewMessageDate(action.options),
-		.shortcutId = action.options.shortcutId,
-		.starsPaid = action.options.starsApproved,
-		.postAuthor = NewMessagePostAuthor(action),
-		.effectId = action.options.effectId,
-		.suggest = HistoryMessageSuggestInfo(action.options),
-	}, TextWithEntities(), MTP_messageMediaContact(
+	auto text = TextWithEntities{
+		caption.text,
+		TextUtilities::ConvertTextTagsToEntities(caption.tags),
+	};
+	TextUtilities::PrepareForSending(
+		text,
+		Ui::ItemTextOptions(history, _session->user()).flags);
+	const auto localMedia = MTP_messageMediaContact(
 		MTP_string(phone),
 		MTP_string(firstName),
 		MTP_string(lastName),
-		MTP_string(), // vcard
-		MTP_long(userId.bare)));
+		MTP_string(vcard),
+		MTP_long(userId.bare));
+
+	const auto item = history->addNewLocalMessage(
+		{
+			.id = newId.msg,
+			.flags = flags,
+			.from = NewMessageFromId(action),
+			.replyTo = action.replyTo,
+			.date = NewMessageDate(action.options),
+			.shortcutId = action.options.shortcutId,
+			.starsPaid = action.options.starsApproved,
+			.postAuthor = NewMessagePostAuthor(action),
+			.effectId = action.options.effectId,
+			.suggest = HistoryMessageSuggestInfo(action.options),
+		},
+		text,
+		localMedia);
 
 	const auto media = MTP_inputMediaContact(
 		MTP_string(phone),
 		MTP_string(firstName),
 		MTP_string(lastName),
-		MTP_string()); // vcard
+		MTP_string(vcard));
 	sendMedia(item, media, action.options, std::move(done));
 
 	_session->data().sendHistoryChangeNotifications();
@@ -3778,6 +4462,7 @@ void ApiWrap::sendVoiceMessage(
 		VoiceWaveform waveform,
 		crl::time duration,
 		bool video,
+		std::shared_ptr<Media::Encode::VideoSource> videoSource,
 		const SendAction &action) {
 	const auto caption = TextWithTags();
 	const auto to = FileLoadTaskOptions(action);
@@ -3788,6 +4473,7 @@ void ApiWrap::sendVoiceMessage(
 			.duration = duration,
 			.waveform = waveform,
 			.video = video,
+			.videoSource = std::move(videoSource),
 			.to = to,
 			.caption = caption,
 		}));
@@ -3821,23 +4507,7 @@ void ApiWrap::editMedia(
 		.filepath = file.path,
 		.content = file.content,
 		.information = std::move(file.information),
-		.videoCover = (file.videoCover
-			? std::make_unique<FileLoadTask>(FileLoadTask::Args{
-				.session = &session(),
-				.filepath = file.videoCover->path,
-				.content = file.videoCover->content,
-				.information = std::move(file.videoCover->information),
-				.videoCover = nullptr,
-				.type = SendMediaType::Photo,
-				.to = to,
-				.caption = TextWithTags(),
-				.spoiler = false,
-				.album = nullptr,
-				.forceFile = false,
-				.sendLargePhotos = false,
-				.idOverride = 0,
-			})
-			: nullptr),
+		.videoCover = PrepareVideoCoverTask(&session(), file, to),
 		.type = type,
 		.to = to,
 		.caption = caption,
@@ -3845,8 +4515,10 @@ void ApiWrap::editMedia(
 		.album = nullptr,
 		.forceFile = forceFile,
 		.sendLargePhotos = file.sendLargePhotos,
+		.archive = file.archive,
 		.idOverride = 0,
 		.displayName = file.displayName,
+		.temporaryPath = std::move(file.temporaryPath),
 	}));
 }
 
@@ -3854,8 +4526,29 @@ void ApiWrap::sendFiles(
 		Ui::PreparedList &&list,
 		SendMediaType type,
 		std::shared_ptr<SendingAlbum> album,
-		const SendAction &action) {
+		SendAction action) {
+	const auto &ephemeral = _session->ephemeralMessages();
+	if (album && !ephemeral.isEphemeralBotReply(action.replyTo.messageId)) {
+		const auto peer = action.history->peer;
+		for (const auto &file : list.files) {
+			if (ephemeral.hasEphemeralCommand(peer, file.caption.text)) {
+				LOG(("API Error: "
+					"Dropped album send with ephemeral command caption."));
+				return;
+			}
+		}
+	}
+	if (album
+		&& (ranges::any_of(list.files, &Ui::PreparedFile::ttlSeconds)
+			|| ranges::any_of(
+				list.files,
+				&Ui::PreparedFile::sendAsVoice))) {
+		album = nullptr;
+	}
 	const auto to = FileLoadTaskOptions(action);
+	const auto animationAsGif = !Data::RestrictionError(
+		action.history->peer,
+		ChatRestriction::SendGifs);
 	if (album) {
 		album->options = to.options;
 	}
@@ -3870,37 +4563,32 @@ void ApiWrap::sendFiles(
 			: SendMediaType::File;
 		const auto forceFile = (type == SendMediaType::File)
 			&& (file.type == Ui::PreparedFile::Type::Video);
+		const auto uploadType = file.sendAsVoice
+			? SendMediaType::Audio
+			: uploadWithType;
+		auto fileTo = to;
+		if (file.ttlSeconds && !fileTo.options.scheduled) {
+			fileTo.options.ttlSeconds = file.ttlSeconds;
+		}
 		tasks.push_back(std::make_unique<FileLoadTask>(FileLoadTask::Args{
 			.session = &session(),
 			.filepath = file.path,
 			.content = file.content,
 			.information = std::move(file.information),
-			.videoCover = (file.videoCover
-				? std::make_unique<FileLoadTask>(FileLoadTask::Args{
-					.session = &session(),
-					.filepath = file.videoCover->path,
-					.content = file.videoCover->content,
-					.information = std::move(file.videoCover->information),
-					.videoCover = nullptr,
-					.type = SendMediaType::Photo,
-					.to = to,
-					.caption = TextWithTags(),
-					.spoiler = false,
-					.album = nullptr,
-					.forceFile = false,
-					.sendLargePhotos = false,
-					.idOverride = 0,
-				})
-				: nullptr),
-			.type = uploadWithType,
-			.to = to,
+			.videoCover = PrepareVideoCoverTask(&session(), file, to),
+			.type = uploadType,
+			.to = fileTo,
 			.caption = std::move(file.caption),
 			.spoiler = file.spoiler,
 			.album = album,
 			.forceFile = forceFile,
 			.sendLargePhotos = file.sendLargePhotos,
+			.animationJob = file.animationJob,
+			.animationAsGif = animationAsGif,
+			.archive = file.archive,
 			.idOverride = 0,
 			.displayName = file.displayName,
+			.temporaryPath = std::move(file.temporaryPath),
 		}));
 	}
 	if (album) {
@@ -3994,18 +4682,283 @@ void ApiWrap::sendShortcutMessages(
 	}).send();
 }
 
-void ApiWrap::sendMessage(
-		MessageToSend &&message,
-		std::optional<MsgId> localMessageId) {
-	const auto history = message.action.history;
-	const auto peer = history->peer;
-	auto &textWithTags = message.textWithTags;
+void ApiWrap::sendRichMessage(
+		std::shared_ptr<const Iv::RichPage> page,
+		const MTPInputRichMessage &richMessage,
+		SendAction action) {
+	Expects(page != nullptr);
 
-	auto action = message.action;
+	const auto history = action.history;
+	const auto peer = history->peer;
+	const auto ephemeral = !action.options.scheduled
+		&& !action.options.shortcutId
+		&& _session->ephemeralMessages().wouldSendMedia(
+			peer,
+			action.replyTo,
+			Iv::FlattenRichPageSummary(page).text);
+	if (!ephemeral) {
+		StripEphemeralReply(_session, action.replyTo);
+	}
+	const auto newId = FullMsgId(
+		peer->id,
+		_session->data().nextLocalMessageId());
+	auto flags = NewMessageFlags(peer);
+	if (ephemeral) {
+		flags |= MessageFlag::Ephemeral;
+	}
+	if (action.replyTo) {
+		flags |= MessageFlag::HasReplyInfo;
+	}
+	FillMessagePostFlags(action, peer, flags);
+	if (action.options.scheduled) {
+		flags |= MessageFlag::IsOrWasScheduled;
+	}
+	if (action.options.shortcutId) {
+		flags |= MessageFlag::ShortcutMessage;
+	}
+	const auto item = history->addNewLocalMessage({
+		.id = newId.msg,
+		.flags = flags,
+		.from = NewMessageFromId(action),
+		.replyTo = action.replyTo,
+		.date = NewMessageDate(action.options),
+		.scheduleRepeatPeriod = action.options.scheduleRepeatPeriod,
+		.shortcutId = action.options.shortcutId,
+		.starsPaid = std::min(
+			peer->starsPerMessageChecked(),
+			action.options.starsApproved),
+		.postAuthor = NewMessagePostAuthor(action),
+		.effectId = action.options.effectId,
+		.suggest = HistoryMessageSuggestInfo(action.options),
+	}, TextWithEntities(), MTP_messageMediaEmpty());
+	item->applyLocalRichPage(std::move(page));
+
+	sendRichMessage(item, richMessage, action);
+
+	_session->data().sendHistoryChangeNotifications();
+	_session->changes().historyUpdated(
+		history,
+		(action.options.scheduled
+			? Data::HistoryUpdate::Flag::ScheduledSent
+			: Data::HistoryUpdate::Flag::MessageSent));
+}
+
+void ApiWrap::sendRichMessage(
+		not_null<HistoryItem*> item,
+		const MTPInputRichMessage &richMessage,
+		SendAction action) {
+	Expects(item->history() == action.history);
+
 	action.generateLocal = true;
 	sendAction(action);
 
+	if (_session->ephemeralMessages().sendRich(item, richMessage, action)) {
+		if (action.clearDraft) {
+			action.history->clearCloudDraft(
+				action.replyTo.topicRootId,
+				action.replyTo.monoforumPeerId);
+		}
+		return;
+	}
+
+	const auto fullPage = item->fullRichPage();
+	const auto submittedPage = fullPage ? fullPage : item->richPage();
+	const auto submittedSummary = item->originalText();
+
+	StripEphemeralReply(_session, action.replyTo);
+
+	const auto history = item->history();
+	const auto peer = history->peer;
+
 	const auto clearCloudDraft = action.clearDraft;
+	const auto draftTopicRootId = action.replyTo.topicRootId;
+	const auto draftMonoforumPeerId = action.replyTo.monoforumPeerId;
+	const auto randomId = base::RandomValue<uint64>();
+	auto starsPaid = std::min(
+		peer->starsPerMessageChecked(),
+		action.options.starsApproved);
+	if (starsPaid) {
+		action.options.starsApproved -= starsPaid;
+	}
+	_session->data().registerMessageRandomId(randomId, item->fullId());
+	_session->data().registerMessageSentData(
+		randomId,
+		peer->id,
+		item->originalText().text);
+
+	using Flag = MTPmessages_SendMessage::Flag;
+	auto sendFlags = MTPmessages_SendMessage::Flags(0)
+		| Flag::f_rich_message;
+	if (action.replyTo) {
+		sendFlags |= Flag::f_reply_to;
+	}
+	if (ShouldSendSilent(peer, action.options)) {
+		sendFlags |= Flag::f_silent;
+	}
+	if (clearCloudDraft) {
+		sendFlags |= Flag::f_clear_draft;
+		history->clearCloudDraft(draftTopicRootId, draftMonoforumPeerId);
+		history->startSavingCloudDraft(
+			draftTopicRootId,
+			draftMonoforumPeerId);
+	}
+	if (action.options.sendAs) {
+		sendFlags |= Flag::f_send_as;
+	}
+	if (action.options.scheduled) {
+		sendFlags |= Flag::f_schedule_date;
+		if (action.options.scheduleRepeatPeriod) {
+			sendFlags |= Flag::f_schedule_repeat_period;
+		}
+	}
+	if (action.options.shortcutId) {
+		sendFlags |= Flag::f_quick_reply_shortcut;
+	}
+	if (action.options.effectId) {
+		sendFlags |= Flag::f_effect;
+	}
+	if (action.options.suggest) {
+		sendFlags |= Flag::f_suggested_post;
+	}
+	if (starsPaid) {
+		sendFlags |= Flag::f_allow_paid_stars;
+	}
+	const auto mtpShortcut = Data::ShortcutIdToMTP(
+		_session,
+		action.options.shortcutId);
+	const auto finishCloudDraft = [=](const MTP::Response &response) {
+		if (clearCloudDraft) {
+			history->finishSavingCloudDraft(
+				draftTopicRootId,
+				draftMonoforumPeerId,
+				Api::UnixtimeFromMsgId(response.outerMsgId));
+		}
+	};
+	const auto richDraftOrigin = clearCloudDraft
+		? Data::FileOrigin(Data::FileOriginCloudDraft{
+			.peerId = peer->id,
+			.topicRootId = draftTopicRootId,
+			.monoforumPeerId = draftMonoforumPeerId,
+		})
+		: Data::FileOrigin();
+	const auto serializeCurrent = [=]() -> std::optional<MTPInputRichMessage> {
+		if (!submittedPage) {
+			return std::nullopt;
+		}
+		const auto serialized = Iv::SerializeInputRichMessage(
+			_session,
+			*submittedPage,
+			Iv::SerializeInputRichMessageMode::FinalSubmit);
+		return (serialized.status == Iv::SerializeInputRichMessageStatus::Success)
+			&& serialized.value
+			? std::make_optional(std::move(*serialized.value))
+			: std::nullopt;
+	};
+	const auto itemId = item->fullId();
+	const auto recoverRichFailure = [=](const QString &type) {
+		if (const auto failed = _session->data().message(itemId)) {
+			if (clearCloudDraft && submittedPage) {
+				auto draft = Data::Draft();
+				draft.reply.topicRootId = draftTopicRootId;
+				draft.reply.monoforumPeerId = draftMonoforumPeerId;
+				draft.richMessage = submittedPage;
+				draft.richMessageSummary = submittedSummary;
+				history->createCloudDraft(
+					draftTopicRootId,
+					draftMonoforumPeerId,
+					&draft);
+				history->applyCloudDraft(
+					draftTopicRootId,
+					draftMonoforumPeerId);
+			}
+			if (randomId) {
+				_session->data().unregisterMessageRandomId(randomId);
+			}
+			failed->destroy();
+		}
+		if (type.isEmpty()) {
+			if (const auto show = ShowForPeer(peer)) {
+				show->showToast(tr::lng_edit_error(tr::now));
+			}
+		} else {
+			sendMessageFail(type, peer, randomId, itemId);
+		}
+	};
+	const auto performRequest = [=](
+			const auto &repeatRequest,
+			MTPInputRichMessage currentRichMessage,
+			bool refreshed) -> void {
+		history->owner().histories().sendPreparedMessage(
+			history,
+			action.replyTo,
+			randomId,
+			Data::Histories::PrepareMessage<MTPmessages_SendMessage>(
+				MTP_flags(sendFlags),
+				peer->input(),
+				Data::Histories::ReplyToPlaceholder(),
+				MTP_string(QString()),
+				MTP_long(randomId),
+				MTPReplyMarkup(),
+				MTPVector<MTPMessageEntity>(),
+				MTP_int(action.options.scheduled),
+				MTP_int(action.options.scheduleRepeatPeriod),
+				(action.options.sendAs
+					? action.options.sendAs->input()
+					: MTP_inputPeerEmpty()),
+				mtpShortcut,
+				MTP_long(action.options.effectId),
+				MTP_long(starsPaid),
+				Api::SuggestToMTP(action.options.suggest),
+				std::move(currentRichMessage)),
+			[=](const MTPUpdates &result, const MTP::Response &response) {
+				finishCloudDraft(response);
+			},
+			[=](const MTP::Error &error, const MTP::Response &response) {
+				if (!refreshed
+					&& (error.code() == 400)
+					&& error.type().startsWith(u"FILE_REFERENCE_"_q)) {
+					refreshFileReference(richDraftOrigin, [=](const auto &) {
+						if (const auto refreshedRichMessage = serializeCurrent()) {
+							repeatRequest(
+								repeatRequest,
+								*refreshedRichMessage,
+								true);
+						} else {
+							recoverRichFailure(error.type());
+							finishCloudDraft(response);
+						}
+					});
+					return;
+				}
+				recoverRichFailure(error.type());
+				finishCloudDraft(response);
+			});
+	};
+	performRequest(performRequest, richMessage, false);
+	finishForwarding(action);
+}
+
+void ApiWrap::sendMessage(
+		MessageToSend &&message,
+		std::optional<MsgId> localMessageId,
+		Fn<void(bool)> finished,
+		bool commandOnly) {
+	const auto history = message.action.history;
+	const auto peer = history->peer;
+	const auto &textWithTags = message.textWithTags;
+	const auto finish = std::make_shared<Fn<void(bool)>>(std::move(finished));
+	const auto report = [=](bool sent) {
+		if (const auto callback = base::take(*finish)) {
+			callback(sent);
+		}
+	};
+
+	auto action = message.action;
+	action.generateLocal = true;
+	if (!commandOnly) {
+		sendAction(action);
+	}
+	const auto clearCloudDraft = action.clearDraft && !commandOnly;
 	const auto draftTopicRootId = action.replyTo.topicRootId;
 	const auto draftMonoforumPeerId = action.replyTo.monoforumPeerId;
 	const auto replyTo = action.replyTo.messageId
@@ -4017,8 +4970,18 @@ void ApiWrap::sendMessage(
 		? replyTo->topicRootId()
 		: Data::ForumTopic::kGeneralId;
 	const auto topic = peer->forumTopicFor(topicRootId);
-	if (!(topic ? Data::CanSendTexts(topic) : Data::CanSendTexts(peer))
-		|| Api::SendDice(message)) {
+	const auto ephemeral = _session->ephemeralMessages().wouldSend(message);
+	if (!ephemeral
+		&& !(topic ? Data::CanSendTexts(topic) : Data::CanSendTexts(peer))) {
+		report(false);
+		return;
+	} else if (_session->ephemeralMessages().trySend(message, report)) {
+		if (clearCloudDraft) {
+			history->clearCloudDraft(draftTopicRootId, draftMonoforumPeerId);
+		}
+		return;
+	} else if (Api::SendDice(message)) {
+		report(true);
 		return;
 	}
 	local().saveRecentSentHashtags(textWithTags.text);
@@ -4033,13 +4996,17 @@ void ApiWrap::sendMessage(
 		_session->user()).flags;
 	TextUtilities::PrepareForSending(left, prepareFlags);
 
-	HistoryItem *lastMessage = nullptr;
+	auto lastMessage = (HistoryItem*)nullptr;
 
 	auto &histories = history->owner().histories();
+	const auto messageLengthLimit = Data::PremiumLimits(
+		&history->session()
+	).messageLengthCurrent();
 
 	const auto exactWebPage = !message.webPage.url.isEmpty();
+	const auto webPageDraft = message.webPage;
 	auto isFirst = true;
-	while (TextUtilities::CutPart(sending, left, MaxMessageSize)
+	while (TextUtilities::CutPart(sending, left, messageLengthLimit)
 		|| (isFirst && exactWebPage)) {
 		TextUtilities::Trim(left);
 		const auto isLast = left.empty();
@@ -4181,6 +5148,9 @@ void ApiWrap::sendMessage(
 					draftMonoforumPeerId,
 					Api::UnixtimeFromMsgId(response.outerMsgId));
 			}
+			if (isLast) {
+				report(true);
+			}
 		};
 		const auto fail = [=](
 				const MTP::Error &error,
@@ -4189,6 +5159,46 @@ void ApiWrap::sendMessage(
 				lastMessage->destroy();
 			} else {
 				sendMessageFail(error, peer, randomId, newId);
+				if (!commandOnly && !action.options.scheduled
+					&& !action.options.shortcutId) {
+					Core::App().materializeLocalDrafts();
+					const auto failed = _session->data().message(newId);
+					const auto local = history->localDraft(
+						draftTopicRootId,
+						draftMonoforumPeerId);
+					const auto cloud = history->cloudDraft(
+						draftTopicRootId,
+						draftMonoforumPeerId);
+					if (failed
+						&& Data::DraftIsNull(local)
+						&& Data::DraftIsNull(cloud)) {
+						const auto text = PreventInlineBotQuery(
+							failed->originalText());
+						auto draft = Data::Draft();
+						draft.textWithTags = {
+							text.text,
+							TextUtilities::ConvertEntitiesToTextTags(
+								text.entities),
+						};
+						draft.reply = action.replyTo;
+						draft.suggest = action.options.suggest;
+						draft.cursor = MessageCursor(
+							int(text.text.size()),
+							int(text.text.size()),
+							Ui::kQFixedMax);
+						draft.webpage = webPageDraft;
+						if (!Data::DraftIsNull(&draft)) {
+							history->createCloudDraft(
+								draftTopicRootId,
+								draftMonoforumPeerId,
+								&draft);
+							history->applyCloudDraft(
+								draftTopicRootId,
+								draftMonoforumPeerId);
+							failed->destroy();
+						}
+					}
+				}
 			}
 			if (clearCloudDraft) {
 				history->finishSavingCloudDraft(
@@ -4196,6 +5206,7 @@ void ApiWrap::sendMessage(
 					draftMonoforumPeerId,
 					Api::UnixtimeFromMsgId(response.outerMsgId));
 			}
+			report(false);
 		};
 		const auto mtpShortcut = Data::ShortcutIdToMTP(
 			_session,
@@ -4243,28 +5254,33 @@ void ApiWrap::sendMessage(
 					mtpShortcut,
 					MTP_long(action.options.effectId),
 					MTP_long(starsPaid),
-					Api::SuggestToMTP(action.options.suggest)
+					Api::SuggestToMTP(action.options.suggest),
+					MTPInputRichMessage()
 				), done, fail);
 		}
 		isFirst = false;
 	}
 
-	finishForwarding(action);
+	finishForwarding(action, !commandOnly);
 }
 
 void ApiWrap::sendBotStart(
 		std::shared_ptr<Ui::Show> show,
 		not_null<UserData*> bot,
 		PeerData *chat,
-		const QString &startTokenForChat) {
+		const QString &startTokenForChat,
+		Fn<void(bool)> finished,
+		bool commandOnly) {
 	Expects(bot->isBot());
 
+	const auto report = finished ? finished : Fn<void(bool)>([](bool) {});
 	if (chat && chat->isChannel() && !chat->isMegagroup()) {
 		ShowAddParticipantsError(show, "USER_BOT", chat, bot);
+		report(false);
 		return;
 	}
 
-	auto &info = bot->botInfo;
+	const auto &info = bot->botInfo;
 	const auto token = chat ? startTokenForChat : info->startToken;
 	if (token.isEmpty()) {
 		auto message = MessageToSend(
@@ -4275,7 +5291,7 @@ void ApiWrap::sendBotStart(
 		if (chat) {
 			message.textWithTags.text += '@' + bot->username();
 		}
-		sendMessage(std::move(message));
+		sendMessage(std::move(message), std::nullopt, report, commandOnly);
 		return;
 	}
 	const auto randomId = base::RandomValue<uint64>();
@@ -4289,11 +5305,13 @@ void ApiWrap::sendBotStart(
 		MTP_string(token)
 	)).done([=](const MTPUpdates &result) {
 		applyUpdates(result);
+		report(true);
 	}).fail([=](const MTP::Error &error) {
 		if (chat) {
 			const auto type = error.type();
 			ShowAddParticipantsError(show, type, chat, bot);
 		}
+		report(false);
 	}).send();
 }
 
@@ -4303,6 +5321,7 @@ void ApiWrap::sendInlineResult(
 		SendAction action,
 		std::optional<MsgId> localMessageId,
 		Fn<void(bool)> done) {
+	StripEphemeralReply(_session, action.replyTo);
 	sendAction(action);
 
 	const auto history = action.history;
@@ -4508,6 +5527,17 @@ void ApiWrap::sendMedia(
 		const MTPInputMedia &media,
 		Api::SendOptions options,
 		Fn<void(bool)> done) {
+	if (options.welcomeTemplate) {
+		const auto owned = _session->welcomeMessages().owns(item);
+		if (owned) {
+			_session->welcomeMessages().sendMedia(item, media);
+		}
+		if (done) {
+			done(owned);
+		}
+		return;
+	}
+
 	const auto randomId = base::RandomValue<uint64>();
 	_session->data().registerMessageRandomId(randomId, item->fullId());
 
@@ -4520,9 +5550,27 @@ void ApiWrap::sendMediaWithRandomId(
 		Api::SendOptions options,
 		uint64 randomId,
 		Fn<void(bool)> done) {
+	if (options.welcomeTemplate) {
+		const auto owned = _session->welcomeMessages().owns(item);
+		if (owned) {
+			_session->welcomeMessages().sendMedia(item, media);
+		}
+		if (done) {
+			done(owned);
+		}
+		return;
+	}
+
 	const auto history = item->history();
 	const auto replyTo = item->replyTo();
 	const auto peer = history->peer;
+
+	if (_session->ephemeralMessages().sendMedia(item, media)) {
+		if (done) {
+			done(true);
+		}
+		return;
+	}
 
 	auto caption = item->originalText();
 	TextUtilities::Trim(caption);
@@ -4605,7 +5653,7 @@ void ApiWrap::sendMultiPaidMedia(
 	const auto groupId = album->groupId;
 	auto &options = album->options;
 	const auto randomId = album->items.front().randomId;
-	auto medias = album->items | ranges::view::transform([](
+	auto medias = album->items | ranges::views::transform([](
 			const SendingAlbum::Item &part) {
 		Assert(part.media.has_value());
 		return MTPInputMedia(part.media->data().vmedia());
@@ -4676,14 +5724,18 @@ void ApiWrap::sendMultiPaidMedia(
 		), [=](const MTPUpdates &result, const MTP::Response &response) {
 		if (const auto album = _sendingAlbums.take(groupId)) {
 			const auto copy = (*album)->items;
+			auto items = std::vector<not_null<HistoryItem*>>();
+			items.reserve(copy.size());
 			for (const auto &part : copy) {
 				if (const auto item = history->owner().message(part.msgId)) {
-					item->destroy();
+					items.push_back(item);
 				}
 			}
+			history->owner().destroyMessagesWithCacheCleanup(items);
 		}
 		if (done) done(true);
 	}, [=](const MTP::Error &error, const MTP::Response &response) {
+		_sendingAlbums.remove(groupId);
 		if (done) done(false);
 		sendMessageFail(error, peer, randomId, itemId);
 	});
@@ -4745,7 +5797,29 @@ void ApiWrap::sendAlbumIfReady(not_null<SendingAlbum*> album) {
 	if (!sample) {
 		_sendingAlbums.remove(groupId);
 		return;
-	} else if (album->options.price > 0) {
+	}
+	const auto replyTo = sample->replyTo();
+	if (const auto target = _session->data().message(replyTo.messageId)
+		; target && target->isEphemeral()) {
+		album->sent = true;
+		auto parts = std::vector<
+			std::pair<not_null<HistoryItem*>, MTPInputMedia>>();
+		parts.reserve(album->items.size());
+		for (const auto &part : album->items) {
+			const auto partItem = part.media
+				? _session->data().message(part.msgId)
+				: nullptr;
+			if (partItem) {
+				parts.emplace_back(partItem, part.media->data().vmedia());
+			}
+		}
+		_sendingAlbums.remove(groupId);
+		for (const auto &[partItem, media] : parts) {
+			_session->ephemeralMessages().sendMedia(partItem, media);
+		}
+		return;
+	}
+	if (album->options.price > 0) {
 		sendMultiPaidMedia(sample, album);
 		return;
 	} else if (medias.size() < 2) {
@@ -4760,7 +5834,6 @@ void ApiWrap::sendAlbumIfReady(not_null<SendingAlbum*> album) {
 		return;
 	}
 	const auto history = sample->history();
-	const auto replyTo = sample->replyTo();
 	const auto sendAs = album->options.sendAs;
 	const auto starsPaid = std::min(
 		history->peer->starsPerMessageChecked() * int(medias.size()),
@@ -5004,12 +6077,32 @@ Api::ReadMetrics &ApiWrap::readMetrics() {
 	return *_readMetrics;
 }
 
+Api::FeedEvents &ApiWrap::feedEvents() {
+	return *_feedEvents;
+}
+
+Api::NewsReadMark &ApiWrap::newsReadMark() {
+	return *_newsReadMark;
+}
+
+Api::NewsInterests &ApiWrap::newsInterests() {
+	return *_newsInterests;
+}
+
+Api::NewsVisit &ApiWrap::newsVisit() {
+	return *_newsVisit;
+}
+
 Api::ConfirmPhone &ApiWrap::confirmPhone() {
 	return *_confirmPhone;
 }
 
 Api::PeerPhoto &ApiWrap::peerPhoto() {
 	return *_peerPhoto;
+}
+
+Api::Stories &ApiWrap::stories() {
+	return *_stories;
 }
 
 Api::Polls &ApiWrap::polls() {
@@ -5020,8 +6113,16 @@ Api::TodoLists &ApiWrap::todoLists() {
 	return *_todoLists;
 }
 
+Api::RichTasks &ApiWrap::richTasks() {
+	return *_richTasks;
+}
+
 Api::ChatParticipants &ApiWrap::chatParticipants() {
 	return *_chatParticipants;
+}
+
+Api::Communities &ApiWrap::communities() {
+	return *_communities;
 }
 
 Api::UnreadThings &ApiWrap::unreadThings() {
@@ -5054,4 +6155,12 @@ Api::Websites &ApiWrap::websites() {
 
 Api::PeerColors &ApiWrap::peerColors() {
 	return *_peerColors;
+}
+
+Api::ShareThemes &ApiWrap::shareThemes() {
+	return *_shareThemes;
+}
+
+Api::BotInfoLocalizations &ApiWrap::botInfoLocalizations() {
+	return *_botInfoLocalizations;
 }

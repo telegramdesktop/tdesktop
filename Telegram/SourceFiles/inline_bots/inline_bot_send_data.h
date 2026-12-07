@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "history/history_location_manager.h"
 
+#include <memory>
+
 struct HistoryItemCommonFields;
 
 namespace Data {
@@ -20,6 +22,10 @@ class Session;
 } // namespace Main
 
 class History;
+
+namespace Iv {
+struct RichPage;
+} // namespace Iv
 
 namespace InlineBots {
 
@@ -115,6 +121,31 @@ private:
 
 };
 
+class SendRichMessage final : public SendData {
+public:
+	SendRichMessage(
+		not_null<Main::Session*> session,
+		const MTPRichMessage &message);
+
+	bool isValid() const override;
+
+	not_null<HistoryItem*> makeMessage(
+		const Result *owner,
+		not_null<History*> history,
+		HistoryItemCommonFields &&fields) const override;
+
+	Data::SendError getErrorOnSend(
+		const Result *owner,
+		not_null<History*> history) const override;
+
+	QString getLayoutDescription(const Result *owner) const override;
+
+private:
+	std::shared_ptr<const Iv::RichPage> _page;
+	TextWithEntities _summary;
+
+};
+
 // Message with geo location point media.
 class SendGeo : public SendDataCommon {
 public:
@@ -122,7 +153,10 @@ public:
 		not_null<Main::Session*> session,
 		const MTPDgeoPoint &point)
 	: SendDataCommon(session)
-	, _location(point) {
+	, _location(Data::LocationPoint::FromCoordinates(
+		point.vlat().v,
+		point.vlong().v,
+		point.vaccess_hash().v)) {
 	}
 	SendGeo(
 		not_null<Main::Session*> session,
@@ -131,14 +165,17 @@ public:
 		std::optional<int> heading,
 		std::optional<int> proximityNotificationRadius)
 	: SendDataCommon(session)
-	, _location(point)
+	, _location(Data::LocationPoint::FromCoordinates(
+		point.vlat().v,
+		point.vlong().v,
+		point.vaccess_hash().v))
 	, _period(period)
 	, _heading(heading)
 	, _proximityNotificationRadius(proximityNotificationRadius){
 	}
 
 	bool isValid() const override {
-		return true;
+		return _location.has_value();
 	}
 
 	SentMessageFields getSentMessageFields() const override;
@@ -151,7 +188,7 @@ public:
 	}
 
 private:
-	Data::LocationPoint _location;
+	std::optional<Data::LocationPoint> _location;
 	std::optional<int> _period;
 	std::optional<int> _heading;
 	std::optional<int> _proximityNotificationRadius;
@@ -169,7 +206,10 @@ public:
 		const QString &title,
 		const QString &address)
 	: SendDataCommon(session)
-	, _location(point)
+	, _location(Data::LocationPoint::FromCoordinates(
+		point.vlat().v,
+		point.vlong().v,
+		point.vaccess_hash().v))
 	, _venueId(venueId)
 	, _provider(provider)
 	, _title(title)
@@ -177,7 +217,7 @@ public:
 	}
 
 	bool isValid() const override {
-		return true;
+		return _location.has_value();
 	}
 
 	SentMessageFields getSentMessageFields() const override;
@@ -190,7 +230,7 @@ public:
 	}
 
 private:
-	Data::LocationPoint _location;
+	std::optional<Data::LocationPoint> _location;
 	QString _venueId, _provider, _title, _address;
 
 };
@@ -202,11 +242,13 @@ public:
 		not_null<Main::Session*> session,
 		const QString &firstName,
 		const QString &lastName,
-		const QString &phoneNumber)
+		const QString &phoneNumber,
+		const QString &vcard)
 	: SendDataCommon(session)
 	, _firstName(firstName)
 	, _lastName(lastName)
-	, _phoneNumber(phoneNumber) {
+	, _phoneNumber(phoneNumber)
+	, _vcard(vcard) {
 	}
 
 	bool isValid() const override {
@@ -218,7 +260,7 @@ public:
 	QString getLayoutDescription(const Result *owner) const override;
 
 private:
-	QString _firstName, _lastName, _phoneNumber;
+	QString _firstName, _lastName, _phoneNumber, _vcard;
 
 };
 
@@ -335,6 +377,28 @@ public:
 
 private:
 	MTPMessageMedia _media;
+
+};
+
+class SendWidget final : public SendDataCommon {
+public:
+	SendWidget(
+		not_null<Main::Session*> session,
+		const MTPDbotInlineMessageWidget &data);
+
+	bool isValid() const override;
+
+	SentMessageFields getSentMessageFields() const override;
+
+	not_null<HistoryItem*> makeMessage(
+		const Result *owner,
+		not_null<History*> history,
+		HistoryItemCommonFields &&fields) const override;
+
+private:
+	MTPMessageMedia _media;
+	TextWithEntities _caption;
+	bool _invertMedia = false;
 
 };
 

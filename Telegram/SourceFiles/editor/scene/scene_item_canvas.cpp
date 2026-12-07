@@ -6,10 +6,12 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "editor/scene/scene_item_canvas.h"
+
 #include "styles/style_editor.h"
 
 #include <QGraphicsScene>
 #include <QGraphicsSceneMouseEvent>
+#include <QtWidgets/QApplication>
 #include <QtMath>
 
 namespace Editor {
@@ -39,17 +41,42 @@ ItemCanvas::ItemCanvas() {
 	setAcceptedMouseButtons({});
 }
 
-void ItemCanvas::clearPixmap() {
+void ItemCanvas::setCanvasRect(const QRectF &rect) {
+	prepareGeometryChange();
+	_canvasRect = rect;
+	releasePixmap();
+	update();
+}
+
+QRectF ItemCanvas::canvasRect() const {
+	return _canvasRect.isNull() ? scene()->sceneRect() : _canvasRect;
+}
+
+QRectF ItemCanvas::drawableRect() const {
+	return (_brushData.tool == Brush::Tool::Blur)
+		? scene()->sceneRect()
+		: canvasRect();
+}
+
+void ItemCanvas::releasePixmap() {
 	_hq = nullptr;
 	_p = nullptr;
+	_pixmap = QPixmap();
+}
 
+void ItemCanvas::preparePixmap() {
+	releasePixmap();
+
+	const auto canvas = canvasRect();
 	_pixmap = QPixmap(
-		(scene()->sceneRect().size() * style::DevicePixelRatio()).toSize());
+		(canvas.size() * style::DevicePixelRatio()).toSize());
 	_pixmap.setDevicePixelRatio(style::DevicePixelRatio());
 	_pixmap.fill(Qt::transparent);
 
 	_p = std::make_unique<Painter>(&_pixmap);
 	_hq = std::make_unique<PainterHighQualityEnabler>(*_p);
+	_p->translate(-canvas.topLeft());
+	_p->setClipRect(drawableRect());
 	_p->setPen(Qt::NoPen);
 	_p->setBrush(_brushData.color);
 }
@@ -58,7 +85,6 @@ void ItemCanvas::applyBrush(const QColor &color, float size, Brush::Tool tool) {
 	_brushData.color = color;
 	_brushData.size = size;
 	_brushData.tool = tool;
-	_p->setBrush(color);
 	const auto width = strokeWidth(1.0);
 	const auto extra = (tool == Brush::Tool::Arrow)
 		? arrowHeadLength()
@@ -68,29 +94,37 @@ void ItemCanvas::applyBrush(const QColor &color, float size, Brush::Tool tool) {
 }
 
 QRectF ItemCanvas::boundingRect() const {
-	return scene()->sceneRect();
+	return canvasRect();
 }
 
 void ItemCanvas::computeContentRect(const QPointF &p) {
 	if (!scene() || !IsValidPoint(p)) {
 		return;
 	}
-	const auto sceneSize = scene()->sceneRect().size();
-	const auto contentLeft = std::max(0., _contentRect.x());
-	const auto contentTop = std::max(0., _contentRect.y());
+	const auto canvas = drawableRect();
+	const auto contentLeft = std::max(canvas.left(), _contentRect.x());
+	const auto contentTop = std::max(canvas.top(), _contentRect.y());
+	const auto contentRight = contentLeft + _contentRect.width();
+	const auto contentBottom = contentTop + _contentRect.height();
 	_contentRect = QRectF(
 		QPointF(
-			std::clamp(p.x() - _brushMargins.left(), 0., contentLeft),
-			std::clamp(p.y() - _brushMargins.top(), 0., contentTop)),
+			std::clamp(
+				p.x() - _brushMargins.left(),
+				canvas.left(),
+				contentLeft),
+			std::clamp(
+				p.y() - _brushMargins.top(),
+				canvas.top(),
+				contentTop)),
 		QPointF(
 			std::clamp(
 				p.x() + _brushMargins.right(),
-				contentLeft + _contentRect.width(),
-				sceneSize.width()),
+				std::min(contentRight, canvas.right()),
+				canvas.right()),
 			std::clamp(
 				p.y() + _brushMargins.bottom(),
-				contentTop + _contentRect.height(),
-				sceneSize.height())));
+				std::min(contentBottom, canvas.bottom()),
+				canvas.bottom())));
 }
 
 std::vector<ItemCanvas::StrokePoint> ItemCanvas::smoothStroke(
@@ -257,7 +291,7 @@ void ItemCanvas::drawArrowHead() {
 	}
 	direction /= length;
 	const auto angle = qDegreesToRadians(
-		double(st::photoEditorArrowHeadAngleDegrees));
+		float64(st::photoEditorArrowHeadAngleDegrees));
 	const auto sinA = std::sin(angle);
 	const auto cosA = std::cos(angle);
 	const auto rotate = [&](const QPointF &v, float64 s, float64 c) {
@@ -353,6 +387,7 @@ void ItemCanvas::handleMousePressEvent(
 		_drawing = false;
 		return;
 	}
+	preparePixmap();
 	_rectToUpdate = QRectF();
 	_contentRect = QRectF();
 	_currentStroke.clear();
@@ -362,12 +397,21 @@ void ItemCanvas::handleMousePressEvent(
 	addStrokePoint(_lastPoint, now);
 	_contentRect = QRectF(_lastPoint, _lastPoint) + _brushMargins;
 	_drawing = true;
+	_dragging = false;
 }
 
 void ItemCanvas::handleMouseMoveEvent(
 		not_null<QGraphicsSceneMouseEvent*> e) {
 	if (!_drawing) {
 		return;
+	}
+	if (!_dragging) {
+		const auto delta = e->screenPos()
+			- e->buttonDownScreenPos(Qt::LeftButton);
+		if (delta.manhattanLength() < QApplication::startDragDistance()) {
+			return;
+		}
+		_dragging = true;
 	}
 	const auto scenePos = e->scenePos();
 	if (!IsValidPoint(scenePos)) {
@@ -391,12 +435,13 @@ void ItemCanvas::handleMouseReleaseEvent(
 	drawIncrementalStroke();
 	drawArrowHead();
 	update(_rectToUpdate);
-	if (_contentRect.isValid()) {
+	if ((_currentStroke.size() >= 2) && _contentRect.isValid()) {
+		const auto local = _contentRect.translated(-canvasRect().topLeft());
 		const auto scaledContentRect = QRectF(
-			_contentRect.x() * style::DevicePixelRatio(),
-			_contentRect.y() * style::DevicePixelRatio(),
-			_contentRect.width() * style::DevicePixelRatio(),
-			_contentRect.height() * style::DevicePixelRatio());
+			local.x() * style::DevicePixelRatio(),
+			local.y() * style::DevicePixelRatio(),
+			local.width() * style::DevicePixelRatio(),
+			local.height() * style::DevicePixelRatio());
 		_grabContentRequests.fire({
 			.pixmap = _pixmap.copy(scaledContentRect.toRect()),
 			.position = _contentRect.topLeft(),
@@ -408,7 +453,7 @@ void ItemCanvas::handleMouseReleaseEvent(
 	_lastRenderedIndex = 0;
 	_lastPointTime = 0;
 	_currentPath = QPainterPath();
-	clearPixmap();
+	releasePixmap();
 	update();
 }
 
@@ -417,18 +462,19 @@ void ItemCanvas::paint(
 		const QStyleOptionGraphicsItem *,
 		QWidget *) {
 	p->fillRect(_rectToUpdate, Qt::transparent);
+	const auto origin = canvasRect().topLeft();
 	if (_brushData.tool == Brush::Tool::Eraser) {
 		p->save();
 		p->setOpacity(st::photoEditorEraserPreviewOpacity);
-		p->drawPixmap(0, 0, _pixmap);
+		p->drawPixmap(origin, _pixmap);
 		p->restore();
 	} else if (_brushData.tool == Brush::Tool::Blur) {
 		p->save();
 		p->setOpacity(st::photoEditorBlurPreviewOpacity);
-		p->drawPixmap(0, 0, _pixmap);
+		p->drawPixmap(origin, _pixmap);
 		p->restore();
 	} else {
-		p->drawPixmap(0, 0, _pixmap);
+		p->drawPixmap(origin, _pixmap);
 	}
 	_rectToUpdate = QRectF();
 }
@@ -451,12 +497,13 @@ bool ItemCanvas::collidesWithPath(
 
 void ItemCanvas::cancelDrawing() {
 	_drawing = false;
+	_dragging = false;
 	_currentStroke.clear();
 	_lastRenderedIndex = 0;
 	_lastPointTime = 0;
 	_currentPath = QPainterPath();
 	_contentRect = QRectF();
-	clearPixmap();
+	releasePixmap();
 	update();
 }
 

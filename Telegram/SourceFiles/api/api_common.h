@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_drafts.h"
 
 class History;
+class PhotoData;
 
 namespace Data {
 class Thread;
@@ -31,13 +32,16 @@ struct SendOptions {
 	QByteArray stakeSeedHash;
 	int64 stakeNanoTon = 0;
 	int starsApproved = 0;
-	bool silent = false;
+	std::optional<bool> silent;
 	bool handleSupportSwitch = false;
 	bool invertCaption = false;
 	bool hideViaBot = false;
 	bool mediaSpoiler = false;
+	bool welcomeTemplate = false;
 	crl::time ttlSeconds = 0;
 	SuggestOptions suggest;
+
+	[[nodiscard]] bool sendSilent() const;
 
 	friend inline bool operator==(
 		const SendOptions &,
@@ -86,6 +90,16 @@ struct RemoteFileInfo {
 	std::vector<MTPInputDocument> attachedStickers;
 	bool forceFile = false;
 
+};
+
+struct VideoCoverEdit {
+	PhotoData *photo = nullptr;
+	bool cleared = false;
+	Fn<void(Fn<void(PhotoData*)> done)> refresh;
+
+	[[nodiscard]] explicit operator bool() const {
+		return (photo != nullptr) || cleared;
+	}
 };
 
 } // namespace Api

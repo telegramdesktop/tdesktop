@@ -7,33 +7,34 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "calls/calls_top_bar.h"
 
-#include "ui/effects/cross_line.h"
-#include "ui/paint/blobs_linear.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/labels.h"
-#include "ui/chat/group_call_userpics.h" // Ui::GroupCallUser.
-#include "ui/chat/group_call_bar.h" // Ui::GroupCallBarContent.
-#include "ui/layers/generic_box.h"
-#include "ui/wrap/padding_wrap.h"
-#include "ui/text/format_values.h"
-#include "ui/toast/toast.h"
-#include "ui/power_saving.h"
-#include "lang/lang_keys.h"
-#include "core/application.h"
+#include "base/timer.h"
+#include "boxes/abstract_box.h"
+#include "calls/group/calls_group_call.h"
+#include "calls/group/calls_group_menu.h" // Group::LeaveBox.
 #include "calls/calls_call.h"
 #include "calls/calls_instance.h"
 #include "calls/calls_signal_bars.h"
-#include "calls/group/calls_group_call.h"
-#include "calls/group/calls_group_menu.h" // Group::LeaveBox.
-#include "history/view/history_view_group_call_bar.h" // ContentByCall.
-#include "data/data_user.h"
+#include "core/application.h"
+#include "data/data_changes.h"
 #include "data/data_group_call.h"
 #include "data/data_peer.h"
-#include "data/data_changes.h"
 #include "data/data_session.h"
+#include "data/data_user.h"
+#include "history/view/history_view_group_call_bar.h" // ContentByCall.
+#include "lang/lang_keys.h"
 #include "main/main_session.h"
-#include "boxes/abstract_box.h"
-#include "base/timer.h"
+#include "ui/chat/group_call_bar.h" // Ui::GroupCallBarContent.
+#include "ui/chat/group_call_userpics.h" // Ui::GroupCallUser.
+#include "ui/effects/cross_line.h"
+#include "ui/layers/generic_box.h"
+#include "ui/paint/blobs_linear.h"
+#include "ui/text/format_values.h"
+#include "ui/toast/toast.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/labels.h"
+#include "ui/wrap/padding_wrap.h"
+#include "ui/power_saving.h"
+
 #include "styles/style_basic.h"
 #include "styles/style_calls.h"
 #include "styles/style_chat_helpers.h" // style::GroupCallUserpics
@@ -296,7 +297,7 @@ void TopBar::initControls() {
 				_show->showToast(
 					tr::lng_group_call_force_muted_sub(tr::now));
 			} else {
-				group->setMuted((group->muted() == MuteState::Muted)
+				group->setMutedAndUpdate((group->muted() == MuteState::Muted)
 					? MuteState::Active
 					: MuteState::Muted);
 			}
@@ -314,6 +315,7 @@ void TopBar::initControls() {
 			GroupCall::InstanceState::Connected,
 			_call ? TimeId(0) : _groupCall->scheduleDate()));
 	using namespace rpl::mappers;
+	const auto transition = GroupCall::InstanceState::TransitionToRtc;
 	auto muted = _call
 		? rpl::combine(
 			_call->mutedValue() | rpl::map(mapToState),
@@ -327,8 +329,8 @@ void TopBar::initControls() {
 				| rpl::type_erased),
 			rpl::single(
 				_groupCall->instanceState()
-			) | rpl::then(_groupCall->instanceStateValue() | rpl::filter(
-				_1 != GroupCall::InstanceState::TransitionToRtc)),
+			) | rpl::then(_groupCall->instanceStateValue(
+			) | rpl::filter(_1 != transition)),
 			rpl::single(
 				_groupCall->scheduleDate()
 			) | rpl::then(_groupCall->real(
@@ -793,7 +795,7 @@ void TopBar::updateControlsGeometry() {
 	auto showFull = !_shortInfoLabel
 		|| (left + fullWidth + right <= width());
 	auto setInfoLabelGeometry = [this, left, right](auto &&infoLabel) {
-		auto minPadding = qMax(left, right);
+		auto minPadding = std::max(left, right);
 		auto infoWidth = infoLabel->textMaxWidth();
 		auto infoLeft = (width() - infoWidth) / 2;
 		if (infoLeft < minPadding) {

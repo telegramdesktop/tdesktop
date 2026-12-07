@@ -27,6 +27,10 @@ private:
 };
 ```
 
+## No consecutive empty lines
+
+Use at most one empty line between declarations, definitions, include groups, or logical blocks. Two or more empty lines in a row add visual noise without adding structure.
+
 ## Multi-line expressions — operators at the start of continuation lines
 
 When splitting an expression across multiple lines, place operators (like `&&`, `||`, `;`, `+`, etc.) at the **beginning** of continuation lines, not at the end of the previous line. This makes it immediately obvious from the left edge whether a line is a continuation or new code.
@@ -187,28 +191,6 @@ auto text = tr::lng_settings_title(tr::now);
 
 Do not call `std::optional::value()` because it throws an exception that is not available on older macOS targets. Use `has_value()`, `value_or()`, `operator bool()`, or `operator*` instead.
 
-## Sort includes alphabetically, nested folders first
-
-After the file's own header, sort `#include` directives alphabetically with two special rules:
-
-1. **Nested folders before files** in the same directory — like Finder / File Explorer (folders first, then files). E.g. `ui/controls/button.h` sorts before `ui/abstract_button.h`.
-2. **Style includes (`styles/style_*.h`) always go last**, separated from the rest.
-
-```cpp
-// BAD - arbitrary order, style mixed in:
-#include "media/audio/media_audio.h"
-#include "styles/style_media_player.h"
-#include "data/data_document.h"
-#include "apiwrap.h"
-
-// GOOD - alphabetical, folders first, styles last:
-#include "apiwrap.h"
-#include "data/data_document.h"
-#include "media/audio/media_audio.h"
-
-#include "styles/style_media_player.h"
-```
-
 ## Use C++17 nested namespace syntax
 
 Use `namespace A::B {` instead of nesting `namespace A { namespace B {`. The closing comment mirrors the opening: `} // namespace A::B`.
@@ -355,6 +337,22 @@ void MyWidget::paintEvent(QPaintEvent *e) {
 
 When there are multiple local classes, put **all class definitions first**, then **all method definitions** after. This keeps the declarations readable as an overview.
 
+## Do not repeat [[nodiscard]] on method definitions
+
+Put `[[nodiscard]]` on the method declaration inside the class. Do not repeat it on the out-of-class method definition. Free functions may keep `[[nodiscard]]` on their definition when that is the only declaration.
+
+```cpp
+// BAD - duplicated attribute on the definition:
+[[nodiscard]] int MyClass::value() const {
+	return _value;
+}
+
+// GOOD - declaration carries the attribute, definition stays clean:
+int MyClass::value() const {
+	return _value;
+}
+```
+
 ## Use RAII for resource cleanup
 
 When working with raw resources (Win32 HANDLEs, file descriptors, COM objects), use `gsl::finally` or a dedicated RAII wrapper for cleanup instead of calling release functions manually. Manual cleanup breaks when early returns are added later.
@@ -470,17 +468,69 @@ struct State {
 const auto state = lifetime.make_state<State>();
 ```
 
-## Use trailing return type when the return type doesn't fit on one line
+## Don't keep rpl per-subscription state in a mutable capture
 
-When a function's return type is long enough that the declaration would need a line break between the return type and the function name, use trailing return type syntax (`auto ... -> Type`) to keep the function name on the opening line.
+`rpl` stores the next-handler `OnNext _next` by value on `consumer_handlers`. Both `put_next` and `put_next_copy` copy it (`auto handler = this->_next;`) and invoke the copy. The stored `_next` stays intact while that copy runs, so a nested `put_next` copies `_next` again instead of re-entering the running object. `put_error` and `put_done` instead move the stored callback and terminate, because those complete the subscription.
+
+A `mutable` init-capture mutated inside `rpl::on_next` is written on that copy and discarded. The next emission starts from the original capture again. The result compiles and runs, and silently degrades a "the value grew" rule into "the value is non-zero".
+
+```cpp
+// BAD - the write never carries:
+events | rpl::on_next([last = 0](int value) mutable {
+	const auto grew = (value > last);
+	last = value;
+	if (grew) {
+		...
+	}
+}, lifetime);
+
+// GOOD - make_state lives beside the handler for the subscription's lifetime:
+const auto last = lifetime.make_state<int>(0);
+events | rpl::on_next([=](int value) {
+	const auto grew = (value > *last);
+	*last = value;
+	if (grew) {
+		...
+	}
+}, lifetime);
+```
+
+State behind a `shared_ptr` is the other correct shape when the pointer identity is the state (including a self-destroying `shared_ptr<rpl::lifetime>`). Mutating a member through captured `this` is not this trap.
+
+Do not flag a `mutable` lambda that is one-shot: `rpl::take(1)`, a self-destroying subscription, a `crl::on_main` or `crl::async` callback, or a `done` or `error` callback.
+
+## Use trailing return type only when the normal form is too long
+
+Prefer the normal return type form when the opening line fits comfortably, roughly around 77 characters or less. A short return type is easier to read in the normal position:
+
+```cpp
+// GOOD:
+[[nodiscard]] TextWithEntities FlattenSummaryBlocks(
+	const std::vector<Block> &blocks);
+```
+
+Do not use one-line trailing return types, and do not put the trailing return type after `)` on the same line. If trailing syntax fits on one line, the normal form is shorter:
+
+```cpp
+// BAD:
+auto ComputeTitle() -> QString;
+
+// BAD:
+[[nodiscard]] auto FlattenSummaryBlocks(
+	const std::vector<Block> &blocks) -> TextWithEntities;
+```
+
+Use `auto` with a trailing return type only when the normal opening line
+`{attributes} {return-type} {class-name::}{function-name(}` would be too long, or would force the return type onto its own line. In that case, put the arrow and return type on the next line:
 
 ```cpp
 // BAD - return type orphaned on its own line:
 not_null<HistoryView::Controls::ComposeAiButton*>
-SetupCaptionAiButton(SetupCaptionAiButtonArgs &&args);
+HistoryView::Controls::SetupCaptionAiButton(SetupCaptionAiButtonArgs &&args);
 
-// GOOD - trailing return type keeps name visible:
-auto SetupCaptionAiButton(SetupCaptionAiButtonArgs &&args)
+// GOOD - long return type is visible and the function name stays on top:
+auto HistoryView::Controls::SetupCaptionAiButton(
+		SetupCaptionAiButtonArgs &&args)
 -> not_null<HistoryView::Controls::ComposeAiButton*>;
 ```
 
@@ -511,4 +561,25 @@ Non-static member functions use camelCase (`startBatch`, `finalize`). Static mem
 
 // GOOD - PascalCase for static method:
 [[nodiscard]] static bool ShouldTrack(not_null<HistoryItem*> item);
+```
+
+## No Q_OS_LINUX platform checks in new code
+
+Telegram Desktop distinguishes at most three platforms: Windows / macOS / all-other, where "all-other" covers Linux, the BSD variants and more — and this is almost always the branch that is wanted. A `Q_OS_LINUX` check narrows it to Linux alone, silently excluding the non-Linux Unix platforms, which is almost never intended. For the all-other branch use `!defined Q_OS_WIN && !defined Q_OS_MAC` at compile time, or its runtime equivalent `Platform::IsLinux()` — which, despite the name, means exactly `!defined Q_OS_WIN && !defined Q_OS_MAC` ("everything except Windows and macOS"), not Linux specifically. `Q_OS_LINUX` is only for the rare case where exactly Linux is meant and not the other Unix-like systems — usually it is not. The few existing uses (`Telegram/SourceFiles/core/sandbox.cpp`, `Telegram/SourceFiles/platform/linux/specific_linux.cpp`) are such genuinely Linux-only code paths and stay as-is.
+
+```cpp
+// BAD - excludes FreeBSD and other non-Linux Unix:
+#ifdef Q_OS_LINUX
+UnixSpecificCode();
+#endif // Q_OS_LINUX
+
+// GOOD - the all-other branch, compile time:
+#if !defined Q_OS_WIN && !defined Q_OS_MAC
+UnixSpecificCode();
+#endif // !Q_OS_WIN && !Q_OS_MAC
+
+// GOOD - the all-other branch, runtime (same meaning, NOT Linux-only):
+if (Platform::IsLinux()) {
+	UnixSpecificCode();
+}
 ```

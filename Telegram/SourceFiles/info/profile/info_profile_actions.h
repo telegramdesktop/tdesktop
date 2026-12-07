@@ -8,11 +8,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/object_ptr.h"
+#include "ui/wrap/vertical_blocks.h"
 
 namespace Ui {
 class RpWidget;
 class VerticalLayout;
-class MultiSlideTracker;
 } // namespace Ui
 
 namespace Data {
@@ -31,28 +31,9 @@ extern const char kOptionShowChannelJoinedBelowAbout[];
 
 struct Origin;
 
-object_ptr<Ui::RpWidget> SetupDetails(
+void AddActionsBlocks(
+	Ui::VerticalBlocks blocks,
 	not_null<Controller*> controller,
-	not_null<Ui::RpWidget*> parent,
-	not_null<PeerData*> peer,
-	Origin origin,
-	Ui::MultiSlideTracker &mainTracker);
-
-object_ptr<Ui::RpWidget> SetupDetails(
-	not_null<Controller*> controller,
-	not_null<Ui::RpWidget*> parent,
-	not_null<Data::ForumTopic*> topic,
-	Ui::MultiSlideTracker &mainTracker);
-
-object_ptr<Ui::RpWidget> SetupDetails(
-	not_null<Controller*> controller,
-	not_null<Ui::RpWidget*> parent,
-	not_null<Data::SavedSublist*> sublist,
-	Ui::MultiSlideTracker &mainTracker);
-
-object_ptr<Ui::RpWidget> SetupActions(
-	not_null<Controller*> controller,
-	not_null<Ui::RpWidget*> parent,
 	not_null<PeerData*> peer);
 
 object_ptr<Ui::RpWidget> SetupChannelMembersAndManage(
@@ -60,15 +41,13 @@ object_ptr<Ui::RpWidget> SetupChannelMembersAndManage(
 	not_null<Ui::RpWidget*> parent,
 	not_null<PeerData*> peer);
 
-void AddDetails(
-	not_null<Ui::VerticalLayout*> container,
+void AddDetailsBlocks(
+	Ui::VerticalBlocks blocks,
 	not_null<Controller*> controller,
 	not_null<PeerData*> peer,
 	Data::ForumTopic *topic,
 	Data::SavedSublist *sublist,
-	Origin origin,
-	Ui::MultiSlideTracker &mainTracker,
-	rpl::variable<bool> &dividerOverridden);
+	Origin origin);
 
 } // namespace Info::Profile
 

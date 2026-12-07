@@ -22,22 +22,12 @@ int PremiumLimits::channelsDefault() const {
 int PremiumLimits::channelsPremium() const {
 	return appConfigLimit("channels_limit_premium", 1000);
 }
-int PremiumLimits::channelsCurrent() const {
-	return isPremium()
-		? channelsPremium()
-		: channelsDefault();
-}
 
 int PremiumLimits::similarChannelsDefault() const {
 	return appConfigLimit("recommended_channels_limit_default", 10);
 }
 int PremiumLimits::similarChannelsPremium() const {
 	return appConfigLimit("recommended_channels_limit_premium", 100);
-}
-int PremiumLimits::similarChannelsCurrent() const {
-	return isPremium()
-		? channelsPremium()
-		: channelsDefault();
 }
 
 int PremiumLimits::gifsDefault() const {
@@ -68,7 +58,7 @@ int PremiumLimits::dialogFiltersDefault() const {
 	return appConfigLimit("dialog_filters_limit_default", 10);
 }
 int PremiumLimits::dialogFiltersPremium() const {
-	return appConfigLimit("dialog_filters_limit_premium", 20);
+	return appConfigLimit("dialog_filters_limit_premium", 30);
 }
 int PremiumLimits::dialogFiltersCurrent() const {
 	return isPremium()
@@ -81,11 +71,6 @@ int PremiumLimits::dialogShareableFiltersDefault() const {
 }
 int PremiumLimits::dialogShareableFiltersPremium() const {
 	return appConfigLimit("chatlists_joined_limit_premium", 20);
-}
-int PremiumLimits::dialogShareableFiltersCurrent() const {
-	return isPremium()
-		? dialogShareableFiltersPremium()
-		: dialogShareableFiltersDefault();
 }
 
 int PremiumLimits::dialogFiltersChatsDefault() const {
@@ -105,11 +90,6 @@ int PremiumLimits::dialogFiltersLinksDefault() const {
 }
 int PremiumLimits::dialogFiltersLinksPremium() const {
 	return appConfigLimit("chatlist_invites_limit_premium", 20);
-}
-int PremiumLimits::dialogFiltersLinksCurrent() const {
-	return isPremium()
-		? dialogFiltersLinksPremium()
-		: dialogFiltersLinksDefault();
 }
 
 int PremiumLimits::dialogsPinnedDefault() const {
@@ -158,11 +138,6 @@ int PremiumLimits::channelsPublicDefault() const {
 int PremiumLimits::channelsPublicPremium() const {
 	return appConfigLimit("channels_public_limit_premium", 20);
 }
-int PremiumLimits::channelsPublicCurrent() const {
-	return isPremium()
-		? channelsPublicPremium()
-		: channelsPublicDefault();
-}
 
 int PremiumLimits::captionLengthDefault() const {
 	return appConfigLimit("caption_length_limit_default", 1024);
@@ -176,16 +151,25 @@ int PremiumLimits::captionLengthCurrent() const {
 		: captionLengthDefault();
 }
 
+int PremiumLimits::messageLengthDefault() const {
+	return appConfigLimit("message_length_limit_default", 4096);
+}
+
+int PremiumLimits::messageLengthPremium() const {
+	return appConfigLimit("message_length_limit_premium", 8192);
+}
+
+int PremiumLimits::messageLengthCurrent() const {
+	return isPremium()
+		? messageLengthPremium()
+		: messageLengthDefault();
+}
+
 int PremiumLimits::uploadMaxDefault() const {
 	return appConfigLimit("upload_max_fileparts_default", 4000);
 }
 int PremiumLimits::uploadMaxPremium() const {
 	return appConfigLimit("upload_max_fileparts_premium", 8000);
-}
-int PremiumLimits::uploadMaxCurrent() const {
-	return isPremium()
-		? uploadMaxPremium()
-		: uploadMaxDefault();
 }
 
 int PremiumLimits::aboutLengthDefault() const {
@@ -193,11 +177,6 @@ int PremiumLimits::aboutLengthDefault() const {
 }
 int PremiumLimits::aboutLengthPremium() const {
 	return appConfigLimit("about_length_limit_premium", 140);
-}
-int PremiumLimits::aboutLengthCurrent() const {
-	return isPremium()
-		? aboutLengthPremium()
-		: aboutLengthDefault();
 }
 
 int PremiumLimits::contactNoteLengthCurrent() const {
@@ -217,6 +196,51 @@ int PremiumLimits::botsCreatePremium() const {
 	return appConfigLimit("bots_create_limit_premium", 40);
 }
 
+int PremiumLimits::aiComposeSavedTonesDefault() const {
+	return appConfigLimit("aicompose_tone_saved_limit_default", 5);
+}
+int PremiumLimits::aiComposeSavedTonesPremium() const {
+	return appConfigLimit("aicompose_tone_saved_limit_premium", 20);
+}
+
+int PremiumLimits::storyCaptionLengthDefault() const {
+	return appConfigLimit("story_caption_length_limit_default", 200);
+}
+
+int PremiumLimits::storyCaptionLengthPremium() const {
+	return appConfigLimit("story_caption_length_limit_premium", 2048);
+}
+
+int PremiumLimits::storyCaptionLengthCurrent() const {
+	return isPremium()
+		? storyCaptionLengthPremium()
+		: storyCaptionLengthDefault();
+}
+
+int PremiumLimits::storiesExpiringDefault() const {
+	return appConfigLimit("story_expiring_limit_default", 50);
+}
+
+int PremiumLimits::storiesExpiringPremium() const {
+	return appConfigLimit("story_expiring_limit_premium", 100);
+}
+
+int PremiumLimits::storiesSentWeeklyDefault() const {
+	return appConfigLimit("stories_sent_weekly_limit_default", 7);
+}
+
+int PremiumLimits::storiesSentWeeklyPremium() const {
+	return appConfigLimit("stories_sent_weekly_limit_premium", 70);
+}
+
+int PremiumLimits::storiesSentMonthlyDefault() const {
+	return appConfigLimit("stories_sent_monthly_limit_default", 30);
+}
+
+int PremiumLimits::storiesSentMonthlyPremium() const {
+	return appConfigLimit("stories_sent_monthly_limit_premium", 300);
+}
+
 int PremiumLimits::appConfigLimit(
 		const QString &key,
 		int fallback) const {
@@ -229,12 +253,6 @@ bool PremiumLimits::isPremium() const {
 
 LevelLimits::LevelLimits(not_null<Main::Session*> session)
 : _session(session) {
-}
-
-int LevelLimits::channelColorLevelMin() const {
-	return _session->appConfig().get<int>(
-		u"channel_color_level_min"_q,
-		5);
 }
 
 int LevelLimits::channelBgIconLevelMin() const {

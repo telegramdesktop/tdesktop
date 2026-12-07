@@ -7,11 +7,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "ui/rp_widget.h"
-#include "ui/widgets/tooltip.h"
-#include "info/media/info_media_widget.h"
+#include "base/invoke_queued.h"
+#include "info/global_media/info_global_media_provider.h"
 #include "info/media/info_media_common.h"
+#include "info/media/info_media_widget.h"
 #include "overview/overview_layout_delegate.h"
+#include "ui/widgets/tooltip.h"
+#include "ui/rows_scroll_cache.h"
+#include "ui/rp_widget.h"
+
+#include <optional>
 
 class DeleteMessagesBox;
 
@@ -52,6 +57,17 @@ struct ListFoundItemWithSection;
 struct ListContext;
 class ListSection;
 class ListProvider;
+class ListZoom;
+
+struct GlobalMediaSliceRow {
+	Data::MessagePosition position;
+	QRect geometry;
+};
+
+struct GlobalMediaSliceView {
+	GlobalMedia::GlobalMediaSliceSnapshot slice;
+	std::vector<GlobalMediaSliceRow> rows;
+};
 
 class ListWidget final
 	: public Ui::RpWidget
@@ -60,7 +76,8 @@ class ListWidget final
 public:
 	ListWidget(
 		QWidget *parent,
-		not_null<AbstractController*> controller);
+		not_null<AbstractController*> controller,
+		std::unique_ptr<ListProvider> provider = nullptr);
 	~ListWidget();
 
 	Main::Session &session() const;
@@ -68,8 +85,27 @@ public:
 	void restart();
 
 	rpl::producer<int> scrollToRequests() const;
+	[[nodiscard]] std::optional<int> fullCount() const;
+	[[nodiscard]] rpl::producer<std::optional<int>> fullCountValue() const;
+	[[nodiscard]] auto globalMediaSliceViewValue() const
+		-> rpl::producer<std::optional<GlobalMediaSliceView>>;
+	[[nodiscard]] rpl::producer<> globalMediaSliceRefreshStarts() const;
+	[[nodiscard]] bool globalMediaSliceRefreshInProgress() const;
+	void setGlobalMediaEmbeddedViewport();
 	rpl::producer<SelectedItems> selectedListValue() const;
+	void setPreloadEnabled(bool enabled);
+	[[nodiscard]] int heightForFirstRows(int count) const;
+	[[nodiscard]] bool allRowsDisplayed() const;
+	[[nodiscard]] bool hasRows() const;
 	void selectionAction(SelectionAction action);
+	void setSelectOnClick(bool enabled);
+	void selectItem(not_null<HistoryItem*> item);
+	void selectAll();
+	using ContextMenuFactory = Fn<void(
+		not_null<Ui::PopupMenu*>,
+		not_null<HistoryItem*>)>;
+	void setContextMenuFactory(ContextMenuFactory factory);
+	void setSelectedLimit(int limit);
 
 	struct ReorderDescriptor {
 		Fn<void(int old, int pos, Fn<void()> done, Fn<void()> fail)> save;
@@ -89,11 +125,22 @@ public:
 
 	void jumpToMessage(MsgId msgId);
 
+	void setTopOverlayHeight(int height);
+
+	void setExternalViewportHeight(int height);
+
+	bool processZoomWheel(not_null<QWheelEvent*> e);
+	void zoomIn();
+	void zoomOut();
+	[[nodiscard]] bool canZoomIn() const;
+	[[nodiscard]] bool canZoomOut() const;
+
 	// Overview::Layout::Delegate
 	void registerHeavyItem(not_null<const BaseLayout*> item) override;
 	void unregisterHeavyItem(not_null<const BaseLayout*> item) override;
 	void repaintItem(not_null<const BaseLayout*> item) override;
 	bool itemVisible(not_null<const BaseLayout*> item) override;
+	bool keepPhotoMediaLoaded() override;
 	not_null<StickerPremiumMark*> hiddenMark() override;
 
 	// AbstractTooltipShower interface
@@ -108,6 +155,8 @@ public:
 		bool showInMediaView = false) override;
 
 private:
+	friend class ListZoom;
+
 	struct DateBadge;
 	using Section = ListSection;
 	using FoundItem = ListFoundItem;
@@ -168,6 +217,7 @@ private:
 		int visibleTop,
 		int visibleBottom) override;
 
+	bool eventHook(QEvent *e) override;
 	void paintEvent(QPaintEvent *e) override;
 	void mouseMoveEvent(QMouseEvent *e) override;
 	void mousePressEvent(QMouseEvent *e) override;
@@ -180,11 +230,17 @@ private:
 	void start();
 	int recountHeight();
 	void refreshHeight();
+	void refreshHeightAfterRemoval();
+	void removeLayoutFromSections(not_null<BaseLayout*> layout);
+	bool removeItemFromSection(
+		not_null<const HistoryItem*> item,
+		std::vector<ListSection>::iterator i);
 	void subscribeToSession(
 		not_null<Main::Session*> session,
 		rpl::lifetime &lifetime);
 
 	void setupSelectRestriction();
+	[[nodiscard]] bool showDrawButton() const;
 
 	[[nodiscard]] MsgId topicRootId() const;
 	[[nodiscard]] PeerId monoforumPeerId() const;
@@ -200,6 +256,10 @@ private:
 	void itemLayoutChanged(not_null<const HistoryItem*> item);
 
 	void refreshRows();
+	[[nodiscard]] GlobalMedia::Provider *globalMediaProvider() const;
+	[[nodiscard]] auto computeGlobalMediaSliceView() const
+		-> std::optional<GlobalMediaSliceView>;
+	void invalidateGlobalMediaSliceView();
 	void markStoryMsgsSelected();
 	void trackSession(not_null<Main::Session*> session);
 
@@ -273,6 +333,7 @@ private:
 		const Section &section) const;
 
 	[[nodiscard]] ListScrollTopState countScrollState() const;
+	[[nodiscard]] ListScrollTopState countScrollState(QPoint anchor) const;
 	void saveScrollState();
 	void restoreScrollState();
 
@@ -287,6 +348,8 @@ private:
 		Qt::MouseButton button);
 	void mouseActionCancel();
 	void performDrag();
+	[[nodiscard]] bool selectionConsumesClick(
+		const MouseState &state) const;
 	[[nodiscard]] style::cursor computeMouseCursor() const;
 	void showContextMenu(
 		QContextMenuEvent *e,
@@ -314,6 +377,7 @@ private:
 	void updateReorder(const QPoint &globalPos);
 	void finishReorder();
 	void cancelReorder();
+	void dropReorderState();
 	void updateShiftAnimations();
 	[[nodiscard]] int itemIndexFromPoint(QPoint point) const;
 	[[nodiscard]] QRect itemGeometryByIndex(int index);
@@ -326,14 +390,30 @@ private:
 	const not_null<AbstractController*> _controller;
 	const std::unique_ptr<ListProvider> _provider;
 
+	// Cached: we can outlive the controller, and this never changes.
+	const bool _sectionsSortedById = false;
+
+	SingleQueuedInvokation _checkMoveToOtherViewer;
+
 	base::flat_set<not_null<const BaseLayout*>> _heavyLayouts;
 	bool _heavyLayoutsInvalidated = false;
 	std::vector<Section> _sections;
+	Ui::RowsScrollCache _rowsScrollCache;
 
 	int _visibleTop = 0;
 	int _visibleBottom = 0;
+	bool _preloadEnabled = true;
 	ListScrollTopState _scrollTopState;
 	rpl::event_stream<int> _scrollToRequests;
+	rpl::event_stream<std::optional<int>> _fullCountUpdates;
+	std::optional<GlobalMediaSliceView> _globalMediaSliceView;
+	rpl::event_stream<std::optional<GlobalMediaSliceView>>
+		_globalMediaSliceViewChanges;
+	rpl::event_stream<> _globalMediaSliceRefreshStarts;
+	bool _globalMediaSliceRefreshInProgress = false;
+	bool _globalMediaEmbeddedViewport = false;
+
+	std::unique_ptr<ListZoom> _zoom;
 
 	MouseAction _mouseAction = MouseAction::None;
 	TextSelectType _mouseSelectType = TextSelectType::Letters;
@@ -351,8 +431,11 @@ private:
 	style::cursor _cursor = style::cur_default;
 	DragSelectAction _dragSelectAction = DragSelectAction::None;
 	bool _wasSelectedText = false; // was some text selected in current drag action
+	bool _selectOnClick = false;
 
 	const std::unique_ptr<DateBadge> _dateBadge;
+	int _topOverlayHeight = 0;
+	int _externalViewportHeight = 0;
 
 	int _selectedLimit = 0;
 	int _storiesAddToAlbumId = 0;
@@ -376,6 +459,7 @@ private:
 	int _activeShiftAnimations = 0;
 	Ui::Animations::Simple _returnAnimation;
 	ReorderDescriptor _reorderDescriptor;
+	ContextMenuFactory _contextMenuFactory;
 	bool _inDragArea = false;
 
 };

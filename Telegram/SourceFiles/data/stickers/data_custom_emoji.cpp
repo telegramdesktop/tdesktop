@@ -7,40 +7,40 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/stickers/data_custom_emoji.h"
 
+#include "apiwrap.h"
 #include "boxes/peers/edit_forum_topic_box.h" // MakeTopicIconEmoji.
 #include "chat_helpers/stickers_emoji_pack.h"
-#include "main/main_app_config.h"
-#include "main/main_session.h"
+#include "chat_helpers/stickers_lottie.h"
+#include "data/stickers/data_stickers.h"
 #include "data/data_channel.h"
-#include "data/data_session.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_emoji_statuses.h"
 #include "data/data_file_origin.h"
 #include "data/data_forum_topic.h" // ParseTopicIconEmojiEntity.
-#include "data/data_peer.h"
 #include "data/data_message_reactions.h"
-#include "data/stickers/data_stickers.h"
+#include "data/data_peer.h"
+#include "data/data_session.h"
 #include "dialogs/ui/dialogs_stories_content.h"
 #include "dialogs/ui/dialogs_stories_content.h"
+#include "ffmpeg/ffmpeg_frame_generator.h"
+#include "info/channel_statistics/earn/earn_icons.h"
 #include "lottie/lottie_common.h"
 #include "lottie/lottie_frame_generator.h"
-#include "ffmpeg/ffmpeg_frame_generator.h"
-#include "chat_helpers/stickers_lottie.h"
-#include "info/channel_statistics/earn/earn_icons.h"
+#include "main/main_app_config.h"
+#include "main/main_session.h"
 #include "storage/file_download.h" // kMaxFileInMemory
 #include "ui/chat/chats_filter_tag.h"
-#include "ui/effects/premium_stars_colored.h"
 #include "ui/effects/credits_graphics.h"
-#include "ui/widgets/fields/input_field.h"
+#include "ui/effects/premium_stars_colored.h"
 #include "ui/text/custom_emoji_instance.h"
 #include "ui/text/text_custom_emoji.h"
 #include "ui/text/text_utilities.h"
+#include "ui/widgets/fields/input_field.h"
 #include "ui/dynamic_thumbnails.h"
 #include "ui/ui_utility.h"
-#include "apiwrap.h"
+
 #include "styles/style_chat.h"
-#include "styles/style_chat_helpers.h"
 
 namespace Data {
 namespace {
@@ -507,9 +507,16 @@ std::unique_ptr<Ui::Text::CustomEmoji> CustomEmojiManager::create(
 			i->second->updatePreview(std::move(preview));
 		}
 	}
+	const auto defaultWidth = st::emojiSize + 2 * st::emojiPadding;
+	const auto width = (tag == SizeTag::Normal && !sizeOverride)
+		? std::max(
+			defaultWidth,
+			Ui::Emoji::GetCustomSizeNormal())
+		: defaultWidth;
 	return std::make_unique<Ui::CustomEmoji::Object>(
 		i->second.get(),
-		std::move(update));
+		std::move(update),
+		width);
 }
 
 Ui::Text::CustomEmojiFactory CustomEmojiManager::factory(
@@ -563,7 +570,7 @@ std::unique_ptr<Ui::Text::CustomEmoji> CustomEmojiManager::create(
 			create(original, std::move(update), SizeTag::Large));
 	} else if (data.startsWith(ForceStaticPrefix())) {
 		const auto original = data.mid(ForceStaticPrefix().size());
-		return std::make_unique<Ui::Text::FirstFrameEmoji>(
+		return MakeWrappedEmoji<Ui::Text::FirstFrameEmoji>(
 			create(original, std::move(update), tag, sizeOverride));
 	} else if (data.startsWith(UserpicEmojiPrefix())) {
 		const auto ratio = style::DevicePixelRatio();
@@ -994,7 +1001,7 @@ uint64 CustomEmojiManager::coloredSetId() const {
 	return _coloredSetId;
 }
 
-[[nodiscard]] QString CustomEmojiManager::peerUserpicEmojiData(
+QString CustomEmojiManager::peerUserpicEmojiData(
 		not_null<PeerData*> peer,
 		QMargins padding,
 		bool respectSavedRepliesEtc) {
@@ -1089,8 +1096,8 @@ Ui::Text::CustomEmojiFactory ReactedMenuFactory(
 				const auto tag = Data::CustomEmojiManager::SizeTag::Normal;
 				const auto ratio = style::DevicePixelRatio();
 				const auto skip = (Data::FrameSizeFromTag(tag) / ratio - size) / 2;
-				return std::make_unique<Ui::Text::FirstFrameEmoji>(
-					std::make_unique<Ui::Text::ShiftedEmoji>(
+				return MakeWrappedEmoji<Ui::Text::FirstFrameEmoji>(
+					MakeWrappedEmoji<Ui::Text::ShiftedEmoji>(
 						owner->customEmojiManager().create(
 							document,
 							context.repaint,

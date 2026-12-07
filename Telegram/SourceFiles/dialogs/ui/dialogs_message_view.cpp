@@ -7,24 +7,26 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/ui/dialogs_message_view.h"
 
-#include "history/history.h"
-#include "history/history_item.h"
-#include "history/view/history_view_element.h"
-#include "history/view/history_view_item_preview.h"
-#include "main/main_session.h"
-#include "dialogs/dialogs_three_state_icon.h"
+#include "core/ui_integration.h"
 #include "dialogs/ui/dialogs_layout.h"
 #include "dialogs/ui/dialogs_topics_view.h"
+#include "dialogs/dialogs_three_state_icon.h"
+#include "history/view/history_view_element.h"
+#include "history/view/history_view_item_preview.h"
+#include "history/history.h"
+#include "history/history_item.h"
+#include "history/history_item_components.h"
+#include "lang/lang_keys.h"
+#include "lang/lang_text_entity.h"
+#include "main/main_session.h"
 #include "ui/effects/spoiler_mess.h"
 #include "ui/text/custom_emoji_helper.h"
 #include "ui/text/text_options.h"
 #include "ui/text/text_utilities.h"
 #include "ui/painter.h"
-#include "ui/rect.h"
 #include "ui/power_saving.h"
-#include "core/ui_integration.h"
-#include "lang/lang_keys.h"
-#include "lang/lang_text_entity.h"
+#include "ui/rect.h"
+
 #include "styles/style_dialogs.h"
 
 namespace {
@@ -235,17 +237,22 @@ void MessageView::prepare(
 			}
 		}
 
-		if (minFrom == std::numeric_limits<uint16>::max()
-			&& !item->replyTo().quote.empty()) {
+		const auto reply = (minFrom == std::numeric_limits<uint16>::max())
+			? item->Get<HistoryMessageReply>()
+			: nullptr;
+		const auto quote = (reply && reply->messageId())
+			? reply->fields().displayQuote()
+			: TextWithEntities();
+		if (!quote.empty()) {
 			auto textQuote = TextWithEntities();
 			for (const auto &word : words) {
 				const auto selection = HistoryView::FindSearchQueryHighlight(
-					item->replyTo().quote.text,
+					quote.text,
 					word);
 				if (!selection.empty()) {
 					minFrom = 0;
 					if (textQuote.empty()) {
-						textQuote = item->replyTo().quote;
+						textQuote = quote;
 					}
 					textQuote.entities.push_back(EntityInText{
 						EntityType::Colorized,
@@ -382,10 +389,25 @@ int MessageView::countWidth() const {
 			* (st::dialogsMiniPreview + st::dialogsMiniPreviewSkip))
 			+ st::dialogsMiniPreviewRight;
 	}
-	if (_unreadMedia) {
-		result += st::dialogsUnreadMediaSize + st::dialogsUnreadMediaSkip;
-	}
 	return result + _textCache.maxWidth();
+}
+
+bool MessageView::hasAnimatedContent() const {
+	if (_textCache.hasCustomEmoji()
+		|| _textCache.hasSpoilers()
+		|| _senderCache.hasCustomEmoji()) {
+		return true;
+	}
+	for (const auto &image : _imagesCache) {
+		if (image.hasSpoiler()) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void MessageView::resetLastPaintGeometry() {
+	_lastPaintGeometry = QRect();
 }
 
 void MessageView::paint(
@@ -395,6 +417,7 @@ void MessageView::paint(
 	if (geometry.isEmpty()) {
 		return;
 	}
+	_lastPaintGeometry = geometry;
 	p.setFont(st::dialogsTextFont);
 	p.setPen(context.active
 		? st::dialogsTextFgActive
@@ -508,31 +531,6 @@ void MessageView::paint(
 		rect.setLeft(rect.x() + st::dialogsMiniPreviewRight);
 	}
 	// Style of _textCache.
-	if (_unreadMedia && rect.width()
-		>= st::dialogsUnreadMediaSize + st::dialogsUnreadMediaSkip) {
-		{
-			PainterHighQualityEnabler hq(p);
-			p.setPen(Qt::NoPen);
-			p.setBrush(context.active
-				? st::dialogsTextFgServiceActive
-				: context.selected
-				? st::dialogsTextFgServiceOver
-				: st::dialogsTextFgService);
-			p.drawEllipse(
-				rect.x(),
-				rect.y() + st::dialogsUnreadMediaTop,
-				st::dialogsUnreadMediaSize,
-				st::dialogsUnreadMediaSize);
-		}
-		p.setPen(context.active
-			? st::dialogsTextFgActive
-			: context.selected
-			? st::dialogsTextFgOver
-			: st::dialogsTextFg);
-		rect.setLeft(rect.x()
-			+ st::dialogsUnreadMediaSize
-			+ st::dialogsUnreadMediaSkip);
-	}
 	static const auto ellipsisWidth = st::dialogsTextStyle.font->width(
 		kQEllipsis);
 	if (rect.width() > ellipsisWidth) {

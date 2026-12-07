@@ -11,7 +11,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/mac/specific_mac_p.h"
 #include "base/timer.h"
 
-#include <QtWidgets/QMenuBar>
 #include <QtCore/QTimer>
 
 namespace Platform {
@@ -35,16 +34,14 @@ public:
 	class Private;
 
 protected:
+	void setDialogTitle(const QString &text, Data::Thread *thread) override;
 	bool eventFilter(QObject *obj, QEvent *evt) override;
 
 	void stateChangedHook(Qt::WindowState state) override;
 	void initHook() override;
 	void unreadCounterChangedHook() override;
 
-	void updateGlobalMenuHook() override;
-
 	void closeWithoutDestroy() override;
-	void createGlobalMenu() override;
 
 private:
 	friend class Private;
@@ -55,6 +52,7 @@ private:
 		qintptr *result) override;
 
 	void hideAndDeactivate();
+	void showTitleContextMenu(QPoint position);
 	void updateDockCounter();
 
 	std::unique_ptr<Private> _private;
@@ -62,29 +60,6 @@ private:
 	mutable QTimer psIdleTimer;
 
 	base::Timer _hideAfterFullScreenTimer;
-
-	QMenuBar psMainMenu;
-	QAction *psLogout = nullptr;
-	QAction *psUndo = nullptr;
-	QAction *psRedo = nullptr;
-	QAction *psCut = nullptr;
-	QAction *psCopy = nullptr;
-	QAction *psPaste = nullptr;
-	QAction *psDelete = nullptr;
-	QAction *psSelectAll = nullptr;
-	QAction *psContacts = nullptr;
-	QAction *psAddContact = nullptr;
-	QAction *psNewGroup = nullptr;
-	QAction *psNewChannel = nullptr;
-	QAction *psShowTelegram = nullptr;
-
-	QAction *psBold = nullptr;
-	QAction *psItalic = nullptr;
-	QAction *psUnderline = nullptr;
-	QAction *psStrikeOut = nullptr;
-	QAction *psBlockquote = nullptr;
-	QAction *psMonospace = nullptr;
-	QAction *psClearFormat = nullptr;
 
 	rpl::event_stream<QPoint> _forceClicks;
 	int _customTitleHeight = 0;

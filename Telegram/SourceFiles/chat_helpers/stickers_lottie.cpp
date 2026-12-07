@@ -7,22 +7,22 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "chat_helpers/stickers_lottie.h"
 
-#include "lottie/lottie_single_player.h"
-#include "lottie/lottie_multi_player.h"
 #include "data/stickers/data_stickers_set.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
-#include "data/data_session.h"
 #include "data/data_file_origin.h"
+#include "data/data_session.h"
+#include "history/view/media/history_view_media_common.h"
+#include "lottie/lottie_multi_player.h"
+#include "lottie/lottie_single_player.h"
+#include "main/main_session.h"
+#include "media/clip/media_clip_reader.h"
 #include "storage/cache/storage_cache_database.h"
 #include "storage/localimageloader.h"
-#include "history/view/media/history_view_media_common.h"
-#include "media/clip/media_clip_reader.h"
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/effects/path_shift_gradient.h"
 #include "ui/image/image_location_factory.h"
 #include "ui/painter.h"
-#include "main/main_session.h"
 
 #include <xxhash.h>
 
@@ -349,7 +349,8 @@ not_null<DocumentData*> GenerateLocalSticker(
 
 not_null<DocumentData*> GenerateLocalTgsSticker(
 		not_null<Main::Session*> session,
-		const QString &name) {
+		const QString &name,
+		bool useTextColor) {
 	const auto cache = [&] {
 		struct Session {
 			base::weak_ptr<Main::Session> session;
@@ -370,7 +371,8 @@ not_null<DocumentData*> GenerateLocalTgsSticker(
 		return &Map.back().cache;
 	}();
 
-	const auto i = cache->find(name);
+	const auto key = useTextColor ? (name + u"/:/1"_q) : name;
+	const auto i = cache->find(key);
 	if (i != end(*cache)) {
 		return i->second;
 	}
@@ -378,8 +380,11 @@ not_null<DocumentData*> GenerateLocalTgsSticker(
 	const auto result = GenerateLocalSticker(
 		session,
 		u":/animations/"_q + name + u".tgs"_q);
+	if (useTextColor) {
+		result->overrideEmojiUsesTextColor(true);
+	}
 
-	cache->emplace(name, result);
+	cache->emplace(key, result);
 
 	Ensures(result->sticker()->isLottie());
 	return result;

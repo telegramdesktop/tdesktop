@@ -121,11 +121,43 @@ struct FileOriginPremiumPreviews {
 	}
 };
 
+struct FileOriginTranscriptionModels {
+	uint64 documentId = 0;
+
+	inline bool operator<(const FileOriginTranscriptionModels &other) const {
+		return documentId < other.documentId;
+	}
+};
+
 struct FileOriginWebPage {
 	QString url;
 
 	inline bool operator<(const FileOriginWebPage &other) const {
 		return url < other.url;
+	}
+};
+
+struct FileOriginCloudDraft {
+	PeerId peerId = 0;
+	MsgId topicRootId = 0;
+	PeerId monoforumPeerId = 0;
+
+	inline bool operator<(const FileOriginCloudDraft &other) const {
+		return std::tie(peerId, topicRootId, monoforumPeerId)
+			< std::tie(
+				other.peerId,
+				other.topicRootId,
+				other.monoforumPeerId);
+	}
+};
+
+struct FileOriginBotMediaPreview {
+	UserId botId = 0;
+	std::optional<QString> language;
+
+	inline bool operator<(const FileOriginBotMediaPreview &other) const {
+		return std::tie(botId, language)
+			< std::tie(other.botId, other.language);
 	}
 };
 
@@ -143,7 +175,10 @@ struct FileOrigin {
 		FileOriginRingtones,
 		FileOriginPremiumPreviews,
 		FileOriginWebPage,
-		FileOriginStory>;
+		FileOriginCloudDraft,
+		FileOriginStory,
+		FileOriginBotMediaPreview,
+		FileOriginTranscriptionModels>;
 
 	FileOrigin() = default;
 	FileOrigin(FileOriginMessage data) : data(data) {
@@ -168,7 +203,13 @@ struct FileOrigin {
 	}
 	FileOrigin(FileOriginWebPage data) : data(data) {
 	}
+	FileOrigin(FileOriginCloudDraft data) : data(data) {
+	}
 	FileOrigin(FileOriginStory data) : data(data) {
+	}
+	FileOrigin(FileOriginBotMediaPreview data) : data(std::move(data)) {
+	}
+	FileOrigin(FileOriginTranscriptionModels data) : data(data) {
 	}
 
 	explicit operator bool() const {
@@ -206,15 +247,18 @@ struct UpdatedFileReferences {
 };
 
 UpdatedFileReferences GetFileReferences(const MTPmessages_Messages &data);
+UpdatedFileReferences GetFileReferences(const MTPmessages_PeerDialogs &data);
 UpdatedFileReferences GetFileReferences(const MTPphotos_Photos &data);
 UpdatedFileReferences GetFileReferences(const MTPusers_UserFull &data);
 UpdatedFileReferences GetFileReferences(const MTPmessages_ChatFull &data);
+UpdatedFileReferences GetFileReferences(const MTPmessages_ForumTopics &data);
 UpdatedFileReferences GetFileReferences(
 	const MTPmessages_RecentStickers &data);
 UpdatedFileReferences GetFileReferences(
 	const MTPmessages_FavedStickers &data);
 UpdatedFileReferences GetFileReferences(const MTPmessages_StickerSet &data);
 UpdatedFileReferences GetFileReferences(const MTPmessages_SavedGifs &data);
+UpdatedFileReferences GetFileReferences(const MTPmessages_SavedDialogs &data);
 UpdatedFileReferences GetFileReferences(const MTPWallPaper &data);
 UpdatedFileReferences GetFileReferences(const MTPTheme &data);
 UpdatedFileReferences GetFileReferences(
@@ -223,6 +267,11 @@ UpdatedFileReferences GetFileReferences(const MTPhelp_PremiumPromo &data);
 UpdatedFileReferences GetFileReferences(const MTPmessages_WebPage &data);
 UpdatedFileReferences GetFileReferences(const MTPstories_Stories &data);
 UpdatedFileReferences GetFileReferences(const MTPusers_SavedMusic &data);
+UpdatedFileReferences GetFileReferences(const MTPbots_PreviewInfo &data);
+UpdatedFileReferences GetFileReferences(
+	const MTPVector<MTPBotPreviewMedia> &data);
+UpdatedFileReferences GetFileReferences(
+	const MTPVector<MTPTranscriptionModel> &data);
 
 // Admin Log Event.
 UpdatedFileReferences GetFileReferences(const MTPMessageMedia &data);

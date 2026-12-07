@@ -7,16 +7,20 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/chat/attach/attach_prepare.h"
 
-#include "ui/rp_widget.h"
-#include "ui/widgets/popup_menu.h"
-
+#include "core/mime_type.h"
+#include "editor/scene/scene.h"
+#include "lang/lang_keys.h"
 #include "ui/chat/attach/attach_send_files_way.h"
 #include "ui/image/image_prepare.h"
+#include "ui/widgets/popup_menu.h"
 #include "ui/painter.h"
+#include "ui/rect.h"
+#include "ui/rp_widget.h"
 #include "ui/ui_utility.h"
-#include "core/mime_type.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
+#include "styles/style_chat_style.h"
 #include "styles/style_media_player.h"
 
 #include <QFileInfo>
@@ -37,7 +41,7 @@ struct GroupRange {
 	}
 };
 
-struct HighQualityBadgeCache {
+struct MediaBadgeCache {
 	QRgb bg = 0;
 	QRgb fg = 0;
 	qreal ratio = 0.;
@@ -46,10 +50,9 @@ struct HighQualityBadgeCache {
 	QImage image;
 };
 
-[[nodiscard]] const QImage &HighQualityBadgeImage(
-		const style::ComposeControls &st) {
-	static auto cache = HighQualityBadgeCache();
-	const auto text = u"HD"_q;
+[[nodiscard]] const QImage &MediaBadgeImage(
+		MediaBadgeCache &cache,
+		const QString &text) {
 	const auto &font = st::mediaPlayerSpeedButton.font;
 	const auto xpadding = style::ConvertScale(2.);
 	const auto ypadding = 0;
@@ -100,6 +103,37 @@ struct HighQualityBadgeCache {
 	return cache.image;
 }
 
+[[nodiscard]] const QImage &HighQualityBadgeImage() {
+	static auto cache = MediaBadgeCache();
+	return MediaBadgeImage(cache, u"HD"_q);
+}
+
+[[nodiscard]] const QImage &AnimatedBadgeImage() {
+	static auto cache = MediaBadgeCache();
+	return MediaBadgeImage(cache, u"GIF"_q);
+}
+
+void PaintMediaBadge(
+		QPainter &p,
+		const style::ComposeControls &st,
+		QRect rect,
+		RectPart origin,
+		const QImage &badge) {
+	const auto outerSkip = st.photoQualityBadgeOuterSkip;
+	const auto size = badge.size() / badge.devicePixelRatio();
+	const auto left = (origin == RectPart::TopLeft)
+		|| (origin == RectPart::BottomLeft);
+	const auto top = (origin == RectPart::TopLeft)
+		|| (origin == RectPart::TopRight);
+	const auto x = left
+		? (rect.x() + outerSkip)
+		: (rect.x() + rect.width() - size.width() - outerSkip);
+	const auto y = top
+		? (rect.y() + outerSkip)
+		: (rect.y() + rect.height() - size.height() - outerSkip);
+	p.drawImage(QPointF(x, y), badge);
+}
+
 [[nodiscard]] AlbumType GroupTypeForFile(
 		PreparedFile::Type type,
 		bool groupFiles,
@@ -118,6 +152,14 @@ struct HighQualityBadgeCache {
 		: AlbumType::None;
 }
 
+[[nodiscard]] bool SendsAnimationAsGif(const PreparedFile &file) {
+	const auto job = file.animationJob.get();
+	const auto still = job
+		? std::get_if<Media::Encode::StillSource>(&job->source)
+		: nullptr;
+	return job && (!still || still->music.empty());
+}
+
 [[nodiscard]] std::vector<GroupRange> GroupRanges(
 		const std::vector<PreparedFile> &files,
 		SendFilesWay way,
@@ -132,10 +174,14 @@ struct HighQualityBadgeCache {
 	auto from = 0;
 	auto groupType = AlbumType::None;
 	for (auto i = 0; i != int(files.size()); ++i) {
-		const auto fileGroupType = GroupTypeForFile(
-			files[i].type,
-			groupFiles,
-			sendImagesAsPhotos);
+		const auto fileGroupType = (files[i].sendAsVoice
+			|| SendsAnimationAsGif(files[i])
+			|| files[i].sendsVideoAsGif())
+			? AlbumType::None
+			: GroupTypeForFile(
+				files[i].type,
+				groupFiles,
+				sendImagesAsPhotos);
 		const auto count = (i - from);
 		if ((i > from && groupType != fileGroupType)
 			|| ((groupType != AlbumType::None) && (count == kMaxAlbumCount))) {
@@ -172,7 +218,20 @@ PreparedFile &PreparedFile::operator=(PreparedFile &&other) = default;
 PreparedFile::~PreparedFile() = default;
 
 bool PreparedFile::canBeInAlbumType(AlbumType album) const {
-	return CanBeInAlbumType(type, album);
+	return !sendAsVoice && CanBeInAlbumType(type, album);
+}
+
+bool PreparedFile::canSendAsVoice() const {
+	if (path.isEmpty()
+		|| !content.isEmpty()
+		|| !information
+		|| archive
+		|| type != Type::Music) {
+		return false;
+	}
+	const auto song = std::get_if<PreparedFileInformation::Song>(
+		&information->media);
+	return song && song->isOggOpus;
 }
 
 bool PreparedFile::isSticker() const {
@@ -206,6 +265,76 @@ bool PreparedFile::canUseHighQualityPhoto() const {
 		&& !isSticker()
 		&& ((originalDimensions.width() > kStandardPhotoSideLimit)
 			|| (originalDimensions.height() > kStandardPhotoSideLimit));
+}
+
+int PreparedFile::videoQuality() const {
+	using Video = PreparedFileInformation::Video;
+	const auto video = information
+		? std::get_if<Video>(&information->media)
+		: nullptr;
+	return video ? video->modifications.quality : 0;
+}
+
+bool PreparedFile::canEditVideo() const {
+	Expects(information != nullptr);
+
+	using Video = PreparedFileInformation::Video;
+	const auto video = std::get_if<Video>(&information->media);
+	// Soundless clips are sent as GIFs, but stay editable; isVideoFile() is
+	// too narrow here. Playback streams either from a file or from bytes.
+	return (type == PreparedFile::Type::Video)
+		&& video
+		&& !video->isWebmSticker
+		&& (!path.isEmpty() || !content.isEmpty());
+}
+
+bool PreparedFile::sendsVideoAsGif() const {
+	const auto video = information
+		? std::get_if<PreparedFileInformation::Video>(&information->media)
+		: nullptr;
+	// A source without audio already is a GIF and grouping it has always been
+	// allowed, so only a video turned into one has to leave the album.
+	return video && video->hasAudio && video->modifications.gif;
+}
+
+int64 PreparedFile::memoryUsage() const {
+	using Image = PreparedFileInformation::Image;
+	using Song = PreparedFileInformation::Song;
+	using Video = PreparedFileInformation::Video;
+	auto result = int64(content.size()) + int64(preview.sizeInBytes());
+	if (information) {
+		v::match(information->media, [&](const Image &data) {
+			result += int64(data.data.sizeInBytes())
+				+ int64(data.bytes.size());
+		}, [&](const Song &data) {
+			result += int64(data.cover.sizeInBytes());
+		}, [&](const Video &data) {
+			result += int64(data.thumbnail.sizeInBytes());
+		}, [](v::null_t) {
+		});
+	}
+	if (videoCover) {
+		result += videoCover->memoryUsage();
+	}
+	return result;
+}
+
+bool PreparedFile::hasAnimatedEditScene() const {
+	const auto image = information
+		? std::get_if<PreparedFileInformation::Image>(&information->media)
+		: nullptr;
+	return image
+		&& image->modifications.paint
+		&& image->modifications.paint->hasAnimatedResult();
+}
+
+bool PreparedFile::hasAudioEditScene() const {
+	const auto image = information
+		? std::get_if<PreparedFileInformation::Image>(&information->media)
+		: nullptr;
+	return image
+		&& image->modifications.paint
+		&& image->modifications.paint->hasSoundResult();
 }
 
 AlbumType PreparedFile::albumType(bool sendImagesAsPhotos) const {
@@ -245,38 +374,15 @@ bool InsertTextOnImageCancel(const QString &text) {
 	return !text.isEmpty() && !text.startsWith(u"data:image"_q);
 }
 
-PreparedList PreparedList::Reordered(
-		PreparedList &&list,
-		std::vector<int> order) {
-	Expects(list.error == PreparedList::Error::None);
-	Expects(list.files.size() == order.size());
-
-	auto result = PreparedList(list.error, list.errorData);
-	result.files.reserve(list.files.size());
-	for (auto index : order) {
-		result.files.push_back(std::move(list.files[index]));
+int64 PreparedList::memoryUsage() const {
+	auto result = int64();
+	for (const auto &file : files) {
+		result += file.memoryUsage();
+	}
+	for (const auto &file : filesToProcess) {
+		result += file.memoryUsage();
 	}
 	return result;
-}
-
-void PreparedList::mergeToEnd(PreparedList &&other, bool cutToAlbumSize) {
-	if (error != Error::None) {
-		return;
-	}
-	if (other.error != Error::None) {
-		error = other.error;
-		errorData = other.errorData;
-		return;
-	}
-	files.reserve(std::min(
-		size_t(cutToAlbumSize ? kMaxAlbumCount : INT_MAX),
-		files.size() + other.files.size()));
-	for (auto &file : other.files) {
-		if (cutToAlbumSize && files.size() == kMaxAlbumCount) {
-			break;
-		}
-		files.push_back(std::move(file));
-	}
 }
 
 bool PreparedList::canBeSentInSlowmode() const {
@@ -297,7 +403,8 @@ bool PreparedList::canBeSentInSlowmodeWith(const PreparedList &other) const {
 	const auto has = [&](Type type) {
 		return ranges::contains(all, type, &PreparedFile::type);
 	};
-	const auto hasNonGrouping = has(Type::None);
+	const auto hasNonGrouping = has(Type::None)
+		|| ranges::any_of(all, &PreparedFile::sendAsVoice);
 	const auto hasPhotos = has(Type::Photo);
 	const auto hasFiles = has(Type::File);
 	const auto hasVideos = has(Type::Video);
@@ -357,6 +464,10 @@ bool PreparedList::hasGroupOption(bool slowmode) const {
 	using Type = PreparedFile::Type;
 	auto lastType = Type::None;
 	for (const auto &file : files) {
+		if (file.sendAsVoice) {
+			lastType = Type::None;
+			continue;
+		}
 		if ((file.type == lastType)
 			|| (file.type == Type::Video && lastType == Type::Photo)
 			|| (file.type == Type::Photo && lastType == Type::Video)
@@ -427,6 +538,16 @@ std::shared_ptr<PreparedBundle> PrepareFilesBundle(
 		.totalCount = totalCount,
 		.ctrlShiftEnter = ctrlShiftEnter,
 	});
+}
+
+std::shared_ptr<PreparedBundle> MakeSingleFileBundle(PreparedList &&list) {
+	const auto way = SendFilesWay();
+	const auto slowmode = false;
+	const auto ctrlShiftEnter = false;
+	return PrepareFilesBundle(
+		DivideByGroups(std::move(list), way, slowmode),
+		way,
+		ctrlShiftEnter);
 }
 
 int MaxAlbumItems() {
@@ -504,20 +625,82 @@ void PaintHighQualityBadge(
 		const style::ComposeControls &st,
 		QRect rect,
 		RectPart origin) {
-	const auto outerSkip = st.photoQualityBadgeOuterSkip;
-	const auto &badge = HighQualityBadgeImage(st);
-	const auto size = badge.size() / badge.devicePixelRatio();
-	const auto left = (origin == RectPart::TopLeft)
-		|| (origin == RectPart::BottomLeft);
-	const auto top = (origin == RectPart::TopLeft)
-		|| (origin == RectPart::TopRight);
-	const auto x = left
-		? (rect.x() + outerSkip)
-		: (rect.x() + rect.width() - size.width() - outerSkip);
-	const auto y = top
-		? (rect.y() + outerSkip)
-		: (rect.y() + rect.height() - size.height() - outerSkip);
-	p.drawImage(QPointF(x, y), badge);
+	PaintMediaBadge(p, st, rect, origin, HighQualityBadgeImage());
+}
+
+void PaintAnimatedBadge(
+		QPainter &p,
+		const style::ComposeControls &st,
+		QRect rect,
+		RectPart origin) {
+	PaintMediaBadge(p, st, rect, origin, AnimatedBadgeImage());
+}
+
+void PaintVideoQualityBadge(QPainter &p, QRect preview, int quality) {
+	if (quality <= 0) {
+		return;
+	}
+	const auto text = QString::number(quality) + 'p';
+	const auto delta = st::msgDateImgDelta;
+	const auto &padding = st::msgDateImgPadding;
+	const auto size = QSize(
+		st::normalFont->width(text) + 2 * padding.x(),
+		st::normalFont->height + 2 * padding.y());
+	if (preview.width() < 2 * size.width()
+		|| preview.height() < 2 * size.height()) {
+		return;
+	}
+	const auto rect = Rect(
+		preview.x() + delta,
+		preview.y() + preview.height() - delta - size.height(),
+		size);
+	auto hq = PainterHighQualityEnabler(p);
+	p.setPen(Qt::NoPen);
+	p.setBrush(st::msgDateImgBg);
+	const auto radius = rect.height() / 2.;
+	p.drawRoundedRect(rect, radius, radius);
+	p.setFont(st::normalFont);
+	p.setPen(st::msgDateImgFg);
+	p.drawText(rect, Qt::AlignCenter, text);
+}
+
+void PaintMediaTtlBadge(QPainter &p, QRect preview, crl::time ttlSeconds) {
+	if (!ttlSeconds) {
+		return;
+	}
+	const auto singleView = (ttlSeconds == crl::time(0x7FFFFFFF));
+	const auto delta = st::msgDateImgDelta;
+	const auto &padding = st::msgDateImgPadding;
+	const auto size = singleView
+		? QSize(
+			st::historyVideoMessageTtlIcon.width() + 2 * padding.y(),
+			st::historyVideoMessageTtlIcon.height() + 2 * padding.y())
+		: QSize(
+			(st::normalFont->width(
+				tr::lng_seconds_tiny(tr::now, lt_count, ttlSeconds))
+				+ 2 * padding.x()),
+			st::normalFont->height + 2 * padding.y());
+	if (preview.width() < 2 * size.width()
+		|| preview.height() < 2 * size.height()) {
+		return;
+	}
+	const auto rect = Rect(preview.x() + delta, preview.y() + delta, size);
+	auto hq = PainterHighQualityEnabler(p);
+	p.setPen(Qt::NoPen);
+	p.setBrush(st::msgDateImgBg);
+	if (singleView) {
+		p.drawEllipse(rect);
+		st::historyVideoMessageTtlIcon.paintInCenter(p, rect);
+	} else {
+		const auto radius = rect.height() / 2.;
+		p.drawRoundedRect(rect, radius, radius);
+		p.setFont(st::normalFont);
+		p.setPen(st::msgDateImgFg);
+		p.drawText(
+			rect,
+			Qt::AlignCenter,
+			tr::lng_seconds_tiny(tr::now, lt_count, ttlSeconds));
+	}
 }
 
 } // namespace Ui

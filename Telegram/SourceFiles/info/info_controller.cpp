@@ -7,28 +7,32 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/info_controller.h"
 
-#include "ui/search_field_controller.h"
-#include "history/history.h"
-#include "info/info_content_widget.h"
-#include "info/info_memento.h"
-#include "info/global_media/info_global_media_widget.h"
-#include "info/media/info_media_widget.h"
-#include "info/polls/info_polls_list_widget.h"
 #include "core/application.h"
 #include "data/data_changes.h"
-#include "data/data_peer.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
-#include "data/data_forum_topic.h"
+#include "data/data_download_manager.h"
 #include "data/data_forum.h"
+#include "data/data_forum_topic.h"
+#include "data/data_media_types.h"
+#include "data/data_peer.h"
+#include "data/data_saved_messages.h"
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
 #include "data/data_shared_media.h"
-#include "data/data_media_types.h"
-#include "data/data_download_manager.h"
+#include "data/data_user.h"
+#include "history/history.h"
 #include "history/history_item.h"
+#include "info/global_media/info_global_media_widget.h"
+#include "info/media/info_media_widget.h"
+#include "info/polls/info_polls_list_widget.h"
+#include "info/info_content_widget.h"
+#include "info/info_memento.h"
 #include "main/main_session.h"
+#include "ui/search_field_controller.h"
 #include "window/window_session_controller.h"
+
+#include "styles/style_profile.h"
 
 namespace Info {
 
@@ -39,6 +43,10 @@ Key::Key(not_null<Data::ForumTopic*> topic) : _value(topic) {
 }
 
 Key::Key(not_null<Data::SavedSublist*> sublist) : _value(sublist) {
+}
+
+Key::Key(not_null<Data::SavedMessages*> savedMessages)
+: _value(savedMessages) {
 }
 
 Key::Key(Settings::Tag settings) : _value(settings) {
@@ -83,6 +91,8 @@ PeerData *Key::peer() const {
 		return topic->peer();
 	} else if (const auto sublist = this->sublist()) {
 		return sublist->owningHistory()->peer;
+	} else if (const auto savedMessages = this->savedMessages()) {
+		return savedMessages->session().user().get();
 	}
 	return nullptr;
 }
@@ -103,6 +113,14 @@ Data::SavedSublist *Key::sublist() const {
 	return nullptr;
 }
 
+Data::SavedMessages *Key::savedMessages() const {
+	if (const auto saved = std::get_if<not_null<Data::SavedMessages*>>(
+			&_value)) {
+		return *saved;
+	}
+	return nullptr;
+}
+
 UserData *Key::settingsSelf() const {
 	if (const auto tag = std::get_if<Settings::Tag>(&_value)) {
 		return tag->self;
@@ -116,6 +134,13 @@ bool Key::isDownloads() const {
 
 bool Key::isGlobalMedia() const {
 	return v::is<GlobalMedia::Tag>(_value);
+}
+
+bool Key::globalMediaOnlyForwardable() const {
+	if (const auto tag = std::get_if<GlobalMedia::Tag>(&_value)) {
+		return tag->onlyForwardable;
+	}
+	return false;
 }
 
 PeerData *Key::storiesPeer() const {
@@ -220,6 +245,18 @@ rpl::producer<SparseIdsMergedSlice> AbstractController::mediaSource(
 		SparseIdsMergedSlice::UniversalMsgId aroundId,
 		int limitBefore,
 		int limitAfter) const {
+	return sharedMediaSource(
+		section().mediaType(),
+		aroundId,
+		limitBefore,
+		limitAfter);
+}
+
+rpl::producer<SparseIdsMergedSlice> AbstractController::sharedMediaSource(
+		Storage::SharedMediaType type,
+		SparseIdsMergedSlice::UniversalMsgId aroundId,
+		int limitBefore,
+		int limitAfter) const {
 	Expects(peer() != nullptr);
 
 	const auto isScheduled = [&] {
@@ -248,7 +285,7 @@ rpl::producer<SparseIdsMergedSlice> AbstractController::mediaSource(
 				sublist() ? sublist()->sublistPeer()->id : PeerId(),
 				migratedPeerId(),
 				aroundId),
-			section().mediaType()),
+			type),
 		limitBefore,
 		limitAfter);
 }
@@ -385,21 +422,35 @@ void Controller::setupTopicViewer() {
 	}, _lifetime);
 }
 
+style::color AbstractController::listBackground() const {
+	return st::profileBg;
+}
+
 Wrap Controller::wrap() const {
 	return _widget->wrap();
+}
+
+style::color Controller::listBackground() const {
+	return (wrap() == Wrap::Layer) ? st::boxBg : st::profileBg;
 }
 
 rpl::producer<Wrap> Controller::wrapValue() const {
 	return _widget->wrapValue();
 }
 
-not_null<Ui::RpWidget*> Controller::wrapWidget() const {
+rpl::producer<bool> Controller::contentTillBottomValue() const {
+	return _widget->contentTillBottomValue();
+}
+
+not_null<WrapWidget*> Controller::wrapWidget() const {
 	return _widget;
 }
 
 bool Controller::validateMementoPeer(
 		not_null<ContentMemento*> memento) const {
 	return memento->peer() == peer()
+		&& memento->topic() == topic()
+		&& memento->sublist() == sublist()
 		&& memento->migratedPeerId() == migratedPeerId()
 		&& memento->settingsSelf() == settingsSelf()
 		&& memento->storiesPeer() == storiesPeer()
@@ -428,7 +479,9 @@ void Controller::updateSearchControllers(
 		? _section.mediaType()
 		: Section::MediaType::kCount;
 	const auto hasMediaSearch = isMedia
-		&& SharedMediaAllowSearch(mediaType);
+		&& (SharedMediaAllowSearch(mediaType)
+			|| (type == Type::GlobalMedia
+				&& mediaType == Section::MediaType::RoundVoiceFile));
 	const auto hasRequestsListSearch = (type == Type::RequestsList);
 	const auto hasCommonGroupsSearch = (type == Type::CommonGroups);
 	const auto hasDownloadsSearch = (type == Type::Downloads);
@@ -504,16 +557,20 @@ void Controller::removeFromStack(const std::vector<Section> &sections) const {
 	_widget->removeFromStack(sections);
 }
 
-auto Controller::produceSearchQuery(
-		const QString &query) const -> SearchQuery {
-	Expects(_key.peer() != nullptr);
+auto AbstractController::produceSearchQuery(
+		const QString &query) const
+-> SearchQuery {
+	Expects(peer() != nullptr);
 
 	auto result = SearchQuery();
-	result.type = _section.mediaType();
-	result.peerId = _key.peer()->id;
-	result.topicRootId = _key.topic() ? _key.topic()->rootId() : 0;
+	result.type = section().mediaType();
+	result.peerId = peer()->id;
+	result.topicRootId = topic() ? topic()->rootId() : 0;
+	result.monoforumPeerId = sublist()
+		? sublist()->sublistPeer()->id
+		: PeerId();
 	result.query = query;
-	result.migratedPeerId = _migrated ? _migrated->id : PeerId(0);
+	result.migratedPeerId = migratedPeerId();
 	return result;
 }
 
@@ -523,6 +580,18 @@ rpl::producer<bool> Controller::searchEnabledByContent() const {
 
 rpl::producer<QString> Controller::mediaSourceQueryValue() const {
 	return _searchController->currentQueryValue();
+}
+
+Storage::SharedMediaType Controller::mediaSourceType() const {
+	return _searchController->currentQuery().type;
+}
+
+void Controller::setMediaSourceType(Storage::SharedMediaType type) {
+	auto query = _searchController->currentQuery();
+	if (query.type != type) {
+		query.type = type;
+		_searchController->setQueryFast(query);
+	}
 }
 
 rpl::producer<QString> Controller::searchQueryValue() const {

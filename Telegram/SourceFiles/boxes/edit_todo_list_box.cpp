@@ -17,12 +17,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/tabbed_selector.h"
 #include "core/application.h"
 #include "core/core_settings.h"
+#include "data/stickers/data_custom_emoji.h"
 #include "data/data_changes.h"
 #include "data/data_media_types.h"
 #include "data/data_session.h"
 #include "data/data_todo_list.h"
 #include "data/data_user.h"
-#include "data/stickers/data_custom_emoji.h"
 #include "history/view/history_view_schedule_box.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
@@ -31,10 +31,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "menu/menu_send.h"
 #include "ui/controls/emoji_button.h"
 #include "ui/controls/emoji_button_factory.h"
-#include "ui/rect.h"
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
-#include "ui/vertical_list.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
@@ -43,17 +41,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/wrap/fade_wrap.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
+#include "ui/rect.h"
 #include "ui/ui_utility.h"
+#include "ui/vertical_list.h"
 #include "window/window_session_controller.h"
-#include "styles/style_boxes.h"
+
 #include "styles/style_chat_helpers.h" // defaultComposeFiles.
 #include "styles/style_layers.h"
 #include "styles/style_polls.h"
-#include "styles/style_settings.h"
 
 namespace {
 
-constexpr auto kMaxOptionsCount = TodoListData::kMaxOptions;
 constexpr auto kWarnTitleLimit = 12;
 constexpr auto kWarnTaskLimit = 24;
 constexpr auto kErrorLimit = 99;
@@ -72,6 +70,7 @@ public:
 	[[nodiscard]] bool isValid() const;
 	[[nodiscard]] std::vector<TodoListItem> toTodoListItems() const;
 	void focusFirst();
+	void focusLast();
 
 	[[nodiscard]] rpl::producer<int> addedCount() const;
 	[[nodiscard]] rpl::producer<not_null<QWidget*>> scrollToWidget() const;
@@ -565,7 +564,7 @@ std::vector<TodoListItem> Tasks::toTodoListItems() const {
 	auto usedId = 0;
 	for (const auto &task : _list) {
 		if (const auto id = task->id()) {
-			usedId = id;
+			usedId = id > usedId ? id : usedId;
 		} else if (task->isGood()) {
 			++usedId;
 		}
@@ -580,6 +579,12 @@ void Tasks::focusFirst() {
 	const auto locked = _existingLocked ? _existingCount : 0;
 	Assert(locked < _list.size());
 	FocusAtEnd((_list.begin() + locked)->get()->field());
+}
+
+void Tasks::focusLast() {
+	Expects(!_list.empty());
+
+	_list.back()->setFocus();
 }
 
 bool Tasks::correctShadows() const {
@@ -766,14 +771,21 @@ void Tasks::initTaskField(not_null<Task*> task, TextWithEntities text) {
 		_scrollToWidget.fire_copy(field);
 	}, field->lifetime());
 	field->tabbed(
-	) | rpl::on_next([=](not_null<bool*> handled) {
+	) | rpl::on_next([=](not_null<Ui::InputField::TabbedRequest*> request) {
 		const auto index = findField(field);
-		if (index + 1 < _list.size()) {
+		if (request->backward) {
+			const auto locked = _existingLocked ? _existingCount : 0;
+			if (index > locked) {
+				_list[index - 1]->setFocus();
+			} else {
+				_tabbed.fire({});
+			}
+		} else if (index + 1 < _list.size()) {
 			_list[index + 1]->setFocus();
 		} else {
 			_tabbed.fire({});
 		}
-		*handled = true;
+		request->handled = true;
 	}, field->lifetime());
 	base::install_event_filter(field, [=](not_null<QEvent*> event) {
 		if (event->type() != QEvent::KeyPress
@@ -799,8 +811,12 @@ void Tasks::initTaskField(not_null<Task*> task, TextWithEntities text) {
 		Ui::PostponeCall(crl::guard(field, [=] {
 			Expects(!_list.empty());
 
-			const auto item = begin(_list) + findField(field);
-			if (item == _list.end() - 1) {
+			// The task may already be removed and be animating its hide,
+			// while its remove button still receives clicks.
+			const auto item = ranges::find(_list, field, &Task::field);
+			if (item == _list.end()) {
+				return;
+			} else if (item == _list.end() - 1) {
 				(*item)->clearValue();
 				return;
 			}
@@ -1044,9 +1060,13 @@ object_ptr<Ui::RpWidget> EditTodoListBox::setupContent() {
 			st::createPollLimitPadding));
 
 	title->tabbed(
-	) | rpl::on_next([=](not_null<bool*> handled) {
-		tasks->focusFirst();
-		*handled = true;
+	) | rpl::on_next([=](not_null<Ui::InputField::TabbedRequest*> request) {
+		if (request->backward) {
+			tasks->focusLast();
+		} else {
+			tasks->focusFirst();
+		}
+		request->handled = true;
 	}, title->lifetime());
 
 	Ui::AddSkip(container);

@@ -19,6 +19,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/share_box.h"
 #include "boxes/star_gift_box.h"
 #include "boxes/star_gift_craft_box.h"
+#include "boxes/star_gift_onchain_buy_box.h"
+#include "boxes/star_gift_onchain_offer_buy_box.h"
+#include "boxes/star_gift_onchain_sale_box.h"
 #include "boxes/star_gift_resale_box.h"
 #include "boxes/transfer_gift_box.h"
 #include "chat_helpers/stickers_gift_box_pack.h"
@@ -26,9 +29,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/click_handler_types.h"
 #include "core/click_handler_types.h" // UrlClickHandler
+#include "core/ton_explorer_url.h"
 #include "core/ui_integration.h"
 #include "data/components/credits.h"
 #include "data/components/recent_shared_media_gifts.h"
+#include "data/stickers/data_custom_emoji.h"
 #include "data/data_boosts.h"
 #include "data/data_channel.h"
 #include "data/data_document.h"
@@ -39,15 +44,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_subscriptions.h"
 #include "data/data_user.h"
-#include "data/stickers/data_custom_emoji.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h" // HistoryServicePaymentRefund.
 #include "info/bot/starref/info_bot_starref_common.h"
 #include "info/channel_statistics/boosts/giveaway/boost_badge.h" // InfiniteRadialAnimationWidget.
-#include "info/channel_statistics/earn/info_channel_earn_widget.h" // Info::ChannelEarn::Make.
 #include "info/channel_statistics/earn/earn_format.h"
 #include "info/channel_statistics/earn/earn_icons.h"
+// Info::ChannelEarn::Make.
+#include "info/channel_statistics/earn/info_channel_earn_widget.h"
 #include "info/peer_gifts/info_peer_gifts_common.h"
 #include "info/peer_gifts/info_peer_gifts_widget.h"
 #include "info/settings/info_settings_widget.h" // SectionCustomTopBarData.
@@ -62,15 +67,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "payments/payments_checkout_process.h"
 #include "payments/payments_form.h"
 #include "payments/payments_non_panel_process.h"
-#include "settings/settings_common_session.h"
 #include "settings/sections/settings_credits.h"
+#include "settings/settings_common_session.h"
 #include "statistics/widgets/chart_header_widget.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/controls/button_labels.h"
 #include "ui/controls/ton_common.h"
 #include "ui/controls/userpic_button.h"
-#include "ui/dynamic_image.h"
-#include "ui/dynamic_thumbnails.h"
 #include "ui/effects/credits_graphics.h"
 #include "ui/effects/loading_element.h"
 #include "ui/effects/premium_graphics.h"
@@ -79,28 +82,36 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/toggle_arrow.h"
 #include "ui/image/image_prepare.h"
 #include "ui/layers/generic_box.h"
-#include "ui/painter.h"
-#include "ui/rect.h"
 #include "ui/text/custom_emoji_helper.h"
 #include "ui/text/format_values.h"
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
-#include "ui/vertical_list.h"
+#include "ui/widgets/fields/number_input.h"
+#include "ui/widgets/menu/menu_add_action_callback.h"
+#include "ui/widgets/menu/menu_add_action_callback_factory.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/discrete_sliders.h"
-#include "ui/widgets/fields/number_input.h"
-#include "ui/widgets/popup_menu.h"
 #include "ui/widgets/labels.h"
+#include "ui/widgets/popup_menu.h"
 #include "ui/widgets/tooltip.h"
 #include "ui/wrap/fade_wrap.h"
 #include "ui/wrap/padding_wrap.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
+#include "ui/dynamic_image.h"
+#include "ui/dynamic_thumbnails.h"
+#include "ui/painter.h"
+#include "ui/rect.h"
 #include "ui/ui_utility.h"
+#include "ui/vertical_list.h"
+#include "wallet/wallet_move_to_gifts.h"
 #include "window/window_session_controller.h"
+
+#include "styles/style_boxes.h"
 #include "styles/style_calls.h"
 #include "styles/style_channel_earn.h"
 #include "styles/style_chat.h"
+#include "styles/style_chat_helpers.h"
 #include "styles/style_credits.h"
 #include "styles/style_giveaway.h"
 #include "styles/style_info.h"
@@ -280,6 +291,99 @@ void ConvertStarGift(
 	}).send();
 }
 
+[[nodiscard]] bool CanDeleteSavedStarGift(
+		not_null<PeerData*> owner,
+		const Data::SavedStarGift &data) {
+	if (!data.manageId
+		|| data.info.unique
+		|| data.info.limitedCount
+		|| data.info.auction()
+		|| data.refunded) {
+		return false;
+	} else if (const auto chat = data.manageId.chat()) {
+		return (chat == owner)
+			&& owner->isChannel()
+			&& owner->canTransferGifts();
+	}
+	return owner->isSelf() && data.mine;
+}
+
+void DeleteStarGift(
+		std::shared_ptr<ChatHelpers::Show> show,
+		Data::SavedStarGiftId savedId,
+		Fn<void(bool)> done) {
+	const auto session = &show->session();
+	session->api().request(MTPpayments_DeleteStarGift(
+		Api::InputSavedStarGiftId(savedId)
+	)).done([=](const MTPBool &result) {
+		if (!mtpIsTrue(result)) {
+			done(false);
+			return;
+		}
+		session->data().notifyGiftUpdate({
+			.id = savedId,
+			.action = Data::GiftUpdate::Action::Delete,
+		});
+		show->showToast({
+			.text = { tr::lng_gift_deleted(tr::now) },
+			.iconLottie = u"toast/delete"_q,
+			.iconLottieSize = st::toastLottieIconSize,
+		});
+		done(true);
+	}).fail([=](const MTP::Error &error) {
+		if (!MTP::IgnoreError(error)
+			&& !Ui::ShowGiftErrorToast(show, error)) {
+			MTP::ShowErrorFallback(show, error);
+		}
+		done(false);
+	}).send();
+}
+
+void AddDeleteGiftMenuButton(
+		not_null<Ui::GenericBox*> box,
+		std::shared_ptr<ChatHelpers::Show> show,
+		Data::SavedStarGiftId savedId) {
+	const auto weak = base::make_weak(box);
+	const auto busy = box->lifetime().make_state<bool>(false);
+	const auto confirmed = [=](Fn<void()> close) {
+		close();
+		if (!weak || *busy) {
+			return;
+		}
+		*busy = true;
+		DeleteStarGift(show, savedId, crl::guard(weak, [=](bool deleted) {
+			*busy = deleted;
+		}));
+	};
+	const auto confirm = [=] {
+		if (!weak || *busy) {
+			return;
+		}
+		show->show(Ui::MakeConfirmBox({
+			.text = tr::lng_gift_delete_sure_text(),
+			.confirmed = confirmed,
+			.confirmText = tr::lng_box_delete(),
+			.confirmStyle = &st::attentionBoxButton,
+			.title = tr::lng_gift_menu_delete(),
+		}));
+	};
+	const auto fill = [=](not_null<Ui::PopupMenu*> menu) {
+		Ui::Menu::CreateAddActionCallback(menu)({
+			.text = tr::lng_gift_menu_delete(tr::now),
+			.handler = confirm,
+			.icon = &st::menuIconDeleteAttention,
+			.isAttention = true,
+		});
+	};
+	AddUniqueCloseMoreButton(
+		box,
+		{},
+		fill,
+		nullptr,
+		&st::boxTitleClose,
+		&st::regularGiftMenuButton);
+}
+
 void AddViewMediaHandler(
 		not_null<Ui::RpWidget*> thumb,
 		std::shared_ptr<ChatHelpers::Show> show,
@@ -320,7 +424,7 @@ void AddViewMediaHandler(
 			fake.push_back(std::make_unique<Data::MediaPhoto>(
 				state->item,
 				owner->photo(item.id),
-				false)); // spoiler
+				Data::MediaPhoto::Args()));
 		} else {
 			const auto document = owner->document(item.id);
 			const auto item = state->item;
@@ -377,6 +481,65 @@ void AddViewMediaHandler(
 			state->over = false;
 		}
 	}, thumb->lifetime());
+}
+
+[[nodiscard]] PeerId SpendPurposePeerId(
+		not_null<Data::Session*> owner,
+		const SmallBalanceSource &source) {
+	const auto peerIfBotOrChannel = [&](PeerId id) -> PeerId {
+		if (!id) {
+			return PeerId();
+		}
+		const auto peer = owner->peer(id);
+		if (const auto broadcast = peer->monoforumBroadcast()) {
+			return broadcast->id;
+		} else if (!peer->isBot() && !peer->isChannel()) {
+			return PeerId();
+		}
+		return id;
+	};
+	return v::match(source, [](SmallBalanceBot value) {
+		return value.botId ? peerFromUser(value.botId) : PeerId();
+	}, [](SmallBalanceReaction value) {
+		return value.channelId ? peerFromChannel(value.channelId) : PeerId();
+	}, [&](SmallBalanceVideoStream value) {
+		return peerIfBotOrChannel(value.streamerId);
+	}, [](SmallBalanceSubscription) {
+		return PeerId();
+	}, [](SmallBalanceDeepLink) {
+		return PeerId();
+	}, [](SmallBalanceStarGift) {
+		return PeerId();
+	}, [&](SmallBalanceForMessage value) {
+		return peerIfBotOrChannel(value.recipientId);
+	}, [&](SmallBalanceForSuggest value) {
+		return peerIfBotOrChannel(value.recipientId);
+	}, [](SmallBalanceForOffer) {
+		return PeerId();
+	}, [](SmallBalanceForSearch) {
+		return PeerId();
+	});
+}
+
+void PaintLottieIcon(
+		not_null<Ui::RpWidget*> icon,
+		const std::unique_ptr<Lottie::SinglePlayer> &lottie) {
+	auto p = Painter(icon);
+	const auto factor = style::DevicePixelRatio();
+	const auto request = Lottie::FrameRequest{
+		.box = icon->size() * factor,
+	};
+	const auto frame = (lottie && lottie->ready())
+		? lottie->frameInfo(request)
+		: Lottie::Animation::FrameInfo();
+	if (!frame.image.isNull()) {
+		p.drawImage(
+			QRect(QPoint(), frame.image.size() / factor),
+			frame.image);
+		if (lottie->frameIndex() < lottie->framesCount() - 1) {
+			lottie->markFrameShown();
+		}
+	}
 }
 
 } // namespace
@@ -772,6 +935,7 @@ not_null<Ui::RpWidget*> AddBalanceWidget(
 			(state->label.style()->font->height
 				+ state->count.style()->font->height));
 	};
+	resize();
 	std::move(
 		balanceValue
 	) | rpl::on_next([=](CreditsAmount value) {
@@ -999,7 +1163,8 @@ void ProcessReceivedSubscriptions(
 	return owner
 		&& owner->isUser()
 		&& !owner->isSelf()
-		&& (unique->starsMinOffer >= 0);
+		&& (unique->starsMinOffer >= 0)
+		&& !unique->fixedSale;
 	// Currently we're not making offers for channel gifts.
 	// (owner->isChannel() && !owner->asChannel()->canTransferGifts());
 }
@@ -1092,7 +1257,11 @@ void FillUniqueGiftMenu(
 		const auto url = show->session().createInternalLinkFull(local);
 		menu->addAction(tr::lng_context_copy_link(tr::now), [=] {
 			TextUtilities::SetClipboardText({ url });
-			show->showToast(tr::lng_channel_public_link_copied(tr::now));
+			show->showToast({
+				.text = { tr::lng_channel_public_link_copied(tr::now) },
+				.iconLottie = u"toast/voip_invite"_q,
+				.iconLottieSize = st::toastLottieIconSize,
+			});
 		}, st.link ? st.link : &st::menuIconLink);
 
 		const auto shareBoxSt = st.shareBox;
@@ -1119,12 +1288,45 @@ void FillUniqueGiftMenu(
 	if (!unique) {
 		return;
 	}
-	if (unique->canBeTheme) {
+	if (unique->canBeTheme && show->canResolveWindow()) {
 		menu->addAction(tr::lng_gift_transfer_set_theme(tr::now), [=] {
 			if (const auto window = show->resolveWindow()) {
 				SetThemeFromUniqueGift(window, unique);
 			}
 		}, st.theme ? st.theme : &st::menuIconChangeColors);
+	}
+	const auto own = (unique->ownerId == session->userPeerId())
+		? Ui::OwnOnchainGift::None
+		: Ui::LookupOwnOnchainGift(session, *unique);
+	if (Ui::HasOnchainSaleEntries(own)) {
+		const auto listed = (own == Ui::OwnOnchainGift::Listed);
+		const auto editPrice = (listed
+			? tr::lng_gift_transfer_update
+			: tr::lng_gift_transfer_sell)(tr::now);
+		menu->addAction(editPrice, [=] {
+			const auto style = st.giftWearBox
+				? *st.giftWearBox
+				: GiftWearBoxStyleOverride();
+			Ui::ShowUniqueGiftSellBox(
+				show,
+				unique,
+				Data::SavedStarGiftId(),
+				style);
+		}, st.resell ? st.resell : &st::menuIconTagSell);
+		if (listed) {
+			menu->addAction(tr::lng_gift_transfer_unlist(tr::now), [=] {
+				Ui::ShowOwnGiftUnlistBox(
+					show,
+					unique,
+					Data::SavedStarGiftId());
+			}, st.unlist ? st.unlist : &st::menuIconTagRemove);
+		}
+	} else if (Ui::CanOfferOnchainGift(session, *unique)) {
+		const auto count = e.limitedCount;
+		const auto left = e.limitedLeft;
+		menu->addAction(tr::lng_gift_offer_button(tr::now), [=] {
+			Ui::ShowOnchainGiftOfferBox(show, unique, count, left);
+		}, st.offer ? st.offer : &st::menuIconEarn);
 	}
 	const auto owner = unique->ownerId
 		? show->session().data().peer(unique->ownerId).get()
@@ -1141,9 +1343,6 @@ void FillUniqueGiftMenu(
 			if (Ui::ShowCraftLaterError(show, unique)) {
 				return;
 			}
-			if (Ui::ShowCraftAddressError(show, unique)) {
-				return;
-			}
 			const auto savedId = EntryToSavedStarGiftId(&show->session(), e);
 			if (const auto window = show->resolveWindow()) {
 				Ui::ShowGiftCraftInfoBox(window, unique, savedId);
@@ -1154,11 +1353,14 @@ void FillUniqueGiftMenu(
 		&& (savedId.isUser() ? e.in : savedId.chat()->canTransferGifts())
 		&& (unique->starsForTransfer >= 0);
 	if (transfer) {
+		const auto shownOnProfile = e.savedToProfile;
 		menu->addAction(tr::lng_gift_transfer_button(tr::now), [=] {
 			if (!owner) {
-				ShowActionLocked(show, unique->slug);
+				Wallet::ShowAddressHeldGiftTransfer(show, unique, [=] {
+					ShowActionLocked(show, unique->slug);
+				});
 			} else if (const auto window = show->resolveWindow()) {
-				ShowTransferGiftBox(window, unique, savedId);
+				ShowTransferGiftBox(window, unique, savedId, shownOnProfile);
 			}
 		}, st.transfer ? st.transfer : &st::menuIconReplace);
 	}
@@ -1180,9 +1382,14 @@ void FillUniqueGiftMenu(
 			}, st.wear ? st.wear : &st::menuIconNftWear);
 		}
 	}
-	if (ShowResellButton(&show->session(), e)) {
+	if (owner
+		&& (own == Ui::OwnOnchainGift::None)
+		&& ShowResellButton(&show->session(), e)) {
+		if (Ui::HasPendingGiftSale(session, *unique)) {
+			return;
+		}
 		const auto can = CanResellGift(&show->session(), e);
-		const auto inResale = (unique->starsForResale > 0);
+		const auto inResale = Data::UniqueGiftOnSale(*unique);
 		const auto editPrice = (inResale
 			? tr::lng_gift_transfer_update
 			: tr::lng_gift_transfer_sell)(tr::now);
@@ -1198,19 +1405,7 @@ void FillUniqueGiftMenu(
 		}, st.resell ? st.resell : &st::menuIconTagSell);
 		if (inResale) {
 			menu->addAction(tr::lng_gift_transfer_unlist(tr::now), [=] {
-				const auto name = UniqueGiftName(*unique);
-				const auto confirm = [=](Fn<void()> close) {
-					close();
-					Ui::UpdateGiftSellPrice(show, unique, savedId, {});
-				};
-				show->show(Ui::MakeConfirmBox({
-					.text = tr::lng_gift_sell_unlist_sure(),
-					.confirmed = confirm,
-					.confirmText = tr::lng_gift_transfer_unlist(),
-					.title = tr::lng_gift_sell_unlist_title(
-						lt_name,
-						rpl::single(name)),
-				}));
+				Ui::ShowOwnGiftUnlistBox(show, unique, savedId);
 			}, st.unlist ? st.unlist : &st::menuIconTagRemove);
 		}
 	} else if (ShowOfferBuyButton(&show->session(), e)) {
@@ -1240,6 +1435,7 @@ CreditsEntryBoxStyleOverrides DarkCreditsEntryBoxStyle() {
 		.menu = &st::mediaviewPopupMenu,
 		.table = &st::darkGiftTable,
 		.tableValueMultiline = &st::darkGiftTableValueMultiline,
+		.tableValueAddress = &st::darkGiftTableAddress,
 		.tableValueMessage = &st::darkGiftTableMessage,
 		.link = &st::darkGiftLink,
 		.share = &st::darkGiftShare,
@@ -1319,7 +1515,8 @@ void GenericCreditsEntryCover(
 		std::shared_ptr<ChatHelpers::Show> show,
 		const Data::CreditsHistoryEntry &e,
 		const Data::SubscriptionEntry &s,
-		CreditsEntryBoxStyleOverrides st = {}) {
+		CreditsEntryBoxStyleOverrides st = {},
+		std::shared_ptr<const UniqueGiftCoverActions> actions = nullptr) {
 	const auto session = &show->session();
 	const auto owner = &session->data();
 	const auto isStarGift = e.stargift || e.soldOutInfo;
@@ -1352,6 +1549,25 @@ void GenericCreditsEntryCover(
 		: e.barePeerId
 		? owner->peer(PeerId(e.barePeerId)).get()
 		: nullptr;
+	auto message = rpl::producer<Ui::UniqueGiftCoverMessage>();
+	if (uniqueGift && e.hasGiftComment && !e.description.empty()) {
+		auto sender = static_cast<PeerData*>(session->user().get());
+		auto hidden = true;
+		if (!e.anonymous && e.bareGiftMessageAuthorId) {
+			const auto loaded = owner->peerLoaded(
+				PeerId(e.bareGiftMessageAuthorId));
+			if (loaded && !loaded->isServiceUser()) {
+				sender = loaded;
+				hidden = false;
+			}
+		}
+		message = rpl::single(Ui::UniqueGiftCoverMessage{
+			.text = e.description,
+			.placeholder = QString(),
+			.sender = sender,
+			.hidden = hidden,
+		});
+	}
 	if (uniqueGift) {
 		const auto forceTon = e.giftResaleForceTon;
 		const auto cover = Ui::UniqueGiftCover{ *uniqueGift };
@@ -1364,12 +1580,20 @@ void GenericCreditsEntryCover(
 				ShowUniqueGiftSellBox(show, e.uniqueGift, savedId, wearSt);
 			}
 			: Fn<void()>();
+		auto coverActions = std::vector<Ui::UniqueGiftCoverAction>();
+		if (actions && actions->extra) {
+			for (auto &action : actions->extra(box)) {
+				coverActions.push_back(std::move(action));
+			}
+		}
 		AddUniqueGiftCover(content, rpl::single(cover), {
 			.numberText = (uniqueGift->number > 0)
 				? rpl::single(u"#"_q + Lang::FormatCountDecimal(uniqueGift->number))
 				: rpl::producer<QString>(),
 			.resalePrice = UniqueGiftResalePrice(e.uniqueGift, forceTon),
 			.resaleClick = resaleClick,
+			.actions = std::move(coverActions),
+			.message = std::move(message),
 		});
 		if (e.bareGiftOwnerId == session->userPeerId().value) {
 			if (const auto fromId = PeerId(e.barePeerId)) {
@@ -1426,7 +1650,7 @@ void GenericCreditsEntryCover(
 			? st::creditsHistoryEntryStarGiftSize
 			: st::creditsHistoryEntryGiftStickerSize));
 		const auto state = icon->lifetime().make_state<State>();
-		auto &packs = session->giftBoxStickersPacks();
+		const auto &packs = session->giftBoxStickersPacks();
 		const auto document = starGiftSticker
 			? starGiftSticker
 			: e.credits.ton()
@@ -1463,23 +1687,7 @@ void GenericCreditsEntryCover(
 		}
 		icon->paintRequest(
 		) | rpl::on_next([=] {
-			auto p = Painter(icon);
-			const auto &lottie = state->lottie;
-			const auto factor = style::DevicePixelRatio();
-			const auto request = Lottie::FrameRequest{
-				.box = icon->size() * factor,
-			};
-			const auto frame = (lottie && lottie->ready())
-				? lottie->frameInfo(request)
-				: Lottie::Animation::FrameInfo();
-			if (!frame.image.isNull()) {
-				p.drawImage(
-					QRect(QPoint(), frame.image.size() / factor),
-					frame.image);
-				if (lottie->frameIndex() < lottie->framesCount() - 1) {
-					lottie->markFrameShown();
-				}
-			}
+			PaintLottieIcon(icon, state->lottie);
 		}, icon->lifetime());
 		content->sizeValue(
 		) | rpl::on_next([=](const QSize &size) {
@@ -1509,9 +1717,13 @@ void GenericCreditsEntryBox(
 		std::shared_ptr<ChatHelpers::Show> show,
 		const Data::CreditsHistoryEntry &e,
 		const Data::SubscriptionEntry &s,
-		CreditsEntryBoxStyleOverrides st) {
-	GenericCreditsEntryCover(box, show, e, s, st);
+		CreditsEntryBoxStyleOverrides st,
+		std::shared_ptr<const UniqueGiftCoverActions> actions) {
+	GenericCreditsEntryCover(box, show, e, s, st, actions);
 	GenericCreditsEntryBody(box, show, e, s, nullptr, st);
+	if (actions && actions->aboveButtons && e.uniqueGift) {
+		actions->aboveButtons(box);
+	}
 }
 
 void GenericCreditsEntryBody(
@@ -1574,8 +1786,25 @@ void GenericCreditsEntryBody(
 		&& !e.converted
 		&& starGiftSender;
 	const auto canConvert = forConvert && !timeExceeded;
-	const auto inResale = uniqueGift && (uniqueGift->starsForResale > 0);
-	const auto canBuyResold = inResale && (e.bareGiftOwnerId != selfPeerId);
+	const auto inResale = uniqueGift
+		&& ((uniqueGift->starsForResale > 0)
+			|| (uniqueGift->nanoTonForResale > 0));
+	const auto ownOnchain = uniqueGift
+		? Ui::LookupOwnOnchainGift(session, *uniqueGift)
+		: Ui::OwnOnchainGift::None;
+	const auto canBuyResold = inResale
+		&& !Data::UniqueGiftOnchainPurchase(*uniqueGift)
+		&& !(uniqueGift->fixedSale && !uniqueGift->onchainSale)
+		&& (e.bareGiftOwnerId != selfPeerId)
+		&& (ownOnchain == Ui::OwnOnchainGift::None);
+	const auto resaleRecipient = e.bareGiftResaleRecipientId
+		? owner->peer(PeerId(e.bareGiftResaleRecipientId))
+		: session->user();
+	const auto canBuyOnchain = uniqueGift
+		&& Ui::CanBuyOnchainGift(resaleRecipient, *uniqueGift);
+	const auto onchainMemory = canBuyOnchain
+		? box->lifetime().make_state<Ui::OnchainBuyMemory>()
+		: nullptr;
 	const auto &stUser = st::boostReplaceUserpic;
 	const auto isPrize = e.bareGiveawayMsgId > 0;
 	const auto starGiftSticker = (isStarGift && e.bareGiftStickerId)
@@ -1593,11 +1822,16 @@ void GenericCreditsEntryBody(
 		? owner->peer(PeerId(e.barePeerId)).get()
 		: nullptr;
 
-	if (auto savedId = EntryToSavedStarGiftId(session, e)) {
-		session->data().giftUpdates(
+	const auto entryId = EntryToSavedStarGiftId(session, e);
+	const auto slug = uniqueGift ? uniqueGift->slug : QString();
+	if (entryId || !slug.isEmpty()) {
+		owner->giftUpdates(
 		) | rpl::on_next([=](const Data::GiftUpdate &update) {
-			if (update.id == savedId
-				&& update.action != Data::GiftUpdate::Action::ResaleChange) {
+			using Action = Data::GiftUpdate::Action;
+			const auto close = (update.action == Action::ResaleChange)
+				? (update.listingChanged && !slug.isEmpty() && update.slug == slug)
+				: (entryId && update.id == entryId);
+			if (close) {
 				box->closeBox();
 			}
 		}, box->lifetime());
@@ -1611,9 +1845,6 @@ void GenericCreditsEntryBody(
 		const auto craft = canCraft ? [=] {
 			const auto unique = e.uniqueGift;
 			if (Ui::ShowCraftLaterError(show, unique)) {
-				return;
-			}
-			if (Ui::ShowCraftAddressError(show, unique)) {
 				return;
 			}
 			const auto savedId = EntryToSavedStarGiftId(&show->session(), e);
@@ -1655,6 +1886,8 @@ void GenericCreditsEntryBody(
 					? tr::lng_credits_box_history_entry_posts_search(tr::now)
 					: e.premiumMonthsForStars
 					? tr::lng_premium_summary_title(tr::now)
+					: e.giftOffer
+					? tr::lng_credits_box_history_entry_gift_offer(tr::now)
 					: !e.title.isEmpty()
 					? e.title
 					: e.starrefCommission
@@ -1916,9 +2149,12 @@ void GenericCreditsEntryBody(
 				st::creditsBoxAbout),
 			style::al_top);
 		about->setClickHandlerFilter([=](const auto &...) {
-			Core::App().iv().openWithIvPreferred(
+			HiddenUrlClickHandler::OpenTranslatedWithIv(
 				session,
-				tr::lng_paid_about_link_url(tr::now));
+				tr::lng_paid_about_link_url,
+				QVariant::fromValue(ClickHandlerContext{
+					.show = show,
+				}));
 			return false;
 		});
 		if (e.giftRefunded) {
@@ -2003,7 +2239,7 @@ void GenericCreditsEntryBody(
 				st::creditsBoxAboutDivider),
 			style::al_top);
 		label->setClickHandlerFilter([=](const auto &...) {
-			UrlClickHandler::Open(TonAddressUrl(session, address));
+			UrlClickHandler::Open(Core::TonExplorerUrl(session, address));
 			return false;
 		});
 	};
@@ -2375,17 +2611,22 @@ void GenericCreditsEntryBody(
 			if (willBusy) {
 				state->confirmButtonBusy = true;
 				send();
-			} else if (canBuyResold) {
-				const auto to = e.bareGiftResaleRecipientId
-					? show->session().data().peer(
-						PeerId(e.bareGiftResaleRecipientId))
-					: show->session().user();
-				ShowBuyResaleGiftBox(
-					show,
-					e.uniqueGift,
-					e.giftResaleForceTon,
-					to,
-					crl::guard(box, [=](bool) { box->closeBox(); }));
+			} else if (canBuyResold || canBuyOnchain) {
+				if (canBuyResold) {
+					ShowBuyResaleGiftBox(
+						show,
+						e.uniqueGift,
+						e.giftResaleForceTon,
+						resaleRecipient,
+						crl::guard(box, [=](bool) { box->closeBox(); }));
+				} else {
+					Ui::ShowBuyOnchainGiftBox(
+						show,
+						e.uniqueGift,
+						resaleRecipient,
+						base::make_weak(onchainMemory),
+						crl::guard(box, [=] { box->closeBox(); }));
+				}
 			} else if (canUpgrade || canGiftUpgrade) {
 				upgrade();
 			} else if (canToggle && !e.savedToProfile) {
@@ -2396,15 +2637,24 @@ void GenericCreditsEntryBody(
 		}, showNextToUpgrade
 			? st::giveawayGiftCodeBoxUpgradeNext
 			: st::giveawayGiftCodeBox.button);
-		if (canBuyResold) {
-			if (uniqueGift->onlyAcceptTon || e.giftResaleForceTon) {
+		if (canBuyResold || canBuyOnchain) {
+			const auto ton = !canBuyResold
+				|| Data::UniqueGiftResaleBuyTon(
+					*uniqueGift,
+					e.giftResaleForceTon);
+			const auto stars = canBuyResold
+				&& (uniqueGift->starsForResale > 0);
+			auto title = tr::lng_gift_buy_resale_button(
+				lt_cost,
+				rpl::single(ton
+					? Data::FormatGiftResaleTon(*uniqueGift)
+					: Data::FormatGiftResaleStars(*uniqueGift)),
+				tr::marked);
+			if (ton && stars) {
 				button->setText(rpl::single(QString()));
 				Ui::SetButtonTwoLabels(
 					button,
-					tr::lng_gift_buy_resale_button(
-						lt_cost,
-						rpl::single(Data::FormatGiftResaleTon(*uniqueGift)),
-						tr::marked),
+					std::move(title),
 					tr::lng_gift_buy_resale_equals(
 						lt_cost,
 						rpl::single(Ui::Text::IconEmoji(
@@ -2415,11 +2665,7 @@ void GenericCreditsEntryBody(
 					st::resaleButtonTitle,
 					st::resaleButtonSubtitle);
 			} else {
-				button->setText(tr::lng_gift_buy_resale_button(
-					lt_cost,
-					rpl::single(Ui::Text::IconEmoji(&st::starIconEmoji).append(
-						Lang::FormatCountDecimal(uniqueGift->starsForResale))),
-					tr::marked));
+				button->setText(std::move(title));
 			}
 		} else if (showNextToUpgrade) {
 			const auto session = &show->session();
@@ -2525,23 +2771,7 @@ void UniqueGiftValueBox(
 	}
 	icon->paintRequest(
 	) | rpl::on_next([=] {
-		auto p = Painter(icon);
-		const auto &lottie = state->lottie;
-		const auto factor = style::DevicePixelRatio();
-		const auto request = Lottie::FrameRequest{
-			.box = icon->size() * factor,
-		};
-		const auto frame = (lottie && lottie->ready())
-			? lottie->frameInfo(request)
-			: Lottie::Animation::FrameInfo();
-		if (!frame.image.isNull()) {
-			p.drawImage(
-				QRect(QPoint(), frame.image.size() / factor),
-				frame.image);
-			if (lottie->frameIndex() < lottie->framesCount() - 1) {
-				lottie->markFrameShown();
-			}
-		}
+		PaintLottieIcon(icon, state->lottie);
 	}, icon->lifetime());
 	content->sizeValue(
 	) | rpl::on_next([=](const QSize &size) {
@@ -2623,7 +2853,8 @@ void UniqueGiftValueBox(
 			style::al_top);
 	};
 
-	if (const auto count = value->forSaleOnTelegram; count > 0) {
+	if (const auto count = value->forSaleOnTelegram
+		; count > 0 && show->canResolveWindow()) {
 		addAvailability(
 			count,
 			tr::lng_gift_value_telegram
@@ -2719,7 +2950,8 @@ void GlobalStarGiftBox(
 		std::shared_ptr<ChatHelpers::Show> show,
 		const Data::StarGift &data,
 		StarGiftResaleInfo resale,
-		CreditsEntryBoxStyleOverrides st) {
+		CreditsEntryBoxStyleOverrides st,
+		std::shared_ptr<const UniqueGiftCoverActions> actions) {
 	const auto selfId = show->session().userPeerId();
 	const auto ownerId = data.unique ? data.unique->ownerId.value : 0;
 	const auto hostId = data.unique ? data.unique->hostId.value : 0;
@@ -2746,7 +2978,8 @@ void GlobalStarGiftBox(
 			.gift = true,
 		},
 		Data::SubscriptionEntry(),
-		st);
+		st,
+		std::move(actions));
 }
 
 Data::CreditsHistoryEntry SavedStarGiftEntry(
@@ -2768,6 +3001,7 @@ Data::CreditsHistoryEntry SavedStarGiftEntry(
 		.bareGiftStickerId = data.info.document->id,
 		.bareGiftOwnerId = ownerId.value,
 		.bareGiftHostId = hostId.value,
+		.bareGiftMessageAuthorId = data.anonymous ? 0 : data.fromId.value,
 		.bareActorId = data.fromId.value,
 		.bareEntryOwnerId = chatGiftPeer ? chatGiftPeer->id.value : 0,
 		.giftChannelSavedId = data.manageId.chatSavedId(),
@@ -2791,6 +3025,7 @@ Data::CreditsHistoryEntry SavedStarGiftEntry(
 		.savedToProfile = !data.hidden,
 		.fromGiftsList = true,
 		.canUpgradeGift = data.upgradable,
+		.hasGiftComment = !data.message.empty(),
 		.in = data.mine,
 		.gift = true,
 	};
@@ -2821,6 +3056,9 @@ void ShowSavedStarGiftBox(
 			controller,
 			std::move(entry),
 			Data::SubscriptionEntry());
+		if (CanDeleteSavedStarGift(owner, data)) {
+			AddDeleteGiftMenuButton(box, controller->uiShow(), data.manageId);
+		}
 	}));
 }
 
@@ -2879,6 +3117,9 @@ void ShowStarGiftViewBox(
 		.bareGiftHostId = hostId.value,
 		.bareGiftReleasedById = (data.stargiftReleasedBy
 			? data.stargiftReleasedBy->id.value
+			: 0),
+		.bareGiftMessageAuthorId = (data.messageAuthor
+			? data.messageAuthor->id.value
 			: 0),
 		.bareActorId = (toChannel ? data.channelFrom->id.value : 0),
 		.bareEntryOwnerId = (toChannel ? data.channel->id.value : 0),
@@ -3179,39 +3420,7 @@ void SmallBalanceBox(
 			}));
 	}();
 
-	const auto peerIfBotOrChannel = [owner](PeerId id) -> PeerId {
-		if (!id) {
-			return PeerId();
-		}
-		const auto peer = owner->peer(id);
-		if (const auto broadcast = peer->monoforumBroadcast()) {
-			return broadcast->id;
-		} else if (!peer->isBot() && !peer->isChannel()) {
-			return PeerId();
-		}
-		return id;
-	};
-	const auto purposePeerId = v::match(source, [](SmallBalanceBot value) {
-		return value.botId ? peerFromUser(value.botId) : PeerId();
-	}, [](SmallBalanceReaction value) {
-		return value.channelId ? peerFromChannel(value.channelId) : PeerId();
-	}, [=](SmallBalanceVideoStream value) {
-		return peerIfBotOrChannel(value.streamerId);
-	}, [](SmallBalanceSubscription) {
-		return PeerId();
-	}, [](SmallBalanceDeepLink) {
-		return PeerId();
-	}, [](SmallBalanceStarGift) {
-		return PeerId();
-	}, [=](SmallBalanceForMessage value) {
-		return peerIfBotOrChannel(value.recipientId);
-	}, [=](SmallBalanceForSuggest value) {
-		return peerIfBotOrChannel(value.recipientId);
-	}, [](SmallBalanceForOffer) {
-		return PeerId();
-	}, [](SmallBalanceForSearch) {
-		return PeerId();
-	});
+	const auto purposePeerId = SpendPurposePeerId(owner, source);
 
 	FillCreditOptions(
 		show,
@@ -3412,8 +3621,13 @@ void AddWithdrawalWidget(
 					tr::lng_context_copy_link(tr::now),
 					[=, show = controller->uiShow()] {
 						TextUtilities::SetClipboardText({ urlState->url });
-						show->showToast(
-							tr::lng_channel_public_link_copied(tr::now));
+						show->showToast({
+							.text = {
+								tr::lng_channel_public_link_copied(tr::now),
+							},
+							.iconLottie = u"toast/voip_invite"_q,
+							.iconLottieSize = st::toastLottieIconSize,
+						});
 					},
 					&st::menuIconCopy);
 				urlState->menu->popup(QCursor::pos());
@@ -3648,6 +3862,12 @@ void MaybeRequestBalanceIncrease(
 			if (const auto onstack = done) {
 				onstack(SmallBalanceResult::Already);
 			}
+		} else if (session->appConfig().starsSpendTopupInvoiceDisabled()
+			&& SpendPurposePeerId(&session->data(), source)) {
+			show->showToast(tr::lng_credits_topup_disabled(tr::now));
+			if (const auto onstack = done) {
+				onstack(SmallBalanceResult::Blocked);
+			}
 		} else if (show->session().premiumPossible()) {
 			const auto success = [=] {
 				state->success = true;
@@ -3684,12 +3904,16 @@ void AddUniqueCloseMoreButton(
 		not_null<Ui::GenericBox*> box,
 		Settings::CreditsEntryBoxStyleOverrides st,
 		Fn<void(not_null<Ui::PopupMenu*>)> fillMenu,
-		Fn<void()> launchCraft) {
+		Fn<void()> launchCraft,
+		const style::IconButton *closeSt,
+		const style::IconButton *menuSt) {
 	const auto close = Ui::CreateChild<Ui::IconButton>(
 		box,
-		st::uniqueCloseButton);
+		closeSt ? *closeSt : st::uniqueCloseButton);
 	const auto menu = fillMenu
-		? Ui::CreateChild<Ui::IconButton>(box, st::uniqueMenuButton)
+		? Ui::CreateChild<Ui::IconButton>(
+			box,
+			menuSt ? *menuSt : st::uniqueMenuButton)
 		: nullptr;
 	const auto craft = launchCraft
 		? Ui::CreateChild<Ui::IconButton>(box, st::uniqueCraftButton)

@@ -1,0 +1,21 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+using "ui/widgets/widgets.style";
+
+PeerPickerCell {
+	item: PeerListItem;
+	photoTop: pixels;
+	nameTop: pixels;
+	columnSkip: pixels;
+	smallAvatar: pixels;
+	labelGap: pixels;
+	stackStepMin: pixels;
+	stackStepMax: pixels;
+	rowAvatar: pixels;
+	rowInset: pixels;
+}

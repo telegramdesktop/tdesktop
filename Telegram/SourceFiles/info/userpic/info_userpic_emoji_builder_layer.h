@@ -8,7 +8,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "ui/layers/layer_widget.h"
-
 #include "ui/cached_round_corners.h"
 
 namespace Ui {
@@ -31,8 +30,8 @@ protected:
 	void paintEvent(QPaintEvent *e) override;
 
 private:
-	const Ui::CornersPixmaps _corners;
-	Ui::RpWidget *_content;
+	Ui::CornersPixmaps _corners;
+	Ui::RpWidget *_content = nullptr;
 
 };
 

@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "export/view/export_view_settings.h"
 
 #include "export/output/export_output_abstract.h"
+#include "export/view/export_view_format_button.h"
 #include "export/view/export_view_panel_controller.h"
 #include "lang/lang_keys.h"
 #include "ui/widgets/checkbox.h"
@@ -28,7 +29,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/file_utilities.h"
 #include "base/unixtime.h"
 #include "main/main_session.h"
-#include "styles/style_widgets.h"
 #include "styles/style_export.h"
 #include "styles/style_layers.h"
 
@@ -58,30 +58,14 @@ constexpr auto kMegabyte = int64(1024) * 1024;
 	});
 }
 
-void ChooseFormatBox(
-		not_null<Ui::GenericBox*> box,
-		Output::Format format,
-		Fn<void(Output::Format)> done) {
-	using Format = Output::Format;
-	const auto group = std::make_shared<Ui::RadioenumGroup<Format>>(format);
-	const auto addFormatOption = [&](QString label, Format format) {
-		box->addRow(
-			object_ptr<Ui::Radioenum<Format>>(
-				box,
-				group,
-				format,
-				label,
-				st::defaultBoxCheckbox),
-			st::exportSettingPadding);
-	};
-	box->setTitle(tr::lng_export_option_choose_format());
-	addFormatOption(tr::lng_export_option_html(tr::now), Format::Html);
-	addFormatOption(tr::lng_export_option_json(tr::now), Format::Json);
-	addFormatOption(
-		tr::lng_export_option_html_and_json(tr::now),
-		Format::HtmlAndJson);
-	box->addButton(tr::lng_settings_save(), [=] { done(group->current()); });
-	box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
+[[nodiscard]] bool SizeLimitFitsOptionLine(
+		int outerWidth,
+		int optionWidth,
+		int labelWidth) {
+	const auto available = outerWidth
+		- st::exportSettingPadding.left()
+		- st::exportFileSizePadding.right();
+	return (optionWidth + labelWidth <= available);
 }
 
 } // namespace
@@ -266,7 +250,7 @@ void SettingsWidget::setupOtherOptions(
 void SettingsWidget::setupPathAndFormat(
 		not_null<Ui::VerticalLayout*> container) {
 	if (_singlePeerId != 0) {
-		addFormatAndLocationLabel(container);
+		addFormatAndLocation(container);
 		addLimitsLabel(container);
 		return;
 	}
@@ -325,27 +309,20 @@ void SettingsWidget::addLocationLabel(
 #endif // OS_MAC_STORE
 }
 
-void SettingsWidget::chooseFormat() {
-	const auto shared = std::make_shared<base::weak_qptr<Ui::GenericBox>>();
-	const auto callback = [=](Format format) {
-		changeData([&](Settings &data) {
-			data.format = format;
-		});
-		if (const auto strong = shared->get()) {
-			strong->closeBox();
-		}
-	};
-	auto box = Box(
-		ChooseFormatBox,
-		readData().format,
-		callback);
-	*shared = base::make_weak(box.data());
-	_showBoxCallback(std::move(box));
-}
-
-void SettingsWidget::addFormatAndLocationLabel(
+void SettingsWidget::addFormatAndLocation(
 		not_null<Ui::VerticalLayout*> container) {
-#ifndef OS_MAC_STORE
+#ifdef OS_MAC_STORE
+	container->add(
+		CreateFormatButton(
+			container,
+			value() | rpl::map([](const Settings &data) {
+				return data.format;
+			}) | rpl::distinct_until_changed(),
+			[=](Format format) {
+				changeData([&](Settings &data) { data.format = format; });
+			}),
+		st::exportLocationPadding);
+#else
 	auto pathLink = value() | rpl::map([](const Settings &data) {
 		return data.path;
 	}) | rpl::distinct_until_changed(
@@ -355,41 +332,27 @@ void SettingsWidget::addFormatAndLocationLabel(
 			? u"Downloads/"_q + File::DefaultDownloadPathFolder(_session)
 			: tr::lng_download_path_temp(tr::now)
 			: path;
-		return tr::link(
-			QDir::toNativeSeparators(text),
-			u"internal:edit_export_path"_q);
+		return tr::link(QDir::toNativeSeparators(text));
 	});
-	auto formatLink = value() | rpl::map([](const Settings &data) {
-		return data.format;
-	}) | rpl::distinct_until_changed(
-	) | rpl::map([](Format format) {
-		const auto text = (format == Format::Html)
-			? "HTML"
-			: (format == Format::Json)
-			? "JSON"
-			: tr::lng_export_option_html_and_json(tr::now);
-		return tr::link(text, u"internal:edit_format"_q);
-	});
-	const auto label = container->add(
-		object_ptr<Ui::FlatLabel>(
+	container->add(
+		CreateFormatAndLocation(
 			container,
+			value() | rpl::map([](const Settings &data) {
+				return data.format;
+			}) | rpl::distinct_until_changed(),
 			tr::lng_export_option_format_location(
 				lt_format,
-				std::move(formatLink),
+				rpl::single(tr::marked(QString(QChar(0xFFFC)))),
 				lt_path,
 				std::move(pathLink),
 				tr::marked),
-			st::exportLocationLabel),
+			[=](Format format) {
+				changeData([&](Settings &data) {
+					data.format = format;
+				});
+			},
+			[=] { chooseFolder(); }),
 		st::exportLocationPadding);
-	label->overrideLinkClickHandler([=](const QString &url) {
-		if (url == u"internal:edit_export_path"_q) {
-			chooseFolder();
-		} else if (url == u"internal:edit_format"_q) {
-			chooseFormat();
-		} else {
-			Unexpected("Click handler URL in export limits edit.");
-		}
-	});
 #endif // OS_MAC_STORE
 }
 
@@ -797,14 +760,14 @@ void SettingsWidget::addMediaOptions(
 		container,
 		tr::lng_export_option_gifs(tr::now),
 		MediaType::GIF);
-	addMediaOption(
+	const auto files = addMediaOption(
 		container,
 		tr::lng_export_option_files(tr::now),
 		MediaType::File);
-	addSizeSlider(container);
+	addSizeSlider(container, files);
 }
 
-void SettingsWidget::addMediaOption(
+not_null<Ui::Checkbox*> SettingsWidget::addMediaOption(
 		not_null<Ui::VerticalLayout*> container,
 		const QString &text,
 		MediaType type) {
@@ -825,12 +788,14 @@ void SettingsWidget::addMediaOption(
 			}
 		});
 	}, checkbox->lifetime());
+	return checkbox;
 }
 
 void SettingsWidget::addSizeSlider(
-		not_null<Ui::VerticalLayout*> container) {
-	using namespace rpl::mappers;
-
+		not_null<Ui::VerticalLayout*> container,
+		not_null<Ui::Checkbox*> above) {
+	const auto wrap = container->add(
+		object_ptr<Ui::FixedHeightWidget>(container));
 	const auto slider = container->add(
 		object_ptr<Ui::MediaSlider>(container, st::exportFileSizeSlider),
 		st::exportFileSizePadding);
@@ -852,7 +817,9 @@ void SettingsWidget::addSizeSlider(
 		return data.media.sizeLimit;
 	}) | rpl::on_next([=](int64 sizeLimit) {
 		const auto limit = sizeLimit / kMegabyte;
-		const auto size = QString::number(limit) + " MB";
+		const auto size = QString::number(limit)
+			+ ' '
+			+ tr::lng_size_megabytes(tr::now);
 		const auto text = tr::lng_export_option_size_limit(
 			tr::now,
 			lt_size,
@@ -860,14 +827,31 @@ void SettingsWidget::addSizeSlider(
 		label->setText(text);
 	}, slider->lifetime());
 
+	_sizeLimitExtraHeight = SizeLimitFitsOptionLine(
+		st::exportPanelSize.width(),
+		above->naturalWidth(),
+		label->width())
+		? 0
+		: label->height();
+
 	rpl::combine(
+		container->widthValue(),
 		label->widthValue(),
-		slider->geometryValue(),
-		_2
-	) | rpl::on_next([=](QRect geometry) {
+		slider->geometryValue()
+	) | rpl::on_next([=](int outerWidth, int labelWidth, QRect geometry) {
+		const auto sameLine = SizeLimitFitsOptionLine(
+			outerWidth,
+			above->naturalWidth(),
+			labelWidth);
+		wrap->resize(wrap->width(), sameLine ? 0 : label->height());
 		label->moveToRight(
 			st::exportFileSizePadding.right(),
-			geometry.y() - label->height() - st::exportFileSizeLabelBottom);
+			(sameLine
+				? (geometry.y()
+					- label->height()
+					- st::exportFileSizeLabelBottom)
+				: wrap->y()),
+			outerWidth);
 	}, label->lifetime());
 }
 
@@ -933,6 +917,10 @@ void SettingsWidget::chooseFolder() {
 
 rpl::producer<Settings> SettingsWidget::changes() const {
 	return _changes.events();
+}
+
+int SettingsWidget::sizeLimitExtraHeight() const {
+	return _sizeLimitExtraHeight;
 }
 
 rpl::producer<Settings> SettingsWidget::value() const {

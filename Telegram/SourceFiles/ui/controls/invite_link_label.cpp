@@ -7,12 +7,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/controls/invite_link_label.h"
 
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/labels.h"
+#include "ui/widgets/popup_menu.h"
 #include "ui/painter.h"
 #include "ui/rp_widget.h"
-#include "ui/widgets/labels.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/popup_menu.h"
+
 #include "styles/style_info.h"
+#include "styles/style_layers.h"
 
 namespace Ui {
 
@@ -25,7 +27,9 @@ InviteLinkLabel::InviteLinkLabel(
 	const auto label = CreateChild<FlatLabel>(
 		_outer.get(),
 		std::move(text),
-		createMenu ? st::defaultFlatLabel : st::inviteLinkFieldLabel);
+		createMenu
+			? st::inviteLinkFieldLabelLeft
+			: st::inviteLinkFieldLabel);
 	label->setAttribute(Qt::WA_TransparentForMouseEvents);
 
 	const auto button = createMenu
@@ -35,7 +39,13 @@ InviteLinkLabel::InviteLinkLabel(
 	_outer->widthValue(
 	) | rpl::on_next([=](int width) {
 		const auto margin = st::inviteLinkFieldMargin;
-		const auto labelWidth = width - margin.left() - margin.right();
+		const auto labelWidth = createMenu
+			? (st::boxWideWidth
+				- st::inviteLinkFieldPadding.left()
+				- st::inviteLinkFieldPadding.right()
+				- margin.left()
+				- margin.right())
+			: (width - margin.left() - margin.right());
 		label->resizeToWidth(labelWidth);
 		label->moveToLeft(
 			createMenu
@@ -53,7 +63,7 @@ InviteLinkLabel::InviteLinkLabel(
 		p.setPen(Qt::NoPen);
 		p.setBrush(st::filterInputInactiveBg);
 		{
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.drawRoundedRect(
 				_outer->rect(),
 				st::inviteLinkFieldRadius,

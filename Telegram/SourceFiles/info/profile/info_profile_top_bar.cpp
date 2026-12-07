@@ -7,103 +7,118 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/profile/info_profile_top_bar.h"
 
+#include "api/api_news_feed.h"
 #include "api/api_peer_colors.h"
 #include "api/api_peer_photo.h"
+#include "api/api_statistics.h"
 #include "api/api_user_privacy.h"
 #include "apiwrap.h"
 #include "base/call_delayed.h"
-#include "base/timer_rpl.h"
+#include "base/event_filter.h"
 #include "base/timer.h"
+#include "base/timer_rpl.h"
 #include "base/unixtime.h"
-#include "boxes/peers/edit_peer_info_box.h" // EditPeerInfoBox::Available.
 #include "boxes/peers/edit_forum_topic_box.h"
+#include "boxes/peers/edit_peer_info_box.h" // EditPeerInfoBox::Available.
+#include "boxes/peers/manage_community_box.h"
 #include "boxes/moderate_messages_box.h"
 #include "boxes/report_messages_box.h"
 #include "boxes/star_gift_box.h"
+#include "boxes/sticker_set_box.h"
 #include "calls/calls_instance.h"
 #include "chat_helpers/stickers_lottie.h"
 #include "core/application.h"
 #include "core/shortcuts.h"
 #include "data/components/recent_shared_media_gifts.h"
+#include "data/stickers/data_custom_emoji.h"
+#include "data/data_birthday.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
-#include "data/data_document_media.h"
 #include "data/data_document.h"
+#include "data/data_document_media.h"
 #include "data/data_emoji_statuses.h"
-#include "data/data_forum_topic.h"
 #include "data/data_forum.h"
-#include "data/data_peer_values.h"
+#include "data/data_forum_topic.h"
 #include "data/data_peer.h"
+#include "data/data_peer_values.h"
 #include "data/data_photo.h"
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
 #include "data/data_star_gift.h"
 #include "data/data_stories.h"
 #include "data/data_user.h"
-#include "data/notify/data_notify_settings.h"
-#include "data/notify/data_peer_notify_settings.h"
-#include "data/stickers/data_custom_emoji.h"
+#include "editor/video/video_editor_layer.h"
 #include "editor/photo_editor_common.h"
 #include "editor/photo_editor_layer_widget.h"
 #include "history/history.h"
-#include "info/info_memento.h"
-#include "info/profile/info_profile_badge_tooltip.h"
+#include "info/channel_statistics/boosts/giveaway/boost_badge.h"
+#include "info/channel_statistics/boosts/info_boosts_widget.h"
 #include "info/profile/info_profile_badge.h"
+#include "info/profile/info_profile_birthday_effect.h"
 #include "info/profile/info_profile_cover.h" // LargeCustomEmojiMargins
+#include "info/profile/info_profile_pills.h"
 #include "info/profile/info_profile_status_label.h"
 #include "info/profile/info_profile_top_bar_action_button.h"
 #include "info/profile/info_profile_values.h"
 #include "info/userpic/info_userpic_emoji_builder_common.h"
 #include "info/userpic/info_userpic_emoji_builder_common.h"
 #include "info/userpic/info_userpic_emoji_builder_menu_item.h"
+#include "info/info_memento.h"
 #include "lang/lang_keys.h"
 #include "lottie/lottie_animation.h"
 #include "lottie/lottie_multi_player.h"
 #include "main/main_session.h"
+#include "mainwindow.h"
+#include "media/stories/media_stories_post.h"
 #include "menu/menu_mute.h"
-#include "settings/settings_credits_graphics.h"
-#include "settings/sections/settings_information.h"
 #include "settings/sections/settings_premium.h"
+#include "settings/settings_credits_graphics.h"
+#include "storage/storage_media_prepare.h"
 #include "ui/boxes/show_or_premium_box.h"
-#include "ui/color_contrast.h"
 #include "ui/controls/stars_rating.h"
+#include "ui/controls/swipe_handler.h"
 #include "ui/controls/userpic_button.h"
+#include "ui/effects/animated_string.h"
 #include "ui/effects/animations.h"
-#include "ui/effects/upload_progress_overlay.h"
+#include "ui/effects/numbers_animation.h"
 #include "ui/effects/outline_segments.h"
 #include "ui/effects/round_checkbox.h"
-#include "ui/empty_userpic.h"
+#include "ui/effects/upload_progress_overlay.h"
 #include "ui/layers/generic_box.h"
-#include "ui/painter.h"
 #include "ui/peer/video_userpic_player.h"
-#include "ui/rect.h"
 #include "ui/text/text_utilities.h"
-#include "ui/top_background_gradient.h"
-#include "ui/ui_utility.h"
+#include "ui/toast/toast.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/menu/menu_add_action_callback_factory.h"
 #include "ui/widgets/buttons.h"
+#include "ui/widgets/glare_tooltip.h"
 #include "ui/widgets/horizontal_fit_container.h"
 #include "ui/widgets/labels.h"
-#include "ui/widgets/menu/menu_add_action_callback_factory.h"
+#include "ui/widgets/marquee_label.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/shadow.h"
 #include "ui/widgets/tooltip.h"
 #include "ui/wrap/fade_wrap.h"
+#include "ui/color_contrast.h"
+#include "ui/empty_userpic.h"
+#include "ui/painter.h"
+#include "ui/rect.h"
+#include "ui/top_background_gradient.h"
+#include "ui/ui_utility.h"
 #include "window/themes/window_theme.h"
 #include "window/window_peer_menu.h"
 #include "window/window_session_controller.h"
-#include "ui/text/text_utilities.h"
-#include "ui/toast/toast.h"
-#include "boxes/sticker_set_box.h"
-#include "styles/style_boxes.h"
-#include "styles/style_chat_helpers.h"
+
 #include "styles/style_chat.h"
+#include "styles/style_chat_helpers.h"
 #include "styles/style_info.h"
+#include "styles/style_info_profile_top_bar.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
-#include "styles/style_settings.h"
 
 #include <QtGui/QClipboard>
+#include <QtGui/QDragMoveEvent>
 #include <QtGui/QGuiApplication>
 
 namespace Info::Profile {
@@ -148,11 +163,84 @@ private:
 constexpr auto kWaitBeforeGiftBadge = crl::time(1000);
 constexpr auto kGiftBadgeGlares = 3;
 constexpr auto kMinPatternRadius = 8;
-constexpr auto kMinContrast = 5.5;
 constexpr auto kStoryOutlineFadeEnd = 0.4;
 constexpr auto kStoryOutlineFadeRange = 1. - kStoryOutlineFadeEnd;
+constexpr auto kSwapMoveAmplitude = 0.3;
+constexpr auto kHiddenTopBarActionsPref = "profile-top-bar-hidden-actions"_cs;
 
 using AnimatedPatternPoint = TopBar::AnimatedPatternPoint;
+
+[[nodiscard]] QColor ContentColorOverBackground(const QColor &background) {
+	return Ui::IsLightBackground(background)
+		? QColor(Qt::black)
+		: st::groupCallMembersFg->c;
+}
+
+class BackdropIconButton final : public Ui::IconButton {
+public:
+	using Ui::IconButton::IconButton;
+
+	void setBackdropColor(std::optional<QColor> color);
+
+protected:
+	void paintEvent(QPaintEvent *e) override;
+	void onStateChanged(State was, StateChangeSource source) override;
+
+private:
+	std::optional<QColor> _backdropColor;
+	style::owned_color _rippleColor = style::owned_color(QColor());
+	Ui::Animations::Simple _overAnimation;
+
+};
+
+void BackdropIconButton::setBackdropColor(std::optional<QColor> color) {
+	_backdropColor = color;
+	setIconColorOverride(color);
+	if (color) {
+		_rippleColor.update(anim::with_alpha(
+			*color,
+			st::infoProfileTopBarBackdropRippleOpacity));
+	}
+	setRippleColorOverride(color ? &_rippleColor.color() : nullptr);
+	update();
+}
+
+void BackdropIconButton::paintEvent(QPaintEvent *e) {
+	const auto shown = _backdropColor
+		? _overAnimation.value(isOver() ? 1. : 0.)
+		: 0.;
+	if (shown > 0.) {
+		auto p = QPainter(this);
+		auto hq = PainterHighQualityEnabler(p);
+		p.setOpacity(shown);
+		p.setPen(Qt::NoPen);
+		p.setBrush(_rippleColor.color());
+		p.drawEllipse(QRect(
+			st().rippleAreaPosition,
+			QSize(st().rippleAreaSize, st().rippleAreaSize)));
+	}
+	Ui::IconButton::paintEvent(e);
+}
+
+void BackdropIconButton::onStateChanged(
+		State was,
+		StateChangeSource source) {
+	Ui::IconButton::onStateChanged(was, source);
+
+	const auto over = isOver();
+	if (over != ((was & StateFlag::Over) != 0)) {
+		_overAnimation.start(
+			[=] { update(); },
+			over ? 0. : 1.,
+			over ? 1. : 0.,
+			st::universalDuration);
+	}
+}
+
+[[nodiscard]] not_null<BackdropIconButton*> Backdrop(
+		not_null<Ui::IconButton*> button) {
+	return static_cast<BackdropIconButton*>(button.get());
+}
 
 struct PatternColors {
 	QColor patternColor;
@@ -253,6 +341,36 @@ struct PatternColors {
 	return points;
 }
 
+Ui::RpWidget *SetupTabBarBackground(
+		not_null<Ui::FadeWrap<Ui::RpWidget>*> bar,
+		const style::color &bg,
+		const bool &roundEdges) {
+	bar->setDuration(st::infoTopBarDuration);
+	bar->toggle(false, anim::type::instant);
+
+	const auto inner = bar->entity();
+	inner->paintRequest(
+	) | rpl::on_next([=, &bg, &roundEdges] {
+		auto p = QPainter(inner);
+		auto hq = PainterHighQualityEnabler(p);
+		const auto radius = roundEdges ? st::boxRadius : 0;
+		p.setPen(Qt::NoPen);
+		p.setBrush(bg);
+		p.drawRoundedRect(
+			inner->rect() + QMargins(0, 0, 0, radius),
+			radius,
+			radius);
+		const auto line = st::lineWidth;
+		p.fillRect(
+			0,
+			inner->height() - line,
+			inner->width(),
+			line,
+			st::shadowFg);
+	}, inner->lifetime());
+	return inner;
+}
+
 } // namespace
 
 TopBar::TopBar(
@@ -267,6 +385,7 @@ TopBar::TopBar(
 , _wrap(std::move(descriptor.wrap))
 , _st(st::infoTopBar)
 , _source(descriptor.source)
+, _savedMessages(_key.savedMessages() != nullptr)
 , _badgeTooltipHide(
 	std::make_unique<base::Timer>([=] { hideBadgeTooltip(); }))
 , _botVerify(std::make_unique<Badge>(
@@ -279,7 +398,9 @@ TopBar::TopBar(
 		return controller->isGifPausedAtLeastFor(
 			Window::GifPauseReason::Layer);
 	})))
-, _badgeContent(BadgeContentForPeer(_peer))
+, _badgeContent(_savedMessages
+	? rpl::producer<Badge::Content>(rpl::single(Badge::Content()))
+	: BadgeContentForPeer(_peer))
 , _gifPausedChecker([=, controller = descriptor.controller] {
 	return controller->isGifPausedAtLeastFor(Window::GifPauseReason::Layer);
 })
@@ -297,12 +418,14 @@ TopBar::TopBar(
 	VerifiedContentForPeer(_peer),
 	nullptr,
 	_gifPausedChecker))
-, _hasActions(descriptor.source != Source::Stories
+, _hasActions(!_savedMessages
 	&& descriptor.source != Source::Preview
 	&& (_wrap.current() != Wrap::Side || !_peer->isNotificationsUser()))
 , _minForProgress([&] {
 	QWidget::setMinimumHeight(st::infoLayerTopBarHeight);
-	QWidget::setMaximumHeight(_hasActions
+	QWidget::setMaximumHeight(_savedMessages
+		? st::infoLayerTopBarHeight
+		: _hasActions
 		? st::infoProfileTopBarHeightMax
 		: st::infoProfileTopBarNoActionsHeightMax);
 	return QWidget::minimumHeight()
@@ -311,7 +434,7 @@ TopBar::TopBar(
 			: st::infoProfileTopBarActionButtonsHeight);
 }())
 , _title(this, nameValue(), _st.title)
-, _starsRating(_peer->isUser()
+, _starsRating((_peer->isUser() && !_savedMessages)
 	? std::make_unique<Ui::StarsRating>(
 		this,
 		descriptor.controller->uiShow(),
@@ -323,6 +446,7 @@ TopBar::TopBar(
 	: nullptr)
 , _status(this, QString(), statusStyle())
 , _statusLabel(std::make_unique<StatusLabel>(_status.data(), _peer))
+, _customStatus(std::move(descriptor.customStatus))
 , _showLastSeen(
 	this,
 	object_ptr<Ui::RoundButton>(
@@ -361,7 +485,9 @@ TopBar::TopBar(
 	return owned;
 }())
 , _backToggles(std::move(descriptor.backToggles)) {
+	setObjectName(u"profileTopBar"_q);
 	_peer->updateFull();
+	_communityEffect = (_source == Source::Community);
 	if (const auto broadcast = _peer->monoforumBroadcast()) {
 		broadcast->updateFull();
 	}
@@ -380,6 +506,15 @@ TopBar::TopBar(
 				: std::make_shared<Info::Memento>(shown, section));
 		});
 	}
+	_statusLabel->setHiddenLinkCallback([=] {
+		controller->showToast(Ui::Toast::Config{
+			.title = tr::lng_community_hidden_chat_title(tr::now),
+			.text = tr::lng_community_hidden_chat_about(
+				tr::now,
+				tr::marked),
+			.icon = &st::infoStatusHiddenToastIcon,
+		});
+	});
 	if (!_peer->isMegagroup() && !_topic) {
 		setupStatusWithRating();
 	}
@@ -388,15 +523,11 @@ TopBar::TopBar(
 		setupShowLastSeen(controller);
 	}
 
-	_peer->session().changes().peerFlagsValue(
-		_peer,
-		Data::PeerUpdate::Flag::OnlineStatus | Data::PeerUpdate::Flag::Members
-	) | rpl::on_next([=] {
-		_statusLabel->refresh();
-	}, lifetime());
+	bindStatus();
+	setupPills(controller, std::move(descriptor.showSavedMusic));
 
-	_title->setSelectable(true);
 	_title->setContextCopyText(tr::lng_profile_copy_fullname(tr::now));
+	_title->setSelectable(true);
 
 	auto badgeUpdates = rpl::producer<rpl::empty_value>();
 	if (_badge) {
@@ -429,16 +560,40 @@ TopBar::TopBar(
 		updateLabelsPosition();
 	}, _title->lifetime());
 
+	_boostsApi = lifetime().make_state<Api::Boosts>(_peer);
 	setupUniqueBadgeTooltip();
 	setupButtons(controller, descriptor.source);
-	setupUserpicButton(controller);
-	if (_hasActions) {
-		_peer->session().changes().peerFlagsValue(
-			_peer,
-			Data::PeerUpdate::Flag::FullInfo
-				| Data::PeerUpdate::Flag::ChannelAmIn
+	setupSwipeBack(controller);
+	auto chooseProfilePhoto = setupUserpicButton(controller);
+	if (_hasActions && _source == Source::Stories) {
+		setupMyProfileActions(
+			controller,
+			std::move(chooseProfilePhoto));
+	} else if (_hasActions) {
+		rpl::merge(
+			_peer->session().changes().peerFlagsValue(
+				_peer,
+				Data::PeerUpdate::Flag::FullInfo
+					| Data::PeerUpdate::Flag::ChannelAmIn
+			) | rpl::to_empty,
+			Api::NewsAvailableValue(&_peer->session())
+				| rpl::skip(1)
+				| rpl::filter([=] { return _peer->isBroadcast(); })
+				| rpl::to_empty
 		) | rpl::on_next([=] {
 			setupActions(controller);
+		}, lifetime());
+	}
+	if (_source == Source::Community) {
+		Shortcuts::Requests(
+		) | rpl::filter([=] {
+			return Core::App().activeWindow() == &controller->window();
+		}) | rpl::on_next([=](not_null<Shortcuts::Request*> request) {
+			using Command = Shortcuts::Command;
+			request->check(Command::Search, 1) && request->handle([=] {
+				searchInCommunity(controller);
+				return true;
+			});
 		}, lifetime());
 	}
 	setupStoryOutline();
@@ -447,9 +602,15 @@ TopBar::TopBar(
 			_topic,
 			_gifPausedChecker,
 			[=] { update(); });
-	} else {
+	} else if (!_savedMessages) {
 		updateVideoUserpic();
 	}
+	rpl::merge(
+		windowActiveValue() | rpl::to_empty,
+		descriptor.controller->gifPauseLevelChanged()
+	) | rpl::on_next([=] {
+		update();
+	}, lifetime());
 
 	rpl::merge(
 		style::PaletteChanged(),
@@ -489,11 +650,39 @@ TopBar::TopBar(
 		descriptor.showFinished
 	) | rpl::take(1) | rpl::on_next([=] {
 		setupPinnedToTopGifts(controller);
+		setupBirthdayEffect();
 	}, lifetime());
 
 	if (_forumButton) {
 		_forumButton->show();
 	}
+}
+
+void TopBar::setupBirthdayEffect() {
+	const auto user = _peer->asUser();
+	if (!user || !Data::IsBirthdayToday(user->birthday())) {
+		return;
+	} else if (_wrap.current() == Wrap::Side) {
+		return;
+	}
+	const auto container = static_cast<Ui::RpWidget*>(parentWidget());
+	if (!container) {
+		return;
+	}
+	StartProfileBirthdayEffect(
+		container,
+		user,
+		[weak = base::make_weak(this)] {
+			const auto strong = weak.get();
+			if (!strong) {
+				return QRect();
+			}
+			const auto geometry = strong->userpicGeometry();
+			return QRect(
+				strong->mapToParent(geometry.topLeft()),
+				geometry.size());
+		},
+		_gifPausedChecker);
 }
 
 void TopBar::adjustColors(const std::optional<QColor> &edgeColor) {
@@ -511,6 +700,12 @@ void TopBar::adjustColors(const std::optional<QColor> &edgeColor) {
 		: shouldOverrideTitle
 		? std::optional<QColor>(st::groupCallMembersFg->c)
 		: std::nullopt);
+	_tabSubtitleOverride = collectible
+		? collectible->textColor
+		: shouldOverrideStatus
+		? std::optional<QColor>(st::groupCallVideoSubTextFg->c)
+		: std::nullopt;
+	update();
 	if (_showLastSeen->toggled()) {
 		if (shouldOverrideTitle) {
 			const auto st = mapActionStyle(edgeColor);
@@ -523,6 +718,8 @@ void TopBar::adjustColors(const std::optional<QColor> &edgeColor) {
 	}
 	{
 		const auto membersLinkCallback = _statusLabel->membersLinkCallback();
+		const auto hiddenLinkCallback = _statusLabel->hiddenLinkCallback();
+		const auto onlineCount = _statusLabel->onlineCount();
 		{
 			_statusLabel = nullptr;
 			delete _status.release();
@@ -548,12 +745,28 @@ void TopBar::adjustColors(const std::optional<QColor> &edgeColor) {
 		}, _status->lifetime());
 		_statusLabel = std::make_unique<StatusLabel>(_status.data(), _peer);
 		_statusLabel->setMembersLinkCallback(membersLinkCallback);
+		_statusLabel->setHiddenLinkCallback(hiddenLinkCallback);
+		if (_customStatus) {
+			rpl::duplicate(
+				_customStatus
+			) | rpl::on_next([=](TextWithEntities text) {
+				_status->setMarkedText(std::move(text));
+				updateStatusPosition(_progress.current());
+			}, _status->lifetime());
+		}
 		_status->setTextColorOverride(collectible
 			? collectible->textColor
 			: shouldOverrideStatus
 			? std::optional<QColor>(st::groupCallVideoSubTextFg->c)
 			: std::nullopt);
-		_statusLabel->setColorized(!shouldOverrideStatus);
+		if (!_customStatus) {
+			// For the custom status the text is driven by the producer
+			// bound above, so let StatusLabel::refresh() (called from
+			// setColorized) overwrite _status only when there is no custom
+			// status.
+			_statusLabel->setColorized(!shouldOverrideStatus);
+			_statusLabel->setOnlineCount(onlineCount);
+		}
 	}
 
 	const auto shouldOverrideBadges = shouldOverride(
@@ -639,6 +852,10 @@ void TopBar::updateCollectibleStatus() {
 		}
 		return std::nullopt;
 	}();
+	// Updating one badge can relayout neighbors that still use the old styles.
+	const auto oldBotVerifySt = std::move(_botVerifySt);
+	const auto oldBadgeSt = std::move(_badgeSt);
+	const auto oldVerifiedSt = std::move(_verifiedSt);
 	if (verifiedFg) {
 		const auto copyStVerified = [&](const style::InfoPeerBadge &st) {
 			auto result = std::make_unique<style::InfoPeerBadge>(
@@ -672,6 +889,195 @@ void TopBar::updateCollectibleStatus() {
 		: std::nullopt);
 }
 
+void TopBar::finalizeActions(
+		const std::vector<not_null<TopBarActionButton*>> &buttons) {
+	_actionsShadow = base::make_unique_q<Ui::RpWidget>(this);
+	const auto shadowRaw = _actionsShadow.get();
+	shadowRaw->setAttribute(Qt::WA_TransparentForMouseEvents);
+	const auto shadow = shadowRaw->lifetime().make_state<Ui::BoxShadow>(
+		st::infoProfileTopBarActionButtonShadow);
+	const auto shadowShown = shadowRaw->lifetime().make_state<bool>(
+		false);
+	const auto extend = Ui::BoxShadow::ExtendFor(
+		st::infoProfileTopBarActionButtonShadow);
+	shadowRaw->paintRequest() | rpl::on_next([=] {
+		if (!*shadowShown) {
+			return;
+		}
+		const auto full = st::infoProfileTopBarActionButtonSize;
+		const auto progress = std::clamp(
+			float64(_actions->height()) / full,
+			0.,
+			1.);
+		if (progress <= 0.) {
+			return;
+		}
+		auto p = QPainter(shadowRaw);
+		const auto opacity = shadow->opacity() * progress;
+		for (const auto &button : buttons) {
+			const auto buttonRect = button->geometry().translated(
+				extend.left(),
+				extend.top());
+			shadow->paint(p, buttonRect, st::boxRadius, opacity);
+		}
+	}, shadowRaw->lifetime());
+
+	style::PaletteChanged(
+	) | rpl::on_next([=] {
+		const auto current = _edgeColor.current();
+		_edgeColor.force_assign(current);
+	}, _actions->lifetime());
+	_edgeColor.value() | rpl::map([=](std::optional<QColor> c) {
+		return mapActionStyle(c);
+	}) | rpl::on_next([=](
+			TopBarActionButtonStyle st) {
+		for (const auto &button : buttons) {
+			button->setStyle(st);
+		}
+		*shadowShown = st.shadowColor.has_value();
+		shadowRaw->update();
+	}, _actions->lifetime());
+	const auto padding = st::infoProfileTopBarActionButtonsPadding;
+	rpl::combine(
+		sizeValue(),
+		_pillsReserve.value()
+	) | rpl::on_next([=](const QSize &size, int reserve) {
+		const auto ratio = float64(size.height())
+			/ (st::infoProfileTopBarActionButtonsHeight
+				+ st::infoLayerTopBarHeight);
+		const auto h = st::infoProfileTopBarActionButtonSize;
+		const auto resultHeight = (ratio >= 1.)
+			? h
+			: (ratio <= 0.5)
+			? 0
+			: int(h * (ratio - 0.5) / 0.5);
+		const auto progress = progressForHeight(size.height());
+		const auto bottom = size.height()
+			- padding.bottom()
+			- int(base::SafeRound(reserve * progress));
+		_actions->setGeometry(
+			padding.left(),
+			bottom - resultHeight,
+			size.width() - rect::m::sum::h(padding),
+			resultHeight);
+		if (_pills) {
+			_pills->place(bottom + st::infoProfileTopBarPillsSkip, progress);
+		}
+	}, _actions->lifetime());
+	_actions->geometryValue() | rpl::on_next([=](QRect geometry) {
+		shadowRaw->setGeometry(geometry.marginsAdded(extend));
+		shadowRaw->update();
+	}, shadowRaw->lifetime());
+	shadowRaw->show();
+	_actions->show();
+	_actions->raise();
+	shadowRaw->stackUnder(_actions.get());
+}
+
+void TopBar::setupStoryDrop(
+		not_null<TopBarActionButton*> button,
+		not_null<Window::SessionController*> controller) {
+	const auto peer = _peer;
+	const auto accepts = [=](not_null<const QMimeData*> data) {
+		return !button->isDisabled()
+			&& Storage::IsAcceptableStoryDragState(
+				Storage::ComputeMimeDataState(data));
+	};
+	button->setAcceptDrops(true);
+	base::install_event_filter(button, [=](not_null<QEvent*> e) {
+		if (e->type() == QEvent::DragEnter
+			|| e->type() == QEvent::DragMove) {
+			const auto event = static_cast<QDragMoveEvent*>(e.get());
+			const auto over = accepts(event->mimeData());
+			button->setDragHover(over);
+			if (over) {
+				event->setDropAction(Qt::CopyAction);
+				event->accept();
+			} else {
+				event->ignore();
+			}
+			return base::EventFilterResult::Cancel;
+		} else if (e->type() == QEvent::DragLeave) {
+			button->setDragHover(false);
+			return base::EventFilterResult::Cancel;
+		} else if (e->type() == QEvent::Drop) {
+			const auto event = static_cast<QDropEvent*>(e.get());
+			button->setDragHover(false);
+			if (!accepts(event->mimeData())) {
+				event->ignore();
+				return base::EventFilterResult::Cancel;
+			}
+			event->setDropAction(Qt::CopyAction);
+			event->accept();
+			::Media::Stories::PostStoryWithMimeData(
+				controller,
+				peer,
+				event->mimeData());
+			controller->widget()->raise();
+			controller->widget()->activateWindow();
+			return base::EventFilterResult::Cancel;
+		}
+		return base::EventFilterResult::Continue;
+	});
+}
+
+void TopBar::openBoostsSectionForStory(
+		not_null<Window::SessionController*> controller) {
+	const auto peer = _peer;
+	if (_boostsStatus) {
+		_storyBoostsLoading = false;
+		controller->showSection(
+			Info::Boosts::MakeForStory(peer, *_boostsStatus));
+		return;
+	}
+	_boostsApi->request(
+	) | rpl::on_error_done(
+		[=](const QString &) {
+			_storyBoostsLoading = false;
+			controller->showSection(
+				Info::Boosts::MakeForStory(peer));
+		},
+		[=] {
+			auto status = _boostsApi->boostStatus();
+			const auto complete = !status.link.isEmpty();
+			if (complete) {
+				_boostsStatus = std::move(status);
+			}
+			_storyBoostsLoading = false;
+			controller->showSection(complete
+				? Info::Boosts::MakeForStory(
+					peer,
+					*_boostsStatus)
+				: Info::Boosts::MakeForStory(peer));
+		},
+		lifetime());
+}
+
+void TopBar::searchInCommunity(
+		not_null<Window::SessionController*> controller) {
+	const auto channel = _peer->asChannel();
+	if (!channel) {
+		return;
+	}
+	const auto history = channel->owner().history(channel);
+	controller->hideLayer();
+	controller->hideSpecialLayer();
+	controller->searchInChat(history);
+}
+
+bool TopBarActionHidden(TopBarAction action) {
+	return (Core::App().settings().readPref<quint64>(kHiddenTopBarActionsPref)
+		& static_cast<quint64>(action)) != 0;
+}
+
+void SetTopBarActionHidden(TopBarAction action, bool hidden) {
+	auto &settings = Core::App().settings();
+	auto flags = settings.readPref<quint64>(kHiddenTopBarActionsPref);
+	const auto bit = static_cast<quint64>(action);
+	flags = hidden ? (flags | bit) : (flags & ~bit);
+	settings.writePref<quint64>(kHiddenTopBarActionsPref, flags);
+}
+
 void TopBar::setupActions(not_null<Window::SessionController*> controller) {
 	const auto peer = _peer;
 	const auto user = peer->asUser();
@@ -680,6 +1086,48 @@ void TopBar::setupActions(not_null<Window::SessionController*> controller) {
 	const auto topic = _key.topic();
 	const auto sublist = _key.sublist();
 	const auto isSide = (_wrap.current() == Wrap::Side);
+	const auto canAddStory = [=] {
+		return !topic
+			&& !sublist
+			&& channel
+			&& channel->amIn()
+			&& !channel->isMonoforum()
+			&& ::Media::Stories::CanPostStory(peer);
+	};
+
+	if (_source == Source::Community) {
+		_actions = base::make_unique_q<Ui::HorizontalFitContainer>(
+			this,
+			st::infoProfileTopBarActionButtonsSpace);
+		auto buttons = std::vector<not_null<TopBarActionButton*>>();
+		if (channel && channel->canEditInformation()) {
+			const auto manage = Ui::CreateChild<TopBarActionButton>(
+				this,
+				tr::lng_profile_action_short_manage(tr::now),
+				st::infoProfileTopBarActionManage);
+			manage->setClickedCallback([=] {
+				ShowManageCommunityBox(controller, channel);
+			});
+			manage->setAccessibleName(
+				tr::lng_profile_action_short_manage(tr::now));
+			buttons.push_back(manage);
+			_actions->add(manage);
+		}
+		if (channel) {
+			const auto search = Ui::CreateChild<TopBarActionButton>(
+				this,
+				tr::lng_dlg_filter(tr::now),
+				st::infoProfileTopBarActionSearch);
+			search->setClickedCallback([=] {
+				searchInCommunity(controller);
+			});
+			search->setAccessibleName(tr::lng_dlg_filter(tr::now));
+			buttons.push_back(search);
+			_actions->add(search);
+		}
+		finalizeActions(buttons);
+		return;
+	}
 
 	auto buttons = std::vector<not_null<TopBarActionButton*>>();
 	_actions = base::make_unique_q<Ui::HorizontalFitContainer>(
@@ -712,38 +1160,7 @@ void TopBar::setupActions(not_null<Window::SessionController*> controller) {
 	};
 	const auto guard = gsl::finally([&] {
 		addMore();
-		style::PaletteChanged(
-		) | rpl::on_next([=] {
-			const auto current = _edgeColor.current();
-			_edgeColor.force_assign(current);
-		}, _actions->lifetime());
-		_edgeColor.value() | rpl::map([=](std::optional<QColor> c) {
-			return mapActionStyle(c);
-		}) | rpl::on_next([=](
-				TopBarActionButtonStyle st) {
-			for (const auto &button : buttons) {
-				button->setStyle(st);
-			}
-		}, _actions->lifetime());
-		const auto padding = st::infoProfileTopBarActionButtonsPadding;
-		sizeValue() | rpl::on_next([=](const QSize &size) {
-			const auto ratio = float64(size.height())
-				/ (st::infoProfileTopBarActionButtonsHeight
-					+ st::infoLayerTopBarHeight);
-			const auto h = st::infoProfileTopBarActionButtonSize;
-			const auto resultHeight = (ratio >= 1.)
-				? h
-				: (ratio <= 0.5)
-				? 0
-				: int(h * (ratio - 0.5) / 0.5);
-			_actions->setGeometry(
-				padding.left(),
-				size.height() - resultHeight - padding.bottom(),
-				size.width() - rect::m::sum::h(padding),
-				resultHeight);
-		}, _actions->lifetime());
-		_actions->show();
-		_actions->raise();
+		finalizeActions(buttons);
 	});
 	if (user) {
 		const auto message = Ui::CreateChild<TopBarActionButton>(
@@ -759,16 +1176,24 @@ void TopBar::setupActions(not_null<Window::SessionController*> controller) {
 		buttons.push_back(message);
 		_actions->add(message);
 	}
-	const auto canJoin = (!sublist && !topic && channel && !channel->amIn());
+	const auto notInChats = !sublist && !topic && channel && !channel->amIn();
+	const auto news = notInChats && Api::UsesNewsSubscription(channel);
+	const auto canJoin = notInChats && !(news && channel->inNews());
 	if (canJoin) {
+		const auto text = news
+			? tr::lng_profile_action_short_add_to_news(tr::now)
+			: tr::lng_profile_action_short_join(tr::now);
 		const auto join = Ui::CreateChild<TopBarActionButton>(
 			this,
-			tr::lng_profile_action_short_join(tr::now),
+			text,
 			st::infoProfileTopBarActionJoin);
 		join->setClickedCallback([=] {
-			channel->session().api().joinChannel(channel);
+			using Mode = ApiWrap::JoinChannelMode;
+			channel->session().api().joinChannel(
+				channel,
+				news ? Mode::News : Mode::Chats);
 		});
-		join->setAccessibleName(tr::lng_profile_action_short_join(tr::now));
+		join->setAccessibleName(text);
 		buttons.push_back(join);
 		_actions->add(join);
 	} else if (const auto channel = peer->monoforumBroadcast()) {
@@ -817,38 +1242,26 @@ void TopBar::setupActions(not_null<Window::SessionController*> controller) {
 		notifications->finishAnimating();
 
 		notifications->setAcceptBoth();
-		const auto notifySettings = &peer->owner().notifySettings();
-			MuteMenu::SetupMuteMenu(
-				notifications,
-				notifications->clicks(
-				) | rpl::filter([=](Qt::MouseButton button) {
-					if (button == Qt::RightButton) {
-						return true;
-					}
-					const auto topic = topicRootId
-						? peer->forumTopicFor(topicRootId)
-						: nullptr;
-					Assert(!topicRootId || topic != nullptr);
-					const auto is = topic
-						? notifySettings->isMuted(topic)
-						: notifySettings->isMuted(peer);
-					if (is) {
-						if (topic) {
-							notifySettings->update(topic, { .unmute = true });
-						} else {
-							notifySettings->update(peer, { .unmute = true });
-						}
-						return false;
-					} else {
-						return true;
-					}
-				}) | rpl::to_empty,
-				makeThread,
-				controller->uiShow(),
-				[=, skip = st::infoProfileTopBarActionMenuSkip] {
-					return notifications->mapToGlobal(
-						QPoint(0, notifications->height() + skip));
-				});
+		notifications->clicks(
+		) | rpl::filter([](Qt::MouseButton button) {
+			return (button == Qt::LeftButton);
+		}) | rpl::on_next([=] {
+			if (const auto thread = makeThread()) {
+				MuteMenu::ToggleMuteForever(thread);
+			}
+		}, notifications->lifetime());
+		MuteMenu::SetupMuteMenu(
+			notifications,
+			notifications->clicks(
+			) | rpl::filter([](Qt::MouseButton button) {
+				return (button == Qt::RightButton);
+			}) | rpl::to_empty,
+			makeThread,
+			controller->uiShow(),
+			[=, skip = st::infoProfileTopBarActionMenuSkip] {
+				return notifications->mapToGlobal(
+					QPoint(0, notifications->height() + skip));
+			});
 		buttons.push_back(notifications);
 		_actions->add(notifications);
 		_edgeColor.value() | rpl::on_next([=](
@@ -857,6 +1270,62 @@ void TopBar::setupActions(not_null<Window::SessionController*> controller) {
 				? (const style::color*)(nullptr)
 				: &st::windowBoldFg);
 		}, notifications->lifetime());
+	}
+	if (canAddStory() && !TopBarActionHidden(TopBarAction::AddStory)) {
+		const auto story = Ui::CreateChild<TopBarActionButton>(
+			this,
+			tr::lng_story_add_button(tr::now),
+			st::infoProfileTopBarActionStory);
+		const auto loading = Info::Statistics::InfiniteRadialAnimationWidget(
+			story,
+			st::infoProfileTopBarActionButtonIconSize,
+			&st::editStickerSetNameLoading);
+		Info::Statistics::AddChildToWidgetCenter(story, loading);
+		loading->showOn(_storyBoostsLoading.value());
+		_storyBoostsLoading.value(
+		) | rpl::on_next([=](bool value) {
+			story->setDisabled(value);
+		}, story->lifetime());
+		story->setClickedCallback([=, window = controller] {
+			::Media::Stories::PostStory(window, peer, {
+				.setLoading = crl::guard(this, [=](bool value) {
+					_storyBoostsLoading = value;
+				}),
+				.openBoosts = crl::guard(this, [=] {
+					openBoostsSectionForStory(window);
+				}),
+			});
+		});
+		story->setAccessibleName(tr::lng_story_add_button(tr::now));
+		setupStoryDrop(story, controller);
+		story->setAcceptBoth();
+		story->clicks(
+		) | rpl::filter([](Qt::MouseButton button) {
+			return (button == Qt::RightButton);
+		}) | rpl::on_next([=] {
+			auto context = base::make_unique_q<Ui::PopupMenu>(
+				this,
+				st::popupMenuWithIcons);
+			context->addAction(
+				tr::lng_translate_menu_hide(tr::now),
+				[=] {
+					SetTopBarActionHidden(TopBarAction::AddStory, true);
+					InvokeQueued(this, [=] { setupActions(controller); });
+				},
+				&st::menuIconStealth);
+			_actionContextMenu = std::move(context);
+			_actionContextMenu->setForcedOrigin(
+				Ui::PanelAnimation::Origin::TopLeft);
+			const auto extend = Ui::BoxShadow::ExtendFor(
+				_actionContextMenu->st().shadow);
+			_actionContextMenu->popup(Ui::PopupMenu::ConstrainToParentScreen(
+				_actionContextMenu.get(),
+				story->mapToGlobal(QPoint(
+					-extend.left(),
+					story->height() + st::infoProfileTopBarActionMenuSkip))));
+		}, story->lifetime());
+		buttons.push_back(story);
+		_actions->add(story);
 	}
 	if (chechMax()) {
 		return;
@@ -892,9 +1361,10 @@ void TopBar::setupActions(not_null<Window::SessionController*> controller) {
 					tr::lng_channel_invite_private(tr::now));
 				return;
 			}
-			controller->showPeerHistory(
-				chat,
+			auto params = Window::SectionShow(
 				Window::SectionShow::Way::Forward);
+			params.preferCurrentWindow = true;
+			controller->showPeerHistory(chat, params);
 		});
 		discuss->setAccessibleName(tr::lng_profile_action_short_discuss(tr::now));
 		_actions->add(discuss);
@@ -920,44 +1390,80 @@ void TopBar::setupActions(not_null<Window::SessionController*> controller) {
 			}
 		});
 		manage->setAccessibleName(tr::lng_profile_action_short_manage(tr::now));
+		manage->setAcceptBoth();
+		manage->clicks(
+		) | rpl::filter([](Qt::MouseButton button) {
+			return (button == Qt::RightButton);
+		}) | rpl::on_next([=] {
+			if (!canAddStory()
+				|| !TopBarActionHidden(TopBarAction::AddStory)) {
+				return;
+			}
+			auto context = base::make_unique_q<Ui::PopupMenu>(
+				this,
+				st::popupMenuWithIcons);
+			context->addAction(
+				tr::lng_profile_action_return_story_button(tr::now),
+				[=] {
+					SetTopBarActionHidden(TopBarAction::AddStory, false);
+					InvokeQueued(this, [=] { setupActions(controller); });
+				},
+				&st::menuIconStoryPost);
+			_actionContextMenu = std::move(context);
+			_actionContextMenu->setForcedOrigin(
+				Ui::PanelAnimation::Origin::TopRight);
+			const auto extend = Ui::BoxShadow::ExtendFor(
+				_actionContextMenu->st().shadow);
+			_actionContextMenu->popup(Ui::PopupMenu::ConstrainToParentScreen(
+				_actionContextMenu.get(),
+				manage->mapToGlobal(QPoint(
+					manage->width() + extend.right(),
+					manage->height()
+						+ st::infoProfileTopBarActionMenuSkip))));
+		}, manage->lifetime());
 		buttons.push_back(manage);
 		_actions->add(manage);
 	}
 	if (chechMax()) {
 		return;
 	}
-	{
-		const auto channel = peer->asBroadcast();
-		if (!user && !channel) {
-		} else if (user
-			&& (user->isInaccessible()
-				|| user->isSelf()
-				|| user->isBot()
-				|| user->isServiceUser()
-				|| user->isNotificationsUser()
-				|| user->isRepliesChat()
-				|| user->isVerifyCodes()
-				|| !user->session().premiumCanBuy())) {
-		} else if (channel
-			&& (channel->isForbidden() || !channel->stargiftsAvailable())) {
-		} else {
-			const auto giftButton = Ui::CreateChild<TopBarActionButton>(
-				this,
-				tr::lng_profile_action_short_gift(tr::now),
-				st::infoProfileTopBarActionGift);
-			giftButton->setClickedCallback([=] {
-				Ui::ShowStarGiftBox(controller, peer);
-			});
-			giftButton->setAccessibleName(tr::lng_profile_action_short_gift(tr::now));
-			_actions->add(giftButton);
-			buttons.push_back(giftButton);
-		}
+	if (peer->groupCall()
+		|| (!peer->isUser() && peer->canManageGroupCall())) {
+		const auto broadcast = peer->isBroadcast();
+		const auto text = broadcast
+			? tr::lng_profile_action_short_live_stream(tr::now)
+			: tr::lng_profile_action_short_video_chat(tr::now);
+		const auto liveStream = Ui::CreateChild<TopBarActionButton>(
+			this,
+			text,
+			st::infoProfileTopBarActionLiveStream);
+		liveStream->setClickedCallback([=] {
+			controller->startOrJoinGroupCall(peer);
+		});
+		liveStream->setAccessibleName(text);
+		buttons.push_back(liveStream);
+		_actions->add(liveStream);
+	}
+	if (chechMax()) {
+		return;
+	}
+	if (Ui::CanSendStarGiftTo(peer)) {
+		const auto giftButton = Ui::CreateChild<TopBarActionButton>(
+			this,
+			tr::lng_profile_action_short_gift(tr::now),
+			st::infoProfileTopBarActionGift);
+		giftButton->setClickedCallback([=] {
+			Ui::ShowStarGiftBox(controller, peer);
+		});
+		giftButton->setAccessibleName(tr::lng_profile_action_short_gift(tr::now));
+		_actions->add(giftButton);
+		buttons.push_back(giftButton);
 	}
 	if (chechMax()) {
 		return;
 	}
 	if (!topic
-		&& canJoin
+		&& notInChats
 		&& ((chat && !chat->amCreator() && !chat->hasAdminRights())
 			|| (channel
 				&& !channel->amCreator()
@@ -977,7 +1483,7 @@ void TopBar::setupActions(not_null<Window::SessionController*> controller) {
 	if (chechMax()) {
 		return;
 	}
-	if (!canJoin && !topic && !sublist && (chat || channel)) {
+	if (!notInChats && !topic && !sublist && (chat || channel)) {
 		const auto leaveButton = Ui::CreateChild<TopBarActionButton>(
 			this,
 			tr::lng_profile_action_short_leave(tr::now),
@@ -990,11 +1496,21 @@ void TopBar::setupActions(not_null<Window::SessionController*> controller) {
 	}
 }
 
-void TopBar::setupUserpicButton(
+Fn<void()> TopBar::setupUserpicButton(
 		not_null<Window::SessionController*> controller) {
 	_userpicButton = base::make_unique_q<Userpic>(
 		this,
 		[=] { return _hasStories; });
+
+	if (_savedMessages) {
+		_userpicButton->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+		style::PaletteChanged(
+		) | rpl::on_next([=] {
+			_userpicUniqueKey = InMemoryKey();
+			update();
+		}, lifetime());
+		return nullptr;
+	}
 
 	const auto openPhoto = [=, peer = _peer] {
 		if (const auto id = peer->userpicPhotoId()) {
@@ -1109,6 +1625,28 @@ void TopBar::setupUserpicButton(
 
 	using ChosenType = Ui::UserpicButton::ChosenType;
 
+	const auto chosenMediaCallback = [=](ChosenType type) {
+		return [=](Editor::ProfileMedia &&media) {
+			auto result = Api::PeerPhoto::UserPhoto{
+				.image = std::move(media.image),
+				.video = std::move(media.video),
+			};
+			switch (type) {
+			case ChosenType::Set:
+				_peer->session().api().peerPhoto().upload(
+					_peer,
+					std::move(result));
+				startUploadOverlay();
+				break;
+			case ChosenType::Suggest:
+				_peer->session().api().peerPhoto().suggest(
+					_peer,
+					std::move(result));
+				break;
+			}
+		};
+	};
+
 	const auto choosePhotoCallback = [=](ChosenType type) {
 		return [=](QImage &&image) {
 			auto result = Api::PeerPhoto::UserPhoto{
@@ -1142,6 +1680,8 @@ void TopBar::setupUserpicButton(
 			: (user && !user->isSelf() && !_peer->isBot())
 			? &tr::lng_profile_set_personal_sure
 			: nullptr;
+		const auto useForumShape = (_peer->userpicShape()
+			== Ui::PeerUserpicShape::Forum);
 		return Editor::EditorData{
 			.about = (phrase
 				? (*phrase)(
@@ -1153,8 +1693,14 @@ void TopBar::setupUserpicButton(
 			.confirm = ((type == ChosenType::Suggest)
 				? tr::lng_profile_suggest_button(tr::now)
 				: tr::lng_profile_set_photo_button(tr::now)),
-			.cropType = Editor::EditorData::CropType::Ellipse,
+			.confirmVideo = ((type == ChosenType::Suggest)
+				? tr::lng_profile_suggest_button(tr::now)
+				: tr::lng_profile_video_confirm_button(tr::now)),
+			.cropType = (useForumShape
+				? Editor::EditorData::CropType::RoundedRect
+				: Editor::EditorData::CropType::Ellipse),
 			.keepAspectRatio = true,
+			.forOtherUser = (user && !user->isSelf()),
 		};
 	};
 
@@ -1162,11 +1708,11 @@ void TopBar::setupUserpicButton(
 		base::call_delayed(
 			st::defaultRippleAnimation.hideDuration,
 			crl::guard(this, [=] {
-				Editor::PrepareProfilePhotoFromFile(
+				Editor::PrepareProfileMediaFromFile(
 					this,
 					&controller->window(),
 					editorData(type),
-					choosePhotoCallback(type));
+					chosenMediaCallback(type));
 			}));
 	};
 
@@ -1182,7 +1728,7 @@ void TopBar::setupUserpicButton(
 						&controller->window(),
 						editorData(type),
 						choosePhotoCallback(type),
-						qvariant_cast<QImage>(data->imageData()));
+						QGuiApplication::clipboard()->image());
 				});
 				menu->addAction(
 					std::move(text)(tr::now),
@@ -1199,10 +1745,12 @@ void TopBar::setupUserpicButton(
 				this,
 				st::popupMenuWithIcons);
 
-			(*menu)->addAction(
-				tr::lng_profile_open_photo(tr::now),
-				openPhoto,
-				&st::menuIconPhoto);
+			if (_peer->userpicPhotoId()) {
+				(*menu)->addAction(
+					tr::lng_profile_open_photo(tr::now),
+					openPhoto,
+					&st::menuIconPhoto);
+			}
 
 			if (canReport()) {
 				(*menu)->addAction(
@@ -1258,7 +1806,7 @@ void TopBar::setupUserpicButton(
 						ChosenType::Set,
 						tr::lng_profile_set_photo_for_from_clipboard);
 				}
-				if (controller && isUser) {
+				if (controller) {
 					const auto done = [=](UserpicBuilder::Result data) {
 						auto result = Api::PeerPhoto::UserPhoto{
 							base::take(data.image),
@@ -1272,10 +1820,12 @@ void TopBar::setupUserpicButton(
 					UserpicBuilder::AddEmojiBuilderAction(
 						controller,
 						menu->get(),
-						_peer->session().api().peerPhoto().emojiListValue(
-							Api::PeerPhoto::EmojiListType::Profile),
+						_peer->session().api().peerPhoto().emojiListValue(isUser
+							? Api::PeerPhoto::EmojiListType::Profile
+							: Api::PeerPhoto::EmojiListType::Group),
 						done,
-						false);
+						_peer->userpicShape()
+							== Ui::PeerUserpicShape::Forum);
 				}
 			}
 			if (!(*menu)->empty()) {
@@ -1323,6 +1873,8 @@ void TopBar::setupUserpicButton(
 			}
 		}
 	}, _userpicButton->lifetime());
+
+	return [=] { chooseFile(ChosenType::Set); };
 }
 
 void TopBar::startUploadOverlay() {
@@ -1379,21 +1931,32 @@ void TopBar::setupUniqueBadgeTooltip() {
 		const auto id = (collectible && widget && premium)
 			? collectible->id
 			: uint64();
-		if (_badgeCollectibleId == id) {
+		if (_badgeTooltip && _badgeCollectibleId == id) {
+			if (widget) {
+				_badgeTooltip->trackWidget(widget);
+			}
 			return;
 		}
 		hideBadgeTooltip();
-		if (!collectible || _localCollectible) {
+		if (!id || _localCollectible) {
 			return;
 		}
-		_badgeTooltip = std::make_unique<BadgeTooltip>(
+		_badgeTooltip = std::make_unique<Ui::GlareTooltip>(
 			this,
-			collectible,
-			widget);
+			st::infoGiftTooltip,
+			st::infoGiftTooltipFont,
+			collectible->title,
+			Ui::GlareTooltipColors{
+				.edge = collectible->edgeColor,
+				.center = collectible->centerColor,
+				.rim = collectible->textColor,
+				.text = QColor(255, 255, 255),
+			});
+		_badgeCollectibleId = id;
+		_badgeTooltip->trackWidget(widget);
 		const auto raw = _badgeTooltip.get();
 		raw->fade(true);
-		_badgeTooltipHide->callOnce(kGiftBadgeGlares * raw->glarePeriod()
-			- st::infoGiftTooltip.duration * 1.5);
+		_badgeTooltipHide->callOnce(raw->glaresDuration(kGiftBadgeGlares));
 		raw->setOpacity(_progress.current());
 	}, lifetime());
 
@@ -1404,6 +1967,7 @@ void TopBar::setupUniqueBadgeTooltip() {
 
 void TopBar::hideBadgeTooltip() {
 	_badgeTooltipHide->cancel();
+	_badgeCollectibleId = 0;
 	if (auto old = base::take(_badgeTooltip)) {
 		const auto raw = old.get();
 		_badgeOldTooltips.push_back(std::move(old));
@@ -1416,7 +1980,7 @@ void TopBar::hideBadgeTooltip() {
 			const auto i = ranges::find(
 				_badgeOldTooltips,
 				raw,
-				&std::unique_ptr<BadgeTooltip>::get);
+				&std::unique_ptr<Ui::GlareTooltip>::get);
 			if (i != end(_badgeOldTooltips)) {
 				_badgeOldTooltips.erase(i);
 			}
@@ -1431,6 +1995,59 @@ TopBar::~TopBar() {
 
 rpl::producer<> TopBar::backRequest() const {
 	return _backClicks.events();
+}
+
+void TopBar::setupSwipeBack(
+		not_null<Window::SessionController*> controller) {
+	auto update = [=](Ui::Controls::SwipeContextData data) {
+		if (data.translation > 0) {
+			if (!_swipeBackData.callback) {
+				const auto container = static_cast<Ui::RpWidget*>(
+					parentWidget());
+				_swipeBackData = Ui::Controls::SetupSwipeBack(
+					container ? container : static_cast<Ui::RpWidget*>(this),
+					[]() -> std::pair<QColor, QColor> {
+						return {
+							st::historyForwardChooseBg->c,
+							st::historyForwardChooseFg->c,
+						};
+					});
+			}
+			_swipeBackData.callback(data);
+			return;
+		} else if (_swipeBackData.lifetime) {
+			_swipeBackData = {};
+		}
+	};
+
+	auto init = [=](Ui::Controls::SwipeHandlerInitData data) {
+		if (data.direction != Qt::RightToLeft) {
+			return Ui::Controls::SwipeHandlerFinishData();
+		}
+		auto dismiss = Fn<void()>();
+		if (_back && _back->toggled()) {
+			dismiss = [=] { _backClicks.fire({}); };
+		} else if (_close) {
+			dismiss = (_wrap.current() == Wrap::Side)
+				? Fn<void()>([=] {
+					controller->closeThirdSection();
+				})
+				: Fn<void()>([=] {
+					controller->hideLayer();
+					controller->hideSpecialLayer();
+				});
+		}
+		return dismiss
+			? Ui::Controls::DefaultSwipeBackHandlerFinishData(
+				std::move(dismiss))
+			: Ui::Controls::SwipeHandlerFinishData();
+	};
+
+	Ui::Controls::SetupSwipeHandler({
+		.widget = this,
+		.update = std::move(update),
+		.init = std::move(init),
+	});
 }
 
 void TopBar::setOnlineCount(rpl::producer<int> &&count) {
@@ -1484,9 +2101,21 @@ auto TopBar::effectiveCollectible() const
 		: _peer->emojiStatusId().collectible;
 }
 
-void TopBar::paintEdges(QPainter &p, const QBrush &brush) const {
+bool TopBar::clipTouchesRoundedCorners(const QRect &clip) const {
+	if (!_roundEdges) {
+		return false;
+	}
+	const auto radius = st::boxRadius;
+	return (clip.top() < radius)
+		&& ((clip.left() < radius) || (clip.right() >= width() - radius));
+}
+
+void TopBar::paintEdges(
+		QPainter &p,
+		const QRect &clip,
+		const QBrush &brush) const {
 	const auto r = rect();
-	if (_roundEdges) {
+	if (clipTouchesRoundedCorners(clip)) {
 		auto hq = PainterHighQualityEnabler(p);
 		const auto radius = st::boxRadius;
 		p.setPen(Qt::NoPen);
@@ -1496,15 +2125,15 @@ void TopBar::paintEdges(QPainter &p, const QBrush &brush) const {
 			radius,
 			radius);
 	} else {
-		p.fillRect(r, brush);
+		p.fillRect(r.intersected(clip), brush);
 	}
 }
 
-void TopBar::paintEdges(QPainter &p) const {
+void TopBar::paintEdges(QPainter &p, const QRect &clip) const {
 	if (!_solidBg) {
-		paintEdges(p, st::boxDividerBg);
+		paintEdges(p, clip, st::boxDividerBg);
 	} else {
-		paintEdges(p, *_solidBg);
+		paintEdges(p, clip, *_solidBg);
 	}
 }
 
@@ -1525,8 +2154,14 @@ int TopBar::calculateRightButtonsWidth() const {
 	if (_close) {
 		width += _close->width();
 	}
-	if (_topBarButton) {
-		width += _topBarButton->width();
+	if (_tabMenuToggle && _tabMenuToggle->toggled()) {
+		width += _tabMenuToggle->width();
+	}
+	if (_tabSearchToggle && _tabSearchToggle->toggled()) {
+		width += _tabSearchToggle->width();
+	}
+	if (_tabGroupToggle && _tabGroupToggle->toggled()) {
+		width += _tabGroupToggle->width();
 	}
 	return width;
 }
@@ -1535,16 +2170,46 @@ void TopBar::updateLabelsPosition() {
 	if (width() <= 0) {
 		return;
 	}
-	_progress = [&] {
-		const auto max = QWidget::maximumHeight();
-		const auto min = _minForProgress;
-		const auto p = (max > min)
-			? ((height() - min) / float64(max - min))
-			: 1.;
-		return std::clamp(p, 0., 1.);
-	}();
+	_progress = progressForHeight(height());
 	const auto progressCurrent = _progress.current();
 
+	updateTitlePosition(progressCurrent);
+	updateStatusPosition(progressCurrent);
+
+	if (_badgeTooltip) {
+		_badgeTooltip->setOpacity(progressCurrent);
+	}
+
+	{
+		const auto userpicRect = userpicGeometry();
+		if (_userpicButton) {
+			_userpicButton->setGeometry(userpicGeometry());
+		}
+
+		updateGiftButtonsGeometry(progressCurrent, userpicRect);
+	}
+
+	updateRightButtonsPosition();
+	updateTabSwapVisibility();
+	updateTabSelectionGeometry();
+	updateTabSearchGeometry();
+}
+
+float64 TopBar::progressForHeight(int height) const {
+	const auto max = QWidget::maximumHeight();
+	const auto min = _minForProgress;
+	const auto p = _savedMessages
+		? 0.
+		: (max > min)
+		? ((height - min) / float64(max - min))
+		: 1.;
+	return std::clamp(p, 0., 1.);
+}
+
+void TopBar::updateTitlePosition(float64 progressCurrent) {
+	if (width() <= 0) {
+		return;
+	}
 	const auto rightButtonsWidth = calculateRightButtonsWidth();
 
 	const auto reservedRight = anim::interpolate(
@@ -1577,8 +2242,8 @@ void TopBar::updateLabelsPosition() {
 		- reservedRight
 		- badgesWidth;
 
-	if (titleWidth > 0 && _title->textMaxWidth() > titleWidth) {
-		_title->resizeToWidth(titleWidth);
+	if (titleWidth > 0) {
+		_title->resizeToNaturalWidth(titleWidth);
 	}
 
 	const auto titleTop = anim::interpolate(
@@ -1629,21 +2294,6 @@ void TopBar::updateLabelsPosition() {
 			badgeTop,
 			badgeBottom);
 	}
-
-	updateStatusPosition(progressCurrent);
-
-	if (_badgeTooltip) {
-		_badgeTooltip->setOpacity(progressCurrent);
-	}
-
-	{
-		const auto userpicRect = userpicGeometry();
-		if (_userpicButton) {
-			_userpicButton->setGeometry(userpicGeometry());
-		}
-
-		updateGiftButtonsGeometry(progressCurrent, userpicRect);
-	}
 }
 
 void TopBar::updateStatusPosition(float64 progressCurrent) {
@@ -1673,7 +2323,7 @@ void TopBar::updateStatusPosition(float64 progressCurrent) {
 			(width() - _forumButton->width()) / 2,
 			progressCurrent);
 		_forumButton->moveToLeft(buttonLeft, buttonTop);
-		_forumButton->setVisible(true);
+		_forumButton->setVisible(!tabSwapActive());
 
 		_status->hide();
 		// _starsRating->hide();
@@ -1681,10 +2331,19 @@ void TopBar::updateStatusPosition(float64 progressCurrent) {
 		return;
 	}
 
+	const auto swapProgress = _tabSwapAnimation.value(
+		_tabSwapShown ? 1. : 0.);
+	_status->setOpacity(1. - swapProgress);
+	_status->setVisible(swapProgress < 1.);
+
+	const auto swapShift = int(base::SafeRound(swapProgress
+		* statusStyle().style.font->height
+		* kSwapMoveAmplitude
+		* (_tabSwapShown ? 1. : -1.)));
 	const auto statusTop = anim::interpolate(
 		_st.subtitlePosition.y(),
 		st::infoProfileTopBarStatusTop,
-		progressCurrent);
+		progressCurrent) + swapShift;
 	const auto totalElementsWidth = _status->width()
 		+ (_starsRating ? _starsRating->width() : 0)
 		+ (_showLastSeen->toggled() ? _showLastSeen->width() : 0);
@@ -1701,6 +2360,11 @@ void TopBar::updateStatusPosition(float64 progressCurrent) {
 		* std::clamp((progressCurrent) / 0.15, 0., 1.);
 
 	_status->moveToLeft(statusLeft + statusShift, statusTop);
+	if (_pills && !_hasActions) {
+		_pills->place(
+			statusTop - swapShift + st::infoProfileTopBarBalanceSkip,
+			progressCurrent);
+	}
 
 	if (_showLastSeen->toggled()) {
 		_showLastSeen->moveToLeft(
@@ -1714,6 +2378,563 @@ void TopBar::updateStatusPosition(float64 progressCurrent) {
 			Qt::WA_TransparentForMouseEvents,
 			!progressCurrent);
 	}
+}
+
+void TopBar::bindActiveTab(
+		rpl::producer<TabTopBarBindings> bindings,
+		rpl::producer<bool> docked) {
+	_tabsDocked = std::move(docked);
+	_tabsDocked.changes(
+	) | rpl::on_next([=] {
+		updateLabelsPosition();
+	}, lifetime());
+	std::move(
+		bindings
+	) | rpl::on_next([=](TabTopBarBindings &&value) {
+		applyTabBindings(std::move(value));
+	}, lifetime());
+}
+
+void TopBar::applyTabBindings(TabTopBarBindings &&bindings) {
+	_tabBindingsLifetime.destroy();
+	_tabBindingsActive = bool(bindings.title);
+	if (_tabBindingsActive) {
+		if (!_tabSubtitle) {
+			_tabSubtitle = std::make_unique<Ui::AnimatedString>(
+				statusStyle().style.font,
+				[=] { update(); },
+				Ui::AnimatedString::Options{
+					.splitByWords = true,
+					.duration = st::infoTopBarDuration,
+				});
+			_tabSubtitle->setText(QString(), false);
+		}
+		if (bindings.subtitle) {
+			std::move(
+				bindings.subtitle
+			) | rpl::on_next([=](const TextWithEntities &text) {
+				_tabSubtitleText = text.text;
+				refreshTabSubtitle();
+			}, _tabBindingsLifetime);
+		} else {
+			_tabSubtitleText = QString();
+			refreshTabSubtitle();
+		}
+	} else {
+		_tabSubtitleText = QString();
+		refreshTabSubtitle();
+	}
+	_tabSelectionAction = std::move(bindings.selectionAction);
+	_tabFillMenu = std::move(bindings.fillMenu);
+	if (bindings.selectedItems) {
+		std::move(
+			bindings.selectedItems
+		) | rpl::on_next([=](SelectedItems &&items) {
+			setTabSelectedItems(std::move(items));
+		}, _tabBindingsLifetime);
+	} else {
+		setTabSelectedItems(SelectedItems());
+	}
+	_tabApplySearch = std::move(bindings.applySearchQuery);
+	_tabSearchAvailable = false;
+	hideTabSearch();
+	if (bindings.searchEnabledByContent) {
+		std::move(
+			bindings.searchEnabledByContent
+		) | rpl::on_next([=](bool enabled) {
+			if (_tabSearchAvailable != enabled) {
+				_tabSearchAvailable = enabled;
+				updateTabSwapVisibility();
+			}
+		}, _tabBindingsLifetime);
+	}
+	_tabSetGroup = std::move(bindings.setGroupByRole);
+	_tabGroupActive = false;
+	if (bindings.groupByRoleState) {
+		std::move(
+			bindings.groupByRoleState
+		) | rpl::on_next([=](bool grouped) {
+			_tabGroupActive = grouped;
+			updateTabGroupActive();
+			updateTabSwapVisibility();
+		}, _tabBindingsLifetime);
+	}
+	_tabGroupAvailable = false;
+	if (bindings.groupByRoleAvailable) {
+		std::move(
+			bindings.groupByRoleAvailable
+		) | rpl::on_next([=](bool available) {
+			_tabGroupAvailable = available;
+			updateTabSwapVisibility();
+		}, _tabBindingsLifetime);
+	}
+	updateTabGroupActive();
+	updateTabSwapVisibility();
+}
+
+void TopBar::setupStandaloneGroupControl(
+		rpl::producer<bool> state,
+		rpl::producer<bool> available,
+		rpl::producer<bool> reached,
+		Fn<void(bool)> toggle) {
+	_standaloneGroup = true;
+	_tabSetGroup = std::move(toggle);
+	_tabGroupActive = false;
+	_tabGroupAvailable = false;
+	_standaloneGroupReached = false;
+	std::move(
+		state
+	) | rpl::on_next([=](bool grouped) {
+		_tabGroupActive = grouped;
+		updateTabGroupActive();
+		updateTabSwapVisibility();
+	}, lifetime());
+	std::move(
+		available
+	) | rpl::on_next([=](bool value) {
+		_tabGroupAvailable = value;
+		updateTabSwapVisibility();
+	}, lifetime());
+	std::move(
+		reached
+	) | rpl::on_next([=](bool value) {
+		_standaloneGroupReached = value;
+		updateTabSwapVisibility();
+	}, lifetime());
+	updateTabGroupActive();
+	updateTabSwapVisibility();
+}
+
+bool TopBar::tabSelectionMode() const {
+	return !_tabSelectedItems.list.empty();
+}
+
+void TopBar::setTabSelectedItems(SelectedItems &&items) {
+	_tabSelectedItems = std::move(items);
+	const auto mode = tabSelectionMode();
+	if (mode && !_tabSelectionBar) {
+		createTabSelectionBar();
+	}
+	if (_tabSelectionBar) {
+		if (mode) {
+			updateTabSelectionState();
+			raiseTabSelectionOverlay();
+		}
+		_tabSelectionBar->toggle(mode, anim::type::normal);
+	}
+}
+
+void TopBar::raiseTabSelectionOverlay() {
+	if (!_tabSelectionBar || !tabSelectionMode()) {
+		return;
+	}
+	_tabSelectionBar->raise();
+}
+
+void TopBar::createTabSelectionBar() {
+	_tabSelectionBar.create(
+		this,
+		object_ptr<Ui::RpWidget>(this));
+	const auto bar = _tabSelectionBar.data();
+	const auto inner = SetupTabBarBackground(bar, _st.bg, _roundEdges);
+
+	const auto forwardAction = [=](SelectionAction action) {
+		if (const auto onstack = _tabSelectionAction) {
+			onstack(action);
+		}
+	};
+	_tabSelectionCancel = Ui::CreateChild<Ui::IconButton>(
+		inner,
+		_st.mediaCancel);
+	_tabSelectionCancel->setAccessibleName(
+		tr::lng_context_clear_selection(tr::now));
+	_tabSelectionCancel->clicks(
+	) | rpl::on_next([=] {
+		forwardAction(SelectionAction::Clear);
+	}, _tabSelectionCancel->lifetime());
+
+	_tabSelectionText = Ui::CreateChild<Ui::LabelWithNumbers>(
+		inner,
+		_st.title,
+		_st.titlePosition.y(),
+		Ui::StringWithNumbers());
+	_tabSelectionText->resize(0, QWidget::minimumHeight());
+
+	_tabSelectionForward = Ui::CreateChild<Ui::IconButton>(
+		inner,
+		_st.mediaForward);
+	_tabSelectionForward->setAccessibleName(
+		tr::lng_context_forward_selected(tr::now));
+	_tabSelectionForward->clicks(
+	) | rpl::on_next([=] {
+		forwardAction(SelectionAction::Forward);
+	}, _tabSelectionForward->lifetime());
+
+	_tabSelectionDelete = Ui::CreateChild<Ui::IconButton>(
+		inner,
+		_st.mediaDelete);
+	_tabSelectionDelete->setAccessibleName(
+		tr::lng_context_delete_selected(tr::now));
+	_tabSelectionDelete->clicks(
+	) | rpl::on_next([=] {
+		forwardAction(SelectionAction::Delete);
+	}, _tabSelectionDelete->lifetime());
+
+	_tabSelectionStoryInProfile = Ui::CreateChild<Ui::IconButton>(
+		inner,
+		_st.storiesSave);
+	_tabSelectionStoryInProfile->clicks(
+	) | rpl::on_next([=] {
+		const auto allInProfile = ranges::all_of(
+			_tabSelectedItems.list,
+			&SelectedItem::storyInProfile);
+		forwardAction(allInProfile
+			? SelectionAction::ToggleStoryToArchive
+			: SelectionAction::ToggleStoryToProfile);
+	}, _tabSelectionStoryInProfile->lifetime());
+
+	_tabSelectionStoryPin = Ui::CreateChild<Ui::IconButton>(
+		inner,
+		_st.storiesPin);
+	_tabSelectionStoryPin->clicks(
+	) | rpl::on_next([=] {
+		forwardAction(SelectionAction::ToggleStoryPin);
+	}, _tabSelectionStoryPin->lifetime());
+
+	_tabSelectionCancel->show();
+	_tabSelectionText->show();
+	updateTabSelectionGeometry();
+	bar->raise();
+}
+
+void TopBar::updateTabSelectionState() {
+	Expects(_tabSelectionBar != nullptr);
+
+	const auto &list = _tabSelectedItems.list;
+	const auto canDelete = ranges::all_of(list, &SelectedItem::canDelete);
+	const auto canForward = ranges::all_of(list, &SelectedItem::canForward);
+	const auto canToggleStoryPin = ranges::all_of(
+		list,
+		&SelectedItem::canToggleStoryPin);
+	const auto allInProfile = ranges::all_of(
+		list,
+		&SelectedItem::storyInProfile);
+	const auto canUnpin = ranges::any_of(
+		list,
+		&SelectedItem::canUnpinStory);
+	_tabSelectionText->setValue(_tabSelectedItems.title
+		? _tabSelectedItems.title(int(list.size()))
+		: Ui::StringWithNumbers());
+	_tabSelectionForward->setVisible(canForward);
+	_tabSelectionDelete->setVisible(canDelete);
+	_tabSelectionStoryInProfile->setVisible(canToggleStoryPin);
+	_tabSelectionStoryInProfile->setIconOverride(
+		(allInProfile
+			? &_st.storiesArchive.icon
+			: &_st.storiesSave.icon),
+		(allInProfile
+			? &_st.storiesArchive.iconOver
+			: &_st.storiesSave.iconOver));
+	_tabSelectionStoryInProfile->setAccessibleName(allInProfile
+		? tr::lng_mediaview_archive_story(tr::now)
+		: tr::lng_mediaview_save_to_profile(tr::now));
+	_tabSelectionStoryPin->setVisible(canToggleStoryPin);
+	_tabSelectionStoryPin->setIconOverride(
+		canUnpin ? &_st.storiesUnpin.icon : nullptr,
+		canUnpin ? &_st.storiesUnpin.iconOver : nullptr);
+	_tabSelectionStoryPin->setAccessibleName(canUnpin
+		? tr::lng_context_unpin_from_top(tr::now)
+		: tr::lng_context_pin_to_top(tr::now));
+	updateTabSelectionGeometry();
+}
+
+void TopBar::updateTabSelectionGeometry() {
+	if (!_tabSelectionBar || width() <= 0) {
+		return;
+	}
+	const auto barHeight = QWidget::minimumHeight();
+	const auto inner = _tabSelectionBar->entity();
+	inner->resize(width(), barHeight);
+	_tabSelectionBar->move(0, 0);
+
+	_tabSelectionCancel->moveToLeft(0, 0);
+	auto right = _st.mediaActionsSkip;
+	if (!_tabSelectionDelete->isHidden()) {
+		_tabSelectionDelete->moveToRight(right, 0, inner->width());
+		right += _tabSelectionDelete->width();
+	}
+	if (!_tabSelectionStoryInProfile->isHidden()) {
+		_tabSelectionStoryInProfile->moveToRight(right, 0, inner->width());
+		right += _tabSelectionStoryInProfile->width();
+	}
+	if (!_tabSelectionStoryPin->isHidden()) {
+		_tabSelectionStoryPin->moveToRight(right, 0, inner->width());
+		right += _tabSelectionStoryPin->width();
+	}
+	if (!_tabSelectionForward->isHidden()) {
+		_tabSelectionForward->moveToRight(right, 0, inner->width());
+		right += _tabSelectionForward->width();
+	}
+	const auto left = _tabSelectionCancel->width();
+	const auto available = inner->width() - left - right;
+	if (available > 0) {
+		_tabSelectionText->resizeToNaturalWidth(available);
+		_tabSelectionText->moveToLeft(left, 0);
+	}
+}
+
+void TopBar::showTabSearch() {
+	if (!_tabSearchBar) {
+		_tabSearchBar.create(
+			this,
+			object_ptr<Ui::RpWidget>(this));
+		const auto inner = SetupTabBarBackground(
+			_tabSearchBar.data(),
+			_st.bg,
+			_roundEdges);
+
+		_tabSearchField = Ui::CreateChild<Ui::InputField>(
+			inner,
+			_st.searchRow.field,
+			tr::lng_dlg_filter());
+		_tabSearchField->changes(
+		) | rpl::on_next([=] {
+			if (const auto onstack = _tabApplySearch) {
+				onstack(_tabSearchField->getLastText());
+			}
+		}, _tabSearchField->lifetime());
+
+		const auto cancel = Ui::CreateChild<Ui::IconButton>(
+			inner,
+			st::infoTopBarBlackClose);
+		cancel->setAccessibleName(tr::lng_sr_cancel_search(tr::now));
+		cancel->show();
+		cancel->addClickHandler([=] {
+			cancelTabSearch();
+		});
+		inner->widthValue(
+		) | rpl::on_next([=](int newWidth) {
+			cancel->moveToRight(0, 0, newWidth);
+		}, cancel->lifetime());
+
+		_tabSearchField->show();
+	}
+	_tabSearchShown = true;
+	updateTabSwapVisibility();
+	updateTabSearchGeometry();
+	raiseTabSearchOverlay();
+	_tabSearchBar->toggle(true, anim::type::normal);
+	_tabSearchField->setFocus();
+}
+
+void TopBar::hideTabSearch() {
+	if (!_tabSearchBar || !_tabSearchShown) {
+		_tabSearchShown = false;
+		return;
+	}
+	_tabSearchShown = false;
+	if (_back) {
+		Backdrop(_back->entity())->setBackdropColor(buttonsColorOverride());
+	}
+	if (_tabSearchField->hasFocus()) {
+		setFocus();
+	}
+	_tabSearchField->setText(QString());
+	_tabSearchBar->toggle(false, anim::type::normal);
+}
+
+bool TopBar::cancelTabSearch() {
+	if (!_tabSearchShown) {
+		return false;
+	} else if (!_tabSearchField->getLastText().isEmpty()) {
+		_tabSearchField->setText(QString());
+	} else {
+		hideTabSearch();
+		updateTabSwapVisibility();
+	}
+	return true;
+}
+
+void TopBar::checkBeforeCloseByEscape(Fn<void()> close) {
+	if (!cancelTabSearch()) {
+		close();
+	}
+}
+
+bool TopBar::searchAvailable() const {
+	return _tabSearchShown || (tabSwapActive() && _tabSearchAvailable);
+}
+
+void TopBar::showSearch() {
+	if (_tabSearchShown) {
+		_tabSearchField->setFocus();
+	} else if (tabSwapActive() && _tabSearchAvailable) {
+		showTabSearch();
+	}
+}
+
+void TopBar::raiseTabSearchOverlay() {
+	if (!_tabSearchBar || !_tabSearchShown) {
+		return;
+	}
+	_tabSearchBar->raise();
+	if (_back) {
+		_back->raise();
+		Backdrop(_back->entity())->setBackdropColor(std::nullopt);
+	}
+}
+
+void TopBar::updateTabSearchGeometry() {
+	if (!_tabSearchBar || width() <= 0) {
+		return;
+	}
+	const auto barHeight = QWidget::minimumHeight();
+	const auto inner = _tabSearchBar->entity();
+	inner->resize(width(), barHeight);
+	_tabSearchBar->move(0, 0);
+
+	const auto fieldLeft = titleMostLeft();
+	const auto fieldWidth = width()
+		- fieldLeft
+		- _st.searchRow.fieldCancelSkip;
+	if (fieldWidth > 0) {
+		_tabSearchField->resize(fieldWidth, _tabSearchField->height());
+		_tabSearchField->moveToLeft(
+			fieldLeft,
+			(barHeight - _tabSearchField->height()) / 2);
+	}
+}
+
+void TopBar::refreshTabSubtitle() {
+	if (!_tabSubtitle) {
+		return;
+	}
+	_tabSubtitle->setText(tabSwapActive()
+		? _tabSubtitleText
+		: QString());
+	update();
+}
+
+void TopBar::paintTabSubtitle(QPainter &p) {
+	if (!_tabSubtitle) {
+		return;
+	}
+	const auto color = _tabSubtitleOverride
+		? *_tabSubtitleOverride
+		: statusStyle().textFg->c;
+	_tabSubtitle->draw(
+		p,
+		statusMostLeft(),
+		_st.subtitlePosition.y(),
+		color);
+}
+
+bool TopBar::tabSwapActive() const {
+	return _tabBindingsActive && _tabsDocked.current();
+}
+
+void TopBar::updateTabSwapVisibility() {
+	const auto swap = tabSwapActive();
+	if (!swap) {
+		hideTabSearch();
+	}
+	auto togglesChanged = false;
+	if (_tabMenuToggle) {
+		const auto shown = swap
+			&& !_tabSearchShown
+			&& (_tabFillMenu != nullptr);
+		if (_tabMenuToggle->toggled() != shown) {
+			_tabMenuToggle->toggle(shown, anim::type::normal);
+			togglesChanged = true;
+		}
+	}
+	if (_tabSearchToggle) {
+		const auto shown = swap
+			&& !_tabSearchShown
+			&& _tabSearchAvailable;
+		if (_tabSearchToggle->toggled() != shown) {
+			_tabSearchToggle->toggle(shown, anim::type::normal);
+			togglesChanged = true;
+		}
+	}
+	if (_tabGroupToggle) {
+		const auto reached = _standaloneGroup
+			? _standaloneGroupReached
+			: swap;
+		const auto shown = reached
+			&& !_tabSearchShown
+			&& (_tabSetGroup != nullptr)
+			&& _tabGroupAvailable;
+		if (_tabGroupToggle->toggled() != shown) {
+			if (shown) {
+				updateTabGroupActive();
+			}
+			_tabGroupToggle->toggle(shown, anim::type::normal);
+			togglesChanged = true;
+		}
+	}
+	if (togglesChanged) {
+		updateRightButtonsPosition();
+		updateTitlePosition(_progress.current());
+		updateStatusPosition(_progress.current());
+	}
+	if (!_tabSubtitle && !swap) {
+		return;
+	}
+	if (_tabSwapShown != swap) {
+		_tabSwapShown = swap;
+		_tabSwapAnimation.start(
+			[=] { applyTabSwapProgress(_tabSwapAnimation.value(
+				_tabSwapShown ? 1. : 0.)); },
+			swap ? 0. : 1.,
+			swap ? 1. : 0.,
+			st::infoTopBarDuration,
+			anim::easeOutQuint);
+		refreshTabSubtitle();
+	}
+	applyTabSwapProgress(
+		_tabSwapAnimation.value(_tabSwapShown ? 1. : 0.));
+}
+
+void TopBar::updateRightButtonsPosition() {
+	if (width() <= 0) {
+		return;
+	}
+	auto right = 0;
+	if (_close) {
+		_close->moveToRight(right, 0);
+		right += _close->width();
+	}
+	if (_tabMenuToggle && _tabMenuToggle->toggled()) {
+		_tabMenuToggle->moveToRight(right, 0);
+		right += _tabMenuToggle->width();
+	}
+	if (_tabSearchToggle && _tabSearchToggle->toggled()) {
+		_tabSearchToggle->moveToRight(right, 0);
+		right += _tabSearchToggle->width();
+	}
+	if (_tabGroupToggle && _tabGroupToggle->toggled()) {
+		_tabGroupToggle->moveToRight(right, 0);
+		right += _tabGroupToggle->width();
+	}
+}
+
+void TopBar::updateTabGroupActive() {
+	if (!_tabGroupToggle) {
+		return;
+	}
+	const auto entity = _tabGroupToggle->entity();
+	entity->setForceRippled(false, anim::type::instant);
+	entity->setForceRippled(_tabGroupActive, anim::type::instant);
+}
+
+void TopBar::applyTabSwapProgress(float64 progress) {
+	if (!_forumButton) {
+		_status->setOpacity(1. - progress);
+		_status->setVisible(progress < 1.);
+		updateStatusPosition(_progress.current());
+	}
+	update();
 }
 
 void TopBar::resizeEvent(QResizeEvent *e) {
@@ -1770,12 +2991,28 @@ void TopBar::paintUserpic(QPainter &p, const QRect &geometry) {
 		_topicIconView->paintInRect(p, geometry);
 		return;
 	}
+	if (_savedMessages) {
+		const auto key = InMemoryKey(1, 1);
+		if (_userpicUniqueKey != key) {
+			_userpicUniqueKey = key;
+			_cachedUserpic = Ui::EmptyUserpic::GenerateSavedMessages(
+				st::infoProfileTopBarPhotoSize * style::DevicePixelRatio());
+			_cachedUserpic.setDevicePixelRatio(style::DevicePixelRatio());
+		}
+		auto hq = PainterHighQualityEnabler(p);
+		p.drawImage(geometry, _cachedUserpic);
+		return;
+	}
 	if (_videoUserpicPlayer && _videoUserpicPlayer->ready()) {
 		const auto size = st::infoProfileTopBarPhotoSize;
-		const auto frame = _videoUserpicPlayer->frame(Size(size), _peer);
+		const auto paused = _gifPausedChecker();
+		const auto frame = _videoUserpicPlayer->frame(
+			Size(size),
+			_peer,
+			paused);
 		if (!frame.isNull()) {
+			auto hq = PainterHighQualityEnabler(p);
 			p.drawImage(geometry, frame);
-			update();
 			return;
 		}
 	}
@@ -1809,16 +3046,32 @@ void TopBar::paintUserpic(QPainter &p, const QRect &geometry) {
 				_monoforumMask);
 			q.end();
 		} else {
+			const auto radius = (_source == Source::Community)
+				? std::optional<int>(
+					int(scaled * Ui::ForumUserpicRadiusMultiplier()))
+				: std::nullopt;
 			image = PeerData::GenerateUserpicImage(
 				_peer,
 				_userpicView,
 				scaled,
-				std::nullopt);
+				radius);
 		}
 		_cachedUserpic = std::move(image);
 		_cachedUserpic.setDevicePixelRatio(style::DevicePixelRatio());
 	}
-	p.drawImage(geometry, _cachedUserpic);
+	if (_communityEffect) {
+		Ui::PaintCommunityUserpicEffect(
+			p,
+			_communityUserpicEffect,
+			geometry.x(),
+			geometry.y(),
+			geometry.width(),
+			st::windowSubTextFg->c);
+	}
+	{
+		auto hq = PainterHighQualityEnabler(p);
+		p.drawImage(geometry, _cachedUserpic);
+	}
 	if (_uploadOverlay && _uploadOverlay->shown()) {
 		_uploadOverlay->paint(p, geometry, {
 			.lineWidth = st::defaultUserpicButton.uploadProgressLine,
@@ -1833,15 +3086,15 @@ void TopBar::paintUserpic(QPainter &p, const QRect &geometry) {
 void TopBar::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 	const auto geometry = userpicGeometry();
+	const auto clipBounds = e->region().boundingRect();
 
 	if (_hasGradientBg && _cachedGradient.isNull()) {
 		const auto collectible = effectiveCollectible();
 		const auto colorProfile = effectiveColorProfile();
-		const auto offset = QPoint(
-			0,
-			_hasActions
-				? -st::infoProfileTopBarPhotoBgShift
-				: -st::infoProfileTopBarPhotoBgNoActionsShift);
+		const auto shift = _pillsReserve.current() / 2 + (_hasActions
+			? st::infoProfileTopBarPhotoBgShift
+			: st::infoProfileTopBarPhotoBgNoActionsShift);
+		const auto offset = QPoint(0, -shift);
 		if (collectible) {
 			_cachedGradient = Ui::CreateTopBgGradient(
 				QSize(width(), maximumHeight()),
@@ -1859,7 +3112,7 @@ void TopBar::paintEvent(QPaintEvent *e) {
 		}
 	}
 	if (!_hasGradientBg) {
-		paintEdges(p);
+		paintEdges(p, clipBounds);
 	} else {
 		const auto x = (width()
 			- _cachedGradient.width() / style::DevicePixelRatio())
@@ -1867,7 +3120,7 @@ void TopBar::paintEvent(QPaintEvent *e) {
 		const auto y = (height()
 			- _cachedGradient.height() / style::DevicePixelRatio())
 				/ 2;
-		if (_roundEdges) {
+		if (clipTouchesRoundedCorners(clipBounds)) {
 			if (_cachedClipPath.isEmpty()) {
 				const auto radius = st::boxRadius;
 				_cachedClipPath.addRoundedRect(
@@ -1884,19 +3137,20 @@ void TopBar::paintEvent(QPaintEvent *e) {
 		}
 	}
 	if (_patternEmoji && _patternEmoji->ready()) {
-		paintAnimatedPattern(p, rect(), geometry);
+		paintAnimatedPattern(p, clipBounds, geometry);
 	}
 
-	const auto clipBounds = e->region().boundingRect();
 	if (clipBounds.bottom() >= geometry.top()
 		&& clipBounds.top() <= geometry.bottom()) {
-		paintPinnedToTopGifts(p, rect(), geometry);
+		paintPinnedToTopGifts(p, clipBounds, geometry);
 	}
 
 	if (clipBounds.intersects(geometry)) {
 		paintUserpic(p, geometry);
 		paintStoryOutline(p, geometry);
 	}
+
+	paintTabSubtitle(p);
 }
 
 void TopBar::setupButtons(
@@ -1911,27 +3165,19 @@ void TopBar::setupButtons(
 		_edgeColor.value()
 	) | rpl::on_next([=](
 			Wrap wrap,
-			std::optional<QColor> edgeColor) mutable {
+			std::optional<QColor>) mutable {
 		const auto isLayer = (wrap == Wrap::Layer);
 		const auto isSide = (wrap == Wrap::Side);
 		setRoundEdges(isLayer);
 		setLottieSingleLoop(wrap == Wrap::Side);
 
-		const auto shouldUseColored = edgeColor
-			&& (kMinContrast > Ui::CountContrast(
-				st::boxTitleCloseFg->c,
-				*edgeColor));
 		_back = base::make_unique_q<Ui::FadeWrap<Ui::IconButton>>(
 			this,
-			object_ptr<Ui::IconButton>(
+			object_ptr<BackdropIconButton>(
 				this,
 				(isLayer
-					? (shouldUseColored
-						? st::infoTopBarColoredBack
-						: st::infoTopBarBlackBack)
-					: (shouldUseColored
-						? st::infoLayerTopBarColoredBack
-						: st::infoLayerTopBarBlackBack))),
+					? st::infoLayerTopBarBlackBack
+					: st::infoTopBarBlackBack)),
 			st::infoTopBarScale);
 		_back->QWidget::show();
 		_back->setDuration(0);
@@ -1946,11 +3192,11 @@ void TopBar::setupButtons(
 		if (!isLayer && !isSide) {
 			_close = nullptr;
 		} else {
-			_close = base::make_unique_q<Ui::IconButton>(
+			_close = base::make_unique_q<BackdropIconButton>(
 				this,
-				shouldUseColored
-					? st::infoTopBarColoredClose
-					: st::infoTopBarBlackClose);
+				(isLayer
+					? st::infoLayerTopBarBlackClose
+					: st::infoTopBarBlackClose));
 			_close->setAccessibleName(tr::lng_sr_close_panel(tr::now));
 			_close->show();
 			_close->addClickHandler(isSide
@@ -1964,40 +3210,91 @@ void TopBar::setupButtons(
 			}, _close->lifetime());
 		}
 
-		if (wrap != Wrap::Side) {
-			if (source == Source::Stories) {
-				addTopBarEditButton(controller, wrap, shouldUseColored);
+		_tabMenuToggle = base::make_unique_q<Ui::FadeWrap<Ui::IconButton>>(
+			this,
+			object_ptr<BackdropIconButton>(
+				this,
+				st::infoTopBarBlackMenu),
+			st::infoTopBarScale);
+		_tabMenuToggle->QWidget::show();
+		_tabMenuToggle->setDuration(st::infoTopBarDuration);
+		_tabMenuToggle->toggle(false, anim::type::instant);
+		_tabMenuToggle->entity()->setAccessibleName(
+			tr::lng_profile_action_short_more(tr::now));
+		_tabMenuToggle->entity()->addClickHandler([=] {
+			showTopBarMenu(controller, false);
+		});
+
+		_tabSearchToggle = base::make_unique_q<Ui::FadeWrap<Ui::IconButton>>(
+			this,
+			object_ptr<BackdropIconButton>(
+				this,
+				st::infoTopBarBlackSearch),
+			st::infoTopBarScale);
+		_tabSearchToggle->QWidget::show();
+		_tabSearchToggle->setDuration(st::infoTopBarDuration);
+		_tabSearchToggle->toggle(false, anim::type::instant);
+		_tabSearchToggle->entity()->setAccessibleName(
+			tr::lng_dlg_filter(tr::now));
+		_tabSearchToggle->entity()->addClickHandler([=] {
+			showTabSearch();
+		});
+
+		_tabGroupToggle = base::make_unique_q<Ui::FadeWrap<Ui::IconButton>>(
+			this,
+			object_ptr<BackdropIconButton>(
+				this,
+				st::infoTopBarBlackGroup),
+			st::infoTopBarScale);
+		_tabGroupToggle->QWidget::show();
+		_tabGroupToggle->setDuration(st::infoTopBarDuration);
+		_tabGroupToggle->toggle(false, anim::type::instant);
+		_tabGroupToggle->entity()->setAccessibleName(
+			tr::lng_profile_participants_section(tr::now));
+		_tabGroupToggle->entity()->addClickHandler([=] {
+			if (_tabSetGroup) {
+				_tabSetGroup(!_tabGroupActive);
 			}
-		}
+		});
+		_tabGroupToggle->entity()->shownValue(
+		) | rpl::filter([](bool shown) {
+			return shown;
+		}) | rpl::on_next([=] {
+			updateTabGroupActive();
+		}, _tabGroupToggle->lifetime());
+		updateTabGroupActive();
+
+		widthValue() | rpl::on_next([=] {
+			updateRightButtonsPosition();
+		}, _tabSearchToggle->lifetime());
+		updateTabSwapVisibility();
+		updateRightButtonsPosition();
+
+		updateButtonsColorOverride();
+		raiseTabSearchOverlay();
+		raiseTabSelectionOverlay();
 	}, lifetime());
 }
 
-void TopBar::addTopBarEditButton(
-		not_null<Window::SessionController*> controller,
-		Wrap wrap,
-		bool shouldUseColored) {
-	_topBarButton = base::make_unique_q<Ui::IconButton>(
-		this,
-		((wrap == Wrap::Layer)
-			? (shouldUseColored
-				? st::infoLayerTopBarColoredEdit
-				: st::infoLayerTopBarBlackEdit)
-			: (shouldUseColored
-				? st::infoTopBarColoredEdit
-				: st::infoTopBarBlackEdit)));
-	_topBarButton->show();
-	_topBarButton->addClickHandler([=] {
-		controller->showSettings(::Settings::InformationId());
-	});
-	_topBarButton->setAccessibleName(tr::lng_settings_information(tr::now));
+std::optional<QColor> TopBar::buttonsColorOverride() const {
+	const auto edgeColor = _edgeColor.current();
+	return edgeColor
+		? std::make_optional(ContentColorOverBackground(*edgeColor))
+		: std::nullopt;
+}
 
-	widthValue() | rpl::on_next([=] {
-		if (_close) {
-			_topBarButton->moveToRight(_close->width(), 0);
-		} else {
-			_topBarButton->moveToRight(0, 0);
+void TopBar::updateButtonsColorOverride() {
+	const auto color = buttonsColorOverride();
+	const auto apply = [&](Ui::IconButton *button) {
+		if (button) {
+			Backdrop(button)->setBackdropColor(color);
 		}
-	}, _topBarButton->lifetime());
+	};
+	apply(_back ? _back->entity() : nullptr);
+	apply(_close.get());
+	apply(_tabMenuToggle ? _tabMenuToggle->entity() : nullptr);
+	apply(_tabSearchToggle ? _tabSearchToggle->entity() : nullptr);
+	apply(_tabGroupToggle ? _tabGroupToggle->entity() : nullptr);
 }
 
 void TopBar::showTopBarMenu(
@@ -2018,9 +3315,15 @@ void TopBar::showTopBarMenu(
 		// }
 	});
 
-	fillTopBarMenu(
-		controller,
-		Ui::Menu::CreateAddActionCallback(_peerMenu));
+	if (tabSwapActive()) {
+		if (_tabFillMenu) {
+			_tabFillMenu(Ui::Menu::CreateAddActionCallback(_peerMenu));
+		}
+	} else {
+		fillTopBarMenu(
+			controller,
+			Ui::Menu::CreateAddActionCallback(_peerMenu));
+	}
 	if (_peerMenu->empty()) {
 		_peerMenu = nullptr;
 		return;
@@ -2028,14 +3331,22 @@ void TopBar::showTopBarMenu(
 		return;
 	}
 	_peerMenu->setForcedOrigin(Ui::PanelAnimation::Origin::TopRight);
-	_peerMenu->popup(_actionMore
+	const auto tabToggle = (_tabMenuToggle && _tabMenuToggle->toggled())
+		? _tabMenuToggle->entity()
+		: nullptr;
+	const auto anchor = tabToggle
+		? static_cast<QWidget*>(tabToggle)
+		: static_cast<QWidget*>(_actionMore);
+	const auto extend = Ui::BoxShadow::ExtendFor(_peerMenu->st().shadow);
+	const auto skip = tabToggle
+		? extend.top()
+		: st::infoProfileTopBarActionMenuSkip;
+	_peerMenu->popup(anchor
 		? Ui::PopupMenu::ConstrainToParentScreen(
 			_peerMenu,
-			_actionMore->mapToGlobal(QPoint(
-				_actionMore->width()
-					+ Ui::BoxShadow::ExtendFor(
-						_peerMenu->st().shadow).right(),
-				_actionMore->height() + st::infoProfileTopBarActionMenuSkip)))
+			anchor->mapToGlobal(QPoint(
+				anchor->width() + extend.right(),
+				anchor->height() + skip)))
 		: QCursor::pos());
 }
 
@@ -2063,9 +3374,6 @@ void TopBar::fillTopBarMenu(
 }
 
 void TopBar::updateVideoUserpic() {
-	if (width() <= 0) {
-		return;
-	}
 	const auto id = _peer->userpicPhotoId();
 	if (!id) {
 		_videoUserpicPlayer = nullptr;
@@ -2077,7 +3385,11 @@ void TopBar::updateVideoUserpic() {
 		return;
 	}
 	if (!_videoUserpicPlayer) {
-		_videoUserpicPlayer = std::make_unique<Ui::VideoUserpicPlayer>();
+		_videoUserpicPlayer = std::make_unique<Ui::VideoUserpicPlayer>([=] {
+			if (!_gifPausedChecker()) {
+				update();
+			}
+		});
 	}
 	_videoUserpicPlayer->setup(_peer, photo);
 }
@@ -2159,7 +3471,7 @@ void TopBar::setupAnimatedPattern(const QRect &userpicGeometry) {
 
 void TopBar::paintAnimatedPattern(
 		QPainter &p,
-		const QRect &rect,
+		const QRect &clip,
 		const QRect &userpicGeometry) {
 	if (!_patternEmoji || !_patternEmoji->ready()) {
 		return;
@@ -2275,14 +3587,17 @@ void TopBar::paintAnimatedPattern(
 			alpha = alpha * collapseProgress;
 		}
 
+		const auto target = QRectF(
+			x - scaledHalfWidth,
+			y - scaledHalfHeight,
+			scaledHalfWidth * 2,
+			scaledHalfHeight * 2);
+		if (!target.intersects(QRectF(clip))) {
+			continue;
+		}
+
 		p.setOpacity(alpha);
-		p.drawImage(
-			QRectF(
-				x - scaledHalfWidth,
-				y - scaledHalfHeight,
-				scaledHalfWidth * 2,
-				scaledHalfHeight * 2),
-			_basePatternImage);
+		p.drawImage(target, _basePatternImage);
 	}
 	p.setOpacity(1.);
 }
@@ -2523,7 +3838,7 @@ QPointF TopBar::calculateGiftPosition(
 
 void TopBar::paintPinnedToTopGifts(
 		QPainter &p,
-		const QRect &rect,
+		const QRect &clip,
 		const QRect &userpicRect) {
 	if (_pinnedToTopGifts.empty() || _source == Source::Preview) {
 		return;
@@ -2588,15 +3903,24 @@ void TopBar::paintPinnedToTopGifts(
 			const auto resultPos = QPointF(
 				giftPos.x() - halfFrameSize,
 				giftPos.y() - halfFrameSize);
-			if (!gift.bg.isNull()) {
-				const auto bgSize = gift.bg.width()
-					/ style::DevicePixelRatio();
-				const auto bgPos = QPointF(
+			auto target = QRectF(resultPos, QSizeF(frameSize, frameSize));
+			auto bgPos = QPointF();
+			const auto bgSize = gift.bg.isNull()
+				? 0
+				: (gift.bg.width() / style::DevicePixelRatio());
+			if (bgSize > 0) {
+				bgPos = QPointF(
 					resultPos.x() + (frameSize - bgSize) / 2.,
 					resultPos.y() + (frameSize - bgSize) / 2.);
-				p.drawImage(bgPos, gift.bg);
+				target = target.united(
+					QRectF(bgPos, QSizeF(bgSize, bgSize)));
 			}
-			p.drawImage(resultPos, frameToRender);
+			if (target.intersects(QRectF(clip))) {
+				if (bgSize > 0) {
+					p.drawImage(bgPos, gift.bg);
+				}
+				p.drawImage(resultPos, frameToRender);
+			}
 		}
 	}
 	p.setOpacity(1.);
@@ -2619,6 +3943,10 @@ void TopBar::setupStoryOutline(const QRect &geometry) {
 					| Data::PeerUpdate::Flag::ColorProfile
 			) | rpl::filter([=](const Data::PeerUpdate &update) {
 				return update.peer == _peer;
+			}) | rpl::to_empty,
+			_peer->owner().stories().sourceChanged(
+			) | rpl::filter([=](PeerId peerId) {
+				return peerId == _peer->id;
 			}) | rpl::to_empty)
 	) | rpl::on_next([=](
 			std::optional<QColor> edgeColor,
@@ -2644,7 +3972,7 @@ void TopBar::setupStoryOutline(const QRect &geometry) {
 void TopBar::updateStoryOutline(std::optional<QColor> edgeColor) {
 	const auto user = _peer->asUser();
 	const auto channel = _peer->asChannel();
-	if (!user && !channel) {
+	if ((!user && !channel) || _savedMessages) {
 		return;
 	}
 
@@ -2692,9 +4020,10 @@ void TopBar::updateStoryOutline(std::optional<QColor> edgeColor) {
 		return;
 	}
 
-	const auto &stories = _peer->owner().stories();
+	auto &stories = _peer->owner().stories();
 	const auto source = stories.source(_peer->id);
 	if (!source) {
+		stories.requestPeerStories(_peer);
 		return;
 	}
 
@@ -2752,7 +4081,15 @@ void TopBar::paintStoryOutline(QPainter &p, const QRect &geometry) {
 		padding + outlineWidth / 2,
 		padding + outlineWidth / 2);
 
-	Ui::PaintOutlineSegments(p, outlineRect, _storySegments);
+	if (_peer->isForum() || _source == Source::Community) {
+		const auto radius = geometry.width()
+			* Ui::ForumUserpicRadiusMultiplier()
+			+ padding
+			+ outlineWidth / 2;
+		Ui::PaintOutlineSegments(p, outlineRect, radius, _storySegments);
+	} else {
+		Ui::PaintOutlineSegments(p, outlineRect, _storySegments);
+	}
 
 	if (_hasLiveStories) {
 		const auto outline = _edgeColor.current().value_or(
@@ -2766,6 +4103,27 @@ void TopBar::paintStoryOutline(QPainter &p, const QRect &geometry) {
 	}
 }
 
+void TopBar::bindStatus() {
+	if (_customStatus) {
+		rpl::duplicate(
+			_customStatus
+		) | rpl::on_next([=](TextWithEntities text) {
+			_status->setMarkedText(std::move(text));
+			updateStatusPosition(_progress.current());
+		}, _status->lifetime());
+		_status->widthValue() | rpl::on_next([=] {
+			updateStatusPosition(_progress.current());
+		}, _status->lifetime());
+		return;
+	}
+	_peer->session().changes().peerFlagsValue(
+		_peer,
+		Data::PeerUpdate::Flag::OnlineStatus | Data::PeerUpdate::Flag::Members
+	) | rpl::on_next([=] {
+		_statusLabel->refresh();
+	}, lifetime());
+}
+
 void TopBar::setupStatusWithRating() {
 	_status->setAttribute(Qt::WA_TransparentForMouseEvents);
 	if (const auto rating = _starsRating.get()) {
@@ -2777,10 +4135,6 @@ void TopBar::setupStatusWithRating() {
 	}
 }
 
-rpl::producer<std::optional<QColor>> TopBar::edgeColor() const {
-	return _edgeColor.value();
-}
-
 const style::FlatLabel &TopBar::statusStyle() const {
 	return _peer->isMegagroup()
 		? st::infoProfileMegagroupCover.status
@@ -2788,7 +4142,9 @@ const style::FlatLabel &TopBar::statusStyle() const {
 }
 
 rpl::producer<QString> TopBar::nameValue() const {
-	if (const auto topic = _key.topic()) {
+	if (_savedMessages) {
+		return tr::lng_saved_messages();
+	} else if (const auto topic = _key.topic()) {
 		return Info::Profile::TitleValue(topic);
 	}
 	return Info::Profile::NameValue(_peer);
@@ -2802,7 +4158,7 @@ TopBarActionButtonStyle TopBar::mapActionStyle(
 				*c,
 				Qt::black,
 				st::infoProfileTopBarActionButtonBgOpacity),
-			.fgColor = std::make_optional(st::premiumButtonFg->c),
+			.fgColor = ContentColorOverBackground(*c),
 			.shadowColor = std::nullopt,
 		};
 	} else {
@@ -2811,7 +4167,9 @@ TopBarActionButtonStyle TopBar::mapActionStyle(
 				st::boxBg->c,
 				1. - st::infoProfileTopBarActionButtonBgOpacity),
 			.fgColor = std::nullopt,
-			.shadowColor = std::make_optional(st::windowShadowFgFallback->c),
+			.shadowColor = Window::Theme::IsNightMode()
+				? std::nullopt
+				: std::make_optional(st::windowShadowFgFallback->c),
 		};
 	}
 }

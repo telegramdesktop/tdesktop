@@ -8,10 +8,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/object_ptr.h"
-#include "info/info_controller.h" // Key
+#include "data/data_boosts.h"
+#include "info/profile/tabs/info_profile_tab_top_bar_bindings.h"
 #include "info/profile/info_profile_badge.h"
+#include "info/info_controller.h" // Key
+#include "ui/controls/swipe_handler_data.h"
+#include "ui/effects/animations.h"
 #include "ui/rp_widget.h"
 #include "ui/userpic_view.h"
+
+namespace Api {
+class Boosts;
+} // namespace Api
 
 namespace Data {
 class ForumTopic;
@@ -22,7 +30,6 @@ class SavedStarGiftId;
 } // namespace Data
 
 namespace Info::Profile {
-class BadgeTooltip;
 class TopicIconView;
 } // namespace Info::Profile
 
@@ -53,8 +60,13 @@ struct FlatLabel;
 } //namespace style
 
 namespace Ui {
+class AnimatedString;
 class FlatLabel;
+class GlareTooltip;
 class IconButton;
+class InputField;
+class LabelWithNumbers;
+class MarqueeLabel;
 class PopupMenu;
 class RoundButton;
 class StarsRating;
@@ -79,9 +91,18 @@ struct MenuCallback;
 namespace Info::Profile {
 
 class Badge;
+class PillsRow;
 class StatusLabel;
+class TopBarActionButton;
 
 struct TopBarActionButtonStyle;
+
+enum class TopBarAction : quint64 {
+	AddStory = (1 << 0),
+};
+
+[[nodiscard]] bool TopBarActionHidden(TopBarAction action);
+void SetTopBarActionHidden(TopBarAction action, bool hidden);
 
 class TopBar final : public Ui::RpWidget {
 public:
@@ -89,6 +110,7 @@ public:
 		Profile,
 		Stories,
 		Preview,
+		Community,
 	};
 
 	struct Descriptor {
@@ -99,13 +121,15 @@ public:
 		PeerData *peer = nullptr;
 		rpl::producer<bool> backToggles;
 		rpl::producer<> showFinished;
+		rpl::producer<TextWithEntities> customStatus;
+		Fn<void()> showSavedMusic;
 	};
 
 	struct AnimatedPatternPoint {
 		QPointF basePosition;
-		float64 size;
-		float64 startTime;
-		float64 endTime;
+		float64 size = 0.;
+		float64 startTime = 0.;
+		float64 endTime = 0.;
 	};
 
 	TopBar(not_null<Ui::RpWidget*> parent, Descriptor descriptor);
@@ -114,27 +138,40 @@ public:
 	[[nodiscard]] rpl::producer<> backRequest() const;
 
 	void setOnlineCount(rpl::producer<int> &&count);
+	void bindActiveTab(
+		rpl::producer<TabTopBarBindings> bindings,
+		rpl::producer<bool> docked);
+	void setupStandaloneGroupControl(
+		rpl::producer<bool> state,
+		rpl::producer<bool> available,
+		rpl::producer<bool> reached,
+		Fn<void(bool)> toggle);
+
+	void checkBeforeCloseByEscape(Fn<void()> close);
+	[[nodiscard]] bool searchAvailable() const;
+	void showSearch();
 
 	void setRoundEdges(bool value);
 	void setLottieSingleLoop(bool value);
 	void setColorProfileIndex(std::optional<uint8> index);
 	void setPatternEmojiId(std::optional<DocumentId> patternEmojiId);
 	void setLocalEmojiStatusId(EmojiStatusId emojiStatusId);
-	void addTopBarEditButton(
-		not_null<Window::SessionController*> controller,
-		Wrap wrap,
-		bool shouldUseColored);
 
-	rpl::producer<std::optional<QColor>> edgeColor() const;
+	rpl::producer<int> desiredHeightValue() const override;
 
 protected:
 	void resizeEvent(QResizeEvent *e) override;
 	void paintEvent(QPaintEvent *e) override;
 
 private:
-	void paintEdges(QPainter &p, const QBrush &brush) const;
-	void paintEdges(QPainter &p) const;
+	[[nodiscard]] bool clipTouchesRoundedCorners(const QRect &clip) const;
+	void paintEdges(
+		QPainter &p,
+		const QRect &clip,
+		const QBrush &brush) const;
+	void paintEdges(QPainter &p, const QRect &clip) const;
 	void updateLabelsPosition();
+	[[nodiscard]] float64 progressForHeight(int height) const;
 	[[nodiscard]] int titleMostLeft() const;
 	[[nodiscard]] int statusMostLeft() const;
 	[[nodiscard]] QRect userpicGeometry() const;
@@ -149,19 +186,37 @@ private:
 	void fillTopBarMenu(
 		not_null<Window::SessionController*> controller,
 		const Ui::Menu::MenuCallback &addAction);
-	void setupUserpicButton(not_null<Window::SessionController*> controller);
+	Fn<void()> setupUserpicButton(
+		not_null<Window::SessionController*> controller);
+	void setupBirthdayEffect();
 	void startUploadOverlay();
 	void setupActions(not_null<Window::SessionController*> controller);
+	void setupMyProfileActions(
+		not_null<Window::SessionController*> controller,
+		Fn<void()> choosePhoto);
+	void setupPills(
+		not_null<Window::SessionController*> controller,
+		Fn<void()> showSavedMusic);
+	void applyPillsReserve(int reserve);
+	void openBoostsSectionForStory(
+		not_null<Window::SessionController*> controller);
+	void setupStoryDrop(
+		not_null<TopBarActionButton*> button,
+		not_null<Window::SessionController*> controller);
+	void searchInCommunity(not_null<Window::SessionController*> controller);
+	void finalizeActions(
+		const std::vector<not_null<TopBarActionButton*>> &buttons);
 	void setupButtons(
 		not_null<Window::SessionController*> controller,
 		Source source);
+	void setupSwipeBack(not_null<Window::SessionController*> controller);
 	void setupShowLastSeen(not_null<Window::SessionController*> controller);
 	void setupUniqueBadgeTooltip();
 	void hideBadgeTooltip();
 	void setupAnimatedPattern(const QRect &userpicGeometry = QRect());
 	void paintAnimatedPattern(
 		QPainter &p,
-		const QRect &rect,
+		const QRect &clip,
 		const QRect &userpicGeometry);
 	void setupPinnedToTopGifts(
 		not_null<Window::SessionController*> controller);
@@ -170,7 +225,7 @@ private:
 		const std::vector<Data::SavedStarGift> &gifts);
 	void paintPinnedToTopGifts(
 		QPainter &p,
-		const QRect &rect,
+		const QRect &clip,
 		const QRect &userpicGeometry);
 	[[nodiscard]] QPointF calculateGiftPosition(
 		int position,
@@ -181,12 +236,35 @@ private:
 	void setupStoryOutline(const QRect &geometry = QRect());
 	void updateStoryOutline(std::optional<QColor> edgeColor);
 	void paintStoryOutline(QPainter &p, const QRect &geometry);
+	void updateTitlePosition(float64 progressCurrent);
 	void updateStatusPosition(float64 progressCurrent);
+	void applyTabBindings(TabTopBarBindings &&bindings);
+	void updateTabSwapVisibility();
+	void applyTabSwapProgress(float64 progress);
+	void refreshTabSubtitle();
+	void paintTabSubtitle(QPainter &p);
+	void updateRightButtonsPosition();
+	void updateTabGroupActive();
+	[[nodiscard]] bool tabSwapActive() const;
+	void setTabSelectedItems(SelectedItems &&items);
+	void createTabSelectionBar();
+	void updateTabSelectionState();
+	void updateTabSelectionGeometry();
+	void raiseTabSelectionOverlay();
+	[[nodiscard]] bool tabSelectionMode() const;
+	void showTabSearch();
+	void hideTabSearch();
+	bool cancelTabSearch();
+	void raiseTabSearchOverlay();
+	void updateTabSearchGeometry();
 	[[nodiscard]] int calculateRightButtonsWidth() const;
 	[[nodiscard]] const style::FlatLabel &statusStyle() const;
 	void setupStatusWithRating();
+	void bindStatus();
 	[[nodiscard]] TopBarActionButtonStyle mapActionStyle(
 		std::optional<QColor> c) const;
+	[[nodiscard]] std::optional<QColor> buttonsColorOverride() const;
+	void updateButtonsColorOverride();
 
 	[[nodiscard]] rpl::producer<QString> nameValue() const;
 
@@ -201,6 +279,7 @@ private:
 	rpl::variable<Wrap> _wrap;
 	const style::InfoTopBar &_st;
 	const Source _source;
+	const bool _savedMessages = false;
 
 	std::unique_ptr<base::Timer> _badgeTooltipHide;
 	const std::unique_ptr<Badge> _botVerify;
@@ -211,16 +290,49 @@ private:
 
 	const bool _hasActions;
 	const int _minForProgress;
+	std::unique_ptr<PillsRow> _pills;
+	rpl::variable<int> _pillsReserve = 0;
 
-	std::unique_ptr<BadgeTooltip> _badgeTooltip;
-	std::vector<std::unique_ptr<BadgeTooltip>> _badgeOldTooltips;
+	std::unique_ptr<Ui::GlareTooltip> _badgeTooltip;
+	std::vector<std::unique_ptr<Ui::GlareTooltip>> _badgeOldTooltips;
 	uint64 _badgeCollectibleId = 0;
 
-	object_ptr<Ui::FlatLabel> _title;
+	object_ptr<Ui::MarqueeLabel> _title;
 	std::unique_ptr<Ui::StarsRating> _starsRating;
+	std::unique_ptr<Ui::AnimatedString> _tabSubtitle;
+	QString _tabSubtitleText;
+	std::optional<QColor> _tabSubtitleOverride;
+	bool _tabBindingsActive = false;
+	bool _tabSwapShown = false;
+	Ui::Animations::Simple _tabSwapAnimation;
+	rpl::variable<bool> _tabsDocked = false;
+	rpl::lifetime _tabBindingsLifetime;
+
+	object_ptr<Ui::FadeWrap<Ui::RpWidget>> _tabSelectionBar = { nullptr };
+	Ui::IconButton *_tabSelectionCancel = nullptr;
+	Ui::LabelWithNumbers *_tabSelectionText = nullptr;
+	Ui::IconButton *_tabSelectionForward = nullptr;
+	Ui::IconButton *_tabSelectionDelete = nullptr;
+	Ui::IconButton *_tabSelectionStoryInProfile = nullptr;
+	Ui::IconButton *_tabSelectionStoryPin = nullptr;
+	SelectedItems _tabSelectedItems;
+	Fn<void(SelectionAction)> _tabSelectionAction;
+	Fn<void(const Ui::Menu::MenuCallback&)> _tabFillMenu;
+
+	object_ptr<Ui::FadeWrap<Ui::RpWidget>> _tabSearchBar = { nullptr };
+	Ui::InputField *_tabSearchField = nullptr;
+	bool _tabSearchAvailable = false;
+	bool _tabSearchShown = false;
+	Fn<void(QString)> _tabApplySearch;
+	Fn<void(bool)> _tabSetGroup;
+	bool _tabGroupActive = false;
+	bool _tabGroupAvailable = false;
+	bool _standaloneGroup = false;
+	bool _standaloneGroupReached = false;
 	object_ptr<Ui::FlatLabel> _status;
 	std::unique_ptr<StatusLabel> _statusLabel;
 	rpl::variable<int> _statusShift = 0;
+	rpl::producer<TextWithEntities> _customStatus;
 	object_ptr<Ui::FadeWrap<Ui::RoundButton>> _showLastSeen = { nullptr };
 	object_ptr<Ui::RoundButton> _forumButton = { nullptr };
 
@@ -248,6 +360,8 @@ private:
 	Ui::PeerUserpicView _userpicView;
 	InMemoryKey _userpicUniqueKey;
 	QImage _cachedUserpic;
+	Ui::CommunityUserpicEffect _communityUserpicEffect;
+	bool _communityEffect = false;
 	QImage _monoforumMask;
 	std::unique_ptr<Ui::VideoUserpicPlayer> _videoUserpicPlayer;
 	std::unique_ptr<TopicIconView> _topicIconView;
@@ -261,13 +375,18 @@ private:
 	rpl::variable<bool> _backToggles;
 
 	rpl::event_stream<> _backClicks;
+	Ui::Controls::SwipeBackResult _swipeBackData;
 
-	base::unique_qptr<Ui::IconButton> _topBarButton;
+	base::unique_qptr<Ui::FadeWrap<Ui::IconButton>> _tabMenuToggle;
+	base::unique_qptr<Ui::FadeWrap<Ui::IconButton>> _tabSearchToggle;
+	base::unique_qptr<Ui::FadeWrap<Ui::IconButton>> _tabGroupToggle;
 	base::unique_qptr<Ui::PopupMenu> _peerMenu;
+	base::unique_qptr<Ui::PopupMenu> _actionContextMenu;
 
 	Ui::RpWidget *_actionMore = nullptr;
 
 	base::unique_qptr<Ui::HorizontalFitContainer> _actions;
+	base::unique_qptr<Ui::RpWidget> _actionsShadow;
 
 	std::unique_ptr<Lottie::MultiPlayer> _lottiePlayer;
 	bool _lottieSingleLoop = false;
@@ -291,6 +410,9 @@ private:
 	std::vector<Ui::OutlineSegment> _storySegments;
 	bool _hasStories = false;
 	bool _hasLiveStories = false;
+	Api::Boosts *_boostsApi = nullptr;
+	std::optional<Data::BoostStatus> _boostsStatus;
+	rpl::variable<bool> _storyBoostsLoading = false;
 
 	std::optional<uint8> _localColorProfileIndex;
 	std::optional<DocumentId> _localPatternEmojiId;

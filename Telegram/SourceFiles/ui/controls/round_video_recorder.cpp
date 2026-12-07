@@ -19,8 +19,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/painter.h"
 #include "ui/rp_widget.h"
 #include "webrtc/webrtc_video_track.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
+#include "styles/style_chat_style.h"
 
 namespace Ui {
 namespace {
@@ -29,7 +31,8 @@ constexpr auto kSide = 400;
 constexpr auto kUpdateEach = crl::time(100);
 constexpr auto kAudioFrequency = 48'000;
 constexpr auto kAudioBitRate = 64 * 1024;
-constexpr auto kVideoBitRate = 2 * 1024 * 1024;
+constexpr auto kVideoFrameRate = 30;
+constexpr auto kVideoBitRate = 1024 * 1024;
 constexpr auto kMinDuration = crl::time(200);
 constexpr auto kMaxDuration = 60 * crl::time(1000);
 constexpr auto kInitTimeout = 5 * crl::time(1000);
@@ -46,6 +49,7 @@ constexpr auto kLogoYShift = 10;
 constexpr auto kOverlayOpacity = 0.1;
 constexpr auto kOverlayOpaque = 1. - kOverlayOpacity;
 constexpr auto kOverlayUVOpaque = 128 * kOverlayOpaque;
+constexpr auto kTextOpaque = 100;
 
 using namespace FFmpeg;
 
@@ -194,7 +198,7 @@ private:
 
 	void initEncoding();
 	void initCircleMask();
-	void initCircularTextImage();
+	void initCircularTextAdd();
 	void initMinithumbsCanvas();
 	void maybeSaveMinithumb(
 		not_null<AVFrame*> frame,
@@ -277,7 +281,7 @@ private:
 	ReadBytesWrap _forConcat1, _forConcat2;
 
 	uint8_t _logoFrameCounter = 0;
-	QImage _circularTextImage;
+	std::vector<uint8_t> _circularTextAdd;
 
 	std::vector<bool> _circleMask; // Always nice to use vector<bool>! :D
 
@@ -299,7 +303,7 @@ RoundVideoRecorder::Private::Private(
 , _timeoutTimer(_weak, [=] { timeout(); }) {
 	initEncoding();
 	initCircleMask();
-	initCircularTextImage();
+	initCircularTextAdd();
 	initMinithumbsCanvas();
 
 	_timeoutTimer.callOnce(kInitTimeout);
@@ -365,7 +369,7 @@ bool RoundVideoRecorder::Private::initVideo() {
 	_videoCodec->width = kSide;
 	_videoCodec->height = kSide;
 	_videoCodec->time_base = AVRational{ 1, 1'000'000 }; // Microseconds.
-	_videoCodec->framerate = AVRational{ 0, 1 }; // Variable frame rate.
+	_videoCodec->framerate = AVRational{ kVideoFrameRate, 1 };
 	_videoCodec->pix_fmt = AV_PIX_FMT_YUV420P;
 	_videoCodec->bit_rate = kVideoBitRate;
 
@@ -604,8 +608,8 @@ bool RoundVideoRecorder::Private::copyPackets(
 		not_null<AVFormatContext*> output,
 		CopyContext &context,
 		crl::time offset) {
-	AVPacket packet;
-	av_init_packet(&packet);
+	auto packetWrap = Packet();
+	auto &packet = packetWrap.fields();
 
 	auto offsets = std::array<int64, kMaxStreams>{ 0 };
 	while (av_read_frame(input, &packet) >= 0) {
@@ -851,11 +855,11 @@ void RoundVideoRecorder::Private::initCircleMask() {
 	}
 }
 
-void RoundVideoRecorder::Private::initCircularTextImage() {
+void RoundVideoRecorder::Private::initCircularTextAdd() {
 	constexpr auto kCircularTextRadius = kSide / 2 + 17;
 	constexpr auto kCircularTextStartAngle = 125;
 	constexpr auto kCircularTextEndAngle = 145;
-	_circularTextImage = CircularTextImage(
+	const auto image = CircularTextImage(
 		u"Telegram"_q.toUpper(),
 		kSide,
 		kSide,
@@ -866,6 +870,15 @@ void RoundVideoRecorder::Private::initCircularTextImage() {
 		Qt::transparent,
 		st::roundVideoFont,
 		true);
+	_circularTextAdd.resize(kSide * kSide);
+	auto to = _circularTextAdd.data();
+	for (auto y = 0; y != kSide; ++y) {
+		const auto from = reinterpret_cast<const QRgb*>(
+			image.constScanLine(y));
+		for (auto x = 0; x != kSide; ++x) {
+			*to++ = uint8_t(qAlpha(from[x]) * kTextOpaque / 255);
+		}
+	}
 }
 
 void RoundVideoRecorder::Private::initMinithumbsCanvas() {
@@ -899,8 +912,8 @@ void RoundVideoRecorder::Private::drawLogoOnYUV420P(
 	const auto height = frame->height;
 
 	const auto logoBottom = height - kLogoSize + kLogoYShift;
-	const auto logoStartX = kLogoXShift;
-	const auto logoEndX = logoStartX + kLogoSize;
+	const auto logoStartX = std::max(kLogoXShift, 0);
+	const auto logoEndX = std::min(kLogoXShift + kLogoSize, width);
 	const auto logoStartY = logoBottom;
 	const auto logoEndY = logoBottom + kLogoSize;
 
@@ -914,52 +927,43 @@ void RoundVideoRecorder::Private::drawLogoOnYUV420P(
 	auto uData = frame->data[1];
 	auto vData = frame->data[2];
 	const auto uvSkip = frame->linesize[1] - uvWidth;
-	auto yMaskIndex = 0;
 
 	for (auto y = 0; y < height; ++y) {
+		const auto maskRow = y * width;
 		for (auto x = 0; x < width; ++x) {
-			if (_circleMask[yMaskIndex]) {
-				*yData = static_cast<uint8_t>(*yData * kOverlayOpacity
+			if (_circleMask[maskRow + x]) {
+				yData[x] = static_cast<uint8_t>(yData[x] * kOverlayOpacity
 					+ 16 * kOverlayOpaque);
 			}
-
-			if ((x >= logoStartX && x < logoEndX)
-				&& (y >= logoStartY && y < logoEndY)) {
-				const auto logoX = x - kLogoXShift;
-				const auto logoY = y - logoBottom;
-
-				const auto blendedValue = currentLogo[logoX][logoY];
+		}
+		if (y >= logoStartY && y < logoEndY) {
+			const auto logoY = y - logoBottom;
+			for (auto x = logoStartX; x < logoEndX; ++x) {
+				const auto blendedValue = currentLogo[x - kLogoXShift][logoY];
 				if (blendedValue > 0) {
 					const auto logoFactor = blendedValue / 255.0f;
-					*yData = static_cast<uint8_t>(*yData * (1 - logoFactor)
+					yData[x] = static_cast<uint8_t>(yData[x] * (1 - logoFactor)
 						+ 255 * logoFactor);
 				}
 			}
-
-			const auto textAlpha = qAlpha(_circularTextImage.pixel(x, y))
-				/ 255.;
-			*yData = std::min(
-				*yData + static_cast<uint8_t>(textAlpha * 100),
-				255);
-
-			++yData;
-			++yMaskIndex;
 		}
-		yData += ySkip;
+		const auto textRow = _circularTextAdd.data() + maskRow;
+		for (auto x = 0; x < width; ++x) {
+			yData[x] = std::min(yData[x] + int(textRow[x]), 255);
+		}
+		yData += width + ySkip;
 
 		if (y % 2 == 0) {
 			for (auto x = 0; x < uvWidth; ++x) {
-				if (_circleMask[(y * width) + (x * 2)]) {
-					*uData = static_cast<uint8_t>(*uData * kOverlayOpacity
+				if (_circleMask[maskRow + (x * 2)]) {
+					uData[x] = static_cast<uint8_t>(uData[x] * kOverlayOpacity
 						+ kOverlayUVOpaque);
-					*vData = static_cast<uint8_t>(*vData * kOverlayOpacity
+					vData[x] = static_cast<uint8_t>(vData[x] * kOverlayOpacity
 						+ kOverlayUVOpaque);
 				}
-				++uData;
-				++vData;
 			}
-			uData += uvSkip;
-			vData += uvSkip;
+			uData += uvWidth + uvSkip;
+			vData += uvWidth + uvSkip;
 		}
 	}
 }
@@ -1126,7 +1130,10 @@ RoundVideoRecorder::RoundVideoRecorder(
 	_gradientFg.color(),
 	[=] { _preview->update(); })
 , _preview(std::make_unique<RpWidget>(_descriptor.container))
-, _private(MinithumbSize()) {
+, _private(MinithumbSize())
+, _progressAnimation([=](crl::time now) {
+	return progressAnimationCallback(now);
+}) {
 	setup();
 }
 
@@ -1170,13 +1177,13 @@ void RoundVideoRecorder::progressTo(float64 progress) {
 	if (_progress == progress || _paused) {
 		return;
 	} else if (_progressReceived) {
-		_progressAnimation.start(
-			[=] { _preview->update(); },
-			_progress,
-			progress,
-			kUpdateEach * 1.1);
+		_progressShown.start(progress);
+		_progressDuration = (kUpdateEach * 11 / 10) * anim::SlowMultiplier();
+		_progressAnimation.start();
 	} else {
 		_progressReceived = true;
+		_progressAnimation.stop();
+		_progressShown = anim::value(progress, progress);
 		_fadeContentAnimation.start(
 			[=] { _preview->update(); },
 			0.,
@@ -1185,6 +1192,20 @@ void RoundVideoRecorder::progressTo(float64 progress) {
 	}
 	_progress = progress;
 	_preview->update();
+}
+
+bool RoundVideoRecorder::progressAnimationCallback(crl::time now) {
+	const auto time = now - _progressAnimation.started();
+	const auto dt = anim::Disabled()
+		? 1.
+		: (time / float64(_progressDuration));
+	if (dt >= 1.) {
+		_progressShown.finish();
+	} else {
+		_progressShown.update(dt, anim::linear);
+	}
+	_preview->update();
+	return (dt < 1.);
 }
 
 void RoundVideoRecorder::preparePlaceholder(const QImage &placeholder) {
@@ -1367,7 +1388,7 @@ void RoundVideoRecorder::setup() {
 			const auto add = _progressStroke * 3 / 2.;
 			const auto full = arc::kFullLength;
 			const auto length = int(base::SafeRound(
-				_progressAnimation.value(_progress) * full));
+				_progressShown.current() * full));
 			p.drawArc(
 				QRectF(inner).marginsAdded({ add, add, add, add }),
 				(full / 4) - length,

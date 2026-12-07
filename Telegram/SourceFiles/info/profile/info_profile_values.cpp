@@ -9,32 +9,34 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_chat_participants.h"
 #include "apiwrap.h"
-#include "info/profile/info_profile_phone_menu.h"
-#include "info/profile/info_profile_badge.h"
+#include "base/unixtime.h"
+#include "boxes/peers/edit_peer_permissions_box.h"
+#include "chat_helpers/stickers_emoji_pack.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
 #include "countries/countries_instance.h"
-#include "main/main_session.h"
-#include "ui/wrap/slide_wrap.h"
-#include "ui/text/format_values.h" // Ui::FormatPhone
-#include "ui/text/text_utilities.h"
-#include "lang/lang_keys.h"
 #include "data/notify/data_notify_settings.h"
-#include "data/data_peer_values.h"
-#include "data/data_saved_messages.h"
-#include "data/data_saved_sublist.h"
-#include "data/data_shared_media.h"
-#include "data/data_message_reactions.h"
-#include "data/data_folder.h"
+#include "data/stickers/data_custom_emoji.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
-#include "data/data_user.h"
+#include "data/data_folder.h"
 #include "data/data_forum_topic.h"
-#include "data/data_session.h"
+#include "data/data_peer_values.h"
 #include "data/data_premium_limits.h"
-#include "boxes/peers/edit_peer_permissions_box.h"
-#include "base/unixtime.h"
+#include "data/data_saved_messages.h"
+#include "data/data_saved_sublist.h"
+#include "data/data_session.h"
+#include "data/data_shared_media.h"
+#include "data/data_user.h"
+#include "info/profile/info_profile_badge.h"
+#include "info/profile/info_profile_phone_menu.h"
+#include "lang/lang_keys.h"
+#include "main/main_session.h"
+#include "main/main_session_settings.h"
+#include "ui/text/format_values.h" // Ui::FormatPhone
+#include "ui/text/text_utilities.h"
+#include "ui/wrap/slide_wrap.h"
 
 namespace Info {
 namespace Profile {
@@ -72,9 +74,11 @@ auto PlainPrimaryUsernameValue(not_null<PeerData*> peer) {
 	}) | rpl::flatten_latest();
 }
 
-void StripExternalLinks(TextWithEntities &text) {
-	const auto local = [](const QString &url) {
-		return !UrlRequiresConfirmation(QUrl::fromUserInput(url));
+void StripExternalLinks(
+		not_null<Main::Session*> session,
+		TextWithEntities &text) {
+	const auto local = [&](const QString &url) {
+		return !UrlRequiresConfirmation(session, QUrl::fromUserInput(url));
 	};
 	const auto notLocal = [&](const EntityInText &entity) {
 		if (entity.type() == EntityType::CustomUrl) {
@@ -134,6 +138,10 @@ rpl::producer<TextWithEntities> PhoneValue(not_null<UserData*> user) {
 	});
 }
 
+QString PublicLinkByPhone(not_null<UserData*> user) {
+	return user->session().createInternalLinkFull('+' + user->phone());
+}
+
 rpl::producer<TextWithEntities> PhoneOrHiddenValue(not_null<UserData*> user) {
 	return rpl::combine(
 		PhoneValue(user),
@@ -154,6 +162,29 @@ rpl::producer<TextWithEntities> PhoneOrHiddenValue(not_null<UserData*> user) {
 			return phone;
 		}
 	});
+}
+
+rpl::producer<TextWithEntities> PhoneWithSpoilerValue(
+		not_null<UserData*> user,
+		rpl::producer<TextWithEntities> phone) {
+	if (!user->isSelf()) {
+		return phone;
+	}
+	return rpl::combine(
+		std::move(phone),
+		user->session().settings().phoneNumberHiddenValue()
+	) | rpl::map([](const TextWithEntities &phone, bool hidden) {
+		return hidden
+			? Ui::Text::Wrapped(phone, EntityType::Spoiler)
+			: phone;
+	});
+}
+
+void CopyPhoneToClipboard(rpl::producer<TextWithEntities> phone) {
+	auto text = rpl::variable<TextWithEntities>(
+		std::move(phone)).current().text;
+	text.replace(' ', QString()).replace('-', QString());
+	TextUtilities::SetClipboardText({ text });
 }
 
 rpl::producer<TextWithEntities> UsernameValue(
@@ -230,7 +261,7 @@ TextWithEntities AboutWithEntities(
 	auto result = TextWithEntities{ value };
 	TextUtilities::ParseEntities(result, flags);
 	if (stripExternal) {
-		StripExternalLinks(result);
+		StripExternalLinks(&peer->session(), result);
 	}
 	return result;
 }
@@ -306,6 +337,7 @@ rpl::producer<bool> NotificationsEnabledValue(
 	if (!topic) {
 		return NotificationsEnabledValue(thread->peer());
 	}
+	const auto weak = base::make_weak(topic);
 	return rpl::merge(
 		topic->session().changes().topicFlagsValue(
 			topic,
@@ -316,7 +348,9 @@ rpl::producer<bool> NotificationsEnabledValue(
 			UpdateFlag::Notifications
 		) | rpl::to_empty,
 		topic->owner().notifySettings().defaultUpdates(topic->peer())
-	) | rpl::map([=] {
+	) | rpl::filter([=] {
+		return (weak.get() != nullptr);
+	}) | rpl::map([=] {
 		return !topic->owner().notifySettings().isMuted(topic);
 	}) | rpl::distinct_until_changed();
 }
@@ -340,6 +374,13 @@ rpl::producer<bool> IsContactValue(not_null<UserData*> user) {
 	) | rpl::map([=] {
 		return user->isContact();
 	});
+}
+
+bool CanReportBot(not_null<UserData*> user) {
+	return user->isBot()
+		&& !user->isSelf()
+		&& !user->isSupport()
+		&& !user->isVerifyCodes();
 }
 
 [[nodiscard]] rpl::producer<QString> InviteToChatButton(
@@ -659,16 +700,6 @@ rpl::producer<bool> CanAddMemberValue(not_null<PeerData*> peer) {
 	return rpl::single(false);
 }
 
-rpl::producer<int> FullReactionsCountValue(
-		not_null<Main::Session*> session) {
-	const auto reactions = &session->data().reactions();
-	return rpl::single(rpl::empty) | rpl::then(
-		reactions->defaultUpdates()
-	) | rpl::map([=] {
-		return int(reactions->list(Data::Reactions::Type::Active).size());
-	}) | rpl::distinct_until_changed();
-}
-
 rpl::producer<bool> CanViewParticipantsValue(
 		not_null<ChannelData*> megagroup) {
 	if (megagroup->amCreator()) {
@@ -724,6 +755,21 @@ rpl::producer<EmojiStatusId> EmojiStatusIdValue(not_null<PeerData*> peer) {
 	) | rpl::map([=] { return peer->emojiStatusId(); });
 }
 
+rpl::producer<EmojiStatusId> ShownEmojiStatusIdValue(
+		not_null<PeerData*> peer) {
+	if (peer->isChat()) {
+		return rpl::single(EmojiStatusId());
+	}
+	return rpl::merge(
+		EmojiStatusIdValue(peer) | rpl::to_empty,
+		peer->barSettingsValue() | rpl::to_empty
+	) | rpl::map([=] {
+		return peer->hideEmojiStatus()
+			? EmojiStatusId()
+			: peer->emojiStatusId();
+	}) | rpl::distinct_until_changed();
+}
+
 rpl::producer<QString> BirthdayLabelText(
 		rpl::producer<Data::Birthday> birthday) {
 	return std::move(birthday) | rpl::map([](Data::Birthday value) {
@@ -732,6 +778,36 @@ rpl::producer<QString> BirthdayLabelText(
 			tr::lng_info_birthday_today_label(),
 			tr::lng_info_birthday_label());
 	}) | rpl::flatten_latest();
+}
+
+rpl::producer<TextWithEntities> BirthdayValueMarkedText(
+		not_null<UserData*> user,
+		rpl::producer<Data::Birthday> birthday) {
+	const auto session = &user->session();
+	const auto cake = Data::BirthdayCake();
+	const auto emoji = Ui::Emoji::Find(cake);
+	return rpl::combine(
+		BirthdayValueText(std::move(birthday)),
+		rpl::single(rpl::empty) | rpl::then(
+			session->emojiStickersPack().refreshed())
+	) | rpl::map([=](const QString &text, const auto &) {
+		auto result = TextWithEntities{ text };
+		const auto position = emoji ? text.indexOf(cake) : -1;
+		if (position < 0) {
+			return result;
+		}
+		const auto id = session->emojiStickersPack().standardEmojiDocument(
+			emoji);
+		if (id) {
+			result.entities.push_back({
+				EntityType::CustomEmoji,
+				int(position),
+				int(cake.size()),
+				Data::SerializeCustomEmojiId(id),
+			});
+		}
+		return result;
+	});
 }
 
 rpl::producer<QString> BirthdayValueText(

@@ -25,9 +25,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/basic_click_handlers.h"
+#include "ui/cached_round_corners.h"
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
-#include "ui/cached_round_corners.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_media_view.h"
 
@@ -257,6 +258,7 @@ class PlaybackSponsored::Message final : public Ui::RpWidget {
 public:
 	Message(
 		QWidget *parent,
+		not_null<Main::Session*> session,
 		std::shared_ptr<ChatHelpers::Show> show,
 		const Data::SponsoredMessage &data,
 		rpl::producer<crl::time> allowCloseAt);
@@ -314,11 +316,12 @@ private:
 
 PlaybackSponsored::Message::Message(
 	QWidget *parent,
+	not_null<Main::Session*> session,
 	std::shared_ptr<ChatHelpers::Show> show,
 	const Data::SponsoredMessage &data,
 	rpl::producer<crl::time> allowCloseAt)
 : RpWidget(parent)
-, _session(&data.history->session())
+, _session(session)
 , _show(std::move(show))
 , _data(data)
 , _aboutSt(PrepareAboutStyle())
@@ -509,7 +512,7 @@ int PlaybackSponsored::Message::resizeGetHeight(int newWidth) {
 void PlaybackSponsored::Message::populate() {
 	const auto &from = _data.from;
 	const auto photo = from.photoId
-		? _data.history->owner().photo(from.photoId).get()
+		? _session->data().photo(from.photoId).get()
 		: nullptr;
 	if (photo) {
 		_photo = photo->createMediaView();
@@ -646,7 +649,7 @@ void PlaybackSponsored::update() {
 	}
 
 	const auto [now, state] = computeState();
-	const auto message = (_data->state.itemIndex < _data->list.size())
+	const auto message = (state.itemIndex < _data->list.size())
 		? &_data->list[state.itemIndex]
 		: nullptr;
 	const auto duration = message
@@ -668,7 +671,11 @@ void PlaybackSponsored::update() {
 		}
 	} else if (_data->state.leftTillShow <= 0
 		&& state.leftTillShow <= -duration) {
-		hide(now);
+		if (duration) {
+			hide(now);
+		} else {
+			finish();
+		}
 	} else {
 		if (state.leftTillShow <= 0 && duration) {
 			_allowCloseAt = now + state.leftTillShow + message->durationMin;
@@ -683,10 +690,10 @@ void PlaybackSponsored::update() {
 	}
 }
 
-
 void PlaybackSponsored::show(const Data::SponsoredMessage &data) {
 	_widget = std::make_unique<Message>(
 		_parent,
+		_session,
 		_show,
 		data,
 		_allowCloseAt.value());
@@ -716,13 +723,13 @@ void PlaybackSponsored::showPremiumPromo() {
 }
 
 void PlaybackSponsored::hide(crl::time now) {
-	Expects(_widget != nullptr);
-
-	_widget->fadeOut([this, raw = _widget.get()] {
-		if (_widget.get() == raw) {
-			_widget = nullptr;
-		}
-	});
+	if (_widget) {
+		_widget->fadeOut([this, raw = _widget.get()] {
+			if (_widget.get() == raw) {
+				_widget = nullptr;
+			}
+		});
+	}
 
 	++_data->state.itemIndex;
 	_data->state.leftTillShow = std::max(

@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/object_ptr.h"
+
 namespace Ui {
 class LayerWidget;
 } // namespace Ui
@@ -34,9 +36,6 @@ public:
 			not_null<SessionController*> controller,
 			const QRect &geometry) {
 		return nullptr;
-	}
-	[[nodiscard]] virtual bool instant() const {
-		return false;
 	}
 
 	[[nodiscard]] virtual Data::ForumTopic *topicForRemoveRequests() const {

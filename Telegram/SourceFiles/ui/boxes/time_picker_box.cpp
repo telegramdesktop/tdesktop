@@ -9,12 +9,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/event_filter.h"
 #include "lang/lang_keys.h"
-#include "ui/layers/generic_box.h"
 #include "ui/effects/animation_value.h"
-#include "ui/ui_utility.h"
+#include "ui/layers/generic_box.h"
 #include "ui/widgets/vertical_drum_picker.h"
+#include "ui/ui_utility.h"
+
 #include "styles/style_chat_helpers.h"
-#include "styles/style_layers.h"
 
 namespace Ui {
 
@@ -51,10 +51,13 @@ Fn<TimeId()> TimePickerBox(
 		if (it == begin(values)) {
 			return 0;
 		}
+		if (it == end(values)) {
+			return int(values.size()) - 1;
+		}
 		const auto left = *(it - 1);
 		const auto right = *it;
 		const auto shift = (std::abs(v - left) < std::abs(v - right))
-			? -1
+			? 1
 			: 0;
 		return int(std::distance(begin(values), it - shift));
 	}();

@@ -7,57 +7,46 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_todo_list.h"
 
+#include "api/api_todo_lists.h"
+#include "apiwrap.h"
+#include "base/timer.h"
 #include "base/unixtime.h"
+#include "base/unixtime.h"
+#include "calls/calls_instance.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
 #include "core/ui_integration.h" // TextContext
-#include "lang/lang_keys.h"
+#include "data/data_media_types.h"
+#include "data/data_poll.h"
+#include "data/data_session.h"
+#include "data/data_user.h"
+#include "history/view/history_view_cursor_state.h"
+#include "history/view/history_view_message.h"
+#include "history/view/history_view_text_helper.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
-#include "history/view/history_view_message.h"
-#include "history/view/history_view_cursor_state.h"
-#include "history/view/history_view_text_helper.h"
-#include "calls/calls_instance.h"
-#include "ui/chat/message_bubble.h"
+#include "lang/lang_keys.h"
+#include "main/main_session.h"
 #include "ui/chat/chat_style.h"
-#include "ui/text/text_options.h"
-#include "ui/text/text_utilities.h"
-#include "ui/text/format_values.h"
+#include "ui/chat/message_bubble.h"
 #include "ui/effects/animations.h"
+#include "ui/effects/fireworks_animation.h"
 #include "ui/effects/radial_animation.h"
 #include "ui/effects/ripple_animation.h"
-#include "ui/effects/fireworks_animation.h"
+#include "ui/text/format_values.h"
+#include "ui/text/text_options.h"
+#include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
 #include "ui/painter.h"
 #include "ui/power_saving.h"
-#include "data/data_media_types.h"
-#include "data/data_poll.h"
-#include "data/data_user.h"
-#include "data/data_session.h"
-#include "base/unixtime.h"
-#include "base/timer.h"
-#include "main/main_session.h"
-#include "apiwrap.h"
-#include "api/api_todo_lists.h"
 #include "window/window_peer_menu.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_polls.h"
 #include "styles/style_widgets.h"
-#include "styles/style_window.h"
 
 namespace HistoryView {
-namespace {
-
-constexpr auto kShowRecentVotersCount = 3;
-constexpr auto kRotateSegments = 8;
-constexpr auto kRotateAmplitude = 3.;
-constexpr auto kScaleSegments = 2;
-constexpr auto kScaleAmplitude = 0.03;
-constexpr auto kLargestRadialDuration = 30 * crl::time(1000);
-constexpr auto kCriticalCloseDuration = 5 * crl::time(1000);
-
-} // namespace
 
 struct TodoList::Task {
 	Task();
@@ -183,7 +172,8 @@ QSize TodoList::countOptimalSize() {
 }
 
 bool TodoList::canComplete() const {
-	return (_parent->data()->out()
+	return (_parent->context() != Context::MediaEditor)
+		&& (_parent->data()->out()
 		|| _parent->history()->peer->isSelf()
 		|| _todolist->othersCanComplete())
 		&& _parent->data()->isRegular()
@@ -398,7 +388,10 @@ void TodoList::toggleCompletion(int id) {
 		const auto j = ranges::find(baseList->items, id, &TodoListItem::id);
 		if (j != end(baseList->items)) {
 			j->completionDate = i->completionDate;
-			j->completedBy = i->completedBy;
+			j->completedBy = selected ? nullptr : i->completedBy;
+			++baseList->version;
+			history()->owner().notifyTodoListUpdateDelayed(baseList);
+			updateCompletionStatus();
 		}
 		history()->owner().updateDependentMessages(_parent->data());
 	}
@@ -623,7 +616,7 @@ void TodoList::paintRadio(
 
 	const auto stm = context.messageStyle();
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	const auto &radio = st::historyPollRadio;
 	const auto over = ClickHandler::showAsActive(task.handler);
 	const auto &regular = stm->msgDateFg;
@@ -689,7 +682,7 @@ void TodoList::paintRadio(
 		const auto paintContent = [&](QPainter &p) {
 			p.setPen(bgpen);
 			p.setBrush(Qt::NoBrush);
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.drawEllipse(outline);
 		};
 		if (usesBubblePattern(context)) {
@@ -737,7 +730,7 @@ void TodoList::paintStatus(
 		p.setPen(Qt::NoPen);
 		p.setBrush(stm->msgFileBg);
 
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.drawEllipse(style::centerrect(
 			rect,
 			QRect(0, 0, st::mediaUnreadSize, st::mediaUnreadSize)));

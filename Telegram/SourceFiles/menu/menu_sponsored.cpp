@@ -11,26 +11,29 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/compose/compose_show.h"
 #include "core/ui_integration.h" // TextContext
 #include "data/components/sponsored_messages.h"
+#include "data/stickers/data_custom_emoji.h"
 #include "data/data_premium_limits.h"
 #include "data/data_session.h"
-#include "data/stickers/data_custom_emoji.h"
 #include "history/history.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "ui/boxes/report_box_graphics.h" // AddReportOptionButton.
 #include "ui/layers/generic_box.h"
-#include "ui/painter.h"
-#include "ui/rect.h"
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
-#include "ui/vertical_list.h"
-#include "ui/widgets/buttons.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
 #include "ui/widgets/menu/menu_multiline_action.h"
+#include "ui/widgets/buttons.h"
 #include "ui/widgets/popup_menu.h"
+#include "ui/basic_click_handlers.h"
+#include "ui/painter.h"
+#include "ui/rect.h"
+#include "ui/vertical_list.h"
+
 #include "styles/style_channel_earn.h"
 #include "styles/style_chat.h"
+#include "styles/style_chat_helpers.h"
 #include "styles/style_info.h"
 #include "styles/style_layers.h"
 #include "styles/style_media_view.h"
@@ -41,10 +44,88 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Menu {
 namespace {
 
+constexpr auto kUrl = "https://promote.telegram.org"_cs;
+
 [[nodiscard]] SponsoredPhrases PhrasesForMessage(FullMsgId fullId) {
 	return peerIsChannel(fullId.peer)
 		? SponsoredPhrases::Channel
 		: SponsoredPhrases::Bot;
+}
+
+void ShowTextCopied(std::shared_ptr<ChatHelpers::Show> show) {
+	show->showToast({
+		.text = { tr::lng_text_copied(tr::now) },
+		.iconLottie = u"toast/copy"_q,
+		.iconLottieSize = st::toastLottieIconSize,
+	});
+}
+
+void AddAboutHeader(
+		not_null<Ui::GenericBox*> box,
+		rpl::producer<QString> title) {
+	const auto content = box->verticalLayout().get();
+	Ui::AddSkip(content);
+	Ui::AddSkip(content);
+	Ui::AddSkip(content);
+	const auto &icon = st::sponsoredAboutTitleIcon;
+	const auto rect = Rect(icon.size() * 1.4);
+	auto owned = object_ptr<Ui::RpWidget>(content);
+	owned->resize(rect.size());
+	owned->setNaturalWidth(rect.width());
+	const auto widget = box->addRow(std::move(owned), style::al_top);
+	widget->paintRequest(
+	) | rpl::on_next([=] {
+		auto p = Painter(widget);
+		auto hq = PainterHighQualityEnabler(p);
+		p.setPen(Qt::NoPen);
+		p.setBrush(st::activeButtonBg);
+		p.drawEllipse(rect);
+		icon.paintInCenter(p, rect);
+	}, widget->lifetime());
+	Ui::AddSkip(content);
+	Ui::AddSkip(content);
+	box->addRow(
+		object_ptr<Ui::FlatLabel>(content, std::move(title), st::boxTitle),
+		style::al_top);
+}
+
+not_null<Ui::FlatLabel*> AddAboutEntry(
+		not_null<Ui::VerticalLayout*> content,
+		rpl::producer<QString> title,
+		rpl::producer<TextWithEntities> about,
+		const style::icon &icon) {
+	const auto padding = QMargins(
+		st::settingsButton.padding.left(),
+		st::boxRowPadding.top(),
+		st::boxRowPadding.right(),
+		st::boxRowPadding.bottom());
+	const auto top = content->add(
+		object_ptr<Ui::FlatLabel>(
+			content,
+			std::move(title),
+			st::channelEarnSemiboldLabel),
+		padding);
+	Ui::AddSkip(content, st::channelEarnHistoryThreeSkip);
+	const auto label = content->add(
+		object_ptr<Ui::FlatLabel>(
+			content,
+			std::move(about),
+			st::channelEarnHistoryRecipientLabel),
+		padding);
+	const auto left = Ui::CreateChild<Ui::RpWidget>(content.get());
+	left->paintRequest(
+	) | rpl::on_next([=] {
+		auto p = Painter(left);
+		icon.paint(p, 0, 0, left->width());
+	}, left->lifetime());
+	left->resize(icon.size());
+	top->geometryValue(
+	) | rpl::on_next([=](const QRect &g) {
+		left->moveToLeft(
+			(g.left() - left->width()) / 2,
+			g.top() + st::channelEarnHistoryThreeSkip);
+	}, left->lifetime());
+	return label;
 }
 
 void AboutBox(
@@ -53,8 +134,6 @@ void AboutBox(
 		SponsoredPhrases phrases,
 		const Data::SponsoredMessages::Details &details,
 		Data::SponsoredReportAction report) {
-	constexpr auto kUrl = "https://promote.telegram.org"_cs;
-
 	box->setWidth(st::boxWideWidth);
 	box->setNoContentMargin(true);
 
@@ -66,34 +145,7 @@ void AboutBox(
 	const auto levels = Data::LevelLimits(session)
 		.channelRestrictSponsoredLevelMin();
 
-	Ui::AddSkip(content);
-	Ui::AddSkip(content);
-	Ui::AddSkip(content);
-	{
-		const auto &icon = st::sponsoredAboutTitleIcon;
-		const auto rect = Rect(icon.size() * 1.4);
-		auto owned = object_ptr<Ui::RpWidget>(content);
-		owned->resize(rect.size());
-		owned->setNaturalWidth(rect.width());
-		const auto widget = box->addRow(std::move(owned), style::al_top);
-		widget->paintRequest(
-		) | rpl::on_next([=] {
-			auto p = Painter(widget);
-			auto hq = PainterHighQualityEnabler(p);
-			p.setPen(Qt::NoPen);
-			p.setBrush(st::activeButtonBg);
-			p.drawEllipse(rect);
-			icon.paintInCenter(p, rect);
-		}, widget->lifetime());
-	}
-	Ui::AddSkip(content);
-	Ui::AddSkip(content);
-	box->addRow(
-		object_ptr<Ui::FlatLabel>(
-			content,
-			tr::lng_sponsored_menu_revenued_about(),
-			st::boxTitle),
-		style::al_top);
+	AddAboutHeader(box, tr::lng_sponsored_menu_revenued_about());
 	Ui::AddSkip(content);
 	box->addRow(
 		object_ptr<Ui::FlatLabel>(
@@ -104,45 +156,8 @@ void AboutBox(
 	Ui::AddSkip(content);
 	Ui::AddSkip(content);
 	{
-		const auto padding = QMargins(
-			st::settingsButton.padding.left(),
-			st::boxRowPadding.top(),
-			st::boxRowPadding.right(),
-			st::boxRowPadding.bottom());
-		const auto addEntry = [&](
-				rpl::producer<QString> title,
-				rpl::producer<TextWithEntities> about,
-				const style::icon &icon) {
-			const auto top = content->add(
-				object_ptr<Ui::FlatLabel>(
-					content,
-					std::move(title),
-					st::channelEarnSemiboldLabel),
-				padding);
-			Ui::AddSkip(content, st::channelEarnHistoryThreeSkip);
-			const auto label = content->add(
-				object_ptr<Ui::FlatLabel>(
-					content,
-					std::move(about),
-					st::channelEarnHistoryRecipientLabel),
-				padding);
-			const auto left = Ui::CreateChild<Ui::RpWidget>(
-				box->verticalLayout().get());
-			left->paintRequest(
-			) | rpl::on_next([=] {
-				auto p = Painter(left);
-				icon.paint(p, 0, 0, left->width());
-			}, left->lifetime());
-			left->resize(icon.size());
-			top->geometryValue(
-			) | rpl::on_next([=](const QRect &g) {
-				left->moveToLeft(
-					(g.left() - left->width()) / 2,
-					g.top() + st::channelEarnHistoryThreeSkip);
-			}, left->lifetime());
-			return label;
-		};
-		addEntry(
+		AddAboutEntry(
+			content,
 			tr::lng_sponsored_revenued_info1_title(),
 			(isChannel
 				? tr::lng_sponsored_revenued_info1_description
@@ -154,7 +169,8 @@ void AboutBox(
 		if (!isSearch) {
 			Ui::AddSkip(content);
 			Ui::AddSkip(content);
-			addEntry(
+			AddAboutEntry(
+				content,
 				(isChannel
 					? tr::lng_sponsored_revenued_info2_title
 					: tr::lng_sponsored_revenued_info2_bot_title)(),
@@ -170,7 +186,8 @@ void AboutBox(
 		) | rpl::map([](QString t) {
 			return tr::link(std::move(t), u"internal:"_q);
 		});
-		addEntry(
+		AddAboutEntry(
+			content,
 			tr::lng_sponsored_revenued_info3_title(),
 			(isChannel
 				? tr::lng_sponsored_revenued_info3_description(
@@ -269,7 +286,7 @@ void AboutBox(
 				0);
 		}, top->lifetime());
 		using MenuPtr = base::unique_qptr<Ui::PopupMenu>;
-		const auto menu = top->lifetime().make_state<MenuPtr>();
+		const auto menu = box->lifetime().make_state<MenuPtr>();
 		top->setClickedCallback([=] {
 			*menu = base::make_unique_q<Ui::PopupMenu>(
 				box->window(),
@@ -303,6 +320,63 @@ void AboutBox(
 	}
 }
 
+void TelegramAdsBox(not_null<Ui::GenericBox*> box) {
+	box->setWidth(st::boxWideWidth);
+	box->setNoContentMargin(true);
+
+	const auto content = box->verticalLayout().get();
+
+	AddAboutHeader(box, tr::lng_sponsored_ads_title());
+	Ui::AddSkip(content);
+	Ui::AddSkip(content);
+	Ui::AddSkip(content);
+	AddAboutEntry(
+		content,
+		tr::lng_sponsored_ads_private_title(),
+		tr::lng_sponsored_ads_private_about(
+			lt_link,
+			rpl::combine(
+				tr::lng_sponsored_ads_private_link(),
+				tr::lng_sponsored_info_description1_url()
+			) | rpl::map([](const QString &text, const QString &url) {
+				return tr::link(text, url);
+			}),
+			tr::rich),
+		st::sponsoredAboutPrivacyIcon);
+	Ui::AddSkip(content);
+	Ui::AddSkip(content);
+	AddAboutEntry(
+		content,
+		tr::lng_sponsored_ads_powerful_title(),
+		tr::lng_sponsored_ads_powerful_about(tr::marked),
+		st::sponsoredAboutTargetIcon);
+	Ui::AddSkip(content);
+	Ui::AddSkip(content);
+	AddAboutEntry(
+		content,
+		tr::lng_sponsored_ads_launch_title(),
+		tr::lng_sponsored_ads_launch_about(tr::marked),
+		st::sponsoredAboutLaunchIcon);
+	Ui::AddSkip(content);
+	Ui::AddSkip(content);
+
+	const auto &st = st::premiumPreviewDoubledLimitsBox;
+	box->setStyle(st);
+	auto button = object_ptr<Ui::RoundButton>(
+		box,
+		tr::lng_sponsored_ads_launch_button(),
+		st.button);
+	button->resizeToWidth(box->width()
+		- st.buttonPadding.left()
+		- st.buttonPadding.right());
+	button->setClickedCallback([=] {
+		box->closeBox();
+		UrlClickHandler::Open(kUrl.utf16());
+	});
+	box->addButton(std::move(button));
+	box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
+}
+
 void ShowReportSponsoredBox(
 		std::shared_ptr<ChatHelpers::Show> show,
 		Data::SponsoredReportAction report) {
@@ -314,8 +388,12 @@ void ShowReportSponsoredBox(
 			const auto &repeatRequest,
 			Data::SponsoredReportResult::Id id) -> void {
 		report.callback(id, [=](const Data::SponsoredReportResult &result) {
+			if (!show->valid()) {
+				return;
+			}
 			if (!result.error.isEmpty()) {
 				show->showToast(result.error);
+				return;
 			}
 			if (!result.options.empty()) {
 				show->show(Box([=](not_null<Ui::GenericBox*> box) {
@@ -405,7 +483,7 @@ void FillSponsored(
 				}).text;
 			const auto callback = [=] {
 				TextUtilities::SetClipboardText({ allText });
-				show->showToast(tr::lng_text_copied(tr::now));
+				ShowTextCopied(show);
 			};
 			for (const auto &i : info) {
 				auto item = base::make_unique_q<Ui::Menu::MultilineAction>(
@@ -431,6 +509,9 @@ void FillSponsored(
 				? &st::mediaMenuIconChannel
 				: &st::menuIconChannel),
 			.fillSubmenu = std::move(fillSubmenu),
+			.submenuSt = (dark
+				? &st::mediaviewSponsorInfoMenu
+				: &st::historySponsorInfoMenu),
 		});
 		addAction({
 			.separatorSt = (dark
@@ -439,6 +520,27 @@ void FillSponsored(
 			.isSeparator = true,
 		});
 	}
+	const auto addReport = [&] {
+		addAction(tr::lng_sponsored_menu_revenued_report(tr::now), [=] {
+			ShowReportSponsoredBox(show, report);
+		}, (dark ? &st::mediaMenuIconBlock : &st::menuIconBlock));
+	};
+	if (phrases == SponsoredPhrases::News) {
+		const auto text = details.text;
+		const auto copy = addAction(tr::lng_context_copy_text(tr::now), [=] {
+			TextUtilities::SetClipboardText(
+				TextForMimeData::WithExpandedLinks(text));
+			ShowTextCopied(show);
+		}, (dark ? &st::mediaMenuIconCopy : &st::menuIconCopy));
+		copy->setEnabled(!text.empty());
+		addAction(tr::lng_sponsored_menu_revenued_about(tr::now), [=] {
+			show->show(Box(TelegramAdsBox));
+		}, (dark ? &st::mediaMenuIconInfo : &st::menuIconInfo));
+		if (details.canReport) {
+			addReport();
+		}
+		return;
+	}
 	if (details.canReport) {
 		if (!settings.skipAbout) {
 			addAction(tr::lng_sponsored_menu_revenued_about(tr::now), [=] {
@@ -446,9 +548,7 @@ void FillSponsored(
 			}, (dark ? &st::mediaMenuIconInfo : &st::menuIconInfo));
 		}
 
-		addAction(tr::lng_sponsored_menu_revenued_report(tr::now), [=] {
-			ShowReportSponsoredBox(show, report);
-		}, (dark ? &st::mediaMenuIconBlock : &st::menuIconBlock));
+		addReport();
 
 		addAction({
 			.separatorSt = (dark

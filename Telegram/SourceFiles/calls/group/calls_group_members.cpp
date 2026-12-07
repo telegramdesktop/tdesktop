@@ -7,40 +7,41 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "calls/group/calls_group_members.h"
 
-#include "calls/group/calls_cover_item.h"
-#include "calls/group/calls_group_call.h"
-#include "calls/group/calls_group_menu.h"
-#include "calls/group/calls_volume_item.h"
-#include "calls/group/calls_group_members_row.h"
-#include "calls/group/calls_group_viewport.h"
-#include "calls/calls_emoji_fingerprint.h"
-#include "calls/calls_instance.h"
-#include "data/data_channel.h"
-#include "data/data_chat.h"
-#include "data/data_user.h"
-#include "data/data_peer.h"
-#include "data/data_changes.h"
-#include "data/data_group_call.h"
-#include "data/data_peer_values.h" // Data::CanWriteValue.
-#include "data/data_session.h" // Data::Session::invitedToCallUsers.
-#include "settings/settings_common.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/scroll_area.h"
-#include "ui/widgets/popup_menu.h"
-#include "ui/effects/ripple_animation.h"
-#include "ui/effects/cross_line.h"
-#include "ui/painter.h"
-#include "ui/power_saving.h"
-#include "core/application.h" // Core::App().domain, .activeWindow.
-#include "main/main_domain.h" // Core::App().domain().activate.
-#include "main/main_session.h"
-#include "lang/lang_keys.h"
-#include "info/profile/info_profile_values.h" // Info::Profile::NameValue.
 #include "boxes/peers/edit_participants_box.h" // SubscribeToMigration.
 #include "boxes/peers/prepare_short_info_box.h" // PrepareShortInfo...
+#include "calls/group/calls_cover_item.h"
+#include "calls/group/calls_group_call.h"
+#include "calls/group/calls_group_members_row.h"
+#include "calls/group/calls_group_menu.h"
+#include "calls/group/calls_group_viewport.h"
+#include "calls/group/calls_volume_item.h"
+#include "calls/calls_emoji_fingerprint.h"
+#include "calls/calls_instance.h"
+#include "core/application.h" // Core::App().domain, .activeWindow.
+#include "data/data_changes.h"
+#include "data/data_channel.h"
+#include "data/data_chat.h"
+#include "data/data_group_call.h"
+#include "data/data_peer.h"
+#include "data/data_peer_values.h" // Data::CanWriteValue.
+#include "data/data_session.h" // Data::Session::invitedToCallUsers.
+#include "data/data_user.h"
+#include "info/profile/info_profile_values.h" // Info::Profile::NameValue.
+#include "lang/lang_keys.h"
+#include "main/main_domain.h" // Core::App().domain().activate.
+#include "main/main_session.h"
+#include "settings/settings_common.h"
+#include "ui/effects/cross_line.h"
+#include "ui/effects/ripple_animation.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/popup_menu.h"
+#include "ui/widgets/scroll_area.h"
+#include "ui/painter.h"
+#include "ui/power_saving.h"
+#include "webrtc/webrtc_video_track.h"
 #include "window/window_controller.h" // Controller::sessionController.
 #include "window/window_session_controller.h"
-#include "webrtc/webrtc_video_track.h"
+
 #include "styles/style_calls.h"
 
 namespace Calls::Group {
@@ -82,6 +83,9 @@ public:
 	[[nodiscard]] rpl::producer<VolumeRequest> changeVolumeRequests() const;
 	[[nodiscard]] auto kickParticipantRequests() const
 		-> rpl::producer<not_null<PeerData*>>;
+	[[nodiscard]] rpl::producer<not_null<Row*>> rowRemoved() const {
+		return _rowRemoved.events();
+	}
 
 	Row *findRow(not_null<PeerData*> participantPeer) const;
 	void setMode(PanelMode mode);
@@ -189,6 +193,7 @@ private:
 	rpl::event_stream<MuteRequest> _toggleMuteRequests;
 	rpl::event_stream<VolumeRequest> _changeVolumeRequests;
 	rpl::event_stream<not_null<PeerData*>> _kickParticipantRequests;
+	rpl::event_stream<not_null<Row*>> _rowRemoved;
 	rpl::variable<int> _fullCount = 1;
 
 	not_null<QWidget*> _menuParent;
@@ -888,6 +893,7 @@ void Members::Controller::updateRowInSoundingMap(
 
 void Members::Controller::removeRow(not_null<Row*> row) {
 	removeRowFromSoundingMap(row);
+	_rowRemoved.fire_copy(row);
 	delegate()->peerListRemoveRow(row);
 }
 
@@ -1544,7 +1550,7 @@ base::unique_qptr<Ui::PopupMenu> Members::Controller::createRowContextMenu(
 				removeFromVoiceChat));
 		}
 	}
-	if (result->actions().size() < (addCover ? 2 : 1)) {
+	if (result->items().size() < (addCover ? 2 : 1)) {
 		return nullptr;
 	}
 	return result;
@@ -1606,6 +1612,8 @@ void Members::Controller::addMuteActionsToContextMenu(
 			Group::kMaxVolume,
 			muted,
 			st::groupCallMenuVolumePadding);
+		volumeItem->setCanMute(!isMe(participantPeer)
+			&& !(participantIsCallAdmin && _call->canManage()));
 
 		mutesFromVolume = volumeItem->toggleMuteRequests();
 
@@ -1640,7 +1648,7 @@ void Members::Controller::addMuteActionsToContextMenu(
 			}
 		}, volumeItem->lifetime());
 
-		if (menu->actions().size() > 1) { // First - cover.
+		if (menu->items().size() > 1) { // First - cover.
 			menu->addSeparator();
 		}
 
@@ -1653,7 +1661,7 @@ void Members::Controller::addMuteActionsToContextMenu(
 		}
 	};
 
-	const auto muteAction = [&]() -> QAction* {
+	const auto muteAction = [&]() -> Ui::Menu::ItemBase* {
 		if (muteState == Row::State::Invited
 			|| muteState == Row::State::Calling
 			|| muteState == Row::State::WithAccess
@@ -1666,6 +1674,10 @@ void Members::Controller::addMuteActionsToContextMenu(
 			return nullptr;
 		}
 		auto callback = [=] {
+			const auto row = findRow(participantPeer);
+			if (!row) {
+				return;
+			}
 			const auto state = row->state();
 			const auto muted = (state == Row::State::Muted)
 				|| (state == Row::State::RaisedHand);
@@ -1681,6 +1693,10 @@ void Members::Controller::addMuteActionsToContextMenu(
 		std::move(
 			mutesFromVolume
 		) | rpl::on_next([=](bool mutedFromVolume) {
+			const auto row = findRow(participantPeer);
+			if (!row) {
+				return;
+			}
 			const auto state = _call->canManage()
 				? (mutedFromVolume
 					? (row->raisedHandRating()
@@ -1930,6 +1946,10 @@ not_null<MembersRow*> Members::rtmpFakeRow(not_null<PeerData*> peer) const {
 	return _rtmpFakeRow.get();
 }
 
+rpl::producer<not_null<MembersRow*>> Members::rowRemoved() const {
+	return _listController->rowRemoved();
+}
+
 void Members::setMode(PanelMode mode) {
 	if (_mode.current() == mode) {
 		return;
@@ -2110,7 +2130,7 @@ void Members::setupFakeRoundCorners() {
 		image->fill(st::groupCallBg->c);
 		{
 			QPainter p(image.get());
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.setCompositionMode(QPainter::CompositionMode_Source);
 			p.setPen(Qt::NoPen);
 			p.setBrush(Qt::transparent);
