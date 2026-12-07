@@ -1110,6 +1110,44 @@ project skips these steps):
    resolve it by reading both sides' intent, as the `/rebase` skill does,
    then run `project-sync` again.
 
+   Only the `--onto` base replay takes a resolution recorded in the rerere
+   cache of the repository it conflicts in. Its refusal names that
+   repository and the commit, and a second line,
+   `<repo>: first pick <first>, onto <onto>`, names the replay's first pick
+   and its target. Record the resolution there by replaying the same commits:
+   `git -C <repo> worktree add --detach LOCAL_DIR/resolve <commit>`, then in
+   it `git -c rerere.enabled=true -c rerere.autoupdate=false rebase <upstream>`,
+   where `<upstream>` is `<onto>` in tdesktop, which skips the commits the
+   base already has as the sync does, and
+   `--reapply-cherry-picks --onto <onto> <first>^` in a submodule. Where
+   tdesktop's replay also conflicts in a submodule pin, stage the base's
+   pin (`git checkout <onto> -- <path>`); the sync maps pins itself. Read
+   both sides of every conflict, and check a pre-filled one as the
+   `/rebase` skill's "Two traps" says: the sync takes any resolution
+   recorded for the same conflict. After editing a conflicted file run
+   `git -c rerere.enabled=true rerere`, which records the resolution even
+   when the commit ends up empty, then stage it. Continue with
+   `git -c rerere.enabled=true -c core.editor=true rebase --continue`
+   through each stop, run `git -C <repo> worktree remove LOCAL_DIR/resolve`
+   and run the same `project-sync`.
+
+   The sync takes such a resolution unread, and for each pick it resolved
+   that way it prints a line on stderr:
+   `Replaying <commit> in <repo> took recorded resolutions, <before> -> <after>: <paths>`.
+   Save the complete output of every `--onto` sync in a file of its own,
+   such as
+   `workspace.py project-sync --task <TASK_ID> --onto <remote>/<branch> > LOCAL_DIR/onto-sync-1.log 2>&1`,
+   and read these lines there; on resume, read the file of each replay not
+   yet pushed. Before building or publishing, read every such line of that
+   sync, even when a later sync prints none, as the `/rebase` skill reads a
+   pre-filled conflict: for each path, the commit's intent and its result,
+   `git -C <repo> diff <before> <after> -- <path>`, or, when that shows
+   nothing, the path in `<after>` or its absence there. A replay not yet
+   pushed whose file is missing or incomplete stays unverified, even when a
+   rerun prints nothing. If a result is wrong or unverified, leave the
+   checkout as it is, report the repository, commit and path, and stop
+   before steps 2 and 3.
+
    A sync can build the task's submodule commits on a leftover `<slug>`
    branch whose commits the base took in with a hand-resolved diff. For
    such a known leftover in a submodule this task changes, review and record

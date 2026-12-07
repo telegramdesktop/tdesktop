@@ -2469,36 +2469,58 @@ def set_index_gitlink(repo, path, revision):
 	run_git(repo, "update-index", "--add", "--cacheinfo", f"160000,{revision},{path}")
 
 
-def replay_commits(repo, commits, onto, adjust=None):
+def replay_commits(
+		repo, commits, onto, adjust=None, *, take_recorded_resolutions=False):
 	"""Cherry-pick commits onto a detached onto, keeping authors and messages.
 
 	A commit that becomes empty is dropped and maps to its predecessor.
 	Returns the new tip and a map from each replayed commit to its copy.
 	"""
 	run_git(repo, "checkout", "--quiet", "--detach", onto)
+	# rerere runs only after the pick, whose unmerged paths prove a real conflict
+	options = ["-c", "rerere.enabled=false"] if take_recorded_resolutions else []
 	mapping = {}
 	tip = onto
 	for commit in commits:
-		pick = run_git(repo, "cherry-pick", "--no-commit", commit, check=False)
-		if pick.returncode and not literal_paths(
-			repo, "diff", "--name-only", "--diff-filter=U",
+		before = tip
+		pick = run_git(
+			repo, *options, "cherry-pick", "--no-commit", commit, check=False,
+		)
+		conflicted = (
+			literal_paths(repo, "diff", "--name-only", "--diff-filter=U")
+			if pick.returncode else []
+		)
+		if pick.returncode and (
+			(take_recorded_resolutions and pick.returncode != 1) or not conflicted
 		):
 			raise WorkspaceError(
 				f"Could not replay {commit} in {repo}: "
 				+ (pick.stderr.strip() or pick.stdout.strip())
 			)
+		resolved = []
+		if pick.returncode and take_recorded_resolutions:
+			run_git(repo, "rerere", "--rerere-autoupdate")
+			left = literal_paths(repo, "diff", "--name-only", "--diff-filter=U")
+			resolved = [path for path in conflicted if path not in left]
 		if adjust is not None:
 			adjust(commit)
 		unmerged = literal_paths(repo, "diff", "--name-only", "--diff-filter=U")
 		if unmerged:
-			raise WorkspaceError(
-				f"Replaying {commit} in {repo} conflicts in: " + ", ".join(unmerged)
-			)
+			message = f"Replaying {commit} in {repo} conflicts in: " + ", ".join(unmerged)
+			if take_recorded_resolutions:
+				message += f"\n{repo}: first pick {commits[0]}, onto {onto}"
+			raise WorkspaceError(message)
 		if run_git(repo, "diff", "--cached", "--quiet", check=False).returncode:
 			run_git(repo, "commit", "--quiet", "--no-edit", "-C", commit)
 			tip = resolved_ref(repo, "HEAD")
 		run_git(repo, "cherry-pick", "--quit", check=False)
 		mapping[commit] = tip
+		if resolved:
+			print(
+				f"Replaying {commit} in {repo} took recorded resolutions,"
+				f" {before} -> {tip}: " + ", ".join(resolved),
+				file=sys.stderr,
+			)
 	return tip, mapping
 
 
@@ -2511,7 +2533,9 @@ def restore_repository(repo, branch, head):
 		run_git(repo, "checkout", "--quiet", "--force", "--detach", head)
 
 
-def rewrite_project_history(source, commits, onto, ranges, targets):
+def rewrite_project_history(
+		source, commits, onto, ranges, targets, *,
+		take_recorded_resolutions=False):
 	"""Replay tdesktop commits onto onto, rebasing their submodule commits.
 
 	ranges maps a submodule path to the (older, newer) pins its project
@@ -2533,10 +2557,13 @@ def rewrite_project_history(source, commits, onto, ranges, targets):
 	with git_safe_termination():
 		return replay_project_history(
 			source, commits, onto, ranges, targets, branch, original,
+			take_recorded_resolutions=take_recorded_resolutions,
 		)
 
 
-def replay_project_history(source, commits, onto, ranges, targets, branch, original):
+def replay_project_history(
+		source, commits, onto, ranges, targets, branch, original, *,
+		take_recorded_resolutions=False):
 	touched = []
 	pins = {}
 	try:
@@ -2551,6 +2578,7 @@ def replay_project_history(source, commits, onto, ranges, targets, branch, origi
 			fetch_nested_pins(module, target)
 			_, mapping = replay_commits(
 				module, linear_commits(module, older, newer), target,
+				take_recorded_resolutions=take_recorded_resolutions,
 			)
 			mapping[older] = target
 			pins[path] = mapping
@@ -2566,7 +2594,10 @@ def replay_project_history(source, commits, onto, ranges, targets, branch, origi
 					)
 				set_index_gitlink(source, path, mapping[pin])
 
-		tip, mapping = replay_commits(source, commits, onto, adjust)
+		tip, mapping = replay_commits(
+			source, commits, onto, adjust,
+			take_recorded_resolutions=take_recorded_resolutions,
+		)
 		run_git(source, "update-ref", f"refs/heads/{branch}", tip, original)
 		run_git(source, "checkout", "--quiet", branch)
 		update_source_submodules(source)
@@ -2897,6 +2928,7 @@ def command_project_sync(args):
 					onto,
 					ranges,
 					{path: gitlink_at(source, onto, path) for path in ranges},
+					take_recorded_resolutions=True,
 				)
 				if boundary is None:
 					boundary = head
@@ -4898,6 +4930,15 @@ def build_root_matches_source(build, source):
 	return False
 
 
+def build_shortens_object_paths(build):
+	cache = build / "CMakeCache.txt"
+	prefix = "CMAKE_INTERMEDIATE_DIR_STRATEGY:"
+	for line in cache.read_text(encoding="utf-8", errors="replace").splitlines():
+		if line.startswith(prefix):
+			return line.partition("=")[2].upper() == "SHORT"
+	return False
+
+
 def failed_compile_units(text):
 	lines = text.splitlines()
 	units = []
@@ -4953,8 +4994,10 @@ def failed_build_objects(build, logs):
 			if unit not in units:
 				units.append(unit)
 	items = {}
+	traced = set()
 	objects = []
 	sources = []
+	uncompiled = []
 	for project, source in units:
 		if not path_inside(project, build):
 			raise WorkspaceError(
@@ -4964,6 +5007,7 @@ def failed_build_objects(build, logs):
 			items[project] = {}
 			pattern = f"{project.stem}.dir/Debug/*.tlog/Cl.items.tlog"
 			for tlog in sorted(project.parent.glob(pattern)):
+				traced.add(project)
 				text = tlog.read_text(encoding="utf-8-sig", errors="replace")
 				for line in text.splitlines():
 					item, separator, output = line.partition(";")
@@ -4974,16 +5018,34 @@ def failed_build_objects(build, logs):
 						).append(project.parent / output)
 		mapped = items[project].get(normalized_path_text(source))
 		if not mapped:
-			raise WorkspaceError(
-				f"No Debug compile item of {project} maps failed unit {source}"
-			)
+			names = {
+				f"{source.stem}.obj".casefold(),
+				f"{source.name}.obj".casefold(),
+			}
+			debug = project.parent / f"{project.stem}.dir" / "Debug"
+			unreadable = []
+			if (
+				project not in traced
+				or build_shortens_object_paths(build)
+				or any(
+					name.casefold() in names
+					for _, _, files in os.walk(debug, onerror=unreadable.append)
+					for name in files
+				)
+				or unreadable
+			):
+				raise WorkspaceError(
+					f"No Debug compile item of {project} maps failed unit {source}"
+				)
+			uncompiled.append(str(source))
+			mapped = []
 		for output in mapped:
 			path = output.resolve()
 			if path not in objects:
 				objects.append(path)
 		if str(source) not in sources:
 			sources.append(str(source))
-	return objects, sources
+	return objects, sources, uncompiled
 
 
 def command_build_lock_recover(args):
@@ -5007,7 +5069,9 @@ def command_build_lock_recover(args):
 	]
 	if not args.artifact and not failed_logs:
 		raise WorkspaceError("Pass at least one --artifact or --failed-log")
-	failed_objects, failed_sources = failed_build_objects(build, failed_logs)
+	failed_objects, failed_sources, uncompiled_sources = failed_build_objects(
+		build, failed_logs,
+	)
 	artifacts = []
 	for path in [
 		*(Path(value).expanduser().resolve() for value in args.artifact or []),
@@ -5091,6 +5155,7 @@ def command_build_lock_recover(args):
 		"safe_to_retry": safe_to_retry,
 		"safety_basis": safety_basis,
 		"stopped_processes": stopped,
+		"uncompiled_sources": uncompiled_sources,
 		"wait_seconds": args.wait,
 	}, indent=2, sort_keys=True))
 	if not safe_to_retry:

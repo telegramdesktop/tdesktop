@@ -88,11 +88,21 @@ only the latest one, before the next build of that tree:
    work around it in source; rebuild within the three recovery-and-build
    rounds of `Recover a lock`, and if it still fails, stop under `Exhaustion`
    with the failed objects deleted.
-4. A helper error (an unrecognized, unattributed or contradictorily
-   attributed compile error, a reported unit without a Debug item, a project
-   or object outside `BUILD_ROOT`, a missing log) leaves the recovery
-   unresolved and the tree not evidence-ready. Never guess objects from
-   source names, `CL.read` tlogs or Release items; stop under `Exhaustion`.
+4. The helper treats a reported unit without a Debug item as never compiled
+   in this tree when `CMakeCache.txt` does not set
+   `CMAKE_INTERMEDIATE_DIR_STRATEGY` to `SHORT`, its project has a Debug
+   `Cl.items.tlog`, and every folder under the project's
+   `<project>.dir/Debug/` can be read and holds no file named `<stem>.obj`
+   or `<name>.obj` (`session_engine.obj`, `keys_legend.cpp.obj`) in any
+   letter case. It lists that unit in `uncompiled_sources` as well as
+   `failed_sources` and deletes nothing for it, so the round can still end
+   `safe_to_retry: true`; the check only reads the tree and never adds a
+   path to delete. A helper error (an unrecognized, unattributed or
+   contradictorily attributed compile error, a reported unit without a Debug
+   item that this check does not clear, a project or object outside
+   `BUILD_ROOT`, a missing log) leaves the recovery unresolved and the tree
+   not evidence-ready. Never guess objects to delete from source names,
+   `CL.read` tlogs or Release items; stop under `Exhaustion`.
 
 A validation or evidence build may follow a failed build only after that
 build's failed objects have been recovered.

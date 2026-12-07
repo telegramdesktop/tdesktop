@@ -3456,6 +3456,18 @@ class MechanicsTest(unittest.TestCase):
 			tree = self.failed_build_tree(Path(temporary).resolve())
 			log = tree.build / "failed.log"
 			outside_project = tree.source / "Telegram" / "Outside.vcxproj"
+			debug = tree.watch_obj.parent
+			legend = tree.source / "Telegram" / "boxes" / "keys_legend.cpp"
+			legend_obj = debug / "Boxes" / "Keys_Legend.CPP.obj"
+			attributed = tree.watch.parents[1] / "boxes" / "keys_legend.cpp"
+			with (debug / "Telegram.tlog" / "Cl.items.tlog").open(
+				"a", encoding="utf-8",
+			) as tlog:
+				tlog.write(f"{attributed};{legend_obj}\n")
+			untraced = tree.build / "Telegram" / "lib_untraced.vcxproj"
+			uncompiled = tree.watch.parents[1] / "mtproto" / "session_engine.cpp"
+			cache = tree.build / "CMakeCache.txt"
+			configured = cache.read_text(encoding="utf-8")
 			cases = {
 				"neither": (None, "--artifact or --failed-log"),
 				"missing": ("", "log not found"),
@@ -3496,6 +3508,29 @@ class MechanicsTest(unittest.TestCase):
 					f" [{tree.project}]\n",
 					"No Debug compile item",
 				),
+				"unmapped in a subfolder": (
+					f"{legend}(1,1): error C3859: Failed to create virtual"
+					f" memory for PCH [{tree.project}]\n",
+					"No Debug compile item",
+				),
+				"untraced project": (
+					f"{tree.source / 'Telegram' / 'untraced.cpp'}(1,1): error"
+					f" C3859: Failed to create virtual memory for PCH"
+					f" [{untraced}]\n",
+					"No Debug compile item",
+				),
+				"unreadable subfolder": (
+					f"{uncompiled}(9,10): fatal error C1083: Cannot open include"
+					" file: 'mtproto_engine.h': No such file or directory"
+					f" [{tree.project}]\n",
+					"No Debug compile item",
+				),
+				"short layout": (
+					f"{uncompiled}(9,10): fatal error C1083: Cannot open include"
+					" file: 'mtproto_engine.h': No such file or directory"
+					f" [{tree.project}]\n",
+					"No Debug compile item",
+				),
 				"outside project": (
 					f"{tree.watch}(1,1): error C3859: Failed to create virtual"
 					f" memory for PCH [{outside_project}]\n",
@@ -3512,6 +3547,21 @@ class MechanicsTest(unittest.TestCase):
 					"not UTF-8 text",
 				),
 			}
+			objects = {
+				"unmapped": debug / "unlisted.obj",
+				"unmapped in a subfolder": legend_obj,
+				"unreadable subfolder": debug / "mtproto" / "session_engine.obj",
+				"short layout": tree.project.parent / ".o" / "5a6b7c8d.obj",
+			}
+			blocked = {"unreadable subfolder": debug / "mtproto"}
+			layouts = {"short layout": "CMAKE_INTERMEDIATE_DIR_STRATEGY:STRING=Short\n"}
+			listing = os.scandir
+
+			def scandir(path="."):
+				if Path(path) == blocked.get(name):
+					raise PermissionError(f"Permission denied: {path}")
+				return listing(path)
+
 			for name, (content, message) in cases.items():
 				with self.subTest(case=name):
 					log.unlink(missing_ok=True)
@@ -3519,7 +3569,15 @@ class MechanicsTest(unittest.TestCase):
 						log.write_bytes(content)
 					elif content:
 						log.write_text(content, encoding="utf-8")
+					cache.write_text(
+						configured + layouts.get(name, ""), encoding="utf-8",
+					)
+					possible = objects.get(name)
+					if possible is not None:
+						possible.parent.mkdir(exist_ok=True)
+						possible.write_bytes(b"x")
 					with (
+						mock.patch.object(os, "scandir", side_effect=scandir),
 						mock.patch.object(
 							workspace,
 							"kill_processes_with_executable",
@@ -3554,6 +3612,80 @@ class MechanicsTest(unittest.TestCase):
 						tree.outside,
 					):
 						self.assertTrue(path.is_file())
+					if possible is not None:
+						self.assertTrue(possible.is_file())
+						possible.unlink()
+
+	def test_build_lock_recovery_deletes_nothing_for_a_unit_that_never_compiled(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			tree = self.failed_build_tree(Path(temporary).resolve())
+			uncompiled = tree.watch.parents[1] / "mtproto" / "session_engine.cpp"
+			log = tree.build / "failed.log"
+			log.write_text(
+				f"{tree.watch}(1,1): error C3859: Failed to create virtual"
+				f" memory for PCH [{tree.project}]\n"
+				f"{uncompiled}(9,10): fatal error C1083: Cannot open include"
+				" file: 'mtproto_engine.h': No such file or directory"
+				f" [{tree.project}]\n",
+				encoding="utf-8",
+			)
+			with (
+				mock.patch.object(
+					workspace,
+					"kill_processes_with_executable",
+					return_value=[],
+				),
+				mock.patch.object(
+					workspace,
+					"locking_process_ids",
+					side_effect=[([], None), ([], None)],
+				),
+				mock.patch.object(
+					workspace,
+					"windows_process_records",
+					return_value=[],
+				),
+				mock.patch.object(
+					workspace,
+					"terminate_process_ids",
+					return_value=[],
+				),
+			):
+				result = run_command(
+					workspace.command_build_lock_recover,
+					source_root=str(tree.source),
+					build_root=str(tree.build),
+					exe=str(tree.exe),
+					artifact=None,
+					failed_log=[str(log)],
+					wait=0,
+				)
+			self.assertTrue(result["safe_to_retry"])
+			self.assertEqual(
+				[Path(path) for path in result["failed_sources"]],
+				[tree.watch, uncompiled],
+			)
+			self.assertEqual(
+				[Path(path) for path in result["uncompiled_sources"]],
+				[uncompiled],
+			)
+			self.assertEqual(
+				[Path(path) for path in result["artifacts"]],
+				[tree.watch_obj],
+			)
+			self.assertEqual(
+				[Path(path) for path in result["deleted"]],
+				[tree.watch_obj],
+			)
+			for path in (
+				tree.exe,
+				tree.runtime_obj,
+				tree.unrelated_obj,
+				tree.release_obj,
+				tree.host_obj,
+				tree.outside,
+			):
+				self.assertTrue(path.is_file())
 
 	def test_parse_env_values_requires_name_value_pairs(self):
 		self.assertEqual(
@@ -10248,6 +10380,75 @@ class ProjectBranchTest(unittest.TestCase):
 			self.sync(second, second_slot, "xps-second", TASK_B, onto="private/alpha")
 		self.assertEqual(git(second, "rev-parse", "HEAD"), rebased)
 		self.assertEqual(workspace.task_ref(second, TASK_B, "rewrite-from"), before)
+
+	def test_a_base_rebase_takes_a_recorded_conflict_resolution(self):
+		first = self.clone("first")
+		git(first, "config", "rerere.autoupdate", "false")
+		slot = project_slot(self.root, TASK_A, "xps-first")
+		begin_task(first, TASK_A)
+		commit_task(first, TASK_A, "first.txt")
+		head = git(first, "rev-parse", "HEAD")
+		_, base_pin = self.advance_base()
+		base = self.root / "base"
+		write_file(base, "first.txt", "base\n")
+		git(base, "add", "first.txt")
+		git(base, "commit", "--quiet", "-m", "Add a conflicting first.txt")
+		git(base, "push", "--quiet", "origin", "HEAD:refs/heads/alpha")
+		alpha = git(base, "rev-parse", "HEAD")
+		with self.assertRaisesRegex(
+			workspace.WorkspaceError, f"Replaying {head} in .* conflicts in: first.txt",
+		) as refused:
+			self.sync(first, slot, "xps-first", TASK_A, onto="private/alpha")
+
+		scratch = self.root / "resolve"
+		git(first, "worktree", "add", "--quiet", "--detach", str(scratch), head)
+		with self.assertRaises(subprocess.CalledProcessError):
+			git(
+				scratch, "-c", "rerere.enabled=true", "-c", "rerere.autoupdate=false",
+				"rebase", "private/alpha",
+			)
+		write_file(scratch, "first.txt", "base\nfirst.txt\n")
+		git(scratch, "-c", "rerere.enabled=true", "rerere")
+		git(scratch, "add", "first.txt")
+		git(
+			scratch, "-c", "rerere.enabled=true", "-c", "core.editor=true",
+			"rebase", "--continue",
+		)
+		git(first, "worktree", "remove", str(scratch))
+
+		with self.assertRaises(workspace.WorkspaceError) as default:
+			workspace.rewrite_project_history(first, [head], alpha, {}, {})
+		self.assertEqual(
+			str(default.exception), f"Replaying {head} in {first} conflicts in: first.txt",
+		)
+		self.assertEqual(git(first, "rev-parse", "HEAD"), head)
+
+		stderr = io.StringIO()
+		with contextlib.redirect_stderr(stderr):
+			result = self.sync(first, slot, "xps-first", TASK_A, onto="private/alpha")
+		self.assertTrue(result["rebased_onto_base"])
+		tip = git(first, "rev-parse", "HEAD")
+		self.assertIn(
+			f"Replaying {head} in {first} took recorded resolutions,"
+			f" {alpha} -> {tip}: first.txt\n",
+			stderr.getvalue(),
+		)
+		self.assertEqual(git(first, "rev-parse", "HEAD^"), alpha)
+		self.assertEqual(git(first, "show", "HEAD:first.txt"), "base\nfirst.txt")
+		self.assertEqual(git(first, "rev-parse", "HEAD:dep"), base_pin)
+		self.assertEqual(workspace.source_changed_paths(first), [])
+		self.assertEqual(
+			task_refs(first, TASK_A), {"base": alpha, "green": tip, "run": tip},
+		)
+		self.assertEqual(
+			workspace.task_ref(first, TASK_A, "shared"),
+			git(self.private, "rev-parse", f"refs/heads/{PROJECT}"),
+		)
+		self.assertEqual(workspace.task_ref(first, TASK_A, "rewrite-from"), head)
+		self.assertEqual(workspace.task_ref(first, TASK_A, "rewrite-to"), tip)
+		self.assertIn(
+			f"\n{first}: first pick {head}, onto {alpha}", str(refused.exception),
+		)
 
 	def test_a_base_rebase_survives_an_unmoved_module_branch_from_before(self):
 		leftover, _ = self.leave_absorbed_module_branch(genuine=True)
