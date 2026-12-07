@@ -71,7 +71,9 @@ bool Chat::retryStorageOperations() {
 	for (const auto randomId : failures) {
 		failOutgoing(randomId);
 	}
-	return discard.has_value()
+	const auto rekeyCommitted = commitPreparedRekey();
+	return rekeyCommitted
+		|| discard.has_value()
 		|| (_pendingRecordRemovals.size() < removals.size())
 		|| (_pendingSendFailures.size() < failures.size());
 }

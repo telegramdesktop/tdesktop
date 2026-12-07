@@ -32,7 +32,8 @@ void Chat::maybeRekey() {
 void Chat::initiateRekey() {
 	if (_state.state != State::Ready
 		|| _state.rekeyState != RekeyState::None
-		|| _rekeyConfigPending) {
+		|| _rekeyConfigPending
+		|| _preparedRekey) {
 		return;
 	}
 	_rekeyConfigPending = true;
@@ -74,56 +75,118 @@ void Chat::continueRekeyInitiation(
 		|| _state.rekeyState != RekeyState::None) {
 		return;
 	}
-	if (!commitProtocolState([&] { return queueRekeyRequest(
-		config,
-		random); })) {
-		base::call_delayed(
-			1000,
-			[weak = base::make_weak(this)] {
-			if (weak) {
-				weak->initiateRekey();
-			}
-		});
-	}
+	prepareRekey(config, random);
 }
 
-bool Chat::queueRekeyRequest(
-	const DhConfig &config,
-	bytes::const_span random) {
-	rememberDhParams(config);
+void Chat::prepareRekey(
+		const DhConfig &config,
+		bytes::const_span random) {
+	auto prepared = std::make_unique<PreparedRekey>();
+	prepared->accepting = (_state.rekeyState == RekeyState::Accepting);
+	prepared->exchangeId = prepared->accepting
+		? _state.rekeyExchangeId
+		: base::RandomValue<int64>();
+	prepared->prime = _state.dhPrime;
+	prepared->g = _state.dhG;
+	prepared->version = _state.dhVersion;
+	if (prepared->prime.isEmpty()) {
+		prepared->prime = QByteArray(
+			reinterpret_cast<const char*>(config.p.data()),
+			config.p.size());
+		prepared->g = config.g;
+		prepared->version = config.version;
+	}
 	auto modexp = MTP::CreateModExp(
-		_state.dhG,
-		bytes::make_span(_state.dhPrime),
+		prepared->g,
+		bytes::make_span(prepared->prime),
 		random);
-	_state.rekeyExchangeId = base::RandomValue<int64>();
-	_state.rekeyExponent = QByteArray(
-		reinterpret_cast<const char*>(modexp.randomPower.data()),
-		modexp.randomPower.size());
-	_state.rekeyGaOrB = QByteArray(
+	prepared->publicValue = QByteArray(
 		reinterpret_cast<const char*>(modexp.modexp.data()),
 		modexp.modexp.size());
-	_state.rekeyState = RekeyState::Requested;
+	if (prepared->accepting) {
+		auto computed = MTP::CreateAuthKey(
+			bytes::make_span(_state.rekeyGaOrB),
+			modexp.randomPower,
+			bytes::make_span(prepared->prime));
+		if (!computed.empty()) {
+			prepared->secret = LeftPaddedKey(std::move(computed));
+		}
+	} else {
+		prepared->secret = QByteArray(
+			reinterpret_cast<const char*>(modexp.randomPower.data()),
+			modexp.randomPower.size());
+	}
 	bytes::set_with_const(modexp.randomPower, gsl::byte());
-
-	LOG(("SecretChats Info: requesting rekey %1 in chat %2."
-		).arg(
-			_state.rekeyExchangeId
-		).arg(_state.rawId));
-	return sendServiceAction(
-		SecretApi::MTP_decryptedMessageActionRequestKey(
-			MTP_long(_state.rekeyExchangeId),
-			MTP_bytes(_state.rekeyGaOrB)));
+	_preparedRekey = std::move(prepared);
+	commitPreparedRekey();
 }
 
-void Chat::rememberDhParams(const DhConfig &config) {
-	if (!_state.dhPrime.isEmpty()) {
-		return;
+bool Chat::commitPreparedRekey() {
+	auto prepared = std::move(_preparedRekey);
+	if (!prepared || _state.state != State::Ready) {
+		return false;
 	}
-	_state.dhPrime = QByteArray(
-		reinterpret_cast<const char*>(config.p.data()),
-		config.p.size());
-	_state.dhG = config.g;
-	_state.dhVersion = config.version;
+	if (prepared->accepting) {
+		if (_state.rekeyState != RekeyState::Accepting
+			|| _state.rekeyExchangeId != prepared->exchangeId) {
+			return false;
+		}
+	} else if (_state.rekeyState != RekeyState::None) {
+		return false;
+	}
+	auto retryable = false;
+	if (commitProtocolState(
+		[&] { return queuePreparedRekey(*prepared); },
+		&retryable)) {
+		return true;
+	}
+	if (retryable) {
+		_preparedRekey = std::move(prepared);
+		_owner->scheduleChatStorageRetry(id());
+	} else {
+		LOG(("SecretChats Error: could not persist rekey %1 in chat %2."
+			).arg(prepared->exchangeId)
+			.arg(_state.rawId));
+	}
+	return false;
+}
+
+bool Chat::queuePreparedRekey(const PreparedRekey &prepared) {
+	_state.dhPrime = prepared.prime;
+	_state.dhG = prepared.g;
+	_state.dhVersion = prepared.version;
+	_state.rekeyExchangeId = prepared.exchangeId;
+	if (prepared.accepting) {
+		if (prepared.secret.isEmpty()) {
+			abortRekey(u"Bad g_a in requestKey."_q);
+			return true;
+		}
+		_state.rekeyKey = prepared.secret;
+		_state.rekeyKeyFingerprint = KeyFingerprint(
+			bytes::make_span(_state.rekeyKey));
+		_state.rekeyState = RekeyState::Accepted;
+		_state.rekeyGaOrB = {};
+		LOG(("SecretChats Info: accepted rekey %1 in chat %2, "
+			"fingerprint %3."
+			).arg(prepared.exchangeId)
+			.arg(_state.rawId)
+			.arg(_state.rekeyKeyFingerprint));
+		return sendServiceAction(
+			SecretApi::MTP_decryptedMessageActionAcceptKey(
+				MTP_long(prepared.exchangeId),
+				MTP_bytes(prepared.publicValue),
+				MTP_long(_state.rekeyKeyFingerprint)));
+	}
+	_state.rekeyExponent = prepared.secret;
+	_state.rekeyGaOrB = prepared.publicValue;
+	_state.rekeyState = RekeyState::Requested;
+	LOG(("SecretChats Info: requesting rekey %1 in chat %2."
+		).arg(prepared.exchangeId)
+		.arg(_state.rawId));
+	return sendServiceAction(
+		SecretApi::MTP_decryptedMessageActionRequestKey(
+			MTP_long(prepared.exchangeId),
+			MTP_bytes(prepared.publicValue)));
 }
 
 void Chat::applyRekeyAccept(
@@ -345,6 +408,13 @@ void Chat::continueRekeyAccept() {
 		});
 		return;
 	}
+	if (_preparedRekey) {
+		if (_preparedRekey->accepting
+			&& _preparedRekey->exchangeId == _state.rekeyExchangeId) {
+			return;
+		}
+		_preparedRekey.reset();
+	}
 	if (_rekeyConfigPending) {
 		return;
 	}
@@ -402,60 +472,7 @@ void Chat::acceptRekeyWith(const DhConfig &config, bytes::const_span random) {
 		|| _state.rekeyState != RekeyState::Accepting) {
 		return;
 	}
-	if (!commitProtocolState([&] { return queueRekeyAcceptance(
-		config,
-		random); })) {
-		base::call_delayed(
-			1000,
-			[weak = base::make_weak(this)] {
-			if (weak
-				&& weak->_state.state == State::Ready
-				&& weak->_state.rekeyState
-					== RekeyState::Accepting) {
-				weak->continueRekeyAccept();
-			}
-		});
-	}
-}
-
-bool Chat::queueRekeyAcceptance(
-	const DhConfig &config,
-	bytes::const_span random) {
-	rememberDhParams(config);
-	auto modexp = MTP::CreateModExp(
-		_state.dhG,
-		bytes::make_span(_state.dhPrime),
-		random);
-	auto computed = MTP::CreateAuthKey(
-		bytes::make_span(_state.rekeyGaOrB),
-		modexp.randomPower,
-		bytes::make_span(_state.dhPrime));
-	bytes::set_with_const(modexp.randomPower, gsl::byte());
-	if (computed.empty()) {
-		abortRekey(u"Bad g_a in requestKey."_q);
-		return true;
-	}
-	const auto gb = QByteArray(
-		reinterpret_cast<const char*>(modexp.modexp.data()),
-		modexp.modexp.size());
-	_state.rekeyKey = LeftPaddedKey(std::move(computed));
-	_state.rekeyKeyFingerprint = KeyFingerprint(
-		bytes::make_span(_state.rekeyKey));
-	_state.rekeyState = RekeyState::Accepted;
-	_state.rekeyGaOrB = {};
-
-	LOG(("SecretChats Info: accepted rekey %1 in chat %2, fingerprint %3."
-		).arg(
-			_state.rekeyExchangeId
-		).arg(
-			_state.rawId
-		).arg(_state.rekeyKeyFingerprint));
-
-	return sendServiceAction(
-		SecretApi::MTP_decryptedMessageActionAcceptKey(
-			MTP_long(_state.rekeyExchangeId),
-			MTP_bytes(gb),
-			MTP_long(_state.rekeyKeyFingerprint)));
+	prepareRekey(config, random);
 }
 
 void Chat::applyRekeyCommit(int64 exchangeId, uint64 fingerprint) {
@@ -492,6 +509,7 @@ void Chat::maybeSendNoop() {
 }
 
 void Chat::clearRekey() {
+	afterProtocolCommit([this] { _preparedRekey.reset(); });
 	_rekeyConfigRetrySeconds = 0;
 	_state.rekeyState = RekeyState::None;
 	_state.rekeyExchangeId = 0;

@@ -221,13 +221,22 @@ private:
 	void continueRekeyInitiation(
 		const DhConfig &config,
 		bytes::const_span random);
-	void rememberDhParams(const DhConfig &config);
-	[[nodiscard]] bool queueRekeyRequest(
-		const DhConfig &config,
-		bytes::const_span random);
-	[[nodiscard]] bool queueRekeyAcceptance(
-		const DhConfig &config,
-		bytes::const_span random);
+	struct PreparedRekey {
+		~PreparedRekey() {
+			WipeAndClear(secret);
+		}
+
+		bool accepting = false;
+		int64 exchangeId = 0;
+		QByteArray publicValue;
+		QByteArray secret;
+		QByteArray prime;
+		int g = 0;
+		int version = 0;
+	};
+	void prepareRekey(const DhConfig &config, bytes::const_span random);
+	bool commitPreparedRekey();
+	bool queuePreparedRekey(const PreparedRekey &prepared);
 	void applyRekeyAccept(
 		int64 exchangeId,
 		const QByteArray &gb,
@@ -453,6 +462,7 @@ private:
 	MTP::Sender _api;
 	ChatState _state;
 	SecretChatData *_peer = nullptr;
+	std::unique_ptr<PreparedRekey> _preparedRekey;
 	bool _rekeyConfigPending = false;
 	int _rekeyConfigRetrySeconds = 0;
 	std::optional<bool> _pendingDiscard;
