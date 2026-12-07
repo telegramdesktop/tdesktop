@@ -204,10 +204,10 @@ void SetupCopyDeepLink(
 		? st::settingsButtonNoIcon
 		: st::settingsOptionDisabled;
 	if (description.isEmpty()) {
-		return container->add(object_ptr<Button>(
-			container,
-			rpl::single(name),
-			st));
+		const auto button = container->add(
+			object_ptr<Button>(container, rpl::single(name), st));
+		button->setAllowTextLines();
+		return button;
 	}
 	const auto &titlePadding = st::settingsExperimentalTitlePadding;
 	const auto &aboutPadding = st::settingsExperimentalAboutPadding;
@@ -251,7 +251,12 @@ void SetupCopyDeepLink(
 	return button;
 }
 
-QString AddOption(
+struct OptionRow {
+	not_null<Ui::VerticalLayout*> widget;
+	QString searchable;
+};
+
+OptionRow AddOption(
 		not_null<Window::Controller*> window,
 		not_null<Ui::VerticalLayout*> container,
 		base::options::option<bool> &option,
@@ -331,10 +336,10 @@ QString AddOption(
 			anim::type::instant);
 	}, wrap->lifetime());
 
-	return searchable;
+	return { inner, searchable };
 }
 
-QString AddFavoriteLinkButton(
+OptionRow AddFavoriteLinkButton(
 		not_null<Window::Controller*> window,
 		not_null<Ui::VerticalLayout*> container,
 		rpl::producer<QString> query,
@@ -386,15 +391,12 @@ QString AddFavoriteLinkButton(
 			anim::type::instant);
 	}, wrap->lifetime());
 
-	return searchable;
+	return { inner, searchable };
 }
 
-void SetupExperimental(
-		not_null<Window::Controller*> window,
+Button *AddExperimentalHeader(
 		not_null<Ui::VerticalLayout*> container,
-		rpl::producer<> reloadOptionsRequests,
-		rpl::producer<QString> query,
-		Fn<void(const QString&, not_null<QWidget*>)> registerHighlight) {
+		rpl::producer<QString> query) {
 	const auto headerWrap = container->add(
 		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
 			container,
@@ -438,11 +440,24 @@ void SetupExperimental(
 		headerWrap->toggle(text.trimmed().isEmpty(), anim::type::instant);
 	}, headerWrap->lifetime());
 
+	return reset;
+}
+
+PreviewRow SetupExperimental(
+		not_null<Window::Controller*> window,
+		not_null<Ui::VerticalLayout*> container,
+		rpl::producer<> reloadOptionsRequests,
+		rpl::producer<QString> query,
+		Fn<void(const QString&, not_null<QWidget*>)> highlight,
+		QString previewId = {}) {
+	const auto reset = previewId.isEmpty()
+		? AddExperimentalHeader(container, rpl::duplicate(query))
+		: nullptr;
 	struct Category {
 		QString title;
 		std::vector<const char*> options;
 	};
-	const auto categories = std::vector<Category>{
+	auto categories = std::vector<Category>{
 		{
 			u"Chats"_q,
 			{
@@ -527,9 +542,22 @@ void SetupExperimental(
 		},
 	};
 
+	auto &other = categories.emplace_back(u"Other"_q).options;
+	if (base::options::lookup<bool>(kOptionFastButtonsMode).value()) {
+		other.push_back(kOptionFastButtonsMode);
+	}
+	other.push_back(Window::kOptionFolderFavoriteLink);
+
 	const auto addOption = [&](
 			not_null<Ui::VerticalLayout*> inner,
 			const char name[]) {
+		if (name == Window::kOptionFolderFavoriteLink) {
+			return AddFavoriteLinkButton(
+				window,
+				inner,
+				rpl::duplicate(query),
+				highlight);
+		}
 		return AddOption(
 			window,
 			inner,
@@ -539,8 +567,20 @@ void SetupExperimental(
 				: rpl::producer<>()),
 			rpl::duplicate(reloadOptionsRequests),
 			rpl::duplicate(query),
-			registerHighlight);
+			highlight);
 	};
+	if (!previewId.isEmpty()) {
+		const auto key = previewId.toLatin1();
+		for (const auto &category : categories) {
+			for (const auto name : category.options) {
+				if (key == name) {
+					const auto row = addOption(container, name);
+					return { row.widget.get(), category.title };
+				}
+			}
+		}
+		return {};
+	}
 	const auto addCategory = [&](
 			const QString &title,
 			auto &&fill) {
@@ -573,27 +613,16 @@ void SetupExperimental(
 	};
 
 	for (const auto &category : categories) {
-		addCategory(category.title, [&](
+		const auto fill = [&](
 				not_null<Ui::VerticalLayout*> inner,
 				std::vector<QString> &searchable) {
 			for (const auto name : category.options) {
-				searchable.push_back(addOption(inner, name));
+				searchable.push_back(addOption(inner, name).searchable);
 			}
-		});
+		};
+		addCategory(category.title, fill);
 	}
-
-	addCategory(u"Other"_q, [&](
-			not_null<Ui::VerticalLayout*> inner,
-			std::vector<QString> &searchable) {
-		if (base::options::lookup<bool>(kOptionFastButtonsMode).value()) {
-			searchable.push_back(addOption(inner, kOptionFastButtonsMode));
-		}
-		searchable.push_back(AddFavoriteLinkButton(
-			window,
-			inner,
-			rpl::duplicate(query),
-			registerHighlight));
-	});
+	return {};
 }
 
 } // namespace
@@ -606,6 +635,24 @@ Experimental::Experimental(
 }
 
 Experimental::~Experimental() = default;
+
+PreviewRow Experimental::BuildPreview(
+		not_null<Ui::VerticalLayout*> container,
+		not_null<Window::SessionController*> controller,
+		const QString &controlId) {
+	const auto prefix = u"experimental/"_q;
+	if (!controlId.startsWith(prefix)
+		|| controlId.size() == prefix.size()) {
+		return {};
+	}
+	return SetupExperimental(
+		&controller->window(),
+		container,
+		rpl::never<>(),
+		rpl::single(QString()),
+		nullptr,
+		controlId.mid(prefix.size()));
+}
 
 rpl::producer<QString> Experimental::title() {
 	return tr::lng_settings_experimental();

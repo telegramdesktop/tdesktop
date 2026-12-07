@@ -23,6 +23,11 @@ public:
 		not_null<Window::SessionController*> controller);
 	~Experimental();
 
+	[[nodiscard]] static PreviewRow BuildPreview(
+		not_null<Ui::VerticalLayout*> container,
+		not_null<Window::SessionController*> controller,
+		const QString &controlId);
+
 	[[nodiscard]] rpl::producer<QString> title() override;
 	void fillTopBarMenu(const Ui::Menu::MenuCallback &addAction) override;
 	void setInnerFocus() override;

@@ -102,7 +102,7 @@ public:
 
 	void show(Type type);
 
-	[[nodiscard]] Ui::RpWidget *editButton() const;
+	[[nodiscard]] Ui::AbstractButton *editButton() const;
 	rpl::producer<QColor> selected() const;
 
 private:
@@ -118,7 +118,7 @@ private:
 		rpl::producer<> clicks() const;
 		bool selected() const;
 		QColor color() const;
-		Ui::RpWidget *widget() const;
+		Ui::AbstractButton *widget() const;
 
 	private:
 		void paint();
@@ -224,7 +224,7 @@ QColor ColorsPalette::Button::color() const {
 	return _colors.front();
 }
 
-Ui::RpWidget *ColorsPalette::Button::widget() const {
+Ui::AbstractButton *ColorsPalette::Button::widget() const {
 	return const_cast<Ui::AbstractButton*>(&_widget);
 }
 
@@ -257,7 +257,7 @@ ColorsPalette::ColorsPalette(not_null<Ui::VerticalLayout*> container)
 	}, inner->lifetime());
 }
 
-Ui::RpWidget *ColorsPalette::editButton() const {
+Ui::AbstractButton *ColorsPalette::editButton() const {
 	return _buttons.empty() ? nullptr : _buttons.back()->widget();
 }
 
@@ -720,17 +720,19 @@ void BuildThemeOptionsSection(SectionBuilder &builder) {
 	const auto controller = builder.controller();
 	const auto highlights = builder.highlights();
 
-	builder.add([controller, highlights](const WidgetContext &ctx) {
-		SetupThemeOptions(controller, ctx.container.get(), highlights);
-		return SectionBuilder::WidgetToAdd{};
-	}, [] {
-		return SearchEntry{
-			.id = u"chat/themes"_q,
-			.title = tr::lng_settings_themes(tr::now),
-			.keywords = { u"themes"_q, u"appearance"_q, u"dark"_q, u"light"_q },
-			.icon = { &st::menuIconPalette },
-		};
+	builder.addSkip(st::settingsPrivacySkip);
+	builder.addSubsectionTitle({
+		.id = u"chat/themes"_q,
+		.title = tr::lng_settings_themes(),
+		.keywords = { u"themes"_q, u"appearance"_q, u"dark"_q, u"light"_q },
+		.icon = { &st::menuIconPalette },
 	});
+	builder.addSkip(st::settingsThemesTopSkip);
+	builder.add([controller, highlights](const WidgetContext &ctx) {
+		SetupDefaultThemes(&controller->window(), ctx.container, highlights);
+		return SectionBuilder::WidgetToAdd{};
+	});
+	builder.addSkip();
 
 	builder.add(nullptr, [] {
 		return SearchEntry{
@@ -760,16 +762,17 @@ void BuildThemeOptionsSection(SectionBuilder &builder) {
 void BuildThemeSettingsSection(SectionBuilder &builder) {
 	const auto controller = builder.controller();
 
+	builder.addDivider();
+	builder.addSkip(st::settingsPrivacySkip);
+	builder.addSubsectionTitle({
+		.id = u"chat/peer-color"_q,
+		.title = tr::lng_settings_theme_settings(),
+		.keywords = { u"color"_q, u"profile"_q, u"name"_q },
+		.icon = { &st::menuIconChangeColors },
+	});
 	builder.add([controller](const WidgetContext &ctx) {
 		SetupThemeSettings(controller, ctx.container.get(), ctx.highlights);
 		return SectionBuilder::WidgetToAdd{};
-	}, [] {
-		return SearchEntry{
-			.id = u"chat/peer-color"_q,
-			.title = tr::lng_settings_theme_settings(tr::now),
-			.keywords = { u"color"_q, u"profile"_q, u"name"_q },
-			.icon = { &st::menuIconChangeColors },
-		};
 	});
 
 	builder.add(nullptr, [] {
@@ -811,16 +814,17 @@ void BuildChatBackgroundSection(SectionBuilder &builder) {
 	const auto controller = builder.controller();
 	const auto highlights = builder.highlights();
 
+	builder.addDivider();
+	builder.addSkip();
+	builder.addSubsectionTitle({
+		.id = u"chat/wallpapers"_q,
+		.title = tr::lng_settings_section_background(),
+		.keywords = { u"background"_q, u"wallpaper"_q, u"image"_q },
+		.icon = { &st::menuIconPhoto },
+	});
 	builder.add([controller, highlights](const WidgetContext &ctx) {
 		SetupChatBackground(controller, ctx.container.get(), highlights);
 		return SectionBuilder::WidgetToAdd{};
-	}, [] {
-		return SearchEntry{
-			.id = u"chat/wallpapers"_q,
-			.title = tr::lng_settings_section_background(tr::now),
-			.keywords = { u"background"_q, u"wallpaper"_q, u"image"_q },
-			.icon = { &st::menuIconPhoto },
-		};
 	});
 
 	builder.add(nullptr, [] {
@@ -854,6 +858,9 @@ void BuildChatBackgroundSection(SectionBuilder &builder) {
 void BuildChatListQuickActionSection(SectionBuilder &builder) {
 	const auto controller = builder.controller();
 
+	builder.addDivider();
+	builder.addSkip();
+	builder.addSubsectionTitle(tr::lng_settings_quick_dialog_action_title());
 	builder.add([controller](const WidgetContext &ctx) {
 		SetupChatListQuickAction(controller, ctx.container.get(), ctx.highlights);
 		return SectionBuilder::WidgetToAdd{};
@@ -870,15 +877,15 @@ void BuildMessagesSection(SectionBuilder &builder) {
 	const auto controller = builder.controller();
 	const auto highlights = builder.highlights();
 
+	builder.addSkip();
+	builder.addSubsectionTitle({
+		.id = u"chat/messages"_q,
+		.title = tr::lng_settings_messages(),
+		.keywords = { u"messages"_q, u"send"_q, u"enter"_q },
+	});
 	builder.add([controller, highlights](const WidgetContext &ctx) {
 		SetupMessages(controller, ctx.container.get(), highlights);
 		return SectionBuilder::WidgetToAdd{};
-	}, [] {
-		return SearchEntry{
-			.id = u"chat/messages"_q,
-			.title = tr::lng_settings_messages(tr::now),
-			.keywords = { u"messages"_q, u"send"_q, u"enter"_q },
-		};
 	});
 
 	builder.add(nullptr, [] {
@@ -924,10 +931,10 @@ void BuildSensitiveContentSection(SectionBuilder &builder) {
 	const auto controller = builder.controller();
 	const auto highlights = builder.highlights();
 
+	builder.addDivider();
 	builder.add([controller, highlights](const WidgetContext &ctx) {
 		auto updateOnTick = rpl::single(
 		) | rpl::then(base::timer_each(60 * crl::time(1000)));
-		Ui::AddDivider(ctx.container.get());
 		SetupSensitiveContent(
 			controller,
 			ctx.container.get(),
@@ -1220,18 +1227,6 @@ void SetupMessages(
 		not_null<Window::SessionController*> controller,
 		not_null<Ui::VerticalLayout*> container,
 		HighlightRegistry *highlights) {
-	Ui::AddSkip(container);
-
-	const auto title = Ui::AddSubsectionTitle(
-		container,
-		tr::lng_settings_messages());
-	if (highlights) {
-		highlights->push_back({ u"chat/messages"_q, {
-			title.get(),
-			SubsectionTitleHighlight(),
-		} });
-	}
-
 	Ui::AddSkip(container, st::settingsSendTypeSkip);
 
 	using SendByType = Ui::InputSubmitSettings;
@@ -1263,8 +1258,8 @@ void SetupMessages(
 		tr::lng_settings_send_enter(tr::now));
 	if (highlights) {
 		highlights->push_back({ u"chat/send-enter"_q, {
-			sendEnter,
-			{ .radius = st::boxRadius },
+			.widget = sendEnter,
+			.args = { .radius = st::boxRadius },
 		} });
 	}
 	const auto sendModified = addSend(
@@ -1308,8 +1303,8 @@ void SetupMessages(
 		tr::lng_settings_chat_quick_action_react(tr::now));
 	if (highlights) {
 		highlights->push_back({ u"chat/quick-reaction"_q, {
-			react,
-			{ .radius = st::boxRadius },
+			.widget = react,
+			.args = { .radius = st::boxRadius },
 		} });
 	}
 
@@ -1406,8 +1401,8 @@ void SetupMessages(
 	});
 	if (highlights) {
 		highlights->push_back({ u"chat/quick-reaction-choose"_q, {
-			buttonRight.get(),
-			{ .shape = HighlightShape::Ellipse },
+			.widget = buttonRight.get(),
+			.args = { .shape = HighlightShape::Ellipse },
 		} });
 	}
 
@@ -1427,8 +1422,8 @@ void SetupMessages(
 	}, inner->lifetime());
 	if (highlights) {
 		highlights->push_back({ u"chat/corner-reply"_q, {
-			cornerReply,
-			{ .radius = st::boxRadius },
+			.widget = cornerReply,
+			.args = { .radius = st::boxRadius },
 		} });
 	}
 
@@ -1446,8 +1441,8 @@ void SetupMessages(
 	}, inner->lifetime());
 	if (highlights) {
 		highlights->push_back({ u"chat/corner-reaction"_q, {
-			cornerReaction,
-			{ .radius = st::boxRadius },
+			.widget = cornerReaction,
+			.args = { .radius = st::boxRadius },
 		} });
 	}
 
@@ -1467,34 +1462,41 @@ void SetupMessages(
 	Ui::AddSkip(inner);
 }
 
+HighlightEntry PreviewAction(
+		Ui::AbstractButton *button,
+		HighlightArgs args,
+		QString title) {
+	return {
+		.widget = button,
+		.args = std::move(args),
+		.previewActionTitle = std::move(title),
+		.previewButton = button,
+	};
+}
+
 void SetupChatBackground(
 		not_null<Window::SessionController*> controller,
 		not_null<Ui::VerticalLayout*> container,
 		HighlightRegistry *highlights) {
-	Ui::AddDivider(container);
-	Ui::AddSkip(container);
-
-	const auto title = Ui::AddSubsectionTitle(
-		container,
-		tr::lng_settings_section_background());
-
 	const auto row = container->add(
 		object_ptr<BackgroundRow>(container, controller),
 		st::settingsBackgroundPadding);
 
 	if (highlights) {
-		highlights->push_back({ u"chat/wallpapers"_q, {
-			title.get(),
-			SubsectionTitleHighlight(),
-		} });
-		highlights->push_back({ u"chat/wallpapers-set"_q, {
-			row->chooseFromGallery(),
-			SubsectionTitleHighlight(),
-		} });
-		highlights->push_back({ u"chat/wallpapers-choose-photo"_q, {
-			row->chooseFromFile(),
-			SubsectionTitleHighlight(),
-		} });
+		highlights->push_back({
+			u"chat/wallpapers-set"_q,
+			PreviewAction(
+				row->chooseFromGallery(),
+				SubsectionTitleHighlight(),
+				tr::lng_settings_bg_from_gallery(tr::now)),
+		});
+		highlights->push_back({
+			u"chat/wallpapers-choose-photo"_q,
+			PreviewAction(
+				row->chooseFromFile(),
+				SubsectionTitleHighlight(),
+				tr::lng_settings_bg_from_file(tr::now)),
+		});
 	}
 
 	const auto skipTop = st::settingsCheckbox.margin.top();
@@ -1572,12 +1574,6 @@ void SetupChatListQuickAction(
 		not_null<Window::SessionController*> controller,
 		not_null<Ui::VerticalLayout*> container,
 		HighlightRegistry *highlights) {
-	Ui::AddDivider(container);
-	Ui::AddSkip(container);
-	Ui::AddSubsectionTitle(
-		container,
-		tr::lng_settings_quick_dialog_action_title());
-
 	using Type = Dialogs::Ui::QuickDialogAction;
 	using LabelType = Dialogs::Ui::QuickDialogActionLabel;
 	const auto group = std::make_shared<Ui::RadioenumGroup<Type>>(
@@ -1795,7 +1791,10 @@ void SetupChatListQuickAction(
 	if (highlights) {
 		highlights->push_back({
 			u"chat/quick-dialog-action"_q,
-			{ button, { .rippleShape = true } },
+			{
+				.widget = button,
+				.args = { .rippleShape = true },
+			},
 		});
 	}
 	Ui::AddSkip(container);
@@ -1960,17 +1959,20 @@ void SetupDefaultThemes(
 
 	if (highlights) {
 		const auto add = st::roundRadiusSmall;
-		highlights->push_back({ u"chat/themes-edit"_q, {
-			palette->editButton(),
-			{
-				.margin = { -add, -add, -add, -add },
-				.shape = HighlightShape::Ellipse,
-			},
-		} });
+		highlights->push_back({
+			u"chat/themes-edit"_q,
+			PreviewAction(
+				palette->editButton(),
+				{
+					.margin = { -add, -add, -add, -add },
+					.shape = HighlightShape::Ellipse,
+				},
+				tr::lng_settings_theme_accent_title(tr::now)),
+		});
 		if (IsSystemAccentColorSupported()) {
 			highlights->push_back({ u"chat/themes-system-accent"_q, {
-				systemAccentWrap->entity(),
-				{ .radius = st::boxRadius }
+				.widget = systemAccentWrap->entity(),
+				.args = { .radius = st::boxRadius },
 			} });
 		}
 	}
@@ -2050,29 +2052,6 @@ void SetupDefaultThemes(
 		apply(*scheme);
 	}, container->lifetime());
 
-	Ui::AddSkip(container);
-}
-
-void SetupThemeOptions(
-		not_null<Window::SessionController*> controller,
-		not_null<Ui::VerticalLayout*> container,
-		HighlightRegistry *highlights) {
-	using namespace Window::Theme;
-
-	Ui::AddSkip(container, st::settingsPrivacySkip);
-
-	const auto title = Ui::AddSubsectionTitle(
-		container,
-		tr::lng_settings_themes());
-	if (highlights) {
-		highlights->push_back({ u"chat/themes"_q, {
-			title.get(),
-			SubsectionTitleHighlight(),
-		} });
-	}
-
-	Ui::AddSkip(container, st::settingsThemesTopSkip);
-	SetupDefaultThemes(&controller->window(), container, highlights);
 	Ui::AddSkip(container);
 }
 
@@ -2179,19 +2158,6 @@ void SetupThemeSettings(
 		not_null<Window::SessionController*> controller,
 		not_null<Ui::VerticalLayout*> container,
 		HighlightRegistry *highlights) {
-	Ui::AddDivider(container);
-	Ui::AddSkip(container, st::settingsPrivacySkip);
-
-	const auto title = Ui::AddSubsectionTitle(
-		container,
-		tr::lng_settings_theme_settings());
-	if (highlights) {
-		highlights->push_back({ u"chat/peer-color"_q, {
-			title.get(),
-			SubsectionTitleHighlight(),
-		} });
-	}
-
 	AddPeerColorButton(
 		container,
 		controller->uiShow(),
@@ -2225,7 +2191,10 @@ void SetupThemeSettings(
 		if (highlights) {
 			highlights->push_back({
 				u"chat/auto-night-mode"_q,
-				{ button.get(), { .rippleShape = true } },
+				{
+					.widget = button.get(),
+					.args = { .rippleShape = true },
+				},
 			});
 		}
 	}
@@ -2284,7 +2253,10 @@ void SetupThemeSettings(
 	if (highlights) {
 		highlights->push_back({
 			u"chat/font"_q,
-			{ fontButton.get(), { .rippleShape = true } },
+			{
+				.widget = fontButton.get(),
+				.args = { .rippleShape = true },
+			},
 		});
 	}
 

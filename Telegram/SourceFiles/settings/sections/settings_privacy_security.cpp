@@ -576,7 +576,10 @@ void BuildSecuritySection(
 		.keywords = { u"password"_q, u"2fa"_q, u"two-factor"_q },
 	});
 
-	session->api().cloudPassword().reload();
+	if (builder.needsControlData(u"security/cloud_password")
+		|| builder.needsControlData(u"security/login_email")) {
+		session->api().cloudPassword().reload();
+	}
 
 	auto ttlLabel = rpl::combine(
 		session->api().selfDestruct().periodDefaultHistoryTTL(),
@@ -596,12 +599,11 @@ void BuildSecuritySection(
 		.keywords = { u"ttl"_q, u"auto-delete"_q, u"timer"_q },
 	});
 
-	builder.add([session, updateTrigger = rpl::duplicate(updateTrigger)](const WidgetContext &ctx) mutable {
-		std::move(updateTrigger) | rpl::on_next([=] {
+	if (builder.needsControlData(u"security/ttl")) {
+		rpl::duplicate(updateTrigger) | rpl::on_next([=] {
 			session->api().selfDestruct().reload();
-		}, ctx.container->lifetime());
-		return SectionBuilder::WidgetToAdd{};
-	});
+		}, builder.container()->lifetime());
+	}
 
 	auto passcodeHas = rpl::single(rpl::empty) | rpl::then(
 		session->domain().local().localPasscodeChanged()
@@ -632,10 +634,13 @@ void BuildSecuritySection(
 	});
 
 	if (session->passkeys().possible()) {
+		const auto updates = builder.needsControlData(u"security/passkeys")
+			? session->passkeys().requestList()
+			: rpl::producer<>();
+		auto changed = rpl::single() | rpl::then(rpl::duplicate(updates));
 		auto passkeysLabel = rpl::combine(
 			tr::lng_profile_loading(),
-			(rpl::single(rpl::empty_value())
-				| rpl::then(session->passkeys().requestList())) | rpl::map([=] {
+			rpl::duplicate(changed) | rpl::map([=] {
 				return session->passkeys().list().size();
 			})
 		) | rpl::map([=](const QString &loading, int count) {
@@ -648,8 +653,7 @@ void BuildSecuritySection(
 				: tr::lng_settings_cloud_password_off(tr::now);
 		});
 
-		auto passkeysShown = (rpl::single(rpl::empty_value())
-			| rpl::then(session->passkeys().requestList())) | rpl::map([=] {
+		auto passkeysShown = std::move(changed) | rpl::map([=] {
 			return Platform::WebAuthn::IsSupported()
 				|| !session->passkeys().list().empty();
 		});
@@ -712,9 +716,11 @@ void BuildSecuritySection(
 		});
 	}
 
+	auto blocked = builder.needsControlData(u"security/blocked")
+		? session->api().blockedPeers().slice()
+		: rpl::producer<Api::BlockedPeers::Slice>();
 	auto blockedCount = rpl::combine(
-		session->api().blockedPeers().slice(
-		) | rpl::map([](const Api::BlockedPeers::Slice &data) {
+		std::move(blocked) | rpl::map([](const auto &data) {
 			return data.total;
 		}),
 		tr::lng_settings_no_blocked_users()
@@ -733,12 +739,11 @@ void BuildSecuritySection(
 		.keywords = { u"blocked"_q, u"ban"_q },
 	});
 
-	builder.add([session, updateTrigger = rpl::duplicate(updateTrigger)](const WidgetContext &ctx) mutable {
-		std::move(updateTrigger) | rpl::on_next([=] {
+	if (builder.needsControlData(u"security/blocked")) {
+		rpl::duplicate(updateTrigger) | rpl::on_next([=] {
 			session->api().blockedPeers().reload();
-		}, ctx.container->lifetime());
-		return SectionBuilder::WidgetToAdd{};
-	});
+		}, builder.container()->lifetime());
+	}
 
 	auto websitesCount = session->api().websites().totalValue();
 	auto websitesShown = rpl::duplicate(websitesCount) | rpl::map(
@@ -761,12 +766,11 @@ void BuildSecuritySection(
 		.shown = std::move(websitesShown),
 	});
 
-	builder.add([session, updateTrigger = rpl::duplicate(updateTrigger)](const WidgetContext &ctx) mutable {
-		std::move(updateTrigger) | rpl::on_next([=] {
+	if (builder.needsControlData(u"security/websites")) {
+		rpl::duplicate(updateTrigger) | rpl::on_next([=] {
 			session->api().websites().reload();
-		}, ctx.container->lifetime());
-		return SectionBuilder::WidgetToAdd{};
-	});
+		}, builder.container()->lifetime());
+	}
 
 	auto sessionsCount = session->api().authorizations().totalValue(
 	) | rpl::map([](int count) {
@@ -784,12 +788,11 @@ void BuildSecuritySection(
 		.keywords = { u"sessions"_q, u"devices"_q, u"active"_q },
 	});
 
-	builder.add([session, updateTrigger = std::move(updateTrigger)](const WidgetContext &ctx) mutable {
+	if (builder.needsControlData(u"security/sessions")) {
 		std::move(updateTrigger) | rpl::on_next([=] {
 			session->api().authorizations().reload();
-		}, ctx.container->lifetime());
-		return SectionBuilder::WidgetToAdd{};
-	});
+		}, builder.container()->lifetime());
+	}
 
 	builder.addSkip();
 	builder.addDividerText(tr::lng_settings_sessions_about());
@@ -808,7 +811,7 @@ void BuildPrivacySection(SectionBuilder &builder) {
 
 	using Key = Privacy::Key;
 
-	builder.addPrivacyButton({
+	const auto phoneNumber = builder.addPrivacyButton({
 		.id = u"privacy/phone_number"_q,
 		.title = tr::lng_settings_phone_number_privacy(),
 		.key = Key::PhoneNumber,
@@ -950,7 +953,9 @@ void BuildPrivacySection(SectionBuilder &builder) {
 		.keywords = { u"groups"_q, u"invite"_q },
 	});
 
-	session->api().userPrivacy().reload(Privacy::Key::AddedByPhone);
+	if (phoneNumber) {
+		session->api().userPrivacy().reload(Key::AddedByPhone);
+	}
 
 	builder.addSkip(st::settingsPrivacySecurityPadding);
 	builder.addDivider();
@@ -960,7 +965,10 @@ void BuildArchiveAndMuteSection(SectionBuilder &builder) {
 	const auto session = builder.session();
 	const auto privacy = &session->api().globalPrivacy();
 
-	privacy->reload();
+	if (builder.needsControlData(u"privacy/archive_and_mute")
+		|| builder.needsControlData(u"privacy/messages")) {
+		privacy->reload();
+	}
 
 	auto shown = rpl::single(
 		false
@@ -1076,12 +1084,11 @@ void BuildSelfDestructionSection(
 		.keywords = { u"delete"_q, u"destroy"_q, u"inactive"_q, u"account"_q },
 	});
 
-	builder.add([session, updateTrigger = std::move(updateTrigger)](const WidgetContext &ctx) mutable {
+	if (builder.needsControlData(u"privacy/self_destruct_button")) {
 		std::move(updateTrigger) | rpl::on_next([=] {
 			session->api().selfDestruct().reload();
-		}, ctx.container->lifetime());
-		return SectionBuilder::WidgetToAdd{};
-	});
+		}, builder.container()->lifetime());
+	}
 
 	auto label = session->api().selfDestruct().daysAccountTTL(
 	) | rpl::map(SelfDestructionBox::DaysLabel);

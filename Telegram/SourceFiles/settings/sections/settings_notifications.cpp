@@ -40,6 +40,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/continuous_sliders.h"
 #include "ui/widgets/discrete_sliders.h"
+#include "ui/widgets/tooltip.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/painter.h"
@@ -63,7 +64,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QGuiApplication>
 #include <QtGui/QPainterPath>
 #include <QtGui/QScreen>
-#include <QSvgRenderer>
+#include <QtSvg/QSvgRenderer>
 
 namespace Settings {
 
@@ -112,18 +113,34 @@ SplitToggle SetupSplitToggle(
 
 	const auto &st = st::settingsNotificationType;
 
+	auto padding = st.padding;
+	padding.setRight(st::rightsButtonToggleWidth + st::lineWidth);
+	button->setPaddingOverride(padding);
 	const auto label = Ui::CreateChild<Ui::FlatLabel>(
 		button.get(),
-		std::move(details),
 		st::settingsNotificationTypeDetails);
 	label->show();
-	label->moveToLeft(
-		st.padding.left(),
-		st.padding.top() + st.height - label->height());
 	label->setAttribute(Qt::WA_TransparentForMouseEvents);
+	const auto tooltip = button->lifetime().make_state<QString>();
+	Ui::InstallTooltip(button, [=] { return *tooltip; });
+	rpl::combine(
+		button->sizeValue(),
+		std::move(details)
+	) | rpl::on_next([=](QSize size, const QString &text) {
+		const auto available = std::max(
+			size.width() - padding.left() - padding.right(),
+			0);
+		const auto &font = label->st().style.font;
+		const auto elided = font->elided(text, available);
+		label->setText(elided);
+		*tooltip = (elided == text) ? QString() : text;
+		label->moveToLeft(
+			padding.left(),
+			size.height() - padding.bottom() - label->height());
+	}, label->lifetime());
 
 	const auto toggle = Ui::CreateChild<Ui::SettingsButton>(
-		container.get(),
+		button.get(),
 		nullptr,
 		st);
 	const auto checkView = button->lifetime().make_state<Ui::ToggleView>(
@@ -131,26 +148,23 @@ SplitToggle SetupSplitToggle(
 		checked,
 		[=] { toggle->update(); });
 
-	const auto separator = Ui::CreateChild<Ui::RpWidget>(container.get());
+	const auto separator = Ui::CreateChild<Ui::RpWidget>(button.get());
 	separator->paintRequest(
 	) | rpl::on_next([=, bg = st.textBgOver] {
 		auto p = QPainter(separator);
 		p.fillRect(separator->rect(), bg);
 	}, separator->lifetime());
 	const auto separatorHeight = st.height - 2 * st.toggle.border;
-	button->geometryValue(
-	) | rpl::on_next([=](const QRect &r) {
-		const auto w = st::rightsButtonToggleWidth;
-		toggle->setGeometry(
-			r.x() + r.width() - w,
-			r.y(),
-			w,
-			r.height());
-		separator->setGeometry(
-			toggle->x() - st::lineWidth,
-			r.y() + (r.height() - separatorHeight) / 2,
-			st::lineWidth,
-			separatorHeight);
+	button->sizeValue(
+	) | rpl::on_next([=](QSize size) {
+		const auto width = st::rightsButtonToggleWidth;
+		toggle->resize(width, size.height());
+		toggle->moveToRight(0, 0, size.width());
+		separator->resize(st::lineWidth, separatorHeight);
+		separator->moveToRight(
+			width,
+			(size.height() - separatorHeight) / 2,
+			size.width());
 	}, toggle->lifetime());
 
 	const auto checkWidget = Ui::CreateChild<Ui::RpWidget>(toggle);
