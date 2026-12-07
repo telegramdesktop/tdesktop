@@ -18,12 +18,24 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_chat.h"
 
+#include <QtGui/QAbstractTextDocumentLayout>
 #include <QtGui/QPainter>
+#include <QtGui/QTextBlock>
+#include <QtGui/QTextLayout>
 
 namespace HistoryView {
 namespace {
 
 constexpr auto kBotMenuSizeAnimation = crl::time(150);
+
+[[nodiscard]] bool IsMultiline(not_null<const QTextDocument*> document) {
+	if (document->blockCount() > 1) {
+		return true;
+	}
+	const auto block = document->firstBlock();
+	document->documentLayout()->blockBoundingRect(block);
+	return block.layout()->lineCount() > 1;
+}
 
 [[nodiscard]] QString FirstEmoji(const QString &s) {
 	const auto begin = s.data();
@@ -171,15 +183,21 @@ BotMenuButton::BotMenuButton(
 	setText(rpl::single(BotMenuTextContent(_text, _small)));
 }
 
-bool BotMenuButton::refresh(const QString &menuText, bool small) {
-	if ((_text == menuText) && (_small == small)) {
+bool BotMenuButton::refresh(
+		const QString &menuText,
+		bool small,
+		not_null<const QTextDocument*> document) {
+	const auto snap = small
+		&& (!_small || _contentFade.animating())
+		&& IsMultiline(document);
+	if ((_text == menuText) && (_small == small) && !snap) {
 		return false;
 	}
 	const auto wasText = _text;
 	const auto wasSmall = _small;
 	_text = menuText;
 	_small = small;
-	if (wasSmall == small) {
+	if (wasSmall == small || snap) {
 		_widthAnimation.stop();
 		_contentFade.stop();
 		_fading = Ui::Text::String();

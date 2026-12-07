@@ -10,6 +10,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/animations.h"
 #include "ui/widgets/buttons.h"
 
+class QTextDocument;
+
 namespace HistoryView {
 
 class BotMenuButton final : public Ui::RoundButton {
@@ -22,7 +24,10 @@ public:
 		Fn<void()> widthChanged,
 		Ui::Text::CustomEmojiFactory otherEmoji);
 
-	[[nodiscard]] bool refresh(const QString &menuText, bool small);
+	[[nodiscard]] bool refresh(
+		const QString &menuText,
+		bool small,
+		not_null<const QTextDocument*> document);
 
 private:
 	void animateSize(const QString &wasText, bool wasSmall);

@@ -5890,7 +5890,10 @@ bool ComposeControls::refreshBotMenuButton() {
 	}
 	const auto textSmall = fieldCharacterCount() > kSmallMenuAfter;
 	const auto textChanged = _botMenu
-		&& _botMenu->refresh(bot->botInfo->botMenuButtonText, textSmall);
+		&& _botMenu->refresh(
+			bot->botInfo->botMenuButtonText,
+			textSmall,
+			_field->document());
 	return buttonChanged || textChanged;
 }
 
