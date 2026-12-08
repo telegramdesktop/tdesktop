@@ -113,6 +113,18 @@ using namespace SecretChatMasterFile;
 	return out;
 }
 
+void RestoreMasterFile(const QString &path, const QByteArray &bytes) {
+	if (!bytes.isEmpty()) {
+		if (!WriteMasterFile(path, bytes)) {
+			LOG(("SecretChats Error: could not restore the master key "
+				"file."));
+		}
+	} else if (QFile::exists(path) && !QFile::remove(path)) {
+		LOG(("SecretChats Error: could not remove the master key "
+			"file."));
+	}
+}
+
 } // namespace
 
 QByteArray SecretChatKeystoreElement(const QString &basePath) {
@@ -322,10 +334,14 @@ bool SecretChatMasterKey::writeWrappers(
 	out.append(HmacSha256(sealKey, out));
 	SecretChats::WipeAndClear(sealKey);
 	// Write the mirror first to preserve the newest generation.
-	if (!WriteMasterFile(MasterFileName(_basePath, true), out)
-		|| (_explicitProtection && ReadMasterBytes(MasterFileName(_basePath,
-			true)) != out)
+	const auto mirrorPath = MasterFileName(_basePath, true);
+	const auto previousMirror = ReadMasterBytes(mirrorPath);
+	if (!WriteMasterFile(mirrorPath, out)) {
+		return false;
+	}
+	if ((_explicitProtection && ReadMasterBytes(mirrorPath) != out)
 		|| !WriteMasterFile(MasterFileName(_basePath, false), out)) {
+		RestoreMasterFile(mirrorPath, previousMirror);
 		return false;
 	}
 	_wrappers = wrappers;
@@ -911,10 +927,6 @@ bool SecretChatMasterKey::chooseProtection(
 	if (!writeWrappers({ wrapper })) {
 		_explicitProtection = previous;
 		_generation = generation;
-		if (ReadMasterBytes(main) == original && ReadMasterBytes(mirror) !=
-			original) {
-			(void)WriteMasterFile(mirror, original);
-		}
 		return false;
 	}
 	_mode = mode;
