@@ -517,6 +517,21 @@ class StagedHook(unittest.TestCase):
         self.assertIn(".style", why)
         self.assertIn("st::sharePreviewInset", why)
 
+    def test_widget_paint_handler(self):
+        path = "Telegram/SourceFiles/ui/widget.cpp"
+        for capture in ("[=]", "[&]()", "[this]() mutable"):
+            source = ("void subscribe() {\n"
+                "\tw->paintRequest(\n"
+                f"\t) | rpl::on_next({capture} {{\n"
+                "\t\tpaint();\n\t}, w->lifetime());\n}\n")
+            code, why = self.stage({path: source})
+            self.assertEqual(code, 1, why)
+            self.assertIn("Use paintOn", why)
+        code, why = self.stage({path: source.replace(capture, "[=](QRect rect)")})
+        self.assertNotIn("Use paintOn", why)
+        code, why = self.stage({path: source.replace("w->lifetime()", "other->lifetime()")})
+        self.assertNotIn("Use paintOn", why)
+
     def test_drop_shadow_effect(self):
         path = "Telegram/SourceFiles/platform/linux/panel.cpp"
         source = ("#include <QtWidgets/QGraphicsDropShadowEffect>\n"
