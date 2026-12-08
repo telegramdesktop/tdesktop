@@ -2392,6 +2392,15 @@ save(record, start=start, end=end, cpu=spent - cpu, process_cpu=spent)
 if len(sys.argv) > 3:
 	time.sleep(float(sys.argv[3]))
 """
+LOCK_HOLDER_SCRIPT = """\
+import json, os, sys, time
+held, ready, seconds = sys.argv[1], sys.argv[2], float(sys.argv[3])
+with open(held, "wb"):
+	with open(ready + ".tmp", "w") as file:
+		json.dump({"pid": os.getpid()}, file)
+	os.replace(ready + ".tmp", ready)
+	time.sleep(seconds)
+"""
 SLEEPER_SOURCE = """\
 #include <errno.h>
 #include <stdlib.h>
@@ -3079,6 +3088,7 @@ class MechanicsTest(unittest.TestCase):
 				"name": "cmake.exe",
 				"executable": "C:/Tools/cmake.exe",
 				"command_line": f"cmake --build {build.as_posix()}",
+				"created": 1010,
 			},
 			{
 				"pid": 11,
@@ -3086,6 +3096,7 @@ class MechanicsTest(unittest.TestCase):
 				"name": "cl.exe",
 				"executable": "C:/Tools/cl.exe",
 				"command_line": "cl @compile.rsp",
+				"created": 1011,
 			},
 			{
 				"pid": 12,
@@ -3093,6 +3104,7 @@ class MechanicsTest(unittest.TestCase):
 				"name": "mspdbsrv.exe",
 				"executable": "C:/Tools/mspdbsrv.exe",
 				"command_line": "mspdbsrv.exe",
+				"created": 1012,
 			},
 			{
 				"pid": 13,
@@ -3100,6 +3112,7 @@ class MechanicsTest(unittest.TestCase):
 				"name": "devenv.exe",
 				"executable": "C:/Tools/devenv.exe",
 				"command_line": "devenv.exe",
+				"created": 1013,
 			},
 			{
 				"pid": 14,
@@ -3107,6 +3120,7 @@ class MechanicsTest(unittest.TestCase):
 				"name": "Telegram.exe",
 				"executable": str(exe),
 				"command_line": str(exe),
+				"created": 1014,
 			},
 			{
 				"pid": 15,
@@ -3114,14 +3128,21 @@ class MechanicsTest(unittest.TestCase):
 				"name": "Telegram.exe",
 				"executable": "C:/Users/test/Telegram Desktop/Telegram.exe",
 				"command_line": "Telegram.exe",
+				"created": 1015,
 			},
 		]
-		selected = workspace.recoverable_build_processes(
-			records,
-			build,
-			exe,
-			{12, 13},
-		)
+		with mock.patch.object(
+			workspace,
+			"process_sequence_number",
+			create=True,
+			side_effect=lambda pid, created: created,
+		):
+			selected = workspace.recoverable_build_processes(
+				records,
+				build,
+				exe,
+				{12: 1012, 13: 1013},
+			)
 		self.assertEqual(
 			{process["pid"]: process["reason"] for process in selected},
 			{
@@ -3208,6 +3229,7 @@ class MechanicsTest(unittest.TestCase):
 				"name": command_line.split()[0].casefold(),
 				"executable": "C:/Tools/" + command_line.split()[0],
 				"command_line": command_line,
+				"created": 1000 + pid,
 			}
 			for pid, command_line in commands.items()
 		]
@@ -3215,7 +3237,7 @@ class MechanicsTest(unittest.TestCase):
 			records,
 			build,
 			build / "Debug/Telegram.exe",
-			set(),
+			{},
 		)
 		self.assertEqual(
 			{process["pid"]: process["reason"] for process in selected},
@@ -3245,23 +3267,39 @@ class MechanicsTest(unittest.TestCase):
 			obj.parent.mkdir(parents=True)
 			exe.write_bytes(b"exe")
 			obj.write_bytes(b"obj")
-			records = [{
-				"pid": 22,
-				"parent_pid": 1,
-				"name": "mspdbsrv.exe",
-				"executable": "C:/Tools/mspdbsrv.exe",
-				"command_line": "mspdbsrv.exe",
-			}]
+			records = [
+				{
+					"pid": 21,
+					"parent_pid": 1,
+					"name": "Telegram.exe",
+					"executable": str(exe),
+					"command_line": str(exe),
+					"created": 1021,
+				},
+				{
+					"pid": 22,
+					"parent_pid": 1,
+					"name": "mspdbsrv.exe",
+					"executable": "C:/Tools/mspdbsrv.exe",
+					"command_line": "mspdbsrv.exe",
+					"created": 1022,
+				},
+			]
 			with (
 				mock.patch.object(
 					workspace,
-					"kill_processes_with_executable",
+					"processes_with_executable",
 					return_value=[21],
 				),
 				mock.patch.object(
 					workspace,
+					"windows_process_snapshot",
+					return_value=(0, {21: {"created": 1021}}),
+				),
+				mock.patch.object(
+					workspace,
 					"locking_process_ids",
-					side_effect=[([22], None), ([], None)],
+					side_effect=[({22: 1022}, None), ({}, None)],
 				),
 				mock.patch.object(
 					workspace,
@@ -3271,12 +3309,10 @@ class MechanicsTest(unittest.TestCase):
 				mock.patch.object(
 					workspace,
 					"terminate_process_ids",
-					return_value=[{
-						**records[0],
-						"reason": "direct-build-artifact-holder",
-						"stopped": True,
-						"error": None,
-					}],
+					side_effect=lambda processes: [
+						{**process, "stopped": True, "error": None}
+						for process in processes
+					],
 				) as terminate,
 			):
 				result = run_command(
@@ -3301,8 +3337,11 @@ class MechanicsTest(unittest.TestCase):
 			self.assertFalse(exe.exists())
 			self.assertFalse(obj.exists())
 			self.assertEqual(
-				{process["pid"] for process in terminate.call_args.args[0]},
-				{22},
+				[
+					{process["pid"] for process in call.args[0]}
+					for call in terminate.call_args_list
+				],
+				[{21}, {22}],
 			)
 
 	def test_build_lock_recovery_rejects_artifact_outside_build_tree(self):
@@ -3442,13 +3481,13 @@ class MechanicsTest(unittest.TestCase):
 			with (
 				mock.patch.object(
 					workspace,
-					"kill_processes_with_executable",
+					"processes_with_executable",
 					return_value=[],
 				),
 				mock.patch.object(
 					workspace,
 					"locking_process_ids",
-					side_effect=[([], None), ([], None)],
+					side_effect=[({}, None), ({}, None)],
 				),
 				mock.patch.object(
 					workspace,
@@ -3508,13 +3547,13 @@ class MechanicsTest(unittest.TestCase):
 			with (
 				mock.patch.object(
 					workspace,
-					"kill_processes_with_executable",
+					"processes_with_executable",
 					return_value=[],
 				),
 				mock.patch.object(
 					workspace,
 					"locking_process_ids",
-					side_effect=[([], None), ([], None)],
+					side_effect=[({}, None), ({}, None)],
 				),
 				mock.patch.object(
 					workspace,
@@ -3681,6 +3720,14 @@ class MechanicsTest(unittest.TestCase):
 						) as kill,
 						mock.patch.object(
 							workspace,
+							"processes_with_executable",
+						) as executables,
+						mock.patch.object(
+							workspace,
+							"windows_process_snapshot",
+						) as snapshot,
+						mock.patch.object(
+							workspace,
 							"locking_process_ids",
 						) as holders,
 						mock.patch.object(
@@ -3699,6 +3746,8 @@ class MechanicsTest(unittest.TestCase):
 							wait=0,
 						)
 					kill.assert_not_called()
+					executables.assert_not_called()
+					snapshot.assert_not_called()
 					holders.assert_not_called()
 					terminate.assert_not_called()
 					for path in (
@@ -3729,13 +3778,13 @@ class MechanicsTest(unittest.TestCase):
 			with (
 				mock.patch.object(
 					workspace,
-					"kill_processes_with_executable",
+					"processes_with_executable",
 					return_value=[],
 				),
 				mock.patch.object(
 					workspace,
 					"locking_process_ids",
-					side_effect=[([], None), ([], None)],
+					side_effect=[({}, None), ({}, None)],
 				),
 				mock.patch.object(
 					workspace,
@@ -3783,6 +3832,577 @@ class MechanicsTest(unittest.TestCase):
 				tree.outside,
 			):
 				self.assertTrue(path.is_file())
+
+	def test_build_lock_recovery_stops_only_the_processes_it_identified(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			source = Path(temporary).resolve() / "source"
+			build = source / "out"
+			exe = build / "Debug" / "Telegram.exe"
+			obj = build / "Telegram.dir" / "locked.obj"
+			for path in (exe, obj):
+				path.parent.mkdir(parents=True)
+				path.write_bytes(b"x")
+			(build / "CMakeCache.txt").write_text(
+				f"CMAKE_HOME_DIRECTORY:INTERNAL={source}\n",
+				encoding="utf-8",
+			)
+			started = 134_100_000_000_000_000
+			records = [
+				{
+					"pid": 200,
+					"parent_pid": 1,
+					"name": "mspdbsrv.exe",
+					"executable": "C:/Tools/mspdbsrv.exe",
+					"command_line": "mspdbsrv.exe",
+					"created": started + 1,
+				},
+				{
+					"pid": 210,
+					"parent_pid": 1,
+					"name": "link.exe",
+					"executable": "C:/Tools/link.exe",
+					"command_line": "link.exe @link.rsp",
+					"created": started + 2,
+				},
+				{
+					"pid": 300,
+					"parent_pid": 1,
+					"name": "cmake.exe",
+					"executable": "C:/Tools/cmake.exe",
+					"command_line": subprocess.list2cmdline(
+						["cmake.exe", "--build", build.as_posix()],
+					),
+					"created": started + 3,
+				},
+				{
+					"pid": 301,
+					"parent_pid": 300,
+					"name": "cl.exe",
+					"executable": "C:/Tools/cl.exe",
+					"command_line": "cl.exe @compile.rsp",
+					"created": started + 4,
+				},
+			]
+			natives = {
+				100: (0x2C4, started + (1 << 32)),
+				200: (0x2C8, started + 60_000_000),
+				210: (0x2CC, started + 2),
+				300: (0x2D0, started + 60_000_001),
+				301: (0x2D4, started + 60_000_002),
+			}
+			handles = dict(natives.values())
+
+			def process_times(handle, creation, *others):
+				creation.dwHighDateTime = handles[handle] >> 32
+				creation.dwLowDateTime = handles[handle] & 0xFFFFFFFF
+				return 1
+
+			kernel32 = SimpleNamespace(
+				OpenProcess=mock.Mock(
+					side_effect=lambda access, inherit, pid: natives[pid][0],
+				),
+				GetProcessTimes=mock.Mock(side_effect=process_times),
+				TerminateProcess=mock.Mock(return_value=1),
+				CloseHandle=mock.Mock(return_value=1),
+			)
+			bare_stops = []
+
+			def run(argv, **kwargs):
+				self.assertEqual(argv[:2], ["taskkill", "/PID"])
+				bare_stops.append(int(argv[2]))
+				return subprocess.CompletedProcess(argv, 0, "", "")
+
+			with (
+				mock.patch.object(workspace, "source_root", return_value=source),
+				mock.patch.object(
+					workspace, "processes_with_executable", return_value=[100],
+				),
+				mock.patch.object(
+					workspace,
+					"windows_process_snapshot",
+					return_value=(0, {100: {"created": started}}),
+				),
+				mock.patch.object(
+					workspace,
+					"process_sequence_number",
+					create=True,
+					side_effect=lambda pid, created: created,
+				),
+				mock.patch.object(
+					workspace.os,
+					"kill",
+					side_effect=lambda pid, number: bare_stops.append(pid),
+				),
+				mock.patch.object(workspace.subprocess, "run", side_effect=run),
+				mock.patch.object(
+					workspace,
+					"locking_process_ids",
+					side_effect=[
+						({200: started + 1, 210: started + 2}, None),
+						({}, None),
+					],
+				),
+				mock.patch.object(
+					workspace, "windows_process_records", return_value=records,
+				),
+				mock.patch.object(
+					ctypes, "WinDLL", create=True, return_value=kernel32,
+				),
+			):
+				result = run_command(
+					workspace.command_build_lock_recover,
+					source_root=str(source),
+					build_root=str(build),
+					exe=str(exe),
+					artifact=[str(exe), str(obj)],
+					failed_log=None,
+					wait=0,
+				)
+			self.assertEqual(bare_stops, [])
+			opened = [call.args[2] for call in kernel32.OpenProcess.call_args_list]
+			closed = [call.args[0] for call in kernel32.CloseHandle.call_args_list]
+			self.assertEqual(sorted(opened), [100, 200, 210, 300, 301])
+			self.assertEqual(sorted(closed), sorted(handles))
+			self.assertEqual(
+				kernel32.TerminateProcess.call_args_list, [mock.call(0x2CC, 1)],
+			)
+			mismatch = "the pid belongs to another process now"
+			self.assertEqual(result["stopped_processes"][0], {
+				"pid": 100,
+				"created": started,
+				"reason": "exact-checkout-executable",
+				"stopped": False,
+				"error": mismatch,
+			})
+			self.assertEqual(
+				{
+					process["pid"]: (
+						process["reason"], process["stopped"], process["error"],
+					)
+					for process in result["stopped_processes"]
+				},
+				{
+					100: ("exact-checkout-executable", False, mismatch),
+					200: ("direct-build-artifact-holder", False, mismatch),
+					210: ("direct-build-artifact-holder", True, None),
+					300: ("exact-build-tree-command", False, mismatch),
+					301: ("verified-build-process-descendant", False, mismatch),
+				},
+			)
+			self.assertEqual(result["exact_exe_killed"], [])
+
+	def test_build_lock_recovery_retries_a_client_born_during_its_query(self):
+		secret = "fixture-only-secret"
+		with tempfile.TemporaryDirectory() as temporary:
+			source = Path(temporary).resolve() / "source"
+			build = source / "out"
+			exe = build / "Debug" / "Telegram.exe"
+			exe.parent.mkdir(parents=True)
+			(build / "CMakeCache.txt").write_text(
+				f"CMAKE_HOME_DIRECTORY:INTERNAL={source}\n",
+				encoding="utf-8",
+			)
+			records = [
+				{
+					"pid": 300,
+					"parent_pid": 1,
+					"name": "Telegram.exe",
+					"executable": str(exe),
+					"command_line": f'"{exe}" -- tg://socks?pass={secret}',
+					"created": 1300,
+				},
+				{
+					"pid": 304,
+					"parent_pid": 300,
+					"name": "MSBuild.exe",
+					"executable": "C:/Tools/MSBuild.exe",
+					"command_line": subprocess.list2cmdline([
+						"MSBuild.exe",
+						(source / "other-out" / "Telegram.vcxproj").as_posix(),
+					]),
+					"created": 1304,
+				},
+			]
+			client = {300: {"created": 1300}}
+			stops = []
+
+			def stop(processes):
+				stops.extend(process["pid"] for process in processes)
+				return [
+					{**process, "stopped": True, "error": None}
+					for process in processes
+				]
+
+			def kill(pids):
+				stops.extend(pids)
+				return pids
+
+			for snapshots, killed in (
+				([{}, client, client, client], [300]),
+				([{}, client, {}, client], []),
+			):
+				stops.clear()
+				exe.write_bytes(b"x")
+				with (
+					mock.patch.object(
+						workspace,
+						"source_root",
+						return_value=source,
+					),
+					mock.patch.object(
+						workspace,
+						"processes_with_executable",
+						return_value=[300],
+					),
+					mock.patch.object(
+						workspace,
+						"windows_process_snapshot",
+						side_effect=[(0, snapshot) for snapshot in snapshots],
+					),
+					mock.patch.object(
+						workspace,
+						"kill_process_ids",
+						side_effect=kill,
+					),
+					mock.patch.object(
+						workspace,
+						"locking_process_ids",
+						return_value=({}, None),
+					),
+					mock.patch.object(
+						workspace,
+						"windows_process_records",
+						return_value=records,
+					),
+					mock.patch.object(
+						workspace,
+						"process_sequence_number",
+						create=True,
+						side_effect=lambda pid, created: created,
+					),
+					mock.patch.object(
+						workspace,
+						"terminate_process_ids",
+						side_effect=stop,
+					),
+				):
+					result = run_command(
+						workspace.command_build_lock_recover,
+						source_root=str(source),
+						build_root=str(build),
+						exe=str(exe),
+						artifact=[str(exe)],
+						failed_log=None,
+						wait=0,
+					)
+				self.assertEqual(stops, killed)
+				self.assertEqual(result["exact_exe_killed"], killed)
+				self.assertEqual(result["stopped_processes"], [])
+				self.assertNotIn(secret, json.dumps(result))
+
+	def test_build_lock_recovery_reports_an_unverified_client_only_as_a_holder(self):
+		secret = "fixture-only-secret"
+		with tempfile.TemporaryDirectory() as temporary:
+			source = Path(temporary).resolve() / "source"
+			build = source / "out"
+			exe = build / "Debug" / "Telegram.exe"
+			exe.parent.mkdir(parents=True)
+			exe.write_bytes(b"x")
+			(build / "CMakeCache.txt").write_text(
+				f"CMAKE_HOME_DIRECTORY:INTERNAL={source}\n",
+				encoding="utf-8",
+			)
+			records = [
+				{
+					"pid": 300,
+					"parent_pid": 1,
+					"name": "Telegram.exe",
+					"executable": str(exe),
+					"command_line": f'"{exe}" -- tg://socks?pass={secret}',
+					"created": 1300,
+				},
+				{
+					"pid": 304,
+					"parent_pid": 300,
+					"name": "MSBuild.exe",
+					"executable": "C:/Tools/MSBuild.exe",
+					"command_line": subprocess.list2cmdline([
+						"MSBuild.exe",
+						(source / "other-out" / "Telegram.vcxproj").as_posix(),
+					]),
+					"created": 1304,
+				},
+				{
+					"pid": 800,
+					"parent_pid": 1,
+					"name": "cmake.exe",
+					"executable": "C:/Tools/cmake.exe",
+					"command_line": subprocess.list2cmdline(
+						["cmake.exe", "--build", build.as_posix()],
+					),
+					"created": 1800,
+				},
+			]
+			client = (0, {300: {"created": 1300}})
+			stops = []
+
+			def stop(processes):
+				stops.extend(process["pid"] for process in processes)
+				return [
+					{**process, "stopped": True, "error": None}
+					for process in processes
+				]
+
+			def kill(pids):
+				stops.extend(pids)
+				return pids
+
+			output = io.StringIO()
+			with (
+				mock.patch.object(workspace, "source_root", return_value=source),
+				mock.patch.object(
+					workspace,
+					"processes_with_executable",
+					side_effect=[[300], []],
+				),
+				mock.patch.object(
+					workspace,
+					"windows_process_snapshot",
+					side_effect=[(0, {}), MemoryError(), client, client],
+				) as snapshots,
+				mock.patch.object(workspace, "kill_process_ids", side_effect=kill),
+				mock.patch.object(
+					workspace,
+					"locking_process_ids",
+					return_value=({300: 1300}, None),
+				),
+				mock.patch.object(
+					workspace,
+					"windows_process_records",
+					return_value=records,
+				),
+				mock.patch.object(
+					workspace,
+					"process_sequence_number",
+					create=True,
+					side_effect=lambda pid, created: created,
+				),
+				mock.patch.object(
+					workspace,
+					"terminate_process_ids",
+					side_effect=stop,
+				),
+				mock.patch.object(
+					Path,
+					"unlink",
+					side_effect=PermissionError("held"),
+				),
+				mock.patch.object(workspace.time, "sleep"),
+				contextlib.redirect_stdout(output),
+				self.assertRaises(SystemExit) as exited,
+			):
+				workspace.command_build_lock_recover(SimpleNamespace(
+					source_root=str(source),
+					build_root=str(build),
+					exe=str(exe),
+					artifact=[str(exe)],
+					failed_log=None,
+					wait=0,
+				))
+			result = json.loads(output.getvalue())
+			self.assertEqual(exited.exception.code, 2)
+			self.assertEqual(stops, [800])
+			self.assertEqual(result["exact_exe_killed"], [])
+			self.assertEqual(
+				[process["pid"] for process in result["stopped_processes"]],
+				[800],
+			)
+			self.assertEqual(result["remaining_holders"], [{
+				"pid": 300,
+				"parent_pid": None,
+				"name": "",
+				"executable": "",
+				"command_line": "",
+				"created": 1300,
+			}])
+			self.assertNotIn(secret, output.getvalue())
+			self.assertEqual(snapshots.call_count, 4)
+
+	def test_build_lock_recovery_takes_a_holder_only_by_its_start_time(self):
+		build = Path(
+			"C:/Telegram/twin/out" if os.name == "nt" else "/Telegram/twin/out"
+		)
+		records = [
+			{
+				"pid": 20,
+				"parent_pid": 1,
+				"name": "mspdbsrv.exe",
+				"executable": "C:/Tools/mspdbsrv.exe",
+				"command_line": "mspdbsrv.exe",
+				"created": 1020,
+			},
+			{
+				"pid": 21,
+				"parent_pid": 1,
+				"name": "link.exe",
+				"executable": "C:/Tools/link.exe",
+				"command_line": "link.exe @link.rsp",
+				"created": 1021,
+			},
+		]
+		selected = workspace.recoverable_build_processes(
+			records,
+			build,
+			build / "Debug/Telegram.exe",
+			{20: 1020, 21: 1003},
+		)
+		self.assertEqual(
+			{process["pid"]: process["reason"] for process in selected},
+			{20: "direct-build-artifact-holder"},
+		)
+
+	def test_build_lock_recovery_takes_a_descendant_only_after_its_parent(self):
+		build = Path(
+			"C:/Telegram/twin/out" if os.name == "nt" else "/Telegram/twin/out"
+		)
+		records = [{
+			"pid": 30,
+			"parent_pid": 1,
+			"name": "cmake.exe",
+			"executable": "C:/Tools/cmake.exe",
+			"command_line": f"cmake --build {build.as_posix()}",
+			"created": 1030,
+		}]
+		for pid, created in ((31, 1029), (32, 1031), (33, 1032), (34, 1033)):
+			records.append({
+				"pid": pid,
+				"parent_pid": 30,
+				"name": "cl.exe",
+				"executable": "C:/Tools/cl.exe",
+				"command_line": "cl @compile.rsp",
+				"created": created,
+			})
+		sequences = {
+			(30, 1030): 500,
+			(31, 1029): 499,
+			(32, 1031): 501,
+			(33, 1032): 498,
+		}
+		with mock.patch.object(
+			workspace,
+			"process_sequence_number",
+			create=True,
+			side_effect=lambda pid, created: sequences.get((pid, created)),
+		):
+			selected = workspace.recoverable_build_processes(
+				records,
+				build,
+				build / "Debug/Telegram.exe",
+				{},
+			)
+		self.assertEqual(
+			{process["pid"]: process["reason"] for process in selected},
+			{
+				30: "exact-build-tree-command",
+				32: "verified-build-process-descendant",
+			},
+		)
+
+	def test_build_lock_recovery_records_only_identities_held_through_the_query(self):
+		rows = [
+			{
+				"ProcessId": pid,
+				"ParentProcessId": 4,
+				"Name": "cl.exe",
+				"ExecutablePath": "C:\\Tools\\cl.exe",
+				"CommandLine": f"cl.exe @{pid}.rsp",
+			}
+			for pid in (50, 51, 52, 53)
+		]
+		snapshots = [
+			{50: {"created": 1050}, 51: {"created": 1051}, 53: {"created": 1053}},
+			{50: {"created": 1050}, 51: {"created": 1061}, 52: {"created": 1062}},
+		]
+		events = []
+
+		def snapshot(size):
+			events.append("snapshot")
+			return size, snapshots.pop(0)
+
+		def run(argv, **kwargs):
+			events.append(argv[0])
+			return subprocess.CompletedProcess(argv, 0, json.dumps(rows), "")
+
+		with (
+			mock.patch.object(workspace.sys, "platform", "win32"),
+			mock.patch.object(
+				workspace, "windows_process_snapshot", side_effect=snapshot,
+			),
+			mock.patch.object(workspace.subprocess, "run", side_effect=run),
+		):
+			records = workspace.windows_process_records()
+		self.assertEqual(records, [{
+			"pid": 50,
+			"parent_pid": 4,
+			"name": "cl.exe",
+			"executable": "C:\\Tools\\cl.exe",
+			"command_line": "cl.exe @50.rsp",
+			"created": 1050,
+		}])
+		self.assertEqual(events, ["snapshot", "powershell", "snapshot"])
+
+	@needs_windows
+	def test_build_lock_recovery_stops_a_live_holder_by_its_identity(self):
+		temporary = tempfile.TemporaryDirectory()
+		self.addCleanup(temporary.cleanup)
+		root = Path(temporary.name).resolve()
+		script = root / "lock_holder.py"
+		script.write_text(LOCK_HOLDER_SCRIPT, encoding="utf-8")
+		held = root / "locked.obj"
+		ready = root / "lock_holder.json"
+		child = owned_process(self, [
+			getattr(sys, "_base_executable", sys.executable),
+			"-I",
+			str(script),
+			str(held),
+			str(ready),
+			str(3 * HOST_LOAD_FIXTURE_TIMEOUT),
+		])
+		deadline = time.monotonic() + HOST_LOAD_FIXTURE_TIMEOUT
+		while not ready.is_file():
+			if child.poll() is not None or time.monotonic() > deadline:
+				self.fail(f"holder {child.pid} never got ready: {child.poll()}")
+			time.sleep(0.01)
+		self.assertEqual(read_json(ready)["pid"], child.pid)
+		self.assertIsNone(child.poll())
+		holders, error = workspace.locking_process_ids([held])
+		records = {
+			record["pid"]: record
+			for record in workspace.windows_process_records()
+		}
+		self.assertIsNone(error)
+		self.assertIn(child.pid, records)
+		self.assertIn(os.getpid(), records)
+		record = records[child.pid]
+		own = records[os.getpid()]
+		self.assertEqual(holders.get(child.pid), record["created"])
+		older = workspace.process_sequence_number(own["pid"], own["created"])
+		newer = workspace.process_sequence_number(child.pid, record["created"])
+		self.assertIsInstance(older, int)
+		self.assertIsInstance(newer, int)
+		self.assertLess(older, newer)
+		self.assertIsNone(
+			workspace.process_sequence_number(child.pid, record["created"] + 1)
+		)
+		skipped = workspace.terminate_process_ids([
+			{**record, "created": record["created"] + 1},
+		])
+		self.assertFalse(skipped[0]["stopped"])
+		self.assertTrue(skipped[0]["error"])
+		self.assertIsNone(child.poll())
+		stopped = workspace.terminate_process_ids([record])
+		self.assertEqual(stopped, [{**record, "stopped": True, "error": None}])
+		self.assertEqual(child.wait(timeout=HOST_LOAD_FIXTURE_TIMEOUT), 1)
 
 	def test_parse_env_values_requires_name_value_pairs(self):
 		self.assertEqual(

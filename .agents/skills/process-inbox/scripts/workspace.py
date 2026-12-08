@@ -141,6 +141,9 @@ HOST_LOAD_TOP = 3
 HOST_LOAD_SAMPLES_FILE = "host_load_samples.jsonl"
 RELAUNCH_POLL_INTERVAL = 0.5
 FILETIME_UNIX_EPOCH_SECONDS = 11644473600
+PROCESS_TERMINATE = 0x1
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+PROCESS_TELEMETRY_BUFFER_SIZE = 1 << 18
 BUILD_RESERVATION_FILE = "build-reservation.json"
 BUILD_RESERVATION_MAX_SECONDS = 1200.0
 BUILD_RESERVATION_POLL_INTERVAL = 1.0
@@ -4335,6 +4338,25 @@ def executable_killed_on_abort(exe):
 			raise
 
 
+def stable_process_creations(read):
+	def snapshot():
+		try:
+			return windows_process_snapshot(HOST_LOAD_SNAPSHOT_SIZE)[1]
+		except (OSError, MemoryError):
+			return {}
+
+	before = snapshot()
+	result = read()
+	after = snapshot()
+	# one creation time on both sides means one process held the pid through the query
+	return result, {
+		pid: record["created"]
+		for pid, record in before.items()
+		if record["created"] > 0
+		and after.get(pid, {}).get("created") == record["created"]
+	}
+
+
 def windows_process_records():
 	if sys.platform != "win32":
 		return []
@@ -4343,12 +4365,15 @@ def windows_process_records():
 		"Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine | "
 		"ConvertTo-Json -Compress"
 	)
-	result = subprocess.run(
-		["powershell", "-NoProfile", "-Command", script],
-		stdout=subprocess.PIPE,
-		stderr=subprocess.PIPE,
-		text=True,
-	)
+	try:
+		result, creations = stable_process_creations(lambda: subprocess.run(
+			["powershell", "-NoProfile", "-Command", script],
+			stdout=subprocess.PIPE,
+			stderr=subprocess.PIPE,
+			text=True,
+		))
+	except OSError:
+		return []
 	if result.returncode or not result.stdout.strip():
 		return []
 	try:
@@ -4364,14 +4389,37 @@ def windows_process_records():
 			parent_pid = int(row["ParentProcessId"])
 		except (KeyError, TypeError, ValueError):
 			continue
+		if pid not in creations:
+			continue
 		records.append({
 			"pid": pid,
 			"parent_pid": parent_pid,
 			"name": str(row.get("Name") or ""),
 			"executable": str(row.get("ExecutablePath") or ""),
 			"command_line": str(row.get("CommandLine") or ""),
+			"created": creations[pid],
 		})
 	return records
+
+
+def executable_process_identities(exe):
+	seen = set()
+	for _ in range(2):
+		pids, creations = stable_process_creations(
+			lambda: processes_with_executable(exe)
+		)
+		seen.update(pids)
+		if all(pid in creations for pid in pids):
+			break
+	return [
+		{
+			"pid": pid,
+			"created": creations[pid],
+			"reason": "exact-checkout-executable",
+		}
+		for pid in pids
+		if pid in creations
+	], seen
 
 
 def windows_process_snapshot(size):
@@ -4726,7 +4774,7 @@ def host_process_snapshot(size):
 
 def locking_process_ids(paths):
 	if sys.platform != "win32" or not paths:
-		return [], None
+		return {}, None
 	import ctypes
 	from ctypes import wintypes
 
@@ -4779,7 +4827,7 @@ def locking_process_ids(paths):
 	key = ctypes.create_unicode_buffer(33)
 	started = manager.RmStartSession(ctypes.byref(session), 0, key)
 	if started:
-		return [], f"Restart Manager session failed: {started}"
+		return {}, f"Restart Manager session failed: {started}"
 	try:
 		resources = (wintypes.LPCWSTR * len(paths))(
 			*(str(path) for path in paths)
@@ -4794,7 +4842,7 @@ def locking_process_ids(paths):
 			None,
 		)
 		if registered:
-			return [], f"Restart Manager registration failed: {registered}"
+			return {}, f"Restart Manager registration failed: {registered}"
 		needed = wintypes.UINT()
 		count = wintypes.UINT()
 		reboot_reasons = wintypes.DWORD()
@@ -4806,9 +4854,9 @@ def locking_process_ids(paths):
 			ctypes.byref(reboot_reasons),
 		)
 		if status == 0:
-			return [], None
+			return {}, None
 		if status != 234:
-			return [], f"Restart Manager query failed: {status}"
+			return {}, f"Restart Manager query failed: {status}"
 		entries = (ProcessInfo * needed.value)()
 		count.value = needed.value
 		status = manager.RmGetList(
@@ -4819,11 +4867,15 @@ def locking_process_ids(paths):
 			ctypes.byref(reboot_reasons),
 		)
 		if status:
-			return [], f"Restart Manager detail query failed: {status}"
-		return sorted({
-			entries[index].process.process_id
-			for index in range(count.value)
-		}), None
+			return {}, f"Restart Manager detail query failed: {status}"
+		holders = {}
+		for index in range(count.value):
+			process = entries[index].process
+			start = process.process_start_time
+			holders[process.process_id] = (
+				(start.dwHighDateTime << 32) | start.dwLowDateTime
+			)
+		return holders, None
 	finally:
 		manager.RmEndSession(session)
 
@@ -4881,7 +4933,7 @@ def command_names_build_tree(command_line, build_text):
 	return False
 
 
-def recoverable_build_processes(records, build_root, exe, holder_pids):
+def recoverable_build_processes(records, build_root, exe, holders):
 	build_text = normalized_path_text(build_root)
 	build_command_text = build_text.replace("\\", "/")
 	exe_text = normalized_path_text(exe)
@@ -4894,7 +4946,11 @@ def recoverable_build_processes(records, build_root, exe, holder_pids):
 		command_line = record["command_line"]
 		if executable and normalized_path_text(executable) == exe_text:
 			reasons[pid] = "exact-checkout-executable"
-		elif name in BUILD_LOCK_PROCESS_NAMES and pid in holder_pids:
+		elif (
+			name in BUILD_LOCK_PROCESS_NAMES
+			and pid in holders
+			and holders[pid] == record["created"]
+		):
 			reasons[pid] = "direct-build-artifact-holder"
 		elif (
 			name in BUILD_LOCK_PROCESS_NAMES
@@ -4915,8 +4971,13 @@ def recoverable_build_processes(records, build_root, exe, holder_pids):
 				and record["parent_pid"] in reasons
 				and record["parent_pid"] in by_pid
 			):
-				reasons[pid] = "verified-build-process-descendant"
-				changed = True
+				parent = by_pid[record["parent_pid"]]
+				# a clock step can reorder creation times, the boot-scoped sequence cannot
+				older = process_sequence_number(parent["pid"], parent["created"])
+				newer = process_sequence_number(pid, record["created"])
+				if older is not None and newer is not None and older < newer:
+					reasons[pid] = "verified-build-process-descendant"
+					changed = True
 	return [
 		{
 			**by_pid[pid],
@@ -4926,31 +4987,107 @@ def recoverable_build_processes(records, build_root, exe, holder_pids):
 	]
 
 
+def process_sequence_number(pid, created):
+	if sys.platform != "win32":
+		return None
+	import ctypes
+	from ctypes import wintypes
+
+	try:
+		buffer = ctypes.create_string_buffer(PROCESS_TELEMETRY_BUFFER_SIZE)
+	except MemoryError:
+		return None
+
+	class TelemetryId(ctypes.Structure):
+		_fields_ = [
+			("header_size", wintypes.ULONG),
+			("process_id", wintypes.ULONG),
+			("process_start_key", ctypes.c_ulonglong),
+			("create_time", ctypes.c_ulonglong),
+			("create_interrupt_time", ctypes.c_ulonglong),
+			("create_unbiased_interrupt_time", ctypes.c_ulonglong),
+			("process_sequence_number", ctypes.c_ulonglong),
+		]
+
+	kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+	kernel32.OpenProcess.restype = wintypes.HANDLE
+	kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+	kernel32.CloseHandle.restype = wintypes.BOOL
+	kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+	query = ctypes.WinDLL("ntdll").NtQueryInformationProcess
+	query.restype = wintypes.LONG
+	query.argtypes = [
+		wintypes.HANDLE,
+		wintypes.ULONG,
+		ctypes.c_void_p,
+		wintypes.ULONG,
+		ctypes.POINTER(wintypes.ULONG),
+	]
+	opened = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+	if not opened:
+		return None
+	try:
+		status = query(opened, 64, buffer, PROCESS_TELEMETRY_BUFFER_SIZE, None)
+	finally:
+		kernel32.CloseHandle(opened)
+	telemetry = TelemetryId.from_buffer(buffer)
+	if (
+		status
+		or telemetry.header_size < ctypes.sizeof(TelemetryId)
+		or telemetry.create_time != created
+	):
+		return None
+	return telemetry.process_sequence_number
+
+
 def terminate_process_ids(processes):
+	if not processes:
+		return []
+	import ctypes
+	from ctypes import wintypes
+
+	kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+	handle = wintypes.HANDLE
+	filetime = ctypes.POINTER(wintypes.FILETIME)
+	for name, result, arguments in (
+		("OpenProcess", handle, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]),
+		(
+			"GetProcessTimes",
+			wintypes.BOOL,
+			[handle, filetime, filetime, filetime, filetime],
+		),
+		("TerminateProcess", wintypes.BOOL, [handle, wintypes.UINT]),
+		("CloseHandle", wintypes.BOOL, [handle]),
+	):
+		function = getattr(kernel32, name)
+		function.restype = result
+		function.argtypes = arguments
 	results = []
 	for process in sorted(processes, key=lambda value: value["pid"], reverse=True):
-		pid = process["pid"]
-		try:
-			if sys.platform == "win32":
-				result = subprocess.run(
-					["taskkill", "/PID", str(pid), "/F"],
-					stdout=subprocess.PIPE,
-					stderr=subprocess.PIPE,
-					text=True,
-				)
-				stopped = not result.returncode
-				error = (
-					None
-					if stopped
-					else (result.stderr.strip() or result.stdout.strip())
-				)
-			else:
-				os.kill(pid, signal.SIGKILL)
-				stopped = True
-				error = None
-		except (OSError, subprocess.SubprocessError) as exception:
-			stopped = False
-			error = str(exception)
+		stopped = False
+		error = None
+		opened = kernel32.OpenProcess(
+			PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION,
+			False,
+			process["pid"],
+		)
+		if not opened:
+			error = str(ctypes.WinError(ctypes.get_last_error()))
+		else:
+			try:
+				times = [wintypes.FILETIME() for _ in range(4)]
+				if not kernel32.GetProcessTimes(opened, *times):
+					error = str(ctypes.WinError(ctypes.get_last_error()))
+				elif (
+					(times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+				) != process.get("created"):
+					error = "the pid belongs to another process now"
+				elif kernel32.TerminateProcess(opened, 1):
+					stopped = True
+				else:
+					error = str(ctypes.WinError(ctypes.get_last_error()))
+			finally:
+				kernel32.CloseHandle(opened)
 		results.append({
 			**process,
 			"stopped": stopped,
@@ -5139,19 +5276,26 @@ def command_build_lock_recover(args):
 	if args.wait:
 		time.sleep(args.wait)
 
-	exact_exe_killed = kill_processes_with_executable(exe)
+	identities, exact_pids = executable_process_identities(exe)
+	first = terminate_process_ids(identities)
+	exact_exe_killed = [process["pid"] for process in first if process["stopped"]]
 	existing = [path for path in artifacts if path.exists()]
-	holder_pids, holder_query_error = locking_process_ids(existing)
-	records = windows_process_records()
+	holders, holder_query_error = locking_process_ids(existing)
+	records = [
+		record
+		for record in windows_process_records()
+		if record["pid"] not in exact_pids
+	]
 	recoverable = recoverable_build_processes(
 		records,
 		build,
 		exe,
-		set(holder_pids),
+		holders,
 	)
 	stopped = terminate_process_ids(recoverable)
 	if stopped:
 		time.sleep(1)
+	stopped = [process for process in first if not process["stopped"]] + stopped
 
 	deleted = []
 	already_absent = []
@@ -5167,19 +5311,24 @@ def command_build_lock_recover(args):
 			delete_errors[str(path)] = str(exception)
 
 	remaining = [path for path in artifacts if path.exists()]
-	remaining_holder_pids, remaining_query_error = locking_process_ids(remaining)
-	records_by_pid = {
-		record["pid"]: record for record in windows_process_records()
-	}
+	remaining_holder_times, remaining_query_error = locking_process_ids(remaining)
+	records_by_identity = {}
+	if remaining_holder_times:
+		records_by_identity = {
+			(record["pid"], record["created"]): record
+			for record in windows_process_records()
+			if record["pid"] not in exact_pids
+		}
 	remaining_holders = [
-		records_by_pid.get(pid, {
+		records_by_identity.get((pid, created), {
 			"pid": pid,
 			"parent_pid": None,
 			"name": "",
 			"executable": "",
 			"command_line": "",
+			"created": created,
 		})
-		for pid in remaining_holder_pids
+		for pid, created in sorted(remaining_holder_times.items())
 	]
 	safe_to_retry = (
 		not delete_errors
