@@ -1,9 +1,9 @@
 """Code health: measure the codebase, keep a findings ledger, and check
 changes. Run from the repository root.
 
-  scan     [--ref origin/dev] [--fetch] [--queue ../ai-tdesktop] [--state DIR] [--force]
+  scan     [--ref REF | --worktree] [--fetch] [--queue ../ai-tdesktop] [--state DIR] [--force]
   worktree [--ref COMMIT] | --remove PATH
-  atlas    [--ref origin/dev] [--check FILE] [--state DIR]
+  atlas    [--ref REF | --worktree] [--fetch] [--check FILE] [--state DIR]
   area     <path-prefix-or-area>
   check  [--base HEAD] [--staged] [--strict]
   moves  [--base HEAD] [--head REV] [--staged]
@@ -29,6 +29,9 @@ import metrics
 import report
 import review
 import sources
+
+
+SCAN_REF = 'private/alpha'
 
 
 def published_state(args):
@@ -63,25 +66,35 @@ def load(path):
         return None
 
 
-def fetch_dev(repo):
+def fetch_branch(repo, ref):
+    remote, _, branch = ref.removeprefix('refs/remotes/').partition('/')
+    if not branch:
+        raise argparse.ArgumentTypeError('--fetch needs a remote-tracking branch such as ' + SCAN_REF)
+    sources.git(repo, 'remote', 'get-url', '--', remote)
+    tracking = f'refs/remotes/{remote}/{branch}'
     sources.git(repo, 'fetch', '--no-tags', '--no-recurse-submodules',
-                'origin', '+refs/heads/dev:refs/remotes/origin/dev')
+                '--', remote, f'+refs/heads/{branch}:{tracking}')
+    return tracking
 
 
-def ensure_commit(repo, commit):
-    """Fetch origin dev when a published scan's commit is not in this clone."""
+def ensure_commit(repo, latest):
+    """Recover a published commit from the branch recorded by its scan."""
+    commit = latest['commit']
     present = subprocess.run(['git', '-C', str(repo), 'cat-file', '-e', commit + '^{commit}'],
                              capture_output=True).returncode == 0
     if not present:
-        fetch_dev(repo)
+        ref = latest.get('ref', '')
+        fetch_branch(repo, ref if '/' in ref else SCAN_REF)
 
 
 def tree_for(args):
-    if args.ref:
-        if args.fetch:
-            fetch_dev(args.repo)
-        return sources.from_ref(args.repo, args.ref)
-    return sources.from_worktree(args.repo)
+    if not args.ref:
+        return sources.from_worktree(args.repo)
+    if args.fetch or args.ref == SCAN_REF:
+        tree = sources.from_ref(args.repo, fetch_branch(args.repo, args.ref))
+        tree.ref = args.ref
+        return tree
+    return sources.from_ref(args.repo, args.ref)
 
 
 def command_scan(args):
@@ -97,6 +110,7 @@ def command_scan(args):
             and previous['checked_at_utc'][:10] == now.date().isoformat()):
         print(json.dumps({
             'skipped': 'code health already ran today',
+            'ref': previous.get('ref'),
             'commit': previous['commit'],
             'run_directory': str(state / previous['run']),
         }, indent=2))
@@ -138,6 +152,7 @@ def command_scan(args):
             stream.write(json.dumps({
                 'checked_at_utc': snap['checked_at_utc'],
                 'commit': snap['commit'],
+                'ref': snap['ref'],
                 'totals': snap['totals'],
             }, sort_keys=True) + '\n')
     else:
@@ -177,7 +192,7 @@ def command_worktree(args):
             print('No published scan yet; pass --ref.', file=sys.stderr)
             return 1
         ref = latest['commit']
-        ensure_commit(repo, ref)
+        ensure_commit(repo, latest)
     commit = sources.git(repo, 'rev-parse', '--verify', ref + '^{commit}').decode().strip()
     path = Path(tempfile.gettempdir()).resolve() / f'{WORKTREE_PREFIX}{commit[:10]}'
     if not path.exists():
@@ -256,7 +271,7 @@ def command_area(args):
         return 1
     snap = load(snapshot_cache(args, latest['commit']))
     if not snap:
-        ensure_commit(args.repo, latest['commit'])
+        ensure_commit(args.repo, latest)
         tree = sources.from_ref(args.repo, latest['commit'])
         snap = report.snapshot(tree, args.queue if Path(args.queue).is_dir() else None)
         cache_snapshot(args, snap)
@@ -385,14 +400,22 @@ def command_moves(args):
     return 0 if result['move_only'] else 1
 
 
+def source_options(parser):
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument('--ref', default=SCAN_REF,
+                       help=f'Git revision (default: freshly fetched {SCAN_REF})')
+    group.add_argument('--worktree', dest='ref', action='store_const', const=None,
+                       help='inspect local files')
+    parser.add_argument('--fetch', action='store_true', help='refresh the selected remote branch')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--repo', default='.')
     commands = parser.add_subparsers(dest='command', required=True)
     scan = commands.add_parser('scan')
-    scan.add_argument('--ref')
-    scan.add_argument('--fetch', action='store_true')
+    source_options(scan)
     scan.add_argument('--queue', default='../ai-tdesktop')
     scan.add_argument('--state')
     scan.add_argument('--force', action='store_true')
@@ -412,8 +435,7 @@ def main():
     moves.add_argument('--head')
     moves.add_argument('--staged', action='store_true')
     atlas_parser = commands.add_parser('atlas')
-    atlas_parser.add_argument('--ref')
-    atlas_parser.add_argument('--fetch', action='store_true')
+    source_options(atlas_parser)
     atlas_parser.add_argument('--queue', default='../ai-tdesktop')
     atlas_parser.add_argument('--check')
     atlas_parser.add_argument('--state')
@@ -421,6 +443,8 @@ def main():
     verify.add_argument('--base', default='HEAD')
     verify.add_argument('ids', nargs='+')
     args = parser.parse_args()
+    if args.command in ('scan', 'atlas') and args.fetch and not args.ref:
+        parser.error('--worktree and --fetch select different sources')
     handlers = {
         'scan': command_scan,
         'area': command_area,
@@ -432,6 +456,8 @@ def main():
     }
     try:
         return handlers[args.command](args)
+    except argparse.ArgumentTypeError as error:
+        parser.error(str(error))
     except subprocess.CalledProcessError as error:
         message = error.stderr.decode('utf-8', 'replace') if error.stderr else str(error)
         print('git failed: ' + message.strip(), file=sys.stderr)

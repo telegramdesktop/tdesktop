@@ -1,6 +1,6 @@
 ---
 name: code-health
-description: Measure Telegram Desktop code health on freshly fetched origin/dev, keep a findings ledger with stable identities, survey one hot area in depth, and turn findings into proposed quality tasks with proportional proof. Use for the scheduled code-health run, an explicitly requested area survey or area map, or checking a change against the quality ratchet.
+description: Measure Telegram Desktop code health on freshly fetched private/alpha, keep a findings ledger with stable identities, survey one hot area in depth, and turn findings into proposed quality tasks with proportional proof. Use for the scheduled code-health run, an explicitly requested area survey or area map, or checking a change against the quality ratchet.
 ---
 
 # Code health
@@ -25,7 +25,8 @@ decisions:
 
 - `ledger.json`: every finding with its first-seen and resolved dates, plus
   the scanned commit, the totals and `run`, the latest run's directory;
-- `history.jsonl`: one line of totals per run;
+- `history.jsonl`: one line of totals per run with its commit. New entries
+  also record the source ref;
 - `runs/<stamp>-<commit>/`: the scan's `report.md` and the run's
   `summary.md` and `proposals.md`, plus `harness.md` and `harness.json`;
 - `ignored.json`: findings the owner declined, with the reason and date;
@@ -73,19 +74,20 @@ The scheduled run is `/code-health scan route` in Claude Code or
 ## Scan
 
 ```bash
-python3 .agents/skills/code-health/scripts/health.py scan --ref origin/dev --fetch --state <health_state>
+python3 .agents/skills/code-health/scripts/health.py scan --ref private/alpha --fetch --state <health_state>
 ```
 
-It reads the exact `origin/dev` commit from Git objects, including each
+It reads the exact `private/alpha` commit from Git objects, including each
 submodule at its pinned commit, without touching the working tree, so the
 checkout may hold unrelated work. A submodule commit missing locally is
 skipped and named in the notes. A failed fetch is a failed run; never present
 an older ref as fresh. `--state` records the scan in the ledger, history and
 run report, at most once a UTC day unless `--force`; findings listed in
 `ignored.json` stay in the ledger as `ignored`. Only a scan of an exact ref
-is recorded. Without `--state` (and, for testing, without `--ref`) the report
-goes to a temporary directory and the ledger is untouched; label such a run
-as a test.
+is recorded. Both `scan` and `atlas` default to freshly fetched
+`private/alpha`. Use `--ref <commit>` to reproduce a specific revision or
+`--worktree` to test local changes. A scan without `--state` writes a
+temporary report.
 
 What the scan measures: file and class size, function length, churn and
 hotspots (size × churn), duplicated code, unused-function candidates,
@@ -293,6 +295,9 @@ empty:
    estimate. Include helper count, source lines, mandatory README
    bytes, on-demand documentation bytes and retention-candidate changes; the
    first run of these metrics is a baseline, not growth from zero.
+
+When a comparison spans a branch change, name both refs and label the
+difference as a change of baseline. Preserve earlier reports and finding IDs.
 
 End with one coverage line: scanned ref and commit, skipped submodules, and
 whether agent cost was available.

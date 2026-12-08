@@ -1,11 +1,11 @@
 ---
 name: dependency-watch
-description: Audit Telegram Desktop dependencies on freshly fetched origin/dev for releases and security fixes, including upstream lag and backport candidates in patched forks. Use for the scheduled dependency monitor or an explicitly requested dependency report.
+description: Audit Telegram Desktop dependencies on freshly fetched private/alpha for releases and security fixes, including upstream lag and backport candidates in patched forks. Use for the scheduled dependency monitor or an explicitly requested dependency report.
 ---
 
 # Dependency watch
 
-Produce an advisory report about dependencies consumed by `origin/dev`. This
+Produce an advisory report about dependencies consumed by `private/alpha`. This
 workflow does not bump dependencies, build Telegram, create queue records, commit,
 push, open issues or PRs, post comments, or apply backports. Those are separate
 implementation requests.
@@ -18,7 +18,7 @@ Run from the repository root:
 python3 .agents/skills/dependency-watch/scripts/watch.py snapshot
 ```
 
-The helper fetches only `origin/dev`, resolves it once, and reads Git blobs at
+The helper fetches only `private/alpha`, resolves it once, and reads Git blobs at
 that exact commit without switching branches or touching working files. It
 prints the snapshot directory and report storage root. A failed fetch is a
 failed current check; do not present an older remote ref as freshly checked.
@@ -115,7 +115,7 @@ upstream commits and open bug reports/PRs, not only release tags or CVEs.
 On the first audit establish a baseline across all discovered dependencies.
 On subsequent runs reuse verified source mappings, imported revisions and
 backport evidence, but refresh release/advisory metadata on every scheduled run
-even if `origin/dev` did not move. For patched dependencies, record the last
+even if `private/alpha` did not move. For patched dependencies, record the last
 reviewed upstream maintenance commit alongside the consumed pin and patch-set
 revision. When that branch advances between tags, check the new range for
 prerequisites, corrections and reversions affecting our patches. Recheck the
@@ -153,7 +153,7 @@ of recent commit subjects does not complete a security review of an older tail.
 Save `report.md` and `findings.json` beside that run's snapshot, then replace
 `latest.md` and `latest.json` in the storage root using temporary files and atomic
 rename. Preserve prior run reports. Date reports in Asia/Dubai and give the exact
-`origin/dev` commit, fetch time, and whether the audit was complete or partial.
+`private/alpha` commit, fetch time, and whether the audit was complete or partial.
 
 Use two main blocks, in this order:
 

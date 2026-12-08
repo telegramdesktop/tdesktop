@@ -41,7 +41,7 @@ words, once, and approves amendments as the code changes.
 
 ## Draft
 
-1. Run `health.py atlas --ref origin/dev --fetch --state <health_state>`
+1. Run `health.py atlas --ref private/alpha --fetch --state <health_state>`
    (see the skill's state section). It writes
    `atlas/<stamp>-<commit>/skeleton.md` and `skeleton.json` there: candidate
    areas from the

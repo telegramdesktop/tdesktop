@@ -1,4 +1,4 @@
 interface:
   display_name: "Dependency Watch"
   short_description: "Track dependency releases and missing upstream fixes"
-  default_prompt: "Use $dependency-watch to audit origin/dev. Check reported patch regressions and backport prerequisites. When a dependency base changes, verify previously resolved fixes against each affected platform's resulting source. Report the most pressing findings first."
+  default_prompt: "Use $dependency-watch to audit freshly fetched private/alpha. Check reported patch regressions and backport prerequisites. When a dependency base changes, verify previously resolved fixes against each affected platform's resulting source. Report the most pressing findings first."

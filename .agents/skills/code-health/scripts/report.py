@@ -369,12 +369,18 @@ def merge(previous, current, checked_at, unavailable=()):
 def markdown(snap, ledger, previous):
     totals = snap['totals']
     before = (previous or {}).get('totals', {})
+    prior_ref = (previous or {}).get('ref')
     out = [
         f'# Code health — {snap["checked_at_utc"][:10]}',
         '',
         f'`{snap["ref"]}` at `{snap["commit"][:12]}`'
         + ''.join(f'; {note}' for note in snap['notes']) + '.',
         '',
+    ]
+    if prior_ref and prior_ref != snap['ref']:
+        out += [f'Baseline changed from `{prior_ref}` to `{snap["ref"]}`. '
+                'Differences below compare the two source revisions.', '']
+    out += [
         '## Totals',
         '',
         '| Metric | Now | Change |',

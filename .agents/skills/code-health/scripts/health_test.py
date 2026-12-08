@@ -1215,6 +1215,36 @@ class StateTests(unittest.TestCase):
             code = handler(SimpleNamespace(**args))
         return code, output.getvalue()
 
+    def test_default_scan_refreshes_private_alpha_and_fails_if_fetch_fails(self):
+        upstream = Repo(fixture())
+        self.addCleanup(upstream.temp.cleanup)
+        upstream.git('switch', '-c', 'alpha')
+        self.repo.git('remote', 'add', 'private', str(upstream.root))
+        self.repo.git('fetch', 'private')
+        self.repo.git('branch', 'private/alpha', 'HEAD')
+        upstream.git('commit', '--allow-empty', '-m', 'Advance alpha.')
+        tip = upstream.git('rev-parse', 'HEAD').strip()
+        cmd = [sys.executable, health.__file__, '--repo', str(self.repo.root),
+               'scan', '--queue', str(self.queue), '--state', str(self.state)]
+        result = json.loads(subprocess.check_output(cmd, text=True))
+        self.assertEqual((result['ref'], result['commit']), ('private/alpha', tip))
+        self.assertEqual(self.repo.git('rev-parse', 'HEAD').strip(), self.commit)
+        ledger = self.state / 'ledger.json'
+        recorded = ledger.read_bytes()
+        upstream.git('branch', '-m', 'retired')
+        failed = subprocess.run(cmd + ['--force'], capture_output=True)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertEqual(ledger.read_bytes(), recorded)
+
+    def test_published_commit_recovery_uses_the_recorded_branch(self):
+        upstream = Repo(fixture())
+        self.addCleanup(upstream.temp.cleanup)
+        upstream.git('commit', '--allow-empty', '-m', 'Historical scan.')
+        commit = upstream.git('rev-parse', 'HEAD').strip()
+        self.repo.git('remote', 'add', 'origin', str(upstream.root))
+        health.ensure_commit(self.repo.root, {'ref': 'origin/dev', 'commit': commit})
+        self.assertEqual(self.repo.git('rev-parse', 'origin/dev').strip(), commit)
+
     def test_recorded_scan_writes_state_once_a_day(self):
         _, output = self.run_health(health.command_scan, state=str(self.state))
         self.assertEqual(json.loads(output)['ledger'], str(self.state / 'ledger.json'))
@@ -1232,6 +1262,7 @@ class StateTests(unittest.TestCase):
         self.run_health(health.command_scan, state=str(self.state), force=True)
         history = (self.state / 'history.jsonl').read_text(encoding='utf-8')
         self.assertEqual(len(history.splitlines()), 2)
+        self.assertEqual(json.loads(history.splitlines()[0])['ref'], 'HEAD')
 
     def test_working_tree_scan_leaves_the_ledger_alone(self):
         _, output = self.run_health(health.command_scan, ref=None)

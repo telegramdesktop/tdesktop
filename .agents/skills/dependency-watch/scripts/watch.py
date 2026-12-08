@@ -72,12 +72,12 @@ def snapshot(repo, fetch=True):
     repo = Path(git(repo, 'rev-parse', '--show-toplevel').decode().strip())
     if fetch:
         git(
-            repo, 'fetch', '--no-tags', '--no-recurse-submodules', 'origin',
-            '+refs/heads/dev:refs/remotes/origin/dev',
+            repo, 'fetch', '--no-tags', '--no-recurse-submodules', 'private',
+            '+refs/heads/alpha:refs/remotes/private/alpha',
         )
     checked_at = datetime.datetime.now(datetime.timezone.utc)
     commit = git(
-        repo, 'rev-parse', '--verify', 'refs/remotes/origin/dev^{commit}',
+        repo, 'rev-parse', '--verify', 'refs/remotes/private/alpha^{commit}',
     ).decode().strip()
     tree = git(repo, 'ls-tree', '-rz', commit)
     blobs = []
@@ -138,7 +138,7 @@ def snapshot(repo, fetch=True):
     data = {
         'schema_version': 1,
         'repository': str(repo),
-        'ref': 'origin/dev',
+        'ref': 'private/alpha',
         'commit': commit,
         'checked_at_utc': checked_at.isoformat(),
         'fresh_fetch': fetch,
@@ -156,7 +156,7 @@ def snapshot(repo, fetch=True):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Snapshot dependency inputs from origin/dev.')
+    parser = argparse.ArgumentParser(description='Snapshot dependency inputs from private/alpha.')
     commands = parser.add_subparsers(dest='command', required=True)
     snapshot_parser = commands.add_parser('snapshot')
     snapshot_parser.add_argument('--repo', default='.')
