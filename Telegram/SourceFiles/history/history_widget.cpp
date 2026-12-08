@@ -11733,7 +11733,9 @@ void HistoryWidget::drawField(QPainter &p, const QRect &rect) {
 		Window::GifPauseReason::Any);
 	p.fillRect(myrtlrect(0, backy, width(), backh), st::historyReplyBg);
 
-	const auto media = (!_previewDrawPreview && drawMsgText)
+	const auto media = (!_previewDrawPreview
+			&& drawMsgText
+			&& drawMsgText->computeUnavailableReason().isEmpty())
 		? drawMsgText->media()
 		: nullptr;
 	const auto poll = media ? media->poll() : nullptr;

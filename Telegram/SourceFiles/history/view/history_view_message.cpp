@@ -5147,6 +5147,7 @@ SelectedQuote Message::selectedQuote(TextSelection selection) const {
 	const auto &translated = item->translatedText();
 	const auto &original = item->originalText();
 	if (&translated != &original
+		|| unavailableReasonShown()
 		|| selection.empty()
 		|| selection == FullSelection) {
 		return {};

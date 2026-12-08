@@ -284,7 +284,8 @@ void ForwardPanel::paint(
 	const auto firstMedia = firstItem->media();
 	const auto hasPreview = (_data.items.size() < 2)
 		&& firstMedia
-		&& firstMedia->hasReplyPreview();
+		&& firstMedia->hasReplyPreview()
+		&& firstItem->computeUnavailableReason().isEmpty();
 	const auto preview = hasPreview ? firstMedia->replyPreview() : nullptr;
 	const auto spoiler = preview && firstMedia->hasSpoiler();
 	if (!spoiler) {

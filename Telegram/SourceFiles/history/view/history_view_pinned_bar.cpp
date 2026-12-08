@@ -140,7 +140,9 @@ QImage PreviewImage::image(int size) {
 			item,
 			Data::MessageUpdate::Flag::Edited
 		) | rpl::map([=]() -> rpl::producer<Ui::MessageBarContent> {
-			const auto media = item->media();
+			const auto media = item->computeUnavailableReason().isEmpty()
+				? item->media()
+				: nullptr;
 			if (!media || !media->hasReplyPreview()) {
 				return rpl::single(ContentWithoutPreview(item, repaint));
 			}
@@ -171,6 +173,9 @@ QImage PreviewImage::image(int size) {
 			}) | rpl::then(
 				rpl::single(kFullLoaded)
 			) | rpl::take_while(owned) | rpl::map([=] {
+				if (!item->computeUnavailableReason().isEmpty()) {
+					return ContentWithoutPreview(item, repaint);
+				}
 				const auto current = item->media();
 				return ContentWithPreview(
 					item,

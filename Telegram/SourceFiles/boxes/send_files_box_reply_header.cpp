@@ -308,7 +308,9 @@ void ReplyPillHeader::paintEvent(QPaintEvent *e) {
 		return;
 	}
 
-	const auto media = _shownMessage->media();
+	const auto media = _shownMessage->computeUnavailableReason().isEmpty()
+		? _shownMessage->media()
+		: nullptr;
 	const auto hasPreview = media && media->hasReplyPreview();
 	const auto preview = hasPreview ? media->replyPreview() : nullptr;
 	const auto spoilered = media && media->hasSpoilerForPreview();

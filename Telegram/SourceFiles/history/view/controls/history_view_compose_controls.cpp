@@ -763,7 +763,9 @@ void FieldHeader::paintEditOrReplyToMessage(QPainter &p, bool paused) {
 		return;
 	}
 
-	const auto media = _shownMessage->media();
+	const auto media = _shownMessage->computeUnavailableReason().isEmpty()
+		? _shownMessage->media()
+		: nullptr;
 	const auto poll = media ? media->poll() : nullptr;
 	const auto reply = displayedReplyingToMessage();
 	const auto pollAnswer = poll
