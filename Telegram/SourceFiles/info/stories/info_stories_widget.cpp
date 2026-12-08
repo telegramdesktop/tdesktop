@@ -97,30 +97,17 @@ Widget::Widget(
 	bool myProfile)
 : ContentWidget(parent, controller)
 , _albumId(controller->key().storiesAlbumId())
-, _inner(UseClassicProfileScroll()
-	? setupFlexibleInnerWidget(
-		object_ptr<InnerWidget>(
-			this,
-			controller,
-			_albumId.value(),
-			controller->key().storiesAddToAlbumId(),
-			myProfile),
-		_flexibleScroll)
-	: setInnerWidget(
-		object_ptr<InnerWidget>(
-			this,
-			controller,
-			_albumId.value(),
-			controller->key().storiesAddToAlbumId(),
-			myProfile)))
+, _inner(setInnerWidget(
+	object_ptr<InnerWidget>(
+		this,
+		controller,
+		_albumId.value(),
+		controller->key().storiesAddToAlbumId(),
+		myProfile)))
 , _pinnedToTop(_inner->createPinnedToTop(this)) {
-	const auto classic = UseClassicProfileScroll();
 	const auto flexible = _pinnedToTop
 		&& _pinnedToTop->minimumHeight()
 		&& _inner->hasFlexibleTopBar();
-	if (classic) {
-		_inner->move(0, 0);
-	}
 
 	_emptyAlbumShown = _inner->albumEmptyValue();
 	_inner->albumIdChanges() | rpl::on_next([=](int id) {
@@ -143,7 +130,7 @@ Widget::Widget(
 		}
 	}, lifetime());
 
-	if (!classic && flexible) {
+	if (flexible) {
 		setupFlexibleRegularScroll(_inner, _pinnedToTop.get());
 	} else if (_pinnedToTop) {
 		_inner->widthValue(
@@ -156,20 +143,6 @@ Widget::Widget(
 		) | rpl::on_next([=](int h) {
 			setScrollTopSkip(h);
 		}, _pinnedToTop->lifetime());
-	}
-
-	if (classic && flexible) {
-		_flexibleScrollHelper = std::make_unique<FlexibleScrollHelper>(
-			scroll(),
-			_inner,
-			_pinnedToTop.get(),
-			[=](QMargins margins) {
-				ContentWidget::setPaintPadding(std::move(margins));
-			},
-			[=](rpl::producer<not_null<QEvent*>> &&events) {
-				ContentWidget::setViewport(std::move(events));
-			},
-			_flexibleScroll);
 	}
 
 	rpl::combine(
