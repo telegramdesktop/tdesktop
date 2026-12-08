@@ -136,4 +136,7 @@ private:
 	Type type,
 	bool globalSearch = false);
 
+[[nodiscard]] bool LayoutAvailabilityChanged(
+	not_null<const BaseLayout*> layout);
+
 } // namespace Info::Media

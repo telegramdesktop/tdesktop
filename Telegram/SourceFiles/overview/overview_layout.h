@@ -102,6 +102,10 @@ protected:
 		QPoint position,
 		bool selected,
 		const PaintContext *context);
+	void paintBottomRightCheckbox(
+		QPainter &p,
+		bool selected,
+		const PaintContext *context);
 	[[nodiscard]] virtual const style::RoundCheckbox &checkboxStyle() const;
 
 private:
