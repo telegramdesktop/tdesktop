@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 
 namespace Platform::WebAuthn::Cable {
 namespace {

@@ -64,7 +64,7 @@ void FillAccounts(not_null<ListWrap*> section) {
 	const auto update = [=, &notifications] {
 		auto names = QStringList();
 		auto count = 0;
-		for (const auto account : Core::App().domain().orderedAccounts()) {
+		for (const auto &account : Core::App().domain().orderedAccounts()) {
 			if (const auto session = account->maybeSession()) {
 				++count;
 				if (notifications.accountSelected(session)) {
@@ -87,7 +87,7 @@ void FillAccounts(not_null<ListWrap*> section) {
 	selectionChanges() | rpl::on_next(update, container->lifetime());
 	const auto rebuild = [=, &notifications] {
 		list->clear();
-		for (const auto account : Core::App().domain().orderedAccounts()) {
+		for (const auto &account : Core::App().domain().orderedAccounts()) {
 			const auto session = account->maybeSession();
 			if (!session) {
 				continue;

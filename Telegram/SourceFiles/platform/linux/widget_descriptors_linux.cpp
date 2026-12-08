@@ -13,7 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <sys/syscall.h>
 
 #include <algorithm>
-#include <climits>
+#include <limits>
 #include <fcntl.h>
 #include <unistd.h>
 
