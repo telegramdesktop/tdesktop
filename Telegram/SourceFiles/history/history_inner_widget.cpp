@@ -23,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/about_sponsored_box.h"
 #include "boxes/delete_messages_box.h"
 #include "boxes/moderate_messages_box.h"
+#include "boxes/pin_messages_box.h"
 #include "boxes/report_messages_box.h"
 #include "boxes/send_gif_with_caption_box.h"
 #include "boxes/sticker_set_box.h"
@@ -3419,8 +3420,14 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 		}
 	};
 
-	const auto addUnpinSelectedAction = [&] {
-		auto ids = Window::MessagesToUnpin(session, getSelectedItems());
+	const auto addPinSelectedActions = [&] {
+		const auto selected = getSelectedItems();
+		AddPinSelectedMessagesAction(
+			_menu.get(),
+			controller,
+			selected,
+			crl::guard(this, [=] { _widget->clearSelected(); }));
+		auto ids = Window::MessagesToUnpin(session, selected);
 		if (ids.empty()) {
 			return;
 		}
@@ -3517,7 +3524,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 					_widget->confirmDeleteSelected();
 				}, &st::menuIconDelete);
 			}
-			addUnpinSelectedAction();
+			addPinSelectedActions();
 			if (selectedState.count > 0 && !hasCopyRestrictionForSelected()) {
 				Menu::AddDownloadFilesAction(
 					_menu,
@@ -3828,7 +3835,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 					_widget->confirmDeleteSelected();
 				}, &st::menuIconDelete);
 			}
-			addUnpinSelectedAction();
+			addPinSelectedActions();
 			if (selectedState.count > 0 && !hasCopyRestrictionForSelected()) {
 				Menu::AddDownloadFilesAction(
 					_menu,

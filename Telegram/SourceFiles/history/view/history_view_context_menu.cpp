@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/unixtime.h"
 #include "boxes/delete_messages_box.h"
 #include "boxes/moderate_messages_box.h"
+#include "boxes/pin_messages_box.h"
 #include "boxes/report_messages_box.h"
 #include "boxes/star_gift_box.h"
 #include "boxes/sticker_set_box.h"
@@ -123,9 +124,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 
-#include <QtGui/QPainter>
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
+#include <QtGui/QPainter>
 #include <QtGui/QScreen>
 
 namespace HistoryView {
@@ -1017,9 +1018,13 @@ bool AddPinMessageAction(
 	}
 	const auto controller = list->controller();
 	if (request.overSelection && !request.selectedItems.empty()) {
-		auto ids = Window::MessagesToUnpin(
-			&item->history()->session(),
-			ExtractIdsList(request.selectedItems));
+		const auto selected = ExtractIdsList(request.selectedItems);
+		const auto addedPin = AddPinSelectedMessagesAction(
+			menu,
+			controller,
+			selected,
+			crl::guard(list, [=] { list->cancelSelection(); }));
+		auto ids = Window::MessagesToUnpin(&controller->session(), selected);
 		if (!ids.empty()) {
 			menu->addAction(
 				tr::lng_context_unpin_selected(tr::now),
@@ -1030,6 +1035,8 @@ bool AddPinMessageAction(
 					Window::UnpinMessages(controller, ids, clear);
 				}),
 				&st::menuIconUnpin);
+			return true;
+		} else if (addedPin) {
 			return true;
 		}
 	}
