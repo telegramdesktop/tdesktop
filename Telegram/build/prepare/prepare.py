@@ -530,7 +530,7 @@ if customRunCommand:
 stage('patches', """
     git clone https://github.com/desktop-app/patches.git
     cd patches
-    git checkout c87e185ab811853f71a9ed7e0f1c6e0d852426d1
+    git checkout c5711698113f01e06c026c2f8e1853b4dea71d7a
 mac:
     sed -i '' "s/10.13/$MACOSX_DEPLOYMENT_TARGET/g" macos_meson_*.txt
     git clone https://github.com/desktop-app/qt6_highsierra_patches.git qt6_highsierra
@@ -1107,7 +1107,7 @@ depends:patches/libvpx/*.patch
     cd libvpx
     git checkout v1.14.1
 win:
-    for /r %%i in (..\\patches\\libvpx\\*) do git apply %%i
+    for /f "delims=" %%i in ('dir /b /a-d /on ..\\patches\\libvpx\\*.patch') do (git apply "..\\patches\\libvpx\\%%i" || exit /b 1)
 
     SET PATH=%THIRDPARTY_DIR%\\msys64\\usr\\bin;%PATH%
     SET CHERE_INVOKING=enabled_from_arguments
