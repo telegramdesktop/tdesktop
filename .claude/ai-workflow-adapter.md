@@ -110,6 +110,11 @@ This file adapts harness mechanics and removes unnecessary text normalization.
 - A long Debug build may run as background Bash; the harness re-invokes the
   session when a background command exits, so do not poll its log with sleep
   loops either.
+- Claude Code may stop a background command while the machine is critically
+  low on memory and say to start it again only when asked. For a configure,
+  build or test run, "Low memory is not a result" in `AGENTS.md` is that
+  request: wait 2-5 minutes in a background command, since foreground
+  `sleep` is blocked, then rerun it. It is never a hard stop or a `Block`.
 - When a synchronous leaf call returns without its required artifact, apply
   the stalled-leaf rule below. If allowed, retry that disposable phase
   once in a fresh Agent with more specific instructions. When Claude

@@ -116,6 +116,13 @@ the native Windows one: `build-wait` in a WSL checkout reaches it through the
 up, and when that setting is missing or unusable or the shim fails, it prints
 a diagnostic and goes on.
 
+**Low memory is not a result.** A configure, build or test run killed for
+low memory by the system or the agent host, or failing only for lack of
+memory (`C1060`, `C1076`, `C3859`, `LNK1102`), says nothing about the
+change: memory comes and goes. Wait 2-5 minutes and rerun the same command,
+each time, even if the host says to restart it only when asked: the owner
+asks it here. Never stop or block a task over it.
+
 **Test changes with Debug builds.** Build Release only to measure
 performance, and only without link-time optimization: `out/CMakeCache.txt`
 must read `DESKTOP_APP_ENABLE_LTO:BOOL=OFF` before the build, and nothing may
