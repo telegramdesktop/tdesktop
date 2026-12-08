@@ -530,7 +530,7 @@ if customRunCommand:
 stage('patches', """
     git clone https://github.com/desktop-app/patches.git
     cd patches
-    git checkout 43989882bcf6b8c99d5f952a7c5b87ed3029dddc
+    git checkout ca3cde049daaa18b34bdb1c53db417b21a6f3c9a
 mac:
     sed -i '' "s/10.13/$MACOSX_DEPLOYMENT_TARGET/g" macos_meson_*.txt
     git clone https://github.com/desktop-app/qt6_highsierra_patches.git qt6_highsierra
@@ -860,10 +860,8 @@ win:
 
 # Somehow in x86 Debug build dav1d crashes on AV1 10bpc videos.
 stage('dav1d', """
-depends:patches/dav1d.patch
-    git clone -b 1.5.4 https://code.videolan.org/videolan/dav1d.git
+    git clone -b 1.5.5 https://code.videolan.org/videolan/dav1d.git
     cd dav1d
-    git apply ../patches/dav1d.patch
 win32:
     SET "TARGET=x86"
     SET "DAV1D_ASM_DISABLE=-Denable_asm=false"

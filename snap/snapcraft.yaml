@@ -167,7 +167,7 @@ parts:
   patches:
     source: https://github.com/desktop-app/patches.git
     source-depth: 1
-    source-commit: 43989882bcf6b8c99d5f952a7c5b87ed3029dddc
+    source-commit: ca3cde049daaa18b34bdb1c53db417b21a6f3c9a
     plugin: nil
     override-pull: |
       craftctl default
@@ -197,7 +197,7 @@ parts:
   dav1d:
     source: https://github.com/videolan/dav1d.git
     source-depth: 1
-    source-tag: 1.5.4
+    source-tag: 1.5.5
     plugin: meson
     build-packages:
       - meson

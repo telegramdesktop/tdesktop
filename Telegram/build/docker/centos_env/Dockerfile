@@ -195,7 +195,7 @@ RUN <<EOF
 git init patches
 cd patches
 git remote add origin https://github.com/desktop-app/patches.git
-git fetch --depth=1 origin 43989882bcf6b8c99d5f952a7c5b87ed3029dddc
+git fetch --depth=1 origin ca3cde049daaa18b34bdb1c53db417b21a6f3c9a
 git reset --hard FETCH_HEAD
 rm -rf .git
 EOF
@@ -295,11 +295,10 @@ cd ..
 rm -rf opus.tar.gz opus-1.6.1
 EOF
 
-FROM patches AS dav1d
+FROM builder AS dav1d
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
-git clone -b 1.5.4 --depth=1 https://github.com/videolan/dav1d.git
+git clone -b 1.5.5 --depth=1 https://github.com/videolan/dav1d.git
 cd dav1d
-git apply ../patches/dav1d.patch
 meson build \
 	--buildtype=plain \
 	--default-library=static \
