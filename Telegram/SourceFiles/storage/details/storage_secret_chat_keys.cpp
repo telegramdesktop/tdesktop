@@ -196,6 +196,8 @@ FileReadResult SecretChatKeysFile::read() const {
 	auto plain = data.mid(kHeaderSize + kIvSize, sealedSize);
 	auto key = encryptionKey();
 	auto state = CtrState(ConstSpan(key), ConstSpan(iv));
+	const auto wipeState = gsl::finally([&] {
+		OPENSSL_cleanse(&state, sizeof(state)); });
 	SecretChats::WipeAndClear(key);
 	SecretChats::WipeAndClear(iv);
 	state.decrypt(bytes::make_detached_span(plain), 0);
@@ -245,6 +247,8 @@ bool SecretChatKeysFile::write(const QByteArray &payload) {
 	auto sealed = plain;
 	auto key = encryptionKey();
 	auto state = CtrState(ConstSpan(key), ConstSpan(iv));
+	const auto wipeState = gsl::finally([&] {
+		OPENSSL_cleanse(&state, sizeof(state)); });
 	SecretChats::WipeAndClear(key);
 	state.encrypt(bytes::make_detached_span(sealed), 0);
 
