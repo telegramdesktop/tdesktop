@@ -3620,9 +3620,16 @@ LaidOutBlock LayoutGroupedMediaBlock(
 		? block->placeholderLeaf
 		: block->leaf;
 	const auto lines = displayLeaf.countLinesGeometry(block->textWidth);
-	auto height = ResolveEditableHeight(
-		LeafHeight(displayLeaf, textStyle, block->textWidth),
-		context);
+	auto naturalHeight = LeafHeight(displayLeaf, textStyle, block->textWidth);
+	if (context.editMode) {
+		const auto &text = prepared.text.text;
+		for (auto i = text.size(); i && text[i - 1].isSpace(); --i) {
+			if (text[i - 1] == QChar::LineFeed) {
+				naturalHeight += TextLineHeight(textStyle);
+			}
+		}
+	}
+	auto height = ResolveEditableHeight(naturalHeight, context);
 	const auto clipped = prepared.quoteAuthor
 		? 0
 		: ConsumeQuoteFoldLines(context.quoteFold, lines);

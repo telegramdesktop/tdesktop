@@ -116,6 +116,7 @@ constexpr auto kNumberFields = std::array{
 	return {
 		.articleWidth = width,
 		.useArticleBands = true,
+		.editMode = content.editMode,
 		.rtl = ContentRtl(content),
 	};
 }
@@ -577,6 +578,33 @@ void ExpectRecount(
 	return std::nullopt;
 }
 #pragma clang diagnostic pop
+
+[[nodiscard]] QString HeadingSoftBreak() {
+	auto expect = Expect();
+	auto heading = HeadingBlock(u"Title\n"_q);
+	heading.headingLevel = 1;
+	auto run = LayoutFresh(
+		expect,
+		u"heading soft break"_q,
+		MakePage({
+			std::move(heading),
+			ParagraphBlock(u"1. Following paragraph"_q),
+		}),
+		600);
+	if (run && run->blocks.size() == 2) {
+		const auto line = run->blocks.front().textRect.height();
+		const auto next = run->blocks.back().outer.y();
+		run->content.editMode = true;
+		expect.flag(u"editable recount"_q, LayoutRetained(*run, 600), true);
+		expect.number(
+			u"following paragraph top"_q,
+			run->blocks.back().outer.y(),
+			next + line);
+	} else {
+		expect.flag(u"two blocks"_q, false, true);
+	}
+	return expect.result();
+}
 
 [[nodiscard]] QString ParagraphGeometry() {
 	const auto expected = QStringList{
@@ -1413,6 +1441,7 @@ void ExpectFreshAndRetained(
 std::vector<Check> LayoutChecks() {
 	return {
 		{ u"layout.paragraph"_q, ParagraphGeometry },
+		{ u"layout.heading-soft-break"_q, HeadingSoftBreak },
 		{ u"layout.flow-wide"_q, FlowWide },
 		{ u"layout.flow-narrow"_q, FlowNarrow },
 		{ u"layout.flow-minimum"_q, FlowMinimum },

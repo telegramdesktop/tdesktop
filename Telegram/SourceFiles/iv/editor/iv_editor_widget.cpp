@@ -701,11 +701,15 @@ struct InlineFieldTrimResult {
 	auto from = 0;
 	auto till = int(text.text.size());
 	if (trimLeft) {
-		while (from < till && text.text[from].isSpace()) {
+		while (from < till
+			&& text.text[from].isSpace()
+			&& text.text[from] != QChar::LineFeed) {
 			++from;
 		}
 	}
-	while (till > from && text.text[till - 1].isSpace()) {
+	while (till > from
+		&& text.text[till - 1].isSpace()
+		&& text.text[till - 1] != QChar::LineFeed) {
 		--till;
 	}
 	if (from == 0 && till == text.text.size()) {
