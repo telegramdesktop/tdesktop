@@ -555,6 +555,14 @@ bool SecretChatMasterKey::loadOrCreate(
 	};
 	auto mainKey = parsed ? openState(*parsed) : std::nullopt;
 	auto mirrorKey = mirror ? openState(*mirror) : std::nullopt;
+	const auto wipeKeys = gsl::finally([&] {
+		if (mainKey) {
+			SecretChats::WipeAndClear(*mainKey);
+		}
+		if (mirrorKey) {
+			SecretChats::WipeAndClear(*mirrorKey);
+		}
+	});
 
 	auto fromMirror = false;
 	auto healMain = false;
@@ -667,13 +675,6 @@ bool SecretChatMasterKey::loadOrCreate(
 	}
 	SecretChats::WipeAndClear(_key);
 	_key = fromMirror ? *mirrorKey : *mainKey;
-	if (fromMirror) {
-		if (mainKey) {
-			SecretChats::WipeAndClear(*mainKey);
-		}
-	} else if (mirrorKey) {
-		SecretChats::WipeAndClear(*mirrorKey);
-	}
 	_generation = parsed->generation;
 	_explicitProtection = (parsed->version == kExplicitProtectionVersion);
 
