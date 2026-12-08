@@ -278,6 +278,8 @@ SecretChatMasterKey::Wrapper SecretChatMasterKey::sealWrapper(
 	auto wrap = wrapKey(type, secret, wrapper.salt);
 	auto mac = macKey(type, secret, wrapper.salt);
 	auto state = CtrState(ConstSpan(wrap), ConstSpan(wrapper.iv));
+	const auto wipeState = gsl::finally([&] {
+		OPENSSL_cleanse(&state, sizeof(state)); });
 	SecretChats::WipeAndClear(wrap);
 	wrapper.sealed = _key;
 	state.encrypt(bytes::make_detached_span(wrapper.sealed), 0);
@@ -529,6 +531,8 @@ bool SecretChatMasterKey::loadOrCreate(
 				wrap),
 				ConstSpan(
 				wrapper.iv));
+			const auto wipeCtr = gsl::finally([&] {
+				OPENSSL_cleanse(&ctr, sizeof(ctr)); });
 			SecretChats::WipeAndClear(wrap);
 			auto key = wrapper.sealed;
 			ctr.decrypt(bytes::make_detached_span(key), 0);
@@ -902,6 +906,8 @@ bool SecretChatMasterKey::chooseProtection(
 	SecretChats::WipeAndClear(*reopened);
 	auto plain = wrapper.sealed;
 	auto ctr = CtrState(ConstSpan(derived), ConstSpan(wrapper.iv));
+	const auto wipeCtr = gsl::finally([&] {
+		OPENSSL_cleanse(&ctr, sizeof(ctr)); });
 	SecretChats::WipeAndClear(derived);
 	ctr.decrypt(bytes::make_detached_span(plain), 0);
 	const auto verified = EqualBytes(plain, _key);
