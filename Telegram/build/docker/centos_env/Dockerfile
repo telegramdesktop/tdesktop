@@ -195,7 +195,7 @@ RUN <<EOF
 git init patches
 cd patches
 git remote add origin https://github.com/desktop-app/patches.git
-git fetch --depth=1 origin f8b207bf2b3878086e61c7526b633be202fd02aa
+git fetch --depth=1 origin 4afc571a4bacad3f46ae4d2b4f167b2c87a10c79
 git reset --hard FETCH_HEAD
 rm -rf .git
 EOF
@@ -223,10 +223,11 @@ cd ..
 rm -rf zlib
 EOF
 
-FROM builder AS xz
+FROM patches AS xz
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
 git clone -b v5.8.4 --depth=1 https://github.com/tukaani-project/xz.git
 cd xz
+git apply ../patches/xz-5.8.patch
 cmake -B build .
 cmake --build build
 DESTDIR=/usr/src/xz-cache cmake --install build
