@@ -96,6 +96,10 @@ void AddAction(
 		const auto showToast = !shouldShowToast
 			? Fn<void(const QString &)>(nullptr)
 			: [=](const QString &lastPath) {
+				const auto controller = weak.get();
+				if (!controller) {
+					return;
+				}
 				const auto filter = [lastPath](const auto ...) {
 					File::ShowInFolder(lastPath);
 					return false;
