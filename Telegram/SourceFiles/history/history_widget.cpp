@@ -157,6 +157,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
+#include "mainwidget.h"
 #include "media/audio/media_audio.h"
 #include "media/audio/media_audio_capture.h"
 #include "media/player/media_player_instance.h"
@@ -4954,10 +4955,15 @@ void HistoryWidget::unreadCountUpdated() {
 }
 
 void HistoryWidget::closeCurrent() {
-	if (controller()->isPrimary()) {
+	const auto id = controller()->windowId();
+	const auto chat = id.chat();
+	if (chat && (chat == _history || chat == _migrated)) {
+		controller()->window().close();
+	} else if (id.hasChatsList()
+		|| !controller()->content()->stackIsEmpty()) {
 		controller()->showBackFromStack();
 	} else {
-		controller()->window().close();
+		controller()->showByInitialId();
 	}
 }
 
