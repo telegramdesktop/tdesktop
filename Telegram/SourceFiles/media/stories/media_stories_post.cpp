@@ -1232,7 +1232,8 @@ void ChooseStoryMedia(
 		StoryEditorSetup setup,
 		StoryEditorDone done,
 		Fn<void()> selected,
-		Fn<bool()> valid) {
+		Fn<bool()> valid,
+		QString filter) {
 	const auto parent = controller->widget();
 	const auto premium = controller->session().premium();
 	const auto callback = [=](FileDialog::OpenResult &&result) {
@@ -1261,7 +1262,7 @@ void ChooseStoryMedia(
 	FileDialog::GetOpenPath(
 		parent.get(),
 		tr::lng_story_choose_media(tr::now),
-		FileDialog::PhotoVideoFilesFilter(),
+		filter.isEmpty() ? FileDialog::PhotoVideoFilesFilter() : filter,
 		crl::guard(controller, callback));
 }
 
@@ -1316,13 +1317,14 @@ bool CanEditStoryPrivacy(not_null<Data::Story*> story) {
 void PostStory(
 		not_null<Window::SessionController*> controller,
 		not_null<PeerData*> peer,
-		CanSendStoryErrorContext ctx) {
+		CanSendStoryErrorContext ctx,
+		QString filter) {
 	const auto session = &controller->session();
 	if (ctx.setLoading) {
 		ctx.setLoading(true);
 	}
-	session->api().stories().checkCanSend(peer, crl::guard(controller, [=
-		, ctx = std::move(ctx)](Api::CanSendStory result) mutable {
+	const auto done = [=, ctx = std::move(ctx)](
+			Api::CanSendStory result) mutable {
 		if (!result.allowed()) {
 			ShowCanSendStoryError(controller, peer, result, std::move(ctx));
 			return;
@@ -1336,7 +1338,9 @@ void PostStory(
 				peer,
 				StoryEditorSetup{ .peer = peer->id },
 				ShowSendBoxWhenEdited(controller, peer, 0),
-				std::move(selected));
+				std::move(selected),
+				nullptr,
+				filter);
 		});
 		if (HasDraftsForPeer(controller, peer)) {
 			ShowStoryDraftsBox(controller, {
@@ -1346,7 +1350,8 @@ void PostStory(
 		} else {
 			start(nullptr);
 		}
-	}));
+	};
+	session->api().stories().checkCanSend(peer, crl::guard(controller, done));
 }
 
 void PostStoryWithFile(
