@@ -1145,6 +1145,9 @@ bool SecretChatLog::readFrame(
 		return false;
 	}
 	auto body = QByteArray();
+	const auto wipeBody = gsl::finally([&] {
+		SecretChats::WipeAndClear(body);
+	});
 	body.resize(bodySize);
 	if (_file.read(bytes::make_detached_span(body)) != bodySize) {
 		return false;
