@@ -1,3 +1,10 @@
+7.5.2 (08.12.26)
+
+- Choose News channels by folders and hide channels from For You.
+- Translate For You posts automatically, set up in News Settings.
+- Open News in a separate window from the main menu.
+- Many crash fixes and other bug fixes.
+
 7.5.1 (04.12.26)
 
 - Add a volume slider to the call audio menu.
