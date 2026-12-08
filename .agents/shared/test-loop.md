@@ -371,7 +371,9 @@ account, and MUST be left alive. On Windows, scope the kill by path:
 `taskkill /IM Telegram.exe /F` is forbidden here and anywhere else in this loop — it is image-name-wide
 and takes down the user's unrelated clients. Every "kill stragglers" / "taskkill" step below means
 this path-scoped kill. The workspace helper's `test-run` and `test-cleanup` commands implement it
-on every platform; prefer them over hand-written kill shell.
+on every platform; prefer them over hand-written kill shell. Before that kill and SETUP, `test-run`
+also waits out, or refuses to launch beside, any client on a copy of the same account keys,
+whatever its executable or portable root, and never stops it (**Account keys** under Run).
 
 **Avoid account-fatal calls; cloud data is otherwise fair game.** The overlay must never trigger
 logout / session-termination / account-deletion, and must not wipe the account wholesale. Tests that
@@ -853,6 +855,53 @@ command, environment, exit-code, log, artifact and control evidence.
     activating the app by `Test::KeepWindowExposed`
     (`Telegram/SourceFiles/test/test_window_exposure.h`) either way; the gate itself cannot prevent
     that occlusion.
+  - **Account keys.** One auth key used by two clients gets 406 `AUTH_KEY_DUPLICATED`, which logs
+    that account out in every copy, so `test-run` takes its turn on the account keys right after
+    the idle gate, before SETUP, the straggler kill and the crash snapshots. Its keys are those of
+    the marked live folder, or else of the golden: the account authorization files in `tdata`
+    (`Account::writeMtpData()`'s names for `data` ... `data#6`, with any of the `s`, `0` and `1`
+    suffixes). A folder without one skips the check and launches as before. Two folders share
+    keys when they have such a file in common and the same installation tag (`tdata/usertag`; for
+    a marked `TelegramForcePortable` also its golden's), or when either tag is missing, short or
+    zero: copies of one golden collide, while a separately signed-in golden, or copies pruned to
+    different accounts, run together. Under a host-wide lock, the keys are held by a `test-run`
+    that has the turn on the same keys or with the same executable (its client is what the
+    straggler kill would stop), by a waiting one that has the next turn on them, and otherwise by
+    any process whose folder shares the keys or is this run's live folder. A process's folder is
+    its effective `-workdir`, the last one before a standalone `--` as
+    `Launcher::processArguments()` reads them (on Windows split as `CommandLineToArgvW` splits
+    them, inside a `.cmd` file's `cmd.exe /c "..."` too; on Linux from `/proc/<pid>/cmdline`; from
+    macOS `ps` text only a recognizable `-workdir`, and from `test-run`'s macOS background launch
+    through `open -g -n -W -a` all the text after a `-workdir` that directly follows its
+    `--stdout <run>/app_stdout.txt --stderr <run>/app_stderr.txt --args -testagent -noupdate`),
+    else the portable folder beside its executable (beside the bundle it opens for that macOS
+    launch). A `cmd.exe /c` row stands for the `.cmd` file it runs: its default folder is beside
+    that file, and the report names that file as `exe`. That macOS launch whose text does not
+    hold that framing exactly once holds the keys, reported by its bundle with a `null` folder. A
+    relative, network or device folder, one on a Windows drive that is not local and one spelled
+    with `..` are never read; on Windows each part from the drive root down, and each file the
+    comparison needs, is checked without following it, and the check stops at a missing part or a
+    link (any reparse point). A process whose folder cannot be read that way holds the keys only
+    when it is a Telegram client (its executable is named `Telegram` or like this run's, its
+    arguments hold `-testagent`, or it is that macOS launch) whose `-workdir` names the folder, or
+    whose portable folder the check reached, a link there included; any other one is skipped. A
+    process of this run's own executable, or such a launch of its bundle, is left to the straggler
+    kill. Free, it takes the turn and keeps it until its own cleanup ends, the abort kill included.
+    Held, it takes the next turn if nobody has it, so a
+    waiting campaign goes before a loop's next run on the same keys, prints
+    `test-run: waiting for pid <pid> (<exe> on <folder>): <reason>` on stderr once per holder, and
+    checks again every 10 s. After 30 minutes, or at once when the process table cannot be read,
+    it ends without SETUP, kill or launch, exits 0, and prints a report with `outcome` and
+    `verdict_hint` `not-launched`, `test_complete` `false`, `exe`, `portable_root`, `run_dir` and
+    `account_keys_wait`. Every report has `account_keys_wait`: `null` when nothing held the keys,
+    else `seconds`, `refused` (`null`, or why it did not launch) and `waited_for`, with each
+    holder's `pid` (a `test-run`'s own for its turn), `exe`, `folder` and `reason`. The wait
+    counts toward none of `--deadline`, `--quiet` or `duration_seconds`. The state is
+    `%LOCALAPPDATA%\tdesktop-test-run-keys` on Windows and `~/.tdesktop-test-run-keys/<host name>`
+    elsewhere, shared by every checkout of the OS user; a lock ends with its process, and the next
+    check deletes the file it leaves. It never stops or signals a process and never prints or
+    keeps a tag. It cannot see a client on another host, a command line another OS user's process
+    hides, a folder no running process names, or a manual launch between its check and its own.
   - **Host load gate.** `--host-load` waits before the launch, within a bound and without
     stopping or otherwise touching any process, until no build-tool process runs (from any checkout
     or user) and the other processes' CPU has stayed below a threshold, then samples their CPU from
