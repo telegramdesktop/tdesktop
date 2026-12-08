@@ -11580,6 +11580,9 @@ void HistoryWidget::updateReplyEditText(not_null<HistoryItem*> item) {
 		.repaint = [=] { updateField(); },
 	});
 	const auto text = [&] {
+		if (!_editMsgId && !item->computeUnavailableReason().isEmpty()) {
+			return item->inReplyText();
+		}
 		const auto media = (_replyTo.todoItemId
 				|| !_replyTo.pollOption.isEmpty())
 			? item->media()

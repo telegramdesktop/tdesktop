@@ -178,7 +178,8 @@ void ReplyPillHeader::updateShownMessageText() {
 	const auto &quote = HistoryView::Reply::ComposePreviewQuote(_replyTo);
 	_shownMessageText.setMarkedText(
 		st::messageTextStyle,
-		(quote.empty()
+		((quote.empty()
+				|| !_shownMessage->computeUnavailableReason().isEmpty())
 			? _shownMessage->inReplyText()
 			: quote),
 		Ui::DialogTextOptions(),

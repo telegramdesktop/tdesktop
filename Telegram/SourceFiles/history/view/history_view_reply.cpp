@@ -1135,8 +1135,9 @@ TextWithEntities Reply::ComposePreviewName(
 		}
 		return to->author();
 	}();
-	if (const auto media = (replyTo.todoItemId
-			|| !replyTo.pollOption.isEmpty())
+	if (const auto media = ((replyTo.todoItemId
+				|| !replyTo.pollOption.isEmpty())
+			&& to->computeUnavailableReason().isEmpty())
 		? to->media()
 		: nullptr) {
 		if (const auto todolist = media->todolist()) {
