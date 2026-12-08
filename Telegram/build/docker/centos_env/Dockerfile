@@ -235,7 +235,7 @@ EOF
 
 FROM builder AS lcms2
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
-git clone -b lcms2.15 --depth=1 https://github.com/mm2/Little-CMS.git
+git clone -b lcms2.20 --depth=1 https://github.com/mm2/Little-CMS.git
 cd Little-CMS
 meson build --buildtype=plain --default-library=static
 meson compile -C build
