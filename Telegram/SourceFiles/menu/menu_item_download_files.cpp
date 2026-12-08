@@ -275,7 +275,7 @@ void AddAction(
 				controller->window().widget().get(),
 				tr::lng_download_path_choose(tr::now),
 				initialPath,
-				handleFolder);
+				crl::guard(&controller->session(), handleFolder));
 		} else {
 			save(QString());
 		}
