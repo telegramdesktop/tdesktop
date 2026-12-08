@@ -7,8 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_drag.h"
 
+#include "data/data_media_types.h"
 #include "data/data_photo.h"
 #include "data/data_photo_media.h"
+#include "history/history_item.h"
 
 #include <QtCore/QMimeData>
 
@@ -31,6 +33,22 @@ PhotoDragData PreparePhotoDragData(not_null<PhotoData*> photo) {
 	}
 	result.bytes = media->imageBytes(kSize);
 	return result;
+}
+
+bool FillDragMimeWithMessageText(
+		not_null<QMimeData*> mime,
+		not_null<HistoryItem*> item) {
+	if (item->media() && !item->media()->webpage()) {
+		return false;
+	}
+	const auto text = item->originalText();
+	if (text.empty()) {
+		return false;
+	}
+	mime->setData(
+		u"application/x-telegram-input-field"_q,
+		text.text.toUtf8());
+	return true;
 }
 
 void FillDragMimeWithPhoto(not_null<QMimeData*> mime, PhotoDragData &&data) {

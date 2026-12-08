@@ -6151,13 +6151,17 @@ std::unique_ptr<QMimeData> ListWidget::prepareDrag() {
 			}
 		}
 
-		if (forwardIds.empty()
+		auto result = std::make_unique<QMimeData>();
+		const auto hasText = !uponSelected
+			&& (_mouseCursorState == CursorState::Date)
+			&& FillDragMimeWithMessageText(result.get(), exactItem);
+		if (!hasText
+			&& forwardIds.empty()
 			&& urls.isEmpty()
 			&& photoData.image.isNull()) {
 			return nullptr;
 		}
 
-		auto result = std::make_unique<QMimeData>();
 		if (!forwardIds.empty()) {
 			session().data().setMimeForwardIds(
 				result.get(),
