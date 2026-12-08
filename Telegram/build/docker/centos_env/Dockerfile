@@ -195,7 +195,7 @@ RUN <<EOF
 git init patches
 cd patches
 git remote add origin https://github.com/desktop-app/patches.git
-git fetch --depth=1 origin 9257cd4abac0618583dd2fb42671b9927a203ef5
+git fetch --depth=1 origin 4f7bfe7f831859ab0d7e5955fda39acece29d783
 git reset --hard FETCH_HEAD
 rm -rf .git
 EOF
