@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtWidgets/QFileDialog>
 #include <QtGui/QDesktopServices>
+#include <QtGui/QWindow>
 #include <QtCore/QSettings>
 #include <QtCore/QStandardPaths>
 
@@ -392,7 +393,13 @@ bool Get(
 	// that forced file icon and maybe other properties being resolved and this was
 	// a blocking operation.
 	auto helperPath = cDialogHelperPathFinal();
-	QFileDialog dialog(parent, caption, helperPath, filter);
+	// A child of parent would be deleted if that window closes in exec().
+	QFileDialog dialog(nullptr, caption, helperPath, filter);
+	if (parent) {
+		dialog.createWinId();
+		dialog.windowHandle()->setTransientParent(
+			parent->window()->windowHandle());
+	}
 
 	dialog.setModal(true);
 	if (type == Type::ReadFile || type == Type::ReadFiles) {

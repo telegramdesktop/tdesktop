@@ -166,7 +166,6 @@ public:
 		bool check = false) const;
 	void setLocation(const Core::FileLocation &loc);
 
-	bool saveFromData();
 	bool saveFromDataSilent();
 	[[nodiscard]] QString filepath(bool check = false) const;
 

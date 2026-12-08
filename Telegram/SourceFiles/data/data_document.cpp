@@ -1497,10 +1497,6 @@ QString DocumentData::filepath(bool check) const {
 		: location(check).name();
 }
 
-bool DocumentData::saveFromData() {
-	return !filepath(true).isEmpty() || saveFromDataChecked();
-}
-
 bool DocumentData::saveFromDataSilent() {
 	return !filepath(true).isEmpty()
 		|| (Core::App().canSaveFileWithoutAskingForPath()
