@@ -22,10 +22,39 @@ namespace {
 
 constexpr auto kCountLimit = 20;
 constexpr auto kLengthLimit = 32000;
+constexpr auto kSpanMarkup = 7;
+constexpr auto kLinkMarkup = 15;
+constexpr auto kEntityMarkup = 62;
 
 [[nodiscard]] TimeId Version(not_null<HistoryItem*> item) {
 	const auto edited = item->Get<HistoryMessageEdited>();
 	return edited ? edited->date : item->date();
+}
+
+// The server counts the text with its entities as markup.
+[[nodiscard]] int Length(const TextWithEntities &text) {
+	auto result = int(text.text.size());
+	for (const auto &entity : text.entities) {
+		switch (entity.type()) {
+		case EntityType::Bold:
+		case EntityType::Italic:
+		case EntityType::Underline:
+			result += kSpanMarkup;
+			break;
+		case EntityType::Url:
+			result += kLinkMarkup + entity.length();
+			break;
+		case EntityType::CustomUrl:
+			result += kLinkMarkup + int(entity.data().size());
+			break;
+		case EntityType::Colorized:
+			break;
+		default:
+			result += kEntityMarkup;
+			break;
+		}
+	}
+	return result;
 }
 
 } // namespace
@@ -154,7 +183,7 @@ void NewsTranslator::flush() {
 
 NewsTranslator::Entry *NewsTranslator::current(not_null<HistoryItem*> item) {
 	const auto &source = item->originalText();
-	if (source.text.isEmpty() || source.text.size() > kLengthLimit) {
+	if (source.text.isEmpty() || Length(source) > kLengthLimit) {
 		return nullptr;
 	}
 	const auto version = Version(item);
@@ -206,7 +235,7 @@ void NewsTranslator::send() {
 			entry.submitted = -1;
 			continue;
 		}
-		const auto size = int(entry.source.text.size());
+		const auto size = Length(entry.source);
 		if (posts.size() == kCountLimit || length + size > kLengthLimit) {
 			break;
 		}
