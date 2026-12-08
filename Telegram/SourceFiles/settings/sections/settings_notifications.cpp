@@ -27,6 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/platform_notifications_manager.h"
 #include "platform/platform_specific.h"
 #include "settings/sections/settings_main.h"
+#include "settings/sections/settings_notification_accounts.h"
 #include "settings/sections/settings_notifications_reactions.h"
 #include "settings/sections/settings_notifications_type.h"
 #include "settings/settings_builder.h"
@@ -114,7 +115,12 @@ SplitToggle SetupSplitToggle(
 	const auto &st = st::settingsNotificationType;
 
 	auto padding = st.padding;
-	padding.setRight(st::rightsButtonToggleWidth + st::lineWidth);
+	if (!icon) {
+		padding.setLeft(st::settingsButtonNoIcon.padding.left());
+	}
+	padding.setRight(st::rightsButtonToggleWidth
+		+ st::lineWidth
+		+ st::settingsNotificationToggleTextSkip);
 	button->setPaddingOverride(padding);
 	const auto label = Ui::CreateChild<Ui::FlatLabel>(
 		button.get(),
@@ -927,51 +933,6 @@ constexpr auto kDefaultDisplayIndex = -1;
 
 using NotifyView = Core::Settings::NotifyView;
 
-void BuildMultiAccountSection(SectionBuilder &builder) {
-	if (Core::App().domain().accounts().size() < 2) {
-		return;
-	}
-
-	builder.addSubsectionTitle({
-		.id = u"notifications/multi-account"_q,
-		.title = tr::lng_settings_show_from(),
-		.keywords = { u"accounts"_q, u"multiple"_q },
-	});
-
-	const auto fromAll = builder.addButton({
-		.id = u"notifications/accounts"_q,
-		.title = tr::lng_settings_notify_all(),
-		.st = &st::settingsButtonNoIcon,
-		.toggled = rpl::single(Core::App().settings().notifyFromAll()),
-		.keywords = { u"all accounts"_q, u"multiple"_q },
-	});
-
-	if (fromAll) {
-		fromAll->toggledChanges(
-		) | rpl::filter([](bool checked) {
-			return (checked != Core::App().settings().notifyFromAll());
-		}) | rpl::on_next([=](bool checked) {
-			Core::App().settings().setNotifyFromAll(checked);
-			Core::App().saveSettingsDelayed();
-			if (!checked) {
-				auto &notifications = Core::App().notifications();
-				const auto &list = Core::App().domain().accounts();
-				for (const auto &[index, account] : list) {
-					if (account.get() == &Core::App().domain().active()) {
-						continue;
-					} else if (const auto session = account->maybeSession()) {
-						notifications.clearFromSession(session);
-					}
-				}
-			}
-		}, fromAll->lifetime());
-	}
-
-	builder.addSkip();
-	builder.addDividerText(tr::lng_settings_notify_all_about());
-	builder.addSkip();
-}
-
 void BuildGlobalNotificationsSection(SectionBuilder &builder) {
 	builder.addSubsectionTitle({
 		.id = u"notifications/global"_q,
@@ -1627,7 +1588,7 @@ void BuildSystemIntegrationAndAdvancedSection(SectionBuilder &builder) {
 void BuildNotificationsSectionContent(SectionBuilder &builder) {
 	builder.addSkip(st::settingsPrivacySkip);
 
-	BuildMultiAccountSection(builder);
+	BuildNotificationAccounts(builder);
 	BuildGlobalNotificationsSection(builder);
 	BuildNotifyViewSection(builder);
 	BuildNotifyTypeSection(builder);

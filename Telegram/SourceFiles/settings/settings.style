@@ -118,6 +118,8 @@ settingsUpdate: SettingsButton(infoMainButton, settingsButtonNoIcon) {
 }
 settingsUpdateStatePosition: point(22px, 29px);
 
+settingsAccountNotificationsMuted: icon {{ "settings/account_notifications_muted-9x9", dialogsUnreadBgMuted }};
+
 settingsIconInterfaceScale: icon {{ "settings/interface_scale", settingsIconFg }};
 
 settingsPremiumIconDouble: icon {{ "settings/premium/double", settingsIconFg }};
@@ -565,6 +567,7 @@ settingsNotificationType: SettingsButton(settingsButton) {
 	height: 40px;
 	padding: margins(60px, 4px, 22px, 4px);
 }
+settingsNotificationToggleTextSkip: 6px;
 settingsNotificationTypeDetails: FlatLabel(defaultFlatLabel) {
 	textFg: windowSubTextFg;
 }

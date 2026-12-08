@@ -386,10 +386,7 @@ System::SkipState System::computeSkipState(
 	const auto notifyBy = messageType
 		? item->specialNotificationPeer()
 		: notification.reactionOrVoteSender;
-	if (Core::Quitting()) {
-		return { SkipState::Skip };
-	} else if (!Core::App().settings().notifyFromAll()
-		&& &thread->session().account() != &Core::App().domain().active()) {
+	if (Core::Quitting() || !allowsNotifications(&thread->session())) {
 		return { SkipState::Skip };
 	}
 
@@ -635,7 +632,62 @@ void System::clearFromHistory(not_null<History*> history) {
 	});
 }
 
+bool System::accountSelected(not_null<Main::Session*> session) const {
+	return Core::App().settings().notifyFromAll()
+		&& !session->settings().accountNotificationsMuted();
+}
+
+bool System::otherAccountSelected(not_null<Main::Session*> session) const {
+	return ranges::any_of(
+		Core::App().domain().accounts(),
+		[&](const auto &entry) {
+		const auto other = entry.account->maybeSession();
+		return other && other != session && accountSelected(other);
+	});
+}
+
+bool System::allowsNotifications(not_null<Main::Session*> session) const {
+	return accountSelected(session)
+		|| ((&session->account() == &Core::App().domain().active())
+			&& !otherAccountSelected(session));
+}
+
+void System::selectAccounts(Main::Session *onlyChange, bool enabled) {
+	auto &app = Core::App();
+	auto any = false;
+	for (const auto &[index, account] : app.domain().accounts()) {
+		if (const auto session = account->maybeSession()) {
+			const auto selected = (!onlyChange || onlyChange == session)
+				? enabled
+				: accountSelected(session);
+			any |= selected;
+			if (session->settings().accountNotificationsMuted() == selected) {
+				session->settings().setAccountNotificationsMuted(!selected);
+				session->saveSettingsDelayed();
+			}
+		}
+	}
+	app.settings().setNotifyFromAll(any);
+	app.saveSettingsDelayed();
+	for (const auto &[index, account] : app.domain().accounts()) {
+		if (const auto session = account->maybeSession()) {
+			if (!allowsNotifications(session)) {
+				clearFromSession(session);
+			}
+		}
+	}
+	app.domain().notifyUnreadBadgeChanged();
+	notifySettingsChanged(ChangeType::AccountSelection);
+}
+
 void System::clearFromSession(not_null<Main::Session*> session) {
+	if (_lastHistorySessionId == session->uniqueId()) {
+		_waitForAllGroupedTimer.cancel();
+		_lastForwardedCount = 0;
+		_lastHistoryItemId = FullMsgId();
+		_lastHistorySessionId = 0;
+		_lastSoundId = {};
+	}
 	if (_manager) {
 		_manager->clearFromSession(session);
 	}
@@ -810,7 +862,8 @@ void System::showGrouped() {
 	Expects(_manager != nullptr);
 
 	if (const auto session = findSession(_lastHistorySessionId)) {
-		if (const auto lastItem = session->data().message(_lastHistoryItemId)) {
+		const auto lastItem = session->data().message(_lastHistoryItemId);
+		if (lastItem && allowsNotifications(session)) {
 			_waitForAllGroupedTimer.cancel();
 			const auto thread = lastItem->maybeNotificationThread();
 			// A summary of several forwards may span threads, so skip it.
@@ -822,12 +875,12 @@ void System::showGrouped() {
 				.forwardedCount = _lastForwardedCount,
 				.soundId = _lastSoundId,
 			});
-			_lastForwardedCount = 0;
-			_lastHistoryItemId = FullMsgId();
-			_lastHistorySessionId = 0;
-			_lastSoundId = {};
 		}
 	}
+	_lastForwardedCount = 0;
+	_lastHistoryItemId = FullMsgId();
+	_lastHistorySessionId = 0;
+	_lastSoundId = {};
 }
 
 void System::showNext() {
@@ -856,6 +909,10 @@ void System::showNext() {
 	auto alertThread = (Data::Thread*)nullptr;
 	auto alertSoundId = std::optional<DocumentId>();
 	for (auto i = _whenAlerts.begin(); i != _whenAlerts.end();) {
+		if (!allowsNotifications(&i->first->session())) {
+			i = _whenAlerts.erase(i);
+			continue;
+		}
 		while (!i->second.empty() && i->second.begin()->first <= ms) {
 			const auto thread = i->first;
 			const auto from = i->second.begin()->second.notifyBy;
@@ -928,6 +985,12 @@ void System::showNext() {
 		auto notifyThread = (Data::Thread*)nullptr;
 		for (auto i = _waiters.begin(); i != _waiters.end();) {
 			const auto thread = i->first;
+			if (!allowsNotifications(&thread->session())) {
+				thread->clearNotifications();
+				_whenMaps.remove(thread);
+				i = _waiters.erase(i);
+				continue;
+			}
 			auto current = thread->currentNotification();
 			if (current && current->item->id != i->second.key.messageId) {
 				auto j = _whenMaps.find(thread);
