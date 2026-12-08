@@ -7,13 +7,16 @@ Source contract: [test_l10n_seams.h](../../test_l10n_seams.h).
 
 ## Use when
 
-Only the localization capture from the l10n-tdesktop repository (built with
+The localization capture from the l10n-tdesktop repository (built with
 `-D TDESKTOP_L10N_CAPTURE=<its path>`) installs these. It
 needs to know which phrases a screen read, it forces app config values (limits
 so that every plural form of a language appears on some screen, and flags or
 strings a screen depends on), and it keeps its screens from writing to the
-server. An overlay that wants a temporary translation uses
-[test_lang_pack](test_lang_pack.md) instead.
+server. The one other caller is a fenced overlay, which installs
+`Test::FenceFixtureRequest` as the request holder and keeps it until the
+process exits ([test_fixture_fence](test_fixture_fence.md)). An overlay that
+wants a temporary translation uses [test_lang_pack](test_lang_pack.md)
+instead.
 
 ## Preconditions and limits
 
@@ -107,8 +110,12 @@ so only the sender's own fail handler can send it again.
 
 Every installer stores a plain function pointer and keeps it until it is
 replaced or cleared with `nullptr`. Clear them all in the scenario's finish,
-or later reads and sends in the same process keep calling them. Clearing the
-holder does not answer what it already took: post those answers first.
+or later reads and sends in the same process keep calling them. The one
+exception is the fixture fence: `SetRequestHolder(&FenceFixtureRequest)` is
+never cleared or replaced, because the app's quit-time flushes run after the
+finish and can still name fixture ids
+([test_fixture_fence](test_fixture_fence.md#lifetime-and-cleanup)). Clearing
+the holder does not answer what it already took: post those answers first.
 
 ## Verification
 
