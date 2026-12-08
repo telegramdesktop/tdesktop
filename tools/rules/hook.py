@@ -12,6 +12,8 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 SOURCES = (".cpp", ".h", ".mm", ".cxx")
 LICENSE = "This file is part of "
 HARNESS = "/SourceFiles/test/"
+PLATFORM_CPP = ("_win.cpp", "_mac.cpp", "_linux.cpp", "_posix.cpp",
+    "_unix.cpp", "_freebsd.cpp", "_wayland.cpp", "_x11.cpp")
 LAW_FIXTURES = "tools/rules/laws/fixtures/"
 URL = re.compile(r"https?://")
 PLAIN_LINES = 2
@@ -253,8 +255,37 @@ def staged_changes():
     return added, dropped, deletion_lines
 
 
+def unpaired_staged_sources():
+    changes = subprocess.check_output([
+        "git", "diff", "--cached", "--name-status", "-z", "--diff-filter=AD",
+        "--no-renames", "--ignore-submodules=all",
+    ]).split(b"\0")
+    candidates = set()
+    for status, name in zip(changes[::2], changes[1::2]):
+        path = os.fsdecode(name)
+        if status == b"A" and path.endswith(".cpp"):
+            candidates.add(path)
+        elif status == b"D" and path.endswith(".h"):
+            candidates.add(path[:-2] + ".cpp")
+    candidates = {path for path in candidates if product_source(path)
+        and not path.endswith(PLATFORM_CPP) and "/platform/" not in "/" + path}
+    if not candidates:
+        return []
+    indexed = set(os.fsdecode(subprocess.check_output([
+        "git", "ls-files", "--cached", "-z",
+    ])).split("\0"))
+    return sorted(path for path in candidates
+        if path in indexed and path[:-4] + ".h" not in indexed)
+
+
 def staged():
     try:
+        unpaired = unpaired_staged_sources()
+        if unpaired:
+            for path in unpaired:
+                print(f"{path}: Stage the matching header {path[:-4]}.h.",
+                    file=sys.stderr)
+            return 1
         added, dropped, deletion_lines = staged_changes()
     except subprocess.CalledProcessError as error:
         return error.returncode

@@ -373,8 +373,51 @@ class StagedHook(unittest.TestCase):
         self.repo.folder.cleanup()
 
     def stage(self, files):
-        self.repo.put(files)
+        headers = {name[:-4] + ".h": "" for name in files
+            if name.endswith(".cpp")
+            and not Path(self.repo.path, name[:-4] + ".h").exists()}
+        self.repo.put({**headers, **files})
         return self.repo.staged()
+
+    def test_new_cpp_requires_header_in_index(self):
+        name = "new file.cpp"
+        Path(self.repo.path, "new file.h").touch()
+        self.repo.put({name: ""})
+        code, why = self.repo.staged()
+        self.assertEqual(code, 1)
+        self.assertIn("new file.cpp: Stage the matching header new file.h.", why)
+        self.repo.git("add", "new file.h")
+        self.assertEqual(self.repo.staged(), (0, ""))
+
+    def test_existing_header_can_pair_with_new_cpp(self):
+        self.repo.commit({"paired.h": ""})
+        self.repo.put({"paired.cpp": ""})
+        self.assertEqual(self.repo.staged(), (0, ""))
+
+    def test_deleting_header_cannot_leave_cpp_behind(self):
+        self.repo.commit({"paired.cpp": "", "paired.h": ""})
+        self.repo.git("rm", "paired.h")
+        code, why = self.repo.staged()
+        self.assertEqual(code, 1)
+        self.assertIn("paired.cpp: Stage the matching header paired.h.", why)
+        self.repo.git("rm", "paired.cpp")
+        self.assertEqual(self.repo.staged(), (0, ""))
+
+    def test_renaming_cpp_requires_header_at_new_path(self):
+        self.repo.commit({"paired.cpp": "", "paired.h": ""})
+        self.repo.git("mv", "paired.cpp", "moved.cpp")
+        code, why = self.repo.staged()
+        self.assertEqual(code, 1)
+        self.assertIn("moved.cpp: Stage the matching header moved.h.", why)
+        self.repo.git("mv", "paired.h", "moved.h")
+        self.assertEqual(self.repo.staged(), (0, ""))
+
+    def test_platform_cpp_may_be_unpaired(self):
+        self.repo.put({
+            "integration_win.cpp": "",
+            "platform/linux/integration.cpp": "",
+        })
+        self.assertEqual(self.repo.staged(), (0, ""))
 
     def test_qt_include_inserted_between_project_headers(self):
         first = '#include "ui/widgets/popup_menu.h"\n'
@@ -1564,11 +1607,11 @@ class CommitMsgHook(unittest.TestCase):
         (root / name).write_text("after\n")
         repo.put({"ordinary.txt": "after\n"})
         repo.git("commit", "-qm", "Improved ordinary file.")
-        repo.put({"a.cpp": "x" * 79 + "\n"})
+        repo.put({"a.cpp": "x" * 79 + "\n", "a.h": ""})
         with self.assertRaises(subprocess.CalledProcessError) as failure:
             repo.git("commit", "-qm", "Added line to source.")
         self.assertIn("79 columns", failure.exception.stderr)
-        repo.git("rm", "--cached", "--force", "a.cpp")
+        repo.git("rm", "--cached", "--force", "a.cpp", "a.h")
 
         repo.git("add", name)
         with self.assertRaises(subprocess.CalledProcessError) as failure:
