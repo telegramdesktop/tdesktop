@@ -530,7 +530,7 @@ if customRunCommand:
 stage('patches', """
     git clone https://github.com/desktop-app/patches.git
     cd patches
-    git checkout 4afc571a4bacad3f46ae4d2b4f167b2c87a10c79
+    git checkout 0274a95f7f088c936457632de1401838b381870a
 mac:
     sed -i '' "s/10.13/$MACOSX_DEPLOYMENT_TARGET/g" macos_meson_*.txt
     git clone https://github.com/desktop-app/qt6_highsierra_patches.git qt6_highsierra
@@ -1389,7 +1389,7 @@ mac:
 
 stage('libheif', """
 depends:patches/libheif.patch
-    git clone -b v1.23.5 https://github.com/strukturag/libheif.git
+    git clone -b v1.23.7 https://github.com/strukturag/libheif.git
     cd libheif
     git apply ../patches/libheif.patch
 win:

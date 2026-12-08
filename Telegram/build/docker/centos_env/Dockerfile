@@ -195,7 +195,7 @@ RUN <<EOF
 git init patches
 cd patches
 git remote add origin https://github.com/desktop-app/patches.git
-git fetch --depth=1 origin 4afc571a4bacad3f46ae4d2b4f167b2c87a10c79
+git fetch --depth=1 origin 0274a95f7f088c936457632de1401838b381870a
 git reset --hard FETCH_HEAD
 rm -rf .git
 EOF
@@ -793,7 +793,7 @@ FROM patches AS heif
 COPY --link --from=ffmpeg /usr/src/ffmpeg-cache /
 
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
-git clone -b v1.23.5 --depth=1 https://github.com/strukturag/libheif.git
+git clone -b v1.23.7 --depth=1 https://github.com/strukturag/libheif.git
 cd libheif
 git apply ../patches/libheif.patch
 cmake -B build . \
