@@ -1215,6 +1215,9 @@ bool SecretChatLog::recoverTailFromCatalog() {
 			.mac = entry.mac,
 		};
 		auto payload = QByteArray();
+		const auto wipePayload = gsl::finally([&] {
+			SecretChats::WipeAndClear(payload);
+		});
 		auto after = SecretChatLogLocation();
 		auto op = qint32();
 		auto key = qint64();
