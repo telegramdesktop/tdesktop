@@ -491,7 +491,7 @@ uint64 SavedAccessHash(not_null<PeerData*> peer) {
 struct SavedWindows::Step {
 	SavedWindow data;
 	Main::Session *session = nullptr;
-	std::vector<Data::Thread*> slots;
+	std::vector<base::weak_ptr<Data::Thread>> slots;
 	std::unique_ptr<RestoreShell> shell;
 	SeparateId createdId = SeparateId(nullptr);
 	int id = 0;
@@ -1035,7 +1035,7 @@ void SavedWindows::startStep(SavedWindow &&data) {
 	step->id = ++_stepIdCounter;
 	step->data = std::move(data);
 	step->session = session;
-	step->slots.resize(1 + step->data.chats.size(), nullptr);
+	step->slots.resize(1 + step->data.chats.size());
 	const auto stepId = step->id;
 	session->account().sessionChanges(
 	) | rpl::on_next([=](Main::Session *) {
@@ -1154,7 +1154,7 @@ void SavedWindows::finishStep(not_null<Step*> step) {
 		&& !step->shellClosed
 		&& !Core::Quitting();
 	const auto id = finishing
-		? StepSeparateId(step->data, step->session, step->slots[0])
+		? StepSeparateId(step->data, step->session, step->slots[0].get())
 		: SeparateId(nullptr);
 	const auto showable = id && SeparateWindowThreadAvailable(id);
 	if (showable
@@ -1564,7 +1564,7 @@ void SavedWindows::sendNextBatchRequest(not_null<Main::Session*> session) {
 void SavedWindows::createWindow(const Step &step) {
 	const auto &data = step.data;
 	const auto session = step.session;
-	const auto windowThread = step.slots[0];
+	const auto windowThread = step.slots[0].get();
 	const auto id = StepSeparateId(data, session, windowThread);
 	if (!id) {
 		return;
@@ -1698,7 +1698,7 @@ void SavedWindows::replayChats(
 	auto entries = std::vector<Entry>();
 	const auto count = int(step.data.chats.size());
 	for (auto i = 0; i != count; ++i) {
-		const auto thread = step.slots[1 + i];
+		const auto thread = step.slots[1 + i].get();
 		if (!thread || !SeparateWindowThreadAvailable(SeparateId(thread))) {
 			continue;
 		}
