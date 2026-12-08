@@ -498,9 +498,9 @@ struct ApiWrap::ProfileMusicProcess {
 	Fn<bool(Data::ProfileMusicSlice&&)> handleSlice;
 	FnMut<void()> finish;
 
-	int processed = 0;
+	int lastMessageId = 0;
 	std::optional<Data::ProfileMusicSlice> slice;
-	int offsetId = 0;
+	int nextOffset = 0;
 	bool lastSlice = false;
 	int fileIndex = 0;
 };
@@ -1521,13 +1521,15 @@ void ApiWrap::handleProfileMusicSlice(const MTPusers_SavedMusic &result) {
 	context.selfPeerId = peerFromUser(*_selfId);
 
 	auto slice = result.match([&](const MTPDusers_savedMusic &data) {
-		if (data.vdocuments().v.size() < kProfileMusicSliceLimit) {
+		const auto &documents = data.vdocuments().v;
+		_profileMusicProcess->nextOffset += documents.size();
+		if (documents.size() < kProfileMusicSliceLimit) {
 			_profileMusicProcess->lastSlice = true;
 		}
 		auto result = Data::MessagesSlice();
-		for (const auto &doc : data.vdocuments().v) {
+		for (const auto &doc : documents) {
 			auto message = Data::Message();
-			message.id = ++_profileMusicProcess->processed;
+			message.id = ++_profileMusicProcess->lastMessageId;
 			message.date = 0;
 			message.media.content = Data::ParseDocument(
 				context,
@@ -1560,9 +1562,6 @@ void ApiWrap::loadProfileMusicFiles(Data::ProfileMusicSlice &&slice) {
 	Expects(_profileMusicProcess != nullptr);
 	Expects(!_profileMusicProcess->slice.has_value());
 
-	if (slice.list.empty()) {
-		_profileMusicProcess->lastSlice = true;
-	}
 	_profileMusicProcess->slice = std::move(slice);
 	_profileMusicProcess->fileIndex = 0;
 	loadNextProfileMusic();
@@ -1608,8 +1607,6 @@ void ApiWrap::finishProfileMusicSlice() {
 
 	auto slice = *base::take(_profileMusicProcess->slice);
 	if (!slice.list.empty()) {
-		_profileMusicProcess->processed += slice.list.size();
-		_profileMusicProcess->offsetId = slice.list.back().id;
 		if (!_profileMusicProcess->handleSlice(std::move(slice))) {
 			return;
 		}
@@ -1621,7 +1618,7 @@ void ApiWrap::finishProfileMusicSlice() {
 
 	mainRequest(MTPusers_GetSavedMusic(
 		_user,
-		MTP_int(_profileMusicProcess->offsetId),
+		MTP_int(_profileMusicProcess->nextOffset),
 		MTP_int(kProfileMusicSliceLimit),
 		MTP_long(0)
 	)).done([=](const MTPusers_SavedMusic &result) {
