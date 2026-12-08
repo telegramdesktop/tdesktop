@@ -642,6 +642,8 @@ PRIVATE
     chat_helpers/emoji_keywords.h
     chat_helpers/emoji_list_widget.cpp
     chat_helpers/emoji_list_widget.h
+    chat_helpers/emoji_list_widget_keyboard.cpp
+    chat_helpers/emoji_list_widget_keyboard.h
     chat_helpers/emoji_pack_source.cpp
     chat_helpers/emoji_pack_source.h
     chat_helpers/emoji_picker_overlay.cpp
@@ -1289,6 +1291,8 @@ PRIVATE
     history/view/reactions/history_view_reactions_list.h
     history/view/reactions/history_view_reactions_selector.cpp
     history/view/reactions/history_view_reactions_selector.h
+    history/view/reactions/history_view_reactions_selector_keyboard.cpp
+    history/view/reactions/history_view_reactions_selector_keyboard.h
     history/view/reactions/history_view_reactions_strip.cpp
     history/view/reactions/history_view_reactions_strip.h
     history/view/reactions/history_view_reactions_tabs.cpp

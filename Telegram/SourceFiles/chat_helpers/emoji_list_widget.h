@@ -67,6 +67,8 @@ class MediaPreviewWidget;
 
 namespace ChatHelpers {
 
+struct EmojiKeyboardRow;
+
 inline constexpr auto kEmojiSectionCount = 8;
 
 struct StickerIcon;
@@ -147,6 +149,11 @@ public:
 	bool tooltipWindowActive() const override;
 
 	void refreshEmoji();
+
+	bool focusSearch();
+	[[nodiscard]] QRect moveKeyboardSelection(int key);
+	void activateKeyboardSelection();
+	void clearKeyboardSelection();
 
 	[[nodiscard]] rpl::producer<EmojiChosen> chosen() const;
 	[[nodiscard]] rpl::producer<FileChosen> customChosen() const;
@@ -382,6 +389,8 @@ private:
 	void ensureLoaded(int section);
 	void updateSelected();
 	void setSelected(OverState newSelected);
+	void activateEmoji(OverEmoji over);
+	[[nodiscard]] std::vector<EmojiKeyboardRow> keyboardRows() const;
 	void setPressed(OverState newPressed);
 
 	void fillRecentMenu(
@@ -545,6 +554,7 @@ private:
 	bool _allowWithoutPremium = false;
 	Ui::RoundRect _overBg;
 	Ui::RoundRect _markedBg;
+	Ui::RoundRect _keyboardBg;
 	base::flat_set<DocumentId> _markedCustomIds;
 	Fn<void(QPainter&, QRect, DocumentId)> _markedCustomPainter;
 	QImage _searchExpandCache;
@@ -601,6 +611,7 @@ private:
 	RightButton _restore;
 	Ui::RoundRect _collapsedBg;
 
+	bool _keyboardSelection = false;
 	OverState _selected;
 	OverState _pressed;
 	OverState _pickerSelected;
