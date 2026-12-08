@@ -6101,8 +6101,9 @@ std::unique_ptr<QMimeData> ListWidget::prepareDrag() {
 			mimeData->setUrls(urls);
 		}
 		if (forwardSelection) {
-			session().data().setMimeForwardIds(collectSelectedIds());
-			mimeData->setData(u"application/x-td-forward"_q, "1");
+			session().data().setMimeForwardIds(
+				mimeData.get(),
+				collectSelectedIds());
 		}
 		return mimeData;
 	} else if (pressedView) {
@@ -6158,8 +6159,9 @@ std::unique_ptr<QMimeData> ListWidget::prepareDrag() {
 
 		auto result = std::make_unique<QMimeData>();
 		if (!forwardIds.empty()) {
-			session().data().setMimeForwardIds(std::move(forwardIds));
-			result->setData(u"application/x-td-forward"_q, "1");
+			session().data().setMimeForwardIds(
+				result.get(),
+				std::move(forwardIds));
 		}
 		if (!urls.isEmpty()) {
 			result->setUrls(urls);

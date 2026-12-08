@@ -107,6 +107,9 @@ void PostStoryWithFile(
 	not_null<PeerData*> peer,
 	const QString &path,
 	StoryEditorSetup setup = {});
+[[nodiscard]] bool CanDropStoryMedia(
+	not_null<PeerData*> peer,
+	not_null<const QMimeData*> data);
 void PostStoryWithMimeData(
 	not_null<Window::SessionController*> controller,
 	not_null<PeerData*> peer,

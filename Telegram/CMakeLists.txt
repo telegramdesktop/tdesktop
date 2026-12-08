@@ -1072,6 +1072,8 @@ PRIVATE
     editor/editor_link_box.h
     editor/editor_message_render.cpp
     editor/editor_message_render.h
+    editor/editor_message_media.cpp
+    editor/editor_message_media.h
     editor/editor_message_source.cpp
     editor/editor_message_source.h
     editor/editor_message_video.cpp

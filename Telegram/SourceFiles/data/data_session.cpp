@@ -97,6 +97,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_transfer_messages.h"
 #include "window/notifications_manager.h"
 
+#include <QtCore/QMimeData>
+
 namespace Test {
 
 // Defined in test/test_premium_hold.cpp, so data includes no test/ header.
@@ -6009,12 +6011,29 @@ void Session::insertCheckedServiceNotification(
 	sendHistoryChangeNotifications();
 }
 
-void Session::setMimeForwardIds(MessageIdsList &&list) {
+void Session::setMimeForwardIds(
+		not_null<QMimeData*> data,
+		MessageIdsList &&list) {
 	_mimeForwardIds = std::move(list);
+	_mimeForwardToken = QByteArray::number(base::RandomValue<uint64>());
+	data->setData(u"application/x-td-forward"_q, _mimeForwardToken);
 }
 
-MessageIdsList Session::takeMimeForwardIds() {
-	return std::move(_mimeForwardIds);
+gsl::span<const FullMsgId> Session::mimeForwardIds(
+		not_null<const QMimeData*> data) const {
+	if (_mimeForwardToken.isEmpty()
+		|| data->data(u"application/x-td-forward"_q) != _mimeForwardToken) {
+		return {};
+	}
+	return _mimeForwardIds;
+}
+
+MessageIdsList Session::takeMimeForwardIds(not_null<const QMimeData*> data) {
+	if (mimeForwardIds(data).empty()) {
+		return {};
+	}
+	_mimeForwardToken.clear();
+	return base::take(_mimeForwardIds);
 }
 
 bool Session::updateWallpapers(const MTPaccount_WallPapers &data) {

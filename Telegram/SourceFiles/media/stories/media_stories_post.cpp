@@ -34,6 +34,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "editor/scene/scene_item_video.h"
 #include "editor/editor_enhance.h"
 #include "editor/editor_layer_widget.h"
+#include "editor/editor_message_media.h"
 #include "editor/editor_message_source.h"
 #include "editor/editor_story_areas.h"
 #include "editor/photo_editor.h"
@@ -62,11 +63,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
+#include "styles/style_media_view.h"
 
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
-#include "styles/style_media_view.h"
+#include <QtCore/QMimeData>
 
 namespace Media::Stories {
 namespace {
@@ -1386,6 +1388,20 @@ void PostStoryFromWebApp(
 	}));
 }
 
+bool CanDropStoryMedia(
+		not_null<PeerData*> peer,
+		not_null<const QMimeData*> data) {
+	if (data->hasFormat(u"application/x-td-forward"_q)) {
+		const auto ids = peer->owner().mimeForwardIds(data);
+		const auto item = (ids.size() == 1)
+			? peer->owner().message(ids.front())
+			: nullptr;
+		return item && Editor::CanImportMessageMedia(item, true, true);
+	}
+	return Storage::IsAcceptableStoryDragState(
+		Storage::ComputeMimeDataState(data));
+}
+
 void PostStoryWithMimeData(
 		not_null<Window::SessionController*> controller,
 		not_null<PeerData*> peer,
@@ -1393,6 +1409,64 @@ void PostStoryWithMimeData(
 	const auto session = &controller->session();
 	const auto setup = StoryEditorSetup{ .peer = peer->id };
 	const auto done = ShowSendBoxWhenEdited(controller, peer, 0);
+	if (data->hasFormat(u"application/x-td-forward"_q)) {
+		const auto ids = session->data().takeMimeForwardIds(data);
+		if (ids.size() != 1) {
+			return;
+		}
+		const auto id = ids.front();
+		const auto open = [=](Storage::PhotoEditorMedia &&media) {
+			if (!media) {
+				controller->showToast(
+					tr::lng_edit_media_invalid_file(tr::now));
+				return;
+			}
+			auto settings = setup;
+			settings.storyAudio = std::move(media.audio);
+			settings.storyAudioSelected = !settings.storyAudio.empty();
+			const auto video = media.video();
+			auto image = (video || settings.storyAudioSelected)
+				? EmptyStoryCanvas()
+				: std::move(media.image);
+			auto object = Editor::StoryVideoObject{
+				.path = std::move(media.videoPath),
+				.content = std::move(media.videoContent),
+				.thumbnail = std::move(media.image),
+				.duration = media.videoDuration,
+				.hasAudio = media.videoHasAudio,
+				.till = (media.videoDuration > Api::kStoryVideoMaxDuration)
+					? Api::kStoryVideoMaxDuration
+					: 0,
+			};
+			OpenStoryPhotoEditor(
+				controller,
+				std::move(image),
+				{},
+				settings,
+				std::move(object),
+				{},
+				{},
+				done);
+		};
+		const auto checked = [=](Api::CanSendStory result) {
+			if (!result.allowed()) {
+				ShowCanSendStoryError(controller, peer, result);
+				return;
+			}
+			const auto item = session->data().message(id);
+			if (!item || !Editor::CanImportMessageMedia(item, true, true)) {
+				return;
+			}
+			Editor::ReadMessageMedia(
+				item,
+				controller->lifetime(),
+				crl::guard(controller, open));
+		};
+		session->api().stories().checkCanSend(
+			peer,
+			crl::guard(controller, checked));
+		return;
+	}
 	if (data->hasImage()) {
 		const auto read = Core::ReadMimeImage(data);
 		auto bytes = read.content;

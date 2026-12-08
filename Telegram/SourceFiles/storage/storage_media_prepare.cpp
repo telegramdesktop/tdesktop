@@ -234,9 +234,10 @@ PhotoEditorMedia ReadPhotoEditorMedia(
 void ReadPhotoEditorMediaAsync(
 		const QString &path,
 		const QByteArray &content,
-		Fn<void(PhotoEditorMedia&&)> done) {
+		Fn<void(PhotoEditorMedia&&)> done,
+		std::optional<int64> maxSize) {
 	crl::async([=] {
-		auto media = ReadPhotoEditorMedia(path, content);
+		auto media = ReadPhotoEditorMedia(path, content, maxSize);
 		crl::on_main([=, media = std::move(media)]() mutable {
 			done(std::move(media));
 		});

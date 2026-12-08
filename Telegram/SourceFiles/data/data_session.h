@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 class Image;
 class HistoryItem;
+class QMimeData;
 struct WebPageCollage;
 struct WebPageStickerSet;
 struct WebPageAuction;
@@ -972,8 +973,10 @@ public:
 		const MTPMessageMedia &media = MTP_messageMediaEmpty(),
 		bool invertMedia = false);
 
-	void setMimeForwardIds(MessageIdsList &&list);
-	MessageIdsList takeMimeForwardIds();
+	void setMimeForwardIds(not_null<QMimeData*> data, MessageIdsList &&list);
+	[[nodiscard]] gsl::span<const FullMsgId> mimeForwardIds(
+		not_null<const QMimeData*> data) const;
+	MessageIdsList takeMimeForwardIds(not_null<const QMimeData*> data);
 
 	bool updateWallpapers(const MTPaccount_WallPapers &data);
 	void removeWallpaper(const WallPaper &paper);
@@ -1401,6 +1404,7 @@ private:
 	// This one from `channel`, not `channelFull`.
 	base::flat_map<not_null<const ChannelData*>, int> _commonStarsPerMessage;
 
+	QByteArray _mimeForwardToken;
 	MessageIdsList _mimeForwardIds;
 
 	std::weak_ptr<CreditsSubsRebuilder> _creditsSubsRebuilder;

@@ -742,7 +742,7 @@ bool MainWidget::filesOrForwardDrop(
 	}
 	if (data->hasFormat(u"application/x-td-forward"_q)) {
 		auto draft = Data::ForwardDraft{
-			.ids = session().data().takeMimeForwardIds(),
+			.ids = session().data().takeMimeForwardIds(data),
 		};
 		if (setForwardDraft(thread, std::move(draft))) {
 			return true;

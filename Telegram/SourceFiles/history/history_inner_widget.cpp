@@ -2419,8 +2419,9 @@ std::unique_ptr<QMimeData> HistoryInner::prepareDrag() {
 		if (uponSelected && !_controller->adaptive().isOneColumn()) {
 			auto selectedState = getSelectionState();
 			if (selectedState.count > 0 && selectedState.count == selectedState.canForwardCount) {
-				session().data().setMimeForwardIds(getSelectedForwardItems());
-				mimeData->setData(u"application/x-td-forward"_q, "1");
+				session().data().setMimeForwardIds(
+					mimeData.get(),
+					getSelectedForwardItems());
 			}
 		}
 		return mimeData;
@@ -2484,8 +2485,9 @@ std::unique_ptr<QMimeData> HistoryInner::prepareDrag() {
 
 		auto result = std::make_unique<QMimeData>();
 		if (!forwardIds.empty()) {
-			session().data().setMimeForwardIds(std::move(forwardIds));
-			result->setData(u"application/x-td-forward"_q, "1");
+			session().data().setMimeForwardIds(
+				result.get(),
+				std::move(forwardIds));
 		}
 		if (!urls.isEmpty()) {
 			result->setUrls(urls);

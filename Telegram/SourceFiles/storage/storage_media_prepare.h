@@ -75,7 +75,8 @@ struct PhotoEditorMedia {
 void ReadPhotoEditorMediaAsync(
 	const QString &path,
 	const QByteArray &content,
-	Fn<void(PhotoEditorMedia&&)> done);
+	Fn<void(PhotoEditorMedia&&)> done,
+	std::optional<int64> maxSize = std::nullopt);
 [[nodiscard]] Editor::AudioTrack ReadPhotoEditorAudio(
 	const QString &path,
 	const QByteArray &content);

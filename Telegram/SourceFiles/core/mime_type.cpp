@@ -189,7 +189,9 @@ std::shared_ptr<QMimeData> ShareMimeMediaData(
 		not_null<const QMimeData*> original) {
 	auto result = std::make_shared<QMimeData>();
 	if (original->hasFormat(u"application/x-td-forward"_q)) {
-		result->setData(u"application/x-td-forward"_q, "1");
+		result->setData(
+			u"application/x-td-forward"_q,
+			original->data(u"application/x-td-forward"_q));
 	}
 	if (original->hasImage()) {
 		result->setImageData(original->imageData());

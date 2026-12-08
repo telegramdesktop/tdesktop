@@ -980,8 +980,7 @@ void TopBar::setupStoryDrop(
 	const auto peer = _peer;
 	const auto accepts = [=](not_null<const QMimeData*> data) {
 		return !button->isDisabled()
-			&& Storage::IsAcceptableStoryDragState(
-				Storage::ComputeMimeDataState(data));
+			&& ::Media::Stories::CanDropStoryMedia(peer, data);
 	};
 	button->setAcceptDrops(true);
 	base::install_event_filter(button, [=](not_null<QEvent*> e) {
