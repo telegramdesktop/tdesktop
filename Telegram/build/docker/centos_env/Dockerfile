@@ -195,7 +195,7 @@ RUN <<EOF
 git init patches
 cd patches
 git remote add origin https://github.com/desktop-app/patches.git
-git fetch --depth=1 origin 0274a95f7f088c936457632de1401838b381870a
+git fetch --depth=1 origin bd55e9d404c0a7cdf22f0938df8c81b8fcb0dcaf
 git reset --hard FETCH_HEAD
 rm -rf .git
 EOF
@@ -346,10 +346,11 @@ cd ..
 rm -rf libvpx
 EOF
 
-FROM builder AS webp
+FROM patches AS webp
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
 git clone -b v1.6.0 --depth=1 https://github.com/webmproject/libwebp.git
 cd libwebp
+git apply ../patches/libwebp.patch
 cmake -B build . \
 	-DWEBP_BUILD_ANIM_UTILS=OFF \
 	-DWEBP_BUILD_CWEBP=OFF \
