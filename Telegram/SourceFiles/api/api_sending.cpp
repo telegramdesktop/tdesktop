@@ -295,7 +295,6 @@ void SendExistingMedia(
 		auto &welcome = session->welcomeMessages();
 		welcome.appendSending(item);
 		welcome.sendMedia(item, inputMedia(), origin, inputMedia);
-		api->finishForwarding(action);
 		return;
 	}
 
