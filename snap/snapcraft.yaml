@@ -167,7 +167,7 @@ parts:
   patches:
     source: https://github.com/desktop-app/patches.git
     source-depth: 1
-    source-commit: ca3cde049daaa18b34bdb1c53db417b21a6f3c9a
+    source-commit: c87e185ab811853f71a9ed7e0f1c6e0d852426d1
     plugin: nil
     override-pull: |
       craftctl default
@@ -365,6 +365,10 @@ parts:
     source-depth: 1
     source-commit: e3dc0a85b7032e98380dec011bc8f2c2ee0d8fca
     source-subdir: contrib/minizip
+    after: [patches]
+    override-pull: |
+      craftctl default
+      git -C "$CRAFT_PART_SRC" apply "$CRAFT_STAGE"/patches/minizip/*.patch
     plugin: autotools
     autotools-configure-parameters:
       - --prefix=/usr

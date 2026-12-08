@@ -195,18 +195,19 @@ RUN <<EOF
 git init patches
 cd patches
 git remote add origin https://github.com/desktop-app/patches.git
-git fetch --depth=1 origin ca3cde049daaa18b34bdb1c53db417b21a6f3c9a
+git fetch --depth=1 origin c87e185ab811853f71a9ed7e0f1c6e0d852426d1
 git reset --hard FETCH_HEAD
 rm -rf .git
 EOF
 
-FROM builder AS zlib
+FROM patches AS zlib
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
 git init zlib
 cd zlib
 git remote add origin https://github.com/madler/zlib.git
 git fetch --depth=1 origin e3dc0a85b7032e98380dec011bc8f2c2ee0d8fca
 git reset --hard FETCH_HEAD
+git apply ../patches/minizip/*.patch
 sed -i 's/Bool/BOOL/;s/ZLIB::ZLIBSTATIC/MINIZIP::minizipstatic/;s/ZLIB::ZLIB/MINIZIP::minizip/' \
 	contrib/minizip/minizipConfig.cmake.in
 sed -i '/DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"/s@}@}/minizip@' contrib/minizip/CMakeLists.txt

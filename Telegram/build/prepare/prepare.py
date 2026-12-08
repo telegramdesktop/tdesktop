@@ -530,7 +530,7 @@ if customRunCommand:
 stage('patches', """
     git clone https://github.com/desktop-app/patches.git
     cd patches
-    git checkout ca3cde049daaa18b34bdb1c53db417b21a6f3c9a
+    git checkout c87e185ab811853f71a9ed7e0f1c6e0d852426d1
 mac:
     sed -i '' "s/10.13/$MACOSX_DEPLOYMENT_TARGET/g" macos_meson_*.txt
     git clone https://github.com/desktop-app/qt6_highsierra_patches.git qt6_highsierra
@@ -644,6 +644,9 @@ stage('zlib', """
     git clone https://github.com/madler/zlib.git
     cd zlib
     git checkout e3dc0a85b7032e98380dec011bc8f2c2ee0d8fca
+depends:patches/minizip/*.patch
+    git apply ../patches/minizip/0001-bound-zip64-extra-fields.patch
+    git apply ../patches/minizip/0002-require-adjacent-zip64-locator.patch
 win:
     cmake . ^
         -DCMAKE_MSVC_RUNTIME_LIBRARY="MultiThreaded$<$<CONFIG:Debug>:Debug>" ^
