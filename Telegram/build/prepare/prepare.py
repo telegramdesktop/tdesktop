@@ -530,7 +530,7 @@ if customRunCommand:
 stage('patches', """
     git clone https://github.com/desktop-app/patches.git
     cd patches
-    git checkout 482722d5eb9fd93105e4804af36a8530df5e1f1f
+    git checkout 61988c7c55a8cf5b72a0a99abb8a68713d0c7aaf
 mac:
     sed -i '' "s/10.13/$MACOSX_DEPLOYMENT_TARGET/g" macos_meson_*.txt
     git clone https://github.com/desktop-app/qt6_highsierra_patches.git qt6_highsierra
@@ -1699,24 +1699,24 @@ win:
     cd qtbase
     setlocal enabledelayedexpansion
 win32_win64:
-    for %%i in (..\\..\\qt6_windows7\\*.patch) do (
-        git apply %%i --ignore-whitespace -v
+    for /f "delims=" %%i in ('dir /b /a-d /on ..\\..\\qt6_windows7\\*.patch') do (
+        git apply "..\\..\\qt6_windows7\\%%i" --ignore-whitespace -v
         if errorlevel 1 (
             echo ERROR: Applying patch %%~nxi failed!
             exit /b 1
         )
     )
 win:
-    for /r %%i in (..\\..\\patches\\qtbase_%QT%\\*) do (
-        git apply %%i --ignore-whitespace -v
+    for /f "delims=" %%i in ('dir /b /a-d /on ..\\..\\patches\\qtbase_%QT%\\*.patch') do (
+        git apply "..\\..\\patches\\qtbase_%QT%\\%%i" --ignore-whitespace -v
         if errorlevel 1 (
             echo ERROR: Applying patch %%~nxi failed!
             exit /b 1
         )
     )
     cd ..\\qtsvg
-    for /r %%i in (..\\..\\patches\\qtsvg_%QT%\\*) do (
-        git apply %%i --ignore-whitespace -v
+    for /f "delims=" %%i in ('dir /b /a-d /on ..\\..\\patches\\qtsvg_%QT%\\*.patch') do (
+        git apply "..\\..\\patches\\qtsvg_%QT%\\%%i" --ignore-whitespace -v
         if errorlevel 1 (
             echo ERROR: Applying patch %%~nxi failed!
             exit /b 1
