@@ -1401,6 +1401,9 @@ bool SecretChatLog::WriteFrame(
 	const auto frameSize = kHeaderSize + bodySize;
 	auto body = QByteArray();
 	body.resize(bodySize);
+	const auto wipeBody = gsl::finally([&] {
+		SecretChats::WipeAndClear(body);
+	});
 	const auto payloadAndCrcSize = int(header.size) + sizeof(checksum);
 	memcpy(body.data(), op.payload.constData(), header.size);
 	memcpy(body.data() + header.size, &checksum, sizeof(checksum));
@@ -1424,6 +1427,9 @@ bool SecretChatLog::WriteFrame(
 		kMacSize);
 	auto frame = QByteArray();
 	frame.reserve(frameSize);
+	const auto wipeFrame = gsl::finally([&] {
+		SecretChats::WipeAndClear(frame);
+	});
 	frame.append(reinterpret_cast<const char*>(&header), sizeof(header));
 	frame.append(body);
 	if (!file.write(bytes::make_detached_span(frame))) {
