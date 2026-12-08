@@ -34,24 +34,25 @@ set(cbor_loc ${third_party_loc}/libcbor)
 set(fido2_gen ${CMAKE_CURRENT_BINARY_DIR}/fido2_gen)
 
 # --- libcbor generated headers (normally produced by libcbor's own CMake). ---
-set(CBOR_VERSION_MAJOR 0)
-set(CBOR_VERSION_MINOR 11)
-set(CBOR_VERSION_PATCH 0)
 set(CBOR_BUFFER_GROWTH 2)
 set(CBOR_MAX_STACK_SIZE 2048)
+set(CBOR_MAX_UNCHECKED_DECLARED_SIZE 16)
 set(CBOR_PRETTY_PRINTER 1)
 if (MSVC)
     set(CBOR_RESTRICT_SPECIFIER __restrict)
-    set(CBOR_INLINE_SPECIFIER __inline)
     set(cbor_deprecated "__declspec(deprecated)")
 else()
     set(CBOR_RESTRICT_SPECIFIER restrict)
-    set(CBOR_INLINE_SPECIFIER inline)
     set(cbor_deprecated "__attribute__((__deprecated__))")
 endif()
-configure_file(
-    ${cbor_loc}/src/cbor/configuration.h.in
-    ${fido2_gen}/cbor/configuration.h)
+block()
+    set(PROJECT_VERSION_MAJOR 0)
+    set(PROJECT_VERSION_MINOR 15)
+    set(PROJECT_VERSION_PATCH 1)
+    configure_file(
+        ${cbor_loc}/src/cbor/configuration.h.in
+        ${fido2_gen}/cbor/configuration.h)
+endblock()
 # file(CONFIGURE), not file(WRITE): the latter rewrites the header on every
 # cmake run even when nothing changed, and a fresh mtime here recompiles all of
 # libcbor/libfido2 and webauthn_common.cpp, then relinks Telegram.
