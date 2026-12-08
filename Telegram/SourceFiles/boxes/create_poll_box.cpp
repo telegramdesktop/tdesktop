@@ -1372,11 +1372,6 @@ not_null<Ui::InputField*> CreatePollBox::setupQuestion(
 			tr::lng_polls_create_question_placeholder()),
 		st::createPollFieldPadding
 			+ QMargins(0, 0, st::defaultComposeFiles.emoji.inner.width, 0));
-	InitField(
-		getDelegate()->outerContainer(),
-		question,
-		session,
-		_controller->uiShow());
 	question->setMaxLength(kQuestionLimit + kErrorLimit);
 	question->setSubmitSettings(Ui::InputField::SubmitSettings::Both);
 
@@ -1459,11 +1454,6 @@ not_null<Ui::InputField*> CreatePollBox::setupDescription(
 			Ui::InputField::Mode::MultiLine,
 			tr::lng_polls_create_description_placeholder()),
 		st::pollDescriptionFieldPadding);
-	InitField(
-		getDelegate()->outerContainer(),
-		description,
-		session,
-		_controller->uiShow());
 	description->setSubmitSettings(Ui::InputField::SubmitSettings::Both);
 
 	if (const auto emojiPanel = _emojiPanel.get()) {
@@ -1496,6 +1486,12 @@ not_null<Ui::InputField*> CreatePollBox::setupDescription(
 				}, emojiToggle->lifetime());
 			}
 		}, emojiToggle->lifetime());
+	} else {
+		InitField(
+			getDelegate()->outerContainer(),
+			description,
+			session,
+			_controller->uiShow());
 	}
 
 	return description;
