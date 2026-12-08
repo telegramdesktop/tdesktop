@@ -313,7 +313,7 @@ EOF
 
 FROM builder AS openh264
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
-git clone -b v2.6.0 --depth=1 https://github.com/cisco/openh264.git
+git clone -b v2.7.0 --depth=1 https://github.com/cisco/openh264.git
 cd openh264
 meson build --buildtype=plain --default-library=static
 meson compile -C build

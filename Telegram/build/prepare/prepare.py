@@ -927,7 +927,7 @@ mac:
 """)
 
 stage('openh264', """
-    git clone -b v2.6.0 https://github.com/cisco/openh264.git
+    git clone -b v2.7.0 https://github.com/cisco/openh264.git
     cd openh264
 win32:
     SET "TARGET=x86"
