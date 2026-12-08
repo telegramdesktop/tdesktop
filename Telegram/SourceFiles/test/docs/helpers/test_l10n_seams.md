@@ -14,9 +14,11 @@ so that every plural form of a language appears on some screen, and flags or
 strings a screen depends on), and it keeps its screens from writing to the
 server. The one other caller is a fenced overlay, which installs
 `Test::FenceFixtureRequest` as the request holder and keeps it until the
-process exits ([test_fixture_fence](test_fixture_fence.md)). An overlay that
-wants a temporary translation uses [test_lang_pack](test_lang_pack.md)
-instead.
+process exits ([test_fixture_fence](test_fixture_fence.md)). The module also
+holds the session-end hold, `HoldInstanceUntilExit`, whose only caller is
+`Test::EndSessionKeepingKeys()` ([test_session_end](test_session_end.md)).
+An overlay that wants a temporary translation uses
+[test_lang_pack](test_lang_pack.md) instead.
 
 ## Preconditions and limits
 
@@ -51,6 +53,19 @@ passes reads, fails requests about its fake peers locally, and fails every
 other request with `400 L10N_BLOCKED`, recording it for the screen. It never
 holds a `messages.getPeerDialogs` batch, which would leave real histories
 waiting.
+
+Before asking the holder, `HoldRequest` takes every request of the instance
+`HoldInstanceUntilExit` armed, writing a `session-end: held request=<id>`
+note for each and never answering it; requests of every other instance go
+to the holder as before. `SendingScope`, which
+`MTP::details::SessionPrivate::tryToSend()` keeps for its whole call on
+each session's thread, keeps every session of that instance from writing
+anything, requests queued before the arm included. The arming refuses
+unless the instance is in Test mode with a persistent key for its main DC,
+and undoes itself with `a send is in progress` while any session's
+`tryToSend()` is running; then it writes one app-log cut, and keeps the arm
+only when it took the `help.getNearestDc` control it sent
+([test_session_end](test_session_end.md#readings-and-refusals)).
 
 ## Minimal use
 
@@ -116,6 +131,8 @@ never cleared or replaced, because the app's quit-time flushes run after the
 finish and can still name fixture ids
 ([test_fixture_fence](test_fixture_fence.md#lifetime-and-cleanup)). Clearing
 the holder does not answer what it already took: post those answers first.
+An armed session-end hold has no clear: it lasts until the process exits,
+and setting or clearing the holder never changes it.
 
 ## Verification
 

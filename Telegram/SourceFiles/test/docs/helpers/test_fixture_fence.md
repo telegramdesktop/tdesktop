@@ -292,7 +292,7 @@ A registration row is written only for a new value.
 | --- | --- | --- |
 | `clean` | at least one request inspected, none refused | PASS |
 | `refusals` | any request refused | FAIL |
-| `nothing-inspected` | no request ever reached the fence: it is not installed (a ready session has already sent its startup requests) | FAIL, never a zero PASS and never N/A |
+| `nothing-inspected` | no request reached the fence: too little coverage to read clean, whether the fence was never installed or the connection stayed quiet after a setup-stage installation, which runs after the startup requests | FAIL, never a zero PASS and never N/A |
 
 `AppendFixtureFenceCheck(runner, what)` appends one stage whose `then` writes
 
@@ -306,6 +306,10 @@ The counts follow `HelperNumberFormat()` (`<n>p` after
 `RequestTelemetryNumbers()`); the ids in the rows stay ordinary decimals. A
 refusal is never reclassified as PASS: a run whose evidence needs a refusal
 reads the records, and its whole-run check is an expected FAIL it names.
+
+Zero inspections prove nothing about installation either way: a run that
+must show the fence installed reads a request it inspected after the setup
+stage, such as the through-quit recipe's quit-time refusal.
 
 ### What the sender of a refused request observes
 

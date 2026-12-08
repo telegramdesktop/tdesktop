@@ -2446,6 +2446,8 @@ PRIVATE
     test/test_scenario.cpp
     test/test_secrecy_scan.cpp
     test/test_secrecy_scan.h
+    test/test_session_end.cpp
+    test/test_session_end.h
     test/test_session_gate.cpp
     test/test_session_gate.h
     test/test_style.cpp

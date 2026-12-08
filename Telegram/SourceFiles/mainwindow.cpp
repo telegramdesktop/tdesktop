@@ -27,6 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mainwidget.h"
 #include "settings/settings_intro.h"
 #include "storage/storage_account.h"
+#include "test/test_session_end.h"
 #include "ui/effects/layer_backdrop.h"
 #include "ui/widgets/tooltip.h"
 #include "ui/emoji_config.h"
@@ -278,6 +279,9 @@ void MainWindow::setupIntro(
 		Intro::EnterPoint point,
 		Main::Account *accountBeforeIntro,
 		QPixmap oldContentCache) {
+	if (Test::BlockIntroAfterSessionEnd(this)) {
+		return;
+	}
 	auto animated = (_main || _passcodeLock || _setupEmailLock);
 
 	destroyLayer();

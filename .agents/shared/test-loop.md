@@ -379,7 +379,10 @@ whatever its executable or portable root, and never stops it (**Account keys** u
 logout / session-termination / account-deletion, and must not wipe the account wholesale. Tests that
 genuinely need those use a separate burner account, not this one. (If a permanent destructive-call
 fuse is later added to the debug build, this is enforced in code; until then it is the
-evidence author's responsibility.) Everything short of that is allowed: this is a test-server account,
+evidence author's responsibility.) An overlay that must end the Test session in process does it only
+through `Test::EndSessionKeepingKeys()` and follows "Ending a Test session in process" in
+`Telegram/SourceFiles/test/docs/account-fixtures.md`, next-launch proof and stop rule included.
+Everything short of that is allowed: this is a test-server account,
 so freely CREATE content in any chats (messages, drafts, tables, media) and freely DELETE or clear
 content that test runs created — including leftovers from previous runs and sessions (e.g. clear
 the self-chat rich compose cloud draft before a run instead of designing around accumulated junk;

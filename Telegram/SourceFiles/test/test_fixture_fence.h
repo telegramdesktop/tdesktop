@@ -99,8 +99,10 @@ enum class FixtureFenceState {
 	NothingInspected,
 };
 
-// NothingInspected when inspect() never ran (the fence is not installed),
-// else Refusals when any request was refused, else Clean. |observation| is
+// NothingInspected when inspect() never ran: too little coverage to call
+// clean, whether the fence is not installed or no request came after a
+// setup-stage installation, which runs after the startup requests. Else
+// Refusals when any request was refused, else Clean. |observation| is
 // "state=<clean|refusals|nothing-inspected> inspected=<n> registered=<n>
 // refusals=<n> rows=[<row>; ...]" with the counts in HelperNumberFormat()
 // and every refusal row, or rows=[none].
