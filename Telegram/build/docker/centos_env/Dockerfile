@@ -195,7 +195,7 @@ RUN <<EOF
 git init patches
 cd patches
 git remote add origin https://github.com/desktop-app/patches.git
-git fetch --depth=1 origin c5711698113f01e06c026c2f8e1853b4dea71d7a
+git fetch --depth=1 origin f8b207bf2b3878086e61c7526b633be202fd02aa
 git reset --hard FETCH_HEAD
 rm -rf .git
 EOF
@@ -378,14 +378,15 @@ cd ..
 rm -rf libavif
 EOF
 
-FROM builder AS jxl
+FROM patches AS jxl
 COPY --link --from=lcms2 /usr/src/lcms2-cache /
 COPY --link --from=brotli /usr/src/brotli-cache /
 COPY --link --from=highway /usr/src/highway-cache /
 
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
-git clone -b v0.12.0 --depth=1 https://github.com/libjxl/libjxl.git
+git clone -b v0.13.0 --depth=1 https://github.com/libjxl/libjxl.git
 cd libjxl
+git apply ../patches/libjxl.patch
 cmake -B build . \
 	-DBUILD_SHARED_LIBS=OFF \
 	-DBUILD_TESTING=OFF \

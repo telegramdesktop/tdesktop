@@ -530,7 +530,7 @@ if customRunCommand:
 stage('patches', """
     git clone https://github.com/desktop-app/patches.git
     cd patches
-    git checkout c5711698113f01e06c026c2f8e1853b4dea71d7a
+    git checkout f8b207bf2b3878086e61c7526b633be202fd02aa
 mac:
     sed -i '' "s/10.13/$MACOSX_DEPLOYMENT_TARGET/g" macos_meson_*.txt
     git clone https://github.com/desktop-app/qt6_highsierra_patches.git qt6_highsierra
@@ -1054,8 +1054,10 @@ mac:
 """)
 
 stage('libjxl', """
-    git clone -b v0.12.0 --recursive https://github.com/libjxl/libjxl.git
+depends:patches/libjxl.patch
+    git clone -b v0.13.0 --recursive https://github.com/libjxl/libjxl.git
     cd libjxl
+    git apply ../patches/libjxl.patch
     cd third_party
     cd brotli
     git checkout v1.2.1
