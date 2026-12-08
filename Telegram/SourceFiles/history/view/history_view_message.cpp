@@ -1431,18 +1431,11 @@ QSize Message::performCountOptimalSize() {
 	const auto item = data();
 
 	const auto replyData = item->Get<HistoryMessageReply>();
-	const auto &summary = item->summaryEntry();
-	const auto showSummaryReply = !summary.result.empty() && summary.shown;
 
 	if (replyData && !_hideReply) {
 		AddComponents(Reply::Bit());
 	} else {
 		RemoveComponents(Reply::Bit());
-	}
-	if (showSummaryReply) {
-		AddComponents(SummaryHeader::Bit());
-	} else {
-		RemoveComponents(SummaryHeader::Bit());
 	}
 
 	if (item->history()->peer->isMonoforum()) {
@@ -1491,6 +1484,15 @@ QSize Message::performCountOptimalSize() {
 		}
 	}
 	validateText();
+	const auto &summary = item->summaryEntry();
+	const auto showSummaryReply = !summary.result.empty()
+		&& summary.shown
+		&& !unavailableReasonShown();
+	if (showSummaryReply) {
+		AddComponents(SummaryHeader::Bit());
+	} else {
+		RemoveComponents(SummaryHeader::Bit());
+	}
 	validateInlineKeyboard(markup);
 	updateViewButtonExistence();
 	refreshTopicButton();
@@ -7339,7 +7341,7 @@ bool Message::hasVisibleText() const {
 	const auto media = this->media();
 	if (hasRichPage()) {
 		return !media || !media->hideMessageText();
-	} else if (textItem->emptyText()) {
+	} else if (textItem->emptyText() && !unavailableReasonShown()) {
 		if (const auto media = textItem->media()) {
 			return media->storyExpired() || media->storyUnsupported();
 		}
@@ -7368,7 +7370,8 @@ QSize Message::performCountCurrentSize(int newWidth) {
 void Message::refreshInfoSkipBlock(HistoryItem *textItem) {
 	const auto media = this->media();
 	const auto hasTextSkipBlock = [&] {
-		if (!textItem || textItem->_text.empty()) {
+		if (!textItem
+			|| (textItem->_text.empty() && !unavailableReasonShown())) {
 			if (const auto media = data()->media()) {
 				return media->storyExpired() || media->storyUnsupported();
 			}
@@ -7437,6 +7440,7 @@ const HistoryMessageEdited *Message::displayedEditBadge() const {
 void Message::ensureSummarizeButton() const {
 	if (data()->canBeSummarized()
 		&& (context() != Context::MediaEditor)
+		&& !unavailableReasonShown()
 		/*&& item->originalText().text.size() >= kSummarizeThreshold*/) {
 		if (!_summarize) {
 			_summarize
