@@ -2305,7 +2305,7 @@ void HistoryInner::mouseActionStart(
 		const auto validStartPoint = ((screenPos - _trippleClickPoint)
 			.manhattanLength() < QApplication::startDragDistance());
 		StateRequest request;
-		request.flags = Ui::Text::StateRequest::Flag::LookupSymbol;
+		request.flags |= Ui::Text::StateRequest::Flag::LookupSymbol;
 		dragState = mouseActionView->textState(_dragStartPosition, request);
 		if (_trippleClickTimer.isActive()
 			&& validStartPoint
@@ -2337,7 +2337,9 @@ void HistoryInner::mouseActionStart(
 							mouseActionView->selectionFromStates(
 								_mouseTextAnchor,
 								dragState,
-								HistoryView::MouseTextSelectType(_mouseSelectType)));
+								HistoryView::MouseTextSelectType(
+									_mouseSelectType,
+									_mouseTextAnchor)));
 						_mouseAction = MouseAction::Selecting;
 					} else if (!hasSelectRestriction()) {
 						_mouseAction = MouseAction::PrepareSelect;
@@ -5782,7 +5784,9 @@ void HistoryInner::mouseActionUpdate() {
 					view->selectionFromStates(
 						_mouseTextAnchor,
 						dragState,
-						HistoryView::MouseTextSelectType(_mouseSelectType)));
+						HistoryView::MouseTextSelectType(
+							_mouseSelectType,
+							_mouseTextAnchor)));
 				updateDragSelection(nullptr, nullptr, false);
 			} else {
 				auto selectingDown = (itemTop(_mouseActionItem) < itemTop(item)) || (_mouseActionItem == item && _dragStartPosition.y() < m.y());

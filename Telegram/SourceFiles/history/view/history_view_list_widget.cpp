@@ -5478,7 +5478,7 @@ void ListWidget::mouseActionStart(
 		const auto validStartPoint = startDistance
 			< QApplication::startDragDistance();
 		StateRequest request;
-		request.flags = Ui::Text::StateRequest::Flag::LookupSymbol;
+		request.flags |= Ui::Text::StateRequest::Flag::LookupSymbol;
 		dragState = pressElement->textState(_pressState.point, request);
 		if (_trippleClickStartTime != 0
 			&& validStartPoint
@@ -5490,7 +5490,9 @@ void ListWidget::mouseActionStart(
 				pressElement->selectionFromStates(
 					_mouseTextAnchor,
 					dragState,
-					HistoryView::MouseTextSelectType(_mouseSelectType)));
+					HistoryView::MouseTextSelectType(
+						_mouseSelectType,
+						_mouseTextAnchor)));
 			_mouseAction = MouseAction::Selecting;
 			mouseActionUpdate();
 			_trippleClickStartTime = crl::now();
@@ -6010,7 +6012,9 @@ void ListWidget::mouseActionUpdate() {
 					view->selectionFromStates(
 						_mouseTextAnchor,
 						dragState,
-						HistoryView::MouseTextSelectType(_mouseSelectType)));
+						HistoryView::MouseTextSelectType(
+							_mouseSelectType,
+							_mouseTextAnchor)));
 				clearDragSelection();
 			} else if (_pressState.itemId) {
 				updateDragSelection();
