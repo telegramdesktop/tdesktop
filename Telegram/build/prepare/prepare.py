@@ -530,7 +530,7 @@ if customRunCommand:
 stage('patches', """
     git clone https://github.com/desktop-app/patches.git
     cd patches
-    git checkout 6d28198bb2824d46dda3e35de3b0ebe47c601743
+    git checkout 35359a4cc7153a27f0d41a6032ac6e9f215df985
 mac:
     sed -i '' "s/10.13/$MACOSX_DEPLOYMENT_TARGET/g" macos_meson_*.txt
     git clone https://github.com/desktop-app/qt6_highsierra_patches.git qt6_highsierra
@@ -632,6 +632,8 @@ stage('xz', """
     git clone -b v5.4 https://github.com/tukaani-project/xz.git
     cd xz
     git checkout 05af863c3166cddeb4ab935829b14e995c8346b4
+depends:patches/xz-5.4.patch
+    git apply ../patches/xz-5.4.patch
     sed -i '' '\\@check_symbol_exists(futimens "sys/types.h;sys/stat.h" HAVE_FUTIMENS)@d' CMakeLists.txt
     CFLAGS="$UNGUARDED" CPPFLAGS="$UNGUARDED" cmake -B build . \\
         -D CMAKE_OSX_ARCHITECTURES="x86_64;arm64" \\
