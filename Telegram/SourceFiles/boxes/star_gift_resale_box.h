@@ -58,7 +58,8 @@ void AddResaleGiftsList(
 	not_null<VerticalLayout*> container,
 	Data::ResaleGiftsDescriptor descriptor,
 	const ResaleGiftsOptions &options,
-	Fn<void(std::shared_ptr<Data::UniqueGift>)> bought = nullptr,
-	Fn<void(int)> countChanged = nullptr);
+	Fn<bool(std::shared_ptr<Data::UniqueGift>)> bought = nullptr,
+	Fn<void(int)> countChanged = nullptr,
+	Fn<bool(std::shared_ptr<Data::UniqueGift>)> refused = nullptr);
 
 } // namespace Ui

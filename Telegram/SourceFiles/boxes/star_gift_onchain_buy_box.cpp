@@ -42,6 +42,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/wrap/vertical_layout.h"
 #include "wallet/wallet_content.h"
 #include "wallet/wallet_key_protection.h"
+#include "wallet/wallet_move_to_gifts.h"
 #include "wallet/wallet_panel.h"
 #include "wallet/wallet_send_preparation.h"
 #include "wallet/wallet_session.h"
@@ -65,6 +66,11 @@ constexpr auto kWalletWait = 15 * crl::time(1000);
 constexpr auto kFixedSaleGasAllowance = int64(100'000'000);
 constexpr auto kRepricedToastDuration = 4 * crl::time(1000);
 constexpr auto kTopupDoneToastDuration = 5 * crl::time(1000);
+constexpr auto kCraftMoveFee = int64(10'000'000);
+constexpr auto kCraftMoveFeeLimit = int64(12'000'000);
+constexpr auto kCraftDepositWait = 8 * 60 * crl::time(1000);
+constexpr auto kCustodyInterval = 3 * crl::time(1000);
+constexpr auto kCustodyWait = 60 * crl::time(1000);
 
 enum class Stage : uchar {
 	Waiting,
@@ -87,11 +93,26 @@ enum class Readiness : uchar {
 	Absent,
 };
 
+enum class CraftStage : uchar {
+	Buying,
+	Listing,
+	Depositing,
+	Reading,
+	Done,
+};
+
+enum class GiftLocation : uchar {
+	Wallet,
+	Moving,
+	Gifts,
+};
+
 struct Completion {
 	std::shared_ptr<ChatHelpers::Show> show;
 	std::shared_ptr<Data::UniqueGift> gift;
 	PeerId recipientId;
 	Fn<void()> bought;
+	Fn<bool()> craft;
 	base::weak_ptr<Main::Session> session;
 	std::optional<Wallet::TransferWalletIdentity> identity;
 	bool topup = false;
@@ -107,7 +128,8 @@ public:
 		OnchainBuyKind kind,
 		base::weak_ptr<OnchainBuyMemory> memory,
 		ResaleGiftMessage message,
-		Fn<void()> bought);
+		Fn<void()> bought,
+		Fn<bool(std::shared_ptr<Data::UniqueGift>)> craft);
 	~OnchainPurchase();
 
 	[[nodiscard]] rpl::producer<int64> priceValue() const;
@@ -131,6 +153,8 @@ private:
 	[[nodiscard]] bool assessable() const;
 	[[nodiscard]] bool offerable() const;
 	[[nodiscard]] bool covers(int64 earnings) const;
+	[[nodiscard]] int64 reserve() const;
+	[[nodiscard]] bool craftCurrent() const;
 	[[nodiscard]] SendError walletRefusal() const;
 	[[nodiscard]] bool walletUsable();
 	[[nodiscard]] bool usable(OnchainSigningCheck check);
@@ -182,6 +206,16 @@ private:
 	void refresh();
 	void closing();
 	void stopPolling();
+	[[nodiscard]] bool craftAccepted();
+	void listed(bool arrived);
+	void deposited(Wallet::MoveToGiftsOutcome outcome);
+	void readCustody();
+	void custodyRead(const MTPpayments_SavedStarGifts &result);
+	void craftWaited();
+	void select(std::shared_ptr<Data::UniqueGift> unique);
+	void stopCraft(GiftLocation location);
+	void finishCraft();
+	void craftClosing();
 
 	const not_null<GenericBox*> _box;
 	const std::shared_ptr<ChatHelpers::Show> _show;
@@ -190,12 +224,16 @@ private:
 	const OnchainBuyKind _kind;
 	const ResaleGiftMessage _message;
 	const Fn<void()> _bought;
+	const Fn<bool(std::shared_ptr<Data::UniqueGift>)> _craft;
 	const base::weak_ptr<OnchainBuyMemory> _memory;
 	const not_null<Main::Session*> _session;
 	const base::weak_ptr<Main::Session> _weakSession;
 	const not_null<Wallet::Session*> _wallet;
 	MTP::Sender _api;
 	base::Timer _waitTimer;
+	base::Timer _craftTimer;
+	crl::time _depositedAt = 0;
+	uint64 _listingId = 0;
 	QString _address;
 	std::optional<Wallet::TransferWalletIdentity> _identity;
 	std::optional<Wallet::ServedOperation> _quote;
@@ -216,8 +254,10 @@ private:
 	rpl::variable<bool> _pressable = false;
 	SendError _error = SendError::None;
 	Stage _stage = Stage::Waiting;
+	CraftStage _craftStage = CraftStage::Buying;
 	mtpRequestId _requestId = 0;
 	mtpRequestId _earningsRequestId = 0;
+	mtpRequestId _custodyRequestId = 0;
 	int _retries = 0;
 	bool _waitArmed = false;
 	bool _stale = false;
@@ -225,6 +265,7 @@ private:
 	bool _offer = false;
 	bool _earningsDone = false;
 	bool _funding = false;
+	bool _custody = false;
 	rpl::lifetime _lifetime;
 	OnchainSigning _signing;
 
@@ -248,10 +289,16 @@ private:
 		|| (error == SendError::InsufficientFees);
 }
 
-[[nodiscard]] SendError FundsRefusal(int64 value, int64 fee, int64 balance) {
+[[nodiscard]] SendError FundsRefusal(
+		int64 value,
+		int64 fee,
+		int64 balance,
+		int64 reserve) {
 	return (value > balance)
 		? SendError::InsufficientBalance
 		: (fee > balance - value)
+		? SendError::InsufficientFees
+		: (reserve > balance - value - fee)
 		? SendError::InsufficientFees
 		: SendError::None;
 }
@@ -260,15 +307,18 @@ private:
 		int64 value,
 		int64 spend,
 		int64 balance,
-		int64 earnings) {
+		int64 earnings,
+		int64 reserve) {
 	if (spend <= 0
 		|| balance < 0
 		|| earnings <= 0
 		|| earnings > std::numeric_limits<int64>::max() - balance
-		|| FundsRefusal(value, spend, balance) == SendError::None) {
+		|| (FundsRefusal(value, spend, balance, reserve)
+			== SendError::None)) {
 		return false;
 	}
-	return FundsRefusal(value, spend, balance + earnings) == SendError::None;
+	const auto combined = balance + earnings;
+	return FundsRefusal(value, spend, combined, reserve) == SendError::None;
 }
 
 [[nodiscard]] int64 AvailableEarnings(
@@ -322,6 +372,37 @@ void ShowBoughtGift(
 	}
 }
 
+void ShowGiftLocation(const Completion &completion, GiftLocation location) {
+	const auto session = completion.session.get();
+	const auto &show = completion.show;
+	if (!session || !show->valid() || (&show->session() != session)) {
+		return;
+	}
+	const auto sticker = completion.gift->model.document;
+	if (location == GiftLocation::Gifts) {
+		Wallet::ShowMovedToMyGiftsToast(show, sticker);
+		return;
+	}
+	auto text = (location == GiftLocation::Wallet)
+		? tr::lng_gift_buy_onchain_done(
+			tr::now,
+			lt_path,
+			WalletCollectiblesPath(),
+			tr::marked)
+		: tr::lng_gift_buy_onchain_move_pending(
+			tr::now,
+			lt_path,
+			WalletCollectiblesPath(),
+			tr::marked);
+	ShowGiftMovedToast(
+		show,
+		sticker,
+		std::move(text),
+		[weak = completion.session, identity = completion.identity] {
+			ShowBoughtGift(weak, identity);
+		});
+}
+
 void CompletePurchase(Completion completion) {
 	const auto session = completion.session.get();
 	if (!session) {
@@ -338,6 +419,9 @@ void CompletePurchase(Completion completion) {
 	}
 	if (completion.bought) {
 		completion.bought();
+	}
+	if (completion.craft && completion.craft()) {
+		return;
 	}
 	const auto &show = completion.show;
 	if (!completion.session
@@ -374,17 +458,7 @@ void CompletePurchase(Completion completion) {
 			tr::marked));
 		return;
 	}
-	ShowGiftMovedToast(
-		show,
-		gift->model.document,
-		tr::lng_gift_buy_onchain_done(
-			tr::now,
-			lt_path,
-			WalletCollectiblesPath(),
-			tr::marked),
-		[weak = completion.session, identity = completion.identity] {
-			ShowBoughtGift(weak, identity);
-		});
+	ShowGiftLocation(completion, GiftLocation::Wallet);
 }
 
 OnchainPurchase::OnchainPurchase(
@@ -395,7 +469,8 @@ OnchainPurchase::OnchainPurchase(
 	OnchainBuyKind kind,
 	base::weak_ptr<OnchainBuyMemory> memory,
 	ResaleGiftMessage message,
-	Fn<void()> bought)
+	Fn<void()> bought,
+	Fn<bool(std::shared_ptr<Data::UniqueGift>)> craft)
 : _box(box)
 , _show(std::move(show))
 , _gift(std::move(gift))
@@ -403,12 +478,14 @@ OnchainPurchase::OnchainPurchase(
 , _kind(kind)
 , _message(std::move(message))
 , _bought(std::move(bought))
+, _craft(std::move(craft))
 , _memory(std::move(memory))
 , _session(&_show->session())
 , _weakSession(base::make_weak(_session))
 , _wallet(&_session->wallet())
 , _api(&_session->mtp())
 , _waitTimer([=] { waited(); })
+, _craftTimer([=] { craftWaited(); })
 , _address(_gift->giftAddress)
 , _price((kind == OnchainBuyKind::Lot)
 	? _gift->nanoTonForResale
@@ -421,6 +498,7 @@ OnchainPurchase::OnchainPurchase(
 	.order = OnchainSigningOrder::SamePress,
 	.route = OnchainSigningRoute::Money,
 	.wait = OnchainSigningWait::Attempt,
+	.keepOpen = (_craft != nullptr),
 	.current = [=] { return current(); },
 	.usable = [=](OnchainSigningCheck check) { return usable(check); },
 	.estimated = [=](const Wallet::FeeResult &result) {
@@ -434,7 +512,11 @@ OnchainPurchase::OnchainPurchase(
 	.dismissed = [=] { dismissed(); },
 	.duplicate = [=] { duplicate(); },
 	.completion = [=]() -> Fn<void()> {
-		return [data = completion()] {
+		auto data = completion();
+		if (_craft) {
+			data.craft = crl::guard(this, [=] { return craftAccepted(); });
+		}
+		return [data = std::move(data)] {
 			CompletePurchase(data);
 		};
 	},
@@ -487,6 +569,11 @@ void OnchainPurchase::start() {
 	_polling = true;
 	_wallet->startPolling();
 	subscribe();
+	if (_craft) {
+		_box->boxClosing() | rpl::on_next([=] {
+			craftClosing();
+		}, _lifetime);
+	}
 	walletChanged();
 }
 
@@ -557,7 +644,23 @@ bool OnchainPurchase::covers(int64 earnings) const {
 			_total.current(),
 			*_spend,
 			_wallet->balanceNano(),
-			earnings);
+			earnings,
+			reserve());
+}
+
+int64 OnchainPurchase::reserve() const {
+	return _craft ? kCraftMoveFee : 0;
+}
+
+bool OnchainPurchase::craftCurrent() const {
+	if (!_weakSession
+		|| !_show->valid()
+		|| (&_show->session() != _session)
+		|| !_identity) {
+		return false;
+	}
+	const auto identity = _wallet->transferWalletIdentity();
+	return identity && Wallet::SameTransferSigner(*identity, *_identity);
 }
 
 SendError OnchainPurchase::walletRefusal() const {
@@ -617,7 +720,8 @@ SendError OnchainPurchase::estimated(const Wallet::FeeResult &result) {
 	const auto funds = FundsRefusal(
 		_served->messages.front().value,
 		result.feeNano,
-		_wallet->balanceNano());
+		_wallet->balanceNano(),
+		reserve());
 	return (refusal != SendError::None) ? refusal : funds;
 }
 
@@ -764,10 +868,19 @@ void OnchainPurchase::preflighted(Wallet::FeeResult result) {
 		const auto fee = (error == SendError::None)
 			? std::make_optional(result.feeNano)
 			: std::nullopt;
+		const auto funds = (fee && _craft)
+			? FundsRefusal(
+				_total.current(),
+				*fee,
+				_wallet->balanceNano(),
+				reserve())
+			: error;
 		const auto spend = Insufficient(error)
 			? result.shortfallFeeNano
+			: Insufficient(funds)
+			? fee
 			: std::nullopt;
-		settle(error, fee, spend);
+		settle(funds, fee, spend);
 	}
 }
 
@@ -996,7 +1109,8 @@ void OnchainPurchase::buy() {
 	const auto funds = FundsRefusal(
 		_total.current(),
 		*fee,
-		_wallet->balanceNano());
+		_wallet->balanceNano(),
+		reserve());
 	if (funds != SendError::None) {
 		abandon(funds);
 	} else if (_served) {
@@ -1329,6 +1443,195 @@ void OnchainPurchase::stopPolling() {
 	}
 }
 
+bool OnchainPurchase::craftAccepted() {
+	if (_craftStage == CraftStage::Buying && craftCurrent()) {
+		const auto gift = _gift;
+		_craftStage = CraftStage::Listing;
+		_listingId = _wallet->expectIncomingCollectible([=](
+				const Gram::NftItem &item) {
+			return ListedGift(item, gift);
+		}, crl::guard(this, [=](bool arrived) {
+			listed(arrived);
+		}));
+		if (_listingId) {
+			return true;
+		}
+	}
+	_craftStage = CraftStage::Done;
+	_box->closeBox();
+	return false;
+}
+
+void OnchainPurchase::listed(bool arrived) {
+	_listingId = 0;
+	if (_craftStage != CraftStage::Listing) {
+		return;
+	}
+	const auto record = (arrived && craftCurrent())
+		? Wallet::FindListedGift(_wallet->collectibles(), *_gift)
+		: nullptr;
+	if (!record) {
+		stopCraft(GiftLocation::Wallet);
+		return;
+	}
+	_craftStage = CraftStage::Depositing;
+	_craftTimer.callOnce(kCraftDepositWait);
+	const auto weak = base::make_weak(this);
+	const auto data = completion();
+	const auto moving = std::make_shared<bool>();
+	Wallet::StartMoveToMyGifts(
+		_box,
+		_show,
+		std::make_shared<Wallet::CollectibleTransfer>(
+			Wallet::CollectibleTransfer{
+				.address = record->address,
+				.slug = _gift->slug,
+				.unique = _gift,
+			}),
+		kCraftMoveFeeLimit,
+		[=](Wallet::MoveToGiftsOutcome outcome) {
+			const auto strong = weak.get();
+			if (strong && strong->_craftStage == CraftStage::Depositing) {
+				strong->deposited(outcome);
+			} else if (outcome == Wallet::MoveToGiftsOutcome::Refused) {
+				ShowGiftLocation(data, GiftLocation::Wallet);
+			} else if (!std::exchange(*moving, true)) {
+				ShowGiftLocation(data, GiftLocation::Moving);
+			}
+		});
+}
+
+void OnchainPurchase::deposited(Wallet::MoveToGiftsOutcome outcome) {
+	using Outcome = Wallet::MoveToGiftsOutcome;
+	if (outcome != Outcome::Accepted) {
+		stopCraft((outcome == Outcome::Refused)
+			? GiftLocation::Wallet
+			: GiftLocation::Moving);
+		return;
+	}
+	_craftStage = CraftStage::Reading;
+	_depositedAt = crl::now();
+	_craftTimer.callEach(kCustodyInterval);
+	readCustody();
+}
+
+void OnchainPurchase::readCustody() {
+	if (_custodyRequestId) {
+		return;
+	}
+	_custodyRequestId = _api.request(MTPpayments_GetSavedStarGift(
+		MTP_vector<MTPInputSavedStarGift>(
+			1,
+			MTP_inputSavedStarGiftSlug(MTP_string(_gift->slug)))
+	)).done([=](const MTPpayments_SavedStarGifts &result) {
+		_custodyRequestId = 0;
+		custodyRead(result);
+	}).fail([=] {
+		_custodyRequestId = 0;
+	}).handleAllErrors().send();
+}
+
+void OnchainPurchase::custodyRead(const MTPpayments_SavedStarGifts &result) {
+	if (_craftStage != CraftStage::Reading) {
+		return;
+	}
+	const auto weak = base::make_weak(this);
+	const auto &data = result.data();
+	_session->data().processUsers(data.vusers());
+	_session->data().processChats(data.vchats());
+	if (!weak || _craftStage != CraftStage::Reading) {
+		return;
+	}
+	const auto self = _session->userPeerId();
+	for (const auto &saved : data.vgifts().v) {
+		const auto &gift = saved.data().vgift();
+		if (gift.type() != mtpc_starGiftUnique) {
+			continue;
+		}
+		const auto &unique = gift.c_starGiftUnique();
+		const auto owner = unique.vowner_id();
+		if ((qs(unique.vslug()) != _gift->slug)
+			|| !owner
+			|| (peerFromMTP(*owner) != self)) {
+			continue;
+		}
+		_custody = true;
+		if (!unique.vcraft_chance_permille().has_value()) {
+			continue;
+		}
+		const auto parsed = Api::FromTL(_session->user(), saved);
+		if (parsed && parsed->info.unique) {
+			select(parsed->info.unique);
+			return;
+		}
+	}
+}
+
+void OnchainPurchase::craftWaited() {
+	if (_craftStage == CraftStage::Depositing) {
+		LOG(("Wallet Info: craft deposit not accepted in time."));
+		_box->closeBox();
+	} else if (_craftStage != CraftStage::Reading) {
+		return;
+	} else if (crl::now() - _depositedAt >= kCustodyWait) {
+		LOG(("Wallet Info: deposited gift not craftable after %1 ms, "
+			"custody %2."
+			).arg(crl::now() - _depositedAt
+			).arg(_custody ? u"seen"_q : u"unseen"_q));
+		stopCraft(_custody ? GiftLocation::Gifts : GiftLocation::Moving);
+	} else {
+		readCustody();
+	}
+}
+
+void OnchainPurchase::select(std::shared_ptr<Data::UniqueGift> unique) {
+	LOG(("Wallet Info: deposited gift craftable %1 ms after the deposit."
+		).arg(crl::now() - _depositedAt));
+	const auto data = completion();
+	const auto craft = _craft;
+	const auto box = base::make_weak(_box.get());
+	finishCraft();
+	if (!craft(std::move(unique))) {
+		ShowGiftLocation(data, GiftLocation::Gifts);
+	}
+	if (const auto strong = box.get()) {
+		strong->closeBox();
+	}
+}
+
+void OnchainPurchase::stopCraft(GiftLocation location) {
+	const auto data = completion();
+	finishCraft();
+	ShowGiftLocation(data, location);
+	_box->closeBox();
+}
+
+void OnchainPurchase::finishCraft() {
+	_craftStage = CraftStage::Done;
+	_craftTimer.cancel();
+	_api.request(base::take(_custodyRequestId)).cancel();
+	const auto listing = base::take(_listingId);
+	if (listing && _weakSession) {
+		_wallet->cancelIncomingCollectible(listing);
+	}
+}
+
+void OnchainPurchase::craftClosing() {
+	const auto stage = _craftStage;
+	if (stage == CraftStage::Done) {
+		return;
+	}
+	const auto data = completion();
+	finishCraft();
+	if (stage == CraftStage::Listing) {
+		ShowGiftLocation(data, GiftLocation::Wallet);
+	} else if (stage == CraftStage::Reading) {
+		ShowGiftLocation(
+			data,
+			_custody ? GiftLocation::Gifts : GiftLocation::Moving);
+	}
+}
+
 void AddPurchaseTerms(
 		not_null<GenericBox*> box,
 		not_null<OnchainPurchase*> purchase) {
@@ -1384,6 +1687,49 @@ void AddPurchaseTerms(
 	}, table->lifetime());
 	terms->toggleOn(purchase->fixedValue());
 	terms->finishAnimating();
+}
+
+void AddCraftFees(
+		not_null<GenericBox*> box,
+		not_null<OnchainPurchase*> purchase,
+		QMargins margins) {
+	box->addRow(
+		object_ptr<FlatLabel>(
+			box,
+			tr::lng_gift_buy_onchain_move_fee(
+				lt_amount,
+				rpl::single(FormatTonAmount(kCraftMoveFee).full)),
+			st::walletSendUserBalanceLabel),
+		margins,
+		style::al_justify);
+	const auto sum = [](std::optional<int64> fee) {
+		const auto known = fee
+			&& (*fee >= 0)
+			&& (*fee <= std::numeric_limits<int64>::max() - kCraftMoveFee);
+		return known ? std::make_optional(*fee + kCraftMoveFee) : std::nullopt;
+	};
+	auto amount = purchase->feeValue(
+	) | rpl::map(sum) | rpl::filter([](std::optional<int64> total) {
+		return total.has_value();
+	}) | rpl::map([](std::optional<int64> total) {
+		return FormatTonAmount(*total).full;
+	});
+	const auto total = box->addRow(
+		object_ptr<SlideWrap<FlatLabel>>(
+			box,
+			object_ptr<FlatLabel>(
+				box,
+				tr::lng_gift_buy_onchain_fees_total(
+					lt_amount,
+					std::move(amount)),
+				st::walletSendUserBalanceLabel)),
+		margins,
+		style::al_justify);
+	total->toggleOn(purchase->feeValue(
+	) | rpl::map([=](std::optional<int64> fee) {
+		return sum(fee).has_value();
+	}));
+	total->finishAnimating();
 }
 
 void AddTopupTerms(
@@ -1463,7 +1809,9 @@ void OnchainBuyBox(
 		OnchainBuyKind kind,
 		base::weak_ptr<OnchainBuyMemory> memory,
 		ResaleGiftMessage message,
-		Fn<void()> bought) {
+		Fn<void()> bought,
+		Fn<bool(std::shared_ptr<Data::UniqueGift>)> craft) {
+	const auto crafting = (craft != nullptr);
 	const auto purchase = box->lifetime().make_state<OnchainPurchase>(
 		box,
 		show,
@@ -1472,7 +1820,8 @@ void OnchainBuyBox(
 		kind,
 		std::move(memory),
 		std::move(message),
-		std::move(bought));
+		std::move(bought),
+		std::move(craft));
 	const auto topup = (kind == OnchainBuyKind::StarsTopup);
 	const auto &padding = st::boxPadding;
 	const auto margins = QMargins(padding.left(), 0, padding.right(), 0);
@@ -1527,8 +1876,10 @@ void OnchainBuyBox(
 		auto feeAmount = purchase->feeValue(
 		) | rpl::filter([](std::optional<int64> fee) {
 			return fee.has_value();
-		}) | rpl::map([](std::optional<int64> fee) {
-			return Data::FormatGiftGramAmount(*fee);
+		}) | rpl::map([=](std::optional<int64> fee) {
+			return crafting
+				? FormatTonAmount(*fee).full
+				: Data::FormatGiftGramAmount(*fee);
 		});
 		const auto fee = box->addRow(
 			object_ptr<SlideWrap<FlatLabel>>(
@@ -1546,6 +1897,9 @@ void OnchainBuyBox(
 			return fee.has_value();
 		}));
 		fee->finishAnimating();
+		if (crafting) {
+			AddCraftFees(box, purchase, margins);
+		}
 	}
 
 	const auto shortage = box->addRow(
@@ -1740,7 +2094,8 @@ void ShowBuyOnchainGiftBox(
 		not_null<PeerData*> to,
 		base::weak_ptr<OnchainBuyMemory> memory,
 		Fn<void()> bought,
-		OnchainBuyKind kind) {
+		OnchainBuyKind kind,
+		Fn<bool(std::shared_ptr<Data::UniqueGift>)> craft) {
 	if (!ReadyToOpenPurchase(show, gift, to, kind)) {
 		return;
 	}
@@ -1778,7 +2133,8 @@ void ShowBuyOnchainGiftBox(
 				kind,
 				memory,
 				std::move(message),
-				done));
+				done,
+				craft));
 		});
 }
 

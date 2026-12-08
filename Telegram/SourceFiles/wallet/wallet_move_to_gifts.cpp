@@ -116,12 +116,20 @@ private:
 
 };
 
+struct MoveToGiftsReport {
+	Fn<void(MoveToGiftsOutcome)> done;
+	bool awaiting = false;
+	bool pending = false;
+};
+
 class MoveToGiftsFlow final : public base::has_weak_ptr {
 public:
 	MoveToGiftsFlow(
 		not_null<Ui::GenericBox*> box,
 		std::shared_ptr<Main::SessionShow> show,
-		std::shared_ptr<const CollectibleTransfer> collectible);
+		std::shared_ptr<const CollectibleTransfer> collectible,
+		int64 maxFee = 0,
+		Fn<void(MoveToGiftsOutcome)> done = nullptr);
 
 	[[nodiscard]] rpl::producer<std::optional<int64>> feeValue() const;
 	[[nodiscard]] rpl::producer<QString> refusalValue() const;
@@ -138,9 +146,12 @@ private:
 	[[nodiscard]] bool shortfall() const;
 	[[nodiscard]] bool blocked() const;
 	[[nodiscard]] QString refusalText() const;
+	[[nodiscard]] Fn<SendCallbacks(SendCallbacks)> attempts();
 	void refresh();
 	void subscribe();
 	void requested(GiftDeposit deposit);
+	void automate();
+	void report(MoveToGiftsOutcome outcome);
 	void started(const SendStarted &value);
 	void sent(SendError error);
 	void keyChanged();
@@ -158,6 +169,8 @@ private:
 	const base::weak_ptr<Main::Session> _weakSession;
 	const not_null<Session*> _wallet;
 	const std::optional<TransferWalletIdentity> _identity;
+	const std::shared_ptr<MoveToGiftsReport> _report;
+	const int64 _maxFee = 0;
 	GiftMovePreview _preview;
 	std::optional<GiftDeposit> _answer;
 	rpl::variable<QString> _refusal;
@@ -169,6 +182,9 @@ private:
 	bool _uncertain = false;
 	bool _finished = false;
 	bool _closing = false;
+	bool _estimating = false;
+	bool _automateQueued = false;
+	bool _pressed = false;
 	rpl::lifetime _watch;
 	rpl::lifetime _lifetime;
 	SendPreparation _preparation;
@@ -327,10 +343,47 @@ void AccountCard::paintEvent(QPaintEvent *e) {
 		: failed;
 }
 
+[[nodiscard]] bool WaitsForWallet(SendError error) {
+	return (error == SendError::PreviousUnresolved)
+		|| (error == SendError::AlreadySending);
+}
+
+[[nodiscard]] MoveToGiftsOutcome LateOutcome(SendError error) {
+	return (error == SendError::None)
+		? MoveToGiftsOutcome::Accepted
+		: (error == SendError::SubmissionUnknown)
+		? MoveToGiftsOutcome::Pending
+		: MoveToGiftsOutcome::Refused;
+}
+
+void NotifyOutcome(
+		const std::shared_ptr<MoveToGiftsReport> &report,
+		const std::shared_ptr<Main::SessionShow> &show,
+		const base::weak_ptr<Main::Session> &session,
+		MoveToGiftsOutcome outcome) {
+	const auto pending = (outcome == MoveToGiftsOutcome::Pending);
+	if (!report->done || (pending && report->pending)) {
+		return;
+	}
+	report->pending = pending;
+	const auto done = pending ? report->done : base::take(report->done);
+	const auto strong = session.get();
+	if (!strong) {
+		return;
+	}
+	crl::on_main(strong, [=] {
+		if (show->valid() && (&show->session() == strong)) {
+			done(outcome);
+		}
+	});
+}
+
 MoveToGiftsFlow::MoveToGiftsFlow(
 	not_null<Ui::GenericBox*> box,
 	std::shared_ptr<Main::SessionShow> show,
-	std::shared_ptr<const CollectibleTransfer> collectible)
+	std::shared_ptr<const CollectibleTransfer> collectible,
+	int64 maxFee,
+	Fn<void(MoveToGiftsOutcome)> done)
 : _box(box)
 , _show(std::move(show))
 , _collectible(std::move(collectible))
@@ -338,6 +391,12 @@ MoveToGiftsFlow::MoveToGiftsFlow(
 , _weakSession(base::make_weak(_session))
 , _wallet(&_session->wallet())
 , _identity(_wallet->transferWalletIdentity())
+, _report(done
+	? std::make_shared<MoveToGiftsReport>(MoveToGiftsReport{
+		.done = std::move(done),
+	})
+	: nullptr)
+, _maxFee(maxFee)
 , _preview(_session)
 , _preparation({
 	.show = _show,
@@ -347,7 +406,7 @@ MoveToGiftsFlow::MoveToGiftsFlow(
 	.invalidated = _wallet->collectiblesUpdates(),
 	.started = crl::guard(this, [=](SendStarted value) { started(value); }),
 	.sent = crl::guard(this, [=](SendError error) { sent(error); }),
-	.attempt = _preview.attempts(),
+	.attempt = attempts(),
 }) {
 	Expects(_collectible->unique != nullptr);
 }
@@ -370,7 +429,11 @@ rpl::producer<bool> MoveToGiftsFlow::pressableValue() const {
 
 void MoveToGiftsFlow::start() {
 	if (!current()) {
-		_box->closeBox();
+		if (_report) {
+			report(MoveToGiftsOutcome::Refused);
+		} else {
+			_box->closeBox();
+		}
 		return;
 	}
 	_preparation.start();
@@ -403,6 +466,9 @@ void MoveToGiftsFlow::subscribe() {
 	_wallet->balanceNanoValue() | rpl::on_next([=](int64 balance) {
 		_balance = balance;
 		refresh();
+	}, _lifetime);
+	_preparation.estimatingValue() | rpl::on_next([=](bool estimating) {
+		_estimating = estimating;
 	}, _lifetime);
 	rpl::merge(
 		Lang::Updated(),
@@ -456,10 +522,12 @@ bool MoveToGiftsFlow::shortfall() const {
 }
 
 bool MoveToGiftsFlow::blocked() const {
+	const auto fee = _preparation.fee();
 	return !_answer
 		|| (_answer->error != GiftDepositError::None)
 		|| !QuietError(_preparation.error())
-		|| shortfall();
+		|| shortfall()
+		|| (_report && fee && (*fee > _maxFee));
 }
 
 QString MoveToGiftsFlow::refusalText() const {
@@ -484,9 +552,41 @@ QString MoveToGiftsFlow::refusalText() const {
 		: MoveRefusalText(_preparation.error());
 }
 
+Fn<SendCallbacks(SendCallbacks)> MoveToGiftsFlow::attempts() {
+	auto preview = _preview.attempts();
+	if (!_report) {
+		return preview;
+	}
+	const auto weak = base::make_weak(this);
+	const auto report = _report;
+	const auto show = _show;
+	const auto session = _weakSession;
+	return [=](SendCallbacks callbacks) {
+		report->awaiting = true;
+		auto result = preview(std::move(callbacks));
+		result.sent = [=, forward = std::move(result.sent)](
+				SendError error) {
+			const auto strong = weak.get();
+			const auto open = strong && !strong->_closing;
+			report->awaiting = false;
+			forward(error);
+			if (!open) {
+				NotifyOutcome(report, show, session, LateOutcome(error));
+			}
+		};
+		return result;
+	};
+}
+
 void MoveToGiftsFlow::refresh() {
 	_refusal = refusalText();
 	_pressable = _preparation.pressable();
+	if (_report && !_automateQueued) {
+		_automateQueued = true;
+		crl::on_main(this, [=] {
+			automate();
+		});
+	}
 }
 
 void MoveToGiftsFlow::requested(GiftDeposit deposit) {
@@ -496,6 +596,38 @@ void MoveToGiftsFlow::requested(GiftDeposit deposit) {
 	_answer = std::move(deposit);
 	refresh();
 	_preparation.estimate();
+}
+
+void MoveToGiftsFlow::automate() {
+	_automateQueued = false;
+	if (_closing || !_report->done) {
+		return;
+	}
+	const auto error = _preparation.error();
+	if (_pressed) {
+		if (_preparation.sending()) {
+			return;
+		}
+	} else if (!_answer || _estimating || WaitsForWallet(error)) {
+		return;
+	} else if (_preparation.pressable()) {
+		_pressed = true;
+		_preparation.press();
+		return;
+	} else if (!blocked()) {
+		return;
+	}
+	const auto fee = _preparation.fee();
+	LOG(("Wallet Info: automatic gift deposit refused, error %1, fee %2."
+		).arg(int(error)
+		).arg(fee ? QString::number(*fee) : u"none"_q));
+	report(MoveToGiftsOutcome::Refused);
+}
+
+void MoveToGiftsFlow::report(MoveToGiftsOutcome outcome) {
+	if (_report) {
+		NotifyOutcome(_report, _show, _weakSession, outcome);
+	}
 }
 
 void MoveToGiftsFlow::press() {
@@ -597,24 +729,15 @@ void MoveToGiftsFlow::finish() {
 	LOG(("Wallet Info: gift deposit accepted %1 ms after submission start."
 		).arg(crl::now() - _submittedAt));
 	_watch.destroy();
+	if (_report) {
+		report(MoveToGiftsOutcome::Accepted);
+		return;
+	}
 	const auto show = _show;
-	const auto weak = _weakSession;
 	const auto sticker = _collectible->unique->model.document;
-	const auto view = [=] {
-		const auto strong = weak.get();
-		const auto window = strong ? strong->tryResolveWindow() : nullptr;
-		if (window) {
-			window->showSection(Info::PeerGifts::Make(strong->user()));
-			window->window().activate();
-		}
-	};
 	show->hideLayer();
 	if (show->valid()) {
-		ShowGiftMovedToast(
-			show,
-			sticker,
-			tr::lng_gift_transfer_to_gifts_done(tr::now, tr::marked),
-			view);
+		ShowMovedToMyGiftsToast(show, sticker);
 	}
 }
 
@@ -623,9 +746,16 @@ void MoveToGiftsFlow::closing() {
 	_watch.destroy();
 	const auto weak = base::make_weak(this);
 	_preview.close();
-	if (weak) {
-		_preparation.cancel();
+	if (!weak) {
+		return;
+	} else if (_report) {
+		const auto unresolved = _report->awaiting
+			|| (_uncertain && _preparation.sending());
+		report(unresolved
+			? MoveToGiftsOutcome::Pending
+			: MoveToGiftsOutcome::Refused);
 	}
+	_preparation.cancel();
 }
 
 void MoveToMyGiftsBox(
@@ -819,6 +949,38 @@ bool AddMoveToMyGiftsRow(
 		std::move(hidden) | rpl::map(!rpl::mappers::_1),
 		anim::type::instant);
 	return true;
+}
+
+void StartMoveToMyGifts(
+		not_null<Ui::GenericBox*> box,
+		std::shared_ptr<Main::SessionShow> show,
+		std::shared_ptr<const CollectibleTransfer> collectible,
+		int64 maxFeeNano,
+		Fn<void(MoveToGiftsOutcome)> done) {
+	box->lifetime().make_state<MoveToGiftsFlow>(
+		box,
+		std::move(show),
+		std::move(collectible),
+		maxFeeNano,
+		std::move(done))->start();
+}
+
+void ShowMovedToMyGiftsToast(
+		std::shared_ptr<Main::SessionShow> show,
+		not_null<DocumentData*> sticker) {
+	const auto weak = base::make_weak(&show->session());
+	ShowGiftMovedToast(
+		show,
+		sticker,
+		tr::lng_gift_transfer_to_gifts_done(tr::now, tr::marked),
+		[=] {
+			const auto strong = weak.get();
+			const auto window = strong ? strong->tryResolveWindow() : nullptr;
+			if (window) {
+				window->showSection(Info::PeerGifts::Make(strong->user()));
+				window->window().activate();
+			}
+		});
 }
 
 void ShowAddressHeldGiftTransfer(

@@ -34,6 +34,7 @@ OnchainSigning::OnchainSigning(OnchainSigningDescriptor &&descriptor)
 , _order(descriptor.order)
 , _route(descriptor.route)
 , _wait(descriptor.wait)
+, _keepOpen(descriptor.keepOpen)
 , _current(std::move(descriptor.current))
 , _usable(std::move(descriptor.usable))
 , _signable(std::move(descriptor.signable))
@@ -615,7 +616,11 @@ void OnchainSigning::sent(Wallet::ServedResult result) {
 
 void OnchainSigning::accepted() {
 	const auto complete = base::take(_complete);
-	close();
+	if (_keepOpen) {
+		closing();
+	} else {
+		close();
+	}
 	if (complete) {
 		complete();
 	}

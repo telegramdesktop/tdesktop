@@ -643,8 +643,9 @@ void AddResaleGiftsList(
 		not_null<VerticalLayout*> container,
 		Data::ResaleGiftsDescriptor descriptor,
 		const ResaleGiftsOptions &options,
-		Fn<void(std::shared_ptr<Data::UniqueGift>)> bought,
-		Fn<void(int)> countChanged) {
+		Fn<bool(std::shared_ptr<Data::UniqueGift>)> bought,
+		Fn<void(int)> countChanged,
+		Fn<bool(std::shared_ptr<Data::UniqueGift>)> refused) {
 	const auto forCraft = options.filter.forCraft;
 	struct State {
 		rpl::event_stream<> updated;
@@ -751,6 +752,8 @@ void AddResaleGiftsList(
 					window->uiShow()->showToast(
 						OnchainBuyRefusalText(refusal));
 					return;
+				} else if (refused && refused(unique)) {
+					return;
 				}
 				ShowBuyOnchainGiftBox(
 					window->uiShow(),
@@ -760,7 +763,9 @@ void AddResaleGiftsList(
 					crl::guard(container, [=] {
 						state->acceptedOnchainSlugs.emplace(unique->slug);
 						state->updated.fire({});
-					}));
+					}),
+					OnchainBuyKind::Lot,
+					bought);
 				return;
 			}
 			const auto done = crl::guard(container, [=](bool ok) {

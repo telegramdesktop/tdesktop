@@ -4393,6 +4393,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_gift_buy_onchain_gas" = "Gas";
 "lng_gift_buy_onchain_total" = "Total";
 "lng_gift_buy_onchain_network_fee" = "Network fee";
+"lng_gift_buy_onchain_move_fee" = "Fee to move to My Gifts: ~{amount} Grams";
+"lng_gift_buy_onchain_fees_total" = "Total network fees: ~{amount} Grams";
+"lng_gift_buy_onchain_move_pending" = "The gift will appear in My Gifts once the transfer is confirmed. If the transfer fails, it will stay in {path}.";
 "lng_gift_buy_wallet_repriced" = "The price in Grams has changed. Check the new amount and press Buy again.";
 "lng_gift_buy_wallet_link" = "Buy with Grams from My Wallet {arrow}";
 "lng_gift_buy_wallet_warnings" = "• Pay the exact amount in one transfer. Partial or split payments are lost.\n• Paying more buys no extra Stars: exactly the listing's price is credited.\n• The same payment is never credited twice.\n• If the purchase fails, the Stars stay on your balance, even if the gift was for someone else.";

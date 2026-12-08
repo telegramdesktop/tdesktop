@@ -59,7 +59,8 @@ void ShowBuyOnchainGiftBox(
 	not_null<PeerData*> to,
 	base::weak_ptr<OnchainBuyMemory> memory,
 	Fn<void()> bought,
-	OnchainBuyKind kind = OnchainBuyKind::Lot);
+	OnchainBuyKind kind = OnchainBuyKind::Lot,
+	Fn<bool(std::shared_ptr<Data::UniqueGift>)> craft = nullptr);
 void AddBuyWithGramsLink(
 	not_null<GenericBox*> box,
 	std::shared_ptr<ChatHelpers::Show> show,
