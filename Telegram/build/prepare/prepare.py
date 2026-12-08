@@ -530,7 +530,7 @@ if customRunCommand:
 stage('patches', """
     git clone https://github.com/desktop-app/patches.git
     cd patches
-    git checkout 61988c7c55a8cf5b72a0a99abb8a68713d0c7aaf
+    git checkout 43989882bcf6b8c99d5f952a7c5b87ed3029dddc
 mac:
     sed -i '' "s/10.13/$MACOSX_DEPLOYMENT_TARGET/g" macos_meson_*.txt
     git clone https://github.com/desktop-app/qt6_highsierra_patches.git qt6_highsierra
@@ -1208,7 +1208,7 @@ stage('regex', """
 stage('ffmpeg', """
     git clone -b release/8.1 https://github.com/FFmpeg/FFmpeg.git ffmpeg
     cd ffmpeg
-    git checkout e22a4510c982b048945052bd6a503475014b7ba0
+    git checkout b591b1fc0f69af869a2462963b96ef8aeeb456b6
 depends:cache_keys/opus
 depends:patches/ffmpeg/*.patch
 win:
