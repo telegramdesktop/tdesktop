@@ -518,7 +518,7 @@ SparseIdsMergedSlice::Key Provider::sliceKey(
 void Provider::itemRemoved(not_null<const HistoryItem*> item) {
 	const auto id = GetUniversalId(item);
 	const auto i = _layouts.find(id);
-	if (i == end(_layouts)) {
+	if (i == end(_layouts) || i->second.item->getItem() != item) {
 		return;
 	}
 	_layoutRemoved.fire(i->second.item.get());
