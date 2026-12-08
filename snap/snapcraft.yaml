@@ -167,7 +167,7 @@ parts:
   patches:
     source: https://github.com/desktop-app/patches.git
     source-depth: 1
-    source-commit: 35359a4cc7153a27f0d41a6032ac6e9f215df985
+    source-commit: c2ad9cf4cd6dcc0f91178516262f28b1d2c692b1
     plugin: nil
     override-pull: |
       craftctl default
@@ -534,13 +534,9 @@ parts:
     override-build: |
       cargo init --lib --vcs none --name tdesktop_rust
       printf 'pub use ::tlottie;\npub use ::wallet_engine;\npub use ::tinyasr;\npub use ::tinylid;\npub use ::tmath_c;\npub use ::tmarkdown_c;\n' > src/lib.rs
-      cargo add --path ../../tlottie/src --features c-api
-      cargo add --path ../../wallet-engine/src
-      cargo add --path ../../tinyasr/src --features c-api
-      cargo add --path ../../tinylid/src --features c-api
-      cargo add --path ../../tmath/src/ffi
-      cargo add --path ../../tmarkdown/src/ffi
-      cargo rustc --lib --release \
+      sed -E 's@path = "\.\./([^/"]+)@path = "../../\1/src@g' "$CRAFT_STAGE/patches/tdesktop_rust/Cargo.toml" > Cargo.toml
+      cp "$CRAFT_STAGE/patches/tdesktop_rust/Cargo.lock" .
+      cargo rustc --locked --lib --release \
         --crate-type staticlib --crate-type cdylib \
         -- --print native-static-libs
       LIBDIR="$CRAFT_PART_INSTALL/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR"
@@ -557,6 +553,7 @@ parts:
         --library --out-dir "$INCLUDEDIR/wallet_engine" \
         target/release/libtdesktop_rust.so
     after:
+      - patches
       - tlottie
       - wallet-engine
       - tinyasr

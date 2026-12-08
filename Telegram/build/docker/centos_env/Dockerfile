@@ -195,7 +195,7 @@ RUN <<EOF
 git init patches
 cd patches
 git remote add origin https://github.com/desktop-app/patches.git
-git fetch --depth=1 origin 35359a4cc7153a27f0d41a6032ac6e9f215df985
+git fetch --depth=1 origin c2ad9cf4cd6dcc0f91178516262f28b1d2c692b1
 git reset --hard FETCH_HEAD
 rm -rf .git
 EOF
@@ -1074,13 +1074,8 @@ cd ..
 cargo new --lib --vcs none tdesktop_rust
 cd tdesktop_rust
 printf 'pub use ::tlottie;\npub use ::wallet_engine;\npub use ::tinyasr;\npub use ::tinylid;\npub use ::tmath_c;\npub use ::tmarkdown_c;\n' > src/lib.rs
-cargo add --path ../tlottie --features c-api
-cargo add --path ../wallet-engine
-cargo add --path ../tinyasr --features c-api
-cargo add --path ../tinylid --features c-api
-cargo add --path ../tmath/ffi
-cargo add --path ../tmarkdown/ffi
-cargo rustc --lib --release \
+cp ../patches/tdesktop_rust/Cargo.toml ../patches/tdesktop_rust/Cargo.lock .
+cargo rustc --locked --lib --release \
 	--crate-type staticlib --crate-type cdylib \
 	-- --print native-static-libs
 mkdir -p $DESTDIR/usr/local/lib64 $DESTDIR/usr/local/include/tlottie $DESTDIR/usr/local/include/wallet_engine $DESTDIR/usr/local/include/tinyasr $DESTDIR/usr/local/include/tinylid $DESTDIR/usr/local/include/tmath $DESTDIR/usr/local/include/tmarkdown
