@@ -94,40 +94,12 @@ struct PickerScrubberItem {
 	PickerScrubberItem(QString title) : title(title) {
 	}
 	PickerScrubberItem(DocumentData *document) : document(document) {
-		mediaView = document->createMediaView();
-		setThumbnail(mediaView->getStickerSmallNow());
 	}
 	PickerScrubberItem(EmojiPtr emoji) : emoji(emoji) {
 	}
 
-	void updateThumbnail() {
-		if (!document || !image.isNull()) {
-			return;
-		}
-		setThumbnail(mediaView->getStickerSmall());
-	}
-
-	void setThumbnail(Image *sticker) {
-		if (!sticker) {
-			return;
-		}
-		const auto size = sticker->size()
-			.scaled(kCircleDiameter, kCircleDiameter, Qt::KeepAspectRatio);
-		image = sticker->pixSingle(
-			size,
-			{ .outer = { kCircleDiameter, kCircleDiameter } }).toImage();
-	}
-
-	bool isStickerLoaded() const {
-		return !image.isNull();
-	}
-
-	QString title = QString();
-
+	QString title;
 	DocumentData *document = nullptr;
-	std::shared_ptr<Data::DocumentMedia> mediaView = nullptr;
-	QImage image;
-
 	EmojiPtr emoji = nullptr;
 };
 
@@ -298,8 +270,50 @@ void AppendEmojiPacks(
 	@public
 	DocumentId documentId;
 }
+- (void)showDocument:(DocumentData*)document cache:(NSCache*)cache;
 @end // @interface PickerScrubberItemView
-@implementation PickerScrubberItemView
+@implementation PickerScrubberItemView {
+	rpl::lifetime _loading;
+}
+
+- (void)showDocument:(DocumentData*)document cache:(NSCache*)cache {
+	_loading.destroy();
+	documentId = document->id;
+	auto *key = @(documentId);
+	self.imageView.image = [cache objectForKey:key];
+	if (self.imageView.image) {
+		return;
+	}
+	const auto media = document->createMediaView();
+	const auto apply = [=](Image *image) {
+		if (!image) {
+			return false;
+		}
+		const auto size = image->size().scaled(
+			kCircleDiameter,
+			kCircleDiameter,
+			Qt::KeepAspectRatio);
+		const auto pixmap = image->pixSingle(
+			size,
+			{ .outer = { kCircleDiameter, kCircleDiameter } });
+		auto *thumbnail = Q2NSImage(pixmap.toImage());
+		self.imageView.image = thumbnail;
+		if (thumbnail) {
+			[cache setObject:thumbnail forKey:@(document->id)];
+		}
+		return true;
+	};
+	if (!apply(media->getStickerSmallNow())) {
+		[cache retain];
+		_loading.add([=] { [cache release]; });
+		document->session().downloaderTaskFinished() | rpl::on_next([=] {
+			if (apply(media->getStickerSmall())) {
+				_loading.destroy();
+			}
+		}, _loading);
+	}
+}
+
 @end // @implementation PickerScrubberItemView
 
 #pragma mark - PickerCustomTouchBarItem
@@ -315,6 +329,7 @@ void AppendEmojiPacks(
 	std::shared_ptr<PickerScrubberItemsHolder> _itemsDataSource;
 	std::unique_ptr<PickerScrubberItem> _error;
 	Ui::Emoji::SourceRenderer _emojiRenderer;
+	NSCache *_thumbnails;
 	DocumentId _lastPreviewedSticker;
 	Window::Controller *_controller;
 	History *_history;
@@ -357,6 +372,8 @@ void AppendEmojiPacks(
 		forItemIdentifier:kEmojiItemIdentifier];
 
 	if (IsSticker(type)) {
+		_thumbnails = [[NSCache alloc] init];
+		_thumbnails.countLimit = 64;
 		auto *gesture = [[[NSPressGestureRecognizer alloc]
 			initWithTarget:self
 			action:@selector(gesturePreviewHandler:)] autorelease];
@@ -385,6 +402,11 @@ void AppendEmojiPacks(
 
 	self.view = scrubber;
 	return self;
+}
+
+- (void)dealloc {
+	[_thumbnails release];
+	[super dealloc];
 }
 
 - (PickerScrubberItem)itemAt:(int)index {
@@ -451,8 +473,7 @@ void AppendEmojiPacks(
 		PickerScrubberItemView *itemView = [scrubber
 			makeItemWithIdentifier:kStickerItemIdentifier
 			owner:self];
-		itemView.imageView.image = Q2NSImage(item.image);
-		itemView->documentId = document->id;
+		[itemView showDocument:document cache:_thumbnails];
 		return itemView;
 	} else if (const auto emoji = item.emoji) {
 		NSScrubberImageItemView *itemView = [scrubber
@@ -542,7 +563,6 @@ void AppendEmojiPacks(
 	Window::Controller *_controller;
 	Main::Session *_session;
 	std::shared_ptr<PickerScrubberItemsHolder> _itemsDataSource;
-	ScrubberItemType _waitingForUpdate;
 
 	rpl::lifetime _lifetime;
 }
@@ -555,7 +575,6 @@ void AppendEmojiPacks(
 	}
 	_controller = controller;
 	_session = &controller->sessionController()->session();
-	_waitingForUpdate = ScrubberItemType::None;
 
 	auto *segment = [[[NSSegmentedControl alloc] init] autorelease];
 	const auto size = kSegmentIconSize;
@@ -594,29 +613,6 @@ void AppendEmojiPacks(
 
 
 	_itemsDataSource = std::make_shared<PickerScrubberItemsHolder>();
-	const auto localGuard = _lifetime.make_state<base::has_weak_ptr>();
-	// Workaround.
-	// A little waiting for the sticker sets and the ending animation.
-	base::call_delayed(st::slideDuration, &(*localGuard), [=] {
-		[self updateStickers];
-		[self updateEmoji];
-	});
-
-	rpl::merge(
-		rpl::merge(
-			_session->data().stickers().updated(
-				Data::StickersType::Stickers),
-			_session->data().stickers().recentUpdated(
-				Data::StickersType::Stickers)
-		) | rpl::map_to(ScrubberItemType::Sticker),
-		rpl::merge(
-			Core::App().settings().recentEmojiUpdated(),
-			Ui::Emoji::Updated()
-		) | rpl::map_to(ScrubberItemType::Emoji)
-	) | rpl::on_next([=](ScrubberItemType type) {
-		_waitingForUpdate = type;
-	}, _lifetime);
-
 	return self;
 }
 
@@ -630,6 +626,9 @@ void AppendEmojiPacks(
 	};
 
 	if (isEqual(kStickersScrubber)) {
+		if (_itemsDataSource->stickers.empty()) {
+			[self updateStickers];
+		}
 		auto *item = [[[PickerCustomTouchBarItem alloc]
 			init:(ScrubberItemType::Sticker)
 			controller:_controller
@@ -637,10 +636,12 @@ void AppendEmojiPacks(
 		auto &lifetime = [item lifetime];
 		[item closeRequests] | rpl::on_next([=] {
 			[self dismissPopover:nil];
-			[self updateStickers];
 		}, lifetime);
 		return item;
 	} else if (isEqual(kEmojiScrubber)) {
+		if (_itemsDataSource->emoji.empty()) {
+			[self updateEmoji];
+		}
 		return [[[PickerCustomTouchBarItem alloc]
 			init:(ScrubberItemType::Emoji)
 			controller:_controller
@@ -655,41 +656,17 @@ void AppendEmojiPacks(
 		? kEmojiScrubber
 		: kStickersScrubber;
 
-	if (sender.selectedSegment
-			&& _waitingForUpdate == ScrubberItemType::Emoji) {
+	if (sender.selectedSegment) {
 		[self updateEmoji];
-	} else if (!sender.selectedSegment
-			&& _waitingForUpdate == ScrubberItemType::Sticker) {
+	} else {
 		[self updateStickers];
 	}
 
 	self.popoverTouchBar.defaultItemIdentifiers = @[identifier];
+	auto *item = (NSCustomTouchBarItem*)[self.popoverTouchBar
+		itemForIdentifier:identifier];
+	[(NSScrubber*)item.view reloadData];
 	[self showPopover:nil];
-}
-
-- (void)addDownloadHandler {
-	const auto loadingLifetime = _lifetime.make_state<rpl::lifetime>();
-	const auto checkLoaded = [=](const auto &sticker) {
-		return !sticker.document || sticker.isStickerLoaded();
-	};
-	const auto isPerformedOnMain = loadingLifetime->make_state<bool>(true);
-	const auto localGuard = loadingLifetime->make_state<base::has_weak_ptr>();
-	_session->downloaderTaskFinished(
-	) | rpl::on_next(crl::guard(&(*localGuard), [=] {
-		if (*isPerformedOnMain) {
-			crl::on_main(&(*localGuard), [=] {
-				for (auto &sticker : _itemsDataSource->stickers) {
-					sticker.updateThumbnail();
-				}
-				if (ranges::all_of(_itemsDataSource->stickers, checkLoaded)) {
-					loadingLifetime->destroy();
-					return;
-				}
-				*isPerformedOnMain = true;
-			});
-		}
-		*isPerformedOnMain = false;
-	}), *loadingLifetime);
 }
 
 - (void)updateStickers {
@@ -709,15 +686,12 @@ void AppendEmojiPacks(
 			tr::lng_stickers_nothing_found(tr::now)));
 	}
 	_itemsDataSource->stickers = std::move(temp);
-	_waitingForUpdate = ScrubberItemType::None;
-	[self addDownloadHandler];
 }
 
 - (void)updateEmoji {
 	std::vector<PickerScrubberItem> temp;
 	AppendEmojiPacks(_session->data().stickers().sets(), temp);
 	_itemsDataSource->emoji = std::move(temp);
-	_waitingForUpdate = ScrubberItemType::None;
 }
 
 @end // @implementation StickerEmojiPopover
