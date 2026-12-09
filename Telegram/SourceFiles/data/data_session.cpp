@@ -1936,8 +1936,23 @@ Storage::Cache::Database *Session::secretChatCache(SecretChatId id) {
 	entry.database = std::make_shared<Storage::Cache::Database>(
 		path,
 		settings);
-	entry.database->open(std::move(key));
 	const auto database = entry.database;
+	const auto generation = entry.generation;
+	const auto weakSession = base::make_weak(_session);
+	database->open(std::move(key), [=](Storage::Cache::Error error) {
+		if (error.type == Storage::Cache::Error::Type::None) {
+			return;
+		}
+		crl::on_main(weakSession, [this, database, id, generation] {
+			const auto current = _secretChatCaches.find(id);
+			if (current == _secretChatCaches.cend()
+				|| current->second.generation != generation) {
+				return;
+			}
+			_secretChatCaches.erase(current);
+			recomputeSecretChatCacheStats();
+		});
+	});
 	const auto chatId = id;
 	database->statsOnMain(
 	) | rpl::on_next([=](Storage::Cache::details::Stats &&stats) {
