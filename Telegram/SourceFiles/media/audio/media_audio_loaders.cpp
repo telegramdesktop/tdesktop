@@ -355,7 +355,8 @@ void Loaders::loadData(AudioMsgId audio, crl::time positionMs) {
 			track->stream.source,
 			AL_SAMPLE_OFFSET,
 			std::max(
-				track->withSpeed.position - track->withSpeed.bufferedPosition,
+				track->withSpeed.sourcePosition
+					- track->withSpeed.bufferedPosition,
 				0LL));
 		if (!internal::audioCheckError()) {
 			setStoppedState(track, State::StoppedAtError);
@@ -375,7 +376,7 @@ void Loaders::loadData(AudioMsgId audio, crl::time positionMs) {
 
 int64 Loaders::freshSpeedDependentPosition(Mixer::Track *track) {
 	if (!track->isStreamCreated()) {
-		return track->withSpeed.fineTunedPosition;
+		return track->withSpeed.sourcePosition;
 	}
 	ALint sampleOffset = 0;
 	ALint state = AL_INITIAL;
@@ -383,7 +384,7 @@ int64 Loaders::freshSpeedDependentPosition(Mixer::Track *track) {
 	alGetSourcei(track->stream.source, AL_SOURCE_STATE, &state);
 	if (alGetError() != AL_NO_ERROR
 		|| (state != AL_PLAYING && state != AL_PAUSED)) {
-		return track->withSpeed.fineTunedPosition;
+		return track->withSpeed.sourcePosition;
 	}
 	return track->withSpeed.bufferedPosition + sampleOffset;
 }
@@ -479,7 +480,7 @@ Loaders::SetupLoaderResult Loaders::setupLoader(
 		.loader = l,
 		.oldSpeed = track->speed,
 		.newSpeed = track->nextSpeed,
-		.position = track->withSpeed.fineTunedPosition,
+		.position = track->withSpeed.sourcePosition,
 		.frequency = track->state.frequency,
 	};
 }
@@ -497,6 +498,7 @@ Mixer::Track::WithSpeed Loaders::rebufferOnSpeedChange(
 	const auto newPosition = int64(base::SafeRound(setup.position * change));
 	auto result = Mixer::Track::WithSpeed{
 		.fineTunedPosition = newPosition,
+		.sourcePosition = newPosition,
 		.position = newPosition,
 		.length = Mixer::Track::SpeedDependentPosition(
 			setup.normalLength,
@@ -554,6 +556,7 @@ Mixer::Track::WithSpeed Loaders::rebufferOnSpeedChange(
 	if (newPosition > limit) {
 		result.fineTunedPosition = limit;
 		result.position = limit;
+		result.sourcePosition = limit;
 	}
 	if (limit > result.length) {
 		result.length = limit;
