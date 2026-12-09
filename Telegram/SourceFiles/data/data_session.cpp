@@ -2058,7 +2058,25 @@ void Session::clearSecretChatMediaCaches() {
 	for (const auto id : local.secretChatsIds()) {
 		const auto i = _secretChatCaches.find(id);
 		if (i != _secretChatCaches.cend()) {
-			i->second.database->clear();
+			const auto database = i->second.database;
+			const auto cachePath = i->second.path;
+			const auto generation = i->second.generation;
+			const auto weakSession = base::make_weak(_session);
+			database->clear([this, weakSession, id, generation, cachePath](
+					Storage::Cache::Error error) {
+				if (error.type == Storage::Cache::Error::Type::None) {
+					return;
+				}
+				crl::on_main(weakSession, [this, id, generation, cachePath] {
+					LOG(("App Error: secret chat media cache clear failed."));
+					const auto current = _secretChatCaches.find(id);
+					if (current != _secretChatCaches.cend()
+						&& current->second.generation != generation) {
+						return;
+					}
+					removeSecretChatMediaCache(id, cachePath);
+				});
+			});
 			continue;
 		}
 		const auto path = local.secretChatMediaCachePath(id);
@@ -2075,19 +2093,46 @@ void Session::clearSecretChatMediaCaches() {
 }
 
 void Session::clearSecretChatMediaCaches(uint8 tag) {
+	auto clearByTag = [this, tag](
+			SecretChatId id,
+			Storage::Cache::Database *database) {
+		const auto i = _secretChatCaches.find(id);
+		if (i == _secretChatCaches.cend()) {
+			database->clearByTag(tag);
+			return;
+		}
+		const auto cachePath = i->second.path;
+		const auto generation = i->second.generation;
+		const auto weakSession = base::make_weak(_session);
+		database->clearByTag(
+			tag,
+			[this, weakSession, id, generation, cachePath](
+				Storage::Cache::Error error) {
+			if (error.type == Storage::Cache::Error::Type::None) {
+				return;
+			}
+			crl::on_main(weakSession, [this, id, generation, cachePath] {
+				LOG(("App Error: secret chat media cache clear failed."));
+				const auto current = _secretChatCaches.find(id);
+				if (current != _secretChatCaches.cend()
+					&& current->second.generation != generation) {
+					return;
+				}
+				removeSecretChatMediaCache(id, cachePath);
+			});
+		});
+	};
 	for (const auto id : _session->local().secretChatsIds()) {
 		const auto i = _secretChatCaches.find(id);
 		if (i != _secretChatCaches.cend()) {
-			i->second.database->clearByTag(tag);
+			clearByTag(id, i->second.database.get());
 			continue;
 		}
 		const auto path = _session->local().secretChatMediaCachePath(id);
 		if (path.isEmpty() || !QDir(path).exists()) {
 			continue;
 		}
-		if (const auto database = secretChatCache(id)) {
-			database->clearByTag(tag);
-		} else {
+		if (_session->local().secretChatMediaCacheKey(id).empty()) {
 			QDir(path).removeRecursively();
 		}
 	}
