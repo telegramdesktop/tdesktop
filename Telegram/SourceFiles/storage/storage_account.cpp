@@ -3597,8 +3597,9 @@ bool Account::ensureSecretChatMaster(bool useSystemKeystore) {
 			.secretChatsPasscodeSecret();
 		if (master->loadOrCreate(
 			passcodeSecret,
-				!QFile::exists(
-					_basePath + u"secret-chats.db"_q))) {
+				!QFile::exists(_basePath + u"secret-chats.db"_q),
+			passcodeSecret.isEmpty()
+				&& !_owner->domainLocal().hasPasscode())) {
 			_secretChatMaster = std::move(master);
 		} else {
 			LOG(("SecretChats Error: master key locked, secret "

@@ -1152,20 +1152,19 @@ SetPasscodeResult Domain::changePasscode(
 	installOpenWrap(updated);
 
 	Assert(!updated.openKeyEncrypted.isEmpty());
+	if (!secretChatsRefreshWrappers(QByteArray())) {
+		retrySecretChatMasters();
+		return SetPasscodeResult::Failed;
+	}
+	setSecretChatsPasscodeSecret({});
 	if (!writeKeyDataChecked(updated)) {
-		secretChatsDropOsKeystoreWrappers(added);
+		LOG(("SecretChats Error: could not commit the passcode "
+			"removal after dropping the passcode wrappers."));
+		retrySecretChatMasters();
 		return SetPasscodeResult::Failed;
 	}
 	*_keyData = std::move(updated);
 	_keyDataDirty = false;
-
-	if (!secretChatsRefreshWrappers(QByteArray())) {
-		LOG(("SecretChats Warning: could not drop the passcode "
-			"wrapper "
-			"after removing the passcode, the next open will "
-			"retry."));
-	}
-	setSecretChatsPasscodeSecret({});
 	retrySecretChatMasters();
 
 	_verificationNonce = 0;
@@ -1329,6 +1328,9 @@ void Domain::clearPasscodeAfterReset() {
 	installOpenWrap(updated);
 
 	Assert(!updated.openKeyEncrypted.isEmpty());
+	if (!secretChatsRefreshWrappers(QByteArray())) {
+		return;
+	}
 	if (!writeKeyDataChecked(updated)) {
 		return;
 	}
@@ -1336,13 +1338,6 @@ void Domain::clearPasscodeAfterReset() {
 	_keyDataDirty = false;
 	setSecretChatsPasscodeSecret({});
 	_verificationNonce = 0;
-
-	if (!secretChatsRefreshWrappers(QByteArray())) {
-		LOG(("SecretChats Warning: could not drop the passcode "
-			"wrappers "
-			"after the passcode was dropped, the next removal "
-			"will retry."));
-	}
 
 	_passcodeKeyChanged.fire({});
 }
