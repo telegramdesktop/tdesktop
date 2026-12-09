@@ -7,8 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "data/data_file_origin.h"
 #include "storage/storage_media_prepare.h"
 
+class DocumentData;
 class HistoryItem;
 
 namespace Editor {
@@ -19,6 +21,12 @@ namespace Editor {
 	bool audio);
 void ReadMessageMedia(
 	not_null<HistoryItem*> item,
+	rpl::lifetime &lifetime,
+	Fn<void(Storage::PhotoEditorMedia&&)> done);
+
+void ReadDocumentMedia(
+	not_null<DocumentData*> document,
+	Data::FileOrigin origin,
 	rpl::lifetime &lifetime,
 	Fn<void(Storage::PhotoEditorMedia&&)> done);
 

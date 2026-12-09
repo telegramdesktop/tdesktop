@@ -1847,47 +1847,35 @@ void EditStoryMedia(
 		WaitForStoryMedia(controller, ready, failed, open);
 	};
 	const auto video = [&](not_null<DocumentData*> document) {
-		const auto media = document->createMediaView();
-		document->save(origin, QString());
-		const auto ready = [=] {
-			return media->loaded();
-		};
-		const auto failed = [=] {
-			return (valid && !valid())
-				|| (document->status == FileDownloadFailed);
-		};
-		const auto open = [=] {
+		const auto open = [=](Storage::PhotoEditorMedia &&media) {
 			if (valid && !valid()) {
 				return;
+			} else if (!media.video()) {
+				controller->showToast(
+					tr::lng_edit_media_invalid_file(tr::now));
+				return;
 			}
-			const auto path = document->filepath();
-			const auto content = path.isEmpty()
-				? media->bytes()
-				: QByteArray();
-			const auto probed = Storage::ReadPhotoEditorMedia(path, content);
 			OpenStoryPhotoEditor(
 				controller,
 				EmptyStoryCanvas(),
-				Editor::PhotoModifications(),
+				{},
 				setup,
 				{
-					.path = path,
-					.content = content,
-					.thumbnail = StoryVideoThumbnail(
-						path,
-						content,
-						probed,
-						document->dimensions),
-					.duration = (probed.videoDuration
-						? probed.videoDuration
-						: document->duration()),
-					.hasAudio = probed.videoHasAudio,
+					.path = std::move(media.videoPath),
+					.content = std::move(media.videoContent),
+					.thumbnail = std::move(media.image),
+					.duration = media.videoDuration,
+					.hasAudio = media.videoHasAudio,
 				},
 				{},
 				{},
 				done);
 		};
-		WaitForStoryMedia(controller, ready, failed, open);
+		Editor::ReadDocumentMedia(
+			document,
+			origin,
+			controller->lifetime(),
+			crl::guard(controller, open));
 	};
 	v::match(media, photo, video);
 }

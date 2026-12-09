@@ -74,32 +74,40 @@ void ReadMessageMedia(
 			done({ .image = image ? image->original() : QImage() });
 		}, lifetime);
 	} else if (const auto document = item->media()->document()) {
-		const auto view = document->createMediaView();
-		if (!view->loaded(true) && !document->loading()) {
-			const auto path = (document->size > Storage::kMaxFileInMemory)
-				? DocumentFileNameForSave(
-					document,
-					false,
-					QString(),
-					QDir(document->session().local().tempDirectory()))
-				: QString();
-			document->save(origin, path);
-		}
-		rpl::single(not_null(document)) | rpl::then(
-			document->owner().documentLoadProgress()
-		) | rpl::filter([=](not_null<DocumentData*> changed) {
-			return changed == document
-				&& (view->loaded()
-					|| !document->loading());
-		}) | rpl::take(1) | rpl::on_next([=] {
-			const auto path = document->filepath();
-			Storage::ReadPhotoEditorMediaAsync(
-				path,
-				path.isEmpty() ? view->bytes() : QByteArray(),
-				done,
-				Media::Encode::MaxTranscodeSourceSize());
-		}, lifetime);
+		ReadDocumentMedia(document, origin, lifetime, std::move(done));
 	}
+}
+
+void ReadDocumentMedia(
+		not_null<DocumentData*> document,
+		Data::FileOrigin origin,
+		rpl::lifetime &lifetime,
+		Fn<void(Storage::PhotoEditorMedia&&)> done) {
+	const auto view = document->createMediaView();
+	if (!view->loaded(true) && !document->loading()) {
+		const auto path = (document->size > Storage::kMaxFileInMemory)
+			? DocumentFileNameForSave(
+				document,
+				false,
+				QString(),
+				QDir(document->session().local().tempDirectory()))
+			: QString();
+		document->save(origin, path);
+	}
+	rpl::single(not_null(document)) | rpl::then(
+		document->owner().documentLoadProgress()
+	) | rpl::filter([=](not_null<DocumentData*> changed) {
+		return changed == document
+			&& (view->loaded()
+				|| !document->loading());
+	}) | rpl::take(1) | rpl::on_next([=] {
+		const auto path = document->filepath();
+		Storage::ReadPhotoEditorMediaAsync(
+			path,
+			path.isEmpty() ? view->bytes() : QByteArray(),
+			done,
+			Media::Encode::MaxTranscodeSourceSize());
+	}, lifetime);
 }
 
 } // namespace Editor
