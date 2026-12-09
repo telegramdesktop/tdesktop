@@ -566,5 +566,16 @@ void LoadAndSwitchTo(not_null<Main::Session*> session, int id) {
 		GetDownloadSize(id)));
 }
 
+QString SetName(int id) {
+	const auto i = ranges::find(kSets, id, &Set::id);
+	return (i != std::end(kSets)) ? i->name : QString();
+}
+
+rpl::producer<QString> CurrentSetValue() {
+	return rpl::single() | rpl::then(Updated()) | rpl::map([] {
+		return SetName(CurrentSetId());
+	}) | rpl::distinct_until_changed();
+}
+
 } // namespace Emoji
 } // namespace Ui

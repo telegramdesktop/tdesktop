@@ -28,6 +28,8 @@ private:
 };
 
 void LoadAndSwitchTo(not_null<Main::Session*> session, int id);
+[[nodiscard]] QString SetName(int id);
+[[nodiscard]] rpl::producer<QString> CurrentSetValue();
 
 } // namespace Emoji
 } // namespace Ui

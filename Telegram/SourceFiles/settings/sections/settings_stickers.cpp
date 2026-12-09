@@ -611,6 +611,7 @@ void FillEmoji(
 		.id = u"chat/emoji-sets"_q,
 		.title = tr::lng_emoji_manage_sets(),
 		.icon = { &st::settingsStickersEmoji },
+		.label = Ui::Emoji::CurrentSetValue(),
 		.onClick = [=] {
 			controller->show(Box<Ui::Emoji::ManageSetsBox>(session));
 		},
