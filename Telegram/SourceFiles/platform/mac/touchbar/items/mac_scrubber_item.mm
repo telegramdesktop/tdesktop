@@ -426,29 +426,30 @@ void AppendEmojiPacks(
 	};
 
 	if (checkState(kGestureStateProcessed)) {
-		NSScrollView *scrollView = self.view;
-		auto *container = scrollView.documentView.subviews.firstObject;
-		if (!container) {
+		auto *scrubber = self.view;
+		const auto point = [gesture locationInView:scrubber.superview];
+		auto *hit = [scrubber hitTest:point];
+		while (hit && hit != scrubber
+				&& ![hit isKindOfClass:[PickerScrubberItemView class]]) {
+			hit = hit.superview;
+		}
+		const auto id = (hit && hit != scrubber)
+			? ((PickerScrubberItemView*)hit)->documentId
+			: DocumentId();
+		if (id == _lastPreviewedSticker) {
 			return;
 		}
-		const auto point = [gesture locationInView:container];
-
-		for (PickerScrubberItemView *item in container.subviews) {
-			if (![item isMemberOfClass:[PickerScrubberItemView class]]
-				|| (item->documentId == _lastPreviewedSticker)
-				|| !NSPointInRect(point, item.frame)) {
-				continue;
-			}
-			_lastPreviewedSticker = item->documentId;
-			auto &owner = _controller->sessionController()->session().data();
-			const auto doc = owner.document(item->documentId);
-			customEnter([=] {
+		_lastPreviewedSticker = id;
+		customEnter([=] {
+			if (id) {
+				auto &session = _controller->sessionController()->session();
 				_controller->widget()->showMediaPreview(
 					Data::FileOrigin(),
-					doc);
-			});
-			break;
-		}
+					session.data().document(id));
+			} else {
+				_controller->widget()->hideMediaPreview();
+			}
+		});
 	} else if (checkState(kGestureStateFinished)) {
 		customEnter([=] { _controller->widget()->hideMediaPreview(); });
 		_lastPreviewedSticker = 0;
