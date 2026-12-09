@@ -1636,7 +1636,7 @@ if win:
 win32_win64:
     git clone https://github.com/desktop-app/tg_angle.git
     cd tg_angle
-    git checkout a8b62c556e9d0674f3811192b88edfef30974328
+    git checkout efb528a712b4e0575f43c7cc5cdb21643b6da10b
     cmake -B out ^
         -DTG_ANGLE_SPECIAL_TARGET=%SPECIAL_TARGET% ^
         -DTG_ANGLE_ZLIB_INCLUDE_PATH=%LIBS_DIR%/zlib
