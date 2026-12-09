@@ -2012,7 +2012,9 @@ void FillContextMenuItems(
 				}, &st::menuIconCopy);
 			}
 
-			const auto translate = mediaHasTextForCopy
+			const auto translate = !item->computeUnavailableReason().isEmpty()
+				? tr::marked()
+				: mediaHasTextForCopy
 				? (HistoryView::TransribedText(item)
 					.append('\n')
 					.append(item->originalText()))
@@ -2021,7 +2023,8 @@ void FillContextMenuItems(
 				&& !translate.text.isEmpty()
 				&& !Ui::SkipTranslate(translate)) {
 				result->addAction(tr::lng_context_translate(tr::now), [=] {
-					if (const auto item = owner->message(itemId)) {
+					const auto item = owner->message(itemId);
+					if (item && item->computeUnavailableReason().isEmpty()) {
 						list->controller()->show(Box(
 							Ui::TranslateBox,
 							item->history()->peer,
@@ -2476,7 +2479,7 @@ void AddPollActions(
 		bool skipRetractVote,
 		bool skipViewStats) {
 	const auto itemId = item->fullId();
-	{
+	if (item->computeUnavailableReason().isEmpty()) {
 		constexpr auto kRadio = "\xf0\x9f\x94\x98";
 		const auto radio = QString::fromUtf8(kRadio);
 		auto text = poll->question;
@@ -2485,7 +2488,8 @@ void AddPollActions(
 		}
 		if (!Ui::SkipTranslate(text)) {
 			menu->addAction(tr::lng_context_translate(tr::now), [=] {
-				if (const auto item = poll->owner().message(itemId)) {
+				const auto item = poll->owner().message(itemId);
+				if (item && item->computeUnavailableReason().isEmpty()) {
 					controller->show(Box(
 						Ui::TranslateBox,
 						item->history()->peer,

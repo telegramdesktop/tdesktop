@@ -3659,11 +3659,15 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 			if (item && !Ui::SkipTranslate(selectedText.rich)) {
 				const auto peer = item->history()->peer;
 				_menu->addAction(tr::lng_context_translate_selected({}), [=] {
+					const auto text = getSelectedText().rich;
+					if (text.empty()) {
+						return;
+					}
 					_controller->show(Box(
 						Ui::TranslateBox,
 						peer,
 						MsgId(),
-						selectedText.rich,
+						text,
 						hasCopyRestrictionForSelected()));
 				}, &st::menuIconTranslate);
 			}
@@ -3763,9 +3767,9 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 							&st::menuIconCopy);
 					}
 					if ((!item->translation() || !_history->translatedTo())
-						&& (view->hasVisibleText() || mediaHasTextForCopy)) {
+						&& (view->hasVisibleText() || mediaHasTextForCopy)
+						&& item->computeUnavailableReason().isEmpty()) {
 						const auto peer = item->history()->peer;
-						const auto itemId = item->id;
 						const auto translate = mediaHasTextForCopy
 							? (HistoryView::TransribedText(item)
 								.append('\n')
@@ -3774,10 +3778,15 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 						if (!translate.text.isEmpty()
 							&& !Ui::SkipTranslate(translate)) {
 							_menu->addAction(tr::lng_context_translate(tr::now), [=] {
+								const auto item = session->data().message(itemId);
+								if (!item
+									|| !item->computeUnavailableReason().isEmpty()) {
+									return;
+								}
 								_controller->show(Box(
 									Ui::TranslateBox,
 									peer,
-									mediaHasTextForCopy ? MsgId() : itemId,
+									mediaHasTextForCopy ? MsgId() : itemId.msg,
 									translate,
 									hasRestriction));
 							}, &st::menuIconTranslate);
