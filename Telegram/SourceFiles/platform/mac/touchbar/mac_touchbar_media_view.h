@@ -13,8 +13,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace TouchBar {
 
 void SetupMediaViewTouchBar(
-	WId winId,
-	const QString &matchTitle,
+	rpl::producer<WId> winIds,
+	rpl::lifetime &lifetime,
 	not_null<Media::View::PlaybackControls::Delegate*> controlsDelegate,
 	rpl::producer<Media::Player::TrackState> trackState,
 	rpl::producer<Media::View::OverlayWidget::TouchBarItemType> display,

@@ -971,8 +971,8 @@ OverlayWidget::OverlayWidget()
 
 #ifdef Q_OS_MACOS
 	TouchBar::SetupMediaViewTouchBar(
-		_window->winId(),
-		tr::lng_mediaview_title(tr::now),
+		_window->winIdValue(),
+		lifetime(),
 		static_cast<PlaybackControls::Delegate*>(this),
 		_touchbarTrackState.events(),
 		_touchbarDisplay.events(),
