@@ -147,7 +147,9 @@ struct PickerScrubberItemsHolder {
 using Platform::Q2NSString;
 using Platform::Q2NSImage;
 
-NSImage *CreateNSImageFromEmoji(EmojiPtr emoji) {
+NSImage *CreateNSImageFromEmoji(
+		Ui::Emoji::SourceRenderer &renderer,
+		EmojiPtr emoji) {
 	auto image = QImage(
 		QSize(kIdealIconSize, kIdealIconSize) * style::DevicePixelRatio(),
 		QImage::Format_ARGB32_Premultiplied);
@@ -156,12 +158,7 @@ NSImage *CreateNSImageFromEmoji(EmojiPtr emoji) {
 	{
 		auto paint = QPainter(&image);
 		auto hq = PainterHighQualityEnabler(paint);
-		Ui::Emoji::Draw(
-			paint,
-			emoji,
-			Ui::Emoji::GetSizeTouchbar(),
-			0,
-			0);
+		renderer.draw(paint, emoji, image.width(), 0, 0);
 	}
 	return Q2NSImage(image);
 }
@@ -317,6 +314,7 @@ void AppendEmojiPacks(
 	ScrubberItemType _type;
 	std::shared_ptr<PickerScrubberItemsHolder> _itemsDataSource;
 	std::unique_ptr<PickerScrubberItem> _error;
+	Ui::Emoji::SourceRenderer _emojiRenderer;
 	DocumentId _lastPreviewedSticker;
 	Window::Controller *_controller;
 	History *_history;
@@ -373,6 +371,10 @@ void AppendEmojiPacks(
 				tr::lng_restricted_send_stickers_all(tr::now));
 		}
 	} else {
+		Ui::Emoji::Updated() | rpl::on_next([=] {
+			_emojiRenderer = {};
+			[scrubber reloadData];
+		}, _lifetime);
 		const auto kRight = ChatRestriction::SendOther;
 		if (const auto error = RestrictionToSend(_controller, kRight)) {
 			_error = std::make_unique<PickerScrubberItem>(
@@ -456,7 +458,9 @@ void AppendEmojiPacks(
 		NSScrubberImageItemView *itemView = [scrubber
 			makeItemWithIdentifier:kEmojiItemIdentifier
 			owner:self];
-		itemView.imageView.image = CreateNSImageFromEmoji(emoji);
+		itemView.imageView.image = CreateNSImageFromEmoji(
+			_emojiRenderer,
+			emoji);
 		return itemView;
 	} else {
 		NSScrubberTextItemView *itemView = [scrubber
