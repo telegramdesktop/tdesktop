@@ -206,7 +206,7 @@ void CheckForSwitchInlineButton(not_null<HistoryItem*> item) {
 
 [[nodiscard]] MTPPhotoSize FindDocumentThumbnail(const MTPDdocument &data) {
 	const auto area = [](const MTPPhotoSize &size) {
-		static constexpr auto kInvalid = 0;
+		static constexpr auto kInvalid = int64(0);
 		return size.match([](const MTPDphotoSizeEmpty &) {
 			return kInvalid;
 		}, [](const MTPDphotoStrippedSize &) {
@@ -214,7 +214,7 @@ void CheckForSwitchInlineButton(not_null<HistoryItem*> item) {
 		}, [](const MTPDphotoPathSize &) {
 			return kInvalid;
 		}, [](const auto &data) {
-			return (data.vw().v * data.vh().v);
+			return (int64(data.vw().v) * data.vh().v);
 		});
 	};
 	const auto thumbs = data.vthumbs();
@@ -232,12 +232,10 @@ void CheckForSwitchInlineButton(not_null<HistoryItem*> item) {
 		const MTPDdocument &data) {
 	const auto area = [](const MTPVideoSize &size) {
 		return size.match([](const MTPDvideoSize &data) {
-			return (data.vw().v * data.vh().v);
+			return (int64(data.vw().v) * data.vh().v);
 		}, [](const MTPDvideoSizeEmojiMarkup &) {
-			return 0;
-		}, [](const MTPDvideoSizeStickerMarkup &) {
-			return 0;
-		});
+			return int64(0);
+		}, [](const MTPDvideoSizeStickerMarkup &) { return int64(0); });
 	};
 	const auto thumbs = data.vvideo_thumbs();
 	if (!thumbs) {
@@ -4320,10 +4318,8 @@ void Session::photoApplyFields(
 	const auto progressive = [&] {
 		const auto area = [&](const MTPPhotoSize &size) {
 			return size.match([](const MTPDphotoSizeProgressive &data) {
-				return data.vw().v * data.vh().v;
-			}, [](const auto &) {
-				return 0;
-			});
+				return int64(data.vw().v) * data.vh().v;
+			}, [](const auto &) { return int64(0); });
 		};
 		const auto found = ranges::max_element(sizes, std::less<>(), area);
 		return (found == sizes.end()
@@ -4365,13 +4361,11 @@ void Session::photoApplyFields(
 		const auto area = [](const MTPVideoSize &size) {
 			return size.match([](const MTPDvideoSize &data) {
 				return (data.vsize().v > 0)
-					? (data.vw().v * data.vh().v)
-					: 0;
+					? (int64(data.vw().v) * data.vh().v)
+					: int64(0);
 			}, [](const MTPDvideoSizeEmojiMarkup &) {
-				return 0;
-			}, [](const MTPDvideoSizeStickerMarkup &) {
-				return 0;
-			});
+				return int64(0);
+			}, [](const MTPDvideoSizeStickerMarkup &) { return int64(0); });
 		};
 		const auto type = [](const MTPVideoSize &size) {
 			return size.match([](const MTPDvideoSize &data) {
