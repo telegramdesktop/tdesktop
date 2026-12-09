@@ -19,17 +19,19 @@ EmojiImageLoader::EmojiImageLoader(crl::weak_on_queue<EmojiImageLoader> weak)
 
 void EmojiImageLoader::init(
 		std::shared_ptr<UniversalImages> images,
-		bool largeEnabled) {
+		[[maybe_unused]] bool largeEnabled,
+		Fn<void()> onLoaded) {
 	Expects(images != nullptr);
 
 	_images = std::move(images);
-	if (largeEnabled) {
-		_images->ensureLoaded();
-	}
+	_onLoaded = std::move(onLoaded);
 }
 
 QImage EmojiImageLoader::prepare(EmojiPtr emoji) const {
 	const auto loaded = _images->ensureLoaded();
+	if (loaded && _onLoaded) {
+		_onLoaded();
+	}
 	const auto factor = style::DevicePixelRatio();
 	const auto side = st::largeEmojiSize + 2 * st::largeEmojiOutline;
 	auto tinted = QImage(
@@ -90,6 +92,9 @@ QImage EmojiImageLoader::prepareWithoutOutline(EmojiPtr emoji) const {
 	if (!_images->ensureLoaded()) {
 		return QImage();
 	}
+	if (_onLoaded) {
+		_onLoaded();
+	}
 	const auto factor = style::DevicePixelRatio();
 	auto result = QImage(
 		QSize(st::largeEmojiSize, st::largeEmojiSize) * factor,
@@ -103,10 +108,15 @@ QImage EmojiImageLoader::prepareWithoutOutline(EmojiPtr emoji) const {
 }
 
 void EmojiImageLoader::switchTo(std::shared_ptr<UniversalImages> images) {
+	Expects(images != nullptr);
+
 	_images = std::move(images);
 }
 
 auto EmojiImageLoader::releaseImages() -> std::shared_ptr<UniversalImages> {
+	if (!_images) {
+		return nullptr;
+	}
 	return std::exchange(
 		_images,
 		std::make_shared<UniversalImages>(_images->id()));

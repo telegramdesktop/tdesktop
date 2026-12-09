@@ -81,6 +81,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/notifications_manager.h"
 #include "window/themes/window_theme.h"
 #include "ui/widgets/tooltip.h"
+#include "ui/emoji_config.h"
 #include "ui/gl/gl_detection.h"
 #include "ui/text/text_options.h"
 #include "ui/effects/spoiler_mess.h"
@@ -266,6 +267,7 @@ void Application::closeAdditionalWindows() {
 }
 
 Application::~Application() {
+	_clearEmojiImageLoaderTimer.cancel();
 	if (_savedWindows) {
 		_savedWindows->writeNow();
 	}
@@ -356,7 +358,7 @@ void Application::run() {
 	Ui::InitTextOptions();
 	Ui::StartCachedCorners();
 	Ui::Emoji::Init();
-	Ui::PreloadTextSpoilerMask(_lifetime);
+	Ui::RegisterSpoilerTasksLifetime(_lifetime);
 	startShortcuts();
 	startEmojiImageLoader();
 	startSystemDarkModeViewer();
@@ -702,17 +704,18 @@ void Application::activate() {
 auto Application::prepareEmojiSourceImages()
 -> std::shared_ptr<Ui::Emoji::UniversalImages> {
 	const auto &images = Ui::Emoji::SourceImages();
-	if (settings().largeEmoji()) {
-		return images;
-	}
 	Ui::Emoji::ClearSourceImages(images);
 	return std::make_shared<Ui::Emoji::UniversalImages>(images->id());
 }
 
 void Application::clearEmojiSourceImages() {
-	_emojiImageLoader.with([](Stickers::EmojiImageLoader &loader) {
-		crl::on_main([images = loader.releaseImages()]{
-			Ui::Emoji::ClearSourceImages(images);
+	_clearEmojiImageLoaderTimer.cancel();
+	const auto weak = base::make_weak(this);
+	_emojiImageLoader.with([weak](Stickers::EmojiImageLoader &loader) {
+		crl::on_main(weak, [images = loader.releaseImages()] {
+			if (Core::IsAppLaunched()) {
+				Ui::Emoji::ClearSourceImages(images);
+			}
 		});
 	});
 }
@@ -1005,21 +1008,26 @@ void Application::startLocalStorage() {
 }
 
 void Application::startEmojiImageLoader() {
+	const auto weak = base::make_weak(this);
+	auto onLoaded = [weak] {
+		crl::on_main(weak, [=] {
+			if (Core::IsAppLaunched()) {
+				weak->_clearEmojiImageLoaderTimer.callOnce(
+					kClearEmojiImageSourceTimeout);
+			}
+		});
+	};
 	_emojiImageLoader.with([
 		source = prepareEmojiSourceImages(),
-		large = settings().largeEmoji()
+		large = settings().largeEmoji(),
+		onLoaded = std::move(onLoaded)
 	](Stickers::EmojiImageLoader &loader) mutable {
-		loader.init(std::move(source), large);
+		loader.init(std::move(source), large, std::move(onLoaded));
 	});
 
 	settings().largeEmojiChanges(
-	) | rpl::on_next([=](bool large) {
-		if (large) {
-			_clearEmojiImageLoaderTimer.cancel();
-		} else {
-			_clearEmojiImageLoaderTimer.callOnce(
-				kClearEmojiImageSourceTimeout);
-		}
+	) | rpl::on_next([=] {
+		_clearEmojiImageLoaderTimer.callOnce(kClearEmojiImageSourceTimeout);
 	}, _lifetime);
 
 	Ui::Emoji::Updated(
@@ -1029,6 +1037,7 @@ void Application::startEmojiImageLoader() {
 		](Stickers::EmojiImageLoader &loader) mutable {
 			loader.switchTo(std::move(source));
 		});
+		_clearEmojiImageLoaderTimer.callOnce(kClearEmojiImageSourceTimeout);
 	}, _lifetime);
 }
 

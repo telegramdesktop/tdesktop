@@ -20,7 +20,8 @@ public:
 
 	void init(
 		std::shared_ptr<UniversalImages> images,
-		bool largeEnabled);
+		bool largeEnabled,
+		Fn<void()> onLoaded = nullptr);
 
 	[[nodiscard]] QImage prepare(EmojiPtr emoji) const;
 	[[nodiscard]] QImage prepareWithoutOutline(EmojiPtr emoji) const;
@@ -30,6 +31,7 @@ public:
 private:
 	crl::weak_on_queue<EmojiImageLoader> _weak;
 	std::shared_ptr<UniversalImages> _images;
+	Fn<void()> _onLoaded;
 
 };
 
