@@ -52,7 +52,7 @@ void ChannelOwnershipTransfer::start() {
 		_peer->input(),
 		MTP_inputUserEmpty(),
 		MTP_inputCheckPasswordEmpty()
-	)).fail([=](const MTP::Error &error) {
+	)).fail(crl::guard(this, [=](const MTP::Error &error) {
 		const auto &type = error.type();
 		if (handleTransferPasswordError(type)) {
 			return;
@@ -73,7 +73,7 @@ void ChannelOwnershipTransfer::start() {
 			.confirmed = callback,
 			.confirmText = tr::lng_rights_transfer_sure(),
 		}));
-	}).send();
+	})).send();
 }
 
 void ChannelOwnershipTransfer::requestPassword() {
@@ -103,7 +103,7 @@ void ChannelOwnershipTransfer::sendRequest(
 		_peer->input(),
 		_selectedUser->inputUser(),
 		result.result
-	)).done([=](const MTPUpdates &result) {
+	)).done(crl::guard(this, [=](const MTPUpdates &result) {
 		api->applyUpdates(result);
 		const auto currentShow = box ? box->uiShow() : _show;
 		currentShow->showToast(
@@ -116,7 +116,7 @@ void ChannelOwnershipTransfer::sendRequest(
 		if (_onSuccess) {
 			_onSuccess(currentShow);
 		}
-	}).fail([=](const MTP::Error &error) {
+	})).fail(crl::guard(this, [=](const MTP::Error &error) {
 		if (box && box->handleCustomCheckError(error)) {
 			return;
 		}
@@ -143,5 +143,5 @@ void ChannelOwnershipTransfer::sendRequest(
 		if (box) {
 			box->closeBox();
 		}
-	}).handleFloodErrors().send();
+	})).handleFloodErrors().send();
 }
