@@ -815,7 +815,7 @@ bool SecretWidget::searchInChatEmbedded(
 }
 
 Dialogs::RowDescriptor SecretWidget::activeChat() const {
-	const auto messageId = _lastShownAt
+	const auto messageId = _lastShownAt.peer
 		? _lastShownAt
 		: FullMsgId(_peer->id, ShowAtUnreadMsgId);
 	return { _history, messageId };
