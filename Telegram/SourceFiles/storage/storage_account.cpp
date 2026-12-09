@@ -939,6 +939,9 @@ void Account::reset() {
 	_prefs.clear();
 	_prefsChanged = false;
 	_writePrefsTimer.cancel();
+	_trustedPeers.clear();
+	_trustedPayPerMessage.clear();
+	_trustedPeersRead = false;
 	_recentStickersKeyOld = 0;
 	_installedStickersKey = 0;
 	_featuredStickersKey = 0;
