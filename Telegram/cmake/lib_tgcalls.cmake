@@ -89,6 +89,24 @@ PRIVATE
     v2/VideoStatsLog.cpp
     v2/VideoStatsLog.h
 
+    # AV1
+    av1/Av1DeviceGate.cpp
+    av1/Av1DeviceGate.h
+    av1/Av1EncoderFallback.cpp
+    av1/Av1EncoderFallback.h
+    av1/Av1Obu.cpp
+    av1/Av1Obu.h
+    av1/Av1SendCodec.cpp
+    av1/Av1SendCodec.h
+    av1/Av1TopLayerFactory.cpp
+    av1/Av1TopLayerFactory.h
+    av1/Av1TopStreamEncoder.cpp
+    av1/Av1TopStreamEncoder.h
+    av1/Av1VideoCodecFactories.cpp
+    av1/Av1VideoCodecFactories.h
+    av1/SvtAv1Encoder.cpp
+    av1/SvtAv1Encoder.h
+
     # Desktop capturer
     desktop_capturer/DesktopCaptureSource.h
     desktop_capturer/DesktopCaptureSource.cpp
@@ -139,6 +157,8 @@ PRIVATE
     platform/android/VideoCapturerInterfaceImpl.h
 
     # iOS / macOS
+    platform/darwin/Av1VideoToolboxDecoder.cpp
+    platform/darwin/Av1VideoToolboxDecoder.h
     platform/darwin/CustomSimulcastEncoderAdapter.cpp
     platform/darwin/CustomSimulcastEncoderAdapter.h
     platform/darwin/DarwinInterface.h
@@ -168,6 +188,8 @@ PRIVATE
     platform/darwin/TGRTCDefaultVideoDecoderFactory.mm
     platform/darwin/TGRTCDefaultVideoEncoderFactory.h
     platform/darwin/TGRTCDefaultVideoEncoderFactory.mm
+    platform/darwin/TGRTCVideoDecoderAV1.h
+    platform/darwin/TGRTCVideoDecoderAV1.mm
     platform/darwin/TGRTCVideoDecoderH264.h
     platform/darwin/TGRTCVideoDecoderH264.mm
     platform/darwin/TGRTCVideoDecoderH265.h
@@ -240,6 +262,8 @@ PRIVATE
     RTC_ENABLE_H265
     RTC_ENABLE_VP9
     TGCALLS_ENABLE_OPUS_DRED
+    TGCALLS_ENABLE_AV1=1
+    TGCALLS_AV1_DECODE_ONLY=1
 )
 
 if (APPLE)

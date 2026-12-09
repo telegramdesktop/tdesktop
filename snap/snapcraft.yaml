@@ -619,7 +619,7 @@ parts:
   webrtc:
     source: https://github.com/desktop-app/tg_owt.git
     source-depth: 1
-    source-commit: 3c0cd50d09e268004a9b83702692760da415e3e4
+    source-commit: b0f60203a4348eb4062346a18276170a499f9234
     plugin: cmake
     build-environment:
       - CXXFLAGS: ${CXXFLAGS:+$CXXFLAGS }-include /usr/include/c++/$(c++ -dumpversion)/math.h
@@ -634,6 +634,7 @@ parts:
       - -DCMAKE_INSTALL_PREFIX=/usr
     prime: [-./*]
     after:
+      - dav1d
       - ffmpeg
       - mozjpeg
       - opus

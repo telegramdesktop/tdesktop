@@ -61,7 +61,7 @@ jobs:
       CMAKE_BUILD_PARALLEL_LEVEL: ""
       CMAKE_PREFIX_PATH: "/opt/homebrew/opt/ffmpeg@6:/opt/homebrew/opt/openal-soft"
       TDE2E: "51743dfd01dff6179e2d8f7095729caa4e2222e9"
-      WEBRTC: "3c0cd50d09e268004a9b83702692760da415e3e4"
+      WEBRTC: "b0f60203a4348eb4062346a18276170a499f9234"
       TLOTTIE: "92df98dc209bc39b1e567ec74a8c86a0af5239de"
       WALLET_ENGINE: "e59e0d89d7ee90c388bf36e3334c5b276f396697"
       TINYASR: "e034289132667fa8e87dd8d474a4dc59d447b2dc"
@@ -87,7 +87,7 @@ jobs:
 
       - name: First set up.
         run: |
-          libs="ffmpeg@6 jpeg-xl libavif libheif minizip openal-soft openh264 openssl opus qtbase qtimageformats qtshadertools qtsvg xz"
+          libs="dav1d ffmpeg@6 jpeg-xl libavif libheif minizip openal-soft openh264 openssl opus qtbase qtimageformats qtshadertools qtsvg xz"
           brew update
           brew upgrade || true
           brew install autoconf automake boost cmake libtool ninja pkg-config python $libs
