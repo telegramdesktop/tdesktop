@@ -939,8 +939,10 @@ EOF
 
 FROM builder AS boost
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
-curl -sSL https://archives.boost.io/release/1.90.0/source/boost_1_90_0.tar.gz | tar -xz
-cd boost_*
+curl -fL -o boost_1_92_0.tar.gz https://archives.boost.io/release/1.92.0/source/boost_1_92_0.tar.gz
+echo "c4a3b310ddd2472416e091067166b0713be97c63f38c212c484ada022fd296ce  boost_1_92_0.tar.gz" | sha256sum -c -
+tar -xf boost_1_92_0.tar.gz
+cd boost_1_92_0
 ./bootstrap.sh --prefix=/usr/src/boost-cache/usr/local --with-libraries=regex
 ./b2 release link=static cflags="$CFLAGS" cxxflags="$CXXFLAGS" linkflags="$LDFLAGS" -j$(nproc) install
 cd ..

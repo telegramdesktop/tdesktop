@@ -1209,7 +1209,7 @@ win:
 """)
 
 stage('regex', """
-    git clone -b boost-1.83.0 https://github.com/boostorg/regex.git
+    git clone -b boost-1.92.0 https://github.com/boostorg/regex.git
 """)
 
 stage('ffmpeg', """
