@@ -126,6 +126,7 @@ PRIVATE
     desktop-app::external_auto_updates
     desktop-app::external_openssl
     desktop-app::external_openal
+    desktop-app::external_opus
     desktop-app::external_tinyasr
     desktop-app::external_tinylid
     desktop-app::external_wallet_engine
