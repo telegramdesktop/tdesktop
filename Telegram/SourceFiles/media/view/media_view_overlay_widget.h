@@ -137,6 +137,9 @@ public:
 
 	void clearSession();
 
+	[[nodiscard]] bool canRelease() const;
+	void setCanReleaseCallback(Fn<void()> callback);
+
 	[[nodiscard]] ShownMediaState shownMedia() const;
 	[[nodiscard]] rpl::producer<ShownMediaState> shownMediaChanges() const;
 
@@ -293,7 +296,9 @@ private:
 	void playbackResumeOnCall();
 	void playbackPauseMusic();
 	void switchToPip();
+	void clearPip();
 	void pipClosing();
+	void checkCanRelease();
 	[[nodiscard]] ShownMediaState computeShownMedia() const;
 	[[nodiscard]] int topNotchSkip() const;
 	[[nodiscard]] std::shared_ptr<ChatHelpers::Show> uiShow();
@@ -965,6 +970,7 @@ private:
 	Data::CloudTheme _themeCloudData;
 
 	std::unique_ptr<Ui::RpWidget> _hideWorkaround;
+	Fn<void()> _canReleaseCallback;
 
 };
 

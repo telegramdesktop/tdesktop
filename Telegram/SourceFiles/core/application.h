@@ -397,7 +397,9 @@ private:
 	void startDomain();
 	void startEmojiImageLoader();
 	void startSystemDarkModeViewer();
-	void startMediaView();
+	[[nodiscard]] not_null<Media::View::OverlayWidget*> ensureMediaView();
+	void scheduleMediaViewRelease();
+	void releaseMediaViewIfIdle();
 	void startTray();
 
 	void createTray();
@@ -475,6 +477,8 @@ private:
 	bool _lastTouchProcessed = false;
 
 	std::unique_ptr<Media::View::OverlayWidget> _mediaView;
+	rpl::event_stream<Media::View::ShownMediaState> _mediaViewShownChanges;
+	base::Timer _mediaViewReleaseTimer;
 	const std::unique_ptr<Lang::Instance> _langpack;
 	const std::unique_ptr<Lang::CloudManager> _langCloudManager;
 	const std::unique_ptr<ChatHelpers::EmojiKeywords> _emojiKeywords;

@@ -3220,10 +3220,34 @@ void OverlayWidget::clearSession() {
 }
 
 OverlayWidget::~OverlayWidget() {
+	_canReleaseCallback = nullptr;
 	clearSession();
 
 	// Otherwise dropdownHidden() may be called from the destructor.
 	_dropdown.destroy();
+}
+
+bool OverlayWidget::canRelease() const {
+	return isHidden() && !_pip && !_retireProtectedWindow;
+}
+
+void OverlayWidget::setCanReleaseCallback(Fn<void()> callback) {
+	_canReleaseCallback = std::move(callback);
+}
+
+void OverlayWidget::clearPip() {
+	if (!_pip) {
+		return;
+	}
+	pipClosing();
+	_pip = nullptr;
+	checkCanRelease();
+}
+
+void OverlayWidget::checkCanRelease() {
+	if (canRelease() && _canReleaseCallback) {
+		_canReleaseCallback();
+	}
 }
 
 void OverlayWidget::assignMediaPointer(DocumentData *document) {
@@ -5351,8 +5375,7 @@ bool OverlayWidget::initStreaming(const StartStreaming &startStreaming) {
 		&& (_pip->wrapped.shared().get()
 			== _streamed->instance.shared().get());
 	if (startStreaming.continueStreaming) {
-		pipClosing();
-		_pip = nullptr;
+		clearPip();
 	}
 	if (!continuing
 		|| (!_streamed->instance.player().active()
@@ -5412,8 +5435,7 @@ void OverlayWidget::startStreamingPlayer(
 			return;
 		}
 	} else if (!player.paused() && !player.finished() && !player.failed()) {
-		pipClosing();
-		_pip = nullptr;
+		clearPip();
 	} else if (_pip && _streamed->withSound) {
 		return;
 	}
@@ -6007,10 +6029,7 @@ void OverlayWidget::startStreamingAt(
 		options.speed = _stories
 			? 1.
 			: Core::App().settings().videoPlaybackSpeed();
-		if (_pip) {
-			pipClosing();
-			_pip = nullptr;
-		}
+		clearPip();
 	}
 	if (_speedBoostActive) {
 		options.speed = _speedBoostSpeed;
@@ -6244,8 +6263,7 @@ void OverlayWidget::switchToPip() {
 		_screenshotProtected,
 		closeAndContinue,
 		[=] {
-			pipClosing();
-			_pip = nullptr;
+			clearPip();
 		});
 
 	if (const auto raw = _message) {
@@ -6253,16 +6271,14 @@ void OverlayWidget::switchToPip() {
 		) | rpl::filter([=](not_null<const HistoryItem*> item) {
 			return (raw == item);
 		}) | rpl::on_next([=] {
-			pipClosing();
-			_pip = nullptr;
+			clearPip();
 		}, _pip->lifetime);
 	}
 	Core::App().passcodeLockChanges(
 	) | rpl::filter(
 		rpl::mappers::_1
 	) | rpl::on_next([=] {
-		pipClosing();
-		_pip = nullptr;
+		clearPip();
 	}, _pip->lifetime);
 	_pipShown = computeShownMedia().window;
 
@@ -9489,6 +9505,7 @@ void OverlayWidget::clearAfterHide() {
 	_themeApply.destroyDelayed();
 	_themeCancel.destroyDelayed();
 	_themeShare.destroyDelayed();
+	checkCanRelease();
 }
 
 void OverlayWidget::receiveMouse() {

@@ -126,6 +126,7 @@ namespace {
 constexpr auto kQuitPreventTimeoutMs = crl::time(1500);
 constexpr auto kAutoLockTimeoutLateMs = crl::time(3000);
 constexpr auto kClearEmojiImageSourceTimeout = 10 * crl::time(1000);
+constexpr auto kMediaViewReleaseTimeout = 5 * crl::time(1000);
 
 LaunchState GlobalLaunchState/* = LaunchState::Running*/;
 
@@ -188,6 +189,7 @@ Application::Application()
 , _calls(std::make_unique<Calls::Instance>())
 , _iv(std::make_unique<Iv::Instance>(
 	Ui::CreateChild<Iv::DelegateImpl>(this)))
+, _mediaViewReleaseTimer([=] { releaseMediaViewIfIdle(); })
 , _langpack(std::make_unique<Lang::Instance>())
 , _langCloudManager(std::make_unique<Lang::CloudManager>(langpack()))
 , _emojiKeywords(std::make_unique<ChatHelpers::EmojiKeywords>())
@@ -267,6 +269,7 @@ void Application::closeAdditionalWindows() {
 }
 
 Application::~Application() {
+	_mediaViewReleaseTimer.cancel();
 	_clearEmojiImageLoaderTimer.cancel();
 	if (_savedWindows) {
 		_savedWindows->writeNow();
@@ -457,8 +460,6 @@ void Application::run() {
 
 	_lastActivePrimaryWindow->firstShow();
 
-	startMediaView();
-
 	DEBUG_LOG(("Application Info: showing."));
 	_lastActivePrimaryWindow->finishFirstShow();
 
@@ -479,8 +480,8 @@ void Application::run() {
 
 	_openInMediaViewRequests.events(
 	) | rpl::on_next([=](Media::View::OpenRequest &&request) {
-		if (_mediaView && !passcodeLocked()) {
-			_mediaView->show(std::move(request));
+		if (!passcodeLocked()) {
+			ensureMediaView()->show(std::move(request));
 		}
 	}, _lifetime);
 	{
@@ -619,27 +620,45 @@ void Application::processCreatedWindow(
 	) | rpl::start_to_stream(_openInMediaViewRequests, window->lifetime());
 }
 
-void Application::startMediaView() {
-#ifdef Q_OS_MACOS
-	// On macOS we create some windows async, otherwise they're
-	// added to the Dock Menu as a visible window and are removed
-	// only after first show and then hide.
-	InvokeQueued(this, [=] {
+not_null<Media::View::OverlayWidget*> Application::ensureMediaView() {
+	_mediaViewReleaseTimer.cancel();
+	if (!_mediaView) {
+#ifdef Q_OS_WIN
+		if (_lastActivePrimaryWindow) {
+			const auto current = _lastActivePrimaryWindow->widget()->geometry();
+			_mediaView = std::make_unique<Media::View::OverlayWidget>();
+			_lastActivePrimaryWindow->widget()->Ui::RpWidget::setGeometry(current);
+		} else {
+			_mediaView = std::make_unique<Media::View::OverlayWidget>();
+		}
+#else // Q_OS_WIN
 		_mediaView = std::make_unique<Media::View::OverlayWidget>();
+#endif // Q_OS_WIN
 		_mediaView->setSystemMediaControls(_mediaControlsManager.get());
-	});
-#elif defined Q_OS_WIN // Q_OS_MACOS || Q_OS_WIN
-	// On Windows we needed such hack for the main window, otherwise
-	// somewhere inside the media viewer creating code its geometry
-	// was broken / lost to some invalid values.
-	const auto current = _lastActivePrimaryWindow->widget()->geometry();
-	_mediaView = std::make_unique<Media::View::OverlayWidget>();
-	_mediaView->setSystemMediaControls(_mediaControlsManager.get());
-	_lastActivePrimaryWindow->widget()->Ui::RpWidget::setGeometry(current);
-#else
-	_mediaView = std::make_unique<Media::View::OverlayWidget>();
-	_mediaView->setSystemMediaControls(_mediaControlsManager.get());
-#endif // Q_OS_MACOS || Q_OS_WIN
+		_mediaView->shownMediaChanges(
+		) | rpl::on_next([=](Media::View::ShownMediaState &&state) {
+			_mediaViewShownChanges.fire(std::move(state));
+		}, _mediaView->lifetime());
+		_mediaView->setCanReleaseCallback([=] {
+			scheduleMediaViewRelease();
+		});
+	}
+	return _mediaView.get();
+}
+
+void Application::scheduleMediaViewRelease() {
+	if (_mediaView && _mediaView->canRelease()) {
+		_mediaViewReleaseTimer.callOnce(kMediaViewReleaseTimeout);
+	} else {
+		_mediaViewReleaseTimer.cancel();
+	}
+}
+
+void Application::releaseMediaViewIfIdle() {
+	_mediaViewReleaseTimer.cancel();
+	if (_mediaView && _mediaView->canRelease()) {
+		_mediaView = nullptr;
+	}
 }
 
 void Application::startTray() {
@@ -746,10 +765,7 @@ Media::View::ShownMediaState Application::mediaViewShown() const {
 
 auto Application::mediaViewShownChanges() const
 -> rpl::producer<Media::View::ShownMediaState> {
-	if (!_mediaView) {
-		return rpl::never<Media::View::ShownMediaState>();
-	}
-	return _mediaView->shownMediaChanges();
+	return _mediaViewShownChanges.events();
 }
 
 bool Application::eventFilter(QObject *object, QEvent *e) {
@@ -1154,6 +1170,7 @@ void Application::handleAppDeactivated() {
 		session->updates().updateOnline();
 	}
 	Ui::Tooltip::Hide();
+	releaseMediaViewIfIdle();
 }
 
 rpl::producer<bool> Application::appDeactivatedValue() const {
