@@ -2063,6 +2063,8 @@ PRIVATE
     platform/mac/touchbar/items/mac_formatter_item.mm
     platform/mac/touchbar/items/mac_pinned_chats_item.h
     platform/mac/touchbar/items/mac_pinned_chats_item.mm
+    platform/mac/touchbar/items/mac_touchbar_emoji_images.h
+    platform/mac/touchbar/items/mac_touchbar_emoji_images.mm
     platform/mac/touchbar/items/mac_scrubber_item.h
     platform/mac/touchbar/items/mac_scrubber_item.mm
     platform/mac/touchbar/mac_touchbar_audio.h

@@ -9,32 +9,33 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_common.h"
 #include "api/api_sending.h"
-#include "base/call_delayed.h"
 #include "base/platform/mac/base_utilities_mac.h"
-#include "ui/boxes/confirm_box.h"
-#include "ui/painter.h"
 #include "chat_helpers/emoji_list_widget.h"
-#include "core/sandbox.h"
 #include "core/application.h"
 #include "core/core_settings.h"
+#include "core/sandbox.h"
+#include "data/stickers/data_stickers.h"
 #include "data/data_chat_participant_status.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_file_origin.h"
 #include "data/data_forum_topic.h"
 #include "data/data_session.h"
-#include "data/stickers/data_stickers.h"
 #include "history/history.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "platform/mac/touchbar/items/mac_touchbar_emoji_images.h"
 #include "platform/mac/touchbar/mac_touchbar_common.h"
-#include "styles/style_basic.h"
-#include "styles/style_settings.h"
-#include "styles/style_settings_premium.h"
+#include "ui/boxes/confirm_box.h"
 #include "ui/widgets/fields/input_field.h"
+#include "ui/painter.h"
 #include "window/section_widget.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
+
+#include "styles/style_basic.h"
+#include "styles/style_settings.h"
+#include "styles/style_settings_premium.h"
 
 #import <AppKit/NSCustomTouchBarItem.h>
 #import <AppKit/NSGestureRecognizer.h>
@@ -56,7 +57,6 @@ using TouchBar::CreateNSImageFromStyleIcon;
 namespace {
 
 //https://developer.apple.com/design/human-interface-guidelines/macos/touch-bar/touch-bar-icons-and-images/
-constexpr auto kIdealIconSize = 36;
 constexpr auto kSegmentIconSize = 25;
 constexpr auto kSegmentSize = 92;
 
@@ -118,22 +118,6 @@ struct PickerScrubberItemsHolder {
 
 using Platform::Q2NSString;
 using Platform::Q2NSImage;
-
-NSImage *CreateNSImageFromEmoji(
-		Ui::Emoji::SourceRenderer &renderer,
-		EmojiPtr emoji) {
-	auto image = QImage(
-		QSize(kIdealIconSize, kIdealIconSize) * style::DevicePixelRatio(),
-		QImage::Format_ARGB32_Premultiplied);
-	image.setDevicePixelRatio(style::DevicePixelRatio());
-	image.fill(Qt::black);
-	{
-		auto paint = QPainter(&image);
-		auto hq = PainterHighQualityEnabler(paint);
-		renderer.draw(paint, emoji, image.width(), 0, 0);
-	}
-	return Q2NSImage(image);
-}
 
 auto ActiveChat(not_null<Window::Controller*> controller) {
 	if (const auto sessionController = controller->sessionController()) {
@@ -328,7 +312,7 @@ void AppendEmojiPacks(
 	ScrubberItemType _type;
 	std::shared_ptr<PickerScrubberItemsHolder> _itemsDataSource;
 	std::unique_ptr<PickerScrubberItem> _error;
-	Ui::Emoji::SourceRenderer _emojiRenderer;
+	TouchBarEmojiImages *_emojiImages;
 	NSCache *_thumbnails;
 	DocumentId _lastPreviewedSticker;
 	Window::Controller *_controller;
@@ -388,8 +372,10 @@ void AppendEmojiPacks(
 				tr::lng_restricted_send_stickers_all(tr::now));
 		}
 	} else {
+		_emojiImages = [[TouchBarEmojiImages alloc] init];
 		Ui::Emoji::Updated() | rpl::on_next([=] {
-			_emojiRenderer = {};
+			[_emojiImages release];
+			_emojiImages = [[TouchBarEmojiImages alloc] init];
 			[scrubber reloadData];
 		}, _lifetime);
 		const auto kRight = ChatRestriction::SendOther;
@@ -405,6 +391,7 @@ void AppendEmojiPacks(
 }
 
 - (void)dealloc {
+	[_emojiImages release];
 	[_thumbnails release];
 	[super dealloc];
 }
@@ -479,9 +466,7 @@ void AppendEmojiPacks(
 		NSScrubberImageItemView *itemView = [scrubber
 			makeItemWithIdentifier:kEmojiItemIdentifier
 			owner:self];
-		itemView.imageView.image = CreateNSImageFromEmoji(
-			_emojiRenderer,
-			emoji);
+		[_emojiImages show:emoji inView:itemView.imageView];
 		return itemView;
 	} else {
 		NSScrubberTextItemView *itemView = [scrubber
