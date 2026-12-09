@@ -971,6 +971,7 @@ private:
 
 	std::unique_ptr<Ui::RpWidget> _hideWorkaround;
 	Fn<void()> _canReleaseCallback;
+	bool _fileDialogShown = false;
 
 };
 

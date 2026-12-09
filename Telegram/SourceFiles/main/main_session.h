@@ -257,6 +257,7 @@ public:
 	void addWindow(not_null<Window::SessionController*> controller);
 	void ensureStoredDataLoaded();
 	void ensureSpellcheckerStarted();
+	void unloadIdleData();
 	[[nodiscard]] auto windows() const
 		-> const base::flat_set<not_null<Window::SessionController*>> &;
 	[[nodiscard]] rpl::producer<> windowAdded() const;
@@ -385,6 +386,7 @@ private:
 	base::flat_set<not_null<Window::SessionController*>> _windows;
 	rpl::event_stream<> _windowAdded;
 	base::Timer _saveSettingsTimer;
+	base::Timer _idleUnloadTimer;
 
 	rpl::variable<FreezeInfo> _frozen;
 

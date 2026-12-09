@@ -3228,7 +3228,12 @@ OverlayWidget::~OverlayWidget() {
 }
 
 bool OverlayWidget::canRelease() const {
-	return isHidden() && !_pip && !_retireProtectedWindow;
+	return isHidden()
+		&& !_pip
+		&& !_retireProtectedWindow
+		&& !_fileDialogShown
+		&& !_hideWorkaround
+		&& (!_layerBg || !_layerBg->topShownLayer());
 }
 
 void OverlayWidget::setCanReleaseCallback(Fn<void()> callback) {
@@ -3530,7 +3535,11 @@ void OverlayWidget::toMessage() {
 }
 
 void OverlayWidget::notifyFileDialogShown(bool shown) {
+	_fileDialogShown = shown;
 	_helper->notifyFileDialogShown(shown);
+	if (!shown) {
+		checkCanRelease();
+	}
 }
 
 void OverlayWidget::saveAs() {

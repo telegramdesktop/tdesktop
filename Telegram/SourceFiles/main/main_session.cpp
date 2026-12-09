@@ -35,6 +35,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/stickers/data_stickers.h"
 #include "data/data_changes.h"
 #include "data/data_download_manager.h"
+#include "data/data_histories.h"
 #include "data/data_session.h"
 #include "data/data_stories.h"
 #include "data/data_story_drafts.h"
@@ -72,10 +73,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "chat_helpers/spellchecker_common.h"
 
+#ifdef Q_OS_MACOS
+#include <malloc/malloc.h>
+#endif // Q_OS_MACOS
+
 namespace Main {
 namespace {
 
 constexpr auto kTmpPasswordReserveTime = TimeId(10);
+constexpr auto kIdleAccountUnloadTimeout = 120 * crl::time(1000);
 
 [[nodiscard]] QString ValidatedInternalLinksDomain(
 		not_null<const Session*> session) {
@@ -187,7 +193,8 @@ Session::Session(
 , _cachedReactionIconFactory(std::make_unique<ReactionIconFactory>())
 , _supportHelper(Support::Helper::Create(this))
 , _fastButtonsBots(std::make_unique<Support::FastButtonsBots>(this))
-, _saveSettingsTimer([=] { saveSettings(); }) {
+, _saveSettingsTimer([=] { saveSettings(); })
+, _idleUnloadTimer([=] { unloadIdleData(); }) {
 	Expects(_settings != nullptr);
 
 	_api->requestTermsUpdate();
@@ -596,12 +603,26 @@ void Session::ensureSpellcheckerStarted() {
 	Spellchecker::Start(this);
 }
 
+void Session::unloadIdleData() {
+	if (!_windows.empty() || uploadsInProgress()) {
+		return;
+	}
+	_idleUnloadTimer.cancel();
+	_data->unloadAllHeavyViewParts();
+	_data->histories().unloadAll();
+#ifdef Q_OS_MACOS
+	malloc_zone_pressure_relief(nullptr, 0);
+#endif // Q_OS_MACOS
+}
+
 void Session::addWindow(not_null<Window::SessionController*> controller) {
+	_idleUnloadTimer.cancel();
 	_windows.emplace(controller);
 	controller->lifetime().add([=] {
 		_windows.remove(controller);
 		if (_windows.empty()) {
 			_data->unloadAllHeavyViewParts();
+			_idleUnloadTimer.callOnce(kIdleAccountUnloadTimeout);
 		}
 	});
 	scheduleStoredDataLoad();

@@ -400,6 +400,7 @@ private:
 	[[nodiscard]] not_null<Media::View::OverlayWidget*> ensureMediaView();
 	void scheduleMediaViewRelease();
 	void releaseMediaViewIfIdle();
+	void handleIdleCleanup();
 	void handleMemoryPressure();
 	void startTray();
 
@@ -502,6 +503,7 @@ private:
 
 	crl::time _shouldLockAt = 0;
 	base::Timer _autoLockTimer;
+	base::Timer _idleCleanupTimer;
 
 	QList<QUrl> _urlsToOpen;
 	std::optional<QPointer<QWidget>> _startUrlActivated;

@@ -132,6 +132,7 @@ constexpr auto kQuitPreventTimeoutMs = crl::time(1500);
 constexpr auto kAutoLockTimeoutLateMs = crl::time(3000);
 constexpr auto kClearEmojiImageSourceTimeout = 10 * crl::time(1000);
 constexpr auto kMediaViewReleaseTimeout = 5 * crl::time(1000);
+constexpr auto kIdleCleanupTimeout = 120 * crl::time(1000);
 
 LaunchState GlobalLaunchState/* = LaunchState::Running*/;
 
@@ -201,7 +202,8 @@ Application::Application()
 , _speechCatalog(std::make_unique<Speech::Catalog>())
 , _tray(std::make_unique<Tray>())
 , _setupEmailLock(false)
-, _autoLockTimer([=] { checkAutoLock(); }) {
+, _autoLockTimer([=] { checkAutoLock(); })
+, _idleCleanupTimer([=] { handleIdleCleanup(); }) {
 	Ui::Integration::Set(&_private->uiIntegration);
 	_private->proxyRotation = std::make_unique<ProxyRotationManager>();
 
@@ -1162,6 +1164,7 @@ void Application::checkLocalTime() {
 }
 
 void Application::handleAppActivated() {
+	_idleCleanupTimer.cancel();
 	checkLocalTime();
 	if (_lastActiveWindow) {
 		_lastActiveWindow->updateIsActiveFocus();
@@ -1179,8 +1182,9 @@ void Application::handleAppDeactivated() {
 		session->updates().updateOnline();
 	}
 	Ui::Tooltip::Hide();
-	releaseMediaViewIfIdle();
+	scheduleMediaViewRelease();
 	clearEmojiSourceImages();
+	_idleCleanupTimer.callOnce(kIdleCleanupTimeout);
 	if (_domain) {
 		for (const auto &[index, account] : _domain->accounts()) {
 			if (const auto s = account->maybeSession()) {
@@ -1192,15 +1196,29 @@ void Application::handleAppDeactivated() {
 	}
 }
 
-void Application::handleMemoryPressure() {
+void Application::handleIdleCleanup() {
 	releaseMediaViewIfIdle();
+	Ui::Emoji::ClearUnusedCache();
+	Ui::Text::DefaultSpoilerCache()->reset();
+#ifdef Q_OS_MACOS
+	malloc_zone_pressure_relief(nullptr, 0);
+#endif // Q_OS_MACOS
+}
+
+void Application::handleMemoryPressure() {
+	_idleCleanupTimer.cancel();
+	scheduleMediaViewRelease();
 	clearEmojiSourceImages();
 	Ui::Emoji::ClearUnusedCache();
 	Ui::Text::DefaultSpoilerCache()->reset();
 	if (_domain) {
 		for (const auto &[index, account] : _domain->accounts()) {
 			if (const auto session = account->maybeSession()) {
-				session->data().unloadAllHeavyViewParts();
+				if (session->windows().empty()) {
+					session->unloadIdleData();
+				} else {
+					session->data().unloadAllHeavyViewParts();
+				}
 			}
 		}
 	}
