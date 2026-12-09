@@ -402,6 +402,17 @@ void AppendEmojiPacks(
 	return self;
 }
 
+- (void)invalidate {
+	NSScrubber *scrubber = (NSScrubber*)self.view;
+	scrubber.delegate = nil;
+	scrubber.dataSource = nil;
+	for (NSGestureRecognizer *gesture in scrubber.gestureRecognizers) {
+		gesture.target = nil;
+	}
+	_controller = nullptr;
+	_lifetime.destroy();
+}
+
 - (void)dealloc {
 	[_emojiImages release];
 	[_thumbnails release];
@@ -562,11 +573,13 @@ void AppendEmojiPacks(
 	Main::Session *_session;
 	std::shared_ptr<PickerScrubberItemsHolder> _itemsDataSource;
 
+	rpl::event_stream<> _invalidations;
 	rpl::lifetime _lifetime;
 }
 
 - (id)init:(not_null<Window::Controller*>)controller
-		identifier:(NSTouchBarItemIdentifier)identifier {
+		identifier:(NSTouchBarItemIdentifier)identifier
+		destroyEvent:(rpl::producer<>)switches {
 	self = [super initWithIdentifier:identifier];
 	if (!self) {
 		return nil;
@@ -611,7 +624,19 @@ void AppendEmojiPacks(
 
 
 	_itemsDataSource = std::make_shared<PickerScrubberItemsHolder>();
+	std::move(switches) | rpl::on_next([=] {
+		[self invalidate];
+	}, _lifetime);
 	return self;
+}
+
+- (void)invalidate {
+	_controller = nullptr;
+	[(NSSegmentedControl*)self.collapsedRepresentation setTarget:nil];
+	self.popoverTouchBar.delegate = nil;
+	_invalidations.fire({});
+	_lifetime.destroy();
+	[self dismissPopover:nil];
 }
 
 - (NSTouchBarItem*)touchBar:(NSTouchBar*)touchBar
@@ -632,6 +657,9 @@ void AppendEmojiPacks(
 			controller:_controller
 			items:_itemsDataSource] autorelease];
 		auto &lifetime = [item lifetime];
+		_invalidations.events() | rpl::on_next([=] {
+			[item invalidate];
+		}, lifetime);
 		[item closeRequests] | rpl::on_next([=] {
 			[self dismissPopover:nil];
 		}, lifetime);
@@ -640,10 +668,14 @@ void AppendEmojiPacks(
 		if (_itemsDataSource->emoji.empty()) {
 			[self updateEmoji];
 		}
-		return [[[PickerCustomTouchBarItem alloc]
+		auto *item = [[[PickerCustomTouchBarItem alloc]
 			init:(ScrubberItemType::Emoji)
 			controller:_controller
 			items:_itemsDataSource] autorelease];
+		_invalidations.events() | rpl::on_next([=] {
+			[item invalidate];
+		}, [item lifetime]);
+		return item;
 	}
 	return nil;
 }

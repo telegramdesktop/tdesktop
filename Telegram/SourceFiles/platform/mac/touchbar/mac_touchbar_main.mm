@@ -20,10 +20,14 @@ using namespace TouchBar::Main;
 
 #pragma mark - TouchBarMain
 
-@interface TouchBarMain()
+@interface TouchBarMain() <NSTouchBarDelegate>
 @end // @interface TouchBarMain
 
-@implementation TouchBarMain
+@implementation TouchBarMain {
+	Window::Controller *_controller;
+	rpl::producer<> _switches;
+	rpl::lifetime _lifetime;
+}
 
 - (id)init:(not_null<Window::Controller*>)controller
 		touchBarSwitches:(rpl::producer<>)touchBarSwitches {
@@ -32,22 +36,37 @@ using namespace TouchBar::Main;
 		return self;
 	}
 
-	auto *pin = [[[NSCustomTouchBarItem alloc]
-		initWithIdentifier:kPinnedPanelItemIdentifier] autorelease];
-	pin.view = [[[PinnedDialogsPanel alloc]
-		init:(&controller->sessionController()->session())
-		destroyEvent:std::move(touchBarSwitches)] autorelease];
-
-	auto *sticker = [[[StickerEmojiPopover alloc]
-		init:controller
-		identifier:kPopoverPickerItemIdentifier] autorelease];
-
-	auto *format = [[[TextFormatPopover alloc]
-		init:kPopoverInputItemIdentifier] autorelease];
-
-	self.templateItems = [NSSet setWithArray:@[pin, sticker, format]];
-
+	_controller = controller;
+	_switches = std::move(touchBarSwitches);
+	self.delegate = self;
+	rpl::duplicate(_switches) | rpl::on_next([=] {
+		self.delegate = nil;
+		_controller = nullptr;
+		self.defaultItemIdentifiers = @[];
+	}, _lifetime);
 	return self;
+}
+
+- (NSTouchBarItem*)touchBar:(NSTouchBar*)bar
+		makeItemForIdentifier:(NSTouchBarItemIdentifier)identifier {
+	if (!_controller || !_controller->sessionController()) {
+		return nil;
+	} else if ([identifier isEqual:kPinnedPanelItemIdentifier]) {
+		auto *item = [[[NSCustomTouchBarItem alloc]
+			initWithIdentifier:identifier] autorelease];
+		item.view = [[[PinnedDialogsPanel alloc]
+			init:(&_controller->sessionController()->session())
+			destroyEvent:rpl::duplicate(_switches)] autorelease];
+		return item;
+	} else if ([identifier isEqual:kPopoverPickerItemIdentifier]) {
+		return [[[StickerEmojiPopover alloc]
+			init:_controller
+			identifier:identifier
+			destroyEvent:rpl::duplicate(_switches)] autorelease];
+	} else if ([identifier isEqual:kPopoverInputItemIdentifier]) {
+		return [[[TextFormatPopover alloc] init:identifier] autorelease];
+	}
+	return nil;
 }
 
 @end // @implementation TouchBarMain

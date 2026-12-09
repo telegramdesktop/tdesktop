@@ -17,5 +17,6 @@ class Controller;
 API_AVAILABLE(macos(10.12.2))
 @interface StickerEmojiPopover : NSPopoverTouchBarItem<NSTouchBarDelegate>
 - (id)init:(not_null<Window::Controller*>)controller
-	identifier:(NSTouchBarItemIdentifier)identifier;
+	identifier:(NSTouchBarItemIdentifier)identifier
+	destroyEvent:(rpl::producer<>)switches;
 @end

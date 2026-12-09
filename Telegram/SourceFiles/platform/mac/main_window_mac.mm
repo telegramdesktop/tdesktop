@@ -377,8 +377,7 @@ void MainWindow::Private::initTouchBar(
 
 	_touchBar = [[RootTouchBar alloc]
 		init:_markdownState.value()
-		controller:controller
-		domain:(&Core::App().domain())];
+		controller:controller];
 	[window
 		performSelectorOnMainThread:@selector(setTouchBar:)
 		withObject:_touchBar

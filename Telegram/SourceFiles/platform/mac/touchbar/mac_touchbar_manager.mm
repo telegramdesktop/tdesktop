@@ -13,7 +13,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_forum_topic.h"
 #include "data/data_session.h"
 #include "data/stickers/data_stickers.h" // Stickers::setsRef()
-#include "main/main_domain.h"
 #include "main/main_session.h"
 #include "media/audio/media_audio_capture.h"
 #include "media/player/media_player_instance.h"
@@ -55,7 +54,8 @@ const auto kAudioItemIdentifier = @"touchbarAudio";
 @end // @interface RootTouchBar
 
 @implementation RootTouchBar {
-	Main::Session *_session;
+	GroupTouchBarItem *_mainItem;
+	bool _mainAvailable;
 	Window::Controller *_controller;
 
 	rpl::variable<Ui::MarkdownEnabledState> _markdownState;
@@ -64,8 +64,7 @@ const auto kAudioItemIdentifier = @"touchbarAudio";
 }
 
 - (id)init:(rpl::producer<Ui::MarkdownEnabledState>)markdownState
-		controller:(not_null<Window::Controller*>)controller
-		domain:(not_null<Main::Domain*>)domain {
+		controller:(not_null<Window::Controller*>)controller {
 	self = [super init];
 	if (!self) {
 		return self;
@@ -77,8 +76,9 @@ const auto kAudioItemIdentifier = @"touchbarAudio";
 	_controller = controller;
 	_markdownState = std::move(markdownState);
 
-	auto sessionChanges = domain->activeSessionChanges(
-	) | rpl::map([=](Main::Session *session) {
+	auto sessionChanges = controller->sessionControllerValue(
+	) | rpl::map([](Window::SessionController *current) {
+		const auto session = current ? &current->session() : nullptr;
 		if (session && session->data().stickers().setsRef().empty()) {
 			session->api().updateStickers();
 		}
@@ -95,7 +95,8 @@ const auto kAudioItemIdentifier = @"touchbarAudio";
 
 	rpl::combine(
 		std::move(sessionChanges),
-		rpl::single(false) | rpl::then(Core::App().passcodeLockChanges()),
+		rpl::single(Core::App().passcodeLocked())
+			| rpl::then(Core::App().passcodeLockChanges()),
 		rpl::single(false) | rpl::then(std::move(audioPlayer)),
 		rpl::single(false) | rpl::then(std::move(voiceRecording))
 	) | rpl::on_next([=](
@@ -104,9 +105,13 @@ const auto kAudioItemIdentifier = @"touchbarAudio";
 			bool audio,
 			bool recording) {
 		TouchBar::CustomEnterToCocoaEventLoop([=] {
+			_mainAvailable = session && !lock && !recording && !audio;
 			_touchBarSwitches.fire({});
-			if (!audio) {
-				self.defaultItemIdentifiers = @[];
+			if (_mainItem) {
+				[_mainItem lifetime].destroy();
+				if (_mainAvailable) {
+					[self setupMainItem];
+				}
 			}
 			self.defaultItemIdentifiers = (lock || recording)
 				? @[]
@@ -121,7 +126,46 @@ const auto kAudioItemIdentifier = @"touchbarAudio";
 	return self;
 }
 
+- (void)setupMainItem {
+	auto *item = _mainItem;
+	item.groupTouchBar
+		= [[[TouchBarMain alloc]
+			init:_controller
+			touchBarSwitches:_touchBarSwitches.events()] autorelease];
+	rpl::combine(
+		_markdownState.value(),
+		_controller->sessionController()->activeChatValue(
+		) | rpl::map([](Dialogs::Key k) {
+			const auto topic = k.topic();
+			const auto peer = k.peer();
+			const auto rights = ChatRestriction::SendStickers
+				| ChatRestriction::SendOther;
+			return topic
+				? Data::CanSendAnyOf(topic, rights)
+				: (peer && Data::CanSendAnyOf(peer, rights));
+		}) | rpl::distinct_until_changed()
+	) | rpl::on_next([=](
+			Ui::MarkdownEnabledState state,
+			bool hasActiveChat) {
+		item.groupTouchBar.defaultItemIdentifiers = !state.disabled()
+			? @[kPinnedPanelItemIdentifier, kPopoverInputItemIdentifier]
+			: hasActiveChat
+			? @[kPinnedPanelItemIdentifier, kPopoverPickerItemIdentifier]
+			: @[kPinnedPanelItemIdentifier];
+	}, [item lifetime]);
+}
+
+- (void)dealloc {
+	[_mainItem release];
+	[super dealloc];
+}
+
 - (void)invalidate {
+	_touchBarSwitches.fire({});
+	if (_mainItem) {
+		[_mainItem lifetime].destroy();
+	}
+	self.defaultItemIdentifiers = @[];
 	_lifetime.destroy();
 	_controller = nullptr;
 }
@@ -135,37 +179,12 @@ const auto kAudioItemIdentifier = @"touchbarAudio";
 		return [itemId isEqualToString:string];
 	};
 
-	if (isEqual(kMainItemIdentifier)) {
-		auto *item = [[GroupTouchBarItem alloc] initWithIdentifier:itemId];
-		item.groupTouchBar
-			= [[[TouchBarMain alloc]
-				init:_controller
-				touchBarSwitches:_touchBarSwitches.events()] autorelease];
-		rpl::combine(
-			_markdownState.value(),
-			_controller->sessionController()->activeChatValue(
-			) | rpl::map([](Dialogs::Key k) {
-				const auto topic = k.topic();
-				const auto peer = k.peer();
-				const auto rights = ChatRestriction::SendStickers
-					| ChatRestriction::SendOther;
-				return topic
-					? Data::CanSendAnyOf(topic, rights)
-					: (peer && Data::CanSendAnyOf(peer, rights));
-			}) | rpl::distinct_until_changed()
-		) | rpl::on_next([=](
-				Ui::MarkdownEnabledState state,
-				bool hasActiveChat) {
-			item.groupTouchBar.defaultItemIdentifiers = @[
-				kPinnedPanelItemIdentifier,
-				(!state.disabled()
-					? kPopoverInputItemIdentifier
-					: hasActiveChat
-					? kPopoverPickerItemIdentifier
-					: @"")];
-		}, [item lifetime]);
-
-		return [item autorelease];
+	if (isEqual(kMainItemIdentifier) && _mainAvailable) {
+		if (!_mainItem) {
+			_mainItem = [[GroupTouchBarItem alloc] initWithIdentifier:itemId];
+			[self setupMainItem];
+		}
+		return _mainItem;
 	} else if (isEqual(kAudioItemIdentifier)) {
 		auto *item = [[GroupTouchBarItem alloc] initWithIdentifier:itemId];
 		auto *touchBar = [[[TouchBarAudioPlayer alloc] init]
