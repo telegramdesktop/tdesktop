@@ -228,6 +228,7 @@ struct WebViewContext {
 	std::optional<Api::SendAction> action;
 	bool fullscreen = false;
 	bool maySkipConfirmation = false;
+	bool maySkipVulnerableWarning = false;
 };
 
 struct WebViewDescriptor {
@@ -290,6 +291,9 @@ private:
 	};
 	void show(ShowArgs &&args);
 	void showGame();
+	void applyPendingActivation();
+	[[nodiscard]] bool vulnerableWebViewAllowed() const;
+	[[nodiscard]] bool warnVulnerableWebView();
 	void started(uint64 queryId);
 
 	auto nonPanelPaymentFormFactory(
@@ -337,6 +341,8 @@ private:
 	void botVerifyAge(int age) override;
 	void botOpenTermsOfService() override;
 	void botOpenPrivacyPolicy() override;
+	bool botVulnerableWebViewAllowed() override;
+	void botRefusedVulnerableWebView() override;
 	void botClose() override;
 
 	const std::shared_ptr<Ui::Show> _parentShow;
@@ -356,6 +362,8 @@ private:
 	MTP::Sender _api;
 
 	std::optional<ShowArgs> _botFullWaitingArgs;
+	bool _vulnerableWebViewConfirmed = false;
+	bool _vulnerableWebViewRefused = false;
 
 	BotAppData *_app = nullptr;
 	QString _appStartParam;
@@ -432,7 +440,7 @@ public:
 		not_null<UserData*> bot,
 		Fn<void(AddToMenuResult, PeerTypes supported)> done);
 
-	void close(not_null<WebViewInstance*> instance);
+	bool close(not_null<WebViewInstance*> instance);
 	void closeAll();
 
 	void loadPopularAppBots();

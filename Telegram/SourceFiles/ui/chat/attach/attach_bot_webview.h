@@ -149,7 +149,10 @@ public:
 	virtual void botVerifyAge(int age) = 0;
 	virtual void botOpenTermsOfService() = 0;
 	virtual void botOpenPrivacyPolicy() = 0;
+	[[nodiscard]] virtual bool botVulnerableWebViewAllowed() = 0;
+	virtual void botRefusedVulnerableWebView() = 0;
 	virtual void botClose() = 0;
+
 };
 
 struct Args {
@@ -390,6 +393,7 @@ private:
 	bool _hiddenForPayment : 1 = false;
 	bool _closeWithConfirmationScheduled : 1 = false;
 	bool _allowClipboardRead : 1 = false;
+	bool _vulnerableRefused : 1 = false;
 	bool _sameOrigin : 1 = false;
 	bool _inBlockingRequest : 1 = false;
 	bool _closeRequested : 1 = false;

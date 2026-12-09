@@ -5490,6 +5490,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_bot_no_webview" = "Unfortunately, you can't open this menu with your current system configuration.";
 "lng_bot_webview_failed" = "Could not initialize WebView.";
 "lng_bot_webview_crashed" = "Webview crashed.";
+"lng_bot_webview_vulnerable_title" = "Security warning";
+"lng_bot_webview_vulnerable_text" = "The WebKitGTK library on your system is outdated and is known to be **vulnerable**.\n\nContinue only if you **fully trust** {bot}. Otherwise it may **take control of your computer**.";
 "lng_bot_remove_from_menu" = "Remove from menu";
 "lng_bot_remove_from_menu_sure" = "Remove {bot} from the attachment menu?";
 "lng_bot_remove_from_menu_done" = "Bot removed from the menu.";
