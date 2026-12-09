@@ -747,6 +747,8 @@ settingsCreditsButton: SettingsButton(settingsButton) {
 }
 settingsStickerTabsTopSkip: 4px;
 settingsStickersTrending: icon {{ "settings/stickers_trending-24x24", menuIconColor }};
+settingsEmojiCreated: icon {{ "settings/emoji_created-24x24", menuIconColor }};
+settingsEmojiArchived: icon {{ "settings/emoji_archived-24x24", menuIconColor }};
 settingsStickersArchived: icon {{ "settings/stickers_archived", menuIconColor }};
 settingsStickersEmoji: icon {{ "settings/stickers_emoji-24x24", menuIconColor }};
 settingsStickerSuggestionsMenuShift: 3px;
