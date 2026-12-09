@@ -213,7 +213,8 @@ StickerIcon::StickerIcon(
 , set(set)
 , sticker(sticker)
 , pixw(std::max(pixw, 1))
-, pixh(std::max(pixh, 1)) {
+, pixh(std::max(pixh, 1))
+, thumbnailGeneration(set->thumbnailGeneration()) {
 }
 
 StickerIcon::StickerIcon(StickerIcon&&) = default;
@@ -1107,7 +1108,8 @@ void StickersListFooter::refreshIcons(
 	for (auto &now : icons) {
 		if (const auto i = indices.find(now.setId); i != end(indices)) {
 			auto &was = _icons[i->second];
-			if (now.sticker == was.sticker) {
+			if (now.sticker == was.sticker
+				&& now.thumbnailGeneration == was.thumbnailGeneration) {
 				now.webm = std::move(was.webm);
 				now.lottie = std::move(was.lottie);
 				now.custom = std::move(was.custom);

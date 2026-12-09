@@ -38,6 +38,11 @@ void StickersSetThumbnailView::set(
 	session->notifyDownloaderTaskFinished();
 }
 
+void StickersSetThumbnailView::clear() {
+	_image = nullptr;
+	_content = QByteArray();
+}
+
 Image *StickersSetThumbnailView::image() const {
 	return _image.get();
 }
@@ -123,12 +128,24 @@ void StickersSet::setThumbnail(
 		const ImageWithLocation &data,
 		StickerType type) {
 	_thumbnailType = type;
+	const auto wasLocation = _thumbnail.location;
 	Data::UpdateCloudFile(
 		_thumbnail,
 		data,
 		_owner->cache(),
 		Data::kImageCacheTag,
 		[=](Data::FileOrigin origin) { loadThumbnail(); });
+	const auto changed = (_thumbnail.location.file().cacheKey()
+		!= wasLocation.file().cacheKey());
+	if (changed) {
+		++_thumbnailGeneration;
+		if (const auto view = activeThumbnailView()) {
+			view->clear();
+			if (data.bytes.isEmpty()) {
+				loadThumbnail();
+			}
+		}
+	}
 	if (!data.bytes.isEmpty()) {
 		if (_thumbnail.loader) {
 			_thumbnail.loader->cancel();
@@ -189,6 +206,10 @@ Storage::Cache::Key StickersSet::thumbnailBigFileBaseCacheKey() const {
 		return storage->bigFileBaseCacheKey();
 	}
 	return {};
+}
+
+uint64 StickersSet::thumbnailGeneration() const {
+	return _thumbnailGeneration;
 }
 
 int StickersSet::thumbnailByteSize() const {
