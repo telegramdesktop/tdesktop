@@ -38,6 +38,10 @@ enum class StickersType : uchar {
 };
 [[nodiscard]] StickerType ThumbnailTypeFromPhotoSize(
 	const MTPPhotoSize &size);
+[[nodiscard]] ImageWithLocation PickStickersSetThumbnail(
+	not_null<Main::Session*> session,
+	const MTPDstickerSet &data,
+	StickerType &type);
 
 class Stickers final {
 public:

@@ -381,7 +381,8 @@ StickerUpload::StickerUpload(
 	QString emoji,
 	Data::StickersType type,
 	crl::time videoDuration,
-	QString newSetTitle)
+	QString newSetTitle,
+	QString mimeType)
 : _session(session)
 , _set(std::move(set))
 , _newSetTitle(std::move(newSetTitle))
@@ -389,6 +390,7 @@ StickerUpload::StickerUpload(
 , _dimensions(dimensions)
 , _emoji(std::move(emoji))
 , _type(type)
+, _mimeType(std::move(mimeType))
 , _videoDuration(videoDuration)
 , _api(&session->mtp()) {
 }
@@ -541,7 +543,9 @@ void StickerUpload::uploadReady(const MTPInputFile &file) {
 		MTP_flags(0),
 		file,
 		MTPInputFile(),
-		MTP_string(video ? "video/webm" : "image/webp"),
+		MTP_string(_mimeType.isEmpty()
+			? (video ? "video/webm" : "image/webp")
+			: _mimeType),
 		MTP_vector<MTPDocumentAttribute>(std::move(attributes)),
 		MTP_vector<MTPInputDocument>(),
 		MTPInputPhoto(),

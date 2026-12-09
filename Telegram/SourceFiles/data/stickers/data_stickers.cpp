@@ -1319,21 +1319,10 @@ void Stickers::featuredReceived(
 		const auto title = getSetTitle(*data);
 		const auto installDate = data->vinstalled_date().value_or_empty();
 		auto thumbnailType = StickerType::Webp;
-		const auto thumbnail = [&] {
-			if (const auto thumbs = data->vthumbs()) {
-				for (const auto &thumb : thumbs->v) {
-					const auto result = Images::FromPhotoSize(
-						&session(),
-						*data,
-						thumb);
-					if (result.location.valid()) {
-						thumbnailType = ThumbnailTypeFromPhotoSize(thumb);
-						return result;
-					}
-				}
-			}
-			return ImageWithLocation();
-		}();
+		const auto thumbnail = PickStickersSetThumbnail(
+			&session(),
+			*data,
+			thumbnailType);
 		const auto setId = data->vid().v;
 		const auto flags = SetFlag::Featured
 			| (unreadMap.contains(setId) ? SetFlag::Unread : SetFlag())
@@ -1750,21 +1739,10 @@ not_null<StickersSet*> Stickers::feedSet(const MTPStickerSet &info) {
 	auto title = getSetTitle(data);
 	auto oldFlags = StickersSetFlags(0);
 	auto thumbnailType = StickerType::Webp;
-	const auto thumbnail = [&] {
-		if (const auto thumbs = data.vthumbs()) {
-			for (const auto &thumb : thumbs->v) {
-				const auto result = Images::FromPhotoSize(
-					&session(),
-					data,
-					thumb);
-				if (result.location.valid()) {
-					thumbnailType = Data::ThumbnailTypeFromPhotoSize(thumb);
-					return result;
-				}
-			}
-		}
-		return ImageWithLocation();
-	}();
+	const auto thumbnail = PickStickersSetThumbnail(
+		&session(),
+		data,
+		thumbnailType);
 	const auto flags = ParseStickersSetFlags(data);
 	if (it == sets.cend()) {
 		it = sets.emplace(data.vid().v, std::make_unique<StickersSet>(
@@ -2021,6 +1999,34 @@ RecentStickerPack &Stickers::getRecentPack() const {
 		}
 	}
 	return cRefRecentStickers();
+}
+
+ImageWithLocation PickStickersSetThumbnail(
+	not_null<Main::Session*> session,
+	const MTPDstickerSet &data,
+	StickerType &type) {
+	auto fallback = ImageWithLocation();
+	auto fallbackType = StickerType::Webp;
+	if (const auto thumbs = data.vthumbs()) {
+		for (const auto &thumb : thumbs->v) {
+			const auto result = Images::FromPhotoSize(session, data, thumb);
+			if (!result.location.valid()) {
+				continue;
+			}
+			const auto thumbType = ThumbnailTypeFromPhotoSize(thumb);
+			if (thumbType == StickerType::Tgs
+				|| thumbType == StickerType::Webm) {
+				type = thumbType;
+				return result;
+			}
+			if (!fallback.location.valid()) {
+				fallback = result;
+				fallbackType = thumbType;
+			}
+		}
+	}
+	type = fallbackType;
+	return fallback;
 }
 
 StickerType ThumbnailTypeFromPhotoSize(const MTPPhotoSize &size) {
