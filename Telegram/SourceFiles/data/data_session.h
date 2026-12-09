@@ -1257,12 +1257,14 @@ private:
 		std::shared_ptr<Storage::Cache::Database> database;
 		Storage::Cache::details::Stats stats;
 		rpl::lifetime lifetime;
+		uint64 generation = 0;
 	};
 	void updateSecretChatCacheStats(
 		SecretChatId id,
 		Storage::Cache::details::Stats &&stats);
 	void recomputeSecretChatCacheStats();
 	base::flat_map<SecretChatId, SecretChatCache> _secretChatCaches;
+	uint64 _nextSecretChatCacheGeneration = 0;
 	rpl::variable<Storage::Cache::details::Stats> _secretChatCachesStats;
 
 	TimeId _exportAvailableAt = 0;

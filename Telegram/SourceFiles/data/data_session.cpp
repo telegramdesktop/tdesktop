@@ -1932,6 +1932,7 @@ Storage::Cache::Database *Session::secretChatCache(SecretChatId id) {
 	settings.totalSizeLimit = kMaxSecretMediaCacheSize;
 	auto &entry = _secretChatCaches[id];
 	entry.path = path;
+	entry.generation = ++_nextSecretChatCacheGeneration;
 	entry.database = std::make_shared<Storage::Cache::Database>(
 		path,
 		settings);
@@ -2019,12 +2020,22 @@ void Session::removeSecretChatMediaCache(
 	recomputeSecretChatCacheStats();
 	const auto database = entry.database;
 	const auto cachePath = entry.path;
+	const auto generation = entry.generation;
+	const auto weakSession = base::make_weak(_session);
 	database->close();
-	database->waitForCleaner([database, cachePath] {
-		crl::on_main([database, cachePath] {
-			QDir(cachePath).removeRecursively();
+	database->waitForCleaner(
+		[database, cachePath, weakSession, this, id, generation] {
+			crl::on_main(
+				weakSession,
+				[this, database, cachePath, id, generation] {
+					const auto current = _secretChatCaches.find(id);
+					if (current != _secretChatCaches.cend()
+						&& current->second.generation != generation) {
+						return;
+					}
+					QDir(cachePath).removeRecursively();
+				});
 		});
-	});
 }
 
 void Session::clearSecretChatMediaCaches() {
