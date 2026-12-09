@@ -45,8 +45,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text_utilities.h"
 #include "ui/item_text_options.h"
 
-#include <QtCore/QDateTime>
 #include <QtCore/QDir>
+#include <QtCore/QLockFile>
 
 namespace SecretChats {
 namespace {
@@ -56,11 +56,14 @@ constexpr auto kAssumedPeerLayer = 73;
 constexpr auto kEncryptedBigFileThreshold = int64(10) * 1024 * 1024;
 
 const auto kSendTempPrefix = u"tdesktop_secret_send_"_q;
-const auto kProcessStart = QDateTime::currentDateTime();
+const auto kSendTempLockSuffix = u".lock"_q;
 
-void RemoveSendTempFile(const QString &path) {
+void RemoveSendTempFile(const QString &path, QLockFile *lock) {
 	if (!path.isEmpty()) {
 		QFile(path).remove();
+	}
+	if (lock) {
+		lock->unlock();
 	}
 }
 
@@ -69,8 +72,15 @@ void RemoveStaleSendFiles() {
 	for (const auto &info : temp.entryInfoList(
 			{ kSendTempPrefix + u"*"_q },
 			QDir::Files | QDir::Hidden)) {
-		if (info.lastModified() < kProcessStart) {
-			QFile(info.filePath()).remove();
+		const auto path = info.filePath();
+		if (path.endsWith(kSendTempLockSuffix)) {
+			continue;
+		}
+		auto lock = QLockFile(path + kSendTempLockSuffix);
+		lock.setStaleLockTime(0);
+		if (lock.tryLock()) {
+			QFile(path).remove();
+			lock.unlock();
 		}
 	}
 }
@@ -84,6 +94,7 @@ struct Instance::ExistingDocumentSend {
 	TextWithTags caption;
 	MsgId replyTo;
 	QString tempPath;
+	std::unique_ptr<QLockFile> tempLock;
 };
 
 Instance::Instance(not_null<Main::Session*> session)
@@ -130,7 +141,7 @@ void Instance::scheduleHintRefresh() {
 
 Instance::~Instance() {
 	for (const auto &send : _existingDocumentSends) {
-		RemoveSendTempFile(send->tempPath);
+		RemoveSendTempFile(send->tempPath, send->tempLock.get());
 	}
 	for (auto &[fileId, file] : _fileSecrets) {
 		WipeAndClear(file.key);
@@ -632,6 +643,10 @@ void Instance::sendExistingDocument(
 			kSendTempPrefix
 				+ QString::number(
 				base::RandomValue<uint64>()));
+		raw->tempLock = std::make_unique<QLockFile>(
+			raw->tempPath + kSendTempLockSuffix);
+		raw->tempLock->setStaleLockTime(0);
+		raw->tempLock->tryLock();
 		document->save(document->stickerOrGifOrigin(), raw->tempPath);
 	} else {
 		document->save(document->stickerOrGifOrigin(), QString());
@@ -678,7 +693,7 @@ bool Instance::tryFinishExistingDocumentSend(ExistingDocumentSend &send) {
 			send.replyTo);
 		sendFile(send.peer, prepared);
 	}
-	RemoveSendTempFile(send.tempPath);
+	RemoveSendTempFile(send.tempPath, send.tempLock.get());
 	return true;
 }
 
