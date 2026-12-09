@@ -223,11 +223,10 @@ cd ..
 rm -rf zlib
 EOF
 
-FROM patches AS xz
+FROM builder AS xz
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
-git clone -b v5.8.4 --depth=1 https://github.com/tukaani-project/xz.git
+git clone -b v5.8.5 --depth=1 https://github.com/tukaani-project/xz.git
 cd xz
-git apply ../patches/xz-5.8.patch
 cmake -B build .
 cmake --build build
 DESTDIR=/usr/src/xz-cache cmake --install build
