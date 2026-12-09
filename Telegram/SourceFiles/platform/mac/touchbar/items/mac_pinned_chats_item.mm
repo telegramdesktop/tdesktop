@@ -57,8 +57,21 @@ inline bool IsRepliesPeer(PeerData *peer) {
 	return peer && peer->isRepliesChat();
 }
 
+using NativeImage = std::shared_ptr<CGImage>;
+
+NativeImage Native(const QImage &image) {
+	if (auto result = image.toCGImage()) {
+		return NativeImage(result, CGImageRelease);
+	}
+	return nullptr;
+}
+
+int UserpicSize() {
+	return kCircleDiameter * style::DevicePixelRatio();
+}
+
 QImage PrepareImage() {
-	const auto s = kCircleDiameter * style::DevicePixelRatio();
+	const auto s = UserpicSize();
 	auto result = QImage(QSize(s, s), QImage::Format_ARGB32_Premultiplied);
 	result.fill(Qt::transparent);
 	return result;
@@ -90,18 +103,11 @@ QImage ArchiveUserpic(not_null<Data::Folder*> folder) {
 	return result;
 }
 
-QImage UnreadBadge(not_null<PeerData*> peer) {
-	const auto history = peer->owner().history(peer->id);
-	const auto state = history->chatListBadgesState();
-	if (!state.unread) {
-		return QImage();
-	}
-	const auto counter = (state.unreadCounter > 0)
-		? QString::number(state.unreadCounter)
-		: QString();
+QImage UnreadBadge(int count, bool muted) {
+	const auto counter = count ? QString::number(count) : QString();
 	Ui::UnreadBadgeStyle unreadSt;
 	unreadSt.sizeId = Ui::UnreadBadgeSize::TouchBar;
-	unreadSt.muted = state.unreadMuted;
+	unreadSt.muted = muted;
 	// Use constant values to draw badge regardless of cConfigScale().
 	unreadSt.size = kUnreadBadgeSize * float64(style::DevicePixelRatio());
 	unreadSt.padding = 4 * float64(style::DevicePixelRatio());
@@ -155,8 +161,11 @@ NSRect PeerRectByIndex(int index) {
 		PeerData *peer = nullptr;
 		Ui::PeerUserpicView userpicView;
 		int index = -1;
-		QImage userpic;
-		QImage unreadBadge;
+		InMemoryKey userpicKey;
+		NativeImage userpic;
+		NativeImage unreadBadge;
+		int badgeCount = -1;
+		bool badgeMuted = false;
 
 		Ui::Animations::Simple shiftAnimation;
 		int shift = 0;
@@ -173,9 +182,9 @@ NSRect PeerRectByIndex(int index) {
 	Main::Session *_session;
 
 	std::vector<std::unique_ptr<Pin>> _pins;
-	QImage _savedMessages;
-	QImage _repliesMessages;
-	QImage _archive;
+	NativeImage _savedMessages;
+	NativeImage _repliesMessages;
+	NativeImage _archive;
 
 	bool _hasArchive;
 	bool _selfUnpinned;
@@ -283,14 +292,13 @@ NSRect PeerRectByIndex(int index) {
 		setHorizontalShift(current, shift);
 
 		const auto count = _pins.size();
-		const auto currentWidth = current->userpic.width();
+		const auto currentWidth = UserpicSize();
 		const auto currentMiddle = current->x + currentWidth / 2;
 		*currentDesiredIndex = index;
 		if (shift > 0) {
 			auto top = current->x - shift;
 			for (auto next = index + 1; next != count; ++next) {
-				const auto &entry = _pins[next];
-				top += entry->userpic.width();
+				top += currentWidth;
 				if (currentMiddle < top) {
 					moveToShift(next, 0);
 				} else {
@@ -359,7 +367,7 @@ NSRect PeerRectByIndex(int index) {
 		const auto &current = _pins[index];
 		// Since the width of all elements is the same
 		// we can use a single value.
-		current->finalShift += (index - result) * current->userpic.width();
+		current->finalShift += (index - result) * UserpicSize();
 
 		if (!(current->finalShift + current->deltaShift)) {
 			current->shift = 0;
@@ -461,8 +469,8 @@ NSRect PeerRectByIndex(int index) {
 	self = [super init];
 	_session = session;
 	_hasArchive = _selfUnpinned = false;
-	_savedMessages = SavedMessagesUserpic();
-	_repliesMessages = RepliesMessagesUserpic();
+	_savedMessages = Native(SavedMessagesUserpic());
+	_repliesMessages = Native(RepliesMessagesUserpic());
 
 	auto *gesture = [[[NSPressGestureRecognizer alloc]
 		initWithTarget:self
@@ -513,12 +521,18 @@ NSRect PeerRectByIndex(int index) {
 			pin->userpic = _repliesMessages;
 			return;
 		}
+		const auto key = pin->peer->userpicUniqueKey(pin->userpicView);
+		if (pin->userpic && pin->userpicKey == key) {
+			return;
+		}
+		pin->userpicKey = key;
 		auto userpic = PrepareImage();
 		auto p = QPainter(&userpic);
 
 		pin->peer->paintUserpic(p, pin->userpicView, 0, 0, userpic.width());
+		p.end();
 		userpic.setDevicePixelRatio(style::DevicePixelRatio());
-		pin->userpic = std::move(userpic);
+		pin->userpic = Native(userpic);
 		const auto userpicIndex = pin->index + [self shift];
 		[self setNeedsDisplayInRect:PeerRectByIndex(userpicIndex)];
 	};
@@ -531,14 +545,29 @@ NSRect PeerRectByIndex(int index) {
 		if (IsSelfPeer(peer)) {
 			return;
 		}
-		pin->unreadBadge = UnreadBadge(peer);
+		const auto history = peer->owner().history(peer);
+		const auto state = history->chatListBadgesState();
+		const auto count = state.unread
+			? std::max(0, state.unreadCounter)
+			: -1;
+		if (pin->badgeCount == count
+			&& pin->badgeMuted == state.unreadMuted) {
+			return;
+		}
+		pin->badgeCount = count;
+		pin->badgeMuted = state.unreadMuted;
+		pin->unreadBadge = (count < 0)
+			? nullptr
+			: Native(UnreadBadge(count, pin->badgeMuted));
 
 		const auto userpicIndex = pin->index + [self shift];
 		[self setNeedsDisplayInRect:PeerRectByIndex(userpicIndex)];
 	};
 	const auto listenToDownloaderFinished = [=] {
+		downloadLifetime->destroy();
 		_session->downloaderTaskFinished(
 		) | rpl::on_next([=] {
+			updateUserpics();
 			const auto all = ranges::all_of(_pins, [=](const auto &pin) {
 				return (!pin->peer->hasUserpic())
 					|| (!Ui::PeerUserpicLoading(pin->userpicView));
@@ -546,7 +575,6 @@ NSRect PeerRectByIndex(int index) {
 			if (all) {
 				downloadLifetime->destroy();
 			}
-			updateUserpics();
 		}, *downloadLifetime);
 	};
 	const auto processOnline = [=](const auto &pin) {
@@ -620,17 +648,29 @@ NSRect PeerRectByIndex(int index) {
 	};
 
 	const auto updatePinnedChats = [=] {
+		auto previous = base::flat_map<PeerData*, Pin*>();
+		for (const auto &pin : _pins) {
+			previous.emplace(pin->peer, pin.get());
+		}
 		_pins = ranges::views::zip(
 			_session->data().pinnedChatsOrder(nullptr),
 			ranges::views::ints(0, ranges::unreachable)
 		) | ranges::views::transform([=](const auto &pair) {
 			const auto index = pair.second;
 			auto peer = pair.first.history()->peer;
-			auto view = peer->createUserpicView();
+			const auto i = previous.find(peer);
+			const auto old = (i != end(previous)) ? i->second : nullptr;
 			return std::make_unique<Pin>(Pin{
 				.peer = std::move(peer),
-				.userpicView = std::move(view),
+				.userpicView = old
+					? std::move(old->userpicView)
+					: peer->createUserpicView(),
 				.index = index,
+				.userpicKey = old ? old->userpicKey : InMemoryKey(),
+				.userpic = old ? std::move(old->userpic) : nullptr,
+				.unreadBadge = old ? std::move(old->unreadBadge) : nullptr,
+				.badgeCount = old ? old->badgeCount : -1,
+				.badgeMuted = old && old->badgeMuted,
 				.lastseen = CalculateLastseenStatus(peer),
 			});
 		}) | ranges::to_vector;
@@ -647,6 +687,7 @@ NSRect PeerRectByIndex(int index) {
 				UpdateFlag::Photo
 			) | rpl::on_next([=](const Data::PeerUpdate &update) {
 				_pins[index]->userpicView = update.peer->createUserpicView();
+				singleUserpic(_pins[index]);
 				listenToDownloaderFinished();
 			}, *peerChangedLifetime);
 
@@ -673,6 +714,8 @@ NSRect PeerRectByIndex(int index) {
 		}
 
 		updateUserpics();
+		[self setNeedsDisplay:YES];
+		listenToDownloaderFinished();
 	};
 
 	rpl::single(rpl::empty) | rpl::then(
@@ -688,8 +731,8 @@ NSRect PeerRectByIndex(int index) {
 		return folder && (folder->id() == ArchiveId);
 	}) | rpl::on_next([=](Data::Folder *folder) {
 		_hasArchive = !folder->chatsList()->empty();
-		if (_archive.isNull()) {
-			_archive = ArchiveUserpic(folder);
+		if (!_archive) {
+			_archive = Native(ArchiveUserpic(folder));
 		}
 		updateUserpics();
 	}, _lifetime);
@@ -711,15 +754,21 @@ NSRect PeerRectByIndex(int index) {
 		crl::on_main(&(*localGuard), [=] {
 			updateOnlineColor();
 			if (const auto f = _session->data().folderLoaded(ArchiveId)) {
-				_archive = ArchiveUserpic(f);
+				_archive = Native(ArchiveUserpic(f));
 			}
-			_savedMessages = SavedMessagesUserpic();
-			_repliesMessages = RepliesMessagesUserpic();
+			_savedMessages = Native(SavedMessagesUserpic());
+			_repliesMessages = Native(RepliesMessagesUserpic());
+			for (const auto &pin : _pins) {
+				pin->userpic.reset();
+				pin->unreadBadge.reset();
+				pin->badgeCount = -1;
+				updateBadge(pin);
+			}
 			updateUserpics();
+			[self setNeedsDisplay:YES];
 		});
 	}, _lifetime);
 
-	listenToDownloaderFinished();
 	[self processHorizontalReorder];
 	return self;
 }
@@ -777,18 +826,18 @@ NSRect PeerRectByIndex(int index) {
 	});
 }
 
-- (QImage)imageToDraw:(int)i {
+- (CGImageRef)imageToDraw:(int)i {
 	Expects(i < int(std::size(_pins)));
 	if (i < 0) {
 		if (_hasArchive && (i == -[self shift])) {
-			return _archive;
+			return _archive.get();
 		} else if (_selfUnpinned) {
-			return _savedMessages;
+			return _savedMessages.get();
 		} else if (_repliesUnpinned) {
-			return _repliesMessages;
+			return _repliesMessages.get();
 		}
 	}
-	return _pins[i]->userpic;
+	return _pins[i]->userpic.get();
 }
 
 - (void)drawSinglePin:(int)i rect:(NSRect)dirtyRect {
@@ -807,17 +856,12 @@ NSRect PeerRectByIndex(int index) {
 		return;
 	}
 	CGContextRef context = [[NSGraphicsContext currentContext] CGContext];
-	{
-		CGImageRef image = ([self imageToDraw:i]).toCGImage();
-		CGContextDrawImage(context, rect, image);
-		CGImageRelease(image);
-	}
+	CGContextDrawImage(context, rect, [self imageToDraw:i]);
 
 	if (i >= 0) {
 		const auto &pin = _pins[i];
 		const auto rectRight = NSMaxX(rect);
-		if (!pin->unreadBadge.isNull()) {
-			CGImageRef image = pin->unreadBadge.toCGImage();
+		if (const auto image = pin->unreadBadge.get()) {
 			const auto w = CGImageGetWidth(image)
 				/ float64(style::DevicePixelRatio());
 			const auto borderRect = CGRectMake(
@@ -827,7 +871,6 @@ NSRect PeerRectByIndex(int index) {
 				CGImageGetHeight(image)
 					/ float64(style::DevicePixelRatio()));
 			CGContextDrawImage(context, borderRect, image);
-			CGImageRelease(image);
 			return;
 		}
 		const auto now = base::unixtime::now();
