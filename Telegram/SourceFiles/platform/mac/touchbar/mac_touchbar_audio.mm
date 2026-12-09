@@ -7,10 +7,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "platform/mac/touchbar/mac_touchbar_audio.h"
 
+#include "base/platform/mac/base_utilities_mac.h"
+#include "lang/lang_keys.h"
 #include "media/audio/media_audio.h"
 #include "media/player/media_player_instance.h"
 #include "platform/mac/touchbar/mac_touchbar_common.h"
 #include "platform/mac/touchbar/mac_touchbar_controls.h"
+
 #include "styles/style_media_player.h"
 
 #import <AppKit/NSButton.h>
@@ -128,9 +131,9 @@ const auto kCurrentPositionItemIdentifier = Format(@"currentPosition");
 		}, _lifetime);
 
 		item.view = button;
-		item.customizationLabel = [NSString
-			stringWithFormat:@"%@ Playlist Item",
-			isNext ? @"Next" : @"Previous"];
+		item.customizationLabel = Platform::Q2NSString(isNext
+			? tr::lng_shortcuts_media_next(tr::now)
+			: tr::lng_shortcuts_media_previous(tr::now));
 		return [item autorelease];
 	} else if (isEqual(kPlayItemIdentifier)) {
 		auto *item = [[NSCustomTouchBarItem alloc] initWithIdentifier:itemId];
@@ -148,7 +151,8 @@ const auto kCurrentPositionItemIdentifier = Format(@"currentPosition");
 			}) | rpl::distinct_until_changed());
 
 		item.view = button;
-		item.customizationLabel = @"Play/Pause";
+		item.customizationLabel = Platform::Q2NSString(
+			tr::lng_shortcuts_media_play_pause(tr::now));
 		return [item autorelease];
 	} else if (isEqual(kClosePlayerItemIdentifier)) {
 		auto *item = [[NSCustomTouchBarItem alloc] initWithIdentifier:itemId];
@@ -158,7 +162,8 @@ const auto kCurrentPositionItemIdentifier = Format(@"currentPosition");
 			[=] { _closeRequests.fire({}); });
 
 		item.view = button;
-		item.customizationLabel = @"Close Player";
+		item.customizationLabel = Platform::Q2NSString(
+			tr::lng_sr_player_close(tr::now));
 		return [item autorelease];
 	} else if (isEqual(kCurrentPositionItemIdentifier)) {
 		auto *item = TouchBar::CreateTouchBarTrackPosition(

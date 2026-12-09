@@ -9,9 +9,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/platform/mac/base_utilities_mac.h" // Q2NSString()
 #include "core/sandbox.h" // Sandbox::customEnterFromEventLoop()
-#include "ui/text/format_values.h" // Ui::FormatDurationText()
+#include "lang/lang_keys.h"
 #include "media/audio/media_audio.h"
 #include "platform/mac/touchbar/mac_touchbar_common.h"
+#include "ui/text/format_values.h" // Ui::FormatDurationText()
 
 #import <AppKit/NSButton.h>
 #import <AppKit/NSCustomTouchBarItem.h>
@@ -215,7 +216,8 @@ NSCustomTouchBarItem *CreateTouchBarSlider(
 	const auto lastDurationMs = lifetime.make_state<crl::time>(0);
 
 	auto *item = [[NSCustomTouchBarItem alloc] initWithIdentifier:itemId];
-	item.customizationLabel = @"Seek Bar";
+	item.customizationLabel = Platform::Q2NSString(
+			tr::lng_mac_touchbar_seek_bar(tr::now));
 
 	auto *slider = [NSSlider sliderWithTarget:nil action:nil];
 	slider.minValue = 0.0f;
@@ -271,7 +273,8 @@ NSCustomTouchBarItem *CreateTouchBarTrackPosition(
 		init:std::move(stateChanged)] autorelease];
 
 	item.view = trackPosition;
-	item.customizationLabel = @"Track Position";
+	item.customizationLabel = Platform::Q2NSString(
+			tr::lng_mac_touchbar_track_position(tr::now));
 	return item;
 }
 

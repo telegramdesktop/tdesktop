@@ -9533,6 +9533,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_mac_menu_player_previous" = "Previous";
 "lng_mac_menu_profiles" = "Profiles";
 
+"lng_mac_touchbar_rotate" = "Rotate left";
+"lng_mac_touchbar_picture_in_picture" = "Picture in Picture";
+"lng_mac_touchbar_seek_bar" = "Seek bar";
+"lng_mac_touchbar_track_position" = "Playback position";
 "lng_mac_touchbar_favorite_stickers" = "Favorite stickers";
 
 "lng_mac_hold_to_quit" = "Hold {text} to Quit";

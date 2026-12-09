@@ -8,9 +8,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/mac/touchbar/mac_touchbar_media_view.h"
 
 #include "base/platform/mac/base_utilities_mac.h" // Q2NSString()
+#include "lang/lang_keys.h"
 #include "media/audio/media_audio.h"
 #include "platform/mac/touchbar/mac_touchbar_common.h"
 #include "platform/mac/touchbar/mac_touchbar_controls.h"
+
 #include "styles/style_media_player.h"
 #include "styles/style_media_view.h"
 
@@ -80,7 +82,8 @@ const auto kSeekItemIdentifier = @"seekBar";
 				return (state.state == Media::Player::State::Playing);
 			}) | rpl::distinct_until_changed());
 		playPause.view = button;
-		playPause.customizationLabel = @"Play/Pause";
+		playPause.customizationLabel = Platform::Q2NSString(
+			tr::lng_shortcuts_media_play_pause(tr::now));
 	}
 
 	auto *rotate = allocate(kRotateItemIdentifier);
@@ -90,7 +93,8 @@ const auto kSeekItemIdentifier = @"seekBar";
 			_lifetime,
 			[=] { controlsDelegate->playbackControlsRotate(); });
 		rotate.view = button;
-		rotate.customizationLabel = @"Rotate";
+		rotate.customizationLabel = Platform::Q2NSString(
+			tr::lng_mac_touchbar_rotate(tr::now));
 	}
 
 	auto *fullscreen = allocate(kFullscreenItemIdentifier);
@@ -107,7 +111,8 @@ const auto kSeekItemIdentifier = @"seekBar";
 			true,
 			std::move(fullscreenToggled));
 		fullscreen.view = button;
-		fullscreen.customizationLabel = @"Fullscreen";
+		fullscreen.customizationLabel = Platform::Q2NSString(
+			tr::lng_mac_menu_fullscreen(tr::now));
 	}
 
 	auto *pip = allocate(kPipItemIdentifier);
@@ -119,7 +124,8 @@ const auto kSeekItemIdentifier = @"seekBar";
 			_lifetime,
 			[=] { controlsDelegate->playbackControlsToPictureInPicture(); });
 		pip.view = button;
-		pip.customizationLabel = @"Picture-in-Picture";
+		pip.customizationLabel = Platform::Q2NSString(
+			tr::lng_mac_touchbar_picture_in_picture(tr::now));
 	}
 
 	auto *trackPosition = CreateTouchBarTrackPosition(
