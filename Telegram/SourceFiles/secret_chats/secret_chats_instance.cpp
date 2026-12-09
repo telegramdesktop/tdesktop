@@ -485,7 +485,11 @@ void Instance::sendFile(
 			"%1.").arg(peer->rawId()));
 		return;
 	}
-	const auto secret = GenerateFileSecret(plain.size());
+	auto secret = GenerateFileSecret(plain.size());
+	const auto wipeSecret = gsl::finally([&] {
+		WipeAndClear(secret.key);
+		WipeAndClear(secret.iv);
+	});
 	auto caption = TextWithEntities{
 		file->caption.text,
 		TextUtilities::ConvertTextTagsToEntities(file->caption.tags),
