@@ -155,6 +155,25 @@ def missing_home(home):
     return None
 
 
+def too_many_logons():
+    # The elevated sandbox leaves a logon session per command until restart.
+    if not WINDOWS:
+        return None
+    import ctypes
+    library = ctypes.WinDLL('secur32')
+    count, sessions = ctypes.c_ulong(), ctypes.c_void_p()
+    if library.LsaEnumerateLogonSessions(
+            ctypes.byref(count), ctypes.byref(sessions)):
+        return None
+    library.LsaFreeReturnBuffer(sessions)
+    limit = setting('LOGON_SESSIONS', 10000)
+    if count.value <= limit:
+        return None
+    return ('Windows holds %d logon sessions (limit %d), so Codex sandbox '
+        'commands start slowly, one at a time, and leaves stall; the user '
+        'restarts Windows to clear them' % (count.value, limit))
+
+
 def codex_environment(home):
     environment = dict(os.environ)
     if home:
@@ -738,10 +757,10 @@ def command_check(args):
         }))
         return 1
     home = codex_home(args.home)
-    missing = missing_home(home)
-    if missing:
+    reason = missing_home(home) or too_many_logons()
+    if reason:
         print(json.dumps({
-            'ok': False, 'codex': binary, 'home': home, 'reason': missing}))
+            'ok': False, 'codex': binary, 'home': home, 'reason': reason}))
         return 1
     environment = codex_environment(home)
     flags = subprocess.CREATE_NO_WINDOW if WINDOWS else 0

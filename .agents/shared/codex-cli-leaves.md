@@ -35,8 +35,18 @@ python3 SOURCE_ROOT/.agents/shared/scripts/codex_leaf.py check [--home default]
 
 It prints one JSON line and exits non-zero when `codex` is found neither on
 `PATH` nor bundled in the Codex app, does not start, its home folder does not
-exist, or it is not logged in there. Check once per invocation before the
-first Codex leaf. When it fails, run the same phases as the host's native
+exist, it is not logged in there, or, on Windows, the machine holds more than
+10,000 logon sessions. Check once per invocation before the first Codex leaf.
+
+Codex's elevated Windows sandbox signs its sandbox user in for every shell
+command and file write, and Windows keeps each of those logon sessions until
+it restarts. Past about ten thousand, every sandboxed command takes seconds to
+start and the commands start one at a time across the machine, so concurrent
+leaves stall in shell reads and report writes until their time limit, whatever
+their Codex settings. Tell the user the count from `check` and that restarting
+Windows clears them; never restart it on the user's behalf.
+
+When `check` fails, run the same phases as the host's native
 leaves exactly as before and record `Review provider: native (codex
 unavailable: <reason>)` in the phase result `NOTES:`. Never install, update
 or log in to Codex on the user's behalf, and never switch to the other home

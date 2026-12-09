@@ -469,6 +469,7 @@ class LeafCase(unittest.TestCase):
             'CODEX_LEAF_START_GRACE': str(GRACE),
             'CODEX_LEAF_POLL': '0.05',
             'CODEX_LEAF_RETRY': '2',
+            'CODEX_LEAF_LOGON_SESSIONS': '1000000000',
             'CODEX_LEAF_TEST_HOOK': self.hook_file,
             'CODEX_LEAF_TEST_LIVES': os.path.join(self.root, 'lives'),
             'CODEX_LEAF_TEST_DENIED': os.path.join(self.root, 'denied.log'),
@@ -1505,6 +1506,16 @@ class HomeTest(LeafCase):
         self.assert_error(self.start('a', self.directive()), 'home-missing')
         self.assertEqual(self.entries('a'), [])
         self.assertEqual(self.markers(), 0)
+
+    def test_check_refuses_a_host_past_the_logon_session_limit(self):
+        result, reply = self.check(env={'CODEX_LEAF_LOGON_SESSIONS': '0'})
+        if WINDOWS:
+            self.assertEqual(result.code, 1, result)
+            self.assertIs(reply['ok'], False)
+            self.assertRegex(reply['reason'],
+                r'^Windows holds \d+ logon sessions \(limit 0\).*restarts Windows')
+        else:
+            self.assertEqual(result.code, 0, result)
 
     def test_default_home_keeps_the_environment(self):
         directive = self.directive()
