@@ -211,6 +211,7 @@ StickerPage<Title, Meta>::StickerPage(
 			_tab = id;
 		}, tabs->lifetime());
 	} else {
+		Ui::AddSkip(content, st::settingsStickerTabsTopSkip);
 		this->build(content, Meta.build);
 	}
 	Ui::ResizeFitChild(this, content);
