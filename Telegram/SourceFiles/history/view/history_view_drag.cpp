@@ -41,13 +41,14 @@ bool FillDragMimeWithMessageText(
 	if (item->media() && !item->media()->webpage()) {
 		return false;
 	}
-	const auto text = item->originalText();
-	if (text.empty()) {
+	const auto unavailable = item->computeUnavailableReason();
+	const auto text = unavailable.isEmpty()
+		? item->originalText().text
+		: unavailable;
+	if (text.isEmpty()) {
 		return false;
 	}
-	mime->setData(
-		u"application/x-telegram-input-field"_q,
-		text.text.toUtf8());
+	mime->setData(u"application/x-telegram-input-field"_q, text.toUtf8());
 	return true;
 }
 
