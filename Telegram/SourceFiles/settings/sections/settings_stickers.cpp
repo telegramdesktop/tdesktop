@@ -144,11 +144,15 @@ public:
 	void sectionRestoreState(const std::any &state) override {
 		if (const auto id = std::any_cast<QString>(&state)) {
 			_tab = *id;
+			if (_tabs) {
+				_tabs->setActiveTab(*id, true);
+			}
 		}
 	}
 
 private:
 	rpl::variable<QString> _tab;
+	Info::Profile::TabsStrip *_tabs = nullptr;
 	rpl::variable<StickerPackSelection*> _selection = nullptr;
 
 };
@@ -167,6 +171,7 @@ StickerPage<Title, Meta>::StickerPage(
 				st::infoProfileTabsStrip),
 			st::boxRowPadding,
 			style::al_top);
+		_tabs = tabs;
 		const auto stickersId = u"stickers"_q;
 		const auto emojiId = u"emoji"_q;
 		tabs->setTabs({
