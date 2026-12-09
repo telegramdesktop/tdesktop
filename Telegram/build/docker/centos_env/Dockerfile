@@ -539,13 +539,15 @@ EOF
 
 FROM builder AS xext
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
-git clone -b libXext-1.3.5 --depth=1 https://github.com/gitlab-freedesktop-mirrors/libxext.git
-cd libxext
-./autogen.sh --enable-static --disable-shared
+curl -fL -o libXext-1.3.6.tar.xz https://www.x.org/releases/individual/lib/libXext-1.3.6.tar.xz
+echo "edb59fa23994e405fdc5b400afdf5820ae6160b94f35e3dc3da4457a16e89753  libXext-1.3.6.tar.xz" | sha256sum -c -
+tar -xf libXext-1.3.6.tar.xz
+cd libXext-1.3.6
+./configure --enable-static --disable-shared
 make -j$(nproc)
 make DESTDIR=/usr/src/xext-cache install
 cd ..
-rm -rf libxext
+rm -rf libXext-1.3.6 libXext-1.3.6.tar.xz
 EOF
 
 FROM builder AS xtst
