@@ -859,6 +859,9 @@ void RoundVideoRecorder::Private::initCircularTextAdd() {
 	constexpr auto kCircularTextRadius = kSide / 2 + 17;
 	constexpr auto kCircularTextStartAngle = 125;
 	constexpr auto kCircularTextEndAngle = 145;
+	constexpr auto kCircularTextPixelSize = 14;
+	auto font = QFont(st::roundVideoFont);
+	font.setPixelSize(kCircularTextPixelSize);
 	const auto image = CircularTextImage(
 		u"Telegram"_q.toUpper(),
 		kSide,
@@ -868,7 +871,7 @@ void RoundVideoRecorder::Private::initCircularTextAdd() {
 		kCircularTextEndAngle,
 		Qt::white,
 		Qt::transparent,
-		st::roundVideoFont,
+		font,
 		true);
 	_circularTextAdd.resize(kSide * kSide);
 	auto to = _circularTextAdd.data();
