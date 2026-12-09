@@ -72,11 +72,12 @@ void StickerSetCover::useImage(const QImage &image) {
 		return;
 	}
 	constexpr auto kSide = 100;
-	const auto scaled = image.scaled(
+	auto scaled = image.scaled(
 		kSide,
 		kSide,
 		Qt::KeepAspectRatio,
 		Qt::SmoothTransformation);
+	scaled.setDevicePixelRatio(1);
 	auto cover = QImage(kSide, kSide, QImage::Format_ARGB32_Premultiplied);
 	cover.fill(Qt::transparent);
 	{
