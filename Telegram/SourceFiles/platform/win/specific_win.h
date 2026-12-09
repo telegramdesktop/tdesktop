@@ -20,6 +20,9 @@ inline bool CheckAppTranslocation() {
 inline void IgnoreApplicationActivationRightNow() {
 }
 
+inline void SetMemoryPressureCallback(Fn<void()>) {
+}
+
 inline rpl::producer<bool> ApplicationHiddenValue() {
 	return rpl::single(false);
 }

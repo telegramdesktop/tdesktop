@@ -318,6 +318,7 @@ void Stickers::incrementSticker(not_null<DocumentData*> document) {
 		return;
 	}
 
+	session().ensureStoredDataLoaded();
 	bool writeRecentStickers = false;
 	auto &sets = setsRef();
 	auto it = sets.find(Data::Stickers::CloudRecentSetId);
@@ -428,6 +429,7 @@ void Stickers::incrementSticker(not_null<DocumentData*> document) {
 void Stickers::addSavedGif(
 		std::shared_ptr<ChatHelpers::Show> show,
 		not_null<DocumentData*> document) {
+	session().ensureStoredDataLoaded();
 	const auto index = _savedGifs.indexOf(document);
 	if (!index) {
 		return;
@@ -461,6 +463,7 @@ void Stickers::checkSavedGif(not_null<HistoryItem*> item) {
 	if (const auto media = item->media()) {
 		if (const auto document = media->document()) {
 			if (document->isGifv()) {
+				session().ensureStoredDataLoaded();
 				addSavedGif(nullptr, document);
 			}
 		}
@@ -469,6 +472,7 @@ void Stickers::checkSavedGif(not_null<HistoryItem*> item) {
 
 void Stickers::applyArchivedResult(
 		const MTPDmessages_stickerSetInstallResultArchive &d) {
+	session().ensureStoredDataLoaded();
 	const auto &v = d.vsets().v;
 	StickersSetsOrder archived;
 	archived.reserve(v.size());
@@ -536,6 +540,7 @@ void Stickers::removeFromInstalled(
 		StickersType type,
 		const StickersSetsOrder &ids,
 		Removal removal) {
+	session().ensureStoredDataLoaded();
 	const auto emoji = (type == StickersType::Emoji);
 	const auto masks = (type == StickersType::Masks);
 	auto &order = emoji
@@ -593,6 +598,7 @@ void Stickers::removeFromInstalled(
 }
 
 void Stickers::deleteLocally(StickersType type, uint64 setId) {
+	session().ensureStoredDataLoaded();
 	const auto emoji = (type == StickersType::Emoji);
 	const auto masks = (type == StickersType::Masks);
 	const auto i = _sets.find(setId);
@@ -698,6 +704,7 @@ rpl::producer<uint64> Stickers::setDeleted() const {
 }
 
 void Stickers::archiveLocally(uint64 setId) {
+	session().ensureStoredDataLoaded();
 	const auto i = sets().find(setId);
 	if (i != sets().end()) {
 		removeFromInstalled(i->second->type(), { setId }, Removal::Archive);
@@ -705,6 +712,7 @@ void Stickers::archiveLocally(uint64 setId) {
 }
 
 void Stickers::installLocally(uint64 setId) {
+	session().ensureStoredDataLoaded();
 	auto &sets = setsRef();
 	auto it = sets.find(setId);
 	if (it == sets.end()) {
@@ -776,6 +784,7 @@ void Stickers::installLocally(uint64 setId) {
 }
 
 void Stickers::undoInstallLocally(uint64 setId) {
+	session().ensureStoredDataLoaded();
 	const auto &sets = this->sets();
 	const auto it = sets.find(setId);
 	if (it == sets.end()) {
@@ -876,6 +885,7 @@ void Stickers::setIsFaved(
 		std::shared_ptr<ChatHelpers::Show> show,
 		not_null<DocumentData*> document,
 		std::optional<std::vector<not_null<EmojiPtr>>> emojiList) {
+	session().ensureStoredDataLoaded();
 	auto &sets = setsRef();
 	auto it = sets.find(FavedSetId);
 	if (it == sets.end()) {
@@ -952,12 +962,14 @@ void Stickers::requestSetToPushFaved(
 }
 
 void Stickers::removeFromRecentSet(not_null<DocumentData*> document) {
+	session().ensureStoredDataLoaded();
 	RemoveFromSet(setsRef(), document, CloudRecentSetId);
 	session().local().writeRecentStickers();
 	notifyRecentUpdated(StickersType::Stickers);
 }
 
 void Stickers::setIsNotFaved(not_null<DocumentData*> document) {
+	session().ensureStoredDataLoaded();
 	RemoveFromSet(setsRef(), document, FavedSetId);
 	session().local().writeFavedStickers();
 	notifyUpdated(StickersType::Stickers);
@@ -996,6 +1008,7 @@ void Stickers::somethingReceived(
 		const QVector<MTPStickerSet> &list,
 		uint64 hash,
 		StickersType type) {
+	session().ensureStoredDataLoaded();
 	auto &setsOrder = (type == StickersType::Emoji)
 		? emojiSetsOrderRef()
 		: (type == StickersType::Masks)
@@ -1094,6 +1107,7 @@ void Stickers::setPackAndEmoji(
 		StickersPack &&pack,
 		std::vector<TimeId> &&dates,
 		const QVector<MTPStickerPack> &packs) {
+	session().ensureStoredDataLoaded();
 	set.stickers = std::move(pack);
 	set.dates = std::move(dates);
 	set.emoji.clear();
@@ -1118,6 +1132,7 @@ void Stickers::setPackAndEmoji(
 }
 
 not_null<StickersSet*> Stickers::collectibleSet() {
+	session().ensureStoredDataLoaded();
 	const auto setId = CollectibleSetId;
 	auto &sets = setsRef();
 	auto it = sets.find(setId);
@@ -1143,6 +1158,7 @@ void Stickers::specialSetReceived(
 		uint64 hash,
 		const QVector<MTPStickerPack> &packs,
 		const QVector<MTPint> &usageDates) {
+	session().ensureStoredDataLoaded();
 	auto &sets = setsRef();
 	auto it = sets.find(setId);
 
@@ -1266,6 +1282,7 @@ void Stickers::specialSetReceived(
 
 void Stickers::featuredSetsReceived(
 		const MTPmessages_FeaturedStickers &result) {
+	session().ensureStoredDataLoaded();
 	setLastFeaturedUpdate(crl::now());
 	result.match([](const MTPDmessages_featuredStickersNotModified &) {
 	}, [&](const MTPDmessages_featuredStickers &data) {
@@ -1275,6 +1292,7 @@ void Stickers::featuredSetsReceived(
 
 void Stickers::featuredEmojiSetsReceived(
 		const MTPmessages_FeaturedStickers &result) {
+	session().ensureStoredDataLoaded();
 	setLastFeaturedEmojiUpdate(crl::now());
 	result.match([](const MTPDmessages_featuredStickersNotModified &) {
 	}, [&](const MTPDmessages_featuredStickers &data) {
@@ -1285,6 +1303,7 @@ void Stickers::featuredEmojiSetsReceived(
 void Stickers::featuredReceived(
 		const MTPDmessages_featuredStickers &data,
 		StickersType type) {
+	session().ensureStoredDataLoaded();
 	const auto &list = data.vsets().v;
 	const auto &unread = data.vunread().v;
 	const auto hash = data.vhash().v;
@@ -1423,6 +1442,7 @@ void Stickers::featuredReceived(
 }
 
 void Stickers::gifsReceived(const QVector<MTPDocument> &items, uint64 hash) {
+	session().ensureStoredDataLoaded();
 	auto &saved = savedGifsRef();
 	saved.clear();
 
@@ -1451,6 +1471,7 @@ void Stickers::gifsReceived(const QVector<MTPDocument> &items, uint64 hash) {
 }
 
 std::vector<not_null<DocumentData*>> Stickers::getPremiumList(uint64 seed) {
+	session().ensureStoredDataLoaded();
 	auto result = std::vector<StickerWithDate>();
 	auto &sets = setsRef();
 	auto setsToRequest = base::flat_map<uint64, uint64>();
@@ -1530,6 +1551,7 @@ std::vector<not_null<DocumentData*>> Stickers::getListByEmoji(
 	if (suggestions == StickerSuggestions::None) {
 		return {};
 	}
+	session().ensureStoredDataLoaded();
 	auto all = base::flat_set<EmojiPtr>();
 	for (const auto &one : emoji) {
 		all.emplace(one->original());
@@ -1746,6 +1768,7 @@ std::optional<std::vector<not_null<EmojiPtr>>> Stickers::getEmojiListFromSet(
 }
 
 not_null<StickersSet*> Stickers::feedSet(const MTPStickerSet &info) {
+	session().ensureStoredDataLoaded();
 	auto &sets = setsRef();
 	const auto &data = info.data();
 	auto it = sets.find(data.vid().v);
@@ -1855,6 +1878,7 @@ void Stickers::feedSetStickers(
 		not_null<StickersSet*> set,
 		const QVector<MTPDocument> &documents,
 		const QVector<MTPStickerPack> &packs) {
+	session().ensureStoredDataLoaded();
 	set->flags &= ~SetFlag::NotLoaded;
 
 	auto &sets = setsRef();
@@ -1973,6 +1997,7 @@ void Stickers::feedSetCovers(
 }
 
 void Stickers::newSetReceived(const MTPDmessages_stickerSet &set) {
+	session().ensureStoredDataLoaded();
 	const auto &s = set.vset().c_stickerSet();
 	if (!s.vinstalled_date()) {
 		LOG(("API Error: "

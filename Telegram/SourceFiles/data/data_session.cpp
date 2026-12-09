@@ -2777,6 +2777,15 @@ void Session::unloadHeavyViewParts(
 	}
 }
 
+void Session::unloadAllHeavyViewParts() {
+	if (_heavyViewParts.empty()) {
+		return;
+	}
+	for (const auto &view : base::take(_heavyViewParts)) {
+		view->unloadHeavyPart();
+	}
+}
+
 void Session::registerShownSpoiler(not_null<ViewElement*> view) {
 	_shownSpoilers.emplace(view);
 }

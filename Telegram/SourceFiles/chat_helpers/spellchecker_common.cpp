@@ -840,7 +840,7 @@ void Start(not_null<Main::Session*> session) {
 		for (auto &[index, account] : session->domain().accounts()) {
 			if (const auto anotherSession = account->maybeSession()) {
 				if (anotherSession->uniqueId() != session->uniqueId()) {
-					Spellchecker::Start(anotherSession);
+					anotherSession->ensureSpellcheckerStarted();
 					return;
 				}
 			}

@@ -53,6 +53,7 @@ void RequestPermission(PermissionType type, Fn<void(PermissionStatus)> resultCal
 void OpenSystemSettingsForPermission(PermissionType type);
 bool OpenSystemSettings(SystemSettingsType type);
 void IgnoreApplicationActivationRightNow();
+void SetMemoryPressureCallback(Fn<void()> callback);
 // macOS Hide (Cmd+H) leaves Qt windows shown and unminimized.
 [[nodiscard]] rpl::producer<bool> ApplicationHiddenValue();
 [[nodiscard]] int64 ClipboardChangeCount();

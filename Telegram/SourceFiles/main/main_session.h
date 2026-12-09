@@ -255,6 +255,8 @@ public:
 	void saveSettingsNowIfNeeded();
 
 	void addWindow(not_null<Window::SessionController*> controller);
+	void ensureStoredDataLoaded();
+	void ensureSpellcheckerStarted();
 	[[nodiscard]] auto windows() const
 		-> const base::flat_set<not_null<Window::SessionController*>> &;
 	[[nodiscard]] rpl::producer<> windowAdded() const;
@@ -315,8 +317,11 @@ public:
 
 private:
 	static constexpr auto kDefaultSaveDelay = crl::time(1000);
+	static constexpr auto kStoredDataLoadSteps = 7;
 
 	void appConfigRefreshed();
+	void scheduleStoredDataLoad();
+	void runStoredDataLoadStep(int step);
 
 	const UserId _userId;
 	const not_null<Account*> _account;
@@ -370,6 +375,9 @@ private:
 	std::shared_ptr<QImage> _selfUserpicView;
 	rpl::variable<bool> _premiumPossible = false;
 	bool _messagePrimaryEditedDate = false;
+	bool _storedDataQueued = false;
+	bool _spellcheckerStarted = false;
+	int _storedDataLoadStep = 0;
 
 	rpl::event_stream<bool> _termsLockChanges;
 	std::unique_ptr<Window::TermsLock> _termsLock;
@@ -383,6 +391,7 @@ private:
 	QByteArray _tmpPassword;
 	TimeId _tmpPasswordValidUntil = 0;
 
+	rpl::lifetime _storedDataQueueLifetime;
 	rpl::lifetime _lifetime;
 
 };

@@ -1720,6 +1720,7 @@ void ApiWrap::clearRecentStickers(bool attached, Fn<void()> failed) {
 			}
 			return;
 		}
+		_session->ensureStoredDataLoaded();
 		auto &stickers = _session->data().stickers();
 		auto &sets = stickers.setsRef();
 		if (attached) {
@@ -1756,6 +1757,7 @@ void ApiWrap::saveStickerSets(
 		const Data::StickersSetsOrder &localOrder,
 		const Data::StickersSetsOrder &localRemoved,
 		Data::StickersType type) {
+	_session->ensureStoredDataLoaded();
 	auto &setDisenableRequests = (type == Data::StickersType::Emoji)
 		? _customEmojiSetDisenableRequests
 		: (type == Data::StickersType::Masks)
@@ -2833,6 +2835,7 @@ void ApiWrap::clearModifyRequest(const QString &key) {
 void ApiWrap::gotStickerSet(
 		uint64 setId,
 		const MTPmessages_StickerSet &result) {
+	_session->ensureStoredDataLoaded();
 	_stickerSetRequests.remove(setId);
 	result.match([&](const MTPDmessages_stickerSet &data) {
 		_session->data().stickers().feedSetFull(data);
@@ -3155,6 +3158,7 @@ void ApiWrap::refreshFileReference(
 			|| data.setId == Data::Stickers::RecentSetId
 			|| isRecentAttached) {
 			auto done = [=] { crl::on_main(_session, [=] {
+				_session->ensureStoredDataLoaded();
 				if (isRecentAttached) {
 					local().writeRecentMasks();
 				} else {
@@ -3169,7 +3173,10 @@ void ApiWrap::refreshFileReference(
 				std::move(done));
 		} else if (data.setId == Data::Stickers::FavedSetId) {
 			request(MTPmessages_GetFavedStickers(MTP_long(0)),
-				[=] { crl::on_main(_session, [=] { local().writeFavedStickers(); }); });
+				[=] { crl::on_main(_session, [=] {
+					_session->ensureStoredDataLoaded();
+					local().writeFavedStickers();
+				}); });
 		} else {
 			request(MTPmessages_GetStickerSet(
 				MTP_inputStickerSetID(
@@ -3177,6 +3184,7 @@ void ApiWrap::refreshFileReference(
 					MTP_long(data.accessHash)),
 				MTP_int(0)), // hash
 				[=] { crl::on_main(_session, [=] {
+					_session->ensureStoredDataLoaded();
 					local().writeInstalledStickers();
 					local().writeRecentStickers();
 					local().writeFavedStickers();
@@ -3185,7 +3193,10 @@ void ApiWrap::refreshFileReference(
 	}, [&](Data::FileOriginSavedGifs data) {
 		request(
 			MTPmessages_GetSavedGifs(MTP_long(0)),
-			[=] { crl::on_main(_session, [=] { local().writeSavedGifs(); }); });
+			[=] { crl::on_main(_session, [=] {
+				_session->ensureStoredDataLoaded();
+				local().writeSavedGifs();
+			}); });
 	}, [&](Data::FileOriginWallpaper data) {
 		const auto useSlug = data.ownerId
 			&& (data.ownerId != session().userId())
@@ -3371,6 +3382,7 @@ void ApiWrap::requestStickers(TimeId now) {
 		|| _stickersUpdateRequest) {
 		return;
 	}
+	_session->ensureStoredDataLoaded();
 	const auto done = [=](const MTPmessages_AllStickers &result) {
 		_session->data().stickers().setLastUpdate(crl::now());
 		_stickersUpdateRequest = 0;
@@ -3395,6 +3407,7 @@ void ApiWrap::requestMasks(TimeId now) {
 		|| _masksUpdateRequest) {
 		return;
 	}
+	_session->ensureStoredDataLoaded();
 	const auto done = [=](const MTPmessages_AllStickers &result) {
 		_session->data().stickers().setLastMasksUpdate(crl::now());
 		_masksUpdateRequest = 0;
@@ -3419,6 +3432,7 @@ void ApiWrap::requestCustomEmoji(TimeId now) {
 		|| _customEmojiUpdateRequest) {
 		return;
 	}
+	_session->ensureStoredDataLoaded();
 	const auto done = [=](const MTPmessages_AllStickers &result) {
 		_session->data().stickers().setLastEmojiUpdate(crl::now());
 		_customEmojiUpdateRequest = 0;
@@ -3457,6 +3471,7 @@ void ApiWrap::requestRecentStickers(
 	if (requestId()) {
 		return;
 	}
+	_session->ensureStoredDataLoaded();
 	const auto finish = [=] {
 		auto &stickers = _session->data().stickers();
 		if (attached) {
@@ -3509,6 +3524,7 @@ void ApiWrap::requestFavedStickers(std::optional<TimeId> now) {
 			return;
 		}
 	}
+	_session->ensureStoredDataLoaded();
 	_favedStickersUpdateRequest = request(MTPmessages_GetFavedStickers(
 		MTP_long(now ? Api::CountFavedStickersHash(_session) : 0)
 	)).done([=](const MTPmessages_FavedStickers &result) {
@@ -3541,6 +3557,7 @@ void ApiWrap::requestFeaturedStickers(TimeId now) {
 		|| _featuredStickersUpdateRequest) {
 		return;
 	}
+	_session->ensureStoredDataLoaded();
 	_featuredStickersUpdateRequest = request(MTPmessages_GetFeaturedStickers(
 		MTP_long(Api::CountFeaturedStickersHash(_session))
 	)).done([=](const MTPmessages_FeaturedStickers &result) {
@@ -3562,6 +3579,7 @@ void ApiWrap::requestFeaturedEmoji(TimeId now) {
 		|| _featuredEmojiLoading.current()) {
 		return;
 	}
+	_session->ensureStoredDataLoaded();
 	_featuredEmojiLoading = true;
 	request(
 		MTPmessages_GetFeaturedEmojiStickers(
@@ -3581,6 +3599,7 @@ void ApiWrap::requestSavedGifs(TimeId now) {
 		|| _savedGifsUpdateRequest) {
 		return;
 	}
+	_session->ensureStoredDataLoaded();
 	_savedGifsUpdateRequest = request(MTPmessages_GetSavedGifs(
 		MTP_long(Api::CountSavedGifsHash(_session))
 	)).done([=](const MTPmessages_SavedGifs &result) {
@@ -3613,6 +3632,7 @@ void ApiWrap::readFeaturedSetDelayed(uint64 setId) {
 }
 
 void ApiWrap::readFeaturedSets() {
+	_session->ensureStoredDataLoaded();
 	auto &stickers = _session->data().stickers();
 	const auto &sets = stickers.sets();
 	auto emoji = false;

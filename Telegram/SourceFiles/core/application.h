@@ -400,6 +400,7 @@ private:
 	[[nodiscard]] not_null<Media::View::OverlayWidget*> ensureMediaView();
 	void scheduleMediaViewRelease();
 	void releaseMediaViewIfIdle();
+	void handleMemoryPressure();
 	void startTray();
 
 	void createTray();

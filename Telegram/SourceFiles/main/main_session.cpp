@@ -206,7 +206,7 @@ Session::Session(
 		_selfUserpicView = view.cloud;
 	}, lifetime());
 
-	crl::on_main_queue(this, { [=] {
+	crl::on_main(this, [=] {
 		using Flag = Data::PeerUpdate::Flag;
 		changes().peerUpdates(
 			_user,
@@ -235,38 +235,7 @@ Session::Session(
 				});
 			saveSettingsDelayed();
 		}
-	}, [=] {
-		// Storage::Account uses Main::Account::session() in those methods.
-		// So they can't be called during Main::Session construction.
-		//
-		// They are deferred via crl::on_main which fires after the
-		// constructor returns and _session is set.
-		//
-		// Steps are chained via crl::on_main so that paint events
-		// can be processed between heavy file reads.
-		local().readInstalledStickers();
-	}, [=] {
-		local().readInstalledMasks();
-	}, [=] {
-		local().readInstalledCustomEmoji();
-	}, [=] {
-		local().readFeaturedStickers();
-	}, [=] {
-		local().readFeaturedCustomEmoji();
-	}, [=] {
-		local().readRecentStickers();
-		local().readRecentMasks();
-		local().readFavedStickers();
-		local().readSavedGifs();
-	}, [=] {
-		data().stickers().notifyUpdated(Data::StickersType::Stickers);
-		data().stickers().notifyUpdated(Data::StickersType::Masks);
-		data().stickers().notifyUpdated(Data::StickersType::Emoji);
-		data().stickers().notifySavedGifsUpdated();
-		DEBUG_LOG(("Init: Account stored data load finished."));
-	} }).dispatch();
-
-	Spellchecker::Start(this);
+	});
 
 	_api->requestNotifySettings(MTP_inputNotifyUsers());
 	_api->requestNotifySettings(MTP_inputNotifyChats());
@@ -545,11 +514,99 @@ rpl::producer<FreezeInfo> Session::frozenValue() const {
 	return _frozen.value();
 }
 
+void Session::scheduleStoredDataLoad() {
+	if (_storedDataQueued || _storedDataLoadStep >= kStoredDataLoadSteps) {
+		return;
+	}
+	_storedDataQueued = true;
+	struct QueueGuard final : base::has_weak_ptr {};
+	const auto guard = _storedDataQueueLifetime.make_state<QueueGuard>();
+	crl::on_main_queue(guard, { [=] {
+		runStoredDataLoadStep(0);
+	}, [=] {
+		runStoredDataLoadStep(1);
+	}, [=] {
+		runStoredDataLoadStep(2);
+	}, [=] {
+		runStoredDataLoadStep(3);
+	}, [=] {
+		runStoredDataLoadStep(4);
+	}, [=] {
+		runStoredDataLoadStep(5);
+	}, [=] {
+		runStoredDataLoadStep(6);
+	} }).dispatch();
+}
+
+void Session::runStoredDataLoadStep(int step) {
+	if (step < _storedDataLoadStep || step >= kStoredDataLoadSteps) {
+		return;
+	}
+	_storedDataLoadStep = step + 1;
+	switch (step) {
+	case 0:
+		local().readInstalledStickers();
+		break;
+	case 1:
+		local().readInstalledMasks();
+		break;
+	case 2:
+		local().readInstalledCustomEmoji();
+		break;
+	case 3:
+		local().readFeaturedStickers();
+		break;
+	case 4:
+		local().readFeaturedCustomEmoji();
+		break;
+	case 5:
+		local().readRecentStickers();
+		local().readRecentMasks();
+		local().readFavedStickers();
+		local().readSavedGifs();
+		break;
+	case 6:
+		_storedDataQueued = false;
+		_storedDataQueueLifetime.destroy();
+		data().stickers().notifyUpdated(Data::StickersType::Stickers);
+		data().stickers().notifyUpdated(Data::StickersType::Masks);
+		data().stickers().notifyUpdated(Data::StickersType::Emoji);
+		data().stickers().notifySavedGifsUpdated();
+		DEBUG_LOG(("Init: Account stored data load finished."));
+		break;
+	}
+}
+
+void Session::ensureStoredDataLoaded() {
+	if (_storedDataLoadStep >= kStoredDataLoadSteps) {
+		return;
+	}
+	_storedDataQueued = false;
+	_storedDataQueueLifetime.destroy();
+	while (_storedDataLoadStep < kStoredDataLoadSteps) {
+		runStoredDataLoadStep(_storedDataLoadStep);
+	}
+}
+
+void Session::ensureSpellcheckerStarted() {
+	if (_spellcheckerStarted) {
+		return;
+	}
+	_spellcheckerStarted = true;
+	Spellchecker::Start(this);
+}
+
 void Session::addWindow(not_null<Window::SessionController*> controller) {
 	_windows.emplace(controller);
 	controller->lifetime().add([=] {
 		_windows.remove(controller);
+		if (_windows.empty()) {
+			_data->unloadAllHeavyViewParts();
+		}
 	});
+	scheduleStoredDataLoad();
+	ensureSpellcheckerStarted();
+	_emojiStickersPack->ensureRefreshed();
 	updates().addActiveChat(controller->activeChatChanges(
 	) | rpl::map([=](Dialogs::Key chat) {
 		return chat.peer();

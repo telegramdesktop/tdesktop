@@ -2847,6 +2847,7 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 
 	////// Cloud sticker sets
 	case mtpc_updateNewStickerSet: {
+		session().ensureStoredDataLoaded();
 		const auto &d = update.c_updateNewStickerSet();
 		d.vstickerset().match([&](const MTPDmessages_stickerSet &data) {
 			session().data().stickers().newSetReceived(data);
@@ -2856,6 +2857,7 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 	} break;
 
 	case mtpc_updateStickerSetsOrder: {
+		session().ensureStoredDataLoaded();
 		const auto &d = update.c_updateStickerSetsOrder();
 		auto &stickers = session().data().stickers();
 		const auto isEmoji = d.is_emojis();
@@ -2905,6 +2907,7 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 	} break;
 
 	case mtpc_updateMoveStickerSetToTop: {
+		session().ensureStoredDataLoaded();
 		const auto &d = update.c_updateMoveStickerSetToTop();
 		auto &stickers = session().data().stickers();
 		const auto isEmoji = d.is_emojis();
@@ -2935,6 +2938,7 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 	} break;
 
 	case mtpc_updateStickerSets: {
+		session().ensureStoredDataLoaded();
 		const auto &d = update.c_updateStickerSets();
 		if (d.is_emojis()) {
 			session().data().stickers().setLastEmojiUpdate(0);
@@ -2949,16 +2953,19 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 	} break;
 
 	case mtpc_updateRecentStickers: {
+		session().ensureStoredDataLoaded();
 		session().data().stickers().setLastRecentUpdate(0);
 		session().api().updateStickers();
 	} break;
 
 	case mtpc_updateFavedStickers: {
+		session().ensureStoredDataLoaded();
 		session().data().stickers().setLastFavedUpdate(0);
 		session().api().updateStickers();
 	} break;
 
 	case mtpc_updateReadFeaturedStickers: {
+		session().ensureStoredDataLoaded();
 		// We read some of the featured stickers, perhaps not all of them.
 		// Here we don't know what featured sticker sets were read, so we
 		// request all of them once again.
@@ -2967,6 +2974,7 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 	} break;
 
 	case mtpc_updateReadFeaturedEmojiStickers: {
+		session().ensureStoredDataLoaded();
 		session().data().stickers().setLastFeaturedEmojiUpdate(0);
 		session().api().updateCustomEmoji();
 	} break;
@@ -2992,6 +3000,7 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 
 	////// Cloud saved GIFs
 	case mtpc_updateSavedGifs: {
+		session().ensureStoredDataLoaded();
 		session().data().stickers().setLastSavedGifsUpdate(0);
 		session().api().updateSavedGifs();
 	} break;

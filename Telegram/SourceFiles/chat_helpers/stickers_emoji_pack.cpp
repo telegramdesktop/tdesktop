@@ -101,8 +101,6 @@ QSize LargeEmojiImage::Size() {
 
 EmojiPack::EmojiPack(not_null<Main::Session*> session)
 : _session(session) {
-	refresh();
-
 	session->data().viewRemoved(
 	) | rpl::filter([](not_null<const ViewElement*> view) {
 		return view->isIsolatedEmoji() || view->isOnlyCustomEmoji();
@@ -158,6 +156,7 @@ void EmojiPack::remove(not_null<const ViewElement*> view) {
 auto EmojiPack::stickerForEmoji(EmojiPtr emoji) -> Sticker {
 	Expects(emoji != nullptr);
 
+	ensureRefreshed();
 	const auto i = _map.find(emoji);
 	if (i != end(_map)) {
 		return { i->second.get(), nullptr };
@@ -258,6 +257,9 @@ auto EmojiPack::animationsForEmoji(EmojiPtr emoji) const
 	static const auto empty = base::flat_map<int, not_null<DocumentData*>>();
 	if (!emoji) {
 		return empty;
+	}
+	if (!_refreshedOnce) {
+		const_cast<EmojiPack*>(this)->ensureRefreshed();
 	}
 	const auto i = _animations.find(emoji);
 	return (i != end(_animations)) ? i->second : empty;
@@ -368,7 +370,16 @@ void EmojiPack::applyStandardSet(const MTPDmessages_stickerSet &data) {
 	}
 }
 
+void EmojiPack::ensureRefreshed() {
+	if (_refreshedOnce) {
+		return;
+	}
+	_refreshedOnce = true;
+	refresh();
+}
+
 void EmojiPack::refresh() {
+	_refreshedOnce = true;
 	if (_requestId) {
 		return;
 	}

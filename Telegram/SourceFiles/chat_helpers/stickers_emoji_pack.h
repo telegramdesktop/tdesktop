@@ -75,6 +75,8 @@ public:
 	explicit EmojiPack(not_null<Main::Session*> session);
 	~EmojiPack();
 
+	void ensureRefreshed();
+
 	bool add(not_null<ViewElement*> view);
 	void remove(not_null<const ViewElement*> view);
 
@@ -150,6 +152,7 @@ private:
 	mtpRequestId _requestId = 0;
 	mtpRequestId _standardRequestId = 0;
 	bool _standardRequested = false;
+	mutable bool _refreshedOnce = false;
 
 	base::flat_set<not_null<HistoryView::Element*>> _onlyCustomItems;
 

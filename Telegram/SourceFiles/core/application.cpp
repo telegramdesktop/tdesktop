@@ -83,6 +83,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/tooltip.h"
 #include "ui/emoji_config.h"
 #include "ui/gl/gl_detection.h"
+#include "ui/text/text.h"
 #include "ui/text/text_options.h"
 #include "ui/effects/spoiler_mess.h"
 #include "ui/cached_round_corners.h"
@@ -119,6 +120,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QScreen>
 
 #include <ksandbox.h>
+
+#ifdef Q_OS_MACOS
+#include <malloc/malloc.h>
+#endif // Q_OS_MACOS
 
 namespace Core {
 namespace {
@@ -269,6 +274,7 @@ void Application::closeAdditionalWindows() {
 }
 
 Application::~Application() {
+	Platform::SetMemoryPressureCallback(nullptr);
 	_mediaViewReleaseTimer.cancel();
 	_clearEmojiImageLoaderTimer.cancel();
 	if (_savedWindows) {
@@ -452,6 +458,9 @@ void Application::run() {
 			handleAppActivated();
 		}
 	}, _lifetime);
+	Platform::SetMemoryPressureCallback([=] {
+		handleMemoryPressure();
+	});
 
 	DEBUG_LOG(("Application Info: window created..."));
 
@@ -1171,6 +1180,33 @@ void Application::handleAppDeactivated() {
 	}
 	Ui::Tooltip::Hide();
 	releaseMediaViewIfIdle();
+	clearEmojiSourceImages();
+	if (_domain) {
+		for (const auto &[index, account] : _domain->accounts()) {
+			if (const auto s = account->maybeSession()) {
+				if (s->windows().empty()) {
+					s->data().unloadAllHeavyViewParts();
+				}
+			}
+		}
+	}
+}
+
+void Application::handleMemoryPressure() {
+	releaseMediaViewIfIdle();
+	clearEmojiSourceImages();
+	Ui::Emoji::ClearUnusedCache();
+	Ui::Text::DefaultSpoilerCache()->reset();
+	if (_domain) {
+		for (const auto &[index, account] : _domain->accounts()) {
+			if (const auto session = account->maybeSession()) {
+				session->data().unloadAllHeavyViewParts();
+			}
+		}
+	}
+#ifdef Q_OS_MACOS
+	malloc_zone_pressure_relief(nullptr, 0);
+#endif // Q_OS_MACOS
 }
 
 rpl::producer<bool> Application::appDeactivatedValue() const {

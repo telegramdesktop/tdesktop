@@ -35,6 +35,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <CoreFoundation/CFURL.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/hidsystem/ev_keymap.h>
+#include <dispatch/dispatch.h>
 
 using Platform::Q2NSString;
 using Platform::NS2QString;
@@ -206,6 +207,8 @@ ApplicationDelegate *_sharedDelegate = nil;
 namespace {
 
 ApplicationHiddenObserver *_hiddenObserver = nil;
+dispatch_source_t _memoryPressureSource = nullptr;
+Fn<void()> MemoryPressureCallback;
 
 } // namespace
 
@@ -260,6 +263,10 @@ rpl::producer<bool> ApplicationHiddenValue() {
 	) | rpl::distinct_until_changed();
 }
 
+void SetMemoryPressureCallback(Fn<void()> callback) {
+	MemoryPressureCallback = std::move(callback);
+}
+
 } // namespace Platform
 
 void objc_debugShowAlert(const QString &str) {
@@ -312,6 +319,24 @@ void objc_start() {
 		name: NSApplicationDidUnhideNotification object: NSApp];
 
 	crl::on_main([=] { SetupDockMenu(); });
+
+	_memoryPressureSource = dispatch_source_create(
+		DISPATCH_SOURCE_TYPE_MEMORYPRESSURE,
+		0,
+		DISPATCH_MEMORYPRESSURE_WARN | DISPATCH_MEMORYPRESSURE_CRITICAL,
+		dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+	if (_memoryPressureSource) {
+		dispatch_source_set_event_handler(_memoryPressureSource, ^{
+			crl::on_main([] {
+				if (Core::IsAppLaunched()) {
+					if (const auto callback = MemoryPressureCallback) {
+						callback();
+					}
+				}
+			});
+		});
+		dispatch_resume(_memoryPressureSource);
+	}
 }
 
 void objc_ignoreApplicationActivationRightNow() {
@@ -325,6 +350,12 @@ namespace {
 }
 
 void objc_finish() {
+	MemoryPressureCallback = nullptr;
+	if (_memoryPressureSource) {
+		dispatch_source_cancel(_memoryPressureSource);
+		dispatch_release(_memoryPressureSource);
+		_memoryPressureSource = nullptr;
+	}
 	if (_hiddenObserver) {
 		[[NSNotificationCenter defaultCenter]
 			removeObserver: _hiddenObserver
