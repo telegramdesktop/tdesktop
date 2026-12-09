@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/mac/touchbar/items/mac_pinned_chats_item.h"
 
 #include "apiwrap.h"
+#include "base/platform/mac/base_utilities_mac.h"
 #include "base/call_delayed.h"
 #include "base/timer.h"
 #include "base/unixtime.h"
@@ -21,16 +22,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "history/history.h"
+#include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "mainwidget.h"
+#include "platform/mac/touchbar/items/mac_pinned_chat_accessibility.h"
 #include "platform/mac/touchbar/mac_touchbar_common.h"
-#include "styles/style_dialogs.h"
 #include "ui/effects/animations.h"
 #include "ui/empty_userpic.h"
-#include "ui/userpic_view.h"
 #include "ui/unread_badge_paint.h"
+#include "ui/userpic_view.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
+
+#include "styles/style_dialogs.h"
 
 #include <QtGui/QPainter>
 
@@ -153,7 +157,7 @@ NSRect PeerRectByIndex(int index) {
 
 #pragma mark - PinnedDialogsPanel
 
-@interface PinnedDialogsPanel()
+@interface PinnedDialogsPanel() <PinnedChatActions>
 @end // @interface PinnedDialogsPanel
 
 @implementation PinnedDialogsPanel {
@@ -180,6 +184,8 @@ NSRect PeerRectByIndex(int index) {
 	};
 	rpl::lifetime _lifetime;
 	Main::Session *_session;
+	NSMutableDictionary *_accessiblePins;
+	bool _invalidated;
 
 	std::vector<std::unique_ptr<Pin>> _pins;
 	NativeImage _savedMessages;
@@ -487,6 +493,8 @@ NSRect PeerRectByIndex(int index) {
 	std::move(
 		touchBarSwitches
 	) | rpl::on_next([=] {
+		_invalidated = true;
+		[_accessiblePins removeAllObjects];
 		_lifetime.destroy();
 	}, _lifetime);
 
@@ -553,6 +561,12 @@ NSRect PeerRectByIndex(int index) {
 		if (pin->badgeCount == count
 			&& pin->badgeMuted == state.unreadMuted) {
 			return;
+		}
+		if (PinnedChatButton *button = _accessiblePins[@(peer->id.value)]) {
+			[button setUnreadCount:count];
+			NSAccessibilityPostNotification(
+				button,
+				NSAccessibilityValueChangedNotification);
 		}
 		pin->badgeCount = count;
 		pin->badgeMuted = state.unreadMuted;
@@ -715,6 +729,7 @@ NSRect PeerRectByIndex(int index) {
 
 		updateUserpics();
 		[self setNeedsDisplay:YES];
+		[self accessibleOrderChanged];
 		listenToDownloaderFinished();
 	};
 
@@ -730,11 +745,16 @@ NSRect PeerRectByIndex(int index) {
 	) | rpl::filter([](Data::Folder *folder) {
 		return folder && (folder->id() == ArchiveId);
 	}) | rpl::on_next([=](Data::Folder *folder) {
-		_hasArchive = !folder->chatsList()->empty();
+		const auto hasArchive = !folder->chatsList()->empty();
+		const auto changed = (_hasArchive != hasArchive);
+		_hasArchive = hasArchive;
 		if (!_archive) {
 			_archive = Native(ArchiveUserpic(folder));
 		}
 		updateUserpics();
+		if (changed) {
+			[self accessibleOrderChanged];
+		}
 	}, _lifetime);
 
 	const auto updateOnlineColor = [=] {
@@ -774,6 +794,7 @@ NSRect PeerRectByIndex(int index) {
 }
 
 - (void)dealloc {
+	[_accessiblePins release];
 	if (self.image) {
 		[self.image release];
 	}
@@ -782,6 +803,73 @@ NSRect PeerRectByIndex(int index) {
 
 - (int)shift {
 	return (_hasArchive ? 1 : 0) + (_selfUnpinned ? 1 : 0);
+}
+
+- (void)accessibleOrderChanged {
+	if (_accessiblePins) {
+		[self accessibilityChildren];
+		NSAccessibilityPostNotification(
+			self,
+			NSAccessibilityLayoutChangedNotification);
+	}
+}
+
+- (BOOL)isAccessibilityElement {
+	return YES;
+}
+
+- (NSString*)accessibilityRole {
+	return NSAccessibilityGroupRole;
+}
+
+- (NSArray*)accessibilityChildren {
+	if (_invalidated) {
+		return @[];
+	}
+	if (!_accessiblePins) {
+		_accessiblePins = [[NSMutableDictionary alloc] init];
+	}
+	auto *result = [NSMutableArray array];
+	auto *keep = [NSMutableSet set];
+	const auto shift = [self shift];
+	for (auto i = -shift; i < int(_pins.size()); ++i) {
+		const auto archive = (_hasArchive && i == -shift);
+		const auto peer = archive
+			? nullptr
+			: (i < 0 ? _session->user() : _pins[i]->peer);
+		auto *key = @(peer ? peer->id.value : uint64(0));
+		PinnedChatButton *button = _accessiblePins[key];
+		if (!button) {
+			button = [[[PinnedChatButton alloc] init] autorelease];
+			button.accessibilityRole = NSAccessibilityButtonRole;
+			button.accessibilityParent = self;
+			_accessiblePins[key] = button;
+		}
+		const auto name = archive
+			? tr::lng_archived_name(tr::now)
+			: peer->isSelf() ? tr::lng_saved_messages(tr::now) : peer->name();
+		button.accessibilityLabel = Platform::Q2NSString(name);
+		const auto count = (i >= 0) ? _pins[i]->badgeCount : -1;
+		[button setUnreadCount:count];
+		button.accessibilityFrameInParentSpace = PeerRectByIndex(i + shift);
+		[keep addObject:key];
+		[result addObject:button];
+	}
+	for (NSNumber *key in _accessiblePins.allKeys) {
+		if (![keep containsObject:key]) {
+			[_accessiblePins removeObjectForKey:key];
+		}
+	}
+	return result;
+}
+
+- (BOOL)pressAccessiblePin:(NSAccessibilityElement*)element {
+	const auto index = [self.accessibilityChildren
+		indexOfObjectIdenticalTo:element];
+	if (index == NSNotFound) {
+		return NO;
+	}
+	return [self activatePinAtIndex:int(index) - [self shift]];
 }
 
 - (void)gestureHandler:(NSPressGestureRecognizer*)gesture {
@@ -796,18 +884,19 @@ NSRect PeerRectByIndex(int index) {
 }
 
 - (void)performAction:(int)xPosition {
-	const auto index = [self indexFromX:xPosition];
-	const auto peer = (index < 0 || index >= int(std::size(_pins)))
-		? nullptr
-		: _pins[index]->peer;
-	if (!peer && !_hasArchive && !_selfUnpinned) {
-		return;
+	[self activatePinAtIndex:[self indexFromX:xPosition]];
+}
+
+- (BOOL)activatePinAtIndex:(int)index {
+	if (_invalidated || index < -[self shift] || index >= int(_pins.size())) {
+		return NO;
 	}
+	const auto peer = (index < 0) ? nullptr : _pins[index]->peer;
 
 	const auto active = Core::App().activePrimaryWindow();
 	const auto controller = active ? active->sessionController() : nullptr;
-	if (!controller) {
-		return;
+	if (!controller || &controller->session() != _session) {
+		return NO;
 	}
 	const auto openFolder = [=] {
 		const auto folder = _session->data().folderLoaded(Data::Folder::kId);
@@ -824,6 +913,7 @@ NSRect PeerRectByIndex(int index) {
 				: peer);
 		}
 	});
+	return YES;
 }
 
 - (CGImageRef)imageToDraw:(int)i {

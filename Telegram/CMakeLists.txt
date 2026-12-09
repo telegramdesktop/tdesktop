@@ -2061,6 +2061,8 @@ PRIVATE
     platform/mac/window_title_mac.mm
     platform/mac/touchbar/items/mac_formatter_item.h
     platform/mac/touchbar/items/mac_formatter_item.mm
+    platform/mac/touchbar/items/mac_pinned_chat_accessibility.h
+    platform/mac/touchbar/items/mac_pinned_chat_accessibility.mm
     platform/mac/touchbar/items/mac_pinned_chats_item.h
     platform/mac/touchbar/items/mac_pinned_chats_item.mm
     platform/mac/touchbar/items/mac_touchbar_emoji_images.h
