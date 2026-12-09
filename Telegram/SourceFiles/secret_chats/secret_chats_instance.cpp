@@ -1041,6 +1041,9 @@ void Instance::acceptRequested(const MTPDencryptedChatRequested &data) {
 			return;
 		}
 		auto modexp = MTP::CreateModExp(config.g, config.p, random);
+		const auto wipe = gsl::finally([&] {
+			bytes::set_with_const(modexp.randomPower, gsl::byte());
+		});
 
 		auto computed = MTP::CreateAuthKey(
 			bytes::make_span(ga),
@@ -1076,7 +1079,6 @@ void Instance::acceptRequested(const MTPDencryptedChatRequested &data) {
 		state.gaOrB = QByteArray(
 			reinterpret_cast<const char*>(modexp.modexp.data()),
 			modexp.modexp.size());
-		bytes::set_with_const(modexp.randomPower, gsl::byte());
 
 		const auto chat = emplaceChat(std::move(state));
 		chat->sendAccept();
