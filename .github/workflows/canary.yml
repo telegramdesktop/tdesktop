@@ -1241,9 +1241,6 @@ jobs:
 
       - name: First set up.
         run: |
-          # The template only needs Jinja2: the distro package replaces
-          # the curl-piped poetry installer linux.yml uses, so no code
-          # from an unpinned URL runs in a job that later signs.
           sudo apt update
           sudo apt install -y python3-jinja2
           cd Telegram/build/docker/centos_env

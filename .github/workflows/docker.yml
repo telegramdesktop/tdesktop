@@ -24,7 +24,7 @@ jobs:
       - name: First set up.
         run: |
           sudo apt update
-          curl -sSL https://install.python-poetry.org | python3 -
+          sudo apt install -y python3-jinja2
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u $ --password-stdin
 
       - name: Free up some disk space.
@@ -35,8 +35,7 @@ jobs:
       - name: Docker image build.
         run: |
           cd Telegram/build/docker/centos_env
-          poetry install
-          DEBUG= LTO= poetry run gen_dockerfile | DOCKER_BUILDKIT=1 docker build -t $IMAGE_TAG -
+          DEBUG= LTO= /usr/bin/python3 gen_dockerfile.py | DOCKER_BUILDKIT=1 docker build -t $IMAGE_TAG -
 
       - name: Push the Docker image.
         run: docker push $IMAGE_TAG
