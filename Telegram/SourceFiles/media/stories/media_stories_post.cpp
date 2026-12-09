@@ -2014,7 +2014,8 @@ void ShowCanSendStoryError(
 				ctx.openBoosts();
 			} else {
 				controller->showSection(
-					Info::Boosts::MakeForStory(peer));
+					Info::Boosts::Make(peer),
+					Window::SectionShow().withStoryBoostsRequired());
 			}
 		} else {
 			stopLoading();

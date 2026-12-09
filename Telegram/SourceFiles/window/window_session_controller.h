@@ -200,6 +200,11 @@ struct SectionShow {
 		copy.childColumn = true;
 		return copy;
 	}
+	[[nodiscard]] SectionShow withStoryBoostsRequired() const {
+		auto copy = *this;
+		copy.storyBoostsRequired = true;
+		return copy;
+	}
 
 	MessageHighlightId highlight;
 	int highlightPartOffsetHint = 0;
@@ -219,6 +224,7 @@ struct SectionShow {
 	bool slideFromBottom = false;
 	bool silentMissingMessage = false;
 	bool fromNews = false;
+	bool storyBoostsRequired = false;
 	Origin origin;
 
 };
@@ -765,6 +771,7 @@ public:
 	void setHighlightControlId(const QString &id);
 	[[nodiscard]] QString highlightControlId() const;
 	[[nodiscard]] bool takeHighlightControlId(const QString &id);
+	[[nodiscard]] bool takeStoryBoostsRequired();
 	void checkHighlightControl(
 		const QString &id,
 		QWidget *widget,
@@ -895,6 +902,7 @@ private:
 
 	rpl::event_stream<ChatHelpers::FileChosen> _stickerOrEmojiChosen;
 	QPointer<SectionWidget> _activeLayerSection;
+	bool _storyBoostsRequired = false;
 
 	PeerData *_showEditPeer = nullptr;
 	rpl::variable<Data::Folder*> _openedFolder;

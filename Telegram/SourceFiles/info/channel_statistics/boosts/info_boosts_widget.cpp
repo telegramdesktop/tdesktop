@@ -21,9 +21,8 @@ Memento::Memento(not_null<Controller*> controller)
 : ContentMemento(controller->statisticsTag()) {
 }
 
-Memento::Memento(not_null<PeerData*> peer, bool storyBoostsRequired)
-: ContentMemento(Info::Statistics::Tag{ peer, {}, {} })
-, _storyBoostsRequired(storyBoostsRequired) {
+Memento::Memento(not_null<PeerData*> peer)
+: ContentMemento(Info::Statistics::Tag{ peer, {}, {} }) {
 }
 
 Memento::~Memento() = default;
@@ -38,10 +37,6 @@ void Memento::setState(SavedState state) {
 
 Memento::SavedState Memento::state() {
 	return base::take(_state);
-}
-
-bool Memento::takeStoryBoostsRequired() {
-	return base::take(_storyBoostsRequired);
 }
 
 object_ptr<ContentWidget> Memento::createWidget(
@@ -76,16 +71,13 @@ not_null<PeerData*> Widget::peer() const {
 }
 
 bool Widget::showInternal(not_null<ContentMemento*> memento) {
-	if (memento->statisticsTag().peer != peer()) {
+	const auto boosts = dynamic_cast<Memento*>(memento.get());
+	if (!boosts || boosts->statisticsTag().peer != peer()) {
 		return false;
 	}
-	if (const auto boosts = dynamic_cast<Memento*>(memento.get())) {
-		if (boosts->takeStoryBoostsRequired()) {
-			_storyBoostsRequired = true;
-			if (isVisible()) {
-				showStoryBoostsRequired();
-			}
-		}
+	restoreState(boosts);
+	if (isVisible()) {
+		showStoryBoostsRequired();
 	}
 	return true;
 }
@@ -112,7 +104,7 @@ void Widget::showFinished() {
 }
 
 void Widget::showStoryBoostsRequired() {
-	if (base::take(_storyBoostsRequired)) {
+	if (controller()->parentController()->takeStoryBoostsRequired()) {
 		const auto text = peer()->isMegagroup()
 			? tr::lng_story_boosts_required_group(tr::now)
 			: tr::lng_story_boosts_required(tr::now);
@@ -132,7 +124,6 @@ void Widget::saveState(not_null<Memento*> memento) {
 }
 
 void Widget::restoreState(not_null<Memento*> memento) {
-	_storyBoostsRequired = memento->takeStoryBoostsRequired();
 	_inner->restoreState(memento);
 	scrollTopRestore(memento->scrollTop());
 }
@@ -151,17 +142,6 @@ std::shared_ptr<Info::Memento> Make(
 	memento->setState(std::move(status));
 	return std::make_shared<Info::Memento>(
 		std::vector<std::shared_ptr<ContentMemento>>(1, std::move(memento)));
-}
-
-std::shared_ptr<Info::Memento> MakeForStory(
-		not_null<PeerData*> peer,
-		Data::BoostStatus status) {
-	auto memento = std::make_shared<Memento>(peer, true);
-	memento->setState(std::move(status));
-	return std::make_shared<Info::Memento>(
-		std::vector<std::shared_ptr<ContentMemento>>(
-			1,
-			std::move(memento)));
 }
 
 } // namespace Info::Boosts
