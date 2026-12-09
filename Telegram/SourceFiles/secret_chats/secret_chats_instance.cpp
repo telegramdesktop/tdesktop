@@ -332,6 +332,8 @@ void Instance::deleteChat(
 		not_null<SecretChatData*> peer,
 		bool revokeHistory) {
 	const auto id = peer->secretChatId();
+	const auto mediaCachePath = _session->local().secretChatMediaCachePath(
+		id);
 	const auto i = _chats.find(id);
 	const auto revoke = (i != end(_chats)
 		&& i->second->state().state != State::Closed)
@@ -355,7 +357,7 @@ void Instance::deleteChat(
 	_unknownKeyRetry.remove(id);
 	_replayDeferredAgain.remove(id);
 	peer->setState(SecretChatState::Closed);
-	wipeChatMedia(id);
+	wipeChatMedia(id, mediaCachePath);
 	_session->data().deleteConversationLocally(peer);
 }
 
@@ -911,8 +913,10 @@ Chat *Instance::chatByRawId(int32 rawId) const {
 	return (i != end(_chats)) ? i->second.get() : nullptr;
 }
 
-void Instance::wipeChatMedia(SecretChatId id) {
-	_session->data().removeSecretChatMediaCache(id);
+void Instance::wipeChatMedia(
+		SecretChatId id,
+		const QString &mediaCachePath) {
+	_session->data().removeSecretChatMediaCache(id, mediaCachePath);
 	auto files = std::vector<uint64>();
 	for (const auto &[fileId, file] : _registeredFiles) {
 		if (file.chatId == id) {

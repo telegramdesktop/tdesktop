@@ -281,7 +281,9 @@ public:
 		not_null<const PhotoData*> photo);
 	[[nodiscard]] Storage::Cache::Database *cacheFor(
 		not_null<const DocumentData*> document);
-	void removeSecretChatMediaCache(SecretChatId id);
+	void removeSecretChatMediaCache(
+		SecretChatId id,
+		const QString &path = {});
 	void clearSecretChatMediaCaches();
 	void clearSecretChatMediaCaches(uint8 tag);
 	[[nodiscard]] auto secretChatMediaCacheStatsOnMain() const

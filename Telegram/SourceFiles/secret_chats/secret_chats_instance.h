@@ -210,7 +210,7 @@ public:
 	[[nodiscard]] std::optional<SecretChatId> fileSecretChat(
 		uint64 fileId) const;
 	void releaseFileSecret(uint64 fileId);
-	void wipeChatMedia(SecretChatId id);
+	void wipeChatMedia(SecretChatId id, const QString &mediaCachePath = {});
 
 	void wipeSearchCaches();
 

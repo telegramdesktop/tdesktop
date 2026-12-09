@@ -2001,20 +2001,28 @@ Storage::Cache::Database *Session::cacheFor(
 		: nullptr;
 }
 
-void Session::removeSecretChatMediaCache(SecretChatId id) {
+void Session::removeSecretChatMediaCache(
+		SecretChatId id,
+		const QString &path) {
 	const auto i = _secretChatCaches.find(id);
 	if (i == _secretChatCaches.cend()) {
+		const auto resolved = !path.isEmpty()
+			? path
+			: _session->local().secretChatMediaCachePath(id);
+		if (!resolved.isEmpty()) {
+			QDir(resolved).removeRecursively();
+		}
 		return;
 	}
 	auto entry = base::take(i->second);
 	_secretChatCaches.erase(i);
 	recomputeSecretChatCacheStats();
 	const auto database = entry.database;
-	const auto path = entry.path;
+	const auto cachePath = entry.path;
 	database->close();
-	database->waitForCleaner([database, path] {
-		crl::on_main([database, path] {
-			QDir(path).removeRecursively();
+	database->waitForCleaner([database, cachePath] {
+		crl::on_main([database, cachePath] {
+			QDir(cachePath).removeRecursively();
 		});
 	});
 }
