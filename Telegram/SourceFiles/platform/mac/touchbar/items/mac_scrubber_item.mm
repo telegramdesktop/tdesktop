@@ -17,18 +17,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/stickers/data_stickers.h"
 #include "data/data_chat_participant_status.h"
 #include "data/data_document.h"
-#include "data/data_document_media.h"
 #include "data/data_file_origin.h"
 #include "data/data_forum_topic.h"
 #include "data/data_session.h"
 #include "history/history.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "platform/mac/touchbar/items/mac_sticker_item_view.h"
 #include "platform/mac/touchbar/items/mac_touchbar_emoji_images.h"
 #include "platform/mac/touchbar/mac_touchbar_common.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/painter.h"
+#include "ui/power_saving.h"
 #include "window/section_widget.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
@@ -117,7 +118,6 @@ struct PickerScrubberItemsHolder {
 };
 
 using Platform::Q2NSString;
-using Platform::Q2NSImage;
 
 auto ActiveChat(not_null<Window::Controller*> controller) {
 	if (const auto sessionController = controller->sessionController()) {
@@ -250,68 +250,6 @@ void AppendEmojiPacks(
 
 } // namespace
 
-@interface PickerImageItemView : NSScrubberImageItemView
-@end
-
-@implementation PickerImageItemView
-
-- (void)layout {
-	[super layout];
-	self.imageView.frame = self.bounds;
-}
-
-@end // @implementation PickerImageItemView
-
-@interface PickerScrubberItemView : PickerImageItemView {
-	@public
-	DocumentId documentId;
-}
-- (void)showDocument:(DocumentData*)document cache:(NSCache*)cache;
-@end // @interface PickerScrubberItemView
-@implementation PickerScrubberItemView {
-	rpl::lifetime _loading;
-}
-
-- (void)showDocument:(DocumentData*)document cache:(NSCache*)cache {
-	_loading.destroy();
-	documentId = document->id;
-	auto *key = @(documentId);
-	self.imageView.image = [cache objectForKey:key];
-	if (self.imageView.image) {
-		return;
-	}
-	const auto media = document->createMediaView();
-	const auto apply = [=](Image *image) {
-		if (!image) {
-			return false;
-		}
-		const auto size = image->size().scaled(
-			kCircleDiameter,
-			kCircleDiameter,
-			Qt::KeepAspectRatio);
-		const auto pixmap = image->pixSingle(
-			size,
-			{ .outer = { kCircleDiameter, kCircleDiameter } });
-		auto *thumbnail = Q2NSImage(pixmap.toImage());
-		self.imageView.image = thumbnail;
-		if (thumbnail) {
-			[cache setObject:thumbnail forKey:@(document->id)];
-		}
-		return true;
-	};
-	if (!apply(media->getStickerSmallNow())) {
-		[cache retain];
-		_loading.add([=] { [cache release]; });
-		document->session().downloaderTaskFinished() | rpl::on_next([=] {
-			if (apply(media->getStickerSmall())) {
-				_loading.destroy();
-			}
-		}, _loading);
-	}
-}
-
-@end // @implementation PickerScrubberItemView
-
 #pragma mark - PickerCustomTouchBarItem
 
 @interface PickerCustomTouchBarItem : NSCustomTouchBarItem
@@ -326,6 +264,9 @@ void AppendEmojiPacks(
 	std::unique_ptr<PickerScrubberItem> _error;
 	TouchBarEmojiImages *_emojiImages;
 	NSCache *_thumbnails;
+	NSMapTable<PickerScrubberItemView*, NSNumber*> *_stickerCells;
+	NSRange _visibleStickers;
+	bool _observingVisibility;
 	DocumentId _lastPreviewedSticker;
 	Window::Controller *_controller;
 	History *_history;
@@ -370,6 +311,15 @@ void AppendEmojiPacks(
 	if (IsSticker(type)) {
 		_thumbnails = [[NSCache alloc] init];
 		_thumbnails.countLimit = 64;
+		_stickerCells = [[NSMapTable weakToStrongObjectsMapTable] retain];
+		[self addObserver:self
+			forKeyPath:@"visible"
+			options:0
+			context:&_observingVisibility];
+		_observingVisibility = true;
+		PowerSaving::Changes() | rpl::on_next([=] {
+			[self updatePlayback];
+		}, _lifetime);
 		auto *gesture = [[[NSPressGestureRecognizer alloc]
 			initWithTarget:self
 			action:@selector(gesturePreviewHandler:)] autorelease];
@@ -402,7 +352,53 @@ void AppendEmojiPacks(
 	return self;
 }
 
+- (BOOL)playsAtIndex:(NSInteger)index {
+	return self.visible
+		&& NSLocationInRange(index, _visibleStickers)
+		&& !On(PowerSaving::kStickersPanel);
+}
+
+- (void)updatePlayback {
+	for (PickerScrubberItemView *cell in _stickerCells.keyEnumerator) {
+		const auto index = [_stickerCells objectForKey:cell].integerValue;
+		[cell setPlaying:[self playsAtIndex:index]];
+	}
+}
+
+- (void)observeValueForKeyPath:(NSString*)path
+		ofObject:(id)object
+		change:(NSDictionary*)change
+		context:(void*)context {
+	if (context == &_observingVisibility) {
+		[self updatePlayback];
+	} else {
+		[super observeValueForKeyPath:path
+			ofObject:object
+			change:change
+			context:context];
+	}
+}
+
+- (void)scrubber:(NSScrubber*)scrubber didChangeVisibleRange:(NSRange)range {
+	_visibleStickers = range;
+	[self updatePlayback];
+}
+
+- (void)stopPlayback {
+	if (_observingVisibility) {
+		[self removeObserver:self
+			forKeyPath:@"visible"
+			context:&_observingVisibility];
+		_observingVisibility = false;
+	}
+	for (PickerScrubberItemView *cell in _stickerCells.keyEnumerator) {
+		[cell setPlaying:NO];
+	}
+	[_stickerCells removeAllObjects];
+}
+
 - (void)invalidate {
+	[self stopPlayback];
 	NSScrubber *scrubber = (NSScrubber*)self.view;
 	scrubber.delegate = nil;
 	scrubber.dataSource = nil;
@@ -414,6 +410,8 @@ void AppendEmojiPacks(
 }
 
 - (void)dealloc {
+	[self stopPlayback];
+	[_stickerCells release];
 	[_emojiImages release];
 	[_thumbnails release];
 	[super dealloc];
@@ -485,6 +483,8 @@ void AppendEmojiPacks(
 			makeItemWithIdentifier:kStickerItemIdentifier
 			owner:self];
 		[itemView showDocument:document cache:_thumbnails];
+		[_stickerCells setObject:@(index) forKey:itemView];
+		[itemView setPlaying:[self playsAtIndex:index]];
 		return itemView;
 	} else if (const auto emoji = item.emoji) {
 		NSScrubberImageItemView *itemView = [scrubber
