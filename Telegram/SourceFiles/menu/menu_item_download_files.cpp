@@ -152,9 +152,12 @@ void AddAction(
 					path);
 			};
 			auto lastPath = QString();
+			auto allSaved = true;
 			for (auto i = 0; i < views.size(); i++) {
 				lastPath = fullPath(i + 1);
-				if (views[i]->saveToFile(lastPath) && dates[i] > 0) {
+				if (!views[i]->saveToFile(lastPath)) {
+					allSaved = false;
+				} else if (dates[i] > 0) {
 					auto f = QFile(lastPath);
 					if (f.open(QIODevice::ReadWrite)) {
 						const auto when = base::unixtime::parse(dates[i]);
@@ -167,7 +170,7 @@ void AddAction(
 					}
 				}
 			}
-			if (showToast) {
+			if (showToast && allSaved) {
 				showToast(lastPath);
 			}
 		};
