@@ -432,6 +432,8 @@ public:
 
 	[[nodiscard]] QString secretChatMediaCachePath(SecretChatId id);
 	[[nodiscard]] EncryptionKey secretChatMediaCacheKey(SecretChatId id);
+	void removeSecretChatMediaCacheDirsExcept(
+		const std::vector<QString> &except);
 
 	[[nodiscard]] auto secretChatTombstones() const
 		-> const base::flat_map<int32, bool> & {

@@ -2039,17 +2039,41 @@ void Session::removeSecretChatMediaCache(
 }
 
 void Session::clearSecretChatMediaCaches() {
-	for (const auto id : _session->local().secretChatsIds()) {
-		if (const auto database = secretChatCache(id)) {
-			database->clear();
+	auto &local = _session->local();
+	for (const auto id : local.secretChatsIds()) {
+		const auto i = _secretChatCaches.find(id);
+		if (i != _secretChatCaches.cend()) {
+			i->second.database->clear();
+			continue;
+		}
+		const auto path = local.secretChatMediaCachePath(id);
+		if (!path.isEmpty() && QDir(path).exists()) {
+			QDir(path).removeRecursively();
 		}
 	}
+	auto except = std::vector<QString>();
+	except.reserve(_secretChatCaches.size());
+	for (const auto &[id, cache] : _secretChatCaches) {
+		except.push_back(cache.path);
+	}
+	local.removeSecretChatMediaCacheDirsExcept(except);
 }
 
 void Session::clearSecretChatMediaCaches(uint8 tag) {
 	for (const auto id : _session->local().secretChatsIds()) {
+		const auto i = _secretChatCaches.find(id);
+		if (i != _secretChatCaches.cend()) {
+			i->second.database->clearByTag(tag);
+			continue;
+		}
+		const auto path = _session->local().secretChatMediaCachePath(id);
+		if (path.isEmpty() || !QDir(path).exists()) {
+			continue;
+		}
 		if (const auto database = secretChatCache(id)) {
 			database->clearByTag(tag);
+		} else {
+			QDir(path).removeRecursively();
 		}
 	}
 }

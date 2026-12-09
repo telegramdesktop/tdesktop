@@ -3797,6 +3797,24 @@ QString Account::secretChatMediaCachePath(SecretChatId id) {
 		+ QChar('/');
 }
 
+void Account::removeSecretChatMediaCacheDirsExcept(
+		const std::vector<QString> &except) {
+	auto good = base::flat_set<QString>();
+	good.reserve(except.size());
+	for (const auto &path : except) {
+		good.emplace(QDir(path).dirName());
+	}
+	const auto entries = QDir(_basePath).entryInfoList(
+		QDir::Dirs | QDir::NoDotAndDotDot);
+	for (const auto &entry : entries) {
+		const auto name = entry.fileName();
+		if (name.startsWith(SecretChatMediaCacheFolder())
+			&& !good.contains(name)) {
+			QDir(entry.absoluteFilePath()).removeRecursively();
+		}
+	}
+}
+
 EncryptionKey Account::secretChatMediaCacheKey(SecretChatId id) {
 	const auto db = secretChatDatabase();
 	auto i = _secretChatsMap.find(id);
