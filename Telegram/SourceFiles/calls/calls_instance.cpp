@@ -1393,7 +1393,6 @@ void Instance::showConferenceInvite(
 	const auto media = item ? item->media() : nullptr;
 	const auto call = media ? media->call() : nullptr;
 	const auto conferenceId = call ? call->conferenceId : 0;
-	const auto video = call->video;
 	if (!conferenceId
 		|| call->state != Data::CallState::Invitation
 		|| user->isSelf()
@@ -1422,6 +1421,7 @@ void Instance::showConferenceInvite(
 		LOG(("Ignoring too old conference call invitation."));
 	} else {
 		const auto delegate = _delegate.get();
+		const auto video = call->video;
 		auto call = std::make_unique<Call>(
 			delegate,
 			user,
