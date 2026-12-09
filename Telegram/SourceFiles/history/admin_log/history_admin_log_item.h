@@ -9,6 +9,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 class History;
 
+namespace Data {
+struct UnavailableReason;
+} // namespace Data
+
 namespace HistoryView {
 class ElementDelegate;
 class Element;
@@ -50,9 +54,17 @@ public:
 	void refreshView(not_null<HistoryView::ElementDelegate*> delegate);
 	void clearView();
 
+	void setRestrictions(
+		std::vector<Data::UnavailableReason> reasons,
+		std::vector<Data::UnavailableReason> previousReasons);
+	[[nodiscard]] bool restricted() const;
+	[[nodiscard]] bool previousRestricted() const;
+
 private:
 	HistoryItem *_data = nullptr;
 	std::unique_ptr<HistoryView::Element> _view;
+	std::vector<Data::UnavailableReason> _restrictions;
+	std::vector<Data::UnavailableReason> _previousRestrictions;
 
 };
 

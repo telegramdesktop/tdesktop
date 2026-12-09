@@ -2135,7 +2135,9 @@ void AddSaveRichMessageHtmlActionForItem(
 		not_null<Window::SessionController*> controller,
 		not_null<HistoryItem*> item,
 		Fn<void()> done) {
-	if (!item->richPage() || item->forbidsForward()) {
+	if (!item->richPage()
+		|| item->forbidsForward()
+		|| !item->computeUnavailableReason().isEmpty()) {
 		return;
 	}
 	const auto itemId = item->fullId();

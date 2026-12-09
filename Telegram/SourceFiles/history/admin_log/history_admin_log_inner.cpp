@@ -156,6 +156,22 @@ struct RequestFilter {
 	return { flags, events, std::move(admins) };
 }
 
+[[nodiscard]] const OwnedItem *FindOwnedItem(
+		const std::vector<OwnedItem> &items,
+		FullMsgId itemId) {
+	const auto i = ranges::find(items, itemId, [](const OwnedItem &item) {
+		return item->data()->fullId();
+	});
+	return (i != end(items)) ? &*i : nullptr;
+}
+
+[[nodiscard]] const OwnedItem *FindOwnedItem(
+		const std::vector<OwnedItem> &items,
+		HistoryView::Element *view) {
+	const auto i = ranges::find(items, view, &OwnedItem::get);
+	return (i != end(items)) ? &*i : nullptr;
+}
+
 } // namespace
 
 template <InnerWidget::EnumItemsDirection direction, typename Method>
@@ -2270,6 +2286,9 @@ void InnerWidget::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 	auto view = Element::Hovered()
 		? Element::Hovered()
 		: Element::HoveredLink();
+	const auto ownedView = view
+		&& myView(view)
+		&& (viewForItem(view->data()) == view);
 	const auto lnkPhoto = link
 		? reinterpret_cast<PhotoData*>(
 			link->property(kPhotoLinkMediaProperty).toULongLong())
@@ -2387,9 +2406,26 @@ void InnerWidget::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 				tr::lng_context_copy_selected(tr::now),
 				[this] { copySelectedText(); },
 				&st::menuIconCopy);
-			if (item && !Ui::SkipTranslate(getSelectedText().rich)) {
+			const auto selectionAllowed = [=] {
+				if (!_selectedItem) {
+					return false;
+				}
+				auto row = FindOwnedItem(_items, _selectedItem);
+				if (!row) {
+					row = FindOwnedItem(_summaryItems, _selectedItem);
+				}
+				return row
+					&& !row->restricted()
+					&& !row->previousRestricted();
+			};
+			if (item
+				&& !Ui::SkipTranslate(getSelectedText().rich)
+				&& selectionAllowed()) {
 				const auto peer = item->history()->peer;
 				_menu->addAction(tr::lng_context_translate_selected({}), [=] {
+					if (!selectionAllowed()) {
+						return;
+					}
 					_controller->show(Box(
 						Ui::TranslateBox,
 						peer,
@@ -2420,14 +2456,24 @@ void InnerWidget::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 						copyContextText(itemId);
 					}, &st::menuIconCopy);
 				}
-				if (!item->isService() && !Ui::SkipTranslate(item->originalText())) {
-					const auto peer = item->history()->peer;
+				const auto row = ownedView
+					? FindOwnedItem(_items, itemId)
+					: nullptr;
+				if (!item->isService()
+					&& !Ui::SkipTranslate(item->originalText())
+					&& row
+					&& !row->restricted()) {
 					_menu->addAction(tr::lng_context_translate({}), [=] {
+						const auto source = FindOwnedItem(_items, itemId);
+						if (!source || source->restricted()) {
+							return;
+						}
+						const auto data = (*source)->data();
 						_controller->show(Box(
 							Ui::TranslateBox,
-							peer,
+							data->history()->peer,
 							MsgId(),
-							item->originalText(),
+							data->originalText(),
 							false));
 					}, &st::menuIconTranslate);
 				}
@@ -2446,7 +2492,7 @@ void InnerWidget::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 				&st::menuIconCopy);
 		}
 	}
-	if (view && myView(view) && (viewForItem(view->data()) == view)) {
+	if (ownedView) {
 		Tgw::AddLogAction(_menu, view, _controller->uiShow());
 	}
 

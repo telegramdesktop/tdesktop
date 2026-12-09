@@ -39,11 +39,22 @@ namespace {
 using Documents = std::vector<std::pair<not_null<DocumentData*>, FullMsgId>>;
 using Photos = std::vector<std::pair<not_null<PhotoData*>, FullMsgId>>;
 
+template <typename List>
+[[nodiscard]] bool OriginsAvailable(const List &list) {
+	for (const auto &[media, itemId] : list) {
+		const auto item = media->owner().message(itemId);
+		if (!item || !item->computeUnavailableReason().isEmpty()) {
+			return false;
+		}
+	}
+	return true;
+}
+
 [[nodiscard]] bool Collected(
 		HistoryItem *item,
 		Documents &documents,
 		Photos &photos) {
-	if (!item) {
+	if (!item || !item->computeUnavailableReason().isEmpty()) {
 		return false;
 	} else if (item->forbidsSaving()) {
 		return true;
@@ -258,7 +269,9 @@ void AddAction(
 			callback();
 		};
 		const auto controller = weak.get();
-		if (!controller) {
+		if (!controller
+			|| !OriginsAvailable(documents)
+			|| !OriginsAvailable(photos)) {
 			return;
 		}
 		if (Core::App().settings().askDownloadPath()) {
