@@ -250,7 +250,19 @@ void AppendEmojiPacks(
 
 } // namespace
 
-@interface PickerScrubberItemView : NSScrubberImageItemView {
+@interface PickerImageItemView : NSScrubberImageItemView
+@end
+
+@implementation PickerImageItemView
+
+- (void)layout {
+	[super layout];
+	self.imageView.frame = self.bounds;
+}
+
+@end // @implementation PickerImageItemView
+
+@interface PickerScrubberItemView : PickerImageItemView {
 	@public
 	DocumentId documentId;
 }
@@ -352,7 +364,7 @@ void AppendEmojiPacks(
 		forItemIdentifier:kStickerItemIdentifier];
 	[scrubber registerClass:[NSScrubberTextItemView class]
 		forItemIdentifier:kPickerTitleItemIdentifier];
-	[scrubber registerClass:[NSScrubberImageItemView class]
+	[scrubber registerClass:[PickerImageItemView class]
 		forItemIdentifier:kEmojiItemIdentifier];
 
 	if (IsSticker(type)) {
