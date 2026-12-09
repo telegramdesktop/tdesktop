@@ -207,19 +207,18 @@ bool WriteManager::writeNow(WriteEntry &&entry) {
 	QSaveFile save;
 	if (open(save, 's')) {
 		const auto written = write(save);
-		if (save.commit()) {
+		if (!written || save.error() != QFileDevice::NoError) {
+			LOG(("Storage Error: Could not write '%1': %2."
+				).arg(safe, reason(save)));
+			save.cancelWriting();
+		} else if (save.commit()) {
 			QFile::remove(simple);
 			QFile::remove(backup);
-			const auto ok = written
-				&& (save.error() == QFileDevice::NoError);
-			if (!ok) {
-				LOG(("Storage Error: Could not write '%1': %2."
-					).arg(safe, reason(save)));
-			}
-			return ok;
+			return true;
+		} else {
+			LOG(("Storage Error: Could not commit '%1': %2."
+				).arg(safe, reason(save)));
 		}
-		LOG(("Storage Error: Could not commit '%1': %2."
-			).arg(safe, reason(save)));
 	}
 	QFile plain;
 	if (open(plain, '0')) {
@@ -235,12 +234,12 @@ bool WriteManager::writeNow(WriteEntry &&entry) {
 			QFile::remove(simple);
 			return false;
 		}
-		QFile::remove(backup);
 		if (base::Platform::RenameWithOverwrite(simple, safe)) {
+			QFile::remove(backup);
 			return true;
 		}
 		const auto renameError = qt_error_string();
-		QFile::remove(safe);
+		QFile::remove(simple);
 		LOG(("Storage Error: Could not rename '%1' to '%2' (%3), removing."
 			).arg(simple, safe, renameError));
 	}
