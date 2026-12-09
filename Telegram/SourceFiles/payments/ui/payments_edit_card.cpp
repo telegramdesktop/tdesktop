@@ -250,6 +250,10 @@ void EditCard::showError(CardField field) {
 	}
 }
 
+rpl::producer<bool> EditCard::sensitiveTextPresent() const {
+	return _hasSensitiveText.value();
+}
+
 void EditCard::setupControls() {
 	const auto inner = setupContent();
 
@@ -380,6 +384,15 @@ not_null<RpWidget*> EditCard::setupContent() {
 	) | rpl::on_next([=] {
 		_delegate->panelValidateCard(collect(), _save && _save->checked());
 	}, lifetime());
+	const auto refreshSensitiveText = [=] {
+		_hasSensitiveText = !_number->value().isEmpty()
+			|| !_cvc->value().isEmpty();
+	};
+	_number->textPossiblyChanged(
+	) | rpl::on_next(refreshSensitiveText, lifetime());
+	_cvc->textPossiblyChanged(
+	) | rpl::on_next(refreshSensitiveText, lifetime());
+	refreshSensitiveText();
 
 	return inner;
 }

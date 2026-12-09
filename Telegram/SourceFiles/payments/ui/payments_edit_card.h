@@ -36,6 +36,7 @@ public:
 	void setFocus(CardField field);
 	void setFocusFast(CardField field);
 	void showError(CardField field);
+	[[nodiscard]] rpl::producer<bool> sensitiveTextPresent() const;
 
 private:
 	void resizeEvent(QResizeEvent *e) override;
@@ -64,6 +65,7 @@ private:
 	std::unique_ptr<Field> _country;
 	std::unique_ptr<Field> _zip;
 	Checkbox *_save = nullptr;
+	rpl::variable<bool> _hasSensitiveText;
 
 	CardField _focusField = CardField::Number;
 

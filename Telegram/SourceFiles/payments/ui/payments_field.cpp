@@ -501,6 +501,10 @@ rpl::producer<> Field::submitted() const {
 	return _submitted.events();
 }
 
+rpl::producer<> Field::textPossiblyChanged() const {
+	return _textPossiblyChanged.events();
+}
+
 void Field::setupMaskedGeometry() {
 	Expects(_masked != nullptr);
 

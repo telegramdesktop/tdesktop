@@ -99,6 +99,7 @@ public:
 
 	[[nodiscard]] rpl::producer<> backRequests() const;
 	[[nodiscard]] rpl::producer<QString> savedMethodChosen() const;
+	[[nodiscard]] rpl::producer<bool> screenshotProtectionValue() const;
 
 	void showBox(object_ptr<Ui::BoxContent> box);
 	void showToast(TextWithEntities &&text);
@@ -132,6 +133,7 @@ private:
 	QPointer<Checkbox> _saveWebviewInformation;
 	QPointer<FormSummary> _weakFormSummary;
 	rpl::variable<int> _formScrollTop;
+	rpl::variable<bool> _screenshotProtection;
 	QPointer<EditInformation> _weakEditInformation;
 	QPointer<EditCard> _weakEditCard;
 	rpl::event_stream<QString> _savedMethodChosen;
