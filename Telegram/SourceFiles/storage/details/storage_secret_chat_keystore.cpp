@@ -141,6 +141,7 @@ inline std::optional<QByteArray> KeychainKeystore::loadOrCreate(
 	if (find == errSecSuccess) {
 		updateMetadata(item, element);
 		CFRelease(item);
+		const auto badSize = int64(length) != kKeySize;
 		auto result = QByteArray(
 			static_cast<const char*>(data),
 			int(length));
@@ -148,6 +149,16 @@ inline std::optional<QByteArray> KeychainKeystore::loadOrCreate(
 			OPENSSL_cleanse(data, length);
 		}
 		SecKeychainItemFreeContent(nullptr, data);
+		if (badSize) {
+			LOG(
+				("SecretChats Error: keychain element is %1 bytes "
+					"instead of %2, secret chats are "
+					"locked."
+				).arg(int(length))
+					.arg(kKeySize));
+			SecretChats::WipeAndClear(result);
+			return std::nullopt;
+		}
 		return result;
 	} else if (find != errSecItemNotFound) {
 		LOG(("SecretChats Error: keychain find failed (%1)."
