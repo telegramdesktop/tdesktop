@@ -17,7 +17,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/media/info_media_list_widget.h"
 #include "info/saved/info_saved_music_widget.h"
 #include "main/main_session.h"
-#include "mainwindow.h"
 #include "media/player/media_player_instance.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/widgets/shadow.h"

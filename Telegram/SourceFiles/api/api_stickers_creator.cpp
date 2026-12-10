@@ -28,7 +28,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_boxes.h"
 #include "styles/style_menu_icons.h"
-#include "styles/style_widgets.h"
 
 namespace Api {
 namespace {

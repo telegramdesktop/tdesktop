@@ -12,7 +12,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/mtproto_auth_key.h"
 #include "core/application.h"
 #include "core/core_settings.h"
-#include "base/unixtime.h"
 #include "test/test_l10n_seams.h"
 
 namespace MTP {

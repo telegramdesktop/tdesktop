@@ -25,7 +25,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "editor/photo_editor_common.h"
 #include "history/history.h"
 #include "history/history_item.h"
-#include "mtproto/core_types.h"
 
 #include <QtCore/QCryptographicHash>
 

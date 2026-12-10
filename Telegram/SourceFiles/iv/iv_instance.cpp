@@ -10,7 +10,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_news_feed.h"
 #include "apiwrap.h"
 #include "base/platform/base_platform_info.h"
-#include "base/unixtime.h"
 #include "boxes/share_box.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"

@@ -29,7 +29,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "storage/storage_account.h"
 #include "ui/layers/show.h"
-#include "ui/text/text_utilities.h"
 
 namespace Data {
 namespace {

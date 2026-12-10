@@ -30,7 +30,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/wrap/padding_wrap.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
-#include "ui/painter.h"
 #include "ui/rp_widget.h"
 #include "ui/ui_utility.h"
 #include "ui/userpic_view.h"

@@ -18,7 +18,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_chat_section.h"
 #include "info/info_controller.h"
 #include "info/info_memento.h"
-#include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "ui/ui_utility.h"
 

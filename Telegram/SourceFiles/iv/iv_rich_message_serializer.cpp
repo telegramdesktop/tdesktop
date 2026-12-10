@@ -16,11 +16,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "history/history_item.h"
 #include "iv/markdown/iv_markdown_prepare.h"
-#include "iv/markdown/iv_markdown_prepare_links.h"
 #include "iv/markdown/iv_markdown_prepare_serialize.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
-#include "ui/text/text_utilities.h"
 
 #include <algorithm>
 

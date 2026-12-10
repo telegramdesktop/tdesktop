@@ -16,15 +16,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
-#include "lang/lang_keys.h"
 #include "layout/layout_selection.h"
 #include "media/streaming/media_streaming_utility.h"
 #include "storage/storage_shared_media.h"
 #include "ui/chat/chat_style.h"
 #include "ui/chat/message_bubble.h"
-#include "ui/text/text_options.h"
 #include "ui/grouped_layout.h"
-#include "ui/power_saving.h"
 
 #include "styles/style_chat.h"
 

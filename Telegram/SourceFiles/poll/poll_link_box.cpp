@@ -15,7 +15,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_layers.h"
 #include "styles/style_polls.h"
-#include "styles/style_widgets.h"
 
 namespace Poll {
 

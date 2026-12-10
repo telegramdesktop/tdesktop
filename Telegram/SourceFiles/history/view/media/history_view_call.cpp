@@ -11,13 +11,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/click_handler_types.h"
 #include "data/data_media_types.h"
-#include "data/data_user.h"
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_element.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
-#include "layout/layout_selection.h" // FullSelection
 #include "main/main_session.h"
 #include "ui/chat/chat_style.h"
 #include "ui/text/format_values.h"

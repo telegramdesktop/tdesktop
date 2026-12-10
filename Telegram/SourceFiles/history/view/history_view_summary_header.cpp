@@ -20,8 +20,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/chat_style.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/layers/generic_box.h"
-#include "ui/text/text_options.h"
-#include "ui/text/text_utilities.h"
 #include "ui/power_saving.h"
 #include "ui/rect.h"
 #include "ui/ui_utility.h"

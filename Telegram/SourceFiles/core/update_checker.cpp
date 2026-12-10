@@ -58,7 +58,6 @@ extern "C" {
 #include <openssl/rsa.h>
 #include <openssl/pem.h>
 #include <openssl/bio.h>
-#include <openssl/err.h>
 } // extern "C"
 
 #ifndef Q_OS_WIN

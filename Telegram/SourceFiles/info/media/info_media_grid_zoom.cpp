@@ -9,7 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "core/application.h"
 #include "core/core_settings.h"
-#include "info/media/info_media_list_section.h"
 #include "info/media/info_media_list_widget.h"
 #include "ui/ui_utility.h"
 

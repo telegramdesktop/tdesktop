@@ -10,7 +10,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_chat_links.h"
 #include "api/api_premium.h"
 #include "apiwrap.h"
-#include "base/call_delayed.h"
 #include "boxes/premium_preview_box.h"
 #include "core/click_handler_types.h"
 #include "core/ui_integration.h"

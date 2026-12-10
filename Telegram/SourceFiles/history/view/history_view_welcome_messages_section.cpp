@@ -35,7 +35,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_media_prepare.h"
 #include "ui/chat/chat_style.h"
 #include "ui/image/image_prepare.h"
-#include "ui/text/text_utilities.h"
 #include "ui/widgets/elastic_scroll.h"
 #include "ui/widgets/shadow.h"
 #include "ui/screen_reader_mode.h"

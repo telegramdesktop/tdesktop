@@ -32,9 +32,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/settings_credits_graphics.h"
 #include "ui/effects/reaction_fly_animation.h"
 #include "ui/layers/box_content.h"
-#include "ui/layers/generic_box.h"
 #include "ui/layers/show.h"
-#include "ui/text/text_utilities.h"
 #include "ui/dynamic_thumbnails.h"
 #include "window/window_session_controller.h"
 

@@ -23,12 +23,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "ui/effects/show_animation.h"
-#include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
-#include "ui/toast/toast_widget.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/popup_menu.h"
-#include "ui/widgets/tooltip.h"
 #include "ui/rect.h"
 #include "window/window_session_controller.h"
 

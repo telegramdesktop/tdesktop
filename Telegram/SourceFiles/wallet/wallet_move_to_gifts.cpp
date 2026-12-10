@@ -13,7 +13,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/compose/compose_show.h"
 #include "data/data_star_gift.h"
 #include "data/data_user.h"
-#include "gram/api/gram_api_nft.h"
 #include "info/channel_statistics/boosts/giveaway/boost_badge.h"
 #include "info/peer_gifts/info_peer_gifts_widget.h"
 #include "info/profile/info_profile_values.h"

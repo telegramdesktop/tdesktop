@@ -18,7 +18,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "settings/sections/settings_premium.h"
 #include "ui/controls/send_as_button.h"
-#include "ui/text/text_utilities.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_calls.h"

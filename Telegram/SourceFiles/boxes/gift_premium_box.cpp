@@ -8,10 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/gift_premium_box.h"
 
 #include "api/api_premium.h"
-#include "api/api_premium_option.h"
 #include "apiwrap.h"
-#include "base/event_filter.h"
-#include "base/timer_rpl.h"
 #include "base/unixtime.h"
 #include "base/weak_ptr.h"
 #include "boxes/peers/prepare_short_info_box.h"
@@ -31,7 +28,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_emoji_statuses.h"
 #include "data/data_media_types.h" // Data::GiveawayStart.
 #include "data/data_peer_values.h" // Data::PeerPremiumValue.
-#include "data/data_premium_subscription_option.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
 //#include "info/channel_statistics/boosts/giveaway/boost_badge.h" // InfiniteRadialAnimationWidget.
@@ -61,13 +57,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/toast/toast.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
-#include "ui/widgets/gradient_round_button.h"
 #include "ui/widgets/tooltip.h"
 #include "ui/wrap/padding_wrap.h"
-#include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/table_layout.h"
-#include "ui/basic_click_handlers.h" // UrlClickHandler::Open.
-#include "ui/painter.h"
 #include "ui/rect.h"
 #include "ui/ui_utility.h"
 #include "ui/vertical_list.h"

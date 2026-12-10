@@ -16,7 +16,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "passport/ui/passport_details_row.h"
 #include "passport/passport_panel_controller.h"
 #include "ui/text/format_values.h" // Ui::FormatPhone
-#include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/fields/special_fields.h"
 #include "ui/widgets/box_content_divider.h"
 #include "ui/widgets/buttons.h"

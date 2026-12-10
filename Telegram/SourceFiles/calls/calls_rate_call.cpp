@@ -11,7 +11,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lottie/lottie_icon.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/painter.h"
-#include "ui/rect.h"
 
 #include "styles/style_calls.h"
 

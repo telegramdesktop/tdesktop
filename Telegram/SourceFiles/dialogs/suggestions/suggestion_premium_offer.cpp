@@ -13,7 +13,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "settings/sections/settings_premium.h"
-#include "ui/text/text_utilities.h"
 #include "window/window_session_controller.h"
 
 namespace Dialogs::TopBarSuggestions {

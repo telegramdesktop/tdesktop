@@ -9,7 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "chat_helpers/stickers_emoji_pack.h"
 #include "data/stickers/data_custom_emoji.h"
-#include "data/data_file_origin.h"
 #include "data/data_session.h"
 #include "history/view/history_view_element.h"
 #include "history/history.h"

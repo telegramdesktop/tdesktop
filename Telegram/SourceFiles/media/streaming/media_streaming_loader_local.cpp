@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "media/streaming/media_streaming_loader_local.h"
 
-#include "logs.h"
 #include "storage/cache/storage_cache_types.h"
 
 #include <QtCore/QBuffer>

@@ -14,8 +14,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_group_call.h"
 #include "data/data_peer.h"
 #include "lang/lang_keys.h"
-#include "ui/layers/show.h"
-#include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
 
 namespace Calls::Group {

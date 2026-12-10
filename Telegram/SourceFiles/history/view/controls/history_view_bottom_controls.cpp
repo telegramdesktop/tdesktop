@@ -30,8 +30,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/buttons.h"
-#include "ui/painter.h"
-#include "ui/ui_utility.h"
 #include "window/section_widget.h"
 #include "window/window_session_controller.h"
 

@@ -26,10 +26,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/group_call_bar.h" // Ui::GroupCallBarContent.
 #include "ui/chat/group_call_userpics.h" // Ui::GroupCallUser.
 #include "ui/effects/cross_line.h"
-#include "ui/layers/generic_box.h"
 #include "ui/paint/blobs_linear.h"
 #include "ui/text/format_values.h"
-#include "ui/toast/toast.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
 #include "ui/wrap/padding_wrap.h"

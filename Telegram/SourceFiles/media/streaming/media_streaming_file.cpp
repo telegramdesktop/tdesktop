@@ -9,7 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "ffmpeg/ffmpeg_utility.h"
 #include "media/streaming/media_streaming_file_delegate.h"
-#include "media/streaming/media_streaming_loader.h"
 
 namespace Media {
 namespace Streaming {
