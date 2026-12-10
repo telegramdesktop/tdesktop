@@ -1102,8 +1102,13 @@ void PaintRow(
 		const auto ripple = ResolveQuickActionBg(quick->label);
 		const auto size = st::dialogsQuickActionRippleSize;
 		const auto x = geometry.width() - size;
-		quick->ripple->paint(p, x, 0, size, &ripple->c);
-		quick->rippleFg->paint(p, x, 0, size, &st::premiumButtonFg->c);
+		quick->ripple->paint(p, x, 0, geometry.width(), &ripple->c);
+		quick->rippleFg->paint(
+			p,
+			x,
+			0,
+			geometry.width(),
+			&st::premiumButtonFg->c);
 		if (quick->ripple->empty()) {
 			quick->ripple.reset();
 		}
