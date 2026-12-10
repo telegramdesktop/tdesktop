@@ -175,6 +175,8 @@ std::optional<SecretChatId> Instance::fileSecretChat(uint64 fileId) const {
 void Instance::releaseFileSecret(uint64 fileId) {
 	_registeredFiles.remove(fileId);
 	evictFileSecret(fileId);
+	_session->data().removeSecretDocument(fileId);
+	_session->data().removeSecretPhoto(fileId);
 }
 
 void Instance::evictFileSecret(uint64 fileId) {

@@ -666,8 +666,10 @@ void Session::clear() {
 	_games.clear();
 	_documents.clear();
 	_secretDocuments.clear();
+	_releasedSecretDocuments.clear();
 	_photos.clear();
 	_secretPhotos.clear();
+	_releasedSecretPhotos.clear();
 }
 
 void Session::keepAlive(std::shared_ptr<PhotoMedia> media) {
@@ -4142,6 +4144,7 @@ not_null<PhotoData*> Session::photo(PhotoId id) {
 }
 
 not_null<PhotoData*> Session::secretPhoto(PhotoId id) {
+	_releasedSecretPhotos.erase(id);
 	auto i = _secretPhotos.find(id);
 	if (i == _secretPhotos.end()) {
 		i = _secretPhotos.emplace(
@@ -4149,6 +4152,20 @@ not_null<PhotoData*> Session::secretPhoto(PhotoId id) {
 			std::make_unique<PhotoData>(this, id)).first;
 	}
 	return i->second.get();
+}
+
+void Session::removeSecretPhoto(PhotoId id) {
+	const auto i = _secretPhotos.find(id);
+	if (i == _secretPhotos.end()) {
+		return;
+	}
+	if (_photoItems.contains(i->second.get())) {
+		_releasedSecretPhotos.insert(id);
+		return;
+	}
+	_releasedSecretPhotos.erase(id);
+	_photosScheduledForCacheClear.erase(i->second.get());
+	_secretPhotos.erase(i);
 }
 
 not_null<PhotoData*> Session::processPhoto(const MTPPhoto &data) {
@@ -4466,6 +4483,7 @@ not_null<DocumentData*> Session::document(DocumentId id) {
 }
 
 not_null<DocumentData*> Session::secretDocument(DocumentId id) {
+	_releasedSecretDocuments.erase(id);
 	auto i = _secretDocuments.find(id);
 	if (i == _secretDocuments.cend()) {
 		i = _secretDocuments.emplace(
@@ -4473,6 +4491,19 @@ not_null<DocumentData*> Session::secretDocument(DocumentId id) {
 			std::make_unique<DocumentData>(this, id)).first;
 	}
 	return i->second.get();
+}
+
+void Session::removeSecretDocument(DocumentId id) {
+	const auto i = _secretDocuments.find(id);
+	if (i == _secretDocuments.end()) {
+		return;
+	}
+	if (_documentItems.contains(i->second.get())) {
+		_releasedSecretDocuments.insert(id);
+		return;
+	}
+	_releasedSecretDocuments.erase(id);
+	_secretDocuments.erase(i);
 }
 
 not_null<DocumentData*> Session::processDocument(
@@ -5592,6 +5623,15 @@ void Session::unregisterPhotoItem(
 			}
 			if (items.empty()) {
 				_photoItems.erase(i);
+				if (_releasedSecretPhotos.contains(photo->id)) {
+					const auto s = _secretPhotos.find(photo->id);
+					if (s != _secretPhotos.end()
+						&& s->second.get() == photo.get()) {
+						_releasedSecretPhotos.erase(photo->id);
+						_photosScheduledForCacheClear.erase(s->second.get());
+						_secretPhotos.erase(s);
+					}
+				}
 			}
 		}
 	}
@@ -5614,6 +5654,14 @@ void Session::unregisterDocumentItem(
 		auto &items = i->second;
 		if (items.remove(item) && items.empty()) {
 			_documentItems.erase(i);
+			if (_releasedSecretDocuments.contains(document->id)) {
+				const auto s = _secretDocuments.find(document->id);
+				if (s != _secretDocuments.end()
+					&& s->second.get() == document.get()) {
+					_releasedSecretDocuments.erase(document->id);
+					_secretDocuments.erase(s);
+				}
+			}
 		}
 	}
 }
