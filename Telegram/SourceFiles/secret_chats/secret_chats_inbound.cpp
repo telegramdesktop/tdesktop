@@ -12,7 +12,6 @@
 namespace SecretChats {
 namespace {
 
-constexpr auto kQtsGapWait = crl::time(700);
 constexpr auto kReceivedQueueDelay = crl::time(1000);
 constexpr auto kDeferredReplayBatch = 64;
 

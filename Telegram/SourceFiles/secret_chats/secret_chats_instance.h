@@ -304,6 +304,7 @@ private:
 	base::Timer _receivedQueueTimer;
 	base::Timer _deletionTimer;
 	static constexpr auto kInitialDeletionRetryDelay = 1000;
+	static constexpr auto kQtsGapWait = crl::time(700);
 	int _deletionRetryDelay = kInitialDeletionRetryDelay;
 	bool _retryingDeletions = false;
 	base::flat_set<SecretChatId> _chatStorageRetries;

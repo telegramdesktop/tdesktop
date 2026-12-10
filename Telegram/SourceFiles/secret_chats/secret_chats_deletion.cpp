@@ -117,6 +117,7 @@ void Instance::scheduleDeletionRetry() {
 	}
 	if (_session->local().secretChatDeletionPending()
 		|| _inboundStorageRefused
+		|| !_pendingMessages.empty()
 		|| _peerDeletionRetry
 		|| !_deferredInboundRetry.empty()
 		|| !_unknownKeyRetry.empty()
@@ -217,6 +218,13 @@ bool Instance::retryRefusedInbound() {
 		}
 		_pendingMessages.erase(i);
 		advanced = true;
+	}
+	if (!_pendingMessages.empty()
+		&& !_inboundStorageRefused
+		&& _qts >= 0
+		&& _pendingMessages.begin()->first != _qts + 1
+		&& !_qtsGapTimer.isActive()) {
+		_qtsGapTimer.callOnce(kQtsGapWait);
 	}
 	if (_inboundStorageRefused || !_pendingMessages.empty()) {
 		_session->updates().getDifference();
