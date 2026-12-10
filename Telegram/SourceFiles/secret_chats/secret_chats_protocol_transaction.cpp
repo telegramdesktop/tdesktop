@@ -87,9 +87,18 @@ bool Chat::closeChat(
 		bool deleteHistory,
 		bool *retryable) {
 	if (_state.state == State::Closed) {
-		return !deleteHistory || clearHistory([&](Fn<bool()> clear) {
-			return session().local().secretChatTransaction(clear, retryable);
-		});
+		return commitProtocolState(
+			[&] {
+			const auto cleared = !deleteHistory
+				|| clearHistory([&](Fn<bool()> clear) { return clear(); });
+			if (!cleared) {
+				return false;
+			}
+			wipeKeys();
+			clearHandshake();
+			return true;
+		},
+			retryable);
 	}
 	return commitProtocolState(
 		[&] {
