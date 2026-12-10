@@ -204,7 +204,8 @@ bool LauncherWouldWarn(
 		const Core::Settings &settings,
 		const Core::LaunchType &type,
 		HistoryItem *item) {
-	if (item && item->history()->peer->isVerified()) {
+	const auto peer = item ? item->history()->peer.get() : nullptr;
+	if (peer && peer->isBroadcast() && peer->isVerified()) {
 		return false;
 	}
 	return (type.ipRevealing && settings.ipRevealWarning())
