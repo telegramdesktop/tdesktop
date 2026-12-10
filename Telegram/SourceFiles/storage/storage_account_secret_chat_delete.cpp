@@ -169,17 +169,24 @@ auto Account::pendingPeerDeletions(SecretChatId id)
 	auto result = std::vector<details::PendingDeletion>();
 	result.reserve(rows->size());
 	auto targets = size_t(0);
+	auto corrupt = [&](qint64 rowId) {
+		LOG(("SecretChats Error: corrupt peer deletion "
+			"row %1.")
+			.arg(rowId));
+	};
 	for (const auto &row : *rows) {
 		auto snapshot = details::ParseDeletionSnapshot(row.value);
 		if (!snapshot
 			|| snapshot->generation != 1
 			|| snapshot->operations.size() != 1) {
+			corrupt(row.id);
 			return std::nullopt;
 		}
 		auto &request = snapshot->operations.front();
 		if (request.chatId != id.bare
 			|| request.origin != details::DeletionOrigin::User
 			|| DeletionRowId(request.token) != row.id) {
+			corrupt(row.id);
 			return std::nullopt;
 		}
 		targets += request.targets.size();
@@ -187,6 +194,7 @@ auto Account::pendingPeerDeletions(SecretChatId id)
 			if (!result.empty()) {
 				break;
 			}
+			corrupt(row.id);
 			return std::nullopt;
 		}
 		result.push_back(std::move(request));
