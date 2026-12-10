@@ -4,12 +4,12 @@
 # For license and copyright information please follow this link:
 # https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
-add_library(td_touchbar OBJECT)
-init_non_host_target(td_touchbar)
-add_library(tdesktop::td_touchbar ALIAS td_touchbar)
+add_library(td_mac_touchbar OBJECT)
+init_non_host_target(td_mac_touchbar)
+add_library(tdesktop::td_mac_touchbar ALIAS td_mac_touchbar)
 
-target_precompile_headers(td_touchbar PRIVATE ${src_loc}/ui/ui_pch.h)
-nice_target_sources(td_touchbar ${src_loc}
+target_precompile_headers(td_mac_touchbar PRIVATE ${src_loc}/ui/ui_pch.h)
+nice_target_sources(td_mac_touchbar ${src_loc}
 PRIVATE
     platform/mac/touchbar/mac_touchbar_audio.h
     platform/mac/touchbar/mac_touchbar_audio.mm
@@ -38,12 +38,12 @@ PRIVATE
     platform/mac/touchbar/items/mac_touchbar_emoji_images.mm
 )
 
-target_include_directories(td_touchbar
+target_include_directories(td_mac_touchbar
 PUBLIC
     ${src_loc}
 )
 
-target_link_libraries(td_touchbar
+target_link_libraries(td_mac_touchbar
 PUBLIC
     desktop-app::lib_base
     desktop-app::lib_ui

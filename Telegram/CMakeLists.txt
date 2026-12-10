@@ -47,9 +47,7 @@ include(cmake/td_mtproto.cmake)
 include(cmake/td_scheme.cmake)
 include(cmake/td_tde2e.cmake)
 include(cmake/td_ui.cmake)
-if (APPLE)
-    include(cmake/td_touchbar.cmake)
-endif()
+nice_include(cmake/td_mac_touchbar.cmake)
 include(cmake/td_webauthn.cmake)
 include(cmake/telegram_apple_swift_runtime.cmake)
 include(cmake/generate_appstream_changelog.cmake)
@@ -136,9 +134,7 @@ PRIVATE
     desktop-app::external_xxhash
     $<$<OR:$<CONFIG:Debug>,$<AND:$<CONFIG:Release>,$<BOOL:${TDESKTOP_RELEASE_TEST_HARNESS}>>>:desktop-app::external_webrtc>
 )
-if (APPLE)
-    target_link_libraries(Telegram PRIVATE tdesktop::td_touchbar)
-endif()
+nice_target_link_libraries(Telegram PRIVATE tdesktop::td_mac_touchbar)
 
 if (NOT DESKTOP_APP_DISABLE_SWIFT6)
     telegram_add_apple_swift_runtime(Telegram)
