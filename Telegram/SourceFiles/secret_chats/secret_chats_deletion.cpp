@@ -112,7 +112,7 @@ void Instance::scheduleChatStorageRetry(SecretChatId id) {
 
 void Instance::scheduleDeletionRetry() {
 	if (!_started || _locked || Core::App().passcodeLocked()
-		|| _retryingDeletions || _deletionTimer.isActive()) {
+		|| _retryingDeletions) {
 		return;
 	}
 	if (_session->local().secretChatDeletionPending()
@@ -122,8 +122,12 @@ void Instance::scheduleDeletionRetry() {
 		|| !_deferredInboundRetry.empty()
 		|| !_unknownKeyRetry.empty()
 		|| !_chatStorageRetries.empty()) {
-		_deletionTimer.callOnce(_deletionRetryDelay);
-	} else {
+		if (!_deletionTimer.isActive()
+			|| _deletionTimer.remainingTime() > _deletionRetryDelay) {
+			_deletionTimer.cancel();
+			_deletionTimer.callOnce(_deletionRetryDelay);
+		}
+	} else if (!_deletionTimer.isActive()) {
 		_deletionRetryDelay = kInitialDeletionRetryDelay;
 	}
 }
