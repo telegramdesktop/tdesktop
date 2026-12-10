@@ -55,5 +55,7 @@ struct FileFields {
 	const QByteArray &serialized,
 	QByteArray *localFileReference = nullptr);
 [[nodiscard]] bool MediaNeedsFile(const QByteArray &serialized);
+[[nodiscard]] bool CoveredMedia(const QByteArray &serialized, int32 ttl);
+[[nodiscard]] bool CountdownOnOpen(const QByteArray &serialized, int32 ttl);
 
 } // namespace SecretChats

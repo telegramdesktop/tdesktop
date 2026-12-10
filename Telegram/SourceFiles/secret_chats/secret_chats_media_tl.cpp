@@ -32,6 +32,349 @@ constexpr auto kMaxInlineThumbSize = 128 * 1024;
 		: qba(thumb);
 }
 
+struct MediaProbe {
+	bool valid = false;
+	bool external = false;
+	bool directCovered = false;
+	bool directCountdown = false;
+	bool hasAttributes = false;
+	bool roundVideo = false;
+	bool video = false;
+	bool video23 = false;
+	bool animated = false;
+	bool voice = false;
+};
+
+[[nodiscard]] bool SkipPrimes(
+		const mtpPrime *&from,
+		const mtpPrime *end,
+		int count) {
+	if (!(count >= 0) || (from + count > end)) {
+		return false;
+	}
+	from += count;
+	return true;
+}
+
+[[nodiscard]] bool SkipBytes(
+		const mtpPrime *&from,
+		const mtpPrime *end) {
+	if (from == end) {
+		return false;
+	}
+	const auto firstPrime = uint32(*from);
+	const auto last = (firstPrime & 0xFFU);
+	if (last > 254U) {
+		return false;
+	} else if (last == 254U) {
+		return SkipPrimes(from, end, 1 + int((firstPrime >> 8) + 3U) / 4);
+	} else if (last > 3U) {
+		return SkipPrimes(from, end, 1 + int(last - 3U + 3U) / 4);
+	}
+	return SkipPrimes(from, end, 1);
+}
+
+[[nodiscard]] bool TakePrime(
+		const mtpPrime *&from,
+		const mtpPrime *end,
+		mtpPrime &value) {
+	if (from == end) {
+		return false;
+	}
+	value = *from++;
+	return true;
+}
+
+[[nodiscard]] bool SkipFileLocation(
+		const mtpPrime *&from,
+		const mtpPrime *end) {
+	auto type = mtpPrime();
+	if (!TakePrime(from, end, type)) {
+		return false;
+	} else if (type == SecretApi::mtpc_fileLocationUnavailable) {
+		return SkipPrimes(from, end, 5);
+	} else if (type == SecretApi::mtpc_fileLocation) {
+		return SkipPrimes(from, end, 6);
+	}
+	return false;
+}
+
+[[nodiscard]] bool SkipPhotoSize(
+		const mtpPrime *&from,
+		const mtpPrime *end) {
+	auto type = mtpPrime();
+	if (!TakePrime(from, end, type)) {
+		return false;
+	} else if (type == SecretApi::mtpc_photoStrippedSize) {
+		return SkipBytes(from, end) && SkipBytes(from, end);
+	} else if (type == SecretApi::mtpc_photoSizeEmpty) {
+		return SkipBytes(from, end);
+	} else if (type == SecretApi::mtpc_photoSize) {
+		return SkipBytes(from, end)
+			&& SkipFileLocation(from, end)
+			&& SkipPrimes(from, end, 3);
+	} else if (type == SecretApi::mtpc_photoCachedSize) {
+		return SkipBytes(from, end)
+			&& SkipFileLocation(from, end)
+			&& SkipPrimes(from, end, 2)
+			&& SkipBytes(from, end);
+	}
+	return false;
+}
+
+[[nodiscard]] bool SkipInputStickerSet(
+		const mtpPrime *&from,
+		const mtpPrime *end) {
+	auto type = mtpPrime();
+	if (!TakePrime(from, end, type)) {
+		return false;
+	} else if (type == SecretApi::mtpc_inputStickerSetShortName) {
+		return SkipBytes(from, end);
+	} else if (type == SecretApi::mtpc_inputStickerSetEmpty) {
+		return true;
+	}
+	return false;
+}
+
+[[nodiscard]] bool SkipAttributes(
+		const mtpPrime *&from,
+		const mtpPrime *end,
+		MediaProbe &probe) {
+	auto type = mtpPrime();
+	if (!TakePrime(from, end, type) || (type != mtpc_vector)) {
+		return false;
+	}
+	auto countPrime = mtpPrime();
+	if (!TakePrime(from, end, countPrime)) {
+		return false;
+	}
+	const auto count = int32(countPrime);
+	if (!(count >= 0)) {
+		return false;
+	}
+	for (auto index = 0; index != count; ++index) {
+		auto attributeType = mtpPrime();
+		if (!TakePrime(from, end, attributeType)) {
+			return false;
+		} else if (attributeType
+			== SecretApi::mtpc_documentAttributeImageSize) {
+			if (!SkipPrimes(from, end, 2)) return false;
+		} else if (attributeType
+			== SecretApi::mtpc_documentAttributeAnimated) {
+			probe.animated = true;
+		} else if (attributeType
+			== SecretApi::mtpc_documentAttributeSticker23) {
+		} else if (attributeType
+			== SecretApi::mtpc_documentAttributeVideo23) {
+			probe.video23 = true;
+			if (!SkipPrimes(from, end, 3)) return false;
+		} else if (attributeType
+			== SecretApi::mtpc_documentAttributeAudio23) {
+			if (!SkipPrimes(from, end, 1)) return false;
+		} else if (attributeType
+			== SecretApi::mtpc_documentAttributeFilename) {
+			if (!SkipBytes(from, end)) return false;
+		} else if (attributeType
+			== SecretApi::mtpc_documentAttributeAudio45) {
+			if (!SkipPrimes(from, end, 1)
+				|| !SkipBytes(from, end)
+				|| !SkipBytes(from, end)) return false;
+		} else if (attributeType
+			== SecretApi::mtpc_documentAttributeSticker) {
+			if (!SkipBytes(from, end)
+				|| !SkipInputStickerSet(from, end)) return false;
+		} else if (attributeType == SecretApi::mtpc_documentAttributeAudio) {
+			auto flagsPrime = mtpPrime();
+			if (!TakePrime(from, end, flagsPrime)) return false;
+			const auto flags = uint32(flagsPrime);
+			using AudioFlag = SecretApi::MTPDdocumentAttributeAudio::Flag;
+			if ((flags & uint32(AudioFlag::f_voice)) != 0U) {
+				probe.voice = true;
+			}
+			if (!SkipPrimes(from, end, 1)) return false;
+			if ((flags & uint32(AudioFlag::f_title)) != 0U
+				&& !SkipBytes(from, end)) return false;
+			if ((flags & uint32(AudioFlag::f_performer)) != 0U
+				&& !SkipBytes(from, end)) return false;
+			if ((flags & uint32(AudioFlag::f_waveform)) != 0U
+				&& !SkipBytes(from, end)) return false;
+		} else if (attributeType == SecretApi::mtpc_documentAttributeVideo) {
+			auto flagsPrime = mtpPrime();
+			if (!TakePrime(from, end, flagsPrime)) return false;
+			const auto flags = uint32(flagsPrime);
+			using VideoFlag = SecretApi::MTPDdocumentAttributeVideo::Flag;
+			if ((flags & uint32(VideoFlag::f_round_message)) != 0U) {
+				probe.roundVideo = true;
+			}
+			probe.video = true;
+			if (!SkipPrimes(from, end, 3)) return false;
+		} else {
+			return false;
+		}
+	}
+	return true;
+}
+
+[[nodiscard]] MediaProbe ProbeMedia(const QByteArray &serialized) {
+	auto probe = MediaProbe();
+	if (serialized.isEmpty() || (serialized.size() % 4 != 0)) {
+		return probe;
+	}
+	const auto primes = PrimesView(serialized);
+	auto from = primes.data();
+	const auto end = from + primes.size();
+	const auto finish = [&]() {
+		if (from == end) {
+			probe.valid = true;
+		} else if (probe.external
+			&& SkipBytes(from, end)
+			&& (from == end)) {
+			probe.valid = true;
+		}
+		return probe;
+	};
+	auto type = mtpPrime();
+	if (!TakePrime(from, end, type)) {
+		return probe;
+	}
+	if (type == SecretApi::mtpc_decryptedMessageMediaEmpty) {
+	} else if (type == SecretApi::mtpc_decryptedMessageMediaPhoto8) {
+		probe.directCovered = true;
+		if (!SkipBytes(from, end)
+			|| !SkipPrimes(from, end, 5)
+			|| !SkipBytes(from, end)
+			|| !SkipBytes(from, end)) return MediaProbe();
+	} else if (type == SecretApi::mtpc_decryptedMessageMediaVideo8) {
+		probe.directCovered = true;
+		probe.directCountdown = true;
+		if (!SkipBytes(from, end)
+			|| !SkipPrimes(from, end, 6)
+			|| !SkipBytes(from, end)
+			|| !SkipBytes(from, end)) return MediaProbe();
+	} else if (type == SecretApi::mtpc_decryptedMessageMediaGeoPoint) {
+		if (!SkipPrimes(from, end, 4)) return MediaProbe();
+	} else if (type == SecretApi::mtpc_decryptedMessageMediaContact) {
+		if (!SkipBytes(from, end)
+			|| !SkipBytes(from, end)
+			|| !SkipBytes(from, end)
+			|| !SkipPrimes(from, end, 1)) return MediaProbe();
+	} else if (type == SecretApi::mtpc_decryptedMessageMediaDocument8) {
+		if (!SkipBytes(from, end)
+			|| !SkipPrimes(from, end, 2)
+			|| !SkipBytes(from, end)
+			|| !SkipBytes(from, end)
+			|| !SkipPrimes(from, end, 1)
+			|| !SkipBytes(from, end)
+			|| !SkipBytes(from, end)) return MediaProbe();
+	} else if (type == SecretApi::mtpc_decryptedMessageMediaAudio8) {
+		probe.directCountdown = true;
+		if (!SkipPrimes(from, end, 2)
+			|| !SkipBytes(from, end)
+			|| !SkipBytes(from, end)) return MediaProbe();
+	} else if (type == SecretApi::mtpc_decryptedMessageMediaVideo23) {
+		probe.directCovered = true;
+		probe.directCountdown = true;
+		if (!SkipBytes(from, end)
+			|| !SkipPrimes(from, end, 3)
+			|| !SkipBytes(from, end)
+			|| !SkipPrimes(from, end, 3)
+			|| !SkipBytes(from, end)
+			|| !SkipBytes(from, end)) return MediaProbe();
+	} else if (type == SecretApi::mtpc_decryptedMessageMediaAudio) {
+		probe.directCountdown = true;
+		if (!SkipPrimes(from, end, 1)
+			|| !SkipBytes(from, end)
+			|| !SkipPrimes(from, end, 1)
+			|| !SkipBytes(from, end)
+			|| !SkipBytes(from, end)) return MediaProbe();
+	} else if (type
+		== SecretApi::mtpc_decryptedMessageMediaExternalDocument) {
+		probe.external = true;
+		probe.hasAttributes = true;
+		if (!SkipPrimes(from, end, 5)
+			|| !SkipBytes(from, end)
+			|| !SkipPrimes(from, end, 1)
+			|| !SkipPhotoSize(from, end)
+			|| !SkipPrimes(from, end, 1)
+			|| !SkipAttributes(from, end, probe)) return MediaProbe();
+	} else if (type == SecretApi::mtpc_decryptedMessageMediaPhoto) {
+		probe.directCovered = true;
+		if (!SkipBytes(from, end)
+			|| !SkipPrimes(from, end, 5)
+			|| !SkipBytes(from, end)
+			|| !SkipBytes(from, end)
+			|| !SkipBytes(from, end)) return MediaProbe();
+	} else if (type == SecretApi::mtpc_decryptedMessageMediaVideo) {
+		probe.directCovered = true;
+		probe.directCountdown = true;
+		if (!SkipBytes(from, end)
+			|| !SkipPrimes(from, end, 3)
+			|| !SkipBytes(from, end)
+			|| !SkipPrimes(from, end, 3)
+			|| !SkipBytes(from, end)
+			|| !SkipBytes(from, end)
+			|| !SkipBytes(from, end)) return MediaProbe();
+	} else if (type == SecretApi::mtpc_decryptedMessageMediaDocument46) {
+		probe.hasAttributes = true;
+		if (!SkipBytes(from, end)
+			|| !SkipPrimes(from, end, 2)
+			|| !SkipBytes(from, end)
+			|| !SkipPrimes(from, end, 1)
+			|| !SkipBytes(from, end)
+			|| !SkipBytes(from, end)
+			|| !SkipAttributes(from, end, probe)
+			|| !SkipBytes(from, end)) return MediaProbe();
+	} else if (type == SecretApi::mtpc_decryptedMessageMediaVenue) {
+		if (!SkipPrimes(from, end, 4)
+			|| !SkipBytes(from, end)
+			|| !SkipBytes(from, end)
+			|| !SkipBytes(from, end)
+			|| !SkipBytes(from, end)) return MediaProbe();
+	} else if (type == SecretApi::mtpc_decryptedMessageMediaWebPage) {
+		if (!SkipBytes(from, end)) return MediaProbe();
+	} else if (type == SecretApi::mtpc_decryptedMessageMediaDocument) {
+		probe.hasAttributes = true;
+		if (!SkipBytes(from, end)
+			|| !SkipPrimes(from, end, 2)
+			|| !SkipBytes(from, end)
+			|| !SkipPrimes(from, end, 2)
+			|| !SkipBytes(from, end)
+			|| !SkipBytes(from, end)
+			|| !SkipAttributes(from, end, probe)
+			|| !SkipBytes(from, end)) return MediaProbe();
+	} else {
+		return probe;
+	}
+	return finish();
+}
+
+[[nodiscard]] bool ProbeCovered(const MediaProbe &probe, int32 ttl) {
+	if (!(ttl > 0) || !probe.valid) {
+		return false;
+	}
+	const auto shortTtl = !(ttl > 60);
+	if (probe.directCovered) {
+		return shortTtl;
+	} else if (probe.hasAttributes) {
+		return probe.roundVideo
+			|| (shortTtl && (probe.video || probe.video23 || probe.animated));
+	}
+	return false;
+}
+
+[[nodiscard]] bool ProbeCountdown(const MediaProbe &probe, int32 ttl) {
+	if (!(ttl > 0) || !probe.valid) {
+		return false;
+	}
+	if (ProbeCovered(probe, ttl) || probe.directCountdown) {
+		return true;
+	} else if (probe.hasAttributes) {
+		return probe.voice
+			|| ((probe.video || probe.video23) && !probe.animated);
+	}
+	return false;
+}
+
 } // namespace
 
 [[nodiscard]] MTPDocumentAttribute ConvertVideo(
@@ -341,6 +684,14 @@ std::optional<SecretApi::MTPDecryptedMessageMedia> ParseMedia(
 		*localFileReference = std::move(reference.v);
 	}
 	return result;
+}
+
+bool CoveredMedia(const QByteArray &serialized, int32 ttl) {
+	return ProbeCovered(ProbeMedia(serialized), ttl);
+}
+
+bool CountdownOnOpen(const QByteArray &serialized, int32 ttl) {
+	return ProbeCountdown(ProbeMedia(serialized), ttl);
 }
 
 bool MediaNeedsFile(const QByteArray &serialized) {

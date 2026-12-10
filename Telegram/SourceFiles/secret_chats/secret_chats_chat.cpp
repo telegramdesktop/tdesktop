@@ -2442,16 +2442,14 @@ bool Chat::isCovered(const HistoryRecord &record) const {
 	if (record.ttl <= 0 || record.mediaTl.isEmpty()) {
 		return false;
 	}
-	const auto media = ParseMedia(record.mediaTl);
-	return media && CoveredMedia(*media, record.ttl);
+	return CoveredMedia(record.mediaTl, record.ttl);
 }
 
 bool Chat::countdownOnOpen(const HistoryRecord &record) const {
 	if (record.ttl <= 0 || record.mediaTl.isEmpty()) {
 		return false;
 	}
-	const auto media = ParseMedia(record.mediaTl);
-	return media && CountdownOnOpen(*media, record.ttl);
+	return CountdownOnOpen(record.mediaTl, record.ttl);
 }
 
 bool Chat::peerReportsOpen(const HistoryRecord &record) const {

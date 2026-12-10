@@ -37,14 +37,6 @@ struct MaterializedMedia {
 	const HistoryRecord &record,
 	SecretChatId chatId);
 
-[[nodiscard]] bool CoveredMedia(
-	const SecretApi::MTPDecryptedMessageMedia &media,
-	int32 ttl);
-
-[[nodiscard]] bool CountdownOnOpen(
-	const SecretApi::MTPDecryptedMessageMedia &media,
-	int32 ttl);
-
 [[nodiscard]] bool MediaIsPhoto(
 	const SecretApi::MTPDecryptedMessageMedia &media);
 
