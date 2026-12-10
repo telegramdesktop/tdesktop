@@ -120,14 +120,30 @@ Storage::DeletionResult Chat::deleteRecords(
 void Chat::scrubDeletedRecords(
 		const std::vector<
 			Storage::details::DeletionTarget> &targets) {
+	for (const auto &target : targets) {
+		if (!ranges::contains(_pendingScrub, target)) {
+			_pendingScrub.push_back(target);
+		}
+	}
+	continueScrubDeletedRecords();
+}
+
+void Chat::continueScrubDeletedRecords() {
+	if (_scrubbing) {
+		return;
+	}
+	_scrubbing = true;
+	const auto scrubGuard = gsl::finally([&] { _scrubbing = false; });
 	const auto wasDematerializing = _dematerializing;
 	const auto wasMaterializing = _materializing;
 	_dematerializing = _materializing = true;
-	const auto guard = gsl::finally([&] {
+	const auto flagsGuard = gsl::finally([&] {
 		_dematerializing = wasDematerializing;
 		_materializing = wasMaterializing;
 	});
-	for (const auto &target : targets) {
+	const auto count = std::min(_pendingScrub.size(), std::size_t{ 256 });
+	for (std::size_t n = 0; n != count; ++n) {
+		const auto target = _pendingScrub[n];
 		cancelPendingUpload(target.msgId);
 		auto i = ranges::find(
 			_history,
@@ -157,9 +173,22 @@ void Chat::scrubDeletedRecords(
 			eraseRecordAt(int(i - begin(_history)));
 		}
 	}
-	invalidateSearchCache();
+	_pendingScrub.erase(begin(_pendingScrub), begin(_pendingScrub) + count);
 	_dematerializing = wasDematerializing;
 	_materializing = wasMaterializing;
+	if (!_pendingScrub.empty()) {
+		if (!_scrubScheduled) {
+			_scrubScheduled = true;
+			crl::on_main([weak = base::make_weak(this)] {
+				if (weak && weak->_scrubScheduled) {
+					weak->_scrubScheduled = false;
+					weak->continueScrubDeletedRecords();
+				}
+			});
+		}
+		return;
+	}
+	invalidateSearchCache();
 	ensurePreviewMaterialized();
 	applyHistoryCounts();
 }

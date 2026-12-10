@@ -364,6 +364,7 @@ private:
 			Storage::details::InboundDeletionWitness> witness);
 	void scrubDeletedRecords(
 		const std::vector<Storage::details::DeletionTarget> &targets);
+	void continueScrubDeletedRecords();
 	[[nodiscard]] bool commitContentRead(
 		const PendingInbound &message,
 		uint64 randomId,
@@ -501,6 +502,9 @@ private:
 	bool _materializing = false;
 	bool _replacingHistoryWindow = false;
 	base::Timer _ttlTimer;
+	bool _scrubScheduled = false;
+	std::vector<Storage::details::DeletionTarget> _pendingScrub;
+	bool _scrubbing = false;
 
 	std::shared_ptr<QString> _searchQuery;
 
