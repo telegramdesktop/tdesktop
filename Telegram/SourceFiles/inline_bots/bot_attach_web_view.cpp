@@ -1119,9 +1119,7 @@ void WebViewInstance::resolveApp(
 		const auto done = crl::guard(this, [=](Result value, auto) {
 			if (value == Result::Cancelled) {
 				close();
-			} else if (value != Result::Unsupported) {
-				requestApp(true);
-			} else if (confirm) {
+			} else if (value == Result::Unsupported && confirm) {
 				confirmAppOpen(writeAccess, [=](bool allowWrite) {
 					requestApp(allowWrite);
 				}, forceConfirmation);
@@ -1179,7 +1177,7 @@ void WebViewInstance::confirmAppOpen(
 		|| (!forceConfirmation
 			&& (_bot->isVerified()
 				|| _session->local().isPeerTrustedOpenWebView(_bot->id)))) {
-		done(writeAccess);
+		done(false);
 		return;
 	}
 	_parentShow->show(Box([=](not_null<Ui::GenericBox*> box) {
