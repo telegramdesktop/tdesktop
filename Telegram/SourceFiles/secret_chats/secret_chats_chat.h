@@ -502,6 +502,8 @@ private:
 	bool _materializing = false;
 	bool _replacingHistoryWindow = false;
 	base::Timer _ttlTimer;
+	TimeId _ttlRefusalRetryAt = 0;
+	int _ttlRefusalDelaySeconds = 0;
 	bool _scrubScheduled = false;
 	std::vector<Storage::details::DeletionTarget> _pendingScrub;
 	bool _scrubbing = false;

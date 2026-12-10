@@ -469,7 +469,8 @@ void Chat::dropRecordOfRemovedItem(int64 msgId) {
 	const auto i = ranges::find(_history, msgId, &HistoryRecord::msgId);
 	if (i != end(_history)
 		&& i->destroyAt > 0
-		&& i->destroyAt <= base::unixtime::now()) {
+		&& ExpiredAt(i->destroyAt, base::unixtime::now())
+		&& base::unixtime::now() >= _ttlRefusalRetryAt) {
 		_ttlTimer.callOnce(0);
 	}
 }
@@ -2221,10 +2222,19 @@ void Chat::scheduleTtlCheck() {
 		}
 	}
 	if (!*nearest) {
+		_ttlRefusalRetryAt = 0;
+		_ttlRefusalDelaySeconds = 0;
 		_ttlTimer.cancel();
 		return;
 	}
-	_ttlTimer.callOnce(TtlCheckDelay(*nearest, now));
+	auto delay = TtlCheckDelay(*nearest, now);
+	if (_ttlRefusalRetryAt > now
+		&& ExpiredAt(*nearest, now)) {
+		delay = std::max(delay, crl::time((_ttlRefusalRetryAt - now) * 1000));
+	} else if (_ttlRefusalRetryAt) {
+		_ttlRefusalRetryAt = 0;
+	}
+	_ttlTimer.callOnce(delay);
 }
 
 void Chat::applyHistoryCounts() {

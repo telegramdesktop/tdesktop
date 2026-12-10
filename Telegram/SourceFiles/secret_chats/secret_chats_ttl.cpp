@@ -76,6 +76,8 @@ void Chat::destroyExpiredRecords() {
 	const auto now = base::unixtime::now();
 	const auto indexes = expiredRecordIndexes(now);
 	if (indexes.empty()) {
+		_ttlRefusalRetryAt = 0;
+		_ttlRefusalDelaySeconds = 0;
 		scheduleTtlCheck();
 		return;
 	}
@@ -119,7 +121,15 @@ void Chat::destroyExpiredRecords() {
 		invalidateSearchCache();
 	}
 	_owner->finishDeletion(result);
+	if (result.accepted()) {
+		_ttlRefusalRetryAt = 0;
+		_ttlRefusalDelaySeconds = 0;
+	}
 	if (!result.accepted()) {
+		_ttlRefusalDelaySeconds = _ttlRefusalDelaySeconds
+			? std::min(_ttlRefusalDelaySeconds * 2, 30)
+			: 1;
+		_ttlRefusalRetryAt = now + _ttlRefusalDelaySeconds;
 		scheduleTtlCheck();
 		return;
 	}
