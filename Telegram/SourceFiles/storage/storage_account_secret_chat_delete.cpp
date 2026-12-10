@@ -315,6 +315,7 @@ DeletionResult Account::beginSecretChatDeletion(
 			return result;
 		}
 		_secretChatDeletions = std::move(previous);
+		_secretChatDeletions.uncertain = true;
 		return {};
 	}
 	if (!loadSecretChatDeletions()) {
