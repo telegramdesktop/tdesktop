@@ -590,7 +590,11 @@ auto SecretChatDatabase::Open(
 		&& valid()
 		&& InstallContentTriggers(handle)
 		&& Execute(handle, "COMMIT");
-	return initialized ? std::move(result) : nullptr;
+	if (!initialized
+		|| !SyncDirectoryToDisk(QString::fromUtf8(resolved))) {
+		return nullptr;
+	}
+	return std::move(result);
 }
 
 bool SecretChatDatabase::retryableError() const {
