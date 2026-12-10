@@ -40,6 +40,7 @@ struct SendOptions {
 	bool welcomeTemplate = false;
 	bool fromStickerSet = false;
 	bool skipComposerCleanup = false;
+	bool groupEphemeralFileReply = false;
 	crl::time ttlSeconds = 0;
 	SuggestOptions suggest;
 

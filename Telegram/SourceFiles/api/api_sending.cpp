@@ -1073,10 +1073,11 @@ struct ConfirmedLocalFile {
 		&& !groupId
 		&& !file->to.options.scheduled
 		&& !file->to.options.shortcutId
-		&& session->ephemeralMessages().wouldSendMedia(
-			peer,
-			file->to.replyTo,
-			caption)) {
+		&& (file->to.options.groupEphemeralFileReply
+			|| session->ephemeralMessages().wouldSendMedia(
+				peer,
+				file->to.replyTo,
+				caption))) {
 		flags |= MessageFlag::Ephemeral;
 	}
 	FillMessagePostFlags(action, peer, flags);
