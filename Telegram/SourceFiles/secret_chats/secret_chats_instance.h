@@ -308,8 +308,8 @@ private:
 	base::flat_set<SecretChatId> _chatStorageRetries;
 	void scheduleChatStorageRetry(SecretChatId id);
 	void retryDeletions();
-	void deliverDeletionActions();
-	void retryRefusedInbound();
+	bool deliverDeletionActions();
+	bool retryRefusedInbound();
 	void retainRefusedDifference(
 		const QVector<MTPEncryptedMessage> &messages,
 		int32 stateQts);

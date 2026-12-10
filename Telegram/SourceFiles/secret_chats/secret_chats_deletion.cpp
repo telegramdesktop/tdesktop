@@ -28,17 +28,18 @@ void Instance::finishDeletion(
 	scheduleDeletionRetry();
 }
 
-void Instance::deliverDeletionActions() {
+bool Instance::deliverDeletionActions() {
 	if (_deliveringDeletionActions
 		|| _locked
 		|| Core::App().passcodeLocked()) {
 		_peerDeletionRetry = true;
-		return;
+		return false;
 	}
 	_deliveringDeletionActions = true;
 	const auto guard
 		= gsl::finally([&] { _deliveringDeletionActions = false; });
 	_peerDeletionRetry = false;
+	auto advanced = false;
 	for (const auto &[id, chat] : _chats) {
 		while (true) {
 			const auto pending = _session->local().pendingPeerDeletions(
@@ -60,12 +61,14 @@ void Instance::deliverDeletionActions() {
 					failed = true;
 					break;
 				}
+				advanced = true;
 			}
 			if (failed) {
 				break;
 			}
 		}
 	}
+	return advanced;
 }
 
 void Instance::scheduleChatStorageRetry(SecretChatId id) {
@@ -101,9 +104,9 @@ void Instance::retryDeletions() {
 			advanced |= chat->retryStorageOperations();
 		}
 	}
-	deliverDeletionActions();
+	advanced |= deliverDeletionActions();
 	retryDeferredInbound();
-	retryRefusedInbound();
+	advanced |= retryRefusedInbound();
 	_retryingDeletions = false;
 	_deletionRetryDelay = advanced
 		? kInitialDeletionRetryDelay
@@ -151,13 +154,15 @@ void Instance::retainRefusedDifference(
 	_refusedDifferenceQts = std::max(_refusedDifferenceQts, stateQts);
 }
 
-void Instance::retryRefusedInbound() {
+bool Instance::retryRefusedInbound() {
 	if (!_inboundStorageRefused || !updatesAllowed()) {
-		return;
+		return false;
 	}
 	_inboundStorageRefused = false;
+	auto advanced = false;
 	if (_refusedDifferenceDropped) {
 		_refusedDifferenceDropped = false;
+		advanced = true;
 		_session->updates().getDifference();
 	} else if (_refusedDifferenceQts >= 0) {
 		auto messages = base::take(_refusedDifference);
@@ -176,10 +181,12 @@ void Instance::retryRefusedInbound() {
 			break;
 		}
 		_pendingMessages.erase(i);
+		advanced = true;
 	}
 	if (_inboundStorageRefused || !_pendingMessages.empty()) {
 		_session->updates().getDifference();
 	}
+	return advanced;
 }
 
 } // namespace SecretChats
