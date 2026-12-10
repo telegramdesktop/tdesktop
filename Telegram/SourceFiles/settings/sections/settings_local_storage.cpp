@@ -2111,6 +2111,7 @@ void LocalStorage::applyLimits() {
 	updateBig.totalTimeLimit = _timeLimit;
 	_session->local().updateCacheSettings(update, updateBig);
 	_session->data().cache().updateSettings(update);
+	_session->data().cacheBigFile().updateSettings(updateBig);
 }
 
 Type LocalStorageId() {
