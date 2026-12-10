@@ -1,3 +1,9 @@
+7.5.3 (10.12.26)
+
+- Craft a gift bought on-chain straight from the craft list.
+- Record voice messages without a muted start and fades.
+- Many crash fixes and other bug fixes.
+
 7.5.2 (08.12.26)
 
 - Choose News channels by folders and hide channels from For You.
