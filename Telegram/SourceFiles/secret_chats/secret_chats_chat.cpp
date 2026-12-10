@@ -2649,24 +2649,36 @@ bool Chat::commitContentRead(
 	const auto now = base::unixtime::now();
 	auto deadlines = base::flat_map<int64, TimeId>();
 	for (const auto &target : randomIds) {
-		const auto records = queryHeads({
-			.filter = HeadFilter::RandomId,
-			.randomId = uint64(target.v),
-			.newestFirst = true,
-		});
-		if (!records) {
-			return false;
-		}
 		const auto eligible = [&](const HistoryRecord &record) {
 			return record.randomId == uint64(target.v)
 				&& record.out
 				&& !record.ttlChange
 				&& !record.screenshot;
 		};
-		const auto found = ranges::find_if(*records, eligible);
-		if (found != end(*records) && found->ttl > 0 && !found->destroyAt) {
-			deadlines.emplace(found->msgId, now + found->ttl);
-			(void)cacheHead(*found);
+		constexpr auto kPageLimit = 1024;
+		auto last = std::numeric_limits<int64>::max();
+		while (true) {
+			const auto records = queryHeads({
+				.filter = HeadFilter::RandomId,
+				.last = last,
+				.randomId = uint64(target.v),
+				.limit = kPageLimit,
+				.newestFirst = true,
+			});
+			if (!records) {
+				return false;
+			} else if (records->empty()) {
+				break;
+			}
+			const auto found = ranges::find_if(*records, eligible);
+			if (found != end(*records)) {
+				if (found->ttl > 0 && !found->destroyAt) {
+					deadlines.emplace(found->msgId, now + found->ttl);
+					(void)cacheHead(*found);
+				}
+				break;
+			}
+			last = records->back().msgId - 1;
 		}
 	}
 	if (!commitInbound(
@@ -2699,48 +2711,59 @@ void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
 	const auto newTill = std::max(_state.inboxReadTillId, till);
 	if (newTill > _state.inboxReadTillId) {
 		const auto now = base::unixtime::now();
-		auto heads = queryHeads({
-			.filter = HeadFilter::InboxTtl,
-			.last = newTill,
-		});
-		if (!heads) {
-			return;
-		}
-		auto indexes = std::vector<int>();
-		indexes.reserve(heads->size());
-		for (auto &record : *heads) {
-			indexes.push_back(cacheHead(std::move(record)));
-		}
-		auto wasLoaded = std::vector<char>(indexes.size(), 0);
-		for (auto j = 0; j != int(indexes.size()); ++j) {
-			wasLoaded[j]
-				= _history[indexes[j]].payloadLoaded ? 1 : 0;
-		}
-		ensurePayloadsAt(indexes);
 		auto deadlines = base::flat_map<int64, TimeId>();
 		auto complete = true;
-		for (auto j = 0; j != int(indexes.size()); ++j) {
-			auto &record = _history[indexes[j]];
-			if (record.payloadUnreadable) {
-				deadlines.emplace(
-					record.msgId,
-					now + record.ttl);
-				continue;
-			} else if (!record.payloadLoaded) {
-				complete = false;
+		constexpr auto kPageLimit = 1024;
+		auto first = int64(1);
+		while (true) {
+			auto heads = queryHeads({
+				.filter = HeadFilter::InboxTtl,
+				.first = first,
+				.last = newTill,
+				.limit = kPageLimit,
+			});
+			if (!heads) {
+				return;
+			} else if (heads->empty()) {
 				break;
-			} else if (countdownOnOpen(record)) {
-				continue;
 			}
-			deadlines.emplace(record.msgId, now + record.ttl);
-		}
-		for (auto j = 0; j != int(indexes.size()); ++j) {
-			const auto index = indexes[j];
-			if (!wasLoaded[j]
-				&& !(index >= _windowLo
-					&& index <= _windowHi)) {
-				unloadPayloadAt(index);
+			const auto pageLast = heads->back().msgId;
+			auto indexes = std::vector<int>();
+			indexes.reserve(heads->size());
+			for (auto &record : *heads) {
+				indexes.push_back(cacheHead(std::move(record)));
 			}
+			auto wasLoaded = std::vector<char>(indexes.size(), 0);
+			for (auto j = 0; j != int(indexes.size()); ++j) {
+				wasLoaded[j]
+					= _history[indexes[j]].payloadLoaded ? 1 : 0;
+			}
+			ensurePayloadsAt(indexes);
+			for (auto j = 0; j != int(indexes.size()); ++j) {
+				auto &record = _history[indexes[j]];
+				if (record.payloadUnreadable) {
+					deadlines.emplace(record.msgId, now + record.ttl);
+					continue;
+				} else if (!record.payloadLoaded) {
+					complete = false;
+					break;
+				} else if (countdownOnOpen(record)) {
+					continue;
+				}
+				deadlines.emplace(record.msgId, now + record.ttl);
+			}
+			for (auto j = 0; j != int(indexes.size()); ++j) {
+				const auto index = indexes[j];
+				if (!wasLoaded[j]
+					&& !(index >= _windowLo
+						&& index <= _windowHi)) {
+					unloadPayloadAt(index);
+				}
+			}
+			if (!complete) {
+				break;
+			}
+			first = pageLast + 1;
 		}
 		auto state = _state;
 		const auto wipe = gsl::finally([&] { WipeState(state); });
@@ -2794,50 +2817,67 @@ void Chat::applyMessagesRead(TimeId maxDate, TimeId readAt) {
 		.limit = 1,
 		.newestFirst = true,
 	});
-	auto candidates = queryHeads({
-		.filter = HeadFilter::OutboxTtl,
-		.maxDate = maxDate,
-	});
 	const auto readTillId = (latest && !latest->empty())
 		? latest->front().msgId : int64(0);
 	auto deadlines = base::flat_map<int64, TimeId>();
-	auto complete = latest.has_value() && candidates.has_value();
-	const auto count = candidates ? int(candidates->size()) : 0;
+	auto complete = latest.has_value();
+	constexpr auto kPageLimit = 1024;
 	constexpr auto kChunk = 256;
-	for (auto lo = 0; lo < count && complete; lo += kChunk) {
-		const auto hi = std::min(lo + kChunk, count);
-		auto indexes = std::vector<int>();
-		indexes.reserve(hi - lo);
-		for (auto index = lo; index != hi; ++index) {
-			indexes.push_back(cacheHead(std::move((*candidates)[index])));
+	auto first = int64(1);
+	while (complete) {
+		auto candidates = queryHeads({
+			.filter = HeadFilter::OutboxTtl,
+			.first = first,
+			.maxDate = maxDate,
+			.limit = kPageLimit,
+		});
+		if (!candidates) {
+			complete = false;
+			break;
+		} else if (candidates->empty()) {
+			break;
 		}
-		auto wasLoaded = std::vector<char>(indexes.size(), 0);
-		for (auto j = 0; j != int(indexes.size()); ++j) {
-			wasLoaded[j]
-				= _history[indexes[j]].payloadLoaded ? 1 : 0;
-		}
-		ensurePayloadsAt(indexes);
-		for (const auto index : indexes) {
-			const auto &record = _history[index];
-			if (record.payloadUnreadable) {
+		const auto pageLast = candidates->back().msgId;
+		const auto count = int(candidates->size());
+		for (auto lo = 0; lo < count && complete; lo += kChunk) {
+			const auto hi = std::min(lo + kChunk, count);
+			auto indexes = std::vector<int>();
+			indexes.reserve(hi - lo);
+			for (auto index = lo; index != hi; ++index) {
+				indexes.push_back(cacheHead(std::move((*candidates)[index])));
+			}
+			auto wasLoaded = std::vector<char>(indexes.size(), 0);
+			for (auto j = 0; j != int(indexes.size()); ++j) {
+				wasLoaded[j]
+					= _history[indexes[j]].payloadLoaded ? 1 : 0;
+			}
+			ensurePayloadsAt(indexes);
+			for (const auto index : indexes) {
+				const auto &record = _history[index];
+				if (record.payloadUnreadable) {
+					deadlines.emplace(record.msgId, readAt + record.ttl);
+					continue;
+				} else if (!record.payloadLoaded) {
+					complete = false;
+					break;
+				} else if (peerReportsOpen(record)) {
+					continue;
+				}
 				deadlines.emplace(record.msgId, readAt + record.ttl);
-				continue;
-			} else if (!record.payloadLoaded) {
-				complete = false;
-				break;
-			} else if (peerReportsOpen(record)) {
-				continue;
 			}
-			deadlines.emplace(record.msgId, readAt + record.ttl);
-		}
-		for (auto j = 0; j != int(indexes.size()); ++j) {
-			const auto index = indexes[j];
-			if (!wasLoaded[j]
-				&& !(index >= _windowLo
-					&& index <= _windowHi)) {
-				unloadPayloadAt(index);
+			for (auto j = 0; j != int(indexes.size()); ++j) {
+				const auto index = indexes[j];
+				if (!wasLoaded[j]
+					&& !(index >= _windowLo
+						&& index <= _windowHi)) {
+					unloadPayloadAt(index);
+				}
 			}
 		}
+		if (!complete) {
+			break;
+		}
+		first = pageLast + 1;
 	}
 	const auto advanced = (readTillId > _state.outboxReadTillId);
 	if (complete && !advanced && deadlines.empty()) {

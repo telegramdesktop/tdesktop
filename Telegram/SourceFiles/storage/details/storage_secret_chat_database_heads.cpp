@@ -12,6 +12,8 @@ using HeadQuery = SecretChatDatabase::HeadQuery;
 using Statement = std::unique_ptr<tdesktop_sqlite3_stmt,
 	decltype(&tdesktop_sqlite3_finalize)>;
 
+constexpr auto kHeadPageLimit = 1024;
+
 constexpr auto kHeadIndexes = "CREATE INDEX history_head_ids "
 	"ON records(chat,id) WHERE kind=3;"
 	"CREATE INDEX history_head_random "
@@ -127,7 +129,12 @@ void HeadField(
 		|| ((query.maxDate != std::numeric_limits<qint32>::max())
 			&& !bind(4, query.maxDate))
 		|| ((filter == Filter::RandomId) && !bind(5, qint64(query.randomId)))
-		|| (!count && !bind(6, query.limit))) {
+		|| (!count
+			&& !bind(
+				6,
+				query.limit < 0 || query.limit > kHeadPageLimit
+					? kHeadPageLimit
+					: query.limit))) {
 		result.reset();
 	}
 	return result;
@@ -165,6 +172,11 @@ auto SecretChatDatabase::historyHeads(
 		return std::nullopt;
 	}
 	auto result = std::vector<Record>();
+	if (query.limit > 0) {
+		result.reserve(query.limit > kHeadPageLimit
+			? kHeadPageLimit
+			: query.limit);
+	}
 	auto step = tdesktop_sqlite3_step(stmt.get());
 	for (; step == SQLITE_ROW; step = tdesktop_sqlite3_step(stmt.get())) {
 		++_headRowsRead;

@@ -429,22 +429,31 @@ void Chat::loadHistoryRecords() {
 			persist();
 		}
 	}
-	const auto unfinished = queryHeads({
-		.filter = HeadFilter::UnfinishedUpload,
-	});
-	if (!unfinished) {
-		return;
-	}
-	for (const auto &record : *unfinished) {
-		if (record.sendFailed
-			|| ranges::contains(
-				_state.outbox,
-				record.msgId,
-				&OutboxOp::msgId)) {
-			continue;
+	constexpr auto kPageLimit = 1024;
+	auto first = int64(1);
+	while (true) {
+		const auto unfinished = queryHeads({
+			.filter = HeadFilter::UnfinishedUpload,
+			.first = first,
+			.limit = kPageLimit,
+		});
+		if (!unfinished) {
+			return;
+		} else if (unfinished->empty()) {
+			break;
 		}
-		(void)cacheHead(record);
-		dropSendingMedia(record.msgId);
+		for (const auto &record : *unfinished) {
+			if (record.sendFailed
+				|| ranges::contains(
+					_state.outbox,
+					record.msgId,
+					&OutboxOp::msgId)) {
+				continue;
+			}
+			(void)cacheHead(record);
+			dropSendingMedia(record.msgId);
+		}
+		first = unfinished->back().msgId + 1;
 	}
 }
 
@@ -452,12 +461,25 @@ void Chat::loadAllHeadsForTest() {
 	if (_allHeadsForTest) {
 		return;
 	}
-	if (auto heads = queryHeads({})) {
+	constexpr auto kPageLimit = 1024;
+	auto first = int64(1);
+	while (true) {
+		auto heads = queryHeads({
+			.first = first,
+			.limit = kPageLimit,
+		});
+		if (!heads) {
+			return;
+		} else if (heads->empty()) {
+			break;
+		}
+		const auto last = heads->back().msgId;
 		for (auto &head : *heads) {
 			(void)cacheHead(std::move(head));
 		}
-		_allHeadsForTest = true;
+		first = last + 1;
 	}
+	_allHeadsForTest = true;
 }
 
 const std::vector<HistoryRecord> &Chat::records() const {

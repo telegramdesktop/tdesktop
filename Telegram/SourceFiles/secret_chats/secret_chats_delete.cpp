@@ -47,18 +47,28 @@ Storage::DeletionResult Chat::applyDeleteMessages(
 		if (!randomId.v) {
 			continue;
 		}
-		auto records = queryHeads({
-			.filter = HeadFilter::RandomId,
-			.randomId = uint64(randomId.v),
-		});
-		if (!records) {
-			return {};
-		}
-		for (auto &record : *records) {
-			if (record.randomId == uint64(randomId.v)) {
-				targets.push_back(DeletionTargetFor(record));
-				(void)cacheHead(std::move(record));
+		constexpr auto kPageLimit = 1024;
+		auto first = int64(1);
+		while (true) {
+			auto records = queryHeads({
+				.filter = HeadFilter::RandomId,
+				.first = first,
+				.randomId = uint64(randomId.v),
+				.limit = kPageLimit,
+			});
+			if (!records) {
+				return {};
+			} else if (records->empty()) {
+				break;
 			}
+			const auto last = records->back().msgId;
+			for (auto &record : *records) {
+				if (record.randomId == uint64(randomId.v)) {
+					targets.push_back(DeletionTargetFor(record));
+					(void)cacheHead(std::move(record));
+				}
+			}
+			first = last + 1;
 		}
 	}
 	auto wantedRandomIds = std::vector<quint64>();
