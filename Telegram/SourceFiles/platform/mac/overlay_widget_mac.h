@@ -36,6 +36,14 @@ public:
 	void minimize(not_null<Ui::RpWindow*> window) override;
 	void clearState() override;
 	void setControlsOpacity(float64 opacity) override;
+	void setupMediaTouchBar(
+		not_null<Ui::RpWindow*> window,
+		not_null<Media::View::PlaybackControls::Delegate*> delegate,
+		rpl::lifetime &lifetime) override;
+	void setMediaTouchBarTrackState(
+		const Media::Player::TrackState &state) override;
+	void setMediaTouchBarDisplay(MediaTouchBarDisplay display) override;
+	void setMediaTouchBarFullscreen(bool fullscreen) override;
 	rpl::producer<bool> controlsSideRightValue() override;
 	rpl::producer<int> topNotchSkipValue() override;
 

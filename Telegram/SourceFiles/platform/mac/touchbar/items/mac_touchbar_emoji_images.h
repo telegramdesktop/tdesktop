@@ -7,12 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "ui/emoji_config.h"
-
 #import <Foundation/NSObject.h>
 
 @class NSImageView;
 
 @interface TouchBarEmojiImages : NSObject
-- (void)show:(EmojiPtr)emoji inView:(NSImageView*)view;
+- (void)showByIndex:(int)index inView:(NSImageView*)view;
 @end

@@ -55,8 +55,11 @@ struct Batch {
 	[super dealloc];
 }
 
-- (void)show:(EmojiPtr)emoji inView:(NSImageView*)view {
-	auto *key = @(emoji->index());
+- (void)showByIndex:(int)index inView:(NSImageView*)view {
+	if (index < 0 || index >= Ui::Emoji::internal::FullCount()) {
+		return;
+	}
+	auto *key = @(index);
 	view.image = [_images objectForKey:key];
 	if (view.image) {
 		[_pending removeObjectForKey:view];
@@ -78,6 +81,9 @@ struct Batch {
 	auto batches = std::map<int, Batch>();
 	for (NSNumber *key in _pending.objectEnumerator) {
 		const auto emoji = Ui::Emoji::internal::ByIndex(key.intValue);
+		if (!emoji) {
+			continue;
+		}
 		auto &batch = batches[emoji->sprite()];
 		if (!batch.load) {
 			batch.load = Ui::Emoji::SourceSpriteLoader(emoji->sprite());

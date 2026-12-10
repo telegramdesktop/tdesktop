@@ -9,17 +9,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #import <AppKit/NSTouchBar.h>
 
-namespace Window {
-class Controller;
-} // namespace Window
-
-namespace Ui {
-struct MarkdownEnabledState;
-} // namespace Ui
+#include "platform/mac/touchbar/mac_touchbar_host.h"
 
 API_AVAILABLE(macos(10.12.2))
 @interface RootTouchBar : NSTouchBar<NSTouchBarDelegate>
-- (id)init:(rpl::producer<Ui::MarkdownEnabledState>)markdownState
-	controller:(not_null<Window::Controller*>)controller;
+- (id)initWithHost:(TouchBar::RootHost)host;
 - (void)invalidate;
 @end

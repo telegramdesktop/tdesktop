@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/view/media_view_recognition_selection.h"
 #include "media/media_common.h"
 #include "media/system_media_controls_video.h"
+#include "platform/platform_overlay_widget.h"
 #include "platform/platform_text_recognition.h"
 #include "ui/effects/animations.h"
 #include "ui/effects/radial_animation.h"
@@ -107,12 +108,6 @@ public:
 	~OverlayWidget();
 
 	void setSystemMediaControls(SystemMediaControlsVideoSink *sink);
-
-	enum class TouchBarItemType {
-		Photo,
-		Video,
-		None,
-	};
 
 	[[nodiscard]] bool isActive() const;
 	[[nodiscard]] bool isHidden() const;
@@ -935,10 +930,6 @@ private:
 
 	base::flat_map<Over, crl::time> _animations;
 	base::flat_map<Over, anim::value> _animationOpacities;
-
-	rpl::event_stream<Media::Player::TrackState> _touchbarTrackState;
-	rpl::event_stream<TouchBarItemType> _touchbarDisplay;
-	rpl::event_stream<bool> _touchbarFullscreenToggled;
 
 	int _verticalWheelDelta = 0;
 	float64 _pinchZoomAccumulated = 0.;

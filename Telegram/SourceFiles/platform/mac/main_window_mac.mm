@@ -33,6 +33,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/mac/touchbar/mac_touchbar_manager.h"
 #include "platform/mac/global_menu_mac.h"
 #include "platform/mac/native_event_mac.h"
+#include "platform/mac/touchbar_host_mac.h"
 #include "platform/mac/window_title_settings_mac.h"
 #include "platform/platform_notifications_manager.h"
 #include "platform/platform_specific.h"
@@ -52,9 +53,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_widgets.h"
 #include "styles/style_window.h"
 
-#include <QtGui/QPainter>
 #include <QtCore/QPointer>
 #include <QtGui/QContextMenuEvent>
+#include <QtGui/QPainter>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QTextEdit>
 
@@ -127,9 +128,7 @@ public:
 		rpl::merge(
 			style::PaletteChanged(),
 			_title->windowActiveValue() | rpl::to_empty
-		) | rpl::on_next([=] {
-			update();
-		}, lifetime());
+		) | rpl::on_next([=] { update(); }, lifetime());
 	}
 
 	void setContent(const QString &text, Data::Thread *thread) {
@@ -376,8 +375,9 @@ void MainWindow::Private::initTouchBar(
 		.automaticCustomizeTouchBarMenuItemEnabled = true;
 
 	_touchBar = [[RootTouchBar alloc]
-		init:_markdownState.value()
-		controller:controller];
+		initWithHost:TouchBar::App::MakeRootHost(
+			controller,
+			_markdownState.value())];
 	[window
 		performSelectorOnMainThread:@selector(setTouchBar:)
 		withObject:_touchBar

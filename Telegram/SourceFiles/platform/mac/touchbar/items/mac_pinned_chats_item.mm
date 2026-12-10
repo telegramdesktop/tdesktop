@@ -7,36 +7,23 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "platform/mac/touchbar/items/mac_pinned_chats_item.h"
 
-#include "apiwrap.h"
 #include "base/platform/mac/base_utilities_mac.h"
+#include "base/algorithm.h"
 #include "base/call_delayed.h"
-#include "base/timer.h"
-#include "base/unixtime.h"
-#include "core/application.h"
-#include "core/sandbox.h"
-#include "data/data_changes.h"
-#include "data/data_cloud_file.h"
-#include "data/data_file_origin.h"
-#include "data/data_folder.h"
-#include "data/data_peer_values.h"
-#include "data/data_session.h"
-#include "data/data_user.h"
-#include "history/history.h"
+#include "base/flat_map.h"
+#include "base/weak_ptr.h"
 #include "lang/lang_keys.h"
-#include "main/main_session.h"
-#include "mainwidget.h"
 #include "platform/mac/touchbar/items/mac_pinned_chat_accessibility.h"
 #include "platform/mac/touchbar/mac_touchbar_common.h"
 #include "ui/effects/animations.h"
+#include "ui/style/style_core.h"
 #include "ui/empty_userpic.h"
 #include "ui/unread_badge_paint.h"
-#include "ui/userpic_view.h"
-#include "window/window_controller.h"
-#include "window/window_session_controller.h"
 
 #include "styles/style_dialogs.h"
 
 #include <QtGui/QPainter>
+#include <QtWidgets/QApplication>
 
 #import <AppKit/NSColor.h>
 #import <AppKit/NSGraphicsContext.h>
@@ -52,14 +39,6 @@ constexpr auto kPinnedButtonsLeftSkip = kPinnedButtonsSpace / 2;
 constexpr auto kOnlineCircleSize = 8;
 constexpr auto kOnlineCircleStrokeWidth = 1.5;
 constexpr auto kUnreadBadgeSize = 15;
-
-inline bool IsSelfPeer(PeerData *peer) {
-	return peer && peer->isSelf();
-}
-
-inline bool IsRepliesPeer(PeerData *peer) {
-	return peer && peer->isRepliesChat();
-}
 
 using NativeImage = std::shared_ptr<CGImage>;
 
@@ -96,14 +75,6 @@ QImage RepliesMessagesUserpic() {
 
 	const auto s = result.width();
 	Ui::EmptyUserpic::PaintRepliesMessages(paint, 0, 0, s, s);
-	return result;
-}
-
-QImage ArchiveUserpic(not_null<Data::Folder*> folder) {
-	auto result = PrepareImage();
-	auto paint = QPainter(&result);
-
-	folder->paintUserpic(paint, 0, 0, result.width());
 	return result;
 }
 
@@ -145,31 +116,27 @@ NSRect PeerRectByIndex(int index) {
 		kCircleDiameter);
 }
 
-[[nodiscard]] Data::LastseenStatus CalculateLastseenStatus(
-		not_null<PeerData*> peer) {
-	if (const auto user = peer->asUser()) {
-		return user->lastseen();
-	}
-	return Data::LastseenStatus();
-}
-
 } // namespace
 
 #pragma mark - PinnedDialogsPanel
 
 @interface PinnedDialogsPanel() <PinnedChatActions>
+- (int)indexOfPeer:(TouchBar::PeerId)peerId;
 @end // @interface PinnedDialogsPanel
 
 @implementation PinnedDialogsPanel {
 	struct Pin {
-		PeerData *peer = nullptr;
-		Ui::PeerUserpicView userpicView;
+		TouchBar::PeerId peerId = 0;
+		QString name;
+		QImage userpicImage;
 		int index = -1;
-		InMemoryKey userpicKey;
 		NativeImage userpic;
 		NativeImage unreadBadge;
 		int badgeCount = -1;
 		bool badgeMuted = false;
+		bool isSelf = false;
+		bool isReplies = false;
+		bool online = false;
 
 		Ui::Animations::Simple shiftAnimation;
 		int shift = 0;
@@ -180,26 +147,40 @@ NSRect PeerRectByIndex(int index) {
 		bool onTop = false;
 
 		Ui::Animations::Simple onlineAnimation;
-		Data::LastseenStatus lastseen;
 	};
 	rpl::lifetime _lifetime;
-	Main::Session *_session;
+	TouchBar::HostCommands _commands;
 	NSMutableDictionary *_accessiblePins;
-	bool _invalidated;
 
 	std::vector<std::unique_ptr<Pin>> _pins;
 	NativeImage _savedMessages;
 	NativeImage _repliesMessages;
 	NativeImage _archive;
+	QImage _archiveImage;
+	TouchBar::PeerId _selfPeerId;
+	uint64_t _generation;
+	bool _hasGeneration;
+	bool _invalidated;
 
 	bool _hasArchive;
 	bool _selfUnpinned;
 	bool _repliesUnpinned;
 
+	Fn<void()> _cancelDrag;
+
 	rpl::event_stream<not_null<NSEvent*>> _touches;
 	rpl::event_stream<not_null<NSPressGestureRecognizer*>> _gestures;
 
 	CGFloat _r, _g, _b, _a; // The online circle color.
+}
+
+- (int)indexOfPeer:(TouchBar::PeerId)peerId {
+	for (auto i = 0, count = int(_pins.size()); i != count; ++i) {
+		if (_pins[i]->peerId == peerId) {
+			return i;
+		}
+	}
+	return -1;
 }
 
 - (void)processHorizontalReorder {
@@ -212,16 +193,16 @@ NSRect PeerRectByIndex(int index) {
 	};
 
 	const auto currentStart = _lifetime.make_state<int>(0);
-	const auto currentPeer = _lifetime.make_state<PeerData*>(nullptr);
+	const auto currentPeer = _lifetime.make_state<TouchBar::PeerId>(0);
 	const auto currentState = _lifetime.make_state<State>(State::Cancelled);
 	const auto currentDesiredIndex = _lifetime.make_state<int>(-1);
 	const auto waitForFinish = _lifetime.make_state<bool>(false);
 	const auto isDragging = _lifetime.make_state<bool>(false);
 
-	const auto indexOf = [=](PeerData *p) {
-		const auto i = ranges::find(_pins, p, &Pin::peer);
-		Assert(i != end(_pins));
-		return i - begin(_pins);
+	const auto indexOf = [=](TouchBar::PeerId peerId) {
+		const auto index = [self indexOfPeer:peerId];
+		Assert(index >= 0);
+		return index;
 	};
 
 	const auto setHorizontalShift = [=](const auto &pin, int shift) {
@@ -231,7 +212,7 @@ NSRect PeerRectByIndex(int index) {
 
 			// Redraw a rectangle
 			// from the beginning point of the pin movement to the end point.
-			auto rect = PeerRectByIndex(indexOf(pin->peer) + [self shift]);
+			auto rect = PeerRectByIndex(indexOf(pin->peerId) + [self shift]);
 			const auto absDelta = std::abs(delta);
 			rect.origin.x = pin->x - absDelta;
 			rect.size.width += absDelta * 2;
@@ -239,12 +220,11 @@ NSRect PeerRectByIndex(int index) {
 		}
 	};
 
-	const auto updateShift = [=](not_null<PeerData*> peer, int indexHint) {
-		Expects(indexHint >= 0 && indexHint < _pins.size());
-
-		const auto index = (_pins[indexHint]->peer->id == peer->id)
-			? indexHint
-			: indexOf(peer);
+	const auto updateShift = [=](TouchBar::PeerId peerId) {
+		const auto index = [self indexOfPeer:peerId];
+		if (index < 0) {
+			return;
+		}
 		const auto &entry = _pins[index];
 		entry->shift = entry->deltaShift
 			+ base::SafeRound(
@@ -257,14 +237,19 @@ NSRect PeerRectByIndex(int index) {
 	};
 
 	const auto moveToShift = [=](int index, int shift) {
-		Core::Sandbox::Instance().customEnterFromEventLoop([=] {
-			auto &entry = _pins[index];
+		Expects(index >= 0 && index < int(_pins.size()));
+		const auto peerId = _pins[index]->peerId;
+		_commands.enterAppLoop([=] {
+			const auto currentIndex = [self indexOfPeer:peerId];
+			if (currentIndex < 0) {
+				return;
+			}
+			auto &entry = _pins[currentIndex];
 			if (entry->finalShift + entry->deltaShift == shift) {
 				return;
 			}
-			const auto peer = entry->peer;
 			entry->shiftAnimation.start(
-				[=] { updateShift(peer, index); },
+				[=] { updateShift(peerId); },
 				entry->finalShift,
 				shift - entry->deltaShift,
 				st::slideWrapDuration);
@@ -273,12 +258,12 @@ NSRect PeerRectByIndex(int index) {
 	};
 
 	const auto cancelCurrentPeer = [=] {
-		Expects(*currentPeer != nullptr);
+		Expects(*currentPeer != 0);
 
 		if (*currentState == State::Started) {
 			*currentState = State::Cancelled;
 		}
-		*currentPeer = nullptr;
+		*currentPeer = 0;
 		for (auto i = 0, count = int(_pins.size()); i != count; ++i) {
 			moveToShift(i, 0);
 		}
@@ -289,6 +274,7 @@ NSRect PeerRectByIndex(int index) {
 			cancelCurrentPeer();
 		}
 	};
+	_cancelDrag = cancelCurrent;
 
 	const auto updateOrder = [=](int index, int positionX) {
 		const auto shift = positionX - *currentStart;
@@ -297,7 +283,7 @@ NSRect PeerRectByIndex(int index) {
 		current->shift = current->finalShift = shift;
 		setHorizontalShift(current, shift);
 
-		const auto count = _pins.size();
+		const auto count = int(_pins.size());
 		const auto currentWidth = UserpicSize();
 		const auto currentMiddle = current->x + currentWidth / 2;
 		*currentDesiredIndex = index;
@@ -346,9 +332,9 @@ NSRect PeerRectByIndex(int index) {
 		*currentDesiredIndex = index;
 
 		// Raise the pin.
-		ranges::for_each(_pins, [=](const auto &pin) {
+		for (const auto &pin : _pins) {
 			pin->onTop = false;
-		});
+		}
 		_pins[index]->onTop = true;
 
 		updateOrder(index, positionX);
@@ -368,7 +354,7 @@ NSRect PeerRectByIndex(int index) {
 		}
 		const auto result = *currentDesiredIndex;
 		*currentState = State::Cancelled;
-		*currentPeer = nullptr;
+		*currentPeer = 0;
 
 		const auto &current = _pins[index];
 		// Since the width of all elements is the same
@@ -382,25 +368,28 @@ NSRect PeerRectByIndex(int index) {
 		current->horizontalShift = current->finalShift;
 		base::reorder(_pins, index, result);
 
+		auto order = std::vector<TouchBar::PeerId>();
+		order.reserve(_pins.size());
+		for (const auto &pin : _pins) {
+			order.push_back(pin->peerId);
+		}
+
 		*waitForFinish = true;
+		const auto generation = _generation;
 		// Call on end of an animation.
-		base::call_delayed(st::slideWrapDuration, &(*localGuard), [=] {
-			const auto guard = gsl::finally([=] {
-				_session->data().notifyPinnedDialogsOrderUpdated();
-				*waitForFinish = false;
+		base::call_delayed(
+			st::slideWrapDuration,
+			&(*localGuard),
+			[=] {
+				_commands.enterAppLoop([=] {
+					if (index != result
+						&& generation == _generation
+						&& _commands.reorderPinned) {
+						_commands.reorderPinned(order);
+					}
+					*waitForFinish = false;
+				});
 			});
-			if (index == result) {
-				return;
-			}
-			const auto &order = _session->data().pinnedChatsOrder(nullptr);
-			const auto d = (index < result) ? 1 : -1; // Direction.
-			for (auto i = index; i != result; i += d) {
-				_session->data().chatsList()->pinned()->reorder(
-					order.at(i).history(),
-					order.at(i + d).history());
-			}
-			_session->api().savePinnedOrder(nullptr);
-		});
 
 		moveToShift(result, 0);
 	};
@@ -416,7 +405,7 @@ NSRect PeerRectByIndex(int index) {
 		if (index < 0) {
 			return;
 		}
-		*currentPeer = _pins[index]->peer;
+		*currentPeer = _pins[index]->peerId;
 	};
 
 	const auto touchMoved = [=](int touchX) {
@@ -441,9 +430,7 @@ NSRect PeerRectByIndex(int index) {
 	};
 
 	_gestures.events(
-	) | rpl::filter([=] {
-		return !(*waitForFinish);
-	}) | rpl::on_next([=](
+	) | rpl::filter([=] { return !(*waitForFinish); }) | rpl::on_next([=](
 			not_null<NSPressGestureRecognizer*> gesture) {
 		const auto currentPosition = [gesture locationInView:self].x;
 
@@ -458,9 +445,6 @@ NSRect PeerRectByIndex(int index) {
 		}
 	}, _lifetime);
 
-	_session->data().pinnedDialogsOrderUpdated(
-	) | rpl::on_next(cancelCurrent, _lifetime);
-
 	_lifetime.add([=] {
 		for (const auto &pin : _pins) {
 			pin->shiftAnimation.stop();
@@ -470,11 +454,16 @@ NSRect PeerRectByIndex(int index) {
 
 }
 
-- (id)init:(not_null<Main::Session*>)session
-		destroyEvent:(rpl::producer<>)touchBarSwitches {
+- (id)init:(rpl::producer<TouchBar::PinnedSnapshot>)pinned
+		commands:(TouchBar::HostCommands)commands
+		destroyEvent:(rpl::producer<>)destroyEvent {
 	self = [super init];
-	_session = session;
+	_commands = commands;
 	_hasArchive = _selfUnpinned = false;
+	_selfPeerId = 0;
+	_generation = 0;
+	_hasGeneration = false;
+	_invalidated = false;
 	_savedMessages = Native(SavedMessagesUserpic());
 	_repliesMessages = Native(RepliesMessagesUserpic());
 
@@ -486,276 +475,201 @@ NSRect PeerRectByIndex(int index) {
 	gesture.allowableMovement = 0;
 	[self addGestureRecognizer:gesture];
 
-	// For some reason, sometimes a parent deallocates not immediately,
-	// but only after the user's input (mouse movement, key pressing, etc.).
-	// So we have to use a custom event to destroy the current lifetime
-	// manually, before it leads to crashes.
+	const auto lastDialogsCount = _lifetime.make_state<int>(0);
+
+	const auto animateOnline = [=](Pin *pin) {
+		if (![NSApplication sharedApplication].active) {
+			pin->onlineAnimation.stop();
+			return;
+		}
+		const auto online = pin->online;
+		if (pin->onlineAnimation.animating()) {
+			pin->onlineAnimation.change(
+				online ? 1. : 0.,
+				st::dialogsOnlineBadgeDuration);
+			return;
+		}
+		const auto peerId = pin->peerId;
+		_commands.enterAppLoop([=] {
+			const auto index = [self indexOfPeer:peerId];
+			if (index < 0) {
+				return;
+			}
+			const auto s = kOnlineCircleSize + kOnlineCircleStrokeWidth;
+			_pins[index]->onlineAnimation.start(
+				[=] {
+					const auto currentIndex = [self indexOfPeer:peerId];
+					if (currentIndex < 0) {
+						return;
+					}
+					[self setNeedsDisplayInRect:NSMakeRect(
+						_pins[currentIndex]->x + kCircleDiameter - s,
+						0,
+						s,
+						s)];
+				},
+				online ? 0. : 1.,
+				online ? 1. : 0.,
+				st::dialogsOnlineBadgeDuration);
+		});
+	};
+
+	const auto applySnapshot = [=](TouchBar::PinnedSnapshot snapshot) {
+		if (_hasGeneration && snapshot.generation != _generation) {
+			if (_cancelDrag) {
+				_cancelDrag();
+			}
+			for (const auto &pin : _pins) {
+				pin->shiftAnimation.stop();
+				pin->onlineAnimation.stop();
+			}
+			_pins.clear();
+			[_accessiblePins removeAllObjects];
+		}
+		_hasGeneration = true;
+		_generation = snapshot.generation;
+		_selfPeerId = snapshot.selfPeerId;
+
+		auto orderChanged = (snapshot.items.size() != _pins.size());
+		if (!orderChanged) {
+			for (auto i = 0, count = int(_pins.size()); i != count; ++i) {
+				if (_pins[i]->peerId != snapshot.items[i].peerId) {
+					orderChanged = true;
+					break;
+				}
+			}
+		}
+		if (orderChanged && _cancelDrag) {
+			_cancelDrag();
+		}
+
+		_hasArchive = snapshot.hasArchive;
+		if (_archiveImage != snapshot.archiveUserpic) {
+			_archiveImage = snapshot.archiveUserpic;
+			_archive = Native(_archiveImage);
+		}
+
+		auto previous = base::flat_map<TouchBar::PeerId, Pin*>();
+		for (const auto &pin : _pins) {
+			previous.emplace(pin->peerId, pin.get());
+		}
+
+		auto next = std::vector<std::unique_ptr<Pin>>();
+		auto collected = std::vector<Pin*>();
+		next.reserve(snapshot.items.size());
+		for (auto &item : snapshot.items) {
+			std::unique_ptr<Pin> pin;
+			auto isNew = false;
+			if (previous.contains(item.peerId)) {
+				for (auto &old : _pins) {
+					if (old && old->peerId == item.peerId) {
+						pin = std::move(old);
+						break;
+					}
+				}
+			}
+			if (!pin) {
+				pin = std::make_unique<Pin>();
+				isNew = true;
+			}
+			pin->peerId = item.peerId;
+			pin->name = item.name;
+			pin->index = int(next.size());
+			pin->isSelf = item.isSelf;
+			pin->isReplies = item.isReplies;
+
+			if (item.isSelf) {
+				pin->userpic = _savedMessages;
+			} else if (item.isReplies) {
+				pin->userpic = _repliesMessages;
+			} else if (pin->userpicImage != item.userpic) {
+				pin->userpicImage = item.userpic;
+				pin->userpic = Native(item.userpic);
+			}
+
+			if (!item.isSelf
+				&& (pin->badgeCount != item.unreadCount
+					|| pin->badgeMuted != item.unreadMuted)) {
+				if (PinnedChatButton *button
+					= _accessiblePins[@(item.peerId)]) {
+					[button setUnreadCount:item.unreadCount];
+					NSAccessibilityPostNotification(
+						button,
+						NSAccessibilityValueChangedNotification);
+				}
+				pin->badgeCount = item.unreadCount;
+				pin->badgeMuted = item.unreadMuted;
+				pin->unreadBadge = (pin->badgeCount < 0)
+					? nullptr
+					: Native(UnreadBadge(pin->badgeCount, pin->badgeMuted));
+			}
+
+			if (pin->online != item.online) {
+				pin->online = item.online;
+				if (!isNew) {
+					collected.push_back(pin.get());
+				}
+			}
+
+			if (!isNew && orderChanged) {
+				pin->x = 0;
+				pin->finalShift = 0;
+				pin->deltaShift = 0;
+				pin->horizontalShift = 0;
+				pin->shift = 0;
+				pin->onTop = false;
+			}
+			next.push_back(std::move(pin));
+		}
+		_pins = std::move(next);
+		for (const auto pin : collected) {
+			animateOnline(pin);
+		}
+
+		_selfUnpinned = true;
+		_repliesUnpinned = true;
+		for (const auto &item : snapshot.items) {
+			if (item.isSelf) {
+				_selfUnpinned = false;
+			}
+			if (item.isReplies) {
+				_repliesUnpinned = false;
+			}
+		}
+
+		const auto dialogsCount = [self shift] + int(_pins.size());
+		if (*lastDialogsCount != dialogsCount) {
+			*lastDialogsCount = dialogsCount;
+			if (self.image) {
+				[self.image release];
+			}
+			// TODO: replace it with NSLayoutConstraint.
+			self.image = [[NSImage alloc] initWithSize:NSMakeSize(
+				dialogsCount * (kCircleDiameter + kPinnedButtonsSpace)
+					+ kPinnedButtonsLeftSkip
+					- kPinnedButtonsSpace / 2,
+				kCircleDiameter)];
+		}
+
+		[self setNeedsDisplay:YES];
+		[self accessibleOrderChanged];
+	};
+
+	[self processHorizontalReorder];
 	std::move(
-		touchBarSwitches
+		destroyEvent
 	) | rpl::on_next([=] {
 		_invalidated = true;
+		if (_cancelDrag) {
+			_cancelDrag();
+		}
 		[_accessiblePins removeAllObjects];
 		_lifetime.destroy();
 	}, _lifetime);
 
-	using UpdateFlag = Data::PeerUpdate::Flag;
-
-	const auto downloadLifetime = _lifetime.make_state<rpl::lifetime>();
-	const auto peerChangedLifetime = _lifetime.make_state<rpl::lifetime>();
-	const auto lastDialogsCount = _lifetime.make_state<rpl::variable<int>>(0);
-	auto &&peers = ranges::views::all(
-		_pins
-	) | ranges::views::transform(&Pin::peer);
-
-	const auto updatePanelSize = [=] {
-		const auto size = lastDialogsCount->current();
-		if (self.image) {
-			[self.image release];
-		}
-		// TODO: replace it with NSLayoutConstraint.
-		self.image = [[NSImage alloc] initWithSize:NSMakeSize(
-			size * (kCircleDiameter + kPinnedButtonsSpace)
-				+ kPinnedButtonsLeftSkip
-				- kPinnedButtonsSpace / 2,
-			kCircleDiameter)];
-	};
-	lastDialogsCount->changes(
-	) | rpl::on_next(updatePanelSize, _lifetime);
-	const auto singleUserpic = [=](const auto &pin) {
-		if (IsSelfPeer(pin->peer)) {
-			pin->userpic = _savedMessages;
-			return;
-		} else if (IsRepliesPeer(pin->peer)) {
-			pin->userpic = _repliesMessages;
-			return;
-		}
-		const auto key = pin->peer->userpicUniqueKey(pin->userpicView);
-		if (pin->userpic && pin->userpicKey == key) {
-			return;
-		}
-		pin->userpicKey = key;
-		auto userpic = PrepareImage();
-		auto p = QPainter(&userpic);
-
-		pin->peer->paintUserpic(p, pin->userpicView, 0, 0, userpic.width());
-		p.end();
-		userpic.setDevicePixelRatio(style::DevicePixelRatio());
-		pin->userpic = Native(userpic);
-		const auto userpicIndex = pin->index + [self shift];
-		[self setNeedsDisplayInRect:PeerRectByIndex(userpicIndex)];
-	};
-	const auto updateUserpics = [=] {
-		ranges::for_each(_pins, singleUserpic);
-		*lastDialogsCount = [self shift] + int(std::size(_pins));
-	};
-	const auto updateBadge = [=](const auto &pin) {
-		const auto peer = pin->peer;
-		if (IsSelfPeer(peer)) {
-			return;
-		}
-		const auto history = peer->owner().history(peer);
-		const auto state = history->chatListBadgesState();
-		const auto count = state.unread
-			? std::max(0, state.unreadCounter)
-			: -1;
-		if (pin->badgeCount == count
-			&& pin->badgeMuted == state.unreadMuted) {
-			return;
-		}
-		if (PinnedChatButton *button = _accessiblePins[@(peer->id.value)]) {
-			[button setUnreadCount:count];
-			NSAccessibilityPostNotification(
-				button,
-				NSAccessibilityValueChangedNotification);
-		}
-		pin->badgeCount = count;
-		pin->badgeMuted = state.unreadMuted;
-		pin->unreadBadge = (count < 0)
-			? nullptr
-			: Native(UnreadBadge(count, pin->badgeMuted));
-
-		const auto userpicIndex = pin->index + [self shift];
-		[self setNeedsDisplayInRect:PeerRectByIndex(userpicIndex)];
-	};
-	const auto listenToDownloaderFinished = [=] {
-		downloadLifetime->destroy();
-		_session->downloaderTaskFinished(
-		) | rpl::on_next([=] {
-			updateUserpics();
-			const auto all = ranges::all_of(_pins, [=](const auto &pin) {
-				return (!pin->peer->hasUserpic())
-					|| (!Ui::PeerUserpicLoading(pin->userpicView));
-			});
-			if (all) {
-				downloadLifetime->destroy();
-			}
-		}, *downloadLifetime);
-	};
-	const auto processOnline = [=](const auto &pin) {
-		// TODO: this should be replaced
-		// with the global application timer for online statuses.
-		const auto onlineChanges
-			= peerChangedLifetime->make_state<rpl::event_stream<PeerData*>>();
-		const auto peer = pin->peer;
-		const auto onlineTimer = peerChangedLifetime->make_state<base::Timer>(
-			[=] { onlineChanges->fire_copy({ peer }); });
-
-		const auto callTimer = [=](const auto &pin) {
-			onlineTimer->cancel();
-			if (const auto till = pin->lastseen.onlineTill()) {
-				const auto left = till - base::unixtime::now();
-				if (left > 0) {
-					onlineTimer->callOnce(std::min(86400, left)
-						* crl::time(1000));
-				}
-			}
-		};
-		callTimer(pin);
-
-		using PeerUpdate = Data::PeerUpdate;
-		auto to_peer = rpl::map([=](const PeerUpdate &update) -> PeerData* {
-			return update.peer;
-		});
-		rpl::merge(
-			_session->changes().peerUpdates(
-				pin->peer,
-				UpdateFlag::OnlineStatus) | to_peer,
-			onlineChanges->events()
-		) | rpl::on_next([=](PeerData *peer) {
-			const auto it = ranges::find(_pins, peer, &Pin::peer);
-			if (it == end(_pins)) {
-				return;
-			}
-			const auto &pin = *it;
-			pin->lastseen = CalculateLastseenStatus(pin->peer);
-
-			callTimer(pin);
-
-			if (![NSApplication sharedApplication].active) {
-				pin->onlineAnimation.stop();
-				return;
-			}
-			const auto now = base::unixtime::now();
-			const auto online = pin->lastseen.isOnline(now);
-			if (pin->onlineAnimation.animating()) {
-				pin->onlineAnimation.change(
-					online ? 1. : 0.,
-					st::dialogsOnlineBadgeDuration);
-			} else {
-				const auto s = kOnlineCircleSize + kOnlineCircleStrokeWidth;
-				const auto index = pin->index;
-				Core::Sandbox::Instance().customEnterFromEventLoop([=] {
-					_pins[index]->onlineAnimation.start(
-						[=] {
-							[self setNeedsDisplayInRect:NSMakeRect(
-								_pins[index]->x + kCircleDiameter - s,
-								0,
-								s,
-								s)];
-						},
-						online ? 0. : 1.,
-						online ? 1. : 0.,
-						st::dialogsOnlineBadgeDuration);
-				});
-			}
-		}, *peerChangedLifetime);
-	};
-
-	const auto updatePinnedChats = [=] {
-		auto previous = base::flat_map<PeerData*, Pin*>();
-		for (const auto &pin : _pins) {
-			previous.emplace(pin->peer, pin.get());
-		}
-		_pins = ranges::views::zip(
-			_session->data().pinnedChatsOrder(nullptr),
-			ranges::views::ints(0, ranges::unreachable)
-		) | ranges::views::transform([=](const auto &pair) {
-			const auto index = pair.second;
-			auto peer = pair.first.history()->peer;
-			const auto i = previous.find(peer);
-			const auto old = (i != end(previous)) ? i->second : nullptr;
-			return std::make_unique<Pin>(Pin{
-				.peer = std::move(peer),
-				.userpicView = old
-					? std::move(old->userpicView)
-					: peer->createUserpicView(),
-				.index = index,
-				.userpicKey = old ? old->userpicKey : InMemoryKey(),
-				.userpic = old ? std::move(old->userpic) : nullptr,
-				.unreadBadge = old ? std::move(old->unreadBadge) : nullptr,
-				.badgeCount = old ? old->badgeCount : -1,
-				.badgeMuted = old && old->badgeMuted,
-				.lastseen = CalculateLastseenStatus(peer),
-			});
-		}) | ranges::to_vector;
-		_selfUnpinned = ranges::none_of(peers, &PeerData::isSelf);
-		_repliesUnpinned = ranges::none_of(peers, &PeerData::isRepliesChat);
-
-		peerChangedLifetime->destroy();
-		for (const auto &pin : _pins) {
-			const auto peer = pin->peer;
-			const auto index = pin->index;
-
-			_session->changes().peerUpdates(
-				peer,
-				UpdateFlag::Photo
-			) | rpl::on_next([=](const Data::PeerUpdate &update) {
-				_pins[index]->userpicView = update.peer->createUserpicView();
-				singleUserpic(_pins[index]);
-				listenToDownloaderFinished();
-			}, *peerChangedLifetime);
-
-			if (const auto user = peer->asUser()) {
-				if (!user->isServiceUser()
-					&& !user->isBot()
-					&& !peer->isSelf()) {
-					processOnline(pin);
-				}
-			}
-
-			rpl::merge(
-				_session->changes().historyUpdates(
-					_session->data().history(peer),
-					Data::HistoryUpdate::Flag::UnreadView
-				) | rpl::to_empty,
-				_session->changes().peerFlagsValue(
-					peer,
-					UpdateFlag::Notifications
-				) | rpl::to_empty
-			) | rpl::on_next([=] {
-				updateBadge(_pins[index]);
-			}, *peerChangedLifetime);
-		}
-
-		updateUserpics();
-		[self setNeedsDisplay:YES];
-		[self accessibleOrderChanged];
-		listenToDownloaderFinished();
-	};
-
-	rpl::single(rpl::empty) | rpl::then(
-		_session->data().pinnedDialogsOrderUpdated()
-	) | rpl::on_next(updatePinnedChats, _lifetime);
-
-	const auto ArchiveId = Data::Folder::kId;
-	rpl::single(
-		_session->data().folderLoaded(ArchiveId)
-	) | rpl::then(
-		_session->data().chatsListChanges()
-	) | rpl::filter([](Data::Folder *folder) {
-		return folder && (folder->id() == ArchiveId);
-	}) | rpl::on_next([=](Data::Folder *folder) {
-		const auto hasArchive = !folder->chatsList()->empty();
-		const auto changed = (_hasArchive != hasArchive);
-		_hasArchive = hasArchive;
-		if (!_archive) {
-			_archive = Native(ArchiveUserpic(folder));
-		}
-		updateUserpics();
-		if (changed) {
-			[self accessibleOrderChanged];
-		}
-	}, _lifetime);
+	std::move(
+		pinned
+	) | rpl::on_next(applySnapshot, _lifetime);
 
 	const auto updateOnlineColor = [=] {
 		auto r = 0, g = 0, b = 0, a = 0;
@@ -773,23 +687,25 @@ NSRect PeerRectByIndex(int index) {
 	) | rpl::on_next([=] {
 		crl::on_main(&(*localGuard), [=] {
 			updateOnlineColor();
-			if (const auto f = _session->data().folderLoaded(ArchiveId)) {
-				_archive = Native(ArchiveUserpic(f));
-			}
+			_archive = Native(_archiveImage);
 			_savedMessages = Native(SavedMessagesUserpic());
 			_repliesMessages = Native(RepliesMessagesUserpic());
 			for (const auto &pin : _pins) {
-				pin->userpic.reset();
-				pin->unreadBadge.reset();
-				pin->badgeCount = -1;
-				updateBadge(pin);
+				if (pin->isSelf) {
+					pin->userpic = _savedMessages;
+				} else if (pin->isReplies) {
+					pin->userpic = _repliesMessages;
+				} else {
+					pin->userpic = Native(pin->userpicImage);
+				}
+				pin->unreadBadge = (pin->badgeCount < 0)
+					? nullptr
+					: Native(UnreadBadge(pin->badgeCount, pin->badgeMuted));
 			}
-			updateUserpics();
 			[self setNeedsDisplay:YES];
 		});
 	}, _lifetime);
 
-	[self processHorizontalReorder];
 	return self;
 }
 
@@ -834,10 +750,10 @@ NSRect PeerRectByIndex(int index) {
 	const auto shift = [self shift];
 	for (auto i = -shift; i < int(_pins.size()); ++i) {
 		const auto archive = (_hasArchive && i == -shift);
-		const auto peer = archive
-			? nullptr
-			: (i < 0 ? _session->user() : _pins[i]->peer);
-		auto *key = @(peer ? peer->id.value : uint64(0));
+		const auto peerId = archive
+			? TouchBar::PeerId(0)
+			: (i < 0 ? _selfPeerId : _pins[i]->peerId);
+		auto *key = @(peerId);
 		PinnedChatButton *button = _accessiblePins[key];
 		if (!button) {
 			button = [[[PinnedChatButton alloc] init] autorelease];
@@ -847,7 +763,9 @@ NSRect PeerRectByIndex(int index) {
 		}
 		const auto name = archive
 			? tr::lng_archived_name(tr::now)
-			: peer->isSelf() ? tr::lng_saved_messages(tr::now) : peer->name();
+			: (i < 0 || _pins[i]->isSelf)
+				? tr::lng_saved_messages(tr::now)
+				: _pins[i]->name;
 		button.accessibilityLabel = Platform::Q2NSString(name);
 		const auto count = (i >= 0) ? _pins[i]->badgeCount : -1;
 		[button setUnreadCount:count];
@@ -891,26 +809,19 @@ NSRect PeerRectByIndex(int index) {
 	if (_invalidated || index < -[self shift] || index >= int(_pins.size())) {
 		return NO;
 	}
-	const auto peer = (index < 0) ? nullptr : _pins[index]->peer;
-
-	const auto active = Core::App().activePrimaryWindow();
-	const auto controller = active ? active->sessionController() : nullptr;
-	if (!controller || &controller->session() != _session) {
-		return NO;
-	}
-	const auto openFolder = [=] {
-		const auto folder = _session->data().folderLoaded(Data::Folder::kId);
-		if (folder && controller) {
-			controller->openFolder(folder);
-		}
-	};
-	Core::Sandbox::Instance().customEnterFromEventLoop([=] {
-		if (_hasArchive && (index == (_selfUnpinned ? -2 : -1))) {
-			openFolder();
-		} else {
-			controller->showPeerHistory((_selfUnpinned && index == -1)
-				? _session->user()
-				: peer);
+	const auto isArchive = _hasArchive
+		&& (index == (_selfUnpinned ? -2 : -1));
+	const auto isSelfPlaceholder = (_selfUnpinned && index == -1);
+	const auto peerId = isSelfPlaceholder
+		? _selfPeerId
+		: (index < 0 ? TouchBar::PeerId(0) : _pins[index]->peerId);
+	_commands.enterAppLoop([=] {
+		if (isArchive) {
+			if (_commands.openArchive) {
+				_commands.openArchive();
+			}
+		} else if (_commands.openPeer) {
+			_commands.openPeer(peerId);
 		}
 	});
 	return YES;
@@ -963,8 +874,7 @@ NSRect PeerRectByIndex(int index) {
 			CGContextDrawImage(context, borderRect, image);
 			return;
 		}
-		const auto now = base::unixtime::now();
-		const auto online = pin->lastseen.isOnline(now);
+		const auto online = pin->online;
 		const auto value = pin->onlineAnimation.value(online ? 1. : 0.);
 		if (value < 0.05) {
 			return;

@@ -9,12 +9,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <AppKit/NSImageView.h>
 
-namespace Main {
-class Session;
-} // namespace Main
+#include "platform/mac/touchbar/mac_touchbar_host.h"
 
 API_AVAILABLE(macos(10.12.2))
 @interface PinnedDialogsPanel : NSImageView
-- (id)init:(not_null<Main::Session*>)session
-	destroyEvent:(rpl::producer<>)touchBarSwitches;
+- (id)init:(rpl::producer<TouchBar::PinnedSnapshot>)pinned
+		commands:(TouchBar::HostCommands)commands
+		destroyEvent:(rpl::producer<>)destroyEvent;
 @end

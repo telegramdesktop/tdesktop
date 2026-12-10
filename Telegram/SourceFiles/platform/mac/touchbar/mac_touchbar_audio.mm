@@ -9,8 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/platform/mac/base_utilities_mac.h"
 #include "lang/lang_keys.h"
-#include "media/audio/media_audio.h"
-#include "media/player/media_player_instance.h"
 #include "platform/mac/touchbar/mac_touchbar_common.h"
 #include "platform/mac/touchbar/mac_touchbar_controls.h"
 
@@ -25,8 +23,6 @@ using TouchBar::kCircleDiameter;
 using TouchBar::CreateNSImageFromStyleIcon;
 
 namespace {
-
-constexpr auto kSongType = AudioMsgId::Type::Song;
 
 const auto *kCustomizationIdPlayer = @"telegram.touchbar";
 
@@ -49,12 +45,14 @@ const auto kCurrentPositionItemIdentifier = Format(@"currentPosition");
 
 @implementation TouchBarAudioPlayer {
 	rpl::event_stream<> _closeRequests;
-	rpl::producer< Media::Player::TrackState> _trackState;
+	rpl::producer<TouchBar::TrackSnapshot> _trackState;
+	TouchBar::HostCommands _commands;
 
 	rpl::lifetime _lifetime;
 }
 
-- (id)init {
+- (id)init:(rpl::producer<TouchBar::TrackSnapshot>)trackState
+		commands:(TouchBar::HostCommands)commands {
 	self = [super init];
 	if (!self) {
 		return self;
@@ -75,10 +73,8 @@ const auto kCurrentPositionItemIdentifier = Format(@"currentPosition");
 		kSeekBarItemIdentifier,
 		kClosePlayerItemIdentifier];
 
-	_trackState = Media::Player::instance()->updatedNotifier(
-	) | rpl::filter([=](const Media::Player::TrackState &state) {
-		return state.id.type() == kSongType;
-	});
+	_trackState = std::move(trackState);
+	_commands = std::move(commands);
 
 	return self;
 }
@@ -88,7 +84,7 @@ const auto kCurrentPositionItemIdentifier = Format(@"currentPosition");
 	if (!touchBar) {
 		return nil;
 	}
-	const auto mediaPlayer = Media::Player::instance();
+	const auto commands = _commands;
 	const auto isEqual = [&](NSString *string) {
 		return [itemId isEqualToString:string];
 	};
@@ -98,13 +94,10 @@ const auto kCurrentPositionItemIdentifier = Format(@"currentPosition");
 			itemId,
 			_lifetime,
 			[=](bool touchUp, double value, double duration) {
-				if (touchUp) {
-					mediaPlayer->finishSeeking(kSongType, value);
-				} else {
-					mediaPlayer->startSeeking(kSongType);
-				}
+				commands.playerSeek(touchUp, value);
 			},
-			rpl::duplicate(_trackState));
+			rpl::duplicate(_trackState),
+			commands.enterAppLoop);
 		return [item autorelease];
 	} else if (isEqual(kNextItemIdentifier)
 			|| isEqual(kPreviousItemIdentifier)) {
@@ -116,15 +109,16 @@ const auto kCurrentPositionItemIdentifier = Format(@"currentPosition");
 				? st::touchBarIconPlayerNext
 				: st::touchBarIconPlayerPrevious,
 			_lifetime,
-			[=] { isNext // TODO
-				? mediaPlayer->next(kSongType)
-				: mediaPlayer->previous(kSongType); });
+			[=] { isNext
+				? commands.playerNext()
+				: commands.playerPrevious(); },
+			commands.enterAppLoop);
 		rpl::duplicate(
 			_trackState
-		) | rpl::on_next([=] {
+		) | rpl::on_next([=](const TouchBar::TrackSnapshot &state) {
 			const auto newValue = isNext
-				? mediaPlayer->nextAvailable(kSongType)
-				: mediaPlayer->previousAvailable(kSongType);
+				? state.nextAvailable
+				: state.previousAvailable;
 			if (button.enabled != newValue) {
 				button.enabled = newValue;
 			}
@@ -142,13 +136,14 @@ const auto kCurrentPositionItemIdentifier = Format(@"currentPosition");
 			st::touchBarIconPlayerPause,
 			st::touchBarIconPlayerPlay,
 			_lifetime,
-			[=](bool value) { mediaPlayer->playPause(kSongType); },
+			[=](bool value) { commands.playerPlayPause(); },
 			false,
 			rpl::duplicate(
 				_trackState
 			) | rpl::map([](const auto &state) {
-				return (state.state == Media::Player::State::Playing);
-			}) | rpl::distinct_until_changed());
+				return state.isPlaying();
+			}) | rpl::distinct_until_changed(),
+			commands.enterAppLoop);
 
 		item.view = button;
 		item.customizationLabel = Platform::Q2NSString(
@@ -159,7 +154,8 @@ const auto kCurrentPositionItemIdentifier = Format(@"currentPosition");
 		auto *button = TouchBar::CreateTouchBarButton(
 			st::touchBarIconPlayerClose,
 			_lifetime,
-			[=] { _closeRequests.fire({}); });
+			[=] { _closeRequests.fire({}); },
+			commands.enterAppLoop);
 
 		item.view = button;
 		item.customizationLabel = Platform::Q2NSString(

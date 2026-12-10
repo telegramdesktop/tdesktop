@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "media/view/media_view_playback_controls.h"
+
 namespace Ui {
 class RpWindow;
 } // namespace Ui
@@ -27,6 +29,11 @@ inline constexpr auto kStoriesNavOverOpacity = 0.7;
 } // namespace Media::View
 
 namespace Platform {
+enum class MediaTouchBarDisplay {
+	None,
+	Photo,
+	Video,
+};
 
 class OverlayWidgetHelper {
 public:
@@ -54,6 +61,18 @@ public:
 	}
 	virtual void setControlsOpacity(float64 opacity) {
 	}
+	virtual void setupMediaTouchBar(
+		not_null<Ui::RpWindow*> window,
+		not_null<Media::View::PlaybackControls::Delegate*> delegate,
+		rpl::lifetime &lifetime) {
+	}
+	virtual void setMediaTouchBarTrackState(
+		const Media::Player::TrackState &state) {
+	}
+	virtual void setMediaTouchBarDisplay(MediaTouchBarDisplay display) {
+	}
+	virtual void setMediaTouchBarFullscreen(bool fullscreen) {
+	}
 	[[nodiscard]] virtual auto mouseEvents() const
 	-> rpl::producer<not_null<QMouseEvent*>> {
 		return rpl::never<not_null<QMouseEvent*>>();
@@ -61,6 +80,7 @@ public:
 	[[nodiscard]] virtual rpl::producer<int> topNotchSkipValue() {
 		return rpl::single(0);
 	}
+
 };
 
 [[nodiscard]] std::unique_ptr<OverlayWidgetHelper> CreateOverlayWidgetHelper(

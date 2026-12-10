@@ -10,9 +10,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/mac/touchbar/items/mac_formatter_item.h"
 #include "platform/mac/touchbar/items/mac_pinned_chats_item.h"
 #include "platform/mac/touchbar/items/mac_scrubber_item.h"
-#include "platform/mac/touchbar/mac_touchbar_common.h"
-#include "window/window_controller.h"
-#include "window/window_session_controller.h"
 
 #import <AppKit/NSCustomTouchBarItem.h>
 
@@ -24,24 +21,24 @@ using namespace TouchBar::Main;
 @end // @interface TouchBarMain
 
 @implementation TouchBarMain {
-	Window::Controller *_controller;
+	TouchBar::RootHost _host;
 	rpl::producer<> _switches;
+
 	rpl::lifetime _lifetime;
 }
 
-- (id)init:(not_null<Window::Controller*>)controller
+- (id)init:(TouchBar::RootHost)host
 		touchBarSwitches:(rpl::producer<>)touchBarSwitches {
 	self = [super init];
 	if (!self) {
 		return self;
 	}
 
-	_controller = controller;
+	_host = std::move(host);
 	_switches = std::move(touchBarSwitches);
 	self.delegate = self;
 	rpl::duplicate(_switches) | rpl::on_next([=] {
 		self.delegate = nil;
-		_controller = nullptr;
 		self.defaultItemIdentifiers = @[];
 	}, _lifetime);
 	return self;
@@ -49,22 +46,23 @@ using namespace TouchBar::Main;
 
 - (NSTouchBarItem*)touchBar:(NSTouchBar*)bar
 		makeItemForIdentifier:(NSTouchBarItemIdentifier)identifier {
-	if (!_controller || !_controller->sessionController()) {
-		return nil;
-	} else if ([identifier isEqual:kPinnedPanelItemIdentifier]) {
+	if ([identifier isEqual:kPinnedPanelItemIdentifier]) {
 		auto *item = [[[NSCustomTouchBarItem alloc]
 			initWithIdentifier:identifier] autorelease];
 		item.view = [[[PinnedDialogsPanel alloc]
-			init:(&_controller->sessionController()->session())
+			init:rpl::duplicate(_host.pinned)
+			commands:_host.commands
 			destroyEvent:rpl::duplicate(_switches)] autorelease];
 		return item;
 	} else if ([identifier isEqual:kPopoverPickerItemIdentifier]) {
 		return [[[StickerEmojiPopover alloc]
-			init:_controller
+			init:_host
 			identifier:identifier
 			destroyEvent:rpl::duplicate(_switches)] autorelease];
 	} else if ([identifier isEqual:kPopoverInputItemIdentifier]) {
-		return [[[TextFormatPopover alloc] init:identifier] autorelease];
+		return [[[TextFormatPopover alloc]
+			init:identifier
+			applyFormat:_host.commands.applyFormat] autorelease];
 	}
 	return nil;
 }
