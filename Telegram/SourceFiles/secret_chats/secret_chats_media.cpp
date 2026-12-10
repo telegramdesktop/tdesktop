@@ -194,6 +194,7 @@ void WipeUnsharedImagePixels(QImage &image) {
 			ImageWithLocation(),
 			crl::time(0),
 			chatId);
+		result.photo->setSecretExpiration(destroyAt);
 	} else {
 		result.document = session->data().document(
 			localId,
@@ -209,6 +210,7 @@ void WipeUnsharedImagePixels(QImage &image) {
 			file.dcId,
 			file.size,
 			chatId);
+		result.document->setSecretExpiration(destroyAt);
 	}
 	return result;
 }

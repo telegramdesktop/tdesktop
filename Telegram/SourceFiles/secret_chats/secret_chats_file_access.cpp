@@ -26,6 +26,18 @@ constexpr auto kMaxResidentFileSecrets = 32;
 		bytes::object_as_span(&secret.size));
 }
 
+void ApplySecretExpiration(
+		Data::Session &data,
+		uint64 fileId,
+		TimeId destroyAt) {
+	if (const auto document = data.secretDocumentIfExists(fileId)) {
+		document->setSecretExpiration(destroyAt);
+	}
+	if (const auto photo = data.secretPhotoIfExists(fileId)) {
+		photo->setSecretExpiration(destroyAt);
+	}
+}
+
 } // namespace
 
 bool ExpiredItem(not_null<const HistoryItem*> item) {
@@ -117,29 +129,41 @@ bool Instance::registerFileSecret(
 		_fileSecrets.emplace(localId, std::move(secret));
 		_fileSecretOrder.push_back(localId);
 	}
-	_session->data().secretDocument(localId)->setSecretExpiration(destroyAt);
-	_session->data().secretPhoto(localId)->setSecretExpiration(destroyAt);
+	ApplySecretExpiration(_session->data(), localId, destroyAt);
 	return true;
 }
 
 void Instance::setFileExpiration(uint64 fileId, TimeId destroyAt) {
 	const auto i = _registeredFiles.find(fileId);
-	if (i != end(_registeredFiles)
-		&& destroyAt > 0
+	if (i == end(_registeredFiles)) {
+		return;
+	}
+	if (destroyAt > 0
 		&& (!i->second.destroyAt
-			|| destroyAt < i->second.destroyAt)) {
+			|| i->second.destroyAt > destroyAt)) {
 		i->second.destroyAt = destroyAt;
 	}
-	_session->data().secretDocument(fileId)->setSecretExpiration(destroyAt);
-	_session->data().secretPhoto(fileId)->setSecretExpiration(destroyAt);
+	ApplySecretExpiration(_session->data(), fileId, destroyAt);
 }
 
 bool Instance::fileAccessible(uint64 fileId) const {
 	const auto i = _registeredFiles.find(fileId);
-	return i != end(_registeredFiles)
-		&& !ExpiredAt(i->second.destroyAt, base::unixtime::now())
-		&& _session->data().secretDocument(fileId)->mediaAccessible()
-		&& _session->data().secretPhoto(fileId)->mediaAccessible();
+	if (i == end(_registeredFiles)
+		|| ExpiredAt(i->second.destroyAt, base::unixtime::now())) {
+		return false;
+	}
+	if (const auto document
+		= _session->data().secretDocumentIfExists(fileId)) {
+		if (!document->mediaAccessible()) {
+			return false;
+		}
+	}
+	if (const auto photo = _session->data().secretPhotoIfExists(fileId)) {
+		if (!photo->mediaAccessible()) {
+			return false;
+		}
+	}
+	return true;
 }
 
 std::optional<FileSecret> Instance::fileSecret(uint64 fileId) const {

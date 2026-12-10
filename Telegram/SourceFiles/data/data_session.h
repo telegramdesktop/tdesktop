@@ -730,6 +730,7 @@ public:
 
 	[[nodiscard]] not_null<PhotoData*> photo(PhotoId id);
 	[[nodiscard]] not_null<PhotoData*> secretPhoto(PhotoId id);
+	[[nodiscard]] PhotoData *secretPhotoIfExists(PhotoId id) const;
 	void removeSecretPhoto(PhotoId id);
 	not_null<PhotoData*> processPhoto(const MTPPhoto &data);
 	not_null<PhotoData*> processPhoto(const MTPDphoto &data);
@@ -762,6 +763,7 @@ public:
 	[[nodiscard]] not_null<DocumentData*> document(DocumentId id);
 	[[nodiscard]] not_null<DocumentData*> secretDocument(DocumentId id);
 	void removeSecretDocument(DocumentId id);
+	[[nodiscard]] DocumentData *secretDocumentIfExists(DocumentId id) const;
 	[[nodiscard]] DocumentData *documentIfExists(DocumentId id) const;
 	not_null<DocumentData*> processDocument(
 		const MTPDocument &data,

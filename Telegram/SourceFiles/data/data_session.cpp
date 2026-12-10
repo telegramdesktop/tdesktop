@@ -4154,6 +4154,11 @@ not_null<PhotoData*> Session::secretPhoto(PhotoId id) {
 	return i->second.get();
 }
 
+PhotoData *Session::secretPhotoIfExists(PhotoId id) const {
+	const auto i = _secretPhotos.find(id);
+	return (i != _secretPhotos.cend()) ? i->second.get() : nullptr;
+}
+
 void Session::removeSecretPhoto(PhotoId id) {
 	const auto i = _secretPhotos.find(id);
 	if (i == _secretPhotos.end()) {
@@ -4491,6 +4496,11 @@ not_null<DocumentData*> Session::secretDocument(DocumentId id) {
 			std::make_unique<DocumentData>(this, id)).first;
 	}
 	return i->second.get();
+}
+
+DocumentData *Session::secretDocumentIfExists(DocumentId id) const {
+	const auto i = _secretDocuments.find(id);
+	return (i != _secretDocuments.cend()) ? i->second.get() : nullptr;
 }
 
 void Session::removeSecretDocument(DocumentId id) {
