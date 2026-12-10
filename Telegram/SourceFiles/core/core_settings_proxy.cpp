@@ -264,6 +264,12 @@ bool SettingsProxy::isDisabled() const {
 	return _settings == MTP::ProxyData::Settings::Disabled;
 }
 
+bool SettingsProxy::isMtprotoOnly() const {
+	return isEnabled()
+		&& (_selected.type != MTP::ProxyData::Type::Socks5)
+		&& (_selected.type != MTP::ProxyData::Type::Http);
+}
+
 bool SettingsProxy::checkIpWarningShown() const {
 	return _checkIpWarningShown;
 }

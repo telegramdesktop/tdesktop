@@ -29,6 +29,7 @@ public:
 	[[nodiscard]] bool isEnabled() const;
 	[[nodiscard]] bool isSystem() const;
 	[[nodiscard]] bool isDisabled() const;
+	[[nodiscard]] bool isMtprotoOnly() const;
 
 	[[nodiscard]] rpl::producer<> connectionTypeChanges() const;
 	[[nodiscard]] rpl::producer<> connectionTypeValue() const;

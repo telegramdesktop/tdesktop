@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/changelogs.h"
 #include "core/click_handler_types.h"
+#include "core/core_settings.h"
 #include "core/update_channel.h"
 #include "core/update_keys.h"
 #include "core/update_unpack.h"
@@ -121,6 +122,10 @@ inline auto MakeBIO(const void *buf, int len) {
 	return std::unique_ptr<BIO, BIODeleter>{
 		BIO_new_mem_buf(buf, len),
 	};
+}
+
+[[nodiscard]] bool HttpGoesAroundProxy() {
+	return IsAppLaunched() && App().settings().proxy().isMtprotoOnly();
 }
 
 class Checker : public base::has_weak_ptr {
@@ -1632,6 +1637,7 @@ private:
 	void handleFailed();
 	void handleReady();
 	void scheduleNext();
+	void proxyChanged();
 
 	bool _testing = false;
 	Action _action = Action::Waiting;
@@ -1649,6 +1655,7 @@ private:
 	bool _usingMtprotoLoader = (cAlphaVersion() != 0);
 	base::weak_ptr<Main::Session> _session;
 
+	rpl::lifetime _proxyLifetime;
 	rpl::lifetime _lifetime;
 
 };
@@ -1736,6 +1743,17 @@ void Updater::scheduleNext() {
 	}
 }
 
+void Updater::proxyChanged() {
+	if (_httpImplementation.failed
+		|| !HttpGoesAroundProxy()
+		|| (_action != Action::Checking && _action != Action::Loading)) {
+		return;
+	}
+	stop();
+	cSetLastUpdateCheck(0);
+	start(false);
+}
+
 auto Updater::state() const -> State {
 	if (_action == Action::Ready) {
 		return State::Ready;
@@ -1812,7 +1830,13 @@ void Updater::start(bool forceWait) {
 		}
 #endif // !Q_OS_WIN && !Q_OS_MACOS
 	} else if (sendRequest) {
-		if (BuildIsCanary) {
+		if (!_proxyLifetime && IsAppLaunched()) {
+			App().proxyChanges(
+			) | rpl::on_next([=](const Application::ProxyChange &) {
+				proxyChanged();
+			}, _proxyLifetime);
+		}
+		if (BuildIsCanary || HttpGoesAroundProxy()) {
 			// Canary builds discover updates only through their own MTP
 			// channels, the v1 HTTP feed serves other channels.
 			startImplementation(&_httpImplementation, nullptr);
