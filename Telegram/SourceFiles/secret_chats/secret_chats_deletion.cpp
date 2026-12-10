@@ -198,12 +198,12 @@ bool Instance::retryRefusedInbound() {
 	auto advanced = false;
 	if (_refusedDifferenceDropped) {
 		_refusedDifferenceDropped = false;
-		advanced = true;
 		_session->updates().getDifference();
 	} else if (_refusedDifferenceQts >= 0) {
 		auto messages = base::take(_refusedDifference);
 		const auto qts = std::exchange(_refusedDifferenceQts, -1);
 		applyDifference(messages, qts);
+		advanced = !_inboundStorageRefused;
 	}
 	while (!_inboundStorageRefused
 		&& !_pendingMessages.empty()
