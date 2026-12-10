@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "editor/video/video_editor.h"
 
-#include "api/api_stories.h"
 #include "base/event_filter.h"
 #include "base/timer.h"
 #include "editor/video/video_quality_slider.h"

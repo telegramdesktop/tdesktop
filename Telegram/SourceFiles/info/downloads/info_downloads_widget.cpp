@@ -17,7 +17,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/confirm_box.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/scroll_area.h"
-#include "ui/search_field_controller.h"
 #include "ui/ui_utility.h"
 
 #include "styles/style_layers.h"

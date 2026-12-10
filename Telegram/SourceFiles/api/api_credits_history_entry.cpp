@@ -9,13 +9,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_premium.h"
 #include "base/unixtime.h"
-#include "data/data_channel.h"
 #include "data/data_credits.h"
 #include "data/data_document.h"
 #include "data/data_peer.h"
 #include "data/data_photo.h"
 #include "data/data_session.h"
-#include "data/data_user.h"
 #include "main/main_session.h"
 
 namespace Api {

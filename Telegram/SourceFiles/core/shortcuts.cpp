@@ -11,14 +11,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/event_filter.h"
 #include "base/parse_helper.h"
 #include "base/qt/qt_possible_keys.h"
-#include "core/application.h"
 #include "core/version.h"
 #include "lang/lang_keys.h"
-#include "mainwindow.h"
-#include "mainwidget.h"
 #include "window/window_controller.h"
-#include "media/player/media_player_instance.h"
-#include "platform/platform_specific.h"
 
 #include <QAction>
 #include <QShortcut>

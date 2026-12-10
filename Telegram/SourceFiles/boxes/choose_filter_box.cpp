@@ -25,7 +25,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text_utilities.h" // tr::bold
 #include "ui/toast/toast.h"
 #include "ui/widgets/menu/menu_action.h"
-#include "ui/widgets/buttons.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/empty_userpic.h"
 #include "ui/filter_icons.h"

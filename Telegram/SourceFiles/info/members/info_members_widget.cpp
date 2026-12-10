@@ -12,7 +12,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_members.h"
 #include "info/info_controller.h"
 #include "lang/lang_keys.h"
-#include "ui/widgets/scroll_area.h"
 #include "ui/ui_utility.h"
 
 namespace Info {

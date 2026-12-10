@@ -16,7 +16,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/streaming/media_streaming_player.h"
 #include "ui/effects/radial_animation.h"
 #include "ui/image/image_prepare.h"
-#include "ui/text/text_utilities.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
 #include "ui/widgets/labels.h"
@@ -26,8 +25,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/wrap/vertical_layout.h"
 #include "ui/wrap/wrap.h"
 #include "ui/painter.h"
-#include "window/window_controller.h"
-#include "window/window_session_controller.h"
 
 #include "styles/style_boxes.h"
 #include "styles/style_info.h"

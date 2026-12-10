@@ -14,8 +14,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "mtproto/mtproto_config.h"
-#include "ui/layers/generic_box.h"
-#include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
 
 #include "styles/style_add_contact_box.h"

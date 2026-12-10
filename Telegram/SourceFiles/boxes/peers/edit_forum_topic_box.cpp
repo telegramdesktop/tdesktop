@@ -8,8 +8,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/peers/edit_forum_topic_box.h"
 
 #include "apiwrap.h"
-#include "base/event_filter.h"
-#include "base/qt_signal_producer.h"
 #include "base/random.h"
 #include "boxes/premium_preview_box.h"
 #include "chat_helpers/emoji_list_widget.h"

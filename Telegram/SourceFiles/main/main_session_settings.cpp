@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "main/main_session_settings.h"
 
-#include "boxes/send_files_box.h"
 #include "chat_helpers/spellchecker_locale_ids.h"
 #include "chat_helpers/tabbed_selector.h"
 #include "core/application.h"

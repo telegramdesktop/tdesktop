@@ -12,7 +12,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/file_utilities.h"
 #include "lang/lang_keys.h"
 #include "platform/platform_specific.h"
-#include "storage/storage_account.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 

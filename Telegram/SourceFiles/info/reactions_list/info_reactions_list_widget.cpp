@@ -9,7 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_who_reacted.h"
 #include "boxes/peer_list_box.h"
-#include "data/data_channel.h"
 #include "history/view/reactions/history_view_reactions_list.h"
 #include "history/view/reactions/history_view_reactions_tabs.h"
 #include "info/info_controller.h"

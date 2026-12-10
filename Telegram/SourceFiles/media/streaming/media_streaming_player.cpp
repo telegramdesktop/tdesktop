@@ -11,7 +11,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/audio/media_audio.h" // for SupportsSpeedControl()
 #include "media/streaming/media_streaming_audio_track.h"
 #include "media/streaming/media_streaming_file.h"
-#include "media/streaming/media_streaming_loader.h"
 #include "media/streaming/media_streaming_video_track.h"
 #include "media/media_common.h"
 

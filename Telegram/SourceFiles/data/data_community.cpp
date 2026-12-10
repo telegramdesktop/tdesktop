@@ -17,7 +17,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "ui/text/text_options.h"
-#include "ui/text/text_utilities.h"
 
 #include "styles/style_dialogs.h"
 

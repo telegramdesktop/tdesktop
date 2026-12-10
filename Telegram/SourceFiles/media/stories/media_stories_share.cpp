@@ -28,8 +28,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "settings/settings_credits_graphics.h"
-#include "ui/boxes/confirm_box.h"
-#include "ui/text/text_utilities.h"
 
 namespace Media::Stories {
 

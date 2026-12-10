@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/components/recent_inline_bots.h"
 
-#include "config.h"
 #include "data/data_user.h"
 #include "main/main_session.h"
 #include "storage/storage_account.h"

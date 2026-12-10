@@ -16,7 +16,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/media/history_view_sticker_player.h"
 #include "info/profile/info_profile_values.h"
 #include "main/main_session.h"
-#include "ui/painter.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_dialogs.h"

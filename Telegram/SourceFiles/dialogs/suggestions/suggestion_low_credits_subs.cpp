@@ -18,7 +18,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/settings_credits_graphics.h"
 #include "ui/effects/credits_graphics.h"
 #include "ui/layers/generic_box.h"
-#include "ui/text/text_utilities.h"
 #include "window/window_session_controller.h"
 
 namespace Dialogs::TopBarSuggestions {

@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "storage/details/storage_settings_scheme.h"
 
-#include "boxes/send_files_box.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "core/update_checker.h"

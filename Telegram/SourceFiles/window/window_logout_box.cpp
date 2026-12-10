@@ -19,7 +19,6 @@
 
 #include "styles/style_layers.h"
 #include "styles/style_settings.h"
-#include "styles/style_widgets.h"
 
 namespace Window {
 

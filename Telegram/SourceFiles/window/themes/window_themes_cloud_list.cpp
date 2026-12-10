@@ -24,7 +24,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/popup_menu.h"
 #include "ui/emoji_config.h"
 #include "ui/painter.h"
-#include "ui/rect.h"
 #include "window/themes/window_theme.h"
 #include "window/themes/window_theme_editor_box.h"
 #include "window/themes/window_themes_chat.h"

@@ -12,7 +12,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_photo.h"
 #include "data/data_session.h"
 #include "media/streaming/media_streaming_document.h"
-#include "media/streaming/media_streaming_loader.h"
 #include "media/streaming/media_streaming_reader.h"
 
 namespace Data {

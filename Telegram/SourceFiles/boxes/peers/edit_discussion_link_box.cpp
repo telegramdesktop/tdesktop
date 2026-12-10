@@ -17,9 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "settings/settings_common.h" // AddButton.
 #include "ui/boxes/confirm_box.h"
-#include "ui/text/text_utilities.h" // tr::rich
 #include "ui/widgets/buttons.h"
-#include "ui/widgets/labels.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/vertical_list.h"
 #include "window/window_session_controller.h"

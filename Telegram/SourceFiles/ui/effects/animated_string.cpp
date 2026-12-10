@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/effects/animated_string.h"
 
-#include "ui/painter.h"
 
 namespace Ui {
 namespace {

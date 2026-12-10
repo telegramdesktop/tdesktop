@@ -29,9 +29,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_message_reactions.h"
 #include "data/data_peer_values.h"
 #include "data/data_session.h"
-#include "dialogs/ui/dialogs_layout.h"
 #include "editor/editor_weather.h"
-#include "inline_bots/inline_bot_result.h"
 #include "lang/lang_keys.h"
 #include "lottie/lottie_animation.h"
 #include "lottie/lottie_multi_player.h"
@@ -60,7 +58,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_session_controller.h" // GifPauseReason.
 
 #include "styles/style_chat_helpers.h"
-#include "styles/style_menu_icons.h"
 #include "styles/style_window.h"
 
 #include <QtWidgets/QApplication>

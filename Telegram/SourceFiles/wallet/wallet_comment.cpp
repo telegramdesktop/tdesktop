@@ -13,7 +13,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
-#include "ui/text/text_utilities.h"
 #include "wallet/wallet_content.h"
 #include "wallet/wallet_unlock.h"
 

@@ -32,7 +32,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/image/image.h"
 #include "ui/text/format_values.h"
 #include "ui/text/text_entity.h"
-#include "webview/webview_interface.h"
 #include "window/themes/window_theme.h"
 
 #include "styles/style_payments.h" // paymentsThumbnailSize.

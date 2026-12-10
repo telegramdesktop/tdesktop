@@ -8,7 +8,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/create_ai_box.h"
 
 #include "base/object_ptr.h"
-#include "base/weak_ptr.h"
 #include "boxes/create_ai_tone_box.h"
 #include "boxes/translate_box.h"
 #include "chat_helpers/compose/compose_show.h"
