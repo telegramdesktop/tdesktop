@@ -613,7 +613,7 @@ private:
 	std::unique_ptr<details::SecretChatMasterKey> _secretChatMaster;
 	bool _secretChatMasterTried = false;
 	bool ensureSecretChatMaster(bool useSystemKeystore = true);
-	void discardOrphanSecretChatWitness();
+	[[nodiscard]] bool discardOrphanSecretChatWitness();
 	base::flat_map<int32, bool> _secretChatsTombstones;
 	QByteArray _secretChatsDhVerified;
 

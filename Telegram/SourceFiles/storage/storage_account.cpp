@@ -666,11 +666,12 @@ Account::ReadMapResult Account::readMapWith(
 	if (_locationsKey) {
 		readLocations();
 	}
-	discardOrphanSecretChatWitness();
+	const auto discarded = discardOrphanSecretChatWitness();
 	const auto databaseExists
 		= QFile::exists(_basePath + u"secret-chats.db"_q);
-	_secretChatsIndexUnreadable = hasSecretChatDatabase()
-		&& (!databaseExists || !readSecretChats());
+	_secretChatsIndexUnreadable = !discarded
+		|| (hasSecretChatDatabase()
+			&& (!databaseExists || !readSecretChats()));
 	if (databaseExists && !_secretChatsIndexUnreadable) {
 		auto alive = base::flat_set<FileKey>();
 		for (const auto &[id, entry] : _secretChatsMap) {
@@ -3572,22 +3573,28 @@ bool Account::hasSecretChatDatabase() {
 		|| QFile::exists(_basePath + u"secret-chats.db.anchor"_q);
 }
 
-void Account::discardOrphanSecretChatWitness() {
-	if (!QFile::exists(_basePath + u"scmk"_q)
-		&& !QFile::exists(_basePath + u"scmkb"_q)) {
-		details::SecretChatDatabase::DiscardOrphanWitness(
-			_basePath + u"secret-chats.db"_q);
-		if (!QFile::exists(_basePath + u"secret-chats.db"_q)
-			&& !QFile::exists(_basePath + u"secret-chats.db.anchor"_q)) {
-			clearPref("secret-chats-database");
-		}
+bool Account::discardOrphanSecretChatWitness() {
+	if (QFile::exists(_basePath + u"scmk"_q)
+		|| QFile::exists(_basePath + u"scmkb"_q)) {
+		return true;
 	}
+	if (!details::SecretChatDatabase::DiscardOrphanWitness(
+		_basePath + u"secret-chats.db"_q)) {
+		return false;
+	}
+	if (!QFile::exists(_basePath + u"secret-chats.db"_q)
+		&& !QFile::exists(_basePath + u"secret-chats.db.anchor"_q)) {
+		clearPref("secret-chats-database");
+	}
+	return true;
 }
 
 bool Account::ensureSecretChatMaster(bool useSystemKeystore) {
 	if (!_secretChatMasterTried) {
 		_secretChatMasterTried = true;
-		discardOrphanSecretChatWitness();
+		if (!discardOrphanSecretChatWitness()) {
+			return false;
+		}
 		auto master = std::make_unique<details::SecretChatMasterKey>(
 			_basePath,
 			CreateAccountKeystore(_basePath),

@@ -63,7 +63,7 @@ public:
 		const QByteArray &subkey,
 		bool allowCreate,
 		bool *unsupportedVersion = nullptr);
-	static void DiscardOrphanWitness(const QString &path);
+	[[nodiscard]] static bool DiscardOrphanWitness(const QString &path);
 	~SecretChatDatabase();
 	SecretChatDatabase(const SecretChatDatabase &) = delete;
 	SecretChatDatabase &operator=(const SecretChatDatabase &) = delete;

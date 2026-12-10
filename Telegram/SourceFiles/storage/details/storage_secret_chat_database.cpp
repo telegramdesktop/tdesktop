@@ -10,6 +10,7 @@
 #include "storage/details/storage_secret_chat_database_sql.h"
 #include "storage/details/storage_secret_chat_database_triggers.h"
 #include "storage/details/storage_secret_chat_database_vfs.h"
+#include "storage/details/storage_secret_chat_file.h"
 
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
@@ -303,25 +304,43 @@ SecretChatDatabase::~SecretChatDatabase() {
 	SecretChats::WipeAndClear(_contentKey);
 }
 
-void SecretChatDatabase::DiscardOrphanWitness(const QString &path) {
+bool SecretChatDatabase::DiscardOrphanWitness(const QString &path) {
 	const auto file = QFileInfo(path);
 	const auto directory = file.dir().canonicalPath();
-	if (directory.isEmpty() || file.exists()) {
-		return;
+	if (directory.isEmpty()) {
+		return false;
 	}
-	const auto witness = QDir(directory).filePath(file.fileName())
-		+ QStringLiteral(".anchor");
+	if (file.exists()) {
+		return true;
+	}
+	const auto base = QDir(directory).filePath(file.fileName());
+	const auto witness = base + QStringLiteral(".anchor");
 	if (QFileInfo(witness).isSymLink()) {
-		return;
+		return false;
 	}
-	for (const auto &name : {
+	auto names = QStringList{
+		base + QStringLiteral("-journal"),
+		base + QStringLiteral("-wal"),
+		base + QStringLiteral("-shm"),
 		witness + QStringLiteral("-journal"),
-		witness
-	}) {
+		witness + QStringLiteral("-wal"),
+		witness + QStringLiteral("-shm"),
+	};
+	for (const auto &name : QDir(directory).entryList(
+		{
+			file.fileName() + QStringLiteral("-mj*"),
+			file.fileName() + QStringLiteral(".anchor-mj*"),
+		},
+		QDir::Files)) {
+		names << QDir(directory).filePath(name);
+	}
+	names << witness;
+	for (const auto &name : names) {
 		if (QFile::exists(name) && !QFile::remove(name)) {
-			return;
+			return false;
 		}
 	}
+	return SyncDirectoryToDisk(base);
 }
 
 auto SecretChatDatabase::Open(
