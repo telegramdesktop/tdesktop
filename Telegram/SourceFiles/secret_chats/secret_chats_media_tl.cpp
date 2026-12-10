@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_media_tl.h"
 
 #include "secret_chats/secret_chats_tl_view.h"
+#include <cstring>
 
 namespace SecretChats {
 namespace {
@@ -343,11 +344,12 @@ std::optional<SecretApi::MTPDecryptedMessageMedia> ParseMedia(
 }
 
 bool MediaNeedsFile(const QByteArray &serialized) {
-	const auto media = ParseMedia(serialized);
-	if (!media) {
+	if (serialized.isEmpty() || (serialized.size() % 4 != 0)) {
 		return false;
 	}
-	switch (media->type()) {
+	auto type = uint32();
+	std::memcpy(&type, serialized.constData(), sizeof(type));
+	switch (type) {
 	case SecretApi::mtpc_decryptedMessageMediaPhoto:
 	case SecretApi::mtpc_decryptedMessageMediaPhoto8:
 	case SecretApi::mtpc_decryptedMessageMediaDocument:
@@ -358,7 +360,7 @@ bool MediaNeedsFile(const QByteArray &serialized) {
 	case SecretApi::mtpc_decryptedMessageMediaVideo8:
 	case SecretApi::mtpc_decryptedMessageMediaAudio:
 	case SecretApi::mtpc_decryptedMessageMediaAudio8:
-		return true;
+		return ParseMedia(serialized).has_value();
 	default:
 		return false;
 	}
