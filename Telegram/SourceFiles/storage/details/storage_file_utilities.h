@@ -112,6 +112,18 @@ private:
 
 };
 
+enum class FileReadOutcome {
+	Success,
+	OpenFailed,
+	Corrupt,
+	NotFound,
+};
+
+[[nodiscard]] FileReadOutcome ReadFileClassified(
+	FileReadDescriptor &result,
+	const QString &name,
+	const QString &basePath);
+
 bool ReadFile(
 	FileReadDescriptor &result,
 	const QString &name,

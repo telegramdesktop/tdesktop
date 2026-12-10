@@ -116,6 +116,19 @@ void QuarantineKeyData(const QString &name, const QString &path) {
 	}
 }
 
+void RestoreQuarantinedKeyData(const QString &name, const QString &path) {
+	for (const auto suffix : { 's', '0', '1' }) {
+		const auto to = path + name + suffix;
+		const auto from = to + u".corrupt"_q;
+		if (!QFileInfo::exists(from) || QFileInfo::exists(to)) {
+			continue;
+		}
+		if (!QFile::rename(from, to)) {
+			LOG(("App Error: could not restore '%1'.").arg(from));
+		}
+	}
+}
+
 [[nodiscard]] QByteArray RandomSalt() {
 	auto result = QByteArray(LocalEncryptSaltSize, Qt::Uninitialized);
 	base::RandomFill(result.data(), result.size());
@@ -577,15 +590,19 @@ Domain::StartModernResult Domain::startModern(
 	const auto path = BaseGlobalPath();
 
 	FileReadDescriptor file;
-	if (!ReadFile(file, name, path)) {
+	RestoreQuarantinedKeyData(name, path);
+	const auto readFile = ReadFileClassified(file, name, path);
+	if (readFile != FileReadOutcome::Success) {
 		if (!KeyDataOrQuarantineExists(name, path)) {
 			*_keyData = KeyData();
 			_keyDataDirty = false;
 			return StartModernResult::Empty;
+		} else if (readFile == FileReadOutcome::Corrupt) {
+			LOG(("App Error: the accounts key file is damaged."));
+			QuarantineKeyData(name, path);
+			return StartModernResult::Damaged;
 		}
-		LOG(("App Error: the accounts key file is damaged."));
-		QuarantineKeyData(name, path);
-		return StartModernResult::Damaged;
+		return StartModernResult::Failed;
 	}
 	LOG(("App Info: reading accounts info..."));
 

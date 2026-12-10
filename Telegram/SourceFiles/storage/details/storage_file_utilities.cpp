@@ -776,7 +776,7 @@ bool FileWriteDescriptor::finish() {
 	return encrypted;
 }
 
-bool ReadFile(
+FileReadOutcome ReadFileClassified(
 		FileReadDescriptor &result,
 		const QString &name,
 		const QString &basePath) {
@@ -807,9 +807,12 @@ bool ReadFile(
 			toTry[0][toTry[0].size() - 1] = '1';
 		}
 	}
+	auto attempted = false;
+	auto contentFailed = false;
 	for (int32 i = 0; i < 2; ++i) {
 		QString fname(toTry[i]);
 		if (fname.isEmpty()) break;
+		attempted = true;
 
 		QFile f(fname);
 		if (!f.open(QIODevice::ReadOnly)) {
@@ -823,12 +826,14 @@ bool ReadFile(
 		if (f.read(magic, TdfMagicLen) != TdfMagicLen) {
 			DEBUG_LOG(("App Info: failed to read magic from '%1'"
 				).arg(name));
+			contentFailed = true;
 			continue;
 		}
 		if (memcmp(magic, TdfMagic, TdfMagicLen)) {
 			DEBUG_LOG(("App Info: bad magic %1 in '%2'").arg(
 				Logs::mb(magic, TdfMagicLen).str(),
 				name));
+			contentFailed = true;
 			continue;
 		}
 
@@ -837,6 +842,7 @@ bool ReadFile(
 		if (f.read((char*)&version, sizeof(version)) != sizeof(version)) {
 			DEBUG_LOG(("App Info: failed to read version from '%1'"
 				).arg(name));
+			contentFailed = true;
 			continue;
 		}
 		if (version > AppVersion) {
@@ -844,6 +850,7 @@ bool ReadFile(
 				).arg(version
 				).arg(name
 				).arg(AppVersion));
+			contentFailed = true;
 			continue;
 		}
 
@@ -853,6 +860,7 @@ bool ReadFile(
 		if (dataSize < 0) {
 			DEBUG_LOG(("App Info: bad file '%1', could not read sign part"
 				).arg(name));
+			contentFailed = true;
 			continue;
 		}
 
@@ -865,6 +873,7 @@ bool ReadFile(
 		if (memcmp(md5.result(), bytes.constData() + dataSize, 16)) {
 			DEBUG_LOG(("App Info: bad file '%1', signature did not match"
 				).arg(name));
+			contentFailed = true;
 			continue;
 		}
 
@@ -882,9 +891,21 @@ bool ReadFile(
 			QFile::remove(toTry[1 - i]);
 		}
 
-		return true;
+		return FileReadOutcome::Success;
 	}
-	return false;
+	return contentFailed
+		? FileReadOutcome::Corrupt
+		: (attempted
+			? FileReadOutcome::OpenFailed
+			: FileReadOutcome::NotFound);
+}
+
+bool ReadFile(
+		FileReadDescriptor &result,
+		const QString &name,
+		const QString &basePath) {
+	return ReadFileClassified(result, name, basePath)
+		== FileReadOutcome::Success;
 }
 
 bool DecryptLocal(
