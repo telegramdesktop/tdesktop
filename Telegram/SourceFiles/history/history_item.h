@@ -256,6 +256,7 @@ public:
 	void invalidateChatListEntry();
 
 	void destroy();
+	void wipeText();
 	[[nodiscard]] bool out() const {
 		return _flags & MessageFlag::Outgoing;
 	}

@@ -98,6 +98,7 @@ void Chat::destroyExpiredRecords() {
 			if (const auto item = session().data().message(
 				_peer->id,
 				MsgId(msgId))) {
+				item->wipeText();
 				item->destroy();
 			}
 		}

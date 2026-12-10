@@ -77,6 +77,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "payments/payments_non_panel_process.h" // ProcessNonPanelPaymentFormFactory.
 #include "platform/platform_notifications_manager.h"
 #include "secret_chats/secret_chats_chat.h"
+#include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_file_access.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "settings/settings_credits_graphics.h" // ShowRefundInfoBox.
@@ -2427,6 +2428,18 @@ void HistoryItem::setCustomServiceLink(ClickHandlerPtr link) {
 
 void HistoryItem::destroy() {
 	_history->destroyMessage(this);
+}
+
+void HistoryItem::wipeText() {
+	(void)_text.text.data();
+	SecretChats::WipeAndClear(_text.text);
+	_text.entities.clear();
+	if (const auto translation = this->translation()) {
+		auto &text = (TextWithEntities&)translation->text;
+		(void)text.text.data();
+		SecretChats::WipeAndClear(text.text);
+		text.entities.clear();
+	}
 }
 
 MsgId HistoryItem::notificationTopicRootId() const {
