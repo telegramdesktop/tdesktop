@@ -4899,6 +4899,7 @@ void InnerWidget::clearPeerSearchResults() {
 		}
 	}
 	_peerSearchResults.clear();
+	_peerSearchSelected = _peerSearchPressed = -1;
 }
 
 void InnerWidget::clearPreviewResults() {
