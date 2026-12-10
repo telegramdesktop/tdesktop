@@ -30,8 +30,15 @@ constexpr auto kPeerDeletionBatch = 256;
 		details::SecretChatDatabase &db,
 		const details::PendingDeletion &request) {
 	const auto id = DeletionRowId(request.token);
-	const auto value = EncodeDeletion(request);
-	const auto stored = db.get(request.chatId, Collection::PeerDeletion, id);
+	auto value = EncodeDeletion(request);
+	const auto wipeValue = gsl::finally(
+		[&] { SecretChats::WipeAndClear(value); });
+	auto stored = db.get(request.chatId, Collection::PeerDeletion, id);
+	const auto wipeStored = gsl::finally([&] {
+		if (stored) {
+			SecretChats::WipeAndClear(*stored);
+		}
+	});
 	return !value.isEmpty()
 		&& stored
 		&& (stored->isEmpty()
@@ -42,16 +49,20 @@ constexpr auto kPeerDeletionBatch = 256;
 [[nodiscard]] std::optional<qint64> StorePendingDeletion(
 		details::SecretChatDatabase &db,
 		const details::PendingDeletion &request) {
-	const auto value = EncodeDeletion(request);
+	auto value = EncodeDeletion(request);
+	const auto wipeValue = gsl::finally(
+		[&] { SecretChats::WipeAndClear(value); });
 	if (value.isEmpty()) {
 		return std::nullopt;
 	}
 	auto row = quint64(DeletionRowId(request.token));
 	for (auto probe = 0; probe <= 4096; ++probe, ++row) {
-		const auto existing = db.get(
-			0,
-			Collection::PendingDeletion,
-			qint64(row));
+		auto existing = db.get(0, Collection::PendingDeletion, qint64(row));
+		const auto wipeExisting = gsl::finally([&] {
+			if (existing) {
+				SecretChats::WipeAndClear(*existing);
+			}
+		});
 		if (!existing) {
 			break;
 		} else if (*existing == value) {
@@ -114,13 +125,23 @@ constexpr auto kPeerDeletionBatch = 256;
 bool ErasePendingDeletion(
 		details::SecretChatDatabase &db,
 		const SecretChatDeletionState::Operation &op) {
-	const auto value = db.get(0, Collection::PendingDeletion, op.row);
+	auto value = db.get(0, Collection::PendingDeletion, op.row);
+	const auto wipeValue = gsl::finally([&] {
+		if (value) {
+			SecretChats::WipeAndClear(*value);
+		}
+	});
 	if (!value) {
 		return false;
 	} else if (value->isEmpty()) {
 		return true;
-	} else if (*value == EncodeDeletion(op.request)) {
-		return db.erase(0, Collection::PendingDeletion, op.row);
+	} else {
+		auto encoded = EncodeDeletion(op.request);
+		const auto wipeEncoded = gsl::finally(
+			[&] { SecretChats::WipeAndClear(encoded); });
+		if (*value == encoded) {
+			return db.erase(0, Collection::PendingDeletion, op.row);
+		}
 	}
 	const auto current = details::ParseDeletionSnapshot(*value);
 	return current
@@ -131,10 +152,18 @@ bool ErasePendingDeletion(
 auto Account::pendingPeerDeletions(SecretChatId id)
 -> std::optional<std::vector<details::PendingDeletion>> {
 	const auto db = secretChatDatabase();
-	const auto rows = db ? db->list(
+	auto rows = db ? db->list(
 		id.bare,
 		Collection::PeerDeletion,
 		kPeerDeletionBatch) : std::nullopt;
+	const auto wipeRows = gsl::finally([&] {
+		if (!rows) {
+			return;
+		}
+		for (auto &row : *rows) {
+			SecretChats::WipeAndClear(row.value);
+		}
+	});
 	if (!rows) return std::nullopt;
 	auto result = std::vector<details::PendingDeletion>();
 	result.reserve(rows->size());
@@ -168,16 +197,29 @@ bool Account::consumePeerDeletion(const details::PendingDeletion &request) {
 	const auto db = secretChatDatabase();
 	if (!db) return false;
 	const auto row = DeletionRowId(request.token);
-	const auto episode = db->get(request.chatId, Collection::Account, 0);
-	const auto current = db->get(
-		request.chatId,
-		Collection::PeerDeletion,
-		row);
+	auto episode = db->get(request.chatId, Collection::Account, 0);
+	const auto wipeEpisode = gsl::finally([&] {
+		if (episode) {
+			SecretChats::WipeAndClear(*episode);
+		}
+	});
+	auto current = db->get(request.chatId, Collection::PeerDeletion, row);
+	const auto wipeCurrent = gsl::finally([&] {
+		if (current) {
+			SecretChats::WipeAndClear(*current);
+		}
+	});
+	auto episodeKey = QByteArray::number(request.historyFileKey);
+	const auto wipeEpisodeKey = gsl::finally(
+		[&] { SecretChats::WipeAndClear(episodeKey); });
+	auto encoded = EncodeDeletion(request);
+	const auto wipeEncoded = gsl::finally(
+		[&] { SecretChats::WipeAndClear(encoded); });
 	return episode
-		&& *episode == QByteArray::number(request.historyFileKey)
+		&& *episode == episodeKey
 		&& current
 		&& !current->isEmpty()
-			&& *current == EncodeDeletion(request)
+			&& *current == encoded
 		&& db->erase(request.chatId, Collection::PeerDeletion, row);
 }
 
@@ -357,7 +399,12 @@ DeletionResult Account::beginSecretChatDeletion(
 		|| !_secretChatsMap.contains(id)
 		|| !db->transaction(
 			[&] {
-		const auto existing = db->get(id.bare, kind, 0);
+		auto existing = db->get(id.bare, kind, 0);
+		const auto wipeExisting = gsl::finally([&] {
+			if (existing) {
+				SecretChats::WipeAndClear(*existing);
+			}
+		});
 		if (!existing) {
 			return false;
 		}
@@ -372,15 +419,17 @@ DeletionResult Account::beginSecretChatDeletion(
 				bytes::object_as_span(
 				&request.historyFileKey));
 		} while (!request.historyFileKey);
-		return db->put(
-			id.bare,
-			kind,
-			0,
-			QByteArray::number(request.historyFileKey));
+		auto episodeKey = QByteArray::number(request.historyFileKey);
+		const auto wipeEpisodeKey = gsl::finally(
+			[&] { SecretChats::WipeAndClear(episodeKey); });
+		return db->put(id.bare, kind, 0, episodeKey);
 	})) {
 		return {};
 	}
-	if (EncodeDeletion(request).isEmpty()) {
+	auto encoded = EncodeDeletion(request);
+	const auto wipeEncoded = gsl::finally(
+		[&] { SecretChats::WipeAndClear(encoded); });
+	if (encoded.isEmpty()) {
 		return {};
 	}
 	bytes::set_random(bytes::make_span(request.token));
@@ -451,10 +500,16 @@ bool Account::removeSecretChatDeletionSlice(
 	}
 	return db->transaction(
 		[&] {
-		const auto episode = db->get(id.bare, Kind::Account, 0);
-		if (!episode
-			|| *episode != QByteArray::number(
-				request.historyFileKey)) {
+		auto episode = db->get(id.bare, Kind::Account, 0);
+		const auto wipeEpisode = gsl::finally([&] {
+			if (episode) {
+				SecretChats::WipeAndClear(*episode);
+			}
+		});
+		auto episodeKey = QByteArray::number(request.historyFileKey);
+		const auto wipeEpisodeKey = gsl::finally(
+			[&] { SecretChats::WipeAndClear(episodeKey); });
+		if (!episode || *episode != episodeKey) {
 			return false;
 		}
 		auto ids = std::vector<int64>();
