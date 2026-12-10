@@ -126,66 +126,76 @@ inline std::optional<QByteArray> KeychainKeystore::loadOrCreate(
 		const QByteArray &element,
 		bool allowCreate) {
 	const auto service = QByteArray("tprivate scmk");
-	auto length = UInt32(0);
-	auto data = (void*)nullptr;
-	auto item = SecKeychainItemRef(nullptr);
-	const auto find = SecKeychainFindGenericPassword(
-		nullptr,
-		UInt32(service.size()),
-		service.constData(),
-		UInt32(element.size()),
-		element.constData(),
-		&length,
-		&data,
-		&item);
-	if (find == errSecSuccess) {
-		updateMetadata(item, element);
-		CFRelease(item);
-		const auto badSize = int64(length) != kKeySize;
-		auto result = QByteArray(
-			static_cast<const char*>(data),
-			int(length));
-		if (data && length) {
-			OPENSSL_cleanse(data, length);
-		}
-		SecKeychainItemFreeContent(nullptr, data);
-		if (badSize) {
-			LOG(
-				("SecretChats Error: keychain element is %1 bytes "
-					"instead of %2, secret chats are "
-					"locked."
-				).arg(int(length))
-					.arg(kKeySize));
-			SecretChats::WipeAndClear(result);
+	auto retriedDuplicate = false;
+	for (;;) {
+		auto length = UInt32(0);
+		auto data = (void*)nullptr;
+		auto item = SecKeychainItemRef(nullptr);
+		const auto find = SecKeychainFindGenericPassword(
+			nullptr,
+			UInt32(service.size()),
+			service.constData(),
+			UInt32(element.size()),
+			element.constData(),
+			&length,
+			&data,
+			&item);
+		if (find == errSecSuccess) {
+			updateMetadata(item, element);
+			CFRelease(item);
+			const auto badSize = int64(length) != kKeySize;
+			auto result = QByteArray(
+				static_cast<const char*>(data),
+				int(length));
+			if (data && length) {
+				OPENSSL_cleanse(data, length);
+			}
+			SecKeychainItemFreeContent(nullptr, data);
+			if (badSize) {
+				LOG(
+					("SecretChats Error: keychain element is %1 bytes "
+						"instead of %2, secret chats are "
+						"locked."
+					).arg(int(length))
+						.arg(kKeySize));
+				SecretChats::WipeAndClear(result);
+				return std::nullopt;
+			}
+			return result;
+		} else if (find != errSecItemNotFound) {
+			LOG(("SecretChats Error: keychain find failed (%1)."
+				).arg(int(find)));
+			return std::nullopt;
+		} else if (!allowCreate || retriedDuplicate) {
 			return std::nullopt;
 		}
-		return result;
-	} else if (find != errSecItemNotFound) {
-		LOG(("SecretChats Error: keychain find failed (%1)."
-			).arg(int(find)));
-		return std::nullopt;
-	} else if (!allowCreate) {
-		return std::nullopt;
+		auto fresh = RandomBytes(kKeySize);
+		const auto add = SecKeychainAddGenericPassword(
+			nullptr,
+			UInt32(service.size()),
+			service.constData(),
+			UInt32(element.size()),
+			element.constData(),
+			UInt32(fresh.size()),
+			fresh.constData(),
+			&item);
+		if (add != errSecSuccess) {
+			SecretChats::WipeAndClear(fresh);
+			if (item) {
+				CFRelease(item);
+			}
+			if (add == errSecDuplicateItem) {
+				retriedDuplicate = true;
+				continue;
+			}
+			LOG(("SecretChats Error: keychain add failed (%1)."
+				).arg(int(add)));
+			return std::nullopt;
+		}
+		updateMetadata(item, element);
+		CFRelease(item);
+		return fresh;
 	}
-	auto fresh = RandomBytes(kKeySize);
-	const auto add = SecKeychainAddGenericPassword(
-		nullptr,
-		UInt32(service.size()),
-		service.constData(),
-		UInt32(element.size()),
-		element.constData(),
-		UInt32(fresh.size()),
-		fresh.constData(),
-		&item);
-	if (add != errSecSuccess) {
-		LOG(("SecretChats Error: keychain add failed (%1)."
-			).arg(int(add)));
-		SecretChats::WipeAndClear(fresh);
-		return std::nullopt;
-	}
-	updateMetadata(item, element);
-	CFRelease(item);
-	return fresh;
 }
 
 inline bool KeychainKeystore::confirmsAbsent(const QByteArray &element) {
