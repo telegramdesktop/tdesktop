@@ -27,12 +27,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Window {
 
 RestoreShell::RestoreShell(
-	const QString &title,
+	rpl::producer<QString> title,
 	Core::WindowPosition position)
 : _window(base::make_unique_q<Ui::RpWindow>()) {
-	Core::App().passcodeLockValue(
-	) | rpl::on_next([=](bool locked) {
-		_window->setTitle((locked || title.isEmpty()) ? u"Telegram"_q : title);
+	rpl::combine(
+		Core::App().passcodeLockValue(),
+		std::move(title)
+	) | rpl::on_next([=](bool locked, const QString &value) {
+		_window->setTitle((locked || value.isEmpty()) ? u"Telegram"_q : value);
 	}, _lifetime);
 	_window->setMinimumSize(
 		QSize(st::windowShellMinWidth, st::windowShellMinHeight));

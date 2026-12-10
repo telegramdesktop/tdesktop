@@ -36,6 +36,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mainwindow.h"
 #include "settings.h"
 #include "storage/storage_account.h"
+#include "storage/storage_domain.h"
 #include "storage/storage_shared_media.h"
 #include "ui/layers/layer_widget.h"
 #include "ui/wrap/fade_wrap.h"
@@ -655,6 +656,11 @@ QByteArray SavedWindows::collect() const {
 	if (list.size() > kMaxSavedWindows) {
 		list.resize(kMaxSavedWindows);
 	}
+	if (_app->domain().local().hasLocalPasscode()) {
+		for (auto &window : list) {
+			window.title = QString();
+		}
+	}
 	return Serialize(list);
 }
 
@@ -1088,36 +1094,50 @@ SavedWindows::Step *SavedWindows::stepById(int stepId) const {
 	return nullptr;
 }
 
-QString SavedWindows::shellTitle(
+rpl::producer<QString> SavedWindows::shellTitleValue(
 		const SavedWindow &data,
 		not_null<Main::Session*> session) const {
-	const auto settings = _app->settings().windowTitleContent();
-	const auto name = settings.hideChatName
-		? QString()
-		: st::wrap_rtl(data.title);
-	if (data.type == SeparateType::SharedMedia
-		&& data.sharedMediaType >= 0
-		&& data.sharedMediaType < Storage::kSharedMediaTypeCount) {
-		const auto media = Info::Media::SharedMediaTitle(
-			Storage::SharedMediaType(data.sharedMediaType))(tr::now);
-		return name.isEmpty() ? media : (name + u" @ "_q + media);
-	}
-	const auto user = (!settings.hideAccountName
-		&& _app->domain().accountsAuthedCount() > 1)
-		? st::wrap_rtl(session->user()->name())
-		: QString();
-	return name.isEmpty()
-		? (user.isEmpty() ? u"Telegram"_q : user)
-		: user.isEmpty()
-		? name
-		: (name + u" @ "_q + user);
+	const auto title = data.title;
+	const auto type = data.type;
+	const auto sharedMediaType = data.sharedMediaType;
+	const auto weak = base::make_weak(session);
+	const auto &settings = _app->settings();
+	return rpl::single(
+		settings.windowTitleContent()
+	) | rpl::then(
+		settings.windowTitleContentChanges()
+	) | rpl::map([=](Core::WindowTitleContent content) {
+		const auto strong = weak.get();
+		if (!strong) {
+			return QString();
+		}
+		const auto name = (content.hideChatName || title.isEmpty())
+			? QString()
+			: st::wrap_rtl(title);
+		if (type == SeparateType::SharedMedia
+			&& sharedMediaType >= 0
+			&& sharedMediaType < Storage::kSharedMediaTypeCount) {
+			const auto media = Info::Media::SharedMediaTitle(
+				Storage::SharedMediaType(sharedMediaType))(tr::now);
+			return name.isEmpty() ? media : (name + u" @ "_q + media);
+		}
+		const auto user = (!content.hideAccountName
+			&& strong->domain().accountsAuthedCount() > 1)
+			? st::wrap_rtl(strong->user()->name())
+			: QString();
+		return name.isEmpty()
+			? (user.isEmpty() ? u"Telegram"_q : user)
+			: user.isEmpty()
+			? name
+			: (name + u" @ "_q + user);
+	});
 }
 
 void SavedWindows::createShell(not_null<Step*> step) {
 	Expects(step->shell == nullptr);
 
 	step->shell = std::make_unique<RestoreShell>(
-		shellTitle(step->data, step->session),
+		shellTitleValue(step->data, step->session),
 		step->data.position);
 	const auto stepId = step->id;
 	step->shell->closeRequests(
@@ -1231,7 +1251,7 @@ void SavedWindows::markUnavailable(std::unique_ptr<Step> step) {
 	auto shell = step->shell
 		? std::move(step->shell)
 		: std::make_unique<RestoreShell>(
-			shellTitle(step->data, step->session),
+			shellTitleValue(step->data, step->session),
 			step->data.position);
 	pushClosed(std::move(step->data), shell.get());
 	const auto raw = shell.get();
