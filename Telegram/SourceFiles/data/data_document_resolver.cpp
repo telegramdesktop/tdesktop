@@ -146,8 +146,7 @@ void LaunchWithWarning(
 				lt_extension,
 				rpl::single(tr::bold('.' + extension)),
 				tr::marked);
-	const auto canRemember = isIpReveal
-		|| (!type.byContent && !extension.contains(' '));
+	const auto canRemember = isIpReveal || !type.byContent;
 	auto check = !canRemember
 		? rpl::producer<QString>()
 		: isIpReveal
