@@ -417,7 +417,7 @@ public:
 		int64 below,
 		int limit,
 		TimeId now,
-		std::vector<int64> hidden)
+		std::span<const int64> hidden)
 		-> std::optional<details::SecretChatDatabase::SearchPage>;
 
 	void releaseSecretChatSearch(const void *searchOwner);
@@ -603,6 +603,13 @@ private:
 
 	using SecretChatStorage = Storage::SecretChatStorage;
 	SecretChatDeletionState _secretChatDeletions;
+	struct SecretChatPendingHidden {
+		std::vector<details::DeletionToken> tokens;
+		std::vector<size_t> targetCounts;
+		std::vector<int64> ids;
+	};
+	base::flat_map<SecretChatId, SecretChatPendingHidden>
+		_secretChatPendingHidden;
 	[[nodiscard]] bool publishSecretChatDeletions(
 		std::optional<details::DeletionToken> retire = std::nullopt);
 	[[nodiscard]] bool removeSecretChatDeletionSlice(

@@ -991,6 +991,8 @@ void SecretChatDatabase::releaseSearch(const void *searchOwner) {
 	_searchQuery.reset();
 	_searchChat = 0;
 	_searchGeneration.clear();
+	_searchPendingHidden.clear();
+	_searchHiddenReady = false;
 	(void)Execute(
 		_handle,
 		"DELETE FROM search_matches; DELETE FROM search_hidden;"
@@ -1004,6 +1006,7 @@ auto SecretChatDatabase::searchMessages(
 		int limit,
 		qint32 now,
 		std::span<const qint64> hidden,
+		std::span<const qint64> pendingHidden,
 		const void *searchOwner)
 -> std::optional<SearchPage> {
 	if (!query || query->isEmpty() || limit <= 0) {
@@ -1017,11 +1020,70 @@ auto SecretChatDatabase::searchMessages(
 	}
 	const auto generation = Blob(snapshot, 0);
 	_searchOwner = searchOwner;
-	if (_searchQuery.lock() != query
-		|| _searchChat != chat
-		|| _searchGeneration != generation
-		|| _inTransaction) {
+	const auto insertExpired = [&](bool ignore) {
+		auto expired = Prepare(
+			_handle,
+			ignore
+				? "INSERT OR IGNORE INTO search_hidden SELECT id FROM "
+					"records INDEXED BY history_deadlines "
+					"WHERE chat=?1 AND kind=3 "
+					"AND secret_chat_deadline(value)>0 "
+					"AND secret_chat_deadline(value)<=?2"
+				: "INSERT INTO search_hidden SELECT id FROM records "
+					"INDEXED BY history_deadlines "
+					"WHERE chat=?1 AND kind=3 "
+					"AND secret_chat_deadline(value)>0 "
+					"AND secret_chat_deadline(value)<=?2");
+		return expired
+			&& tdesktop_sqlite3_bind_int64(expired.get(), 1, chat)
+				== SQLITE_OK
+			&& tdesktop_sqlite3_bind_int(expired.get(), 2, now) == SQLITE_OK
+			&& tdesktop_sqlite3_step(expired.get()) == SQLITE_DONE;
+	};
+	auto hide = Prepare(
+		_handle,
+		"INSERT OR IGNORE INTO search_hidden VALUES(?)");
+	const auto insertHidden = [&](std::span<const qint64> ids) {
+		for (const auto id : ids) {
+			if (!hide
+				|| tdesktop_sqlite3_bind_int64(hide.get(), 1, id)
+					!= SQLITE_OK
+				|| tdesktop_sqlite3_step(hide.get()) != SQLITE_DONE
+				|| tdesktop_sqlite3_reset(hide.get()) != SQLITE_OK) {
+				return false;
+			}
+		}
+		return true;
+	};
+	const auto cacheHit = _searchHiddenReady
+		&& !_inTransaction
+		&& _searchQuery.lock() == query
+		&& _searchChat == chat
+		&& _searchGeneration == generation;
+	if (cacheHit) {
+		const auto pendingChanged = pendingHidden.size()
+				!= _searchPendingHidden.size()
+			|| !std::equal(
+				pendingHidden.begin(),
+				pendingHidden.end(),
+				_searchPendingHidden.begin());
+		if (pendingChanged) {
+			if (!Execute(_handle, "DELETE FROM search_hidden")
+				|| !insertExpired(false)
+				|| !insertHidden(hidden)
+				|| !insertHidden(pendingHidden)) {
+				return std::nullopt;
+			}
+			_searchPendingHidden.assign(
+				pendingHidden.begin(),
+				pendingHidden.end());
+		} else if (!insertExpired(true)) {
+			return std::nullopt;
+		}
+	} else {
 		_searchQuery.reset();
+		_searchHiddenReady = false;
+		_searchPendingHidden.clear();
 		if (!Execute(_handle, "DELETE FROM search_matches")
 			|| !collectSearchMatches(chat, *query)) {
 			return std::nullopt;
@@ -1031,31 +1093,18 @@ auto SecretChatDatabase::searchMessages(
 			_searchChat = chat;
 			_searchGeneration = generation;
 		}
-	}
-	if (!Execute(_handle, "DELETE FROM search_hidden")) {
-		return std::nullopt;
-	}
-	auto expired = Prepare(
-		_handle,
-		"INSERT INTO search_hidden SELECT id FROM records "
-		"INDEXED BY history_deadlines "
-		"WHERE chat=?1 AND kind=3 AND secret_chat_deadline(value)>0 "
-		"AND secret_chat_deadline(value)<=?2");
-	if (!expired
-		|| tdesktop_sqlite3_bind_int64(expired.get(), 1, chat) != SQLITE_OK
-		|| tdesktop_sqlite3_bind_int(expired.get(), 2, now) != SQLITE_OK
-		|| tdesktop_sqlite3_step(expired.get()) != SQLITE_DONE) {
-		return std::nullopt;
-	}
-	auto hide = Prepare(
-		_handle,
-		"INSERT OR IGNORE INTO search_hidden VALUES(?)");
-	for (const auto id : hidden) {
-		if (!hide
-			|| tdesktop_sqlite3_bind_int64(hide.get(), 1, id) != SQLITE_OK
-			|| tdesktop_sqlite3_step(hide.get()) != SQLITE_DONE
-			|| tdesktop_sqlite3_reset(hide.get()) != SQLITE_OK) {
+		if (!Execute(_handle, "DELETE FROM search_hidden")
+			|| !insertExpired(false)) {
 			return std::nullopt;
+		}
+		if (!insertHidden(hidden) || !insertHidden(pendingHidden)) {
+			return std::nullopt;
+		}
+		if (!_inTransaction) {
+			_searchHiddenReady = true;
+			_searchPendingHidden.assign(
+				pendingHidden.begin(),
+				pendingHidden.end());
 		}
 	}
 	auto result = SearchPage();

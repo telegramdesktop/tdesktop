@@ -443,21 +443,45 @@ auto Account::searchSecretChatMessages(
 		int64 below,
 		int limit,
 		TimeId now,
-		std::vector<int64> hidden)
+		std::span<const int64> hidden)
 -> std::optional<details::SecretChatDatabase::SearchPage> {
 	const auto db = secretChatDatabase();
 	if (!db || !loadSecretChatDeletions()) {
 		return std::nullopt;
 	}
+	auto &pending = _secretChatPendingHidden.try_emplace(id).first->second;
+	auto index = size_t(0);
+	auto valid = true;
 	for (const auto &op : _secretChatDeletions.operations) {
 		if (op.request.chatId == id.bare) {
-			for (const auto &target : op.request.targets) {
-				hidden.push_back(target.msgId);
+			valid = valid
+				&& index < pending.tokens.size()
+				&& pending.tokens[index] == op.request.token
+				&& pending.targetCounts[index] == op.request.targets.size();
+			++index;
+		}
+	}
+	if (!valid || index != pending.tokens.size()) {
+		pending = {};
+		for (const auto &op : _secretChatDeletions.operations) {
+			if (op.request.chatId == id.bare) {
+				pending.tokens.push_back(op.request.token);
+				pending.targetCounts.push_back(op.request.targets.size());
+				for (const auto &target : op.request.targets) {
+					pending.ids.push_back(target.msgId);
+				}
 			}
 		}
 	}
 	return db->searchMessages(
-		id.bare, query, below, limit, now, hidden, searchOwner);
+		id.bare,
+		query,
+		below,
+		limit,
+		now,
+		hidden,
+		pending.ids,
+		searchOwner);
 }
 
 void Account::releaseSecretChatSearch(const void *searchOwner) {

@@ -34,15 +34,15 @@ Chat::SearchResult Chat::searchLocal(
 	}
 	auto folded = Search::Fold(trimmed);
 	const auto wipe = gsl::finally([&] { WipeAndClear(folded); });
+	const auto now = base::unixtime::now();
 	if (!_searchQuery || *_searchQuery != folded) {
 		invalidateSearchCache();
 		_searchQuery = std::make_shared<QString>(std::move(folded));
-	}
-	const auto now = base::unixtime::now();
-	auto hidden = std::vector<int64>();
-	for (const auto &record : _history) {
-		if (!Searchable(record, now)) {
-			hidden.push_back(record.msgId);
+		_searchHidden.clear();
+		for (const auto &record : _history) {
+			if (!Searchable(record, now)) {
+				_searchHidden.push_back(record.msgId);
+			}
 		}
 	}
 	return session().local().searchSecretChatMessages(
@@ -52,11 +52,12 @@ Chat::SearchResult Chat::searchLocal(
 		below.bare,
 		limit,
 		now,
-		std::move(hidden)
+		std::span<const int64>(_searchHidden)
 	).value_or(SearchResult());
 }
 
 void Chat::invalidateSearchCache() {
+	_searchHidden = std::vector<int64>();
 	if (_searchQuery) {
 		WipeAndClear(*_searchQuery);
 		_searchQuery.reset();

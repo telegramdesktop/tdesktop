@@ -104,6 +104,7 @@ public:
 		int limit,
 		qint32 now,
 		std::span<const qint64> hidden,
+		std::span<const qint64> pendingHidden,
 		const void *searchOwner = nullptr);
 	void releaseSearch(const void *searchOwner);
 	[[nodiscard]] std::optional<QByteArray> get(
@@ -151,6 +152,8 @@ private:
 	const void *_searchOwner = nullptr;
 	std::weak_ptr<const QString> _searchQuery;
 	QByteArray _searchGeneration;
+	std::vector<qint64> _searchPendingHidden;
+	bool _searchHiddenReady = false;
 	quint64 _searchChat = 0;
 	tdesktop_sqlite3 *const _handle;
 	QByteArray _contentKey;

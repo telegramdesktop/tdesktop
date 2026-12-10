@@ -517,6 +517,7 @@ private:
 	bool _scrubbing = false;
 
 	std::shared_ptr<QString> _searchQuery;
+	std::vector<int64> _searchHidden;
 
 
 	base::flat_map<int64, PendingUpload> _pendingUploads;
