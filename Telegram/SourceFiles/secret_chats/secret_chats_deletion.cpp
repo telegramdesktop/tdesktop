@@ -145,7 +145,7 @@ void Instance::retryDeletions() {
 		}
 	}
 	advanced |= deliverDeletionActions();
-	retryDeferredInbound();
+	advanced |= retryDeferredInbound();
 	advanced |= retryRefusedInbound();
 	_retryingDeletions = false;
 	_deletionRetryDelay = advanced

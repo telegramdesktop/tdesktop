@@ -368,6 +368,14 @@ void Instance::scheduleUnknownKeyReplay(SecretChatId id) {
 }
 
 void Instance::replayDeferredInbound(SecretChatId id) {
+	auto budget = kDeferredReplayBatch;
+	replayDeferredInbound(id, budget);
+}
+
+void Instance::replayDeferredInbound(SecretChatId id, int &budget) {
+	if (budget <= 0) {
+		return;
+	}
 	if (!_replayingDeferred.insert(id).second) {
 		_replayDeferredAgain.insert(id);
 		return;
@@ -375,7 +383,7 @@ void Instance::replayDeferredInbound(SecretChatId id) {
 	const auto guard = gsl::finally([&] {
 		_replayingDeferred.remove(id);
 		if (_replayDeferredAgain.remove(id)) {
-			replayDeferredInbound(id);
+			replayDeferredInbound(id, budget);
 		}
 	});
 	auto &local = _session->local();
@@ -384,9 +392,10 @@ void Instance::replayDeferredInbound(SecretChatId id) {
 		_unknownKeyRetry.remove(id);
 		return;
 	}
-	const auto rows = local.deferredSecretMessages(
-		id,
-		kDeferredReplayBatch);
+	const auto limit = budget < kDeferredReplayBatch
+		? budget
+		: kDeferredReplayBatch;
+	const auto rows = local.deferredSecretMessages(id, limit);
 	if (!rows) {
 		scheduleDeferredInboundReplay(id);
 		return;
@@ -440,6 +449,10 @@ void Instance::replayDeferredInbound(SecretChatId id) {
 					.arg(id.bare));
 			return;
 		}
+		if (budget <= 0) {
+			break;
+		}
+		--budget;
 		const auto random = message.match([](const auto &data) {
 			return data.vrandom_id().v; });
 		const auto admission = DeliverEncrypted(chat, message);
@@ -458,20 +471,32 @@ void Instance::replayDeferredInbound(SecretChatId id) {
 	if (keptUnknownKey) {
 		_deferredInboundRetry.remove(id);
 		scheduleUnknownKeyReplay(id);
-	} else if (rows->size() < kDeferredReplayBatch) {
+	} else if (rows->size() < limit) {
 		_deferredInboundRetry.remove(id);
 		_unknownKeyRetry.remove(id);
 	}
 }
 
-void Instance::retryDeferredInbound() {
+bool Instance::retryDeferredInbound() {
 	auto ids = base::flat_set<SecretChatId>(_deferredInboundRetry);
 	for (const auto id : _unknownKeyRetry) {
 		ids.insert(id);
 	}
+	constexpr auto kReplayPassBudget = 256;
+	auto budget = kReplayPassBudget;
+	auto advanced = false;
 	for (const auto id : ids) {
-		replayDeferredInbound(id);
+		if (budget <= 0) {
+			break;
+		}
+		const auto before = budget;
+		replayDeferredInbound(id, budget);
+		if (budget == before) {
+			--budget;
+		}
+		advanced = true;
 	}
+	return advanced;
 }
 
 void Instance::checkQtsGap() {
