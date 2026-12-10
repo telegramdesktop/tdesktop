@@ -1326,7 +1326,9 @@ void ChatWidget::subscribeToTopic() {
 
 void ChatWidget::closeCurrent() {
 	const auto thread = controller()->windowId().chat();
-	if ((_sublist && thread == _sublist) || (_topic && thread == _topic)) {
+	if ((_sublist && thread == _sublist)
+		|| (_topic && thread == _topic)
+		|| (thread == _history.get() && mode() == Mode::History)) {
 		Core::App().closeWindow(&controller()->window());
 	} else {
 		controller()->showBackFromStack(Window::SectionShow(
