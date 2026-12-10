@@ -23,6 +23,7 @@ details::SecretChatDatabase *Account::secretChatDatabase() {
 			"secret-chats-database");
 		const auto established = generation.has_value();
 		if (established && !QFile::exists(path)) {
+			_secretChatDatabaseVersionUnsupported = true;
 			return nullptr;
 		}
 		auto key = _secretChatMaster->subkey(

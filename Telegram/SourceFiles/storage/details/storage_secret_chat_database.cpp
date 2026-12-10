@@ -369,8 +369,13 @@ auto SecretChatDatabase::Open(
 		directory).filePath(
 		file.fileName()).toUtf8();
 	const auto witness = resolved + ".anchor";
-	if ((!file.exists() && QFile::exists(QString::fromUtf8(witness)))
-		|| QFileInfo(QString::fromUtf8(witness)).isSymLink()) {
+	if (!file.exists() && QFile::exists(QString::fromUtf8(witness))) {
+		if (unsupportedVersion) {
+			*unsupportedVersion = true;
+		}
+		return nullptr;
+	}
+	if (QFileInfo(QString::fromUtf8(witness)).isSymLink()) {
 		return nullptr;
 	}
 	const auto opened = tdesktop_sqlite3_open_v2(
@@ -418,6 +423,9 @@ auto SecretChatDatabase::Open(
 	const auto schema = Scalar(handle, "PRAGMA main.user_version");
 	if ((schema >= 3 && schema <= 8)
 		&& !QFile::exists(QString::fromUtf8(witness))) {
+		if (unsupportedVersion) {
+			*unsupportedVersion = true;
+		}
 		LOG(
 			("SecretChats Error: the database generation witness "
 				"is missing."));
@@ -466,15 +474,23 @@ auto SecretChatDatabase::Open(
 		return nullptr;
 	}
 	const auto valid = [&](int version) {
-		return Scalar(
+		const auto witnessMatches = Scalar(
 			handle,
-			"PRAGMA witness.user_version") == version
-			&& GenerationsMatch(handle)
-			&& ContentMatches(
-				handle,
-				result->_contentKey,
-				version >= 6,
-				version == 8)
+			"PRAGMA witness.user_version") == version;
+		const auto generationsMatch = GenerationsMatch(handle);
+		const auto contentMatches = ContentMatches(
+			handle,
+			result->_contentKey,
+			version >= 6,
+			version == 8);
+		if (!witnessMatches || !generationsMatch || !contentMatches) {
+			if (unsupportedVersion) {
+				*unsupportedVersion = true;
+			}
+		}
+		return witnessMatches
+			&& generationsMatch
+			&& contentMatches
 			&& bool(
 				Prepare(
 				handle,
