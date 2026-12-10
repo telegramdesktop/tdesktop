@@ -82,10 +82,8 @@ enum class FileType {
 	auto buffer = QBuffer(&data);
 	auto file = QFile(path);
 	auto device = data.isEmpty() ? static_cast<QIODevice*>(&file) : &buffer;
-	auto reader = QImageReader(device);
-	if (Images::IsSvgFormat(reader.format())) {
-		return QImage();
-	}
+	auto reader = QImageReader(device, Images::DetectFormat(device));
+	reader.setAutoDetectImageFormat(false);
 	const auto size = reader.size();
 	if (!reader.canRead()
 		|| (size.width() * size.height() > kReadAreaLimit)) {

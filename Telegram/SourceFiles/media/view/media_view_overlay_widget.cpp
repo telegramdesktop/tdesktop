@@ -3097,7 +3097,7 @@ bool OverlayWidget::radialAnimationCallback(crl::time now) {
 			auto &location = _document->location(true);
 			if (location.accessEnable()) {
 				if (_document->isTheme()
-					|| QImageReader(location.name()).canRead()) {
+					|| !Images::DetectFormat(location.name()).isEmpty()) {
 					redisplayContent();
 				}
 				location.accessDisable();

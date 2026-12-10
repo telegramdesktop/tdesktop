@@ -20,6 +20,7 @@ struct GeoPointLocation;
 #include <QtCore/QTimeZone>
 #include <QtCore/QRegularExpression>
 #include <QtGui/QImageReader>
+#include <range/v3/algorithm/contains.hpp>
 #include <range/v3/algorithm/max_element.hpp>
 #include <range/v3/view/all.hpp>
 #include <range/v3/view/transform.hpp>
@@ -1911,9 +1912,19 @@ StoriesSlice ParseStoriesSlice(
 	return result;
 }
 
-bool IsSvgFormat(const QByteArray &format) {
-	const auto lower = format.toLower();
-	return (lower == "svg") || (lower == "svgz");
+bool IsSupportedFormat(const QByteArray &format) {
+	static const auto kFormats = std::array{
+		"jpeg"_q,
+		"webp"_q,
+		"png"_q,
+		"gif"_q,
+		"bmp"_q,
+		"avif"_q,
+		"heif"_q,
+		"jxl"_q,
+		"qoi"_q,
+	};
+	return ranges::contains(kFormats, format.toLower());
 }
 
 std::pair<QString, QSize> WriteImageThumb(
@@ -1928,7 +1939,7 @@ std::pair<QString, QSize> WriteImageThumb(
 	}
 	const auto path = basePath + largePath;
 	QImageReader reader(path);
-	if (!reader.canRead() || IsSvgFormat(reader.format())) {
+	if (!reader.canRead() || !IsSupportedFormat(reader.format())) {
 		return {};
 	}
 	const auto size = reader.size();

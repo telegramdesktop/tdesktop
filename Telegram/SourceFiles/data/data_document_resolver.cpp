@@ -183,7 +183,7 @@ ImageOpenCheck CheckImageOpenInApp(
 		result.source = ImageOpenSource::Location;
 		result.mime = Core::MimeTypeForFile(QFileInfo(path)).name();
 		if (result.mime.startsWith(mime)) {
-			result.readable = QImageReader(path).canRead();
+			result.readable = !Images::DetectFormat(path).isEmpty();
 			result.openInApp = result.readable;
 		}
 		if (!result.openInApp) {
@@ -195,7 +195,7 @@ ImageOpenCheck CheckImageOpenInApp(
 		auto buffer = QBuffer(&bytes);
 		result.source = ImageOpenSource::Bytes;
 		result.mime = document->mimeString();
-		result.readable = QImageReader(&buffer).canRead();
+		result.readable = !Images::DetectFormat(&buffer).isEmpty();
 		result.openInApp = result.readable;
 	}
 	return result;
