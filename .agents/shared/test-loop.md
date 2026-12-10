@@ -1052,8 +1052,9 @@ command, environment, exit-code, log, artifact and control evidence.
     negative, `inf`, `nan`), or the flag on any other host, is refused before SETUP with nothing
     created, as a malformed `--env` value is. What it reads: the processes whose path is `EXE` (the
     same `Win32_Process` `ExecutablePath` query as the straggler kills), each with its creation
-    time from one `NtQuerySystemInformation` process snapshot, the host load gate's reader (a pid
-    the query lists but the snapshot no longer does is left out of that reading). The first
+    time from the `NtQuerySystemInformation` process snapshots, the host load gate's reader, taken
+    right before and after the query (a pid without the same creation time in both is left out of
+    that reading, after the query runs once more). The first
     reading comes at the exit, where the post-exit kill runs without the flag; each next one
     follows a pause of at most half a second, and a reading takes about half a second, so they come
     about once a second. A process that started after the launch (its creation time is later

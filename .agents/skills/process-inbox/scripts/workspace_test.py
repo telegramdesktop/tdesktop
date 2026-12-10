@@ -2757,6 +2757,10 @@ class FakeClock:
 		self.now += seconds
 
 
+def unix_filetime(seconds):
+	return workspace.FILETIME_UNIX_EPOCH_SECONDS * 10**7 + round(seconds * 10**7)
+
+
 def fake_host_load_monitor(hold=2.0, bound=30.0, background_exe=None):
 	with (
 		mock.patch.object(
@@ -4866,7 +4870,7 @@ class MechanicsTest(unittest.TestCase):
 		clock.now = 1010.0
 		reads = []
 
-		def starts(path):
+		def identities(path):
 			reads.append(path)
 			listed = {}
 			if clock.now <= 1010.5:
@@ -4875,15 +4879,27 @@ class MechanicsTest(unittest.TestCase):
 				listed[21] = 1009.8
 			if clock.now >= 1011.0:
 				listed[22] = 1010.6
-			return listed
+			return [
+				{
+					"pid": pid,
+					"created": unix_filetime(started),
+					"reason": "exact-checkout-executable",
+				}
+				for pid, started in listed.items()
+			], set(listed)
 
 		with (
 			mock.patch.object(
-				workspace, "executable_process_starts", side_effect=starts,
+				workspace, "executable_process_identities", side_effect=identities,
 			),
 			mock.patch.object(
-				workspace, "kill_process_ids", side_effect=list,
-			) as kill_ids,
+				workspace,
+				"terminate_process_ids",
+				side_effect=lambda processes: [
+					{**process, "stopped": True, "error": None}
+					for process in processes
+				],
+			) as terminate,
 			mock.patch.object(
 				workspace, "kill_processes_with_executable", return_value=[22],
 			) as kill,
@@ -4892,7 +4908,13 @@ class MechanicsTest(unittest.TestCase):
 				exe, 1000.0, 1010.0, 3.0, clock=clock, sleep=clock.sleep,
 			)
 		self.assertEqual(stragglers, [11])
-		self.assertEqual(kill_ids.call_args_list, [mock.call([11])])
+		self.assertEqual(
+			[
+				[process["pid"] for process in call.args[0]]
+				for call in terminate.call_args_list
+			],
+			[[11]],
+		)
 		self.assertEqual(kill.call_args_list, [mock.call(exe)])
 		self.assertEqual(report, {
 			"bound_seconds": 3.0,
@@ -4904,6 +4926,101 @@ class MechanicsTest(unittest.TestCase):
 		})
 		self.assertEqual(reads, [exe] * 7)
 		self.assertEqual(clock.sleeps, [workspace.RELAUNCH_POLL_INTERVAL] * 6)
+
+	def test_test_run_and_test_cleanup_stop_no_reused_pid(self):
+		exe = Path("/synthetic/out/Debug/Telegram.exe")
+
+		def stops(found, reused, act):
+			listed = dict(found)
+			at_stop = {**found, **reused}
+			bare = []
+
+			def process_times(handle, creation, *others):
+				creation.dwHighDateTime = at_stop[handle] >> 32
+				creation.dwLowDateTime = at_stop[handle] & 0xFFFFFFFF
+				return 1
+
+			def terminate(handle, code):
+				listed.pop(handle)
+				return 1
+
+			def run(argv, **kwargs):
+				self.assertEqual(argv[:2], ["taskkill", "/PID"])
+				bare.append(int(argv[2]))
+				return subprocess.CompletedProcess(argv, 0, "", "")
+
+			kernel32 = SimpleNamespace(
+				OpenProcess=mock.Mock(side_effect=lambda access, inherit, pid: pid),
+				GetProcessTimes=mock.Mock(side_effect=process_times),
+				TerminateProcess=mock.Mock(side_effect=terminate),
+				CloseHandle=mock.Mock(return_value=1),
+			)
+			with (
+				mock.patch.object(workspace.sys, "platform", "win32"),
+				mock.patch.object(
+					workspace,
+					"processes_with_executable",
+					side_effect=lambda path: list(listed),
+				),
+				mock.patch.object(
+					workspace,
+					"windows_process_snapshot",
+					side_effect=lambda size: (size, {
+						pid: {"created": created} for pid, created in listed.items()
+					}),
+				),
+				mock.patch.object(workspace.subprocess, "run", side_effect=run),
+				mock.patch.object(
+					workspace.os,
+					"kill",
+					side_effect=lambda pid, number: bare.append(pid),
+				),
+				mock.patch.object(
+					ctypes, "WinDLL", create=True, return_value=kernel32,
+				),
+			):
+				result = act()
+			self.assertEqual(bare, [])
+			return result, kernel32
+
+		reused = {202: unix_filetime(1005.0)}
+		cleanup, kernel32 = stops(
+			{101: unix_filetime(990.0), 202: unix_filetime(995.0)},
+			reused,
+			lambda: run_command(
+				workspace.command_test_cleanup, exe=str(exe), delete_exe=False,
+			),
+		)
+		self.assertEqual(cleanup["killed"], [101])
+		self.assertEqual(
+			kernel32.TerminateProcess.call_args_list, [mock.call(101, 1)],
+		)
+
+		clock = FakeClock()
+		clock.now = 1010.0
+		(stragglers, report), kernel32 = stops(
+			{
+				101: unix_filetime(990.0),
+				202: unix_filetime(995.0),
+				303: unix_filetime(1010.5),
+			},
+			reused,
+			lambda: workspace.keep_relaunched_clients(
+				exe, 1000.0, 1010.0, 1.0, clock=clock, sleep=clock.sleep,
+			),
+		)
+		self.assertEqual(stragglers, [101])
+		self.assertEqual(report, {
+			"bound_seconds": 1.0,
+			"clients": [
+				{"exited_by_itself": False, "pid": 303, "started_seconds": 0.5},
+			],
+			"ended_at_bound": [303],
+		})
+		self.assertEqual(
+			kernel32.TerminateProcess.call_args_list,
+			[mock.call(101, 1), mock.call(303, 1)],
+		)
 
 	def test_test_run_refuses_a_bad_or_unsupported_keep_relaunched(self):
 		self.assertIsNone(workspace.relaunch_unsupported_reason(platform="win32"))
@@ -4976,7 +5093,7 @@ class MechanicsTest(unittest.TestCase):
 						workspace, "kill_processes_with_executable", side_effect=kill,
 					),
 					mock.patch.object(
-						workspace, "executable_process_starts", side_effect=starts,
+						workspace, "executable_process_identities", side_effect=starts,
 					),
 					self.assertRaises(expected) as raised,
 				):

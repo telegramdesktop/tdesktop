@@ -4294,22 +4294,22 @@ def kill_process_ids(pids):
 	killed = []
 	for pid in pids:
 		try:
-			if sys.platform == "win32":
-				subprocess.run(
-					["taskkill", "/PID", str(pid), "/F"],
-					stdout=subprocess.PIPE,
-					stderr=subprocess.PIPE,
-				)
-			else:
-				os.kill(pid, signal.SIGKILL)
+			os.kill(pid, signal.SIGKILL)
 			killed.append(pid)
-		except (OSError, subprocess.SubprocessError):
+		except OSError:
 			continue
 	return killed
 
 
 def kill_processes_with_executable(exe):
-	return kill_process_ids(processes_with_executable(exe))
+	if sys.platform != "win32":
+		return kill_process_ids(processes_with_executable(exe))
+	identities, _ = executable_process_identities(exe)
+	return [
+		process["pid"]
+		for process in terminate_process_ids(identities)
+		if process["stopped"]
+	]
 
 
 @contextlib.contextmanager
@@ -4624,16 +4624,6 @@ def windows_process_snapshot(size):
 	if not records:
 		raise OSError("process snapshot listed no process")
 	return size, records
-
-
-def executable_process_starts(exe):
-	pids = processes_with_executable(exe)
-	_, records = windows_process_snapshot(HOST_LOAD_SNAPSHOT_SIZE)
-	return {
-		pid: records[pid]["created"] / 10**7 - FILETIME_UNIX_EPOCH_SECONDS
-		for pid in pids
-		if pid in records
-	}
 
 
 def macos_system_library():
@@ -6390,13 +6380,19 @@ def keep_relaunched_clients(
 	stragglers = []
 	while True:
 		old = []
-		for pid, started in executable_process_starts(exe).items():
+		identities, _ = executable_process_identities(exe)
+		for process in identities:
+			started = process["created"] / 10**7 - FILETIME_UNIX_EPOCH_SECONDS
 			if started > launched_at:
-				kept.add((pid, started))
-			elif pid not in stragglers:
-				old.append(pid)
+				kept.add((process["pid"], started))
+			elif process["pid"] not in stragglers:
+				old.append(process)
 		if old:
-			stragglers.extend(kill_process_ids(old))
+			stragglers.extend(
+				process["pid"]
+				for process in terminate_process_ids(old)
+				if process["stopped"]
+			)
 		remaining = exited_at + bound - clock()
 		if remaining <= 0:
 			break
