@@ -219,7 +219,7 @@ public:
 	}
 
 private:
-	void evictFileSecret(uint64 fileId);
+	void evictFileSecret(uint64 fileId) const;
 
 	void start();
 	friend struct Core::SecretChatsSelftests::Access;
@@ -279,8 +279,8 @@ private:
 	};
 	base::flat_map<uint64, RegisteredFile> _registeredFiles;
 	std::deque<uint64> _registeredFileOrder;
-	base::flat_map<uint64, FileSecret> _fileSecrets;
-	std::deque<uint64> _fileSecretOrder;
+	mutable base::flat_map<uint64, FileSecret> _fileSecrets;
+	mutable std::deque<uint64> _fileSecretOrder;
 
 	std::vector<
 		std::unique_ptr<

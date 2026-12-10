@@ -126,6 +126,8 @@ bool Instance::registerFileSecret(
 	if (_fileSecrets.contains(localId)) {
 		WipeAndClear(secret.key);
 		WipeAndClear(secret.iv);
+		std::erase(_fileSecretOrder, localId);
+		_fileSecretOrder.push_back(localId);
 	} else {
 		if (_fileSecrets.size() == kMaxResidentFileSecrets) {
 			evictFileSecret(_fileSecretOrder.front());
@@ -207,7 +209,10 @@ std::optional<FileSecret> Instance::fileSecret(uint64 fileId) const {
 		return std::nullopt;
 	}
 	if (const auto i = _fileSecrets.find(fileId); i != end(_fileSecrets)) {
-		return i->second;
+		const auto result = i->second;
+		std::erase(_fileSecretOrder, fileId);
+		_fileSecretOrder.push_back(fileId);
+		return result;
 	}
 	const auto &bound = _registeredFiles.find(fileId)->second;
 	const auto chat = chatByRawId(rawIdFromSecretChatId(bound.chatId));
@@ -218,6 +223,14 @@ std::optional<FileSecret> Instance::fileSecret(uint64 fileId) const {
 		WipeAndClear(result->key);
 		WipeAndClear(result->iv);
 		return std::nullopt;
+	}
+	if (result) {
+		while (_fileSecrets.size() >= kMaxResidentFileSecrets
+			&& !_fileSecretOrder.empty()) {
+			evictFileSecret(_fileSecretOrder.front());
+		}
+		_fileSecrets.emplace(fileId, *result);
+		_fileSecretOrder.push_back(fileId);
 	}
 	return result;
 }
@@ -240,7 +253,7 @@ void Instance::releaseFileSecret(uint64 fileId) {
 	_session->data().removeSecretPhoto(fileId);
 }
 
-void Instance::evictFileSecret(uint64 fileId) {
+void Instance::evictFileSecret(uint64 fileId) const {
 	const auto i = _fileSecrets.find(fileId);
 	if (i != end(_fileSecrets)) {
 		WipeAndClear(i->second.key);
