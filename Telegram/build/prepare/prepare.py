@@ -530,7 +530,7 @@ if customRunCommand:
 stage('patches', """
     git clone https://github.com/desktop-app/patches.git
     cd patches
-    git checkout e344ba2f93af98e41173226a12911a25f7196488
+    git checkout 66f525c8bb26f138646b2e10eb90866dd9cc06b9
 mac:
     sed -i '' "s/10.13/$MACOSX_DEPLOYMENT_TARGET/g" macos_meson_*.txt
     git clone https://github.com/desktop-app/qt6_highsierra_patches.git qt6_highsierra
@@ -778,6 +778,12 @@ mac:
 common:
     tar -xzf opus.tar.gz --strip-components=1
     cmake -E rm opus.tar.gz
+depends:patches/opus/*.patch
+win:
+    SET "GIT_CEILING_DIRECTORIES=%LIBS_DIR%"
+    for /f "delims=" %%i in ('dir /b /a-d /on ..\\patches\\opus\\*.patch') do (git apply "..\\patches\\opus\\%%i" || exit /b 1)
+mac:
+    find ../patches/opus -type f -name '*.patch' -print0 | sort -z | GIT_CEILING_DIRECTORIES="$(dirname "$PWD")" xargs -0 git apply
 win32_win64:
     SET "CFLAGS=/DUSE_WEIGHTS_FILE"
 winarm:

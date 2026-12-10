@@ -167,7 +167,7 @@ parts:
   patches:
     source: https://github.com/desktop-app/patches.git
     source-depth: 1
-    source-commit: e344ba2f93af98e41173226a12911a25f7196488
+    source-commit: 66f525c8bb26f138646b2e10eb90866dd9cc06b9
     plugin: nil
     override-pull: |
       craftctl default
@@ -423,6 +423,12 @@ parts:
   opus:
     source: https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz
     source-checksum: sha256/6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1
+    after: [patches]
+    override-pull: |
+      craftctl default
+      for patch in "$CRAFT_STAGE"/patches/opus/*.patch; do
+        patch -d "$CRAFT_PART_SRC" -p1 < "$patch"
+      done
     plugin: autotools
     build-environment:
       - CFLAGS: ${CFLAGS:+$CFLAGS }-O2 -DUSE_WEIGHTS_FILE

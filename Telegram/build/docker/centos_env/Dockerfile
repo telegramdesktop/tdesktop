@@ -195,7 +195,7 @@ RUN <<EOF
 git init patches
 cd patches
 git remote add origin https://github.com/desktop-app/patches.git
-git fetch --depth=1 origin e344ba2f93af98e41173226a12911a25f7196488
+git fetch --depth=1 origin 66f525c8bb26f138646b2e10eb90866dd9cc06b9
 git reset --hard FETCH_HEAD
 rm -rf .git
 EOF
@@ -283,12 +283,13 @@ cd ..
 rm -rf mozjpeg
 EOF
 
-FROM builder AS opus
+FROM patches AS opus
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
 curl -sSL -o opus.tar.gz https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz
 echo "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1  opus.tar.gz" | sha256sum -c -
 tar -xzf opus.tar.gz
 cd opus-1.6.1
+find ../patches/opus -type f -name '*.patch' -print0 | sort -z | xargs -r0 git apply
 CFLAGS="$CFLAGS -DUSE_WEIGHTS_FILE" cmake -B build . -DOPUS_DRED=ON
 cmake --build build
 DESTDIR=/usr/src/opus-cache cmake --install build
