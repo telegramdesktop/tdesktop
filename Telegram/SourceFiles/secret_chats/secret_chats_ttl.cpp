@@ -15,6 +15,11 @@ namespace SecretChats {
 bool RecordAlive(const HistoryRecord &record) {
 	return !ExpiredAt(record.destroyAt, base::unixtime::now());
 }
+namespace {
+
+constexpr auto kMaxExpiredBatch = std::size_t{ 256 };
+
+} // namespace
 
 bool Chat::recordAccessible(MsgId msgId) const {
 	if (session().local().secretChatRecordDenied(id(), msgId.bare)) {
@@ -29,21 +34,27 @@ bool Chat::recordAccessible(MsgId msgId) const {
 
 std::vector<int> Chat::expiredRecordIndexes(TimeId now) {
 	auto result = std::vector<int>();
+	auto expired = std::vector<int64>();
 	const auto ids = session().local().expiredSecretChatMessageIds(
 		id(),
 		now);
 	if (ids) {
-		result.reserve(ids->size());
+		expired.reserve(std::min(ids->size(), kMaxExpiredBatch));
 		for (const auto msgId : *ids) {
-			(void)ensureHead(msgId);
-		}
-		for (const auto msgId : *ids) {
-			const auto index = recordIndexByMsgId(MsgId(msgId));
-			if (index < int(_history.size())
+			const auto index = ensureHead(msgId);
+			if (index >= 0
 				&& _history[index].msgId == msgId
-				&& ExpiredAt(
-					_history[index].destroyAt,
-					now)) {
+				&& ExpiredAt(_history[index].destroyAt, now)) {
+				expired.push_back(msgId);
+				if (expired.size() == kMaxExpiredBatch) {
+					break;
+				}
+			}
+		}
+		result.reserve(expired.size());
+		for (const auto msgId : expired) {
+			const auto index = ensureHead(msgId);
+			if (index >= 0) {
 				result.push_back(index);
 			}
 		}
@@ -52,6 +63,9 @@ std::vector<int> Chat::expiredRecordIndexes(TimeId now) {
 		for (auto i = 0; i != int(_history.size()); ++i) {
 			if (ExpiredAt(_history[i].destroyAt, now)) {
 				result.push_back(i);
+				if (result.size() == kMaxExpiredBatch) {
+					break;
+				}
 			}
 		}
 	}
@@ -137,6 +151,15 @@ void Chat::destroyExpiredRecords() {
 	_windowHi = keptInside ? keptBefore + keptInside - 1 : -1;
 	ensurePreviewMaterialized();
 	applyHistoryCounts();
+	if (indexes.size() == kMaxExpiredBatch) {
+		_ttlTimer.cancel();
+		crl::on_main([weak = base::make_weak(this)] {
+			if (weak) {
+				weak->destroyExpiredRecords();
+			}
+		});
+		return;
+	}
 	scheduleTtlCheck();
 }
 
