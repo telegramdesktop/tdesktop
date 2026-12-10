@@ -27,13 +27,11 @@ Storage::DeletionResult Chat::deleteMessages(
 			targets.push_back(DeletionTargetFor(record));
 		}
 	}
-	for (const auto &pending : session().local().secretChatDeletions(
-		id())) {
-		for (const auto &target : pending.targets) {
-			if (ranges::contains(msgIds, target.msgId)) {
-				targets.push_back(target);
-			}
-		}
+	for (const auto &target : session().local().secretChatDeletionTargets(
+		id(),
+		msgIds,
+		{})) {
+		targets.push_back(target);
 	}
 	return deleteRecords(
 		std::move(targets),
@@ -45,13 +43,6 @@ Storage::DeletionResult Chat::applyDeleteMessages(
 		const QVector<MTPlong> &randomIds,
 		Storage::details::InboundDeletionWitness witness) {
 	auto targets = std::vector<Storage::details::DeletionTarget>();
-	const auto matches = [&](uint64 randomId) {
-		return ranges::any_of(
-			randomIds,
-			[&](const auto &id) {
-			return uint64(id.v) == randomId;
-		});
-	};
 	for (const auto &randomId : randomIds) {
 		if (!randomId.v) {
 			continue;
@@ -70,13 +61,17 @@ Storage::DeletionResult Chat::applyDeleteMessages(
 			}
 		}
 	}
-	for (const auto &pending : session().local().secretChatDeletions(
-		id())) {
-		for (const auto &target : pending.targets) {
-			if (matches(target.randomId)) {
-				targets.push_back(target);
-			}
+	auto wantedRandomIds = std::vector<quint64>();
+	for (const auto &randomId : randomIds) {
+		if (randomId.v) {
+			wantedRandomIds.push_back(uint64(randomId.v));
 		}
+	}
+	for (const auto &target : session().local().secretChatDeletionTargets(
+		id(),
+		{},
+		wantedRandomIds)) {
+		targets.push_back(target);
 	}
 	return deleteRecords(
 		std::move(targets),

@@ -1,3 +1,4 @@
+#include "base/flat_set.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_store.h"
 #include "storage/details/storage_secret_chat_database.h"
@@ -512,12 +513,29 @@ bool Account::secretChatRecordDenied(SecretChatId id, int64 msgId) {
 	return false;
 }
 
-std::vector<details::PendingDeletion> Account::secretChatDeletions(
-		SecretChatId id) const {
-	auto result = std::vector<details::PendingDeletion>();
+std::vector<details::DeletionTarget> Account::secretChatDeletionTargets(
+		SecretChatId id,
+		const std::vector<int64> &msgIds,
+		const std::vector<quint64> &randomIds) const {
+	auto result = std::vector<details::DeletionTarget>();
+	if (msgIds.empty() && randomIds.empty()) {
+		return result;
+	}
+	const auto wantedMsgIds = base::flat_set<int64>(
+		msgIds.begin(),
+		msgIds.end());
+	const auto wantedRandomIds = base::flat_set<quint64>(
+		randomIds.begin(),
+		randomIds.end());
 	for (const auto &op : _secretChatDeletions.operations) {
-		if (op.request.chatId == id.bare) {
-			result.push_back(op.request);
+		if (op.request.chatId != id.bare) {
+			continue;
+		}
+		for (const auto &target : op.request.targets) {
+			if (wantedMsgIds.contains(target.msgId)
+				|| wantedRandomIds.contains(target.randomId)) {
+				result.push_back(target);
+			}
 		}
 	}
 	return result;

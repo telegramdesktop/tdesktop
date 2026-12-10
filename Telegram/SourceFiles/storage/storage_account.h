@@ -392,9 +392,11 @@ public:
 	[[nodiscard]] bool secretChatRecordDenied(
 		SecretChatId id,
 		int64 msgId);
-	[[nodiscard]] std::vector<
-		details::PendingDeletion> secretChatDeletions(
-		SecretChatId id) const;
+	[[nodiscard]] auto secretChatDeletionTargets(
+		SecretChatId id,
+		const std::vector<int64> &msgIds,
+		const std::vector<quint64> &randomIds) const
+	-> std::vector<details::DeletionTarget>;
 	[[nodiscard]] bool removeSecretChatHistoryRecords(
 		SecretChatId id,
 		const std::vector<int64> &msgIds);
