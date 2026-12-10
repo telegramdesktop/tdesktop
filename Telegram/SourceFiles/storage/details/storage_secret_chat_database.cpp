@@ -8,6 +8,7 @@
 #include "storage/details/storage_secret_chat_database_heads.h"
 #include "storage/details/storage_secret_chat_database_inbound.h"
 #include "storage/details/storage_secret_chat_database_sql.h"
+#include "storage/details/storage_secret_chat_database_triggers.h"
 
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
@@ -278,7 +279,8 @@ void FoldContent(
 [[nodiscard]] std::optional<Digest> ScanContent(
 		tdesktop_sqlite3 *handle,
 		const QByteArray &key,
-		bool hasQueue) {
+		bool hasQueue,
+		bool hasSearch) {
 	auto sql
 		= "SELECT chat,kind,id,value FROM main.records WHERE kind<>"
 		+ QByteArray::number(int(Kind::Payload));
@@ -286,6 +288,12 @@ void FoldContent(
 		sql += " UNION ALL SELECT chat,10,id,"
 			"CAST(printf('%016llx',random_id)||value "
 			"AS BLOB) FROM deferred_inbound";
+	}
+	if (hasSearch) {
+		sql += " UNION ALL SELECT chat,11,id,CAST(msg AS BLOB)"
+			" FROM search_rows"
+			" UNION ALL SELECT 0,14,rowid,CAST(text AS BLOB)"
+			" FROM search_fts";
 	}
 	auto statement = Prepare(handle, sql.constData());
 	if (!statement) {
@@ -312,8 +320,10 @@ void FoldContent(
 
 [[nodiscard]] bool StoreContent(
 		tdesktop_sqlite3 *handle,
-		const QByteArray &key) {
-	const auto digest = ScanContent(handle, key, true);
+		const QByteArray &key,
+		bool hasQueue,
+		bool hasSearch) {
+	const auto digest = ScanContent(handle, key, hasQueue, hasSearch);
 	auto statement = Prepare(
 		handle,
 		"UPDATE witness.generation SET content=? WHERE id=1");
@@ -331,8 +341,9 @@ void FoldContent(
 [[nodiscard]] bool ContentMatches(
 		tdesktop_sqlite3 *handle,
 		const QByteArray &key,
-		bool hasQueue) {
-	const auto digest = ScanContent(handle, key, hasQueue);
+		bool hasQueue,
+		bool hasSearch) {
+	const auto digest = ScanContent(handle, key, hasQueue, hasSearch);
 	auto statement = Prepare(
 		handle,
 		"SELECT content FROM witness.generation WHERE id=1"
@@ -351,37 +362,6 @@ void FoldContent(
 			"witness."));
 	}
 	return match;
-}
-
-[[nodiscard]] bool InstallContentTriggers(tdesktop_sqlite3 *handle) {
-	return Execute(
-		handle,
-		"CREATE TEMP TRIGGER content_insert AFTER INSERT ON "
-			"main.records BEGIN"
-		" UPDATE witness.generation SET content=secret_chats_fold("
-		"content,new.chat,new.kind,new.id,new.value) WHERE id=1; END;"
-		"CREATE TEMP TRIGGER content_delete AFTER DELETE ON "
-			"main.records BEGIN"
-		" UPDATE witness.generation SET content=secret_chats_fold("
-		"content,old.chat,old.kind,old.id,old.value) WHERE id=1; END;"
-		"CREATE TEMP TRIGGER content_update AFTER UPDATE ON "
-			"main.records BEGIN"
-		" UPDATE witness.generation SET "
-			"content=secret_chats_fold(secret_chats_fold("
-		"content,old.chat,old.kind,old.id,old.value),"
-		"new.chat,new.kind,new.id,new.value) WHERE id=1; END;"
-		"CREATE TEMP TRIGGER inbound_insert AFTER "
-		"INSERT ON main.deferred_inbound BEGIN "
-		"UPDATE witness.generation SET "
-		"content=secret_chats_fold(content,new.chat,10,new.id,"
-		"CAST(printf('%016llx',new.random_id)||new.value "
-		"AS BLOB)) WHERE id=1; END;"
-		"CREATE TEMP TRIGGER inbound_delete AFTER "
-		"DELETE ON main.deferred_inbound BEGIN "
-		"UPDATE witness.generation SET "
-		"content=secret_chats_fold(content,old.chat,10,old.id,"
-		"CAST(printf('%016llx',old.random_id)||old.value "
-		"AS BLOB)) WHERE id=1; END;");
 }
 
 [[nodiscard]] bool GenerationsMatch(tdesktop_sqlite3 *handle) {
@@ -530,14 +510,14 @@ auto SecretChatDatabase::Open(
 		return nullptr;
 	}
 	const auto schema = Scalar(handle, "PRAGMA main.user_version");
-	if ((schema >= 3 && schema <= 7)
+	if ((schema >= 3 && schema <= 8)
 		&& !QFile::exists(QString::fromUtf8(witness))) {
 		LOG(
 			("SecretChats Error: the database generation witness "
 				"is missing."));
 		return nullptr;
 	}
-	if ((schema < 3 || schema > 7) && !(schema == 0 && allowCreate)) {
+	if ((schema < 3 || schema > 8) && !(schema == 0 && allowCreate)) {
 		if (unsupportedVersion) {
 			*unsupportedVersion = (schema > 0);
 		}
@@ -584,7 +564,11 @@ auto SecretChatDatabase::Open(
 			handle,
 			"PRAGMA witness.user_version") == version
 			&& GenerationsMatch(handle)
-			&& ContentMatches(handle, result->_contentKey, version >= 6)
+			&& ContentMatches(
+				handle,
+				result->_contentKey,
+				version >= 6,
+				version == 8)
 			&& bool(
 				Prepare(
 				handle,
@@ -624,9 +608,9 @@ auto SecretChatDatabase::Open(
 					"'history_head_ttl','history_head_uploads',"
 					"'history_head_read')") == 7);
 	};
-	if (schema == 7) {
-		if (!valid(7) || !InstallContentTriggers(handle)) {
-			LOG(("SecretChats Error: database schema 7 validation or "
+	if (schema == 8) {
+		if (!valid(8) || !InstallContentTriggers(handle, true)) {
+			LOG(("SecretChats Error: database schema 8 validation or "
 				"trigger installation failed."));
 			return nullptr;
 		}
@@ -636,24 +620,25 @@ auto SecretChatDatabase::Open(
 		return nullptr;
 	}
 	const auto current = Scalar(handle, "PRAGMA main.user_version");
-	if (current == 7) {
-		return valid(7)
-			&& InstallContentTriggers(handle)
+	if (current == 8) {
+		return valid(8)
+			&& InstallContentTriggers(handle, true)
 			&& Execute(handle, "COMMIT")
 				? std::move(result)
 				: nullptr;
 	}
-	if (current >= 3 && current <= 6) {
+	if (current >= 3 && current <= 7) {
 		const auto upgraded = valid(current)
 			&& (current >= 4 || Execute(handle, kCreateDeadlineIndex))
 			&& (current >= 5 || CreateHeadIndexes(handle))
 			&& (current >= 6 || CreateInboundQueue(handle))
-			&& InstallContentTriggers(handle)
 			&& (current >= 6 || MigrateInboundQueue(handle))
+			&& StoreContent(handle, result->_contentKey, true, true)
+			&& InstallContentTriggers(handle, true)
 			&& Execute(
 				handle,
-				"PRAGMA main.user_version=7; "
-				"PRAGMA witness.user_version=7;"
+				"PRAGMA main.user_version=8; "
+				"PRAGMA witness.user_version=8;"
 				"UPDATE main.generation SET stamp=randomblob(32) WHERE id=1;"
 				"UPDATE witness.generation SET stamp=(SELECT "
 				"stamp FROM main.generation WHERE id=1) WHERE id=1;")
@@ -704,14 +689,14 @@ auto SecretChatDatabase::Open(
 		"INSERT INTO main.generation VALUES(1,randomblob(32));"
 		"INSERT INTO witness.generation SELECT id,stamp,zeroblob(32) "
 			"FROM main.generation;"
-		"PRAGMA main.user_version=7; "
-				"PRAGMA witness.user_version=7;")
+		"PRAGMA main.user_version=8; "
+				"PRAGMA witness.user_version=8;")
 		&& CreateInboundQueue(handle)
-		&& StoreContent(handle, result->_contentKey)
+		&& StoreContent(handle, result->_contentKey, true, true)
 		&& Execute(handle, kCreateDeadlineIndex)
 		&& CreateHeadIndexes(handle)
-		&& valid(7)
-		&& InstallContentTriggers(handle)
+		&& valid(8)
+		&& InstallContentTriggers(handle, true)
 		&& Execute(handle, "COMMIT");
 	return initialized ? std::move(result) : nullptr;
 }
@@ -860,6 +845,41 @@ bool SecretChatDatabase::indexMessage(
 	const auto wipe = gsl::finally([&] { SecretChats::WipeAndClear(text); });
 	return transaction(
 		[&] {
+		auto existing = Prepare(
+			_handle,
+			"SELECT r.id,f.text FROM search_rows r "
+			"LEFT JOIN search_fts f ON f.rowid=r.id "
+			"WHERE r.chat=?1 AND r.msg=?2");
+		if (!existing
+			|| tdesktop_sqlite3_bind_int64(
+				existing.get(),
+				1,
+				chat) != SQLITE_OK
+			|| tdesktop_sqlite3_bind_int64(
+				existing.get(),
+				2,
+				id) != SQLITE_OK) {
+			return false;
+		}
+		auto rowid = qint64(0);
+		auto oldText = QByteArray();
+		auto hasOld = false;
+		const auto existingStep = tdesktop_sqlite3_step(existing.get());
+		if (existingStep == SQLITE_ROW) {
+			rowid = tdesktop_sqlite3_column_int64(existing.get(), 0);
+			hasOld = tdesktop_sqlite3_column_type(
+				existing.get(),
+				1) != SQLITE_NULL;
+			if (hasOld) {
+				oldText = Blob(existing, 1);
+			}
+			if (tdesktop_sqlite3_step(existing.get())
+				!= SQLITE_DONE) {
+				return false;
+			}
+		} else if (existingStep != SQLITE_DONE) {
+			return false;
+		}
 		auto map = Prepare(
 			_handle,
 			"INSERT INTO search_rows(chat,msg) VALUES(?1,?2)"
@@ -880,16 +900,42 @@ bool SecretChatDatabase::indexMessage(
 					2,
 					id) == SQLITE_OK;
 		};
-		return bind(map)
-			&& bind(index)
-			&& tdesktop_sqlite3_bind_text(
+		if (!bind(map)
+			|| !bind(index)
+			|| tdesktop_sqlite3_bind_text(
 				index.get(),
 				3,
 				text.constData(),
 				text.size(),
-				SQLITE_STATIC) == SQLITE_OK
-			&& write(map.get())
-			&& write(index.get());
+				SQLITE_STATIC) != SQLITE_OK
+			|| !write(map.get())
+			|| !write(index.get())) {
+			return false;
+		}
+		if (!rowid) {
+			auto lookup = Prepare(
+				_handle,
+				"SELECT id FROM search_rows "
+				"WHERE chat=?1 AND msg=?2");
+			if (!lookup
+				|| tdesktop_sqlite3_bind_int64(
+					lookup.get(),
+					1,
+					chat) != SQLITE_OK
+				|| tdesktop_sqlite3_bind_int64(
+					lookup.get(),
+					2,
+					id) != SQLITE_OK
+				|| tdesktop_sqlite3_step(lookup.get())
+					!= SQLITE_ROW) {
+				return false;
+			}
+			rowid = tdesktop_sqlite3_column_int64(lookup.get(), 0);
+		}
+		const auto foldedOld = !hasOld
+			|| FoldSearchText(_handle, rowid, oldText);
+		SecretChats::WipeAndClear(oldText);
+		return foldedOld && FoldSearchText(_handle, rowid, text);
 	});
 }
 
@@ -898,6 +944,44 @@ bool SecretChatDatabase::eraseIndexedMessages(
 		std::optional<qint64> id) {
 	return transaction(
 		[&] {
+		auto entries = Prepare(
+			_handle,
+			id
+			? "SELECT r.id,f.text FROM search_rows r "
+				"JOIN search_fts f ON f.rowid=r.id "
+				"WHERE r.chat=?1 AND r.msg=?2"
+			: "SELECT r.id,f.text FROM search_rows r "
+				"JOIN search_fts f ON f.rowid=r.id "
+				"WHERE r.chat=?1");
+		if (!entries
+			|| tdesktop_sqlite3_bind_int64(
+				entries.get(),
+				1,
+				chat) != SQLITE_OK
+			|| (id
+				&& tdesktop_sqlite3_bind_int64(
+					entries.get(),
+					2,
+					*id) != SQLITE_OK)) {
+			return false;
+		}
+		while (true) {
+			const auto step = tdesktop_sqlite3_step(entries.get());
+			if (step == SQLITE_DONE) {
+				break;
+			} else if (step != SQLITE_ROW) {
+				return false;
+			}
+			auto text = Blob(entries, 1);
+			const auto folded = FoldSearchText(
+				_handle,
+				tdesktop_sqlite3_column_int64(entries.get(), 0),
+				text);
+			SecretChats::WipeAndClear(text);
+			if (!folded) {
+				return false;
+			}
+		}
 		auto index = Prepare(
 			_handle,
 			id
