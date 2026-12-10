@@ -278,6 +278,7 @@ private:
 		TimeId destroyAt = 0;
 	};
 	base::flat_map<uint64, RegisteredFile> _registeredFiles;
+	std::deque<uint64> _registeredFileOrder;
 	base::flat_map<uint64, FileSecret> _fileSecrets;
 	std::deque<uint64> _fileSecretOrder;
 

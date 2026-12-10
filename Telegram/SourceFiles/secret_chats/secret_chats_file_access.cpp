@@ -18,6 +18,7 @@ namespace SecretChats {
 namespace {
 
 constexpr auto kMaxResidentFileSecrets = 32;
+constexpr auto kMaxRegisteredFiles = 1024;
 
 [[nodiscard]] bytes::vector FileSecretHash(const FileSecret &secret) {
 	return openssl::Sha256(
@@ -113,11 +114,14 @@ bool Instance::registerFileSecret(
 			destroyAt = bound.destroyAt;
 		}
 		i->second.destroyAt = destroyAt;
+		std::erase(_registeredFileOrder, localId);
+		_registeredFileOrder.push_back(localId);
 	} else {
 		_registeredFiles.emplace(
 			localId,
 			RegisteredFile{
 				std::move(hash), chatId, target, fileId, destroyAt });
+		_registeredFileOrder.push_back(localId);
 	}
 	if (_fileSecrets.contains(localId)) {
 		WipeAndClear(secret.key);
@@ -130,6 +134,38 @@ bool Instance::registerFileSecret(
 		_fileSecretOrder.push_back(localId);
 	}
 	ApplySecretExpiration(_session->data(), localId, destroyAt);
+	if (_registeredFiles.size() > kMaxRegisteredFiles) {
+		const auto now = base::unixtime::now();
+		auto dead = std::vector<uint64>();
+		for (const auto &[id, file] : _registeredFiles) {
+			if (id == localId) {
+				continue;
+			}
+			const auto owner = chatByRawId(
+				rawIdFromSecretChatId(file.chatId));
+			if (!owner
+				|| ExpiredAt(file.destroyAt, now)
+				|| !owner->recordAccessible(MsgId(file.target.msgId))
+				|| !owner->recordMatches(
+					file.target.msgId,
+					file.target.randomId)) {
+				dead.push_back(id);
+			}
+		}
+		for (const auto id : dead) {
+			releaseFileSecret(id);
+		}
+		while (_registeredFiles.size() > kMaxRegisteredFiles
+			&& !_registeredFileOrder.empty()) {
+			const auto oldest = _registeredFileOrder.front();
+			if (oldest == localId) {
+				std::erase(_registeredFileOrder, localId);
+				_registeredFileOrder.push_back(localId);
+				continue;
+			}
+			releaseFileSecret(oldest);
+		}
+	}
 	return true;
 }
 
@@ -198,6 +234,7 @@ std::optional<SecretChatId> Instance::fileSecretChat(uint64 fileId) const {
 
 void Instance::releaseFileSecret(uint64 fileId) {
 	_registeredFiles.remove(fileId);
+	std::erase(_registeredFileOrder, fileId);
 	evictFileSecret(fileId);
 	_session->data().removeSecretDocument(fileId);
 	_session->data().removeSecretPhoto(fileId);
