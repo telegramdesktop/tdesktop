@@ -2951,16 +2951,17 @@ bool Chat::maybeServeEarlyResend(const PendingInbound &message) {
 		|| applyInboundAction(message, data.vrandom_id().v, data.vaction());
 }
 
-bool Chat::applyDiscarded(bool deleteHistory) {
+bool Chat::applyDiscarded(bool deleteHistory, bool notifyServer) {
 	if (_pendingDiscard) {
-		*_pendingDiscard |= deleteHistory;
+		_pendingDiscard->deleteHistory |= deleteHistory;
+		_pendingDiscard->notifyServer |= notifyServer;
 		return false;
 	}
 	auto retryable = false;
-	if (closeChat(false, deleteHistory, &retryable)) {
+	if (closeChat(notifyServer, deleteHistory, &retryable)) {
 		return true;
 	} else if (retryable) {
-		_pendingDiscard = deleteHistory;
+		_pendingDiscard = PendingDiscard{ deleteHistory, notifyServer };
 		_owner->scheduleChatStorageRetry(id());
 	} else {
 		LOG(("SecretChats Error: could not persist discard for chat %1."

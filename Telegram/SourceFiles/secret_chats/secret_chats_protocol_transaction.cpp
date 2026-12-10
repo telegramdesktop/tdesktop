@@ -60,7 +60,9 @@ void Chat::afterProtocolCommit(Fn<void()> effect) {
 
 bool Chat::retryStorageOperations() {
 	const auto discard = std::exchange(_pendingDiscard, std::nullopt);
-	if (discard && !applyDiscarded(*discard) && _pendingDiscard) {
+	if (discard
+		&& !applyDiscarded(discard->deleteHistory, discard->notifyServer)
+		&& _pendingDiscard) {
 		return false;
 	}
 	const auto removals = base::take(_pendingRecordRemovals);
@@ -79,7 +81,21 @@ bool Chat::retryStorageOperations() {
 }
 
 void Chat::discard(bool deleteHistory) {
-	closeChat(true, deleteHistory);
+	if (_pendingDiscard) {
+		_pendingDiscard->deleteHistory |= deleteHistory;
+		_pendingDiscard->notifyServer = true;
+		return;
+	}
+	auto retryable = false;
+	if (closeChat(true, deleteHistory, &retryable)) {
+		return;
+	} else if (retryable) {
+		_pendingDiscard = PendingDiscard{ deleteHistory, true };
+		_owner->scheduleChatStorageRetry(id());
+	} else {
+		LOG(("SecretChats Error: could not persist discard for chat %1."
+			).arg(rawId()));
+	}
 }
 
 bool Chat::closeChat(

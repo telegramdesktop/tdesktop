@@ -87,7 +87,7 @@ public:
 	void sendRequest();
 	void sendAccept();
 	void apply(const MTPEncryptedChat &chat);
-	bool applyDiscarded(bool deleteHistory);
+	bool applyDiscarded(bool deleteHistory, bool notifyServer = false);
 	void discard(bool deleteHistory);
 
 	void sendText(const TextWithEntities &text, MsgId replyTo);
@@ -470,7 +470,12 @@ private:
 	std::unique_ptr<PreparedRekey> _preparedRekey;
 	bool _rekeyConfigPending = false;
 	int _rekeyConfigRetrySeconds = 0;
-	std::optional<bool> _pendingDiscard;
+	struct PendingDiscard {
+		bool deleteHistory = false;
+		bool notifyServer = false;
+	};
+	std::optional<
+		PendingDiscard> _pendingDiscard;
 	base::flat_set<uint64> _pendingSendFailures;
 	base::flat_set<int64> _pendingRecordRemovals;
 	[[nodiscard]] bool commitProtocolState(
