@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #endif // Q_OS_MAC
 
 #ifdef Q_OS_WIN
+#include <QtCore/QDir>
 #include <wincrypt.h>
 #include <windows.h>
 #endif // Q_OS_WIN
@@ -223,6 +224,75 @@ inline void KeychainKeystore::remove(const QByteArray &element) {
 
 constexpr auto kMaxWrappedSecretSize = int64(64) * 1024;
 
+[[nodiscard]] bool HasBadFileAttributes(HANDLE handle) {
+	auto tag = FILE_ATTRIBUTE_TAG_INFO();
+	return !GetFileInformationByHandleEx(
+			handle,
+			FileAttributeTagInfo,
+			&tag,
+			DWORD(sizeof(tag)))
+		|| (tag.FileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT
+			| FILE_ATTRIBUTE_DIRECTORY));
+}
+
+[[nodiscard]] QString NativePath(const QString &path) {
+	return QDir::toNativeSeparators(path);
+}
+
+[[nodiscard]] bool PathIsReparse(const QString &path) {
+	const auto native = NativePath(path);
+	const auto handle = CreateFileW(
+		reinterpret_cast<const wchar_t*>(native.utf16()),
+		GENERIC_READ,
+		FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+		nullptr,
+		OPEN_EXISTING,
+		FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
+		nullptr);
+	if (handle == INVALID_HANDLE_VALUE) {
+		return GetLastError() != ERROR_FILE_NOT_FOUND
+			&& GetLastError() != ERROR_PATH_NOT_FOUND;
+	}
+	const auto bad = HasBadFileAttributes(handle);
+	CloseHandle(handle);
+	return bad;
+}
+
+[[nodiscard]] bool WriteTempWithoutFollowing(
+		const QString &temp,
+		const QByteArray &wrapped) {
+	QFile::remove(temp);
+	const auto native = NativePath(temp);
+	auto handle = CreateFileW(
+		reinterpret_cast<const wchar_t*>(native.utf16()),
+		GENERIC_WRITE,
+		0,
+		nullptr,
+		CREATE_NEW,
+		FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
+		nullptr);
+	if (handle == INVALID_HANDLE_VALUE) {
+		return false;
+	}
+	auto written = !HasBadFileAttributes(handle);
+	auto offset = DWORD(0);
+	const auto total = DWORD(wrapped.size());
+	while (written && offset < total) {
+		auto chunk = DWORD(0);
+		written = WriteFile(
+			handle,
+			wrapped.constData() + offset,
+			total - offset,
+			&chunk,
+			nullptr) != 0
+			&& chunk > 0;
+		offset += chunk;
+	}
+	written = written && FlushFileBuffers(handle) != 0;
+	CloseHandle(handle);
+	return written;
+}
+
 class DpapiKeystore final : public SecretChatKeystore {
 public:
 	explicit DpapiKeystore(const QString &path);
@@ -294,21 +364,21 @@ inline std::optional<QByteArray> DpapiKeystore::loadOrCreate(
 		int(out.cbData));
 	LocalFree(out.pbData);
 	const auto temp = _path + 't';
-	{
-		auto tempFile = QFile(temp);
-		const auto written = tempFile.open(
-			QIODevice::WriteOnly | QIODevice::Truncate)
-			&& tempFile.write(wrapped) == wrapped.size()
-			&& SyncOpenFileToDisk(tempFile);
-		tempFile.close();
-		if (!written) {
-			LOG(
-				("SecretChats Error: could not write the "
-					"DPAPI secret."));
-			QFile::remove(temp);
-			SecretChats::WipeAndClear(fresh);
-			return std::nullopt;
-		}
+	if (!WriteTempWithoutFollowing(temp, wrapped)) {
+		LOG(
+			("SecretChats Error: could not write the "
+				"DPAPI secret."));
+		QFile::remove(temp);
+		SecretChats::WipeAndClear(fresh);
+		return std::nullopt;
+	}
+	if (PathIsReparse(_path)) {
+		QFile::remove(temp);
+		LOG(
+			("SecretChats Error: could not swap the "
+				"DPAPI secret."));
+		SecretChats::WipeAndClear(fresh);
+		return std::nullopt;
 	}
 	if (!ReplaceFileAtomic(temp, _path)) {
 		QFile::remove(temp);
@@ -330,7 +400,7 @@ inline std::optional<QByteArray> DpapiKeystore::loadOrCreate(
 
 inline bool DpapiKeystore::confirmsAbsent(const QByteArray &element) {
 	(void)element;
-	return !QFile::exists(_path);
+	return !PathIsReparse(_path) && !QFile::exists(_path);
 }
 
 inline void DpapiKeystore::remove(const QByteArray &element) {
@@ -344,25 +414,61 @@ inline void DpapiKeystore::remove(const QByteArray &element) {
 
 inline DpapiKeystore::UnprotectOutcome DpapiKeystore::unprotect(
 		const QByteArray &element) const {
-	auto file = QFile(_path);
-	if (!file.open(QIODevice::ReadOnly)) {
+	const auto native = NativePath(_path);
+	const auto handle = CreateFileW(
+		reinterpret_cast<const wchar_t*>(native.utf16()),
+		GENERIC_READ,
+		FILE_SHARE_READ | FILE_SHARE_WRITE,
+		nullptr,
+		OPEN_EXISTING,
+		FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
+		nullptr);
+	if (handle == INVALID_HANDLE_VALUE) {
 		LOG(("SecretChats Error: could not read the DPAPI "
-			"secret."
-			).arg(_path));
+			"secret."));
 		return {};
 	}
-	const auto size = file.size();
+	if (HasBadFileAttributes(handle)) {
+		CloseHandle(handle);
+		LOG(("SecretChats Error: could not read the DPAPI "
+			"secret."));
+		return {};
+	}
+	auto large = LARGE_INTEGER();
+	if (!GetFileSizeEx(handle, &large)) {
+		CloseHandle(handle);
+		LOG(("SecretChats Error: could not read the DPAPI "
+			"secret."));
+		return {};
+	}
+	const auto size = large.QuadPart;
 	if (size <= 0 || size > kMaxWrappedSecretSize) {
+		CloseHandle(handle);
 		LOG(("SecretChats Error: DPAPI secret has a bad "
 			"size."));
 		return { std::nullopt, true };
 	}
-	auto wrapped = file.readAll();
-	file.close();
-	if (wrapped.size() != size) {
+	auto wrapped = QByteArray(int(size), Qt::Uninitialized);
+	auto offset = DWORD(0);
+	auto complete = true;
+	while (offset < DWORD(size)) {
+		auto chunk = DWORD(0);
+		complete = ReadFile(
+			handle,
+			wrapped.data() + offset,
+			DWORD(size) - offset,
+			&chunk,
+			nullptr) != 0
+			&& chunk > 0;
+		if (!complete) {
+			break;
+		}
+		offset += chunk;
+	}
+	CloseHandle(handle);
+	if (!complete || wrapped.size() != size) {
 		LOG(("SecretChats Error: could not read the DPAPI "
-			"secret."
-			).arg(_path));
+			"secret."));
 		return {};
 	}
 	auto in = DATA_BLOB{
