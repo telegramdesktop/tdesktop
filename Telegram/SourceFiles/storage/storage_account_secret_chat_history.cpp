@@ -13,10 +13,16 @@ namespace {
 using Database = details::SecretChatDatabase;
 using Collection = Database::Collection;
 
+#ifdef TDESKTOP_EXTERNAL_TEST_HOOKS
 [[nodiscard]] bool SearchInjectPoint(const char *point) {
 	const auto value = qEnvironmentVariable("TDESKTOP_SEARCH_INJECT");
 	return value == QLatin1String(point);
 }
+#else
+[[nodiscard]] bool SearchInjectPoint(const char *) {
+	return false;
+}
+#endif
 
 } // namespace
 

@@ -31,10 +31,16 @@ Storage::details::SecretChatLogLocation HistoryPayloadLocation(
 }
 namespace {
 
+#ifdef TDESKTOP_EXTERNAL_TEST_HOOKS
 [[nodiscard]] bool SearchInjectPoint(const char *point) {
 	const auto value = qEnvironmentVariable("TDESKTOP_SEARCH_INJECT");
 	return value == QLatin1String(point);
 }
+#else
+[[nodiscard]] bool SearchInjectPoint(const char *) {
+	return false;
+}
+#endif
 
 void ApplyHistoryPayload(HistoryRecord &record, const QByteArray &payload) {
 	record.payloadLoaded = true;
