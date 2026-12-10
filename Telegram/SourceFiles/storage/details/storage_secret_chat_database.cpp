@@ -736,6 +736,9 @@ bool SecretChatDatabase::indexMessage(
 		}
 		auto rowid = qint64(0);
 		auto oldText = QByteArray();
+		const auto wipeOldText = gsl::finally([&] {
+			SecretChats::WipeAndClear(oldText);
+		});
 		auto hasOld = false;
 		const auto existingStep = tdesktop_sqlite3_step(existing.get());
 		if (existingStep == SQLITE_ROW) {
