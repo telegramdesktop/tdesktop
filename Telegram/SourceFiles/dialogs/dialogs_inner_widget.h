@@ -348,6 +348,9 @@ private:
 	Main::Session &session() const;
 
 	void dialogRowReplaced(Row *oldRow, Row *newRow);
+	void replaceFilterResult(
+		std::vector<FilterResult>::iterator first,
+		Row *newRow);
 
 	void setState(WidgetState state);
 	void editOpenedFilter();

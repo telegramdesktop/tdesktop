@@ -270,25 +270,22 @@ constexpr auto kPreviewPostsLimit = 3;
 	return (i != end(results)) ? int(i - begin(results)) : -1;
 }
 
+template <typename Predicate>
 int RemoveSearchResults(
 		std::vector<std::unique_ptr<FakeRow>> &results,
-		not_null<const HistoryItem*> item,
+		Predicate removing,
 		int &selected,
 		int &pressed) {
 	const auto survivorAt = [&](int index) {
 		return (base::in_range(index, 0, results.size())
-			&& results[index]->item() != item)
+			&& !removing(results[index]))
 			? results[index].get()
 			: nullptr;
 	};
 	const auto selectedRow = survivorAt(selected);
 	const auto pressedRow = survivorAt(pressed);
 	const auto wasCount = int(results.size());
-	results.erase(
-		ranges::remove(results, item, [](const auto &row) {
-			return row->item().get();
-		}),
-		end(results));
+	results.erase(ranges::remove_if(results, removing), end(results));
 	const auto removed = wasCount - int(results.size());
 	if (removed > 0) {
 		selected = FindSearchResult(results, selectedRow);
@@ -3585,22 +3582,13 @@ void InnerWidget::dialogRowReplaced(
 	}
 	auto found = false;
 	if (_state == WidgetState::Filtered) {
-		auto top = 0;
-		for (auto i = _filterResults.begin(); i != _filterResults.end();) {
-			if (i->row == oldRow) { // this row is shown in filtered and maybe is in contacts!
-				found = true;
-				top = i->top;
-				if (!newRow) {
-					i = _filterResults.erase(i);
-					continue;
-				}
-				i->row = newRow;
-			}
-			if (found) {
-				i->top = top;
-				top += i->row->height();
-			}
-			++i;
+		const auto i = ranges::find(
+			_filterResults,
+			oldRow,
+			[](const FilterResult &result) { return result.row.get(); });
+		if (i != end(_filterResults)) {
+			found = true;
+			replaceFilterResult(i, newRow);
 		}
 	}
 	if (_selected == oldRow) {
@@ -3622,6 +3610,31 @@ void InnerWidget::dialogRowReplaced(
 	}
 	if (found) {
 		refresh();
+	}
+}
+
+void InnerWidget::replaceFilterResult(
+		std::vector<FilterResult>::iterator first,
+		Row *newRow) {
+	const auto oldRow = first->row;
+	auto top = first->top;
+	for (auto i = first; i != end(_filterResults);) {
+		if (i->row == oldRow) { // this row is shown in filtered and maybe is in contacts!
+			if (!newRow) {
+				if (i - begin(_filterResults) <= _filteredPressed) {
+					setFilteredPressed(-1, false, false);
+				}
+				i = _filterResults.erase(i);
+				continue;
+			}
+			i->row = newRow;
+		}
+		i->top = top;
+		top += i->row->height();
+		++i;
+	}
+	if (_filteredSelected >= int(_filterResults.size())) {
+		_filteredSelected = -1;
 	}
 }
 
@@ -3696,11 +3709,7 @@ void InnerWidget::handleChatListEntryRefreshes() {
 					key,
 					&FilterResult::key);
 				if (i != _filterResults.end()) {
-					if (_filteredSelected == (i - _filterResults.begin())
-						&& (i + 1) == _filterResults.end()) {
-						_filteredSelected = -1;
-					}
-					_filterResults.erase(i);
+					replaceFilterResult(i, nullptr);
 				}
 				_updated.fire({});
 			}
@@ -4874,6 +4883,7 @@ void InnerWidget::clearSearchResults(bool alsoPeerSearchResults) {
 		clearPeerSearchResults();
 	}
 	_searchResults.clear();
+	_searchedSelected = _searchedPressed = -1;
 	_searchedCount = _searchedMigratedCount = 0;
 }
 
@@ -4893,6 +4903,7 @@ void InnerWidget::clearPeerSearchResults() {
 
 void InnerWidget::clearPreviewResults() {
 	_previewResults.clear();
+	_previewSelected = _previewPressed = -1;
 	_previewCount = 0;
 }
 
@@ -4949,21 +4960,20 @@ void InnerWidget::trackResultsHistory(not_null<History*> history) {
 	if (const auto forum = peer->forum()) {
 		forum->topicDestroyed(
 		) | rpl::on_next([=](not_null<Data::ForumTopic*> topic) {
-			auto removed = false;
-			const auto sfrom = ranges::remove(
+			const auto searchedRemoved = RemoveSearchResults(
 				_searchResults,
-				topic.get(),
-				&FakeRow::topic);
-			if (sfrom != end(_searchResults)) {
-				_searchResults.erase(sfrom, end(_searchResults));
-				removed = true;
-			}
-			const auto ffrom = ranges::remove(
+				[&](const std::unique_ptr<FakeRow> &row) {
+					return row->topic() == topic;
+				},
+				_searchedSelected,
+				_searchedPressed);
+			auto removed = (searchedRemoved > 0);
+			const auto i = ranges::find(
 				_filterResults,
 				Key(topic),
 				&FilterResult::key);
-			if (ffrom != end(_filterResults)) {
-				_filterResults.erase(ffrom, end(_filterResults));
+			if (i != end(_filterResults)) {
+				replaceFilterResult(i, nullptr);
 				removed = true;
 			}
 			_filterResultsGlobal.erase(Key(topic));
@@ -5126,14 +5136,17 @@ void InnerWidget::visibleTopBottomUpdated(
 }
 
 void InnerWidget::itemRemoved(not_null<const HistoryItem*> item) {
+	const auto removing = [&](const std::unique_ptr<FakeRow> &row) {
+		return row->item() == item;
+	};
 	const auto previewRemoved = RemoveSearchResults(
 		_previewResults,
-		item,
+		removing,
 		_previewSelected,
 		_previewPressed);
 	const auto searchedRemoved = RemoveSearchResults(
 		_searchResults,
-		item,
+		removing,
 		_searchedSelected,
 		_searchedPressed);
 	if (searchedRemoved > 0) {
