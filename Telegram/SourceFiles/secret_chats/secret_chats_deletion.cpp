@@ -199,6 +199,8 @@ bool Instance::retryRefusedInbound() {
 		return false;
 	}
 	_inboundStorageRefused = false;
+	constexpr auto kPendingRetryBatch = 256;
+	auto admitted = 0;
 	auto advanced = false;
 	if (_refusedDifferenceDropped) {
 		_refusedDifferenceDropped = false;
@@ -214,7 +216,8 @@ bool Instance::retryRefusedInbound() {
 		&& (_qts < 0
 			|| _pendingMessages.begin()->first == _qts
 				+ 1)
-		&& updatesAllowed()) {
+		&& updatesAllowed()
+		&& admitted < kPendingRetryBatch) {
 		const auto i = _pendingMessages.begin();
 		if (!admitLiveMessage(i->second, i->first)) {
 			_inboundStorageRefused = true;
@@ -222,6 +225,7 @@ bool Instance::retryRefusedInbound() {
 		}
 		_pendingMessages.erase(i);
 		advanced = true;
+		++admitted;
 	}
 	if (!_pendingMessages.empty()
 		&& !_inboundStorageRefused

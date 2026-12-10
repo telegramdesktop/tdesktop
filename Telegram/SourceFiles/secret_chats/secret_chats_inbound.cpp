@@ -62,14 +62,18 @@ void Instance::handleUpdate(const MTPDupdateNewEncryptedMessage &data) {
 		return;
 	}
 	if (_qts >= 0 && qts != _qts + 1) {
-		_pendingMessages.emplace(qts, data.vmessage());
+		if (_pendingMessages.size() < Instance::kMaxRefusedInbound) {
+			_pendingMessages.emplace(qts, data.vmessage());
+		}
 		if (!_qtsGapTimer.isActive()) {
 			_qtsGapTimer.callOnce(kQtsGapWait);
 		}
 		return;
 	}
 	if (!admitLiveMessage(data.vmessage(), qts)) {
-		_pendingMessages.emplace(qts, data.vmessage());
+		if (_pendingMessages.size() < Instance::kMaxRefusedInbound) {
+			_pendingMessages.emplace(qts, data.vmessage());
+		}
 		_inboundStorageRefused = true;
 		scheduleDeletionRetry();
 		return;
