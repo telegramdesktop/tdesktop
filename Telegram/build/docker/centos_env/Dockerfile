@@ -540,15 +540,15 @@ EOF
 
 FROM builder AS xext
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
-curl -fL -o libXext-1.3.6.tar.xz https://www.x.org/releases/individual/lib/libXext-1.3.6.tar.xz
-echo "edb59fa23994e405fdc5b400afdf5820ae6160b94f35e3dc3da4457a16e89753  libXext-1.3.6.tar.xz" | sha256sum -c -
-tar -xf libXext-1.3.6.tar.xz
+curl -fL -o libXext-1.3.6.tar.gz https://www.x.org/releases/individual/lib/libXext-1.3.6.tar.gz
+echo "1a0ac5cd792a55d5d465ced8dbf403ed016c8e6d14380c0ea3646c4415496e3d  libXext-1.3.6.tar.gz" | sha256sum -c -
+tar -xzf libXext-1.3.6.tar.gz
 cd libXext-1.3.6
 ./configure --enable-static --disable-shared
 make -j$(nproc)
 make DESTDIR=/usr/src/xext-cache install
 cd ..
-rm -rf libXext-1.3.6 libXext-1.3.6.tar.xz
+rm -rf libXext-1.3.6 libXext-1.3.6.tar.gz
 EOF
 
 FROM builder AS xtst
