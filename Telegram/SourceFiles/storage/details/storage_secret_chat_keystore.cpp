@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #ifdef Q_OS_MAC
 #include <Security/Security.h>
+#include <openssl/crypto.h>
 #endif // Q_OS_MAC
 
 #ifdef Q_OS_WIN
@@ -142,6 +143,9 @@ inline std::optional<QByteArray> KeychainKeystore::loadOrCreate(
 		auto result = QByteArray(
 			static_cast<const char*>(data),
 			int(length));
+		if (data && length) {
+			OPENSSL_cleanse(data, length);
+		}
 		SecKeychainItemFreeContent(nullptr, data);
 		return result;
 	} else if (find != errSecItemNotFound) {
