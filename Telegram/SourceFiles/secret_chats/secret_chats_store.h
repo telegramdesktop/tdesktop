@@ -182,6 +182,7 @@ struct HistoryRecord {
 	QByteArray payloadMac;
 	bool payloadLoaded = false;
 	bool payloadUnreadable = false;
+	bool expiredMediaAttempted = false;
 	bool externalStickerVerified = false;
 	bool hasMedia = false;
 	bool fileMissing = false;

@@ -132,29 +132,57 @@ void Chat::ensurePayloads(int from, int till) {
 	ensurePayloadsAt(indexes);
 }
 
-void Chat::ensureExpiredMediaFile(int index) {
-	auto &record = _history[index];
-	if (!record.hasMedia || record.payloadLoaded || record.file.valid()) {
+void Chat::ensureExpiredMediaFiles(const std::vector<int> &indexes) {
+	auto requests = std::vector<std::pair<
+		int64,
+		Storage::details::SecretChatLogLocation>>();
+	auto wanted = std::vector<int>();
+	requests.reserve(indexes.size());
+	wanted.reserve(indexes.size());
+	for (const auto index : indexes) {
+		if (index < 0 || index >= int(_history.size())) {
+			continue;
+		}
+		const auto &record = _history[index];
+		if (!record.hasMedia
+			|| record.payloadLoaded
+			|| record.file.valid()
+			|| record.expiredMediaAttempted) {
+			continue;
+		}
+		requests.push_back({
+			record.msgId,
+			HistoryPayloadLocation(record),
+		});
+		wanted.push_back(index);
+	}
+	if (requests.empty()) {
 		return;
 	}
-	auto payloads = _owner->loadHistoryPayloads(
-		id(),
-		{{ record.msgId, HistoryPayloadLocation(record) }});
+	auto payloads = _owner->loadHistoryPayloads(id(), requests);
 	if (!payloads) {
 		LOG(("SecretChats Error: could not read payloads of chat %1."
 			).arg(_state.rawId));
 		return;
 	}
-	auto cleanup = HistoryRecord();
-	cleanup.msgId = record.msgId;
-	ApplyHistoryPayload(
-		cleanup,
-		payloads->empty() ? QByteArray() : payloads->front());
-	record.file = cleanup.file;
-	WipeRecordPayload(cleanup);
+	for (auto j = 0; j != int(wanted.size()); ++j) {
+		auto &record = _history[wanted[j]];
+		auto cleanup = HistoryRecord();
+		cleanup.msgId = record.msgId;
+		ApplyHistoryPayload(
+			cleanup,
+			(j < int(payloads->size())) ? payloads->at(j) : QByteArray());
+		record.file = cleanup.file;
+		record.expiredMediaAttempted = true;
+		WipeRecordPayload(cleanup);
+	}
 	for (auto &payload : *payloads) {
 		WipeAndClear(payload);
 	}
+}
+
+void Chat::ensureExpiredMediaFile(int index) {
+	ensureExpiredMediaFiles({ index });
 }
 
 void Chat::ensurePayloadsAt(
@@ -287,6 +315,7 @@ bool Chat::writeRecord(HistoryRecord &record, bool update) {
 		record.payloadOffset = location->offset;
 		record.payloadSeq = location->seq;
 		record.payloadMac = std::move(location->mac);
+		record.expiredMediaAttempted = false;
 		invalidateSearchCache();
 	}
 	return saved;

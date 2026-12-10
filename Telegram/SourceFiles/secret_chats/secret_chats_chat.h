@@ -420,6 +420,7 @@ private:
 	void ensurePayloadsAt(const std::vector<int> &indexes);
 	[[nodiscard]] std::vector<int> expiredRecordIndexes(TimeId now);
 	void ensureExpiredMediaFile(int index);
+	void ensureExpiredMediaFiles(const std::vector<int> &indexes);
 	void applyPayloads(
 		const std::vector<int> &indexes,
 		const std::vector<QByteArray> &payloads);
