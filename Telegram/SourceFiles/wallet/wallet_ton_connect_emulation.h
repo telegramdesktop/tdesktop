@@ -57,7 +57,6 @@ enum class TonConnectEmulationStatus : uchar {
 
 struct TonConnectEmulation {
 	std::vector<TonConnectAction> actions;
-	int64 netNano = 0;
 	TonConnectEmulationStatus status = TonConnectEmulationStatus::Empty;
 
 	friend bool operator==(
@@ -67,7 +66,6 @@ struct TonConnectEmulation {
 
 [[nodiscard]] TonConnectEmulation ParseTonConnectEmulation(
 	const wallet_engine::SendEmulation &emulation,
-	const QString &walletAddress,
-	int64 requestTotalNano);
+	const QString &walletAddress);
 
 } // namespace Wallet

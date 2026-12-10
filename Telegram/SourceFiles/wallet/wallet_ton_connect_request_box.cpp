@@ -45,6 +45,7 @@ using ActionSide = TonConnectActionSide;
 using EmulationStatus = TonConnectEmulationStatus;
 using SignDataType = TonConnectSignDataType;
 
+constexpr auto kPressGuard = crl::time(800);
 constexpr auto kPayloadShown = 1024;
 constexpr auto kFieldDepthShown = 8;
 constexpr auto kMinus = QChar(0x2212);
@@ -601,13 +602,9 @@ void FillSheet(
 	const auto destinations = now.transfer
 		? CollectDestinations(*now.transfer)
 		: Destinations();
-	const auto shown = ShownEmulation(now);
 	body->add(
 		MakeTransferCard(body, context.session, {
 			.totalNano = now.transfer ? now.transfer->totalNano : int64(0),
-			.netNano = (shown
-				? std::make_optional(shown->netNano)
-				: std::nullopt),
 			.destination = ((destinations.distinct == 1)
 				? destinations.first
 				: QString()),
@@ -695,6 +692,12 @@ void FillEmulatedDetails(
 			style::margins(),
 			style::margins());
 	}
+	body->add(
+		object_ptr<Ui::FlatLabel>(
+			body,
+			tr::lng_wallet_connect_request_preview_about(),
+			st::walletCommentCaptionLabel),
+		st::walletCommentCaptionMargin);
 	const auto &messages = transfer.messages;
 	if (ranges::none_of(messages, HasContent)) {
 		return;
@@ -1038,19 +1041,17 @@ void TonConnectRequestBox(
 		.confirm = args.confirm,
 		.decline = args.decline,
 	};
-	if (args.pressGuard > 0) {
-		state->guarded = true;
-		box->setCloseByOutsideClick(false);
-		box->setAttribute(Qt::WA_TransparentForMouseEvents);
-		base::call_delayed(args.pressGuard, box, [=] {
-			state->guarded = false;
-			box->setCloseByOutsideClick(true);
-			box->setAttribute(Qt::WA_TransparentForMouseEvents, false);
-			if (state->built) {
-				Update(state, *state->built, anim::type::normal);
-			}
-		});
-	}
+	state->guarded = true;
+	box->setCloseByOutsideClick(false);
+	box->setAttribute(Qt::WA_TransparentForMouseEvents);
+	base::call_delayed(kPressGuard, box, [=] {
+		state->guarded = false;
+		box->setCloseByOutsideClick(true);
+		box->setAttribute(Qt::WA_TransparentForMouseEvents, false);
+		if (state->built) {
+			Update(state, *state->built, anim::type::normal);
+		}
+	});
 	std::move(
 		args.state
 	) | rpl::on_next([=](const TonConnectRequestBoxState &now) {

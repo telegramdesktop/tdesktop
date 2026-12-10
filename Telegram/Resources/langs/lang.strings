@@ -9434,6 +9434,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_wallet_connect_request_recipients#other" = "{count} recipients";
 "lng_wallet_connect_request_recipients_title" = "Recipients";
 "lng_wallet_connect_request_preview" = "Preview";
+"lng_wallet_connect_request_preview_about" = "This preview is an estimate. Incoming transfers are not guaranteed.";
 "lng_wallet_connect_request_actions" = "Actions";
 "lng_wallet_connect_request_transfer" = "Transfer";
 "lng_wallet_connect_request_fee_loading" = "Estimating the network fee…";

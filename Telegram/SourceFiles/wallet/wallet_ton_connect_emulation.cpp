@@ -36,11 +36,6 @@ enum class SourceKind : uchar {
 	Other,
 };
 
-struct ParsedAction {
-	TonConnectAction action;
-	bool credited = false;
-};
-
 [[nodiscard]] SourceKind SourceKindOf(const std::string &kind) {
 	struct Known {
 		std::string_view name;
@@ -166,7 +161,7 @@ struct ParsedAction {
 	Unexpected("Kind in ActionKindOf.");
 }
 
-[[nodiscard]] std::optional<ParsedAction> ParseAction(
+[[nodiscard]] std::optional<TonConnectAction> ParseAction(
 		const engine::SendEmulationAction &action,
 		const QString &own) {
 	const auto kind = SourceKindOf(action.kind);
@@ -177,27 +172,19 @@ struct ParsedAction {
 	const auto source = DetailsAddress(details, u"source"_q);
 	const auto destination = DetailsAddress(details, u"destination"_q);
 	if (kind == SourceKind::ContractDeploy) {
-		return ParsedAction{
-			.action = {
-				.kind = TonConnectActionKind::DeployContract,
-				.counterparty = destination,
-			},
+		return TonConnectAction{
+			.kind = TonConnectActionKind::DeployContract,
+			.counterparty = destination,
 		};
 	}
 	const auto side = SideOf(source, destination, own);
-	const auto amount = DetailsNano(details);
-	const auto basic = (kind == SourceKind::Transfer)
-		|| (kind == SourceKind::CallContract);
-	return ParsedAction{
-		.action = {
-			.kind = ActionKindOf(kind, side, details),
-			.side = side,
-			.amountNano = amount,
-			.counterparty = ((side == TonConnectActionSide::Incoming)
-				? source
-				: destination),
-		},
-		.credited = basic && amount && (destination == own),
+	return TonConnectAction{
+		.kind = ActionKindOf(kind, side, details),
+		.side = side,
+		.amountNano = DetailsNano(details),
+		.counterparty = ((side == TonConnectActionSide::Incoming)
+			? source
+			: destination),
 	};
 }
 
@@ -219,38 +206,18 @@ struct ParsedAction {
 
 TonConnectEmulation ParseTonConnectEmulation(
 		const engine::SendEmulation &emulation,
-		const QString &walletAddress,
-		int64 requestTotalNano) {
-	constexpr auto kMax = std::numeric_limits<int64>::max();
-	constexpr auto kMin = std::numeric_limits<int64>::min();
+		const QString &walletAddress) {
 	auto result = TonConnectEmulation{ .status = TrustStatus(emulation) };
 	const auto own = CanonicalAddress(walletAddress);
-	auto valid = !own.isEmpty();
-	auto credited = int64(0);
-	if (valid) {
+	if (!own.isEmpty()) {
 		for (const auto &action : emulation.actions) {
-			auto parsed = ParseAction(action, own);
-			if (!parsed) {
-				continue;
-			} else if (parsed->credited) {
-				const auto amount = *parsed->action.amountNano;
-				if (amount > kMax - credited) {
-					valid = false;
-				} else {
-					credited += amount;
-				}
+			if (auto parsed = ParseAction(action, own)) {
+				result.actions.push_back(std::move(*parsed));
 			}
-			result.actions.push_back(std::move(parsed->action));
 		}
 	}
-	if ((requestTotalNano < 0 && credited > kMax + requestTotalNano)
-		|| (requestTotalNano > 0 && credited < kMin + requestTotalNano)) {
-		valid = false;
-	} else if (valid) {
-		result.netNano = credited - requestTotalNano;
-	}
 	if (result.status == TonConnectEmulationStatus::Shown
-		&& (!valid || result.actions.empty())) {
+		&& result.actions.empty()) {
 		result.status = TonConnectEmulationStatus::Empty;
 	}
 	return result;
