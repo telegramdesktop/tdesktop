@@ -579,6 +579,8 @@ Domain::StartModernResult Domain::startModern(
 	FileReadDescriptor file;
 	if (!ReadFile(file, name, path)) {
 		if (!KeyDataOrQuarantineExists(name, path)) {
+			*_keyData = KeyData();
+			_keyDataDirty = false;
 			return StartModernResult::Empty;
 		}
 		LOG(("App Error: the accounts key file is damaged."));
