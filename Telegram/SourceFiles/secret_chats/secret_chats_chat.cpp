@@ -1298,7 +1298,6 @@ void Chat::wipeSecrets() {
 	wipeKeys();
 	clearHandshake();
 	_peer->setKeyHash({});
-	WipeAndClear(_state.keyHash);
 	wipeOutbox();
 	for (auto &record : _history) {
 		scrubRecordMedia(record);
@@ -3019,6 +3018,8 @@ void Chat::clearHandshake() {
 void Chat::wipeKeys() {
 	WipeAndClear(_state.key);
 	_state.keyFingerprint = 0;
+	WipeAndClear(_state.keyHash);
+	WipeAndClear(_state.dhPrime);
 	WipeAndClear(_state.oldKey);
 	_state.oldKeyFingerprint = 0;
 	clearRekey();
