@@ -215,12 +215,47 @@ bool Account::consumePeerDeletion(const details::PendingDeletion &request) {
 	auto encoded = EncodeDeletion(request);
 	const auto wipeEncoded = gsl::finally(
 		[&] { SecretChats::WipeAndClear(encoded); });
-	return episode
-		&& *episode == episodeKey
-		&& current
-		&& !current->isEmpty()
-			&& *current == encoded
-		&& db->erase(request.chatId, Collection::PeerDeletion, row);
+	if (!episode
+		|| *episode != episodeKey
+		|| !current
+		|| current->isEmpty()) {
+		return false;
+	}
+	if (*current == encoded) {
+		return db->erase(request.chatId, Collection::PeerDeletion, row);
+	}
+	const auto snapshot = details::ParseDeletionSnapshot(*current);
+	if (!snapshot
+		|| snapshot->generation != 1
+		|| snapshot->operations.size() != 1) {
+		return false;
+	}
+	const auto &stored = snapshot->operations.front();
+	if (stored.token != request.token
+		|| stored.chatId != request.chatId
+		|| stored.historyFileKey != request.historyFileKey
+		|| stored.origin != request.origin
+		|| stored.inbound != request.inbound
+		|| request.targets.size() > stored.targets.size()
+		|| !std::equal(
+			request.targets.begin(),
+			request.targets.end(),
+			stored.targets.begin())) {
+		return false;
+	}
+	auto remainder = stored;
+	remainder.targets.erase(
+		remainder.targets.begin(),
+		remainder.targets.begin() + request.targets.size());
+	auto remainderEncoded = EncodeDeletion(remainder);
+	const auto wipeRemainderEncoded = gsl::finally(
+		[&] { SecretChats::WipeAndClear(remainderEncoded); });
+	return !remainderEncoded.isEmpty()
+		&& db->put(
+			request.chatId,
+			Collection::PeerDeletion,
+			row,
+			remainderEncoded);
 }
 
 

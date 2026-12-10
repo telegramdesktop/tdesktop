@@ -40,8 +40,16 @@ bool Instance::deliverDeletionActions() {
 		= gsl::finally([&] { _deliveringDeletionActions = false; });
 	_peerDeletionRetry = false;
 	auto advanced = false;
+	constexpr auto kDeliveryBatch = 256;
+	auto delivered = 0;
+	auto budgetReached = false;
 	for (const auto &[id, chat] : _chats) {
 		while (true) {
+			if (delivered >= kDeliveryBatch) {
+				_peerDeletionRetry = true;
+				budgetReached = true;
+				break;
+			}
 			const auto pending = _session->local().pendingPeerDeletions(
 				chat->id());
 			if (!pending) {
@@ -52,20 +60,46 @@ bool Instance::deliverDeletionActions() {
 			}
 			auto failed = false;
 			for (const auto &request : *pending) {
+				if (delivered >= kDeliveryBatch) {
+					_peerDeletionRetry = true;
+					budgetReached = true;
+					break;
+				}
+				const auto remaining = kDeliveryBatch - delivered;
+				const auto partial
+					= int(request.targets.size()) > remaining;
+				auto sliced = request;
+				if (partial) {
+					sliced.targets.resize(remaining);
+				}
 				const auto done
 					= (chat->state().state == State::Closed)
-					? _session->local().consumePeerDeletion(request)
-					: chat->sendDeletionAction(request);
+					? _session->local().consumePeerDeletion(sliced)
+					: chat->sendDeletionAction(sliced);
 				if (!done) {
 					_peerDeletionRetry = true;
 					failed = true;
 					break;
 				}
 				advanced = true;
+				delivered += int(sliced.targets.size());
+				if (partial) {
+					_peerDeletionRetry = true;
+					budgetReached = true;
+					break;
+				}
 			}
-			if (failed) {
+			if (failed || budgetReached) {
 				break;
 			}
+			if (delivered >= kDeliveryBatch) {
+				_peerDeletionRetry = true;
+				budgetReached = true;
+				break;
+			}
+		}
+		if (budgetReached) {
+			break;
 		}
 	}
 	return advanced;
