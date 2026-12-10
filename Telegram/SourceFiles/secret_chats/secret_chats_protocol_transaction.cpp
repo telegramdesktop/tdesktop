@@ -110,8 +110,15 @@ bool Chat::closeChat(
 			if (!cleared) {
 				return false;
 			}
+			_state.discardPending |= notifyServer;
+			_state.discardWithHistory |= deleteHistory;
 			wipeKeys();
 			clearHandshake();
+			afterProtocolCommit([=] {
+				if (notifyServer) {
+					sendDiscard();
+				}
+			});
 			return true;
 		},
 			retryable);
