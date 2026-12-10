@@ -361,19 +361,20 @@ rebuilding, kill any straggler **of THIS checkout's binary only** — the one wh
 path is `EXE` (`out/Debug/Telegram.exe` in this checkout). Match on the full path; do NOT blanket-kill
 every `Telegram.exe` on the machine. The user may be running a system-installed client or another
 checkout's build against unrelated accounts — those use different auth keys, never conflict with this
-account, and MUST be left alive. On Windows, scope the kill by path:
+account, and MUST be left alive. Run the workspace helper from the source root. Replace `EXE`
+with the full executable path, quoted if it contains spaces.
 
-    $exe = (Resolve-Path "$EXE").Path
-    Get-CimInstance Win32_Process -Filter "Name = 'Telegram.exe'" |
-      Where-Object { $_.ExecutablePath -eq $exe } |
-      ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+    python .agents/skills/process-inbox/scripts/workspace.py test-cleanup --exe EXE
+
+On Windows the helper verifies the matched process identity before stopping it. This command
+leaves the executable on disk.
 
 `taskkill /IM Telegram.exe /F` is forbidden here and anywhere else in this loop — it is image-name-wide
 and takes down the user's unrelated clients. Every "kill stragglers" / "taskkill" step below means
 this path-scoped kill. The workspace helper's `test-run` and `test-cleanup` commands implement it
-on every platform; prefer them over hand-written kill shell. Before that kill and SETUP, `test-run`
-also waits out, or refuses to launch beside, any client on a copy of the same account keys,
-whatever its executable or portable root, and never stops it (**Account keys** under Run).
+on every platform. Before that kill and SETUP, `test-run` also waits out, or refuses to launch
+beside, any client on a copy of the same account keys, whatever its executable or portable root,
+and never stops it (**Account keys** under Run).
 
 **Avoid account-fatal calls; cloud data is otherwise fair game.** The overlay must never trigger
 logout / session-termination / account-deletion, and must not wipe the account wholesale. Tests that
