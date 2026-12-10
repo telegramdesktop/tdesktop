@@ -233,7 +233,7 @@ jobs:
 
       - name: Free up some disk space.
         shell: bash
-        run: bash "$TBUILD/$REPO_NAME/Telegram/build/prune_libraries.sh" "$LibrariesPath" tdesktop_rust/out -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/nv-codec-headers/*'
+        run: bash "$TBUILD/$REPO_NAME/Telegram/build/libraries_prune.sh" "$LibrariesPath" tdesktop_rust/out -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/nv-codec-headers/*'
 
       - name: Save ThirdParty cache.
         if: steps.cache-third-party.outputs.cache-hit != 'true'
@@ -336,7 +336,7 @@ jobs:
           ./$REPO_NAME/Telegram/build/prepare/mac.sh skip-release silent
 
       - name: Free up some disk space.
-        run: bash "$REPO_NAME/Telegram/build/prune_libraries.sh" Libraries local -name '*.a' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -name 'macos_toolchain.json' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*'
+        run: bash "$REPO_NAME/Telegram/build/libraries_prune.sh" Libraries local -name '*.a' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -name 'macos_toolchain.json' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*'
 
       - name: Save Libraries cache.
         if: steps.cache-libs.outputs.cache-hit != 'true'
