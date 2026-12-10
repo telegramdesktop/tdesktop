@@ -692,6 +692,11 @@ Domain::StartModernResult Domain::startModern(
 	_localKey = std::make_shared<MTP::AuthKey>(key);
 	_keyData->openKeyVerified = openKey && openKey->equals(_localKey);
 	openKey = nullptr;
+	auto withdraw = [&]() {
+		_localKey = nullptr;
+		_keyData->openKeyVerified = false;
+		setSecretChatsPasscodeSecret({});
+	};
 
 	const auto wasLegacy = _keyData->legacy;
 	if (wasLegacy) {
@@ -715,23 +720,26 @@ Domain::StartModernResult Domain::startModern(
 		if (derived.empty() && _keyData->passcodeWraps.size() == 1) {
 			LOG(("App Info: the open wrap does not open the accounts info, "
 				"a passcode is needed."));
-			_localKey = nullptr;
-			_keyData->openKeyVerified = false;
+			withdraw();
 			return StartModernResult::IncorrectPasscode;
 		}
 		LOG(("App Error: could not decrypt info."));
+		withdraw();
 		return StartModernResult::Failed;
 	}
 	LOG(("App Info: reading encrypted info..."));
 	auto count = qint32();
 	info.stream >> count;
 	if (count == kPendingAccountReset && info.stream.atEnd()) {
-		return finishResetFromScratch()
-			? StartModernResult::Success
-			: StartModernResult::Failed;
+		if (!finishResetFromScratch()) {
+			withdraw();
+			return StartModernResult::Failed;
+		}
+		return StartModernResult::Success;
 	}
 	if (count <= 0 || count > Main::Domain::kPremiumMaxAccounts) {
 		LOG(("App Error: bad accounts count: %1").arg(count));
+		withdraw();
 		return StartModernResult::Failed;
 	}
 
@@ -769,6 +777,7 @@ Domain::StartModernResult Domain::startModern(
 	}
 	if (sessions.empty()) {
 		LOG(("App Error: no accounts read."));
+		withdraw();
 		return StartModernResult::Failed;
 	}
 
