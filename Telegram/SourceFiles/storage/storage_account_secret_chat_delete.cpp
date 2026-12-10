@@ -16,6 +16,8 @@ namespace {
 
 using Collection = details::SecretChatDatabase::Collection;
 
+constexpr auto kPeerDeletionBatch = 256;
+
 [[nodiscard]] QByteArray EncodeDeletion(
 	const details::PendingDeletion &request) {
 	return details::SerializeDeletionSnapshot({
@@ -131,10 +133,12 @@ auto Account::pendingPeerDeletions(SecretChatId id)
 	const auto db = secretChatDatabase();
 	const auto rows = db ? db->list(
 		id.bare,
-		Collection::PeerDeletion) : std::nullopt;
+		Collection::PeerDeletion,
+		kPeerDeletionBatch) : std::nullopt;
 	if (!rows) return std::nullopt;
 	auto result = std::vector<details::PendingDeletion>();
 	result.reserve(rows->size());
+	auto targets = size_t(0);
 	for (const auto &row : *rows) {
 		auto snapshot = details::ParseDeletionSnapshot(row.value);
 		if (!snapshot
@@ -146,6 +150,13 @@ auto Account::pendingPeerDeletions(SecretChatId id)
 		if (request.chatId != id.bare
 			|| request.origin != details::DeletionOrigin::User
 			|| DeletionRowId(request.token) != row.id) {
+			return std::nullopt;
+		}
+		targets += request.targets.size();
+		if (targets > 262144) {
+			if (!result.empty()) {
+				break;
+			}
 			return std::nullopt;
 		}
 		result.push_back(std::move(request));

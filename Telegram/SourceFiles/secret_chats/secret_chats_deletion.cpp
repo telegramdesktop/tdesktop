@@ -40,20 +40,28 @@ void Instance::deliverDeletionActions() {
 		= gsl::finally([&] { _deliveringDeletionActions = false; });
 	_peerDeletionRetry = false;
 	for (const auto &[id, chat] : _chats) {
-		const auto pending = _session->local().pendingPeerDeletions(
-			chat->id());
-		if (!pending) {
-			_peerDeletionRetry = true;
-			continue;
-		}
-		for (const auto &request : *pending) {
-			const auto done
-				= (chat->state().state == State::Closed)
-				? _session->local().consumePeerDeletion(
-					request)
-				: chat->sendDeletionAction(request);
-			if (!done) {
+		while (true) {
+			const auto pending = _session->local().pendingPeerDeletions(
+				chat->id());
+			if (!pending) {
 				_peerDeletionRetry = true;
+				break;
+			} else if (pending->empty()) {
+				break;
+			}
+			auto failed = false;
+			for (const auto &request : *pending) {
+				const auto done
+					= (chat->state().state == State::Closed)
+					? _session->local().consumePeerDeletion(request)
+					: chat->sendDeletionAction(request);
+				if (!done) {
+					_peerDeletionRetry = true;
+					failed = true;
+					break;
+				}
+			}
+			if (failed) {
 				break;
 			}
 		}
