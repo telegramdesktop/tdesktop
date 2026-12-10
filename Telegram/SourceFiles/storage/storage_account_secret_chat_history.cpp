@@ -106,10 +106,20 @@ auto Account::nextSecretChatDeadline(SecretChatId id, TimeId after)
 	return db ? db->nextDeadline(id.bare, after) : std::nullopt;
 }
 
-auto Account::expiredSecretChatMessageIds(SecretChatId id, TimeId now)
--> std::optional<std::vector<int64>> {
+auto Account::expiredSecretChatMessageIds(
+		SecretChatId id,
+		TimeId now,
+		int limit,
+		TimeId afterDeadline,
+		int64 afterId)
+-> std::optional<std::vector<std::pair<int64, TimeId>>> {
 	const auto db = secretChatDatabase();
-	return db ? db->expiredMessageIds(id.bare, now) : std::nullopt;
+	return db ? db->expiredMessageIds(
+		id.bare,
+		now,
+		limit,
+		afterDeadline,
+		afterId) : std::nullopt;
 }
 
 std::vector<int64> Account::deniedSecretChatHeadIds(

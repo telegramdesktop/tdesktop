@@ -504,6 +504,8 @@ private:
 	base::Timer _ttlTimer;
 	TimeId _ttlRefusalRetryAt = 0;
 	int _ttlRefusalDelaySeconds = 0;
+	TimeId _ttlExpiredCursorDeadline = 0;
+	int64 _ttlExpiredCursorId = 0;
 	bool _scrubScheduled = false;
 	std::vector<Storage::details::DeletionTarget> _pendingScrub;
 	bool _scrubbing = false;

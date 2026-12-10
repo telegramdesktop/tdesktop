@@ -2206,7 +2206,12 @@ void Chat::scheduleTtlCheck() {
 	auto &local = session().local();
 	auto nearest = local.nextSecretChatDeadline(id(), 0);
 	if (nearest && ExpiredAt(*nearest, now)) {
-		const auto expiredIds = local.expiredSecretChatMessageIds(id(), now);
+		const auto expiredIds = local.expiredSecretChatMessageIds(
+			id(),
+			now,
+			1,
+			TimeId(0),
+			int64(0));
 		if (expiredIds && expiredIds->empty()) {
 			nearest = local.nextSecretChatDeadline(id(), now);
 		}

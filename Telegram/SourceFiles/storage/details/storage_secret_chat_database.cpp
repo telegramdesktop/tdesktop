@@ -1084,26 +1084,44 @@ auto SecretChatDatabase::nextDeadline(quint64 chat, qint32 after) const
 		: std::nullopt;
 }
 
-auto SecretChatDatabase::expiredMessageIds(quint64 chat, qint32 now) const
--> std::optional<std::vector<qint64>> {
+auto SecretChatDatabase::expiredMessageIds(
+		quint64 chat,
+		qint32 now,
+		int limit,
+		qint32 afterDeadline,
+		qint64 afterId) const
+-> std::optional<std::vector<std::pair<qint64, qint32>>> {
 	const auto statement = Prepare(
 		_handle,
-		"SELECT id FROM records INDEXED BY history_deadlines"
+		"SELECT id,secret_chat_deadline(value) FROM records INDEXED BY "
+			"history_deadlines"
 		" WHERE chat=?1 AND kind=3 "
 		"AND secret_chat_deadline(value)>0"
-		" AND secret_chat_deadline(value)<=?2");
+		" AND secret_chat_deadline(value)<=?2"
+		" AND (secret_chat_deadline(value)>?3"
+		" OR (secret_chat_deadline(value)=?3 AND id>?4))"
+		" ORDER BY secret_chat_deadline(value),id LIMIT ?5");
 	if (!statement
 		|| tdesktop_sqlite3_bind_int64(
 			statement.get(),
 			1,
 			chat) != SQLITE_OK
+		|| tdesktop_sqlite3_bind_int(statement.get(), 2, now) != SQLITE_OK
 		|| tdesktop_sqlite3_bind_int(
 			statement.get(),
-			2,
-			now) != SQLITE_OK) {
+			3,
+			afterDeadline) != SQLITE_OK
+		|| tdesktop_sqlite3_bind_int64(
+			statement.get(),
+			4,
+			afterId) != SQLITE_OK
+		|| tdesktop_sqlite3_bind_int(
+			statement.get(),
+			5,
+			limit) != SQLITE_OK) {
 		return std::nullopt;
 	}
-	auto result = std::vector<qint64>();
+	auto result = std::vector<std::pair<qint64, qint32>>();
 	while (true) {
 		const auto step = tdesktop_sqlite3_step(statement.get());
 		if (step == SQLITE_DONE) {
@@ -1111,7 +1129,9 @@ auto SecretChatDatabase::expiredMessageIds(quint64 chat, qint32 now) const
 		} else if (step != SQLITE_ROW) {
 			return std::nullopt;
 		}
-		result.push_back(tdesktop_sqlite3_column_int64(statement.get(), 0));
+		result.push_back({
+			tdesktop_sqlite3_column_int64(statement.get(), 0),
+			tdesktop_sqlite3_column_int(statement.get(), 1) });
 	}
 }
 

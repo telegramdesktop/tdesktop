@@ -349,7 +349,11 @@ public:
 		TimeId after);
 	[[nodiscard]] auto expiredSecretChatMessageIds(
 		SecretChatId id,
-		TimeId now) -> std::optional<std::vector<int64>>;
+		TimeId now,
+		int limit,
+		TimeId afterDeadline,
+		int64 afterId)
+-> std::optional<std::vector<std::pair<int64, TimeId>>>;
 	[[nodiscard]] auto querySecretChatHeads(
 		SecretChatId id,
 		details::SecretChatDatabase::HeadQuery query)

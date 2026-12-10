@@ -83,9 +83,13 @@ public:
 	[[nodiscard]] std::optional<qint32> nextDeadline(
 		quint64 chat,
 		qint32 after) const;
-	[[nodiscard]] std::optional<std::vector<qint64>> expiredMessageIds(
+	[[nodiscard]] auto expiredMessageIds(
 		quint64 chat,
-		qint32 now) const;
+		qint32 now,
+		int limit,
+		qint32 afterDeadline,
+		qint64 afterId) const
+	-> std::optional<std::vector<std::pair<qint64, qint32>>>;
 	[[nodiscard]] bool indexMessage(
 		quint64 chat,
 		qint64 id,
@@ -154,6 +158,7 @@ private:
 	mutable quint64 _headRowsRead = 0;
 	bool _inTransaction = false;
 	bool _rollback = false;
+
 };
 
 } // namespace Storage::details
