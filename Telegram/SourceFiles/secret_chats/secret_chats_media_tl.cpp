@@ -23,6 +23,14 @@ namespace {
 	});
 }
 
+constexpr auto kMaxInlineThumbSize = 128 * 1024;
+
+[[nodiscard]] QByteArray BoundedThumb(const MTPstring &thumb) {
+	return (thumb.v.size() > kMaxInlineThumbSize)
+		? QByteArray()
+		: qba(thumb);
+}
+
 } // namespace
 
 [[nodiscard]] MTPDocumentAttribute ConvertVideo(
@@ -157,7 +165,7 @@ namespace {
 	media.match([&](
 		const SecretApi::MTPDdecryptedMessageMediaPhoto &data) {
 		fields = {
-			.thumb = qba(data.vthumb()),
+			.thumb = BoundedThumb(data.vthumb()),
 			.thumbW = data.vthumb_w().v,
 			.thumbH = data.vthumb_h().v,
 			.size = data.vsize().v,
@@ -170,7 +178,7 @@ namespace {
 		};
 	}, [&](const SecretApi::MTPDdecryptedMessageMediaPhoto8 &data) {
 		fields = {
-			.thumb = qba(data.vthumb()),
+			.thumb = BoundedThumb(data.vthumb()),
 			.thumbW = data.vthumb_w().v,
 			.thumbH = data.vthumb_h().v,
 			.size = data.vsize().v,
@@ -182,7 +190,7 @@ namespace {
 		};
 	}, [&](const SecretApi::MTPDdecryptedMessageMediaDocument &data) {
 		fields = {
-			.thumb = qba(data.vthumb()),
+			.thumb = BoundedThumb(data.vthumb()),
 			.thumbW = data.vthumb_w().v,
 			.thumbH = data.vthumb_h().v,
 			.mime = qs(data.vmime_type()),
@@ -194,7 +202,7 @@ namespace {
 		};
 	}, [&](const SecretApi::MTPDdecryptedMessageMediaDocument46 &data) {
 		fields = {
-			.thumb = qba(data.vthumb()),
+			.thumb = BoundedThumb(data.vthumb()),
 			.thumbW = data.vthumb_w().v,
 			.thumbH = data.vthumb_h().v,
 			.mime = qs(data.vmime_type()),
@@ -206,7 +214,7 @@ namespace {
 		};
 	}, [&](const SecretApi::MTPDdecryptedMessageMediaDocument8 &data) {
 		fields = {
-			.thumb = qba(data.vthumb()),
+			.thumb = BoundedThumb(data.vthumb()),
 			.thumbW = data.vthumb_w().v,
 			.thumbH = data.vthumb_h().v,
 			.mime = qs(data.vmime_type()),
@@ -218,7 +226,7 @@ namespace {
 		};
 	}, [&](const SecretApi::MTPDdecryptedMessageMediaVideo &data) {
 		fields = {
-			.thumb = qba(data.vthumb()),
+			.thumb = BoundedThumb(data.vthumb()),
 			.thumbW = data.vthumb_w().v,
 			.thumbH = data.vthumb_h().v,
 			.mime = qs(data.vmime_type()),
@@ -234,7 +242,7 @@ namespace {
 		};
 	}, [&](const SecretApi::MTPDdecryptedMessageMediaVideo23 &data) {
 		fields = {
-			.thumb = qba(data.vthumb()),
+			.thumb = BoundedThumb(data.vthumb()),
 			.thumbW = data.vthumb_w().v,
 			.thumbH = data.vthumb_h().v,
 			.mime = qs(data.vmime_type()),
@@ -249,7 +257,7 @@ namespace {
 		};
 	}, [&](const SecretApi::MTPDdecryptedMessageMediaVideo8 &data) {
 		fields = {
-			.thumb = qba(data.vthumb()),
+			.thumb = BoundedThumb(data.vthumb()),
 			.thumbW = data.vthumb_w().v,
 			.thumbH = data.vthumb_h().v,
 			.mime = u"video/mp4"_q,
@@ -336,7 +344,24 @@ std::optional<SecretApi::MTPDecryptedMessageMedia> ParseMedia(
 
 bool MediaNeedsFile(const QByteArray &serialized) {
 	const auto media = ParseMedia(serialized);
-	return media && ReadFileFields(*media).has_value();
+	if (!media) {
+		return false;
+	}
+	switch (media->type()) {
+	case SecretApi::mtpc_decryptedMessageMediaPhoto:
+	case SecretApi::mtpc_decryptedMessageMediaPhoto8:
+	case SecretApi::mtpc_decryptedMessageMediaDocument:
+	case SecretApi::mtpc_decryptedMessageMediaDocument46:
+	case SecretApi::mtpc_decryptedMessageMediaDocument8:
+	case SecretApi::mtpc_decryptedMessageMediaVideo:
+	case SecretApi::mtpc_decryptedMessageMediaVideo23:
+	case SecretApi::mtpc_decryptedMessageMediaVideo8:
+	case SecretApi::mtpc_decryptedMessageMediaAudio:
+	case SecretApi::mtpc_decryptedMessageMediaAudio8:
+		return true;
+	default:
+		return false;
+	}
 }
 
 } // namespace SecretChats
