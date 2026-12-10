@@ -178,7 +178,7 @@ void Instance::retainRefusedDifference(
 			})) {
 			if (_refusedDifference.size()
 				>= Instance::kMaxRefusedInbound) {
-				_refusedDifference.clear();
+				_refusedDifference = {};
 				_refusedDifferenceQts = -1;
 				_refusedDifferenceDropped = true;
 				return;
