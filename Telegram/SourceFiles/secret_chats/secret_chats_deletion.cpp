@@ -132,6 +132,7 @@ void Instance::retryDeletions() {
 		return;
 	}
 	_retryingDeletions = true;
+	const auto guard = gsl::finally([&] { _retryingDeletions = false; });
 	auto advanced = _session->local().retrySecretChatDeletion().advanced;
 	for (const auto id : base::take(_chatStorageRetries)) {
 		if (const auto chat = chatByRawId(rawIdFromSecretChatId(id))) {
