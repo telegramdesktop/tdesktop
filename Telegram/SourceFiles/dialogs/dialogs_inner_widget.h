@@ -533,8 +533,7 @@ private:
 	[[nodiscard]] bool archiveSearchActive() const;
 	[[nodiscard]] bool communitySearchActive() const;
 	void updateSearchIn();
-	void repaintSearchResult(int index);
-	void repaintPreviewResult(int index);
+	void repaintSearchResult(FakeRow *row, bool preview);
 
 	[[nodiscard]] bool computeSearchWithPostsPreview() const;
 
