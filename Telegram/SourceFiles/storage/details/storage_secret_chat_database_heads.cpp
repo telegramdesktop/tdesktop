@@ -97,8 +97,7 @@ void HeadField(
 		sql += (filter == Filter::Outbound)
 			? " AND secret_chat_head(value,2)=1"
 			: " AND secret_chat_head(value,2)=0";
-		dateOrder = query.newestFirst
-			&& (filter == Filter::Inbound || query.orderByDate);
+		dateOrder = query.newestFirst && query.orderByDate;
 		break;
 	case Filter::InboxTtl: sql += " AND secret_chat_head(value,4)=1"; break;
 	case Filter::OutboxTtl: sql += " AND secret_chat_head(value,4)=2"; break;

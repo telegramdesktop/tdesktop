@@ -151,22 +151,112 @@ auto Account::querySecretChatHeads(
 	}
 	const auto limit = query.limit;
 	const auto denied = deniedSecretChatHeadIds(id, query.first, query.last);
-	if (!denied.empty() && limit >= 0) {
-		query.limit = int(
-			std::min<size_t>(
-				std::numeric_limits<int>::max(),
-				size_t(limit) + denied.size()));
+	if (denied.empty()) {
+		return db->historyHeads(id.bare, query);
 	}
-	auto rows = db->historyHeads(id.bare, query);
-	if (rows && !denied.empty()) {
-		std::erase_if(*rows, [&](const Database::Record &record) {
-			return ranges::binary_search(denied, record.id);
-		});
-		if (limit >= 0 && rows->size() > size_t(limit)) {
-			rows->resize(limit);
+	if (limit == 0) {
+		return std::vector<Database::Record>();
+	}
+	const auto target = size_t(limit < 0 || limit > 1024 ? 1024 : limit);
+	const auto dateOrder = query.newestFirst
+		&& query.orderByDate
+		&& (query.filter == Database::HeadFilter::Inbound
+			|| query.filter == Database::HeadFilter::Outbound);
+	auto pageQuery = query;
+	pageQuery.limit = 1024;
+	if (!dateOrder) {
+		auto result = std::vector<Database::Record>();
+		result.reserve(target);
+		while (result.size() < target) {
+			auto page = db->historyHeads(id.bare, pageQuery);
+			if (!page) {
+				return std::nullopt;
+			} else if (page->empty()) {
+				break;
+			}
+			const auto rawSize = page->size();
+			const auto cursor = page->back().id;
+			for (auto &record : *page) {
+				if (!ranges::binary_search(denied, record.id)) {
+					result.push_back(std::move(record));
+					if (result.size() >= target) {
+						break;
+					}
+				}
+			}
+			if (rawSize < size_t(1024)) {
+				break;
+			} else if (query.newestFirst) {
+				if (cursor <= query.first) {
+					break;
+				}
+				pageQuery.last = cursor - 1;
+			} else {
+				if (cursor >= query.last) {
+					break;
+				}
+				pageQuery.first = cursor + 1;
+			}
 		}
+		return result;
 	}
-	return rows;
+	struct Candidate {
+		Database::Record record;
+		TimeId date = 0;
+	};
+	auto best = std::vector<Candidate>();
+	best.reserve(target);
+	pageQuery.newestFirst = false;
+	pageQuery.orderByDate = false;
+	while (true) {
+		auto page = db->historyHeads(id.bare, pageQuery);
+		if (!page) {
+			return std::nullopt;
+		} else if (page->empty()) {
+			break;
+		}
+		const auto rawSize = page->size();
+		const auto cursor = page->back().id;
+		for (auto &record : *page) {
+			if (ranges::binary_search(denied, record.id)) {
+				continue;
+			}
+			const auto head = SecretChats::DeserializeHead(record.value);
+			if (!head) {
+				continue;
+			}
+			const auto betterThanWorst = best.size() < target
+				|| head->date > best.back().date
+				|| (head->date == best.back().date
+					&& record.id > best.back().record.id);
+			if (!betterThanWorst) {
+				continue;
+			}
+			auto position = size_t(0);
+			while (position < best.size()
+				&& (best[position].date > head->date
+					|| (best[position].date == head->date
+						&& best[position].record.id > record.id))) {
+				++position;
+			}
+			best.insert(
+				begin(best) + position,
+				Candidate{ std::move(record), head->date });
+			if (best.size() > target) {
+				best.pop_back();
+			}
+		}
+		if (rawSize < size_t(1024) || cursor >= query.last) {
+			break;
+		}
+		pageQuery.first = cursor + 1;
+	}
+	auto result = std::vector<Database::Record>();
+	result.reserve(best.size());
+	for (auto &candidate : best) {
+		result.push_back(std::move(candidate.record));
+	}
+	return result;
 }
 
 std::optional<int> Account::countSecretChatHeads(
