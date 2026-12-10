@@ -93,20 +93,6 @@ Storage::DeletionResult Chat::deleteRecords(
 	targets.erase(
 		std::unique(targets.begin(), targets.end()),
 		targets.end());
-	const auto now = base::unixtime::now();
-	for (const auto &target : targets) {
-		const auto i = ranges::find(
-			_history,
-			target.msgId,
-			&HistoryRecord::msgId);
-		if (i != end(_history)) {
-			const auto index = int(i - begin(_history));
-			if (ExpiredAt(i->destroyAt, now)) {
-				ensureExpiredMediaFile(index);
-			}
-			ensurePayloadAt(index);
-		}
-	}
 	const auto result = beginDeletion(
 		{
 			.chatId = id().bare,
@@ -150,6 +136,11 @@ void Chat::scrubDeletedRecords(
 		if (i == end(_history) || i->randomId != target.randomId) {
 			continue;
 		}
+		const auto index = int(i - begin(_history));
+		if (ExpiredAt(i->destroyAt, base::unixtime::now())) {
+			ensureExpiredMediaFile(index);
+		}
+		ensurePayloadAt(index);
 		scrubRecordMedia(*i);
 		if (const auto item = session().data().message(
 			_peer->id,
