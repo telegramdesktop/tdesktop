@@ -530,7 +530,7 @@ if customRunCommand:
 stage('patches', """
     git clone https://github.com/desktop-app/patches.git
     cd patches
-    git checkout 66f525c8bb26f138646b2e10eb90866dd9cc06b9
+    git checkout 76c76d462a1942d6fc82d7c41ead032b2719890e
 mac:
     sed -i '' "s/10.13/$MACOSX_DEPLOYMENT_TARGET/g" macos_meson_*.txt
     git clone https://github.com/desktop-app/qt6_highsierra_patches.git qt6_highsierra
@@ -1261,6 +1261,7 @@ mac:
         --disable-network \
         --disable-autodetect \
         --disable-everything \
+        --disable-iamf \
         --enable-protocol=file \
         --enable-libdav1d \
         --enable-libopenh264 \

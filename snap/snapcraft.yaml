@@ -167,7 +167,7 @@ parts:
   patches:
     source: https://github.com/desktop-app/patches.git
     source-depth: 1
-    source-commit: 66f525c8bb26f138646b2e10eb90866dd9cc06b9
+    source-commit: 76c76d462a1942d6fc82d7c41ead032b2719890e
     plugin: nil
     override-pull: |
       craftctl default
@@ -230,6 +230,7 @@ parts:
       - --disable-network
       - --disable-autodetect
       - --disable-everything
+      - --disable-iamf
       - --extra-libs=-lm
       - --enable-libdav1d
       - --enable-libopenh264
