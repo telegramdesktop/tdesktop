@@ -18,6 +18,13 @@
 #include <cstring>
 #include <limits>
 #include <string_view>
+#if defined(Q_OS_WIN)
+#include "windows.h"
+#elif defined(Q_OS_UNIX)
+#include "fcntl.h"
+#include "sys/stat.h"
+#include "unistd.h"
+#endif
 
 namespace Storage::details {
 namespace {
@@ -60,43 +67,111 @@ tdesktop_sqlite3_vfs ZeroingVfs;
 		: 0;
 }
 
-[[nodiscard]] bool ZeroFile(const char *path, int openFlag) {
-	auto storage = std::make_unique<char[]>(PlatformVfs->szOsFile);
-	const auto file = reinterpret_cast<tdesktop_sqlite3_file*>(
-		storage.get());
-	const auto opened = PlatformVfs->xOpen(
-		PlatformVfs,
-		path,
-		file,
-		SQLITE_OPEN_READWRITE | openFlag,
-		nullptr);
-	if (!file->pMethods) {
-		return false;
-	}
-	const auto close = gsl::finally(
-		[&] { file->pMethods->xClose(
-		file); });
+[[nodiscard]] bool ZeroFile(const char *path) {
+	static const char zeros[65536] = {};
 	auto size = tdesktop_sqlite3_int64(0);
-	if (opened != SQLITE_OK
-		|| file->pMethods->xFileSize(file, &size) != SQLITE_OK) {
+	const auto zeroRange = [&](const auto &writeAt) {
+		for (auto offset = tdesktop_sqlite3_int64(0); offset != size;) {
+			const auto remaining = size - offset;
+			const auto chunk
+				= (remaining >= tdesktop_sqlite3_int64(sizeof(zeros)))
+				? int(sizeof(zeros))
+				: int(remaining);
+			if (!writeAt(offset, zeros, chunk)) {
+				return false;
+			}
+			offset += chunk;
+		}
+		return true;
+	};
+#if defined(Q_OS_WIN)
+	const auto wide = QString::fromUtf8(path).toStdWString();
+	const auto raw = CreateFileW(
+		wide.c_str(),
+		GENERIC_READ | GENERIC_WRITE,
+		FILE_SHARE_READ | FILE_SHARE_WRITE,
+		nullptr,
+		OPEN_EXISTING,
+		FILE_FLAG_OPEN_REPARSE_POINT,
+		nullptr);
+	if (raw == INVALID_HANDLE_VALUE) {
 		return false;
 	}
-	static const auto zeros = std::array<char, 65536>();
-	for (auto offset = tdesktop_sqlite3_int64(0); offset < size;) {
-		const auto chunk = int(
-			std::min<tdesktop_sqlite3_int64>(
-				size - offset,
-				zeros.size()));
-		if (file->pMethods->xWrite(
-			file,
-			zeros.data(),
-			chunk,
-			offset) != SQLITE_OK) {
+	const auto close = gsl::finally([&] { CloseHandle(raw); });
+	auto tag = FILE_ATTRIBUTE_TAG_INFO();
+	if (!GetFileInformationByHandleEx(
+			raw,
+			FileAttributeTagInfo,
+			&tag,
+			DWORD(sizeof(tag)))
+		|| (tag.FileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT
+			| FILE_ATTRIBUTE_DIRECTORY))) {
+		return false;
+	}
+	auto large = LARGE_INTEGER();
+	if (!GetFileSizeEx(raw, &large)) {
+		return false;
+	}
+	size = large.QuadPart;
+	const auto zeroed = zeroRange([&](
+			tdesktop_sqlite3_int64 offset,
+			const char *data,
+			int chunk) {
+		auto position = LARGE_INTEGER();
+		position.QuadPart = offset;
+		if (!SetFilePointerEx(raw, position, nullptr, FILE_BEGIN)) {
 			return false;
 		}
-		offset += chunk;
+		auto writtenTotal = DWORD(0);
+		while (writtenTotal != DWORD(chunk)) {
+			auto written = DWORD(0);
+			if (!WriteFile(
+					raw,
+					data + writtenTotal,
+					DWORD(chunk) - writtenTotal,
+					&written,
+					nullptr)
+				|| !written) {
+				return false;
+			}
+			writtenTotal += written;
+		}
+		return true;
+	});
+	return zeroed && FlushFileBuffers(raw) != FALSE;
+#elif defined(Q_OS_UNIX)
+	const auto descriptor = ::open(path, O_RDWR | O_NOFOLLOW);
+	if (descriptor == -1) {
+		return false;
 	}
-	return file->pMethods->xSync(file, SQLITE_SYNC_FULL) == SQLITE_OK;
+	const auto close = gsl::finally([&] { ::close(descriptor); });
+	struct stat info;
+	if (::fstat(descriptor, &info) != 0 || !S_ISREG(info.st_mode)) {
+		return false;
+	}
+	size = tdesktop_sqlite3_int64(info.st_size);
+	const auto zeroed = zeroRange([&](
+			tdesktop_sqlite3_int64 offset,
+			const char *data,
+			int chunk) {
+		auto writtenTotal = int(0);
+		while (writtenTotal != chunk) {
+			const auto written = ::pwrite(
+				descriptor,
+				data + writtenTotal,
+				chunk - writtenTotal,
+				off_t(offset + writtenTotal));
+			if (written == -1 || written == 0) {
+				return false;
+			}
+			writtenTotal += int(written);
+		}
+		return true;
+	});
+	return zeroed && ::fsync(descriptor) == 0;
+#else
+	return false;
+#endif
 }
 
 int DeleteZeroingJournal(
@@ -110,7 +185,7 @@ int DeleteZeroingJournal(
 			path,
 			SQLITE_ACCESS_EXISTS,
 			&exists) != SQLITE_OK
-			|| (exists && !ZeroFile(path, openFlag))) {
+			|| (exists && !ZeroFile(path))) {
 			return SQLITE_IOERR_DELETE;
 		}
 	}
