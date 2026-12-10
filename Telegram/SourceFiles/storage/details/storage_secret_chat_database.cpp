@@ -479,7 +479,47 @@ auto SecretChatDatabase::Open(
 			"PRAGMA witness.user_version") == 1;
 		const auto generationsMatch = GenerationsMatch(handle);
 		const auto contentMatches = ContentMatches(handle, result->_contentKey);
-		if (!witnessMatches || !generationsMatch || !contentMatches) {
+		const auto structuralMatches = bool(
+			Prepare(
+			handle,
+			"SELECT chat,kind,id,value FROM main.records "
+			"LIMIT 0"))
+		&& bool(
+			Prepare(
+			handle,
+			"SELECT chat,msg FROM main.search_rows "
+			"LIMIT 0"))
+		&& Scalar(
+			handle,
+			"SELECT v FROM main.search_fts_config WHERE "
+			"k='secure-delete'"
+			) == 1
+		&& bool(
+			Prepare(
+				handle,
+				"SELECT rowid FROM main.search_fts "
+				"LIMIT 0"))
+		&& bool(
+			Prepare(
+				handle,
+				"SELECT id FROM main.records "
+				"INDEXED BY history_deadlines"
+				" WHERE kind=3 AND "
+				"secret_chat_deadline(value)"
+				">0 LIMIT 0"))
+		&& Scalar(
+			handle,
+			"SELECT count(*) FROM main.sqlite_master "
+			"WHERE type='index' AND name IN ("
+			"'history_head_ids','history_head_random',"
+			"'history_head_inbox','history_head_dates',"
+			"'history_head_ttl','history_head_uploads',"
+			"'history_head_read')") == 7;
+		if (!witnessMatches
+			|| !generationsMatch
+			|| !contentMatches
+			|| (!structuralMatches
+				&& !result->retryableError())) {
 			if (unsupportedVersion) {
 				*unsupportedVersion = true;
 			}
@@ -487,42 +527,7 @@ auto SecretChatDatabase::Open(
 		return witnessMatches
 			&& generationsMatch
 			&& contentMatches
-			&& bool(
-				Prepare(
-				handle,
-				"SELECT chat,kind,id,value FROM main.records "
-				"LIMIT 0"))
-			&& bool(
-				Prepare(
-				handle,
-				"SELECT chat,msg FROM main.search_rows "
-				"LIMIT 0"))
-			&& Scalar(
-				handle,
-				"SELECT v FROM main.search_fts_config WHERE "
-				"k='secure-delete'"
-				) == 1
-			&& bool(
-				Prepare(
-					handle,
-					"SELECT rowid FROM main.search_fts "
-					"LIMIT 0"))
-			&& bool(
-				Prepare(
-					handle,
-					"SELECT id FROM main.records "
-					"INDEXED BY history_deadlines"
-					" WHERE kind=3 AND "
-					"secret_chat_deadline(value)"
-					">0 LIMIT 0"))
-			&& Scalar(
-					handle,
-				"SELECT count(*) FROM main.sqlite_master "
-					"WHERE type='index' AND name IN ("
-					"'history_head_ids','history_head_random',"
-					"'history_head_inbox','history_head_dates',"
-					"'history_head_ttl','history_head_uploads',"
-					"'history_head_read')") == 7;
+			&& structuralMatches;
 	};
 	if (schema == 1) {
 		if (!valid()
