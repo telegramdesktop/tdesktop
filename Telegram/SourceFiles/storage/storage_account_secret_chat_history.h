@@ -5,6 +5,7 @@
 namespace Storage {
 
 [[nodiscard]] details::SecretChatLogLocation SecretChatPayloadLocation(
+	qint64 chatId,
 	qint64 msgId,
 	const QByteArray &sealed);
 

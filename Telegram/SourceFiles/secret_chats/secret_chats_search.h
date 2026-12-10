@@ -69,19 +69,23 @@ struct Slot {
 
 [[nodiscard]] QByteArray SlotKey(const QByteArray &recordKey);
 [[nodiscard]] QByteArray SealSlot(
+	int64 chatId,
 	int64 msgId,
 	const QByteArray &recordKey,
 	const Slot &slot);
 [[nodiscard]] std::optional<Slot> OpenSlot(
+	int64 chatId,
 	int64 msgId,
 	const QByteArray &recordKey,
 	const QByteArray &sealed);
 
 [[nodiscard]] QByteArray SealSlotPayload(
+	int64 chatId,
 	int64 msgId,
 	const QByteArray &recordKey,
 	const QByteArray &plain);
 [[nodiscard]] std::optional<QByteArray> OpenSlotPayload(
+	int64 chatId,
 	int64 msgId,
 	const QByteArray &recordKey,
 	const QByteArray &sealed);

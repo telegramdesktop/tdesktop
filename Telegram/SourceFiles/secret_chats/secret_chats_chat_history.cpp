@@ -46,31 +46,13 @@ void ApplyHistoryPayload(HistoryRecord &record, const QByteArray &payload) {
 		record.payloadUnreadable = true;
 		return;
 	}
-	if (record.payloadSealed) {
-		if (!ApplyPayload(record, payload)) {
-			LOG(
-				("SecretChats Error: could not parse "
-					"the payload of "
-				"record %1.").arg(record.msgId));
-			record.payloadUnreadable = true;
-		} else {
-			record.payloadUnreadable = false;
-		}
+	if (!ApplyPayload(record, payload)) {
+		LOG(
+			("SecretChats Error: could not parse "
+				"the payload of "
+			"record %1.").arg(record.msgId));
+		record.payloadUnreadable = true;
 	} else {
-		auto legacy = DeserializeRecord(payload);
-		if (!legacy) {
-			LOG(
-				("SecretChats Error: could not parse "
-					"legacy record %1."
-				).arg(record.msgId));
-			record.payloadUnreadable = true;
-			return;
-		}
-		record.text = std::move(legacy->text);
-		record.entitiesTl = std::move(legacy->entitiesTl);
-		record.mediaTl = std::move(legacy->mediaTl);
-		record.file = legacy->file;
-		record.viaBotName = std::move(legacy->viaBotName);
 		record.payloadUnreadable = false;
 	}
 	RefreshMediaFlags(record);
@@ -159,7 +141,6 @@ void Chat::ensureExpiredMediaFile(int index) {
 	}
 	auto cleanup = HistoryRecord();
 	cleanup.msgId = record.msgId;
-	cleanup.payloadSealed = record.payloadSealed;
 	ApplyHistoryPayload(
 		cleanup,
 		payloads->empty() ? QByteArray() : payloads->front());
@@ -290,7 +271,6 @@ bool Chat::writeRecord(HistoryRecord &record, bool update) {
 		}
 		auto head = record;
 		head.payloadLoaded = true;
-		head.payloadSealed = true;
 		head.payloadOffset = location->offset;
 		head.payloadSeq = location->seq;
 		head.payloadMac = location->mac;
@@ -298,7 +278,6 @@ bool Chat::writeRecord(HistoryRecord &record, bool update) {
 	});
 	if (saved) {
 		record.payloadLoaded = true;
-		record.payloadSealed = true;
 		record.payloadOffset = location->offset;
 		record.payloadSeq = location->seq;
 		record.payloadMac = std::move(location->mac);

@@ -181,7 +181,6 @@ struct HistoryRecord {
 	int64 payloadSeq = 0;
 	QByteArray payloadMac;
 	bool payloadLoaded = false;
-	bool payloadSealed = false;
 	bool payloadUnreadable = false;
 	bool externalStickerVerified = false;
 	bool hasMedia = false;
@@ -203,15 +202,15 @@ void RefreshMediaFlags(HistoryRecord &record);
 	const QByteArray &serialized);
 
 [[nodiscard]] QByteArray SealRecordPayload(
+	int64 chatId,
 	int64 msgId,
 	const QByteArray &key,
 	const QByteArray &plain);
 [[nodiscard]] std::optional<QByteArray> OpenRecordPayload(
+	int64 chatId,
 	int64 msgId,
 	const QByteArray &key,
 	const QByteArray &sealed);
-[[nodiscard]] bool IsSealedRecordPayload(const QByteArray &payload);
-
 [[nodiscard]] QByteArray SerializeState(const ChatState &state);
 [[nodiscard]] std::optional<ChatState> DeserializeState(
 	const QByteArray &serialized);
@@ -222,10 +221,6 @@ void RefreshMediaFlags(HistoryRecord &record);
 	const QByteArray &serialized);
 
 [[nodiscard]] bool HasRequiredKeyMaterial(const ChatState &state);
-
-[[nodiscard]] QByteArray SerializeRecord(const HistoryRecord &record);
-[[nodiscard]] std::optional<HistoryRecord> DeserializeRecord(
-	const QByteArray &payload);
 
 [[nodiscard]] QByteArray SerializeOutboxOp(const OutboxOp &op);
 [[nodiscard]] std::optional<OutboxOp> DeserializeOutboxOp(

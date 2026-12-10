@@ -4,9 +4,7 @@
 
 namespace Storage::details {
 
-bool InstallContentTriggers(
-		tdesktop_sqlite3 *handle,
-		bool hasSearch) {
+bool InstallContentTriggers(tdesktop_sqlite3 *handle) {
 	auto sql = QByteArray(
 		"CREATE TEMP TRIGGER content_insert AFTER INSERT ON "
 			"main.records BEGIN"
@@ -34,25 +32,23 @@ bool InstallContentTriggers(
 		"content=secret_chats_fold(content,old.chat,10,old.id,"
 		"CAST(printf('%016llx',old.random_id)||old.value "
 		"AS BLOB)) WHERE id=1; END;");
-	if (hasSearch) {
-		sql += "CREATE TEMP TRIGGER search_row_insert AFTER "
-			"INSERT ON main.search_rows BEGIN "
-			"UPDATE witness.generation SET "
-			"content=secret_chats_fold(content,new.chat,11,new.id,"
-			"CAST(new.msg AS BLOB)) WHERE id=1; END;"
-			"CREATE TEMP TRIGGER search_row_delete AFTER "
-			"DELETE ON main.search_rows BEGIN "
-			"UPDATE witness.generation SET "
-			"content=secret_chats_fold(content,old.chat,11,old.id,"
-			"CAST(old.msg AS BLOB)) WHERE id=1; END;"
-			"CREATE TEMP TRIGGER search_row_update AFTER "
-			"UPDATE ON main.search_rows BEGIN "
-			"UPDATE witness.generation SET "
-			"content=secret_chats_fold(secret_chats_fold("
-			"content,old.chat,11,old.id,CAST(old.msg AS BLOB)),"
-			"new.chat,11,new.id,CAST(new.msg AS BLOB)) "
-			"WHERE id=1; END;";
-	}
+	sql += "CREATE TEMP TRIGGER search_row_insert AFTER "
+		"INSERT ON main.search_rows BEGIN "
+		"UPDATE witness.generation SET "
+		"content=secret_chats_fold(content,new.chat,11,new.id,"
+		"CAST(new.msg AS BLOB)) WHERE id=1; END;"
+		"CREATE TEMP TRIGGER search_row_delete AFTER "
+		"DELETE ON main.search_rows BEGIN "
+		"UPDATE witness.generation SET "
+		"content=secret_chats_fold(content,old.chat,11,old.id,"
+		"CAST(old.msg AS BLOB)) WHERE id=1; END;"
+		"CREATE TEMP TRIGGER search_row_update AFTER "
+		"UPDATE ON main.search_rows BEGIN "
+		"UPDATE witness.generation SET "
+		"content=secret_chats_fold(secret_chats_fold("
+		"content,old.chat,11,old.id,CAST(old.msg AS BLOB)),"
+		"new.chat,11,new.id,CAST(new.msg AS BLOB)) "
+		"WHERE id=1; END;";
 	return sql::Execute(handle, sql.constData());
 }
 

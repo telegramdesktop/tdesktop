@@ -41,6 +41,7 @@ constexpr auto kCreateDeadlineIndex
 		"records(chat,secret_chat_deadline(value),id)"
 	" WHERE kind=3 AND secret_chat_deadline(value)>0";
 
+using sql::Blob;
 using sql::Execute;
 using sql::Prepare;
 using sql::Statement;
@@ -58,16 +59,6 @@ using sql::Statement;
 			statement.get(),
 			2,
 			int(kind)) == SQLITE_OK;
-}
-
-[[nodiscard]] QByteArray Blob(const Statement &statement, int column) {
-	const auto data = tdesktop_sqlite3_column_blob(
-		statement.get(),
-		column);
-	const auto size = tdesktop_sqlite3_column_bytes(
-		statement.get(),
-		column);
-	return QByteArray(static_cast<const char*>(data), size);
 }
 
 [[nodiscard]] QByteArray EncodeKey(const QByteArray &subkey, int offset) {
@@ -184,23 +175,17 @@ void FoldContent(
 
 [[nodiscard]] std::optional<Digest> ScanContent(
 		tdesktop_sqlite3 *handle,
-		const QByteArray &key,
-		bool hasQueue,
-		bool hasSearch) {
+		const QByteArray &key) {
 	auto sql
 		= "SELECT chat,kind,id,value FROM main.records WHERE kind<>"
 		+ QByteArray::number(int(Kind::Payload));
-	if (hasQueue) {
-		sql += " UNION ALL SELECT chat,10,id,"
-			"CAST(printf('%016llx',random_id)||value "
-			"AS BLOB) FROM deferred_inbound";
-	}
-	if (hasSearch) {
-		sql += " UNION ALL SELECT chat,11,id,CAST(msg AS BLOB)"
-			" FROM search_rows"
-			" UNION ALL SELECT 0,14,rowid,CAST(text AS BLOB)"
-			" FROM search_fts";
-	}
+	sql += " UNION ALL SELECT chat,10,id,"
+		"CAST(printf('%016llx',random_id)||value "
+		"AS BLOB) FROM deferred_inbound";
+	sql += " UNION ALL SELECT chat,11,id,CAST(msg AS BLOB)"
+		" FROM search_rows"
+		" UNION ALL SELECT 0,14,rowid,CAST(text AS BLOB)"
+		" FROM search_fts";
 	auto statement = Prepare(handle, sql.constData());
 	if (!statement) {
 		return std::nullopt;
@@ -226,10 +211,8 @@ void FoldContent(
 
 [[nodiscard]] bool StoreContent(
 		tdesktop_sqlite3 *handle,
-		const QByteArray &key,
-		bool hasQueue,
-		bool hasSearch) {
-	const auto digest = ScanContent(handle, key, hasQueue, hasSearch);
+		const QByteArray &key) {
+	const auto digest = ScanContent(handle, key);
 	auto statement = Prepare(
 		handle,
 		"UPDATE witness.generation SET content=? WHERE id=1");
@@ -246,10 +229,8 @@ void FoldContent(
 
 [[nodiscard]] bool ContentMatches(
 		tdesktop_sqlite3 *handle,
-		const QByteArray &key,
-		bool hasQueue,
-		bool hasSearch) {
-	const auto digest = ScanContent(handle, key, hasQueue, hasSearch);
+		const QByteArray &key) {
+	const auto digest = ScanContent(handle, key);
 	auto statement = Prepare(
 		handle,
 		"SELECT content FROM witness.generation WHERE id=1"
@@ -421,7 +402,7 @@ auto SecretChatDatabase::Open(
 		return nullptr;
 	}
 	const auto schema = Scalar(handle, "PRAGMA main.user_version");
-	if ((schema >= 3 && schema <= 8)
+	if (schema == 1
 		&& !QFile::exists(QString::fromUtf8(witness))) {
 		if (unsupportedVersion) {
 			*unsupportedVersion = true;
@@ -431,7 +412,7 @@ auto SecretChatDatabase::Open(
 				"is missing."));
 		return nullptr;
 	}
-	if ((schema < 3 || schema > 8) && !(schema == 0 && allowCreate)) {
+	if (schema != 1 && !(schema == 0 && allowCreate)) {
 		if (unsupportedVersion) {
 			*unsupportedVersion = (schema > 0);
 		}
@@ -473,16 +454,12 @@ auto SecretChatDatabase::Open(
 		|| Scalar(handle, "PRAGMA witness.synchronous") != 3) {
 		return nullptr;
 	}
-	const auto valid = [&](int version) {
+	const auto valid = [&] {
 		const auto witnessMatches = Scalar(
 			handle,
-			"PRAGMA witness.user_version") == version;
+			"PRAGMA witness.user_version") == 1;
 		const auto generationsMatch = GenerationsMatch(handle);
-		const auto contentMatches = ContentMatches(
-			handle,
-			result->_contentKey,
-			version >= 6,
-			version == 8);
+		const auto contentMatches = ContentMatches(handle, result->_contentKey);
 		if (!witnessMatches || !generationsMatch || !contentMatches) {
 			if (unsupportedVersion) {
 				*unsupportedVersion = true;
@@ -511,28 +488,26 @@ auto SecretChatDatabase::Open(
 					handle,
 					"SELECT rowid FROM main.search_fts "
 					"LIMIT 0"))
-			&& (version == 3
-				|| bool(
-					Prepare(
-						handle,
-						"SELECT id FROM main.records "
-						"INDEXED BY history_deadlines"
-						" WHERE kind=3 AND "
-						"secret_chat_deadline(value)"
-						">0 LIMIT 0")))
-			&& (version < 5
-				|| Scalar(
-						handle,
-					"SELECT count(*) FROM main.sqlite_master "
+			&& bool(
+				Prepare(
+					handle,
+					"SELECT id FROM main.records "
+					"INDEXED BY history_deadlines"
+					" WHERE kind=3 AND "
+					"secret_chat_deadline(value)"
+					">0 LIMIT 0"))
+			&& Scalar(
+					handle,
+				"SELECT count(*) FROM main.sqlite_master "
 					"WHERE type='index' AND name IN ("
 					"'history_head_ids','history_head_random',"
 					"'history_head_inbox','history_head_dates',"
 					"'history_head_ttl','history_head_uploads',"
-					"'history_head_read')") == 7);
+					"'history_head_read')") == 7;
 	};
-	if (schema == 8) {
-		if (!valid(8) || !InstallContentTriggers(handle, true)) {
-			LOG(("SecretChats Error: database schema 8 validation or "
+	if (schema == 1) {
+		if (!valid() || !InstallContentTriggers(handle)) {
+			LOG(("SecretChats Error: database schema 1 validation or "
 				"trigger installation failed."));
 			return nullptr;
 		}
@@ -542,36 +517,12 @@ auto SecretChatDatabase::Open(
 		return nullptr;
 	}
 	const auto current = Scalar(handle, "PRAGMA main.user_version");
-	if (current == 8) {
-		return valid(8)
-			&& InstallContentTriggers(handle, true)
+	if (current == 1) {
+		return valid()
+			&& InstallContentTriggers(handle)
 			&& Execute(handle, "COMMIT")
 				? std::move(result)
 				: nullptr;
-	}
-	if (current >= 3 && current <= 7) {
-		const auto upgraded = valid(current)
-			&& (current >= 4 || Execute(handle, kCreateDeadlineIndex))
-			&& (current >= 5 || CreateHeadIndexes(handle))
-			&& (current >= 6 || CreateInboundQueue(handle))
-			&& (current >= 6 || MigrateInboundQueue(handle))
-			&& StoreContent(handle, result->_contentKey, true, true)
-			&& InstallContentTriggers(handle, true)
-			&& Execute(
-				handle,
-				"PRAGMA main.user_version=8; "
-				"PRAGMA witness.user_version=8;"
-				"UPDATE main.generation SET stamp=randomblob(32) WHERE id=1;"
-				"UPDATE witness.generation SET stamp=(SELECT "
-				"stamp FROM main.generation WHERE id=1) WHERE id=1;")
-			&& Execute(handle, "COMMIT");
-		if (!upgraded) {
-			LOG(("SecretChats Error: database upgrade from version %1 "
-				"failed (SQLite %2).")
-				.arg(current)
-				.arg(tdesktop_sqlite3_errcode(handle)));
-		}
-		return upgraded ? std::move(result) : nullptr;
 	}
 	if (current != schema
 		|| Scalar(
@@ -611,14 +562,14 @@ auto SecretChatDatabase::Open(
 		"INSERT INTO main.generation VALUES(1,randomblob(32));"
 		"INSERT INTO witness.generation SELECT id,stamp,zeroblob(32) "
 			"FROM main.generation;"
-		"PRAGMA main.user_version=8; "
-				"PRAGMA witness.user_version=8;")
+		"PRAGMA main.user_version=1; "
+		"PRAGMA witness.user_version=1;")
 		&& CreateInboundQueue(handle)
-		&& StoreContent(handle, result->_contentKey, true, true)
+		&& StoreContent(handle, result->_contentKey)
 		&& Execute(handle, kCreateDeadlineIndex)
 		&& CreateHeadIndexes(handle)
-		&& valid(8)
-		&& InstallContentTriggers(handle, true)
+		&& valid()
+		&& InstallContentTriggers(handle)
 		&& Execute(handle, "COMMIT");
 	return initialized ? std::move(result) : nullptr;
 }

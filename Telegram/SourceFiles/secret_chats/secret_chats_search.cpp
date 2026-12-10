@@ -233,20 +233,22 @@ QByteArray SlotKey(const QByteArray &recordKey) {
 }
 
 QByteArray SealSlot(
+		int64 chatId,
 		int64 msgId,
 		const QByteArray &recordKey,
 		const Slot &slot) {
 	auto plain = SerializeSlot(slot);
-	auto result = SealSlotPayload(msgId, recordKey, plain);
+	auto result = SealSlotPayload(chatId, msgId, recordKey, plain);
 	WipeAndClear(plain);
 	return result;
 }
 
 std::optional<Slot> OpenSlot(
+		int64 chatId,
 		int64 msgId,
 		const QByteArray &recordKey,
 		const QByteArray &sealed) {
-	auto plain = OpenSlotPayload(msgId, recordKey, sealed);
+	auto plain = OpenSlotPayload(chatId, msgId, recordKey, sealed);
 	if (!plain) {
 		return std::nullopt;
 	}
@@ -256,6 +258,7 @@ std::optional<Slot> OpenSlot(
 }
 
 QByteArray SealSlotPayload(
+		int64 chatId,
 		int64 msgId,
 		const QByteArray &recordKey,
 		const QByteArray &plain) {
@@ -263,12 +266,13 @@ QByteArray SealSlotPayload(
 	if (key.isEmpty()) {
 		return {};
 	}
-	auto result = SealRecordPayload(msgId, key, plain);
+	auto result = SealRecordPayload(chatId, msgId, key, plain);
 	WipeAndClear(key);
 	return result;
 }
 
 std::optional<QByteArray> OpenSlotPayload(
+		int64 chatId,
 		int64 msgId,
 		const QByteArray &recordKey,
 		const QByteArray &sealed) {
@@ -276,7 +280,7 @@ std::optional<QByteArray> OpenSlotPayload(
 	if (key.isEmpty()) {
 		return std::nullopt;
 	}
-	auto plain = OpenRecordPayload(msgId, key, sealed);
+	auto plain = OpenRecordPayload(chatId, msgId, key, sealed);
 	WipeAndClear(key);
 	return plain;
 }

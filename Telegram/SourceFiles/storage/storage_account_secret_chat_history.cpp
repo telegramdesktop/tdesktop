@@ -21,14 +21,17 @@ using Collection = Database::Collection;
 } // namespace
 
 details::SecretChatLogLocation SecretChatPayloadLocation(
+		qint64 chatId,
 		qint64 msgId,
 		const QByteArray &sealed) {
+	auto hash = QCryptographicHash(QCryptographicHash::Sha256);
+	hash.addData(reinterpret_cast<const char*>(&chatId), sizeof(chatId));
+	hash.addData(reinterpret_cast<const char*>(&msgId), sizeof(msgId));
+	hash.addData(sealed);
 	return {
 		.offset = msgId,
 		.seq = 1,
-		.mac = QCryptographicHash::hash(
-			sealed,
-			QCryptographicHash::Sha256),
+		.mac = hash.result(),
 	};
 }
 
@@ -231,7 +234,11 @@ auto Account::writeSecretChatHistoryPayload(
 		} else if (key->size() != 32) {
 			return false;
 		}
-		sealed = SecretChats::SealRecordPayload(msgId, *key, payload);
+		sealed = SecretChats::SealRecordPayload(
+			id.bare,
+			msgId,
+			*key,
+			payload);
 		return !sealed.isEmpty()
 			&& db->put(
 			id.bare,
@@ -240,9 +247,7 @@ auto Account::writeSecretChatHistoryPayload(
 			sealed);
 	});
 	return saved ? std::make_optional(
-		SecretChatPayloadLocation(
-			msgId,
-			sealed)) : std::nullopt;
+		SecretChatPayloadLocation(id.bare, msgId, sealed)) : std::nullopt;
 }
 
 auto Account::readSecretChatHistoryPayloads(
@@ -280,9 +285,11 @@ auto Account::readSecretChatHistoryPayloads(
 			if (key.size() == 32
 				&& !sealed.isEmpty()
 				&& SecretChatPayloadLocation(
+					id.bare,
 					msgId,
 					sealed).mac == location.mac) {
 				if (auto plain = SecretChats::OpenRecordPayload(
+						id.bare,
 						msgId,
 						key,
 						sealed)) {
