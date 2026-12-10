@@ -1583,8 +1583,8 @@ private:
 		if (richMessage.status == SerializeInputRichMessageStatus::EmptyContent) {
 			showEmptySubmittedPageToast();
 			discardSubmittedLocalItem();
-			finishSubmittedWork();
 			restartRichDraftAutosave();
+			finishSubmittedWork();
 			return;
 		} else if (richMessage.status != SerializeInputRichMessageStatus::Success
 			|| !richMessage.value) {
@@ -1598,8 +1598,8 @@ private:
 				return;
 			} else if (welcomeTemplatesLimitReached()) {
 				showWelcomeTemplatesLimitToast();
-				finishSubmittedWork();
 				restartRichDraftAutosave();
+				finishSubmittedWork();
 				return;
 			}
 			dropDetachedReturnText();
@@ -1951,8 +1951,10 @@ private:
 					std::move(parent),
 					std::move(closeRequests));
 			},
-			.closed = [session = shared_from_this()] {
-				session->windowClosed();
+			.closed = [weak = weak_from_this()] {
+				if (const auto session = weak.lock()) {
+					session->windowClosed();
+				}
 			},
 			.showLimitToast = [session = shared_from_this()](
 					RichMessageLimitError error) {
