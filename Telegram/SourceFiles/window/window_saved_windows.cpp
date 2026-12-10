@@ -1248,6 +1248,7 @@ void SavedWindows::markUnavailable(std::unique_ptr<Step> step) {
 	if (Core::Quitting()) {
 		return;
 	}
+	const auto weak = base::make_weak(step->session);
 	auto shell = step->shell
 		? std::move(step->shell)
 		: std::make_unique<RestoreShell>(
@@ -1267,6 +1268,16 @@ void SavedWindows::markUnavailable(std::unique_ptr<Step> step) {
 				_deadShells.erase(i);
 			}
 		});
+	}, raw->lifetime());
+	const auto session = weak.get();
+	if (!session || session->account().maybeSession() != session) {
+		return;
+	}
+	session->account().sessionChanges(
+	) | rpl::on_next([=] {
+		if (Core::App().domain().started()) {
+			raw->close();
+		}
 	}, raw->lifetime());
 	_deadShells.push_back(std::move(shell));
 }
