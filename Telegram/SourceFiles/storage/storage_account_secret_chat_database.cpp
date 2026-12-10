@@ -47,14 +47,14 @@ details::SecretChatDatabase *Account::secretChatDatabase() {
 bool Account::resetIncompatibleSecretChats() {
 	if (!_secretChatDatabaseVersionUnsupported
 		|| !_secretChatsIndexUnreadable
-		|| !_secretChatMaster
-		|| _secretChatDatabase) {
+		|| !_secretChatMaster) {
 		return false;
 	}
 	retrySecretChatMaster();
 	if (!_secretChatDatabaseVersionUnsupported || !_secretChatMaster) {
 		return false;
 	}
+	_secretChatDatabase.reset();
 	auto staging = QTemporaryDir(_basePath + u"sc-reset-XXXXXX"_q);
 	if (!staging.isValid()) {
 		return false;
@@ -106,9 +106,10 @@ bool Account::resetIncompatibleSecretChats() {
 }
 
 bool Account::retryableSecretChatReadError() const {
-	return _secretChatDatabase
-		? _secretChatDatabase->retryableError()
-		: !_secretChatDatabaseVersionUnsupported;
+	return !_secretChatDatabaseVersionUnsupported
+		&& (_secretChatDatabase
+			? _secretChatDatabase->retryableError()
+			: true);
 }
 
 bool Account::secretChatTransaction(
@@ -117,7 +118,7 @@ bool Account::secretChatTransaction(
 	const auto db = secretChatDatabase();
 	if (!db || _secretChatsIndexUnreadable) {
 		if (retryable) {
-			*retryable = !_secretChatDatabaseVersionUnsupported;
+			*retryable = retryableSecretChatReadError();
 		}
 		return false;
 	}
@@ -251,6 +252,7 @@ bool Account::readSecretChats() {
 		auto count = quint32();
 		stream >> qts >> dh >> count;
 		if (count > quint64(settings->size()) / 5) {
+			_secretChatDatabaseVersionUnsupported = true;
 			return false;
 		}
 		for (auto i = quint32(); i < count; ++i) {
@@ -260,6 +262,7 @@ bool Account::readSecretChats() {
 			tombstones.emplace(raw, history);
 		}
 		if (stream.status() != QDataStream::Ok || !stream.atEnd()) {
+			_secretChatDatabaseVersionUnsupported = true;
 			return false;
 		}
 	}
@@ -272,6 +275,7 @@ bool Account::readSecretChats() {
 		auto valid = false;
 		const auto key = cache->toULongLong(&valid);
 		if (!cache->isEmpty() && !valid) {
+			_secretChatDatabaseVersionUnsupported = true;
 			return false;
 		}
 		map.emplace(
