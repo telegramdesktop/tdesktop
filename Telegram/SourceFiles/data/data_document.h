@@ -149,6 +149,7 @@ public:
 		LoadFromCloudSetting fromCloud = LoadFromCloudOrLocal,
 		bool autoLoading = false);
 	void cancel();
+	void clearLocalCache();
 	[[nodiscard]] bool cancelled() const;
 	void resetCancelled();
 	[[nodiscard]] float64 progress() const;

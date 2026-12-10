@@ -31,6 +31,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/player/media_player_instance.h"
 #include "media/streaming/media_streaming_loader_local.h"
 #include "media/streaming/media_streaming_loader_mtproto.h"
+#include "media/streaming/media_streaming_reader.h"
 #include "platform/platform_file_utilities.h"
 #include "storage/file_download_mtproto.h"
 #include "storage/file_download_web.h"
@@ -1400,6 +1401,30 @@ void DocumentData::cancel() {
 	_flags |= Flag::DownloadCancelled;
 	destroyLoader();
 	_owner->documentLoadDone(this);
+}
+
+void DocumentData::clearLocalCache() {
+	cancel();
+	if (const auto active = activeMediaView()) {
+		active->setBytes(QByteArray());
+	}
+	auto &cache = _owner->cache();
+	cache.remove(cacheKey());
+	cache.remove(goodThumbnailCacheKey());
+	for (const auto file : { &_thumbnail, &_videoThumbnail }) {
+		if (file->loader) {
+			file->loader->cancel();
+		}
+		if (const auto key = file->location.file().cacheKey()) {
+			cache.remove(key);
+		}
+	}
+	if (const auto key = bigFileBaseCacheKey()) {
+		Media::Streaming::Reader::RemoveFromCache(
+			&_owner->cacheBigFile(),
+			key,
+			size);
+	}
 }
 
 bool DocumentData::cancelled() const {

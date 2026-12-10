@@ -45,6 +45,11 @@ public:
 		std::unique_ptr<Loader> loader,
 		Storage::Cache::Database *cache = nullptr);
 
+	static void RemoveFromCache(
+		not_null<Storage::Cache::Database*> cache,
+		Storage::Cache::Key baseKey,
+		int64 size);
+
 	void setLoaderPriority(int priority);
 
 	// Any thread.

@@ -77,6 +77,14 @@ bool PruneDestroyedAndSet(
 	return {};
 }
 
+[[nodiscard]] bool KeepsOnDisk(not_null<DocumentData*> document) {
+	return !document->forbidsFileSave();
+}
+
+[[nodiscard]] bool KeepsOnDisk(not_null<PhotoData*> photo) {
+	return true;
+}
+
 } // namespace
 
 Streaming::Streaming(not_null<Session*> owner)
@@ -106,7 +114,7 @@ std::shared_ptr<Streaming::Reader> Streaming::sharedReader(
 	}
 	auto result = std::make_shared<Reader>(
 		std::move(loader),
-		&_owner->cacheBigFile());
+		KeepsOnDisk(data) ? &_owner->cacheBigFile() : nullptr);
 	if (!PruneDestroyedAndSet(readers, data, result)) {
 		readers.emplace_or_assign(data, result);
 	}
