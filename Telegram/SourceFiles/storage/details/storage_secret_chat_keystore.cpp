@@ -257,7 +257,6 @@ inline std::optional<QByteArray> DpapiKeystore::loadOrCreate(
 		} else if (!allowCreate) {
 			return std::nullopt;
 		}
-		QFile::remove(_path);
 	} else if (!allowCreate) {
 		return std::nullopt;
 	}
@@ -288,16 +287,35 @@ inline std::optional<QByteArray> DpapiKeystore::loadOrCreate(
 		reinterpret_cast<const char*>(out.pbData),
 		int(out.cbData));
 	LocalFree(out.pbData);
-	const auto written = file.open(
+	const auto temp = _path + 't';
+	{
+		auto tempFile = QFile(temp);
+		const auto written = tempFile.open(
 			QIODevice::WriteOnly | QIODevice::Truncate)
-		&& file.write(wrapped) == wrapped.size()
-		&& SyncOpenFileToDisk(file);
-	file.close();
-	if (!written) {
+			&& tempFile.write(wrapped) == wrapped.size()
+			&& SyncOpenFileToDisk(tempFile);
+		tempFile.close();
+		if (!written) {
+			LOG(
+				("SecretChats Error: could not write the "
+					"DPAPI secret."));
+			QFile::remove(temp);
+			SecretChats::WipeAndClear(fresh);
+			return std::nullopt;
+		}
+	}
+	if (!ReplaceFileAtomic(temp, _path)) {
+		QFile::remove(temp);
 		LOG(
-			("SecretChats Error: could not write the "
+			("SecretChats Error: could not swap the "
 				"DPAPI secret."));
-		QFile::remove(_path);
+		SecretChats::WipeAndClear(fresh);
+		return std::nullopt;
+	}
+	if (!SyncDirectoryToDisk(_path)) {
+		LOG(
+			("SecretChats Error: could not sync the directory "
+				"of the DPAPI secret."));
 		SecretChats::WipeAndClear(fresh);
 		return std::nullopt;
 	}
