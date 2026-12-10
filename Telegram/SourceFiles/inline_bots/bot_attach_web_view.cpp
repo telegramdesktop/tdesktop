@@ -3076,6 +3076,10 @@ void ChooseAndSendLocation(
 		picker->activate();
 		return;
 	}
+	const auto peer = action.history->peer;
+	const auto groupEphemeralReply = (peer->isChat() || peer->isMegagroup())
+		&& session->ephemeralMessages().isEphemeralBotReply(
+			action.replyTo.messageId);
 	struct State {
 		SendPaymentHelper sendPayment;
 		Fn<void(Data::LocationPoint, Api::SendAction)> send;
@@ -3085,6 +3089,10 @@ void ChooseAndSendLocation(
 		const auto strong = weak.get();
 		const auto ephemeralReply = session->ephemeralMessages()
 			.isEphemeralBotReply(action.replyTo.messageId);
+		if (groupEphemeralReply && !ephemeralReply) {
+			state->send = nullptr;
+			return;
+		}
 		if (strong && !ephemeralReply) {
 			const auto withPaymentApproved = [=](int stars) {
 				if (const auto onstack = state->send) {

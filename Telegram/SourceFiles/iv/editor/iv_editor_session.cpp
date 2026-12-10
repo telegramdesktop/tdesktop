@@ -1205,6 +1205,9 @@ private:
 			cancelRichDraftAutosave();
 			dropDetachedReturnText();
 			const auto send = [&](const Api::SendAction &resolved) {
+				if (ephemeralReplyRemoved()) {
+					return;
+				}
 				auto message = Api::MessageToSend(resolved);
 				message.textWithTags = {
 					text.text,
@@ -1679,6 +1682,10 @@ private:
 				item->setRichPage(_submittedPage);
 			}
 			const auto send = [&](const Api::SendAction &resolved) {
+				if (ephemeralReplyRemoved()) {
+					discardSubmittedLocalItem();
+					return;
+				}
 				_session->api().sendRichMessage(
 					item,
 					*richMessage.value,
@@ -3630,6 +3637,7 @@ private:
 	void showCloseDraftSavingBox(uint64 generation);
 	void showCloseDraftSaveFailedBox(uint64 generation, const QString &error);
 	void syncFieldWithCloudDraftAfterClose();
+	[[nodiscard]] bool ephemeralReplyRemoved() const;
 
 	[[nodiscard]] AttachmentRecord *findAttachment(FullMsgId uploadId) {
 		for (auto &attachment : _attachments) {
@@ -4411,6 +4419,9 @@ private:
 	bool _closeDraftSaveWaiting = false;
 	bool _richDraftAutosaveRetryPending = false;
 	bool _openedWithInput = false;
+	const bool _groupEphemeralReply = (_mode == Mode::Compose)
+		&& (_peer->isChat() || _peer->isMegagroup())
+		&& submitWouldBeEphemeral(std::nullopt);
 
 };
 
@@ -4737,6 +4748,10 @@ void ArticleSession::syncFieldWithCloudDraftAfterClose() {
 	if (history->cloudDraft(topicRootId, monoforumPeerId)) {
 		history->applyCloudDraft(topicRootId, monoforumPeerId);
 	}
+}
+
+bool ArticleSession::ephemeralReplyRemoved() const {
+	return _groupEphemeralReply && !submitWouldBeEphemeral(std::nullopt);
 }
 
 void ArticleSession::showCloseDraftSavingBox(uint64 generation) {
