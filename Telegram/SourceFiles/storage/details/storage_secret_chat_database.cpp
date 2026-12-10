@@ -525,7 +525,9 @@ auto SecretChatDatabase::Open(
 					"'history_head_read')") == 7;
 	};
 	if (schema == 1) {
-		if (!valid() || !InstallContentTriggers(handle)) {
+		if (!valid()
+			|| !InstallContentTriggers(handle)
+			|| !SyncDirectoryToDisk(QString::fromUtf8(resolved))) {
 			LOG(("SecretChats Error: database schema 1 validation or "
 				"trigger installation failed."));
 			return nullptr;
@@ -540,6 +542,7 @@ auto SecretChatDatabase::Open(
 		return valid()
 			&& InstallContentTriggers(handle)
 			&& Execute(handle, "COMMIT")
+			&& SyncDirectoryToDisk(QString::fromUtf8(resolved))
 				? std::move(result)
 				: nullptr;
 	}
