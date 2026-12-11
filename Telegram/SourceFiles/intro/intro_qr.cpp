@@ -218,9 +218,12 @@ QrWidget::QrWidget(
 	}, lifetime());
 
 	setupControls();
-	account->mtp().mainDcIdValue(
-	) | rpl::on_next([=] {
-		api().request(base::take(_requestId)).cancel();
+	account->mtpMainSessionValue(
+	) | rpl::on_next([=](not_null<MTP::Instance*> instance) {
+		cancelled();
+		if (&api().instance() != instance) {
+			apiClear();
+		}
 		refreshCode();
 	}, lifetime());
 
