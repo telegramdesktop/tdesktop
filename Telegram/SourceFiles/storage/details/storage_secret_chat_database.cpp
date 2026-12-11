@@ -1325,7 +1325,12 @@ bool SecretChatDatabase::visitRecords(
 		}
 		if (tdesktop_sqlite3_column_bytes(statement.get(), 1)
 			> maxValueSize) {
-			return false;
+			if (!visit(
+					tdesktop_sqlite3_column_int64(statement.get(), 0),
+					QByteArray())) {
+				return false;
+			}
+			continue;
 		}
 		_payloadRowsRead += (kind == Collection::Payload);
 		if (!visit(

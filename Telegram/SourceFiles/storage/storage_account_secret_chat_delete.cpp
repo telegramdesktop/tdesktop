@@ -88,6 +88,7 @@ constexpr auto kMaximumDeletionRowSize = qint64(8 * 1024 * 1024);
 [[nodiscard]] auto LoadDeletions(details::SecretChatDatabase &db)
 -> std::optional<std::vector<SecretChatDeletionState::Operation>> {
 	auto result = std::vector<SecretChatDeletionState::Operation>();
+	auto corruptRows = std::vector<qint64>();
 	auto targets = size_t(0);
 	auto count = size_t(0);
 	const auto visited = db.visitRecords(
@@ -99,21 +100,25 @@ constexpr auto kMaximumDeletionRowSize = qint64(8 * 1024 * 1024);
 			const auto wipeValue = gsl::finally(
 				[&] { SecretChats::WipeAndClear(value); });
 			if (++count > 4096) {
-				return false;
+				corruptRows.push_back(rowId);
+				return true;
 			}
 			auto parsed = details::ParseDeletionSnapshot(value);
 			if (!parsed
 				|| parsed->generation != 1
 				|| parsed->operations.size() != 1) {
-				return false;
+				corruptRows.push_back(rowId);
+				return true;
 			}
 			auto &request = parsed->operations.front();
-			targets += request.targets.size();
 			const auto distance = quint64(rowId)
 				- quint64(DeletionRowId(request.token));
-			if (distance > 4096 || targets > 262144) {
-				return false;
+			if (distance > 4096
+				|| targets + request.targets.size() > 262144) {
+				corruptRows.push_back(rowId);
+				return true;
 			}
+			targets += request.targets.size();
 			result.push_back({
 				.request = std::move(request),
 				.row = rowId,
@@ -121,17 +126,24 @@ constexpr auto kMaximumDeletionRowSize = qint64(8 * 1024 * 1024);
 			});
 			return true;
 		});
-	if (!visited) {
-		return std::nullopt;
-	}
 	const auto token = [](const auto &op) { return op.request.token; };
 	ranges::sort(result, {}, token);
-	if (std::adjacent_find(
-			result.begin(),
-			result.end(),
-			[&](const auto &a, const auto &b) {
-		return token(a) == token(b);
-	}) != result.end()) {
+	auto deduped = std::vector<SecretChatDeletionState::Operation>();
+	deduped.reserve(result.size());
+	for (auto &op : result) {
+		if (!deduped.empty() && token(deduped.back()) == token(op)) {
+			corruptRows.push_back(op.row);
+		} else {
+			deduped.push_back(std::move(op));
+		}
+	}
+	result = std::move(deduped);
+	for (const auto corruptRow : corruptRows) {
+		LOG(("SecretChats Error: corrupt pending deletion "
+			"row %1.")
+			.arg(corruptRow));
+	}
+	if (!visited || !corruptRows.empty()) {
 		return std::nullopt;
 	}
 	return result;
