@@ -8,6 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_gift_market.h"
 
 #include "base/timer.h"
+#include "boxes/gift_market_filter_box.h"
+#include "boxes/gift_market_recent.h"
 #include "boxes/star_gift_resale_box.h"
 #include "data/components/credits.h"
 #include "info/channel_statistics/earn/earn_icons.h"
@@ -58,6 +60,7 @@ private:
 
 	const not_null<Ui::VerticalLayout*> _container;
 	rpl::variable<Data::ResaleGiftsFilter> _filter;
+	rpl::variable<std::vector<Ui::GiftMarketFilterRow>> _collections;
 	std::unique_ptr<Ui::SearchFieldController> _searchController;
 	QPointer<Ui::InputField> _searchField;
 	base::Timer _searchTimer;
@@ -77,7 +80,12 @@ GiftMarket::GiftMarket(
 		controller,
 		_container,
 		&_filter,
+		&_collections,
 		crl::guard(this, [=](Data::ResaleGiftsFilter filter) {
+			Ui::RememberGiftMarketCollections(
+				&controller->session(),
+				_filter.current().giftIds,
+				filter.giftIds);
 			applyFilter(std::move(filter));
 		}));
 
@@ -154,6 +162,12 @@ base::weak_qptr<Ui::RpWidget> GiftMarket::createPinnedToTop(
 		}
 	}, row->lifetime());
 
+	field->submits(
+	) | rpl::on_next([=] {
+		_searchTimer.cancel();
+		setQuery(_searchController->query().trimmed());
+	}, row->lifetime());
+
 	field->focusedChanges(
 	) | rpl::filter(rpl::mappers::_1) | rpl::on_next([=] {
 		_searchActive = true;
@@ -214,6 +228,30 @@ base::weak_qptr<Ui::RpWidget> GiftMarket::createPinnedToTop(
 	) | rpl::filter([](not_null<QEvent*> e) {
 		return (e->type() == QEvent::MouseButtonPress);
 	}) | rpl::on_next([=] { field->setFocus(); }, row->lifetime());
+
+	Ui::SetupGiftMarketRecent({
+		.session = &controller()->session(),
+		.row = row,
+		.field = field,
+		.collections = _collections.value(),
+		.search = [=](const QString &query) {
+			_searchTimer.cancel();
+			auto filter = _filter.current();
+			filter.query = query;
+			_filter.force_assign(std::move(filter));
+		},
+		.collection = [=](uint64 id) {
+			_searchTimer.cancel();
+			_searchActive = false;
+			auto filter = Ui::GiftMarketFilterWithCollections(
+				_filter.current(),
+				{ id });
+			filter.query = QString();
+			_filter.force_assign(std::move(filter));
+			setFocus();
+			field->setText(QString());
+		},
+	});
 
 	row->show();
 	return base::make_weak(row);

@@ -202,6 +202,7 @@ struct GiftMarketState {
 	std::vector<uint64> giftIds;
 	std::optional<uint64> hash;
 	std::array<rpl::variable<MarketRows>, kAttributeTypesCount> rows;
+	rpl::variable<std::vector<GiftMarketFilterRow>> *collections = nullptr;
 	Fn<void(ResaleGiftsFilter)> apply;
 };
 
@@ -300,7 +301,6 @@ void UpdateMarketCatalogue(
 		QString name;
 	};
 	struct State {
-		rpl::variable<std::vector<GiftMarketFilterRow>> collections;
 		rpl::variable<int> fullWidth;
 		std::vector<Button> buttons;
 		std::array<KnownName, kAttributeTypesCount> names;
@@ -315,9 +315,6 @@ void UpdateMarketCatalogue(
 	};
 	const auto state = raw->lifetime().make_state<State>();
 	const auto market = (marketState != nullptr);
-	if (market) {
-		state->collections = MarketCollections(&show->session());
-	}
 
 	const auto forCraft = options.filter.forCraft;
 	const auto tonShown = options.tonShown;
@@ -347,18 +344,12 @@ void UpdateMarketCatalogue(
 	const auto showCollections = [=] {
 		ShowCollectionsBox(
 			show,
-			state->collections.value(),
+			marketState->collections->value(),
 			filter->current().giftIds,
 			crl::guard(raw, [=](std::vector<uint64> ids) {
-				auto now = filter->current();
-				if (!SameGiftIds(now.giftIds, ids)) {
-					RemoveAttributes(now, {
-						GiftAttributeIdType::Model,
-						GiftAttributeIdType::Pattern,
-					});
-				}
-				now.giftIds = std::move(ids);
-				marketState->apply(std::move(now));
+				marketState->apply(GiftMarketFilterWithCollections(
+					filter->current(),
+					std::move(ids)));
 			}));
 	};
 	const auto showAttributes = [=](GiftAttributeIdType type) {
@@ -637,7 +628,7 @@ void UpdateMarketCatalogue(
 			state->buttons[1].text = ResaleTabText(
 				CollectionsTabText(
 					fields.giftIds,
-					state->collections.current()),
+					marketState->collections->current()),
 				st::giftMarketArrows);
 		}
 		const auto addAttribute = [&](
@@ -727,15 +718,15 @@ void UpdateMarketCatalogue(
 		raw->resize(raw->width(), height);
 		raw->update();
 	};
-	rpl::merge(
-		filter->value(
-		) | rpl::map([](ResaleGiftsFilter value) {
-			value.query = QString();
-			return value;
-		}) | rpl::distinct_until_changed() | rpl::to_empty,
-		state->collections.changes() | rpl::to_empty
-	) | rpl::on_next(refreshButtons, raw->lifetime());
+	filter->value(
+	) | rpl::map([](ResaleGiftsFilter value) {
+		value.query = QString();
+		return value;
+	}) | rpl::distinct_until_changed(
+	) | rpl::to_empty | rpl::on_next(refreshButtons, raw->lifetime());
 	if (market) {
+		marketState->collections->changes(
+		) | rpl::to_empty | rpl::on_next(refreshButtons, raw->lifetime());
 		for (const auto &rows : marketState->rows) {
 			rows.changes(
 			) | rpl::to_empty | rpl::on_next(refreshButtons, raw->lifetime());
@@ -1262,17 +1253,33 @@ void AddResaleGiftsList(
 	});
 }
 
+ResaleGiftsFilter GiftMarketFilterWithCollections(
+		ResaleGiftsFilter filter,
+		std::vector<uint64> ids) {
+	if (!SameGiftIds(filter.giftIds, ids)) {
+		RemoveAttributes(filter, {
+			GiftAttributeIdType::Model,
+			GiftAttributeIdType::Pattern,
+		});
+	}
+	filter.giftIds = std::move(ids);
+	return filter;
+}
+
 void AddGiftMarketList(
 		not_null<Window::SessionController*> window,
 		not_null<VerticalLayout*> container,
 		not_null<rpl::variable<ResaleGiftsFilter>*> filter,
+		not_null<rpl::variable<std::vector<GiftMarketFilterRow>>*> collections,
 		Fn<void(ResaleGiftsFilter)> apply) {
 	const auto session = &window->session();
 	const auto self = session->user();
+	*collections = MarketCollections(session);
 	auto options = LookupResaleGiftsOptions(self, false);
 	options.filter.sort = ResaleGiftsSort::Date;
 	options.fragmentShown = false;
 	const auto market = container->lifetime().make_state<GiftMarketState>();
+	market->collections = collections;
 	market->apply = std::move(apply);
 	AddResaleList({
 		.window = window,

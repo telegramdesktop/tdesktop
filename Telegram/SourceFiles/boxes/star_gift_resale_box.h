@@ -25,6 +25,7 @@ class SessionController;
 namespace Ui {
 
 class VerticalLayout;
+struct GiftMarketFilterRow;
 
 struct ResaleGiftsOptions {
 	Data::ResaleGiftsFilter filter;
@@ -69,6 +70,11 @@ void AddGiftMarketList(
 	not_null<Window::SessionController*> window,
 	not_null<VerticalLayout*> container,
 	not_null<rpl::variable<Data::ResaleGiftsFilter>*> filter,
+	not_null<rpl::variable<std::vector<GiftMarketFilterRow>>*> collections,
 	Fn<void(Data::ResaleGiftsFilter)> apply);
+
+[[nodiscard]] Data::ResaleGiftsFilter GiftMarketFilterWithCollections(
+	Data::ResaleGiftsFilter filter,
+	std::vector<uint64> ids);
 
 } // namespace Ui

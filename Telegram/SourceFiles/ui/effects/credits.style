@@ -213,6 +213,11 @@ giftMarketFilterReset: RoundButton(giftMarketPill) {
 giftMarketSearchClear: RoundButton(giftMarketPill) {
 	padding: margins(0px, 10px, 8px, 10px);
 }
+giftMarketRecentChip: RoundButton(giftMarketPill) {
+	textFg: giftBoxTabFgActive;
+	textFgOver: giftBoxTabFgActive;
+}
+giftMarketRecentNameMax: 90px;
 giftMarketFilterNameStyle: TextStyle(boxTextStyle) {
 	font: font(boxFontSize semibold);
 }
