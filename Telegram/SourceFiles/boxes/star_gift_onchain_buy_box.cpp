@@ -301,7 +301,7 @@ private:
 	} else if (presence == Presence::Unknown || mode == DeviceMode::Unknown) {
 		return Readiness::Unknown;
 	}
-	return (mode == DeviceMode::Full) ? Readiness::Ready : Readiness::Absent;
+	return Readiness::Ready;
 }
 
 [[nodiscard]] bool Insufficient(SendError error) {
