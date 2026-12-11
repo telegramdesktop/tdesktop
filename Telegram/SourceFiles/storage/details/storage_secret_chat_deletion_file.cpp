@@ -112,9 +112,13 @@ DeletionPublishResult SecretChatDeletionFile::write(
 	}
 	auto plain = QByteArray(4, '\0');
 	qToBigEndian(quint32(payload.size()), plain.data());
+	const auto block = qsizetype(CtrState::kBlockSize);
+	const auto unpaddedSize = 4 + payload.size();
+	const auto paddedSize = unpaddedSize
+		+ (block - (unpaddedSize % block)) % block;
+	plain.reserve(paddedSize);
 	plain.append(payload);
 	SecretChats::WipeAndClear(payload);
-	const auto block = CtrState::kBlockSize;
 	plain.append((block - (plain.size() % block)) % block, '\0');
 	const auto wipe = gsl::finally(
 		[&] { SecretChats::WipeAndClear(
