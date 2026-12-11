@@ -140,8 +140,10 @@ DeletionPublishResult SecretChatDeletionFile::write(
 	auto macKey = DerivedKey(_master, "deletion intent v1 mac");
 	output.append(Mac(macKey, output));
 	SecretChats::WipeAndClear(macKey);
-	auto file = QFile(_path + 't');
-	if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+	const auto temp = _path + 't';
+	QFile::remove(temp);
+	auto file = QFile(temp);
+	if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
 		return DeletionPublishResult::Refused;
 	}
 	const auto written = file.write(output) == output.size()
@@ -149,8 +151,8 @@ DeletionPublishResult SecretChatDeletionFile::write(
 	file.close();
 	if (!written
 		|| file.error() != QFileDevice::NoError
-		|| !ReplaceFileAtomic(_path + 't', _path)) {
-		QFile::remove(_path + 't');
+		|| !ReplaceFileAtomic(temp, _path)) {
+		QFile::remove(temp);
 		return DeletionPublishResult::Refused;
 	}
 	return SyncDirectoryToDisk(_path)
