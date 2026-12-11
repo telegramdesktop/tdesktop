@@ -972,6 +972,7 @@ std::optional<Data::StarGift> FromTL(
 			.upgradable = data.vupgrade_stars().has_value(),
 			.birthday = data.is_birthday(),
 			.soldOut = data.is_sold_out(),
+			.isNew = data.is_new(),
 		});
 	}, [&](const MTPDstarGiftUnique &data) {
 		const auto total = data.vavailability_total().v;
@@ -1281,7 +1282,8 @@ rpl::producer<Data::ResaleGiftsDescriptor> ResaleGiftsMergedSlice(
 			MTPpayments_GetResaleStarGiftsMerged(
 				MTP_flags(flags),
 				MTP_long(0), // attributes_hash
-				MTP_vector<MTPlong>(), // gift_ids
+				MTP_vector_from_range(filter.giftIds
+					| ranges::views::transform(MTP_long)),
 				MTP_vector<MTPStarGiftAttributeId>(), // attributes
 				MTP_string(filter.query),
 				MTP_string(offset),

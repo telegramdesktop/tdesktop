@@ -17,6 +17,38 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Ui {
 
+base::unique_qptr<RpWidget> CreateSearchFieldRow(
+		QWidget *parent,
+		const style::SearchFieldRow &st) {
+	auto result = base::make_unique_q<Ui::FixedHeightWidget>(
+		parent,
+		st.height);
+	const auto raw = result.get();
+
+	const auto shadow = CreateChild<Ui::PlainShadow>(raw);
+	shadow->show();
+
+	raw->widthValue(
+	) | rpl::on_next([=, &st](int newWidth) {
+		shadow->setGeometry(
+			0,
+			st.height - st::lineWidth,
+			newWidth,
+			st::lineWidth);
+	}, raw->lifetime());
+	raw->paintRequest(
+	) | rpl::on_next([=, &st] {
+		auto p = QPainter(raw);
+		st.fieldIcon.paint(
+			p,
+			st.padding.left(),
+			st.padding.top(),
+			raw->width());
+	}, raw->lifetime());
+
+	return result;
+}
+
 SearchFieldController::SearchFieldController(const QString &query)
 : _query(query) {
 }
@@ -24,9 +56,7 @@ SearchFieldController::SearchFieldController(const QString &query)
 auto SearchFieldController::createRowView(
 		QWidget *parent,
 		const style::SearchFieldRow &st) -> RowView {
-	auto result = base::make_unique_q<Ui::FixedHeightWidget>(
-		parent,
-		st.height);
+	auto result = CreateSearchFieldRow(parent, st);
 	auto wrap = result.get();
 
 	auto field = createField(wrap, st.field).release();
@@ -47,9 +77,6 @@ auto SearchFieldController::createRowView(
 	}, cancel->lifetime());
 	cancel->finishAnimating();
 
-	auto shadow = CreateChild<Ui::PlainShadow>(wrap);
-	shadow->show();
-
 	wrap->widthValue(
 	) | rpl::on_next([=, &st](int newWidth) {
 		auto availableWidth = newWidth
@@ -61,20 +88,6 @@ auto SearchFieldController::createRowView(
 			availableWidth,
 			field->height());
 		cancel->moveToRight(0, 0);
-		shadow->setGeometry(
-			0,
-			st.height - st::lineWidth,
-			newWidth,
-			st::lineWidth);
-	}, wrap->lifetime());
-	wrap->paintRequest(
-	) | rpl::on_next([=, &st] {
-		auto p = QPainter(wrap);
-		st.fieldIcon.paint(
-			p,
-			st.padding.left(),
-			st.padding.top(),
-			wrap->width());
 	}, wrap->lifetime());
 
 	_view.release();

@@ -68,6 +68,7 @@ void AddResaleGiftsList(
 void AddGiftMarketList(
 	not_null<Window::SessionController*> window,
 	not_null<VerticalLayout*> container,
-	rpl::producer<QString> query);
+	not_null<rpl::variable<Data::ResaleGiftsFilter>*> filter,
+	Fn<void(std::vector<uint64>)> applyCollections);
 
 } // namespace Ui

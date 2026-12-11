@@ -10,6 +10,9 @@ using "boxes/boxes.style";
 using "ui/widgets/widgets.style";
 using "ui/effects/premium.style";
 using "settings/settings.style";
+using "chat_helpers/chat_helpers.style";
+using "chat_helpers/emoji_picker_overlay.style";
+using "ui/boxes/choose_date_time.style";
 
 creditsSettingsBigBalanceButton: RoundButton(defaultActiveButton) {
 	width: 240px;
@@ -190,6 +193,43 @@ giftBoxResaleFilter: PopupMenu(popupMenuWithIcons) {
 }
 giftBoxResaleColorSize: 18px;
 giftBoxResaleColorTop: 1px;
+giftMarketArrows: scheduleRepeatDropdownArrow;
+giftMarketArrowDown: IconEmoji(giftBoxResaleTabsDropdown) {
+	icon: stickersEmojiPickerExpandIcon;
+}
+giftMarketArrowUp: IconEmoji(giftBoxResaleTabsDropdown) {
+	icon: stickersEmojiPickerCollapseIcon;
+}
+giftMarketPill: RoundButton(stickersUndoRemove) {
+	textFg: windowSubTextFg;
+	textFgOver: windowFg;
+	textBg: windowBgOver;
+	textBgOver: windowBgRipple;
+	fullRadius: true;
+}
+giftMarketFilterReset: RoundButton(giftMarketPill) {
+	padding: margins(0px, 11px, 24px, 11px);
+}
+giftMarketSearchClear: RoundButton(giftMarketPill) {
+	padding: margins(0px, 10px, 8px, 10px);
+}
+giftMarketFilterNameStyle: TextStyle(boxTextStyle) {
+	font: font(boxFontSize semibold);
+}
+giftMarketFilterRow: SettingsButton(settingsButton) {
+	style: giftMarketFilterNameStyle;
+}
+giftMarketFilterPrice: FlatLabel(defaultSettingsRightLabel) {
+	textFg: windowBoldFg;
+	style: giftMarketFilterNameStyle;
+}
+giftMarketFilterSort: FlatLabel(defaultSettingsRightLabel) {
+	textFg: windowSubTextFg;
+}
+giftMarketFilterSearchMargins: margins(20px, 8px, 20px, 8px);
+giftMarketFilterSearchIcon: icon {{ "box_search", menuIconFg }};
+giftMarketFilterSearchIconLeft: 10px;
+giftMarketFilterSearchFieldLeft: 36px;
 giftBoxPadding: margins(11px, 4px, 11px, 24px);
 giftBoxGiftSkip: point(10px, 8px);
 giftBoxGiftHeight: 164px;

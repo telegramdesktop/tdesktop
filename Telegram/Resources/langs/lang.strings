@@ -4746,6 +4746,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_gift_market_sort_price_desc" = "Price: High to Low";
 "lng_gift_market_sort_number" = "Number: Low to High";
 "lng_gift_market_my_money" = "My Money";
+"lng_gift_market_collection" = "Collection";
+"lng_gift_market_collections#one" = "{count} Collection";
+"lng_gift_market_collections#other" = "{count} Collections";
+"lng_gift_market_collections_title" = "Collections";
+"lng_gift_market_collections_limit#one" = "You can select up to {count} collection.";
+"lng_gift_market_collections_limit#other" = "You can select up to {count} collections.";
+"lng_gift_market_filter_reset" = "Reset";
+"lng_gift_market_filter_show" = "Show Results";
+"lng_gift_market_clear" = "Clear";
 "lng_gift_collection_add" = "Add Collection";
 "lng_gift_collection_new_title" = "Create a New Collection";
 "lng_gift_collection_new_text" = "Choose a name for your collection and start adding your gifts there.";

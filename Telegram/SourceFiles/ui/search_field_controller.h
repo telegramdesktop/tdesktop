@@ -21,6 +21,10 @@ namespace Ui {
 class CrossButton;
 class InputField;
 
+[[nodiscard]] base::unique_qptr<RpWidget> CreateSearchFieldRow(
+	QWidget *parent,
+	const style::SearchFieldRow &st);
+
 class SearchFieldController {
 public:
 	SearchFieldController(const QString &query);

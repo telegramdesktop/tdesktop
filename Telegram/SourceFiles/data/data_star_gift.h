@@ -222,6 +222,7 @@ struct StarGift {
 	bool upgradable : 1 = false;
 	bool birthday : 1 = false;
 	bool soldOut : 1 = false;
+	bool isNew : 1 = false;
 
 	[[nodiscard]] bool auction() const {
 		return !auctionSlug.isEmpty();
@@ -423,6 +424,7 @@ struct ResaleGiftsFilter {
 	uint64 attributesHash = 0;
 	base::flat_set<GiftAttributeId> attributes;
 	QString query;
+	std::vector<uint64> giftIds;
 	ResaleGiftsSort sort = ResaleGiftsSort::Price;
 	bool forCraft = false;
 	bool starsOnly = false;

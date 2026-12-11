@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/settings_common_session.h"
 #include "ui/effects/panel_animation.h"
 #include "ui/text/custom_emoji_helper.h"
+#include "ui/widgets/buttons.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/wrap/vertical_layout.h"
@@ -26,6 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_session_controller.h"
 
 #include "styles/style_credits.h"
+#include "styles/style_info.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_widgets.h"
@@ -51,14 +53,17 @@ public:
 
 private:
 	void visibleTopBottomUpdated(int visibleTop, int visibleBottom) override;
+	void setQuery(const QString &query);
+	void applyCollections(std::vector<uint64> ids);
 
 	const not_null<Ui::VerticalLayout*> _container;
+	rpl::variable<Data::ResaleGiftsFilter> _filter;
 	std::unique_ptr<Ui::SearchFieldController> _searchController;
-	QPointer<Ui::RpWidget> _searchRow;
 	QPointer<Ui::InputField> _searchField;
 	base::Timer _searchTimer;
-	rpl::variable<QString> _query;
 	int _visibleHeight = 0;
+	bool _searchActive = true;
+	base::unique_qptr<Ui::RpWidget> _searchRow;
 
 };
 
@@ -67,8 +72,14 @@ GiftMarket::GiftMarket(
 	not_null<Window::SessionController*> controller)
 : Section(parent, controller)
 , _container(Ui::CreateChild<Ui::VerticalLayout>(this))
-, _searchTimer([=] { _query = _searchController->query().trimmed(); }) {
-	Ui::AddGiftMarketList(controller, _container, _query.value());
+, _searchTimer([=] { setQuery(_searchController->query().trimmed()); }) {
+	Ui::AddGiftMarketList(
+		controller,
+		_container,
+		&_filter,
+		crl::guard(this, [=](std::vector<uint64> ids) {
+			applyCollections(std::move(ids));
+		}));
 
 	widthValue(
 	) | rpl::on_next([=](int outer) {
@@ -91,31 +102,113 @@ rpl::producer<QString> GiftMarket::title() {
 }
 
 void GiftMarket::setInnerFocus() {
-	if (_searchField) {
+	if (_searchField && _searchActive) {
 		_searchField->setFocus();
 	} else {
 		setFocus();
 	}
 }
 
+void GiftMarket::setQuery(const QString &query) {
+	auto filter = _filter.current();
+	filter.query = query;
+	_filter = std::move(filter);
+}
+
+void GiftMarket::applyCollections(std::vector<uint64> ids) {
+	_searchTimer.cancel();
+	_searchActive = false;
+	auto filter = _filter.current();
+	filter.giftIds = std::move(ids);
+	filter.query = _searchController->query().trimmed();
+	_filter = std::move(filter);
+}
+
 base::weak_qptr<Ui::RpWidget> GiftMarket::createPinnedToTop(
 		not_null<QWidget*> parent) {
-	auto search = CreateSectionSearchRow(parent);
-	_searchController = std::move(search.controller);
-	const auto row = search.row;
-	const auto field = search.field;
-	_searchRow = row.get();
+	const auto &st = st::infoLayerMediaSearch;
+	_searchController = std::make_unique<Ui::SearchFieldController>(
+		QString());
+	_searchRow = Ui::CreateSearchFieldRow(parent, st);
+	const auto row = _searchRow.get();
+	const auto field = _searchController->createField(
+		row,
+		st.field).release();
 	_searchField = field;
 	field->setPlaceholder(tr::lng_gift_market_search());
+	field->show();
+
+	const auto cancel = Ui::CreateChild<Ui::CrossButton>(
+		row,
+		st.fieldCancel);
+	const auto clear = Ui::CreateChild<Ui::RoundButton>(
+		row,
+		tr::lng_gift_market_clear(),
+		st::giftMarketSearchClear);
 
 	_searchController->queryChanges(
 	) | rpl::on_next([=](const QString &query) {
 		if (query.trimmed().isEmpty()) {
 			_searchTimer.cancel();
-			_query = QString();
+			setQuery(QString());
 		} else {
 			_searchTimer.callOnce(AutoSearchTimeout);
 		}
+	}, row->lifetime());
+
+	field->focusedChanges(
+	) | rpl::filter(rpl::mappers::_1) | rpl::on_next([=] {
+		_searchActive = true;
+	}, row->lifetime());
+
+	rpl::combine(
+		rpl::single(field->hasFocus()) | rpl::then(field->focusedChanges()),
+		_searchController->queryValue(
+		) | rpl::map([](const QString &query) { return !query.isEmpty(); }),
+		_filter.value(
+		) | rpl::map([](const Data::ResaleGiftsFilter &filter) {
+			return !filter.giftIds.empty();
+		})
+	) | rpl::on_next([=](bool focused, bool hasText, bool hasIds) {
+		cancel->toggle(focused, anim::type::instant);
+		cancel->setAccessibleName(hasText
+			? tr::lng_sr_clear_search(tr::now)
+			: tr::lng_sr_cancel_search(tr::now));
+		clear->setVisible(!focused && (hasText || hasIds));
+	}, row->lifetime());
+
+	cancel->setClickedCallback([=] {
+		if (!field->getLastText().isEmpty()) {
+			field->setText(QString());
+		} else {
+			_searchActive = false;
+			setFocus();
+		}
+	});
+
+	clear->setClickedCallback([=] {
+		_searchTimer.cancel();
+		_searchActive = false;
+		auto filter = _filter.current();
+		filter.query = QString();
+		filter.giftIds.clear();
+		_filter.force_assign(std::move(filter));
+		field->setText(QString());
+	});
+
+	rpl::combine(
+		row->widthValue(),
+		clear->widthValue()
+	) | rpl::on_next([=, &st](int width, int clearWidth) {
+		const auto left = st.padding.left() + st.fieldIconSkip;
+		const auto right = std::max(cancel->width(), clearWidth);
+		field->setGeometryToLeft(
+			left,
+			st.padding.top(),
+			width - left - right,
+			field->height());
+		cancel->moveToRight(0, 0, width);
+		clear->moveToRight(0, 0, width);
 	}, row->lifetime());
 
 	row->events(
@@ -123,6 +216,7 @@ base::weak_qptr<Ui::RpWidget> GiftMarket::createPinnedToTop(
 		return (e->type() == QEvent::MouseButtonPress);
 	}) | rpl::on_next([=] { field->setFocus(); }, row->lifetime());
 
+	row->show();
 	return base::make_weak(row);
 }
 
