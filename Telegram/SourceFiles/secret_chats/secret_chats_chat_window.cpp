@@ -111,7 +111,7 @@ void Chat::registerArrivedIndex(int index) {
 	}
 	if (_windowHi == index - 1
 		&& _windowLo >= 0
-		&& _windowHi - _windowLo < kMaterializedWindowCap) {
+		&& kMaterializedWindowCap > _windowHi - _windowLo + 1) {
 		_windowHi = index;
 	}
 	const auto tail = int(_history.size()) - kMaterializedSuffixCap;
