@@ -4637,7 +4637,8 @@ bool Poll::Footer::timerFooterMultiline(int paintw) const {
 	const auto full = _totalVotesLabel.toString()
 		+ sep
 		+ timerText;
-	return centeredOverlapsInfo(st::msgDateFont->width(full), paintw);
+	const auto fullWidth = st::msgDateFont->width(full);
+	return (fullWidth > paintw) || centeredOverlapsInfo(fullWidth, paintw);
 }
 
 bool Poll::Footer::centeredOverlapsInfo(
