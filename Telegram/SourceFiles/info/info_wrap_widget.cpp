@@ -31,6 +31,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mainwidget.h"
 #include "menu/menu_send.h"
 #include "settings/sections/settings_chat.h"
+#include "settings/sections/settings_gift_market.h"
 #include "settings/sections/settings_information.h"
 #include "settings/sections/settings_main.h"
 #include "settings/sections/settings_premium.h"
@@ -568,6 +569,12 @@ void WrapWidget::setupTopBarMenuToggle() {
 			button->addClickHandler([show, self] {
 				Ui::DefaultShowFillPeerQrBoxCallback(show, self);
 			});
+		} else if (section.settingsType() == ::Settings::GiftMarketId()) {
+			_topBar->setCenteredTitle(true);
+			_topBar->addButton(::Settings::CreateGiftMarketBalance(
+				_topBar.data(),
+				_controller.get(),
+				TopBarStyle(wrap()).height));
 		}
 		setupShortcuts();
 	} else if (section.type() == Section::Type::Media) {

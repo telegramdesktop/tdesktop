@@ -314,4 +314,14 @@ struct MessageMoneyRestriction {
 	not_null<Main::Session*> session,
 	const MTPDstarGiftAttributeOriginalDetails &data);
 
+[[nodiscard]] Data::ResaleGiftsDescriptor ParseResaleGifts(
+	not_null<Main::Session*> session,
+	uint64 giftId,
+	const MTPpayments_ResaleStarGifts &result);
+[[nodiscard]] auto ResaleGiftsMergedSlice(
+	not_null<Main::Session*> session,
+	Data::ResaleGiftsFilter filter,
+	QString offset)
+-> rpl::producer<Data::ResaleGiftsDescriptor>;
+
 } // namespace Api

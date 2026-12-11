@@ -4873,7 +4873,7 @@ object_ptr<RpWidget> MakeGiftsList(GiftsListArgs &&args) {
 	const auto loadMore = args.loadMore;
 	const auto alreadySelected = args.selected;
 	const auto rebuild = [=] {
-		const auto width = st::boxWideWidth;
+		const auto width = std::min(raw->width(), st::boxWideWidth);
 		const auto padding = st::giftBoxPadding;
 		const auto available = width - padding.left() - padding.right();
 		const auto range = state->visibleRange.current();
@@ -4889,8 +4889,12 @@ object_ptr<RpWidget> MakeGiftsList(GiftsListArgs &&args) {
 		auto x = padding.left();
 		auto y = padding.top();
 		const auto perRow = state->perRow;
-		const auto singlew = single.width() + st::giftBoxGiftSkip.x();
-		const auto singleh = single.height() + st::giftBoxGiftSkip.y();
+		const auto skip = st::giftBoxGiftSkip;
+		const auto size = QSize(
+			(available - (perRow - 1) * skip.x()) / perRow,
+			single.height());
+		const auto singlew = size.width() + skip.x();
+		const auto singleh = size.height() + skip.y();
 		const auto rangeFrom = range.top - y;
 		const auto rowFrom = std::max(rangeFrom, 0) / singleh;
 		const auto rangeTill = range.bottom - y + st::giftBoxGiftSkip.y();
@@ -4925,6 +4929,7 @@ object_ptr<RpWidget> MakeGiftsList(GiftsListArgs &&args) {
 				button = std::make_unique<GiftButton>(raw, &state->delegate);
 			}
 			const auto raw = button.get();
+			raw->setGeometry(QRect(QPoint(x, y), size), extend);
 			if (validated[index]) {
 				return;
 			}
@@ -4946,7 +4951,6 @@ object_ptr<RpWidget> MakeGiftsList(GiftsListArgs &&args) {
 			raw->setClickedCallback([=] {
 				handler(descriptor);
 			});
-			raw->setGeometry(QRect(QPoint(x, y), single), extend);
 		};
 		y += rowFrom * singleh;
 		for (auto row = rowFrom; row != rowTill; ++row) {
@@ -4957,7 +4961,7 @@ object_ptr<RpWidget> MakeGiftsList(GiftsListArgs &&args) {
 				}
 				const auto last = !((col + 1) % perRow);
 				if (last) {
-					x = padding.left() + available - single.width();
+					x = padding.left() + available - size.width();
 				}
 				ensureButton(index);
 				if (last) {
@@ -4980,18 +4984,40 @@ object_ptr<RpWidget> MakeGiftsList(GiftsListArgs &&args) {
 			loadMore();
 		}
 	};
+	const auto relayout = [=] {
+		const auto width = std::min(raw->width(), st::boxWideWidth);
+		const auto padding = st::giftBoxPadding;
+		const auto available = width - padding.left() - padding.right();
+		const auto skip = st::giftBoxGiftSkip;
+		const auto perRow = std::max(
+			(available + skip.x()) / (single.width() + skip.x()),
+			1);
+		if (state->perRow != perRow) {
+			state->perRow = perRow;
+			state->validated.clear();
+			for (const auto &button : state->buttons) {
+				if (button) {
+					button->hide();
+				}
+			}
+		}
+		const auto rows = (int(state->list.size()) + perRow - 1) / perRow;
+		const auto height = padding.top() + padding.bottom()
+			+ rows * (single.height() + skip.y()) - skip.y();
+		raw->resize(raw->width(), height);
+		rebuild();
+	};
 
 	state->visibleRange = raw->visibleRange();
 	state->visibleRange.value(
 	) | rpl::on_next(rebuild, raw->lifetime());
 
+	raw->widthValue(
+	) | rpl::skip(1) | rpl::on_next(relayout, raw->lifetime());
+
 	std::move(
 		args.gifts
 	) | rpl::on_next([=](const GiftsDescriptor &gifts) {
-		const auto width = st::boxWideWidth;
-		const auto padding = st::giftBoxPadding;
-		const auto available = width - padding.left() - padding.right();
-		state->perRow = available / single.width();
 		state->list = std::move(gifts.list);
 		state->handlerState.api = gifts.api;
 
@@ -5008,14 +5034,7 @@ object_ptr<RpWidget> MakeGiftsList(GiftsListArgs &&args) {
 				return stars && stars->info.birthday && !stars->info.unique;
 			});
 		}
-
-		const auto rows = (count + state->perRow - 1) / state->perRow;
-		const auto height = padding.top()
-			+ (rows * single.height())
-			+ ((rows - 1) * st::giftBoxGiftSkip.y())
-			+ padding.bottom();
-		raw->resize(raw->width(), height);
-		rebuild();
+		relayout();
 	}, raw->lifetime());
 
 	return result;

@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/star_gift_resale_box.h"
 
+#include "api/api_premium.h"
 #include "boxes/star_gift_box.h"
 #include "boxes/star_gift_onchain_buy_box.h"
 #include "boxes/star_gift_onchain_sale_box.h"
@@ -67,7 +68,8 @@ using Data::ResaleGiftsDescriptor;
 		if (mode == ResaleGiftsSort::Number) {
 			return Ui::Text::IconEmoji(&st::giftBoxResaleMiniNumber).append(
 				tr::lng_gift_resale_number(tr::now));
-		} else if (mode == ResaleGiftsSort::Price) {
+		} else if (mode == ResaleGiftsSort::Price
+			|| mode == ResaleGiftsSort::PriceDescending) {
 			return Ui::Text::IconEmoji(&st::giftBoxResaleMiniPrice).append(
 				tr::lng_gift_resale_price(tr::now));
 		}
@@ -113,8 +115,8 @@ struct ResaleTabs {
 [[nodiscard]] ResaleTabs MakeResaleTabs(
 		std::shared_ptr<ChatHelpers::Show> show,
 		not_null<const ResaleGiftsDescriptor*> data,
-		rpl::producer<ResaleGiftsFilter> filter,
-		const ResaleGiftsOptions &options) {
+		const ResaleGiftsOptions &options,
+		bool market) {
 	auto widget = object_ptr<RpWidget>((QWidget*)nullptr);
 	const auto raw = widget.data();
 
@@ -136,7 +138,7 @@ struct ResaleTabs {
 		int pressed = -1;
 	};
 	const auto state = raw->lifetime().make_state<State>();
-	state->filter = std::move(filter);
+	state->filter = options.filter;
 
 	const auto forCraft = state->filter.current().forCraft;
 	const auto tonShown = options.tonShown;
@@ -249,27 +251,51 @@ struct ResaleTabs {
 				checked);
 		};
 		if (!index) {
-			const auto sort = [=](ResaleGiftsSort value) {
-				modify([&](ResaleGiftsFilter &filter) {
-					filter.sort = value;
-				});
+			const auto current = state->filter.current();
+			const auto addSort = [&](
+					QString text,
+					ResaleGiftsSort value,
+					not_null<const style::icon*> icon) {
+				actionWithIcon(text, [=] {
+					modify([&](ResaleGiftsFilter &filter) {
+						filter.sort = value;
+					});
+				}, icon, current.sort == value);
 			};
-			const auto is = [&](ResaleGiftsSort value) {
-				return state->filter.current().sort == value;
-			};
-			actionWithIcon(tr::lng_gift_resale_sort_price(tr::now), [=] {
-				sort(ResaleGiftsSort::Price);
-			}, &st::menuIconOrderPrice, is(ResaleGiftsSort::Price));
-			actionWithIcon(tr::lng_gift_resale_sort_date(tr::now), [=] {
-				sort(ResaleGiftsSort::Date);
-			}, &st::menuIconOrderDate, is(ResaleGiftsSort::Date));
-			actionWithIcon(tr::lng_gift_resale_sort_number(tr::now), [=] {
-				sort(ResaleGiftsSort::Number);
-			}, &st::menuIconOrderNumber, is(ResaleGiftsSort::Number));
+			if (market) {
+				addSort(
+					tr::lng_gift_market_sort_newest(tr::now),
+					ResaleGiftsSort::Date,
+					&st::menuIconOrderDate);
+				addSort(
+					tr::lng_gift_market_sort_price_asc(tr::now),
+					ResaleGiftsSort::Price,
+					&st::menuIconOrderPrice);
+				addSort(
+					tr::lng_gift_market_sort_price_desc(tr::now),
+					ResaleGiftsSort::PriceDescending,
+					&st::menuIconOrderPrice);
+				addSort(
+					tr::lng_gift_market_sort_number(tr::now),
+					ResaleGiftsSort::Number,
+					&st::menuIconOrderNumber);
+			} else {
+				addSort(
+					tr::lng_gift_resale_sort_price(tr::now),
+					ResaleGiftsSort::Price,
+					&st::menuIconOrderPrice);
+				addSort(
+					tr::lng_gift_resale_sort_date(tr::now),
+					ResaleGiftsSort::Date,
+					&st::menuIconOrderDate);
+				addSort(
+					tr::lng_gift_resale_sort_number(tr::now),
+					ResaleGiftsSort::Number,
+					&st::menuIconOrderNumber);
+			}
 			if (tonShown || starsShown || fragmentShown) {
 				menu->addSeparator();
 			}
-			const auto current = state->filter.current();
 			if (tonShown) {
 				actionWithIcon(tr::lng_gift_resale_for_grams(tr::now), [=] {
 					modify([&](ResaleGiftsFilter &filter) {
@@ -358,7 +384,13 @@ struct ResaleTabs {
 				}
 			}
 		}
-		menu->popup(QCursor::pos());
+		if (market) {
+			const auto chip = state->buttons[index].geometry;
+			const auto anchor = QPoint(chip.x(), chip.y() + chip.height());
+			menu->popup(raw->mapToGlobal(anchor - scroll()));
+		} else {
+			menu->popup(QCursor::pos());
+		}
 	};
 
 	state->filter.value(
@@ -367,7 +399,7 @@ struct ResaleTabs {
 		auto y = st::giftBoxResaleTabsMargin.top();
 
 		setSelected(-1);
-		state->buttons.resize(kFiltersCount);
+		state->buttons.resize(market ? 1 : kFiltersCount);
 		const auto &list = fields.attributes;
 		const auto setForIndex = [&](int i, auto many, auto one) {
 			const auto type = IndexToType(i);
@@ -380,18 +412,20 @@ struct ResaleTabs {
 				: one(tr::now));
 		};
 		state->buttons[0].text = SortModeText(fields.sort);
-		setForIndex(
-			1,
-			tr::lng_gift_resale_models,
-			tr::lng_gift_resale_model);
-		setForIndex(
-			2,
-			tr::lng_gift_resale_backdrops,
-			tr::lng_gift_resale_backdrop);
-		setForIndex(
-			3,
-			tr::lng_gift_resale_symbols,
-			tr::lng_gift_resale_symbol);
+		if (!market) {
+			setForIndex(
+				1,
+				tr::lng_gift_resale_models,
+				tr::lng_gift_resale_model);
+			setForIndex(
+				2,
+				tr::lng_gift_resale_backdrops,
+				tr::lng_gift_resale_backdrop);
+			setForIndex(
+				3,
+				tr::lng_gift_resale_symbols,
+				tr::lng_gift_resale_symbol);
+		}
 
 		const auto padding = st::giftBoxTabPadding;
 		for (auto &button : state->buttons) {
@@ -442,12 +476,14 @@ struct ResaleTabs {
 				state->dragscroll = state->scroll;
 			}
 			const auto position = me->pos() + scroll();
+			auto selected = -1;
 			for (auto i = 0, c = int(state->buttons.size()); i != c; ++i) {
 				if (state->buttons[i].geometry.contains(position)) {
-					setSelected(i);
+					selected = i;
 					break;
 				}
 			}
+			setSelected(selected);
 		} break;
 		case QEvent::Wheel: {
 			const auto me = static_cast<QWheelEvent*>(e.get());
@@ -636,17 +672,37 @@ bool ShouldShowResaleGifts(
 		&& (first.count || (filter.tonOnly != filter.starsOnly));
 }
 
-void AddResaleGiftsList(
-		not_null<Window::SessionController*> window,
-		not_null<PeerData*> peer,
-		not_null<VerticalLayout*> container,
-		Data::ResaleGiftsDescriptor descriptor,
-		const ResaleGiftsOptions &options,
-		Fn<bool(
-			std::shared_ptr<Data::UniqueGift>,
-			StartOnchainCraftDeposit)> bought,
-		Fn<void(int)> countChanged,
-		Fn<bool(std::shared_ptr<Data::UniqueGift>)> refused) {
+namespace {
+
+struct ResaleListArgs {
+	not_null<Window::SessionController*> window;
+	not_null<PeerData*> peer;
+	not_null<VerticalLayout*> container;
+	ResaleGiftsOptions options;
+	std::optional<ResaleGiftsDescriptor> preloaded;
+	Fn<rpl::producer<ResaleGiftsDescriptor>(
+		ResaleGiftsFilter filter,
+		QString offset)> load;
+	rpl::producer<QString> query;
+	bool market = false;
+	Fn<bool(
+		std::shared_ptr<Data::UniqueGift>,
+		StartOnchainCraftDeposit)> bought;
+	Fn<void(int)> countChanged;
+	Fn<bool(std::shared_ptr<Data::UniqueGift>)> refused;
+};
+
+void AddResaleList(ResaleListArgs &&args) {
+	const auto window = args.window;
+	const auto peer = args.peer;
+	const auto container = args.container;
+	const auto &options = args.options;
+	const auto load = std::move(args.load);
+	const auto market = args.market;
+	const auto bought = std::move(args.bought);
+	const auto countChanged = std::move(args.countChanged);
+	const auto refused = std::move(args.refused);
+	const auto preloaded = args.preloaded.has_value();
 	const auto forCraft = options.filter.forCraft;
 	struct State {
 		rpl::event_stream<> updated;
@@ -656,18 +712,31 @@ void AddResaleGiftsList(
 		rpl::lifetime loading;
 		OnchainBuyMemory onchainMemory;
 		base::flat_set<QString> acceptedOnchainSlugs;
+		bool loaded = false;
 	};
 	const auto state = container->lifetime().make_state<State>();
 	state->filter = options.filter;
-	state->data = std::move(descriptor);
+	state->data = std::move(args.preloaded).value_or(
+		ResaleGiftsDescriptor());
+	state->loaded = preloaded;
 	PrepareResaleAttributes(state->data, forCraft);
 
 	auto tabs = MakeResaleTabs(
 		window->uiShow(),
 		&state->data,
-		state->filter.value(),
-		options);
-	state->filter = std::move(tabs.filter);
+		options,
+		market);
+	if (args.query) {
+		state->filter = rpl::combine(
+			std::move(tabs.filter),
+			std::move(args.query)
+		) | rpl::map([](ResaleGiftsFilter filter, const QString &query) {
+			filter.query = query;
+			return filter;
+		});
+	} else {
+		state->filter = std::move(tabs.filter);
+	}
 	if (forCraft) {
 		const auto skip = st::giftBoxResaleTabsMargin.top()
 			- st::giftBoxTabsMargin.bottom();
@@ -683,31 +752,42 @@ void AddResaleGiftsList(
 	}
 
 	const auto session = &window->session();
-	state->filter.changes() | rpl::on_next([=](ResaleGiftsFilter value) {
+	const auto reload = [=](ResaleGiftsFilter value) {
 		state->data.offset = QString();
-		state->loading = ResaleGiftsSlice(
-			session,
-			state->data.giftId,
+		if (market) {
+			state->loaded = false;
+			state->data.list.clear();
+			state->updated.fire({});
+		}
+		state->loading = load(
 			value,
 			QString()
-		) | rpl::on_next([=](ResaleGiftsDescriptor &&slice) {
+		) | rpl::on_next_done([=](ResaleGiftsDescriptor &&slice) {
 			state->loading.destroy();
+			state->loaded = true;
 			if (slice.giftId) {
 				PrepareResaleAttributes(slice, forCraft);
 				state->data = std::move(slice);
 			} else {
-				state->data.list.clear();
-				state->data.count = 0;
+				state->data.list = std::move(slice.list);
+				state->data.offset = slice.offset;
+				state->data.count = slice.count;
 			}
-			if (state->data.list.empty()) {
+			if (state->data.list.empty() && !market) {
 				state->data.offset.clear();
 			}
 			if (countChanged) {
 				countChanged(state->data.count);
 			}
 			state->updated.fire({});
+		}, [=] {
+			state->loading.destroy();
 		});
-	}, container->lifetime());
+	};
+	state->filter.changes() | rpl::on_next(reload, container->lifetime());
+	if (!preloaded) {
+		reload(state->filter.current());
+	}
 
 	session->data().giftUpdates(
 	) | rpl::on_next([=](const Data::GiftUpdate &update) {
@@ -804,27 +884,28 @@ void AddResaleGiftsList(
 				.mine = mine,
 				});
 		}
-		state->empty = result.list.empty();
+		state->empty = state->loaded && result.list.empty();
 		return result;
 	});
 	const auto loadMore = [=] {
 		if (!state->data.offset.isEmpty()
 			&& !state->loading) {
-			state->loading = ResaleGiftsSlice(
-				&peer->session(),
-				state->data.giftId,
+			state->loading = load(
 				state->filter.current(),
 				state->data.offset
-			) | rpl::on_next([=](ResaleGiftsDescriptor &&slice) {
+			) | rpl::on_next_done([=](ResaleGiftsDescriptor &&slice) {
 				state->loading.destroy();
-				state->data.offset = slice.list.empty()
-					? QString()
-					: slice.offset;
+				state->data.offset = (market || !slice.list.empty())
+					? slice.offset
+					: QString();
 				state->data.list.insert(
 					end(state->data.list),
 					std::make_move_iterator(begin(slice.list)),
 					std::make_move_iterator(end(slice.list)));
 				state->updated.fire({});
+			}, [=] {
+				state->loading.destroy();
+				state->data.offset = QString();
 			});
 		}
 	};
@@ -863,6 +944,58 @@ void AddResaleGiftsList(
 		}
 	}, wrap->lifetime());
 	wrap->entity()->setTryMakeSimilarLines(true);
+}
+
+} // namespace
+
+void AddResaleGiftsList(
+		not_null<Window::SessionController*> window,
+		not_null<PeerData*> peer,
+		not_null<VerticalLayout*> container,
+		Data::ResaleGiftsDescriptor descriptor,
+		const ResaleGiftsOptions &options,
+		Fn<bool(
+			std::shared_ptr<Data::UniqueGift>,
+			StartOnchainCraftDeposit)> bought,
+		Fn<void(int)> countChanged,
+		Fn<bool(std::shared_ptr<Data::UniqueGift>)> refused) {
+	const auto session = &window->session();
+	const auto giftId = descriptor.giftId;
+	AddResaleList({
+		.window = window,
+		.peer = peer,
+		.container = container,
+		.options = options,
+		.preloaded = std::move(descriptor),
+		.load = [=](ResaleGiftsFilter filter, QString offset) {
+			return Data::ResaleGiftsSlice(session, giftId, filter, offset);
+		},
+		.bought = std::move(bought),
+		.countChanged = std::move(countChanged),
+		.refused = std::move(refused),
+	});
+}
+
+void AddGiftMarketList(
+		not_null<Window::SessionController*> window,
+		not_null<VerticalLayout*> container,
+		rpl::producer<QString> query) {
+	const auto session = &window->session();
+	const auto self = session->user();
+	auto options = LookupResaleGiftsOptions(self, false);
+	options.filter.sort = ResaleGiftsSort::Date;
+	options.fragmentShown = false;
+	AddResaleList({
+		.window = window,
+		.peer = self,
+		.container = container,
+		.options = std::move(options),
+		.load = [=](ResaleGiftsFilter filter, QString offset) {
+			return Api::ResaleGiftsMergedSlice(session, filter, offset);
+		},
+		.query = std::move(query),
+		.market = true,
+	});
 }
 
 void ShowResaleGiftBoughtToast(

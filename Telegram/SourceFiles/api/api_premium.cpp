@@ -29,6 +29,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Api {
 namespace {
 
+constexpr auto kResaleGiftsPerPage = 50;
+
 [[nodiscard]] GiftCode Parse(const MTPDpayments_checkedGiftCode &data) {
 	return {
 		.from = data.vfrom_id() ? peerFromMTP(*data.vfrom_id()) : PeerId(),
@@ -86,6 +88,27 @@ namespace {
 		}
 	}
 	return 0;
+}
+
+[[nodiscard]] Data::GiftAttributeId FromTL(
+		const MTPStarGiftAttributeId &id) {
+	using Type = Data::GiftAttributeIdType;
+	return id.match([&](const MTPDstarGiftAttributeIdBackdrop &data) {
+		return Data::GiftAttributeId{
+			.value = uint64(uint32(data.vbackdrop_id().v)),
+			.type = Type::Backdrop,
+		};
+	}, [&](const MTPDstarGiftAttributeIdModel &data) {
+		return Data::GiftAttributeId{
+			.value = data.vdocument_id().v,
+			.type = Type::Model,
+		};
+	}, [&](const MTPDstarGiftAttributeIdPattern &data) {
+		return Data::GiftAttributeId{
+			.value = data.vdocument_id().v,
+			.type = Type::Pattern,
+		};
+	});
 }
 
 } // namespace
@@ -1178,6 +1201,102 @@ Data::UniqueGiftOriginalDetails FromTL(
 		? ParseTextWithEntities(session, *data.vmessage())
 		: TextWithEntities();
 	return result;
+}
+
+Data::ResaleGiftsDescriptor ParseResaleGifts(
+		not_null<Main::Session*> session,
+		uint64 giftId,
+		const MTPpayments_ResaleStarGifts &result) {
+	const auto &data = result.data();
+	session->data().processUsers(data.vusers());
+	session->data().processChats(data.vchats());
+
+	auto info = Data::ResaleGiftsDescriptor{
+		.giftId = giftId,
+		.offset = qs(data.vnext_offset().value_or_empty()),
+		.count = data.vcount().v,
+	};
+	const auto &list = data.vgifts().v;
+	info.list.reserve(list.size());
+	for (const auto &entry : list) {
+		auto gift = FromTL(session, entry);
+		if (gift && gift->unique) {
+			info.list.push_back(std::move(*gift));
+		}
+	}
+	info.attributesHash = data.vattributes_hash().value_or_empty();
+	const auto &attributes = data.vattributes()
+		? data.vattributes()->v
+		: QVector<MTPStarGiftAttribute>();
+	const auto &counters = data.vcounters()
+		? data.vcounters()->v
+		: QVector<MTPStarGiftAttributeCounter>();
+	auto counts = base::flat_map<Data::GiftAttributeId, int>();
+	counts.reserve(counters.size());
+	for (const auto &counter : counters) {
+		const auto &data = counter.data();
+		counts.emplace(FromTL(data.vattribute()), data.vcount().v);
+	}
+	const auto count = [&](Data::GiftAttributeId id) {
+		const auto i = counts.find(id);
+		return i != end(counts) ? i->second : 0;
+	};
+	info.models.reserve(attributes.size());
+	info.patterns.reserve(attributes.size());
+	info.backdrops.reserve(attributes.size());
+	for (const auto &attribute : attributes) {
+		attribute.match([&](const MTPDstarGiftAttributeModel &data) {
+			const auto parsed = FromTL(session, data);
+			info.models.push_back({ parsed, count(Data::IdFor(parsed)) });
+		}, [&](const MTPDstarGiftAttributePattern &data) {
+			const auto parsed = FromTL(session, data);
+			info.patterns.push_back({ parsed, count(Data::IdFor(parsed)) });
+		}, [&](const MTPDstarGiftAttributeBackdrop &data) {
+			const auto parsed = FromTL(data);
+			info.backdrops.push_back({ parsed, count(Data::IdFor(parsed)) });
+		}, [](const MTPDstarGiftAttributeOriginalDetails &data) {
+		});
+	}
+	return info;
+}
+
+rpl::producer<Data::ResaleGiftsDescriptor> ResaleGiftsMergedSlice(
+		not_null<Main::Session*> session,
+		Data::ResaleGiftsFilter filter,
+		QString offset) {
+	return [=](auto consumer) {
+		using Flag = MTPpayments_GetResaleStarGiftsMerged::Flag;
+		using Sort = Data::ResaleGiftsSort;
+		const auto byPrice = (filter.sort == Sort::Price)
+			|| (filter.sort == Sort::PriceDescending);
+		const auto flags = (byPrice ? Flag::f_sort_by_price : Flag())
+			| ((filter.sort == Sort::PriceDescending)
+				? Flag::f_sort_desc
+				: Flag())
+			| ((filter.sort == Sort::Number) ? Flag::f_sort_by_num : Flag())
+			| (filter.starsOnly ? Flag::f_stars_only : Flag())
+			| (filter.tonOnly ? Flag::f_ton_only : Flag())
+			| (filter.query.isEmpty() ? Flag() : Flag::f_query);
+		const auto requestId = session->api().request(
+			MTPpayments_GetResaleStarGiftsMerged(
+				MTP_flags(flags),
+				MTP_long(0), // attributes_hash
+				MTP_vector<MTPlong>(), // gift_ids
+				MTP_vector<MTPStarGiftAttributeId>(), // attributes
+				MTP_string(filter.query),
+				MTP_string(offset),
+				MTP_int(kResaleGiftsPerPage)
+			)).done([=](const MTPpayments_ResaleStarGifts &result) {
+			consumer.put_next(ParseResaleGifts(session, 0, result));
+			consumer.put_done();
+		}).fail([=] {
+			consumer.put_done();
+		}).send();
+
+		auto lifetime = rpl::lifetime();
+		lifetime.add([=] { session->api().request(requestId).cancel(); });
+		return lifetime;
+	};
 }
 
 } // namespace Api

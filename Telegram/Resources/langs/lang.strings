@@ -1148,6 +1148,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_settings_manage_remove_dictionary" = "Remove Dictionary";
 
 "lng_settings_gift_premium" = "Premium Gifting";
+"lng_settings_gift_market" = "Gift Market";
 
 "lng_backgrounds_header" = "Choose a Wallpaper";
 "lng_theme_sure_keep" = "Keep this theme?";
@@ -4739,6 +4740,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_gift_resale_early" = "You will be able to resell this gift in {duration}.";
 "lng_gift_transfer_early" = "You will be able to transfer this gift in {duration}.";
 "lng_gift_resale_transfer_early_title" = "Try Later";
+"lng_gift_market_search" = "Search collectibles";
+"lng_gift_market_sort_newest" = "Newest First";
+"lng_gift_market_sort_price_asc" = "Price: Low to High";
+"lng_gift_market_sort_price_desc" = "Price: High to Low";
+"lng_gift_market_sort_number" = "Number: Low to High";
+"lng_gift_market_my_money" = "My Money";
 "lng_gift_collection_add" = "Add Collection";
 "lng_gift_collection_new_title" = "Create a New Collection";
 "lng_gift_collection_new_text" = "Choose a name for your collection and start adding your gifts there.";

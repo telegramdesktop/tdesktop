@@ -51,6 +51,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_chat.h"
 #include "settings/sections/settings_credits.h"
 #include "settings/sections/settings_folders.h"
+#include "settings/sections/settings_gift_market.h"
 #include "settings/sections/settings_information.h"
 #include "settings/sections/settings_notifications.h"
 #include "settings/sections/settings_premium.h"
@@ -77,6 +78,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/popup_menu.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/basic_click_handlers.h"
+#include "ui/new_badges.h"
 #include "ui/power_saving.h"
 #include "ui/rect.h"
 #include "ui/vertical_list.h"
@@ -561,6 +563,21 @@ void BuildPremiumSection(SectionBuilder &builder) {
 		.onClick = [=] { showOther(BusinessId()); },
 		.keywords = { u"work"_q, u"company"_q },
 	});
+
+	const auto market = builder.addButton({
+		.id = u"main/gift-market"_q,
+		.title = tr::lng_settings_gift_market(),
+		.icon = { .icon = &st::menuIconGiftMarket },
+		.onClick = [=] { showOther(GiftMarketId()); },
+		.keywords = { u"collectibles"_q, u"resale"_q, u"buy"_q },
+	});
+	if (market) {
+		Ui::NewBadge::AddAfterButtonText(
+			market,
+			tr::lng_settings_gift_market(),
+			st::settingsButton,
+			QDate(2026, 12, 11));
+	}
 
 	if (session->premiumCanBuy()) {
 		builder.addButton({

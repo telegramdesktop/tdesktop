@@ -65,4 +65,9 @@ void AddResaleGiftsList(
 	Fn<void(int)> countChanged = nullptr,
 	Fn<bool(std::shared_ptr<Data::UniqueGift>)> refused = nullptr);
 
+void AddGiftMarketList(
+	not_null<Window::SessionController*> window,
+	not_null<VerticalLayout*> container,
+	rpl::producer<QString> query);
+
 } // namespace Ui

@@ -362,6 +362,7 @@ enum class ResaleGiftsSort {
 	Date,
 	Price,
 	Number,
+	PriceDescending,
 };
 
 enum class GiftAttributeIdType {
@@ -421,6 +422,7 @@ struct ResaleGiftsDescriptor {
 struct ResaleGiftsFilter {
 	uint64 attributesHash = 0;
 	base::flat_set<GiftAttributeId> attributes;
+	QString query;
 	ResaleGiftsSort sort = ResaleGiftsSort::Price;
 	bool forCraft = false;
 	bool starsOnly = false;
