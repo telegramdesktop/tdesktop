@@ -28,6 +28,18 @@ bool ShredSecretChatRecordKeys(
 	auto written = false;
 	const auto locations = log.write(ops, &written);
 	if (!written) {
+		auto kept = base::flat_map<int64, QByteArray>();
+		kept.reserve(keys.size());
+		for (auto &[msgId, key] : keys) {
+			if (removed.contains(msgId)
+				&& !log.contains(msgId)
+				&& !log.detached()) {
+				SecretChats::WipeAndClear(key);
+			} else {
+				kept.emplace(msgId, std::move(key));
+			}
+		}
+		keys = std::move(kept);
 		return false;
 	}
 	auto compacted = false;
