@@ -127,6 +127,7 @@ using Test::NamedChecks::FirstFailure;
 	case EntryKind::Recognizer: return u"recognizer"_q;
 	case EntryKind::Vad: return u"vad"_q;
 	case EntryKind::LanguageIdentifier: return u"lid"_q;
+	case EntryKind::Paragraphs: return u"par"_q;
 	}
 	return QString();
 }
@@ -505,16 +506,21 @@ using Test::NamedChecks::FirstFailure;
 		Listed({ u"tinylid"_q, u"en"_q }, 112, 1),
 		Listed({ u"tinylid"_q }, 113, 2),
 		Listed({ u"silero-vad"_q }, 114, 1),
+		Listed({ u"TinyPar"_q }, 116, 2),
+		Listed({ u"de"_q }, 117, 1),
+		Listed({ u"tinypar"_q }, 118, 1),
 	}, {});
 	const auto installed = BuildModelList({}, {
 		Installed({ u"silero-vad"_q }, 115, u"silero_vad.onnx"_q),
+		Installed({ u"tinypar"_q }, 119, u"tinypar.tpar"_q),
 	});
 	return FirstFailure({
 		Expect(
 			"entries",
 			Entries(list),
 			u"tinylid/lid/110 silero-vad/vad/111 en,tinylid/recognizer/112"
-			" tinylid/lid/113 silero-vad/vad/114"_q),
+			" tinylid/lid/113 silero-vad/vad/114 tinypar/par/116"
+			" de/recognizer/117 tinypar/par/118"_q),
 		Expect(
 			"lid",
 			DescribeEntry(list, list.languageIdentifier),
@@ -523,8 +529,9 @@ using Test::NamedChecks::FirstFailure;
 			"vad",
 			DescribeEntry(list, list.vad),
 			u"silero-vad doc=111 v1"_q),
-		Expect("superseded", Superseded(list), u"110 114"_q),
-		Expect("models", Keys(list), u"en,tinylid"_q),
+		Expect("superseded", Superseded(list), u"110 114 118"_q),
+		Expect("models", Keys(list), u"en,tinylid | de"_q),
+		Expect("rows", Rows(list), u"tinylid:0 en:0 de:1"_q),
 		Expect("installed special", Keys(installed), u""_q),
 	});
 }

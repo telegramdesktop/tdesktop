@@ -51,6 +51,10 @@ constexpr auto kMaxSidecarSize = qint64(64) * 1024;
 	return u"tinylid"_q;
 }
 
+[[nodiscard]] QString ParagraphsKey() {
+	return u"tinypar"_q;
+}
+
 [[nodiscard]] QString VadName() {
 	return u"silero_vad.onnx"_q;
 }
@@ -59,9 +63,14 @@ constexpr auto kMaxSidecarSize = qint64(64) * 1024;
 	return u"tinylid.bin"_q;
 }
 
+[[nodiscard]] QString ParagraphsName() {
+	return u"tinypar.tpar"_q;
+}
+
 [[nodiscard]] bool IsPayloadName(const QString &name) {
 	return (name == VadName())
 		|| (name == LanguageIdentifierName())
+		|| (name == ParagraphsName())
 		|| name.endsWith(u".tzf"_q);
 }
 
@@ -75,6 +84,7 @@ constexpr auto kMaxSidecarSize = qint64(64) * 1024;
 	switch (entry.kind) {
 	case EntryKind::Vad: return VadName();
 	case EntryKind::LanguageIdentifier: return LanguageIdentifierName();
+	case EntryKind::Paragraphs: return ParagraphsName();
 	case EntryKind::Recognizer: break;
 	}
 	return ModelFileName(entry.codes);
@@ -272,7 +282,10 @@ template <typename Downloads, typename Done>
 		: std::nullopt;
 }
 
-[[nodiscard]] LoadedModels Load(const QString &model, const QString &vad) {
+[[nodiscard]] LoadedModels Load(
+		const QString &model,
+		const QString &vad,
+		const QString &paragraphs) {
 	const auto modelBytes = ReadFile(model);
 	const auto vadBytes = vad.isEmpty()
 		? std::make_optional(QByteArray())
@@ -280,10 +293,21 @@ template <typename Downloads, typename Done>
 	if (!modelBytes || !vadBytes) {
 		LOG(("Speech Error: could not read '%1'.").arg(model));
 		return { .error = LoadError::Unavailable };
+	} else if (vad.isEmpty()) {
+		return LoadLanguageIdentifier(*modelBytes);
 	}
-	return vad.isEmpty()
-		? LoadLanguageIdentifier(*modelBytes)
-		: LoadRecognizer(*modelBytes, *vadBytes);
+	const auto paragraphsBytes = paragraphs.isEmpty()
+		? std::make_optional(QByteArray())
+		: ReadFile(paragraphs);
+	auto result = LoadRecognizer(
+		*modelBytes,
+		*vadBytes,
+		paragraphsBytes.value_or(QByteArray()));
+	if (!paragraphsBytes && result.recognizer) {
+		LOG(("Speech Error: could not read '%1'.").arg(paragraphs));
+		result.error = LoadError::Unavailable;
+	}
+	return result;
 }
 
 void Discard(std::unique_ptr<FileLoader> loader, const QString &path) {
@@ -580,9 +604,15 @@ Store::Ids Store::installedIds(const QString &key) const {
 		return { .model = model->document.id };
 	}
 	const auto vad = installedEntry(VadKey());
-	return vad
-		? Ids{ .model = model->document.id, .vad = vad->document.id }
-		: Ids();
+	if (!vad) {
+		return {};
+	}
+	const auto paragraphs = installedEntry(ParagraphsKey());
+	return {
+		.model = model->document.id,
+		.vad = vad->document.id,
+		.paragraphs = paragraphs ? paragraphs->document.id : uint64(),
+	};
 }
 
 std::optional<std::vector<Entry>> Store::wanted(
@@ -600,9 +630,14 @@ std::optional<std::vector<Entry>> Store::wanted(
 		}
 		return true;
 	};
+	const auto recognizer = (KindOf(key) == EntryKind::Recognizer);
 	const auto ok = add(_catalog->entry(key), installedEntry(key))
-		&& ((KindOf(key) != EntryKind::Recognizer)
-			|| add(_catalog->vad(), installedEntry(VadKey())));
+		&& (!recognizer || add(_catalog->vad(), installedEntry(VadKey())));
+	if (ok && recognizer) {
+		add(
+			_catalog->entry(ParagraphsKey()),
+			installedEntry(ParagraphsKey()));
+	}
 	return ok ? std::make_optional(std::move(result)) : std::nullopt;
 }
 
@@ -694,6 +729,25 @@ void Store::startDownload(
 		const QString &key,
 		const std::vector<Entry> &entries,
 		FnMut<void(bool)> done) {
+	const auto paragraphs = ranges::find(
+		entries,
+		EntryKind::Paragraphs,
+		&Entry::kind);
+	if (paragraphs != end(entries) && entries.size() > 1) {
+		auto required = entries;
+		required.erase(begin(required) + (paragraphs - begin(entries)));
+		const auto entry = *paragraphs;
+		startDownload(key, required, [=, done = std::move(done)](
+				bool ok) mutable {
+			if (ok) {
+				startDownload(ParagraphsKey(), { entry }, nullptr);
+			}
+			if (done) {
+				done(ok);
+			}
+		});
+		return;
+	}
 	const auto session = source();
 	const auto conflicts = [&](const Entry &entry) {
 		return clashes(entry) || ranges::any_of(entries, [&](
@@ -1008,9 +1062,12 @@ void Store::startLoad(const QString &key, Waiters waiters) {
 	const auto vad = (KindOf(key) == EntryKind::LanguageIdentifier)
 		? QString()
 		: (folder + installedEntry(VadKey())->fileName);
+	const auto paragraphs = ids.paragraphs
+		? (folder + ParagraphsName())
+		: QString();
 	_loads.emplace(key, std::move(waiters));
 	crl::async([=, generation = _generation, weak = base::make_weak(this)] {
-		auto result = Load(model, vad);
+		auto result = Load(model, vad, paragraphs);
 		crl::on_main(weak, [=, result = std::move(result)]() mutable {
 			loaded(generation, key, ids, std::move(result));
 		});
@@ -1029,17 +1086,27 @@ void Store::loaded(
 	auto owner = Owner();
 	auto changed = false;
 	auto refresh = false;
-	const auto current = installedIds(key);
+	auto current = installedIds(key);
 	if (current.model && result.error == LoadError::None) {
+		const auto actual = Ids{
+			.model = ids.model,
+			.vad = ids.vad,
+			.paragraphs = result.paragraphs ? ids.paragraphs : uint64(),
+		};
+		if (ids.paragraphs && !result.paragraphs && current == ids) {
+			remove(ParagraphsKey());
+			current.paragraphs = 0;
+			changed = refresh = true;
+		}
 		owner = {
 			.recognizer = std::move(result.recognizer),
 			.languageIdentifier = std::move(result.languageIdentifier),
-			.ids = ids,
+			.ids = actual,
 		};
 		_owners[key] = owner;
-		refresh = (current != ids);
+		refresh |= (current != actual);
 		const auto i = FindInstalled(_installed, key);
-		if (current == ids
+		if (current == actual
 			&& !result.codes.empty()
 			&& i->fileCodes != result.codes) {
 			i->fileCodes = std::move(result.codes);
@@ -1048,6 +1115,8 @@ void Store::loaded(
 	} else if (current.model && current != ids) {
 		startLoad(key, std::move(waiters));
 		return;
+	} else if (current.model && result.recognizer) {
+		owner.recognizer = std::move(result.recognizer);
 	} else if (current.model && result.error != LoadError::Unavailable) {
 		remove((result.error == LoadError::Vad) ? VadKey() : key);
 		changed = refresh = true;

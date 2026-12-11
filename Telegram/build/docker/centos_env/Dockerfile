@@ -1052,7 +1052,7 @@ git init tinyasr
 cd tinyasr
 git remote add origin https://github.com/dkaraush/tinyasr.git
 git sparse-checkout set --cone include src
-git fetch --depth=1 --filter=blob:none origin e034289132667fa8e87dd8d474a4dc59d447b2dc
+git fetch --depth=1 --filter=blob:none origin bd8e59900de75a18ce1dc0041d6afb703a53c117
 git checkout FETCH_HEAD
 cd ..
 git init tinylid

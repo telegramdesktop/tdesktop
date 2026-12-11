@@ -2023,7 +2023,7 @@ win_mac:
 """)
 
 # Re-fetch both crates once because the old CI prune stripped their sources.
-tinyasrRevision = 'e034289132667fa8e87dd8d474a4dc59d447b2dc'
+tinyasrRevision = 'bd8e59900de75a18ce1dc0041d6afb703a53c117'
 tinylidRevision = 'dc720ee2289ff0cbf5959a888294be1b928ac072'
 stage('tinyasr', """
 version: 2
