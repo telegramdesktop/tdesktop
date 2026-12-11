@@ -87,16 +87,17 @@ void Instance::handleUpdate(const MTPDupdateNewEncryptedMessage &data) {
 void Instance::drainPendingMessages() {
 	beginReplayPass();
 	const auto replayPassGuard = gsl::finally([&] { endReplayPass(); });
-	while (!_pendingMessages.empty()
-		&& int64(_pendingMessages.begin()->first) == int64(_qts) + 1) {
-		const auto next = _pendingMessages.begin();
-		if (!admitLiveMessage(next->second, next->first)) {
+	auto consumed = _pendingMessages.begin();
+	while (consumed != _pendingMessages.end()
+		&& int64(consumed->first) == int64(_qts) + 1) {
+		if (!admitLiveMessage(consumed->second, consumed->first)) {
 			_inboundStorageRefused = true;
 			scheduleDeletionRetry();
 			break;
 		}
-		_pendingMessages.erase(_pendingMessages.begin());
+		++consumed;
 	}
+	_pendingMessages.erase(_pendingMessages.begin(), consumed);
 	if (!flushSecretChatsQts() && !_inboundStorageRefused) {
 		_inboundStorageRefused = true;
 		scheduleDeletionRetry();
@@ -221,10 +222,12 @@ void Instance::applyDifference(
 		scheduleDeletionRetry();
 		return;
 	}
-	while (!_pendingMessages.empty()
-		&& _pendingMessages.begin()->first <= _qts) {
-		_pendingMessages.erase(_pendingMessages.begin());
+	auto purged = _pendingMessages.begin();
+	while (purged != _pendingMessages.end()
+		&& purged->first <= _qts) {
+		++purged;
 	}
+	_pendingMessages.erase(_pendingMessages.begin(), purged);
 	drainPendingMessages();
 }
 
