@@ -232,17 +232,21 @@ void FoldContent(
 		tdesktop_sqlite3 *handle,
 		const QByteArray &key) {
 	const auto digest = ScanContent(handle, key);
+	if (!digest) {
+		return false;
+	}
 	auto statement = Prepare(
 		handle,
 		"SELECT content FROM witness.generation WHERE id=1"
 		" AND typeof(content)='blob' AND length(content)=32");
-	const auto match = digest
-		&& statement
-		&& tdesktop_sqlite3_step(statement.get()) == SQLITE_ROW
-		&& CRYPTO_memcmp(
-			tdesktop_sqlite3_column_blob(statement.get(), 0),
-			digest->data(),
-			kDigestSize) == 0;
+	if (!statement
+		|| tdesktop_sqlite3_step(statement.get()) != SQLITE_ROW) {
+		return false;
+	}
+	const auto match = CRYPTO_memcmp(
+		tdesktop_sqlite3_column_blob(statement.get(), 0),
+		digest->data(),
+		kDigestSize) == 0;
 	if (!match) {
 		LOG(
 			("SecretChats Error: the database content differs "
@@ -474,16 +478,16 @@ auto SecretChatDatabase::Open(
 		return nullptr;
 	}
 	const auto valid = [&] {
-		const auto witnessMatches = Scalar(
+		const auto matches = Scalar(
 			handle,
-			"PRAGMA witness.user_version") == 1;
-		const auto generationsMatch = GenerationsMatch(handle);
-		const auto contentMatches = ContentMatches(handle, result->_contentKey);
-		const auto structuralMatches = bool(
+			"PRAGMA witness.user_version") == 1
+		&& GenerationsMatch(handle)
+		&& ContentMatches(handle, result->_contentKey)
+		&& bool(
 			Prepare(
-			handle,
-			"SELECT chat,kind,id,value FROM main.records "
-			"LIMIT 0"))
+				handle,
+				"SELECT chat,kind,id,value FROM main.records "
+				"LIMIT 0"))
 		&& bool(
 			Prepare(
 			handle,
@@ -515,19 +519,10 @@ auto SecretChatDatabase::Open(
 			"'history_head_inbox','history_head_dates',"
 			"'history_head_ttl','history_head_uploads',"
 			"'history_head_read')") == 7;
-		if (!witnessMatches
-			|| !generationsMatch
-			|| !contentMatches
-			|| (!structuralMatches
-				&& !result->retryableError())) {
-			if (unsupportedVersion) {
-				*unsupportedVersion = true;
-			}
+		if (!matches && unsupportedVersion) {
+			*unsupportedVersion = !result->retryableError();
 		}
-		return witnessMatches
-			&& generationsMatch
-			&& contentMatches
-			&& structuralMatches;
+		return matches;
 	};
 	if (schema == 1) {
 		if (!valid()
