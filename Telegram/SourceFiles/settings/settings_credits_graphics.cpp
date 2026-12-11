@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/share_box.h"
 #include "boxes/star_gift_box.h"
 #include "boxes/star_gift_craft_box.h"
+#include "boxes/star_gift_market_buttons.h"
 #include "boxes/star_gift_onchain_buy_box.h"
 #include "boxes/star_gift_onchain_offer_buy_box.h"
 #include "boxes/star_gift_onchain_sale_box.h"
@@ -1712,24 +1713,7 @@ void GenericCreditsEntryBox(
 		CreditsEntryBoxStyleOverrides st,
 		std::shared_ptr<const UniqueGiftCoverActions> actions) {
 	GenericCreditsEntryCover(box, show, e, s, st, actions);
-	auto filterByAttribute = Fn<void(Data::GiftAttributeId, QString)>();
-	if (actions && actions->filterByAttribute) {
-		filterByAttribute = [=, apply = actions->filterByAttribute](
-				Data::GiftAttributeId id,
-				QString name) {
-			const auto callback = apply;
-			box->closeBox();
-			callback(id, name);
-		};
-	}
-	GenericCreditsEntryBody(
-		box,
-		show,
-		e,
-		s,
-		nullptr,
-		st,
-		std::move(filterByAttribute));
+	GenericCreditsEntryBody(box, show, e, s, nullptr, st, actions);
 	if (actions && actions->aboveButtons && e.uniqueGift) {
 		actions->aboveButtons(box);
 	}
@@ -1749,7 +1733,7 @@ void GenericCreditsEntryBody(
 		const Data::SubscriptionEntry &s,
 		std::shared_ptr<Data::GiftUpgradeSpinner> upgradeSpinner,
 		CreditsEntryBoxStyleOverrides st,
-		Fn<void(Data::GiftAttributeId, QString)> filterByAttribute) {
+		std::shared_ptr<const UniqueGiftCoverActions> actions) {
 	const auto session = &show->session();
 	const auto selfPeerId = session->userPeerId().value;
 	const auto owner = &session->data();
@@ -2388,6 +2372,16 @@ void GenericCreditsEntryBody(
 				}
 			});
 		};
+		auto filterByAttribute = Fn<void(Data::GiftAttributeId, QString)>();
+		if (actions && actions->filterByAttribute) {
+			filterByAttribute = [=, apply = actions->filterByAttribute](
+					Data::GiftAttributeId id,
+					QString name) {
+				const auto callback = apply;
+				box->closeBox();
+				callback(id, name);
+			};
+		}
 		AddStarGiftTable(
 			show,
 			content,
@@ -2612,9 +2606,8 @@ void GenericCreditsEntryBody(
 		}, content->lifetime());
 	}
 
-	const auto initButtons = [=] {
-		box->clearButtons();
-		const auto button = box->addButton(std::move(confirmText), [=] {
+	const auto setupButton = [=](not_null<Ui::RoundButton*> button) {
+		button->setClickedCallback([=] {
 			if (showNextToUpgrade) {
 				const auto close = crl::guard(box, [=] { box->closeBox(); });
 				showNextToUpgrade();
@@ -2631,21 +2624,14 @@ void GenericCreditsEntryBody(
 				state->confirmButtonBusy = true;
 				send();
 			} else if (canBuyResold || canBuyOnchain) {
-				if (canBuyResold) {
-					ShowBuyResaleGiftBox(
-						show,
-						e.uniqueGift,
-						e.giftResaleForceTon,
-						resaleRecipient,
-						crl::guard(box, [=](bool) { box->closeBox(); }));
-				} else {
-					Ui::ShowBuyOnchainGiftBox(
-						show,
-						e.uniqueGift,
-						resaleRecipient,
-						base::make_weak(onchainMemory),
-						crl::guard(box, [=] { box->closeBox(); }));
-				}
+				Ui::ShowBuyGiftListingBox(
+					box,
+					show,
+					e.uniqueGift,
+					e.giftResaleForceTon,
+					canBuyResold,
+					resaleRecipient,
+					base::make_weak(onchainMemory));
 			} else if (canUpgrade || canGiftUpgrade) {
 				upgrade();
 			} else if (canToggle && !e.savedToProfile) {
@@ -2653,9 +2639,7 @@ void GenericCreditsEntryBody(
 			} else {
 				box->closeBox();
 			}
-		}, showNextToUpgrade
-			? st::giveawayGiftCodeBoxUpgradeNext
-			: st::giveawayGiftCodeBox.button);
+		});
 		if (canBuyResold || canBuyOnchain) {
 			const auto ton = !canBuyResold
 				|| Data::UniqueGiftResaleBuyTon(
@@ -2713,7 +2697,25 @@ void GenericCreditsEntryBody(
 			loadingAnimation->showOn(state->confirmButtonBusy.value());
 		}
 	};
-	if (upgradeSpinner) {
+	const auto initButtons = [=] {
+		box->clearButtons();
+		setupButton(box->addButton(
+			std::move(confirmText),
+			(showNextToUpgrade
+				? st::giveawayGiftCodeBoxUpgradeNext
+				: st::giveawayGiftCodeBox.button)).data());
+	};
+	const auto canGiftOnchain = canBuyOnchain
+		&& Ui::CanBuyOnchainLotForOthers(*uniqueGift);
+	if (actions && actions->sendAsGift && (canBuyResold || canGiftOnchain)) {
+		setupButton(Ui::AddGiftMarketButtons(
+			box,
+			show,
+			e,
+			canBuyResold,
+			base::make_weak(onchainMemory),
+			actions->sendAsGift));
+	} else if (upgradeSpinner) {
 		using SpinnerState = Data::GiftUpgradeSpinner::State;
 		box->clearButtons();
 		const auto button = box->addButton(tr::lng_create_group_skip(), [=] {

@@ -24,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/send_credits_box.h"
 #include "boxes/star_gift_auction_box.h"
 #include "boxes/star_gift_cover_box.h"
+#include "boxes/star_gift_market_buttons.h"
 #include "boxes/star_gift_onchain_sale_box.h"
 #include "boxes/star_gift_preview_box.h"
 #include "boxes/star_gift_resale_box.h"
@@ -2418,16 +2419,21 @@ std::vector<not_null<UserData*>> CollectGiftFrequentUsers(
 }
 
 void ChooseStarGiftRecipient(
-		not_null<Window::SessionController*> window) {
+		not_null<Window::SessionController*> window,
+		Fn<void(not_null<PeerData*>)> chosen) {
 	const auto session = &window->session();
-	session->promoSuggestions().requestContactBirthdays(crl::guard(window, [=] {
+	const auto open = [=] {
 		if (Core::App().passcodeLocked()) {
 			return;
 		}
+		using Activate = Fn<void(not_null<PeerData*>)>;
+		const auto activate = std::make_shared<Activate>();
 		auto controller = std::make_unique<Controller>(
 			session,
 			[=](not_null<PeerData*> peer, PickType type) {
-				if (type == PickType::Activate) {
+				if (type == PickType::Activate && chosen) {
+					(*activate)(peer);
+				} else if (type == PickType::Activate) {
 					ShowStarGiftBox(window, peer);
 				} else if (type == PickType::SendMessage) {
 					using Way = Window::SectionShow::Way;
@@ -2438,17 +2444,28 @@ void ChooseStarGiftRecipient(
 			});
 		const auto controllerRaw = controller.get();
 		auto initBox = [=](not_null<PeerListBox*> box) {
-			box->setTitle(tr::lng_gift_premium_or_stars());
+			box->setTitle(chosen
+				? tr::lng_gift_market_choose_recipient()
+				: tr::lng_gift_premium_or_stars());
 			box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
 
 			box->noSearchSubmits() | rpl::on_next([=] {
 				controllerRaw->noSearchSubmit();
 			}, box->lifetime());
+
+			if (chosen) {
+				*activate = SetupGiftMarketPicker(
+					window->uiShow(),
+					box,
+					chosen);
+			}
 		};
 		window->show(
 			Box<PeerListBox>(std::move(controller), std::move(initBox)),
 			LayerOption::KeepOther);
-	}));
+	};
+	session->promoSuggestions().requestContactBirthdays(
+		crl::guard(window, open));
 }
 
 bool CanSendStarGiftTo(not_null<PeerData*> peer) {

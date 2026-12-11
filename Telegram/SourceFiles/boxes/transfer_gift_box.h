@@ -85,7 +85,8 @@ void ShowBuyResaleGiftBox(
 	std::shared_ptr<Data::UniqueGift> gift,
 	bool forceTon,
 	not_null<PeerData*> to,
-	Fn<void(bool ok)> closeParentBox);
+	Fn<void(bool ok)> closeParentBox,
+	Fn<void()> onPaid = nullptr);
 
 [[nodiscard]] object_ptr<Ui::GenericBox> MakeResaleGiftPriceChangeBox(
 	CreditsAmount price,

@@ -175,6 +175,23 @@ giveawayGiftCodeBox: Box(defaultBox) {
 }
 giveawayGiftCodeBoxUpgradeNext: RoundButton(defaultLightButton, giveawayGiftCodeBoxButton) {
 }
+giveawayGiftCodeBoxPinned: Box(giveawayGiftCodeBox) {
+	buttonPadding: margins(0px, 0px, 0px, 0px);
+	buttonHeight: 0px;
+	shadowIgnoreBottomSkip: true;
+}
+giveawayGiftCodeBoxSendButton: RoundButton(giveawayGiftCodeBoxButton) {
+	textFg: windowBoldFg;
+	textFgOver: windowBoldFg;
+	textBg: windowBgOver;
+	textBgOver: windowBgOver;
+	icon: icon {{ "settings/gift", windowBoldFg }};
+	iconOver: icon {{ "settings/gift", windowBoldFg }};
+	iconPosition: point(-4px, 9px);
+	ripple: RippleAnimation(defaultRippleAnimation) {
+		color: windowBgRipple;
+	}
+}
 giveawayRefundedLabel: FlatLabel(boxLabel) {
 	align: align(top);
 	style: semiboldTextStyle;

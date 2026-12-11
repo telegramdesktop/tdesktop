@@ -34,6 +34,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
 #include "wallet/wallet_session.h"
+#include "window/window_controller.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat_helpers.h"
@@ -986,6 +987,35 @@ struct ResaleListArgs {
 	Fn<bool(std::shared_ptr<Data::UniqueGift>)> refused;
 };
 
+void ShowGiftMarketSentToast(
+		not_null<Window::SessionController*> window,
+		not_null<PeerData*> to,
+		const Data::UniqueGift &gift) {
+	if (window->window().locked()) {
+		return;
+	}
+	const auto recipientId = to->id;
+	ShowToastWithAction(
+		window->uiShow(),
+		Toast::Config{
+			.title = tr::lng_gift_market_sent_title(tr::now),
+			.text = tr::marked(tr::lng_gift_market_sent_text(
+				tr::now,
+				lt_gift,
+				Data::UniqueGiftName(gift),
+				lt_user,
+				to->name())),
+			.icon = &st::giftMarketSentToastIcon,
+			.duration = kResaleBoughtToastDuration,
+		},
+		tr::lng_gift_transfer_to_wallet_view(),
+		crl::guard(window, [=] {
+			window->showPeerHistory(
+				recipientId,
+				Window::SectionShow::Way::Forward);
+		}));
+}
+
 void AddResaleList(ResaleListArgs &&args) {
 	const auto window = args.window;
 	const auto peer = args.peer;
@@ -1167,6 +1197,16 @@ void AddResaleList(ResaleListArgs &&args) {
 				now.giftIds = { giftId };
 				now.attributes = { id };
 				marketState->apply(std::move(now), GiftMarketSearch::Clear);
+			});
+			const auto unique = gift.info.unique;
+			actions->sendAsGift = crl::guard(window, [=](
+					Fn<void(not_null<PeerData*>, Fn<void()>)> buy) {
+				ChooseStarGiftRecipient(window, [=](not_null<PeerData*> to) {
+					const auto sent = crl::guard(window, [=] {
+						ShowGiftMarketSentToast(window, to, *unique);
+					});
+					buy(to, to->isSelf() ? Fn<void()>() : sent);
+				});
 			});
 			ShowResaleListingBox(window, gift, peer, std::move(actions));
 		};

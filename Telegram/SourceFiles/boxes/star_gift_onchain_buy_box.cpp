@@ -110,6 +110,7 @@ struct Completion {
 	std::shared_ptr<Data::UniqueGift> gift;
 	PeerId recipientId;
 	Fn<void()> bought;
+	Fn<void()> sent;
 	Fn<bool()> craft;
 	base::weak_ptr<Main::Session> session;
 	std::optional<Wallet::TransferWalletIdentity> identity;
@@ -128,7 +129,8 @@ public:
 		base::weak_ptr<OnchainBuyMemory> memory,
 		ResaleGiftMessage message,
 		Fn<void()> bought,
-		Fn<bool(StartOnchainCraftDeposit)> craft);
+		Fn<bool(StartOnchainCraftDeposit)> craft,
+		Fn<void()> sent);
 	~OnchainPurchase();
 
 	[[nodiscard]] rpl::producer<int64> priceValue() const;
@@ -214,6 +216,7 @@ private:
 	const ResaleGiftMessage _message;
 	const Fn<void()> _bought;
 	Fn<bool(StartOnchainCraftDeposit)> _craft;
+	const Fn<void()> _sent;
 	const base::weak_ptr<OnchainBuyMemory> _memory;
 	const not_null<Main::Session*> _session;
 	const base::weak_ptr<Main::Session> _weakSession;
@@ -488,6 +491,9 @@ void CompletePurchase(Completion completion) {
 					tr::marked)),
 			kTopupDoneToastDuration);
 		return;
+	} else if (completion.recipientId && completion.sent) {
+		completion.sent();
+		return;
 	} else if (completion.recipientId) {
 		const auto recipient = session->data().peer(completion.recipientId);
 		show->showToast(tr::lng_gift_buy_onchain_done_recipient(
@@ -509,7 +515,8 @@ OnchainPurchase::OnchainPurchase(
 	base::weak_ptr<OnchainBuyMemory> memory,
 	ResaleGiftMessage message,
 	Fn<void()> bought,
-	Fn<bool(StartOnchainCraftDeposit)> craft)
+	Fn<bool(StartOnchainCraftDeposit)> craft,
+	Fn<void()> sent)
 : _box(box)
 , _show(std::move(show))
 , _gift(std::move(gift))
@@ -518,6 +525,7 @@ OnchainPurchase::OnchainPurchase(
 , _message(std::move(message))
 , _bought(std::move(bought))
 , _craft(std::move(craft))
+, _sent(std::move(sent))
 , _memory(std::move(memory))
 , _session(&_show->session())
 , _weakSession(base::make_weak(_session))
@@ -758,6 +766,7 @@ Completion OnchainPurchase::completion() const {
 		.gift = _gift,
 		.recipientId = _to->isSelf() ? PeerId() : _to->id,
 		.bought = _bought,
+		.sent = _sent,
 		.session = _weakSession,
 		.identity = _identity,
 		.topup = topup(),
@@ -1861,7 +1870,8 @@ void OnchainBuyBox(
 		base::weak_ptr<OnchainBuyMemory> memory,
 		ResaleGiftMessage message,
 		Fn<void()> bought,
-		Fn<bool(StartOnchainCraftDeposit)> craft) {
+		Fn<bool(StartOnchainCraftDeposit)> craft,
+		Fn<void()> sent) {
 	const auto crafting = (craft != nullptr);
 	const auto purchase = box->lifetime().make_state<OnchainPurchase>(
 		box,
@@ -1872,7 +1882,8 @@ void OnchainBuyBox(
 		std::move(memory),
 		std::move(message),
 		std::move(bought),
-		std::move(craft));
+		std::move(craft),
+		std::move(sent));
 	const auto topup = (kind == OnchainBuyKind::StarsTopup);
 	const auto &padding = st::boxPadding;
 	const auto margins = QMargins(padding.left(), 0, padding.right(), 0);
@@ -2123,13 +2134,17 @@ QString OnchainBuyRefusalText(OnchainBuyRefusal refusal) {
 		code);
 }
 
+bool CanBuyOnchainLotForOthers(const Data::UniqueGift &gift) {
+	return gift.fixedSale;
+}
+
 bool CanBuyOnchainGift(
 		not_null<PeerData*> recipient,
 		const Data::UniqueGift &gift,
 		OnchainBuyKind kind) {
 	const auto session = &recipient->session();
 	if (kind == OnchainBuyKind::Lot) {
-		return (recipient->isSelf() || gift.fixedSale)
+		return (recipient->isSelf() || CanBuyOnchainLotForOthers(gift))
 			&& (LookupOnchainBuyRefusal(session, gift)
 				== OnchainBuyRefusal::None);
 	}
@@ -2151,7 +2166,8 @@ void ShowBuyOnchainGiftBox(
 		base::weak_ptr<OnchainBuyMemory> memory,
 		Fn<void()> bought,
 		OnchainBuyKind kind,
-		Fn<bool(StartOnchainCraftDeposit)> craft) {
+		Fn<bool(StartOnchainCraftDeposit)> craft,
+		Fn<void()> sent) {
 	if (!ReadyToOpenPurchase(show, gift, to, kind)) {
 		return;
 	}
@@ -2190,7 +2206,8 @@ void ShowBuyOnchainGiftBox(
 				memory,
 				std::move(message),
 				done,
-				craft));
+				craft,
+				sent));
 		});
 }
 

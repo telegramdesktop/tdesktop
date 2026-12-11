@@ -1182,6 +1182,7 @@ struct ResaleGiftPurchase {
 	TextWithEntities message;
 	bool hideName = false;
 	CreditsType currency = CreditsType::Stars;
+	Fn<void()> onPaid;
 };
 
 struct ResaleGiftAttemptState {
@@ -1232,10 +1233,14 @@ void BuyResaleGift(
 				.action = Data::GiftUpdate::Action::ResaleChange,
 				.offSale = true,
 			});
-			Ui::ShowResaleGiftBoughtToast(
-				show,
-				purchase.recipient,
-				*purchase.gift);
+			if (purchase.onPaid) {
+				purchase.onPaid();
+			} else {
+				Ui::ShowResaleGiftBoughtToast(
+					show,
+					purchase.recipient,
+					*purchase.gift);
+			}
 		}
 	};
 
@@ -2126,7 +2131,8 @@ void ShowBuyResaleGiftBox(
 		std::shared_ptr<Data::UniqueGift> gift,
 		bool forceTon,
 		not_null<PeerData*> to,
-		Fn<void(bool ok)> closeParentBox) {
+		Fn<void(bool ok)> closeParentBox,
+		Fn<void()> onPaid) {
 	if (!CanBuyResaleGiftByInvoice(*gift)) {
 		return;
 	}
@@ -2145,7 +2151,9 @@ void ShowBuyResaleGiftBox(
 				return nullptr;
 			}
 			const auto finish = crl::guard(box, [=](bool ok) {
-				closeParentBox(ok);
+				if (closeParentBox) {
+					closeParentBox(ok);
+				}
 				box->closeBox();
 			});
 			return ShowBuyResaleGiftConfirm(
@@ -2157,6 +2165,7 @@ void ShowBuyResaleGiftBox(
 					.message = std::move(message.text),
 					.hideName = message.hideName,
 					.currency = ton ? CreditsType::Ton : CreditsType::Stars,
+					.onPaid = onPaid,
 				},
 				attempt,
 				finish);

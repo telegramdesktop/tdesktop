@@ -243,6 +243,7 @@ giftMarketAttributeFilter: RoundButton(defaultTableSmallButton) {
 	iconPosition: point(4px, 4px);
 }
 giftMarketAttributeFilterSkip: 8px;
+giftMarketSentToastIcon: icon {{ "wallet/move_to_gifts-32x32", toastFg }};
 giftBoxPadding: margins(11px, 4px, 11px, 24px);
 giftBoxGiftSkip: point(10px, 8px);
 giftBoxGiftHeight: 164px;
