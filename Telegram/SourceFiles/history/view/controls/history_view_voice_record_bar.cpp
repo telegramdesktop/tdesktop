@@ -3125,6 +3125,7 @@ void VoiceRecordBar::startRecording(
 		_deleted = std::make_shared<bool>(false);
 		_recordingPeer = currentPeer();
 		_resumeTailLost = false;
+		_sendingTranscription = nullptr;
 	}
 	auto appearanceCallback = [=, prefix = std::move(prefix)]() mutable {
 		if (_showAnimation.animating()) {
@@ -3498,6 +3499,7 @@ void VoiceRecordBar::dismiss() {
 
 void VoiceRecordBar::discardPendingResults() {
 	invalidate_weak_ptrs(&_resultGuard);
+	_sendingTranscription = nullptr;
 }
 
 void VoiceRecordBar::clearResumePrefix() {
@@ -3714,6 +3716,9 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 		}
 		const auto recording = _deleted;
 		instance()->stop(crl::guard(&_resultGuard, [=](Result &&data) {
+			const auto resolve = (recording == _deleted)
+				? base::take(_sendingTranscription)
+				: nullptr;
 			_pausedRawDuration = 0;
 			auto combined = mergeWithResumePrefix(
 				ToRoundVideoResult(std::move(data)));
@@ -3732,16 +3737,15 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 					? std::numeric_limits<int>::max()
 					: 0),
 			};
-			const auto resolve = (recording == _deleted && !_resumeTailLost)
-				? base::take(_sendingTranscription)
-				: nullptr;
 			_sendVoiceRequests.fire({
 				.bytes = _data.content,
 				.waveform = _data.waveform,
 				.duration = _data.duration,
 				.options = options,
 				.outdated = outdated,
-				.transcription = (resolve ? resolve() : nullptr),
+				.transcription = ((resolve && !_resumeTailLost)
+					? resolve()
+					: nullptr),
 			});
 		}));
 	}

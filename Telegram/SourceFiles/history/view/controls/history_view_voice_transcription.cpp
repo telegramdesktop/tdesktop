@@ -15,7 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace HistoryView::Controls {
 namespace {
 
-constexpr auto kTimeout = crl::time(500);
+constexpr auto kTimeout = crl::time(2500);
 
 [[nodiscard]] bool Current(
 		not_null<const Speech::Recognizer*> recognizer,
