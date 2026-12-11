@@ -2,6 +2,7 @@
 
 #include "base/debug_log.h"
 #include "base/openssl_help.h"
+#include "base/unixtime.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_store.h"
 #include "storage/details/storage_secret_chat_database_deadline.h"
@@ -1101,6 +1102,10 @@ auto SecretChatDatabase::searchMessages(
 				pendingHidden.begin(),
 				pendingHidden.end());
 		}
+	}
+	now = std::max(now, base::unixtime::now());
+	if (!insertExpired(true)) {
+		return std::nullopt;
 	}
 	auto result = SearchPage();
 	result.total = Scalar(
