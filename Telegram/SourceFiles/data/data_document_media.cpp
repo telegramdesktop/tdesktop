@@ -566,8 +566,8 @@ void DocumentMedia::ReadOrGenerateThumbnail(
 	const auto active = document->activeMediaView();
 	const auto got = [=](QByteArray value) {
 		if (value.isEmpty()) {
-			const auto bytes = active ? active->bytes() : QByteArray();
 			crl::on_main(guard, [=] {
+				const auto bytes = active ? active->bytes() : QByteArray();
 				GenerateGoodThumbnail(document, bytes);
 			});
 		} else if (active) {
