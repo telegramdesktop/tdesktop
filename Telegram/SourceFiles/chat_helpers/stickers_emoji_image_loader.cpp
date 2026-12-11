@@ -19,17 +19,18 @@ EmojiImageLoader::EmojiImageLoader(crl::weak_on_queue<EmojiImageLoader> weak)
 
 void EmojiImageLoader::init(
 		std::shared_ptr<UniversalImages> images,
-		bool largeEnabled) {
+		Fn<void()> used) {
 	Expects(images != nullptr);
 
 	_images = std::move(images);
-	if (largeEnabled) {
-		_images->ensureLoaded();
-	}
+	_used = std::move(used);
 }
 
 QImage EmojiImageLoader::prepare(EmojiPtr emoji) const {
 	const auto loaded = _images->ensureLoaded();
+	if (loaded && _used) {
+		_used();
+	}
 	const auto factor = style::DevicePixelRatio();
 	const auto side = st::largeEmojiSize + 2 * st::largeEmojiOutline;
 	auto tinted = QImage(
@@ -89,6 +90,8 @@ QImage EmojiImageLoader::prepare(EmojiPtr emoji) const {
 QImage EmojiImageLoader::prepareWithoutOutline(EmojiPtr emoji) const {
 	if (!_images->ensureLoaded()) {
 		return QImage();
+	} else if (_used) {
+		_used();
 	}
 	const auto factor = style::DevicePixelRatio();
 	auto result = QImage(

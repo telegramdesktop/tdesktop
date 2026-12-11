@@ -18,9 +18,11 @@ public:
 
 	explicit EmojiImageLoader(crl::weak_on_queue<EmojiImageLoader> weak);
 
+	// Images are loaded on the first prepare(), and the used callback is
+	// called on the loader queue after each prepare() that used them.
 	void init(
 		std::shared_ptr<UniversalImages> images,
-		bool largeEnabled);
+		Fn<void()> used);
 
 	[[nodiscard]] QImage prepare(EmojiPtr emoji) const;
 	[[nodiscard]] QImage prepareWithoutOutline(EmojiPtr emoji) const;
@@ -30,6 +32,7 @@ public:
 private:
 	crl::weak_on_queue<EmojiImageLoader> _weak;
 	std::shared_ptr<UniversalImages> _images;
+	Fn<void()> _used;
 
 };
 
