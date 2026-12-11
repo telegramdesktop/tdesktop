@@ -8,6 +8,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_chat_history.h"
 
 #include "base/unixtime.h"
+#include "data/data_secret_chat.h"
+#include "data/data_session.h"
+#include "history/history_item.h"
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_chat_search.h"
@@ -447,31 +450,105 @@ void Chat::loadHistoryRecords() {
 
 void Chat::continueHistoryLoad() {
 	constexpr auto kPageLimit = 1024;
-	const auto unfinished = queryHeads({
+	constexpr auto kChunkLimit = 256;
+	auto unfinished = queryHeads({
 		.filter = HeadFilter::UnfinishedUpload,
 		.first = _historyLoadFirst,
 		.limit = kPageLimit,
 	});
-	if (!unfinished) {
+	if (!unfinished || unfinished->empty()) {
 		_historyLoading = false;
 		return;
 	}
-	for (const auto &record : *unfinished) {
+	const auto pageSize = int(unfinished->size());
+	auto outboxIds = base::flat_set<int64>();
+	outboxIds.reserve(_state.outbox.size());
+	for (const auto &op : _state.outbox) {
+		outboxIds.emplace(op.msgId);
+	}
+	auto droppable = std::vector<HistoryRecord>();
+	droppable.reserve(kChunkLimit);
+	auto examinedLast = int64(0);
+	auto examinedAll = true;
+	for (auto &record : *unfinished) {
+		examinedLast = record.msgId;
 		if (record.sendFailed
-			|| ranges::contains(
-				_state.outbox,
-				record.msgId,
-				&OutboxOp::msgId)) {
+			|| outboxIds.find(record.msgId) != end(outboxIds)) {
 			continue;
 		}
-		(void)cacheHead(record);
-		dropSendingMedia(record.msgId);
+		droppable.push_back(std::move(record));
+		if (int(droppable.size()) == kChunkLimit) {
+			examinedAll = false;
+			break;
+		}
 	}
-	if (int(unfinished->size()) < kPageLimit) {
+	if (!droppable.empty()) {
+		auto liveItem = std::vector<char>();
+		liveItem.reserve(droppable.size());
+		auto msgIds = std::vector<int64>();
+		msgIds.reserve(droppable.size());
+		for (const auto &record : droppable) {
+			msgIds.push_back(record.msgId);
+			const auto item = session().data().message(
+				_peer->id,
+				MsgId(record.msgId));
+			liveItem.push_back(item ? char(1) : char(0));
+			if (item && item->isSending()) {
+				item->sendFailed();
+			}
+		}
+		for (auto j = 0; j != int(droppable.size()); ++j) {
+			if (liveItem[j] && !cachedHead(droppable[j].msgId)) {
+				(void)cacheHead(droppable[j]);
+			}
+		}
+		auto payloadIndexes = std::vector<int>();
+		for (auto j = 0; j != int(droppable.size()); ++j) {
+			if (!liveItem[j]) {
+				continue;
+			}
+			if (const auto cached = cachedHead(droppable[j].msgId)) {
+				payloadIndexes.push_back(int(cached - _history.data()));
+			}
+		}
+		ensurePayloadsAt(payloadIndexes);
+		if (!_owner->removeHistoryRecords(id(), msgIds)) {
+			for (const auto msgId : msgIds) {
+				_pendingRecordRemovals.emplace(msgId);
+			}
+			_owner->scheduleChatStorageRetry(id());
+		} else {
+			auto cachedFlags = std::vector<char>(droppable.size(), 0);
+			auto cachedIndexes = std::vector<int>();
+			for (auto j = 0; j != int(droppable.size()); ++j) {
+				if (const auto cached = cachedHead(droppable[j].msgId)) {
+					cachedFlags[j] = 1;
+					cachedIndexes.push_back(int(cached - _history.data()));
+				}
+			}
+			ranges::sort(cachedIndexes);
+			for (auto n = int(cachedIndexes.size()); n > 0; --n) {
+				auto &record = _history[cachedIndexes[n - 1]];
+				_randomIdToMsgId.remove(record.randomId);
+				scrubRecordMedia(record);
+				WipeRecord(record);
+				eraseRecordAt(cachedIndexes[n - 1]);
+			}
+			for (auto j = 0; j != int(droppable.size()); ++j) {
+				if (cachedFlags[j]) {
+					continue;
+				}
+				scrubRecordMedia(droppable[j]);
+				WipeRecord(droppable[j]);
+			}
+			invalidateSearchCache();
+		}
+	}
+	if (examinedAll && pageSize < kPageLimit) {
 		_historyLoading = false;
 		return;
 	}
-	_historyLoadFirst = unfinished->back().msgId + 1;
+	_historyLoadFirst = examinedLast + 1;
 	crl::on_main([weak = base::make_weak(this)] {
 		if (weak) {
 			weak->continueHistoryLoad();
