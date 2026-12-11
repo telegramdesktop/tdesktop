@@ -124,6 +124,25 @@ namespace {
 	return result;
 }
 
+[[nodiscard]] QByteArray ReadBounded(QFile &file) {
+	auto data = QByteArray();
+	while (data.size() != kMaxMasterFileSize + 1) {
+		const auto remaining = kMaxMasterFileSize + 1 - data.size();
+		const auto chunkSize = (remaining > 65536)
+			? qint64(65536)
+			: remaining;
+		const auto chunk = file.read(chunkSize);
+		if (chunk.isEmpty()) {
+			if (file.error() != QFileDevice::NoError) {
+				return QByteArray();
+			}
+			break;
+		}
+		data += chunk;
+	}
+	return data;
+}
+
 } // namespace
 
 [[nodiscard]] QByteArray ReadMasterBytes(const QString &path) {
@@ -131,10 +150,7 @@ namespace {
 	if (!file.open(QIODevice::ReadOnly)) {
 		return QByteArray();
 	}
-	const auto size = file.size();
-	const auto data = (size > 0 && size <= kMaxMasterFileSize)
-		? file.readAll()
-		: QByteArray();
+	const auto data = ReadBounded(file);
 	file.close();
 	return (data.isEmpty() || data.size() > kMaxMasterFileSize)
 		? QByteArray()
@@ -154,10 +170,7 @@ namespace {
 			"file."));
 		return std::nullopt;
 	}
-	const auto size = file.size();
-	const auto data = (size > 0 && size <= kMaxMasterFileSize)
-		? file.readAll()
-		: QByteArray();
+	const auto data = ReadBounded(file);
 	file.close();
 	if (data.isEmpty() || data.size() > kMaxMasterFileSize) {
 		LOG(("SecretChats Error: master key file has a bad size."));
