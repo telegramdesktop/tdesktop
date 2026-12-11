@@ -26,6 +26,7 @@ constexpr auto kMaxRetainedStickerSets = 64;
 constexpr auto kMaxFailedResolves = 256;
 constexpr auto kMinFailedResolveCooldown = 60;
 constexpr auto kMaxFailedResolveCooldown = 3600;
+constexpr auto kMaxIndexedStickerSets = 1024;
 
 [[nodiscard]] bool ValidShortName(const QString &name) {
 	return !name.isEmpty()
@@ -60,13 +61,68 @@ StickerSets::StickerSets(not_null<Main::Session*> session)
 , _api(&session->mtp()) {
 }
 
-Data::StickersSet *StickerSets::cached(const QString &shortName) const {
-	for (const auto &[id, set] : _session->data().stickers().sets()) {
+Data::StickersSet *StickerSets::cached(const QString &shortName) {
+	const auto key = shortName.toLower();
+	const auto &sets = _session->data().stickers().sets();
+	if (const auto i = _setsByShortName.find(key);
+			i != end(_setsByShortName)) {
+		const auto j = sets.find(i->second);
+		if (j != end(sets)
+			&& !j->second->shortName.compare(
+				shortName,
+				Qt::CaseInsensitive)) {
+			return j->second.get();
+		}
+		eraseIndexedSet(key);
+	}
+	for (const auto &[id, set] : sets) {
 		if (!set->shortName.compare(shortName, Qt::CaseInsensitive)) {
+			indexSet(set.get());
 			return set.get();
 		}
 	}
 	return nullptr;
+}
+
+void StickerSets::indexSet(Data::StickersSet *set) {
+	if (!set || set->shortName.isEmpty()) {
+		return;
+	}
+	const auto key = set->shortName.toLower();
+	if (const auto i = _setsByShortName.find(key);
+			i != end(_setsByShortName)) {
+		if (i->second == set->id) {
+			return;
+		}
+		eraseIndexedSet(key);
+	}
+	_setsByShortName[key] = set->id;
+	_setsByShortNameOrder.push_back(key);
+	while (_setsByShortNameOrder.size() > kMaxIndexedStickerSets) {
+		const auto evict = _setsByShortNameOrder.front();
+		_setsByShortNameOrder.pop_front();
+		const auto j = _setsByShortName.find(evict);
+		if (j != end(_setsByShortName)) {
+			_setsByShortName.erase(j);
+		}
+	}
+}
+
+void StickerSets::eraseIndexedSet(const QString &shortName) {
+	const auto key = shortName.toLower();
+	const auto i = _setsByShortName.find(key);
+	if (i == end(_setsByShortName)) {
+		return;
+	}
+	_setsByShortName.erase(i);
+	for (auto j = _setsByShortNameOrder.begin();
+			j != _setsByShortNameOrder.end();
+			++j) {
+		if (*j == key) {
+			_setsByShortNameOrder.erase(j);
+			break;
+		}
+	}
 }
 
 void StickerSets::request(StickerSetIdentifier set, Done done) {
@@ -109,6 +165,7 @@ void StickerSets::request(StickerSetIdentifier set, Done done) {
 			if (matches) {
 				const auto fed
 					= _session->data().stickers().feedSetFull(data);
+				indexSet(fed);
 				noteRetainedSet(fed);
 				finish(fed, true);
 				return;
@@ -281,6 +338,7 @@ void StickerSets::evictRetainedSets() {
 			|| set->locked > 0) {
 			continue;
 		}
+		eraseIndexedSet(it->second->shortName);
 		sets.erase(it);
 	}
 }

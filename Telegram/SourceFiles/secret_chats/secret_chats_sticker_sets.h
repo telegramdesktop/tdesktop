@@ -47,7 +47,9 @@ public:
 private:
 	using Done = Fn<void(Data::StickersSet*, bool)>;
 
-	[[nodiscard]] Data::StickersSet *cached(const QString &shortName) const;
+	[[nodiscard]] Data::StickersSet *cached(const QString &shortName);
+	void indexSet(Data::StickersSet *set);
+	void eraseIndexedSet(const QString &shortName);
 	void request(StickerSetIdentifier set, Done done);
 	void resolveRequest(
 		const QString &shortName,
@@ -71,6 +73,8 @@ private:
 	struct FailedResolve { int failures = 0; TimeId failedAt = 0; };
 	base::flat_map<QString, FailedResolve> _failedResolves;
 	std::deque<QString> _failedOrder;
+	base::flat_map<QString, uint64> _setsByShortName;
+	std::deque<QString> _setsByShortNameOrder;
 
 };
 
