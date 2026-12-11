@@ -483,8 +483,7 @@ void Chat::loadAllHeadsForTest() {
 	_allHeadsForTest = true;
 }
 
-const std::vector<HistoryRecord> &Chat::records() const {
-	const_cast<Chat*>(this)->loadAllHeadsForTest();
+std::vector<HistoryRecord> Chat::records() const {
 	return _history;
 }
 
