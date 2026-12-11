@@ -41,6 +41,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <winrt/Windows.Data.Xml.Dom.h>
 #include <winrt/Windows.UI.Notifications.h>
 
+#include <atomic>
+
 HICON qt_pixmapToWinHICON(const QPixmap &);
 
 using namespace winrt::Windows::UI::Notifications;
@@ -272,21 +274,22 @@ void QueryQuietHours() {
 	}
 }
 
-bool FocusAssistBlocks = false;
+std::atomic<bool> FocusAssistBlocks = false;
+
+enum class FocusAssistQuery {
+	Idle,
+	Pending,
+	Unavailable,
+};
 
 // Thanks https://www.withinrafael.com/2019/09/19/determine-if-your-app-is-in-a-focus-assist-profiles-priority-list/
-void QueryFocusAssist() {
-	static auto unavailable = false;
-	if (unavailable) {
-		return;
-	}
+FocusAssistQuery ReadFocusAssist(const std::wstring &appUserModelId) {
 	auto error = HRESULT();
 	const auto quietHoursSettings = base::WinRT::TryCreateInstance<
 		IQuietHoursSettings
 	>(CLSID_QuietHoursSettings, CLSCTX_LOCAL_SERVER, nullptr, &error);
 	if (!quietHoursSettings) {
 		if (error == REGDB_E_CLASSNOTREG) {
-			unavailable = true;
 			LOG(("Focus Assist: Class not registered, "
 				"disabling queries until restart."));
 		}
@@ -294,7 +297,9 @@ void QueryFocusAssist() {
 			LOG(("Focus Assist: Unavailable."));
 			FocusAssistBlocks = false;
 		}
-		return;
+		return (error == REGDB_E_CLASSNOTREG)
+			? FocusAssistQuery::Unavailable
+			: FocusAssistQuery::Idle;
 	}
 
 	// On Windows 11 UserSelectedProfile stays unrestricted while Focus
@@ -349,14 +354,14 @@ void QueryFocusAssist() {
 			LOG(("Focus Assist: No profile."));
 			FocusAssistBlocks = false;
 		}
-		return;
+		return FocusAssistQuery::Idle;
 	}
 	if (profileName.endsWith(".alarmsonly", Qt::CaseInsensitive)) {
 		if (!FocusAssistBlocks) {
 			LOG(("Focus Assist: Alarms Only."));
 			FocusAssistBlocks = true;
 		}
-		return;
+		return FocusAssistQuery::Idle;
 	} else if (!profileName.endsWith(".priorityonly", Qt::CaseInsensitive)) {
 		if (!profileName.endsWith(".unrestricted", Qt::CaseInsensitive)) {
 			LOG(("Focus Assist Warning: Unknown profile '%1'"
@@ -366,9 +371,8 @@ void QueryFocusAssist() {
 			LOG(("Focus Assist: Unrestricted."));
 			FocusAssistBlocks = false;
 		}
-		return;
+		return FocusAssistQuery::Idle;
 	}
-	const auto appUserModelId = AppUserModelId::Id();
 	auto blocked = true;
 	const auto guard = gsl::finally([&] {
 		if (FocusAssistBlocks != blocked) {
@@ -383,13 +387,13 @@ void QueryFocusAssist() {
 	com_ptr<IQuietHoursProfile> profile;
 	auto hr = quietHoursSettings->GetProfile(profileId, profile.put());
 	if (FAILED(hr) || !profile) {
-		return;
+		return FocusAssistQuery::Idle;
 	}
 
 	auto apps = base::CoTaskMemStringArray();
 	hr = profile->GetAllowedApps(apps.put_size(), apps.put());
 	if (FAILED(hr) || !apps) {
-		return;
+		return FocusAssistQuery::Idle;
 	}
 	for (const auto &app : apps) {
 		if (app && app.data() == appUserModelId) {
@@ -397,6 +401,26 @@ void QueryFocusAssist() {
 			break;
 		}
 	}
+	return FocusAssistQuery::Idle;
+}
+
+void QueryFocusAssist() {
+	static auto query = std::atomic(FocusAssistQuery::Idle);
+	auto idle = FocusAssistQuery::Idle;
+	if (!query.compare_exchange_strong(idle, FocusAssistQuery::Pending)) {
+		return;
+	}
+	crl::async([appUserModelId = AppUserModelId::Id()] {
+		const auto hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+		auto next = FocusAssistQuery::Idle;
+		const auto finish = gsl::finally([&] { query = next; });
+		if (SUCCEEDED(hr)) {
+			const auto coGuard = gsl::finally([] { CoUninitialize(); });
+			next = ReadFocusAssist(appUserModelId);
+		} else if (hr == RPC_E_CHANGED_MODE) {
+			next = ReadFocusAssist(appUserModelId);
+		}
+	});
 }
 
 QUERY_USER_NOTIFICATION_STATE UserNotificationState
