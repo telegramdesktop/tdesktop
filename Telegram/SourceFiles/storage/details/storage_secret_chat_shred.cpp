@@ -36,7 +36,10 @@ bool ShredSecretChatRecordKeys(
 		SecretChats::WipeAndClear(entry.payload);
 	}
 	if (!compacted) {
-		return false;
+		entries = log.compactNow(true, &compacted);
+		for (auto &entry : entries) {
+			SecretChats::WipeAndClear(entry.payload);
+		}
 	}
 	auto kept = base::flat_map<int64, QByteArray>();
 	kept.reserve(keys.size());
@@ -48,7 +51,7 @@ bool ShredSecretChatRecordKeys(
 		}
 	}
 	keys = std::move(kept);
-	return true;
+	return compacted;
 }
 
 } // namespace Storage::details
