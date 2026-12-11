@@ -906,6 +906,7 @@ void Account::reset() {
 	ScheduleRemoveFolder(VoiceDrafts::Path(_basePath));
 	_secretChatDatabase.reset();
 	_secretChatDeletions = {};
+	_secretChatPendingHidden.clear();
 	_prefs.erase(QByteArray("secret-chats-database"));
 	if (RemoveSecretChatMasterFiles(_basePath)) {
 		RemoveSecretChatKeystoreElement(_basePath);
@@ -3903,6 +3904,7 @@ bool Account::removeSecretChat(SecretChatId id, std::optional<bool> revoke) {
 		return false;
 	}
 	_secretChatsMap.remove(id);
+	_secretChatPendingHidden.remove(id);
 	const auto peer = peerFromSecretChat(id);
 	_draftsNotReadMap.remove(peer);
 	clearDraftFile(peer, DraftPart::Text);

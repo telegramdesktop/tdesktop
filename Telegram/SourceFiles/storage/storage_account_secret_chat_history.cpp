@@ -493,7 +493,7 @@ auto Account::searchSecretChatMessages(
 			}
 		}
 	}
-	return db->searchMessages(
+	auto result = db->searchMessages(
 		id.bare,
 		query,
 		below,
@@ -502,6 +502,10 @@ auto Account::searchSecretChatMessages(
 		hidden,
 		pending.ids,
 		searchOwner);
+	if (pending.tokens.empty()) {
+		_secretChatPendingHidden.remove(id);
+	}
+	return result;
 }
 
 void Account::releaseSecretChatSearch(const void *searchOwner) {
