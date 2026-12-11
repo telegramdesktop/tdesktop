@@ -230,7 +230,7 @@ namespace {
 }
 
 [[nodiscard]] QString CreationMarkerName(const QString &basePath) {
-	return TempFileName(MasterFileName(basePath, false));
+	return basePath + u"scmkc"_q;
 }
 
 [[nodiscard]] QByteArray CreationMarker(const QByteArray &element) {
@@ -252,4 +252,13 @@ namespace {
 		== CreationMarker(element);
 }
 
+bool RemoveCreationMarker(const QString &basePath) {
+	const auto name = CreationMarkerName(basePath);
+	for (const auto &path : { name, TempFileName(name) }) {
+		if (QFile::exists(path) && !QFile::remove(path)) {
+			return false;
+		}
+	}
+	return true;
+}
 } // namespace Storage::details::SecretChatMasterFile

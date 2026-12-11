@@ -336,6 +336,8 @@ base::flat_set<QString> Account::collectGoodNames() const {
 		"secret-chats.db.anchor-journal",
 		"scmk",
 		"scmkt",
+		"scmkc",
+		"scmkct",
 		"scmkb",
 		"scmkbt",
 		"keysecret_scmk",

@@ -66,5 +66,6 @@ struct RawMaster final {
 [[nodiscard]] bool CreationWasInterrupted(
 		const QString &basePath,
 		const QByteArray &element);
+bool RemoveCreationMarker(const QString &basePath);
 
 } // namespace Storage::details::SecretChatMasterFile

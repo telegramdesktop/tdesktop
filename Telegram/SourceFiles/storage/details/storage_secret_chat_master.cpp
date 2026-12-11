@@ -131,6 +131,13 @@ QByteArray SecretChatKeystoreElement(const QString &basePath) {
 	return "scmk-" + Sha256(basePath.toUtf8()).left(8).toHex();
 }
 
+static void FinishCreation(const QString &basePath) {
+	if (!RemoveCreationMarker(basePath)) {
+		LOG(("SecretChats Warning: could not remove the master key "
+			"creation marker."));
+	}
+}
+
 bool RemoveSecretChatMasterFiles(const QString &basePath) {
 	for (const auto mirror : { false, true }) {
 		const auto path = MasterFileName(basePath, mirror);
@@ -142,6 +149,11 @@ bool RemoveSecretChatMasterFiles(const QString &basePath) {
 				return false;
 			}
 		}
+	}
+	if (!RemoveCreationMarker(basePath)) {
+		LOG(("SecretChats Error: could not remove the creation "
+			"marker of the master key."));
+		return false;
 	}
 	return true;
 }
@@ -438,6 +450,7 @@ bool SecretChatMasterKey::loadOrCreate(
 		if (!writeWrappers(wrappers)) {
 			return false;
 		}
+		FinishCreation(_basePath);
 		_osSecret = osSecret.value_or(QByteArray());
 		_passcodeSecret = passcodeSecret;
 		_wrappers = std::move(wrappers);
@@ -787,6 +800,7 @@ bool SecretChatMasterKey::loadOrCreate(
 				"wrapper "
 			"cleanup could not be written; it will be retried."));
 	}
+	FinishCreation(_basePath);
 	_osSecret = osSecret.value_or(QByteArray());
 	_passcodeSecret = passcodeSecret;
 	_wrappers = std::move(target);
