@@ -250,10 +250,80 @@ void Chat::applyPayloads(
 			WipeRecordPayload(record);
 			continue;
 		}
+		const auto wasUnreadable = record.payloadUnreadable;
 		ApplyHistoryPayload(
 			record,
 			(j < int(payloads.size())) ? payloads[j] : QByteArray());
+		if (record.payloadUnreadable != wasUnreadable) {
+			invalidateSearchCache();
+		}
 	}
+}
+
+bool Chat::collectReadDeadlines(
+		const std::vector<HistoryRecord> &heads,
+		TimeId readAt,
+		bool outbound,
+		base::flat_map<int64, TimeId> &deadlines) {
+	const auto append = [&](const HistoryRecord &record) {
+		const auto waitsForOpen = outbound
+			? peerReportsOpen(record)
+			: countdownOnOpen(record);
+		if (record.payloadUnreadable || !waitsForOpen) {
+			deadlines.emplace(record.msgId, readAt + record.ttl);
+		}
+	};
+	auto requests = std::vector<std::pair<
+		int64,
+		Storage::details::SecretChatLogLocation>>();
+	auto wanted = std::vector<int>();
+	requests.reserve(heads.size());
+	wanted.reserve(heads.size());
+	for (auto i = 0; i != int(heads.size()); ++i) {
+		const auto &head = heads[i];
+		if (const auto cached = cachedHead(head.msgId)) {
+			if (cached->payloadLoaded) {
+				append(*cached);
+				continue;
+			}
+		}
+		requests.push_back({
+			head.msgId,
+			{
+				.offset = head.payloadOffset,
+				.seq = head.payloadSeq,
+				.mac = head.payloadMac,
+			},
+		});
+		wanted.push_back(i);
+	}
+	if (requests.empty()) {
+		return true;
+	}
+	auto payloads = _owner->loadHistoryPayloads(id(), requests);
+	if (!payloads) {
+		return false;
+	}
+	const auto wipe = gsl::finally([&] {
+		for (auto &payload : *payloads) {
+			WipeAndClear(payload);
+		}
+	});
+	for (auto i = 0; i != int(wanted.size()); ++i) {
+		auto record = heads[wanted[i]];
+		const auto wipeRecord = gsl::finally([&] { WipeRecord(record); });
+		ApplyHistoryPayload(
+			record,
+			(i < int(payloads->size())) ? payloads->at(i) : QByteArray());
+		if (const auto cached = cachedHead(record.msgId)) {
+			if (cached->payloadUnreadable != record.payloadUnreadable) {
+				cached->payloadUnreadable = record.payloadUnreadable;
+				invalidateSearchCache();
+			}
+		}
+		append(record);
+	}
+	return true;
 }
 
 void Chat::unloadPayloadAt(int index) {
@@ -610,6 +680,7 @@ auto Chat::recordPreviews(const std::vector<MsgId> &msgIds)
 		HistoryRecord record;
 	};
 	auto result = std::vector<RecordPreview>(msgIds.size());
+	auto deadlines = std::vector<TimeId>(msgIds.size(), 0);
 	auto pending = std::vector<Pending>();
 	auto duplicates = std::vector<std::pair<int, int>>();
 	const auto now = base::unixtime::now();
@@ -619,6 +690,9 @@ auto Chat::recordPreviews(const std::vector<MsgId> &msgIds)
 			continue;
 		}
 		const auto cached = cachedHead(msgId);
+		if (cached) {
+			deadlines[i] = cached->destroyAt;
+		}
 		if (cached && ExpiredAt(cached->destroyAt, now)) {
 			continue;
 		} else if (cached && cached->payloadLoaded) {
@@ -647,10 +721,11 @@ auto Chat::recordPreviews(const std::vector<MsgId> &msgIds)
 		if (!record || ExpiredAt(record->destroyAt, now)) {
 			continue;
 		}
+		deadlines[i] = record->destroyAt;
 		pending.push_back({ i, std::move(*record) });
 	}
 	constexpr auto kBatch = 256;
-	for (auto begin = 0; begin != int(pending.size()); begin += kBatch) {
+	for (auto begin = 0; begin < int(pending.size()); begin += kBatch) {
 		const auto end = std::min(begin + kBatch, int(pending.size()));
 		auto requests = std::vector<std::pair<
 			int64,
@@ -678,13 +753,18 @@ auto Chat::recordPreviews(const std::vector<MsgId> &msgIds)
 			preview.valid = true;
 			preview.date = entry.record.date;
 			preview.out = entry.record.out;
-			if (payloads && !ExpiredAt(entry.record.destroyAt, now)) {
+			if (payloads
+				&& !ExpiredAt(
+					entry.record.destroyAt,
+					base::unixtime::now())) {
 				ApplyHistoryPayload(
 					entry.record,
 					(j - begin < int(payloads->size()))
 						? payloads->at(j - begin)
 						: QByteArray());
-				preview.text = ExpiredAt(entry.record.destroyAt, now)
+				preview.text = ExpiredAt(
+					entry.record.destroyAt,
+					base::unixtime::now())
 					? QString()
 					: std::move(entry.record.text);
 			}
@@ -698,6 +778,13 @@ auto Chat::recordPreviews(const std::vector<MsgId> &msgIds)
 	}
 	for (const auto &[index, source] : duplicates) {
 		result[index] = result[source];
+		deadlines[index] = deadlines[source];
+	}
+	for (auto i = 0; i != int(result.size()); ++i) {
+		if (ExpiredAt(deadlines[i], base::unixtime::now())) {
+			WipeAndClear(result[i].text);
+			result[i] = {};
+		}
 	}
 	return result;
 }

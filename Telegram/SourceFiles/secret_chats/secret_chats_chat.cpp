@@ -1012,6 +1012,8 @@ bool Chat::flushHistory(bool revoke) {
 
 void Chat::historyCleared() {
 	cancelPendingUploads();
+	_scrubScheduled = false;
+	_pendingScrub.clear();
 	invalidateSearchCache();
 	_randomIdToMsgId.clear();
 	for (auto &record : base::take(_history)) {
@@ -2631,15 +2633,14 @@ bool Chat::openTimedMedia(MsgId msgId) {
 
 bool Chat::writeDeadlines(const base::flat_map<int64, TimeId> &deadlines) {
 	for (const auto &[id, deadline] : deadlines) {
-		const auto index = recordIndexByMsgId(MsgId(id));
-		if (index >= int(
-			_history.size())
-			|| _history[index].msgId != id) {
+		const auto cached = cachedHead(id);
+		auto head = cached ? std::make_optional(*cached) : readHead(id);
+		if (!head) {
 			return false;
 		}
-		auto head = _history[index];
-		head.destroyAt = deadline;
-		if (!writeHead(head)) {
+		const auto wipe = gsl::finally([&] { WipeRecord(*head); });
+		head->destroyAt = deadline;
+		if (!writeHead(*head)) {
 			return false;
 		}
 	}
@@ -2731,7 +2732,7 @@ void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
 		const auto now = base::unixtime::now();
 		auto deadlines = base::flat_map<int64, TimeId>();
 		auto complete = true;
-		constexpr auto kPageLimit = 1024;
+		constexpr auto kPageLimit = 256;
 		auto first = int64(1);
 		while (true) {
 			auto heads = queryHeads({
@@ -2746,38 +2747,7 @@ void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
 				break;
 			}
 			const auto pageLast = heads->back().msgId;
-			auto indexes = std::vector<int>();
-			indexes.reserve(heads->size());
-			for (auto &record : *heads) {
-				indexes.push_back(cacheHead(std::move(record)));
-			}
-			auto wasLoaded = std::vector<char>(indexes.size(), 0);
-			for (auto j = 0; j != int(indexes.size()); ++j) {
-				wasLoaded[j]
-					= _history[indexes[j]].payloadLoaded ? 1 : 0;
-			}
-			ensurePayloadsAt(indexes);
-			for (auto j = 0; j != int(indexes.size()); ++j) {
-				auto &record = _history[indexes[j]];
-				if (record.payloadUnreadable) {
-					deadlines.emplace(record.msgId, now + record.ttl);
-					continue;
-				} else if (!record.payloadLoaded) {
-					complete = false;
-					break;
-				} else if (countdownOnOpen(record)) {
-					continue;
-				}
-				deadlines.emplace(record.msgId, now + record.ttl);
-			}
-			for (auto j = 0; j != int(indexes.size()); ++j) {
-				const auto index = indexes[j];
-				if (!wasLoaded[j]
-					&& !(index >= _windowLo
-						&& index <= _windowHi)) {
-					unloadPayloadAt(index);
-				}
-			}
+			complete = collectReadDeadlines(*heads, now, false, deadlines);
 			if (!complete) {
 				break;
 			}
@@ -2839,8 +2809,7 @@ void Chat::applyMessagesRead(TimeId maxDate, TimeId readAt) {
 		? latest->front().msgId : int64(0);
 	auto deadlines = base::flat_map<int64, TimeId>();
 	auto complete = latest.has_value();
-	constexpr auto kPageLimit = 1024;
-	constexpr auto kChunk = 256;
+	constexpr auto kPageLimit = 256;
 	auto first = int64(1);
 	while (complete) {
 		auto candidates = queryHeads({
@@ -2856,42 +2825,7 @@ void Chat::applyMessagesRead(TimeId maxDate, TimeId readAt) {
 			break;
 		}
 		const auto pageLast = candidates->back().msgId;
-		const auto count = int(candidates->size());
-		for (auto lo = 0; lo < count && complete; lo += kChunk) {
-			const auto hi = std::min(lo + kChunk, count);
-			auto indexes = std::vector<int>();
-			indexes.reserve(hi - lo);
-			for (auto index = lo; index != hi; ++index) {
-				indexes.push_back(cacheHead(std::move((*candidates)[index])));
-			}
-			auto wasLoaded = std::vector<char>(indexes.size(), 0);
-			for (auto j = 0; j != int(indexes.size()); ++j) {
-				wasLoaded[j]
-					= _history[indexes[j]].payloadLoaded ? 1 : 0;
-			}
-			ensurePayloadsAt(indexes);
-			for (const auto index : indexes) {
-				const auto &record = _history[index];
-				if (record.payloadUnreadable) {
-					deadlines.emplace(record.msgId, readAt + record.ttl);
-					continue;
-				} else if (!record.payloadLoaded) {
-					complete = false;
-					break;
-				} else if (peerReportsOpen(record)) {
-					continue;
-				}
-				deadlines.emplace(record.msgId, readAt + record.ttl);
-			}
-			for (auto j = 0; j != int(indexes.size()); ++j) {
-				const auto index = indexes[j];
-				if (!wasLoaded[j]
-					&& !(index >= _windowLo
-						&& index <= _windowHi)) {
-					unloadPayloadAt(index);
-				}
-			}
-		}
+		complete = collectReadDeadlines(*candidates, readAt, true, deadlines);
 		if (!complete) {
 			break;
 		}

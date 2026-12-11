@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_chat_history.h"
 #include "secret_chats/secret_chats_chat_media.h"
 #include "secret_chats/secret_chats_chat_window.h"
+#include "secret_chats/secret_chats_delete.h"
 #include "secret_chats/secret_chats_deletion.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_store.h"
@@ -424,6 +425,11 @@ private:
 	void applyPayloads(
 		const std::vector<int> &indexes,
 		const std::vector<QByteArray> &payloads);
+	[[nodiscard]] bool collectReadDeadlines(
+		const std::vector<HistoryRecord> &heads,
+		TimeId readAt,
+		bool outbound,
+		base::flat_map<int64, TimeId> &deadlines);
 
 	void invalidateSearchCache();
 	void unloadPayloadAt(int index);
@@ -518,7 +524,7 @@ private:
 	TimeId _ttlExpiredCursorDeadline = 0;
 	int64 _ttlExpiredCursorId = 0;
 	bool _scrubScheduled = false;
-	std::vector<Storage::details::DeletionTarget> _pendingScrub;
+	std::vector<PendingScrub> _pendingScrub;
 	bool _scrubbing = false;
 	int64 _historyLoadFirst = 1;
 	bool _historyLoading = false;

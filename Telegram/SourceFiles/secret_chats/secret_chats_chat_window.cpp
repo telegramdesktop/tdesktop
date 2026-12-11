@@ -229,6 +229,13 @@ void Chat::syncMaterializedHeads(const std::vector<HistoryRecord> &heads) {
 				unchanged = false;
 				break;
 			}
+			const auto item = session().data().message(
+				_peer->id,
+				MsgId(heads[i].msgId));
+			if (!item || !item->mainView()) {
+				unchanged = false;
+				break;
+			}
 		}
 		if (unchanged) {
 			return;

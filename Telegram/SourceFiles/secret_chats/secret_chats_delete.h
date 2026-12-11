@@ -1,12 +1,13 @@
 #pragma once
 
+#include "secret_chats/secret_chats_store.h"
 #include "storage/details/storage_secret_chat_deletion_snapshot.h"
 
 namespace SecretChats {
 
-struct HistoryRecord;
-
-[[nodiscard]] Storage::details::DeletionTarget DeletionTargetFor(
-	const HistoryRecord &record);
+struct PendingScrub {
+	Storage::details::DeletionTarget target;
+	EnvelopeFile file;
+};
 
 } // namespace SecretChats

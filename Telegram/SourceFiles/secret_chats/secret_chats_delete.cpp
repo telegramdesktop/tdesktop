@@ -1,22 +1,14 @@
 #include "secret_chats/secret_chats_delete.h"
 
-#include "base/unixtime.h"
 #include "data/data_secret_chat.h"
 #include "data/data_session.h"
 #include "history/history_item.h"
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_instance.h"
-#include "secret_chats/secret_chats_lifetime.h"
 #include "storage/storage_account.h"
 
-
 namespace SecretChats {
-
-Storage::details::DeletionTarget DeletionTargetFor(
-		const HistoryRecord &record) {
-	return { record.msgId, record.randomId };
-}
 
 Storage::DeletionResult Chat::deleteMessages(
 	const std::vector<int64> &msgIds) {
@@ -24,7 +16,7 @@ Storage::DeletionResult Chat::deleteMessages(
 	for (const auto msgId : msgIds) {
 		if (const auto index = ensureHead(msgId); index >= 0) {
 			const auto &record = _history[index];
-			targets.push_back(DeletionTargetFor(record));
+			targets.push_back({ record.msgId, record.randomId });
 		}
 	}
 	for (const auto &target : session().local().secretChatDeletionTargets(
@@ -64,7 +56,7 @@ Storage::DeletionResult Chat::applyDeleteMessages(
 			const auto last = records->back().msgId;
 			for (auto &record : *records) {
 				if (record.randomId == uint64(randomId.v)) {
-					targets.push_back(DeletionTargetFor(record));
+					targets.push_back({ record.msgId, record.randomId });
 					(void)cacheHead(std::move(record));
 				}
 			}
@@ -98,6 +90,20 @@ Storage::DeletionResult Chat::deleteRecords(
 	targets.erase(
 		std::unique(targets.begin(), targets.end()),
 		targets.end());
+	auto indexes = std::vector<int>();
+	indexes.reserve(std::min(targets.size(), std::size_t{ 256 }));
+	for (const auto &target : targets) {
+		const auto record = cachedHead(target.msgId);
+		if (!record || record->randomId != target.randomId) {
+			continue;
+		}
+		indexes.push_back(int(record - _history.data()));
+		if (indexes.size() == 256) {
+			ensureExpiredMediaFiles(indexes);
+			indexes.clear();
+		}
+	}
+	ensureExpiredMediaFiles(indexes);
 	const auto result = beginDeletion(
 		{
 			.chatId = id().bare,
@@ -126,9 +132,16 @@ void Chat::scrubDeletedRecords(
 		const std::vector<
 			Storage::details::DeletionTarget> &targets) {
 	for (const auto &target : targets) {
-		if (!ranges::contains(_pendingScrub, target)) {
-			_pendingScrub.push_back(target);
+		if (ranges::contains(_pendingScrub, target, &PendingScrub::target)) {
+			continue;
 		}
+		const auto record = cachedHead(target.msgId);
+		_pendingScrub.push_back({
+			.target = target,
+			.file = (record && record->randomId == target.randomId)
+				? record->file
+				: EnvelopeFile(),
+		});
 	}
 	continueScrubDeletedRecords();
 }
@@ -147,38 +160,33 @@ void Chat::continueScrubDeletedRecords() {
 		_materializing = wasMaterializing;
 	});
 	const auto count = std::min(_pendingScrub.size(), std::size_t{ 256 });
-	for (std::size_t n = 0; n != count; ++n) {
-		const auto target = _pendingScrub[n];
+	const auto batch = std::vector<PendingScrub>(
+		begin(_pendingScrub),
+		begin(_pendingScrub) + count);
+	_pendingScrub.erase(begin(_pendingScrub), begin(_pendingScrub) + count);
+	for (const auto &pending : batch) {
+		const auto target = pending.target;
 		cancelPendingUpload(target.msgId);
-		auto i = ranges::find(
-			_history,
-			target.msgId,
-			&HistoryRecord::msgId);
-		if (i == end(_history) || i->randomId != target.randomId) {
-			continue;
-		}
-		const auto index = int(i - begin(_history));
-		if (ExpiredAt(i->destroyAt, base::unixtime::now())) {
-			ensureExpiredMediaFile(index);
-		}
-		ensurePayloadAt(index);
-		scrubRecordMedia(*i);
+		auto record = HistoryRecord();
+		record.msgId = target.msgId;
+		record.randomId = target.randomId;
+		record.file = pending.file;
+		scrubRecordMedia(record);
 		if (const auto item = session().data().message(
 			_peer->id,
 			MsgId(target.msgId))) {
 			item->destroy();
 		}
-		i = ranges::find(
+		const auto i = ranges::find(
 			_history,
 			target.msgId,
 			&HistoryRecord::msgId);
-		if (i != end(_history)) {
+		if (i != end(_history) && i->randomId == target.randomId) {
 			_randomIdToMsgId.remove(i->randomId);
 			WipeRecord(*i);
 			eraseRecordAt(int(i - begin(_history)));
 		}
 	}
-	_pendingScrub.erase(begin(_pendingScrub), begin(_pendingScrub) + count);
 	_dematerializing = wasDematerializing;
 	_materializing = wasMaterializing;
 	if (!_pendingScrub.empty()) {
