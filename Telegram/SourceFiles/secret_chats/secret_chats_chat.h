@@ -126,7 +126,6 @@ public:
 
 	void readHistory();
 	void readHistoryTill(not_null<HistoryItem*> till);
-	void ensureFullyMaterialized();
 	Data::MessagesSlice materializeAround(
 		MsgId around, int before, int after);
 	[[nodiscard]] WindowBounds materializedWindow() const;
@@ -501,7 +500,6 @@ private:
 	Data::MessagesSlice _lastSlice;
 	bool _allHeadsForTest = false;
 	bool _filterPinsRestored = false;
-	bool _fullyMaterialized = false;
 	bool _dematerializing = false;
 	int _windowLo = -1;
 	int _windowHi = -1;

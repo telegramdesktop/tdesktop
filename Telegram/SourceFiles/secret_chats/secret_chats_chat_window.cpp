@@ -33,11 +33,11 @@ void Chat::materializeStartupItems() {
 }
 
 bool Chat::arrivalWindowed() const {
-	return !_fullyMaterialized;
+	return true;
 }
 
 void Chat::ensurePreviewMaterialized() {
-	if (_fullyMaterialized || _materializing) {
+	if (_materializing) {
 		return;
 	}
 	const auto tail = queryHeads({ .limit = 1, .newestFirst = true });
@@ -54,14 +54,6 @@ void Chat::ensurePreviewMaterialized() {
 		materializeRecord(record);
 		_materializing = false;
 	}
-}
-
-void Chat::ensureFullyMaterialized() {
-	loadAllHeadsForTest();
-	syncMaterializedHeads(_history);
-	_fullyMaterialized = true;
-	_windowLo = _history.empty() ? -1 : 0;
-	_windowHi = int(_history.size()) - 1;
 }
 
 bool Chat::itemExistsAt(int index) const {
@@ -114,7 +106,7 @@ void Chat::materializeArrived(int index) {
 }
 
 void Chat::registerArrivedIndex(int index) {
-	if (_allHeadsForTest || _materializing || _dematerializing) {
+	if (_materializing || _dematerializing) {
 		return;
 	}
 	if (_windowHi == index - 1
@@ -180,19 +172,17 @@ void Chat::syncMaterializedHeads(const std::vector<HistoryRecord> &heads) {
 			item->destroy();
 		}
 	}
-	if (!_allHeadsForTest) {
-		ranges::sort(uploading);
-		std::erase_if(_history, [&](HistoryRecord &record) {
-			if (ranges::binary_search(ids, record.msgId)
-				|| ranges::binary_search(uploading, record.msgId)) {
-				return false;
-			}
-			_randomIdToMsgId.remove(record.randomId);
-			WipeRecord(record);
-			return true;
-		});
-		_windowLo = _windowHi = -1;
-	}
+	ranges::sort(uploading);
+	std::erase_if(_history, [&](HistoryRecord &record) {
+		if (ranges::binary_search(ids, record.msgId)
+			|| ranges::binary_search(uploading, record.msgId)) {
+			return false;
+		}
+		_randomIdToMsgId.remove(record.randomId);
+		WipeRecord(record);
+		return true;
+	});
+	_windowLo = _windowHi = -1;
 	auto indexes = std::vector<int>();
 	for (const auto &head : heads) {
 		indexes.push_back(cacheHead(head));

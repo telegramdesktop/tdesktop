@@ -502,6 +502,7 @@ void Chat::loadAllPayloadsForTest() {
 
 void Chat::unloadAllPayloadsForTest() {
 	unloadPayloads();
+	_allHeadsForTest = false;
 }
 
 QString Chat::recordText(MsgId msgId) {
