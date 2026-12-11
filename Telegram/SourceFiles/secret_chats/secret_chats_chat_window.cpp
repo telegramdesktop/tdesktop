@@ -139,6 +139,18 @@ void Chat::registerArrivedIndex(int index) {
 }
 
 void Chat::syncMaterializedHeads(const std::vector<HistoryRecord> &heads) {
+	if (_history.size() == heads.size()) {
+		auto unchanged = true;
+		for (auto i = 0; i != int(heads.size()); ++i) {
+			if (_history[i].msgId != heads[i].msgId) {
+				unchanged = false;
+				break;
+			}
+		}
+		if (unchanged) {
+			return;
+		}
+	}
 	auto ids = std::vector<int64>();
 	ids.reserve(heads.size());
 	for (const auto &head : heads) {
