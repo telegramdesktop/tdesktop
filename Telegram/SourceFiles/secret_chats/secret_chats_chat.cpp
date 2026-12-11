@@ -2257,14 +2257,18 @@ void Chat::scheduleTtlCheck() {
 
 void Chat::applyHistoryCounts() {
 	const auto history = this->history();
-	const auto unread = session().local().countSecretChatHeads(
-		id(),
-		{
-			.filter = HeadFilter::Inbox,
-			.first = _state.inboxReadTillId + 1,
-		});
-	if (unread) {
-		history->setUnreadCount(*unread);
+	if (_state.inboxReadTillId == INT64_MAX) {
+		history->setUnreadCount(0);
+	} else {
+		const auto unread = session().local().countSecretChatHeads(
+			id(),
+			{
+				.filter = HeadFilter::Inbox,
+				.first = _state.inboxReadTillId + 1,
+			});
+		if (unread) {
+			history->setUnreadCount(*unread);
+		}
 	}
 	if (_state.outboxReadTillId > 0) {
 		history->outboxRead(MsgId(_state.outboxReadTillId));
