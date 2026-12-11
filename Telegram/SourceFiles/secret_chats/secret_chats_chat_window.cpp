@@ -303,6 +303,7 @@ Data::MessagesSlice Chat::materializeAround(
 			}
 		}
 	}
+	const auto lastEdgeMsgId = desired.back().msgId;
 	if (tail->front().msgId > desired.back().msgId) {
 		desired.push_back(tail->front());
 	}
@@ -312,8 +313,8 @@ Data::MessagesSlice Chat::materializeAround(
 		applyHistoryCounts();
 	});
 	syncMaterializedHeads(desired);
-	_windowLo = recordIndexByMsgId(MsgId(older->front().msgId));
-	_windowHi = recordIndexByMsgId(MsgId((*older)[pageSize - 1].msgId));
+	_windowLo = recordIndexByMsgId(MsgId(desired.front().msgId));
+	_windowHi = recordIndexByMsgId(MsgId(lastEdgeMsgId));
 	const auto live = [&](int index) {
 		return bool(
 			session().data().message(
