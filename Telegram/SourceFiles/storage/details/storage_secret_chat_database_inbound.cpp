@@ -48,20 +48,6 @@ bool SecretChatDatabase::enqueueDeferredInbound(
 		} else if (found != SQLITE_DONE) {
 			return false;
 		}
-		auto trim = sql::Prepare(
-			_handle,
-			"DELETE FROM deferred_inbound WHERE chat=?1 "
-			"AND id>(SELECT id FROM deferred_inbound "
-			"WHERE chat=?1 ORDER BY id LIMIT 1 OFFSET ?2)");
-		if (!trim
-			|| tdesktop_sqlite3_bind_int64(trim.get(), 1, chat) != SQLITE_OK
-			|| tdesktop_sqlite3_bind_int(
-				trim.get(),
-				2,
-				kMaxDeferredInboundPerChat - 1) != SQLITE_OK
-			|| tdesktop_sqlite3_step(trim.get()) != SQLITE_DONE) {
-			return false;
-		}
 		auto count = sql::Prepare(
 			_handle,
 			"SELECT count(*) FROM deferred_inbound WHERE chat=?1");
@@ -77,7 +63,7 @@ bool SecretChatDatabase::enqueueDeferredInbound(
 		}
 		if (tdesktop_sqlite3_column_int64(count.get(), 0)
 			>= kMaxDeferredInboundPerChat) {
-			return true;
+			return false;
 		}
 		auto insert = sql::Prepare(
 			_handle,

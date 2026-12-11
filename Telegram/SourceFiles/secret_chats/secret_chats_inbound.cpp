@@ -494,8 +494,13 @@ void Instance::replayDeferredInbound(
 	scheduleDeferredInboundReplay(id);
 	auto delivered = std::vector<std::pair<int64, uint64>>();
 	const auto flushDelivered = [&] {
-		return delivered.empty()
-			|| local.removeDeferredSecretMessages(id, delivered);
+		if (delivered.empty()) {
+			return true;
+		} else if (!local.removeDeferredSecretMessages(id, delivered)) {
+			return false;
+		}
+		advanced = true;
+		return true;
 	};
 	auto keptUnknownKey = false;
 	for (const auto &row : *rows) {
@@ -542,7 +547,6 @@ void Instance::replayDeferredInbound(
 			return;
 		}
 		delivered.push_back({ row.id, random });
-		advanced = true;
 	}
 	if (!flushDelivered()) {
 		return;
@@ -565,10 +569,15 @@ bool Instance::retryDeferredInbound() {
 	const auto replayPassGuard = gsl::finally([&] { endReplayPass(); });
 	auto &budget = _replayPassBudget;
 	auto advanced = false;
-	for (const auto id : ids) {
-		if (budget <= 0) {
-			break;
+	auto i = _deferredReplayAfter
+		? ranges::upper_bound(ids, *_deferredReplayAfter)
+		: begin(ids);
+	for (auto left = ids.size(); left != 0 && budget > 0; --left) {
+		if (i == end(ids)) {
+			i = begin(ids);
 		}
+		const auto id = *i++;
+		_deferredReplayAfter = id;
 		const auto before = budget;
 		replayDeferredInbound(id, budget, advanced);
 		if (budget == before) {

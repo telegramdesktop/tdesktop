@@ -185,7 +185,7 @@ void Instance::retainRefusedDifference(
 			})) {
 			if (_refusedDifference.size()
 				>= Instance::kMaxRefusedInbound) {
-				_refusedDifference = {};
+				_refusedDifference = QVector<MTPEncryptedMessage>();
 				_refusedDifferenceQts = -1;
 				_refusedDifferenceDropped = true;
 				return;

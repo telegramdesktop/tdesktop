@@ -442,8 +442,7 @@ bool Account::clearSecretChatHistory(SecretChatId id) {
 			&& db->clear(id.bare, Collection::RecordKey)
 			&& db->clear(id.bare, Collection::Head)
 			&& db->clear(id.bare, Collection::Payload)
-			&& db->eraseIndexedMessages(id.bare)
-			&& db->clearDeferredInbound(id.bare);
+			&& db->eraseIndexedMessages(id.bare);
 	});
 }
 

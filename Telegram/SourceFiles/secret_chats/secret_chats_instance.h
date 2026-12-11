@@ -305,6 +305,7 @@ private:
 	base::flat_set<SecretChatId> _unknownKeyRetry;
 	base::flat_set<SecretChatId> _replayingDeferred;
 	base::flat_set<SecretChatId> _replayDeferredAgain;
+	std::optional<SecretChatId> _deferredReplayAfter;
 	int _replayPassDepth = 0;
 	int _replayPassBudget = 0;
 	base::Timer _qtsGapTimer;
