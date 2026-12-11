@@ -574,6 +574,12 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 		>> resendRequestedTill;
 
 	auto pendingInbound = base::flat_map<int32, PendingInbound>();
+	const auto wipePendingInbound = [&] {
+		for (auto &[seq, pending] : pendingInbound) {
+			WipeAndClear(pending.object);
+			WipeAndClear(pending.sealed);
+		}
+	};
 	auto count = qint32();
 	stream >> count;
 	if (stream.status() != QDataStream::Ok
@@ -611,6 +617,9 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 		};
 		stream >> pending.sealed >> pending.keyFingerprint;
 		if (stream.status() != QDataStream::Ok) {
+			WipeAndClear(pending.object);
+			WipeAndClear(pending.sealed);
+			wipePendingInbound();
 			return std::nullopt;
 		}
 		pendingInbound.emplace(pending.seq, std::move(pending));
@@ -656,6 +665,7 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 	auto filterCount = qint32();
 	stream >> filterCount;
 	if (filterCount < 0 || filterCount > kMaxFilterPins) {
+		wipePendingInbound();
 		return std::nullopt;
 	}
 	filterPins.reserve(filterCount);
@@ -670,6 +680,7 @@ std::optional<ChatState> DeserializeState(const QByteArray &serialized) {
 		|| !userId
 		|| !ValidStateValue(stateValue)
 		|| !ValidRekeyStateValue(rekeyState)) {
+		wipePendingInbound();
 		return std::nullopt;
 	}
 	auto result = ChatState();
