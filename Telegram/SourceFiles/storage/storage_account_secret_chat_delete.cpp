@@ -45,7 +45,7 @@ constexpr auto kMaximumDeletionRowSize = qint64(8 * 1024 * 1024);
 		&& stored
 		&& (stored->isEmpty()
 			? db.put(request.chatId, Collection::PeerDeletion, id, value)
-			: *stored == value);
+			: details::EqualBytes(*stored, value));
 }
 
 [[nodiscard]] std::optional<qint64> StorePendingDeletion(
@@ -67,7 +67,7 @@ constexpr auto kMaximumDeletionRowSize = qint64(8 * 1024 * 1024);
 		});
 		if (!existing) {
 			break;
-		} else if (*existing == value) {
+		} else if (details::EqualBytes(*existing, value)) {
 			return qint64(row);
 		} else if (existing->isEmpty()) {
 			if (db.put(0, Collection::PendingDeletion, qint64(row), value)) {
@@ -168,7 +168,7 @@ bool ErasePendingDeletion(
 		auto encoded = EncodeDeletion(op.request);
 		const auto wipeEncoded = gsl::finally(
 			[&] { SecretChats::WipeAndClear(encoded); });
-		if (*value == encoded) {
+		if (details::EqualBytes(*value, encoded)) {
 			return db.erase(0, Collection::PendingDeletion, op.row);
 		}
 	}
@@ -262,12 +262,12 @@ bool Account::consumePeerDeletion(const details::PendingDeletion &request) {
 	const auto wipeEncoded = gsl::finally(
 		[&] { SecretChats::WipeAndClear(encoded); });
 	if (!episode
-		|| *episode != episodeKey
+		|| !details::EqualBytes(*episode, episodeKey)
 		|| !current
 		|| current->isEmpty()) {
 		return false;
 	}
-	if (*current == encoded) {
+	if (details::EqualBytes(*current, encoded)) {
 		return db->erase(request.chatId, Collection::PeerDeletion, row);
 	}
 	const auto snapshot = details::ParseDeletionSnapshot(*current);
@@ -616,7 +616,7 @@ bool Account::removeSecretChatDeletionSlice(
 		auto episodeKey = QByteArray::number(request.historyFileKey);
 		const auto wipeEpisodeKey = gsl::finally(
 			[&] { SecretChats::WipeAndClear(episodeKey); });
-		if (!episode || *episode != episodeKey) {
+		if (!episode || !details::EqualBytes(*episode, episodeKey)) {
 			return false;
 		}
 		auto ids = std::vector<int64>();
