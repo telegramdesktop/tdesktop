@@ -93,6 +93,52 @@ using namespace SecretChatMasterFile;
 	return EqualBytes(parsed.seal, expected);
 }
 
+[[nodiscard]] QString GenerationAnchorName(const QString &basePath) {
+	return basePath + u"scmkg"_q;
+}
+
+[[nodiscard]] QByteArray GenerationAnchorData(
+		const QByteArray &key,
+		const QByteArray &element,
+		qint32 generation) {
+	auto out = QByteArray();
+	out.append((const char*)&generation, sizeof(generation));
+	auto elementSize = qint32(element.size());
+	out.append((const char*)&elementSize, sizeof(elementSize));
+	out.append(element);
+	auto anchorKey = Derive(
+		key,
+		"tprivate scmk generation anchor " + element,
+		32);
+	out.append(HmacSha256(anchorKey, out));
+	SecretChats::WipeAndClear(anchorKey);
+	return out;
+}
+
+[[nodiscard]] bool WriteGenerationAnchor(
+		const QByteArray &key,
+		const QByteArray &element,
+		const QString &path,
+		qint32 generation) {
+	return WriteMasterFile(
+		path,
+		GenerationAnchorData(key, element, generation));
+}
+
+[[nodiscard]] bool AnchoredGeneration(
+		const QByteArray &key,
+		const QByteArray &element,
+		const QString &path,
+		qint32 &generation) {
+	const auto data = ReadMasterBytes(path);
+	if (data.size() != 2 * sizeof(qint32) + element.size() + kTagSize) {
+		return false;
+	}
+	memcpy(&generation, data.constData(), sizeof(generation));
+	return (generation > 0)
+		&& EqualBytes(data, GenerationAnchorData(key, element, generation));
+}
+
 [[nodiscard]] QByteArray LegacyWrapperMacData(
 		const QByteArray &element,
 		const RawWrapper &wrapper) {
@@ -151,9 +197,13 @@ bool RemoveSecretChatMasterFiles(const QString &basePath) {
 		}
 	}
 	if (!RemoveCreationMarker(basePath)) {
-		LOG(("SecretChats Error: could not remove the creation "
-			"marker of the master key."));
 		return false;
+	}
+	const auto anchorPath = GenerationAnchorName(basePath);
+	for (const auto &name : { anchorPath, TempFileName(anchorPath) }) {
+		if (QFile::exists(name) && !QFile::remove(name)) {
+			return false;
+		}
 	}
 	return true;
 }
@@ -347,15 +397,21 @@ bool SecretChatMasterKey::writeWrappers(
 	auto sealKey = FileSealKey(_key, element);
 	out.append(HmacSha256(sealKey, out));
 	SecretChats::WipeAndClear(sealKey);
-	// Write the mirror first to preserve the newest generation.
+	const auto anchorPath = GenerationAnchorName(_basePath);
+	const auto previousAnchor = ReadMasterBytes(anchorPath);
+	if (!WriteGenerationAnchor(_key, element, anchorPath, _generation)) {
+		return false;
+	}
 	const auto mirrorPath = MasterFileName(_basePath, true);
 	const auto previousMirror = ReadMasterBytes(mirrorPath);
 	if (!WriteMasterFile(mirrorPath, out)) {
+		RestoreMasterFile(anchorPath, previousAnchor);
 		return false;
 	}
 	if ((_explicitProtection && ReadMasterBytes(mirrorPath) != out)
 		|| !WriteMasterFile(MasterFileName(_basePath, false), out)) {
 		RestoreMasterFile(mirrorPath, previousMirror);
+		RestoreMasterFile(anchorPath, previousAnchor);
 		return false;
 	}
 	_wrappers = wrappers;
@@ -690,6 +746,28 @@ bool SecretChatMasterKey::loadOrCreate(
 	_key = fromMirror ? *mirrorKey : *mainKey;
 	_generation = parsed->generation;
 	_explicitProtection = (parsed->version == kExplicitProtectionVersion);
+	const auto anchorPath = GenerationAnchorName(_basePath);
+	auto anchoredGeneration = qint32();
+	const auto anchored = AnchoredGeneration(
+		_key,
+		element,
+		anchorPath,
+		anchoredGeneration);
+	if (!anchored || anchoredGeneration > _generation) {
+		LOG(("SecretChats Error: the master key file "
+			"generation was rolled back, secret chats "
+			"are locked."));
+		SecretChats::WipeAndClear(_key);
+		return false;
+	}
+	if ((anchoredGeneration != _generation)
+		&& !WriteGenerationAnchor(_key, element, anchorPath, _generation)) {
+		LOG(("SecretChats Error: could not write the "
+			"master key generation anchor, secret "
+			"chats are locked."));
+		SecretChats::WipeAndClear(_key);
+		return false;
+	}
 
 	auto target = std::vector<Wrapper>();
 	auto activeOs = false;
