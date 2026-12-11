@@ -316,16 +316,27 @@ void Chat::applyRekeyRequest(int64 exchangeId, const QByteArray &ga) {
 		}
 		return;
 	} else if (_state.rekeyState != RekeyState::None) {
-		LOG(
-			("SecretChats Info: "
-			"requestKey %1 during exchange %2 in chat %3, "
-			"ignoring."
-			).arg(
-				exchangeId
-			).arg(
-				_state.rekeyExchangeId
-			).arg(_state.rawId));
-		return;
+		if (_state.rekeyState == RekeyState::Accepted
+			&& exchangeId != _state.rekeyExchangeId) {
+			LOG(("SecretChats Info: "
+				"requestKey %1 supersedes accepted "
+				"exchange %2 in chat %3."
+				).arg(
+					exchangeId)
+				.arg(_state.rekeyExchangeId)
+				.arg(_state.rawId));
+			abortRekey(u"Superseded by new requestKey."_q);
+		} else {
+			LOG(
+				("SecretChats Info: "
+				"requestKey %1 during exchange %2 in chat %3, "
+				"ignoring."
+				).arg(
+					exchangeId)
+					.arg(_state.rekeyExchangeId)
+					.arg(_state.rawId));
+			return;
+		}
 	}
 	_state.rekeyExchangeId = exchangeId;
 	_state.rekeyGaOrB = ga;
