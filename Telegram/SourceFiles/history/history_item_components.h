@@ -1054,7 +1054,6 @@ public:
 	bool transcribeCollapsed = false;
 	mutable int transcribeLayoutWidth = 0;
 	mutable int transcribeHeight = 0;
-	mutable int transcribeElidedWidth = 0;
 	mutable int transcribeShowMoreWidth = 0;
 	mutable QString transcribeQuery;
 	mutable Ui::Text::String transcribeExcerpt;

@@ -59,4 +59,9 @@ private:
 
 };
 
+void PaintTranscribePill(
+	QPainter &p,
+	const PaintContext &context,
+	QRect rect);
+
 } // namespace HistoryView

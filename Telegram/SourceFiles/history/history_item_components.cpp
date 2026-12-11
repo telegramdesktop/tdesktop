@@ -1642,7 +1642,6 @@ HistoryDocumentVoice &HistoryDocumentVoice::operator=(
 	transcribeCollapsed = base::take(other.transcribeCollapsed);
 	transcribeLayoutWidth = base::take(other.transcribeLayoutWidth);
 	transcribeHeight = base::take(other.transcribeHeight);
-	transcribeElidedWidth = base::take(other.transcribeElidedWidth);
 	transcribeShowMoreWidth = base::take(other.transcribeShowMoreWidth);
 	transcribeQuery = base::take(other.transcribeQuery);
 	transcribeExcerpt = std::move(other.transcribeExcerpt);

@@ -512,6 +512,10 @@ historyTranscribeRadialAnimation: InfiniteRadialAnimation(defaultInfiniteRadialA
 	arcMin: 0.0625;
 	arcMax: 0.35;
 }
+historyTranscribePillHeight: 24px;
+historyTranscribePillPadding: margins(4px, 0px, 10px, 0px);
+historyTranscribePillSkip: 2px;
+historyTranscribePillFont: font(12px semibold);
 
 historyVideoMessageMuteSize: 25px;
 historyVideoMessageProgressOpacity: 0.72;
