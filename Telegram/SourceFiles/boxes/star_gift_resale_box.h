@@ -18,6 +18,10 @@ namespace Main {
 class SessionShow;
 } // namespace Main
 
+namespace Settings {
+struct UniqueGiftCoverActions;
+} // namespace Settings
+
 namespace Window {
 class SessionController;
 } // namespace Window
@@ -66,12 +70,23 @@ void AddResaleGiftsList(
 	Fn<void(int)> countChanged = nullptr,
 	Fn<bool(std::shared_ptr<Data::UniqueGift>)> refused = nullptr);
 
+void ShowResaleListingBox(
+	not_null<Window::SessionController*> window,
+	const Info::PeerGifts::GiftTypeStars &gift,
+	not_null<PeerData*> recipient,
+	std::shared_ptr<const Settings::UniqueGiftCoverActions> actions = nullptr);
+
+enum class GiftMarketSearch {
+	Keep,
+	Clear,
+};
+
 void AddGiftMarketList(
 	not_null<Window::SessionController*> window,
 	not_null<VerticalLayout*> container,
 	not_null<rpl::variable<Data::ResaleGiftsFilter>*> filter,
 	not_null<rpl::variable<std::vector<GiftMarketFilterRow>>*> collections,
-	Fn<void(Data::ResaleGiftsFilter)> apply);
+	Fn<void(Data::ResaleGiftsFilter, GiftMarketSearch)> apply);
 
 [[nodiscard]] Data::ResaleGiftsFilter GiftMarketFilterWithCollections(
 	Data::ResaleGiftsFilter filter,

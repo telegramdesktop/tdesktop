@@ -4698,16 +4698,7 @@ void DefaultGiftHandler(
 	const auto unique = star ? star->info.unique : nullptr;
 	const auto premiumNeeded = star && star->info.requirePremium;
 	if (unique && star->resale) {
-		window->show(Box(
-			Settings::GlobalStarGiftBox,
-			window->uiShow(),
-			star->info,
-			Settings::StarGiftResaleInfo{
-				.recipientId = peer->id,
-				.forceTon = star->forceTon,
-			},
-			Settings::CreditsEntryBoxStyleOverrides(),
-			nullptr));
+		ShowResaleListingBox(window, *star, peer);
 	} else if (unique && star->mine && !peer->isSelf()) {
 		if (ShowTransferGiftLater(window->uiShow(), unique)) {
 			return;

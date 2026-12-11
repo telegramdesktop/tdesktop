@@ -235,6 +235,14 @@ giftMarketFilterSearchMargins: margins(20px, 8px, 20px, 8px);
 giftMarketFilterSearchIcon: icon {{ "box_search", menuIconFg }};
 giftMarketFilterSearchIconLeft: 10px;
 giftMarketFilterSearchFieldLeft: 36px;
+giftMarketAttributeFilter: RoundButton(defaultTableSmallButton) {
+	width: 24px;
+	height: 24px;
+	fullRadius: true;
+	icon: icon {{ "box_search", windowActiveTextFg }};
+	iconPosition: point(4px, 4px);
+}
+giftMarketAttributeFilterSkip: 8px;
 giftBoxPadding: margins(11px, 4px, 11px, 24px);
 giftBoxGiftSkip: point(10px, 8px);
 giftBoxGiftHeight: 164px;

@@ -25,6 +25,7 @@ struct GiveawayResults;
 struct SubscriptionEntry;
 struct UniqueGift;
 struct GiftUpgradeSpinner;
+struct GiftAttributeId;
 } // namespace Data
 
 namespace Settings {
@@ -75,7 +76,8 @@ void AddStarGiftTable(
 	std::shared_ptr<Data::GiftUpgradeSpinner> spinner,
 	Fn<void()> convertToStars,
 	bool canStartUpgrade,
-	Fn<void(Fn<void()> removed)> removeDetails);
+	Fn<void(Fn<void()> removed)> removeDetails,
+	Fn<void(Data::GiftAttributeId, QString)> filterByAttribute);
 void AddTransferGiftTable(
 	std::shared_ptr<ChatHelpers::Show> show,
 	not_null<Ui::VerticalLayout*> container,
@@ -85,7 +87,8 @@ void AddUniqueGiftPropertyRows(
 	std::shared_ptr<ChatHelpers::Show> show,
 	not_null<Ui::TableLayout*> table,
 	std::shared_ptr<Data::UniqueGift> unique,
-	std::shared_ptr<Data::GiftUpgradeSpinner> spinner);
+	std::shared_ptr<Data::GiftUpgradeSpinner> spinner,
+	Fn<void(Data::GiftAttributeId, QString)> filterByAttribute = nullptr);
 void AddCreditsHistoryEntryTable(
 	std::shared_ptr<ChatHelpers::Show> show,
 	not_null<Ui::VerticalLayout*> container,

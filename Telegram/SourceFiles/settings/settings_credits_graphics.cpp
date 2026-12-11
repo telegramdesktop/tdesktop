@@ -1712,7 +1712,24 @@ void GenericCreditsEntryBox(
 		CreditsEntryBoxStyleOverrides st,
 		std::shared_ptr<const UniqueGiftCoverActions> actions) {
 	GenericCreditsEntryCover(box, show, e, s, st, actions);
-	GenericCreditsEntryBody(box, show, e, s, nullptr, st);
+	auto filterByAttribute = Fn<void(Data::GiftAttributeId, QString)>();
+	if (actions && actions->filterByAttribute) {
+		filterByAttribute = [=, apply = actions->filterByAttribute](
+				Data::GiftAttributeId id,
+				QString name) {
+			const auto callback = apply;
+			box->closeBox();
+			callback(id, name);
+		};
+	}
+	GenericCreditsEntryBody(
+		box,
+		show,
+		e,
+		s,
+		nullptr,
+		st,
+		std::move(filterByAttribute));
 	if (actions && actions->aboveButtons && e.uniqueGift) {
 		actions->aboveButtons(box);
 	}
@@ -1731,7 +1748,8 @@ void GenericCreditsEntryBody(
 		const Data::CreditsHistoryEntry &e,
 		const Data::SubscriptionEntry &s,
 		std::shared_ptr<Data::GiftUpgradeSpinner> upgradeSpinner,
-		CreditsEntryBoxStyleOverrides st) {
+		CreditsEntryBoxStyleOverrides st,
+		Fn<void(Data::GiftAttributeId, QString)> filterByAttribute) {
 	const auto session = &show->session();
 	const auto selfPeerId = session->userPeerId().value;
 	const auto owner = &session->data();
@@ -2378,7 +2396,8 @@ void GenericCreditsEntryBody(
 			upgradeSpinner,
 			canConvert ? convert : Fn<void()>(),
 			canUpgrade,
-			canRemoveDetails ? removeDetails : Fn<void(Fn<void()>)>());
+			canRemoveDetails ? removeDetails : Fn<void(Fn<void()>)>(),
+			std::move(filterByAttribute));
 	} else {
 		AddCreditsHistoryEntryTable(show, content, st, e);
 		AddSubscriptionEntryTable(show, content, st, s);

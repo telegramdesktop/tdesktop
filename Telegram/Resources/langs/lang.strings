@@ -4761,6 +4761,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_gift_market_search_models" = "Search models";
 "lng_gift_market_search_backdrops" = "Search backdrops";
 "lng_gift_market_search_symbols" = "Search symbols";
+"lng_gift_market_filter_by" = "Filter Gift Market by {name}";
 "lng_gift_collection_add" = "Add Collection";
 "lng_gift_collection_new_title" = "Create a New Collection";
 "lng_gift_collection_new_text" = "Choose a name for your collection and start adding your gifts there.";

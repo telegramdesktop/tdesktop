@@ -56,7 +56,9 @@ public:
 private:
 	void visibleTopBottomUpdated(int visibleTop, int visibleBottom) override;
 	void setQuery(const QString &query);
-	void applyFilter(Data::ResaleGiftsFilter filter);
+	void applyFilter(
+		Data::ResaleGiftsFilter filter,
+		Ui::GiftMarketSearch search);
 
 	const not_null<Ui::VerticalLayout*> _container;
 	rpl::variable<Data::ResaleGiftsFilter> _filter;
@@ -81,12 +83,16 @@ GiftMarket::GiftMarket(
 		_container,
 		&_filter,
 		&_collections,
-		crl::guard(this, [=](Data::ResaleGiftsFilter filter) {
-			Ui::RememberGiftMarketCollections(
-				&controller->session(),
-				_filter.current().giftIds,
-				filter.giftIds);
-			applyFilter(std::move(filter));
+		crl::guard(this, [=](
+				Data::ResaleGiftsFilter filter,
+				Ui::GiftMarketSearch search) {
+			if (search == Ui::GiftMarketSearch::Keep) {
+				Ui::RememberGiftMarketCollections(
+					&controller->session(),
+					_filter.current().giftIds,
+					filter.giftIds);
+			}
+			applyFilter(std::move(filter), search);
 		}));
 
 	widthValue(
@@ -123,11 +129,21 @@ void GiftMarket::setQuery(const QString &query) {
 	_filter = std::move(filter);
 }
 
-void GiftMarket::applyFilter(Data::ResaleGiftsFilter filter) {
+void GiftMarket::applyFilter(
+		Data::ResaleGiftsFilter filter,
+		Ui::GiftMarketSearch search) {
 	_searchTimer.cancel();
 	_searchActive = false;
-	filter.query = _searchController->query().trimmed();
-	_filter = std::move(filter);
+	if (search == Ui::GiftMarketSearch::Keep) {
+		filter.query = _searchController->query().trimmed();
+		_filter = std::move(filter);
+		return;
+	}
+	filter.query = QString();
+	_filter.force_assign(std::move(filter));
+	if (_searchField) {
+		_searchField->setText(QString());
+	}
 }
 
 base::weak_qptr<Ui::RpWidget> GiftMarket::createPinnedToTop(
@@ -199,14 +215,10 @@ base::weak_qptr<Ui::RpWidget> GiftMarket::createPinnedToTop(
 	});
 
 	clear->setClickedCallback([=] {
-		_searchTimer.cancel();
-		_searchActive = false;
 		auto filter = _filter.current();
-		filter.query = QString();
 		filter.giftIds.clear();
 		filter.attributes.clear();
-		_filter.force_assign(std::move(filter));
-		field->setText(QString());
+		applyFilter(std::move(filter), Ui::GiftMarketSearch::Clear);
 	});
 
 	rpl::combine(

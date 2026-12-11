@@ -30,6 +30,7 @@ class SavedStarGiftId;
 struct StarGift;
 struct UniqueGift;
 struct GiftUpgradeSpinner;
+struct GiftAttributeId;
 } // namespace Data
 
 namespace HistoryView {
@@ -146,6 +147,7 @@ struct UniqueGiftCoverActions {
 	Fn<std::vector<Ui::UniqueGiftCoverAction>(
 		not_null<Ui::GenericBox*>)> extra;
 	Fn<void(not_null<Ui::GenericBox*>)> aboveButtons;
+	Fn<void(Data::GiftAttributeId, QString)> filterByAttribute;
 };
 
 [[nodiscard]] rpl::producer<CreditsAmount> UniqueGiftResalePrice(
@@ -174,7 +176,8 @@ void GenericCreditsEntryBody(
 	const Data::CreditsHistoryEntry &e,
 	const Data::SubscriptionEntry &s,
 	std::shared_ptr<Data::GiftUpgradeSpinner> upgradeSpinner,
-	CreditsEntryBoxStyleOverrides st = {});
+	CreditsEntryBoxStyleOverrides st = {},
+	Fn<void(Data::GiftAttributeId, QString)> filterByAttribute = nullptr);
 void UniqueGiftValueBox(
 	not_null<Ui::GenericBox*> box,
 	std::shared_ptr<ChatHelpers::Show> show,

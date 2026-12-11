@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "menu/gift_resale_filter.h"
+#include "settings/settings_credits_graphics.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
@@ -78,9 +79,15 @@ using Data::ResaleGiftsDescriptor;
 	return st::giftBoxTabStyle.font->elided(name, available);
 }
 
+struct KnownName {
+	uint64 id = 0;
+	QString name;
+};
+
 [[nodiscard]] QString CollectionsTabText(
 		const std::vector<uint64> &ids,
-		const std::vector<GiftMarketFilterRow> &collections) {
+		const std::vector<GiftMarketFilterRow> &collections,
+		const KnownName &known) {
 	if (ids.empty()) {
 		return tr::lng_gift_market_collection(tr::now);
 	} else if (ids.size() == 1) {
@@ -90,6 +97,8 @@ using Data::ResaleGiftsDescriptor;
 			&GiftMarketFilterRow::id);
 		if (i != end(collections)) {
 			return ElidedTabName(i->name);
+		} else if (known.id == ids.front()) {
+			return ElidedTabName(known.name);
 		}
 	}
 	return tr::lng_gift_market_collections(
@@ -203,7 +212,9 @@ struct GiftMarketState {
 	std::optional<uint64> hash;
 	std::array<rpl::variable<MarketRows>, kAttributeTypesCount> rows;
 	rpl::variable<std::vector<GiftMarketFilterRow>> *collections = nullptr;
-	Fn<void(ResaleGiftsFilter)> apply;
+	std::array<KnownName, kAttributeTypesCount> names;
+	KnownName collection;
+	Fn<void(ResaleGiftsFilter, GiftMarketSearch)> apply;
 };
 
 [[nodiscard]] bool SameGiftIds(
@@ -296,14 +307,9 @@ void UpdateMarketCatalogue(
 		Text::String text;
 		GiftAttributeIdType type = GiftAttributeIdType::Model;
 	};
-	struct KnownName {
-		uint64 id = 0;
-		QString name;
-	};
 	struct State {
 		rpl::variable<int> fullWidth;
 		std::vector<Button> buttons;
-		std::array<KnownName, kAttributeTypesCount> names;
 		base::unique_qptr<Ui::PopupMenu> menu;
 		int dragx = 0;
 		int pressx = 0;
@@ -347,9 +353,11 @@ void UpdateMarketCatalogue(
 			marketState->collections->value(),
 			filter->current().giftIds,
 			crl::guard(raw, [=](std::vector<uint64> ids) {
-				marketState->apply(GiftMarketFilterWithCollections(
-					filter->current(),
-					std::move(ids)));
+				marketState->apply(
+					GiftMarketFilterWithCollections(
+						filter->current(),
+						std::move(ids)),
+					GiftMarketSearch::Keep);
 			}));
 	};
 	const auto showAttributes = [=](GiftAttributeIdType type) {
@@ -389,7 +397,7 @@ void UpdateMarketCatalogue(
 						.type = type,
 					});
 				}
-				marketState->apply(std::move(now));
+				marketState->apply(std::move(now), GiftMarketSearch::Keep);
 			}),
 		}));
 	};
@@ -628,7 +636,8 @@ void UpdateMarketCatalogue(
 			state->buttons[1].text = ResaleTabText(
 				CollectionsTabText(
 					fields.giftIds,
-					marketState->collections->current()),
+					marketState->collections->current(),
+					marketState->collection),
 				st::giftMarketArrows);
 		}
 		const auto addAttribute = [&](
@@ -649,7 +658,7 @@ void UpdateMarketCatalogue(
 					list,
 					type,
 					&GiftAttributeId::type)->value;
-				auto &known = state->names[int(type)];
+				auto &known = marketState->names[int(type)];
 				const auto &rows = marketState->rows[int(type)].current();
 				if (rows) {
 					const auto i = ranges::find(
@@ -1098,9 +1107,9 @@ void AddResaleList(ResaleListArgs &&args) {
 	}
 
 	using Descriptor = Info::PeerGifts::GiftDescriptor;
+	using StarGift = Info::PeerGifts::GiftTypeStars;
 	auto customHandler = Fn<void(Descriptor)>();
 	if (bought) {
-		using StarGift = Info::PeerGifts::GiftTypeStars;
 		customHandler = crl::guard(container, [=](Descriptor descriptor) {
 			Expects(v::is<StarGift>(descriptor));
 
@@ -1137,6 +1146,30 @@ void AddResaleList(ResaleListArgs &&args) {
 			const auto to = peer->session().user();
 			ShowBuyResaleGiftBox(window->uiShow(), unique, false, to, done);
 		});
+	} else if (market) {
+		using Actions = Settings::UniqueGiftCoverActions;
+		customHandler = [=](Descriptor descriptor) {
+			Expects(v::is<StarGift>(descriptor));
+
+			const auto &gift = v::get<StarGift>(descriptor);
+			const auto giftId = gift.info.unique->initialGiftId;
+			const auto title = gift.info.unique->title;
+			auto actions = std::make_shared<Actions>();
+			actions->filterByAttribute = crl::guard(container, [=](
+					GiftAttributeId id,
+					QString name) {
+				marketState->collection = { .id = giftId, .name = title };
+				marketState->names[int(id.type)] = {
+					.id = id.value,
+					.name = name,
+				};
+				auto now = filter->current();
+				now.giftIds = { giftId };
+				now.attributes = { id };
+				marketState->apply(std::move(now), GiftMarketSearch::Clear);
+			});
+			ShowResaleListingBox(window, gift, peer, std::move(actions));
+		};
 	}
 
 	auto gifts = rpl::single(
@@ -1266,12 +1299,29 @@ ResaleGiftsFilter GiftMarketFilterWithCollections(
 	return filter;
 }
 
+void ShowResaleListingBox(
+		not_null<Window::SessionController*> window,
+		const Info::PeerGifts::GiftTypeStars &gift,
+		not_null<PeerData*> recipient,
+		std::shared_ptr<const Settings::UniqueGiftCoverActions> actions) {
+	window->show(Box(
+		Settings::GlobalStarGiftBox,
+		window->uiShow(),
+		gift.info,
+		Settings::StarGiftResaleInfo{
+			.recipientId = recipient->id,
+			.forceTon = gift.forceTon,
+		},
+		Settings::CreditsEntryBoxStyleOverrides(),
+		std::move(actions)));
+}
+
 void AddGiftMarketList(
 		not_null<Window::SessionController*> window,
 		not_null<VerticalLayout*> container,
 		not_null<rpl::variable<ResaleGiftsFilter>*> filter,
 		not_null<rpl::variable<std::vector<GiftMarketFilterRow>>*> collections,
-		Fn<void(ResaleGiftsFilter)> apply) {
+		Fn<void(ResaleGiftsFilter, GiftMarketSearch)> apply) {
 	const auto session = &window->session();
 	const auto self = session->user();
 	*collections = MarketCollections(session);
