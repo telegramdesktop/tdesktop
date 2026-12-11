@@ -199,6 +199,7 @@ private:
 	bool _opened = false;
 	bool _detached = false;
 	bool _tornTail = false;
+	bool _removedPending = false;
 	bool _floorStuck = false;
 	bool _compacting = false;
 	bool _locationsChanged = false;

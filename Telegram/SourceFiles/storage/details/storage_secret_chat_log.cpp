@@ -248,7 +248,7 @@ std::vector<QByteArray> SecretChatLog::readAll() {
 			result.push_back(entry.payload);
 		}
 	}
-	if (_autoCompact && compactRequired()) {
+	if (_autoCompact && (compactRequired() || _removedPending)) {
 		compact(std::move(*replayed));
 	}
 	return result;
@@ -273,7 +273,7 @@ std::vector<SecretChatLogEntry> SecretChatLog::readAllEntries(
 			_path));
 	}
 	auto result = std::vector<SecretChatLogEntry>();
-	if (_autoCompact && compactRequired()) {
+	if (_autoCompact && (compactRequired() || _removedPending)) {
 		result.reserve(replayed->live.size());
 		for (const auto &entry : replayed->live) {
 			if (!entry.payload.isEmpty()) {
@@ -473,7 +473,7 @@ std::vector<SecretChatLogLocation> SecretChatLog::write(
 		(void)rebuildTornTail();
 	} else if (cleared) {
 		compacted = compactFromDisk(true);
-	} else if (_autoCompact && compactRequired()) {
+	} else if (_autoCompact && (compactRequired() || _removedPending)) {
 		compacted = compactFromDisk();
 	}
 	if (_swapCount != swapsAtEntry) {
@@ -603,7 +603,7 @@ bool SecretChatLog::ensureOpened() {
 	const auto wipeReplay = gsl::finally([&] {
 		WipePayloads(replayed->live);
 	});
-	if (_autoCompact && compactRequired()) {
+	if (_autoCompact && (compactRequired() || _removedPending)) {
 		compact(std::move(*replayed));
 	}
 	return _opened;
@@ -831,6 +831,7 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 		return std::nullopt;
 	}
 	auto result = ReplayResult();
+	_removedPending = false;
 	if (_file.size() == 0) {
 		if ((_hadFloor || _hadJournal) && !_freshGeneration) {
 			_chain = {};
@@ -1071,6 +1072,9 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 		case Type::Remove: {
 			const auto i = index.find(header.key);
 			if (i != end(index)) {
+				if (!result.live[i->second].payload.isEmpty()) {
+					_removedPending = true;
+				}
 				SecretChats::WipeAndClear(
 					result.live[i->second].payload);
 				result.live[i->second].location = {};
@@ -1078,6 +1082,9 @@ auto SecretChatLog::replay() -> std::optional<ReplayResult> {
 			}
 		} break;
 		case Type::Clear:
+			if (result.liveCount()) {
+				_removedPending = true;
+			}
 			WipePayloads(result.live);
 			result.live.clear();
 			index.clear();
@@ -1238,6 +1245,8 @@ bool SecretChatLog::recoverTailFromCatalog() {
 		auto frames = entry.frames + 1;
 		auto records = entry.records;
 		auto live = entry.live;
+		auto removedPending = false;
+		const auto liveBeforeEntry = live;
 		auto liveSequences = std::unordered_map<qint64, int64>();
 		using Type = SecretChatLogOp::Type;
 		if (!ApplyCounters(
@@ -1249,6 +1258,10 @@ bool SecretChatLog::recoverTailFromCatalog() {
 				live,
 				records)) {
 			continue;
+		}
+		if (((op == qint32(Type::Remove)) || (op == qint32(Type::Clear)))
+			&& (liveBeforeEntry > live)) {
+			removedPending = true;
 		}
 		auto offset = after.offset;
 		auto ok = true;
@@ -1274,6 +1287,7 @@ bool SecretChatLog::recoverTailFromCatalog() {
 			chain = { .prev = next.mac, .seq = next.seq };
 			offset = next.offset;
 			++frames;
+			const auto liveBefore = live;
 			if (!ApplyCounters(
 					static_cast<Type>(nextOp),
 					nextKey,
@@ -1285,6 +1299,11 @@ bool SecretChatLog::recoverTailFromCatalog() {
 				ok = false;
 				break;
 			}
+			if (((nextOp == qint32(Type::Remove))
+				|| (nextOp == qint32(Type::Clear)))
+				&& (liveBefore > live)) {
+				removedPending = true;
+			}
 		}
 		if (!ok) {
 			continue;
@@ -1294,6 +1313,7 @@ bool SecretChatLog::recoverTailFromCatalog() {
 		_liveCount = live;
 		_recordCount = records;
 		_liveSequences = std::move(liveSequences);
+		_removedPending = removedPending;
 		if (!_file.seek(_file.size())) {
 			continue;
 		}
@@ -1442,6 +1462,7 @@ bool SecretChatLog::WriteFrame(
 
 void SecretChatLog::applyToCounters(const SecretChatLogOp &op) {
 	++_frameCount;
+	const auto liveBefore = _liveCount;
 	ApplyCounters(
 		op.type,
 		op.key,
@@ -1450,6 +1471,11 @@ void SecretChatLog::applyToCounters(const SecretChatLogOp &op) {
 		_liveSequences,
 		_liveCount,
 		_recordCount);
+	if (((op.type == SecretChatLogOp::Type::Remove)
+		|| (op.type == SecretChatLogOp::Type::Clear))
+		&& (liveBefore > _liveCount)) {
+		_removedPending = true;
+	}
 }
 
 bool SecretChatLog::compactRequired() const {
