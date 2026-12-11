@@ -32,6 +32,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/player/media_player_instance.h"
 #include "storage/localstorage.h"
 #include "ui/chat/chat_style.h"
+#include "ui/effects/animation_value_f.h"
 #include "ui/effects/voice_once_particles.h"
 #include "ui/paint/blobs.h"
 #include "ui/text/format_song_document_name.h"
@@ -46,6 +47,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat_style.h"
 #include "styles/style_dialogs.h"
 
+#include <QtGui/QPaintEngine>
+
 namespace HistoryView {
 namespace {
 
@@ -57,7 +60,16 @@ constexpr auto kVoiceBlobLevelDuration = 100. + 500. * 0.33;
 constexpr auto kVoiceBlobMinorScale = 0.88;
 constexpr auto kVoiceBlobMajorScale = 0.85;
 constexpr auto kVoiceBlobIdleLevel = 0.45;
-constexpr auto kTranscribeHighlightOpacity = 0.25;
+constexpr auto kTranscribeChangeDuration = crl::time(320);
+constexpr auto kTranscribeSlideDuration = crl::time(150);
+constexpr auto kTranscribeShrinkTill = crl::time(60);
+constexpr auto kTranscribeGrowTill = crl::time(200);
+constexpr auto kTranscribeFadeInDuration = crl::time(120);
+constexpr auto kTranscribeFadeOutDuration = crl::time(150);
+constexpr auto kTranscribeShrinkScale = 0.82;
+constexpr auto kTranscribeGrowScale = 1.06;
+constexpr auto kTranscribePlatePadding = 0.09;
+constexpr auto kTranscribePlateRadius = 0.22;
 
 [[nodiscard]] std::vector<Ui::Paint::Blobs::BlobData> VoicePlaybackBlobs() {
 	return {
@@ -99,6 +111,73 @@ constexpr auto kTranscribeHighlightOpacity = 0.25;
 		&& till <= std::numeric_limits<uint16>::max())
 		? TextSelection(uint16(from), uint16(till))
 		: TextSelection();
+}
+
+[[nodiscard]] Api::Transcribes::Unit TranscribedUnitCore(
+		Api::Transcribes::Unit unit,
+		const QString &text) {
+	const auto edge = [](char32_t code) {
+		return QChar::isPunct(code) || QChar::isSymbol(code);
+	};
+	auto from = unit.from;
+	auto till = std::min(unit.till, int(text.size()));
+	while (from < till) {
+		const auto pair = (from + 1 < till)
+			&& text[from].isHighSurrogate()
+			&& text[from + 1].isLowSurrogate();
+		const auto code = pair
+			? QChar::surrogateToUcs4(text[from], text[from + 1])
+			: char32_t(text[from].unicode());
+		if (!edge(code)) {
+			break;
+		}
+		from += pair ? 2 : 1;
+	}
+	while (till > from) {
+		const auto pair = (till - 1 > from)
+			&& text[till - 2].isHighSurrogate()
+			&& text[till - 1].isLowSurrogate();
+		const auto code = pair
+			? QChar::surrogateToUcs4(text[till - 2], text[till - 1])
+			: char32_t(text[till - 1].unicode());
+		if (!edge(code)) {
+			break;
+		}
+		till -= pair ? 2 : 1;
+	}
+	if (from < till) {
+		unit.from = from;
+		unit.till = till;
+	}
+	return unit;
+}
+
+[[nodiscard]] float64 TranscribeBounce(float64 progress) {
+	const auto ms = progress * kTranscribeChangeDuration;
+	if (ms < kTranscribeShrinkTill) {
+		return 1. + anim::sineInOut(
+			kTranscribeShrinkScale - 1.,
+			ms / kTranscribeShrinkTill);
+	} else if (ms < kTranscribeGrowTill) {
+		return kTranscribeShrinkScale + anim::easeOutCubic(
+			kTranscribeGrowScale - kTranscribeShrinkScale,
+			((ms - kTranscribeShrinkTill)
+				/ (kTranscribeGrowTill - kTranscribeShrinkTill)));
+	}
+	return kTranscribeGrowScale + anim::sineInOut(
+		1. - kTranscribeGrowScale,
+		((ms - kTranscribeGrowTill)
+			/ (kTranscribeChangeDuration - kTranscribeGrowTill)));
+}
+
+[[nodiscard]] QRectF TranscribePlate(
+		const QRectF &from,
+		const QRectF &to,
+		float64 progress) {
+	const auto slide = std::min(
+		progress * kTranscribeChangeDuration / kTranscribeSlideDuration,
+		1.);
+	return anim::interpolatedRectF(from, to, anim::easeOutCubic(1., slide));
 }
 
 [[nodiscard]] QRect TTLRectFromInner(const QRect &inner) {
@@ -384,6 +463,18 @@ void PaintWaveform(
 
 } // namespace
 
+struct Document::TranscribeHighlight {
+	TextSelection range;
+	QRectF from;
+	QRectF to;
+	Ui::Animations::Simple change;
+	Ui::Animations::Simple opacity;
+	float64 ratio = 0.;
+	int unit = -1;
+	int width = 0;
+	bool shown = false;
+};
+
 Document::Document(
 	not_null<Element*> parent,
 	not_null<HistoryItem*> realParent,
@@ -486,6 +577,7 @@ void Document::fillNamedFromData(not_null<HistoryDocumentNamed*> named) {
 
 QSize Document::countOptimalSize() {
 	auto hasTranscribe = false;
+	auto timedTranscribe = false;
 	const auto voice = Get<HistoryDocumentVoice>();
 	if (voice) {
 		const auto history = _realParent->history();
@@ -555,6 +647,7 @@ QSize Document::countOptimalSize() {
 						? Ui::Text::LottieEmojiContext(std::move(descriptor))
 						: Ui::Text::MarkedContext());
 				hasTranscribe = true;
+				timedTranscribe = !entry.units.empty() && !entry.failed;
 				if (const auto skipBlockWidth = (_parent->hasVisibleText()
 						|| !isBubbleBottom())
 					? 0
@@ -565,8 +658,10 @@ QSize Document::countOptimalSize() {
 				}
 			}
 		}
-		if (voice->playback) {
-			voice->playback->transcribeUnit = -1;
+		if (!timedTranscribe) {
+			_transcribeHighlight = nullptr;
+		} else if (_transcribeHighlight) {
+			_transcribeHighlight->width = 0;
 		}
 	}
 
@@ -1093,30 +1188,13 @@ void Document::draw(
 	auto captiontop = bottom;
 	const auto captioned = Get<HistoryDocumentCaptioned>();
 	if (voice && !voice->transcribeText.isEmpty()) {
-		const auto range = voicePosition
-			? transcribeHighlight(*voicePosition)
-			: TextSelection();
-		auto path = QPainterPath();
-		auto highlight = Ui::Text::HighlightInfoRequest{
-			.range = range,
-			.outPath = &path,
-		};
-		p.setPen(stm->historyTextFg);
-		voice->transcribeText.draw(p, {
-			.position = { st::msgPadding.left(), bottom },
-			.availableWidth = captionw,
-			.clip = context.clip,
-			.palette = context.textPalette,
-			.paused = context.paused,
-			.selection = selection,
-			.highlight = range.empty() ? nullptr : &highlight,
-		});
-		if (!path.isEmpty()) {
-			auto color = stm->textPalette.linkFg->c;
-			color.setAlpha(int(kTranscribeHighlightOpacity * 255));
-			path.setFillRule(Qt::WindingFill);
-			p.fillPath(path, color);
-		}
+		paintTranscribed(
+			p,
+			context,
+			{ st::msgPadding.left(), bottom },
+			captionw,
+			voicePosition,
+			selection);
 		if (captioned) {
 			captiontop += voice->transcribeText.countHeight(captionw) + st::mediaCaptionSkip;
 		}
@@ -1768,27 +1846,184 @@ bool Document::updateStatusText(std::optional<int> *voicePositionMs) const {
 	return showPause;
 }
 
-TextSelection Document::transcribeHighlight(int positionMs) const {
+void Document::paintTranscribed(
+		QPainter &p,
+		const PaintContext &context,
+		QPoint position,
+		int availableWidth,
+		std::optional<int> positionMs,
+		TextSelection selection) const {
+	if (!p.isActive()) {
+		return;
+	}
+	const auto &text = Get<HistoryDocumentVoice>()->transcribeText;
+	const auto stm = context.messageStyle();
+	auto args = Ui::Text::PaintContext{
+		.position = position,
+		.availableWidth = availableWidth,
+		.clip = context.clip,
+		.palette = context.textPalette,
+		.paused = context.paused,
+		.selection = selection,
+	};
+	const auto active = (positionMs || _transcribeHighlight)
+		&& validateTranscribeHighlight(
+			positionMs,
+			availableWidth,
+			p.paintEngine()->paintDevice()->devicePixelRatioF());
+	const auto state = _transcribeHighlight.get();
+	if (!state) {
+		p.setPen(stm->historyTextFg);
+		text.draw(p, args);
+		return;
+	}
+	const auto dark = context.st->dark();
+	const auto out = context.outbg;
+	const auto opacity = state->opacity.value(state->shown ? 1. : 0.);
+	if (opacity > 0.) {
+		const auto progress = state->change.value(1.);
+		const auto plate = TranscribePlate(state->from, state->to, progress);
+		auto rect = QRectF(
+			QPointF(),
+			plate.size() * TranscribeBounce(progress));
+		rect.moveCenter(plate.center() + QPointF(position));
+		const auto radius = rect.height() * kTranscribePlateRadius;
+		const auto alpha = (dark ? 0.25 : (out ? 0.21 : 0.14));
+		auto hq = PainterHighQualityEnabler(p);
+		p.setPen(Qt::NoPen);
+		p.setBrush(anim::with_alpha(stm->msgFileBg->c, alpha * opacity));
+		p.drawRoundedRect(rect, radius, radius);
+	}
+	const auto dimmed = QPen(anim::with_alpha(
+		stm->historyTextFg->c,
+		(dark ? (out ? 0.55 : 0.47) : (out ? 0.36 : 0.40))));
+	if (active && state->unit < 0) {
+		p.setPen(dimmed);
+	} else {
+		p.setPen(stm->historyTextFg);
+		if (active && !state->range.empty()) {
+			args.progress = {
+				.range = state->range,
+				.current = &stm->msgFileThumbLinkFg->p,
+				.future = &dimmed,
+			};
+		}
+	}
+	text.draw(p, args);
+}
+
+bool Document::validateTranscribeHighlight(
+		std::optional<int> positionMs,
+		int availableWidth,
+		float64 ratio) const {
+	const auto update = [=] { repaint(); };
+	const auto untracked = Ui::Animations::Simple::Tracking::None;
+	if (!positionMs) {
+		const auto state = _transcribeHighlight.get();
+		if (base::take(state->shown)) {
+			state->width = 0;
+			state->opacity.start(
+				update,
+				state->opacity.value(1.),
+				0.,
+				kTranscribeFadeOutDuration,
+				anim::sineInOut,
+				untracked);
+		} else if (!state->opacity.animating()) {
+			_transcribeHighlight = nullptr;
+		}
+		return false;
+	}
 	const auto session = &_realParent->history()->session();
-	const auto &units = session->api().transcribes().entry(_realParent).units;
-	const auto i = ranges::upper_bound(
+	const auto &entry = session->api().transcribes().entry(_realParent);
+	const auto &units = entry.units;
+	if (units.empty() || entry.failed) {
+		_transcribeHighlight = nullptr;
+		return false;
+	} else if (!_transcribeHighlight) {
+		_transcribeHighlight = std::make_unique<TranscribeHighlight>();
+	}
+	const auto state = _transcribeHighlight.get();
+	const auto index = int(ranges::upper_bound(
 		units,
-		positionMs,
+		*positionMs,
 		ranges::less(),
-		&Api::Transcribes::Unit::startMs);
-	if (i == begin(units)) {
-		return {};
+		&Api::Transcribes::Unit::startMs) - begin(units)) - 1;
+	if (state->unit == index
+		&& state->width == availableWidth
+		&& state->ratio == ratio) {
+		return true;
 	}
-	const auto index = int(i - begin(units)) - 1;
-	const auto voice = Get<HistoryDocumentVoice>();
-	const auto playback = voice->playback.get();
-	if (playback->transcribeUnit != index) {
-		playback->transcribeUnit = index;
-		playback->transcribeHighlight = TranscribedUnitSelection(
-			units[index],
-			voice->transcribeText);
+	const auto changed = (state->unit != index);
+	state->unit = index;
+	state->width = availableWidth;
+	state->ratio = ratio;
+
+	const auto &text = Get<HistoryDocumentVoice>()->transcribeText;
+	state->range = (index >= 0)
+		? TranscribedUnitSelection(units[index], text)
+		: TextSelection();
+	auto target = QRectF();
+	if (!state->range.empty()) {
+		const auto core = TranscribedUnitSelection(
+			TranscribedUnitCore(units[index], entry.result),
+			text);
+		const auto rects = text.countHighlightRects({ &core, 1 }, {
+			.geometry = Ui::Text::SimpleGeometry(
+				std::min(availableWidth, text.maxWidth()),
+				0,
+				0,
+				false),
+			.ratio = ratio,
+		});
+		if (!rects.empty()) {
+			const auto padding = kTranscribePlatePadding
+				* st::messageTextStyle.font->size();
+			target = QRectF(rects.front()).marginsAdded(
+				{ padding, 0., padding, 0. });
+		}
 	}
-	return playback->transcribeHighlight;
+
+	if (target.isEmpty()) {
+		state->shown = false;
+		state->change.stop();
+		state->opacity.stop();
+	} else if (!state->shown) {
+		state->shown = true;
+		state->from = state->to = target;
+		state->change.stop();
+		state->change.start(
+			update,
+			0.,
+			1.,
+			kTranscribeChangeDuration,
+			anim::linear,
+			untracked);
+		state->opacity.start(
+			update,
+			state->opacity.value(0.),
+			1.,
+			kTranscribeFadeInDuration,
+			anim::sineInOut,
+			untracked);
+	} else if (changed) {
+		const auto progress = state->change.value(1.);
+		state->from = (state->to.y() == target.y())
+			? TranscribePlate(state->from, state->to, progress)
+			: target;
+		state->to = target;
+		state->change.stop();
+		state->change.start(
+			update,
+			0.,
+			1.,
+			kTranscribeChangeDuration,
+			anim::linear,
+			untracked);
+	} else if (state->to != target) {
+		state->from = state->to = target;
+	}
+	return true;
 }
 
 QMargins Document::bubbleMargins() const {
