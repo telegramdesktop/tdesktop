@@ -192,17 +192,22 @@ bool SecretChatLog::writeBatch(
 	}
 	if (entries.size() == 1) {
 		const auto &entry = entries.front();
-		auto ok = false;
-		const auto locations = write(
-			{{
+		auto ops = std::vector<SecretChatLogOp>{{
 			.type = SecretChatLogOp::Type::Append,
 			.key = entry.key,
 			.payload = entry.payload,
-		}},
-			&ok);
+		}};
+		const auto wipe = gsl::finally([&] {
+			SecretChats::WipeAndClear(ops.front().payload);
+		});
+		auto ok = false;
+		const auto locations = write(ops, &ok);
 		return ok && !locations.empty() && locations.front().valid();
 	}
 	auto payload = EncodeBatch(entries);
+	const auto wipePayload = gsl::finally([&] {
+		SecretChats::WipeAndClear(payload);
+	});
 	if (int(entries.size()) > kMaxBatchRecords
 		|| payload.size() > kMaxPayloadSize) {
 		LOG(
@@ -214,14 +219,16 @@ bool SecretChatLog::writeBatch(
 			_path));
 		return false;
 	}
-	auto ok = false;
-	const auto locations = write(
-		{{
+	auto ops = std::vector<SecretChatLogOp>{{
 		.type = SecretChatLogOp::Type::AppendBatch,
 		.key = 0,
 		.payload = std::move(payload),
-	}},
-		&ok);
+	}};
+	const auto wipe = gsl::finally([&] {
+		SecretChats::WipeAndClear(ops.front().payload);
+	});
+	auto ok = false;
+	const auto locations = write(ops, &ok);
 	return ok && !locations.empty() && locations.front().valid();
 }
 
