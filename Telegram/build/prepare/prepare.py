@@ -2022,9 +2022,11 @@ win_mac:
     git apply ../patches/wallet-engine.patch
 """)
 
+# Re-fetch both crates once because the old CI prune stripped their sources.
 tinyasrRevision = 'e034289132667fa8e87dd8d474a4dc59d447b2dc'
 tinylidRevision = 'dc720ee2289ff0cbf5959a888294be1b928ac072'
 stage('tinyasr', """
+version: 2
     git init tinyasr
     cd tinyasr
     git remote add origin https://github.com/dkaraush/tinyasr.git
@@ -2034,6 +2036,7 @@ stage('tinyasr', """
 """)
 
 stage('tinylid', """
+version: 2
     git init tinylid
     cd tinylid
     git remote add origin https://github.com/dkaraush/tinylid.git
