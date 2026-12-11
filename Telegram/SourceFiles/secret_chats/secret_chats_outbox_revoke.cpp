@@ -46,13 +46,14 @@ auto Chat::revokeOutgoing(
 		if (op.inSeqNo < 0 || op.inSeqNo > INT_MAX / 2 || op.seq > INT_MAX / 2 || _state.key.size() != kKeySize) {
 			return base::make_unexpected(OutboxError::Invalid);
 		}
-		const auto plain = ChatHelpers::BuildWrapper(
+		auto plain = ChatHelpers::BuildWrapper(
 			_state.hisLayer,
 			2 * op.inSeqNo + xIn(),
 			2 * op.seq + (1 - xIn()),
 			SecretApi::MTP_decryptedMessageService(
 				MTP_long(op.randomId),
 				SecretApi::MTP_decryptedMessageActionNoop()));
+		const auto wipePlain = gsl::finally([&] { WipeAndClear(plain); });
 		next.wrapper = Encrypt(
 			bytes::make_span(_state.key),
 			_state.keyFingerprint,
