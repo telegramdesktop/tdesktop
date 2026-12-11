@@ -1,12 +1,13 @@
 #include "secret_chats/secret_chats_sticker_sets.h"
 
+#include "base/unixtime.h"
+#include "data/stickers/data_stickers.h"
 #include "data/data_document.h"
 #include "data/data_file_origin.h"
 #include "data/data_groups.h"
 #include "data/data_media_types.h"
 #include "data/data_secret_chat.h"
 #include "data/data_session.h"
-#include "data/stickers/data_stickers.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "main/main_session.h"
@@ -22,6 +23,9 @@ constexpr auto kMaxPendingStickerSets = 256;
 constexpr auto kMaxPendingCallbacks = 1024;
 constexpr auto kMaxResolveAttempts = 3;
 constexpr auto kMaxRetainedStickerSets = 64;
+constexpr auto kMaxFailedResolves = 256;
+constexpr auto kMinFailedResolveCooldown = 60;
+constexpr auto kMaxFailedResolveCooldown = 3600;
 
 [[nodiscard]] bool ValidShortName(const QString &name) {
 	return !name.isEmpty()
@@ -166,10 +170,14 @@ DocumentData *StickerSets::resolve(
 			if (const auto chat = _session->secretChats().chatByRawId(raw)) {
 				chat->rememberVerifiedSticker(target, doc, shortName);
 			}
+			clearResolveFailure(shortName);
 			return doc;
 		} else if (!(set->flags & Data::StickersSetFlag::NotLoaded)) {
 			return nullptr;
 		}
+	}
+	if (resolveOnCooldown(shortName)) {
+		return nullptr;
 	}
 	resolveRequest(shortName, id, dcId, chatId, target, 0);
 	return nullptr;
@@ -203,12 +211,15 @@ void StickerSets::resolveRequest(
 					chatId,
 					target,
 					attempt + 1);
+			} else {
+				noteResolveFailure(shortName);
 			}
 		};
 		if (!loaded || !owner.updatesAllowed()) {
 			retry();
 			return;
 		}
+		clearResolveFailure(shortName);
 		if (!document) {
 			return;
 		}
@@ -271,6 +282,56 @@ void StickerSets::evictRetainedSets() {
 			continue;
 		}
 		sets.erase(it);
+	}
+}
+
+bool StickerSets::resolveOnCooldown(const QString &shortName) const {
+	const auto i = _failedResolves.find(shortName.toLower());
+	if (i == end(_failedResolves) || !i->second.failures) {
+		return false;
+	}
+	const auto shift = std::min(i->second.failures - 1, 6);
+	const auto cooldown = std::min(
+		kMinFailedResolveCooldown << shift,
+		kMaxFailedResolveCooldown);
+	return base::unixtime::now() < i->second.failedAt + cooldown;
+}
+
+void StickerSets::noteResolveFailure(const QString &shortName) {
+	const auto key = shortName.toLower();
+	const auto now = base::unixtime::now();
+	const auto i = _failedResolves.find(key);
+	if (i != end(_failedResolves) && i->second.failedAt == now) {
+		return;
+	}
+	const auto fresh = (i == end(_failedResolves));
+	++_failedResolves[key].failures;
+	_failedResolves[key].failedAt = now;
+	if (fresh) {
+		_failedOrder.push_back(key);
+	}
+	while (_failedOrder.size() > kMaxFailedResolves) {
+		const auto evict = _failedOrder.front();
+		_failedOrder.pop_front();
+		const auto j = _failedResolves.find(evict);
+		if (j != end(_failedResolves)) {
+			_failedResolves.erase(j);
+		}
+	}
+}
+
+void StickerSets::clearResolveFailure(const QString &shortName) {
+	const auto key = shortName.toLower();
+	const auto i = _failedResolves.find(key);
+	if (i == end(_failedResolves)) {
+		return;
+	}
+	_failedResolves.erase(i);
+	for (auto j = _failedOrder.begin(); j != _failedOrder.end(); ++j) {
+		if (*j == key) {
+			_failedOrder.erase(j);
+			break;
+		}
 	}
 }
 

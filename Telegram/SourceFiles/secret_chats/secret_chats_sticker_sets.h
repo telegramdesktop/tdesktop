@@ -58,6 +58,9 @@ private:
 		int attempt);
 	void noteRetainedSet(Data::StickersSet *set);
 	void evictRetainedSets();
+	[[nodiscard]] bool resolveOnCooldown(const QString &shortName) const;
+	void noteResolveFailure(const QString &shortName);
+	void clearResolveFailure(const QString &shortName);
 
 	const not_null<Main::Session*> _session;
 	MTP::Sender _api;
@@ -65,6 +68,9 @@ private:
 		std::tuple<uint64, uint64, QString>,
 		std::vector<Done>> _pending;
 	std::deque<uint64> _retainedOrder;
+	struct FailedResolve { int failures = 0; TimeId failedAt = 0; };
+	base::flat_map<QString, FailedResolve> _failedResolves;
+	std::deque<QString> _failedOrder;
 
 };
 
