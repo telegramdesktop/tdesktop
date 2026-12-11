@@ -235,10 +235,9 @@ namespace {
 		return false;
 	}
 	if (!SyncDirectoryToDisk(target)) {
-		LOG(("SecretChats Warning: could not sync the directory of "
-			"the "
-			"master key file, its swapped contents stay in "
-			"place."));
+		LOG(("SecretChats Error: could not sync the directory of "
+			"the master key file."));
+		return false;
 	}
 	return true;
 }
