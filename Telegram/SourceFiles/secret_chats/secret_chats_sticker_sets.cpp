@@ -18,6 +18,9 @@
 namespace SecretChats {
 namespace {
 
+constexpr auto kMaxPendingStickerSets = 256;
+constexpr auto kMaxPendingCallbacks = 1024;
+
 [[nodiscard]] bool ValidShortName(const QString &name) {
 	return !name.isEmpty()
 		&& name.size() <= 64
@@ -62,11 +65,20 @@ Data::StickersSet *StickerSets::cached(const QString &shortName) const {
 
 void StickerSets::request(StickerSetIdentifier set, Done done) {
 	const auto key = std::make_pair(set.id, set.shortName.toLower());
-	auto &callbacks = _pending[key];
-	callbacks.push_back(std::move(done));
-	if (callbacks.size() > 1) {
+	const auto existing = _pending.find(key);
+	if (existing != end(_pending)) {
+		if (existing->second.size() >= kMaxPendingCallbacks) {
+			done(nullptr);
+			return;
+		}
+		existing->second.push_back(std::move(done));
 		return;
 	}
+	if (_pending.size() >= kMaxPendingStickerSets) {
+		done(nullptr);
+		return;
+	}
+	_pending[key].push_back(std::move(done));
 	const auto finish = [=](Data::StickersSet *result) {
 		auto callbacks = _pending.take(key);
 		for (auto &callback : *callbacks) {
