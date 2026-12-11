@@ -483,6 +483,8 @@ private:
 	void updatePlaybackState();
 	void refreshSystemMediaControls();
 	void finishSystemMediaControls();
+	[[nodiscard]] auto systemMediaControlsMetadata() const
+	-> SystemMediaControlsVideoSink::VideoState;
 	[[nodiscard]] QImage systemMediaControlsThumbnail() const;
 	void seekRelativeTime(crl::time time);
 	void restartAtProgress(float64 progress);

@@ -659,8 +659,10 @@ void SystemMediaControlsManager::videoStart(
 	_controls->updateDisplay();
 }
 
-void SystemMediaControlsManager::videoUpdate(VideoState state) {
-	if (!_inited || !_videoDelegate) {
+void SystemMediaControlsManager::videoUpdate(
+		not_null<SystemMediaControlsVideoDelegate*> delegate,
+		VideoState state) {
+	if (_videoDelegate != delegate) {
 		return;
 	}
 	using PlaybackStatus
@@ -689,6 +691,7 @@ void SystemMediaControlsManager::videoUpdate(VideoState state) {
 	if (_controls->seekingSupported()) {
 		if (state.duration != was.duration) {
 			_controls->setDuration(state.duration);
+			display = true;
 		}
 		if (state.speedControllable != was.speedControllable) {
 			SetPlaybackRateRange(_controls.get(), state.speedControllable);
@@ -707,16 +710,19 @@ void SystemMediaControlsManager::videoUpdate(VideoState state) {
 	}
 }
 
-void SystemMediaControlsManager::videoSeeked() {
-	if (!_inited || !_videoDelegate || !_controls->seekingSupported()) {
+void SystemMediaControlsManager::videoSeeked(
+		not_null<SystemMediaControlsVideoDelegate*> delegate) {
+	if (_videoDelegate != delegate || !_controls->seekingSupported()) {
 		return;
 	}
 	_controls->setPosition(_videoState.position);
 	_controls->updateDisplay();
 }
 
-void SystemMediaControlsManager::videoSetThumbnail(const QImage &thumbnail) {
-	if (!_inited || !_videoDelegate) {
+void SystemMediaControlsManager::videoSetThumbnail(
+		not_null<SystemMediaControlsVideoDelegate*> delegate,
+		const QImage &thumbnail) {
+	if (_videoDelegate != delegate) {
 		return;
 	}
 	if (thumbnail.isNull()) {
