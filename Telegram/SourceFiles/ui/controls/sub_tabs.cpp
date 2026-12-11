@@ -44,13 +44,12 @@ void SubTabs::setTabs(
 	auto y = st::giftBoxTabsMargin.top();
 
 	setSelected(-1);
-	_buttons.resize(tabs.size());
-	const auto padding = st::giftBoxTabPadding;
-	auto activeId = (_active >= 0
-		&& ranges::contains(tabs, _buttons[_active].tab.id, &Tab::id))
+	const auto activeId = (_active >= 0)
 		? _buttons[_active].tab.id
 		: QString();
 	_active = -1;
+	_buttons.resize(tabs.size());
+	const auto padding = st::giftBoxTabPadding;
 	context.repaint = [=] { update(); };
 	for (auto i = 0, count = int(tabs.size()); i != count; ++i) {
 		auto &tab = tabs[i];
