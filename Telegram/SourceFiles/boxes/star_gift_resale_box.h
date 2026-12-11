@@ -7,7 +7,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "data/data_external_gift_market_preview.h"
 #include "data/data_star_gift.h"
+
+#include <functional>
+#include <memory>
+#include <optional>
 
 namespace Info::PeerGifts {
 struct GiftTypeStars;
@@ -25,11 +30,25 @@ namespace Ui {
 
 class VerticalLayout;
 
+struct GetgemsPreviewSource {
+	// UI-thread-only; see docs/getgems-market-integration.md.
+	std::function<rpl::producer<std::optional<
+		Data::ExternalGiftMarket::CatalogWindow>>(
+		Data::ExternalGiftMarket::Scope, std::string, std::string)> load;
+	std::function<void(Data::ExternalGiftMarket::Scope, std::string)> close;
+	explicit operator bool() const { return bool(load) && bool(close); }
+};
+
 struct ResaleGiftsOptions {
 	Data::ResaleGiftsFilter filter;
 	bool tonShown = false;
 	bool starsShown = false;
 	bool fragmentShown = false;
+	std::shared_ptr<Data::ExternalGiftMarket::PreviewCoordinator>
+		getgemsPreview;
+	GetgemsPreviewSource getgemsSource;
+	bool nativeUnavailable = false;
+	bool retryNativeOnOpen = false;
 };
 
 [[nodiscard]] ResaleGiftsOptions LookupResaleGiftsOptions(
@@ -50,7 +69,8 @@ void ShowResaleGiftBoughtToast(
 	not_null<PeerData*> peer,
 	uint64 giftId,
 	QString title,
-	Fn<void()> finishRequesting);
+	Fn<void()> finishRequesting,
+	GetgemsPreviewSource getgemsSource = {});
 
 void AddResaleGiftsList(
 	not_null<Window::SessionController*> window,
