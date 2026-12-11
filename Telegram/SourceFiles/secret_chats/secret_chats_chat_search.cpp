@@ -38,9 +38,12 @@ Chat::SearchResult Chat::searchLocal(
 	if (!_searchQuery || *_searchQuery != folded) {
 		invalidateSearchCache();
 		_searchQuery = std::make_shared<QString>(std::move(folded));
-		_searchHidden.clear();
+		_searchHidden.assign(
+			_retainedUnreadableHidden.begin(),
+			_retainedUnreadableHidden.end());
 		for (const auto &record : _history) {
-			if (!Searchable(record, now)) {
+			if (!Searchable(record, now)
+				&& !_retainedUnreadableHidden.contains(record.msgId)) {
 				_searchHidden.push_back(record.msgId);
 			}
 		}

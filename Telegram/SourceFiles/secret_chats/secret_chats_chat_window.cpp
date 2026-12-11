@@ -150,6 +150,9 @@ void Chat::registerArrivedIndex(int index) {
 			}
 			item->destroy();
 		}
+		if (_history[i].payloadUnreadable) {
+			_retainedUnreadableHidden.insert(_history[i].msgId);
+		}
 		_randomIdToMsgId.remove(_history[i].randomId);
 		WipeRecord(_history[i]);
 		eraseRecordAt(i);
@@ -280,6 +283,9 @@ void Chat::syncMaterializedHeads(const std::vector<HistoryRecord> &heads) {
 		if (ranges::binary_search(ids, record.msgId)
 			|| ranges::binary_search(uploading, record.msgId)) {
 			return false;
+		}
+		if (record.payloadUnreadable) {
+			_retainedUnreadableHidden.insert(record.msgId);
 		}
 		_randomIdToMsgId.remove(record.randomId);
 		WipeRecord(record);

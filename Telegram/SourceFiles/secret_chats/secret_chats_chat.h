@@ -531,6 +531,7 @@ private:
 
 	std::shared_ptr<QString> _searchQuery;
 	std::vector<int64> _searchHidden;
+	base::flat_set<int64> _retainedUnreadableHidden;
 
 
 	base::flat_map<int64, PendingUpload> _pendingUploads;

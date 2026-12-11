@@ -257,6 +257,11 @@ void Chat::applyPayloads(
 			(j < int(payloads.size())) ? payloads[j] : QByteArray());
 		readabilityChanged = readabilityChanged
 			|| (record.payloadUnreadable != wasUnreadable);
+		if (!record.payloadUnreadable
+			&& _retainedUnreadableHidden.contains(record.msgId)) {
+			_retainedUnreadableHidden.remove(record.msgId);
+			readabilityChanged = true;
+		}
 	}
 	if (readabilityChanged) {
 		invalidateSearchCache();
