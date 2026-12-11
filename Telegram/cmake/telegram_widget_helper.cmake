@@ -167,17 +167,55 @@ elseif (APPLE)
     if (build_macstore)
         set(widget_helper_built "$<TARGET_BUNDLE_CONTENT_DIR:TelegramWidgetHelper>")
         set(widget_helper_service "$<TARGET_FILE_DIR:Telegram>/../XPCServices/TelegramWidgetHelper.xpc/Contents")
-        add_custom_target(TelegramWidgetHelper_bundle
-            COMMAND ${CMAKE_COMMAND} -E make_directory
-                "${widget_helper_service}/MacOS"
-                "${widget_helper_service}/_CodeSignature"
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${widget_helper_built}/Info.plist" "${widget_helper_service}/"
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${widget_helper_built}/MacOS/TelegramWidgetHelper" "${widget_helper_service}/MacOS/"
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${widget_helper_built}/_CodeSignature/CodeResources" "${widget_helper_service}/_CodeSignature/"
+        set(code_highlighter_identifier ${bundle_identifier}.CodeHighlighter)
+        set(code_highlighter_bundle "${CMAKE_CURRENT_BINARY_DIR}/code_highlighter/$<CONFIG>/TelegramCodeHighlighter.xpc")
+        set(code_highlighter_built "${code_highlighter_bundle}/Contents")
+        set(code_highlighter_service "$<TARGET_FILE_DIR:Telegram>/../XPCServices/TelegramCodeHighlighter.xpc/Contents")
+        set(widget_helper_payload
+            Info.plist
+            MacOS/TelegramWidgetHelper
+            _CodeSignature/CodeResources
+        )
+        list(TRANSFORM widget_helper_payload PREPEND "${code_highlighter_built}/"
+            OUTPUT_VARIABLE code_highlighter_outputs)
+
+        # launchd runs one instance of a service: highlighting gets the same helper as a service of its own.
+        add_custom_command(
+            OUTPUT ${code_highlighter_outputs}
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${code_highlighter_built}/MacOS"
+            COMMAND ${CMAKE_COMMAND} -E copy "${widget_helper_built}/Info.plist" "${code_highlighter_built}/"
+            COMMAND plutil -replace CFBundleIdentifier -string ${code_highlighter_identifier}
+                "${code_highlighter_built}/Info.plist"
+            COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:TelegramWidgetHelper>" "${code_highlighter_built}/MacOS/"
+            COMMAND codesign --force --sign - --options runtime
+                --identifier ${code_highlighter_identifier}
+                --entitlements ${widget_helper_entitlements}
+                "${code_highlighter_bundle}"
+            DEPENDS TelegramWidgetHelper "${widget_helper_built}/Info.plist" ${widget_helper_entitlements}
             VERBATIM
+        )
+        add_custom_target(TelegramCodeHighlighter DEPENDS ${code_highlighter_outputs})
+
+        set(widget_helper_staging)
+        foreach (service widget_helper code_highlighter)
+            foreach (file IN LISTS widget_helper_payload)
+                get_filename_component(folder ${file} DIRECTORY)
+                list(APPEND widget_helper_staging
+                    COMMAND ${CMAKE_COMMAND} -E make_directory "${${service}_service}/${folder}"
+                    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                        "${${service}_built}/${file}" "${${service}_service}/${file}"
+                )
+            endforeach()
+        endforeach()
+        add_custom_target(TelegramWidgetHelper_bundle
+            ${widget_helper_staging}
+            VERBATIM
+        )
+        add_dependencies(TelegramWidgetHelper_bundle TelegramCodeHighlighter)
+        set(code_highlighter_identity
+            HIGHLIGHTER "${code_highlighter_built}/MacOS/TelegramWidgetHelper"
+            HIGHLIGHTER_IDENTIFIER ${code_highlighter_identifier}
+            DEPENDS TelegramCodeHighlighter
         )
     else()
         add_custom_target(TelegramWidgetHelper_bundle
@@ -186,10 +224,12 @@ elseif (APPLE)
                 "$<TARGET_FILE:TelegramWidgetHelper>" "$<TARGET_FILE_DIR:Telegram>/../Helpers/"
             VERBATIM
         )
+        set(code_highlighter_identity)
     endif()
     generate_widget_helper_identity(Telegram TelegramWidgetHelper cdhash
         IDENTIFIER ${widget_helper_identifier}
-        ENTITLEMENTS ${widget_helper_entitlements})
+        ENTITLEMENTS ${widget_helper_entitlements}
+        ${code_highlighter_identity})
     add_dependencies(TelegramWidgetHelper_bundle TelegramWidgetHelper)
     add_dependencies(Telegram TelegramWidgetHelper_bundle)
 else()

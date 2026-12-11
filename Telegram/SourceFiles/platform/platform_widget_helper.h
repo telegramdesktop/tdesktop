@@ -25,6 +25,8 @@ struct Launched {
 	int64 pid = 0;
 };
 
+inline constexpr auto kHighlightArgument = "highlight";
+
 [[nodiscard]] bool Enabled();
 [[nodiscard]] QString UnsupportedReason();
 [[nodiscard]] Launched Launch(const QStringList &arguments);

@@ -18,9 +18,12 @@ import widget_helper_identity
 
 HELPER = pathlib.Path('Contents/Helpers/TelegramWidgetHelper')
 SERVICE = pathlib.Path('Contents/XPCServices/TelegramWidgetHelper.xpc')
+HIGHLIGHTER = pathlib.Path('Contents/XPCServices/TelegramCodeHighlighter.xpc')
+SERVICES = (SERVICE, HIGHLIGHTER)
 HELPER_ENTITLEMENTS = {
     HELPER: PROJECT / 'Telegram/TelegramWidgetHelperDirect.entitlements',
     SERVICE: PROJECT / 'Telegram/TelegramWidgetHelper.entitlements',
+    HIGHLIGHTER: PROJECT / 'Telegram/TelegramWidgetHelper.entitlements',
 }
 
 
@@ -37,7 +40,8 @@ def macho(path):
 
 
 def skipped(relative, excluded):
-    return relative in excluded or SERVICE in relative.parents or 'Resources' in relative.parts
+    return (relative in excluded or any(service in relative.parents for service in SERVICES)
+        or 'Resources' in relative.parts)
 
 
 def nested_code(bundle):
@@ -86,6 +90,9 @@ def widget_helpers(bundle):
     present = [helper for helper in HELPER_ENTITLEMENTS if (bundle / helper).exists()]
     if not present:
         raise RuntimeError(str(bundle) + ' has no widget helper')
+    missing = [service for service in SERVICES if service not in present]
+    if 0 < len(missing) < len(SERVICES):
+        raise RuntimeError(str(bundle) + ' has no ' + str(missing[0]))
     return present
 
 

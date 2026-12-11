@@ -28,7 +28,23 @@ using details::kRelayEndWait;
 
 constexpr auto kStartWait = crl::time(15000);
 constexpr auto kAbandonWait = crl::time(1000);
-constexpr auto kServiceSuffix = ".WidgetHelper";
+
+struct ServiceBundle {
+	const char *suffix = nullptr;
+	const char *path = nullptr;
+	std::span<const details::BuiltDigest> digests;
+};
+
+constexpr auto kWidgetService = ServiceBundle{
+	.suffix = ".WidgetHelper",
+	.path = "Contents/XPCServices/TelegramWidgetHelper.xpc",
+	.digests = details::kBuiltDigests,
+};
+constexpr auto kHighlighterService = ServiceBundle{
+	.suffix = ".CodeHighlighter",
+	.path = "Contents/XPCServices/TelegramCodeHighlighter.xpc",
+	.digests = details::kBuiltHighlighterDigests,
+};
 
 struct XpcReleaser {
 	void operator()(xpc_object_t value) const;
@@ -285,13 +301,19 @@ Launched LaunchService(const QStringList &arguments) {
 	if (bundle.isEmpty()) {
 		return { .error = u"the bundle identifier of this build is unknown"_q };
 	}
-	const auto name = bundle + QString::fromLatin1(kServiceSuffix);
-	const auto path = details::BundledPath(
-		"Contents/XPCServices/TelegramWidgetHelper.xpc");
+	const auto mode = QString::fromLatin1(kHighlightArgument);
+	const auto &selected = (arguments == QStringList{ mode })
+		? kHighlighterService
+		: kWidgetService;
+	const auto name = bundle + QString::fromLatin1(selected.suffix);
+	const auto path = details::BundledPath(selected.path);
 	if (path.isEmpty()) {
 		return { .error = u"the widget helper path is unknown"_q };
 	}
-	auto requirement = details::HelperRequirementText(name, path);
+	auto requirement = details::HelperRequirementText(
+		name,
+		path,
+		selected.digests);
 	if (!requirement.error.isEmpty()) {
 		return { .error = std::move(requirement.error) };
 	}
