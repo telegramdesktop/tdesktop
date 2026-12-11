@@ -124,7 +124,7 @@ struct MoveToGiftsReport {
 class MoveToGiftsFlow final : public base::has_weak_ptr {
 public:
 	MoveToGiftsFlow(
-		not_null<Ui::GenericBox*> box,
+		Ui::GenericBox *box,
 		std::shared_ptr<Main::SessionShow> show,
 		std::shared_ptr<const CollectibleTransfer> collectible,
 		int64 maxFee = 0,
@@ -137,6 +137,7 @@ public:
 
 	void start();
 	void press();
+	void closing();
 
 private:
 	[[nodiscard]] bool sessionValid() const;
@@ -159,9 +160,9 @@ private:
 	void track();
 	void resolve();
 	void finish();
-	void closing();
+	void close();
 
-	const not_null<Ui::GenericBox*> _box;
+	Ui::GenericBox * const _box = nullptr;
 	const std::shared_ptr<Main::SessionShow> _show;
 	const std::shared_ptr<const CollectibleTransfer> _collectible;
 	const not_null<Main::Session*> _session;
@@ -378,7 +379,7 @@ void NotifyOutcome(
 }
 
 MoveToGiftsFlow::MoveToGiftsFlow(
-	not_null<Ui::GenericBox*> box,
+	Ui::GenericBox *box,
 	std::shared_ptr<Main::SessionShow> show,
 	std::shared_ptr<const CollectibleTransfer> collectible,
 	int64 maxFee,
@@ -431,7 +432,7 @@ void MoveToGiftsFlow::start() {
 		if (_report) {
 			report(MoveToGiftsOutcome::Refused);
 		} else {
-			_box->closeBox();
+			close();
 		}
 		return;
 	}
@@ -453,14 +454,16 @@ void MoveToGiftsFlow::start() {
 }
 
 void MoveToGiftsFlow::subscribe() {
-	_box->boxClosing() | rpl::on_next([=] {
-		closing();
-	}, _lifetime);
+	if (_box) {
+		_box->boxClosing() | rpl::on_next([=] {
+			closing();
+		}, _lifetime);
+	}
 	_wallet->transferWalletIdentityChanges(
 	) | rpl::filter([=] {
 		return !current();
 	}) | rpl::take(1) | rpl::on_next([=] {
-		_box->closeBox();
+		close();
 	}, _lifetime);
 	_wallet->balanceNanoValue() | rpl::on_next([=](int64 balance) {
 		_balance = balance;
@@ -666,7 +669,7 @@ void MoveToGiftsFlow::keyChanged() {
 	if (_handedOver) {
 		_preparation.fail(SendError::Failed);
 	} else {
-		_box->closeBox();
+		close();
 	}
 	if (valid) {
 		ShowWalletKeyChanged(show);
@@ -740,7 +743,18 @@ void MoveToGiftsFlow::finish() {
 	}
 }
 
+void MoveToGiftsFlow::close() {
+	if (_box) {
+		_box->closeBox();
+	} else {
+		closing();
+	}
+}
+
 void MoveToGiftsFlow::closing() {
+	if (_closing) {
+		return;
+	}
 	_closing = true;
 	_watch.destroy();
 	const auto weak = base::make_weak(this);
@@ -950,18 +964,23 @@ bool AddMoveToMyGiftsRow(
 	return true;
 }
 
-void StartMoveToMyGifts(
-		not_null<Ui::GenericBox*> box,
+rpl::lifetime StartMoveToMyGifts(
 		std::shared_ptr<Main::SessionShow> show,
 		std::shared_ptr<const CollectibleTransfer> collectible,
 		int64 maxFeeNano,
 		Fn<void(MoveToGiftsOutcome)> done) {
-	box->lifetime().make_state<MoveToGiftsFlow>(
-		box,
+	auto result = rpl::lifetime();
+	const auto flow = result.make_state<MoveToGiftsFlow>(
+		nullptr,
 		std::move(show),
 		std::move(collectible),
 		maxFeeNano,
-		std::move(done))->start();
+		std::move(done));
+	result.add([=] {
+		flow->closing();
+	});
+	flow->start();
+	return result;
 }
 
 void ShowMovedToMyGiftsToast(

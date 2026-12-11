@@ -44,6 +44,10 @@ enum class OnchainBuyKind : uchar {
 	StarsTopup,
 };
 
+using StartOnchainCraftDeposit = Fn<void(
+	not_null<GenericBox*> receiver,
+	Fn<bool(std::shared_ptr<Data::UniqueGift>)> settled)>;
+
 [[nodiscard]] OnchainBuyRefusal LookupOnchainBuyRefusal(
 	not_null<Main::Session*> session,
 	const Data::UniqueGift &gift);
@@ -60,7 +64,7 @@ void ShowBuyOnchainGiftBox(
 	base::weak_ptr<OnchainBuyMemory> memory,
 	Fn<void()> bought,
 	OnchainBuyKind kind = OnchainBuyKind::Lot,
-	Fn<bool(std::shared_ptr<Data::UniqueGift>)> craft = nullptr);
+	Fn<bool(StartOnchainCraftDeposit)> craft = nullptr);
 void AddBuyWithGramsLink(
 	not_null<GenericBox*> box,
 	std::shared_ptr<ChatHelpers::Show> show,

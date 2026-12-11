@@ -4393,8 +4393,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_gift_buy_onchain_gas" = "Gas";
 "lng_gift_buy_onchain_total" = "Total";
 "lng_gift_buy_onchain_network_fee" = "Network fee";
-"lng_gift_buy_onchain_move_fee" = "Fee to move to My Gifts: ~{amount} Grams";
-"lng_gift_buy_onchain_fees_total" = "Total network fees: ~{amount} Grams";
+"lng_gift_buy_onchain_network_fee_approx" = "Network fee: ~{amount} Grams";
 "lng_gift_buy_onchain_move_pending" = "The gift will appear in My Gifts once the transfer is confirmed. If the transfer fails, it will stay in {path}.";
 "lng_gift_buy_wallet_repriced" = "The price in Grams has changed. Check the new amount and press Buy again.";
 "lng_gift_buy_wallet_link" = "Buy with Grams from My Wallet {arrow}";
@@ -4770,6 +4769,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_gift_craft_chance_symbol" = "{percent} chance the crafted gift will have **{name}** symbol.";
 "lng_gift_craft_button" = "Craft {gift}";
 "lng_gift_craft_button_chance" = "{percent} Success Chance";
+"lng_gift_craft_purchasing" = "Purchase in progress...";
+"lng_gift_craft_confirming_title" = "Confirming purchase…";
+"lng_gift_craft_confirming_about" = "You can craft once it's done.";
 "lng_gift_craft_select_title" = "Select Gifts";
 "lng_gift_craft_select_your" = "Your gifts";
 "lng_gift_craft_select_none" = "You don't have other gifts from this collection.";

@@ -94,7 +94,6 @@ enum class Readiness : uchar {
 };
 
 enum class CraftStage : uchar {
-	Buying,
 	Listing,
 	Depositing,
 	Reading,
@@ -129,7 +128,7 @@ public:
 		base::weak_ptr<OnchainBuyMemory> memory,
 		ResaleGiftMessage message,
 		Fn<void()> bought,
-		Fn<bool(std::shared_ptr<Data::UniqueGift>)> craft);
+		Fn<bool(StartOnchainCraftDeposit)> craft);
 	~OnchainPurchase();
 
 	[[nodiscard]] rpl::producer<int64> priceValue() const;
@@ -154,7 +153,6 @@ private:
 	[[nodiscard]] bool offerable() const;
 	[[nodiscard]] bool covers(int64 earnings) const;
 	[[nodiscard]] int64 reserve() const;
-	[[nodiscard]] bool craftCurrent() const;
 	[[nodiscard]] SendError walletRefusal() const;
 	[[nodiscard]] bool walletUsable();
 	[[nodiscard]] bool usable(OnchainSigningCheck check);
@@ -207,15 +205,6 @@ private:
 	void closing();
 	void stopPolling();
 	[[nodiscard]] bool craftAccepted();
-	void listed(bool arrived);
-	void deposited(Wallet::MoveToGiftsOutcome outcome);
-	void readCustody();
-	void custodyRead(const MTPpayments_SavedStarGifts &result);
-	void craftWaited();
-	void select(std::shared_ptr<Data::UniqueGift> unique);
-	void stopCraft(GiftLocation location);
-	void finishCraft();
-	void craftClosing();
 
 	const not_null<GenericBox*> _box;
 	const std::shared_ptr<ChatHelpers::Show> _show;
@@ -224,16 +213,13 @@ private:
 	const OnchainBuyKind _kind;
 	const ResaleGiftMessage _message;
 	const Fn<void()> _bought;
-	const Fn<bool(std::shared_ptr<Data::UniqueGift>)> _craft;
+	Fn<bool(StartOnchainCraftDeposit)> _craft;
 	const base::weak_ptr<OnchainBuyMemory> _memory;
 	const not_null<Main::Session*> _session;
 	const base::weak_ptr<Main::Session> _weakSession;
 	const not_null<Wallet::Session*> _wallet;
 	MTP::Sender _api;
 	base::Timer _waitTimer;
-	base::Timer _craftTimer;
-	crl::time _depositedAt = 0;
-	uint64 _listingId = 0;
 	QString _address;
 	std::optional<Wallet::TransferWalletIdentity> _identity;
 	std::optional<Wallet::ServedOperation> _quote;
@@ -254,10 +240,8 @@ private:
 	rpl::variable<bool> _pressable = false;
 	SendError _error = SendError::None;
 	Stage _stage = Stage::Waiting;
-	CraftStage _craftStage = CraftStage::Buying;
 	mtpRequestId _requestId = 0;
 	mtpRequestId _earningsRequestId = 0;
-	mtpRequestId _custodyRequestId = 0;
 	int _retries = 0;
 	bool _waitArmed = false;
 	bool _stale = false;
@@ -265,9 +249,45 @@ private:
 	bool _offer = false;
 	bool _earningsDone = false;
 	bool _funding = false;
-	bool _custody = false;
 	rpl::lifetime _lifetime;
 	OnchainSigning _signing;
+
+};
+
+class OnchainCraftDeposit final : public base::has_weak_ptr {
+public:
+	OnchainCraftDeposit(
+		not_null<GenericBox*> box,
+		Completion data,
+		Fn<bool(std::shared_ptr<Data::UniqueGift>)> settled);
+
+	void start();
+
+private:
+	void listed(bool arrived);
+	void deposited(Wallet::MoveToGiftsOutcome outcome);
+	void readCustody();
+	void custodyRead(const MTPpayments_SavedStarGifts &result);
+	void waited();
+	void select(std::shared_ptr<Data::UniqueGift> unique);
+	void stop(std::optional<GiftLocation> location);
+	void finish();
+	void closing();
+
+	const base::weak_qptr<GenericBox> _box;
+	const Completion _data;
+	const Fn<bool(std::shared_ptr<Data::UniqueGift>)> _settled;
+	const not_null<Main::Session*> _session;
+	const not_null<Wallet::Session*> _wallet;
+	MTP::Sender _api;
+	base::Timer _timer;
+	crl::time _depositedAt = 0;
+	uint64 _listingId = 0;
+	mtpRequestId _custodyRequestId = 0;
+	CraftStage _stage = CraftStage::Listing;
+	bool _custody = false;
+	rpl::lifetime _move;
+	rpl::lifetime _lifetime;
 
 };
 
@@ -403,6 +423,18 @@ void ShowGiftLocation(const Completion &completion, GiftLocation location) {
 		});
 }
 
+[[nodiscard]] bool CraftSignerCurrent(const Completion &data) {
+	const auto session = data.session.get();
+	if (!session
+		|| !data.show->valid()
+		|| (&data.show->session() != session)
+		|| !data.identity) {
+		return false;
+	}
+	const auto identity = session->wallet().transferWalletIdentity();
+	return identity && Wallet::SameTransferSigner(*identity, *data.identity);
+}
+
 void CompletePurchase(Completion completion) {
 	const auto session = completion.session.get();
 	if (!session) {
@@ -470,7 +502,7 @@ OnchainPurchase::OnchainPurchase(
 	base::weak_ptr<OnchainBuyMemory> memory,
 	ResaleGiftMessage message,
 	Fn<void()> bought,
-	Fn<bool(std::shared_ptr<Data::UniqueGift>)> craft)
+	Fn<bool(StartOnchainCraftDeposit)> craft)
 : _box(box)
 , _show(std::move(show))
 , _gift(std::move(gift))
@@ -485,7 +517,6 @@ OnchainPurchase::OnchainPurchase(
 , _wallet(&_session->wallet())
 , _api(&_session->mtp())
 , _waitTimer([=] { waited(); })
-, _craftTimer([=] { craftWaited(); })
 , _address(_gift->giftAddress)
 , _price((kind == OnchainBuyKind::Lot)
 	? _gift->nanoTonForResale
@@ -571,7 +602,7 @@ void OnchainPurchase::start() {
 	subscribe();
 	if (_craft) {
 		_box->boxClosing() | rpl::on_next([=] {
-			craftClosing();
+			_craft = nullptr;
 		}, _lifetime);
 	}
 	walletChanged();
@@ -650,17 +681,6 @@ bool OnchainPurchase::covers(int64 earnings) const {
 
 int64 OnchainPurchase::reserve() const {
 	return _craft ? kCraftMoveFee : 0;
-}
-
-bool OnchainPurchase::craftCurrent() const {
-	if (!_weakSession
-		|| !_show->valid()
-		|| (&_show->session() != _session)
-		|| !_identity) {
-		return false;
-	}
-	const auto identity = _wallet->transferWalletIdentity();
-	return identity && Wallet::SameTransferSigner(*identity, *_identity);
 }
 
 SendError OnchainPurchase::walletRefusal() const {
@@ -1444,56 +1464,97 @@ void OnchainPurchase::stopPolling() {
 }
 
 bool OnchainPurchase::craftAccepted() {
-	if (_craftStage == CraftStage::Buying && craftCurrent()) {
-		const auto gift = _gift;
-		_craftStage = CraftStage::Listing;
-		_listingId = _wallet->expectIncomingCollectible([=](
-				const Gram::NftItem &item) {
-			return ListedGift(item, gift);
-		}, crl::guard(this, [=](bool arrived) {
-			listed(arrived);
-		}));
-		if (_listingId) {
-			return true;
+	const auto craft = base::take(_craft);
+	const auto box = base::make_weak(_box.get());
+	const auto data = Completion{
+		.show = _show,
+		.gift = _gift,
+		.session = _weakSession,
+		.identity = _identity,
+	};
+	const auto used = std::make_shared<bool>();
+	const auto start = [=](
+			not_null<GenericBox*> receiver,
+			Fn<bool(std::shared_ptr<Data::UniqueGift>)> settled) {
+		if (std::exchange(*used, true)) {
+			return;
 		}
+		receiver->lifetime().make_state<OnchainCraftDeposit>(
+			receiver,
+			data,
+			std::move(settled))->start();
+	};
+	const auto adopted = craft && CraftSignerCurrent(data) && craft(start);
+	if (const auto strong = box.get()) {
+		strong->closeBox();
 	}
-	_craftStage = CraftStage::Done;
-	_box->closeBox();
-	return false;
+	return adopted;
 }
 
-void OnchainPurchase::listed(bool arrived) {
+OnchainCraftDeposit::OnchainCraftDeposit(
+	not_null<GenericBox*> box,
+	Completion data,
+	Fn<bool(std::shared_ptr<Data::UniqueGift>)> settled)
+: _box(box)
+, _data(std::move(data))
+, _settled(std::move(settled))
+, _session(&_data.show->session())
+, _wallet(&_session->wallet())
+, _api(&_session->mtp())
+, _timer([=] { waited(); }) {
+	box->boxClosing() | rpl::on_next([=] {
+		closing();
+	}, _lifetime);
+}
+
+void OnchainCraftDeposit::start() {
+	const auto gift = _data.gift;
+	_listingId = _wallet->expectIncomingCollectible([=](
+			const Gram::NftItem &item) {
+		return ListedGift(item, gift);
+	}, crl::guard(this, [=](bool arrived) {
+		listed(arrived);
+	}));
+	if (!_listingId) {
+		crl::on_main(this, [=] {
+			listed(false);
+		});
+	}
+}
+
+void OnchainCraftDeposit::listed(bool arrived) {
 	_listingId = 0;
-	if (_craftStage != CraftStage::Listing) {
+	if (_stage != CraftStage::Listing) {
 		return;
 	}
-	const auto record = (arrived && craftCurrent())
-		? Wallet::FindListedGift(_wallet->collectibles(), *_gift)
+	const auto record = (arrived && CraftSignerCurrent(_data))
+		? Wallet::FindListedGift(_wallet->collectibles(), *_data.gift)
 		: nullptr;
 	if (!record) {
-		stopCraft(GiftLocation::Wallet);
+		stop(GiftLocation::Wallet);
 		return;
 	}
-	_craftStage = CraftStage::Depositing;
-	_craftTimer.callOnce(kCraftDepositWait);
+	_stage = CraftStage::Depositing;
+	_timer.callOnce(kCraftDepositWait);
 	const auto weak = base::make_weak(this);
-	const auto data = completion();
+	const auto data = _data;
 	const auto moving = std::make_shared<bool>();
-	Wallet::StartMoveToMyGifts(
-		_box,
-		_show,
+	_move = Wallet::StartMoveToMyGifts(
+		_data.show,
 		std::make_shared<Wallet::CollectibleTransfer>(
 			Wallet::CollectibleTransfer{
 				.address = record->address,
-				.slug = _gift->slug,
-				.unique = _gift,
+				.slug = _data.gift->slug,
+				.unique = _data.gift,
 			}),
 		kCraftMoveFeeLimit,
 		[=](Wallet::MoveToGiftsOutcome outcome) {
+			using Outcome = Wallet::MoveToGiftsOutcome;
 			const auto strong = weak.get();
-			if (strong && strong->_craftStage == CraftStage::Depositing) {
+			if (strong && strong->_stage == CraftStage::Depositing) {
+				*moving = (outcome == Outcome::Pending);
 				strong->deposited(outcome);
-			} else if (outcome == Wallet::MoveToGiftsOutcome::Refused) {
+			} else if (outcome == Outcome::Refused) {
 				ShowGiftLocation(data, GiftLocation::Wallet);
 			} else if (!std::exchange(*moving, true)) {
 				ShowGiftLocation(data, GiftLocation::Moving);
@@ -1501,28 +1562,33 @@ void OnchainPurchase::listed(bool arrived) {
 		});
 }
 
-void OnchainPurchase::deposited(Wallet::MoveToGiftsOutcome outcome) {
+void OnchainCraftDeposit::deposited(Wallet::MoveToGiftsOutcome outcome) {
 	using Outcome = Wallet::MoveToGiftsOutcome;
 	if (outcome != Outcome::Accepted) {
-		stopCraft((outcome == Outcome::Refused)
+		stop((outcome == Outcome::Refused)
 			? GiftLocation::Wallet
 			: GiftLocation::Moving);
 		return;
 	}
-	_craftStage = CraftStage::Reading;
+	_stage = CraftStage::Reading;
 	_depositedAt = crl::now();
-	_craftTimer.callEach(kCustodyInterval);
+	const auto weak = base::make_weak(this);
+	_move.destroy();
+	if (!weak || _stage != CraftStage::Reading) {
+		return;
+	}
+	_timer.callEach(kCustodyInterval);
 	readCustody();
 }
 
-void OnchainPurchase::readCustody() {
+void OnchainCraftDeposit::readCustody() {
 	if (_custodyRequestId) {
 		return;
 	}
 	_custodyRequestId = _api.request(MTPpayments_GetSavedStarGift(
 		MTP_vector<MTPInputSavedStarGift>(
 			1,
-			MTP_inputSavedStarGiftSlug(MTP_string(_gift->slug)))
+			MTP_inputSavedStarGiftSlug(MTP_string(_data.gift->slug)))
 	)).done([=](const MTPpayments_SavedStarGifts &result) {
 		_custodyRequestId = 0;
 		custodyRead(result);
@@ -1531,15 +1597,16 @@ void OnchainPurchase::readCustody() {
 	}).handleAllErrors().send();
 }
 
-void OnchainPurchase::custodyRead(const MTPpayments_SavedStarGifts &result) {
-	if (_craftStage != CraftStage::Reading) {
+void OnchainCraftDeposit::custodyRead(
+		const MTPpayments_SavedStarGifts &result) {
+	if (_stage != CraftStage::Reading) {
 		return;
 	}
 	const auto weak = base::make_weak(this);
 	const auto &data = result.data();
 	_session->data().processUsers(data.vusers());
 	_session->data().processChats(data.vchats());
-	if (!weak || _craftStage != CraftStage::Reading) {
+	if (!weak || _stage != CraftStage::Reading) {
 		return;
 	}
 	const auto self = _session->userPeerId();
@@ -1550,7 +1617,7 @@ void OnchainPurchase::custodyRead(const MTPpayments_SavedStarGifts &result) {
 		}
 		const auto &unique = gift.c_starGiftUnique();
 		const auto owner = unique.vowner_id();
-		if ((qs(unique.vslug()) != _gift->slug)
+		if ((qs(unique.vslug()) != _data.gift->slug)
 			|| !owner
 			|| (peerFromMTP(*owner) != self)) {
 			continue;
@@ -1567,68 +1634,74 @@ void OnchainPurchase::custodyRead(const MTPpayments_SavedStarGifts &result) {
 	}
 }
 
-void OnchainPurchase::craftWaited() {
-	if (_craftStage == CraftStage::Depositing) {
+void OnchainCraftDeposit::waited() {
+	if (_stage == CraftStage::Depositing) {
 		LOG(("Wallet Info: craft deposit not accepted in time."));
-		_box->closeBox();
-	} else if (_craftStage != CraftStage::Reading) {
+		stop(std::nullopt);
+	} else if (_stage != CraftStage::Reading) {
 		return;
 	} else if (crl::now() - _depositedAt >= kCustodyWait) {
 		LOG(("Wallet Info: deposited gift not craftable after %1 ms, "
 			"custody %2."
 			).arg(crl::now() - _depositedAt
 			).arg(_custody ? u"seen"_q : u"unseen"_q));
-		stopCraft(_custody ? GiftLocation::Gifts : GiftLocation::Moving);
+		stop(_custody ? GiftLocation::Gifts : GiftLocation::Moving);
 	} else {
 		readCustody();
 	}
 }
 
-void OnchainPurchase::select(std::shared_ptr<Data::UniqueGift> unique) {
+void OnchainCraftDeposit::select(std::shared_ptr<Data::UniqueGift> unique) {
 	LOG(("Wallet Info: deposited gift craftable %1 ms after the deposit."
 		).arg(crl::now() - _depositedAt));
-	const auto data = completion();
-	const auto craft = _craft;
-	const auto box = base::make_weak(_box.get());
-	finishCraft();
-	if (!craft(std::move(unique))) {
+	const auto data = _data;
+	const auto settled = _settled;
+	const auto box = _box;
+	finish();
+	if (!box || !settled(std::move(unique))) {
 		ShowGiftLocation(data, GiftLocation::Gifts);
 	}
-	if (const auto strong = box.get()) {
-		strong->closeBox();
+}
+
+void OnchainCraftDeposit::stop(std::optional<GiftLocation> location) {
+	const auto data = _data;
+	const auto settled = _settled;
+	const auto box = _box;
+	finish();
+	if (box) {
+		settled(nullptr);
+	}
+	if (location) {
+		ShowGiftLocation(data, *location);
 	}
 }
 
-void OnchainPurchase::stopCraft(GiftLocation location) {
-	const auto data = completion();
-	finishCraft();
-	ShowGiftLocation(data, location);
-	_box->closeBox();
-}
-
-void OnchainPurchase::finishCraft() {
-	_craftStage = CraftStage::Done;
-	_craftTimer.cancel();
+void OnchainCraftDeposit::finish() {
+	_stage = CraftStage::Done;
+	_timer.cancel();
 	_api.request(base::take(_custodyRequestId)).cancel();
 	const auto listing = base::take(_listingId);
-	if (listing && _weakSession) {
+	if (listing && _data.session) {
 		_wallet->cancelIncomingCollectible(listing);
 	}
+	_lifetime.destroy();
+	_move.destroy();
 }
 
-void OnchainPurchase::craftClosing() {
-	const auto stage = _craftStage;
+void OnchainCraftDeposit::closing() {
+	const auto stage = _stage;
 	if (stage == CraftStage::Done) {
 		return;
 	}
-	const auto data = completion();
-	finishCraft();
+	const auto data = _data;
+	const auto custody = _custody;
+	finish();
 	if (stage == CraftStage::Listing) {
 		ShowGiftLocation(data, GiftLocation::Wallet);
 	} else if (stage == CraftStage::Reading) {
 		ShowGiftLocation(
 			data,
-			_custody ? GiftLocation::Gifts : GiftLocation::Moving);
+			custody ? GiftLocation::Gifts : GiftLocation::Moving);
 	}
 }
 
@@ -1689,47 +1762,11 @@ void AddPurchaseTerms(
 	terms->finishAnimating();
 }
 
-void AddCraftFees(
-		not_null<GenericBox*> box,
-		not_null<OnchainPurchase*> purchase,
-		QMargins margins) {
-	box->addRow(
-		object_ptr<FlatLabel>(
-			box,
-			tr::lng_gift_buy_onchain_move_fee(
-				lt_amount,
-				rpl::single(FormatTonAmount(kCraftMoveFee).full)),
-			st::walletSendUserBalanceLabel),
-		margins,
-		style::al_justify);
-	const auto sum = [](std::optional<int64> fee) {
-		const auto known = fee
-			&& (*fee >= 0)
-			&& (*fee <= std::numeric_limits<int64>::max() - kCraftMoveFee);
-		return known ? std::make_optional(*fee + kCraftMoveFee) : std::nullopt;
-	};
-	auto amount = purchase->feeValue(
-	) | rpl::map(sum) | rpl::filter([](std::optional<int64> total) {
-		return total.has_value();
-	}) | rpl::map([](std::optional<int64> total) {
-		return FormatTonAmount(*total).full;
-	});
-	const auto total = box->addRow(
-		object_ptr<SlideWrap<FlatLabel>>(
-			box,
-			object_ptr<FlatLabel>(
-				box,
-				tr::lng_gift_buy_onchain_fees_total(
-					lt_amount,
-					std::move(amount)),
-				st::walletSendUserBalanceLabel)),
-		margins,
-		style::al_justify);
-	total->toggleOn(purchase->feeValue(
-	) | rpl::map([=](std::optional<int64> fee) {
-		return sum(fee).has_value();
-	}));
-	total->finishAnimating();
+[[nodiscard]] std::optional<int64> CraftFeeTotal(std::optional<int64> fee) {
+	const auto known = fee
+		&& (*fee >= 0)
+		&& (*fee <= std::numeric_limits<int64>::max() - kCraftMoveFee);
+	return known ? std::make_optional(*fee + kCraftMoveFee) : std::nullopt;
 }
 
 void AddTopupTerms(
@@ -1810,7 +1847,7 @@ void OnchainBuyBox(
 		base::weak_ptr<OnchainBuyMemory> memory,
 		ResaleGiftMessage message,
 		Fn<void()> bought,
-		Fn<bool(std::shared_ptr<Data::UniqueGift>)> craft) {
+		Fn<bool(StartOnchainCraftDeposit)> craft) {
 	const auto crafting = (craft != nullptr);
 	const auto purchase = box->lifetime().make_state<OnchainPurchase>(
 		box,
@@ -1873,7 +1910,12 @@ void OnchainBuyBox(
 			st::walletCommentCaptionMargin);
 	} else {
 		AddPurchaseTerms(box, purchase);
-		auto feeAmount = purchase->feeValue(
+		auto shownFee = purchase->feeValue(
+		) | rpl::map([=](std::optional<int64> fee) {
+			return crafting ? CraftFeeTotal(fee) : fee;
+		});
+		auto feeAmount = rpl::duplicate(
+			shownFee
 		) | rpl::filter([](std::optional<int64> fee) {
 			return fee.has_value();
 		}) | rpl::map([=](std::optional<int64> fee) {
@@ -1886,20 +1928,20 @@ void OnchainBuyBox(
 				box,
 				object_ptr<FlatLabel>(
 					box,
-					tr::lng_wallet_send_network_fee(
-						lt_amount,
-						std::move(feeAmount)),
+					(crafting
+						? tr::lng_gift_buy_onchain_network_fee_approx
+						: tr::lng_wallet_send_network_fee)(
+							lt_amount,
+							std::move(feeAmount)),
 					st::walletSendUserBalanceLabel)),
 			margins,
 			style::al_justify);
-		fee->toggleOn(purchase->feeValue(
+		fee->toggleOn(std::move(
+			shownFee
 		) | rpl::map([](std::optional<int64> fee) {
 			return fee.has_value();
 		}));
 		fee->finishAnimating();
-		if (crafting) {
-			AddCraftFees(box, purchase, margins);
-		}
 	}
 
 	const auto shortage = box->addRow(
@@ -2095,7 +2137,7 @@ void ShowBuyOnchainGiftBox(
 		base::weak_ptr<OnchainBuyMemory> memory,
 		Fn<void()> bought,
 		OnchainBuyKind kind,
-		Fn<bool(std::shared_ptr<Data::UniqueGift>)> craft) {
+		Fn<bool(StartOnchainCraftDeposit)> craft) {
 	if (!ReadyToOpenPurchase(show, gift, to, kind)) {
 		return;
 	}

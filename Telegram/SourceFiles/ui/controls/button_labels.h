@@ -13,6 +13,7 @@ struct FlatLabel;
 
 namespace Ui {
 
+class FlatLabel;
 class RoundButton;
 class RpWidget;
 
@@ -24,7 +25,7 @@ void SetButtonTwoLabels(
     const style::FlatLabel &subst,
     const style::color *textFg = nullptr);
 
-void SetButtonTwoLabels(
+not_null<Ui::FlatLabel*> SetButtonTwoLabels(
     not_null<Ui::RpWidget*> button,
     int singleLineTextTop,
     rpl::producer<TextWithEntities> title,

@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/star_gift_auction_box.h"
 #include "boxes/star_gift_box.h"
 #include "boxes/star_gift_craft_animation.h"
+#include "boxes/star_gift_onchain_buy_box.h"
 #include "boxes/star_gift_preview_box.h"
 #include "boxes/star_gift_resale_box.h"
 #include "core/ui_integration.h"
@@ -35,7 +36,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/button_labels.h"
 #include "ui/controls/feature_list.h"
 #include "ui/effects/numbers_animation.h"
+#include "ui/effects/radial_animation.h"
 #include "ui/layers/generic_box.h"
+#include "ui/toast/toast.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/gradient_round_button.h"
 #include "ui/widgets/tooltip.h"
@@ -46,6 +49,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/vertical_list.h"
 #include "window/window_session_controller.h"
 
+#include "styles/style_boxes.h"
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h" // stickerPanDeleteIconFg
 #include "styles/style_credits.h"
@@ -54,6 +58,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Ui {
 namespace {
+
+constexpr auto kPurchasingTitleOpacity = 0.6;
 
 using namespace Info::PeerGifts;
 
@@ -106,18 +112,42 @@ struct ColorScheme {
 struct GiftForCraft {
 	std::shared_ptr<Data::UniqueGift> unique;
 	Data::SavedStarGiftId manageId;
+	StartOnchainCraftDeposit start;
+	int corner = -1;
 
 	[[nodiscard]] QString slugId() const {
 		return unique ? unique->slug : QString();
+	}
+	[[nodiscard]] bool purchasing() const {
+		return start != nullptr;
 	}
 
 	explicit operator bool() const {
 		return unique != nullptr;
 	}
 	friend inline bool operator==(
-		const GiftForCraft &,
-		const GiftForCraft &) = default;
+			const GiftForCraft &a,
+			const GiftForCraft &b) {
+		return (a.unique == b.unique)
+			&& (a.manageId == b.manageId)
+			&& (a.purchasing() == b.purchasing());
+	}
 };
+
+[[nodiscard]] bool HasPurchasing(const std::vector<GiftForCraft> &gifts) {
+	return ranges::any_of(gifts, &GiftForCraft::purchasing);
+}
+
+[[nodiscard]] std::array<int, 4> CraftCells(
+		const std::vector<GiftForCraft> &gifts) {
+	auto result = std::array<int, 4>{ 0, 1, 2, 3 };
+	for (auto i = 1; i < int(gifts.size()); ++i) {
+		if (const auto corner = gifts[i].corner; corner > 0) {
+			std::swap(result[i], result[corner]);
+		}
+	}
+	return result;
+}
 
 struct CraftingView {
 	object_ptr<RpWidget> widget;
@@ -126,7 +156,7 @@ struct CraftingView {
 	Fn<void(std::shared_ptr<CraftState>)> grabForAnimation;
 };
 
-void ShowGiftCraftBox(
+base::weak_qptr<BoxContent> ShowGiftCraftBox(
 	not_null<Window::SessionController*> controller,
 	std::vector<GiftForCraft> gifts,
 	bool autoStartCraft);
@@ -295,11 +325,41 @@ AbstractButton *MakeRemoveButton(
 		rpl::producer<QColor> edgeColor,
 		const style::icon &icon) {
 	auto remove = object_ptr<RpWidget>(parent);
+	const auto raw = remove.data();
 	const auto add = (size - icon.width()) / 2;
 	remove->resize(icon.size() + QSize(add, add) * 2);
-	remove->paintOn([=, &icon](QPainter &p) {
-		icon.paint(p, add, add, add * 2 + icon.width(), st::white->c);
-	});
+	if (gift.purchasing()) {
+		const auto &loading = st::boxLoadingAnimation;
+		const auto animation = raw->lifetime().make_state<
+			InfiniteRadialAnimation
+		>([=] { raw->update(); }, loading);
+		animation->start(loading.sineDuration);
+		raw->paintOn([=, &icon, &loading](QPainter &p) {
+			const auto thickness = loading.thickness;
+			const auto diameter = icon.width() - thickness;
+			const auto ring = QRect(
+				(raw->width() - diameter) / 2,
+				(raw->height() - diameter) / 2,
+				diameter,
+				diameter);
+			auto hq = PainterHighQualityEnabler(p);
+			p.setPen(QPen(QColor(255, 255, 255, 64), thickness));
+			p.setBrush(Qt::NoBrush);
+			p.drawEllipse(ring);
+			InfiniteRadialAnimation::Draw(
+				p,
+				animation->computeState(),
+				ring.topLeft(),
+				ring.size(),
+				raw->width(),
+				QPen(st::white->c),
+				thickness);
+		});
+	} else {
+		remove->paintOn([=, &icon](QPainter &p) {
+			icon.paint(p, add, add, add * 2 + icon.width(), st::white->c);
+		});
+	}
 	remove->setAttribute(Qt::WA_TransparentForMouseEvents);
 	const auto result = MakeCornerButton(
 		parent,
@@ -333,6 +393,7 @@ AbstractButton *MakeRemoveButton(
 		AbstractButton *add = nullptr;
 		AbstractButton *percent = nullptr;
 		AbstractButton *remove = nullptr;
+		int cell = -1;
 	};
 	struct State {
 		explicit State(not_null<Main::Session*> session)
@@ -355,12 +416,13 @@ AbstractButton *MakeRemoveButton(
 		Expects(index >= 0 && index < state->entries.size());
 
 		auto &entry = state->entries[index];
+		const auto cell = entry.cell;
 		const auto single = state->delegate.buttonSize();
 		const auto geometry = QRect(
-			((index % 2)
+			((cell % 2)
 				? (width - buttonPadding.left() - single.width())
 				: buttonPadding.left()),
-			((index < 2)
+			((cell < 2)
 				? buttonPadding.top()
 				: (height - buttonPadding.top() - single.height())),
 			single.width(),
@@ -426,17 +488,19 @@ AbstractButton *MakeRemoveButton(
 			auto &entry = state->entries[i];
 			if (entry.button) {
 				delete base::take(entry.remove);
-				if (canRemove) {
+				const auto purchasing = entry.gift.purchasing();
+				if (canRemove || purchasing) {
 					const auto needReplace = !i
 						&& replaceFirst;
+					const auto edit = purchasing || needReplace;
 					const auto callback = [=] {
-						if (needReplace) {
-							state->editRequests.fire_copy(0);
+						if (edit) {
+							state->editRequests.fire_copy(i);
 						} else {
 							state->removeRequests.fire_copy(i);
 						}
 					};
-					const auto &icon = needReplace
+					const auto &icon = edit
 						? st::craftReplaceIcon
 						: st::stickerPanDeleteIconFg;
 					entry.remove = MakeRemoveButton(
@@ -455,15 +519,19 @@ AbstractButton *MakeRemoveButton(
 	std::move(
 		chosen
 	) | rpl::on_next([=](const std::vector<GiftForCraft> &gifts) {
+		const auto cells = CraftCells(gifts);
 		auto chance = 0;
 		for (auto i = 0; i != 4; ++i) {
 			auto &entry = state->entries[i];
 			const auto gift = (i < gifts.size()) ? gifts[i] : GiftForCraft();
 			chance += gift.unique ? gift.unique->craftChancePermille : 0;
-			if (entry.gift == gift && (entry.button || entry.add)) {
+			if (entry.gift == gift
+				&& entry.cell == cells[i]
+				&& (entry.button || entry.add)) {
 				continue;
 			}
 			entry.gift = gift;
+			entry.cell = cells[i];
 			state->refreshButton(i);
 		}
 		state->chancePermille = chance;
@@ -670,13 +738,22 @@ void AddCraftGiftsList(
 	wrap->entity()->setTryMakeSimilarLines(true);
 }
 
+[[nodiscard]] bool ShowCraftGiftError(
+		std::shared_ptr<Show> show,
+		not_null<Main::Session*> session,
+		std::shared_ptr<Data::UniqueGift> gift,
+		bool primary) {
+	return ShowCraftLaterError(show, gift)
+		|| (primary && ShowCraftAddressError(show, session, gift));
+}
+
 void ShowSelectGiftBox(
 		not_null<Window::SessionController*> controller,
 		uint64 giftId,
 		Fn<bool(GiftForCraft)> chosen,
 		std::vector<GiftForCraft> selected,
 		Fn<void()> boxClosed,
-		bool firstSlot,
+		Fn<bool()> firstSlot,
 		bool allowResale = true) {
 	struct Entry {
 		Data::SavedStarGift gift;
@@ -713,19 +790,26 @@ void ShowSelectGiftBox(
 
 		using UniqueGiftPtr = std::shared_ptr<Data::UniqueGift>;
 		const auto refused = [=](UniqueGiftPtr gift) {
-			return ShowCraftLaterError(box->uiShow(), gift)
-				|| (firstSlot
-					&& ShowCraftAddressError(
-						box->uiShow(),
-						session,
-						gift));
+			return ShowCraftGiftError(
+				box->uiShow(),
+				session,
+				gift,
+				firstSlot());
 		};
-		const auto choose = [=](UniqueGiftPtr gift) {
-			if (state->closed || refused(gift)) {
+		const auto choose = [=](
+				UniqueGiftPtr gift,
+				StartOnchainCraftDeposit start) {
+			if (state->closed || (!start && refused(gift))) {
 				return false;
 			}
-			const auto result = chosen(GiftForCraft{ .unique = gift });
-			box->closeBox();
+			const auto weak = base::make_weak(box);
+			const auto result = chosen(GiftForCraft{
+				.unique = gift,
+				.start = std::move(start),
+			});
+			if (const auto strong = weak.get()) {
+				strong->closeBox();
+			}
 			return result;
 		};
 		const auto got = crl::guard(box, choose);
@@ -735,7 +819,7 @@ void ShowSelectGiftBox(
 			box->verticalLayout(),
 			state->craft,
 			selected,
-			got);
+			[=](UniqueGiftPtr gift) { got(gift, nullptr); });
 
 		if (ShouldShowResaleGifts(resaleOptions, state->resale)) {
 			AddSubsectionTitle(
@@ -1227,10 +1311,12 @@ void Craft(
 		}
 		*requested = true;
 		ShowSelectGiftBox(controller, giftId, [=](GiftForCraft chosen) {
-			ShowGiftCraftBox(controller, { chosen }, false);
+			if (!ShowGiftCraftBox(controller, { chosen }, false)) {
+				return false;
+			}
 			closeCurrent();
 			return true;
-		}, {}, [=] { *requested = false; }, true);
+		}, {}, [=] { *requested = false; }, [] { return true; });
 	};
 	StartCraftAnimation(
 		box,
@@ -1353,10 +1439,57 @@ void MakeCraftContent(
 
 		int requestingIndex = -1;
 		bool crafting = false;
+		bool closing = false;
 	};
 	const auto session = &controller->session();
 	const auto giftId = gifts.front().unique->initialGiftId;
 	const auto state = box->lifetime().make_state<State>();
+
+	box->boxClosing() | rpl::on_next([=] {
+		state->closing = true;
+	}, box->lifetime());
+
+	const auto erase = [=](int index) {
+		auto copy = state->chosen.current();
+		copy.erase(begin(copy) + index);
+		if (state->requestingIndex > index) {
+			--state->requestingIndex;
+		}
+		state->chosen = std::move(copy);
+	};
+	const auto settle = [=](
+			const QString &slug,
+			std::shared_ptr<Data::UniqueGift> unique) {
+		auto copy = state->chosen.current();
+		const auto i = ranges::find_if(copy, [&](const GiftForCraft &gift) {
+			return gift.purchasing() && (gift.slugId() == slug);
+		});
+		if (i == end(copy)) {
+			return false;
+		}
+		const auto index = int(i - begin(copy));
+		const auto refused = !unique
+			|| ShowCraftGiftError(box->uiShow(), session, unique, !index);
+		if (!refused) {
+			*i = GiftForCraft{
+				.unique = std::move(unique),
+				.corner = i->corner,
+			};
+			state->chosen = std::move(copy);
+			return true;
+		} else if (copy.size() == 1) {
+			box->closeBox();
+		} else {
+			erase(index);
+		}
+		return false;
+	};
+	const auto adopt = [=](const GiftForCraft &gift) {
+		const auto slug = gift.slugId();
+		gift.start(box, [=](std::shared_ptr<Data::UniqueGift> unique) {
+			return settle(slug, std::move(unique));
+		});
+	};
 
 	const auto auctions = &controller->session().giftAuctions();
 	auto attributes = auctions->attributes(giftId).value_or(
@@ -1381,6 +1514,11 @@ void MakeCraftContent(
 
 	const auto giftName = gifts.front().unique->title;
 	state->chosen = std::move(gifts);
+	for (const auto &gift : state->chosen.current()) {
+		if (gift.purchasing()) {
+			adopt(gift);
+		}
+	}
 	for (auto i = 0; i != int(state->chosen.current().size()); ++i) {
 		state->craftState->covers[i].shown = true;
 	}
@@ -1430,16 +1568,21 @@ void MakeCraftContent(
 	state->grabCraftingView = std::move(crafting.grabForAnimation);
 	raw->add(std::move(crafting.widget));
 	std::move(crafting.removeRequests) | rpl::on_next([=](int index) {
-		auto chosen = state->chosen.current();
-		if (index < chosen.size()) {
-			chosen.erase(begin(chosen) + index);
-			state->chosen = std::move(chosen);
+		if (index < state->chosen.current().size()) {
+			erase(index);
 		}
 	}, raw->lifetime());
 
 	std::move(
 		crafting.editRequests
 	) | rpl::on_next([=](int index) {
+		if (HasPurchasing(state->chosen.current())) {
+			box->uiShow()->showToast({
+				.text = tr::lng_gift_craft_purchasing(tr::now, tr::marked),
+				.icon = &st::peerQrToastTimer,
+			});
+			return;
+		}
 		const auto guard = base::make_weak(raw);
 		if (state->requestingIndex >= 0) {
 			state->requestingIndex = index;
@@ -1447,16 +1590,30 @@ void MakeCraftContent(
 		}
 		state->requestingIndex = index;
 		const auto callback = [=](GiftForCraft chosen) {
+			const auto target = state->requestingIndex;
 			auto copy = state->chosen.current();
-			if (state->requestingIndex < copy.size()) {
-				copy[state->requestingIndex] = chosen;
+			if (state->crafting || state->closing) {
+				return false;
+			} else if (chosen.purchasing()) {
+				chosen.corner = CraftCells(copy)[target];
+			}
+			for (auto &gift : copy) {
+				gift.corner = -1;
+			}
+			if (target < copy.size()) {
+				copy[target] = chosen;
 			} else {
 				copy.push_back(chosen);
 			}
 			state->chosen = std::move(copy);
+			if (chosen.purchasing()) {
+				adopt(chosen);
+			}
 			return true;
 		};
-		const auto first = (state->requestingIndex == 0);
+		const auto first = crl::guard(raw, [=] {
+			return (state->requestingIndex == 0);
+		});
 		ShowSelectGiftBox(
 			controller,
 			giftId,
@@ -1541,7 +1698,16 @@ void MakeCraftContent(
 			return;
 		}
 		const auto &gifts = state->chosen.current();
-		if (!gifts.empty()
+		if (HasPurchasing(gifts)) {
+			box->uiShow()->showToast({
+				.title = tr::lng_gift_craft_confirming_title(tr::now),
+				.text = tr::lng_gift_craft_confirming_about(
+					tr::now,
+					tr::marked),
+				.icon = &st::peerQrToastTimer,
+			});
+			return;
+		} else if (!gifts.empty()
 			&& ShowCraftAddressError(
 				box->uiShow(),
 				&controller->session(),
@@ -1613,7 +1779,7 @@ void MakeCraftContent(
 	};
 	button->setClickedCallback(startCrafting);
 
-	SetButtonTwoLabels(
+	const auto buttonTitle = SetButtonTwoLabels(
 		button,
 		st::giftBox.button.textTop,
 		tr::lng_gift_craft_button(
@@ -1626,6 +1792,10 @@ void MakeCraftContent(
 			tr::marked),
 		st::resaleButtonTitle,
 		st::resaleButtonSubtitle);
+	state->chosen.value(
+	) | rpl::map(HasPurchasing) | rpl::on_next([=](bool purchasing) {
+		buttonTitle->setOpacity(purchasing ? kPurchasingTitleOpacity : 1.);
+	}, buttonTitle->lifetime());
 
 	raw->widthValue() | rpl::on_next([=](int width) {
 		const auto padding = st::craftBoxButtonPadding;
@@ -1638,11 +1808,11 @@ void MakeCraftContent(
 	}
 }
 
-void ShowGiftCraftBox(
+base::weak_qptr<BoxContent> ShowGiftCraftBox(
 		not_null<Window::SessionController*> controller,
 		std::vector<GiftForCraft> gifts,
 		bool autoStartCraft) {
-	controller->show(Box([=](not_null<GenericBox*> box) {
+	return controller->show(Box([=](not_null<GenericBox*> box) {
 		box->setStyle(st::giftCraftBox);
 		box->setWidth(st::boxWideWidth);
 		box->setNoContentMargin(true);
@@ -1692,7 +1862,7 @@ void StartCraftFrom(
 		crl::guard(controller, withPrimary),
 		{ initial },
 		[] {},
-		true,
+		[] { return true; },
 		false);
 }
 
