@@ -350,6 +350,10 @@ bool Account::publishSecretChatDeletions(
 				return saved.request.token == op.request.token;
 			});
 		});
+		auto targetCount = size_t(0);
+		for (const auto &op : state.operations) {
+			targetCount += op.request.targets.size();
+		}
 		for (auto &saved : *stored) {
 			const auto &request = saved.request;
 			const auto existing = ranges::find(
@@ -359,6 +363,11 @@ bool Account::publishSecretChatDeletions(
 					return op.request.token;
 				});
 			if (existing == state.operations.end()) {
+				if (state.operations.size() >= 4096
+					|| targetCount + request.targets.size() > 262144) {
+					return false;
+				}
+				targetCount += request.targets.size();
 				state.operations.push_back(std::move(saved));
 			} else if (existing->request != request) {
 				return false;
