@@ -56,7 +56,7 @@ bool ShredSecretChatRecordKeys(
 	auto kept = base::flat_map<int64, QByteArray>();
 	kept.reserve(keys.size());
 	for (auto &[msgId, key] : keys) {
-		if (removed.contains(msgId)) {
+		if (compacted && removed.contains(msgId)) {
 			SecretChats::WipeAndClear(key);
 		} else {
 			kept.emplace(msgId, std::move(key));

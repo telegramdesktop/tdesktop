@@ -1622,6 +1622,7 @@ bool SecretChatLog::compact(
 	_file.close();
 	_opened = false;
 	auto swapped = false;
+	auto renameDurable = false;
 	if (File::Move(ready, _path)) {
 		swapped = true;
 		++_swapCount;
@@ -1632,12 +1633,14 @@ bool SecretChatLog::compact(
 			*written = std::move(pending);
 		}
 		_locationsChanged = true;
-		(void)SyncDirectoryToDisk(_path);
-		if (!rewriteCatalog(catalog)) {
+		const auto directorySynced = SyncDirectoryToDisk(_path);
+		const auto catalogRewritten = rewriteCatalog(catalog);
+		if (!catalogRewritten) {
 			LOG(("SecretChats Error: could not rewrite the "
 				"catalog of '%1'."
 				).arg(_path));
 		}
+		renameDurable = directorySynced || catalogRewritten;
 	} else {
 		LOG(("SecretChats Error: could not swap history log '%1'."
 			).arg(_path));
@@ -1649,7 +1652,7 @@ bool SecretChatLog::compact(
 	if (!swapped) {
 		QFile::remove(ready);
 	}
-	return swapped;
+	return renameDurable;
 }
 
 bool SecretChatLog::compactFromDisk(bool force) {
