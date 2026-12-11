@@ -820,6 +820,8 @@ bool ApplyStateKeys(ChatState &state, const QByteArray &serialized) {
 	if (stream.status() != QDataStream::Ok
 		|| (!key.isEmpty() && key.size() != kKeySize)
 		|| (!keyHash.isEmpty() && keyHash.size() != kKeyHashSize)
+		|| (!dhPrime.isEmpty() && dhPrime.size() != kKeySize)
+		|| (!dhPrime.isEmpty() && (dhG < 2 || dhG > 7))
 		|| (!exponent.isEmpty() && exponent.size() != kKeySize)
 		|| (!oldKey.isEmpty() && oldKey.size() != kKeySize)
 		|| (!rekeyExponent.isEmpty()

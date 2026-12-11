@@ -89,7 +89,12 @@ void Chat::prepareRekey(
 	prepared->prime = _state.dhPrime;
 	prepared->g = _state.dhG;
 	prepared->version = _state.dhVersion;
-	if (prepared->prime.isEmpty()) {
+	if (prepared->prime.size() != kKeySize
+		|| prepared->g < 2
+		|| prepared->g > 7
+		|| !MTP::IsPrimeAndGood(
+			bytes::make_span(prepared->prime),
+			prepared->g)) {
 		prepared->prime = QByteArray(
 			reinterpret_cast<const char*>(config.p.data()),
 			config.p.size());
