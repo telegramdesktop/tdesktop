@@ -1,12 +1,17 @@
 #pragma once
 
-#include "storage/details/storage_secret_chat_log.h"
+#include "base/basic_types.h"
+
+#include <QtCore/QString>
+#include <memory>
 
 namespace SecretChats {
 
-struct HistoryRecord;
-
-[[nodiscard]] Storage::details::SecretChatLogLocation HistoryPayloadLocation(
-	const HistoryRecord &record);
+struct RecordPreview {
+	bool valid = false;
+	TimeId date = 0;
+	bool out = false;
+	QString text;
+};
 
 } // namespace SecretChats

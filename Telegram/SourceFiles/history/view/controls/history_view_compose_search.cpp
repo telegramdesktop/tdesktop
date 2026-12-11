@@ -271,19 +271,29 @@ void ListController::addItems(gsl::span<const FullMsgId> ids, bool clear) {
 	const auto chat = secret
 		? owner.session().secretChats().chatByRawId(secret->rawId())
 		: nullptr;
+	auto previews = std::vector<SecretChats::Chat::RecordPreview>();
+	if (_secret && chat) {
+		auto msgIds = std::vector<MsgId>();
+		msgIds.reserve(ids.size());
+		for (const auto &id : ids) {
+			msgIds.push_back(id.msg);
+		}
+		previews = chat->recordPreviews(msgIds);
+	}
+	auto position = 0;
 	for (const auto &id : ids) {
 		if (_secret && chat) {
-			const auto record = chat->recordHead(id.msg);
-			if (record && chat->recordAccessible(id.msg)) {
-				const auto text = chat->recordText(id.msg);
+			const auto &preview = previews[position];
+			if (preview.valid) {
 				auto row = std::make_unique<SecretSearchRecordRow>(
 					_history->peer,
-					MsgId(record->msgId),
-					text.isEmpty() ? u"[media]"_q : text,
-					record->date,
-					record->out);
+					MsgId(id.msg.bare),
+					preview.text.isEmpty() ? u"[media]"_q : preview.text,
+					preview.date,
+					preview.out);
 				delegate()->peerListAppendRow(std::move(row));
 			}
+			++position;
 			continue;
 		}
 		if (const auto item = owner.message(id)) {

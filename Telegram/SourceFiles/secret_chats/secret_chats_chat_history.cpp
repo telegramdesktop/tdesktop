@@ -20,15 +20,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_account.h"
 
 namespace SecretChats {
-
-Storage::details::SecretChatLogLocation HistoryPayloadLocation(
-		const HistoryRecord &record) {
-	return {
-		.offset = record.payloadOffset,
-		.seq = record.payloadSeq,
-		.mac = record.payloadMac,
-	};
-}
 namespace {
 
 #ifdef TDESKTOP_EXTERNAL_TEST_HOOKS
@@ -152,7 +143,11 @@ void Chat::ensureExpiredMediaFiles(const std::vector<int> &indexes) {
 		}
 		requests.push_back({
 			record.msgId,
-			HistoryPayloadLocation(record),
+			{
+				.offset = record.payloadOffset,
+				.seq = record.payloadSeq,
+				.mac = record.payloadMac,
+			},
 		});
 		wanted.push_back(index);
 	}
@@ -227,7 +222,11 @@ void Chat::ensurePayloadsAt(
 		}
 		requests.push_back({
 			record.msgId,
-			HistoryPayloadLocation(record),
+			{
+				.offset = record.payloadOffset,
+				.seq = record.payloadSeq,
+				.mac = record.payloadMac,
+			},
 		});
 		wanted.push_back(index);
 		if (int(requests.size()) == kBatch && !flush()) {
@@ -527,51 +526,103 @@ void Chat::unloadAllPayloadsForTest() {
 	_allHeadsForTest = false;
 }
 
-QString Chat::recordText(MsgId msgId) {
-	const auto cached = cachedHead(msgId.bare);
-	if (cached && ExpiredAt(cached->destroyAt, base::unixtime::now())) {
-		WipeRecordPayload(*cached);
-		return {};
-	} else if (cached && cached->payloadLoaded) {
-		return cached->text;
-	}
-	auto record = cached
-		? std::make_optional(*cached)
-		: readHead(msgId.bare);
-	if (!record) {
-		return {};
-	}
-	const auto wipeRecord = gsl::finally([&] { WipeRecord(*record); });
-	if (ExpiredAt(record->destroyAt, base::unixtime::now())) {
-		return {};
-	}
-	auto payloads = _owner->loadHistoryPayloads(id(), {{
-		record->msgId,
-		{
-			.offset = record->payloadOffset,
-			.seq = record->payloadSeq,
-			.mac = record->payloadMac,
-		},
-	}});
-	if (!payloads) {
-		LOG(("SecretChats Error: could not read payloads of chat %1."
-			).arg(_state.rawId));
-		return {};
-	}
-	const auto wipePayloads = gsl::finally([&] {
-		for (auto &payload : *payloads) {
-			WipeAndClear(payload);
+auto Chat::recordPreviews(const std::vector<MsgId> &msgIds)
+-> std::vector<RecordPreview> {
+	struct Pending {
+		int index = 0;
+		HistoryRecord record;
+	};
+	auto result = std::vector<RecordPreview>(msgIds.size());
+	auto pending = std::vector<Pending>();
+	auto duplicates = std::vector<std::pair<int, int>>();
+	const auto now = base::unixtime::now();
+	for (auto i = 0; i != int(msgIds.size()); ++i) {
+		const auto msgId = msgIds[i].bare;
+		if (session().local().secretChatRecordDenied(id(), msgId)) {
+			continue;
 		}
-	});
-	if (ExpiredAt(record->destroyAt, base::unixtime::now())) {
-		return {};
+		const auto cached = cachedHead(msgId);
+		if (cached && ExpiredAt(cached->destroyAt, now)) {
+			continue;
+		} else if (cached && cached->payloadLoaded) {
+			result[i] = {
+				.valid = true,
+				.date = cached->date,
+				.out = cached->out,
+				.text = cached->text,
+			};
+			continue;
+		}
+		auto existing = -1;
+		for (const auto &entry : pending) {
+			if (entry.record.msgId == msgId) {
+				existing = entry.index;
+				break;
+			}
+		}
+		if (existing >= 0) {
+			duplicates.push_back({ i, existing });
+			continue;
+		}
+		auto record = cached
+			? std::make_optional(*cached)
+			: readHead(msgId);
+		if (!record || ExpiredAt(record->destroyAt, now)) {
+			continue;
+		}
+		pending.push_back({ i, std::move(*record) });
 	}
-	ApplyHistoryPayload(
-		*record,
-		payloads->empty() ? QByteArray() : payloads->front());
-	return ExpiredAt(record->destroyAt, base::unixtime::now())
-		? QString()
-		: std::move(record->text);
+	constexpr auto kBatch = 256;
+	for (auto begin = 0; begin != int(pending.size()); begin += kBatch) {
+		const auto end = std::min(begin + kBatch, int(pending.size()));
+		auto requests = std::vector<std::pair<
+			int64,
+			Storage::details::SecretChatLogLocation>>();
+		requests.reserve(end - begin);
+		for (auto j = begin; j != end; ++j) {
+			const auto &record = pending[j].record;
+			requests.push_back({
+				record.msgId,
+				{
+					.offset = record.payloadOffset,
+					.seq = record.payloadSeq,
+					.mac = record.payloadMac,
+				},
+			});
+		}
+		auto payloads = _owner->loadHistoryPayloads(id(), requests);
+		if (!payloads) {
+			LOG(("SecretChats Error: could not read payloads of chat %1."
+				).arg(_state.rawId));
+		}
+		for (auto j = begin; j != end; ++j) {
+			auto &entry = pending[j];
+			auto &preview = result[entry.index];
+			preview.valid = true;
+			preview.date = entry.record.date;
+			preview.out = entry.record.out;
+			if (payloads && !ExpiredAt(entry.record.destroyAt, now)) {
+				ApplyHistoryPayload(
+					entry.record,
+					(j - begin < int(payloads->size()))
+						? payloads->at(j - begin)
+						: QByteArray());
+				preview.text = ExpiredAt(entry.record.destroyAt, now)
+					? QString()
+					: std::move(entry.record.text);
+			}
+			WipeRecord(entry.record);
+		}
+		if (payloads) {
+			for (auto &payload : *payloads) {
+				WipeAndClear(payload);
+			}
+		}
+	}
+	for (const auto &[index, source] : duplicates) {
+		result[index] = result[source];
+	}
+	return result;
 }
 
 } // namespace SecretChats

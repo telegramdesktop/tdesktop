@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/weak_ptr.h"
 #include "data/data_messages.h"
 #include "mtproto/sender.h"
+#include "secret_chats/secret_chats_chat_history.h"
 #include "secret_chats/secret_chats_chat_media.h"
 #include "secret_chats/secret_chats_chat_window.h"
 #include "secret_chats/secret_chats_deletion.h"
@@ -143,11 +144,10 @@ public:
 	}
 	[[nodiscard]] int totalHistoryCount() const;
 	[[nodiscard]] bool recordMatches(int64 msgId, uint64 randomId) const;
-	[[nodiscard]] QString recordText(MsgId msgId);
+	using RecordPreview = SecretChats::RecordPreview;
+	[[nodiscard]] std::vector<RecordPreview> recordPreviews(
+		const std::vector<MsgId> &msgIds);
 	[[nodiscard]] bool recordAccessible(MsgId msgId) const;
-	[[nodiscard]] std::optional<HistoryRecord> recordHead(MsgId msgId) const {
-		return readHead(msgId.bare);
-	}
 	[[nodiscard]] std::optional<FileSecret> readFileSecret(
 		Storage::details::DeletionTarget target,
 		uint64 remoteId) const;
