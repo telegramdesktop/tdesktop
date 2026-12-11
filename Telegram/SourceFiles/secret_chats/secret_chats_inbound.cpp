@@ -92,6 +92,10 @@ void Instance::drainPendingMessages() {
 		}
 		_pendingMessages.erase(_pendingMessages.begin());
 	}
+	if (!flushSecretChatsQts() && !_inboundStorageRefused) {
+		_inboundStorageRefused = true;
+		scheduleDeletionRetry();
+	}
 	if (_pendingMessages.empty()) {
 		_qtsGapTimer.cancel();
 	}
@@ -299,10 +303,12 @@ InboundAdmission Instance::processMessage(
 bool Instance::advanceQts(
 	int32 qts,
 		const QVector<MTPEncryptedMessage> &deferred,
-		const base::flat_set<SecretChatId> &deferredChats) {
-	const auto saved = deferred.empty()
+		const base::flat_set<SecretChatId> &deferredChats,
+		bool persistQts) {
+	const auto saved = !persistQts
+		|| (deferred.empty()
 		? _session->local().writeSecretChatsQts(qts)
-		: saveDeferredInbound(deferred, qts, deferredChats);
+		: saveDeferredInbound(deferred, qts, deferredChats));
 	if (!saved) {
 		return false;
 	}
@@ -313,11 +319,16 @@ bool Instance::advanceQts(
 	return true;
 }
 
+bool Instance::flushSecretChatsQts() {
+	return _qts <= _session->local().secretChatsQts()
+		|| _session->local().writeSecretChatsQts(_qts);
+}
+
 bool Instance::admitLiveMessage(
 	const MTPEncryptedMessage &message,
 	int32 qts) {
 	switch (processMessage(message)) {
-	case InboundAdmission::Accepted: return advanceQts(qts);
+	case InboundAdmission::Accepted: return advanceQts(qts, {}, {}, false);
 	case InboundAdmission::Defer:
 		return advanceQts(
 			qts,
@@ -542,6 +553,10 @@ void Instance::checkQtsGap() {
 
 void Instance::sendReceivedQueue() {
 	if (_qts < 0 || _qts == _ackedQts) {
+		return;
+	}
+	if (!flushSecretChatsQts()) {
+		_receivedQueueTimer.callOnce(kReceivedQueueDelay);
 		return;
 	}
 	_ackedQts = _qts;

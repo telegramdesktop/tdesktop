@@ -247,7 +247,9 @@ private:
 	[[nodiscard]] bool advanceQts(
 		int32 qts,
 		const QVector<MTPEncryptedMessage> &deferred = {},
-		const base::flat_set<SecretChatId> &deferredChats = {});
+		const base::flat_set<SecretChatId> &deferredChats = {},
+		bool persistQts = true);
+	[[nodiscard]] bool flushSecretChatsQts();
 	void replayDeferredInbound(SecretChatId id);
 	void replayDeferredInbound(SecretChatId id, int &budget, bool &advanced);
 	void scheduleDeferredInboundReplay(SecretChatId id);

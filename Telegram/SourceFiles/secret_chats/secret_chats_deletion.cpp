@@ -229,6 +229,9 @@ bool Instance::retryRefusedInbound() {
 		advanced = true;
 		++admitted;
 	}
+	if (advanced && !flushSecretChatsQts()) {
+		_inboundStorageRefused = true;
+	}
 	if (!_pendingMessages.empty()
 		&& !_inboundStorageRefused
 		&& _qts >= 0
