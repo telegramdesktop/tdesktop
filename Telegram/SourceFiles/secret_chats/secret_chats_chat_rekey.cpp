@@ -37,13 +37,14 @@ void Chat::initiateRekey() {
 		return;
 	}
 	_rekeyConfigPending = true;
+	const auto generation = _rekeyConfigGeneration;
 	const auto owner = _owner;
 	const auto rawId = _state.rawId;
 	owner->withDhConfig(
 		[=](
 			const DhConfig &config, bytes::const_span random) {
 		if (const auto chat = owner->chatByRawId(rawId)) {
-			chat->continueRekeyInitiation(config, random);
+			chat->continueRekeyInitiation(config, random, generation);
 		}
 	},
 		[=](const QString &error) {
@@ -54,10 +55,12 @@ void Chat::initiateRekey() {
 				rawId
 			).arg(error));
 		if (const auto chat = owner->chatByRawId(rawId)) {
-			chat->_rekeyConfigPending = false;
-			if (chat->_state.state == State::Ready
-				&& chat->_state.rekeyState == RekeyState::Accepting) {
-				chat->continueRekeyAccept();
+			if (generation == chat->_rekeyConfigGeneration) {
+				chat->_rekeyConfigPending = false;
+				if (chat->_state.state == State::Ready
+					&& chat->_state.rekeyState == RekeyState::Accepting) {
+					chat->continueRekeyAccept();
+				}
 			}
 		}
 	});
@@ -65,14 +68,28 @@ void Chat::initiateRekey() {
 
 void Chat::continueRekeyInitiation(
 		const DhConfig &config,
-		bytes::const_span random) {
+		bytes::const_span random,
+		uint64 generation) {
+	if (generation != _rekeyConfigGeneration) {
+		return;
+	}
 	if (_state.rekeyState == RekeyState::Accepting) {
-		acceptRekeyWith(config, random);
+		acceptRekeyWith(config, random, generation);
 		return;
 	}
 	_rekeyConfigPending = false;
 	if (_state.state != State::Ready
-		|| _state.rekeyState != RekeyState::None) {
+		|| _state.rekeyState != RekeyState::None
+		|| !_state.oldKey.isEmpty()
+		|| !(_state.hisLayer >= kRekeyMinLayer)) {
+		return;
+	}
+	const auto used = _state.keyOutCount + _state.keyInCount;
+	const auto age = base::unixtime::now() - _state.keyCreatedAt;
+	const auto due = (_state.keyOutCount > 0
+			&& (used > kRekeyAfterUses || age > kRekeyAfterAge))
+		|| (_state.keyInCount >= kRekeyInboundFallback);
+	if (!due) {
 		return;
 	}
 	prepareRekey(config, random);
@@ -435,13 +452,14 @@ void Chat::continueRekeyAccept() {
 		return;
 	}
 	_rekeyConfigPending = true;
+	const auto generation = _rekeyConfigGeneration;
 	const auto owner = _owner;
 	const auto rawId = _state.rawId;
 	owner->withDhConfig(
 		[=](
 			const DhConfig &config, bytes::const_span random) {
 		if (const auto chat = owner->chatByRawId(rawId)) {
-			chat->acceptRekeyWith(config, random);
+			chat->acceptRekeyWith(config, random, generation);
 		}
 	},
 		[=](const QString &error) {
@@ -452,7 +470,9 @@ void Chat::continueRekeyAccept() {
 				rawId
 			).arg(error));
 		if (const auto chat = owner->chatByRawId(rawId)) {
-			chat->retryRekeyConfig();
+			if (generation == chat->_rekeyConfigGeneration) {
+				chat->retryRekeyConfig();
+			}
 		}
 	});
 }
@@ -467,10 +487,11 @@ void Chat::retryRekeyConfig() {
 		_rekeyConfigRetrySeconds * 2,
 		1,
 		30);
+	const auto generation = _rekeyConfigGeneration;
 	base::call_delayed(
 		_rekeyConfigRetrySeconds * 1000,
-		[weak = base::make_weak(this)] {
-			if (!weak) {
+		[weak = base::make_weak(this), generation] {
+			if (!weak || generation != weak->_rekeyConfigGeneration) {
 				return;
 			}
 			weak->_rekeyConfigPending = false;
@@ -481,7 +502,13 @@ void Chat::retryRekeyConfig() {
 		});
 }
 
-void Chat::acceptRekeyWith(const DhConfig &config, bytes::const_span random) {
+void Chat::acceptRekeyWith(
+		const DhConfig &config,
+		bytes::const_span random,
+		uint64 generation) {
+	if (generation != _rekeyConfigGeneration) {
+		return;
+	}
 	_rekeyConfigRetrySeconds = 0;
 	_rekeyConfigPending = false;
 	if (_state.state != State::Ready
@@ -526,7 +553,9 @@ void Chat::maybeSendNoop() {
 
 void Chat::clearRekey() {
 	afterProtocolCommit([this] { _preparedRekey.reset(); });
+	_rekeyConfigPending = false;
 	_rekeyConfigRetrySeconds = 0;
+	++_rekeyConfigGeneration;
 	_state.rekeyState = RekeyState::None;
 	_state.rekeyExchangeId = 0;
 	WipeAndClear(_state.rekeyExponent);

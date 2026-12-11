@@ -223,7 +223,8 @@ private:
 	void maybeRekey();
 	void continueRekeyInitiation(
 		const DhConfig &config,
-		bytes::const_span random);
+		bytes::const_span random,
+		uint64 generation);
 	struct PreparedRekey {
 		~PreparedRekey() {
 			WipeAndClear(secret);
@@ -253,7 +254,8 @@ private:
 	void retryRekeyConfig();
 	void acceptRekeyWith(
 		const DhConfig &config,
-		bytes::const_span random);
+		bytes::const_span random,
+		uint64 generation);
 	void applyRekeyCommit(int64 exchangeId, uint64 fingerprint);
 	void maybeSendNoop();
 	void abortRekey(const QString &reason);
@@ -475,6 +477,7 @@ private:
 	SecretChatData *_peer = nullptr;
 	std::unique_ptr<PreparedRekey> _preparedRekey;
 	bool _rekeyConfigPending = false;
+	uint64 _rekeyConfigGeneration = 0;
 	int _rekeyConfigRetrySeconds = 0;
 	struct PendingDiscard {
 		bool deleteHistory = false;
