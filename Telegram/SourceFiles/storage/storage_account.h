@@ -292,8 +292,9 @@ public:
 		-> std::optional<
 			std::vector<
 			details::SecretChatDatabase::Record>>;
-	[[nodiscard]] bool removeDeferredSecretMessage(
-		SecretChatId id, int64 row, uint64 randomId);
+	[[nodiscard]] bool removeDeferredSecretMessages(
+		SecretChatId id,
+		const std::vector<std::pair<int64, uint64>> &rows);
 	[[nodiscard]] bool clearDeferredSecretMessages(SecretChatId id);
 
 	[[nodiscard]] bool hasSecretChatDatabase();

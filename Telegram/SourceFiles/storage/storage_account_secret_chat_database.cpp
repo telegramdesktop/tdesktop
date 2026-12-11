@@ -219,10 +219,19 @@ auto Account::deferredSecretMessages(SecretChatId id, int limit)
 	return db ? db->deferredInbound(id.bare, limit) : std::nullopt;
 }
 
-bool Account::removeDeferredSecretMessage(
-		SecretChatId id, int64 row, uint64 randomId) {
+bool Account::removeDeferredSecretMessages(
+		SecretChatId id,
+		const std::vector<std::pair<int64, uint64>> &rows) {
 	const auto db = secretChatDatabase();
-	return db && db->removeDeferredInbound(id.bare, row, randomId);
+	return db
+		&& db->transaction([&] {
+		for (const auto &row : rows) {
+			if (!db->removeDeferredInbound(id.bare, row.first, row.second)) {
+				return false;
+			}
+		}
+		return true;
+	});
 }
 
 bool Account::clearDeferredSecretMessages(SecretChatId id) {

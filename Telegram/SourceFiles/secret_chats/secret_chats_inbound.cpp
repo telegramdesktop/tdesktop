@@ -443,6 +443,11 @@ void Instance::replayDeferredInbound(
 		return;
 	}
 	scheduleDeferredInboundReplay(id);
+	auto delivered = std::vector<std::pair<int64, uint64>>();
+	const auto flushDelivered = [&] {
+		return delivered.empty()
+			|| local.removeDeferredSecretMessages(id, delivered);
+	};
 	auto keptUnknownKey = false;
 	for (const auto &row : *rows) {
 		if (row.value.isEmpty()
@@ -451,6 +456,7 @@ void Instance::replayDeferredInbound(
 				("SecretChats Error: invalid deferred "
 					"message in chat %1.")
 					.arg(id.bare));
+			flushDelivered();
 			return;
 		}
 		const auto primes = PrimesView(row.value);
@@ -468,6 +474,7 @@ void Instance::replayDeferredInbound(
 				("SecretChats Error: invalid deferred "
 					"message in chat %1.")
 					.arg(id.bare));
+			flushDelivered();
 			return;
 		}
 		if (budget <= 0) {
@@ -481,14 +488,15 @@ void Instance::replayDeferredInbound(
 			keptUnknownKey = true;
 			continue;
 		}
-		if (admission != InboundAdmission::Accepted
-			|| !local.removeDeferredSecretMessage(
-				id,
-				row.id,
-				random)) {
+		if (admission != InboundAdmission::Accepted) {
+			flushDelivered();
 			return;
 		}
+		delivered.push_back({ row.id, random });
 		advanced = true;
+	}
+	if (!flushDelivered()) {
+		return;
 	}
 	if (keptUnknownKey) {
 		_deferredInboundRetry.remove(id);
