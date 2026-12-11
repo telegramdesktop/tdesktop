@@ -218,22 +218,20 @@ Data::MessagesSlice Chat::materializeAround(
 	}
 	_materializing = true;
 	const auto defer = gsl::finally([&] { _materializing = false; });
-	const auto fullCount = session().local().countSecretChatHeads(id(), {});
 	auto result = Data::MessagesSlice();
-	if (!fullCount) {
+	const auto tail = queryHeads({ .limit = 1, .newestFirst = true });
+	if (!tail) {
 		return result;
 	}
-	result.fullCount = *fullCount;
-	if (!*fullCount) {
-		result.skippedBefore = result.skippedAfter = 0;
+	if (tail->empty()) {
+		result.fullCount = result.skippedBefore = result.skippedAfter = 0;
 		return _lastSlice = result;
 	}
-	const auto tail = queryHeads({ .limit = 1, .newestFirst = true });
 	const auto nearest = queryHeads({
 		.first = std::max<int64>(around.bare, 1),
 		.limit = 1,
 	});
-	if (!tail || tail->empty() || !nearest) {
+	if (!nearest) {
 		return result;
 	}
 	const auto anchor = nearest->empty() ? tail->front().msgId
@@ -257,10 +255,11 @@ Data::MessagesSlice Chat::materializeAround(
 	std::reverse(begin(*older), end(*older));
 	const auto anchorIndex = int(older->size());
 	older->insert(end(*older), begin(*newer), end(*newer));
-	const auto rank = session().local().countSecretChatHeads(
-		id(),
-		{ .last = older->front().msgId - 1 });
-	if (!rank || *rank + int(older->size()) > *fullCount) {
+	const auto beforePage = queryHeads({
+		.last = older->front().msgId - 1,
+		.limit = 1,
+	});
+	if (!beforePage) {
 		return result;
 	}
 	const auto pageSize = int(older->size());
@@ -300,10 +299,15 @@ Data::MessagesSlice Chat::materializeAround(
 	if (tail->front().msgId > desired.back().msgId) {
 		desired.push_back(tail->front());
 	}
+	const auto unreadCount = history()->unreadCountKnown()
+		? std::optional(history()->unreadCount())
+		: std::nullopt;
 	history()->setUnreadCountSuppressed(true);
 	const auto restoreUnread = gsl::finally([&] {
 		history()->setUnreadCountSuppressed(false);
-		applyHistoryCounts();
+		if (unreadCount) {
+			history()->setUnreadCount(*unreadCount);
+		}
 	});
 	syncMaterializedHeads(desired);
 	_windowLo = recordIndexByMsgId(MsgId(desired.front().msgId));
@@ -341,8 +345,17 @@ Data::MessagesSlice Chat::materializeAround(
 			result.ids.emplace_back(_peer->id, MsgId((*older)[i].msgId));
 		}
 	}
-	result.skippedBefore = *rank + start;
-	result.skippedAfter = *fullCount - *rank - stop;
+	result.skippedBefore = beforePage->empty()
+		? std::optional(start)
+		: std::nullopt;
+	if (tail->front().msgId <= older->back().msgId) {
+		result.skippedAfter = pageSize - stop;
+	}
+	if (result.skippedBefore && result.skippedAfter) {
+		result.fullCount = *result.skippedBefore
+			+ (stop - start)
+			+ *result.skippedAfter;
+	}
 	return _lastSlice = std::move(result);
 }
 
