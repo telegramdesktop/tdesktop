@@ -503,6 +503,12 @@ private:
 	bool _dematerializing = false;
 	int _windowLo = -1;
 	int _windowHi = -1;
+	int64 _evictBoundMsgId = 0;
+	int64 _evictFrontMsgId = 0;
+	int64 _evictWindowLoMsgId = 0;
+	int64 _evictWindowHiMsgId = 0;
+	bool _evictValid = false;
+	base::flat_set<int64> _evictSending;
 	bool _materializing = false;
 	bool _replacingHistoryWindow = false;
 	base::Timer _ttlTimer;

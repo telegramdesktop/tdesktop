@@ -376,6 +376,7 @@ int Chat::cacheHead(HistoryRecord record) {
 			_randomIdToMsgId[record.randomId] = record.msgId;
 		}
 		_history.insert(i, std::move(record));
+		_evictValid = false;
 		if (_windowLo >= 0 && index <= _windowLo) {
 			++_windowLo;
 			++_windowHi;

@@ -109,31 +109,114 @@ void Chat::registerArrivedIndex(int index) {
 	if (_materializing || _dematerializing) {
 		return;
 	}
+	auto extended = false;
 	if (_windowHi == index - 1
 		&& _windowLo >= 0
 		&& kMaterializedWindowCap > _windowHi - _windowLo + 1) {
 		_windowHi = index;
+		extended = true;
 	}
-	const auto tail = int(_history.size()) - kMaterializedSuffixCap;
+	const auto windowMsgId = [this](int at) -> int64 {
+		return (at >= 0 && int(_history.size()) > at)
+			? _history[at].msgId
+			: LLONG_MIN;
+	};
+	if (_evictValid && extended) {
+		_evictWindowHiMsgId = windowMsgId(_windowHi);
+	}
+	const auto historySize = int(_history.size());
+	const auto tail = historySize - kMaterializedSuffixCap;
+	const auto boundMsgId = historySize == 0
+		? LLONG_MAX
+		: (tail >= 0 ? _history[tail].msgId : _history.front().msgId);
+	const auto frontMsgId = historySize == 0
+		? LLONG_MIN
+		: _history.front().msgId;
+	if (_evictValid
+		&& (frontMsgId != _evictFrontMsgId
+			|| windowMsgId(_windowLo) != _evictWindowLoMsgId
+			|| windowMsgId(_windowHi) != _evictWindowHiMsgId)) {
+		_evictValid = false;
+	}
 	const auto wasDematerializing = _dematerializing;
 	_dematerializing = true;
 	_replacingHistoryWindow = true;
-	for (auto i = tail - 1; i >= 0; --i) {
-		if (i >= _windowLo && i <= _windowHi) {
-			continue;
-		}
+	const auto evictAt = [this](int i) {
 		if (const auto item = session().data().message(
 				_peer->id,
 				MsgId(_history[i].msgId))) {
 			if (item->isSending()) {
-				continue;
+				return false;
 			}
 			item->destroy();
 		}
 		_randomIdToMsgId.remove(_history[i].randomId);
 		WipeRecord(_history[i]);
 		eraseRecordAt(i);
+		return true;
+	};
+	if (!_evictValid) {
+		_evictSending.clear();
+		for (auto i = tail - 1; i >= 0; --i) {
+			if (i >= _windowLo && !(i > _windowHi)) {
+				continue;
+			}
+			if (!evictAt(i)) {
+				_evictSending.insert(_history[i].msgId);
+			}
+		}
+	} else {
+		const auto sending = _evictSending;
+		_evictSending.clear();
+		for (const auto msgId : sending) {
+			const auto found = ranges::lower_bound(
+				_history,
+				msgId,
+				ranges::less(),
+				&HistoryRecord::msgId);
+			if (found == end(_history) || found->msgId != msgId) {
+				continue;
+			}
+			const auto at = int(found - begin(_history));
+			if (at >= tail
+				|| (at >= _windowLo && !(at > _windowHi))) {
+				continue;
+			}
+			if (!evictAt(at)) {
+				_evictSending.insert(msgId);
+			}
+		}
+		const auto segmentEnd = int(ranges::lower_bound(
+			_history,
+			boundMsgId,
+			ranges::less(),
+			&HistoryRecord::msgId)
+			- begin(_history));
+		const auto segmentBegin = int(ranges::lower_bound(
+			_history,
+			_evictBoundMsgId,
+			ranges::less(),
+			&HistoryRecord::msgId)
+			- begin(_history));
+		for (auto i = segmentEnd - 1; i >= segmentBegin; --i) {
+			if (i >= _windowLo && !(i > _windowHi)) {
+				continue;
+			}
+			if (i >= tail) {
+				continue;
+			}
+			if (!evictAt(i)) {
+				_evictSending.insert(_history[i].msgId);
+			}
+		}
 	}
+	_evictBoundMsgId = boundMsgId;
+	_evictFrontMsgId = _history.empty()
+		? LLONG_MIN
+		: _history.front().msgId;
+	_evictWindowLoMsgId = windowMsgId(_windowLo);
+	_evictWindowHiMsgId = windowMsgId(_windowHi);
+	_evictValid = true;
 	_dematerializing = wasDematerializing;
 	_replacingHistoryWindow = false;
 }
@@ -151,6 +234,7 @@ void Chat::syncMaterializedHeads(const std::vector<HistoryRecord> &heads) {
 			return;
 		}
 	}
+	_evictValid = false;
 	auto ids = std::vector<int64>();
 	ids.reserve(heads.size());
 	for (const auto &head : heads) {
