@@ -21,6 +21,7 @@ namespace {
 constexpr auto kMaxPendingStickerSets = 256;
 constexpr auto kMaxPendingCallbacks = 1024;
 constexpr auto kMaxResolveAttempts = 3;
+constexpr auto kMaxRetainedStickerSets = 64;
 
 [[nodiscard]] bool ValidShortName(const QString &name) {
 	return !name.isEmpty()
@@ -102,7 +103,10 @@ void StickerSets::request(StickerSetIdentifier set, Done done) {
 				? (info.vid().v == set.id)
 				: !name.compare(set.shortName, Qt::CaseInsensitive);
 			if (matches) {
-				finish(_session->data().stickers().feedSetFull(data), true);
+				const auto fed
+					= _session->data().stickers().feedSetFull(data);
+				noteRetainedSet(fed);
+				finish(fed, true);
 				return;
 			}
 		}
@@ -156,6 +160,7 @@ DocumentData *StickerSets::resolve(
 		return nullptr;
 	}
 	if (const auto set = cached(shortName)) {
+		noteRetainedSet(set);
 		if (const auto doc = FindSticker(set, id, dcId)) {
 			const auto raw = rawIdFromSecretChatId(chatId);
 			if (const auto chat = _session->secretChats().chatByRawId(raw)) {
@@ -227,6 +232,46 @@ void StickerSets::resolveRequest(
 			data.notifyItemDataChange(item);
 		}
 	});
+}
+
+void StickerSets::noteRetainedSet(Data::StickersSet *set) {
+	if (!set) {
+		return;
+	}
+	const auto id = set->id;
+	for (auto i = _retainedOrder.begin(); i != _retainedOrder.end();) {
+		if (*i == id) {
+			i = _retainedOrder.erase(i);
+		} else {
+			++i;
+		}
+	}
+	_retainedOrder.push_back(id);
+	evictRetainedSets();
+}
+
+void StickerSets::evictRetainedSets() {
+	while (_retainedOrder.size() > kMaxRetainedStickerSets) {
+		const auto id = _retainedOrder.front();
+		_retainedOrder.pop_front();
+		auto &stickers = _session->data().stickers();
+		auto &sets = stickers.setsRef();
+		const auto it = sets.find(id);
+		if (it == sets.end()) {
+			continue;
+		}
+		const auto set = it->second.get();
+		const auto flags = set->flags;
+		if ((flags & (Data::StickersSetFlag::Installed
+			| Data::StickersSetFlag::Featured
+			| Data::StickersSetFlag::Special
+			| Data::StickersSetFlag::Archived
+			| Data::StickersSetFlag::Emoji))
+			|| set->locked > 0) {
+			continue;
+		}
+		sets.erase(it);
+	}
 }
 
 bool StickerSets::refreshFileReference(

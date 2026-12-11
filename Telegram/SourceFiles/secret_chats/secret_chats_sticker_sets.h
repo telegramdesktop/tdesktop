@@ -2,6 +2,7 @@
 
 #include "data/data_types.h"
 #include "mtproto/sender.h"
+#include <deque>
 #include "storage/details/storage_secret_chat_deletion_snapshot.h"
 
 class DocumentData;
@@ -55,12 +56,15 @@ private:
 		SecretChatId chatId,
 		Storage::details::DeletionTarget target,
 		int attempt);
+	void noteRetainedSet(Data::StickersSet *set);
+	void evictRetainedSets();
 
 	const not_null<Main::Session*> _session;
 	MTP::Sender _api;
 	base::flat_map<
 		std::tuple<uint64, uint64, QString>,
 		std::vector<Done>> _pending;
+	std::deque<uint64> _retainedOrder;
 
 };
 
