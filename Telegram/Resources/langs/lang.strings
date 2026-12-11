@@ -5505,7 +5505,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_bot_add_to_menu" = "{bot} asks your permission to be added as an option to your attachment menu so you can access it from any chat.";
 "lng_bot_add_to_menu_done" = "Bot added to the menu.";
 "lng_bot_will_be_added" = "{bot} shortcuts will be added to the attachment menu and the main menu.";
-"lng_bot_side_menu_new" = "NEW";
 "lng_bot_menu_not_supported" = "This bot can't be added to the attachment menu.";
 "lng_bot_menu_button" = "Menu";
 "lng_bot_close_warning_title" = "Warning";
