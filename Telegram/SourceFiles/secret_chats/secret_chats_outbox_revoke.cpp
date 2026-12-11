@@ -227,17 +227,28 @@ Storage::DeletionResult Chat::beginDeletion(
 		Storage::details::PendingDeletion request,
 		bool notifyPeer) {
 	auto result = Storage::DeletionResult();
-	revokeOutgoing([&](const OutboxOp &op) {
-		return ranges::binary_search(
-			request.targets,
-			Storage::details::DeletionTarget{ op.msgId, op.randomId });
-	}, [&](Fn<bool()> rewrite) {
-		result = session().local().beginSecretChatDeletion(
-			std::move(request),
-			notifyPeer,
-			std::move(rewrite));
-		return result.accepted();
-	});
+	auto committed = false;
+	const auto revoked = revokeOutgoing(
+		[&](const OutboxOp &op) {
+			return ranges::binary_search(
+				request.targets,
+				Storage::details::DeletionTarget{ op.msgId, op.randomId });
+		},
+		[&](Fn<bool()> rewrite) {
+			committed = true;
+			result = session().local().beginSecretChatDeletion(
+				std::move(request),
+				notifyPeer,
+				std::move(rewrite));
+			return result.accepted();
+		});
+	if (!revoked
+		&& !committed
+		&& revoked.error() == OutboxError::Invalid) {
+		LOG(("SecretChats Error: unrecoverable deletion in chat %1."
+			).arg(rawId()));
+		result.progress = Storage::DeletionProgress::Invalid;
+	}
 	return result;
 }
 

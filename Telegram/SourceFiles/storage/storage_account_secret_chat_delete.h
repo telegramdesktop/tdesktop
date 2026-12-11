@@ -14,6 +14,7 @@ enum class DeletionProgress {
 	DurablePending,
 	Complete,
 	StorageUnavailable,
+	Invalid,
 };
 
 struct DeletionResult {

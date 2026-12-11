@@ -139,6 +139,11 @@ void Chat::destroyExpiredRecords() {
 		_ttlRefusalRetryAt = 0;
 		_ttlRefusalDelaySeconds = 0;
 	}
+	if (result.progress == Storage::DeletionProgress::Invalid) {
+		_ttlRefusalRetryAt = 0;
+		_ttlRefusalDelaySeconds = 0;
+		return;
+	}
 	if (!result.accepted()) {
 		_ttlRefusalDelaySeconds = _ttlRefusalDelaySeconds
 			? std::min(_ttlRefusalDelaySeconds * 2, 30)
