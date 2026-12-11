@@ -240,6 +240,7 @@ struct HistoryMessageForwarded
 struct HistoryMessageSavedMediaData
 : RuntimeComponent<HistoryMessageSavedMediaData, HistoryItem> {
 	TextWithEntities text;
+	HistoryTranscription transcription;
 	std::unique_ptr<Data::Media> media;
 };
 
@@ -455,6 +456,12 @@ struct HistoryMessageTranslation
 	bool requested = false;
 	bool failed = false;
 	bool used = false;
+};
+
+struct HistoryMessageTranscription
+: RuntimeComponent<HistoryMessageTranscription, HistoryItem> {
+	QString text;
+	std::vector<Data::TranscriptionUnit> units;
 };
 
 struct HistoryMessageReplyMarkup
@@ -1044,6 +1051,14 @@ public:
 
 	std::unique_ptr<HistoryView::TranscribeButton> transcribe;
 	Ui::Text::String transcribeText;
+	bool transcribeCollapsed = false;
+	mutable int transcribeLayoutWidth = 0;
+	mutable int transcribeHeight = 0;
+	mutable int transcribeElidedWidth = 0;
+	mutable int transcribeShowMoreWidth = 0;
+	mutable QString transcribeQuery;
+	mutable Ui::Text::String transcribeExcerpt;
+	mutable int transcribeExcerptFrom = 0;
 	std::unique_ptr<Media::Player::RoundPainter> round;
 
 	mutable std::unique_ptr<Ui::VoiceOnceParticles> once;

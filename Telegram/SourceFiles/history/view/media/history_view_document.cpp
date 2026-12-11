@@ -70,6 +70,7 @@ constexpr auto kTranscribeShrinkScale = 0.82;
 constexpr auto kTranscribeGrowScale = 1.06;
 constexpr auto kTranscribePlatePadding = 0.09;
 constexpr auto kTranscribePlateRadius = 0.22;
+constexpr auto kCollapsedTranscribeLines = 2;
 
 [[nodiscard]] std::vector<Ui::Paint::Blobs::BlobData> VoicePlaybackBlobs() {
 	return {
@@ -178,6 +179,88 @@ constexpr auto kTranscribePlateRadius = 0.22;
 		progress * kTranscribeChangeDuration / kTranscribeSlideDuration,
 		1.);
 	return anim::interpolatedRectF(from, to, anim::easeOutCubic(1., slide));
+}
+
+[[nodiscard]] Ui::Text::GeometryDescriptor CollapsedTranscribeGeometry(
+		int width,
+		int lastLineWidth) {
+	return Ui::Text::SimpleGeometry(
+		width,
+		kCollapsedTranscribeLines,
+		width - lastLineWidth,
+		false);
+}
+
+[[nodiscard]] TranscribeButton *RowTranscribeButton(
+		not_null<const HistoryDocumentVoice*> voice) {
+	return voice->transcribeCollapsed ? nullptr : voice->transcribe.get();
+}
+
+[[nodiscard]] TextSelection FindTranscribeQuery(
+		not_null<const HistoryItem*> item,
+		const Ui::Text::String &text,
+		const QString &query) {
+	const auto saved = item->Get<HistoryMessageTranscription>();
+	return saved
+		? ApplyModificationsFrom(
+			FindSearchQueryHighlight(saved->text, query),
+			text)
+		: TextSelection();
+}
+
+[[nodiscard]] bool TranscribeRangeShown(
+		const Ui::Text::String &text,
+		TextSelection range,
+		int width,
+		int lastLineWidth) {
+	auto elided = false;
+	auto geometry = CollapsedTranscribeGeometry(width, lastLineWidth);
+	geometry.outElided = &elided;
+	const auto dimensions = text.countDimensions(geometry, {
+		.lineWidths = true,
+		.reserve = kCollapsedTranscribeLines,
+	});
+	if (!elided) {
+		const auto &lines = dimensions.lineWidths;
+		return (int(lines.size()) < kCollapsedTranscribeLines)
+			|| (lines.back() <= lastLineWidth);
+	}
+	geometry.outElided = nullptr;
+	// The ellipsis is shaped on the source positions that follow the cut.
+	const auto after = int(range.to) + int(Ui::kQEllipsis.size()) - 1;
+	const auto letters = text.countLetterRects(
+		{ uint16(after), std::numeric_limits<uint16>::max() },
+		{
+			.geometry = std::move(geometry),
+			.clip = QRect(0, 0, width, dimensions.height),
+		});
+	return !letters.empty();
+}
+
+[[nodiscard]] uint16 ExcerptPosition(int position, int from) {
+	return uint16(std::min(
+		(position < from)
+			? 0
+			: (position - from + int(Ui::kQEllipsis.size())),
+		int(std::numeric_limits<uint16>::max())));
+}
+
+[[nodiscard]] TextSelection ExcerptSelection(
+		TextSelection selection,
+		int from) {
+	return {
+		ExcerptPosition(selection.from, from),
+		ExcerptPosition(selection.to, from),
+	};
+}
+
+[[nodiscard]] Ui::Text::StateResult ExcerptStateToText(
+		Ui::Text::StateResult state,
+		int from) {
+	const auto prefix = int(Ui::kQEllipsis.size());
+	state.afterSymbol = state.afterSymbol && (state.symbol >= prefix);
+	state.symbol = uint16(std::max(state.symbol - prefix, 0) + from);
+	return state;
 }
 
 [[nodiscard]] QRect TTLRectFromInner(const QRect &inner) {
@@ -485,7 +568,8 @@ Document::Document(
 	if (isRound) {
 		const auto &entry = _data->session().api().transcribes().entry(
 			realParent);
-		_transcribedRound = entry.shown;
+		_transcribedRound = entry.shown
+			|| realParent->Has<HistoryMessageTranscription>();
 	}
 
 	createComponents();
@@ -583,10 +667,49 @@ QSize Document::countOptimalSize() {
 		const auto history = _realParent->history();
 		const auto session = &history->session();
 		const auto transcribes = &session->api().transcribes();
+		const auto saved = _realParent->Get<HistoryMessageTranscription>();
+		const auto savedShown = transcribes->savedShown(_realParent);
 		const auto media = _parent->data()->media();
 		const auto restricted = !session->premium()
 			&& !transcribes->onDevice(_realParent);
-		if ((media && media->ttlSeconds())
+		const auto setTranscribeText = [&](
+				const TextWithEntities &text,
+				const Ui::Text::MarkedContext &context) {
+			const auto minResizeWidth = st::minPhotoSize
+				- rect::m::sum::h(_parent->bubblePadding());
+			voice->transcribeText = Ui::Text::String(minResizeWidth);
+			voice->transcribeText.setMarkedText(
+				st::messageTextStyle,
+				text,
+				kMarkupTextOptions,
+				context);
+			hasTranscribe = true;
+			if (const auto skipBlockWidth = (_parent->hasVisibleText()
+					|| !isBubbleBottom())
+				? 0
+				: _parent->skipBlockWidth()) {
+				voice->transcribeText.updateSkipBlock(
+					skipBlockWidth,
+					_parent->skipBlockHeight());
+			}
+		};
+		voice->transcribeCollapsed = saved && !savedShown;
+		voice->transcribeLayoutWidth = 0;
+		if (!voice->transcribeCollapsed
+			|| !transcribes->entry(_realParent).searched) {
+			voice->transcribeQuery = QString();
+		}
+		if (saved) {
+			if (!voice->transcribe) {
+				voice->transcribe = std::make_unique<TranscribeButton>(
+					_realParent,
+					false);
+			}
+			voice->transcribe->setLoading(false);
+			voice->transcribe->setOpened(true, nullptr);
+			setTranscribeText(tr::marked(saved->text), {});
+			timedTranscribe = !saved->units.empty();
+		} else if ((media && media->ttlSeconds())
 			|| IsHostedInstantViewMedia(_parent)
 			|| _realParent->isScheduled()
 			|| _realParent->isAdminLogEntry()
@@ -635,26 +758,12 @@ QSize Document::countOptimalSize() {
 			if (text.empty()) {
 				voice->transcribeText = {};
 			} else {
-				const auto minResizeWidth = st::minPhotoSize
-					- rect::m::sum::h(_parent->bubblePadding());
-				voice->transcribeText = Ui::Text::String(minResizeWidth);
-				voice->transcribeText.setMarkedText(
-					st::messageTextStyle,
+				setTranscribeText(
 					text,
-					kMarkupTextOptions,
-					pending
+					(pending
 						? Ui::Text::LottieEmojiContext(std::move(descriptor))
-						: Ui::Text::MarkedContext());
-				hasTranscribe = true;
+						: Ui::Text::MarkedContext()));
 				timedTranscribe = !entry.units.empty() && !entry.failed;
-				if (const auto skipBlockWidth = (_parent->hasVisibleText()
-						|| !isBubbleBottom())
-					? 0
-					: _parent->skipBlockWidth()) {
-					voice->transcribeText.updateSkipBlock(
-						skipBlockWidth,
-						_parent->skipBlockHeight());
-				}
 			}
 		}
 		if (!timedTranscribe) {
@@ -697,8 +806,9 @@ QSize Document::countOptimalSize() {
 	if (voice) {
 		const auto maxWaveformWidth = ::Media::Player::kWaveformSamplesCount *
 			(st::msgWaveformBar + st::msgWaveformSkip);
-		const auto transcribeWidth = voice->transcribe
-			? (voice->transcribe->size().width() + st::historyTranscribeSkip)
+		const auto button = RowTranscribeButton(voice);
+		const auto transcribeWidth = button
+			? (button->size().width() + st::historyTranscribeSkip)
 			: 0;
 		accumulate_max(
 			maxWidth,
@@ -726,8 +836,8 @@ QSize Document::countOptimalSize() {
 	if (hasTranscribe) {
 		const auto &padding = _parent->bubblePadding();
 		auto captionw = maxWidth - rect::m::sum::h(padding);
-		minHeight += transcribeSkip()
-			+ voice->transcribeText.countHeight(captionw);
+		validateTranscribeLayout(voice, captionw);
+		minHeight += transcribeSkip() + voice->transcribeHeight;
 		if (isBubbleBottom()) {
 			minHeight += padding.bottom();
 		}
@@ -783,8 +893,8 @@ QSize Document::countCurrentSize(int newWidth) {
 	const auto &padding = _parent->bubblePadding();
 	auto captionw = newWidth - rect::m::sum::h(padding);
 	if (hasTranscribe) {
-		newHeight += transcribeSkip()
-			+ voice->transcribeText.countHeight(captionw);
+		validateTranscribeLayout(voice, captionw);
+		newHeight += transcribeSkip() + voice->transcribeHeight;
 		if (captioned) {
 			newHeight += st::mediaCaptionSkip;
 		} else if (isBubbleBottom()) {
@@ -937,7 +1047,9 @@ void Document::draw(
 			if (_transcribedRound) {
 				if (const auto voice = Get<HistoryDocumentVoice>()) {
 					if (const auto &round = voice->round) {
-						if (round->fillFrame(inner.size())) {
+						const auto streamed = ::Media::Player::instance()
+							->roundVideoStreamed(_realParent);
+						if (streamed && round->fillFrame(inner.size())) {
 							p.drawImage(inner.topLeft(), round->frame());
 						} else {
 							DrawThumbnailAsSongCover(
@@ -1123,12 +1235,13 @@ void Document::draw(
 				base::SafeRound(_voiceHoverProgress * voice->lastDurationMs) / 1000,
 				voice->lastDurationMs / 1000);
 		}
-		if (voice->transcribe && !mediaEditor) {
-			const auto size = voice->transcribe->size();
+		const auto button = RowTranscribeButton(voice);
+		if (button && !mediaEditor) {
+			const auto size = button->size();
 			namewidth -= st::historyTranscribeSkip + size.width();
 			const auto x = nameleft + namewidth + st::historyTranscribeSkip;
 			const auto y = st.padding.top() - topMinus;
-			voice->transcribe->paint(p, x, y, context);
+			button->paint(p, x, y, context);
 		}
 		p.save();
 		p.translate(nameleft, st.padding.top() - topMinus);
@@ -1193,6 +1306,7 @@ void Document::draw(
 	auto captiontop = bottom;
 	const auto captioned = Get<HistoryDocumentCaptioned>();
 	if (voice && !voice->transcribeText.isEmpty()) {
+		validateTranscribeLayout(voice, captionw);
 		captiontop += transcribeSkip();
 		paintTranscribed(
 			p,
@@ -1201,8 +1315,24 @@ void Document::draw(
 			captionw,
 			voicePosition,
 			selection);
+		if (voice->transcribeElidedWidth) {
+			const auto font = st::messageTextStyle.font;
+			const auto rect = transcribeShowMoreRect(voice, captiontop);
+			const auto link = voice->transcribe->link();
+			p.setFont((link && ClickHandler::showAsActive(link))
+				? font->underline()
+				: font);
+			p.setPen(stm->textPalette.linkFg);
+			Ui::DrawTextLeft(
+				p,
+				rect.x(),
+				rect.y() + (rect.height() - font->height) / 2,
+				width,
+				tr::lng_stories_show_more(tr::now),
+				rect.width());
+		}
 		if (captioned) {
-			captiontop += voice->transcribeText.countHeight(captionw) + st::mediaCaptionSkip;
+			captiontop += voice->transcribeHeight + st::mediaCaptionSkip;
 		}
 		selection = HistoryView::UnshiftItemSelection(selection, voice->transcribeText);
 	}
@@ -1299,6 +1429,12 @@ bool Document::hasHeavyPart() const {
 
 void Document::unloadHeavyPart() {
 	_dataMedia = nullptr;
+	if (const auto voice = Get<HistoryDocumentVoice>()) {
+		if (voice->round) {
+			voice->round = std::make_unique<::Media::Player::RoundPainter>(
+				_realParent);
+		}
+	}
 	if (const auto captioned = Get<HistoryDocumentCaptioned>()) {
 		captioned->caption.unloadPersistentAnimation();
 	}
@@ -1479,13 +1615,13 @@ TextState Document::textState(
 	auto painth = layout.height();
 	if (voice) {
 		auto waveformbottom = st.padding.top() - topMinus + st::msgWaveformMax + st::msgWaveformMin;
-		if (voice->transcribe) {
-			const auto size = voice->transcribe->size();
+		if (const auto button = RowTranscribeButton(voice)) {
+			const auto size = button->size();
 			namewidth -= st::historyTranscribeSkip + size.width();
 			const auto x = nameleft + namewidth + st::historyTranscribeSkip;
 			const auto y = st.padding.top() - topMinus;
 			if (QRect(QPoint(x, y), size).contains(point)) {
-				result.link = voice->transcribe->link();
+				result.link = button->link();
 				return result;
 			}
 		}
@@ -1515,14 +1651,40 @@ TextState Document::textState(
 		transcribeLength = voice->transcribeText.length();
 		if (transcribeLength > 0) {
 			auto captionw = width - rect::m::sum::h(padding);
-			transcribeHeight = voice->transcribeText.countHeight(captionw);
+			validateTranscribeLayout(voice, captionw);
+			transcribeHeight = voice->transcribeHeight;
 			painth -= transcribeHeight;
 			bottom += transcribeSkip();
 			if (point.y() >= bottom && point.y() < bottom + transcribeHeight) {
-				result = TextState(_parent, voice->transcribeText.getState(
-					point - QPoint(padding.left(), bottom),
-					captionw,
-					request.forText()));
+				const auto elided = voice->transcribeElidedWidth;
+				const auto showMore = elided
+					? style::rtlrect(
+						transcribeShowMoreRect(voice, bottom),
+						width)
+					: QRect();
+				if (showMore.contains(point)) {
+					result.link = voice->transcribe->link();
+					return result;
+				}
+				const auto position = point
+					- QPoint(padding.left(), bottom);
+				const auto &excerpt = voice->transcribeExcerpt;
+				result = TextState(_parent, !excerpt.isEmpty()
+					? ExcerptStateToText(
+						excerpt.getState(
+							position,
+							CollapsedTranscribeGeometry(captionw, elided),
+							request.forText()),
+						voice->transcribeExcerptFrom)
+					: elided
+					? voice->transcribeText.getState(
+						position,
+						CollapsedTranscribeGeometry(captionw, elided),
+						request.forText())
+					: voice->transcribeText.getState(
+						position,
+						captionw,
+						request.forText()));
 				return result;
 			}
 			bottom += transcribeHeight;
@@ -1580,8 +1742,9 @@ void Document::updatePressed(QPoint point) {
 		const auto &st = fileLayout(thumbed != nullptr);
 		const auto nameleft = st.padding.left() + st.thumbSize + st.thumbSkip;
 		const auto nameright = st.padding.right();
-		const auto transcribeWidth = voice->transcribe
-			? (st::historyTranscribeSkip + voice->transcribe->size().width())
+		const auto button = RowTranscribeButton(voice);
+		const auto transcribeWidth = button
+			? (st::historyTranscribeSkip + button->size().width())
 			: 0;
 		voice->setSeekingCurrent(std::clamp(
 			(point.x() - nameleft)
@@ -1695,7 +1858,24 @@ SelectedQuote Document::selectedQuote(TextSelection selection) const {
 
 TextSelection Document::selectionFromQuote(
 		const SelectedQuote &quote) const {
-	if (const auto captioned = Get<HistoryDocumentCaptioned>()) {
+	const auto voice = Get<HistoryDocumentVoice>();
+	if (voice
+		&& quote.item == _realParent
+		&& quote.highlight.quoteOffset == kSearchQueryOffsetHint
+		&& _realParent->Has<HistoryMessageTranscription>()) {
+		const auto &query = quote.highlight.quote.text;
+		const auto result = FindTranscribeQuery(
+			_realParent,
+			voice->transcribeText,
+			query);
+		auto &transcribes = _data->session().api().transcribes();
+		if (!result.empty() && !transcribes.entry(_realParent).shown) {
+			transcribes.markSearched(_realParent);
+			voice->transcribeQuery = query;
+			voice->transcribeLayoutWidth = 0;
+		}
+		return result;
+	} else if (const auto captioned = Get<HistoryDocumentCaptioned>()) {
 		const auto result = Element::FindSelectionFromQuote(
 			captioned->caption,
 			quote);
@@ -1861,15 +2041,37 @@ void Document::paintTranscribed(
 	if (!p.isActive()) {
 		return;
 	}
-	const auto &text = Get<HistoryDocumentVoice>()->transcribeText;
+	const auto voice = Get<HistoryDocumentVoice>();
+	const auto elided = voice->transcribeElidedWidth;
+	const auto excerpt = !voice->transcribeExcerpt.isEmpty();
+	const auto from = voice->transcribeExcerptFrom;
+	const auto &text = excerpt
+		? voice->transcribeExcerpt
+		: voice->transcribeText;
+	auto searched = (_realParent->Has<HistoryMessageTranscription>()
+		&& !_parent->hasVisibleText())
+		? context.computeHighlightCache()
+		: std::nullopt;
+	if (searched) {
+		if (excerpt) {
+			searched->range = ExcerptSelection(searched->range, from);
+		}
+		positionMs = std::nullopt;
+	}
 	const auto stm = context.messageStyle();
 	auto args = Ui::Text::PaintContext{
 		.position = position,
 		.availableWidth = availableWidth,
+		.geometry = (elided
+			? CollapsedTranscribeGeometry(availableWidth, elided)
+			: Ui::Text::GeometryDescriptor()),
 		.clip = context.clip,
 		.palette = context.textPalette,
 		.paused = context.paused,
-		.selection = selection,
+		.selection = (excerpt
+			? ExcerptSelection(selection, from)
+			: selection),
+		.highlight = (searched ? &*searched : nullptr),
 	};
 	const auto active = (positionMs || _transcribeHighlight)
 		&& validateTranscribeHighlight(
@@ -1939,10 +2141,17 @@ bool Document::validateTranscribeHighlight(
 		}
 		return false;
 	}
+	const auto voice = Get<HistoryDocumentVoice>();
 	const auto session = &_realParent->history()->session();
 	const auto &entry = session->api().transcribes().entry(_realParent);
-	const auto &units = entry.units;
-	if (units.empty() || entry.failed) {
+	const auto saved = _realParent->Get<HistoryMessageTranscription>();
+	const auto error = !saved
+		&& (entry.failed || entry.toolong || entry.unrecognized);
+	const auto &units = saved ? saved->units : entry.units;
+	if (units.empty()
+		|| error
+		|| _transcribedRound
+		|| voice->transcribeElidedWidth) {
 		_transcribeHighlight = nullptr;
 		return false;
 	} else if (!_transcribeHighlight) {
@@ -1964,14 +2173,16 @@ bool Document::validateTranscribeHighlight(
 	state->width = availableWidth;
 	state->ratio = ratio;
 
-	const auto &text = Get<HistoryDocumentVoice>()->transcribeText;
+	const auto &text = voice->transcribeText;
 	state->range = (index >= 0)
 		? TranscribedUnitSelection(units[index], text)
 		: TextSelection();
 	auto target = QRectF();
 	if (!state->range.empty()) {
 		const auto core = TranscribedUnitSelection(
-			TranscribedUnitCore(units[index], entry.result),
+			TranscribedUnitCore(
+				units[index],
+				saved ? saved->text : entry.result),
 			text);
 		const auto rects = text.countHighlightRects({ &core, 1 }, {
 			.geometry = Ui::Text::SimpleGeometry(
@@ -2060,6 +2271,130 @@ int Document::controlsWidth(int width) const {
 	return (_parent->bubbleless() && Has<HistoryDocumentVoice>())
 		? std::min(width, maxWidth())
 		: width;
+}
+
+void Document::validateTranscribeLayout(
+		not_null<const HistoryDocumentVoice*> voice,
+		int captionw) const {
+	if (voice->transcribeLayoutWidth == captionw) {
+		return;
+	}
+	const auto &text = voice->transcribeText;
+	voice->transcribeLayoutWidth = captionw;
+	voice->transcribeElidedWidth = 0;
+	voice->transcribeShowMoreWidth = 0;
+	voice->transcribeExcerpt = Ui::Text::String();
+	if (!voice->transcribeCollapsed) {
+		voice->transcribeHeight = text.countHeight(captionw);
+		return;
+	}
+	const auto skip = (_parent->hasVisibleText() || !isBubbleBottom())
+		? 0
+		: _parent->skipBlockWidth();
+	auto elided = false;
+	auto geometry = Ui::Text::SimpleGeometry(
+		captionw,
+		kCollapsedTranscribeLines + 1,
+		0,
+		false);
+	geometry.outElided = &elided;
+	const auto fit = text.countDimensions(geometry, {
+		.lineWidths = true,
+		.reserve = kCollapsedTranscribeLines + 1,
+	});
+	voice->transcribeHeight = fit.height;
+	const auto &lines = fit.lineWidths;
+	// A third line no wider than the date skip block holds no text.
+	if (!elided
+		&& (int(lines.size()) <= kCollapsedTranscribeLines
+			|| lines.back() <= skip)) {
+		return;
+	}
+	const auto font = st::messageTextStyle.font;
+	voice->transcribeShowMoreWidth = font->width(
+		tr::lng_stories_show_more(tr::now));
+	voice->transcribeElidedWidth = captionw
+		- font->spacew
+		- voice->transcribeShowMoreWidth
+		- skip;
+	voice->transcribeHeight = text.countDimensions(
+		CollapsedTranscribeGeometry(
+			captionw,
+			voice->transcribeElidedWidth)).height;
+	if (!voice->transcribeQuery.isEmpty()) {
+		validateTranscribeExcerpt(voice, captionw);
+	}
+}
+
+void Document::validateTranscribeExcerpt(
+		not_null<const HistoryDocumentVoice*> voice,
+		int captionw) const {
+	const auto &text = voice->transcribeText;
+	const auto elided = voice->transcribeElidedWidth;
+	const auto base = text.toString();
+	const auto found = FindTranscribeQuery(
+		_realParent,
+		text,
+		voice->transcribeQuery);
+	if (found.empty()
+		|| found.to > base.size()
+		|| TranscribeRangeShown(text, found, captionw, elided)) {
+		return;
+	}
+	const auto excerpt = [&](int offset) {
+		voice->transcribeExcerptFrom = offset;
+		voice->transcribeExcerpt = Ui::Text::String(
+			st::messageTextStyle,
+			tr::marked(Ui::kQEllipsis + base.mid(offset)),
+			kMarkupTextOptions,
+			text.minResizeWidth());
+	};
+	const auto font = st::messageTextStyle.font;
+	auto end = int(found.from);
+	while (end > 0 && base[end - 1].isSpace()) {
+		--end;
+	}
+	auto from = int(found.from);
+	for (auto i = end; i > 0;) {
+		i -= (i > 1 && base[i - 1].isLowSurrogate()) ? 2 : 1;
+		if (base[i] == QChar::LineFeed
+			|| font->elidew + font->width(base.mid(i, end - i)) > captionw) {
+			break;
+		}
+		from = i;
+	}
+	for (auto i = from; i < int(found.from); ++i) {
+		if ((!i || base[i - 1].isSpace()) && !base[i].isSpace()) {
+			from = i;
+			break;
+		}
+	}
+	if (from > 0 && from < int(found.from)) {
+		excerpt(from);
+		if (TranscribeRangeShown(
+				voice->transcribeExcerpt,
+				ExcerptSelection(found, from),
+				captionw,
+				elided)) {
+			return;
+		}
+	}
+	if (found.from > 0) {
+		excerpt(found.from);
+	}
+}
+
+QRect Document::transcribeShowMoreRect(
+		not_null<const HistoryDocumentVoice*> voice,
+		int top) const {
+	const auto lineHeight = voice->transcribeText.lineHeight();
+	return QRect(
+		(_parent->bubblePadding().left()
+			+ voice->transcribeElidedWidth
+			+ st::messageTextStyle.font->spacew),
+		top + voice->transcribeHeight - lineHeight,
+		voice->transcribeShowMoreWidth,
+		lineHeight);
 }
 
 QMargins Document::bubbleMargins() const {

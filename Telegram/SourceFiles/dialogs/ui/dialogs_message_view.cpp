@@ -53,6 +53,26 @@ struct TextWithTagOffset {
 	return LookupReplyTo(item->history(), item->replyToFullId()) != nullptr;
 }
 
+[[nodiscard]] TextWithEntities LeadingVoiceIcon(
+		const TextWithEntities &text,
+		int from,
+		int till) {
+	while (from < till && text.text[from].isSpace()) {
+		++from;
+	}
+	auto icon = Ui::Text::IconEmoji(&st::dialogsMiniVoiceIcon);
+	const auto &data = icon.entities.front().data();
+	for (const auto &entity : text.entities) {
+		if (entity.offset() == from
+			&& entity.offset() + entity.length() <= till
+			&& entity.type() == EntityType::CustomEmoji
+			&& entity.data() == data) {
+			return icon;
+		}
+	}
+	return {};
+}
+
 } // namespace
 
 namespace Lang {
@@ -209,7 +229,9 @@ void MessageView::prepare(
 	const auto senderTill = (preview.arrowInTextPosition > 0)
 		? preview.arrowInTextPosition
 		: preview.imagesInTextPosition;
-	if ((hasImages || _leftIcon) && senderTill > 0) {
+	const auto senderSplit = (hasImages || _leftIcon) && (senderTill > 0);
+	const auto bodyFrom = senderSplit ? 0 : std::max(senderTill, 0);
+	if (senderSplit) {
 		auto sender = Text::Mid(preview.text, 0, senderTill);
 		TextUtilities::Trim(sender);
 		_senderCache.setMarkedText(
@@ -320,9 +342,11 @@ void MessageView::prepare(
 				? 0
 				: minFrom - kLeftShift;
 
-			textToCache = (TextWithEntities{
-				minFrom > 0 ? kQEllipsis : QString()
-			}).append(Text::Mid(std::move(textToCache), minFrom));
+			if (minFrom > 0) {
+				textToCache = LeadingVoiceIcon(textToCache, bodyFrom, minFrom)
+					.append(kQEllipsis)
+					.append(Text::Mid(textToCache, minFrom));
+			}
 		}
 	}
 	_hasPlainLinkAtBegin = !textToCache.entities.empty()

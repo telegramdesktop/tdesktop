@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "history/history.h"
 #include "history/history_item.h"
+#include "history/history_item_components.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "settings/sections/settings_premium.h"
@@ -368,7 +369,9 @@ void TranscribeButton::setOpened(bool opened, Fn<void()> update) {
 }
 
 ClickHandlerPtr TranscribeButton::link() {
-	if (!_item->isHistoryEntry() || _item->isLocal()) {
+	const auto saved = !_summarize
+		&& _item->Has<HistoryMessageTranscription>();
+	if (_item->isLocal() || (!saved && !_item->isHistoryEntry())) {
 		return nullptr;
 	} else if (_link) {
 		return _link;
@@ -382,7 +385,9 @@ ClickHandlerPtr TranscribeButton::link() {
 			return;
 		}
 		auto &transcribes = session->api().transcribes();
-		if (session->premium()
+		if (!summarize && item->Has<HistoryMessageTranscription>()) {
+			return transcribes.toggle(item);
+		} else if (session->premium()
 			|| (!summarize && transcribes.onDevice(item))) {
 			return summarize
 				? transcribes.toggleSummary(item)

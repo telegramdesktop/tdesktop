@@ -1237,6 +1237,16 @@ ItemPreview MediaFile::toPreview(ToPreviewOptions options) const {
 	if (_document->sticker()) {
 		return Media::toPreview(options);
 	}
+	const auto saved = (options.hideCaption || options.ignoreMessageText)
+		? nullptr
+		: item->Get<HistoryMessageTranscription>();
+	if (saved) {
+		return {
+			.text = Ui::Text::IconEmoji(
+				&st::dialogsMiniVoiceIcon
+			).append(st::wrap_rtl(saved->text)),
+		};
+	}
 	auto images = std::vector<ItemPreviewImage>();
 	auto context = std::any();
 	const auto existing = options.existing;
@@ -1348,6 +1358,13 @@ TextWithEntities MediaFile::notificationText() const {
 			: tr::lng_in_dlg_sticker_emoji(tr::now, lt_emoji, _emoji);
 		return Ui::Text::Colorized(text);
 	}
+	if (const auto saved = parent()->Get<HistoryMessageTranscription>()) {
+		return tr::marked()
+			.append(QChar(0xD83C))
+			.append(QChar(0xDFA4))
+			.append(QChar(' '))
+			.append(saved->text);
+	}
 	const auto type = [&] {
 		if (_document->isVideoMessage()) {
 			const auto media = parent()->media();
@@ -1403,6 +1420,9 @@ QString MediaFile::pinnedTextSubstring() const {
 }
 
 TextForMimeData MediaFile::clipboardText() const {
+	if (const auto saved = parent()->Get<HistoryMessageTranscription>()) {
+		return TextForMimeData::Simple(saved->text);
+	}
 	auto caption = parent()->clipboardText();
 
 	if (_document->isVoiceMessage() || _document->isVideoMessage()) {
@@ -1518,10 +1538,12 @@ std::unique_ptr<HistoryView::Media> MediaFile::createView(
 	} else if (_document->isVideoMessage()) {
 		const auto &entry = _document->session().api().transcribes().entry(
 			parent());
-		if (!entry.requestId
-			&& entry.shown
-			&& entry.roundview
-			&& !entry.pending) {
+		if (parent()->Has<HistoryMessageTranscription>()
+			|| (!entry.requestId
+				&& entry.shown
+				&& entry.roundview
+				&& !entry.pending
+				&& !entry.saved)) {
 			return std::make_unique<HistoryView::Document>(
 				message,
 				realParent,

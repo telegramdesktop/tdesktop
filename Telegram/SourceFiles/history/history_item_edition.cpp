@@ -29,6 +29,8 @@ HistoryMessageEdition::HistoryMessageEdition(
 	mtpMedia = message.vmedia();
 	mtpReactions = message.vreactions();
 	mtpFactcheck = message.vfactcheck();
+	transcribed = message.is_transcribed();
+	transcriptionTimestamps = message.vtranscription_timestamps();
 	if (const auto data = message.vrich_message()) {
 		richPage = Iv::ParseRichPage(
 			session,

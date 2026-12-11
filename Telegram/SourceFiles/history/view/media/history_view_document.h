@@ -18,6 +18,7 @@ struct HistoryFileLayout;
 
 struct HistoryDocumentNamed;
 struct HistoryDocumentThumbed;
+class HistoryDocumentVoice;
 
 namespace Data {
 class DocumentMedia;
@@ -175,6 +176,15 @@ private:
 		std::optional<int> positionMs,
 		int availableWidth,
 		float64 ratio) const;
+	void validateTranscribeLayout(
+		not_null<const HistoryDocumentVoice*> voice,
+		int captionw) const;
+	void validateTranscribeExcerpt(
+		not_null<const HistoryDocumentVoice*> voice,
+		int captionw) const;
+	[[nodiscard]] QRect transcribeShowMoreRect(
+		not_null<const HistoryDocumentVoice*> voice,
+		int top) const;
 	[[nodiscard]] int thumbedLinkMaxWidth() const;
 
 	[[nodiscard]] bool downloadInCorner() const;

@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_helpers.h"
+#include "history/history_item_transcription.h"
 #include "history/history_location_manager.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
@@ -187,7 +188,9 @@ MTPMessage PrepareLogMessage(const MTPMessage &message, TimeId newDate) {
 			reply.value_or(MTPMessageReplyHeader()),
 			MTP_int(newDate),
 			data.vmessage(),
-			MTPVector<MTPTranscriptionTimestamp>(), // transcription_timestamps
+			(data.vtranscription_timestamps()
+				? *data.vtranscription_timestamps()
+				: MTPVector<MTPTranscriptionTimestamp>()),
 			data.vmedia() ? *data.vmedia() : MTPMessageMedia(),
 			data.vreply_markup() ? *data.vreply_markup() : MTPReplyMarkup(),
 			(data.ventities()
@@ -240,6 +243,17 @@ bool MediaCanHaveCaption(const MTPMessage &message) {
 	const auto mediaType = media ? media->type() : mtpc_messageMediaEmpty;
 	return (mediaType == mtpc_messageMediaDocument)
 		|| (mediaType == mtpc_messageMediaPhoto);
+}
+
+bool IsTranscription(const MTPMessage &message) {
+	if (message.type() != mtpc_message) {
+		return false;
+	}
+	const auto &data = message.c_message();
+	return IsSavedTranscription(
+		data.is_transcribed(),
+		qs(data.vmessage()),
+		data.vmedia());
 }
 
 uint64 MediaId(const MTPMessage &message) {
@@ -1137,11 +1151,17 @@ void GenerateItems(
 
 		const auto canHaveCaption = MediaCanHaveCaption(
 			action.vnew_message());
-		const auto changedCaption = (newValue != oldValue);
+		const auto newIsCaption = canHaveCaption
+			&& !IsTranscription(action.vnew_message());
+		const auto oldIsCaption = canHaveCaption
+			&& !IsTranscription(action.vprev_message());
+		const auto newCaption = newIsCaption ? newValue : tr::marked();
+		const auto oldCaption = oldIsCaption ? oldValue : tr::marked();
+		const auto changedCaption = (newCaption != oldCaption);
 		const auto changedMedia = MediaId(action.vnew_message())
 			!= MediaId(action.vprev_message());
-		const auto removedCaption = !oldValue.text.isEmpty()
-			&& newValue.text.isEmpty();
+		const auto removedCaption = !oldCaption.text.isEmpty()
+			&& newCaption.text.isEmpty();
 		const auto text = (!canHaveCaption
 			? tr::lng_admin_log_edited_message
 			: (changedMedia && removedCaption)
@@ -1199,7 +1219,7 @@ void GenerateItems(
 
 		body->addLogEntryOriginal(
 			id,
-			(canHaveCaption
+			(oldIsCaption
 				? tr::lng_admin_log_previous_caption
 				: tr::lng_admin_log_previous_message)(tr::now),
 			oldValue,

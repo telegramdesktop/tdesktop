@@ -59,6 +59,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_bot_invite.h"
 #include "history/history_item_components.h"
 #include "history/history_item_helpers.h"
+#include "history/history_item_transcription.h"
 #include "history/history_unread_things.h"
 #include "iv/editor/iv_editor_page_blocks.h"
 #include "iv/editor/iv_editor_session.h"
@@ -654,7 +655,15 @@ HistoryItem::HistoryItem(
 					&history->session(),
 					data.ventities().value_or_empty())
 			};
-			setText(_media ? textWithEntities : EnsureNonEmpty(textWithEntities));
+			setTextOrTranscription(
+				(_media
+					? textWithEntities
+					: EnsureNonEmpty(textWithEntities)),
+				ParseSavedTranscription(
+					data.is_transcribed(),
+					textWithEntities.text,
+					data.vtranscription_timestamps(),
+					data.vmedia()));
 		}
 		if (const auto groupedId = data.vgrouped_id()) {
 			setGroupId(
@@ -878,7 +887,11 @@ HistoryItem::HistoryItem(
 	if (forwardRichPage) {
 		setRichPage(forwardRichPage);
 	}
-	setText(forwardText);
+	setTextOrTranscription(
+		forwardText,
+		(dropText
+			? HistoryTranscription()
+			: HistoryItemTranscription(original)));
 
 	if (fields.groupedId) {
 		setGroupId(MessageGroupId::FromRaw(
@@ -2085,7 +2098,7 @@ void HistoryItem::returnSavedMedia() {
 	const auto wasGrouped = history()->owner().groups().isGrouped(this);
 	const auto data = Get<HistoryMessageSavedMediaData>();
 	_media = std::move(data->media);
-	setText(data->text);
+	setTextOrTranscription(data->text, data->transcription);
 	clearSavedMedia();
 	if (wasGrouped) {
 		history()->owner().groups().refreshMessage(this, true);
@@ -2099,6 +2112,7 @@ void HistoryItem::savePreviousMedia() {
 	AddComponents(HistoryMessageSavedMediaData::Bit());
 	const auto data = Get<HistoryMessageSavedMediaData>();
 	data->text = originalText();
+	data->transcription = HistoryItemTranscription(this);
 	data->media = _media ? _media->clone(this) : nullptr;
 }
 
@@ -2112,6 +2126,7 @@ HistoryMessageContent HistoryItem::backupContent() {
 	}
 	return {
 		.text = originalText(),
+		.transcription = HistoryItemTranscription(this),
 		.media = (_media ? _media->clone(this) : nullptr),
 		.markup = std::move(markup),
 		.richPage = richPage(),
@@ -2150,7 +2165,7 @@ void HistoryItem::applyContent(HistoryMessageContent &&content) {
 		: _media
 		? std::move(content.text)
 		: EnsureNonEmpty(content.text);
-	setText(std::move(text));
+	setTextOrTranscription(std::move(text), std::move(content.transcription));
 	addToSharedMediaIndex();
 
 	finishEdition(-1);
@@ -2552,13 +2567,22 @@ void HistoryItem::applyEdition(HistoryMessageEdition &&edition) {
 			*edition.mtpMedia,
 			edition.isMediaUnread)
 		: PreparedServiceText();
+	auto transcription = ParseSavedTranscription(
+		edition.transcribed && !edition.richPage,
+		updatedText.text,
+		edition.transcriptionTimestamps,
+		edition.mtpMedia);
 	if (updatingSavedLocalEdit) {
-		Get<HistoryMessageSavedMediaData>()->text = std::move(updatedText);
+		const auto saved = Get<HistoryMessageSavedMediaData>();
+		saved->text = std::move(updatedText);
+		saved->transcription = std::move(transcription);
 	} else if (!serviceText.text.empty()) {
 		setServiceText(std::move(serviceText));
 		addToSharedMediaIndex();
 	} else {
-		setText(std::move(updatedText));
+		setTextOrTranscription(
+			std::move(updatedText),
+			std::move(transcription));
 		addToSharedMediaIndex();
 	}
 	if (!edition.useSameReplies) {
@@ -2961,12 +2985,22 @@ void HistoryItem::updateSentContent(const MTPDmessage &data) {
 	if (_isServiceMessage) {
 		return;
 	}
-	updateSentContent({
+	const auto text = TextWithEntities{
 		qs(data.vmessage()),
 		Api::EntitiesFromMTP(
 			&_history->session(),
 			data.ventities().value_or_empty())
-	}, data.vmedia(), data.vrich_message());
+	};
+	updateSentContent(
+		text,
+		data.vmedia(),
+		ParsedRichPage(&_history->session(), data.vrich_message()),
+		nullptr,
+		ParseSavedTranscription(
+			data.is_transcribed(),
+			text.text,
+			data.vtranscription_timestamps(),
+			data.vmedia()));
 }
 
 void HistoryItem::applySentMessage(
@@ -3018,10 +3052,12 @@ void HistoryItem::updateSentContent(
 		const TextWithEntities &textWithEntities,
 		const MTPMessageMedia *media,
 		std::shared_ptr<const Iv::RichPage> richPage,
-		std::shared_ptr<const Iv::RichPage> preservedFullPage) {
+		std::shared_ptr<const Iv::RichPage> preservedFullPage,
+		HistoryTranscription transcription) {
 	if (_isServiceMessage || isEditingMedia()) {
 		return;
 	}
+	const auto wasTranscription = Has<HistoryMessageTranscription>();
 	const auto mediaCheck = media
 		? CheckMessageMedia(*media)
 		: MediaCheckResult::Good;
@@ -3050,7 +3086,9 @@ void HistoryItem::updateSentContent(
 			setText(Iv::FlattenRichPageSummary(richPage));
 		} else {
 			clearRichPage();
-			setText(textWithEntities);
+			setTextOrTranscription(
+				textWithEntities,
+				std::move(transcription));
 		}
 	}
 	if (mediaCheck == MediaCheckResult::Unsupported) {
@@ -3064,6 +3102,12 @@ void HistoryItem::updateSentContent(
 		if (!media || !_media || !_media->updateSentMedia(*media)) {
 			refreshSentMedia(media);
 		}
+	}
+	const auto document = _media ? _media->document() : nullptr;
+	if (document
+		&& document->isVideoMessage()
+		&& (Has<HistoryMessageTranscription>() != wasTranscription)) {
+		history()->owner().requestItemViewRefresh(this);
 	}
 	history()->owner().requestItemResize(this);
 }
@@ -4788,10 +4832,25 @@ void HistoryItem::detectTextLinks(
 }
 
 void HistoryItem::setText(TextWithEntities textWithEntities) {
+	RemoveComponents(HistoryMessageTranscription::Bit());
 	detectTextLinks(textWithEntities);
 	setTextValue((_media && _media->consumeMessageText(textWithEntities))
 		? TextWithEntities()
 		: std::move(textWithEntities));
+}
+
+void HistoryItem::setTextOrTranscription(
+		TextWithEntities text,
+		HistoryTranscription transcription) {
+	if (transcription.text.isEmpty()) {
+		setText(std::move(text));
+		return;
+	}
+	AddComponents(HistoryMessageTranscription::Bit());
+	const auto saved = Get<HistoryMessageTranscription>();
+	saved->text = std::move(transcription.text);
+	saved->units = std::move(transcription.units);
+	setTextValue({});
 }
 
 std::shared_ptr<const Iv::RichPage> HistoryItem::richPage() const {

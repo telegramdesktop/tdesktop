@@ -974,6 +974,7 @@ PRIVATE
     data/data_thread.h
     data/data_todo_list.cpp
     data/data_todo_list.h
+    data/data_transcription_unit.h
     data/data_types.cpp
     data/data_types.h
     data/data_unread_value.cpp
@@ -1470,6 +1471,8 @@ PRIVATE
     history/history_item_reply_markup.h
     history/history_item_text.cpp
     history/history_item_text.h
+    history/history_item_transcription.cpp
+    history/history_item_transcription.h
     history/history_inner_widget.cpp
     history/history_inner_widget.h
     history/history_inner_widget_accessibility.cpp

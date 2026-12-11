@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "history/history.h"
 #include "history/history_item.h"
+#include "history/history_item_components.h"
 #include "main/main_session.h"
 
 namespace Menu {
@@ -31,8 +32,10 @@ Fn<void(bool)> RateTranscribeCallbackFactory(
 bool HasRateTranscribeItem(not_null<HistoryItem*> item) {
 	const auto &transcribes = item->history()->session().api().transcribes();
 	const auto &entry = transcribes.entry(item);
+	const auto saved = item->Get<HistoryMessageTranscription>();
 	return entry.transcriptionId
 		&& !entry.result.isEmpty()
+		&& (!saved || saved->text == entry.result)
 		&& !transcribes.isRated(item);
 }
 

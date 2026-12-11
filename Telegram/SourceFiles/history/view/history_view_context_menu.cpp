@@ -3206,6 +3206,9 @@ void AddEphemeralAboutAction(
 }
 
 TextWithEntities TransribedText(not_null<HistoryItem*> item) {
+	if (const auto saved = item->Get<HistoryMessageTranscription>()) {
+		return tr::marked(saved->text);
+	}
 	const auto media = item->media();
 	const auto document = media ? media->document() : nullptr;
 	if (!document || !document->isVoiceMessage()) {

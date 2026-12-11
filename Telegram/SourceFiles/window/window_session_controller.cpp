@@ -39,6 +39,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_global_privacy.h"
 #include "api/api_news_feed.h"
 #include "api/api_premium.h"
+#include "api/api_transcribes.h"
 #include "apiwrap.h"
 #include "base/options.h"
 #include "base/platform/base_platform_info.h"
@@ -2649,6 +2650,9 @@ void SessionController::setActiveChatEntry(Dialogs::RowDescriptor row) {
 	const auto was = _activeChatEntry.current();
 	if (was.key && was.key != row.key) {
 		session().api().saveCurrentDraftToCloud();
+		if (const auto history = was.key.owningHistory()) {
+			session().api().transcribes().collapseSaved(history);
+		}
 	}
 	const auto wasHistory = was.key.history();
 	const auto nowHistory = row.key.history();
@@ -4550,6 +4554,9 @@ void SessionController::checkHighlightControl(
 
 SessionController::~SessionController() {
 	resetFakeUnreadWhileOpened();
+	if (const auto history = _activeChatEntry.current().key.owningHistory()) {
+		session().api().transcribes().collapseSaved(history);
+	}
 	dropSubsectionTabs();
 }
 

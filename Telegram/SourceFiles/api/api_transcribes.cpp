@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "history/history.h"
 #include "history/history_item.h"
+#include "history/history_item_components.h"
 #include "history/history_item_helpers.h"
 #include "lang/lang_keys.h"
 #include "main/main_account.h"
@@ -26,6 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "speech/speech_transcriber.h"
 #include "spellcheck/spellcheck_types.h"
 #include "ui/layers/generic_box.h"
+#include "ui/text/text.h"
 #include "window/window_session_controller.h"
 
 namespace Api {
@@ -157,7 +159,18 @@ crl::time Transcribes::trialsMaxLengthMs() const {
 
 void Transcribes::toggle(not_null<HistoryItem*> item) {
 	const auto id = item->fullId();
+	if (item->Has<HistoryMessageTranscription>()) {
+		auto &entry = _map[id];
+		entry.saved = true;
+		entry.shown = !entry.shown;
+		_session->data().requestItemResize(item);
+		return;
+	}
 	auto i = _map.find(id);
+	if (i != _map.end() && i->second.saved) {
+		retireSaved(id);
+		i = _map.find(id);
+	}
 	if (i == _map.end()) {
 		if (onDevice(item)) {
 			transcribeLocally(item);
@@ -204,6 +217,64 @@ const Transcribes::Entry &Transcribes::entry(
 	return (i != _map.end()) ? i->second : empty;
 }
 
+bool Transcribes::savedShown(not_null<HistoryItem*> item) {
+	const auto id = item->fullId();
+	const auto i = _map.find(id);
+	if (i == _map.end()) {
+		return false;
+	} else if (!item->Has<HistoryMessageTranscription>()) {
+		if (i->second.saved) {
+			retireSaved(id);
+		}
+		return false;
+	}
+	i->second.saved = true;
+	return i->second.shown;
+}
+
+void Transcribes::markSearched(not_null<HistoryItem*> item) {
+	auto &entry = _map[item->fullId()];
+	entry.saved = true;
+	entry.searched = true;
+}
+
+void Transcribes::collapseSaved(not_null<History*> history) {
+	auto changed = std::vector<FullMsgId>();
+	auto retired = std::vector<FullMsgId>();
+	const auto collapse = [&](PeerId peer) {
+		auto i = _map.lower_bound(
+			FullMsgId(peer, std::numeric_limits<int64>::min()));
+		for (; i != _map.end() && i->first.peer == peer; ++i) {
+			auto &entry = i->second;
+			if (!entry.saved) {
+				const auto item = _session->data().message(i->first);
+				if (!item || !item->Has<HistoryMessageTranscription>()) {
+					continue;
+				}
+			}
+			if (entry.shown || entry.searched) {
+				changed.push_back(i->first);
+			}
+			if (entry.requestId || entry.transcriptionId) {
+				entry.shown = false;
+				entry.searched = false;
+			} else {
+				retired.push_back(i->first);
+			}
+		}
+	};
+	collapse(history->peer->id);
+	if (const auto migrated = history->migrateFrom()) {
+		collapse(migrated->peer->id);
+	}
+	for (const auto &id : retired) {
+		forget(id);
+	}
+	for (const auto &id : changed) {
+		requestResize(id);
+	}
+}
+
 bool Transcribes::onDevice(not_null<HistoryItem*> item) const {
 	if (!_onDevice) {
 		return false;
@@ -230,6 +301,9 @@ void Transcribes::apply(const MTPDupdateTranscribedAudio &update) {
 		return;
 	}
 	const auto text = qs(update.vtext());
+	j->second.units = TranscriptionUnits(
+		text,
+		j->second.round ? nullptr : update.vtimestamps());
 	j->second.result = text;
 	j->second.pending = update.is_pending();
 	if (const auto item = _session->data().message(i->second)) {
@@ -281,6 +355,9 @@ void Transcribes::load(not_null<HistoryItem*> item) {
 		entry.requestId = 0;
 		entry.pending = data.is_pending();
 		entry.result = qs(data.vtext());
+		entry.units = TranscriptionUnits(
+			entry.result,
+			entry.round ? nullptr : data.vtimestamps());
 		entry.transcriptionId = data.vtranscription_id().v;
 		_ids.emplace(entry.transcriptionId, id);
 		if (const auto item = _session->data().message(id)) {
@@ -370,7 +447,7 @@ void Transcribes::setOnDevice(bool onDevice) {
 	_onDevice = onDevice;
 	auto forgotten = std::vector<FullMsgId>();
 	for (const auto &[id, entry] : _map) {
-		if (!entry.round && entry.local != onDevice) {
+		if (!entry.round && !entry.saved && entry.local != onDevice) {
 			forgotten.push_back(id);
 		}
 	}
@@ -383,6 +460,17 @@ void Transcribes::setOnDevice(bool onDevice) {
 		}
 	} else {
 		_session->data().requestVoiceMessagesResize();
+	}
+}
+
+void Transcribes::retireSaved(FullMsgId id) {
+	auto &entry = _map[id];
+	if ((entry.requestId || entry.transcriptionId)
+		&& (entry.round || entry.local == _onDevice)) {
+		entry.saved = false;
+		entry.shown = false;
+	} else {
+		forget(id);
 	}
 }
 
@@ -476,6 +564,55 @@ void Transcribes::checkSummaryToTranslate(FullMsgId id) {
 		i->second.result = tr::lng_contacts_loading(tr::now, tr::italic);
 		summarize(item);
 	}
+}
+
+std::vector<Data::TranscriptionUnit> TranscriptionUnits(
+		const QString &text,
+		const MTPVector<MTPTranscriptionTimestamp> *timestamps) {
+	if (!timestamps) {
+		return {};
+	}
+	const auto &list = timestamps->v;
+	const auto size = int(text.size());
+	auto offset = 0;
+	auto time = 0;
+	for (const auto &timestamp : list) {
+		const auto &data = timestamp.data();
+		if (data.voffset().v < offset
+			|| data.voffset().v >= size
+			|| text[data.voffset().v].isLowSurrogate()
+			|| data.vtime_ms().v < time) {
+			return {};
+		}
+		offset = data.voffset().v;
+		time = data.vtime_ms().v;
+	}
+	const auto separator = [&](int position) {
+		return text[position].isSpace()
+			|| Ui::Text::IsWordSeparator(text, position);
+	};
+	auto result = std::vector<Data::TranscriptionUnit>();
+	result.reserve(list.size());
+	for (auto i = 0, count = int(list.size()); i != count; ++i) {
+		const auto &data = list[i].data();
+		const auto next = (i + 1 < count) ? &list[i + 1].data() : nullptr;
+		const auto limit = next ? next->voffset().v : size;
+		auto from = data.voffset().v;
+		while (from < limit && separator(from)) {
+			++from;
+		}
+		auto till = from;
+		while (till < limit && !separator(till)) {
+			++till;
+		}
+		result.push_back({
+			.from = from,
+			.till = till,
+			.startMs = data.vtime_ms().v,
+			.endMs = (next ? next : &data)->vtime_ms().v,
+		});
+	}
+	return result;
 }
 
 } // namespace Api
