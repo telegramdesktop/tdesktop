@@ -3367,7 +3367,8 @@ bool ChatWidget::sendExistingDocument(
 	if (error) {
 		Data::ShowSendErrorToast(controller(), _peer, error);
 		return false;
-	} else if ((!ephemeralReply && showSlowmodeError())
+	} else if (!_canSendMessages
+		|| (!ephemeralReply && showSlowmodeError())
 		|| ShowSendPremiumError(controller(), document)) {
 		return false;
 	}
