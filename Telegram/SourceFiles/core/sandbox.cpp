@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_controller.h"
 #include "core/crash_reports.h"
 #include "core/crash_report_window.h"
+#include "core/core_syntax_highlighting.h"
 #include "core/application.h"
 #include "core/external_control.h"
 #include "core/launcher.h"
@@ -98,6 +99,11 @@ constexpr auto kCleanupQuitTimeout = 30 * crl::time(1000);
 		}
 	}
 	return result;
+}
+
+[[nodiscard]] bool IsHelperExitPrevent() {
+	return Tgw::Runtime::IsExitPrevent(Sandbox::QuitWhenStarted)
+		|| IsSyntaxHighlightingExitPrevent(Sandbox::QuitWhenStarted);
 }
 
 } // namespace
@@ -259,7 +265,7 @@ int Sandbox::stopRunningInstance() {
 void Sandbox::QuitWhenStarted() {
 	if (!QApplication::instance() || !Instance()._started) {
 		QuitOnStartRequested = true;
-	} else if (!Tgw::Runtime::IsExitPrevent(QuitWhenStarted)) {
+	} else if (!IsHelperExitPrevent()) {
 		// WHY: quit() on macOS since Qt 6.0 routes through [NSApp terminate:],
 		// and since Qt 6.7 even exit() emits aboutToQuit synchronously, which
 		// destroys windows mid-dispatch. So exit(0), deferred one loop tick.
@@ -355,7 +361,7 @@ bool Sandbox::event(QEvent *e) {
 	if (e->type() == QEvent::Quit) {
 		if (!Quitting()) {
 			Quit(QuitReason::QtQuitEvent);
-		} else if (!Tgw::Runtime::IsExitPrevent(QuitWhenStarted)) {
+		} else if (!IsHelperExitPrevent()) {
 			return QCoreApplication::event(e);
 		}
 		e->ignore();

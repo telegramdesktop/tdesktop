@@ -34,7 +34,6 @@ endif()
 include(cmake/lib_ffmpeg.cmake)
 include(cmake/lib_stripe.cmake)
 include(cmake/lib_tgcalls.cmake)
-include(cmake/lib_prisma.cmake)
 include(cmake/lib_fido2.cmake)
 include(cmake/lib_zxcvbn.cmake)
 include(cmake/lib_widget_renderer.cmake)
@@ -710,6 +709,8 @@ PRIVATE
     core/core_settings.h
     core/core_settings_proxy.cpp
     core/core_settings_proxy.h
+    core/core_syntax_highlighting.cpp
+    core/core_syntax_highlighting.h
     core/crash_report_window.cpp
     core/crash_report_window.h
     core/crash_reports.cpp
