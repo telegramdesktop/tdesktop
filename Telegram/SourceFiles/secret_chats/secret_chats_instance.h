@@ -250,6 +250,8 @@ private:
 		const base::flat_set<SecretChatId> &deferredChats = {},
 		bool persistQts = true);
 	[[nodiscard]] bool flushSecretChatsQts();
+	void beginReplayPass();
+	void endReplayPass();
 	void replayDeferredInbound(SecretChatId id);
 	void replayDeferredInbound(SecretChatId id, int &budget, bool &advanced);
 	void scheduleDeferredInboundReplay(SecretChatId id);
@@ -303,6 +305,8 @@ private:
 	base::flat_set<SecretChatId> _unknownKeyRetry;
 	base::flat_set<SecretChatId> _replayingDeferred;
 	base::flat_set<SecretChatId> _replayDeferredAgain;
+	int _replayPassDepth = 0;
+	int _replayPassBudget = 0;
 	base::Timer _qtsGapTimer;
 	base::Timer _receivedQueueTimer;
 	base::Timer _deletionTimer;

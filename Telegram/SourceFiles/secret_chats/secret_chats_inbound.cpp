@@ -14,6 +14,7 @@ namespace {
 
 constexpr auto kReceivedQueueDelay = crl::time(1000);
 constexpr auto kDeferredReplayBatch = 64;
+constexpr auto kReplayPassBudget = 256;
 
 }
 
@@ -46,6 +47,8 @@ InboundAdmission DeliverEncrypted(
 }
 
 void Instance::handleUpdate(const MTPDupdateNewEncryptedMessage &data) {
+	beginReplayPass();
+	const auto replayPassGuard = gsl::finally([&] { endReplayPass(); });
 	start();
 	if (!updatesAllowed()) {
 		return;
@@ -82,6 +85,8 @@ void Instance::handleUpdate(const MTPDupdateNewEncryptedMessage &data) {
 }
 
 void Instance::drainPendingMessages() {
+	beginReplayPass();
+	const auto replayPassGuard = gsl::finally([&] { endReplayPass(); });
 	while (!_pendingMessages.empty()
 		&& int64(_pendingMessages.begin()->first) == int64(_qts) + 1) {
 		const auto next = _pendingMessages.begin();
@@ -149,6 +154,8 @@ void Instance::applyDifference(
 		}
 		return;
 	}
+	beginReplayPass();
+	const auto replayPassGuard = gsl::finally([&] { endReplayPass(); });
 	start();
 	if (!updatesAllowed()) {
 		return;
@@ -394,8 +401,35 @@ void Instance::scheduleUnknownKeyReplay(SecretChatId id) {
 	scheduleDeletionRetry();
 }
 
+void Instance::beginReplayPass() {
+	if (_replayPassDepth == 0) {
+		_replayPassBudget = kReplayPassBudget;
+	}
+	++_replayPassDepth;
+}
+
+void Instance::endReplayPass() {
+	if (_replayPassDepth > 0) {
+		--_replayPassDepth;
+	}
+}
+
 void Instance::replayDeferredInbound(SecretChatId id) {
-	auto budget = kDeferredReplayBatch;
+	if (_replayPassDepth > 0) {
+		auto &budget = _replayPassBudget;
+		auto advanced = false;
+		if (budget <= 0) {
+			scheduleDeferredInboundReplay(id);
+			return;
+		}
+		const auto before = budget;
+		replayDeferredInbound(id, budget, advanced);
+		if (budget == before) {
+			--budget;
+		}
+		return;
+	}
+	auto budget = kReplayPassBudget;
 	auto advanced = false;
 	replayDeferredInbound(id, budget, advanced);
 }
@@ -405,6 +439,7 @@ void Instance::replayDeferredInbound(
 		int &budget,
 		bool &advanced) {
 	if (budget <= 0) {
+		scheduleDeferredInboundReplay(id);
 		return;
 	}
 	if (!_replayingDeferred.insert(id).second) {
@@ -523,8 +558,9 @@ bool Instance::retryDeferredInbound() {
 	for (const auto id : _unknownKeyRetry) {
 		ids.insert(id);
 	}
-	constexpr auto kReplayPassBudget = 256;
-	auto budget = kReplayPassBudget;
+	beginReplayPass();
+	const auto replayPassGuard = gsl::finally([&] { endReplayPass(); });
+	auto &budget = _replayPassBudget;
 	auto advanced = false;
 	for (const auto id : ids) {
 		if (budget <= 0) {

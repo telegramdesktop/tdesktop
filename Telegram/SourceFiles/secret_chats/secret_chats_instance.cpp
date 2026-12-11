@@ -162,6 +162,8 @@ void Instance::start() {
 		return;
 	}
 	_started = true;
+	beginReplayPass();
+	const auto replayPassGuard = gsl::finally([&] { endReplayPass(); });
 	auto &local = _session->local();
 	if (local.secretChatsProtection()
 		== Storage::Account::SecretChatsProtection::Locked) {

@@ -138,6 +138,8 @@ void Instance::retryDeletions() {
 	}
 	_retryingDeletions = true;
 	const auto guard = gsl::finally([&] { _retryingDeletions = false; });
+	beginReplayPass();
+	const auto replayPassGuard = gsl::finally([&] { endReplayPass(); });
 	auto advanced = _session->local().retrySecretChatDeletion().advanced;
 	for (const auto id : base::take(_chatStorageRetries)) {
 		if (const auto chat = chatByRawId(rawIdFromSecretChatId(id))) {
@@ -199,6 +201,8 @@ bool Instance::retryRefusedInbound() {
 		return false;
 	}
 	_inboundStorageRefused = false;
+	beginReplayPass();
+	const auto replayPassGuard = gsl::finally([&] { endReplayPass(); });
 	constexpr auto kPendingRetryBatch = 256;
 	auto admitted = 0;
 	auto advanced = false;
