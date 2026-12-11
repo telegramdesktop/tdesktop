@@ -74,10 +74,20 @@ auto Chat::revokeOutgoing(
 	if (!commit(replacements.empty() ? Fn<bool()>() : Fn<bool()>(write))) {
 		return base::make_unexpected(OutboxError::StorageUnavailable);
 	}
+	struct Pending {
+		uint64 randomId = 0;
+		int32 seq = 0;
+		bool send = false;
+	};
 	auto retired = std::vector<int32>();
+	auto pending = std::vector<Pending>();
 	for (auto &next : replacements) {
 		const auto send = !next.sent || _sendRequests.contains(next.randomId);
-		cancelSendRequests(next.randomId);
+		pending.push_back({
+			next.randomId,
+			next.seq,
+			send && !next.wrapper.isEmpty(),
+		});
 		_sendRetries.remove(next.randomId);
 		const auto i = ranges::lower_bound(
 			_state.outbox,
@@ -92,14 +102,29 @@ auto Chat::revokeOutgoing(
 			retired.push_back(next.seq);
 		} else {
 			*i = std::move(next);
-			if (send) {
-				sendOp(*i);
-			}
 		}
 	}
 	if (!retired.empty()) {
 		std::erase_if(_state.outbox, [&](const OutboxOp &op) {
 			return ranges::binary_search(retired, op.seq);
+		});
+	}
+	if (!pending.empty()) {
+		afterProtocolCommit([this, pending = std::move(pending)] {
+			for (const auto &action : pending) {
+				cancelSendRequests(action.randomId);
+				if (!action.send) {
+					continue;
+				}
+				const auto i = ranges::lower_bound(
+					_state.outbox,
+					action.seq,
+					ranges::less(),
+					&OutboxOp::seq);
+				if (i != end(_state.outbox) && i->seq == action.seq) {
+					sendOp(*i);
+				}
+			}
 		});
 	}
 	return {};
