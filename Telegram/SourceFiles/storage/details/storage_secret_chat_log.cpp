@@ -1461,6 +1461,16 @@ bool SecretChatLog::compact(
 		ReplayResult &&replayed,
 		std::vector<SecretChatLogEntry> *written) {
 	++_compactionAttempts;
+	const auto packSize = std::clamp(_batchSize, 1, kMaxBatchRecords);
+	auto pack = std::vector<SecretChatLogBatchEntry>();
+	pack.reserve(packSize);
+	auto packBytes = int64(kBatchHeaderSize);
+	auto pending = std::vector<SecretChatLogEntry>();
+	const auto wipeCompacted = gsl::finally([&] {
+		WipePayloads(replayed.live);
+		WipePayloads(pack);
+		WipePayloads(pending);
+	});
 	const auto ready = CompactPath(_path);
 	auto fresh = File();
 	QFile::remove(ready);
@@ -1497,11 +1507,6 @@ bool SecretChatLog::compact(
 		return false;
 	}
 	++frames;
-	const auto packSize = std::clamp(_batchSize, 1, kMaxBatchRecords);
-	auto pack = std::vector<SecretChatLogBatchEntry>();
-	pack.reserve(packSize);
-	auto packBytes = int64(kBatchHeaderSize);
-	auto pending = std::vector<SecretChatLogEntry>();
 	const auto flushPack = [&] {
 		const auto before = SecretChatLogLocation{
 			.offset = fresh.offset(),
