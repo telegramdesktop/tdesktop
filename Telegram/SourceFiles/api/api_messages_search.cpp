@@ -99,6 +99,13 @@ MessagesSearch::MessagesSearch(not_null<History*> history)
 MessagesSearch::~MessagesSearch() {
 	if (_history->peer->isSecretChat()) {
 		_history->session().local().releaseSecretChatSearch(this);
+		if (const auto secret = _history->peer->asSecretChat()) {
+			if (const auto chat
+				= _history->session().secretChats().chatByRawId(
+					secret->rawId())) {
+				chat->wipeSearchCache();
+			}
+		}
 	}
 	_history->owner().histories().cancelRequest(
 		base::take(_searchInHistoryRequest));
@@ -203,6 +210,9 @@ void MessagesSearch::searchLocal() {
 			secret->rawId())
 		: nullptr;
 	if (!chat || query.isEmpty()) {
+		if (chat) {
+			chat->wipeSearchCache();
+		}
 		_history->session().local().releaseSecretChatSearch(this);
 	} else {
 		const auto result = chat->searchLocal(

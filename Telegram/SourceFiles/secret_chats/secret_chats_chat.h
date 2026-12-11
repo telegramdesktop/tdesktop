@@ -530,6 +530,7 @@ private:
 	bool _historyLoading = false;
 
 	std::shared_ptr<QString> _searchQuery;
+	const void *_searchOwner = nullptr;
 	std::vector<int64> _searchHidden;
 	base::flat_set<int64> _retainedUnreadableHidden;
 

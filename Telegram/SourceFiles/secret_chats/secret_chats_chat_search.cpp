@@ -35,8 +35,11 @@ Chat::SearchResult Chat::searchLocal(
 	auto folded = Search::Fold(trimmed);
 	const auto wipe = gsl::finally([&] { WipeAndClear(folded); });
 	const auto now = base::unixtime::now();
-	if (!_searchQuery || *_searchQuery != folded) {
+	if (!_searchQuery
+		|| *_searchQuery != folded
+		|| _searchOwner != searchOwner) {
 		invalidateSearchCache();
+		_searchOwner = searchOwner;
 		_searchQuery = std::make_shared<QString>(std::move(folded));
 		_searchHidden.assign(
 			_retainedUnreadableHidden.begin(),
@@ -60,6 +63,7 @@ Chat::SearchResult Chat::searchLocal(
 }
 
 void Chat::invalidateSearchCache() {
+	_searchOwner = nullptr;
 	_searchHidden = std::vector<int64>();
 	if (_searchQuery) {
 		WipeAndClear(*_searchQuery);
