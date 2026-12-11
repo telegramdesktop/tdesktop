@@ -555,7 +555,8 @@ QSize Document::countOptimalSize() {
 						? Ui::Text::LottieEmojiContext(std::move(descriptor))
 						: Ui::Text::MarkedContext());
 				hasTranscribe = true;
-				if (const auto skipBlockWidth = _parent->hasVisibleText()
+				if (const auto skipBlockWidth = (_parent->hasVisibleText()
+						|| !isBubbleBottom())
 					? 0
 					: _parent->skipBlockWidth()) {
 					voice->transcribeText.updateSkipBlock(

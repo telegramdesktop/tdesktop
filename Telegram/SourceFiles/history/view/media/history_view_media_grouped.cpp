@@ -152,12 +152,15 @@ QSize GroupedMedia::countOptimalSize() {
 			media->initDimensions();
 			accumulate_max(maxWidth, media->maxWidth());
 		}
+		const auto infoOnBottom = isBubbleBottom();
 		auto index = 0;
 		for (const auto &part : _parts) {
 			const auto last = (++index == _parts.size());
 			accumulate_max(
 				maxWidth,
-				part.content->widenGroupingMaxWidth(maxWidth, last));
+				part.content->widenGroupingMaxWidth(
+					maxWidth,
+					last && infoOnBottom));
 		}
 	}
 	auto index = 0;

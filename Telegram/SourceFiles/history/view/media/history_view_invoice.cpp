@@ -117,7 +117,7 @@ void Invoice::assignBottomInfoSkipBlock() {
 	_title.removeSkipBlock();
 	_description.removeSkipBlock();
 	_status.removeSkipBlock();
-	if (_attach) {
+	if (_attach || !isBubbleBottom()) {
 		return;
 	}
 	const auto width = _parent->skipBlockWidth();

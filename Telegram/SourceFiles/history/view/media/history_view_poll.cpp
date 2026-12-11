@@ -4643,6 +4643,9 @@ bool Poll::Footer::timerFooterMultiline(int paintw) const {
 bool Poll::Footer::centeredOverlapsInfo(
 		int textWidth,
 		int innerWidth) const {
+	if (!_owner->isBubbleBottom()) {
+		return false;
+	}
 	const auto skipw = _owner->_parent->skipBlockWidth();
 	return (innerWidth + textWidth) / 2 > innerWidth - skipw;
 }
