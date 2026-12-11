@@ -139,6 +139,17 @@ void Chat::failOutgoing(uint64 randomId) {
 		_pendingSendFailures.emplace(randomId);
 		_owner->scheduleChatStorageRetry(id());
 	};
+	const auto markSendFailed = [&] {
+		if (const auto cached = cachedHead(msgId)) {
+			cached->sendFailed = true;
+		}
+		if (const auto item = session().data().message(
+			_peer->id,
+			MsgId(msgId))
+			; item && item->isSending()) {
+			item->sendFailed();
+		}
+	};
 	const auto rows = session().local().querySecretChatHeads(id(), {
 		.first = msgId,
 		.last = msgId,
@@ -147,6 +158,10 @@ void Chat::failOutgoing(uint64 randomId) {
 	if (!rows) {
 		if (session().local().retryableSecretChatReadError()) {
 			retry();
+		} else {
+			LOG(("SecretChats Error: unrecoverable send failure in chat %1."
+				).arg(rawId()));
+			markSendFailed();
 		}
 		return;
 	}
@@ -180,13 +195,7 @@ void Chat::failOutgoing(uint64 randomId) {
 	} else if (!mark) {
 		return;
 	}
-	if (const auto cached = cachedHead(msgId)) {
-		cached->sendFailed = true;
-	}
-	if (const auto item = session().data().message(_peer->id, MsgId(msgId))
-		; item && item->isSending()) {
-		item->sendFailed();
-	}
+	markSendFailed();
 }
 
 Storage::DeletionResult Chat::beginDeletion(
