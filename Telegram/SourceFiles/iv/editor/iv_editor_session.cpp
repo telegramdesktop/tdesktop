@@ -1649,11 +1649,16 @@ private:
 				finishSubmittedWork();
 				return;
 			}
+			const auto page = std::make_shared<RichPage>(*_submittedPage);
+			if (!patchSubmittedBlocks(page->blocks)) {
+				failSubmittedWork(true);
+				return;
+			}
 			dropDetachedReturnText();
 			const auto session = _session;
 			_session->welcomeMessages().sendRich(
 				_composeAction->history,
-				[session, page = _submittedPage] {
+				[session, page] {
 					auto serialized = SerializeInputRichMessage(
 						session,
 						*page,
