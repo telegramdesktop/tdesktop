@@ -65,7 +65,10 @@ Data::StickersSet *StickerSets::cached(const QString &shortName) const {
 }
 
 void StickerSets::request(StickerSetIdentifier set, Done done) {
-	const auto key = std::make_pair(set.id, set.shortName.toLower());
+	const auto key = std::make_tuple(
+		set.id,
+		set.accessHash,
+		set.shortName.toLower());
 	const auto existing = _pending.find(key);
 	if (existing != end(_pending)) {
 		if (existing->second.size() >= kMaxPendingCallbacks) {

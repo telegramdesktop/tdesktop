@@ -58,7 +58,9 @@ private:
 
 	const not_null<Main::Session*> _session;
 	MTP::Sender _api;
-	base::flat_map<std::pair<uint64, QString>, std::vector<Done>> _pending;
+	base::flat_map<
+		std::tuple<uint64, uint64, QString>,
+		std::vector<Done>> _pending;
 
 };
 
