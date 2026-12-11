@@ -572,32 +572,40 @@ std::vector<Data::TranscriptionUnit> TranscriptionUnits(
 	if (!timestamps) {
 		return {};
 	}
-	const auto &list = timestamps->v;
+	struct Stamp {
+		int offset = 0;
+		int time = 0;
+	};
 	const auto size = int(text.size());
-	auto offset = 0;
-	auto time = 0;
-	for (const auto &timestamp : list) {
+	auto stamps = std::vector<Stamp>();
+	stamps.reserve(timestamps->v.size());
+	for (const auto &timestamp : timestamps->v) {
 		const auto &data = timestamp.data();
-		if (data.voffset().v < offset
-			|| data.voffset().v >= size
-			|| text[data.voffset().v].isLowSurrogate()
-			|| data.vtime_ms().v < time) {
-			return {};
+		auto offset = data.voffset().v;
+		const auto time = data.vtime_ms().v;
+		if (offset > 0 && offset < size && text[offset].isLowSurrogate()) {
+			--offset;
 		}
-		offset = data.voffset().v;
-		time = data.vtime_ms().v;
+		if (offset < 0
+			|| offset >= size
+			|| time < 0
+			|| (!stamps.empty()
+				&& (offset <= stamps.back().offset
+					|| time < stamps.back().time))) {
+			continue;
+		}
+		stamps.push_back({ offset, time });
 	}
 	const auto separator = [&](int position) {
 		return text[position].isSpace()
 			|| Ui::Text::IsWordSeparator(text, position);
 	};
 	auto result = std::vector<Data::TranscriptionUnit>();
-	result.reserve(list.size());
-	for (auto i = 0, count = int(list.size()); i != count; ++i) {
-		const auto &data = list[i].data();
-		const auto next = (i + 1 < count) ? &list[i + 1].data() : nullptr;
-		const auto limit = next ? next->voffset().v : size;
-		auto from = data.voffset().v;
+	result.reserve(stamps.size());
+	for (auto i = 0, count = int(stamps.size()); i != count; ++i) {
+		const auto next = (i + 1 < count) ? &stamps[i + 1] : nullptr;
+		const auto limit = next ? next->offset : size;
+		auto from = stamps[i].offset;
 		while (from < limit && separator(from)) {
 			++from;
 		}
@@ -605,12 +613,14 @@ std::vector<Data::TranscriptionUnit> TranscriptionUnits(
 		while (till < limit && !separator(till)) {
 			++till;
 		}
-		result.push_back({
-			.from = from,
-			.till = till,
-			.startMs = data.vtime_ms().v,
-			.endMs = (next ? next : &data)->vtime_ms().v,
-		});
+		if (from < till) {
+			result.push_back({
+				.from = from,
+				.till = till,
+				.startMs = stamps[i].time,
+				.endMs = (next ? next : &stamps[i])->time,
+			});
+		}
 	}
 	return result;
 }
