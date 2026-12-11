@@ -45,6 +45,9 @@ void Chat::ensurePreviewMaterialized() {
 		return;
 	}
 	const auto index = cacheHead(tail->front());
+	if (_windowLo < 0) {
+		_windowLo = _windowHi = index;
+	}
 	const auto &record = _history[index];
 	if (!itemExistsAt(index)) {
 		_materializing = true;
