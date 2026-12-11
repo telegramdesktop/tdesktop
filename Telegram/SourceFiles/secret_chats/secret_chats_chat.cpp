@@ -517,8 +517,10 @@ uint64 Chat::allocateRandomId() const {
 
 void Chat::resume() {
 	const auto retry = [&] {
+		const auto delay = _resumeRetryDelay;
+		_resumeRetryDelay = std::min(_resumeRetryDelay * 2, 30000);
 		base::call_delayed(
-			1000,
+			delay,
 			[weak = base::make_weak(this)] {
 				if (!weak) {
 					return;
@@ -545,6 +547,7 @@ void Chat::resume() {
 		} else if (_state.rekeyState == RekeyState::Accepting) {
 			continueRekeyAccept();
 		}
+		_resumeRetryDelay = 1000;
 		checkStillExists();
 		resendUnsent();
 		drainPendingInbound();

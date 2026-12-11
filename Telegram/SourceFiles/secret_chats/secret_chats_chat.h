@@ -479,6 +479,7 @@ private:
 	bool _rekeyConfigPending = false;
 	uint64 _rekeyConfigGeneration = 0;
 	int _rekeyConfigRetrySeconds = 0;
+	int _resumeRetryDelay = 1000;
 	struct PendingDiscard {
 		bool deleteHistory = false;
 		bool notifyServer = false;
