@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/platform_file_utilities.h"
 #include "storage/file_download.h"
 
+#include <crl/crl_on_main.h>
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
 #include <openssl/crypto.h>
@@ -23,13 +24,23 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Data {
 
 PhotoMedia::PhotoMedia(not_null<PhotoData*> owner)
-: _owner(owner) {
+: _owner(owner)
+, _ownerWeak(
+	owner->owner().secretPhotoIfExists(owner->id) == owner.get()
+		? owner.get()
+		: nullptr) {
 }
 
 // NB! Right now DocumentMedia can outlive Main::Session!
 // In DocumentData::collectLocalData a shared_ptr is sent on_main.
 // In case this is a problem the ~Gif code should be rewritten.
-PhotoMedia::~PhotoMedia() = default;
+PhotoMedia::~PhotoMedia() {
+	if (_ownerWeak) {
+		crl::on_main(_ownerWeak, [weak = _ownerWeak] {
+			weak->owner().removeReleasedSecretPhoto(weak.get());
+		});
+	}
+}
 
 void PhotoMedia::wipeBytes() {
 	const auto wipe = [](QByteArray &bytes) {

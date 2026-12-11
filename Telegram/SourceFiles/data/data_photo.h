@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/weak_ptr.h"
 #include "core/file_location.h"
 #include "data/data_cloud_file.h"
 #include "data/data_types.h"
@@ -43,7 +44,7 @@ enum class PhotoSize : uchar {
 
 } // namespace Data
 
-class PhotoData final {
+class PhotoData final : public base::has_weak_ptr {
 public:
 	PhotoData(not_null<Data::Session*> owner, PhotoId id);
 	~PhotoData();

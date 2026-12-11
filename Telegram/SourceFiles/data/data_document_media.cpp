@@ -172,7 +172,11 @@ bool VideoPreviewState::loaded() const {
 }
 
 DocumentMedia::DocumentMedia(not_null<DocumentData*> owner)
-: _owner(owner) {
+: _owner(owner)
+, _ownerWeak(
+	owner->owner().secretDocumentIfExists(owner->id) == owner.get()
+		? owner.get()
+		: nullptr) {
 }
 
 // NB! Right now DocumentMedia can outlive Main::Session!
@@ -181,6 +185,11 @@ DocumentMedia::DocumentMedia(not_null<DocumentData*> owner)
 DocumentMedia::~DocumentMedia() {
 	if (_secretFile) {
 		wipeBytes();
+	}
+	if (_ownerWeak) {
+		crl::on_main(_ownerWeak, [weak = _ownerWeak] {
+			weak->owner().removeReleasedSecretDocument(weak.get());
+		});
 	}
 }
 
@@ -549,7 +558,7 @@ void DocumentMedia::GenerateGoodThumbnail(
 		document->setGoodThumbnailChecked(false);
 		return;
 	}
-	const auto guard = base::make_weak(&document->session());
+	const auto guard = base::make_weak(document);
 	crl::async(
 		[=, location = std::move(location)] {
 		const auto filepath = (location && location->accessEnable())
@@ -609,7 +618,7 @@ void DocumentMedia::ReadOrGenerateThumbnail(
 	}
 	document->setGoodThumbnailGenerating();
 
-	const auto guard = base::make_weak(&document->session());
+	const auto guard = base::make_weak(document);
 	const auto active = document->activeMediaView();
 	const auto got = [=](QByteArray value) {
 		if (value.isEmpty()) {

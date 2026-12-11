@@ -157,15 +157,18 @@ bool Instance::registerFileSecret(
 		for (const auto id : dead) {
 			releaseFileSecret(id);
 		}
-		while (_registeredFiles.size() > kMaxRegisteredFiles
-			&& !_registeredFileOrder.empty()) {
-			const auto oldest = _registeredFileOrder.front();
-			if (oldest == localId) {
-				std::erase(_registeredFileOrder, localId);
-				_registeredFileOrder.push_back(localId);
-				continue;
+		auto unused = std::vector<uint64>();
+		for (const auto id : _registeredFileOrder) {
+			if (_registeredFiles.size() - unused.size()
+				<= kMaxRegisteredFiles) {
+				break;
 			}
-			releaseFileSecret(oldest);
+			if (id != localId && !_session->data().secretMediaInUse(id)) {
+				unused.push_back(id);
+			}
+		}
+		for (const auto id : unused) {
+			releaseFileSecret(id);
 		}
 	}
 	return true;

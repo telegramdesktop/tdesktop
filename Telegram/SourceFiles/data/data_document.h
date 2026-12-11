@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/binary_guard.h"
 #include "base/flags.h"
+#include "base/weak_ptr.h"
 #include "core/file_location.h"
 #include "data/data_cloud_file.h"
 #include "data/data_document_shapes.h"
@@ -152,7 +153,7 @@ namespace Serialize {
 class Document;
 } // namespace Serialize;
 
-class DocumentData final {
+class DocumentData final : public base::has_weak_ptr {
 public:
 	DocumentData(not_null<Data::Session*> owner, DocumentId id);
 	~DocumentData();

@@ -2134,6 +2134,8 @@ void Session::clearSecretChatMediaCaches(uint8 tag) {
 		}
 		if (_session->local().secretChatMediaCacheKey(id).empty()) {
 			QDir(path).removeRecursively();
+		} else if (const auto database = secretChatCache(id)) {
+			clearByTag(id, database);
 		}
 	}
 }
@@ -4164,13 +4166,21 @@ void Session::removeSecretPhoto(PhotoId id) {
 	if (i == _secretPhotos.end()) {
 		return;
 	}
-	if (_photoItems.contains(i->second.get())) {
+	if (_photoItems.contains(i->second.get())
+		|| i->second->activeMediaView()) {
 		_releasedSecretPhotos.insert(id);
 		return;
 	}
 	_releasedSecretPhotos.erase(id);
 	_photosScheduledForCacheClear.erase(i->second.get());
 	_secretPhotos.erase(i);
+}
+
+void Session::removeReleasedSecretPhoto(not_null<const PhotoData*> photo) {
+	if (_releasedSecretPhotos.contains(photo->id)
+		&& secretPhotoIfExists(photo->id) == photo.get()) {
+		removeSecretPhoto(photo->id);
+	}
 }
 
 not_null<PhotoData*> Session::processPhoto(const MTPPhoto &data) {
@@ -4508,12 +4518,42 @@ void Session::removeSecretDocument(DocumentId id) {
 	if (i == _secretDocuments.end()) {
 		return;
 	}
-	if (_documentItems.contains(i->second.get())) {
+	if (_documentItems.contains(i->second.get())
+		|| i->second->activeMediaView()) {
 		_releasedSecretDocuments.insert(id);
 		return;
 	}
 	_releasedSecretDocuments.erase(id);
 	_secretDocuments.erase(i);
+}
+
+void Session::removeReleasedSecretDocument(
+		not_null<const DocumentData*> document) {
+	if (_releasedSecretDocuments.contains(document->id)
+		&& secretDocumentIfExists(document->id) == document.get()) {
+		removeSecretDocument(document->id);
+	}
+}
+
+bool Session::secretMediaInUse(uint64 id) const {
+	if (const auto photo = secretPhotoIfExists(id)) {
+		if (_photoItems.contains(photo)
+			|| photo->activeMediaView()
+			|| photo->loading()
+			|| photo->uploading()) {
+			return true;
+		}
+	}
+	if (const auto document = secretDocumentIfExists(id)) {
+		if (_documentItems.contains(document)
+			|| document->activeMediaView()
+			|| document->loading()
+			|| document->uploading()
+			|| document->goodThumbnailGenerating()) {
+			return true;
+		}
+	}
+	return false;
 }
 
 not_null<DocumentData*> Session::processDocument(
@@ -5633,15 +5673,7 @@ void Session::unregisterPhotoItem(
 			}
 			if (items.empty()) {
 				_photoItems.erase(i);
-				if (_releasedSecretPhotos.contains(photo->id)) {
-					const auto s = _secretPhotos.find(photo->id);
-					if (s != _secretPhotos.end()
-						&& s->second.get() == photo.get()) {
-						_releasedSecretPhotos.erase(photo->id);
-						_photosScheduledForCacheClear.erase(s->second.get());
-						_secretPhotos.erase(s);
-					}
-				}
+				removeReleasedSecretPhoto(photo);
 			}
 		}
 	}
@@ -5664,14 +5696,7 @@ void Session::unregisterDocumentItem(
 		auto &items = i->second;
 		if (items.remove(item) && items.empty()) {
 			_documentItems.erase(i);
-			if (_releasedSecretDocuments.contains(document->id)) {
-				const auto s = _secretDocuments.find(document->id);
-				if (s != _secretDocuments.end()
-					&& s->second.get() == document.get()) {
-					_releasedSecretDocuments.erase(document->id);
-					_secretDocuments.erase(s);
-				}
-			}
+			removeReleasedSecretDocument(document);
 		}
 	}
 }
