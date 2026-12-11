@@ -12,6 +12,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/style/style_core.h"
 #include "ui/emoji_config.h"
 
+#include <crl/crl_async.h>
+
 #import <AppKit/NSImageView.h>
 
 namespace {
