@@ -187,12 +187,31 @@ void Chat::ensureExpiredMediaFile(int index) {
 
 void Chat::ensurePayloadsAt(
 		const std::vector<int> &indexes) {
+	constexpr auto kBatch = 256;
 	auto requests = std::vector<std::pair<
 		int64,
 		Storage::details::SecretChatLogLocation>>();
 	auto wanted = std::vector<int>();
-	requests.reserve(indexes.size());
-	wanted.reserve(indexes.size());
+	requests.reserve(std::min(kBatch, int(indexes.size())));
+	wanted.reserve(std::min(kBatch, int(indexes.size())));
+	const auto flush = [&]() -> bool {
+		if (requests.empty()) {
+			return true;
+		}
+		auto batch = std::exchange(requests, {});
+		auto batchIndexes = std::exchange(wanted, {});
+		auto payloads = _owner->loadHistoryPayloads(id(), batch);
+		if (!payloads) {
+			LOG(("SecretChats Error: could not read payloads of chat %1."
+				).arg(_state.rawId));
+			return false;
+		}
+		applyPayloads(batchIndexes, *payloads);
+		for (auto &payload : *payloads) {
+			WipeAndClear(payload);
+		}
+		return true;
+	};
 	for (const auto index : indexes) {
 		if (index < 0 || index >= int(_history.size())) {
 			continue;
@@ -211,22 +230,11 @@ void Chat::ensurePayloadsAt(
 			HistoryPayloadLocation(record),
 		});
 		wanted.push_back(index);
+		if (int(requests.size()) == kBatch && !flush()) {
+			return;
+		}
 	}
-	if (requests.empty()) {
-		return;
-	}
-	auto payloads = _owner->loadHistoryPayloads(
-		id(),
-		requests);
-	if (!payloads) {
-		LOG(("SecretChats Error: could not read payloads of chat %1."
-			).arg(_state.rawId));
-		return;
-	}
-	applyPayloads(wanted, *payloads);
-	for (auto &payload : *payloads) {
-		WipeAndClear(payload);
-	}
+	(void)flush();
 }
 
 void Chat::applyPayloads(
@@ -418,6 +426,9 @@ void Chat::updateUnreadFlags() {
 }
 
 void Chat::loadHistoryRecords() {
+	if (_historyLoading) {
+		return;
+	}
 	if (!_state.inboxReadKnown) {
 		const auto read = queryHeads({
 			.filter = HeadFilter::StoredRead,
@@ -430,32 +441,43 @@ void Chat::loadHistoryRecords() {
 			persist();
 		}
 	}
+	_historyLoading = true;
+	_historyLoadFirst = 1;
+	continueHistoryLoad();
+}
+
+void Chat::continueHistoryLoad() {
 	constexpr auto kPageLimit = 1024;
-	auto first = int64(1);
-	while (true) {
-		const auto unfinished = queryHeads({
-			.filter = HeadFilter::UnfinishedUpload,
-			.first = first,
-			.limit = kPageLimit,
-		});
-		if (!unfinished) {
-			return;
-		} else if (unfinished->empty()) {
-			break;
-		}
-		for (const auto &record : *unfinished) {
-			if (record.sendFailed
-				|| ranges::contains(
-					_state.outbox,
-					record.msgId,
-					&OutboxOp::msgId)) {
-				continue;
-			}
-			(void)cacheHead(record);
-			dropSendingMedia(record.msgId);
-		}
-		first = unfinished->back().msgId + 1;
+	const auto unfinished = queryHeads({
+		.filter = HeadFilter::UnfinishedUpload,
+		.first = _historyLoadFirst,
+		.limit = kPageLimit,
+	});
+	if (!unfinished) {
+		_historyLoading = false;
+		return;
 	}
+	for (const auto &record : *unfinished) {
+		if (record.sendFailed
+			|| ranges::contains(
+				_state.outbox,
+				record.msgId,
+				&OutboxOp::msgId)) {
+			continue;
+		}
+		(void)cacheHead(record);
+		dropSendingMedia(record.msgId);
+	}
+	if (int(unfinished->size()) < kPageLimit) {
+		_historyLoading = false;
+		return;
+	}
+	_historyLoadFirst = unfinished->back().msgId + 1;
+	crl::on_main([weak = base::make_weak(this)] {
+		if (weak) {
+			weak->continueHistoryLoad();
+		}
+	});
 }
 
 void Chat::loadAllHeadsForTest() {

@@ -402,6 +402,7 @@ private:
 	void eraseRecordAt(int index);
 	void dropRecordOfRemovedItem(int64 msgId);
 	void loadHistoryRecords();
+	void continueHistoryLoad();
 	using HeadQuery = Storage::details::SecretChatDatabase::HeadQuery;
 	using HeadFilter = Storage::details::SecretChatDatabase::HeadFilter;
 	[[nodiscard]] std::optional<std::vector<HistoryRecord>> queryHeads(
@@ -519,6 +520,8 @@ private:
 	bool _scrubScheduled = false;
 	std::vector<Storage::details::DeletionTarget> _pendingScrub;
 	bool _scrubbing = false;
+	int64 _historyLoadFirst = 1;
+	bool _historyLoading = false;
 
 	std::shared_ptr<QString> _searchQuery;
 	std::vector<int64> _searchHidden;
