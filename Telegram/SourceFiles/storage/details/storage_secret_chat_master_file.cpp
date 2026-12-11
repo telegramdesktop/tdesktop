@@ -7,12 +7,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "storage/details/storage_secret_chat_master_file.h"
 
+#include "QtCore/QFile"
+#include "QtCore/QTemporaryFile"
 #include "base/bytes.h"
 #include "base/openssl_help.h"
 #include "logs.h"
 #include "storage/details/storage_secret_chat_file.h"
-
-#include <QtCore/QFile>
 
 namespace Storage::details::SecretChatMasterFile {
 
@@ -211,23 +211,22 @@ namespace {
 [[nodiscard]] bool WriteMasterFile(
 		const QString &target,
 		const QByteArray &data) {
-	const auto temp = TempFileName(target);
-	{
-		auto file = QFile(temp);
-		if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-			LOG(("SecretChats Error: could not open the master "
-				"key file."));
-			return false;
-		}
-		const auto written = (file.write(data) == data.size())
-			&& SyncOpenFileToDisk(file);
-		file.close();
-		if (!written || file.error() != QFileDevice::NoError) {
-			QFile::remove(temp);
-			LOG(("SecretChats Error: could not write the master "
-				"key file."));
-			return false;
-		}
+	auto file = QTemporaryFile(TempFileName(target) + u"XXXXXX"_q);
+	file.setAutoRemove(false);
+	if (!file.open()) {
+		LOG(("SecretChats Error: could not open the master "
+			"key file."));
+		return false;
+	}
+	const auto temp = file.fileName();
+	const auto written = (file.write(data) == data.size())
+		&& SyncOpenFileToDisk(file);
+	file.close();
+	if (!written || file.error() != QFileDevice::NoError) {
+		QFile::remove(temp);
+		LOG(("SecretChats Error: could not write the master "
+			"key file."));
+		return false;
 	}
 	if (!ReplaceFileAtomic(temp, target)) {
 		QFile::remove(temp);
