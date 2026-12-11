@@ -749,6 +749,7 @@ void AddCraftGiftsList(
 
 void ShowSelectGiftBox(
 		not_null<Window::SessionController*> controller,
+		std::optional<base::weak_qptr<RpWidget>> opener,
 		uint64 giftId,
 		Fn<bool(GiftForCraft)> chosen,
 		std::vector<GiftForCraft> selected,
@@ -845,6 +846,9 @@ void ShowSelectGiftBox(
 		box->setMaxHeight(st::boxWideWidth);
 	};
 	const auto show = crl::guard(controller, [=] {
+		if (opener && !*opener) {
+			return;
+		}
 		controller->show(Box(make));
 	});
 
@@ -1310,7 +1314,7 @@ void Craft(
 			return;
 		}
 		*requested = true;
-		ShowSelectGiftBox(controller, giftId, [=](GiftForCraft chosen) {
+		ShowSelectGiftBox(controller, box, giftId, [=](GiftForCraft chosen) {
 			if (!ShowGiftCraftBox(controller, { chosen }, false)) {
 				return false;
 			}
@@ -1564,6 +1568,7 @@ void MakeCraftContent(
 		state->chosen.value(),
 		state->craftState->edgeColor.value());
 	const auto craftingHeight = crafting.widget->height();
+	const auto weakCrafting = base::make_weak(crafting.widget);
 	state->craftingView = crafting.widget.data();
 	state->grabCraftingView = std::move(crafting.grabForAnimation);
 	raw->add(std::move(crafting.widget));
@@ -1583,7 +1588,6 @@ void MakeCraftContent(
 			});
 			return;
 		}
-		const auto guard = base::make_weak(raw);
 		if (state->requestingIndex >= 0) {
 			state->requestingIndex = index;
 			return;
@@ -1616,6 +1620,7 @@ void MakeCraftContent(
 		});
 		ShowSelectGiftBox(
 			controller,
+			weakCrafting,
 			giftId,
 			crl::guard(raw, callback),
 			state->chosen.current(),
@@ -1858,6 +1863,7 @@ void StartCraftFrom(
 	};
 	ShowSelectGiftBox(
 		controller,
+		std::nullopt,
 		gift->initialGiftId,
 		crl::guard(controller, withPrimary),
 		{ initial },
