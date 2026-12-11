@@ -1097,6 +1097,9 @@ auto SecretChatDatabase::searchMessages(
 			return std::nullopt;
 		}
 		if (!_inTransaction) {
+			(void)Execute(_handle, "PRAGMA temp.incremental_vacuum;");
+		}
+		if (!_inTransaction) {
 			_searchHiddenReady = true;
 			_searchPendingHidden.assign(
 				pendingHidden.begin(),
