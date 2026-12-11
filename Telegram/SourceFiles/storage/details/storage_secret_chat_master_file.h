@@ -60,12 +60,15 @@ struct RawMaster final {
 [[nodiscard]] bool WriteMasterFile(
 		const QString &target,
 		const QByteArray &data);
+[[nodiscard]] QString CreationMarkerName(const QString &basePath);
 [[nodiscard]] bool WriteCreationMarker(
 		const QString &basePath,
-		const QByteArray &element);
+		const QByteArray &element,
+		const QByteArray &secret);
 [[nodiscard]] bool CreationWasInterrupted(
 		const QString &basePath,
-		const QByteArray &element);
-bool RemoveCreationMarker(const QString &basePath);
+		const QByteArray &element,
+		const QByteArray &secret);
+[[nodiscard]] bool RemoveCreationMarker(const QString &basePath);
 
 } // namespace Storage::details::SecretChatMasterFile

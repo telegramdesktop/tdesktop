@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "storage/details/storage_secret_chat_master_file.h"
 
+#include "base/bytes.h"
+#include "base/openssl_help.h"
 #include "logs.h"
 #include "storage/details/storage_secret_chat_file.h"
 
@@ -233,26 +235,47 @@ namespace {
 	return basePath + u"scmkc"_q;
 }
 
-[[nodiscard]] QByteArray CreationMarker(const QByteArray &element) {
-	return "tprivate scmk creating " + element;
+[[nodiscard]] QByteArray CreationMarker(
+		const QByteArray &element,
+		const QByteArray &secret) {
+	const auto data = QByteArray("tprivate scmk creating ") + element;
+	const auto mac = openssl::HmacSha256(
+		bytes::const_span(
+			reinterpret_cast<const bytes::type*>(secret.constData()),
+			secret.size()),
+		bytes::const_span(
+			reinterpret_cast<const bytes::type*>(data.constData()),
+			data.size()));
+	auto marker = data;
+	marker.append(reinterpret_cast<const char*>(mac.data()), mac.size());
+	return marker;
 }
 
 [[nodiscard]] bool WriteCreationMarker(
 		const QString &basePath,
-		const QByteArray &element) {
+		const QByteArray &element,
+		const QByteArray &secret) {
+	if (secret.isEmpty()) {
+		return false;
+	}
 	return WriteMasterFile(
 		CreationMarkerName(basePath),
-		CreationMarker(element));
+		CreationMarker(element, secret));
 }
 
 [[nodiscard]] bool CreationWasInterrupted(
 		const QString &basePath,
-		const QByteArray &element) {
-	return ReadMasterBytes(CreationMarkerName(basePath))
-		== CreationMarker(element);
+		const QByteArray &element,
+		const QByteArray &secret) {
+	if (secret.isEmpty()) {
+		return false;
+	}
+	return EqualBytes(
+		ReadMasterBytes(CreationMarkerName(basePath)),
+		CreationMarker(element, secret));
 }
 
-bool RemoveCreationMarker(const QString &basePath) {
+[[nodiscard]] bool RemoveCreationMarker(const QString &basePath) {
 	const auto name = CreationMarkerName(basePath);
 	for (const auto &path : { name, TempFileName(name) }) {
 		if (QFile::exists(path) && !QFile::remove(path)) {

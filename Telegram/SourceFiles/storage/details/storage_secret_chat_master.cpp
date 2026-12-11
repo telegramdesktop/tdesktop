@@ -177,13 +177,6 @@ QByteArray SecretChatKeystoreElement(const QString &basePath) {
 	return "scmk-" + Sha256(basePath.toUtf8()).left(8).toHex();
 }
 
-static void FinishCreation(const QString &basePath) {
-	if (!RemoveCreationMarker(basePath)) {
-		LOG(("SecretChats Warning: could not remove the master key "
-			"creation marker."));
-	}
-}
-
 bool RemoveSecretChatMasterFiles(const QString &basePath) {
 	for (const auto mirror : { false, true }) {
 		const auto path = MasterFileName(basePath, mirror);
@@ -196,12 +189,18 @@ bool RemoveSecretChatMasterFiles(const QString &basePath) {
 			}
 		}
 	}
-	if (!RemoveCreationMarker(basePath)) {
-		return false;
-	}
 	const auto anchorPath = GenerationAnchorName(basePath);
 	for (const auto &name : { anchorPath, TempFileName(anchorPath) }) {
 		if (QFile::exists(name) && !QFile::remove(name)) {
+			return false;
+		}
+	}
+	const auto markerPath = CreationMarkerName(basePath);
+	for (const auto &name : { markerPath, TempFileName(markerPath) }) {
+		if (QFile::exists(name) && !QFile::remove(name)) {
+			LOG(("SecretChats Error: could not remove a "
+				"master key "
+				"file."));
 			return false;
 		}
 	}
@@ -448,9 +447,7 @@ bool SecretChatMasterKey::loadOrCreate(
 		if (_osKeystore) {
 			osSecret = _keystore->loadOrCreate(element, false);
 			if (osSecret) {
-				if (!CreationWasInterrupted(
-					_basePath,
-					element)) {
+				if (!CreationWasInterrupted(_basePath, element, *osSecret)) {
 					LOG(
 						("SecretChats Error: the "
 							"master key file is "
@@ -469,15 +466,17 @@ bool SecretChatMasterKey::loadOrCreate(
 				osSecret = std::nullopt;
 				_keystore->remove(element);
 			}
-			if (!WriteCreationMarker(_basePath, element)) {
-				return false;
-			}
 			osSecret = _keystore->loadOrCreate(element, true);
 			if (!osSecret || osSecret->isEmpty()) {
 				LOG(
 					("SecretChats Warning: OS keystore "
 						"failed at creation."));
 				osSecret = std::nullopt;
+			} else if (!WriteCreationMarker(_basePath, element, *osSecret)) {
+				SecretChats::WipeAndClear(*osSecret);
+				osSecret = std::nullopt;
+				_keystore->remove(element);
+				return false;
 			}
 		}
 		if ((!osSecret || osSecret->isEmpty())
@@ -506,7 +505,15 @@ bool SecretChatMasterKey::loadOrCreate(
 		if (!writeWrappers(wrappers)) {
 			return false;
 		}
-		FinishCreation(_basePath);
+		if (_osKeystore
+			&& osSecret
+			&& !RemoveCreationMarker(_basePath)) {
+			LOG(
+				("SecretChats Error: could not remove "
+					"the master key creation marker, "
+					"secret chats are locked."));
+			return false;
+		}
 		_osSecret = osSecret.value_or(QByteArray());
 		_passcodeSecret = passcodeSecret;
 		_wrappers = std::move(wrappers);
@@ -878,13 +885,17 @@ bool SecretChatMasterKey::loadOrCreate(
 				"wrapper "
 			"cleanup could not be written; it will be retried."));
 	}
-	FinishCreation(_basePath);
 	_osSecret = osSecret.value_or(QByteArray());
 	_passcodeSecret = passcodeSecret;
 	_wrappers = std::move(target);
 	_mode = activeOs
 		? SecretChatMasterMode::OsKeystore
 		: SecretChatMasterMode::Passcode;
+	if (!RemoveCreationMarker(_basePath)) {
+		LOG(
+			("SecretChats Warning: could not remove "
+				"the master key creation marker."));
+	}
 	return true;
 }
 
