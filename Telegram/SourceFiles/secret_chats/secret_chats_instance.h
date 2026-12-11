@@ -249,7 +249,7 @@ private:
 		const QVector<MTPEncryptedMessage> &deferred = {},
 		const base::flat_set<SecretChatId> &deferredChats = {});
 	void replayDeferredInbound(SecretChatId id);
-	void replayDeferredInbound(SecretChatId id, int &budget);
+	void replayDeferredInbound(SecretChatId id, int &budget, bool &advanced);
 	void scheduleDeferredInboundReplay(SecretChatId id);
 	void scheduleUnknownKeyReplay(SecretChatId id);
 	[[nodiscard]] bool retryDeferredInbound();

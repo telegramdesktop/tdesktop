@@ -373,10 +373,14 @@ void Instance::scheduleUnknownKeyReplay(SecretChatId id) {
 
 void Instance::replayDeferredInbound(SecretChatId id) {
 	auto budget = kDeferredReplayBatch;
-	replayDeferredInbound(id, budget);
+	auto advanced = false;
+	replayDeferredInbound(id, budget, advanced);
 }
 
-void Instance::replayDeferredInbound(SecretChatId id, int &budget) {
+void Instance::replayDeferredInbound(
+		SecretChatId id,
+		int &budget,
+		bool &advanced) {
 	if (budget <= 0) {
 		return;
 	}
@@ -387,7 +391,7 @@ void Instance::replayDeferredInbound(SecretChatId id, int &budget) {
 	const auto guard = gsl::finally([&] {
 		_replayingDeferred.remove(id);
 		if (_replayDeferredAgain.remove(id)) {
-			replayDeferredInbound(id, budget);
+			replayDeferredInbound(id, budget, advanced);
 		}
 	});
 	auto &local = _session->local();
@@ -416,6 +420,7 @@ void Instance::replayDeferredInbound(SecretChatId id, int &budget) {
 		if (local.clearDeferredSecretMessages(id)) {
 			_deferredInboundRetry.remove(id);
 			_unknownKeyRetry.remove(id);
+			advanced = true;
 		} else {
 			scheduleDeferredInboundReplay(id);
 		}
@@ -471,6 +476,7 @@ void Instance::replayDeferredInbound(SecretChatId id, int &budget) {
 				random)) {
 			return;
 		}
+		advanced = true;
 	}
 	if (keptUnknownKey) {
 		_deferredInboundRetry.remove(id);
@@ -494,11 +500,10 @@ bool Instance::retryDeferredInbound() {
 			break;
 		}
 		const auto before = budget;
-		replayDeferredInbound(id, budget);
+		replayDeferredInbound(id, budget, advanced);
 		if (budget == before) {
 			--budget;
 		}
-		advanced = true;
 	}
 	return advanced;
 }
