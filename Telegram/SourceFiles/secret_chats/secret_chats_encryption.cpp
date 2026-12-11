@@ -139,6 +139,7 @@ struct AesParams {
 } // namespace
 
 void WipeAndClear(QByteArray &secret) {
+	secret.detach();
 	if (!secret.isEmpty() && secret.isDetached()) {
 		SecureWipe(bytes::make_detached_span(secret));
 	}
