@@ -415,13 +415,13 @@ struct ResaleGiftsDescriptor {
 	std::vector<UniqueGiftModelCount> models;
 	std::vector<UniqueGiftBackdropCount> backdrops;
 	std::vector<UniqueGiftPatternCount> patterns;
-	uint64 attributesHash = 0;
+	std::optional<uint64> attributesHash;
 	int count = 0;
 	ResaleGiftsSort sort = ResaleGiftsSort::Date;
 };
 
 struct ResaleGiftsFilter {
-	uint64 attributesHash = 0;
+	std::optional<uint64> attributesHash;
 	base::flat_set<GiftAttributeId> attributes;
 	QString query;
 	std::vector<uint64> giftIds;

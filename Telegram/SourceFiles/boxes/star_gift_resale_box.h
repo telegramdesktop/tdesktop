@@ -69,6 +69,6 @@ void AddGiftMarketList(
 	not_null<Window::SessionController*> window,
 	not_null<VerticalLayout*> container,
 	not_null<rpl::variable<Data::ResaleGiftsFilter>*> filter,
-	Fn<void(std::vector<uint64>)> applyCollections);
+	Fn<void(Data::ResaleGiftsFilter)> apply);
 
 } // namespace Ui

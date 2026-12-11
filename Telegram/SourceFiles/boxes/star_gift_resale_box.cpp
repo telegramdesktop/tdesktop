@@ -45,7 +45,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Ui {
 namespace {
 
-constexpr auto kFiltersCount = 4;
+constexpr auto kAttributeTypesCount = 3;
 constexpr auto kResaleBoughtToastDuration = 4 * crl::time(1000);
 
 using Data::GiftAttributeId;
@@ -66,6 +66,18 @@ using Data::ResaleGiftsDescriptor;
 	return result;
 }
 
+[[nodiscard]] QString ElidedTabName(const QString &name) {
+	const auto &padding = st::giftBoxTabPadding;
+	const auto &arrows = st::giftMarketArrows;
+	const auto available = st::boxWideWidth / 3
+		- padding.left()
+		- padding.right()
+		- arrows.padding.left()
+		- arrows.icon.width()
+		- arrows.padding.right();
+	return st::giftBoxTabStyle.font->elided(name, available);
+}
+
 [[nodiscard]] QString CollectionsTabText(
 		const std::vector<uint64> &ids,
 		const std::vector<GiftMarketFilterRow> &collections) {
@@ -77,15 +89,7 @@ using Data::ResaleGiftsDescriptor;
 			ids.front(),
 			&GiftMarketFilterRow::id);
 		if (i != end(collections)) {
-			const auto &padding = st::giftBoxTabPadding;
-			const auto &arrows = st::giftMarketArrows;
-			const auto available = st::boxWideWidth / 3
-				- padding.left()
-				- padding.right()
-				- arrows.padding.left()
-				- arrows.icon.width()
-				- arrows.padding.right();
-			return st::giftBoxTabStyle.font->elided(i->name, available);
+			return ElidedTabName(i->name);
 		}
 	}
 	return tr::lng_gift_market_collections(
@@ -108,7 +112,7 @@ using Data::ResaleGiftsDescriptor;
 					.id = gift.info.id,
 					.name = gift.info.resellTitle,
 					.icon = Data::SingleCustomEmoji(gift.info.document),
-					.stars = gift.info.starsResellMin,
+					.price = CreditsAmount(gift.info.starsResellMin),
 					.isNew = gift.info.isNew,
 				});
 			}
@@ -134,6 +138,7 @@ void ShowCollectionsBox(
 	show->showBox(Box(GiftMarketFilterBox, GiftMarketFilterArgs{
 		.session = session,
 		.title = tr::lng_gift_market_collections_title(),
+		.placeholder = tr::lng_participant_filter(),
 		.rows = std::move(rows),
 		.chosen = std::move(chosen),
 		.limit = limit,
@@ -141,6 +146,7 @@ void ShowCollectionsBox(
 			tr::now,
 			lt_count,
 			limit),
+		.sortByPrice = true,
 		.apply = std::move(apply),
 	}));
 }
@@ -190,23 +196,114 @@ void PrepareResaleAttributes(ResaleGiftsDescriptor &data, bool forCraft) {
 		&Data::UniqueGiftPatternCount::count);
 }
 
+using MarketRows = std::optional<std::vector<GiftMarketFilterRow>>;
+
+struct GiftMarketState {
+	std::vector<uint64> giftIds;
+	std::optional<uint64> hash;
+	std::array<rpl::variable<MarketRows>, kAttributeTypesCount> rows;
+	Fn<void(ResaleGiftsFilter)> apply;
+};
+
+[[nodiscard]] bool SameGiftIds(
+		std::vector<uint64> a,
+		std::vector<uint64> b) {
+	ranges::sort(a);
+	ranges::sort(b);
+	return (a == b);
+}
+
+[[nodiscard]] std::vector<uint64> ChosenAttributes(
+		const ResaleGiftsFilter &filter,
+		GiftAttributeIdType type) {
+	auto result = std::vector<uint64>();
+	for (const auto &id : filter.attributes) {
+		if (id.type == type) {
+			result.push_back(id.value);
+		}
+	}
+	return result;
+}
+
+void RemoveAttributes(
+		ResaleGiftsFilter &filter,
+		std::initializer_list<GiftAttributeIdType> types) {
+	auto &list = filter.attributes;
+	for (auto i = begin(list); i != end(list);) {
+		if (ranges::contains(types, i->type)) {
+			i = list.erase(i);
+		} else {
+			++i;
+		}
+	}
+}
+
+void UpdateMarketCatalogue(
+		not_null<GiftMarketState*> market,
+		ResaleGiftsDescriptor &slice) {
+	PrepareResaleAttributes(slice, false);
+	auto models = std::vector<GiftMarketFilterRow>();
+	if (market->giftIds.size() == 1) {
+		models.reserve(slice.models.size());
+		for (const auto &entry : slice.models) {
+			models.push_back({
+				.id = Data::IdFor(entry.model).value,
+				.name = entry.model.name,
+				.icon = Data::SingleCustomEmoji(entry.model.document),
+				.rarity = entry.model.rarityValue,
+			});
+		}
+	}
+	auto backdrops = std::vector<GiftMarketFilterRow>();
+	backdrops.reserve(slice.backdrops.size());
+	for (const auto &entry : slice.backdrops) {
+		backdrops.push_back({
+			.id = Data::IdFor(entry.backdrop).value,
+			.name = entry.backdrop.name,
+			.centerColor = entry.backdrop.centerColor,
+			.edgeColor = entry.backdrop.edgeColor,
+			.rarity = entry.backdrop.rarityValue,
+		});
+	}
+	auto patterns = std::vector<GiftMarketFilterRow>();
+	patterns.reserve(slice.patterns.size());
+	for (const auto &entry : slice.patterns) {
+		patterns.push_back({
+			.id = Data::IdFor(entry.pattern).value,
+			.name = entry.pattern.name,
+			.icon = Data::SingleCustomEmoji(entry.pattern.document),
+			.rarity = entry.pattern.rarityValue,
+		});
+	}
+	market->hash = slice.attributesHash;
+	market->rows[int(GiftAttributeIdType::Model)] = std::move(models);
+	market->rows[int(GiftAttributeIdType::Backdrop)] = std::move(backdrops);
+	market->rows[int(GiftAttributeIdType::Pattern)] = std::move(patterns);
+}
+
 [[nodiscard]] object_ptr<RpWidget> MakeResaleTabs(
 		std::shared_ptr<ChatHelpers::Show> show,
 		not_null<const ResaleGiftsDescriptor*> data,
 		const ResaleGiftsOptions &options,
 		not_null<rpl::variable<ResaleGiftsFilter>*> filter,
-		Fn<void(std::vector<uint64>)> applyCollections) {
+		GiftMarketState *marketState) {
 	auto widget = object_ptr<RpWidget>((QWidget*)nullptr);
 	const auto raw = widget.data();
 
 	struct Button {
 		QRect geometry;
 		Text::String text;
+		GiftAttributeIdType type = GiftAttributeIdType::Model;
+	};
+	struct KnownName {
+		uint64 id = 0;
+		QString name;
 	};
 	struct State {
 		rpl::variable<std::vector<GiftMarketFilterRow>> collections;
 		rpl::variable<int> fullWidth;
 		std::vector<Button> buttons;
+		std::array<KnownName, kAttributeTypesCount> names;
 		base::unique_qptr<Ui::PopupMenu> menu;
 		int dragx = 0;
 		int pressx = 0;
@@ -217,7 +314,7 @@ void PrepareResaleAttributes(ResaleGiftsDescriptor &data, bool forCraft) {
 		int pressed = -1;
 	};
 	const auto state = raw->lifetime().make_state<State>();
-	const auto market = (applyCollections != nullptr);
+	const auto market = (marketState != nullptr);
 	if (market) {
 		state->collections = MarketCollections(&show->session());
 	}
@@ -239,16 +336,6 @@ void PrepareResaleAttributes(ResaleGiftsDescriptor &data, bool forCraft) {
 		return QPoint(int(base::SafeRound(state->scroll)), 0);
 	};
 
-	static constexpr auto IndexToType = [](int index) {
-		Expects(index > 0 && index < 4);
-
-		return (index == 1)
-			? GiftAttributeIdType::Model
-			: (index == 2)
-			? GiftAttributeIdType::Backdrop
-			: GiftAttributeIdType::Pattern;
-	};
-
 	const auto setSelected = [=](int index) {
 		const auto was = (state->selected >= 0);
 		const auto now = (index >= 0);
@@ -257,15 +344,72 @@ void PrepareResaleAttributes(ResaleGiftsDescriptor &data, bool forCraft) {
 			raw->setCursor(now ? style::cur_pointer : style::cur_default);
 		}
 	};
+	const auto showCollections = [=] {
+		ShowCollectionsBox(
+			show,
+			state->collections.value(),
+			filter->current().giftIds,
+			crl::guard(raw, [=](std::vector<uint64> ids) {
+				auto now = filter->current();
+				if (!SameGiftIds(now.giftIds, ids)) {
+					RemoveAttributes(now, {
+						GiftAttributeIdType::Model,
+						GiftAttributeIdType::Pattern,
+					});
+				}
+				now.giftIds = std::move(ids);
+				marketState->apply(std::move(now));
+			}));
+	};
+	const auto showAttributes = [=](GiftAttributeIdType type) {
+		const auto &current = filter->current();
+		const auto giftIds = current.giftIds;
+		const auto model = (type == GiftAttributeIdType::Model);
+		if (model && giftIds.size() != 1) {
+			return;
+		}
+		const auto backdrop = (type == GiftAttributeIdType::Backdrop);
+		show->showBox(Box(GiftMarketFilterBox, GiftMarketFilterArgs{
+			.session = &show->session(),
+			.title = (model
+				? tr::lng_gift_market_models_title()
+				: backdrop
+				? tr::lng_gift_market_backdrops_title()
+				: tr::lng_gift_market_symbols_title()),
+			.placeholder = (model
+				? tr::lng_gift_market_search_models()
+				: backdrop
+				? tr::lng_gift_market_search_backdrops()
+				: tr::lng_gift_market_search_symbols()),
+			.rows = (marketState->rows[int(type)].value()
+				| rpl::filter_optional()),
+			.chosen = ChosenAttributes(current, type),
+			.sortByPrice = model,
+			.floorsGiftId = model ? giftIds.front() : 0,
+			.apply = crl::guard(raw, [=](std::vector<uint64> ids) {
+				auto now = filter->current();
+				if (!backdrop && !SameGiftIds(now.giftIds, giftIds)) {
+					return;
+				}
+				RemoveAttributes(now, { type });
+				for (const auto id : ids) {
+					now.attributes.emplace(GiftAttributeId{
+						.value = id,
+						.type = type,
+					});
+				}
+				marketState->apply(std::move(now));
+			}),
+		}));
+	};
 	const auto showMenu = [=](int index) {
 		if (state->menu) {
 			return;
 		} else if (market && index == 1) {
-			ShowCollectionsBox(
-				show,
-				state->collections.value(),
-				filter->current().giftIds,
-				applyCollections);
+			showCollections();
+			return;
+		} else if (market && index > 1) {
+			showAttributes(state->buttons[index].type);
 			return;
 		}
 		state->menu = base::make_unique_q<Ui::PopupMenu>(
@@ -409,7 +553,7 @@ void PrepareResaleAttributes(ResaleGiftsDescriptor &data, bool forCraft) {
 			}
 		} else {
 			const auto now = filter->current().attributes;
-			const auto type = IndexToType(index);
+			const auto type = state->buttons[index].type;
 			const auto has = ranges::contains(
 				now,
 				type,
@@ -417,14 +561,7 @@ void PrepareResaleAttributes(ResaleGiftsDescriptor &data, bool forCraft) {
 			if (has) {
 				actionWithIcon(tr::lng_gift_resale_filter_all(tr::now), [=] {
 					modify([&](ResaleGiftsFilter &filter) {
-						auto &list = filter.attributes;
-						for (auto i = begin(list); i != end(list);) {
-							if (i->type == type) {
-								i = list.erase(i);
-							} else {
-								++i;
-							}
-						}
+						RemoveAttributes(filter, { type });
 					});
 				}, &st::menuIconSelect);
 			}
@@ -487,20 +624,14 @@ void PrepareResaleAttributes(ResaleGiftsDescriptor &data, bool forCraft) {
 		auto x = st::giftBoxResaleTabsMargin.left();
 		auto y = st::giftBoxResaleTabsMargin.top();
 
-		state->buttons.resize(market ? 2 : kFiltersCount);
-		const auto &list = fields.attributes;
-		const auto setForIndex = [&](int i, auto many, auto one) {
-			const auto type = IndexToType(i);
-			const auto count = ranges::count(
-				list,
-				type,
-				&GiftAttributeId::type);
-			state->buttons[i].text = ResaleTabText(
-				((count > 0)
-					? many(tr::now, lt_count, count)
-					: one(tr::now)),
-				st::giftBoxResaleTabsDropdown);
-		};
+		const auto modelHidden = market && (fields.giftIds.size() != 1);
+		auto index = market ? 2 : 1;
+		const auto buttonsCount = index + (modelHidden ? 2 : 3);
+		if (int(state->buttons.size()) != buttonsCount) {
+			setSelected(-1);
+			state->pressed = -1;
+			state->buttons.resize(buttonsCount);
+		}
 		state->buttons[0].text = SortModeText(fields.sort);
 		if (market) {
 			state->buttons[1].text = ResaleTabText(
@@ -508,20 +639,64 @@ void PrepareResaleAttributes(ResaleGiftsDescriptor &data, bool forCraft) {
 					fields.giftIds,
 					state->collections.current()),
 				st::giftMarketArrows);
-		} else {
-			setForIndex(
-				1,
-				tr::lng_gift_resale_models,
-				tr::lng_gift_resale_model);
-			setForIndex(
-				2,
-				tr::lng_gift_resale_backdrops,
-				tr::lng_gift_resale_backdrop);
-			setForIndex(
-				3,
-				tr::lng_gift_resale_symbols,
-				tr::lng_gift_resale_symbol);
 		}
+		const auto addAttribute = [&](
+				GiftAttributeIdType type,
+				auto many,
+				auto one) {
+			if (modelHidden && type == GiftAttributeIdType::Model) {
+				return;
+			}
+			const auto &list = fields.attributes;
+			const auto count = int(ranges::count(
+				list,
+				type,
+				&GiftAttributeId::type));
+			auto name = QString();
+			if (market && count == 1) {
+				const auto id = ranges::find(
+					list,
+					type,
+					&GiftAttributeId::type)->value;
+				auto &known = state->names[int(type)];
+				const auto &rows = marketState->rows[int(type)].current();
+				if (rows) {
+					const auto i = ranges::find(
+						*rows,
+						id,
+						&GiftMarketFilterRow::id);
+					if (i != end(*rows)) {
+						known = { .id = id, .name = i->name };
+					}
+				}
+				if (known.id == id) {
+					name = ElidedTabName(known.name);
+				}
+			}
+			auto &button = state->buttons[index++];
+			button.type = type;
+			button.text = ResaleTabText(
+				(!name.isEmpty()
+					? name
+					: (count > 0)
+					? many(tr::now, lt_count, count)
+					: one(tr::now)),
+				(market
+					? st::giftMarketArrows
+					: st::giftBoxResaleTabsDropdown));
+		};
+		addAttribute(
+			GiftAttributeIdType::Model,
+			tr::lng_gift_resale_models,
+			tr::lng_gift_resale_model);
+		addAttribute(
+			GiftAttributeIdType::Backdrop,
+			tr::lng_gift_resale_backdrops,
+			tr::lng_gift_resale_backdrop);
+		addAttribute(
+			GiftAttributeIdType::Pattern,
+			tr::lng_gift_resale_symbols,
+			tr::lng_gift_resale_symbol);
 
 		const auto padding = st::giftBoxTabPadding;
 		for (auto i = 0, c = int(state->buttons.size()); i != c; ++i) {
@@ -530,8 +705,13 @@ void PrepareResaleAttributes(ResaleGiftsDescriptor &data, bool forCraft) {
 			const auto height = st::giftBoxTabStyle.font->height;
 			const auto r = QRect(0, 0, width, height).marginsAdded(padding);
 			const auto geometry = QRect(QPoint(x, y), r.size());
-			if (i == state->selected && button.geometry != geometry) {
-				setSelected(-1);
+			if (button.geometry != geometry) {
+				if (i == state->selected) {
+					setSelected(-1);
+				}
+				if (i == state->pressed) {
+					state->pressed = -1;
+				}
 			}
 			button.geometry = geometry;
 			x += r.width() + st::giftBoxResaleTabSkip;
@@ -555,14 +735,30 @@ void PrepareResaleAttributes(ResaleGiftsDescriptor &data, bool forCraft) {
 		}) | rpl::distinct_until_changed() | rpl::to_empty,
 		state->collections.changes() | rpl::to_empty
 	) | rpl::on_next(refreshButtons, raw->lifetime());
+	if (market) {
+		for (const auto &rows : marketState->rows) {
+			rows.changes(
+			) | rpl::to_empty | rpl::on_next(refreshButtons, raw->lifetime());
+		}
+	}
 
 	rpl::combine(
 		raw->widthValue(),
 		state->fullWidth.value()
 	) | rpl::on_next([=](int outer, int inner) {
 		state->scrollMax = std::max(0, inner - outer);
+		state->scroll = std::min(state->scroll, state->scrollMax * 1.);
 	}, raw->lifetime());
 
+	const auto buttonAt = [=](QPoint position) {
+		position += scroll();
+		for (auto i = 0, c = int(state->buttons.size()); i != c; ++i) {
+			if (state->buttons[i].geometry.contains(position)) {
+				return i;
+			}
+		}
+		return -1;
+	};
 	raw->setMouseTracking(true);
 	raw->events() | rpl::on_next([=](not_null<QEvent*> e) {
 		const auto type = e->type();
@@ -584,15 +780,7 @@ void PrepareResaleAttributes(ResaleGiftsDescriptor &data, bool forCraft) {
 				state->dragx = state->pressx;
 				state->dragscroll = state->scroll;
 			}
-			const auto position = me->pos() + scroll();
-			auto selected = -1;
-			for (auto i = 0, c = int(state->buttons.size()); i != c; ++i) {
-				if (state->buttons[i].geometry.contains(position)) {
-					selected = i;
-					break;
-				}
-			}
-			setSelected(selected);
+			setSelected(buttonAt(me->pos()));
 		} break;
 		case QEvent::Wheel: {
 			const auto me = static_cast<QWheelEvent*>(e.get());
@@ -607,7 +795,7 @@ void PrepareResaleAttributes(ResaleGiftsDescriptor &data, bool forCraft) {
 			if (me->button() != Qt::LeftButton) {
 				break;
 			}
-			state->pressed = state->selected;
+			state->pressed = buttonAt(me->pos());
 			state->pressx = me->pos().x();
 		} break;
 		case QEvent::MouseButtonRelease: {
@@ -618,7 +806,7 @@ void PrepareResaleAttributes(ResaleGiftsDescriptor &data, bool forCraft) {
 			const auto dragx = std::exchange(state->dragx, 0);
 			const auto pressed = std::exchange(state->pressed, -1);
 			state->pressx = 0;
-			if (!dragx && pressed >= 0 && state->selected == pressed) {
+			if (!dragx && pressed >= 0 && buttonAt(me->pos()) == pressed) {
 				showMenu(pressed);
 			}
 		} break;
@@ -790,7 +978,7 @@ struct ResaleListArgs {
 		ResaleGiftsFilter filter,
 		QString offset)> load;
 	rpl::variable<ResaleGiftsFilter> *filter = nullptr;
-	Fn<void(std::vector<uint64>)> applyCollections;
+	GiftMarketState *market = nullptr;
 	Fn<bool(
 		std::shared_ptr<Data::UniqueGift>,
 		StartOnchainCraftDeposit)> bought;
@@ -804,8 +992,8 @@ void AddResaleList(ResaleListArgs &&args) {
 	const auto container = args.container;
 	const auto &options = args.options;
 	const auto load = std::move(args.load);
-	const auto applyCollections = std::move(args.applyCollections);
-	const auto market = (applyCollections != nullptr);
+	const auto marketState = args.market;
+	const auto market = (marketState != nullptr);
 	const auto bought = std::move(args.bought);
 	const auto countChanged = std::move(args.countChanged);
 	const auto refused = std::move(args.refused);
@@ -834,7 +1022,7 @@ void AddResaleList(ResaleListArgs &&args) {
 		&state->data,
 		options,
 		filter,
-		applyCollections);
+		marketState);
 	if (forCraft) {
 		const auto skip = st::giftBoxResaleTabsMargin.top()
 			- st::giftBoxTabsMargin.bottom();
@@ -1078,22 +1266,41 @@ void AddGiftMarketList(
 		not_null<Window::SessionController*> window,
 		not_null<VerticalLayout*> container,
 		not_null<rpl::variable<ResaleGiftsFilter>*> filter,
-		Fn<void(std::vector<uint64>)> applyCollections) {
+		Fn<void(ResaleGiftsFilter)> apply) {
 	const auto session = &window->session();
 	const auto self = session->user();
 	auto options = LookupResaleGiftsOptions(self, false);
 	options.filter.sort = ResaleGiftsSort::Date;
 	options.fragmentShown = false;
+	const auto market = container->lifetime().make_state<GiftMarketState>();
+	market->apply = std::move(apply);
 	AddResaleList({
 		.window = window,
 		.peer = self,
 		.container = container,
 		.options = std::move(options),
 		.load = [=](ResaleGiftsFilter value, QString offset) {
-			return Api::ResaleGiftsMergedSlice(session, value, offset);
+			if (!SameGiftIds(market->giftIds, value.giftIds)) {
+				market->giftIds = value.giftIds;
+				market->hash = std::nullopt;
+				for (auto &rows : market->rows) {
+					rows = std::nullopt;
+				}
+			}
+			value.attributesHash = market->hash.value_or(0);
+			return Api::ResaleGiftsMergedSlice(
+				session,
+				value,
+				offset
+			) | rpl::map([=](ResaleGiftsDescriptor &&slice) {
+				if (slice.attributesHash) {
+					UpdateMarketCatalogue(market, slice);
+				}
+				return std::move(slice);
+			});
 		},
 		.filter = filter,
-		.applyCollections = std::move(applyCollections),
+		.market = market,
 	});
 }
 

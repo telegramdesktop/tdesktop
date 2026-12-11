@@ -313,6 +313,8 @@ struct MessageMoneyRestriction {
 [[nodiscard]] Data::UniqueGiftOriginalDetails FromTL(
 	not_null<Main::Session*> session,
 	const MTPDstarGiftAttributeOriginalDetails &data);
+[[nodiscard]] MTPStarGiftAttributeId AttributeToTL(
+	Data::GiftAttributeId id);
 
 [[nodiscard]] Data::ResaleGiftsDescriptor ParseResaleGifts(
 	not_null<Main::Session*> session,
@@ -321,7 +323,8 @@ struct MessageMoneyRestriction {
 [[nodiscard]] auto ResaleGiftsMergedSlice(
 	not_null<Main::Session*> session,
 	Data::ResaleGiftsFilter filter,
-	QString offset)
+	QString offset,
+	int limit = 50)
 -> rpl::producer<Data::ResaleGiftsDescriptor>;
 
 } // namespace Api

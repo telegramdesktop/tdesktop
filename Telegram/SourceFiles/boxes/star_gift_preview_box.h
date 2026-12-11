@@ -31,5 +31,11 @@ void StarGiftPreviewBox(
 
 [[nodiscard]] QImage GenerateGiftCardBackground(QSize single, QMargins extend);
 void PaintGiftCardBackground(QPainter &p, const QImage &background, QRect rect);
+void PaintGiftBackdrop(
+	QPainter &p,
+	QRect rect,
+	float64 radius,
+	QColor centerColor,
+	QColor edgeColor);
 
 } // namespace Ui

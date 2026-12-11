@@ -30,19 +30,6 @@ constexpr auto kResaleGiftsPerPage = 50;
 constexpr auto kCraftGiftsPerPage = 50;
 constexpr auto kBasisPointsInOne = int64(10'000);
 
-[[nodiscard]] MTPStarGiftAttributeId AttributeToTL(GiftAttributeId id) {
-	switch (id.type) {
-	case GiftAttributeIdType::Backdrop:
-		return MTP_starGiftAttributeIdBackdrop(
-			MTP_int(int32(uint32(id.value))));
-	case GiftAttributeIdType::Model:
-		return MTP_starGiftAttributeIdModel(MTP_long(id.value));
-	case GiftAttributeIdType::Pattern:
-		return MTP_starGiftAttributeIdPattern(MTP_long(id.value));
-	}
-	Unexpected("Invalid attribute id type");
-}
-
 } // namespace
 
 QString UniqueGiftName(const UniqueGift &gift) {
@@ -350,10 +337,10 @@ rpl::producer<ResaleGiftsDescriptor> ResaleGiftsSlice(
 					| ((filter.fragmentOnly && !filter.forCraft)
 						? Flag::f_fragment_only
 						: Flag())),
-				MTP_long(filter.attributesHash),
+				MTP_long(filter.attributesHash.value_or(0)),
 				MTP_long(giftId),
 				MTP_vector_from_range(filter.attributes
-					| ranges::views::transform(AttributeToTL)),
+					| ranges::views::transform(Api::AttributeToTL)),
 				MTP_string(offset),
 				MTP_int(kResaleGiftsPerPage)
 			)).done([=](const MTPpayments_ResaleStarGifts &result) {

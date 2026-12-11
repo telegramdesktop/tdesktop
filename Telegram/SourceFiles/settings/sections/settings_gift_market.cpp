@@ -54,7 +54,7 @@ public:
 private:
 	void visibleTopBottomUpdated(int visibleTop, int visibleBottom) override;
 	void setQuery(const QString &query);
-	void applyCollections(std::vector<uint64> ids);
+	void applyFilter(Data::ResaleGiftsFilter filter);
 
 	const not_null<Ui::VerticalLayout*> _container;
 	rpl::variable<Data::ResaleGiftsFilter> _filter;
@@ -77,8 +77,8 @@ GiftMarket::GiftMarket(
 		controller,
 		_container,
 		&_filter,
-		crl::guard(this, [=](std::vector<uint64> ids) {
-			applyCollections(std::move(ids));
+		crl::guard(this, [=](Data::ResaleGiftsFilter filter) {
+			applyFilter(std::move(filter));
 		}));
 
 	widthValue(
@@ -115,11 +115,9 @@ void GiftMarket::setQuery(const QString &query) {
 	_filter = std::move(filter);
 }
 
-void GiftMarket::applyCollections(std::vector<uint64> ids) {
+void GiftMarket::applyFilter(Data::ResaleGiftsFilter filter) {
 	_searchTimer.cancel();
 	_searchActive = false;
-	auto filter = _filter.current();
-	filter.giftIds = std::move(ids);
 	filter.query = _searchController->query().trimmed();
 	_filter = std::move(filter);
 }
@@ -167,14 +165,14 @@ base::weak_qptr<Ui::RpWidget> GiftMarket::createPinnedToTop(
 		) | rpl::map([](const QString &query) { return !query.isEmpty(); }),
 		_filter.value(
 		) | rpl::map([](const Data::ResaleGiftsFilter &filter) {
-			return !filter.giftIds.empty();
+			return !filter.giftIds.empty() || !filter.attributes.empty();
 		})
-	) | rpl::on_next([=](bool focused, bool hasText, bool hasIds) {
+	) | rpl::on_next([=](bool focused, bool hasText, bool hasFilters) {
 		cancel->toggle(focused, anim::type::instant);
 		cancel->setAccessibleName(hasText
 			? tr::lng_sr_clear_search(tr::now)
 			: tr::lng_sr_cancel_search(tr::now));
-		clear->setVisible(!focused && (hasText || hasIds));
+		clear->setVisible(!focused && (hasText || hasFilters));
 	}, row->lifetime());
 
 	cancel->setClickedCallback([=] {
@@ -192,6 +190,7 @@ base::weak_qptr<Ui::RpWidget> GiftMarket::createPinnedToTop(
 		auto filter = _filter.current();
 		filter.query = QString();
 		filter.giftIds.clear();
+		filter.attributes.clear();
 		_filter.force_assign(std::move(filter));
 		field->setText(QString());
 	});

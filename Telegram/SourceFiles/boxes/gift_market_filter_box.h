@@ -21,7 +21,10 @@ struct GiftMarketFilterRow {
 	uint64 id = 0;
 	QString name;
 	TextWithEntities icon;
-	int64 stars = 0;
+	CreditsAmount price;
+	QColor centerColor;
+	QColor edgeColor;
+	int rarity = 0;
 	bool isNew = false;
 
 	friend inline bool operator==(
@@ -32,10 +35,13 @@ struct GiftMarketFilterRow {
 struct GiftMarketFilterArgs {
 	not_null<Main::Session*> session;
 	rpl::producer<QString> title;
+	rpl::producer<QString> placeholder;
 	rpl::producer<std::vector<GiftMarketFilterRow>> rows;
 	std::vector<uint64> chosen;
-	int limit = 0;
+	int limit = std::numeric_limits<int>::max();
 	QString limitError;
+	bool sortByPrice = false;
+	uint64 floorsGiftId = 0;
 	Fn<void(std::vector<uint64>)> apply;
 };
 

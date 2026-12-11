@@ -29,8 +29,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Api {
 namespace {
 
-constexpr auto kResaleGiftsPerPage = 50;
-
 [[nodiscard]] GiftCode Parse(const MTPDpayments_checkedGiftCode &data) {
 	return {
 		.from = data.vfrom_id() ? peerFromMTP(*data.vfrom_id()) : PeerId(),
@@ -1204,6 +1202,20 @@ Data::UniqueGiftOriginalDetails FromTL(
 	return result;
 }
 
+MTPStarGiftAttributeId AttributeToTL(Data::GiftAttributeId id) {
+	using Type = Data::GiftAttributeIdType;
+	switch (id.type) {
+	case Type::Backdrop:
+		return MTP_starGiftAttributeIdBackdrop(
+			MTP_int(int32(uint32(id.value))));
+	case Type::Model:
+		return MTP_starGiftAttributeIdModel(MTP_long(id.value));
+	case Type::Pattern:
+		return MTP_starGiftAttributeIdPattern(MTP_long(id.value));
+	}
+	Unexpected("Invalid attribute id type");
+}
+
 Data::ResaleGiftsDescriptor ParseResaleGifts(
 		not_null<Main::Session*> session,
 		uint64 giftId,
@@ -1225,7 +1237,9 @@ Data::ResaleGiftsDescriptor ParseResaleGifts(
 			info.list.push_back(std::move(*gift));
 		}
 	}
-	info.attributesHash = data.vattributes_hash().value_or_empty();
+	if (const auto hash = data.vattributes_hash()) {
+		info.attributesHash = hash->v;
+	}
 	const auto &attributes = data.vattributes()
 		? data.vattributes()->v
 		: QVector<MTPStarGiftAttribute>();
@@ -1264,7 +1278,8 @@ Data::ResaleGiftsDescriptor ParseResaleGifts(
 rpl::producer<Data::ResaleGiftsDescriptor> ResaleGiftsMergedSlice(
 		not_null<Main::Session*> session,
 		Data::ResaleGiftsFilter filter,
-		QString offset) {
+		QString offset,
+		int limit) {
 	return [=](auto consumer) {
 		using Flag = MTPpayments_GetResaleStarGiftsMerged::Flag;
 		using Sort = Data::ResaleGiftsSort;
@@ -1277,17 +1292,20 @@ rpl::producer<Data::ResaleGiftsDescriptor> ResaleGiftsMergedSlice(
 			| ((filter.sort == Sort::Number) ? Flag::f_sort_by_num : Flag())
 			| (filter.starsOnly ? Flag::f_stars_only : Flag())
 			| (filter.tonOnly ? Flag::f_ton_only : Flag())
+			| (filter.attributesHash ? Flag::f_attributes_hash : Flag())
+			| (filter.attributes.empty() ? Flag() : Flag::f_attributes)
 			| (filter.query.isEmpty() ? Flag() : Flag::f_query);
 		const auto requestId = session->api().request(
 			MTPpayments_GetResaleStarGiftsMerged(
 				MTP_flags(flags),
-				MTP_long(0), // attributes_hash
+				MTP_long(filter.attributesHash.value_or(0)),
 				MTP_vector_from_range(filter.giftIds
 					| ranges::views::transform(MTP_long)),
-				MTP_vector<MTPStarGiftAttributeId>(), // attributes
+				MTP_vector_from_range(filter.attributes
+					| ranges::views::transform(AttributeToTL)),
 				MTP_string(filter.query),
 				MTP_string(offset),
-				MTP_int(kResaleGiftsPerPage)
+				MTP_int(limit)
 			)).done([=](const MTPpayments_ResaleStarGifts &result) {
 			consumer.put_next(ParseResaleGifts(session, 0, result));
 			consumer.put_done();
