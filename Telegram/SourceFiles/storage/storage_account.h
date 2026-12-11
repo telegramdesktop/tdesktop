@@ -564,7 +564,9 @@ private:
 	[[nodiscard]] bool writeSecretChatsIndex(int32 qts);
 	[[nodiscard]] details::SecretChatDatabase *secretChatDatabase();
 	[[nodiscard]] std::vector<int64> deniedSecretChatHeadIds(
-		SecretChatId id, int64 first, int64 last) const;
+		SecretChatId id,
+		int64 first,
+		int64 last);
 	std::unique_ptr<details::SecretChatDatabase> _secretChatDatabase;
 
 	void readMediaLastPlaybackPositions();
@@ -611,6 +613,13 @@ private:
 	};
 	base::flat_map<SecretChatId, SecretChatPendingHidden>
 		_secretChatPendingHidden;
+	struct SecretChatDeniedHidden {
+		std::vector<details::DeletionToken> tokens;
+		std::vector<size_t> targetCounts;
+		std::vector<int64> ids;
+	};
+	base::flat_map<SecretChatId, SecretChatDeniedHidden>
+		_secretChatDeniedHidden;
 	[[nodiscard]] bool publishSecretChatDeletions(
 		std::optional<details::DeletionToken> retire = std::nullopt);
 	[[nodiscard]] bool removeSecretChatDeletionSlice(

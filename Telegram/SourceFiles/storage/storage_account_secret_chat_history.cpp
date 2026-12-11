@@ -125,20 +125,41 @@ auto Account::expiredSecretChatMessageIds(
 std::vector<int64> Account::deniedSecretChatHeadIds(
 		SecretChatId id,
 		int64 first,
-		int64 last) const {
-	auto result = std::vector<int64>();
-	for (const auto &operation : _secretChatDeletions.operations) {
-		if (operation.request.chatId == id.bare) {
-			for (const auto &target : operation.request.targets) {
-				if (target.msgId >= first && target.msgId <= last) {
-					result.push_back(target.msgId);
+		int64 last) {
+	if (first > last) {
+		return {};
+	}
+	auto &pending = _secretChatDeniedHidden.try_emplace(id).first->second;
+	auto index = size_t(0);
+	auto valid = true;
+	for (const auto &op : _secretChatDeletions.operations) {
+		if (op.request.chatId == id.bare) {
+			valid = valid
+				&& index < pending.tokens.size()
+				&& pending.tokens[index] == op.request.token
+				&& pending.targetCounts[index] == op.request.targets.size();
+			++index;
+		}
+	}
+	if (!valid || index != pending.tokens.size()) {
+		pending = {};
+		for (const auto &op : _secretChatDeletions.operations) {
+			if (op.request.chatId == id.bare) {
+				pending.tokens.push_back(op.request.token);
+				pending.targetCounts.push_back(op.request.targets.size());
+				for (const auto &target : op.request.targets) {
+					pending.ids.push_back(target.msgId);
 				}
 			}
 		}
+		ranges::sort(pending.ids);
+		pending.ids.erase(
+			std::unique(begin(pending.ids), end(pending.ids)),
+			end(pending.ids));
 	}
-	ranges::sort(result);
-	result.erase(std::unique(begin(result), end(result)), end(result));
-	return result;
+	const auto from = ranges::lower_bound(pending.ids, first);
+	const auto till = ranges::upper_bound(pending.ids, last);
+	return std::vector<int64>(from, till);
 }
 
 auto Account::querySecretChatHeads(
