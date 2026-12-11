@@ -566,20 +566,27 @@ void Chat::sendRequest() {
 			user()->inputUser(),
 			MTP_int(_state.rawId),
 			MTP_bytes(_state.gaOrB)
-		)).done([=](const MTPEncryptedChat &result) {
-		apply(result);
-	}).fail([=](const MTP::Error &error) {
+		)).done(
+			[weak = base::make_weak(this)](const MTPEncryptedChat &result) {
+				if (!weak) {
+					return;
+				}
+				weak->apply(result);
+			}).fail([weak = base::make_weak(this)](const MTP::Error &error) {
+		if (!weak) {
+			return;
+		}
 		LOG(("SecretChats Error: requestEncryption for %1 failed: %2."
 			).arg(
-				_state.rawId
-			).arg(error.type()));
+				weak->_state.rawId)
+			.arg(error.type()));
 
-		if (_state.state == State::Requesting
-			|| _state.state == State::Waiting) {
-			_state.state = State::Closed;
-			clearHandshake();
-			persist();
-			syncPeer();
+		if (weak->_state.state == State::Requesting
+			|| weak->_state.state == State::Waiting) {
+			weak->_state.state = State::Closed;
+			weak->clearHandshake();
+			weak->persist();
+			weak->syncPeer();
 		}
 	}).send();
 }
@@ -606,24 +613,31 @@ void Chat::sendAccept() {
 				MTP_long(_state.accessHash)),
 			MTP_bytes(_state.gaOrB),
 			MTP_long(_state.keyFingerprint)
-		)).done([=](const MTPEncryptedChat &result) {
-		apply(result);
-	}).fail([=](const MTP::Error &error) {
+		)).done(
+			[weak = base::make_weak(this)](const MTPEncryptedChat &result) {
+				if (!weak) {
+					return;
+				}
+				weak->apply(result);
+			}).fail([weak = base::make_weak(this)](const MTP::Error &error) {
+		if (!weak) {
+			return;
+		}
 		if (error.type() == u"ENCRYPTION_ALREADY_ACCEPTED"_q) {
-			if (_state.state == State::Accepting) {
-				becomeReady();
+			if (weak->_state.state == State::Accepting) {
+				weak->becomeReady();
 			}
 		} else {
 			LOG(("SecretChats Error: acceptEncryption "
 				"for %1 failed: %2."
 				).arg(
-					_state.rawId
-				).arg(error.type()));
-			if (_state.state == State::Accepting) {
-				_state.state = State::Closed;
-				clearHandshake();
-				persist();
-				syncPeer();
+					weak->_state.rawId)
+				.arg(error.type()));
+			if (weak->_state.state == State::Accepting) {
+				weak->_state.state = State::Closed;
+				weak->clearHandshake();
+				weak->persist();
+				weak->syncPeer();
 			}
 		}
 	}).send();
@@ -3016,16 +3030,22 @@ void Chat::sendDiscard() {
 				? Flag::f_delete_history
 				: Flag(0)),
 			MTP_int(_state.rawId)
-		)).done([=] {
-		_state.discardPending = false;
-		persist();
-	}).fail([=](const MTP::Error &error) {
+		)).done([weak = base::make_weak(this)] {
+		if (!weak) {
+			return;
+		}
+		weak->_state.discardPending = false;
+		weak->persist();
+	}).fail([weak = base::make_weak(this)](const MTP::Error &error) {
+		if (!weak) {
+			return;
+		}
 		LOG(("SecretChats Error: discardEncryption for %1 failed: %2."
 			).arg(
-				_state.rawId
-			).arg(error.type()));
-		_state.discardPending = false;
-		persist();
+				weak->_state.rawId)
+			.arg(error.type()));
+		weak->_state.discardPending = false;
+		weak->persist();
 	}).send();
 }
 
@@ -3036,15 +3056,18 @@ void Chat::checkStillExists() {
 				MTP_int(_state.rawId),
 				MTP_long(_state.accessHash)),
 			MTP_boolFalse()
-		)).fail([=](const MTP::Error &error) {
+		)).fail([weak = base::make_weak(this)](const MTP::Error &error) {
+		if (!weak) {
+			return;
+		}
 		LOG(("SecretChats Info: existence check for %1 failed: %2."
 			).arg(
-				_state.rawId
-			).arg(error.type()));
+				weak->_state.rawId)
+			.arg(error.type()));
 		if (error.type() == u"CHAT_ID_INVALID"_q
 			|| error.type() == u"ENCRYPTION_ID_INVALID"_q
 			|| error.type() == u"ENCRYPTION_DECLINED"_q) {
-			_owner->applyClosedRpcError(this);
+			weak->_owner->applyClosedRpcError(weak.get());
 		}
 	}).send();
 }
