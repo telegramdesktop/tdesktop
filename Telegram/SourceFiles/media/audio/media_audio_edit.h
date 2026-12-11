@@ -15,6 +15,7 @@ struct AudioEditResult {
 	QByteArray content;
 	VoiceWaveform waveform;
 	crl::time duration = 0;
+	crl::time origin = 0;
 };
 
 [[nodiscard]] AudioEditResult TrimAudioToRange(

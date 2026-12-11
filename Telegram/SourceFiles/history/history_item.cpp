@@ -909,7 +909,9 @@ HistoryItem::HistoryItem(
 : HistoryItem(history, fields) {
 	createComponentsHelper(std::move(fields));
 	setMedia(media);
-	setText(textWithEntities);
+	setTextOrTranscription(
+		textWithEntities,
+		std::move(fields.transcription));
 	if (fields.groupedId) {
 		setGroupId(MessageGroupId::FromRaw(
 			history->peer->id,

@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_common.h"
 #include "api/api_media.h"
 #include "base/weak_ptr.h"
+#include "history/history_item_transcription.h"
 #include "ui/text/text_entity.h"
 
 namespace Api {
@@ -50,6 +51,7 @@ struct VoiceToSend {
 	Api::RoundVideoSource videoSource;
 	Fn<bool()> outdated;
 	base::weak_ptr<ListenWrap> preview;
+	rpl::producer<HistoryTranscription> transcription;
 };
 struct SendActionUpdate {
 	Api::SendProgressType type = Api::SendProgressType();

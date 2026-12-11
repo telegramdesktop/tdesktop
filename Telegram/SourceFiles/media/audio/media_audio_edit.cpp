@@ -188,6 +188,13 @@ namespace Media {
 	result.duration = durationPts
 		? PtsToTimeCeil(durationPts, outStream->time_base)
 		: (till - from);
+	const auto padding = av_rescale_q(
+		inStream->codecpar->initial_padding,
+		AVRational{ 1, std::max(inStream->codecpar->sample_rate, 1) },
+		inStream->time_base);
+	result.origin = (firstPts != AV_NOPTS_VALUE)
+		? PtsToTime(firstPts + padding, inStream->time_base)
+		: from;
 	return result;
 }
 

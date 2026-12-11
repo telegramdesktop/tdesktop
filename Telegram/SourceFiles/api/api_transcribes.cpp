@@ -7,8 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_transcribes.h"
 
+#include "api/api_common.h"
 #include "api/api_text_entities.h"
 #include "apiwrap.h"
+#include "data/components/ephemeral_messages.h"
 #include "data/data_channel.h"
 #include "data/data_document.h"
 #include "data/data_peer.h"
@@ -17,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "history/history_item_components.h"
 #include "history/history_item_helpers.h"
+#include "history/history_item_transcription.h"
 #include "lang/lang_keys.h"
 #include "main/main_account.h"
 #include "main/main_app_config.h"
@@ -51,14 +54,11 @@ void AppendUnits(
 		if (!entry.result.isEmpty() && !unit.join) {
 			entry.result.append(QChar(' '));
 		}
-		const auto from = int(entry.result.size());
-		entry.result.append(unit.text);
-		entry.units.push_back({
-			.from = from,
-			.till = int(entry.result.size()),
-			.startMs = Milliseconds(unit.start),
-			.endMs = Milliseconds(unit.end),
-		});
+		entry.units.push_back(AppendTranscriptionUnit(
+			entry.result,
+			unit.text,
+			unit.start,
+			unit.end));
 	}
 }
 
@@ -312,6 +312,29 @@ void Transcribes::apply(const MTPDupdateTranscribedAudio &update) {
 		}
 		_session->data().requestItemResize(item);
 	}
+}
+
+void Transcribes::whenSent(
+		rpl::producer<HistoryTranscription> transcription,
+		const SendAction &action,
+		Fn<void(HistoryTranscription)> send) {
+	const auto plain = !transcription
+		|| action.options.ttlSeconds
+		|| _session->ephemeralMessages().isEphemeralBotReply(
+			action.replyTo.messageId);
+	if (plain) {
+		send({});
+		return;
+	}
+	const auto id = ++_sendingId;
+	std::move(transcription) | rpl::take(
+		1
+	) | rpl::on_next([=](HistoryTranscription value) {
+		crl::on_main(_session, [=] {
+			_sending.remove(id);
+		});
+		send(std::move(value));
+	}, _sending[id]);
 }
 
 void Transcribes::load(not_null<HistoryItem*> item) {
@@ -623,6 +646,52 @@ std::vector<Data::TranscriptionUnit> TranscriptionUnits(
 		}
 	}
 	return result;
+}
+
+Data::TranscriptionUnit AppendTranscriptionUnit(
+		QString &text,
+		const QString &unit,
+		float64 start,
+		float64 end) {
+	const auto from = int(text.size());
+	text.append(unit);
+	return {
+		.from = from,
+		.till = int(text.size()),
+		.startMs = Milliseconds(start),
+		.endMs = Milliseconds(end),
+	};
+}
+
+MTPVector<MTPTranscriptionTimestamp> TranscriptionTimestamps(
+		const HistoryMessageTranscription *saved) {
+	auto result = QVector<MTPTranscriptionTimestamp>();
+	if (saved) {
+		result.reserve(saved->units.size());
+		for (const auto &unit : saved->units) {
+			result.push_back(MTP_transcriptionTimestamp(
+				MTP_int(unit.from),
+				MTP_int(unit.startMs)));
+		}
+	}
+	return MTP_vector<MTPTranscriptionTimestamp>(std::move(result));
+}
+
+bool IsTranscriptionError(const QString &type) {
+	const auto list = std::array{
+		u"MESSAGE_EMPTY"_q,
+		u"MESSAGE_TOO_LONG"_q,
+		u"TRANSCRIPTION_TIMESTAMPS_INVALID"_q,
+		u"MEDIA_INVALID"_q,
+		u"TTL_MEDIA_INVALID"_q,
+	};
+	return ranges::contains(list, type);
+}
+
+void ClearSentTranscription(not_null<HistoryItem*> item) {
+	item->setText({});
+	item->invalidateChatListEntry();
+	item->history()->owner().requestItemTextRefresh(item);
 }
 
 } // namespace Api

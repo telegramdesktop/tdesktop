@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 class TaskQueue;
 class HistoryItem;
+struct HistoryTranscription;
 struct MessageGroupId;
 struct SendingAlbum;
 enum class SendMediaType;
@@ -423,6 +424,7 @@ public:
 		crl::time duration,
 		bool video,
 		Api::RoundVideoSource videoSource,
+		rpl::producer<HistoryTranscription> transcription,
 		const SendAction &action);
 	void sendFiles(
 		Ui::PreparedList &&list,

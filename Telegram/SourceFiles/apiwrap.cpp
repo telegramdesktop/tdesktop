@@ -4608,20 +4608,23 @@ void ApiWrap::sendVoiceMessage(
 		crl::time duration,
 		bool video,
 		Api::RoundVideoSource videoSource,
+		rpl::producer<HistoryTranscription> transcription,
 		const SendAction &action) {
-	const auto caption = TextWithTags();
 	const auto to = FileLoadTaskOptions(action);
-	_fileLoader->addTask(
-		std::make_unique<FileLoadTask>(FileLoadTask::VoiceArgs{
-			.session = &session(),
-			.voice = result,
-			.duration = duration,
-			.waveform = waveform,
-			.video = video,
-			.videoSource = std::move(videoSource),
-			.to = to,
-			.caption = caption,
-		}));
+	_transcribes->whenSent(std::move(transcription), action, [=](
+			HistoryTranscription transcription) {
+		_fileLoader->addTask(
+			std::make_unique<FileLoadTask>(FileLoadTask::VoiceArgs{
+				.session = &session(),
+				.voice = result,
+				.duration = duration,
+				.waveform = waveform,
+				.video = video,
+				.videoSource = videoSource,
+				.to = to,
+				.transcription = std::move(transcription),
+			}));
+	});
 }
 
 void ApiWrap::editMedia(
@@ -5826,8 +5829,14 @@ void ApiWrap::sendMediaWithRandomId(
 		_session,
 		caption.entities,
 		Api::ConvertOption::SkipLocal);
+	const auto saved = item->Get<HistoryMessageTranscription>();
+	const auto transcribed = (saved != nullptr);
+	if (saved) {
+		caption = tr::marked(saved->text);
+	}
 
 	const auto updateRecentStickers = Api::HasAttachedStickers(media);
+	const auto original = options;
 	const auto starsPaid = std::min(
 		peer->starsPerMessageChecked(),
 		options.starsApproved);
@@ -5842,6 +5851,9 @@ void ApiWrap::sendMediaWithRandomId(
 			? Flag::f_silent
 			: Flag(0))
 		| (!sentEntities.v.isEmpty() ? Flag::f_entities : Flag(0))
+		| (transcribed
+			? (Flag::f_transcribed | Flag::f_transcription_timestamps)
+			: Flag(0))
 		| ((options.fromStickerSet && Data::DynamicPackOrder())
 			? Flag::f_update_stickersets_order
 			: Flag(0))
@@ -5874,7 +5886,7 @@ void ApiWrap::sendMediaWithRandomId(
 					MTPstring()))
 				: media),
 			MTP_string(caption.text),
-			MTPVector<MTPTranscriptionTimestamp>(), // transcription_timestamps
+			Api::TranscriptionTimestamps(saved),
 			MTP_long(randomId),
 			MTPReplyMarkup(),
 			sentEntities,
@@ -5891,6 +5903,13 @@ void ApiWrap::sendMediaWithRandomId(
 			requestRecentStickers(std::nullopt, true);
 		}
 	}, [=](const MTP::Error &error, const MTP::Response &response) {
+		if (transcribed && Api::IsTranscriptionError(error.type())) {
+			if (const auto local = _session->data().message(itemId)) {
+				Api::ClearSentTranscription(local);
+				sendMediaWithRandomId(local, media, original, randomId, done);
+				return;
+			}
+		}
 		if (done) done(false);
 		sendMessageFail(error, peer, randomId, itemId);
 	});

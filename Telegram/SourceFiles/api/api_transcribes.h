@@ -13,6 +13,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 class ApiWrap;
 class History;
+struct HistoryTranscription;
+struct HistoryMessageTranscription;
 
 namespace Main {
 class Session;
@@ -24,6 +26,8 @@ enum class TranscriptionResult : uchar;
 } // namespace Speech
 
 namespace Api {
+
+struct SendAction;
 
 struct SummaryEntry {
 	TextWithEntities result;
@@ -71,6 +75,11 @@ public:
 
 	void apply(const MTPDupdateTranscribedAudio &update);
 
+	void whenSent(
+		rpl::producer<HistoryTranscription> transcription,
+		const SendAction &action,
+		Fn<void(HistoryTranscription)> send);
+
 	[[nodiscard]] bool freeFor(not_null<HistoryItem*> item) const;
 	[[nodiscard]] bool isRated(not_null<HistoryItem*> item) const;
 	void rate(not_null<HistoryItem*> item, bool isGood);
@@ -105,10 +114,24 @@ private:
 
 	base::flat_map<FullMsgId, SummaryEntry> _summaries;
 
+	base::flat_map<uint64, rpl::lifetime> _sending;
+	uint64 _sendingId = 0;
+
 };
 
 [[nodiscard]] std::vector<Data::TranscriptionUnit> TranscriptionUnits(
 	const QString &text,
 	const MTPVector<MTPTranscriptionTimestamp> *timestamps);
+
+[[nodiscard]] Data::TranscriptionUnit AppendTranscriptionUnit(
+	QString &text,
+	const QString &unit,
+	float64 start,
+	float64 end);
+
+[[nodiscard]] MTPVector<MTPTranscriptionTimestamp> TranscriptionTimestamps(
+	const HistoryMessageTranscription *saved);
+[[nodiscard]] bool IsTranscriptionError(const QString &type);
+void ClearSentTranscription(not_null<HistoryItem*> item);
 
 } // namespace Api

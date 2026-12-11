@@ -544,7 +544,7 @@ FileLoadTask::FileLoadTask(VoiceArgs &&args)
 , _type(args.video ? SendMediaType::Round : SendMediaType::Audio)
 , _videoSource(std::move(args.videoSource.trim))
 , _shapes(std::move(args.videoSource.shapes))
-, _caption(std::move(args.caption)) {
+, _transcription(std::move(args.transcription)) {
 }
 
 FileLoadTask::~FileLoadTask() = default;
@@ -730,6 +730,7 @@ void FileLoadTask::process(ProcessArgs &&args) {
 		.album = _album,
 	});
 	_result->temporaryPath = _temporaryPath;
+	_result->transcription = _transcription;
 	if (const auto cover = _videoCover.get()) {
 		cover->process();
 		if (const auto &result = cover->peekResult()) {

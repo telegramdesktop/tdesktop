@@ -1234,6 +1234,7 @@ void ShortcutMessages::sendVoice(ComposeControls::VoiceToSend &&data) {
 		data.duration,
 		data.video,
 		data.videoSource,
+		std::move(data.transcription),
 		std::move(action));
 
 	_composeControls->cancelReplyMessage();

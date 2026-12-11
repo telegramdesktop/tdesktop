@@ -6231,6 +6231,7 @@ void HistoryWidget::sendVoice(
 		data.duration,
 		data.video,
 		data.videoSource,
+		data.transcription,
 		action);
 	_voiceRecordBar->clearListenState(data.preview);
 	if (_draftHeldByRecording && !isSearching()) {

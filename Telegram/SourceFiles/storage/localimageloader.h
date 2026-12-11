@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_common.h"
 #include "api/api_media.h"
 #include "base/variant.h"
+#include "history/history_item_transcription.h"
 
 #include <memory>
 
@@ -219,6 +220,7 @@ struct FilePrepareResult {
 
 	PreparedPhotoThumbs photoThumbs;
 	TextWithTags caption;
+	HistoryTranscription transcription;
 	bool spoiler = false;
 	bool forceFile = false;
 	std::shared_ptr<Media::Encode::VideoSource> videoSource;
@@ -286,7 +288,7 @@ public:
 		bool video = false;
 		Api::RoundVideoSource videoSource;
 		FileLoadTo to;
-		TextWithTags caption;
+		HistoryTranscription transcription;
 	};
 
 	explicit FileLoadTask(Args &&args);
@@ -348,6 +350,7 @@ private:
 	std::shared_ptr<Media::Encode::VideoSource> _videoSource;
 	std::vector<Data::VideoMessageShapeChange> _shapes;
 	TextWithTags _caption;
+	HistoryTranscription _transcription;
 	bool _spoiler = false;
 	bool _forceFile = false;
 	bool _invalidVoiceFile = false;

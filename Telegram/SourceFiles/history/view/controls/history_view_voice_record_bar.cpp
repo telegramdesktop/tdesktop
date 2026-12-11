@@ -28,6 +28,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/controls/history_view_voice_record_cut.h"
 #include "history/view/controls/history_view_voice_record_keys.h"
 #include "history/view/controls/history_view_voice_record_shapes.h"
+#include "history/view/controls/history_view_voice_transcription.h"
 #include "history/history_item_components.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
@@ -768,7 +769,7 @@ public:
 	void startSendAnimation();
 	[[nodiscard]] rpl::producer<> stopRequests() const;
 	[[nodiscard]] bool trimSelected() const;
-	[[nodiscard]] bool applyTrimBeforeSend();
+	[[nodiscard]] std::optional<crl::time> applyTrimBeforeSend();
 	[[nodiscard]] VoiceRecordCut &resumeCut();
 
 	void playPause();
@@ -1866,10 +1867,10 @@ void ListenWrap::publishTrim(bool dragging) {
 	_trimChanged(trim, dragging);
 }
 
-bool ListenWrap::applyTrimBeforeSend() {
+std::optional<crl::time> ListenWrap::applyTrimBeforeSend() {
 	_resumeCut.cancel();
 	if (!canTrim()) {
-		return true;
+		return crl::time();
 	}
 	const auto range = selectedTrimRange();
 	if (!range) {
@@ -1889,7 +1890,7 @@ bool ListenWrap::applyTrimBeforeSend() {
 			updateControlGeometry();
 			_parent->update();
 		}
-		return true;
+		return crl::time();
 	}
 	const auto from = range->from;
 	const auto till = range->till;
@@ -1897,8 +1898,9 @@ bool ListenWrap::applyTrimBeforeSend() {
 	const auto selectedSamples = int((selected
 		* ::Media::Player::kDefaultFrequency) / crl::time(1000));
 	if (selectedSamples < kMinSamples) {
-		return false;
+		return std::nullopt;
 	}
+	auto trimmed = ::Media::AudioEditResult();
 	if (_video) {
 		const auto [waveLeft, waveRight] = selectedTrimBoundaries();
 		auto waveform = ResampleWaveformToRange(
@@ -1926,12 +1928,12 @@ bool ListenWrap::applyTrimBeforeSend() {
 			? uchar(0)
 			: *ranges::max_element(_voiceData->waveform);
 	} else {
-		auto trimmed = ::Media::TrimAudioToRange(
+		trimmed = ::Media::TrimAudioToRange(
 			_data->content,
 			from,
 			till);
 		if (trimmed.content.isEmpty()) {
-			return false;
+			return std::nullopt;
 		}
 		if (isInPlayer()) {
 			::Media::Player::instance()->stop(AudioMsgId::Type::Voice, true);
@@ -1954,7 +1956,7 @@ bool ListenWrap::applyTrimBeforeSend() {
 	updateControlGeometry();
 	_playProgress = anim::value();
 	_parent->update();
-	return true;
+	return trimmed.origin;
 }
 
 void ListenWrap::updateDurationText() {
@@ -2909,13 +2911,17 @@ bool VoiceRecordBar::applyListenTrimForResume() {
 	const auto beforeDuration = _data.duration;
 	const auto beforeSize = _data.content.size();
 	const auto selected = _listen->trimSelected();
-	if (!_listen->applyTrimBeforeSend()) {
+	const auto origin = _listen->applyTrimBeforeSend();
+	if (!origin) {
 		return false;
 	}
 	const auto cut = (_data.duration != beforeDuration)
 		|| (_data.content.size() != beforeSize);
 	if (cut) {
 		_resumeFromTrimmedListen = true;
+		if (_liveText) {
+			_liveText->trimApplied(*origin / 1000.);
+		}
 	} else if (selected && _liveText) {
 		_liveText->setTrim({}, false);
 	}
@@ -3118,6 +3124,7 @@ void VoiceRecordBar::startRecording(
 	if (!_paused.current()) {
 		_deleted = std::make_shared<bool>(false);
 		_recordingPeer = currentPeer();
+		_resumeTailLost = false;
 	}
 	auto appearanceCallback = [=, prefix = std::move(prefix)]() mutable {
 		if (_showAnimation.animating()) {
@@ -3178,7 +3185,7 @@ void VoiceRecordBar::startRecording(
 			const auto session = &_show->session();
 			_recognizer = (!_recordingVideo
 				&& Speech::Recognizer::Allowed(session))
-				? std::make_unique<Speech::Recognizer>(session)
+				? std::make_shared<Speech::Recognizer>(session)
 				: nullptr;
 			instance()->start(
 				(_videoRecorder
@@ -3419,8 +3426,10 @@ void VoiceRecordBar::stop(bool send) {
 	if (send && !_privateReplyAtSend) {
 		_privateReplyAtSend = groupEphemeralReply();
 	}
+	const auto transcription = VoiceTranscription(_recognizer, _liveText.get());
 	auto disappearanceCallback = [=] {
 		const auto type = send ? StopType::Send : StopType::Cancel;
+		_sendingTranscription = send ? transcription : nullptr;
 		stopRecording(type, ttlBeforeHide);
 
 		hide();
@@ -3524,6 +3533,7 @@ Ui::RoundVideoResult VoiceRecordBar::mergeWithResumePrefix(
 		return data;
 	}
 	if (data.content.isEmpty()) {
+		_resumeTailLost = true;
 		return _resumePrefixData;
 	}
 	const auto tail = (_resumeRawDuration > 0)
@@ -3533,12 +3543,14 @@ Ui::RoundVideoResult VoiceRecordBar::mergeWithResumePrefix(
 			data.duration)
 		: ::Media::AudioEditResult();
 	if ((_resumeRawDuration > 0) && tail.content.isEmpty()) {
+		_resumeTailLost = true;
 		return _resumePrefixData;
 	}
 	const auto combined = ::Media::ConcatAudio(
 		_resumePrefixData.content,
 		(_resumeRawDuration > 0) ? tail.content : data.content);
 	if (combined.content.isEmpty()) {
+		_resumeTailLost = true;
 		return _resumePrefixData;
 	}
 	const auto tailDuration = (_resumeRawDuration > 0)
@@ -3700,6 +3712,7 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 				});
 			});
 		}
+		const auto recording = _deleted;
 		instance()->stop(crl::guard(&_resultGuard, [=](Result &&data) {
 			_pausedRawDuration = 0;
 			auto combined = mergeWithResumePrefix(
@@ -3719,12 +3732,16 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 					? std::numeric_limits<int>::max()
 					: 0),
 			};
+			const auto resolve = (recording == _deleted && !_resumeTailLost)
+				? base::take(_sendingTranscription)
+				: nullptr;
 			_sendVoiceRequests.fire({
 				.bytes = _data.content,
 				.waveform = _data.waveform,
 				.duration = _data.duration,
 				.options = options,
 				.outdated = outdated,
+				.transcription = (resolve ? resolve() : nullptr),
 			});
 		}));
 	}
@@ -3836,6 +3853,7 @@ void VoiceRecordBar::requestToSendWithOptions(Api::SendOptions options) {
 				*outdated = peekTTLState();
 			});
 		}
+		const auto liveText = _resumeTailLost ? nullptr : _liveText.get();
 		_sendVoiceRequests.fire({
 			.bytes = _data.content,
 			.waveform = _data.waveform,
@@ -3845,6 +3863,7 @@ void VoiceRecordBar::requestToSendWithOptions(Api::SendOptions options) {
 			.videoSource = { _data.videoSource, _data.shapes },
 			.outdated = [=] { return *deleted || *outdated; },
 			.preview = base::make_weak(_listen),
+			.transcription = VoiceTranscription(_recognizer, liveText)(),
 		});
 	}
 }

@@ -115,6 +115,7 @@ void SendDisplacedVoice(
 		data.duration,
 		data.video,
 		data.videoSource,
+		data.transcription,
 		action);
 }
 

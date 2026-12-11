@@ -220,6 +220,7 @@ private:
 	crl::time _pausedRawDuration = 0;
 	crl::time _resumeRawDuration = 0;
 	bool _resumeFromTrimmedListen = false;
+	bool _resumeTailLost = false;
 	rpl::variable<bool> _paused;
 	std::shared_ptr<bool> _deleted;
 	base::has_weak_ptr _resultGuard;
@@ -272,9 +273,10 @@ private:
 	bool _fullRecord = false;
 	bool _roundPauseRequested = false;
 
-	std::unique_ptr<Speech::Recognizer> _recognizer;
+	std::shared_ptr<Speech::Recognizer> _recognizer;
 	std::unique_ptr<VoiceLiveText> _liveText;
 	base::unique_qptr<Ui::RpWidget> _liveTextGhost;
+	Fn<rpl::producer<HistoryTranscription>()> _sendingTranscription;
 
 	const style::font &_cancelFont;
 

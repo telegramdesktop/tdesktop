@@ -101,6 +101,7 @@ struct HistoryItemCommonFields {
 	EffectId effectId = 0;
 	HistoryMessageMarkupData markup;
 	HistoryMessageSuggestInfo suggest;
+	HistoryTranscription transcription;
 	bool ignoreForwardFrom = false;
 	bool ignoreForwardCaptions = false;
 	bool mediaSpoiler = false;

@@ -376,6 +376,7 @@ void ReplyArea::sendVoice(const VoiceToSend &data) {
 		data.duration,
 		data.video,
 		data.videoSource,
+		data.transcription,
 		std::move(action));
 
 	_controls->clearListenState(data.preview);

@@ -1312,6 +1312,11 @@ void AddConfirmedLocalPlaceholder(const ConfirmedLocalFile &local) {
 	const auto album = welcomeTemplate
 		? nullptr
 		: local.file->album.lock();
+	const auto target = local.history->owner().message(
+		local.file->to.replyTo.messageId);
+	const auto plain = welcomeTemplate
+		|| (local.flags & MessageFlag::Ephemeral)
+		|| (target && target->isEphemeral());
 	const auto item = local.history->addNewLocalMessage({
 		.id = local.newId.msg,
 		.flags = local.flags,
@@ -1325,6 +1330,9 @@ void AddConfirmedLocalPlaceholder(const ConfirmedLocalFile &local) {
 		.groupedId = album ? album->groupId : uint64(0),
 		.effectId = local.file->to.options.effectId,
 		.suggest = HistoryMessageSuggestInfo(local.file->to.options),
+		.transcription = (plain
+			? HistoryTranscription()
+			: local.file->transcription),
 	}, local.caption, local.media);
 	if (welcomeTemplate) {
 		local.history->session().welcomeMessages().appendSending(item);
