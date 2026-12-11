@@ -20,6 +20,7 @@ namespace {
 
 constexpr auto kMaxPendingStickerSets = 256;
 constexpr auto kMaxPendingCallbacks = 1024;
+constexpr auto kMaxResolveAttempts = 3;
 
 [[nodiscard]] bool ValidShortName(const QString &name) {
 	return !name.isEmpty()
@@ -68,21 +69,21 @@ void StickerSets::request(StickerSetIdentifier set, Done done) {
 	const auto existing = _pending.find(key);
 	if (existing != end(_pending)) {
 		if (existing->second.size() >= kMaxPendingCallbacks) {
-			done(nullptr);
+			done(nullptr, false);
 			return;
 		}
 		existing->second.push_back(std::move(done));
 		return;
 	}
 	if (_pending.size() >= kMaxPendingStickerSets) {
-		done(nullptr);
+		done(nullptr, false);
 		return;
 	}
 	_pending[key].push_back(std::move(done));
-	const auto finish = [=](Data::StickersSet *result) {
+	const auto finish = [=](Data::StickersSet *result, bool loaded) {
 		auto callbacks = _pending.take(key);
 		for (auto &callback : *callbacks) {
-			callback(result);
+			callback(result, loaded);
 		}
 	};
 	_api.request(
@@ -98,14 +99,12 @@ void StickerSets::request(StickerSetIdentifier set, Done done) {
 				? (info.vid().v == set.id)
 				: !name.compare(set.shortName, Qt::CaseInsensitive);
 			if (matches) {
-				finish(_session->data().stickers().feedSetFull(data));
+				finish(_session->data().stickers().feedSetFull(data), true);
 				return;
 			}
 		}
-		finish(nullptr);
-	}).fail([=] {
-		finish(nullptr);
-	}).send();
+		finish(nullptr, false);
+	}).fail([=] { finish(nullptr, false); }).send();
 }
 
 void StickerSets::send(
@@ -139,7 +138,7 @@ void StickerSets::send(
 		submit(i->second->shortName);
 		return;
 	}
-	request(set, [=](Data::StickersSet *result) {
+	request(set, [=](Data::StickersSet *result, bool) {
 		submit(result ? result->shortName : QString());
 	});
 }
@@ -164,14 +163,45 @@ DocumentData *StickerSets::resolve(
 			return nullptr;
 		}
 	}
-	request({ .shortName = shortName }, [=](Data::StickersSet *set) {
+	resolveRequest(shortName, id, dcId, chatId, target, 0);
+	return nullptr;
+}
+
+void StickerSets::resolveRequest(
+		const QString &shortName,
+		DocumentId id,
+		int32 dcId,
+		SecretChatId chatId,
+		Storage::details::DeletionTarget target,
+		int attempt) {
+	request(
+		{ .shortName = shortName },
+		[=](Data::StickersSet *set, bool loaded) {
 		const auto document = FindSticker(set, id, dcId);
 		const auto msgId = MsgId(target.msgId);
 		auto &owner = _session->secretChats();
 		const auto chat = owner.chatByRawId(rawIdFromSecretChatId(chatId));
-		if (!document || !chat || !owner.updatesAllowed()
+		if (!chat
 			|| !chat->recordMatches(target.msgId, target.randomId)
 			|| !chat->recordAccessible(msgId)) {
+			return;
+		}
+		const auto retry = [&] {
+			if (attempt + 1 < kMaxResolveAttempts) {
+				resolveRequest(
+					shortName,
+					id,
+					dcId,
+					chatId,
+					target,
+					attempt + 1);
+			}
+		};
+		if (!loaded || !owner.updatesAllowed()) {
+			retry();
+			return;
+		}
+		if (!document) {
 			return;
 		}
 		chat->rememberVerifiedSticker(target, document, shortName);
@@ -194,7 +224,6 @@ DocumentData *StickerSets::resolve(
 			data.notifyItemDataChange(item);
 		}
 	});
-	return nullptr;
 }
 
 bool StickerSets::refreshFileReference(
@@ -217,15 +246,17 @@ bool StickerSets::refreshFileReference(
 		return false;
 	}
 	const auto dc = location->dcId();
-	request(sticker->set, crl::guard(task, [=](Data::StickersSet *set) {
-		auto updates = Data::UpdatedFileReferences();
-		if (const auto verified = FindSticker(set, id, dc)) {
-			updates.data.emplace(
-				Data::DocumentFileLocationId{ id },
-				verified->fileReference());
-		}
-		task->refreshFileReferenceFrom(updates, requestId, current);
-	}));
+	request(
+		sticker->set,
+		crl::guard(task, [=](Data::StickersSet *set, bool) {
+			auto updates = Data::UpdatedFileReferences();
+			if (const auto verified = FindSticker(set, id, dc)) {
+				updates.data.emplace(
+					Data::DocumentFileLocationId{ id },
+					verified->fileReference());
+			}
+			task->refreshFileReferenceFrom(updates, requestId, current);
+		}));
 	return true;
 }
 

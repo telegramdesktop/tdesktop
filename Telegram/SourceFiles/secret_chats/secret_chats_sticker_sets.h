@@ -44,10 +44,17 @@ public:
 		const QByteArray &current);
 
 private:
-	using Done = Fn<void(Data::StickersSet*)>;
+	using Done = Fn<void(Data::StickersSet*, bool)>;
 
 	[[nodiscard]] Data::StickersSet *cached(const QString &shortName) const;
 	void request(StickerSetIdentifier set, Done done);
+	void resolveRequest(
+		const QString &shortName,
+		DocumentId id,
+		int32 dcId,
+		SecretChatId chatId,
+		Storage::details::DeletionTarget target,
+		int attempt);
 
 	const not_null<Main::Session*> _session;
 	MTP::Sender _api;
