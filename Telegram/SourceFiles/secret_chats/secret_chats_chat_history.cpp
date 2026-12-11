@@ -242,6 +242,7 @@ void Chat::ensurePayloadsAt(
 void Chat::applyPayloads(
 		const std::vector<int> &indexes,
 		const std::vector<QByteArray> &payloads) {
+	auto readabilityChanged = false;
 	for (auto j = 0; j != int(indexes.size()); ++j) {
 		auto &record = _history[indexes[j]];
 		if (ExpiredAt(
@@ -254,9 +255,11 @@ void Chat::applyPayloads(
 		ApplyHistoryPayload(
 			record,
 			(j < int(payloads.size())) ? payloads[j] : QByteArray());
-		if (record.payloadUnreadable != wasUnreadable) {
-			invalidateSearchCache();
-		}
+		readabilityChanged = readabilityChanged
+			|| (record.payloadUnreadable != wasUnreadable);
+	}
+	if (readabilityChanged) {
+		invalidateSearchCache();
 	}
 }
 
