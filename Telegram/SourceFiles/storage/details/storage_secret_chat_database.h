@@ -113,6 +113,12 @@ public:
 		qint64 id) const;
 	[[nodiscard]] std::optional<std::vector<Record>> list(
 		quint64 chat, Collection kind, int limit = -1) const;
+	[[nodiscard]] bool visitRecords(
+		quint64 chat,
+		Collection kind,
+		int limit,
+		qint64 maxValueSize,
+		const std::function<bool(qint64, QByteArray)> &visit) const;
 	[[nodiscard]] std::optional<std::vector<Record>> historyHeads(
 		quint64 chat, const HeadQuery &query) const;
 	[[nodiscard]] std::optional<int> historyHeadCount(

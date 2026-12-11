@@ -18,6 +18,7 @@ namespace {
 using Collection = details::SecretChatDatabase::Collection;
 
 constexpr auto kPeerDeletionBatch = 256;
+constexpr auto kMaximumDeletionRowSize = qint64(8 * 1024 * 1024);
 
 [[nodiscard]] QByteArray EncodeDeletion(
 	const details::PendingDeletion &request) {
@@ -88,25 +89,40 @@ constexpr auto kPeerDeletionBatch = 256;
 -> std::optional<std::vector<SecretChatDeletionState::Operation>> {
 	auto result = std::vector<SecretChatDeletionState::Operation>();
 	auto targets = size_t(0);
-	for (const auto &row : *rows) {
-		auto parsed = details::ParseDeletionSnapshot(row.value);
-		if (!parsed
-			|| parsed->generation != 1
-			|| parsed->operations.size() != 1) {
-			return std::nullopt;
-		}
-		auto &request = parsed->operations.front();
-		targets += request.targets.size();
-		const auto distance = quint64(row.id)
-			- quint64(DeletionRowId(request.token));
-		if (distance > 4096 || targets > 262144) {
-			return std::nullopt;
-		}
-		result.push_back({
-			.request = std::move(request),
-			.row = row.id,
-			.durable = true,
+	auto count = size_t(0);
+	const auto visited = db.visitRecords(
+		0,
+		Collection::PendingDeletion,
+		4097,
+		kMaximumDeletionRowSize,
+		[&](qint64 rowId, QByteArray value) {
+			const auto wipeValue = gsl::finally(
+				[&] { SecretChats::WipeAndClear(value); });
+			if (++count > 4096) {
+				return false;
+			}
+			auto parsed = details::ParseDeletionSnapshot(value);
+			if (!parsed
+				|| parsed->generation != 1
+				|| parsed->operations.size() != 1) {
+				return false;
+			}
+			auto &request = parsed->operations.front();
+			targets += request.targets.size();
+			const auto distance = quint64(rowId)
+				- quint64(DeletionRowId(request.token));
+			if (distance > 4096 || targets > 262144) {
+				return false;
+			}
+			result.push_back({
+				.request = std::move(request),
+				.row = rowId,
+				.durable = true,
+			});
+			return true;
 		});
+	if (!visited) {
+		return std::nullopt;
 	}
 	const auto token = [](const auto &op) { return op.request.token; };
 	ranges::sort(result, {}, token);
@@ -153,51 +169,60 @@ bool ErasePendingDeletion(
 auto Account::pendingPeerDeletions(SecretChatId id)
 -> std::optional<std::vector<details::PendingDeletion>> {
 	const auto db = secretChatDatabase();
-	auto rows = db ? db->list(
-		id.bare,
-		Collection::PeerDeletion,
-		kPeerDeletionBatch) : std::nullopt;
-	const auto wipeRows = gsl::finally([&] {
-		if (!rows) {
-			return;
-		}
-		for (auto &row : *rows) {
-			SecretChats::WipeAndClear(row.value);
-		}
-	});
-	if (!rows) return std::nullopt;
 	auto result = std::vector<details::PendingDeletion>();
-	result.reserve(rows->size());
 	auto targets = size_t(0);
+	auto corruptRow = false;
+	auto corruptId = qint64(0);
+	auto stopped = false;
 	auto corrupt = [&](qint64 rowId) {
 		LOG(("SecretChats Error: corrupt peer deletion "
 			"row %1.")
 			.arg(rowId));
 	};
-	for (const auto &row : *rows) {
-		auto snapshot = details::ParseDeletionSnapshot(row.value);
-		if (!snapshot
-			|| snapshot->generation != 1
-			|| snapshot->operations.size() != 1) {
-			corrupt(row.id);
-			return std::nullopt;
-		}
-		auto &request = snapshot->operations.front();
-		if (request.chatId != id.bare
-			|| request.origin != details::DeletionOrigin::User
-			|| DeletionRowId(request.token) != row.id) {
-			corrupt(row.id);
-			return std::nullopt;
-		}
-		targets += request.targets.size();
-		if (targets > 262144) {
-			if (!result.empty()) {
-				break;
-			}
-			corrupt(row.id);
-			return std::nullopt;
-		}
-		result.push_back(std::move(request));
+	const auto visited = db
+		&& db->visitRecords(
+			id.bare,
+			Collection::PeerDeletion,
+			kPeerDeletionBatch,
+			kMaximumDeletionRowSize,
+			[&](qint64 rowId, QByteArray value) {
+				const auto wipeValue = gsl::finally(
+					[&] { SecretChats::WipeAndClear(value); });
+				auto snapshot = details::ParseDeletionSnapshot(value);
+				if (!snapshot
+					|| snapshot->generation != 1
+					|| snapshot->operations.size() != 1) {
+					corruptRow = true;
+					corruptId = rowId;
+					return false;
+				}
+				auto &request = snapshot->operations.front();
+				if (request.chatId != id.bare
+					|| request.origin != details::DeletionOrigin::User
+					|| DeletionRowId(request.token) != rowId) {
+					corruptRow = true;
+					corruptId = rowId;
+					return false;
+				}
+				targets += request.targets.size();
+				if (targets > 262144) {
+					if (!result.empty()) {
+						stopped = true;
+						return false;
+					}
+					corruptRow = true;
+					corruptId = rowId;
+					return false;
+				}
+				result.push_back(std::move(request));
+				return true;
+			});
+	if (corruptRow) {
+		corrupt(corruptId);
+		return std::nullopt;
+	}
+	if (!visited && !stopped) {
+		return std::nullopt;
 	}
 	return result;
 }

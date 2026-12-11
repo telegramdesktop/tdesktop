@@ -1298,6 +1298,44 @@ auto SecretChatDatabase::list(quint64 chat, Collection kind, int limit) const
 	}
 }
 
+bool SecretChatDatabase::visitRecords(
+		quint64 chat,
+		Collection kind,
+		int limit,
+		qint64 maxValueSize,
+		const std::function<bool(qint64, QByteArray)> &visit) const {
+	auto statement = Prepare(
+		_handle,
+		"SELECT id,value FROM records WHERE chat=? AND kind=? ORDER "
+		"BY "
+			"id LIMIT ?");
+	if (!Bind(statement, chat, kind)
+		|| tdesktop_sqlite3_bind_int(
+			statement.get(),
+			3,
+			limit) != SQLITE_OK) {
+		return false;
+	}
+	while (true) {
+		const auto step = tdesktop_sqlite3_step(statement.get());
+		if (step == SQLITE_DONE) {
+			return true;
+		} else if (step != SQLITE_ROW) {
+			return false;
+		}
+		if (tdesktop_sqlite3_column_bytes(statement.get(), 1)
+			> maxValueSize) {
+			return false;
+		}
+		_payloadRowsRead += (kind == Collection::Payload);
+		if (!visit(
+				tdesktop_sqlite3_column_int64(statement.get(), 0),
+				Blob(statement, 1))) {
+			return false;
+		}
+	}
+}
+
 bool SecretChatDatabase::readPayloadPage(
 		quint64 chat,
 		std::span<const qint64> ids,
