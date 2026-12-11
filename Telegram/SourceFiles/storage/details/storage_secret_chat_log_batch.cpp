@@ -192,12 +192,15 @@ bool SecretChatLog::writeBatch(
 	}
 	if (entries.size() == 1) {
 		const auto &entry = entries.front();
-		const auto locations = write({{
+		auto ok = false;
+		const auto locations = write(
+			{{
 			.type = SecretChatLogOp::Type::Append,
 			.key = entry.key,
 			.payload = entry.payload,
-		}});
-		return !locations.empty() && locations.front().valid();
+		}},
+			&ok);
+		return ok && !locations.empty() && locations.front().valid();
 	}
 	auto payload = EncodeBatch(entries);
 	if (int(entries.size()) > kMaxBatchRecords
@@ -211,12 +214,15 @@ bool SecretChatLog::writeBatch(
 			_path));
 		return false;
 	}
-	const auto locations = write({{
+	auto ok = false;
+	const auto locations = write(
+		{{
 		.type = SecretChatLogOp::Type::AppendBatch,
 		.key = 0,
 		.payload = std::move(payload),
-	}});
-	return !locations.empty() && locations.front().valid();
+	}},
+		&ok);
+	return ok && !locations.empty() && locations.front().valid();
 }
 
 void SecretChatLog::setBatchSize(int size) {
