@@ -1287,7 +1287,9 @@ void AddGiftMarketList(
 					rows = std::nullopt;
 				}
 			}
-			value.attributesHash = market->hash.value_or(0);
+			if (!value.giftIds.empty()) {
+				value.attributesHash = market->hash.value_or(0);
+			}
 			return Api::ResaleGiftsMergedSlice(
 				session,
 				value,
