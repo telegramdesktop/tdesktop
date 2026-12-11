@@ -146,6 +146,7 @@ DeletionPublishResult SecretChatDeletionFile::write(
 	if (!written
 		|| file.error() != QFileDevice::NoError
 		|| !ReplaceFileAtomic(_path + 't', _path)) {
+		QFile::remove(_path + 't');
 		return DeletionPublishResult::Refused;
 	}
 	return SyncDirectoryToDisk(_path)
