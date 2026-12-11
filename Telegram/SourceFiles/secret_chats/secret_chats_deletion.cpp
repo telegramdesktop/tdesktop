@@ -202,8 +202,10 @@ bool Instance::retryRefusedInbound() {
 	constexpr auto kPendingRetryBatch = 256;
 	auto admitted = 0;
 	auto advanced = false;
+	auto dropped = false;
 	if (_refusedDifferenceDropped) {
 		_refusedDifferenceDropped = false;
+		dropped = true;
 		_session->updates().getDifference();
 	} else if (_refusedDifferenceQts >= 0) {
 		auto messages = base::take(_refusedDifference);
@@ -233,6 +235,12 @@ bool Instance::retryRefusedInbound() {
 		&& _pendingMessages.begin()->first != _qts + 1
 		&& !_qtsGapTimer.isActive()) {
 		_qtsGapTimer.callOnce(kQtsGapWait);
+	}
+	if (!dropped
+		&& !_inboundStorageRefused
+		&& _pendingInitialDifferenceQts >= 0) {
+		finishInitialDifference(_pendingInitialDifferenceQts);
+		advanced = advanced || _pendingInitialDifferenceQts < 0;
 	}
 	if (_inboundStorageRefused || !_pendingMessages.empty()) {
 		_session->updates().getDifference();

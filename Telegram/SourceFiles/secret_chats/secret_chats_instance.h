@@ -321,6 +321,7 @@ private:
 	bool _inboundStorageRefused = false;
 	base::flat_set<int32> _earlyClosedChats;
 	bool _initialDifferenceComplete = false;
+	int32 _pendingInitialDifferenceQts = -1;
 	base::flat_map<int32, bool> _differenceDiscards;
 	QVector<MTPEncryptedMessage> _refusedDifference;
 	int32 _refusedDifferenceQts = -1;
