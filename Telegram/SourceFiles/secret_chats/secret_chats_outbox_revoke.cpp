@@ -159,7 +159,6 @@ void Chat::failOutgoing(uint64 randomId) {
 		return;
 	}
 	const auto msgId = op->msgId;
-	cancelSendRequests(randomId);
 	const auto retry = [&] {
 		_pendingSendFailures.emplace(randomId);
 		_owner->scheduleChatStorageRetry(id());
@@ -215,6 +214,7 @@ void Chat::failOutgoing(uint64 randomId) {
 		} else {
 			LOG(("SecretChats Error: unrecoverable send failure in chat %1."
 				).arg(rawId()));
+			markSendFailed();
 		}
 		return;
 	} else if (!mark) {
