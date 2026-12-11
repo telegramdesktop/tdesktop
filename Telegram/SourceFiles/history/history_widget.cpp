@@ -231,6 +231,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_layers.h"
 #include "styles/style_window.h"
 
+#include <QtGui/QGuiApplication>
+#include <QtGui/QInputMethod>
 #include <QtGui/QWindow>
 #include <QtCore/QMimeData>
 
@@ -549,14 +551,21 @@ HistoryWidget::HistoryWidget(
 		updateExpandButtonVisibility();
 		updateSendButtonType();
 	}, lifetime());
-#ifdef Q_OS_MACOS
-	// Removed an ability to insert text from the menu bar
-	// when the field is hidden.
 	_field->shownValue(
 	) | rpl::on_next([=](bool shown) {
+#ifdef Q_OS_MACOS
+		// Removed an ability to insert text from the menu bar
+		// when the field is hidden.
 		_field->setEnabled(shown);
-	}, _field->lifetime());
+#else // Q_OS_MACOS
+		Q_UNUSED(shown);
 #endif // Q_OS_MACOS
+		if (_list && _list->hasFocus()) {
+			if (const auto inputMethod = QGuiApplication::inputMethod()) {
+				inputMethod->update(Qt::ImEnabled);
+			}
+		}
+	}, _field->lifetime());
 	controller->widget()->shownValue(
 	) | rpl::skip(1) | rpl::on_next([=] {
 		windowIsVisibleChanged();
@@ -2844,6 +2853,12 @@ void HistoryWidget::tryProcessKeyInput(not_null<QKeyEvent*> e) {
 		_field->setFocusFast();
 		QCoreApplication::sendEvent(_field->rawTextEdit(), e);
 	}
+}
+
+Ui::InputField *HistoryWidget::imeRedirectField() const {
+	return ((_canSendTexts || _editMsgId) && _field && _field->isVisible())
+		? _field.data()
+		: nullptr;
 }
 
 void HistoryWidget::setupShortcuts() {
@@ -11365,6 +11380,11 @@ bool HistoryWidget::updateCanSendMessage() {
 	}
 	_canSendMessages = newCanSendMessages;
 	_canSendTexts = newCanSendTexts;
+	if (_list && _list->hasFocus()) {
+		if (const auto inputMethod = QGuiApplication::inputMethod()) {
+			inputMethod->update(Qt::ImEnabled);
+		}
+	}
 	if (!_canSendMessages) {
 		cancelReplyOrSuggest();
 	}
