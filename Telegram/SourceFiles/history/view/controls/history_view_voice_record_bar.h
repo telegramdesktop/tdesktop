@@ -223,7 +223,7 @@ private:
 	std::shared_ptr<bool> _deleted;
 	base::has_weak_ptr _resultGuard;
 	PeerData *_recordingPeer = nullptr;
-	FullMsgId _privateReplyAtSend;
+	std::optional<FullMsgId> _privateReplyAtSend;
 
 	base::Timer _startTimer;
 

@@ -2300,7 +2300,7 @@ void ChatWidget::sendingFilesConfirmed(
 			action.options,
 			(options.skipComposerCleanup
 				? Fn<void(int)>()
-				: withPaymentApproved),
+				: crl::guard(this, withPaymentApproved)),
 			crl::guard(this, resendDisplaced));
 		if (!checked) {
 			return;
@@ -2521,9 +2521,7 @@ void ChatWidget::sendVoice(const ComposeControls::VoiceToSend &data) {
 	} else {
 		const auto reply = replyTo();
 		const auto withPaymentApproved = [=](int approved) {
-			if (replyTo() != reply
-				|| session().ephemeralMessages().isEphemeralBotReply(
-					reply.messageId)) {
+			if (!CanRetryPaidMedia(&session(), reply, replyTo())) {
 				_composeControls->applyDraftHeldByRecording();
 				return;
 			}
@@ -2670,8 +2668,9 @@ void ChatWidget::sendRichDraft(
 	if (!page) {
 		return;
 	}
+	const auto reply = replyTo();
 	const auto ephemeral = session().ephemeralMessages()
-		.isEphemeralBotReply(replyTo().messageId);
+		.isEphemeralBotReply(reply.messageId);
 	if (ephemeral && options.scheduled) {
 		controller()->showToast(tr::lng_ephemeral_cant_schedule(tr::now));
 		return;
@@ -2734,17 +2733,22 @@ void ChatWidget::sendRichDraft(
 	auto action = prepareSendAction(options);
 	if (!options.scheduled && !ephemeral) {
 		const auto withPaymentApproved = [=](int approved) {
-			auto copy = options;
-			copy.starsApproved = approved;
-			sendRichDraft(page, copy);
+			if (CanRetryPaidMedia(&session(), reply, replyTo())) {
+				auto copy = options;
+				copy.starsApproved = approved;
+				sendRichDraft(page, copy);
+			}
 		};
 		const auto checked = checkSendPayment(
 			request.messagesCount,
 			action.options,
-			withPaymentApproved);
+			crl::guard(this, withPaymentApproved));
 		if (!checked) {
 			return;
 		}
+	}
+	if (ephemeral) {
+		_sendPayment.clearRetry();
 	}
 
 	session().api().sendRichMessage(
@@ -3507,8 +3511,9 @@ bool ChatWidget::sendExistingPhoto(
 	if (monoforumReplyMissing()) {
 		return false;
 	}
+	const auto reply = replyTo();
 	const auto ephemeralReply = session().ephemeralMessages()
-		.isEphemeralBotReply(replyTo().messageId);
+		.isEphemeralBotReply(reply.messageId);
 	const auto error = !ephemeralReply
 		? Data::RestrictionError(_peer, ChatRestriction::SendPhotos)
 		: Data::SendError();
@@ -3523,14 +3528,16 @@ bool ChatWidget::sendExistingPhoto(
 	const auto action = prepareSendAction(options);
 	if (!ephemeralReply) {
 		const auto withPaymentApproved = [=](int approved) {
-			auto copy = options;
-			copy.starsApproved = approved;
-			sendExistingPhoto(photo, copy);
+			if (CanRetryPaidMedia(&session(), reply, replyTo())) {
+				auto copy = options;
+				copy.starsApproved = approved;
+				sendExistingPhoto(photo, copy);
+			}
 		};
 		const auto checked = checkSendPayment(
 			1,
 			action.options,
-			withPaymentApproved);
+			crl::guard(this, withPaymentApproved));
 		if (!checked) {
 			return false;
 		}
@@ -5963,7 +5970,15 @@ void ChatWidget::sendBotCommand(
 		return;
 	}
 	if (!ephemeral) {
+		const auto groupReplyFromComposer = !request.replyTo
+			&& (mode() != Mode::History)
+			&& (_peer->isChat() || _peer->isMegagroup());
 		const auto withPaymentApproved = [=, request = request](int approved) {
+			if (groupReplyFromComposer
+				&& (replyTo() != message.action.replyTo
+					|| session().ephemeralMessages().wouldSend(message))) {
+				return;
+			}
 			auto copy = options;
 			copy.starsApproved = approved;
 			sendBotCommand(request, copy);
@@ -5971,7 +5986,7 @@ void ChatWidget::sendBotCommand(
 		const auto checked = checkSendPayment(
 			1,
 			message.action.options,
-			withPaymentApproved);
+			crl::guard(this, withPaymentApproved));
 		if (!checked) {
 			return;
 		}

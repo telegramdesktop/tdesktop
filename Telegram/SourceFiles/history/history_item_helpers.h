@@ -167,6 +167,10 @@ struct ForwardRange {
 void StripEphemeralReply(
 	not_null<Main::Session*> session,
 	FullReplyTo &replyTo);
+[[nodiscard]] bool CanRetryPaidMedia(
+	not_null<Main::Session*> session,
+	const FullReplyTo &original,
+	const FullReplyTo &current);
 void ConfirmDeleteSelectedEphemeral(
 	std::shared_ptr<ChatHelpers::Show> show,
 	std::vector<not_null<HistoryItem*>> items,

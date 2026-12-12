@@ -860,6 +860,15 @@ void StripEphemeralReply(
 	}
 }
 
+bool CanRetryPaidMedia(
+		not_null<Main::Session*> session,
+		const FullReplyTo &original,
+		const FullReplyTo &current) {
+	return (current == original)
+		&& !session->ephemeralMessages().isEphemeralBotReply(
+			original.messageId);
+}
+
 void ConfirmDeleteSelectedEphemeral(
 		std::shared_ptr<ChatHelpers::Show> show,
 		std::vector<not_null<HistoryItem*>> items,

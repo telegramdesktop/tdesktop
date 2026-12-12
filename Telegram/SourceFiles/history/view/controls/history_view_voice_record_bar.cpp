@@ -3063,10 +3063,10 @@ void VoiceRecordBar::startRecording(
 	if (isRecording()) {
 		return;
 	}
+	_privateReplyAtSend = std::nullopt;
 	if (!_paused.current()) {
 		_deleted = std::make_shared<bool>(false);
 		_recordingPeer = currentPeer();
-		_privateReplyAtSend = FullMsgId();
 	}
 	auto appearanceCallback = [=, prefix = std::move(prefix)]() mutable {
 		if (_showAnimation.animating()) {
@@ -3601,8 +3601,7 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 		const auto privateReply = _privateReplyAtSend;
 		const auto outdated = [=] {
 			return !weak || (weak->currentPeer() != peer)
-				|| (privateReply
-					&& (weak->groupEphemeralReply() != privateReply));
+				|| (weak->groupEphemeralReply() != privateReply);
 		};
 		if (_videoRecorder) {
 			const auto guard = base::make_weak(&_resultGuard);

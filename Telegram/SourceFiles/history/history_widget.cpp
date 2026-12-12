@@ -6177,11 +6177,14 @@ void HistoryWidget::sendVoice(
 	if (ephemeralReply) {
 		_sendPayment.clearRetry();
 	} else {
-		const auto reply = replyTo();
+		const auto reply = data.preview.null()
+			? action.replyTo
+			: replyTo();
 		const auto withPaymentApproved = [=](int approved) {
-			if ((!data.preview.null() && replyTo() != reply)
-				|| session().ephemeralMessages().isEphemeralBotReply(
-					action.replyTo.messageId)) {
+			if (!CanRetryPaidMedia(
+					&session(),
+					reply,
+					data.preview.null() ? reply : replyTo())) {
 				if (_draftHeldByRecording) {
 					applyDraft();
 				}
@@ -6271,8 +6274,9 @@ void HistoryWidget::sendRichDraft(
 	if (!page) {
 		return;
 	}
+	const auto reply = replyTo();
 	const auto ephemeral = session().ephemeralMessages()
-		.isEphemeralBotReply(replyTo().messageId);
+		.isEphemeralBotReply(reply.messageId);
 	if (ephemeral && options.scheduled) {
 		controller()->showToast(tr::lng_ephemeral_cant_schedule(tr::now));
 		return;
@@ -6308,11 +6312,13 @@ void HistoryWidget::sendRichDraft(
 	auto action = prepareSendAction(options);
 	auto withPaymentApproved = Fn<void(int)>();
 	if (!options.scheduled) {
-		withPaymentApproved = [=](int approved) {
-			auto copy = options;
-			copy.starsApproved = approved;
-			sendRichDraft(page, copy);
-		};
+		withPaymentApproved = crl::guard(_list, [=](int approved) {
+			if (CanRetryPaidMedia(&session(), reply, replyTo())) {
+				auto copy = options;
+				copy.starsApproved = approved;
+				sendRichDraft(page, copy);
+			}
+		});
 	}
 	if (showSendRichDraftError(
 			options.scheduled != 0,
@@ -6333,6 +6339,9 @@ void HistoryWidget::sendRichDraft(
 		|| !serialized.value) {
 		controller()->showToast(tr::lng_attach_failed(tr::now));
 		return;
+	}
+	if (ephemeral) {
+		_sendPayment.clearRetry();
 	}
 
 	session().api().sendRichMessage(
@@ -10826,8 +10835,9 @@ bool HistoryWidget::sendExistingDocument(
 bool HistoryWidget::sendExistingPhoto(
 		not_null<PhotoData*> photo,
 		Api::SendOptions options) {
+	const auto reply = replyTo();
 	const auto ephemeralReply = session().ephemeralMessages()
-		.isEphemeralBotReply(replyTo().messageId);
+		.isEphemeralBotReply(reply.messageId);
 	const auto error = (_peer && !ephemeralReply)
 		? Data::RestrictionError(_peer, ChatRestriction::SendPhotos)
 		: Data::SendError();
@@ -10844,14 +10854,16 @@ bool HistoryWidget::sendExistingPhoto(
 
 	if (!ephemeralReply) {
 		const auto withPaymentApproved = [=](int approved) {
-			auto copy = options;
-			copy.starsApproved = approved;
-			sendExistingPhoto(photo, copy);
+			if (CanRetryPaidMedia(&session(), reply, replyTo())) {
+				auto copy = options;
+				copy.starsApproved = approved;
+				sendExistingPhoto(photo, copy);
+			}
 		};
 		const auto checked = checkSendPayment(
 			1,
 			action.options,
-			withPaymentApproved);
+			crl::guard(_list, withPaymentApproved));
 		if (!checked) {
 			return false;
 		}
