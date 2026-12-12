@@ -3250,8 +3250,9 @@ int ComposeControls::shownStarsPerMessage() const {
 		_history ? _history->peer->starsPerMessageChecked() : 0);
 }
 
-void ComposeControls::clearListenState() {
-	_voiceRecordBar->clearListenState();
+void ComposeControls::clearListenState(
+		const base::weak_ptr<Controls::ListenWrap> &preview) {
+	_voiceRecordBar->clearListenState(preview);
 	const auto key = draftKey(DraftType::Normal);
 	if (_history && key && (key == _draftHeldByRecording)) {
 		applyDraft();

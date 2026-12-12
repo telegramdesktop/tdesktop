@@ -311,7 +311,8 @@ public:
 	void selectAllFieldText();
 	void clear(bool keepReply = false, const TextWithTags *sent = nullptr);
 	void hidePanelsAnimated();
-	void clearListenState();
+	void clearListenState(
+		const base::weak_ptr<Controls::ListenWrap> &preview = {});
 	void discardVoiceRecording();
 
 	void clearChosenStarsForMessage();

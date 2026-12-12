@@ -6070,7 +6070,7 @@ void HistoryWidget::sendVoice(const VoiceToSend &data) {
 		data.video,
 		data.videoSource,
 		action);
-	_voiceRecordBar->clearListenState();
+	_voiceRecordBar->clearListenState(data.preview);
 	if (_draftHeldByRecording) {
 		applyDraft();
 	}

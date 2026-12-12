@@ -369,7 +369,7 @@ void ReplyArea::sendVoice(const VoiceToSend &data) {
 		data.videoSource,
 		std::move(action));
 
-	_controls->clearListenState();
+	_controls->clearListenState(data.preview);
 	finishSending();
 }
 

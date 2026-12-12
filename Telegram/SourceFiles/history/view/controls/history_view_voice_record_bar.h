@@ -93,7 +93,7 @@ public:
 	void hideFast();
 	void dismiss();
 	void discardPendingResults();
-	void clearListenState();
+	void clearListenState(const base::weak_ptr<ListenWrap> &preview);
 	void discardRecognition();
 
 	void orderControls();

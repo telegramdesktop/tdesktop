@@ -3719,6 +3719,7 @@ void VoiceRecordBar::drawMessage(QPainter &p, float64 recordActive) {
 
 void VoiceRecordBar::requestToSendWithOptions(Api::SendOptions options) {
 	if (isListenState()
+		&& _paused.current()
 		&& !_showAnimation.animating()
 		&& !voiceSendRefused()) {
 		_listen->prepareSendAnimation();
@@ -3742,6 +3743,7 @@ void VoiceRecordBar::requestToSendWithOptions(Api::SendOptions options) {
 			.video = _recordingVideo,
 			.videoSource = _data.videoSource,
 			.outdated = [=] { return *deleted || *outdated; },
+			.preview = base::make_weak(_listen),
 		});
 	}
 }
@@ -3871,7 +3873,14 @@ float64 VoiceRecordBar::activeAnimationRatio() const {
 	return _activeAnimation.value(_inField.current() ? 1. : 0.);
 }
 
-void VoiceRecordBar::clearListenState() {
+void VoiceRecordBar::clearListenState(
+		const base::weak_ptr<ListenWrap> &preview) {
+	if (!preview.null()
+		&& ((preview.get() != _listen.get())
+			|| !_paused.current()
+			|| _showAnimation.animating())) {
+		return;
+	}
 	if (isListenState()) {
 		_listen->startSendAnimation();
 		[[maybe_unused]] const auto s = takeTTLState();
