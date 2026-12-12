@@ -508,7 +508,9 @@ bool SecretChatMasterKey::loadOrCreate(
 					"keystore element."));
 				SecretChats::WipeAndClear(*osSecret);
 				osSecret = std::nullopt;
-				_keystore->remove(element);
+				if (!_keystore->remove(element)) {
+					return false;
+				}
 			}
 			osSecret = _keystore->loadOrCreate(element, true);
 			if (!osSecret || osSecret->isEmpty()) {
@@ -519,7 +521,7 @@ bool SecretChatMasterKey::loadOrCreate(
 			} else if (!WriteCreationMarker(_basePath, element, *osSecret)) {
 				SecretChats::WipeAndClear(*osSecret);
 				osSecret = std::nullopt;
-				_keystore->remove(element);
+				(void)_keystore->remove(element);
 				return false;
 			}
 		}

@@ -16,6 +16,6 @@ namespace Storage::details {
 [[nodiscard]] std::unique_ptr<SecretChatKeystore> CreateOsKeystore(
 	const QString &basePath);
 
-void RemoveSecretChatKeystoreElement(const QString &basePath);
+[[nodiscard]] bool RemoveSecretChatKeystoreElement(const QString &basePath);
 
 } // namespace Storage::details

@@ -37,7 +37,9 @@ bool Domain::eraseSecretChatStores() {
 		if (folder.isSymLink()) {
 			return false;
 		} else if (!folder.exists()) {
-			details::RemoveSecretChatKeystoreElement(path);
+			if (!details::RemoveSecretChatKeystoreElement(path)) {
+				return false;
+			}
 			continue;
 		} else if (!folder.isDir() || !dir.isReadable()) {
 			return false;
@@ -107,7 +109,9 @@ bool Domain::eraseSecretChatStores() {
 		if (!accountFolderSafe()) {
 			return false;
 		}
-		details::RemoveSecretChatKeystoreElement(path);
+		if (!details::RemoveSecretChatKeystoreElement(path)) {
+			return false;
+		}
 	}
 	return true;
 }

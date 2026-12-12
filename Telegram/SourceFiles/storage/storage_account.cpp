@@ -911,7 +911,10 @@ void Account::reset() {
 	_secretChatPendingHidden.clear();
 	_prefs.erase(QByteArray("secret-chats-database"));
 	if (RemoveSecretChatMasterFiles(_basePath)) {
-		RemoveSecretChatKeystoreElement(_basePath);
+		if (!RemoveSecretChatKeystoreElement(_basePath)) {
+			LOG(("SecretChats Error: OS keystore element stays "
+				"until the next reset."));
+		}
 	} else {
 		LOG(("SecretChats Error: master key files stay with their OS "
 			"keystore element until the next reset."));

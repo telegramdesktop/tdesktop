@@ -61,11 +61,12 @@ public:
 
 	bool confirmsAbsent(const QByteArray &element) override;
 
-	void remove(const QByteArray &element) override;
+	bool remove(const QByteArray &element) override;
 
 private:
 	void updateMetadata(SecKeychainItemRef item, const QByteArray &element);
 	QByteArray _profilePath;
+
 };
 
 inline KeychainKeystore::KeychainKeystore(const QString &basePath)
@@ -212,7 +213,7 @@ inline bool KeychainKeystore::confirmsAbsent(const QByteArray &element) {
 	return (find == errSecItemNotFound);
 }
 
-inline void KeychainKeystore::remove(const QByteArray &element) {
+inline bool KeychainKeystore::remove(const QByteArray &element) {
 	const auto service = QByteArray("tprivate scmk");
 	SecKeychainItemRef item = nullptr;
 	const auto find = SecKeychainFindGenericPassword(
@@ -226,17 +227,21 @@ inline void KeychainKeystore::remove(const QByteArray &element) {
 		&item);
 	if (find == errSecSuccess) {
 		const auto status = SecKeychainItemDelete(item);
+		CFRelease(item);
 		if (status != errSecSuccess) {
 			LOG(
 				("SecretChats Error: keychain delete "
 					"failed (%1)."
 				).arg(int(status)));
+			return false;
 		}
-		CFRelease(item);
-	} else if (find != errSecItemNotFound) {
-		LOG(("SecretChats Error: keychain delete failed (%1)."
-			).arg(int(find)));
+		return true;
+	} else if (find == errSecItemNotFound) {
+		return true;
 	}
+	LOG(("SecretChats Error: keychain delete failed (%1)."
+		).arg(int(find)));
+	return false;
 }
 
 #endif // Q_OS_MAC
@@ -324,7 +329,7 @@ public:
 
 	bool confirmsAbsent(const QByteArray &element) override;
 
-	void remove(const QByteArray &element) override;
+	bool remove(const QByteArray &element) override;
 
 private:
 	struct UnprotectOutcome {
@@ -424,13 +429,19 @@ inline bool DpapiKeystore::confirmsAbsent(const QByteArray &element) {
 	return !PathIsReparse(_path) && !QFile::exists(_path);
 }
 
-inline void DpapiKeystore::remove(const QByteArray &element) {
+inline bool DpapiKeystore::remove(const QByteArray &element) {
 	(void)element;
-	if (QFile::exists(_path) && !QFile::remove(_path)) {
+	if (PathIsReparse(_path)) {
+		return false;
+	} else if (!QFile::exists(_path)) {
+		return true;
+	} else if (!QFile::remove(_path)) {
 		LOG(
 			("SecretChats Error: could not remove the "
 				"DPAPI secret."));
+		return false;
 	}
+	return true;
 }
 
 inline DpapiKeystore::UnprotectOutcome DpapiKeystore::unprotect(
@@ -778,7 +789,8 @@ public:
 
 	bool confirmsAbsent(const QByteArray &element) override;
 
-	void remove(const QByteArray &element) override;
+	bool remove(const QByteArray &element) override;
+
 };
 
 inline std::optional<QByteArray> SecretServiceKeystore::loadOrCreate(
@@ -890,26 +902,28 @@ inline bool SecretServiceKeystore::confirmsAbsent(const QByteArray &element) {
 		&& found->locked.isEmpty();
 }
 
-inline void SecretServiceKeystore::remove(const QByteArray &element) {
+inline bool SecretServiceKeystore::remove(const QByteArray &element) {
 	RegisterSecretServiceTypes();
 	if (!QDBusConnection::sessionBus().isConnected()) {
-		return;
+		return false;
 	}
 	const auto found = SearchSecretServiceItems(
 		SecretServiceAttributes(element));
 	if (!found) {
-		return;
+		return false;
 	}
 	auto items = found->unlocked;
+	auto removed = true;
 	if (!found->locked.isEmpty()) {
 		const auto unlocked = UnlockSecretServiceItems(
 			found->locked);
 		if (!unlocked) {
+			removed = false;
 			LOG(
 				("SecretChats Warning: Secret "
 					"Service cannot unlock "
-				"the element for removal, it stays "
-				"in the keyring."));
+					"the element for removal, it stays "
+					"in the keyring."));
 		} else {
 			items += *unlocked;
 		}
@@ -921,18 +935,21 @@ inline void SecretServiceKeystore::remove(const QByteArray &element) {
 			u"Delete"_q);
 		if (reply.type() != QDBusMessage::ReplyMessage
 			|| reply.arguments().empty()) {
+			removed = false;
 			continue;
 		}
 		const auto prompt = qdbus_cast<QDBusObjectPath>(
 			reply.arguments()[0]).path();
 		if (prompt != u"/"_q) {
+			removed = false;
 			LOG(
 				("SecretChats Warning: Secret "
 					"Service removal of the "
-				"element needs a prompt, it stays in "
-				"the keyring."));
+					"element needs a prompt, it stays in "
+					"the keyring."));
 		}
 	}
+	return removed;
 }
 
 #endif // Q_OS_LINUX && QT_DBUS_LIB
@@ -950,11 +967,14 @@ std::unique_ptr<SecretChatKeystore> CreateOsKeystore(
 #endif
 }
 
-void RemoveSecretChatKeystoreElement(const QString &basePath) {
+[[nodiscard]] bool RemoveSecretChatKeystoreElement(const QString &basePath) {
 	const auto keystore = CreateOsKeystore(basePath);
-	if (keystore) {
-		keystore->remove(SecretChatKeystoreElement(basePath));
+	if (!keystore) {
+		return true;
 	}
+	const auto element = SecretChatKeystoreElement(basePath);
+	return keystore->remove(element)
+		&& keystore->confirmsAbsent(element);
 }
 
 } // namespace Storage::details

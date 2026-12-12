@@ -24,7 +24,8 @@ public:
 	[[nodiscard]] virtual bool confirmsAbsent(
 		const QByteArray &element) = 0;
 
-	virtual void remove(const QByteArray &element) = 0;
+	[[nodiscard]] virtual bool remove(const QByteArray &element) = 0;
+
 };
 
 [[nodiscard]] QByteArray SecretChatKeystoreElement(const QString &basePath);
