@@ -3189,6 +3189,9 @@ bool Widget::performFieldUndoRedo(bool redo) {
 	if (after != before) {
 		clearFieldUndoRedoNoopState();
 		notifyToolbarStateChanged();
+		_autosaveEvents.fire({
+			.type = AutosaveEventType::TextIdle,
+		});
 		return true;
 	}
 	if (redo) {

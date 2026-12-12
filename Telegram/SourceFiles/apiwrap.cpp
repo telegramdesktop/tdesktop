@@ -2616,13 +2616,14 @@ mtpRequestId ApiWrap::savePreparedDraftToCloud(
 	const auto currentCloudDraft = history->cloudDraft(
 		topicRootId,
 		monoforumPeerId);
-	if (currentCloudDraft) {
-		if (currentCloudDraft->saveRequestId) {
-			request(base::take(currentCloudDraft->saveRequestId)).cancel();
-		}
+	const auto previousId = currentCloudDraft
+		? base::take(currentCloudDraft->saveRequestId)
+		: mtpRequestId(0);
+	if (pending(previousId)) {
+		request(previousId).cancel();
+	} else {
+		history->startSavingCloudDraft(topicRootId, monoforumPeerId);
 	}
-
-	history->startSavingCloudDraft(topicRootId, monoforumPeerId);
 	const auto trackRequestId = [=](mtpRequestId id) {
 		const auto cloudDraft = history->cloudDraft(
 			topicRootId,

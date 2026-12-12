@@ -619,6 +619,7 @@ public:
 			}
 			composeThreadKey = composeKey;
 		}
+		auto openedWithInput = false;
 		if (!fieldText.empty()) {
 			auto migrated = SplitTextIntoRichPage(fieldText);
 			if (!migrated.blocks.empty()) {
@@ -630,6 +631,7 @@ public:
 				} else {
 					*page = std::move(migrated);
 				}
+				openedWithInput = true;
 				if (onMigrated) {
 					onMigrated();
 				}
@@ -647,6 +649,7 @@ public:
 			std::nullopt,
 			std::move(composeThreadKey),
 			std::move(controller)));
+		articleSession->_openedWithInput = openedWithInput;
 		articleSession->showWindow();
 	}
 
@@ -1963,6 +1966,9 @@ private:
 		};
 		_windowHost = ShowWindow(std::move(descriptor));
 		restoreComposeDraftAttachments();
+		if (_composeAction && _composeThreadKey && _openedWithInput) {
+			restartRichDraftAutosave();
+		}
 	}
 
 	void windowClosed() {
@@ -2050,15 +2056,17 @@ private:
 	// returns rather than re-entrantly.
 	//
 	// Runs on passcode lock, account switch and application shutdown, so
-	// it must stay synchronous and must not start network requests: the
-	// current article state is captured into the in-memory cloud draft
-	// and mirrored to the local draft / input field, while the server
-	// save is only scheduled (it fires after unlock and simply never
-	// happens during logout or shutdown).
+	// it must stay synchronous and must not start network requests on
+	// logout or shutdown: the current article state is captured into the
+	// in-memory cloud draft and mirrored to the local draft / input field,
+	// while the server save is only scheduled (on a passcode lock an unsaved
+	// rich edit is saved right away).
 	void forceClose() {
 		if (!_windowHost && !_backgroundHold) {
 			return;
 		}
+		const auto lockedEdit = _richDraftAutosaveTimer.isActive()
+			&& Core::App().passcodeLocked();
 		cancelRichDraftAutosave();
 		cancelCloseWithDraftSave(_closeDraftSaveGeneration);
 		if (detachedCompose()
@@ -2072,11 +2080,32 @@ private:
 			&& !_submittedPage
 			&& !_submitApiRequested;
 		if (sync && !hasPendingPreparation()) {
+			const auto committed = lockedEdit
+				&& (!_editor
+					|| (_editor->commitInlineField()
+						!= State::ApplyResult::Failed));
 			if (const auto prepared = prepareRichDraftForAutosave()) {
-				_composeAction->history->createCloudDraft(
-					_composeThreadKey->draftKey.topicRootId(),
-					_composeThreadKey->draftKey.monoforumPeerId(),
+				const auto history = _composeAction->history;
+				const auto topicRootId = _composeThreadKey->draftKey.topicRootId();
+				const auto monoforumPeerId
+					= _composeThreadKey->draftKey.monoforumPeerId();
+				const auto save = committed
+					&& prepared->hasRichMessage()
+					&& !::Data::DraftsAreEqual(
+						history->cloudDraft(topicRootId, monoforumPeerId),
+						&*prepared);
+				const auto cloudDraft = history->createCloudDraft(
+					topicRootId,
+					monoforumPeerId,
 					&*prepared);
+				const auto thread = history->threadFor(
+					topicRootId,
+					monoforumPeerId);
+				if (save && cloudDraft && thread) {
+					_session->api().saveDraftToCloud(
+						not_null{ thread },
+						*cloudDraft);
+				}
 			}
 		}
 		releaseComposeThreadWindow();
@@ -4313,12 +4342,24 @@ private:
 	bool _closeDraftSaveActive = false;
 	bool _closeDraftSaveWaiting = false;
 	bool _richDraftAutosaveRetryPending = false;
+	bool _openedWithInput = false;
 
 };
 
 void ArticleSession::editorCreated(not_null<Widget*> editor) {
 	_editor = editor;
-	applyInitialPaste();
+	if (_composeOptions.initialPaste
+		&& _composeAction
+		&& _composeThreadKey
+		&& !_openedWithInput) {
+		const auto before = _state->richPage();
+		applyInitialPaste();
+		if (!RichPagesEqual(before, _state->richPage())) {
+			_openedWithInput = true;
+		}
+	} else {
+		applyInitialPaste();
+	}
 	_editorAutosaveLifetime.destroy();
 	editor->autosaveEvents(
 	) | rpl::on_next([weak = weak_from_this()](Widget::AutosaveEvent event) {
