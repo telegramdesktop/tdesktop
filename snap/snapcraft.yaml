@@ -48,7 +48,7 @@ parts:
       - CARGO_PROFILE_RELEASE_LTO: 'off'
       - CARGO_PROFILE_RELEASE_PANIC: unwind
     build-packages:
-      - libboost-regex-dev
+      - libboost-dev
       - libheif-dev
       - libjxl-dev
       - liblz4-dev

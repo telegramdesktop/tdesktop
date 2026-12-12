@@ -1215,10 +1215,6 @@ win:
     git clone -b n12.1.14.0 https://github.com/FFmpeg/nv-codec-headers.git
 """)
 
-stage('regex', """
-    git clone -b boost-1.92.0 https://github.com/boostorg/regex.git
-""")
-
 stage('ffmpeg', """
     git clone -b release/8.1 https://github.com/FFmpeg/FFmpeg.git ffmpeg
     cd ffmpeg
