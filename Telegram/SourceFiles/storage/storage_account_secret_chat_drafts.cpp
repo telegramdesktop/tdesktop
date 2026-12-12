@@ -19,6 +19,10 @@ bool Account::writeDraftFile(
 		DraftPart part,
 		details::EncryptedDescriptor &data) {
 	if (peerIsSecretChat(peer)) {
+		const auto wipeData = gsl::finally([&] {
+			data.finish();
+			SecretChats::WipeAndClear(data.data);
+		});
 		const auto id = peerToSecretChat(peer);
 		if (!hasStoredSecretChat(id) || _secretChatsIndexUnreadable) {
 			LOG(("SecretChats Error: could not save local draft."));
