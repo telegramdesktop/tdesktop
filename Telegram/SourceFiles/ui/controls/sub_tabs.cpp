@@ -43,6 +43,7 @@ void SubTabs::setTabs(
 	auto x = st::giftBoxTabsMargin.left();
 	auto y = st::giftBoxTabsMargin.top();
 
+	cancelReorder();
 	setSelected(-1);
 	const auto activeId = (_active >= 0)
 		? _buttons[_active].tab.id
