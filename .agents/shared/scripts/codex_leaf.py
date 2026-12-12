@@ -1250,6 +1250,7 @@ def describe(run_dir, name, state, activity, show_last):
 
 
 def command_wait(args):
+    sys.stdout.reconfigure(errors='replace')
     run_dir = os.path.abspath(args.run_dir)
     if not os.path.isdir(run_dir):
         fail('run directory does not exist: ' + run_dir)
