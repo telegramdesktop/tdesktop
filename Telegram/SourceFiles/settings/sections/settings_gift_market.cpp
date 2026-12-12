@@ -66,6 +66,7 @@ private:
 	std::unique_ptr<Ui::SearchFieldController> _searchController;
 	QPointer<Ui::InputField> _searchField;
 	base::Timer _searchTimer;
+	int _visibleTop = 0;
 	int _visibleHeight = 0;
 	bool _searchActive = true;
 	base::unique_qptr<Ui::RpWidget> _searchRow;
@@ -108,6 +109,10 @@ GiftMarket::GiftMarket(
 			RevealWidget(_container);
 		}
 		resize(width(), std::max(height, _visibleHeight));
+		setChildVisibleTopBottom(
+			_container,
+			_visibleTop,
+			_visibleTop + _visibleHeight);
 	}, _container->lifetime());
 }
 
@@ -284,6 +289,7 @@ bool GiftMarket::paintOuter(
 void GiftMarket::visibleTopBottomUpdated(
 		int visibleTop,
 		int visibleBottom) {
+	_visibleTop = visibleTop;
 	_visibleHeight = visibleBottom - visibleTop;
 	setChildVisibleTopBottom(_container, visibleTop, visibleBottom);
 }
