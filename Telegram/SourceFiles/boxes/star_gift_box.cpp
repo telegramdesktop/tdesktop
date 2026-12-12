@@ -34,6 +34,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/stickers_lottie.h"
 #include "chat_helpers/tabbed_panel.h"
 #include "chat_helpers/tabbed_selector.h"
+#include "core/application.h"
 #include "core/ui_integration.h"
 #include "data/components/gift_auctions.h"
 #include "data/components/promo_suggestions.h"
@@ -2418,7 +2419,10 @@ std::vector<not_null<UserData*>> CollectGiftFrequentUsers(
 void ChooseStarGiftRecipient(
 		not_null<Window::SessionController*> window) {
 	const auto session = &window->session();
-	session->promoSuggestions().requestContactBirthdays([=] {
+	session->promoSuggestions().requestContactBirthdays(crl::guard(window, [=] {
+		if (Core::App().passcodeLocked()) {
+			return;
+		}
 		auto controller = std::make_unique<Controller>(
 			session,
 			[=](not_null<PeerData*> peer, PickType type) {
@@ -2443,7 +2447,7 @@ void ChooseStarGiftRecipient(
 		window->show(
 			Box<PeerListBox>(std::move(controller), std::move(initBox)),
 			LayerOption::KeepOther);
-	});
+	}));
 }
 
 bool CanSendStarGiftTo(not_null<PeerData*> peer) {
