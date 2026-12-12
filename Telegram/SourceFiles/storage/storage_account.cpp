@@ -1930,6 +1930,10 @@ bool Account::hasDraftCursors(PeerId peer) {
 	if (!peerIsSecretChat(peer)) {
 		return _draftCursorsMap.contains(peer);
 	}
+	if (const auto i = _draftCursorsMap.find(peer);
+			i != _draftCursorsMap.end() && i->second == FileKey(0)) {
+		return false;
+	}
 	const auto id = peerToSecretChat(peer);
 	const auto db = hasStoredSecretChat(id) && !_secretChatsIndexUnreadable
 		? secretChatDatabase()
