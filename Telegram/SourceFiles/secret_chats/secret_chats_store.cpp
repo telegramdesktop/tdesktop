@@ -24,7 +24,6 @@ namespace {
 constexpr auto kStateVersion = qint32(1);
 constexpr auto kStateKeysVersion = qint32(1);
 constexpr auto kMaxFilterPins = 64;
-constexpr auto kMaxPendingInbound = 32;
 constexpr auto kHeadVersion = qint32(1);
 constexpr auto kPayloadVersion = qint32(1);
 constexpr auto kRecordEnvelopeVersion = qint32(1);

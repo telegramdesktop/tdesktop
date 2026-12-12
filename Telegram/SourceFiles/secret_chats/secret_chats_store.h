@@ -17,6 +17,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace SecretChats {
 
+constexpr auto kMaxPendingInbound = 32;
+
 enum class State : qint32 {
 	Requesting = 0,
 	Waiting = 1,

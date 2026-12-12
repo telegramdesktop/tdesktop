@@ -1571,9 +1571,14 @@ InboundAdmission Chat::handleDecrypted(
 		WipeAndClear(message.object);
 	});
 	if (outRaw > _state.inSeqNo) {
-		if (_state.pendingInbound.size() >= 32
+		if (_state.pendingInbound.size() >= kMaxPendingInbound
 			&& !_state.pendingInbound.contains(outRaw)) {
-			return failAndDiscard(u"Pending queue overflow."_q);
+			LOG(("SecretChats Info: pending queue full in chat %1, "
+				"deferring %2."
+				).arg(
+					_state.rawId)
+				.arg(outRaw));
+			return InboundAdmission::Defer;
 		}
 		LOG(("SecretChats Info: gap %1..%2 in chat %3, queued."
 			).arg(

@@ -104,6 +104,10 @@ void Instance::drainPendingMessages() {
 	}
 	if (_pendingMessages.empty()) {
 		_qtsGapTimer.cancel();
+	} else if (!_qtsGapTimer.isActive()
+		&& (_qts < 0
+			|| _pendingMessages.begin()->first != _qts + 1)) {
+		_qtsGapTimer.callOnce(kQtsGapWait);
 	}
 }
 
@@ -503,6 +507,7 @@ void Instance::replayDeferredInbound(
 		return true;
 	};
 	auto keptUnknownKey = false;
+	auto keptDeferred = false;
 	for (const auto &row : *rows) {
 		if (row.value.isEmpty()
 			|| row.value.size() % sizeof(mtpPrime)) {
@@ -538,11 +543,13 @@ void Instance::replayDeferredInbound(
 		const auto random = message.match([](const auto &data) {
 			return data.vrandom_id().v; });
 		const auto admission = DeliverEncrypted(chat, message);
-		if (admission == InboundAdmission::UnknownKey) {
+		if (admission == InboundAdmission::Defer) {
+			keptDeferred = true;
+			continue;
+		} else if (admission == InboundAdmission::UnknownKey) {
 			keptUnknownKey = true;
 			continue;
-		}
-		if (admission != InboundAdmission::Accepted) {
+		} else if (admission != InboundAdmission::Accepted) {
 			flushDelivered();
 			return;
 		}
@@ -551,7 +558,9 @@ void Instance::replayDeferredInbound(
 	if (!flushDelivered()) {
 		return;
 	}
-	if (keptUnknownKey) {
+	if (keptDeferred) {
+		scheduleDeferredInboundReplay(id);
+	} else if (keptUnknownKey) {
 		_deferredInboundRetry.remove(id);
 		scheduleUnknownKeyReplay(id);
 	} else if (rows->size() < limit) {
