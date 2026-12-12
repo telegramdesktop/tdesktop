@@ -1496,9 +1496,9 @@ void Account::writeDrafts(not_null<History*> history) {
 		sources,
 		[&](auto&&...) { ++count; });
 	if (!count) {
-		clearDraftFile(peerId, DraftPart::Text);
-
-		_draftsNotReadMap.remove(peerId);
+		if (clearDraftFile(peerId, DraftPart::Text)) {
+			_draftsNotReadMap.remove(peerId);
+		}
 		return;
 	}
 
@@ -1572,9 +1572,12 @@ void Account::writeDrafts(not_null<History*> history) {
 
 	Serialize::writeDraftReplies(data.stream, &history->session(), replies);
 
-	writeDraftFile(peerId, DraftPart::Text, data);
-
-	_draftsNotReadMap.remove(peerId);
+	if (writeDraftFile(peerId, DraftPart::Text, data)) {
+		_draftsNotReadMap.remove(peerId);
+	} else {
+		_draftsNotReadMap.emplace(peerId, true);
+		writeMapDelayed();
+	}
 }
 
 void Account::writeDraftCursors(not_null<History*> history) {
@@ -1624,11 +1627,14 @@ void Account::writeDraftCursors(not_null<History*> history) {
 		sources,
 		writeCallback);
 
-	writeDraftFile(peerId, DraftPart::Cursor, data);
+	if (!writeDraftFile(peerId, DraftPart::Cursor, data)) {
+		_draftsNotReadMap.emplace(peerId, true);
+		writeMapDelayed();
+	}
 }
 
 void Account::clearDraftCursors(PeerId peerId) {
-	clearDraftFile(peerId, DraftPart::Cursor);
+	(void)clearDraftFile(peerId, DraftPart::Cursor);
 }
 
 void Account::readDraftCursors(PeerId peerId, Data::HistoryDrafts &map) {
@@ -1748,7 +1754,7 @@ void Account::readDraftsWithCursors(not_null<History*> history) {
 	draft.stream >> draftPeerSerialized >> count;
 	const auto draftPeer = DeserializePeerId(draftPeerSerialized);
 	if (!count || count > 1000 || draftPeer != peerId) {
-		clearDraftFile(peerId, DraftPart::Text);
+		(void)clearDraftFile(peerId, DraftPart::Text);
 		clearDraftCursors(peerId);
 		return;
 	}
@@ -1837,7 +1843,7 @@ void Account::readDraftsWithCursors(not_null<History*> history) {
 		}
 	}
 	if (draft.stream.status() != QDataStream::Ok) {
-		clearDraftFile(peerId, DraftPart::Text);
+		(void)clearDraftFile(peerId, DraftPart::Text);
 		clearDraftCursors(peerId);
 		return;
 	}
@@ -3905,12 +3911,12 @@ bool Account::removeSecretChat(SecretChatId id, std::optional<bool> revoke) {
 		_secretChatsTombstones = tombstones;
 		return false;
 	}
+	const auto peer = peerFromSecretChat(id);
+	(void)clearDraftFile(peer, DraftPart::Text);
+	(void)clearDraftFile(peer, DraftPart::Cursor);
 	_secretChatsMap.remove(id);
 	_secretChatPendingHidden.remove(id);
-	const auto peer = peerFromSecretChat(id);
 	_draftsNotReadMap.remove(peer);
-	clearDraftFile(peer, DraftPart::Text);
-	clearDraftFile(peer, DraftPart::Cursor);
 	return true;
 }
 

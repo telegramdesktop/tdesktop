@@ -524,7 +524,7 @@ private:
 		quint64 draftPeerSerialized,
 		Data::HistoryDrafts &map);
 	using DraftPart = Storage::DraftPart;
-	void writeDraftFile(
+	[[nodiscard]] bool writeDraftFile(
 		PeerId peer,
 		DraftPart part,
 		details::EncryptedDescriptor &data);
@@ -532,7 +532,7 @@ private:
 		PeerId peer,
 		DraftPart part,
 		details::FileReadDescriptor &data);
-	void clearDraftFile(PeerId peer, DraftPart part);
+	[[nodiscard]] bool clearDraftFile(PeerId peer, DraftPart part);
 	bool migrateSecretDrafts();
 	void clearDraftCursors(PeerId peerId);
 	void readDraftsWithCursorsLegacy(

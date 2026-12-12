@@ -14,23 +14,25 @@ using Collection = details::SecretChatDatabase::Collection;
 
 } // namespace
 
-void Account::writeDraftFile(
+bool Account::writeDraftFile(
 		PeerId peer,
 		DraftPart part,
 		details::EncryptedDescriptor &data) {
 	if (peerIsSecretChat(peer)) {
 		const auto id = peerToSecretChat(peer);
-		if (hasStoredSecretChat(id) && !_secretChatsIndexUnreadable) {
-			const auto db = secretChatDatabase();
-			auto payload = data.data.mid(sizeof(quint32));
-			const auto wipe = gsl::finally(
-				[&] { SecretChats::WipeAndClear(payload); });
-			if (!db
-				|| !db->put(id.bare, Collection::Draft, int(part), payload)) {
-				LOG(("SecretChats Error: could not save local draft."));
-			}
+		if (!hasStoredSecretChat(id) || _secretChatsIndexUnreadable) {
+			LOG(("SecretChats Error: could not save local draft."));
+			return false;
 		}
-		return;
+		const auto db = secretChatDatabase();
+		auto payload = data.data.mid(sizeof(quint32));
+		const auto wipe = gsl::finally(
+			[&] { SecretChats::WipeAndClear(payload); });
+		if (!db || !db->put(id.bare, Collection::Draft, int(part), payload)) {
+			LOG(("SecretChats Error: could not save local draft."));
+			return false;
+		}
+		return true;
 	}
 	auto &map = (part == DraftPart::Text) ? _draftsMap : _draftCursorsMap;
 	auto i = map.find(peer);
@@ -40,16 +42,20 @@ void Account::writeDraftFile(
 	}
 	auto file = details::FileWriteDescriptor(i->second, _basePath);
 	file.writeEncrypted(data, _localKey);
+	return true;
 }
 
-void Account::clearDraftFile(PeerId peer, DraftPart part) {
+bool Account::clearDraftFile(PeerId peer, DraftPart part) {
 	if (peerIsSecretChat(peer)) {
 		const auto id = peerToSecretChat(peer);
-		if (hasStoredSecretChat(id) && !_secretChatsIndexUnreadable) {
-			const auto db = secretChatDatabase();
-			if (!db || !db->erase(id.bare, Collection::Draft, int(part))) {
-				LOG(("SecretChats Error: could not clear local draft."));
-			}
+		if (!hasStoredSecretChat(id) || _secretChatsIndexUnreadable) {
+			LOG(("SecretChats Error: could not clear local draft."));
+			return false;
+		}
+		const auto db = secretChatDatabase();
+		if (!db || !db->erase(id.bare, Collection::Draft, int(part))) {
+			LOG(("SecretChats Error: could not clear local draft."));
+			return false;
 		}
 	}
 	auto &map = (part == DraftPart::Text) ? _draftsMap : _draftCursorsMap;
@@ -58,6 +64,7 @@ void Account::clearDraftFile(PeerId peer, DraftPart part) {
 		map.erase(i);
 		writeMapDelayed();
 	}
+	return true;
 }
 
 bool Account::readDraftFile(
@@ -74,7 +81,7 @@ bool Account::readDraftFile(
 		} else if (ReadEncryptedFile(data, i->second, _basePath, _localKey)) {
 			return true;
 		}
-		clearDraftFile(peer, part);
+		(void)clearDraftFile(peer, part);
 		return false;
 	}
 	const auto id = peerToSecretChat(peer);
