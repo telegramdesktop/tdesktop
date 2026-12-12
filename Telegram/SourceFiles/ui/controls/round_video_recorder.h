@@ -51,7 +51,7 @@ struct RoundVideoResult {
 	QVector<signed char> waveform;
 	crl::time duration = 0;
 	QImage minithumbs;
-	int minithumbsCount = 0;
+	std::vector<crl::time> minithumbTimes;
 	int minithumbSize = 0;
 	std::shared_ptr<Media::Encode::VideoSource> videoSource;
 };
@@ -61,6 +61,8 @@ struct RoundVideoPartial {
 	crl::time from = 0;
 	crl::time till = 0;
 };
+
+[[nodiscard]] QRect RoundVideoMinithumbRect(int index, int size);
 
 class RoundVideoRecorder final : public base::has_weak_ptr {
 public:
@@ -72,6 +74,7 @@ public:
 	[[nodiscard]] rpl::producer<QImage> placeholderUpdates() const;
 
 	void pause(Fn<void(RoundVideoResult)> done = nullptr);
+	void cut(RoundVideoPartial partial, Fn<void(RoundVideoResult)> done);
 	void resume(RoundVideoPartial partial);
 	void hide(Fn<void(RoundVideoResult)> done = nullptr);
 

@@ -24,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_user.h"
 #include "history/view/controls/history_view_voice_live_text.h"
 #include "history/view/controls/history_view_voice_record_button.h"
+#include "history/view/controls/history_view_voice_record_cut.h"
 #include "history/view/controls/history_view_voice_record_keys.h"
 #include "history/history_item_components.h"
 #include "lang/lang_keys.h"
@@ -513,37 +514,30 @@ void FillWithMinithumbs(
 		not_null<const Ui::RoundVideoResult*> data,
 		QRect rect,
 		float64 progress) {
-	if (!data->minithumbsCount || !data->minithumbSize || rect.isEmpty()) {
+	const auto count = int(data->minithumbTimes.size());
+	if (!count || !data->minithumbSize || rect.isEmpty()) {
 		return;
 	}
 	const auto size = rect.height();
 	const auto single = data->minithumbSize;
-	const auto perrow = data->minithumbs.width() / single;
 	const auto thumbs = (rect.width() + size - 1) / size;
-	if (!thumbs || !perrow) {
+	if (!thumbs) {
 		return;
 	}
 	for (auto i = 0; i != thumbs - 1; ++i) {
-		const auto index = (i * data->minithumbsCount) / thumbs;
 		p.drawImage(
 			QRect(rect.x() + i * size, rect.y(), size, size),
 			data->minithumbs,
-			QRect(
-				(index % perrow) * single,
-				(index / perrow) * single,
-				single,
-				single));
+			Ui::RoundVideoMinithumbRect((i * count) / thumbs, single));
 	}
 	const auto last = rect.width() - (thumbs - 1) * size;
-	const auto index = ((thumbs - 1) * data->minithumbsCount) / thumbs;
+	const auto cell = Ui::RoundVideoMinithumbRect(
+		((thumbs - 1) * count) / thumbs,
+		single);
 	p.drawImage(
 		QRect(rect.x() + (thumbs - 1) * size, rect.y(), last, size),
 		data->minithumbs,
-		QRect(
-			(index % perrow) * single,
-			(index / perrow) * single,
-			(last * single) / size,
-			single));
+		QRect(cell.topLeft(), QSize((last * single) / size, single)));
 }
 
 [[nodiscard]] QRect DrawLockCircle(
@@ -800,6 +794,7 @@ public:
 	[[nodiscard]] rpl::producer<> stopRequests() const;
 	[[nodiscard]] bool trimSelected() const;
 	[[nodiscard]] bool applyTrimBeforeSend();
+	[[nodiscard]] VoiceRecordCut &resumeCut();
 
 	void playPause();
 	[[nodiscard]] std::shared_ptr<Ui::DynamicImage> videoPreview();
@@ -889,6 +884,7 @@ private:
 	QRect _trimRightHandleRect;
 	float64 _trimLeftProgress = 0.;
 	float64 _trimRightProgress = 1.;
+	VoiceRecordCut _resumeCut;
 
 	::Media::Player::PlayButtonLayout _playPause;
 
@@ -1557,6 +1553,7 @@ void ListenWrap::initPlayProgress() {
 					_durationWidth = _durationFont->width(_duration);
 				}
 				updateTrimGeometry();
+				_resumeCut.cancel();
 				publishTrim(!isRelease);
 				updateControlGeometry();
 				_playProgress = anim::value(handleProgress, handleProgress);
@@ -1884,6 +1881,7 @@ void ListenWrap::publishTrim(bool dragging) {
 }
 
 bool ListenWrap::applyTrimBeforeSend() {
+	_resumeCut.cancel();
 	if (!canTrim()) {
 		return true;
 	}
@@ -1925,18 +1923,12 @@ bool ListenWrap::applyTrimBeforeSend() {
 		if (isInPlayer()) {
 			::Media::Player::instance()->stop(AudioMsgId::Type::Voice, true);
 		}
-		if (!_data->videoSource) {
-			_data->videoSource
-				= std::make_shared<::Media::Encode::VideoSource>();
-		}
-		auto &source = *_data->videoSource;
-		source.path.clear();
-		source.bytes = _data->content;
-		source.from = from;
-		source.till = till;
-		source.mode = ::Media::Encode::VideoSource::Mode::Mp4;
-		source.removeAudio = false;
-		source.silentAudio = false;
+		_data->videoSource = std::make_shared<::Media::Encode::VideoSource>(
+			::Media::Encode::VideoSource{
+				.bytes = _data->content,
+				.from = from,
+				.till = till,
+			});
 		_data->duration = selected;
 		if (!waveform.isEmpty()) {
 			_data->waveform = std::move(waveform);
@@ -1986,6 +1978,10 @@ void ListenWrap::updateDurationText() {
 
 bool ListenWrap::trimSelected() const {
 	return selectedTrimRange().has_value();
+}
+
+VoiceRecordCut &ListenWrap::resumeCut() {
+	return _resumeCut;
 }
 
 void ListenWrap::prepareSendAnimation() {
@@ -2711,30 +2707,37 @@ void VoiceRecordBar::init() {
 
 	_lock->setClickedCallback([=] {
 		if (isListenState()) {
-			if (_showAnimation.animating() || !applyListenTrimForResume()) {
+			if (_showAnimation.animating()
+				|| _listen->resumeCut().pending()
+				|| !applyListenTrimForResume()) {
 				return;
 			}
-			startRecording();
-			_showListenAnimation.stop();
-			_showListenAnimation.start([=](float64 value) {
-				_listen->requestPaintProgress(1.);
-				paintShowListenCallback(value);
-				if (!value) {
-					_listen = nullptr;
-					_data = {};
-				}
-			}, 1., 0., st::universalDuration * 2);
-			setLevelAsSend([=] {
-				if (!_paused.current() || _pauseInsteadSend) {
-					stop(true);
-					return;
-				}
-				_showAnimation.stop();
+			_listen->resumeCut().resume(_videoRecorder.get(), _data, [=] {
+				return _paused.current()
+					&& !_showAnimation.animating()
+					&& !_discardBox;
+			}, [=](std::optional<Ui::RoundVideoResult> prefix) {
+				startRecording(std::move(prefix));
 				_showListenAnimation.stop();
-				pauseCallback(1.);
-				requestToSendWithOptions({});
+				_showListenAnimation.start([=](float64 value) {
+					_listen->requestPaintProgress(1.);
+					paintShowListenCallback(value);
+					if (!value) {
+						_listen = nullptr;
+						_data = {};
+					}
+				}, 1., 0., st::universalDuration * 2);
+				setLevelAsSend([=] {
+					if (!_paused.current() || _pauseInsteadSend) {
+						stop(true);
+						return;
+					}
+					_showAnimation.stop();
+					_showListenAnimation.stop();
+					pauseCallback(1.);
+					requestToSendWithOptions({});
+				});
 			});
-
 			return;
 		}
 		if (!_lock->isStopState()) {
@@ -3041,7 +3044,8 @@ void VoiceRecordBar::startRecordingAndLock(bool round) {
 	startRecording();
 }
 
-void VoiceRecordBar::startRecording() {
+void VoiceRecordBar::startRecording(
+		std::optional<Ui::RoundVideoResult> prefix) {
 	if (isRecording()) {
 		return;
 	}
@@ -3049,7 +3053,7 @@ void VoiceRecordBar::startRecording() {
 		_deleted = std::make_shared<bool>(false);
 		_recordingPeer = currentPeer();
 	}
-	auto appearanceCallback = [=] {
+	auto appearanceCallback = [=, prefix = std::move(prefix)]() mutable {
 		if (_showAnimation.animating()) {
 			return;
 		}
@@ -3073,7 +3077,7 @@ void VoiceRecordBar::startRecording() {
 			if (_videoRecorder) {
 				instance()->pause(false, nullptr);
 				_videoRecorder->resume({
-					.video = std::move(_data),
+					.video = prefix ? std::move(*prefix) : std::move(_data),
 				});
 				clearResumePrefix();
 			} else {
@@ -3879,7 +3883,8 @@ void VoiceRecordBar::clearListenState(
 	if (!isListenState()
 		|| (preview.get() != _listen.get())
 		|| !_paused.current()
-		|| _showAnimation.animating()) {
+		|| _showAnimation.animating()
+		|| _listen->resumeCut().resumed(_data.videoSource)) {
 		return;
 	}
 	_listen->startSendAnimation();

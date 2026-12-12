@@ -170,7 +170,7 @@ private:
 	void startRedCircleAnimation();
 	void installListenStateFilter();
 
-	void startRecording();
+	void startRecording(std::optional<Ui::RoundVideoResult> prefix = {});
 	void lockRecognizer();
 	void prepareOnSendPress();
 	[[nodiscard]] bool applyListenTrimForResume();
