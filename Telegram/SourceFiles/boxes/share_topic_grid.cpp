@@ -23,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_cover.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "ui/text/text_entity.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/qt_object_factory.h"
 #include "ui/rect.h"
@@ -162,8 +163,9 @@ void ShareTopicGrid::refresh() {
 		return;
 	}
 	_rows.clear();
+	const auto query = _query.trimmed();
 	const auto matches = [&](const QString &name) {
-		return name.contains(_query.trimmed(), Qt::CaseInsensitive);
+		return name.contains(query, Qt::CaseInsensitive);
 	};
 	if (_community) {
 		for (const auto &linked : _community->linkedPeers()) {
@@ -196,10 +198,13 @@ void ShareTopicGrid::refresh() {
 			&& matches(BotTopicTitle(forum))) {
 			_rows.push_back(forum->history());
 		}
+		const auto words = TextUtilities::PrepareSearchWords(query);
 		for (const auto &row : forum->topicsList()->indexed()->all()) {
 			if (const auto topic = row->topic(); topic
 				&& _allowed(topic)
-				&& matches(topic->title())) {
+				&& (matches(topic->title())
+					|| (!words.isEmpty()
+						&& Dialogs::MatchesNameWords(topic, words)))) {
 				_rows.push_back(topic);
 			}
 		}
