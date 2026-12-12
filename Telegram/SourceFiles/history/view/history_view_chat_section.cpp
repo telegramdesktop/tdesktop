@@ -2513,24 +2513,30 @@ void ChatWidget::sendVoice(const ComposeControls::VoiceToSend &data) {
 		_composeControls->applyDraftHeldByRecording();
 		return;
 	}
-	const auto withPaymentApproved = [=](int approved) {
-		auto copy = data;
-		copy.options.starsApproved = approved;
-		sendVoice(copy);
-	};
 	auto action = prepareSendAction(data.options);
-	const auto checked = checkSendPayment(
-		1,
-		action.options,
-		withPaymentApproved,
-		PrepareDisplacedVoiceSend(
-			&_sendPayment,
-			controller()->uiShow(),
-			data,
-			action,
-			1));
-	if (!checked) {
-		return;
+	const auto ephemeralReply = session().ephemeralMessages()
+		.isEphemeralBotReply(action.replyTo.messageId);
+	if (ephemeralReply) {
+		_sendPayment.clearRetry();
+	} else {
+		const auto withPaymentApproved = [=](int approved) {
+			auto copy = data;
+			copy.options.starsApproved = approved;
+			sendVoice(copy);
+		};
+		const auto checked = checkSendPayment(
+			1,
+			action.options,
+			withPaymentApproved,
+			PrepareDisplacedVoiceSend(
+				&_sendPayment,
+				controller()->uiShow(),
+				data,
+				action,
+				1));
+		if (!checked) {
+			return;
+		}
 	}
 
 	session().api().sendVoiceMessage(

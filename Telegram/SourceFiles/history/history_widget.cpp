@@ -6172,29 +6172,35 @@ void HistoryWidget::sendVoice(
 	if (directRetry && !CanSendVoiceTo(action, data.video)) {
 		return;
 	}
-	const auto withPaymentApproved = [=](int approved) {
-		auto copy = data;
-		copy.options.starsApproved = approved;
-		if (!copy.preview.null()) {
-			sendVoice(copy);
+	const auto ephemeralReply = session().ephemeralMessages()
+		.isEphemeralBotReply(action.replyTo.messageId);
+	if (ephemeralReply) {
+		_sendPayment.clearRetry();
+	} else {
+		const auto withPaymentApproved = [=](int approved) {
+			auto copy = data;
+			copy.options.starsApproved = approved;
+			if (!copy.preview.null()) {
+				sendVoice(copy);
+				return;
+			}
+			auto retry = action;
+			retry.options.starsApproved = approved;
+			sendVoice(copy, retry);
+		};
+		const auto checked = checkSendPayment(
+			1,
+			action.options,
+			withPaymentApproved,
+			PrepareDisplacedVoiceSend(
+				&_sendPayment,
+				controller()->uiShow(),
+				data,
+				action,
+				1));
+		if (!checked) {
 			return;
 		}
-		auto retry = action;
-		retry.options.starsApproved = approved;
-		sendVoice(copy, retry);
-	};
-	const auto checked = checkSendPayment(
-		1,
-		action.options,
-		withPaymentApproved,
-		PrepareDisplacedVoiceSend(
-			&_sendPayment,
-			controller()->uiShow(),
-			data,
-			action,
-			1));
-	if (!checked) {
-		return;
 	}
 
 	session().api().sendVoiceMessage(
