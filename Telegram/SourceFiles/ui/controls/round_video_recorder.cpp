@@ -586,6 +586,9 @@ RoundVideoResult RoundVideoRecorder::Private::appendToPrevious(
 	auto input2 = OpenInputContext(&video.content, &_forConcat2);
 	if (!input1 || !input2) {
 		return video;
+	} else if (input2->nb_streams > input1->nb_streams) {
+		fail(Error::Encoding);
+		return {};
 	}
 
 	auto output = MakeWriteFormatPointer(

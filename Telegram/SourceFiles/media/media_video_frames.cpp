@@ -323,6 +323,11 @@ QImage Extractor::take(crl::time position) {
 	const auto seeked = (behind || tooFarAhead);
 	if ((!has && seeked) || !FrameHasData(_kept.get())) {
 		return {};
+	} else if (_request.till > 0) {
+		const auto at = FramePosition(_kept.get(), timeBase);
+		if (at < position || at >= _request.till) {
+			return {};
+		}
 	}
 	return ConvertFrame(
 		_kept.get(),
@@ -379,11 +384,13 @@ QImage ExtractFrame(
 		const QString &path,
 		const QByteArray &content,
 		crl::time position,
-		QSize box) {
+		QSize box,
+		crl::time till) {
 	auto result = QImage();
 	ExtractFrames(path, content, {
 		.positions = { position },
 		.box = box,
+		.till = till,
 	}, [&](int index, QImage &&frame) {
 		result = std::move(frame);
 		return false;

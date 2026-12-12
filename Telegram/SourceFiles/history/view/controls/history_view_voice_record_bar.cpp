@@ -1928,6 +1928,7 @@ bool ListenWrap::applyTrimBeforeSend() {
 				.bytes = _data->content,
 				.from = from,
 				.till = till,
+				.mode = ::Media::Encode::VideoSource::Mode::RoundVideoSend,
 			});
 		_data->duration = selected;
 		if (!waveform.isEmpty()) {
@@ -3502,6 +3503,9 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 			recorder->pause([=](Ui::RoundVideoResult data) {
 				crl::on_main(weak, [=, data = std::move(data)]() mutable {
 					if (!guard) {
+						return;
+					} else if (data.content.isEmpty()) {
+						stop(false);
 						return;
 					}
 					window()->raise();

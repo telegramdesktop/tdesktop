@@ -33,6 +33,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/audio/media_audio.h"
 #include "media/clip/media_clip_reader.h"
 #include "media/media_video_encode.h"
+#include "media/media_video_frames.h"
 #include "storage/file_download.h"
 #include "storage/storage_folder_archive.h"
 #include "storage/storage_media_prepare.h"
@@ -956,6 +957,7 @@ void FileLoadTask::process(ProcessArgs &&args) {
 	auto document = MTP_documentEmpty(MTP_long(0));
 
 	if (isRound) {
+		_result->videoSource = _videoSource;
 		_information = readMediaInformation(u"video/mp4"_q);
 		if (auto video = std::get_if<Ui::PreparedFileInformation::Video>(
 			&_information->media)) {
@@ -971,7 +973,6 @@ void FileLoadTask::process(ProcessArgs &&args) {
 				flags |= MTPDdocumentAttributeVideo::Flag::f_supports_streaming;
 			}
 			if (_videoSource) {
-				_result->videoSource = _videoSource;
 				const auto duration = Media::Encode::TranscodedDuration(
 					*_videoSource,
 					video->duration);
@@ -979,6 +980,14 @@ void FileLoadTask::process(ProcessArgs &&args) {
 				const auto target = Media::Encode::TranscodedSize(
 					*_videoSource,
 					video->thumbnail.size());
+				if (_videoSource->from > 0) {
+					video->thumbnail = Media::Video::ExtractFrame(
+						_videoSource->path,
+						_videoSource->bytes,
+						_videoSource->from,
+						QSize(),
+						_videoSource->till);
+				}
 				if (!target.isEmpty()) {
 					coverWidth = target.width();
 					coverHeight = target.height();

@@ -72,6 +72,7 @@ struct VideoSource {
 		Mp4,
 		WebmSticker,
 		RoundVideoPrefix,
+		RoundVideoSend,
 	};
 
 	QString path;

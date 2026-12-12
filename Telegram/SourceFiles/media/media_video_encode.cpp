@@ -2118,7 +2118,8 @@ struct TranscodeAttempt {
 
 // Range was measured in the edit list timeline, so it is dropped with it.
 [[nodiscard]] ReadPlan SampleTablePlan(VideoSource source) {
-	if (source.mode != VideoSource::Mode::RoundVideoPrefix) {
+	if (source.mode != VideoSource::Mode::RoundVideoPrefix
+		&& source.mode != VideoSource::Mode::RoundVideoSend) {
 		source.from = 0;
 		source.till = 0;
 	}
@@ -2242,6 +2243,8 @@ struct TranscodeAttempt {
 	const auto trimmed = roundVideo
 		|| (from > 0)
 		|| (till > 0 && (!shownDuration || till < shownDuration));
+	const auto audioTrimmed = trimmed
+		|| (source.mode == VideoSource::Mode::RoundVideoSend);
 	if (oversized && !trimmed) {
 		return {};
 	}
@@ -2754,7 +2757,7 @@ struct TranscodeAttempt {
 				return {};
 			}
 		} else if (packet->stream_index == audioId) {
-			if (trimmed) {
+			if (audioTrimmed) {
 				const auto stamp = (packet->pts != AV_NOPTS_VALUE)
 					? packet->pts
 					: packet->dts;
