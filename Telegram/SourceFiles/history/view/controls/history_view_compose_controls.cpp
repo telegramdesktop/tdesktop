@@ -3279,6 +3279,10 @@ int ComposeControls::shownStarsPerMessage() const {
 void ComposeControls::clearListenState(
 		const base::weak_ptr<Controls::ListenWrap> &preview) {
 	_voiceRecordBar->clearListenState(preview);
+	applyDraftHeldByRecording();
+}
+
+void ComposeControls::applyDraftHeldByRecording() {
 	const auto key = draftKey(DraftType::Normal);
 	if (_history && key && (key == _draftHeldByRecording)) {
 		applyDraft();
@@ -4821,8 +4825,12 @@ void ComposeControls::initVoiceRecordBar() {
 		updateExpandButtonVisibility();
 	}, _recordingStateLifetime);
 
-	_voiceRecordBar->setStartRecordingFilter([=] {
+	_voiceRecordBar->setRecordingCallbacks([=] {
 		return _history ? _history->peer.get() : nullptr;
+	}, [=] {
+		return _sendActionFactory
+			? _sendActionFactory().replyTo.messageId
+			: FullMsgId();
 	}, [=] {
 		return _showSlowmodeError && _showSlowmodeError();
 	});

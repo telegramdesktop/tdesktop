@@ -316,6 +316,7 @@ public:
 	void hidePanelsAnimated();
 	void clearListenState(
 		const base::weak_ptr<Controls::ListenWrap> &preview);
+	void applyDraftHeldByRecording();
 	void discardVoiceRecording();
 
 	void clearChosenStarsForMessage();

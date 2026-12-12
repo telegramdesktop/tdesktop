@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/compose/compose_show.h"
 #include "core/application.h"
 #include "core/core_settings.h"
+#include "data/components/ephemeral_messages.h"
 #include "data/data_chat_participant_status.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
@@ -2928,11 +2929,13 @@ void VoiceRecordBar::visibilityAnimate(bool show, Fn<void()> &&callback) {
 		st::universalDuration);
 }
 
-void VoiceRecordBar::setStartRecordingFilter(
+void VoiceRecordBar::setRecordingCallbacks(
 		Fn<PeerData*()> peer,
-		FilterCallback &&callback) {
+		Fn<FullMsgId()> replyTo,
+		FilterCallback &&startFilter) {
 	_peer = std::move(peer);
-	_startRecordingFilter = std::move(callback);
+	_replyTo = std::move(replyTo);
+	_startRecordingFilter = std::move(startFilter);
 }
 
 bool VoiceRecordBar::recordForbidden(bool round) const {
@@ -2947,6 +2950,16 @@ bool VoiceRecordBar::recordTextOnly() const {
 
 PeerData *VoiceRecordBar::currentPeer() const {
 	return _peer ? _peer() : nullptr;
+}
+
+FullMsgId VoiceRecordBar::groupEphemeralReply() const {
+	const auto peer = currentPeer();
+	if (!peer || !_replyTo || !(peer->isChat() || peer->isMegagroup())) {
+		return {};
+	}
+	const auto id = _replyTo();
+	const auto &ephemeral = peer->session().ephemeralMessages();
+	return ephemeral.isEphemeralBotReply(id) ? id : FullMsgId();
 }
 
 bool VoiceRecordBar::startRefused() {
@@ -3053,6 +3066,7 @@ void VoiceRecordBar::startRecording(
 	if (!_paused.current()) {
 		_deleted = std::make_shared<bool>(false);
 		_recordingPeer = currentPeer();
+		_privateReplyAtSend = FullMsgId();
 	}
 	auto appearanceCallback = [=, prefix = std::move(prefix)]() mutable {
 		if (_showAnimation.animating()) {
@@ -3346,6 +3360,9 @@ void VoiceRecordBar::stop(bool send) {
 		return;
 	}
 	const auto ttlBeforeHide = peekTTLState();
+	if (send && !_privateReplyAtSend) {
+		_privateReplyAtSend = groupEphemeralReply();
+	}
 	auto disappearanceCallback = [=] {
 		const auto type = send ? StopType::Send : StopType::Cancel;
 		stopRecording(type, ttlBeforeHide);
@@ -3581,8 +3598,11 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 	} else if (type == StopType::Send) {
 		const auto weak = base::make_weak(this);
 		const auto peer = _recordingPeer;
+		const auto privateReply = _privateReplyAtSend;
 		const auto outdated = [=] {
-			return !weak || weak->currentPeer() != peer;
+			return !weak || (weak->currentPeer() != peer)
+				|| (privateReply
+					&& (weak->groupEphemeralReply() != privateReply));
 		};
 		if (_videoRecorder) {
 			const auto guard = base::make_weak(&_resultGuard);

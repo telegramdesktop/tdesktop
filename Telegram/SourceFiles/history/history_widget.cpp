@@ -1407,8 +1407,10 @@ void HistoryWidget::refreshTabbedPanel() {
 }
 
 void HistoryWidget::initVoiceRecordBar() {
-	_voiceRecordBar->setStartRecordingFilter([=] {
+	_voiceRecordBar->setRecordingCallbacks([=] {
 		return _peer;
+	}, [=] {
+		return replyTo().messageId;
 	}, [=] {
 		return showSlowmodeError();
 	});
@@ -6155,8 +6157,12 @@ void HistoryWidget::sendVoice(
 		std::optional<Api::SendAction> directRetry) {
 	if (!canWriteMessage(directRetry.has_value())
 		|| data.bytes.isEmpty()
-		|| !_history
-		|| (data.outdated && data.outdated())) {
+		|| !_history) {
+		return;
+	} else if (data.outdated && data.outdated()) {
+		if (_draftHeldByRecording) {
+			applyDraft();
+		}
 		return;
 	}
 

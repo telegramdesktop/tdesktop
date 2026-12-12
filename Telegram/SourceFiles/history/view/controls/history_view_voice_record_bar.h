@@ -111,9 +111,10 @@ public:
 
 	void requestToSendWithOptions(Api::SendOptions options);
 
-	void setStartRecordingFilter(
+	void setRecordingCallbacks(
 		Fn<PeerData*()> peer,
-		FilterCallback &&callback);
+		Fn<FullMsgId()> replyTo,
+		FilterCallback &&startFilter);
 	void setTTLFilter(FilterCallback &&callback);
 	void setPauseInsteadSend(bool pauseInsteadSend);
 
@@ -156,6 +157,7 @@ private:
 	void checkTipRequired();
 
 	[[nodiscard]] PeerData *currentPeer() const;
+	[[nodiscard]] FullMsgId groupEphemeralReply() const;
 	[[nodiscard]] bool startRefused();
 	[[nodiscard]] bool voiceSendRefused();
 
@@ -221,6 +223,7 @@ private:
 	std::shared_ptr<bool> _deleted;
 	base::has_weak_ptr _resultGuard;
 	PeerData *_recordingPeer = nullptr;
+	FullMsgId _privateReplyAtSend;
 
 	base::Timer _startTimer;
 
@@ -239,6 +242,7 @@ private:
 	Ui::Text::String _message;
 
 	Fn<PeerData*()> _peer;
+	Fn<FullMsgId()> _replyTo;
 	QString _textOnlyRefusal;
 	FilterCallback _startRecordingFilter;
 	FilterCallback _hasTTLFilter;
