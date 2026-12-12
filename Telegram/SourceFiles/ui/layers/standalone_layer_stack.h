@@ -37,7 +37,7 @@ class StandaloneLayerStack final
 	: public LayerStackDelegate
 	, public base::has_weak_ptr {
 public:
-	StandaloneLayerStack();
+	explicit StandaloneLayerStack(not_null<QWidget*> fallbackToastParent);
 	~StandaloneLayerStack();
 
 	void showBox(
@@ -57,8 +57,7 @@ public:
 		return true;
 	}
 
-	// Top (currently visible) panel, if any. Used as toast parent.
-	[[nodiscard]] QWidget *currentPanel() const;
+	[[nodiscard]] not_null<QWidget*> toastParent() const;
 
 	[[nodiscard]] rpl::producer<> boxAdded() const {
 		return _boxAdded.events();
@@ -76,6 +75,7 @@ private:
 	void closeEntry(SeparatePanel *panel);
 	void hidePanel(base::unique_qptr<SeparatePanel> panel);
 
+	const not_null<QWidget*> _fallbackToastParent;
 	std::vector<Entry> _entries;
 	std::optional<QSize> _anchorOuterSize;
 	Platform::ForeignParent _transientParent;

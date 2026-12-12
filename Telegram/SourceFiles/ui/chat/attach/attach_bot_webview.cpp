@@ -1240,7 +1240,7 @@ Panel::Panel(Args &&args)
 			.menuSt = &st::botWebViewMenu,
 		}))
 , _externalLayer(_externalShell
-	? std::make_unique<StandaloneLayerStack>()
+	? std::make_unique<StandaloneLayerStack>(_widget.get())
 	: nullptr)
 , _fullscreen(args.fullscreen)
 , _allowClipboardRead(args.allowClipboardRead)
