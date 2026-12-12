@@ -2517,6 +2517,9 @@ void ShowStarGiftBox(
 		}
 		auto was = std::move(entry);
 		entry = Session();
+		if (Core::App().passcodeLocked()) {
+			return;
+		}
 		if (const auto strong = weak.get()) {
 			if (const auto user = peer->asUser(); user && !user->isSelf()) {
 				using Type = Api::DisallowedGiftType;
