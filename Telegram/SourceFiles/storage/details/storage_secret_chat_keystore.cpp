@@ -57,7 +57,8 @@ public:
 
 	std::optional<QByteArray> loadOrCreate(
 			const QByteArray &element,
-			bool allowCreate) override;
+			bool allowCreate,
+			BeforeCreate beforeCreate) override;
 
 	bool confirmsAbsent(const QByteArray &element) override;
 
@@ -125,7 +126,8 @@ void KeychainKeystore::updateMetadata(
 
 inline std::optional<QByteArray> KeychainKeystore::loadOrCreate(
 		const QByteArray &element,
-		bool allowCreate) {
+		bool allowCreate,
+		BeforeCreate beforeCreate) {
 	const auto service = QByteArray("tprivate scmk");
 	auto retriedDuplicate = false;
 	for (;;) {
@@ -171,6 +173,10 @@ inline std::optional<QByteArray> KeychainKeystore::loadOrCreate(
 			return std::nullopt;
 		}
 		auto fresh = RandomBytes(kKeySize);
+		if (beforeCreate && !beforeCreate(fresh)) {
+			SecretChats::WipeAndClear(fresh);
+			return std::nullopt;
+		}
 		const auto add = SecKeychainAddGenericPassword(
 			nullptr,
 			UInt32(service.size()),
@@ -325,7 +331,8 @@ public:
 
 	std::optional<QByteArray> loadOrCreate(
 			const QByteArray &element,
-			bool allowCreate) override;
+			bool allowCreate,
+			BeforeCreate beforeCreate) override;
 
 	bool confirmsAbsent(const QByteArray &element) override;
 
@@ -350,7 +357,8 @@ inline DpapiKeystore::DpapiKeystore(const QString &path)
 
 inline std::optional<QByteArray> DpapiKeystore::loadOrCreate(
 		const QByteArray &element,
-		bool allowCreate) {
+		bool allowCreate,
+		BeforeCreate beforeCreate) {
 	auto file = QFile(_path);
 	if (file.exists()) {
 		auto outcome = unprotect(element);
@@ -363,6 +371,10 @@ inline std::optional<QByteArray> DpapiKeystore::loadOrCreate(
 		return std::nullopt;
 	}
 	auto fresh = RandomBytes(kKeySize);
+	if (beforeCreate && !beforeCreate(fresh)) {
+		SecretChats::WipeAndClear(fresh);
+		return std::nullopt;
+	}
 	auto in = DATA_BLOB{
 		DWORD(fresh.size()),
 		reinterpret_cast<BYTE*>(fresh.data()),
@@ -785,7 +797,8 @@ class SecretServiceKeystore final : public SecretChatKeystore {
 public:
 	std::optional<QByteArray> loadOrCreate(
 			const QByteArray &element,
-			bool allowCreate) override;
+			bool allowCreate,
+			BeforeCreate beforeCreate) override;
 
 	bool confirmsAbsent(const QByteArray &element) override;
 
@@ -795,7 +808,8 @@ public:
 
 inline std::optional<QByteArray> SecretServiceKeystore::loadOrCreate(
 		const QByteArray &element,
-		bool allowCreate) {
+		bool allowCreate,
+		BeforeCreate beforeCreate) {
 	RegisterSecretServiceTypes();
 	if (!QDBusConnection::sessionBus().isConnected()) {
 		LOG(
@@ -875,6 +889,10 @@ inline std::optional<QByteArray> SecretServiceKeystore::loadOrCreate(
 		return std::nullopt;
 	}
 	auto fresh = RandomBytes(kKeySize);
+	if (beforeCreate && !beforeCreate(fresh)) {
+		SecretChats::WipeAndClear(fresh);
+		return std::nullopt;
+	}
 	if (!CreateSecretServiceItem(collection, attributes, fresh)) {
 		LOG(
 			("SecretChats Error: Secret Service could "

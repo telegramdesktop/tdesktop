@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
+#include <limits>
 
 namespace Storage::details {
 namespace {
@@ -409,8 +410,12 @@ bool SecretChatMasterKey::writeWrappers(
 	if (wrappers.empty() || wrappers.size() > kMaxWrappers) {
 		return false;
 	}
+	auto generation = _generation;
 	if (wrappers != _wrappers) {
-		++_generation;
+		if (generation == std::numeric_limits<qint32>::max()) {
+			return false;
+		}
+		++generation;
 	}
 	const auto element = elementId();
 	const auto version = _explicitProtection ? kExplicitProtectionVersion :
@@ -426,8 +431,8 @@ bool SecretChatMasterKey::writeWrappers(
 	const auto count = qint32(wrappers.size());
 	out.append(reinterpret_cast<const char*>(&count), sizeof(count));
 	out.append(
-		reinterpret_cast<const char*>(&_generation),
-		sizeof(_generation));
+		reinterpret_cast<const char*>(&generation),
+		sizeof(generation));
 	for (const auto &wrapper : wrappers) {
 		out.append(
 			reinterpret_cast<const char*>(&wrapper.type),
@@ -442,21 +447,39 @@ bool SecretChatMasterKey::writeWrappers(
 	SecretChats::WipeAndClear(sealKey);
 	const auto anchorPath = GenerationAnchorName(_basePath);
 	const auto previousAnchor = ReadMasterBytes(anchorPath);
-	if (!WriteGenerationAnchor(_key, element, anchorPath, _generation)) {
-		return false;
-	}
+	const auto mainPath = MasterFileName(_basePath, false);
 	const auto mirrorPath = MasterFileName(_basePath, true);
 	const auto previousMirror = ReadMasterBytes(mirrorPath);
-	if (!WriteMasterFile(mirrorPath, out)) {
-		RestoreMasterFile(anchorPath, previousAnchor);
+	const auto previousMain = ReadMasterBytes(mainPath);
+	const auto initial = previousMain.isEmpty() && previousMirror.isEmpty();
+	const auto anchor = [&] {
+		return WriteGenerationAnchor(_key, element, anchorPath, generation);
+	};
+	if (initial && !anchor()) {
 		return false;
 	}
-	if ((_explicitProtection && ReadMasterBytes(mirrorPath) != out)
-		|| !WriteMasterFile(MasterFileName(_basePath, false), out)) {
-		RestoreMasterFile(mirrorPath, previousMirror);
-		RestoreMasterFile(anchorPath, previousAnchor);
+	const auto mirrorWritten = WriteMasterFile(mirrorPath, out);
+	const auto verified = mirrorWritten
+		&& (!_explicitProtection || ReadMasterBytes(mirrorPath) == out);
+	const auto ready = verified && (initial || anchor());
+	if (!ready || !WriteMasterFile(mainPath, out)) {
+		if (ready && ReadMasterBytes(mainPath) == out) {
+			RestoreMasterFile(mainPath, previousMain);
+		}
+		if (!initial && verified) {
+			RestoreMasterFile(anchorPath, previousAnchor);
+		}
+		if (mirrorWritten || ReadMasterBytes(mirrorPath) == out) {
+			RestoreMasterFile(mirrorPath, previousMirror);
+		}
+		if (initial
+			&& !QFile::exists(mirrorPath)
+			&& !QFile::exists(mainPath)) {
+			RestoreMasterFile(anchorPath, previousAnchor);
+		}
 		return false;
 	}
+	_generation = generation;
 	_wrappers = wrappers;
 	return true;
 }
@@ -501,28 +524,19 @@ bool SecretChatMasterKey::loadOrCreate(
 						"chats are locked."));
 					return false;
 				}
-				LOG(
-					("SecretChats Warning: a master key "
-						"creation was "
-					"interrupted, recreating its OS "
-					"keystore element."));
-				SecretChats::WipeAndClear(*osSecret);
-				osSecret = std::nullopt;
-				if (!_keystore->remove(element)) {
+			} else {
+				auto markerFailed = false;
+				const auto prepare = [&](const QByteArray &secret) {
+					markerFailed = !WriteCreationMarker(
+						_basePath,
+						element,
+						secret);
+					return !markerFailed;
+				};
+				osSecret = _keystore->loadOrCreate(element, true, prepare);
+				if (markerFailed) {
 					return false;
 				}
-			}
-			osSecret = _keystore->loadOrCreate(element, true);
-			if (!osSecret || osSecret->isEmpty()) {
-				LOG(
-					("SecretChats Warning: OS keystore "
-						"failed at creation."));
-				osSecret = std::nullopt;
-			} else if (!WriteCreationMarker(_basePath, element, *osSecret)) {
-				SecretChats::WipeAndClear(*osSecret);
-				osSecret = std::nullopt;
-				(void)_keystore->remove(element);
-				return false;
 			}
 		}
 		if ((!osSecret || osSecret->isEmpty())
@@ -806,7 +820,9 @@ bool SecretChatMasterKey::loadOrCreate(
 		element,
 		anchorPath,
 		anchoredGeneration);
-	if (!anchored || anchoredGeneration > _generation) {
+	const auto migrating = parsed->version == kLegacyVersion
+		&& !QFile::exists(anchorPath);
+	if ((!anchored && !migrating) || anchoredGeneration > _generation) {
 		LOG(("SecretChats Error: the master key file "
 			"generation was rolled back, secret chats "
 			"are locked."));

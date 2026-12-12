@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/basic_types.h"
 #include "base/bytes.h"
 
 #include <vector>
@@ -15,11 +16,14 @@ namespace Storage::details {
 
 class SecretChatKeystore {
 public:
+	using BeforeCreate = Fn<bool(const QByteArray&)>;
+
 	virtual ~SecretChatKeystore() = default;
 
 	[[nodiscard]] virtual std::optional<QByteArray> loadOrCreate(
 		const QByteArray &element,
-		bool allowCreate = false) = 0;
+		bool allowCreate = false,
+		BeforeCreate beforeCreate = nullptr) = 0;
 
 	[[nodiscard]] virtual bool confirmsAbsent(
 		const QByteArray &element) = 0;
