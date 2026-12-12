@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/details/storage_secret_chat_master_file.h"
 #include "storage/storage_encryption.h"
 
+#include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
 
@@ -192,6 +193,23 @@ bool RemoveSecretChatMasterFiles(const QString &basePath) {
 		}
 		return QFile::remove(name);
 	};
+	const auto removeTemps = [&](const QString &target) {
+		const auto dir = QDir(QFileInfo(target).absolutePath());
+		const auto pattern = QFileInfo(TempFileName(target)).fileName()
+			+ u"*"_q;
+		const auto temps = dir.entryInfoList(
+			{ pattern },
+			QDir::Files | QDir::Hidden | QDir::System);
+		for (const auto &temp : temps) {
+			if (!removeChecked(temp.absoluteFilePath())) {
+				LOG(("SecretChats Error: could not remove a "
+					"master key "
+					"file."));
+				return false;
+			}
+		}
+		return true;
+	};
 	for (const auto mirror : { false, true }) {
 		const auto path = MasterFileName(basePath, mirror);
 		for (const auto &name : { path, TempFileName(path) }) {
@@ -201,6 +219,9 @@ bool RemoveSecretChatMasterFiles(const QString &basePath) {
 					"file."));
 				return false;
 			}
+		}
+		if (!removeTemps(path)) {
+			return false;
 		}
 	}
 	const auto anchorPath = GenerationAnchorName(basePath);
@@ -212,6 +233,9 @@ bool RemoveSecretChatMasterFiles(const QString &basePath) {
 			return false;
 		}
 	}
+	if (!removeTemps(anchorPath)) {
+		return false;
+	}
 	const auto markerPath = CreationMarkerName(basePath);
 	for (const auto &name : { markerPath, TempFileName(markerPath) }) {
 		if (!removeChecked(name)) {
@@ -220,6 +244,9 @@ bool RemoveSecretChatMasterFiles(const QString &basePath) {
 				"file."));
 			return false;
 		}
+	}
+	if (!removeTemps(markerPath)) {
+		return false;
 	}
 	return true;
 }

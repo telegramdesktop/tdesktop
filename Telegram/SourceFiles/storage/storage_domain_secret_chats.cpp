@@ -49,14 +49,17 @@ bool Domain::eraseSecretChatStores() {
 		if (!accountFolderSafe()) {
 			return false;
 		}
-		const auto entries = dir.entryInfoList({
-			u"secret-chats.db"_q,
-			u"secret-chats.db-*"_q,
-			u"secret-chats.db.anchor"_q,
-			u"secret-chats.db.anchor-*"_q,
-			u"scmedia_*"_q,
-			u"keysecret_scmk"_q,
-		}, QDir::AllEntries | QDir::Hidden | QDir::System);
+		const auto entries = dir.entryInfoList(
+			{
+				u"secret-chats.db"_q,
+				u"secret-chats.db-*"_q,
+				u"secret-chats.db.anchor"_q,
+				u"secret-chats.db.anchor-*"_q,
+				u"scmedia_*"_q,
+				u"scmk*"_q,
+				u"keysecret_scmk*"_q,
+			},
+			QDir::AllEntries | QDir::Hidden | QDir::System);
 		const std::function<bool(const QString &)> removeTree = [&](
 				const QString &directory) -> bool {
 			const auto directoryInfo = QFileInfo(directory);
