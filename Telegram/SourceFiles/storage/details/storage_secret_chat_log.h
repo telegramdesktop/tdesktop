@@ -150,7 +150,7 @@ private:
 		qint64 *key = nullptr);
 	[[nodiscard]] bool compactRequired() const;
 	bool compact(
-		ReplayResult &&replayed,
+		const ReplayResult &replayed,
 		std::vector<SecretChatLogEntry> *written = nullptr);
 	[[nodiscard]] bool compactFromDisk(bool force = false);
 	[[nodiscard]] bool rebuildTornTail();

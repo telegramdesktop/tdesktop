@@ -249,7 +249,8 @@ std::vector<QByteArray> SecretChatLog::readAll() {
 		}
 	}
 	if (_autoCompact && (compactRequired() || _removedPending)) {
-		compact(std::move(*replayed));
+		compact(*replayed);
+		WipePayloads(replayed->live);
 	}
 	return result;
 }
@@ -280,7 +281,8 @@ std::vector<SecretChatLogEntry> SecretChatLog::readAllEntries(
 				result.push_back(entry);
 			}
 		}
-		compact(std::move(*replayed), &result);
+		compact(*replayed, &result);
+		WipePayloads(replayed->live);
 		return result;
 	}
 	result.reserve(replayed->live.size());
@@ -568,7 +570,7 @@ std::vector<SecretChatLogEntry> SecretChatLog::compactNow(
 		WipePayloads(replayed->live);
 	});
 	if (force || replayed->records != replayed->liveCount()) {
-		if (!compact(std::move(*replayed), &written)) {
+		if (!compact(*replayed, &written)) {
 			return written;
 		}
 	} else {
@@ -604,7 +606,7 @@ bool SecretChatLog::ensureOpened() {
 		WipePayloads(replayed->live);
 	});
 	if (_autoCompact && (compactRequired() || _removedPending)) {
-		compact(std::move(*replayed));
+		compact(*replayed);
 	}
 	return _opened;
 }
@@ -762,7 +764,7 @@ auto SecretChatLog::openAndReplay() -> std::optional<ReplayResult> {
 	}
 	if (_tornTail && !_compacting) {
 		_compacting = true;
-		compact(std::move(*replayed));
+		compact(*replayed);
 		_compacting = false;
 	}
 	return replayed;
@@ -1484,7 +1486,7 @@ bool SecretChatLog::compactRequired() const {
 }
 
 bool SecretChatLog::compact(
-		ReplayResult &&replayed,
+		const ReplayResult &replayed,
 		std::vector<SecretChatLogEntry> *written) {
 	++_compactionAttempts;
 	const auto packSize = std::clamp(_batchSize, 1, kMaxBatchRecords);
@@ -1493,7 +1495,6 @@ bool SecretChatLog::compact(
 	auto packBytes = int64(kBatchHeaderSize);
 	auto pending = std::vector<SecretChatLogEntry>();
 	const auto wipeCompacted = gsl::finally([&] {
-		WipePayloads(replayed.live);
 		WipePayloads(pack);
 		WipePayloads(pending);
 	});
@@ -1666,7 +1667,7 @@ bool SecretChatLog::compactFromDisk(bool force) {
 	if (!force && (replayed->records == replayed->liveCount())) {
 		return true;
 	}
-	return compact(std::move(*replayed));
+	return compact(*replayed);
 }
 
 bool SecretChatLog::rebuildTornTail() {
@@ -1683,7 +1684,7 @@ bool SecretChatLog::rebuildTornTail() {
 		return false;
 	}
 	_compacting = true;
-	_tornTail = !compact(std::move(*replayed));
+	_tornTail = !compact(*replayed);
 	_compacting = false;
 	return !_tornTail;
 }
