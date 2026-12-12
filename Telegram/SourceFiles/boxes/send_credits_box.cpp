@@ -456,8 +456,10 @@ void SendCreditsBox(
 			Main::MakeSessionShow(box->uiShow(), session),
 			form->invoice.credits,
 			SmallBalanceSourceFromForm(form),
-			[=](Settings::SmallBalanceResult result) {
-				if (result == Settings::SmallBalanceResult::Cancelled) {
+			crl::guard(box, [=](Settings::SmallBalanceResult result) {
+				if (state->closed
+					|| result == Settings::SmallBalanceResult::Cancelled) {
+					return;
 				} else if (result == Settings::SmallBalanceResult::Success
 					|| result == Settings::SmallBalanceResult::Already) {
 					sendStars();
@@ -465,7 +467,7 @@ void SendCreditsBox(
 					state->cancelOnClose = false;
 					sent(result);
 				}
-			});
+			}));
 	});
 	if (form->invoice.subscriptionPeriod) {
 		AddTerms(box, button, stBox);

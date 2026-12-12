@@ -2508,7 +2508,11 @@ void Suggestions::setupPostsIntro(const PostsSearchIntroState &intro) {
 			_postsSearch->setAllowedStars(0);
 		} else {
 			using namespace Settings;
-			const auto done = [=](Settings::SmallBalanceResult result) {
+			const auto done = crl::guard(this, [=](
+					Settings::SmallBalanceResult result) {
+				if (_hidden) {
+					return;
+				}
 				if (result == Settings::SmallBalanceResult::Success
 					|| result == Settings::SmallBalanceResult::Already) {
 					const auto spent = _postsSearch->setAllowedStars(stars);
@@ -2524,7 +2528,7 @@ void Suggestions::setupPostsIntro(const PostsSearchIntroState &intro) {
 						});
 					}
 				}
-			};
+			});
 			MaybeRequestBalanceIncrease(
 				_controller->uiShow(),
 				stars,

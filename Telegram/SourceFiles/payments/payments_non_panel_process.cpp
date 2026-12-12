@@ -60,6 +60,9 @@ void ProcessCreditsPayment(
 	const auto done = [=](Settings::SmallBalanceResult result) {
 		if (hasBadResult(result)) {
 			return;
+		} else if (!show->valid()) {
+			hasBadResult(Settings::SmallBalanceResult::Cancelled);
+			return;
 		}
 		const auto done = [=](std::optional<QString> error) {
 			const auto onstack = maybeReturnToBot;
