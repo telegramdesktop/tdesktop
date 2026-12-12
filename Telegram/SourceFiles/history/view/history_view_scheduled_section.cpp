@@ -863,7 +863,7 @@ void ScheduledWidget::sendVoice(
 		data.video,
 		data.videoSource,
 		prepareSendAction(options));
-	_composeControls->clearListenState();
+	_composeControls->clearListenState(data.preview);
 }
 
 void ScheduledWidget::edit(

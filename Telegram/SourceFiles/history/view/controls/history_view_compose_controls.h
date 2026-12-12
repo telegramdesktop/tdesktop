@@ -312,7 +312,7 @@ public:
 	void clear(bool keepReply = false, const TextWithTags *sent = nullptr);
 	void hidePanelsAnimated();
 	void clearListenState(
-		const base::weak_ptr<Controls::ListenWrap> &preview = {});
+		const base::weak_ptr<Controls::ListenWrap> &preview);
 	void discardVoiceRecording();
 
 	void clearChosenStarsForMessage();
