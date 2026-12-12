@@ -2508,6 +2508,7 @@ void Suggestions::setupPostsIntro(const PostsSearchIntroState &intro) {
 			_postsSearch->setAllowedStars(0);
 		} else {
 			using namespace Settings;
+			const auto query = _postsSearchQuery;
 			const auto done = crl::guard(this, [=](
 					Settings::SmallBalanceResult result) {
 				if (_hidden) {
@@ -2515,6 +2516,9 @@ void Suggestions::setupPostsIntro(const PostsSearchIntroState &intro) {
 				}
 				if (result == Settings::SmallBalanceResult::Success
 					|| result == Settings::SmallBalanceResult::Already) {
+					if (_postsSearchQuery != query) {
+						return;
+					}
 					const auto spent = _postsSearch->setAllowedStars(stars);
 					if (spent > 0) {
 						_controller->showToast({
