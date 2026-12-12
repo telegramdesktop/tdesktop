@@ -385,7 +385,7 @@ private:
 	rpl::variable<int> _replyHeaderHeight = 0;
 	FullReplyTo _replyTo;
 	FullMsgId _dismissedReplyId;
-	FullMsgId _privateKeyboardReplyId;
+	FullMsgId _privateReplyId;
 	Fn<SendFilesComposerReply()> _composerReplyTo;
 	bool _privateReplyHiding = false;
 

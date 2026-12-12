@@ -34,7 +34,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_media_types.h"
 #include "data/data_peer_values.h" // Data::AmPremiumValue.
 #include "data/data_premium_limits.h"
-#include "data/data_session.h"
 #include "data/data_user.h"
 #include "editor/video/video_editor_layer.h"
 #include "editor/photo_editor_layer_widget.h"
@@ -804,6 +803,7 @@ void SendFilesBox::setReplyTo(FullReplyTo replyTo) {
 		}
 		_privateReplyHiding = privatePill && !dismissed;
 		_replyTo = {};
+		_privateReplyId = FullMsgId();
 		if (_replyHeader) {
 			_replyHeader->hideAnimated();
 		}
@@ -836,11 +836,10 @@ void SendFilesBox::setComposerReplyTo(
 		|| !(_toPeer->isChat() || _toPeer->isMegagroup())) {
 		return;
 	}
-	const auto composer = _composerReplyTo();
-	if (!composer.explicitReply
-		&& _show->session().ephemeralMessages().isEphemeralBotReply(
-			composer.sendReply)) {
-		_privateKeyboardReplyId = composer.sendReply;
+	const auto sendReply = _composerReplyTo().sendReply;
+	if (_show->session().ephemeralMessages().isEphemeralBotReply(
+			sendReply)) {
+		_privateReplyId = sendReply;
 	}
 }
 
@@ -2993,10 +2992,7 @@ void SendFilesBox::send(
 		options.price = tagPrice();
 	}
 	const auto group = _toPeer->isChat() || _toPeer->isMegagroup();
-	const auto keyboardProtected = _privateKeyboardReplyId
-		&& (_privateKeyboardReplyId != _dismissedReplyId)
-		&& _show->session().data().message(_privateKeyboardReplyId);
-	const auto queryComposer = keyboardProtected || (_preparing && group);
+	const auto queryComposer = _privateReplyId || (_preparing && group);
 	const auto composer = (queryComposer && _composerReplyTo)
 		? _composerReplyTo()
 		: SendFilesComposerReply();
@@ -3013,8 +3009,8 @@ void SendFilesBox::send(
 	const auto explicitInComposer = !_replyTo.messageId
 		&& composer.explicitReply;
 	if (_privateReplyHiding
-		|| (keyboardProtected
-			&& (composer.sendReply != _privateKeyboardReplyId
+		|| (_privateReplyId
+			&& (composer.sendReply != _privateReplyId
 				|| explicitInComposer))
 		|| (_preparing
 			&& explicitInComposer
