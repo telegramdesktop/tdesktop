@@ -138,7 +138,6 @@ not_null<RoundButton*> AddGiftMarketButtons(
 		footer.data(),
 		QMargins(padding.left(), 0, padding.right(), 0));
 	const auto result = stack.add(rpl::single(QString()), buttonSt);
-	result->setFullRadius(buttonSt.fullRadius);
 	stack.add(
 		tr::lng_gift_market_send_as_gift(),
 		st::giveawayGiftCodeBoxSendButton
