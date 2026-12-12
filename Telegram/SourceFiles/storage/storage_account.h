@@ -310,7 +310,8 @@ public:
 
 	[[nodiscard]] bool secretChatsAddPasscodeWrapper(
 		const QByteArray &currentSecret,
-		const QByteArray &newSecret);
+		const QByteArray &newSecret,
+		bool &added);
 	[[nodiscard]] bool secretChatsRefreshWrappers(
 		const QByteArray &passcodeSecret,
 		bool &droppedPasscodeWrapper);
@@ -319,6 +320,9 @@ public:
 		bool &added);
 	[[nodiscard]] bool secretChatsDropOsKeystoreWrapper(
 		const QByteArray &currentSecret);
+	[[nodiscard]] bool secretChatsDropPasscodeWrapper(
+		const QByteArray &currentSecret,
+		const QByteArray &passcodeSecret);
 	[[nodiscard]] bool secretChatsRequiresPasscode() const;
 	[[nodiscard]] std::optional<details::SecretChatMasterMode>
 		selectedSecretChatsProtection() const;

@@ -900,7 +900,9 @@ bool SecretChatMasterKey::loadOrCreate(
 }
 
 bool SecretChatMasterKey::addPasscodeWrapper(
-		const QByteArray &passcodeSecret) {
+		const QByteArray &passcodeSecret,
+		bool &added) {
+	added = false;
 	if (_mode == SecretChatMasterMode::Locked
 		|| _key.isEmpty()
 		|| passcodeSecret.isEmpty()) {
@@ -963,6 +965,7 @@ bool SecretChatMasterKey::addPasscodeWrapper(
 		return false;
 	}
 	_wrappers = std::move(candidate);
+	added = true;
 	return true;
 }
 
@@ -1113,6 +1116,42 @@ bool SecretChatMasterKey::dropOsKeystoreWrapper() {
 	}
 	SecretChats::WipeAndClear(_osSecret);
 	_mode = SecretChatMasterMode::Passcode;
+	return true;
+}
+
+bool SecretChatMasterKey::dropPasscodeWrapper(
+		const QByteArray &passcodeSecret) {
+	if (_mode == SecretChatMasterMode::Locked
+		|| _key.isEmpty()
+		|| passcodeSecret.isEmpty()) {
+		return false;
+	}
+	auto candidate = std::vector<Wrapper>();
+	auto hasOs = false;
+	for (const auto &wrapper : _wrappers) {
+		if (wrapper.type == kWrapPasscode
+			&& opensWrapper(wrapper, passcodeSecret)) {
+			continue;
+		}
+		if (wrapper.type == kWrapOsKeystore) {
+			hasOs = true;
+		}
+		candidate.push_back(wrapper);
+	}
+	if (candidate.size() == _wrappers.size()) {
+		return true;
+	} else if (candidate.empty()) {
+		return false;
+	} else if (_explicitProtection
+		&& candidate.front().type != _wrappers.front().type) {
+		return false;
+	} else if (!writeWrappers(candidate)) {
+		return false;
+	}
+	_wrappers = std::move(candidate);
+	_mode = hasOs
+		? SecretChatMasterMode::OsKeystore
+		: SecretChatMasterMode::Passcode;
 	return true;
 }
 

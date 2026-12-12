@@ -3652,12 +3652,14 @@ Account::SecretChatsProtection Account::secretChatsProtection() {
 
 bool Account::secretChatsAddPasscodeWrapper(
 		const QByteArray &currentSecret,
-		const QByteArray &newSecret) {
+		const QByteArray &newSecret,
+		bool &added) {
+	added = false;
 	if (!QFile::exists(_basePath + u"scmk"_q)) {
 		return true;
 	}
 	if (_secretChatMaster && currentSecret.isEmpty()) {
-		if (!_secretChatMaster->addPasscodeWrapper(newSecret)) {
+		if (!_secretChatMaster->addPasscodeWrapper(newSecret, added)) {
 			LOG(("SecretChats Error: could not add the passcode "
 				"wrapper "
 				"to the live master key."));
@@ -3683,7 +3685,7 @@ bool Account::secretChatsAddPasscodeWrapper(
 			"while adding a passcode wrapper."));
 		return true;
 	}
-	if (!master.addPasscodeWrapper(newSecret)) {
+	if (!master.addPasscodeWrapper(newSecret, added)) {
 		LOG(("SecretChats Error: could not add the passcode "
 			"wrapper."));
 		return false;
@@ -3765,6 +3767,32 @@ bool Account::secretChatsDropOsKeystoreWrapper(
 		return false;
 	} else if (!master.dropOsKeystoreWrapper()) {
 		LOG(("SecretChats Error: could not drop the OS keystore "
+			"wrapper."));
+		return false;
+	}
+	retrySecretChatMaster();
+	return true;
+}
+
+bool Account::secretChatsDropPasscodeWrapper(
+		const QByteArray &currentSecret,
+		const QByteArray &passcodeSecret) {
+	if (!QFile::exists(_basePath + u"scmk"_q)) {
+		return true;
+	}
+	auto master = details::SecretChatMasterKey(
+		_basePath,
+		CreateAccountKeystore(_basePath),
+		true,
+		hasSecretChatDatabase());
+	if (!master.loadOrCreate(currentSecret, false)
+		&& !master.loadOrCreate(passcodeSecret, false)) {
+		LOG(("SecretChats Error: could not open the master key to "
+			"drop the "
+			"passcode wrapper."));
+		return false;
+	} else if (!master.dropPasscodeWrapper(passcodeSecret)) {
+		LOG(("SecretChats Error: could not drop the passcode "
 			"wrapper."));
 		return false;
 	}

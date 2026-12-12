@@ -1218,12 +1218,14 @@ SetPasscodeResult Domain::installPasscode(
 	const auto wipeSecretChatsSecret = gsl::finally([&] {
 		SecretChats::WipeAndClear(secretChatsSecret);
 	});
-	if (!secretChatsAddPasscodeWrapper(secretChatsSecret)) {
+	auto passcodeAdded = std::vector<not_null<Account*>>();
+	if (!secretChatsAddPasscodeWrapper(secretChatsSecret, passcodeAdded)) {
 		LOG(("App Error: could not rewrap the secret chat master "
 			"key."));
 		return SetPasscodeResult::Failed;
 	}
 	if (!writeKeyDataChecked(staged)) {
+		secretChatsDropPasscodeWrappers(passcodeAdded, secretChatsSecret);
 		return SetPasscodeResult::Failed;
 	} else if (!wrapOnDiskOpensLocalKey(
 			staged.passcodeWraps.back(),
@@ -1231,6 +1233,7 @@ SetPasscodeResult Domain::installPasscode(
 		if (!writeKeyDataChecked(*_keyData)) {
 			LOG(("App Error: could not drop the staged passcode wrap."));
 		}
+		secretChatsDropPasscodeWrappers(passcodeAdded, secretChatsSecret);
 		return SetPasscodeResult::Failed;
 	}
 	auto updated = *_keyData;
@@ -1243,6 +1246,7 @@ SetPasscodeResult Domain::installPasscode(
 
 	Assert(!updated.passcodeWraps.empty());
 	if (!writeKeyDataChecked(updated)) {
+		secretChatsDropPasscodeWrappers(passcodeAdded, secretChatsSecret);
 		return SetPasscodeResult::Failed;
 	}
 	*_keyData = std::move(updated);
@@ -1304,12 +1308,14 @@ SetPasscodeResult Domain::setAppLockEnabled(
 		|| (!enabled && hasWrap && !accepts(verification))) {
 		return SetPasscodeResult::NeedsVerification;
 	}
-	auto added = std::vector<not_null<Account*>>();
+	auto osAdded = std::vector<not_null<Account*>>();
+	auto passcodeAdded = std::vector<not_null<Account*>>();
 	auto updated = *_keyData;
 	if (enabled) {
 		if (!_secretChatsPasscodeSecret.isEmpty()
 			&& !secretChatsAddPasscodeWrapper(
-				_secretChatsPasscodeSecret)) {
+				_secretChatsPasscodeSecret,
+				passcodeAdded)) {
 			LOG(
 				("SecretChats Error: refusing to turn the "
 					"app lock on "
@@ -1320,13 +1326,16 @@ SetPasscodeResult Domain::setAppLockEnabled(
 		}
 		dropOpenWrap(updated);
 	} else {
-		if (!secretChatsAddOsKeystoreWrappers(added)) {
+		if (!secretChatsAddOsKeystoreWrappers(osAdded)) {
 			return SetPasscodeResult::Failed;
 		}
 		installOpenWrap(updated);
 	}
 	if (!writeKeyDataChecked(updated)) {
-		secretChatsDropOsKeystoreWrappers(added);
+		secretChatsDropOsKeystoreWrappers(osAdded);
+		secretChatsDropPasscodeWrappers(
+			passcodeAdded,
+			_secretChatsPasscodeSecret);
 		return SetPasscodeResult::Failed;
 	}
 	*_keyData = std::move(updated);

@@ -143,15 +143,22 @@ bool Domain::chooseSecretChatProtection(
 }
 
 bool Domain::secretChatsAddPasscodeWrapper(
-		const QByteArray &newSecret) {
+		const QByteArray &newSecret,
+		std::vector<not_null<Account*>> &passcodeAdded) {
 	if (newSecret.isEmpty()) {
 		return false;
 	}
 	for (const auto &entry : _owner->accounts()) {
-		if (!entry.account->local().secretChatsAddPasscodeWrapper(
+		auto &local = entry.account->local();
+		auto addedWrapper = false;
+		if (!local.secretChatsAddPasscodeWrapper(
 				_secretChatsPasscodeSecret,
-				newSecret)) {
+				newSecret,
+				addedWrapper)) {
+			secretChatsDropPasscodeWrappers(passcodeAdded, newSecret);
 			return false;
+		} else if (addedWrapper) {
+			passcodeAdded.push_back(&local);
 		}
 	}
 	return true;
@@ -184,9 +191,11 @@ void Domain::secretChatsRestorePasscodeWrappers(
 		std::vector<not_null<Account*>> &added) {
 	auto &refreshed = added;
 	for (const auto &account : refreshed) {
+		auto addedWrapper = false;
 		if (!account->secretChatsAddPasscodeWrapper(
 				QByteArray(),
-				_secretChatsPasscodeSecret)) {
+				_secretChatsPasscodeSecret,
+				addedWrapper)) {
 			LOG(("SecretChats Error: could not restore a secret "
 				"chat "
 				"master key after the passcode change "
@@ -237,6 +246,21 @@ void Domain::secretChatsDropOsKeystoreWrappers(
 	for (const auto &account : added) {
 		if (!account->secretChatsDropOsKeystoreWrapper(
 				_secretChatsPasscodeSecret)) {
+			LOG(("SecretChats Error: could not restore a secret "
+				"chat "
+				"master key after the passcode change "
+				"failed."));
+		}
+	}
+}
+
+void Domain::secretChatsDropPasscodeWrappers(
+		const std::vector<not_null<Account*>> &passcodeAdded,
+		const QByteArray &passcodeSecret) {
+	for (const auto &account : passcodeAdded) {
+		if (!account->secretChatsDropPasscodeWrapper(
+				_secretChatsPasscodeSecret,
+				passcodeSecret)) {
 			LOG(("SecretChats Error: could not restore a secret "
 				"chat "
 				"master key after the passcode change "

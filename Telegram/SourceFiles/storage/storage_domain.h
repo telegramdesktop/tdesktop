@@ -245,7 +245,8 @@ private:
 		bool keepOpenWrap);
 
 	[[nodiscard]] bool secretChatsAddPasscodeWrapper(
-		const QByteArray &newSecret);
+		const QByteArray &newSecret,
+		std::vector<not_null<Account*>> &passcodeAdded);
 	[[nodiscard]] bool secretChatsRefreshWrappers(
 		const QByteArray &secret,
 		std::vector<not_null<Account*>> &added);
@@ -253,6 +254,9 @@ private:
 		std::vector<not_null<Account*>> &added);
 	void secretChatsDropOsKeystoreWrappers(
 		const std::vector<not_null<Account*>> &added);
+	void secretChatsDropPasscodeWrappers(
+		const std::vector<not_null<Account*>> &passcodeAdded,
+		const QByteArray &passcodeSecret);
 	void secretChatsRestorePasscodeWrappers(
 		std::vector<not_null<Account*>> &added);
 	void retrySecretChatMasters();
