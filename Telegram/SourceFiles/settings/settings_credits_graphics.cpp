@@ -2560,7 +2560,7 @@ void GenericCreditsEntryBody(
 					[](auto) {},
 					Payments::ProcessNonPanelPaymentFormFactory(
 						window,
-						finish));
+						crl::guard(session, finish)));
 			}
 		} else if (toRenew && s.expired) {
 			if (const auto window = show->resolveWindow()) {
