@@ -3868,6 +3868,10 @@ void MaybeRequestBalanceIncrease(
 			if (const auto onstack = done) {
 				onstack(SmallBalanceResult::Blocked);
 			}
+		} else if (!show->valid()) {
+			if (const auto onstack = done) {
+				onstack(SmallBalanceResult::Cancelled);
+			}
 		} else if (show->session().premiumPossible()) {
 			const auto success = [=] {
 				state->success = true;

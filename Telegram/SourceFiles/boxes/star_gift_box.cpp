@@ -1227,7 +1227,9 @@ void SendStarsFormRequest(
 		MTPInputInvoice invoice,
 		Fn<void(Payments::CheckoutResult, const MTPUpdates *)> done) {
 	using BalanceResult = Settings::SmallBalanceResult;
-	if (result == BalanceResult::Success
+	if (result == BalanceResult::Cancelled || !show->valid()) {
+		done(Payments::CheckoutResult::Cancelled, nullptr);
+	} else if (result == BalanceResult::Success
 		|| result == BalanceResult::Already) {
 		const auto session = &show->session();
 		session->api().request(MTPpayments_SendStarsForm(
@@ -1248,8 +1250,6 @@ void SendStarsFormRequest(
 			}
 			done(Payments::CheckoutResult::Failed, nullptr);
 		}).send();
-	} else if (result == BalanceResult::Cancelled) {
-		done(Payments::CheckoutResult::Cancelled, nullptr);
 	} else {
 		done(Payments::CheckoutResult::Failed, nullptr);
 	}
@@ -4502,7 +4502,8 @@ void RequestOurForm(
 	const auto fail = [=](Payments::CheckoutResult failure) {
 		done(0, {}, failure);
 	};
-	show->session().api().request(MTPpayments_GetPaymentForm(
+	const auto session = &show->session();
+	session->api().request(MTPpayments_GetPaymentForm(
 		MTP_flags(0),
 		invoice,
 		MTPDataJSON() // theme_params
@@ -4530,10 +4531,10 @@ void RequestOurForm(
 				fail(Payments::CheckoutResult::Failed);
 			}
 		}, [&](const MTPDpayments_paymentFormStars &data) {
-			show->session().data().processUsers(data.vusers());
+			session->data().processUsers(data.vusers());
 			const auto currency = qs(data.vinvoice().data().vcurrency());
 			const auto &prices = data.vinvoice().data().vprices().v;
-			if (!prices.empty()) {
+			if (show->valid() && !prices.empty()) {
 				const auto price = prices.front().data().vamount().v;
 				const auto amount = (currency == Ui::kCreditsCurrency)
 					? CreditsAmount(price)
