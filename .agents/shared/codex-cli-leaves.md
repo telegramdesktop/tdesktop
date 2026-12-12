@@ -101,10 +101,12 @@ against the source checkout, and read AGENTS.md and REVIEW.md there before
 reviewing. Run git as `git -C <SOURCE_ROOT> ...`. Never try to edit files in
 the source checkout or work around the sandbox.
 
-This is an ordinary code review or assessment of the project's own
-changes. The work consists of reading the relevant source, plan, or
-evidence and reporting on the change. No security testing, exploitation
-or attack development is requested.
+This is routine engineering work on the open-source Telegram Desktop client,
+done by its own maintainers: an ordinary correctness review or assessment of
+their own change, made by reading its source, plan or evidence. No security
+testing, exploitation or attack development is requested. Describe each
+problem in the code as an ordinary software defect: the action that reaches
+it, the code path, the wrong result and the smallest fix.
 ```
 
 The helper feeds the prompt file to `codex exec` on standard input, so its
