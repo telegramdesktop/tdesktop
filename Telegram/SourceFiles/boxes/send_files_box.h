@@ -105,6 +105,11 @@ using SendFilesConfirmed = Fn<void(
 	Api::SendOptions,
 	FullReplyTo)>;
 
+struct SendFilesComposerReply {
+	FullMsgId explicitReply;
+	FullMsgId sendReply;
+};
+
 struct SendFilesStashed {
 	Ui::PreparedList list;
 	TextWithTags caption;
@@ -160,6 +165,7 @@ public:
 	[[nodiscard]] FullMsgId dismissedReplyId() const {
 		return _dismissedReplyId;
 	}
+	void setComposerReplyTo(Fn<SendFilesComposerReply()> replyTo);
 	void sendWithOptions(Api::SendOptions options);
 	bool addFiles(Ui::PreparedList list);
 
@@ -379,6 +385,7 @@ private:
 	rpl::variable<int> _replyHeaderHeight = 0;
 	FullReplyTo _replyTo;
 	FullMsgId _dismissedReplyId;
+	Fn<SendFilesComposerReply()> _composerReplyTo;
 
 	object_ptr<Ui::ScrollArea> _scroll;
 	QPointer<Ui::VerticalLayout> _inner;

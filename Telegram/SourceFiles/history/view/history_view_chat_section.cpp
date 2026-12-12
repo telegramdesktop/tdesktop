@@ -1786,6 +1786,12 @@ void ChatWidget::setupComposeControls() {
 	}), [=](not_null<SendFilesBox*> box, Fn<void()> restoreText) {
 		_stash->setupBox(box, std::move(restoreText));
 	});
+	_composeControls->setSendAsFileReplyTo(crl::guard(this, [=] {
+		return SendFilesComposerReply{
+			.explicitReply = _composeControls->replyingToMessage().messageId,
+			.sendReply = replyTo().messageId,
+		};
+	}));
 
 	_composeControls->fileChosen(
 	) | rpl::on_next([=](ChatHelpers::FileChosen data) {
@@ -2202,6 +2208,12 @@ bool ChatWidget::confirmSendingFiles(
 		Api::SendType::Normal,
 		sendMenuDetails());
 	box->setReplyTo(_composeControls->replyingToMessage());
+	box->setComposerReplyTo(crl::guard(this, [=] {
+		return SendFilesComposerReply{
+			.explicitReply = _composeControls->replyingToMessage().messageId,
+			.sendReply = replyTo().messageId,
+		};
+	}));
 	_sendFilesBox = box.data();
 
 	box->setConfirmedCallback(crl::guard(this, [=](

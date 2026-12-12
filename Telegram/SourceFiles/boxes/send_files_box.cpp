@@ -819,6 +819,11 @@ void SendFilesBox::setReplyTo(FullReplyTo replyTo) {
 	}
 }
 
+void SendFilesBox::setComposerReplyTo(
+		Fn<SendFilesComposerReply()> replyTo) {
+	_composerReplyTo = std::move(replyTo);
+}
+
 Fn<SendMenu::Details()> SendFilesBox::prepareSendMenuDetails(
 		const SendFilesBoxDescriptor &descriptor) {
 	auto initial = descriptor.sendMenuDetails;
@@ -2947,6 +2952,24 @@ void SendFilesBox::send(
 		options.price = tagPrice();
 	}
 	if (_preparing) {
+		if (_toPeer->isChat() || _toPeer->isMegagroup()) {
+			const auto composer = _composerReplyTo
+				? _composerReplyTo()
+				: SendFilesComposerReply();
+			const auto &ephemeral = _show->session().ephemeralMessages();
+			if (ephemeral.isEphemeralBotReply(_replyTo.messageId)
+				|| (composer.sendReply != _dismissedReplyId
+					&& ephemeral.isEphemeralBotReply(composer.sendReply))) {
+				_whenReadySend = nullptr;
+				showToast(tr::lng_ephemeral_reply_single_message(tr::now));
+				return;
+			} else if (!_replyTo.messageId
+				&& composer.explicitReply
+				&& composer.explicitReply != _dismissedReplyId) {
+				_whenReadySend = nullptr;
+				return;
+			}
+		}
 		const auto privateReply = _cancelQueuedIfPrivateReplyGone
 			&& _show->session().ephemeralMessages().isEphemeralBotReply(
 				_replyTo.messageId);

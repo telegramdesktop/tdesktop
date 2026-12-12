@@ -28,6 +28,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 class History;
 class DocumentData;
 class SendFilesBox;
+struct SendFilesComposerReply;
 struct InlineBotQuery;
 
 namespace style {
@@ -237,6 +238,7 @@ public:
 			std::shared_ptr<Ui::PreparedBundle>,
 			Api::SendOptions)> confirmed,
 		Fn<void(not_null<SendFilesBox*>, Fn<void()>)> setupBox = nullptr);
+	void setSendAsFileReplyTo(Fn<SendFilesComposerReply()> replyTo);
 	void closeSendAsFileBox(bool restoreText = true);
 	void processChosenSticker(FileChosen &&chosen);
 	void clearFieldAfterStickerSend();
@@ -682,6 +684,7 @@ private:
 	rpl::event_stream<not_null<QKeyEvent*>> _editLastMessageRequests;
 	rpl::event_stream<std::optional<bool>> _attachRequests;
 	Fn<void(std::shared_ptr<Ui::PreparedBundle>, Api::SendOptions)> _sendAsFileConfirmed;
+	Fn<SendFilesComposerReply()> _sendAsFileReplyTo;
 	QPointer<SendFilesBox> _sendAsFileBox;
 	Fn<void(not_null<SendFilesBox*>, Fn<void()>)> _sendAsFileSetupBox;
 	rpl::event_stream<> _likeToggled;

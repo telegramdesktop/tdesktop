@@ -5183,6 +5183,11 @@ void ComposeControls::setSendAsFileConfirmed(
 	_sendAsFileSetupBox = std::move(setupBox);
 }
 
+void ComposeControls::setSendAsFileReplyTo(
+		Fn<SendFilesComposerReply()> replyTo) {
+	_sendAsFileReplyTo = std::move(replyTo);
+}
+
 void ComposeControls::closeSendAsFileBox(bool restoreText) {
 	if (const auto box = _sendAsFileBox.data()) {
 		if (!restoreText) {
@@ -5231,6 +5236,7 @@ void ComposeControls::fireSendTextAsFile(
 		.cancelled = cancelled,
 		.replyTo = replyingToMessage(),
 	});
+	box->setComposerReplyTo(_sendAsFileReplyTo);
 	box->takeTextWithTagsRequests(
 	) | rpl::on_next(crl::guard(_field, [=](TextWithTags &&caption) {
 		restoreText(JoinDraftTexts(original, caption));
