@@ -105,12 +105,10 @@ void ProcessCreditsPayment(
 		const auto credits = form->invoice.credits;
 		MaybeRequestBalanceIncrease(show, credits, source, done);
 	} else {
-		const auto unsuccessful = std::make_shared<bool>(true);
-		const auto box = show->show(Box(
+		show->show(Box(
 			Ui::SendCreditsBox,
 			form,
 			[=](Settings::SmallBalanceResult result) {
-				*unsuccessful = false;
 				if (hasBadResult(result)) {
 					return;
 				}
@@ -121,15 +119,6 @@ void ProcessCreditsPayment(
 					onstack(CheckoutResult::Paid);
 				}
 			}));
-		box->boxClosing() | rpl::on_next([=] {
-			crl::on_main([=] {
-				if (*unsuccessful) {
-					if (const auto onstack = maybeReturnToBot) {
-						onstack(CheckoutResult::Cancelled);
-					}
-				}
-			});
-		}, box->lifetime());
 	}
 }
 

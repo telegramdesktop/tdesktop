@@ -306,8 +306,20 @@ void SendCreditsBox(
 	}
 	struct State {
 		rpl::variable<bool> confirmButtonBusy = false;
+		bool closed = false;
+		bool cancelOnClose = true;
 	};
-	const auto state = box->lifetime().make_state<State>();
+	const auto state = std::make_shared<State>();
+	box->boxClosing() | rpl::on_next([=] {
+		state->closed = true;
+		if (!state->confirmButtonBusy.current()) {
+			crl::on_main([=] {
+				if (base::take(state->cancelOnClose)) {
+					sent(Settings::SmallBalanceResult::Cancelled);
+				}
+			});
+		}
+	}, box->lifetime());
 	const auto &stBox = st::giveawayGiftCodeBox;
 	box->setStyle(stBox);
 	box->setNoContentMargin(true);
@@ -406,12 +418,16 @@ void SendCreditsBox(
 				session->api().applyUpdates(data.vupdates());
 			}, [](const MTPDpayments_paymentVerificationNeeded &data) {
 			});
+			state->cancelOnClose = false;
 			if (weak) {
 				state->confirmButtonBusy = false;
 				box->closeBox();
 			}
 			sent(Settings::SmallBalanceResult::Success);
 		}).fail([=](const MTP::Error &error) {
+			if (state->closed && base::take(state->cancelOnClose)) {
+				sent(Settings::SmallBalanceResult::Cancelled);
+			}
 			if (weak) {
 				state->confirmButtonBusy = false;
 			}
@@ -425,6 +441,7 @@ void SendCreditsBox(
 					}
 				}, error->lifetime());
 				show->showBox(std::move(error));
+			} else if (state->closed) {
 			} else if (id == u"BOT_PRECHECKOUT_TIMEOUT"_q) {
 				show->showToast(
 					tr::lng_payments_precheckout_stars_timeout(tr::now));
@@ -445,6 +462,7 @@ void SendCreditsBox(
 					|| result == Settings::SmallBalanceResult::Already) {
 					sendStars();
 				} else {
+					state->cancelOnClose = false;
 					sent(result);
 				}
 			});
