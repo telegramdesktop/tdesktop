@@ -2474,7 +2474,7 @@ void ChatWidget::sendVoice(const ComposeControls::VoiceToSend &data) {
 	};
 	auto action = prepareSendAction(data.options);
 	const auto checked = checkSendPayment(
-		1 + int(_composeControls->forwardItems().size()),
+		1,
 		action.options,
 		withPaymentApproved);
 	if (!checked) {

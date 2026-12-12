@@ -6056,7 +6056,7 @@ void HistoryWidget::sendVoice(const VoiceToSend &data) {
 	};
 	auto action = prepareSendAction(data.options);
 	const auto checked = checkSendPayment(
-		1 + int(_forwardPanel->items().size()),
+		1,
 		action.options,
 		withPaymentApproved);
 	if (!checked) {
