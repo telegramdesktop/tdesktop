@@ -186,7 +186,8 @@ public:
 		Window::SeparateId id) const;
 	not_null<Window::Controller*> ensureSeparateWindowFor(
 		Window::SeparateId id,
-		MsgId showAtMsgId = 0);
+		MsgId showAtMsgId = 0,
+		const MessageHighlightId &highlight = {});
 	[[nodiscard]] Window::Controller *windowFor( // Doesn't auto-switch.
 		Window::SeparateId id) const;
 	[[nodiscard]] Window::Controller *windowForShowingHistory(

@@ -644,7 +644,8 @@ public:
 
 	void showInNewWindow(
 		SeparateId id,
-		MsgId msgId = ShowAtUnreadMsgId);
+		MsgId msgId = ShowAtUnreadMsgId,
+		const MessageHighlightId &highlight = {});
 
 	void toggleChooseChatTheme(
 		not_null<PeerData*> peer,

@@ -317,6 +317,7 @@ void MainWindow::setupIntro(
 
 void MainWindow::setupMain(
 		MsgId singlePeerShowAtMsgId,
+		const MessageHighlightId &highlight,
 		QPixmap oldContentCache) {
 	Expects(account().sessionExists());
 
@@ -340,9 +341,9 @@ void MainWindow::setupMain(
 	_main = std::move(created);
 	updateControlsGeometry();
 	Ui::SendPendingMoveResizeEvents(_main);
-	_main->controller()->showByInitialId(
-		Window::SectionShow::Way::ClearStack,
-		singlePeerShowAtMsgId);
+	auto params = Window::SectionShow(Window::SectionShow::Way::ClearStack);
+	params.highlight = highlight;
+	_main->controller()->showByInitialId(params, singlePeerShowAtMsgId);
 	if (_passcodeLock || _setupEmailLock) {
 		_main->hide();
 	} else {

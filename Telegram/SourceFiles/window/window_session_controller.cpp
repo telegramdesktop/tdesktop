@@ -3390,10 +3390,13 @@ void SessionController::clearChooseReportMessages() const {
 
 void SessionController::showInNewWindow(
 		SeparateId id,
-		MsgId msgId) {
+		MsgId msgId,
+		const MessageHighlightId &highlight) {
 	if (!CanShowSeparateWindow(id)) {
 		Assert(id.thread != nullptr);
-		showThread(id.thread, msgId, SectionShow::Way::ClearStack);
+		auto params = SectionShow(SectionShow::Way::ClearStack);
+		params.highlight = highlight;
+		showThread(id.thread, msgId, params);
 		return;
 	}
 	const auto history = (id.type == SeparateType::Chat)
@@ -3401,7 +3404,7 @@ void SessionController::showInNewWindow(
 		: nullptr;
 	if (history && !history->asForum() && !history->peer->monoforum()) {
 		const auto retry = crl::guard(this, [=] {
-			showInNewWindow(id, msgId);
+			showInNewWindow(id, msgId, highlight);
 		});
 		for (const auto &controller : session().windows()) {
 			const auto owner = controller->windowId().chat();
@@ -3423,7 +3426,7 @@ void SessionController::showInNewWindow(
 				}
 			}
 		}
-		Core::App().ensureSeparateWindowFor(id, msgId);
+		Core::App().ensureSeparateWindowFor(id, msgId, highlight);
 		return;
 	}
 	const auto active = activeChatCurrent();
@@ -3432,7 +3435,7 @@ void SessionController::showInNewWindow(
 		? (active.thread() == id.thread && id.type == SeparateType::Chat)
 		: false;
 	const auto toSeparate = [=] {
-		Core::App().ensureSeparateWindowFor(id, msgId);
+		Core::App().ensureSeparateWindowFor(id, msgId, highlight);
 	};
 	if (fromActive) {
 		window().preventOrInvoke([=] {

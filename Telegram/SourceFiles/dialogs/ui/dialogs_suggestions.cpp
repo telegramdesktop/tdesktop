@@ -2485,7 +2485,10 @@ void Suggestions::showSearchResult(
 		Window::SectionShow::Way::ClearStack);
 	params.highlight = Window::SearchHighlightId(query);
 	if (row.newWindow) {
-		_controller->showInNewWindow(history->peer, showAtMsgId);
+		_controller->showInNewWindow(
+			history->peer,
+			showAtMsgId,
+			params.highlight);
 		_closeRequests.fire({});
 	} else {
 		_controller->showThread(history, showAtMsgId, params);
