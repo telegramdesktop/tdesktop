@@ -6177,7 +6177,16 @@ void HistoryWidget::sendVoice(
 	if (ephemeralReply) {
 		_sendPayment.clearRetry();
 	} else {
+		const auto reply = replyTo();
 		const auto withPaymentApproved = [=](int approved) {
+			if ((!data.preview.null() && replyTo() != reply)
+				|| session().ephemeralMessages().isEphemeralBotReply(
+					action.replyTo.messageId)) {
+				if (_draftHeldByRecording) {
+					applyDraft();
+				}
+				return;
+			}
 			auto copy = data;
 			copy.options.starsApproved = approved;
 			if (!copy.preview.null()) {
@@ -6191,7 +6200,7 @@ void HistoryWidget::sendVoice(
 		const auto checked = checkSendPayment(
 			1,
 			action.options,
-			withPaymentApproved,
+			crl::guard(_list, withPaymentApproved),
 			PrepareDisplacedVoiceSend(
 				&_sendPayment,
 				controller()->uiShow(),
@@ -6396,11 +6405,16 @@ void HistoryWidget::sendTextWithTags(
 	}
 
 	const auto ignoreSlowmodeCountdown = (options.scheduled != 0);
+	const auto reply = replyTo();
 	const auto withPaymentApproved = [=](int approved) {
+		if (replyTo() != reply
+			|| session().ephemeralMessages().wouldSend(message)) {
+			return;
+		}
 		auto copy = options;
 		copy.starsApproved = approved;
 		sendTextWithTags(
-			textWithTags,
+			message.textWithTags,
 			useWebPageDraft,
 			copy,
 			done,
@@ -6413,6 +6427,9 @@ void HistoryWidget::sendTextWithTags(
 			message.action.options,
 			ephemeral)) {
 		return;
+	}
+	if (ephemeral) {
+		_sendPayment.clearRetry();
 	}
 
 	const auto nextLocalMessageId = session().data().nextLocalMessageId();

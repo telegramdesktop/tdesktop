@@ -2519,7 +2519,14 @@ void ChatWidget::sendVoice(const ComposeControls::VoiceToSend &data) {
 	if (ephemeralReply) {
 		_sendPayment.clearRetry();
 	} else {
+		const auto reply = replyTo();
 		const auto withPaymentApproved = [=](int approved) {
+			if (replyTo() != reply
+				|| session().ephemeralMessages().isEphemeralBotReply(
+					reply.messageId)) {
+				_composeControls->applyDraftHeldByRecording();
+				return;
+			}
 			auto copy = data;
 			copy.options.starsApproved = approved;
 			sendVoice(copy);
@@ -2842,11 +2849,16 @@ void ChatWidget::sendTextWithTags(
 			return;
 		}
 		if (!ephemeral) {
+			const auto reply = replyTo();
 			const auto withPaymentApproved = [=](int approved) {
+				if (replyTo() != reply
+					|| session().ephemeralMessages().wouldSend(message)) {
+					return;
+				}
 				auto copy = options;
 				copy.starsApproved = approved;
 				sendTextWithTags(
-					textWithTags,
+					message.textWithTags,
 					useCurrentWebPageDraft,
 					copy,
 					done,
@@ -2860,6 +2872,9 @@ void ChatWidget::sendTextWithTags(
 				return;
 			}
 		}
+	}
+	if (ephemeral) {
+		_sendPayment.clearRetry();
 	}
 
 	const auto nextLocalMessageId = session().data().nextLocalMessageId();
