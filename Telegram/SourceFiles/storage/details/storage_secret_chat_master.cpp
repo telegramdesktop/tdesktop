@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_encryption.h"
 
 #include <QtCore/QFile>
+#include <QtCore/QFileInfo>
 
 namespace Storage::details {
 namespace {
@@ -178,10 +179,23 @@ QByteArray SecretChatKeystoreElement(const QString &basePath) {
 }
 
 bool RemoveSecretChatMasterFiles(const QString &basePath) {
+	const auto removeChecked = [](const QString &name) {
+		if (!QFile::exists(name)) {
+			return true;
+		}
+		const auto info = QFileInfo(name);
+		const auto parent = QFileInfo(info.absolutePath());
+		if (info.isSymLink()
+			|| parent.isSymLink()
+			|| !parent.isDir()) {
+			return false;
+		}
+		return QFile::remove(name);
+	};
 	for (const auto mirror : { false, true }) {
 		const auto path = MasterFileName(basePath, mirror);
 		for (const auto &name : { path, TempFileName(path) }) {
-			if (QFile::exists(name) && !QFile::remove(name)) {
+			if (!removeChecked(name)) {
 				LOG(("SecretChats Error: could not remove a "
 					"master key "
 					"file."));
@@ -191,13 +205,16 @@ bool RemoveSecretChatMasterFiles(const QString &basePath) {
 	}
 	const auto anchorPath = GenerationAnchorName(basePath);
 	for (const auto &name : { anchorPath, TempFileName(anchorPath) }) {
-		if (QFile::exists(name) && !QFile::remove(name)) {
+		if (!removeChecked(name)) {
+			LOG(("SecretChats Error: could not remove a "
+				"master key "
+				"file."));
 			return false;
 		}
 	}
 	const auto markerPath = CreationMarkerName(basePath);
 	for (const auto &name : { markerPath, TempFileName(markerPath) }) {
-		if (QFile::exists(name) && !QFile::remove(name)) {
+		if (!removeChecked(name)) {
 			LOG(("SecretChats Error: could not remove a "
 				"master key "
 				"file."));

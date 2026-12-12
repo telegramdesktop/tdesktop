@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_domain.h"
 
 #include <QtCore/QDir>
+#include <functional>
 
 namespace Storage {
 
@@ -25,6 +26,12 @@ bool Domain::eraseSecretChatStores() {
 			++index) {
 		const auto account = Main::Account(_owner, _dataName, index);
 		const auto path = account.local().basePath();
+		const auto accountFolderSafe = [&]() {
+			const auto folder = QFileInfo(QDir(path).absolutePath());
+			return folder.exists()
+				&& folder.isDir()
+				&& !folder.isSymLink();
+		};
 		const auto dir = QDir(path);
 		const auto folder = QFileInfo(dir.absolutePath());
 		if (folder.isSymLink()) {
@@ -35,7 +42,11 @@ bool Domain::eraseSecretChatStores() {
 		} else if (!folder.isDir() || !dir.isReadable()) {
 			return false;
 		}
-		if (!details::RemoveSecretChatMasterFiles(path)) {
+		if (!accountFolderSafe()
+			|| !details::RemoveSecretChatMasterFiles(path)) {
+			return false;
+		}
+		if (!accountFolderSafe()) {
 			return false;
 		}
 		const auto entries = dir.entryInfoList({
@@ -46,17 +57,51 @@ bool Domain::eraseSecretChatStores() {
 			u"scmedia_*"_q,
 			u"keysecret_scmk"_q,
 		}, QDir::AllEntries | QDir::Hidden | QDir::System);
+		const std::function<bool(const QString &)> removeTree = [&](
+				const QString &directory) -> bool {
+			const auto directoryInfo = QFileInfo(directory);
+			if (directoryInfo.isSymLink()
+				|| !directoryInfo.isDir()
+				|| !accountFolderSafe()) {
+				return false;
+			}
+			const auto children = QDir(directory).entryInfoList(
+				QDir::AllEntries
+				| QDir::Hidden
+				| QDir::System
+				| QDir::NoDotAndDotDot);
+			for (const auto &child : children) {
+				const auto childInfo = QFileInfo(child.absoluteFilePath());
+				if (childInfo.isSymLink() || !accountFolderSafe()) {
+					return false;
+				} else if (childInfo.isDir()) {
+					if (!removeTree(child.absoluteFilePath())) {
+						return false;
+					}
+				} else if (!QFile::remove(child.absoluteFilePath())) {
+					return false;
+				}
+			}
+			return accountFolderSafe() && QDir().rmdir(directory);
+		};
 		for (const auto &entry : entries) {
-			if (entry.isDir() && !entry.isSymLink()
+			const auto entryInfo = QFileInfo(entry.absoluteFilePath());
+			if (entryInfo.isSymLink() || !accountFolderSafe()) {
+				return false;
+			} else if (entryInfo.isDir()
 				&& entry.fileName().startsWith(u"scmedia_"_q)) {
-				if (!QDir(entry.absoluteFilePath()).removeRecursively()) {
+				if (!removeTree(entry.absoluteFilePath())) {
 					return false;
 				}
 			} else if (!QFile::remove(entry.absoluteFilePath())) {
 				return false;
 			}
 		}
-		if (!details::SyncDirectoryToDisk(path + u"scmk"_q)) {
+		if (!accountFolderSafe()
+			|| !details::SyncDirectoryToDisk(path + u"scmk"_q)) {
+			return false;
+		}
+		if (!accountFolderSafe()) {
 			return false;
 		}
 		details::RemoveSecretChatKeystoreElement(path);
