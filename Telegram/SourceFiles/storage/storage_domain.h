@@ -247,11 +247,14 @@ private:
 	[[nodiscard]] bool secretChatsAddPasscodeWrapper(
 		const QByteArray &newSecret);
 	[[nodiscard]] bool secretChatsRefreshWrappers(
-		const QByteArray &secret);
+		const QByteArray &secret,
+		std::vector<not_null<Account*>> &added);
 	[[nodiscard]] bool secretChatsAddOsKeystoreWrappers(
 		std::vector<not_null<Account*>> &added);
 	void secretChatsDropOsKeystoreWrappers(
 		const std::vector<not_null<Account*>> &added);
+	void secretChatsRestorePasscodeWrappers(
+		std::vector<not_null<Account*>> &added);
 	void retrySecretChatMasters();
 	void setSecretChatsPasscodeSecret(QByteArray secret);
 

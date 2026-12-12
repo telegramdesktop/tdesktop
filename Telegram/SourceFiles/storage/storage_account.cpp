@@ -3693,10 +3693,14 @@ bool Account::secretChatsAddPasscodeWrapper(
 }
 
 bool Account::secretChatsRefreshWrappers(
-		const QByteArray &passcodeSecret) {
+		const QByteArray &passcodeSecret,
+		bool &droppedPasscodeWrapper) {
+	droppedPasscodeWrapper = false;
 	if (!QFile::exists(_basePath + u"scmk"_q)) {
 		return true;
 	}
+	droppedPasscodeWrapper = passcodeSecret.isEmpty()
+		&& details::SecretChatMasterKey::FileHasPasscodeWrapper(_basePath);
 	auto master = details::SecretChatMasterKey(
 		_basePath,
 		CreateAccountKeystore(_basePath),

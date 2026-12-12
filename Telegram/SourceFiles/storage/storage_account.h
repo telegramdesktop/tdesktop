@@ -312,7 +312,8 @@ public:
 		const QByteArray &currentSecret,
 		const QByteArray &newSecret);
 	[[nodiscard]] bool secretChatsRefreshWrappers(
-		const QByteArray &passcodeSecret);
+		const QByteArray &passcodeSecret,
+		bool &droppedPasscodeWrapper);
 	[[nodiscard]] bool secretChatsAddOsKeystoreWrapper(
 		const QByteArray &currentSecret,
 		bool &added);

@@ -102,13 +102,18 @@ bool Domain::moveSecretChatsToSystem(PasscodeVerification verification) {
 		account.retrySecretChatMaster();
 		if (!account.chooseSecretChatsProtection(
 			details::SecretChatMasterMode::OsKeystore)) {
+			auto restoreFailed = false;
 			for (const auto previous : changed) {
 				if (!previous->chooseSecretChatsProtection(
 					details::SecretChatMasterMode::Passcode)) {
+					restoreFailed = true;
 					LOG((
 						"SecretChats Error: could not restore the previous "
 						"protection method."));
 				}
+			}
+			if (restoreFailed) {
+				_secretChatProtectionChanges.fire({});
 			}
 			return false;
 		}
@@ -152,14 +157,42 @@ bool Domain::secretChatsAddPasscodeWrapper(
 	return true;
 }
 
-bool Domain::secretChatsRefreshWrappers(const QByteArray &secret) {
+bool Domain::secretChatsRefreshWrappers(
+		const QByteArray &secret,
+		std::vector<not_null<Account*>> &added) {
+	auto &refreshed = added;
+	refreshed.clear();
 	for (const auto &entry : _owner->accounts()) {
-		if (!entry.account->local().secretChatsRefreshWrappers(
-			secret)) {
+		auto &local = entry.account->local();
+		auto droppedPasscodeWrapper = false;
+		if (!local.secretChatsRefreshWrappers(
+				secret,
+				droppedPasscodeWrapper)) {
+			if (secret.isEmpty()) {
+				secretChatsRestorePasscodeWrappers(refreshed);
+			}
 			return false;
+		}
+		if (droppedPasscodeWrapper) {
+			refreshed.push_back(&local);
 		}
 	}
 	return true;
+}
+
+void Domain::secretChatsRestorePasscodeWrappers(
+		std::vector<not_null<Account*>> &added) {
+	auto &refreshed = added;
+	for (const auto &account : refreshed) {
+		if (!account->secretChatsAddPasscodeWrapper(
+				QByteArray(),
+				_secretChatsPasscodeSecret)) {
+			LOG(("SecretChats Error: could not restore a secret "
+				"chat "
+				"master key after the passcode change "
+				"failed."));
+		}
+	}
 }
 
 bool Domain::secretChatsAddOsKeystoreWrappers(
