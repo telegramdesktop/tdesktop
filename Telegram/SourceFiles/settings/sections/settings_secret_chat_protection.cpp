@@ -57,7 +57,8 @@ void ProtectionBox(
 		: Protection::NotReady;
 	const auto supportsSystem = session->local(
 		).supportsSecretChatSystemProtection();
-	const auto passcode = enabled || !supportsSystem || (selected
+	const auto passcode = !supportsSystem
+		|| (selected
 		? (*selected == Mode::Passcode)
 		: (status == Protection::Passcode));
 	const auto group = std::make_shared<Ui::RadioenumGroup<bool>>(passcode);
@@ -164,6 +165,13 @@ void ChooseInitialSecretChatProtection(
 		Fn<void()> enabled) {
 	const auto session = &controller->session();
 	if (session->local().selectedSecretChatsProtection()) {
+		enabled();
+		return;
+	}
+	auto &domain = session->domain().local();
+	if (!domain.hasPasscode()
+		&& session->local().supportsSecretChatSystemProtection()
+		&& domain.chooseSecretChatProtection(&session->local(), false, {})) {
 		enabled();
 		return;
 	}
