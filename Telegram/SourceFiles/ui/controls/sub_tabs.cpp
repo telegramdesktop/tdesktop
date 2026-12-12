@@ -499,6 +499,7 @@ void SubTabs::finishReorder() {
 		current.shift = 0;
 	}
 
+	_active = base::reorder_index(_active, index, result);
 	base::reorder(_buttons, index, result);
 
 	auto x = st::giftBoxTabsMargin.left();
@@ -514,6 +515,9 @@ void SubTabs::finishReorder() {
 	}
 
 	for (auto i = 0; i < _buttons.size(); ++i) {
+		_buttons[i].shiftAnimation.setCallback([=, this] {
+			updateShift(i);
+		});
 		moveToShift(i, 0);
 	}
 
