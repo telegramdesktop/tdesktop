@@ -34,6 +34,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_media_types.h"
 #include "data/data_peer_values.h" // Data::AmPremiumValue.
 #include "data/data_premium_limits.h"
+#include "data/data_session.h"
 #include "data/data_user.h"
 #include "editor/video/video_editor_layer.h"
 #include "editor/photo_editor_layer_widget.h"
@@ -773,10 +774,14 @@ void SendFilesBox::setReplyTo(FullReplyTo replyTo) {
 	}
 	_replyTo = replyTo;
 	_dismissedReplyId = FullMsgId();
+	_privateReplyHiding = false;
 	if (_replyHeader) {
 		_replyHeader = nullptr;
 		_replyHeaderHeight = 0;
 	}
+	const auto privatePill = (_toPeer->isChat() || _toPeer->isMegagroup())
+		&& _show->session().ephemeralMessages().isEphemeralBotReply(
+			_replyTo.messageId);
 	_replyHeader = std::make_unique<SendFiles::ReplyPillHeader>(
 		this,
 		_show,
@@ -797,6 +802,7 @@ void SendFilesBox::setReplyTo(FullReplyTo replyTo) {
 		if (dismissed) {
 			_dismissedReplyId = _replyTo.messageId;
 		}
+		_privateReplyHiding = privatePill && !dismissed;
 		_replyTo = {};
 		if (_replyHeader) {
 			_replyHeader->hideAnimated();
@@ -807,6 +813,10 @@ void SendFilesBox::setReplyTo(FullReplyTo replyTo) {
 	}, _replyHeader->lifetime());
 	_replyHeader->hideFinished(
 	) | rpl::on_next([=] {
+		if (_privateReplyHiding && _send && _send->isDown()) {
+			_send->clearState();
+		}
+		_privateReplyHiding = false;
 		InvokeQueued(this, [=] {
 			_replyHeader = nullptr;
 			_replyHeaderHeight = 0;
@@ -822,6 +832,16 @@ void SendFilesBox::setReplyTo(FullReplyTo replyTo) {
 void SendFilesBox::setComposerReplyTo(
 		Fn<SendFilesComposerReply()> replyTo) {
 	_composerReplyTo = std::move(replyTo);
+	if (!_composerReplyTo
+		|| !(_toPeer->isChat() || _toPeer->isMegagroup())) {
+		return;
+	}
+	const auto composer = _composerReplyTo();
+	if (!composer.explicitReply
+		&& _show->session().ephemeralMessages().isEphemeralBotReply(
+			composer.sendReply)) {
+		_privateKeyboardReplyId = composer.sendReply;
+	}
 }
 
 Fn<SendMenu::Details()> SendFilesBox::prepareSendMenuDetails(
@@ -1289,7 +1309,14 @@ void SendFilesBox::refreshButtons() {
 			_send,
 			_show,
 			crl::guard(this, [=] {
-				return isVisible() ? _sendMenuDetails() : MenuDetails();
+				if (!isVisible()) {
+					return MenuDetails();
+				}
+				auto result = _sendMenuDetails();
+				if (_privateReplyHiding) {
+					result.type = SendMenu::Type::Disabled;
+				}
+				return result;
 			}),
 			_sendMenuCallback,
 			&_st.tabbed.menu,
@@ -2404,8 +2431,19 @@ void SendFilesBox::setupCaption() {
 	) | rpl::on_next([=] {
 		captionResized();
 	}, _caption->lifetime());
+	const auto submitRepeat = std::make_shared<bool>();
+	base::install_event_filter(_caption->rawTextEdit(), [=](
+			not_null<QEvent*> e) {
+		if (e->type() == QEvent::KeyPress) {
+			*submitRepeat = static_cast<QKeyEvent*>(e.get())->isAutoRepeat();
+		}
+		return base::EventFilterResult::Continue;
+	});
 	_caption->submits(
 	) | rpl::on_next([=](Qt::KeyboardModifiers modifiers) {
+		if (*submitRepeat) {
+			return;
+		}
 		const auto ctrlShiftEnter = modifiers.testFlag(Qt::ShiftModifier)
 			&& (modifiers.testFlag(Qt::ControlModifier)
 				|| modifiers.testFlag(Qt::MetaModifier));
@@ -2780,6 +2818,9 @@ void SendFilesBox::keyPressEvent(QKeyEvent *e) {
 	if (e->matches(QKeySequence::Open)) {
 		openDialogToAddFileToAlbum();
 	} else if (e->key() == Qt::Key_Enter || e->key() == Qt::Key_Return) {
+		if (e->isAutoRepeat()) {
+			return;
+		}
 		const auto modifiers = e->modifiers();
 		const auto ctrl = modifiers.testFlag(Qt::ControlModifier)
 			|| modifiers.testFlag(Qt::MetaModifier);
@@ -2951,25 +2992,38 @@ void SendFilesBox::send(
 	if (!options.price) {
 		options.price = tagPrice();
 	}
-	if (_preparing) {
-		if (_toPeer->isChat() || _toPeer->isMegagroup()) {
-			const auto composer = _composerReplyTo
-				? _composerReplyTo()
-				: SendFilesComposerReply();
-			const auto &ephemeral = _show->session().ephemeralMessages();
-			if (ephemeral.isEphemeralBotReply(_replyTo.messageId)
-				|| (composer.sendReply != _dismissedReplyId
-					&& ephemeral.isEphemeralBotReply(composer.sendReply))) {
-				_whenReadySend = nullptr;
-				showToast(tr::lng_ephemeral_reply_single_message(tr::now));
-				return;
-			} else if (!_replyTo.messageId
-				&& composer.explicitReply
-				&& composer.explicitReply != _dismissedReplyId) {
-				_whenReadySend = nullptr;
-				return;
-			}
+	const auto group = _toPeer->isChat() || _toPeer->isMegagroup();
+	const auto keyboardProtected = _privateKeyboardReplyId
+		&& (_privateKeyboardReplyId != _dismissedReplyId)
+		&& _show->session().data().message(_privateKeyboardReplyId);
+	const auto queryComposer = keyboardProtected || (_preparing && group);
+	const auto composer = (queryComposer && _composerReplyTo)
+		? _composerReplyTo()
+		: SendFilesComposerReply();
+	if (_preparing && group) {
+		const auto &ephemeral = _show->session().ephemeralMessages();
+		if (ephemeral.isEphemeralBotReply(_replyTo.messageId)
+			|| (composer.sendReply != _dismissedReplyId
+				&& ephemeral.isEphemeralBotReply(composer.sendReply))) {
+			_whenReadySend = nullptr;
+			showToast(tr::lng_ephemeral_reply_single_message(tr::now));
+			return;
 		}
+	}
+	const auto explicitInComposer = !_replyTo.messageId
+		&& composer.explicitReply;
+	if (_privateReplyHiding
+		|| (keyboardProtected
+			&& (composer.sendReply != _privateKeyboardReplyId
+				|| explicitInComposer))
+		|| (_preparing
+			&& explicitInComposer
+			&& composer.explicitReply != _dismissedReplyId)) {
+		if (_preparing) {
+			_whenReadySend = nullptr;
+		}
+		return;
+	} else if (_preparing) {
 		const auto privateReply = _cancelQueuedIfPrivateReplyGone
 			&& _show->session().ephemeralMessages().isEphemeralBotReply(
 				_replyTo.messageId);

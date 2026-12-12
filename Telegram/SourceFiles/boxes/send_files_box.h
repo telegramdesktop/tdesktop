@@ -385,7 +385,9 @@ private:
 	rpl::variable<int> _replyHeaderHeight = 0;
 	FullReplyTo _replyTo;
 	FullMsgId _dismissedReplyId;
+	FullMsgId _privateKeyboardReplyId;
 	Fn<SendFilesComposerReply()> _composerReplyTo;
+	bool _privateReplyHiding = false;
 
 	object_ptr<Ui::ScrollArea> _scroll;
 	QPointer<Ui::VerticalLayout> _inner;
