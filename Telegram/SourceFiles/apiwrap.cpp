@@ -2722,7 +2722,14 @@ mtpRequestId ApiWrap::savePreparedDraftToCloud(
 				&& error.type().startsWith(u"FILE_REFERENCE_"_q)
 				&& draft.hasRichMessage()) {
 				refreshFileReference(richDraftOrigin, [=](const auto &) {
-					if (auto refreshedRichMessage = serializeCurrent()) {
+					const auto cloudDraft = history->cloudDraft(
+						topicRootId,
+						monoforumPeerId);
+					auto refreshedRichMessage = (cloudDraft
+						&& (cloudDraft->saveRequestId == response.requestId))
+						? serializeCurrent()
+						: std::nullopt;
+					if (refreshedRichMessage) {
 						const auto newId = repeatRequest(
 							repeatRequest,
 							std::move(*refreshedRichMessage),
