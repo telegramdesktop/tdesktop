@@ -481,7 +481,9 @@ private:
 	void sendRichDraftWithoutFormatting(
 		std::shared_ptr<const Iv::RichPage> page,
 		Api::SendOptions options);
-	void sendVoice(const VoiceToSend &data);
+	void sendVoice(
+		const VoiceToSend &data,
+		std::optional<Api::SendAction> directRetry = std::nullopt);
 	void sendWithTextOverride(
 		TextWithEntities text,
 		Api::SendOptions options,
@@ -606,7 +608,7 @@ private:
 
 	[[nodiscard]] MsgId resolveReplyToTopicRootId();
 	[[nodiscard]] Data::ForumTopic *resolveReplyToTopic();
-	[[nodiscard]] bool canWriteMessage() const;
+	[[nodiscard]] bool canWriteMessage(bool ignoreSearch = false) const;
 	[[nodiscard]] bool hasEnoughLinesForAi() const;
 	[[nodiscard]] bool hasEnoughLinesForExpand() const;
 	[[nodiscard]] bool textExceedsMaxSize() const;

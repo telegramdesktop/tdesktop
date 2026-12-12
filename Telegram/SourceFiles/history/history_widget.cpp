@@ -4387,14 +4387,14 @@ bool HistoryWidget::contentOverlapped(const QRect &globalRect) {
 		|| (_inlineResults && _inlineResults->overlaps(globalRect));
 }
 
-bool HistoryWidget::canWriteMessage() const {
+bool HistoryWidget::canWriteMessage(bool ignoreSearch) const {
 	return _history
 		&& _canSendMessages
 		&& !isBlocked()
 		&& !isJoinChannel()
 		&& !isMuteUnmute()
 		&& !isBotStart()
-		&& !isSearching();
+		&& (ignoreSearch || !isSearching());
 }
 
 void HistoryWidget::updateControlsVisibility() {
@@ -6042,20 +6042,33 @@ Api::SendAction HistoryWidget::prepareSendAction(
 	return result;
 }
 
-void HistoryWidget::sendVoice(const VoiceToSend &data) {
-	if (!canWriteMessage()
+void HistoryWidget::sendVoice(
+		const VoiceToSend &data,
+		std::optional<Api::SendAction> directRetry) {
+	if (!canWriteMessage(directRetry.has_value())
 		|| data.bytes.isEmpty()
 		|| !_history
 		|| (data.outdated && data.outdated())) {
 		return;
 	}
 
+	auto action = directRetry
+		? *directRetry
+		: prepareSendAction(data.options);
+	if (directRetry && !CanSendVoiceTo(action, data.video)) {
+		return;
+	}
 	const auto withPaymentApproved = [=](int approved) {
 		auto copy = data;
 		copy.options.starsApproved = approved;
-		sendVoice(copy);
+		if (!copy.preview.null()) {
+			sendVoice(copy);
+			return;
+		}
+		auto retry = action;
+		retry.options.starsApproved = approved;
+		sendVoice(copy, retry);
 	};
-	auto action = prepareSendAction(data.options);
 	const auto checked = checkSendPayment(
 		1,
 		action.options,
@@ -6078,7 +6091,7 @@ void HistoryWidget::sendVoice(const VoiceToSend &data) {
 		data.videoSource,
 		action);
 	_voiceRecordBar->clearListenState(data.preview);
-	if (_draftHeldByRecording) {
+	if (_draftHeldByRecording && !isSearching()) {
 		applyDraft();
 	}
 }

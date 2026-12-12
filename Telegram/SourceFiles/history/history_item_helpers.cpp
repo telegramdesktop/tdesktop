@@ -82,6 +82,7 @@ void SendDisplacedVoice(
 		const HistoryView::Controls::VoiceToSend &data,
 		Api::SendAction action,
 		int messagesCount,
+		PaidConfirmStyles styles,
 		int starsApproved) {
 	if ((data.outdated && data.outdated())
 		|| !CanSendVoiceTo(action, data.video)) {
@@ -94,13 +95,14 @@ void SendDisplacedVoice(
 		action.options,
 		messagesCount,
 		nullptr,
-		{},
+		styles,
 		PrepareDisplacedVoiceSend(
 			payment,
 			show,
 			data,
 			action,
-			messagesCount));
+			messagesCount,
+			styles));
 	if (!checked) {
 		return;
 	}
@@ -668,7 +670,8 @@ Fn<void(int)> PrepareDisplacedVoiceSend(
 		std::shared_ptr<Main::SessionShow> show,
 		const HistoryView::Controls::VoiceToSend &data,
 		const Api::SendAction &action,
-		int messagesCount) {
+		int messagesCount,
+		PaidConfirmStyles styles) {
 	if (!data.preview.null()) {
 		return nullptr;
 	}
@@ -679,6 +682,7 @@ Fn<void(int)> PrepareDisplacedVoiceSend(
 			data,
 			action,
 			messagesCount,
+			styles,
 			starsApproved);
 	};
 }

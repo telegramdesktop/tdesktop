@@ -269,7 +269,8 @@ private:
 	std::shared_ptr<Main::SessionShow> show,
 	const HistoryView::Controls::VoiceToSend &data,
 	const Api::SendAction &action,
-	int messagesCount);
+	int messagesCount,
+	PaidConfirmStyles styles = {});
 
 [[nodiscard]] Data::SendErrorWithThread GetErrorForSending(
 	const std::vector<not_null<Data::Thread*>> &threads,
