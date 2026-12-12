@@ -883,8 +883,11 @@ void AuctionBidBox(not_null<GenericBox*> box, AuctionBidBoxArgs &&args) {
 		state->placing = true;
 		const auto was = (current.my.bid > 0);
 		const auto perRound = current.gift->auctionGiftsPerRound;
+		const auto weak = base::make_weak(box);
 		const auto done = [=](Payments::CheckoutResult result) {
-			state->placing = false;
+			if (weak) {
+				state->placing = false;
+			}
 			if (result == Payments::CheckoutResult::Paid) {
 				show->showToast({
 					.title = (was

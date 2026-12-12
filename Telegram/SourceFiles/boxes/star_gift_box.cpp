@@ -1227,9 +1227,9 @@ void SendStarsFormRequest(
 		MTPInputInvoice invoice,
 		Fn<void(Payments::CheckoutResult, const MTPUpdates *)> done) {
 	using BalanceResult = Settings::SmallBalanceResult;
-	const auto session = &show->session();
 	if (result == BalanceResult::Success
 		|| result == BalanceResult::Already) {
+		const auto session = &show->session();
 		session->api().request(MTPpayments_SendStarsForm(
 			MTP_long(formId),
 			invoice
@@ -4702,10 +4702,10 @@ void DefaultGiftHandler(
 		if (ShowTransferGiftLater(window->uiShow(), unique)) {
 			return;
 		}
-		const auto done = [=] {
+		const auto done = crl::guard(window, [=] {
 			window->session().credits().load(true);
 			window->showPeerHistory(peer);
-		};
+		});
 		if (state->transferRequested == unique) {
 			return;
 		}
