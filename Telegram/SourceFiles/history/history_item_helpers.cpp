@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_helpers.h"
 
 #include "api/api_reactions_notify_settings.h"
+#include "api/api_sending.h"
 #include "api/api_text_entities.h"
 #include "apiwrap.h"
 #include "base/unixtime.h"
@@ -52,6 +53,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_account.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/boxes/emoji_stake_box.h" // InsufficientTonBox
+#include "ui/chat/attach/attach_prepare.h"
 #include "ui/controls/ton_common.h"
 #include "ui/text/format_values.h"
 #include "ui/toast/toast.h"
@@ -867,6 +869,19 @@ bool CanRetryPaidMedia(
 	return (current == original)
 		&& !session->ephemeralMessages().isEphemeralBotReply(
 			original.messageId);
+}
+
+bool IsEphemeralCommandFile(
+		not_null<History*> history,
+		const Ui::PreparedBundle &bundle,
+		const Api::SendOptions &options) {
+	return (bundle.totalCount == 1)
+		&& !options.scheduled
+		&& history->session().ephemeralMessages().hasEphemeralCommand(
+			history->peer,
+			Api::PrepareConfirmedFileCaption(
+				history,
+				bundle.groups.front().list.files.front().caption).text);
 }
 
 void ConfirmDeleteSelectedEphemeral(

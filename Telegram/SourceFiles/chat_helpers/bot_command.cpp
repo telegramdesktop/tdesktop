@@ -7,12 +7,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "chat_helpers/bot_command.h"
 
+#include "data/components/ephemeral_messages.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "history/history_item.h"
+#include "main/main_session.h"
 
 namespace Bot {
 
@@ -44,6 +46,27 @@ QString WrapCommandInChat(
 	return ((command.indexOf('@') < 2) && (botStatus != Data::BotStatus::NoBots))
 		? command + '@' + bot->username()
 		: command;
+}
+
+bool CanRetryPaidCommand(
+		const SendCommandRequest &request,
+		const QString &toSend) {
+	const auto peer = request.peer;
+	if (request.replyTo
+		|| !request.context
+		|| !(peer->isChat() || peer->isMegagroup())) {
+		return true;
+	} else if (!peer->owner().message(request.context)) {
+		return false;
+	}
+	const auto text = WrapCommandInChat(
+		peer,
+		request.command,
+		request.context);
+	return ((toSend == request.command) || (text == toSend))
+		&& !peer->session().ephemeralMessages().hasEphemeralCommand(
+			peer,
+			text);
 }
 
 } // namespace Bot

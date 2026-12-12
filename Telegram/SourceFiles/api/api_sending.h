@@ -63,6 +63,10 @@ void FillMessagePostFlags(
 	SendAction &action,
 	int &starsPaid);
 
+[[nodiscard]] TextWithEntities PrepareConfirmedFileCaption(
+	not_null<History*> history,
+	const TextWithTags &caption);
+
 void SendConfirmedFile(
 	not_null<Main::Session*> session,
 	const std::shared_ptr<FilePrepareResult> &file);

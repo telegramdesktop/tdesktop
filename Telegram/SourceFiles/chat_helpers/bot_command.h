@@ -28,4 +28,8 @@ struct SendCommandRequest {
 	const QString &command,
 	not_null<UserData*> bot);
 
+[[nodiscard]] bool CanRetryPaidCommand(
+	const SendCommandRequest &request,
+	const QString &toSend);
+
 } // namespace Bot

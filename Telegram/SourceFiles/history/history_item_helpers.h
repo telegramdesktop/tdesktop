@@ -43,6 +43,7 @@ class SessionShow;
 
 namespace Ui {
 class BoxContent;
+struct PreparedBundle;
 } // namespace Ui
 
 namespace Window {
@@ -171,6 +172,10 @@ void StripEphemeralReply(
 	not_null<Main::Session*> session,
 	const FullReplyTo &original,
 	const FullReplyTo &current);
+[[nodiscard]] bool IsEphemeralCommandFile(
+	not_null<History*> history,
+	const Ui::PreparedBundle &bundle,
+	const Api::SendOptions &options);
 void ConfirmDeleteSelectedEphemeral(
 	std::shared_ptr<ChatHelpers::Show> show,
 	std::vector<not_null<HistoryItem*>> items,

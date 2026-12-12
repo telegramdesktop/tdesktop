@@ -2283,7 +2283,11 @@ void ChatWidget::sendingFilesConfirmed(
 	if (options.skipComposerCleanup) {
 		action.options.sendAs = options.sendAs;
 	}
-	if (!ephemeralReply) {
+	const auto ephemeralCaption = IsEphemeralCommandFile(
+		_history,
+		*bundle,
+		options);
+	if (!ephemeralReply && !ephemeralCaption) {
 		const auto withPaymentApproved = [=](int approved) {
 			auto copy = options;
 			copy.starsApproved = approved;
@@ -2664,13 +2668,19 @@ void ChatWidget::supportShareContact(Support::Contact contact) {
 
 void ChatWidget::sendRichDraft(
 		std::shared_ptr<const Iv::RichPage> page,
-		Api::SendOptions options) {
+		Api::SendOptions options,
+		std::optional<TextWithEntities> summary) {
 	if (!page) {
 		return;
 	}
 	const auto reply = replyTo();
-	const auto ephemeral = session().ephemeralMessages()
-		.isEphemeralBotReply(reply.messageId);
+	if (!summary) {
+		summary = Iv::FlattenRichPageSummary(page);
+	}
+	const auto ephemeral = session().ephemeralMessages().wouldSendMedia(
+		_peer,
+		reply,
+		summary->text);
 	if (ephemeral && options.scheduled) {
 		controller()->showToast(tr::lng_ephemeral_cant_schedule(tr::now));
 		return;
@@ -2736,7 +2746,7 @@ void ChatWidget::sendRichDraft(
 			if (CanRetryPaidMedia(&session(), reply, replyTo())) {
 				auto copy = options;
 				copy.starsApproved = approved;
-				sendRichDraft(page, copy);
+				sendRichDraft(page, copy, summary);
 			}
 		};
 		const auto checked = checkSendPayment(
@@ -2753,6 +2763,7 @@ void ChatWidget::sendRichDraft(
 
 	session().api().sendRichMessage(
 		page,
+		*summary,
 		*serialized.value,
 		action);
 
@@ -5974,9 +5985,10 @@ void ChatWidget::sendBotCommand(
 			&& (mode() != Mode::History)
 			&& (_peer->isChat() || _peer->isMegagroup());
 		const auto withPaymentApproved = [=, request = request](int approved) {
-			if (groupReplyFromComposer
-				&& (replyTo() != message.action.replyTo
-					|| session().ephemeralMessages().wouldSend(message))) {
+			if ((groupReplyFromComposer
+					&& (replyTo() != message.action.replyTo
+						|| session().ephemeralMessages().wouldSend(message)))
+				|| !Bot::CanRetryPaidCommand(request, toSend)) {
 				return;
 			}
 			auto copy = options;

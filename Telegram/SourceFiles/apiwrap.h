@@ -458,6 +458,7 @@ public:
 		ReopenRefused reopenRefused = nullptr);
 	void sendRichMessage(
 		std::shared_ptr<const Iv::RichPage> page,
+		const TextWithEntities &summary,
 		const MTPInputRichMessage &richMessage,
 		SendAction action);
 	void sendMessage(

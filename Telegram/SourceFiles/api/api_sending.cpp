@@ -1019,6 +1019,21 @@ MTPmessages_SendMedia::Flags PrepareSendMedia(
 	return sendFlags;
 }
 
+TextWithEntities PrepareConfirmedFileCaption(
+		not_null<History*> history,
+		const TextWithTags &caption) {
+	auto result = TextWithEntities{
+		caption.text,
+		TextUtilities::ConvertTextTagsToEntities(caption.tags)
+	};
+	const auto prepareFlags = Ui::ItemTextOptions(
+		history,
+		history->session().user()).flags;
+	TextUtilities::PrepareForSending(result, prepareFlags);
+	TextUtilities::Trim(result);
+	return result;
+}
+
 namespace {
 
 struct ConfirmedLocalFile {
@@ -1033,22 +1048,6 @@ struct ConfirmedLocalFile {
 	HistoryItem *itemToEdit = nullptr;
 	int starsPaid = 0;
 };
-
-[[nodiscard]] TextWithEntities PrepareConfirmedFileCaption(
-		not_null<History*> history,
-		not_null<Main::Session*> session,
-		const std::shared_ptr<FilePrepareResult> &file) {
-	auto caption = TextWithEntities{
-		file->caption.text,
-		TextUtilities::ConvertTextTagsToEntities(file->caption.tags)
-	};
-	const auto prepareFlags = Ui::ItemTextOptions(
-		history,
-		session->user()).flags;
-	TextUtilities::PrepareForSending(caption, prepareFlags);
-	TextUtilities::Trim(caption);
-	return caption;
-}
 
 [[nodiscard]] MessageFlags PrepareConfirmedFileFlags(
 		not_null<Main::Session*> session,
@@ -1216,7 +1215,7 @@ struct ConfirmedLocalFile {
 	action.generateLocal = true;
 	action.replaceMediaOf = file->to.replaceMediaOf;
 
-	auto caption = PrepareConfirmedFileCaption(history, session, file);
+	auto caption = PrepareConfirmedFileCaption(history, file->caption);
 	const auto flags = PrepareConfirmedFileFlags(
 		session,
 		action,

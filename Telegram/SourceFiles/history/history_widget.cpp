@@ -6270,13 +6270,19 @@ void HistoryWidget::send(Api::SendOptions options, bool withAiStyle) {
 
 void HistoryWidget::sendRichDraft(
 		std::shared_ptr<const Iv::RichPage> page,
-		Api::SendOptions options) {
+		Api::SendOptions options,
+		std::optional<TextWithEntities> summary) {
 	if (!page) {
 		return;
 	}
 	const auto reply = replyTo();
-	const auto ephemeral = session().ephemeralMessages()
-		.isEphemeralBotReply(reply.messageId);
+	if (!summary) {
+		summary = Iv::FlattenRichPageSummary(page);
+	}
+	const auto ephemeral = session().ephemeralMessages().wouldSendMedia(
+		_peer,
+		reply,
+		summary->text);
 	if (ephemeral && options.scheduled) {
 		controller()->showToast(tr::lng_ephemeral_cant_schedule(tr::now));
 		return;
@@ -6316,7 +6322,7 @@ void HistoryWidget::sendRichDraft(
 			if (CanRetryPaidMedia(&session(), reply, replyTo())) {
 				auto copy = options;
 				copy.starsApproved = approved;
-				sendRichDraft(page, copy);
+				sendRichDraft(page, copy, summary);
 			}
 		});
 	}
@@ -6346,6 +6352,7 @@ void HistoryWidget::sendRichDraft(
 
 	session().api().sendRichMessage(
 		page,
+		*summary,
 		*serialized.value,
 		action);
 
@@ -7128,6 +7135,9 @@ void HistoryWidget::sendBotCommand(
 	}
 	if (!ephemeral) {
 		const auto withPaymentApproved = [=](int approved) {
+			if (!Bot::CanRetryPaidCommand(request, toSend)) {
+				return;
+			}
 			auto copy = options;
 			copy.starsApproved = approved;
 			sendBotCommand(request, copy);
@@ -8575,7 +8585,11 @@ void HistoryWidget::sendingFilesConfirmed(
 		action.options.sendAs = options.sendAs;
 	}
 
-	if (!ephemeralReply) {
+	const auto ephemeralCaption = IsEphemeralCommandFile(
+		_history,
+		*bundle,
+		options);
+	if (!ephemeralReply && !ephemeralCaption) {
 		const auto withPaymentApproved = [=](int approved) {
 			auto copy = options;
 			copy.starsApproved = approved;

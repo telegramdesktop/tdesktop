@@ -399,7 +399,8 @@ private:
 	void sendReplyToForward(Api::SendOptions options);
 	void sendRichDraft(
 		std::shared_ptr<const Iv::RichPage> page,
-		Api::SendOptions options);
+		Api::SendOptions options,
+		std::optional<TextWithEntities> summary = std::nullopt);
 	void sendRichDraftWithoutFormatting(
 		std::shared_ptr<const Iv::RichPage> page,
 		Api::SendOptions options);

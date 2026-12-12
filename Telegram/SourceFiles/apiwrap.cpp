@@ -4777,6 +4777,7 @@ void ApiWrap::sendShortcutMessages(
 
 void ApiWrap::sendRichMessage(
 		std::shared_ptr<const Iv::RichPage> page,
+		const TextWithEntities &summary,
 		const MTPInputRichMessage &richMessage,
 		SendAction action) {
 	Expects(page != nullptr);
@@ -4788,7 +4789,7 @@ void ApiWrap::sendRichMessage(
 		&& _session->ephemeralMessages().wouldSendMedia(
 			peer,
 			action.replyTo,
-			Iv::FlattenRichPageSummary(page).text);
+			summary.text);
 	if (!ephemeral) {
 		StripEphemeralReply(_session, action.replyTo);
 	}
@@ -4824,7 +4825,7 @@ void ApiWrap::sendRichMessage(
 		.effectId = action.options.effectId,
 		.suggest = HistoryMessageSuggestInfo(action.options),
 	}, TextWithEntities(), MTP_messageMediaEmpty());
-	item->applyLocalRichPage(std::move(page));
+	item->applyLocalRichPage(std::move(page), summary);
 
 	sendRichMessage(item, richMessage, action);
 
