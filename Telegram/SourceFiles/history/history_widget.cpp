@@ -1250,6 +1250,7 @@ HistoryWidget::HistoryWidget(
 		} else {
 			fastShowAtEnd(action.history);
 			if (!_justMarkingAsRead
+				&& !action.options.skipComposerCleanup
 				&& !action.replyTo.storyId
 				&& cancelReplyOrSuggest(lastKeyboardUsed)
 				&& !action.clearDraft) {
@@ -6058,7 +6059,13 @@ void HistoryWidget::sendVoice(const VoiceToSend &data) {
 	const auto checked = checkSendPayment(
 		1,
 		action.options,
-		withPaymentApproved);
+		withPaymentApproved,
+		PrepareDisplacedVoiceSend(
+			&_sendPayment,
+			controller()->uiShow(),
+			data,
+			action,
+			1));
 	if (!checked) {
 		return;
 	}
@@ -6684,14 +6691,17 @@ FullMsgId HistoryWidget::cornerButtonsCurrentId() {
 bool HistoryWidget::checkSendPayment(
 		int messagesCount,
 		Api::SendOptions options,
-		Fn<void(int)> withPaymentApproved) {
+		Fn<void(int)> withPaymentApproved,
+		Fn<void(int)> resendDisplaced) {
 	return _peer
 		&& _sendPayment.check(
 			controller(),
 			_peer,
 			options,
 			messagesCount,
-			std::move(withPaymentApproved));
+			std::move(withPaymentApproved),
+			{},
+			std::move(resendDisplaced));
 }
 
 void HistoryWidget::checkSuggestToGigagroup() {

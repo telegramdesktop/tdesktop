@@ -34,6 +34,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_stories.h"
 #include "data/data_user.h"
+#include "history/view/controls/compose_controls_common.h"
 #include "history/view/controls/history_view_suggest_options.h"
 #include "history/history.h"
 #include "history/history_item.h"
@@ -73,6 +74,44 @@ bool PeerCallKnown(not_null<PeerData*> peer) {
 		return !(channel->flags() & ChannelDataFlag::CallActive);
 	}
 	return true;
+}
+
+void SendDisplacedVoice(
+		not_null<SendPaymentHelper*> payment,
+		std::shared_ptr<Main::SessionShow> show,
+		const HistoryView::Controls::VoiceToSend &data,
+		Api::SendAction action,
+		int messagesCount,
+		int starsApproved) {
+	if ((data.outdated && data.outdated())
+		|| !CanSendVoiceTo(action, data.video)) {
+		return;
+	}
+	action.options.starsApproved = starsApproved;
+	const auto checked = payment->check(
+		show,
+		action.history->peer,
+		action.options,
+		messagesCount,
+		nullptr,
+		{},
+		PrepareDisplacedVoiceSend(
+			payment,
+			show,
+			data,
+			action,
+			messagesCount));
+	if (!checked) {
+		return;
+	}
+	action.options.skipComposerCleanup = true;
+	action.history->session().api().sendVoiceMessage(
+		data.bytes,
+		data.waveform,
+		data.duration,
+		data.video,
+		data.videoSource,
+		action);
 }
 
 } // namespace
@@ -447,14 +486,16 @@ bool SendPaymentHelper::check(
 		Api::SendOptions options,
 		int messagesCount,
 		Fn<void(int)> resend,
-		PaidConfirmStyles styles) {
+		PaidConfirmStyles styles,
+		Fn<void(int)> resendDisplaced) {
 	return check(
 		navigation->uiShow(),
 		peer,
 		options,
 		messagesCount,
 		std::move(resend),
-		styles);
+		styles,
+		std::move(resendDisplaced));
 }
 
 bool SendPaymentHelper::check(
@@ -463,8 +504,19 @@ bool SendPaymentHelper::check(
 		Api::SendOptions options,
 		int messagesCount,
 		Fn<void(int)> resend,
-		PaidConfirmStyles styles) {
-	clear();
+		PaidConfirmStyles styles,
+		Fn<void(int)> resendDisplaced) {
+	const auto retained = !resend;
+	if (retained) {
+		resend = std::move(resendDisplaced);
+	} else {
+		if (_resendDisplaced) {
+			_displaced.push_back(base::take(_resendDisplaced));
+			displacedLifetime().add(std::move(_lifetime));
+		}
+		_lifetime.destroy();
+		_resend = nullptr;
+	}
 
 	const auto admin = peer->amMonoforumAdmin();
 	const auto suggest = options.suggest;
@@ -478,7 +530,15 @@ bool SendPaymentHelper::check(
 	const auto details = ComputePaymentDetails(peer, messagesCount);
 	const auto suggestDetails = SuggestPaymentDataReady(peer, suggest);
 	if (!details || !suggestDetails) {
-		_resend = [=] { resend(starsApproved); };
+		if (retained) {
+			_displaced.push_back([=] { resend(starsApproved); });
+		} else {
+			_resend = [=] { resend(starsApproved); };
+			if (resendDisplaced) {
+				_resendDisplaced = [=] { resendDisplaced(starsApproved); };
+			}
+		}
+		auto &lifetime = retained ? displacedLifetime() : _lifetime;
 
 		if ((!details || !suggest.ton)
 			&& !peer->session().credits().loaded()) {
@@ -486,10 +546,8 @@ bool SendPaymentHelper::check(
 			) | rpl::filter(
 				rpl::mappers::_1
 			) | rpl::take(1) | rpl::on_next([=] {
-				if (const auto callback = base::take(_resend)) {
-					callback();
-				}
-			}, _lifetime);
+				resendWaiting();
+			}, lifetime);
 		}
 
 		if ((!suggestDetails && suggest.ton)
@@ -498,20 +556,16 @@ bool SendPaymentHelper::check(
 			) | rpl::filter(
 				rpl::mappers::_1
 			) | rpl::take(1) | rpl::on_next([=] {
-				if (const auto callback = base::take(_resend)) {
-					callback();
-				}
-			}, _lifetime);
+				resendWaiting();
+			}, lifetime);
 		}
 
 		peer->session().changes().peerUpdates(
 			peer,
 			Data::PeerUpdate::Flag::FullInfo
 		) | rpl::on_next([=] {
-			if (const auto callback = base::take(_resend)) {
-				callback();
-			}
-		}, _lifetime);
+			resendWaiting();
+		}, lifetime);
 
 		return false;
 	} else if (const auto stars = details->stars; stars > starsApproved) {
@@ -554,6 +608,79 @@ bool SendPaymentHelper::check(
 void SendPaymentHelper::clear() {
 	_lifetime.destroy();
 	_resend = nullptr;
+	_resendDisplaced = nullptr;
+	_displaced.clear();
+	_displacedLifetime = nullptr;
+}
+
+void SendPaymentHelper::resendWaiting() {
+	_lifetime.destroy();
+	_resendDisplaced = nullptr;
+	const auto resend = base::take(_resend);
+	if (_displaced.empty()) {
+		if (resend) {
+			resend();
+		}
+		return;
+	}
+	_displacedLifetime->destroy();
+	const auto displaced = base::take(_displaced);
+	const auto alive = std::weak_ptr<rpl::lifetime>(_displacedLifetime);
+	for (const auto &callback : displaced) {
+		callback();
+		if (alive.expired()) {
+			return;
+		}
+	}
+	if (resend) {
+		resend();
+	}
+}
+
+rpl::lifetime &SendPaymentHelper::displacedLifetime() {
+	if (!_displacedLifetime) {
+		_displacedLifetime = std::make_shared<rpl::lifetime>();
+	}
+	return *_displacedLifetime;
+}
+
+bool CanSendVoiceTo(const Api::SendAction &action, bool video) {
+	const auto history = action.history;
+	const auto replyTo = action.replyTo.messageId
+		? history->owner().message(action.replyTo.messageId)
+		: nullptr;
+	const auto topicRootId = action.replyTo.topicRootId
+		? action.replyTo.topicRootId
+		: replyTo
+		? replyTo->topicRootId()
+		: Data::ForumTopic::kGeneralId;
+	const auto topic = history->peer->forumTopicFor(topicRootId);
+	const auto right = video
+		? ChatRestriction::SendVideoMessages
+		: ChatRestriction::SendVoiceMessages;
+	return topic
+		? Data::CanSend(topic, right)
+		: Data::CanSend(history->peer, right);
+}
+
+Fn<void(int)> PrepareDisplacedVoiceSend(
+		not_null<SendPaymentHelper*> payment,
+		std::shared_ptr<Main::SessionShow> show,
+		const HistoryView::Controls::VoiceToSend &data,
+		const Api::SendAction &action,
+		int messagesCount) {
+	if (!data.preview.null()) {
+		return nullptr;
+	}
+	return [=](int starsApproved) {
+		SendDisplacedVoice(
+			payment,
+			show,
+			data,
+			action,
+			messagesCount,
+			starsApproved);
+	};
 }
 
 void RequestDependentMessageItem(

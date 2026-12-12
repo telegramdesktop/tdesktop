@@ -769,7 +769,8 @@ ChatWidget::ChatWidget(
 					== _composeControls->draftReplyingToMessage().messageId);
 			auto cancelledReply = false;
 			auto cancelledSuggest = false;
-			if (action.options.scheduled || !_justMarkingAsRead) {
+			if (!action.options.skipComposerCleanup
+				&& (action.options.scheduled || !_justMarkingAsRead)) {
 				if (replyMatches || lastKeyboardUsed) {
 					cancelledReply = cancelReply(lastKeyboardUsed);
 				}
@@ -2217,13 +2218,16 @@ bool ChatWidget::confirmSendingFiles(
 bool ChatWidget::checkSendPayment(
 		int messagesCount,
 		Api::SendOptions options,
-		Fn<void(int)> withPaymentApproved) {
+		Fn<void(int)> withPaymentApproved,
+		Fn<void(int)> resendDisplaced) {
 	return _sendPayment.check(
 		controller(),
 		_peer,
 		options,
 		messagesCount,
-		crl::guard(this, std::move(withPaymentApproved)));
+		crl::guard(this, std::move(withPaymentApproved)),
+		{},
+		std::move(resendDisplaced));
 }
 
 void ChatWidget::sendingFilesConfirmed(
@@ -2476,7 +2480,13 @@ void ChatWidget::sendVoice(const ComposeControls::VoiceToSend &data) {
 	const auto checked = checkSendPayment(
 		1,
 		action.options,
-		withPaymentApproved);
+		withPaymentApproved,
+		PrepareDisplacedVoiceSend(
+			&_sendPayment,
+			controller()->uiShow(),
+			data,
+			action,
+			1));
 	if (!checked) {
 		return;
 	}
