@@ -38,6 +38,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "history/history_drag_area.h"
 #include "history/history_item.h"
+#include "history/history_item_components.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
@@ -1299,7 +1300,7 @@ void EditCaptionBox::applyChanges() {
 	}
 }
 
-void EditCaptionBox::save() {
+void EditCaptionBox::save(int starsApproved) {
 	if (_saveRequestId) {
 		return;
 	}
@@ -1334,6 +1335,19 @@ void EditCaptionBox::save() {
 			_error = tr::lng_edit_media_album_error(tr::now);
 			update();
 			return;
+		}
+		options.starsApproved = starsApproved;
+		if (item->computeSuggestionActions()
+				== SuggestionActions::AcceptAndDecline) {
+			const auto checked = _sendPayment.check(
+				_controller,
+				item->history()->peer,
+				options,
+				1,
+				crl::guard(this, [=](int approved) { save(approved); }));
+			if (!checked) {
+				return;
+			}
 		}
 		auto action = Api::SendAction(item->history(), options);
 		action.replaceMediaOf = item->fullId().msg;
