@@ -10284,6 +10284,34 @@ class ProjectBranchTest(unittest.TestCase):
 		self.assertEqual(git(second, "branch", "--show-current"), "alpha")
 		self.assertEqual(self.shared_tip("alpha"), rewritten)
 
+	def test_switch_resets_a_local_branch_whose_work_landed_under_new_hashes(self):
+		first = self.clone("first")
+		second = self.clone("second")
+		slot = self.switch_slot()
+		commit_task(second, TASK_A, "first.txt")
+		local = git(second, "rev-parse", "HEAD")
+		git(second, "switch", "--quiet", "--no-track", "-c", "alpha", "private/alpha")
+		git(first, "commit", "--quiet", "--allow-empty", "-m", "Advance alpha")
+		git(first, "push", "--quiet", "private", "HEAD:refs/heads/alpha")
+		git(first, "reset", "--quiet", "--hard", "HEAD^")
+		write_file(first, "rewritten.txt", "rewritten\n")
+		git(first, "add", "rewritten.txt")
+		git(first, "commit", "--quiet", "-m", "Rewrite the project")
+		commit_task(first, TASK_A, "first.txt")
+		git(first, "push", "--quiet", "private", f"HEAD:refs/heads/{PROJECT}")
+		git(second, "fetch", "--quiet", "private")
+		git(
+			second, "reflog", "expire", "--expire=now", "--expire-unreachable=now",
+			"--all",
+		)
+
+		result = self.switch(second, slot, PROJECT)
+		self.assertTrue(result["reset"])
+		self.assertEqual(result["replayed"], 0)
+		self.assertFalse(result["pushed"])
+		self.assertEqual(git(second, "rev-parse", "HEAD"), self.shared_tip())
+		self.assertNotEqual(self.shared_tip(), local)
+
 	def test_switch_keeps_submodule_commits_of_other_branches_off_their_remotes(self):
 		first = self.clone("first")
 		slot = self.switch_slot()

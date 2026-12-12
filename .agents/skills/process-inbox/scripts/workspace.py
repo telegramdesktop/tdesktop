@@ -3293,7 +3293,9 @@ def local_branch_work(source, revision, onto, refs):
 	branch's own first and then the base it was created from, as their reflogs
 	record it, so a remote branch rewritten or rewound since then does not
 	bring its old commits back as local work. Without such a record the local
-	commits are known only when onto is an ancestor of revision.
+	commits are known only when onto is an ancestor of revision, and there are
+	none when onto already carries every one of them, as absorbed_branch
+	tests.
 	"""
 	fork = None
 	for ref in refs:
@@ -3304,6 +3306,8 @@ def local_branch_work(source, revision, onto, refs):
 			break
 	if fork is None:
 		if not is_ancestor(source, onto, revision):
+			if absorbed_branch(source, onto, revision, None, None):
+				return []
 			raise WorkspaceError(
 				f"Cannot tell which commits of {revision} are local: no reflog of "
 				+ " or ".join(refs)
