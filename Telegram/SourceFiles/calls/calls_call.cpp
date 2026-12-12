@@ -562,13 +562,13 @@ rpl::producer<Webrtc::DeviceResolvedId> Call::captureMuteDeviceId() {
 
 void Call::setMuted(bool mute) {
 	_muted = mute;
-	if (_instance) {
+	if (_screenWithAudio && _screenAudioControl) {
+		_screenAudioControl->setMicrophoneMuted(mute);
+		if (_instance) {
+			_instance->setMuteMicrophone(false);
+		}
+	} else if (_instance) {
 		_instance->setMuteMicrophone(mute);
-	}
-	if (mute) {
-		stopScreenAudio();
-	} else if (!_systemAudioCapture) {
-		startScreenAudio();
 	}
 }
 
@@ -1267,10 +1267,16 @@ void Call::createAndStartController(const MTPDphoneCall &call) {
 				sendSignalingData(bytes);
 			});
 		},
-		.createAudioDeviceModule = Webrtc::AudioDeviceModuleCreator(
-			saveSetDeviceIdCallback),
 		.opusDnnWeights = Core::App().calls().readVoipModel(),
 	};
+
+	_screenAudioControl = std::make_shared<Webrtc::MixingAudioControl>();
+	_screenAudioControl->setMicrophoneMuted(
+		_muted.current() && _screenWithAudio);
+	descriptor.createAudioDeviceModule
+		= Webrtc::MixingAudioDeviceModuleCreator(
+			Webrtc::AudioDeviceModuleCreator(saveSetDeviceIdCallback),
+			_screenAudioControl);
 	if (Logs::DebugEnabled()) {
 		const auto callLogFolder = cWorkingDir() + u"DebugLogs"_q;
 		const auto callLogPath = callLogFolder + u"/last_call_log.txt"_q;
@@ -1318,8 +1324,10 @@ void Call::createAndStartController(const MTPDphoneCall &call) {
 	}
 
 	const auto raw = _instance.get();
-	if (_muted.current()) {
-		raw->setMuteMicrophone(_muted.current());
+	const auto muteAtEngine = _muted.current()
+		&& !(_screenWithAudio && _screenAudioControl);
+	if (muteAtEngine) {
+		raw->setMuteMicrophone(true);
 	}
 
 	raw->setIncomingVideoOutput(_videoIncoming->sink());
@@ -1569,15 +1577,15 @@ void Call::toggleScreenSharing(
 		}
 		_videoCaptureDeviceId = QString();
 		_videoCaptureIsScreencast = false;
-		_screenWithAudio = false;
 		stopScreenAudio();
+		_screenWithAudio = false;
 		return;
 	} else if (screenSharingDeviceId() == *uniqueId
 		&& _screenWithAudio == withAudio) {
 		return;
 	}
-	_screenWithAudio = false;
 	stopScreenAudio();
+	_screenWithAudio = false;
 	toggleCameraSharing(false);
 	_videoCaptureIsScreencast = true;
 	_videoCaptureDeviceId = *uniqueId;
@@ -1601,12 +1609,17 @@ void Call::toggleScreenSharing(
 		});
 	});
 	_screenWithAudio = withAudio;
+	if (_screenAudioControl && withAudio && _muted.current()) {
+		_screenAudioControl->setMicrophoneMuted(true);
+		if (_instance) {
+			_instance->setMuteMicrophone(false);
+		}
+	}
 	startScreenAudio();
 }
 
 void Call::startScreenAudio() {
 	if (!_screenWithAudio
-		|| muted()
 		|| !Webrtc::SystemAudioCaptureSupported()) {
 		return;
 	}
@@ -1633,6 +1646,12 @@ void Call::startScreenAudio() {
 
 void Call::stopScreenAudio() {
 	++_screenGeneration;
+	if (_screenWithAudio && _screenAudioControl) {
+		_screenAudioControl->setMicrophoneMuted(false);
+		if (_muted.current() && _instance) {
+			_instance->setMuteMicrophone(true);
+		}
+	}
 	if (const auto capture = base::take(_systemAudioCapture)) {
 		capture->stop();
 		if (_instance) {
@@ -1791,6 +1810,7 @@ void Call::handleControllerError(const QString &error) {
 }
 
 void Call::destroyController() {
+	_screenAudioControl = nullptr;
 	_instanceLifetime.destroy();
 	Core::App().mediaDevices().setCaptureMuteTracker(this, false);
 	_screenWithAudio = false;
