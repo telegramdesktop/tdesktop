@@ -2984,8 +2984,11 @@ void ChatWidget::edit(
 					albumOrder);
 			}
 		};
+		const auto messagesCount = hasMediaWithCaption
+			? 1
+			: (1 + int(_composeControls->forwardItems().size()));
 		const auto checked = checkSendPayment(
-			1 + int(_composeControls->forwardItems().size()),
+			messagesCount,
 			options,
 			withPaymentApproved);
 		if (!checked) {

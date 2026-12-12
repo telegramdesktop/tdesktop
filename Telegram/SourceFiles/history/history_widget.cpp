@@ -5922,8 +5922,11 @@ void HistoryWidget::saveEditMessage(Api::SendOptions options) {
 			copy.starsApproved = approved;
 			saveEditMessage(copy);
 		};
+		const auto messagesCount = hasMediaWithCaption
+			? 1
+			: (1 + int(_forwardPanel->items().size()));
 		const auto checked = checkSendPayment(
-			1 + int(_forwardPanel->items().size()),
+			messagesCount,
 			options,
 			withPaymentApproved);
 		if (!checked) {
