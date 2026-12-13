@@ -2269,6 +2269,11 @@ struct TranscodeAttempt {
 		&& ((videoCodecId == AV_CODEC_ID_H264)
 			|| (videoCodecId == AV_CODEC_ID_HEVC));
 
+	// The stream duration does not count the delay before the first picture.
+	const auto delayedRoundSend
+		= (source.mode == VideoSource::Mode::RoundVideoSend)
+		&& (inVideoStream->start_time > 0);
+
 	auto decoder = CodecPointer();
 	if (!copyVideo) {
 		decoder = MakeCodecPointer({
@@ -2696,11 +2701,11 @@ struct TranscodeAttempt {
 			if (reachedEnd) {
 				continue;
 			} else if (copyVideo) {
-				if (roundVideo
+				if ((roundVideo || delayedRoundSend)
 					&& till
 					&& (PtsToTime(packet->pts, inVideoStream->time_base)
 						>= till)) {
-					reachedEnd = true;
+					reachedEnd = roundVideo;
 					continue;
 				}
 				av_packet_rescale_ts(
