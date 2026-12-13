@@ -328,7 +328,6 @@ public:
 		selectedSecretChatsProtection() const;
 	[[nodiscard]] bool chooseSecretChatsProtection(
 		details::SecretChatMasterMode mode);
-	[[nodiscard]] std::optional<qint64> computeSecretChatHintUntil();
 	void retrySecretChatMaster();
 	[[nodiscard]] bool resetIncompatibleSecretChats();
 	[[nodiscard]] bool secretChatDatabaseVersionUnsupported() const {

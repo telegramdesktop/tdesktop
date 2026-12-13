@@ -41,55 +41,6 @@ details::SecretChatLogLocation SecretChatPayloadLocation(
 	};
 }
 
-std::optional<qint64> Account::computeSecretChatHintUntil() {
-	if (!_secretChatMaster || _secretChatsIndexUnreadable) {
-		return std::nullopt;
-	}
-	const auto mode = _secretChatMaster->mode();
-	if (mode == details::SecretChatMasterMode::Locked) {
-		return std::nullopt;
-	} else if (mode != details::SecretChatMasterMode::Passcode) {
-		return 0;
-	}
-	auto latest = TimeId(0);
-	for (const auto id : secretChatsIds()) {
-		for (const auto filter : { Database::HeadFilter::Inbound,
-				Database::HeadFilter::Outbound }) {
-			const auto rows = querySecretChatHeads(id, {
-				.filter = filter,
-				.limit = 1,
-				.newestFirst = true,
-				.orderByDate = true,
-			});
-			if (!rows) {
-				return std::nullopt;
-			} else if (!rows->empty()) {
-				const auto head = SecretChats::DeserializeHead(
-					rows->front().value);
-				if (!head) {
-					return std::nullopt;
-				}
-				latest = std::max(latest, head->date);
-			}
-		}
-	}
-	if (!latest) {
-		return 0;
-	}
-	constexpr auto kDay = 86400;
-	auto key = _secretChatMaster->subkey("dialogs-lock-hint:"
-		+ QByteArray::number(latest));
-	if (key.size() < 4) {
-		return std::nullopt;
-	}
-	const auto offset = (quint32(uchar(key[0])) << 24)
-		| (quint32(uchar(key[1])) << 16)
-		| (quint32(uchar(key[2])) << 8)
-		| quint32(uchar(key[3]));
-	SecretChats::WipeAndClear(key);
-	return qint64(latest) + 6 * kDay + offset % (2 * kDay + 1);
-}
-
 quint64 Account::secretChatPayloadRowsRead() const {
 	return _secretChatDatabase
 		? _secretChatDatabase->payloadRowsRead()
