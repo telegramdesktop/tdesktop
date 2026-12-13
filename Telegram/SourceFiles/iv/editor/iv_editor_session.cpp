@@ -1706,6 +1706,10 @@ private:
 				&& !_session->ephemeralMessages().hasEphemeralCommand(
 					_peer,
 					item->originalText().text)) {
+				const auto page = std::make_shared<RichPage>(*_submittedPage);
+				if (patchSubmittedBlocks(page->blocks)) {
+					item->applyLocalRichPage(page);
+				}
 				failSubmittedWork(false);
 				return;
 			}
