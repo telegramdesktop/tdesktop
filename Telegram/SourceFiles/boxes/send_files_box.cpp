@@ -228,7 +228,8 @@ void EditFileCaptionBox(
 		st.files.caption,
 		Ui::InputField::Mode::MultiLine,
 		tr::lng_photo_caption());
-	field->setMaxLength(maxCaptionLength);
+	const auto length = int(currentCaption.text.size());
+	field->setMaxLength(std::max(maxCaptionLength, length));
 	field->setSubmitSettings(Core::App().settings().sendSubmitWay());
 	Ui::ResizeFitChild(wrap, field);
 	if (window) {
@@ -2447,8 +2448,10 @@ void SendFilesBox::setupCaption() {
 	}
 	_caption->setSubmitSettings(
 		Core::App().settings().sendSubmitWay());
-	_caption->setMaxLength(
-		Data::PremiumLimits(&_show->session()).captionLengthCurrent());
+	const auto limit = Data::PremiumLimits(
+		&_show->session()).captionLengthCurrent();
+	const auto length = int(_prefilledCaptionText.text.size());
+	_caption->setMaxLength(std::max(limit, length));
 
 	_caption->heightChanges(
 	) | rpl::on_next([=] {
@@ -3184,6 +3187,7 @@ void SendFilesBox::send(
 				_toPeer->owner().history(_toPeer),
 				bundle->groups.front().list.files.front().caption);
 		}
+		_confirmed = true;
 		_confirmedCallback(std::move(bundle), options, _replyTo);
 	}
 	closeBox();
