@@ -1010,6 +1010,8 @@ struct HistoryDocumentVoicePlayback {
 
 	std::unique_ptr<Ui::Paint::Blobs> blobs;
 	crl::time blobsLastUpdate = 0;
+	QRect blobsRect;
+	int waveformWidth = 0;
 };
 
 class HistoryDocumentVoice
