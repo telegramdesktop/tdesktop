@@ -54,12 +54,12 @@ ShareTopicGrid::ShareTopicGrid(
 	Fn<Data::Thread*(not_null<PeerData*>)> selection,
 	bool list,
 	Fn<void(not_null<Data::Thread*>)> chosen,
-	Fn<void()> finished)
+	Fn<void()> closing)
 : AnimatedGrid(
 	parent,
 	list && !peer->forum() && !peer->monoforum(),
 	st::shareRowsTop,
-	std::move(finished))
+	std::move(closing))
 , _forum(base::make_weak(peer->forum()))
 , _peer(peer)
 , _monoforum(peer->monoforum())
@@ -231,7 +231,7 @@ void ShareTopicGrid::refresh() {
 }
 
 Ui::AnimatedGrid *ShareTopicGrid::childGrid() const {
-	return _nested;
+	return _nestedGrid;
 }
 
 int ShareTopicGrid::itemCount() const {
@@ -309,6 +309,9 @@ void ShareTopicGrid::choose() {
 }
 
 void ShareTopicGrid::openForum(not_null<PeerData*> peer, QPoint anchor) {
+	if (_nestedGrid) {
+		_nestedGrid->finishClose();
+	}
 	_nested = Ui::CreateChild<ShareTopicGrid>(
 		this,
 		peer,
@@ -327,12 +330,12 @@ void ShareTopicGrid::openForum(not_null<PeerData*> peer, QPoint anchor) {
 			_chosen(thread);
 		},
 		[=] {
-			_nested->deleteLater();
 			_nested = nullptr;
 			_setTitle(_peer->name());
 			_setQuery(_query);
 			_canvas->update();
 		});
+	_nestedGrid = _nested;
 	_nested->setGeometry(rect());
 	_setQuery({});
 	_nested->open([=] { return anchor; }, [=] { _canvas->update(); });

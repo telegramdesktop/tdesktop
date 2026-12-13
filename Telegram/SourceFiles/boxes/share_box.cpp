@@ -352,6 +352,9 @@ void ShareBox::prepare() {
 		if (_topics) {
 			return;
 		}
+		if (_inner->topicGrid) {
+			_inner->topicGrid->finishClose();
+		}
 		const auto &[peer, anchor, chosen] = request;
 		const auto originalTop = scrollTop();
 		_recipientQuery = _select->getQuery();
@@ -373,8 +376,6 @@ void ShareBox::prepare() {
 				}
 			},
 			[=] {
-				_inner->topicGrid = nullptr;
-				_topics->deleteLater();
 				_topics = nullptr;
 				_destinationTitle = QString();
 				_select->setQuery(_recipientQuery);
@@ -515,11 +516,13 @@ int ShareBox::contentHeight() const {
 void ShareBox::updateScrollSkips() {
 	setInnerTopSkip(getTopScrollSkip(), true);
 	setInnerBottomSkip(getBottomScrollSkip());
-	if (_topics) {
-		const auto bottom = _topics->community() ? getBottomScrollSkip() : 0;
+	if (const auto grid = _inner ? _inner->topicGrid.data() : nullptr) {
+		const auto bottom = (!_topics || grid->community())
+			? getBottomScrollSkip()
+			: 0;
 		const auto area = rect().adjusted(0, _select->height(), 0, -bottom);
-		_topics->setHeaderHeight(getTopScrollSkip() - _select->height());
-		_topics->setGeometry(area);
+		grid->setHeaderHeight(getTopScrollSkip() - _select->height());
+		grid->setGeometry(area);
 	}
 }
 
@@ -801,7 +804,9 @@ void ShareBox::innerSelectedChanged(
 		bool checked) {
 	if (checked) {
 		addPeerToMultiSelect(thread);
-		_select->clearQuery();
+		if (!_topics || _topics->community()) {
+			_select->clearQuery();
+		}
 	} else {
 		_select->removeItem(thread->peer()->id.value);
 	}

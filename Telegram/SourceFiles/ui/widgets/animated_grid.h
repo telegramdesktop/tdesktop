@@ -17,6 +17,7 @@ class ScrollArea;
 class AnimatedGrid : public RpWidget {
 public:
 	void setHeaderHeight(int height);
+	void finishClose();
 	void transformParentCell(
 		QPainter &p,
 		not_null<QWidget*> grid,
@@ -24,7 +25,7 @@ public:
 	void updateSelection();
 
 protected:
-	AnimatedGrid(QWidget *parent, bool list, int top, Fn<void()> finished);
+	AnimatedGrid(QWidget *parent, bool list, int top, Fn<void()> closing);
 	void prepareOpen(Fn<QPoint()> globalAnchor, Fn<void()> updateParent);
 	void animate(bool opening);
 	void closeGrid();
@@ -49,17 +50,19 @@ protected:
 	bool _closing = false;
 
 private:
+	[[nodiscard]] float64 motionProgress() const;
 	bool eventFilter(QObject *object, QEvent *event) override;
 	[[nodiscard]] int indexAt(QPoint point) const;
-	void paintCells(QPainter &p, QRect clip, float64 progress);
+	void paintCells(QPainter &p, QRect clip);
 
 	const int _top;
 	int _headerHeight = 0;
 	std::optional<uint64> _pressed;
-	Fn<void()> _finished;
+	Fn<void()> _onClosing;
 	Fn<QPoint()> _globalAnchor;
 	Fn<void()> _updateParent;
 	float64 _progress = 0.;
+	float64 _returnFrom = 0.;
 	QPoint _anchor;
 	Animations::Simple _animation;
 
