@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/controls/voice_record/bubble.h"
 #include "lang/lang_keys.h"
 #include "lottie/lottie_icon.h"
+#include "ui/controls/rhi_overlay.h"
 #include "ui/paint/blobs.h"
 #include "ui/painter.h"
 
@@ -113,7 +114,7 @@ void VoiceRecordButton::refreshBubble(bool iconChanged) {
 		&& _showProgress.current() == 1.
 		&& !_blobsHideLastTime
 		&& bubbleFrame().color.alpha() == 255
-		&& CanShowRecordBubbleOverlay(this);
+		&& (Ui::RhiOverlayRect(this) == rect());
 	if (eligible && !_overlay) {
 		const auto failed = [=] {
 			crl::on_main(this, [=] {

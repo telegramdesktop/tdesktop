@@ -621,6 +621,8 @@ PRIVATE
     calls/calls_rate_call.h
     calls/calls_signal_bars.cpp
     calls/calls_signal_bars.h
+    calls/calls_top_bar_waves.cpp
+    calls/calls_top_bar_waves.h
     calls/calls_top_bar.cpp
     calls/calls_top_bar.h
     calls/calls_userpic.cpp

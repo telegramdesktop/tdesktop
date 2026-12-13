@@ -36,7 +36,6 @@ void PaintRecordBubble(
 	Ui::Paint::Blobs &blobs,
 	const RecordBubbleFrame &frame,
 	bool gpu);
-[[nodiscard]] bool CanShowRecordBubbleOverlay(QWidget *button);
 [[nodiscard]] std::unique_ptr<Ui::RpWidgetWrap> CreateRecordBubbleOverlay(
 	QWidget *button,
 	const Ui::Paint::Blobs &blobs,
