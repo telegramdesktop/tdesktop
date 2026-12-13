@@ -1398,7 +1398,8 @@ bool SendFilesBox::hasSendMenu(const MenuDetails &details) const {
 }
 
 bool SendFilesBox::hasSpoilerMenu() const {
-	return !hasPrice()
+	return !_toPeer->isSecretChat()
+		&& !hasPrice()
 		&& _list.hasSpoilerMenu(_sendWay.current().sendImagesAsPhotos());
 }
 
@@ -1409,7 +1410,9 @@ bool SendFilesBox::hasSendLargePhotosOption() const {
 
 bool SendFilesBox::canMoveCaptionInCurrentSendWay() const {
 	const auto way = _sendWay.current();
-	if (!way.sendImagesAsPhotos() || !_list.canAddCaption(true)) {
+	if (_toPeer->isSecretChat()
+		|| !way.sendImagesAsPhotos()
+		|| !_list.canAddCaption(true)) {
 		return false;
 	}
 	const auto count = int(_list.files.size());
@@ -2044,7 +2047,8 @@ void SendFilesBox::pushBlock(int from, int till) {
 				},
 					&st::menuIconCaptionShow);
 		}
-		const auto canToggleSpoiler = !hasPrice()
+		const auto canToggleSpoiler = !_toPeer->isSecretChat()
+			&& !hasPrice()
 			&& _sendWay.current().sendImagesAsPhotos()
 			&& (file.type == Ui::PreparedFile::Type::Photo
 				|| file.type == Ui::PreparedFile::Type::Video);
