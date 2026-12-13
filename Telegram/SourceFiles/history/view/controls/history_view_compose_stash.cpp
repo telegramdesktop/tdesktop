@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/send_files_box.h"
 #include "chat_helpers/compose/compose_show.h"
 #include "core/application.h"
+#include "data/components/ephemeral_messages.h"
 #include "data/data_changes.h"
 #include "data/data_chat_participant_status.h"
 #include "data/data_peer.h"
@@ -173,6 +174,13 @@ bool StashManager::exchange() {
 }
 
 bool StashManager::applyStash(Data::ComposeStash &stash) {
+	const auto privateReplyId = stash.privateReplyId;
+	if (privateReplyId
+		&& (stash.draft.reply.messageId == privateReplyId)
+		&& !_data.session->ephemeralMessages().isEphemeralBotReply(
+			privateReplyId)) {
+		stash.draft.reply = {};
+	}
 	auto draft = stash.draft;
 	const auto caption = (stash.hasFiles() && !_data.canSendTexts())
 		? &stash.draft.textWithTags
@@ -187,7 +195,11 @@ bool StashManager::applyStash(Data::ComposeStash &stash) {
 	_openedBox = _data.openFiles(stash.files, caption);
 	if (!_openedBox) {
 		return false;
-	} else if (!stash.pending.filesToProcess.empty()) {
+	}
+	if (privateReplyId) {
+		_openedBox->setStashedPrivateReplyId(privateReplyId);
+	}
+	if (!stash.pending.filesToProcess.empty()) {
 		_openedBox->addFiles(std::move(stash.pending));
 	}
 	return true;
@@ -224,6 +236,7 @@ void StashManager::sendStashed(Api::SendOptions options) {
 	}
 	auto kept = _data.take();
 	auto taken = history->takeComposeStash(key);
+	const auto privateReplyId = taken->privateReplyId;
 	_openedBox = nullptr;
 	if (!applyStash(*taken)) {
 		restore(history, key, std::move(taken), std::move(kept));
@@ -232,7 +245,7 @@ void StashManager::sendStashed(Api::SendOptions options) {
 	const auto hadBox = (_openedBox != nullptr);
 	if (hadBox) {
 		_openedBox->sendWithOptions(options);
-	} else {
+	} else if (!privateReplyId) {
 		_data.send(options);
 	}
 	if (kept) {
@@ -288,6 +301,7 @@ void StashManager::takeFromBox(SendFilesStashed &&stashed) {
 		Data::WebPageDraft());
 	result->pending.filesToProcess = base::take(stashed.list.filesToProcess);
 	result->files = std::move(stashed.list);
+	result->privateReplyId = stashed.privateReplyId;
 
 	const auto topicRootId = key.topicRootId();
 	const auto monoforumPeerId = key.monoforumPeerId();

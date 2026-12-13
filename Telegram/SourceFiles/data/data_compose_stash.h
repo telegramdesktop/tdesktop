@@ -19,6 +19,7 @@ struct ComposeStash {
 	Ui::PreparedList files;
 	Ui::PreparedList pending;
 	std::unique_ptr<ComposeStash> older;
+	FullMsgId privateReplyId;
 
 	[[nodiscard]] bool hasFiles() const {
 		return !files.files.empty() || !files.filesToProcess.empty();

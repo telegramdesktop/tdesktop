@@ -805,7 +805,9 @@ void SendFilesBox::setReplyTo(FullReplyTo replyTo) {
 		}
 		_privateReplyHiding = privatePill && !dismissed;
 		_replyTo = {};
-		_privateReplyId = FullMsgId();
+		if (dismissed || !_privateReplyFromStash) {
+			_privateReplyId = FullMsgId();
+		}
 		if (_replyHeader) {
 			_replyHeader->hideAnimated();
 		}
@@ -843,6 +845,11 @@ void SendFilesBox::setComposerReplyTo(
 			sendReply)) {
 		_privateReplyId = sendReply;
 	}
+}
+
+void SendFilesBox::setStashedPrivateReplyId(FullMsgId id) {
+	_privateReplyId = id;
+	_privateReplyFromStash = true;
 }
 
 Fn<SendMenu::Details()> SendFilesBox::prepareSendMenuDetails(
@@ -3013,7 +3020,9 @@ void SendFilesBox::send(
 	if (_privateReplyHiding
 		|| (_privateReplyId
 			&& (composer.sendReply != _privateReplyId
-				|| explicitInComposer))
+				|| explicitInComposer
+				|| (_replyTo.messageId
+					&& _replyTo.messageId != _privateReplyId)))
 		|| (_preparing
 			&& explicitInComposer
 			&& composer.explicitReply != _dismissedReplyId)) {
@@ -3179,6 +3188,7 @@ void SendFilesBox::stash() {
 		.list = std::move(_list),
 		.caption = _caption->getTextWithTags(),
 		.replyTo = _replyTo,
+		.privateReplyId = _privateReplyId,
 	};
 	closeBox();
 	onstack(std::move(stashed));

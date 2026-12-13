@@ -114,6 +114,7 @@ struct SendFilesStashed {
 	Ui::PreparedList list;
 	TextWithTags caption;
 	FullReplyTo replyTo;
+	FullMsgId privateReplyId;
 };
 using SendFilesStash = Fn<void(SendFilesStashed &&)>;
 
@@ -166,6 +167,7 @@ public:
 		return _dismissedReplyId;
 	}
 	void setComposerReplyTo(Fn<SendFilesComposerReply()> replyTo);
+	void setStashedPrivateReplyId(FullMsgId id);
 	void sendWithOptions(Api::SendOptions options);
 	bool addFiles(Ui::PreparedList list);
 
@@ -388,6 +390,7 @@ private:
 	FullMsgId _privateReplyId;
 	Fn<SendFilesComposerReply()> _composerReplyTo;
 	bool _privateReplyHiding = false;
+	bool _privateReplyFromStash = false;
 
 	object_ptr<Ui::ScrollArea> _scroll;
 	QPointer<Ui::VerticalLayout> _inner;
