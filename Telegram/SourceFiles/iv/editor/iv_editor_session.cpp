@@ -53,6 +53,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_helpers.h"
 #include "iv/editor/iv_editor_box.h"
 #include "iv/editor/iv_editor_clipboard_import.h"
+#include "iv/editor/iv_editor_session_draft.h"
 #include "iv/editor/iv_editor_state.h"
 #include "iv/editor/iv_editor_widget.h"
 #include "iv/iv_cached_media.h"
@@ -861,7 +862,7 @@ private:
 	, _state(std::make_shared<State>(_page, _runtime, _limits))
 	, _submitOptions(_composeAction ? _composeAction->options : Api::SendOptions())
 	, _richDraftAutosaveTimer([=] {
-		saveRichDraftNow();
+		saveRichDraftNow(true);
 	}) {
 		subscribeToUploader();
 	}
@@ -1241,9 +1242,22 @@ private:
 	[[nodiscard]] bool changedCancelRequested() {
 		_submitDeferred = false;
 		if (detachedCompose()) {
+			if (_editor) {
+				[[maybe_unused]] const auto committed
+					= _editor->commitInlineFieldForClose();
+			}
 			return deliverDetachedReturnText();
 		}
 		if (!_composeAction || !_composeThreadKey) {
+			return true;
+		}
+		if (!_closeDraftSaveActive
+			&& !_richDraftAutosaveTimer.isActive()
+			&& !_richDraftAutosaveRetryPending
+			&& !hasPendingPreparation()
+			&& !hasVisiblePendingAttachments()
+			&& !hasVisibleFailedAttachments()) {
+			cancelRichDraftAutosave();
 			return true;
 		}
 		startCloseWithDraftSave();
@@ -2084,7 +2098,7 @@ private:
 				&& (!_editor
 					|| (_editor->commitInlineField()
 						!= State::ApplyResult::Failed));
-			if (const auto prepared = prepareRichDraftForAutosave()) {
+			if (const auto prepared = prepareRichDraftForAutosave(!lockedEdit)) {
 				const auto history = _composeAction->history;
 				const auto topicRootId = _composeThreadKey->draftKey.topicRootId();
 				const auto monoforumPeerId
@@ -3231,7 +3245,7 @@ private:
 			requestEditorUpdate();
 		}
 		_richDraftAutosaveTimer.cancel();
-		saveRichDraftNow();
+		saveRichDraftNow(true);
 		retryRichDraftCloseSaveIfNeeded();
 		maybeContinueSubmittedRequest();
 	}
@@ -3307,7 +3321,7 @@ private:
 			requestEditorUpdate();
 		}
 		_richDraftAutosaveTimer.cancel();
-		saveRichDraftNow();
+		saveRichDraftNow(true);
 		retryRichDraftCloseSaveIfNeeded();
 		maybeContinueSubmittedRequest();
 	}
@@ -3559,8 +3573,9 @@ private:
 	void cancelRichDraftAutosave();
 	void restartRichDraftAutosave();
 	void handleRichDraftAutosave(Widget::AutosaveEvent event);
-	[[nodiscard]] std::optional<::Data::Draft> prepareRichDraftForAutosave() const;
-	void saveRichDraftNow();
+	[[nodiscard]] std::optional<::Data::Draft> prepareRichDraftForAutosave(
+		bool withInlineField) const;
+	void saveRichDraftNow(bool withInlineField);
 	void startCloseWithDraftSave();
 	void saveRichDraftForClose(uint64 generation);
 	void retryRichDraftCloseSaveIfNeeded();
@@ -3907,6 +3922,7 @@ private:
 			editor->insertPreparedBlocks(std::move(blocks));
 		}
 		refreshAttachmentLocatorsAndDropMissing();
+		auto patchedReady = false;
 		for (const auto &uploadId : emittedUploadIds) {
 			if (const auto attachment = findAttachment(uploadId)) {
 				if (attachment->state == AttachmentState::Ready && _editor) {
@@ -3922,8 +3938,13 @@ private:
 					if (!patched) {
 						requestEditorUpdate();
 					}
+					patchedReady = true;
 				}
 			}
+		}
+		if (patchedReady) {
+			_richDraftAutosaveTimer.cancel();
+			saveRichDraftNow(true);
 		}
 		requestEditorUpdate();
 		groupBatchIntoCollageIfFinished(batchId);
@@ -4334,6 +4355,7 @@ private:
 	uint64 _rejectedToastBatchId = 0;
 	uint64 _scheduleBoxGeneration = 0;
 	uint64 _closeDraftSaveGeneration = 0;
+	uint64 _richDraftSubmission = 0;
 	mtpRequestId _closeDraftSaveRequestId = 0;
 	int _pendingAttachmentPrepareCount = 0;
 	bool _preparing = false;
@@ -4419,7 +4441,8 @@ void ArticleSession::restartRichDraftAutosave() {
 }
 
 void ArticleSession::handleRichDraftAutosave(Widget::AutosaveEvent event) {
-	if (event.type == Widget::AutosaveEventType::StructuralMutation) {
+	using Type = Widget::AutosaveEventType;
+	if (event.type != Type::TextIdle) {
 		refreshAttachmentLocatorsAndDropMissing();
 	}
 	if (!_composeAction
@@ -4429,19 +4452,18 @@ void ArticleSession::handleRichDraftAutosave(Widget::AutosaveEvent event) {
 		|| _submitApiRequested
 		|| _closeDraftSaveActive) {
 		return;
-	}
-	switch (event.type) {
-	case Widget::AutosaveEventType::TextIdle:
+	} else if (event.type == Type::TextIdle) {
 		restartRichDraftAutosave();
-		return;
-	case Widget::AutosaveEventType::StructuralMutation:
+	} else if (event.type != Type::FieldCommit
+		|| _richDraftAutosaveTimer.isActive()
+		|| _richDraftAutosaveRetryPending) {
 		_richDraftAutosaveTimer.cancel();
-		saveRichDraftNow();
-		return;
+		saveRichDraftNow(event.type == Type::HistoryRestore);
 	}
 }
 
-std::optional<::Data::Draft> ArticleSession::prepareRichDraftForAutosave() const {
+std::optional<::Data::Draft> ArticleSession::prepareRichDraftForAutosave(
+		bool withInlineField) const {
 	if (!_composeAction || !_composeThreadKey) {
 		return std::nullopt;
 	}
@@ -4457,43 +4479,16 @@ std::optional<::Data::Draft> ArticleSession::prepareRichDraftForAutosave() const
 			SuggestOptions(),
 			MessageCursor(),
 			::Data::WebPageDraft());
-	draft.textWithTags = TextWithTags();
-	draft.cursor = MessageCursor();
-	draft.webpage = ::Data::WebPageDraft();
 	draft.reply.topicRootId = topicRootId;
 	draft.reply.monoforumPeerId = monoforumPeerId;
-	if (_state->articleEmpty()) {
-		draft.richMessage = nullptr;
-		draft.richMessageSummary = {};
-		return draft;
-	}
-	if (auto simple = SerializeAsSimple(_state->richPage(), _session)) {
-		draft.textWithTags = {
-			simple->text,
-			TextUtilities::ConvertEntitiesToTextTags(simple->entities),
-		};
-		draft.cursor = MessageCursor(
-			int(simple->text.size()),
-			int(simple->text.size()),
-			Ui::kQFixedMax);
-		draft.richMessage = nullptr;
-		draft.richMessageSummary = {};
-		return draft;
-	}
-	auto richMessage = std::make_shared<RichPage>(_state->richPage());
-	const auto serialized = SerializeInputRichMessage(
+	return PrepareRichDraft(
 		_session,
-		*richMessage,
-		SerializeInputRichMessageMode::Draft);
-	if (serialized.status != SerializeInputRichMessageStatus::Success) {
-		return std::nullopt;
-	}
-	draft.richMessage = std::move(richMessage);
-	draft.richMessageSummary = FlattenRichPageSummary(*draft.richMessage);
-	return draft;
+		std::move(draft),
+		*_state,
+		withInlineField ? _editor.data() : nullptr);
 }
 
-void ArticleSession::saveRichDraftNow() {
+void ArticleSession::saveRichDraftNow(bool withInlineField) {
 	if (!_composeAction
 		|| !_composeThreadKey
 		|| !_windowHost
@@ -4502,9 +4497,9 @@ void ArticleSession::saveRichDraftNow() {
 		|| _closeDraftSaveActive) {
 		return;
 	}
-	const auto prepared = prepareRichDraftForAutosave();
+	const auto prepared = prepareRichDraftForAutosave(withInlineField);
 	if (!prepared) {
-		_richDraftAutosaveRetryPending = hasVisiblePendingAttachments();
+		_richDraftAutosaveRetryPending = true;
 		return;
 	}
 	const auto topicRootId = _composeThreadKey->draftKey.topicRootId();
@@ -4512,6 +4507,7 @@ void ArticleSession::saveRichDraftNow() {
 	const auto history = _composeAction->history;
 	const auto thread = history->threadFor(topicRootId, monoforumPeerId);
 	if (!thread) {
+		_richDraftAutosaveRetryPending = true;
 		return;
 	}
 	const auto cloudDraft = history->createCloudDraft(
@@ -4519,11 +4515,20 @@ void ArticleSession::saveRichDraftNow() {
 		monoforumPeerId,
 		&*prepared);
 	if (!cloudDraft) {
+		_richDraftAutosaveRetryPending = true;
 		return;
 	}
-	_richDraftAutosaveRetryPending = (_session->api().saveDraftToCloud(
+	const auto submission = ++_richDraftSubmission;
+	_richDraftAutosaveRetryPending = !_session->api().saveDraftToCloud(
 		not_null{ thread },
-		*cloudDraft) == 0);
+		*cloudDraft,
+		nullptr,
+		[weak = weak_from_this(), submission](const MTP::Error &) {
+			const auto session = weak.lock();
+			if (session && session->_richDraftSubmission == submission) {
+				session->_richDraftAutosaveRetryPending = true;
+			}
+		});
 }
 
 void ArticleSession::startCloseWithDraftSave() {
@@ -4531,6 +4536,10 @@ void ArticleSession::startCloseWithDraftSave() {
 		return;
 	}
 	_closeDraftSaveActive = true;
+	if (_editor) {
+		[[maybe_unused]] const auto committed
+			= _editor->commitInlineFieldForClose();
+	}
 	_closeDraftSaveWaiting = false;
 	_closeDraftSaveRequestId = 0;
 	_richDraftAutosaveTimer.cancel();
@@ -4556,7 +4565,7 @@ void ArticleSession::saveRichDraftForClose(uint64 generation) {
 		_closeDraftSaveWaiting = true;
 		return;
 	}
-	const auto prepared = prepareRichDraftForAutosave();
+	const auto prepared = prepareRichDraftForAutosave(false);
 	if (!prepared) {
 		closeWithDraftSaveFailed(generation);
 		return;
@@ -4579,6 +4588,7 @@ void ArticleSession::saveRichDraftForClose(uint64 generation) {
 	}
 	_closeDraftSaveWaiting = false;
 	_richDraftAutosaveRetryPending = false;
+	const auto submission = ++_richDraftSubmission;
 	_closeDraftSaveRequestId = _session->api().saveDraftToCloud(
 		not_null{ thread },
 		*cloudDraft,
@@ -4587,8 +4597,12 @@ void ArticleSession::saveRichDraftForClose(uint64 generation) {
 				session->closeWithDraftSaveDone(generation);
 			}
 		},
-		[weak = weak_from_this(), generation](const MTP::Error &error) {
+		[weak = weak_from_this(), generation, submission](
+				const MTP::Error &error) {
 			if (const auto session = weak.lock()) {
+				if (session->_richDraftSubmission == submission) {
+					session->_richDraftAutosaveRetryPending = true;
+				}
 				session->closeWithDraftSaveFailed(generation, error.type());
 			}
 		});
@@ -4647,6 +4661,8 @@ void ArticleSession::closeNowWithoutDraftSave(uint64 generation) {
 void ArticleSession::cancelCloseWithDraftSave(uint64 generation) {
 	if (!_closeDraftSaveActive || generation != _closeDraftSaveGeneration) {
 		return;
+	} else if (!_closeDraftSaveRequestId) {
+		_richDraftAutosaveRetryPending = true;
 	}
 	_closeDraftSaveActive = false;
 	_closeDraftSaveWaiting = false;

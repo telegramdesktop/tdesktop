@@ -2446,13 +2446,10 @@ bool WindowHost::Impl::showDiscardConfirmation() {
 }
 
 bool WindowHost::Impl::confirmCancel() {
-	if (!articleChanged()) {
-		if (_changedCancelled && !articleEmptyForDiscard()) {
-			return _changedCancelled();
-		}
-		return !_cancelled || _cancelled();
-	} else if (_changedCancelled) {
+	if (_changedCancelled) {
 		return _changedCancelled();
+	} else if (!articleChanged()) {
+		return !_cancelled || _cancelled();
 	}
 	return showCloseConfirmation()
 		? false

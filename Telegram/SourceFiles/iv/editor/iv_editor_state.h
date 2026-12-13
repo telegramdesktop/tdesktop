@@ -153,7 +153,8 @@ public:
 	State(
 		std::shared_ptr<RichPage> richPage,
 		std::shared_ptr<Markdown::MediaRuntime> mediaRuntime,
-		RichMessageLimits limits = {});
+		RichMessageLimits limits = {},
+		bool draftOnly = false);
 
 	[[nodiscard]] const RichPage &richPage() const;
 	[[nodiscard]] const RichMessageLimits &limits() const;
@@ -996,6 +997,7 @@ private:
 		= PreparedMutationKind::None;
 	std::optional<RichMessageLimitError> _lastLimitError;
 	std::optional<LeafPath> _temporaryDownParagraph;
+	bool _draftOnly = false;
 
 };
 

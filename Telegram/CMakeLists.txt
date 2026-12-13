@@ -1725,6 +1725,8 @@ PRIVATE
     iv/editor/iv_editor_button_box.h
     iv/editor/iv_editor_session.cpp
     iv/editor/iv_editor_session.h
+    iv/editor/iv_editor_session_draft.cpp
+    iv/editor/iv_editor_session_draft.h
     iv/iv_delegate_impl.cpp
     iv/iv_delegate_impl.h
     iv/iv_instance.cpp

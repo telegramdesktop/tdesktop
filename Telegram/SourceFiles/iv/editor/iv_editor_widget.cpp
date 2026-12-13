@@ -1229,11 +1229,15 @@ bool Widget::replayImeIntoField(QInputMethodEvent *e) {
 }
 
 ApplyResult Widget::commitInlineField() {
-	const auto result = applyFieldTextToState();
+	const auto result = applyFieldTextToState(*_state);
 	if (result == ApplyResult::Changed) {
 		_preparedContentStaleAfterCommit = true;
+		_fieldEdit.unrecordedCommit |= _fieldEdit.pending;
 	}
 	if (result != ApplyResult::Failed) {
+		if (inlineFieldHasPendingEdit()) {
+			_fieldEdit.pending = false;
+		}
 		return result;
 	}
 	revertInlineFieldToState();
@@ -1243,8 +1247,13 @@ ApplyResult Widget::commitInlineField() {
 
 ApplyResult Widget::commitInlineFieldForClose() {
 	const auto result = recordMutationTransaction([&] {
-		return applyFieldTextToState();
-	});
+		const auto applied = applyFieldTextToState(*_state);
+		if (inlineFieldHasPendingEdit() && (applied != ApplyResult::Failed)) {
+			_fieldEdit.pending = false;
+			_fieldEdit.unrecordedCommit |= (applied == ApplyResult::Changed);
+		}
+		return applied;
+	}, AutosaveEventType::FieldCommit);
 	if (result == ApplyResult::Failed) {
 		showLastLimitToast();
 	} else if (result == ApplyResult::Changed) {
@@ -1268,7 +1277,7 @@ void Widget::hideInlineFieldAndRefresh() {
 		hideInlineField();
 		clearInlineFieldEditSession();
 		return committed;
-	});
+	}, AutosaveEventType::FieldCommit);
 	refreshAfterInlineFieldCommit(committed);
 }
 
@@ -1292,7 +1301,7 @@ bool Widget::commitAndActivateTextOrdinal(
 				clearInlineFieldEditSession();
 			}
 			return committed;
-		});
+		}, AutosaveEventType::FieldCommit);
 		if (committed == ApplyResult::Failed) {
 			endArticleRelayoutDeferral();
 			return false;
@@ -3187,6 +3196,7 @@ bool Widget::performFieldUndoRedo(bool redo) {
 		|| _field->isRedoAvailable();
 	const auto after = _field->getTextWithTags();
 	if (after != before) {
+		_fieldEdit.pending = true;
 		clearFieldUndoRedoNoopState();
 		notifyToolbarStateChanged();
 		_autosaveEvents.fire({
@@ -3235,6 +3245,7 @@ void Widget::performUndoRedo(bool redo, bool allowFieldLocal) {
 		_restoringHistoryRedo = wasRestoringHistoryRedo;
 	});
 	restoreHistoryEntry(_history[_historyIndex]);
+	_fieldEdit.unrecordedCommit = false;
 	_fieldUndoAvailable = !_field->isHidden()
 		? _field->isUndoAvailable()
 		: false;
@@ -3243,9 +3254,7 @@ void Widget::performUndoRedo(bool redo, bool allowFieldLocal) {
 		: false;
 	clearFieldUndoRedoNoopState();
 	notifyToolbarStateChanged();
-	_autosaveEvents.fire({
-		.type = AutosaveEventType::StructuralMutation,
-	});
+	_autosaveEvents.fire({ .type = AutosaveEventType::HistoryRestore });
 }
 
 void Widget::notifyToolbarStateChanged() {
@@ -6718,7 +6727,7 @@ void Widget::setupInlineField() {
 			&& !_inlineFieldExternalInteractionActive) {
 			const auto committed = recordMutationTransaction([=] {
 				return commitInlineField();
-			});
+			}, AutosaveEventType::FieldCommit);
 			if (committed == ApplyResult::Changed) {
 				refreshAfterInlineFieldCommit(committed);
 			}
@@ -6745,6 +6754,7 @@ void Widget::setupInlineField() {
 			if (!_restoringHistory && !_performingUndoRedo && !_settingField) {
 				refreshInlineFieldTextEmptyOverride();
 				clearFieldUndoRedoNoopState();
+				_fieldEdit.pending = true;
 				_autosaveEvents.fire({
 					.type = AutosaveEventType::TextIdle,
 				});
@@ -7000,6 +7010,7 @@ void Widget::setInlineFieldFromActiveState(int selectionFrom, int selectionTo) {
 	const auto finishWithRetainedField = [&] {
 		_fieldLeaf = activeLeaf;
 		_settingField = false;
+		_fieldEdit.pending |= base::take(_fieldEdit.unrecordedCommit);
 		_fieldUndoAvailable = _field->isUndoAvailable();
 		_fieldRedoAvailable = _field->isRedoAvailable();
 	};
@@ -7074,6 +7085,8 @@ void Widget::setInlineFieldFromActiveState(int selectionFrom, int selectionTo) {
 	_field->setTextCursor(cursor);
 	_fieldLeaf = _state->activeLeafPath();
 	_settingField = false;
+	_fieldEdit.pending = false;
+	_fieldEdit.unrecordedCommit &= !resetFieldHistory;
 	_fieldUndoAvailable = _field->isUndoAvailable();
 	_fieldRedoAvailable = _field->isRedoAvailable();
 	clearFieldUndoRedoNoopState();
@@ -7675,22 +7688,22 @@ void Widget::rememberInlineFieldTrim(
 		const QString &full,
 		int left,
 		int length) {
-	_fieldTrimmedLeft = full.mid(0, left);
-	_fieldTrimmedRight = full.mid(left + length);
-	_fieldTrimmedLeaf = _state->activeLeafPath();
+	_fieldEdit.trimLeft = full.mid(0, left);
+	_fieldEdit.trimRight = full.mid(left + length);
+	_fieldEdit.trimLeaf = _state->activeLeafPath();
 }
 
 QString Widget::inlineFieldTrimmedLeft() const {
 	const auto active = _state->activeLeafPath();
-	return (_fieldTrimmedLeaf && active && (*_fieldTrimmedLeaf == *active))
-		? _fieldTrimmedLeft
+	return (_fieldEdit.trimLeaf && active && (*_fieldEdit.trimLeaf == *active))
+		? _fieldEdit.trimLeft
 		: QString();
 }
 
 QString Widget::inlineFieldTrimmedRight() const {
 	const auto active = _state->activeLeafPath();
-	return (_fieldTrimmedLeaf && active && (*_fieldTrimmedLeaf == *active))
-		? _fieldTrimmedRight
+	return (_fieldEdit.trimLeaf && active && (*_fieldEdit.trimLeaf == *active))
+		? _fieldEdit.trimRight
 		: QString();
 }
 
@@ -7712,15 +7725,19 @@ int Widget::richOffsetForFieldOffset(
 		int(text.text.size()));
 }
 
-ApplyResult Widget::applyFieldTextToState() {
+bool Widget::inlineFieldHasPendingEdit() const {
+	return !_settingField && !_field->isHidden() && _fieldEdit.pending;
+}
+
+ApplyResult Widget::applyFieldTextToState(State &target) const {
 	if (_settingField || _field->isHidden()) {
 		return ApplyResult::Unchanged;
 	}
 	const auto left = inlineFieldTrimmedLeft();
 	const auto right = inlineFieldTrimmedRight();
-	if (_state->activeFieldMode() == State::FieldMode::Raw) {
+	if (target.activeFieldMode() == State::FieldMode::Raw) {
 		const auto raw = _field->getLastText();
-		return _state->applyActiveRawText(raw.isEmpty()
+		return target.applyActiveRawText(raw.isEmpty()
 			? raw
 			: (left + raw + right));
 	}
@@ -7728,7 +7745,7 @@ ApplyResult Widget::applyFieldTextToState() {
 		_field->getTextWithAppliedMarkdown(),
 		left,
 		right);
-	return _state->applyActiveText(ConvertEditorTagsToRichText(text));
+	return target.applyActiveText(ConvertEditorTagsToRichText(text));
 }
 
 ApplyResult Widget::applyMathEditResult(
@@ -9807,7 +9824,8 @@ void Widget::finishMutationTransaction(
 		const HistoryEntry &before,
 		bool changed,
 		int beforeHistoryIndex,
-		uint64 beforeRetainToken) {
+		uint64 beforeRetainToken,
+		AutosaveEventType autosave) {
 	// Some transactions commit and bail out without refreshing the article.
 	if (_preparedContentStaleAfterCommit) {
 		refreshPreparedContent();
@@ -9831,6 +9849,7 @@ void Widget::finishMutationTransaction(
 	truncateHistoryRedo();
 	_history.push_back(after);
 	_historyIndex = int(_history.size()) - 1;
+	_fieldEdit.unrecordedCommit = false;
 	moveRetainedLeafFields(
 		beforeHistoryIndex,
 		_historyIndex,
@@ -9839,9 +9858,7 @@ void Widget::finishMutationTransaction(
 	if (snapshotChanged
 		&& (_state->lastPreparedMutationKind()
 			!= PreparedMutationKind::LeafOnly)) {
-		_autosaveEvents.fire({
-			.type = AutosaveEventType::StructuralMutation,
-		});
+		_autosaveEvents.fire({ .type = autosave });
 	}
 }
 
@@ -9879,6 +9896,7 @@ void Widget::retainActiveLeafField(
 		.leaf = leaf,
 		.mode = _fieldMode,
 		.styleKey = _activeFieldStyleKey,
+		.edit = base::take(_fieldEdit),
 	};
 	retained.field = std::move(_field);
 	retained.suggestions = _fieldSuggestions;
@@ -9915,6 +9933,7 @@ base::unique_qptr<Ui::InputField> Widget::reviveRetainedLeafField(
 			&& (*_retainedLeafFields[i].styleKey == styleKey)) {
 			auto result = std::move(_retainedLeafFields[i].field);
 			_fieldSuggestions = _retainedLeafFields[i].suggestions;
+			_fieldEdit = std::move(_retainedLeafFields[i].edit);
 			_retainedLeafFields.erase(_retainedLeafFields.begin() + i);
 			return result;
 		}
@@ -9998,6 +10017,7 @@ void Widget::moveRetainedLeafFields(
 		if ((retained.historyIndex == fromHistoryIndex)
 			&& (retained.retainToken > afterRetainToken)) {
 			retained.historyIndex = toHistoryIndex;
+			retained.edit.unrecordedCommit = false;
 		}
 	}
 }

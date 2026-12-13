@@ -755,15 +755,19 @@ State::State()
 State::State(
 	std::shared_ptr<RichPage> richPage,
 	std::shared_ptr<Markdown::MediaRuntime> mediaRuntime,
-	RichMessageLimits limits)
+	RichMessageLimits limits,
+	bool draftOnly)
 : _richPage(richPage ? std::move(richPage) : std::make_shared<RichPage>())
 , _mediaRuntime(std::move(mediaRuntime))
-, _limits(std::move(limits)) {
+, _limits(std::move(limits))
+, _draftOnly(draftOnly) {
 	if (_richPage->blocks.empty()) {
 		_richPage->blocks.push_back(MakeParagraphBlock());
 	}
-	StripEditModeWrapperEntities(_richPage->blocks);
-	DegradeEditModeButtons(_richPage->blocks);
+	if (!_draftOnly) {
+		StripEditModeWrapperEntities(_richPage->blocks);
+		DegradeEditModeButtons(_richPage->blocks);
+	}
 	rebuild();
 }
 
@@ -10039,7 +10043,7 @@ bool State::leafMutationKeepsTextNodes(
 
 bool State::updatePreparedActiveLeaf(
 		const TextNodeDescriptor &descriptor) {
-	if (DetermineRichPageRtl(*_richPage) != _richPage->rtl) {
+	if (_draftOnly || DetermineRichPageRtl(*_richPage) != _richPage->rtl) {
 		return false;
 	}
 	const auto source = convertPreparedLeafSource(descriptor);
@@ -10065,6 +10069,9 @@ void State::rebuild() {
 void State::rebuildPrepared() {
 	_lastPreparedMutationKind = PreparedMutationKind::FullRebuild;
 	_richPage->rtl = DetermineRichPageRtl(*_richPage);
+	if (_draftOnly) {
+		return;
+	}
 	_prepared = Markdown::TryPrepareNativeInstantView({
 		.richPage = _richPage,
 		.mediaRuntime = _mediaRuntime,
