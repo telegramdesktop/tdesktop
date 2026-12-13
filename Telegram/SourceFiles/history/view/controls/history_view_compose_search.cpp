@@ -137,7 +137,7 @@ private:
 	void pruneExpiredRows();
 
 	const not_null<History*> _history;
-	const bool _secret = false;
+	SecretChatData *const _secret;
 	PeerListContent *_content = nullptr;
 	rpl::event_stream<FullMsgId> _showItemRequests;
 	rpl::event_stream<> _searchMoreRequests;
@@ -150,7 +150,7 @@ private:
 
 ListController::ListController(not_null<History*> history)
 : _history(history)
-, _secret(history->peer->isSecretChat()) {
+, _secret(history->peer->asSecretChat()) {
 	_expiryTimer.setCallback([=] { pruneExpiredRows(); });
 }
 
@@ -161,7 +161,9 @@ Main::Session &ListController::session() const {
 void ListController::prepare() {
 	_history->owner().itemRemoved(
 	) | rpl::on_next([=](not_null<const HistoryItem*> item) {
-		if (_secret && item->history() != _history) {
+		if (_secret
+			&& (item->history() != _history
+				|| session().secretChats().replacingHistoryWindow(_secret))) {
 			return;
 		}
 		const auto id = _secret
@@ -266,13 +268,11 @@ void ListController::addItems(gsl::span<const FullMsgId> ids, bool clear) {
 
 	const auto &owner = _history->owner();
 	const auto key = Dialogs::Key{ _history };
-	const auto secret
-		= _secret ? _history->peer->asSecretChat() : nullptr;
-	const auto chat = secret
-		? owner.session().secretChats().chatByRawId(secret->rawId())
+	const auto chat = _secret
+		? session().secretChats().chatByRawId(_secret->rawId())
 		: nullptr;
 	auto previews = std::vector<SecretChats::Chat::RecordPreview>();
-	if (_secret && chat) {
+	if (chat) {
 		auto msgIds = std::vector<MsgId>();
 		msgIds.reserve(ids.size());
 		for (const auto &id : ids) {
@@ -282,7 +282,10 @@ void ListController::addItems(gsl::span<const FullMsgId> ids, bool clear) {
 	}
 	auto position = 0;
 	for (const auto &id : ids) {
-		if (_secret && chat) {
+		if (_secret) {
+			if (!chat) {
+				break;
+			}
 			const auto &preview = previews[position];
 			if (preview.valid) {
 				auto row = std::make_unique<SecretSearchRecordRow>(
@@ -1248,6 +1251,12 @@ ComposeSearch::Inner::Inner(
 	const auto migrated = history->migrateFrom();
 	history->owner().itemRemoved(
 	) | rpl::filter([=](not_null<const HistoryItem*> item) {
+		if (const auto secret = history->peer->asSecretChat()) {
+			const auto &chats = history->session().secretChats();
+			if (chats.replacingHistoryWindow(secret)) {
+				return false;
+			}
+		}
 		return (item->history() == history) || (item->history() == migrated);
 	}) | rpl::on_next([=](not_null<const HistoryItem*> item) {
 		const auto index = _apiSearch.removeFound(item->fullId());
