@@ -419,7 +419,7 @@ private:
 		Fn<void(int)> resendDisplaced = nullptr);
 
 	void checkSuggestToGigagroup();
-	void processReply();
+	void processReply(bool passive = false);
 	void setReplyFieldsFromProcessing();
 
 	void initTabbedSelector();

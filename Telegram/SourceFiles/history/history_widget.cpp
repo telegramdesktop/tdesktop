@@ -2150,12 +2150,13 @@ void HistoryWidget::initFieldAutocomplete() {
 			auto result = ChatHelpers::ComposeFeatures();
 			if (_showAnimation
 				|| isChoosingTheme()
+				|| (isSearching() && !_editMsgId)
 				|| (_inlineBot && !_inlineLookingUpBot)) {
 				result.autocompleteMentions = false;
 				result.autocompleteHashtags = false;
 				result.autocompleteCommands = false;
 			}
-			if (_editMsgId) {
+			if (_editMsgId || isSearching()) {
 				result.autocompleteCommands = false;
 				result.suggestStickersByEmoji = false;
 			}
@@ -2200,7 +2201,7 @@ void HistoryWidget::initFieldAutocomplete() {
 }
 
 InlineBotQuery HistoryWidget::parseInlineBotQuery() const {
-	return (isChoosingTheme() || _editMsgId)
+	return (isChoosingTheme() || _editMsgId || isSearching())
 		? InlineBotQuery()
 		: ParseInlineBotQuery(&session(), _field);
 }
@@ -2593,10 +2594,14 @@ bool HistoryWidget::bypassNormalDraftHandling() const {
 bool HistoryWidget::localDraftHeld() const {
 	if (_draftHeldByRecording || shouldShowRichDraftPreview()) {
 		return true;
-	} else if (!_history || _editMsgId || !_field->empty()) {
+	} else if (!_history || _editMsgId) {
 		return false;
 	}
-	return session().changes().localDraftAwaitsField(_history);
+	const auto &changes = session().changes();
+	return isSearching()
+		? (changes.cloudDraftAwaitsField(_history)
+			|| changes.localDraftAwaitsField(_history))
+		: (_field->empty() && changes.localDraftAwaitsField(_history));
 }
 
 bool HistoryWidget::shouldShowRichDraftPreview() const {
@@ -3224,7 +3229,7 @@ bool HistoryWidget::applyDraft(FieldHistoryAction fieldHistoryAction) {
 		: _history
 		? _history->localDraft(MsgId(), PeerId())
 		: nullptr;
-	auto fieldAvailable = canWriteMessage();
+	const auto fieldAvailable = canWriteMessage(true);
 	const auto editMsgId = editDraft ? editDraft->reply.messageId.msg : 0;
 	if (_voiceRecordBar->isActive()
 		|| (!_canSendTexts && !editMsgId && !richDraft)) {
@@ -3280,7 +3285,7 @@ bool HistoryWidget::applyDraft(FieldHistoryAction fieldHistoryAction) {
 	}
 
 	if (!draft || (!editDraft && !fieldAvailable && !isBotStart())) {
-		const auto fieldWillBeHiddenAfterEdit = (!fieldAvailable
+		const auto fieldWillBeHiddenAfterEdit = (!canWriteMessage()
 			&& _editMsgId != 0);
 		clearFieldText(0, fieldHistoryAction);
 		setInnerFocus();
@@ -3298,6 +3303,7 @@ bool HistoryWidget::applyDraft(FieldHistoryAction fieldHistoryAction) {
 		return true;
 	}
 
+	const auto webpage = draft->webpage; // processReply() may drop the draft.
 	_textUpdateEvents = 0;
 	setFieldText(draft->textWithTags, 0, fieldHistoryAction);
 	setInnerFocus();
@@ -3334,7 +3340,7 @@ bool HistoryWidget::applyDraft(FieldHistoryAction fieldHistoryAction) {
 			using namespace HistoryView;
 			applySuggestOptions(draft->suggest, SuggestMode::New);
 		}
-		processReply();
+		processReply(isSearching() && _processingReplyTo.messageId);
 	}
 
 	if (_preview) {
@@ -3343,11 +3349,11 @@ bool HistoryWidget::applyDraft(FieldHistoryAction fieldHistoryAction) {
 			&& _replyEditMsg->media()
 			&& !_replyEditMsg->media()->webpage());
 		if (!_editMsgId) {
-			_preview->apply(draft->webpage, true);
+			_preview->apply(webpage, true);
 		} else if (!_replyEditMsg
 			|| !_replyEditMsg->media()
 			|| _replyEditMsg->media()->webpage()) {
-			_preview->apply(draft->webpage, false);
+			_preview->apply(webpage, false);
 		}
 	}
 	return true;
@@ -7499,6 +7505,9 @@ void HistoryWidget::switchToSearch(QString query) {
 		) | rpl::take(1) | rpl::on_next([=] {
 			_composeSearch = nullptr;
 
+			if (!_inlineBot && !parseInlineBotQuery().username.isEmpty()) {
+				updateInlineBotQuery();
+			}
 			update();
 			setInnerFocus();
 		}, _composeSearch->lifetime());
@@ -10979,9 +10988,15 @@ void HistoryWidget::replyToMessage(
 	processReply();
 }
 
-void HistoryWidget::processReply() {
+void HistoryWidget::processReply(bool passive) {
 	const auto processContinue = [=] {
 		return crl::guard(_list, [=] {
+			if (passive) {
+				if (!_replyTo || _replyEditMsg || _editMsgId) {
+					return;
+				}
+				_processingReplyTo = _replyTo;
+			}
 			if (!_peer || !_processingReplyTo) {
 				return;
 			} else if (!_processingReplyItem) {
@@ -10990,7 +11005,7 @@ void HistoryWidget::processReply() {
 				if (!_processingReplyItem) {
 					_processingReplyTo = {};
 				} else {
-					processReply();
+					processReply(passive);
 				}
 			}
 		});
@@ -11009,6 +11024,10 @@ void HistoryWidget::processReply() {
 			session().data().peer(_processingReplyTo.messageId.peer),
 			_processingReplyTo.messageId.msg,
 			processContinue());
+		if (passive) {
+			_replyTo = base::take(_processingReplyTo);
+			refreshTopBarActiveChat();
+		}
 		return;
 	} else if (!_processingReplyItem->isRegular()
 		&& !CanReplyToEphemeral(_processingReplyItem)) {
@@ -11024,22 +11043,25 @@ void HistoryWidget::processReply() {
 			if (!Data::CanSendAnything(topic)) {
 				return processCancel();
 			}
-		} else {
+		} else if (!passive) {
 			forum->requestTopic(topicRootId, processContinue());
 		}
 	} else if (!Data::CanSendAnything(_peer)) {
 		return processCancel();
 	}
+	if (!passive && _composeSearch) {
+		_composeSearch->hideAnimated();
+	}
 	setReplyFieldsFromProcessing();
+	if (!passive) {
+		saveDraftWithTextNow();
+		setInnerFocus();
+	}
 }
 
 void HistoryWidget::setReplyFieldsFromProcessing() {
 	if (!_processingReplyTo || !_processingReplyItem) {
 		return;
-	}
-
-	if (_composeSearch) {
-		_composeSearch->hideAnimated();
 	}
 
 	const auto id = base::take(_processingReplyTo);
@@ -11082,9 +11104,6 @@ void HistoryWidget::setReplyFieldsFromProcessing() {
 		updateField();
 		refreshTopBarActiveChat();
 	}
-
-	saveDraftWithTextNow();
-	setInnerFocus();
 }
 
 void HistoryWidget::editMessage(
