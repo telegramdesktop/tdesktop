@@ -464,8 +464,8 @@ private:
 	void refreshJoinChannelText();
 	void refreshGiftToChannelShown();
 	void refreshDirectMessageShown();
-	void requestMessageData(MsgId msgId);
-	void messageDataReceived(not_null<PeerData*> peer, MsgId msgId);
+	void requestMessageData(FullMsgId id);
+	void messageDataReceived(FullMsgId id);
 
 	[[nodiscard]] Api::SendAction prepareSendAction(
 		Api::SendOptions options,
@@ -1048,6 +1048,7 @@ private:
 	crl::time _saveDraftStart = 0;
 	bool _saveDraftText = false;
 	bool _draftHeldByRecording = false;
+	bool _pendingReplyPassive = false;
 	base::Timer _saveDraftTimer;
 	base::Timer _saveCloudDraftTimer;
 	rpl::lifetime _threadFieldVisibleLifetime;

@@ -3256,8 +3256,8 @@ bool HistoryWidget::applyDraft(FieldHistoryAction fieldHistoryAction) {
 			if (_replyEditMsg) {
 				updateReplyEditText(_replyEditMsg);
 				updateReplyToName();
-			} else if (_replyTo) {
-				requestMessageData(_replyTo.messageId.msg);
+			} else if (_replyTo.messageId) {
+				requestMessageData(_replyTo.messageId);
 			}
 		}
 		_processingReplyItem = nullptr;
@@ -3327,7 +3327,7 @@ bool HistoryWidget::applyDraft(FieldHistoryAction fieldHistoryAction) {
 		}
 		updateReplyEditTexts();
 		if (!_replyEditMsg) {
-			requestMessageData(_editMsgId);
+			requestMessageData(FullMsgId(_peer->id, _editMsgId));
 		}
 		updateExpandButtonVisibility();
 	} else {
@@ -3340,7 +3340,7 @@ bool HistoryWidget::applyDraft(FieldHistoryAction fieldHistoryAction) {
 			using namespace HistoryView;
 			applySuggestOptions(draft->suggest, SuggestMode::New);
 		}
-		processReply(isSearching() && _processingReplyTo.messageId);
+		processReply(isSearching());
 	}
 
 	if (_preview) {
@@ -10527,15 +10527,14 @@ void HistoryWidget::setupRequestsBar() {
 	orderWidgets();
 }
 
-void HistoryWidget::requestMessageData(MsgId msgId) {
-	if (!_peer) {
-		return;
-	}
-	const auto peer = _peer;
-	const auto callback = crl::guard(this, [=] {
-		messageDataReceived(peer, msgId);
+void HistoryWidget::requestMessageData(FullMsgId id) {
+	const auto callback = crl::guard(_list, [=] {
+		messageDataReceived(id);
 	});
-	session().api().requestMessageData(_peer, msgId, callback);
+	session().api().requestMessageData(
+		session().data().peer(id.peer),
+		id.msg,
+		callback);
 }
 
 bool HistoryWidget::checkSponsoredMessageBarVisibility() const {
@@ -10989,47 +10988,52 @@ void HistoryWidget::replyToMessage(
 }
 
 void HistoryWidget::processReply(bool passive) {
-	const auto processContinue = [=] {
-		return crl::guard(_list, [=] {
-			if (passive) {
-				if (!_replyTo || _replyEditMsg || _editMsgId) {
-					return;
-				}
-				_processingReplyTo = _replyTo;
-			}
-			if (!_peer || !_processingReplyTo) {
-				return;
-			} else if (!_processingReplyItem) {
-				_processingReplyItem = _peer->owner().message(
-					_processingReplyTo.messageId);
-				if (!_processingReplyItem) {
-					_processingReplyTo = {};
-				} else {
-					processReply(passive);
-				}
-			}
-		});
-	};
 	const auto processCancel = [=] {
 		_processingReplyTo = {};
 		_processingReplyItem = nullptr;
 	};
 
-	if (!_peer || !_processingReplyTo) {
+	if (!_peer
+		|| (!_processingReplyItem
+			&& !IsServerMsgId(_processingReplyTo.messageId.msg))) {
 		return processCancel();
 	}
-	cancelSuggestPost();
 	if (!_processingReplyItem) {
+		_replyTo = base::take(_processingReplyTo);
+		_pendingReplyPassive = passive;
+		const auto id = _replyTo.messageId;
+		const auto callback = crl::guard(_list, [=] {
+			const auto draft = _history->localDraft({}, {});
+			if (_replyTo.messageId != id
+				|| _replyEditMsg
+				|| _draftHeldByRecording
+				|| session().changes().cloudDraftAwaitsField(_history)
+				|| (draft && draft->reply != _replyTo)) {
+				return;
+			}
+			const auto passiveCompletion = _pendingReplyPassive;
+			_processingReplyItem = session().data().message(id);
+			if (_processingReplyItem) {
+				_processingReplyTo = _replyTo;
+				processReply(passiveCompletion);
+			}
+			if (!passiveCompletion && !_replyEditMsg) {
+				cancelReply();
+			}
+		});
 		session().api().requestMessageData(
-			session().data().peer(_processingReplyTo.messageId.peer),
-			_processingReplyTo.messageId.msg,
-			processContinue());
-		if (passive) {
-			_replyTo = base::take(_processingReplyTo);
-			refreshTopBarActiveChat();
-		}
+			session().data().peer(id.peer),
+			id.msg,
+			callback);
+		cancelSuggestPost();
+		updateCanSendMessage();
+		updateBotKeyboard();
+		updateControlsVisibility();
+		refreshTopBarActiveChat();
 		return;
-	} else if (!_processingReplyItem->isRegular()
+	}
+	cancelSuggestPost();
+	if (!_processingReplyItem->isRegular()
 		&& !CanReplyToEphemeral(_processingReplyItem)) {
 		return processCancel();
 	} else if (const auto forum = _peer->forum()
@@ -11044,7 +11048,7 @@ void HistoryWidget::processReply(bool passive) {
 				return processCancel();
 			}
 		} else if (!passive) {
-			forum->requestTopic(topicRootId, processContinue());
+			forum->requestTopic(topicRootId);
 		}
 	} else if (!Data::CanSendAnything(_peer)) {
 		return processCancel();
@@ -11269,7 +11273,7 @@ bool HistoryWidget::cancelReply(bool lastKeyboardUsed) {
 	}
 	if (const auto localDraft
 			= (_history ? _history->localDraft({}, {}) : nullptr)) {
-		if (localDraft->reply) {
+		if (localDraft->reply && !shouldShowRichDraftPreview()) {
 			if (localDraft->textWithTags.text.isEmpty()) {
 				_history->clearLocalDraft(MsgId(), PeerId());
 			} else {
@@ -11471,6 +11475,7 @@ bool HistoryWidget::updateCanSendMessage() {
 		return false;
 	}
 	const auto topic = resolveReplyToTopic();
+	const auto forbidInForums = !_replyTo.messageId || _replyEditMsg;
 	const auto allWithoutPolls = Data::AllSendRestrictions()
 		& ~ChatRestriction::SendPolls;
 	const auto onlyReplies = _peer->amMonoforumAdmin();
@@ -11480,12 +11485,12 @@ bool HistoryWidget::updateCanSendMessage() {
 		? false
 		: topic
 		? Data::CanSendAnyOf(topic, allWithoutPolls)
-		: Data::CanSendAnyOf(_peer, allWithoutPolls);
+		: Data::CanSendAnyOf(_peer, allWithoutPolls, forbidInForums);
 	const auto newCanSendTexts = restrictedOnlyReplies
 		? false
 		: topic
 		? Data::CanSend(topic, ChatRestriction::SendOther)
-		: Data::CanSend(_peer, ChatRestriction::SendOther);
+		: Data::CanSend(_peer, ChatRestriction::SendOther, forbidInForums);
 	if (_canSendMessages == newCanSendMessages
 		&& _canSendTexts == newCanSendTexts) {
 		return false;
@@ -11687,15 +11692,13 @@ void HistoryWidget::updateTopBarSelection(bool keepFocus) {
 	update();
 }
 
-void HistoryWidget::messageDataReceived(
-		not_null<PeerData*> peer,
-		MsgId msgId) {
-	if (!_peer || _peer != peer || !msgId) {
+void HistoryWidget::messageDataReceived(FullMsgId id) {
+	if (!_peer) {
 		return;
-	} else if (_editMsgId == msgId
-		|| (_replyTo.messageId == FullMsgId(peer->id, msgId))) {
+	} else if (id == FullMsgId(_peer->id, _editMsgId)
+		|| (id == _replyTo.messageId && shouldShowRichDraftPreview())) {
 		updateReplyEditTexts(true);
-		if (_editMsgId == msgId) {
+		if (_editMsgId == id.msg) {
 			_preview->setDisabled(_editMsgId
 				&& _replyEditMsg
 				&& _replyEditMsg->media()
