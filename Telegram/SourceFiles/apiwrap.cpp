@@ -5707,9 +5707,17 @@ void ApiWrap::sendMedia(
 		}
 		return;
 	}
-	if (options.groupEphemeralFileReply
-		&& !_session->ephemeralMessages().isEphemeralBotReply(
-			item->replyTo().messageId)) {
+	const auto &ephemeral = _session->ephemeralMessages();
+	const auto dropped = options.groupEphemeralFileReply
+		? !ephemeral.isEphemeralBotReply(item->replyTo().messageId)
+		: (options.groupEphemeralFileCommand.has_value()
+			&& !options.scheduled
+			&& (options.groupEphemeralFileCommand.value_or(false)
+				|| item->isEphemeral())
+			&& !ephemeral.hasEphemeralCommand(
+				item->history()->peer,
+				item->originalText().text));
+	if (dropped) {
 		_session->data().destroyMessageWithCacheCleanup(item);
 		if (done) {
 			done(true);
@@ -5744,7 +5752,11 @@ void ApiWrap::sendMediaWithRandomId(
 	const auto replyTo = item->replyTo();
 	const auto peer = history->peer;
 
-	if (_session->ephemeralMessages().sendMedia(item, media)) {
+	const auto scheduledCommand = options.scheduled
+		&& options.groupEphemeralFileCommand.value_or(false)
+		&& !options.groupEphemeralFileReply;
+	if (!scheduledCommand
+		&& _session->ephemeralMessages().sendMedia(item, media)) {
 		if (done) {
 			done(true);
 		}

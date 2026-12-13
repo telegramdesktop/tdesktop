@@ -41,6 +41,7 @@ struct SendOptions {
 	bool fromStickerSet = false;
 	bool skipComposerCleanup = false;
 	bool groupEphemeralFileReply = false;
+	std::optional<bool> groupEphemeralFileCommand;
 	crl::time ttlSeconds = 0;
 	SuggestOptions suggest;
 

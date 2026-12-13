@@ -34,6 +34,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_media_types.h"
 #include "data/data_peer_values.h" // Data::AmPremiumValue.
 #include "data/data_premium_limits.h"
+#include "data/data_session.h"
 #include "data/data_user.h"
 #include "editor/video/video_editor_layer.h"
 #include "editor/photo_editor_layer_widget.h"
@@ -41,6 +42,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/controls/history_view_compose_ai_button.h"
 #include "history/view/history_view_schedule_box.h"
 #include "history/history_drag_area.h"
+#include "history/history_item_helpers.h"
 #include "lang/lang_keys.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
@@ -3133,6 +3135,11 @@ void SendFilesBox::send(
 			}
 		}
 
+		if (group && (bundle->totalCount == 1)) {
+			options.groupEphemeralFileCommand = IsEphemeralCommandFileCaption(
+				_toPeer->owner().history(_toPeer),
+				bundle->groups.front().list.files.front().caption);
+		}
 		_confirmedCallback(std::move(bundle), options, _replyTo);
 	}
 	closeBox();

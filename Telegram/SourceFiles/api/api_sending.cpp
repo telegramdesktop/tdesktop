@@ -192,6 +192,16 @@ void SendSimpleMedia(SendAction action, MTPInputMedia inputMedia) {
 	api->finishForwarding(action);
 }
 
+[[nodiscard]] TextWithEntities PrepareExistingMediaCaption(
+		const TextWithTags &caption) {
+	auto result = TextWithEntities{
+		caption.text,
+		TextUtilities::ConvertTextTagsToEntities(caption.tags)
+	};
+	TextUtilities::Trim(result);
+	return result;
+}
+
 template <typename MediaData>
 void SendExistingMedia(
 		MessageToSend &&message,
@@ -224,6 +234,8 @@ void SendExistingMedia(
 		? uint64(0)
 		: base::RandomValue<uint64>();
 	auto &action = message.action;
+	const auto caption = PrepareExistingMediaCaption(message.textWithTags);
+	const auto group = peer->isChat() || peer->isMegagroup();
 
 	auto flags = NewMessageFlags(peer);
 	auto sendFlags = MTPmessages_SendMedia::Flags(0);
@@ -244,7 +256,7 @@ void SendExistingMedia(
 		&& session->ephemeralMessages().wouldSendMedia(
 			peer,
 			action.replyTo,
-			message.textWithTags.text)) {
+			group ? caption.text : message.textWithTags.text)) {
 		flags |= MessageFlag::Ephemeral;
 	}
 	const auto silentPost = ShouldSendSilent(peer, action.options);
@@ -256,11 +268,6 @@ void SendExistingMedia(
 	if (sendAs) {
 		sendFlags |= MTPmessages_SendMedia::Flag::f_send_as;
 	}
-	auto caption = TextWithEntities{
-		message.textWithTags.text,
-		TextUtilities::ConvertTextTagsToEntities(message.textWithTags.tags)
-	};
-	TextUtilities::Trim(caption);
 	auto sentEntities = EntitiesToMTP(
 		session,
 		caption.entities,
@@ -299,7 +306,13 @@ void SendExistingMedia(
 
 	session->data().registerMessageRandomId(randomId, newId);
 
-	if (session->ephemeralMessages().sendMedia(
+	const auto replyTarget = session->data().message(
+		action.replyTo.messageId);
+	const auto scheduledToGroup = action.options.scheduled
+		&& group
+		&& !(replyTarget && replyTarget->isEphemeral());
+	if (!scheduledToGroup
+		&& session->ephemeralMessages().sendMedia(
 			item,
 			inputMedia(),
 			origin,
@@ -690,6 +703,17 @@ void SendMusicSelectionBatch(
 }
 
 } // namespace
+
+bool IsEphemeralCommandMedia(const MessageToSend &message) {
+	const auto &action = message.action;
+	const auto peer = action.history->peer;
+	return !action.options.scheduled
+		&& (peer->isChat() || peer->isMegagroup())
+		&& !message.textWithTags.text.isEmpty()
+		&& peer->session().ephemeralMessages().hasEphemeralCommand(
+			peer,
+			PrepareExistingMediaCaption(message.textWithTags).text);
+}
 
 void SendExistingDocument(
 		MessageToSend &&message,

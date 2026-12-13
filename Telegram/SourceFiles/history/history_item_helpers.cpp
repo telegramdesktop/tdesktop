@@ -871,17 +871,24 @@ bool CanRetryPaidMedia(
 			original.messageId);
 }
 
+bool IsEphemeralCommandFileCaption(
+		not_null<History*> history,
+		const TextWithTags &caption) {
+	return !caption.text.isEmpty()
+		&& history->session().ephemeralMessages().hasEphemeralCommand(
+			history->peer,
+			Api::PrepareConfirmedFileCaption(history, caption).text);
+}
+
 bool IsEphemeralCommandFile(
 		not_null<History*> history,
 		const Ui::PreparedBundle &bundle,
 		const Api::SendOptions &options) {
 	return (bundle.totalCount == 1)
 		&& !options.scheduled
-		&& history->session().ephemeralMessages().hasEphemeralCommand(
-			history->peer,
-			Api::PrepareConfirmedFileCaption(
-				history,
-				bundle.groups.front().list.files.front().caption).text);
+		&& IsEphemeralCommandFileCaption(
+			history,
+			bundle.groups.front().list.files.front().caption);
 }
 
 void ConfirmDeleteSelectedEphemeral(

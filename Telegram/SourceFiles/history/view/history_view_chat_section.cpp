@@ -3485,7 +3485,11 @@ bool ChatWidget::sendExistingDocument(
 			&& closeModesHidingReply())) {
 		return false;
 	}
-	if (!ephemeralReply) {
+	const auto ephemeralCaption = !ephemeralReply
+		&& Api::IsEphemeralCommandMedia(messageToSend);
+	if (ephemeralCaption) {
+		_sendPayment.clearRetry();
+	} else if (!ephemeralReply) {
 		const auto withPaymentApproved = [=](int approved) {
 			auto copy = messageToSend;
 			copy.action.options.starsApproved = approved;

@@ -1076,6 +1076,16 @@ private:
 			|| submitWouldBeEphemeral(simple)) {
 			return true;
 		}
+		if (!simple
+			&& _peer->isMegagroup()
+			&& _peer->starsPerMessageChecked()
+			&& !_submitOptions.starsApproved
+			&& _session->ephemeralMessages().hasEphemeralCommand(
+				_peer,
+				FlattenRichPageSummary(_submittedPage).text)) {
+			_sendPayment.clear();
+			return true;
+		}
 		const auto show = resolveShow();
 		return !show || _sendPayment.check(
 			show,

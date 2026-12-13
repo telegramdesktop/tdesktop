@@ -172,6 +172,9 @@ void StripEphemeralReply(
 	not_null<Main::Session*> session,
 	const FullReplyTo &original,
 	const FullReplyTo &current);
+[[nodiscard]] bool IsEphemeralCommandFileCaption(
+	not_null<History*> history,
+	const TextWithTags &caption);
 [[nodiscard]] bool IsEphemeralCommandFile(
 	not_null<History*> history,
 	const Ui::PreparedBundle &bundle,

@@ -31,6 +31,8 @@ struct MusicSelectionItem {
 	Data::FileOrigin origin;
 };
 
+[[nodiscard]] bool IsEphemeralCommandMedia(const MessageToSend &message);
+
 void SendExistingDocument(
 	MessageToSend &&message,
 	not_null<DocumentData*> document,
