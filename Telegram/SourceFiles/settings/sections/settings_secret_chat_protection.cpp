@@ -8,19 +8,20 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_secret_chat_protection.h"
 
 #include "boxes/stacked_box_actions.h"
+#include "core/application.h"
 #include "lang/lang_keys.h"
+#include "main/session/session_show.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
-#include "main/session/session_show.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "settings/settings_builder.h"
 #include "storage/storage_account.h"
 #include "storage/storage_domain.h"
 #include "ui/layers/generic_box.h"
-#include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/labels.h"
+#include "ui/vertical_list.h"
 #include "wallet/wallet_key_protection.h"
 #include "window/window_session_controller.h"
 
@@ -99,8 +100,16 @@ void ProtectionBox(
 			box->closeBox();
 			return;
 		}
-		if (!session->domain().local().chooseSecretChatProtection(
-				&session->local(), code, proof)) {
+		auto &domain = session->domain().local();
+		const auto locked = domain.appLockEnabled();
+		const auto saved = domain.chooseSecretChatProtection(
+			&session->local(),
+			code,
+			proof);
+		if (!locked && domain.appLockEnabled()) {
+			Core::App().localPasscodeChanged();
+		}
+		if (!saved) {
 			*busy = false;
 			show->showToast(tr::lng_secret_protection_failed(tr::now));
 			return;
@@ -119,10 +128,7 @@ void ProtectionBox(
 				? tr::lng_secret_protection_use_code(tr::now)
 				: tr::lng_passcode_create_title(tr::now);
 		}
-		return (code && status == Protection::Locked && selected ==
-			Mode::Passcode)
-			? tr::lng_secret_protection_unlock(tr::now)
-			: tr::lng_settings_save(tr::now);
+		return tr::lng_settings_save(tr::now);
 	});
 	Ui::StackedBoxActions actions(box);
 	box->addSkip(st::boxOptionListSkip);

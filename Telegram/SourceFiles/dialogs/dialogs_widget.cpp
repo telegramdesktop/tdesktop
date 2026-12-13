@@ -65,10 +65,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_domain.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
-#include "base/unixtime.h"
-#include "main/session/session_show.h"
-#include "secret_chats/secret_chats_instance.h"
-#include "wallet/wallet_key_protection.h"
 #include "mainwidget.h"
 #include "mainwindow.h"
 #include "media/stories/media_stories_post.h"
@@ -562,67 +558,12 @@ Widget::Widget(
 	_chooseFromUser->entity()->setAccessibleName(
 		tr::lng_search_messages_from(tr::now));
 	const auto lockUnlock = _lockUnlock->entity();
-	const auto refreshLock = [=] {
-		const auto remaining = session().settings().secretChatHintUntil()
-			- base::unixtime::now();
-		auto &local = session().local();
-		_secretChatLockShown = remaining > 0
-			&& !session().domainLocal().appLockEnabled()
-			&& session().domainLocal().hasPasscode()
-			&& local.selectedSecretChatsProtection()
-				== Storage::details::SecretChatMasterMode::Passcode
-			&& local.secretChatsProtection()
-				== Storage::Account::SecretChatsProtection::Locked;
-		const auto icon = _secretChatLockShown
-			? &st::dialogsSecretLockIcon
-			: nullptr;
-		lockUnlock->setIconOverride(icon, icon);
-		lockUnlock->setAccessibleName(_secretChatLockShown
-			? tr::lng_secret_protection_unlock(tr::now)
-			: tr::lng_shortcuts_lock(tr::now));
-		if (_secretChatLockShown) {
-			_secretChatLockTimer.callOnce(std::min<qint64>(
-				remaining, 8 * 86400) * 1000);
-		} else {
-			_secretChatLockTimer.cancel();
-		}
+	lockUnlock->setAccessibleName(tr::lng_shortcuts_lock(tr::now));
+	session().domainLocal().localPasscodeChanged(
+	) | rpl::on_next([=] {
 		updateTopBarActionsVisibility(anim::type::instant);
-	};
-	_secretChatLockTimer.setCallback(refreshLock);
-	rpl::merge(
-		session().domainLocal().localPasscodeChanged(),
-		session().domainLocal().secretChatProtectionChanges(),
-		session().secretChats().lockStateChanges()
-	) | rpl::on_next(refreshLock, lifetime());
-	refreshLock();
+	}, lifetime());
 	lockUnlock->setClickedCallback([=] {
-		if (_secretChatLockShown) {
-			const auto show = Main::MakeSessionShow(
-				controller->uiShow(), &session());
-			Wallet::RequestProfilePasscode(
-				show,
-				tr::lng_secret_protection_create(),
-				crl::guard(this, [=](Wallet::SecureBytes bytes) {
-					if (bytes.empty() || !show->valid()) {
-						return;
-					}
-					const auto apply = [=](auto proof) {
-						if (!proof || !show->valid()
-								|| !_secretChatLockShown) {
-							return;
-						}
-						auto &domain = session().domainLocal();
-						if (!domain.chooseSecretChatProtection(
-								&session().local(), true, *proof)) {
-							show->showToast(tr::lng_secret_protection_failed(
-								tr::now));
-						}
-					};
-					Wallet::MintVerificationOnWorker(this, bytes, apply);
-				}),
-				true);
-			return;
-		}
 		lockUnlock->setIconOverride(
 			&st::dialogsUnlockIcon,
 			&st::dialogsUnlockIconOver);
@@ -2096,8 +2037,7 @@ void Widget::updateTopBarActionsPosition() {
 		- _lockUnlock->width();
 	_lockUnlock->move(lockLeft, st::dialogsFilterPadding.y());
 
-	const auto storyRight = (_secretChatLockShown
-		|| session().domain().local().hasLocalPasscode())
+	const auto storyRight = session().domain().local().hasLocalPasscode()
 		? lockLeft
 		: searchRight - st::dialogsAddStoryRight;
 	_addStory->move(
@@ -4771,8 +4711,7 @@ void Widget::updateTopBarActionsVisibility(anim::type animated) {
 	const auto hiddenAnimated = searchOpened();
 	const auto hasStories = _stories && !_stories->empty();
 	const auto lockHiddenInstant = hiddenInstant
-		|| (!_secretChatLockShown
-			&& !session().domain().local().hasLocalPasscode())
+		|| !session().domain().local().hasLocalPasscode()
 		|| (hasStories
 			&& _scroll->position().overscroll
 				< -st::dialogsFilterSkip);

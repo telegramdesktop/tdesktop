@@ -41,7 +41,6 @@ dialogsLock: IconButton {
 	rippleAreaSize: 26px;
 	ripple: defaultRippleAnimation;
 }
-dialogsSecretLockIcon: icon {{ "dialogs/dialogs_lock_on", secretChatFg }};
 dialogsUnlockIcon: icon {{ "dialogs/dialogs_lock_on", dialogsMenuIconFg }};
 dialogsUnlockIconOver: icon {{ "dialogs/dialogs_lock_on", dialogsMenuIconFgOver }};
 dialogsAddStory: IconButton {

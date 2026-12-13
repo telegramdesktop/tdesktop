@@ -1442,9 +1442,10 @@ void BuildManageContent(
 		.title = tr::lng_settings_passcode_lock_app(),
 		.icon = { &st::menuIconPermissions },
 		.keywords = { u"lock"_q, u"launch"_q, u"startup"_q },
-		.shown = rpl::combine(state->walletDependent.value(),
+		.shown = rpl::combine(
+			state->walletDependent.value(),
 			state->chatsDependent.value(),
-			rpl::mappers::_1 || rpl::mappers::_2),
+			rpl::mappers::_1 && !rpl::mappers::_2),
 	});
 	if (lockApp) {
 		const auto weak = base::make_weak(container);

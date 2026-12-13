@@ -680,9 +680,7 @@ void WalletPasscodeBox(
 	box->addRow(
 		object_ptr<Ui::FlatLabel>(
 			box,
-			args.unlockSecretChats
-				? tr::lng_secret_chats_unlock_title()
-				: tr::lng_passcode_check_title(),
+			tr::lng_passcode_check_title(),
 			st::walletPhraseTitleLabel),
 		st::boxRowPadding,
 		style::al_top);
@@ -860,9 +858,7 @@ void WalletPasscodeBox(
 		}));
 	};
 	QObject::connect(field, &Ui::MaskedInputField::submitted, submit);
-	state->submit = box->addButton(args.unlockSecretChats
-		? tr::lng_secret_protection_unlock()
-		: tr::lng_passcode_submit(), submit);
+	state->submit = box->addButton(tr::lng_passcode_submit(), submit);
 	// Close, Escape and the layer being replaced all reach closeHook(), so
 	// this one handler tells a caller that must persist nothing about every
 	// dismissal; the flag keeps a successful submit and the close it starts
