@@ -306,10 +306,8 @@ private:
 	void cancelPendingUploads();
 	void wipePendingUploads();
 
-	void enqueueUploadedFile(
-		int64 msgId,
-		const PendingUpload &pending,
-		const Api::RemoteFileInfo &info);
+	bool enqueueUploadedFile(int64 msgId);
+	[[nodiscard]] bool retryUploadedFiles();
 	void forgetPendingUpload(int64 msgId);
 	void dropSendingMedia(int64 msgId, bool storageRemoved = false);
 

@@ -87,43 +87,57 @@ std::optional<FullMsgId> Chat::sendFile(
 
 void Chat::sendUploadedFile(int64 msgId, const Api::RemoteFileInfo &info) {
 	const auto i = _pendingUploads.find(msgId);
-	if (i == end(_pendingUploads)) {
+	if (i == end(_pendingUploads) || i->second.parts) {
 		return;
 	}
-	auto pending = std::move(i->second);
-	_pendingUploads.erase(i);
-	if (_state.state == State::Ready && recordAccessible(MsgId(msgId))) {
-		enqueueUploadedFile(msgId, pending, info);
-	}
-	WipeAndClear(pending.mediaTl);
-	WipeAndClear(pending.entitiesTl);
-}
-
-void Chat::enqueueUploadedFile(
-		int64 msgId,
-		const PendingUpload &pending,
-		const Api::RemoteFileInfo &info) {
-	const auto media = ParseMedia(pending.mediaTl);
-	if (!media) {
-		LOG(("SecretChats Error: lost media for upload in chat %1."
-			).arg(_state.rawId));
-		return;
-	}
-	auto file = OutboxFile{
-		.kind = OutboxFileKind::Uploaded,
-		.id = pending.fileId,
-		.fingerprint = pending.fingerprint,
-	};
+	auto &pending = i->second;
 	info.file.match([&](const MTPDinputFile &data) {
-		file.parts = data.vparts().v;
+		pending.parts = data.vparts().v;
 	}, [&](const MTPDinputFileBig &data) {
-		file.parts = data.vparts().v;
-		file.big = true;
+		pending.parts = data.vparts().v;
+		pending.big = true;
 	}, [&](const MTPDinputFileStoryDocument &) {
 		LOG(("SecretChats Error: story document upload in chat %1."
 			).arg(_state.rawId));
 	});
+	if (pending.parts > 0) {
+		enqueueUploadedFile(msgId);
+	} else {
+		failUploadedFile(msgId);
+	}
+}
 
+bool Chat::retryUploadedFiles() {
+	auto ready = std::vector<int64>();
+	for (const auto &[id, pending] : _pendingUploads) {
+		if (pending.parts) {
+			ready.push_back(id);
+		}
+	}
+	auto advanced = false;
+	for (const auto id : ready) {
+		advanced |= enqueueUploadedFile(id);
+	}
+	return advanced;
+}
+
+bool Chat::enqueueUploadedFile(int64 msgId) {
+	const auto i = _pendingUploads.find(msgId);
+	if (i == end(_pendingUploads)) {
+		return false;
+	} else if (_state.state != State::Ready
+		|| !recordAccessible(MsgId(msgId))) {
+		forgetPendingUpload(msgId);
+		return false;
+	}
+	const auto &pending = i->second;
+	const auto media = ParseMedia(pending.mediaTl);
+	if (!media) {
+		LOG(("SecretChats Error: lost media for upload in chat %1."
+			).arg(_state.rawId));
+		failUploadedFile(msgId);
+		return false;
+	}
 	const auto entities = ParseEntities(pending.entitiesTl);
 	using Flag = SecretApi::MTPDdecryptedMessage::Flag;
 	const auto message = SecretApi::MTP_decryptedMessage(
@@ -141,15 +155,33 @@ void Chat::enqueueUploadedFile(
 		MTPstring(),
 		MTP_long(pending.replyToRandomId),
 		MTP_long(pending.groupedId));
-	const auto seq = _state.outSeqNo;
-	auto wrapper = BuildWrapper(_state, xIn(), message);
-	enqueueAndSend({
-		.seq = seq,
-		.randomId = pending.randomId,
-		.msgId = msgId,
-		.wrapper = std::move(wrapper),
-		.file = file,
-	});
+	const auto enqueue = [&] {
+		const auto seq = _state.outSeqNo;
+		auto wrapper = BuildWrapper(_state, xIn(), message);
+		return enqueueAndSend({
+			.seq = seq,
+			.randomId = pending.randomId,
+			.msgId = msgId,
+			.wrapper = std::move(wrapper),
+			.file = {
+				.kind = OutboxFileKind::Uploaded,
+				.id = pending.fileId,
+				.parts = pending.parts,
+				.fingerprint = pending.fingerprint,
+				.big = pending.big,
+			},
+		});
+	};
+	auto retryable = false;
+	if (commitProtocolState(enqueue, &retryable)) {
+		forgetPendingUpload(msgId);
+		return true;
+	} else if (retryable) {
+		_owner->scheduleChatStorageRetry(id());
+	} else {
+		failUploadedFile(msgId);
+	}
+	return false;
 }
 
 void Chat::applySentFile(

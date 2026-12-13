@@ -15,6 +15,8 @@ struct PendingUpload {
 	QByteArray entitiesTl;
 	uint64 groupedId = 0;
 	uint64 replyToRandomId = 0;
+	int32 parts = 0;
+	bool big = false;
 };
 
 } // namespace SecretChats

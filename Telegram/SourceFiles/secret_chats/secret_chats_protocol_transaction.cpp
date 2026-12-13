@@ -75,7 +75,9 @@ bool Chat::retryStorageOperations() {
 	}
 	const auto rekeyCommitted = commitPreparedRekey();
 	const auto announced = announceLayerIfNeeded();
-	return announced
+	const auto uploaded = retryUploadedFiles();
+	return uploaded
+		|| announced
 		|| rekeyCommitted
 		|| discard.has_value()
 		|| (_pendingRecordRemovals.size() < removals.size())

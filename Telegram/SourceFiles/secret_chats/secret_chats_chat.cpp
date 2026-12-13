@@ -1138,17 +1138,10 @@ bool Chat::enqueueAndSend(
 void Chat::dropUnsentOp() {
 	auto &op = _state.outbox.back();
 	const auto seq = op.seq;
-	const auto upload = (op.file.kind == OutboxFileKind::Uploaded)
-		? op.msgId
-		: 0;
 	WipeAndClear(op.wrapper);
 	_state.outSeqNo = seq;
 	_state.outbox.pop_back();
 	--_state.keyOutCount;
-	if (upload) {
-		forgetPendingUpload(upload);
-		dropSendingMedia(upload);
-	}
 }
 
 void Chat::sendOp(const OutboxOp &op) {
