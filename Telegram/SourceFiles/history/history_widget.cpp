@@ -2190,6 +2190,7 @@ void HistoryWidget::initFieldAutocomplete() {
 				sendBotCommand({ _peer, command, FullMsgId(), replyTo() });
 				session().api().finishForwarding(prepareSendAction({}));
 			}
+			return true;
 		},
 		.processShortcut = processShortcut,
 		.moderateKeyActivateCallback = [=](int key) {

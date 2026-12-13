@@ -669,7 +669,7 @@ void SendGifWithCaptionBox(
 			auto &file = edited.files.front();
 			file.spoiler = state->hasSpoiler;
 			file.caption = t;
-			if (o.scheduled && (peer->isChat() || peer->isMegagroup())) {
+			if (peer->isChat() || peer->isMegagroup()) {
 				o.groupEphemeralFileCommand = IsEphemeralCommandFileCaption(
 					peer->owner().history(peer),
 					file.caption);

@@ -2299,6 +2299,17 @@ rpl::producer<QString> ComposeControls::sendCommandRequests() const {
 	return _sendCommandRequests.events();
 }
 
+bool ComposeControls::showEphemeralScheduleError(const QString &text) const {
+	if (_mode == Mode::Scheduled
+		&& session().ephemeralMessages().hasEphemeralCommand(
+			_history->peer,
+			text)) {
+		_show->showToast(tr::lng_ephemeral_cant_schedule(tr::now));
+		return true;
+	}
+	return false;
+}
+
 rpl::producer<MessageToEdit> ComposeControls::editRequests() const {
 	auto toValue = rpl::map([=] { return _header->queryToEdit(); });
 	auto filter = rpl::filter([=] {
@@ -3544,7 +3555,11 @@ void ComposeControls::initFieldAutocomplete() {
 		},
 		.setText = [=](TextWithTags text) { setText(text); },
 		.sendBotCommand = [=](QString command) {
+			if (showEphemeralScheduleError(command)) {
+				return false;
+			}
 			_sendCommandRequests.fire_copy(command);
+			return true;
 		},
 		.processShortcut = (_processShortcut
 			? Fn<void(QString)>([=](QString shortcut) {

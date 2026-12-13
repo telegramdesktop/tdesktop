@@ -1066,14 +1066,24 @@ private:
 		return _session->ephemeralMessages().wouldSend(message);
 	}
 
-	[[nodiscard]] bool submitPaymentChecked(
+	[[nodiscard]] bool submitAllowed(
 			const std::optional<TextWithEntities> &simple,
 			Fn<void(int)> resend) {
 		if (_mode != Mode::Compose
 			|| !_composeAction
-			|| _submitOptions.scheduled
-			|| welcomeTemplatesCompose()
-			|| submitWouldBeEphemeral(simple)) {
+			|| welcomeTemplatesCompose()) {
+			return true;
+		} else if (_submitOptions.scheduled) {
+			if (!submitWouldBeEphemeral(simple
+					? simple
+					: FlattenRichPageSummary(_submittedPage))) {
+				return true;
+			}
+			_sendPayment.clear();
+			_submitOptions = _composeAction->options;
+			showToast(tr::lng_ephemeral_cant_schedule(tr::now));
+			return false;
+		} else if (submitWouldBeEphemeral(simple)) {
 			return true;
 		}
 		if (!simple
@@ -1128,7 +1138,7 @@ private:
 			}
 		};
 		if (simple) {
-			if (!submitPaymentChecked(simple, withPaymentApproved)) {
+			if (!submitAllowed(simple, withPaymentApproved)) {
 				return false;
 			}
 			return submitSimpleText(std::move(*simple));
@@ -1169,7 +1179,7 @@ private:
 			showEmptySubmittedPageToast();
 			return false;
 		}
-		if (!submitPaymentChecked(simple, withPaymentApproved)) {
+		if (!submitAllowed(simple, withPaymentApproved)) {
 			_submittedPage = nullptr;
 			return false;
 		}
@@ -1261,14 +1271,10 @@ private:
 		const auto withPaymentApproved = [weak, page](int approved) {
 			if (const auto strong = weak.get()) {
 				strong->_submitOptions.starsApproved = approved;
-				if (strong->_composeAction) {
-					strong->_composeAction->options
-						= strong->_submitOptions;
-				}
 				strong->submitWithoutFormatting(page);
 			}
 		};
-		if (!submitPaymentChecked(plain, withPaymentApproved)) {
+		if (!submitAllowed(plain, withPaymentApproved)) {
 			return;
 		}
 		if (submitSimpleText(std::move(plain)) && _windowHost) {
@@ -1344,6 +1350,7 @@ private:
 			return nullptr;
 		}
 		auto action = *_composeAction;
+		action.options = _submitOptions;
 		const auto history = action.history;
 		const auto peer = history->peer;
 		auto flags = NewMessageFlags(peer);
@@ -1403,6 +1410,12 @@ private:
 			return true;
 		}
 		item->applyLocalRichPage(page);
+		_submittedCommand = (_mode == Mode::Compose)
+			&& !_peer->isUser()
+			&& !_groupEphemeralReply
+			&& _session->ephemeralMessages().hasEphemeralCommand(
+				_peer,
+				item->originalText().text);
 		return true;
 	}
 
@@ -1689,6 +1702,13 @@ private:
 		}
 		_submitApiRequested = true;
 		if (_mode == Mode::Compose) {
+			if (_submittedCommand
+				&& !_session->ephemeralMessages().hasEphemeralCommand(
+					_peer,
+					item->originalText().text)) {
+				failSubmittedWork(false);
+				return;
+			}
 			auto action = *_composeAction;
 			action.options = _submitOptions;
 			action.clearDraft = !detachedCompose();
@@ -1748,9 +1768,6 @@ private:
 
 	void requestSubmit(Api::SendOptions options) {
 		_submitOptions = std::move(options);
-		if (_composeAction) {
-			_composeAction->options = _submitOptions;
-		}
 		if (hasPendingPreparation()) {
 			_submitDeferred = true;
 			return;
@@ -4362,6 +4379,7 @@ private:
 			if (!button) {
 				return;
 			}
+			QApplication::removePostedEvents(button, type);
 			QApplication::postEvent(
 				button,
 				new QMouseEvent(
@@ -4429,6 +4447,7 @@ private:
 	int _pendingAttachmentPrepareCount = 0;
 	bool _preparing = false;
 	bool _submitDeferred = false;
+	bool _submittedCommand = false;
 	bool _submitApiRequested = false;
 	bool _closeDraftSaveActive = false;
 	bool _closeDraftSaveWaiting = false;

@@ -790,6 +790,9 @@ Api::SendAction ScheduledWidget::prepareSendAction(
 
 bool ScheduledWidget::showSendMessageError(
 		const TextWithTags &textWithTags) const {
+	if (_composeControls->showEphemeralScheduleError(textWithTags.text)) {
+		return true;
+	}
 	const auto error = GetErrorForSending(
 		_history->peer,
 		{
@@ -1696,6 +1699,13 @@ Window::SectionActionResult ScheduledWidget::sendBotCommand(
 void ScheduledWidget::listSendBotCommand(
 		const QString &command,
 		const FullMsgId &context) {
+	const auto wrapped = Bot::WrapCommandInChat(
+		_history->peer,
+		command,
+		context);
+	if (_composeControls->showEphemeralScheduleError(wrapped)) {
+		return;
+	}
 	const auto callback = [=](Api::SendOptions options) {
 		const auto text = Bot::WrapCommandInChat(
 			_history->peer,
