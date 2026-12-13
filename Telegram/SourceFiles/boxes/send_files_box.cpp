@@ -769,6 +769,7 @@ void SendFilesBox::setReplyTo(FullReplyTo replyTo) {
 		return;
 	}
 	_replyTo = replyTo;
+	_dismissedReplyId = FullMsgId();
 	if (_replyHeader) {
 		_replyHeader = nullptr;
 		_replyHeaderHeight = 0;
@@ -789,7 +790,10 @@ void SendFilesBox::setReplyTo(FullReplyTo replyTo) {
 		}
 	}, _replyHeader->lifetime());
 	_replyHeader->closeRequests(
-	) | rpl::on_next([=] {
+	) | rpl::on_next([=](bool dismissed) {
+		if (dismissed) {
+			_dismissedReplyId = _replyTo.messageId;
+		}
 		_replyTo = {};
 		if (_replyHeader) {
 			_replyHeader->hideAnimated();

@@ -514,6 +514,7 @@ private:
 	void startBotCommand();
 	void hidePinnedMessage();
 	void cancelFieldAreaState();
+	void setupSendFilesConfirmation(not_null<SendFilesBox*> box);
 	void unblockUser();
 	void sendBotStartCommand(bool commandOnly = false);
 	void joinChannel();

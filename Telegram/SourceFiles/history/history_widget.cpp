@@ -1708,16 +1708,7 @@ void HistoryWidget::sendTextAsFile(
 		_peer,
 		Api::SendType::Normal,
 		sendMenuDetails());
-	box->setReplyTo(replyTo());
-	box->setConfirmedCallback(crl::guard(this, [=](
-			std::shared_ptr<Ui::PreparedBundle> bundle,
-			Api::SendOptions options,
-			FullReplyTo currentReplyTo) {
-		if (!currentReplyTo.messageId && replyTo().messageId) {
-			cancelReply();
-		}
-		sendingFilesConfirmed(std::move(bundle), options);
-	}));
+	setupSendFilesConfirmation(box.data());
 	box->setStashCallbacks(
 		crl::guard(this, [=] { return _stash->canTakeFromBox(); }),
 		crl::guard(this, [=](SendFilesStashed &&stashed) {
@@ -8349,18 +8340,9 @@ bool HistoryWidget::confirmSendingFiles(
 		_peer,
 		Api::SendType::Normal,
 		sendMenuDetails());
-	box->setReplyTo(replyTo());
+	setupSendFilesConfirmation(box.data());
 	_sendFilesBox = box.data();
 	_field->setTextWithTags({});
-	box->setConfirmedCallback(crl::guard(this, [=](
-			std::shared_ptr<Ui::PreparedBundle> bundle,
-			Api::SendOptions options,
-			FullReplyTo currentReplyTo) {
-		if (!currentReplyTo.messageId && replyTo().messageId) {
-			cancelReply();
-		}
-		sendingFilesConfirmed(std::move(bundle), options);
-	}));
 	box->setStashCallbacks(
 		crl::guard(this, [=] { return _stash->canTakeFromBox(); }),
 		crl::guard(this, [=](SendFilesStashed &&stashed) {
@@ -8378,6 +8360,28 @@ bool HistoryWidget::confirmSendingFiles(
 	controller()->show(std::move(box));
 
 	return true;
+}
+
+void HistoryWidget::setupSendFilesConfirmation(
+		not_null<SendFilesBox*> box) {
+	const auto reply = replyTo();
+	const auto keyboardId = _replyTo ? FullMsgId() : reply.messageId;
+	box->setReplyTo(reply);
+	box->setConfirmedCallback(crl::guard(this, [=](
+			std::shared_ptr<Ui::PreparedBundle> bundle,
+			Api::SendOptions options,
+			FullReplyTo currentReplyTo) {
+		if (!currentReplyTo.messageId && replyTo().messageId) {
+			cancelReply();
+			if (keyboardId
+				&& (box->dismissedReplyId() == keyboardId)
+				&& _kbReplyTo) {
+				toggleKeyboard();
+				_kbReplyTo = nullptr;
+			}
+		}
+		sendingFilesConfirmed(std::move(bundle), options);
+	}));
 }
 
 void HistoryWidget::sendingFilesConfirmed(

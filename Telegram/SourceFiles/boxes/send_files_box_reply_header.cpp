@@ -52,7 +52,7 @@ ReplyPillHeader::ReplyPillHeader(
 
 	_cancel->setAccessibleName(tr::lng_cancel(tr::now));
 	_cancel->setClickedCallback([=] {
-		hideAnimated();
+		hideAnimated(true);
 	});
 
 	setShownMessage(_data->message(_replyTo.messageId));
@@ -79,7 +79,7 @@ ReplyPillHeader::ReplyPillHeader(
 
 ReplyPillHeader::~ReplyPillHeader() = default;
 
-rpl::producer<> ReplyPillHeader::closeRequests() const {
+rpl::producer<bool> ReplyPillHeader::closeRequests() const {
 	return _closeRequests.events();
 }
 
@@ -101,12 +101,12 @@ void ReplyPillHeader::setRoundedShapeBelow(bool value) {
 	update();
 }
 
-void ReplyPillHeader::hideAnimated() {
+void ReplyPillHeader::hideAnimated(bool dismissed) {
 	if (_hiding) {
 		return;
 	}
 	_hiding = true;
-	_closeRequests.fire({});
+	_closeRequests.fire_copy(dismissed);
 	_showAnimation.start(
 		[=] { animationCallback(); },
 		1.,

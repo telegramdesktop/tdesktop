@@ -154,6 +154,9 @@ public:
 		_stashCallback = std::move(stash);
 	}
 	void setReplyTo(FullReplyTo replyTo);
+	[[nodiscard]] FullMsgId dismissedReplyId() const {
+		return _dismissedReplyId;
+	}
 	void sendWithOptions(Api::SendOptions options);
 
 	[[nodiscard]] rpl::producer<TextWithTags> takeTextWithTagsRequests() const;
@@ -368,6 +371,7 @@ private:
 	std::unique_ptr<SendFiles::ReplyPillHeader> _replyHeader;
 	rpl::variable<int> _replyHeaderHeight = 0;
 	FullReplyTo _replyTo;
+	FullMsgId _dismissedReplyId;
 
 	object_ptr<Ui::ScrollArea> _scroll;
 	QPointer<Ui::VerticalLayout> _inner;
