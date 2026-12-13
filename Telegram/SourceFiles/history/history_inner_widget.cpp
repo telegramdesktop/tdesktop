@@ -2409,6 +2409,8 @@ std::unique_ptr<QMimeData> HistoryInner::prepareDrag() {
 		}
 		return TextForMimeData();
 	}();
+	const auto forwardSelection = uponSelected
+		&& (_selected.size() == 1 || !_controller->adaptive().isOneColumn());
 	if (auto mimeData = TextUtilities::MimeDataFromText(selectedText)) {
 		updateDragSelection(nullptr, nullptr, false);
 		_selectScroll.cancel();
@@ -2416,7 +2418,7 @@ std::unique_ptr<QMimeData> HistoryInner::prepareDrag() {
 		if (!urls.isEmpty()) {
 			mimeData->setUrls(urls);
 		}
-		if (uponSelected && !_controller->adaptive().isOneColumn()) {
+		if (forwardSelection) {
 			auto selectedState = getSelectionState();
 			if (selectedState.count > 0 && selectedState.count == selectedState.canForwardCount) {
 				session().data().setMimeForwardIds(
@@ -2433,9 +2435,7 @@ std::unique_ptr<QMimeData> HistoryInner::prepareDrag() {
 			return nullptr;
 		}
 		auto forwardIds = MessageIdsList();
-		const auto tryForwardSelection = uponSelected
-			&& !_controller->adaptive().isOneColumn();
-		const auto forwardSelectionState = tryForwardSelection
+		const auto forwardSelectionState = forwardSelection
 			? getSelectionState()
 			: HistoryView::TopBarWidget::SelectedState();
 		if (forwardSelectionState.count > 0

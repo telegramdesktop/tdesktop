@@ -6089,7 +6089,7 @@ std::unique_ptr<QMimeData> ListWidget::prepareDrag() {
 		return true;
 	};
 	const auto forwardSelection = uponSelected
-		&& !_delegate->listAllowsDragForward()
+		&& (_selected.size() == 1 || !_delegate->listAllowsDragForward())
 		&& !_selected.empty()
 		&& canForwardAll();
 	if (auto mimeData = TextUtilities::MimeDataFromText(selectedText)) {

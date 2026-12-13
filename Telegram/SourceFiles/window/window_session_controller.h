@@ -347,6 +347,10 @@ public:
 
 	[[nodiscard]] virtual std::shared_ptr<ChatHelpers::Show> uiShow();
 
+	bool forwardDroppedPost(
+		not_null<Data::Thread*> thread,
+		not_null<const QMimeData*> data);
+
 protected:
 	void fullInfoLoadedHook(not_null<PeerData*> peer);
 

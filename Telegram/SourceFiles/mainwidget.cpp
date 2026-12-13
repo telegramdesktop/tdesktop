@@ -752,6 +752,10 @@ bool MainWidget::filesOrForwardDrop(
 		auto draft = Data::ForwardDraft{
 			.ids = session().data().takeMimeForwardIds(data),
 		};
+		if (draft.ids.empty()) {
+			dialogsCancelled();
+			return _controller->forwardDroppedPost(thread, data);
+		}
 		if (setForwardDraft(thread, std::move(draft))) {
 			return true;
 		}
