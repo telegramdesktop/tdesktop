@@ -34,7 +34,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_media.h"
 #include "secret_chats/secret_chats_sticker_sets.h"
 #include "secret_chats/secret_chats_store.h"
-#include "secret_scheme.h"
 #include "storage/details/storage_secret_chat_records.h"
 #include "storage/file_download.h"
 #include "storage/file_upload.h"
@@ -294,7 +293,6 @@ void Instance::startChat(
 		state.state = State::Requesting;
 		state.out = true;
 		state.date = base::unixtime::now();
-		state.myLayer = SecretApi::details::kCurrentLayer;
 		state.hisLayer = kAssumedPeerLayer;
 		state.dhPrime = QByteArray(
 			reinterpret_cast<const char*>(config.p.data()),
@@ -1090,7 +1088,6 @@ void Instance::acceptRequested(const MTPDencryptedChatRequested &data) {
 		state.out = false;
 		state.date = date;
 		state.folderId = folderId;
-		state.myLayer = SecretApi::details::kCurrentLayer;
 		state.hisLayer = kAssumedPeerLayer;
 		state.dhPrime = QByteArray(
 			reinterpret_cast<const char*>(config.p.data()),

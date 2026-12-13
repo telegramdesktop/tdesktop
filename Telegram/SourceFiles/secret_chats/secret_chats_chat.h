@@ -214,7 +214,8 @@ private:
 	void setupLocalEntry(not_null<History*> history);
 	void restoreNotifySettings();
 
-	void sendNotifyLayer();
+	bool announceLayerIfNeeded();
+	bool sendNotifyLayer();
 	bool sendServiceAction(
 		const SecretApi::MTPDecryptedMessageAction &action,
 		HistoryRecord *record = nullptr,

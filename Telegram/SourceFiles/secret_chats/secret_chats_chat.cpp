@@ -551,6 +551,7 @@ void Chat::resume() {
 		checkStillExists();
 		resendUnsent();
 		drainPendingInbound();
+		announceLayerIfNeeded();
 		maybeRekey();
 		break;
 	case State::Closed:
@@ -713,6 +714,7 @@ void Chat::becomeReady() {
 	Expects(_state.key.size() == kKeySize);
 
 	_state.state = State::Ready;
+	_state.myLayer = 0;
 	_state.keyHash = KeyVisualizationHash(bytes::make_span(_state.key));
 	_state.keyCreatedAt = base::unixtime::now();
 	_state.keyOutCount = 0;
@@ -731,13 +733,34 @@ void Chat::becomeReady() {
 			"state did "
 			"not reach the disk.").arg(_state.rawId));
 	} else {
-		sendNotifyLayer();
+		announceLayerIfNeeded();
 	}
 	_owner->scheduleDeferredInboundReplay(id());
 }
 
-void Chat::sendNotifyLayer() {
-	sendServiceAction(
+bool Chat::announceLayerIfNeeded() {
+	if (_state.state != State::Ready
+		|| _state.myLayer >= SecretApi::details::kCurrentLayer) {
+		return false;
+	}
+	const auto announce = [&] {
+		_state.myLayer = SecretApi::details::kCurrentLayer;
+		return sendNotifyLayer();
+	};
+	auto retryable = false;
+	if (commitProtocolState(announce, &retryable)) {
+		return true;
+	}
+	if (retryable) {
+		_owner->scheduleChatStorageRetry(id());
+	} else {
+		LOG(("SecretChats Error: layer write failed for %1.").arg(rawId()));
+	}
+	return false;
+}
+
+bool Chat::sendNotifyLayer() {
+	return sendServiceAction(
 		SecretApi::MTP_decryptedMessageActionNotifyLayer(
 			MTP_int(SecretApi::details::kCurrentLayer)));
 }
