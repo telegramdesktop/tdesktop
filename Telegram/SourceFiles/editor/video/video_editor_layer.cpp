@@ -255,7 +255,8 @@ void OpenWithPreparedVideoFile(
 	}
 
 	const auto accepted = std::make_shared<bool>();
-	auto callback = [=](VideoModifications mods) {
+	// The editor layer outlives a closed box, which owns *list.
+	auto callback = crl::guard(parent, [=](VideoModifications mods) {
 		*accepted = true;
 		const auto video = lookup();
 		if (!video) {
@@ -309,7 +310,7 @@ void OpenWithPreparedVideoFile(
 				done(std::move(frame), std::move(details));
 			});
 		});
-	};
+	});
 
 	auto editor = base::make_unique_q<VideoEditor>(
 		parent,
