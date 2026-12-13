@@ -86,9 +86,9 @@ public:
 		return *_stickerSets;
 	}
 
-	void sendText(
+	[[nodiscard]] bool sendText(
 		not_null<SecretChatData*> peer,
-		const TextWithEntities &text,
+		TextWithEntities text,
 		MsgId replyTo);
 	void sendFile(
 		not_null<SecretChatData*> peer,

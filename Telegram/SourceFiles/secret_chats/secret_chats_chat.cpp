@@ -765,9 +765,30 @@ bool Chat::sendNotifyLayer() {
 			MTP_int(SecretApi::details::kCurrentLayer)));
 }
 
-void Chat::sendText(const TextWithEntities &text, MsgId replyTo) {
+bool Chat::sendText(TextWithEntities text, MsgId replyTo) {
 	Expects(_state.state == State::Ready);
 
+	constexpr auto kPartLimit = 4096;
+	const auto send = [&] {
+		auto sent = false;
+		auto part = tr::marked();
+		while (TextUtilities::CutPart(part, text, kPartLimit)) {
+			TextUtilities::Trim(part);
+			if (part.empty()) {
+				continue;
+			} else if (!sendTextPart(part, base::take(replyTo))) {
+				return false;
+			}
+			sent = true;
+		}
+		return sent;
+	};
+	return (text.text.size() > kPartLimit)
+		? commitProtocolState(send)
+		: send();
+}
+
+bool Chat::sendTextPart(const TextWithEntities &text, MsgId replyTo) {
 	const auto randomId = allocateRandomId();
 	const auto msgId = ++_state.lastMsgId;
 	const auto replyToRandomId = replyRandomIdFor(replyTo);
@@ -801,7 +822,7 @@ void Chat::sendText(const TextWithEntities &text, MsgId replyTo) {
 		MTPlong());
 	const auto seq = _state.outSeqNo;
 	auto wrapper = BuildWrapper(_state, xIn(), message);
-	enqueueAndSend(
+	if (!enqueueAndSend(
 		{
 			.seq = seq,
 			.randomId = randomId,
@@ -809,7 +830,11 @@ void Chat::sendText(const TextWithEntities &text, MsgId replyTo) {
 			.wrapper = std::move(wrapper),
 		},
 		&record,
-		[&](HistoryRecord &stored) { showTextMessage(stored); });
+		[=](HistoryRecord &stored) { showTextMessage(stored); })) {
+		--_state.lastMsgId;
+		return false;
+	}
+	return true;
 }
 
 void Chat::sendSticker(
@@ -858,7 +883,7 @@ void Chat::sendSticker(
 			.wrapper = std::move(wrapper),
 		},
 		&record,
-		[&](HistoryRecord &stored) {
+		[=](HistoryRecord &stored) {
 		addLocalFileItem(
 			stored,
 			tr::marked(),
@@ -891,7 +916,7 @@ bool Chat::sendServiceAction(
 			.wrapper = std::move(wrapper),
 		},
 		record,
-		[&](HistoryRecord &stored) { showServiceRecord(stored); },
+		[=](HistoryRecord &stored) { showServiceRecord(stored); },
 		std::move(storeChanges));
 }
 
@@ -1090,14 +1115,16 @@ bool Chat::enqueueAndSend(
 		dropUnsentOp();
 		return false;
 	}
-	if (record) {
-		if (!record->ttlChange && !record->screenshot) {
-			rememberItem(record->randomId, record->msgId);
-		}
-		_history.push_back(std::move(*record));
-		show(_history.back());
-	}
 	const auto randomId = _state.outbox.back().randomId;
+	if (record) {
+		afterProtocolCommit([=, stored = std::move(*record)]() mutable {
+			if (!stored.ttlChange && !stored.screenshot) {
+				rememberItem(stored.randomId, stored.msgId);
+			}
+			_history.push_back(std::move(stored));
+			show(_history.back());
+		});
+	}
 	afterProtocolCommit([=] {
 		if (const auto pending = opByRandomId(randomId); pending
 			&& _state.state == State::Ready) {
@@ -1111,14 +1138,16 @@ bool Chat::enqueueAndSend(
 void Chat::dropUnsentOp() {
 	auto &op = _state.outbox.back();
 	const auto seq = op.seq;
-	const auto msgId = op.msgId;
+	const auto upload = (op.file.kind == OutboxFileKind::Uploaded)
+		? op.msgId
+		: 0;
 	WipeAndClear(op.wrapper);
 	_state.outSeqNo = seq;
 	_state.outbox.pop_back();
 	--_state.keyOutCount;
-	if (msgId) {
-		forgetPendingUpload(msgId);
-		dropSendingMedia(msgId);
+	if (upload) {
+		forgetPendingUpload(upload);
+		dropSendingMedia(upload);
 	}
 }
 

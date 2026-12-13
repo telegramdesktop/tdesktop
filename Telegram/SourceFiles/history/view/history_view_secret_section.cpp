@@ -428,8 +428,10 @@ void SecretWidget::send(Api::SendOptions options) {
 		return;
 	}
 
-	session().api().sendMessage(std::move(message));
-
+	if (!Api::SendSecretText(message)) {
+		controller()->showToast(tr::lng_secret_message_not_saved(tr::now));
+		return;
+	}
 	_composeControls->clear();
 	session().sendProgressManager().update(
 		_history,

@@ -1263,8 +1263,6 @@ private:
 			auto action = *_composeAction;
 			action.options = _submitOptions;
 			action.clearDraft = !detachedCompose();
-			cancelRichDraftAutosave();
-			dropDetachedReturnText();
 			auto message = Api::MessageToSend(action);
 			message.textWithTags = {
 				text.text,
@@ -1276,17 +1274,16 @@ private:
 				})) {
 					showToast(*error);
 					return false;
+				} else if (!Api::SendSecretText(message)) {
+					showToast(tr::lng_secret_message_not_saved(tr::now));
+					return false;
 				}
 			}
-			if (_peer->isSecretChat()) {
-				_session->api().sendMessage(std::move(message));
-			} else {
-				const auto send = [&](const Api::SendAction &resolved) {
-					auto message = Api::MessageToSend(resolved);
-					message.textWithTags = {
-						text.text,
-						TextUtilities::ConvertEntitiesToTextTags(text.entities),
-					};
+			cancelRichDraftAutosave();
+			dropDetachedReturnText();
+			if (!_peer->isSecretChat()) {
+					const auto send = [&](const Api::SendAction &resolved) {
+					message.action = resolved;
 					_session->api().sendMessage(std::move(message));
 				};
 				SendFromEditor(action, std::nullopt, true, send);

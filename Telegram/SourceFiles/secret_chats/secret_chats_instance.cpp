@@ -443,17 +443,17 @@ QString LogoutWarningText(Main::Session *session) {
 		: QString();
 }
 
-void Instance::sendText(
+bool Instance::sendText(
 		not_null<SecretChatData*> peer,
-		const TextWithEntities &text,
+		TextWithEntities text,
 		MsgId replyTo) {
 	const auto chat = chatByRawId(peer->rawId());
 	if (!chat || chat->state().state != State::Ready) {
 		LOG(("SecretChats Error: sendText into a not-ready chat %1."
 			).arg(peer->rawId()));
-		return;
+		return false;
 	}
-	chat->sendText(text, replyTo);
+	return chat->sendText(std::move(text), replyTo);
 }
 
 void Instance::sendFile(

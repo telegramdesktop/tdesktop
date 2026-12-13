@@ -5252,38 +5252,10 @@ void ApiWrap::sendMessage(
 		bool commandOnly) {
 	const auto history = message.action.history;
 	const auto peer = history->peer;
-	if (const auto secret = peer->asSecretChat()) {
-		sendAction(message.action);
-		if (message.action.clearDraft) {
-			history->clearLocalDraft(MsgId(), PeerId());
-		}
-		auto left = TextWithEntities{
-			message.textWithTags.text,
-			TextUtilities::ConvertTextTagsToEntities(
-				message.textWithTags.tags),
-		};
-		const auto prepareFlags = Ui::ItemTextOptions(
-			history,
-			_session->user()).flags;
-		TextUtilities::PrepareForSending(left, prepareFlags);
-
-		auto replyTo
-			= (message.action.replyTo.messageId.peer == peer->id)
-			? message.action.replyTo.messageId.msg
-			: MsgId();
-		static constexpr auto kSecretLengthLimit = 4096;
-		auto sending = tr::marked();
-		while (TextUtilities::CutPart(
-			sending,
-			left,
-			kSecretLengthLimit)) {
-			TextUtilities::Trim(sending);
-			if (!sending.empty()) {
-				_session->secretChats().sendText(
-					secret,
-					sending,
-					base::take(replyTo));
-			}
+	if (peer->isSecretChat()) {
+		const auto sent = Api::SendSecretText(message);
+		if (finished) {
+			finished(sent);
 		}
 		return;
 	}

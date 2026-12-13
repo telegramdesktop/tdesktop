@@ -92,7 +92,7 @@ public:
 	bool applyDiscarded(bool deleteHistory, bool notifyServer = false);
 	void discard(bool deleteHistory);
 
-	void sendText(const TextWithEntities &text, MsgId replyTo);
+	[[nodiscard]] bool sendText(TextWithEntities text, MsgId replyTo);
 	[[nodiscard]] std::optional<FullMsgId> sendFile(
 		uint64 fileId,
 		const FileSecret &secret,
@@ -263,6 +263,9 @@ private:
 	void adoptRekeyKey();
 	void finishRekeyCommit();
 
+	[[nodiscard]] bool sendTextPart(
+		const TextWithEntities &text,
+		MsgId replyTo);
 	bool enqueueAndSend(
 		OutboxOp &&op,
 		HistoryRecord *record = nullptr,

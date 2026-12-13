@@ -718,6 +718,30 @@ bool IsEphemeralCommandMedia(const MessageToSend &message) {
 			PrepareExistingMediaCaption(message.textWithTags).text);
 }
 
+bool SendSecretText(const MessageToSend &message) {
+	const auto history = message.action.history;
+	const auto peer = history->peer->asSecretChat();
+	Expects(peer != nullptr);
+
+	auto &session = history->session();
+	session.api().sendAction(message.action);
+	auto text = TextWithEntities{
+		message.textWithTags.text,
+		TextUtilities::ConvertTextTagsToEntities(message.textWithTags.tags),
+	};
+	const auto flags = Ui::ItemTextOptions(history, session.user()).flags;
+	TextUtilities::PrepareForSending(text, flags);
+	const auto reply = message.action.replyTo.messageId;
+	const auto replyTo = (reply.peer == peer->id) ? reply.msg : MsgId();
+	if (!session.secretChats().sendText(peer, std::move(text), replyTo)) {
+		return false;
+	}
+	if (message.action.clearDraft) {
+		history->clearLocalDraft(MsgId(), PeerId());
+	}
+	return true;
+}
+
 void SendExistingDocument(
 		MessageToSend &&message,
 		not_null<DocumentData*> document,

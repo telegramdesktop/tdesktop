@@ -972,6 +972,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_secret_protection_unlock" = "Unlock";
 "lng_secret_chats_protection_title" = "Secret chats protection";
 "lng_secret_deletion_not_saved" = "Deletion could not be saved yet. Keep Telegram open to retry.";
+"lng_secret_message_not_saved" = "This message couldn’t be saved on this device. Try sending it again.";
 "lng_secret_chats_locked_title" = "Secret chats unavailable";
 "lng_secret_article_send_text" = "Send this article as formatted text? Attachments and article layout will be omitted.";
 "lng_secret_article_empty" = "Add text or a caption to send this article in a secret chat.";
