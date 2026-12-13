@@ -1,0 +1,41 @@
+#include "secret_chats/secret_chats_send_retry.h"
+
+#include "data/data_secret_chat.h"
+#include "lang/lang_keys.h"
+#include "main/main_session.h"
+#include "secret_chats/secret_chats_chat.h"
+#include "ui/boxes/confirm_box.h"
+#include "window/window_session_controller.h"
+
+namespace SecretChats {
+
+void OfferFileSendRetry(
+		not_null<Chat*> chat,
+		Fn<bool(not_null<Chat*>)> retry) {
+	const auto peer = chat->peer();
+	const auto controller = peer->session().tryResolveWindow(peer);
+	if (!controller) {
+		LOG(("SecretChats Error: no window for failed upload."));
+		return;
+	}
+	const auto weak = base::make_weak(chat);
+	const auto confirm = [=](Fn<void()> close) {
+		const auto target = weak.get();
+		if (!target
+			|| target->state().state != State::Ready
+			|| retry(target)) {
+			close();
+		} else {
+			controller->showToast(tr::lng_secret_message_not_saved(tr::now));
+		}
+	};
+	controller->show(
+		Ui::MakeConfirmBox({
+			.text = tr::lng_secret_message_not_saved(),
+			.confirmed = crl::guard(controller, confirm),
+			.confirmText = tr::lng_secret_send_retry(),
+			.title = peer->name(),
+		}));
+}
+
+} // namespace SecretChats

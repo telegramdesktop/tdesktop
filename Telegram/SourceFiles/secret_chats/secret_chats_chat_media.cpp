@@ -30,7 +30,7 @@ using ChatHelpers::RecordEntities;
 
 std::optional<FullMsgId> Chat::sendFile(
 		uint64 fileId,
-		const FileSecret &secret,
+		int32 fingerprint,
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		const TextWithEntities &caption,
 		const MaterializedMedia &preview,
@@ -38,7 +38,6 @@ std::optional<FullMsgId> Chat::sendFile(
 		MsgId replyTo,
 		int32 ttlOverride) {
 	Expects(_state.state == State::Ready);
-	Expects(secret.valid());
 
 	const auto randomId = allocateRandomId();
 	const auto msgId = ++_state.lastMsgId;
@@ -49,8 +48,7 @@ std::optional<FullMsgId> Chat::sendFile(
 		caption.entities,
 		entityLayer());
 	const auto entitiesTl = SerializeEntities(entities);
-	rememberItem(randomId, msgId);
-	_history.push_back({
+	auto record = HistoryRecord{
 		.msgId = msgId,
 		.randomId = randomId,
 		.out = true,
@@ -61,13 +59,15 @@ std::optional<FullMsgId> Chat::sendFile(
 		.mediaTl = SerializeMedia(media),
 		.groupedId = groupedId,
 		.replyToRandomId = replyToRandomId,
-	});
-	auto &record = _history.back();
+	};
 	if (!logAppend(record)) {
-		dropSendingMedia(msgId, true);
+		WipeRecord(record);
+		--_state.lastMsgId;
 		return std::nullopt;
 	}
-	addLocalFileItem(record, caption, preview);
+	rememberItem(randomId, msgId);
+	_history.push_back(std::move(record));
+	addLocalFileItem(_history.back(), caption, preview);
 	if (arrivalWindowed()) {
 		registerArrivedIndex(int(_history.size()) - 1);
 	}
@@ -75,7 +75,7 @@ std::optional<FullMsgId> Chat::sendFile(
 	_pendingUploads[msgId] = {
 		.randomId = randomId,
 		.fileId = fileId,
-		.fingerprint = FileFingerprint(secret),
+		.fingerprint = fingerprint,
 		.ttl = ttl,
 		.mediaTl = SerializeMedia(media),
 		.entitiesTl = entitiesTl,

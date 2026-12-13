@@ -95,7 +95,7 @@ public:
 	[[nodiscard]] bool sendText(TextWithEntities text, MsgId replyTo);
 	[[nodiscard]] std::optional<FullMsgId> sendFile(
 		uint64 fileId,
-		const FileSecret &secret,
+		int32 fingerprint,
 		const SecretApi::MTPDecryptedMessageMedia &media,
 		const TextWithEntities &caption,
 		const MaterializedMedia &preview,

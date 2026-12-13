@@ -32,6 +32,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_media.h"
+#include "secret_chats/secret_chats_send_retry.h"
 #include "secret_chats/secret_chats_sticker_sets.h"
 #include "secret_chats/secret_chats_store.h"
 #include "storage/details/storage_secret_chat_records.h"
@@ -552,19 +553,26 @@ void Instance::sendFile(
 	const auto replyTo = (file->to.replyTo.messageId.peer == peer->id)
 		? file->to.replyTo.messageId.msg
 		: MsgId();
-	const auto itemId = chat->sendFile(
-		file->id,
-		secret,
-		*media,
-		caption,
-		preview,
-		groupedId,
-		replyTo,
-		int32(file->to.options.ttlSeconds));
-	if (!itemId) {
-		return;
+	const auto fingerprint = FileFingerprint(secret);
+	const auto start = [=](not_null<Chat*> target) {
+		const auto itemId = target->sendFile(
+			file->id,
+			fingerprint,
+			*media,
+			caption,
+			preview,
+			groupedId,
+			replyTo,
+			int32(file->to.options.ttlSeconds));
+		if (!itemId) {
+			return false;
+		}
+		target->peer()->session().uploader().upload(*itemId, file);
+		return true;
+	};
+	if (!start(chat)) {
+		OfferFileSendRetry(chat, start);
 	}
-	_session->uploader().upload(*itemId, file);
 }
 
 void Instance::sendSticker(
