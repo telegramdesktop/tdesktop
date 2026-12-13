@@ -566,7 +566,9 @@ void FieldHeader::init() {
 							.messageId = _editMsgId.current()
 						});
 					}
-				} else if (reply && (e->modifiers() & Qt::ControlModifier)) {
+				} else if (reply
+					&& (peerIsSecretChat(reply.messageId.peer)
+						|| (e->modifiers() & Qt::ControlModifier))) {
 					_jumpToItemRequests.fire_copy(reply);
 				} else if (reply || readyToForward()) {
 					_editOptionsRequests.fire({});
@@ -1087,7 +1089,11 @@ void FieldHeader::replyToMessage(FullReplyTo id) {
 	if (item && IsAnchoredEphemeral(item)) {
 		id = {};
 	}
-	id.monoforumPeerId = 0;
+	if (peerIsSecretChat(id.messageId.peer)) {
+		id = { .messageId = id.messageId };
+	} else {
+		id.monoforumPeerId = 0;
+	}
 	_replyTo = id;
 }
 

@@ -202,7 +202,6 @@ private:
 	void finishSending();
 	[[nodiscard]] Api::SendAction prepareSendAction(
 		Api::SendOptions options) const;
-	[[nodiscard]] FullReplyTo replyTo() const;
 	void replyToMessage(FullReplyTo id);
 	void send();
 	void send(Api::SendOptions options);

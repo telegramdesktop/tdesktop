@@ -180,10 +180,7 @@ SecretWidget::SecretWidget(
 		if (!still || still->isService()) {
 			return;
 		}
-		auto to = request.to;
-		to.quote = {};
-		to.quoteOffset = 0;
-		replyToMessage(to);
+		replyToMessage(std::move(request.to));
 		_composeControls->focus();
 		if (_composeSearch) {
 			_composeSearch->hideAnimated();
@@ -400,14 +397,7 @@ void SecretWidget::finishSending() {
 Api::SendAction SecretWidget::prepareSendAction(
 		Api::SendOptions options) const {
 	auto result = Api::SendAction(_history, options);
-	result.replyTo = replyTo();
-	return result;
-}
-
-FullReplyTo SecretWidget::replyTo() const {
-	auto result = _composeControls->replyingToMessage();
-	result.quote = {};
-	result.quoteOffset = 0;
+	result.replyTo = _composeControls->replyingToMessage();
 	return result;
 }
 
@@ -1324,7 +1314,7 @@ void SecretWidget::refreshTopBarActiveChat() {
 	const auto state = EntryState{
 		.key = Key{ _history },
 		.section = EntryState::Section::History,
-		.currentReplyTo = replyTo(),
+		.currentReplyTo = _composeControls->replyingToMessage(),
 	};
 	_topBar->setActiveChat(state, _history->sendActionPainter());
 	_composeControls->setCurrentDialogsEntryState(state);
