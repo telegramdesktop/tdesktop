@@ -762,6 +762,31 @@ Domain::StartModernResult Domain::startModern(
 		return StartModernResult::Failed;
 	}
 
+	if (hasPasscode() && !appLockEnabled()) {
+		info.stream.startTransaction();
+		for (auto i = 0; i != count; ++i) {
+			auto index = qint32();
+			info.stream >> index;
+			if (index < 0 || index >= Main::Domain::kPremiumMaxAccounts) {
+				continue;
+			}
+			const auto account = Main::Account(_owner, _dataName, index);
+			if (account.local().selectedSecretChatsProtection()
+					!= details::SecretChatMasterMode::Passcode) {
+				continue;
+			}
+			if (derived.empty()) {
+				withdraw();
+				return StartModernResult::IncorrectPasscode;
+			}
+			dropOpenWrap(*_keyData);
+			_keyDataDirty = true;
+			break;
+		}
+		info.stream.rollbackTransaction();
+		info.stream.resetStatus();
+	}
+
 	_oldVersion = file.version;
 
 	auto tried = base::flat_set<int>();
@@ -1301,6 +1326,9 @@ SetPasscodeResult Domain::setAppLockEnabled(
 	const auto singleUse = gsl::finally([&] { _verificationNonce = 0; });
 
 	const auto hasWrap = !_keyData->passcodeWraps.empty();
+	if (!enabled && hasSecretChatPasscodeDependency()) {
+		return SetPasscodeResult::Failed;
+	}
 	if (_keyData->legacy) {
 		LOG(("App Error: refusing an app lock change before the migration."));
 		return SetPasscodeResult::Failed;

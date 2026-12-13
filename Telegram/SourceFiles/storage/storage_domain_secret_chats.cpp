@@ -184,6 +184,11 @@ bool Domain::chooseSecretChatProtection(
 	if ((hasPasscode() && !verified) || (usePasscode && !hasPasscode())) {
 		return false;
 	}
+	if (usePasscode
+		&& !appLockEnabled()
+		&& setAppLockEnabled(true, {}) != SetPasscodeResult::Success) {
+		return false;
+	}
 	account->retrySecretChatMaster();
 	if (!account->chooseSecretChatsProtection(usePasscode
 			? details::SecretChatMasterMode::Passcode
