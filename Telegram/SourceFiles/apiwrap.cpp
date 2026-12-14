@@ -614,7 +614,8 @@ void ApiWrap::sendMessageFail(
 		not_null<PeerData*> peer,
 		uint64 randomId,
 		FullMsgId itemId,
-		std::shared_ptr<Ui::Show> reportTo) {
+		std::shared_ptr<Ui::Show> reportTo,
+		bool keepScheduled) {
 	const auto show = reportTo ? reportTo : ShowForPeer(peer);
 	const auto paidStarsPrefix = u"ALLOW_PAYMENT_REQUIRED_"_q;
 	if (show && error == u"PEER_FLOOD"_q) {
@@ -650,7 +651,9 @@ void ApiWrap::sendMessageFail(
 		auto &scheduled = _session->scheduledMessages();
 		Assert(peer->isUser());
 		if (const auto item = scheduled.lookupItem(peer->id, itemId.msg)) {
-			scheduled.removeSending(item);
+			if (!keepScheduled) {
+				scheduled.removeSending(item);
+			}
 			if (show) {
 				show->showBox(
 					Ui::MakeInformBox(tr::lng_cant_do_this()),
@@ -667,7 +670,8 @@ void ApiWrap::sendMessageFail(
 		Settings::ShowPremium(&session(), "premium_stickers");
 	} else if (error == u"SCHEDULE_TOO_MUCH"_q) {
 		auto &scheduled = _session->scheduledMessages();
-		if (const auto item = scheduled.lookupItem(peer->id, itemId.msg)) {
+		const auto item = scheduled.lookupItem(peer->id, itemId.msg);
+		if (item && !keepScheduled) {
 			scheduled.removeSending(item);
 		}
 		if (show) {
@@ -4847,15 +4851,24 @@ void ApiWrap::sendRichMessage(
 	const auto botReply = _session->ephemeralMessages().isEphemeralBotReply(
 		item->replyTo().messageId);
 	const auto recoverRichFailure = [=](const QString &type, bool toBot) {
-		const auto validKey = !clearCloudDraft
-			|| Data::DraftKey::Cloud(draftTopicRootId, draftMonoforumPeerId);
+		const auto canReturn = clearCloudDraft
+			? (Data::DraftKey::Cloud(draftTopicRootId, draftMonoforumPeerId)
+				&& Data::DraftIsNull(history->cloudDraft(
+					draftTopicRootId,
+					draftMonoforumPeerId))
+				&& !Iv::Editor::IsComposeBoxOpen(
+					_session,
+					peer->id,
+					draftTopicRootId,
+					draftMonoforumPeerId))
+			: (reopenRefused != nullptr);
 		const auto giveBack = !toBot
 			|| (!botReply
 				&& _session->ephemeralMessages().hasEphemeralCommand(
 					peer,
 					submittedSummary.text));
 		const auto failed = _session->data().message(itemId);
-		if (failed && validKey && giveBack) {
+		if (failed && canReturn && giveBack) {
 			if (clearCloudDraft && submittedPage) {
 				auto draft = Data::Draft();
 				draft.reply.topicRootId = draftTopicRootId;
@@ -4888,7 +4901,7 @@ void ApiWrap::sendRichMessage(
 				show->showToast(tr::lng_edit_error(tr::now));
 			}
 		} else {
-			sendMessageFail(type, peer, randomId, itemId);
+			sendMessageFail(type, peer, randomId, itemId, nullptr, true);
 		}
 	};
 	if (_session->ephemeralMessages().sendRich(item, richMessage, action, [=](

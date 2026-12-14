@@ -67,6 +67,7 @@ struct SendAction {
 	FullReplyTo replyTo;
 	bool clearDraft = true;
 	bool generateLocal = true;
+	bool keepReply = false;
 	MsgId replaceMediaOf = 0;
 
 	[[nodiscard]] MTPInputReplyTo mtpReplyTo() const;

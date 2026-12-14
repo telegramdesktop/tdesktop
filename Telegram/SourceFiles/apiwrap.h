@@ -488,7 +488,8 @@ public:
 		not_null<PeerData*> peer,
 		uint64 randomId = 0,
 		FullMsgId itemId = FullMsgId(),
-		std::shared_ptr<Ui::Show> reportTo = nullptr);
+		std::shared_ptr<Ui::Show> reportTo = nullptr,
+		bool keepScheduled = false);
 
 	void reloadContactSignupSilent();
 	rpl::producer<bool> contactSignupSilent() const;

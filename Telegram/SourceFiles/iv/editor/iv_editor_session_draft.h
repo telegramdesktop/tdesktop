@@ -11,6 +11,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <optional>
 
+namespace Api {
+struct SendAction;
+} // namespace Api
+
 namespace Data {
 struct Draft;
 } // namespace Data
@@ -29,5 +33,14 @@ class Widget;
 	::Data::Draft draft,
 	const State &state,
 	Widget *editor);
+
+[[nodiscard]] std::optional<::Data::Draft> SavedDraft(
+	const Api::SendAction &action);
+void SendFromEditor(
+	Api::SendAction action,
+	const std::optional<::Data::Draft> &submitted,
+	bool windowOpen,
+	Fn<void(const Api::SendAction&)> send);
+void ShowWaitingDraft(const Api::SendAction &action);
 
 } // namespace Iv::Editor

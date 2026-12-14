@@ -778,6 +778,7 @@ ChatWidget::ChatWidget(
 			auto cancelledReply = false;
 			auto cancelledSuggest = false;
 			if (!action.options.skipComposerCleanup
+				&& !action.keepReply
 				&& (action.options.scheduled || !_justMarkingAsRead)) {
 				if (replyMatches || lastKeyboardUsed) {
 					cancelledReply = cancelReply(lastKeyboardUsed);
@@ -1010,6 +1011,7 @@ ChatWidget::ChatWidget(
 	}) | rpl::on_next([=](const Data::LocalDraftAddition &addition) {
 		_composeControls->applyLocalDraftAddition(addition);
 		refreshSuggestFromDraft();
+		refreshTopBarActiveChat();
 	}, lifetime());
 
 	session().changes().entryUpdates(

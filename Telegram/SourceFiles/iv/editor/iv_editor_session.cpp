@@ -926,6 +926,7 @@ private:
 		if (!_composeThreadKey) {
 			return;
 		}
+		Core::App().materializeLocalDrafts(); // An erased text does not wait.
 		auto &entry = ComposeThreadEntryFor(*_composeThreadKey);
 		entry.articleSession = weak_from_this();
 		entry.fieldVisible.force_assign(true);
@@ -1168,6 +1169,9 @@ private:
 		}
 		_submitDeferred = false;
 		cancelRichDraftAutosave();
+		if (_composeAction) {
+			_submittedDraft = SavedDraft(*_composeAction);
+		}
 		_backgroundHold = shared_from_this();
 		maybeContinueSubmittedRequest();
 		return true;
@@ -1197,19 +1201,17 @@ private:
 			auto action = *_composeAction;
 			action.options = _submitOptions;
 			action.clearDraft = !detachedCompose();
-			if (action.clearDraft) {
-				action.history->clearCloudDraft(
-					action.replyTo.topicRootId,
-					action.replyTo.monoforumPeerId);
-			}
-			auto message = Api::MessageToSend(action);
-			message.textWithTags = {
-				text.text,
-				TextUtilities::ConvertEntitiesToTextTags(text.entities),
-			};
 			cancelRichDraftAutosave();
 			dropDetachedReturnText();
-			_session->api().sendMessage(std::move(message));
+			const auto send = [&](const Api::SendAction &resolved) {
+				auto message = Api::MessageToSend(resolved);
+				message.textWithTags = {
+					text.text,
+					TextUtilities::ConvertEntitiesToTextTags(text.entities),
+				};
+				_session->api().sendMessage(std::move(message));
+			};
+			SendFromEditor(action, std::nullopt, true, send);
 			return true;
 		}
 		const auto item = currentSubmittedItem();
@@ -1668,20 +1670,22 @@ private:
 			auto action = *_composeAction;
 			action.options = _submitOptions;
 			action.clearDraft = !detachedCompose();
-			if (action.clearDraft) {
-				action.history->clearCloudDraft(
-					action.replyTo.topicRootId,
-					action.replyTo.monoforumPeerId);
-			}
 			dropDetachedReturnText();
 			if (!_attachments.empty()) {
 				item->setRichPage(_submittedPage);
 			}
-			_session->api().sendRichMessage(
-				item,
-				*richMessage.value,
-				std::move(action),
-				_reopenRefused);
+			const auto send = [&](const Api::SendAction &resolved) {
+				_session->api().sendRichMessage(
+					item,
+					*richMessage.value,
+					resolved,
+					_reopenRefused);
+			};
+			SendFromEditor(
+				action,
+				_submittedDraft,
+				_windowHost != nullptr,
+				send);
 			finishSubmittedWork();
 			return;
 		}
@@ -2033,10 +2037,14 @@ private:
 			// compose entry is released above, otherwise the field code
 			// still bypasses normal draft handling and skips the update.
 			// Skipped when no cloud draft object exists at all: then this
-			// editor never wrote one (blank open, blank close), and syncing
-			// would wipe an unrelated local draft (e.g. reply-only) through
-			// the cloud-to-local clear branch.
+			// editor never wrote one (blank open, blank close) or sent it,
+			// and syncing would wipe an unrelated local draft (e.g.
+			// reply-only) through the cloud-to-local clear branch. Only a
+			// text that waited behind the draft preview is shown then.
 			syncFieldWithCloudDraftAfterClose();
+			if (_composeThreadKey) {
+				ShowWaitingDraft(*_composeAction);
+			}
 		}
 	}
 
@@ -4361,6 +4369,7 @@ private:
 	std::unique_ptr<WindowHost> _windowHost;
 	std::shared_ptr<ArticleSession> _backgroundHold;
 	std::shared_ptr<const RichPage> _submittedPage;
+	std::optional<::Data::Draft> _submittedDraft;
 	std::vector<AttachmentRecord> _attachments;
 	base::flat_map<uint64, QImage> _originalMediaImages;
 	base::flat_map<uint64, PendingPhotoEditSource> _pendingPhotoEditSources;

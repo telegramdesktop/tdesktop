@@ -1260,7 +1260,9 @@ HistoryWidget::HistoryWidget(
 		};
 		if (action.replaceMediaOf) {
 		} else if (action.options.scheduled) {
-			cancelSent();
+			if (!action.keepReply) {
+				cancelSent();
+			}
 			crl::on_main(this, [=, history = action.history] {
 				controller->showSection(
 					std::make_shared<HistoryView::ScheduledMemento>(history));
@@ -1269,6 +1271,7 @@ HistoryWidget::HistoryWidget(
 			fastShowAtEnd(action.history);
 			if (!_justMarkingAsRead
 				&& !action.options.skipComposerCleanup
+				&& !action.keepReply
 				&& !action.replyTo.storyId
 				&& cancelSent()
 				&& !action.clearDraft) {
