@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "settings/sections/settings_credits.h"
 #include "settings/settings_common_session.h"
+#include "ui/controls/ton_common.h"
 #include "ui/effects/panel_animation.h"
 #include "ui/text/custom_emoji_helper.h"
 #include "ui/widgets/buttons.h"
@@ -26,6 +27,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/wrap/vertical_layout.h"
 #include "ui/abstract_button.h"
 #include "ui/search_field_controller.h"
+#include "wallet/wallet_panel.h"
+#include "wallet/wallet_session.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_credits.h"
@@ -313,18 +316,24 @@ base::unique_qptr<Ui::RpWidget> CreateGiftMarketBalance(
 	raw->setAccessibleName(tr::lng_credits_summary_balance(tr::now));
 	raw->setIsMenuButton(true);
 
-	const auto credits = &navigation->session().credits();
+	const auto session = &navigation->session();
+	const auto credits = &session->credits();
+	const auto wallet = &session->wallet();
 	credits->load();
-	credits->tonLoad();
+	wallet->ensureLoaded();
 	rpl::combine(
 		credits->balanceValue(),
-		credits->tonBalanceValue()
-	) | rpl::on_next([=](CreditsAmount stars, CreditsAmount ton) {
+		wallet->balanceNanoValue()
+	) | rpl::on_next([=](CreditsAmount stars, int64 nano) {
 		auto helper = Ui::Text::CustomEmojiHelper();
 		auto starsText = helper.paletteDependent(
 			Ui::Earn::IconCreditsEmoji());
 		starsText.append(' ').append(
 			Lang::FormatCreditsAmountToShort(stars).string);
+		const auto ton = CreditsAmount(
+			nano / Ui::kNanosInOne,
+			nano % Ui::kNanosInOne,
+			CreditsType::Ton);
 		auto tonText = helper.paletteDependent(
 			Ui::Earn::IconCurrencyEmoji());
 		tonText.append(' ').append(Lang::FormatCreditsAmountDecimal(ton));
@@ -383,7 +392,7 @@ base::unique_qptr<Ui::RpWidget> CreateGiftMarketBalance(
 			&st::menuIconStar);
 		state->menu->addAction(
 			tr::lng_gift_market_my_money(tr::now),
-			show(CurrencyId()),
+			[=] { Wallet::ShowWallet(session); },
 			&st::menuIconGrams);
 		state->menu->setForcedOrigin(Ui::PanelAnimation::Origin::TopRight);
 		state->menu->popup(
