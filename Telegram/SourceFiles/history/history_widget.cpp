@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_report.h"
 #include "api/api_send_progress.h"
 #include "api/api_sending.h"
+#include "api/api_suggest_post.h"
 #include "api/api_unread_things.h"
 #include "apiwrap.h"
 #include "base/qt/qt_key_modifiers.h"
@@ -3291,17 +3292,17 @@ bool HistoryWidget::applyDraft(FieldHistoryAction fieldHistoryAction) {
 	updateControlsGeometry();
 	refreshTopBarActiveChat();
 	if (_editMsgId) {
-		updateReplyEditTexts();
-		if (!_replyEditMsg) {
-			requestMessageData(_editMsgId);
-		}
-		updateExpandButtonVisibility();
 		if (editDraft && editDraft->suggest) {
 			using namespace HistoryView;
 			applySuggestOptions(editDraft->suggest, SuggestMode::Change);
 		} else {
 			cancelSuggestPost();
 		}
+		updateReplyEditTexts();
+		if (!_replyEditMsg) {
+			requestMessageData(_editMsgId);
+		}
+		updateExpandButtonVisibility();
 	} else {
 		const auto draft = _history->localDraft(MsgId(), PeerId());
 		_processingReplyTo = draft ? draft->reply : FullReplyTo();
@@ -5917,6 +5918,9 @@ void HistoryWidget::saveEditMessage(Api::SendOptions options) {
 
 	if (item->computeSuggestionActions()
 		== SuggestionActions::AcceptAndDecline) {
+		if (!options.suggest) {
+			return;
+		}
 		const auto withPaymentApproved = [=](int approved) {
 			auto copy = options;
 			copy.starsApproved = approved;
@@ -5928,7 +5932,7 @@ void HistoryWidget::saveEditMessage(Api::SendOptions options) {
 		const auto checked = checkSendPayment(
 			messagesCount,
 			options,
-			withPaymentApproved);
+			crl::guard(_suggestOptions.get(), withPaymentApproved));
 		if (!checked) {
 			return;
 		}
@@ -11722,7 +11726,16 @@ void HistoryWidget::updateReplyEditTexts(bool force) {
 				Data::PhotoSize::Large,
 				_replyEditMsg->fullId());
 		}
-		if (updateReplaceMediaButton()) {
+		const auto restoreSuggest = _editMsgId
+			&& !_suggestOptions
+			&& (_replyEditMsg->computeSuggestionActions()
+				== SuggestionActions::AcceptAndDecline);
+		if (restoreSuggest) {
+			applySuggestOptions(
+				Api::SuggestOptionsFromItem(_replyEditMsg),
+				HistoryView::SuggestMode::Change);
+		}
+		if (updateReplaceMediaButton() || restoreSuggest) {
 			updateControlsVisibility();
 			updateControlsGeometry();
 		}
