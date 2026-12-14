@@ -71,28 +71,28 @@ auto Chat::readOutboxWrapper(const OutboxOp &op) const
 
 bool Chat::serveResendRange(int32 first, int32 last, int retryDelay) {
 	for (auto seq = int64(first); seq <= last; ++seq) {
-		const auto i = ranges::find(_state.outbox, seq, &OutboxOp::seq);
-		if (i == end(_state.outbox)) {
+		const auto [op, skip] = Resend::Select(
+			_state,
+			int32(seq),
+			_pendingSendFailures);
+		if (!op) {
 			return failAndDiscard(u"Cannot serve a resend request."_q)
 				== InboundAdmission::Accepted;
-		} else if (!i->service
-			&& _pendingSendFailures.contains(i->randomId)) {
+		} else if (skip) {
 			continue;
 		}
-		const auto wrapper = outboxWrapper(*i);
-		if (i->storedCiphertext && wrapper.isEmpty()) {
+		const auto wrapper = outboxWrapper(*op);
+		if (op->storedCiphertext && wrapper.isEmpty()) {
 			deferResend(int32(seq), last, retryDelay);
 			return true;
 		}
-		sendOpWithWrapper(*i, wrapper);
+		sendOpWithWrapper(*op, wrapper);
 	}
 	return true;
 }
 
 void Chat::deferResend(int32 first, int32 last, int delay) {
-	const auto [i, added] = _deferredResends.emplace(first, last);
-	if (!added) {
-		i->second = std::max(i->second, last);
+	if (!_resends.defer({ first, last })) {
 		return;
 	}
 	base::call_delayed(
@@ -101,12 +101,14 @@ void Chat::deferResend(int32 first, int32 last, int delay) {
 		if (!weak) {
 			return;
 		}
-		const auto remaining = weak->_deferredResends.take(first);
-		if (remaining && weak->_state.state == State::Ready) {
+		if (const auto retry = weak->_resends.take(
+				weak->_state,
+				first,
+				delay)) {
 			weak->serveResendRange(
-				std::max(first, weak->_state.hisInSeqNo),
-				*remaining,
-				std::min(2 * delay, 30));
+				retry->range.first,
+				retry->range.last,
+				retry->delay);
 		}
 	});
 }

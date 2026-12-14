@@ -61,22 +61,6 @@ using RequestKeyAction = SecretApi::MTPDdecryptedMessageActionRequestKey;
 
 namespace {
 
-[[nodiscard]] bool IsResendPlaceholder(
-		const SecretApi::MTPDecryptedMessage &message) {
-	using namespace SecretApi;
-	if (message.type() != mtpc_decryptedMessageService) {
-		return false;
-	}
-	const auto &service = message.c_decryptedMessageService();
-	const auto &action = service.vaction();
-	if (action.type() != mtpc_decryptedMessageActionDeleteMessages) {
-		return false;
-	}
-	const auto &ids = action.c_decryptedMessageActionDeleteMessages()
-		.vrandom_ids().v;
-	return ids.size() == 1 && ids.front().v == service.vrandom_id().v;
-}
-
 using ChatHelpers::BuildWrapper;
 using ChatHelpers::RecordEntities;
 
@@ -88,10 +72,6 @@ constexpr auto kPeerReportsOpenMaxTtl = 60;
 
 constexpr auto kMinTtlCheckDelay = crl::time(1000);
 constexpr auto kMaxTtlCheckDelay = crl::time(24 * 60 * 60 * 1000);
-
-
-constexpr auto kResendWindow = crl::time(60 * 1000);
-constexpr auto kResendServedPerWindow = 4096;
 
 [[nodiscard]] crl::time TtlCheckDelay(TimeId destroyAt, TimeId now) {
 	const auto left = (crl::time(destroyAt) - crl::time(now)) * 1000;
@@ -1530,7 +1510,7 @@ InboundAdmission Chat::handleDecrypted(
 		_state,
 		{ fields.vin_seq_no().v, fields.vout_seq_no().v },
 		version,
-		IsResendPlaceholder(fields.vmessage()));
+		Resend::IsPlaceholder(fields.vmessage()));
 	switch (status) {
 	case SeqNoStatus::BadParity:
 		return failAndDiscard(u"Bad seq_no parity."_q);
@@ -1610,15 +1590,11 @@ InboundAdmission Chat::handleDecrypted(
 		} else if (_state.state == State::Closed) {
 			return InboundAdmission::Accepted;
 		}
-		const auto requestTill = outRaw - 1;
-		if (requestTill > _state.resendRequestedTill) {
-			const auto from = std::max(
-				_state.inSeqNo,
-				_state.resendRequestedTill + 1);
-			if (!requestResend(from, requestTill)) {
+		if (const auto range = Resend::Missing(_state, outRaw)) {
+			if (!requestResend(*range)) {
 				return InboundAdmission::RetryStorage;
 			}
-			_state.resendRequestedTill = requestTill;
+			_state.resendRequestedTill = range->last;
 		}
 		WipeAndClear(message.object);
 		_state.pendingInbound[outRaw] = std::move(message);
@@ -2865,68 +2841,53 @@ void Chat::applyMessagesRead(TimeId maxDate, TimeId readAt) {
 	}
 }
 
-bool Chat::requestResend(int32 fromRaw, int32 tillRaw) {
-	Expects(fromRaw <= tillRaw);
-
+bool Chat::requestResend(Resend::Range range) {
+	const auto wire = Resend::ToWire(_state, range);
 	LOG(("SecretChats Info: requesting resend %1..%2 in chat %3."
 		).arg(
-			fromRaw
-		).arg(
-			tillRaw
-		).arg(_state.rawId));
+			range.first)
+		.arg(range.last)
+		.arg(_state.rawId));
 	return sendServiceAction(
 		SecretApi::MTP_decryptedMessageActionResend(
-			MTP_int(2 * fromRaw + xIn()),
-			MTP_int(2 * tillRaw + xIn())));
+			MTP_int(wire.first),
+			MTP_int(wire.last)));
 }
 
 bool Chat::serveResend(int32 startWire, int32 endWire) {
-	const auto parity = 1 - xIn();
-	if ((startWire % 2) != parity
-		|| (endWire % 2) != parity
-		|| startWire > endWire
-		|| startWire < 0) {
+	const auto [status, range] = _resends.check(
+		_state,
+		{ startWire, endWire },
+		crl::now());
+	switch (status) {
+	case Resend::Status::BadBounds:
 		return failAndDiscard(u"Bad resend request bounds."_q)
 			== InboundAdmission::Accepted;
-	}
-	const auto fromRaw = startWire / 2;
-	const auto tillRaw = endWire / 2;
-	if (tillRaw - fromRaw >= 1000) {
+	case Resend::Status::TooLarge:
 		return failAndDiscard(u"Too large resend request."_q)
 			== InboundAdmission::Accepted;
-	}
-	const auto now = crl::now();
-	if (now - _resendWindowStart > kResendWindow) {
-		_resendWindowStart = now;
-		_resendServedInWindow = 0;
-	}
-	_resendServedInWindow += (tillRaw - fromRaw + 1);
-	if (_resendServedInWindow > kResendServedPerWindow) {
+	case Resend::Status::Throttled:
 		LOG(("SecretChats Error: throttling resend flood in chat %1."
 			).arg(_state.rawId));
 		return true;
+	case Resend::Status::Serve:
+		break;
 	}
 	LOG(("SecretChats Info: serving resend %1..%2 in chat %3."
 		).arg(
-			fromRaw
-		).arg(
-			tillRaw
-		).arg(_state.rawId));
-	return serveResendRange(fromRaw, tillRaw, 1);
+			range.first)
+		.arg(range.last)
+		.arg(_state.rawId));
+	return serveResendRange(range.first, range.last, 1);
 }
 
 bool Chat::maybeServeEarlyResend(const PendingInbound &message) {
-	const auto primes = PrimesView(message.object);
-	auto from = primes.data();
-	auto parsed = SecretApi::MTPDecryptedMessage();
-	if (!parsed.read(from, primes.data() + primes.size())
-		|| parsed.type() != SecretApi::mtpc_decryptedMessageService) {
+	const auto parsed = Resend::EarlyRequest(message);
+	if (!parsed) {
 		return true;
 	}
-	const auto &data = parsed.c_decryptedMessageService();
-	return (data.vaction().type()
-			!= SecretApi::mtpc_decryptedMessageActionResend)
-		|| applyInboundAction(message, data.vrandom_id().v, data.vaction());
+	const auto &data = parsed->c_decryptedMessageService();
+	return applyInboundAction(message, data.vrandom_id().v, data.vaction());
 }
 
 bool Chat::applyDiscarded(bool deleteHistory, bool notifyServer) {

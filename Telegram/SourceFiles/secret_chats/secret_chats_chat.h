@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_deletion.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_rekey.h"
+#include "secret_chats/secret_chats_resend.h"
 #include "secret_chats/secret_chats_store.h"
 #include "secret_scheme.h"
 #include "storage/details/storage_secret_chat_database.h"
@@ -458,7 +459,7 @@ private:
 		TimeId> &deadlines);
 	void publishDeadlines(const base::flat_map<int64, TimeId> &deadlines);
 	void readUpToDate(TimeId maxDate, MsgId tillId);
-	bool requestResend(int32 fromRaw, int32 tillRaw);
+	bool requestResend(Resend::Range range);
 	bool serveResend(int32 startWire, int32 endWire);
 	bool maybeServeEarlyResend(const PendingInbound &message);
 
@@ -488,10 +489,7 @@ private:
 	base::flat_map<TimeId, TimeId> _pendingReadReceipts;
 	base::flat_map<uint64, int> _sendRetries;
 	base::flat_map<uint64, base::flat_set<mtpRequestId>> _sendRequests;
-	base::flat_map<int32, int32> _deferredResends;
-
-	crl::time _resendWindowStart = 0;
-	int _resendServedInWindow = 0;
+	Resend::Scheduler _resends;
 
 	base::flat_set<uint64> _seenRandomIds;
 	base::flat_set<uint64> _olderSeenRandomIds;
