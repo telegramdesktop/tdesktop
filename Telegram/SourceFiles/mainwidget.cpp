@@ -1531,7 +1531,14 @@ void MainWidget::showHistory(
 
 	if (peerId && params.activation != anim::activation::background) {
 		Core::App().hideMediaView();
-		_controller->window().activate();
+		// firstShow() lays out the new chat window before the message jump.
+		const auto jumpOnFirstShow = !_controller->widget()->positionInited()
+			&& windowId().chat()
+			&& OptionUseNewChatView.value()
+			&& IsServerMsgId(showAtMsgId);
+		if (!jumpOnFirstShow) {
+			_controller->window().activate();
+		}
 	}
 
 	if (peerId && (OptionUseNewChatView.value() || params.fromNews)) {
