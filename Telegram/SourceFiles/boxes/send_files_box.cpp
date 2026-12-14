@@ -745,6 +745,7 @@ SendFilesBox::SendFilesBox(QWidget*, SendFilesBoxDescriptor &&descriptor)
 , _confirmedCallback(std::move(descriptor.confirmed))
 , _cancelledCallback(std::move(descriptor.cancelled))
 , _price(_list.price)
+, _priceOnHide(_list.price)
 , _invertCaption(_list.invertCaption)
 , _caption(
 	this,
@@ -849,7 +850,7 @@ Fn<SendMenu::Details()> SendFilesBox::prepareSendMenuDetails(
 			? SendMenu::PhotoQualityState::High
 			: SendMenu::PhotoQualityState::Standard;
 		result.price = canChangePrice()
-			? _price.current()
+			? tagPrice()
 			: std::optional<uint64>();
 		return result;
 	});
@@ -1282,7 +1283,9 @@ void SendFilesBox::refreshButtons() {
 		SendMenu::SetupMenuAndShortcuts(
 			_send,
 			_show,
-			_sendMenuDetails,
+			crl::guard(this, [=] {
+				return isVisible() ? _sendMenuDetails() : MenuDetails();
+			}),
 			_sendMenuCallback,
 			&_st.tabbed.menu,
 			&_st.tabbed.icons);
@@ -1377,30 +1380,41 @@ void SendFilesBox::setSendLargePhotos(bool enabled) {
 void SendFilesBox::changePrice() {
 	const auto weak = base::make_weak(this);
 	const auto session = &_show->session();
-	const auto now = _price.current();
+	const auto now = tagPrice();
 	_show->show(Box(EditPriceBox, session, now, [=](uint64 price) {
-		if (weak && price != now) {
-			_price = price;
-			refreshPriceTag();
+		if (!weak) {
+			return;
+		} else if (price != _price.current()) {
+			_whenReadySend = nullptr;
 		}
+		_price = price;
+		refreshPriceTag();
 	}));
 }
 
 bool SendFilesBox::hasPrice() const {
-	return canChangePrice() && _price.current() > 0;
+	return (_price.current() > 0) && canChangePrice();
+}
+
+uint64 SendFilesBox::tagPrice() const {
+	return _priceTag ? _price.current() : 0;
 }
 
 void SendFilesBox::refreshPriceTag() {
-	const auto resetSpoilers = hasPrice() || _priceTag;
+	const auto priced = hasPrice();
+	if ((_priceTag != nullptr) != priced) {
+		_whenReadySend = nullptr;
+	}
+	const auto resetSpoilers = priced || _priceTag;
 	if (resetSpoilers) {
 		for (auto &file : _list.files) {
 			file.spoiler = false;
 		}
 		for (auto &block : _blocks) {
-			block.toggleSpoilers(hasPrice());
+			block.toggleSpoilers(priced);
 		}
 	}
-	if (!hasPrice()) {
+	if (!priced) {
 		_priceTag = nullptr;
 		_priceTagBg = QImage();
 	} else if (!_priceTag) {
@@ -2795,6 +2809,11 @@ void SendFilesBox::resizeEvent(QResizeEvent *e) {
 	updateControlsGeometry();
 }
 
+void SendFilesBox::hideEvent(QHideEvent *e) {
+	_priceOnHide = tagPrice();
+	BoxContent::hideEvent(e);
+}
+
 void SendFilesBox::updateControlsGeometry() {
 	auto bottom = height();
 	if (!_caption->isHidden()) {
@@ -2924,6 +2943,9 @@ void SendFilesBox::send(
 			{ .type = SendMenu::ActionType::Schedule },
 			child);
 	}
+	if (!options.price) {
+		options.price = tagPrice();
+	}
 	if (_preparing) {
 		const auto privateReply = _cancelQueuedIfPrivateReplyGone
 			&& _show->session().ephemeralMessages().isEphemeralBotReply(
@@ -2939,6 +2961,7 @@ void SendFilesBox::send(
 		return;
 	}
 	if (options.price && !hasPrice()) {
+		refreshPriceTag();
 		return;
 	}
 
@@ -2993,7 +3016,6 @@ void SendFilesBox::send(
 		options.fromStickerSet = !_caption->isHidden()
 			&& ChatHelpers::HasEmojiFromPack(_caption.data());
 		options.invertCaption = _invertCaption;
-		options.price = hasPrice() ? _price.current() : 0;
 		if (options.price > 0) {
 			for (auto &file : _list.files) {
 				file.spoiler = false;
@@ -3069,7 +3091,7 @@ void SendFilesBox::stash() {
 	const auto way = _sendWay.current();
 	_list.overrideSendImagesAsPhotos = way.sendImagesAsPhotos();
 	_list.overrideGroupFiles = way.groupFiles();
-	_list.price = hasPrice() ? _price.current() : 0;
+	_list.price = isVisible() ? tagPrice() : _priceOnHide;
 	_list.invertCaption = _invertCaption;
 	_stashed = true;
 	const auto onstack = base::take(_stashCallback);
@@ -3088,8 +3110,11 @@ void SendFilesBox::sendWithOptions(Api::SendOptions options) {
 }
 
 Fn<void(Api::SendOptions)> SendFilesBox::sendCallback() {
+	const auto shown = tagPrice();
 	return crl::guard(this, [=](Api::SendOptions options) {
-		send(options, false);
+		if (tagPrice() == shown) {
+			send(options, false);
+		}
 	});
 }
 

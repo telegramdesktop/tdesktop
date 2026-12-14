@@ -102,6 +102,7 @@ struct PreparedFile {
 	[[nodiscard]] bool canUseHighQualityPhoto() const;
 	[[nodiscard]] bool hasAnimatedEditScene() const;
 	[[nodiscard]] bool hasAudioEditScene() const;
+	[[nodiscard]] bool hasSilentAnimatedEdit() const;
 	[[nodiscard]] bool sendsVideoAsGif() const;
 
 	[[nodiscard]] bool canEditVideo() const;

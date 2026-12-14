@@ -1005,7 +1005,7 @@ bool Scene::hasSoundResult() const {
 		const auto clip = item->videoClip();
 		if (clip
 			&& item->isNormalStatus()
-			&& clip->animated()
+			&& item->asAnimated()->animated()
 			&& clip->sounding()) {
 			return true;
 		}

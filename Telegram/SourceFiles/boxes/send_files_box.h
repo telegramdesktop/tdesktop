@@ -176,6 +176,7 @@ protected:
 	void keyPressEvent(QKeyEvent *e) override;
 	void paintEvent(QPaintEvent *e) override;
 	void resizeEvent(QResizeEvent *e) override;
+	void hideEvent(QHideEvent *e) override;
 
 private:
 	using MenuAction = SendMenu::Action;
@@ -249,6 +250,7 @@ private:
 	void changePrice();
 
 	[[nodiscard]] bool hasPrice() const;
+	[[nodiscard]] uint64 tagPrice() const;
 	[[nodiscard]] bool hasSendLargePhotosOption() const;
 	[[nodiscard]] bool canMoveCaptionInCurrentSendWay() const;
 	[[nodiscard]] bool canChangePrice() const;
@@ -345,6 +347,7 @@ private:
 	Fn<bool()> _stashCheck;
 	SendFilesStash _stashCallback;
 	rpl::variable<uint64> _price = 0;
+	uint64 _priceOnHide = 0;
 	std::unique_ptr<Ui::RpWidget> _priceTag;
 	QImage _priceTagBg;
 	bool _confirmed = false;
