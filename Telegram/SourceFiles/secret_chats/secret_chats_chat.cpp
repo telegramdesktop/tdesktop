@@ -42,6 +42,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_media.h"
 #include "secret_chats/secret_chats_outbox_revoke.h"
 #include "secret_chats/secret_chats_search_text.h"
+#include "secret_chats/secret_chats_seq_no.h"
 #include "secret_chats/secret_chats_tl_view.h"
 #include "secret_scheme.h"
 #include "storage/details/storage_secret_chat_records.h"
@@ -177,12 +178,9 @@ namespace ChatHelpers {
 
 QByteArray BuildWrapper(
 		ChatState &state,
-		int xIn,
 		const SecretApi::MTPDecryptedMessage &message) {
-	const auto inSeqNo = 2 * state.inSeqNo + xIn;
-	const auto outSeqNo = 2 * state.outSeqNo + (1 - xIn);
-	++state.outSeqNo;
-	return BuildWrapper(state.hisLayer, inSeqNo, outSeqNo, message);
+	const auto wire = TakeOutgoingSeqNo(state);
+	return BuildWrapper(state.hisLayer, wire.in, wire.out, message);
 }
 
 QByteArray BuildWrapper(
@@ -821,7 +819,7 @@ bool Chat::sendTextPart(const TextWithEntities &text, MsgId replyTo) {
 		MTP_long(replyToRandomId),
 		MTPlong());
 	const auto seq = _state.outSeqNo;
-	auto wrapper = BuildWrapper(_state, xIn(), message);
+	auto wrapper = BuildWrapper(_state, message);
 	if (!enqueueAndSend(
 		{
 			.seq = seq,
@@ -874,7 +872,7 @@ void Chat::sendSticker(
 		MTP_long(replyToRandomId),
 		MTPlong());
 	const auto seq = _state.outSeqNo;
-	auto wrapper = BuildWrapper(_state, xIn(), message);
+	auto wrapper = BuildWrapper(_state, message);
 	enqueueAndSend(
 		{
 			.seq = seq,
@@ -907,7 +905,7 @@ bool Chat::sendServiceAction(
 		MTP_long(randomId),
 		action);
 	const auto seq = _state.outSeqNo;
-	auto wrapper = BuildWrapper(_state, xIn(), message);
+	auto wrapper = BuildWrapper(_state, message);
 	return enqueueAndSend(
 		{
 			.seq = seq,
@@ -1550,38 +1548,36 @@ InboundAdmission Chat::handleDecrypted(
 		return InboundAdmission::Accepted;
 	}
 
-	const auto inSeqNo = fields.vin_seq_no().v;
-	const auto outSeqNo = fields.vout_seq_no().v;
-	if ((inSeqNo % 2) != (1 - xIn()) || (outSeqNo % 2) != xIn()) {
+	const auto [status, outRaw, inRaw] = CheckInboundSeqNo(
+		_state,
+		{ fields.vin_seq_no().v, fields.vout_seq_no().v },
+		version,
+		IsResendPlaceholder(fields.vmessage()));
+	switch (status) {
+	case SeqNoStatus::BadParity:
 		return failAndDiscard(u"Bad seq_no parity."_q);
-	} else if (inSeqNo < 0 || outSeqNo < 0) {
+	case SeqNoStatus::Negative:
 		return failAndDiscard(u"Negative seq_no."_q);
-	}
-	const auto outRaw = outSeqNo / 2;
-	const auto placeholder = outRaw >= _state.inSeqNo
-		&& outRaw <= _state.resendRequestedTill
-		&& int64(inSeqNo) == int64(outSeqNo) + 1
-		&& IsResendPlaceholder(fields.vmessage());
-	const auto inRaw = placeholder ? _state.hisInSeqNo : inSeqNo / 2;
-	if (outRaw < _state.inSeqNo) {
+	case SeqNoStatus::Old:
 		DEBUG_LOG(("SecretChats Info: dropping old seq %1 in chat %2."
 			).arg(
 				outRaw
 			).arg(_state.rawId));
 		return InboundAdmission::Accepted;
-	} else if (inRaw < _state.hisInSeqNo) {
+	case SeqNoStatus::AckDecreased:
 		return failAndDiscard(u"in_seq_no is not monotonic."_q);
-	} else if (inRaw > _state.outSeqNo) {
+	case SeqNoStatus::AckTooHigh:
 		return failAndDiscard(
 			u"in_seq_no is bigger than my out count."_q);
-	} else if (version == 1
-		&& _state.mtprotoV2Watermark >= 0
-		&& outRaw >= _state.mtprotoV2Watermark) {
+	case SeqNoStatus::BelowVersion:
 		LOG(
 			("SecretChats Error: 1.0 above the 2.0 watermark in "
 				"chat %1."
 			).arg(_state.rawId));
 		return InboundAdmission::Accepted;
+	case SeqNoStatus::Ready:
+	case SeqNoStatus::Gap:
+		break;
 	}
 
 	if (layer > _state.hisLayer) {
@@ -1615,7 +1611,7 @@ InboundAdmission Chat::handleDecrypted(
 	const auto wipeMessage = gsl::finally([&] {
 		WipeAndClear(message.object);
 	});
-	if (outRaw > _state.inSeqNo) {
+	if (status == SeqNoStatus::Gap) {
 		if (_state.pendingInbound.size() >= kMaxPendingInbound
 			&& !_state.pendingInbound.contains(outRaw)) {
 			LOG(("SecretChats Info: pending queue full in chat %1, "
@@ -2013,26 +2009,7 @@ bool Chat::commitInbound(
 			state.ttl = record->ttl;
 		}
 	}
-	if (message.seq >= 0) {
-		++state.inSeqNo;
-		state.hisInSeqNo = message.ack;
-		if (message.version == 2 && state.mtprotoV2Watermark < 0) {
-			state.mtprotoV2Watermark = message.seq;
-		}
-	}
-	auto acknowledged = std::vector<uint64>();
-	if (message.seq >= 0) {
-		std::erase_if(
-			state.outbox,
-			[&](OutboxOp &op) {
-			if (!op.sent || op.seq >= message.ack) {
-				return false;
-			}
-			acknowledged.push_back(op.randomId);
-			WipeAndClear(op.wrapper);
-			return true;
-		});
-	}
+	const auto acknowledged = ApplyInboundSeqNo(state, message);
 	if (message.keyFingerprint
 		&& message.keyFingerprint == state.keyFingerprint) {
 		++state.keyInCount;

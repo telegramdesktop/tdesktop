@@ -12,6 +12,8 @@ set(td_secret_core_sources
     secret_chats/secret_chats_media_tl.h
     secret_chats/secret_chats_search_text.cpp
     secret_chats/secret_chats_search_text.h
+    secret_chats/secret_chats_seq_no.cpp
+    secret_chats/secret_chats_seq_no.h
     secret_chats/secret_chats_store.cpp
     secret_chats/secret_chats_store.h
     secret_chats/secret_chats_tl_view.h

@@ -157,7 +157,7 @@ bool Chat::enqueueUploadedFile(int64 msgId) {
 		MTP_long(pending.groupedId));
 	const auto enqueue = [&] {
 		const auto seq = _state.outSeqNo;
-		auto wrapper = BuildWrapper(_state, xIn(), message);
+		auto wrapper = BuildWrapper(_state, message);
 		return enqueueAndSend({
 			.seq = seq,
 			.randomId = pending.randomId,

@@ -7,7 +7,6 @@ namespace SecretChats::ChatHelpers {
 
 [[nodiscard]] QByteArray BuildWrapper(
 		ChatState &state,
-		int xIn,
 		const SecretApi::MTPDecryptedMessage &message);
 [[nodiscard]] QByteArray BuildWrapper(
 	int layer,
