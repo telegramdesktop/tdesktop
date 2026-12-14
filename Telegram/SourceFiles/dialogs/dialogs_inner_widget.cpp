@@ -7611,7 +7611,7 @@ QAccessible::Role InnerWidget::accessibilityChildSubItemRole() const {
 	return QAccessible::Cell;
 }
 
-QString InnerWidget::accessibilityChildSubItemName(
+QString InnerWidget::accessibilityChildSubItemDescription(
 		int row,
 		int column) const {
 	if (_state == WidgetState::Default) {
@@ -7638,7 +7638,7 @@ QString InnerWidget::accessibilityChildSubItemName(
 	return {};
 }
 
-QString InnerWidget::accessibilityChildSubItemValue(
+QString InnerWidget::accessibilityChildSubItemName(
 		int row,
 		int column) const {
 	if (_state == WidgetState::Default) {
