@@ -1334,6 +1334,7 @@ ComposeControls::ComposeControls(
 , _moderateKeyActivateCallback(
 	std::move(descriptor.moderateKeyActivateCallback))
 , _unavailableEmojiPasted(std::move(descriptor.unavailableEmojiPasted))
+, _gifCaptionRequested(std::move(descriptor.gifCaptionRequested))
 , _saveDraftTimer([=] { saveDraft(); })
 , _saveCloudDraftTimer([=] { saveCloudDraft(); }) {
 	if (_st.radius > 0) {
@@ -4312,6 +4313,9 @@ void ComposeControls::initTabbedSelector() {
 				ChatHelpers::InsertEmojiFromPicker(_field, data);
 			}
 		} else if (data.needsCaption && _history) {
+			if (_gifCaptionRequested) {
+				_gifCaptionRequested();
+			}
 			const auto document = data.document;
 			const auto from = data.messageSendingFrom;
 			Ui::SendGifWithCaption(

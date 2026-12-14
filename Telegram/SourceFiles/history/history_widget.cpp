@@ -2690,6 +2690,9 @@ void HistoryWidget::fileChosen(ChatHelpers::FileChosen &&data) {
 		}
 	} else if (_history) {
 		if (data.needsCaption) {
+			if (_composeSearch) {
+				_composeSearch->hideAnimated();
+			}
 			const auto document = data.document;
 			const auto from = data.messageSendingFrom;
 			Ui::SendGifWithCaption(
@@ -7277,6 +7280,15 @@ bool HistoryWidget::isSearching() const {
 	return _composeSearch != nullptr;
 }
 
+bool HistoryWidget::closeSearchHidingReply() {
+	if (!_composeSearch || !_replyTo.replying()) {
+		return false;
+	}
+	_sendPayment.clear();
+	_composeSearch->hideAnimated();
+	return true;
+}
+
 bool HistoryWidget::showRecordButton() const {
 	return (_recordAvailability != Webrtc::RecordAvailability::None)
 		&& !_voiceRecordBar->isListenState()
@@ -10014,7 +10026,8 @@ void HistoryWidget::sendInlineResult(InlineBots::ResultSelected result) {
 	} else if (const auto error = result.result->getErrorOnSend(_history)) {
 		Data::ShowSendErrorToast(controller(), _peer, error);
 		return;
-	} else if (ShowEphemeralReplyTextOnlyError(
+	} else if (closeSearchHidingReply()
+		|| ShowEphemeralReplyTextOnlyError(
 			controller()->uiShow(),
 			&session(),
 			replyTo().messageId)) {
@@ -10680,7 +10693,9 @@ bool HistoryWidget::sendExistingDocument(
 	} else if (!_peer
 		|| !_canSendMessages
 		|| (!ephemeralReply && showSlowmodeError())
-		|| ShowSendPremiumError(controller(), document)) {
+		|| ShowSendPremiumError(controller(), document)
+		|| (messageToSend.textWithTags.text.isEmpty()
+			&& closeSearchHidingReply())) {
 		return false;
 	}
 	if (!ephemeralReply) {
@@ -10730,7 +10745,8 @@ bool HistoryWidget::sendExistingPhoto(
 		return false;
 	} else if (!_peer || !_canSendMessages) {
 		return false;
-	} else if (!ephemeralReply && showSlowmodeError()) {
+	} else if ((!ephemeralReply && showSlowmodeError())
+		|| closeSearchHidingReply()) {
 		return false;
 	}
 	const auto action = prepareSendAction(options);

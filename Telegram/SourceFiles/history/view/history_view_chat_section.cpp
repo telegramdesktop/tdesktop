@@ -374,6 +374,11 @@ ChatWidget::ChatWidget(
 		.unavailableEmojiPasted = [=](not_null<DocumentData*> emoji) {
 			listShowPremiumToast(emoji);
 		},
+		.gifCaptionRequested = [=] {
+			if (_composeSearch) {
+				_composeSearch->hideAnimated();
+			}
+		},
 		.mode = ComposeControls::Mode::Normal,
 		.sendMenuDetails = [=] { return sendMenuDetails(); },
 		.regularWindow = controller,
@@ -3419,7 +3424,9 @@ bool ChatWidget::sendExistingDocument(
 		return false;
 	} else if (!_canSendMessages
 		|| (!ephemeralReply && showSlowmodeError())
-		|| ShowSendPremiumError(controller(), document)) {
+		|| ShowSendPremiumError(controller(), document)
+		|| (messageToSend.textWithTags.text.isEmpty()
+			&& closeSearchHidingReply())) {
 		return false;
 	}
 	if (!ephemeralReply) {
@@ -3467,7 +3474,8 @@ bool ChatWidget::sendExistingPhoto(
 	if (error) {
 		Data::ShowSendErrorToast(controller(), _peer, error);
 		return false;
-	} else if (!ephemeralReply && showSlowmodeError()) {
+	} else if ((!ephemeralReply && showSlowmodeError())
+		|| closeSearchHidingReply()) {
 		return false;
 	}
 
@@ -3522,6 +3530,7 @@ void ChatWidget::sendInlineResult(
 		Api::SendOptions options,
 		std::optional<MsgId> localMessageId) {
 	if (monoforumReplyMissing()
+		|| closeSearchHidingReply()
 		|| ShowEphemeralReplyTextOnlyError(
 			controller()->uiShow(),
 			&session(),
@@ -6768,6 +6777,16 @@ void ChatWidget::searchInTopic() {
 			doSetInnerFocus();
 		}, _composeSearch->lifetime());
 	}
+}
+
+bool ChatWidget::closeSearchHidingReply() {
+	if (!_composeSearch
+		|| !_composeControls->replyingToMessage().replying()) {
+		return false;
+	}
+	_sendPayment.clear();
+	_composeSearch->hideAnimated();
+	return true;
 }
 
 bool ChatWidget::searchInChatEmbedded(

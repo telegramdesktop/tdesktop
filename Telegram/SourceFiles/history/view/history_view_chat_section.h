@@ -378,6 +378,7 @@ private:
 
 	void searchRequested();
 	void searchInTopic();
+	[[nodiscard]] bool closeSearchHidingReply();
 	void updatePinnedVisibility();
 
 	void confirmDeleteSelected();
