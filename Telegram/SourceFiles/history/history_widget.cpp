@@ -3502,8 +3502,10 @@ void HistoryWidget::showHistory(
 							info->setInlineReturnTo(wasState);
 						}
 						sendBotStartCommand();
-						_history->clearLocalDraft(MsgId(), PeerId());
-						applyDraft();
+						if (startBot) {
+							_history->clearLocalDraft(MsgId(), PeerId());
+							applyDraft();
+						}
 						_send->finishAnimating();
 					}
 				}
