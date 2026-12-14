@@ -154,6 +154,23 @@ using UpdatedFileReferences = Data::UpdatedFileReferences;
 		|| (cloudDraft && cloudDraft->hasRichMessage()));
 }
 
+[[nodiscard]] EntitiesInText PartEntities(
+		const TextWithEntities &text,
+		int start,
+		int length) {
+	auto result = Ui::Text::Mid(text, start, length).entities;
+	const auto changedByCut = [&](EntityInText entity) {
+		// A piece would open another link or show the replacement again.
+		if (entity.type() != EntityType::Url && !EntityReplacesText(entity)) {
+			return false;
+		}
+		entity.shiftRight(start);
+		return !text.entities.contains(entity);
+	};
+	result.erase(ranges::remove_if(result, changedByCut), result.end());
+	return result;
+}
+
 [[nodiscard]] std::shared_ptr<ChatHelpers::Show> ShowForPeer(
 		not_null<PeerData*> peer) {
 	if (const auto window = Core::App().windowFor(peer)) {
@@ -5084,6 +5101,11 @@ void ApiWrap::sendMessage(
 	const auto messageLengthLimit = Data::PremiumLimits(
 		&history->session()
 	).messageLengthCurrent();
+	const auto original = (left.text.size() > messageLengthLimit
+		&& !left.entities.empty())
+		? left
+		: tr::marked();
+	auto position = 0;
 
 	const auto exactWebPage = !message.webPage.url.isEmpty();
 	const auto webPageDraft = message.webPage;
@@ -5101,6 +5123,16 @@ void ApiWrap::sendMessage(
 		auto randomId = base::RandomValue<uint64>();
 
 		TextUtilities::Trim(sending);
+
+		const auto length = int(sending.text.size());
+		if (length > 0 && length < original.text.size()) {
+			// Only characters dropped by Trim() lie before this part.
+			const auto start = int(original.text.indexOf(
+				sending.text,
+				position));
+			sending.entities = PartEntities(original, start, length);
+			position = start + length;
+		}
 
 		_session->data().registerMessageRandomId(randomId, newId);
 		_session->data().registerMessageSentData(
