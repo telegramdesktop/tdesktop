@@ -366,7 +366,7 @@ void Chat::applyRekeyAbort(int64 exchangeId) {
 void Chat::continueRekeyAccept() {
 	Expects(_state.rekeyState == RekeyState::Accepting);
 
-	if (_afterProtocolCommit) {
+	if (_protocol.active()) {
 		afterProtocolCommit(
 			[=] {
 			if (_state.state == State::Ready

@@ -18,44 +18,19 @@ void SetClosedState(
 
 bool Chat::commitProtocolState(Fn<bool()> operation, bool *retryable) {
 	auto &local = session().local();
-	if (_afterProtocolCommit) {
-		return local.secretChatTransaction([&] { return operation()
-			&& persist(); }, retryable);
-	}
-	auto previous = _state;
-	const auto wipe = gsl::finally([&] { WipeState(previous); });
-	auto retries = _sendRetries;
-	auto effects = std::vector<Fn<void()>>();
-	const auto committed = local.secretChatTransaction(
-		[&] {
-		_afterProtocolCommit = &effects;
-		const auto reset = gsl::finally([&] {
-			_afterProtocolCommit = nullptr;
+	return _protocol.commit(
+		this,
+		_state,
+		_sendRetries,
+		operation,
+		[this] { return persist(); },
+		[&](const Fn<bool()> &apply) {
+			return local.secretChatTransaction(apply, retryable);
 		});
-		return operation() && persist();
-	},
-		retryable);
-	if (!committed) {
-		std::swap(_state, previous);
-		std::swap(_sendRetries, retries);
-		return false;
-	}
-	const auto weak = base::make_weak(this);
-	for (auto &effect : effects) {
-		if (!weak) {
-			break;
-		}
-		effect();
-	}
-	return true;
 }
 
 void Chat::afterProtocolCommit(Fn<void()> effect) {
-	if (_afterProtocolCommit) {
-		_afterProtocolCommit->push_back(std::move(effect));
-	} else {
-		effect();
-	}
+	_protocol.afterCommit(std::move(effect));
 }
 
 bool Chat::retryStorageOperations() {

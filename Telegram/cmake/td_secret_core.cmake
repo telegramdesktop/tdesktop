@@ -14,6 +14,8 @@ set(td_secret_core_sources
     secret_chats/secret_chats_media_tl.h
     secret_chats/secret_chats_outbox.cpp
     secret_chats/secret_chats_outbox.h
+    secret_chats/secret_chats_protocol.cpp
+    secret_chats/secret_chats_protocol.h
     secret_chats/secret_chats_rekey.cpp
     secret_chats/secret_chats_rekey.h
     secret_chats/secret_chats_resend.cpp

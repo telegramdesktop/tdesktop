@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_deletion.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_outbox.h"
+#include "secret_chats/secret_chats_protocol.h"
 #include "secret_chats/secret_chats_rekey.h"
 #include "secret_chats/secret_chats_resend.h"
 #include "secret_chats/secret_chats_store.h"
@@ -455,7 +456,7 @@ private:
 		Fn<bool()> operation,
 		bool *retryable = nullptr);
 	void afterProtocolCommit(Fn<void()> effect);
-	std::vector<Fn<void()>> *_afterProtocolCommit = nullptr;
+	ProtocolTransaction _protocol;
 
 	base::flat_map<TimeId, TimeId> _pendingReadReceipts;
 	base::flat_map<uint64, int> _sendRetries;
