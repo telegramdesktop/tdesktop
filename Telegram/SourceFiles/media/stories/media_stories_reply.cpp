@@ -711,15 +711,21 @@ void ReplyArea::sendingFilesConfirmed(
 	const auto type = compress ? SendMediaType::Photo : SendMediaType::File;
 	const auto action = prepareSendAction(options);
 
-	const auto withPaymentApproved = [=](int approved) {
+	const auto withPaymentApproved = [=](
+			int approved,
+			bool displaced = false) {
 		auto copy = options;
 		copy.starsApproved = approved;
+		copy.skipComposerCleanup = displaced;
 		sendingFilesConfirmed(bundle, copy);
 	};
 	const auto checked = checkSendPayment(
 		bundle->totalCount,
 		action.options,
-		withPaymentApproved);
+		(options.skipComposerCleanup
+			? Fn<void(int)>()
+			: withPaymentApproved),
+		[=](int approved) { withPaymentApproved(approved, true); });
 	if (!checked) {
 		return;
 	}
@@ -731,7 +737,9 @@ void ReplyArea::sendingFilesConfirmed(
 			: nullptr;
 		api.sendFiles(std::move(group.list), type, album, action);
 	}
-	finishSending();
+	if (!options.skipComposerCleanup) {
+		finishSending();
+	}
 }
 
 bool ReplyArea::confirmSendingFiles(
