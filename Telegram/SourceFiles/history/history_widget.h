@@ -515,7 +515,7 @@ private:
 	void hidePinnedMessage();
 	void cancelFieldAreaState();
 	void unblockUser();
-	void sendBotStartCommand();
+	void sendBotStartCommand(bool commandOnly = false);
 	void joinChannel();
 
 	void supportInitAutocomplete();

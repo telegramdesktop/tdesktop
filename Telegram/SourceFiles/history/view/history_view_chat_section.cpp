@@ -3116,14 +3116,20 @@ void ChatWidget::unblockUser() {
 	}
 }
 
-void ChatWidget::sendBotStartCommand() {
+void ChatWidget::sendBotStartCommand(bool commandOnly) {
 	if (!_peer->isUser()
 		|| !_peer->asUser()->isBot()
 		|| !_canSendMessages) {
 		updateControlsVisibility();
 		return;
 	}
-	session().api().sendBotStart(controller()->uiShow(), _peer->asUser());
+	session().api().sendBotStart(
+		controller()->uiShow(),
+		_peer->asUser(),
+		nullptr,
+		QString(),
+		nullptr,
+		commandOnly);
 	updateControlsVisibility();
 	updateControlsGeometry();
 	if (Ui::InFocusChain(this)) {
@@ -4700,7 +4706,8 @@ void ChatWidget::restoreState(not_null<ChatMemento*> memento) {
 		unreadCountUpdated();
 	}
 	if (memento->sendBotStart()) {
-		sendBotStartCommand();
+		const auto commandOnly = true;
+		sendBotStartCommand(commandOnly);
 	} else if (memento->maybeSendBotStart()) {
 		_maybeSendStart = true;
 		checkMaybeSendBotStart();

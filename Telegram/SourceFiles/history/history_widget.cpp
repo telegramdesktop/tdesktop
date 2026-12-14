@@ -3501,7 +3501,7 @@ void HistoryWidget::showHistory(
 						if (startBot && wasState.key) {
 							info->setInlineReturnTo(wasState);
 						}
-						sendBotStartCommand();
+						sendBotStartCommand(startBot);
 						if (startBot
 							&& (_inlineBot == user)
 							&& (params.way
@@ -3784,7 +3784,7 @@ void HistoryWidget::showHistory(
 					if (startBot && wasState.key) {
 						info->setInlineReturnTo(wasState);
 					}
-					sendBotStartCommand();
+					sendBotStartCommand(startBot);
 				}
 			} else {
 				Info::Profile::BirthdayValue(
@@ -6483,7 +6483,7 @@ void HistoryWidget::unblockUser() {
 	}
 }
 
-void HistoryWidget::sendBotStartCommand() {
+void HistoryWidget::sendBotStartCommand(bool commandOnly) {
 	if (!_peer
 		|| !_peer->isUser()
 		|| !_peer->asUser()->isBot()
@@ -6491,7 +6491,17 @@ void HistoryWidget::sendBotStartCommand() {
 		updateControlsVisibility();
 		return;
 	}
-	session().api().sendBotStart(controller()->uiShow(), _peer->asUser());
+	if (commandOnly && _peer->asUser()->botInfo->startToken.isEmpty()) {
+		// The local /start would land below the end this flight targets.
+		_scrollToAnimation.stop();
+	}
+	session().api().sendBotStart(
+		controller()->uiShow(),
+		_peer->asUser(),
+		nullptr,
+		QString(),
+		nullptr,
+		commandOnly);
 	updateControlsVisibility();
 	updateControlsGeometry();
 }

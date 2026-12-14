@@ -533,7 +533,7 @@ private:
 		Fn<void()> hiddenCallback);
 	void updateControlsVisibility();
 	void unblockUser();
-	void sendBotStartCommand();
+	void sendBotStartCommand(bool commandOnly = false);
 	bool clearMaybeSendStart();
 	void checkMaybeSendBotStart();
 	void joinChannelAction();
