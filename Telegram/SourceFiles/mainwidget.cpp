@@ -1535,7 +1535,7 @@ void MainWidget::showHistory(
 		const auto jumpOnFirstShow = !_controller->widget()->positionInited()
 			&& windowId().chat()
 			&& OptionUseNewChatView.value()
-			&& IsServerMsgId(showAtMsgId);
+			&& (IsServerMsgId(showAtMsgId) || IsServerMsgId(-showAtMsgId));
 		if (!jumpOnFirstShow) {
 			_controller->window().activate();
 		}

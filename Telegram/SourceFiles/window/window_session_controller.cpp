@@ -3392,6 +3392,12 @@ void SessionController::showInNewWindow(
 		SeparateId id,
 		MsgId msgId,
 		const MessageHighlightId &highlight) {
+	if (const auto chat = id.chat()) {
+		id.thread = chat->migrateToOrMe();
+		if (id.thread != chat && msgId > 0) {
+			msgId = -msgId;
+		}
+	}
 	if (!CanShowSeparateWindow(id)) {
 		Assert(id.thread != nullptr);
 		auto params = SectionShow(SectionShow::Way::ClearStack);
