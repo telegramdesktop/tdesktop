@@ -1925,22 +1925,16 @@ bool Chat::applyInboundAction(
 				).arg(_state.rawId));
 			return true;
 		}
-		const auto duplicate = hasSeenRandomId(randomId);
-		if (!duplicate) {
-			return false;
-		} else if (*duplicate) {
-			return true;
-		}
-		const auto result = applyDeleteMessages(
-			action.c_decryptedMessageActionDeleteMessages()
-				.vrandom_ids().v,
-			Storage::details::InboundDeletionWitness{randomId,
-				std::max(message.seq, 0)});
-		if (!result.accepted()) {
-			return false;
-		}
-		rememberRandomId(randomId);
-		return true;
+		return Deletion::ApplyPeer(
+			randomId,
+			message.seq,
+			[&] { return hasSeenRandomId(randomId); },
+			[&](Storage::details::InboundDeletionWitness witness) {
+				const auto &data = action
+					.c_decryptedMessageActionDeleteMessages();
+				return applyDeleteMessages(data.vrandom_ids().v, witness);
+			},
+			[&] { rememberRandomId(randomId); });
 	}
 	if (!rememberRandomId(randomId)) {
 		LOG(("SecretChats Info: duplicate random_id in chat %1."

@@ -8,25 +8,6 @@ namespace details {
 class SecretChatDatabase;
 } // namespace details
 
-
-enum class DeletionProgress {
-	VolatilePending,
-	DurablePending,
-	Complete,
-	StorageUnavailable,
-	Invalid,
-};
-
-struct DeletionResult {
-	details::DeletionToken token = {};
-	DeletionProgress progress = DeletionProgress::StorageUnavailable;
-	bool advanced = false;
-	[[nodiscard]] bool accepted() const {
-		return progress == DeletionProgress::DurablePending
-			|| progress == DeletionProgress::Complete;
-	}
-};
-
 struct SecretChatDeletionState {
 	struct Operation {
 		details::PendingDeletion request;

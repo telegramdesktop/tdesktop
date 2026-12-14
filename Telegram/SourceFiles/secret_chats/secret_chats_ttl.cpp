@@ -55,11 +55,11 @@ void Chat::destroyExpiredRecords() {
 		targets.push_back({ record.msgId, record.randomId });
 		expired.push_back(record.msgId);
 	}
-	const auto result = beginDeletion({
-		.chatId = id().bare,
-		.origin = Storage::details::DeletionOrigin::Expired,
-		.targets = std::move(targets),
-	}, false);
+	const auto result = beginDeletion(
+		Deletion::Request(
+			id().bare,
+			Storage::details::DeletionOrigin::Expired,
+			std::move(targets)));
 	if (result.accepted()) {
 		const auto wasDematerializing = _dematerializing;
 		const auto wasMaterializing = _materializing;

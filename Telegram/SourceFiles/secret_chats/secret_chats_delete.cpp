@@ -19,77 +19,41 @@ Storage::DeletionResult Chat::deleteMessages(
 			targets.push_back({ record.msgId, record.randomId });
 		}
 	}
-	for (const auto &target : session().local().secretChatDeletionTargets(
-		id(),
-		msgIds,
-		{})) {
-		targets.push_back(target);
-	}
 	return deleteRecords(
-		std::move(targets),
-		Storage::details::DeletionOrigin::User,
-		{});
+		Deletion::Request(
+			id().bare,
+			Storage::details::DeletionOrigin::User,
+			std::move(targets),
+			session().local().secretChatDeletionTargets(id(), msgIds, {})));
 }
 
 Storage::DeletionResult Chat::applyDeleteMessages(
 		const QVector<MTPlong> &randomIds,
 		Storage::details::InboundDeletionWitness witness) {
-	auto targets = std::vector<Storage::details::DeletionTarget>();
-	for (const auto &randomId : randomIds) {
-		if (!randomId.v) {
-			continue;
-		}
-		constexpr auto kPageLimit = 1024;
-		auto first = int64(1);
-		while (true) {
-			auto records = queryHeads({
+	auto request = Deletion::PeerRequest(
+		id().bare,
+		randomIds,
+		witness,
+		[&](uint64 randomId, int64 first) {
+			return queryHeads({
 				.filter = HeadFilter::RandomId,
 				.first = first,
-				.randomId = uint64(randomId.v),
-				.limit = kPageLimit,
+				.randomId = randomId,
+				.limit = Deletion::kPageLimit,
 			});
-			if (!records) {
-				return {};
-			} else if (records->empty()) {
-				break;
-			}
-			const auto last = records->back().msgId;
-			for (auto &record : *records) {
-				if (record.randomId == uint64(randomId.v)) {
-					targets.push_back({ record.msgId, record.randomId });
-					(void)cacheHead(std::move(record));
-				}
-			}
-			first = last + 1;
-		}
-	}
-	auto wantedRandomIds = std::vector<quint64>();
-	for (const auto &randomId : randomIds) {
-		if (randomId.v) {
-			wantedRandomIds.push_back(uint64(randomId.v));
-		}
-	}
-	for (const auto &target : session().local().secretChatDeletionTargets(
-		id(),
-		{},
-		wantedRandomIds)) {
-		targets.push_back(target);
-	}
-	return deleteRecords(
-		std::move(targets),
-		Storage::details::DeletionOrigin::Peer,
-		witness);
+		},
+		[&](HistoryRecord &&record) { return cacheHead(std::move(record)); },
+		[&](const std::vector<uint64> &ids) {
+			return session().local().secretChatDeletionTargets(id(), {}, ids);
+		});
+	return request
+		? deleteRecords(std::move(*request))
+		: Storage::DeletionResult();
 }
 
 Storage::DeletionResult Chat::deleteRecords(
-		std::vector<Storage::details::DeletionTarget> targets,
-		Storage::details::DeletionOrigin origin,
-		std::optional<
-			Storage::details::InboundDeletionWitness> witness) {
-	ranges::sort(targets);
-	targets.erase(
-		std::unique(targets.begin(), targets.end()),
-		targets.end());
+		Storage::details::PendingDeletion request) {
+	const auto &targets = request.targets;
 	auto indexes = std::vector<int>();
 	indexes.reserve(std::min(targets.size(), std::size_t{ 256 }));
 	for (const auto &target : targets) {
@@ -104,15 +68,7 @@ Storage::DeletionResult Chat::deleteRecords(
 		}
 	}
 	ensureExpiredMediaFiles(indexes);
-	const auto result = beginDeletion(
-		{
-			.chatId = id().bare,
-			.origin = origin,
-			.inbound = witness,
-			.targets = targets,
-		},
-		origin == Storage::details::DeletionOrigin::User
-		&& _state.state == State::Ready);
+	const auto result = beginDeletion(request);
 	if (result.token == Storage::details::DeletionToken()
 		&& !result.accepted()) {
 		return result;
@@ -122,7 +78,7 @@ Storage::DeletionResult Chat::deleteRecords(
 	}
 	_owner->finishDeletion(
 		result,
-		origin == Storage::details::DeletionOrigin::User);
+		request.origin == Storage::details::DeletionOrigin::User);
 	return result.token == Storage::details::DeletionToken()
 		? result
 		: session().local().secretChatDeletionProgress(result.token);
@@ -207,21 +163,13 @@ void Chat::continueScrubDeletedRecords() {
 }
 
 bool Chat::sendDeletionAction(
-	const Storage::details::PendingDeletion &request) {
-	if (_state.state != State::Ready || request.chatId != id().bare)
-		return false;
-	auto randomIds = QVector<MTPlong>();
-	randomIds.reserve(request.targets.size());
-	for (const auto &target : request.targets) randomIds.push_back(
-		MTP_long(target.randomId));
-	return
-		sendServiceAction(
-			SecretApi::MTP_decryptedMessageActionDeleteMessages(
-		MTP_vector<MTPlong>(randomIds)),
+		const Storage::details::PendingDeletion &request) {
+	const auto action = Deletion::Action(request, id().bare, _state.state);
+	return action
+		&& sendServiceAction(
+			*action,
 			nullptr,
-			[&] {
-		return session().local().consumePeerDeletion(request);
-	});
+			[&] { return session().local().consumePeerDeletion(request); });
 }
 
 } // namespace SecretChats

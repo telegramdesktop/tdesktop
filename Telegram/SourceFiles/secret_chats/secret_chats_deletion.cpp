@@ -10,16 +10,15 @@ namespace SecretChats {
 void Instance::finishDeletion(
 	Storage::DeletionResult result,
 	bool userDeletion) {
-	if (result.accepted() && userDeletion) {
+	const auto completion = Deletion::Finish(result, userDeletion);
+	if (completion.deliver) {
 		deliverDeletionActions();
 	}
-	if (result.accepted()
-		&& result.advanced
-		&& result.token != Storage::details::DeletionToken()) {
+	if (completion.retry) {
 		const auto retried
 			= _session->local().retrySecretChatDeletion();
 		if (retried.advanced) {
-			_deletionRetryDelay = kInitialDeletionRetryDelay;
+			_deletionRetryDelay = Deletion::kInitialRetryDelay;
 		}
 	}
 	scheduleDeletionRetry();
@@ -36,70 +35,25 @@ bool Instance::deliverDeletionActions() {
 	const auto guard
 		= gsl::finally([&] { _deliveringDeletionActions = false; });
 	_peerDeletionRetry = false;
-	auto advanced = false;
-	constexpr auto kDeliveryBatch = 256;
-	auto delivered = 0;
-	auto budgetReached = false;
+	auto delivery = Deletion::Delivery();
 	for (const auto &[id, chat] : _chats) {
-		while (true) {
-			if (delivered >= kDeliveryBatch) {
-				_peerDeletionRetry = true;
-				budgetReached = true;
-				break;
-			}
-			const auto pending = _session->local().pendingPeerDeletions(
-				chat->id());
-			if (!pending) {
-				_peerDeletionRetry = true;
-				break;
-			} else if (pending->empty()) {
-				break;
-			}
-			auto failed = false;
-			for (const auto &request : *pending) {
-				if (delivered >= kDeliveryBatch) {
-					_peerDeletionRetry = true;
-					budgetReached = true;
-					break;
-				}
-				const auto remaining = kDeliveryBatch - delivered;
-				const auto partial
-					= int(request.targets.size()) > remaining;
-				auto sliced = request;
-				if (partial) {
-					sliced.targets.resize(remaining);
-				}
-				const auto done
-					= (chat->state().state == State::Closed)
-					? _session->local().consumePeerDeletion(sliced)
-					: chat->sendDeletionAction(sliced);
-				if (!done) {
-					_peerDeletionRetry = true;
-					failed = true;
-					break;
-				}
-				advanced = true;
-				delivered += int(sliced.targets.size());
-				if (partial) {
-					_peerDeletionRetry = true;
-					budgetReached = true;
-					break;
-				}
-			}
-			if (failed || budgetReached) {
-				break;
-			}
-			if (delivered >= kDeliveryBatch) {
-				_peerDeletionRetry = true;
-				budgetReached = true;
-				break;
-			}
-		}
-		if (budgetReached) {
+		delivery.deliver(
+			chat->state(),
+			[&] {
+				return _session->local().pendingPeerDeletions(chat->id());
+			},
+			[&](const auto &request) {
+				return chat->sendDeletionAction(request);
+			},
+			[&](const auto &request) {
+				return _session->local().consumePeerDeletion(request);
+			});
+		_peerDeletionRetry |= delivery.retry();
+		if (delivery.full()) {
 			break;
 		}
 	}
-	return advanced;
+	return delivery.advanced();
 }
 
 void Instance::scheduleChatStorageRetry(SecretChatId id) {
@@ -125,7 +79,7 @@ void Instance::scheduleDeletionRetry() {
 			_deletionTimer.callOnce(_deletionRetryDelay);
 		}
 	} else if (!_deletionTimer.isActive()) {
-		_deletionRetryDelay = kInitialDeletionRetryDelay;
+		_deletionRetryDelay = Deletion::kInitialRetryDelay;
 	}
 }
 
@@ -147,9 +101,7 @@ void Instance::retryDeletions() {
 	advanced |= retryDeferredInbound();
 	advanced |= retryRefusedInbound();
 	_retryingDeletions = false;
-	_deletionRetryDelay = advanced
-		? kInitialDeletionRetryDelay
-		: std::min(_deletionRetryDelay * 2, 30000);
+	_deletionRetryDelay = Deletion::RetryDelay(_deletionRetryDelay, advanced);
 	scheduleDeletionRetry();
 }
 

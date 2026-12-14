@@ -1,4 +1,9 @@
 #pragma once
 
-#include "secret_chats/secret_chats_inbound_core.h"
-#include "storage/storage_account_secret_chat_delete.h"
+#include "secret_chats/secret_chats_deletion_core.h"
+
+namespace SecretChats::Deletion {
+
+constexpr auto kPageLimit = 1024;
+
+} // namespace SecretChats::Deletion

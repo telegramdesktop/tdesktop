@@ -5,6 +5,9 @@
 # https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 set(td_secret_core_sources
+    secret_chats/secret_chats_deletion.h
+    secret_chats/secret_chats_deletion_core.cpp
+    secret_chats/secret_chats_deletion_core.h
     secret_chats/secret_chats_encryption.cpp
     secret_chats/secret_chats_encryption.h
     secret_chats/secret_chats_inbound_core.cpp

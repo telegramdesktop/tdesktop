@@ -116,7 +116,7 @@ Instance::Instance(not_null<Main::Session*> session)
 			_deletionTimer.cancel();
 			wipeSearchCaches();
 		} else {
-			_deletionRetryDelay = kInitialDeletionRetryDelay;
+			_deletionRetryDelay = Deletion::kInitialRetryDelay;
 			scheduleDeletionRetry();
 		}
 	}, _lifetime);

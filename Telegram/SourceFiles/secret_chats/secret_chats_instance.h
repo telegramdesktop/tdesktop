@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/weak_ptr.h"
 #include "secret_chats/secret_chats_deletion.h"
 #include "secret_chats/secret_chats_encryption.h"
+#include "secret_chats/secret_chats_inbound_core.h"
 #include "storage/details/storage_secret_chat_records.h"
 
 #include <deque>
@@ -311,9 +312,8 @@ private:
 	base::Timer _qtsGapTimer;
 	base::Timer _receivedQueueTimer;
 	base::Timer _deletionTimer;
-	static constexpr auto kInitialDeletionRetryDelay = 1000;
 	static constexpr auto kQtsGapWait = crl::time(700);
-	int _deletionRetryDelay = kInitialDeletionRetryDelay;
+	int _deletionRetryDelay = Deletion::kInitialRetryDelay;
 	bool _retryingDeletions = false;
 	base::flat_set<SecretChatId> _chatStorageRetries;
 	void scheduleChatStorageRetry(SecretChatId id);

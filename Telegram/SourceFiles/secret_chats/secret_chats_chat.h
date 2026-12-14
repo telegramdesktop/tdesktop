@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_delete.h"
 #include "secret_chats/secret_chats_deletion.h"
 #include "secret_chats/secret_chats_encryption.h"
+#include "secret_chats/secret_chats_inbound_core.h"
 #include "secret_chats/secret_chats_outbox.h"
 #include "secret_chats/secret_chats_protocol.h"
 #include "secret_chats/secret_chats_rekey.h"
@@ -266,8 +267,7 @@ private:
 		Fn<bool(const OutboxOp&)> matches,
 		OutboxCommit commit);
 	Storage::DeletionResult beginDeletion(
-		Storage::details::PendingDeletion request,
-		bool notifyPeer);
+		Storage::details::PendingDeletion request);
 	bool clearHistory(OutboxCommit commit);
 	base::expected<QByteArray, OutboxError> readOutboxWrapper(
 		const OutboxOp &op) const;
@@ -326,10 +326,7 @@ private:
 		const QVector<MTPlong> &randomIds,
 		Storage::details::InboundDeletionWitness witness);
 	Storage::DeletionResult deleteRecords(
-		std::vector<Storage::details::DeletionTarget> targets,
-		Storage::details::DeletionOrigin origin,
-		std::optional<
-			Storage::details::InboundDeletionWitness> witness);
+		Storage::details::PendingDeletion request);
 	void scrubDeletedRecords(
 		const std::vector<Storage::details::DeletionTarget> &targets);
 	void continueScrubDeletedRecords();

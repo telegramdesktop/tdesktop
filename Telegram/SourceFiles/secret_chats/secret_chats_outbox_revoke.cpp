@@ -172,16 +172,12 @@ void Chat::failOutgoing(uint64 randomId) {
 }
 
 Storage::DeletionResult Chat::beginDeletion(
-		Storage::details::PendingDeletion request,
-		bool notifyPeer) {
+		Storage::details::PendingDeletion request) {
+	const auto notifyPeer = Deletion::NotifyPeer(request, _state.state);
 	auto result = Storage::DeletionResult();
 	auto committed = false;
 	const auto revoked = revokeOutgoing(
-		[&](const OutboxOp &op) {
-			return ranges::binary_search(
-				request.targets,
-				Storage::details::DeletionTarget{ op.msgId, op.randomId });
-		},
+		[&](const OutboxOp &op) { return Deletion::Matches(request, op); },
 		[&](Fn<bool()> rewrite) {
 			committed = true;
 			result = session().local().beginSecretChatDeletion(

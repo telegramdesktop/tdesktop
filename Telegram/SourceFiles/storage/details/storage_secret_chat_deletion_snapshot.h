@@ -49,3 +49,25 @@ struct DeletionSnapshot {
 	const QByteArray &payload);
 
 } // namespace Storage::details
+
+namespace Storage {
+
+enum class DeletionProgress {
+	VolatilePending,
+	DurablePending,
+	Complete,
+	StorageUnavailable,
+	Invalid,
+};
+
+struct DeletionResult {
+	details::DeletionToken token = {};
+	DeletionProgress progress = DeletionProgress::StorageUnavailable;
+	bool advanced = false;
+	[[nodiscard]] bool accepted() const {
+		return progress == DeletionProgress::DurablePending
+			|| progress == DeletionProgress::Complete;
+	}
+};
+
+} // namespace Storage
