@@ -49,8 +49,8 @@ Select effort with [phase effort](phase-effort.md) and pass it as `--effort`
 `xhigh`). Pass `--model` only where
 [review models](phase-effort.md#review-models) pin one (every review and
 assessment leaf: `gpt-6.2-sol` for the reuse, structure and performance
-lenses and for every leaf of a harness task, `gpt-6.2-astra` for the rest);
-otherwise the leaf uses the model configured for the
+lenses and for every leaf of a harness task, `gpt-6.3-astra`, always at
+`xhigh`, for the rest); otherwise the leaf uses the model configured for the
 user's Codex CLI. Record the effort and any pinned model in the phase result
 `NOTES:`.
 
