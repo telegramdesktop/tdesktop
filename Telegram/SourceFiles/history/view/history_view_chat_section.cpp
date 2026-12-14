@@ -6687,9 +6687,6 @@ void ChatWidget::setupComposeStash() {
 			_composeControls->sendStashedWithoutAiStyle([=] {
 				send(options);
 			});
-			if (_composeControls->readyToForward()) {
-				_composeControls->updateForwarding();
-			}
 		},
 	});
 
