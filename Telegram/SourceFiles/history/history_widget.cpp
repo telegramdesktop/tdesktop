@@ -1681,8 +1681,13 @@ void HistoryWidget::showRichEditor() {
 	options.initialPaste = _pendingRichPaste;
 	if (support) {
 		options.scope = Options::Scope::Detached;
-		options.returnText = crl::guard(this, [=](TextWithTags text) {
+		options.returnText = crl::guard(this, [=, history = _history](
+				TextWithTags text) {
+			if (_history != history) {
+				return false;
+			}
 			setFieldText(text);
+			return true;
 		});
 	}
 	Iv::Editor::ShowComposeBox(

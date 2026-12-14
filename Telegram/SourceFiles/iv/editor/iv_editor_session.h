@@ -62,7 +62,7 @@ struct ComposeBoxOptions {
 	Scope scope = Scope::Thread;
 	std::shared_ptr<QMimeData> initialPaste;
 	SubmitPolicy submitPolicy = SubmitPolicy::Immediate;
-	Fn<void(TextWithTags)> returnText;
+	Fn<bool(TextWithTags)> returnText;
 	bool welcomeTemplates = false;
 };
 

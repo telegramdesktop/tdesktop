@@ -5053,6 +5053,7 @@ void ComposeControls::showRichEditor() {
 					_wrap.get(),
 					[=](TextWithTags text) {
 						setText(text);
+						return true;
 					}),
 			});
 		return;
@@ -5086,10 +5087,12 @@ void ComposeControls::showRichEditor() {
 				.returnText = crl::guard(
 					_wrap.get(),
 					[=](TextWithTags text) {
-						if (isShortcutComposeEligible()
-							&& _shortcutId == expectedShortcutId) {
-							setText(text);
+						if (!isShortcutComposeEligible()
+							|| _shortcutId != expectedShortcutId) {
+							return false;
 						}
+						setText(text);
+						return true;
 					}),
 			});
 		return;
@@ -5115,9 +5118,11 @@ void ComposeControls::showRichEditor() {
 				.returnText = crl::guard(
 					_wrap.get(),
 					[=](TextWithTags text) {
-						if (isWelcomeComposeEligible()) {
-							setText(text);
+						if (!isWelcomeComposeEligible()) {
+							return false;
 						}
+						setText(text);
+						return true;
 					}),
 				.welcomeTemplates = true,
 			});

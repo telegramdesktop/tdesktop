@@ -693,7 +693,6 @@ public:
 			{},
 			{},
 			EditedItemSnapshot{
-				.item = item,
 				.inlinePage = item->richPage(),
 				.summary = item->originalText(),
 				.fullPage = item->fullRichPage(),
@@ -730,7 +729,6 @@ public:
 			{},
 			{},
 			EditedItemSnapshot{
-				.item = item,
 				.inlinePage = item->richPage(),
 				.summary = item->originalText(),
 				.fullPage = item->fullRichPage(),
@@ -827,7 +825,6 @@ private:
 	};
 
 	struct EditedItemSnapshot {
-		not_null<HistoryItem*> item;
 		std::shared_ptr<const RichPage> inlinePage;
 		TextWithEntities summary;
 		std::shared_ptr<const RichPage> fullPage;
@@ -880,6 +877,16 @@ private:
 		saveRichDraftNow(true);
 	}) {
 		subscribeToUploader();
+
+		_session->data().sessionDataAboutToBeCleared(
+		) | rpl::on_next([=] {
+			// Holds a strong reference for the duration of the call, so that
+			// dropping the self-hold inside forceClose() doesn't run
+			// ~ArticleSession re-entrantly while this handler is on the stack.
+			if (const auto strong = weak_from_this().lock()) {
+				strong->forceClose(false);
+			}
+		}, _lifetime);
 	}
 
 	void setEditorShow(std::shared_ptr<ChatHelpers::Show> show) {
@@ -889,6 +896,8 @@ private:
 	[[nodiscard]] std::shared_ptr<ChatHelpers::Show> resolveShow() const {
 		if (_editorShow && _editorShow->valid()) {
 			return _editorShow;
+		} else if (Core::App().passcodeLocked()) {
+			return nullptr;
 		} else if (const auto window = _session->tryResolveWindow(_peer)) {
 			return window->uiShow();
 		}
@@ -994,10 +1003,11 @@ private:
 				TextUtilities::ConvertEntitiesToTextTags(simple->entities),
 			};
 		}
-		const auto callback = base::take(_composeOptions.returnText);
-		if (callback && !result.empty()) {
-			callback(std::move(result));
+		const auto &callback = _composeOptions.returnText;
+		if (callback && !result.empty() && !callback(std::move(result))) {
+			return false;
 		}
+		_composeOptions.returnText = nullptr;
 		return true;
 	}
 
@@ -1831,8 +1841,7 @@ private:
 			return _composeAction->history->threadFor(
 				_composeAction->replyTo.topicRootId,
 				_composeAction->replyTo.monoforumPeerId);
-		} else if (_edited) {
-			const auto item = _edited->item;
+		} else if (const auto item = currentSubmittedItem()) {
 			if (const auto topic = item->topic()) {
 				return topic;
 			} else if (const auto sublist = item->savedSublist()) {
@@ -1868,9 +1877,9 @@ private:
 			+ (user.isEmpty() ? QString() : u" @ "_q + user);
 	}
 
-	void showWindow() {
+	void showWindow(bool reopened = false) {
 		_backgroundHold = shared_from_this();
-		registerLiveAndTrackSession();
+		registerLive();
 		trackComposeThreadWindow();
 		auto descriptor = ShowWindowDescriptor{
 			.session = _session,
@@ -1878,6 +1887,7 @@ private:
 			.state = _state,
 			.title = windowTitle(),
 			.submitType = _submitType,
+			.changed = reopened,
 			.centerOver = [&] {
 				const auto controller = _controller.get();
 				return controller
@@ -2000,9 +2010,7 @@ private:
 		}
 	}
 
-	void windowClosed() {
-		cancelRichDraftAutosave();
-		cancelCloseWithDraftSave(_closeDraftSaveGeneration);
+	void releaseWindow() {
 		releaseComposeThreadWindow();
 		_editor = nullptr;
 		_submitButton = nullptr;
@@ -2010,6 +2018,12 @@ private:
 		_editorShow = nullptr;
 		_pendingPhotoEditSources.clear();
 		_photoEditSourceLifetime.destroy();
+	}
+
+	void windowClosed() {
+		cancelRichDraftAutosave();
+		cancelCloseWithDraftSave(_closeDraftSaveGeneration);
+		releaseWindow();
 		if (!_submittedPage && !_submitApiRequested) {
 			_backgroundHold = nullptr;
 			// Sync the local draft and the chat input field with the
@@ -2032,7 +2046,7 @@ public:
 		std::swap(live, Live());
 		for (const auto &weak : live) {
 			if (const auto strong = weak.lock()) {
-				strong->forceClose();
+				strong->forceClose(Core::App().passcodeLocked());
 			}
 		}
 	}
@@ -2056,7 +2070,7 @@ private:
 		return result;
 	}
 
-	void registerLiveAndTrackSession() {
+	void registerLive() {
 		auto &live = Live();
 		live.erase(
 			std::remove_if(
@@ -2067,19 +2081,11 @@ private:
 				}),
 			live.end());
 		live.push_back(weak_from_this());
-
-		_session->data().sessionDataAboutToBeCleared(
-		) | rpl::on_next([weak = weak_from_this()] {
-			// Holds a strong reference for the duration of the call, so that
-			// dropping the self-hold inside forceClose() doesn't run
-			// ~ArticleSession re-entrantly while this handler is on the stack.
-			if (const auto strong = weak.lock()) {
-				strong->forceClose();
-			}
-		}, _lifetime);
 	}
 
-	// Destroys the editor window synchronously and releases the self-hold.
+	// Destroys the editor window synchronously and releases the self-hold,
+	// except for an article without a chat draft that its composer did not
+	// take back at a passcode lock: that one is shown again after the unlock.
 	// The caller must hold a strong reference (see CloseAll() and the session
 	// clear handler) so that the eventual ~ArticleSession runs after this
 	// returns rather than re-entrantly.
@@ -2090,41 +2096,39 @@ private:
 	// in-memory cloud draft and its server save is only scheduled (on a
 	// passcode lock an unsaved rich edit is saved right away). The cloud
 	// draft is mirrored to the local draft / input field either way.
-	void forceClose() {
+	void forceClose(bool locked) {
 		if (!_windowHost && !_backgroundHold) {
 			return;
 		}
-		const auto lockedEdit = _richDraftAutosaveTimer.isActive()
-			&& Core::App().passcodeLocked();
+		const auto retry = _richDraftAutosaveRetryPending;
 		const auto hadUnsaved = hasUnsavedRichDraft();
 		cancelRichDraftAutosave();
 		cancelCloseWithDraftSave(_closeDraftSaveGeneration);
 		const auto unsaved = hadUnsaved || _richDraftAutosaveRetryPending;
-		if (detachedCompose()
-			&& _composeOptions.returnText
-			&& !_submittedPage
-			&& !_submitApiRequested) {
+		if (_editor) {
+			[[maybe_unused]] const auto committed
+				= _editor->commitInlineField();
+		}
+		const auto submitted = _submittedPage || _submitApiRequested;
+		if (!submitted && detachedCompose() && _composeOptions.returnText) {
 			deliverDetachedReturnText();
 		}
-		const auto sync = _composeAction
-			&& _composeThreadKey
-			&& !_submittedPage
-			&& !_submitApiRequested;
-		if (sync && unsaved && !hasPendingPreparation()) {
-			const auto committed = lockedEdit
-				&& (!_editor
-					|| (_editor->commitInlineField()
-						!= State::ApplyResult::Failed));
-			if (const auto prepared = prepareRichDraftForAutosave(!lockedEdit)) {
+		const auto keep = locked
+			&& !submitted
+			&& (_mode == Mode::Edit || _composeOptions.returnText);
+		const auto sync = !submitted && _composeAction && _composeThreadKey;
+		if (sync && unsaved) {
+			if (const auto prepared = prepareRichDraftForAutosave(false)) {
 				const auto history = _composeAction->history;
 				const auto topicRootId = _composeThreadKey->draftKey.topicRootId();
 				const auto monoforumPeerId
 					= _composeThreadKey->draftKey.monoforumPeerId();
-				const auto save = committed
+				const auto save = locked
 					&& prepared->hasRichMessage()
-					&& !::Data::DraftsAreEqual(
-						history->cloudDraft(topicRootId, monoforumPeerId),
-						&*prepared);
+					&& (retry
+						|| !::Data::DraftsAreEqual(
+							history->cloudDraft(topicRootId, monoforumPeerId),
+							&*prepared));
 				const auto cloudDraft = history->createCloudDraft(
 					topicRootId,
 					monoforumPeerId,
@@ -2139,11 +2143,16 @@ private:
 				}
 			}
 		}
-		releaseComposeThreadWindow();
-		_editor = nullptr;
-		_submitButton = nullptr;
-		_windowHost = nullptr;
-		_editorShow = nullptr;
+		releaseWindow();
+		if (keep) {
+			_submitDeferred = false;
+			_sendPayment.clear();
+			Core::App().passcodeLockChanges(
+			) | rpl::take(1) | rpl::on_next([=] {
+				showWindow(true);
+			}, _lifetime);
+			return;
+		}
 		_backgroundHold = nullptr;
 		if (sync) {
 			syncFieldWithCloudDraftAfterClose();
