@@ -547,7 +547,6 @@ void PaintWaveform(
 } // namespace
 
 struct Document::TranscribeHighlight {
-	TextSelection range;
 	QRectF from;
 	QRectF to;
 	Ui::Animations::Simple change;
@@ -2092,21 +2091,19 @@ void Document::paintTranscribed(
 		.useFullWidth = collapsed,
 		.linePostprocess = collapsed ? &fade : nullptr,
 	};
-	const auto active = (positionMs || _transcribeHighlight)
-		&& validateTranscribeHighlight(
+	if (positionMs || _transcribeHighlight) {
+		validateTranscribeHighlight(
 			positionMs,
 			availableWidth,
 			p.paintEngine()->paintDevice()->devicePixelRatioF());
-	const auto state = _transcribeHighlight.get();
-	if (!state) {
-		p.setPen(stm->historyTextFg);
-		text.draw(p, args);
-		return;
 	}
-	const auto dark = context.st->dark();
-	const auto out = context.outbg;
-	const auto opacity = state->opacity.value(state->shown ? 1. : 0.);
+	const auto state = _transcribeHighlight.get();
+	const auto opacity = state
+		? state->opacity.value(state->shown ? 1. : 0.)
+		: 0.;
 	if (opacity > 0.) {
+		const auto dark = context.st->dark();
+		const auto out = context.outbg;
 		const auto progress = state->change.value(1.);
 		const auto plate = TranscribePlate(state->from, state->to, progress);
 		auto rect = QRectF(
@@ -2120,25 +2117,11 @@ void Document::paintTranscribed(
 		p.setBrush(anim::with_alpha(stm->msgFileBg->c, alpha * opacity));
 		p.drawRoundedRect(rect, radius, radius);
 	}
-	const auto dimmed = QPen(anim::with_alpha(
-		stm->historyTextFg->c,
-		(dark ? (out ? 0.55 : 0.47) : (out ? 0.36 : 0.40))));
-	if (active && state->unit < 0) {
-		p.setPen(dimmed);
-	} else {
-		p.setPen(stm->historyTextFg);
-		if (active && !state->range.empty()) {
-			args.progress = {
-				.range = state->range,
-				.current = &stm->msgFileThumbLinkFg->p,
-				.future = &dimmed,
-			};
-		}
-	}
+	p.setPen(stm->historyTextFg);
 	text.draw(p, args);
 }
 
-bool Document::validateTranscribeHighlight(
+void Document::validateTranscribeHighlight(
 		std::optional<int> positionMs,
 		int availableWidth,
 		float64 ratio) const {
@@ -2158,7 +2141,7 @@ bool Document::validateTranscribeHighlight(
 		} else if (!state->opacity.animating()) {
 			_transcribeHighlight = nullptr;
 		}
-		return false;
+		return;
 	}
 	const auto voice = Get<HistoryDocumentVoice>();
 	const auto session = &_realParent->history()->session();
@@ -2172,7 +2155,7 @@ bool Document::validateTranscribeHighlight(
 		|| _transcribedRound
 		|| voice->transcribeShowMoreWidth) {
 		_transcribeHighlight = nullptr;
-		return false;
+		return;
 	} else if (!_transcribeHighlight) {
 		_transcribeHighlight = std::make_unique<TranscribeHighlight>();
 	}
@@ -2185,7 +2168,7 @@ bool Document::validateTranscribeHighlight(
 	if (state->unit == index
 		&& state->width == availableWidth
 		&& state->ratio == ratio) {
-		return true;
+		return;
 	}
 	const auto changed = (state->unit != index);
 	state->unit = index;
@@ -2193,11 +2176,11 @@ bool Document::validateTranscribeHighlight(
 	state->ratio = ratio;
 
 	const auto &text = voice->transcribeText;
-	state->range = (index >= 0)
+	const auto range = (index >= 0)
 		? TranscribedUnitSelection(units[index], text)
 		: TextSelection();
 	auto target = QRectF();
-	if (!state->range.empty()) {
+	if (!range.empty()) {
 		const auto core = TranscribedUnitSelection(
 			TranscribedUnitCore(
 				units[index],
@@ -2258,7 +2241,6 @@ bool Document::validateTranscribeHighlight(
 	} else if (state->to != target) {
 		state->from = state->to = target;
 	}
-	return true;
 }
 
 const style::HistoryFileLayout &Document::fileLayout(

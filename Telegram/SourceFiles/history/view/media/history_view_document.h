@@ -172,7 +172,7 @@ private:
 		int availableWidth,
 		std::optional<int> positionMs,
 		TextSelection selection) const;
-	[[nodiscard]] bool validateTranscribeHighlight(
+	void validateTranscribeHighlight(
 		std::optional<int> positionMs,
 		int availableWidth,
 		float64 ratio) const;
