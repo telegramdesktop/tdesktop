@@ -26,6 +26,10 @@ QSize EditedFrameSize(QSize dimensions, const PhotoModifications &geometry) {
 	return result;
 }
 
+crl::time CutTill(crl::time till, crl::time duration) {
+	return (till > 0 && till < duration) ? till : 0;
+}
+
 bool VideoEdited(
 		const VideoModifications &modifications,
 		QSize dimensions,
@@ -42,7 +46,7 @@ bool VideoEdited(
 		|| !modifications.canvasMediaRect.isEmpty()
 		|| (geometry.crop.isValid() && (geometry.crop != full))
 		|| (modifications.from > 0)
-		|| ((modifications.till > 0) && (modifications.till < duration));
+		|| CutTill(modifications.till, duration);
 }
 
 Media::Encode::VideoSource ComposeVideoSource(
@@ -102,7 +106,8 @@ QImage ExtractCoverImage(
 		path,
 		content,
 		modifications.cover,
-		box);
+		box,
+		modifications.till);
 	if (frame.isNull()) {
 		return {};
 	}

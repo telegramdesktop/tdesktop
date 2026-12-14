@@ -2370,6 +2370,8 @@ struct TranscodeAttempt {
 		if (roundVideo) {
 			// Recorder takes are appended to it as packets in this time base.
 			outVideoStream->time_base = inVideoStream->time_base;
+		} else if (!webm) {
+			outVideoStream->avg_frame_rate = encoder->framerate;
 		}
 		if (!plan.bake) {
 			CopyDisplayMatrix(inVideoStream, outVideoStream);

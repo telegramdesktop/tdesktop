@@ -988,6 +988,8 @@ void FileLoadTask::process(ProcessArgs &&args) {
 						_videoSource->bytes,
 						_videoSource->from,
 						QSize(),
+						0,
+						nullptr,
 						_videoSource->till);
 				}
 				if (!target.isEmpty()) {
@@ -1075,6 +1077,29 @@ void FileLoadTask::process(ProcessArgs &&args) {
 					coverWidth = target.width();
 					coverHeight = target.height();
 					realSeconds = duration / 1000.;
+					const auto from = source.from;
+					const auto till = Editor::CutTill(
+						source.till,
+						video->duration);
+					const auto cut = [&](crl::time time) {
+						return till
+							? (time < from || time >= till)
+							: (time >= 0 && time < from);
+					};
+					if (cut(video->thumbnailTime)) {
+						video->thumbnail = Media::Video::ExtractFrame(
+							source.path,
+							source.bytes,
+							video->modifications.cover,
+							video->thumbnail.size(),
+							till,
+							&video->thumbnailTime);
+						if (video->thumbnail.isNull()
+							|| cut(video->thumbnailTime)) {
+							_result->filesize = -1;
+							return;
+						}
+					}
 					video->thumbnail = Editor::ImageModified(
 						base::take(video->thumbnail),
 						video->modifications.geometry
