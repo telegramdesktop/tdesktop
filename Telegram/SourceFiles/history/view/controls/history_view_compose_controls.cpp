@@ -3721,9 +3721,27 @@ void ComposeControls::fieldChanged() {
 	const auto key = draftKeyCurrent();
 	if (key
 		&& (key == _draftHeldByRecording)
+		&& _hasSendText.current()
 		&& !_voiceRecordBar->isActive()) {
-		_draftHeldByRecording = Data::DraftKey::None();
-		_history->clearDraft(key);
+		// The field can't be changed while it reports its own change.
+		Ui::PostponeCall(_field.get(), [=] {
+			if (key != _draftHeldByRecording || key != draftKeyCurrent()) {
+				return;
+			}
+			_draftHeldByRecording = Data::DraftKey::None();
+			if (const auto draft = Controls::TakeHeldDraft(
+					_history,
+					key,
+					_field)) {
+				setFieldText(
+					draft->textWithTags,
+					TextUpdateEvent::SaveDraft,
+					FieldHistoryAction::NewEntry);
+				if (_preview) {
+					_preview->apply(draft->webpage, true);
+				}
+			}
+		});
 	}
 	_saveDraftText = true;
 	saveDraft(true);

@@ -2483,9 +2483,27 @@ void HistoryWidget::fieldChanged() {
 		return;
 	}
 
-	if (_draftHeldByRecording && !_voiceRecordBar->isActive()) {
-		_draftHeldByRecording = false;
-		_history->clearLocalDraft(MsgId(), PeerId());
+	if (_draftHeldByRecording
+		&& fieldHasSendText()
+		&& !_voiceRecordBar->isActive()) {
+		// The field can't be changed while it reports its own change.
+		Ui::PostponeCall(this, [=] {
+			if (!base::take(_draftHeldByRecording)) {
+				return;
+			}
+			if (const auto draft = HistoryView::Controls::TakeHeldDraft(
+					_history,
+					Data::DraftKey::Local(MsgId(), PeerId()),
+					_field)) {
+				setFieldText(
+					draft->textWithTags,
+					TextUpdateEvent::SaveDraft,
+					FieldHistoryAction::NewEntry);
+				if (_preview) {
+					_preview->apply(draft->webpage, true);
+				}
+			}
+		});
 	}
 	_saveDraftText = true;
 	saveDraft(true);

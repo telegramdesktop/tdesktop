@@ -30,6 +30,7 @@ class Show;
 namespace Data {
 class DraftKey;
 struct AiComposeTone;
+struct Draft;
 } // namespace Data
 
 namespace Ui {
@@ -55,6 +56,10 @@ void DropSentDraft(
 	Data::DraftKey key,
 	not_null<const Ui::InputField*> field,
 	const TextWithTags *sent);
+[[nodiscard]] std::unique_ptr<Data::Draft> TakeHeldDraft(
+	not_null<History*> history,
+	Data::DraftKey key,
+	not_null<const Ui::InputField*> field);
 
 class VoiceLiveText final : public Ui::RpWidget {
 public:
