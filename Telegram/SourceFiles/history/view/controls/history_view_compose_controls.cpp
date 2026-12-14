@@ -251,6 +251,8 @@ public:
 	[[nodiscard]] SendMenu::Details saveMenuDetails(bool hasSendText) const;
 
 	[[nodiscard]] FullReplyTo getDraftReply() const;
+	[[nodiscard]] SuggestOptions getDraftSuggest(
+		const Fn<SuggestOptions()> &currentSuggest) const;
 	[[nodiscard]] SuggestOptions suggestOptions() const;
 	[[nodiscard]] rpl::producer<> editCancelled() const {
 		return _editCancelled.events();
@@ -997,6 +999,15 @@ FullReplyTo FieldHeader::getDraftReply() const {
 	return isEditingMessage()
 		? FullReplyTo{ _editMsgId.current() }
 		: _replyTo.current();
+}
+
+SuggestOptions FieldHeader::getDraftSuggest(
+		const Fn<SuggestOptions()> &currentSuggest) const {
+	return isEditingMessage()
+		? suggestOptions()
+		: currentSuggest
+		? currentSuggest()
+		: SuggestOptions();
 }
 
 SuggestOptions FieldHeader::suggestOptions() const {
@@ -2670,9 +2681,7 @@ void ComposeControls::saveFieldToHistoryLocalDraft(bool save) {
 		return;
 	}
 	const auto id = _header->getDraftReply();
-	const auto suggest = _currentSuggest
-		? _currentSuggest()
-		: SuggestOptions();
+	const auto suggest = _header->getDraftSuggest(_currentSuggest);
 	if (localDraftHeld(key)) {
 		// The field does not have this draft yet.
 	} else if (_preview && (id || suggest.exists || !_field->empty())) {
@@ -3871,11 +3880,7 @@ void ComposeControls::registerDraftSource() {
 			}
 			return Storage::MessageDraft{
 				_header->getDraftReply(),
-				(_header->suggestOptions().exists
-					? _header->suggestOptions()
-					: _currentSuggest
-					? _currentSuggest()
-					: SuggestOptions()),
+				_header->getDraftSuggest(_currentSuggest),
 				_field->getTextWithTags(),
 				_preview->draft(),
 			};

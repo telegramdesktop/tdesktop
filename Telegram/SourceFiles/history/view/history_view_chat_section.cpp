@@ -1104,7 +1104,6 @@ ChatWidget::~ChatWidget() {
 		_inner->setAboutView(nullptr);
 	}
 	_aboutView = nullptr;
-	_suggestOptions = nullptr;
 	_chooseTheme = nullptr;
 	base::take(_sendAction);
 	clearSupportPreloadRequest();
