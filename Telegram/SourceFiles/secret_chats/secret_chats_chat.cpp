@@ -714,9 +714,7 @@ void Chat::becomeReady() {
 	_state.state = State::Ready;
 	_state.myLayer = 0;
 	_state.keyHash = KeyVisualizationHash(bytes::make_span(_state.key));
-	_state.keyCreatedAt = base::unixtime::now();
-	_state.keyOutCount = 0;
-	_state.keyInCount = 0;
+	Rekey::ResetUsage(_state, base::unixtime::now());
 	clearHandshake();
 	const auto saved = persist();
 	syncPeer();
@@ -1389,63 +1387,43 @@ InboundAdmission Chat::processEnvelope(
 			).arg(_state.rawId));
 		return InboundAdmission::Accepted;
 	}
-	auto admission = InboundAdmission::Accepted;
 	auto fingerprint = uint64();
 	memcpy(&fingerprint, data.constData(), 8);
 	const auto sealed = bytes::make_span(data).subspan(8);
-	if (fingerprint == _state.keyFingerprint) {
-		if (auto decrypted = tryDecrypt(_state.key, sealed)) {
-			admission = handleDecrypted(
-				base::take(decrypted->object),
-				date,
-				decrypted->version,
-				file,
-				fingerprint,
-				sealed);
-		}
-	} else if (!_state.oldKey.isEmpty()
-		&& fingerprint == _state.oldKeyFingerprint) {
-		if (auto decrypted = tryDecrypt(_state.oldKey, sealed)) {
-			admission = handleDecrypted(
-				base::take(decrypted->object),
-				date,
-				decrypted->version,
-				file,
-				fingerprint,
-				sealed);
-		}
-	} else if (_state.rekeyState == RekeyState::Accepted
-		&& fingerprint == _state.rekeyKeyFingerprint) {
-		if (auto decrypted = tryDecrypt(_state.rekeyKey, sealed)) {
-			LOG(("SecretChats Info: "
-				"peer uses the new key of rekey %1 in chat "
-				"%2."
-				).arg(
-					_state.rekeyExchangeId
-				).arg(_state.rawId));
-			if (!commitProtocolState([&] {
-				adoptRekeyKey();
-				maybeSendNoop();
-				return true;
-			})) {
-				return InboundAdmission::RetryStorage;
-			}
-			admission = handleDecrypted(
-				base::take(decrypted->object),
-				date,
-				decrypted->version,
-				file,
-				fingerprint,
-				sealed);
-		}
-	} else {
+	const auto key = Rekey::InboundKey(_state, fingerprint);
+	if (!key) {
 		LOG(
 			("SecretChats Info: unknown key fingerprint in chat "
 				"%1, deferred."
 			).arg(_state.rawId));
 		return InboundAdmission::UnknownKey;
 	}
-	return admission;
+	auto decrypted = tryDecrypt(*key, sealed);
+	if (!decrypted) {
+		return InboundAdmission::Accepted;
+	}
+	if (key == &_state.rekeyKey) {
+		LOG(("SecretChats Info: "
+			"peer uses the new key of rekey %1 in chat "
+			"%2."
+			).arg(
+				_state.rekeyExchangeId)
+			.arg(_state.rawId));
+		if (!commitProtocolState([&] {
+			adoptRekeyKey();
+			maybeSendNoop();
+			return true;
+		})) {
+			return InboundAdmission::RetryStorage;
+		}
+	}
+	return handleDecrypted(
+		base::take(decrypted->object),
+		date,
+		decrypted->version,
+		file,
+		fingerprint,
+		sealed);
 }
 
 std::optional<Chat::Decrypted> Chat::tryDecrypt(
@@ -1690,20 +1668,7 @@ void Chat::drainPendingInbound() {
 
 bool Chat::decryptPending(PendingInbound &message) const {
 	if (message.object.isEmpty() && !message.sealed.isEmpty()) {
-		const auto key = [&]() -> const QByteArray* {
-			if (message.keyFingerprint == _state.keyFingerprint) {
-				return &_state.key;
-			} else if (!_state.oldKey.isEmpty()
-				&& message.keyFingerprint
-					== _state.oldKeyFingerprint) {
-				return &_state.oldKey;
-			} else if (_state.rekeyState == RekeyState::Accepted
-				&& message.keyFingerprint
-					== _state.rekeyKeyFingerprint) {
-				return &_state.rekeyKey;
-			}
-			return nullptr;
-		}();
+		const auto key = Rekey::InboundKey(_state, message.keyFingerprint);
 		if (!key) {
 			return false;
 		}
@@ -2010,14 +1975,7 @@ bool Chat::commitInbound(
 		}
 	}
 	const auto acknowledged = ApplyInboundSeqNo(state, message);
-	if (message.keyFingerprint
-		&& message.keyFingerprint == state.keyFingerprint) {
-		++state.keyInCount;
-		if (state.pendingInbound.empty()) {
-			WipeAndClear(state.oldKey);
-			state.oldKeyFingerprint = 0;
-		}
-	}
+	Rekey::CountInbound(state, message.keyFingerprint);
 	const auto committed = session().local().secretChatTransaction([&] {
 		if (storeChanges && !storeChanges()) {
 			return false;

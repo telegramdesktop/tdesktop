@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_delete.h"
 #include "secret_chats/secret_chats_deletion.h"
 #include "secret_chats/secret_chats_encryption.h"
+#include "secret_chats/secret_chats_rekey.h"
 #include "secret_chats/secret_chats_store.h"
 #include "secret_scheme.h"
 #include "storage/details/storage_secret_chat_database.h"
@@ -226,19 +227,7 @@ private:
 		const DhConfig &config,
 		bytes::const_span random,
 		uint64 generation);
-	struct PreparedRekey {
-		~PreparedRekey() {
-			WipeAndClear(secret);
-		}
-
-		bool accepting = false;
-		int64 exchangeId = 0;
-		QByteArray publicValue;
-		QByteArray secret;
-		QByteArray prime;
-		int g = 0;
-		int version = 0;
-	};
+	void resetRekeyConfig();
 	void prepareRekey(const DhConfig &config, bytes::const_span random);
 	bool commitPreparedRekey();
 	bool queuePreparedRekey(const PreparedRekey &prepared);
