@@ -29,12 +29,15 @@ public:
 		}
 	}
 
+	PrimesView(const QByteArray &&) = delete;
 	PrimesView(const PrimesView &) = delete;
 	PrimesView &operator=(const PrimesView &) = delete;
 
-	[[nodiscard]] const mtpPrime *data() const {
+	[[nodiscard]] const mtpPrime *data() const & {
 		return _data;
 	}
+	const mtpPrime *data() const && = delete;
+
 	[[nodiscard]] int size() const {
 		return _size;
 	}
