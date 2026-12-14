@@ -294,28 +294,7 @@ private:
 	void forgetPendingUpload(int64 msgId);
 	void dropSendingMedia(int64 msgId, bool storageRemoved = false);
 
-	struct Decrypted {
-		QByteArray object;
-		int version = 2;
-	};
-
-	InboundAdmission processEnvelope(
-		const QByteArray &data,
-		TimeId date,
-		const EnvelopeFile &file);
-	[[nodiscard]] std::optional<Decrypted> tryDecrypt(
-		const QByteArray &key,
-		bytes::const_span sealed) const;
-	InboundAdmission handleDecrypted(
-		QByteArray object,
-		TimeId date,
-		int version,
-		const EnvelopeFile &file,
-		uint64 keyFingerprint,
-		bytes::const_span sealed);
-	[[nodiscard]] bool decryptPending(PendingInbound &message) const;
-	InboundAdmission processInbound(PendingInbound &&message);
-	void drainPendingInbound();
+	[[nodiscard]] Inbound inbound();
 	[[nodiscard]] bool applyInbound(const PendingInbound &message);
 	[[nodiscard]] bool applyInboundMessage(
 		const PendingInbound &message,
@@ -454,7 +433,6 @@ private:
 	void readUpToDate(TimeId maxDate, MsgId tillId);
 	bool requestResend(Resend::Range range);
 	bool serveResend(int32 startWire, int32 endWire);
-	bool maybeServeEarlyResend(const PendingInbound &message);
 
 	const not_null<Instance*> _owner;
 	MTP::Sender _api;

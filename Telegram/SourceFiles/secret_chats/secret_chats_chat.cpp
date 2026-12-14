@@ -42,8 +42,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_media.h"
 #include "secret_chats/secret_chats_outbox_revoke.h"
 #include "secret_chats/secret_chats_search_text.h"
-#include "secret_chats/secret_chats_seq_no.h"
-#include "secret_chats/secret_chats_tl_view.h"
 #include "secret_scheme.h"
 #include "storage/details/storage_secret_chat_records.h"
 #include "storage/file_upload.h"
@@ -99,30 +97,6 @@ constexpr auto kMaxTtlCheckDelay = crl::time(24 * 60 * 60 * 1000);
 		break;
 	}
 	return MTP_inputEncryptedFileEmpty();
-}
-
-[[nodiscard]] std::optional<QByteArray> ExtractPendingObject(
-		const QByteArray &layer) {
-	if (layer.size() % int(sizeof(mtpPrime))) {
-		return std::nullopt;
-	}
-	const auto primes = PrimesView(layer);
-	auto from = primes.data();
-	const auto end = from + primes.size();
-	auto wrapper = SecretApi::MTPDecryptedMessageLayer();
-	if (!wrapper.read(from, end)) {
-		return std::nullopt;
-	}
-	auto serialized = mtpBuffer();
-	wrapper.c_decryptedMessageLayer().vmessage().write(serialized);
-	const auto wipe = gsl::finally([&] {
-		bytes::set_with_const(
-			bytes::make_span(serialized),
-			gsl::byte());
-	});
-	return QByteArray(
-		reinterpret_cast<const char*>(serialized.constData()),
-		serialized.size() * sizeof(mtpPrime));
 }
 
 [[nodiscard]] std::optional<StoredNotifySound> StoredSound(
@@ -495,7 +469,7 @@ void Chat::resume() {
 		_resumeRetryDelay = 1000;
 		checkStillExists();
 		resendUnsent();
-		drainPendingInbound();
+		inbound().drain();
 		announceLayerIfNeeded();
 		maybeRekey();
 		break;
@@ -1287,352 +1261,40 @@ InboundAdmission Chat::handleEncrypted(
 		const QByteArray &data,
 		TimeId date,
 		const EnvelopeFile &file) {
-	return processEnvelope(data, date, file);
+	return inbound().receive(data, date, file);
 }
 
-InboundAdmission Chat::processEnvelope(
-		const QByteArray &data,
-		TimeId date,
-		const EnvelopeFile &file) {
-	if (_state.state == State::Closed) {
-		return InboundAdmission::Accepted;
-	} else if (_state.state != State::Ready) {
-		return InboundAdmission::RetryStorage;
-	} else if (data.size() < kEnvelopeSize + 16) {
-		LOG(("SecretChats Error: too short envelope in chat %1."
-			).arg(_state.rawId));
-		return InboundAdmission::Accepted;
-	}
-	auto fingerprint = uint64();
-	memcpy(&fingerprint, data.constData(), 8);
-	const auto sealed = bytes::make_span(data).subspan(8);
-	const auto key = Rekey::InboundKey(_state, fingerprint);
-	if (!key) {
-		LOG(
-			("SecretChats Info: unknown key fingerprint in chat "
-				"%1, deferred."
-			).arg(_state.rawId));
-		return InboundAdmission::UnknownKey;
-	}
-	auto decrypted = tryDecrypt(*key, sealed);
-	if (!decrypted) {
-		return InboundAdmission::Accepted;
-	}
-	if (key == &_state.rekeyKey) {
-		LOG(("SecretChats Info: "
-			"peer uses the new key of rekey %1 in chat "
-			"%2."
-			).arg(
-				_state.rekeyExchangeId)
-			.arg(_state.rawId));
-		if (!commitProtocolState([&] {
-			adoptRekeyKey();
-			maybeSendNoop();
-			return true;
-		})) {
-			return InboundAdmission::RetryStorage;
-		}
-	}
-	return handleDecrypted(
-		base::take(decrypted->object),
-		date,
-		decrypted->version,
-		file,
-		fingerprint,
-		sealed);
-}
-
-std::optional<Chat::Decrypted> Chat::tryDecrypt(
-		const QByteArray &key,
-		bytes::const_span sealed) const {
-	const auto keySpan = bytes::make_span(key);
-	const auto v2 = DecryptV2(keySpan, sealed, !_state.out);
-	if (v2) {
-		return Decrypted{ *v2, 2 };
-	}
-	const auto triedV1 = (v2.error() == DecryptError::BadMsgKey)
-		&& (_state.mtprotoV2Watermark != 0);
-	if (triedV1) {
-		if (const auto v1 = DecryptV1(keySpan, sealed)) {
-			return Decrypted{ *v1, 1 };
-		}
-	}
-	LOG(("SecretChats Error: "
-		"could not decrypt a message in chat %1 (v2 error %2%3)."
-		).arg(
-			_state.rawId
-		).arg(
-			int(v2.error())
-		).arg(triedV1 ? u", v1 tried too"_q : QString()));
-	return std::nullopt;
-}
-
-InboundAdmission Chat::handleDecrypted(
-		QByteArray object,
-		TimeId date,
-		int version,
-		const EnvelopeFile &file,
-		uint64 keyFingerprint,
-		bytes::const_span sealed) {
-	const auto wipeObject = gsl::finally([&] { WipeAndClear(object); });
-	Expects(object.size() % 4 == 0);
-
-	const auto primes = PrimesView(object);
-	const auto end = primes.data() + primes.size();
-
-	if (object.size() >= 4
-		&& *primes.data()
-			== SecretApi::mtpc_decryptedMessageService8) {
-		auto from = primes.data();
-		auto bare = SecretApi::MTPDecryptedMessage();
-		if (bare.read(
-			from,
-			end,
-			SecretApi::mtpc_decryptedMessageService8)) {
-			const auto &fields
-				= bare.c_decryptedMessageService8();
-			auto admission = InboundAdmission::Accepted;
-			fields.vaction().match([&](
-					const NotifyLayerAction
-						&
-					data) {
-				admission = processInbound({
-					.object = std::move(object),
-					.keyFingerprint = keyFingerprint,
-					.date = date,
-					.seq = -1,
-					.version = version,
+Inbound Chat::inbound() {
+	return Inbound(
+		_state,
+		{
+			.adoptKey = [this] {
+				return commitProtocolState([&] {
+					adoptRekeyKey();
+					maybeSendNoop();
+					return true;
 				});
 			},
-				[&](const auto &) {
-				LOG(
-					("SecretChats Error: "
-					"unexpected bare service action in "
-					"chat %1."
-					).arg(_state.rawId));
-			});
-			return admission;
-		}
-	}
-
-	auto from = primes.data();
-	auto wrapper = SecretApi::MTPDecryptedMessageLayer();
-	if (!wrapper.read(from, end)) {
-		LOG(
-			("SecretChats Error: could not parse a message in "
-				"chat %1."
-			).arg(_state.rawId));
-		sendNotifyLayer();
-		return InboundAdmission::Accepted;
-	}
-	const auto &fields = wrapper.c_decryptedMessageLayer();
-	const auto randomBytes = fields.vrandom_bytes().v.size();
-	const auto layer = fields.vlayer().v;
-	if (randomBytes < 15 || randomBytes > 255) {
-		LOG(("SecretChats Error: bad random_bytes size %1 in chat %2."
-			).arg(
-				randomBytes
-			).arg(_state.rawId));
-		return InboundAdmission::Accepted;
-	} else if (layer < 17) {
-		LOG(("SecretChats Error: bad layer %1 in chat %2."
-			).arg(
-				layer
-			).arg(_state.rawId));
-		return InboundAdmission::Accepted;
-	}
-
-	const auto [status, outRaw, inRaw] = CheckInboundSeqNo(
-		_state,
-		{ fields.vin_seq_no().v, fields.vout_seq_no().v },
-		version,
-		Resend::IsPlaceholder(fields.vmessage()));
-	switch (status) {
-	case SeqNoStatus::BadParity:
-		return failAndDiscard(u"Bad seq_no parity."_q);
-	case SeqNoStatus::Negative:
-		return failAndDiscard(u"Negative seq_no."_q);
-	case SeqNoStatus::Old:
-		DEBUG_LOG(("SecretChats Info: dropping old seq %1 in chat %2."
-			).arg(
-				outRaw
-			).arg(_state.rawId));
-		return InboundAdmission::Accepted;
-	case SeqNoStatus::AckDecreased:
-		return failAndDiscard(u"in_seq_no is not monotonic."_q);
-	case SeqNoStatus::AckTooHigh:
-		return failAndDiscard(
-			u"in_seq_no is bigger than my out count."_q);
-	case SeqNoStatus::BelowVersion:
-		LOG(
-			("SecretChats Error: 1.0 above the 2.0 watermark in "
-				"chat %1."
-			).arg(_state.rawId));
-		return InboundAdmission::Accepted;
-	case SeqNoStatus::Ready:
-	case SeqNoStatus::Gap:
-		break;
-	}
-
-	if (layer > _state.hisLayer) {
-		_state.hisLayer = layer;
-		syncPeer();
-	}
-
-	auto serialized = mtpBuffer();
-	fields.vmessage().write(serialized);
-	const auto wipeSerialized = gsl::finally(
-		[&] {
-		bytes::set_with_const(
-			bytes::make_span(
-			serialized),
-			gsl::byte());
-	});
-	auto message = PendingInbound{
-		.object = QByteArray(
-			reinterpret_cast<const char*>(serialized.constData()),
-			serialized.size() * sizeof(mtpPrime)),
-		.sealed = QByteArray(
-			reinterpret_cast<const char*>(sealed.data()),
-			sealed.size()),
-		.keyFingerprint = keyFingerprint,
-		.date = date,
-		.seq = outRaw,
-		.ack = inRaw,
-		.version = version,
-		.file = file,
-	};
-	const auto wipeMessage = gsl::finally([&] {
-		WipeAndClear(message.object);
-	});
-	if (status == SeqNoStatus::Gap) {
-		if (_state.pendingInbound.size() >= kMaxPendingInbound
-			&& !_state.pendingInbound.contains(outRaw)) {
-			LOG(("SecretChats Info: pending queue full in chat %1, "
-				"deferring %2."
-				).arg(
-					_state.rawId)
-				.arg(outRaw));
-			return InboundAdmission::Defer;
-		}
-		LOG(("SecretChats Info: gap %1..%2 in chat %3, queued."
-			).arg(
-				_state.inSeqNo
-			).arg(
-				outRaw
-			).arg(_state.rawId));
-		if (!maybeServeEarlyResend(message)) {
-			return InboundAdmission::RetryStorage;
-		} else if (_state.state == State::Closed) {
-			return InboundAdmission::Accepted;
-		}
-		if (const auto range = Resend::Missing(_state, outRaw)) {
-			if (!requestResend(*range)) {
-				return InboundAdmission::RetryStorage;
-			}
-			_state.resendRequestedTill = range->last;
-		}
-		WipeAndClear(message.object);
-		_state.pendingInbound[outRaw] = std::move(message);
-		if (!persist()) {
-			LOG(("SecretChats Error: gap envelope persistence "
-				"refused."));
-			return InboundAdmission::RetryStorage;
-		}
-		return InboundAdmission::Accepted;
-	}
-	const auto admission = processInbound(std::move(message));
-	if (admission == InboundAdmission::Accepted) {
-		drainPendingInbound();
-	}
-	return admission;
-}
-
-void Chat::drainPendingInbound() {
-	while (!_state.pendingInbound.empty()
-		&& _state.pendingInbound.begin()->first < _state.inSeqNo) {
-		WipeAndClear(_state.pendingInbound.begin()->second.object);
-		_state.pendingInbound.erase(_state.pendingInbound.begin());
-	}
-	while (!_state.pendingInbound.empty()
-		&& _state.pendingInbound.begin()->first == _state.inSeqNo) {
-		auto i = _state.pendingInbound.begin();
-		auto next = i->second;
-		if (!decryptPending(next)) {
-			LOG(
-				("SecretChats Error: could not decrypt "
-					"queued message %1 "
-				"in chat %2.").arg(
-				i->first).arg(
-				_state.rawId));
-			return;
-		}
-		const auto seq = i->first;
-		next.ack = std::max(next.ack, _state.hisInSeqNo);
-		if (processInbound(std::move(next))
-			== InboundAdmission::RetryStorage) {
-			return;
-		}
-		_state.pendingInbound.erase(seq);
-		persist();
-	}
-}
-
-bool Chat::decryptPending(PendingInbound &message) const {
-	if (message.object.isEmpty() && !message.sealed.isEmpty()) {
-		const auto key = Rekey::InboundKey(_state, message.keyFingerprint);
-		if (!key) {
-			return false;
-		}
-		auto decrypted = tryDecrypt(
-			*key,
-			bytes::make_span(message.sealed));
-		if (!decrypted) {
-			return false;
-		}
-		const auto wipeDecrypted = gsl::finally([&] {
-			WipeAndClear(decrypted->object);
+			.notifyLayer = [this] { sendNotifyLayer(); },
+			.syncPeer = [this] { syncPeer(); },
+			.discard = [this](const QString &reason) {
+				return failAndDiscard(reason);
+			},
+			.earlyResend = [this](const auto &message, const auto &data) {
+				return applyInboundAction(
+					message,
+					data.vrandom_id().v,
+					data.vaction());
+			},
+			.requestResend = [this](Resend::Range range) {
+				return requestResend(range);
+			},
+			.persist = [this] { return persist(); },
+			.apply = [this](const auto &message) {
+				return applyInbound(message);
+			},
+			.maybeRekey = [this] { maybeRekey(); },
 		});
-		auto object = ExtractPendingObject(decrypted->object);
-		if (!object) {
-			LOG(("SecretChats Error: could not parse a queued "
-				"layer in "
-				"chat %1.").arg(_state.rawId));
-			return false;
-		}
-		message.object = std::move(*object);
-		message.version = decrypted->version;
-	}
-	return !message.object.isEmpty();
-}
-
-InboundAdmission Chat::processInbound(PendingInbound &&message) {
-	const auto wipeInbound = gsl::finally([&] {
-		WipeAndClear(message.object);
-	});
-	if (!decryptPending(message)) {
-		LOG(
-			("SecretChats Error: could not decrypt a queued "
-				"message in "
-			"chat %1.").arg(_state.rawId));
-		return InboundAdmission::Accepted;
-	}
-	if (message.seq >= 0) {
-		Assert(message.seq == _state.inSeqNo);
-		if (message.ack < _state.hisInSeqNo) {
-			return failAndDiscard(
-				u"in_seq_no decreased along the stream."_q);
-		}
-	}
-	if (!applyInbound(message)) {
-		LOG(
-			("SecretChats Error: not accepting a message in chat "
-				"%1: its "
-			"record did not reach the disk.").arg(_state.rawId));
-		return InboundAdmission::RetryStorage;
-	}
-	maybeRekey();
-	return InboundAdmission::Accepted;
 }
 
 void Chat::injectViaBotForTest(
@@ -1665,17 +1327,14 @@ void Chat::injectViaBotForTest(
 }
 
 bool Chat::applyInbound(const PendingInbound &message) {
-	const auto primes = PrimesView(message.object);
-	auto from = primes.data();
-	const auto end = from + primes.size();
-	auto parsed = SecretApi::MTPDecryptedMessage();
-	if (!parsed.read(from, end)) {
+	const auto parsed = Inbound::Parse(message);
+	if (!parsed) {
 		LOG(("SecretChats Error: could not parse content in chat %1."
 			).arg(_state.rawId));
 		return commitInbound(message, nullptr);
 	}
 	auto applied = true;
-	parsed.match([&](const SecretApi::MTPDdecryptedMessage &data) {
+	parsed->match([&](const SecretApi::MTPDdecryptedMessage &data) {
 		applied = applyInboundMessage(
 			message,
 			data.vrandom_id().v,
@@ -1886,8 +1545,7 @@ bool Chat::commitInbound(
 			state.ttl = record->ttl;
 		}
 	}
-	const auto acknowledged = ApplyInboundSeqNo(state, message);
-	Rekey::CountInbound(state, message.keyFingerprint);
+	const auto acknowledged = Inbound::Advance(state, message);
 	const auto committed = session().local().secretChatTransaction([&] {
 		if (storeChanges && !storeChanges()) {
 			return false;
@@ -2815,15 +2473,6 @@ bool Chat::serveResend(int32 startWire, int32 endWire) {
 		.arg(range.last)
 		.arg(_state.rawId));
 	return serveResendRange(range.first, range.last, 1);
-}
-
-bool Chat::maybeServeEarlyResend(const PendingInbound &message) {
-	const auto parsed = Resend::EarlyRequest(message);
-	if (!parsed) {
-		return true;
-	}
-	const auto &data = parsed->c_decryptedMessageService();
-	return applyInboundAction(message, data.vrandom_id().v, data.vaction());
 }
 
 bool Chat::applyDiscarded(bool deleteHistory, bool notifyServer) {

@@ -1,0 +1,389 @@
+#include "secret_chats/secret_chats_inbound_core.h"
+
+#include "base/debug_log.h"
+#include "secret_chats/secret_chats_encryption.h"
+#include "secret_chats/secret_chats_rekey.h"
+#include "secret_chats/secret_chats_seq_no.h"
+#include "secret_chats/secret_chats_tl_view.h"
+
+namespace SecretChats {
+namespace {
+
+[[nodiscard]] QByteArray SerializeObject(
+		const SecretApi::MTPDecryptedMessage &message) {
+	auto serialized = mtpBuffer();
+	message.write(serialized);
+	const auto wipe = gsl::finally([&] {
+		bytes::set_with_const(bytes::make_span(serialized), gsl::byte());
+	});
+	return QByteArray(
+		reinterpret_cast<const char*>(serialized.constData()),
+		serialized.size() * sizeof(mtpPrime));
+}
+
+[[nodiscard]] std::optional<QByteArray> ExtractPendingObject(
+		const QByteArray &layer) {
+	if (layer.size() % int(sizeof(mtpPrime))) {
+		return std::nullopt;
+	}
+	const auto primes = PrimesView(layer);
+	auto from = primes.data();
+	const auto end = from + primes.size();
+	auto wrapper = SecretApi::MTPDecryptedMessageLayer();
+	if (!wrapper.read(from, end)) {
+		return std::nullopt;
+	}
+	return SerializeObject(wrapper.c_decryptedMessageLayer().vmessage());
+}
+
+} // namespace
+
+Inbound::Inbound(ChatState &state, Effects effects)
+: _state(state)
+, _effects(std::move(effects)) {
+}
+
+std::optional<SecretApi::MTPDecryptedMessage> Inbound::Parse(
+		const PendingInbound &message) {
+	const auto primes = PrimesView(message.object);
+	auto from = primes.data();
+	auto parsed = SecretApi::MTPDecryptedMessage();
+	if (!parsed.read(from, primes.data() + primes.size())) {
+		return std::nullopt;
+	}
+	return parsed;
+}
+
+std::vector<uint64> Inbound::Advance(
+		ChatState &state,
+		const PendingInbound &message) {
+	auto acknowledged = ApplyInboundSeqNo(state, message);
+	Rekey::CountInbound(state, message.keyFingerprint);
+	return acknowledged;
+}
+
+InboundAdmission Inbound::receive(
+		const QByteArray &data,
+		TimeId date,
+		const EnvelopeFile &file) {
+	if (_state.state == State::Closed) {
+		return InboundAdmission::Accepted;
+	} else if (_state.state != State::Ready) {
+		return InboundAdmission::RetryStorage;
+	} else if (data.size() < kEnvelopeSize + 16) {
+		LOG(("SecretChats Error: too short envelope in chat %1."
+			).arg(_state.rawId));
+		return InboundAdmission::Accepted;
+	}
+	auto fingerprint = uint64();
+	memcpy(&fingerprint, data.constData(), 8);
+	const auto sealed = bytes::make_span(data).subspan(8);
+	const auto key = Rekey::InboundKey(_state, fingerprint);
+	if (!key) {
+		LOG(
+			("SecretChats Info: unknown key fingerprint in chat "
+				"%1, deferred."
+			).arg(_state.rawId));
+		return InboundAdmission::UnknownKey;
+	}
+	auto decrypted = tryDecrypt(*key, sealed);
+	if (!decrypted) {
+		return InboundAdmission::Accepted;
+	}
+	if (key == &_state.rekeyKey) {
+		LOG(("SecretChats Info: "
+			"peer uses the new key of rekey %1 in chat "
+			"%2."
+			).arg(
+				_state.rekeyExchangeId)
+			.arg(_state.rawId));
+		if (!_effects.adoptKey()) {
+			return InboundAdmission::RetryStorage;
+		}
+	}
+	return handleDecrypted(
+		std::move(decrypted->object),
+		date,
+		decrypted->version,
+		file,
+		fingerprint,
+		sealed);
+}
+
+std::optional<Inbound::Decrypted> Inbound::tryDecrypt(
+		const QByteArray &key,
+		bytes::const_span sealed) const {
+	const auto keySpan = bytes::make_span(key);
+	const auto v2 = DecryptV2(keySpan, sealed, !_state.out);
+	if (v2) {
+		return Decrypted{ *v2, 2 };
+	}
+	const auto triedV1 = (v2.error() == DecryptError::BadMsgKey)
+		&& (_state.mtprotoV2Watermark != 0);
+	if (triedV1) {
+		if (const auto v1 = DecryptV1(keySpan, sealed)) {
+			return Decrypted{ *v1, 1 };
+		}
+	}
+	LOG(("SecretChats Error: "
+		"could not decrypt a message in chat %1 (v2 error %2%3)."
+		).arg(
+			_state.rawId)
+		.arg(int(v2.error()))
+		.arg(triedV1 ? u", v1 tried too"_q : QString()));
+	return std::nullopt;
+}
+
+InboundAdmission Inbound::handleDecrypted(
+		QByteArray object,
+		TimeId date,
+		int version,
+		const EnvelopeFile &file,
+		uint64 keyFingerprint,
+		bytes::const_span sealed) {
+	const auto wipeObject = gsl::finally([&] { WipeAndClear(object); });
+	Expects(object.size() % 4 == 0);
+
+	const auto primes = PrimesView(object);
+	const auto end = primes.data() + primes.size();
+
+	if (object.size() >= 4
+		&& *primes.data()
+			== SecretApi::mtpc_decryptedMessageService8) {
+		auto from = primes.data();
+		auto bare = SecretApi::MTPDecryptedMessage();
+		if (bare.read(from, end, SecretApi::mtpc_decryptedMessageService8)) {
+			const auto &fields = bare.c_decryptedMessageService8();
+			if (fields.vaction().type()
+				!= SecretApi::mtpc_decryptedMessageActionNotifyLayer) {
+				LOG(("SecretChats Error: unexpected bare service "
+					"action in chat %1.")
+					.arg(_state.rawId));
+				return InboundAdmission::Accepted;
+			}
+			return process({
+				.object = std::move(object),
+				.keyFingerprint = keyFingerprint,
+				.date = date,
+				.seq = -1,
+				.version = version,
+			});
+		}
+	}
+
+	auto from = primes.data();
+	auto wrapper = SecretApi::MTPDecryptedMessageLayer();
+	if (!wrapper.read(from, end)) {
+		LOG(
+			("SecretChats Error: could not parse a message in "
+				"chat %1."
+			).arg(_state.rawId));
+		_effects.notifyLayer();
+		return InboundAdmission::Accepted;
+	}
+	const auto &fields = wrapper.c_decryptedMessageLayer();
+	const auto randomBytes = fields.vrandom_bytes().v.size();
+	const auto layer = fields.vlayer().v;
+	if (randomBytes < 15 || randomBytes > 255) {
+		LOG(("SecretChats Error: bad random_bytes size %1 in chat %2."
+			).arg(
+				randomBytes)
+			.arg(_state.rawId));
+		return InboundAdmission::Accepted;
+	} else if (layer < 17) {
+		LOG(("SecretChats Error: bad layer %1 in chat %2."
+			).arg(
+				layer)
+			.arg(_state.rawId));
+		return InboundAdmission::Accepted;
+	}
+
+	const auto [status, outRaw, inRaw] = CheckInboundSeqNo(
+		_state,
+		{ fields.vin_seq_no().v, fields.vout_seq_no().v },
+		version,
+		Resend::IsPlaceholder(fields.vmessage()));
+	switch (status) {
+	case SeqNoStatus::BadParity:
+		return _effects.discard(u"Bad seq_no parity."_q);
+	case SeqNoStatus::Negative:
+		return _effects.discard(u"Negative seq_no."_q);
+	case SeqNoStatus::Old:
+		DEBUG_LOG(("SecretChats Info: dropping old seq %1 in chat %2."
+			).arg(
+				outRaw)
+			.arg(_state.rawId));
+		return InboundAdmission::Accepted;
+	case SeqNoStatus::AckDecreased:
+		return _effects.discard(u"in_seq_no is not monotonic."_q);
+	case SeqNoStatus::AckTooHigh:
+		return _effects.discard(u"in_seq_no is bigger than my out count."_q);
+	case SeqNoStatus::BelowVersion:
+		LOG(
+			("SecretChats Error: 1.0 above the 2.0 watermark in "
+				"chat %1."
+			).arg(_state.rawId));
+		return InboundAdmission::Accepted;
+	case SeqNoStatus::Ready:
+	case SeqNoStatus::Gap:
+		break;
+	}
+
+	if (layer > _state.hisLayer) {
+		_state.hisLayer = layer;
+		_effects.syncPeer();
+	}
+
+	auto message = PendingInbound{
+		.object = SerializeObject(fields.vmessage()),
+		.sealed = QByteArray(
+			reinterpret_cast<const char*>(sealed.data()),
+			sealed.size()),
+		.keyFingerprint = keyFingerprint,
+		.date = date,
+		.seq = outRaw,
+		.ack = inRaw,
+		.version = version,
+		.file = file,
+	};
+	const auto wipeMessage = gsl::finally([&] {
+		WipeAndClear(message.object);
+	});
+	if (status == SeqNoStatus::Gap) {
+		return queue(std::move(message));
+	}
+	const auto admission = process(std::move(message));
+	if (admission == InboundAdmission::Accepted) {
+		drain();
+	}
+	return admission;
+}
+
+InboundAdmission Inbound::queue(PendingInbound &&message) {
+	const auto outRaw = message.seq;
+	if (_state.pendingInbound.size() >= kMaxPendingInbound
+		&& !_state.pendingInbound.contains(outRaw)) {
+		LOG(("SecretChats Info: pending queue full in chat %1, "
+			"deferring %2."
+			).arg(
+				_state.rawId)
+			.arg(outRaw));
+		return InboundAdmission::Defer;
+	}
+	LOG(("SecretChats Info: gap %1..%2 in chat %3, queued."
+		).arg(
+			_state.inSeqNo)
+		.arg(outRaw)
+		.arg(_state.rawId));
+	if (const auto early = Resend::EarlyRequest(message)
+		; early
+		&& !_effects.earlyResend(
+			message,
+			early->c_decryptedMessageService())) {
+		return InboundAdmission::RetryStorage;
+	} else if (_state.state == State::Closed) {
+		return InboundAdmission::Accepted;
+	}
+	if (const auto range = Resend::Missing(_state, outRaw)) {
+		if (!_effects.requestResend(*range)) {
+			return InboundAdmission::RetryStorage;
+		}
+		_state.resendRequestedTill = range->last;
+	}
+	WipeAndClear(message.object);
+	_state.pendingInbound[outRaw] = std::move(message);
+	if (!_effects.persist()) {
+		LOG(("SecretChats Error: gap envelope persistence "
+			"refused."));
+		return InboundAdmission::RetryStorage;
+	}
+	return InboundAdmission::Accepted;
+}
+
+void Inbound::drain() {
+	while (!_state.pendingInbound.empty()
+		&& _state.pendingInbound.begin()->first < _state.inSeqNo) {
+		WipeAndClear(_state.pendingInbound.begin()->second.object);
+		_state.pendingInbound.erase(_state.pendingInbound.begin());
+	}
+	while (!_state.pendingInbound.empty()
+		&& _state.pendingInbound.begin()->first == _state.inSeqNo) {
+		auto i = _state.pendingInbound.begin();
+		auto next = i->second;
+		if (!decryptPending(next)) {
+			LOG(("SecretChats Error: could not decrypt queued "
+				"message %1 in chat %2.")
+				.arg(i->first)
+				.arg(_state.rawId));
+			return;
+		}
+		const auto seq = i->first;
+		next.ack = std::max(next.ack, _state.hisInSeqNo);
+		if (process(std::move(next))
+			== InboundAdmission::RetryStorage) {
+			return;
+		}
+		_state.pendingInbound.erase(seq);
+		_effects.persist();
+	}
+}
+
+bool Inbound::decryptPending(PendingInbound &message) const {
+	if (message.object.isEmpty() && !message.sealed.isEmpty()) {
+		const auto key = Rekey::InboundKey(_state, message.keyFingerprint);
+		if (!key) {
+			return false;
+		}
+		auto decrypted = tryDecrypt(*key, bytes::make_span(message.sealed));
+		if (!decrypted) {
+			return false;
+		}
+		const auto wipeDecrypted = gsl::finally([&] {
+			WipeAndClear(decrypted->object);
+		});
+		auto object = ExtractPendingObject(decrypted->object);
+		if (!object) {
+			LOG(("SecretChats Error: could not parse a queued "
+				"layer in "
+				"chat %1.")
+				.arg(_state.rawId));
+			return false;
+		}
+		message.object = std::move(*object);
+		message.version = decrypted->version;
+	}
+	return !message.object.isEmpty();
+}
+
+InboundAdmission Inbound::process(PendingInbound &&message) {
+	const auto wipeInbound = gsl::finally([&] {
+		WipeAndClear(message.object);
+	});
+	if (!decryptPending(message)) {
+		LOG(
+			("SecretChats Error: could not decrypt a queued "
+				"message in "
+			"chat %1.")
+				.arg(_state.rawId));
+		return InboundAdmission::Accepted;
+	}
+	if (message.seq >= 0) {
+		Assert(message.seq == _state.inSeqNo);
+		if (message.ack < _state.hisInSeqNo) {
+			return _effects.discard(
+				u"in_seq_no decreased along the stream."_q);
+		}
+	}
+	if (!_effects.apply(message)) {
+		LOG(
+			("SecretChats Error: not accepting a message in chat "
+				"%1: its "
+			"record did not reach the disk.")
+				.arg(_state.rawId));
+		return InboundAdmission::RetryStorage;
+	}
+	_effects.maybeRekey();
+	return InboundAdmission::Accepted;
+}
+
+} // namespace SecretChats
