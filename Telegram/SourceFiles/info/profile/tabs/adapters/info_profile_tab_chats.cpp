@@ -160,6 +160,9 @@ private:
 	}
 
 	void searchReceived(const Api::FoundMessages &found) {
+		if (!_searchStarted) {
+			return;
+		}
 		const auto type = Dialogs::SearchRequestType{
 			.start = base::take(_searchFirstPage),
 			.peer = true,
