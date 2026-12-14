@@ -52,7 +52,10 @@ private:
 
 };
 
-[[nodiscard]] bool OrdinaryDraftFree(
+[[nodiscard]] bool NormalDraftFree(
+	const DraftBinding &binding,
+	Window::SessionController *window);
+[[nodiscard]] bool SavesThroughHistory(
 	const DraftBinding &binding,
 	Window::SessionController *window);
 

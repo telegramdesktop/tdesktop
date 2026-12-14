@@ -3732,11 +3732,19 @@ void ComposeControls::fieldChanged() {
 	if (!(_textUpdateEvents & TextUpdateEvent::SaveDraft)) {
 		return;
 	}
-	if (_draftWriter.take(draftBinding(), false)
-		|| ((_currentDialogsEntryState.section
-			== Dialogs::EntryState::Section::History)
-			&& Controls::OrdinaryDraftFree(draftBinding(), _regularWindow))) {
+	const auto binding = draftBinding();
+	if (_draftWriter.take(binding, false)) {
 		registerDraftSource();
+	} else if (Controls::SavesThroughHistory(binding, _regularWindow)) {
+		// A source here would hide the text saved by another window.
+		saveFieldToHistoryLocalDraft(false);
+	} else if (Controls::NormalDraftFree(binding, _regularWindow)) {
+		using Section = Dialogs::EntryState::Section;
+		const auto section = _currentDialogsEntryState.section;
+		if ((section == Section::Replies)
+			|| (section == Section::History && !binding.topicRootId)) {
+			registerDraftSource();
+		}
 	}
 	const auto key = draftKeyCurrent();
 	if (key
@@ -4037,6 +4045,15 @@ void ComposeControls::writeDrafts() {
 	_saveDraftTimer.cancel();
 	if (save) {
 		if (_saveDraftText) {
+			const auto binding = draftBinding();
+			const auto draft = _history->draft(binding.current);
+			if (draft
+				&& !localDraftHeld(binding.current)
+				&& Controls::SavesThroughHistory(binding, _regularWindow)
+				&& (draft->textWithTags == _field->getTextWithTags())) {
+				// Changed in place, applyDraft() may be reading this draft.
+				draft->webpage = _preview->draft();
+			}
 			writeDraftTexts();
 		}
 		writeDraftCursors();

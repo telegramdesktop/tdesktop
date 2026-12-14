@@ -101,14 +101,14 @@ bool DraftWriter::registers(const DraftBinding &binding) {
 		|| ((renewHistory == binding.history) && (renewKey == key));
 }
 
-bool OrdinaryDraftFree(
+bool NormalDraftFree(
 		const DraftBinding &binding,
 		Window::SessionController *window) {
-	const auto key = Data::DraftKey::Local(MsgId(), PeerId());
 	if (!binding.history
 		|| !window
-		|| (binding.current != key)
-		|| Owner(binding, key)) {
+		|| !binding.normal
+		|| (binding.current != binding.normal)
+		|| Owner(binding, binding.normal)) {
 		return false;
 	}
 	const auto &windows = binding.history->session().windows();
@@ -121,6 +121,14 @@ bool OrdinaryDraftFree(
 			: other->activeChatCurrent();
 		return (other != window) && (chat.owningHistory() == binding.history);
 	});
+}
+
+bool SavesThroughHistory(
+		const DraftBinding &binding,
+		Window::SessionController *window) {
+	return ((binding.normal == Data::DraftKey::Scheduled())
+		|| (binding.normal == Data::DraftKey::WelcomeMessages()))
+		&& NormalDraftFree(binding, window);
 }
 
 } // namespace HistoryView::Controls
