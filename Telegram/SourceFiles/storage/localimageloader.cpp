@@ -315,7 +315,6 @@ void TaskQueueWorker::onTaskAdded() {
 	if (_inTaskAdded) return;
 	_inTaskAdded = true;
 
-	bool someTasksLeft = false;
 	do {
 		auto task = std::unique_ptr<Task>();
 		{
@@ -334,7 +333,6 @@ void TaskQueueWorker::onTaskAdded() {
 				QMutexLocker lockToProcess(&_queue->_tasksToProcessMutex);
 				if (_queue->_taskInProcessId == task->id()) {
 					_queue->_taskInProcessId = TaskId();
-					someTasksLeft = !_queue->_tasksToProcess.empty();
 
 					QMutexLocker lockToFinish(&_queue->_tasksToFinishMutex);
 					emitTaskProcessed = _queue->_tasksToFinish.empty();
@@ -344,9 +342,11 @@ void TaskQueueWorker::onTaskAdded() {
 			if (emitTaskProcessed) {
 				taskProcessed();
 			}
+		} else {
+			break;
 		}
 		QCoreApplication::processEvents();
-	} while (someTasksLeft && !thread()->isInterruptionRequested());
+	} while (!thread()->isInterruptionRequested());
 
 	_inTaskAdded = false;
 	// A nested processEvents() may have consumed stop()'s quit().
