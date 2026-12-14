@@ -8432,6 +8432,9 @@ void HistoryWidget::sendingFilesConfirmed(
 	const auto type = compress ? SendMediaType::Photo : SendMediaType::File;
 	auto action = prepareSendAction(options, reply);
 	action.clearDraft = false;
+	if (options.skipComposerCleanup) {
+		action.options.sendAs = options.sendAs;
+	}
 
 	if (!ephemeralReply) {
 		const auto withPaymentApproved = [=](int approved) {
@@ -8439,10 +8442,19 @@ void HistoryWidget::sendingFilesConfirmed(
 			copy.starsApproved = approved;
 			sendingFilesConfirmed(bundle, copy, reply);
 		};
+		const auto resendDisplaced = [=](int approved) {
+			auto copy = action.options;
+			copy.starsApproved = approved;
+			copy.skipComposerCleanup = true;
+			sendingFilesConfirmed(bundle, copy, reply);
+		};
 		const auto checked = checkSendPayment(
 			bundle->totalCount,
 			action.options,
-			crl::guard(_list, withPaymentApproved));
+			(options.skipComposerCleanup
+				? Fn<void(int)>()
+				: crl::guard(_list, withPaymentApproved)),
+			crl::guard(_list, resendDisplaced));
 		if (!checked) {
 			return;
 		}

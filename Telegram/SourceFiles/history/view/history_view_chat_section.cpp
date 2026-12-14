@@ -2232,7 +2232,9 @@ bool ChatWidget::checkSendPayment(
 		_peer,
 		options,
 		messagesCount,
-		crl::guard(this, std::move(withPaymentApproved)),
+		(withPaymentApproved
+			? crl::guard(this, std::move(withPaymentApproved))
+			: Fn<void(int)>()),
 		{},
 		std::move(resendDisplaced));
 }
@@ -2260,16 +2262,28 @@ void ChatWidget::sendingFilesConfirmed(
 
 	auto action = prepareSendAction(options, reply);
 	action.clearDraft = false;
+	if (options.skipComposerCleanup) {
+		action.options.sendAs = options.sendAs;
+	}
 	if (!ephemeralReply) {
 		const auto withPaymentApproved = [=](int approved) {
 			auto copy = options;
 			copy.starsApproved = approved;
 			sendingFilesConfirmed(bundle, copy, reply);
 		};
+		const auto resendDisplaced = [=](int approved) {
+			auto copy = action.options;
+			copy.starsApproved = approved;
+			copy.skipComposerCleanup = true;
+			sendingFilesConfirmed(bundle, copy, reply);
+		};
 		const auto checked = checkSendPayment(
 			bundle->totalCount,
 			action.options,
-			withPaymentApproved);
+			(options.skipComposerCleanup
+				? Fn<void(int)>()
+				: withPaymentApproved),
+			crl::guard(this, resendDisplaced));
 		if (!checked) {
 			return;
 		}
@@ -2283,6 +2297,9 @@ void ChatWidget::sendingFilesConfirmed(
 			? std::make_shared<SendingAlbum>()
 			: nullptr;
 		api.sendFiles(std::move(group.list), type, album, action);
+	}
+	if (options.skipComposerCleanup) {
+		return;
 	}
 	if (_composeControls->replyingToMessage().messageId
 			== action.replyTo.messageId) {
