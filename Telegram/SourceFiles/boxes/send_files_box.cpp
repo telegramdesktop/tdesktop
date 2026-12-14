@@ -1694,7 +1694,8 @@ void SendFilesBox::pushBlock(int from, int till) {
 			PhotoSideLimit(true),
 			QSize(),
 			animated,
-			videos);
+			videos,
+			[=] { return &_list.files[index]; });
 	};
 	const auto replaceAttachment = [=, show = _show](int index) {
 		applyBlockChanges();
@@ -1950,7 +1951,7 @@ void SendFilesBox::pushBlock(int from, int till) {
 							} else if (!validateLength(text.text)) {
 								return false;
 							}
-							if (sync) {
+							if (fileIndex + 1 == int(_list.files.size())) {
 								_caption->setTextWithTags(
 									base::take(text));
 							}
