@@ -402,24 +402,46 @@ TextWithEntities ReplyPreviewTextForSelectedCopy(
 	return TextWithEntities();
 }
 
-TextWithEntities LimitNonExactReplyPreview(TextWithEntities text) {
-	auto left = TextUtilities::SingleLine(text);
-	if (left.text.size() <= kSelectedCopyReplyPreviewLimit) {
-		return left;
+TextForMimeData LimitNonExactReplyPreview(TextWithEntities text) {
+	auto full = TextUtilities::SingleLine(text);
+	if (full.text.size() <= kSelectedCopyReplyPreviewLimit) {
+		return TextForMimeData::WithExpandedLinks(full);
 	}
 	auto part = TextWithEntities();
+	auto left = full;
 	if (!TextUtilities::CutPart(
 			part,
 			left,
 			kSelectedCopyReplyPreviewLimit)) {
-		return TextWithEntities();
+		return TextForMimeData();
 	}
 	TextUtilities::Trim(part);
 	TextUtilities::Trim(left);
+
+	// A piece of these would open another address or show the whole date.
+	constexpr auto kKeepWhole = std::array{
+		EntityType::Url,
+		EntityType::Email,
+		EntityType::FormattedDate,
+	};
+	const auto from = int(full.text.indexOf(part.text));
+	const auto size = int(part.text.size());
+	full.entities.erase(
+		ranges::remove_if(full.entities, [&](const EntityInText &entity) {
+			return (entity.offset() < from
+					|| entity.offset() + entity.length() > from + size)
+				&& ranges::contains(kKeepWhole, entity.type());
+		}),
+		full.entities.end());
+	auto entities = Ui::Text::Mid(full, from, size).entities;
+
 	if (!left.empty()) {
 		part.append(Ui::kQEllipsis);
 	}
-	return part;
+	// Links that only |entities| have add no address to the plain text.
+	auto result = TextForMimeData::WithExpandedLinks(part);
+	result.rich.entities = std::move(entities);
+	return result;
 }
 
 std::optional<SelectedCopyReplyContext> ReplyContextForSelectedCopy(
@@ -457,12 +479,16 @@ std::optional<SelectedCopyReplyContext> ReplyContextForSelectedCopy(
 	const auto exact = !restricted
 		&& reply->manualQuote()
 		&& !displayed.empty();
-	auto quote = exact
-		? TextUtilities::SingleLine(displayed)
-		: LimitNonExactReplyPreview(StripIconEmoji(restricted
-			? target->inReplyText()
-			: ReplyPreviewTextForSelectedCopy(replyPointer)));
-	if (exact && fields.richQuote) {
+	if (!exact) {
+		return SelectedCopyReplyContext{
+			.senderName = senderName,
+			.quote = LimitNonExactReplyPreview(StripIconEmoji(restricted
+				? target->inReplyText()
+				: ReplyPreviewTextForSelectedCopy(replyPointer))),
+		};
+	}
+	auto quote = TextUtilities::SingleLine(displayed);
+	if (fields.richQuote) {
 		quote.entities.erase(
 			ranges::remove_if(quote.entities, [](const EntityInText &entity) {
 				return (entity.type() == EntityType::CustomEmoji)
