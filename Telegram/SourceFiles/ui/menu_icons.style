@@ -154,7 +154,6 @@ menuIconBot: icon {{ "menu/bot", menuIconColor }};
 menuIconBotCommands: icon {{ "menu/bot_commands", menuIconColor }};
 menuIconPremium: icon {{ "menu/premium", menuIconColor }};
 menuIconShop: icon {{ "menu/shop", menuIconColor }};
-menuIconGiftMarket: icon {{ "settings/premium/market", menuIconColor }};
 menuIconIpAddress: icon {{ "menu/ip_address", menuIconColor }};
 menuIconAddress: icon {{ "menu/payment_address", menuIconColor }};
 menuIconShowAll: icon {{ "menu/all_media", menuIconColor }};
@@ -227,7 +226,7 @@ menuIconPendingRequests: icon {{ "menu/pending_requests-24x24", menuIconColor }}
 menuIconRemovedUsers: icon {{ "menu/removed_users-24x24", menuIconColor }};
 menuIconWelcomeMessage: icon {{ "menu/welcome_message-24x24", menuIconColor }};
 menuIconStar: icon {{ "menu/star", menuIconColor }};
-menuIconGrams: icon {{ "payments/ton_emoji-18x18", menuIconColor, point(3px, 2px) }};
+menuIconGrams: icon {{ "menu/wallet-24x24", menuIconColor }};
 menuIconFragment: icon {{ "fragment", menuIconColor }};
 
 menuIconTTL: icon {{ "menu/auto_delete", menuIconColor }};

@@ -785,7 +785,7 @@ const auto kMeta = BuildHelper({
 	.id = Business::Id(),
 	.parentId = MainId(),
 	.title = &tr::lng_business_title,
-	.icon = &st::menuIconShop,
+	.icon = &st::menuIconEarn,
 }, [](SectionBuilder &builder) {
 	BuildBusinessSectionContent(builder, nullptr);
 });

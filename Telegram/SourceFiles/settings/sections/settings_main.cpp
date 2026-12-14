@@ -559,7 +559,7 @@ void BuildPremiumSection(SectionBuilder &builder) {
 	builder.addButton({
 		.id = u"main/business"_q,
 		.title = tr::lng_business_title(),
-		.icon = { .icon = &st::menuIconShop },
+		.icon = { .icon = &st::menuIconEarn },
 		.onClick = [=] { showOther(BusinessId()); },
 		.keywords = { u"work"_q, u"company"_q },
 	});
@@ -567,7 +567,7 @@ void BuildPremiumSection(SectionBuilder &builder) {
 	const auto market = builder.addButton({
 		.id = u"main/gift-market"_q,
 		.title = tr::lng_settings_gift_market(),
-		.icon = { .icon = &st::menuIconGiftMarket },
+		.icon = { .icon = &st::menuIconShop },
 		.onClick = [=] { showOther(GiftMarketId()); },
 		.keywords = { u"collectibles"_q, u"resale"_q, u"buy"_q },
 	});
