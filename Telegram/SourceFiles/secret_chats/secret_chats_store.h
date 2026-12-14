@@ -71,7 +71,6 @@ struct OutboxOp {
 	bool sent = false;
 	QByteArray wrapper;
 	OutboxFile file;
-	bool wireEncrypted = false;
 	bool storedCiphertext = false;
 	int32 inSeqNo = 0;
 };

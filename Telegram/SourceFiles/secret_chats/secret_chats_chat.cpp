@@ -65,7 +65,6 @@ using ChatHelpers::BuildWrapper;
 using ChatHelpers::RecordEntities;
 
 
-constexpr auto kWrapperRandomBytes = 15;
 constexpr auto kSeenRandomIdsLimit = 8192;
 constexpr auto kMaxInboundTextLength = 64 * 1024;
 constexpr auto kPeerReportsOpenMaxTtl = 60;
@@ -155,38 +154,6 @@ constexpr auto kMaxTtlCheckDelay = crl::time(24 * 60 * 60 * 1000);
 } // namespace
 
 namespace ChatHelpers {
-
-QByteArray BuildWrapper(
-		ChatState &state,
-		const SecretApi::MTPDecryptedMessage &message) {
-	const auto wire = TakeOutgoingSeqNo(state);
-	return BuildWrapper(state.hisLayer, wire.in, wire.out, message);
-}
-
-QByteArray BuildWrapper(
-		int layer,
-		int inSeqNo,
-		int outSeqNo,
-		const SecretApi::MTPDecryptedMessage &message) {
-	auto randomBytes = QByteArray(kWrapperRandomBytes, Qt::Uninitialized);
-	base::RandomFill(randomBytes.data(), randomBytes.size());
-	const auto supported = std::clamp(
-		layer,
-		73,
-		int(SecretApi::details::kCurrentLayer));
-	const auto wrapped = SecretApi::MTPDecryptedMessageLayer(
-		SecretApi::MTP_decryptedMessageLayer(
-			MTP_bytes(randomBytes),
-			MTP_int(supported),
-			MTP_int(inSeqNo),
-			MTP_int(outSeqNo),
-			message));
-	auto serialized = mtpBuffer();
-	wrapped.write(serialized);
-	return QByteArray(
-		reinterpret_cast<const char*>(serialized.constData()),
-		serialized.size() * sizeof(mtpPrime));
-}
 
 EntitiesInText RecordEntities(
 		not_null<Main::Session*> session,
@@ -1067,17 +1034,7 @@ bool Chat::enqueueAndSend(
 		HistoryRecord *record,
 		Fn<void(HistoryRecord&)> show,
 		Fn<bool()> storeChanges) {
-	auto wire = Encrypt(
-		bytes::make_span(_state.key),
-		_state.keyFingerprint,
-		bytes::make_span(op.wrapper),
-		_state.out);
-	WipeAndClear(op.wrapper);
-	op.wrapper = std::move(wire);
-	op.wireEncrypted = true;
-	op.inSeqNo = _state.inSeqNo;
-	++_state.keyOutCount;
-	_state.outbox.push_back(std::move(op));
+	Outbox::Enqueue(_state, std::move(op));
 	const auto committed = session().local().secretChatTransaction([&] {
 		return (!storeChanges || storeChanges())
 			&& (!record || logAppend(*record))
@@ -1088,7 +1045,7 @@ bool Chat::enqueueAndSend(
 		if (record) {
 			WipeRecord(*record);
 		}
-		dropUnsentOp();
+		Outbox::Rollback(_state);
 		return false;
 	}
 	const auto randomId = _state.outbox.back().randomId;
@@ -1111,15 +1068,6 @@ bool Chat::enqueueAndSend(
 	return true;
 }
 
-void Chat::dropUnsentOp() {
-	auto &op = _state.outbox.back();
-	const auto seq = op.seq;
-	WipeAndClear(op.wrapper);
-	_state.outSeqNo = seq;
-	_state.outbox.pop_back();
-	--_state.keyOutCount;
-}
-
 void Chat::sendOp(const OutboxOp &op) {
 	if (!op.service && _pendingSendFailures.contains(op.randomId)) {
 		return;
@@ -1137,13 +1085,6 @@ void Chat::sendOpWithWrapper(const OutboxOp &op, const QByteArray &wrapper) {
 	Expects(_state.key.size() == kKeySize);
 
 	const auto randomId = op.randomId;
-	const auto data = op.wireEncrypted
-		? wrapper
-		: Encrypt(
-			bytes::make_span(_state.key),
-			_state.keyFingerprint,
-			bytes::make_span(wrapper),
-			_state.out);
 	const auto finished = [=](mtpRequestId requestId) {
 		const auto i = _sendRequests.find(randomId);
 		if (i != end(_sendRequests)) {
@@ -1188,7 +1129,7 @@ void Chat::sendOpWithWrapper(const OutboxOp &op, const QByteArray &wrapper) {
 				MTP_flags(0),
 				inputChat(),
 				MTP_long(randomId),
-				MTP_bytes(data),
+				MTP_bytes(wrapper),
 				InputEncryptedFile(op.file))
 		).done(fileDone).fail(fail).afterRequest(
 			history->sendRequestId
@@ -1199,7 +1140,7 @@ void Chat::sendOpWithWrapper(const OutboxOp &op, const QByteArray &wrapper) {
 				MTPmessages_SendEncryptedService(
 					inputChat(),
 					MTP_long(randomId),
-					MTP_bytes(data)
+					MTP_bytes(wrapper)
 				)).done(done).fail(fail).afterRequest(
 				history->sendRequestId
 			).send()
@@ -1207,7 +1148,7 @@ void Chat::sendOpWithWrapper(const OutboxOp &op, const QByteArray &wrapper) {
 				MTP_flags(MTPmessages_SendEncrypted::Flag(0)),
 				inputChat(),
 				MTP_long(randomId),
-				MTP_bytes(data)
+				MTP_bytes(wrapper)
 			)).done(done).fail(fail).afterRequest(
 				history->sendRequestId
 			).send();
@@ -1253,27 +1194,22 @@ void Chat::failSent(uint64 randomId, const MTP::Error &error) {
 	const auto op = opByRandomId(randomId);
 	if (!op) {
 		return;
-	} else if (error.type() == u"ENCRYPTION_DECLINED"_q
-		|| error.type() == u"CHAT_ID_INVALID"_q
-		|| error.type() == u"ENCRYPTION_ID_INVALID"_q) {
+	}
+	switch (Outbox::OnFailure(_sendRetries, randomId, error.type())) {
+	case Outbox::Failure::Close:
 		_owner->applyClosedRpcError(this);
 		return;
-	}
-
-	const auto retries = ++_sendRetries[randomId];
-	if (error.type() == u"MSG_WAIT_FAILED"_q && retries <= 5) {
+	case Outbox::Failure::Retry:
 		sendOp(*op);
 		return;
+	case Outbox::Failure::Fail:
+		failOutgoing(randomId);
+		return;
 	}
-	failOutgoing(randomId);
 }
 
 OutboxOp *Chat::opByRandomId(uint64 randomId) {
-	const auto i = ranges::find(
-		_state.outbox,
-		randomId,
-		&OutboxOp::randomId);
-	return (i != end(_state.outbox)) ? &*i : nullptr;
+	return Outbox::Find(_state, randomId);
 }
 
 bool Chat::wipeOutbox() {

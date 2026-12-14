@@ -7,10 +7,9 @@
 #include "history/history_item.h"
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
-#include "secret_chats/secret_chats_chat_helpers.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_lifetime.h"
-#include "secret_chats/secret_chats_tl_view.h"
+#include "secret_chats/secret_chats_outbox.h"
 #include "storage/storage_account.h"
 
 namespace SecretChats {
@@ -34,32 +33,11 @@ auto Chat::revokeOutgoing(
 		if (op.service || !matches(op)) {
 			continue;
 		}
-		auto &next = replacements.emplace_back();
-		next.randomId = op.randomId;
-		next.seq = op.seq;
-		next.sent = op.sent;
-		next.service = true;
-		if (op.seq < _state.hisInSeqNo) {
-			continue;
+		auto next = Outbox::Replacement(_state, op);
+		if (!next) {
+			return base::make_unexpected(next.error());
 		}
-		next.inSeqNo = op.inSeqNo;
-		if (op.inSeqNo < 0 || op.inSeqNo > INT_MAX / 2 || op.seq > INT_MAX / 2 || _state.key.size() != kKeySize) {
-			return base::make_unexpected(OutboxError::Invalid);
-		}
-		auto plain = ChatHelpers::BuildWrapper(
-			_state.hisLayer,
-			2 * op.inSeqNo + xIn(),
-			2 * op.seq + (1 - xIn()),
-			SecretApi::MTP_decryptedMessageService(
-				MTP_long(op.randomId),
-				SecretApi::MTP_decryptedMessageActionNoop()));
-		const auto wipePlain = gsl::finally([&] { WipeAndClear(plain); });
-		next.wrapper = Encrypt(
-			bytes::make_span(_state.key),
-			_state.keyFingerprint,
-			bytes::make_span(plain),
-			_state.out);
-		next.wireEncrypted = true;
+		replacements.push_back(std::move(*next));
 	}
 	const auto write = [&] {
 		for (const auto &op : replacements) {
@@ -74,41 +52,11 @@ auto Chat::revokeOutgoing(
 	if (!commit(replacements.empty() ? Fn<bool()>() : Fn<bool()>(write))) {
 		return base::make_unexpected(OutboxError::StorageUnavailable);
 	}
-	struct Pending {
-		uint64 randomId = 0;
-		int32 seq = 0;
-		bool send = false;
-	};
-	auto retired = std::vector<int32>();
-	auto pending = std::vector<Pending>();
-	for (auto &next : replacements) {
-		const auto send = !next.sent || _sendRequests.contains(next.randomId);
-		pending.push_back({
-			next.randomId,
-			next.seq,
-			send && !next.wrapper.isEmpty(),
-		});
-		_sendRetries.remove(next.randomId);
-		const auto i = ranges::lower_bound(
-			_state.outbox,
-			next.seq,
-			ranges::less(),
-			&OutboxOp::seq);
-		if (i == end(_state.outbox) || i->seq != next.seq) {
-			continue;
-		}
-		WipeAndClear(i->wrapper);
-		if (next.wrapper.isEmpty()) {
-			retired.push_back(next.seq);
-		} else {
-			*i = std::move(next);
-		}
-	}
-	if (!retired.empty()) {
-		std::erase_if(_state.outbox, [&](const OutboxOp &op) {
-			return ranges::binary_search(retired, op.seq);
-		});
-	}
+	auto pending = Outbox::ApplyReplacements(
+		_state,
+		std::move(replacements),
+		_sendRetries,
+		[&](uint64 id) { return _sendRequests.contains(id); });
 	if (!pending.empty()) {
 		afterProtocolCommit([this, pending = std::move(pending)] {
 			for (const auto &action : pending) {

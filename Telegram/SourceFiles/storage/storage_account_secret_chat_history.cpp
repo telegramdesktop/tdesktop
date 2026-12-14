@@ -517,10 +517,8 @@ bool Account::restoreSecretChatOutbox(
 			}
 			return false;
 		}
-		if (op->wireEncrypted) {
-			SecretChats::WipeAndClear(op->wrapper);
-			op->storedCiphertext = true;
-		}
+		SecretChats::WipeAndClear(op->wrapper);
+		op->storedCiphertext = true;
 		restored.push_back(std::move(*op));
 		return true;
 	};

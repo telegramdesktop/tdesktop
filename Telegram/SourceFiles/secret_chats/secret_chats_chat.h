@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_delete.h"
 #include "secret_chats/secret_chats_deletion.h"
 #include "secret_chats/secret_chats_encryption.h"
+#include "secret_chats/secret_chats_outbox.h"
 #include "secret_chats/secret_chats_rekey.h"
 #include "secret_chats/secret_chats_resend.h"
 #include "secret_chats/secret_chats_store.h"
@@ -188,9 +189,6 @@ private:
 	[[nodiscard]] Main::Session &session() const;
 	[[nodiscard]] not_null<History*> history() const;
 
-	[[nodiscard]] int xIn() const {
-		return _state.out ? 0 : 1;
-	}
 	[[nodiscard]] int32 entityLayer() const {
 		return std::max(_state.hisLayer, 73);
 	}
@@ -262,10 +260,6 @@ private:
 		Fn<void(HistoryRecord&)> show = nullptr,
 		Fn<bool()> storeChanges = nullptr);
 	using OutboxCommit = Fn<bool(Fn<bool()>)>;
-	enum class OutboxError {
-		Invalid,
-		StorageUnavailable,
-	};
 	base::expected<void, OutboxError> revokeOutgoing(
 		Fn<bool(const OutboxOp&)> matches,
 		OutboxCommit commit);
@@ -277,7 +271,6 @@ private:
 		const OutboxOp &op) const;
 	void cancelSendRequests(uint64 randomId);
 	void failOutgoing(uint64 randomId);
-	void dropUnsentOp();
 	void sendOp(const OutboxOp &op);
 	void sendOpWithWrapper(const OutboxOp &op, const QByteArray &wrapper);
 	void resendUnsent();

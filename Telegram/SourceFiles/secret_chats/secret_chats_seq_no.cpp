@@ -1,6 +1,6 @@
 #include "secret_chats/secret_chats_seq_no.h"
 
-#include "secret_chats/secret_chats_encryption.h"
+#include "secret_chats/secret_chats_outbox.h"
 #include "secret_chats/secret_chats_store.h"
 
 namespace SecretChats {
@@ -50,24 +50,15 @@ InboundSeqNo CheckInboundSeqNo(
 std::vector<uint64> ApplyInboundSeqNo(
 		ChatState &state,
 		const PendingInbound &message) {
-	auto acknowledged = std::vector<uint64>();
 	if (message.seq < 0) {
-		return acknowledged;
+		return {};
 	}
 	++state.inSeqNo;
 	state.hisInSeqNo = message.ack;
 	if (message.version == 2 && state.mtprotoV2Watermark < 0) {
 		state.mtprotoV2Watermark = message.seq;
 	}
-	std::erase_if(state.outbox, [&](OutboxOp &op) {
-		if (!op.sent || op.seq >= message.ack) {
-			return false;
-		}
-		acknowledged.push_back(op.randomId);
-		WipeAndClear(op.wrapper);
-		return true;
-	});
-	return acknowledged;
+	return Outbox::Acknowledge(state);
 }
 
 } // namespace SecretChats

@@ -880,8 +880,7 @@ QByteArray SerializeOutboxOp(const OutboxOp &op) {
 			<< qint64(op.msgId)
 			<< ((op.service ? qint32(OpFlag::Service) : 0)
 				| (op.sent ? qint32(OpFlag::Sent) : 0)
-				| (op.wireEncrypted ? qint32(
-					OpFlag::WireEncrypted) : 0))
+				| qint32(OpFlag::WireEncrypted))
 			<< op.wrapper
 			<< qint32(op.file.kind)
 			<< quint64(op.file.id)
@@ -917,12 +916,13 @@ std::optional<OutboxOp> ReadOutboxOp(
 		>> result.randomId
 		>> result.msgId
 		>> opFlags;
+	if (!(opFlags & qint32(OpFlag::WireEncrypted))) {
+		return std::nullopt;
+	}
 	if (storedWrapperSize) {
-		const auto required = qint32(OpFlag::WireEncrypted);
 		auto length = quint32();
 		stream >> length;
-		if ((opFlags & required) != required
-			|| *storedWrapperSize < 0
+		if (*storedWrapperSize < 0
 			|| length != quint32(*storedWrapperSize)) {
 			return std::nullopt;
 		}
@@ -946,13 +946,11 @@ std::optional<OutboxOp> ReadOutboxOp(
 		WipeAndClear(result.wrapper);
 		return std::nullopt;
 	}
-	result.wireEncrypted = (opFlags & qint32(OpFlag::WireEncrypted)) != 0;
 	const auto wrapperSize = storedWrapperSize
 		? qsizetype(*storedWrapperSize)
 		: result.wrapper.size();
-	if (result.wireEncrypted
-		&& (wrapperSize < kEnvelopeSize + 16
-			|| (wrapperSize - kEnvelopeSize) % 16)) {
+	if (wrapperSize < kEnvelopeSize + 16
+		|| (wrapperSize - kEnvelopeSize) % 16) {
 		WipeAndClear(result.wrapper);
 		return std::nullopt;
 	}

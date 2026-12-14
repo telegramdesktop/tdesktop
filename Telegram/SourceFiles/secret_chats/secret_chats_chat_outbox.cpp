@@ -29,7 +29,6 @@
 
 namespace SecretChats {
 
-using ChatHelpers::BuildWrapper;
 using ChatHelpers::RecordEntities;
 
 QByteArray Chat::outboxWrapper(const OutboxOp &op) const {
@@ -52,21 +51,7 @@ auto Chat::readOutboxWrapper(const OutboxOp &op) const
 	} else if (entry->isEmpty()) {
 		return base::make_unexpected(OutboxError::Invalid);
 	}
-	auto stored = DeserializeOutboxOp(*entry);
-	WipeAndClear(*entry);
-	if (!stored
-		|| stored->randomId != op.randomId
-		|| stored->sent != op.sent
-		|| !stored->wireEncrypted
-		|| stored->inSeqNo != op.inSeqNo
-		|| stored->seq != op.seq
-		|| stored->msgId != op.msgId
-		|| stored->service != op.service
-		|| stored->file != op.file) {
-		if (stored) WipeAndClear(stored->wrapper);
-		return base::make_unexpected(OutboxError::Invalid);
-	}
-	return std::move(stored->wrapper);
+	return Outbox::StoredWrapper(op, std::move(*entry));
 }
 
 bool Chat::serveResendRange(int32 first, int32 last, int retryDelay) {
@@ -115,40 +100,23 @@ void Chat::deferResend(int32 first, int32 last, int delay) {
 
 void Chat::finishSent(uint64 randomId, std::optional<EnvelopeFile> file) {
 	const auto op = opByRandomId(randomId);
-	if (!op || op->sent || (op->service && file)) {
+	if (!Outbox::CanFinish(op, file)) {
 		return;
 	}
 	const auto msgId = op->msgId;
 	const auto rejectedFile = file && !file->id;
 	auto state = _state;
-	auto staged = ranges::find(
-		state.outbox,
+	const auto staged = Outbox::Finish(
+		state,
 		randomId,
-		&OutboxOp::randomId);
-	Assert(staged != end(state.outbox));
-	const auto retire = rejectedFile || staged->seq < state.hisInSeqNo;
-	if (retire) {
-		WipeAndClear(staged->wrapper);
-		state.outbox.erase(staged);
-	} else {
-		if (staged->storedCiphertext) {
-			staged->wrapper = outboxWrapper(*staged);
-			staged->storedCiphertext = false;
-			if (staged->wrapper.isEmpty()) {
-				WipeState(state);
-				failAndDiscard(u"Cannot load a sent outbox op."_q);
-				return;
-			}
-		}
-		staged->sent = true;
-		if (file) {
-			staged->file = {
-				.kind = OutboxFileKind::Remote,
-				.id = file->id,
-				.accessHash = file->accessHash,
-			};
-		}
+		file,
+		[&](const auto &entry) { return readOutboxWrapper(entry); });
+	if (!staged) {
+		WipeState(state);
+		failAndDiscard(u"Cannot load a sent outbox op."_q);
+		return;
 	}
+	const auto retire = !*staged;
 	auto record = std::optional<HistoryRecord>();
 	const auto found = file ? ensureHead(msgId) : -1;
 	const auto index = (found >= 0 && _history[found].randomId == randomId)
@@ -182,7 +150,7 @@ void Chat::finishSent(uint64 randomId, std::optional<EnvelopeFile> file) {
 			}
 			return (!record || writeRecord(*record, true))
 				&& (retire ? outboxLogRemove(randomId)
-					: outboxLogUpdate(*staged))
+					: outboxLogUpdate(**staged))
 				&& _owner->saveState(state);
 		});
 	if (!committed) {
