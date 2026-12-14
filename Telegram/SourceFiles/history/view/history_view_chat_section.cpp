@@ -374,11 +374,7 @@ ChatWidget::ChatWidget(
 		.unavailableEmojiPasted = [=](not_null<DocumentData*> emoji) {
 			listShowPremiumToast(emoji);
 		},
-		.gifCaptionRequested = [=] {
-			if (_composeSearch) {
-				_composeSearch->hideAnimated();
-			}
-		},
+		.gifCaptionRequested = [=] { closeModesHidingComposer(); },
 		.mode = ComposeControls::Mode::Normal,
 		.sendMenuDetails = [=] { return sendMenuDetails(); },
 		.regularWindow = controller,
@@ -3303,7 +3299,7 @@ bool ChatWidget::toggleChooseChatTheme(
 	if (peer != _peer) {
 		return false;
 	} else if (_chooseTheme) {
-		if (isChoosingTheme() && !show.value_or(false)) {
+		if (show.has_value() ? !*show : isChoosingTheme()) {
 			const auto was = base::take(_chooseTheme);
 			update();
 			if (Ui::InFocusChain(this)) {
@@ -3431,7 +3427,7 @@ bool ChatWidget::sendExistingDocument(
 		|| (!ephemeralReply && showSlowmodeError())
 		|| ShowSendPremiumError(controller(), document)
 		|| (messageToSend.textWithTags.text.isEmpty()
-			&& closeSearchHidingReply())) {
+			&& closeModesHidingReply())) {
 		return false;
 	}
 	if (!ephemeralReply) {
@@ -3480,7 +3476,7 @@ bool ChatWidget::sendExistingPhoto(
 		Data::ShowSendErrorToast(controller(), _peer, error);
 		return false;
 	} else if ((!ephemeralReply && showSlowmodeError())
-		|| closeSearchHidingReply()) {
+		|| closeModesHidingReply()) {
 		return false;
 	}
 
@@ -3535,7 +3531,7 @@ void ChatWidget::sendInlineResult(
 		Api::SendOptions options,
 		std::optional<MsgId> localMessageId) {
 	if (monoforumReplyMissing()
-		|| closeSearchHidingReply()
+		|| closeModesHidingReply()
 		|| ShowEphemeralReplyTextOnlyError(
 			controller()->uiShow(),
 			&session(),
@@ -6784,13 +6780,23 @@ void ChatWidget::searchInTopic() {
 	}
 }
 
-bool ChatWidget::closeSearchHidingReply() {
-	if (!_composeSearch
-		|| !_composeControls->replyingToMessage().replying()) {
+void ChatWidget::closeModesHidingComposer() {
+	if (_composeSearch) {
+		_composeSearch->hideAnimated();
+	}
+	toggleChooseChatTheme(_peer, false);
+	clearChooseReportMessages();
+}
+
+bool ChatWidget::closeModesHidingReply() {
+	const auto hidden = _composeSearch
+		|| isChoosingTheme()
+		|| (_chooseForReport && _chooseForReport->active);
+	if (!hidden || !_composeControls->replyingToMessage().replying()) {
 		return false;
 	}
 	_sendPayment.clear();
-	_composeSearch->hideAnimated();
+	closeModesHidingComposer();
 	return true;
 }
 

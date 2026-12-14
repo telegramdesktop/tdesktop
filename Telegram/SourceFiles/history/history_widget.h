@@ -802,7 +802,8 @@ private:
 
 	[[nodiscard]] bool isRecording() const;
 	[[nodiscard]] bool isSearching() const;
-	[[nodiscard]] bool closeSearchHidingReply();
+	void closeModesHidingComposer();
+	[[nodiscard]] bool closeModesHidingReply();
 
 	[[nodiscard]] bool isBotStart() const;
 	[[nodiscard]] bool isBlocked() const;
