@@ -2913,8 +2913,16 @@ void SendFilesBox::send(
 			child);
 	}
 	if (_preparing) {
+		const auto privateReply = _cancelQueuedIfPrivateReplyGone
+			&& _show->session().ephemeralMessages().isEphemeralBotReply(
+				_replyTo.messageId);
+		const auto privateReplyId = privateReply
+			? _replyTo.messageId
+			: FullMsgId();
 		_whenReadySend = [=] {
-			send(options, ctrlShiftEnter);
+			if (!privateReplyId || privateReplyId == _replyTo.messageId) {
+				send(options, ctrlShiftEnter);
+			}
 		};
 		return;
 	}

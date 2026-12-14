@@ -143,8 +143,11 @@ public:
 		SendMenu::Details sendMenuDetails);
 	SendFilesBox(QWidget*, SendFilesBoxDescriptor &&descriptor);
 
-	void setConfirmedCallback(SendFilesConfirmed callback) {
+	void setConfirmedCallback(
+			SendFilesConfirmed callback,
+			bool cancelQueuedIfPrivateReplyGone = false) {
 		_confirmedCallback = std::move(callback);
+		_cancelQueuedIfPrivateReplyGone = cancelQueuedIfPrivateReplyGone;
 	}
 	void setCancelledCallback(Fn<void()> callback) {
 		_cancelledCallback = std::move(callback);
@@ -348,6 +351,7 @@ private:
 	bool _stashed = false;
 	bool _textTaken = false;
 	bool _invertCaption = false;
+	bool _cancelQueuedIfPrivateReplyGone = false;
 
 	const object_ptr<Ui::InputField> _caption;
 	std::unique_ptr<ChatHelpers::FieldAutocomplete> _autocomplete;

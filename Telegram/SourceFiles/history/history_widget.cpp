@@ -265,6 +265,12 @@ const auto kPsaAboutPrefix = "cloud_lng_about_psa_";
 	});
 }
 
+[[nodiscard]] FullReplyTo EmptyReplyTo(PeerData *peer) {
+	return (peer && peer->forum() && !peer->isBot())
+		? FullReplyTo{ .topicRootId = Data::ForumTopic::kGeneralId }
+		: FullReplyTo();
+}
+
 } // namespace
 
 struct HistoryWidget::ListRevealHold final : base::has_weak_ptr {
@@ -2669,7 +2675,8 @@ void HistoryWidget::fileChosen(ChatHelpers::FileChosen &&data) {
 					if (!edited.files.empty()) {
 						sendingFilesConfirmed(
 							Ui::MakeSingleFileBundle(std::move(edited)),
-							options);
+							options,
+							replyTo());
 						return;
 					}
 					controller()->sendingAnimation().appendSending(from);
@@ -5999,9 +6006,10 @@ void HistoryWidget::hideSelectorControlsAnimated() {
 }
 
 Api::SendAction HistoryWidget::prepareSendAction(
-		Api::SendOptions options) {
+		Api::SendOptions options,
+		std::optional<FullReplyTo> reply) {
 	auto result = Api::SendAction(_history, options);
-	result.replyTo = replyTo();
+	result.replyTo = reply ? std::move(*reply) : replyTo();
 
 	if (const auto forum = _history->asForum()) {
 		if (forum->bot() && Data::IsBotUserCreatesTopics(_history->peer)) {
@@ -8185,18 +8193,6 @@ bool HistoryWidget::showSendingFilesError(
 		ephemeralReply);
 }
 
-bool HistoryWidget::showSendingFilesError(
-		const Ui::PreparedBundle &bundle) const {
-	const auto ephemeralReply = session().ephemeralMessages()
-		.isEphemeralBotReply(replyTo().messageId);
-	return Data::ShowSendError(
-		controller()->uiShow(),
-		_peer,
-		bundle,
-		false,
-		ephemeralReply);
-}
-
 MsgId HistoryWidget::resolveReplyToTopicRootId() {
 	Expects(_peer != nullptr);
 
@@ -8367,7 +8363,7 @@ void HistoryWidget::setupSendFilesConfirmation(
 	const auto reply = replyTo();
 	const auto keyboardId = _replyTo ? FullMsgId() : reply.messageId;
 	box->setReplyTo(reply);
-	box->setConfirmedCallback(crl::guard(this, [=](
+	box->setConfirmedCallback(crl::guard(_list, [=](
 			std::shared_ptr<Ui::PreparedBundle> bundle,
 			Api::SendOptions options,
 			FullReplyTo currentReplyTo) {
@@ -8380,18 +8376,30 @@ void HistoryWidget::setupSendFilesConfirmation(
 				_kbReplyTo = nullptr;
 			}
 		}
-		sendingFilesConfirmed(std::move(bundle), options);
-	}));
+		sendingFilesConfirmed(
+			std::move(bundle),
+			options,
+			currentReplyTo.messageId ? currentReplyTo : EmptyReplyTo(_peer));
+	}), true);
 }
 
 void HistoryWidget::sendingFilesConfirmed(
 		std::shared_ptr<Ui::PreparedBundle> bundle,
-		Api::SendOptions options) {
-	if (!_peer || showSendingFilesError(*bundle)) {
+		Api::SendOptions options,
+		FullReplyTo reply) {
+	if (!_peer) {
 		return;
 	}
 	const auto ephemeralReply = session().ephemeralMessages()
-		.isEphemeralBotReply(replyTo().messageId);
+		.isEphemeralBotReply(reply.messageId);
+	if (Data::ShowSendError(
+			controller()->uiShow(),
+			_peer,
+			*bundle,
+			false,
+			ephemeralReply)) {
+		return;
+	}
 	if (bundle->totalCount > 1 && ephemeralReply) {
 		controller()->showToast(
 			tr::lng_ephemeral_reply_single_message(tr::now));
@@ -8400,19 +8408,19 @@ void HistoryWidget::sendingFilesConfirmed(
 
 	const auto compress = bundle->way.sendImagesAsPhotos();
 	const auto type = compress ? SendMediaType::Photo : SendMediaType::File;
-	auto action = prepareSendAction(options);
+	auto action = prepareSendAction(options, reply);
 	action.clearDraft = false;
 
 	if (!ephemeralReply) {
 		const auto withPaymentApproved = [=](int approved) {
 			auto copy = options;
 			copy.starsApproved = approved;
-			sendingFilesConfirmed(bundle, copy);
+			sendingFilesConfirmed(bundle, copy, reply);
 		};
 		const auto checked = checkSendPayment(
 			bundle->totalCount,
 			action.options,
-			withPaymentApproved);
+			crl::guard(_list, withPaymentApproved));
 		if (!checked) {
 			return;
 		}
@@ -8758,9 +8766,7 @@ FullReplyTo HistoryWidget::replyTo() const {
 		? _replyTo
 		: _kbReplyTo
 		? FullReplyTo{ _kbReplyTo->fullId() }
-		: (_peer && _peer->forum() && !_peer->isBot())
-		? FullReplyTo{ .topicRootId = Data::ForumTopic::kGeneralId }
-		: FullReplyTo();
+		: EmptyReplyTo(_peer);
 }
 
 SuggestOptions HistoryWidget::suggestOptions(

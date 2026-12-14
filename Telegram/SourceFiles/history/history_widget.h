@@ -468,7 +468,8 @@ private:
 	void messageDataReceived(not_null<PeerData*> peer, MsgId msgId);
 
 	[[nodiscard]] Api::SendAction prepareSendAction(
-		Api::SendOptions options);
+		Api::SendOptions options,
+		std::optional<FullReplyTo> reply = std::nullopt);
 	void sendTextWithTags(
 		TextWithTags textWithTags,
 		bool useWebPageDraft,
@@ -552,7 +553,6 @@ private:
 		Ui::PreparedList &&list,
 		const QString &insertTextOnCancel = QString());
 	bool showSendingFilesError(const Ui::PreparedList &list) const;
-	bool showSendingFilesError(const Ui::PreparedBundle &bundle) const;
 
 	bool showSendMessageError(
 		const TextWithTags &textWithTags,
@@ -568,7 +568,8 @@ private:
 
 	void sendingFilesConfirmed(
 		std::shared_ptr<Ui::PreparedBundle> bundle,
-		Api::SendOptions options);
+		Api::SendOptions options,
+		FullReplyTo reply);
 
 	void sendBotCommand(
 		const Bot::SendCommandRequest &request,
