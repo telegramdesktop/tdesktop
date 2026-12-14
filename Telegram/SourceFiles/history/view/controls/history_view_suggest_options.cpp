@@ -646,6 +646,10 @@ void ChooseSuggestPriceBox(
 	}
 
 	state->save = [=] {
+		if (!args.bar.null() && !args.bar.get()) {
+			box->closeBox();
+			return;
+		}
 		const auto ton = uint32(state->ton.current() ? 1 : 0);
 		const auto price = state->computePrice();
 		if (!price) {
@@ -901,10 +905,13 @@ void SuggestOptionsBar::paintLines(
 
 void SuggestOptionsBar::edit() {
 	const auto weak = std::make_shared<base::weak_qptr<Ui::BoxContent>>();
+	const auto barWeak = base::make_weak(this);
 	const auto apply = [=](SuggestOptions values) {
-		_values = values;
-		updateTexts();
-		_updates.fire({});
+		if (const auto bar = barWeak.get()) {
+			bar->_values = values;
+			bar->updateTexts();
+			bar->_updates.fire({});
+		}
 		if (const auto strong = weak->get()) {
 			strong->closeBox();
 		}
@@ -914,6 +921,7 @@ void SuggestOptionsBar::edit() {
 		.done = apply,
 		.value = _values,
 		.mode = _mode,
+		.bar = barWeak,
 	}));
 }
 

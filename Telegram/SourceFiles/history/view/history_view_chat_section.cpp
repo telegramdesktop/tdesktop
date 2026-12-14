@@ -4871,6 +4871,17 @@ bool ChatWidget::contentOverlapped(const QRect &globalRect) {
 	return _composeControls->overlaps(globalRect);
 }
 
+QRect ChatWidget::suggestOptionsBarRect() const {
+	if (!_suggestOptions || _bottom->isButtonActive()) {
+		return QRect();
+	}
+	return QRect(
+		0,
+		_composeControlsTop - st::historyReplyHeight,
+		width(),
+		st::historyReplyHeight);
+}
+
 void ChatWidget::paintEvent(QPaintEvent *e) {
 	if (animatingShow()) {
 		SectionWidget::paintEvent(e);
@@ -4884,21 +4895,29 @@ void ChatWidget::paintEvent(QPaintEvent *e) {
 		QRect(0, aboveHeight, width(), height() - aboveHeight));
 	SectionWidget::PaintBackground(controller(), _theme.get(), this, bg);
 
-	if (_suggestOptions && !_bottom->isButtonActive()) {
+	const auto bar = suggestOptionsBarRect();
+	if (!bar.isEmpty()) {
 		auto p = QPainter(this);
-		const auto backy = _composeControlsTop
-			- st::historyReplyHeight;
-		const auto backh = st::historyReplyHeight;
-		p.fillRect(
-			myrtlrect(0, backy, width(), backh),
-			st::historyReplyBg);
-		_suggestOptions->paintIcon(p, 0, backy, width());
+		p.fillRect(myrtlrect(bar), st::historyReplyBg);
+		_suggestOptions->paintIcon(p, bar.x(), bar.y(), width());
 		_suggestOptions->paintLines(
 			p,
-			st::historyReplySkip,
-			backy,
+			bar.x() + st::historyReplySkip,
+			bar.y(),
 			width());
-		_suggestOptions->paintBar(p, 0, backy, width());
+		_suggestOptions->paintBar(p, bar.x(), bar.y(), width());
+	}
+}
+
+void ChatWidget::mousePressEvent(QMouseEvent *e) {
+	if (suggestOptionsBarRect().contains(e->pos())
+		&& !animatingShow()
+		&& !_composeControls->isEditingMessage()
+		&& (e->button() == Qt::LeftButton)
+		&& !childAt(e->pos())) {
+		_suggestOptions->edit();
+	} else {
+		SectionWidget::mousePressEvent(e);
 	}
 }
 

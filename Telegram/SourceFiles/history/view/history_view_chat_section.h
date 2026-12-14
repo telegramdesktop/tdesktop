@@ -290,6 +290,7 @@ private:
 
 	void resizeEvent(QResizeEvent *e) override;
 	void paintEvent(QPaintEvent *e) override;
+	void mousePressEvent(QMouseEvent *e) override;
 	[[nodiscard]] bool contentOverlapped(const QRect &globalRect) override;
 
 	void showAnimatedHook(
@@ -431,6 +432,7 @@ private:
 		SuggestOptions suggest,
 		SuggestMode suggestMode);
 	bool cancelSuggestPost();
+	[[nodiscard]] QRect suggestOptionsBarRect() const;
 	[[nodiscard]] bool realReplyOrEditActive() const;
 	[[nodiscard]] FullMsgId keyboardSourceId() const;
 	[[nodiscard]] HistoryItem *keyboardSourceItem() const;
