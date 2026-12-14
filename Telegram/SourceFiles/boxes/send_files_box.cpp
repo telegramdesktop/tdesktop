@@ -915,7 +915,8 @@ void SendFilesBox::enqueueNextPrepare() {
 	auto file = std::move(_list.filesToProcess.front());
 	_list.filesToProcess.pop_front();
 	const auto weak = base::make_weak(this);
-	_preparing = true;
+	_preparing.emplace(file.path);
+	_preparing->size = file.size;
 	const auto sideLimit = PhotoSideLimit(_sendWay.current().sendLargePhotos());
 	crl::async([weak, sideLimit, file = std::move(file)]() mutable {
 		Storage::PrepareDetails(file, st::sendMediaPreviewSize, sideLimit);
@@ -2665,15 +2666,17 @@ bool SendFilesBox::addFiles(Ui::PreparedList list) {
 void SendFilesBox::addPreparedAsyncFile(Ui::PreparedFile &&file) {
 	Expects(file.information != nullptr);
 
-	_preparing = false;
+	_preparing = std::nullopt;
 	const auto count = int(_list.files.size());
 	addFile(std::move(file));
 	enqueueNextPrepare();
 	if (_list.files.size() > count) {
 		refreshAllAfterChanges(count);
 	}
-	if (!_preparing && _whenReadySend) {
-		_whenReadySend();
+	if (_preparing) {
+		return;
+	} else if (const auto onstack = base::take(_whenReadySend)) {
+		onstack();
 	}
 }
 
@@ -2959,7 +2962,6 @@ void SendFilesBox::send(
 		return;
 	}
 
-	_confirmed = true;
 	if (_confirmedCallback) {
 		auto caption = fieldText();
 		if (!validateLength(caption.text)) {
@@ -2971,6 +2973,7 @@ void SendFilesBox::send(
 				return;
 			}
 		}
+		_confirmed = true;
 		const auto animated = (_limits & SendFilesAllow::Gifs)
 			|| (_limits & SendFilesAllow::Videos);
 		Storage::ApplyModifications(_list, animated);
@@ -3031,7 +3034,7 @@ void SendFilesBox::send(
 void SendFilesBox::stash() {
 	if (!_stashCallback || (_stashCheck && !_stashCheck())) {
 		return;
-	} else if (_preparing) {
+	} else if (_preparing && !Core::App().passcodeLocked()) {
 		_whenReadySend = [=] { stash(); };
 		return;
 	}
@@ -3040,22 +3043,28 @@ void SendFilesBox::stash() {
 	}
 	applyBlockChanges();
 
-	Assert(_list.filesToProcess.empty());
-
-	if ((int(_list.files.size()) > kStashFilesLimit)
+	const auto count = int(_list.files.size())
+		+ int(_list.filesToProcess.size())
+		+ (_preparing ? 1 : 0);
+	if ((count > kStashFilesLimit)
 		|| (_list.memoryUsage() > kStashFilesMemoryLimit)) {
 		showToast(tr::lng_stash_files_limit(tr::now));
 		return;
 	}
+	if (_preparing) {
+		_list.filesToProcess.push_front(*base::take(_preparing));
+	}
 	const auto way = _sendWay.current();
 	_list.overrideSendImagesAsPhotos = way.sendImagesAsPhotos();
 	_stashed = true;
-	_stashCallback(SendFilesStashed{
+	const auto onstack = base::take(_stashCallback);
+	auto stashed = SendFilesStashed{
 		.list = std::move(_list),
 		.caption = _caption->getTextWithTags(),
 		.replyTo = _replyTo,
-	});
+	};
 	closeBox();
+	onstack(std::move(stashed));
 }
 
 void SendFilesBox::sendWithOptions(Api::SendOptions options) {

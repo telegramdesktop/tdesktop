@@ -161,6 +161,7 @@ public:
 		return _dismissedReplyId;
 	}
 	void sendWithOptions(Api::SendOptions options);
+	bool addFiles(Ui::PreparedList list);
 
 	[[nodiscard]] rpl::producer<TextWithTags> takeTextWithTagsRequests() const;
 
@@ -284,7 +285,6 @@ private:
 		not_null<const QMimeData*> data,
 		std::optional<bool> overrideSendImagesAsPhotos = std::nullopt);
 	void applySendImagesAsPhotosOverride(const Ui::PreparedList &list);
-	bool addFiles(Ui::PreparedList list);
 	void addFile(Ui::PreparedFile &&file);
 	void pushBlock(int from, int till);
 
@@ -381,7 +381,7 @@ private:
 	QPointer<Ui::VerticalLayout> _inner;
 	std::deque<Block> _blocks;
 	Fn<void()> _whenReadySend;
-	bool _preparing = false;
+	std::optional<Ui::PreparedFile> _preparing;
 
 	base::unique_qptr<Ui::PopupMenu> _menu;
 

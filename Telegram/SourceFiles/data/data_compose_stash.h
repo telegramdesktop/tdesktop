@@ -17,6 +17,8 @@ struct ComposeStash {
 	Draft draft;
 	ForwardDraft forward;
 	Ui::PreparedList files;
+	Ui::PreparedList pending;
+	std::unique_ptr<ComposeStash> older;
 
 	[[nodiscard]] bool hasFiles() const {
 		return !files.files.empty() || !files.filesToProcess.empty();

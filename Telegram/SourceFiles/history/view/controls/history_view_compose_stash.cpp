@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "boxes/send_files_box.h"
 #include "chat_helpers/compose/compose_show.h"
+#include "core/application.h"
 #include "data/data_changes.h"
 #include "data/data_chat_participant_status.h"
 #include "data/data_peer.h"
@@ -63,6 +64,19 @@ void FillStashMenu(
 		tr::lng_context_send_message(tr::now),
 		[=] { send({}); },
 		&st::menuIconSend);
+}
+
+void KeepOlder(
+		not_null<History*> history,
+		Data::DraftKey key,
+		std::unique_ptr<Data::ComposeStash> older) {
+	if (!older) {
+		return;
+	} else if (const auto stash = history->composeStash(key)) {
+		stash->older = std::move(older);
+	} else {
+		history->setComposeStash(key, std::move(older));
+	}
 }
 
 } // namespace
@@ -147,40 +161,50 @@ bool StashManager::exchange() {
 		history->setComposeStash(key, std::move(now));
 	}
 	if (taken) {
-		applyStash(std::move(*taken));
+		if (!applyStash(*taken)) {
+			keepFiles(*taken);
+		}
+		KeepOlder(history, key, std::move(taken->older));
 	}
 	updateButton();
 	return true;
 }
 
-void StashManager::applyStash(Data::ComposeStash &&stash) {
-	auto files = std::move(stash.files);
-	_data.apply(std::move(stash));
-	if (!files.files.empty() || !files.filesToProcess.empty()) {
-		_openedBox = _data.openFiles(files);
-		if (!_openedBox) {
-			keepFiles(std::move(files));
-		}
+bool StashManager::applyStash(Data::ComposeStash &stash) {
+	_data.apply({ .draft = stash.draft, .forward = stash.forward });
+	if (!stash.hasFiles()) {
+		return true;
 	}
+	_openedBox = _data.openFiles(stash.files);
+	if (!_openedBox) {
+		return false;
+	} else if (!stash.pending.filesToProcess.empty()) {
+		_openedBox->addFiles(std::move(stash.pending));
+	}
+	return true;
 }
 
-void StashManager::keepFiles(Ui::PreparedList &&files) {
+void StashManager::keepFiles(Data::ComposeStash &stash) {
 	const auto history = _data.history();
 	const auto key = history ? _data.key() : Data::DraftKey::None();
 	if (!key) {
 		return;
-	} else if (const auto stash = history->composeStash(key)) {
-		stash->files = std::move(files);
+	} else if (const auto existing = history->composeStash(key)) {
+		existing->files = std::move(stash.files);
+		existing->pending = std::move(stash.pending);
 	} else {
 		auto created = std::make_unique<Data::ComposeStash>();
-		created->files = std::move(files);
+		created->files = std::move(stash.files);
+		created->pending = std::move(stash.pending);
 		history->setComposeStash(key, std::move(created));
 	}
 }
 
 void StashManager::remove() {
-	if (const auto history = _data.history()) {
-		history->setComposeStash(_data.key(), nullptr);
+	if (const auto stash = current()) {
+		_data.history()->setComposeStash(
+			_data.key(),
+			std::move(stash->older));
 	}
 	updateButton();
 }
@@ -195,21 +219,29 @@ void StashManager::sendStashed(Api::SendOptions options) {
 	auto kept = _data.take();
 	auto taken = history->takeComposeStash(key);
 	_openedBox = nullptr;
-	applyStash(std::move(*taken));
+	if (!applyStash(*taken)) {
+		_data.take();
+		history->setComposeStash(key, std::move(taken));
+		if (kept) {
+			_data.apply(std::move(*kept));
+		}
+		updateButton();
+		return;
+	}
 	if (const auto box = _openedBox.data()) {
 		box->sendWithOptions(options);
 	} else {
 		_data.send(options);
 	}
-	if (kept) {
+	if (kept && _openedBox) {
+		history->setComposeStash(key, std::move(kept));
+	} else if (kept) {
 		if (auto unsent = _data.take()) {
-			if (const auto files = history->composeStash(key)) {
-				unsent->files = std::move(files->files);
-			}
 			history->setComposeStash(key, std::move(unsent));
 		}
 		_data.apply(std::move(*kept));
 	}
+	KeepOlder(history, key, std::move(taken->older));
 	updateButton();
 }
 
@@ -236,6 +268,7 @@ void StashManager::takeFromBox(SendFilesStashed &&stashed) {
 		_data.suggest(),
 		MessageCursor(length, length, Ui::kQFixedMax),
 		Data::WebPageDraft());
+	result->pending.filesToProcess = base::take(stashed.list.filesToProcess);
 	result->files = std::move(stashed.list);
 
 	const auto topicRootId = key.topicRootId();
@@ -248,15 +281,17 @@ void StashManager::takeFromBox(SendFilesStashed &&stashed) {
 	_data.session->api().saveCurrentDraftToCloud();
 	history->setComposeStash(key, std::move(result));
 
-	if (previous) {
-		const auto shared = std::shared_ptr<Data::ComposeStash>(
-			std::move(previous));
-		crl::on_main(this, [=] {
-			if (_data.allowed()) {
-				applyStash(std::move(*shared));
-			}
-		});
+	if (previous
+		&& applicable(*previous)
+		&& !_data.hasContent()
+		&& !Core::App().passcodeLocked()) {
+		if (applyStash(*previous)) {
+			previous = base::take(previous->older);
+		} else {
+			_data.take();
+		}
 	}
+	KeepOlder(history, key, std::move(previous));
 	updateButton();
 }
 

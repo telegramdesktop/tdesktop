@@ -72,8 +72,8 @@ private:
 	[[nodiscard]] Data::ComposeStash *current() const;
 	[[nodiscard]] bool applicable(const Data::ComposeStash &stash) const;
 	[[nodiscard]] bool checkApplicable(const Data::ComposeStash &stash) const;
-	void applyStash(Data::ComposeStash &&stash);
-	void keepFiles(Ui::PreparedList &&files);
+	[[nodiscard]] bool applyStash(Data::ComposeStash &stash);
+	void keepFiles(Data::ComposeStash &stash);
 	void remove();
 	void sendStashed(Api::SendOptions options);
 
