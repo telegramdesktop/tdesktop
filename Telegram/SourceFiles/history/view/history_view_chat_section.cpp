@@ -4693,10 +4693,26 @@ void ChatWidget::restoreState(not_null<ChatMemento*> memento) {
 		params.highlight = memento->highlight();
 		params.silentMissingMessage = memento->silentMissingMessage();
 		params.fromNews = memento->fromNews();
-		showAtPosition(Data::MessagePosition{
+		const auto position = Data::MessagePosition{
 			.fullId = ResolveHighlightId(_history, highlight),
 			.date = TimeId(0),
-		}, memento->originId(), params, memento->videoTimestamp());
+		};
+		const auto originId = memento->originId();
+		const auto videoTimestamp = memento->videoTimestamp();
+		const auto jump = [=] {
+			showAtPosition(position, originId, params, videoTimestamp);
+		};
+		const auto window = controller()->widget();
+		if (window->isHidden() && !window->positionInited()) {
+			// A new window gets its final layout only when it is shown.
+			_lastShownAt = position.fullId;
+			window->shownValue(
+			) | rpl::filter(
+				rpl::mappers::_1
+			) | rpl::take(1) | rpl::on_next(jump, lifetime());
+		} else {
+			jump();
+		}
 	}
 	if (memento->activateChooseForReport()) {
 		activateChooseForReport();
