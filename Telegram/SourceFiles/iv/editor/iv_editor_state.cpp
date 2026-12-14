@@ -991,7 +991,7 @@ ApplyResult State::applyActiveText(TextWithEntities text) {
 			DegradeBlockOnlyEntities(text);
 		}
 	}
-	return applyActiveTextWithLocalLimit(std::move(text));
+	return applyActiveTextUnchecked(std::move(text));
 }
 
 ApplyResult State::applyActiveTextUnchecked(TextWithEntities text) {
@@ -1037,26 +1037,6 @@ ApplyResult State::applyActiveTextUnchecked(TextWithEntities text) {
 		return ApplyResult::Changed;
 	}
 	return ApplyResult::Failed;
-}
-
-ApplyResult State::applyActiveTextWithLocalLimit(TextWithEntities text) {
-	const auto descriptor = textNode(_activeTextOrdinal);
-	if (!descriptor) {
-		return ApplyResult::Failed;
-	}
-	auto chunks = SplitFieldText(std::move(text));
-	if (chunks.size() <= 1) {
-		return applyActiveTextUnchecked(chunks.empty()
-			? TextWithEntities()
-			: std::move(chunks.front()));
-	}
-	auto first = chunks.front();
-	if (const auto result = applySplitParagraphText(
-			*descriptor,
-			std::move(chunks)); result != ApplyResult::Failed) {
-		return result;
-	}
-	return applyActiveTextUnchecked(std::move(first));
 }
 
 FieldMode State::activeFieldMode() const {
@@ -1133,10 +1113,6 @@ QString State::activePlaceholderText() const {
 ApplyResult State::applyActiveRawText(QString text) {
 	_lastLimitError = std::nullopt;
 	_lastPreparedMutationKind = PreparedMutationKind::None;
-	return applyActiveRawTextWithLocalLimit(std::move(text));
-}
-
-ApplyResult State::applyActiveRawTextUnchecked(QString text) {
 	const auto descriptor = textNode(_activeTextOrdinal);
 	if (!descriptor) {
 		return ApplyResult::Failed;
@@ -1180,13 +1156,6 @@ ApplyResult State::applyActiveRawTextUnchecked(QString text) {
 		return ApplyResult::Changed;
 	}
 	return ApplyResult::Failed;
-}
-
-ApplyResult State::applyActiveRawTextWithLocalLimit(QString text) {
-	auto chunks = SplitFieldText(MakeText(std::move(text)));
-	return applyActiveRawTextUnchecked(chunks.empty()
-		? QString()
-		: std::move(chunks.front().text));
 }
 
 State::ApplyResult State::applyFormattingToTextSpans(
@@ -1843,109 +1812,6 @@ bool State::setGroupedMediaIntent(
 			.result = true,
 		};
 	});
-}
-
-ApplyResult State::applySplitParagraphText(
-		const TextNodeDescriptor &descriptor,
-		std::vector<TextWithEntities> chunks) {
-	if (chunks.empty()) {
-		return applyActiveTextUnchecked(TextWithEntities());
-	}
-	const auto makeParagraph = [&](TextWithEntities text) {
-		auto paragraph = MakeParagraphBlock();
-		paragraph.text.text = std::move(text);
-		return paragraph;
-	};
-	const auto focus = [&](LeafPath leaf) {
-		rebuild();
-		if (!activateRebuiltLeaf(leaf)) {
-			ensureActiveTextOrdinal();
-		}
-	};
-	if (descriptor.leaf.kind == LeafKind::BlockText) {
-		const auto path = descriptor.leaf.block;
-		if (auto owner = block(path)) {
-			if (owner->kind == BlockKind::Paragraph) {
-				auto container = blockContainer(path.container);
-				if (!container
-					|| path.index < 0
-					|| path.index >= int(container->size())) {
-					return ApplyResult::Failed;
-				}
-				clearTemporaryDownParagraph();
-				owner->text.text = std::move(chunks.front());
-				auto blocks = std::vector<Block>();
-				blocks.reserve(chunks.size() - 1);
-				for (auto i = 1; i != int(chunks.size()); ++i) {
-					blocks.push_back(makeParagraph(std::move(chunks[i])));
-				}
-				container->insert(
-					container->begin() + path.index + 1,
-					std::make_move_iterator(blocks.begin()),
-					std::make_move_iterator(blocks.end()));
-				focus(descriptor.leaf);
-				return ApplyResult::Changed;
-			} else if (owner->kind == BlockKind::Quote && !owner->pullquote) {
-				clearTemporaryDownParagraph();
-				auto firstText = std::move(owner->text);
-				firstText.text = std::move(chunks.front());
-				auto blocks = std::vector<Block>();
-				blocks.reserve(chunks.size());
-				auto first = MakeParagraphBlock();
-				first.text = std::move(firstText);
-				blocks.push_back(std::move(first));
-				for (auto i = 1; i != int(chunks.size()); ++i) {
-					blocks.push_back(makeParagraph(std::move(chunks[i])));
-				}
-				owner->text = RichText();
-				owner->blocks.insert(
-					owner->blocks.begin(),
-					std::make_move_iterator(blocks.begin()),
-					std::make_move_iterator(blocks.end()));
-				focus({
-					.kind = LeafKind::BlockText,
-					.block = {
-						.container = BlockChildrenContainer(path),
-						.index = 0,
-					},
-				});
-				return ApplyResult::Changed;
-			}
-		}
-	} else if (descriptor.leaf.kind == LeafKind::ListItemText) {
-		const auto path = descriptor.leaf.block;
-		if (auto item = listItem(path, descriptor.leaf.listItemIndex)) {
-			clearTemporaryDownParagraph();
-			auto firstText = std::move(item->text);
-			firstText.text = std::move(chunks.front());
-			auto blocks = std::vector<Block>();
-			blocks.reserve(chunks.size());
-			auto first = MakeParagraphBlock();
-			first.anchorId = std::move(item->anchorId);
-			first.text = std::move(firstText);
-			blocks.push_back(std::move(first));
-			for (auto i = 1; i != int(chunks.size()); ++i) {
-				blocks.push_back(makeParagraph(std::move(chunks[i])));
-			}
-			item->anchorId.clear();
-			item->text = RichText();
-			item->blocks.insert(
-				item->blocks.begin(),
-				std::make_move_iterator(blocks.begin()),
-				std::make_move_iterator(blocks.end()));
-			focus({
-				.kind = LeafKind::BlockText,
-				.block = {
-					.container = ListItemChildrenContainer(
-						path,
-						descriptor.leaf.listItemIndex),
-					.index = 0,
-				},
-			});
-			return ApplyResult::Changed;
-		}
-	}
-	return ApplyResult::Failed;
 }
 
 std::optional<RichMessageLimitError> State::lastLimitError() const {

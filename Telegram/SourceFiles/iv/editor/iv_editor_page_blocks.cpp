@@ -70,6 +70,72 @@ bool DegradeEditModeButton(HistoryMessageMarkupButton &button) {
 	return true;
 }
 
+[[nodiscard]] std::vector<Block> SplitToParagraphs(const RichText &text) {
+	if (text.text.text.size() <= kMaxRichTextNodeLength) {
+		return {};
+	}
+	auto result = std::vector<Block>();
+	for (auto &part : SplitFieldText(text.text)) {
+		result.push_back(MakeParagraphBlock());
+		result.back().text.text = std::move(part);
+	}
+	if (result.size() < 2
+		|| !RichTextHasVisibleText(result.front().text)
+		|| !RichTextHasVisibleText(result.back().text)) {
+		return {};
+	}
+	MergeRichTextAnchors(&result.front().text, text);
+	return result;
+}
+
+[[nodiscard]] bool SplitTextToChildren(
+		RichText &text,
+		std::vector<Block> &children) {
+	auto parts = SplitToParagraphs(text);
+	if (parts.empty()) {
+		return false;
+	}
+	text = RichText();
+	children.insert(
+		children.begin(),
+		std::make_move_iterator(parts.begin()),
+		std::make_move_iterator(parts.end()));
+	return true;
+}
+
+[[nodiscard]] bool SplitLongTexts(std::vector<Block> &blocks) {
+	auto result = false;
+	for (auto i = 0; i != int(blocks.size()); ++i) {
+		auto &block = blocks[i];
+		result |= SplitLongTexts(block.blocks);
+		for (auto &item : block.listItems) {
+			result |= SplitLongTexts(item.blocks);
+			if (SplitTextToChildren(item.text, item.blocks)) {
+				item.blocks.front().anchorId = base::take(item.anchorId);
+				result = true;
+			}
+		}
+		if (block.kind == BlockKind::Quote
+			&& !block.pullquote
+			&& !block.collapsed) {
+			result |= SplitTextToChildren(block.text, block.blocks);
+		} else if (block.kind == BlockKind::Paragraph) {
+			auto parts = SplitToParagraphs(block.text);
+			if (parts.empty()) {
+				continue;
+			}
+			block.text = std::move(parts.front().text);
+			blocks.insert(
+				blocks.begin() + i + 1,
+				std::make_move_iterator(parts.begin() + 1),
+				std::make_move_iterator(parts.end()));
+			i += int(parts.size()) - 1;
+			result = true;
+		}
+	}
+	return result;
+}
+
 } // namespace
 
 [[nodiscard]] bool BlockCanOwnChildContainer(const Block &block) {
@@ -536,6 +602,16 @@ bool DegradeEditModeButtons(std::vector<RichPage::Block> &blocks) {
 		}
 	}
 	return result;
+}
+
+void SplitLongParagraphs(RichPage &page, const RichMessageLimits &limits) {
+	if (ValidateRichMessage(page, limits)) {
+		return;
+	}
+	auto copy = page;
+	if (SplitLongTexts(copy.blocks) && !ValidateRichMessage(copy, limits)) {
+		page = std::move(copy);
+	}
 }
 
 bool CanEditRichPage(const RichPage &page) {

@@ -172,15 +172,11 @@ using PreparedSelectionKind = Markdown::PreparedEditSelectionKind;
 [[nodiscard]] const std::vector<RichPage::Block> *BlockContainer(
 	const RichPage &page,
 	const StateBlockContainerPath &path);
-[[nodiscard]] const RichPage::Block *BlockFromPath(
-	const RichPage &page,
-	const StateBlockPath &path);
 [[nodiscard]] const RichPage::RichText *RichTextFromPath(
 	const RichPage &page,
 	const StateLeafPath &path);
 struct CommittedFieldSelectionCapture {
 	StateLeafPath leaf;
-	TextWithEntities text;
 	int anchorOffset = 0;
 	int cursorOffset = 0;
 };
@@ -203,71 +199,6 @@ void RemoveBlockLevelEntities(TextWithEntities *text) {
 	}
 }
 
-struct SplitCommittedFieldOffset {
-	int chunkIndex = -1;
-	int localOffset = 0;
-};
-
-[[nodiscard]] SplitCommittedFieldOffset SplitCommittedFieldOffsetAt(
-		const std::vector<TextWithEntities> &chunks,
-		int offset) {
-	auto consumed = 0;
-	for (auto i = 0, count = int(chunks.size()); i != count; ++i) {
-		const auto size = int(chunks[i].text.size());
-		if ((offset <= consumed + size) || (i + 1 == count)) {
-			return {
-				.chunkIndex = i,
-				.localOffset = std::clamp(offset - consumed, 0, size),
-			};
-		}
-		consumed += size;
-	}
-	return {};
-}
-
-[[nodiscard]] std::optional<StateLeafPath> SplitCommittedFieldLeafAt(
-		const RichPage &page,
-		const CommittedFieldSelectionCapture &capture,
-		int chunkIndex) {
-	if (chunkIndex < 0) {
-		return std::nullopt;
-	}
-	if (capture.leaf.kind == StateLeafKind::BlockText) {
-		const auto block = BlockFromPath(page, capture.leaf.block);
-		if (!block) {
-			return std::nullopt;
-		} else if (block->kind == RichPage::BlockKind::Paragraph) {
-			return StateLeafPath{
-				.kind = StateLeafKind::BlockText,
-				.block = {
-					.container = capture.leaf.block.container,
-					.index = capture.leaf.block.index + chunkIndex,
-				},
-			};
-		} else if (block->kind == RichPage::BlockKind::Quote
-			&& !block->pullquote) {
-			return StateLeafPath{
-				.kind = StateLeafKind::BlockText,
-				.block = {
-					.container = BlockChildrenContainer(capture.leaf.block),
-					.index = chunkIndex,
-				},
-			};
-		}
-	} else if (capture.leaf.kind == StateLeafKind::ListItemText) {
-		return StateLeafPath{
-			.kind = StateLeafKind::BlockText,
-			.block = {
-				.container = ListItemChildrenContainer(
-					capture.leaf.block,
-					capture.leaf.listItemIndex),
-				.index = chunkIndex,
-			},
-		};
-	}
-	return std::nullopt;
-}
-
 [[nodiscard]] auto CaptureCommittedFieldSelection(
 		const Ui::InputField &field,
 		const State &state,
@@ -288,7 +219,6 @@ struct SplitCommittedFieldOffset {
 	const auto length = int(text.text.size());
 	return std::make_optional(CommittedFieldSelectionCapture{
 		.leaf = *leaf,
-		.text = text,
 		.anchorOffset = std::clamp(
 			(widget.*richOffset)(text, cursor.anchor()),
 			0,
@@ -304,57 +234,23 @@ struct SplitCommittedFieldOffset {
 MapCommittedFieldSelectionAfterCommit(
 		const State &state,
 		const CommittedFieldSelectionCapture &capture) {
-	const auto fallback = [&](int anchor, int cursor)
-			-> std::optional<CommittedFieldSelectionRestore> {
-		const auto ordinal = state.activeTextOrdinal();
+	auto ordinal = state.textOrdinalForLeafPath(capture.leaf);
+	auto length = 0;
+	if (ordinal >= 0) {
+		const auto rich = RichTextFromPath(state.richPage(), capture.leaf);
+		length = rich ? int(rich->text.text.size()) : 0;
+	} else {
+		ordinal = state.activeTextOrdinal();
 		if (ordinal < 0 || ordinal >= state.textNodeCount()) {
 			return std::nullopt;
 		}
-		const auto length = state.activeTextLength();
-		return CommittedFieldSelectionRestore{
-			.ordinal = ordinal,
-			.anchorOffset = std::clamp(anchor, 0, length),
-			.cursorOffset = std::clamp(cursor, 0, length),
-		};
+		length = state.activeTextLength();
+	}
+	return CommittedFieldSelectionRestore{
+		.ordinal = ordinal,
+		.anchorOffset = std::clamp(capture.anchorOffset, 0, length),
+		.cursorOffset = std::clamp(capture.cursorOffset, 0, length),
 	};
-	const auto fullLength = int(capture.text.text.size());
-	const auto anchorOffset = std::clamp(capture.anchorOffset, 0, fullLength);
-	const auto cursorOffset = std::clamp(capture.cursorOffset, 0, fullLength);
-	auto chunks = SplitFieldText(capture.text);
-	if (chunks.size() <= 1) {
-		const auto ordinal = state.textOrdinalForLeafPath(capture.leaf);
-		if (ordinal >= 0) {
-			const auto rich = RichTextFromPath(state.richPage(), capture.leaf);
-			const auto length = rich ? int(rich->text.text.size()) : 0;
-			return CommittedFieldSelectionRestore{
-				.ordinal = ordinal,
-				.anchorOffset = std::clamp(anchorOffset, 0, length),
-				.cursorOffset = std::clamp(cursorOffset, 0, length),
-			};
-		}
-		return fallback(anchorOffset, cursorOffset);
-	}
-	const auto anchor = SplitCommittedFieldOffsetAt(chunks, anchorOffset);
-	const auto cursor = SplitCommittedFieldOffsetAt(chunks, cursorOffset);
-	if (anchor.chunkIndex >= 0
-		&& (anchor.chunkIndex == cursor.chunkIndex)) {
-		if (const auto leaf = SplitCommittedFieldLeafAt(
-				state.richPage(),
-				capture,
-				cursor.chunkIndex)) {
-			const auto ordinal = state.textOrdinalForLeafPath(*leaf);
-			const auto rich = RichTextFromPath(state.richPage(), *leaf);
-			if (ordinal >= 0 && rich) {
-				const auto length = int(rich->text.text.size());
-				return CommittedFieldSelectionRestore{
-					.ordinal = ordinal,
-					.anchorOffset = std::clamp(anchor.localOffset, 0, length),
-					.cursorOffset = std::clamp(cursor.localOffset, 0, length),
-				};
-			}
-		}
-	}
-	return fallback(anchorOffset, cursorOffset);
 }
 
 [[nodiscard]] const QString *ToolbarActionTag(ToolbarFormatAction action) {

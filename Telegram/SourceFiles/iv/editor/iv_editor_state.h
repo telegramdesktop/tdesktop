@@ -781,13 +781,6 @@ private:
 	[[nodiscard]] auto normalizeActiveListItemSurface()
 	-> std::optional<ActiveListItemSurface>;
 	[[nodiscard]] ApplyResult applyActiveTextUnchecked(TextWithEntities text);
-	[[nodiscard]] ApplyResult applyActiveRawTextUnchecked(QString text);
-	[[nodiscard]] ApplyResult applyActiveTextWithLocalLimit(
-		TextWithEntities text);
-	[[nodiscard]] ApplyResult applyActiveRawTextWithLocalLimit(QString text);
-	[[nodiscard]] ApplyResult applySplitParagraphText(
-		const TextNodeDescriptor &descriptor,
-		std::vector<TextWithEntities> chunks);
 	[[nodiscard]] bool leafMutationKeepsTextNodes(
 		const TextNodeDescriptor &descriptor) const;
 	[[nodiscard]] bool updatePreparedActiveLeaf(

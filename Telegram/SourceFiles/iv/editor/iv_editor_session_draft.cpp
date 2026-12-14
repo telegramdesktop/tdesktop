@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/editor/iv_editor_session_draft.h"
 
 #include "data/data_drafts.h"
+#include "iv/editor/iv_editor_page_blocks.h"
 #include "iv/editor/iv_editor_state.h"
 #include "iv/editor/iv_editor_widget.h"
 #include "iv/iv_rich_message_serializer.h"
@@ -53,6 +54,7 @@ std::optional<::Data::Draft> PrepareRichDraft(
 	if (!page) {
 		page = std::make_shared<RichPage>(state.richPage());
 	}
+	SplitLongParagraphs(*page, state.limits());
 	const auto serialized = SerializeInputRichMessage(
 		session,
 		*page,

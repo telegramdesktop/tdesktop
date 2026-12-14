@@ -53,6 +53,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_helpers.h"
 #include "iv/editor/iv_editor_box.h"
 #include "iv/editor/iv_editor_clipboard_import.h"
+#include "iv/editor/iv_editor_page_blocks.h"
 #include "iv/editor/iv_editor_session_draft.h"
 #include "iv/editor/iv_editor_state.h"
 #include "iv/editor/iv_editor_widget.h"
@@ -1111,12 +1112,12 @@ private:
 				_mode == Mode::Edit);
 			return false;
 		}
-		auto page = std::shared_ptr<const RichPage>(
-			std::make_shared<RichPage>(_state->richPage()));
+		const auto page = std::make_shared<RichPage>(_state->richPage());
 		if (const auto error = ValidateRichMessage(*page, _limits)) {
 			showRichMessageLimitToast(*error);
 			return false;
 		}
+		SplitLongParagraphs(*page, _limits);
 		if (welcomeTemplatesCompose() && welcomeTemplatesLimitReached()) {
 			showWelcomeTemplatesLimitToast();
 			return false;
@@ -1251,12 +1252,7 @@ private:
 		if (!_composeAction || !_composeThreadKey) {
 			return true;
 		}
-		if (!_closeDraftSaveActive
-			&& !_richDraftAutosaveTimer.isActive()
-			&& !_richDraftAutosaveRetryPending
-			&& !hasPendingPreparation()
-			&& !hasVisiblePendingAttachments()
-			&& !hasVisibleFailedAttachments()) {
+		if (!_closeDraftSaveActive && !hasUnsavedRichDraft()) {
 			cancelRichDraftAutosave();
 			return true;
 		}
@@ -2071,18 +2067,20 @@ private:
 	//
 	// Runs on passcode lock, account switch and application shutdown, so
 	// it must stay synchronous and must not start network requests on
-	// logout or shutdown: the current article state is captured into the
-	// in-memory cloud draft and mirrored to the local draft / input field,
-	// while the server save is only scheduled (on a passcode lock an unsaved
-	// rich edit is saved right away).
+	// logout or shutdown: an unsaved article state is captured into the
+	// in-memory cloud draft and its server save is only scheduled (on a
+	// passcode lock an unsaved rich edit is saved right away). The cloud
+	// draft is mirrored to the local draft / input field either way.
 	void forceClose() {
 		if (!_windowHost && !_backgroundHold) {
 			return;
 		}
 		const auto lockedEdit = _richDraftAutosaveTimer.isActive()
 			&& Core::App().passcodeLocked();
+		const auto hadUnsaved = hasUnsavedRichDraft();
 		cancelRichDraftAutosave();
 		cancelCloseWithDraftSave(_closeDraftSaveGeneration);
+		const auto unsaved = hadUnsaved || _richDraftAutosaveRetryPending;
 		if (detachedCompose()
 			&& _composeOptions.returnText
 			&& !_submittedPage
@@ -2093,7 +2091,7 @@ private:
 			&& _composeThreadKey
 			&& !_submittedPage
 			&& !_submitApiRequested;
-		if (sync && !hasPendingPreparation()) {
+		if (sync && unsaved && !hasPendingPreparation()) {
 			const auto committed = lockedEdit
 				&& (!_editor
 					|| (_editor->commitInlineField()
@@ -2130,6 +2128,8 @@ private:
 		_backgroundHold = nullptr;
 		if (sync) {
 			syncFieldWithCloudDraftAfterClose();
+		}
+		if (sync && unsaved) {
 			const auto history = _composeAction->history;
 			if (const auto thread = history->threadFor(
 					_composeThreadKey->draftKey.topicRootId(),
@@ -3570,6 +3570,7 @@ private:
 	}
 	void editorCreated(not_null<Widget*> editor);
 	void applyInitialPaste();
+	[[nodiscard]] bool hasUnsavedRichDraft();
 	void cancelRichDraftAutosave();
 	void restartRichDraftAutosave();
 	void handleRichDraftAutosave(Widget::AutosaveEvent event);
@@ -4428,6 +4429,14 @@ void ArticleSession::applyInitialPaste() {
 	if (!plain.blocks.empty()) {
 		_editor->insertPreparedBlocks(std::move(plain.blocks));
 	}
+}
+
+bool ArticleSession::hasUnsavedRichDraft() {
+	return _richDraftAutosaveTimer.isActive()
+		|| _richDraftAutosaveRetryPending
+		|| hasPendingPreparation()
+		|| hasVisiblePendingAttachments()
+		|| hasVisibleFailedAttachments();
 }
 
 void ArticleSession::cancelRichDraftAutosave() {
