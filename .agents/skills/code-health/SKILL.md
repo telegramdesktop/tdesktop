@@ -30,6 +30,7 @@ decisions:
 - `runs/<stamp>-<commit>/`: the scan's `report.md` and the run's
   `summary.md` and `proposals.md`, plus `harness.md` and `harness.json`;
 - `ignored.json`: findings the owner declined, with the reason and date;
+- `recorded.md`: follow-ups that task runs recorded instead of routing;
 - `audits.json`: audit results and suspended class and area pairs;
 - `surveys/<area>/<date>/` and `atlas/<stamp>-<commit>/`: drafts for the
   owner;
@@ -61,7 +62,8 @@ Once a day, from any checkout:
 2. Claim the day with `health-publish --message "Record code health scan of
    <commit>" --drop-on-conflict`. `dropped: true` means another checkout
    published today's scan first: stop without routing anything.
-3. Read the daily harness inventory and follow
+3. Collect the recorded follow-ups (below). Read the daily harness inventory
+   and follow
    [helper lifecycle review](references/harness-lifecycle.md); review retirement
    candidates at most once a week. Audit, survey when one is due, then write the summary and proposals
    (below) and route what the trust rules allow.
@@ -112,6 +114,32 @@ python3 .agents/skills/code-health/scripts/health.py worktree --remove <path>
 
 The first prints the path of a temporary detached checkout of the latest
 published scan's commit, with its `lib_*` submodules; remove it when done.
+
+## Recorded follow-ups
+
+`continue` makes tasks of only a part of what its reviews find. The rest
+stands in the discovery receipts under `## Recorded`. `recorded.md` gathers it
+by atlas area, one line per problem: `bug`, `improvement` or `choice`, what
+happens and how a user reaches it, the file and function, the source tasks and
+the date. Its first line, `Collected through: <ai-tdesktop commit>`, says where
+the next run continues.
+
+Once a day:
+
+- add the items of the receipts published since that commit, and join one that
+  describes a known problem to its line;
+- drop a line when the scanned code no longer has the problem, when a task
+  names it, or after 90 days without a user report or a crash dump of it;
+- put the new bugs, crashes first, and the new choices with their options into
+  the first block of the summary. The owner routes or declines them like
+  proposals. A declined line moves to `## Declined` with the reason and date
+  and is not recorded again.
+
+Many lines about one mechanism, five as a rough mark, are a sign that it needs
+a simpler design and not a patch for each. Propose that one design as Q4 or Q5,
+name the lines it closes, and aim at less code than before. It needs the
+owner's word like every Q4 and Q5. A survey prefers such an area and reads its
+lines first.
 
 ## Atlas (whole tree)
 
@@ -287,7 +315,8 @@ empty:
    run's proposals with their routing state. Link `harness.md` and name any
    blocked or deferred helper review; unavailable usage is not zero use.
 2. **Trends**: changes in the totals since the previous run and over 30 days,
-   the five areas with the highest agent cost, and progress of open
+   the follow-up tasks created per approved task over the last 7 days, by
+   generation, the five areas with the highest agent cost, and progress of open
    code-health tasks. Distinguish executable requests from raw findings,
    approved work awaiting source integration, excluded candidates and work
    awaiting tests or owner decisions. Report findings covered per batch,

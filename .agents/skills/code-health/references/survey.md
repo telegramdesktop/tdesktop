@@ -12,7 +12,8 @@ about to land.
    clones, layering, unused candidates, build reach, agent cost. Do not
    re-measure what it already reports.
 2. The previous survey and the current map, when present.
-3. The open ledger findings for the area (`ledger.json` in the state).
+3. The open ledger findings for the area (`ledger.json` in the state) and its
+   lines in `recorded.md`.
 4. The code at the scanned commit: every lens reads the checkout that
    `health.py worktree` prints, never the source checkout's working tree.
 

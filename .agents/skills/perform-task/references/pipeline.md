@@ -1317,7 +1317,10 @@ outage and hard-stop instead of pretending completion.
 
 When `Discovered: present`, preserve complete task blocks in `result.md`. The
 `continue` scheduler must route them through the same independent-testability
-planner into new unclaimed dated tasks before selecting more shared work.
+planner into new unclaimed dated tasks before selecting more shared work. What
+may become a task depends on the generation, so say in each block how a user
+reaches the problem, whether what happens now could be called desired behavior
+in any sense, and what the smallest fix would add.
 
 `Unverified:` records what this run **could not** prove, never what it merely did
 not get to. Before writing a non-`none` value, ask whether this checkout could

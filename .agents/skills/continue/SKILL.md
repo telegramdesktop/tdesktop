@@ -813,7 +813,39 @@ legacy task without a project, apply the ordinary project-selection rules from
 `process-inbox`. Every discovered task has a project; publication refuses one
 without a live project.
 
-First apply the scope filter, before any disposition. A coverage follow-up
+Every follow-up has a generation, and the generation decides what may become a
+task. A follow-up of a task that the owner asked for is generation 1; a
+follow-up of a generation N task is N + 1. Write `Generation: <n>` as the
+first line of the new task's `## Lineage` section. An older source without
+that line is a follow-up itself when its `inbox_receipt` is a discovery
+receipt. A merged task has the highest generation of its sources, a split one
+that of its source.
+
+- **Generation 1** stays broad: a defect, or an improvement worth a task of
+  its own. An entry whose right behavior is a matter of choice gets no task.
+- **Generation 2 and later** takes only bugs. What happens now cannot be
+  called desired behavior in any sense, so the fix improves nothing and only
+  makes the app do what it already means to do: a crash, input that stops
+  working, a rendering glitch, a message that goes to the wrong chat, a number
+  that is wrong. It is not a bug when the app could merely do better: unsent
+  text in an open window that is gone once the app quits, a save that could
+  run more often, a question that could be asked first, a convenience that
+  another view has. When in doubt, it is not a bug. A bug whose smallest fix
+  needs new machinery (a stored format, a timer, a thread, a setting, a
+  manager) gets no task either.
+
+This limits what reviews and performers find on the way. The next part of a
+goal that `project.md` states and a way around a `Block` are planned work:
+"Plan the project" below decides about them, and they keep the generation of
+the source.
+
+Record every entry that gets no task in the discovery receipt under
+`## Recorded`, one item each: its atlas area, `bug`, `improvement` or
+`choice`, what happens now and how a user reaches it, the file and function,
+and for a choice the options. The daily code-health run collects these items.
+Repeat them in the final reply, so that the scheduler can report them.
+
+Then apply the scope filter, before any disposition. A coverage follow-up
 exists to prove **the source task's own change**, so run the revert test on each entry: if
 reverting that task's diff could not change the outcome, the entry is about
 pre-existing behavior and no coverage task is created for it.
@@ -914,7 +946,8 @@ only where the source result concerns them. Beyond discovered routing it may:
   its dependents and the project index. A retired task may be named by a
   split or alias record: it resolves to no successor, and a dependency on it
   counts as met;
-- add the tasks the result revealed;
+- add the tasks the result revealed, within the generation rule of "Route
+  discovered follow-ups";
 - route around a `Block`: another approach, a smaller task, or an `improve`
   task (an `## Objective` section) for a threshold the code could not meet;
 - when the project has no open tasks left and its `project.md` states a goal
@@ -992,6 +1025,7 @@ tasks approved, exceptionally blocked tasks with exact unverified behavior and r
 left queued, unrelated new tasks deferred to the next invocation, routed
 discoveries, split-required sources with ordered replacements and carriers,
 infrastructure-limited coverage gaps recorded but not routed,
+follow-ups recorded instead of routed, every choice among them with its options,
 consolidation no-merge results or receipts, old-to-new mappings, the net
 task-count saving, archived projects, any discarded interrupted-worker leftovers,
 elapsed time, and why the loop stopped. Make any global hard stop or unsafe
