@@ -274,11 +274,11 @@ bool Chat::collectReadDeadlines(
 		bool outbound,
 		base::flat_map<int64, TimeId> &deadlines) {
 	const auto append = [&](const HistoryRecord &record) {
-		const auto waitsForOpen = outbound
-			? peerReportsOpen(record)
-			: countdownOnOpen(record);
-		if (record.payloadUnreadable || !waitsForOpen) {
-			deadlines.emplace(record.msgId, readAt + record.ttl);
+		if (const auto deadline = Ttl::ReadDeadline(
+				record,
+				readAt,
+				outbound)) {
+			deadlines.emplace(record.msgId, *deadline);
 		}
 	};
 	auto requests = std::vector<std::pair<

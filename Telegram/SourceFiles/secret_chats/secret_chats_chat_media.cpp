@@ -285,7 +285,7 @@ HistoryItem *Chat::createMaterializedMediaItem(const HistoryRecord &record) {
 		.date = record.date,
 		.viaBotName = record.viaBotName,
 		.groupedId = record.groupedId,
-		.mediaSpoiler = isCovered(record),
+		.mediaSpoiler = Ttl::Covered(record),
 	};
 	const auto history = this->history();
 	const auto captionText = !record.text.isEmpty()

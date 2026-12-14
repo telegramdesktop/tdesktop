@@ -23,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "secret_chats/secret_chats_rekey.h"
 #include "secret_chats/secret_chats_resend.h"
 #include "secret_chats/secret_chats_store.h"
+#include "secret_chats/secret_chats_ttl_core.h"
 #include "secret_scheme.h"
 #include "storage/details/storage_secret_chat_database.h"
 #include "storage/details/storage_secret_chat_records.h"
@@ -363,9 +364,6 @@ private:
 		TimeId date);
 	void showScreenshotMessage(int64 msgId, TimeId date);
 	void startDestroyCountdown(HistoryRecord &record, TimeId destroyAt);
-	[[nodiscard]] bool isCovered(const HistoryRecord &record) const;
-	[[nodiscard]] bool countdownOnOpen(const HistoryRecord &record) const;
-	[[nodiscard]] bool peerReportsOpen(const HistoryRecord &record) const;
 	void scrubRecordMedia(const HistoryRecord &record);
 	void eraseRecordAt(int index);
 	void dropRecordOfRemovedItem(int64 msgId);
@@ -386,7 +384,6 @@ private:
 	void ensurePayloadAt(int index);
 	void ensurePayloads(int from, int till);
 	void ensurePayloadsAt(const std::vector<int> &indexes);
-	[[nodiscard]] std::vector<int> expiredRecordIndexes(TimeId now);
 	void ensureExpiredMediaFile(int index);
 	void ensureExpiredMediaFiles(const std::vector<int> &indexes);
 	void applyPayloads(
@@ -484,10 +481,7 @@ private:
 	bool _materializing = false;
 	bool _replacingHistoryWindow = false;
 	base::Timer _ttlTimer;
-	TimeId _ttlRefusalRetryAt = 0;
-	int _ttlRefusalDelaySeconds = 0;
-	TimeId _ttlExpiredCursorDeadline = 0;
-	int64 _ttlExpiredCursorId = 0;
+	Ttl::Scheduler _ttlScheduler;
 	bool _scrubScheduled = false;
 	std::vector<PendingScrub> _pendingScrub;
 	bool _scrubbing = false;

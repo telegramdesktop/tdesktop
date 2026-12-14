@@ -65,15 +65,6 @@ using ChatHelpers::RecordEntities;
 
 constexpr auto kSeenRandomIdsLimit = 8192;
 constexpr auto kMaxInboundTextLength = 64 * 1024;
-constexpr auto kPeerReportsOpenMaxTtl = 60;
-
-constexpr auto kMinTtlCheckDelay = crl::time(1000);
-constexpr auto kMaxTtlCheckDelay = crl::time(24 * 60 * 60 * 1000);
-
-[[nodiscard]] crl::time TtlCheckDelay(TimeId destroyAt, TimeId now) {
-	const auto left = (crl::time(destroyAt) - crl::time(now)) * 1000;
-	return std::clamp(left, kMinTtlCheckDelay, kMaxTtlCheckDelay);
-}
 
 [[nodiscard]] MTPInputEncryptedFile InputEncryptedFile(
 		const OutboxFile &file) {
@@ -389,7 +380,7 @@ void Chat::dropRecordOfRemovedItem(int64 msgId) {
 	if (i != end(_history)
 		&& i->destroyAt > 0
 		&& ExpiredAt(i->destroyAt, base::unixtime::now())
-		&& base::unixtime::now() >= _ttlRefusalRetryAt) {
+		&& _ttlScheduler.canRetry(base::unixtime::now())) {
 		_ttlTimer.callOnce(0);
 	}
 }
@@ -838,13 +829,11 @@ bool Chat::sendServiceAction(
 }
 
 void Chat::setTTL(int32 ttl) {
-	if (_state.state != State::Ready || ttl < 0) {
+	const auto change = Ttl::Change(ttl);
+	if (_state.state != State::Ready || !change || _state.ttl == *change) {
 		return;
 	}
-	ttl = std::min(ttl, kMaxTtl);
-	if (_state.ttl == ttl) {
-		return;
-	}
+	ttl = *change;
 	const auto previous = std::exchange(_state.ttl, ttl);
 	auto record = HistoryRecord{
 		.msgId = ++_state.lastMsgId,
@@ -1419,7 +1408,7 @@ bool Chat::applyInboundMessage(
 		.msgId = _state.lastMsgId + 1,
 		.randomId = randomId,
 		.unread = true,
-		.ttl = std::clamp(ttl, 0, kMaxTtl),
+		.ttl = Ttl::ForMessage(ttl),
 		.date = message.date,
 		.text = text,
 		.entitiesTl = SerializeEntities(entities),
@@ -1453,7 +1442,8 @@ bool Chat::commitInboundAction(
 				.c_decryptedMessageActionSetMessageTTL();
 			ttl = data.vttl_seconds().v;
 		}
-		if (ttl < 0) {
+		const auto change = Ttl::Change(ttl);
+		if (!change) {
 			return commitInbound(message, nullptr);
 		}
 		auto record = HistoryRecord{
@@ -1461,7 +1451,7 @@ bool Chat::commitInboundAction(
 			.randomId = randomId,
 			.ttlChange = ttlChange,
 			.screenshot = screenshot,
-			.ttl = std::min(ttl, kMaxTtl),
+			.ttl = *change,
 			.date = message.date,
 		};
 		return commitInbound(message, &record);
@@ -1736,7 +1726,7 @@ void Chat::addLocalFileItem(
 		.replyTo = replyTo,
 		.date = record.date,
 		.groupedId = record.groupedId,
-		.mediaSpoiler = isCovered(record),
+		.mediaSpoiler = Ttl::Covered(record),
 	};
 	if (preview.document) {
 		history()->addNewLocalMessage(
@@ -1777,42 +1767,26 @@ void Chat::refreshWindowReplies() {
 void Chat::scheduleTtlCheck() {
 	const auto now = base::unixtime::now();
 	auto &local = session().local();
-	auto nearest = local.nextSecretChatDeadline(id(), 0);
-	if (nearest && ExpiredAt(*nearest, now)) {
-		const auto expiredIds = local.expiredSecretChatMessageIds(
-			id(),
-			now,
-			1,
-			TimeId(0),
-			int64(0));
-		if (expiredIds && expiredIds->empty()) {
-			nearest = local.nextSecretChatDeadline(id(), now);
-		}
-	}
-	if (!nearest) {
-		nearest = TimeId(0);
-		for (const auto &record : _history) {
-			if (record.destroyAt > 0
-				&& (!*nearest
-					|| record.destroyAt < *nearest)) {
-				nearest = record.destroyAt;
-			}
-		}
-	}
-	if (!*nearest) {
-		_ttlRefusalRetryAt = 0;
-		_ttlRefusalDelaySeconds = 0;
+	const auto delay = _ttlScheduler.nextCheck(
+		now,
+		_history,
+		[&](TimeId after) {
+			return local.nextSecretChatDeadline(id(), after);
+		},
+		[&] {
+			const auto expired = local.expiredSecretChatMessageIds(
+				id(),
+				now,
+				1,
+				TimeId(0),
+				int64(0));
+			return expired && expired->empty();
+		});
+	if (delay) {
+		_ttlTimer.callOnce(*delay);
+	} else {
 		_ttlTimer.cancel();
-		return;
 	}
-	auto delay = TtlCheckDelay(*nearest, now);
-	if (_ttlRefusalRetryAt > now
-		&& ExpiredAt(*nearest, now)) {
-		delay = std::max(delay, crl::time((_ttlRefusalRetryAt - now) * 1000));
-	} else if (_ttlRefusalRetryAt) {
-		_ttlRefusalRetryAt = 0;
-	}
-	_ttlTimer.callOnce(delay);
 }
 
 void Chat::applyHistoryCounts() {
@@ -2016,26 +1990,6 @@ void Chat::readHistoryTill(not_null<HistoryItem*> till) {
 	readUpToDate(till->date(), till->id);
 }
 
-bool Chat::isCovered(const HistoryRecord &record) const {
-	if (record.ttl <= 0 || record.mediaTl.isEmpty()) {
-		return false;
-	}
-	return CoveredMedia(record.mediaTl, record.ttl);
-}
-
-bool Chat::countdownOnOpen(const HistoryRecord &record) const {
-	if (record.ttl <= 0 || record.mediaTl.isEmpty()) {
-		return false;
-	}
-	return CountdownOnOpen(record.mediaTl, record.ttl);
-}
-
-bool Chat::peerReportsOpen(const HistoryRecord &record) const {
-	return (record.ttl <= kPeerReportsOpenMaxTtl)
-		&& countdownOnOpen(
-		record);
-}
-
 void Chat::scrubRecordMedia(const HistoryRecord &record) {
 	auto &data = session().data();
 	const auto cache = data.secretChatCache(id());
@@ -2140,7 +2094,7 @@ bool Chat::mediaCovered(MsgId msgId) const {
 		return true;
 	}
 	const_cast<Chat*>(this)->ensurePayloadAt(index);
-	return isCovered(record);
+	return Ttl::Covered(record);
 }
 
 int32 Chat::mediaTtl(MsgId msgId) const {
@@ -2157,16 +2111,12 @@ bool Chat::openTimedMedia(MsgId msgId) {
 		return false;
 	}
 	const auto i = &_history[index];
-	if (i->out || i->ttl <= 0 || i->destroyAt) {
-		return true;
+	switch (Ttl::OnOpen(*i, [&] { ensurePayloadAt(index); })) {
+	case Ttl::Open::Allow: return true;
+	case Ttl::Open::Deny: return false;
+	case Ttl::Open::Start: break;
 	}
-	ensurePayloadAt(index);
-	if (!i->payloadLoaded || i->payloadUnreadable) {
-		return false;
-	} else if (i->mediaTl.isEmpty()) {
-		return true;
-	}
-	const auto deadline = base::unixtime::now() + i->ttl;
+	const auto deadline = Ttl::Deadline(*i, base::unixtime::now());
 	const auto write = [&] {
 		auto head = *i;
 		head.destroyAt = deadline;
@@ -2227,19 +2177,15 @@ bool Chat::commitContentRead(
 	auto deadlines = base::flat_map<int64, TimeId>();
 	for (const auto &target : randomIds) {
 		const auto eligible = [&](const HistoryRecord &record) {
-			return record.randomId == uint64(target.v)
-				&& record.out
-				&& !record.ttlChange
-				&& !record.screenshot;
+			return Ttl::ContentReadTarget(record, uint64(target.v));
 		};
-		constexpr auto kPageLimit = 1024;
 		auto last = std::numeric_limits<int64>::max();
 		while (true) {
 			const auto records = queryHeads({
 				.filter = HeadFilter::RandomId,
 				.last = last,
 				.randomId = uint64(target.v),
-				.limit = kPageLimit,
+				.limit = Ttl::kContentReadPage,
 				.newestFirst = true,
 			});
 			if (!records) {
@@ -2249,8 +2195,9 @@ bool Chat::commitContentRead(
 			}
 			const auto found = ranges::find_if(*records, eligible);
 			if (found != end(*records)) {
-				if (found->ttl > 0 && !found->destroyAt) {
-					deadlines.emplace(found->msgId, now + found->ttl);
+				if (Ttl::CanStart(*found)) {
+					const auto deadline = Ttl::Deadline(*found, now);
+					deadlines.emplace(found->msgId, deadline);
 					(void)cacheHead(*found);
 				}
 				break;
@@ -2290,14 +2237,13 @@ void Chat::readUpToDate(TimeId maxDate, MsgId tillId) {
 		const auto now = base::unixtime::now();
 		auto deadlines = base::flat_map<int64, TimeId>();
 		auto complete = true;
-		constexpr auto kPageLimit = 256;
 		auto first = int64(1);
 		while (true) {
 			auto heads = queryHeads({
 				.filter = HeadFilter::InboxTtl,
 				.first = first,
 				.last = newTill,
-				.limit = kPageLimit,
+				.limit = Ttl::kReadPage,
 			});
 			if (!heads) {
 				return;
@@ -2367,14 +2313,13 @@ void Chat::applyMessagesRead(TimeId maxDate, TimeId readAt) {
 		? latest->front().msgId : int64(0);
 	auto deadlines = base::flat_map<int64, TimeId>();
 	auto complete = latest.has_value();
-	constexpr auto kPageLimit = 256;
 	auto first = int64(1);
 	while (complete) {
 		auto candidates = queryHeads({
 			.filter = HeadFilter::OutboxTtl,
 			.first = first,
 			.maxDate = maxDate,
-			.limit = kPageLimit,
+			.limit = Ttl::kReadPage,
 		});
 		if (!candidates) {
 			complete = false;
@@ -2400,14 +2345,7 @@ void Chat::applyMessagesRead(TimeId maxDate, TimeId readAt) {
 		|| !session().local().secretChatTransaction([&] {
 		return writeDeadlines(deadlines) && _owner->saveState(state);
 	})) {
-		const auto schedule = _pendingReadReceipts.empty();
-		const auto i = _pendingReadReceipts.find(maxDate);
-		if (i == end(_pendingReadReceipts)) {
-			_pendingReadReceipts.emplace(maxDate, readAt);
-		} else {
-			i->second = std::min(i->second, readAt);
-		}
-		if (schedule) {
+		if (Ttl::DeferReceipt(_pendingReadReceipts, maxDate, readAt)) {
 			base::call_delayed(
 				1000,
 				[weak = base::make_weak(this)] {
