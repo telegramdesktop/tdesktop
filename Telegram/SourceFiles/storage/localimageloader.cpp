@@ -1038,6 +1038,29 @@ void FileLoadTask::process(ProcessArgs &&args) {
 		} else if (auto video = std::get_if<Ui::PreparedFileInformation::Video>(
 				&_information->media)) {
 			isVideo = true;
+			const auto from = video->modifications.from;
+			const auto till = Editor::CutTill(
+				video->modifications.till,
+				video->duration);
+			const auto cut = [&](crl::time time) {
+				return till
+					? (time < from || time >= till)
+					: (time >= 0 && time < from);
+			};
+			if (video->thumbnailPending || cut(video->thumbnailTime)) {
+				auto taken = crl::time(0);
+				auto frame = Media::Video::ExtractFrame(
+					_filepath,
+					_content,
+					video->modifications.cover,
+					video->thumbnail.size(),
+					till,
+					&taken);
+				if (!frame.isNull() && !cut(taken)) {
+					video->thumbnail = std::move(frame);
+					video->thumbnailTime = taken;
+				}
+			}
 			auto coverWidth = video->thumbnail.width();
 			auto coverHeight = video->thumbnail.height();
 			auto realSeconds = video->duration / 1000.;
@@ -1067,6 +1090,8 @@ void FileLoadTask::process(ProcessArgs &&args) {
 					{},
 					false);
 				source.bytes = _filepath.isEmpty() ? _content : QByteArray();
+				// Zero for a full length, a late track has pictures past it.
+				source.till = till;
 				const auto target = Media::Encode::TranscodedSize(
 					source,
 					video->thumbnail.size());
@@ -1077,28 +1102,9 @@ void FileLoadTask::process(ProcessArgs &&args) {
 					coverWidth = target.width();
 					coverHeight = target.height();
 					realSeconds = duration / 1000.;
-					const auto from = source.from;
-					const auto till = Editor::CutTill(
-						source.till,
-						video->duration);
-					const auto cut = [&](crl::time time) {
-						return till
-							? (time < from || time >= till)
-							: (time >= 0 && time < from);
-					};
 					if (cut(video->thumbnailTime)) {
-						video->thumbnail = Media::Video::ExtractFrame(
-							source.path,
-							source.bytes,
-							video->modifications.cover,
-							video->thumbnail.size(),
-							till,
-							&video->thumbnailTime);
-						if (video->thumbnail.isNull()
-							|| cut(video->thumbnailTime)) {
-							_result->filesize = -1;
-							return;
-						}
+						_result->filesize = -1;
+						return;
 					}
 					video->thumbnail = Editor::ImageModified(
 						base::take(video->thumbnail),

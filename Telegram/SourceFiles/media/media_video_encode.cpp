@@ -2252,6 +2252,13 @@ struct TranscodeAttempt {
 		? (till - from)
 		: ((totalDuration > from) ? (totalDuration - from) : crl::time(0));
 
+	// A left trim alone ends the sound where the pictures end.
+	const auto delay = (inVideoStream->duration > 0
+		&& inVideoStream->start_time > 0)
+		? PtsToTime(inVideoStream->start_time, inVideoStream->time_base)
+		: crl::time(0);
+	const auto soundTill = till ? till : (shownDuration + delay);
+
 	// Only the audio track changes, so the frames are remuxed untouched
 	// instead of being decoded and encoded again at a quality loss.
 	const auto videoCodecId = inVideoStream->codecpar->codec_id;
@@ -2772,7 +2779,7 @@ struct TranscodeAttempt {
 					const auto at = PtsToTime(
 						stamp,
 						inAudioStream->time_base);
-					if (at < from || (till && at >= till)) {
+					if (at < from || (soundTill && at >= soundTill)) {
 						continue;
 					}
 				} else if (roundVideo) {

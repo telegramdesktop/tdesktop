@@ -270,13 +270,15 @@ void OpenWithPreparedVideoFile(
 		const auto widened = was && (!till || till > was);
 		const auto resample = (video->modifications.cover != mods.cover)
 			|| (till && (time < 0 || time >= till))
-			|| (widened && (time < mods.cover || time >= was));
+			|| (widened && (time < mods.cover || time >= was))
+			|| (video->thumbnailPending && was != till);
 		video->modifications = mods;
 		if (!resample) {
 			Storage::UpdateVideoDetails(*file, previewWidth, sideLimit);
 			doneCallback(true);
 			return;
 		}
+		video->thumbnailPending = true;
 		const auto kept = video->thumbnail;
 		const auto done = crl::guard(
 			parent,
@@ -290,12 +292,12 @@ void OpenWithPreparedVideoFile(
 					return;
 				}
 				const auto file = lookupFile();
-				// A frame before the cover is wrong once its cut is undone.
-				if (taken >= mods.cover
-					|| video->modifications.till <= mods.till) {
+				if (video->modifications.cover == mods.cover
+					&& video->modifications.till == mods.till) {
 					if (!frame.isNull()) {
 						video->thumbnail = std::move(frame);
 						video->thumbnailTime = taken;
+						video->thumbnailPending = false;
 					}
 					Storage::ApplyVideoDetails(
 						*file,
