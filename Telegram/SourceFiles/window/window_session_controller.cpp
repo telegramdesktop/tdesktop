@@ -4238,28 +4238,32 @@ Ui::ChatThemeBackgroundData SessionController::backgroundData(
 void SessionController::openPeerStory(
 		not_null<PeerData*> peer,
 		StoryId storyId,
-		Data::StoriesContext context) {
+		Data::StoriesContext context,
+		bool onlyLive) {
 	using namespace Media::View;
 	using namespace Data;
 
 	invalidate_weak_ptrs(&_storyOpenGuard);
 	auto &stories = session().data().stories();
-	const auto from = stories.lookup({ peer->id, storyId });
-	if (from && (*from)->call()) {
-		const auto id = (*from)->fullId();
+	const auto id = FullStoryId{ peer->id, storyId };
+	const auto from = stories.lookup(id);
+	if (!from && from.error() == NoStory::Unknown) {
+		const auto done = crl::guard(&_storyOpenGuard, [=] {
+			openPeerStory(peer, storyId, context, onlyLive);
+		});
+		stories.resolve(id, done);
+	} else if (onlyLive || (from && (*from)->call())) {
 		// Built inside a timer handler, a live viewer stalls call audio.
 		InvokeQueued(widget(), crl::guard(&_storyOpenGuard, [=] {
-			if (const auto story = session().data().stories().lookup(id)) {
+			const auto story = session().data().stories().lookup(id);
+			if (onlyLive && (!story || !(*story)->call())) {
+				showToast(tr::lng_stories_live_finished(tr::now));
+			} else if (story) {
 				window().openInMediaView(OpenRequest(this, *story, context));
 			}
 		}));
 	} else if (from) {
 		window().openInMediaView(OpenRequest(this, *from, context));
-	} else if (from.error() == Data::NoStory::Unknown) {
-		const auto done = crl::guard(&_storyOpenGuard, [=] {
-			openPeerStory(peer, storyId, context);
-		});
-		stories.resolve({ peer->id, storyId }, done);
 	}
 }
 
@@ -4274,19 +4278,29 @@ void SessionController::openPeerStories(
 	invalidate_weak_ptrs(&_storyOpenGuard);
 	auto &stories = session().data().stories();
 	if (const auto source = stories.source(peerId)) {
-		if (const auto idDates = source->toOpen()) {
-			if (onlyLive && !idDates.videoStream) {
+		auto storyId = StoryId();
+		if (onlyLive) {
+			const auto reversed = ranges::views::reverse(source->ids);
+			const auto live = ranges::find(
+				reversed,
+				true,
+				&StoryIdDates::videoStream);
+			if (live == reversed.end()) {
 				showToast(tr::lng_stories_live_finished(tr::now));
 				return;
 			}
+			storyId = live->id;
+		} else {
+			storyId = source->toOpen().id;
+		}
+		if (storyId) {
 			openPeerStory(
 				source->peer,
-				idDates.id,
+				storyId,
 				(list
 					? StoriesContext{ *list }
-					: StoriesContext{ StoriesContextPeer() }));
-		} else if (onlyLive) {
-			showToast(tr::lng_stories_live_finished(tr::now));
+					: StoriesContext{ StoriesContextPeer() }),
+				onlyLive);
 		}
 	} else if (afterReload) {
 		if (onlyLive) {

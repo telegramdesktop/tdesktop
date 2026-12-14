@@ -677,6 +677,7 @@ StoryIdDates Stories::parseAndApply(
 			data.vid().v,
 			data.vdate().v,
 			data.vexpire_date().v,
+			data.is_live(),
 		};
 	}, [&](const MTPDstoryItemDeleted &data) {
 		applyDeleted(peer, data.vid().v);
@@ -1267,19 +1268,21 @@ void Stories::markAsRead(FullStoryId id, bool viewed) {
 		return;
 	}
 	const auto story = *maybeStory;
-	if (story->expired() && story->inProfile()) {
+	const auto expired = story->expired();
+	if (expired && story->inProfile()) {
 		_incrementViewsPending[id.peer].emplace(id.story);
 		if (!_incrementViewsTimer.isActive()) {
 			_incrementViewsTimer.callOnce(kIncrementViewsDelay);
 		}
 	}
-	if (!bumpReadTill(id.peer, id.story)) {
+	if (!bumpReadTill(id.peer, id.story)
+		|| (expired && !_all.contains(id.peer))) {
 		return;
 	}
 	if (!_markReadPending.contains(id.peer)) {
 		sendMarkAsReadRequests();
 	}
-	_markReadPending.emplace(id.peer);
+	_markReadPending[id.peer] = id.story;
 	_markReadTimer.callOnce(kMarkAsReadDelay);
 }
 
@@ -1310,7 +1313,8 @@ bool Stories::bumpReadTill(PeerId peerId, StoryId maxReadTill) {
 			_owner->refreshStoryItemViews({ peerId, id });
 		}
 	});
-	if (till < maxReadTill) {
+	const auto bumped = (till < maxReadTill);
+	if (bumped) {
 		const auto from = till;
 		till = maxReadTill;
 		updatePeerStoriesState(_owner->peer(peerId));
@@ -1328,7 +1332,9 @@ bool Stories::bumpReadTill(PeerId peerId, StoryId maxReadTill) {
 		}
 	}
 	const auto i = _all.find(peerId);
-	if (i == end(_all) || i->second.readTill >= maxReadTill) {
+	if (i == end(_all)) {
+		return bumped;
+	} else if (i->second.readTill >= maxReadTill) {
 		return false;
 	}
 	const auto wasUnreadCount = i->second.unreadCount();
@@ -1469,15 +1475,12 @@ void Stories::checkQuitPreventFinished() {
 void Stories::sendMarkAsReadRequests() {
 	_markReadTimer.cancel();
 	for (auto i = begin(_markReadPending); i != end(_markReadPending);) {
-		const auto peerId = *i;
+		const auto [peerId, tillId] = *i;
 		if (_markReadRequests.contains(peerId)) {
 			++i;
 			continue;
 		}
-		const auto j = _all.find(peerId);
-		if (j != end(_all)) {
-			sendMarkAsReadRequest(j->second.peer, j->second.readTill);
-		}
+		sendMarkAsReadRequest(_owner->peer(peerId), tillId);
 		i = _markReadPending.erase(i);
 	}
 }
@@ -2532,11 +2535,18 @@ void Stories::updatePeerStoriesState(
 			? j->second
 			: RecentState();
 	};
+	const auto running = [&](const StoryIdDates &newest) {
+		if (!newest.videoStream) {
+			return false;
+		}
+		const auto story = lookup({ peer->id, newest.id });
+		return story && (*story)->call();
+	};
 	const auto i = _all.find(peer->id);
 	const auto recent = (i != end(_all))
 		? RecentState{
 			(i->second.ids.empty() ? 0 : i->second.ids.back().id),
-			(!i->second.ids.empty() && i->second.ids.back().videoStream),
+			(!i->second.ids.empty() && running(i->second.ids.back())),
 		}
 		: pendingRecentState();
 	peer->setStoriesState(recent.hasVideoStream

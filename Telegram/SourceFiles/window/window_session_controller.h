@@ -719,7 +719,8 @@ public:
 	void openPeerStory(
 		not_null<PeerData*> peer,
 		StoryId storyId,
-		Data::StoriesContext context);
+		Data::StoriesContext context,
+		bool onlyLive = false);
 	void openPeerStories(
 		PeerId peerId,
 		std::optional<Data::StorySourcesList> list = std::nullopt,

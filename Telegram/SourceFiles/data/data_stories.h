@@ -452,7 +452,7 @@ private:
 	std::unordered_map<PeerId, Albums> _albums;
 	rpl::event_stream<StoryAlbumIdsKey> _albumIdsChanged;
 
-	base::flat_set<PeerId> _markReadPending;
+	base::flat_map<PeerId, StoryId> _markReadPending;
 	base::Timer _markReadTimer;
 	base::flat_set<PeerId> _markReadRequests;
 	base::flat_map<
