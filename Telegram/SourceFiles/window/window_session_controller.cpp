@@ -463,7 +463,9 @@ void SessionNavigation::showPeerByLink(const PeerByLinkInfo &info) {
 				if (info.startAutoSubmit) {
 					peer->session().api().blockedPeers().unblock(
 						peer,
-						[=](bool) { showPeerByLinkResolved(peer, info); },
+						crl::guard(this, [=](bool) {
+							showPeerByLinkResolved(peer, info);
+						}),
 						true);
 				} else if (const auto channel = info.joinChannel
 						? peer->asChannel()
