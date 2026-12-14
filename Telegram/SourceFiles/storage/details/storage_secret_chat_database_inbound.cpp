@@ -109,10 +109,7 @@ auto SecretChatDatabase::deferredInbound(quint64 chat, int limit) const
 		}
 		result.push_back({
 			tdesktop_sqlite3_column_int64(rows.get(), 0),
-			QByteArray(
-				static_cast<const char*>(
-				tdesktop_sqlite3_column_blob(rows.get(), 1)),
-				tdesktop_sqlite3_column_bytes(rows.get(), 1)),
+			sql::Blob(rows, 1),
 		});
 	}
 }

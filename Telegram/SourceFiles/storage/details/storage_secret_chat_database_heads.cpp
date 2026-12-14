@@ -2,15 +2,14 @@
 
 #include "secret_chats/secret_chats_store.h"
 #include "storage/details/storage_secret_chat_database.h"
-#include "td_sqlcipher/sqlite3.h"
+#include "storage/details/storage_secret_chat_database_sql.h"
 
 namespace Storage::details {
 namespace {
 
 using Filter = SecretChatDatabase::HeadFilter;
 using HeadQuery = SecretChatDatabase::HeadQuery;
-using Statement = std::unique_ptr<tdesktop_sqlite3_stmt,
-	decltype(&tdesktop_sqlite3_finalize)>;
+using sql::Statement;
 
 constexpr auto kHeadPageLimit = 1024;
 
@@ -179,12 +178,9 @@ auto SecretChatDatabase::historyHeads(
 	auto step = tdesktop_sqlite3_step(stmt.get());
 	for (; step == SQLITE_ROW; step = tdesktop_sqlite3_step(stmt.get())) {
 		++_headRowsRead;
-		const auto blob = tdesktop_sqlite3_column_blob(stmt.get(), 1);
 		result.push_back({
 			tdesktop_sqlite3_column_int64(stmt.get(), 0),
-			QByteArray(
-				static_cast<const char*>(blob),
-				tdesktop_sqlite3_column_bytes(stmt.get(), 1)),
+			sql::Blob(stmt, 1),
 		});
 	}
 	return (step == SQLITE_DONE) ? std::make_optional(std::move(result))
