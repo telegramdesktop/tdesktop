@@ -585,18 +585,19 @@ class ArticleSession final
 	: public std::enable_shared_from_this<ArticleSession>
 	, public base::has_weak_ptr {
 public:
-	static void ShowCompose(
-		not_null<Main::Session*> session,
+	static std::shared_ptr<ChatHelpers::Show> ShowCompose(
 		not_null<PeerData*> peer,
 		Api::SendAction action,
 		SendMenu::Details sendMenuDetails,
-		TextWithTags fieldText,
-		Fn<void()> onMigrated,
 		ComposeBoxOptions options,
-		base::weak_ptr<Window::SessionController> controller) {
+		base::weak_ptr<Window::SessionController> controller,
+		std::shared_ptr<const RichPage> given,
+		TextWithTags fieldText = {},
+		Fn<void()> onMigrated = nullptr) {
 		const auto history = action.history;
+		const auto session = &history->session();
 		auto composeThreadKey = std::optional<ComposeThreadKey>();
-		auto page = std::make_shared<RichPage>();
+		auto page = std::make_shared<RichPage>(given ? *given : RichPage());
 		auto hasRichDraft = false;
 		if (options.scope == ComposeBoxOptions::Scope::Thread) {
 			const auto topicRootId = action.replyTo.topicRootId;
@@ -609,7 +610,7 @@ public:
 			if (const auto entry = LookupComposeThreadEntry(composeKey)) {
 				if (const auto existing = entry->articleSession.lock()) {
 					existing->focusWindow();
-					return;
+					return existing->_editorShow;
 				}
 			}
 			const auto cloudDraft = history->cloudDraft(
@@ -645,14 +646,27 @@ public:
 			Mode::Compose,
 			FullMsgId(peer->id, session->data().nextLocalMessageId()),
 			std::move(page),
-			std::move(action),
-			std::move(sendMenuDetails),
-			std::move(options),
+			action,
+			sendMenuDetails,
+			options,
 			std::nullopt,
 			std::move(composeThreadKey),
-			std::move(controller)));
+			controller));
+		if (!options.welcomeTemplates && articleSession->detachedCompose()) {
+			options.initialPaste = nullptr;
+			articleSession->_reopenRefused = [=](const auto &refused) {
+				return ShowCompose(
+					peer,
+					action,
+					sendMenuDetails,
+					options,
+					controller,
+					refused);
+			};
+		}
 		articleSession->_openedWithInput = openedWithInput;
 		articleSession->showWindow();
+		return articleSession->_editorShow;
 	}
 
 	static void ShowEdit(
@@ -1572,11 +1586,12 @@ private:
 				refreshAttachmentInput(attachment);
 			}
 		}
-		auto page = RichPage(*_submittedPage);
-		return patchSubmittedBlocks(page.blocks)
+		const auto page = std::make_shared<RichPage>(*_submittedPage);
+		_submittedPage = page;
+		return patchSubmittedBlocks(page->blocks)
 			? SerializeInputRichMessage(
 				_session,
-				page,
+				*page,
 				submittedSerializeMode())
 			: SerializeInputRichMessageResult();
 	}
@@ -1649,10 +1664,14 @@ private:
 					action.replyTo.monoforumPeerId);
 			}
 			dropDetachedReturnText();
+			if (!_attachments.empty()) {
+				item->setRichPage(_submittedPage);
+			}
 			_session->api().sendRichMessage(
 				item,
 				*richMessage.value,
-				std::move(action));
+				std::move(action),
+				_reopenRefused);
 			finishSubmittedWork();
 			return;
 		}
@@ -4318,6 +4337,7 @@ private:
 	std::optional<Api::SendAction> _composeAction;
 	const SendMenu::Details _sendMenuDetails;
 	ComposeBoxOptions _composeOptions;
+	ApiWrap::ReopenRefused _reopenRefused;
 	const std::optional<EditedItemSnapshot> _edited;
 	const std::optional<ComposeThreadKey> _composeThreadKey;
 	const std::shared_ptr<RichPage> _page;
@@ -5077,14 +5097,14 @@ void ShowComposeBox(
 		Fn<void()> onMigrated,
 		ComposeBoxOptions options) {
 	ArticleSession::ShowCompose(
-		&controller->session(),
 		peer,
 		std::move(action),
 		std::move(sendMenuDetails),
-		std::move(fieldText),
-		std::move(onMigrated),
 		std::move(options),
-		base::make_weak(controller));
+		base::make_weak(controller),
+		nullptr,
+		std::move(fieldText),
+		std::move(onMigrated));
 }
 
 void ShowEditBox(

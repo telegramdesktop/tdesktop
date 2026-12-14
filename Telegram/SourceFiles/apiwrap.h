@@ -163,6 +163,8 @@ class ApiWrap final : public MTP::Sender {
 public:
 	using SendAction = Api::SendAction;
 	using MessageToSend = Api::MessageToSend;
+	using ReopenRefused = Fn<std::shared_ptr<Ui::Show>(
+		std::shared_ptr<const Iv::RichPage>)>;
 
 	explicit ApiWrap(not_null<Main::Session*> session);
 	~ApiWrap();
@@ -452,7 +454,8 @@ public:
 	void sendRichMessage(
 		not_null<HistoryItem*> item,
 		const MTPInputRichMessage &richMessage,
-		SendAction action);
+		SendAction action,
+		ReopenRefused reopenRefused = nullptr);
 	void sendRichMessage(
 		std::shared_ptr<const Iv::RichPage> page,
 		const MTPInputRichMessage &richMessage,
@@ -484,7 +487,8 @@ public:
 		const QString &error,
 		not_null<PeerData*> peer,
 		uint64 randomId = 0,
-		FullMsgId itemId = FullMsgId());
+		FullMsgId itemId = FullMsgId(),
+		std::shared_ptr<Ui::Show> reportTo = nullptr);
 
 	void reloadContactSignupSilent();
 	rpl::producer<bool> contactSignupSilent() const;

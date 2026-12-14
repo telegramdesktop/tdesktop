@@ -83,7 +83,8 @@ public:
 	[[nodiscard]] bool sendRich(
 		not_null<HistoryItem*> item,
 		const MTPInputRichMessage &richMessage,
-		const Api::SendAction &action);
+		const Api::SendAction &action,
+		Fn<void(const QString &error)> refused);
 	[[nodiscard]] bool sendSimpleMedia(
 		not_null<History*> history,
 		FullReplyTo replyTo,
@@ -139,7 +140,8 @@ private:
 		bool invertMedia = false,
 		std::optional<MTPInputRichMessage> richMessage = {},
 		Fn<std::optional<MTPInputRichMessage>()> rebuildRich = nullptr,
-		Fn<void(bool)> finished = nullptr);
+		Fn<void(bool)> finished = nullptr,
+		Fn<void(const QString &error)> refused = nullptr);
 	[[nodiscard]] bool replyTargetMissing(
 		const MTPDephemeralMessage &data) const;
 	[[nodiscard]] bool mentionsMe(

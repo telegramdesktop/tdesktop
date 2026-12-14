@@ -596,8 +596,9 @@ void ApiWrap::sendMessageFail(
 		const QString &error,
 		not_null<PeerData*> peer,
 		uint64 randomId,
-		FullMsgId itemId) {
-	const auto show = ShowForPeer(peer);
+		FullMsgId itemId,
+		std::shared_ptr<Ui::Show> reportTo) {
+	const auto show = reportTo ? reportTo : ShowForPeer(peer);
 	const auto paidStarsPrefix = u"ALLOW_PAYMENT_REQUIRED_"_q;
 	if (show && error == u"PEER_FLOOD"_q) {
 		show->showBox(
@@ -4809,34 +4810,82 @@ void ApiWrap::sendRichMessage(
 void ApiWrap::sendRichMessage(
 		not_null<HistoryItem*> item,
 		const MTPInputRichMessage &richMessage,
-		SendAction action) {
+		SendAction action,
+		ReopenRefused reopenRefused) {
 	Expects(item->history() == action.history);
 
 	action.generateLocal = true;
 	sendAction(action);
 
-	if (_session->ephemeralMessages().sendRich(item, richMessage, action)) {
-		if (action.clearDraft) {
-			action.history->clearCloudDraft(
-				action.replyTo.topicRootId,
-				action.replyTo.monoforumPeerId);
-		}
-		return;
-	}
-
 	const auto fullPage = item->fullRichPage();
 	const auto submittedPage = fullPage ? fullPage : item->richPage();
 	const auto submittedSummary = item->originalText();
-
-	StripEphemeralReply(_session, action.replyTo);
-
 	const auto history = item->history();
 	const auto peer = history->peer;
-
+	const auto itemId = item->fullId();
 	const auto clearCloudDraft = action.clearDraft;
 	const auto draftTopicRootId = action.replyTo.topicRootId;
 	const auto draftMonoforumPeerId = action.replyTo.monoforumPeerId;
 	const auto randomId = base::RandomValue<uint64>();
+	const auto botReply = _session->ephemeralMessages().isEphemeralBotReply(
+		item->replyTo().messageId);
+	const auto recoverRichFailure = [=](const QString &type, bool toBot) {
+		const auto validKey = !clearCloudDraft
+			|| Data::DraftKey::Cloud(draftTopicRootId, draftMonoforumPeerId);
+		const auto giveBack = !toBot
+			|| (!botReply
+				&& _session->ephemeralMessages().hasEphemeralCommand(
+					peer,
+					submittedSummary.text));
+		const auto failed = _session->data().message(itemId);
+		if (failed && validKey && giveBack) {
+			if (clearCloudDraft && submittedPage) {
+				auto draft = Data::Draft();
+				draft.reply.topicRootId = draftTopicRootId;
+				draft.reply.monoforumPeerId = draftMonoforumPeerId;
+				draft.richMessage = submittedPage;
+				draft.richMessageSummary = submittedSummary;
+				history->createCloudDraft(
+					draftTopicRootId,
+					draftMonoforumPeerId,
+					&draft);
+				history->applyCloudDraft(
+					draftTopicRootId,
+					draftMonoforumPeerId);
+			}
+			_session->data().unregisterMessageRandomId(randomId);
+			failed->destroy();
+			if (reopenRefused) {
+				Core::App().passcodeLockValue(
+				) | rpl::filter([](bool locked) {
+					return !locked;
+				}) | rpl::take(1) | rpl::after_next([=] {
+					const auto show = reopenRefused(submittedPage);
+					sendMessageFail(type, peer, randomId, itemId, show);
+				}) | rpl::start(_session->lifetime());
+				return;
+			}
+		}
+		if (type.isEmpty()) {
+			if (const auto show = ShowForPeer(peer)) {
+				show->showToast(tr::lng_edit_error(tr::now));
+			}
+		} else {
+			sendMessageFail(type, peer, randomId, itemId);
+		}
+	};
+	if (_session->ephemeralMessages().sendRich(item, richMessage, action, [=](
+			const QString &type) {
+		recoverRichFailure(type, true);
+	})) {
+		if (clearCloudDraft) {
+			history->clearCloudDraft(draftTopicRootId, draftMonoforumPeerId);
+		}
+		return;
+	}
+
+	StripEphemeralReply(_session, action.replyTo);
+
 	auto starsPaid = std::min(
 		peer->starsPerMessageChecked(),
 		action.options.starsApproved);
@@ -4917,36 +4966,6 @@ void ApiWrap::sendRichMessage(
 			? std::make_optional(std::move(*serialized.value))
 			: std::nullopt;
 	};
-	const auto itemId = item->fullId();
-	const auto recoverRichFailure = [=](const QString &type) {
-		if (const auto failed = _session->data().message(itemId)) {
-			if (clearCloudDraft && submittedPage) {
-				auto draft = Data::Draft();
-				draft.reply.topicRootId = draftTopicRootId;
-				draft.reply.monoforumPeerId = draftMonoforumPeerId;
-				draft.richMessage = submittedPage;
-				draft.richMessageSummary = submittedSummary;
-				history->createCloudDraft(
-					draftTopicRootId,
-					draftMonoforumPeerId,
-					&draft);
-				history->applyCloudDraft(
-					draftTopicRootId,
-					draftMonoforumPeerId);
-			}
-			if (randomId) {
-				_session->data().unregisterMessageRandomId(randomId);
-			}
-			failed->destroy();
-		}
-		if (type.isEmpty()) {
-			if (const auto show = ShowForPeer(peer)) {
-				show->showToast(tr::lng_edit_error(tr::now));
-			}
-		} else {
-			sendMessageFail(type, peer, randomId, itemId);
-		}
-	};
 	const auto performRequest = [=](
 			const auto &repeatRequest,
 			MTPInputRichMessage currentRichMessage,
@@ -4987,13 +5006,13 @@ void ApiWrap::sendRichMessage(
 								*refreshedRichMessage,
 								true);
 						} else {
-							recoverRichFailure(error.type());
+							recoverRichFailure(error.type(), false);
 							finishCloudDraft(response);
 						}
 					});
 					return;
 				}
-				recoverRichFailure(error.type());
+				recoverRichFailure(error.type(), false);
 				finishCloudDraft(response);
 			});
 	};
