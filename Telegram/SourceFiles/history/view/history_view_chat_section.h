@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/timer.h"
+#include "base/weak_ptr.h"
 #include "data/data_messages.h"
 #include "data/data_report.h"
 #include "history/view/history_view_corner_buttons.h"
@@ -635,6 +636,7 @@ private:
 	Ui::Controls::SwipeBackResult _swipeBackData;
 
 	SendPaymentHelper _sendPayment;
+	base::has_weak_ptr _editPaymentGuard;
 
 	int _lastScrollTop = 0;
 	int _scrollTopDelta = 0;

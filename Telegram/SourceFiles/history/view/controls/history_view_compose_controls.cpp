@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_compose_with_ai.h"
 #include "api/api_forward_reply.h"
 #include "api/api_global_privacy.h"
+#include "api/api_suggest_post.h"
 #include "apiwrap.h"
 #include "base/platform/base_platform_info.h"
 #include "base/qt/qt_key_modifiers.h"
@@ -4179,6 +4180,11 @@ void ComposeControls::applyDraft(FieldHistoryAction fieldHistoryAction) {
 				}
 				const auto canEditVideo = _regularWindow
 					&& FindEditableMessageVideo(item);
+				if (!suggest
+					&& (item->computeSuggestionActions()
+						== SuggestionActions::AcceptAndDecline)) {
+					suggest = Api::SuggestOptionsFromItem(item);
+				}
 				_header->editMessage(
 					editingId,
 					suggest,

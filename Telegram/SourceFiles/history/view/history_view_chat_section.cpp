@@ -1688,6 +1688,7 @@ void ChatWidget::setupComposeControls() {
 
 	_composeControls->editMsgIdValue(
 	) | rpl::skip(1) | rpl::on_next([=](FullMsgId) {
+		invalidate_weak_ptrs(&_editPaymentGuard);
 		refreshCanSendMessages();
 		updateBotKeyboard();
 	}, lifetime());
@@ -2975,6 +2976,9 @@ void ChatWidget::edit(
 
 	if (item->computeSuggestionActions()
 		== SuggestionActions::AcceptAndDecline) {
+		if (!options.suggest) {
+			return;
+		}
 		const auto fullId = item->fullId();
 		const auto withPaymentApproved = [=](int approved) {
 			if (const auto item = session().data().message(fullId)) {
@@ -2995,7 +2999,7 @@ void ChatWidget::edit(
 		const auto checked = checkSendPayment(
 			messagesCount,
 			options,
-			withPaymentApproved);
+			crl::guard(&_editPaymentGuard, withPaymentApproved));
 		if (!checked) {
 			return;
 		}

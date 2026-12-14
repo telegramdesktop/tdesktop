@@ -495,18 +495,12 @@ void SuggestOfferForMessage(
 void SuggestApprovalPrice(
 		std::shared_ptr<Main::SessionShow> show,
 		not_null<HistoryItem*> item) {
-	const auto suggestion = item->Get<HistoryMessageSuggestion>();
-	if (!suggestion) {
+	const auto values = SuggestOptionsFromItem(item);
+	if (!values) {
 		return;
 	}
 	using namespace HistoryView;
-	SuggestOfferForMessage(show, item, {
-		.exists = uint32(1),
-		.priceWhole = uint32(suggestion->price.whole()),
-		.priceNano = uint32(suggestion->price.nano()),
-		.ton = uint32(suggestion->price.ton() ? 1 : 0),
-		.date = suggestion->date,
-	}, SuggestMode::Change);
+	SuggestOfferForMessage(show, item, values, SuggestMode::Change);
 }
 
 void ConfirmGiftSaleAccept(
@@ -643,8 +637,8 @@ std::shared_ptr<ClickHandler> SuggestChangesClickHandler(
 				if (!item) {
 					return;
 				}
-				const auto suggestion = item->Get<HistoryMessageSuggestion>();
-				if (!suggestion) {
+				const auto suggest = SuggestOptionsFromItem(item);
+				if (!suggest) {
 					return;
 				}
 				const auto history = item->history();
@@ -664,13 +658,7 @@ std::shared_ptr<ClickHandler> SuggestChangesClickHandler(
 						.messageId = FullMsgId(history->peer->id, item->id),
 						.monoforumPeerId = monoforumPeerId,
 					},
-					SuggestOptions{
-						.exists = uint32(1),
-						.priceWhole = uint32(suggestion->price.whole()),
-						.priceNano = uint32(suggestion->price.nano()),
-						.ton = uint32(suggestion->price.ton() ? 1 : 0),
-						.date = suggestion->date,
-					},
+					suggest,
 					cursor,
 					previewDraft));
 				history->session().changes().entryUpdated(
@@ -692,6 +680,20 @@ std::shared_ptr<ClickHandler> SuggestChangesClickHandler(
 		}, &st::menuIconSchedule);
 		menu->popup(QCursor::pos());
 	});
+}
+
+SuggestOptions SuggestOptionsFromItem(not_null<HistoryItem*> item) {
+	const auto suggestion = item->Get<HistoryMessageSuggestion>();
+	if (!suggestion) {
+		return {};
+	}
+	return {
+		.exists = uint32(1),
+		.priceWhole = uint32(suggestion->price.whole()),
+		.priceNano = uint32(suggestion->price.nano()),
+		.ton = uint32(suggestion->price.ton() ? 1 : 0),
+		.date = suggestion->date,
+	};
 }
 
 void AddOfferToMessage(
