@@ -766,6 +766,9 @@ ChatWidget::ChatWidget(
 			&& (action.replyTo.topicRootId == _repliesRootId)
 			&& (action.replyTo.monoforumPeerId == _monoforumPeerId);
 	}) | rpl::on_next([=](const Api::SendAction &action) {
+		if (_composeControls->applySentRichDraft()) {
+			refreshTopBarActiveChat(); // makes the composer show the field
+		}
 		if (!action.replaceMediaOf) {
 			const auto lastKeyboardUsed = lastForceReplyReplied(
 				action.replyTo.messageId);

@@ -345,6 +345,7 @@ public:
 	void applyCloudDraft();
 	void applyLocalDraftAddition(const Data::LocalDraftAddition &addition);
 	bool applyReleasedDraft(not_null<Dialogs::Entry*> entry);
+	bool applySentRichDraft();
 	void applyDraft(
 		FieldHistoryAction fieldHistoryAction = FieldHistoryAction::Clear);
 

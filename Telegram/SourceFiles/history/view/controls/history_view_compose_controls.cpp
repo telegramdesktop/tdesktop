@@ -4078,6 +4078,17 @@ bool ComposeControls::applyReleasedDraft(not_null<Dialogs::Entry*> entry) {
 	return true;
 }
 
+bool ComposeControls::applySentRichDraft() {
+	if (_richDraftPreview->isHidden() || shouldShowRichDraftPreview()) {
+		return false;
+	}
+	const auto kept = _history->draft(draftKey(DraftType::Normal));
+	if (_field->empty() && kept && !kept->textWithTags.text.isEmpty()) {
+		applyDraft(Ui::InputField::HistoryAction::NewEntry);
+	}
+	return true;
+}
+
 void ComposeControls::applyDraft(FieldHistoryAction fieldHistoryAction) {
 	Expects(_history != nullptr);
 	if (bypassNormalDraftHandling()) {
