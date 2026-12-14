@@ -1683,10 +1683,11 @@ void HistoryWidget::showRichEditor() {
 		options.scope = Options::Scope::Detached;
 		options.returnText = crl::guard(this, [=, history = _history](
 				TextWithTags text) {
-			if (_history != history) {
+			if (_history != history || editingMessage()) {
 				return false;
 			}
-			setFieldText(text);
+			const auto length = int(text.text.size());
+			restoreFieldText(text, length, length, QString());
 			return true;
 		});
 	}

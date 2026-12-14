@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/premium_preview_box.h"
 #include "boxes/stacked_box_actions.h"
 #include "chat_helpers/compose/compose_show.h"
+#include "chat_helpers/message_field.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "core/shortcuts.h"
@@ -712,6 +713,8 @@ public:
 		if (ActivateEditWindow(session, item->fullId())) {
 			return;
 		}
+		const auto changed = fieldTextOverride
+			&& EditTextChanged(item, *fieldTextOverride);
 		auto page = std::make_shared<RichPage>();
 		if (fieldTextOverride) {
 			*page = SplitTextIntoRichPage(*fieldTextOverride);
@@ -735,7 +738,7 @@ public:
 			},
 			std::nullopt,
 			std::move(controller)));
-		articleSession->showWindow();
+		articleSession->showWindow(changed);
 	}
 
 	~ArticleSession() {
@@ -1272,9 +1275,6 @@ private:
 					= _editor->commitInlineFieldForClose();
 			}
 			return deliverDetachedReturnText();
-		}
-		if (!_composeAction || !_composeThreadKey) {
-			return true;
 		}
 		if (!_closeDraftSaveActive && !hasUnsavedRichDraft()) {
 			cancelRichDraftAutosave();
@@ -1877,7 +1877,7 @@ private:
 			+ (user.isEmpty() ? QString() : u" @ "_q + user);
 	}
 
-	void showWindow(bool reopened = false) {
+	void showWindow(bool changed = false) {
 		_backgroundHold = shared_from_this();
 		registerLive();
 		trackComposeThreadWindow();
@@ -1887,7 +1887,7 @@ private:
 			.state = _state,
 			.title = windowTitle(),
 			.submitType = _submitType,
-			.changed = reopened,
+			.changed = changed,
 			.centerOver = [&] {
 				const auto controller = _controller.get();
 				return controller
@@ -1910,7 +1910,7 @@ private:
 			.cancelled = [session = shared_from_this()] {
 				return session->cancelRequested();
 			},
-			.changedCancelled = _composeAction
+			.changedCancelled = (_mode == Mode::Compose)
 				? Fn<bool()>([session = shared_from_this()] {
 					return session->changedCancelRequested();
 				})
