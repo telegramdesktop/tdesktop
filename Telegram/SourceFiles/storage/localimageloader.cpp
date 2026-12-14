@@ -529,6 +529,18 @@ FileLoadTask::FileLoadTask(Args &&args)
 		|| _to.options.shortcutId
 		|| !_to.replaceMediaOf
 		|| IsServerMsgId(_to.replaceMediaOf));
+
+	if (_information) {
+		if (auto image = std::get_if<Ui::PreparedFileInformation::Image>(
+				&_information->media)) {
+			if (image->modifications.paint) {
+				const auto documents = ExtractStickersFromScene(image);
+				_attachedStickers = documents
+					| ranges::views::transform(&DocumentData::mtpInput)
+					| ranges::to_vector;
+			}
+		}
+	}
 }
 
 FileLoadTask::FileLoadTask(VoiceArgs &&args)
@@ -1268,17 +1280,7 @@ void FileLoadTask::process(ProcessArgs &&args) {
 		_type = isRound ? SendMediaType::Round : SendMediaType::File;
 	}
 
-	if (_information) {
-		if (auto image = std::get_if<Ui::PreparedFileInformation::Image>(
-				&_information->media)) {
-			if (image->modifications.paint) {
-				const auto documents = ExtractStickersFromScene(image);
-				_result->attachedStickers = documents
-					| ranges::views::transform(&DocumentData::mtpInput)
-					| ranges::to_vector;
-			}
-		}
-	}
+	_result->attachedStickers = std::move(_attachedStickers);
 
 	_result->type = _type;
 	_result->filepath = _filepath;
