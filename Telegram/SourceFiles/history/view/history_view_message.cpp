@@ -5147,6 +5147,7 @@ SelectedQuote Message::selectedQuote(TextSelection selection) const {
 	const auto &original = item->originalText();
 	if (&translated != &original
 		|| unavailableReasonShown()
+		|| IsAnchoredEphemeral(item)
 		|| selection.empty()
 		|| selection == FullSelection) {
 		return {};
