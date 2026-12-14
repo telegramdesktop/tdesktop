@@ -4151,7 +4151,7 @@ void ComposeControls::applyDraft(FieldHistoryAction fieldHistoryAction) {
 	}
 
 	if (draft == editDraft) {
-		const auto resolve = [=] {
+		const auto resolve = [=](SuggestOptions suggest) {
 			if (const auto item = _history->owner().message(editingId)) {
 				const auto richPage = item->richPage();
 				const auto media = item->media();
@@ -4181,7 +4181,7 @@ void ComposeControls::applyDraft(FieldHistoryAction fieldHistoryAction) {
 					&& FindEditableMessageVideo(item);
 				_header->editMessage(
 					editingId,
-					editingSuggest,
+					suggest,
 					_photoEditMedia || canEditVideo);
 				if (_preview) {
 					_preview->setDisabled(media && !media->webpage());
@@ -4190,13 +4190,13 @@ void ComposeControls::applyDraft(FieldHistoryAction fieldHistoryAction) {
 			}
 			_canReplaceMedia = _canAddMedia = false;
 			_photoEditMedia = nullptr;
-			_header->editMessage(editingId, SuggestOptions(), false);
+			_header->editMessage(editingId, suggest, false);
 			return false;
 		};
-		if (!resolve()) {
+		if (!resolve(editingSuggest)) {
 			const auto callback = crl::guard(_header.get(), [=] {
 				if (_header->editMsgId() == editingId
-					&& resolve()
+					&& resolve(_header->suggestOptions())
 					&& updateReplaceMediaButton()) {
 					updateControlsVisibility();
 					updateControlsGeometry(_wrap->size());
