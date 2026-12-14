@@ -350,6 +350,8 @@ InnerWidget::InnerWidget(
 		}
 	}, lifetime());
 
+	Ui::SubscribeToVideoUserpicsPowerSaving(this, &_videoUserpics);
+
 	session().api().readMetrics().flushRequests(
 	) | rpl::on_next([=] {
 		_listViews->setShown(false);

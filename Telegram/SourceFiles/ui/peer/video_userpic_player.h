@@ -41,6 +41,7 @@ private:
 	void handleUpdate(::Media::Streaming::Update &&update);
 	void handleError(::Media::Streaming::Error &&error);
 	void streamingReady(::Media::Streaming::Information &&info);
+	[[nodiscard]] bool cyclePlayed(crl::time position);
 
 	Fn<void()> _repaint;
 	std::unique_ptr<::Media::Streaming::Instance> _streamed;
@@ -48,6 +49,8 @@ private:
 	QImage _ellipseMask;
 	QImage _monoforumMask;
 	PeerData *_peer = nullptr;
+	crl::time _cycleStart = 0;
+	crl::time _lastPosition = 0;
 
 };
 

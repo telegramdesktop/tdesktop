@@ -16,6 +16,7 @@ class PhotoMedia;
 } // namespace Data
 
 namespace Ui {
+class RpWidget;
 struct PeerUserpicView;
 } // namespace Ui
 
@@ -35,6 +36,8 @@ public:
 	~VideoUserpic();
 
 	[[nodiscard]] int frameIndex() const;
+
+	void releaseVideo();
 
 	void paintLeft(
 		QPainter &p,
@@ -78,5 +81,13 @@ void PaintUserpic(
 	int outerWidth,
 	int size,
 	bool paused);
+
+using VideoUserpics = base::flat_map<
+	not_null<PeerData*>,
+	std::unique_ptr<VideoUserpic>>;
+
+void SubscribeToVideoUserpicsPowerSaving(
+	not_null<Ui::RpWidget*> owner,
+	not_null<const VideoUserpics*> userpics);
 
 } // namespace Dialogs::Ui

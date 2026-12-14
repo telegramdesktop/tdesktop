@@ -449,6 +449,7 @@ HistoryInner::HistoryInner(
 			update();
 		}
 	}, lifetime());
+	Dialogs::Ui::SubscribeToVideoUserpicsPowerSaving(this, &_videoUserpics);
 
 	using PlayRequest = ChatHelpers::EmojiInteractionPlayRequest;
 	_controller->emojiInteractions().playRequests(
