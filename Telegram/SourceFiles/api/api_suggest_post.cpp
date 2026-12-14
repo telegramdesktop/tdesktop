@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "mainwindow.h"
+#include "mtproto/mtproto_response.h"
 #include "settings/settings_credits_graphics.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/boxes/emoji_stake_box.h" // InsufficientTonBox
@@ -74,7 +75,7 @@ void SendApproval(
 		session->api().applyUpdates(result);
 		finish();
 	}).fail([=](const MTP::Error &error) {
-		show->showToast(error.type());
+		MTP::ShowErrorFallback(show, error);
 		finish();
 	}).send();
 }
@@ -275,7 +276,7 @@ void SendDecline(
 		session->api().applyUpdates(result);
 		finish();
 	}).fail([=](const MTP::Error &error) {
-		show->showToast(error.type());
+		MTP::ShowErrorFallback(show, error);
 		finish();
 	}).send();
 }
@@ -530,6 +531,7 @@ void RespondToNoForwardsRequest(
 	if (request->requestId) {
 		return;
 	}
+	const auto show = controller->uiShow();
 	const auto id = item->fullId();
 	const auto session = &item->history()->session();
 	const auto peer = item->history()->peer;
@@ -551,7 +553,7 @@ void RespondToNoForwardsRequest(
 		session->api().applyUpdates(result);
 		finish();
 	}).fail([=](const MTP::Error &error) {
-		controller->showToast(error.type());
+		MTP::ShowErrorFallback(show, error);
 		finish();
 	}).send();
 }
