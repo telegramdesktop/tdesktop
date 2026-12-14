@@ -2729,11 +2729,11 @@ void ChatWidget::sendRichDraft(
 				&session(),
 				*page,
 				crl::guard(this, [=] {
-					if (_composeControls->shownRichMessage() == page
-						&& replyTo() == reply
-						&& (ephemeralReply
-							== session().ephemeralMessages()
-								.isEphemeralBotReply(reply.messageId))) {
+					const auto valid = !ephemeralReply
+						|| (_composeControls->shownRichMessage() == page
+							&& session().ephemeralMessages()
+								.isEphemeralBotReply(reply.messageId));
+					if (valid && replyTo() == reply) {
 						sendRichDraftWithoutFormatting(page, options);
 					}
 				}));

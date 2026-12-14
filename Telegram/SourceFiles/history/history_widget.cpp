@@ -6305,11 +6305,11 @@ void HistoryWidget::sendRichDraft(
 				&session(),
 				*page,
 				crl::guard(_list, [=] {
-					if (shownRichMessage() == page
-						&& replyTo() == reply
-						&& (ephemeralReply
-							== session().ephemeralMessages()
-								.isEphemeralBotReply(reply.messageId))) {
+					const auto valid = !ephemeralReply
+						|| (shownRichMessage() == page
+							&& session().ephemeralMessages()
+								.isEphemeralBotReply(reply.messageId));
+					if (valid && replyTo() == reply) {
 						sendRichDraftWithoutFormatting(page, options);
 					}
 				}));
