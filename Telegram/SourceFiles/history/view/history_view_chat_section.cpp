@@ -3354,6 +3354,7 @@ void ChatWidget::updateControlsVisibility() {
 	}
 	const auto active = _bottom->isButtonActive();
 	const auto choosingTheme = isChoosingTheme();
+	const auto searching = _composeSearch && !_sublist;
 	const auto hasSublistReplacement = _bottom->hasOpenChatButton()
 		|| _bottom->hasAboutHiddenAuthor();
 	if (choosingTheme) {
@@ -3368,7 +3369,7 @@ void ChatWidget::updateControlsVisibility() {
 		setKeyboardReplyTo(nullptr);
 		hideKeyboardReplyToExternal();
 	}
-	if (active || choosingTheme) {
+	if (active || choosingTheme || searching) {
 		if (_supportAutocomplete) {
 			_supportAutocomplete->hide();
 		}
@@ -6720,12 +6721,7 @@ void ChatWidget::searchInTopic() {
 		controller()->searchInChat(_topic);
 	} else {
 		const auto update = [=] {
-			if (_composeSearch) {
-				_composeControls->hide();
-			} else {
-				_composeControls->show();
-			}
-			updateBotKeyboard();
+			updateControlsVisibility();
 			updateControlsGeometry();
 		};
 		const auto from = (PeerData*)(nullptr);
@@ -6772,12 +6768,7 @@ bool ChatWidget::searchInChatEmbedded(
 		}
 		const auto search = crl::guard(this, [=] {
 			const auto update = [=] {
-				if (_composeSearch) {
-					_composeControls->hide();
-				} else {
-					_composeControls->show();
-				}
-				updateBotKeyboard();
+				updateControlsVisibility();
 				updateControlsGeometry();
 			};
 			_composeSearch = std::make_unique<ComposeSearch>(
