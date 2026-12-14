@@ -1149,9 +1149,12 @@ private:
 				ShowRichMessagesPremiumToast(resolveShow());
 				return false;
 			}
+			const auto commandDecides = (_mode == Mode::Compose)
+				&& !_groupEphemeralReply
+				&& !welcomeTemplatesCompose();
 			OfferRichMessagePremiumChoice(
 				resolveShow(),
-				_session,
+				commandDecides ? _peer.get() : nullptr,
 				page,
 				[=] {
 					if (const auto strong = weak.get()) {
@@ -4988,23 +4991,32 @@ void SetupSendLockBadge(
 
 void OfferRichMessagePremiumChoice(
 		std::shared_ptr<ChatHelpers::Show> show,
-		not_null<Main::Session*> session,
+		PeerData *commandPeer,
 		const RichPage &page,
 		Fn<void()> sendWithoutFormatting,
 		bool save) {
 	if (!show) {
 		return;
 	}
-	const auto flattened = FlattenRichPageToSimpleText(page);
+	const auto session = &show->session();
+	const auto text = FlattenRichPageToSimpleText(page).text;
 	const auto lengthLimit = ::Data::PremiumLimits(session)
 		.messageLengthCurrent();
 	const auto sendable = (CountRichPageMedia(page) == 0)
-		&& !flattened.text.isEmpty()
-		&& (int(flattened.text.size()) <= lengthLimit);
+		&& !text.isEmpty()
+		&& (int(text.size()) <= lengthLimit);
 	if (!sendable) {
 		ShowRichMessagesPremiumToast(std::move(show));
 		return;
 	}
+	const auto hasCommand = [=] {
+		return commandPeer
+			&& !commandPeer->isUser()
+			&& session->ephemeralMessages().hasEphemeralCommand(
+				commandPeer,
+				text);
+	};
+	const auto wasCommand = hasCommand();
 	show->showBox(Box([=](not_null<Ui::GenericBox*> box) {
 		box->setWidth(st::boxWidth);
 		auto actions = Ui::StackedBoxActions(
@@ -5071,7 +5083,7 @@ void OfferRichMessagePremiumChoice(
 				: tr::lng_article_premium_choice_plain()));
 		plain->setClickedCallback([=] {
 			box->closeBox();
-			if (sendWithoutFormatting) {
+			if (sendWithoutFormatting && (!wasCommand || hasCommand())) {
 				sendWithoutFormatting();
 			}
 		});

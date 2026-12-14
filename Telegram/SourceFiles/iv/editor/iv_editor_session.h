@@ -95,7 +95,7 @@ void InsertCustomEmoji(
 	uint64 id);
 void OfferRichMessagePremiumChoice(
 	std::shared_ptr<ChatHelpers::Show> show,
-	not_null<Main::Session*> session,
+	PeerData *commandPeer,
 	const RichPage &page,
 	Fn<void()> sendWithoutFormatting,
 	bool save = false);

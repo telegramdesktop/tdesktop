@@ -6302,7 +6302,7 @@ void HistoryWidget::sendRichDraft(
 				.isEphemeralBotReply(reply.messageId);
 			Iv::Editor::OfferRichMessagePremiumChoice(
 				controller()->uiShow(),
-				&session(),
+				ephemeralReply ? nullptr : _peer,
 				*page,
 				crl::guard(_list, [=] {
 					const auto valid = !ephemeralReply

@@ -2726,7 +2726,7 @@ void ChatWidget::sendRichDraft(
 				.isEphemeralBotReply(reply.messageId);
 			Iv::Editor::OfferRichMessagePremiumChoice(
 				controller()->uiShow(),
-				&session(),
+				ephemeralReply ? nullptr : _peer.get(),
 				*page,
 				crl::guard(this, [=] {
 					const auto valid = !ephemeralReply
