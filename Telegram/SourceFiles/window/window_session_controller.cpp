@@ -776,12 +776,13 @@ void SessionNavigation::showPeerByLinkResolved(
 
 	// Show specific posts only in channels / supergroups / bot forums.
 	const auto useRequestedMessageId = peer->isChannel() || botForumPost;
+	const auto fromSameChat = (info.clickFromMessageId.peer == peer->id);
 	const auto msgId = useRequestedMessageId
 		? info.messageId
 		: info.startAutoSubmit
 		? ShowAndStartBotMsgId
 		: (bot && !info.startToken.isEmpty())
-		? ShowAndMaybeStartBotMsgId
+		? (fromSameChat ? ShowAndMaybeStartBotMsgId : ShowAtTheEndMsgId)
 		: ShowAtUnreadMsgId;
 
 	const auto &replies = info.repliesInfo;

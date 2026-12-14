@@ -3257,7 +3257,7 @@ bool HistoryWidget::applyDraft(FieldHistoryAction fieldHistoryAction) {
 		return true;
 	}
 
-	if (!draft || (!editDraft && !fieldAvailable)) {
+	if (!draft || (!editDraft && !fieldAvailable && !isBotStart())) {
 		const auto fieldWillBeHiddenAfterEdit = (!fieldAvailable
 			&& _editMsgId != 0);
 		clearFieldText(0, fieldHistoryAction);
@@ -3396,6 +3396,9 @@ void HistoryWidget::showHistory(
 	if (startBot || _showAndMaybeSendStart) {
 		showAtMsgId = ShowAtTheEndMsgId;
 	}
+	const auto takeStartRequest = [&] {
+		return startBot || (!_history->isEmpty() && clearMaybeSendStart());
+	};
 
 	_highlighter.clear();
 	controller()->sendingAnimation().clear();
@@ -3494,7 +3497,7 @@ void HistoryWidget::showHistory(
 
 			if (const auto user = _peer->asUser()) {
 				if (const auto &info = user->botInfo) {
-					if (startBot || clearMaybeSendStart()) {
+					if (takeStartRequest()) {
 						if (startBot && wasState.key) {
 							info->setInlineReturnTo(wasState);
 						}
@@ -3772,8 +3775,7 @@ void HistoryWidget::showHistory(
 
 		if (const auto user = _peer->asUser()) {
 			if (const auto &info = user->botInfo) {
-				if (startBot
-					|| (!_history->isEmpty() && clearMaybeSendStart())) {
+				if (takeStartRequest()) {
 					if (startBot && wasState.key) {
 						info->setInlineReturnTo(wasState);
 					}
@@ -4473,12 +4475,12 @@ void HistoryWidget::updateControlsVisibility() {
 		_subsectionTabs->show();
 	}
 	if (isChoosingTheme()
+		|| isBotStart()
 		|| (!editingMessage()
 			&& (isSearching()
 				|| isBlocked()
 				|| isJoinChannel()
 				|| isMuteUnmute()
-				|| isBotStart()
 				|| isReportMessages()))) {
 		const auto toggle = [&](Ui::FlatButton *shown) {
 			const auto toggleOne = [&](not_null<Ui::FlatButton*> button) {
@@ -8936,13 +8938,13 @@ void HistoryWidget::updateHistoryGeometry(
 	}
 	if (isChoosingTheme()) {
 		newScrollHeight -= _chooseTheme->height();
-	} else if (!editingMessage()
-		&& (isSearching()
-			|| isBlocked()
-			|| isBotStart()
-			|| isJoinChannel()
-			|| isMuteUnmute()
-			|| isReportMessages())) {
+	} else if (isBotStart()
+		|| (!editingMessage()
+			&& (isSearching()
+				|| isBlocked()
+				|| isJoinChannel()
+				|| isMuteUnmute()
+				|| isReportMessages()))) {
 		newScrollHeight -= _unblock->height();
 	} else {
 		if (editingMessage() || _canSendMessages) {
@@ -11464,6 +11466,8 @@ void HistoryWidget::escape() {
 		controller()->clearChooseReportMessages();
 	} else if (_nonEmptySelection && _list) {
 		clearSelected();
+	} else if (!_botStart->isHidden()) {
+		_cancelRequests.fire({});
 	} else if (_isInlineBot) {
 		cancelInlineBot();
 	} else if (_editMsgId) {
@@ -12067,7 +12071,7 @@ void HistoryWidget::paintEvent(QPaintEvent *e) {
 		const auto restrictionHidden = fieldOrDisabledShown()
 			|| isRecording();
 		if (restrictionHidden
-			|| replyTo()
+			|| (replyTo() && !isBotStart())
 			|| readyToForward()
 			|| _kbShown
 			|| _suggestOptions) {

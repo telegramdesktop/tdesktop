@@ -4221,6 +4221,7 @@ bool ChatWidget::showInternal(
 				&& !logMemento->highlightId()
 				&& !logMemento->sendBotStart()
 				&& !logMemento->maybeSendBotStart()) {
+				_maybeSendStart = false;
 				const auto wasNews = (_newsHeld != nullptr);
 				setNewsPost(FullMsgId());
 				const auto list = logMemento->list();
@@ -5096,6 +5097,9 @@ void ChatWidget::listCancelRequest() {
 		&& (!_inner->getSelectedItems().empty()
 			|| !_inner->getSelectedText().rich.text.isEmpty())) {
 		clearSelected();
+		return;
+	} else if (_bottom->botStartShown()) {
+		controller()->showBackFromStack();
 		return;
 	} else if (_composeControls->handleCancelRequest()) {
 		refreshTopBarActiveChat();
