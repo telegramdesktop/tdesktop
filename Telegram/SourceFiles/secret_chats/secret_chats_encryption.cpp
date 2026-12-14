@@ -26,21 +26,24 @@ void SecureWipe(bytes::span data) {
 }
 
 void IgeEncrypt(
-		const void *src,
-		void *dst,
-		uint32 len,
-		const void *key,
-		const void *iv) {
+		bytes::const_span src,
+		bytes::span dst,
+		bytes::const_span key,
+		bytes::const_span iv) {
+	Expects(src.size() == dst.size());
+	Expects(key.size() == 32);
+	Expects(iv.size() == 32);
+
 	uchar aesKey[32];
 	uchar aesIv[32];
-	memcpy(aesKey, key, 32);
-	memcpy(aesIv, iv, 32);
+	memcpy(aesKey, key.data(), sizeof(aesKey));
+	memcpy(aesIv, iv.data(), sizeof(aesIv));
 	AES_KEY aes;
 	AES_set_encrypt_key(aesKey, 256, &aes);
 	AES_ige_encrypt(
-		static_cast<const uchar*>(src),
-		static_cast<uchar*>(dst),
-		len,
+		reinterpret_cast<const uchar*>(src.data()),
+		reinterpret_cast<uchar*>(dst.data()),
+		src.size(),
 		&aes,
 		aesIv,
 		AES_ENCRYPT);
@@ -50,21 +53,24 @@ void IgeEncrypt(
 }
 
 void IgeDecrypt(
-		const void *src,
-		void *dst,
-		uint32 len,
-		const void *key,
-		const void *iv) {
+		bytes::const_span src,
+		bytes::span dst,
+		bytes::const_span key,
+		bytes::const_span iv) {
+	Expects(src.size() == dst.size());
+	Expects(key.size() == 32);
+	Expects(iv.size() == 32);
+
 	uchar aesKey[32];
 	uchar aesIv[32];
-	memcpy(aesKey, key, 32);
-	memcpy(aesIv, iv, 32);
+	memcpy(aesKey, key.data(), sizeof(aesKey));
+	memcpy(aesIv, iv.data(), sizeof(aesIv));
 	AES_KEY aes;
 	AES_set_decrypt_key(aesKey, 256, &aes);
 	AES_ige_encrypt(
-		static_cast<const uchar*>(src),
-		static_cast<uchar*>(dst),
-		len,
+		reinterpret_cast<const uchar*>(src.data()),
+		reinterpret_cast<uchar*>(dst.data()),
+		src.size(),
 		&aes,
 		aesIv,
 		AES_DECRYPT);
@@ -222,11 +228,10 @@ QByteArray Encrypt(
 	{
 		const auto params = PrepareV2(key, msgKey, x);
 		IgeEncrypt(
-			plain.constData(),
-			result.data() + kEnvelopeSize,
-			plain.size(),
-			params.key.data(),
-			params.iv.data());
+			bytes::make_span(plain),
+			bytes::make_detached_span(result).subspan(kEnvelopeSize),
+			params.key,
+			params.iv);
 	}
 	SecureWipe(bytes::make_detached_span(plain));
 	return result;
@@ -250,11 +255,10 @@ base::expected<QByteArray, DecryptError> DecryptV2(
 	{
 		const auto params = PrepareV2(key, msgKey, x);
 		IgeDecrypt(
-			ciphertext.data(),
-			plain.data(),
-			ciphertext.size(),
-			params.key.data(),
-			params.iv.data());
+			ciphertext,
+			bytes::make_detached_span(plain),
+			params.key,
+			params.iv);
 	}
 	const auto fail = [&](DecryptError error) {
 		SecureWipe(bytes::make_detached_span(plain));
@@ -331,12 +335,7 @@ void FileEncryptor::encryptInto(bytes::const_span chunk, bytes::span out) {
 	Expects(!chunk.empty());
 	Expects(out.size() == chunk.size());
 
-	IgeEncrypt(
-		chunk.data(),
-		out.data(),
-		chunk.size(),
-		_key.data(),
-		_iv.data());
+	IgeEncrypt(chunk, out, _key, _iv);
 	const auto iv = bytes::make_span(_iv);
 	bytes::copy(iv.subspan(0, 16), out.subspan(out.size() - 16));
 	bytes::copy(iv.subspan(16, 16), chunk.subspan(chunk.size() - 16));
@@ -443,11 +442,10 @@ void DecryptFileInPlace(const FileSecret &secret, bytes::span data) {
 			data.size() - offset);
 		const auto part = data.subspan(offset, step);
 		IgeDecrypt(
-			part.data(),
-			out.data(),
-			step,
-			secret.key.constData(),
-			iv.data());
+			part,
+			out.subspan(0, step),
+			bytes::make_span(secret.key),
+			iv);
 		bytes::copy(
 			bytes::span(iv).subspan(0, 16),
 			part.subspan(step - 16, 16));
@@ -502,11 +500,10 @@ base::expected<QByteArray, DecryptError> DecryptV1(
 	{
 		const auto params = PrepareV1(key, msgKey);
 		IgeDecrypt(
-			ciphertext.data(),
-			plain.data(),
-			ciphertext.size(),
-			params.key.data(),
-			params.iv.data());
+			ciphertext,
+			bytes::make_detached_span(plain),
+			params.key,
+			params.iv);
 	}
 	const auto fail = [&](DecryptError error) {
 		SecureWipe(bytes::make_detached_span(plain));
