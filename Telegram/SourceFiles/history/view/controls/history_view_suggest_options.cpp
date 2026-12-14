@@ -646,6 +646,7 @@ void ChooseSuggestPriceBox(
 	}
 
 	state->save = [=] {
+		state->savePending = false;
 		if (!args.bar.null() && !args.bar.get()) {
 			box->closeBox();
 			return;
@@ -723,7 +724,6 @@ void ChooseSuggestPriceBox(
 	) | rpl::filter([=] {
 		return state->savePending;
 	}) | rpl::on_next([=] {
-		state->savePending = false;
 		if (const auto onstack = state->save) {
 			onstack();
 		}
