@@ -1073,6 +1073,9 @@ private:
 			|| !_composeAction
 			|| welcomeTemplatesCompose()) {
 			return true;
+		} else if (ephemeralReplyRemoved()) {
+			showToast(tr::lng_cant_do_this(tr::now));
+			return false;
 		} else if (_submitOptions.scheduled) {
 			if (!submitWouldBeEphemeral(simple
 					? simple
@@ -1228,9 +1231,6 @@ private:
 			cancelRichDraftAutosave();
 			dropDetachedReturnText();
 			const auto send = [&](const Api::SendAction &resolved) {
-				if (ephemeralReplyRemoved()) {
-					return;
-				}
 				auto message = Api::MessageToSend(resolved);
 				message.textWithTags = {
 					text.text,
@@ -4585,6 +4585,9 @@ std::optional<::Data::Draft> ArticleSession::prepareRichDraftForAutosave(
 			SuggestOptions(),
 			MessageCursor(),
 			::Data::WebPageDraft());
+	if (ephemeralReplyRemoved()) {
+		draft.reply = FullReplyTo();
+	}
 	draft.reply.topicRootId = topicRootId;
 	draft.reply.monoforumPeerId = monoforumPeerId;
 	return PrepareRichDraft(
