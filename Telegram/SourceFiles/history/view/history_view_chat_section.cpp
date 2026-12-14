@@ -2223,7 +2223,7 @@ bool ChatWidget::checkSendPayment(
 		_peer,
 		options,
 		messagesCount,
-		std::move(withPaymentApproved));
+		crl::guard(this, std::move(withPaymentApproved)));
 }
 
 void ChatWidget::sendingFilesConfirmed(
