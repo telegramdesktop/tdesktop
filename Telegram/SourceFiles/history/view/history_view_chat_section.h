@@ -386,7 +386,8 @@ private:
 	void setPinnedVisibility(bool shown);
 
 	[[nodiscard]] Api::SendAction prepareSendAction(
-		Api::SendOptions options) const;
+		Api::SendOptions options,
+		std::optional<FullReplyTo> reply = std::nullopt) const;
 	void sendTextWithTags(
 		TextWithTags textWithTags,
 		bool useCurrentWebPageDraft,
@@ -422,7 +423,8 @@ private:
 	[[nodiscard]] MsgId resolveTopicRootId(const FullReplyTo &replyTo) const;
 	[[nodiscard]] MsgId resolvedTopicRootId() const;
 	[[nodiscard]] Data::ForumTopic *resolvedTopic();
-	[[nodiscard]] bool monoforumReplyMissing() const;
+	[[nodiscard]] bool monoforumReplyMissing(
+		std::optional<FullReplyTo> reply = std::nullopt) const;
 	[[nodiscard]] bool monoforumReplyRequired() const;
 	void refreshCanSendMessages();
 	void refreshResolvedTopicRootState();
@@ -496,17 +498,18 @@ private:
 		const QString &insertTextOnCancel);
 	bool confirmSendingFiles(
 		Ui::PreparedList &&list,
-		const QString &insertTextOnCancel = QString());
+		const QString &insertTextOnCancel = QString(),
+		const TextWithTags *caption = nullptr);
 	bool confirmSendingFiles(
 		not_null<const QMimeData*> data,
 		std::optional<bool> overrideSendImagesAsPhotos,
 		const QString &insertTextOnCancel = QString());
 	bool showSendingFilesError(const Ui::PreparedList &list) const;
-	bool showSendingFilesError(const Ui::PreparedBundle &bundle) const;
 
 	void sendingFilesConfirmed(
 		std::shared_ptr<Ui::PreparedBundle> bundle,
-		Api::SendOptions options);
+		Api::SendOptions options,
+		FullReplyTo reply);
 
 	bool sendExistingDocument(
 		not_null<DocumentData*> document,
@@ -637,6 +640,7 @@ private:
 
 	SendPaymentHelper _sendPayment;
 	base::has_weak_ptr _editPaymentGuard;
+	base::has_weak_ptr _textSendGuard;
 
 	int _lastScrollTop = 0;
 	int _scrollTopDelta = 0;

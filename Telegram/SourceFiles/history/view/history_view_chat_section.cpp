@@ -1492,7 +1492,8 @@ Data::ForumTopic *ChatWidget::resolvedTopic() {
 	return forum->enforceTopicFor(rootId);
 }
 
-bool ChatWidget::monoforumReplyMissing() const {
+bool ChatWidget::monoforumReplyMissing(
+		std::optional<FullReplyTo> reply) const {
 	const auto channel = _peer->asChannel();
 	if (mode() != Mode::History
 		|| !channel
@@ -1500,8 +1501,10 @@ bool ChatWidget::monoforumReplyMissing() const {
 		|| channel->monoforumDisabled()) {
 		return false;
 	}
-	const auto reply = _composeControls->replyingToMessage();
-	return !reply.messageId || (reply.messageId.peer != _peer->id);
+	const auto id = reply
+		? reply->messageId
+		: _composeControls->replyingToMessage().messageId;
+	return !id || (id.peer != _peer->id);
 }
 
 bool ChatWidget::monoforumReplyRequired() const {
@@ -1771,8 +1774,10 @@ void ChatWidget::setupComposeControls() {
 	_composeControls->setSendAsFileConfirmed(crl::guard(this, [=](
 			std::shared_ptr<Ui::PreparedBundle> bundle,
 			Api::SendOptions options) {
-		sendingFilesConfirmed(std::move(bundle), options);
-	}));
+		sendingFilesConfirmed(std::move(bundle), options, replyTo());
+	}), [=](not_null<SendFilesBox*> box, Fn<void()> restoreText) {
+		_stash->setupBox(box, std::move(restoreText));
+	});
 
 	_composeControls->fileChosen(
 	) | rpl::on_next([=](ChatHelpers::FileChosen data) {
@@ -2173,7 +2178,8 @@ bool ChatWidget::confirmSendingFiles(
 
 bool ChatWidget::confirmSendingFiles(
 		Ui::PreparedList &&list,
-		const QString &insertTextOnCancel) {
+		const QString &insertTextOnCancel,
+		const TextWithTags *caption) {
 	if (_composeControls->confirmMediaEdit(list)) {
 		return true;
 	} else if (monoforumReplyMissing() || showSendingFilesError(list)) {
@@ -2183,7 +2189,7 @@ bool ChatWidget::confirmSendingFiles(
 	auto box = Box<SendFilesBox>(
 		controller(),
 		std::move(list),
-		_composeControls->getTextWithAppliedMarkdown(),
+		caption ? *caption : _composeControls->getTextWithAppliedMarkdown(),
 		_peer,
 		Api::SendType::Normal,
 		sendMenuDetails());
@@ -2198,13 +2204,9 @@ bool ChatWidget::confirmSendingFiles(
 				&& _composeControls->replyingToMessage().messageId) {
 			_composeControls->cancelReplyMessage();
 		}
-		sendingFilesConfirmed(std::move(bundle), options);
+		sendingFilesConfirmed(std::move(bundle), options, replyTo());
 	}));
-	box->setStashCallbacks(
-		crl::guard(this, [=] { return _stash->canTakeFromBox(); }),
-		crl::guard(this, [=](SendFilesStashed &&stashed) {
-			_stash->takeFromBox(std::move(stashed));
-		}));
+	_stash->setupBox(box.data());
 	box->setCancelledCallback(_composeControls->restoreTextCallback(
 		insertTextOnCancel));
 	box->takeTextWithTagsRequests() | rpl::on_next([=](TextWithTags &&text) {
@@ -2234,25 +2236,32 @@ bool ChatWidget::checkSendPayment(
 
 void ChatWidget::sendingFilesConfirmed(
 		std::shared_ptr<Ui::PreparedBundle> bundle,
-		Api::SendOptions options) {
-	if (monoforumReplyMissing() || showSendingFilesError(*bundle)) {
+		Api::SendOptions options,
+		FullReplyTo reply) {
+	const auto ephemeralReply = session().ephemeralMessages()
+		.isEphemeralBotReply(reply.messageId);
+	if (monoforumReplyMissing(reply)
+		|| Data::ShowSendError(
+			controller()->uiShow(),
+			_peer,
+			*bundle,
+			false,
+			ephemeralReply)) {
 		return;
 	}
-	const auto ephemeralReply = session().ephemeralMessages()
-		.isEphemeralBotReply(replyTo().messageId);
 	if (bundle->totalCount > 1 && ephemeralReply) {
 		controller()->showToast(
 			tr::lng_ephemeral_reply_single_message(tr::now));
 		return;
 	}
 
-	auto action = prepareSendAction(options);
+	auto action = prepareSendAction(options, reply);
 	action.clearDraft = false;
 	if (!ephemeralReply) {
 		const auto withPaymentApproved = [=](int approved) {
 			auto copy = options;
 			copy.starsApproved = approved;
-			sendingFilesConfirmed(bundle, copy);
+			sendingFilesConfirmed(bundle, copy, reply);
 		};
 		const auto checked = checkSendPayment(
 			bundle->totalCount,
@@ -2392,22 +2401,11 @@ bool ChatWidget::showSendingFilesError(
 		ephemeralReply);
 }
 
-bool ChatWidget::showSendingFilesError(
-		const Ui::PreparedBundle &bundle) const {
-	const auto ephemeralReply = session().ephemeralMessages()
-		.isEphemeralBotReply(replyTo().messageId);
-	return Data::ShowSendError(
-		controller()->uiShow(),
-		_peer,
-		bundle,
-		false,
-		ephemeralReply);
-}
-
 Api::SendAction ChatWidget::prepareSendAction(
-		Api::SendOptions options) const {
+		Api::SendOptions options,
+		std::optional<FullReplyTo> reply) const {
 	auto result = Api::SendAction(_history, options);
-	result.replyTo = replyTo();
+	result.replyTo = reply ? std::move(*reply) : replyTo();
 
 	if (mode() == Mode::History) {
 		if (const auto forum = _history->asForum()) {
@@ -2806,12 +2804,13 @@ void ChatWidget::sendTextWithTags(
 					textWithTags,
 					useCurrentWebPageDraft,
 					copy,
-					done);
+					done,
+					fromField);
 			};
 			const auto checked = checkSendPayment(
 				request.messagesCount,
 				message.action.options,
-				withPaymentApproved);
+				crl::guard(&_textSendGuard, withPaymentApproved));
 			if (!checked) {
 				return;
 			}
@@ -6652,6 +6651,7 @@ void ChatWidget::setupComposeStash() {
 		},
 		.canSendTexts = [=] { return _composeControls->canSendTexts(); },
 		.take = [=] {
+			invalidate_weak_ptrs(&_textSendGuard);
 			auto result = _composeControls->takeComposeStash();
 			if (result) {
 				cancelSuggestPost();
@@ -6664,15 +6664,18 @@ void ChatWidget::setupComposeStash() {
 		},
 		.suggest = [=] { return suggestOptions(); },
 		.clearComposer = [=] {
+			invalidate_weak_ptrs(&_textSendGuard);
 			_composeControls->cancelReplyMessage();
 			cancelSuggestPost();
 			_composeControls->updateForwarding();
 		},
-		.openFiles = [=](Ui::PreparedList &list) -> SendFilesBox* {
+		.openFiles = [=](
+				Ui::PreparedList &list,
+				const TextWithTags *caption) -> SendFilesBox* {
 			if (showSendingFilesError(list)) {
 				return nullptr;
 			}
-			return confirmSendingFiles(std::move(list), QString())
+			return confirmSendingFiles(std::move(list), QString(), caption)
 				? _sendFilesBox.data()
 				: nullptr;
 		},
@@ -6684,6 +6687,9 @@ void ChatWidget::setupComposeStash() {
 			_composeControls->sendStashedWithoutAiStyle([=] {
 				send(options);
 			});
+			if (_composeControls->readyToForward()) {
+				_composeControls->updateForwarding();
+			}
 		},
 	});
 

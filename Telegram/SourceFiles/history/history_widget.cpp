@@ -1247,9 +1247,17 @@ HistoryWidget::HistoryWidget(
 	}) | rpl::on_next([=](const Api::SendAction &action) {
 		const auto lastKeyboardUsed = lastForceReplyReplied(
 			action.replyTo.messageId);
+		const auto cancelSent = [&] {
+			const auto draft = _history->localDraft({}, {});
+			const auto shown = (_replyTo || !draft) ? _replyTo : draft->reply;
+			const auto matches = (shown.messageId == action.replyTo.messageId);
+			return (matches || lastKeyboardUsed)
+				? cancelReplyOrSuggest(lastKeyboardUsed)
+				: cancelSuggestPost();
+		};
 		if (action.replaceMediaOf) {
 		} else if (action.options.scheduled) {
-			cancelReplyOrSuggest(lastKeyboardUsed);
+			cancelSent();
 			crl::on_main(this, [=, history = action.history] {
 				controller->showSection(
 					std::make_shared<HistoryView::ScheduledMemento>(history));
@@ -1259,7 +1267,7 @@ HistoryWidget::HistoryWidget(
 			if (!_justMarkingAsRead
 				&& !action.options.skipComposerCleanup
 				&& !action.replyTo.storyId
-				&& cancelReplyOrSuggest(lastKeyboardUsed)
+				&& cancelSent()
 				&& !action.clearDraft) {
 				saveCloudDraft();
 			}
@@ -1715,11 +1723,7 @@ void HistoryWidget::sendTextAsFile(
 		Api::SendType::Normal,
 		sendMenuDetails());
 	setupSendFilesConfirmation(box.data());
-	box->setStashCallbacks(
-		crl::guard(this, [=] { return _stash->canTakeFromBox(); }),
-		crl::guard(this, [=](SendFilesStashed &&stashed) {
-			_stash->takeFromBox(std::move(stashed));
-		}));
+	_stash->setupBox(box.data());
 	box->setCancelledCallback(crl::guard(this, [=] {
 		restoreFieldText(
 			restoreText,
@@ -2962,15 +2966,18 @@ void HistoryWidget::setupComposeStash() {
 		},
 		.suggest = [=] { return suggestOptions(); },
 		.clearComposer = [=] {
+			invalidate_weak_ptrs(&_textSendGuard);
 			cancelReplyOrSuggest();
 			updateForwarding();
 			saveDraftWithTextNow();
 		},
-		.openFiles = [=](Ui::PreparedList &list) -> SendFilesBox* {
+		.openFiles = [=](
+				Ui::PreparedList &list,
+				const TextWithTags *caption) -> SendFilesBox* {
 			if (showSendingFilesError(list)) {
 				return nullptr;
 			}
-			return confirmSendingFiles(std::move(list), QString())
+			return confirmSendingFiles(std::move(list), QString(), caption)
 				? _sendFilesBox.data()
 				: nullptr;
 		},
@@ -2978,7 +2985,12 @@ void HistoryWidget::setupComposeStash() {
 			return showSendingFilesError(list);
 		},
 		.menuDetails = [=] { return sendMenuDetails(); },
-		.send = [=](Api::SendOptions options) { send(options, false); },
+		.send = [=](Api::SendOptions options) {
+			send(options, false);
+			if (readyToForward()) {
+				updateForwarding();
+			}
+		},
 	});
 }
 
@@ -3001,6 +3013,7 @@ bool HistoryWidget::hasStashableContent() const {
 std::unique_ptr<Data::ComposeStash> HistoryWidget::takeComposeStash() {
 	Expects(_history != nullptr);
 
+	invalidate_weak_ptrs(&_textSendGuard);
 	if (!hasStashableContent()) {
 		return nullptr;
 	}
@@ -3563,6 +3576,7 @@ void HistoryWidget::showHistory(
 		_peer = nullptr;
 		_suggestOptions = nullptr;
 		_sendPayment.clear();
+		invalidate_weak_ptrs(&_textSendGuard);
 		_topicsRequested.clear();
 		_canSendMessages = false;
 		_canSendTexts = false;
@@ -6297,12 +6311,17 @@ void HistoryWidget::sendTextWithTags(
 	const auto withPaymentApproved = [=](int approved) {
 		auto copy = options;
 		copy.starsApproved = approved;
-		sendTextWithTags(textWithTags, useWebPageDraft, copy, done);
+		sendTextWithTags(
+			textWithTags,
+			useWebPageDraft,
+			copy,
+			done,
+			fromField);
 	};
 	if (showSendMessageError(
 			message.textWithTags,
 			ignoreSlowmodeCountdown,
-			withPaymentApproved,
+			crl::guard(&_textSendGuard, withPaymentApproved),
 			message.action.options,
 			ephemeral)) {
 		return;
@@ -8305,7 +8324,8 @@ bool HistoryWidget::confirmSendingFiles(
 
 bool HistoryWidget::confirmSendingFiles(
 		Ui::PreparedList &&list,
-		const QString &insertTextOnCancel) {
+		const QString &insertTextOnCancel,
+		const TextWithTags *caption) {
 	if (_editMsgId) {
 		if (_canReplaceMedia || _canAddMedia) {
 			EditCaptionBox::StartMediaReplace(
@@ -8332,18 +8352,14 @@ bool HistoryWidget::confirmSendingFiles(
 	auto box = Box<SendFilesBox>(
 		controller(),
 		std::move(list),
-		text,
+		caption ? *caption : text,
 		_peer,
 		Api::SendType::Normal,
 		sendMenuDetails());
 	setupSendFilesConfirmation(box.data());
 	_sendFilesBox = box.data();
 	_field->setTextWithTags({});
-	box->setStashCallbacks(
-		crl::guard(this, [=] { return _stash->canTakeFromBox(); }),
-		crl::guard(this, [=](SendFilesStashed &&stashed) {
-			_stash->takeFromBox(std::move(stashed));
-		}));
+	_stash->setupBox(box.data());
 	box->setCancelledCallback(crl::guard(this, [=] {
 		restoreFieldText(text, anchor, position, insertTextOnCancel);
 	}));

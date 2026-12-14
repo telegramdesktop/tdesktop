@@ -551,7 +551,8 @@ private:
 		const QString &insertTextOnCancel = QString());
 	bool confirmSendingFiles(
 		Ui::PreparedList &&list,
-		const QString &insertTextOnCancel = QString());
+		const QString &insertTextOnCancel = QString(),
+		const TextWithTags *caption = nullptr);
 	bool showSendingFilesError(const Ui::PreparedList &list) const;
 
 	bool showSendMessageError(
@@ -1077,6 +1078,7 @@ private:
 	int _topDelta = 0;
 
 	SendPaymentHelper _sendPayment;
+	base::has_weak_ptr _textSendGuard;
 
 	rpl::event_stream<> _cancelRequests;
 	// Last, so the handler ends before any members it uses are destroyed.

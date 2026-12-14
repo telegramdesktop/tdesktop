@@ -234,7 +234,8 @@ public:
 	void setSendAsFileConfirmed(
 		Fn<void(
 			std::shared_ptr<Ui::PreparedBundle>,
-			Api::SendOptions)> confirmed);
+			Api::SendOptions)> confirmed,
+		Fn<void(not_null<SendFilesBox*>, Fn<void()>)> setupBox = nullptr);
 	void closeSendAsFileBox(bool restoreText = true);
 	void processChosenSticker(FileChosen &&chosen);
 	void clearFieldAfterStickerSend();
@@ -412,7 +413,7 @@ private:
 	void updateAiButtonVisibility();
 	void updateAiButtonGeometry();
 	void initSendAsFileButton();
-	void fireSendTextAsFile(const QString &fileText);
+	void fireSendTextAsFile(const QString &fileText, bool fromPaste = false);
 	[[nodiscard]] bool checkLargeTextPaste(
 		not_null<const QMimeData*> data,
 		Ui::InputField::MimeAction action);
@@ -677,6 +678,7 @@ private:
 	rpl::event_stream<std::optional<bool>> _attachRequests;
 	Fn<void(std::shared_ptr<Ui::PreparedBundle>, Api::SendOptions)> _sendAsFileConfirmed;
 	QPointer<SendFilesBox> _sendAsFileBox;
+	Fn<void(not_null<SendFilesBox*>, Fn<void()>)> _sendAsFileSetupBox;
 	rpl::event_stream<> _likeToggled;
 	rpl::event_stream<ReplyNextRequest> _replyNextRequests;
 	rpl::event_stream<> _replyCancelled;

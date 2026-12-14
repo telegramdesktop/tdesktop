@@ -5082,8 +5082,10 @@ void ComposeControls::showRichEditor() {
 }
 
 void ComposeControls::setSendAsFileConfirmed(
-		Fn<void(std::shared_ptr<Ui::PreparedBundle>, Api::SendOptions)> confirmed) {
+		Fn<void(std::shared_ptr<Ui::PreparedBundle>, Api::SendOptions)> confirmed,
+		Fn<void(not_null<SendFilesBox*>, Fn<void()>)> setupBox) {
 	_sendAsFileConfirmed = std::move(confirmed);
+	_sendAsFileSetupBox = std::move(setupBox);
 }
 
 void ComposeControls::closeSendAsFileBox(bool restoreText) {
@@ -5095,13 +5097,15 @@ void ComposeControls::closeSendAsFileBox(bool restoreText) {
 	}
 }
 
-void ComposeControls::fireSendTextAsFile(const QString &fileText) {
+void ComposeControls::fireSendTextAsFile(
+		const QString &fileText,
+		bool fromPaste) {
 	if (!_sendAsFileConfirmed || !_history) {
 		return;
 	}
 	const auto original = _field->getTextWithTags();
 	auto list = Ui::PrepareTextAsFile(fileText);
-	auto cancelled = restoreTextCallback(QString());
+	const auto cancelled = restoreTextCallback(QString());
 	const auto peer = _history->peer;
 	const auto sendType = (_mode == Mode::Scheduled)
 		? (CanScheduleUntilOnline(peer)
@@ -5129,7 +5133,7 @@ void ComposeControls::fireSendTextAsFile(const QString &fileText) {
 		.sendMenuDetails = _sendMenuDetails,
 		.stOverride = &_st,
 		.confirmed = std::move(confirmed),
-		.cancelled = std::move(cancelled),
+		.cancelled = cancelled,
 		.replyTo = replyingToMessage(),
 	});
 	box->takeTextWithTagsRequests(
@@ -5137,6 +5141,9 @@ void ComposeControls::fireSendTextAsFile(const QString &fileText) {
 		restoreText(JoinDraftTexts(original, caption));
 	}), box->lifetime());
 	_sendAsFileBox = box.data();
+	if (_sendAsFileSetupBox) {
+		_sendAsFileSetupBox(box.data(), fromPaste ? cancelled : nullptr);
+	}
 	_show->show(std::move(box));
 }
 
@@ -5150,7 +5157,7 @@ bool ComposeControls::checkLargeTextPaste(
 	if (action == Ui::InputField::MimeAction::Check) {
 		return true;
 	}
-	fireSendTextAsFile(result.resultingText);
+	fireSendTextAsFile(result.resultingText, true);
 	return true;
 }
 
