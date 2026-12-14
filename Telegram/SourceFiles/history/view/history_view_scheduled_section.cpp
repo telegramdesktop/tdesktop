@@ -471,14 +471,21 @@ void ScheduledWidget::setupComposeControls() {
 		controller()->hideLayer(anim::type::normal);
 		const auto document = data.document;
 		const auto callback = crl::guard(this, [=](Api::SendOptions options) {
-			options.fromStickerSet = data.options.fromStickerSet;
 			auto messageToSend = Api::MessageToSend(
 				prepareSendAction(options));
 			messageToSend.textWithTags = data.caption;
 			sendExistingDocument(document, std::move(messageToSend));
 		});
-		controller()->show(
-			PrepareScheduleBox(this, _show, sendMenuDetails(), callback));
+		if (data.options.scheduled) {
+			callback(data.options);
+		} else {
+			controller()->show(PrepareScheduleBox(
+				this,
+				_show,
+				sendMenuDetails(),
+				callback,
+				data.options));
+		}
 	}, lifetime());
 
 	_composeControls->photoChosen(
