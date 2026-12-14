@@ -6795,7 +6795,7 @@ bool ChatWidget::closeModesHidingReply() {
 	if (!hidden || !_composeControls->replyingToMessage().replying()) {
 		return false;
 	}
-	_sendPayment.clear();
+	_sendPayment.clearRetry();
 	closeModesHidingComposer();
 	return true;
 }

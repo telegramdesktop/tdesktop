@@ -512,12 +512,7 @@ bool SendPaymentHelper::check(
 	if (retained) {
 		resend = std::move(resendDisplaced);
 	} else {
-		if (_resendDisplaced) {
-			_displaced.push_back(base::take(_resendDisplaced));
-			displacedLifetime().add(std::move(_lifetime));
-		}
-		_lifetime.destroy();
-		_resend = nullptr;
+		clearRetry();
 	}
 
 	const auto admin = peer->amMonoforumAdmin();
@@ -613,6 +608,15 @@ void SendPaymentHelper::clear() {
 	_resendDisplaced = nullptr;
 	_displaced.clear();
 	_displacedLifetime = nullptr;
+}
+
+void SendPaymentHelper::clearRetry() {
+	if (_resendDisplaced) {
+		_displaced.push_back(base::take(_resendDisplaced));
+		displacedLifetime().add(std::move(_lifetime));
+	}
+	_lifetime.destroy();
+	_resend = nullptr;
 }
 
 void SendPaymentHelper::resendWaiting() {

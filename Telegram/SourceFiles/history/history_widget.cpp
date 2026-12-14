@@ -7330,7 +7330,7 @@ bool HistoryWidget::closeModesHidingReply() {
 	if (!hidden || !_replyTo.replying()) {
 		return false;
 	}
-	_sendPayment.clear();
+	_sendPayment.clearRetry();
 	closeModesHidingComposer();
 	return true;
 }

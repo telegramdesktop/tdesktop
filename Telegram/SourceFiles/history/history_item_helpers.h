@@ -250,6 +250,7 @@ public:
 		Fn<void(int)> resendDisplaced = nullptr);
 
 	void clear();
+	void clearRetry();
 
 private:
 	void resendWaiting();
