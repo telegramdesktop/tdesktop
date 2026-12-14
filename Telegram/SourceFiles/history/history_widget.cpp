@@ -3007,6 +3007,7 @@ void HistoryWidget::setupComposeStash() {
 			applyComposeStash(std::move(stash));
 		},
 		.suggest = [=] { return suggestOptions(); },
+		.sendReply = [=] { return replyTo().messageId; },
 		.clearComposer = [=] {
 			invalidate_weak_ptrs(&_textSendGuard);
 			cancelReplyOrSuggest();

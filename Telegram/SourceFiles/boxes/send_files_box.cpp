@@ -802,6 +802,8 @@ void SendFilesBox::setReplyTo(FullReplyTo replyTo) {
 	) | rpl::on_next([=](bool dismissed) {
 		if (dismissed) {
 			_dismissedReplyId = _replyTo.messageId;
+		} else if (privatePill) {
+			_closedPrivateReplyId = _replyTo.messageId;
 		}
 		_privateReplyHiding = privatePill && !dismissed;
 		_replyTo = {};
@@ -3188,7 +3190,9 @@ void SendFilesBox::stash() {
 		.list = std::move(_list),
 		.caption = _caption->getTextWithTags(),
 		.replyTo = _replyTo,
-		.privateReplyId = _privateReplyId,
+		.privateReplyId = (_privateReplyId
+			? _privateReplyId
+			: _closedPrivateReplyId),
 	};
 	closeBox();
 	onstack(std::move(stashed));

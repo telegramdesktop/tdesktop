@@ -388,6 +388,7 @@ private:
 	FullReplyTo _replyTo;
 	FullMsgId _dismissedReplyId;
 	FullMsgId _privateReplyId;
+	FullMsgId _closedPrivateReplyId;
 	Fn<SendFilesComposerReply()> _composerReplyTo;
 	bool _privateReplyHiding = false;
 	bool _privateReplyFromStash = false;

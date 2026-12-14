@@ -141,6 +141,24 @@ bool StashManager::checkApplicable(const Data::ComposeStash &stash) const {
 	return false;
 }
 
+FullMsgId StashManager::composerPrivateReplyId() const {
+	const auto peer = _data.history()->peer;
+	const auto id = _data.sendReply();
+	return ((peer->isChat() || peer->isMegagroup())
+		&& _data.session->ephemeralMessages().isEphemeralBotReply(id))
+		? id
+		: FullMsgId();
+}
+
+std::unique_ptr<Data::ComposeStash> StashManager::takeComposer() {
+	const auto privateReplyId = composerPrivateReplyId();
+	auto result = _data.take();
+	if (result && result->hasText()) {
+		result->privateReplyId = privateReplyId;
+	}
+	return result;
+}
+
 bool StashManager::canExchange() const {
 	return _data.allowed() && (_data.hasContent() || current());
 }
@@ -158,7 +176,7 @@ bool StashManager::exchange() {
 		return false;
 	}
 	auto taken = history->takeComposeStash(key);
-	auto now = _data.take();
+	auto now = takeComposer();
 	if (taken && !applyStash(*taken)) {
 		restore(history, key, std::move(taken), std::move(now));
 		return true;
@@ -234,7 +252,7 @@ void StashManager::sendStashed(Api::SendOptions options) {
 	if (!stashed || !_data.allowed() || !checkApplicable(*stashed)) {
 		return;
 	}
-	auto kept = _data.take();
+	auto kept = takeComposer();
 	auto taken = history->takeComposeStash(key);
 	const auto privateReplyId = taken->privateReplyId;
 	_openedBox = nullptr;
@@ -245,8 +263,12 @@ void StashManager::sendStashed(Api::SendOptions options) {
 	const auto hadBox = (_openedBox != nullptr);
 	if (hadBox) {
 		_openedBox->sendWithOptions(options);
-	} else if (!privateReplyId) {
+	} else if (!privateReplyId
+		|| (composerPrivateReplyId() == privateReplyId)) {
 		_data.send(options);
+	} else {
+		restore(history, key, std::move(taken), std::move(kept));
+		return;
 	}
 	if (kept) {
 		const auto filesSent = hadBox && !_openedBox;

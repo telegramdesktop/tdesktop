@@ -6769,6 +6769,7 @@ void ChatWidget::setupComposeStash() {
 			}
 		},
 		.suggest = [=] { return suggestOptions(); },
+		.sendReply = [=] { return replyTo().messageId; },
 		.clearComposer = [=] {
 			invalidate_weak_ptrs(&_textSendGuard);
 			_composeControls->cancelReplyMessage();
