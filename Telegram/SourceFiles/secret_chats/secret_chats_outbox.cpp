@@ -120,10 +120,10 @@ auto Finish(
 		const std::optional<EnvelopeFile> &file,
 		const ReadWrapper &read)
 -> base::expected<OutboxOp*, OutboxError> {
-	const auto staged = ranges::find(
-		state.outbox,
-		randomId,
-		&OutboxOp::randomId);
+	const auto locate = [&] {
+		return ranges::find(state.outbox, randomId, &OutboxOp::randomId);
+	};
+	auto staged = locate();
 	Assert(staged != end(state.outbox));
 	if ((file && !file->id) || staged->seq < state.hisInSeqNo) {
 		WipeAndClear(staged->wrapper);
@@ -133,6 +133,10 @@ auto Finish(
 	if (staged->storedCiphertext) {
 		auto loaded = read(*staged);
 		if (!loaded || loaded->isEmpty()) {
+			return base::make_unexpected(OutboxError::Invalid);
+		}
+		staged = locate();
+		if (staged == end(state.outbox)) {
 			return base::make_unexpected(OutboxError::Invalid);
 		}
 		staged->wrapper = std::move(*loaded);
