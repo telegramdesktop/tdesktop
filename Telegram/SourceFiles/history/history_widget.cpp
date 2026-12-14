@@ -3502,7 +3502,10 @@ void HistoryWidget::showHistory(
 							info->setInlineReturnTo(wasState);
 						}
 						sendBotStartCommand();
-						if (startBot) {
+						if (startBot
+							&& (_inlineBot == user)
+							&& (params.way
+								== Window::SectionShow::Way::ClearStack)) {
 							_history->clearLocalDraft(MsgId(), PeerId());
 							applyDraft();
 						}
