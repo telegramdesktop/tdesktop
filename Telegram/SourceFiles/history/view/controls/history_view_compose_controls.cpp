@@ -3732,7 +3732,10 @@ void ComposeControls::fieldChanged() {
 	if (!(_textUpdateEvents & TextUpdateEvent::SaveDraft)) {
 		return;
 	}
-	if (_draftWriter.take(draftBinding(), false)) {
+	if (_draftWriter.take(draftBinding(), false)
+		|| ((_currentDialogsEntryState.section
+			== Dialogs::EntryState::Section::History)
+			&& Controls::OrdinaryDraftFree(draftBinding(), _regularWindow))) {
 		registerDraftSource();
 	}
 	const auto key = draftKeyCurrent();

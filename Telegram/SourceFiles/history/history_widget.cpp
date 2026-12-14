@@ -4107,6 +4107,7 @@ void HistoryWidget::registerDraftSource() {
 	auto draftSource = Storage::MessageDraftSource{
 		.draft = draft,
 		.cursor = [=] { return MessageCursor(_field); },
+		.owner = this,
 	};
 	session().local().registerDraftSource(
 		_history,

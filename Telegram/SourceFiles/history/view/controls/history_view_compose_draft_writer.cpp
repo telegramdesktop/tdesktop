@@ -10,6 +10,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "main/main_session.h"
 #include "storage/storage_account.h"
+#include "window/window_separate_id.h"
+#include "window/window_session_controller.h"
 
 namespace HistoryView::Controls {
 namespace {
@@ -97,6 +99,28 @@ bool DraftWriter::registers(const DraftBinding &binding) {
 	return !key
 		|| (binding.current != key)
 		|| ((renewHistory == binding.history) && (renewKey == key));
+}
+
+bool OrdinaryDraftFree(
+		const DraftBinding &binding,
+		Window::SessionController *window) {
+	const auto key = Data::DraftKey::Local(MsgId(), PeerId());
+	if (!binding.history
+		|| !window
+		|| (binding.current != key)
+		|| Owner(binding, key)) {
+		return false;
+	}
+	const auto &windows = binding.history->session().windows();
+	return ranges::none_of(windows, [&](const auto &other) {
+		// A shared media window never reports its chat as the active one.
+		const auto media = (other->windowId().type
+			== Window::SeparateType::SharedMedia);
+		const auto chat = media
+			? other->dialogsEntryStateCurrent().key
+			: other->activeChatCurrent();
+		return (other != window) && (chat.owningHistory() == binding.history);
+	});
 }
 
 } // namespace HistoryView::Controls
