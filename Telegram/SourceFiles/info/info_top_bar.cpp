@@ -112,12 +112,6 @@ void TopBar::setTitle(TitleDescriptor descriptor) {
 	registerToggleControlCallback(_title.data(), [=] {
 		return !selectionMode() && !storiesTitle() && !searchMode();
 	});
-	if (_centeredTitle) {
-		_title->entity()->naturalWidthValue(
-		) | rpl::on_next([=] {
-			updateControlsGeometry(width());
-		}, _title->lifetime());
-	}
 	if (descriptor.badge) {
 		_badge = Ui::CreateChild<Ui::FadeWrap<Ui::FlatLabel>>(
 			this,
@@ -146,11 +140,6 @@ void TopBar::setTitle(TitleDescriptor descriptor) {
 			_subtitle->setAttribute(Qt::WA_TransparentForMouseEvents);
 		}
 	}
-	updateControlsGeometry(width());
-}
-
-void TopBar::setCenteredTitle(bool centered) {
-	_centeredTitle = centered;
 	updateControlsGeometry(width());
 }
 
@@ -435,17 +424,8 @@ void TopBar::updateDefaultControlsGeometry(int newWidth) {
 			? _st.titleWithSubtitlePosition.y()
 			: _st.titlePosition.y();
 		const auto available = std::max(newWidth - right - x, 0);
-		const auto titleWidth = _centeredTitle
-			? std::min(_title->entity()->textMaxWidth(), available)
-			: available;
-		const auto titleLeft = _centeredTitle
-			? std::clamp(
-				(newWidth - titleWidth) / 2,
-				x,
-				x + available - titleWidth)
-			: x;
-		_title->entity()->resizeToWidth(titleWidth);
-		_title->moveToLeft(titleLeft, y, newWidth);
+		_title->entity()->resizeToWidth(available);
+		_title->moveToLeft(x, y, newWidth);
 		if (_subtitle) {
 			const auto subtitleX = _back
 				? _st.back.width

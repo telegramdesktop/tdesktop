@@ -570,7 +570,6 @@ void WrapWidget::setupTopBarMenuToggle() {
 				Ui::DefaultShowFillPeerQrBoxCallback(show, self);
 			});
 		} else if (section.settingsType() == ::Settings::GiftMarketId()) {
-			_topBar->setCenteredTitle(true);
 			_topBar->addButton(::Settings::CreateGiftMarketBalance(
 				_topBar.data(),
 				_controller.get(),

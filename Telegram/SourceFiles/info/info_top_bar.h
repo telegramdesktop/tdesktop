@@ -63,7 +63,6 @@ public:
 	}
 
 	void setTitle(TitleDescriptor descriptor);
-	void setCenteredTitle(bool centered);
 	void setStories(rpl::producer<Dialogs::Stories::Content> content);
 	void enableBackButton();
 
@@ -163,7 +162,6 @@ private:
 
 	bool _searchModeEnabled = false;
 	bool _searchModeAvailable = false;
-	bool _centeredTitle = false;
 	base::unique_qptr<Ui::RpWidget> _searchView;
 	QPointer<Ui::InputField> _searchField;
 
