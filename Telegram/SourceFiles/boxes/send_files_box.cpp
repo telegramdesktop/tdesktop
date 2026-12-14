@@ -1855,7 +1855,7 @@ void SendFilesBox::pushBlock(int from, int till) {
 			RenameFileBox,
 			file.displayName,
 			allowExtensionEdit,
-			[=](QString newName) {
+			crl::guard(this, [=](QString newName) {
 				const auto displayName = std::move(newName);
 				_list.files[fileIndex].displayName = displayName;
 				if (!setDisplayNameInSingleFilePreview(
@@ -1863,7 +1863,7 @@ void SendFilesBox::pushBlock(int from, int till) {
 						displayName)) {
 					refreshAllAfterChanges(from);
 				}
-			}));
+			})));
 	};
 	const auto showContextMenu = [=](
 			int fileIndex,
@@ -1938,13 +1938,16 @@ void SendFilesBox::pushBlock(int from, int till) {
 					const auto &file = _list.files[fileIndex];
 					const auto count = int(_list.files.size());
 					const auto sync = (fileIndex + 1 == count);
+					const auto weak = base::make_weak(this);
 					_show->show(Box(
 						EditFileCaptionBox,
 						_st,
 						_toPeer,
 						sync ? fieldText() : file.caption,
 						[=](TextWithTags text) {
-							if (!validateLength(text.text)) {
+							if (!weak) {
+								return true;
+							} else if (!validateLength(text.text)) {
 								return false;
 							}
 							if (sync) {
