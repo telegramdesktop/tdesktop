@@ -63,6 +63,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/iv_rich_message_serializer.h"
 #include "iv/iv_rich_page.h"
 #include "lang/lang_keys.h"
+#include "main/main_account.h"
 #include "main/main_app_config.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
@@ -1609,7 +1610,10 @@ private:
 	}
 
 	void maybeContinueSubmittedRequest() {
-		if (!_submittedPage || _submitApiRequested) {
+		if (!_submittedPage
+			|| _submitApiRequested
+			|| _session->account().loggingOut()
+			|| _session->account().destroyingSession()) {
 			return;
 		}
 		if (hasFailedSubmittedAttachments()) {
@@ -2092,8 +2096,8 @@ private:
 	}
 
 	// Destroys the editor window synchronously and releases the self-hold,
-	// except for an article without a chat draft that its composer did not
-	// take back at a passcode lock: that one is shown again after the unlock.
+	// except at a passcode lock: a submitted article keeps sending, and one
+	// with no chat draft, not taken back by its composer, reopens on unlock.
 	// The caller must hold a strong reference (see CloseAll() and the session
 	// clear handler) so that the eventual ~ArticleSession runs after this
 	// returns rather than re-entrantly.
@@ -2152,6 +2156,9 @@ private:
 			}
 		}
 		releaseWindow();
+		if (locked && submitted) {
+			return;
+		}
 		if (keep) {
 			_submitDeferred = false;
 			_sendPayment.clear();
