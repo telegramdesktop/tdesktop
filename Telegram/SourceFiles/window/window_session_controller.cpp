@@ -99,6 +99,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session_settings.h"
 #include "mainwidget.h"
 #include "media/player/media_player_instance.h"
+#include "media/stories/media_stories_link.h"
 #include "media/stories/media_stories_post.h"
 #include "media/view/media_view_open_common.h"
 #include "passport/passport_form_controller.h"
@@ -822,7 +823,10 @@ void SessionNavigation::showPeerByLinkResolved(
 	} else if (resolveType == ResolveType::HashtagSearch) {
 		searchMessages(info.text, peer->owner().history(peer));
 	} else if (info.storyParam == u"live"_q) {
-		parentController()->openPeerStories(peer->id, std::nullopt, true);
+		const auto controller = parentController();
+		Media::Stories::ConfirmLinkView(controller, peer, [=] {
+			controller->openPeerStories(peer->id, std::nullopt, true);
+		});
 	} else if (const auto storyId = info.storyParam.toInt()) {
 		const auto id = FullStoryId{ peer->id, storyId };
 		const auto context = (info.storyAlbumId > 0)
@@ -832,7 +836,10 @@ void SessionNavigation::showPeerByLinkResolved(
 			: Data::StoriesContext{ Data::StoriesContextSingle() };
 		peer->owner().stories().resolve(id, crl::guard(this, [=] {
 			if (peer->owner().stories().lookup(id)) {
-				parentController()->openPeerStory(peer, id.story, context);
+				const auto controller = parentController();
+				Media::Stories::ConfirmLinkView(controller, peer, [=] {
+					controller->openPeerStory(peer, id.story, context);
+				});
 			} else {
 				showToast(tr::lng_stories_link_invalid(tr::now));
 			}

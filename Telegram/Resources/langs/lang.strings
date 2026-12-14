@@ -8609,6 +8609,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_stealth_mode_already_about" = "The creators of stories you view in the next **{left}** won't see you in the viewers' lists.";
 
 "lng_stories_link_invalid" = "This link is broken or has expired.";
+"lng_stories_link_view_as" = "View as {account}?";
+"lng_stories_link_view_about" = "{author} will be able to see that you viewed their story.";
 "lng_stories_live_finished" = "The live story has ended.";
 
 "lng_stats_title" = "Statistics";
