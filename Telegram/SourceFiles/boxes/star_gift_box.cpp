@@ -133,6 +133,7 @@ namespace {
 constexpr auto kPriceTabAll = 0;
 constexpr auto kPriceTabMy = -1;
 constexpr auto kPriceTabCollectibles = -2;
+constexpr auto kGiftsPerRow = 3;
 constexpr auto kSentToastDuration = 3 * crl::time(1000);
 constexpr auto kSwitchUpgradeCoverInterval = 3 * crl::time(1000);
 constexpr auto kUpgradeDoneToastDuration = 4 * crl::time(1000);
@@ -4881,9 +4882,8 @@ object_ptr<RpWidget> MakeGiftsList(GiftsListArgs &&args) {
 	const auto loadMore = args.loadMore;
 	const auto alreadySelected = args.selected;
 	const auto rebuild = [=] {
-		const auto width = std::min(raw->width(), st::boxWideWidth);
 		const auto padding = st::giftBoxPadding;
-		const auto available = width - padding.left() - padding.right();
+		const auto available = raw->width() - padding.left() - padding.right();
 		const auto range = state->visibleRange.current();
 		const auto count = int(state->list.size());
 
@@ -4993,13 +4993,13 @@ object_ptr<RpWidget> MakeGiftsList(GiftsListArgs &&args) {
 		}
 	};
 	const auto relayout = [=] {
-		const auto width = std::min(raw->width(), st::boxWideWidth);
 		const auto padding = st::giftBoxPadding;
-		const auto available = width - padding.left() - padding.right();
+		const auto available = raw->width() - padding.left() - padding.right();
 		const auto skip = st::giftBoxGiftSkip;
-		const auto perRow = std::max(
+		const auto perRow = std::clamp(
 			(available + skip.x()) / (single.width() + skip.x()),
-			1);
+			1,
+			kGiftsPerRow);
 		if (state->perRow != perRow) {
 			state->perRow = perRow;
 			state->validated.clear();

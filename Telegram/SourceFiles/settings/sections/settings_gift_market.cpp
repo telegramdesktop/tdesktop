@@ -97,10 +97,8 @@ GiftMarket::GiftMarket(
 		}));
 
 	widthValue(
-	) | rpl::on_next([=](int outer) {
-		const auto inner = std::min(outer, st::boxWideWidth);
-		_container->resizeToWidth(inner);
-		_container->moveToLeft((outer - inner) / 2, 0, outer);
+	) | rpl::on_next([=](int width) {
+		_container->resizeToWidth(width);
 	}, _container->lifetime());
 
 	_container->heightValue(
