@@ -2304,6 +2304,8 @@ PRIVATE
     storage/serialize_common.h
     storage/serialize_document.cpp
     storage/serialize_document.h
+    storage/serialize_draft_replies.cpp
+    storage/serialize_draft_replies.h
     storage/serialize_peer.cpp
     storage/serialize_peer.h
     storage/storage_account.cpp
