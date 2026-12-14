@@ -2274,6 +2274,9 @@ void ChatWidget::sendingFilesConfirmed(
 		_composeControls->cancelReplyMessage();
 		refreshTopBarActiveChat();
 	}
+	if (cancelSuggestPost()) {
+		api.saveCurrentDraftToCloud();
+	}
 	finishSending(options);
 }
 
@@ -2500,6 +2503,9 @@ void ChatWidget::sendVoice(const ComposeControls::VoiceToSend &data) {
 
 	_composeControls->cancelReplyMessage();
 	_composeControls->clearListenState(data.preview);
+	if (cancelSuggestPost()) {
+		session().api().saveCurrentDraftToCloud();
+	}
 	finishSending(data.options);
 }
 

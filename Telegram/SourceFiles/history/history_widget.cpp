@@ -6104,6 +6104,9 @@ void HistoryWidget::sendVoice(
 	if (_draftHeldByRecording && !isSearching()) {
 		applyDraft();
 	}
+	if (action.options.suggest == suggestOptions() && cancelSuggestPost()) {
+		saveCloudDraft();
+	}
 }
 
 void HistoryWidget::send(Api::SendOptions options, bool withAiStyle) {
@@ -8408,6 +8411,9 @@ void HistoryWidget::sendingFilesConfirmed(
 			? std::make_shared<SendingAlbum>()
 			: nullptr;
 		api.sendFiles(std::move(group.list), type, album, action);
+	}
+	if ((_replyTo || action.options.suggest) && cancelReplyOrSuggest()) {
+		saveCloudDraft();
 	}
 }
 
