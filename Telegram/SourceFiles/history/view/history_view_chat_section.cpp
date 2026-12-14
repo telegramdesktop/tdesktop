@@ -774,7 +774,8 @@ ChatWidget::ChatWidget(
 				if (replyMatches || lastKeyboardUsed) {
 					cancelledReply = cancelReply(lastKeyboardUsed);
 				}
-				if (mode() == Mode::History) {
+				if (mode() == Mode::History
+					&& action.options.suggest == suggestOptions()) {
 					cancelledSuggest = cancelSuggestPost();
 				}
 			}
@@ -1774,6 +1775,7 @@ void ChatWidget::setupComposeControls() {
 	_composeControls->setSendAsFileConfirmed(crl::guard(this, [=](
 			std::shared_ptr<Ui::PreparedBundle> bundle,
 			Api::SendOptions options) {
+		options.suggest = suggestOptions();
 		sendingFilesConfirmed(std::move(bundle), options, replyTo());
 	}), [=](not_null<SendFilesBox*> box, Fn<void()> restoreText) {
 		_stash->setupBox(box, std::move(restoreText));
@@ -2204,6 +2206,7 @@ bool ChatWidget::confirmSendingFiles(
 				&& _composeControls->replyingToMessage().messageId) {
 			_composeControls->cancelReplyMessage();
 		}
+		options.suggest = suggestOptions();
 		sendingFilesConfirmed(std::move(bundle), options, replyTo());
 	}));
 	_stash->setupBox(box.data());
@@ -2451,7 +2454,7 @@ Api::SendAction ChatWidget::prepareSendAction(
 	}
 
 	result.options.sendAs = _composeControls->sendAsPeer();
-	result.options.suggest = suggestOptions();
+	result.options.suggest = reply ? options.suggest : suggestOptions();
 	result.clearDraft = !Iv::Editor::IsComposeBoxOpen(
 		&session(),
 		_peer->id,
@@ -6659,8 +6662,12 @@ void ChatWidget::setupComposeStash() {
 			return result;
 		},
 		.apply = [=](Data::ComposeStash &&stash) {
+			const auto rich = stash.draft.hasRichMessage();
 			_composeControls->applyComposeStash(std::move(stash));
 			refreshSuggestFromDraft();
+			if (!rich) {
+				session().api().saveCurrentDraftToCloud();
+			}
 		},
 		.suggest = [=] { return suggestOptions(); },
 		.clearComposer = [=] {

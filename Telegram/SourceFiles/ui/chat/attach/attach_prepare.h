@@ -176,6 +176,9 @@ struct PreparedList {
 	std::vector<PreparedFile> files;
 	std::deque<PreparedFile> filesToProcess;
 	std::optional<bool> overrideSendImagesAsPhotos;
+	std::optional<bool> overrideGroupFiles;
+	uint64 price = 0;
+	bool invertCaption = false;
 };
 
 struct PreparedGroup {

@@ -2915,7 +2915,6 @@ void ComposeControls::applyComposeStash(Data::ComposeStash &&stash) {
 			replyToMessage(reply);
 		}
 		saveDraftWithTextNow();
-		saveCloudDraft();
 	}
 	if (!stash.forward.ids.empty()) {
 		_history->setForwardDraft(

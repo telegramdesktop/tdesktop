@@ -240,12 +240,15 @@ void StashManager::sendStashed(Api::SendOptions options) {
 		if (filesSent) {
 			_data.clearComposer();
 		}
-		// The sent files will still cancel a reply to the same message.
+		// The sent files will still cancel the same reply or the same offer.
 		const auto replyId = kept->draft.reply.messageId;
 		const auto sameReply = filesSent
 			&& replyId
 			&& (replyId == taken->draft.reply.messageId);
-		if (_openedBox || _data.hasContent() || sameReply) {
+		const auto sameOffer = filesSent
+			&& kept->draft.suggest
+			&& (kept->draft.suggest == taken->draft.suggest);
+		if (_openedBox || _data.hasContent() || sameReply || sameOffer) {
 			history->setComposeStash(key, std::move(kept));
 		} else {
 			_data.apply(std::move(*kept));

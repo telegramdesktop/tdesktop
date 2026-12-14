@@ -1251,9 +1251,12 @@ HistoryWidget::HistoryWidget(
 			const auto draft = _history->localDraft({}, {});
 			const auto shown = (_replyTo || !draft) ? _replyTo : draft->reply;
 			const auto matches = (shown.messageId == action.replyTo.messageId);
-			return (matches || lastKeyboardUsed)
-				? cancelReplyOrSuggest(lastKeyboardUsed)
-				: cancelSuggestPost();
+			const auto cancelledReply = (matches || lastKeyboardUsed)
+				&& cancelReply(lastKeyboardUsed);
+			const auto cancelledSuggest
+				= (action.options.suggest == suggestOptions())
+				&& cancelSuggestPost();
+			return cancelledReply || cancelledSuggest;
 		};
 		if (action.replaceMediaOf) {
 		} else if (action.options.scheduled) {
@@ -2677,6 +2680,7 @@ void HistoryWidget::fileChosen(ChatHelpers::FileChosen &&data) {
 						TextWithTags caption,
 						Ui::PreparedList &&edited) {
 					if (!edited.files.empty()) {
+						options.suggest = suggestOptions();
 						sendingFilesConfirmed(
 							Ui::MakeSingleFileBundle(std::move(edited)),
 							options,
@@ -2969,6 +2973,7 @@ void HistoryWidget::setupComposeStash() {
 			invalidate_weak_ptrs(&_textSendGuard);
 			cancelReplyOrSuggest();
 			updateForwarding();
+			saveFieldToHistoryLocalDraft();
 			saveDraftWithTextNow();
 		},
 		.openFiles = [=](
@@ -6065,7 +6070,7 @@ Api::SendAction HistoryWidget::prepareSendAction(
 		}
 	}
 
-	result.options.suggest = suggestOptions();
+	result.options.suggest = reply ? options.suggest : suggestOptions();
 	result.options.sendAs = _sendAs
 		? _history->session().sendAsPeers().resolveChosen(
 			_history->peer).get()
@@ -8392,6 +8397,7 @@ void HistoryWidget::setupSendFilesConfirmation(
 				_kbReplyTo = nullptr;
 			}
 		}
+		options.suggest = suggestOptions();
 		sendingFilesConfirmed(
 			std::move(bundle),
 			options,

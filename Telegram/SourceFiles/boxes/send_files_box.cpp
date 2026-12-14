@@ -744,6 +744,8 @@ SendFilesBox::SendFilesBox(QWidget*, SendFilesBoxDescriptor &&descriptor)
 , _check(std::move(descriptor.check))
 , _confirmedCallback(std::move(descriptor.confirmed))
 , _cancelledCallback(std::move(descriptor.cancelled))
+, _price(_list.price)
+, _invertCaption(_list.invertCaption)
 , _caption(
 	this,
 	_st.files.caption,
@@ -1526,6 +1528,9 @@ void SendFilesBox::initSendWay() {
 	_sendWay = [&] {
 		auto result = Core::App().settings().sendFilesWay();
 		result.setHasCompressedStickers(_list.hasSticker());
+		if (_list.overrideGroupFiles) {
+			result.setGroupFiles(*_list.overrideGroupFiles);
+		}
 		if ((_limits & SendFilesAllow::OnlyOne)
 			&& (_list.files.size() > 1)) {
 			result.setGroupFiles(true);
@@ -2216,7 +2221,11 @@ void SendFilesBox::refreshControls(bool initial) {
 
 void SendFilesBox::setupSendWayControls() {
 	const auto onlyOne = (_limits & SendFilesAllow::OnlyOne);
-	const auto groupFilesFirst = _sendWay.current().groupFiles();
+	const auto groupFilesFirst = (_list.hasGroupOption(onlyOne)
+			&& (_list.overrideGroupFiles
+				== _sendWay.current().groupFiles()))
+		? Core::App().settings().sendFilesWay().groupFiles()
+		: _sendWay.current().groupFiles();
 	const auto asPhotosFirst = (_list.hasSendImagesAsPhotosOption(onlyOne)
 			&& (_list.overrideSendImagesAsPhotos
 				== _sendWay.current().sendImagesAsPhotos()))
@@ -2225,7 +2234,7 @@ void SendFilesBox::setupSendWayControls() {
 	_groupFiles.create(
 		this,
 		tr::lng_send_grouped(tr::now),
-		groupFilesFirst,
+		_sendWay.current().groupFiles(),
 		_st.files.checkbox,
 		_st.files.check);
 	_sendImagesAsPhotos.create(
@@ -2929,6 +2938,9 @@ void SendFilesBox::send(
 		};
 		return;
 	}
+	if (options.price && !hasPrice()) {
+		return;
+	}
 
 	const auto way = _sendWay.current();
 	if (ranges::any_of(_list.files, &Ui::PreparedFile::sendAsVoice)) {
@@ -3056,6 +3068,9 @@ void SendFilesBox::stash() {
 	}
 	const auto way = _sendWay.current();
 	_list.overrideSendImagesAsPhotos = way.sendImagesAsPhotos();
+	_list.overrideGroupFiles = way.groupFiles();
+	_list.price = hasPrice() ? _price.current() : 0;
+	_list.invertCaption = _invertCaption;
 	_stashed = true;
 	const auto onstack = base::take(_stashCallback);
 	auto stashed = SendFilesStashed{
@@ -3068,6 +3083,7 @@ void SendFilesBox::stash() {
 }
 
 void SendFilesBox::sendWithOptions(Api::SendOptions options) {
+	options.price = _list.price;
 	send(options, false);
 }
 
