@@ -2610,7 +2610,9 @@ bool HistoryWidget::bypassNormalDraftHandling() const {
 }
 
 bool HistoryWidget::localDraftHeld() const {
-	if (_draftHeldByRecording || shouldShowRichDraftPreview()) {
+	if (_draftHeldByRecording
+		|| (_draftHeldWithoutField && !_editMsgId)
+		|| shouldShowRichDraftPreview()) {
 		return true;
 	} else if (!_history || _editMsgId) {
 		return false;
@@ -3093,10 +3095,13 @@ void HistoryWidget::applyComposeStash(Data::ComposeStash &&stash) {
 		}
 	} else {
 		const auto reply = stash.draft.reply;
-		_history->setDraft(
-			Data::DraftKey::Local(MsgId(), PeerId()),
-			std::make_unique<Data::Draft>(std::move(stash.draft)));
-		if (!applyDraft() && reply) {
+		if (_canSendTexts || stash.hasText()) {
+			_history->setDraft(
+				Data::DraftKey::Local(MsgId(), PeerId()),
+				std::make_unique<Data::Draft>(std::move(stash.draft)));
+			applyDraft();
+		}
+		if (!_canSendTexts && reply) {
 			replyToMessage(reply);
 		}
 		saveDraftWithTextNow();
@@ -3224,6 +3229,7 @@ void HistoryWidget::fastShowAtEnd(not_null<History*> history) {
 bool HistoryWidget::applyDraft(FieldHistoryAction fieldHistoryAction) {
 	if (bypassNormalDraftHandling()) {
 		_draftHeldByRecording = false;
+		_draftHeldWithoutField = false;
 		clearFieldText(0, fieldHistoryAction);
 		if (_preview) {
 			_preview->apply({ .removed = true });
@@ -3250,7 +3256,14 @@ bool HistoryWidget::applyDraft(FieldHistoryAction fieldHistoryAction) {
 		: _history
 		? _history->localDraft(MsgId(), PeerId())
 		: nullptr;
-	const auto fieldAvailable = canWriteMessage(true);
+	const auto fieldAvailable = _canSendTexts && canWriteMessage(true);
+	const auto wasHeld = _draftHeldWithoutField;
+	if (!editDraft) {
+		_draftHeldWithoutField = draft && !richDraft && !fieldAvailable;
+	}
+	if (_draftHeldWithoutField && !wasHeld) {
+		_replyAtFieldHold = _replyTo;
+	}
 	const auto editMsgId = editDraft ? editDraft->reply.messageId.msg : 0;
 	if (_voiceRecordBar->isActive()
 		|| (!_canSendTexts && !editMsgId && !richDraft)) {
@@ -3324,6 +3337,11 @@ bool HistoryWidget::applyDraft(FieldHistoryAction fieldHistoryAction) {
 		return true;
 	}
 
+	const auto chosen = (wasHeld
+		&& _replyTo.replying()
+		&& _replyTo != _replyAtFieldHold)
+		? _replyTo
+		: FullReplyTo();
 	const auto webpage = draft->webpage; // processReply() may drop the draft.
 	_textUpdateEvents = 0;
 	setFieldText(draft->textWithTags, 0, fieldHistoryAction);
@@ -3353,7 +3371,7 @@ bool HistoryWidget::applyDraft(FieldHistoryAction fieldHistoryAction) {
 		updateExpandButtonVisibility();
 	} else {
 		const auto draft = _history->localDraft(MsgId(), PeerId());
-		_processingReplyTo = draft ? draft->reply : FullReplyTo();
+		_processingReplyTo = (draft && !chosen) ? draft->reply : chosen;
 		if (_processingReplyTo) {
 			_processingReplyItem = session().data().message(
 				_processingReplyTo.messageId);
@@ -3944,6 +3962,7 @@ void HistoryWidget::setHistory(History *history) {
 		untrackThreadFieldVisibility();
 		unregisterDraftSources();
 		_draftHeldByRecording = false;
+		_draftHeldWithoutField = false;
 		clearAllLoadRequests();
 		clearSupportPreloadRequest();
 		_historySponsoredPreloading.destroy();
@@ -4473,6 +4492,13 @@ void HistoryWidget::updateControlsVisibility() {
 		}
 	};
 	const auto showField = [&] {
+		if (_draftHeldWithoutField && !_editMsgId) {
+			Ui::PostponeCall(_list.data(), [=] {
+				if (_draftHeldWithoutField && !_editMsgId) {
+					applyDraft(FieldHistoryAction::NewEntry);
+				}
+			});
+		}
 		if (_field->isHidden()) {
 			_field->show();
 			fieldVisibilityChanged = true;
@@ -7167,7 +7193,8 @@ bool HistoryWidget::insertBotCommand(const QString &cmd) {
 }
 
 bool HistoryWidget::insertTextAtCursor(const QString &text) {
-	if (shouldShowRichDraftPreview()) {
+	if (shouldShowRichDraftPreview()
+		|| (_draftHeldWithoutField && !_editMsgId)) {
 		return false;
 	} else if (_canSendTexts) {
 		Menu::InsertTextAtCursor(_field, text);
@@ -10961,13 +10988,18 @@ void HistoryWidget::restoreFieldText(
 		int anchor,
 		int position,
 		const QString &insertTextOnCancel) {
-	const auto pending = _history
+	const auto normal = _history
 		&& !_editMsgId
-		&& !bypassNormalDraftHandling()
+		&& !bypassNormalDraftHandling();
+	const auto held = normal && _draftHeldWithoutField;
+	const auto pending = normal
 		&& session().changes().cloudDraftAwaitsField(_history);
-	const auto stored = pending
+	const auto stored = (held || pending)
 		? _history->localDraft(MsgId(), PeerId())
 		: nullptr;
+	if (held && !stored) {
+		_draftHeldWithoutField = false;
+	}
 	const auto reload = (stored != nullptr);
 	const auto arrived = reload
 		? stored->textWithTags
@@ -10984,7 +11016,7 @@ void HistoryWidget::restoreFieldText(
 	if (pending && !reload && !restored) {
 		_field->setTextWithTags({});
 	}
-	if (restored && reload && !localDraftHeld()) {
+	if (restored && reload && (held || !localDraftHeld())) {
 		if (const auto draft = _history->localDraft(MsgId(), PeerId())) {
 			draft->textWithTags = _field->getTextWithTags();
 			draft->cursor = MessageCursor(_field);
@@ -11305,8 +11337,9 @@ bool HistoryWidget::cancelReply(bool lastKeyboardUsed) {
 		updateControlsGeometry();
 		update();
 	}
-	if (const auto localDraft
-			= (_history ? _history->localDraft({}, {}) : nullptr)) {
+	if (const auto localDraft = (_history && !_draftHeldWithoutField)
+			? _history->localDraft({}, {})
+			: nullptr) {
 		if (localDraft->reply && !shouldShowRichDraftPreview()) {
 			if (localDraft->textWithTags.text.isEmpty()) {
 				_history->clearLocalDraft(MsgId(), PeerId());

@@ -1580,6 +1580,7 @@ void ComposeControls::setHistory(SetHistoryArgs &&args) {
 	untrackThreadFieldVisibility();
 	unregisterDraftSources();
 	_draftHeldByRecording = Data::DraftKey::None();
+	_draftHeldWithoutField = Data::DraftKey::None();
 	_history = history;
 	_fieldDisabled = nullptr;
 	_topicRootId = args.topicRootId;
@@ -2616,6 +2617,7 @@ void ComposeControls::restoreFieldText(
 		const QString &insertTextOnCancel,
 		TextUpdateEvents events) {
 	const auto key = draftKeyCurrent();
+	const auto held = key && (key == _draftHeldWithoutField);
 	const auto thread = (_history
 		&& (events & TextUpdateEvent::SaveDraft)
 		&& !bypassNormalDraftHandling()
@@ -2624,7 +2626,10 @@ void ComposeControls::restoreFieldText(
 		: nullptr;
 	const auto pending = thread
 		&& session().changes().cloudDraftAwaitsField(thread);
-	const auto stored = pending ? _history->draft(key) : nullptr;
+	const auto stored = (held || pending) ? _history->draft(key) : nullptr;
+	if (held && !stored) {
+		_draftHeldWithoutField = Data::DraftKey::None();
+	}
 	const auto reload = (stored != nullptr);
 	const auto arrived = reload
 		? stored->textWithTags
@@ -2644,7 +2649,7 @@ void ComposeControls::restoreFieldText(
 	}
 	_textUpdateEvents = TextUpdateEvent::SaveDraft
 		| TextUpdateEvent::SendTyping;
-	if (restored && reload && !localDraftHeld(key)) {
+	if (restored && reload && (held || !localDraftHeld(key))) {
 		if (const auto draft = _history->draft(key)) {
 			draft->textWithTags = _field->getTextWithTags();
 			draft->cursor = MessageCursor(_field);
@@ -2761,7 +2766,7 @@ bool ComposeControls::bypassNormalDraftHandling() const {
 }
 
 bool ComposeControls::localDraftHeld(Data::DraftKey key) const {
-	if (key == _draftHeldByRecording) {
+	if (key == _draftHeldByRecording || key == _draftHeldWithoutField) {
 		return true;
 	} else if (key != Data::DraftKey::Local(_topicRootId, _monoforumPeerId)) {
 		return false;
@@ -2908,11 +2913,13 @@ void ComposeControls::applyComposeStash(Data::ComposeStash &&stash) {
 		}
 	} else {
 		const auto reply = stash.draft.reply;
-		_history->setDraft(
-			key,
-			std::make_unique<Data::Draft>(std::move(stash.draft)));
-		applyDraft();
-		if (!_canSendTexts.current() && reply.replying()) {
+		if (canSendTexts() || stash.hasText()) {
+			_history->setDraft(
+				key,
+				std::make_unique<Data::Draft>(std::move(stash.draft)));
+			applyDraft();
+		}
+		if (!canSendTexts() && reply.replying()) {
 			replyToMessage(reply);
 		}
 		saveDraftWithTextNow();
@@ -3040,10 +3047,19 @@ void ComposeControls::init() {
 	}, _wrap->lifetime());
 
 	_canSendTexts.changes(
-	) | rpl::on_next([=] {
+	) | rpl::on_next([=](bool can) {
 		updateFieldVisibility();
 		updateSendButtonType();
 		updateControlsGeometry(_wrap->size());
+		const auto key = _draftHeldWithoutField;
+		if (can && key && key == draftKeyCurrent()) {
+			Ui::PostponeCall(_wrap.get(), [=] {
+				if (key == _draftHeldWithoutField
+					&& key == draftKeyCurrent()) {
+					applyDraft(FieldHistoryAction::NewEntry);
+				}
+			});
+		}
 	}, _wrap->lifetime());
 
 	if (_botCommandStart) {
@@ -4066,6 +4082,7 @@ void ComposeControls::applyDraft(FieldHistoryAction fieldHistoryAction) {
 	Expects(_history != nullptr);
 	if (bypassNormalDraftHandling()) {
 		_draftHeldByRecording = Data::DraftKey::None();
+		_draftHeldWithoutField = Data::DraftKey::None();
 		clearFieldText(0, fieldHistoryAction);
 		if (_preview) {
 			_preview->apply({ .removed = true });
@@ -4073,21 +4090,27 @@ void ComposeControls::applyDraft(FieldHistoryAction fieldHistoryAction) {
 		updateFieldVisibility();
 		return;
 	}
-	if (_voiceRecordBar->isActive()) {
-		const auto key = draftKey(DraftType::Normal);
-		_draftHeldByRecording = _history->draft(key)
-			? key
-			: Data::DraftKey::None();
-		return;
-	}
-
+	const auto key = draftKey(DraftType::Normal);
+	const auto localDraft = _history->draft(key);
 	const auto editDraft = _history->draft(draftKey(DraftType::Edit));
 	const auto richDraft = (!editDraft && shouldShowRichDraftPreview())
 		? cloudDraft()
 		: nullptr;
-	const auto draft = editDraft
-		? editDraft
-		: _history->draft(draftKey(DraftType::Normal));
+	const auto refused = !canSendTexts() && !editDraft && !richDraft;
+	const auto held = _draftHeldWithoutField;
+	if (!editDraft) {
+		_draftHeldWithoutField = (refused && localDraft)
+			? key
+			: Data::DraftKey::None();
+	}
+	if (_draftHeldWithoutField && _draftHeldWithoutField != held) {
+		_replyAtFieldHold = _header->replyingToMessage();
+	}
+	if (_voiceRecordBar->isActive()) {
+		_draftHeldByRecording = localDraft ? key : Data::DraftKey::None();
+		return;
+	}
+	const auto draft = editDraft ? editDraft : localDraft;
 	const auto editingId = (draft && draft == editDraft)
 		? draft->reply.messageId
 		: FullMsgId();
@@ -4109,7 +4132,7 @@ void ComposeControls::applyDraft(FieldHistoryAction fieldHistoryAction) {
 	});
 
 	const auto hadFocus = Ui::InFocusChain(_field);
-	if (!_canSendTexts.current() && !editDraft && !richDraft) {
+	if (refused) {
 		clearFieldText(0, fieldHistoryAction);
 		_header->editMessage({}, {});
 		if (_preview) {
@@ -4235,7 +4258,11 @@ void ComposeControls::applyDraft(FieldHistoryAction fieldHistoryAction) {
 	} else {
 		_canReplaceMedia = _canAddMedia = false;
 		_photoEditMedia = nullptr;
-		_header->replyToMessage(draft->reply);
+		if (held != key
+			|| !_header->replyingToMessage().replying()
+			|| _header->replyingToMessage() == _replyAtFieldHold) {
+			_header->replyToMessage(draft->reply);
+		}
 		_header->editMessage({}, {});
 		if (_preview) {
 			_preview->setDisabled(false);
@@ -6449,7 +6476,7 @@ void ComposeControls::cancelReplyMessage() {
 	if (_history) {
 		const auto key = draftKey(DraftType::Normal);
 		if (const auto localDraft = _history->draft(key)) {
-			if (localDraft->reply.messageId) {
+			if (localDraft->reply.messageId && key != _draftHeldWithoutField) {
 				if (localDraft->textWithTags.text.isEmpty()) {
 					_history->clearDraft(key);
 				} else {

@@ -702,6 +702,8 @@ private:
 	crl::time _saveDraftStart = 0;
 	bool _saveDraftText = false;
 	Data::DraftKey _draftHeldByRecording = Data::DraftKey::None();
+	Data::DraftKey _draftHeldWithoutField = Data::DraftKey::None();
+	FullReplyTo _replyAtFieldHold;
 	Controls::DraftWriter _draftWriter;
 	base::Timer _saveDraftTimer;
 	base::Timer _saveCloudDraftTimer;

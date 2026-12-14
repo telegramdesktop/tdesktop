@@ -1049,7 +1049,9 @@ private:
 	crl::time _saveDraftStart = 0;
 	bool _saveDraftText = false;
 	bool _draftHeldByRecording = false;
+	bool _draftHeldWithoutField = false;
 	bool _pendingReplyPassive = false;
+	FullReplyTo _replyAtFieldHold;
 	base::Timer _saveDraftTimer;
 	base::Timer _saveCloudDraftTimer;
 	rpl::lifetime _threadFieldVisibleLifetime;
