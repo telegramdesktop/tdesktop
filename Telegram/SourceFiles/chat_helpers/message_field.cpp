@@ -459,6 +459,14 @@ Fn<bool(
 				Fn<void(const TextWithTags &, const QString &)>>(
 					std::move(callback));
 			const auto savedText = std::make_shared<TextWithTags>(text);
+			const auto max = [] {
+				constexpr auto kMax = TimeId(2114380800);
+				constexpr auto kLimit = 1098 * 86400; // Server rejects later.
+
+				return TimeId(std::min(
+					int64(base::unixtime::now()) + kLimit,
+					int64(kMax)));
+			};
 			const auto showDateTimeBox = [=](TimeId time) {
 				const auto dateBox = std::make_shared<
 					base::weak_qptr<Ui::GenericBox>>();
@@ -480,7 +488,7 @@ Fn<bool(
 						},
 						.min = [] { return TimeId(1); },
 						.time = time,
-						.max = [] { return TimeId(2114380800); },
+						.max = max,
 					}));
 			};
 			if (existingDate > 0) {
@@ -498,7 +506,7 @@ Fn<bool(
 							base::unixtime::serialize(midday));
 					},
 					.minDate = QDate(1970, 1, 1),
-					.maxDate = QDate(2036, 12, 31),
+					.maxDate = base::unixtime::parse(max()).date(),
 				}));
 			}
 			return true;
