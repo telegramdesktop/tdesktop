@@ -35,16 +35,24 @@ python3 SOURCE_ROOT/.agents/shared/scripts/codex_leaf.py check [--home default]
 
 It prints one JSON line and exits non-zero when `codex` is found neither on
 `PATH` nor bundled in the Codex app, does not start, its home folder does not
-exist, it is not logged in there, or, on Windows, the machine holds more than
-10,000 logon sessions. Check once per invocation before the first Codex leaf.
+exist, it is not logged in there, or, on Windows with the elevated sandbox, the
+machine holds more than 10,000 logon sessions. Check once per invocation before
+the first Codex leaf.
 
 Codex's elevated Windows sandbox signs its sandbox user in for every shell
 command and file write, and Windows keeps each of those logon sessions until
 it restarts. Past about ten thousand, every sandboxed command takes seconds to
 start and the commands start one at a time across the machine, so concurrent
 leaves stall in shell reads and report writes until their time limit, whatever
-their Codex settings. Tell the user the count from `check` and that restarting
-Windows clears them; never restart it on the user's behalf.
+their other Codex settings. Tell the user the count from `check` and that
+restarting Windows clears them; never restart it on the user's behalf.
+
+A home whose `config.toml` has `[windows] sandbox = "unelevated"` leaves no
+logon sessions, and `check` skips the count for it. There the commands run as
+the user: writes outside the working directory are still refused, but the
+network is open and the user's private files are readable, so such a home
+reviews only the project's own code. The mode is the user's choice; never
+change it on your own.
 
 When `check` fails, run the same phases as the host's native
 leaves exactly as before and record `Review provider: native (codex
@@ -79,14 +87,15 @@ with `danger-full-access` or a sandbox bypass.
   read-only` and delivers its result as its final message. The source
   checkout's `AGENTS.md` loads automatically.
 
-On Windows the sandbox runs commands as a separate local user. The helper
-marks repositories safe for git through the child's environment only, so the
-leaf can run read-only git commands on `SOURCE_ROOT`; never change the user's
-global git configuration for it. It also drops
+On Windows the elevated sandbox runs commands as a separate local user. The
+helper marks repositories safe for git through the child's environment only,
+so the leaf can run read-only git commands on `SOURCE_ROOT`; never change the
+user's global git configuration for it. It also drops
 `%LOCALAPPDATA%\Microsoft\WindowsApps` from the leaf's `PATH`: under
 `[windows] sandbox = "unelevated"` Codex would pick the Store `pwsh.exe` alias
 there as its shell, which the restricted token cannot start, so every writing
-command failed with `CreateProcessAsUserW failed: 5`.
+command failed with `CreateProcessAsUserW failed: 5`. It appends
+`%LOCALAPPDATA%\OpenAI\Codex\bin`, where the Codex app keeps `rg.exe`.
 
 ## Prompt
 
