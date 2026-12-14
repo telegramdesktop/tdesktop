@@ -6298,18 +6298,21 @@ void HistoryWidget::sendRichDraft(
 	if (!session().premium()
 		&& Iv::RichPageUsesPremiumFormatting(*page)) {
 		if (Iv::RichPageIsFlattenSafe(*page)) {
-			const auto weak = base::make_weak(this);
+			const auto ephemeralReply = session().ephemeralMessages()
+				.isEphemeralBotReply(reply.messageId);
 			Iv::Editor::OfferRichMessagePremiumChoice(
 				controller()->uiShow(),
 				&session(),
 				*page,
-				[=] {
-					if (const auto strong = weak.get()) {
-						strong->sendRichDraftWithoutFormatting(
-							page,
-							options);
+				crl::guard(_list, [=] {
+					if (shownRichMessage() == page
+						&& replyTo() == reply
+						&& (ephemeralReply
+							== session().ephemeralMessages()
+								.isEphemeralBotReply(reply.messageId))) {
+						sendRichDraftWithoutFormatting(page, options);
 					}
-				});
+				}));
 		} else {
 			Iv::Editor::ShowRichMessagesPremiumToast(
 				controller()->uiShow());
@@ -10150,10 +10153,13 @@ void HistoryWidget::sendInlineResult(InlineBots::ResultSelected result) {
 		return;
 	}
 
+	const auto reply = replyTo();
 	const auto withPaymentApproved = [=](int approved) {
-		auto copy = result;
-		copy.options.starsApproved = approved;
-		sendInlineResult(copy);
+		if (CanRetryPaidMedia(&session(), reply, replyTo())) {
+			auto copy = result;
+			copy.options.starsApproved = approved;
+			sendInlineResult(copy);
+		}
 	};
 
 	auto action = prepareSendAction(result.options);
@@ -10162,7 +10168,7 @@ void HistoryWidget::sendInlineResult(InlineBots::ResultSelected result) {
 	const auto checked = checkSendPayment(
 		1,
 		action.options,
-		withPaymentApproved);
+		crl::guard(_list, withPaymentApproved));
 	if (!checked) {
 		return;
 	}

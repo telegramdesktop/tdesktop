@@ -2722,18 +2722,21 @@ void ChatWidget::sendRichDraft(
 	if (!session().premium()
 		&& Iv::RichPageUsesPremiumFormatting(*page)) {
 		if (Iv::RichPageIsFlattenSafe(*page)) {
-			const auto weak = base::make_weak(this);
+			const auto ephemeralReply = session().ephemeralMessages()
+				.isEphemeralBotReply(reply.messageId);
 			Iv::Editor::OfferRichMessagePremiumChoice(
 				controller()->uiShow(),
 				&session(),
 				*page,
-				[=] {
-					if (const auto strong = weak.get()) {
-						strong->sendRichDraftWithoutFormatting(
-							page,
-							options);
+				crl::guard(this, [=] {
+					if (_composeControls->shownRichMessage() == page
+						&& replyTo() == reply
+						&& (ephemeralReply
+							== session().ephemeralMessages()
+								.isEphemeralBotReply(reply.messageId))) {
+						sendRichDraftWithoutFormatting(page, options);
 					}
-				});
+				}));
 		} else {
 			Iv::Editor::ShowRichMessagesPremiumToast(
 				controller()->uiShow());
@@ -3602,15 +3605,18 @@ void ChatWidget::sendInlineResult(
 	}
 	auto action = prepareSendAction(options);
 	action.generateLocal = true;
+	const auto reply = replyTo();
 	const auto withPaymentApproved = [=](int approved) {
-		auto copy = options;
-		copy.starsApproved = approved;
-		sendInlineResult(result, bot, copy, localMessageId);
+		if (CanRetryPaidMedia(&session(), reply, replyTo())) {
+			auto copy = options;
+			copy.starsApproved = approved;
+			sendInlineResult(result, bot, copy, localMessageId);
+		}
 	};
 	const auto checked = checkSendPayment(
 		1,
 		action.options,
-		withPaymentApproved);
+		crl::guard(this, withPaymentApproved));
 	if (!checked) {
 		return;
 	}
