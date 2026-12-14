@@ -28,6 +28,7 @@ set(td_secret_core_sources
     storage/details/storage_secret_chat_database_vfs.cpp
     storage/details/storage_secret_chat_database_vfs.h
     storage/details/storage_secret_chat_database.h
+    storage/details/storage_secret_chat_database_sql.h
     storage/details/storage_secret_chat_deletion_snapshot.cpp
     storage/details/storage_secret_chat_deletion_snapshot.h
     storage/details/storage_secret_chat_records.h

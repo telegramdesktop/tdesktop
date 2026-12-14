@@ -10,8 +10,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "QtCore/QFile"
 #include "QtCore/QTemporaryFile"
 #include "base/bytes.h"
+#include "base/debug_log.h"
 #include "base/openssl_help.h"
-#include "logs.h"
 #include "storage/details/storage_secret_chat_file.h"
 
 namespace Storage::details::SecretChatMasterFile {
