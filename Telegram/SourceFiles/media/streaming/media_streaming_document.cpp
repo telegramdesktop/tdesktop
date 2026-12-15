@@ -64,7 +64,6 @@ Document::Document(
 	std::vector<QualityDescriptor> otherQualities)
 : _document(document)
 , _photo(photo)
-, _documentWeak(document)
 , _reader(reader.get())
 , _player(std::move(reader))
 , _radial(
@@ -72,12 +71,6 @@ Document::Document(
 	st::defaultInfiniteRadialAnimation)
 , _otherQualities(std::move(otherQualities)) {
 	resubscribe();
-}
-
-Document::~Document() {
-	if (const auto document = _documentWeak.get()) {
-		document->owner().removeReleasedSecretDocument(document);
-	}
 }
 
 void Document::resubscribe() {

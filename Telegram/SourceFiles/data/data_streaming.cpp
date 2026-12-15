@@ -112,9 +112,25 @@ std::shared_ptr<Streaming::Reader> Streaming::sharedReader(
 	if (!loader) {
 		return nullptr;
 	}
-	auto result = std::make_shared<Reader>(
-		std::move(loader),
-		KeepsOnDisk(data) ? &_owner->cacheBigFile() : nullptr);
+	const auto cache = KeepsOnDisk(data) ? &_owner->cacheBigFile() : nullptr;
+	auto result = std::shared_ptr<Reader>();
+	if constexpr (std::is_same_v<Data, DocumentData>) {
+		if (_owner->secretDocumentIfExists(data->id) == data.get()) {
+			auto owned = std::make_unique<Reader>(std::move(loader), cache);
+			result = std::shared_ptr<Reader>(
+				owned.release(),
+				[weak = base::make_weak(data.get())](Reader *reader) {
+					delete reader;
+					crl::on_main(weak, [=] {
+						weak->owner().removeReleasedSecretDocument(
+							weak.get());
+					});
+				});
+		}
+	}
+	if (!result) {
+		result = std::make_shared<Reader>(std::move(loader), cache);
+	}
 	if (!PruneDestroyedAndSet(readers, data, result)) {
 		readers.emplace_or_assign(data, result);
 	}
@@ -285,13 +301,9 @@ std::shared_ptr<Streaming::Reader> Streaming::takeFailedReader(
 void Streaming::clearKeptAlive() {
 	const auto now = crl::now();
 	auto min = std::numeric_limits<crl::time>::max();
-	auto expired = std::vector<DocumentData*>();
 	for (auto i = begin(_keptAlive); i != end(_keptAlive);) {
 		const auto wait = (i->second - now);
 		if (wait <= 0) {
-			if (const auto document = i->first->document()) {
-				expired.push_back(document);
-			}
 			i = _keptAlive.erase(i);
 		} else {
 			++i;
@@ -299,9 +311,6 @@ void Streaming::clearKeptAlive() {
 				min = wait;
 			}
 		}
-	}
-	for (const auto document : expired) {
-		_owner->removeReleasedSecretDocument(document);
 	}
 	if (!_keptAlive.empty()) {
 		_keptAliveTimer.callOnce(min);

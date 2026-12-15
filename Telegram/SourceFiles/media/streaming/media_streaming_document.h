@@ -8,7 +8,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/timer.h"
-#include "base/weak_ptr.h"
 #include "media/streaming/media_streaming_player.h"
 #include "ui/effects/animations.h"
 #include "ui/effects/radial_animation.h"
@@ -36,12 +35,6 @@ public:
 		std::shared_ptr<Reader> reader,
 		std::vector<QualityDescriptor> otherQualities = {});
 	explicit Document(std::unique_ptr<Loader> loader);
-
-	~Document();
-
-	[[nodiscard]] DocumentData *document() const {
-		return _document;
-	}
 
 	void play(const PlaybackOptions &options);
 	void saveFrameToCover();
@@ -86,7 +79,6 @@ private:
 
 	DocumentData *_document = nullptr;
 	PhotoData *_photo = nullptr;
-	base::weak_ptr<DocumentData> _documentWeak;
 	const not_null<Reader*> _reader;
 	Player _player;
 	Information _info;
