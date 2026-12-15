@@ -2151,6 +2151,10 @@ SessionPrivate::HandleResult SessionPrivate::handleBindResponse(
 		}
 		_sessionData->queueNeedToResumeAndSend();
 		return HandleResult::Success;
+	case DcKeyBindState::BadTemporaryKey:
+		LOG(("MTP Info: Temporary key %1 expiration rejected, recreating."
+			).arg(_encryptionKey->keyId()));
+		return HandleResult::DestroyTemporaryKey;
 	case DcKeyBindState::DefinitelyDestroyed:
 		if (destroyOldEnoughPersistentKey()) {
 			return HandleResult::DestroyTemporaryKey;
