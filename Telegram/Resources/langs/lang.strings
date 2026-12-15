@@ -4754,7 +4754,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_gift_market_collections_limit#other" = "You can select up to {count} collections.";
 "lng_gift_market_filter_reset" = "Reset";
 "lng_gift_market_filter_show" = "Show Results";
-"lng_gift_market_clear" = "Clear";
 "lng_gift_market_stars_only" = "Show listings for stars only";
 "lng_gift_market_models_title" = "Models";
 "lng_gift_market_backdrops_title" = "Backdrops";

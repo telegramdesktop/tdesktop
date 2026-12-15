@@ -311,6 +311,18 @@ void RecentPanel::setupInput() {
 			return base::EventFilterResult::Continue;
 		},
 		lifetime());
+	base::install_event_filter(
+		parentWidget(),
+		[=](not_null<QEvent*> e) {
+			if (pressed(e)
+				&& _field->getLastText().isEmpty()
+				&& !_row->geometry().contains(
+					static_cast<QMouseEvent*>(e.get())->pos())) {
+				dismiss();
+			}
+			return base::EventFilterResult::Continue;
+		},
+		lifetime());
 
 	_field->changes(
 	) | rpl::on_next([=] {

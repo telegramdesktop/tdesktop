@@ -83,7 +83,7 @@ enum class GiftMarketSearch {
 	Clear,
 };
 
-void AddGiftMarketList(
+[[nodiscard]] rpl::producer<> AddGiftMarketList(
 	not_null<Window::SessionController*> window,
 	not_null<VerticalLayout*> container,
 	not_null<rpl::variable<Data::ResaleGiftsFilter>*> filter,

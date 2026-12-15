@@ -218,6 +218,7 @@ struct GiftMarketState {
 	std::array<KnownName, kAttributeTypesCount> names;
 	KnownName collection;
 	Fn<void(ResaleGiftsFilter, GiftMarketSearch)> apply;
+	rpl::event_stream<> reloadFinished;
 };
 
 [[nodiscard]] bool SameGiftIds(
@@ -1072,6 +1073,7 @@ void AddResaleList(ResaleListArgs &&args) {
 		if (market) {
 			state->loaded = false;
 			state->data.list.clear();
+			marketState->reloadFinished.fire({});
 			state->updated.fire({});
 			Settings::RevealWidget(container);
 		}
@@ -1368,7 +1370,7 @@ void ShowResaleListingBox(
 		std::move(actions)));
 }
 
-void AddGiftMarketList(
+rpl::producer<> AddGiftMarketList(
 		not_null<Window::SessionController*> window,
 		not_null<VerticalLayout*> container,
 		not_null<rpl::variable<ResaleGiftsFilter>*> filter,
@@ -1416,6 +1418,7 @@ void AddGiftMarketList(
 		.market = market,
 		.countChanged = std::move(countChanged),
 	});
+	return market->reloadFinished.events();
 }
 
 void ShowResaleGiftBoughtToast(

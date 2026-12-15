@@ -48,6 +48,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Settings {
 namespace {
 
+void SetStarsOnly(
+		Data::ResaleGiftsFilter &filter,
+		bool starsOnly,
+		bool bothOffered) {
+	// The server omits some listings when neither flag is sent.
+	filter.starsOnly = starsOnly || bothOffered;
+	filter.tonOnly = !starsOnly && bothOffered;
+}
+
 class GiftMarket final : public Section<GiftMarket> {
 public:
 	GiftMarket(
@@ -78,6 +87,7 @@ private:
 	rpl::variable<Data::ResaleGiftsFilter> _filter;
 	rpl::variable<std::vector<Ui::GiftMarketFilterRow>> _collections;
 	rpl::variable<QString> _subtitle;
+	rpl::producer<> _reloadFinished;
 	std::unique_ptr<Ui::SearchFieldController> _searchController;
 	QPointer<Ui::InputField> _searchField;
 	base::Timer _searchTimer;
@@ -96,7 +106,7 @@ GiftMarket::GiftMarket(
 , _container(Ui::CreateChild<Ui::VerticalLayout>(this))
 , _subtitle(tr::lng_contacts_loading(tr::now))
 , _searchTimer([=] { setQuery(_searchController->query().trimmed()); }) {
-	Ui::AddGiftMarketList(
+	_reloadFinished = Ui::AddGiftMarketList(
 		controller,
 		_container,
 		&_filter,
@@ -195,10 +205,7 @@ base::weak_qptr<Ui::RpWidget> GiftMarket::createPinnedToTop(
 	const auto cancel = Ui::CreateChild<Ui::CrossButton>(
 		row,
 		st.fieldCancel);
-	const auto clear = Ui::CreateChild<Ui::RoundButton>(
-		row,
-		tr::lng_gift_market_clear(),
-		st::giftMarketSearchClear);
+	cancel->setAccessibleName(tr::lng_sr_clear_search(tr::now));
 
 	_searchController->queryChanges(
 	) | rpl::on_next([=](const QString &query) {
@@ -221,51 +228,70 @@ base::weak_qptr<Ui::RpWidget> GiftMarket::createPinnedToTop(
 		_searchActive = true;
 	}, row->lifetime());
 
+	const auto options = Ui::LookupResaleGiftsOptions(
+		controller()->session().user(),
+		false);
+	const auto bothCurrencies = options.starsShown && options.tonShown;
+	const auto currencyChosen = [
+		starsOnly = options.filter.starsOnly,
+		tonOnly = options.filter.tonOnly
+	](const Data::ResaleGiftsFilter &filter) {
+		return (filter.starsOnly != filter.tonOnly)
+			&& (filter.starsOnly != starsOnly || filter.tonOnly != tonOnly);
+	};
+	const auto hasFilters = [=](const Data::ResaleGiftsFilter &filter) {
+		return !filter.giftIds.empty()
+			|| !filter.attributes.empty()
+			|| currencyChosen(filter);
+	};
+
 	rpl::combine(
-		rpl::single(field->hasFocus()) | rpl::then(field->focusedChanges()),
-		_searchController->queryValue(
-		) | rpl::map([](const QString &query) { return !query.isEmpty(); }),
-		_filter.value(
-		) | rpl::map([](const Data::ResaleGiftsFilter &filter) {
-			return !filter.giftIds.empty() || !filter.attributes.empty();
-		})
-	) | rpl::on_next([=](bool focused, bool hasText, bool hasFilters) {
-		cancel->toggle(focused, anim::type::instant);
-		cancel->setAccessibleName(hasText
-			? tr::lng_sr_clear_search(tr::now)
-			: tr::lng_sr_cancel_search(tr::now));
-		clear->setVisible(!focused && (hasText || hasFilters));
+		_searchController->queryValue(),
+		_filter.value() | rpl::map(hasFilters)
+	) | rpl::on_next([=](const QString &query, bool filtered) {
+		cancel->toggle(!query.isEmpty() || filtered, anim::type::normal);
+	}, row->lifetime());
+
+	_filter.changes(
+	) | rpl::on_next([=](const Data::ResaleGiftsFilter &filter) {
+		cancel->setLoadingAnimation(
+			!filter.query.isEmpty() || hasFilters(filter));
+	}, row->lifetime());
+
+	std::move(
+		_reloadFinished
+	) | rpl::on_next([=] {
+		cancel->setLoadingAnimation(false);
 	}, row->lifetime());
 
 	cancel->setClickedCallback([=] {
-		if (!field->getLastText().isEmpty()) {
-			field->setText(QString());
-		} else {
-			_searchActive = false;
-			setFocus();
+		if (!cancel->toggled()) {
+			return;
 		}
-	});
-
-	clear->setClickedCallback([=] {
 		auto filter = _filter.current();
+		if (!hasFilters(filter)
+			|| (field->hasFocus() && !field->getLastText().isEmpty())) {
+			field->setText(QString());
+			return;
+		}
 		filter.giftIds.clear();
 		filter.attributes.clear();
+		if (currencyChosen(filter)) {
+			SetStarsOnly(filter, false, bothCurrencies);
+		}
 		applyFilter(std::move(filter), Ui::GiftMarketSearch::Clear);
+		setFocus();
 	});
 
-	rpl::combine(
-		row->widthValue(),
-		clear->widthValue()
-	) | rpl::on_next([=, &st](int width, int clearWidth) {
+	row->widthValue(
+	) | rpl::on_next([=, &st](int width) {
 		const auto left = st.padding.left() + st.fieldIconSkip;
-		const auto right = std::max(cancel->width(), clearWidth);
 		field->setGeometryToLeft(
 			left,
 			st.padding.top(),
-			width - left - right,
+			width - left - cancel->width(),
 			field->height());
 		cancel->moveToRight(0, 0, width);
-		clear->moveToRight(0, 0, width);
 	}, row->lifetime());
 
 	row->events(
@@ -330,10 +356,8 @@ base::weak_qptr<Ui::RpWidget> GiftMarket::createPinnedToBottom(
 	const auto tonShown = options.tonShown;
 	checkbox->checkedChanges(
 	) | rpl::on_next([=](bool checked) {
-		// The server omits some listings when neither flag is sent.
 		auto filter = _filter.current();
-		filter.starsOnly = checked || tonShown;
-		filter.tonOnly = !checked && tonShown;
+		SetStarsOnly(filter, checked, tonShown);
 		_filter = std::move(filter);
 	}, checkbox->lifetime());
 
