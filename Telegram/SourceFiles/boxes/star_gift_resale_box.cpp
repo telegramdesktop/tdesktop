@@ -728,6 +728,9 @@ void AddResaleGiftsList(
 		} else if (action == Action::Transfer
 			|| !Data::UniqueGiftOnSale(*i->unique)) {
 			state->data.list.erase(i);
+			if (countChanged && state->data.count > 0) {
+				countChanged(--state->data.count);
+			}
 		}
 		state->updated.fire({});
 	}, container->lifetime());
