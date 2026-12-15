@@ -41,6 +41,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_premium.h"
 #include "apiwrap.h"
 #include "base/options.h"
+#include "base/platform/base_platform_info.h"
 #include "base/unixtime.h"
 #include "boxes/star_gift_craft_box.h"
 #include "calls/group/calls_group_call.h"
@@ -138,6 +139,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_dialogs.h"
 #include "styles/style_layers.h" // st::boxLabel
 #include "styles/style_window.h"
+
+#include <QtWidgets/QApplication>
 
 namespace Window {
 namespace {
@@ -3405,6 +3408,16 @@ void SessionController::showInNewWindow(
 		showThread(id.thread, msgId, params);
 		return;
 	}
+	const auto toSeparate = [=] {
+		const auto widget = Core::App().ensureSeparateWindowFor(
+			id,
+			msgId,
+			highlight)->widget();
+		if (Platform::IsWindows() && widget->isActiveWindow()) {
+			// Qt can delay activation or skip it while a popup is open.
+			QApplication::setActiveWindow(widget);
+		}
+	};
 	const auto history = (id.type == SeparateType::Chat)
 		? id.thread->asHistory()
 		: nullptr;
@@ -3432,7 +3445,7 @@ void SessionController::showInNewWindow(
 				}
 			}
 		}
-		Core::App().ensureSeparateWindowFor(id, msgId, highlight);
+		toSeparate();
 		return;
 	}
 	const auto active = activeChatCurrent();
@@ -3440,9 +3453,6 @@ void SessionController::showInNewWindow(
 	const auto fromActive = active.thread()
 		? (active.thread() == id.thread && id.type == SeparateType::Chat)
 		: false;
-	const auto toSeparate = [=] {
-		Core::App().ensureSeparateWindowFor(id, msgId, highlight);
-	};
 	if (fromActive) {
 		window().preventOrInvoke([=] {
 			clearSectionStack();
