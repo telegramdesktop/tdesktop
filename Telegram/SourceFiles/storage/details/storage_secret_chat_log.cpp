@@ -18,14 +18,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QFileInfo>
 #include <unordered_map>
 
-#ifdef Q_OS_WIN
-#include <io.h>
-#include <windows.h>
-#else // Q_OS_WIN
-#include <fcntl.h>
-#include <unistd.h>
-#endif // Q_OS_WIN
-
 namespace Storage::details {
 namespace {
 
@@ -170,20 +162,6 @@ void WipePayloads(std::vector<Entry> &entries) {
 	data.append(prev);
 	data.append(body);
 	return HmacSha256(ConstSpan(key), ConstSpan(data));
-}
-
-[[nodiscard]] bool SyncFile(QFile &file) {
-	if (!file.flush()) {
-		return false;
-	}
-#ifdef Q_OS_WIN
-	const auto handle = HANDLE(_get_osfhandle(file.handle()));
-	return handle != INVALID_HANDLE_VALUE
-		&& FlushFileBuffers(
-		handle) != 0;
-#else // Q_OS_WIN
-	return ::fsync(file.handle()) == 0;
-#endif // Q_OS_WIN
 }
 
 } // namespace
@@ -1840,7 +1818,7 @@ bool SecretChatLog::compactJournal() {
 			entry.data() + kAnchorBodySize,
 			next.constData(),
 			kMacSize);
-		if (file.write(entry) != entry.size() || !SyncFile(file)) {
+		if (file.write(entry) != entry.size() || !SyncLogFileToDisk(file)) {
 			file.remove();
 			return false;
 		}
@@ -1884,7 +1862,7 @@ bool SecretChatLog::storeAnchor() {
 			data.data() + kAnchorBodySize,
 			tag.constData(),
 			kMacSize);
-		if (file.write(data) != data.size() || !SyncFile(file)) {
+		if (file.write(data) != data.size() || !SyncLogFileToDisk(file)) {
 			file.remove();
 			return false;
 		}

@@ -38,6 +38,10 @@ struct FileReadResult {
 };
 
 
+[[nodiscard]] bool SyncDescriptorToDisk(int fd);
+
+[[nodiscard]] bool SyncLogFileToDisk(QFile &file);
+
 [[nodiscard]] bool SyncPathToDisk(const QString &path);
 
 [[nodiscard]] bool SyncOpenFileToDisk(QFile &file);

@@ -5,6 +5,10 @@
 # https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 set(td_secret_core_sources
+    platform/linux/secret_chat_sync_linux.cpp
+    platform/mac/secret_chat_sync_mac.cpp
+    platform/posix/secret_chat_file_posix.cpp
+    platform/win/secret_chat_file_win.cpp
     secret_chats/secret_chats_deletion.h
     secret_chats/secret_chats_deletion_core.cpp
     secret_chats/secret_chats_deletion_core.h
