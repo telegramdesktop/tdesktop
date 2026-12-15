@@ -22,6 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/settings_common_session.h"
 #include "ui/controls/chat_service_checkbox.h"
 #include "ui/controls/ton_common.h"
+#include "ui/delayed_activation.h"
 #include "ui/effects/panel_animation.h"
 #include "ui/text/custom_emoji_helper.h"
 #include "ui/widgets/buttons.h"
@@ -33,6 +34,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/abstract_button.h"
 #include "ui/search_field_controller.h"
 #include "ui/vertical_list.h"
+#include "wallet/wallet_fiat.h"
 #include "wallet/wallet_panel.h"
 #include "wallet/wallet_session.h"
 #include "window/window_session_controller.h"
@@ -453,13 +455,13 @@ base::unique_qptr<Ui::RpWidget> CreateGiftMarketBalance(
 			Ui::Earn::IconCreditsEmoji());
 		starsText.append(' ').append(
 			Lang::FormatCreditsAmountToShort(stars).string);
-		const auto ton = CreditsAmount(
-			nano / Ui::kNanosInOne,
-			nano % Ui::kNanosInOne,
-			CreditsType::Ton);
+		const auto tonAmount = Ui::FormatTonAmount(nano).wholeString
+			+ ((nano % Ui::kNanosInOne)
+				? Wallet::GramMinorPart(nano)
+				: QString());
 		auto tonText = helper.paletteDependent(
 			Ui::Earn::IconCurrencyEmoji());
-		tonText.append(' ').append(Lang::FormatCreditsAmountDecimal(ton));
+		tonText.append(' ').append(tonAmount);
 		const auto context = helper.context([=] { raw->update(); });
 		state->stars.setMarkedText(
 			st::semiboldTextStyle,
@@ -515,7 +517,10 @@ base::unique_qptr<Ui::RpWidget> CreateGiftMarketBalance(
 			&st::menuIconStar);
 		state->menu->addAction(
 			tr::lng_gift_market_my_money(tr::now),
-			[=] { Wallet::ShowWallet(session); },
+			[=] {
+				Ui::PreventDelayedActivation();
+				Wallet::ShowWallet(session);
+			},
 			&st::menuIconGrams);
 		state->menu->setForcedOrigin(Ui::PanelAnimation::Origin::TopRight);
 		state->menu->popup(
