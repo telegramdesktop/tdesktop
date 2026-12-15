@@ -3602,8 +3602,17 @@ bool Account::loadSecretChatMaster(
 		bool allowUnwritten,
 		bool dropPasscode,
 		bool useProfile) const {
+	using Fallback = details::SecretChatMasterKey::PasscodeFallback;
+	const auto fallback = _owner->domainLocal().appLockEnabled()
+		? Fallback::Allow
+		: Fallback::Deny;
 	if (!_localKey || !useProfile) {
-		return master.loadOrCreate(passcode, allowUnwritten, dropPasscode);
+		return master.loadOrCreate(
+			passcode,
+			allowUnwritten,
+			dropPasscode,
+			{},
+			fallback);
 	}
 	constexpr char kInfo[] = "tprivate scmk local key v1";
 	auto mac = openssl::HmacSha256(
@@ -3621,7 +3630,8 @@ bool Account::loadSecretChatMaster(
 		passcode,
 		allowUnwritten,
 		dropPasscode,
-		secret);
+		secret,
+		fallback);
 }
 
 bool Account::ensureSecretChatMaster(bool useSystemKeystore) {

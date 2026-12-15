@@ -484,7 +484,8 @@ bool SecretChatMasterKey::loadOrCreate(
 		const QByteArray &passcodeSecret,
 		bool allowUnwritten,
 		bool dropPasscodeWrappers,
-		const QByteArray &localSecret) {
+		const QByteArray &localSecret,
+		PasscodeFallback fallback) {
 	const auto element = elementId();
 	const auto mainPath = MasterFileName(_basePath, false);
 	const auto mirrorPath = MasterFileName(_basePath, true);
@@ -548,11 +549,10 @@ bool SecretChatMasterKey::loadOrCreate(
 			}
 		}
 		if ((!osSecret || osSecret->isEmpty())
-			&& passcodeSecret.isEmpty()) {
-			LOG(
-				("SecretChats Error: no OS keystore and no "
-					"passcode, "
-				"secret chats stay locked."));
+			&& (passcodeSecret.isEmpty()
+				|| (_osKeystore && fallback == PasscodeFallback::Deny))) {
+			LOG(("SecretChats Error: no usable protection for "
+				"the new master key."));
 			return false;
 		}
 		SecretChats::WipeAndClear(_key);
@@ -778,7 +778,9 @@ bool SecretChatMasterKey::loadOrCreate(
 		return loadOrCreate(
 			passcodeSecret,
 			allowUnwritten,
-			dropPasscodeWrappers);
+			dropPasscodeWrappers,
+			{},
+			fallback);
 	} else {
 		LOG(
 			("SecretChats Error: master key file failed its seal "

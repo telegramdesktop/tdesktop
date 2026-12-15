@@ -49,6 +49,11 @@ enum class SecretChatMasterMode {
 
 class SecretChatMasterKey final {
 public:
+	enum class PasscodeFallback {
+		Deny,
+		Allow,
+	};
+
 	SecretChatMasterKey(
 		const QString &basePath,
 		std::unique_ptr<SecretChatKeystore> keystore,
@@ -63,7 +68,8 @@ public:
 		const QByteArray &passcodeSecret = QByteArray(),
 		bool allowUnwritten = true,
 		bool dropPasscodeWrappers = false,
-		const QByteArray &localSecret = {});
+		const QByteArray &localSecret = {},
+		PasscodeFallback fallback = PasscodeFallback::Deny);
 
 	[[nodiscard]] SecretChatMasterMode mode() const;
 
