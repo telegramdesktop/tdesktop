@@ -1262,7 +1262,11 @@ Data::ResaleGiftsDescriptor ParseResaleGifts(
 	for (const auto &attribute : attributes) {
 		attribute.match([&](const MTPDstarGiftAttributeModel &data) {
 			const auto parsed = FromTL(session, data);
-			info.models.push_back({ parsed, count(Data::IdFor(parsed)) });
+			info.models.push_back({
+				.model = parsed,
+				.count = count(Data::IdFor(parsed)),
+				.crafted = data.is_crafted(),
+			});
 		}, [&](const MTPDstarGiftAttributePattern &data) {
 			const auto parsed = FromTL(session, data);
 			info.patterns.push_back({ parsed, count(Data::IdFor(parsed)) });

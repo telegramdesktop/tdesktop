@@ -26,6 +26,7 @@ struct GiftMarketFilterRow {
 	QColor edgeColor;
 	int rarity = 0;
 	bool isNew = false;
+	bool crafted = false;
 
 	friend inline bool operator==(
 		const GiftMarketFilterRow &,

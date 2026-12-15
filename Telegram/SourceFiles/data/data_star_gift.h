@@ -347,6 +347,7 @@ struct GiftCollection {
 struct UniqueGiftModelCount {
 	UniqueGiftModel model;
 	int count = 0;
+	bool crafted = false;
 };
 
 struct UniqueGiftBackdropCount {

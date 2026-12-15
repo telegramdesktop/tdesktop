@@ -267,6 +267,7 @@ void UpdateMarketCatalogue(
 				.name = entry.model.name,
 				.icon = Data::SingleCustomEmoji(entry.model.document),
 				.rarity = entry.model.rarityValue,
+				.crafted = entry.crafted,
 			});
 		}
 	}

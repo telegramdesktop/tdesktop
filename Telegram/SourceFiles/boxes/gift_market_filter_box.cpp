@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_star_gift.h"
 #include "history/history_item_helpers.h"
 #include "info/channel_statistics/earn/earn_icons.h"
+#include "info/profile/info_profile_icon.h"
 #include "lang/lang_keys.h"
 #include "lang/lang_tag.h"
 #include "main/main_app_config.h"
@@ -41,6 +42,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_credits.h"
 #include "styles/style_dialogs.h"
 #include "styles/style_layers.h"
+#include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 #include "styles/style_widgets.h"
 
@@ -432,6 +434,50 @@ void SetPriceText(not_null<FlatLabel*> label, CreditsAmount price) {
 	};
 }
 
+[[nodiscard]] not_null<SettingsButton*> CreateCraftedButton(
+		not_null<RpWidget*> parent,
+		rpl::producer<int> count) {
+	const auto &st = st::giftMarketFilterRow;
+	const auto &icon = st::menuIconCraft;
+	const auto &details = st::defaultSubTextLabel;
+	const auto result = CreateChild<SettingsButton>(
+		parent,
+		tr::lng_gift_market_select_crafted(),
+		st);
+	const auto slot = Emoji::GetCustomSizeNormal();
+	auto padding = st.padding;
+	padding.setLeft(padding.left() + slot + st.style.font->spacew);
+	padding.setBottom(padding.bottom() + details.style.font->height);
+	result->setPaddingOverride(padding);
+	const auto floating = CreateChild<Info::Profile::FloatingIcon>(
+		result,
+		icon,
+		QPoint());
+	result->heightValue() | rpl::on_next([=, &st, &icon](int height) {
+		floating->moveToLeft(
+			st.padding.left() + (slot - icon.width()) / 2,
+			(height - icon.height()) / 2);
+	}, floating->lifetime());
+	const auto label = CreateChild<FlatLabel>(result, details);
+	label->setAttribute(Qt::WA_TransparentForMouseEvents);
+	rpl::combine(
+		result->sizeValue(),
+		tr::lng_gift_market_crafted_count(
+			lt_count,
+			std::move(count) | tr::to_count())
+	) | rpl::on_next([=, &st, &details](QSize size, const QString &text) {
+		const auto available = std::max(
+			size.width() - padding.left() - padding.right(),
+			0);
+		label->setText(details.style.font->elided(text, available));
+		label->moveToLeft(
+			padding.left(),
+			st.padding.top() + st.height,
+			size.width());
+	}, label->lifetime());
+	return result;
+}
+
 } // namespace
 
 void GiftMarketFilterBox(
@@ -441,6 +487,8 @@ void GiftMarketFilterBox(
 		std::vector<Entry> entries;
 		std::vector<uint64> draft;
 		std::vector<uint64> shown;
+		std::vector<uint64> shownCrafted;
+		rpl::variable<int> craftedCount = 0;
 		QString query;
 		rpl::variable<PriceOrder> order;
 		base::flat_map<uint64, CreditsAmount> floors;
@@ -518,6 +566,11 @@ void GiftMarketFilterBox(
 	const auto context = RowsContext(
 		session,
 		[=] { container->update(); });
+	const auto crafted = CreateCraftedButton(
+		container,
+		state->craftedCount.value());
+	crafted->hide();
+	const auto craftedCheck = AddButtonCheck(crafted, false);
 
 	const auto scheduleFloor = [=] {
 		if (state->floorsSingles
@@ -540,11 +593,19 @@ void GiftMarketFilterBox(
 			}
 		}
 		auto rest = std::vector<not_null<Entry*>>();
+		auto craftedTotal = 0;
+		auto craftedChecked = 0;
 		for (auto &entry : state->entries) {
 			const auto matches = Matches(entry, query);
 			const auto checked = ranges::contains(draft, entry.row.id);
 			entry.button->setVisible(matches);
 			entry.check->setChecked(checked, anim::type::normal);
+			if (matches && entry.row.crafted) {
+				++craftedTotal;
+				if (checked) {
+					++craftedChecked;
+				}
+			}
 			if (matches && !checked) {
 				rest.push_back(&entry);
 			}
@@ -553,13 +614,23 @@ void GiftMarketFilterBox(
 		selectAllCheck->setChecked(
 			!visible.empty() && rest.empty(),
 			anim::type::normal);
+		state->craftedCount = craftedTotal;
+		crafted->setVisible(craftedTotal > 0);
+		craftedCheck->setChecked(
+			(craftedTotal > 0) && (craftedChecked == craftedTotal),
+			anim::type::normal);
+		crafted->moveToLeft(0, 0);
 		visible.insert(end(visible), begin(rest), end(rest));
 		state->shown.clear();
-		auto top = 0;
+		state->shownCrafted.clear();
+		auto top = (craftedTotal > 0) ? crafted->height() : 0;
 		for (const auto &entry : visible) {
 			entry->button->moveToLeft(0, top);
 			top += entry->button->height();
 			state->shown.push_back(entry->row.id);
+			if (entry->row.crafted) {
+				state->shownCrafted.push_back(entry->row.id);
+			}
 		}
 		container->resize(container->width(), top);
 		reset->setVisible(!draft.empty());
@@ -614,6 +685,7 @@ void GiftMarketFilterBox(
 	};
 
 	container->widthValue() | rpl::on_next([=](int width) {
+		crafted->resizeToWidth(width);
 		for (const auto &entry : state->entries) {
 			entry.button->resizeToWidth(width);
 		}
@@ -661,9 +733,8 @@ void GiftMarketFilterBox(
 		});
 	}
 
-	selectAll->setClickedCallback([=] {
+	const auto toggleAll = [=](const std::vector<uint64> &shown) {
 		auto &draft = state->draft;
-		const auto &shown = state->shown;
 		const auto missing = int(ranges::count_if(shown, [&](uint64 id) {
 			return !ranges::contains(draft, id);
 		}));
@@ -684,6 +755,12 @@ void GiftMarketFilterBox(
 			}
 		}
 		refresh();
+	};
+	selectAll->setClickedCallback([=] {
+		toggleAll(state->shown);
+	});
+	crafted->setClickedCallback([=] {
+		toggleAll(state->shownCrafted);
 	});
 
 	reset->setClickedCallback([=] {
