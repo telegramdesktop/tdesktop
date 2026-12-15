@@ -7,8 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_secret_chats.h"
 
-#include "settings/sections/settings_secret_chat_protection.h"
-
 #include "api/api_authorizations.h"
 #include "apiwrap.h"
 #include "core/application.h"
@@ -82,7 +80,6 @@ void BuildSecretChatsOptions(SectionBuilder &builder) {
 			Core::App().saveSettingsDelayed();
 		}, linkPreviews->lifetime());
 	}
-	BuildSecretChatsProtection(builder);
 }
 
 } // namespace
@@ -95,7 +92,6 @@ void BuildSecretChatsSection(Builder::SectionBuilder &builder) {
 		.title = tr::lng_settings_secret_chats(),
 		.keywords = { u"secret"_q, u"chats"_q, u"encrypted"_q },
 	});
-	const auto controller = builder.controller();
 	const auto enable = builder.addButton({
 		.id = u"secret_chats/enable"_q,
 		.title = tr::lng_settings_enable_new_secret_chats(),
@@ -108,17 +104,9 @@ void BuildSecretChatsSection(Builder::SectionBuilder &builder) {
 			session->settings().newSecretChatsEnabledValue(),
 			true);
 		enable->addClickHandler([=] {
-			const auto save = [=](bool value) {
-				session->settings().setNewSecretChatsEnabled(value);
-				session->saveSettings();
-			};
-			if (session->settings().newSecretChatsEnabled()) {
-				save(false);
-			} else {
-				ChooseInitialSecretChatProtection(controller, [=] {
-					save(true);
-				});
-			}
+			session->settings().setNewSecretChatsEnabled(
+				!session->settings().newSecretChatsEnabled());
+			session->saveSettings();
 		});
 	}
 	if (!enable && !session->settings().newSecretChatsEnabled()) {

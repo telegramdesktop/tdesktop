@@ -135,22 +135,6 @@ void RestoreQuarantinedKeyData(const QString &name, const QString &path) {
 	return result;
 }
 
-[[nodiscard]] QByteArray SecretChatsSecretFromPasscodeKey(
-		const MTP::AuthKeyPtr &wrapKey) {
-	if (!wrapKey) {
-		return {};
-	}
-	constexpr auto kInfo = "tprivate scmk passcode v1";
-	const auto mac = openssl::HmacSha256(
-		wrapKey->data(),
-		bytes::const_span(
-			reinterpret_cast<const bytes::type*>(kInfo),
-			sizeof(kInfo) - 1));
-	return QByteArray(
-		reinterpret_cast<const char*>(mac.data()),
-		mac.size());
-}
-
 [[nodiscard]] QByteArray MigrationSaltFromLocalKey(
 		const MTP::AuthKeyPtr &localKey) {
 	Expects(localKey != nullptr);
@@ -407,17 +391,7 @@ Domain::Domain(not_null<Main::Domain*> owner, const QString &dataName)
 , _keyData(std::make_unique<KeyData>()) {
 }
 
-Domain::~Domain() {
-	if (!_secretChatsPasscodeSecret.isEmpty()) {
-		OPENSSL_cleanse(
-			_secretChatsPasscodeSecret.data(),
-			_secretChatsPasscodeSecret.size());
-	}
-}
-
-QByteArray Domain::secretChatsPasscodeSecret() const {
-	return _secretChatsPasscodeSecret;
-}
+Domain::~Domain() = default;
 
 StartResult Domain::start(PasscodeDerivation derived) {
 	const auto modern = startModern(derived);
@@ -566,15 +540,12 @@ void Domain::migrateFromLegacy(const QByteArray &passcode) {
 		installOpenWrap(*_keyData);
 		_keyData->passcodeWraps.clear();
 		_keyData->committed = 0;
-		setSecretChatsPasscodeSecret({});
 	} else {
 		auto fresh = prepareMigrationWrap(passcode);
 		const auto wrapKey = installPasscodeWrap(*_keyData, fresh, 1);
 		if (!wrapKey) {
 			return;
 		}
-		setSecretChatsPasscodeSecret(
-			SecretChatsSecretFromPasscodeKey(wrapKey));
 		dropOpenWrap(*_keyData);
 		_keyData->committed = 1;
 	}
@@ -714,18 +685,12 @@ Domain::StartModernResult Domain::startModern(
 	auto withdraw = [&]() {
 		_localKey = nullptr;
 		_keyData->openKeyVerified = false;
-		setSecretChatsPasscodeSecret({});
 	};
 
 	const auto wasLegacy = _keyData->legacy;
 	if (wasLegacy) {
 		_keyData->legacyPasscode = !derived.empty();
 		migrateFromLegacy(derived._passcode);
-	} else if (derived.empty()) {
-		setSecretChatsPasscodeSecret({});
-	} else {
-		setSecretChatsPasscodeSecret(
-			SecretChatsSecretFromPasscodeKey(wrapKey));
 	}
 
 	// The empty start cannot tell an open wrap that holds another key from a
@@ -760,31 +725,6 @@ Domain::StartModernResult Domain::startModern(
 		LOG(("App Error: bad accounts count: %1").arg(count));
 		withdraw();
 		return StartModernResult::Failed;
-	}
-
-	if (hasPasscode() && !appLockEnabled()) {
-		info.stream.startTransaction();
-		for (auto i = 0; i != count; ++i) {
-			auto index = qint32();
-			info.stream >> index;
-			if (index < 0 || index >= Main::Domain::kPremiumMaxAccounts) {
-				continue;
-			}
-			const auto account = Main::Account(_owner, _dataName, index);
-			if (account.local().selectedSecretChatsProtection()
-					!= details::SecretChatMasterMode::Passcode) {
-				continue;
-			}
-			if (derived.empty()) {
-				withdraw();
-				return StartModernResult::IncorrectPasscode;
-			}
-			dropOpenWrap(*_keyData);
-			_keyDataDirty = true;
-			break;
-		}
-		info.stream.rollbackTransaction();
-		info.stream.resetStatus();
 	}
 
 	_oldVersion = file.version;
@@ -1035,7 +975,6 @@ bool Domain::finishResetFromScratch() {
 		return false;
 	}
 	_keyDataDirty = false;
-	setSecretChatsPasscodeSecret({});
 	_verificationNonce = 0;
 	startWithSingleAccount(
 		QByteArray(),
@@ -1122,7 +1061,6 @@ std::optional<PasscodeVerification> Domain::verifyPasscode(
 	if (!key || !WrapOpensLocalKey(wrap->keyEncrypted, key, _localKey)) {
 		return std::nullopt;
 	}
-	setSecretChatsPasscodeSecret(SecretChatsSecretFromPasscodeKey(key));
 	auto nonce = quint64();
 	while (!nonce) {
 		nonce = base::RandomValue<quint64>();
@@ -1192,38 +1130,17 @@ SetPasscodeResult Domain::changePasscode(
 	} else if (derived) {
 		return installPasscode(*derived, !_keyData->passcodeWraps.empty());
 	}
-	if (hasSecretChatPasscodeDependency()) {
-		return SetPasscodeResult::Failed;
-	}
-	auto added = std::vector<not_null<Account*>>();
-	if (!secretChatsAddOsKeystoreWrappers(added)) {
-		return SetPasscodeResult::Failed;
-	}
 	auto updated = *_keyData;
 	updated.passcodeWraps.clear();
 	updated.committed = _keyData->committed + 1;
 	installOpenWrap(updated);
 
 	Assert(!updated.openKeyEncrypted.isEmpty());
-	auto refreshed = added;
-	refreshed.clear();
-	if (!secretChatsRefreshWrappers(QByteArray(), refreshed)) {
-		secretChatsDropOsKeystoreWrappers(added);
-		retrySecretChatMasters();
-		return SetPasscodeResult::Failed;
-	}
 	if (!writeKeyDataChecked(updated)) {
-		LOG(("SecretChats Error: could not commit the passcode "
-			"removal after dropping the passcode wrappers."));
-		secretChatsRestorePasscodeWrappers(refreshed);
-		secretChatsDropOsKeystoreWrappers(added);
-		retrySecretChatMasters();
 		return SetPasscodeResult::Failed;
 	}
 	*_keyData = std::move(updated);
 	_keyDataDirty = false;
-	setSecretChatsPasscodeSecret({});
-	retrySecretChatMasters();
 
 	_verificationNonce = 0;
 	_passcodeKeyChanged.fire({});
@@ -1239,18 +1156,7 @@ SetPasscodeResult Domain::installPasscode(
 	if (!wrapKey) {
 		return SetPasscodeResult::Failed;
 	}
-	auto secretChatsSecret = SecretChatsSecretFromPasscodeKey(wrapKey);
-	const auto wipeSecretChatsSecret = gsl::finally([&] {
-		SecretChats::WipeAndClear(secretChatsSecret);
-	});
-	auto passcodeAdded = std::vector<not_null<Account*>>();
-	if (!secretChatsAddPasscodeWrapper(secretChatsSecret, passcodeAdded)) {
-		LOG(("App Error: could not rewrap the secret chat master "
-			"key."));
-		return SetPasscodeResult::Failed;
-	}
 	if (!writeKeyDataChecked(staged)) {
-		secretChatsDropPasscodeWrappers(passcodeAdded, secretChatsSecret);
 		return SetPasscodeResult::Failed;
 	} else if (!wrapOnDiskOpensLocalKey(
 			staged.passcodeWraps.back(),
@@ -1258,7 +1164,6 @@ SetPasscodeResult Domain::installPasscode(
 		if (!writeKeyDataChecked(*_keyData)) {
 			LOG(("App Error: could not drop the staged passcode wrap."));
 		}
-		secretChatsDropPasscodeWrappers(passcodeAdded, secretChatsSecret);
 		return SetPasscodeResult::Failed;
 	}
 	auto updated = *_keyData;
@@ -1271,20 +1176,10 @@ SetPasscodeResult Domain::installPasscode(
 
 	Assert(!updated.passcodeWraps.empty());
 	if (!writeKeyDataChecked(updated)) {
-		secretChatsDropPasscodeWrappers(passcodeAdded, secretChatsSecret);
 		return SetPasscodeResult::Failed;
 	}
 	*_keyData = std::move(updated);
 	_keyDataDirty = false;
-
-	setSecretChatsPasscodeSecret(std::move(secretChatsSecret));
-	auto added = std::vector<not_null<Account*>>();
-	if (!secretChatsRefreshWrappers(_secretChatsPasscodeSecret, added)) {
-		LOG(("SecretChats Warning: could not drop the previous "
-			"passcode "
-			"wrapper, the next open will retry."));
-	}
-	retrySecretChatMasters();
 
 	_verificationNonce = 0;
 	_passcodeKeyChanged.fire({});
@@ -1326,9 +1221,6 @@ SetPasscodeResult Domain::setAppLockEnabled(
 	const auto singleUse = gsl::finally([&] { _verificationNonce = 0; });
 
 	const auto hasWrap = !_keyData->passcodeWraps.empty();
-	if (!enabled && hasSecretChatPasscodeDependency()) {
-		return SetPasscodeResult::Failed;
-	}
 	if (_keyData->legacy) {
 		LOG(("App Error: refusing an app lock change before the migration."));
 		return SetPasscodeResult::Failed;
@@ -1336,34 +1228,13 @@ SetPasscodeResult Domain::setAppLockEnabled(
 		|| (!enabled && hasWrap && !accepts(verification))) {
 		return SetPasscodeResult::NeedsVerification;
 	}
-	auto osAdded = std::vector<not_null<Account*>>();
-	auto passcodeAdded = std::vector<not_null<Account*>>();
 	auto updated = *_keyData;
 	if (enabled) {
-		if (!_secretChatsPasscodeSecret.isEmpty()
-			&& !secretChatsAddPasscodeWrapper(
-				_secretChatsPasscodeSecret,
-				passcodeAdded)) {
-			LOG(
-				("SecretChats Error: refusing to turn the "
-					"app lock on "
-				"because the secret chat master key could "
-				"not be "
-				"rewrapped."));
-			return SetPasscodeResult::Failed;
-		}
 		dropOpenWrap(updated);
 	} else {
-		if (!secretChatsAddOsKeystoreWrappers(osAdded)) {
-			return SetPasscodeResult::Failed;
-		}
 		installOpenWrap(updated);
 	}
 	if (!writeKeyDataChecked(updated)) {
-		secretChatsDropOsKeystoreWrappers(osAdded);
-		secretChatsDropPasscodeWrappers(
-			passcodeAdded,
-			_secretChatsPasscodeSecret);
 		return SetPasscodeResult::Failed;
 	}
 	*_keyData = std::move(updated);
@@ -1386,9 +1257,6 @@ SetPasscodeResult Domain::setAppLockEnabled(
 // name instead of being reachable through setPasscode(). The write stays
 // checked so failure does not claim the passcode was removed.
 void Domain::clearPasscodeAfterReset() {
-	if (secretChatsMayUsePasscode()) {
-		return;
-	}
 	Expects(_localKey != nullptr);
 
 	auto updated = *_keyData;
@@ -1399,17 +1267,11 @@ void Domain::clearPasscodeAfterReset() {
 	installOpenWrap(updated);
 
 	Assert(!updated.openKeyEncrypted.isEmpty());
-	auto added = std::vector<not_null<Account*>>();
-	if (!secretChatsRefreshWrappers(QByteArray(), added)) {
-		return;
-	}
 	if (!writeKeyDataChecked(updated)) {
-		secretChatsRestorePasscodeWrappers(added);
 		return;
 	}
 	*_keyData = std::move(updated);
 	_keyDataDirty = false;
-	setSecretChatsPasscodeSecret({});
 	_verificationNonce = 0;
 
 	_passcodeKeyChanged.fire({});

@@ -74,7 +74,6 @@ public:
 	void restore();
 	[[nodiscard]] bool retryLocked();
 	[[nodiscard]] bool takeQuarantinePrompt();
-	[[nodiscard]] rpl::producer<> lockStateChanges() const;
 
 	void startChat(
 		not_null<UserData*> user,
@@ -299,7 +298,6 @@ private:
 	bool _locked = false;
 	bool _lockedUpdatesLogged = false;
 	bool _quarantinePrompted = false;
-	rpl::event_stream<> _lockStateChanges;
 	int32 _testDropNext = 0;
 	base::flat_map<int32, MTPEncryptedMessage> _pendingMessages;
 	base::flat_set<SecretChatId> _deferredInboundRetry;

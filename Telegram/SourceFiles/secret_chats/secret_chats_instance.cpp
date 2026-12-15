@@ -25,7 +25,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
-#include "main/main_domain.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
 #include "mtproto/mtproto_dh_utils.h"
@@ -41,7 +40,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/file_upload_prepare.h"
 #include "storage/localimageloader.h"
 #include "storage/storage_account.h"
-#include "storage/storage_domain.h"
 #include "ui/text/text_utilities.h"
 #include "ui/item_text_options.h"
 
@@ -104,12 +102,6 @@ Instance::Instance(not_null<Main::Session*> session)
 , _qtsGapTimer([=] { checkQtsGap(); })
 , _receivedQueueTimer([=] { sendReceivedQueue(); })
 , _deletionTimer([=] { retryDeletions(); }) {
-	rpl::merge(
-		_session->domainLocal().localPasscodeChanged(),
-		_session->domainLocal().secretChatProtectionChanges()
-	) | rpl::on_next([=] {
-		[[maybe_unused]] const auto unlocked = retryLocked();
-	}, _lifetime);
 	Core::App().passcodeLockChanges(
 	) | rpl::on_next([=](bool locked) {
 		if (locked) {
@@ -217,7 +209,6 @@ bool Instance::retryLocked() {
 	_started = false;
 	_lockedUpdatesLogged = false;
 	start();
-	_lockStateChanges.fire({});
 	if (_locked) {
 		return false;
 	}
@@ -226,21 +217,13 @@ bool Instance::retryLocked() {
 }
 
 bool Instance::takeQuarantinePrompt() {
-	if (_quarantinePrompted || !_locked
-		|| (_session->local().selectedSecretChatsProtection() ==
-			Storage::details::SecretChatMasterMode::Passcode
-			&& _session->domain().local().secretChatsPasscodeSecret().isEmpty(
-				))) {
+	if (_quarantinePrompted || !_locked) {
 		return false;
 	} else if (_session->local().secretChatsIds().empty()) {
 		return false;
 	}
 	_quarantinePrompted = true;
 	return true;
-}
-
-rpl::producer<> Instance::lockStateChanges() const {
-	return _lockStateChanges.events();
 }
 
 void Instance::startChat(
@@ -718,7 +701,6 @@ bool Instance::updatesAllowed() {
 			return true;
 		}
 		_locked = true;
-		_lockStateChanges.fire({});
 	}
 	if (!_lockedUpdatesLogged) {
 		_lockedUpdatesLogged = true;

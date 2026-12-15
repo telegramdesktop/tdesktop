@@ -1,11 +1,9 @@
 #pragma once
 
-namespace Main {
-class Domain;
-} // namespace Main
+#include <QtCore/QString>
 
 namespace Storage {
 
-void RetrySecretChatMasters(not_null<Main::Domain*> owner);
+[[nodiscard]] bool SecretChatFolderSafe(const QString &path);
 
 } // namespace Storage

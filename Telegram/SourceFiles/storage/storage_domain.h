@@ -20,8 +20,6 @@ class Domain;
 
 namespace Storage {
 
-class Account;
-
 struct PasscodeWrap;
 struct KeyData;
 struct WalletEngineValue;
@@ -137,8 +135,6 @@ public:
 	void writeAccounts();
 	[[nodiscard]] bool startFromScratch();
 
-	[[nodiscard]] QByteArray secretChatsPasscodeSecret() const;
-
 	[[nodiscard]] WalletEngineValue readWalletKeyring() const;
 	[[nodiscard]] bool writeWalletKeyring(const QByteArray &bytes) const;
 	[[nodiscard]] bool removeWalletKeyring();
@@ -175,17 +171,6 @@ public:
 		bool enabled,
 		PasscodeVerification verification);
 	void clearPasscodeAfterReset();
-	[[nodiscard]] bool hasSecretChatPasscodeDependency() const;
-	[[nodiscard]] bool secretChatsMayUsePasscode() const;
-	[[nodiscard]] rpl::producer<> secretChatProtectionChanges() const {
-		return _secretChatProtectionChanges.events();
-	}
-	[[nodiscard]] bool moveSecretChatsToSystem(PasscodeVerification
-		verification);
-	[[nodiscard]] bool chooseSecretChatProtection(
-		not_null<Account*> account,
-		bool usePasscode,
-		PasscodeVerification verification);
 
 	[[nodiscard]] int oldVersion() const;
 	void clearOldVersion();
@@ -244,24 +229,6 @@ private:
 		PasscodeDerivation &derived,
 		bool keepOpenWrap);
 
-	[[nodiscard]] bool secretChatsAddPasscodeWrapper(
-		const QByteArray &newSecret,
-		std::vector<not_null<Account*>> &passcodeAdded);
-	[[nodiscard]] bool secretChatsRefreshWrappers(
-		const QByteArray &secret,
-		std::vector<not_null<Account*>> &added);
-	[[nodiscard]] bool secretChatsAddOsKeystoreWrappers(
-		std::vector<not_null<Account*>> &added);
-	void secretChatsDropOsKeystoreWrappers(
-		const std::vector<not_null<Account*>> &added);
-	void secretChatsDropPasscodeWrappers(
-		const std::vector<not_null<Account*>> &passcodeAdded,
-		const QByteArray &passcodeSecret);
-	void secretChatsRestorePasscodeWrappers(
-		std::vector<not_null<Account*>> &added);
-	void retrySecretChatMasters();
-	void setSecretChatsPasscodeSecret(QByteArray secret);
-
 	const not_null<Main::Domain*> _owner;
 	const QString _dataName;
 
@@ -270,8 +237,6 @@ private:
 	quint64 _verificationNonce = 0;
 	int _oldVersion = 0;
 	bool _keyDataDirty = false;
-	QByteArray _secretChatsPasscodeSecret;
-	rpl::event_stream<> _secretChatProtectionChanges;
 
 	rpl::event_stream<> _passcodeKeyChanged;
 

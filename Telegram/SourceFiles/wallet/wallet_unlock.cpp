@@ -633,7 +633,6 @@ void DropUnusedPasscode() {
 	auto &local = Core::App().domain().local();
 	if (!local.hasPasscode()
 		|| local.appLockEnabled()
-		|| local.secretChatsMayUsePasscode()
 		|| LiveKeyProtection() == VaultKind::Passcode) {
 		return;
 	}

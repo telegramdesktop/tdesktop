@@ -3596,23 +3596,13 @@ bool Account::discardOrphanSecretChatWitness() {
 	return true;
 }
 
-bool Account::loadSecretChatMaster(
-		details::SecretChatMasterKey &master,
-		const QByteArray &passcode,
-		bool allowUnwritten,
-		bool dropPasscode,
-		bool useProfile) const {
-	using Fallback = details::SecretChatMasterKey::PasscodeFallback;
-	const auto fallback = _owner->domainLocal().appLockEnabled()
-		? Fallback::Allow
-		: Fallback::Deny;
-	if (!_localKey || !useProfile) {
-		return master.loadOrCreate(
-			passcode,
-			allowUnwritten,
-			dropPasscode,
-			{},
-			fallback);
+bool Account::ensureSecretChatMaster() {
+	if (_secretChatMasterTried || !_localKey) {
+		return _secretChatMaster != nullptr;
+	}
+	_secretChatMasterTried = true;
+	if (!discardOrphanSecretChatWitness()) {
+		return false;
 	}
 	constexpr char kInfo[] = "tprivate scmk local key v1";
 	auto mac = openssl::HmacSha256(
@@ -3626,241 +3616,22 @@ bool Account::loadSecretChatMaster(
 	const auto wipe = gsl::finally([&] {
 		OPENSSL_cleanse(mac.data(), mac.size());
 	});
-	return master.loadOrCreate(
-		passcode,
-		allowUnwritten,
-		dropPasscode,
-		secret,
-		fallback);
-}
-
-bool Account::ensureSecretChatMaster(bool useSystemKeystore) {
-	if (!_secretChatMasterTried) {
-		_secretChatMasterTried = true;
-		if (!discardOrphanSecretChatWitness()) {
-			return false;
-		}
-		auto master = std::make_unique<details::SecretChatMasterKey>(
-			_basePath,
-			CreateAccountKeystore(_basePath),
-			useSystemKeystore,
-			hasSecretChatDatabase());
-		const auto passcodeSecret = _owner->domainLocal()
-			.secretChatsPasscodeSecret();
-		if (loadSecretChatMaster(
-				*master,
-				passcodeSecret,
-				!QFile::exists(_basePath + u"secret-chats.db"_q),
-				passcodeSecret.isEmpty()
-					&& !_owner->domainLocal().hasPasscode(),
-				useSystemKeystore)) {
-			_secretChatMaster = std::move(master);
-		} else {
-			LOG(("SecretChats Error: master key locked, secret "
-				"chats are "
-				"locked until the keystore or the passcode "
-				"returns."));
-		}
+	auto master = std::make_unique<details::SecretChatMasterKey>(
+		_basePath,
+		CreateAccountKeystore(_basePath),
+		hasSecretChatDatabase());
+	if (!master->loadOrCreate(secret)) {
+		LOG(("SecretChats Error: could not open the master key."));
+		return false;
 	}
-	return _secretChatMaster != nullptr;
-}
-
-bool Account::supportsSecretChatSystemProtection() const {
-	const auto store = CreateAccountKeystore(_basePath);
-	return store && !store->allowsLocalKey();
+	_secretChatMaster = std::move(master);
+	return true;
 }
 
 Account::SecretChatsProtection Account::secretChatsProtection() {
-	if (_secretChatsIndexUnreadable || !ensureSecretChatMaster()) {
-		return SecretChatsProtection::Locked;
-	}
-	switch (_secretChatMaster->mode()) {
-	case details::SecretChatMasterMode::OsKeystore:
-		return SecretChatsProtection::OsKeystore;
-	case details::SecretChatMasterMode::Passcode:
-		return SecretChatsProtection::Passcode;
-	case details::SecretChatMasterMode::LocalKey:
-		return SecretChatsProtection::LocalKey;
-	case details::SecretChatMasterMode::Locked:
-		return SecretChatsProtection::Locked;
-	}
-	Unexpected("Unknown secret chat master mode.");
-}
-
-bool Account::secretChatsAddPasscodeWrapper(
-		const QByteArray &currentSecret,
-		const QByteArray &newSecret,
-		bool &added) {
-	added = false;
-	if (!QFile::exists(_basePath + u"scmk"_q)) {
-		return true;
-	}
-	if (_secretChatMaster && currentSecret.isEmpty()) {
-		if (!_secretChatMaster->addPasscodeWrapper(newSecret, added)) {
-			LOG(("SecretChats Error: could not add the passcode "
-				"wrapper "
-				"to the live master key."));
-			return false;
-		}
-		return true;
-	}
-	auto master = details::SecretChatMasterKey(
-		_basePath,
-		CreateAccountKeystore(_basePath),
-		true,
-		hasSecretChatDatabase());
-	if (!loadSecretChatMaster(master, currentSecret)
-		&& !master.loadOrCreate(newSecret, false)) {
-		if (secretChatsRequiresPasscode()) {
-			LOG(("SecretChats Error: could not open the "
-				"passcode-only "
-				"master key to add a passcode wrapper."));
-			return false;
-		}
-		LOG(("SecretChats Warning: skipping an unreachable master "
-			"key "
-			"while adding a passcode wrapper."));
-		return true;
-	}
-	if (!master.addPasscodeWrapper(newSecret, added)) {
-		LOG(("SecretChats Error: could not add the passcode "
-			"wrapper."));
-		return false;
-	}
-	retrySecretChatMaster();
-	return true;
-}
-
-bool Account::secretChatsRefreshWrappers(
-		const QByteArray &passcodeSecret,
-		bool &droppedPasscodeWrapper) {
-	droppedPasscodeWrapper = false;
-	if (!QFile::exists(_basePath + u"scmk"_q)) {
-		return true;
-	}
-	droppedPasscodeWrapper = passcodeSecret.isEmpty()
-		&& details::SecretChatMasterKey::FileHasPasscodeWrapper(_basePath);
-	auto master = details::SecretChatMasterKey(
-		_basePath,
-		CreateAccountKeystore(_basePath),
-		true,
-		hasSecretChatDatabase());
-	if (!loadSecretChatMaster(master, passcodeSecret, false, true)) {
-		LOG(("SecretChats Error: could not refresh the master key "
-			"wrappers."));
-		return false;
-	}
-	retrySecretChatMaster();
-	return true;
-}
-
-bool Account::secretChatsAddOsKeystoreWrapper(
-		const QByteArray &currentSecret,
-		bool &added) {
-	if (!QFile::exists(_basePath + u"scmk"_q)
-		&& !QFile::exists(_basePath + u"scmkb"_q)) {
-		return true;
-	} else if (!details::SecretChatMasterKey::FileHasPasscodeWrapper(
-			_basePath)) {
-		return true;
-	}
-	auto master = details::SecretChatMasterKey(
-		_basePath,
-		CreateAccountKeystore(_basePath),
-		true,
-		hasSecretChatDatabase());
-	if (!loadSecretChatMaster(master, currentSecret)) {
-		LOG(("SecretChats Error: could not open the master key to "
-			"add an "
-			"OS keystore wrapper."));
-		return false;
-	}
-	const auto already = (master.mode()
-		== details::SecretChatMasterMode::OsKeystore);
-	if (!master.addOsKeystoreWrapper()) {
-		LOG(("SecretChats Error: could not add the OS keystore "
-			"wrapper."));
-		return false;
-	}
-	added = !already;
-	retrySecretChatMaster();
-	return true;
-}
-
-bool Account::secretChatsDropOsKeystoreWrapper(
-		const QByteArray &currentSecret) {
-	if (!QFile::exists(_basePath + u"scmk"_q)) {
-		return true;
-	}
-	auto master = details::SecretChatMasterKey(
-		_basePath,
-		CreateAccountKeystore(_basePath),
-		true,
-		hasSecretChatDatabase());
-	if (!loadSecretChatMaster(master, currentSecret)) {
-		LOG(("SecretChats Error: could not open the master key to "
-			"drop the "
-			"OS keystore wrapper."));
-		return false;
-	} else if (!master.dropOsKeystoreWrapper()) {
-		LOG(("SecretChats Error: could not drop the OS keystore "
-			"wrapper."));
-		return false;
-	}
-	retrySecretChatMaster();
-	return true;
-}
-
-bool Account::secretChatsDropPasscodeWrapper(
-		const QByteArray &currentSecret,
-		const QByteArray &passcodeSecret) {
-	if (!QFile::exists(_basePath + u"scmk"_q)) {
-		return true;
-	}
-	auto master = details::SecretChatMasterKey(
-		_basePath,
-		CreateAccountKeystore(_basePath),
-		true,
-		hasSecretChatDatabase());
-	if (!loadSecretChatMaster(master, currentSecret)
-		&& !master.loadOrCreate(passcodeSecret, false)) {
-		LOG(("SecretChats Error: could not open the master key to "
-			"drop the "
-			"passcode wrapper."));
-		return false;
-	} else if (!master.dropPasscodeWrapper(passcodeSecret)) {
-		LOG(("SecretChats Error: could not drop the passcode "
-			"wrapper."));
-		return false;
-	}
-	retrySecretChatMaster();
-	return true;
-}
-
-std::optional<details::SecretChatMasterMode>
-	Account::selectedSecretChatsProtection() const {
-	return details::SecretChatMasterKey::SelectedProtection(_basePath);
-}
-
-bool Account::chooseSecretChatsProtection(details::SecretChatMasterMode mode)
-	{
-	const auto existing = hasSecretChatDatabase()
-		|| QFile::exists(_basePath + u"scmk"_q)
-		|| QFile::exists(_basePath + u"scmkb"_q);
-	if (!ensureSecretChatMaster(
-			existing || mode != details::SecretChatMasterMode::Passcode)) {
-		return false;
-	}
-	return (selectedSecretChatsProtection() == mode &&
-		_secretChatMaster->mode() == mode)
-		|| _secretChatMaster->chooseProtection(mode, _owner->domainLocal(
-			).secretChatsPasscodeSecret());
-}
-
-bool Account::secretChatsRequiresPasscode() const {
-	return details::SecretChatMasterKey::FileRequiresPasscode(
-		_basePath,
-		CreateAccountKeystore(_basePath));
+	return (!_secretChatsIndexUnreadable && ensureSecretChatMaster())
+		? _secretChatMaster->mode()
+		: SecretChatsProtection::Locked;
 }
 
 void Account::retrySecretChatMaster() {
