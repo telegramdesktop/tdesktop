@@ -3,9 +3,37 @@
 #include "td_sqlcipher/sqlite3.h"
 
 #include <QtCore/QByteArray>
+#include <algorithm>
 #include <memory>
 
 namespace Storage::details::sql {
+
+[[nodiscard]] bool ZeroJournal(const char *path);
+
+[[nodiscard]] int OpenNoFollow(
+	tdesktop_sqlite3_vfs *platform,
+	tdesktop_sqlite3_vfs *vfs,
+	const char *path,
+	tdesktop_sqlite3_file *file,
+	int flags,
+	int *outFlags);
+
+template <typename WriteAt>
+[[nodiscard]] bool ZeroJournalRange(
+		tdesktop_sqlite3_int64 size,
+		const WriteAt &writeAt) {
+	static const char zeros[65536] = {};
+	for (auto offset = tdesktop_sqlite3_int64(0); offset != size;) {
+		const auto remaining = size - offset;
+		const auto chunk = int(
+			std::min<tdesktop_sqlite3_int64>(remaining, sizeof(zeros)));
+		if (!writeAt(offset, zeros, chunk)) {
+			return false;
+		}
+		offset += chunk;
+	}
+	return true;
+}
 
 using Statement = std::unique_ptr<
 	tdesktop_sqlite3_stmt,
