@@ -361,7 +361,11 @@ template <typename PQInnerData>
 // 128 lower-order bits of SHA1.
 MTPint128 NonceDigest(bytes::const_span data) {
 	const auto hash = openssl::Sha1(data);
-	return *(MTPint128*)(hash.data() + 4);
+	auto result = MTPint128();
+	bytes::copy(
+		bytes::object_as_span(&result),
+		bytes::make_span(hash).subspan(4));
+	return result;
 }
 
 } // namespace
@@ -731,7 +735,9 @@ void DcKeyCreator::dhClientParamsSend(not_null<Attempt*> attempt) {
 	AuthKey::FillData(attempt->authKey, computedAuthKey);
 
 	auto auth_key_sha = openssl::Sha1(attempt->authKey);
-	memcpy(&attempt->data.auth_key_aux_hash.v, auth_key_sha.data(), 8);
+	bytes::copy(
+		attempt->data.authKeyAuxHash(),
+		bytes::make_span(auth_key_sha).subspan(0, 8));
 	memcpy(&attempt->data.auth_key_hash.v, auth_key_sha.data() + 12, 8);
 
 	const auto client_dh_inner = MTP_client_DH_inner_data(
@@ -800,7 +806,9 @@ void DcKeyCreator::dhClientParamsAnswered(
 			DEBUG_LOG(("AuthKey Error: received new_nonce_hash2: %1, new_nonce_buf: %2").arg(Logs::mb(&data.vnew_nonce_hash2(), 16).str(), Logs::mb(attempt->data.new_nonce_buf.data(), 41).str()));
 			return failed();
 		}
-		attempt->data.retry_id = attempt->data.auth_key_aux_hash;
+		bytes::copy(
+			bytes::object_as_span(&attempt->data.retry_id),
+			attempt->data.authKeyAuxHash());
 		dhClientParamsSend(attempt);
 	}, [&](const MTPDdh_gen_fail &data) {
 		if (data.vnonce() != attempt->data.nonce) {

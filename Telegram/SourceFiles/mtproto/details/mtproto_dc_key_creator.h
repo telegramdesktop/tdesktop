@@ -63,8 +63,10 @@ private:
 	};
 	struct Data {
 		Data()
-		: new_nonce(*(MTPint256*)((uchar*)new_nonce_buf.data()))
-		, auth_key_aux_hash(*(MTPlong*)((uchar*)new_nonce_buf.data() + 33)) {
+		: new_nonce(*(MTPint256*)((uchar*)new_nonce_buf.data())) {
+		}
+		[[nodiscard]] bytes::span authKeyAuxHash() {
+			return bytes::make_span(new_nonce_buf).subspan(33, 8);
 		}
 		MTPint128 nonce, server_nonce;
 
@@ -72,7 +74,6 @@ private:
 		bytes::array<41> new_nonce_buf{};
 
 		MTPint256 &new_nonce;
-		MTPlong &auth_key_aux_hash;
 
 		MTPlong retry_id;
 
