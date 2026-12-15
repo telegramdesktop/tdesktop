@@ -113,6 +113,7 @@ mtpRequestId SuggestMessage(
 		? item->savedSublist()
 		: (Data::Thread*)item->history();
 	auto action = SendAction(thread, options);
+	action.options.skipComposerCleanup = true;
 	action.replyTo = FullReplyTo{
 		.messageId = item->fullId(),
 		.monoforumPeerId = (item->history()->amMonoforumAdmin()

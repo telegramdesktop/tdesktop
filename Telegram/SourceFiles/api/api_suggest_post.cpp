@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/unixtime.h"
 #include "boxes/transfer_gift_box.h"
 #include "chat_helpers/message_field.h"
+#include "core/application.h"
 #include "core/click_handler_types.h"
 #include "data/components/credits.h"
 #include "data/data_changes.h"
@@ -652,6 +653,7 @@ std::shared_ptr<ClickHandler> SuggestChangesClickHandler(
 					? item->sublistPeerId()
 					: PeerId();
 				const auto previewDraft = Data::WebPageDraft::FromItem(item);
+				Core::App().materializeLocalDrafts();
 				history->setLocalEditDraft(std::make_unique<Data::Draft>(
 					editData,
 					FullReplyTo{
