@@ -2232,6 +2232,7 @@ PRIVATE
     platform/mac/translate_provider_mac.h
     platform/mac/tray_mac.h
     platform/mac/tray_mac.mm
+    platform/mac/secret_chat_keystore_mac.cpp
     platform/mac/wallet_protection_mac.h
     platform/mac/wallet_protection_mac.mm
     platform/mac/webauthn_mac.mm
@@ -2269,6 +2270,7 @@ PRIVATE
     platform/win/tray_win.h
     platform/win/update_install_win.cpp
     platform/win/update_install_win.h
+    platform/win/secret_chat_keystore_win.cpp
     platform/win/wallet_protection_win.cpp
     platform/win/wallet_protection_win.h
     platform/win/webauthn_win.cpp
@@ -3253,6 +3255,16 @@ else()
     nice_target_sources(Telegram ${src_loc}
     PRIVATE
         tray_accounts_menu_dummy.cpp
+    )
+endif()
+
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET Qt::DBus)
+    nice_target_sources(Telegram ${src_loc} PRIVATE
+        platform/linux/secret_chat_keystore_linux.cpp
+    )
+elseif (NOT WIN32 AND NOT APPLE)
+    nice_target_sources(Telegram ${src_loc} PRIVATE
+        platform/secret_chat_keystore_dummy.cpp
     )
 endif()
 

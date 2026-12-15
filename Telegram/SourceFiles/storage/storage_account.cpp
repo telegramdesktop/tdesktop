@@ -67,16 +67,6 @@ constexpr auto kDelayedWriteTimeout = crl::time(1000);
 constexpr auto kWriteSearchSuggestionsDelay = 5 * crl::time(1000);
 constexpr auto kMaxSavedPlaybackPositions = 256;
 
-
-[[nodiscard]] std::unique_ptr<SecretChatKeystore> CreateAccountKeystore(
-		const QString &basePath) {
-#ifdef Q_OS_WIN
-	if (cPortable()) {
-		return nullptr;
-	}
-#endif // Q_OS_WIN
-	return CreateOsKeystore(basePath);
-}
 constexpr auto kStickersSerializeVersion = 4;
 
 constexpr auto kSinglePeerTypeUserOld = qint32(1);

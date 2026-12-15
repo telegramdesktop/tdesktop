@@ -13,6 +13,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Storage::details {
 
+inline constexpr auto kKeystoreSecretSize = int64(32);
+
+[[nodiscard]] QByteArray GenerateKeystoreSecret();
+
+[[nodiscard]] std::unique_ptr<SecretChatKeystore> CreateAccountKeystore(
+	const QString &basePath);
+
 [[nodiscard]] std::unique_ptr<SecretChatKeystore> CreateOsKeystore(
 	const QString &basePath);
 
