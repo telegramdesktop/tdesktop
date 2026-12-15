@@ -174,7 +174,7 @@ private:
 
 	[[nodiscard]] DcType tryAcquireKeyCreation();
 	void resetSession();
-	void checkAuthKey();
+	void useTestConnection(TestConnection &test, crl::time learned);
 	void authKeyChecked();
 	void destroyTemporaryKey();
 	void keyWasPossiblyDestroyed();

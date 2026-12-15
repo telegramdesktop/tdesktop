@@ -184,7 +184,7 @@ SessionPrivate::SessionPrivate(
 , _state(DisconnectedState)
 , _retryTimer(thread, [=] { retryByTimer(); })
 , _oldConnectionTimer(thread, [=] { markConnectionOld(); })
-, _waitForConnectedTimer(thread, [=] { waitConnectedFailed(); })
+, _waitForConnectedTimer(thread, [=] { confirmBestConnection(); })
 , _waitForReceivedTimer(thread, [=] { waitReceivedFailed(); })
 , _waitForBetterTimer(thread, [=] { waitBetterFailed(); })
 , _waitForReceived(kMinReceiveTimeout)
@@ -2503,22 +2503,19 @@ void SessionPrivate::onConnected(
 		return restart();
 	}
 
+	auto learned = crl::time(0);
 	if (const auto started = base::take(_attemptStartedAt)) {
 		const auto ms = crl::now() - started;
 		const auto enough = ms + ms / 4;
-		_waitForConnected = kMinConnectedTimeout;
-		while (_waitForConnected < enough
-			&& _waitForConnected < kMaxConnectedTimeout) {
-			_waitForConnected *= 2;
+		learned = kMinConnectedTimeout;
+		while (learned < enough && learned < kMaxConnectedTimeout) {
+			learned *= 2;
 		}
-		_instance->setConnectTimeoutHint(
-			BareDcId(_shiftedDcId),
-			_waitForConnected);
-		DEBUG_LOG(("MTP Info: connected in %1ms, _waitForConnected: %2ms"
+		_instance->setConnectTimeoutHint(BareDcId(_shiftedDcId), learned);
+		DEBUG_LOG(("MTP Info: connected in %1ms, timeout hint: %2ms"
 			).arg(ms
-			).arg(_waitForConnected));
+			).arg(learned));
 	}
-	_waitForConnectedTimer.cancel();
 
 	const auto i = ranges::find(
 		_testConnections,
@@ -2536,10 +2533,7 @@ void SessionPrivate::onConnected(
 		_waitForBetterTimer.callOnce(kWaitForBetterTimeout);
 	} else {
 		DEBUG_LOG(("MTP Info: connection through IPv4 succeed."));
-		_waitForBetterTimer.cancel();
-		_connection = std::move(i->data);
-		_testConnections.clear();
-		checkAuthKey();
+		useTestConnection(*i, learned);
 	}
 }
 
@@ -2556,9 +2550,6 @@ void SessionPrivate::onDisconnected(
 }
 
 void SessionPrivate::confirmBestConnection() {
-	if (_waitForBetterTimer.isActive()) {
-		return;
-	}
 	const auto i = ranges::max_element(
 		_testConnections,
 		std::less<>(),
@@ -2567,16 +2558,18 @@ void SessionPrivate::confirmBestConnection() {
 		});
 	Assert(i != end(_testConnections));
 	if (!i->data->isConnected()) {
+		if (!_waitForConnectedTimer.isActive()) {
+			waitConnectedFailed();
+		}
+		return;
+	} else if (_waitForBetterTimer.isActive()) {
 		return;
 	}
 
 	DEBUG_LOG(("MTP Info: can't connect through better, using %1."
 		).arg(i->data->tag()));
 
-	_connection = std::move(i->data);
-	_testConnections.clear();
-
-	checkAuthKey();
+	useTestConnection(*i, 0);
 }
 
 void SessionPrivate::removeTestConnection(
@@ -2589,7 +2582,17 @@ void SessionPrivate::removeTestConnection(
 		end(_testConnections));
 }
 
-void SessionPrivate::checkAuthKey() {
+void SessionPrivate::useTestConnection(
+		TestConnection &test,
+		crl::time learned) {
+	_waitForBetterTimer.cancel();
+	_waitForConnectedTimer.cancel();
+	_waitForConnected = learned
+		? learned
+		: _instance->connectTimeoutHint(BareDcId(_shiftedDcId));
+	_connection = std::move(test.data);
+	_testConnections.clear();
+
 	if (_keyId) {
 		authKeyChecked();
 	} else if (_instance->isKeysDestroyer()) {
