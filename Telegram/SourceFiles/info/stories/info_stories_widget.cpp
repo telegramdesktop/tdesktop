@@ -364,6 +364,7 @@ void Widget::setupBottomButton(int wasBottomHeight) {
 				postOrEdit();
 			}
 		} else if (type == QEvent::Wheel) {
+			QCoreApplication::sendEvent(scroll()->widget(), e.get());
 			scroll()->viewportEvent(e.get());
 		}
 	}, bottom->lifetime());
