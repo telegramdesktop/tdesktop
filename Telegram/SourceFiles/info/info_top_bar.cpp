@@ -430,7 +430,7 @@ void TopBar::updateDefaultControlsGeometry(int newWidth) {
 			const auto subtitleX = _back
 				? _st.back.width
 				: _st.subtitlePosition.x();
-			_subtitle->entity()->resizeToWidth(
+			_subtitle->resizeToWidth(
 				std::max(newWidth - right - subtitleX, 0));
 			_subtitle->moveToLeft(
 				subtitleX,

@@ -241,6 +241,10 @@ rpl::producer<QString> Widget::title() {
 	return _inner->title();
 }
 
+rpl::producer<QString> Widget::subtitle() {
+	return _inner->subtitle();
+}
+
 rpl::producer<QString> Widget::titleBadge() {
 	return _inner->titleBadge();
 }

@@ -47,6 +47,7 @@ public:
 		not_null<Window::SessionController*> controller);
 
 	[[nodiscard]] rpl::producer<QString> title() override;
+	[[nodiscard]] rpl::producer<QString> subtitle() override;
 	void setInnerFocus() override;
 
 	[[nodiscard]] base::weak_qptr<Ui::RpWidget> createPinnedToTop(
@@ -66,6 +67,7 @@ private:
 	const not_null<Ui::VerticalLayout*> _container;
 	rpl::variable<Data::ResaleGiftsFilter> _filter;
 	rpl::variable<std::vector<Ui::GiftMarketFilterRow>> _collections;
+	rpl::variable<QString> _subtitle;
 	std::unique_ptr<Ui::SearchFieldController> _searchController;
 	QPointer<Ui::InputField> _searchField;
 	base::Timer _searchTimer;
@@ -81,6 +83,7 @@ GiftMarket::GiftMarket(
 	not_null<Window::SessionController*> controller)
 : Section(parent, controller)
 , _container(Ui::CreateChild<Ui::VerticalLayout>(this))
+, _subtitle(tr::lng_contacts_loading(tr::now))
 , _searchTimer([=] { setQuery(_searchController->query().trimmed()); }) {
 	Ui::AddGiftMarketList(
 		controller,
@@ -97,7 +100,15 @@ GiftMarket::GiftMarket(
 					filter.giftIds);
 			}
 			applyFilter(std::move(filter), search);
+		}),
+		crl::guard(this, [=](int count) {
+			_subtitle = Ui::GiftResaleCountText(count);
 		}));
+
+	_filter.changes(
+	) | rpl::on_next([=] {
+		_subtitle = QString();
+	}, lifetime());
 
 	widthValue(
 	) | rpl::on_next([=](int width) {
@@ -119,6 +130,10 @@ GiftMarket::GiftMarket(
 
 rpl::producer<QString> GiftMarket::title() {
 	return tr::lng_settings_gift_market();
+}
+
+rpl::producer<QString> GiftMarket::subtitle() {
+	return _subtitle.value();
 }
 
 void GiftMarket::setInnerFocus() {

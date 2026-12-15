@@ -70,6 +70,8 @@ void AddResaleGiftsList(
 	Fn<void(int)> countChanged = nullptr,
 	Fn<bool(std::shared_ptr<Data::UniqueGift>)> refused = nullptr);
 
+[[nodiscard]] QString GiftResaleCountText(int count);
+
 void ShowResaleListingBox(
 	not_null<Window::SessionController*> window,
 	const Info::PeerGifts::GiftTypeStars &gift,
@@ -86,7 +88,8 @@ void AddGiftMarketList(
 	not_null<VerticalLayout*> container,
 	not_null<rpl::variable<Data::ResaleGiftsFilter>*> filter,
 	not_null<rpl::variable<std::vector<GiftMarketFilterRow>>*> collections,
-	Fn<void(Data::ResaleGiftsFilter, GiftMarketSearch)> apply);
+	Fn<void(Data::ResaleGiftsFilter, GiftMarketSearch)> apply,
+	Fn<void(int)> countChanged);
 
 [[nodiscard]] Data::ResaleGiftsFilter GiftMarketFilterWithCollections(
 	Data::ResaleGiftsFilter filter,

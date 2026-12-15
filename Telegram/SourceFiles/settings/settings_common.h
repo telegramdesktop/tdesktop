@@ -164,6 +164,9 @@ public:
 		close();
 	}
 	[[nodiscard]] virtual rpl::producer<QString> title() = 0;
+	[[nodiscard]] virtual rpl::producer<QString> subtitle() {
+		return nullptr;
+	}
 	[[nodiscard]] virtual rpl::producer<QString> titleBadge() {
 		return nullptr;
 	}

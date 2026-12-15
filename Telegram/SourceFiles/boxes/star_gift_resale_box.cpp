@@ -886,12 +886,7 @@ void GiftResaleBox(
 	const auto countLabel = titleWrap->add(
 		object_ptr<Ui::FlatLabel>(
 			titleWrap,
-			(descriptor.count
-				? tr::lng_gift_resale_count(
-					tr::now,
-					lt_count,
-					descriptor.count)
-				: tr::lng_gift_resale_count_none(tr::now)),
+			GiftResaleCountText(descriptor.count),
 			st::defaultFlatLabel),
 		QMargins(
 			st::boxRowPadding.left(),
@@ -927,16 +922,17 @@ void GiftResaleBox(
 		options,
 		nullptr,
 		[=](int count) {
-			countLabel->setText(count
-				? tr::lng_gift_resale_count(
-					tr::now,
-					lt_count,
-					count)
-				: tr::lng_gift_resale_count_none(tr::now));
+			countLabel->setText(GiftResaleCountText(count));
 		});
 }
 
 } // namespace
+
+QString GiftResaleCountText(int count) {
+	return count
+		? tr::lng_gift_resale_count(tr::now, lt_count, count)
+		: tr::lng_gift_resale_count_none(tr::now);
+}
 
 ResaleGiftsOptions LookupResaleGiftsOptions(
 		not_null<PeerData*> recipient,
@@ -1361,7 +1357,8 @@ void AddGiftMarketList(
 		not_null<VerticalLayout*> container,
 		not_null<rpl::variable<ResaleGiftsFilter>*> filter,
 		not_null<rpl::variable<std::vector<GiftMarketFilterRow>>*> collections,
-		Fn<void(ResaleGiftsFilter, GiftMarketSearch)> apply) {
+		Fn<void(ResaleGiftsFilter, GiftMarketSearch)> apply,
+		Fn<void(int)> countChanged) {
 	const auto session = &window->session();
 	const auto self = session->user();
 	*collections = MarketCollections(session);
@@ -1400,6 +1397,7 @@ void AddGiftMarketList(
 		},
 		.filter = filter,
 		.market = market,
+		.countChanged = std::move(countChanged),
 	});
 }
 
