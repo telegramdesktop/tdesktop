@@ -302,7 +302,8 @@ base::weak_qptr<Ui::RpWidget> GiftMarket::createPinnedToTop(
 base::weak_qptr<Ui::RpWidget> GiftMarket::createPinnedToBottom(
 		not_null<Ui::RpWidget*> parent) {
 	const auto self = controller()->session().user();
-	if (!Ui::LookupResaleGiftsOptions(self, false).starsShown) {
+	const auto options = Ui::LookupResaleGiftsOptions(self, false);
+	if (!options.starsShown) {
 		return nullptr;
 	}
 	const auto starsOnly = [](const Data::ResaleGiftsFilter &filter) {
@@ -324,11 +325,13 @@ base::weak_qptr<Ui::RpWidget> GiftMarket::createPinnedToBottom(
 			Ui::Checkbox::NotifyAboutChange::DontNotify);
 	}, checkbox->lifetime());
 
+	const auto tonShown = options.tonShown;
 	checkbox->checkedChanges(
 	) | rpl::on_next([=](bool checked) {
+		// The server omits some listings when neither flag is sent.
 		auto filter = _filter.current();
-		filter.starsOnly = checked;
-		filter.tonOnly = false;
+		filter.starsOnly = checked || tonShown;
+		filter.tonOnly = !checked && tonShown;
 		_filter = std::move(filter);
 	}, checkbox->lifetime());
 
