@@ -1064,18 +1064,21 @@ void AddResaleList(ResaleListArgs &&args) {
 	}
 
 	const auto session = &window->session();
-	const auto reload = [=](ResaleGiftsFilter value) {
-		state->data.offset = QString();
+	const auto clearMarket = [=] {
 		if (market) {
 			state->loaded = false;
 			state->data.list.clear();
 			state->updated.fire({});
 		}
+	};
+	const auto reload = [=](ResaleGiftsFilter value) {
+		state->data.offset = QString();
 		state->loading = load(
 			value,
 			QString()
 		) | rpl::on_next_done([=](ResaleGiftsDescriptor &&slice) {
 			state->loading.destroy();
+			clearMarket();
 			state->loaded = true;
 			if (slice.giftId) {
 				PrepareResaleAttributes(slice, forCraft);
@@ -1094,6 +1097,7 @@ void AddResaleList(ResaleListArgs &&args) {
 			state->updated.fire({});
 		}, [=] {
 			state->loading.destroy();
+			clearMarket();
 		});
 	};
 	filter->changes() | rpl::on_next(reload, container->lifetime());
