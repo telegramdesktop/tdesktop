@@ -262,6 +262,7 @@ base::weak_qptr<Ui::RpWidget> GiftMarket::createPinnedToTop(
 		_reloadFinished
 	) | rpl::on_next([=] {
 		cancel->setLoadingAnimation(false);
+		_subtitle = QString();
 	}, row->lifetime());
 
 	cancel->setClickedCallback([=] {
