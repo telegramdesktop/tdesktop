@@ -73,7 +73,9 @@ struct StoriesSource {
 	[[nodiscard]] int unreadCount() const;
 	[[nodiscard]] StoryIdDates toOpen() const;
 
-	friend inline bool operator==(StoriesSource, StoriesSource) = default;
+	friend inline bool operator==(
+		const StoriesSource&,
+		const StoriesSource&) = default;
 };
 
 enum class NoStory : uchar {
