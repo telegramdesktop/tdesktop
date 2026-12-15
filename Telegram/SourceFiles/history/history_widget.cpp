@@ -3258,6 +3258,11 @@ bool HistoryWidget::applyDraft(FieldHistoryAction fieldHistoryAction) {
 		return true;
 	}
 
+	if (_editMsgId && !editDraft && draft
+		&& !draft->reply && !draft->suggest) {
+		_suggestOptions = nullptr;
+	}
+
 	if (!draft || (!editDraft && !fieldAvailable && !isBotStart())) {
 		const auto fieldWillBeHiddenAfterEdit = (!fieldAvailable
 			&& _editMsgId != 0);
