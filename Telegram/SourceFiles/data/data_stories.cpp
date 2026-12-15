@@ -274,16 +274,23 @@ void Stories::apply(const MTPDupdateStory &data) {
 	if (i == end(_all)) {
 		requestPeerStories(peer);
 		return;
-	} else if (i->second.ids.contains(idDates)) {
+	}
+	auto &ids = i->second.ids;
+	const auto j = ids.lower_bound(StoryIdDates{ idDates.id });
+	const auto replacing = (j != end(ids)) && (j->id == idDates.id);
+	if (replacing && *j == idDates) {
 		return;
 	}
 	const auto wasInfo = i->second.info();
-	i->second.ids.emplace(idDates);
+	if (replacing) {
+		ids.erase(j);
+	}
+	ids.emplace(idDates);
 	const auto nowInfo = i->second.info();
 	if (peer->isSelf() && i->second.readTill < idDates.id) {
 		_readTill[peerId] = i->second.readTill = idDates.id;
 	}
-	if (wasInfo == nowInfo) {
+	if (!replacing && wasInfo == nowInfo) {
 		return;
 	}
 	const auto refreshInList = [&](StorySourcesList list) {
