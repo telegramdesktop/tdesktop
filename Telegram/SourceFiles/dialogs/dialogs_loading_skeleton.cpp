@@ -26,7 +26,6 @@ namespace {
 
 constexpr auto kDialogRows = 4;
 constexpr auto kChatFilterRows = 3;
-constexpr auto kShimmerDuration = crl::time(1400);
 constexpr auto kRevealDuration = crl::time(380);
 
 class LoadingSkeleton final : public Ui::RpWidget {
@@ -155,18 +154,12 @@ void LoadingSkeleton::paintEvent(QPaintEvent *e) {
 
 void LoadingSkeleton::paintRows(QPainter &p, QRect clip, float64 progress) {
 	const auto &row = st::defaultDialogRow;
-	const auto phase = (crl::now() % kShimmerDuration)
-		/ float64(kShimmerDuration);
-	auto color = (_button ? _button->textFg : st::windowSubTextFg)->c;
-	color.setAlphaF(.19);
-	auto light = color;
-	light.setAlphaF(.09);
-	const auto start = width() * (2 * phase - 1);
 	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
-	p.setBrush(_shimmer.animating()
-		? QBrush(Ui::Skeleton::Gradient(start, width(), color, light))
-		: QBrush(color));
+	p.setBrush(Ui::Skeleton::ShimmerBrush(
+		width(),
+		(_button ? _button->textFg : st::windowSubTextFg)->c,
+		_shimmer.animating()));
 	if (layoutDirection() == Qt::RightToLeft) {
 		p.translate(width(), 0);
 		p.scale(-1., 1.);

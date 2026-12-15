@@ -490,6 +490,8 @@ PRIVATE
     boxes/star_gift_craft_animation.h
     boxes/star_gift_craft_box.cpp
     boxes/star_gift_craft_box.h
+    boxes/star_gift_grid_skeleton.cpp
+    boxes/star_gift_grid_skeleton.h
     boxes/star_gift_market_buttons.cpp
     boxes/star_gift_market_buttons.h
     boxes/star_gift_onchain_buy_box.cpp

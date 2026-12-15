@@ -24,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/send_credits_box.h"
 #include "boxes/star_gift_auction_box.h"
 #include "boxes/star_gift_cover_box.h"
+#include "boxes/star_gift_grid_skeleton.h"
 #include "boxes/star_gift_market_buttons.h"
 #include "boxes/star_gift_onchain_sale_box.h"
 #include "boxes/star_gift_preview_box.h"
@@ -4845,8 +4846,10 @@ object_ptr<RpWidget> MakeGiftsList(GiftsListArgs &&args) {
 		std::vector<bool> validated;
 		std::vector<GiftDescriptor> list;
 		std::vector<std::unique_ptr<GiftButton>> buttons;
+		std::unique_ptr<GiftsGridSkeleton> skeleton;
 		rpl::variable<VisibleRange> visibleRange;
 		int perRow = 1;
+		int placeholders = 0;
 	};
 	const auto buttonMode = (mode == GiftsListMode::Craft)
 		? GiftButtonMode::Craft
@@ -4960,18 +4963,24 @@ object_ptr<RpWidget> MakeGiftsList(GiftsListArgs &&args) {
 				handler(descriptor);
 			});
 		};
+		const auto shown = std::max(count, state->placeholders);
+		auto skeletonRects = std::vector<QRect>();
 		y += rowFrom * singleh;
 		for (auto row = rowFrom; row != rowTill; ++row) {
 			for (auto col = 0; col != perRow; ++col) {
 				const auto index = row * perRow + col;
-				if (index >= count) {
+				if (index >= shown) {
 					break;
 				}
 				const auto last = !((col + 1) % perRow);
 				if (last) {
 					x = padding.left() + available - size.width();
 				}
-				ensureButton(index);
+				if (state->skeleton) {
+					skeletonRects.push_back(QRect(QPoint(x, y), size));
+				} else {
+					ensureButton(index);
+				}
 				if (last) {
 					x = padding.left();
 					y += singleh;
@@ -4979,6 +4988,9 @@ object_ptr<RpWidget> MakeGiftsList(GiftsListArgs &&args) {
 					x += singlew;
 				}
 			}
+		}
+		if (state->skeleton) {
+			state->skeleton->setRects(std::move(skeletonRects));
 		}
 		const auto till = std::min(int(buttons.size()), rowTill * perRow);
 		for (auto i = count; i < till; ++i) {
@@ -5009,7 +5021,10 @@ object_ptr<RpWidget> MakeGiftsList(GiftsListArgs &&args) {
 				}
 			}
 		}
-		const auto rows = (int(state->list.size()) + perRow - 1) / perRow;
+		const auto shown = std::max(
+			int(state->list.size()),
+			state->placeholders);
+		const auto rows = (shown + perRow - 1) / perRow;
 		const auto height = padding.top() + padding.bottom()
 			+ rows * (single.height() + skip.y()) - skip.y();
 		raw->resize(raw->width(), height);
@@ -5042,6 +5057,9 @@ object_ptr<RpWidget> MakeGiftsList(GiftsListArgs &&args) {
 				return stars && stars->info.birthday && !stars->info.unique;
 			});
 		}
+
+		state->placeholders = gifts.placeholders;
+		ToggleGiftsGridSkeleton(state->skeleton, raw, gifts.placeholders > 0);
 		relayout();
 	}, raw->lifetime());
 

@@ -21,6 +21,7 @@ namespace Ui::Skeleton {
 		int width,
 		const QColor &base,
 		const QColor &center);
+[[nodiscard]] QBrush ShimmerBrush(int width, QColor color, bool animating);
 
 class Glare final {
 public:

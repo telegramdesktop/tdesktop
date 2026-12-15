@@ -50,6 +50,7 @@ namespace {
 
 constexpr auto kAttributeTypesCount = 3;
 constexpr auto kResaleBoughtToastDuration = 4 * crl::time(1000);
+constexpr auto kMarketGiftsPerPage = 50;
 
 using Data::GiftAttributeId;
 using Data::GiftAttributeIdType;
@@ -1034,6 +1035,7 @@ void AddResaleList(ResaleListArgs &&args) {
 		rpl::lifetime loading;
 		OnchainBuyMemory onchainMemory;
 		base::flat_set<QString> acceptedOnchainSlugs;
+		int placeholders = 0;
 		bool loaded = false;
 	};
 	const auto state = container->lifetime().make_state<State>();
@@ -1042,6 +1044,7 @@ void AddResaleList(ResaleListArgs &&args) {
 	state->data = std::move(args.preloaded).value_or(
 		ResaleGiftsDescriptor());
 	state->loaded = preloaded;
+	state->placeholders = market ? kMarketGiftsPerPage : 0;
 	PrepareResaleAttributes(state->data, forCraft);
 
 	auto tabs = MakeResaleTabs(
@@ -1082,6 +1085,7 @@ void AddResaleList(ResaleListArgs &&args) {
 			state->loading.destroy();
 			clearMarket();
 			state->loaded = true;
+			state->placeholders = 0;
 			if (slice.giftId) {
 				PrepareResaleAttributes(slice, forCraft);
 				state->data = std::move(slice);
@@ -1099,6 +1103,7 @@ void AddResaleList(ResaleListArgs &&args) {
 			state->updated.fire({});
 		}, [=] {
 			state->loading.destroy();
+			state->placeholders = 0;
 			clearMarket();
 		});
 	};
@@ -1220,6 +1225,7 @@ void AddResaleList(ResaleListArgs &&args) {
 		state->updated.events() | rpl::type_erased
 	) | rpl::map([=] {
 		auto result = GiftsDescriptor();
+		result.placeholders = state->placeholders;
 		const auto selfId = window->session().userPeerId();
 		for (const auto &gift : state->data.list) {
 			const auto mine = (gift.unique->ownerId == selfId);
@@ -1393,7 +1399,8 @@ void AddGiftMarketList(
 			return Api::ResaleGiftsMergedSlice(
 				session,
 				value,
-				offset
+				offset,
+				kMarketGiftsPerPage
 			) | rpl::map([=](ResaleGiftsDescriptor &&slice) {
 				if (slice.attributesHash) {
 					UpdateMarketCatalogue(market, slice);

@@ -14,6 +14,7 @@ namespace {
 
 constexpr auto kWait = crl::time(1000);
 constexpr auto kSlide = crl::time(1000);
+constexpr auto kShimmerDuration = crl::time(1400);
 
 template <typename Rect>
 void PaintGlare(
@@ -53,6 +54,19 @@ QLinearGradient Gradient(
 	auto result = QLinearGradient(start, 0, start + width, 0);
 	result.setStops({ { 0., base }, { .5, center }, { 1., base } });
 	return result;
+}
+
+QBrush ShimmerBrush(int width, QColor color, bool animating) {
+	color.setAlphaF(.19);
+	if (!animating) {
+		return color;
+	}
+	auto light = color;
+	light.setAlphaF(.09);
+	const auto phase = (crl::now() % kShimmerDuration)
+		/ float64(kShimmerDuration);
+	const auto start = width * (2 * phase - 1);
+	return Gradient(start, width, color, light);
 }
 
 Glare::Glare(not_null<RpWidget*> widget, QColor background) {

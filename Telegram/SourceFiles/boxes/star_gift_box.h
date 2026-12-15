@@ -204,6 +204,7 @@ void ShowGiftTransferredToast(
 struct GiftsDescriptor {
 	std::vector<Info::PeerGifts::GiftDescriptor> list;
 	std::shared_ptr<Api::PremiumGiftCodeOptions> api;
+	int placeholders = 0;
 };
 enum class GiftsListMode {
 	Send,
