@@ -190,9 +190,13 @@ bool Domain::chooseSecretChatProtection(
 		return false;
 	}
 	account->retrySecretChatMaster();
-	if (!account->chooseSecretChatsProtection(usePasscode
-			? details::SecretChatMasterMode::Passcode
-			: details::SecretChatMasterMode::OsKeystore)) {
+	using Mode = details::SecretChatMasterMode;
+	const auto mode = usePasscode
+		? Mode::Passcode
+		: account->supportsSecretChatSystemProtection()
+		? Mode::OsKeystore
+		: Mode::LocalKey;
+	if (!account->chooseSecretChatsProtection(mode)) {
 		return false;
 	}
 	_secretChatProtectionChanges.fire({});

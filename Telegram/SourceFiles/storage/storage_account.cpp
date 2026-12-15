@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_account.h"
 
 #include "base/bytes.h"
+#include "base/openssl_help.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "core/file_location.h"
@@ -3605,6 +3606,34 @@ bool Account::discardOrphanSecretChatWitness() {
 	return true;
 }
 
+bool Account::loadSecretChatMaster(
+		details::SecretChatMasterKey &master,
+		const QByteArray &passcode,
+		bool allowUnwritten,
+		bool dropPasscode,
+		bool useProfile) const {
+	if (!_localKey || !useProfile) {
+		return master.loadOrCreate(passcode, allowUnwritten, dropPasscode);
+	}
+	constexpr char kInfo[] = "tprivate scmk local key v1";
+	auto mac = openssl::HmacSha256(
+		_localKey->data(),
+		bytes::const_span(
+			reinterpret_cast<const bytes::type*>(kInfo),
+			sizeof(kInfo) - 1));
+	const auto secret = QByteArray::fromRawData(
+		reinterpret_cast<const char*>(mac.data()),
+		mac.size());
+	const auto wipe = gsl::finally([&] {
+		OPENSSL_cleanse(mac.data(), mac.size());
+	});
+	return master.loadOrCreate(
+		passcode,
+		allowUnwritten,
+		dropPasscode,
+		secret);
+}
+
 bool Account::ensureSecretChatMaster(bool useSystemKeystore) {
 	if (!_secretChatMasterTried) {
 		_secretChatMasterTried = true;
@@ -3618,11 +3647,13 @@ bool Account::ensureSecretChatMaster(bool useSystemKeystore) {
 			hasSecretChatDatabase());
 		const auto passcodeSecret = _owner->domainLocal()
 			.secretChatsPasscodeSecret();
-		if (master->loadOrCreate(
-			passcodeSecret,
+		if (loadSecretChatMaster(
+				*master,
+				passcodeSecret,
 				!QFile::exists(_basePath + u"secret-chats.db"_q),
-			passcodeSecret.isEmpty()
-				&& !_owner->domainLocal().hasPasscode())) {
+				passcodeSecret.isEmpty()
+					&& !_owner->domainLocal().hasPasscode(),
+				useSystemKeystore)) {
 			_secretChatMaster = std::move(master);
 		} else {
 			LOG(("SecretChats Error: master key locked, secret "
@@ -3635,7 +3666,8 @@ bool Account::ensureSecretChatMaster(bool useSystemKeystore) {
 }
 
 bool Account::supportsSecretChatSystemProtection() const {
-	return CreateAccountKeystore(_basePath) != nullptr;
+	const auto store = CreateAccountKeystore(_basePath);
+	return store && !store->allowsLocalKey();
 }
 
 Account::SecretChatsProtection Account::secretChatsProtection() {
@@ -3647,6 +3679,8 @@ Account::SecretChatsProtection Account::secretChatsProtection() {
 		return SecretChatsProtection::OsKeystore;
 	case details::SecretChatMasterMode::Passcode:
 		return SecretChatsProtection::Passcode;
+	case details::SecretChatMasterMode::LocalKey:
+		return SecretChatsProtection::LocalKey;
 	case details::SecretChatMasterMode::Locked:
 		return SecretChatsProtection::Locked;
 	}
@@ -3675,7 +3709,7 @@ bool Account::secretChatsAddPasscodeWrapper(
 		CreateAccountKeystore(_basePath),
 		true,
 		hasSecretChatDatabase());
-	if (!master.loadOrCreate(currentSecret, false)
+	if (!loadSecretChatMaster(master, currentSecret)
 		&& !master.loadOrCreate(newSecret, false)) {
 		if (secretChatsRequiresPasscode()) {
 			LOG(("SecretChats Error: could not open the "
@@ -3711,7 +3745,7 @@ bool Account::secretChatsRefreshWrappers(
 		CreateAccountKeystore(_basePath),
 		true,
 		hasSecretChatDatabase());
-	if (!master.loadOrCreate(passcodeSecret, false, true)) {
+	if (!loadSecretChatMaster(master, passcodeSecret, false, true)) {
 		LOG(("SecretChats Error: could not refresh the master key "
 			"wrappers."));
 		return false;
@@ -3735,7 +3769,7 @@ bool Account::secretChatsAddOsKeystoreWrapper(
 		CreateAccountKeystore(_basePath),
 		true,
 		hasSecretChatDatabase());
-	if (!master.loadOrCreate(currentSecret, false)) {
+	if (!loadSecretChatMaster(master, currentSecret)) {
 		LOG(("SecretChats Error: could not open the master key to "
 			"add an "
 			"OS keystore wrapper."));
@@ -3763,7 +3797,7 @@ bool Account::secretChatsDropOsKeystoreWrapper(
 		CreateAccountKeystore(_basePath),
 		true,
 		hasSecretChatDatabase());
-	if (!master.loadOrCreate(currentSecret, false)) {
+	if (!loadSecretChatMaster(master, currentSecret)) {
 		LOG(("SecretChats Error: could not open the master key to "
 			"drop the "
 			"OS keystore wrapper."));
@@ -3788,7 +3822,7 @@ bool Account::secretChatsDropPasscodeWrapper(
 		CreateAccountKeystore(_basePath),
 		true,
 		hasSecretChatDatabase());
-	if (!master.loadOrCreate(currentSecret, false)
+	if (!loadSecretChatMaster(master, currentSecret)
 		&& !master.loadOrCreate(passcodeSecret, false)) {
 		LOG(("SecretChats Error: could not open the master key to "
 			"drop the "
@@ -3813,8 +3847,8 @@ bool Account::chooseSecretChatsProtection(details::SecretChatMasterMode mode)
 	const auto existing = hasSecretChatDatabase()
 		|| QFile::exists(_basePath + u"scmk"_q)
 		|| QFile::exists(_basePath + u"scmkb"_q);
-	if (!ensureSecretChatMaster(existing || mode ==
-		details::SecretChatMasterMode::OsKeystore)) {
+	if (!ensureSecretChatMaster(
+			existing || mode != details::SecretChatMasterMode::Passcode)) {
 		return false;
 	}
 	return (selectedSecretChatsProtection() == mode &&

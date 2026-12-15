@@ -40,6 +40,8 @@ QString ProtectionLabel(Protection protection) {
 	switch (protection) {
 	case Protection::OsKeystore: return tr::lng_secret_protection_system(
 		tr::now);
+	case Protection::LocalKey:
+		return tr::lng_secret_protection_auto(tr::now);
 	case Protection::Passcode: return tr::lng_secret_protection_code(tr::now);
 	case Protection::Locked: return tr::lng_secret_protection_locked(tr::now);
 	case Protection::NotReady: return tr::lng_secret_protection_auto(tr::now);
@@ -58,17 +60,19 @@ void ProtectionBox(
 		: Protection::NotReady;
 	const auto supportsSystem = session->local(
 		).supportsSecretChatSystemProtection();
-	const auto passcode = !supportsSystem
-		|| (selected
+	const auto profile = !supportsSystem
+		&& (selected == Mode::LocalKey
+			|| (!selected && status == Protection::NotReady));
+	const auto passcode = selected
 		? (*selected == Mode::Passcode)
-		: (status == Protection::Passcode));
+		: (status == Protection::Passcode);
 	const auto group = std::make_shared<Ui::RadioenumGroup<bool>>(passcode);
 	box->setTitle(tr::lng_secret_chats_protection_title());
 	const auto add = [&](bool code, const QString &label,
 		rpl::producer<QString> about) {
 		const auto radio = box->addRow(object_ptr<Ui::Radioenum<bool>>(
 			box, group, code, label, st::settingsSendType));
-		radio->setDisabled(!code && !supportsSystem);
+		radio->setDisabled(!code && !supportsSystem && !profile);
 		const auto indent = st::defaultRadio.diameter +
 			st::settingsSendType.textPosition.x();
 		box->addRow(object_ptr<Ui::FlatLabel>(
@@ -81,7 +85,11 @@ void ProtectionBox(
 			tr::lng_secret_protection_code_about());
 	};
 	const auto addSystem = [&] {
-		add(false, ProtectionLabel(Protection::OsKeystore),
+		add(
+			false,
+			ProtectionLabel(profile
+				? Protection::LocalKey
+				: Protection::OsKeystore),
 			tr::lng_secret_protection_system_about());
 	};
 	if (enabled) {
@@ -122,7 +130,9 @@ void ProtectionBox(
 	auto action = group->value() | rpl::map([=](bool code) {
 		if (enabled) {
 			if (!code) {
-				return tr::lng_secret_protection_use_system(tr::now);
+				return profile
+					? tr::lng_continue(tr::now)
+					: tr::lng_secret_protection_use_system(tr::now);
 			}
 			return session->domain().local().hasPasscode()
 				? tr::lng_secret_protection_use_code(tr::now)
@@ -176,7 +186,6 @@ void ChooseInitialSecretChatProtection(
 	}
 	auto &domain = session->domain().local();
 	if (!domain.hasPasscode()
-		&& session->local().supportsSecretChatSystemProtection()
 		&& domain.chooseSecretChatProtection(&session->local(), false, {})) {
 		enabled();
 		return;
@@ -197,7 +206,8 @@ void BuildSecretChatsProtection(Builder::SectionBuilder &builder) {
 			return ProtectionLabel(session->local().secretChatsProtection());
 		}
 		const auto policy = session->local().selectedSecretChatsProtection();
-		return !policy ? ProtectionLabel(Protection::NotReady)
+		return (!policy || policy == Mode::LocalKey)
+			? ProtectionLabel(Protection::NotReady)
 			: ProtectionLabel((*policy == Mode::Passcode) ?
 				Protection::Passcode : Protection::OsKeystore);
 	});

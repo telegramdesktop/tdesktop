@@ -99,7 +99,10 @@ namespace {
 		wrapper.type = ReadInt(data, offset);
 		offset += sizeof(qint32);
 		if (wrapper.type != kWrapOsKeystore
-			&& wrapper.type != kWrapPasscode) {
+			&& wrapper.type != kWrapPasscode
+			&& !(wrapper.type == kWrapLocalKey
+				&& count == 1
+				&& result.version == kExplicitProtectionVersion)) {
 			return std::nullopt;
 		}
 		wrapper.salt = data.mid(offset, kSaltSize);

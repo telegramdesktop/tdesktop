@@ -304,6 +304,7 @@ public:
 		OsKeystore,
 		Passcode,
 		Locked,
+		LocalKey,
 	};
 	[[nodiscard]] SecretChatsProtection secretChatsProtection();
 	[[nodiscard]] bool supportsSecretChatSystemProtection() const;
@@ -633,6 +634,12 @@ private:
 	base::flat_map<SecretChatId, SecretChatStorage> _secretChatsMap;
 	std::unique_ptr<details::SecretChatMasterKey> _secretChatMaster;
 	bool _secretChatMasterTried = false;
+	[[nodiscard]] bool loadSecretChatMaster(
+		details::SecretChatMasterKey &master,
+		const QByteArray &passcode,
+		bool allowUnwritten = false,
+		bool dropPasscode = false,
+		bool useProfile = true) const;
 	bool ensureSecretChatMaster(bool useSystemKeystore = true);
 	[[nodiscard]] bool discardOrphanSecretChatWitness();
 	base::flat_map<int32, bool> _secretChatsTombstones;

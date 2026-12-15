@@ -27,6 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #if defined(Q_OS_LINUX) && defined(QT_DBUS_LIB)
 #include <QtCore/QList>
+#include <ksandbox.h>
 #include <QtCore/QMap>
 #include <QtDBus/QDBusArgument>
 #include <QtDBus/QDBusConnection>
@@ -795,6 +796,8 @@ struct SecretServiceItems final {
 
 class SecretServiceKeystore final : public SecretChatKeystore {
 public:
+	bool allowsLocalKey() const override;
+
 	std::optional<QByteArray> loadOrCreate(
 			const QByteArray &element,
 			bool allowCreate,
@@ -805,6 +808,18 @@ public:
 	bool remove(const QByteArray &element) override;
 
 };
+
+inline bool SecretServiceKeystore::allowsLocalKey() const {
+	const auto reply = SecretServiceCall(
+		QString::fromLatin1(kSecretServicePath),
+		QString::fromLatin1(kServiceInterface),
+		u"ReadAlias"_q,
+		{ u"default"_q });
+	const auto error = reply.errorName();
+	return (error == u"org.freedesktop.DBus.Error.ServiceUnknown"_q)
+		|| (KSandbox::isSnap()
+			&& error == u"org.freedesktop.DBus.Error.AccessDenied"_q);
+}
 
 inline std::optional<QByteArray> SecretServiceKeystore::loadOrCreate(
 		const QByteArray &element,

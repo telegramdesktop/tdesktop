@@ -20,6 +20,10 @@ public:
 
 	virtual ~SecretChatKeystore() = default;
 
+	[[nodiscard]] virtual bool allowsLocalKey() const {
+		return false;
+	}
+
 	[[nodiscard]] virtual std::optional<QByteArray> loadOrCreate(
 		const QByteArray &element,
 		bool allowCreate = false,
@@ -40,6 +44,7 @@ enum class SecretChatMasterMode {
 	Locked,
 	OsKeystore,
 	Passcode,
+	LocalKey,
 };
 
 class SecretChatMasterKey final {
@@ -57,7 +62,8 @@ public:
 	[[nodiscard]] bool loadOrCreate(
 		const QByteArray &passcodeSecret = QByteArray(),
 		bool allowUnwritten = true,
-		bool dropPasscodeWrappers = false);
+		bool dropPasscodeWrappers = false,
+		const QByteArray &localSecret = {});
 
 	[[nodiscard]] SecretChatMasterMode mode() const;
 

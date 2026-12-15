@@ -261,12 +261,6 @@ SecretChatMasterKey::SecretChatMasterKey(
 , _keystore(std::move(keystore))
 , _osKeystore(osKeystore && _keystore != nullptr)
 , _requireExisting(requireExisting) {
-	if (!_osKeystore) {
-		LOG(
-			("SecretChats Info: no OS keystore on this platform, "
-				"secret "
-			"chats need a local passcode."));
-	}
 }
 
 SecretChatMasterKey::~SecretChatMasterKey() {
@@ -374,7 +368,9 @@ QByteArray SecretChatMasterKey::wrapperMacData(
 SecretChatMasterKey::Wrapper SecretChatMasterKey::sealWrapper(
 		qint32 type,
 		const QByteArray &secret) const {
-	Expects(type == kWrapOsKeystore || type == kWrapPasscode);
+	Expects(type == kWrapOsKeystore
+		|| type == kWrapPasscode
+		|| type == kWrapLocalKey);
 	Expects(!_key.isEmpty());
 
 	auto wrapper = Wrapper();
@@ -487,7 +483,8 @@ bool SecretChatMasterKey::writeWrappers(
 bool SecretChatMasterKey::loadOrCreate(
 		const QByteArray &passcodeSecret,
 		bool allowUnwritten,
-		bool dropPasscodeWrappers) {
+		bool dropPasscodeWrappers,
+		const QByteArray &localSecret) {
 	const auto element = elementId();
 	const auto mainPath = MasterFileName(_basePath, false);
 	const auto mirrorPath = MasterFileName(_basePath, true);
@@ -504,6 +501,17 @@ bool SecretChatMasterKey::loadOrCreate(
 	} else if (missing && missingMirror) {
 		if (_requireExisting) {
 			return false;
+		} else if (!localSecret.isEmpty()
+			&& (!_keystore || _keystore->allowsLocalKey())) {
+			_key = RandomBytes(kKeySize);
+			_explicitProtection = true;
+			const auto wrapper = sealWrapper(kWrapLocalKey, localSecret);
+			if (!writeWrappers({ wrapper })) {
+				wipeSecrets();
+				return false;
+			}
+			_mode = SecretChatMasterMode::LocalKey;
+			return true;
 		}
 		auto osSecret = std::optional<QByteArray>();
 		const auto wipeOsSecret = gsl::finally([&] {
@@ -626,7 +634,9 @@ bool SecretChatMasterKey::loadOrCreate(
 			-> std::optional<QByteArray> {
 		for (const auto &raw : state.wrappers) {
 			auto secret = QByteArray();
-			if (raw.type == kWrapOsKeystore && osSecret) {
+			if (raw.type == kWrapLocalKey && !localSecret.isEmpty()) {
+				secret = localSecret;
+			} else if (raw.type == kWrapOsKeystore && osSecret) {
 				secret = *osSecret;
 			} else if (raw.type == kWrapPasscode
 				&& !passcodeSecret.isEmpty()) {
@@ -838,6 +848,18 @@ bool SecretChatMasterKey::loadOrCreate(
 		return false;
 	}
 
+	if (parsed->wrappers.front().type == kWrapLocalKey) {
+		const auto &raw = parsed->wrappers.front();
+		_wrappers = { Wrapper{
+			.type = raw.type,
+			.salt = raw.salt,
+			.iv = raw.iv,
+			.sealed = raw.sealed,
+			.tag = raw.tag,
+		} };
+		_mode = SecretChatMasterMode::LocalKey;
+		return true;
+	}
 	auto target = std::vector<Wrapper>();
 	auto activeOs = false;
 	auto keepPasscode = false;
@@ -970,7 +992,7 @@ bool SecretChatMasterKey::addPasscodeWrapper(
 		|| passcodeSecret.isEmpty()) {
 		return false;
 	}
-	if (_explicitProtection && _mode == SecretChatMasterMode::OsKeystore) {
+	if (_explicitProtection && _mode != SecretChatMasterMode::Passcode) {
 		return true;
 	}
 	for (const auto &wrapper : _wrappers) {
@@ -1038,6 +1060,9 @@ std::optional<SecretChatMasterMode> SecretChatMasterKey::SelectedProtection(
 	if (!parsed || parsed->version != kExplicitProtectionVersion) {
 		return std::nullopt;
 	}
+	if (parsed->wrappers.front().type == kWrapLocalKey) {
+		return SecretChatMasterMode::LocalKey;
+	}
 	return (parsed->wrappers.front().type == kWrapPasscode)
 		? SecretChatMasterMode::Passcode
 		: SecretChatMasterMode::OsKeystore;
@@ -1046,7 +1071,9 @@ std::optional<SecretChatMasterMode> SecretChatMasterKey::SelectedProtection(
 bool SecretChatMasterKey::chooseProtection(
 		SecretChatMasterMode mode,
 		const QByteArray &passcode) {
-	if (_key.isEmpty() || mode == SecretChatMasterMode::Locked) {
+	if (_key.isEmpty()
+		|| mode == SecretChatMasterMode::Locked
+		|| mode == SecretChatMasterMode::LocalKey) {
 		return false;
 	}
 	const auto os = (mode == SecretChatMasterMode::OsKeystore);

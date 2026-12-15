@@ -20,6 +20,7 @@ inline constexpr auto kExplicitProtectionVersion = qint32(4);
 inline constexpr auto kLegacyVersion = qint32(1);
 inline constexpr auto kWrapOsKeystore = qint32(1);
 inline constexpr auto kWrapPasscode = qint32(3);
+inline constexpr auto kWrapLocalKey = qint32(4);
 inline constexpr auto kKeySize = int64(32);
 inline constexpr auto kSaltSize = int64(32);
 inline constexpr auto kIvSize = int64(16);
