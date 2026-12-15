@@ -633,6 +633,10 @@ void GiftMarketFilterBox(
 			}
 		}
 		container->resize(container->width(), top);
+		const auto visibleTop = box->scrollTop() - container->y();
+		container->setVisibleTopBottom(
+			visibleTop,
+			visibleTop + box->scrollHeight());
 		reset->setVisible(!draft.empty());
 		scheduleFloor();
 	};
