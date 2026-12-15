@@ -1077,15 +1077,19 @@ void AddResaleList(ResaleListArgs &&args) {
 		}
 	};
 	const auto reload = [=](ResaleGiftsFilter value) {
+		if (state->placeholders && state->loading) {
+			Settings::RevealWidget(container);
+		}
 		state->data.offset = QString();
 		state->loading = load(
 			value,
 			QString()
 		) | rpl::on_next_done([=](ResaleGiftsDescriptor &&slice) {
 			state->loading.destroy();
-			clearMarket();
+			if (!base::take(state->placeholders)) {
+				clearMarket();
+			}
 			state->loaded = true;
-			state->placeholders = 0;
 			if (slice.giftId) {
 				PrepareResaleAttributes(slice, forCraft);
 				state->data = std::move(slice);
