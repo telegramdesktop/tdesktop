@@ -25,7 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_helpers.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
-#include "mainwindow.h"
+#include "mainwidget.h"
 #include "mtproto/mtproto_response.h"
 #include "settings/settings_credits_graphics.h"
 #include "ui/boxes/confirm_box.h"
@@ -630,7 +630,7 @@ std::shared_ptr<ClickHandler> SuggestChangesClickHandler(
 			return;
 		}
 		const auto menu = Ui::CreateChild<Ui::PopupMenu>(
-			window->widget(),
+			window->content(),
 			st::popupMenuWithIcons);
 		if (HistoryView::CanEditSuggestedMessage(item)) {
 			menu->addAction(tr::lng_suggest_menu_edit_message(tr::now), [=] {
