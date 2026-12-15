@@ -1308,6 +1308,7 @@ void EnumerateDrafts(
 		const auto draft = source.draft();
 		const auto cursor = source.cursor();
 		if (draft.reply.messageId
+			|| draft.suggest.exists
 			|| !draft.textWithTags.text.isEmpty()
 			|| cursor != MessageCursor()) {
 			callback(
