@@ -364,6 +364,10 @@ void TaskQueueWorker::onTaskAdded() {
 	} while (someTasksLeft && !thread()->isInterruptionRequested());
 
 	_inTaskAdded = false;
+	// A nested processEvents() may have consumed stop()'s quit().
+	if (thread()->isInterruptionRequested()) {
+		thread()->quit();
+	}
 }
 
 SendingAlbum::SendingAlbum() : groupId(base::RandomValue<uint64>()) {
