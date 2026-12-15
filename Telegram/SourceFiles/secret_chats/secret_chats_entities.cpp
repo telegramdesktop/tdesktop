@@ -21,6 +21,8 @@ namespace {
 
 constexpr auto kNewEntitiesLayer = 101;
 constexpr auto kSpoilerAndCustomEmojiLayer = 144;
+constexpr auto kMaxInboundEntities = 1000;
+constexpr auto kMaxInboundCustomEmoji = 100;
 
 [[nodiscard]] bool IsFormattingEntity(const EntityInText &entity) {
 	switch (entity.type()) {
@@ -189,12 +191,19 @@ QVector<SecretApi::MTPMessageEntity> EntitiesToSecret(
 	return result;
 }
 
-EntitiesInText EntitiesFromSecret(
+namespace {
+
+[[nodiscard]] EntitiesInText ConvertEntities(
 		not_null<Main::Session*> session,
-		const QVector<SecretApi::MTPMessageEntity> &entities) {
+		const QVector<SecretApi::MTPMessageEntity> &entities,
+		const QString *inboundText) {
 	auto result = EntitiesInText();
-	result.reserve(entities.size());
+	result.reserve(inboundText
+		? std::min<qsizetype>(entities.size(), kMaxInboundEntities)
+		: entities.size());
+	auto customEmoji = 0;
 	for (const auto &entity : entities) {
+		const auto before = result.size();
 		entity.match([&](
 			const SecretApi::MTPDmessageEntityUnknown &) {
 		}, [&](const SecretApi::MTPDmessageEntityMention &d) {
@@ -325,6 +334,9 @@ EntitiesInText EntitiesFromSecret(
 				d.vlength().v,
 			});
 		}, [&](const SecretApi::MTPDmessageEntityCustomEmoji &d) {
+			if (inboundText && customEmoji >= kMaxInboundCustomEmoji) {
+				return;
+			}
 			result.push_back(
 				{
 					EntityType::CustomEmoji,
@@ -334,8 +346,34 @@ EntitiesInText EntitiesFromSecret(
 						d.vdocument_id().v),
 				});
 		});
+		if (!inboundText || result.size() == before) {
+			continue;
+		}
+		const auto &added = result.back();
+		if (!IsFormattingEntity(added)
+			|| added.offset() < 0
+			|| added.length() <= 0
+			|| added.offset() > inboundText->size()
+			|| added.length() > inboundText->size() - added.offset()) {
+			result.pop_back();
+			continue;
+		}
+		if (added.type() == EntityType::CustomEmoji) {
+			++customEmoji;
+		}
+		if (result.size() >= kMaxInboundEntities) {
+			break;
+		}
 	}
 	return result;
+}
+
+} // namespace
+
+EntitiesInText EntitiesFromSecret(
+		not_null<Main::Session*> session,
+		const QVector<SecretApi::MTPMessageEntity> &entities) {
+	return ConvertEntities(session, entities, nullptr);
 }
 
 EntitiesInText InboundEntities(
@@ -348,16 +386,7 @@ EntitiesInText InboundEntities(
 			| TextParseMentions
 			| TextParseHashtags
 			| TextParseBotCommands).entities;
-	for (const auto &entity : EntitiesFromSecret(session, entities)) {
-		if (IsFormattingEntity(entity)
-			&& (entity.offset() >= 0)
-			&& (entity.length() > 0)
-			&& (entity.offset() <= text.size())
-			&& (entity.length() <= text.size()
-				- entity.offset())) {
-			result.push_back(entity);
-		}
-	}
+	result += ConvertEntities(session, entities, &text);
 	ranges::stable_sort(result, std::less<>(), &EntityInText::offset);
 	return result;
 }
