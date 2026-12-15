@@ -285,9 +285,13 @@ std::shared_ptr<Streaming::Reader> Streaming::takeFailedReader(
 void Streaming::clearKeptAlive() {
 	const auto now = crl::now();
 	auto min = std::numeric_limits<crl::time>::max();
+	auto expired = std::vector<DocumentData*>();
 	for (auto i = begin(_keptAlive); i != end(_keptAlive);) {
 		const auto wait = (i->second - now);
 		if (wait <= 0) {
+			if (const auto document = i->first->document()) {
+				expired.push_back(document);
+			}
 			i = _keptAlive.erase(i);
 		} else {
 			++i;
@@ -295,6 +299,9 @@ void Streaming::clearKeptAlive() {
 				min = wait;
 			}
 		}
+	}
+	for (const auto document : expired) {
+		_owner->removeReleasedSecretDocument(document);
 	}
 	if (!_keptAlive.empty()) {
 		_keptAliveTimer.callOnce(min);
