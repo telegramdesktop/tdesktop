@@ -193,19 +193,21 @@ struct SecretServiceItems final {
 		reply.arguments()[0]).value;
 }
 
-[[nodiscard]] QString DefaultSecretServiceCollection() {
-	const auto reply = SecretServiceCall(
+[[nodiscard]] QDBusMessage ReadDefaultCollection() {
+	return SecretServiceCall(
 		QString::fromLatin1(kSecretServicePath),
 		QString::fromLatin1(kServiceInterface),
 		u"ReadAlias"_q,
 		{ u"default"_q });
+}
+
+[[nodiscard]] QString CollectionPath(const QDBusMessage &reply) {
 	if (reply.type() != QDBusMessage::ReplyMessage
-		|| reply.arguments().empty()) {
+		|| reply.signature() != u"o"_q
+		|| reply.arguments().size() != 1) {
 		return {};
 	}
-	const auto path = qdbus_cast<QDBusObjectPath>(
-		reply.arguments()[0]).path();
-	return (path == u"/"_q) ? QString() : path;
+	return qdbus_cast<QDBusObjectPath>(reply.arguments().front()).path();
 }
 
 [[nodiscard]] bool CreateSecretServiceItem(
@@ -270,11 +272,10 @@ public:
 };
 
 inline bool SecretServiceKeystore::allowsLocalKey() const {
-	const auto reply = SecretServiceCall(
-		QString::fromLatin1(kSecretServicePath),
-		QString::fromLatin1(kServiceInterface),
-		u"ReadAlias"_q,
-		{ u"default"_q });
+	const auto reply = ReadDefaultCollection();
+	if (reply.type() == QDBusMessage::ReplyMessage) {
+		return CollectionPath(reply) == u"/"_q;
+	}
 	const auto error = reply.errorName();
 	return (error == u"org.freedesktop.DBus.Error.ServiceUnknown"_q)
 		|| (KSandbox::isSnap()
@@ -354,8 +355,8 @@ inline std::optional<QByteArray> SecretServiceKeystore::loadOrCreate(
 	if (!allowCreate) {
 		return std::nullopt;
 	}
-	const auto collection = DefaultSecretServiceCollection();
-	if (collection.isEmpty()) {
+	const auto collection = CollectionPath(ReadDefaultCollection());
+	if (collection.isEmpty() || collection == u"/"_q) {
 		LOG(
 			("SecretChats Error: Secret Service has no "
 				"default "
