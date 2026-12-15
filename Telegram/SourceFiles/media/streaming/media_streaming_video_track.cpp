@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/concurrent_timer.h"
 #include "base/debug_log.h"
+#include "core/application.h"
 #include "core/crash_reports.h"
 #include "ffmpeg/ffmpeg_utility.h"
 #include "media/audio/media_audio.h"
@@ -1470,6 +1471,9 @@ VideoTrack::~VideoTrack() {
 	_wrapped.with([shared = std::move(_shared)](Implementation &unwrapped) {
 		unwrapped.interrupt();
 	});
+	if (Core::Quitting()) {
+		_wrapped.with_sync([](Implementation &) {});
+	}
 }
 
 } // namespace Streaming
