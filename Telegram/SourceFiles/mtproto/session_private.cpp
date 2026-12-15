@@ -237,6 +237,7 @@ void SessionPrivate::appendTestConnection(
 		priority
 	});
 	const auto weak = _testConnections.back().data.get();
+	weak->setCheckForKeyCreation(_keyCreator && !_keyCreator->readyToBind());
 	connect(weak, &AbstractConnection::error, [=](int errorCode) {
 		onError(weak, errorCode);
 	});

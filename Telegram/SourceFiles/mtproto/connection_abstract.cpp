@@ -147,9 +147,10 @@ gsl::span<const mtpPrime> AbstractConnection::parseNotSecureResponse(
 }
 
 mtpBuffer AbstractConnection::preparePQFake(const MTPint128 &nonce) const {
-	return prepareNotSecurePacket(
-		MTPReq_pq(nonce),
-		base::unixtime::mtproto_msg_id());
+	const auto msgId = base::unixtime::mtproto_msg_id();
+	return _checkForKeyCreation
+		? prepareNotSecurePacket(MTPReq_pq_multi(nonce), msgId)
+		: prepareNotSecurePacket(MTPReq_pq(nonce), msgId);
 }
 
 std::optional<MTPResPQ> AbstractConnection::readPQFakeReply(

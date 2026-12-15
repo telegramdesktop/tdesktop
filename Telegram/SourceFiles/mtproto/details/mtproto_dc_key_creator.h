@@ -109,9 +109,9 @@ private:
 	void answered();
 	void handleAnswer(gsl::span<const mtpPrime> answer);
 	void pqSend(not_null<Attempt*> attempt, TimeId expiresIn);
-	void pqAnswered(
+	[[nodiscard]] std::optional<DcKeyError> pqAnswered(
 		not_null<Attempt*> attempt,
-		const MTPresPQ &data);
+		const MTPresPQ &answer);
 	void dhParamsAnswered(
 		not_null<Attempt*> attempt,
 		const MTPserver_DH_Params &data);

@@ -73,6 +73,7 @@ void ResolvingConnection::setChild(ConnectionPointer &&child) {
 		this,
 		&ResolvingConnection::handleDisconnected);
 	if (_protocolDcId) {
+		_child->setCheckForKeyCreation(_checkForKeyCreation);
 		_child->connectToServer(
 			_address,
 			_port,
@@ -177,6 +178,7 @@ void ResolvingConnection::handleConnected() {
 			instance->setGoodProxyDomain(host, good);
 		});
 	}
+	_checkAnswer = _child->takeCheckAnswer();
 	connected();
 }
 
@@ -221,6 +223,7 @@ void ResolvingConnection::connectToServer(
 	_port = port;
 	_protocolSecret = protocolSecret;
 	_protocolDcId = protocolDcId;
+	_child->setCheckForKeyCreation(_checkForKeyCreation);
 	_child->connectToServer(
 		address,
 		port,

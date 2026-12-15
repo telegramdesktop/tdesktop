@@ -480,7 +480,10 @@ void DcKeyCreator::handleAnswer(gsl::span<const mtpPrime> answer) {
 		});
 		if (const auto attempt = attemptByNonce(nonce)) {
 			DEBUG_LOG(("AuthKey Info: receiving Req_pq answer..."));
-			return pqAnswered(attempt, *resPQ);
+			if (const auto error = pqAnswered(attempt, *resPQ)) {
+				failed(*error);
+			}
+			return;
 		}
 	} else if (const auto resDH = readNotSecureResponse<MTPReq_DH_params>(answer)) {
 		const auto nonce = resDH->match([](const auto &data) {
@@ -504,85 +507,94 @@ void DcKeyCreator::handleAnswer(gsl::span<const mtpPrime> answer) {
 }
 
 void DcKeyCreator::pqSend(not_null<Attempt*> attempt, TimeId expiresIn) {
-	DEBUG_LOG(("AuthKey Info: sending Req_pq for %1..."
-		).arg(expiresIn ? "temporary" : "persistent"));
+	const auto kind = expiresIn ? "temporary" : "persistent";
 	attempt->stage = Stage::WaitingPQ;
 	attempt->expiresIn = expiresIn;
+	if (const auto answer = _connection->takeCheckAnswer()) {
+		DEBUG_LOG(("AuthKey Info: using the connection check answer for %1..."
+			).arg(kind));
+		attempt->data.nonce = answer->data().vnonce();
+		const auto error = pqAnswered(attempt, *answer);
+		if (!error) {
+			return;
+		}
+	}
+	DEBUG_LOG(("AuthKey Info: sending Req_pq for %1...").arg(kind));
 	attempt->data.nonce = base::RandomValue<MTPint128>();
 	sendNotSecureRequest(MTPReq_pq_multi(attempt->data.nonce));
 }
 
-void DcKeyCreator::pqAnswered(
+std::optional<DcKeyError> DcKeyCreator::pqAnswered(
 		not_null<Attempt*> attempt,
-		const MTPresPQ &data) {
-	data.match([&](const MTPDresPQ &data) {
-		Expects(data.vnonce() == attempt->data.nonce);
+		const MTPresPQ &answer) {
+	const auto &data = answer.data();
+	Expects(data.vnonce() == attempt->data.nonce);
 
-		if (attempt->stage != Stage::WaitingPQ) {
-			LOG(("AuthKey Error: Unexpected stage %1").arg(int(attempt->stage)));
-			return failed();
-		}
-		DEBUG_LOG(("AuthKey Info: getting dc RSA key..."));
-		const auto rsaKey = _dcOptions->getDcRSAKey(
-			_dcId,
-			data.vserver_public_key_fingerprints().v);
-		if (!rsaKey.valid()) {
-			DEBUG_LOG(("AuthKey Error: unknown public key."));
-			return failed(DcKeyError::UnknownPublicKey);
-		}
+	if (attempt->stage != Stage::WaitingPQ) {
+		LOG(("AuthKey Error: Unexpected stage %1").arg(int(attempt->stage)));
+		return DcKeyError::Other;
+	}
+	DEBUG_LOG(("AuthKey Info: getting dc RSA key..."));
+	const auto rsaKey = _dcOptions->getDcRSAKey(
+		_dcId,
+		data.vserver_public_key_fingerprints().v);
+	if (!rsaKey.valid()) {
+		DEBUG_LOG(("AuthKey Error: unknown public key."));
+		return DcKeyError::UnknownPublicKey;
+	}
 
-		attempt->data.server_nonce = data.vserver_nonce();
-		attempt->data.new_nonce = base::RandomValue<MTPint256>();
+	attempt->data.server_nonce = data.vserver_nonce();
+	attempt->data.new_nonce = base::RandomValue<MTPint256>();
 
-		DEBUG_LOG(("AuthKey Info: parsing pq..."));
-		const auto &pq = data.vpq().v;
-		const auto parsed = FactorizePQ(data.vpq().v);
-		if (parsed.p.isEmpty() || parsed.q.isEmpty()) {
-			LOG(("AuthKey Error: could not factor pq!"));
-			DEBUG_LOG(("AuthKey Error: problematic pq: %1").arg(Logs::mb(pq.constData(), pq.length()).str()));
-			return failed();
-		}
-		DEBUG_LOG(("AuthKey Info: parse pq done."));
+	DEBUG_LOG(("AuthKey Info: parsing pq..."));
+	const auto &pq = data.vpq().v;
+	const auto parsed = FactorizePQ(data.vpq().v);
+	if (parsed.p.isEmpty() || parsed.q.isEmpty()) {
+		LOG(("AuthKey Error: could not factor pq!"));
+		DEBUG_LOG(("AuthKey Error: problematic pq: %1").arg(Logs::mb(pq.constData(), pq.length()).str()));
+		return DcKeyError::Other;
+	}
+	DEBUG_LOG(("AuthKey Info: parse pq done."));
 
-		const auto dhEncString = [&] {
-			return (attempt->expiresIn == 0)
-				? EncryptPQInnerRSA(
-					MTP_p_q_inner_data_dc(
-						data.vpq(),
-						MTP_bytes(parsed.p),
-						MTP_bytes(parsed.q),
-						attempt->data.nonce,
-						attempt->data.server_nonce,
-						attempt->data.new_nonce,
-						MTP_int(_protocolDcId)),
-					rsaKey)
-				: EncryptPQInnerRSA(
-					MTP_p_q_inner_data_temp_dc(
-						data.vpq(),
-						MTP_bytes(parsed.p),
-						MTP_bytes(parsed.q),
-						attempt->data.nonce,
-						attempt->data.server_nonce,
-						attempt->data.new_nonce,
-						MTP_int(_protocolDcId),
-						MTP_int(attempt->expiresIn)),
-					rsaKey);
-		}();
-		if (dhEncString.empty()) {
-			DEBUG_LOG(("AuthKey Error: could not encrypt pq inner."));
-			return failed();
-		}
+	const auto dhEncString = [&] {
+		return (attempt->expiresIn == 0)
+			? EncryptPQInnerRSA(
+				MTP_p_q_inner_data_dc(
+					data.vpq(),
+					MTP_bytes(parsed.p),
+					MTP_bytes(parsed.q),
+					attempt->data.nonce,
+					attempt->data.server_nonce,
+					attempt->data.new_nonce,
+					MTP_int(_protocolDcId)),
+				rsaKey)
+			: EncryptPQInnerRSA(
+				MTP_p_q_inner_data_temp_dc(
+					data.vpq(),
+					MTP_bytes(parsed.p),
+					MTP_bytes(parsed.q),
+					attempt->data.nonce,
+					attempt->data.server_nonce,
+					attempt->data.new_nonce,
+					MTP_int(_protocolDcId),
+					MTP_int(attempt->expiresIn)),
+				rsaKey);
+	}();
+	if (dhEncString.empty()) {
+		DEBUG_LOG(("AuthKey Error: could not encrypt pq inner."));
+		return DcKeyError::Other;
+	}
 
-		attempt->stage = Stage::WaitingDH;
-		DEBUG_LOG(("AuthKey Info: sending Req_DH_params..."));
-		sendNotSecureRequest(MTPReq_DH_params(
-			attempt->data.nonce,
-			attempt->data.server_nonce,
-			MTP_bytes(parsed.p),
-			MTP_bytes(parsed.q),
-			MTP_long(rsaKey.fingerprint()),
-			MTP_bytes(dhEncString)));
-	});
+	attempt->stage = Stage::WaitingDH;
+	DEBUG_LOG(("AuthKey Info: sending Req_DH_params..."));
+	sendNotSecureRequest(MTPReq_DH_params(
+		attempt->data.nonce,
+		attempt->data.server_nonce,
+		MTP_bytes(parsed.p),
+		MTP_bytes(parsed.q),
+		MTP_long(rsaKey.fingerprint()),
+		MTP_bytes(dhEncString)));
+	return std::nullopt;
 }
 
 void DcKeyCreator::dhParamsAnswered(
