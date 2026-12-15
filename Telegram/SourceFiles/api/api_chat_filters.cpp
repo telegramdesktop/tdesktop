@@ -32,6 +32,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/toast/toast.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/popup_menu.h"
+#include "ui/delayed_activation.h"
 #include "ui/filter_icons.h"
 #include "ui/ui_utility.h"
 #include "ui/vertical_list.h"
@@ -481,6 +482,7 @@ void ToggleChatsController::rowRightActionClicked(
 	_menu->setForcedOrigin(Ui::PanelAnimation::Origin::TopRight);
 	const auto window = _window;
 	_menu->addAction(tr::lng_context_new_window(tr::now), [=] {
+		Ui::PreventDelayedActivation();
 		window->showInNewWindow(peer);
 	}, &st::menuIconNewWindow);
 	previewRow->setMenuShown(true);
