@@ -21,8 +21,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
-#include "editor/scene/scene.h"
-#include "editor/scene/scene_item_sticker.h"
 #include "editor/video/video_editor_common.h"
 #include "history/history.h"
 #include "history/history_item.h"
@@ -163,19 +161,6 @@ struct PreparedFileThumbnail {
 		MTP_long(randomId),
 		MTP_string(caption.text),
 		sentEntities);
-}
-
-[[nodiscard]] std::vector<not_null<DocumentData*>> ExtractStickersFromScene(
-		not_null<const Ui::PreparedFileInformation::Image*> info) {
-	const auto allItems = info->modifications.paint->items();
-
-	return ranges::views::all(
-		allItems
-	) | ranges::views::filter([](const Editor::Scene::ItemPtr &i) {
-		return i->isVisible() && (i->type() == Editor::ItemSticker::Type);
-	}) | ranges::views::transform([](const Editor::Scene::ItemPtr &i) {
-		return static_cast<Editor::ItemSticker*>(i.get())->sticker();
-	}) | ranges::to_vector;
 }
 
 [[nodiscard]] QByteArray ComputePhotoJpegBytes(
@@ -538,7 +523,8 @@ FileLoadTask::FileLoadTask(Args &&args)
 		if (auto image = std::get_if<Ui::PreparedFileInformation::Image>(
 				&_information->media)) {
 			if (image->modifications.paint) {
-				const auto documents = ExtractStickersFromScene(image);
+				const auto documents = Storage::ExtractStickersFromScene(
+					*image->modifications.paint);
 				_attachedStickers = documents
 					| ranges::views::transform(&DocumentData::mtpInput)
 					| ranges::to_vector;

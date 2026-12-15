@@ -119,6 +119,8 @@ void UpdateImageDetails(
 	int previewWidth,
 	int sideLimit);
 
+[[nodiscard]] std::vector<not_null<DocumentData*>> ExtractStickersFromScene(
+	const Editor::Scene &scene);
 bool ApplyModifications(Ui::PreparedList &list, bool composeAnimated = false);
 
 } // namespace Storage
