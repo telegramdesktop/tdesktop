@@ -43,6 +43,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_menu_icons.h"
 #include "styles/style_widgets.h"
 
+#include <QtCore/QCoreApplication>
+
 namespace Settings {
 namespace {
 
@@ -355,6 +357,8 @@ base::weak_qptr<Ui::RpWidget> GiftMarket::createPinnedToBottom(
 				if (e->type() != QEvent::Wheel) {
 					return base::EventFilterResult::Continue;
 				}
+				// The swipe back is handled in an event filter of the content.
+				QCoreApplication::sendEvent(scroll->widget(), e);
 				scroll->viewportEvent(e);
 				return base::EventFilterResult::Cancel;
 			});
