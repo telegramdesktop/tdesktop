@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "menu/gift_resale_filter.h"
+#include "settings/settings_common.h"
 #include "settings/settings_credits_graphics.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"
@@ -1069,6 +1070,7 @@ void AddResaleList(ResaleListArgs &&args) {
 			state->loaded = false;
 			state->data.list.clear();
 			state->updated.fire({});
+			Settings::RevealWidget(container);
 		}
 	};
 	const auto reload = [=](ResaleGiftsFilter value) {
