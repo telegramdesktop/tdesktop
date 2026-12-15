@@ -4518,8 +4518,11 @@ void Session::removeSecretDocument(DocumentId id) {
 	if (i == _secretDocuments.end()) {
 		return;
 	}
+	const auto player = ::Media::Player::maybeInstance();
 	if (_documentItems.contains(i->second.get())
-		|| i->second->activeMediaView()) {
+		|| i->second->activeMediaView()
+		|| _streaming->inUse(i->second.get())
+		|| (player && player->usesDocument(i->second.get()))) {
 		_releasedSecretDocuments.insert(id);
 		return;
 	}
@@ -4545,11 +4548,14 @@ bool Session::secretMediaInUse(uint64 id) const {
 		}
 	}
 	if (const auto document = secretDocumentIfExists(id)) {
+		const auto player = ::Media::Player::maybeInstance();
 		if (_documentItems.contains(document)
 			|| document->activeMediaView()
 			|| document->loading()
 			|| document->uploading()
-			|| document->goodThumbnailGenerating()) {
+			|| document->goodThumbnailGenerating()
+			|| _streaming->inUse(document)
+			|| (player && player->usesDocument(document))) {
 			return true;
 		}
 	}

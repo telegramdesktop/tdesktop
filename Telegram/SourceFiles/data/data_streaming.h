@@ -56,6 +56,8 @@ public:
 	void keepAlive(not_null<DocumentData*> document);
 	void keepAlive(not_null<PhotoData*> photo);
 
+	[[nodiscard]] bool inUse(not_null<DocumentData*> document) const;
+
 	void forgetFailed(
 		not_null<DocumentData*> document,
 		not_null<const Document*> shared,

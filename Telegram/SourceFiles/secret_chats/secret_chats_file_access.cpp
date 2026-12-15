@@ -9,6 +9,7 @@
 #include "history/history.h"
 #include "history/history_item.h"
 #include "main/main_session.h"
+#include "media/player/media_player_instance.h"
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_lifetime.h"
@@ -249,6 +250,12 @@ std::optional<SecretChatId> Instance::fileSecretChat(uint64 fileId) const {
 }
 
 void Instance::releaseFileSecret(uint64 fileId) {
+	if (const auto document = _session->data().secretDocumentIfExists(
+			fileId)) {
+		if (const auto player = Media::Player::maybeInstance()) {
+			player->stopForDocument(document);
+		}
+	}
 	_registeredFiles.remove(fileId);
 	std::erase(_registeredFileOrder, fileId);
 	evictFileSecret(fileId);

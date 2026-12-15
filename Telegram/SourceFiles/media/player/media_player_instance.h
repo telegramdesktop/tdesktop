@@ -63,6 +63,8 @@ struct PlaylistContext {
 void start(not_null<Audio::Instance*> instance);
 void finish(not_null<Audio::Instance*> instance);
 
+[[nodiscard]] Instance *maybeInstance();
+
 void SaveLastPlaybackPosition(
 	not_null<DocumentData*> document,
 	const TrackState &state);
@@ -97,6 +99,9 @@ public:
 	void stop() {
 		stop(getActiveType());
 	}
+	[[nodiscard]] bool usesDocument(
+		not_null<const DocumentData*> document) const;
+	void stopForDocument(not_null<DocumentData*> document);
 	void playPause() {
 		playPause(getActiveType());
 	}

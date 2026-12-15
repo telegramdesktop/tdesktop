@@ -238,6 +238,19 @@ void Streaming::keepAlive(not_null<PhotoData*> photo) {
 	keepAlive(_photoDocuments, photo);
 }
 
+bool Streaming::inUse(not_null<DocumentData*> document) const {
+	const auto documentIt = _fileDocuments.find(document);
+	if (documentIt != end(_fileDocuments) && documentIt->second.lock()) {
+		return true;
+	}
+	const auto readerIt = _fileReaders.find(document);
+	if (readerIt != end(_fileReaders) && readerIt->second.lock()) {
+		return true;
+	}
+	const auto failedIt = _failedReaders.find(document);
+	return failedIt != end(_failedReaders) && failedIt->second.lock();
+}
+
 void Streaming::forgetFailed(
 		not_null<DocumentData*> document,
 		not_null<const Document*> shared,

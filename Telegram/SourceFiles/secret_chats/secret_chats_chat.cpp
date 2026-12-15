@@ -33,6 +33,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_helpers.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "media/player/media_player_instance.h"
 #include "mtproto/mtproto_dh_utils.h"
 #include "secret_chats/secret_chats_chat_helpers.h"
 #include "secret_chats/secret_chats_encryption.h"
@@ -2024,6 +2025,13 @@ void Chat::scrubRecordMedia(const HistoryRecord &record) {
 				record.file.id));
 		if (const auto key = location.cacheKey()) {
 			cache->remove(key);
+		}
+	}
+	for (const auto document : { liveDocument, envelopeDocument }) {
+		if (document) {
+			if (const auto player = Media::Player::maybeInstance()) {
+				player->stopForDocument(document);
+			}
 		}
 	}
 	if (liveDocument) {
