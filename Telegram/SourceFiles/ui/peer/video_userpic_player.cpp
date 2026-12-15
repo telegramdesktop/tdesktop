@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/streaming/media_streaming_document.h"
 #include "media/streaming/media_streaming_instance.h"
 #include "media/streaming/media_streaming_player.h"
+#include "ui/cached_round_corners.h"
 #include "ui/image/image_prepare.h"
 #include "ui/empty_userpic.h"
 
@@ -70,10 +71,8 @@ QImage VideoUserpicPlayer::frame(
 	} else if (peer->isForum()) {
 		const auto radius = int(
 			size.width() * Ui::ForumUserpicRadiusMultiplier());
-		if (_roundingCorners[0].width() != radius * ratio) {
-			_roundingCorners = Images::CornersMask(radius);
-		}
-		request.rounding = Images::CornersMaskRef(_roundingCorners);
+		request.rounding = Images::CornersMaskRef(
+			Ui::CachedCornersMasks(radius));
 	} else {
 		if (_ellipseMask.size() != request.outer) {
 			_ellipseMask = Images::EllipseMask(size);
