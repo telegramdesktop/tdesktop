@@ -60,7 +60,7 @@ void ConfirmLinkViewBox(
 		st::confirmInviteAboutPadding,
 		style::al_top);
 
-	Ui::InformBox(box, {
+	Ui::ConfirmBox(box, {
 		.confirmed = [=](Fn<void()> close) { close(); view(); },
 		.confirmText = tr::lng_view_button_story(),
 	});
