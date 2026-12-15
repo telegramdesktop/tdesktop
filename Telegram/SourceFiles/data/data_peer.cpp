@@ -325,12 +325,6 @@ void PeerData::updateNameDelayed(
 	invalidateEmptyUserpic();
 
 	auto flags = UpdateFlag::None | UpdateFlag::None;
-	auto oldFirstLetters = base::flat_set<QChar>();
-	const auto nameUpdated = (_nameVersion++ > 1);
-	if (nameUpdated) {
-		oldFirstLetters = nameFirstLetters();
-		flags |= UpdateFlag::Name;
-	}
 	if (isUser()) {
 		if (asUser()->editableUsername() != newUsername) {
 			asUser()->setUsername(newUsername);
@@ -348,13 +342,43 @@ void PeerData::updateNameDelayed(
 			flags |= UpdateFlag::Username;
 		}
 	}
-	fillNames();
-	if (nameUpdated) {
-		session().changes().nameUpdated(this, std::move(oldFirstLetters));
+	if (_nameVersion > 1) {
+		refreshNameWords();
+		flags |= UpdateFlag::Name;
+	} else {
+		++_nameVersion;
+		fillNames();
 	}
 	if (flags) {
 		session().changes().peerUpdated(this, flags);
 	}
+}
+
+void PeerData::updateUsernames(
+		Data::UsernamesInfo &info,
+		const Data::Usernames &newUsernames) {
+	const auto was = info;
+	info.setUsernames(newUsernames);
+	if (info.usernames() == was.usernames()
+		&& info.editableUsername() == was.editableUsername()) {
+		return;
+	}
+	auto flags = UpdateFlag::Usernames | UpdateFlag::None;
+	if (info.username() != was.username()) {
+		flags |= UpdateFlag::Username;
+		if (_nameVersion > 1) {
+			refreshNameWords();
+			flags |= UpdateFlag::Name;
+		}
+	}
+	session().changes().peerUpdated(this, flags);
+}
+
+void PeerData::refreshNameWords() {
+	++_nameVersion;
+	auto oldFirstLetters = base::take(_nameFirstLetters);
+	fillNames();
+	session().changes().nameUpdated(this, std::move(oldFirstLetters));
 }
 
 not_null<Ui::EmptyUserpic*> PeerData::ensureEmptyUserpic() const {
