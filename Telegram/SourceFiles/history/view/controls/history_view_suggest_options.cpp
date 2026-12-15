@@ -582,9 +582,12 @@ void ChooseSuggestPriceBox(
 			st::settingsButtonNoIcon);
 
 		duration->setClickedCallback([=] {
+			const auto parentWeak = base::make_weak(box);
 			box->uiShow()->show(Box([=](not_null<Ui::GenericBox*> box) {
 				const auto save = [=](int index) {
-					state->offerDuration = durations[index];
+					if (parentWeak) {
+						state->offerDuration = durations[index];
+					}
 				};
 				auto options = durations
 					| ranges::views::transform(durationToText)
