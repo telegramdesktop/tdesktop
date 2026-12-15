@@ -82,6 +82,8 @@ public:
 	[[nodiscard]] bool isTestMode() const;
 	[[nodiscard]] QString deviceModel() const;
 	[[nodiscard]] QString systemVersion() const;
+	[[nodiscard]] crl::time connectTimeoutHint(DcId dcId) const;
+	void setConnectTimeoutHint(DcId dcId, crl::time timeout);
 
 	// Main thread.
 	void dcPersistentKeyChanged(DcId dcId, const AuthKeyPtr &persistentKey);

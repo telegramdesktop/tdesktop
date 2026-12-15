@@ -35,6 +35,7 @@ constexpr auto kIntSize = static_cast<int>(sizeof(mtpPrime));
 constexpr auto kWaitForBetterTimeout = crl::time(2000);
 constexpr auto kMinConnectedTimeout = crl::time(1000);
 constexpr auto kMaxConnectedTimeout = crl::time(8000);
+constexpr auto kOutageRetryInterval = crl::time(4000);
 constexpr auto kMinReceiveTimeout = crl::time(4000);
 constexpr auto kMaxReceiveTimeout = crl::time(64000);
 constexpr auto kMarkConnectionOldTimeout = crl::time(192000);
@@ -239,6 +240,9 @@ void SessionPrivate::appendTestConnection(
 	connect(weak, &AbstractConnection::error, [=](int errorCode) {
 		onError(weak, errorCode);
 	});
+	connect(weak, &AbstractConnection::floodReceived, [=] {
+		_transportFlood = true;
+	});
 	connect(weak, &AbstractConnection::receivedSome, [=] {
 		onReceivedSome();
 	});
@@ -382,7 +386,7 @@ void SessionPrivate::cdnConfigChanged() {
 }
 
 void SessionPrivate::dcOptionsChanged() {
-	_retryTimeout = 1;
+	resetRetryTimeout();
 	connectToServer(true);
 }
 
@@ -424,9 +428,8 @@ bool SessionPrivate::setState(int state, int ifState) {
 	}
 	_state = state;
 	if (state < 0) {
-		_retryTimeout = -state;
-		_retryTimer.callOnce(_retryTimeout);
-		_retryWillFinish = crl::now() + _retryTimeout;
+		_retryTimer.callOnce(-state);
+		_retryWillFinish = crl::now() - state;
 	}
 	lock.unlock();
 
@@ -1051,8 +1054,13 @@ void SessionPrivate::retryByTimer() {
 	connectToServer();
 }
 
+void SessionPrivate::resetRetryTimeout() {
+	_retryTimeout = 1; // reset restart() timer
+	_transportFlood = false;
+}
+
 void SessionPrivate::restartNow(uint64 reInitGeneration) {
-	_retryTimeout = 1;
+	resetRetryTimeout();
 	_retryTimer.cancel();
 	restart();
 	_reInitGeneration = reInitGeneration;
@@ -1063,6 +1071,7 @@ void SessionPrivate::connectToServer(bool afterConfig) {
 		return;
 	}
 
+	_attemptStartedAt = 0;
 	destroyAllConnections();
 
 	if (realDcTypeChanged() && _keyCreator) {
@@ -1160,12 +1169,15 @@ void SessionPrivate::connectToServer(bool afterConfig) {
 	_pingId = _pingMsgId = _pingIdToSend = _pingSendAt = 0;
 	_pingSender.cancel();
 
+	accumulate_max(_waitForConnected, _instance->connectTimeoutHint(bareDc));
+	_attemptStartedAt = crl::now();
 	_waitForConnectedTimer.callOnce(_waitForConnected);
 }
 
 void SessionPrivate::restart() {
 	DEBUG_LOG(("MTP Info: restarting Connection"));
 
+	const auto started = base::take(_attemptStartedAt);
 	_waitForReceivedTimer.cancel();
 	_waitForConnectedTimer.cancel();
 
@@ -1178,9 +1190,13 @@ void SessionPrivate::restart() {
 		return;
 	}
 
-	DEBUG_LOG(("MTP Info: restart timeout: %1ms").arg(_retryTimeout));
+	const auto elapsed = started ? (crl::now() - started) : crl::time(0);
+	const auto wait = (_transportFlood || _retryTimeout <= kOutageRetryInterval)
+		? crl::time(_retryTimeout)
+		: std::max(kOutageRetryInterval - elapsed, crl::time(1));
+	DEBUG_LOG(("MTP Info: restart timeout: %1ms").arg(wait));
 
-	setState(-_retryTimeout);
+	setState(-int(wait));
 }
 
 void SessionPrivate::onSentSome(uint64 size, bool behindUnanswered) {
@@ -1496,7 +1512,7 @@ void SessionPrivate::handleReceived() {
 			}
 			return restart();
 		}
-		_retryTimeout = 1; // reset restart() timer
+		resetRetryTimeout();
 
 		_startedConnectingAt = crl::time(0);
 
@@ -2486,7 +2502,21 @@ void SessionPrivate::onConnected(
 		return restart();
 	}
 
-	_waitForConnected = kMinConnectedTimeout;
+	if (const auto started = base::take(_attemptStartedAt)) {
+		const auto ms = crl::now() - started;
+		const auto enough = ms + ms / 4;
+		_waitForConnected = kMinConnectedTimeout;
+		while (_waitForConnected < enough
+			&& _waitForConnected < kMaxConnectedTimeout) {
+			_waitForConnected *= 2;
+		}
+		_instance->setConnectTimeoutHint(
+			BareDcId(_shiftedDcId),
+			_waitForConnected);
+		DEBUG_LOG(("MTP Info: connected in %1ms, _waitForConnected: %2ms"
+			).arg(ms
+			).arg(_waitForConnected));
+	}
 	_waitForConnectedTimer.cancel();
 
 	const auto i = ranges::find(
@@ -2770,6 +2800,7 @@ void SessionPrivate::onError(
 		qint32 errorCode) {
 	if (errorCode == -429) {
 		LOG(("Protocol Error: -429 flood code returned!"));
+		_transportFlood = true;
 	} else if (errorCode == -444) {
 		LOG(("Protocol Error: -444 bad dc_id code returned!"));
 		const auto &proxy = _options->proxy;

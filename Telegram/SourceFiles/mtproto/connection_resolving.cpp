@@ -134,6 +134,9 @@ void ResolvingConnection::emitError(int errorCode) {
 }
 
 void ResolvingConnection::handleError(int errorCode) {
+	if (errorCode == -429) {
+		floodReceived();
+	}
 	if (_connected) {
 		emitError(errorCode);
 	} else if (!_proxy.resolvedIPs.empty()) {

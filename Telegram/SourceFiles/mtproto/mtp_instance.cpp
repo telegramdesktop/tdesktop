@@ -85,6 +85,8 @@ public:
 	// Thread safe.
 	[[nodiscard]] QString deviceModel() const;
 	[[nodiscard]] QString systemVersion() const;
+	[[nodiscard]] crl::time connectTimeoutHint(DcId dcId) const;
+	void setConnectTimeoutHint(DcId dcId, crl::time timeout);
 
 	// Main thread.
 	void requestConfig();
@@ -242,6 +244,10 @@ private:
 
 	mutable QMutex _deviceModelMutex;
 	QString _customDeviceModel;
+
+	mutable QMutex _connectTimeoutHintsMutex;
+	base::flat_map<DcId, crl::time> _connectTimeoutHints;
+	crl::time _lastConnectTimeoutHint = 0;
 
 	rpl::variable<DcId> _mainDcId = Fields::kDefaultMainDc;
 	bool _mainDcIdForced = false;
@@ -962,6 +968,22 @@ QString Instance::Private::deviceModel() const {
 
 QString Instance::Private::systemVersion() const {
 	return _systemVersion;
+}
+
+crl::time Instance::Private::connectTimeoutHint(DcId dcId) const {
+	QMutexLocker lock(&_connectTimeoutHintsMutex);
+	const auto i = _connectTimeoutHints.find(dcId);
+	return (i != end(_connectTimeoutHints))
+		? std::max(i->second, _lastConnectTimeoutHint)
+		: _lastConnectTimeoutHint;
+}
+
+void Instance::Private::setConnectTimeoutHint(
+		DcId dcId,
+		crl::time timeout) {
+	QMutexLocker lock(&_connectTimeoutHintsMutex);
+	_connectTimeoutHints[dcId] = timeout;
+	_lastConnectTimeoutHint = timeout;
 }
 
 void Instance::Private::unpaused() {
@@ -2239,6 +2261,14 @@ QString Instance::deviceModel() const {
 
 QString Instance::systemVersion() const {
 	return _private->systemVersion();
+}
+
+crl::time Instance::connectTimeoutHint(DcId dcId) const {
+	return _private->connectTimeoutHint(dcId);
+}
+
+void Instance::setConnectTimeoutHint(DcId dcId, crl::time timeout) {
+	_private->setConnectTimeoutHint(dcId, timeout);
 }
 
 void Instance::setUpdatesHandler(Fn<void(const Response&)> handler) {

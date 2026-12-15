@@ -141,6 +141,7 @@ Q_SIGNALS:
 	void receivedSome(); // to stop restart timer
 
 	void error(qint32 errorCodebool);
+	void floodReceived();
 
 	void connected();
 	void disconnected();

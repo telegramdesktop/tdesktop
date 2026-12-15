@@ -56,6 +56,7 @@ void ConnectionPointer::reset(AbstractConnection *value) {
 		disconnect(&AbstractConnection::receivedData);
 		disconnect(&AbstractConnection::receivedSome);
 		disconnect(&AbstractConnection::error);
+		disconnect(&AbstractConnection::floodReceived);
 		disconnect(&AbstractConnection::connected);
 		disconnect(&AbstractConnection::disconnected);
 		old->disconnectFromServer();

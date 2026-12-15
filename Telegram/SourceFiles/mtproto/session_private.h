@@ -86,6 +86,7 @@ private:
 	void handleReceived();
 
 	void retryByTimer();
+	void resetRetryTimeout();
 	void waitConnectedFailed();
 	void waitReceivedFailed();
 	void waitBetterFailed();
@@ -204,9 +205,11 @@ private:
 	ConnectionPointer _connection;
 	std::vector<TestConnection> _testConnections;
 	crl::time _startedConnectingAt = 0;
+	crl::time _attemptStartedAt = 0;
 
 	base::Timer _retryTimer; // exp retry timer
 	int _retryTimeout = 1;
+	bool _transportFlood = false;
 	qint64 _retryWillFinish = 0;
 
 	base::Timer _oldConnectionTimer;
