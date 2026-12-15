@@ -1073,7 +1073,6 @@ void AddResaleList(ResaleListArgs &&args) {
 		if (market) {
 			state->loaded = false;
 			state->data.list.clear();
-			marketState->reloadFinished.fire({});
 			state->updated.fire({});
 			Settings::RevealWidget(container);
 		}
@@ -1088,6 +1087,9 @@ void AddResaleList(ResaleListArgs &&args) {
 			QString()
 		) | rpl::on_next_done([=](ResaleGiftsDescriptor &&slice) {
 			state->loading.destroy();
+			if (market) {
+				marketState->reloadFinished.fire({});
+			}
 			if (!base::take(state->placeholders)) {
 				clearMarket();
 			}
@@ -1109,6 +1111,9 @@ void AddResaleList(ResaleListArgs &&args) {
 			state->updated.fire({});
 		}, [=] {
 			state->loading.destroy();
+			if (market) {
+				marketState->reloadFinished.fire({});
+			}
 			state->placeholders = 0;
 			clearMarket();
 		});
