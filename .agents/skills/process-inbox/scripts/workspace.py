@@ -3056,14 +3056,14 @@ def live_branch_tip(repo, remote, branch):
 	return listed[0] if listed else None
 
 
-def patch_ids(repo, revisions):
+def patch_ids(repo, *revisions):
 	"""The patch id of each non-merge commit of revisions that has a diff.
 
 	Unlike git cherry, these ids keep whitespace, so two changes that differ
 	only in spaces, even inside a string, do not match.
 	"""
 	log = run_git_binary(
-		repo, "log", "-p", "--no-merges", "--no-color", "--format=commit %H", revisions,
+		repo, "log", "-p", "--no-merges", "--no-color", "--format=commit %H", *revisions,
 	)
 	listed = run_git_process(
 		["git", "-C", str(repo), "patch-id", "--verbatim"],
@@ -3310,16 +3310,33 @@ def checked_out_elsewhere(source, branch):
 	return result
 
 
-def local_branch_work(source, revision, onto, refs):
+def unlanded_commits(source, revision, bases):
+	"""The commits of revision whose change no commit of bases makes.
+
+	Only the changed lines are compared, spaces included, so a commit that was
+	rebased over newer surroundings still counts as landed. One folded into
+	another commit, or landed with a hand-resolved diff, does not, nor does a
+	merge or an empty commit.
+	"""
+	commits = run_git(
+		source, "rev-list", "--reverse", revision, "--not", *bases,
+	).stdout.split()
+	landed = set(patch_ids(source, "-U0", *bases, "--not", revision).values())
+	own = patch_ids(source, "-U0", revision, "--not", *bases)
+	return [commit for commit in commits if own.get(commit) not in landed]
+
+
+def local_branch_work(source, revision, onto, refs, landed=()):
 	"""The commits of revision that onto lacks, oldest first.
 
 	They start where revision last left one of the remote-tracking refs, the
 	branch's own first and then the base it was created from, as their reflogs
 	record it, so a remote branch rewritten or rewound since then does not
-	bring its old commits back as local work. Without such a record the local
-	commits are known only when onto is an ancestor of revision, and there are
-	none when onto already carries every one of them, as absorbed_branch
-	tests.
+	bring its old commits back as local work. Of a diverged revision, those
+	that landed on onto, private/alpha or origin/dev are left out too, as
+	unlanded_commits tests or as the caller, having compared a commit with
+	them, says by naming it in landed. When some are left and no record tells
+	the fork, nothing tells which of them are local.
 	"""
 	fork = None
 	for ref in refs:
@@ -3328,22 +3345,41 @@ def local_branch_work(source, revision, onto, refs):
 		).stdout.strip() or None
 		if fork is not None:
 			break
-	if fork is None:
-		if not is_ancestor(source, onto, revision):
-			if absorbed_branch(source, onto, revision, None, None):
-				return []
-			raise WorkspaceError(
-				f"Cannot tell which commits of {revision} are local: no reflog of "
-				+ " or ".join(refs)
-				+ " records where it forked; ask the owner what to do with them"
-			)
+	diverged = not is_ancestor(source, onto, revision)
+	if fork is None and not diverged:
 		fork = onto
-	span = [f"{fork}..{revision}", "--not", onto]
-	if run_git(source, "rev-list", "--merges", *span).stdout.strip():
+	span = [revision if fork is None else f"{fork}..{revision}", "--not", onto]
+	if fork is not None and run_git(
+		source, "rev-list", "--merges", *span,
+	).stdout.strip():
 		raise WorkspaceError(
 			f"{revision} has local merge commits; project branches stay linear"
 		)
-	return run_git(source, "rev-list", "--reverse", *span).stdout.split()
+	commits = run_git(source, "rev-list", "--reverse", *span).stdout.split()
+	if not diverged:
+		return commits
+	bases = [onto] + [
+		tip for tip in (
+			remote_branch_tip(source, MIRROR_REMOTE, PROJECT_BASE_BRANCH),
+			remote_branch_tip(source, PUBLIC_REMOTE, PUBLIC_BASE_BRANCH),
+		) if tip is not None
+	]
+	unlanded = set(unlanded_commits(source, revision, bases)) - {
+		resolved_ref(source, commit) for commit in landed
+	}
+	missing = [commit for commit in commits if commit in unlanded]
+	if missing and fork is None:
+		raise WorkspaceError(
+			f"Cannot tell which commits of {revision} are local: no reflog of "
+			+ " or ".join(refs)
+			+ " records where it forked, and the remote branches have no copy of "
+			"these. Compare each with them and rerun with --landed <commit> for "
+			"every one they carry in another form or have superseded:\n"
+			+ run_git(
+				source, "log", "--no-walk=unsorted", "--format=%H %s", *missing,
+			).stdout.rstrip()
+		)
+	return missing
 
 
 def publish_module_pins(source, head, branch, project):
@@ -3379,7 +3415,7 @@ def publish_module_pins(source, head, branch, project):
 	return pushed
 
 
-def publish_checked_out_branch(source, branch, base, reset):
+def publish_checked_out_branch(source, branch, base, reset, landed=()):
 	"""Line branch, checked out in source, up with private/<branch>.
 
 	Local commits private/<branch> lacks are replayed on top of it, or on
@@ -3419,7 +3455,7 @@ def publish_checked_out_branch(source, branch, base, reset):
 	if project and base != name:
 		refs.append(f"refs/remotes/{MIRROR_REMOTE}/{base}")
 	commits = [] if is_ancestor(source, "HEAD", onto) else local_branch_work(
-		source, "HEAD", onto, refs,
+		source, "HEAD", onto, refs, landed,
 	)
 	if not commits:
 		if reset and head != onto:
@@ -3448,7 +3484,7 @@ def publish_checked_out_branch(source, branch, base, reset):
 	return result
 
 
-def enter_project_branch(source, slug):
+def enter_project_branch(source, slug, landed=()):
 	"""Check out slug at what other checkouts published, keeping local work."""
 	remote_tip = remote_branch_tip(source, MIRROR_REMOTE, slug)
 	name = slug if remote_tip is not None else PROJECT_BASE_BRANCH
@@ -3462,7 +3498,7 @@ def enter_project_branch(source, slug):
 	moved = False
 	if current_branch(source) != slug:
 		keep = local is not None and not is_ancestor(source, local, onto) and bool(
-			local_branch_work(source, local, onto, refs)
+			local_branch_work(source, local, onto, refs, landed)
 		)
 		target = local if keep else onto
 		protect_worktrees_from_submodule_target(source, target)
@@ -3472,7 +3508,9 @@ def enter_project_branch(source, slug):
 			run_git(source, "switch", "--quiet", "--no-track", "-C", slug, onto)
 			moved = local is not None and local != onto
 		update_source_submodules(source)
-	result = publish_checked_out_branch(source, slug, PROJECT_BASE_BRANCH, reset=True)
+	result = publish_checked_out_branch(
+		source, slug, PROJECT_BASE_BRANCH, reset=True, landed=landed,
+	)
 	result["created"] = local is None
 	result["reset"] = result["reset"] or moved
 	return result
@@ -3780,6 +3818,7 @@ def command_project_switch(args):
 	source = Path(config["source_root"]).resolve()
 	slot = Path(config["slot_worktree"])
 	slug = args.project
+	landed = getattr(args, "landed", None) or []
 	live = live_project_slugs(config["ai_main"]) | live_project_slugs(slot)
 	if slug not in live:
 		raise WorkspaceError(f"{slug!r} is not a live project")
@@ -3845,6 +3884,7 @@ def command_project_switch(args):
 			previous,
 			PROJECT_BASE_BRANCH if previous in live else None,
 			reset=False,
+			landed=landed,
 		)
 	# The alpha fallback cannot place a deleted branch on a release, so refresh first.
 	deleted = (
@@ -3862,7 +3902,7 @@ def command_project_switch(args):
 		refresh = deleted and refresh_project_base(config, slot, source, slug, task_id, requires)
 		if refresh and "error" in refresh:
 			raise WorkspaceError(refresh["error"])
-		result.update(enter_project_branch(source, slug))
+		result.update(enter_project_branch(source, slug, landed))
 		if not refresh or refresh["onto"] is None:
 			entered = resolved_ref(source, "HEAD")
 			refresh = refresh_project_base(config, slot, source, slug, task_id, requires)
@@ -9625,6 +9665,10 @@ def parse_args():
 	project_switch.add_argument("--project", required=True)
 	project_switch.add_argument("--task")
 	project_switch.add_argument("--require", action="append", default=[])
+	project_switch.add_argument(
+		"--landed", action="append", default=[], metavar="COMMIT",
+		help="a local commit whose change the remote branches have in another form",
+	)
 	project_switch.set_defaults(handler=command_project_switch)
 
 	wip_save = subparsers.add_parser("wip-save")

@@ -245,13 +245,15 @@ helper never leaves work behind:
    never had is pushed there as it is, or, for a project branch, replayed onto
    `private/alpha` first. Only a project branch pushes submodule commits, to
    the submodule's same-named branch; a non-project branch that pins a
-   submodule commit no remote has refuses the switch. When the reflogs cannot
-   tell which commits of a diverged branch are local, it refuses rather than
-   guess.
+   submodule commit no remote has refuses the switch.
 3. It enters the project branch at `private/<slug>`, or at `private/alpha`
-   when the project has no remote branch yet. A local branch that diverged
-   without commits of its own is reset there. Local commits that never landed
-   are replayed on top and pushed. The submodules follow the new pins.
+   when the project has no remote branch yet. A diverged local branch is
+   reset there when it has no commits of its own, or when the change of each
+   already landed there, on `private/alpha` or on `origin/dev`. Local commits
+   that never landed are replayed on top and pushed. When the reflogs cannot
+   tell which commits of a diverged branch are local, it refuses and lists
+   those whose change it did not find on these remote branches. The
+   submodules follow the new pins.
 4. It refreshes a stale project branch before the task starts
    (`base_refresh`). A branch without the newest `vX.Y.Z` release tag of
    `origin/dev` skipped a release, and moves onto `origin/dev`, or onto
@@ -273,12 +275,23 @@ helper never leaves work behind:
    the branch stays and the source-lineage gate decides. A failed rebase or
    push leaves the branch as it was and reports `error`.
 
+When it lists local commits it did not find on the remote branches, decide
+about them yourself, at any point of the run. Read each one and the remote
+code it touches. It is not lost when the remote has its change in another form,
+such as folded into another commit, or when later remote work superseded it.
+Rerun with `--landed <commit>` for each such commit, and do the same when a
+replay conflicts over one. The switch then leaves them out, and resets the
+branch when nothing else is left; the report names them and the old tip, which
+the branch reflog keeps. Only a commit whose work is really missing is a
+question for the owner, with what it does and where you looked.
+
 When it refuses uncommitted changes before this run has started any task,
 that is the startup question: show the owner the paths and ask whether to save
 them with `workspace.py wip-save --reason "<what they are>"`, commit them to
 the current branch, discard them, or stop, then do what they say. A refusal
-over unpublished submodule commits or local commits it cannot identify is the
-same startup question, with its own options. Changes
+over unpublished submodule commits, or over a local commit whose work is
+missing from the remote branches, is the same startup question, with its own
+options; later in the run it leaves that task for a later invocation. Changes
 that appear later in the run come from its own workers: save them with
 `wip-save`, name the branch in the report, and switch again. A rejected push
 means another checkout published first: rerun `project-switch`. A replay

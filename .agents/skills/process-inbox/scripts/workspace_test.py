@@ -9737,7 +9737,8 @@ class ProjectBranchTest(unittest.TestCase):
 				write_project(slot, slug)
 		return slot
 
-	def switch(self, source, slot, project, tag="xps-first", task=None):
+	def switch(
+			self, source, slot, project, tag="xps-first", task=None, landed=()):
 		config = {
 			"source_root": str(source),
 			"slot_worktree": str(slot),
@@ -9747,7 +9748,7 @@ class ProjectBranchTest(unittest.TestCase):
 		with mock.patch.object(workspace, "worktree_config", return_value=config):
 			return run_command(
 				workspace.command_project_switch,
-				project=project, task=task, require=[],
+				project=project, task=task, require=[], landed=list(landed),
 			)
 
 	def public_init(self):
@@ -10431,6 +10432,125 @@ class ProjectBranchTest(unittest.TestCase):
 		self.assertFalse(result["pushed"])
 		self.assertEqual(git(second, "rev-parse", "HEAD"), self.shared_tip())
 		self.assertNotEqual(self.shared_tip(), local)
+
+	def diverging_checkouts(self, changes):
+		"""Two clones with the same lines.txt on the published project branch.
+
+		The second one commits changes, (before, after) edits of that file,
+		there and then leaves for alpha. Returns both and these commits.
+		"""
+		first = self.clone("first")
+		second = self.clone("second")
+		write_file(first, "lines.txt", "one\ntwo\nthree\nfour\nfive\n")
+		git(first, "add", "lines.txt")
+		git(first, "commit", "--quiet", "-m", "Add lines")
+		git(first, "push", "--quiet", "private", f"HEAD:refs/heads/{PROJECT}")
+		git(second, "fetch", "--quiet", "private")
+		git(second, "reset", "--quiet", "--hard", f"private/{PROJECT}")
+		commits = [self.edit_line(second, *change) for change in changes]
+		git(second, "switch", "--quiet", "--no-track", "-c", "alpha", "private/alpha")
+		return first, second, commits
+
+	def edit_line(self, source, before, after):
+		path = Path(source) / "lines.txt"
+		write_file(source, "lines.txt", path.read_text().replace(before, after))
+		git(source, "add", "lines.txt")
+		git(source, "commit", "--quiet", "-m", f"Change {before}")
+		return git(source, "rev-parse", "HEAD")
+
+	def publish_unrecorded(self, first, second):
+		"""Publish first's project branch; second's reflogs forget the fork."""
+		git(first, "push", "--quiet", "--force", "private", f"HEAD:refs/heads/{PROJECT}")
+		git(first, "switch", "--quiet", "--detach", "private/alpha")
+		git(first, "commit", "--quiet", "--allow-empty", "-m", "Advance alpha")
+		git(first, "push", "--quiet", "private", "HEAD:refs/heads/alpha")
+		git(second, "fetch", "--quiet", "private")
+		git(
+			second, "reflog", "expire", "--expire=now", "--expire-unreachable=now",
+			"--all",
+		)
+
+	def test_switch_resets_a_local_branch_whose_work_landed_in_newer_surroundings(self):
+		first, second, _ = self.diverging_checkouts([("three", "3")])
+		self.edit_line(first, "two", "2")
+		self.edit_line(first, "three", "3")
+		self.publish_unrecorded(first, second)
+
+		result = self.switch(second, self.switch_slot(), PROJECT)
+		self.assertTrue(result["reset"])
+		self.assertFalse(result["pushed"])
+		self.assertEqual(git(second, "rev-parse", "HEAD"), self.shared_tip())
+
+	def test_switch_never_replays_work_that_landed_in_newer_surroundings(self):
+		first, second, _ = self.diverging_checkouts([("three", "3")])
+		self.edit_line(first, "two", "2")
+		self.edit_line(first, "three", "3")
+		git(first, "push", "--quiet", "private", f"HEAD:refs/heads/{PROJECT}")
+
+		result = self.switch(second, self.switch_slot(), PROJECT)
+		self.assertTrue(result["reset"])
+		self.assertEqual(result["replayed"], 0)
+		self.assertEqual(git(second, "rev-parse", "HEAD"), self.shared_tip())
+
+	def test_switch_replays_only_the_local_commits_that_never_landed(self):
+		first, second, commits = self.diverging_checkouts(
+			[("one", "1"), ("three", "3"), ("five", "5")],
+		)
+		slot = self.switch_slot()
+		self.edit_line(first, "one\ntwo\nthree", "1\n2\n3")
+		git(first, "push", "--quiet", "private", f"HEAD:refs/heads/{PROJECT}")
+		shared = self.shared_tip()
+		local = git(second, "rev-parse", PROJECT)
+		with self.assertRaisesRegex(workspace.WorkspaceError, "conflicts in: lines.txt"):
+			self.switch(second, slot, PROJECT)
+		self.assertEqual(git(second, "rev-parse", PROJECT), local)
+
+		result = self.switch(second, slot, PROJECT, landed=commits[:2])
+		self.assertEqual(result["replayed"], 1)
+		self.assertTrue(result["pushed"])
+		self.assertEqual(git(self.private, "rev-parse", f"{PROJECT}^"), shared)
+		self.assertEqual(
+			(second / "lines.txt").read_text(), "1\n2\n3\nfour\n5\n",
+		)
+
+	def test_switch_resets_a_local_branch_whose_work_landed_on_alpha(self):
+		first, second, _ = self.diverging_checkouts([("three", "3")])
+		fork = git(first, "rev-parse", "HEAD")
+		self.edit_line(first, "three", "3")
+		git(first, "push", "--quiet", "private", "HEAD:refs/heads/alpha")
+		git(first, "reset", "--quiet", "--hard", fork)
+		self.edit_line(first, "five", "5")
+		self.publish_unrecorded(first, second)
+
+		result = self.switch(second, self.switch_slot(), PROJECT)
+		self.assertTrue(result["reset"])
+		self.assertEqual(git(second, "rev-parse", "HEAD"), self.shared_tip())
+
+	def test_switch_names_the_local_commits_it_cannot_find_on_the_remotes(self):
+		first, second, commits = self.diverging_checkouts(
+			[("one", "1"), ("three", "3"), ("five", "5")],
+		)
+		slot = self.switch_slot()
+		self.edit_line(first, "one", "1")
+		self.edit_line(first, "three\nfour\nfive", "3\nfour\n5")
+		self.publish_unrecorded(first, second)
+		local = git(second, "rev-parse", PROJECT)
+
+		with self.assertRaisesRegex(workspace.WorkspaceError, "Cannot tell") as caught:
+			self.switch(second, slot, PROJECT)
+		self.assertNotIn(commits[0], str(caught.exception).split("superseded:")[1])
+		self.assertIn(f"{commits[1]} Change three", str(caught.exception))
+		self.assertIn(f"{commits[2]} Change five", str(caught.exception))
+		with self.assertRaisesRegex(workspace.WorkspaceError, "Cannot tell") as caught:
+			self.switch(second, slot, PROJECT, landed=[commits[1]])
+		self.assertNotIn(commits[1], str(caught.exception))
+		self.assertEqual(git(second, "rev-parse", PROJECT), local)
+		self.assertEqual(git(second, "branch", "--show-current"), "alpha")
+
+		result = self.switch(second, slot, PROJECT, landed=commits[1:])
+		self.assertTrue(result["reset"])
+		self.assertEqual(result["replayed"], 0)
+		self.assertEqual(git(second, "rev-parse", "HEAD"), self.shared_tip())
 
 	def test_switch_keeps_submodule_commits_of_other_branches_off_their_remotes(self):
 		first = self.clone("first")
