@@ -1183,6 +1183,10 @@ bool Photo::createStreamingObjects() {
 		history()->owner().streaming().sharedDocument(
 			_data,
 			_realParent->fullId())));
+	if (!_streamed->instance.valid()) {
+		stopAnimation();
+		return false;
+	}
 	_streamed->instance.player().updates(
 	) | rpl::on_next_error([=](Update &&update) {
 		handleStreamingUpdate(std::move(update));
@@ -1191,10 +1195,6 @@ bool Photo::createStreamingObjects() {
 	}, _streamed->instance.lifetime());
 	if (_streamed->instance.ready()) {
 		streamingReady(base::duplicate(_streamed->instance.info()));
-	}
-	if (!_streamed->instance.valid()) {
-		stopAnimation();
-		return false;
 	}
 	checkStreamedIsStarted();
 	return true;
