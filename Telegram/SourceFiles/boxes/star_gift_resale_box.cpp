@@ -725,8 +725,7 @@ void AddResaleGiftsList(
 			});
 		if (i == end(state->data.list)) {
 			return;
-		} else if (action == Action::Transfer
-			|| !Data::UniqueGiftOnSale(*i->unique)) {
+		} else if (action == Action::Transfer || update.offSale) {
 			state->data.list.erase(i);
 			if (countChanged && state->data.count > 0) {
 				countChanged(--state->data.count);

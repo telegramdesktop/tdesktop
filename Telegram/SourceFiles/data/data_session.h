@@ -115,6 +115,7 @@ struct GiftUpdate {
 	QString slug;
 	Action action = {};
 	bool listingChanged = false;
+	bool offSale = false;
 };
 struct GiftsUpdate {
 	not_null<PeerData*> peer;

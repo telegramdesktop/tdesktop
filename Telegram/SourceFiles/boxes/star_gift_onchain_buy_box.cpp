@@ -447,6 +447,7 @@ void CompletePurchase(Completion completion) {
 		session->data().notifyGiftUpdate({
 			.slug = gift->slug,
 			.action = Data::GiftUpdate::Action::ResaleChange,
+			.offSale = true,
 		});
 	}
 	if (completion.bought) {

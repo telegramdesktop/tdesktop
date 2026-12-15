@@ -1213,6 +1213,7 @@ void BuyResaleGift(
 			purchase.recipient->owner().notifyGiftUpdate({
 				.slug = purchase.slug,
 				.action = Data::GiftUpdate::Action::ResaleChange,
+				.offSale = true,
 			});
 			Ui::ShowResaleGiftBoughtToast(
 				show,

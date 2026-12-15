@@ -349,6 +349,7 @@ void ApplySale(const SaleCompletion &completion) {
 		.slug = gift->slug,
 		.action = Data::GiftUpdate::Action::ResaleChange,
 		.listingChanged = (completion.kind != SaleKind::Change),
+		.offSale = (completion.kind == SaleKind::Unlist),
 	});
 	if (const auto box = completion.priceBox.get()) {
 		box->closeBox();
