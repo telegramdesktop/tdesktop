@@ -379,6 +379,8 @@ void SessionPrivate::destroyAllConnections() {
 	_waitForReceivedTimer.cancel();
 	_waitForConnectedTimer.cancel();
 	_testConnections.clear();
+
+	QWriteLocker lock(&_stateMutex);
 	_connection = nullptr;
 }
 
@@ -2590,7 +2592,9 @@ void SessionPrivate::useTestConnection(
 	_waitForConnected = learned
 		? learned
 		: _instance->connectTimeoutHint(BareDcId(_shiftedDcId));
+	QWriteLocker lock(&_stateMutex);
 	_connection = std::move(test.data);
+	lock.unlock();
 	_testConnections.clear();
 
 	if (_keyId) {
