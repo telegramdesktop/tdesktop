@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 using "ui/basic.style";
 using "boxes/boxes.style";
+using "boxes/background_preview_box.style";
 using "ui/widgets/widgets.style";
 using "ui/effects/premium.style";
 using "settings/settings.style";
@@ -244,6 +245,14 @@ giftMarketAttributeFilter: RoundButton(defaultTableSmallButton) {
 }
 giftMarketAttributeFilterSkip: 8px;
 giftMarketSentToastIcon: icon {{ "wallet/move_to_gifts-32x32", toastFg }};
+giftMarketStarsOnly: Checkbox(backgroundCheckbox) {
+	textFg: toastFg;
+	textFgActive: toastFg;
+}
+giftMarketStarsOnlyCheck: ServiceCheck(backgroundCheck) {
+	color: toastFg;
+}
+giftMarketStarsOnlyBottom: 10px;
 giftBoxPadding: margins(11px, 4px, 11px, 24px);
 giftBoxGiftSkip: point(10px, 8px);
 giftBoxGiftHeight: 164px;

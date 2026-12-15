@@ -7,26 +7,32 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_gift_market.h"
 
+#include "base/event_filter.h"
 #include "base/timer.h"
 #include "boxes/gift_market_filter_box.h"
 #include "boxes/gift_market_recent.h"
 #include "boxes/star_gift_resale_box.h"
 #include "data/components/credits.h"
+#include "data/data_user.h"
 #include "info/channel_statistics/earn/earn_icons.h"
 #include "lang/lang_keys.h"
 #include "lang/lang_tag.h"
 #include "main/main_session.h"
 #include "settings/sections/settings_credits.h"
 #include "settings/settings_common_session.h"
+#include "ui/controls/chat_service_checkbox.h"
 #include "ui/controls/ton_common.h"
 #include "ui/effects/panel_animation.h"
 #include "ui/text/custom_emoji_helper.h"
 #include "ui/widgets/buttons.h"
+#include "ui/widgets/checkbox.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/popup_menu.h"
+#include "ui/widgets/scroll_area.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/abstract_button.h"
 #include "ui/search_field_controller.h"
+#include "ui/vertical_list.h"
 #include "wallet/wallet_panel.h"
 #include "wallet/wallet_session.h"
 #include "window/window_session_controller.h"
@@ -52,6 +58,8 @@ public:
 
 	[[nodiscard]] base::weak_qptr<Ui::RpWidget> createPinnedToTop(
 		not_null<QWidget*> parent) override;
+	[[nodiscard]] base::weak_qptr<Ui::RpWidget> createPinnedToBottom(
+		not_null<Ui::RpWidget*> parent) override;
 	bool paintOuter(
 		not_null<QWidget*> outer,
 		int maxVisibleHeight,
@@ -75,6 +83,7 @@ private:
 	int _visibleHeight = 0;
 	bool _searchActive = true;
 	base::unique_qptr<Ui::RpWidget> _searchRow;
+	base::unique_qptr<Ui::Checkbox> _starsOnly;
 
 };
 
@@ -288,6 +297,73 @@ base::weak_qptr<Ui::RpWidget> GiftMarket::createPinnedToTop(
 
 	row->show();
 	return base::make_weak(row);
+}
+
+base::weak_qptr<Ui::RpWidget> GiftMarket::createPinnedToBottom(
+		not_null<Ui::RpWidget*> parent) {
+	const auto self = controller()->session().user();
+	if (!Ui::LookupResaleGiftsOptions(self, false).starsShown) {
+		return nullptr;
+	}
+	const auto starsOnly = [](const Data::ResaleGiftsFilter &filter) {
+		return filter.starsOnly && !filter.tonOnly;
+	};
+	_starsOnly.reset(Ui::MakeChatServiceCheckbox(
+		parent.get(),
+		tr::lng_gift_market_stars_only(tr::now),
+		st::giftMarketStarsOnly,
+		st::giftMarketStarsOnlyCheck,
+		starsOnly(_filter.current()),
+		[] { return st::toastBg->c; }).release());
+	const auto checkbox = _starsOnly.get();
+
+	_filter.changes(
+	) | rpl::map(starsOnly) | rpl::on_next([=](bool checked) {
+		checkbox->setChecked(
+			checked,
+			Ui::Checkbox::NotifyAboutChange::DontNotify);
+	}, checkbox->lifetime());
+
+	checkbox->checkedChanges(
+	) | rpl::on_next([=](bool checked) {
+		auto filter = _filter.current();
+		filter.starsOnly = checked;
+		filter.tonOnly = false;
+		_filter = std::move(filter);
+	}, checkbox->lifetime());
+
+	parent->sizeValue(
+	) | rpl::on_next([=](QSize size) {
+		const auto &padding = st::giftBoxPadding;
+		checkbox->resizeToNaturalWidth(
+			std::max(size.width() - padding.left() - padding.right(), 0));
+		checkbox->move(
+			(size.width() - checkbox->width()) / 2,
+			(size.height()
+				- checkbox->height()
+				- st::giftMarketStarsOnlyBottom));
+	}, checkbox->lifetime());
+
+	for (auto ancestor = parentWidget()
+		; ancestor
+		; ancestor = ancestor->parentWidget()) {
+		if (const auto scroll = dynamic_cast<Ui::ScrollArea*>(ancestor)) {
+			base::install_event_filter(checkbox, [=](not_null<QEvent*> e) {
+				if (e->type() != QEvent::Wheel) {
+					return base::EventFilterResult::Continue;
+				}
+				scroll->viewportEvent(e);
+				return base::EventFilterResult::Cancel;
+			});
+			break;
+		}
+	}
+
+	checkbox->show();
+	Ui::AddSkip(
+		_container,
+		checkbox->height() + st::giftMarketStarsOnlyBottom);
+	return nullptr; // A pinned widget would shrink the scroll area.
 }
 
 bool GiftMarket::paintOuter(
