@@ -293,21 +293,10 @@ void Stories::apply(const MTPDupdateStory &data) {
 	if (!replacing && wasInfo == nowInfo) {
 		return;
 	}
-	const auto refreshInList = [&](StorySourcesList list) {
-		auto &sources = _sources[static_cast<int>(list)];
-		const auto i = ranges::find(
-			sources,
-			peerId,
-			&StoriesSourceInfo::id);
-		if (i != end(sources)) {
-			*i = nowInfo;
-			sort(list);
-		}
-	};
 	if (peer->hasStoriesHidden()) {
-		refreshInList(StorySourcesList::Hidden);
+		refreshSourceInfo(StorySourcesList::Hidden, nowInfo);
 	} else {
-		refreshInList(StorySourcesList::NotHidden);
+		refreshSourceInfo(StorySourcesList::NotHidden, nowInfo);
 	}
 	_sourceChanged.fire_copy(peerId);
 	updatePeerStoriesState(peer);
@@ -1039,6 +1028,10 @@ void Stories::applyRemovedFromActive(FullStoryId id) {
 				_all.erase(i);
 				removeFromList(StorySourcesList::NotHidden);
 				removeFromList(StorySourcesList::Hidden);
+			} else {
+				const auto info = i->second.info();
+				refreshSourceInfo(StorySourcesList::NotHidden, info);
+				refreshSourceInfo(StorySourcesList::Hidden, info);
 			}
 			_sourceChanged.fire_copy(id.peer);
 			updatePeerStoriesState(peer);
@@ -1056,6 +1049,20 @@ void Stories::applyDeletedFromSources(PeerId id, StorySourcesList list) {
 		sources.erase(i);
 	}
 	notifySourcesChanged(list);
+}
+
+void Stories::refreshSourceInfo(
+		StorySourcesList list,
+		const StoriesSourceInfo &info) {
+	auto &sources = _sources[static_cast<int>(list)];
+	const auto i = ranges::find(
+		sources,
+		info.id,
+		&StoriesSourceInfo::id);
+	if (i != end(sources)) {
+		*i = info;
+		sort(list);
+	}
 }
 
 void Stories::removeDependencyStory(not_null<Story*> story) {

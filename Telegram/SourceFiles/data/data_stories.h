@@ -365,6 +365,9 @@ private:
 	void applyExpired(FullStoryId id);
 	void applyRemovedFromActive(FullStoryId id);
 	void applyDeletedFromSources(PeerId id, StorySourcesList list);
+	void refreshSourceInfo(
+		StorySourcesList list,
+		const StoriesSourceInfo &info);
 	void removeDependencyStory(not_null<Story*> story);
 	void sort(StorySourcesList list);
 	bool bumpReadTill(PeerId peerId, StoryId maxReadTill);
