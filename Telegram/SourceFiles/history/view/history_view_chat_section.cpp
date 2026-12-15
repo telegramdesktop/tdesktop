@@ -4908,12 +4908,6 @@ void ChatWidget::paintEvent(QPaintEvent *e) {
 	if (!bar.isEmpty()) {
 		auto p = QPainter(this);
 		p.fillRect(myrtlrect(bar), st::historyReplyBg);
-		_suggestOptions->paintIcon(p, bar.x(), bar.y(), width());
-		_suggestOptions->paintLines(
-			p,
-			bar.x() + st::historyReplySkip,
-			bar.y(),
-			width());
 		_suggestOptions->paintBar(p, bar.x(), bar.y(), width());
 	}
 }
