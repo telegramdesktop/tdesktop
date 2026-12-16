@@ -19,9 +19,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_account.h"
 #include "ui/chat/attach/attach_bot_downloads.h"
 #include "ui/layers/generic_box.h"
+#include "ui/painter.h"
+#include "ui/rp_widget.h"
 #include "ui/widgets/labels.h"
 
 #include "styles/style_chat.h"
+#include "styles/style_layers.h"
 
 #include <QtCore/QBuffer>
 #include <QtCore/QDataStream>
@@ -33,6 +36,47 @@ namespace {
 constexpr auto kDownloadsVersion = 1;
 constexpr auto kMaxDownloadsBots = 4096;
 constexpr auto kMaxDownloadsPerBot = 16384;
+
+class DownloadName final : public Ui::RpWidget {
+public:
+	DownloadName(QWidget *parent, const QString &name);
+
+	QAccessible::Role accessibilityRole() override {
+		return QAccessible::Role::StaticText;
+	}
+	QString accessibilityName() override {
+		return _name;
+	}
+
+private:
+	void paintEvent(QPaintEvent *e) override;
+
+	const QString _name;
+	const int _dot = 0;
+
+};
+
+DownloadName::DownloadName(QWidget *parent, const QString &name)
+: RpWidget(parent)
+, _name(name)
+, _dot(name.lastIndexOf('.')) {
+	resize(width(), st::botDownloadNameFont->height);
+}
+
+void DownloadName::paintEvent(QPaintEvent *e) {
+	const auto &font = st::botDownloadNameFont;
+	const auto extension = (_dot > 0) ? _name.mid(_dot) : QString();
+	const auto skip = font->width(extension);
+	const auto text = (skip > 0 && skip * 2 <= width())
+		? (font->elided(_name.left(_dot), width() - skip, Qt::ElideMiddle)
+			+ extension)
+		: font->elided(_name, width(), Qt::ElideMiddle);
+
+	auto p = QPainter(this);
+	p.setFont(font);
+	p.setPen(st::boxTextFg);
+	Ui::DrawTextLeft(p, 0, 0, width(), text);
+}
 
 } // namespace
 
@@ -392,9 +436,11 @@ void DownloadFileBox(not_null<Ui::GenericBox*> box, DownloadBoxArgs args) {
 			rpl::single(tr::bold(args.bot)),
 			tr::rich),
 		st::botDownloadLabel));
-	//box->addRow(MakeFilePreview(box, args));
-	const auto done = std::move(args.done);
 	const auto name = args.name;
+	box->addRow(
+		object_ptr<DownloadName>(box, name),
+		st::boxRowPadding + st::botDownloadNamePadding);
+	const auto done = std::move(args.done);
 	const auto session = args.session;
 	const auto chosen = std::make_shared<bool>();
 	const auto weak = base::make_weak(box);
