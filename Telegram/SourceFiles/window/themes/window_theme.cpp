@@ -79,7 +79,8 @@ inline bool AreTestingTheme() {
 [[nodiscard]] bool GoodImageFormatAndSize(const QImage &image) {
 	return !image.size().isEmpty()
 		&& (image.format() == QImage::Format_ARGB32_Premultiplied
-			|| image.format() == QImage::Format_RGB32);
+			|| image.format() == QImage::Format_RGB32
+			|| image.format() == QImage::Format_Alpha8);
 }
 
 QByteArray readThemeContent(const QString &path) {
@@ -803,14 +804,12 @@ void ChatBackground::setPreparedAfterPaper(QImage image) {
 					_paper.gradientRotation(),
 					_paper.patternOpacity()));
 			setPrepared(
-				std::move(image),
+				Ui::TryConvertPatternToAlpha8(std::move(image)),
 				std::move(prepared),
 				QImage());
 		} else {
-			image = postprocessBackgroundImage(std::move(image));
-			if (Ui::IsPatternInverted(bgColors, _paper.patternOpacity())) {
-				image = Ui::InvertPatternImage(std::move(image));
-			}
+			image = Ui::TryConvertPatternToAlpha8(
+				postprocessBackgroundImage(std::move(image)));
 			setPrepared(
 				image,
 				image,
@@ -962,7 +961,10 @@ QImage ChatBackground::createCurrentImage() const {
 		} else {
 			p.setCompositionMode(QPainter::CompositionMode_DestinationIn);
 		}
-		p.drawImage(QRect(QPoint(), _prepared.size()), _prepared);
+		const auto pattern = Ui::PreparePatternForPainting(
+			_prepared,
+			Ui::IsPatternInverted(_paper.backgroundColors(), patternOpacity));
+		p.drawImage(QRect(QPoint(), pattern.size()), pattern);
 		if (patternOpacity < 0. && patternOpacity > -1.) {
 			p.setCompositionMode(QPainter::CompositionMode_SourceOver);
 			p.setOpacity(1. + patternOpacity);
