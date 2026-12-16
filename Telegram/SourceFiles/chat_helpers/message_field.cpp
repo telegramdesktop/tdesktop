@@ -137,6 +137,15 @@ constexpr auto kLinkProtocols = {
 //		&& IsGoodProtocol(protocolMatch.captured(1));
 //}
 
+[[nodiscard]] bool HasCustomEmojiTag(const TextWithTags::Tag &tag) {
+	for (const auto &part : TextUtilities::SplitTags(tag.id)) {
+		if (Ui::InputField::IsCustomEmojiLink(part)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 void EditLinkBox(
 		not_null<Ui::GenericBox*> box,
 		std::shared_ptr<Main::SessionShow> show,
@@ -169,9 +178,24 @@ void EditLinkBox(
 			content,
 			fieldSt,
 			Ui::InputField::Mode::SingleLine,
-			tr::lng_formatting_link_text(),
-			startText),
+			tr::lng_formatting_link_text()),
 		st::markdownLinkFieldPadding);
+	auto label = startText;
+	if (std::ranges::any_of(label.tags, HasCustomEmojiTag)) {
+		text->setCustomTextContext(
+			Core::TextContext({ .session = &show->session() }),
+			[] { return On(PowerSaving::kEmojiChat); },
+			[] { return On(PowerSaving::kChatSpoiler); });
+		for (auto &tag : label.tags) {
+			tag.id = TextUtilities::TagWithRemoved(
+				tag.id,
+				Ui::InputField::kTagBlockquoteCollapsed);
+		}
+		label.tags.removeIf([](const TextWithTags::Tag &tag) {
+			return tag.id.isEmpty();
+		});
+	}
+	text->setTextWithTags(label, Ui::InputField::HistoryAction::Clear);
 	text->setInstantReplaces(Ui::InstantReplaces::Default());
 	text->setInstantReplacesEnabled(
 		Core::App().settings().replaceEmojiValue(),
@@ -1576,14 +1600,6 @@ TextSelection EditFieldSelection(
 		TextSelection selection) {
 	const auto data = text.text.constData();
 	const auto size = int(text.text.size());
-	const auto isCustomEmoji = [](const QString &id) {
-		for (const auto &tag : TextUtilities::SplitTags(id)) {
-			if (tag.startsWith(Ui::InputField::kCustomEmojiTagStart)) {
-				return true;
-			}
-		}
-		return false;
-	};
 	const auto fieldOffset = [&](int requested, bool isEnd) {
 		const auto offset = std::min(requested, size);
 		auto result = 0;
@@ -1592,7 +1608,7 @@ TextSelection EditFieldSelection(
 			auto length = 1;
 			auto collapsed = false;
 			for (const auto &tag : text.tags) {
-				if (tag.offset == p && isCustomEmoji(tag.id)) {
+				if (tag.offset == p && HasCustomEmojiTag(tag)) {
 					length = tag.length;
 					collapsed = true;
 					break;
