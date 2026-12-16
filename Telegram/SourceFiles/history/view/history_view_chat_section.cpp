@@ -3295,10 +3295,10 @@ bool ChatWidget::toggleChooseChatTheme(
 	} else if (_chooseTheme) {
 		if (isChoosingTheme() && !show.value_or(false)) {
 			const auto was = base::take(_chooseTheme);
+			update();
 			if (Ui::InFocusChain(this)) {
 				setInnerFocus();
 			}
-			update();
 			updateControlsVisibility();
 			updateControlsGeometry();
 		}
