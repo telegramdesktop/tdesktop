@@ -4,6 +4,11 @@
 #include "base/timer.h"
 #include "storage/cache/storage_cache_types.h"
 
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <set>
+
 namespace Main {
 class Session;
 } // namespace Main
@@ -29,6 +34,15 @@ public:
 		-> rpl::producer<Storage::Cache::details::Stats>;
 
 private:
+	struct CloseSignal {
+		std::mutex mutex;
+		std::condition_variable changed;
+	};
+
+	struct Closing {
+		bool finished = false;
+	};
+
 	struct Entry {
 		QString path;
 		std::shared_ptr<Storage::Cache::Database> database;
@@ -36,11 +50,11 @@ private:
 		rpl::lifetime lifetime;
 		uint64 generation = 0;
 		crl::time lastUsed = 0;
-		bool open = false;
+		std::shared_ptr<Closing> closing;
 	};
 
 	void close(SecretChatId id);
-	void evict(SecretChatId keep);
+	void evict(bool reusing);
 	void closeIdle();
 	void scheduleClose();
 	void updateStats(
@@ -50,6 +64,11 @@ private:
 
 	const not_null<Main::Session*> _session;
 	base::flat_map<SecretChatId, Entry> _entries;
+	const std::shared_ptr<CloseSignal> _signal
+		= std::make_shared<CloseSignal>();
+	std::deque<SecretChatId> _open;
+	std::deque<SecretChatId> _closing;
+	std::set<QString> _removing;
 	uint64 _nextGeneration = 0;
 	rpl::variable<Storage::Cache::details::Stats> _stats;
 	base::Timer _closeTimer;
