@@ -9200,6 +9200,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_wallet_collectible_transfer_on_sale" = "Unlist this gift from sale before transferring it.";
 "lng_wallet_collectible_own_wallet" = "This collectible is already in your wallet.";
 "lng_wallet_collectible_show_in_gifts" = "also show in my gifts";
+"lng_wallet_collectible_assign" = "Assign to…";
+"lng_wallet_collectible_assign_title" = "Assign to";
+"lng_wallet_collectible_assign_wallet" = "My Wallet";
+"lng_wallet_collectible_assign_current" = "currently used";
+"lng_wallet_collectible_assigned_to" = "Currently assigned to {holder}";
+"lng_wallet_collectible_reassign_title" = "Reassign username";
+"lng_wallet_collectible_reassign_wallet" = "{username} is currently used for your wallet.";
+"lng_wallet_collectible_reassign_peer" = "{username} is currently used for {name}.";
+"lng_wallet_collectible_reassign_move" = "Move it to {name}?";
+"lng_wallet_collectible_reassign_proceed" = "Proceed";
 "lng_wallet_card_add" = "Add to Card";
 "lng_wallet_card_remove" = "Remove from Card";
 "lng_wallet_card_apply_color" = "Apply Color";

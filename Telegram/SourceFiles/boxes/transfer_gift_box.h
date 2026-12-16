@@ -126,6 +126,15 @@ void PaintGiftMoveUserpic(
 	int outerWidth,
 	int size,
 	const style::icon &icon);
+void PaintGiftMoveUserpic(
+	QPainter &p,
+	int x,
+	int y,
+	int outerWidth,
+	int size,
+	const style::icon &icon,
+	const QColor &top,
+	const QColor &bottom);
 void ShowToastWithAction(
 	std::shared_ptr<Ui::Show> show,
 	Ui::Toast::Config &&config,

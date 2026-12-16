@@ -708,6 +708,8 @@ walletUsernameSparklesLeft: icon{{ "wallet/username_sparkles_left", windowFgActi
 walletUsernameSparklesLeftShift: point(15px, 30px);
 walletUsernameSparklesRight: icon{{ "wallet/username_sparkles_right", windowFgActive }};
 walletUsernameSparklesRightShift: point(34px, 30px);
+walletUsernameAssignIcon: icon{{ "wallet/assign_username", historyPeerUserpicFg }};
+walletUsernameAssignAt: icon{{ "wallet/chip_username-24x24", historyPeerUserpicFg }};
 walletCollectibleShowCheckbox: Checkbox(defaultBoxCheckbox) {
 	width: 0px;
 }

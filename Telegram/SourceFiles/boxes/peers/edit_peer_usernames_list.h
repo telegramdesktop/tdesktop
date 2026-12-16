@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "api/api_user_names.h"
 #include "base/unique_qptr.h"
 #include "ui/rp_widget.h"
 
@@ -55,3 +56,7 @@ private:
 	rpl::lifetime _reorderLifetime;
 
 };
+
+void ShowUsernameToggleError(
+	std::shared_ptr<Ui::Show> show,
+	Api::Usernames::Error error);

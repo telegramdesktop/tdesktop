@@ -1456,13 +1456,30 @@ void PaintGiftMoveUserpic(
 		int outerWidth,
 		int size,
 		const style::icon &icon) {
+	PaintGiftMoveUserpic(
+		p,
+		x,
+		y,
+		outerWidth,
+		size,
+		icon,
+		st::historyPeerSavedMessagesBg->c,
+		st::historyPeerSavedMessagesBg2->c);
+}
+
+void PaintGiftMoveUserpic(
+		QPainter &p,
+		int x,
+		int y,
+		int outerWidth,
+		int size,
+		const style::icon &icon,
+		const QColor &top,
+		const QColor &bottom) {
 	x = style::RightToLeft() ? (outerWidth - x - size) : x;
 
 	auto bg = QLinearGradient(x, y, x, y + size);
-	bg.setStops({
-		{ 0., st::historyPeerSavedMessagesBg->c },
-		{ 1., st::historyPeerSavedMessagesBg2->c }
-	});
+	bg.setStops({ { 0., top }, { 1., bottom } });
 	auto hq = PainterHighQualityEnabler(p);
 	p.setBrush(bg);
 	p.setPen(Qt::NoPen);

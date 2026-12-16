@@ -2790,6 +2790,8 @@ PRIVATE
     wallet/wallet_collectible_record.h
     wallet/wallet_collectible_username.cpp
     wallet/wallet_collectible_username.h
+    wallet/wallet_collectible_username_assign.cpp
+    wallet/wallet_collectible_username_assign.h
     wallet/wallet_collectibles.cpp
     wallet/wallet_collectibles.h
     wallet/wallet_collectibles_hint.cpp

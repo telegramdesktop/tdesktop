@@ -30,6 +30,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/top_background_gradient.h"
 #include "ui/vertical_list.h"
 #include "wallet/wallet_address.h"
+#include "wallet/wallet_collectible_username_assign.h"
 #include "wallet/wallet_content.h"
 #include "wallet/wallet_session.h"
 
@@ -157,20 +158,6 @@ void CollectibleUsernameBox(
 		ShowCollectibleTransfer(show, media, address);
 	};
 
-	auto actions = std::vector<Ui::UniqueGiftCoverAction>();
-	if (owned) {
-		actions.push_back({
-			.text = tr::lng_gift_transfer_button(),
-			.icon = rpl::single(&st::menuIconReplace),
-			.callback = transfer,
-		});
-		actions.push_back({
-			.text = tr::lng_gift_transfer_sell(),
-			.icon = rpl::single(&st::menuIconTagSell),
-			.callback = [url = sellUrl] { UrlClickHandler::Open(url); },
-		});
-	}
-
 	const auto content = box->verticalLayout();
 	const auto width = st::boxWideWidth;
 	const auto patternHeight = st::walletUsernameCoverHeight;
@@ -192,16 +179,6 @@ void CollectibleUsernameBox(
 	const auto inset = st::uniqueGiftBottom;
 	subtitle->resizeToWidth(width - 2 * inset);
 	subtitle->moveToLeft(inset, st::walletUsernameSubtitleTop, width);
-
-	const auto row = Ui::CreateUniqueGiftCoverActions(
-		cover,
-		std::move(actions),
-		[color = backdrop.patternColor] { return color; },
-		[color = backdrop.textColor] { return color; });
-	if (row) {
-		row->resizeToWidth(width);
-		row->moveToLeft(0, patternHeight - st::uniqueAttributeTop, width);
-	}
 
 	const auto fillMenu = [=](not_null<Ui::PopupMenu*> menu) {
 		menu->addAction(
@@ -246,6 +223,39 @@ void CollectibleUsernameBox(
 			.currency = qs(data.vcurrency()),
 		})));
 	Ui::AddSkip(content);
+
+	auto actions = std::vector<Ui::UniqueGiftCoverAction>();
+	if (owned) {
+		actions.push_back({
+			.text = tr::lng_gift_transfer_button(),
+			.icon = rpl::single(&st::menuIconReplace),
+			.callback = transfer,
+		});
+		actions.push_back({
+			.text = tr::lng_wallet_collectible_assign(),
+			.icon = rpl::single(&st::walletUsernameAssignIcon),
+			.callback = AddUsernameAssignedLine(
+				box,
+				show,
+				item.key,
+				data.is_bot_allowed(),
+				backdrop),
+		});
+		actions.push_back({
+			.text = tr::lng_gift_transfer_sell(),
+			.icon = rpl::single(&st::menuIconTagSell),
+			.callback = [url = sellUrl] { UrlClickHandler::Open(url); },
+		});
+	}
+	const auto row = Ui::CreateUniqueGiftCoverActions(
+		cover,
+		std::move(actions),
+		[color = backdrop.patternColor] { return color; },
+		[color = backdrop.textColor] { return color; });
+	if (row) {
+		row->resizeToWidth(width);
+		row->moveToLeft(0, patternHeight - st::uniqueAttributeTop, width);
+	}
 
 	box->addButton(tr::lng_collectible_username_copy(), copy);
 }

@@ -336,19 +336,7 @@ void UsernamesList::rebuild(const Data::Usernames &usernames) {
 							!username.active
 						) | rpl::on_error_done([=](
 								Api::Usernames::Error error) {
-							if (error == Api::Usernames::Error::TooMuch) {
-								constexpr auto kMaxUsernames = 10.;
-								_show->showBox(
-									Ui::MakeInformBox(
-										tr::lng_usernames_activate_error(
-											lt_count,
-											rpl::single(kMaxUsernames),
-											tr::rich)));
-							}
-							if (error == Api::Usernames::Error::Flood) {
-								_show->showToast(
-									tr::lng_flood_error(tr::now));
-							}
+							ShowUsernameToggleError(_show, error);
 							load();
 							_toggleLifetime.destroy();
 						}, [=] {
@@ -441,4 +429,21 @@ std::vector<QString> UsernamesList::order() const {
 
 rpl::producer<> UsernamesList::save() {
 	return _peer->session().api().usernames().reorder(_peer, order());
+}
+
+void ShowUsernameToggleError(
+		std::shared_ptr<Ui::Show> show,
+		Api::Usernames::Error error) {
+	if (error == Api::Usernames::Error::TooMuch) {
+		constexpr auto kMaxUsernames = 10.;
+		show->showBox(
+			Ui::MakeInformBox(
+				tr::lng_usernames_activate_error(
+					lt_count,
+					rpl::single(kMaxUsernames),
+					tr::rich)));
+	}
+	if (error == Api::Usernames::Error::Flood) {
+		show->showToast(tr::lng_flood_error(tr::now));
+	}
 }
