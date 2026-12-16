@@ -91,6 +91,7 @@ public:
 	// If writing a new message we want to parse links immediately,
 	// unless preview was removed in the draft or manual.
 	void apply(Data::WebPageDraft draft, bool reparse = true);
+	void dropManual();
 	[[nodiscard]] Data::WebPageDraft draft() const;
 	[[nodiscard]] bool disabled() const;
 	[[nodiscard]] std::shared_ptr<WebpageResolver> resolver() const;

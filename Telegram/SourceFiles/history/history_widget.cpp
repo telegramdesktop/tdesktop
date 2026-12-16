@@ -11417,6 +11417,12 @@ void HistoryWidget::cancelEdit() {
 	setEditMsgId(0);
 	_history->clearLocalEditDraft(MsgId(), PeerId());
 	cancelSuggestPost();
+	if (_preview && _preview->draft().manual) {
+		const auto draft = _history->localDraft(MsgId(), PeerId());
+		if (draft && !draft->webpage.manual && !draft->webpage.removed) {
+			_preview->dropManual();
+		}
+	}
 	applyDraft();
 
 	if (_saveEditMsgRequestId) {

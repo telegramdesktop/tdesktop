@@ -6430,6 +6430,7 @@ void ComposeControls::cancelEditMessage() {
 	Expects(_history != nullptr);
 	Expects(draftKeyCurrent() != Data::DraftKey::None());
 
+	const auto wasEditing = isEditingMessage();
 	_canReplaceMedia = _canAddMedia = false;
 	_photoEditMedia = nullptr;
 	updateReplaceMediaButton();
@@ -6438,6 +6439,12 @@ void ComposeControls::cancelEditMessage() {
 		_preview->setDisabled(false);
 	}
 	_history->clearDraft(draftKey(DraftType::Edit));
+	if (wasEditing && _preview && _preview->draft().manual) {
+		const auto draft = _history->draft(draftKey(DraftType::Normal));
+		if (draft && !draft->webpage.manual && !draft->webpage.removed) {
+			_preview->dropManual();
+		}
+	}
 	applyDraft();
 	saveDraftWithTextNow();
 	updateControlsVisibility();

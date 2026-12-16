@@ -303,6 +303,11 @@ void WebpageProcessor::apply(Data::WebPageDraft draft, bool reparse) {
 	}
 }
 
+void WebpageProcessor::dropManual() {
+	_draft = {};
+	_parsedLinks = _parser.list().current();
+}
+
 void WebpageProcessor::updateFromData() {
 	_timer.cancel();
 	auto parsed = WebpageParsed();
