@@ -1,0 +1,16 @@
+[package]
+name = "teleforge"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[dependencies]
+json = { git = "https://github.com/maciejhirsz/json-rust", rev = "0775592d339002ab148185264970c2a6e30b5d37" }
+teleforge-tdjson = { path = "src/tdjson" }

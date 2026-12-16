@@ -1,0 +1,293 @@
+* {
+  box-sizing: border-box;
+}
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 30px;
+}
+body {
+  margin: 0;
+  color: #191b1e;
+  background: #fcfcfb;
+  font:
+    16px/1.6 system-ui,
+    sans-serif;
+}
+a {
+  text-decoration: none;
+  color: inherit;
+}
+header {
+  border-bottom: 1px solid #e7e6e4;
+  background: white;
+}
+nav,
+main {
+  width: min(1152px, 92%);
+  margin: auto;
+}
+nav,
+.brand,
+.github,
+.actions,
+small,
+h3 {
+  display: flex;
+  align-items: center;
+}
+nav {
+  height: 76px;
+  gap: 34px;
+  font-weight: 550;
+  font-size: 14px;
+}
+.brand {
+  margin-right: auto;
+  gap: 10px;
+  font-size: 22px;
+  letter-spacing: -1px;
+}
+.brand b {
+  font: bold 19px monospace;
+  background: #ff652c;
+  padding: 6px 8px;
+  border-radius: 9px;
+  color: #121416;
+}
+.github {
+  gap: 9px;
+  border: 1px solid #ddd;
+  padding: 7px 14px;
+  border-radius: 9px;
+}
+nav a:hover,
+aside a:hover {
+  color: #db4911;
+}
+.hero {
+  margin-top: 32px;
+  background: #131619 url(banner.svg) right center/cover no-repeat;
+  color: white;
+  border-radius: 20px;
+  padding: clamp(36px, 5vw, 64px);
+  overflow: hidden;
+}
+small {
+  font: bold 12px monospace;
+  letter-spacing: 1.4px;
+  color: #ff8856;
+  gap: 11px;
+}
+i {
+  width: 10px;
+  height: 10px;
+  background: #ff7137;
+  transform: rotate(45deg);
+}
+h1 {
+  font-size: clamp(56px, 7vw, 92px);
+  line-height: 1;
+  letter-spacing: -0.065em;
+  margin: 24px 0 17px;
+}
+span {
+  color: #ff692e;
+}
+p {
+  color: #62656b;
+  margin: 8px 0 18px;
+}
+.hero p {
+  color: #c5c9cf;
+  font-size: 17px;
+}
+.actions {
+  gap: 14px;
+  margin-top: 32px;
+}
+.actions a {
+  font-weight: 600;
+  font-size: 14px;
+  border: 1px solid #535558;
+  background: #212326;
+  padding: 11px 20px;
+  border-radius: 9px;
+}
+.actions a:first-child {
+  background: #ff7037;
+  color: #151515;
+  border-color: transparent;
+}
+.actions a:hover,
+button:hover {
+  filter: brightness(1.18);
+}
+.layout {
+  display: grid;
+  grid-template-columns: 23% 1fr;
+  gap: 6%;
+  margin: 56px 2%;
+}
+aside {
+  position: sticky;
+  top: 32px;
+  height: fit-content;
+  border-right: 1px solid #ddd;
+  padding-right: 12%;
+}
+aside small {
+  color: #777b80;
+  padding: 7px 12px 17px;
+}
+aside a {
+  display: block;
+  padding: 8px 12px;
+  font-size: 15px;
+  color: #585d64;
+  border-radius: 7px;
+}
+aside .active {
+  color: #c94009;
+  background: #fff0e8;
+  font-weight: 600;
+}
+article {
+  min-width: 0;
+  counter-reset: steps;
+}
+h2 {
+  margin: 0;
+  font-size: 34px;
+  line-height: 1.2;
+  letter-spacing: -1.3px;
+}
+h3 {
+  margin: 28px 0 6px;
+  gap: 12px;
+  font-size: 20px;
+  letter-spacing: -0.5px;
+}
+h3:before {
+  counter-increment: steps;
+  content: counter(steps);
+  font: 600 14px/28px monospace;
+  text-align: center;
+  width: 28px;
+  background: #ffdfcf;
+  color: #b43600;
+  border-radius: 50%;
+}
+section {
+  padding-bottom: 30px;
+  margin-bottom: 34px;
+  border-bottom: 1px solid #ddd;
+}
+pre {
+  position: relative;
+  margin: 16px 0 22px;
+  border-radius: 12px;
+  background: #191c21;
+  color: #f2f4f8;
+  padding: 18px 74px 18px 18px;
+  font: 14px/1.75 monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+button {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  border: 1px solid #43464c;
+  color: #eee;
+  background: #292d33;
+  padding: 7px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+p code,
+dt {
+  background: #eeefef;
+  color: #353940;
+  padding: 3px 6px;
+  border-radius: 5px;
+  overflow-wrap: anywhere;
+}
+dt {
+  width: fit-content;
+  font-family: monospace;
+}
+dd {
+  margin: 6px 0 20px;
+}
+@media (max-width: 1050px) {
+  .hero {
+    background-size: 100% auto;
+  }
+  .hero p {
+    max-width: 48%;
+  }
+  .hero br {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  nav > a:not(.brand, .github),
+  aside {
+    display: none;
+  }
+  .layout {
+    display: block;
+    margin-top: 36px;
+  }
+  .hero {
+    padding: 28px 20px 235px;
+    background-size: 680px auto;
+    background-position: right -36px bottom;
+    background-image:
+      linear-gradient(#131619, transparent 35%), url(banner.svg);
+  }
+  .hero p {
+    max-width: none;
+    font-size: 16px;
+  }
+  .actions a {
+    padding: 10px;
+    font-size: 12px;
+  }
+  .actions {
+    gap: 8px;
+  }
+  .hero small {
+    font-size: 10px;
+  }
+  nav {
+    height: 64px;
+  }
+  .hero {
+    margin-top: 18px;
+  }
+  h2 {
+    font-size: 29px;
+  }
+}
+figure {
+  margin: 24px 0;
+}
+figure img {
+  display: block;
+  width: 100%;
+  border-radius: 12px;
+}
+figcaption {
+  font-size: 14px;
+  color: #62656b;
+  margin-top: 8px;
+}
+.hero {
+  background-size: 100% auto;
+}
+@media (max-width: 760px) {
+  .hero {
+    background-size: 680px auto;
+  }
+}

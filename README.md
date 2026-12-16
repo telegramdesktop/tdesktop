@@ -1,3 +1,7 @@
+![Teleforge Desktop — native Rust messenger](guide/cover.png)
+
+**[Teleforge: Arch Linux runbook](TELEFORGE.md)** · [Installation website](guide/index.html) — native Rust desktop with personal Telegram sign-in via TDLib, local notes and a separate bot inbox. The upstream Desktop documentation follows.
+
 # [Telegram Desktop][telegram_desktop] – Official Messenger
 
 This is the complete source code and the build instructions for the official [Telegram][telegram] messenger desktop client, based on the [Telegram API][telegram_api] and the [MTProto][telegram_proto] secure protocol.

@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Teleforge Desktop · Arch Linux installation</title>
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="guide.js"></script>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <a class="brand" href="#top"><b>➤</b> Teleforge</a
+        ><a href="#install">Installation</a><a href="#usage">Sign in</a
+        ><a href="#architecture">Architecture</a
+        ><a
+          class="github"
+          href="https://github.com/Maksim645-cuber/tdesktopONRUST"
+          ><svg width="19" height="19" viewBox="0 0 16 16">
+            <path
+              fill="currentColor"
+              d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.49c-2.23.48-2.7-.95-2.7-.95-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.22 1.88.87 2.34.66.07-.52.28-.87.51-1.07-1.78-.2-3.65-.89-3.65-3.96 0-.87.31-1.59.82-2.15-.08-.2-.35-1.01.08-2.12 0 0 .67-.21 2.2.82a7.7 7.7 0 0 1 4 0c1.53-1.03 2.2-.82 2.2-.82.43 1.11.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.08-1.88 3.76-3.66 3.96.29.25.54.74.54 1.49v2.19c0 .21.15.46.55.38A8 8 0 0 0 8 0"
+            /></svg
+          >GitHub ↗</a
+        >
+      </nav>
+    </header>
+    <main id="top">
+      <div class="hero">
+        <small><i></i> ARCH LINUX &nbsp; / &nbsp; SETUP GUIDE</small>
+        <h1>Teleforge<span>.</span></h1>
+        <p>
+          A native Rust messenger for Arch Linux.<br />Sign in to Telegram with
+          your personal account.
+        </p>
+        <div class="actions">
+          <a href="#install">Get started &nbsp; ↓</a
+          ><a href="#architecture">View architecture</a>
+        </div>
+      </div>
+      <div class="layout">
+        <aside>
+          <small>ON THIS PAGE</small><a href="#install">Installation</a
+          ><a href="#build">Build &amp; strip</a
+          ><a href="#verify">Verify installation</a><a href="#usage">Sign in</a
+          ><a href="#architecture">Architecture</a
+          ><a href="#scope">Port coverage</a>
+        </aside>
+        <article>
+          <section id="install">
+            <h2>Installation</h2>
+            <p>
+              Run these commands in Bash on x86-64 Arch Linux. Start from a
+              working Wayland or X11 desktop. Teleforge is an unofficial client
+              for existing accounts.
+            </p>
+            <h3>Install dependencies</h3>
+            <p>
+              SDL2 and DejaVu Sans draw the window. The curl package supplies
+              libcurl.so for legacy Bot API support. Neither the curl executable
+              nor jq is invoked by Teleforge. CMake and Ninja build TDLib once.
+            </p>
+            <pre><code>sudo pacman -Syu --needed git rust gcc binutils cmake ninja gperf openssl zlib pkgconf sdl2-compat sdl2_ttf ttf-dejavu wayland libx11 libxkbcommon curl ca-certificates</code></pre>
+            <h3>Build Telegram’s TDLib 1.8.72</h3>
+            <p>
+              This is a substantial native build. The pinned official source
+              builds a shared library under your home directory, not a second
+              desktop client. Reduce parallelism to 1 on low-memory systems.
+              Skip this step if a compatible libtdjson.so is already installed
+              system-wide.
+            </p>
+            <pre><code>(
+  set -e
+  work=$(mktemp -d)
+  git -C &quot;$work&quot; init -q
+  git -C &quot;$work&quot; fetch --depth=1 https://github.com/tdlib/td.git ba53e6aefe05047ca11c476bfad519c5d580e7d5
+  git -C &quot;$work&quot; checkout --detach FETCH_HEAD
+  cmake -S &quot;$work&quot; -B &quot;$work/build&quot; -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release -DTD_INSTALL_STATIC_LIBRARIES=OFF \
+    -DCMAKE_INSTALL_PREFIX=&quot;$HOME/.local/opt/teleforge-tdlib&quot; \
+    -DCMAKE_INSTALL_LIBDIR=lib
+  cmake --build &quot;$work/build&quot; --target tdjson --parallel 2
+  cmake --install &quot;$work/build&quot;
+  test -f &quot;$HOME/.local/opt/teleforge-tdlib/lib/libtdjson.so&quot;
+  printf &#x27;Build directory (can now be removed): %s\n&#x27; &quot;$work&quot;
+)</code></pre>
+            <h3>Download Teleforge</h3>
+            <p>
+              Once the branch is published, use a sparse checkout to skip
+              upstream Desktop sources. If you have the Arena working tree,
+              start at its root instead.
+            </p>
+            <pre><code>git clone --depth 1 --filter=blob:none --sparse --branch arena/9b6856ae-tdesktoponrust https://github.com/Maksim645-cuber/tdesktopONRUST.git
+cd tdesktopONRUST
+git sparse-checkout set src guide</code></pre>
+          </section>
+          <section id="build">
+            <h2>Build &amp; strip</h2>
+            <p>
+              Cargo fetches the pinned Rust JSON dependency from GitHub. The
+              local TDLib binding links libtdjson.so. The build detects the
+              per-user installation above and embeds its library search path.
+              For another location set <code>TDLIB_LIB_DIR</code> to the
+              absolute library directory before building. Do not install a
+              binary linked to a user-writable library directory system-wide.
+            </p>
+            <pre><code>cargo test --locked &amp;&amp; cargo build --release --locked
+strip --strip-all target/release/teleforge
+ls -lh target/release/teleforge
+ldd target/release/teleforge</code></pre>
+            <p>
+              Release settings use size optimization, fat LTO, one codegen unit,
+              abort-on-panic and symbol stripping. The explicit strip is
+              optional. The executable requires its shared libraries; its file
+              size does not include them.
+            </p>
+          </section>
+          <section id="verify">
+            <h2>Verify installation</h2>
+            <p>
+              Check that ldd shows no missing libraries. These tests need no
+              phone number or token. They initialize TDLib, test the HTTPS
+              handle and Rust JSON parser, then draw one frame and close.
+            </p>
+            <pre><code>./target/release/teleforge check &amp;&amp; ./target/release/teleforge gui --smoke</code></pre>
+            <p>
+              Expected final line:
+              <code>OK: native window and message thread rendered</code>
+            </p>
+            <p>
+              The isolated tests also exercise the real TDLib phone prompt using
+              disposable test parameters and check notebook input and
+              persistence. They do not request a login code.
+            </p>
+            <pre><code>SDL_VIDEODRIVER=dummy cargo test --locked -- --ignored --test-threads=1</code></pre>
+            <p>
+              For display problems prefix the launch command with
+              <code>SDL_VIDEODRIVER=wayland</code> or
+              <code>SDL_VIDEODRIVER=x11</code>. For X11 fallback on Wayland
+              install <code>sudo pacman -S --needed xorg-xwayland</code>.
+            </p>
+          </section>
+          <section id="usage">
+            <h2>Sign in</h2>
+            <figure>
+              <img
+                src="login.png"
+                alt="Teleforge personal account phone-number prompt"
+              />
+              <figcaption>
+                The native sign-in window at TDLib’s phone-number step.
+              </figcaption>
+            </figure>
+            <h3>Register your Telegram application</h3>
+            <p>
+              Open
+              <a href="https://my.telegram.org/apps"
+                ><u>my.telegram.org/apps</u></a
+              >
+              and obtain your own application API ID and hash. These are not a
+              bot token, phone verification code or account password. Enter the
+              application values privately at these prompts each time you
+              launch. Do not paste credentials into chat or commit them to Git.
+            </p>
+            <pre><code>(
+  read -rp &#x27;Telegram API ID: &#x27; TELEGRAM_API_ID
+  read -rsp &#x27;Telegram API hash: &#x27; TELEGRAM_API_HASH; echo
+  export TELEGRAM_API_ID TELEGRAM_API_HASH
+  ./target/release/teleforge gui --account
+)</code></pre>
+            <h3>Verify your account</h3>
+            <p>
+              Enter your phone number including + and country code, without
+              spaces. Click Continue. Type the code Telegram sends to your
+              existing app or another delivery method. If requested, complete
+              email verification and enter your two-step verification password.
+              Codes and passwords are masked. The client waits for TDLib to
+              confirm authorization before displaying chats.
+            </p>
+            <h3>Read and send messages</h3>
+            <p>
+              Select a conversation to request recent history. Type a message,
+              then press Enter or click Send. Check the status bar for
+              connection and send errors. Pending is not proof of delivery. The
+              first live test should be a harmless message to your own Saved
+              Messages if it appears in the list.
+            </p>
+            <h3>Resume or log out</h3>
+            <p>
+              Closing the window preserves the TDLib session. Relaunch with the
+              same application credentials and Linux user. TDLib stores its
+              database under <code>~/.local/share/teleforge/session/</code> or
+              <code>$XDG_DATA_HOME/teleforge/session/</code>. The directory is
+              restricted to its owner (0700); no extra database passphrase is
+              configured. Protect the device and never share or commit this
+              directory.
+            </p>
+            <p>
+              Click Log out in the sidebar, then confirm Log out. Wait for
+              Session closed before exiting. This requests server logout and
+              resets the TDLib session, not the local notebooks. Restart to sign
+              in again. If the machine is lost, revoke its session from Telegram
+              Settings → Devices on another trusted device.
+            </p>
+            <h3>Other modes</h3>
+            <p>
+              Run <code>./target/release/teleforge</code> for local plaintext
+              notebooks. Sign in opens the personal flow when the API
+              environment variables are present. The separate
+              <code>gui --bot</code> mode and bot CLI commands use
+              <code>TELEGRAM_BOT_TOKEN</code>. Run
+              <code>./target/release/teleforge --help</code> to list commands.
+            </p>
+          </section>
+          <section id="architecture">
+            <h2>Architecture</h2>
+            <p>
+              <code>src/account.rs</code> handles TDLib authorization states,
+              incoming updates, recent history, outgoing message status and
+              session shutdown. <code>src/tdjson</code> is the Rust wrapper for
+              the official TDLib JSON C interface. TDLib handles MTProto,
+              account authentication and persistence. No custom cryptography is
+              used.
+            </p>
+            <p>
+              <code>src/desktop.rs</code> manages login, chat selection and
+              drafts. <code>src/sdl.rs</code> owns native resources. TDLib
+              workers perform account networking; the GUI polls their queue
+              without blocking. <code>src/transport.rs</code> links libcurl for
+              the separate Bot API. Rust parses JSON in process. No runtime
+              subprocesses are needed.
+            </p>
+          </section>
+          <section id="scope">
+            <h2>Port coverage</h2>
+            <h3>Implemented</h3>
+            <p>
+              Existing personal accounts, phone and code authentication,
+              optional email and password steps, session resume, confirmed
+              logout, up to 80 initial conversations and recent text history
+              (requests of up to 50 messages, 100 retained in memory per chat),
+              live updates, text sending, local notebooks and bot mode.
+            </p>
+            <h3>Limitations</h3>
+            <p>
+              No registration, QR or passkey login, premium purchase flow, full
+              history pagination, secret chats, media playback, calls or
+              notifications. The upstream C++ desktop tree is not linked. Live
+              authentication, delivery, session restoration and Arch graphics
+              still require verification on your machine.
+            </p>
+          </section>
+        </article>
+      </div>
+    </main>
+  </body>
+</html>
