@@ -5305,6 +5305,7 @@ void ApiWrap::sendMessage(
 						draftMonoforumPeerId);
 					if (failed
 						&& key
+						&& (!draftTopicRootId || history->isForum())
 						&& Data::DraftIsNull(history->draft(key))
 						&& Data::DraftIsNull(cloud)) {
 						const auto text = PreventInlineBotQuery(
