@@ -5317,6 +5317,12 @@ void ApiWrap::sendMessage(
 								text.entities),
 						};
 						draft.reply = action.replyTo;
+						const auto root = FullMsgId(peer->id, draftTopicRootId);
+						if (root
+							&& draft.reply.messageId == root
+							&& draft.reply.highlight().empty()) {
+							draft.reply.messageId = FullMsgId();
+						}
 						if (history->suggestDraftAllowed()) {
 							draft.suggest = action.options.suggest;
 						}
