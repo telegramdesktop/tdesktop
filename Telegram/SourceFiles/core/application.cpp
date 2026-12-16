@@ -630,7 +630,7 @@ void Application::ensureMediaView() {
 	// somewhere inside the media viewer creating code its geometry
 	// was broken / lost to some invalid values.
 	const auto window = _lastActivePrimaryWindow
-		? _lastActivePrimaryWindow->widget()
+		? _lastActivePrimaryWindow->widget().get()
 		: nullptr;
 	const auto current = window ? window->geometry() : QRect();
 #endif // Q_OS_WIN
