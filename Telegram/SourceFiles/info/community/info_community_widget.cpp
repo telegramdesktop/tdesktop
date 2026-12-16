@@ -26,6 +26,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_info.h"
 #include "styles/style_layers.h"
 
+#include <QtCore/QCoreApplication>
+
 namespace Info::Community {
 
 class InnerWidget final : public Ui::VerticalLayout {
@@ -190,6 +192,13 @@ Widget::Widget(
 		) | rpl::on_next([=](int h) {
 			setScrollTopSkip(h);
 		}, _pinnedToTop->lifetime());
+
+		_inner->events(
+		) | rpl::filter([](not_null<QEvent*> e) {
+			return (e->type() == QEvent::Wheel);
+		}) | rpl::on_next([=](not_null<QEvent*> e) {
+			QCoreApplication::sendEvent(scroll()->widget(), e);
+		}, _inner->lifetime());
 	}
 
 	if (_pinnedToTop
