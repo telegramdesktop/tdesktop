@@ -450,6 +450,58 @@ QString MessageSubItemLabel(MessageSubItem item) {
 	return {};
 }
 
+QString MessageSubItemIdentifier(MessageSubItem item) {
+	switch (item) {
+	case MessageSubItem::Seen: return u"seen"_q;
+	case MessageSubItem::Sender: return u"sender"_q;
+	case MessageSubItem::ViaBot: return u"via_bot"_q;
+	case MessageSubItem::Reply: return u"reply"_q;
+	case MessageSubItem::Forward: return u"forward"_q;
+	case MessageSubItem::MediaType: return u"media_type"_q;
+	case MessageSubItem::Download: return u"download"_q;
+	case MessageSubItem::Played: return u"played"_q;
+	case MessageSubItem::Artist: return u"artist"_q;
+	case MessageSubItem::Title: return u"title"_q;
+	case MessageSubItem::Filename: return u"filename"_q;
+	case MessageSubItem::Duration: return u"duration"_q;
+	case MessageSubItem::Dimensions: return u"dimensions"_q;
+	case MessageSubItem::FileSize: return u"file_size"_q;
+	case MessageSubItem::Message: return u"message"_q;
+	case MessageSubItem::Delivery: return u"delivery"_q;
+	case MessageSubItem::Edited: return u"edited"_q;
+	case MessageSubItem::Time: return u"time"_q;
+	case MessageSubItem::Reactions: return u"reactions"_q;
+	case MessageSubItem::Views: return u"views"_q;
+	case MessageSubItem::Signature: return u"signature"_q;
+	case MessageSubItem::Pinned: return u"pinned"_q;
+	case MessageSubItem::WebSite: return u"website"_q;
+	case MessageSubItem::WebTitle: return u"web_title"_q;
+	case MessageSubItem::WebDescription: return u"web_description"_q;
+	case MessageSubItem::PollQuestion: return u"poll_question"_q;
+	case MessageSubItem::PollOptions: return u"poll_options"_q;
+	case MessageSubItem::PollStatus: return u"poll_status"_q;
+	case MessageSubItem::ContactName: return u"contact_name"_q;
+	case MessageSubItem::ContactPhone: return u"contact_phone"_q;
+	case MessageSubItem::Location: return u"location"_q;
+	case MessageSubItem::StickerEmoji: return u"sticker_emoji"_q;
+	case MessageSubItem::GameTitle: return u"game_title"_q;
+	case MessageSubItem::GameDescription: return u"game_description"_q;
+	case MessageSubItem::InvoiceTitle: return u"invoice_title"_q;
+	case MessageSubItem::InvoiceAmount: return u"invoice_amount"_q;
+	case MessageSubItem::Spoiler: return u"spoiler"_q;
+	case MessageSubItem::Dice: return u"dice"_q;
+	case MessageSubItem::Giveaway: return u"giveaway"_q;
+	case MessageSubItem::TodoTitle: return u"todo_title"_q;
+	case MessageSubItem::TodoItems: return u"todo_items"_q;
+	case MessageSubItem::Factcheck: return u"factcheck"_q;
+	case MessageSubItem::ForwardDate: return u"forward_date"_q;
+	case MessageSubItem::ForwardAuthor: return u"forward_author"_q;
+	case MessageSubItem::PaidReactions: return u"paid_reactions"_q;
+	case MessageSubItem::Count: break;
+	}
+	return {};
+}
+
 QString MessageSubItemValue(
 		not_null<const Element*> view,
 		not_null<History*> history,

@@ -303,6 +303,36 @@ QString SubItemLabel(SubItem item) {
 	return {};
 }
 
+QString SubItemIdentifier(SubItem item) {
+	switch (item) {
+	case SubItem::Type: return u"type"_q;
+	case SubItem::Name: return u"name"_q;
+	case SubItem::Warning: return u"warning"_q;
+	case SubItem::Premium: return u"premium"_q;
+	case SubItem::Verified: return u"verified"_q;
+	case SubItem::Activity: return u"activity"_q;
+	case SubItem::Muted: return u"muted"_q;
+	case SubItem::Pinned: return u"pinned"_q;
+	case SubItem::Draft: return u"draft"_q;
+	case SubItem::Unread: return u"unread"_q;
+	case SubItem::Mention: return u"mention"_q;
+	case SubItem::Sender: return u"sender"_q;
+	case SubItem::Message: return u"message"_q;
+	case SubItem::Delivery: return u"delivery"_q;
+	case SubItem::Reactions: return u"reactions"_q;
+	case SubItem::Time: return u"time"_q;
+	case SubItem::Sponsored: return u"sponsored"_q;
+	case SubItem::Stories: return u"stories"_q;
+	case SubItem::Autodelete: return u"autodelete"_q;
+	case SubItem::Subscription: return u"subscription"_q;
+	case SubItem::Closed: return u"closed"_q;
+	case SubItem::Forward: return u"forward"_q;
+	case SubItem::Folders: return u"folders"_q;
+	case SubItem::Count: break;
+	}
+	return {};
+}
+
 QString SubItemValue(
 		not_null<const Row*> row,
 		FilterId filterId,

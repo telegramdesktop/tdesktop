@@ -52,6 +52,7 @@ enum class SubItem : int {
 [[nodiscard]] QString CollapsedRowAccessibilityName(
 	not_null<Data::Folder*> folder);
 [[nodiscard]] QString SubItemLabel(SubItem item);
+[[nodiscard]] QString SubItemIdentifier(SubItem item);
 [[nodiscard]] QString SubItemValue(
 	not_null<const Row*> row,
 	FilterId filterId,
