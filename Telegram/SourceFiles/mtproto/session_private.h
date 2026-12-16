@@ -88,6 +88,7 @@ private:
 
 	void retryByTimer();
 	void resetRetryTimeout();
+	void cancelRetryTimer();
 	void waitConnectedFailed();
 	void waitReceivedFailed();
 	void waitBetterFailed();
