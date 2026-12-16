@@ -235,8 +235,10 @@ void UsernamesList::load() {
 		_peer
 	) | rpl::on_next([=](const Data::Usernames &usernames) {
 		if (usernames.empty()) {
+			_reorder = nullptr;
+			_rows.clear();
 			_container = nullptr;
-			resize(0, 0);
+			resize(width(), 0);
 		} else {
 			rebuild(usernames);
 		}
