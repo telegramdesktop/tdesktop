@@ -18,7 +18,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_drafts.h"
 #include "dialogs/dialogs_key.h"
 #include "history/view/controls/compose_controls_common.h"
-#include "history/view/controls/history_view_bot_menu_button.h"
 #include "history/view/controls/history_view_compose_draft_writer.h"
 #include "ui/effects/animations.h"
 #include "ui/widgets/fields/input_field.h"
@@ -50,7 +49,6 @@ class FieldAutocomplete;
 } // namespace ChatHelpers
 
 namespace Data {
-struct MessagePosition;
 struct Draft;
 struct ComposeStash;
 struct LocalDraftAddition;
@@ -127,6 +125,7 @@ class StashHintManager;
 
 namespace HistoryView {
 
+class BotMenuButton;
 class FieldHeader;
 
 enum class ComposeControlsMode {
