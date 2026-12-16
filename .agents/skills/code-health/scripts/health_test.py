@@ -355,6 +355,9 @@ class CheckTests(unittest.TestCase):
     WITHOUT_DEFAULTS = ('Fn<void()> done', 'QSize size')
     TEST_APP = 'Telegram/SourceFiles/tests/test_app.cpp'
     APP_HEADER = 'Telegram/SourceFiles/app/app.h'
+    LOW_SOURCE = 'Telegram/SourceFiles/low/low.cpp'
+    LOW_CROSSING = (f'{LOW_SOURCE}:1: includes {APP_HEADER} of target Telegram, '
+                    'which td_low does not link')
 
     def setUp(self):
         self.repo = Repo(fixture())
@@ -363,6 +366,13 @@ class CheckTests(unittest.TestCase):
     def run_check(self, strict=False):
         tree = sources.from_worktree(self.repo.root)
         return review.check(tree, 'HEAD', False, strict)
+
+    def run_staged_check(self):
+        result = subprocess.run(
+            [sys.executable, health.__file__, '--repo', str(self.repo.root),
+             'check', '--staged'],
+            capture_output=True, text=True)
+        return result.returncode, result.stderr, result.stdout
 
     def test_clean_change(self):
         self.repo.write({'Telegram/SourceFiles/app/app.cpp': APP + '\n'})
@@ -375,35 +385,40 @@ class CheckTests(unittest.TestCase):
         self.assertIn('does not link', errors[0])
 
     def test_staged_check_reads_cmake_from_index(self):
-        low = 'Telegram/SourceFiles/low/low.cpp'
+        low = self.LOW_SOURCE
         cmake = 'Telegram/CMakeLists.txt'
         linked = CMAKE.replace('(td_low PUBLIC desktop-app::lib_base)',
                                '(td_low PUBLIC desktop-app::lib_base Telegram)')
         self.assertNotEqual(linked, CMAKE)
-        crossing = (f'## Errors\n\n- {low}:1: includes {self.APP_HEADER} of target '
-                    'Telegram, which td_low does not link.\n\n')
-
-        def check():
-            result = subprocess.run(
-                [sys.executable, health.__file__, '--repo', str(self.repo.root),
-                 'check', '--staged'],
-                capture_output=True, text=True)
-            return result.returncode, result.stderr, result.stdout
-
+        crossing = f'## Errors\n\n- {self.LOW_CROSSING}.\n\n'
         self.repo.write({low: '#include "app/app.h"\n' + LOW})
         self.repo.git('add', low)
         self.repo.write({cmake: linked})
         with self.subTest('link only in the working tree'):
-            self.assertEqual(check(), (1, '', crossing))
+            self.assertEqual(self.run_staged_check(), (1, '', crossing))
         self.repo.git('add', cmake)
         self.repo.write({cmake: CMAKE})
         with self.subTest('link staged'):
-            self.assertEqual(check(), (0, '', 'Code health check: clean.\n'))
+            self.assertEqual(self.run_staged_check(), (0, '', 'Code health check: clean.\n'))
         self.repo.git('reset', '-q', '--', cmake)
         self.repo.write({'Telegram/cmake/td_low_links.cmake':
                          'target_link_libraries(td_low PRIVATE Telegram)\n'})
         with self.subTest('link in a file outside the index'):
-            self.assertEqual(check(), (1, '', crossing))
+            self.assertEqual(self.run_staged_check(), (1, '', crossing))
+
+    def test_staged_check_counts_existing_crossings_from_index(self):
+        header = 'Telegram/SourceFiles/low/low.h'
+        include = '#include "app/app.h"\n'
+        self.repo.write({self.LOW_SOURCE: include + LOW})
+        self.repo.git('add', self.LOW_SOURCE)
+        self.repo.write({header: include + fixture()[header]})
+        with self.subTest('include only in the working tree'):
+            self.assertEqual(self.run_staged_check(),
+                             (1, '', f'## Errors\n\n- {self.LOW_CROSSING}.\n\n'))
+        self.repo.git('commit', '-qm', 'Existing crossing.', '--', header)
+        with self.subTest('include committed at the base'):
+            warning = f'{self.LOW_CROSSING} (1 such includes already exist).'
+            self.assertEqual(self.run_staged_check(), (0, '', f'## Warnings\n\n- {warning}\n\n'))
 
     def test_oversized_file_may_not_grow(self):
         big = 'Telegram/SourceFiles/app/app.cpp'

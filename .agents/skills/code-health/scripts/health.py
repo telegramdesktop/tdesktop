@@ -345,8 +345,7 @@ def command_check(args):
                     tree.repo, 'show', f':{path}').decode('utf-8', 'replace')
 
         def overlaid(path):
-            return (cmake_model.cmake_path(path) and sources.wanted(path)
-                    and not path.startswith(sources.LIB_PREFIX))
+            return sources.wanted(path) and not path.startswith(sources.LIB_PREFIX)
 
         listing = sources.git(
             tree.repo, 'ls-files', '--stage', '-z', '--', 'Telegram')
