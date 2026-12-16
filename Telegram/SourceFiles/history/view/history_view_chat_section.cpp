@@ -3313,8 +3313,6 @@ bool ChatWidget::toggleChooseChatTheme(
 			if (Ui::InFocusChain(this)) {
 				setInnerFocus();
 			}
-			updateControlsVisibility();
-			updateControlsGeometry();
 		}
 		return true;
 	} else if (!show.value_or(true)) {
