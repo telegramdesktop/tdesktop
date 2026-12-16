@@ -25,6 +25,7 @@ namespace Storage::details::SecretChatMasterFile {
 		const QString &basePath,
 		const QByteArray &element,
 		const QByteArray &secret);
+[[nodiscard]] QByteArray ReadCreationMarkerElement(const QString &basePath);
 [[nodiscard]] bool CreationWasInterrupted(
 		const QString &basePath,
 		const QByteArray &element,
@@ -32,3 +33,4 @@ namespace Storage::details::SecretChatMasterFile {
 [[nodiscard]] bool RemoveCreationMarker(const QString &basePath);
 
 } // namespace Storage::details::SecretChatMasterFile
+

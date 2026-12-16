@@ -23,6 +23,11 @@ inline constexpr auto kKeystoreSecretSize = int64(32);
 [[nodiscard]] std::unique_ptr<SecretChatKeystore> CreateOsKeystore(
 	const QString &basePath);
 
+[[nodiscard]] bool RemoveSecretChatKeystoreElements(
+	const QString &basePath,
+	const std::vector<QByteArray> &elements);
+
 [[nodiscard]] bool RemoveSecretChatKeystoreElement(const QString &basePath);
 
 } // namespace Storage::details
+

@@ -74,10 +74,13 @@ QByteArray ReadMasterBytes(const QString &path) {
 	return basePath + u"scmkc"_q;
 }
 
+constexpr char kCreationMarkerPrefix[] = "tprivate scmk creating ";
+constexpr auto kCreationMarkerMacSize = 32;
+
 [[nodiscard]] QByteArray CreationMarker(
 		const QByteArray &element,
 		const QByteArray &secret) {
-	const auto data = QByteArray("tprivate scmk creating ") + element;
+	const auto data = QByteArray(kCreationMarkerPrefix) + element;
 	const auto mac = openssl::HmacSha256(
 		bytes::const_span(
 			reinterpret_cast<const bytes::type*>(secret.constData()),
@@ -88,6 +91,18 @@ QByteArray ReadMasterBytes(const QString &path) {
 	auto marker = data;
 	marker.append(reinterpret_cast<const char*>(mac.data()), mac.size());
 	return marker;
+}
+
+QByteArray ReadCreationMarkerElement(const QString &basePath) {
+	const auto data = ReadMasterBytes(CreationMarkerName(basePath));
+	constexpr auto kPrefixSize = int(sizeof(kCreationMarkerPrefix)) - 1;
+	if (data.size() <= kPrefixSize + kCreationMarkerMacSize
+		|| !data.startsWith(kCreationMarkerPrefix)) {
+		return {};
+	}
+	return data.mid(
+		kPrefixSize,
+		data.size() - kPrefixSize - kCreationMarkerMacSize);
 }
 
 [[nodiscard]] bool WriteCreationMarker(

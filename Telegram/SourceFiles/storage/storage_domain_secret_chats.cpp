@@ -44,6 +44,8 @@ bool Domain::eraseSecretChatStores() {
 		} else if (!folder.isDir() || !dir.isReadable()) {
 			return false;
 		}
+		const auto keystoreElements = details::ReadSecretChatKeystoreElements(
+			path);
 		if (!SecretChatFolderSafe(path)
 			|| !details::RemoveSecretChatMasterFiles(path)) {
 			return false;
@@ -109,7 +111,9 @@ bool Domain::eraseSecretChatStores() {
 		if (!SecretChatFolderSafe(path)) {
 			return false;
 		}
-		if (!details::RemoveSecretChatKeystoreElement(path)) {
+		if (!details::RemoveSecretChatKeystoreElements(
+				path,
+				keystoreElements)) {
 			return false;
 		}
 	}

@@ -901,8 +901,9 @@ void Account::reset() {
 	_secretChatDeletions = {};
 	_secretChatPendingHidden.clear();
 	_prefs.erase(QByteArray("secret-chats-database"));
+	const auto keystoreElements = ReadSecretChatKeystoreElements(_basePath);
 	if (RemoveSecretChatMasterFiles(_basePath)) {
-		if (!RemoveSecretChatKeystoreElement(_basePath)) {
+		if (!RemoveSecretChatKeystoreElements(_basePath, keystoreElements)) {
 			LOG(("SecretChats Error: OS keystore element stays "
 				"until the next reset."));
 		}

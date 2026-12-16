@@ -34,7 +34,9 @@ public:
 
 };
 
-[[nodiscard]] QByteArray SecretChatKeystoreElement(const QString &basePath);
+
+[[nodiscard]] std::vector<QByteArray> ReadSecretChatKeystoreElements(
+	const QString &basePath);
 
 [[nodiscard]] bool RemoveSecretChatMasterFiles(const QString &basePath);
 

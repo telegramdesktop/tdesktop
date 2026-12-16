@@ -29,13 +29,6 @@ using namespace SecretChatMasterFile;
 		value.size());
 }
 
-[[nodiscard]] QByteArray Sha256(const QByteArray &data) {
-	const auto hash = openssl::Sha256(ConstSpan(data));
-	return QByteArray(
-		reinterpret_cast<const char*>(hash.data()),
-		hash.size());
-}
-
 [[nodiscard]] QByteArray HmacSha256(
 		const QByteArray &key,
 		const QByteArray &data) {
@@ -79,10 +72,12 @@ using namespace SecretChatMasterFile;
 }
 
 constexpr auto kKeySize = 32;
-constexpr char kRecordPrefix[] = "TSCM\x05";
+constexpr auto kElementIdSize = 8;
+constexpr char kElementPrefix[] = "scmk-";
+constexpr char kRecordPrefix[] = "TSCM\x01";
 constexpr auto kTypeOffset = int(sizeof(kRecordPrefix)) - 1;
 constexpr auto kHeaderSize = kTypeOffset + 1;
-constexpr auto kRecordSize = kHeaderSize + 2 * kKeySize;
+constexpr auto kRecordSize = kHeaderSize + kElementIdSize + 2 * kKeySize;
 constexpr auto kProfile = char(1);
 constexpr auto kSystem = char(2);
 
@@ -90,10 +85,33 @@ constexpr auto kSystem = char(2);
 	return basePath + u"scmkg"_q;
 }
 
+[[nodiscard]] QByteArray FormatKeystoreElement(const QByteArray &id) {
+	return QByteArray(kElementPrefix) + id.toHex();
+}
+
+[[nodiscard]] QByteArray ParseElementId(const QByteArray &element) {
+	constexpr auto kPrefixSize = int(sizeof(kElementPrefix)) - 1;
+	if (!element.startsWith(kElementPrefix)
+		|| element.size() != kPrefixSize + kElementIdSize * 2) {
+		return {};
+	}
+	const auto id = QByteArray::fromHex(element.mid(kPrefixSize));
+	return (id.size() == kElementIdSize
+		&& FormatKeystoreElement(id) == element)
+		? id
+		: QByteArray();
+}
+
 [[nodiscard]] char RecordType(const QByteArray &record) {
 	return (record.size() == kRecordSize && record.startsWith(kRecordPrefix))
-		? record[kTypeOffset]
-		: char(0);
+		? record[kTypeOffset] : char(0);
+}
+
+[[nodiscard]] QByteArray RecordElement(const QByteArray &record) {
+	if (RecordType(record)) {
+		return FormatKeystoreElement(record.mid(kHeaderSize, kElementIdSize));
+	}
+	return {};
 }
 
 [[nodiscard]] QByteArray ProtectionKey(
@@ -123,8 +141,27 @@ constexpr auto kSystem = char(2);
 
 } // namespace
 
-QByteArray SecretChatKeystoreElement(const QString &basePath) {
-	return "scmk-" + Sha256(basePath.toUtf8()).left(8).toHex();
+std::vector<QByteArray> ReadSecretChatKeystoreElements(
+		const QString &basePath) {
+	auto elements = std::vector<QByteArray>();
+	const auto add = [&](const QByteArray &element) {
+		if (!element.isEmpty()
+			&& ranges::find(elements, element) == end(elements)) {
+			elements.push_back(element);
+		}
+	};
+	for (const auto mirror : { false, true }) {
+		const auto record = ReadMasterBytes(MasterFileName(basePath, mirror));
+		const auto type = RecordType(record);
+		if (type == kSystem) {
+			add(RecordElement(record));
+		}
+	}
+	if (const auto pending = ReadCreationMarkerElement(basePath);
+		!ParseElementId(pending).isEmpty()) {
+		add(pending);
+	}
+	return elements;
 }
 
 bool RemoveSecretChatMasterFiles(const QString &basePath) {
@@ -237,7 +274,20 @@ QByteArray SecretChatMasterKey::subkey(const QByteArray &identity) const {
 bool SecretChatMasterKey::create(
 		const QByteArray &profileSecret,
 		bool system) {
-	const auto element = SecretChatKeystoreElement(_basePath);
+	auto id = QByteArray();
+	auto element = QByteArray();
+	if (system) {
+		const auto pending = ReadCreationMarkerElement(_basePath);
+		const auto parsed = ParseElementId(pending);
+		if (!parsed.isEmpty()) {
+			id = parsed;
+			element = pending;
+		}
+	}
+	if (id.isEmpty()) {
+		id = RandomBytes(kElementIdSize);
+		element = FormatKeystoreElement(id);
+	}
 	auto osSecret = QByteArray();
 	const auto wipe = gsl::finally([&] {
 		SecretChats::WipeAndClear(osSecret);
@@ -277,6 +327,7 @@ bool SecretChatMasterKey::create(
 	}
 	auto record = QByteArray(kRecordPrefix);
 	record.append(system ? kSystem : kProfile);
+	record.append(id);
 	record.append(RandomBytes(kKeySize));
 	auto key = MasterKey(profileSecret, osSecret, element, record);
 	const auto wipeKey = gsl::finally([&] {
@@ -304,15 +355,17 @@ QByteArray SecretChatMasterKey::open(
 		const QByteArray &profileSecret,
 		const QByteArray &osSecret) const {
 	const auto type = RecordType(record);
-	if (type != kProfile
-		&& (type != kSystem || osSecret.size() != kKeySize)) {
+	const auto element = RecordElement(record);
+	if (element.isEmpty()
+		|| (type != kProfile
+			&& (type != kSystem || osSecret.size() != kKeySize))) {
 		return {};
 	}
 	auto key = MasterKey(
 		profileSecret,
 		(type == kSystem) ? osSecret : QByteArray(),
-		SecretChatKeystoreElement(_basePath),
-		record.left(kHeaderSize + kKeySize));
+		element,
+		record.left(record.size() - kKeySize));
 	if (!EqualBytes(record.right(kKeySize), MasterTag(key))
 		|| !EqualBytes(anchor, MasterAnchor(key))) {
 		SecretChats::WipeAndClear(key);
@@ -339,41 +392,57 @@ bool SecretChatMasterKey::loadOrCreate(const QByteArray &profileSecret) {
 	if (anchor.size() != kKeySize) {
 		return false;
 	}
-	const auto element = SecretChatKeystoreElement(_basePath);
 	const auto first = ReadMasterBytes(main);
 	const auto second = ReadMasterBytes(mirror);
+	const auto firstElement = RecordElement(first);
+	const auto secondElement = RecordElement(second);
 	auto osSecret = QByteArray();
+	auto loadedElement = QByteArray();
 	const auto wipe = gsl::finally([&] {
 		SecretChats::WipeAndClear(osSecret);
 	});
-	if (_keystore
-		&& (RecordType(first) == kSystem || RecordType(second) == kSystem)) {
-		auto loaded = _keystore->loadOrCreate(element);
-		if (loaded) {
+	const auto loadOsSecret = [&](
+			const QByteArray &record,
+			const QByteArray &element) {
+		if (!_keystore
+			|| RecordType(record) != kSystem
+			|| element.isEmpty()) {
+			return;
+		}
+		if (loadedElement == element) {
+			return;
+		}
+		SecretChats::WipeAndClear(osSecret);
+		loadedElement = element;
+		if (auto loaded = _keystore->loadOrCreate(element)) {
 			osSecret = std::move(*loaded);
 		}
-	}
+	};
+	loadOsSecret(first, firstElement);
 	auto key = open(first, anchor, profileSecret, osSecret);
 	const auto wipeKey = gsl::finally([&] {
 		SecretChats::WipeAndClear(key);
 	});
 	const auto restore = key.isEmpty();
 	if (restore && first != second) {
+		loadOsSecret(second, secondElement);
 		key = open(second, anchor, profileSecret, osSecret);
 	}
 	if (key.isEmpty()) {
 		if (!_requireExisting
 			&& !QFile::exists(main)
 			&& RecordType(second) == kSystem
+			&& !secondElement.isEmpty()
 			&& osSecret.isEmpty()
 			&& _keystore
 			&& !_keystore->allowsLocalKey()
-			&& _keystore->confirmsAbsent(element)) {
+			&& _keystore->confirmsAbsent(secondElement)) {
 			return RemoveSecretChatMasterFiles(_basePath)
 				&& create(profileSecret, true);
 		}
 		return false;
 	}
+
 	const auto &valid = restore ? second : first;
 	if (first != second && !WriteMasterFile(restore ? main : mirror, valid)) {
 		return false;

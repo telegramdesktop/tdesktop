@@ -17,14 +17,31 @@ QByteArray GenerateKeystoreSecret() {
 	return random;
 }
 
-[[nodiscard]] bool RemoveSecretChatKeystoreElement(const QString &basePath) {
+[[nodiscard]] bool RemoveSecretChatKeystoreElements(
+		const QString &basePath,
+		const std::vector<QByteArray> &elements) {
+	if (elements.empty()) {
+		return true;
+	}
 	const auto keystore = CreateOsKeystore(basePath);
 	if (!keystore) {
 		return true;
 	}
-	const auto element = SecretChatKeystoreElement(basePath);
-	return keystore->remove(element)
-		&& keystore->confirmsAbsent(element);
+	auto removed = true;
+	for (const auto &element : elements) {
+		if (!keystore->remove(element)
+			|| !keystore->confirmsAbsent(element)) {
+			removed = false;
+		}
+	}
+	return removed;
+}
+
+[[nodiscard]] bool RemoveSecretChatKeystoreElement(const QString &basePath) {
+	return RemoveSecretChatKeystoreElements(
+		basePath,
+		ReadSecretChatKeystoreElements(basePath));
 }
 
 } // namespace Storage::details
+
