@@ -4,6 +4,6 @@
 
 namespace Storage {
 
-[[nodiscard]] bool SecretChatFolderSafe(const QString &path);
+[[nodiscard]] bool RemoveSecretChatStoreFiles(const QString &path);
 
 } // namespace Storage

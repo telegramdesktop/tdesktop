@@ -965,7 +965,6 @@ bool Domain::finishResetFromScratch() {
 	if (!eraseSecretChatStores()) {
 		LOG(("SecretChats Error: could not clear the discarded "
 			"account stores."));
-		return false;
 	}
 	if (!removeWalletKeyring()) {
 		LOG(("Wallet Error: could not remove the discarded device keyring."));
