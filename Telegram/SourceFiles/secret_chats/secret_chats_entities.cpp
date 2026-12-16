@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "secret_chats/secret_chats_entities.h"
 
+#include "base/flat_map.h"
+#include "base/flat_set.h"
 #include "data/stickers/data_custom_emoji.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
@@ -15,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/basic_click_handlers.h"
 
 #include <limits>
+#include <compare>
 
 namespace SecretChats {
 namespace {
@@ -23,6 +26,37 @@ constexpr auto kNewEntitiesLayer = 101;
 constexpr auto kSpoilerAndCustomEmojiLayer = 144;
 constexpr auto kMaxInboundEntities = 1000;
 constexpr auto kMaxInboundCustomEmoji = 100;
+constexpr auto kMaxInboundPre = 100;
+
+struct InboundEntityKey {
+	EntityType type = EntityType::Invalid;
+	int offset = 0;
+	int length = 0;
+
+	friend auto operator<=>(
+		const InboundEntityKey &,
+		const InboundEntityKey &) = default;
+};
+
+[[nodiscard]] bool IsBlockEntity(EntityType type) {
+	return (type == EntityType::Pre) || (type == EntityType::Blockquote);
+}
+
+[[nodiscard]] bool TryClaimBlockRange(
+		base::flat_map<int, int> &blocks,
+		int offset,
+		int length) {
+	const auto end = offset + length;
+	const auto next = blocks.upper_bound(offset);
+	if (next != blocks.end() && next->first < end) {
+		return false;
+	}
+	if (next != blocks.begin() && std::prev(next)->second > offset) {
+		return false;
+	}
+	blocks.emplace(offset, end);
+	return true;
+}
 
 [[nodiscard]] bool IsFormattingEntity(const EntityInText &entity) {
 	switch (entity.type()) {
@@ -201,7 +235,10 @@ namespace {
 	result.reserve(inboundText
 		? std::min<qsizetype>(entities.size(), kMaxInboundEntities)
 		: entities.size());
+	auto seen = base::flat_set<InboundEntityKey>();
+	auto blocks = base::flat_map<int, int>();
 	auto customEmoji = 0;
+	auto pre = 0;
 	for (const auto &entity : entities) {
 		const auto before = result.size();
 		entity.match([&](
@@ -358,8 +395,27 @@ namespace {
 			result.pop_back();
 			continue;
 		}
+		if (added.type() == EntityType::Pre && pre >= kMaxInboundPre) {
+			result.pop_back();
+			continue;
+		}
+		if (IsBlockEntity(added.type())) {
+			if (!TryClaimBlockRange(blocks, added.offset(), added.length())) {
+				result.pop_back();
+				continue;
+			}
+		} else if (!seen.emplace(InboundEntityKey{
+			.type = added.type(),
+			.offset = added.offset(),
+			.length = added.length(),
+		}).second) {
+			result.pop_back();
+			continue;
+		}
 		if (added.type() == EntityType::CustomEmoji) {
 			++customEmoji;
+		} else if (added.type() == EntityType::Pre) {
+			++pre;
 		}
 		if (result.size() >= kMaxInboundEntities) {
 			break;
