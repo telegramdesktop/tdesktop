@@ -4149,21 +4149,6 @@ FullMsgId ApiWrap::forwardMessages(
 
 	auto &histories = _session->data().histories();
 
-	for (auto i = begin(draft.items); i != end(draft.items);) {
-		const auto item = *i;
-		if (item->isSavedMusicItem()) {
-			SendExistingDocument(MessageToSend(action), item->media()->document());
-			i = draft.items.erase(i);
-		} else {
-			++i;
-		}
-	}
-	if (draft.items.empty()) {
-		if (successCallback) {
-			successCallback();
-		}
-		return {};
-	}
 	draft.options = HistoryView::Controls::NormalizeForwardOptions(
 		_session,
 		draft.items,
@@ -4374,6 +4359,23 @@ FullMsgId ApiWrap::forwardMessages(
 	ids.reserve(count);
 	randomIds.reserve(count);
 	for (const auto &range : collected) {
+		if (const auto item = range.items.front(); item->isSavedMusicItem()) {
+			if (shared) {
+				++shared->requestsLeft;
+			}
+			Api::ForwardSavedMusic(
+				action,
+				item,
+				[=](bool success) {
+					if (success && shared && !--shared->requestsLeft) {
+						shared->callback();
+					}
+				});
+			action.options.starsApproved -= std::min(
+				action.options.starsApproved,
+				peer->starsPerMessageChecked());
+			continue;
+		}
 		fromEphemeral = range.fromEphemeral;
 		for (const auto &item : range.items) {
 			const auto randomId = base::RandomValue<uint64>();

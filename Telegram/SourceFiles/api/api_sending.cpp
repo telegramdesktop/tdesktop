@@ -23,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_file_origin.h"
 #include "data/data_forum.h"
 #include "data/data_histories.h"
+#include "data/data_media_types.h"
 #include "data/data_photo.h"
 #include "data/data_session.h"
 #include "data/data_user.h" // UserData::name
@@ -422,17 +423,16 @@ struct MusicSelectionState {
 }
 
 void SendMusicSelectionBatch(
-		SendAction &action,
+		const SendAction &action,
 		std::vector<MusicSelectionItem> items,
 		TextWithEntities caption,
-		Fn<void()> done) {
+		Fn<void(bool, int)> done) {
 	Expects(!items.empty());
 
 	const auto history = action.history;
 	const auto peer = history->peer;
 	const auto session = &history->session();
 	const auto api = &session->api();
-	const auto actionPtr = &action;
 	const auto multi = (items.size() > 1);
 	const auto groupId = multi ? base::RandomValue<uint64>() : uint64(0);
 
@@ -506,7 +506,7 @@ void SendMusicSelectionBatch(
 			api->sendMessageFail(error, peer, item.randomId, item.localId);
 		}
 		if (done) {
-			done();
+			done(false, 0);
 		}
 	};
 
@@ -533,7 +533,7 @@ void SendMusicSelectionBatch(
 					item.item,
 					action.options.mediaSpoiler))) {
 			if (done) {
-				done();
+				done(true, 0);
 			}
 			return;
 		}
@@ -542,6 +542,11 @@ void SendMusicSelectionBatch(
 	const auto performRequest = [=](const auto &repeatRequest, bool refreshed)
 			-> void {
 		const auto sendAs = action.options.sendAs;
+		const auto sent = [=](const MTPUpdates &, const MTP::Response &) {
+			if (done) {
+				done(true, batchStarsPaid);
+			}
+		};
 		const auto retryOrFail = [=](
 				const MTP::Error &error,
 				const MTP::Response &response) {
@@ -639,13 +644,9 @@ void SendMusicSelectionBatch(
 					Data::ShortcutIdToMTP(session, action.options.shortcutId),
 					MTP_long(action.options.effectId),
 					MTP_long(batchStarsPaid),
-					SuggestToMTP(action.options.suggest)
-				), [=](const MTPUpdates &result, const MTP::Response &response) {
-				actionPtr->options.starsApproved -= batchStarsPaid;
-				if (done) {
-					done();
-				}
-			}, retryOrFail);
+					SuggestToMTP(action.options.suggest)),
+				sent,
+				retryOrFail);
 			return;
 		}
 
@@ -691,13 +692,9 @@ void SendMusicSelectionBatch(
 				(sendAs ? sendAs->input() : MTP_inputPeerEmpty()),
 				Data::ShortcutIdToMTP(session, action.options.shortcutId),
 				MTP_long(action.options.effectId),
-				MTP_long(batchStarsPaid)
-			), [=](const MTPUpdates &result, const MTP::Response &response) {
-			actionPtr->options.starsApproved -= batchStarsPaid;
-			if (done) {
-				done();
-			}
-		}, retryOrFail);
+				MTP_long(batchStarsPaid)),
+			sent,
+			retryOrFail);
 	};
 	performRequest(performRequest, false);
 }
@@ -740,6 +737,28 @@ void SendExistingDocument(
 	if (document->sticker()) {
 		document->owner().stickers().incrementSticker(document);
 	}
+}
+
+void ForwardSavedMusic(
+		SendAction action,
+		not_null<HistoryItem*> item,
+		Fn<void(bool)> done) {
+	Expects(item->isSavedMusicItem());
+
+	const auto music = MusicSelectionItem{
+		.document = item->media()->document(),
+		.origin = item->fullId(),
+	};
+	const auto api = &action.history->session().api();
+	action.clearDraft = false;
+	action.generateLocal = true;
+	api->sendAction(action);
+	SendMusicSelectionBatch(
+		action,
+		{ music },
+		{},
+		[=](bool success, int) { done(success); });
+	api->finishForwarding(action, false);
 }
 
 void SendMusicSelection(
@@ -796,7 +815,10 @@ void SendMusicSelection(
 			state->action,
 			std::move(batch),
 			std::move(batchCaption),
-			[=] { self(self); });
+			[=](bool, int paid) {
+				state->action.options.starsApproved -= paid;
+				self(self);
+			});
 	};
 	sendNext(sendNext);
 }

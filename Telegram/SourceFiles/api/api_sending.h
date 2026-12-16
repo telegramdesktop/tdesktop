@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <vector>
 
 class History;
+class HistoryItem;
 class PhotoData;
 class DocumentData;
 struct FilePrepareResult;
@@ -37,6 +38,11 @@ void SendExistingDocument(
 	MessageToSend &&message,
 	not_null<DocumentData*> document,
 	std::optional<MsgId> localMessageId = std::nullopt);
+
+void ForwardSavedMusic(
+	SendAction action,
+	not_null<HistoryItem*> item,
+	Fn<void(bool)> done);
 
 void SendMusicSelection(
 	MessageToSend &&message,

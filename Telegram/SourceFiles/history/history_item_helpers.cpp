@@ -813,6 +813,10 @@ std::vector<ForwardRange> CollectForwardRanges(
 	ranges::sort(ordered, ranges::less(), &HistoryItem::position);
 	auto result = std::vector<ForwardRange>();
 	for (const auto &item : ordered) {
+		if (item->isSavedMusicItem()) {
+			result.push_back({ .items = { item } });
+			continue;
+		}
 		const auto fromEphemeral = item->isEphemeral();
 		if (fromEphemeral
 			&& !item->history()->session().ephemeralMessages().lookupId(
@@ -820,6 +824,7 @@ std::vector<ForwardRange> CollectForwardRanges(
 			continue;
 		}
 		if (result.empty()
+			|| result.back().items.front()->isSavedMusicItem()
 			|| result.back().fromEphemeral != fromEphemeral) {
 			result.push_back({ .fromEphemeral = fromEphemeral });
 		}
