@@ -5297,14 +5297,15 @@ void ApiWrap::sendMessage(
 					&& !action.replyTo.storyId) {
 					Core::App().materializeLocalDrafts();
 					const auto failed = _session->data().message(newId);
-					const auto local = history->localDraft(
+					const auto key = Data::DraftKey::Local(
 						draftTopicRootId,
 						draftMonoforumPeerId);
 					const auto cloud = history->cloudDraft(
 						draftTopicRootId,
 						draftMonoforumPeerId);
 					if (failed
-						&& Data::DraftIsNull(local)
+						&& key
+						&& Data::DraftIsNull(history->draft(key))
 						&& Data::DraftIsNull(cloud)) {
 						const auto text = PreventInlineBotQuery(
 							failed->originalText());
@@ -5315,20 +5316,29 @@ void ApiWrap::sendMessage(
 								text.entities),
 						};
 						draft.reply = action.replyTo;
-						draft.suggest = action.options.suggest;
+						if (history->suggestDraftAllowed()) {
+							draft.suggest = action.options.suggest;
+						}
 						draft.cursor = MessageCursor(
 							int(text.text.size()),
 							int(text.text.size()),
 							Ui::kQFixedMax);
 						draft.webpage = webPageDraft;
 						if (!Data::DraftIsNull(&draft)) {
-							history->createCloudDraft(
-								draftTopicRootId,
-								draftMonoforumPeerId,
-								&draft);
-							history->applyCloudDraft(
+							const auto recover = [=] {
+								history->setDraft(
+									key,
+									std::make_unique<Data::Draft>(draft));
+							};
+							recover();
+							const auto thread = history->threadFor(
 								draftTopicRootId,
 								draftMonoforumPeerId);
+							if (thread) {
+								_session->changes().localDraftAdded(
+									thread,
+									recover);
+							}
 							failed->destroy();
 						}
 					}
