@@ -243,15 +243,19 @@ void WipeUnsharedImagePixels(QImage &image) {
 	const auto local = record.externalStickerVerified
 		|| (record.out && !reference.isEmpty());
 	if (!local) {
-		if (const auto name = ExternalStickerSetName(data)) {
-			auto &sets = session->secretChats().stickerSets();
-			return MaterializedMedia{ .document = sets.resolve(
+		const auto name = ExternalStickerSetName(data);
+		if (!name || name->isEmpty()) {
+			return std::nullopt;
+		}
+		auto &sets = session->secretChats().stickerSets();
+		return MaterializedMedia{
+			.document = sets.resolve(
 				*name,
 				data.vid().v,
 				data.vdc_id().v,
 				chatId,
-				{ record.msgId, record.randomId }) };
-		}
+				{ record.msgId, record.randomId })
+		};
 	}
 	if (const auto existing = session->data().documentIfExists(
 		data.vid().v)) {
