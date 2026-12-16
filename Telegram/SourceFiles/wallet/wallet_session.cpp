@@ -2031,6 +2031,12 @@ std::vector<CollectibleRecord> CollectiblesFromServer(
 	for (const auto &item : list) {
 		if (auto mapped = CollectibleFromServer(session, item)) {
 			if (seen.emplace(mapped->address).second) {
+				if (mapped->kind == Gram::NftKind::TelegramUsername) {
+					const auto owner = qs(item.data().vowner_address());
+					mapped->realOwner = owner.isEmpty()
+						? session->wallet().address().value_or(QString())
+						: CanonicalAddress(owner);
+				}
 				result.push_back(std::move(*mapped));
 			}
 		}

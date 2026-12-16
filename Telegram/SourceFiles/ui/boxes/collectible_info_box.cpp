@@ -50,27 +50,6 @@ namespace {
 	return langDateTime(base::unixtime::parse(date));
 }
 
-[[nodiscard]] TextWithEntities FormatPrice(const CollectibleInfo &info) {
-	auto minor = Info::ChannelEarn::MinorPart(info.cryptoAmount);
-	if (minor.size() == 1 && minor.at(0) == '.') {
-		minor += '0';
-	}
-	auto price = (info.cryptoCurrency == u"TON"_q)
-		? Ui::Text::IconEmoji(
-			&st::tonIconEmoji
-		).append(
-			Info::ChannelEarn::MajorPart(info.cryptoAmount)
-		).append(minor)
-		: TextWithEntities{ ('{'
-			+ info.cryptoCurrency + ':' + QString::number(info.cryptoAmount)
-			+ '}') };
-	const auto fiat = Ui::FillAmountAndCurrency(info.amount, info.currency);
-	return Ui::Text::Wrapped(
-		price,
-		EntityType::Bold
-	).append(u" ("_q + fiat + ')');
-}
-
 [[nodiscard]] object_ptr<Ui::RpWidget> MakeOwnerCell(
 		not_null<QWidget*> parent,
 		const CollectibleInfo &info) {
@@ -120,6 +99,27 @@ CollectibleType DetectCollectibleType(const QString &entity) {
 	return entity.startsWith('+')
 		? CollectibleType::Phone
 		: CollectibleType::Username;
+}
+
+TextWithEntities FormatCollectiblePrice(const CollectibleInfo &info) {
+	auto minor = Info::ChannelEarn::MinorPart(info.cryptoAmount);
+	if (minor.size() == 1 && minor.at(0) == '.') {
+		minor += '0';
+	}
+	auto price = (info.cryptoCurrency == u"TON"_q)
+		? Ui::Text::IconEmoji(
+			&st::tonIconEmoji
+		).append(
+			Info::ChannelEarn::MajorPart(info.cryptoAmount)
+		).append(minor)
+		: TextWithEntities{ ('{'
+			+ info.cryptoCurrency + ':' + QString::number(info.cryptoAmount)
+			+ '}') };
+	const auto fiat = Ui::FillAmountAndCurrency(info.amount, info.currency);
+	return Ui::Text::Wrapped(
+		price,
+		EntityType::Bold
+	).append(u" ("_q + fiat + ')');
 }
 
 void CollectibleInfoBox(
@@ -226,7 +226,7 @@ void CollectibleInfoBox(
 			lt_date,
 			TextWithEntities{ FormatDate(info.date) },
 			lt_price,
-			FormatPrice(info),
+			FormatCollectiblePrice(info),
 			tr::rich);
 	const auto label = box->addRow(
 		object_ptr<Ui::FlatLabel>(box, st::collectibleInfo),

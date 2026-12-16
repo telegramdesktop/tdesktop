@@ -9191,9 +9191,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_wallet_row_items#other" = "{count} items";
 "lng_wallet_rows_title" = "Transactions";
 "lng_wallet_rows_collectibles" = "Collectibles";
-"lng_wallet_collectible_username_about" = "The {username} username on Telegram.";
 "lng_wallet_collectible_number_about" = "The anonymous number {number} that can be used to create a Telegram account that is not tied to a SIM card.";
 "lng_wallet_collectible_nft_about" = "A collectible stored on The Open Network (TON) blockchain.";
+"lng_wallet_collectible_purchased" = "Purchased";
+"lng_wallet_collectible_bought_for" = "Bought for";
 "lng_wallet_collectible_send" = "Send {name}";
 "lng_wallet_collectible_not_owned" = "This collectible is no longer in your wallet.";
 "lng_wallet_collectible_transfer_on_sale" = "Unlist this gift from sale before transferring it.";

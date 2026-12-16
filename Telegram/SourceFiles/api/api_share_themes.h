@@ -57,4 +57,7 @@ private:
 
 };
 
+[[nodiscard]] Data::UniqueGiftBackdrop FromTL(
+	const MTPDshareThemeBackdropOption &fields);
+
 } // namespace Api

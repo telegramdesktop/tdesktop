@@ -212,22 +212,25 @@ void ShareThemes::applyBackdrops(const MTPDshareThemeBackdrops &data) {
 	auto backdrops = std::vector<Data::UniqueGiftBackdrop>();
 	backdrops.reserve(list.size());
 	for (const auto &option : list) {
-		const auto &fields = option.data();
-		auto backdrop = Data::UniqueGiftBackdrop{
-			.id = fields.vbackdrop_id().v,
-		};
-		backdrop.name = qs(fields.vname());
-		backdrop.centerColor = Ui::ColorFromSerialized(
-			fields.vcenter_color());
-		backdrop.edgeColor = Ui::ColorFromSerialized(
-			fields.vedge_color());
-		backdrop.patternColor = Ui::ColorFromSerialized(
-			fields.vpattern_color());
-		backdrop.textColor = Ui::ColorFromSerialized(
-			fields.vtext_color());
-		backdrops.push_back(std::move(backdrop));
+		backdrops.push_back(FromTL(option.data()));
 	}
 	_backdrops = std::move(backdrops);
+}
+
+Data::UniqueGiftBackdrop FromTL(const MTPDshareThemeBackdropOption &fields) {
+	auto backdrop = Data::UniqueGiftBackdrop{
+		.id = fields.vbackdrop_id().v,
+	};
+	backdrop.name = qs(fields.vname());
+	backdrop.centerColor = Ui::ColorFromSerialized(
+		fields.vcenter_color());
+	backdrop.edgeColor = Ui::ColorFromSerialized(
+		fields.vedge_color());
+	backdrop.patternColor = Ui::ColorFromSerialized(
+		fields.vpattern_color());
+	backdrop.textColor = Ui::ColorFromSerialized(
+		fields.vtext_color());
+	return backdrop;
 }
 
 } // namespace Api

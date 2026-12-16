@@ -27,6 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
+#include "ui/wrap/padding_wrap.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/dynamic_image.h"
 #include "ui/dynamic_thumbnails.h"
@@ -426,6 +427,36 @@ struct Released {
 
 } // namespace
 
+RpWidget *CreateUniqueGiftCoverActions(
+		not_null<QWidget*> parent,
+		std::vector<UniqueGiftCoverAction> &&actions,
+		Fn<QColor()> bg,
+		Fn<QColor()> fg) {
+	if (actions.empty()) {
+		return nullptr;
+	}
+	const auto result = CreateChild<FixedHeightWidget>(
+		parent.get(),
+		st::uniqueAttributeTop + st::uniqueGiftActionHeight);
+	const auto buttons = result->lifetime().make_state<
+		std::vector<not_null<AttributeActionButton*>>>();
+	const auto relayout = [=] {
+		LayoutActionButtons(*buttons, result->width());
+	};
+	for (auto &action : actions) {
+		buttons->push_back(
+			CreateChild<AttributeActionButton>(
+				result,
+				std::move(action),
+				bg,
+				fg,
+				relayout));
+	}
+	result->widthValue(
+	) | rpl::on_next(relayout, result->lifetime());
+	return result;
+}
+
 struct UniqueGiftCoverWidget::BackdropView {
 	Data::UniqueGiftBackdrop colors;
 	QImage gradient;
@@ -477,7 +508,6 @@ struct UniqueGiftCoverWidget::State {
 	FlatLabel *title = nullptr;
 	RpWidget *attrs = nullptr;
 	RpWidget *actions = nullptr;
-	std::vector<not_null<AttributeActionButton*>> actionButtons;
 	UniqueGiftCoverMessageWidget *message = nullptr;
 
 	Fn<void(const Data::UniqueGift &)> updateAttrs;
@@ -786,8 +816,8 @@ UniqueGiftCoverWidget::UniqueGiftCoverWidget(
 		if (_state->number) {
 			_state->number->setTextColorOverride(color);
 		}
-		for (const auto &button : _state->actionButtons) {
-			button->update();
+		if (_state->actions) {
+			_state->actions->update();
 		}
 	};
 	_state->updateColors = [this, repaintedHook](float64 progress) {
@@ -1111,32 +1141,11 @@ UniqueGiftCoverWidget::UniqueGiftCoverWidget(
 			paint(_state->attrs->width() - single - boxPadding.right(), astate->pattern);
 		});
 	}
-	_state->actions = args.actions.empty()
-		? nullptr
-		: CreateChild<RpWidget>(this);
-	if (_state->actions) {
-		_state->actions->resize(
-			_state->actions->width(),
-			st::uniqueAttributeTop + st::uniqueGiftActionHeight);
-		const auto bg = [this] { return _state->released.bg; };
-		const auto fg = [this] { return _state->released.fg; };
-		const auto relayout = [this] {
-			LayoutActionButtons(
-				_state->actionButtons,
-				_state->actions->width());
-		};
-		for (auto &action : args.actions) {
-			_state->actionButtons.push_back(
-				CreateChild<AttributeActionButton>(
-					_state->actions,
-					std::move(action),
-					bg,
-					fg,
-					relayout));
-		}
-		_state->actions->widthValue(
-		) | rpl::on_next(relayout, _state->actions->lifetime());
-	}
+	_state->actions = CreateUniqueGiftCoverActions(
+		this,
+		std::move(args.actions),
+		[this] { return _state->released.bg; },
+		[this] { return _state->released.fg; });
 	_state->updateAttrs(*_state->now.gift);
 
 	_state->message = args.message

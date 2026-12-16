@@ -35,6 +35,12 @@ struct UniqueGiftCoverAction {
 	rpl::producer<bool> shown;
 };
 
+[[nodiscard]] RpWidget *CreateUniqueGiftCoverActions(
+	not_null<QWidget*> parent,
+	std::vector<UniqueGiftCoverAction> &&actions,
+	Fn<QColor()> bg,
+	Fn<QColor()> fg);
+
 struct UniqueGiftCoverArgs {
 	rpl::producer<QString> pretitle;
 	rpl::producer<QString> numberText;

@@ -49,6 +49,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_card_stickers.h"
 #include "wallet/wallet_chat_show.h"
 #include "wallet/wallet_collectible_media.h"
+#include "wallet/wallet_collectible_username.h"
 #include "wallet/wallet_collectibles_hint.h"
 #include "wallet/wallet_content.h"
 #include "wallet/wallet_own_card.h"
@@ -189,6 +190,7 @@ private:
 	void applyOnCard(const std::vector<Data::WalletCardSticker> &stickers);
 	void applySquare(Square &square, const CollectibleRecord &record);
 	void activate(const QString &address);
+	void showUsername(const QString &address, const QString &key);
 	[[nodiscard]] std::optional<CoverCardState> coverState(
 		const QString &address) const;
 	[[nodiscard]] std::vector<Ui::UniqueGiftCoverAction> coverActions(
@@ -289,6 +291,8 @@ private:
 	base::flat_map<QString, Square> _squares;
 	base::flat_set<QString> _onCard;
 	base::unique_qptr<Ui::PopupMenu> _menu;
+	QString _usernameKey;
+	mtpRequestId _usernameRequestId = 0;
 	base::flat_map<QString, Flight> _flights;
 	base::flat_set<QString> _held;
 	base::flat_set<QString> _returning;
@@ -405,16 +409,10 @@ QImage CollectibleActionButton::prepareRippleMask() const {
 
 [[nodiscard]] rpl::producer<QString> CollectibleAboutText(
 		const Gram::NftItem &item) {
-	if (!item.key.isEmpty()) {
-		if (item.kind == Gram::NftKind::TelegramUsername) {
-			return tr::lng_wallet_collectible_username_about(
-				lt_username,
-				rpl::single('@' + item.key));
-		} else if (item.kind == Gram::NftKind::TelegramNumber) {
-			return tr::lng_wallet_collectible_number_about(
-				lt_number,
-				rpl::single(Ui::FormatPhone(item.key)));
-		}
+	if (!item.key.isEmpty() && item.kind == Gram::NftKind::TelegramNumber) {
+		return tr::lng_wallet_collectible_number_about(
+			lt_number,
+			rpl::single(Ui::FormatPhone(item.key)));
 	}
 	return tr::lng_wallet_collectible_nft_about();
 }
@@ -1600,17 +1598,62 @@ void CollectiblesGrid::applySquare(
 
 void CollectiblesGrid::activate(const QString &address) {
 	const auto index = indexOf(address);
-	if (index >= 0) {
-		const auto record = _records[index];
-		const auto weak = base::make_weak(this);
-		const auto extra = [=](not_null<Ui::GenericBox*> box) {
-			const auto strong = weak.get();
-			return strong
-				? strong->coverActions(box, address)
-				: std::vector<Ui::UniqueGiftCoverAction>();
-		};
-		Activate(_show, _media, record, extra);
+	if (index < 0) {
+		return;
 	}
+	const auto record = _records[index];
+	const auto username = (record.kind == Gram::NftKind::TelegramUsername)
+		&& !record.key.isEmpty();
+	if (username && _usernameKey == record.key) {
+		return;
+	}
+	_usernameKey = QString();
+	_show->session().api().request(base::take(_usernameRequestId)).cancel();
+	if (username) {
+		showUsername(address, record.key);
+		return;
+	}
+	const auto weak = base::make_weak(this);
+	const auto extra = [=](not_null<Ui::GenericBox*> box) {
+		const auto strong = weak.get();
+		return strong
+			? strong->coverActions(box, address)
+			: std::vector<Ui::UniqueGiftCoverAction>();
+	};
+	Activate(_show, _media, record, extra);
+}
+
+void CollectiblesGrid::showUsername(
+		const QString &address,
+		const QString &key) {
+	_usernameKey = key;
+	_usernameRequestId = _show->session().api().request(
+		MTPfragment_GetCollectibleInfo(
+			MTP_inputCollectibleUsername(MTP_string(key)))
+	).done(crl::guard(this, [=](const MTPfragment_CollectibleInfo &result) {
+		_usernameRequestId = 0;
+		_usernameKey = QString();
+		const auto index = indexOf(address);
+		if (index < 0) {
+			return;
+		}
+		const auto &record = _records[index];
+		if (record.kind != Gram::NftKind::TelegramUsername
+			|| record.key != key) {
+			return;
+		}
+		_show->showBox(Box(
+			CollectibleUsernameBox,
+			_show,
+			_media,
+			record,
+			CollectibleFragmentUrl(record),
+			result));
+	})).fail(crl::guard(this, [=](const MTP::Error &error) {
+		_usernameRequestId = 0;
+		_usernameKey = QString();
+		MTP::ShowErrorFallback(_show, error);
+	})).handleAllErrors().send();
 }
 
 std::optional<CoverCardState> CollectiblesGrid::coverState(

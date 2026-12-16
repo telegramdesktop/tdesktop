@@ -697,6 +697,17 @@ walletCollectibleActionRadius: walletDetailsCollectibleRadius;
 walletCollectibleActionIconTop: 7px;
 walletCollectibleActionTextTop: 32px;
 walletCollectibleActionTextSkip: 8px;
+walletUsernameCoverHeight: 200px;
+walletUsernameNameFont: font(38px semibold);
+walletUsernameNameMinFontSize: 8px;
+walletUsernameNameSkip: 31px;
+walletUsernameNameCenter: 107px;
+walletUsernameSubtitleTop: 134px;
+walletUsernamePattern: icon{{ "wallet/username_pattern", windowFgActive }};
+walletUsernameSparklesLeft: icon{{ "wallet/username_sparkles_left", windowFgActive }};
+walletUsernameSparklesLeftShift: point(15px, 30px);
+walletUsernameSparklesRight: icon{{ "wallet/username_sparkles_right", windowFgActive }};
+walletUsernameSparklesRightShift: point(34px, 30px);
 walletCollectibleShowCheckbox: Checkbox(defaultBoxCheckbox) {
 	width: 0px;
 }

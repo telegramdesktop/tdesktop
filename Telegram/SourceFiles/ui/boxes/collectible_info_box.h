@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+struct TextWithEntities;
+
 namespace Ui {
 
 class GenericBox;
@@ -31,6 +33,9 @@ struct CollectibleInfo {
 	QString url;
 	TimeId date = 0;
 };
+
+[[nodiscard]] TextWithEntities FormatCollectiblePrice(
+	const CollectibleInfo &info);
 
 void CollectibleInfoBox(not_null<Ui::GenericBox*> box, CollectibleInfo info);
 
