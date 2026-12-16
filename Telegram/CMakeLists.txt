@@ -1032,6 +1032,8 @@ PRIVATE
     data/data_search_controller.h
     data/data_secret_chat.cpp
     data/data_secret_chat.h
+    data/data_secret_chat_caches.cpp
+    data/data_secret_chat_caches.h
     data/data_send_action.cpp
     data/data_send_action.h
     data/data_session.cpp

@@ -380,7 +380,7 @@ void Document::validateGoodThumbnail() {
 			}
 		});
 	};
-	if (const auto cache = document->owner().cacheFor(document)) {
+	if (const auto cache = document->owner().cacheFor(document, false)) {
 		cache->get(key, got);
 	} else {
 		got(QByteArray());

@@ -899,15 +899,14 @@ void DocumentData::setDataAndCache(
 	if (const auto media = activeMediaView()) {
 		media->setBytes(data);
 	}
-	const auto cache = owner().cacheFor(this);
-	if (cache
-		&& saveToCache()
-		&& data.size() <= Storage::kMaxFileInMemory) {
-		cache->put(
-			isSecretFile() ? secretFileCacheKey() : cacheKey(),
-			Storage::Cache::Database::TaggedValue(
-				base::duplicate(data),
-				tag.value_or(cacheTag())));
+	if (saveToCache() && data.size() <= Storage::kMaxFileInMemory) {
+		if (const auto cache = owner().cacheFor(this)) {
+			cache->put(
+				isSecretFile() ? secretFileCacheKey() : cacheKey(),
+				Storage::Cache::Database::TaggedValue(
+					base::duplicate(data),
+					tag.value_or(cacheTag())));
+		}
 	}
 }
 
@@ -952,11 +951,22 @@ void DocumentData::updateThumbnails(
 			_flags &= ~Flag::PremiumSticker;
 		}
 	}
-	const auto cache = owner().cacheFor(this);
+	const auto cacheFor = [&](
+			const Data::CloudFile &file,
+			const ImageWithLocation &data) -> Storage::Cache::Database* {
+		if (!data.location.valid() || !data.location.file().cacheKey()) {
+			return nullptr;
+		}
+		const auto hasBytes = !data.bytes.isEmpty()
+			|| (v::is<InMemoryLocation>(file.location.file().data)
+				&& !v::get<InMemoryLocation>(
+					file.location.file().data).bytes.isEmpty());
+		return hasBytes ? owner().cacheFor(this) : nullptr;
+	};
 	Data::UpdateCloudFile(
 		_thumbnail,
 		thumbnail,
-		cache,
+		cacheFor(_thumbnail, thumbnail),
 		Data::kImageCacheTag,
 		[&](Data::FileOrigin origin) { loadThumbnail(origin); },
 		[&](QImage preloaded, QByteArray) {
@@ -967,7 +977,7 @@ void DocumentData::updateThumbnails(
 	Data::UpdateCloudFile(
 		_videoThumbnail,
 		videoThumbnail,
-		cache,
+		cacheFor(_videoThumbnail, videoThumbnail),
 		Data::kAnimationCacheTag,
 		[&](Data::FileOrigin origin) { loadVideoThumbnail(origin); });
 }
@@ -1590,7 +1600,7 @@ void DocumentData::clearLocalCache() {
 	if (const auto active = activeMediaView()) {
 		active->setBytes(QByteArray());
 	}
-	const auto cache = _owner->cacheFor(this);
+	const auto cache = _owner->cacheFor(this, false);
 	if (!cache) {
 		return;
 	}

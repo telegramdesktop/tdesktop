@@ -143,7 +143,7 @@ Main::Session &FileLoader::session() const {
 	return *_session;
 }
 
-Storage::Cache::Database *FileLoader::cacheDatabase() const {
+Storage::Cache::Database *FileLoader::cacheDatabase(bool create) const {
 	return &_session->data().cache();
 }
 
@@ -341,7 +341,7 @@ void FileLoader::loadLocal(const Storage::Cache::Key &key) {
 				std::move(image));
 		});
 	};
-	cacheDatabase()->get(
+	cacheDatabase(false)->get(
 		key,
 		[=, callback = std::move(done)](QByteArray &&value) mutable {
 			if (!readImage || value.startsWith(kPartialPrefix)) {
@@ -371,7 +371,7 @@ bool FileLoader::tryLoadLocal() {
 
 	if (_toCache == LoadToCacheAsWell) {
 		const auto key = cacheKey();
-		if ((key.low || key.high) && cacheDatabase()) {
+		if ((key.low || key.high) && cacheDatabase(false)) {
 			loadLocal(key);
 			notifyAboutProgress();
 		}

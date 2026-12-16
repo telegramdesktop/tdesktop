@@ -1998,7 +1998,7 @@ void Chat::readHistoryTill(not_null<HistoryItem*> till) {
 
 void Chat::scrubRecordMedia(const HistoryRecord &record) {
 	auto &data = session().data();
-	const auto cache = data.secretChatCache(id());
+	const auto cache = data.secretChatCache(id(), false);
 	const auto item = data.message(_peer->id, MsgId(record.msgId));
 	const auto view = item ? item->media() : nullptr;
 	const auto document = view ? view->document() : nullptr;

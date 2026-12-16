@@ -128,16 +128,16 @@ uint64 mtpFileLoader::objId() const {
 	return DownloadMtprotoTask::objectId();
 }
 
-Storage::Cache::Database *mtpFileLoader::cacheDatabase() const {
+Storage::Cache::Database *mtpFileLoader::cacheDatabase(bool create) const {
 	const auto storage = std::get_if<StorageFileLocation>(
 		&location().data);
 	if (!storage || storage->type() != StorageFileLocation::Type::Encrypted) {
-		return FileLoader::cacheDatabase();
+		return FileLoader::cacheDatabase(create);
 	}
 	const auto remoteId = storage->encryptedRemoteId();
 	return (remoteId
 		&& remoteId == _session->secretChats().remoteFileId(objId()))
-		? _session->data().secretChatCacheForFile(objId())
+		? _session->data().secretChatCacheForFile(objId(), create)
 		: nullptr;
 }
 

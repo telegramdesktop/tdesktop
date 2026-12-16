@@ -77,6 +77,7 @@ class CustomEmojiManager;
 class Stories;
 class SavedMusic;
 class SavedMessages;
+class SecretChatCaches;
 class Chatbots;
 class BusinessInfo;
 struct ReactionId;
@@ -274,13 +275,17 @@ public:
 	[[nodiscard]] Storage::Cache::Database &cacheBigFile();
 
 	[[nodiscard]] Storage::Cache::Database *secretChatCache(
-		SecretChatId id);
+		SecretChatId id,
+		bool create = true);
 	[[nodiscard]] Storage::Cache::Database *secretChatCacheForFile(
-		uint64 fileId);
+		uint64 fileId,
+		bool create = true);
 	[[nodiscard]] Storage::Cache::Database *cacheFor(
-		not_null<const PhotoData*> photo);
+		not_null<const PhotoData*> photo,
+		bool create = true);
 	[[nodiscard]] Storage::Cache::Database *cacheFor(
-		not_null<const DocumentData*> document);
+		not_null<const DocumentData*> document,
+		bool create = true);
 	void removeSecretChatMediaCache(
 		SecretChatId id,
 		const QString &path = {});
@@ -1259,20 +1264,7 @@ private:
 
 	Storage::DatabasePointer _cache;
 	Storage::DatabasePointer _bigFileCache;
-	struct SecretChatCache {
-		QString path;
-		std::shared_ptr<Storage::Cache::Database> database;
-		Storage::Cache::details::Stats stats;
-		rpl::lifetime lifetime;
-		uint64 generation = 0;
-	};
-	void updateSecretChatCacheStats(
-		SecretChatId id,
-		Storage::Cache::details::Stats &&stats);
-	void recomputeSecretChatCacheStats();
-	base::flat_map<SecretChatId, SecretChatCache> _secretChatCaches;
-	uint64 _nextSecretChatCacheGeneration = 0;
-	rpl::variable<Storage::Cache::details::Stats> _secretChatCachesStats;
+	std::unique_ptr<SecretChatCaches> _secretChatCaches;
 
 	TimeId _exportAvailableAt = 0;
 	base::weak_qptr<Ui::BoxContent> _exportSuggestion;

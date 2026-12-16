@@ -105,7 +105,8 @@ public:
 	[[nodiscard]] int64 loadSize() const {
 		return _loadSize;
 	}
-	[[nodiscard]] virtual Storage::Cache::Database *cacheDatabase() const;
+	[[nodiscard]] virtual Storage::Cache::Database *cacheDatabase(
+		bool create = true) const;
 
 	bool setFileName(const QString &filename); // set filename for loaders to cache
 	void permitLoadFromCloud();

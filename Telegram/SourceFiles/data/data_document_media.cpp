@@ -642,7 +642,7 @@ void DocumentMedia::ReadOrGenerateThumbnail(
 			});
 		}
 	};
-	if (const auto database = document->owner().cacheFor(document)) {
+	if (const auto database = document->owner().cacheFor(document, false)) {
 		database->get(document->goodThumbnailCacheKey(), got);
 	} else {
 		got(QByteArray());

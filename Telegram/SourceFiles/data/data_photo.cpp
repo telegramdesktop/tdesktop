@@ -215,9 +215,12 @@ void PhotoData::clearLocalCache() {
 			file.loader->cancel();
 		}
 	}
+	if (keys.empty()) {
+		return;
+	}
 	const auto cache = isSecret()
-		? _owner->secretChatCache(secretChatId())
-		: _owner->cacheFor(this);
+		? _owner->secretChatCache(secretChatId(), false)
+		: _owner->cacheFor(this, false);
 	if (!cache) {
 		return;
 	}
@@ -323,13 +326,18 @@ void PhotoData::collectLocalData(not_null<PhotoData*> local) {
 		return;
 	}
 
-	const auto cache = _owner->cacheFor(this);
+	auto cache = static_cast<Storage::Cache::Database*>(nullptr);
+	auto cacheChecked = false;
 	for (auto i = 0; i != kPhotoSizeCount; ++i) {
-		if (!cache) {
-			break;
-		}
 		if (const auto from = local->_images[i].location.file().cacheKey()) {
 			if (const auto to = _images[i].location.file().cacheKey()) {
+				if (!cacheChecked) {
+					cacheChecked = true;
+					cache = _owner->cacheFor(this, false);
+				}
+				if (!cache) {
+					break;
+				}
 				cache->copyIfEmpty(from, to);
 			}
 		}
@@ -444,13 +452,24 @@ void PhotoData::updateImages(
 		&& _inlineThumbnailBytes.isEmpty()) {
 		_inlineThumbnailBytes = inlineThumbnailBytes;
 	}
-	const auto cache = owner().cacheFor(this);
+	const auto cacheFor = [&](
+			const Data::CloudFile &file,
+			const ImageWithLocation &data) -> Storage::Cache::Database* {
+		if (!data.location.valid() || !data.location.file().cacheKey()) {
+			return nullptr;
+		}
+		const auto hasBytes = !data.bytes.isEmpty()
+			|| (v::is<InMemoryLocation>(file.location.file().data)
+				&& !v::get<InMemoryLocation>(
+					file.location.file().data).bytes.isEmpty());
+		return hasBytes ? owner().cacheFor(this) : nullptr;
+	};
 	const auto update = [&](PhotoSize size, const ImageWithLocation &data) {
 		const auto index = PhotoSizeIndex(size);
 		Data::UpdateCloudFile(
 			_images[index],
 			data,
-			cache,
+			cacheFor(_images[index], data),
 			Data::kImageCacheTag,
 			[=](Data::FileOrigin origin) { load(size, origin); },
 			[=](QImage preloaded, QByteArray bytes) {
@@ -481,13 +500,13 @@ void PhotoData::updateImages(
 		Data::UpdateCloudFile(
 			_videoSizes->large,
 			videoLarge,
-			cache,
+			cacheFor(_videoSizes->large, videoLarge),
 			Data::kAnimationCacheTag,
 			[&](Data::FileOrigin origin) { loadVideo(large, origin); });
 		Data::UpdateCloudFile(
 			_videoSizes->small,
 			videoSmall,
-			cache,
+			cacheFor(_videoSizes->small, videoSmall),
 			Data::kAnimationCacheTag,
 			[&](Data::FileOrigin origin) { loadVideo(small, origin); });
 	}

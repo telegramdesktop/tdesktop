@@ -59,6 +59,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_saved_music.h"
 #include "data/data_saved_sublist.h"
 #include "data/data_secret_chat.h"
+#include "data/data_secret_chat_caches.h"
 #include "data/data_send_action.h"
 #include "data/data_stories.h"
 #include "data/data_streaming.h"
@@ -136,7 +137,6 @@ namespace {
 constexpr auto kNextForUpgradeGiftTimeout = 5 * crl::time(1000);
 constexpr auto kMaxServiceNotificationMessageSize = 4096;
 constexpr auto kUnloadHeavyPartsPages = 2;
-constexpr auto kMaxSecretMediaCacheSize = int64(256) * 1024 * 1024;
 
 using ViewElement = HistoryView::Element;
 
@@ -374,6 +374,7 @@ Session::Session(not_null<Main::Session*> session)
 , _bigFileCache(Core::App().databases().get(
 	_session->local().cacheBigFilePath(),
 	_session->local().cacheBigFileSettings()))
+, _secretChatCaches(std::make_unique<SecretChatCaches>(session))
 , _groupFreeTranscribeLevel(session->appConfig().value(
 ) | rpl::map([limits = Data::LevelLimits(session)] {
 	return limits.groupTranscribeLevelMin();
@@ -1912,232 +1913,60 @@ Storage::Cache::Database &Session::cacheBigFile() {
 	return *_bigFileCache;
 }
 
-Storage::Cache::Database *Session::secretChatCache(SecretChatId id) {
-	const auto i = _secretChatCaches.find(id);
-	if (i != _secretChatCaches.cend()) {
-		return i->second.database.get();
-	}
-	auto &local = _session->local();
-	auto key = local.secretChatMediaCacheKey(id);
-	if (key.empty()) {
-		return nullptr;
-	}
-	const auto path = local.secretChatMediaCachePath(id);
-	if (path.isEmpty()) {
-		return nullptr;
-	}
-	auto settings = Storage::Cache::Database::Settings();
-	settings.clearOnWrongKey = true;
-	settings.maxDataSize = Storage::kMaxFileInMemory;
-	settings.totalSizeLimit = kMaxSecretMediaCacheSize;
-	auto &entry = _secretChatCaches[id];
-	entry.path = path;
-	entry.generation = ++_nextSecretChatCacheGeneration;
-	entry.database = std::make_shared<Storage::Cache::Database>(
-		path,
-		settings);
-	const auto database = entry.database;
-	const auto generation = entry.generation;
-	const auto weakSession = base::make_weak(_session);
-	database->open(std::move(key), [=](Storage::Cache::Error error) {
-		if (error.type == Storage::Cache::Error::Type::None) {
-			return;
-		}
-		crl::on_main(weakSession, [this, database, id, generation] {
-			const auto current = _secretChatCaches.find(id);
-			if (current == _secretChatCaches.cend()
-				|| current->second.generation != generation) {
-				return;
-			}
-			_secretChatCaches.erase(current);
-			recomputeSecretChatCacheStats();
-		});
-	});
-	const auto chatId = id;
-	database->statsOnMain(
-	) | rpl::on_next([=](Storage::Cache::details::Stats &&stats) {
-		updateSecretChatCacheStats(chatId, std::move(stats));
-	}, entry.lifetime);
-	return entry.database.get();
-}
-
-void Session::updateSecretChatCacheStats(
+Storage::Cache::Database *Session::secretChatCache(
 		SecretChatId id,
-		Storage::Cache::details::Stats &&stats) {
-	const auto i = _secretChatCaches.find(id);
-	if (i == _secretChatCaches.cend()) {
-		return;
-	}
-	i->second.stats = std::move(stats);
-	recomputeSecretChatCacheStats();
-}
-
-void Session::recomputeSecretChatCacheStats() {
-	auto total = Storage::Cache::details::Stats();
-	for (const auto &[id, cache] : _secretChatCaches) {
-		total.full.count += cache.stats.full.count;
-		total.full.totalSize += cache.stats.full.totalSize;
-		total.clearing = total.clearing || cache.stats.clearing;
-		for (const auto &[tag, summary] : cache.stats.tagged) {
-			auto &to = total.tagged[tag];
-			to.count += summary.count;
-			to.totalSize += summary.totalSize;
-		}
-	}
-	_secretChatCachesStats = std::move(total);
+		bool create) {
+	return _secretChatCaches->cache(id, create);
 }
 
 auto Session::secretChatMediaCacheStatsOnMain() const
 -> rpl::producer<Storage::Cache::details::Stats> {
-	return _secretChatCachesStats.value();
+	return _secretChatCaches->statsOnMain();
 }
 
-Storage::Cache::Database *Session::secretChatCacheForFile(uint64 fileId) {
+Storage::Cache::Database *Session::secretChatCacheForFile(
+		uint64 fileId,
+		bool create) {
 	const auto chat = _session->secretChats().fileSecretChat(fileId);
-	return chat ? secretChatCache(*chat) : nullptr;
+	return chat ? secretChatCache(*chat, create) : nullptr;
 }
 
 Storage::Cache::Database *Session::cacheFor(
-		not_null<const PhotoData*> photo) {
+		not_null<const PhotoData*> photo,
+		bool create) {
 	return photo->isSecret()
 		? photo->mediaAccessible() ? secretChatCache(
-			photo->secretChatId())
+			photo->secretChatId(),
+			create)
 			: nullptr
 		: &cache();
 }
 
 Storage::Cache::Database *Session::cacheFor(
-		not_null<const DocumentData*> document) {
+		not_null<const DocumentData*> document,
+		bool create) {
 	if (!document->isSecretFile()) {
 		return &cache();
 	}
 	const auto chatId = document->secretChatId();
 	return (chatId && document->mediaAccessible()) ? secretChatCache(
-		chatId)
+		chatId,
+		create)
 		: nullptr;
 }
 
 void Session::removeSecretChatMediaCache(
 		SecretChatId id,
 		const QString &path) {
-	const auto i = _secretChatCaches.find(id);
-	if (i == _secretChatCaches.cend()) {
-		const auto resolved = !path.isEmpty()
-			? path
-			: _session->local().secretChatMediaCachePath(id);
-		if (!resolved.isEmpty()) {
-			QDir(resolved).removeRecursively();
-		}
-		return;
-	}
-	auto entry = base::take(i->second);
-	_secretChatCaches.erase(i);
-	recomputeSecretChatCacheStats();
-	const auto database = entry.database;
-	const auto cachePath = entry.path;
-	const auto generation = entry.generation;
-	const auto weakSession = base::make_weak(_session);
-	database->close();
-	database->waitForCleaner(
-		[database, cachePath, weakSession, this, id, generation] {
-			crl::on_main(
-				weakSession,
-				[this, database, cachePath, id, generation] {
-					const auto current = _secretChatCaches.find(id);
-					if (current != _secretChatCaches.cend()
-						&& current->second.generation != generation) {
-						return;
-					}
-					QDir(cachePath).removeRecursively();
-				});
-		});
+	_secretChatCaches->remove(id, path);
 }
 
 void Session::clearSecretChatMediaCaches() {
-	auto &local = _session->local();
-	for (const auto id : local.secretChatsIds()) {
-		const auto i = _secretChatCaches.find(id);
-		if (i != _secretChatCaches.cend()) {
-			const auto database = i->second.database;
-			const auto cachePath = i->second.path;
-			const auto generation = i->second.generation;
-			const auto weakSession = base::make_weak(_session);
-			database->clear([this, weakSession, id, generation, cachePath](
-					Storage::Cache::Error error) {
-				if (error.type == Storage::Cache::Error::Type::None) {
-					return;
-				}
-				crl::on_main(weakSession, [this, id, generation, cachePath] {
-					LOG(("App Error: secret chat media cache clear failed."));
-					const auto current = _secretChatCaches.find(id);
-					if (current != _secretChatCaches.cend()
-						&& current->second.generation != generation) {
-						return;
-					}
-					removeSecretChatMediaCache(id, cachePath);
-				});
-			});
-			continue;
-		}
-		const auto path = local.secretChatMediaCachePath(id);
-		if (!path.isEmpty() && QDir(path).exists()) {
-			QDir(path).removeRecursively();
-		}
-	}
-	auto except = std::vector<QString>();
-	except.reserve(_secretChatCaches.size());
-	for (const auto &[id, cache] : _secretChatCaches) {
-		except.push_back(cache.path);
-	}
-	local.removeSecretChatMediaCacheDirsExcept(except);
+	_secretChatCaches->clear();
 }
 
 void Session::clearSecretChatMediaCaches(uint8 tag) {
-	auto clearByTag = [this, tag](
-			SecretChatId id,
-			Storage::Cache::Database *database) {
-		const auto i = _secretChatCaches.find(id);
-		if (i == _secretChatCaches.cend()) {
-			database->clearByTag(tag);
-			return;
-		}
-		const auto cachePath = i->second.path;
-		const auto generation = i->second.generation;
-		const auto weakSession = base::make_weak(_session);
-		database->clearByTag(
-			tag,
-			[this, weakSession, id, generation, cachePath](
-				Storage::Cache::Error error) {
-			if (error.type == Storage::Cache::Error::Type::None) {
-				return;
-			}
-			crl::on_main(weakSession, [this, id, generation, cachePath] {
-				LOG(("App Error: secret chat media cache clear failed."));
-				const auto current = _secretChatCaches.find(id);
-				if (current != _secretChatCaches.cend()
-					&& current->second.generation != generation) {
-					return;
-				}
-				removeSecretChatMediaCache(id, cachePath);
-			});
-		});
-	};
-	for (const auto id : _session->local().secretChatsIds()) {
-		const auto i = _secretChatCaches.find(id);
-		if (i != _secretChatCaches.cend()) {
-			clearByTag(id, i->second.database.get());
-			continue;
-		}
-		const auto path = _session->local().secretChatMediaCachePath(id);
-		if (path.isEmpty() || !QDir(path).exists()) {
-			continue;
-		}
-		if (_session->local().secretChatMediaCacheKey(id).empty()) {
-			QDir(path).removeRecursively();
-		} else if (const auto database = secretChatCache(id)) {
-			clearByTag(id, database);
-		}
-	}
+	_secretChatCaches->clear(tag);
 }
 
 void Session::suggestStartExport(TimeId availableAt) {
