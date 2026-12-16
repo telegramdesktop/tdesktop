@@ -2,6 +2,7 @@
 
 #include "api/api_updates.h"
 #include "apiwrap.h"
+#include "base/unixtime.h"
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
 #include "secret_chats/secret_chats_instance.h"
@@ -15,13 +16,15 @@ namespace {
 constexpr auto kReceivedQueueDelay = crl::time(1000);
 constexpr auto kDeferredReplayBatch = 64;
 constexpr auto kReplayPassBudget = 256;
+constexpr auto kMaxUnknownKeyBytes = 256 * 1024;
+constexpr auto kMaxUnknownKeyAge = 7 * 24 * 60 * 60;
 
 }
 
 InboundAdmission DeliverEncrypted(
 		not_null<Chat*> chat,
 		const MTPEncryptedMessage &message) {
-	return message.match(
+	const auto admission = message.match(
 		[&](const MTPDencryptedMessage &data) {
 		const auto file = data.vfile().match([](
 				const MTPDencryptedFile &data) {
@@ -44,6 +47,17 @@ InboundAdmission DeliverEncrypted(
 			data.vdate().v,
 			{});
 	});
+	if (admission != InboundAdmission::UnknownKey) {
+		return admission;
+	}
+	const auto now = int64(base::unixtime::now());
+	const auto keep = message.match([&](const auto &data) {
+		const auto age = now - data.vdate().v;
+		return age >= -kMaxUnknownKeyAge
+			&& age <= kMaxUnknownKeyAge
+			&& data.vbytes().v.size() <= kMaxUnknownKeyBytes;
+	});
+	return keep ? admission : InboundAdmission::Accepted;
 }
 
 void Instance::handleUpdate(const MTPDupdateNewEncryptedMessage &data) {
