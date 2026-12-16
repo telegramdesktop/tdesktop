@@ -819,8 +819,9 @@ std::vector<ForwardRange> CollectForwardRanges(
 		}
 		const auto fromEphemeral = item->isEphemeral();
 		if (fromEphemeral
-			&& !item->history()->session().ephemeralMessages().lookupId(
-				item)) {
+				? !item->history()->session().ephemeralMessages().lookupId(
+					item)
+				: !IsServerMsgId(item->id)) {
 			continue;
 		}
 		if (result.empty()
@@ -839,6 +840,7 @@ QVector<MTPint> ForwardRangeIds(
 	auto result = QVector<MTPint>();
 	result.reserve(int(range.items.size()));
 	for (const auto &item : range.items) {
+		Expects(range.fromEphemeral || IsServerMsgId(item->id));
 		result.push_back(range.fromEphemeral
 			? MTP_int(session->ephemeralMessages().lookupId(item))
 			: MTP_int(item->id));

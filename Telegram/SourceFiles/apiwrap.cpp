@@ -4156,9 +4156,6 @@ FullMsgId ApiWrap::forwardMessages(
 
 	const auto collected = CollectForwardRanges(draft.items);
 	if (collected.empty()) {
-		if (successCallback) {
-			successCallback();
-		}
 		if (sentCallback) {
 			sentCallback({});
 		}
