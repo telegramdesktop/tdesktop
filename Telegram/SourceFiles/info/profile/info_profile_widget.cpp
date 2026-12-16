@@ -250,6 +250,8 @@ void Widget::setupTabsStripFloat() {
 				ContentWidget::setViewport(_tabsStripFloat->events(
 				) | rpl::filter([](not_null<QEvent*> e) {
 					return (e->type() == QEvent::Wheel);
+				}) | rpl::before_next([=](not_null<QEvent*> e) {
+					QCoreApplication::sendEvent(scroll()->widget(), e);
 				}));
 			}
 			strip->setParent(_tabsStripFloat.get());
@@ -299,7 +301,11 @@ auto Widget::swipeTabsFinishData(Ui::Controls::SwipeHandlerInitData data)
 	}
 	const auto shift = Ui::MapFrom(_inner, host, QPoint());
 	const auto body = host->bodyGeometry().translated(shift);
-	if (!body.contains(data.cursorPosition)) {
+	const auto overStuckTabs = _tabsStripFloat
+		&& !_tabsStripFloat->isHidden()
+		&& _tabsStripFloat->geometry().contains(
+			_inner->mapTo(this, data.cursorPosition));
+	if (!body.contains(data.cursorPosition) && !overStuckTabs) {
 		return {};
 	}
 	const auto toNextTab = (data.direction == Qt::LeftToRight);
