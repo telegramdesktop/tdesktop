@@ -90,11 +90,13 @@ def local_name(token):
     return token
 
 
+def cmake_path(path):
+    return path.endswith('.cmake') or path.endswith('/CMakeLists.txt')
+
+
 def build(files):
     model = CMakeModel()
-    cmake_files = sorted(
-        path for path in files
-        if path.endswith('.cmake') or path.endswith('/CMakeLists.txt'))
+    cmake_files = sorted(path for path in files if cmake_path(path))
     for path in cmake_files:
         base = base_for(path)
         for name, tokens in calls(files[path]):

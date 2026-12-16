@@ -374,6 +374,37 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertIn('does not link', errors[0])
 
+    def test_staged_check_reads_cmake_from_index(self):
+        low = 'Telegram/SourceFiles/low/low.cpp'
+        cmake = 'Telegram/CMakeLists.txt'
+        linked = CMAKE.replace('(td_low PUBLIC desktop-app::lib_base)',
+                               '(td_low PUBLIC desktop-app::lib_base Telegram)')
+        self.assertNotEqual(linked, CMAKE)
+        crossing = (f'## Errors\n\n- {low}:1: includes {self.APP_HEADER} of target '
+                    'Telegram, which td_low does not link.\n\n')
+
+        def check():
+            result = subprocess.run(
+                [sys.executable, health.__file__, '--repo', str(self.repo.root),
+                 'check', '--staged'],
+                capture_output=True, text=True)
+            return result.returncode, result.stderr, result.stdout
+
+        self.repo.write({low: '#include "app/app.h"\n' + LOW})
+        self.repo.git('add', low)
+        self.repo.write({cmake: linked})
+        with self.subTest('link only in the working tree'):
+            self.assertEqual(check(), (1, '', crossing))
+        self.repo.git('add', cmake)
+        self.repo.write({cmake: CMAKE})
+        with self.subTest('link staged'):
+            self.assertEqual(check(), (0, '', 'Code health check: clean.\n'))
+        self.repo.git('reset', '-q', '--', cmake)
+        self.repo.write({'Telegram/cmake/td_low_links.cmake':
+                         'target_link_libraries(td_low PRIVATE Telegram)\n'})
+        with self.subTest('link in a file outside the index'):
+            self.assertEqual(check(), (1, '', crossing))
+
     def test_oversized_file_may_not_grow(self):
         big = 'Telegram/SourceFiles/app/app.cpp'
         filler = ''.join(f'int Value{i}() {{\n\treturn {i};\n}}\n\n' for i in range(1100))
