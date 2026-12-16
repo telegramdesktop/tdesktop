@@ -98,7 +98,10 @@ bool SecretChatDatabase::enqueueDeferredInbound(
 	});
 }
 
-auto SecretChatDatabase::deferredInbound(quint64 chat, int limit) const
+auto SecretChatDatabase::deferredInbound(
+		quint64 chat,
+		int limit,
+		qint64 afterId) const
 -> std::optional<std::vector<Record>> {
 	const auto boundedLimit = (limit >= 0
 		&& !(limit > kMaxDeferredInboundPerChat))
@@ -107,12 +110,13 @@ auto SecretChatDatabase::deferredInbound(quint64 chat, int limit) const
 	auto rows = sql::Prepare(
 		_handle,
 		"SELECT id,value FROM deferred_inbound "
-		"WHERE chat=? ORDER BY id LIMIT ?");
+		"WHERE chat=? AND id>? ORDER BY id LIMIT ?");
 	if (!rows
 		|| tdesktop_sqlite3_bind_int64(rows.get(), 1, chat) != SQLITE_OK
+		|| tdesktop_sqlite3_bind_int64(rows.get(), 2, afterId) != SQLITE_OK
 		|| tdesktop_sqlite3_bind_int(
 			rows.get(),
-			2,
+			3,
 			boundedLimit) != SQLITE_OK) {
 		return std::nullopt;
 	}

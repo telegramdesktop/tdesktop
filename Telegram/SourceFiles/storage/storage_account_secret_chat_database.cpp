@@ -213,10 +213,13 @@ bool Account::enqueueDeferredSecretMessages(
 	return true;
 }
 
-auto Account::deferredSecretMessages(SecretChatId id, int limit)
+auto Account::deferredSecretMessages(
+		SecretChatId id,
+		int limit,
+		qint64 afterId)
 -> std::optional<std::vector<details::SecretChatDatabase::Record>> {
 	const auto db = secretChatDatabase();
-	return db ? db->deferredInbound(id.bare, limit) : std::nullopt;
+	return db ? db->deferredInbound(id.bare, limit, afterId) : std::nullopt;
 }
 
 bool Account::removeDeferredSecretMessages(

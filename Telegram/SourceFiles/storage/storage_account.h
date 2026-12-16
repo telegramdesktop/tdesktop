@@ -288,7 +288,10 @@ public:
 	[[nodiscard]] bool enqueueDeferredSecretMessages(
 		const std::vector<DeferredSecretMessage> &messages,
 		std::optional<int32> qts);
-	[[nodiscard]] auto deferredSecretMessages(SecretChatId id, int limit)
+	[[nodiscard]] auto deferredSecretMessages(
+		SecretChatId id,
+		int limit,
+		qint64 afterId = 0)
 		-> std::optional<
 			std::vector<
 			details::SecretChatDatabase::Record>>;

@@ -252,6 +252,7 @@ private:
 	[[nodiscard]] bool flushSecretChatsQts();
 	void beginReplayPass();
 	void endReplayPass();
+	[[nodiscard]] bool applyDifferenceDiscard(SecretChatId id, bool revoke);
 	void replayDeferredInbound(SecretChatId id);
 	void replayDeferredInbound(SecretChatId id, int &budget, bool &advanced);
 	void scheduleDeferredInboundReplay(SecretChatId id);

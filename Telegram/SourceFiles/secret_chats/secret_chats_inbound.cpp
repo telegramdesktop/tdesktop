@@ -19,6 +19,26 @@ constexpr auto kReplayPassBudget = 256;
 constexpr auto kMaxUnknownKeyBytes = 256 * 1024;
 constexpr auto kMaxUnknownKeyAge = 7 * 24 * 60 * 60;
 
+[[nodiscard]] std::optional<MTPEncryptedMessage> ParseDeferredMessage(
+		SecretChatId id,
+		const QByteArray &value) {
+	if (value.isEmpty() || value.size() % sizeof(mtpPrime)) {
+		return std::nullopt;
+	}
+	const auto primes = PrimesView(value);
+	auto from = primes.data();
+	const auto end = from + primes.size();
+	auto message = MTPEncryptedMessage();
+	if (!message.read(from, end)
+		|| from != end
+		|| !message.match([&](const auto &data) {
+			return secretChatIdFromRawId(data.vchat_id().v) == id;
+		})) {
+		return std::nullopt;
+	}
+	return message;
+}
+
 }
 
 InboundAdmission DeliverEncrypted(
@@ -208,13 +228,7 @@ void Instance::applyDifference(
 			for (auto i = _differenceDiscards.begin();
 					i != _differenceDiscards.end();) {
 				const auto id = secretChatIdFromRawId(i->first);
-				if (_deferredInboundRetry.contains(id)) {
-					replayDeferredInbound(id);
-				}
-				const auto chat = loadStoredChat(id);
-				if ((chat && (_deferredInboundRetry.contains(id)
-						|| !chat->applyDiscarded(i->second)))
-					|| (!chat && _session->local().hasStoredSecretChat(id))) {
+				if (!applyDifferenceDiscard(id, i->second)) {
 					_inboundStorageRefused = true;
 					++i;
 				} else {
@@ -247,6 +261,82 @@ void Instance::applyDifference(
 	}
 	_pendingMessages.erase(_pendingMessages.begin(), purged);
 	drainPendingMessages();
+}
+
+bool Instance::applyDifferenceDiscard(SecretChatId id, bool revoke) {
+	auto &local = _session->local();
+	const auto chat = loadStoredChat(id);
+	if (!chat) {
+		return !local.hasStoredSecretChat(id);
+	}
+	if (chat->state().state == State::Ready) {
+		if (!_replayingDeferred.insert(id).second) {
+			return false;
+		}
+		const auto guard = gsl::finally([&] {
+			_replayingDeferred.remove(id);
+			_replayDeferredAgain.remove(id);
+		});
+		auto afterId = qint64(0);
+		auto delivered = std::vector<std::pair<int64, uint64>>();
+		auto deferred = false;
+		auto initialSeq = chat->state().inSeqNo;
+		while (chat->state().state == State::Ready) {
+			const auto rows = local.deferredSecretMessages(
+				id,
+				kDeferredReplayBatch,
+				afterId);
+			if (!rows) {
+				return false;
+			}
+			for (const auto &row : *rows) {
+				const auto message = ParseDeferredMessage(id, row.value);
+				if (!message) {
+					LOG(("SecretChats Error: invalid deferred message "
+						"in chat %1.")
+						.arg(id.bare));
+					continue;
+				}
+				const auto admission = DeliverEncrypted(chat, *message);
+				if (admission == InboundAdmission::RetryStorage) {
+					return false;
+				} else if (chat->state().state != State::Ready) {
+					break;
+				} else if (admission == InboundAdmission::Accepted) {
+					const auto random = message->match([](const auto &data) {
+						return data.vrandom_id().v;
+					});
+					delivered.emplace_back(row.id, random);
+				} else {
+					deferred = true;
+				}
+			}
+			if (rows->size() == kDeferredReplayBatch) {
+				afterId = rows->back().id;
+				continue;
+			}
+			if (!deferred
+				|| delivered.empty()
+				|| (initialSeq == chat->state().inSeqNo
+					&& !_replayDeferredAgain.contains(id))) {
+				break;
+			}
+			if (!local.removeDeferredSecretMessages(id, delivered)) {
+				return false;
+			}
+			_replayDeferredAgain.remove(id);
+			afterId = 0;
+			delivered.clear();
+			deferred = false;
+			initialSeq = chat->state().inSeqNo;
+		}
+	}
+	if (!chat->applyDiscarded(revoke)) {
+		return false;
+	}
+	_deferredInboundRetry.remove(id);
+	_unknownKeyRetry.remove(id);
+	return true;
 }
 
 Chat *Instance::loadStoredChat(SecretChatId id) {
@@ -523,33 +613,14 @@ void Instance::replayDeferredInbound(
 	auto keptUnknownKey = false;
 	auto keptDeferred = false;
 	for (const auto &row : *rows) {
-		if (row.value.isEmpty()
-			|| row.value.size() % sizeof(mtpPrime)) {
-			LOG(
-				("SecretChats Error: invalid deferred "
-					"message in chat %1.")
-					.arg(id.bare));
+		const auto parsed = ParseDeferredMessage(id, row.value);
+		if (!parsed) {
+			LOG(("SecretChats Error: invalid deferred message in chat %1."
+				).arg(id.bare));
 			flushDelivered();
 			return;
 		}
-		const auto primes = PrimesView(row.value);
-		auto from = primes.data();
-		const auto end = from + primes.size();
-		auto message = MTPEncryptedMessage();
-		if (!message.read(
-			from,
-			end)
-			|| from != end
-			|| !message.match([&](const auto &data) {
-			return secretChatIdFromRawId(data.vchat_id().v) == id;
-		})) {
-			LOG(
-				("SecretChats Error: invalid deferred "
-					"message in chat %1.")
-					.arg(id.bare));
-			flushDelivered();
-			return;
-		}
+		const auto &message = *parsed;
 		if (budget <= 0) {
 			break;
 		}

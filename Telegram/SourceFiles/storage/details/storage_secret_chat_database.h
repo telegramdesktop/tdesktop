@@ -129,7 +129,9 @@ public:
 		const std::function<void(int, QByteArray, QByteArray)> &consume)
 		const;
 	[[nodiscard]] std::optional<std::vector<Record>> deferredInbound(
-		quint64 chat, int limit = -1) const;
+		quint64 chat,
+		int limit = -1,
+		qint64 afterId = 0) const;
 	[[nodiscard]] bool enqueueDeferredInbound(
 		quint64 chat, quint64 randomId, const QByteArray &value);
 	[[nodiscard]] bool removeDeferredInbound(
