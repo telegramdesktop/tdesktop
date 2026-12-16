@@ -129,6 +129,8 @@ public:
 	void toggleFullScreen(bool fullscreen);
 
 	void notifyFileDialogShown(bool shown);
+	[[nodiscard]] bool canRelease() const;
+	void setCanReleaseCallback(Fn<void()> callback);
 
 	void clearSession();
 
@@ -289,6 +291,8 @@ private:
 	void playbackPauseMusic();
 	void switchToPip();
 	void pipClosing();
+	void clearPip();
+	void notifyCanRelease();
 	[[nodiscard]] ShownMediaState computeShownMedia() const;
 	[[nodiscard]] int topNotchSkip() const;
 	[[nodiscard]] std::shared_ptr<ChatHelpers::Show> uiShow();
@@ -956,6 +960,8 @@ private:
 	Data::CloudTheme _themeCloudData;
 
 	std::unique_ptr<Ui::RpWidget> _hideWorkaround;
+	bool _fileDialogShown = false;
+	Fn<void()> _canReleaseCallback;
 
 };
 

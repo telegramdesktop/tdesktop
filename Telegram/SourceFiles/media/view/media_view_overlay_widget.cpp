@@ -691,8 +691,12 @@ OverlayWidget::OverlayWidget()
 	setupStoryCaptionLayer();
 	_layerBg->setHideByBackgroundClick(true);
 	_layerBg->layerShownValue(
-	) | rpl::filter(rpl::mappers::_1) | rpl::on_next([=] {
-		_layerBg->raise();
+	) | rpl::on_next([=](bool shown) {
+		if (shown) {
+			_layerBg->raise();
+		} else {
+			notifyCanRelease();
+		}
 	}, lifetime());
 
 	_recognition.setSources(&_recognitionResult, &_staticContent);
@@ -1104,6 +1108,7 @@ void OverlayWidget::setupWindow() {
 			if (!_retireProtectedWindow) {
 				clearAfterHide();
 			}
+			notifyCanRelease();
 		} else {
 			const auto geometry = _window->geometry();
 			const auto screenList = QGuiApplication::screens();
@@ -3490,7 +3495,36 @@ void OverlayWidget::toMessage() {
 }
 
 void OverlayWidget::notifyFileDialogShown(bool shown) {
+	_fileDialogShown = shown;
 	_helper->notifyFileDialogShown(shown);
+	if (!shown) {
+		notifyCanRelease();
+	}
+}
+
+bool OverlayWidget::canRelease() const {
+	return isHidden()
+		&& !_pip
+		&& !_retireProtectedWindow
+		&& !_fileDialogShown
+		&& !_hideWorkaround
+		&& (!_layerBg || !_layerBg->topShownLayer());
+}
+
+void OverlayWidget::setCanReleaseCallback(Fn<void()> callback) {
+	_canReleaseCallback = std::move(callback);
+}
+
+void OverlayWidget::notifyCanRelease() {
+	if (_canReleaseCallback && canRelease()) {
+		_canReleaseCallback();
+	}
+}
+
+void OverlayWidget::clearPip() {
+	pipClosing();
+	_pip = nullptr;
+	notifyCanRelease();
 }
 
 void OverlayWidget::saveAs() {
@@ -5340,8 +5374,7 @@ bool OverlayWidget::initStreaming(const StartStreaming &startStreaming) {
 		&& (_pip->wrapped.shared().get()
 			== _streamed->instance.shared().get());
 	if (startStreaming.continueStreaming) {
-		pipClosing();
-		_pip = nullptr;
+		clearPip();
 	}
 	if (!continuing
 		|| (!_streamed->instance.player().active()
@@ -5403,8 +5436,7 @@ void OverlayWidget::startStreamingPlayer(
 			return;
 		}
 	} else if (!player.paused() && !player.finished() && !player.failed()) {
-		pipClosing();
-		_pip = nullptr;
+		clearPip();
 	} else if (_pip && _streamed->withSound) {
 		return;
 	}
@@ -5999,8 +6031,7 @@ void OverlayWidget::startStreamingAt(
 			? 1.
 			: Core::App().settings().videoPlaybackSpeed();
 		if (_pip) {
-			pipClosing();
-			_pip = nullptr;
+			clearPip();
 		}
 	}
 	if (_speedBoostActive) {
@@ -6235,8 +6266,7 @@ void OverlayWidget::switchToPip() {
 		_screenshotProtected,
 		closeAndContinue,
 		[=] {
-			pipClosing();
-			_pip = nullptr;
+			clearPip();
 		});
 
 	if (const auto raw = _message) {
@@ -6244,16 +6274,14 @@ void OverlayWidget::switchToPip() {
 		) | rpl::filter([=](not_null<const HistoryItem*> item) {
 			return (raw == item);
 		}) | rpl::on_next([=] {
-			pipClosing();
-			_pip = nullptr;
+			clearPip();
 		}, _pip->lifetime);
 	}
 	Core::App().passcodeLockChanges(
 	) | rpl::filter(
 		rpl::mappers::_1
 	) | rpl::on_next([=] {
-		pipClosing();
-		_pip = nullptr;
+		clearPip();
 	}, _pip->lifetime);
 	_pipShown = computeShownMedia().window;
 
