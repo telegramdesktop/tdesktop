@@ -317,6 +317,7 @@ private:
 	static constexpr auto kDefaultSaveDelay = crl::time(1000);
 
 	void appConfigRefreshed();
+	void unloadIdleData();
 
 	const UserId _userId;
 	const not_null<Account*> _account;
@@ -377,6 +378,7 @@ private:
 	base::flat_set<not_null<Window::SessionController*>> _windows;
 	rpl::event_stream<> _windowAdded;
 	base::Timer _saveSettingsTimer;
+	base::Timer _idleUnloadTimer;
 
 	rpl::variable<FreezeInfo> _frozen;
 
