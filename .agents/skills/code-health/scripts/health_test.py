@@ -244,6 +244,44 @@ class GraphTests(unittest.TestCase):
         found = graph.layering()
         self.assertEqual([(v['from'], v['to']) for v in found], [('td_low', 'Telegram')])
 
+    def test_wrapper_links_use_platform_union(self):
+        src = 'Telegram/SourceFiles/'
+        self.repo.write({
+            'Telegram/CMakeLists.txt': CMAKE.replace(
+                'target_link_libraries(Telegram PRIVATE tdesktop::td_low)\n',
+                dedent('''
+                    add_library(td_mac_bar OBJECT)
+                    add_library(tdesktop::td_mac_bar ALIAS td_mac_bar)
+                    nice_target_sources(td_mac_bar ${src_loc}
+                    PRIVATE
+                        mac_bar/mac_bar.h
+                    )
+                    add_library(td_win_bar OBJECT)
+                    add_library(tdesktop::td_win_bar ALIAS td_win_bar)
+                    nice_target_sources(td_win_bar ${src_loc}
+                    PRIVATE
+                        win_bar/win_bar.h
+                    )
+                    nice_target_link_libraries(Telegram
+                    PRIVATE
+                        tdesktop::td_mac_bar
+                        tdesktop::td_win_bar
+                    )
+                ''')),
+            src + 'mac_bar/mac_bar.h': '#pragma once\n',
+            src + 'win_bar/win_bar.h': '#pragma once\n',
+            src + 'app/app.cpp': ('#include "mac_bar/mac_bar.h"\n'
+                                  '#include "win_bar/win_bar.h"\n' + APP),
+        })
+        _, _, graph = self.model_and_graph()
+        crossed = {v['to'] for v in graph.layering() if v['from'] == 'Telegram'}
+        with self.subTest('linked for macOS only'):
+            self.assertNotIn('td_mac_bar', crossed)
+        with self.subTest('linked for Windows only'):
+            self.assertNotIn('td_win_bar', crossed)
+        with self.subTest('not linked'):
+            self.assertIn('td_low', crossed)
+
     def test_reach_and_weight(self):
         tree, _, graph = self.model_and_graph()
         costs = graph.costs()
