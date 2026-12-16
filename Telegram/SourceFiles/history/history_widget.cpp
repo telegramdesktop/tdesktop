@@ -5951,11 +5951,21 @@ void HistoryWidget::saveEditMessage(Api::SendOptions options) {
 
 	const auto weak = base::make_weak(this);
 	const auto history = _history;
+	const auto editingId = item->fullId();
+	const auto submitted = _field->getLastText();
+	const auto finishSave = [=](mtpRequestId requestId) {
+		if (requestId != _saveEditMsgRequestId) {
+			return false;
+		}
+		_saveEditMsgRequestId = 0;
+		return (_history == history)
+			&& (_editMsgId == editingId.msg)
+			&& (_field->getLastText() == submitted);
+	};
 
 	const auto done = [=](mtpRequestId requestId) {
 		crl::guard(weak, [=] {
-			if (requestId == _saveEditMsgRequestId) {
-				_saveEditMsgRequestId = 0;
+			if (finishSave(requestId)) {
 				cancelEdit();
 			}
 		})();
@@ -5974,9 +5984,7 @@ void HistoryWidget::saveEditMessage(Api::SendOptions options) {
 			}
 		}
 		crl::guard(weak, [=] {
-			if (requestId == _saveEditMsgRequestId) {
-				_saveEditMsgRequestId = 0;
-			}
+			const auto current = finishSave(requestId);
 			if (error == Api::kAlbumOrderFailed) {
 				controller()->showToast(
 					tr::lng_unconfirmed_auth_review_failed(tr::now));
@@ -5985,7 +5993,9 @@ void HistoryWidget::saveEditMessage(Api::SendOptions options) {
 					error)) {
 				controller()->showToast(tr::lng_edit_error(tr::now));
 			} else if (error == u"MESSAGE_NOT_MODIFIED"_q) {
-				cancelEdit();
+				if (current) {
+					cancelEdit();
+				}
 			} else if (error == u"MESSAGE_EMPTY"_q) {
 				_field->selectAll();
 				setInnerFocus();
@@ -11253,6 +11263,12 @@ void HistoryWidget::editMessage(
 		cursor,
 		previewDraft));
 	applyDraft();
+	if (_preview
+		&& _preview->draft().manual
+		&& !previewDraft.manual
+		&& !previewDraft.removed) {
+		_preview->replaceManual(previewDraft);
+	}
 
 	updateBotKeyboard();
 

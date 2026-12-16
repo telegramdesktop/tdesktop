@@ -2953,34 +2953,40 @@ void ChatWidget::edit(
 	const auto weak = base::make_weak(this);
 	const auto history = _history;
 	const auto editingId = item->fullId();
+	const auto submitted = _composeControls->fieldLastText();
 	const auto topicRootId = resolvedTopicRootId();
 	const auto monoforumPeerId = _monoforumPeerId;
 	const auto clearEditDraft = [=] {
 		const auto draft = history->localEditDraft(
 			topicRootId,
 			monoforumPeerId);
-		if (draft && draft->reply.messageId == editingId) {
+		if (draft
+			&& draft->reply.messageId == editingId
+			&& draft->textWithTags.text == submitted) {
 			history->clearLocalEditDraft(topicRootId, monoforumPeerId);
 			history->session().local().writeDrafts(history);
 		}
 	};
+	const auto finishSave = [=](mtpRequestId requestId) {
+		if (requestId != *saveEditMsgRequestId) {
+			return false;
+		}
+		*saveEditMsgRequestId = 0;
+		return (_composeControls->editMsgId() == editingId)
+			&& (_composeControls->fieldLastText() == submitted);
+	};
 
 	const auto done = [=](mtpRequestId requestId) {
-		crl::guard(weak, [=] {
-			if (requestId == *saveEditMsgRequestId) {
-				*saveEditMsgRequestId = 0;
-				_composeControls->cancelEditMessage();
-			}
-		})();
-		clearEditDraft();
+		if (!weak) {
+			clearEditDraft();
+		} else if (finishSave(requestId)) {
+			_composeControls->cancelEditMessage();
+		}
 	};
 
 	const auto fail = [=](const QString &error, mtpRequestId requestId) {
 		crl::guard(weak, [=] {
-			if (requestId == *saveEditMsgRequestId) {
-				*saveEditMsgRequestId = 0;
-			}
-
+			const auto current = finishSave(requestId);
 			if (error == Api::kAlbumOrderFailed) {
 				controller()->showToast(
 					tr::lng_unconfirmed_auth_review_failed(tr::now));
@@ -2989,7 +2995,9 @@ void ChatWidget::edit(
 					error)) {
 				controller()->showToast(tr::lng_edit_error(tr::now));
 			} else if (error == u"MESSAGE_NOT_MODIFIED"_q) {
-				_composeControls->cancelEditMessage();
+				if (current) {
+					_composeControls->cancelEditMessage();
+				}
 			} else if (error == u"MESSAGE_EMPTY"_q) {
 				_composeControls->selectAllFieldText();
 				doSetInnerFocus();

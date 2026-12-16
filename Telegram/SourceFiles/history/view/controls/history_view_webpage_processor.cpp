@@ -308,6 +308,28 @@ void WebpageProcessor::dropManual() {
 	_parsedLinks = _parser.list().current();
 }
 
+void WebpageProcessor::replaceManual(Data::WebPageDraft draft) {
+	const auto page = draft.id
+		? _history->owner().webpage(draft.id).get()
+		: nullptr;
+	if (!page || page->url != draft.url) {
+		dropManual();
+		apply(draft);
+		return;
+	}
+	const auto was = _link;
+	const auto link = _resolver->find(page);
+	_draft = draft;
+	_parsedLinks = _parser.list().current();
+	_links = _parsedLinks;
+	_link = link.isEmpty() ? draft.url : link;
+	_data = page;
+	updateFromData();
+	if (_link != was) {
+		_resolver->cancel(was);
+	}
+}
+
 void WebpageProcessor::updateFromData() {
 	_timer.cancel();
 	auto parsed = WebpageParsed();
@@ -395,9 +417,9 @@ void WebpageProcessor::checkPreview() {
 	if (_link != chosen) {
 		_resolver->cancel(_link);
 		_link = chosen;
-		if (!page && !_link.isEmpty()) {
-			_resolver->request(_link);
-		}
+	}
+	if (!page && !_link.isEmpty()) {
+		_resolver->request(_link);
 	}
 	if (page) {
 		_data = page;

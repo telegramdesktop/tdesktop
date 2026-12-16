@@ -6363,6 +6363,7 @@ void ComposeControls::editMessage(
 		Ui::kQFixedMax
 	};
 	const auto key = draftKey(DraftType::Edit);
+	const auto previewDraft = Data::WebPageDraft::FromItem(item);
 	_history->setDraft(
 		key,
 		std::make_unique<Data::Draft>(
@@ -6374,8 +6375,14 @@ void ComposeControls::editMessage(
 			},
 			SuggestOptions(),
 			cursor,
-			Data::WebPageDraft::FromItem(item)));
+			previewDraft));
 	applyDraft();
+	if (_preview
+		&& _preview->draft().manual
+		&& !previewDraft.manual
+		&& !previewDraft.removed) {
+		_preview->replaceManual(previewDraft);
+	}
 	if (updateReplaceMediaButton()) {
 		updateControlsVisibility();
 		updateControlsGeometry(_wrap->size());
@@ -6735,6 +6742,10 @@ rpl::producer<FullReplyTo> ComposeControls::jumpToItemRequests() const {
 
 bool ComposeControls::isEditingMessage() const {
 	return _header->isEditingMessage();
+}
+
+FullMsgId ComposeControls::editMsgId() const {
+	return _header->editMsgId();
 }
 
 rpl::producer<FullMsgId> ComposeControls::editMsgIdValue() const {

@@ -685,20 +685,19 @@ mtpRequestId EditTextMessage(
 			const auto handleReference = [=](
 					const QString &error,
 					mtpRequestId requestId) {
+				const auto operationId = originalRequestId
+					? originalRequestId
+					: requestId;
 				if (!error.startsWith(u"FILE_REFERENCE_"_q)) {
-					fail(error, requestId);
+					fail(error, operationId);
 					return;
 				}
 				const auto retryOrFail = [=] {
 					if (takeFileReference
 						&& (takeFileReference() != usedFileReference)) {
-						repeatRequest(
-							repeatRequest,
-							originalRequestId
-								? originalRequestId
-								: requestId);
+						repeatRequest(repeatRequest, operationId);
 					} else {
-						fail(error, requestId);
+						fail(error, operationId);
 					}
 				};
 				const auto refreshOrigin = [=] {
