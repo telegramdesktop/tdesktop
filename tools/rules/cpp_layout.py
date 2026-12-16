@@ -19,6 +19,7 @@ CPP = closing_parenthesis.CPP
 ARG_CHAIN_MESSAGE = "Align multiline QString .arg links, one per line."
 CALL_MESSAGE = ("Put each argument of the multiline call on its own line"
     " after the opening parenthesis.")
+PARAMETER_MESSAGE = "Put each parameter of a multiline function signature on its own line."
 CLOSE_ARGUMENT_MESSAGE = "Keep the closing parenthesis with the final argument."
 LAMBDA_PARAMETER_MESSAGE = "Keep the sole lambda parameter on the same line as the capture."
 LAMBDA_BODY_MESSAGE = "Keep the short lambda body on one line."
@@ -155,12 +156,16 @@ def call_layout_error(node, source, line_starts, line_at):
             or inline_final_lambda(
                 arguments, opening_line, source, line_starts, line_at)):
         return None
+    return packed_item_error(arguments, opening_line, line_at, CALL_MESSAGE)
+
+
+def packed_item_error(items, opening_line, line_at, message):
     previous_line = opening_line
-    for argument in arguments:
-        argument_line = line_at(argument.start_byte)
-        if argument_line <= previous_line:
-            return argument_line, CALL_MESSAGE
-        previous_line = line_at(argument.end_byte - 1)
+    for item in items:
+        line = line_at(item.start_byte)
+        if line <= previous_line:
+            return line, message
+        previous_line = line_at(item.end_byte - 1)
     return None
 
 
@@ -1162,6 +1167,16 @@ def layout_errors(source, added_lines, path="", deletion_lines=()):
             error = None if compact else call_layout_error(node, source, line_starts, line_at)
             if error is not None:
                 yield error
+        elif (node.type == "parameter_list"
+                and node.parent.type == "function_declarator"
+                and not node.has_error
+                and line_at(node.start_byte) != line_at(node.end_byte - 1)):
+            parameters = [child for child in node.named_children if not child.is_extra]
+            if len(parameters) > 1:
+                error = packed_item_error(
+                    parameters, line_at(node.start_byte), line_at, PARAMETER_MESSAGE)
+                if error is not None:
+                    yield error
         elif node.type in ("init_declarator", "assignment_expression"):
             error = assignment_layout_error(node, source, added_lines, line_at)
             if error is not None:
