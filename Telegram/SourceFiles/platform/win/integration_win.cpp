@@ -26,16 +26,36 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <propvarutil.h>
 #include <propkey.h>
+#include <winsock2.h>
+#include <ws2ipdef.h>
+#include <iphlpapi.h>
 
 namespace Platform {
 namespace {
 
 constexpr auto kPowerBroadcastDebounce = crl::time(1000);
 
+VOID CALLBACK RouteChanged(
+		PVOID context,
+		PMIB_IPFORWARD_ROW2 row,
+		MIB_NOTIFICATION_TYPE type) {
+	static_cast<SingleQueuedInvokation*>(context)->call();
+}
+
 } // namespace
+
+WindowsIntegration::WindowsIntegration()
+: _routeChanges([=] { requestConnectionCheck(); }) {
+}
 
 void WindowsIntegration::init() {
 	RegisterWalletProtectionProvider();
+	NotifyRouteChange2(
+		AF_UNSPEC,
+		RouteChanged,
+		&_routeChanges,
+		FALSE,
+		&_routeChangesNotification);
 	_powerBroadcastTimer.setCallback([=] {
 		if (_powerState == PowerState::SuspendNotified) {
 			_powerState = PowerState::SuspendSettled;
@@ -56,7 +76,11 @@ void WindowsIntegration::init() {
 	_taskbarCreatedMsgId = RegisterWindowMessage(L"TaskbarButtonCreated");
 }
 
-WindowsIntegration::~WindowsIntegration() = default;
+WindowsIntegration::~WindowsIntegration() {
+	if (_routeChangesNotification) {
+		CancelMibChangeNotify2(_routeChangesNotification);
+	}
+}
 
 ITaskbarList3 *WindowsIntegration::taskbarList() const {
 	return _taskbarList.get();
@@ -224,11 +248,19 @@ bool WindowsIntegration::processEvent(
 				|| _powerState == PowerState::UserResumeNotified) {
 				Core::App().notifySystemSleep();
 			}
+			if (_powerState != PowerState::AutomaticResumeNotified) {
+				requestConnectionCheck();
+			}
 			_powerState = PowerState::AutomaticResumeNotified;
 			_powerBroadcastTimer.callOnce(kPowerBroadcastDebounce);
 		} else if (wParam == PBT_APMRESUMESUSPEND) {
 			if (_powerState == PowerState::Awake) {
 				Core::App().notifySystemSleep();
+			}
+			if (_powerState == PowerState::Awake
+				|| _powerState == PowerState::SuspendNotified
+				|| _powerState == PowerState::SuspendSettled) {
+				requestConnectionCheck();
 			}
 			_powerState = PowerState::UserResumeNotified;
 			_powerBroadcastTimer.callOnce(kPowerBroadcastDebounce);

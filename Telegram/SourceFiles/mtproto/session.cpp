@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/mtproto_auth_key.h"
 #include "core/application.h"
 #include "core/core_settings.h"
+#include "platform/platform_integration.h"
 #include "test/test_l10n_seams.h"
 
 namespace MTP {
@@ -167,6 +168,16 @@ Session::Session(
 	refreshOptions();
 	watchDcKeyChanges();
 	watchDcOptionsChanges();
+	if (!_instance->isKeysDestroyer()) {
+		Core::App().platformIntegration().connectionCheckRequests(
+		) | rpl::on_next([=] {
+			if (const auto captured = _private) {
+				InvokeQueued(captured, [captured] {
+					captured->checkConnection();
+				});
+			}
+		}, _lifetime);
+	}
 	start();
 }
 

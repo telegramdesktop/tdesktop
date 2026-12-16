@@ -36,6 +36,7 @@ constexpr auto kWaitForBetterTimeout = crl::time(2000);
 constexpr auto kMinConnectedTimeout = crl::time(1000);
 constexpr auto kMaxConnectedTimeout = crl::time(8000);
 constexpr auto kOutageRetryInterval = crl::time(4000);
+constexpr auto kCheckConnectionTimeout = crl::time(1000);
 constexpr auto kMinReceiveTimeout = crl::time(4000);
 constexpr auto kMaxReceiveTimeout = crl::time(64000);
 constexpr auto kMarkConnectionOldTimeout = crl::time(192000);
@@ -1285,6 +1286,31 @@ void SessionPrivate::sendPingForce() {
 	}
 }
 
+void SessionPrivate::checkConnection() {
+	if (!_connection
+		|| !_keyId
+		|| _keyCreator
+		|| getState() != ConnectedState) {
+		return;
+	}
+	const auto budget = std::max(
+		kCheckConnectionTimeout,
+		2 * _connection->pingTime());
+	if (!_pingId || !_waitForReceivedTimer.isActive()) {
+		if (!_pingIdToSend) {
+			_pingIdToSend = base::RandomValue<mtpPingId>();
+		}
+		tryToSend();
+	}
+	if (_pingId
+		&& _waitForReceivedTimer.remainingTime() > budget
+		&& _firstSentAt < 0
+		&& _allowFastCheckAt <= crl::now()
+		&& !haveSentBytes()) {
+		_waitForReceivedTimer.callOnce(budget);
+	}
+}
+
 void SessionPrivate::waitReceivedFailed() {
 	Expects(_options != nullptr);
 
@@ -1294,6 +1320,7 @@ void SessionPrivate::waitReceivedFailed() {
 			_waitForReceived * 2,
 			kMaxReceiveTimeout);
 	}
+	_allowFastCheckAt = crl::now() + kPingSendAfter;
 	doDisconnect();
 	if (_retryTimer.isActive()) {
 		return;

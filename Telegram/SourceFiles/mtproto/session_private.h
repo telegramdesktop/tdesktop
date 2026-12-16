@@ -47,6 +47,7 @@ public:
 	void updateAuthKey();
 	void restartNow(uint64 reInitGeneration);
 	void sendPingForce();
+	void checkConnection();
 	void tryToSend();
 
 private:
@@ -219,6 +220,7 @@ private:
 	base::Timer _waitForReceivedTimer;
 	base::Timer _waitForBetterTimer;
 	crl::time _waitForReceived = 0;
+	crl::time _allowFastCheckAt = 0;
 	crl::time _waitForConnected = 0;
 	crl::time _firstSentAt = -1;
 
