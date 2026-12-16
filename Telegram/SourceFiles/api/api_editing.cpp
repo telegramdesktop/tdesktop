@@ -644,8 +644,8 @@ mtpRequestId EditTextMessage(
 					(*cover
 						? (*cover)->mtpInput()
 						: MTPInputPhoto()),
-					MTP_int(ttlSeconds),
 					MTP_int(videoTimestamp),
+					MTP_int(ttlSeconds),
 					MTPstring()); // query
 			};
 			takeFileReference = [=] {
