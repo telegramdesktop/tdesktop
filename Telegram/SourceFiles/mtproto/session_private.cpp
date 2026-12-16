@@ -48,6 +48,7 @@ constexpr auto kBindKeyAdditionalExpiresTimeout = TimeId(30);
 constexpr auto kKeyOldEnoughForDestroy = 60 * crl::time(1000);
 constexpr auto kSentContainerLives = 600 * crl::time(1000);
 constexpr auto kFastRequestDuration = crl::time(500);
+constexpr auto kMaxServerTimeLag = TimeId(300);
 
 // If we can't connect for this time we will ask _instance to update config.
 constexpr auto kRequestConfigTimeout = 8 * crl::time(1000);
@@ -150,6 +151,21 @@ void WrapInvokeAfter(
 		different = different | (*ca != *cb);
 	}
 	return different;
+}
+
+[[nodiscard]] bool IsDelayedAnswer(
+		mtpMsgId requestMsgId,
+		TimeId serverTime) {
+	const auto lag = int64(base::unixtime::now()) - serverTime;
+	if (lag <= kMaxServerTimeLag) {
+		return false;
+	}
+	// Message ids count the sleep, unlike crl::now().
+	const auto idTime = int64(base::unixtime::mtproto_msg_id() >> 32);
+	const auto waitStart = std::max(
+		int64(requestMsgId >> 32),
+		int64(serverTime));
+	return (lag <= idTime - waitStart + kMaxServerTimeLag);
 }
 
 void WakeKeyWaiters(not_null<Instance*> instance, ShiftedDcId shiftedDcId) {
@@ -1466,8 +1482,8 @@ void SessionPrivate::handleReceived() {
 		}
 
 		const auto clientTime = base::unixtime::now();
-		const auto badTime = (serverTime > clientTime + 60)
-			|| (serverTime + 300 < clientTime);
+		const auto lag = int64(clientTime) - serverTime;
+		const auto badTime = (lag < -60) || (lag > kMaxServerTimeLag);
 		if (badTime) {
 			DEBUG_LOG(("MTP Info: bad server time from msg_id: %1, my time: %2").arg(serverTime).arg(clientTime));
 		} else if (serverTime > clientTime) {
@@ -1679,7 +1695,9 @@ SessionPrivate::HandleResult SessionPrivate::handleOneReceived(
 			if (!requestsFixTimeSalt(ids, info)) {
 				return HandleResult::Ignored;
 			}
-		} else {
+		} else if (msgId == info.outerMsgId
+			|| (int64(base::unixtime::now()) - info.serverTime
+				<= kMaxServerTimeLag)) {
 			correctUnixtimeByFastRequest(ids, info.serverTime);
 		}
 		requestsAcked(ids);
@@ -1807,8 +1825,10 @@ SessionPrivate::HandleResult SessionPrivate::handleOneReceived(
 
 		_sessionSalt = data.vnew_server_salt().v;
 
-		// Don't force time update here.
-		base::unixtime::update(info.serverTime);
+		if (!IsDelayedAnswer(resendId, info.serverTime)) {
+			// Don't force time update here.
+			base::unixtime::update(info.serverTime);
+		}
 
 		if (_bindMsgId) {
 			LOG(("Message Info: bad_server_salt received while binding temp key, restarting."));
@@ -1821,7 +1841,7 @@ SessionPrivate::HandleResult SessionPrivate::handleOneReceived(
 
 		info.badTime = false;
 
-		DEBUG_LOG(("Message Info: unixtime updated, now %1, server_salt updated, now %2, resending...").arg(info.serverTime).arg(info.serverSalt));
+		DEBUG_LOG(("Message Info: server time %1, server_salt updated, now %2, resending...").arg(info.serverTime).arg(info.serverSalt));
 		resend(resendId);
 	} return HandleResult::Success;
 
@@ -1847,9 +1867,11 @@ SessionPrivate::HandleResult SessionPrivate::handleOneReceived(
 			if (info.serverSalt) {
 				_sessionSalt = info.serverSalt; // requestsFixTimeSalt with no lookup
 			}
-			correctUnixtimeWithBadLocal(info.serverTime);
+			if (!IsDelayedAnswer(reqMsgId, info.serverTime)) {
+				correctUnixtimeWithBadLocal(info.serverTime);
 
-			DEBUG_LOG(("Message Info: unixtime updated from mtpc_msgs_state_info, now %1").arg(info.serverTime));
+				DEBUG_LOG(("Message Info: unixtime updated from mtpc_msgs_state_info, now %1").arg(info.serverTime));
+			}
 
 			info.badTime = false;
 		}
@@ -2294,7 +2316,9 @@ bool SessionPrivate::requestsFixTimeSalt(const QVector<MTPlong> &ids, const Oute
 			if (info.serverSalt) {
 				_sessionSalt = info.serverSalt;
 			}
-			correctUnixtimeWithBadLocal(info.serverTime);
+			if (!IsDelayedAnswer(id.v, info.serverTime)) {
+				correctUnixtimeWithBadLocal(info.serverTime);
+			}
 			return true;
 		}
 	}
