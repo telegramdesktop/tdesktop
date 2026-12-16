@@ -82,6 +82,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/themes/window_theme.h"
 #include "ui/widgets/tooltip.h"
 #include "ui/gl/gl_detection.h"
+#include "ui/text/text.h"
 #include "ui/text/text_options.h"
 #include "ui/effects/spoiler_mess.h"
 #include "ui/cached_round_corners.h"
@@ -124,6 +125,7 @@ namespace {
 constexpr auto kQuitPreventTimeoutMs = crl::time(1500);
 constexpr auto kAutoLockTimeoutLateMs = crl::time(3000);
 constexpr auto kClearEmojiImageSourceTimeout = 10 * crl::time(1000);
+constexpr auto kResetSpoilerCacheTimeout = 60 * crl::time(1000);
 
 LaunchState GlobalLaunchState/* = LaunchState::Running*/;
 
@@ -192,7 +194,10 @@ Application::Application()
 , _speechCatalog(std::make_unique<Speech::Catalog>())
 , _tray(std::make_unique<Tray>())
 , _setupEmailLock(false)
-, _autoLockTimer([=] { checkAutoLock(); }) {
+, _autoLockTimer([=] { checkAutoLock(); })
+, _resetSpoilerCacheTimer([=] {
+	Ui::Text::DefaultSpoilerCache()->reset();
+}) {
 	Ui::Integration::Set(&_private->uiIntegration);
 	_private->proxyRotation = std::make_unique<ProxyRotationManager>();
 
@@ -1128,6 +1133,7 @@ void Application::checkLocalTime() {
 }
 
 void Application::handleAppActivated() {
+	_resetSpoilerCacheTimer.cancel();
 	checkLocalTime();
 	if (_lastActiveWindow) {
 		_lastActiveWindow->updateIsActiveFocus();
@@ -1145,6 +1151,7 @@ void Application::handleAppDeactivated() {
 		session->updates().updateOnline();
 	}
 	Ui::Tooltip::Hide();
+	_resetSpoilerCacheTimer.callOnce(kResetSpoilerCacheTimeout);
 }
 
 rpl::producer<bool> Application::appDeactivatedValue() const {
