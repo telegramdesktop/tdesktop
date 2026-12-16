@@ -690,22 +690,13 @@ void Instance::Private::cancel(mtpRequestId requestId) {
 
 	DEBUG_LOG(("MTP Info: Cancel request %1.").arg(requestId));
 	const auto shiftedDcId = queryRequestByDc(requestId);
-	auto msgId = mtpMsgId(0);
-	{
-		QWriteLocker locker(&_requestMapLock);
-		auto it = _requestMap.find(requestId);
-		if (it != _requestMap.end()) {
-			msgId = *(mtpMsgId*)(it->second->constData() + 4);
-			_requestMap.erase(it);
-		}
-	}
 	unregisterRequest(requestId);
 	for (auto &[dcId, waiters] : _authWaiters) {
 		waiters.erase(ranges::remove(waiters, requestId), end(waiters));
 	}
 	if (shiftedDcId) {
 		const auto session = getSession(std::abs(*shiftedDcId));
-		session->cancel(requestId, msgId);
+		session->cancel(requestId);
 	}
 
 	QMutexLocker locker(&_parserMapLock);
