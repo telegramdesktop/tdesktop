@@ -1293,7 +1293,8 @@ void EnumerateDrafts(
 					key.topicRootId(),
 					key.monoforumPeerId()));
 			const auto cloud = (i != end(map)) ? i->second.get() : nullptr;
-			if (Data::DraftsAreEqual(draft.get(), cloud)) {
+			if ((!cloud || !cloud->saveRequestId)
+				&& Data::DraftsAreEqual(draft.get(), cloud)) {
 				continue;
 			}
 		}
