@@ -807,7 +807,18 @@ bool Chat::sendServiceAction(
 		const SecretApi::MTPDecryptedMessageAction &action,
 		HistoryRecord *record,
 		Fn<bool()> storeChanges) {
-	Expects(_state.state == State::Ready);
+	if (_state.state != State::Ready) {
+		LOG(("SecretChats Error: "
+			"service action %1 refused in chat %2, state %3."
+			).arg(
+				int(action.type()))
+			.arg(_state.rawId)
+			.arg(int(_state.state)));
+		if (record) {
+			WipeRecord(*record);
+		}
+		return false;
+	}
 	const auto randomId = allocateRandomId();
 	if (record) {
 		record->randomId = randomId;

@@ -99,6 +99,12 @@ InboundAdmission Inbound::receive(
 			.arg(_state.rawId));
 		if (!_effects.adoptKey()) {
 			return InboundAdmission::RetryStorage;
+		} else if (_state.state != State::Ready) {
+			LOG(("SecretChats Info: rekey adoption left chat %1 in state %2."
+				).arg(
+					_state.rawId)
+				.arg(int(_state.state)));
+			return InboundAdmission::Accepted;
 		}
 	}
 	return handleDecrypted(
