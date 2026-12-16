@@ -3638,11 +3638,14 @@ void OverlayWidget::handleDocumentClick() {
 		_reShow = true;
 		Data::ResolveDocument(
 			findWindow(),
+			uiShow(),
 			_document,
 			_message,
 			_topicRootId,
 			_monoforumPeerId,
-			_drawButtonEnabled);
+			_drawButtonEnabled,
+			nullptr,
+			true);
 		if (_document && _document->loading() && !_radial.animating()) {
 			_radial.start(_documentMedia->progress());
 		}

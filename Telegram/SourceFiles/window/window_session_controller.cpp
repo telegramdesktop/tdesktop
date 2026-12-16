@@ -3829,6 +3829,7 @@ void SessionController::openDocument(
 	}
 	Data::ResolveDocument(
 		this,
+		uiShow(),
 		document,
 		item,
 		message.topicRootId,
