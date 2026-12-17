@@ -362,18 +362,24 @@ void Folder::applyDialog(const MTPDdialogFolder &data) {
 		const auto fullId = FullMsgId(peerId, data.vtop_message().v);
 		history->setFolder(this, owner().message(fullId));
 	} else {
+		auto entries = std::vector<not_null<Dialogs::Entry*>>();
 		auto local = std::vector<not_null<History*>>();
 		for (const auto &row : *_chatsList.indexed()) {
+			entries.push_back(row->entry());
 			if (const auto history = row->history()) {
 				if (history->peer->isSecretChat()) {
 					local.push_back(history);
 				}
 			}
 		}
+		for (const auto &entry : entries | ranges::views::reverse) {
+			entry->removeFromChatList(FilterId(), &_chatsList);
+		}
 		_chatsList.clear();
 		for (const auto &history : local) {
 			history->updateChatListExistence();
 		}
+		reorderLastHistories();
 		updateChatListExistence();
 	}
 	if (_chatsList.indexed()->size() < kLoadedChatsMinCount) {
