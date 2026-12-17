@@ -713,6 +713,20 @@ void Instance::handleUpdate(const MTPDupdateEncryption &data) {
 	},
 		[&](const MTPDencryptedChatEmpty &data) {
 	},
+		[&](const MTPDencryptedChatDiscarded &data) {
+		const auto rawId = data.vid().v;
+		if (rawId
+			&& (_started
+				|| _session->local().hasStoredSecretChat(
+					secretChatIdFromRawId(rawId)))) {
+			applyDifference(
+				{},
+				std::max(qts(), 0),
+				{
+					{ rawId, data.is_history_deleted() },
+				});
+		}
+	},
 		[&](const auto &data) {
 		if (const auto existing = loadStoredChat(
 			secretChatIdFromRawId(data.vid().v))) {
