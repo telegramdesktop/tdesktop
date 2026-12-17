@@ -190,7 +190,9 @@ QByteArray LeftPaddedKey(bytes::vector &&key) {
 	const auto padding = kKeySize - size;
 	auto result = QByteArray(kKeySize, Qt::Uninitialized);
 	memset(result.data(), 0, padding);
-	memcpy(result.data() + padding, key.data(), size);
+	if (size) {
+		memcpy(result.data() + padding, key.data(), size);
+	}
 	SecureWipe(key);
 	return result;
 }
