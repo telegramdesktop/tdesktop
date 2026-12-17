@@ -26,11 +26,6 @@ get_filename_component(src_loc SourceFiles REALPATH)
 get_filename_component(res_loc Resources REALPATH)
 
 include(cmake/telegram_options.cmake)
-option(TDESKTOP_NEW_SECRET_CHATS_DEFAULT_OFF "Require opt-in for new secret chats." OFF)
-if (TDESKTOP_NEW_SECRET_CHATS_DEFAULT_OFF)
-    set_property(SOURCE SourceFiles/main/main_session_settings.cpp APPEND PROPERTY
-        COMPILE_DEFINITIONS TDESKTOP_NEW_SECRET_CHATS_DEFAULT_OFF)
-endif()
 if (APPLE
     OR WIN32
     OR CMAKE_SYSTEM_NAME STREQUAL "Linux")

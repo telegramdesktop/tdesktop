@@ -1208,9 +1208,6 @@ void Filler::addNewContact() {
 }
 
 void Filler::addStartSecretChat() {
-	if (!_peer->session().settings().newSecretChatsEnabled()) {
-		return;
-	}
 	const auto user = _peer->asUser();
 	if (!user
 		|| user->isSelf()

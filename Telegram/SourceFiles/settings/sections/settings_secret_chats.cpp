@@ -13,7 +13,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/core_settings.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
-#include "main/main_session_settings.h"
 #include "settings/settings_builder.h"
 #include "ui/widgets/buttons.h"
 #include "window/window_session_controller.h"
@@ -85,36 +84,13 @@ void BuildSecretChatsOptions(SectionBuilder &builder) {
 } // namespace
 
 void BuildSecretChatsSection(Builder::SectionBuilder &builder) {
-	const auto session = builder.session();
 	builder.addSkip();
 	builder.addSubsectionTitle({
 		.id = u"secret_chats/section"_q,
 		.title = tr::lng_settings_secret_chats(),
 		.keywords = { u"secret"_q, u"chats"_q, u"encrypted"_q },
 	});
-	const auto enable = builder.addButton({
-		.id = u"secret_chats/enable"_q,
-		.title = tr::lng_settings_enable_new_secret_chats(),
-		.st = &st::settingsButtonNoIcon,
-		.keywords = { u"secret"_q, u"chats"_q, u"encrypted"_q },
-		.highlight = { .rippleShape = true },
-	});
-	if (enable) {
-		enable->toggleOn(
-			session->settings().newSecretChatsEnabledValue(),
-			true);
-		enable->addClickHandler([=] {
-			session->settings().setNewSecretChatsEnabled(
-				!session->settings().newSecretChatsEnabled());
-			session->saveSettings();
-		});
-	}
-	if (!enable && !session->settings().newSecretChatsEnabled()) {
-		return;
-	}
-	builder.scope([&] {
-		BuildSecretChatsOptions(builder);
-	}, enable ? enable->toggledValue() : rpl::producer<bool>());
+	BuildSecretChatsOptions(builder);
 	builder.addSkip();
 	builder.addDivider();
 }

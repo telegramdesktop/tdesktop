@@ -38,10 +38,6 @@ public:
 		return _accountNotificationsMuted;
 	}
 
-	[[nodiscard]] bool newSecretChatsEnabled() const;
-	[[nodiscard]] rpl::producer<bool> newSecretChatsEnabledValue() const;
-	void setNewSecretChatsEnabled(bool enabled);
-
 	[[nodiscard]] QByteArray serialize() const;
 	void addFromSerialized(const QByteArray &serialized, int writerVersion);
 
@@ -214,8 +210,6 @@ public:
 	-> const std::vector<Data::ReactionId> &;
 
 private:
-	std::optional<bool> _newSecretChatsEnabled;
-	rpl::event_stream<bool> _newSecretChatsEnabledChanges;
 	static constexpr auto kDefaultSupportChatsLimitSlice = 7 * 24 * 60 * 60;
 	static constexpr auto kPhotoEditorHintMaxShowsCount = 5;
 	static constexpr auto kDisableSharingBoxMaxShowsCount = 3;
