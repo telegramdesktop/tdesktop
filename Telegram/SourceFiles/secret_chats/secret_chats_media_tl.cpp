@@ -32,6 +32,11 @@ constexpr auto kMaxInlineThumbSize = 128 * 1024;
 		: qba(thumb);
 }
 
+[[nodiscard]] QString ReadCaption(const MTPstring &caption) {
+	const auto prefix = caption.v.left(4 * kMaxMediaCaptionLength);
+	return BoundedMediaCaption(qs(prefix));
+}
+
 struct MediaProbe {
 	bool valid = false;
 	bool external = false;
@@ -502,6 +507,18 @@ struct MediaProbe {
 	return result;
 }
 
+QString BoundedMediaCaption(const QString &caption) {
+	if (caption.size() <= kMaxMediaCaptionLength) {
+		return caption;
+	}
+	const auto last = caption.at(kMaxMediaCaptionLength - 1);
+	return caption.left(kMaxMediaCaptionLength - int(last.isHighSurrogate()));
+}
+
+QString ReadViaBotName(const QByteArray &name) {
+	return (name.size() <= kMaxViaBotNameLength) ? qs(name) : QString();
+}
+
 [[nodiscard]] std::optional<FileFields> ReadFileFields(
 		const SecretApi::MTPDecryptedMessageMedia &media) {
 	auto fields = FileFields();
@@ -515,7 +532,7 @@ struct MediaProbe {
 			.size = data.vsize().v,
 			.key = qba(data.vkey()),
 			.iv = qba(data.viv()),
-			.caption = qs(data.vcaption()),
+			.caption = ReadCaption(data.vcaption()),
 			.photoW = data.vw().v,
 			.photoH = data.vh().v,
 			.photo = true,
@@ -542,7 +559,7 @@ struct MediaProbe {
 			.key = qba(data.vkey()),
 			.iv = qba(data.viv()),
 			.attributes = ConvertAttributes(data.vattributes().v),
-			.caption = qs(data.vcaption()),
+			.caption = ReadCaption(data.vcaption()),
 		};
 	}, [&](const SecretApi::MTPDdecryptedMessageMediaDocument46 &data) {
 		fields = {
@@ -554,7 +571,7 @@ struct MediaProbe {
 			.key = qba(data.vkey()),
 			.iv = qba(data.viv()),
 			.attributes = ConvertAttributes(data.vattributes().v),
-			.caption = qs(data.vcaption()),
+			.caption = ReadCaption(data.vcaption()),
 		};
 	}, [&](const SecretApi::MTPDdecryptedMessageMediaDocument8 &data) {
 		fields = {
@@ -582,7 +599,7 @@ struct MediaProbe {
 				data.vw().v,
 				data.vh().v,
 				false) },
-			.caption = qs(data.vcaption()),
+			.caption = ReadCaption(data.vcaption()),
 		};
 	}, [&](const SecretApi::MTPDdecryptedMessageMediaVideo23 &data) {
 		fields = {

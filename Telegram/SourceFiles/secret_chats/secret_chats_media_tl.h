@@ -14,6 +14,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace SecretChats {
 
+constexpr auto kMaxMediaCaptionLength = 4096;
+constexpr auto kMaxViaBotNameLength = 32;
+
+[[nodiscard]] QString BoundedMediaCaption(const QString &caption);
+[[nodiscard]] QString ReadViaBotName(const QByteArray &name);
+
 struct FileFields {
 	QByteArray thumb;
 	int32 thumbW = 0;

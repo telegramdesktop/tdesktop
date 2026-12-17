@@ -56,6 +56,9 @@ void ApplyHistoryPayload(HistoryRecord &record, const QByteArray &payload) {
 	} else {
 		record.payloadUnreadable = false;
 	}
+	if (record.viaBotName.size() > kMaxViaBotNameLength) {
+		WipeAndClear(record.viaBotName);
+	}
 	RefreshMediaFlags(record);
 }
 
