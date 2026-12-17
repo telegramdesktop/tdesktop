@@ -1,8 +1,0 @@
-<svg width="50" height="48" viewBox="0 0 50 48" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-<defs>
-<path id="sparkle" d="M12 0C13.2 4 20 10.8 24 12C20 13.2 13.2 20 12 24C10.8 20 4 13.2 0 12C4 10.8 10.8 4 12 0Z" fill="#FFFFFF"/>
-</defs>
-<use xlink:href="#sparkle" transform="matrix(0.25 0 0 0.25 0 1)" fill-opacity="0.45"/>
-<use xlink:href="#sparkle" transform="matrix(0.2083 0 0 0.2083 42.5 34.5)" fill-opacity="0.85"/>
-<use xlink:href="#sparkle" transform="matrix(0.1875 0 0 0.1875 44.75 15.75)" fill-opacity="0.85"/>
-</svg>

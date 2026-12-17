@@ -22,6 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/collectible_info_box.h"
 #include "ui/controls/table_rows.h"
 #include "ui/controls/userpic_button.h"
+#include "ui/effects/animations.h"
 #include "ui/layers/generic_box.h"
 #include "ui/painter.h"
 #include "ui/toast/toast.h"
@@ -50,6 +51,24 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Wallet {
 namespace {
+
+constexpr auto kSparklePeriod = crl::time(3000);
+constexpr auto kSparkleIdleLimit = 5;
+constexpr auto kSparkleShrink = 0.5;
+constexpr auto kSparkleDim = 0.7;
+constexpr auto kSparkleCount = 6;
+
+struct Sparkle {
+	QPoint center;
+	float64 size = 0.;
+	float64 opacity = 0.;
+};
+
+struct PreparedCover {
+	QImage image;
+	std::array<Sparkle, kSparkleCount> sparkles;
+	QRect sparklesRect;
+};
 
 [[nodiscard]] Data::UniqueGiftBackdrop DefaultBackdrop() {
 	auto result = Data::UniqueGiftBackdrop();
@@ -92,7 +111,7 @@ void CopyUsernameLink(
 		+ st::uniqueGiftBottom / 2;
 }
 
-[[nodiscard]] QImage PrepareCover(
+[[nodiscard]] PreparedCover PrepareCover(
 		const QString &name,
 		const Data::UniqueGiftBackdrop &backdrop,
 		int shift) {
@@ -128,25 +147,74 @@ void CopyUsernameLink(
 	p.setFont(font);
 	p.setPen(white);
 	p.drawText(left, top + font->ascent, name);
-
-	const auto &sparklesLeft = st::walletUsernameSparklesLeft;
-	sparklesLeft.fill(
-		p,
-		QRect(
-			QPoint(left, nameCenter) - st::walletUsernameSparklesLeftShift,
-			sparklesLeft.size()),
-		white);
-	const auto &sparklesRight = st::walletUsernameSparklesRight;
-	sparklesRight.fill(
-		p,
-		QRect(
-			(QPoint(left + textWidth, nameCenter)
-				- st::walletUsernameSparklesRightShift),
-			sparklesRight.size()),
-		white);
 	p.end();
 
+	const auto start = QPoint(left, nameCenter);
+	const auto end = QPoint(left + textWidth, nameCenter);
+	const auto size = float64(st::walletUsernameSparkleSize);
+	const auto sparkles = std::array<Sparkle, kSparkleCount>{ {
+		{ start + st::walletUsernameSparkleLeftBottom, size * 0.75, 0.45 },
+		{ end + st::walletUsernameSparkleRightTop, size, 0.45 },
+		{ start + st::walletUsernameSparkleLeftMiddle, size, 0.85 },
+		{ end + st::walletUsernameSparkleRightBottom, size * 5. / 6., 0.85 },
+		{ start + st::walletUsernameSparkleLeftTop, size * 0.75, 0.85 },
+		{ end + st::walletUsernameSparkleRightMiddle, size * 0.75, 0.85 },
+	} };
+	auto bounds = QRectF();
+	for (const auto &sparkle : sparkles) {
+		const auto half = sparkle.size / 2.;
+		bounds |= QRectF(
+			sparkle.center.x() - half,
+			sparkle.center.y() - half,
+			sparkle.size,
+			sparkle.size);
+	}
+	return {
+		.image = std::move(result),
+		.sparkles = sparkles,
+		.sparklesRect = bounds.toAlignedRect(),
+	};
+}
+
+[[nodiscard]] const QPainterPath &SparklePath() {
+	static const auto result = [] {
+		auto path = QPainterPath();
+		path.moveTo(0., -1.);
+		path.cubicTo(0.1, -2. / 3., 2. / 3., -0.1, 1., 0.);
+		path.cubicTo(2. / 3., 0.1, 0.1, 2. / 3., 0., 1.);
+		path.cubicTo(-0.1, 2. / 3., -2. / 3., 0.1, -1., 0.);
+		path.cubicTo(-2. / 3., -0.1, -0.1, -2. / 3., 0., -1.);
+		path.closeSubpath();
+		return path;
+	}();
 	return result;
+}
+
+void PaintSparkles(
+		QPainter &p,
+		const std::array<Sparkle, kSparkleCount> &sparkles,
+		bool animated) {
+	auto hq = PainterHighQualityEnabler(p);
+	p.setPen(Qt::NoPen);
+	p.setBrush(QColor(255, 255, 255));
+	const auto &path = SparklePath();
+	const auto fraction = animated
+		? (float64(crl::now() % kSparklePeriod) / kSparklePeriod)
+		: 0.;
+	for (auto i = 0; i != kSparkleCount; ++i) {
+		const auto &sparkle = sparkles[i];
+		const auto phase = fraction + float64(i) / kSparkleCount;
+		const auto dip = animated
+			? ((1. - std::cos(2. * M_PI * phase)) / 2.)
+			: 0.;
+		const auto scale = (sparkle.size / 2.) * (1. - kSparkleShrink * dip);
+		p.save();
+		p.translate(sparkle.center);
+		p.scale(scale, scale);
+		p.setOpacity(sparkle.opacity * (1. - kSparkleDim * dip));
+		p.drawPath(path);
+		p.restore();
+	}
 }
 
 [[nodiscard]] base::unique_qptr<Ui::RpWidget> MakeAssignedPill(
@@ -260,13 +328,32 @@ void CollectibleUsernameBox(
 		content,
 		owned ? CoverFullHeight() : patternHeight));
 	struct CoverState {
-		QImage image;
+		PreparedCover prepared;
 		base::unique_qptr<Ui::RpWidget> pill;
+		Ui::Animations::Basic animation;
+		int idleTicks = 0;
 	};
 	const auto coverState = cover->lifetime().make_state<CoverState>();
+	coverState->animation.init([=] {
+		if (++coverState->idleTicks >= kSparkleIdleLimit) {
+			coverState->animation.stop();
+			return;
+		}
+		cover->update(coverState->prepared.sparklesRect);
+	});
 	cover->paintRequest() | rpl::on_next([=] {
 		auto p = QPainter(cover);
-		p.drawImage(0, 0, coverState->image);
+		p.drawImage(0, 0, coverState->prepared.image);
+		const auto animated = !anim::Disabled();
+		PaintSparkles(p, coverState->prepared.sparkles, animated);
+		if (!animated) {
+			coverState->animation.stop();
+		} else {
+			coverState->idleTicks = 0;
+			if (!coverState->animation.animating()) {
+				coverState->animation.start();
+			}
+		}
 	}, cover->lifetime());
 
 	const auto subtitle = Ui::CreateChild<Ui::FlatLabel>(
@@ -280,7 +367,7 @@ void CollectibleUsernameBox(
 
 	const auto update = [=, name = '@' + item.key](PeerData *peer) {
 		const auto shift = peer ? st::walletUsernamePillShift : 0;
-		coverState->image = PrepareCover(name, backdrop, shift);
+		coverState->prepared = PrepareCover(name, backdrop, shift);
 		subtitle->moveToLeft(
 			inset,
 			st::walletUsernameSubtitleTop - shift,
