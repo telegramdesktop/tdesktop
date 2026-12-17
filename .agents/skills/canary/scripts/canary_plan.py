@@ -217,9 +217,8 @@ def command_plan(args):
             relation = pin_relation(path, args.base, pin)
             print(f'- {name} {sha[:10]} {path} {pin[:10]}: {relation}')
     if args.out:
-        pathlib.Path(args.out).write_text(
-            ''.join(f'{sha}\n' for _, own in stack for sha, _ in own),
-            encoding='utf-8')
+        with open(args.out, 'w', encoding='utf-8', newline='\n') as f:
+            f.writelines(f'{sha}\n' for _, own in stack for sha, _ in own)
         print(f'\nWrote {args.out}')
 
 
