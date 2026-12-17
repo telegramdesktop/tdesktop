@@ -1107,12 +1107,11 @@ void Instance::Private::sendRequest(
 		request->after = getRequest(afterRequestId);
 
 		if (request->after) {
-			// Check if this after request is waiting in _dependentRequests.
-			// This happens if it was after some other request and failed
-			// to wait for it, but that other request is still processed.
-			QMutexLocker locker(&_dependentRequestsLock);
-			const auto i = _dependentRequests.find(afterRequestId);
-			if (i != end(_dependentRequests)) {
+			auto locker = QMutexLocker(&_dependentRequestsLock);
+			if (_dependentRequests.contains(afterRequestId)
+				|| ranges::any_of(_delayedRequests, [&](const auto &entry) {
+					return entry.first == afterRequestId;
+				})) {
 				_dependentRequests.emplace(requestId, afterRequestId);
 				return;
 			}
