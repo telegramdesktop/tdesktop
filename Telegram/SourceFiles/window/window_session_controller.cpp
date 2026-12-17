@@ -1985,6 +1985,7 @@ SessionController::SessionController(
 	session->data().documentLoadProgress(
 	) | rpl::filter([=](not_null<DocumentData*> document) {
 		return _pendingOpenDocumentId == document->id
+			&& !document->isSecretFile()
 			&& !document->filepath().isEmpty();
 	}) | rpl::on_next([=](not_null<DocumentData*> document) {
 		_pendingOpenDocumentId = {};
@@ -1995,7 +1996,9 @@ SessionController::SessionController(
 	) | rpl::filter([=] {
 		return _pendingOpenPhoto.media && _pendingOpenPhoto.media->loaded();
 	}) | rpl::on_next([=] {
-		if (_pendingOpenPhoto.media->saveToFile(_pendingOpenPhoto.filepath)) {
+		if (!_pendingOpenPhoto.data->isSecret()
+			&& _pendingOpenPhoto.media->saveToFile(
+				_pendingOpenPhoto.filepath)) {
 			_pendingOpenPhoto.data->setLocation(
 				Core::FileLocation(_pendingOpenPhoto.filepath));
 			File::Launch(
@@ -3824,6 +3827,7 @@ bool SessionController::openPhotoExternal(
 		Data::FileOrigin origin,
 		HistoryItem *item) {
 	if (!OptionExternalMediaViewer.value()
+		|| photo->isSecret()
 		|| HasSavingRestriction(item)) {
 		return false;
 	} else if (Core::App().passcodeLocked()) {
@@ -3869,7 +3873,8 @@ void SessionController::openPhoto(
 	const auto origin = item
 		? Data::FileOrigin(item->fullId())
 		: Data::FileOrigin();
-	if (openPhotoExternal(photo, origin, item)) {
+	if (!peerIsSecretChat(message.id.peer)
+		&& openPhotoExternal(photo, origin, item)) {
 		return;
 	}
 	_window->openInMediaView(Media::View::OpenRequest(
@@ -3889,7 +3894,7 @@ void SessionController::openPhoto(
 			peerToUser(peer->id),
 			photo->id))
 		: Data::FileOrigin(Data::FileOriginPeerPhoto(peer->id));
-	if (openPhotoExternal(photo, origin, nullptr)) {
+	if (!peer->isSecretChat() && openPhotoExternal(photo, origin, nullptr)) {
 		return;
 	}
 	_window->openInMediaView(Media::View::OpenRequest(this, photo, peer));
@@ -3907,6 +3912,8 @@ void SessionController::openDocument(
 		return;
 	} else if (showInMediaView) {
 		if (OptionExternalMediaViewer.value()
+			&& !peerIsSecretChat(message.id.peer)
+			&& !document->isSecretFile()
 			&& !document->isTheme()
 			&& !HasSavingRestriction(item)) {
 			if (Core::App().passcodeLocked()) {
