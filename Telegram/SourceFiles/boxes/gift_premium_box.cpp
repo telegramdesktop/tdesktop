@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/premium_preview_box.h" // ShowPremiumPreviewBox.
 #include "boxes/star_gift_box.h" // ShowStarGiftBox.
 #include "boxes/star_gift_preview_box.h" // StarGiftPreviewBox.
+#include "core/application.h"
 #include "core/ui_integration.h"
 #include "data/components/gift_auctions.h"
 #include "data/stickers/data_custom_emoji.h"
@@ -675,6 +676,7 @@ namespace {
 			return;
 		}
 		*loading = true;
+		const auto opener = base::make_weak(button);
 		show->session().api().request(MTPpayments_GetUniqueStarGiftValueInfo(
 			MTP_string(unique->slug)
 		)).done([=](const MTPpayments_UniqueStarGiftValueInfo &result) {
@@ -698,6 +700,9 @@ namespace {
 			value->fragmentUrl = qs(
 				data.vfragment_listed_url().value_or_empty());
 
+			if (!opener || Core::App().passcodeLocked()) {
+				return;
+			}
 			show->show(Box(Settings::UniqueGiftValueBox, show, entry, st));
 		}).send();
 	};
