@@ -555,7 +555,11 @@ void Updates::stateDone(const MTPupdates_State &state) {
 	if (wasQts >= 0
 		&& wasQts < d.vqts().v
 		&& session().secretChats().updatesAllowed()) {
-		getDifference();
+		if (session().secretChats().inboundStorageRefused()) {
+			failDifferenceStartTimerFor(nullptr);
+		} else {
+			getDifference();
+		}
 	}
 
 	session().secretChats().finishInitialDifference(d.vqts().v);
@@ -591,7 +595,9 @@ void Updates::differenceDone(const MTPupdates_Difference &result) {
 		failDifferenceStartTimerFor(nullptr);
 		return;
 	}
-	_failDifferenceTimeout = 1;
+	if (!session().secretChats().inboundStorageRefused()) {
+		_failDifferenceTimeout = 1;
+	}
 
 	switch (result.type()) {
 	case mtpc_updates_differenceEmpty: {
@@ -626,6 +632,11 @@ void Updates::differenceDone(const MTPupdates_Difference &result) {
 
 		_ptsWaiter.setRequesting(false);
 
+		if (s.vpts().v <= wasPts
+			&& session().secretChats().inboundStorageRefused()) {
+			failDifferenceStartTimerFor(nullptr);
+			break;
+		}
 		if (s.vpts().v <= wasPts
 			&& !session().secretChats().updatesAllowed()) {
 			_lastUpdateTime = crl::now();

@@ -146,6 +146,9 @@ public:
 	void handleUpdate(const MTPDupdateEncryptedMessagesRead &data);
 
 	[[nodiscard]] bool updatesAllowed();
+	[[nodiscard]] bool inboundStorageRefused() const {
+		return _inboundStorageRefused;
+	}
 	[[nodiscard]] int32 qts() const {
 		return (_qts < 0 && (_locked || _inboundStorageRefused)) ? 0 : _qts;
 	}
