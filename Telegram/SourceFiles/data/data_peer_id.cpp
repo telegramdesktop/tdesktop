@@ -7,13 +7,24 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_peer_id.h"
 
+namespace {
+
+template <typename Id>
+[[nodiscard]] PeerId FromServerId(MTPlong value) {
+	return (BareId(value.v) <= PeerId::kChatTypeMask)
+		? PeerId(Id(value))
+		: PeerId();
+}
+
+} // namespace
+
 PeerId peerFromMTP(const MTPPeer &peer) {
 	return peer.match([](const MTPDpeerUser &data) {
-		return peerFromUser(data.vuser_id());
+		return FromServerId<UserId>(data.vuser_id());
 	}, [](const MTPDpeerChat &data) {
-		return peerFromChat(data.vchat_id());
+		return FromServerId<ChatId>(data.vchat_id());
 	}, [](const MTPDpeerChannel &data) {
-		return peerFromChannel(data.vchannel_id());
+		return FromServerId<ChannelId>(data.vchannel_id());
 	});
 }
 

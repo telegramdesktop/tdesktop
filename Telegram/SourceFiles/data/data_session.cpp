@@ -116,6 +116,10 @@ namespace Test {
 namespace Data {
 namespace {
 
+[[nodiscard]] bool UsesNonChannelIndex(PeerId peerId) {
+	return peerIsUser(peerId) || peerIsChat(peerId);
+}
+
 [[nodiscard]] bool AllowsPhotoResize(const QByteArray &type) {
 	static constexpr auto kExcluded = std::array<std::string_view, 10>{
 		"telegram_background",
@@ -2317,7 +2321,7 @@ HistoryItem *Session::changeMessageId(PeerId peerId, MsgId wasId, MsgId nowId) {
 	list->erase(i);
 	const auto &[j, ok] = list->emplace(nowId, item);
 
-	if (!peerIsChannel(peerId)) {
+	if (UsesNonChannelIndex(peerId)) {
 		if (IsServerMsgId(wasId)) {
 			const auto k = _nonChannelMessages.find(wasId);
 			Assert(k != end(_nonChannelMessages));
@@ -3393,7 +3397,7 @@ void Session::registerMessage(not_null<HistoryItem*> item) {
 	}
 	list->emplace(itemId, item);
 
-	if (!peerIsChannel(peerId) && IsServerMsgId(itemId)) {
+	if (UsesNonChannelIndex(peerId) && IsServerMsgId(itemId)) {
 		_nonChannelMessages.emplace(itemId, item);
 	}
 }
@@ -3683,7 +3687,7 @@ void Session::unregisterMessage(not_null<HistoryItem*> item) {
 	}
 	messagesListForInsert(peerId)->erase(itemId);
 
-	if (!peerIsChannel(peerId) && IsServerMsgId(itemId)) {
+	if (UsesNonChannelIndex(peerId) && IsServerMsgId(itemId)) {
 		_nonChannelMessages.erase(itemId);
 	}
 	if (item->hasPossibleRestrictions()) {
