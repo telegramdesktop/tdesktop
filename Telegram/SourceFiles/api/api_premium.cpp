@@ -1056,6 +1056,9 @@ std::optional<Data::StarGift> FromTL(
 								data.vvalue_amount().value_or_empty()),
 							.valuePriceUsd = int64(
 								data.vvalue_usd_amount().value_or_empty()),
+							.valueWeekAgoUsd = int64(
+								data.vvalue_week_ago_usd_amount()
+									.value_or_empty()),
 						})
 					: nullptr),
 				.peerColor = colorCollectible,

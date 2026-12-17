@@ -83,6 +83,7 @@ namespace {
 
 constexpr auto kTooltipDuration = 3 * crl::time(1000);
 constexpr auto kHorizontalBar = QChar(0x2015);
+constexpr auto kMinus = QChar(0x2212);
 constexpr auto kSpinnerRows = 6;
 constexpr auto kSpinDuration = crl::time(120);
 
@@ -703,6 +704,36 @@ namespace {
 		handler).widget;
 }
 
+[[nodiscard]] object_ptr<Ui::FlatLabel> MakeUniqueGiftValueLabel(
+		not_null<Ui::TableLayout*> table,
+		const Data::UniqueGiftValue &value) {
+	auto result = object_ptr<Ui::FlatLabel>(table, table->st().defaultValue);
+	const auto was = value.valueWeekAgoUsd;
+	if (was <= 0) {
+		result->setMarkedText(
+			FormatValuePrice(value.valuePrice, value.currency, true));
+		return result;
+	}
+	const auto change = base::SafeRound(
+		100. * (float64(value.valuePriceUsd) - was) / was);
+	const auto percent = QLocale().toString(std::abs(change), 'f', 0) + '%';
+	if (!change) {
+		result->setText(percent);
+		return result;
+	}
+	const auto growth = (change > 0);
+	result->setText((growth ? QChar('+') : kMinus) + percent);
+	const auto raw = result.data();
+	rpl::single(
+		rpl::empty_value()
+	) | rpl::then(style::PaletteChanged()) | rpl::on_next([=] {
+		raw->setTextColorOverride(growth
+			? st::settingsIconBg2->c
+			: st::attentionButtonFg->c);
+	}, raw->lifetime());
+	return result;
+}
+
 [[nodiscard]] object_ptr<Ui::RpWidget> MakeUniqueGiftValueValue(
 		not_null<Ui::TableLayout*> table,
 		std::shared_ptr<ChatHelpers::Show> show,
@@ -712,12 +743,7 @@ namespace {
 	const auto value = unique ? unique->value : nullptr;
 	const auto loading = std::make_shared<bool>(false);
 
-	const auto label = Ui::CreateChild<Ui::FlatLabel>(
-		table,
-		rpl::single(
-			FormatValuePrice(value->valuePrice, value->currency, true)),
-		table->st().defaultValue,
-		st::defaultPopupMenu);
+	auto label = MakeUniqueGiftValueLabel(table, *value);
 	label->setAttribute(Qt::WA_TransparentForMouseEvents);
 
 	const auto handler = [=](not_null<Ui::RpWidget*> button) {
@@ -760,7 +786,7 @@ namespace {
 	};
 	return MakeValueWithSmallButton(
 		table,
-		label,
+		label.release(),
 		tr::lng_gift_unique_value_learn_more(),
 		handler).widget;
 }
@@ -1894,8 +1920,7 @@ void AddTransferGiftTable(
 		AddTableRow(
 			table,
 			tr::lng_gift_unique_value(),
-			rpl::single(
-				FormatValuePrice(value->valuePrice, value->currency, true)));
+			MakeUniqueGiftValueLabel(table, *value));
 	}
 }
 

@@ -224,7 +224,11 @@ bool SameServedStarGift(const StarGift &a, const StarGift &b) {
 			details.message);
 	};
 	const auto value = [](const UniqueGiftValue &data) {
-		return std::tie(data.currency, data.valuePrice, data.valuePriceUsd);
+		return std::tie(
+			data.currency,
+			data.valuePrice,
+			data.valuePriceUsd,
+			data.valueWeekAgoUsd);
 	};
 	const auto same = [](const auto &was, const auto &now, auto key) {
 		return (!was || !now) ? (!was && !now) : (key(*was) == key(*now));

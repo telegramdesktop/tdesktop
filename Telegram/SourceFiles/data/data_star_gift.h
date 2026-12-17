@@ -101,6 +101,7 @@ struct UniqueGiftValue {
 	QString currency;
 	int64 valuePrice = 0;
 	int64 valuePriceUsd = 0;
+	int64 valueWeekAgoUsd = 0;
 	CreditsAmount initialPriceStars;
 	int64 initialSalePrice = 0;
 	TimeId initialSaleDate = 0;
