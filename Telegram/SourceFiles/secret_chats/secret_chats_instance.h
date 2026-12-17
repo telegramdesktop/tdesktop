@@ -230,6 +230,7 @@ private:
 
 	struct ExistingDocumentSend;
 
+	[[nodiscard]] bool chatIdAvailable(int32 rawId) const;
 	not_null<Chat*> emplaceChat(ChatState &&state);
 
 	void requestDhConfig();
