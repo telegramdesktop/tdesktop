@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_domain.h"
 
 #include <QtCore/QDir>
+#include <QtCore/QLockFile>
 #include <functional>
 
 namespace Storage {
@@ -28,6 +29,10 @@ namespace {
 	} else if (!folder.exists()) {
 		return details::RemoveSecretChatKeystoreElement(path);
 	} else if (!folder.isDir() || !QDir(path).isReadable()) {
+		return false;
+	}
+	const auto lock = details::LockSecretChatStore(path);
+	if (!lock) {
 		return false;
 	}
 	const auto elements = details::ReadSecretChatKeystoreElements(path);

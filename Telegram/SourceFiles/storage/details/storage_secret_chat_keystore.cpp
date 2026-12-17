@@ -9,7 +9,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/bytes.h"
 
+#include <QtCore/QLockFile>
+
 namespace Storage::details {
+
+std::unique_ptr<QLockFile> LockSecretChatStore(const QString &basePath) {
+	auto lock = std::make_unique<QLockFile>(
+		basePath + u"secret-chats.db.lock"_q);
+	lock->setStaleLockTime(0);
+	if (!lock->tryLock()) {
+		return nullptr;
+	}
+	return lock;
+}
 
 QByteArray GenerateKeystoreSecret() {
 	auto random = QByteArray(int(kKeystoreSecretSize), Qt::Uninitialized);

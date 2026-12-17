@@ -3588,20 +3588,10 @@ bool Account::hasSecretChatDatabase() {
 }
 
 bool Account::lockSecretChatStore() {
-	if (_secretChatWriterLock) {
-		return true;
+	if (!_secretChatWriterLock && QDir().mkpath(_basePath)) {
+		_secretChatWriterLock = details::LockSecretChatStore(_basePath);
 	}
-	if (!QDir().mkpath(_basePath)) {
-		return false;
-	}
-	auto lock = std::make_unique<QLockFile>(
-		_basePath + u"secret-chats.db.lock"_q);
-	lock->setStaleLockTime(0);
-	if (!lock->tryLock()) {
-		return false;
-	}
-	_secretChatWriterLock = std::move(lock);
-	return true;
+	return _secretChatWriterLock != nullptr;
 }
 
 bool Account::discardOrphanSecretChatWitness() {

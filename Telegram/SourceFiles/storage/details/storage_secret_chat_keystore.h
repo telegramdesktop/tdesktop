@@ -11,9 +11,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <memory>
 
+class QLockFile;
+
 namespace Storage::details {
 
 inline constexpr auto kKeystoreSecretSize = int64(32);
+
+[[nodiscard]] std::unique_ptr<QLockFile> LockSecretChatStore(
+	const QString &basePath);
 
 [[nodiscard]] QByteArray GenerateKeystoreSecret();
 
