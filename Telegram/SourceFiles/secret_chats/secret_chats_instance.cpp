@@ -218,7 +218,7 @@ bool Instance::retryLocked() {
 bool Instance::takeQuarantinePrompt() {
 	if (_quarantinePrompted || !_locked) {
 		return false;
-	} else if (_session->local().secretChatsIds().empty()) {
+	} else if (!_session->local().hasSecretChatDatabase()) {
 		return false;
 	}
 	_quarantinePrompted = true;
