@@ -26,6 +26,11 @@ namespace SecretChats {
 
 struct HistoryRecord;
 
+[[nodiscard]] QByteArray EncodePhotoJpeg(
+	const QImage &image,
+	int quality,
+	bool progressive);
+
 struct MaterializedMedia {
 	PhotoData *photo = nullptr;
 	DocumentData *document = nullptr;

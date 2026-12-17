@@ -33,6 +33,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/media_video_encode.h"
 #include "media/media_video_frames.h"
 #include "secret_chats/secret_chats_encryption.h"
+#include "secret_chats/secret_chats_media.h"
 #include "storage/file_download.h"
 #include "storage/file_upload_prepare.h"
 #include "storage/storage_folder_archive.h"
@@ -166,9 +167,13 @@ struct PreparedFileThumbnail {
 }
 
 [[nodiscard]] QByteArray ComputePhotoJpegBytes(
-		QImage &full,
+		const QImage &full,
 		const QByteArray &bytes,
-		const QByteArray &format) {
+		const QByteArray &format,
+		bool secret) {
+	if (secret) {
+		return SecretChats::EncodePhotoJpeg(full, 87, true);
+	}
 	if (!bytes.isEmpty()
 		&& (bytes.size()
 			<= full.width() * full.height() * kRecompressAfterBpp / 8)
@@ -1238,7 +1243,11 @@ void FileLoadTask::process(ProcessArgs &&args) {
 				if (downscaled) {
 					fullimagebytes = fullimageformat = QByteArray();
 				}
-				filedata = ComputePhotoJpegBytes(full, fullimagebytes, fullimageformat);
+				filedata = ComputePhotoJpegBytes(
+					full,
+					fullimagebytes,
+					fullimageformat,
+					peerIsSecretChat(_to.peer));
 
 				photoThumbs.emplace('m', PreparedPhotoThumb{ .image = medium });
 				photoSizes.push_back(MTP_photoSize(MTP_string("m"), MTP_int(medium.width()), MTP_int(medium.height()), MTP_int(0)));

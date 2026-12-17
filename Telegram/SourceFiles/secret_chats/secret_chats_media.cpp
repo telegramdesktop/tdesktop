@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QBuffer>
 #include <QtGui/QImageReader>
+#include <QtGui/QImageWriter>
 #include <algorithm>
 #include <gsl/gsl>
 
@@ -347,13 +348,10 @@ struct InlineThumb {
 			Qt::KeepAspectRatio,
 			Qt::SmoothTransformation);
 	}
-	auto bytes = QByteArray();
-	auto buffer = QBuffer(&bytes);
-	buffer.open(QIODevice::WriteOnly);
-	if (!image.save(&buffer, "JPG", kThumbQuality)) {
-		return {};
-	}
-	return { bytes, image.width(), image.height() };
+	auto bytes = EncodePhotoJpeg(image, kThumbQuality, false);
+	return bytes.isEmpty()
+		? InlineThumb()
+		: InlineThumb{ std::move(bytes), image.width(), image.height() };
 }
 
 [[nodiscard]] InlineThumb OutgoingThumb(const FilePrepareResult &prepared) {
@@ -517,6 +515,27 @@ struct InlineThumb {
 }
 
 } // namespace
+
+QByteArray EncodePhotoJpeg(
+		const QImage &image,
+		int quality,
+		bool progressive) {
+	auto pixels = QImage(
+		image.constBits(),
+		image.width(),
+		image.height(),
+		image.bytesPerLine(),
+		image.format());
+	if (image.colorCount()) {
+		pixels.setColorTable(image.colorTable());
+	}
+	auto bytes = QByteArray();
+	auto buffer = QBuffer(&bytes);
+	auto writer = QImageWriter(&buffer, "JPEG");
+	writer.setQuality(quality);
+	writer.setProgressiveScanWrite(progressive);
+	return writer.write(pixels) ? bytes : QByteArray();
+}
 
 std::optional<SecretApi::MTPDecryptedMessageMedia> BuildOutgoingMedia(
 		const FilePrepareResult &prepared,
