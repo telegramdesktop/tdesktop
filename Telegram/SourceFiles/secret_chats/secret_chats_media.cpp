@@ -61,11 +61,18 @@ void WipeUnsharedImagePixels(QImage &image) {
 }
 
 [[nodiscard]] QImage ReadThumb(const QByteArray &bytes) {
+	if (QByteArrayView(bytes).mid(4, 4) == "ftyp") {
+		return {};
+	}
 	auto content = bytes;
 	auto buffer = QBuffer(&content);
 	auto reader = QImageReader(&buffer);
 	const auto format = reader.format().toLower();
-	if (format == "svg" || format == "svgz") {
+	if (format == "svg"
+		|| format == "svgz"
+		|| format == "avif"
+		|| format == "heif"
+		|| format == "heic") {
 		return QImage();
 	}
 	const auto size = reader.size();
