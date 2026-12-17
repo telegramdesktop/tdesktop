@@ -2713,7 +2713,10 @@ void OverlayWidget::fillContextMenuActions(
 
 auto OverlayWidget::computeOverviewType() const
 -> std::optional<SharedMediaType> {
-	if (_instantViewMediaData) {
+	if (_instantViewMediaData
+		|| (_history && _history->peer->isSecretChat())
+		|| (_photo && _photo->isSecret())
+		|| (_document && _document->isSecretFile())) {
 		return std::nullopt;
 	}
 	if (const auto mediaType = sharedMediaType()) {
