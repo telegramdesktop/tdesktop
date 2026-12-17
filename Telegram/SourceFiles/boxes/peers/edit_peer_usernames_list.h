@@ -29,20 +29,26 @@ public:
 		not_null<Ui::RpWidget*> parent,
 		not_null<PeerData*> peer,
 		std::shared_ptr<Ui::Show> show,
-		Fn<void()> focusCallback);
+		Fn<void()> focusCallback,
+		Data::Usernames initial = {});
 
 	[[nodiscard]] rpl::producer<> save();
 	[[nodiscard]] std::vector<QString> order() const;
 
 private:
 	void rebuild(const std::vector<Data::Username> &usernames);
+	void setupReorder(
+		not_null<Ui::VerticalLayout*> content,
+		const Data::Usernames &usernames);
 	void load();
+	void toggle(const Data::Username &username);
 
 	class Row;
 
 	const std::shared_ptr<Ui::Show> _show;
 	const not_null<PeerData*> _peer;
 	const bool _isBot = false;
+	bool _canReorder = true;
 	Fn<void()> _focusCallback;
 
 	base::unique_qptr<Ui::VerticalLayout> _container;

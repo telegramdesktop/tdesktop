@@ -28,6 +28,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/peers/edit_peer_reactions.h"
 #include "boxes/peers/edit_peer_requests_box.h"
 #include "boxes/peers/edit_peer_type_box.h"
+#include "boxes/peers/edit_peer_usernames_list.h"
 #include "boxes/peers/replace_boost_box.h"
 #include "boxes/peers/toggle_topics_box.h"
 #include "boxes/peers/verify_peers_box.h"
@@ -445,6 +446,22 @@ void ShowEditPermissions(
 		: -1;
 }
 
+void ChannelUsernamesBox(
+		not_null<Ui::GenericBox*> box,
+		not_null<ChannelData*> channel,
+		Data::Usernames initial) {
+	box->setTitle(tr::lng_manage_peer_bot_public_links());
+	box->addRow(
+		object_ptr<UsernamesList>(
+			box,
+			channel,
+			box->uiShow(),
+			nullptr,
+			std::move(initial)),
+		style::margins());
+	box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+}
+
 class Controller : public base::has_weak_ptr {
 public:
 	Controller(
@@ -502,6 +519,7 @@ private:
 	void showEditDirectMessagesBox();
 	void startButtonsBlock();
 	void fillPrivacyTypeButton();
+	void fillChannelUsernamesButton();
 	void fillDiscussionLinkButton();
 	void fillDirectMessagesButton();
 	//void fillInviteLinkButton();
@@ -1144,6 +1162,38 @@ void Controller::fillPrivacyTypeButton() {
 	});
 }
 
+void Controller::fillChannelUsernamesButton() {
+	Expects(_controls.buttonsLayout != nullptr);
+
+	const auto channel = _peer->asChannel();
+	const auto initial = std::make_shared<Data::Usernames>();
+	const auto wrap = _controls.buttonsLayout->add(
+		object_ptr<Ui::SlideWrap<Ui::SettingsButton>>(
+			_controls.buttonsLayout,
+			EditPeerInfoBox::CreateButton(
+				_controls.buttonsLayout,
+				tr::lng_manage_peer_bot_public_links(),
+				rpl::single(QString()),
+				[=] {
+					_navigation->uiShow()->showBox(Box(
+						ChannelUsernamesBox,
+						channel,
+						base::take(*initial)));
+				},
+				st::manageGroupTopButtonWithText,
+				{ &st::menuIconLinks })));
+	wrap->hide(anim::type::instant);
+	channel->session().api().usernames().loadUsernames(
+		channel
+	) | rpl::on_next([=](Data::Usernames usernames) {
+		const auto collectible = ranges::any_of(
+			usernames,
+			[](const Data::Username &u) { return !u.editable; });
+		*initial = std::move(usernames);
+		wrap->toggle(collectible, anim::type::instant);
+	}, wrap->lifetime());
+}
+
 void Controller::fillDiscussionLinkButton() {
 	Expects(_controls.buttonsLayout != nullptr);
 
@@ -1582,6 +1632,11 @@ void Controller::fillManageSection() {
 	startButtonsBlock();
 	if (canEditType) {
 		fillPrivacyTypeButton();
+	} else if (channel
+		&& channel->isBroadcast()
+		&& !_isGroup
+		&& channel->hasAdminRights()) {
+		fillChannelUsernamesButton();
 	//} else if (canEditInviteLinks) {
 	//	fillInviteLinkButton();
 	}
