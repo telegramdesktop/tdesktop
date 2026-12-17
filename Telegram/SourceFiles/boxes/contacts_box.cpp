@@ -195,12 +195,17 @@ base::unique_qptr<Ui::PopupMenu> ContactsListController::rowContextMenu(
 	if (selecting() || !Selectable(row)) {
 		return nullptr;
 	}
+	const auto id = row->id();
 	auto result = base::make_unique_q<Ui::PopupMenu>(
 		parent,
 		st::popupMenuWithIcons);
 	result->addAction(
 		tr::lng_context_select_msg(tr::now),
-		crl::guard(this, [=] { toggleSelected(row); }),
+		crl::guard(this, [=] {
+			if (const auto row = delegate()->peerListFindRow(id)) {
+				toggleSelected(row);
+			}
+		}),
 		&st::menuIconSelect);
 	return result;
 }
