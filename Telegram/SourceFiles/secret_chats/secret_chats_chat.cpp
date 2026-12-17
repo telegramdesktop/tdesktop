@@ -2208,7 +2208,8 @@ bool Chat::commitContentRead(
 			}
 			const auto found = ranges::find_if(*records, eligible);
 			if (found != end(*records)) {
-				if (Ttl::CanStart(*found)) {
+				if (Ttl::CanStart(*found)
+					&& OutboxSendStatus(_state, *found) == MessageFlag()) {
 					const auto deadline = Ttl::Deadline(*found, now);
 					deadlines.emplace(found->msgId, deadline);
 					(void)cacheHead(*found);
