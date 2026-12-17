@@ -4,6 +4,8 @@
 #include "secret_scheme.h"
 #include "storage/details/storage_secret_chat_deletion_snapshot.h"
 
+#include <span>
+
 namespace SecretChats::Deletion {
 
 using Storage::details::DeletionOrigin;
@@ -15,6 +17,10 @@ using Requests = std::vector<PendingDeletion>;
 using Heads = std::vector<HistoryRecord>;
 
 constexpr auto kInitialRetryDelay = 1000;
+constexpr auto kRandomIdBatch = 256;
+
+[[nodiscard]] std::vector<uint64> UniqueRandomIds(
+	const QVector<MTPlong> &ids);
 
 [[nodiscard]] PendingDeletion Request(
 		uint64 chatId,
@@ -26,7 +32,7 @@ constexpr auto kInitialRetryDelay = 1000;
 		uint64 chatId,
 		const QVector<MTPlong> &ids,
 		InboundDeletionWitness witness,
-		const Fn<std::optional<Heads>(uint64, int64)> &query,
+		const Fn<std::optional<Heads>(std::span<const uint64>, int64)> &query,
 		const Fn<void(HistoryRecord&&)> &cache,
 		const Fn<Targets(const std::vector<uint64>&)> &pending);
 [[nodiscard]] bool ApplyPeer(

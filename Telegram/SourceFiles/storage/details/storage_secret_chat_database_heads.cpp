@@ -104,7 +104,19 @@ void HeadField(
 		sql += " AND secret_chat_head(value,5)=1";
 		break;
 	case Filter::StoredRead: sql += " AND secret_chat_head(value,6)=1"; break;
-	case Filter::RandomId: sql += " AND secret_chat_head(value,0)=?5"; break;
+	case Filter::RandomId:
+		if (query.randomIds.empty()) {
+			sql += " AND secret_chat_head(value,0)=?5";
+		} else {
+			sql += " AND secret_chat_head(value,0) IN (";
+			auto index = 7;
+			for (auto i = size_t(0); i < query.randomIds.size(); ++i) {
+				sql += i ? ",?" : "?";
+				sql += QByteArray::number(index++);
+			}
+			sql += ')';
+		}
+		break;
 	}
 	if (query.maxDate != std::numeric_limits<qint32>::max()) {
 		sql += " AND secret_chat_head(value,3)<=?4";
@@ -126,7 +138,9 @@ void HeadField(
 		|| !bind(3, query.last)
 		|| ((query.maxDate != std::numeric_limits<qint32>::max())
 			&& !bind(4, query.maxDate))
-		|| ((filter == Filter::RandomId) && !bind(5, qint64(query.randomId)))
+		|| (filter == Filter::RandomId
+			&& query.randomIds.empty()
+			&& !bind(5, qint64(query.randomId)))
 		|| (!count
 			&& !bind(
 				6,
@@ -134,6 +148,15 @@ void HeadField(
 					? kHeadPageLimit
 					: query.limit))) {
 		result.reset();
+	}
+	if (result && filter == Filter::RandomId) {
+		auto index = 7;
+		for (const auto randomId : query.randomIds) {
+			if (!bind(index++, qint64(randomId))) {
+				result.reset();
+				break;
+			}
+		}
 	}
 	return result;
 }

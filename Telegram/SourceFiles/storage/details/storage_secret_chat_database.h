@@ -54,6 +54,7 @@ public:
 		qint64 last = std::numeric_limits<qint64>::max();
 		qint32 maxDate = std::numeric_limits<qint32>::max();
 		quint64 randomId = 0;
+		std::span<const quint64> randomIds;
 		int limit = 1024;
 		bool newestFirst = false;
 		bool orderByDate = false;

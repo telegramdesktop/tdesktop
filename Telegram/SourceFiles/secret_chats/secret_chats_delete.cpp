@@ -34,11 +34,11 @@ Storage::DeletionResult Chat::applyDeleteMessages(
 		id().bare,
 		randomIds,
 		witness,
-		[&](uint64 randomId, int64 first) {
+		[&](std::span<const uint64> batch, int64 first) {
 			return queryHeads({
 				.filter = HeadFilter::RandomId,
 				.first = first,
-				.randomId = randomId,
+				.randomIds = batch,
 				.limit = Deletion::kPageLimit,
 			});
 		},

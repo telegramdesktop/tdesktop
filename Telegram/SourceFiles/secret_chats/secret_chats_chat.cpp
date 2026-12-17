@@ -2188,32 +2188,42 @@ bool Chat::commitContentRead(
 		const QVector<MTPlong> &randomIds) {
 	const auto now = base::unixtime::now();
 	auto deadlines = base::flat_map<int64, TimeId>();
-	for (const auto &target : randomIds) {
-		const auto eligible = [&](const HistoryRecord &record) {
-			return Ttl::ContentReadTarget(record, uint64(target.v));
-		};
+	const auto wanted = Deletion::UniqueRandomIds(randomIds);
+	auto left = std::span<const uint64>(wanted);
+	while (!left.empty()) {
+		const auto batch = left.first(
+			std::min(
+				left.size(),
+				size_t(Deletion::kRandomIdBatch)));
+		left = left.subspan(batch.size());
+		auto matched = base::flat_set<uint64>();
 		auto last = std::numeric_limits<int64>::max();
-		while (true) {
+		while (matched.size() < batch.size()) {
 			const auto records = queryHeads({
 				.filter = HeadFilter::RandomId,
 				.last = last,
-				.randomId = uint64(target.v),
+				.randomIds = batch,
 				.limit = Ttl::kContentReadPage,
 				.newestFirst = true,
 			});
 			if (!records) {
 				return false;
-			} else if (records->empty()) {
-				break;
 			}
-			const auto found = ranges::find_if(*records, eligible);
-			if (found != end(*records)) {
-				if (Ttl::CanStart(*found)
-					&& OutboxSendStatus(_state, *found) == MessageFlag()) {
-					const auto deadline = Ttl::Deadline(*found, now);
-					deadlines.emplace(found->msgId, deadline);
-					(void)cacheHead(*found);
+			for (const auto &record : *records) {
+				const auto id = record.randomId;
+				if (!ranges::binary_search(batch, id)
+					|| !Ttl::ContentReadTarget(record, id)
+					|| !matched.emplace(id).second) {
+					continue;
 				}
+				if (Ttl::CanStart(record)
+					&& OutboxSendStatus(_state, record) == MessageFlag()) {
+					const auto deadline = Ttl::Deadline(record, now);
+					deadlines.emplace(record.msgId, deadline);
+					(void)cacheHead(record);
+				}
+			}
+			if (records->size() < Ttl::kContentReadPage) {
 				break;
 			}
 			last = records->back().msgId - 1;

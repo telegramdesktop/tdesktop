@@ -29,24 +29,38 @@ PendingDeletion Request(
 	};
 }
 
+std::vector<uint64> UniqueRandomIds(const QVector<MTPlong> &ids) {
+	auto result = std::vector<uint64>();
+	result.reserve(ids.size());
+	for (const auto &id : ids) {
+		if (id.v) {
+			result.push_back(uint64(id.v));
+		}
+	}
+	ranges::sort(result);
+	result.erase(std::unique(begin(result), end(result)), end(result));
+	return result;
+}
+
 std::optional<PendingDeletion> PeerRequest(
 		uint64 chatId,
 		const QVector<MTPlong> &ids,
 		InboundDeletionWitness witness,
-		const Fn<std::optional<Heads>(uint64, int64)> &query,
+		const Fn<std::optional<Heads>(std::span<const uint64>, int64)> &query,
 		const Fn<void(HistoryRecord&&)> &cache,
 		const Fn<Targets(const std::vector<uint64>&)> &pending) {
 	auto targets = Targets();
-	auto wanted = std::vector<uint64>();
-	for (const auto &id : ids) {
-		if (!id.v) {
-			continue;
-		}
-		const auto randomId = uint64(id.v);
-		wanted.push_back(randomId);
+	const auto wanted = UniqueRandomIds(ids);
+	auto left = std::span<const uint64>(wanted);
+	while (!left.empty()) {
+		const auto batch = left.first(
+			std::min(
+				left.size(),
+				size_t(kRandomIdBatch)));
+		left = left.subspan(batch.size());
 		auto first = int64(1);
 		while (true) {
-			auto records = query(randomId, first);
+			auto records = query(batch, first);
 			if (!records) {
 				return std::nullopt;
 			} else if (records->empty()) {
@@ -54,10 +68,13 @@ std::optional<PendingDeletion> PeerRequest(
 			}
 			const auto last = records->back().msgId;
 			for (auto &record : *records) {
-				if (record.randomId == randomId) {
+				if (ranges::binary_search(batch, record.randomId)) {
 					targets.push_back({ record.msgId, record.randomId });
 					cache(std::move(record));
 				}
+			}
+			if (last == std::numeric_limits<int64>::max()) {
+				break;
 			}
 			first = last + 1;
 		}
