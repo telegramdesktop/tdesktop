@@ -6562,8 +6562,12 @@ void OverlayWidget::refreshSystemMediaControls() {
 		return;
 	}
 	const auto self = static_cast<SystemMediaControlsVideoDelegate*>(this);
-	if (!_streamed || !_streamed->withSound) {
-		_smtcSink->videoFinish(self);
+	const auto context = _history ? _history->peer->id : PeerId();
+	if (!_streamed
+		|| !_streamed->withSound
+		|| !AllowSystemMediaControls(_document, context)
+		|| (_photo && _photo->isSecret())) {
+		finishSystemMediaControls();
 		return;
 	}
 	const auto &player = _streamed->instance.player();

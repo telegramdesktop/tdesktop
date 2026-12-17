@@ -7,7 +7,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "data/data_peer_id.h"
+
+class DocumentData;
+
 namespace Media {
+
+[[nodiscard]] bool AllowSystemMediaControls(
+	const DocumentData *document,
+	PeerId context);
 
 class SystemMediaControlsVideoDelegate {
 public:

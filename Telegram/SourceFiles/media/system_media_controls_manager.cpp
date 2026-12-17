@@ -29,7 +29,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/format_song_document_name.h"
 
 namespace Media {
+
+bool AllowSystemMediaControls(const DocumentData *document, PeerId context) {
+	return !peerIsSecretChat(context)
+		&& (!document || !document->isSecretFile());
+}
+
 namespace {
+
+[[nodiscard]] bool AllowTrack(const AudioMsgId &id) {
+	return AllowSystemMediaControls(id.audio(), id.contextId().peer);
+}
 
 constexpr auto kSkipMs = crl::time(15 * 1000);
 
@@ -57,9 +67,9 @@ void SetPlaybackRateRange(
 	const auto player = instance();
 	using Type = AudioMsgId::Type;
 	for (const auto type : { Type::Voice, Type::Song }) {
-		if (player->current(type)
-			&& !IsStoppedOrStopping(player->getState(type).state)) {
-			return type;
+		const auto current = player->current(type);
+		if (current && !IsStoppedOrStopping(player->getState(type).state)) {
+			return AllowTrack(current) ? std::optional(type) : std::nullopt;
 		}
 	}
 	return std::nullopt;
@@ -123,6 +133,9 @@ void SystemMediaControlsManager::applyPlayerTrack(AudioMsgId::Type audioType) {
 
 	const auto current = mediaPlayer->current(audioType);
 	if (!current) {
+		return;
+	} else if (!AllowTrack(current)) {
+		clearAudioTrack(true);
 		return;
 	}
 	if ((_lastAudioMsgId.contextId() == current.contextId())
@@ -346,6 +359,10 @@ SystemMediaControlsManager::SystemMediaControlsManager()
 			return;
 		}
 		const auto type = mediaPlayer->getActiveType();
+		if (!AllowTrack(mediaPlayer->current(type))) {
+			clearAudioTrack(true);
+			return;
+		}
 		_controls->setEnabled(true);
 		_controls->setIsNextEnabled(mediaPlayer->nextAvailable(type));
 		_controls->setIsPreviousEnabled(mediaPlayer->previousAvailable(type));
