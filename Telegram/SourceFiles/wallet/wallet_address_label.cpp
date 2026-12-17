@@ -10,6 +10,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_text_entity.h"
 #include "ui/widgets/labels.h"
 
+#include "styles/style_wallet.h"
+
 namespace Wallet {
 namespace {
 
@@ -83,6 +85,25 @@ private:
 	return tr::link(std::move(result), 1);
 }
 
+void AddAlternatingTones(TextWithEntities &value, const QStringList &lines) {
+	auto lineStart = 0;
+	for (auto row = 0; row != int(lines.size()); ++row) {
+		const auto size = int(lines[row].size());
+		for (auto from = 0, column = 0; from < size; ++column) {
+			const auto length = std::min(kAddressGroup, size - from);
+			if ((row + column) % 2) {
+				value.entities.push_back({
+					EntityType::Colorized,
+					lineStart + from,
+					length,
+				});
+			}
+			from += length + 1;
+		}
+		lineStart += size + 1;
+	}
+}
+
 AddressLabel::AddressLabel(
 	QWidget *parent,
 	const QString &address,
@@ -98,7 +119,11 @@ AddressLabel::AddressLabel(
 
 void AddressLabel::setLines(const QStringList &lines) {
 	_lineCount = int(lines.size());
-	setMarkedText(DetailsAddressValue(lines));
+	auto value = DetailsAddressValue(lines);
+	if (&st() == &st::walletAlternatingAddressLabel) {
+		AddAlternatingTones(value, lines);
+	}
+	setMarkedText(value);
 	setLink(1, _link);
 }
 

@@ -34,16 +34,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Ui {
 namespace {
 
-[[nodiscard]] QString FormatEntity(CollectibleType type, QString entity) {
-	switch (type) {
-	case CollectibleType::Phone: {
-		static const auto kNonDigits = QRegularExpression(u"[^\\d]"_q);
-		entity.replace(kNonDigits, QString());
-	} return Ui::FormatPhone(entity);
-	case CollectibleType::Username:
-		return entity.startsWith('@') ? entity : ('@' + entity);
-	}
-	Unexpected("CollectibleType in FormatEntity.");
+[[nodiscard]] QString FormatEntity(QString entity) {
+	static const auto kNonDigits = QRegularExpression(u"[^\\d]"_q);
+	entity.replace(kNonDigits, QString());
+	return Ui::FormatPhone(entity);
 }
 
 [[nodiscard]] QString FormatDate(TimeId date) {
@@ -128,8 +122,6 @@ void CollectibleInfoBox(
 	box->setWidth(st::boxWideWidth);
 	box->setStyle(st::collectibleBox);
 
-	const auto type = DetectCollectibleType(info.entity);
-
 	const auto icon = box->addRow(
 		object_ptr<Ui::FixedHeightWidget>(box, st::collectibleIconDiameter),
 		st::collectibleIconPadding);
@@ -154,9 +146,7 @@ void CollectibleInfoBox(
 	auto lottie = Settings::CreateLottieIcon(
 		icon,
 		{
-			.name = (type == CollectibleType::Phone
-				? u"collectible_phone"_q
-				: u"collectible_username"_q),
+			.name = u"collectible_phone"_q,
 			.color = &st::defaultActiveButton.textFg,
 			.sizeOverride = { lottieSize, lottieSize },
 		},
@@ -167,41 +157,23 @@ void CollectibleInfoBox(
 	}, box->lifetime());
 	const auto animation = lottie.widget.release();
 	icon->sizeValue() | rpl::on_next([=](QSize size) {
-		const auto skip = (type == CollectibleType::Phone)
-			? style::ConvertScale(2)
-			: 0;
+		const auto skip = style::ConvertScale(2);
 		animation->move(
 			(size.width() - animation->width()) / 2,
 			skip + (size.height() - animation->height()) / 2);
 	}, animation->lifetime());
 
-	const auto formatted = FormatEntity(type, info.entity);
-	const auto header = (type == CollectibleType::Phone)
-		? tr::lng_collectible_phone_title(
-			tr::now,
-			lt_phone,
-			tr::link(formatted),
-			tr::marked)
-		: tr::lng_collectible_username_title(
-			tr::now,
-			lt_username,
-			tr::link(formatted),
-			tr::marked);
-	const auto copyCallback = [box, type, formatted, text = info.copyText](
-			bool copyLink) {
-		QGuiApplication::clipboard()->setText((text.isEmpty() || !copyLink)
-			? formatted
-			: text);
-		const auto link = (type != CollectibleType::Phone) && copyLink;
+	const auto formatted = FormatEntity(info.entity);
+	const auto header = tr::lng_collectible_phone_title(
+		tr::now,
+		lt_phone,
+		tr::link(formatted),
+		tr::marked);
+	const auto copyCallback = [box, formatted] {
+		QGuiApplication::clipboard()->setText(formatted);
 		box->uiShow()->showToast({
-			.text = { (type == CollectibleType::Phone)
-				? tr::lng_collectible_phone_copied(tr::now)
-				: copyLink
-				? tr::lng_username_copied(tr::now)
-				: tr::lng_username_text_copied(tr::now) },
-			.iconLottie = link
-				? u"toast/voip_invite"_q
-				: u"toast/copy"_q,
+			.text = { tr::lng_collectible_phone_copied(tr::now) },
+			.iconLottie = u"toast/copy"_q,
 			.iconLottieSize = st::toastLottieIconSize,
 		});
 	};
@@ -213,21 +185,19 @@ void CollectibleInfoBox(
 		st::collectibleHeaderPadding,
 		style::al_top
 	)->setClickHandlerFilter([copyCallback](const auto &...) {
-		copyCallback(false);
+		copyCallback();
 		return false;
 	});
 
 	box->addRow(MakeOwnerCell(box, info), st::collectibleOwnerPadding);
 
-	const auto text = ((type == CollectibleType::Phone)
-		? tr::lng_collectible_phone_info
-		: tr::lng_collectible_username_info)(
-			tr::now,
-			lt_date,
-			TextWithEntities{ FormatDate(info.date) },
-			lt_price,
-			FormatCollectiblePrice(info),
-			tr::rich);
+	const auto text = tr::lng_collectible_phone_info(
+		tr::now,
+		lt_date,
+		TextWithEntities{ FormatDate(info.date) },
+		lt_price,
+		FormatCollectiblePrice(info),
+		tr::rich);
 	const auto label = box->addRow(
 		object_ptr<Ui::FlatLabel>(box, st::collectibleInfo),
 		st::collectibleInfoPadding,
@@ -245,17 +215,12 @@ void CollectibleInfoBox(
 		File::OpenUrl(url);
 	});
 
-	const auto phrase = (type == CollectibleType::Phone)
-		? tr::lng_collectible_phone_copy
-		: tr::lng_collectible_username_copy;
 	auto owned = object_ptr<Ui::RoundButton>(
 		box,
-		phrase(),
+		tr::lng_collectible_phone_copy(),
 		st::collectibleCopy);
 	const auto copy = owned.data();
-	copy->setClickedCallback([copyCallback] {
-		copyCallback(true);
-	});
+	copy->setClickedCallback(copyCallback);
 	box->addButton(std::move(owned));
 
 	box->setNoContentMargin(true);

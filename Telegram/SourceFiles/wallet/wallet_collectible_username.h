@@ -32,6 +32,12 @@ void CollectibleUsernameBox(
 	const QString &sellUrl,
 	const MTPfragment_CollectibleInfo &info);
 
+void CollectibleUsernameInfoBox(
+	not_null<Ui::GenericBox*> box,
+	std::shared_ptr<Main::SessionShow> show,
+	const QString &username,
+	const MTPfragment_CollectibleInfo &info);
+
 void FillCollectibleUsernameMenu(
 	not_null<Ui::PopupMenu*> menu,
 	std::shared_ptr<Main::SessionShow> show,

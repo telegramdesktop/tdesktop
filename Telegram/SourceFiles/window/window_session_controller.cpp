@@ -129,6 +129,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/delayed_activation.h"
 #include "ui/dynamic_thumbnails.h"
 #include "ui/ui_utility.h"
+#include "wallet/wallet_collectible_username.h"
 #include "window/themes/window_theme.h"
 #include "window/themes/window_themes_chat.h"
 #include "window/window_no_paid_token.h"
@@ -223,9 +224,6 @@ private:
 	const auto &data = info.data();
 	return {
 		.entity = entity,
-		.copyText = (entity.startsWith('+')
-			? QString()
-			: owner->session().createInternalLinkFull(entity)),
 		.ownerUserpic = Ui::MakeUserpicThumbnail(owner, true),
 		.ownerName = owner->name(),
 		.cryptoAmount = data.vcrypto_amount().v,
@@ -1083,16 +1081,27 @@ void SessionNavigation::resolveCollectible(
 	}
 	_collectibleEntity = entity;
 	_api.request(base::take(_collectibleRequestId)).cancel();
+	const auto phone = (Ui::DetectCollectibleType(entity)
+		== Ui::CollectibleType::Phone);
 	_collectibleRequestId = _api.request(MTPfragment_GetCollectibleInfo(
-		((Ui::DetectCollectibleType(entity) == Ui::CollectibleType::Phone)
+		(phone
 			? MTP_inputCollectiblePhone(MTP_string(entity))
 			: MTP_inputCollectibleUsername(MTP_string(entity)))
 	)).done([=](const MTPfragment_CollectibleInfo &result) {
 		const auto entity = base::take(_collectibleEntity);
 		_collectibleRequestId = 0;
-		uiShow()->show(Box(
-			Ui::CollectibleInfoBox,
-			Parse(entity, _session->data().peer(ownerId), result)));
+		const auto show = uiShow();
+		if (phone) {
+			show->show(Box(
+				Ui::CollectibleInfoBox,
+				Parse(entity, _session->data().peer(ownerId), result)));
+		} else {
+			show->show(Box(
+				Wallet::CollectibleUsernameInfoBox,
+				show,
+				entity,
+				result));
+		}
 	}).fail([=](const MTP::Error &error) {
 		_collectibleEntity = QString();
 		_collectibleRequestId = 0;

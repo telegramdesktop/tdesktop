@@ -553,8 +553,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 "lng_bio_placeholder" = "Bio";
 
-"lng_collectible_username_title" = "{username} is a collectible username that belongs to";
-"lng_collectible_username_info" = "This username was bought on **Fragment** on {date} for {price}";
 "lng_collectible_username_copy" = "Copy Link";
 "lng_collectible_phone_title" = "{phone} is a collectible phone number that belongs to";
 "lng_collectible_phone_info" = "This phone number was bought on **Fragment** on {date} for {price}";
@@ -9205,9 +9203,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_wallet_collectible_assign_wallet" = "My Wallet";
 "lng_wallet_collectible_assign_current" = "currently used";
 "lng_wallet_collectible_assigned_to" = "Currently assigned to {holder}";
+"lng_wallet_collectible_also_assigned_to" = "Also assigned to {holder}";
+"lng_wallet_collectible_assigned_pill" = "Assigned to {name}";
 "lng_wallet_collectible_reassign_title" = "Reassign username";
 "lng_wallet_collectible_reassign_wallet" = "{username} is currently used for your wallet.";
 "lng_wallet_collectible_reassign_peer" = "{username} is currently used for {name}.";
+"lng_wallet_collectible_reassign_both" = "{username} is currently used for {name} and your wallet.";
+"lng_wallet_collectible_reassign_none" = "{username} is not currently used.";
 "lng_wallet_collectible_reassign_move" = "Move it to {name}?";
 "lng_wallet_collectible_reassign_proceed" = "Proceed";
 "lng_wallet_card_add" = "Add to Card";

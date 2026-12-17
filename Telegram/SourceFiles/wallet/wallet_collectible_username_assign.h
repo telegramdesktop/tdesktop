@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+class PeerData;
+
 namespace Data {
 struct UniqueGiftBackdrop;
 } // namespace Data
@@ -21,11 +23,16 @@ class GenericBox;
 
 namespace Wallet {
 
-[[nodiscard]] Fn<void()> AddUsernameAssignedLine(
+struct UsernameAssignment {
+	Fn<void()> open;
+	rpl::producer<PeerData*> peer;
+};
+
+[[nodiscard]] UsernameAssignment AddUsernameAssignedLine(
 	not_null<Ui::GenericBox*> box,
 	std::shared_ptr<Main::SessionShow> show,
 	const QString &username,
-	bool botAllowed,
+	const MTPDfragment_collectibleInfo &data,
 	const Data::UniqueGiftBackdrop &backdrop);
 
 } // namespace Wallet

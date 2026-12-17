@@ -29,7 +29,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/labels.h"
-#include "ui/wrap/slide_wrap.h"
 #include "wallet/wallet_row_address_chips.h"
 #include "wallet/wallet_session.h"
 
@@ -49,17 +48,17 @@ struct State {
 	QString username;
 	Data::UniqueGiftBackdrop backdrop;
 	bool botAllowed = false;
+	bool wallet = false;
 
 	std::vector<not_null<ChannelData*>> channels;
 	std::vector<not_null<ChannelData*>> groups;
 	std::vector<not_null<ChannelData*>> located;
 	std::vector<not_null<UserData*>> bots;
 	rpl::variable<PeerData*> holder;
-	rpl::variable<bool> ready;
 
-	PeerData *found = nullptr;
 	std::optional<MTP::Error> error;
 	int loading = 0;
+	bool ready = false;
 	bool failed = false;
 	bool openPending = false;
 	bool submitting = false;
@@ -229,7 +228,7 @@ void TargetsController::refreshStatus(
 		not_null<PeerListRow*> row,
 		PeerData *holder) {
 	if (row->special()) {
-		static_cast<WalletRow*>(row.get())->setCurrent(!holder);
+		static_cast<WalletRow*>(row.get())->setCurrent(_state->wallet);
 		return;
 	}
 	const auto peer = row->peer();
@@ -263,18 +262,6 @@ void TargetsController::rowClicked(not_null<PeerListRow*> row) {
 	return ranges::any_of(list, [&](const QString &name) {
 		return SameUsername(name, username);
 	});
-}
-
-[[nodiscard]] bool HoldsUsername(
-		const tl::conditional<MTPVector<MTPUsername>> &usernames,
-		const tl::conditional<MTPstring> &single,
-		const QString &username) {
-	if (usernames) {
-		return ranges::any_of(usernames->v, [&](const MTPUsername &entry) {
-			return SameUsername(qs(entry.data().vusername()), username);
-		});
-	}
-	return single && SameUsername(qs(*single), username);
 }
 
 [[nodiscard]] bool CanActivate(not_null<PeerData*> peer) {
@@ -402,19 +389,24 @@ void Submit(
 [[nodiscard]] rpl::producer<TextWithEntities> ReassignText(
 		const QString &username,
 		PeerData *from,
+		bool wallet,
 		PeerData *to) {
 	const auto name = tr::bold('@' + username);
 	auto used = from
-		? tr::lng_wallet_collectible_reassign_peer(
-			lt_username,
-			rpl::single(name),
-			lt_name,
-			rpl::single(tr::bold(from->name())),
-			tr::marked)
-		: tr::lng_wallet_collectible_reassign_wallet(
-			lt_username,
-			rpl::single(name),
-			tr::marked);
+		? (wallet
+			? tr::lng_wallet_collectible_reassign_both
+			: tr::lng_wallet_collectible_reassign_peer)(
+				lt_username,
+				rpl::single(name),
+				lt_name,
+				rpl::single(tr::bold(from->name())),
+				tr::marked)
+		: (wallet
+			? tr::lng_wallet_collectible_reassign_wallet
+			: tr::lng_wallet_collectible_reassign_none)(
+				lt_username,
+				rpl::single(name),
+				tr::marked);
 	auto question = tr::lng_wallet_collectible_reassign_move(
 		lt_name,
 		TargetName(to) | rpl::map(tr::bold),
@@ -501,7 +493,7 @@ void ReassignBox(
 	box->addSkip(st::defaultVerticalListSkip);
 	const auto &padding = st::boxPadding;
 	Ui::ConfirmBox(box, {
-		.text = ReassignText(state->username, from, to),
+		.text = ReassignText(state->username, from, state->wallet, to),
 		.confirmed = [=](Fn<void()> close) {
 			Submit(state, from, to);
 			close();
@@ -517,7 +509,8 @@ void ReassignBox(
 
 void ChooseTarget(const std::shared_ptr<State> &state, PeerData *target) {
 	const auto from = state->holder.current();
-	if (!state->submitting && (target != from)) {
+	const auto current = target ? (target == from) : state->wallet;
+	if (!state->submitting && !current) {
 		state->show->showBox(Box(ReassignBox, state, from, target));
 	}
 }
@@ -551,26 +544,6 @@ void ShowTargetsBox(const std::shared_ptr<State> &state) {
 	state->show->showBox(Box(TargetsBox, state));
 }
 
-void ApplySelf(
-		const std::shared_ptr<State> &state,
-		const MTPVector<MTPUser> &result) {
-	const auto session = &state->show->session();
-	for (const auto &user : result.v) {
-		if (user.type() == mtpc_user && user.c_user().is_self()) {
-			const auto &data = user.c_user();
-			const auto self = session->data().processUser(user);
-			if (HoldsUsername(
-					data.vusernames(),
-					data.vusername(),
-					state->username)) {
-				state->found = self;
-			}
-			return;
-		}
-	}
-	state->failed = true;
-}
-
 void ApplyChannelList(
 		const std::shared_ptr<State> &state,
 		const MTPVector<MTPChat> &chats) {
@@ -588,12 +561,6 @@ void ApplyChannelList(
 		}
 		if (data.is_has_geo()) {
 			state->located.push_back(channel);
-		}
-		if (HoldsUsername(
-				data.vusernames(),
-				data.vusername(),
-				state->username)) {
-			state->found = channel;
 		}
 	}
 }
@@ -620,22 +587,9 @@ void ApplyBots(
 		if (user.type() != mtpc_user) {
 			continue;
 		}
-		const auto &data = user.c_user();
 		const auto bot = session->data().processUser(user);
-		const auto editable = bot->botInfo
-			&& bot->botInfo->canEditInformation;
-		if (editable) {
+		if (bot->botInfo && bot->botInfo->canEditInformation) {
 			state->bots.push_back(bot);
-		}
-		if (HoldsUsername(
-				data.vusernames(),
-				data.vusername(),
-				state->username)) {
-			if (editable) {
-				state->found = bot;
-			} else {
-				state->failed = true;
-			}
 		}
 	}
 }
@@ -646,7 +600,6 @@ void FinishLoad(const std::shared_ptr<State> &state) {
 	}
 	const auto open = base::take(state->openPending);
 	if (!state->failed) {
-		state->holder = state->found;
 		state->ready = true;
 		if (open) {
 			ShowTargetsBox(state);
@@ -664,10 +617,9 @@ void Load(
 	if (state->loading) {
 		return;
 	}
-	state->loading = state->botAllowed ? 3 : 2;
+	state->loading = state->botAllowed ? 2 : 1;
 	state->failed = false;
 	state->error = std::nullopt;
-	state->found = nullptr;
 	state->channels.clear();
 	state->groups.clear();
 	state->located.clear();
@@ -681,12 +633,6 @@ void Load(
 		FinishLoad(state);
 	});
 	auto &api = state->show->session().api();
-	api.request(MTPusers_GetUsers(
-		MTP_vector<MTPInputUser>(1, MTP_inputUserSelf())
-	)).done(crl::guard(box, [=](const MTPVector<MTPUser> &result) {
-		ApplySelf(state, result);
-		FinishLoad(state);
-	})).fail(fail).send();
 	api.request(MTPchannels_GetAdminedPublicChannels(
 		MTP_flags(0)
 	)).done(crl::guard(box, [=](const MTPmessages_Chats &result) {
@@ -704,21 +650,31 @@ void Load(
 
 } // namespace
 
-Fn<void()> AddUsernameAssignedLine(
+UsernameAssignment AddUsernameAssignedLine(
 		not_null<Ui::GenericBox*> box,
 		std::shared_ptr<Main::SessionShow> show,
 		const QString &username,
-		bool botAllowed,
+		const MTPDfragment_collectibleInfo &data,
 		const Data::UniqueGiftBackdrop &backdrop) {
 	const auto state = std::make_shared<State>(State{
 		.show = std::move(show),
 		.username = username,
 		.backdrop = backdrop,
-		.botAllowed = botAllowed,
+		.botAllowed = data.is_bot_allowed(),
+		.wallet = data.is_is_assigned_to_my_wallet(),
 	});
+	if (const auto assigned = data.vassigned_to()) {
+		const auto owner = &state->show->session().data();
+		owner->processUsers(data.vusers());
+		owner->processChats(data.vchats());
+		const auto peer = owner->peer(peerFromMTP(*assigned));
+		if (peer->isMinimalLoaded()) {
+			state->holder = peer.get();
+		}
+	}
 	Load(box, state);
 	const auto open = [=] {
-		if (state->ready.current()) {
+		if (state->ready) {
 			ShowTargetsBox(state);
 		} else {
 			state->openPending = true;
@@ -726,33 +682,35 @@ Fn<void()> AddUsernameAssignedLine(
 		}
 	};
 
-	auto holder = state->holder.value(
-	) | rpl::map([](PeerData *peer) {
-		return TargetName(peer);
-	}) | rpl::flatten_latest(
-	) | rpl::map([](const QString &name) {
-		return tr::link(tr::marked(name).append(' ').append(
-			Ui::Text::IconEmoji(&st::textMoreIconEmoji)));
-	});
-	const auto line = box->addRow(
-		object_ptr<Ui::SlideWrap<Ui::FlatLabel>>(
-			box,
-			object_ptr<Ui::FlatLabel>(
-				box,
-				tr::lng_wallet_collectible_assigned_to(
+	if (state->wallet) {
+		auto text = state->holder.value(
+		) | rpl::map([](PeerData *peer) {
+			auto holder = tr::lng_wallet_collectible_assign_wallet(
+			) | rpl::map([](const QString &name) {
+				return tr::link(tr::marked(name).append(' ').append(
+					Ui::Text::IconEmoji(&st::textMoreIconEmoji)));
+			});
+			return (peer
+				? tr::lng_wallet_collectible_also_assigned_to
+				: tr::lng_wallet_collectible_assigned_to)(
 					lt_holder,
 					std::move(holder),
-					tr::marked),
+					tr::marked);
+		}) | rpl::flatten_latest();
+		const auto line = box->addRow(
+			object_ptr<Ui::FlatLabel>(
+				box,
+				std::move(text),
 				st::creditsBoxAboutDivider),
-			QMargins(0, 0, 0, st::defaultVerticalListSkip)),
-		style::al_top);
-	line->entity()->setClickHandlerFilter([=](const auto &...) {
-		open();
-		return false;
-	});
-	line->toggleOn(state->ready.value());
-	line->finishAnimating();
-	return open;
+			(st::boxRowPadding
+				+ QMargins(0, 0, 0, st::defaultVerticalListSkip)),
+			style::al_top);
+		line->setClickHandlerFilter([=](const auto &...) {
+			open();
+			return false;
+		});
+	}
+	return { .open = open, .peer = state->holder.value() };
 }
 
 } // namespace Wallet

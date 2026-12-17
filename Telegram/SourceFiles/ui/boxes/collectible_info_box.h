@@ -23,7 +23,6 @@ enum class CollectibleType {
 
 struct CollectibleInfo {
 	QString entity;
-	QString copyText;
 	std::shared_ptr<DynamicImage> ownerUserpic;
 	QString ownerName;
 	uint64 cryptoAmount = 0;

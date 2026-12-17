@@ -402,6 +402,13 @@ walletDetailsAddressLabel: FlatLabel(defaultTableValue) {
 		monoFg: windowFg;
 	}
 }
+walletAlternatingAddressLabel: FlatLabel(walletDetailsAddressLabel) {
+	maxHeight: 0px;
+	palette: TextPalette(defaultTextPalette) {
+		monoFg: windowFg;
+		linkFg: windowSubTextFg;
+	}
+}
 walletDetailsCollectibleSize: 120px;
 walletDetailsCollectibleRadius: 10px;
 walletDetailsCollectibleNameSkip: 20px;
@@ -710,6 +717,20 @@ walletUsernameSparklesRight: icon{{ "wallet/username_sparkles_right", windowFgAc
 walletUsernameSparklesRightShift: point(34px, 30px);
 walletUsernameAssignIcon: icon{{ "wallet/assign_username", historyPeerUserpicFg }};
 walletUsernameAssignAt: icon{{ "wallet/chip_username-24x24", historyPeerUserpicFg }};
+walletUsernamePillShift: 15px;
+walletUsernamePillTop: 148px;
+walletUsernamePillUserpic: UserpicButton(defaultUserpicButton) {
+	size: size(18px, 18px);
+	photoSize: 18px;
+}
+walletUsernamePillPadding: margins(4px, 2px, 9px, 2px);
+walletUsernamePillSkip: 6px;
+walletUsernamePillLabel: FlatLabel(defaultFlatLabel) {
+	maxHeight: 20px;
+	style: TextStyle(defaultTextStyle) {
+		font: font(12px);
+	}
+}
 walletCollectibleShowCheckbox: Checkbox(defaultBoxCheckbox) {
 	width: 0px;
 }
