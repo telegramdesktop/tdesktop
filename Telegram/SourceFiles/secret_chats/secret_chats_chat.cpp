@@ -328,14 +328,14 @@ void Chat::restoreFilterPins() {
 }
 
 void Chat::restoreNotifySettings() {
-	if (!_state.notifyKnown) {
-		return;
-	}
 	using Flag = MTPDpeerNotifySettings::Flag;
-	const auto flags
-		= (_state.notifyMuteUntil ? Flag::f_mute_until : Flag(
-		0))
-		| (_state.notifySound ? Flag::f_other_sound : Flag(0));
+	auto flags = MTPDpeerNotifySettings::Flags();
+	if (_state.notifyKnown && _state.notifyMuteUntil) {
+		flags |= Flag::f_mute_until;
+	}
+	if (_state.notifyKnown && _state.notifySound) {
+		flags |= Flag::f_other_sound;
+	}
 	session().data().notifySettings().apply(
 		_peer,
 		MTP_peerNotifySettings(
