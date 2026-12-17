@@ -64,6 +64,10 @@ void WipeUnsharedImagePixels(QImage &image) {
 	auto content = bytes;
 	auto buffer = QBuffer(&content);
 	auto reader = QImageReader(&buffer);
+	const auto format = reader.format().toLower();
+	if (format == "svg" || format == "svgz") {
+		return QImage();
+	}
 	const auto size = reader.size();
 	if (size.width() <= 0
 		|| size.height() <= 0
@@ -71,10 +75,6 @@ void WipeUnsharedImagePixels(QImage &image) {
 			size.width())
 			* size.height()
 			> kMaxThumbDecodeArea)) {
-		return QImage();
-	}
-	const auto format = reader.format().toLower();
-	if (format == "svg" || format == "svgz") {
 		return QImage();
 	}
 	reader.setAutoTransform(true);
