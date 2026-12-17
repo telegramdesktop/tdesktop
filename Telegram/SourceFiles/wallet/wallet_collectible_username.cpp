@@ -356,6 +356,10 @@ void CollectibleUsernameBox(
 		}
 	}, cover->lifetime());
 
+	const auto name = '@' + item.key;
+	const auto title = Ui::CreateChild<Ui::FlatLabel>(cover, name);
+	title->setOpacity(0.);
+	title->setAttribute(Qt::WA_TransparentForMouseEvents);
 	const auto subtitle = Ui::CreateChild<Ui::FlatLabel>(
 		cover,
 		tr::lng_wallet_chip_username(),
@@ -365,13 +369,19 @@ void CollectibleUsernameBox(
 	const auto inset = st::uniqueGiftBottom;
 	subtitle->resizeToWidth(width - 2 * inset);
 
-	const auto update = [=, name = '@' + item.key](PeerData *peer) {
+	const auto update = [=](PeerData *peer) {
 		const auto shift = peer ? st::walletUsernamePillShift : 0;
 		coverState->prepared = PrepareCover(name, backdrop, shift);
 		subtitle->moveToLeft(
 			inset,
 			st::walletUsernameSubtitleTop - shift,
 			width);
+		const auto nameHeight = st::walletUsernameNameFont->height;
+		title->setGeometry(
+			st::walletUsernameNameSkip,
+			st::walletUsernameNameCenter - shift - nameHeight / 2,
+			width - 2 * st::walletUsernameNameSkip,
+			nameHeight);
 		if (peer) {
 			coverState->pill = MakeAssignedPill(
 				cover,
