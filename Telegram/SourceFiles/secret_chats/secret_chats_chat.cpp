@@ -2442,9 +2442,7 @@ bool Chat::serveResend(int32 startWire, int32 endWire) {
 }
 
 bool Chat::applyDiscarded(bool deleteHistory, bool notifyServer) {
-	if (_pendingDiscard) {
-		_pendingDiscard->deleteHistory |= deleteHistory;
-		_pendingDiscard->notifyServer |= notifyServer;
+	if (mergePendingDiscard(deleteHistory, notifyServer)) {
 		return false;
 	}
 	auto retryable = false;

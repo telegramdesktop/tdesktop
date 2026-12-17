@@ -188,6 +188,9 @@ void Instance::applyDifference(
 		const base::flat_map<int32, bool> &discards) {
 	for (const auto &[rawId, revoke] : discards) {
 		_differenceDiscards[rawId] |= revoke;
+		if (const auto chat = chatByRawId(rawId)) {
+			chat->mergePendingDiscard(revoke, false);
+		}
 	}
 	if (!_started && messages.empty() && _differenceDiscards.empty()) {
 		if (stateQts > _qts && stateQts > 0) {

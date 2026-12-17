@@ -59,10 +59,17 @@ bool Chat::retryStorageOperations() {
 		|| (_pendingSendFailures.size() < failures.size());
 }
 
+bool Chat::mergePendingDiscard(bool deleteHistory, bool notifyServer) {
+	if (!_pendingDiscard) {
+		return false;
+	}
+	_pendingDiscard->deleteHistory |= deleteHistory;
+	_pendingDiscard->notifyServer |= notifyServer;
+	return true;
+}
+
 void Chat::discard(bool deleteHistory) {
-	if (_pendingDiscard) {
-		_pendingDiscard->deleteHistory |= deleteHistory;
-		_pendingDiscard->notifyServer = true;
+	if (mergePendingDiscard(deleteHistory, true)) {
 		return;
 	}
 	auto retryable = false;

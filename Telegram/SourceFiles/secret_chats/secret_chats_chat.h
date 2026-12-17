@@ -96,6 +96,7 @@ public:
 	void sendAccept();
 	void apply(const MTPEncryptedChat &chat);
 	bool applyDiscarded(bool deleteHistory, bool notifyServer = false);
+	bool mergePendingDiscard(bool deleteHistory, bool notifyServer);
 	void discard(bool deleteHistory);
 
 	[[nodiscard]] bool sendText(TextWithEntities text, MsgId replyTo);
