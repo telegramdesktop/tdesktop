@@ -51,6 +51,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_basic.h"
 #include "styles/style_dialogs.h"
 
+#include <QtCore/QFile>
+
 namespace Window {
 namespace {
 
@@ -172,6 +174,34 @@ constexpr auto kAskedKey = std::string_view("windows_state.asked");
 
 [[nodiscard]] bool ValidPosition(const Core::WindowPosition &position) {
 	return (position.w > 0) && (position.h > 0);
+}
+
+[[nodiscard]] QString SecretRestoreMarker() {
+	return cWorkingDir() + u"tdata/windows_restore_pending"_q;
+}
+
+[[nodiscard]] bool IsSecretChat(const SavedChat &chat) {
+	return peerIsSecretChat(chat.peer);
+}
+
+[[nodiscard]] bool PrepareSecretRestore(std::vector<SavedWindow> &windows) {
+	const auto hasSecret = ranges::any_of(windows, [](const auto &window) {
+		return IsSecretChat(window.thread)
+			|| ranges::any_of(window.chats, IsSecretChat);
+	});
+	if (!hasSecret) {
+		return false;
+	}
+	auto marker = QFile(SecretRestoreMarker());
+	if (!marker.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+		std::erase_if(windows, [](const SavedWindow &window) {
+			return IsSecretChat(window.thread);
+		});
+		for (auto &window : windows) {
+			std::erase_if(window.chats, IsSecretChat);
+		}
+	}
+	return true;
 }
 
 struct StoredColumns {
@@ -590,6 +620,10 @@ void SavedWindows::writeNow() {
 
 void SavedWindows::save() {
 	_app->settings().writePref<QByteArray>(kPrefKey, collect());
+	if (_restoreFinished && _secretRestorePending) {
+		_secretRestorePending = false;
+		QFile::remove(SecretRestoreMarker());
+	}
 }
 
 QByteArray SavedWindows::collect() const {
@@ -981,6 +1015,7 @@ void SavedWindows::beginRestore() {
 			std::make_move_iterator(end(_undecided)));
 		_undecided.clear();
 	}
+	_secretRestorePending = PrepareSecretRestore(_toRestore);
 	auto list = _toRestore;
 	for (auto &data : list) {
 		startStep(std::move(data));

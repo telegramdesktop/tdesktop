@@ -181,6 +181,7 @@ private:
 	bool _deferUntilActivated = false;
 	bool _restoring = false;
 	bool _restoreFinished = false;
+	bool _secretRestorePending = false;
 
 	rpl::lifetime _lifetime;
 
