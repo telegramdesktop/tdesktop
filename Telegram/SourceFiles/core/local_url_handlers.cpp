@@ -2391,6 +2391,9 @@ void ResolveAndShowUniqueGift(
 		const auto &data = result.data();
 		session->data().processUsers(data.vusers());
 		session->data().processChats(data.vchats());
+		if (Core::App().passcodeLocked()) {
+			return;
+		}
 		if (const auto gift = Api::FromTL(session, data.vgift())) {
 			Core::App().hideMediaView();
 
