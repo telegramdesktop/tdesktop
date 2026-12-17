@@ -55,6 +55,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "webview/webview_interface.h"
 #include "window/themes/window_theme.h"
 
+#include <QtCore/QLockFile>
 #include <QtCore/QTemporaryDir>
 
 namespace Storage {
@@ -322,6 +323,8 @@ base::flat_set<QString> Account::collectGoodNames() const {
 		"maps",
 		"configs",
 		"secret-chats.db",
+		"secret-chats.db.lock",
+		"secret-chats.db.lock.rmlock",
 		"secret-chats.db-journal",
 		"secret-chats.db.anchor",
 		"secret-chats.db.anchor-journal",
@@ -659,7 +662,8 @@ Account::ReadMapResult Account::readMapWith(
 	if (_locationsKey) {
 		readLocations();
 	}
-	const auto discarded = discardOrphanSecretChatWitness();
+	const auto discarded = (!hasSecretChatDatabase() || lockSecretChatStore())
+		&& discardOrphanSecretChatWitness();
 	const auto databaseExists
 		= QFile::exists(_basePath + u"secret-chats.db"_q);
 	_secretChatsIndexUnreadable = !discarded
@@ -913,6 +917,8 @@ void Account::reset() {
 	}
 
 	auto names = collectGoodNames();
+	names.remove(u"secret-chats.db.lock"_q);
+	names.remove(u"secret-chats.db.lock.rmlock"_q);
 	for (const auto &name : { u"secret-chats.db-journal"_q,
 		u"secret-chats.db.anchor-journal"_q,
 		u"secret-chats.db"_q, u"secret-chats.db.anchor"_q }) {
@@ -3581,6 +3587,23 @@ bool Account::hasSecretChatDatabase() {
 		|| QFile::exists(_basePath + u"secret-chats.db.anchor"_q);
 }
 
+bool Account::lockSecretChatStore() {
+	if (_secretChatWriterLock) {
+		return true;
+	}
+	if (!QDir().mkpath(_basePath)) {
+		return false;
+	}
+	auto lock = std::make_unique<QLockFile>(
+		_basePath + u"secret-chats.db.lock"_q);
+	lock->setStaleLockTime(0);
+	if (!lock->tryLock()) {
+		return false;
+	}
+	_secretChatWriterLock = std::move(lock);
+	return true;
+}
+
 bool Account::discardOrphanSecretChatWitness() {
 	if (QFile::exists(_basePath + u"scmk"_q)
 		|| QFile::exists(_basePath + u"scmkb"_q)) {
@@ -3602,7 +3625,7 @@ bool Account::ensureSecretChatMaster() {
 		return _secretChatMaster != nullptr;
 	}
 	_secretChatMasterTried = true;
-	if (!discardOrphanSecretChatWitness()) {
+	if (!lockSecretChatStore() || !discardOrphanSecretChatWitness()) {
 		return false;
 	}
 	constexpr char kInfo[] = "tprivate scmk local key v1";
