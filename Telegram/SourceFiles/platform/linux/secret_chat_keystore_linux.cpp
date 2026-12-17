@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "base/bytes.h"
 #include "base/debug_log.h"
+#include "platform/linux/secret_chat_unlock_linux.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "storage/details/storage_secret_chat_keystore.h"
 
@@ -442,6 +443,49 @@ inline bool SecretServiceKeystore::remove(const QByteArray &element) {
 		}
 	}
 	return removed;
+}
+
+bool PromptSecretChatUnlock(
+		const QString &basePath,
+		bool creating,
+		Fn<void(bool)> done) {
+	RegisterSecretServiceTypes();
+	auto targets = QList<QDBusObjectPath>();
+	for (const auto &element : ReadSecretChatKeystoreElements(basePath)) {
+		const auto found = SearchSecretServiceItems(
+			SecretServiceAttributes(element));
+		if (found && found->unlocked.isEmpty()) {
+			targets += found->locked;
+		}
+	}
+	if (targets.isEmpty() && creating) {
+		const auto collection = CollectionPath(ReadDefaultCollection());
+		if (!collection.isEmpty() && collection != u"/"_q) {
+			targets.push_back(QDBusObjectPath(collection));
+		}
+	}
+	if (targets.isEmpty()) {
+		return false;
+	}
+	const auto reply = SecretServiceCall(
+		QString::fromLatin1(kSecretServicePath),
+		QString::fromLatin1(kServiceInterface),
+		u"Unlock"_q,
+		{ QVariant::fromValue(targets) });
+	if (reply.type() != QDBusMessage::ReplyMessage
+		|| reply.signature() != u"aoo"_q) {
+		return false;
+	}
+	const auto path = qdbus_cast<QDBusObjectPath>(
+		reply.arguments()[1]).path();
+	if (path.isEmpty() || path == u"/"_q) {
+		return false;
+	}
+	ShowSecretChatPrompt(
+		QString::fromLatin1(kSecretService),
+		path,
+		std::move(done));
+	return true;
 }
 
 std::unique_ptr<SecretChatKeystore> CreateOsKeystore(

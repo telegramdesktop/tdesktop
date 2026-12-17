@@ -3256,6 +3256,8 @@ endif()
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET Qt::DBus)
     nice_target_sources(Telegram ${src_loc} PRIVATE
         platform/linux/secret_chat_keystore_linux.cpp
+        platform/linux/secret_chat_unlock_linux.cpp
+        platform/linux/secret_chat_unlock_linux.h
     )
 elseif (NOT WIN32 AND NOT APPLE)
     nice_target_sources(Telegram ${src_loc} PRIVATE

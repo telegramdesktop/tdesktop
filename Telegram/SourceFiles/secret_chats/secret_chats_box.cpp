@@ -16,6 +16,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/layers/generic_box.h"
 #include "window/window_session_controller.h"
 
+#if defined Q_OS_LINUX && defined QT_DBUS_LIB
+#include "platform/linux/secret_chat_unlock_linux.h"
+#endif
+
 #include "styles/style_boxes.h"
 
 namespace SecretChats {
@@ -47,11 +51,15 @@ void ConfirmReset(not_null<Window::SessionController*> controller) {
 		}));
 }
 
-void Retry(not_null<Window::SessionController*> controller) {
+void FinishRetry(
+		not_null<Window::SessionController*> controller,
+		bool retry) {
 	auto &session = controller->session();
 	auto &local = session.local();
-	local.retrySecretChatMaster();
-	const auto unlocked = session.secretChats().retryLocked();
+	if (retry && !session.secretChats().updatesAllowed()) {
+		local.retrySecretChatMaster();
+	}
+	const auto unlocked = retry && session.secretChats().retryLocked();
 	if (unlocked) {
 		controller->showToast(tr::lng_secret_chats_locked_unlocked(tr::now));
 	} else if (local.secretChatDatabaseVersionUnsupported()) {
@@ -64,6 +72,26 @@ void Retry(not_null<Window::SessionController*> controller) {
 				.title = tr::lng_secret_chats_locked_title(),
 			}));
 	}
+}
+
+void Retry(not_null<Window::SessionController*> controller) {
+#if defined Q_OS_LINUX && defined QT_DBUS_LIB
+	auto &session = controller->session();
+	auto &local = session.local();
+	const auto weak = base::make_weak(controller);
+	if (!session.secretChats().updatesAllowed()
+		&& Storage::details::PromptSecretChatUnlock(
+			local.basePath(),
+			!local.hasSecretChatDatabase(),
+			[=](bool unlocked) {
+				if (const auto strong = weak.get()) {
+					FinishRetry(strong, unlocked);
+				}
+			})) {
+		return;
+	}
+#endif
+	FinishRetry(controller, true);
 }
 
 } // namespace
