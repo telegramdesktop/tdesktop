@@ -131,6 +131,7 @@ bool Account::writeSecretChatSession(
 	const QByteArray &keys) {
 	const auto db = secretChatDatabase();
 	if (!db
+		|| !id
 		|| state.isEmpty()
 		|| keys.isEmpty()
 		|| _secretChatsIndexUnreadable) {

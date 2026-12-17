@@ -991,7 +991,11 @@ void Instance::acceptRequested(const MTPDencryptedChatRequested &data) {
 		return;
 	}
 	const auto rawId = data.vid().v;
-	if (chatByRawId(rawId)) {
+	if (!rawId) {
+		LOG(("SecretChats Error: "
+			"encryptedChatRequested with zero id."));
+		return;
+	} else if (chatByRawId(rawId)) {
 		return;
 	} else if (UserId(data.vparticipant_id()) != _session->userId()) {
 		LOG(
