@@ -7,6 +7,7 @@
 #include "storage/storage_encryption.h"
 
 #include <QtCore/QDir>
+#include <QtCore/QFile>
 #include <algorithm>
 
 namespace Data {
@@ -58,6 +59,14 @@ Storage::Cache::Database *SecretChatCaches::cache(
 	if (path.isEmpty() || _removing.contains(path)) {
 		return nullptr;
 	}
+	auto opening = QString();
+	if (QDir(path).exists()) {
+		opening = QDir(path).filePath(u"opening"_q);
+		auto marker = QFile(opening);
+		if (!marker.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+			return nullptr;
+		}
+	}
 	evict(i != _entries.cend() && i->second.database);
 	auto &entry = _entries[id];
 	entry.path = path;
@@ -84,6 +93,9 @@ Storage::Cache::Database *SecretChatCaches::cache(
 	const auto generation = entry.generation;
 	const auto weakSession = base::make_weak(_session);
 	database->open(std::move(key), [=](Storage::Cache::Error error) {
+		if (!opening.isEmpty()) {
+			QFile::remove(opening);
+		}
 		if (error.type == Storage::Cache::Error::Type::None) {
 			return;
 		}
