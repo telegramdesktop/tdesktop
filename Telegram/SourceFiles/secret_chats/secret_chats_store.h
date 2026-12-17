@@ -95,6 +95,7 @@ struct PendingInbound {
 	int32 ack = 0;
 	int32 version = 2;
 	EnvelopeFile file;
+	std::optional<int32> liveQts;
 };
 
 struct ChatState {

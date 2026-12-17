@@ -316,6 +316,9 @@ public:
 		return _secretChatsQts;
 	}
 	[[nodiscard]] bool writeSecretChatsQts(int32 qts);
+	[[nodiscard]] bool commitSecretChatInbound(
+		std::optional<int32> qts,
+		const std::function<bool()> &write);
 	[[nodiscard]] bool retryableSecretChatReadError() const;
 	[[nodiscard]] bool secretChatTransaction(
 		const std::function<bool()> &operation,

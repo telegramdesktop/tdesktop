@@ -9,6 +9,7 @@ enum class InboundAdmission;
 
 InboundAdmission DeliverEncrypted(
 	not_null<Chat*> chat,
-	const MTPEncryptedMessage &message);
+	const MTPEncryptedMessage &message,
+	std::optional<int32> liveQts = {});
 
 } // namespace SecretChats

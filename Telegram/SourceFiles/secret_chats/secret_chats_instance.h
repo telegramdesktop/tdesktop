@@ -244,7 +244,8 @@ private:
 
 	[[nodiscard]] Chat *loadStoredChat(SecretChatId id);
 	[[nodiscard]] InboundAdmission processMessage(
-		const MTPEncryptedMessage &message);
+		const MTPEncryptedMessage &message,
+		std::optional<int32> liveQts = {});
 	[[nodiscard]] bool admitLiveMessage(
 		const MTPEncryptedMessage &message,
 		int32 qts);

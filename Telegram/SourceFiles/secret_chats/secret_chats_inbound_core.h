@@ -33,7 +33,8 @@ public:
 	[[nodiscard]] InboundAdmission receive(
 		const QByteArray &data,
 		TimeId date,
-		const EnvelopeFile &file);
+		const EnvelopeFile &file,
+		std::optional<int32> liveQts = {});
 	void drain();
 
 	[[nodiscard]] static std::optional<SecretApi::MTPDecryptedMessage> Parse(
@@ -57,7 +58,8 @@ private:
 		int version,
 		const EnvelopeFile &file,
 		uint64 keyFingerprint,
-		bytes::const_span sealed);
+		bytes::const_span sealed,
+		std::optional<int32> liveQts);
 	[[nodiscard]] bool decryptPending(PendingInbound &message) const;
 	[[nodiscard]] InboundAdmission process(PendingInbound &&message);
 	[[nodiscard]] InboundAdmission queue(PendingInbound &&message);

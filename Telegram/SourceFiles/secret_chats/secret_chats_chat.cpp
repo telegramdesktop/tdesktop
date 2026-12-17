@@ -1261,8 +1261,9 @@ void Chat::wipeSecrets() {
 InboundAdmission Chat::handleEncrypted(
 		const QByteArray &data,
 		TimeId date,
-		const EnvelopeFile &file) {
-	return inbound().receive(data, date, file);
+		const EnvelopeFile &file,
+		std::optional<int32> liveQts) {
+	return inbound().receive(data, date, file, liveQts);
 }
 
 Inbound Chat::inbound() {
@@ -1548,7 +1549,9 @@ bool Chat::commitInbound(
 		}
 	}
 	const auto acknowledged = Inbound::Advance(state, message);
-	const auto committed = session().local().secretChatTransaction([&] {
+	const auto committed = session().local().commitSecretChatInbound(
+		message.liveQts,
+		[&] {
 		if (storeChanges && !storeChanges()) {
 			return false;
 		}

@@ -65,7 +65,8 @@ std::vector<uint64> Inbound::Advance(
 InboundAdmission Inbound::receive(
 		const QByteArray &data,
 		TimeId date,
-		const EnvelopeFile &file) {
+		const EnvelopeFile &file,
+		std::optional<int32> liveQts) {
 	if (_state.state == State::Closed) {
 		return InboundAdmission::Accepted;
 	} else if (_state.state != State::Ready) {
@@ -113,7 +114,8 @@ InboundAdmission Inbound::receive(
 		decrypted->version,
 		file,
 		fingerprint,
-		sealed);
+		sealed,
+		liveQts);
 }
 
 std::optional<Inbound::Decrypted> Inbound::tryDecrypt(
@@ -146,7 +148,8 @@ InboundAdmission Inbound::handleDecrypted(
 		int version,
 		const EnvelopeFile &file,
 		uint64 keyFingerprint,
-		bytes::const_span sealed) {
+		bytes::const_span sealed,
+		std::optional<int32> liveQts) {
 	const auto wipeObject = gsl::finally([&] { WipeAndClear(object); });
 	Expects(object.size() % 4 == 0);
 
@@ -258,6 +261,7 @@ InboundAdmission Inbound::handleDecrypted(
 	if (status == SeqNoStatus::Gap) {
 		return queue(std::move(message));
 	}
+	message.liveQts = liveQts;
 	const auto admission = process(std::move(message));
 	if (admission == InboundAdmission::Accepted) {
 		drain();

@@ -43,7 +43,8 @@ constexpr auto kMaxUnknownKeyAge = 7 * 24 * 60 * 60;
 
 InboundAdmission DeliverEncrypted(
 		not_null<Chat*> chat,
-		const MTPEncryptedMessage &message) {
+		const MTPEncryptedMessage &message,
+		std::optional<int32> liveQts) {
 	const auto admission = message.match(
 		[&](const MTPDencryptedMessage &data) {
 		const auto file = data.vfile().match([](
@@ -59,7 +60,8 @@ InboundAdmission DeliverEncrypted(
 		return chat->handleEncrypted(
 			qba(data.vbytes()),
 			data.vdate().v,
-			file);
+			file,
+			liveQts);
 	},
 		[&](const MTPDencryptedMessageService &data) {
 		return chat->handleEncrypted(
@@ -387,7 +389,8 @@ Chat *Instance::loadStoredChat(SecretChatId id) {
 }
 
 InboundAdmission Instance::processMessage(
-	const MTPEncryptedMessage &message) {
+		const MTPEncryptedMessage &message,
+		std::optional<int32> liveQts) {
 	const auto chatId = message.match([](const auto &data) {
 		return data.vchat_id().v;
 	});
@@ -415,7 +418,7 @@ InboundAdmission Instance::processMessage(
 			|| _deferredInboundRetry.contains(id))) {
 		return InboundAdmission::Defer;
 	}
-	return DeliverEncrypted(chat, message);
+	return DeliverEncrypted(chat, message, liveQts);
 }
 
 bool Instance::advanceQts(
@@ -445,7 +448,7 @@ bool Instance::flushSecretChatsQts() {
 bool Instance::admitLiveMessage(
 	const MTPEncryptedMessage &message,
 	int32 qts) {
-	switch (processMessage(message)) {
+	switch (processMessage(message, qts)) {
 	case InboundAdmission::Accepted: return advanceQts(qts, {}, {}, false);
 	case InboundAdmission::Defer:
 		return advanceQts(

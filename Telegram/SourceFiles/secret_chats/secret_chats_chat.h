@@ -130,7 +130,8 @@ public:
 	InboundAdmission handleEncrypted(
 		const QByteArray &data,
 		TimeId date,
-		const EnvelopeFile &file);
+		const EnvelopeFile &file,
+		std::optional<int32> liveQts = {});
 
 	void readHistory();
 	void readHistoryTill(not_null<HistoryItem*> till);

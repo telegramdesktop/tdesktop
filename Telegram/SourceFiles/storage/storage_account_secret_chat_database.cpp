@@ -174,6 +174,21 @@ bool Account::writeSecretChatsIndex(int32 qts) {
 		bytes);
 }
 
+bool Account::commitSecretChatInbound(
+		std::optional<int32> qts,
+		const std::function<bool()> &write) {
+	if (!qts) {
+		return secretChatTransaction(write);
+	}
+	if (!secretChatTransaction([&] {
+		return write() && writeSecretChatsIndex(*qts);
+	})) {
+		return false;
+	}
+	_secretChatsQts = *qts;
+	return true;
+}
+
 bool Account::writeSecretChatsQts(int32 qts) {
 	if (qts != _secretChatsQts) {
 		if (!writeSecretChatsIndex(qts)) {
