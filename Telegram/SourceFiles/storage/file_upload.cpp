@@ -374,7 +374,7 @@ void Uploader::upload(
 				active->setThumbnail(file->thumb);
 			}
 		}
-		if (!file->goodThumbnailBytes.isEmpty()) {
+		if (!secret && !file->goodThumbnailBytes.isEmpty()) {
 			if (const auto cache = document->owner().cacheFor(
 				document)) {
 				auto &thumbnail = file->goodThumbnailBytes;

@@ -367,7 +367,7 @@ void Document::validateGoodThumbnail() {
 			if (bytes != "(failed)"_q) {
 				document->setGoodThumbnailChecked(true);
 			}
-			if (document->forbidsFileSave()) {
+			if (document->isSecretFile() || document->forbidsFileSave()) {
 				return;
 			}
 			if (const auto cache = document->owner().cacheFor(

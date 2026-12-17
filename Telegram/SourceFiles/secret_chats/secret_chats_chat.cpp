@@ -2034,6 +2034,7 @@ void Chat::scrubRecordMedia(const HistoryRecord &record) {
 			Data::DocumentThumbCacheKey(
 				record.file.dcId,
 				record.file.id));
+		cache->remove(Data::DocumentThumbCacheKey(record.file.dcId, localId));
 		if (const auto key = location.cacheKey()) {
 			cache->remove(key);
 		}

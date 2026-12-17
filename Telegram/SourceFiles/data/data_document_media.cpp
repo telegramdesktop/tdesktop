@@ -588,7 +588,7 @@ void DocumentMedia::GenerateGoodThumbnail(
 			if (const auto active = document->activeMediaView()) {
 				active->setGoodThumbnail(result);
 			}
-			if (document->forbidsFileSave()) {
+			if (document->isSecretFile() || document->forbidsFileSave()) {
 				return;
 			}
 			if (const auto database = document->owner().cacheFor(
