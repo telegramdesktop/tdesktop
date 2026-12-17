@@ -9358,6 +9358,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_wallet_passcode_forgot_backed" = "Your wallet can be restored from your Telegram backup.";
 "lng_wallet_passcode_forgot_confirm" = "Remove keys";
 "lng_wallet_passcode_forgot_done" = "The wallet keys and the passcode were removed from this device.";
+"lng_wallet_passcode_forgot_kept" = "The wallet keys were removed from this device. The passcode is still set.";
 "lng_wallet_passcode_forgot_failed" = "The wallet keys could not be removed.";
 "lng_wallet_conflict_bar" = "You also have an old wallet on this device";
 "lng_wallet_conflict_existing" = "You also have {amount} in old wallet";
