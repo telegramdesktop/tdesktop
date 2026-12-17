@@ -9211,6 +9211,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_wallet_collectible_reassign_both" = "{username} is currently used for {name} and your wallet.";
 "lng_wallet_collectible_reassign_none" = "{username} is not currently used.";
 "lng_wallet_collectible_reassign_move" = "Move it to {name}?";
+"lng_wallet_collectible_reassign_keep_wallet" = "Assign it to {name}? Your wallet will keep using it.";
 "lng_wallet_collectible_reassign_proceed" = "Proceed";
 "lng_wallet_card_add" = "Add to Card";
 "lng_wallet_card_remove" = "Remove from Card";

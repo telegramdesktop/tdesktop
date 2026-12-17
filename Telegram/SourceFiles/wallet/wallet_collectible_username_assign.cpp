@@ -303,29 +303,21 @@ void Release(const std::weak_ptr<State> &weak) {
 	}
 }
 
-void Activate(
-		std::shared_ptr<Main::SessionShow> show,
-		std::weak_ptr<State> weak,
-		not_null<PeerData*> target,
-		const QString &username) {
-	if (!CanActivate(target)) {
-		Release(weak);
+void ShowAssignError(
+		const std::shared_ptr<Main::SessionShow> &show,
+		PeerData *to,
+		const MTP::Error &error) {
+	if (MTP::IgnoreError(error)) {
 		return;
 	}
-	const auto session = &target->session();
-	session->api().usernames().toggle(
-		target,
-		username,
-		true
-	) | rpl::on_error_done([=](::Api::Usernames::Error error) {
-		ShowUsernameToggleError(show, error);
-		Release(weak);
-	}, [=] {
-		if (!ContainsUsername(target->usernames(), username)) {
-			session->api().reloadFullPeer(target);
-		}
-		Release(weak);
-	}, session->lifetime());
+	using Error = ::Api::Usernames::Error;
+	if (to && error.type() == u"USERNAMES_ACTIVE_TOO_MUCH"_q) {
+		ShowUsernameToggleError(show, Error::TooMuch);
+	} else if (to && MTP::IsFloodError(error)) {
+		ShowUsernameToggleError(show, Error::Flood);
+	} else {
+		MTP::ShowErrorFallback(show, error);
+	}
 }
 
 void Submit(
@@ -368,14 +360,13 @@ void Submit(
 			}
 			strong->holder = to;
 		}
-		if (to) {
-			Activate(show, weak, to, username);
-		} else {
-			Release(weak);
+		if (to && !ContainsUsername(to->usernames(), username)) {
+			to->session().api().reloadFullPeer(to);
 		}
+		Release(weak);
 	}).fail([=](const MTP::Error &error) {
 		Release(weak);
-		MTP::ShowErrorFallback(show, error);
+		ShowAssignError(show, to, error);
 	}).handleAllErrors().send();
 }
 
@@ -407,10 +398,12 @@ void Submit(
 				lt_username,
 				rpl::single(name),
 				tr::marked);
-	auto question = tr::lng_wallet_collectible_reassign_move(
-		lt_name,
-		TargetName(to) | rpl::map(tr::bold),
-		tr::marked);
+	auto question = (wallet
+		? tr::lng_wallet_collectible_reassign_keep_wallet
+		: tr::lng_wallet_collectible_reassign_move)(
+			lt_name,
+			TargetName(to) | rpl::map(tr::bold),
+			tr::marked);
 	return rpl::combine(
 		std::move(used),
 		std::move(question)
