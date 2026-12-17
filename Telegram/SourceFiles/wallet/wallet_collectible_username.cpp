@@ -65,6 +65,21 @@ namespace {
 		&& (item.realOwner.compare(*mine, Qt::CaseInsensitive) == 0);
 }
 
+[[nodiscard]] QString UsernameLink(const Gram::NftItem &item) {
+	return u"https://t.me/"_q + item.key;
+}
+
+void CopyUsernameLink(
+		const std::shared_ptr<Main::SessionShow> &show,
+		const QString &link) {
+	QGuiApplication::clipboard()->setText(link);
+	show->showToast({
+		.text = { tr::lng_username_copied(tr::now) },
+		.iconLottie = u"toast/voip_invite"_q,
+		.iconLottieSize = st::toastLottieIconSize,
+	});
+}
+
 [[nodiscard]] int CoverFullHeight() {
 	return st::walletUsernameCoverHeight
 		+ st::uniqueGiftActionHeight
@@ -128,6 +143,26 @@ namespace {
 
 } // namespace
 
+void FillCollectibleUsernameMenu(
+		not_null<Ui::PopupMenu*> menu,
+		std::shared_ptr<Main::SessionShow> show,
+		std::shared_ptr<CollectibleMedia> media,
+		const Gram::NftItem &item) {
+	const auto link = UsernameLink(item);
+	menu->addAction(tr::lng_context_copy_link(tr::now), [=] {
+		CopyUsernameLink(show, link);
+	}, &st::menuIconLink);
+	menu->addAction(tr::lng_chat_link_share(tr::now), [=] {
+		FastShareLink(show, link);
+	}, &st::menuIconShare);
+	if (OwnedByWallet(&show->session(), item)) {
+		const auto address = item.address;
+		menu->addAction(tr::lng_gift_transfer_button(tr::now), [=] {
+			ShowCollectibleTransfer(show, media, address);
+		}, &st::menuIconReplace);
+	}
+}
+
 void CollectibleUsernameBox(
 		not_null<Ui::GenericBox*> box,
 		std::shared_ptr<Main::SessionShow> show,
@@ -144,15 +179,10 @@ void CollectibleUsernameBox(
 		? ::Api::FromTL(data.vbackdrop()->data())
 		: DefaultBackdrop();
 	const auto owned = OwnedByWallet(&show->session(), item);
-	const auto link = u"https://t.me/"_q + item.key;
+	const auto link = UsernameLink(item);
 	const auto address = item.address;
 	const auto copy = [=] {
-		QGuiApplication::clipboard()->setText(link);
-		show->showToast({
-			.text = { tr::lng_username_copied(tr::now) },
-			.iconLottie = u"toast/voip_invite"_q,
-			.iconLottieSize = st::toastLottieIconSize,
-		});
+		CopyUsernameLink(show, link);
 	};
 	const auto transfer = [=] {
 		ShowCollectibleTransfer(show, media, address);
@@ -180,20 +210,8 @@ void CollectibleUsernameBox(
 	subtitle->resizeToWidth(width - 2 * inset);
 	subtitle->moveToLeft(inset, st::walletUsernameSubtitleTop, width);
 
-	const auto fillMenu = [=](not_null<Ui::PopupMenu*> menu) {
-		menu->addAction(
-			tr::lng_context_copy_link(tr::now),
-			copy,
-			&st::menuIconLink);
-		menu->addAction(tr::lng_chat_link_share(tr::now), [=] {
-			FastShareLink(show, link);
-		}, &st::menuIconShare);
-		if (owned) {
-			menu->addAction(
-				tr::lng_gift_transfer_button(tr::now),
-				transfer,
-				&st::menuIconReplace);
-		}
+	const auto fillMenu = [=, item = item](not_null<Ui::PopupMenu*> menu) {
+		FillCollectibleUsernameMenu(menu, show, media, item);
 	};
 	::Settings::AddUniqueCloseMoreButton(box, {}, fillMenu);
 

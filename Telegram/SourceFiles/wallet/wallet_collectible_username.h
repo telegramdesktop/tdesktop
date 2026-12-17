@@ -17,6 +17,7 @@ class SessionShow;
 
 namespace Ui {
 class GenericBox;
+class PopupMenu;
 } // namespace Ui
 
 namespace Wallet {
@@ -30,5 +31,11 @@ void CollectibleUsernameBox(
 	const Gram::NftItem &item,
 	const QString &sellUrl,
 	const MTPfragment_CollectibleInfo &info);
+
+void FillCollectibleUsernameMenu(
+	not_null<Ui::PopupMenu*> menu,
+	std::shared_ptr<Main::SessionShow> show,
+	std::shared_ptr<CollectibleMedia> media,
+	const Gram::NftItem &item);
 
 } // namespace Wallet

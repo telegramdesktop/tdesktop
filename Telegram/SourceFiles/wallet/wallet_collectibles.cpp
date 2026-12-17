@@ -132,6 +132,7 @@ protected:
 	void mousePressEvent(QMouseEvent *e) override;
 	void mouseMoveEvent(QMouseEvent *e) override;
 	void mouseReleaseEvent(QMouseEvent *e) override;
+	void contextMenuEvent(QContextMenuEvent *e) override;
 
 private:
 	struct Square {
@@ -204,7 +205,8 @@ private:
 		not_null<Ui::GenericBox*> box,
 		const QString &address);
 	void closeCoverThen(not_null<Ui::GenericBox*> box, Fn<void()> action);
-	void showCardMenu(const QString &address, QPoint point);
+	void showSquareMenu(int index, QPoint point);
+	void fillCardMenu(int index);
 	void prepareColor(int index);
 	void cardAction(const QString &address, bool add);
 	void colorAction(const QString &address, bool apply);
@@ -388,6 +390,11 @@ QImage CollectibleActionButton::prepareRippleMask() const {
 	return Ui::RippleAnimation::RoundRectMask(
 		size(),
 		st::walletCollectibleActionRadius);
+}
+
+[[nodiscard]] bool IsUsername(const Gram::NftItem &item) {
+	return (item.kind == Gram::NftKind::TelegramUsername)
+		&& !item.key.isEmpty();
 }
 
 [[nodiscard]] QString CollectibleFragmentUrl(const Gram::NftItem &item) {
@@ -922,6 +929,15 @@ void CollectiblesGrid::mouseReleaseEvent(QMouseEvent *e) {
 	}
 }
 
+void CollectiblesGrid::contextMenuEvent(QContextMenuEvent *e) {
+	if (e->reason() != QContextMenuEvent::Mouse) {
+		RpWidget::contextMenuEvent(e);
+		return;
+	}
+	const auto global = e->globalPos();
+	showSquareMenu(squareAt(mapFromGlobal(global)), global);
+}
+
 bool CollectiblesGrid::touchOwned() const {
 	return _touch && (_touch->phase != TouchPhase::Ignored);
 }
@@ -1039,7 +1055,7 @@ void CollectiblesGrid::finishHeldTouch(QPoint global) {
 	const auto address = base::take(_press).address;
 	endGesture(global);
 	if (still) {
-		showCardMenu(address, global);
+		showSquareMenu(indexOf(address), global);
 	}
 }
 
@@ -1602,8 +1618,7 @@ void CollectiblesGrid::activate(const QString &address) {
 		return;
 	}
 	const auto record = _records[index];
-	const auto username = (record.kind == Gram::NftKind::TelegramUsername)
-		&& !record.key.isEmpty();
+	const auto username = IsUsername(record);
 	if (username && _usernameKey == record.key) {
 		return;
 	}
@@ -1822,16 +1837,30 @@ void CollectiblesGrid::closeCoverThen(
 	base::call_delayed(st::boxDuration, weak, std::move(action));
 }
 
-void CollectiblesGrid::showCardMenu(const QString &address, QPoint point) {
-	const auto index = indexOf(address);
+void CollectiblesGrid::showSquareMenu(int index, QPoint point) {
 	if (_menu
 		|| index < 0
-		|| !_records[index].gift
-		|| _leaving == address
 		|| !_press.address.isEmpty()
 		|| dragFollowing()) {
 		return;
 	}
+	const auto &record = _records[index];
+	if (_leaving == record.address
+		|| (!record.gift && !IsUsername(record))) {
+		return;
+	}
+	_menu = base::make_unique_q<Ui::PopupMenu>(this, st::popupMenuWithIcons);
+	if (record.gift) {
+		fillCardMenu(index);
+	} else {
+		FillCollectibleUsernameMenu(_menu.get(), _show, _media, record);
+	}
+	const auto scope = WindowPaletteScope(_menu.get());
+	_menu->popup(point);
+}
+
+void CollectiblesGrid::fillCardMenu(int index) {
+	const auto address = _records[index].address;
 	const auto add = !ownCard().contains(address);
 	const auto apply = !colorSource(address);
 	const auto collections = CardColorCollections(&_show->session());
@@ -1839,7 +1868,6 @@ void CollectiblesGrid::showCardMenu(const QString &address, QPoint point) {
 	if (apply && allowed) {
 		prepareColor(index);
 	}
-	_menu = base::make_unique_q<Ui::PopupMenu>(this, st::popupMenuWithIcons);
 	if (!apply || allowed) {
 		_menu->addAction(
 			Ui::Text::FixAmpersandInAction(apply
@@ -1854,8 +1882,6 @@ void CollectiblesGrid::showCardMenu(const QString &address, QPoint point) {
 			: tr::lng_wallet_card_remove(tr::now)),
 		[=] { cardAction(address, add); },
 		&st::menuIconStickers);
-	const auto scope = WindowPaletteScope(_menu.get());
-	_menu->popup(point);
 }
 
 void CollectiblesGrid::prepareColor(int index) {
@@ -2271,7 +2297,7 @@ auto CollectiblesGrid::createGiftButton(const QString &address)
 	});
 	raw->contextMenuRequests(
 	) | rpl::on_next([=](QPoint point) {
-		showCardMenu(address, point);
+		showSquareMenu(indexOf(address), point);
 	}, raw->lifetime());
 	base::install_event_filter(raw, [=](not_null<QEvent*> e) {
 		if (e->type() != QEvent::ContextMenu) {
@@ -2282,11 +2308,7 @@ auto CollectiblesGrid::createGiftButton(const QString &address)
 			return base::EventFilterResult::Continue;
 		}
 		// Shadow extends overlap neighbours, so the point picks the square.
-		const auto global = context->globalPos();
-		const auto index = squareAt(mapFromGlobal(global));
-		if (index >= 0) {
-			showCardMenu(_records[index].address, global);
-		}
+		contextMenuEvent(context);
 		return base::EventFilterResult::Cancel;
 	});
 	raw->mouseEvents(
