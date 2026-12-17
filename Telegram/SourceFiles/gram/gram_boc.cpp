@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/random.h"
 
 #include <QtCore/QByteArray>
+#include <QtCore/QCryptographicHash>
 
 #include <bit>
 
@@ -30,6 +31,10 @@ constexpr auto kMaxBytes = 64 * 1024;
 constexpr auto kNftTransferOpcode = quint32(0x5FCC3D14);
 constexpr auto kNftTransferOwnerBits = 32 + 64 + 2 + 1 + 8 + 256;
 constexpr auto kStdAddressTag = quint64(0b10);
+constexpr auto kChangeDnsRecordOpcode = quint32(0x4EB1F0F9);
+constexpr auto kChangeDnsRecordBits = 32 + 64 + 256;
+constexpr auto kDnsSmcAddressTag = quint64(0x9FD3);
+constexpr auto kDnsCapIsWalletTag = quint64(0x2177);
 
 struct Cell {
 	int dataFrom = 0;
@@ -52,6 +57,7 @@ public:
 	BitReader(const QByteArray &data, int from, int size);
 
 	[[nodiscard]] std::optional<quint64> read(int count);
+	[[nodiscard]] bool empty() const;
 
 private:
 	const QByteArray &_data;
@@ -77,6 +83,10 @@ std::optional<quint64> BitReader::read(int count) {
 		result = (result << 1) | ((byte >> (7 - (_position % 8))) & 1);
 	}
 	return result;
+}
+
+bool BitReader::empty() const {
+	return (_position == _size);
 }
 
 [[nodiscard]] std::optional<quint64> ReadNumber(
@@ -296,6 +306,48 @@ std::optional<quint64> BitReader::read(int count) {
 	return true;
 }
 
+[[nodiscard]] QString ReadHash(BitReader &reader) {
+	auto result = QString();
+	for (auto i = 0; i != 4; ++i) {
+		const auto part = reader.read(64);
+		if (!part) {
+			return QString();
+		}
+		result += u"%1"_q.arg(*part, 16, 16, QChar('0'));
+	}
+	return result;
+}
+
+[[nodiscard]] QString ReadStdAddress(BitReader &reader) {
+	if (reader.read(2) != kStdAddressTag || reader.read(1) != quint64(0)) {
+		return QString();
+	}
+	const auto workchain = reader.read(8);
+	const auto hash = ReadHash(reader);
+	if (!workchain || hash.isEmpty()) {
+		return QString();
+	}
+	return QString::number(int(qint8(*workchain))) + ':' + hash;
+}
+
+[[nodiscard]] QString DnsCategory(QByteArrayView name) {
+	return QString::fromLatin1(
+		QCryptographicHash::hash(name, QCryptographicHash::Sha256).toHex());
+}
+
+[[nodiscard]] bool ReadWalletCapabilities(BitReader &reader) {
+	const auto flags = reader.read(8);
+	if (flags == quint64(0)) {
+		return reader.empty();
+	} else if (flags != quint64(1)) {
+		return false;
+	}
+	return (reader.read(1) == quint64(1))
+		&& (reader.read(16) == kDnsCapIsWalletTag)
+		&& (reader.read(1) == quint64(0))
+		&& reader.empty();
+}
+
 } // namespace
 
 QString BreakRotationSignature(const QString &bocBase64) {
@@ -379,24 +431,47 @@ QString NftTransferNewOwner(const QString &bocBase64) {
 	}
 	auto reader = BitReader(parsed->data, root.dataFrom, *bits);
 	if (reader.read(32) != kNftTransferOpcode
+		|| !reader.read(64).has_value()) {
+		return QString();
+	}
+	return ReadStdAddress(reader);
+}
+
+QString DnsWalletAddress(const QString &bocBase64) {
+	const auto parsed = ParseBoc(bocBase64);
+	if (!parsed || !StrictlyValid(*parsed)) {
+		return QString();
+	}
+	const auto &data = parsed->data;
+	const auto &root = parsed->cells[parsed->root];
+	const auto bits = CellBits(data, root);
+	if (!bits || *bits != kChangeDnsRecordBits || root.refs != 1) {
+		return QString();
+	}
+	auto reader = BitReader(data, root.dataFrom, *bits);
+	if (reader.read(32) != kChangeDnsRecordOpcode
 		|| !reader.read(64).has_value()
-		|| reader.read(2) != kStdAddressTag
-		|| reader.read(1) != quint64(0)) {
+		|| ReadHash(reader) != DnsCategory("wallet")) {
 		return QString();
 	}
-	const auto workchain = reader.read(8);
-	if (!workchain) {
+	auto offset = root.refsFrom;
+	const auto index = ReadNumber(data, offset, parsed->refSize);
+	if (!index) {
 		return QString();
 	}
-	auto hash = QString();
-	for (auto i = 0; i != 4; ++i) {
-		const auto part = reader.read(64);
-		if (!part) {
-			return QString();
-		}
-		hash += u"%1"_q.arg(*part, 16, 16, QChar('0'));
+	const auto &value = parsed->cells[*index];
+	const auto valueBits = CellBits(data, value);
+	if (!valueBits || value.refs != 0) {
+		return QString();
 	}
-	return QString::number(int(qint8(*workchain))) + ':' + hash;
+	auto record = BitReader(data, value.dataFrom, *valueBits);
+	if (record.read(16) != kDnsSmcAddressTag) {
+		return QString();
+	}
+	const auto address = ReadStdAddress(record);
+	return (!address.isEmpty() && ReadWalletCapabilities(record))
+		? address
+		: QString();
 }
 
 } // namespace Gram

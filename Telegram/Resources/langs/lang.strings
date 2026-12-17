@@ -9213,6 +9213,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_wallet_collectible_reassign_move" = "Move it to {name}?";
 "lng_wallet_collectible_reassign_keep_wallet" = "Assign it to {name}? Your wallet will keep using it.";
 "lng_wallet_collectible_reassign_proceed" = "Proceed";
+"lng_wallet_collectible_link_title" = "Link to My Wallet";
+"lng_wallet_collectible_link_text" = "Link {username} to your wallet address through TON DNS? You'll send {amount} to the username's contract. You keep the username and its use on Telegram stays the same.";
+"lng_wallet_collectible_link_button" = "Link";
+"lng_wallet_collectible_link_pending" = "Transaction pending. Check again later.";
 "lng_wallet_card_add" = "Add to Card";
 "lng_wallet_card_remove" = "Remove from Card";
 "lng_wallet_card_apply_color" = "Apply Color";

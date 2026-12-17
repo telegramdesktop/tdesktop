@@ -26,10 +26,6 @@ namespace {
 
 namespace engine = wallet_engine;
 
-[[nodiscard]] bool SameAddress(const QString &a, const QString &b) {
-	return !a.isEmpty() && !a.compare(b, Qt::CaseInsensitive);
-}
-
 [[nodiscard]] std::optional<QString> NullableAddress(
 		const QJsonObject &object,
 		const QString &key) {
@@ -63,7 +59,7 @@ namespace engine = wallet_engine;
 	const auto init = entry.value(u"init"_q);
 	const auto onSale = entry.value(u"on_sale"_q);
 	if (!address
-		|| !SameAddress(*address, item)
+		|| !SameRawAddress(*address, item)
 		|| !owner
 		|| !sale
 		|| !auction
@@ -75,7 +71,7 @@ namespace engine = wallet_engine;
 		&& !onSale.toBool()
 		&& sale->isEmpty()
 		&& auction->isEmpty()
-		&& SameAddress(*owner, own))
+		&& SameRawAddress(*owner, own))
 		? SendError::None
 		: SendError::CollectibleUnavailable;
 }
@@ -109,7 +105,7 @@ GiftDeposit GiftDepositFromServer(
 		const QString &collectible) {
 	const auto &data = answer.data();
 	const auto nft = CanonicalAddress(qs(data.vnft_address()));
-	if (!SameAddress(nft, CanonicalAddress(collectible))) {
+	if (!SameRawAddress(nft, CanonicalAddress(collectible))) {
 		return { .error = GiftDepositError::AddressMismatch };
 	}
 	const auto amount = int64(data.vamount().v);
@@ -143,7 +139,7 @@ FeeResult GiftDepositFee(
 		[&](const engine::SendEmulationTransaction &transaction) {
 			const auto account = QString::fromStdString(transaction.account);
 			return transaction.succeeded
-				&& SameAddress(CanonicalAddress(account), item);
+				&& SameRawAddress(CanonicalAddress(account), item);
 		});
 	if (emulation.is_incomplete || !rootSucceeded || !itemSucceeded) {
 		return { .error = SendError::CollectibleRejected };
@@ -168,7 +164,7 @@ SendError GiftDepositInputError(
 		Gram::NftTransferNewOwner(args.payload));
 	if (item.isEmpty()
 		|| args.amountNano <= 0
-		|| !SameAddress(escrow, CanonicalAddress(args.destination))
+		|| !SameRawAddress(escrow, CanonicalAddress(args.destination))
 		|| args.userId
 		|| !args.comment.text.isEmpty()
 		|| !args.recipientPublicKey.isEmpty()
@@ -176,7 +172,7 @@ SendError GiftDepositInputError(
 		return SendError::InvalidRequest;
 	}
 	const auto listed = [&](const CollectibleRecord &entry) {
-		return SameAddress(entry.address, item);
+		return SameRawAddress(entry.address, item);
 	};
 	return (listComplete && ranges::none_of(items, listed))
 		? SendError::CollectibleUnavailable

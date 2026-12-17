@@ -32,6 +32,7 @@ struct UsernameAssignment {
 	not_null<Ui::GenericBox*> box,
 	std::shared_ptr<Main::SessionShow> show,
 	const QString &username,
+	const QString &nft,
 	const MTPDfragment_collectibleInfo &data,
 	const Data::UniqueGiftBackdrop &backdrop);
 

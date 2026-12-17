@@ -9,15 +9,21 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_user_names.h"
 #include "apiwrap.h"
+#include "base/weak_ptr.h"
+#include "base/weak_qptr.h"
 #include "boxes/filters/edit_filter_links.h"
+#include "boxes/gift_onchain_offer_box.h"
 #include "boxes/peer_list_box.h"
 #include "boxes/peers/edit_peer_usernames_list.h"
+#include "boxes/star_gift_onchain_signing.h"
 #include "boxes/transfer_gift_box.h"
 #include "data/data_channel.h"
 #include "data/data_peer_values.h"
 #include "data/data_session.h"
 #include "data/data_star_gift.h"
 #include "data/data_user.h"
+#include "gram/gram_boc.h"
+#include "history/history_item_helpers.h"
 #include "info/profile/info_profile_values.h"
 #include "lang/lang_hardcoded.h"
 #include "lang/lang_keys.h"
@@ -28,9 +34,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/userpic_button.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"
+#include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
+#include "ui/wrap/slide_wrap.h"
+#include "wallet/wallet_address.h"
+#include "wallet/wallet_collectible_record.h"
+#include "wallet/wallet_content.h"
+#include "wallet/wallet_key_protection.h"
 #include "wallet/wallet_row_address_chips.h"
 #include "wallet/wallet_session.h"
+#include "wallet/wallet_session_served.h"
 
 #include "styles/style_boxes.h"
 #include "styles/style_chat.h"
@@ -46,6 +59,7 @@ namespace {
 struct State {
 	std::shared_ptr<Main::SessionShow> show;
 	QString username;
+	QString nft;
 	Data::UniqueGiftBackdrop backdrop;
 	bool botAllowed = false;
 	bool wallet = false;
@@ -62,6 +76,13 @@ struct State {
 	bool failed = false;
 	bool openPending = false;
 	bool submitting = false;
+};
+
+struct LinkTerms {
+	QString username;
+	QString nft;
+	TransferWalletIdentity identity;
+	ServedOperation operation;
 };
 
 class WalletRow final : public PeerListRow {
@@ -106,6 +127,37 @@ private:
 	const std::shared_ptr<State> _state;
 	const not_null<Main::Session*> _session;
 	const Fn<void(PeerData*)> _choose;
+
+};
+
+class UsernameLink final : public base::has_weak_ptr {
+public:
+	UsernameLink(
+		not_null<Ui::GenericBox*> box,
+		std::shared_ptr<Main::SessionShow> show,
+		LinkTerms terms);
+
+	[[nodiscard]] rpl::producer<std::optional<int64>> feeValue() const;
+	[[nodiscard]] rpl::producer<bool> busyValue() const;
+	[[nodiscard]] rpl::producer<bool> sendingValue() const;
+
+	void start();
+	void press();
+
+private:
+	[[nodiscard]] bool current() const;
+	[[nodiscard]] SendError refusal() const;
+	[[nodiscard]] bool usable();
+	[[nodiscard]] Fn<void()> completion() const;
+	void refused(SendError error);
+	void duplicate();
+
+	const std::shared_ptr<Main::SessionShow> _show;
+	const not_null<Main::Session*> _session;
+	const base::weak_ptr<Main::Session> _weakSession;
+	const not_null<Session*> _wallet;
+	const LinkTerms _terms;
+	Ui::OnchainSigning _signing;
 
 };
 
@@ -311,77 +363,25 @@ void ShowAssignError(
 		return;
 	}
 	using Error = ::Api::Usernames::Error;
-	if (to && error.type() == u"USERNAMES_ACTIVE_TOO_MUCH"_q) {
+	const auto &type = error.type();
+	if (to && type == u"USERNAMES_ACTIVE_TOO_MUCH"_q) {
 		ShowUsernameToggleError(show, Error::TooMuch);
-	} else if (to && MTP::IsFloodError(error)) {
+	} else if (MTP::IsFloodError(error)) {
 		ShowUsernameToggleError(show, Error::Flood);
+	} else if (!to && type == u"COLLECTIBLE_NFT_NOT_OWNED"_q) {
+		show->showToast(tr::lng_wallet_collectible_not_owned(tr::now));
+	} else if (!to && type == u"WALLET_UNAVAILABLE"_q) {
+		show->showToast(tr::lng_wallet_unavailable(tr::now));
 	} else {
 		MTP::ShowErrorFallback(show, error);
 	}
-}
-
-void Submit(
-		const std::shared_ptr<State> &state,
-		PeerData *from,
-		PeerData *to) {
-	if (state->submitting || (to && !CanActivate(to))) {
-		return;
-	}
-	state->submitting = true;
-	const auto show = state->show;
-	const auto username = state->username;
-	const auto weak = std::weak_ptr<State>(state);
-	using Flag = MTPfragment_AssignUsername::Flag;
-	show->session().api().request(MTPfragment_AssignUsername(
-		MTP_flags(to ? Flag::f_peer : Flag()),
-		to ? to->input() : MTP_inputPeerEmpty(),
-		MTP_string(username)
-	)).done([=](const MTPfragment_AssignUsernameResult &result) {
-		if (result.type() != mtpc_fragment_assignUsernameResultAssigned) {
-			Release(weak);
-			show->showToast(Lang::Hard::ServerError());
-			return;
-		}
-		if (from) {
-			RemoveUsername(from, username);
-			from->session().api().reloadFullPeer(from);
-		}
-		if (const auto strong = weak.lock()) {
-			if (const auto channel = from ? from->asChannel() : nullptr) {
-				if (!channel->isPublic()
-					&& !ranges::contains(strong->located, not_null(channel))) {
-					auto &list = channel->isMegagroup()
-						? strong->groups
-						: strong->channels;
-					list.erase(
-						ranges::remove(list, not_null(channel)),
-						end(list));
-				}
-			}
-			strong->holder = to;
-		}
-		if (to && !ContainsUsername(to->usernames(), username)) {
-			to->session().api().reloadFullPeer(to);
-		}
-		Release(weak);
-	}).fail([=](const MTP::Error &error) {
-		Release(weak);
-		ShowAssignError(show, to, error);
-	}).handleAllErrors().send();
-}
-
-[[nodiscard]] rpl::producer<QString> TargetName(PeerData *peer) {
-	if (peer) {
-		return Info::Profile::NameValue(peer);
-	}
-	return tr::lng_wallet_collectible_assign_wallet();
 }
 
 [[nodiscard]] rpl::producer<TextWithEntities> ReassignText(
 		const QString &username,
 		PeerData *from,
 		bool wallet,
-		PeerData *to) {
+		not_null<PeerData*> to) {
 	const auto name = tr::bold('@' + username);
 	auto used = from
 		? (wallet
@@ -402,7 +402,7 @@ void Submit(
 		? tr::lng_wallet_collectible_reassign_keep_wallet
 		: tr::lng_wallet_collectible_reassign_move)(
 			lt_name,
-			TargetName(to) | rpl::map(tr::bold),
+			Info::Profile::NameValue(to) | rpl::map(tr::bold),
 			tr::marked);
 	return rpl::combine(
 		std::move(used),
@@ -471,40 +471,349 @@ void Submit(
 	return result;
 }
 
+void AddAssignHeader(
+		not_null<Ui::GenericBox*> box,
+		const Data::UniqueGiftBackdrop &backdrop,
+		PeerData *to,
+		rpl::producer<QString> title) {
+	box->addRow(
+		CreateReassignPictures(box, backdrop, to),
+		st::boxRowPadding + st::boostReplaceUserpicsPadding);
+	box->addRow(object_ptr<Ui::FlatLabel>(
+		box,
+		std::move(title),
+		st::boxTitle));
+	box->addSkip(st::defaultVerticalListSkip);
+}
+
+[[nodiscard]] QMargins TextPadding() {
+	const auto &padding = st::boxPadding;
+	return QMargins(padding.left(), 0, padding.right(), padding.bottom());
+}
+
+UsernameLink::UsernameLink(
+	not_null<Ui::GenericBox*> box,
+	std::shared_ptr<Main::SessionShow> show,
+	LinkTerms terms)
+: _show(std::move(show))
+, _session(&_show->session())
+, _weakSession(base::make_weak(_session))
+, _wallet(&_session->wallet())
+, _terms(std::move(terms))
+, _signing({
+	.box = box,
+	.show = _show,
+	.order = Ui::OnchainSigningOrder::ConfirmFee,
+	.route = Ui::OnchainSigningRoute::InBox,
+	.wait = Ui::OnchainSigningWait::Confirmation,
+	.current = [=] { return current(); },
+	.usable = [=](Ui::OnchainSigningCheck) { return usable(); },
+	.signable = [=] { return (refusal() == SendError::None); },
+	.error = tr::lng_wallet_send_error_failed,
+	.transfer = u"the username link"_q,
+	.refused = [=](SendError error) { refused(error); },
+	.duplicate = [=] { duplicate(); },
+	.uncertain = [=] {
+		_signing.closeWithToast(
+			tr::lng_wallet_collectible_link_pending(tr::now));
+	},
+	.completion = [=] { return completion(); },
+	.closing = [] {},
+}) {
+}
+
+rpl::producer<std::optional<int64>> UsernameLink::feeValue() const {
+	return _signing.feeValue();
+}
+
+rpl::producer<bool> UsernameLink::busyValue() const {
+	return _signing.busyValue();
+}
+
+rpl::producer<bool> UsernameLink::sendingValue() const {
+	return _signing.sendingValue();
+}
+
+void UsernameLink::start() {
+	_signing.start();
+	crl::on_main(this, [=] {
+		_signing.quote(_terms.operation);
+	});
+}
+
+void UsernameLink::press() {
+	_signing.confirm();
+}
+
+bool UsernameLink::current() const {
+	return _weakSession
+		&& _show->valid()
+		&& (&_show->session() == _session);
+}
+
+SendError UsernameLink::refusal() const {
+	const auto identity = _wallet->transferWalletIdentity();
+	if (!identity) {
+		return SendError::WalletNotReady;
+	} else if (!SameTransferSigner(*identity, _terms.identity)) {
+		return SendError::KeyChanged;
+	}
+	const auto held = [&](const CollectibleRecord &record) {
+		return SameRawAddress(record.address, _terms.nft)
+			&& SameUsername(record.key, _terms.username)
+			&& SameRawAddress(record.realOwner, _terms.identity.address);
+	};
+	return ranges::any_of(_wallet->collectibles(), held)
+		? SendError::None
+		: SendError::CollectibleUnavailable;
+}
+
+bool UsernameLink::usable() {
+	if (!current()) {
+		_signing.close();
+		return false;
+	}
+	const auto refusal = this->refusal();
+	if (refusal != SendError::None) {
+		_signing.refused(refusal);
+		return false;
+	}
+	return true;
+}
+
+Fn<void()> UsernameLink::completion() const {
+	return [show = _show, session = _weakSession] {
+		if (session
+			&& show->valid()
+			&& (&show->session() == session.get())) {
+			show->showToast(tr::lng_wallet_connect_request_sent(tr::now));
+		}
+	};
+}
+
+void UsernameLink::refused(SendError error) {
+	const auto text = SendErrorText(error, 0);
+	if (text.isEmpty()) {
+		_signing.close();
+	} else {
+		_signing.closeWithToast(text);
+	}
+}
+
+void UsernameLink::duplicate() {
+	LOG(("Wallet Error: the username link for %1 was already sent."
+		).arg(_terms.username));
+	_signing.close();
+}
+
+void LinkBox(
+		not_null<Ui::GenericBox*> box,
+		std::shared_ptr<Main::SessionShow> show,
+		Data::UniqueGiftBackdrop backdrop,
+		LinkTerms terms) {
+	AddAssignHeader(
+		box,
+		backdrop,
+		nullptr,
+		tr::lng_wallet_collectible_link_title());
+	const auto amount = terms.operation.messages.front().value;
+	box->addRow(
+		object_ptr<Ui::FlatLabel>(
+			box,
+			tr::lng_wallet_collectible_link_text(
+				lt_username,
+				rpl::single(tr::bold('@' + terms.username)),
+				lt_amount,
+				rpl::single(tr::bold(PrepareGramAmountText(amount))),
+				tr::marked),
+			st::boxLabel),
+		TextPadding());
+	const auto link = box->lifetime().make_state<UsernameLink>(
+		box,
+		std::move(show),
+		std::move(terms));
+	const auto fee = AddGiftOnchainFeeLine(
+		box,
+		link->feeValue() | rpl::filter_optional());
+	fee->toggleOn(link->feeValue(
+	) | rpl::map([](const std::optional<int64> &value) {
+		return value.has_value();
+	}));
+	const auto press = crl::guard(link, [=] {
+		link->press();
+	});
+	const auto confirm = box->addButton(
+		tr::lng_wallet_collectible_link_button(),
+		press).data();
+	const auto cancel = box->addButton(tr::lng_cancel(), [=] {
+		box->closeBox();
+	}).data();
+	AddGiftOnchainBusySpinner(confirm, link->busyValue());
+	link->busyValue() | rpl::on_next([=](bool busy) {
+		confirm->setDisabled(busy);
+	}, confirm->lifetime());
+	link->sendingValue() | rpl::on_next([=](bool sending) {
+		cancel->setVisible(!sending);
+	}, cancel->lifetime());
+	SubmitBoxOnEnter(box, press);
+	link->start();
+}
+
+[[nodiscard]] std::optional<ServedOperation> LinkOperation(
+		const QString &nft,
+		const QString &wallet,
+		const MTPDfragment_assignUsernameResultWallet &data) {
+	const auto destination = ParseAddress(qs(data.vnft_address()));
+	const auto amount = int64(data.vamount().v);
+	const auto &payload = data.vpayload().v;
+	const auto linked = Gram::DnsWalletAddress(
+		QString::fromLatin1(payload.toBase64()));
+	if (!destination
+		|| destination->testnet
+		|| !SameRawAddress(destination->raw, nft)
+		|| amount <= 0
+		|| !SameRawAddress(linked, wallet)) {
+		return std::nullopt;
+	}
+	return ServedOperation{
+		.messages = { ServedMessage{
+			.destination = destination->raw,
+			.value = amount,
+			.body = payload,
+		} },
+	};
+}
+
+void ReviewLink(
+		const std::shared_ptr<State> &state,
+		const MTPDfragment_assignUsernameResultWallet &data) {
+	const auto &show = state->show;
+	const auto identity = show->session().wallet().transferWalletIdentity();
+	if (!identity) {
+		show->showToast(SendErrorText(SendError::WalletNotReady, 0));
+		return;
+	}
+	auto operation = LinkOperation(state->nft, identity->address, data);
+	if (!operation) {
+		LOG(("API Error: fragment.assignUsername answered "
+			"a wallet link that does not match %1.").arg(state->username));
+		show->showToast(Lang::Hard::ServerError());
+		return;
+	}
+	show->showBox(Box(LinkBox, show, state->backdrop, LinkTerms{
+		.username = state->username,
+		.nft = state->nft,
+		.identity = *identity,
+		.operation = std::move(*operation),
+	}));
+}
+
+void Submit(
+		not_null<Ui::GenericBox*> box,
+		const std::shared_ptr<State> &state,
+		PeerData *from,
+		PeerData *to) {
+	if (state->submitting || (to && !CanActivate(to))) {
+		return;
+	}
+	state->submitting = true;
+	const auto show = state->show;
+	const auto username = state->username;
+	const auto weak = std::weak_ptr<State>(state);
+	const auto picker = base::make_weak(box);
+	const auto live = [=] {
+		const auto strong = picker.get();
+		return strong && strong->isBoxShown() && show->valid();
+	};
+	using Flag = MTPfragment_AssignUsername::Flag;
+	show->session().api().request(MTPfragment_AssignUsername(
+		MTP_flags(to ? Flag::f_peer : Flag()),
+		to ? to->input() : MTP_inputPeerEmpty(),
+		MTP_string(username)
+	)).done([=](const MTPfragment_AssignUsernameResult &result) {
+		const auto type = result.type();
+		if (!to) {
+			Release(weak);
+			const auto strong = weak.lock();
+			if (!strong || !live()) {
+				return;
+			} else if (type != mtpc_fragment_assignUsernameResultWallet) {
+				show->showToast(Lang::Hard::ServerError());
+			} else {
+				ReviewLink(
+					strong,
+					result.c_fragment_assignUsernameResultWallet());
+			}
+			return;
+		} else if (type != mtpc_fragment_assignUsernameResultAssigned) {
+			Release(weak);
+			show->showToast(Lang::Hard::ServerError());
+			return;
+		}
+		if (from) {
+			RemoveUsername(from, username);
+			from->session().api().reloadFullPeer(from);
+		}
+		if (const auto strong = weak.lock()) {
+			if (const auto channel = from ? from->asChannel() : nullptr) {
+				if (!channel->isPublic()
+					&& !ranges::contains(strong->located, not_null(channel))) {
+					auto &list = channel->isMegagroup()
+						? strong->groups
+						: strong->channels;
+					list.erase(
+						ranges::remove(list, not_null(channel)),
+						end(list));
+				}
+			}
+			strong->holder = to;
+		}
+		if (!ContainsUsername(to->usernames(), username)) {
+			to->session().api().reloadFullPeer(to);
+		}
+		Release(weak);
+	}).fail([=](const MTP::Error &error) {
+		Release(weak);
+		if (to || live()) {
+			ShowAssignError(show, to, error);
+		}
+	}).handleAllErrors().send();
+}
+
 void ReassignBox(
 		not_null<Ui::GenericBox*> box,
 		std::shared_ptr<State> state,
 		PeerData *from,
-		PeerData *to) {
-	box->addRow(
-		CreateReassignPictures(box, state->backdrop, to),
-		st::boxRowPadding + st::boostReplaceUserpicsPadding);
-	box->addRow(object_ptr<Ui::FlatLabel>(
+		not_null<PeerData*> to) {
+	AddAssignHeader(
 		box,
-		tr::lng_wallet_collectible_reassign_title(),
-		st::boxTitle));
-	box->addSkip(st::defaultVerticalListSkip);
-	const auto &padding = st::boxPadding;
+		state->backdrop,
+		to,
+		tr::lng_wallet_collectible_reassign_title());
 	Ui::ConfirmBox(box, {
 		.text = ReassignText(state->username, from, state->wallet, to),
 		.confirmed = [=](Fn<void()> close) {
-			Submit(state, from, to);
+			Submit(box, state, from, to);
 			close();
 		},
 		.confirmText = tr::lng_wallet_collectible_reassign_proceed(),
-		.labelPadding = QMargins(
-			padding.left(),
-			0,
-			padding.right(),
-			padding.bottom()),
+		.labelPadding = TextPadding(),
 	});
 }
 
-void ChooseTarget(const std::shared_ptr<State> &state, PeerData *target) {
+void ChooseTarget(
+		not_null<Ui::GenericBox*> box,
+		const std::shared_ptr<State> &state,
+		PeerData *target) {
 	const auto from = state->holder.current();
 	const auto current = target ? (target == from) : state->wallet;
-	if (!state->submitting && !current) {
-		state->show->showBox(Box(ReassignBox, state, from, target));
+	if (state->submitting || current) {
+		return;
+	} else if (target) {
+		state->show->showBox(
+			Box(ReassignBox, state, from, not_null(target)));
+	} else {
+		Submit(box, state, nullptr, nullptr);
 	}
 }
 
@@ -522,7 +831,7 @@ void TargetsBox(
 	>();
 	const auto controller = lifetime.make_state<TargetsController>(
 		state,
-		[=](PeerData *target) { ChooseTarget(state, target); });
+		[=](PeerData *target) { ChooseTarget(box, state, target); });
 	const auto content = box->addRow(
 		object_ptr<PeerListContent>(box, controller),
 		style::margins());
@@ -647,11 +956,13 @@ UsernameAssignment AddUsernameAssignedLine(
 		not_null<Ui::GenericBox*> box,
 		std::shared_ptr<Main::SessionShow> show,
 		const QString &username,
+		const QString &nft,
 		const MTPDfragment_collectibleInfo &data,
 		const Data::UniqueGiftBackdrop &backdrop) {
 	const auto state = std::make_shared<State>(State{
 		.show = std::move(show),
 		.username = username,
+		.nft = nft,
 		.backdrop = backdrop,
 		.botAllowed = data.is_bot_allowed(),
 		.wallet = data.is_is_assigned_to_my_wallet(),

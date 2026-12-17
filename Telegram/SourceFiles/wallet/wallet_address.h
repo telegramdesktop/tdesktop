@@ -24,6 +24,7 @@ struct ParsedAddress {
 
 [[nodiscard]] std::optional<ParsedAddress> ParseAddress(const QString &text);
 [[nodiscard]] QString CanonicalAddress(const QString &text);
+[[nodiscard]] bool SameRawAddress(const QString &a, const QString &b);
 [[nodiscard]] QString FormatFriendly(
 	const QString &raw,
 	bool bounceable,

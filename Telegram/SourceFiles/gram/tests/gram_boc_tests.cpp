@@ -51,6 +51,26 @@ const auto kResponseHex = u"5a5a5a5a5a5a5a5a"
 	u"5a5a5a5a5a5a5a5a"
 	u"5a5a5a5a5a5a5a5a"_q;
 
+constexpr auto kChangeDnsRecordOpcode = quint32(0x4EB1F0F9);
+constexpr auto kStartAuctionOpcode = quint32(0x487A8E81);
+constexpr auto kDnsSmcAddressTag = quint64(0x9FD3);
+constexpr auto kDnsNextResolverTag = quint64(0xBA93);
+constexpr auto kDnsCapIsWalletTag = quint64(0x2177);
+constexpr auto kDnsCapSeqnoTag = quint64(0x5371);
+constexpr auto kChangeDnsRecordBits = 32 + 64 + 256;
+const auto kWalletCategoryHex = u"e8d44050873dba86"
+	u"5aa7c170ab4cce64"
+	u"d90839a34dcfd6cf"
+	u"71d14e0205443b1b"_q;
+const auto kSiteCategoryHex = u"fbae041b02c41ed0"
+	u"fd8a4efb039bc780"
+	u"dd6af4a1f0c420f4"
+	u"2561ae705dda43fe"_q;
+const auto kWalletHex = u"89abcdef01234567"
+	u"76543210fedcba98"
+	u"02468ace13579bdf"
+	u"fdb97531eca86420"_q;
+
 struct TestCell {
 	QByteArray bits;
 	std::vector<int> refs;
@@ -285,6 +305,67 @@ struct TestCell {
 		: (u"read an owner from "_q + name);
 }
 
+[[nodiscard]] QByteArray DnsChangeBits(
+		quint32 opcode,
+		const QString &category) {
+	return Bits(opcode, 32)
+		+ Bits(kQueryId, 64)
+		+ BytesBits(QByteArray::fromHex(category.toLatin1()));
+}
+
+[[nodiscard]] QByteArray LinkBits() {
+	return DnsChangeBits(kChangeDnsRecordOpcode, kWalletCategoryHex);
+}
+
+[[nodiscard]] QByteArray AddressRecord(
+		quint64 tag,
+		const QByteArray &address,
+		const QByteArray &capabilities) {
+	return Bits(tag, 16) + address + capabilities;
+}
+
+[[nodiscard]] QByteArray CapabilityList(quint64 tag) {
+	return Bits(1, 8) + Bits(1, 1) + Bits(tag, 16) + Bits(0, 1);
+}
+
+[[nodiscard]] QByteArray WalletRecord(
+		const QByteArray &capabilities = Bits(0, 8)) {
+	return AddressRecord(
+		kDnsSmcAddressTag,
+		StdAddress(0, kWalletHex),
+		capabilities);
+}
+
+[[nodiscard]] std::vector<TestCell> DnsChangeCells(
+		const QByteArray &root,
+		const QByteArray &value) {
+	return {
+		{ .bits = root, .refs = { 1 } },
+		{ .bits = value },
+	};
+}
+
+[[nodiscard]] QString LinkTo(const QByteArray &value) {
+	return Encode(BocBytes(DnsChangeCells(LinkBits(), value)));
+}
+
+[[nodiscard]] QString CheckDnsWallet(
+		const QString &boc,
+		const QString &expected) {
+	const auto wallet = DnsWalletAddress(boc);
+	return (wallet == expected)
+		? QString()
+		: (u"read \""_q + wallet + u"\" instead of "_q + expected);
+}
+
+[[nodiscard]] QString CheckNoDnsWallet(
+		const QString &name,
+		const QString &boc) {
+	return DnsWalletAddress(boc).isEmpty()
+		? QString()
+		: (u"read a wallet record from "_q + name);
+}
+
 } // namespace
 
 std::vector<Check> BocChecks() {
@@ -506,6 +587,165 @@ std::vector<Check> BocChecks() {
 				};
 				for (const auto &[name, boc] : cases) {
 					const auto error = CheckNoOwner(name, boc);
+					if (!error.isEmpty()) {
+						return error;
+					}
+				}
+				return QString();
+			},
+		},
+		{
+			u"boc: a wallet DNS change names the linked wallet"_q,
+			[]() -> QString {
+				const auto expected = u"0:"_q + kWalletHex;
+				const auto cases = std::vector<QString>{
+					LinkTo(WalletRecord()),
+					LinkTo(WalletRecord(CapabilityList(kDnsCapIsWalletTag))),
+					Encode(BocBytes(
+						DnsChangeCells(LinkBits(), WalletRecord()),
+						0,
+						true)),
+				};
+				for (const auto &boc : cases) {
+					const auto error = CheckDnsWallet(boc, expected);
+					if (!error.isEmpty()) {
+						return error;
+					}
+				}
+				return QString();
+			},
+		},
+		{
+			u"boc: a wallet DNS change names no new owner"_q,
+			[] {
+				return CheckNoOwner(
+					u"a DNS change"_q,
+					LinkTo(WalletRecord()));
+			},
+		},
+		{
+			u"boc: anything but a wallet DNS change names no wallet"_q,
+			[]() -> QString {
+				const auto address = StdAddress(0, kWalletHex);
+				const auto anycast = Bits(0b10, 2)
+					+ Bits(1, 1)
+					+ address.mid(3);
+				const auto unended = CapabilityList(
+					kDnsCapIsWalletTag).chopped(1);
+				const auto record = [](const QByteArray &address) {
+					return LinkTo(AddressRecord(
+						kDnsSmcAddressTag,
+						address,
+						Bits(0, 8)));
+				};
+				const auto change = [](const QByteArray &root) {
+					return Encode(BocBytes(DnsChangeCells(
+						root,
+						WalletRecord())));
+				};
+				auto badCrc = BocBytes(
+					DnsChangeCells(LinkBits(), WalletRecord()),
+					0,
+					true);
+				badCrc[badCrc.size() - 1] = char(
+					uchar(badCrc[badCrc.size() - 1]) ^ 0x01);
+				const auto cases = std::vector<std::pair<QString, QString>>{
+					{ u"an empty payload"_q, QString() },
+					{ u"text that is not base64"_q, u"not base64 at all"_q },
+					{
+						u"an NFT transfer"_q,
+						Encode(TransferTo(StdAddress(0, kOwnerHex))),
+					},
+					{
+						u"an auction start"_q,
+						change(DnsChangeBits(
+							kStartAuctionOpcode,
+							kWalletCategoryHex)),
+					},
+					{
+						u"another category"_q,
+						change(DnsChangeBits(
+							kChangeDnsRecordOpcode,
+							kSiteCategoryHex)),
+					},
+					{
+						u"a deleted record"_q,
+						Encode(BocBytes({ { .bits = LinkBits() } })),
+					},
+					{
+						u"a root cut before the category ends"_q,
+						change(LinkBits().left(kChangeDnsRecordBits - 1)),
+					},
+					{
+						u"a root with trailing bits"_q,
+						change(LinkBits() + Bits(0, 1)),
+					},
+					{
+						u"a root with two references"_q,
+						Encode(BocBytes({
+							{ .bits = LinkBits(), .refs = { 1, 2 } },
+							{ .bits = WalletRecord() },
+							{ .bits = WalletRecord() },
+						})),
+					},
+					{
+						u"a next resolver record"_q,
+						LinkTo(AddressRecord(
+							kDnsNextResolverTag,
+							address,
+							QByteArray())),
+					},
+					{ u"an anycast address"_q, record(anycast) },
+					{
+						u"an external address"_q,
+						record(Bits(0b01, 2) + Bits(0, 9)),
+					},
+					{
+						u"a truncated address"_q,
+						LinkTo(AddressRecord(
+							kDnsSmcAddressTag,
+							address.left(200),
+							QByteArray())),
+					},
+					{
+						u"a record without flags"_q,
+						LinkTo(AddressRecord(
+							kDnsSmcAddressTag,
+							address,
+							QByteArray())),
+					},
+					{
+						u"unknown record flags"_q,
+						LinkTo(WalletRecord(Bits(2, 8))),
+					},
+					{
+						u"another capability"_q,
+						LinkTo(WalletRecord(CapabilityList(kDnsCapSeqnoTag))),
+					},
+					{
+						u"a capability list without its end"_q,
+						LinkTo(WalletRecord(unended)),
+					},
+					{
+						u"a record with trailing bits"_q,
+						LinkTo(WalletRecord() + Bits(0, 1)),
+					},
+					{
+						u"a record with a reference"_q,
+						Encode(BocBytes({
+							{ .bits = LinkBits(), .refs = { 1 } },
+							{ .bits = WalletRecord(), .refs = { 2 } },
+							{ .bits = Bits(0, 8) },
+						})),
+					},
+					{ u"a wrong checksum"_q, Encode(badCrc) },
+					{
+						u"a truncated message"_q,
+						Encode(Decode(LinkTo(WalletRecord())).left(40)),
+					},
+				};
+				for (const auto &[name, boc] : cases) {
+					const auto error = CheckNoDnsWallet(name, boc);
 					if (!error.isEmpty()) {
 						return error;
 					}

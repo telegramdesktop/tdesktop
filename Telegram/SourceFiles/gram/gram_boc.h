@@ -33,4 +33,6 @@ namespace Gram {
 
 [[nodiscard]] QString NftTransferNewOwner(const QString &bocBase64);
 
+[[nodiscard]] QString DnsWalletAddress(const QString &bocBase64);
+
 } // namespace Gram

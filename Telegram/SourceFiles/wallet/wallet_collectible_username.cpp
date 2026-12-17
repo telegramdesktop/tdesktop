@@ -440,6 +440,7 @@ void CollectibleUsernameBox(
 			box,
 			show,
 			item.key,
+			address,
 			data,
 			backdrop);
 		std::move(assignment.peer) | rpl::on_next(update, cover->lifetime());

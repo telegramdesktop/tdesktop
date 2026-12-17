@@ -47,6 +47,10 @@ QString CanonicalAddress(const QString &text) {
 	}
 }
 
+bool SameRawAddress(const QString &a, const QString &b) {
+	return !a.isEmpty() && !a.compare(b, Qt::CaseInsensitive);
+}
+
 QString FormatFriendly(
 		const QString &raw,
 		bool bounceable,
