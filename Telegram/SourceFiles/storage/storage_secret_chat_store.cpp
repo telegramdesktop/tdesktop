@@ -4,6 +4,8 @@
 #include "mtproto/mtproto_auth_key.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "storage/details/storage_file_utilities.h"
+#include "storage/details/storage_secret_chat_file.h"
+#include "storage/details/storage_secret_chat_master_file.h"
 #include "storage/storage_secret_chat_cache_files.h"
 
 #include <QtCore/QDir>
@@ -15,6 +17,21 @@ namespace {
 
 using namespace details;
 using Collection = details::SecretChatDatabase::Collection;
+
+[[nodiscard]] bool SafeFolder(const QString &path) {
+	const auto info = QFileInfo(QDir(path).absolutePath());
+	return info.isDir() && !info.isSymLink() && info.isReadable();
+}
+
+[[nodiscard]] QByteArray ReadAnchor(const QString &path) {
+	const auto anchor = QFileInfo(path + u"scmkg"_q);
+	if (!SafeFolder(path) || !anchor.isFile() || anchor.isSymLink()) {
+		return {};
+	}
+	const auto bytes = SecretChatMasterFile::ReadMasterBytes(
+		anchor.absoluteFilePath());
+	return (bytes.size() == 32) ? bytes : QByteArray();
+}
 
 [[nodiscard]] QString SecretChatMediaCacheFolder() {
 	return u"scmedia_"_q;
@@ -57,43 +74,91 @@ SecretChatStorage Store::chatInfo(SecretChatId id) const {
 	return (i == _secretChatsMap.end()) ? SecretChatStorage() : i->second;
 }
 
-void Store::release() {
-	if (_secretChatChanges) {
-		const auto aborted = finish(false);
-		Assert(!aborted.success);
+void Store::markInterruptedLogout() {
+	if (!_logoutAnchor
+		|| _logoutAnchor->isEmpty()
+		|| *_logoutAnchor != ReadAnchor(_basePath)) {
+		return;
+	}
+	const auto path = _basePath + u"secret-chats.db.logout"_q;
+	auto marker = QFile(path);
+	if (marker.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+		if (!SyncOpenFileToDisk(marker) || !SyncDirectoryToDisk(path)) {
+			LOG(("SecretChats Error: logout marker sync failed."));
+		}
+	} else if (!QFileInfo(path).exists()) {
+		LOG(("SecretChats Error: could not mark incomplete logout."));
+	}
+}
+
+QByteArray Store::logoutAnchor() const {
+	return _logoutAnchor.value_or(QByteArray());
+}
+
+Store::EraseResult Store::logout(
+		const QString &path,
+		std::optional<QByteArray> expected) {
+	if ((!_basePath.isEmpty() && _basePath != path)
+		|| path.isEmpty()
+		|| !path.endsWith('/')) {
+		return EraseResult::Failed;
+	}
+	if (expected && _logoutAnchor && expected != _logoutAnchor) {
+		return EraseResult::Failed;
+	}
+	const auto unowned = !_basePath.isEmpty()
+		&& !_secretChatWriterLock
+		&& !_logoutAnchor
+		&& !expected;
+	_basePath = path;
+	if (expected) {
+		_logoutAnchor = std::move(expected);
 	}
 	_secretChatDatabase.reset();
 	_secretChatMaster.reset();
-	_secretChatMasterTried = false;
-	_secretChatWriterLock.reset();
-}
-
-void Store::logout(const QString &path) {
-	if (!_basePath.isEmpty() && _basePath != path) {
-		return;
+	_localKey.reset();
+	const auto folder = QFileInfo(QDir(path).absolutePath());
+	if (!folder.exists()
+		&& !folder.isSymLink()
+		&& !_logoutAnchor
+		&& !_secretChatWriterLock) {
+		return RemoveSecretChatKeystoreElements(
+			path,
+			{
+				SecretChatKeystoreElement(path),
+			}) ? EraseResult::Done
+			: EraseResult::Failed;
 	}
-	_basePath = path;
-	_secretChatDatabase.reset();
-	if (!lockSecretChatStore()) {
-		LOG(("SecretChats Error: logout could not lock storage."));
-		close();
-		return;
+	if (!SafeFolder(path)
+		|| QFileInfo(path + u"secret-chats.db.lock"_q).isSymLink()) {
+		return EraseResult::Failed;
 	}
-	const auto elements = ReadSecretChatKeystoreElements(path);
-	if (!RemoveSecretChatMasterFiles(path)
-		|| !RemoveSecretChatKeystoreElements(path, elements)) {
-		LOG(("SecretChats Error: logout could not remove master key."));
-	}
-	for (const auto &file : QDir(path).entryList(
-		{ u"secret-chats.db"_q, u"secret-chats.db-*"_q,
-			u"secret-chats.db.anchor"_q, u"secret-chats.db.anchor-*"_q },
-			QDir::Files)) {
-		if (!QFile::remove(path + file)) {
-			LOG(("SecretChats Error: logout could not remove store file."));
+	if (!_secretChatWriterLock) {
+		if (!_logoutAnchor && !unowned) {
+			if (const auto anchor = ReadAnchor(path); !anchor.isEmpty()) {
+				_logoutAnchor = anchor;
+			}
+		}
+		_secretChatWriterLock = LockSecretChatStore(path);
+		if (!_secretChatWriterLock) {
+			return (_logoutAnchor && !_logoutAnchor->isEmpty())
+				? EraseResult::Busy
+				: EraseResult::Failed;
+		}
+		if (unowned
+			&& (hasSecretChatDatabase() || !ReadAnchor(path).isEmpty())) {
+			return EraseResult::Failed;
 		}
 	}
-	SweepSecretMediaCaches(path, {});
-	close();
+	if (_logoutAnchor
+		&& (_logoutAnchor->isEmpty()
+			|| *_logoutAnchor != ReadAnchor(path))) {
+		return EraseResult::Failed;
+	}
+	if (!_logoutAnchor) {
+		_logoutAnchor = ReadAnchor(path);
+	}
+	return eraseLocked() ? EraseResult::Done : EraseResult::Failed;
 }
 
 SecretChatOpening Store::open(SecretChatProfile profile) {
@@ -101,6 +166,15 @@ SecretChatOpening Store::open(SecretChatProfile profile) {
 	_basePath = std::move(profile.path);
 	_localKey = std::move(profile.key);
 	_generation = std::move(profile.generation);
+	const auto marker = QFileInfo(_basePath + u"secret-chats.db.logout"_q);
+	if (marker.exists() || marker.isSymLink()) {
+		_logoutAnchor = ReadAnchor(_basePath);
+		_existing = _secretChatsIndexUnreadable = true;
+		_secretChatDatabaseVersionUnsupported = !_logoutAnchor->isEmpty();
+		auto result = opening();
+		result.interruptedLogout = _logoutAnchor;
+		return result;
+	}
 	const auto discarded = (!hasSecretChatDatabase() || lockSecretChatStore())
 		&& discardOrphanSecretChatWitness();
 	_existing = hasSecretChatDatabase();
@@ -171,6 +245,7 @@ SecretChatOpening Store::unlock(bool reset) {
 }
 
 void Store::close() {
+	_logoutAnchor.reset();
 	_secretChatDatabase.reset();
 	_secretChatMaster.reset();
 	_secretChatWriterLock.reset();
@@ -210,7 +285,13 @@ bool Store::hasSecretChatDatabase() {
 
 bool Store::lockSecretChatStore() {
 	if (!_secretChatWriterLock && QDir().mkpath(_basePath)) {
+		if (!_logoutAnchor) {
+			_logoutAnchor = ReadAnchor(_basePath);
+		}
 		_secretChatWriterLock = details::LockSecretChatStore(_basePath);
+		if (_secretChatWriterLock && _logoutAnchor->isEmpty()) {
+			_logoutAnchor.reset();
+		}
 	}
 	return _secretChatWriterLock != nullptr;
 }
@@ -262,6 +343,7 @@ bool Store::ensureSecretChatMaster() {
 		LOG(("SecretChats Error: could not open the master key."));
 		return false;
 	}
+	_logoutAnchor = ReadAnchor(_basePath);
 	_secretChatMaster = std::move(master);
 	return true;
 }
@@ -316,7 +398,7 @@ bool Store::prepareMediaCache(SecretChatId id) {
 		return {};
 	}
 	i->second.mediaCache = cacheId;
-	i->second.cachePresent = SecretChatCacheFiles::Present(
+	i->second.cachePresent = SecretChatCacheFiles::Recover(
 		_basePath + SecretChatMediaCacheFolder() + ToFilePart(cacheId));
 	i->second.key = std::move(value);
 	return true;

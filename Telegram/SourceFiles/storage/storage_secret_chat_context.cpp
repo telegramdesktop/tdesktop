@@ -1,5 +1,6 @@
 #include "storage/storage_secret_chat_context.h"
 
+#include "base/call_delayed.h"
 #include "base/flat_set.h"
 
 namespace Storage {
@@ -7,6 +8,7 @@ namespace Storage {
 struct SecretChatClosing {
 	std::shared_ptr<SecretChatContext::Worker> worker;
 	FnMut<void()> done;
+	FnMut<void(bool)> erased;
 	bool finished = false;
 };
 
@@ -15,6 +17,7 @@ namespace {
 struct Stores {
 	base::flat_map<QString, std::weak_ptr<SecretChatClosing>> closing;
 	base::flat_set<SecretChatContext*> active;
+	base::flat_map<QString, QByteArray> failed;
 	int pending = 0;
 	Fn<void()> exit;
 };
@@ -34,15 +37,36 @@ void CheckExit() {
 void Close(
 		const QString &path,
 		const std::shared_ptr<SecretChatClosing> &closing,
-		bool logout) {
+		bool logout,
+		int attempt = 0) {
+	const auto expected = SecretChatContext::FailedLogout(path);
 	closing->worker->with([=](SecretChatStore &store) {
-		if (logout) {
-			store.logout(path);
-		} else {
+		using Result = SecretChatStore::EraseResult;
+		const auto result = logout
+			? store.logout(path, expected)
+			: Result::Done;
+		const auto anchor = store.logoutAnchor();
+		const auto retry = (result == Result::Busy && attempt < 4);
+		if (!retry) {
+			if (result != Result::Done) {
+				store.markInterruptedLogout();
+			}
 			store.close();
 		}
 		crl::on_main([=] {
+			if (retry) {
+				base::call_delayed(50 << attempt, [=] {
+					Close(path, closing, true, attempt + 1);
+				});
+				return;
+			}
 			auto &stores = Registry();
+			if (result != Result::Done) {
+				stores.failed.emplace(path, anchor);
+				LOG(("SecretChats Error: logout cleanup incomplete."));
+			} else if (logout) {
+				stores.failed.remove(path);
+			}
 			const auto i = stores.closing.find(path);
 			if (i != stores.closing.end() && i->second.lock() == closing) {
 				stores.closing.erase(i);
@@ -50,6 +74,9 @@ void Close(
 			closing->finished = true;
 			if (auto done = std::move(closing->done)) {
 				done();
+			}
+			if (auto erased = std::move(closing->erased)) {
+				erased(result == Result::Done);
 			}
 			--stores.pending;
 			CheckExit();
@@ -82,8 +109,45 @@ SecretChatContext::~SecretChatContext() {
 	reset(false);
 }
 
-void SecretChatContext::reset(bool logout) {
+std::optional<QByteArray> SecretChatContext::FailedLogout(
+		const QString &path) {
+	const auto &failed = Registry().failed;
+	const auto i = failed.find(path);
+	return (i == failed.end()) ? std::nullopt : std::optional(i->second);
+}
+
+void SecretChatContext::blockInterruptedLogout(QByteArray anchor) {
+	Registry().failed.emplace(_path, std::move(anchor));
+}
+
+SecretChats::Task<bool> SecretChatContext::retryLogout() {
+	const auto expected = FailedLogout(_path);
+	if (!expected || expected->isEmpty()) {
+		co_return false;
+	}
+	const auto ok = co_await call(
+		[](
+			SecretChatStore &store,
+			QString path,
+			std::optional<QByteArray> expected) {
+		const auto result = store.logout(path, std::move(expected));
+		store.close();
+		return result == SecretChatStore::EraseResult::Done;
+	},
+		_path,
+		expected);
+	if (ok && FailedLogout(_path) == expected) {
+		Registry().failed.remove(_path);
+		co_return true;
+	}
+	co_return false;
+}
+
+void SecretChatContext::reset(bool logout, FnMut<void(bool)> erased) {
 	if (!_worker) {
+		if (logout) {
+			SecretChatContext{ _path }.reset(true, std::move(erased));
+		}
 		return;
 	}
 	Registry().active.remove(this);
@@ -91,6 +155,7 @@ void SecretChatContext::reset(bool logout) {
 	queue.finish(nullptr);
 	const auto closing = std::make_shared<SecretChatClosing>();
 	closing->worker = std::move(_worker);
+	closing->erased = std::move(erased);
 	Registry().closing[_path] = closing;
 	++Registry().pending;
 	auto start = [

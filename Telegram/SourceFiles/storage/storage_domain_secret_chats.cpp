@@ -20,31 +20,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Storage {
 
-namespace {
-
-[[nodiscard]] bool EraseStore(const QString &path) {
-	const auto folder = QFileInfo(QDir(path).absolutePath());
-	if (folder.isSymLink()) {
-		return false;
-	} else if (!folder.exists()) {
-		return details::RemoveSecretChatKeystoreElement(path);
-	} else if (!folder.isDir() || !QDir(path).isReadable()) {
-		return false;
-	}
-	const auto lock = details::LockSecretChatStore(path);
-	if (!lock) {
-		return false;
-	}
-	const auto elements = details::ReadSecretChatKeystoreElements(path);
-	const auto files = RemoveSecretChatStoreFiles(path);
-	const auto keys = details::RemoveSecretChatKeystoreElements(
-		path,
-		elements);
-	return files && keys;
-}
-
-} // namespace
-
 bool RemoveSecretChatStoreFiles(const QString &path) {
 	const auto dir = QDir(path);
 	const auto accountFolderSafe = [&]() {
@@ -66,6 +41,7 @@ bool RemoveSecretChatStoreFiles(const QString &path) {
 			u"secret-chats.db-*"_q,
 			u"secret-chats.db.anchor"_q,
 			u"secret-chats.db.anchor-*"_q,
+			u"secret-chats.db.logout"_q,
 			u"scmedia_*"_q,
 			u"scmk*"_q,
 			u"keysecret_scmk*"_q,
@@ -118,34 +94,39 @@ bool RemoveSecretChatStoreFiles(const QString &path) {
 	return true;
 }
 
+bool SecretChatStore::eraseLocked() {
+	Expects(_secretChatWriterLock != nullptr);
+
+	for (const auto &name : { u"scmk"_q, u"scmkb"_q, u"scmkc"_q,
+			u"scmkg"_q, u"keysecret_scmk"_q }) {
+		const auto info = QFileInfo(_basePath + name);
+		if (info.isSymLink() || (info.exists() && !info.isFile())) {
+			return false;
+		}
+	}
+	const auto elements = details::ReadSecretChatKeystoreElements(_basePath);
+	return details::RemoveSecretChatKeystoreElements(_basePath, elements)
+		&& RemoveSecretChatStoreFiles(_basePath);
+}
+
 void Domain::eraseSecretChatStores(Fn<void(bool)> done) {
-	auto paths = std::vector<QString>();
+	struct State {
+		int remaining = Main::Domain::kPremiumMaxAccounts;
+		bool erased = true;
+	};
+	const auto state = std::make_shared<State>();
 	for (auto index = 0;
 			index != Main::Domain::kPremiumMaxAccounts;
 			++index) {
 		const auto account = Main::Account(_owner, _dataName, index);
-		paths.push_back(account.local().basePath());
-	}
-	crl::async([
-		paths = std::move(paths),
-		done = std::move(done),
-		release = SecretChatContext::HoldExit()
-	]() mutable {
-		auto erased = true;
-		for (const auto &path : paths) {
-			if (!EraseStore(path)) {
-				erased = false;
+		auto context = SecretChatContext(account.local().basePath());
+		context.reset(true, [=](bool erased) {
+			state->erased &= erased;
+			if (!--state->remaining) {
+				done(state->erased);
 			}
-		}
-		crl::on_main([
-			done = std::move(done),
-			release = std::move(release),
-			erased
-		]() mutable {
-			done(erased);
-			release();
 		});
-	});
+	}
 }
 
 } // namespace Storage

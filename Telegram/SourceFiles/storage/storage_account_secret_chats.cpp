@@ -24,8 +24,16 @@ SecretChatQueue &Account::secretChatQueue() {
 	return secretContext().queue;
 }
 
+void Account::prepareSecretChatLogout() {
+	_secretLogout = SecretLogout::Requested;
+}
+
 void Account::cancelSecretChatJobs() {
-	resetSecretChatState(false);
+	const auto logout = (_secretLogout == SecretLogout::Requested);
+	if (logout) {
+		_secretLogout = SecretLogout::Scheduled;
+	}
+	resetSecretChatState(logout);
 }
 
 void Account::resetSecretChatState(bool logout) {
@@ -54,6 +62,14 @@ Task<> Account::openSecretChats() {
 	if (_secretChatInitialized || !_localKey) {
 		co_return;
 	}
+	if (const auto failed = SecretChatContext::FailedLogout(_basePath)) {
+		applySecretChatOpening({
+			.existing = true,
+			.unreadable = true,
+			.incompatible = !failed->isEmpty(),
+		});
+		co_return;
+	}
 	auto profile = SecretChatProfile{
 		.path = _basePath,
 		.key = _localKey,
@@ -72,6 +88,10 @@ void Account::updateSecretChatIndex(SecretChatIndex index) {
 }
 
 void Account::applySecretChatOpening(SecretChatOpening result) {
+	if (result.interruptedLogout) {
+		secretContext().blockInterruptedLogout(
+			std::move(*result.interruptedLogout));
+	}
 	_secretChatInitialized = true;
 	_secretChatExisting = result.existing;
 	_secretChatDatabaseVersionUnsupported = result.incompatible;
@@ -139,6 +159,9 @@ Account::SecretChatsProtection Account::secretChatsProtection() {
 
 Task<> Account::retrySecretChatMaster() {
 	co_await openSecretChats();
+	if (SecretChatContext::FailedLogout(_basePath)) {
+		co_return;
+	}
 	applySecretChatOpening(co_await secretContext().call(
 		&Store::unlock,
 		false));
@@ -148,6 +171,13 @@ Task<bool> Account::resetIncompatibleSecretChats() {
 	if (!_secretChatDatabaseVersionUnsupported
 		|| !_secretChatsIndexUnreadable) {
 		co_return false;
+	}
+	if (SecretChatContext::FailedLogout(_basePath)) {
+		if (!co_await secretContext().retryLogout()) {
+			co_return false;
+		}
+		_secretChatInitialized = false;
+		co_return co_await ensureSecretChatStorage();
 	}
 	applySecretChatOpening(
 		co_await secretContext().call(&Store::unlock, true));

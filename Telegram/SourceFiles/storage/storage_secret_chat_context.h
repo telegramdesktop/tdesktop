@@ -14,7 +14,11 @@ public:
 	explicit SecretChatContext(const QString &path);
 	~SecretChatContext();
 
-	void reset(bool logout);
+	void reset(bool logout, FnMut<void(bool)> erased = nullptr);
+	[[nodiscard]] static std::optional<QByteArray> FailedLogout(
+		const QString &path);
+	void blockInterruptedLogout(QByteArray anchor);
+	[[nodiscard]] SecretChats::Task<bool> retryLogout();
 	[[nodiscard]] static bool PreventExit(Fn<void()> retry);
 	[[nodiscard]] static FnMut<void()> HoldExit();
 

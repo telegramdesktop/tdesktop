@@ -12,7 +12,7 @@ public:
 		Marked,
 	};
 
-	[[nodiscard]] static bool Present(const QString &path);
+	[[nodiscard]] static bool Recover(const QString &path);
 	[[nodiscard]] Result prepare(const QString &path, bool create);
 	[[nodiscard]] bool remove(const QString &path);
 	void sweep(const QString &base);

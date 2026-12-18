@@ -16,12 +16,20 @@ namespace {
 
 } // namespace
 
-bool SecretChatCacheFiles::Present(const QString &path) {
+bool SecretChatCacheFiles::Recover(const QString &path) {
+	if (path.isEmpty() || Linked(path) || !QDir(path).exists()) {
+		return false;
+	}
 	const auto marker = QFileInfo(Marker(path));
-	return QDir(path).exists()
-		&& !Linked(path)
-		&& !marker.isSymLink()
-		&& !marker.exists();
+	if (marker.isSymLink()) {
+		return false;
+	} else if (!marker.exists()) {
+		return true;
+	}
+	if (marker.isFile()) {
+		QDir(path).removeRecursively();
+	}
+	return false;
 }
 
 auto SecretChatCacheFiles::prepare(

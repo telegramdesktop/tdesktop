@@ -47,6 +47,7 @@ struct SecretChatOpening {
 	bool existing = false;
 	bool unreadable = false;
 	bool incompatible = false;
+	std::optional<QByteArray> interruptedLogout;
 };
 
 struct SecretChatCommit {
@@ -71,8 +72,12 @@ public:
 	[[nodiscard]] SecretChatCommit begin();
 	[[nodiscard]] SecretChatCommit finish(bool success);
 	void close();
-	void logout(const QString &path);
-	void release();
+	enum class EraseResult { Done, Busy, Failed };
+	[[nodiscard]] EraseResult logout(
+		const QString &path,
+		std::optional<QByteArray> expected);
+	[[nodiscard]] QByteArray logoutAnchor() const;
+	void markInterruptedLogout();
 	[[nodiscard]] SecretChatStorage chatInfo(SecretChatId id) const;
 	[[nodiscard]] bool writeDraft(
 		SecretChatId id,
@@ -238,6 +243,8 @@ private:
 	[[nodiscard]] bool secretChatTransaction(
 		const std::function<bool()> &operation);
 	QString _basePath;
+	std::optional<QByteArray> _logoutAnchor;
+	[[nodiscard]] bool eraseLocked();
 	MTP::AuthKeyPtr _localKey;
 	std::optional<QByteArray> _generation;
 	bool _existing = false;
