@@ -876,6 +876,17 @@ FillMenuResult FillSendMenu(
 				: tr::lng_ai_compose_rewrite_with_ai(tr::now)),
 			[=] { action({ .type = ActionType::AiCompose }, details); },
 			&st::settingsIconChatAutomation);
+		if (aiCompose == AiComposeState::AutoRewrite) {
+			const auto asWritten = menu->addAction(
+				tr::lng_ai_compose_send_as_written(tr::now),
+				Fn<void()>(),
+				&icons.menuSend);
+			asWritten->setActionTriggered([=] {
+				action(
+					{ Api::SendOptions{ .skipAiRewrite = true } },
+					details);
+			});
+		}
 	}
 
 	if (maybeShow) {

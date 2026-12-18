@@ -2703,13 +2703,13 @@ void ComposeControls::saveFieldToHistoryLocalDraft(bool save) {
 	if (localDraftHeld(key)) {
 		// The field does not have this draft yet.
 	} else if (_preview && (id || suggest.exists || !_field->empty())) {
-		_history->setDraft(
-			key,
-			std::make_unique<Data::Draft>(
-				_field,
-				id,
-				suggest,
-				_preview->draft()));
+		auto draft = std::make_unique<Data::Draft>(
+			_field,
+			id,
+			suggest,
+			_preview->draft());
+		draft->aiApplied = _aiRewrite->appliedFromEditor();
+		_history->setDraft(key, std::move(draft));
 	} else {
 		_history->clearDraft(key);
 	}
@@ -2891,6 +2891,7 @@ std::unique_ptr<Data::ComposeStash> ComposeControls::takeComposeStash() {
 			replyingToMessage(),
 			_currentSuggest ? _currentSuggest() : SuggestOptions(),
 			_preview ? _preview->draft() : Data::WebPageDraft());
+		result->draft.aiApplied = _aiRewrite->appliedFromEditor();
 		clear();
 	}
 	saveDraftWithTextNow();
@@ -3466,6 +3467,7 @@ void ComposeControls::initField() {
 	}, _field->lifetime());
 	_field->changes(
 	) | rpl::on_next([=] {
+		_aiRewrite->clearAppliedFromEditor();
 		fieldChanged();
 		updateAiButtonVisibility();
 		updateSendAsFileVisibility();
@@ -4239,6 +4241,7 @@ void ComposeControls::applyDraft(FieldHistoryAction fieldHistoryAction) {
 
 	_textUpdateEvents = 0;
 	setFieldText(draft->textWithTags, 0, fieldHistoryAction);
+	_aiRewrite->setAppliedFromEditor(draft->aiApplied);
 	if (hadFocus) {
 		_field->setFocus();
 	}
@@ -4517,12 +4520,12 @@ void ComposeControls::setupSendMenu(
 			_header->mediaEditManagerApply(action);
 		} else if (action.type == ActionType::ReplyToForward) {
 			_replyToForwardRequests.fire({});
-		} else if (action.type == ActionType::AiCompose) {
-			_aiRewrite->handleMenuAction(
+		} else if (_aiRewrite->handleMenuAction(
+				action,
 				details,
 				_parent,
-				[=] { showAiComposeBox(); });
-		} else if ((button.get() == _send.get()) && _aiRewrite->cancelActive()) {
+				[=] { showAiComposeBox(); })
+			|| ((button.get() == _send.get()) && _aiRewrite->cancelActive())) {
 			return;
 		} else {
 			if (action.type != ActionType::Send
@@ -5878,11 +5881,7 @@ void ComposeControls::showAiComposeBox() {
 		.text = text,
 		.chatStyle = _chatStyle,
 		.apply = crl::guard(_wrap.get(), [=](TextWithEntities result) {
-			const auto action = Ui::InputField::HistoryAction::NewEntry;
-			setFieldText({
-				result.text,
-				TextUtilities::ConvertEntitiesToTextTags(result.entities),
-			}, TextUpdateEvent::SaveDraft, action);
+			_aiRewrite->applyFromEditor(result);
 		}),
 		.send = std::move(send),
 		.setupMenu = std::move(setupMenu),

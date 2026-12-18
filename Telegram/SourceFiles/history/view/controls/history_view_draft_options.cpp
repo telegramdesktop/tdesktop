@@ -1747,12 +1747,14 @@ void ShowReplyToChatBox(
 		const auto cursor = draft ? draft->cursor : MessageCursor();
 		reply.topicRootId = topicRootId;
 		reply.monoforumPeerId = monoforumPeerId;
-		history->setLocalDraft(std::make_unique<Data::Draft>(
+		auto replacement = std::make_unique<Data::Draft>(
 			textWithTags,
 			reply,
 			SuggestOptions(),
 			cursor,
-			draft ? draft->webpage : Data::WebPageDraft()));
+			draft ? draft->webpage : Data::WebPageDraft());
+		replacement->aiApplied = draft && draft->aiApplied;
+		history->setLocalDraft(std::move(replacement));
 		history->session().changes().entryUpdated(
 			thread,
 			Data::EntryUpdate::Flag::LocalDraftSet);
