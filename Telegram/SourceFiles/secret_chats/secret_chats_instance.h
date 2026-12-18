@@ -66,6 +66,8 @@ struct DhConfig {
 	bytes::vector p;
 };
 
+struct LiveBatch;
+
 class Instance final {
 public:
 	explicit Instance(not_null<Main::Session*> session);
@@ -278,6 +280,14 @@ private:
 		ExistingDocumentSend &send);
 
 	[[nodiscard]] Task<Chat*> loadStoredChat(SecretChatId id);
+	[[nodiscard]] bool enqueueLive(
+		const MTPDupdateNewEncryptedMessage &data,
+		size_t bytes);
+	Task<> processLive(const LiveBatch &batch);
+	[[nodiscard]] Task<std::optional<int>> tryTextBatch(
+		std::span<const MTPEncryptedMessage> messages,
+		std::optional<int32> firstQts = {},
+		bool replay = false);
 	[[nodiscard]] Task<InboundAdmission> processMessage(
 		const MTPEncryptedMessage &message,
 		std::optional<int32> liveQts = {});
@@ -342,6 +352,7 @@ private:
 	bool _started = false;
 	bool _loading = true;
 	bool _closing = false;
+	std::weak_ptr<LiveBatch> _lastLive;
 	bool _resyncNeeded = false;
 	uint64 _recoveryRevision = 0;
 	int32 _recoveryQts = -1;

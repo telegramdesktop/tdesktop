@@ -136,6 +136,9 @@ public:
 	Task<> initiateRekey();
 	void wipeSecrets();
 
+	[[nodiscard]] Task<std::optional<int>> commitTextBatch(
+		std::span<const MTPEncryptedMessage> messages,
+		std::optional<int32> firstQts);
 	Task<InboundAdmission> handleEncrypted(
 		const QByteArray &data,
 		TimeId date,

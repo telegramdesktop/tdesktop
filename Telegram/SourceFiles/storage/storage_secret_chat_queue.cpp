@@ -12,6 +12,8 @@ struct SecretChatQueue::State {
 		Job job;
 		size_t bytes = 0;
 		Kind kind = Kind::Regular;
+		uint64 ticket = 0;
+		size_t count = 1;
 		std::optional<SecretChats::Task<>> active;
 		std::coroutine_handle<> next;
 	};
@@ -23,6 +25,7 @@ struct SecretChatQueue::State {
 
 	std::array<Usage, size_t(Kind::Recovery) + 1> usage = {};
 	std::list<Entry> jobs;
+	uint64 lastTicket = 0;
 	size_t bytes = 0;
 	bool cancelled = false;
 	bool finishing = false;
@@ -45,7 +48,7 @@ struct SecretChatQueue::State {
 		} else if (job.active->await_ready()) {
 			job.active.reset();
 			auto &used = s.usage[size_t(job.kind)];
-			--used.count;
+			used.count -= job.count;
 			used.bytes -= job.bytes;
 			s.bytes -= job.bytes;
 			s.jobs.pop_front();
@@ -99,6 +102,33 @@ size_t SecretChatQueue::bytes() const {
 	return _state->bytes;
 }
 
+uint64 SecretChatQueue::lastTicket() const {
+	return _state->lastTicket;
+}
+
+bool SecretChatQueue::extendLast(uint64 ticket, size_t bytes) {
+	auto &used = _state->usage[size_t(Kind::Regular)];
+	if (_state->finishing
+		|| _state->jobs.empty()
+		|| ticket != _state->lastTicket
+		|| used.count >= kMaxJobs
+		|| bytes > kMaxBytes - used.bytes) {
+		return false;
+	}
+	auto &entry = _state->jobs.back();
+	if (entry.ticket != ticket
+		|| entry.active
+		|| entry.kind != Kind::Regular) {
+		return false;
+	}
+	++entry.count;
+	++used.count;
+	entry.bytes += bytes;
+	used.bytes += bytes;
+	_state->bytes += bytes;
+	return true;
+}
+
 bool SecretChatQueue::post(Job job, size_t bytes, Kind kind) {
 	constexpr auto mb = size_t(1024 * 1024);
 	const auto limit = [&]() -> State::Usage {
@@ -126,7 +156,12 @@ bool SecretChatQueue::post(Job job, size_t bytes, Kind kind) {
 	++used.count;
 	used.bytes += bytes;
 	_state->bytes += bytes;
-	_state->jobs.push_back({ std::move(job), bytes, kind });
+	_state->jobs.push_back({
+		.job = std::move(job),
+		.bytes = bytes,
+		.kind = kind,
+		.ticket = ++_state->lastTicket,
+	});
 	if (size() == 1) {
 		crl::on_main(State::continuation(_state));
 	}

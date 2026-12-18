@@ -33,6 +33,8 @@ public:
 		Kind kind = Kind::Regular);
 	[[nodiscard]] size_t size() const;
 	[[nodiscard]] size_t bytes() const;
+	[[nodiscard]] uint64 lastTicket() const;
+	[[nodiscard]] bool extendLast(uint64 ticket, size_t bytes);
 	void cancel();
 	void finish(Fn<void()> drained);
 

@@ -210,7 +210,17 @@ Task<> Instance::applyDifference(
 	auto refused = QVector<MTPEncryptedMessage>();
 	auto deferred = QVector<MTPEncryptedMessage>();
 	auto deferredChats = base::flat_set<SecretChatId>();
-	for (const auto &message : messages) {
+	for (auto i = 0; i < messages.size();) {
+		const auto tail = std::span(messages).subspan(i);
+		const auto consumed = co_await tryTextBatch(tail);
+		if (!consumed) {
+			refused += messages.mid(i);
+			break;
+		} else if (*consumed) {
+			i += *consumed;
+			continue;
+		}
+		const auto &message = messages[i++];
 		switch (co_await processMessage(message)) {
 		case InboundAdmission::Accepted: break;
 		case InboundAdmission::Defer:
@@ -691,19 +701,41 @@ Task<> Instance::replayDeferredPage(
 			anyDelivered = true;
 			co_return true;
 		};
+		auto page = QVector<MTPEncryptedMessage>();
+		page.reserve(rows->size());
 		for (const auto &row : *rows) {
-			const auto parsed = ParseDeferredMessage(id, row.value);
-			if (!parsed) {
-				LOG(("SecretChats Error: invalid deferred message in "
-					"chat %1.")
-					.arg(id.bare));
+			auto message = ParseDeferredMessage(id, row.value);
+			if (!message) {
+				break;
+			}
+			page.push_back(std::move(*message));
+		}
+		for (auto i = 0; i < int(rows->size()) && budget > 0;) {
+			if (i >= page.size()) {
+				LOG(("SecretChats Error: invalid deferred message in chat %1."
+					).arg(id.bare));
 				co_await flushDelivered();
 				co_return;
 			}
-			const auto &message = *parsed;
-			if (budget <= 0) {
-				break;
+			const auto tail = std::span(std::as_const(page)).subspan(i);
+			const auto consumed = co_await tryTextBatch(
+				tail.first(std::min(tail.size(), size_t(budget))),
+				{},
+				true);
+			if (!consumed) {
+				co_await flushDelivered();
+				co_return;
+			} else if (*consumed) {
+				budget -= *consumed;
+				for (auto j = 0; j != *consumed; ++j, ++i) {
+					const auto &row = rows->at(i);
+					const auto &data = page[i].c_encryptedMessage();
+					delivered.push_back({ row.id, data.vrandom_id().v });
+				}
+				continue;
 			}
+			const auto &row = rows->at(i);
+			const auto &message = page[i++];
 			--budget;
 			const auto random = message.match([](const auto &data) {
 				return data.vrandom_id().v; });

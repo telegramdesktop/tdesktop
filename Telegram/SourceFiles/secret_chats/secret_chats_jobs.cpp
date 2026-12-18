@@ -130,7 +130,7 @@ void Instance::postUpdate(const MTPUpdate &update) {
 	case mtpc_updateNewEncryptedMessage: {
 		const auto &data = update.c_updateNewEncryptedMessage();
 		const auto bytes = EncryptedMessageBytes(data.vmessage());
-		if (_resyncNeeded || !enqueue(submit, bytes)) {
+		if (_resyncNeeded || !enqueueLive(data, bytes)) {
 			requestResync(data.vqts().v);
 		}
 	} break;
@@ -217,7 +217,7 @@ void Instance::requestResync(int32 qts) {
 void Instance::recoverUpdates() {
 	if (_closing || !_resyncNeeded || Core::Quitting()) {
 		return;
-	} else if (_session->updates().requestingDifference()) {
+	} else if (_locked || _session->updates().requestingDifference()) {
 		_resyncTimer.callOnce(kQtsGapWait);
 		return;
 	}
