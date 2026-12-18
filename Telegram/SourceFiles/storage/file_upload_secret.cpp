@@ -70,6 +70,8 @@ struct TemporaryFile {
 	if (!file->open(
 			QIODevice::ReadWrite | QIODevice::NewOnly,
 			QFile::ReadOwner | QFile::WriteOwner)) {
+		lock.reset();
+		QFile::remove(path + kLockSuffix);
 		return nullptr;
 	}
 	if (spool) {
@@ -319,13 +321,23 @@ void SecretFileUpload::CleanStale() {
 	for (const auto &info : temp.entryInfoList(
 			{ kPrefix + u"*"_q },
 			QDir::Files | QDir::Hidden)) {
-		const auto path = info.filePath();
-		if (path.endsWith(kLockSuffix) || info.isSymLink()) {
+		if (info.isSymLink()) {
+			continue;
+		}
+		const auto entry = info.filePath();
+		const auto marker = entry.endsWith(kLockSuffix);
+		const auto path = marker ? entry.chopped(kLockSuffix.size()) : entry;
+		if (marker && QFileInfo::exists(path)) {
 			continue;
 		}
 		const auto lockPath = path + kLockSuffix;
 		if (auto lock = Lock::AcquirePath(lockPath)) {
-			QFile::remove(path);
+			const auto current = QFileInfo(path);
+			if (current.isSymLink()
+				|| (current.exists()
+					&& (marker || !QFile::remove(path)))) {
+				continue;
+			}
 			lock.reset();
 			QFile::remove(lockPath);
 		}
