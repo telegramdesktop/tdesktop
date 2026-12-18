@@ -438,10 +438,11 @@ void SerializeTextPart(
 
 void SerializeText(
 		QString *out,
-		const TextWithEntities &text,
+		TextWithEntities text,
 		const HtmlContext &context,
 		bool lineBreaks = true) {
-	auto sorted = text.entities;
+	Markdown::ExpandInlineButtons(&text);
+	auto &sorted = text.entities;
 	std::stable_sort(sorted.begin(), sorted.end(), [](
 			const EntityInText &a,
 			const EntityInText &b) {
@@ -1161,9 +1162,13 @@ void SerializeBlocks(
 }
 
 [[nodiscard]] QString TitleFromPage(const RichPage &page) {
+	const auto plain = [](TextWithEntities text) {
+		Markdown::ExpandInlineButtons(&text);
+		return text.text.trimmed();
+	};
 	for (const auto &block : page.blocks) {
 		if (block.kind == RichPage::BlockKind::Heading) {
-			const auto text = block.text.text.text.trimmed();
+			const auto text = plain(block.text.text);
 			if (!text.isEmpty()) {
 				return text;
 			}
@@ -1171,7 +1176,7 @@ void SerializeBlocks(
 	}
 	for (const auto &block : page.blocks) {
 		if (block.kind == RichPage::BlockKind::Paragraph) {
-			const auto text = block.text.text.text.trimmed();
+			const auto text = plain(block.text.text);
 			if (!text.isEmpty()) {
 				return text.left(kMaxFolderNameLength).trimmed();
 			}
