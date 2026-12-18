@@ -8,6 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/markdown/iv_markdown_article_selection.h"
 
 #include "iv/markdown/iv_markdown_prepare_links.h"
+#include "iv/markdown/iv_markdown_prepare_serialize.h"
+#include "lang/lang_text_entity.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/fields/input_field.h"
 
@@ -564,18 +566,60 @@ struct RichPageSliceEndpoint {
 	return nullptr;
 }
 
-void ApplyRichPageSliceStartTrim(TextWithEntities *target, int offset) {
-	const auto from = std::clamp(offset, 0, int(target->text.size()));
-	if (from > 0) {
-		*target = Ui::Text::Mid(*target, from);
+[[nodiscard]] std::optional<TextWithEntities> RichPageSliceButtonLabel(
+		const TextWithEntities &text,
+		int position) {
+	auto result = Ui::Text::Mid(text, position, 1);
+	if (!TextHasInlineLinkButton(result)) {
+		return std::nullopt;
 	}
+	ExpandInlineLinkButtons(&result, RichButtonLabelDates::Keep, nullptr);
+	return result;
 }
 
-void ApplyRichPageSliceEndTrim(TextWithEntities *target, int offset) {
-	const auto to = std::clamp(offset, 0, int(target->text.size()));
-	if (to < int(target->text.size())) {
-		*target = Ui::Text::Mid(*target, 0, to);
+[[nodiscard]] bool CutRichPageSliceText(
+		not_null<TextWithEntities*> target,
+		const std::optional<MarkdownArticleLeafPoint> &start,
+		const std::optional<MarkdownArticleLeafPoint> &end) {
+	const auto size = int(target->text.size());
+	auto from = start ? std::clamp(start->position, 0, size) : 0;
+	auto till = end ? std::clamp(end->position, from, size) : size;
+	const auto labelFrom = start ? std::max(start->labelOffset, 0) : 0;
+	const auto labelTill = end ? end->labelOffset : -1;
+	const auto sameLabel = (labelTill >= 0) && (from == till);
+	auto head = tr::marked();
+	auto tail = tr::marked();
+	if (labelFrom > 0 && !sameLabel) {
+		const auto label = RichPageSliceButtonLabel(*target, from);
+		if (!label) {
+			return false;
+		}
+		const auto length = int(label->text.size());
+		head = Ui::Text::Mid(*label, std::min(labelFrom, length));
+		++from;
 	}
+	if (labelTill >= 0) {
+		const auto label = RichPageSliceButtonLabel(*target, till);
+		if (!label) {
+			return false;
+		}
+		const auto length = int(label->text.size());
+		const auto partFrom = sameLabel ? std::min(labelFrom, length) : 0;
+		const auto partTill = std::clamp(labelTill, partFrom, length);
+		if (partTill - partFrom == length) {
+			++till; // an end inside a label is at the start of its button
+		} else if (partFrom < partTill) {
+			tail = Ui::Text::Mid(*label, partFrom, partTill - partFrom);
+		}
+	}
+	if (from > 0 || till < size) {
+		if (from < till) {
+			head.append(Ui::Text::Mid(*target, from, till - from));
+		}
+		head.append(std::move(tail));
+		*target = std::move(head);
+	}
+	return true;
 }
 
 [[nodiscard]] bool RichPageSliceEdgeEmpty(
@@ -1574,7 +1618,11 @@ TextForMimeData TextForSelectedSegments(
 std::vector<RichPage::Block> RichPageBlocksForSelectedSegments(
 		const RichPage &page,
 		const std::vector<SelectableSegment> &segments,
-		MarkdownArticleSelection selection) {
+		MarkdownArticleSelection selection,
+		Fn<std::optional<MarkdownArticleLeafPoint>(
+			const PreparedEditLeafSource &source,
+			MarkdownArticleSelectionPosition position,
+			MarkdownArticleTextEdge edge)> pointForDisplay) {
 	// Each endpoint maps to a top-level page block index through the
 	// edit-source paths of the nearest contributing segment inside the
 	// selection, skipping empty-edge nodes and coarsely falling back
@@ -1623,27 +1671,54 @@ std::vector<RichPage::Block> RichPageBlocksForSelectedSegments(
 	auto result = std::vector<RichPage::Block>(
 		page.blocks.begin() + firstTop,
 		page.blocks.begin() + lastTop + 1);
-	const auto startTarget = (startDirect
-		&& start->trimLeaf
-		&& selection.from.offset > 0)
+	const auto startTarget = (startDirect && start->trimLeaf)
 		? RichPageSliceTrimTarget(&result.front(), *start->trimLeaf)
 		: nullptr;
 	const auto endTarget = (endDirect && end->trimLeaf)
 		? RichPageSliceTrimTarget(&result.back(), *end->trimLeaf)
 		: nullptr;
-	if (startTarget && startTarget == endTarget) {
-		const auto size = int(startTarget->text.size());
-		const auto from = std::clamp(selection.from.offset, 0, size);
-		const auto to = std::clamp(selection.to.offset, from, size);
-		*startTarget = Ui::Text::Mid(*startTarget, from, to - from);
-	} else {
-		if (startTarget) {
-			ApplyRichPageSliceStartTrim(startTarget, selection.from.offset);
+	const auto pointFor = [&](
+			const PreparedEditLeafSource &source,
+			MarkdownArticleSelectionPosition position,
+			MarkdownArticleTextEdge edge) {
+		const auto segment = FindSegment(&segments, position.segment);
+		position.offset = std::clamp(
+			position.offset,
+			0,
+			SegmentLength(*segment));
+		return pointForDisplay
+			? pointForDisplay(source, position, edge)
+			: std::make_optional(MarkdownArticleLeafPoint{
+				.leaf = source,
+				.position = position.offset,
+			});
+	};
+	const auto startPoint = startTarget
+		? pointFor(
+			*start->trimLeaf,
+			selection.from,
+			MarkdownArticleTextEdge::Start)
+		: std::nullopt;
+	const auto endPoint = endTarget
+		? pointFor(
+			*end->trimLeaf,
+			selection.to,
+			MarkdownArticleTextEdge::End)
+		: std::nullopt;
+	if ((startTarget && !startPoint) || (endTarget && !endPoint)) {
+		return {};
+	} else if (startTarget && startTarget == endTarget) {
+		if (!CutRichPageSliceText(startTarget, startPoint, endPoint)) {
+			return {};
 		}
-		if (endTarget) {
-			ApplyRichPageSliceEndTrim(endTarget, selection.to.offset);
-		}
+	} else if ((startTarget
+			&& !CutRichPageSliceText(startTarget, startPoint, std::nullopt))
+		|| (endTarget
+			&& !CutRichPageSliceText(endTarget, std::nullopt, endPoint))) {
+		return {};
 	}
+	const auto startTrimmed = startPoint
+		&& (startPoint->position > 0 || startPoint->labelOffset > 0);
 	const auto trimListStart = startDirect
 		&& (start->listItem >= 0)
 		&& (result.front().kind == RichPage::BlockKind::List)
@@ -1669,7 +1744,7 @@ std::vector<RichPage::Block> RichPageBlocksForSelectedSegments(
 		}
 	}
 	if (!result.empty()
-		&& RichPageSliceEdgeEmpty(result.front(), startTarget != nullptr)) {
+		&& RichPageSliceEdgeEmpty(result.front(), startTrimmed)) {
 		result.erase(result.begin());
 	}
 	if (!result.empty()

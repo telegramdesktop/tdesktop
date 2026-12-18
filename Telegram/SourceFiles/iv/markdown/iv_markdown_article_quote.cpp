@@ -521,7 +521,8 @@ std::optional<MarkdownArticleLeafPoint> LeafPointForDisplay(
 		MarkdownArticleTextEdge edge) {
 	const auto segment = leaf.segment;
 	if (!leaf.content
-		|| !IsQuotableNativeContent(*leaf.content)
+		|| leaf.content->editMode
+		|| !leaf.content->richPage
 		|| !segment
 		|| (offset < 0)
 		|| (offset > SegmentLength(*segment))) {
