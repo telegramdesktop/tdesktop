@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/mtproto_config.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "storage/cache/storage_cache_types.h"
+#include "storage/file_download_secret.h"
 
 mtpFileLoader::mtpFileLoader(
 	not_null<Main::Session*> session,
@@ -40,6 +41,12 @@ mtpFileLoader::mtpFileLoader(
 	autoLoading,
 	cacheTag)
 , DownloadMtprotoTask(&session->downloader(), location, origin) {
+	if (location.type() == StorageFileLocation::Type::Encrypted) {
+		_secretFile = std::make_shared<Storage::SecretFileDownload>(
+			this,
+			location.objectId(),
+			location.encryptedRemoteId());
+	}
 }
 
 mtpFileLoader::mtpFileLoader(
@@ -141,22 +148,33 @@ Storage::MediaCache *mtpFileLoader::cacheDatabase(bool create) const {
 		: nullptr;
 }
 
-bool mtpFileLoader::readyToRequest() const {
+bool mtpFileLoader::hasRequestCapacity() const {
 	return !_finished
 		&& !_lastComplete
+		&& (!_secretFile || _secretFile->hasCapacity())
 		&& (_fullSize != 0 || !haveSentRequests())
 		&& (!_fullSize || _nextRequestOffset < _loadSize);
 }
 
+bool mtpFileLoader::readyToRequest() const {
+	return hasRequestCapacity() && (!_secretFile || _secretFile->ready());
+}
+
 int64 mtpFileLoader::takeNextRequestOffset() {
-	Expects(readyToRequest());
+	Expects(hasRequestCapacity());
 
 	const auto result = _nextRequestOffset;
+	if (_secretFile) {
+		_secretFile->requested(result);
+	}
 	_nextRequestOffset += Storage::kDownloadPartSize;
 	return result;
 }
 
 bool mtpFileLoader::feedPart(int64 offset, const QByteArray &bytes) {
+	if (_secretFile) {
+		return _secretFile->receive(offset, bytes);
+	}
 	const auto buffer = bytes::make_span(bytes);
 	if (!writeResultPart(offset, buffer)) {
 		return false;
@@ -168,112 +186,12 @@ bool mtpFileLoader::feedPart(int64 offset, const QByteArray &bytes) {
 		&& (_lastComplete || (_fullSize && _nextRequestOffset >= _loadSize));
 	if (finished) {
 		removeFromQueue();
-		const auto storage = std::get_if<StorageFileLocation>(
-			&location().data);
-		if (storage
-			&& storage->type() == StorageFileLocation::Type::Encrypted
-			&& !_session->secretChats().hasFileSecret(objId())) {
-			const auto weak = base::make_weak(static_cast<FileLoader*>(this));
-			const auto request = [weak, this]() -> SecretChats::Task<> {
-				if (!weak || weak->cancelled()) {
-					co_return;
-				}
-				const auto loaded = co_await _session->secretChats()
-					.restoreFileSecret(objId());
-				if (weak && !weak->cancelled()) {
-					if (!loaded) {
-						cancel(FailureReason::OtherFailure);
-					} else if (decryptSecretFile()) {
-						finalizeResult();
-					}
-				}
-			};
-			if (!_session->secretChats().enqueue(request)) {
-				cancel(FailureReason::OtherFailure);
-				return false;
-			}
-			return true;
-		}
-		if (!decryptSecretFile()) {
-			return false;
-		}
 		if (!finalizeResult()) {
 			return false;
 		}
 	} else {
 		notifyAboutProgress();
 	}
-	return true;
-}
-
-bool mtpFileLoader::decryptSecretFile() {
-	const auto storage = std::get_if<StorageFileLocation>(
-		&location().data);
-	if (!storage
-		|| storage->type() != StorageFileLocation::Type::Encrypted) {
-		return true;
-	}
-	const auto fail = [&](const QString &reason) {
-		LOG(("SecretChats Error: file %1 decrypt failed: %2."
-			).arg(
-				objId()
-			).arg(reason));
-		cancel(FailureReason::OtherFailure);
-		return false;
-	};
-	auto &owner = _session->secretChats();
-	if (!storage->encryptedRemoteId()
-		|| storage->encryptedRemoteId() != owner.remoteFileId(objId())) {
-		return fail(u"unbound file"_q);
-	}
-	const auto secret = owner.fileSecret(objId());
-	if (!secret) {
-		return fail(u"no key"_q);
-	}
-	if (_fileIsOpen) {
-		const auto size = _file.size();
-		if (_skippedBytes || size < secret->size || size % 16
-			|| size - secret->size >= 16) {
-			return fail(u"invalid encrypted file size"_q);
-		}
-		const auto weak = base::make_weak(static_cast<FileLoader*>(this));
-		auto part = *secret;
-		for (auto offset = int64(0); offset < size;) {
-			const auto length = int(
-				std::min<int64>(
-					Storage::kDownloadPartSize,
-					size - offset));
-			auto data = readLoadedPartBack(offset, length);
-			if (!weak || weak->cancelled()) {
-				return false;
-			} else if (data.size() != length) {
-				return fail(u"file read failed"_q);
-			}
-			part.size = std::min<int64>(length, secret->size - offset);
-			const auto nextIv = data.right(16);
-			if (!SecretChats::DecryptFileContentsInPlace(part, data)) {
-				return fail(u"invalid encrypted part"_q);
-			}
-			if (offset + length < size) {
-				part.iv = nextIv + data.right(16);
-			}
-			const auto written = _file.seek(offset)
-				&& _file.write(data) == data.size();
-			SecretChats::WipeAndClear(data);
-			if (!written) {
-				cancel(FailureReason::FileWriteFailure);
-				return false;
-			}
-			offset += length;
-		}
-		if (!_file.resize(secret->size) || !_file.flush()) {
-			cancel(FailureReason::FileWriteFailure);
-			return false;
-		}
-	} else if (!SecretChats::DecryptFileContentsInPlace(*secret, _data)) {
-		return fail(u"invalid encrypted file size"_q);
-	}
-	_fullSize = _loadSize = secret->size;
 	return true;
 }
 
@@ -313,6 +231,9 @@ void mtpFileLoader::startLoadingWithPartial(const QByteArray &data) {
 
 void mtpFileLoader::cancelHook() {
 	cancelAllRequests();
+	if (_secretFile) {
+		removeFromQueue();
+	}
 }
 
 Storage::Cache::Key mtpFileLoader::cacheKey() const {

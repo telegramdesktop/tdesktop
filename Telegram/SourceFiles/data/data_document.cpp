@@ -1238,7 +1238,11 @@ void DocumentData::finishLoad() {
 		_flags |= Flag::DownloadCancelled;
 		return;
 	}
-	setLocation(Core::FileLocation(_loader->fileName()));
+	if (!isSecretFile()) {
+		setLocation(Core::FileLocation(_loader->fileName()));
+	} else if (const auto location = _loader->secretExport()) {
+		_location = *location;
+	}
 	setGoodThumbnailDataReady();
 	if (const auto media = activeMediaView()) {
 		media->setBytes(_loader->bytes());
@@ -1405,6 +1409,36 @@ void DocumentData::save(
 	Test::NotifyDocumentSave(this, toFile, autoLoading);
 	if (const auto media = activeMediaView(); media && media->loaded(true)) {
 		const auto &l = location(true);
+		if (isSecretFile()) {
+			const auto remote = session().secretChats().remoteFileId(id);
+			if (!remote
+				|| toFile.isEmpty()
+				|| toFile == l.name()
+				|| _loader) {
+				return;
+			}
+			resetCancelled();
+			status = FileReady;
+			_loader = std::make_unique<mtpFileLoader>(
+				&session(),
+				StorageFileLocation::Encrypted(_dc, remote, _access, id),
+				origin,
+				locationType(),
+				toFile,
+				size,
+				size,
+				LoadToFileOnly,
+				LoadFromLocalOnly,
+				autoLoading,
+				cacheTag());
+			handleLoaderUpdates();
+			if (!media->bytes().isEmpty()) {
+				_loader->finishWithBytes(media->bytes());
+			} else {
+				_loader->finishSecretCopy(l);
+			}
+			return;
+		}
 		if (!toFile.isEmpty()) {
 			if (!media->bytes().isEmpty()) {
 				const auto &bytes = media->bytes();

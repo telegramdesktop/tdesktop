@@ -28,6 +28,10 @@ namespace Core {
 enum class NameType : uchar;
 } // namespace Core
 
+namespace Core::SecretChatsSelftests {
+struct DownloadAccess;
+} // namespace Core::SecretChatsSelftests
+
 namespace Storage {
 class StreamedFileDownloader;
 namespace Cache {
@@ -391,6 +395,8 @@ public:
 	std::unique_ptr<Data::UploadState> uploadingData;
 
 private:
+	friend struct Core::SecretChatsSelftests::DownloadAccess;
+
 	enum class Flag : ushort {
 		StreamingMaybeYes = 0x0001,
 		StreamingMaybeNo = 0x0002,

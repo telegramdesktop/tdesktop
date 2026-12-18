@@ -2,6 +2,7 @@
 
 #include "base/call_delayed.h"
 #include "base/flat_set.h"
+#include "storage/file_download_secret.h"
 
 namespace Storage {
 
@@ -187,6 +188,7 @@ FnMut<void()> SecretChatContext::HoldExit() {
 }
 
 bool SecretChatContext::PreventExit(Fn<void()> retry) {
+	CancelSecretDownloads();
 	auto &stores = Registry();
 	if (!stores.pending && stores.active.empty()) {
 		return false;
