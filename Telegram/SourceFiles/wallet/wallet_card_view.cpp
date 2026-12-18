@@ -428,34 +428,59 @@ void PaintCardOverlay(
 	return rpl::single(TextWithEntities());
 }
 
+[[nodiscard]] QString PeerLabelText(
+		const QString &name,
+		int64 balance,
+		int64 staked) {
+	if (staked > 0) {
+		if (balance < 0
+			|| balance > std::numeric_limits<int64>::max() - staked) {
+			return QString();
+		}
+		return tr::lng_wallet_profile_balance_owns_staked(
+			tr::now,
+			lt_name,
+			name,
+			lt_total,
+			StakingGrams(balance + staked),
+			lt_amount,
+			StakingGrams(staked));
+	}
+	if (balance <= 0) {
+		return tr::lng_wallet_profile_balance_none(tr::now, lt_name, name);
+	}
+	// The same digits as the card's amount shows.
+	const auto amount = Ui::FormatTonAmount(balance).wholeString
+		+ ((balance % Ui::kNanosInOne)
+			? GramMinorPart(balance)
+			: QString());
+	return tr::lng_wallet_profile_balance_owns(
+		tr::now,
+		lt_count,
+		balance / float64(Ui::kNanosInOne),
+		lt_name,
+		name,
+		lt_amount,
+		amount);
+}
+
 [[nodiscard]] rpl::producer<QString> LabelText(
 		not_null<UserData*> user,
-		rpl::producer<int64> balance) {
+		rpl::producer<std::pair<int64, int64>> amounts) {
 	if (user->isSelf()) {
 		return tr::lng_wallet_profile_balance_public();
 	}
 	return rpl::combine(
 		Info::Profile::NameValue(user),
-		std::move(balance)
-	) | rpl::map([](const QString &name, int64 balance) {
-		// The same digits as the card's amount shows.
-		const auto amount = Ui::FormatTonAmount(balance).wholeString
-			+ ((balance % Ui::kNanosInOne)
-				? GramMinorPart(balance)
-				: QString());
-		return (balance > 0)
-			? tr::lng_wallet_profile_balance_owns(
-				lt_count,
-				rpl::single(balance / float64(Ui::kNanosInOne))
-					| tr::to_count(),
-				lt_name,
-				rpl::single(name),
-				lt_amount,
-				rpl::single(amount))
-			: tr::lng_wallet_profile_balance_none(
-				lt_name,
-				rpl::single(name));
-	}) | rpl::flatten_latest();
+		std::move(amounts),
+		rpl::single(rpl::empty) | rpl::then(Lang::Updated())
+	) | rpl::map([](
+			const QString &name,
+			const std::pair<int64, int64> &amounts,
+			rpl::empty_value) {
+		const auto &[balance, stake] = amounts;
+		return PeerLabelText(name, balance, stake);
+	});
 }
 
 void PaintButtonOutline(QPainter &p, QRect button) {
@@ -1195,7 +1220,9 @@ void CardView::setupLabel() {
 		_user,
 		_data.value(
 		) | rpl::map([](const Data::WalletCard &card) {
-			return card.balance;
+			return std::make_pair(
+				card.balance,
+				card.stakedBalance.value_or(0));
 		}) | rpl::distinct_until_changed()
 	) | rpl::on_next([=](const QString &text) {
 		_labelText = text;
