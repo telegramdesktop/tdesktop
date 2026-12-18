@@ -2130,6 +2130,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_manage_peer_request_apply_disable_channel#other" = "Also disable **Approve New Subscribers** for **{count} existing invite links** in this channel?";
 "lng_manage_peer_request_apply_skip" = "Don't Apply";
 "lng_manage_peer_request_apply_confirm" = "Apply";
+"lng_manage_peer_make_private_title" = "Make Channel Private?";
+"lng_manage_peer_make_private_text" = "Your channel's public link {link} will be removed, and this username will become available to anyone. Continue?";
+"lng_manage_peer_make_private_hide_link" = "Your channel's public link {link} will be deactivated. Continue?";
 "lng_manage_peer_no_forwards_title" = "Content protection";
 "lng_manage_peer_no_forwards" = "Restrict saving content";
 "lng_manage_peer_no_forwards_about" = "Members won't be able to copy, save or forward content from this group.";

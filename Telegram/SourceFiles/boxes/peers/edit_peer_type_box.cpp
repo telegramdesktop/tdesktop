@@ -196,6 +196,7 @@ private:
 	void showUsernamePending();
 	void showUsernameEmpty();
 	[[nodiscard]] EditPeerTypeData collectData() const;
+	void continueSubmit(Fn<void(EditPeerTypeData)> done);
 	void requestInviteLinksCount(Fn<void(int)> done);
 	void confirmApplyToInviteLinks(
 		EditPeerTypeData data,
@@ -302,6 +303,39 @@ void Controller::submit(Fn<void(EditPeerTypeData)> done) {
 		}
 	}
 
+	const auto channel = _peer->asBroadcast();
+	if (!channel
+		|| !_dataSavedValue
+		|| _dataSavedValue->privacy != Privacy::HasUsername
+		|| privacy != Privacy::NoUsername
+		|| channel->username().isEmpty()) {
+		continueSubmit(std::move(done));
+		return;
+	}
+	const auto editable = channel->editableUsername();
+	const auto link = channel->session().createInternalLink(
+		editable.isEmpty() ? channel->username() : editable);
+	const auto proceed = crl::guard(this, [=] {
+		continueSubmit(done);
+	});
+	_show->showBox(Ui::MakeConfirmBox({
+		.text = (editable.isEmpty()
+			? tr::lng_manage_peer_make_private_hide_link
+			: tr::lng_manage_peer_make_private_text)(
+				tr::now,
+				lt_link,
+				tr::bold(link),
+				tr::marked),
+		.confirmed = [=](Fn<void()> close) {
+			close();
+			proceed();
+		},
+		.confirmText = tr::lng_continue(),
+		.title = tr::lng_manage_peer_make_private_title(),
+	}));
+}
+
+void Controller::continueSubmit(Fn<void(EditPeerTypeData)> done) {
 	const auto data = collectData();
 	if (!_dataSavedValue
 		|| !_peer->isChannel()
