@@ -137,6 +137,8 @@ private:
 
 	void mtpUpdateReceived(const MTPUpdates &updates);
 	void mtpNewSessionCreated();
+	void requestState();
+	void repeatStart();
 	void requestSimBindState();
 	void feedSimBindState(const MTPUpdates &updates);
 	void feedUpdateVector(
@@ -232,6 +234,9 @@ private:
 
 	rpl::variable<bool> _simRestricted = false;
 	mtpRequestId _simBindRequestId = 0;
+	bool _firstSimClear = true;
+	bool _stateRefused = false;
+	bool _repeatStartPending = false;
 
 	rpl::lifetime _lifetime;
 

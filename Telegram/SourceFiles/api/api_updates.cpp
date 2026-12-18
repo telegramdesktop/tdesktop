@@ -281,10 +281,7 @@ Updates::Updates(not_null<Main::Session*> session)
 		mtpNewSessionCreated();
 	}, _lifetime);
 
-	api().request(MTPupdates_GetState(
-	)).done([=](const MTPupdates_State &result) {
-		stateDone(result);
-	}).send();
+	requestState();
 
 	requestSimBindState();
 
@@ -555,7 +552,11 @@ void Updates::stateDone(const MTPupdates_State &state) {
 	_noUpdatesTimer.callOnce(kNoUpdatesTimeout);
 	_ptsWaiter.setRequesting(false);
 
-	session().api().requestDialogs();
+	if (_repeatStartPending && !simRestricted()) {
+		repeatStart();
+	} else {
+		session().api().requestDialogs();
+	}
 
 	// A dropped message would wait for a later gap or never be fetched again.
 	if (const auto dropped = base::take(_droppedBeforeState)) {
@@ -590,6 +591,9 @@ void Updates::differenceDone(const MTPupdates_Difference &result) {
 		_noUpdatesTimer.callOnce(kNoUpdatesTimeout);
 
 		_ptsWaiter.setRequesting(false);
+		if (_repeatStartPending && !simRestricted()) {
+			repeatStart();
+		}
 	} break;
 	case mtpc_updates_differenceSlice: {
 		const auto &d = result.c_updates_differenceSlice();
@@ -1002,6 +1006,44 @@ void Updates::mtpNewSessionCreated() {
 		).arg(_session->mtp().isTestMode() ? " TESTMODE" : ""));
 	getDifference();
 	requestSimBindState();
+}
+
+void Updates::requestState() {
+	const auto repeated = base::take(_stateRefused);
+	api().request(MTPupdates_GetState(
+	)).done([=](const MTPupdates_State &result) {
+		stateDone(result);
+	}).fail([=] {
+		_stateRefused = true;
+		if (!repeated && _repeatStartPending && !simRestricted()) {
+			repeatStart();
+		}
+	}).send();
+}
+
+void Updates::repeatStart() {
+	_repeatStartPending = requestingDifference();
+	if (_repeatStartPending) {
+		if (_stateRefused) {
+			requestState();
+		}
+		return;
+	}
+	api().requestDialogs();
+	api().retryPinnedDialogsIfRefused();
+	if (!session().data().chatsFilters().loaded()) {
+		session().data().chatsFilters().load();
+	}
+	const auto &settings = session().data().notifySettings();
+	for (const auto type : {
+		Data::DefaultNotify::User,
+		Data::DefaultNotify::Group,
+		Data::DefaultNotify::Broadcast,
+	}) {
+		if (!settings.defaultSettings(type).muteUntil().has_value()) {
+			api().requestNotifySettings(Data::DefaultNotifyToMTP(type));
+		}
+	}
 }
 
 void Updates::requestSimBindState() {
@@ -3202,8 +3244,16 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 
 	case mtpc_updateSimBindState: {
 		const auto &data = update.c_updateSimBindState();
+		const auto restricted = data.vstate().data().is_restricted();
 		api().request(base::take(_simBindRequestId)).cancel();
-		_simRestricted = data.vstate().data().is_restricted();
+		if (!restricted) {
+			const auto startedPaused = base::take(_firstSimClear)
+				&& _simRestricted.current();
+			if (startedPaused || _stateRefused || _repeatStartPending) {
+				repeatStart();
+			}
+		}
+		_simRestricted = restricted;
 	} break;
 
 	}

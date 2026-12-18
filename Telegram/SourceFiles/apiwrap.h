@@ -225,6 +225,7 @@ public:
 	void requestDialogs(Data::Folder *folder = nullptr);
 	void requestPinnedDialogs(Data::Folder *folder = nullptr);
 	void reloadPinnedDialogs(Data::Folder *folder = nullptr);
+	void retryPinnedDialogsIfRefused();
 	void requestMoreBlockedByDateDialogs();
 	void requestMoreDialogsIfNeeded();
 	rpl::producer<bool> dialogsLoadMayBlockByDate() const;
@@ -855,6 +856,7 @@ private:
 	rpl::variable<InitialDialogs> _initialDialogs = InitialDialogs::Waiting;
 	std::unique_ptr<DialogsLoadState> _dialogsLoadState;
 	TimeId _dialogsLoadTill = 0;
+	bool _pinnedDialogsRefused = false;
 	rpl::variable<bool> _dialogsLoadMayBlockByDate = false;
 	rpl::variable<bool> _dialogsLoadBlockedByDate = false;
 

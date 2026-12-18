@@ -1271,6 +1271,12 @@ void ApiWrap::reloadPinnedDialogs(Data::Folder *folder) {
 	});
 }
 
+void ApiWrap::retryPinnedDialogsIfRefused() {
+	if (base::take(_pinnedDialogsRefused)) {
+		reloadPinnedDialogs();
+	}
+}
+
 mtpRequestId ApiWrap::sendPinnedDialogsRequest(
 		Data::Folder *folder,
 		Fn<void()> finish) {
@@ -1298,7 +1304,12 @@ mtpRequestId ApiWrap::sendPinnedDialogsRequest(
 				_initialDialogs = InitialDialogs::Pinned;
 			}
 		});
-	}).fail([=] {
+	}).fail([=](const MTP::Error &error, mtpRequestId requestId) {
+		if (!folder
+			&& _dialogsLoadState
+			&& _dialogsLoadState->pinnedRequestId == requestId) {
+			_pinnedDialogsRefused = true;
+		}
 		finish();
 	}).send();
 }
