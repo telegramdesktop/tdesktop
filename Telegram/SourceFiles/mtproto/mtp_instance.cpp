@@ -1157,8 +1157,11 @@ void Instance::Private::unregisterRequest(mtpRequestId requestId) {
 				}
 			}
 			locker.unlock();
-			const auto parentRequest = getRequest(*parent);
-			QReadLocker requestLocker(&_requestMapLock);
+			QWriteLocker requestLocker(&_requestMapLock);
+			const auto parentIt = _requestMap.find(*parent);
+			const auto parentRequest = (parentIt == _requestMap.cend())
+				? SerializedRequest()
+				: parentIt->second;
 			for (const auto resendingId : reparented) {
 				const auto it = _requestMap.find(resendingId);
 				if (it != _requestMap.cend()) {
