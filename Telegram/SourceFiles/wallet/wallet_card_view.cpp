@@ -27,6 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_address.h"
 #include "wallet/wallet_card_flight.h"
 #include "wallet/wallet_card_look.h"
+#include "wallet/wallet_card_space.h"
 #include "wallet/wallet_card_stickers.h"
 #include "wallet/wallet_card_tint.h"
 #include "wallet/wallet_card_view_motion.h"
@@ -34,6 +35,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_fiat.h"
 #include "wallet/wallet_panel.h"
 #include "wallet/wallet_session.h"
+#include "wallet/wallet_staking.h"
 #include "wallet/wallet_user_addresses.h"
 #include "window/window_session_controller.h"
 
@@ -359,15 +361,51 @@ void PaintCardImage(
 	return ResolveCardLook(card.stickers, card.backgroundAddress);
 }
 
-void PaintRestingStickers(
+[[nodiscard]] rpl::producer<QString> StakedText(
+		const Data::WalletCard &card) {
+	const auto nanos = card.stakedBalance.value_or(0);
+	if (nanos <= 0) {
+		return rpl::single(QString());
+	}
+	return tr::lng_wallet_staking_staked(
+		lt_amount,
+		rpl::single(StakingGrams(nanos)));
+}
+
+void PaintCardOverlay(
 		QPainter &p,
 		not_null<CardStickers*> stickers,
-		QRect rest) {
+		QRect rest,
+		const QString &staked) {
 	const auto fold = ComputeCardFold(rest, 0.);
 	if (!fold.valid || fold.opacity <= 0.) {
 		return;
 	}
 	auto hq = PainterHighQualityEnabler(p);
+	if (!staked.isEmpty()) {
+		const auto &font = st::walletCardStakedFont;
+		const auto padding = st::walletCardStakedPadding;
+		const auto height = st::walletCardStakedHeight;
+		const auto badge = QRect(
+			rest.x() + st::walletCardContentLeft,
+			rest.y() + st::walletCardContentLeft,
+			font->width(staked) + 2 * padding,
+			height);
+		auto shape = QPainterPath();
+		shape.addRoundedRect(badge, height / 2., height / 2.);
+		p.fillPath(
+			shape,
+			anim::with_alpha(QColor(0, 0, 0), st::walletCardStakedBgOpacity));
+		p.setPen(st::activeButtonFg);
+		p.setFont(font);
+		p.drawText(
+			badge.x() + padding,
+			badge.y() + (height - font->height) / 2 + font->ascent,
+			staked);
+		shape.setFillRule(Qt::OddEvenFill);
+		shape.addRect(rest);
+		p.setClipPath(shape, Qt::IntersectClip);
+	}
 	stickers->paint(p, fold);
 }
 
@@ -1082,10 +1120,23 @@ void CardView::setupCard() {
 	) | rpl::on_next([=](QSize size) {
 		overlay->setGeometry(QRect(QPoint(), size));
 	}, overlay->lifetime());
+	const auto staked = overlay->lifetime().make_state<QString>();
+	const auto layout = ComputeCardTextLayout(
+		QSize(_card->naturalWidth(), st::walletCardHeight),
+		st::walletCardNameFont->monospace());
+	const auto stakedMax = layout.nameMax - 2 * st::walletCardStakedPadding;
+	_data.value(
+	) | rpl::map(
+		StakedText
+	) | rpl::flatten_latest(
+	) | rpl::on_next([=](const QString &text) {
+		*staked = st::walletCardStakedFont->elided(text, stakedMax);
+		overlay->update();
+	}, overlay->lifetime());
 	overlay->paintRequest(
 	) | rpl::on_next([=] {
 		auto p = QPainter(overlay);
-		PaintRestingStickers(p, _stickers.get(), overlay->rect());
+		PaintCardOverlay(p, _stickers.get(), overlay->rect(), *staked);
 	}, overlay->lifetime());
 }
 

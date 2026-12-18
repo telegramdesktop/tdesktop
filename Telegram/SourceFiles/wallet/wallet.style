@@ -128,6 +128,10 @@ walletCardViewSendIcon: IconEmoji {
 }
 walletCardViewDimDay: 0.07;
 walletCardViewDimNight: 0.25;
+walletCardStakedFont: font(11px semibold);
+walletCardStakedHeight: 16px;
+walletCardStakedPadding: 6px;
+walletCardStakedBgOpacity: 0.16;
 walletIslandMargin: margins(20px, 0px, 20px, 0px);
 walletHeaderBottomSkip: 12px;
 // Left 22px and the vertical 10/8 are settingsButtonNoIcon's own values, so

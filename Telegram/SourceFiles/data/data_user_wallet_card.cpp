@@ -100,6 +100,9 @@ WalletCard ParseWalletCard(
 		.address = qs(data.vaddress()),
 		.balance = int64(data.vbalance().v),
 	};
+	if (const auto staked = data.vstaked_balance()) {
+		result.stakedBalance = int64(staked->v);
+	}
 	auto complete = true;
 	if (const auto stickers = data.vstickers()) {
 		const auto &list = stickers->v;

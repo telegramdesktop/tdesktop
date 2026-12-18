@@ -32,6 +32,7 @@ struct WalletCardSticker {
 struct WalletCard {
 	QString address;
 	int64 balance = 0;
+	std::optional<int64> stakedBalance;
 	std::vector<WalletCardSticker> stickers;
 	QString backgroundAddress;
 	bool stickersComplete = true;
