@@ -30,8 +30,8 @@ struct Stores {
 
 void CheckExit() {
 	auto &stores = Registry();
-	if (stores.active.empty() && !stores.pending && stores.exit) {
-		crl::on_main(std::move(stores.exit));
+	if (!stores.pending && stores.exit) {
+		crl::on_main(std::exchange(stores.exit, {}));
 	}
 }
 
