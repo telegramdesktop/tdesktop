@@ -2,6 +2,7 @@
 
 #include "base/openssl_help.h"
 #include "base/unixtime.h"
+#include "core/application.h"
 #include "data/data_document.h"
 #include "data/data_photo.h"
 #include "data/data_secret_chat.h"
@@ -52,6 +53,17 @@ bool ExpiredItem(not_null<const HistoryItem*> item) {
 		secret->rawId());
 	return ExpiredAt(item->ttlDestroyAt(), base::unixtime::now())
 		|| (chat && chat->hidden(item->id.bare));
+}
+
+bool ThumbnailAllowed(not_null<DocumentData*> document) {
+	if (!document->isSecretFile()) {
+		return true;
+	}
+	const auto &chats = document->session().secretChats();
+	return document->mediaAccessible()
+		&& !Core::App().passcodeLocked()
+		&& (!chats.remoteFileId(document->id)
+			|| chats.fileAccessible(document->id));
 }
 
 Fn<bool()> ItemAccessGuard(HistoryItem *item) {

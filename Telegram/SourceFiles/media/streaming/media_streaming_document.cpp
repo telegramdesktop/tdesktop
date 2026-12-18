@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/streaming/media_streaming_instance.h"
 #include "media/streaming/media_streaming_loader.h"
 #include "media/streaming/media_streaming_reader.h"
+#include "secret_chats/secret_chats_file_access.h"
 #include "storage/file_download.h" // Storage::kMaxFileInMemory.
 
 #include "styles/style_widgets.h"
@@ -318,6 +319,7 @@ void Document::waitingChange(bool waiting) {
 void Document::validateGoodThumbnail() {
 	if (_info.video.cover.isNull()
 		|| !_document
+		|| !SecretChats::ThumbnailAllowed(_document)
 		|| _document->goodThumbnailChecked()) {
 		return;
 	}
@@ -325,11 +327,8 @@ void Document::validateGoodThumbnail() {
 	const auto document = _document;
 	const auto information = _info.video;
 	const auto key = document->goodThumbnailCacheKey();
-	const auto guard = base::make_weak(&document->session());
-	const auto got = [=](QByteArray value) {
-		if (!value.isEmpty()) {
-			return;
-		}
+	const auto guard = base::make_weak(document);
+	const auto generate = [=] {
 		const auto image = [&] {
 			auto result = information.cover;
 			if (information.rotation != 0) {
@@ -361,6 +360,9 @@ void Document::validateGoodThumbnail() {
 		crl::on_main(
 			guard,
 			[=] {
+			if (!SecretChats::ThumbnailAllowed(document)) {
+				return;
+			}
 			if (const auto active = document->activeMediaView()) {
 				active->setGoodThumbnail(image);
 			}
@@ -379,6 +381,16 @@ void Document::validateGoodThumbnail() {
 						Data::kImageCacheTag));
 			}
 		});
+	};
+	const auto got = [generate, secret = document->isSecretFile()](
+			QByteArray value) {
+		if (value.isEmpty()) {
+			if (secret) {
+				crl::async(generate);
+			} else {
+				generate();
+			}
+		}
 	};
 	if (const auto cache = document->owner().cacheFor(document, false)) {
 		cache->get(key, got);

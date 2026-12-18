@@ -337,6 +337,11 @@ Task<Data::MessagesSlice> Chat::materializeAround(
 		co_return {};
 	}
 	if (_materializing || session().data().itemNotificationDispatching()) {
+		for (const auto &id : _lastSlice.ids) {
+			if (!recordAccessible(id.msg)) {
+				co_return {};
+			}
+		}
 		co_return _lastSlice;
 	}
 	_materializing = true;

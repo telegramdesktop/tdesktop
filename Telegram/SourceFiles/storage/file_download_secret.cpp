@@ -197,7 +197,8 @@ auto SecretFileDownload::Writer::prepare(std::unique_ptr<Options> input)
 			return result;
 		}
 		_plain = true;
-		if (_file->write(result->bytes) != result->bytes.size()) {
+		if (_cancelled->load()
+			|| _file->write(result->bytes) != result->bytes.size()) {
 			result->error = Failure::FileWriteFailure;
 			return result;
 		}
@@ -264,10 +265,12 @@ bool SecretFileDownload::Writer::open(const QString &name) {
 	const auto mode = info.exists()
 		? QIODevice::ExistingOnly
 		: QIODevice::NewOnly;
-	if (!file->open(QIODevice::ReadWrite | mode)) {
+	if (_cancelled->load() || !file->open(QIODevice::ReadWrite | mode)) {
 		return false;
 	}
-	if (!Platform::File::IsUnmoved(*file) || !file->resize(0)) {
+	if (!Platform::File::IsUnmoved(*file)
+		|| _cancelled->load()
+		|| !file->resize(0)) {
 		if (mode == QIODevice::NewOnly) {
 			Platform::File::CloseAndRemoveIfUnmoved(*file);
 		}
@@ -302,7 +305,10 @@ bool SecretFileDownload::Writer::copyFile(
 		const auto wipe = gsl::finally([&] {
 			SecretChats::WipeAndClear(block);
 		});
-		if (block.size() != length || _file->write(block) != length) {
+		if (block.size() != length
+			|| _cancelled->load()
+			|| !Platform::File::IsUnmoved(*_file)
+			|| _file->write(block) != length) {
 			return false;
 		}
 		left -= length;

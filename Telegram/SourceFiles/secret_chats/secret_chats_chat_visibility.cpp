@@ -95,6 +95,7 @@ Fn<bool()> Chat::viewGuard() const {
 }
 
 void Chat::invalidateViews() {
+	_lastSlice = {};
 	++_viewRevision;
 	invalidateSearchCache();
 }

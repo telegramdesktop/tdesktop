@@ -21,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
 #include "media/clip/media_clip_reader.h"
+#include "secret_chats/secret_chats_file_access.h"
 #include "storage/file_download.h"
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/image/image_prepare.h"
@@ -205,7 +206,9 @@ Image *DocumentMedia::goodThumbnail() const {
 }
 
 void DocumentMedia::setGoodThumbnail(QImage thumbnail) {
-	if (!(_flags & Flag::GoodThumbnailWanted) || thumbnail.isNull()) {
+	if (!(_flags & Flag::GoodThumbnailWanted)
+		|| thumbnail.isNull()
+		|| !SecretChats::ThumbnailAllowed(_owner)) {
 		return;
 	}
 	_goodThumbnail = std::make_unique<Image>(std::move(thumbnail));
@@ -441,6 +444,7 @@ void DocumentMedia::setBytes(const QByteArray &bytes) {
 }
 
 void DocumentMedia::wipeBytes() {
+	_goodThumbnail.reset();
 	if (!_bytes.isEmpty() && _bytes.isDetached()) {
 		OPENSSL_cleanse(_bytes.data(), _bytes.size());
 	}
@@ -575,6 +579,10 @@ void DocumentMedia::GenerateGoodThumbnail(
 		crl::on_main(
 			guard,
 			[=] {
+			if (!SecretChats::ThumbnailAllowed(document)) {
+				document->setGoodThumbnailChecked(false);
+				return;
+			}
 			document->setGoodThumbnailChecked(true);
 			if (const auto active = document->activeMediaView()) {
 				active->setGoodThumbnail(result);
@@ -602,7 +610,8 @@ void DocumentMedia::CheckGoodThumbnail(not_null<DocumentData*> document) {
 
 void DocumentMedia::ReadOrGenerateThumbnail(
 		not_null<DocumentData*> document) {
-	if (document->goodThumbnailGenerating()
+	if (!SecretChats::ThumbnailAllowed(document)
+		|| document->goodThumbnailGenerating()
 		|| document->goodThumbnailNoData()
 		|| !MayHaveGoodThumbnail(document)) {
 		return;
@@ -614,13 +623,23 @@ void DocumentMedia::ReadOrGenerateThumbnail(
 	const auto got = [=](QByteArray value) {
 		if (value.isEmpty()) {
 			crl::on_main(guard, [=] {
-				const auto bytes = active ? active->bytes() : QByteArray();
-				GenerateGoodThumbnail(document, bytes);
+				if (SecretChats::ThumbnailAllowed(document)) {
+					const auto bytes = active
+						? active->bytes()
+						: QByteArray();
+					GenerateGoodThumbnail(document, bytes);
+				} else {
+					document->setGoodThumbnailChecked(false);
+				}
 			});
 		} else if (active) {
 			crl::async([=] {
 				auto image = Images::Read({ .content = value }).image;
 				crl::on_main(guard, [=, image = std::move(image)]() mutable {
+					if (!SecretChats::ThumbnailAllowed(document)) {
+						document->setGoodThumbnailChecked(false);
+						return;
+					}
 					document->setGoodThumbnailChecked(true);
 					if (const auto active = document->activeMediaView()) {
 						active->setGoodThumbnail(std::move(image));
@@ -629,7 +648,8 @@ void DocumentMedia::ReadOrGenerateThumbnail(
 			});
 		} else {
 			crl::on_main(guard, [=] {
-				document->setGoodThumbnailChecked(true);
+				document->setGoodThumbnailChecked(
+					SecretChats::ThumbnailAllowed(document));
 			});
 		}
 	};

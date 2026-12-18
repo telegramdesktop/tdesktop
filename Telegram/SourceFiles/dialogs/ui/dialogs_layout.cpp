@@ -32,6 +32,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_unread_things.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "secret_chats/secret_chats_file_access.h"
 #include "storage/localstorage.h"
 #include "support/support_helper.h"
 #include "ui/text/text_options.h"
@@ -1206,9 +1207,12 @@ void RowPainter::Paint(
 		: entry->chatListBadgesState();
 	entry->chatListPreloadData(); // Allow chat list message resolve.
 	const auto canonicalItem = entry->chatListMessage();
-	const auto item = history
+	const auto preview = history
 		? history->chatListPreviewMessage()
 		: canonicalItem;
+	const auto item = (preview && SecretChats::ExpiredItem(preview))
+		? nullptr
+		: preview;
 	auto voiceDate = TimeId();
 	const auto cloudDraft = [&]() -> const Data::Draft* {
 		if (!thread) {
@@ -1417,6 +1421,9 @@ void RowPainter::Paint(
 			texttop,
 			availableWidth,
 			st::dialogsTextFont->height);
+		if (SecretChats::ExpiredItem(item)) {
+			return;
+		}
 		auto &view = row->itemView();
 		if (!view.prepared(item, nullptr, nullptr)) {
 			view.prepare(
