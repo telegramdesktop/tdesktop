@@ -179,6 +179,15 @@ void Histories::unloadAll() {
 	}
 }
 
+void Histories::unloadIdle() {
+	for (const auto &[peerId, history] : _map) {
+		if (!history->blocks.empty()
+			&& history->clientSideMessages().empty()) {
+			history->clear(History::ClearType::Unload);
+		}
+	}
+}
+
 void Histories::clearAll() {
 	_map.clear();
 }

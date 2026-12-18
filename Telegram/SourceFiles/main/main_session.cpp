@@ -35,6 +35,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/stickers/data_stickers.h"
 #include "data/data_changes.h"
 #include "data/data_download_manager.h"
+#include "data/data_histories.h"
 #include "data/data_session.h"
 #include "data/data_stories.h"
 #include "data/data_story_drafts.h"
@@ -76,6 +77,7 @@ namespace Main {
 namespace {
 
 constexpr auto kTmpPasswordReserveTime = TimeId(10);
+constexpr auto kIdleUnloadTimeout = 300 * crl::time(1000);
 
 [[nodiscard]] QString ValidatedInternalLinksDomain(
 		not_null<const Session*> session) {
@@ -187,7 +189,8 @@ Session::Session(
 , _cachedReactionIconFactory(std::make_unique<ReactionIconFactory>())
 , _supportHelper(Support::Helper::Create(this))
 , _fastButtonsBots(std::make_unique<Support::FastButtonsBots>(this))
-, _saveSettingsTimer([=] { saveSettings(); }) {
+, _saveSettingsTimer([=] { saveSettings(); })
+, _idleUnloadTimer([=] { unloadIdleData(); }) {
 	Expects(_settings != nullptr);
 
 	_api->requestTermsUpdate();
@@ -545,10 +548,24 @@ rpl::producer<FreezeInfo> Session::frozenValue() const {
 	return _frozen.value();
 }
 
+void Session::unloadIdleData() {
+	if (!_windows.empty()) {
+		return;
+	} else if (uploadsInProgress()) {
+		_idleUnloadTimer.callOnce(kIdleUnloadTimeout);
+		return;
+	}
+	_data->histories().unloadIdle();
+}
+
 void Session::addWindow(not_null<Window::SessionController*> controller) {
+	_idleUnloadTimer.cancel();
 	_windows.emplace(controller);
 	controller->lifetime().add([=] {
 		_windows.remove(controller);
+		if (_windows.empty()) {
+			_idleUnloadTimer.callOnce(kIdleUnloadTimeout);
+		}
 	});
 	updates().addActiveChat(controller->activeChatChanges(
 	) | rpl::map([=](Dialogs::Key chat) {
