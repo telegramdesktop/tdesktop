@@ -425,7 +425,7 @@ void FiltersMenu::refresh() {
 	if (Ui::ScreenReaderModeActive()) {
 		auto i = focusedId ? _filters.find(*focusedId) : end(_filters);
 		if (i == end(_filters)) {
-			i = _filters.find(_activeFilterId);
+			i = _filters.find(_session->activeChatsFilterCurrent());
 		}
 		if (i != end(_filters)) {
 			setListTabStop(i->second.get());
