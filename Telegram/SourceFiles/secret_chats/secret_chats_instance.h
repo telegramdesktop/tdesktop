@@ -222,6 +222,7 @@ public:
 	}
 
 private:
+	void unregisterFileSecret(uint64 fileId);
 	void evictFileSecret(uint64 fileId) const;
 
 	void start();
@@ -311,6 +312,7 @@ private:
 	base::flat_set<SecretChatId> _replayingDeferred;
 	base::flat_set<SecretChatId> _replayDeferredAgain;
 	std::optional<SecretChatId> _deferredReplayAfter;
+	base::flat_map<SecretChatId, int64> _deferredReplayCursor;
 	int _replayPassDepth = 0;
 	int _replayPassBudget = 0;
 	base::Timer _qtsGapTimer;

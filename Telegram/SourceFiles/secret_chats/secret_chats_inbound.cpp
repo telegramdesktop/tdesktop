@@ -272,7 +272,8 @@ bool Instance::applyDifferenceDiscard(SecretChatId id, bool revoke) {
 	auto &local = _session->local();
 	const auto chat = loadStoredChat(id);
 	if (!chat) {
-		return !local.hasStoredSecretChat(id);
+		return !local.hasStoredSecretChat(id)
+			|| !local.retryableSecretChatReadError();
 	}
 	if (chat->state().state == State::Ready) {
 		if (!_replayingDeferred.insert(id).second) {
@@ -286,15 +287,21 @@ bool Instance::applyDifferenceDiscard(SecretChatId id, bool revoke) {
 		auto delivered = std::vector<std::pair<int64, uint64>>();
 		auto deferred = false;
 		auto initialSeq = chat->state().inSeqNo;
-		while (chat->state().state == State::Ready) {
+		auto budget = kReplayPassBudget;
+		while (chat->state().state == State::Ready && budget > 0) {
+			const auto limit = std::min(budget, kDeferredReplayBatch);
 			const auto rows = local.deferredSecretMessages(
 				id,
-				kDeferredReplayBatch,
+				limit,
 				afterId);
 			if (!rows) {
 				return false;
 			}
 			for (const auto &row : *rows) {
+				if (budget <= 0) {
+					break;
+				}
+				--budget;
 				const auto message = ParseDeferredMessage(id, row.value);
 				if (!message) {
 					LOG(("SecretChats Error: invalid deferred message "
@@ -316,12 +323,13 @@ bool Instance::applyDifferenceDiscard(SecretChatId id, bool revoke) {
 					deferred = true;
 				}
 			}
-			if (rows->size() == kDeferredReplayBatch) {
+			if (rows->size() == limit && budget > 0) {
 				afterId = rows->back().id;
 				continue;
 			}
 			if (!deferred
 				|| delivered.empty()
+				|| budget <= 0
 				|| (initialSeq == chat->state().inSeqNo
 					&& !_replayDeferredAgain.contains(id))) {
 				break;
@@ -341,6 +349,7 @@ bool Instance::applyDifferenceDiscard(SecretChatId id, bool revoke) {
 	}
 	_deferredInboundRetry.remove(id);
 	_unknownKeyRetry.remove(id);
+	_deferredReplayCursor.remove(id);
 	return true;
 }
 
@@ -573,18 +582,7 @@ void Instance::replayDeferredInbound(
 	if (!local.hasStoredSecretChat(id)) {
 		_deferredInboundRetry.remove(id);
 		_unknownKeyRetry.remove(id);
-		return;
-	}
-	const auto limit = budget < kDeferredReplayBatch
-		? budget
-		: kDeferredReplayBatch;
-	const auto rows = local.deferredSecretMessages(id, limit);
-	if (!rows) {
-		scheduleDeferredInboundReplay(id);
-		return;
-	} else if (rows->empty()) {
-		_deferredInboundRetry.remove(id);
-		_unknownKeyRetry.remove(id);
+		_deferredReplayCursor.remove(id);
 		return;
 	}
 	const auto chat = loadStoredChat(id);
@@ -595,6 +593,7 @@ void Instance::replayDeferredInbound(
 		if (local.clearDeferredSecretMessages(id)) {
 			_deferredInboundRetry.remove(id);
 			_unknownKeyRetry.remove(id);
+			_deferredReplayCursor.remove(id);
 			advanced = true;
 		} else {
 			scheduleDeferredInboundReplay(id);
@@ -603,58 +602,101 @@ void Instance::replayDeferredInbound(
 	} else if (chat->state().state != State::Ready) {
 		_deferredInboundRetry.remove(id);
 		_unknownKeyRetry.remove(id);
+		_deferredReplayCursor.remove(id);
 		return;
 	}
-	scheduleDeferredInboundReplay(id);
-	auto delivered = std::vector<std::pair<int64, uint64>>();
-	const auto flushDelivered = [&] {
-		if (delivered.empty()) {
-			return true;
-		} else if (!local.removeDeferredSecretMessages(id, delivered)) {
-			return false;
-		}
-		advanced = true;
-		return true;
-	};
+	const auto cursorIt = _deferredReplayCursor.find(id);
+	auto afterId = (cursorIt != end(_deferredReplayCursor))
+		? cursorIt->second
+		: int64(0);
 	auto keptUnknownKey = false;
 	auto keptDeferred = false;
-	for (const auto &row : *rows) {
-		const auto parsed = ParseDeferredMessage(id, row.value);
-		if (!parsed) {
-			LOG(("SecretChats Error: invalid deferred message in chat %1."
-				).arg(id.bare));
-			flushDelivered();
+	auto reachedEnd = false;
+	auto anyDelivered = false;
+	while (budget > 0 && chat->state().state == State::Ready) {
+		const auto limit = std::min(budget, kDeferredReplayBatch);
+		const auto rows = local.deferredSecretMessages(id, limit, afterId);
+		if (!rows) {
+			scheduleDeferredInboundReplay(id);
+			return;
+		} else if (rows->empty()) {
+			if (afterId > 0) {
+				_deferredReplayCursor.remove(id);
+				afterId = 0;
+				continue;
+			}
+			_deferredInboundRetry.remove(id);
+			_unknownKeyRetry.remove(id);
+			_deferredReplayCursor.remove(id);
 			return;
 		}
-		const auto &message = *parsed;
-		if (budget <= 0) {
+		scheduleDeferredInboundReplay(id);
+		auto delivered = std::vector<std::pair<int64, uint64>>();
+		const auto flushDelivered = [&] {
+			if (delivered.empty()) {
+				return true;
+			} else if (!local.removeDeferredSecretMessages(id, delivered)) {
+				return false;
+			}
+			advanced = true;
+			anyDelivered = true;
+			return true;
+		};
+		for (const auto &row : *rows) {
+			const auto parsed = ParseDeferredMessage(id, row.value);
+			if (!parsed) {
+				LOG(("SecretChats Error: invalid deferred message in "
+					"chat %1.")
+					.arg(id.bare));
+				flushDelivered();
+				return;
+			}
+			const auto &message = *parsed;
+			if (budget <= 0) {
+				break;
+			}
+			--budget;
+			const auto random = message.match([](const auto &data) {
+				return data.vrandom_id().v; });
+			const auto admission = DeliverEncrypted(chat, message);
+			if (admission == InboundAdmission::Defer) {
+				keptDeferred = true;
+				continue;
+			} else if (admission == InboundAdmission::UnknownKey) {
+				keptUnknownKey = true;
+				continue;
+			} else if (admission != InboundAdmission::Accepted) {
+				flushDelivered();
+				return;
+			}
+			delivered.push_back({ row.id, random });
+		}
+		if (!flushDelivered()) {
+			return;
+		}
+		if (!delivered.empty()) {
+			_deferredReplayCursor.remove(id);
+			afterId = 0;
+			if (rows->size() < limit) {
+				reachedEnd = !keptDeferred && !keptUnknownKey;
+				break;
+			}
+			continue;
+		}
+		if (rows->size() < limit) {
+			_deferredReplayCursor.remove(id);
+			reachedEnd = true;
 			break;
 		}
-		--budget;
-		const auto random = message.match([](const auto &data) {
-			return data.vrandom_id().v; });
-		const auto admission = DeliverEncrypted(chat, message);
-		if (admission == InboundAdmission::Defer) {
-			keptDeferred = true;
-			continue;
-		} else if (admission == InboundAdmission::UnknownKey) {
-			keptUnknownKey = true;
-			continue;
-		} else if (admission != InboundAdmission::Accepted) {
-			flushDelivered();
-			return;
-		}
-		delivered.push_back({ row.id, random });
-	}
-	if (!flushDelivered()) {
-		return;
+		afterId = rows->back().id;
+		_deferredReplayCursor[id] = afterId;
 	}
 	if (keptDeferred) {
 		scheduleDeferredInboundReplay(id);
 	} else if (keptUnknownKey) {
 		_deferredInboundRetry.remove(id);
 		scheduleUnknownKeyReplay(id);
-	} else if (rows->size() < limit) {
+	} else if (reachedEnd && !anyDelivered) {
 		_deferredInboundRetry.remove(id);
 		_unknownKeyRetry.remove(id);
 	}
