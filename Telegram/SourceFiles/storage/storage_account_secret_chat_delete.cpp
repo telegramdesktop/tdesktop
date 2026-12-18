@@ -486,7 +486,7 @@ DeletionResult Account::beginSecretChatDeletion(
 	const auto db = secretChatDatabase();
 	const auto kind = details::SecretChatDatabase::Collection::Account;
 	if (!db
-		|| !_secretChatsMap.contains(id)
+		|| !currentSecretChatExists(id)
 		|| !db->transaction(
 			[&] {
 		auto existing = db->get(id.bare, kind, 0);

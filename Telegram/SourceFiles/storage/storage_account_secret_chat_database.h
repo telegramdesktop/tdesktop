@@ -1,13 +1,12 @@
 #pragma once
 
-#include "base/basic_types.h"
-
-#include <QtCore/QByteArray>
+#include "data/data_peer_id.h"
 
 namespace Storage {
 
-struct SecretChatStorage {
-	quint64 mediaCache = 0;
+struct SecretChatChanges {
+	std::optional<int32> qts;
+	std::vector<SecretChatId> created;
 };
 
 } // namespace Storage

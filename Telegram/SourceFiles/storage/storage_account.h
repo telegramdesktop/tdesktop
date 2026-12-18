@@ -546,6 +546,8 @@ private:
 	void writeTrustedPeers();
 
 	bool readSecretChats();
+	[[nodiscard]] bool currentSecretChatExists(SecretChatId id) const;
+	[[nodiscard]] int32 currentSecretChatsQts() const;
 	[[nodiscard]] bool writeSecretChatsIndex(int32 qts);
 	[[nodiscard]] details::SecretChatDatabase *secretChatDatabase();
 	[[nodiscard]] std::vector<int64> deniedSecretChatHeadIds(
@@ -590,7 +592,11 @@ private:
 	base::flat_map<PeerId, FileKey> _botStoragesMap;
 	base::flat_map<PeerId, bool> _botStoragesNotReadMap;
 
-	using SecretChatStorage = Storage::SecretChatStorage;
+	using SecretChatChanges = Storage::SecretChatChanges;
+	SecretChatChanges *_secretChatChanges = nullptr;
+	struct SecretChatStorage {
+		FileKey mediaCache = 0;
+	};
 	SecretChatDeletionState _secretChatDeletions;
 	struct SecretChatPendingHidden {
 		std::vector<details::DeletionToken> tokens;

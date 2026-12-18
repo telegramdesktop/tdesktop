@@ -145,7 +145,22 @@ bool Account::secretChatTransaction(
 		}
 		return false;
 	}
-	return db->transaction(operation, retryable);
+	if (_secretChatChanges) {
+		return db->transaction(operation, retryable);
+	}
+	auto changes = SecretChatChanges();
+	_secretChatChanges = &changes;
+	const auto reset = gsl::finally([&] { _secretChatChanges = nullptr; });
+	if (!db->transaction(operation, retryable)) {
+		return false;
+	}
+	for (const auto id : changes.created) {
+		_secretChatsMap.try_emplace(id);
+	}
+	if (changes.qts) {
+		_secretChatsQts = *changes.qts;
+	}
+	return true;
 }
 
 bool Account::writeSecretChatSession(
@@ -166,7 +181,11 @@ bool Account::writeSecretChatSession(
 	})) {
 		return false;
 	}
-	_secretChatsMap.try_emplace(id);
+	if (!_secretChatChanges) {
+		_secretChatsMap.try_emplace(id);
+	} else if (!currentSecretChatExists(id)) {
+		_secretChatChanges->created.push_back(id);
+	}
 	return true;
 }
 
@@ -189,12 +208,16 @@ bool Account::writeSecretChatsIndex(int32 qts) {
 	for (const auto &[raw, history] : _secretChatsTombstones) {
 		stream << qint32(raw) << history;
 	}
-	return stream.status() == QDataStream::Ok
-		&& db->put(
-		0,
-		Collection::Account,
-		1,
-		bytes);
+	if (stream.status() != QDataStream::Ok
+		|| !db->put(0, Collection::Account, 1, bytes)) {
+		return false;
+	}
+	if (_secretChatChanges) {
+		_secretChatChanges->qts = qts;
+	} else {
+		_secretChatsQts = qts;
+	}
+	return true;
 }
 
 bool Account::commitSecretChatInbound(
@@ -203,23 +226,25 @@ bool Account::commitSecretChatInbound(
 	if (!qts) {
 		return secretChatTransaction(write);
 	}
-	if (!secretChatTransaction([&] {
+	return secretChatTransaction([&] {
 		return write() && writeSecretChatsIndex(*qts);
-	})) {
-		return false;
-	}
-	_secretChatsQts = *qts;
-	return true;
+	});
+}
+
+int32 Account::currentSecretChatsQts() const {
+	return (_secretChatChanges && _secretChatChanges->qts)
+		? *_secretChatChanges->qts
+		: _secretChatsQts;
 }
 
 bool Account::writeSecretChatsQts(int32 qts) {
-	if (qts != _secretChatsQts) {
-		if (!writeSecretChatsIndex(qts)) {
-			return false;
-		}
-		_secretChatsQts = qts;
-	}
-	return true;
+	return (qts == currentSecretChatsQts()) || writeSecretChatsIndex(qts);
+}
+
+bool Account::currentSecretChatExists(SecretChatId id) const {
+	return hasStoredSecretChat(id)
+		|| (_secretChatChanges
+			&& ranges::contains(_secretChatChanges->created, id));
 }
 
 bool Account::hasStoredSecretChat(SecretChatId id) const {
@@ -233,7 +258,7 @@ bool Account::enqueueDeferredSecretMessages(
 	if (!db || _secretChatsIndexUnreadable) {
 		return false;
 	}
-	if (!db->transaction([&] {
+	return secretChatTransaction([&] {
 		for (const auto &message : messages) {
 			if (!db->enqueueDeferredInbound(
 					message.chatId.bare,
@@ -243,13 +268,7 @@ bool Account::enqueueDeferredSecretMessages(
 			}
 		}
 		return !qts || writeSecretChatsIndex(*qts);
-	})) {
-		return false;
-	}
-	if (qts) {
-		_secretChatsQts = *qts;
-	}
-	return true;
+	});
 }
 
 auto Account::deferredSecretMessages(

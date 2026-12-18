@@ -3795,6 +3795,9 @@ bool Account::removeSecretChat(SecretChatId id, std::optional<bool> revoke) {
 	const auto peer = peerFromSecretChat(id);
 	(void)clearDraftFile(peer, DraftPart::Text);
 	(void)clearDraftFile(peer, DraftPart::Cursor);
+	if (_secretChatChanges) {
+		std::erase(_secretChatChanges->created, id);
+	}
 	_secretChatsMap.remove(id);
 	_secretChatPendingHidden.remove(id);
 	_draftsNotReadMap.remove(peer);
@@ -3804,7 +3807,7 @@ bool Account::removeSecretChat(SecretChatId id, std::optional<bool> revoke) {
 bool Account::addSecretChatTombstone(int32 rawId, bool deleteHistory) {
 	const auto previous = _secretChatsTombstones;
 	_secretChatsTombstones[rawId] = deleteHistory;
-	if (writeSecretChatsIndex(_secretChatsQts)) {
+	if (writeSecretChatsIndex(currentSecretChatsQts())) {
 		return true;
 	}
 	_secretChatsTombstones = previous;
@@ -3813,14 +3816,14 @@ bool Account::addSecretChatTombstone(int32 rawId, bool deleteHistory) {
 
 void Account::removeSecretChatTombstone(int32 rawId) {
 	if (_secretChatsTombstones.remove(rawId)) {
-		(void)writeSecretChatsIndex(_secretChatsQts);
+		(void)writeSecretChatsIndex(currentSecretChatsQts());
 	}
 }
 
 void Account::setSecretChatsDhVerified(const QByteArray &hash) {
 	if (_secretChatsDhVerified != hash) {
 		_secretChatsDhVerified = hash;
-		(void)writeSecretChatsIndex(_secretChatsQts);
+		(void)writeSecretChatsIndex(currentSecretChatsQts());
 	}
 }
 

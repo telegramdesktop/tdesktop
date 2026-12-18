@@ -275,7 +275,7 @@ auto Account::writeSecretChatHistoryPayload(
 -> std::optional<details::SecretChatLogLocation> {
 	const auto db = secretChatDatabase();
 	if (!db
-		|| !_secretChatsMap.contains(id)
+		|| !currentSecretChatExists(id)
 		|| secretChatRecordDenied(
 		id,
 		msgId)) {
@@ -469,7 +469,7 @@ bool Account::writeSecretChatOutbox(
 	SecretChatId id,
 	const details::SecretChatLogOp &op) {
 	const auto db = secretChatDatabase();
-	if (!db || !_secretChatsMap.contains(id)) {
+	if (!db || !currentSecretChatExists(id)) {
 		return false;
 	}
 	using Type = details::SecretChatLogOp::Type;
