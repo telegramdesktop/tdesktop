@@ -242,17 +242,28 @@ std::optional<int> Store::countSecretChatHeads(
 	if (!db || !loadSecretChatDeletions()) {
 		return std::nullopt;
 	}
+	const auto denied = deniedSecretChatHeadIds(id, query.first, query.last);
+	if (!denied.empty() && !query.messageIds.empty()) {
+		std::erase_if(query.messageIds, [&](qint64 msgId) {
+			return ranges::binary_search(denied, msgId);
+		});
+		if (query.messageIds.empty()) {
+			return 0;
+		}
+		return db->historyHeadCount(id.bare, query);
+	}
 	auto count = db->historyHeadCount(id.bare, query);
 	if (!count) {
 		return std::nullopt;
 	}
-	for (const auto denied : deniedSecretChatHeadIds(
-			id,
-			query.first,
-			query.last)) {
-		query.first = query.last = denied;
+	constexpr auto kBatch = size_t(256);
+	auto left = std::span(denied);
+	while (!left.empty()) {
+		const auto page = left.first(std::min(left.size(), kBatch));
+		left = left.subspan(page.size());
+		query.messageIds.assign(page.begin(), page.end());
 		const auto hidden = db->historyHeadCount(id.bare, query);
-		if (!hidden) {
+		if (!hidden || *hidden > *count) {
 			return std::nullopt;
 		}
 		*count -= *hidden;

@@ -84,6 +84,14 @@ void HeadField(
 		bool count) {
 	auto sql = QByteArray(count ? "SELECT count(*)" : "SELECT id,value");
 	const auto filter = query.filter;
+	const auto randomCount = (filter == Filter::RandomId)
+		? query.randomIds.size()
+		: size_t(0);
+	if (randomCount > kHeadPageLimit
+		|| query.messageIds.size() > kHeadPageLimit) {
+		return Statement(nullptr, &tdesktop_sqlite3_finalize);
+	}
+	const auto firstMessage = 7 + int(randomCount);
 	sql += " FROM records INDEXED BY ";
 	sql += IndexFor(filter);
 	sql += " WHERE chat=?1 AND kind=3 AND id BETWEEN ?2 AND ?3";
@@ -119,14 +127,10 @@ void HeadField(
 		break;
 	}
 	if (!query.messageIds.empty()) {
-		if (filter != Filter::All
-			|| query.messageIds.size() > kHeadPageLimit) {
-			return Statement(nullptr, &tdesktop_sqlite3_finalize);
-		}
 		sql += " AND id IN (";
 		for (auto i = 0; i != int(query.messageIds.size()); ++i) {
 			sql += i ? ",?" : "?";
-			sql += QByteArray::number(7 + i);
+			sql += QByteArray::number(firstMessage + i);
 		}
 		sql += ')';
 	}
@@ -162,7 +166,7 @@ void HeadField(
 		result.reset();
 	}
 	if (result) {
-		auto index = 7;
+		auto index = firstMessage;
 		for (const auto id : query.messageIds) {
 			if (!bind(index++, id)) {
 				result.reset();
