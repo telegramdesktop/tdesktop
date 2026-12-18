@@ -275,6 +275,9 @@ public:
 	QString accessibilityChildSubItemDescription(
 		int row,
 		int column) const override;
+	QString accessibilityChildSubItemIdentifier(
+		int row,
+		int column) const override;
 	bool accessibilityChildSupportsActions(int index) const override;
 	quintptr accessibilityChildIdentity(int index) const override;
 	int accessibilityChildIndexByIdentity(quintptr identity) const override;
@@ -548,6 +551,9 @@ private:
 	Row *shownRowByKey(Key key);
 	[[nodiscard]] const std::vector<SubItem> &activeSubItems(
 		not_null<const Row*> row) const;
+	[[nodiscard]] std::optional<SubItem> accessibilitySubItemAt(
+		int row,
+		int column) const;
 	enum class AccessibilityCohort {
 		Hashtag,
 		Filtered,

@@ -6859,18 +6859,31 @@ QAccessible::Role HistoryInner::accessibilityChildSubItemRole() const {
 	return QAccessible::Cell;
 }
 
-QString HistoryInner::accessibilityChildSubItemDescription(
-		int row,
-		int column) const {
+auto HistoryInner::accessibilitySubItemAt(int row, int column) const
+-> std::optional<HistoryView::MessageSubItem> {
 	const auto barIndex = accessibilityUnreadBarIndex();
 	if (barIndex >= 0 && row == barIndex) {
-		return {};
+		return std::nullopt;
 	}
 	const auto &active = computeActiveColumns(row);
 	if (column < 0 || column >= int(active.size())) {
-		return {};
+		return std::nullopt;
 	}
-	return HistoryView::MessageSubItemLabel(active[column]);
+	return active[column];
+}
+
+QString HistoryInner::accessibilityChildSubItemDescription(
+		int row,
+		int column) const {
+	const auto item = accessibilitySubItemAt(row, column);
+	return item ? HistoryView::MessageSubItemLabel(*item) : QString();
+}
+
+QString HistoryInner::accessibilityChildSubItemIdentifier(
+		int row,
+		int column) const {
+	const auto item = accessibilitySubItemAt(row, column);
+	return item ? HistoryView::MessageSubItemIdentifier(*item) : QString();
 }
 
 QString HistoryInner::accessibilityChildSubItemName(

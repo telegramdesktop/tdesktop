@@ -100,6 +100,9 @@ public:
 	QString accessibilityChildSubItemDescription(
 		int row,
 		int column) const override;
+	QString accessibilityChildSubItemIdentifier(
+		int row,
+		int column) const override;
 	bool accessibilityChildSupportsActions(int index) const override;
 	quintptr accessibilityChildIdentity(int index) const override;
 	int accessibilityChildIndexByIdentity(quintptr identity) const override;
@@ -1104,6 +1107,17 @@ QString Rows::accessibilityChildSubItemDescription(
 		return tr::lng_sr_languages_column_native(tr::now);
 	} else if (column == 1) {
 		return tr::lng_sr_languages_column_name(tr::now);
+	}
+	return {};
+}
+
+QString Rows::accessibilityChildSubItemIdentifier(
+		int row,
+		int column) const {
+	if (column == 0) {
+		return u"native_name"_q;
+	} else if (column == 1) {
+		return u"name"_q;
 	}
 	return {};
 }
