@@ -1,5 +1,7 @@
 #include "storage/storage_secret_chat_queue.h"
 
+#include "secret_chats/secret_chats_encryption.h"
+
 #include <list>
 
 namespace Storage {
@@ -113,6 +115,34 @@ void SecretChatQueue::Yield::await_suspend(std::coroutine_handle<> next) {
 	Expects(job.active && !job.next);
 	job.next = next;
 	state.yielding = true;
+}
+
+void SecretChatQueue::wipe(std::optional<QByteArray> &data) {
+	if (data) {
+		SecretChats::WipeAndClear(*data);
+	}
+}
+
+void SecretChatQueue::wipe(std::optional<std::vector<QByteArray>> &data) {
+	if (data) {
+		for (auto &row : *data) {
+			SecretChats::WipeAndClear(row);
+		}
+	}
+}
+
+void SecretChatQueue::wipe(
+		std::optional<std::pair<QByteArray, QByteArray>> &session) {
+	if (session) {
+		SecretChats::WipeAndClear(session->first);
+		SecretChats::WipeAndClear(session->second);
+	}
+}
+
+void SecretChatQueue::wipe(std::pair<bool, std::vector<QByteArray>> &rows) {
+	for (auto &row : rows.second) {
+		SecretChats::WipeAndClear(row);
+	}
 }
 
 } // namespace Storage

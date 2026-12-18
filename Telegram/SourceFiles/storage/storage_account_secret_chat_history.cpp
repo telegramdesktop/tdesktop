@@ -272,9 +272,12 @@ bool Store::writeSecretChatHead(
 auto Store::writeSecretChatHistoryPayload(
 		SecretChatId id,
 		int64 msgId,
-		const QByteArray &payload,
+		QByteArray payload,
 		bool update)
 -> std::optional<details::SecretChatLogLocation> {
+	const auto wipe = gsl::finally([&] {
+		SecretChats::WipeAndClear(payload);
+	});
 	const auto db = secretChatDatabase();
 	if (!db
 		|| !currentSecretChatExists(id)
@@ -284,7 +287,7 @@ auto Store::writeSecretChatHistoryPayload(
 		return std::nullopt;
 	}
 	auto sealed = QByteArray();
-	const auto saved = db->transaction(
+	const auto saved = secretChatTransaction(
 		[&] {
 		if (_secretChatsMap[id].key.isEmpty()) {
 			backupIndex();
@@ -416,7 +419,10 @@ bool Store::clearSecretChatHistory(SecretChatId id) {
 bool Store::indexSecretChatMessage(
 		SecretChatId id,
 		int64 msgId,
-		const QString &folded) {
+		QString folded) {
+	const auto wipe = gsl::finally([&] {
+		SecretChats::WipeAndClear(folded);
+	});
 	const auto db = secretChatDatabase();
 	return db
 		&& !secretChatRecordDenied(id, msgId)
@@ -485,7 +491,10 @@ void Store::releaseSecretChatSearch(quint64 searchOwner) {
 
 bool Store::writeSecretChatOutbox(
 	SecretChatId id,
-	const details::SecretChatLogOp &op) {
+		details::SecretChatLogOp op) {
+	const auto wipe = gsl::finally([&] {
+		SecretChats::WipeAndClear(op.payload);
+	});
 	const auto db = secretChatDatabase();
 	if (!db || !currentSecretChatExists(id)) {
 		return false;

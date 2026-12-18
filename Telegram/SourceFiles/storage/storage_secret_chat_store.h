@@ -146,7 +146,7 @@ public:
 	[[nodiscard]] auto writeSecretChatHistoryPayload(
 		SecretChatId id,
 		int64 msgId,
-		const QByteArray &payload,
+		QByteArray payload,
 		bool update)
 		-> std::optional<details::SecretChatLogLocation>;
 	[[nodiscard]] auto readSecretChatHistoryPayloads(
@@ -186,7 +186,7 @@ public:
 	[[nodiscard]] bool indexSecretChatMessage(
 		SecretChatId id,
 		int64 msgId,
-		const QString &folded);
+		QString folded);
 	[[nodiscard]] auto searchSecretChatMessages(
 		quint64 searchOwner,
 		SecretChatId id,
@@ -201,7 +201,7 @@ public:
 
 	[[nodiscard]] bool writeSecretChatOutbox(
 		SecretChatId id,
-		const details::SecretChatLogOp &op);
+		details::SecretChatLogOp op);
 	[[nodiscard]] std::vector<QByteArray> readSecretChatOutbox(
 		SecretChatId id,
 		bool *loaded = nullptr);

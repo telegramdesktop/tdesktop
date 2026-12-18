@@ -54,7 +54,7 @@ public:
 			crl::object_on_queue<Object> *object = nullptr;
 			Method method;
 			std::tuple<Args...> arguments;
-			std::shared_ptr<std::optional<Stored>> result;
+			std::shared_ptr<Reply<Stored>> result;
 
 			bool await_ready() const noexcept {
 				return false;
@@ -71,7 +71,7 @@ public:
 						if constexpr (std::is_void_v<Result>) {
 							std::invoke(method, store, std::move(values)...);
 						} else {
-							out->emplace(
+							out->value.emplace(
 								std::invoke(
 									method,
 									store,
@@ -84,7 +84,7 @@ public:
 			}
 			Result await_resume() {
 				if constexpr (!std::is_void_v<Result>) {
-					return std::move(**result);
+					return std::move(*result->value);
 				}
 			}
 		};
@@ -93,12 +93,31 @@ public:
 			&object,
 			method,
 			std::make_tuple(std::move(args)...),
-			std::make_shared<std::optional<Stored>>(),
+			std::make_shared<Reply<Stored>>(),
 		};
 	}
 
 private:
 	struct State;
+
+	static void wipe(std::optional<QByteArray> &data);
+	static void wipe(std::optional<std::vector<QByteArray>> &data);
+	static void wipe(
+		std::optional<std::pair<QByteArray, QByteArray>> &session);
+	static void wipe(std::pair<bool, std::vector<QByteArray>> &rows);
+
+	template <typename T>
+	struct Reply {
+		std::optional<T> value;
+
+		~Reply() {
+			if constexpr (requires(T &data) { wipe(data); }) {
+				if (value) {
+					wipe(*value);
+				}
+			}
+		}
+	};
 
 	[[nodiscard]] FnMut<void()> suspend(std::coroutine_handle<> next);
 
