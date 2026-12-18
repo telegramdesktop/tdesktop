@@ -487,7 +487,8 @@ public:
 	[[nodiscard]] bool canDeleteStories() const;
 	[[nodiscard]] bool canManageGifts() const;
 	[[nodiscard]] bool canTransferGifts() const;
-	[[nodiscard]] bool canExportChatHistory() const;
+	[[nodiscard]] bool canExportChatHistory(
+		const Data::ForumTopic *topic = nullptr) const;
 	[[nodiscard]] bool autoTranslation() const;
 
 	// Returns true if about text was changed.

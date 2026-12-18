@@ -207,6 +207,7 @@ ControllerObject::ControllerObject(
 	state.checked = false;
 	state.requesting = false;
 	state.singlePeer = peer;
+	state.singleTopicRootId = _topicRootId;
 	setState(std::move(state));
 }
 

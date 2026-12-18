@@ -28,6 +28,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_history_messages.h"
 #include "data/data_message_reaction_id.h"
 #include "data/data_photo.h"
+#include "data/data_replies_list.h"
 #include "data/data_saved_messages.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
@@ -795,12 +796,22 @@ bool PeerData::canEditMessagesIndefinitely() const {
 	Unexpected("Peer type in PeerData::canEditMessagesIndefinitely.");
 }
 
-bool PeerData::canExportChatHistory() const {
+bool PeerData::canExportChatHistory(const Data::ForumTopic *topic) const {
 	if (isRepliesChat() || isVerifyCodes() || !allowsForwarding()) {
 		return false;
 	} else if (const auto channel = asChannel()) {
 		if (!channel->amParticipant() && channel->invitePeekExpires()) {
 			return false;
+		}
+	}
+	if (topic) {
+		if (topic->creating() || input().type() != mtpc_inputPeerChannel) {
+			return false;
+		}
+		const auto last = topic->lastServerMessage();
+		if ((last && !last->isService())
+			|| topic->replies()->hasNonServiceMessage()) {
+			return true;
 		}
 	}
 	for (const auto &block : _owner->history(id)->blocks) {
