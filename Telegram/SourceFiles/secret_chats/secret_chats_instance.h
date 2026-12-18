@@ -274,6 +274,8 @@ private:
 	Task<not_null<Chat*>> emplaceChat(ChatState &&state);
 
 	void requestDhConfig();
+	void failDhConfig(const QString &error);
+	Task<> processDhConfig(const MTPmessages_DhConfig &result);
 	Task<> acceptRequested(const MTPDencryptedChatRequested &data);
 	Task<> discardWithTombstone(int32 rawId, bool deleteHistory);
 	void sendTombstonedDiscard(int32 rawId, bool deleteHistory);

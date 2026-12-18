@@ -11,7 +11,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_common.h"
 #include "api/api_updates.h"
 #include "apiwrap.h"
-#include "base/openssl_help.h"
 #include "base/random.h"
 #include "base/unixtime.h"
 #include "core/application.h"
@@ -856,107 +855,6 @@ Task<not_null<Chat*>> Instance::emplaceChat(ChatState &&state) {
 	const auto chat = i->second.get();
 	co_await chat->initialize();
 	co_return chat;
-}
-
-void Instance::withDhConfig(
-		DhConfigUser done,
-		Fn<void(const QString &)> fail) {
-	if (_dhWaiters.size() >= Storage::SecretChatQueue::kMaxJobs) {
-		fail(u"Too many pending secret chat requests."_q);
-		return;
-	}
-	_dhWaiters.emplace_back(std::move(done), std::move(fail));
-	if (!_dhRequestId) {
-		requestDhConfig();
-	}
-}
-
-void Instance::requestDhConfig() {
-	Expects(!_dhWaiters.empty());
-
-	_dhRequestId = _session->api().request(
-		MTPmessages_GetDhConfig(
-			MTP_int(_dhConfig.version),
-			MTP_int(MTP::ModExpFirst::kRandomPowerSize)
-		)).done([=](const MTPmessages_DhConfig &result) {
-		const auto random = result.match([&](
-				const MTPDmessages_dhConfig &data)
-			-> bytes::const_span {
-			auto prime = bytes::make_vector(data.vp().v);
-			const auto g = data.vg().v;
-			const auto digest = openssl::Sha256(
-				bytes::object_as_span(&g),
-				prime);
-			const auto hash = QByteArray(
-				reinterpret_cast<const char*>(digest.data()),
-				digest.size());
-			auto &local = _session->local();
-			if (local.secretChatsDhVerified() != hash) {
-				const auto started = crl::now();
-				if (!MTP::IsPrimeAndGood(prime, g)) {
-					LOG(("SecretChats Error: "
-						"bad p/g in dhConfig."));
-					return {};
-				}
-				LOG(("SecretChats Info: "
-					"verified DH config in %1ms."
-					).arg(crl::now() - started));
-				post([=] {
-					return _session->local().setSecretChatsDhVerified(hash);
-				});
-			}
-			_dhConfig.g = g;
-			_dhConfig.p = std::move(prime);
-			_dhConfig.version = data.vversion().v;
-			return bytes::make_span(data.vrandom().v);
-		}, [&](const MTPDmessages_dhConfigNotModified &data)
-		-> bytes::const_span {
-			if (!_dhConfig.g || _dhConfig.p.empty()) {
-				LOG(
-					("SecretChats Error: "
-						"dhConfigNotModified "
-						"on zero."));
-				return {};
-			}
-			return bytes::make_span(data.vrandom().v);
-		});
-		if (random.size() != MTP::ModExpFirst::kRandomPowerSize) {
-			_dhRequestId = 0;
-			const auto waiters = base::take(_dhWaiters);
-			for (const auto &[done, fail] : waiters) {
-				fail(u"Bad DH config received."_q);
-			}
-			return;
-		}
-
-		Assert(!_dhWaiters.empty());
-		const auto [done, fail] = std::move(_dhWaiters.front());
-		_dhWaiters.erase(_dhWaiters.begin());
-		if (!postControl(
-			[
-			done = std::move(done),
-			config = _dhConfig,
-			bytes = bytes::make_vector(random)
-		]() mutable -> Task<> {
-			const auto wipe = gsl::finally([&] {
-				bytes::set_with_const(bytes, gsl::byte());
-			});
-			co_await done(config, bytes);
-		},
-			random.size() + _dhConfig.p.size())) {
-			fail(u"Storage busy."_q);
-		}
-		_dhRequestId = 0;
-		if (!_dhWaiters.empty()) {
-			requestDhConfig();
-		}
-	}).fail([=](const MTP::Error &error) {
-		_dhRequestId = 0;
-		const auto waiters = base::take(_dhWaiters);
-		for (const auto &[done, fail] : waiters) {
-			fail(error.type());
-		}
-	}).send();
 }
 
 Task<> Instance::acceptRequested(const MTPDencryptedChatRequested &data) {

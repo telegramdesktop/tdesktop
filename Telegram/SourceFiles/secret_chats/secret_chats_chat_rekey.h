@@ -4,6 +4,6 @@ namespace SecretChats {
 
 struct ChatState;
 
-[[nodiscard]] bool HasValidDhConfig(const ChatState &state);
+[[nodiscard]] bool HasDhConfig(const ChatState &state);
 
 } // namespace SecretChats

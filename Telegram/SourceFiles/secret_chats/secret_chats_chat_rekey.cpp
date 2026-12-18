@@ -7,19 +7,30 @@
 #include "main/main_session.h"
 #include "mtproto/mtproto_dh_utils.h"
 #include "secret_chats/secret_chats_chat.h"
+#include "secret_chats/secret_chats_dh_config.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_scheme.h"
 
 namespace SecretChats {
+namespace {
 
-bool HasValidDhConfig(const ChatState &state) {
-	return state.dhPrime.size() == kKeySize
-		&& state.dhG >= 2
-		&& state.dhG <= 7
-		&& MTP::IsPrimeAndGood(
+[[nodiscard]] Task<bool> ValidDhConfig(
+		not_null<Main::Session*> session,
+		const ChatState &state) {
+	co_return HasDhConfig(state)
+		&& co_await CheckDhConfig(
+			session,
 			bytes::make_span(state.dhPrime),
 			state.dhG);
+}
+
+} // namespace
+
+bool HasDhConfig(const ChatState &state) {
+	return state.dhPrime.size() == kKeySize
+		&& state.dhG >= 2
+		&& state.dhG <= 7;
 }
 
 Task<> Chat::maybeRekey() {
@@ -35,7 +46,7 @@ Task<> Chat::initiateRekey() {
 		|| _preparedRekey) {
 		co_return;
 	}
-	if (HasValidDhConfig(_state)) {
+	if (co_await ValidDhConfig(&session(), _state)) {
 		auto random = bytes::vector(kKeySize);
 		bytes::set_random(random);
 		const auto wipe = gsl::finally([&] {
@@ -46,12 +57,12 @@ Task<> Chat::initiateRekey() {
 	}
 	_rekeyConfigPending = true;
 	const auto generation = _rekeyConfigGeneration;
-	const auto owner = _owner;
+	const auto weak = base::make_weak(this);
 	const auto rawId = _state.rawId;
-	owner->withDhConfig(
+	_owner->withDhConfig(
 		[=](
 			const DhConfig &config, bytes::const_span random) -> Task<> {
-		if (const auto chat = owner->chatByRawId(rawId)) {
+		if (const auto chat = weak.get()) {
 			co_await chat->continueRekeyInitiation(
 				config,
 				random,
@@ -65,7 +76,7 @@ Task<> Chat::initiateRekey() {
 			).arg(
 				rawId
 			).arg(error));
-		if (const auto chat = owner->chatByRawId(rawId)) {
+		if (const auto chat = weak.get()) {
 			if (generation == chat->_rekeyConfigGeneration) {
 				chat->_rekeyConfigPending = false;
 				if (chat->_state.state == State::Ready
@@ -102,12 +113,7 @@ Task<> Chat::prepareRekey(
 	if (!prepared->accepting) {
 		prepared->exchangeId = base::RandomValue<int64>();
 	}
-	if (prepared->prime.size() != kKeySize
-		|| prepared->g < 2
-		|| prepared->g > 7
-		|| !MTP::IsPrimeAndGood(
-			bytes::make_span(prepared->prime),
-			prepared->g)) {
+	if (!config.p.empty() && !co_await ValidDhConfig(&session(), _state)) {
 		prepared->prime = QByteArray(
 			reinterpret_cast<const char*>(config.p.data()),
 			config.p.size());
@@ -408,30 +414,42 @@ void Chat::continueRekeyAccept() {
 	if (_rekeyConfigPending) {
 		return;
 	}
-	if (HasValidDhConfig(_state)) {
+	if (!HasDhConfig(_state)) {
+		requestRekeyAcceptConfig();
+		return;
+	}
+	const auto generation = _rekeyConfigGeneration;
+	_rekeyConfigPending = post([=]() -> Task<> {
+		if (_rekeyConfigGeneration != generation) {
+			co_return;
+		}
+		_rekeyConfigPending = false;
+		if (_state.state != State::Ready
+			|| _state.rekeyState != RekeyState::Accepting) {
+			co_return;
+		}
+		if (!co_await ValidDhConfig(&session(), _state)) {
+			requestRekeyAcceptConfig();
+			co_return;
+		}
 		auto random = bytes::vector(kKeySize);
 		bytes::set_random(random);
 		const auto wipe = gsl::finally([&] {
 			bytes::set_with_const(random, gsl::byte());
 		});
-		post([this, random = std::move(random)]() mutable -> Task<> {
-			const auto wipeKey = gsl::finally([&] {
-				bytes::set_with_const(random, gsl::byte());
-			});
-			if (_state.rekeyState == RekeyState::Accepting) {
-				co_await prepareRekey(DhConfig{}, random);
-			}
-		});
-		return;
-	}
+		co_await prepareRekey(DhConfig{}, random);
+	});
+}
+
+void Chat::requestRekeyAcceptConfig() {
 	_rekeyConfigPending = true;
 	const auto generation = _rekeyConfigGeneration;
-	const auto owner = _owner;
+	const auto weak = base::make_weak(this);
 	const auto rawId = _state.rawId;
-	owner->withDhConfig(
+	_owner->withDhConfig(
 		[=](
 			const DhConfig &config, bytes::const_span random) -> Task<> {
-		if (const auto chat = owner->chatByRawId(rawId)) {
+		if (const auto chat = weak.get()) {
 			co_await chat->acceptRekeyWith(config, random, generation);
 		}
 	},
@@ -442,7 +460,7 @@ void Chat::continueRekeyAccept() {
 			).arg(
 				rawId
 			).arg(error));
-		if (const auto chat = owner->chatByRawId(rawId)) {
+		if (const auto chat = weak.get()) {
 			if (generation == chat->_rekeyConfigGeneration) {
 				chat->retryRekeyConfig();
 			}

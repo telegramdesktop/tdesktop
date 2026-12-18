@@ -271,6 +271,7 @@ private:
 		const QByteArray &ga);
 	Task<> applyRekeyAbort(int64 exchangeId);
 	void continueRekeyAccept();
+	void requestRekeyAcceptConfig();
 	void retryRekeyConfig();
 	Task<> acceptRekeyWith(
 		const DhConfig &config,
