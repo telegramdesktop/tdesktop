@@ -3,16 +3,17 @@
 #include "base/flat_set.h"
 
 namespace Storage {
-namespace {
 
-using Worker = SecretChatContext::Worker;
-
-struct ClosingStore {
-	std::shared_ptr<Worker> worker;
+struct SecretChatClosing {
+	std::shared_ptr<SecretChatContext::Worker> worker;
+	FnMut<void()> done;
+	bool finished = false;
 };
 
+namespace {
+
 struct Stores {
-	base::flat_map<QString, std::weak_ptr<ClosingStore>> closing;
+	base::flat_map<QString, std::weak_ptr<SecretChatClosing>> closing;
 	base::flat_set<SecretChatContext*> active;
 	int pending = 0;
 	Fn<void()> exit;
@@ -30,21 +31,51 @@ void CheckExit() {
 	}
 }
 
-[[nodiscard]] std::shared_ptr<Worker> Acquire(const QString &path) {
-	if (auto previous = Registry().closing.take(path)) {
-		if (auto closing = previous->lock()) {
-			return closing->worker;
+void Close(
+		const QString &path,
+		const std::shared_ptr<SecretChatClosing> &closing,
+		bool logout) {
+	closing->worker->with([=](SecretChatStore &store) {
+		if (logout) {
+			store.logout(path);
+		} else {
+			store.close();
 		}
-	}
-	return std::make_shared<Worker>();
+		crl::on_main([=] {
+			auto &stores = Registry();
+			const auto i = stores.closing.find(path);
+			if (i != stores.closing.end() && i->second.lock() == closing) {
+				stores.closing.erase(i);
+			}
+			closing->finished = true;
+			if (auto done = std::move(closing->done)) {
+				done();
+			}
+			--stores.pending;
+			CheckExit();
+		});
+	});
 }
 
 } // namespace
 
 SecretChatContext::SecretChatContext(const QString &path)
 : _path(path)
-, _worker(Acquire(path)) {
-	Registry().active.emplace(this);
+, _worker(std::make_shared<Worker>()) {
+	auto &stores = Registry();
+	stores.active.emplace(this);
+	if (auto previous = stores.closing.take(path)) {
+		_previous = *previous;
+		const auto queued = queue.post([=]() -> SecretChats::Task<> {
+			if (const auto wait = _previous.lock(); wait && !wait->finished) {
+				co_await queue.wait([&](FnMut<void()> done) {
+					wait->done = std::move(done);
+				});
+			}
+			_previous.reset();
+		});
+		Assert(queued);
+	}
 }
 
 SecretChatContext::~SecretChatContext() {
@@ -58,26 +89,28 @@ void SecretChatContext::reset(bool logout) {
 	Registry().active.remove(this);
 	queue.cancel();
 	queue.finish(nullptr);
-	const auto closing = std::make_shared<ClosingStore>(std::move(_worker));
+	const auto closing = std::make_shared<SecretChatClosing>();
+	closing->worker = std::move(_worker);
 	Registry().closing[_path] = closing;
 	++Registry().pending;
-	closing->worker->with([path = _path, closing, logout](
-			SecretChatStore &store) {
-		if (logout) {
-			store.logout(path);
+	auto start = [
+		path = _path,
+		closing,
+		logout,
+		drain = std::move(drainMedia)
+	]() mutable {
+		if (drain) {
+			drain([=] { Close(path, closing, logout); });
 		} else {
-			store.close();
+			Close(path, closing, logout);
 		}
-		crl::on_main([path, closing] {
-			const auto i = Registry().closing.find(path);
-			if (i != Registry().closing.end()
-				&& i->second.lock() == closing) {
-				Registry().closing.erase(i);
-			}
-			--Registry().pending;
-			CheckExit();
-		});
-	});
+	};
+	if (const auto previous = _previous.lock()
+		; previous && !previous->finished) {
+		previous->done = std::move(start);
+	} else {
+		start();
+	}
 }
 
 FnMut<void()> SecretChatContext::HoldExit() {

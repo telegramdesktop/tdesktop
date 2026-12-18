@@ -46,6 +46,17 @@ public:
 		return { {}, this };
 	}
 
+	struct Callback : std::suspend_always {
+		SecretChatQueue *queue = nullptr;
+		FnMut<void(FnMut<void()>)> start;
+
+		void await_suspend(std::coroutine_handle<> next);
+	};
+
+	[[nodiscard]] Callback wait(FnMut<void(FnMut<void()>)> start) {
+		return { {}, this, std::move(start) };
+	}
+
 	template <typename Object, typename Method, typename ...Args>
 	[[nodiscard]] auto call(
 			crl::object_on_queue<Object> &object,

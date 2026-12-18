@@ -5,6 +5,8 @@
 
 namespace Storage {
 
+struct SecretChatClosing;
+
 class SecretChatContext final {
 public:
 	using Worker = crl::object_on_queue<SecretChatStore>;
@@ -22,6 +24,7 @@ public:
 	}
 
 	SecretChatQueue queue;
+	FnMut<void(FnMut<void()>)> drainMedia;
 	uint64 draftRevision = 0;
 	base::flat_map<std::pair<SecretChatId, bool>, uint64> draftVersions;
 
@@ -30,6 +33,7 @@ private:
 
 	QString _path;
 	std::shared_ptr<Worker> _worker;
+	std::weak_ptr<SecretChatClosing> _previous;
 
 };
 

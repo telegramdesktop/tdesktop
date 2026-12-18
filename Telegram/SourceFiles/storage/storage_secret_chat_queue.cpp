@@ -140,6 +140,13 @@ FnMut<void()> SecretChatQueue::suspend(std::coroutine_handle<> next) {
 	return State::continuation(_state);
 }
 
+void SecretChatQueue::Callback::await_suspend(
+		std::coroutine_handle<> next) {
+	start([resume = queue->suspend(next)]() mutable {
+		crl::on_main(std::move(resume));
+	});
+}
+
 void SecretChatQueue::Yield::await_suspend(std::coroutine_handle<> next) {
 	auto &state = *queue->_state;
 	auto &job = state.jobs.front();
