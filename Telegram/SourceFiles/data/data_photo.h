@@ -203,6 +203,7 @@ private:
 	bool _extendedMediaPreview = false;
 	SecretChatId _secretChatId;
 	TimeId _secretDestroyAt = 0;
+	bool _secretDataScrubbed = false;
 
 	QByteArray _fileReference;
 	std::unique_ptr<Data::ReplyPreview> _replyPreview;

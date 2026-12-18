@@ -169,7 +169,7 @@ bool Instance::registerFileSecret(
 			}
 		}
 		for (const auto id : unused) {
-			releaseFileSecret(id);
+			unregisterFileSecret(id);
 		}
 	}
 	return true;
@@ -256,6 +256,11 @@ void Instance::releaseFileSecret(uint64 fileId) {
 			player->stopForDocument(document);
 		}
 	}
+	ApplySecretExpiration(_session->data(), fileId, 1);
+	unregisterFileSecret(fileId);
+}
+
+void Instance::unregisterFileSecret(uint64 fileId) {
 	_registeredFiles.remove(fileId);
 	std::erase(_registeredFileOrder, fileId);
 	evictFileSecret(fileId);
@@ -277,16 +282,18 @@ void Instance::evictFileSecret(uint64 fileId) const {
 
 bool DocumentData::mediaAccessible() const {
 	return !isSecretFile()
-		|| !SecretChats::ExpiredAt(
-		_secretDestroyAt,
-		base::unixtime::now());
+		|| (!_secretDataScrubbed
+			&& !SecretChats::ExpiredAt(
+				_secretDestroyAt,
+				base::unixtime::now()));
 }
 
 bool PhotoData::mediaAccessible() const {
 	return !isSecret()
-		|| !SecretChats::ExpiredAt(
-		_secretDestroyAt,
-		base::unixtime::now());
+		|| (!_secretDataScrubbed
+			&& !SecretChats::ExpiredAt(
+				_secretDestroyAt,
+				base::unixtime::now()));
 }
 
 void DocumentData::setSecretExpiration(TimeId destroyAt) {

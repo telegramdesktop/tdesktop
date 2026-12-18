@@ -528,11 +528,12 @@ SecretChatId PhotoData::secretChatId() const {
 
 void PhotoData::setSecretChatId(SecretChatId chatId) {
 	_secretChatId = chatId;
+	_secretDataScrubbed = false;
 }
 
 void PhotoData::scrubSecretData() {
+	_secretDataScrubbed = true;
 	cancel();
-	setSecretExpiration(1);
 	if (const auto active = activeMediaView()) {
 		active->wipeBytes();
 	}
