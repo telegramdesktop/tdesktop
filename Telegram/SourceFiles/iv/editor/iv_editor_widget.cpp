@@ -1082,7 +1082,7 @@ Widget::Widget(
 			return base::EventFilterResult::Continue;
 		} else if ((event->modifiers() & Qt::ControlModifier)
 			&& (event->key() == Qt::Key_F)
-			&& !searchBlockedByLayer()) {
+			&& !isLayerShown()) {
 			event->accept();
 			toggleSearch();
 			return base::EventFilterResult::Cancel;
@@ -1100,6 +1100,16 @@ Widget::Widget(
 	) | rpl::on_next([=] {
 		updateKeyboardGrab();
 	}, lifetime());
+
+	if (const auto editorWindow = dynamic_cast<Window*>(window())) {
+		editorWindow->layerShownValue() | rpl::on_next([=](bool shown) {
+			_layerStackActive = shown;
+			if (!shown && hasKeyboardBlockSelection()) {
+				setFocus();
+			}
+			updateKeyboardGrab();
+		}, lifetime());
+	}
 }
 
 Widget::~Widget() {
@@ -2206,20 +2216,14 @@ void Widget::confirmImportedLocalMedia(BlocksImportResult &&imported) {
 	const auto shared = std::make_shared<BlocksImportResult>(
 		std::move(imported));
 	const auto weak = QPointer<Widget>(this);
-	_importConfirmShown = true;
-	updateKeyboardGrab();
 	_show->showBox(Box(ConfirmImportedMediaBox, paths, [=](bool confirmed) {
 		if (!weak) {
 			return;
 		}
-		weak->_importConfirmShown = false;
-		weak->updateKeyboardGrab();
 		if (confirmed) {
 			weak->resolveImportedLocalMedia(std::move(*shared));
 		}
-		if (weak
-			&& weak->hasStructuralSelection()
-			&& weak->_boundarySelectionOrigin) {
+		if (weak && weak->hasKeyboardBlockSelection()) {
 			weak->setFocus();
 		}
 	}));
@@ -3049,7 +3053,7 @@ bool Widget::handleUndoRedoShortcutOverride(QKeyEvent *e) {
 	} else if (e == QKeySequence::Redo) {
 		redo = true;
 	}
-	if (!redo || searchBlockedByLayer()) {
+	if (!redo || isLayerShown()) {
 		return false;
 	}
 	const auto focused = QApplication::focusWidget();
@@ -8725,7 +8729,7 @@ bool Widget::handleSubmitShortcut(QKeyEvent *e) {
 		& ~(Qt::KeypadModifier | Qt::GroupSwitchModifier);
 	if (modifiers != Qt::ControlModifier
 		|| !_submit
-		|| searchBlockedByLayer()) {
+		|| isLayerShown()) {
 		return false;
 	}
 	e->accept();
@@ -10070,9 +10074,8 @@ void Widget::syncInlineFieldGeometry(int width) {
 
 void Widget::updateKeyboardGrab() {
 	const auto handle = window()->windowHandle();
-	const auto grab = hasStructuralSelection()
-		&& _boundarySelectionOrigin.has_value()
-		&& !_importConfirmShown
+	const auto grab = hasKeyboardBlockSelection()
+		&& !_layerStackActive
 		&& isEnabled()
 		&& handle
 		&& (handle == QGuiApplication::focusWindow());
@@ -10340,6 +10343,10 @@ void Widget::clearStructuralSelection() {
 
 bool Widget::hasStructuralSelection() const {
 	return !_structuralSelection.empty();
+}
+
+bool Widget::hasKeyboardBlockSelection() const {
+	return hasStructuralSelection() && _boundarySelectionOrigin.has_value();
 }
 
 void Widget::startArticleSelection(
@@ -10858,7 +10865,7 @@ Ui::ElasticScroll *Widget::selectionScrollArea() const {
 	return nullptr;
 }
 
-bool Widget::searchBlockedByLayer() const {
+bool Widget::isLayerShown() const {
 	const auto editorWindow = dynamic_cast<Window*>(window());
 	return editorWindow && editorWindow->isLayerShown();
 }

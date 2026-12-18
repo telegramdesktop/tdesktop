@@ -918,7 +918,7 @@ private:
 		if (const auto show = resolveShow()) {
 			show->activate();
 		}
-		if (_editor) {
+		if (_editor && !_editor->isLayerShown()) {
 			_editor->setFocus(Qt::OtherFocusReason);
 		}
 	}
