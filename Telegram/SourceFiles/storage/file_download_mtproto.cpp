@@ -128,7 +128,7 @@ uint64 mtpFileLoader::objId() const {
 	return DownloadMtprotoTask::objectId();
 }
 
-Storage::Cache::Database *mtpFileLoader::cacheDatabase(bool create) const {
+Storage::MediaCache *mtpFileLoader::cacheDatabase(bool create) const {
 	const auto storage = std::get_if<StorageFileLocation>(
 		&location().data);
 	if (!storage || storage->type() != StorageFileLocation::Type::Encrypted) {

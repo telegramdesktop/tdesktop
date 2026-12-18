@@ -1,30 +1,27 @@
 #pragma once
 
 #include "base/flat_map.h"
+#include "base/flat_set.h"
 #include "base/timer.h"
-#include "storage/cache/storage_cache_types.h"
+#include "storage/storage_media_cache.h"
+#include "storage/storage_secret_chat_cache_files.h"
+#include "storage/storage_secret_chat_queue.h"
 
-#include <condition_variable>
 #include <deque>
-#include <mutex>
-#include <set>
 
 namespace Main {
 class Session;
 } // namespace Main
 
-namespace Storage::Cache {
-class Database;
-} // namespace Storage::Cache
-
 namespace Data {
 
-class SecretChatCaches final {
+class SecretChatCaches final
+	: public std::enable_shared_from_this<SecretChatCaches> {
 public:
 	explicit SecretChatCaches(not_null<Main::Session*> session);
 	~SecretChatCaches();
 
-	[[nodiscard]] Storage::Cache::Database *cache(
+	[[nodiscard]] Storage::MediaCache *cache(
 		SecretChatId id,
 		bool create = true);
 	void remove(SecretChatId id, const QString &path = {});
@@ -34,44 +31,44 @@ public:
 		-> rpl::producer<Storage::Cache::details::Stats>;
 
 private:
-	struct CloseSignal {
-		std::mutex mutex;
-		std::condition_variable changed;
-	};
+	struct Entry;
+	using Slot = std::shared_ptr<Entry>;
+	using Request = Storage::MediaCache::Request;
+	using Files = Storage::SecretChatCacheFiles;
+	using Task = SecretChats::Task<>;
 
-	struct Closing {
-		bool finished = false;
-	};
-
-	struct Entry {
-		QString path;
-		std::shared_ptr<Storage::Cache::Database> database;
-		Storage::Cache::details::Stats stats;
-		rpl::lifetime lifetime;
-		uint64 generation = 0;
-		crl::time lastUsed = 0;
-		std::shared_ptr<Closing> closing;
-	};
-
-	void close(SecretChatId id);
-	void evict(bool reusing);
-	void closeIdle();
+	void bind();
+	void finish(FnMut<void()> done);
+	void submit(const Slot &slot, Request request);
+	[[nodiscard]] Task execute(
+		const Slot &slot,
+		Request &request);
+	[[nodiscard]] SecretChats::Task<bool> open(
+		const Slot &slot,
+		bool create);
+	[[nodiscard]] Task close(Slot slot);
+	[[nodiscard]] Task maintain();
+	[[nodiscard]] Task clearTag(const Slot &slot, uint8 tag);
+	void invalidate(const Slot &slot);
+	void scheduleMaintenance();
 	void scheduleClose();
-	void updateStats(
-		SecretChatId id,
-		Storage::Cache::details::Stats &&stats);
 	void recomputeStats();
 
 	const not_null<Main::Session*> _session;
-	base::flat_map<SecretChatId, Entry> _entries;
-	const std::shared_ptr<CloseSignal> _signal
-		= std::make_shared<CloseSignal>();
-	std::deque<SecretChatId> _open;
-	std::deque<SecretChatId> _closing;
-	std::set<QString> _removing;
-	uint64 _nextGeneration = 0;
+	base::flat_map<SecretChatId, Slot> _entries;
+	std::deque<Slot> _open;
+	base::flat_map<QString, Slot> _removing;
+	base::flat_set<QString> _removed;
+	std::deque<Slot> _tagged;
+	QString _sweep;
+	bool _maintenance = false;
+	bool _bound = false;
+	bool _closing = false;
+	FnMut<void()> _drained;
 	rpl::variable<Storage::Cache::details::Stats> _stats;
 	base::Timer _closeTimer;
+	crl::object_on_queue<Files> _files;
+	Storage::SecretChatQueue _queue;
 
 };
 

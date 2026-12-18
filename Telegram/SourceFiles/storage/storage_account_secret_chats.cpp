@@ -333,25 +333,23 @@ QString Account::secretChatMediaCachePath(SecretChatId id) {
 		+ QChar('/');
 }
 
-EncryptionKey Account::secretChatMediaCacheKey(SecretChatId id) {
+QByteArray Account::secretChatMediaCacheKey(SecretChatId id) const {
 	const auto i = _secretChatsMap.find(id);
 	if (i == _secretChatsMap.end()
 		|| _secretChatsIndexUnreadable
 		|| i->second.key.size() != 64) {
 		return {};
 	}
-	return EncryptionKey(bytes::make_vector(bytes::make_span(i->second.key)));
+	return i->second.key;
 }
 
-void Account::removeSecretChatMediaCacheDirsExcept(
-		const std::vector<QString> &except) {
-	if (!secretChatQueue().post([=]() -> Task<> {
-		co_await secretContext().call(
-			&Store::removeSecretChatMediaCacheDirsExcept,
-			except);
-	})) {
-		LOG(("SecretChats Error: cache sweep deferred until reopen."));
-	}
+bool Account::secretChatMediaCachePresent(SecretChatId id) const {
+	const auto i = _secretChatsMap.find(id);
+	return i != _secretChatsMap.end() && i->second.cachePresent;
+}
+
+void Account::setSecretChatMediaDrain(FnMut<void(FnMut<void()>)> drain) {
+	secretContext().drainMedia = std::move(drain);
 }
 
 } // namespace Storage

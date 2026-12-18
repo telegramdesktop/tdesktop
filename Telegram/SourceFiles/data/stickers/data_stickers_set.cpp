@@ -132,7 +132,7 @@ void StickersSet::setThumbnail(
 	Data::UpdateCloudFile(
 		_thumbnail,
 		data,
-		&_owner->cache(),
+		&_owner->mediaCache(),
 		Data::kImageCacheTag,
 		[=](Data::FileOrigin origin) { loadThumbnail(); });
 	const auto changed = (_thumbnail.location.file().cacheKey()

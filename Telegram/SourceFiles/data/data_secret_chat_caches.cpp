@@ -1,240 +1,434 @@
 #include "data/data_secret_chat_caches.h"
 
 #include "main/main_session.h"
+#include "secret_chats/secret_chats_encryption.h"
 #include "storage/cache/storage_cache_database.h"
 #include "storage/file_download.h"
 #include "storage/storage_account.h"
 #include "storage/storage_encryption.h"
 
-#include <QtCore/QDir>
 #include <QtCore/QFile>
-#include <QtCore/QFileInfo>
-#include <algorithm>
+#include <atomic>
 
 namespace Data {
 namespace {
 
-constexpr auto kMaxSecretMediaCacheSize = int64(256) * 1024 * 1024;
-constexpr auto kMaxOpenSecretChatCaches = 16;
-constexpr auto kMaxLiveSecretChatCaches = 24;
-constexpr auto kSecretChatCacheIdleTimeout = 10 * crl::time(1000);
+using Database = Storage::Cache::Database;
+using Queue = Storage::SecretChatQueue;
+using Error = Storage::Cache::Error;
+
+constexpr auto kMaxCacheSize = int64(256) * 1024 * 1024;
+constexpr auto kMaxOpenCaches = 16;
+constexpr auto kIdleTimeout = 10 * crl::time(1000);
 
 } // namespace
 
+struct SecretChatCaches::Entry {
+	SecretChatId id;
+	QString path;
+	QByteArray key;
+	std::unique_ptr<Storage::MediaCache> cache;
+	std::unique_ptr<Database> database;
+	Database::Stats stats;
+	rpl::lifetime lifetime;
+	std::shared_ptr<std::atomic<uint64>> revision
+		= std::make_shared<std::atomic<uint64>>(0);
+	base::flat_set<uint8> tags;
+	crl::time used = 0;
+	bool present = false;
+	bool invalid = false;
+
+	~Entry() {
+		if (key.isDetached()) {
+			SecretChats::WipeAndClear(key);
+		}
+	}
+};
+
 SecretChatCaches::SecretChatCaches(not_null<Main::Session*> session)
 : _session(session)
-, _closeTimer([=] { closeIdle(); }) {
+, _closeTimer([=] { scheduleMaintenance(); }) {
 }
 
 SecretChatCaches::~SecretChatCaches() = default;
 
-Storage::Cache::Database *SecretChatCaches::cache(
-		SecretChatId id,
-		bool create) {
-	const auto now = crl::now();
-	const auto i = _entries.find(id);
-	if (i != _entries.cend()
-		&& i->second.database
-		&& !i->second.closing) {
-		i->second.lastUsed = now;
-		std::erase(_open, id);
-		_open.push_back(id);
-		scheduleClose();
-		return i->second.database.get();
+void SecretChatCaches::bind() {
+	if (std::exchange(_bound, true)) {
+		return;
 	}
-	auto &local = _session->local();
-	if (!create) {
-		const auto existingPath = (i != _entries.cend()
-			&& !i->second.path.isEmpty())
-			? i->second.path
-			: local.secretChatMediaCachePath(id);
-		if (existingPath.isEmpty() || !QDir(existingPath).exists()) {
-			return nullptr;
-		}
+	_session->local().setSecretChatMediaDrain(
+		[self = shared_from_this()](FnMut<void()> done) {
+			self->finish(std::move(done));
+		});
+}
+
+void SecretChatCaches::finish(FnMut<void()> done) {
+	scheduleMaintenance();
+	_closing = true;
+	_closeTimer.cancel();
+	_drained = std::move(done);
+	for (const auto &[id, slot] : _entries) {
+		++*slot->revision;
 	}
-	auto key = local.secretChatMediaCacheKey(id);
-	if (key.empty()) {
+	_queue.finish([self = shared_from_this()] {
+		auto drained = std::move(self->_drained);
+		self->_entries.clear();
+		drained();
+	});
+}
+
+Storage::MediaCache *SecretChatCaches::cache(SecretChatId id, bool create) {
+	if (_closing || !_sweep.isEmpty()) {
 		return nullptr;
 	}
+	auto &local = _session->local();
 	const auto path = local.secretChatMediaCachePath(id);
 	if (path.isEmpty() || _removing.contains(path)) {
 		return nullptr;
 	}
-	auto opening = QString();
-	if (QDir(path).exists()) {
-		opening = QDir(path).filePath(u"opening"_q);
-		auto marker = QFile(opening);
-		if (!marker.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
-			const auto info = QFileInfo(opening);
-			if (!info.isFile()
-				|| info.isSymLink()
-				|| QFileInfo(QDir(path).absolutePath()).isSymLink()
-				|| !QDir(path).removeRecursively()) {
-				return nullptr;
-			}
-			if (!create) {
-				return nullptr;
-			}
-			opening = QString();
+	if (const auto i = _entries.find(id); i != _entries.end()) {
+		const auto &slot = i->second;
+		if (slot->path == path) {
+			return (create || slot->present) ? slot->cache.get() : nullptr;
 		}
+		remove(id, slot->path);
 	}
-	evict(i != _entries.cend() && i->second.database);
-	auto &entry = _entries[id];
-	entry.path = path;
-	entry.generation = ++_nextGeneration;
-	entry.lastUsed = now;
-	std::erase(_closing, id);
-	entry.closing.reset();
-	_open.push_back(id);
-	if (!entry.database) {
-		auto settings = Storage::Cache::Database::Settings();
+	const auto present = local.secretChatMediaCachePresent(id)
+		&& !_removed.contains(path);
+	if (!create && !present) {
+		return nullptr;
+	}
+	auto key = local.secretChatMediaCacheKey(id);
+	if (key.isEmpty()) {
+		return nullptr;
+	}
+	bind();
+	auto slot = std::make_shared<Entry>();
+	slot->id = id;
+	slot->path = path;
+	slot->key = std::move(key);
+	slot->present = present;
+	slot->cache = std::make_unique<Storage::MediaCache>(
+		[this, weak = std::weak_ptr<Entry>(slot)](Request request) {
+			if (auto strong = weak.lock()) {
+				submit(strong, std::move(request));
+			} else {
+				request.run(nullptr);
+			}
+		});
+	_entries.emplace(id, slot);
+	return slot->cache.get();
+}
+
+void SecretChatCaches::submit(const Slot &slot, Request request) {
+	if (_closing || slot->invalid) {
+		request.run(nullptr);
+		return;
+	}
+	using Type = Request::Type;
+	const auto remove = (request.type == Type::Remove);
+	const auto write = request.type == Type::Put
+		|| request.type == Type::PutIfEmpty;
+	const auto bytes = size_t(request.value.bytes.size());
+	if (remove) {
+		++*slot->revision;
+	} else if (request.read) {
+		const auto revision = slot->revision;
+		request.read = [
+			revision,
+			expected = revision->load(),
+			read = std::move(request.read)
+		](QByteArray &&value) mutable {
+			if (expected != revision->load()) {
+				SecretChats::WipeAndClear(value);
+			}
+			read(std::move(value));
+		};
+	}
+	const auto op = std::make_shared<Request>(std::move(request));
+	const auto kind = remove ? Queue::Kind::Control : Queue::Kind::Regular;
+	if (!_queue.post([=] { return execute(slot, *op); }, bytes, kind)) {
+		if (remove) {
+			invalidate(slot);
+		}
+		op->run(nullptr);
+	} else if (write) {
+		slot->present = true;
+	}
+}
+
+auto SecretChatCaches::execute(const Slot &slot, Request &request) -> Task {
+	using Type = Request::Type;
+	const auto create = request.type == Type::Put
+		|| request.type == Type::PutIfEmpty;
+	if (slot->invalid
+		|| (_closing && request.type == Type::Get)
+		|| !co_await open(slot, create)) {
+		if (!slot->invalid && request.type == Type::Remove) {
+			invalidate(slot);
+		}
+		request.run(nullptr);
+		co_return;
+	}
+	auto failed = std::make_shared<bool>(false);
+	if (request.type == Type::Remove) {
+		request.done = [=](Error error) {
+			*failed = (error.type != Error::Type::None);
+		};
+	}
+	co_await _queue.wait([&](FnMut<void()> done) {
+		request.run(slot->database.get(), std::move(done));
+	});
+	if (*failed) {
+		invalidate(slot);
+	}
+}
+
+SecretChats::Task<bool> SecretChatCaches::open(
+		const Slot &slot,
+		bool create) {
+	if (slot->database) {
+		std::erase(_open, slot);
+	} else {
+		if (_open.size() == kMaxOpenCaches) {
+			co_await close(_open.front());
+		}
+		if (slot->invalid) {
+			co_return false;
+		}
+		const auto ready = co_await _queue.call(
+			_files,
+			&Files::prepare,
+			slot->path,
+			create);
+		if (ready == Files::Result::Failed || slot->invalid) {
+			slot->present = false;
+			co_return false;
+		}
+		auto settings = Database::Settings();
 		settings.clearOnWrongKey = true;
 		settings.maxDataSize = Storage::kMaxFileInMemory;
-		settings.totalSizeLimit = kMaxSecretMediaCacheSize;
-		entry.database = std::make_shared<Storage::Cache::Database>(
-			path,
-			settings);
-		const auto chatId = id;
-		entry.database->statsOnMain(
-		) | rpl::on_next([=](Storage::Cache::details::Stats &&stats) {
-			updateStats(chatId, std::move(stats));
-		}, entry.lifetime);
-	}
-	const auto database = entry.database;
-	const auto generation = entry.generation;
-	const auto weakSession = base::make_weak(_session);
-	database->open(std::move(key), [=](Storage::Cache::Error error) {
-		if (!opening.isEmpty()) {
-			QFile::remove(opening);
-		}
-		if (error.type == Storage::Cache::Error::Type::None) {
-			return;
-		}
-		crl::on_main(weakSession, [this, database, id, generation] {
-			const auto current = _entries.find(id);
-			if (current == _entries.cend()
-				|| current->second.generation != generation) {
-				return;
+		settings.totalSizeLimit = kMaxCacheSize;
+		slot->database = std::make_unique<Database>(slot->path, settings);
+		const auto weak = std::weak_ptr<Entry>(slot);
+		slot->database->statsOnMain(
+		) | rpl::on_next([=](Database::Stats &&stats) {
+			if (const auto live = weak.lock(); live && !live->invalid) {
+				live->stats = std::move(stats);
+				recomputeStats();
 			}
-			std::erase(_open, id);
-			current->second.database.reset();
-			current->second.lifetime.destroy();
-			recomputeStats();
-			scheduleClose();
+		}, slot->lifetime);
+		const auto opened = std::make_shared<bool>(false);
+		const auto marker = (ready == Files::Result::Marked)
+			? slot->path + u"opening"_q
+			: QString();
+		co_await _queue.wait([&](FnMut<void()> done) {
+			auto key = Storage::EncryptionKey(
+				bytes::make_vector(bytes::make_span(slot->key)));
+			slot->database->open(
+				std::move(key),
+				[
+				opened,
+				marker,
+				done = std::move(done)
+			](Error error) mutable {
+				*opened = (error.type == Error::Type::None);
+				if (!marker.isEmpty()) {
+					QFile::remove(marker);
+				}
+				done();
+			});
 		});
-	});
-	scheduleClose();
-	return entry.database.get();
-}
-
-void SecretChatCaches::close(SecretChatId id) {
-	const auto i = _entries.find(id);
-	if (i == _entries.cend() || i->second.closing || !i->second.database) {
-		return;
-	}
-	std::erase(_open, id);
-	_closing.push_back(id);
-	const auto signal = _signal;
-	const auto closing = std::make_shared<Closing>();
-	i->second.closing = closing;
-	const auto generation = ++_nextGeneration;
-	i->second.generation = generation;
-	const auto database = i->second.database;
-	const auto weakSession = base::make_weak(_session);
-	database->close([=] {
-		{
-			const auto lock = std::lock_guard(signal->mutex);
-			closing->finished = true;
+		if (!*opened) {
+			slot->lifetime.destroy();
+			slot->database.reset();
+			slot->present = false;
+			co_return false;
 		}
-		signal->changed.notify_one();
-		crl::on_main(weakSession, [this, database, id, generation] {
-			const auto current = _entries.find(id);
-			if (current == _entries.cend()
-				|| !current->second.closing
-				|| current->second.generation != generation) {
-				return;
-			}
-			std::erase(_closing, id);
-			current->second.closing.reset();
-			current->second.database.reset();
-			current->second.lifetime.destroy();
-		});
-	});
-}
-
-void SecretChatCaches::evict(bool reusing) {
-	if (_open.size() >= kMaxOpenSecretChatCaches) {
-		close(_open.front());
+		slot->present = true;
+		_removed.remove(slot->path);
 	}
-	if (reusing
-		|| _open.size() + _closing.size() < kMaxLiveSecretChatCaches) {
-		return;
-	}
-	auto victim = _closing.end();
-	{
-		auto lock = std::unique_lock(_signal->mutex);
-		_signal->changed.wait(lock, [&] {
-			victim = std::find_if(
-				_closing.begin(),
-				_closing.end(),
-				[&](SecretChatId id) {
-					return _entries[id].closing->finished;
-				});
-			return victim != _closing.end();
-		});
-	}
-	auto &entry = _entries[*victim];
-	_closing.erase(victim);
-	entry.closing.reset();
-	entry.lifetime.destroy();
-	entry.database.reset();
-}
-
-void SecretChatCaches::closeIdle() {
-	const auto now = crl::now();
-	while (!_open.empty()) {
-		const auto id = _open.front();
-		if (now - _entries[id].lastUsed < kSecretChatCacheIdleTimeout) {
-			break;
-		}
-		close(id);
-	}
+	slot->used = crl::now();
+	_open.push_back(slot);
 	scheduleClose();
+	co_return !slot->invalid;
+}
+
+auto SecretChatCaches::close(Slot slot) -> Task {
+	if (!slot->database) {
+		co_return;
+	}
+	std::erase(_open, slot);
+	slot->lifetime.destroy();
+	slot->database->close();
+	co_await _queue.wait([&](FnMut<void()> done) {
+		slot->database->waitForCleaner(std::move(done));
+	});
+	slot->database.reset();
 }
 
 void SecretChatCaches::scheduleClose() {
-	if (_open.empty()) {
+	if (_open.empty() || _closing) {
 		_closeTimer.cancel();
 		return;
 	}
-	const auto oldest = _entries[_open.front()].lastUsed;
+	const auto oldest = _open.front()->used;
 	const auto elapsed = crl::now() - oldest;
-	const auto delay = (elapsed >= kSecretChatCacheIdleTimeout)
-		? crl::time(1)
-		: (kSecretChatCacheIdleTimeout - elapsed);
+	const auto delay = std::max(crl::time(1), kIdleTimeout - elapsed);
 	if (!_closeTimer.isActive() || _closeTimer.remainingTime() > delay) {
 		_closeTimer.callOnce(delay);
 	}
 }
 
-void SecretChatCaches::updateStats(
-		SecretChatId id,
-		Storage::Cache::details::Stats &&stats) {
-	const auto i = _entries.find(id);
-	if (i == _entries.cend()) {
+void SecretChatCaches::invalidate(const Slot &slot) {
+	if (std::exchange(slot->invalid, true)) {
 		return;
 	}
-	i->second.stats = std::move(stats);
+	++*slot->revision;
+	if (slot->key.isDetached()) {
+		SecretChats::WipeAndClear(slot->key);
+	} else {
+		slot->key.clear();
+	}
+	_removing.emplace(slot->path, slot);
+	_entries.remove(slot->id);
+	scheduleMaintenance();
+}
+
+void SecretChatCaches::remove(SecretChatId id, const QString &path) {
+	if (_closing) {
+		return;
+	}
+	if (const auto i = _entries.find(id); i != _entries.end()) {
+		const auto slot = i->second;
+		if (path.isEmpty() || slot->path == path) {
+			invalidate(slot);
+			recomputeStats();
+			return;
+		}
+	}
+	const auto resolved = !path.isEmpty()
+		? path
+		: _session->local().secretChatMediaCachePath(id);
+	if (!resolved.isEmpty() && !_removing.contains(resolved)) {
+		bind();
+		_removing.emplace(resolved, Slot());
+		scheduleMaintenance();
+	}
+}
+
+void SecretChatCaches::clear() {
+	if (_closing || !_sweep.isEmpty()) {
+		return;
+	}
+	bind();
+	_sweep = _session->local().basePath();
+	while (!_entries.empty()) {
+		const auto slot = _entries.begin()->second;
+		invalidate(slot);
+	}
 	recomputeStats();
+	scheduleMaintenance();
+}
+
+void SecretChatCaches::clear(uint8 tag) {
+	if (_closing || !_sweep.isEmpty()) {
+		return;
+	}
+	for (const auto id : _session->local().secretChatsIds()) {
+		if (!cache(id, false)) {
+			continue;
+		}
+		const auto &slot = _entries[id];
+		++*slot->revision;
+		if (slot->tags.empty()) {
+			_tagged.push_back(slot);
+		}
+		slot->tags.emplace(tag);
+	}
+	if (!_tagged.empty()) {
+		scheduleMaintenance();
+	}
+}
+
+void SecretChatCaches::scheduleMaintenance() {
+	if (!_maintenance && !_closing) {
+		_maintenance = _queue.post(
+			[=] { return maintain(); },
+			0,
+			Queue::Kind::Recovery);
+		Assert(_maintenance);
+	}
+}
+
+auto SecretChatCaches::clearTag(const Slot &slot, uint8 tag) -> Task {
+	if (slot->invalid) {
+		co_return;
+	} else if (!co_await open(slot, false)) {
+		invalidate(slot);
+		co_return;
+	}
+	const auto success = std::make_shared<bool>(false);
+	co_await _queue.wait([&](FnMut<void()> done) {
+		slot->database->clearByTag(
+			tag,
+			[
+			success,
+			done = std::move(done)
+		](Error error) mutable {
+			*success = error.type == Error::Type::None;
+			done();
+		});
+	});
+	if (!*success) {
+		invalidate(slot);
+	}
+}
+
+auto SecretChatCaches::maintain() -> Task {
+	while (true) {
+		if (_closing && _queue.size() > 1) {
+			co_await _queue.yield();
+		}
+		if (!_removing.empty()) {
+			const auto [path, slot] = *_removing.begin();
+			if (slot) {
+				co_await close(slot);
+			}
+			if (_sweep.isEmpty()
+				&& !co_await _queue.call(_files, &Files::remove, path)) {
+				LOG(("SecretChats Error: removing a media cache failed."));
+			}
+			_removed.emplace(path);
+			_removing.remove(path);
+		} else if (!_sweep.isEmpty()) {
+			co_await _queue.call(_files, &Files::sweep, _sweep);
+			_sweep.clear();
+		} else if (!_tagged.empty()) {
+			const auto slot = _tagged.front();
+			_tagged.pop_front();
+			for (const auto tag : base::take(slot->tags)) {
+				co_await clearTag(slot, tag);
+			}
+		} else if (!_open.empty()
+			&& (_closing
+				|| crl::now() - _open.front()->used >= kIdleTimeout)) {
+			co_await close(_open.front());
+		} else {
+			break;
+		}
+	}
+	_maintenance = false;
+	scheduleClose();
 }
 
 void SecretChatCaches::recomputeStats() {
-	auto total = Storage::Cache::details::Stats();
-	for (const auto &[id, entry] : _entries) {
-		total.full.count += entry.stats.full.count;
-		total.full.totalSize += entry.stats.full.totalSize;
-		total.clearing = total.clearing || entry.stats.clearing;
-		for (const auto &[tag, summary] : entry.stats.tagged) {
+	auto total = Database::Stats();
+	for (const auto &[id, slot] : _entries) {
+		total.full.count += slot->stats.full.count;
+		total.full.totalSize += slot->stats.full.totalSize;
+		total.clearing = total.clearing || slot->stats.clearing;
+		for (const auto &[tag, summary] : slot->stats.tagged) {
 			auto &to = total.tagged[tag];
 			to.count += summary.count;
 			to.totalSize += summary.totalSize;
@@ -246,147 +440,6 @@ void SecretChatCaches::recomputeStats() {
 auto SecretChatCaches::statsOnMain() const
 -> rpl::producer<Storage::Cache::details::Stats> {
 	return _stats.value();
-}
-
-void SecretChatCaches::remove(SecretChatId id, const QString &path) {
-	const auto i = _entries.find(id);
-	if (i == _entries.cend() || !i->second.database) {
-		const auto resolved = !path.isEmpty()
-			? path
-			: (i != _entries.cend() && !i->second.path.isEmpty())
-			? i->second.path
-			: _session->local().secretChatMediaCachePath(id);
-		if (i != _entries.cend()) {
-			_entries.erase(i);
-			recomputeStats();
-		}
-		if (!resolved.isEmpty() && !_removing.contains(resolved)) {
-			QDir(resolved).removeRecursively();
-		}
-		return;
-	}
-	std::erase(_open, id);
-	std::erase(_closing, id);
-	auto entry = base::take(i->second);
-	_removing.insert(entry.path);
-	_entries.erase(i);
-	recomputeStats();
-	scheduleClose();
-	const auto database = entry.database;
-	const auto cachePath = entry.path;
-	const auto weakSession = base::make_weak(_session);
-	database->close();
-	database->waitForCleaner([this, database, cachePath, weakSession] {
-		crl::on_main(weakSession, [this, database, cachePath] {
-			QDir(cachePath).removeRecursively();
-			_removing.erase(cachePath);
-		});
-	});
-}
-
-void SecretChatCaches::clear() {
-	auto &local = _session->local();
-	for (const auto id : local.secretChatsIds()) {
-		const auto i = _entries.find(id);
-		if (i != _entries.cend()
-			&& i->second.database
-			&& !i->second.closing) {
-			const auto database = i->second.database;
-			const auto cachePath = i->second.path;
-			const auto generation = i->second.generation;
-			const auto weakSession = base::make_weak(_session);
-			database->clear([this, weakSession, id, generation, cachePath](
-					Storage::Cache::Error error) {
-				if (error.type == Storage::Cache::Error::Type::None) {
-					return;
-				}
-				crl::on_main(weakSession, [this, id, generation, cachePath] {
-					LOG(("App Error: secret chat media cache clear failed."));
-					const auto current = _entries.find(id);
-					if (current != _entries.cend()
-						&& current->second.generation != generation) {
-						return;
-					}
-					remove(id, cachePath);
-				});
-			});
-			continue;
-		}
-		if (i != _entries.cend() && i->second.database) {
-			remove(id, i->second.path);
-			continue;
-		}
-		if (i != _entries.cend()) {
-			i->second.stats = {};
-		}
-		const auto path = local.secretChatMediaCachePath(id);
-		if (!path.isEmpty()
-			&& !_removing.contains(path)
-			&& QDir(path).exists()) {
-			QDir(path).removeRecursively();
-		}
-	}
-	recomputeStats();
-	auto except = std::vector<QString>(_removing.begin(), _removing.end());
-	except.reserve(except.size() + _open.size() + _closing.size());
-	for (const auto &[id, entry] : _entries) {
-		if (entry.database) {
-			except.push_back(entry.path);
-		}
-	}
-	local.removeSecretChatMediaCacheDirsExcept(except);
-}
-
-void SecretChatCaches::clear(uint8 tag) {
-	auto clearByTag = [this, tag](
-			SecretChatId id,
-			Storage::Cache::Database *database) {
-		const auto i = _entries.find(id);
-		if (i == _entries.cend()) {
-			database->clearByTag(tag);
-			return;
-		}
-		const auto cachePath = i->second.path;
-		const auto generation = i->second.generation;
-		const auto weakSession = base::make_weak(_session);
-		database->clearByTag(
-			tag,
-			[this, weakSession, id, generation, cachePath](
-				Storage::Cache::Error error) {
-			if (error.type == Storage::Cache::Error::Type::None) {
-				return;
-			}
-			crl::on_main(weakSession, [this, id, generation, cachePath] {
-				LOG(("App Error: secret chat media cache clear failed."));
-				const auto current = _entries.find(id);
-				if (current != _entries.cend()
-					&& current->second.generation != generation) {
-					return;
-				}
-				remove(id, cachePath);
-			});
-		});
-	};
-	for (const auto id : _session->local().secretChatsIds()) {
-		const auto i = _entries.find(id);
-		if (i != _entries.cend()
-			&& i->second.database
-			&& !i->second.closing) {
-			clearByTag(id, i->second.database.get());
-			continue;
-		}
-		const auto path = _session->local().secretChatMediaCachePath(id);
-		if (path.isEmpty()
-			|| _removing.contains(path)
-			|| !QDir(path).exists()) {
-			continue;
-		}
-		if (_session->local().secretChatMediaCacheKey(id).empty()) {
-			QDir(path).removeRecursively();
-		} else if (const auto database = cache(id, false)) {
-			clearByTag(id, database);
-		}
-	}
 }
 
 } // namespace Data

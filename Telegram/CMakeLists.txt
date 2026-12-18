@@ -2560,6 +2560,10 @@ PRIVATE
     storage/storage_account_secret_chats.h
     storage/storage_account_secret_chat_queries.cpp
     storage/storage_account_secret_chat_queries.h
+    storage/storage_media_cache.cpp
+    storage/storage_media_cache.h
+    storage/storage_secret_chat_cache_files.cpp
+    storage/storage_secret_chat_cache_files.h
     storage/storage_secret_chat_queue.cpp
     storage/storage_secret_chat_queue.h
     storage/storage_account_secret_chat_database.cpp

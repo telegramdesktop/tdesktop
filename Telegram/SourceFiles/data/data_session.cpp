@@ -378,7 +378,8 @@ Session::Session(not_null<Main::Session*> session)
 , _bigFileCache(Core::App().databases().get(
 	_session->local().cacheBigFilePath(),
 	_session->local().cacheBigFileSettings()))
-, _secretChatCaches(std::make_unique<SecretChatCaches>(session))
+, _mediaCache(&cache())
+, _secretChatCaches(std::make_shared<SecretChatCaches>(session))
 , _groupFreeTranscribeLevel(session->appConfig().value(
 ) | rpl::map([limits = Data::LevelLimits(session)] {
 	return limits.groupTranscribeLevelMin();
@@ -1915,7 +1916,11 @@ Storage::Cache::Database &Session::cacheBigFile() {
 	return *_bigFileCache;
 }
 
-Storage::Cache::Database *Session::secretChatCache(
+Storage::MediaCache &Session::mediaCache() {
+	return _mediaCache;
+}
+
+Storage::MediaCache *Session::secretChatCache(
 		SecretChatId id,
 		bool create) {
 	return _secretChatCaches->cache(id, create);
@@ -1926,14 +1931,14 @@ auto Session::secretChatMediaCacheStatsOnMain() const
 	return _secretChatCaches->statsOnMain();
 }
 
-Storage::Cache::Database *Session::secretChatCacheForFile(
+Storage::MediaCache *Session::secretChatCacheForFile(
 		uint64 fileId,
 		bool create) {
 	const auto chat = _session->secretChats().fileSecretChat(fileId);
 	return chat ? secretChatCache(*chat, create) : nullptr;
 }
 
-Storage::Cache::Database *Session::cacheFor(
+Storage::MediaCache *Session::cacheFor(
 		not_null<const PhotoData*> photo,
 		bool create) {
 	return photo->isSecret()
@@ -1941,14 +1946,14 @@ Storage::Cache::Database *Session::cacheFor(
 			photo->secretChatId(),
 			create)
 			: nullptr
-		: &cache();
+		: &mediaCache();
 }
 
-Storage::Cache::Database *Session::cacheFor(
+Storage::MediaCache *Session::cacheFor(
 		not_null<const DocumentData*> document,
 		bool create) {
 	if (!document->isSecretFile()) {
-		return &cache();
+		return &mediaCache();
 	}
 	const auto chatId = document->secretChatId();
 	return (chatId && document->mediaAccessible()) ? secretChatCache(

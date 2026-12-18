@@ -21,9 +21,9 @@ class Session;
 } // namespace Main
 
 namespace Storage {
+class MediaCache;
 namespace Cache {
 struct Key;
-class Database;
 } // namespace Cache
 
 // 10 MB max file could be hold in memory
@@ -105,7 +105,7 @@ public:
 	[[nodiscard]] int64 loadSize() const {
 		return _loadSize;
 	}
-	[[nodiscard]] virtual Storage::Cache::Database *cacheDatabase(
+	[[nodiscard]] virtual Storage::MediaCache *cacheDatabase(
 		bool create = true) const;
 
 	bool setFileName(const QString &filename); // set filename for loaders to cache

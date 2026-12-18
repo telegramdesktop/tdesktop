@@ -328,7 +328,7 @@ void PhotoData::collectLocalData(not_null<PhotoData*> local) {
 		return;
 	}
 
-	auto cache = static_cast<Storage::Cache::Database*>(nullptr);
+	auto cache = static_cast<Storage::MediaCache*>(nullptr);
 	auto cacheChecked = false;
 	for (auto i = 0; i != kPhotoSizeCount; ++i) {
 		if (const auto from = local->_images[i].location.file().cacheKey()) {
@@ -456,7 +456,7 @@ void PhotoData::updateImages(
 	}
 	const auto cacheFor = [&](
 			const Data::CloudFile &file,
-			const ImageWithLocation &data) -> Storage::Cache::Database* {
+			const ImageWithLocation &data) -> Storage::MediaCache* {
 		if (!data.location.valid() || !data.location.file().cacheKey()) {
 			return nullptr;
 		}

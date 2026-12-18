@@ -955,7 +955,7 @@ void DocumentData::updateThumbnails(
 	}
 	const auto cacheFor = [&](
 			const Data::CloudFile &file,
-			const ImageWithLocation &data) -> Storage::Cache::Database* {
+			const ImageWithLocation &data) -> Storage::MediaCache* {
 		if (!data.location.valid() || !data.location.file().cacheKey()) {
 			return nullptr;
 		}

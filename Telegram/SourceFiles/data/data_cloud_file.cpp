@@ -58,7 +58,7 @@ void CloudImage::set(
 	UpdateCloudFile(
 		_file,
 		data,
-		&session->data().cache(),
+		&session->data().mediaCache(),
 		kImageCacheTag,
 		[=](FileOrigin origin) { load(session, origin); },
 		[=](QImage preloaded, QByteArray) {
@@ -72,7 +72,7 @@ void CloudImage::update(
 	UpdateCloudFile(
 		_file,
 		data,
-		&session->data().cache(),
+		&session->data().mediaCache(),
 		kImageCacheTag,
 		[=](FileOrigin origin) { load(session, origin); },
 		[=](QImage preloaded, QByteArray) {
@@ -162,7 +162,7 @@ void CloudImage::setToActive(
 void UpdateCloudFile(
 		CloudFile &file,
 		const ImageWithLocation &data,
-		Storage::Cache::Database *cache,
+		Storage::MediaCache *cache,
 		uint8 cacheTag,
 		Fn<void(FileOrigin)> restartLoader,
 		Fn<void(QImage, QByteArray)> usePreloaded) {

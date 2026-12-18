@@ -436,9 +436,9 @@ public:
 		std::optional<bool> revoke = {});
 
 	[[nodiscard]] QString secretChatMediaCachePath(SecretChatId id);
-	[[nodiscard]] EncryptionKey secretChatMediaCacheKey(SecretChatId id);
-	void removeSecretChatMediaCacheDirsExcept(
-		const std::vector<QString> &except);
+	[[nodiscard]] QByteArray secretChatMediaCacheKey(SecretChatId id) const;
+	[[nodiscard]] bool secretChatMediaCachePresent(SecretChatId id) const;
+	void setSecretChatMediaDrain(FnMut<void(FnMut<void()>)> drain);
 
 	[[nodiscard]] auto secretChatTombstones() const
 		-> const base::flat_map<int32, bool> & {

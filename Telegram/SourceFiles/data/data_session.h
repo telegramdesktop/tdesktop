@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_star_gift.h"
 #include "dialogs/dialogs_main_list.h"
 #include "storage/storage_databases.h"
+#include "storage/storage_media_cache.h"
 
 class Image;
 class HistoryItem;
@@ -274,16 +275,17 @@ public:
 	[[nodiscard]] Storage::Cache::Database &cache();
 	[[nodiscard]] Storage::Cache::Database &cacheBigFile();
 
-	[[nodiscard]] Storage::Cache::Database *secretChatCache(
+	[[nodiscard]] Storage::MediaCache &mediaCache();
+	[[nodiscard]] Storage::MediaCache *secretChatCache(
 		SecretChatId id,
 		bool create = true);
-	[[nodiscard]] Storage::Cache::Database *secretChatCacheForFile(
+	[[nodiscard]] Storage::MediaCache *secretChatCacheForFile(
 		uint64 fileId,
 		bool create = true);
-	[[nodiscard]] Storage::Cache::Database *cacheFor(
+	[[nodiscard]] Storage::MediaCache *cacheFor(
 		not_null<const PhotoData*> photo,
 		bool create = true);
-	[[nodiscard]] Storage::Cache::Database *cacheFor(
+	[[nodiscard]] Storage::MediaCache *cacheFor(
 		not_null<const DocumentData*> document,
 		bool create = true);
 	void removeSecretChatMediaCache(
@@ -1262,7 +1264,8 @@ private:
 
 	Storage::DatabasePointer _cache;
 	Storage::DatabasePointer _bigFileCache;
-	std::unique_ptr<SecretChatCaches> _secretChatCaches;
+	Storage::MediaCache _mediaCache;
+	std::shared_ptr<SecretChatCaches> _secretChatCaches;
 
 	TimeId _exportAvailableAt = 0;
 	base::weak_qptr<Ui::BoxContent> _exportSuggestion;

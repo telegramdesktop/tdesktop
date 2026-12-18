@@ -4,6 +4,7 @@
 #include "mtproto/mtproto_auth_key.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "storage/details/storage_file_utilities.h"
+#include "storage/storage_secret_chat_cache_files.h"
 
 #include <QtCore/QDir>
 
@@ -281,25 +282,6 @@ void Store::retrySecretChatMaster() {
 	}
 }
 
-void Store::removeSecretChatMediaCacheDirsExcept(
-		const std::vector<QString> &except) {
-	auto good = base::flat_set<QString>();
-	good.reserve(except.size());
-	for (const auto &path : except) {
-		good.emplace(QDir(path).dirName());
-	}
-	const auto entries = QDir(_basePath).entryInfoList(
-		QDir::Dirs | QDir::NoDotAndDotDot);
-	for (const auto &entry : entries) {
-		const auto name = entry.fileName();
-		if (name.startsWith(SecretChatMediaCacheFolder())
-			&& !entry.isSymLink()
-			&& !good.contains(name)) {
-			QDir(entry.absoluteFilePath()).removeRecursively();
-		}
-	}
-}
-
 bool Store::prepareMediaCache(SecretChatId id) {
 	const auto db = secretChatDatabase();
 	auto i = _secretChatsMap.find(id);
@@ -334,6 +316,8 @@ bool Store::prepareMediaCache(SecretChatId id) {
 		return {};
 	}
 	i->second.mediaCache = cacheId;
+	i->second.cachePresent = SecretChatCacheFiles::Present(
+		_basePath + SecretChatMediaCacheFolder() + ToFilePart(cacheId));
 	i->second.key = std::move(value);
 	return true;
 }

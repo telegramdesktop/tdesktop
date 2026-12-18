@@ -143,8 +143,8 @@ Main::Session &FileLoader::session() const {
 	return *_session;
 }
 
-Storage::Cache::Database *FileLoader::cacheDatabase(bool create) const {
-	return &_session->data().cache();
+Storage::MediaCache *FileLoader::cacheDatabase(bool create) const {
+	return &_session->data().mediaCache();
 }
 
 void FileLoader::finishWithBytes(const QByteArray &data) {
