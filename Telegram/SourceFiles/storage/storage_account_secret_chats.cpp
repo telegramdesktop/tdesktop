@@ -75,7 +75,7 @@ Task<> Account::openSecretChats() {
 		co_return;
 	}
 	if (const auto failed = SecretChatContext::FailedLogout(_basePath)) {
-		applySecretChatOpening({
+		co_await applySecretChatOpening({
 			.existing = true,
 			.unreadable = true,
 			.incompatible = !failed->isEmpty(),
@@ -87,7 +87,7 @@ Task<> Account::openSecretChats() {
 		.key = _localKey,
 		.generation = readPrefGeneric("secret-chats-database"),
 	};
-	applySecretChatOpening(co_await secretContext().call(
+	co_await applySecretChatOpening(co_await secretContext().call(
 		&Store::open,
 		std::move(profile)));
 }
@@ -99,7 +99,7 @@ void Account::updateSecretChatIndex(SecretChatIndex index) {
 	_secretChatsQts = index.qts;
 }
 
-void Account::applySecretChatOpening(SecretChatOpening result) {
+Task<> Account::applySecretChatOpening(SecretChatOpening result) {
 	if (result.interruptedLogout) {
 		secretContext().blockInterruptedLogout(
 			std::move(*result.interruptedLogout));
@@ -110,7 +110,7 @@ void Account::applySecretChatOpening(SecretChatOpening result) {
 	_secretChatsIndexUnreadable = result.unreadable;
 	_secretChatProtection = result.protection;
 	if (result.unreadable) {
-		return;
+		co_return;
 	}
 	updateSecretChatIndex(std::move(result.index));
 	_secretChatDeletions = std::move(result.deletions);
@@ -143,12 +143,36 @@ void Account::applySecretChatOpening(SecretChatOpening result) {
 	update(_draftsMap, DraftPart::Text);
 	update(_draftCursorsMap, DraftPart::Cursor);
 	if (result.generation != readPrefGeneric("secret-chats-database")) {
+		auto retired = FileKey();
 		if (result.generation) {
+			if (!_prefsKey) {
+				const auto key = co_await secretContext().call(
+					[](Store &, const QString &path) {
+						return details::GenerateKey(path);
+					},
+					_basePath);
+				if (!_prefsKey) {
+					_prefsKey = key;
+					writeMapQueued();
+				}
+			}
 			writePrefGeneric("secret-chats-database", *result.generation);
 		} else {
 			clearPref("secret-chats-database");
+			if (_prefs.empty() && _prefsKey) {
+				retired = base::take(_prefsKey);
+				writeMapDelayed();
+			}
 		}
 		writePrefs();
+		if (retired) {
+			co_await secretContext().call(
+				[](Store &, const QString &path, FileKey key) {
+					details::ClearKey(key, path);
+				},
+				_basePath,
+				retired);
+		}
 	}
 }
 
@@ -160,7 +184,7 @@ Task<bool> Account::ensureSecretChatStorage() {
 		co_return false;
 	}
 	if (_secretChatProtection == SecretChatsProtection::Locked) {
-		applySecretChatOpening(co_await secretContext().call(
+		co_await applySecretChatOpening(co_await secretContext().call(
 			&Store::unlock,
 			false));
 	}
@@ -187,7 +211,7 @@ Task<> Account::retrySecretChatMaster() {
 	if (SecretChatContext::FailedLogout(_basePath)) {
 		co_return;
 	}
-	applySecretChatOpening(co_await secretContext().call(
+	co_await applySecretChatOpening(co_await secretContext().call(
 		&Store::unlock,
 		false));
 }
@@ -204,7 +228,7 @@ Task<bool> Account::resetIncompatibleSecretChats() {
 		_secretChatInitialized = false;
 		co_return co_await ensureSecretChatStorage();
 	}
-	applySecretChatOpening(
+	co_await applySecretChatOpening(
 		co_await secretContext().call(&Store::unlock, true));
 	co_return !_secretChatsIndexUnreadable;
 }

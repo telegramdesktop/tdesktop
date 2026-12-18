@@ -569,7 +569,8 @@ private:
 	void writeTrustedPeers();
 
 	[[nodiscard]] SecretChatContext &secretContext();
-	void applySecretChatOpening(SecretChatOpening result);
+	[[nodiscard]] SecretTask<> applySecretChatOpening(
+		SecretChatOpening result);
 	void updateSecretChatIndex(SecretChatIndex index);
 	void resetSecretChatState(bool logout);
 	[[nodiscard]] SecretTask<bool> ensureSecretChatStorage();
