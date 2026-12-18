@@ -3148,7 +3148,7 @@ bool Session::updateExistingMessage(const MTPDmessage &data) {
 	existing->applySentMessage(data);
 	const auto result = (existing->mainView() != nullptr);
 	if (result) {
-		stickers().checkSavedGif(existing);
+		stickers().checkSavedGif(existing, true);
 	}
 	session().changes().messageUpdated(
 		existing,

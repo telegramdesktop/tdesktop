@@ -1388,7 +1388,8 @@ void StickerSetBox::Inner::installDone(
 
 	if (result.type() == mtpc_messages_stickerSetInstallResultArchive) {
 		stickers.applyArchivedResult(
-			result.c_messages_stickerSetInstallResultArchive());
+			result.c_messages_stickerSetInstallResultArchive(),
+			_show);
 	} else {
 		auto &storage = _session->local();
 		if (wasArchived && type != Data::StickersType::Emoji) {

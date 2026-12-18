@@ -1948,6 +1948,11 @@ void ApiWrap::saveStickerSets(
 			)).done([=](
 					const MTPmessages_StickerSetInstallResult &result,
 					mtpRequestId requestId) {
+				if (result.type()
+					== mtpc_messages_stickerSetInstallResultArchive) {
+					_session->data().stickers().applyArchivedResult(
+						result.c_messages_stickerSetInstallResultArchive());
+				}
 				stickerSetDisenabled(requestId);
 			}).fail([=](
 					const MTP::Error &error,
