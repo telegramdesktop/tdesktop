@@ -18,15 +18,7 @@ tdesktop_sqlite3_vfs ZeroingVfs;
 	const auto name = (separator == std::string_view::npos)
 		? view
 		: view.substr(separator + 1);
-	if (name.ends_with("-journal")) {
-		return SQLITE_OPEN_MAIN_JOURNAL;
-	}
-	constexpr auto kSuperJournalTail = std::string_view::size_type(12);
-	const auto super = name.rfind("-mj");
-	return (super != std::string_view::npos
-		&& name.size() - super == kSuperJournalTail)
-		? SQLITE_OPEN_SUPER_JOURNAL
-		: 0;
+	return name.ends_with("-journal") ? SQLITE_OPEN_MAIN_JOURNAL : 0;
 }
 
 int DeleteZeroingJournal(
