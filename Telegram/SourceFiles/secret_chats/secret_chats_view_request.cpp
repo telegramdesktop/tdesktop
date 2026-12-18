@@ -12,6 +12,7 @@ ViewRequest::ViewRequest()
 
 void ViewRequest::cancel() {
 	++_revision;
+	_queued = 0;
 	_pending = nullptr;
 	_retry.cancel();
 }
@@ -20,6 +21,9 @@ void ViewRequest::submit(
 		not_null<Main::Session*> session,
 		FnMut<Task<>()> action,
 		size_t bytes) {
+	if (_session.get() != session.get()) {
+		cancel();
+	}
 	++_revision;
 	_pending = std::move(action);
 	_bytes = bytes;
@@ -35,10 +39,10 @@ void ViewRequest::schedule() {
 		weak = base::make_weak(this),
 		revision = _revision
 	]() -> Task<> {
-		if (!weak) {
+		if (!weak || weak->_queued != revision) {
 			co_return;
 		}
-		weak->_queued = false;
+		weak->_queued = 0;
 		if (weak->_revision != revision) {
 			weak->schedule();
 		} else if (auto action = base::take(weak->_pending)) {
@@ -46,7 +50,7 @@ void ViewRequest::schedule() {
 		}
 	};
 	if (_session->secretChats().postView(dispatch, _bytes)) {
-		_queued = true;
+		_queued = _revision;
 		_retry.cancel();
 	} else if (!_retry.isActive()) {
 		_retry.callOnce(50);

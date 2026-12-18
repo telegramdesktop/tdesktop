@@ -28,7 +28,7 @@ private:
 	FnMut<Task<>()> _pending;
 	size_t _bytes = 0;
 	uint64 _revision = 0;
-	bool _queued = false;
+	uint64 _queued = 0;
 
 };
 
