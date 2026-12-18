@@ -1148,6 +1148,25 @@ void Instance::Private::unregisterRequest(mtpRequestId requestId) {
 		toRemove.emplace(requestId);
 
 		QMutexLocker locker(&_dependentRequestsLock);
+		if (const auto parent = _dependentRequests.take(requestId)) {
+			auto reparented = std::vector<mtpRequestId>();
+			for (auto &[resendingId, afterId] : _dependentRequests) {
+				if (afterId == requestId) {
+					afterId = *parent;
+					reparented.push_back(resendingId);
+				}
+			}
+			locker.unlock();
+			const auto parentRequest = getRequest(*parent);
+			QReadLocker requestLocker(&_requestMapLock);
+			for (const auto resendingId : reparented) {
+				const auto it = _requestMap.find(resendingId);
+				if (it != _requestMap.cend()) {
+					it->second->after = parentRequest;
+				}
+			}
+			return;
+		}
 
 		auto handling = 0;
 		do {
