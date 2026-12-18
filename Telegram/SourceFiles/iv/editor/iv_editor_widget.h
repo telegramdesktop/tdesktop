@@ -830,6 +830,7 @@ private:
 	void clearSelection();
 	void clearTextSelection();
 	void clearStructuralSelection();
+	void updateKeyboardGrab();
 	void setStructuralSelection(
 		Markdown::PreparedEditSelection selection,
 		std::optional<BoundarySelectionOrigin> origin = std::nullopt);
@@ -1100,7 +1101,7 @@ private:
 	bool _trackingPointerPress = false;
 	bool _fieldBandSelecting = false;
 	bool _inlineFieldExternalInteractionActive = false;
-	bool _keyboardStructuralSelectionActive = false;
+	bool _importConfirmShown = false;
 	Markdown::MarkdownArticleEditControlHit _pressedControl;
 	std::optional<QPoint> _pressedControlPoint;
 	PressedMediaControl _pressedMediaControl;
