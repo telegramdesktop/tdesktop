@@ -8,6 +8,7 @@
 
 #include <QtCore/QDir>
 #include <QtCore/QFile>
+#include <QtCore/QFileInfo>
 #include <algorithm>
 
 namespace Data {
@@ -64,7 +65,17 @@ Storage::Cache::Database *SecretChatCaches::cache(
 		opening = QDir(path).filePath(u"opening"_q);
 		auto marker = QFile(opening);
 		if (!marker.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
-			return nullptr;
+			const auto info = QFileInfo(opening);
+			if (!info.isFile()
+				|| info.isSymLink()
+				|| QFileInfo(QDir(path).absolutePath()).isSymLink()
+				|| !QDir(path).removeRecursively()) {
+				return nullptr;
+			}
+			if (!create) {
+				return nullptr;
+			}
+			opening = QString();
 		}
 	}
 	evict(i != _entries.cend() && i->second.database);
