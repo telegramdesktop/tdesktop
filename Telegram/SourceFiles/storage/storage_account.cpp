@@ -275,9 +275,19 @@ void Account::startAdded(MTP::AuthKeyPtr localKey) {
 void Account::replaceLocalKey(MTP::AuthKeyPtr localKey) {
 	Expects(localKey != nullptr);
 
-	_localKey = std::move(localKey);
+	_secretChatDatabase.reset();
+	_secretChatDeletions = {};
+	_secretChatPendingHidden.clear();
+	_secretChatDeniedHidden.clear();
+	_secretChatsMap.clear();
+	_secretChatsTombstones.clear();
+	_secretChatsDhVerified = QByteArray();
+	_secretChatsQts = -1;
 	_secretChatMaster.reset();
 	_secretChatMasterTried = false;
+	_secretChatDatabaseVersionUnsupported = false;
+	_localKey = std::move(localKey);
+	_secretChatsIndexUnreadable = hasSecretChatDatabase();
 	_mapChanged = true;
 	writeMap();
 	writeMtpData();

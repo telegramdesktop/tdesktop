@@ -1278,6 +1278,8 @@ void Domain::clearPasscodeAfterReset() {
 
 void Domain::clearPasscodeWithNewLocalKey() {
 	Expects(_localKey != nullptr);
+	Expects(_owner->accounts().size() == 1);
+	Expects(!_owner->accounts().front().account->sessionExists());
 
 	auto pass = QByteArray(MTP::AuthKey::kSize, Qt::Uninitialized);
 	base::RandomFill(pass.data(), pass.size());
@@ -1302,9 +1304,7 @@ void Domain::clearPasscodeWithNewLocalKey() {
 	_keyDataDirty = false;
 	_verificationNonce = 0;
 
-	for (const auto &[index, account] : _owner->accounts()) {
-		account->local().replaceLocalKey(_localKey);
-	}
+	_owner->accounts().front().account->local().replaceLocalKey(_localKey);
 	_passcodeKeyChanged.fire({});
 }
 
