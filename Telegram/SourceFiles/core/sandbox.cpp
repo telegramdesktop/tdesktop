@@ -9,31 +9,31 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/platform/base_platform_info.h"
 #include "base/platform/base_platform_process.h"
-#include "platform/platform_specific.h"
-#include "tgw/tgw_runtime.h"
-#include "window/notifications_manager.h"
-#include "window/window_controller.h"
-#include "core/crash_reports.h"
-#include "core/crash_report_window.h"
-#include "core/core_syntax_highlighting.h"
+#include "base/invoke_queued.h"
+#include "base/options.h"
 #include "core/application.h"
+#include "core/core_syntax_highlighting.h"
+#include "core/crash_report_window.h"
+#include "core/crash_reports.h"
+#include "core/deadlock_detector.h"
 #include "core/external_control.h"
 #include "core/launcher.h"
 #include "core/local_url_handlers.h"
 #include "core/update_checker.h"
-#include "core/deadlock_detector.h"
-#include "base/invoke_queued.h"
-#include "base/options.h"
-#include "ui/window_palette.h"
+#include "platform/platform_specific.h"
+#include "tgw/tgw_runtime.h"
 #include "ui/style/style_core_palette.h"
+#include "ui/window_palette.h"
+#include "window/notifications_manager.h"
+#include "window/window_controller.h"
 
 #ifdef Q_OS_MACOS
 #include "platform/mac/global_menu_mac.h"
 #endif // Q_OS_MACOS
 
 #include <QtCore/QLockFile>
-#include <QtGui/QSessionManager>
 #include <QtGui/QScreen>
+#include <QtGui/QSessionManager>
 
 namespace Core {
 namespace {
