@@ -1748,7 +1748,7 @@ void ShowReplyToChatBox(
 			reply,
 			SuggestOptions(),
 			cursor,
-			Data::WebPageDraft()));
+			draft ? draft->webpage : Data::WebPageDraft()));
 		history->clearLocalEditDraft(topicRootId, monoforumPeerId);
 		history->session().changes().entryUpdated(
 			thread,
