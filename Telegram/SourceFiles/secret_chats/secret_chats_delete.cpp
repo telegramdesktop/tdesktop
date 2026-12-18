@@ -12,11 +12,28 @@ namespace SecretChats {
 
 Task<Storage::DeletionResult> Chat::deleteMessages(
 	const std::vector<int64> &msgIds) {
+	constexpr auto kPage = 256;
 	auto targets = std::vector<Storage::details::DeletionTarget>();
+	auto missing = std::vector<qint64>();
 	for (const auto msgId : msgIds) {
-		if (const auto index = co_await ensureHead(msgId); index >= 0) {
-			const auto &record = _history[index];
+		if (const auto record = cachedHead(msgId)) {
+			targets.push_back({ record->msgId, record->randomId });
+		} else {
+			missing.push_back(msgId);
+		}
+	}
+	for (auto i = 0; i < int(missing.size()); i += kPage) {
+		const auto end = std::min(int(missing.size()), i + kPage);
+		auto rows = co_await queryHeads({
+			.messageIds = { missing.begin() + i, missing.begin() + end },
+			.limit = end - i,
+		});
+		if (!rows) {
+			co_return {};
+		}
+		for (auto &record : *rows) {
 			targets.push_back({ record.msgId, record.randomId });
+			(void)cacheHead(std::move(record));
 		}
 	}
 	co_return co_await deleteRecords(
@@ -105,6 +122,42 @@ Task<> Chat::scrubDeletedRecords(
 	co_await continueScrubDeletedRecords();
 }
 
+void Chat::compactRecords(const std::vector<int64> &ids) {
+	if (ids.empty()) {
+		return;
+	}
+	_evictValid = false;
+	auto keptBefore = 0;
+	auto keptInside = 0;
+	auto next = begin(ids);
+	auto out = 0;
+	for (auto index = 0; index != int(_history.size()); ++index) {
+		auto &record = _history[index];
+		while (next != end(ids) && *next < record.msgId) {
+			++next;
+		}
+		if (next != end(ids) && record.msgId == *next) {
+			++next;
+			_previewDeadlines.remove(record.msgId);
+			_randomIdToMsgId.remove(record.randomId);
+			WipeRecord(record);
+			continue;
+		}
+		if (index < _windowLo) {
+			++keptBefore;
+		} else if (index <= _windowHi && _windowLo >= 0) {
+			++keptInside;
+		}
+		if (out != index) {
+			_history[out] = std::move(record);
+		}
+		++out;
+	}
+	_history.resize(out);
+	_windowLo = keptInside ? keptBefore : -1;
+	_windowHi = keptInside ? keptBefore + keptInside - 1 : -1;
+}
+
 Task<> Chat::continueScrubDeletedRecords() {
 	if (_scrubbing) {
 		co_return;
@@ -123,8 +176,17 @@ Task<> Chat::continueScrubDeletedRecords() {
 		begin(_pendingScrub),
 		begin(_pendingScrub) + count);
 	_pendingScrub.erase(begin(_pendingScrub), begin(_pendingScrub) + count);
+	auto erased = std::vector<int64>();
+	erased.reserve(batch.size());
 	for (const auto &pending : batch) {
 		const auto target = pending.target;
+		const auto cached = cachedHead(target.msgId);
+		if (cached && cached->randomId != target.randomId) {
+			continue;
+		}
+		if (cached) {
+			erased.push_back(target.msgId);
+		}
 		cancelPendingUpload(target.msgId);
 		auto record = HistoryRecord();
 		record.msgId = target.msgId;
@@ -136,19 +198,11 @@ Task<> Chat::continueScrubDeletedRecords() {
 			MsgId(target.msgId))) {
 			item->destroy();
 		}
-		const auto i = ranges::lower_bound(
-			_history,
-			target.msgId,
-			ranges::less(),
-			&HistoryRecord::msgId);
-		if (i != end(_history)
-			&& i->msgId == target.msgId
-			&& i->randomId == target.randomId) {
-			_randomIdToMsgId.remove(i->randomId);
-			WipeRecord(*i);
-			eraseRecordAt(int(i - begin(_history)));
-		}
-		_scrubbingIds.erase(target.msgId);
+	}
+	ranges::sort(erased);
+	compactRecords(erased);
+	for (const auto &pending : batch) {
+		_scrubbingIds.erase(pending.target.msgId);
 	}
 	_dematerializing = wasDematerializing;
 	_materializing = wasMaterializing;

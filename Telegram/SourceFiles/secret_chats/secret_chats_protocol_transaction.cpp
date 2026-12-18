@@ -46,6 +46,9 @@ Task<bool> Chat::retryStorageOperations() {
 		co_await resume();
 		co_await scheduleTtlCheck();
 	}
+	if (std::exchange(_retryHistoryLoad, false)) {
+		co_await continueHistoryLoad();
+	}
 	const auto pendingReads = _pendingReadReceipts.size();
 	if (pendingReads) {
 		co_await retryReceipts();

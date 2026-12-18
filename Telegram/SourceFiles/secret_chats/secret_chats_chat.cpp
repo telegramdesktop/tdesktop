@@ -1638,14 +1638,9 @@ FullReplyTo Chat::recordReplyTo(const HistoryRecord &record) const {
 }
 
 HistoryItem *Chat::createMaterializedItem(const HistoryRecord &record) {
-	if (ExpiredAt(record.destroyAt, base::unixtime::now())) {
-		return nullptr;
-	}
 	if (!record.payloadLoaded
-		|| hidden(record.msgId)) {
-		return nullptr;
-	}
-	if (ExpiredAt(record.destroyAt, base::unixtime::now())) {
+		|| hidden(record.msgId)
+		|| ExpiredAt(record.destroyAt, base::unixtime::now())) {
 		return nullptr;
 	}
 	if (record.ttlChange) {

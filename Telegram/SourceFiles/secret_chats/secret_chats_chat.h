@@ -404,6 +404,7 @@ private:
 	void startDestroyCountdown(HistoryRecord &record, TimeId destroyAt);
 	void scrubRecordMedia(const HistoryRecord &record);
 	void eraseRecordAt(int index);
+	void compactRecords(const std::vector<int64> &ids);
 	void dropRecordOfRemovedItem(int64 msgId);
 	Task<> loadHistoryRecords();
 	Task<> restoreInboxRead();
@@ -540,6 +541,8 @@ private:
 	void hide(const std::vector<int64> &ids, bool add);
 	bool _scrubbing = false;
 	int64 _historyLoadFirst = 1;
+	int64 _historyLoadLast = 0;
+	bool _retryHistoryLoad = false;
 	bool _historyLoading = false;
 	bool _retryInboxRead = false;
 

@@ -561,6 +561,7 @@ Task<> Chat::loadHistoryRecords() {
 	co_await restoreInboxRead();
 	_historyLoading = true;
 	_historyLoadFirst = 1;
+	_historyLoadLast = _state.lastMsgId;
 	co_await continueHistoryLoad();
 }
 
@@ -570,9 +571,14 @@ Task<> Chat::continueHistoryLoad() {
 	auto unfinished = co_await queryHeads({
 		.filter = HeadFilter::UnfinishedUpload,
 		.first = _historyLoadFirst,
+		.last = _historyLoadLast,
 		.limit = kPageLimit,
 	});
-	if (!unfinished || unfinished->empty()) {
+	if (!unfinished) {
+		_retryHistoryLoad = true;
+		_owner->scheduleChatStorageRetry(id());
+		co_return;
+	} else if (unfinished->empty()) {
 		_historyLoading = false;
 		co_return;
 	}
@@ -589,6 +595,7 @@ Task<> Chat::continueHistoryLoad() {
 	for (auto &record : *unfinished) {
 		examinedLast = record.msgId;
 		if (record.sendFailed
+			|| _pendingUploads.contains(record.msgId)
 			|| outboxIds.find(record.msgId) != end(outboxIds)) {
 			continue;
 		}
@@ -667,8 +674,9 @@ Task<> Chat::continueHistoryLoad() {
 	}
 	_historyLoadFirst = examinedLast + 1;
 	crl::on_main([weak = base::make_weak(this)] {
-		if (weak) {
-			weak->post([=] { return weak->continueHistoryLoad(); });
+		if (weak
+			&& !weak->post([=] { return weak->continueHistoryLoad(); })) {
+			weak->_retryHistoryLoad = true;
 		}
 	});
 }
@@ -728,6 +736,11 @@ auto Chat::recordPreviews(const std::vector<MsgId> &msgIds)
 	};
 	const auto valid = viewGuard();
 	auto result = std::vector<RecordPreview>(msgIds.size());
+	const auto wipe = gsl::finally([&] {
+		for (auto &row : result) {
+			WipeAndClear(row.text);
+		}
+	});
 	auto deadlines = std::vector<TimeId>(msgIds.size(), 0);
 	auto pending = std::vector<Pending>();
 	auto duplicates = std::vector<std::pair<int, int>>();

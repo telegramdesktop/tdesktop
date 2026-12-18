@@ -111,32 +111,7 @@ Task<> Chat::destroyExpiredRecords() {
 		co_return;
 	}
 
-	auto keptBefore = 0;
-	auto keptInside = 0;
-	auto next = begin(expired);
-	auto out = 0;
-	for (auto index = 0; index != int(_history.size()); ++index) {
-		auto &record = _history[index];
-		if (next != end(expired) && record.msgId == *next) {
-			++next;
-			_previewDeadlines.remove(record.msgId);
-			_randomIdToMsgId.remove(record.randomId);
-			WipeRecord(record);
-			continue;
-		}
-		if (index < _windowLo) {
-			++keptBefore;
-		} else if (index <= _windowHi && _windowLo >= 0) {
-			++keptInside;
-		}
-		if (out != index) {
-			_history[out] = std::move(record);
-		}
-		++out;
-	}
-	_history.resize(out);
-	_windowLo = keptInside ? keptBefore : -1;
-	_windowHi = keptInside ? keptBefore + keptInside - 1 : -1;
+	compactRecords(expired);
 	co_await ensurePreviewMaterialized();
 	co_await applyHistoryCounts();
 	if (indexes.size() == Ttl::kExpiredBatch) {
