@@ -304,6 +304,12 @@ std::unique_ptr<Lottie::SinglePlayer> EmojiPack::effectPlayer(
 	const auto request = Lottie::FrameRequest{
 		size * style::DevicePixelRatio(),
 	};
+	if (!baseKey) {
+		return std::make_unique<Lottie::SinglePlayer>(
+			Lottie::ReadContent(data, filepath),
+			request,
+			Lottie::Quality::High);
+	}
 	auto &weakProvider = _sharedProviders[{ document, type }];
 	auto shared = [&] {
 		if (const auto result = weakProvider.lock()) {
