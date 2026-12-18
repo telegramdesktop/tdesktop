@@ -200,12 +200,6 @@ public:
 		SecretChatId id,
 		int64 msgId,
 		const QByteArray &head);
-	[[nodiscard]] auto writeHistoryPayload(
-		SecretChatId id,
-		int64 msgId,
-		const QByteArray &payload,
-		bool update)
-		-> Task<std::optional<Storage::details::SecretChatLogLocation>>;
 	[[nodiscard]] auto loadHistoryPayloads(
 		SecretChatId id,
 		const std::vector<std::pair<

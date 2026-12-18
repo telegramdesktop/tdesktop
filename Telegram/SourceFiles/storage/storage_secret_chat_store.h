@@ -16,6 +16,7 @@ struct Access;
 } // namespace Core::SecretChatsSelftests
 
 namespace SecretChats {
+struct HistoryRecord;
 struct OutboxOp;
 } // namespace SecretChats
 
@@ -149,6 +150,11 @@ public:
 		SecretChatId id,
 		int64 msgId,
 		const QByteArray &head);
+	[[nodiscard]] auto writeRecord(
+		SecretChatId id,
+		SecretChats::HistoryRecord record,
+		bool update,
+		TimeId now) -> std::optional<details::SecretChatLogLocation>;
 	[[nodiscard]] auto writeSecretChatHistoryPayload(
 		SecretChatId id,
 		int64 msgId,

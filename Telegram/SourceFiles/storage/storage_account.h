@@ -364,6 +364,11 @@ public:
 		SecretChatId id,
 		int64 msgId,
 		const QByteArray &head);
+	[[nodiscard]] auto writeSecretChatRecord(
+		SecretChatId id,
+		const SecretChats::HistoryRecord &record,
+		bool update)
+		-> SecretTask<std::optional<details::SecretChatLogLocation>>;
 	[[nodiscard]] auto writeSecretChatHistoryPayload(
 		SecretChatId id,
 		int64 msgId,

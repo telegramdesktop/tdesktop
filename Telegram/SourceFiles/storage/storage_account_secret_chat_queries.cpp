@@ -1,5 +1,6 @@
 #include "storage/storage_account_secret_chat_queries.h"
 
+#include "base/unixtime.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_store.h"
 #include "storage/storage_account.h"
@@ -367,6 +368,48 @@ Task<bool> Account::clearSecretChatHistory(SecretChatId id) {
 		SecretChats::WipeAndClear(i->second.key);
 	}
 	co_return true;
+}
+
+auto Account::writeSecretChatRecord(
+		SecretChatId id,
+		const SecretChats::HistoryRecord &record,
+		bool update) -> Task<std::optional<details::SecretChatLogLocation>> {
+	if (!co_await ensureSecretChatStorage()) {
+		co_return {};
+	}
+	const auto deadline = SecretChatDeadline{
+		id,
+		record.msgId,
+		record.destroyAt,
+	};
+	auto result = co_await secretContext().call(
+		&Store::writeRecord,
+		id,
+		record,
+		update,
+		base::unixtime::now());
+	if (!result) {
+		_secretChatRollback |= _secretChatTransaction;
+		co_return {};
+	}
+	const auto i = _secretChatsMap.find(id);
+	if (i != _secretChatsMap.end() && i->second.key.isEmpty()) {
+		if (_secretChatTransaction) {
+			_secretChatRefreshIndex = true;
+		} else {
+			_secretChatsMap[id] = co_await secretContext().call(
+				&Store::chatInfo,
+				id);
+		}
+	}
+	if (deadline.deadline) {
+		if (_secretChatTransaction) {
+			_pendingDeadlines.push_back(deadline);
+		} else {
+			_secretChatDeadlines.fire_copy(deadline);
+		}
+	}
+	co_return result;
 }
 
 auto Account::writeSecretChatHistoryPayload(

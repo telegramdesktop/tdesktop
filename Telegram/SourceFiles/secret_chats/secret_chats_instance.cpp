@@ -927,19 +927,6 @@ Task<bool> Instance::writeHead(
 	co_return co_await _session->local().writeSecretChatHead(id, msgId, head);
 }
 
-auto Instance::writeHistoryPayload(
-	SecretChatId id,
-	int64 msgId,
-	const QByteArray &payload,
-	bool update)
--> Task<std::optional<Storage::details::SecretChatLogLocation>> {
-	co_return co_await _session->local().writeSecretChatHistoryPayload(
-		id,
-		msgId,
-		payload,
-		update);
-}
-
 auto Instance::loadHistoryPayloads(
 		SecretChatId id,
 		const std::vector<std::pair<

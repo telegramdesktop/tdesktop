@@ -1,6 +1,8 @@
 #include "storage/storage_account_secret_chat_history.h"
 
+#include "secret_chats/secret_chats_chat_search.h"
 #include "secret_chats/secret_chats_encryption.h"
+#include "secret_chats/secret_chats_search_text.h"
 #include "secret_chats/secret_chats_store.h"
 #include "storage/details/storage_secret_chat_database.h"
 #include "storage/storage_secret_chat_store.h"
@@ -267,6 +269,41 @@ bool Store::writeSecretChatHead(
 		&& !head.isEmpty()
 		&& !secretChatRecordDenied(id, msgId)
 		&& db->put(id.bare, Collection::Head, msgId, head);
+}
+
+auto Store::writeRecord(
+		SecretChatId id,
+		SecretChats::HistoryRecord record,
+		bool update,
+		TimeId now) -> std::optional<details::SecretChatLogLocation> {
+	const auto wipe = gsl::finally([&] { SecretChats::WipeRecord(record); });
+	auto location = std::optional<details::SecretChatLogLocation>();
+	const auto saved = secretChatTransaction([&] {
+		location = writeSecretChatHistoryPayload(
+			id,
+			record.msgId,
+			SecretChats::SerializePayload(record),
+			update);
+		if (!location || SearchInjectPoint("payload-slot")) {
+			return false;
+		}
+		auto folded = SecretChats::Searchable(record, now)
+			? SecretChats::Search::Fold(record.text)
+			: QString();
+		if (!indexSecretChatMessage(id, record.msgId, std::move(folded))
+			|| SearchInjectPoint("slot-head")) {
+			return false;
+		}
+		record.payloadLoaded = true;
+		record.payloadOffset = location->offset;
+		record.payloadSeq = location->seq;
+		record.payloadMac = location->mac;
+		return writeSecretChatHead(
+			id,
+			record.msgId,
+			SecretChats::SerializeHead(record));
+	});
+	return saved ? std::move(location) : std::nullopt;
 }
 
 auto Store::writeSecretChatHistoryPayload(

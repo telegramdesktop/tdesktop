@@ -118,6 +118,18 @@ void HeadField(
 		}
 		break;
 	}
+	if (!query.messageIds.empty()) {
+		if (filter != Filter::All
+			|| query.messageIds.size() > kHeadPageLimit) {
+			return Statement(nullptr, &tdesktop_sqlite3_finalize);
+		}
+		sql += " AND id IN (";
+		for (auto i = 0; i != int(query.messageIds.size()); ++i) {
+			sql += i ? ",?" : "?";
+			sql += QByteArray::number(7 + i);
+		}
+		sql += ')';
+	}
 	if (query.maxDate != std::numeric_limits<qint32>::max()) {
 		sql += " AND secret_chat_head(value,3)<=?4";
 	}
@@ -148,6 +160,15 @@ void HeadField(
 					? kHeadPageLimit
 					: query.limit))) {
 		result.reset();
+	}
+	if (result) {
+		auto index = 7;
+		for (const auto id : query.messageIds) {
+			if (!bind(index++, id)) {
+				result.reset();
+				break;
+			}
+		}
 	}
 	if (result && filter == Filter::RandomId) {
 		auto index = 7;

@@ -13,29 +13,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
-#include "secret_chats/secret_chats_chat_search.h"
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_instance.h"
 #include "secret_chats/secret_chats_lifetime.h"
 #include "secret_chats/secret_chats_media_tl.h"
 #include "secret_chats/secret_chats_outbox_revoke.h"
-#include "secret_chats/secret_chats_search_text.h"
 #include "storage/details/storage_secret_chat_log.h"
 #include "storage/storage_account.h"
 
 namespace SecretChats {
 namespace {
-
-#ifdef TDESKTOP_EXTERNAL_TEST_HOOKS
-[[nodiscard]] bool SearchInjectPoint(const char *point) {
-	const auto value = qEnvironmentVariable("TDESKTOP_SEARCH_INJECT");
-	return value == QLatin1String(point);
-}
-#else
-[[nodiscard]] bool SearchInjectPoint(const char *) {
-	return false;
-}
-#endif
 
 void ApplyHistoryPayload(HistoryRecord &record, const QByteArray &payload) {
 	record.payloadLoaded = true;
@@ -422,48 +409,20 @@ Task<bool> Chat::writeRecord(HistoryRecord &record, bool update) {
 		co_return false;
 	}
 	RefreshMediaFlags(record);
-	auto folded = Searchable(record, base::unixtime::now())
-		? Search::Fold(record.text)
-		: QString();
-	auto plain = SerializePayload(record);
-	const auto wipe = gsl::finally([&] {
-		WipeAndClear(plain);
-		WipeAndClear(folded);
-	});
-	auto location
-		= std::optional<Storage::details::SecretChatLogLocation>();
-	const auto saved = co_await session().local().secretChatTransaction(
-		[&]() -> Task<bool> {
-		location = co_await _owner->writeHistoryPayload(
-			id(),
-			record.msgId,
-			plain,
-			update);
-		if (!location
-			|| SearchInjectPoint("payload-slot")
-			|| !co_await session().local().indexSecretChatMessage(
-				id(),
-				record.msgId,
-				folded)
-			|| SearchInjectPoint("slot-head")) {
-			co_return false;
-		}
-		auto head = record;
-		head.payloadLoaded = true;
-		head.payloadOffset = location->offset;
-		head.payloadSeq = location->seq;
-		head.payloadMac = location->mac;
-		co_return co_await writeHead(head);
-	});
-	if (saved) {
-		record.payloadLoaded = true;
-		record.payloadOffset = location->offset;
-		record.payloadSeq = location->seq;
-		record.payloadMac = std::move(location->mac);
-		record.expiredMediaAttempted = false;
-		invalidateSearchCache();
+	auto location = co_await session().local().writeSecretChatRecord(
+		id(),
+		record,
+		update);
+	if (!location) {
+		co_return false;
 	}
-	co_return saved;
+	record.payloadLoaded = true;
+	record.payloadOffset = location->offset;
+	record.payloadSeq = location->seq;
+	record.payloadMac = std::move(location->mac);
+	record.expiredMediaAttempted = false;
+	invalidateSearchCache();
+	co_return true;
 }
 
 auto Chat::queryHeads(HeadQuery query) const
@@ -772,6 +731,28 @@ auto Chat::recordPreviews(const std::vector<MsgId> &msgIds)
 	auto deadlines = std::vector<TimeId>(msgIds.size(), 0);
 	auto pending = std::vector<Pending>();
 	auto duplicates = std::vector<std::pair<int, int>>();
+	constexpr auto kBatch = 256;
+	auto missing = std::vector<qint64>();
+	auto fetched = base::flat_map<int64, HistoryRecord>();
+	for (const auto id : msgIds) {
+		if (!hidden(id.bare) && !cachedHead(id.bare)) {
+			missing.push_back(id.bare);
+		}
+	}
+	for (auto first = 0; first < int(missing.size()); first += kBatch) {
+		const auto end = std::min(first + kBatch, int(missing.size()));
+		auto rows = co_await queryHeads({
+			.messageIds = { missing.begin() + first, missing.begin() + end },
+			.limit = end - first,
+		});
+		if (!valid()) {
+			co_return result;
+		} else if (rows) {
+			for (auto &row : *rows) {
+				fetched.emplace(row.msgId, std::move(row));
+			}
+		}
+	}
 	const auto now = base::unixtime::now();
 	for (auto i = 0; i != int(msgIds.size()); ++i) {
 		const auto msgId = msgIds[i].bare;
@@ -806,14 +787,13 @@ auto Chat::recordPreviews(const std::vector<MsgId> &msgIds)
 		}
 		auto record = cached
 			? std::make_optional(*cached)
-			: co_await readHead(msgId);
+			: fetched.take(msgId);
 		if (!record || ExpiredAt(record->destroyAt, now)) {
 			continue;
 		}
 		deadlines[i] = record->destroyAt;
 		pending.push_back({ i, std::move(*record) });
 	}
-	constexpr auto kBatch = 256;
 	for (auto begin = 0; begin < int(pending.size()); begin += kBatch) {
 		const auto end = std::min(begin + kBatch, int(pending.size()));
 		auto requests = std::vector<std::pair<
