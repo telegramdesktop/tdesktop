@@ -124,7 +124,8 @@ namespace {
 constexpr auto kQuitPreventTimeoutMs = crl::time(1500);
 constexpr auto kAutoLockTimeoutLateMs = crl::time(3000);
 constexpr auto kClearEmojiImageSourceTimeout = 10 * crl::time(1000);
-constexpr auto kReleaseMediaViewTimeout = 60 * crl::time(1000);
+constexpr auto kReleaseMediaViewTimeout = 300 * crl::time(1000);
+constexpr auto kReleaseMediaViewDeactivatedTimeout = 60 * crl::time(1000);
 
 LaunchState GlobalLaunchState/* = LaunchState::Running*/;
 
@@ -650,13 +651,15 @@ void Application::ensureMediaView() {
 #endif // Q_OS_WIN
 }
 
-void Application::scheduleMediaViewRelease() {
+void Application::scheduleMediaViewRelease(crl::time timeout) {
 	if (!_mediaView || !_mediaView->canRelease()) {
 		_releaseMediaViewTimer.cancel();
 		return;
 	}
-	if (!_releaseMediaViewTimer.isActive()) {
-		_releaseMediaViewTimer.callOnce(kReleaseMediaViewTimeout);
+	const auto delay = timeout ? timeout : kReleaseMediaViewTimeout;
+	if (!_releaseMediaViewTimer.isActive()
+		|| _releaseMediaViewTimer.remainingTime() > delay) {
+		_releaseMediaViewTimer.callOnce(delay);
 	}
 }
 
@@ -1151,6 +1154,9 @@ void Application::checkLocalTime() {
 }
 
 void Application::handleAppActivated() {
+	if (_releaseMediaViewTimer.isActive()) {
+		_releaseMediaViewTimer.callOnce(kReleaseMediaViewTimeout);
+	}
 	checkLocalTime();
 	if (_lastActiveWindow) {
 		_lastActiveWindow->updateIsActiveFocus();
@@ -1168,7 +1174,7 @@ void Application::handleAppDeactivated() {
 		session->updates().updateOnline();
 	}
 	Ui::Tooltip::Hide();
-	scheduleMediaViewRelease();
+	scheduleMediaViewRelease(kReleaseMediaViewDeactivatedTimeout);
 }
 
 rpl::producer<bool> Application::appDeactivatedValue() const {

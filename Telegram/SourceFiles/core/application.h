@@ -399,7 +399,7 @@ private:
 	void startEmojiImageLoader();
 	void startSystemDarkModeViewer();
 	void ensureMediaView();
-	void scheduleMediaViewRelease();
+	void scheduleMediaViewRelease(crl::time timeout = 0);
 	void releaseMediaViewIfIdle();
 	void startTray();
 
