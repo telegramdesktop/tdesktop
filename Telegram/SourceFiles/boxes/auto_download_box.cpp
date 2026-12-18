@@ -233,10 +233,12 @@ void AutoDownloadBox::setupContent() {
 	add(downloadValues, Type::Photo, tr::lng_media_photo_title());
 	add(downloadValues, Type::File, tr::lng_media_file_title());
 
+	const auto oldExceptionLimit = settings->exceptionDownloadLimit(_source);
 	const auto downloadLimit = AddSizeLimitSlider(
 		content,
 		*downloadValues,
-		kDefaultDownloadLimit);
+		oldExceptionLimit ? oldExceptionLimit : kDefaultDownloadLimit);
+	const auto downloadStartLimit = *downloadLimit;
 
 	AddSkip(content);
 	AddSubsectionTitle(content, tr::lng_media_auto_play());
@@ -413,6 +415,18 @@ void AutoDownloadBox::setupContent() {
 			current.always,
 			[&](PeerId id) { return !staged->always.contains(id); });
 
+		const auto downloadDisabled = ranges::any_of(
+			*downloadValues,
+			[&](Pair pair) {
+				return !pair.second
+					&& (settings->bytesLimit(_source, pair.first) > 0);
+			});
+		const auto exceptionLimitChanged = (*downloadLimit != oldExceptionLimit)
+			&& ((*downloadLimit != downloadStartLimit) || downloadDisabled);
+		if (exceptionLimitChanged) {
+			settings->setExceptionDownloadLimit(_source, *downloadLimit);
+		}
+
 		if (changed) {
 			for (const auto &[type, enabled] : values) {
 				const auto value = enabled ? limitByType(type) : 0;
@@ -448,14 +462,20 @@ void AutoDownloadBox::setupContent() {
 				settings->setPeerOverride(peerId, Override::ForceDeny);
 			}
 		}
-		if (changed || hiddenChanged || exceptionsChanged) {
+		if (changed || hiddenChanged || exceptionsChanged
+			|| exceptionLimitChanged) {
 			_session->saveSettingsDelayed();
 		}
-		if (allowMoreTypes.contains(Type::Photo) || exceptionsAllowMore) {
+		const auto exceptionLimitAllowsMore = exceptionLimitChanged
+			&& (*downloadLimit > oldExceptionLimit)
+			&& !staged->always.empty();
+		if (allowMoreTypes.contains(Type::Photo) || exceptionsAllowMore
+			|| exceptionLimitAllowsMore) {
 			_session->data().photoLoadSettingsChanged();
 		}
 		if (ranges::any_of(allowMoreTypes, _1 != Type::Photo)
-			|| exceptionsAllowMore) {
+			|| exceptionsAllowMore
+			|| exceptionLimitAllowsMore) {
 			_session->data().documentLoadSettingsChanged();
 		}
 		if (less || exceptionsAllowLess) {
