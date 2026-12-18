@@ -389,10 +389,21 @@ bool Account::publishSecretChatDeletions(
 			retired = &op;
 		}
 	}
+	auto journalAttempted = !retired;
 	auto added = std::vector<SecretChatDeletionState::Operation*>();
 	if (!db->transaction([&] {
-		if (retired && !ErasePendingDeletion(*db, *retired)) {
-			return false;
+		if (retired) {
+			const auto &request = retired->request;
+			if (!removeSecretChatDeletionSlice(
+					request,
+					retired->nextTarget,
+					request.targets.size())) {
+				return false;
+			}
+			journalAttempted = true;
+			if (!ErasePendingDeletion(*db, *retired)) {
+				return false;
+			}
 		}
 		for (auto &op : state.operations) {
 			if (op.durable
@@ -413,7 +424,7 @@ bool Account::publishSecretChatDeletions(
 		}
 		return true;
 	})) {
-		state.uncertain = true;
+		state.uncertain = journalAttempted;
 		return false;
 	}
 	state.uncertain = false;
@@ -681,22 +692,20 @@ DeletionResult Account::retrySecretChatDeletion() {
 	const auto till = std::min(
 		op.nextTarget + details::SecretChatDatabase::kDeletionSliceLimit,
 		op.request.targets.size());
-	const auto removed = (op.nextTarget == till)
-		|| removeSecretChatDeletionSlice(
-			op.request,
-			op.nextTarget,
-			till);
-	if (!removed) {
-		return { token, DeletionProgress::DurablePending, false };
+	if (till == op.request.targets.size()) {
+		const auto retired = publishSecretChatDeletions(token);
+		return { token, retired
+			? DeletionProgress::Complete
+			: DeletionProgress::DurablePending, retired };
 	}
-	op.nextTarget = till;
-	if (till < op.request.targets.size()) {
-		return { token, DeletionProgress::DurablePending, true };
+	const auto removed = removeSecretChatDeletionSlice(
+		op.request,
+		op.nextTarget,
+		till);
+	if (removed) {
+		op.nextTarget = till;
 	}
-	const auto retired = publishSecretChatDeletions(token);
-	return { token, retired
-		? DeletionProgress::Complete
-		: DeletionProgress::DurablePending, retired };
+	return { token, DeletionProgress::DurablePending, removed };
 }
 
 } // namespace Storage
