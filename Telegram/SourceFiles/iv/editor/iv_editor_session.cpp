@@ -1276,6 +1276,8 @@ private:
 					return false;
 				} else if (!_secretSending) {
 					_secretSending = true;
+					const auto page = std::make_shared<const RichPage>(
+						_state->richPage());
 					Api::SendSecretText(
 						message,
 						crl::guard(this, [=](bool sent) {
@@ -1285,14 +1287,25 @@ private:
 								tr::lng_secret_message_not_saved(tr::now));
 							return;
 						}
+						if (!_windowHost
+							|| hasPendingPreparation()
+							|| _state->richPage() != *page) {
+							return;
+						}
+						if (action.clearDraft) {
+							action.history->clearCloudDraft(
+								action.replyTo.topicRootId,
+								action.replyTo.monoforumPeerId);
+						}
 						cancelRichDraftAutosave();
 						dropDetachedReturnText();
+						const auto weak = base::make_weak(this);
 						if (const auto done = base::take(
 							_composeOptions.submitted)) {
 							done();
 						}
-						if (_windowHost) {
-							_windowHost->close();
+						if (weak && weak->_windowHost) {
+							weak->_windowHost->close();
 						}
 					}));
 				}
