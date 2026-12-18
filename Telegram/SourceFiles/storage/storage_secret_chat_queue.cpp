@@ -1,6 +1,7 @@
 #include "storage/storage_secret_chat_queue.h"
 
 #include "secret_chats/secret_chats_encryption.h"
+#include "secret_chats/secret_chats_store.h"
 
 #include <array>
 #include <list>
@@ -215,6 +216,13 @@ void SecretChatQueue::wipe(
 void SecretChatQueue::wipe(std::pair<bool, std::vector<QByteArray>> &rows) {
 	for (auto &row : rows.second) {
 		SecretChats::WipeAndClear(row);
+	}
+}
+
+void SecretChatQueue::wipe(
+		std::pair<bool, std::vector<SecretChats::OutboxOp>> &outbox) {
+	for (auto &op : outbox.second) {
+		SecretChats::WipeAndClear(op.wrapper);
 	}
 }
 

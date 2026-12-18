@@ -6,6 +6,10 @@
 #include <crl/crl_object_on_queue.h>
 #include <tuple>
 
+namespace SecretChats {
+struct OutboxOp;
+} // namespace SecretChats
+
 namespace Storage {
 
 class SecretChatQueue final {
@@ -129,6 +133,8 @@ private:
 	static void wipe(
 		std::optional<std::pair<QByteArray, QByteArray>> &session);
 	static void wipe(std::pair<bool, std::vector<QByteArray>> &rows);
+	static void wipe(
+		std::pair<bool, std::vector<SecretChats::OutboxOp>> &outbox);
 
 	template <typename T>
 	struct Reply {

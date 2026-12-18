@@ -454,6 +454,10 @@ Task<bool> Account::restoreSecretChatOutbox(
 		id);
 	if (value.first) {
 		result = std::move(value.second);
+	} else {
+		for (auto &op : value.second) {
+			SecretChats::WipeAndClear(op.wrapper);
+		}
 	}
 	co_return value.first;
 }
