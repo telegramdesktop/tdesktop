@@ -23,7 +23,6 @@
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_entities.h"
 #include "secret_chats/secret_chats_instance.h"
-#include "secret_chats/secret_chats_lifetime.h"
 #include "secret_chats/secret_chats_media.h"
 #include "storage/details/storage_secret_chat_records.h"
 #include "storage/storage_account.h"
@@ -70,6 +69,7 @@ Task<> Chat::sendStoredOp(uint64 randomId) {
 	const auto op = opByRandomId(randomId);
 	if (!op
 		|| _state.state != State::Ready
+		|| _pendingConfirmations.contains(randomId)
 		|| _pendingSendFailures.contains(randomId)) {
 		co_return;
 	}
@@ -97,7 +97,9 @@ Task<> Chat::sendStoredOp(uint64 randomId) {
 Task<> Chat::resendUnsent() {
 	auto pending = std::vector<uint64>();
 	for (const auto &op : _state.outbox) {
-		if (!op.sent && !_sendRequests.contains(op.randomId)) {
+		if (!op.sent
+			&& !_sendRequests.contains(op.randomId)
+			&& !_pendingConfirmations.contains(op.randomId)) {
 			pending.push_back(op.randomId);
 		}
 	}
@@ -157,136 +159,6 @@ void Chat::scheduleResend(int32 first, int delay) {
 			weak->scheduleResend(first, std::min(delay * 2, 30));
 		}
 	});
-}
-
-Task<> Chat::finishSent(uint64 randomId, std::optional<EnvelopeFile> file) {
-	const auto op = opByRandomId(randomId);
-	if (!Outbox::CanFinish(op, file)) {
-		co_return;
-	}
-	const auto msgId = op->msgId;
-	const auto rejectedFile = file && !file->id;
-	const auto retry = [&] {
-		const auto delay = std::min(++_sendRetries[randomId], 30) * 1000;
-		base::call_delayed(
-			delay,
-			[weak = base::make_weak(this), randomId,
-			seq = op->seq, service = op->service, file] {
-			if (weak) {
-				weak->post([=]() -> Task<> {
-					const auto current = weak->opByRandomId(randomId);
-					if (current
-						&& current->seq == seq
-						&& current->service == service) {
-						co_await weak->finishSent(randomId, file);
-					}
-				});
-			}
-		});
-	};
-	auto record = std::optional<HistoryRecord>();
-	auto state = _state;
-	const auto wipe = gsl::finally([&] {
-		WipeState(state);
-		if (record) {
-			WipeRecord(*record);
-		}
-	});
-	auto wrapper = base::expected<QByteArray, OutboxError>(QByteArray());
-	if (op->storedCiphertext
-		&& !rejectedFile
-		&& op->seq >= state.hisInSeqNo) {
-		wrapper = co_await readOutboxWrapper(*op);
-		if (!wrapper && wrapper.error() == OutboxError::StorageUnavailable) {
-			retry();
-			co_return;
-		}
-	}
-	const auto staged = Outbox::Finish(
-		state,
-		randomId,
-		file,
-		[&](const auto &) { return std::move(wrapper); });
-	if (!staged) {
-		co_await failAndDiscard(u"Cannot load a sent outbox op."_q);
-		co_return;
-	}
-	const auto retire = !*staged;
-	const auto found = file ? co_await ensureHead(msgId) : -1;
-	if (file
-		&& found < 0
-		&& co_await session().local().retryableSecretChatReadError()) {
-		retry();
-		co_return;
-	}
-	const auto index = (found >= 0 && _history[found].randomId == randomId)
-		? found : -1;
-	if (file && !rejectedFile && blockedByDeletion(msgId)) {
-		retry();
-		co_return;
-	}
-	const auto rewrite = file
-		&& !rejectedFile
-		&& index >= 0
-		&& !ExpiredAt(_history[index].destroyAt, base::unixtime::now());
-	if (rewrite) {
-		co_await ensurePayloadAt(index);
-		if (_history[index].payloadLoaded
-			&& !_history[index].payloadUnreadable) {
-			record = _history[index];
-			record->file = *file;
-		}
-	}
-	const auto head = cachedHead(msgId);
-	const auto checkDeadline = !op->service
-		&& msgId > 0
-		&& !rejectedFile
-		&& (!head || head->ttl > 0);
-	auto when = std::optional<TimeId>();
-	const auto committed = (!rewrite || record)
-		&& co_await session().local().secretChatTransaction([&]()
-			-> Task<bool> {
-			if (rejectedFile
-				&& index >= 0
-				&& !co_await _owner->removeHistoryRecords(
-				id(),
-				{ msgId })) {
-				co_return false;
-			}
-			if (record && !co_await writeRecord(*record, true)) {
-				co_return false;
-			}
-			if (checkDeadline) {
-				when = co_await session().local()
-					.applyDeferredSecretChatDeadline(id(), msgId, randomId);
-				if (!when) {
-					co_return false;
-				}
-			}
-			co_return (retire ? co_await outboxLogRemove(randomId)
-					: co_await outboxLogUpdate(**staged))
-				&& co_await _owner->saveState(state);
-		});
-	if (!committed) {
-		retry();
-		co_return;
-	}
-	std::swap(_state, state);
-	_sendRetries.remove(randomId);
-	if (retire) {
-		cancelSendRequests(randomId);
-	}
-	if (rejectedFile) {
-		co_await dropSendingMedia(msgId, true);
-		co_return;
-	}
-	if (record) {
-		std::swap(_history[index], *record);
-	}
-	if (when && *when) {
-		co_await publishDeadlines({ { msgId, *when } });
-	}
-	publishSent(msgId, randomId, file.has_value());
 }
 
 void Chat::refreshSentFiles() {

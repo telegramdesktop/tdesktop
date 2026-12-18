@@ -1054,7 +1054,9 @@ void Chat::sendOpWithWrapper(const OutboxOp &op, const QByteArray &wrapper) {
 				return applySent(randomId, data.vdate().v);
 			});
 		})) {
-			_retryResume |= finishRequest(randomId, requestId);
+			if (finishRequest(randomId, requestId)) {
+				retainConfirmation(randomId, result);
+			}
 		}
 	};
 	const auto fail = [=](const MTP::Error &error, mtpRequestId requestId) {
@@ -1129,7 +1131,7 @@ Task<> Chat::failSent(uint64 randomId, const MTP::Error &error) {
 			_state.rawId
 		).arg(error.type()));
 	const auto op = opByRandomId(randomId);
-	if (!op) {
+	if (!op || _pendingConfirmations.contains(randomId)) {
 		co_return;
 	}
 	switch (Outbox::OnFailure(_sendRetries, randomId, error.type())) {
@@ -1182,6 +1184,7 @@ void Chat::forgetOutbox() {
 				item->sendFailed();
 			}
 		}
+		_pendingConfirmations.clear();
 		_sendRetries.clear();
 		while (!_sendRequests.empty()) {
 			cancelSendRequests(_sendRequests.begin()->first);

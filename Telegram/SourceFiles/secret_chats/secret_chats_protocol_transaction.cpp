@@ -86,10 +86,12 @@ Task<bool> Chat::retryStorageOperations() {
 	for (const auto randomId : failures) {
 		co_await failOutgoing(randomId);
 	}
+	const auto confirmed = co_await retryConfirmations();
 	const auto rekeyCommitted = co_await commitPreparedRekey();
 	const auto announced = co_await announceLayerIfNeeded();
 	const auto uploaded = co_await retryUploadedFiles();
 	co_return uploaded
+		|| confirmed
 		|| _pendingReadReceipts.size() < pendingReads
 		|| announced
 		|| rekeyCommitted
@@ -153,6 +155,9 @@ Task<bool> Chat::closeChat(
 	}
 	co_return co_await commitProtocolState(
 		[&]() -> Task<bool> {
+		if (!deleteHistory && !co_await saveConfirmationsBeforeClose()) {
+			co_return false;
+		}
 		SetClosedState(_state, notifyServer, deleteHistory);
 		wipeKeys();
 		clearHandshake();

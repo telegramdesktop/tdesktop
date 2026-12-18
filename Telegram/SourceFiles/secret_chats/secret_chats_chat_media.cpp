@@ -223,26 +223,6 @@ Task<bool> Chat::enqueueUploadedFile(int64 msgId) {
 	co_return false;
 }
 
-Task<> Chat::applySentFile(
-		uint64 randomId,
-		TimeId date,
-		const MTPEncryptedFile &file) {
-	if (file.type() == mtpc_encryptedFileEmpty) {
-		co_await finishSent(randomId, EnvelopeFile());
-		co_return;
-	}
-	const auto &data = file.c_encryptedFile();
-	co_await finishSent(
-		randomId,
-		EnvelopeFile{
-			.id = data.vid().v,
-			.accessHash = uint64(data.vaccess_hash().v),
-			.size = int64(data.vsize().v),
-			.dcId = data.vdc_id().v,
-			.fingerprint = data.vkey_fingerprint().v,
-		});
-}
-
 Task<> Chat::dropSendingMedia(int64 msgId, bool storageRemoved) {
 	const auto index = co_await ensureHead(msgId);
 	if (const auto item = session().data().message(

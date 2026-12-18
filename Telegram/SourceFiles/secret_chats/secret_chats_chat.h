@@ -65,6 +65,8 @@ class Instance;
 struct DhConfig;
 struct MaterializedMedia;
 
+struct SentChange;
+
 class Chat final : public base::has_weak_ptr {
 public:
 	using WindowBounds = SecretChats::WindowBounds;
@@ -324,6 +326,24 @@ private:
 	void deferResend(int32 first, int32 last, int delay);
 	void scheduleResend(int32 first, int delay);
 	Task<> applySent(uint64 randomId, TimeId date);
+	struct Confirmation {
+		int32 seq = 0;
+		bool service = false;
+		std::optional<EnvelopeFile> file;
+	};
+	void deferConfirmation(
+		const OutboxOp &op,
+		std::optional<EnvelopeFile> file);
+	void retainConfirmation(
+		uint64 randomId,
+		const MTPmessages_SentEncryptedMessage &result);
+	[[nodiscard]] Task<bool> retryConfirmations();
+	[[nodiscard]] Task<bool> saveConfirmationsBeforeClose();
+	[[nodiscard]] Task<bool> storeSentChange(
+		const OutboxOp &op,
+		std::optional<EnvelopeFile> file,
+		SentChange &change);
+	Task<> publishSentChange(SentChange &change);
 	Task<> finishSent(uint64 randomId, std::optional<EnvelopeFile> file);
 	void publishSent(int64 msgId, uint64 randomId, bool file);
 	void refreshSentFiles();
@@ -526,6 +546,8 @@ private:
 	base::flat_map<int64, ReadMark> _pendingReadMarks;
 	bool _readingMarks = false;
 	base::flat_map<TimeId, TimeId> _pendingReadReceipts;
+	base::flat_map<uint64, Confirmation> _pendingConfirmations;
+	uint64 _confirmationCursor = 0;
 	base::flat_map<uint64, int> _sendRetries;
 	base::flat_map<uint64, base::flat_set<mtpRequestId>> _sendRequests;
 	Resend::Scheduler _resends;

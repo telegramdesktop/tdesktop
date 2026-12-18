@@ -15,6 +15,7 @@
 namespace SecretChats {
 
 void Chat::cancelSendRequests(uint64 randomId) {
+	_pendingConfirmations.remove(randomId);
 	if (auto requests = _sendRequests.take(randomId)) {
 		for (const auto request : *requests) {
 			_api.request(request).cancel();
@@ -98,7 +99,8 @@ MessageFlag OutboxSendStatus(
 }
 
 Task<> Chat::failOutgoing(uint64 randomId) {
-	if (_pendingSendFailures.contains(randomId)) {
+	if (_pendingSendFailures.contains(randomId)
+		|| _pendingConfirmations.contains(randomId)) {
 		co_return;
 	}
 	const auto op = opByRandomId(randomId);
