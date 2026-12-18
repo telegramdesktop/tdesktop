@@ -608,8 +608,8 @@ void ControllerObject::exportNextDialog() {
 			_messagesWritten += result.list.size();
 			setState(stateDialogs(DownloadProgress()));
 			return true;
-		}, [=] {
-			if (ioCatchError(_writer->writeDialogEnd())) {
+		}, [=](bool historyUnavailable) {
+			if (ioCatchError(_writer->writeDialogEnd(historyUnavailable))) {
 				return;
 			}
 			exportNextDialog();
