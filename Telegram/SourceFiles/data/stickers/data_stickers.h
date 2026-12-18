@@ -221,10 +221,13 @@ public:
 	void addSavedGif(
 		std::shared_ptr<ChatHelpers::Show> show,
 		not_null<DocumentData*> document);
-	void checkSavedGif(not_null<HistoryItem*> item);
+	void checkSavedGif(
+		not_null<HistoryItem*> item,
+		bool showLimitToast = false);
 
 	void applyArchivedResult(
-		const MTPDmessages_stickerSetInstallResultArchive &d);
+		const MTPDmessages_stickerSetInstallResultArchive &d,
+		std::shared_ptr<ChatHelpers::Show> show = nullptr);
 	enum class Removal { Uninstall, Archive };
 	void removeFromInstalled(
 		StickersType type,

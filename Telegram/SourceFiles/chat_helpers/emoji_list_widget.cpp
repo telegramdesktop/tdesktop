@@ -504,7 +504,7 @@ EmojiListWidget::EmojiListWidget(
 	? std::make_unique<GradientPremiumStar>()
 	: nullptr)
 , _localSetsManager(
-	std::make_unique<LocalStickersManager>(&session()))
+	std::make_unique<LocalStickersManager>(&session(), _show))
 , _customRecentFactory(std::move(descriptor.customRecentFactory))
 , _freeEffects(std::move(descriptor.freeEffects))
 , _customTextColor(std::move(descriptor.customTextColor))
