@@ -1277,7 +1277,11 @@ Inbound Chat::inbound() {
 					return true;
 				});
 			},
-			.notifyLayer = [this] { sendNotifyLayer(); },
+			.notifyLayer = [this] {
+				if (!_unparsableLayerNotified) {
+					_unparsableLayerNotified = sendNotifyLayer();
+				}
+			},
 			.syncPeer = [this] { syncPeer(); },
 			.discard = [this](const QString &reason) {
 				return failAndDiscard(reason);
@@ -1335,6 +1339,7 @@ bool Chat::applyInbound(const PendingInbound &message) {
 			).arg(_state.rawId));
 		return commitInbound(message, nullptr);
 	}
+	_unparsableLayerNotified = false;
 	auto applied = true;
 	parsed->match([&](const SecretApi::MTPDdecryptedMessage &data) {
 		applied = applyInboundMessage(
@@ -2013,10 +2018,10 @@ void Chat::scrubRecordMedia(const HistoryRecord &record) {
 	const auto localId = Instance::localFileId(
 		id(), { record.msgId, record.randomId });
 	const auto envelopeDocument = record.file.valid()
-		? data.secretDocument(localId).get()
+		? data.secretDocumentIfExists(localId)
 		: nullptr;
 	const auto envelopePhoto = record.file.valid()
-		? data.secretPhoto(localId).get()
+		? data.secretPhotoIfExists(localId)
 		: nullptr;
 
 	if (cache && record.file.valid()) {

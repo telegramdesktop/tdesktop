@@ -437,6 +437,7 @@ private:
 	SecretChatData *_peer = nullptr;
 	std::unique_ptr<PreparedRekey> _preparedRekey;
 	bool _rekeyConfigPending = false;
+	bool _unparsableLayerNotified = false;
 	uint64 _rekeyConfigGeneration = 0;
 	int _rekeyConfigRetrySeconds = 0;
 	int _resumeRetryDelay = 1000;
