@@ -22,8 +22,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_encryption.h"
 #include "webview/webview_common.h"
 
-class QLockFile;
-
 namespace Core::SecretChatsSelftests {
 struct Access;
 } // namespace Core::SecretChatsSelftests
@@ -65,6 +63,7 @@ struct FileReadDescriptor;
 struct EncryptedDescriptor;
 struct SecretChatLogOp;
 class SecretChatMasterKey;
+class SecretChatStoreLock;
 } // namespace details
 
 class EncryptionKey;
@@ -553,7 +552,7 @@ private:
 		SecretChatId id,
 		int64 first,
 		int64 last);
-	std::unique_ptr<QLockFile> _secretChatWriterLock;
+	std::unique_ptr<details::SecretChatStoreLock> _secretChatWriterLock;
 	std::unique_ptr<details::SecretChatDatabase> _secretChatDatabase;
 
 	void readMediaLastPlaybackPositions();

@@ -55,7 +55,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "webview/webview_interface.h"
 #include "window/themes/window_theme.h"
 
-#include <QtCore/QLockFile>
 #include <QtCore/QTemporaryDir>
 
 namespace Storage {

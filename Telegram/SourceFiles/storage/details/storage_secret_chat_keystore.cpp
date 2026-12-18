@@ -9,18 +9,94 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/bytes.h"
 
-#include <QtCore/QLockFile>
+#include <QtCore/QDir>
+#include <QtCore/QFile>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
 
 namespace Storage::details {
 
-std::unique_ptr<QLockFile> LockSecretChatStore(const QString &basePath) {
-	auto lock = std::make_unique<QLockFile>(
-		basePath + u"secret-chats.db.lock"_q);
-	lock->setStaleLockTime(0);
-	if (!lock->tryLock()) {
+SecretChatStoreLock::~SecretChatStoreLock() {
+#ifdef Q_OS_WIN
+	if (_handle) {
+		auto overlapped = OVERLAPPED();
+		UnlockFileEx(_handle, 0, MAXDWORD, MAXDWORD, &overlapped);
+		CloseHandle(_handle);
+	}
+#else
+	if (_fd >= 0) {
+		flock(_fd, LOCK_UN);
+		close(_fd);
+	}
+#endif
+}
+
+std::unique_ptr<SecretChatStoreLock> SecretChatStoreLock::Acquire(
+		const QString &basePath) {
+	const auto path = basePath + u"secret-chats.db.lock"_q;
+#ifdef Q_OS_WIN
+	const auto native = QDir::toNativeSeparators(path);
+	const auto handle = CreateFileW(
+		reinterpret_cast<const wchar_t*>(native.utf16()),
+		GENERIC_READ | GENERIC_WRITE,
+		FILE_SHARE_READ | FILE_SHARE_WRITE,
+		nullptr,
+		OPEN_ALWAYS,
+		FILE_ATTRIBUTE_NORMAL,
+		nullptr);
+	if (handle == INVALID_HANDLE_VALUE) {
 		return nullptr;
 	}
-	return lock;
+	auto overlapped = OVERLAPPED();
+	if (!LockFileEx(
+			handle,
+			LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
+			0,
+			MAXDWORD,
+			MAXDWORD,
+			&overlapped)) {
+		CloseHandle(handle);
+		return nullptr;
+	}
+	auto result = std::make_unique<SecretChatStoreLock>();
+	result->_handle = handle;
+	return result;
+#else
+	const auto encoded = QFile::encodeName(path);
+	auto fd = -1;
+	do {
+		fd = open(
+			encoded.constData(),
+			O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW,
+			0600);
+	} while (fd < 0 && errno == EINTR);
+	if (fd < 0) {
+		return nullptr;
+	}
+	auto locked = 0;
+	do {
+		locked = flock(fd, LOCK_EX | LOCK_NB);
+	} while (locked < 0 && errno == EINTR);
+	if (locked < 0) {
+		close(fd);
+		return nullptr;
+	}
+	auto result = std::make_unique<SecretChatStoreLock>();
+	result->_fd = fd;
+	return result;
+#endif
+}
+
+std::unique_ptr<SecretChatStoreLock> LockSecretChatStore(
+		const QString &basePath) {
+	return SecretChatStoreLock::Acquire(basePath);
 }
 
 QByteArray GenerateKeystoreSecret() {

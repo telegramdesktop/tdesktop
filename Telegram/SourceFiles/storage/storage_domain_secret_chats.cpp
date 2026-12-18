@@ -15,7 +15,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_domain.h"
 
 #include <QtCore/QDir>
-#include <QtCore/QLockFile>
 #include <functional>
 
 namespace Storage {
