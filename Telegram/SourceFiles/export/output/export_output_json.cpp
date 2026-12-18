@@ -3059,10 +3059,13 @@ Result JsonWriter::writeDialogSlice(const Data::MessagesSlice &data) {
 	return block.isEmpty() ? Result::Success() : _output->writeBlock(block);
 }
 
-Result JsonWriter::writeDialogEnd() {
+Result JsonWriter::writeDialogEnd(bool historyUnavailable) {
 	Expects(_output != nullptr);
 
 	auto block = popNesting();
+	if (historyUnavailable) {
+		block.append(prepareObjectItemStart("history_unavailable") + "true");
+	}
 	return _output->writeBlock(block + popNesting());
 }
 
