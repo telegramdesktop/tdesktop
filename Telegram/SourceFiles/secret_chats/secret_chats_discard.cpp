@@ -14,6 +14,7 @@ std::optional<bool> Chat::discardOnRemoval(bool revoke) const {
 		return std::nullopt;
 	}
 	return revoke
+		|| _pendingRevokes
 		|| _state.discardWithHistory
 		|| (pending && _pendingDiscard->deleteHistory);
 }
@@ -67,14 +68,18 @@ Task<> Chat::commitDiscard(mtpRequestId request) {
 	}
 }
 
-Task<> Instance::discardWithTombstone(int32 rawId, bool deleteHistory) {
+Task<bool> Instance::discardWithTombstone(
+		int32 rawId,
+		bool deleteHistory) {
 	auto &local = _session->local();
 	const auto &tombstones = local.secretChatTombstones();
 	const auto i = tombstones.find(rawId);
 	const auto revoke = deleteHistory || (i != end(tombstones) && i->second);
-	if (co_await local.addSecretChatTombstone(rawId, revoke)) {
-		sendTombstonedDiscard(rawId, revoke);
+	if (!co_await local.addSecretChatTombstone(rawId, revoke)) {
+		co_return false;
 	}
+	sendTombstonedDiscard(rawId, revoke);
+	co_return true;
 }
 
 void Instance::sendTombstonedDiscard(int32 rawId, bool deleteHistory) {

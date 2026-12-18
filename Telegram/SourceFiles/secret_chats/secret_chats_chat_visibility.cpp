@@ -4,6 +4,7 @@
 #include "core/application.h"
 #include "data/data_secret_chat.h"
 #include "data/data_session.h"
+#include "history/history.h"
 #include "history/history_item.h"
 #include "main/main_session.h"
 #include "secret_chats/secret_chats_chat.h"
@@ -12,6 +13,75 @@
 #include "storage/storage_account.h"
 
 namespace SecretChats {
+
+void Instance::requestHistoryDeletion(
+		not_null<SecretChatData*> peer,
+		bool justClear,
+		bool revoke,
+		Fn<void(bool)> done) {
+	const auto chat = chatByRawId(peer->rawId());
+	if (!chat) {
+		done(false);
+		return;
+	}
+	const auto weak = base::make_weak(chat);
+	const auto raw = peer->rawId();
+	const auto removeBoth = !justClear && revoke;
+	if (postControl([=]() -> Task<> {
+		if (!weak) {
+			auto &local = _session->local();
+			if (chatByRawId(raw)
+				|| local.hasStoredSecretChat(secretChatIdFromRawId(raw))) {
+				done(false);
+				co_return;
+			}
+			const auto &tombstones = local.secretChatTombstones();
+			const auto i = tombstones.find(raw);
+			const auto upgrade = revoke
+				&& i != end(tombstones)
+				&& !i->second;
+			done(!upgrade || co_await discardWithTombstone(raw, true));
+			co_return;
+		}
+		const auto saved = justClear
+			? co_await clearHistory(weak->peer(), revoke)
+			: co_await deleteChat(weak->peer(), revoke);
+		if (weak) {
+			weak->hideHistory(false, removeBoth);
+		}
+		done(saved);
+	})) {
+		chat->hideHistory(true, removeBoth);
+	} else {
+		done(false);
+	}
+}
+
+void Chat::hideHistory(bool hide, bool revoke) {
+	if (revoke) {
+		_pendingRevokes += hide ? 1 : -1;
+	}
+	Expects(hide || _pendingHistoryDeletions > 0);
+	const auto previous = _pendingHistoryDeletions;
+	_pendingHistoryDeletions += hide ? 1 : -1;
+	if (previous && _pendingHistoryDeletions) {
+		return;
+	}
+	invalidateViews();
+	if (!hide) {
+		refreshSentFiles();
+	}
+	auto &data = session().data();
+	for (const auto &record : _history) {
+		if (const auto item = data.message(_peer->id, MsgId(record.msgId))) {
+			data.requestItemRepaint(item);
+		}
+	}
+	if (const auto history = data.historyLoaded(_peer)) {
+		history->updateChatListEntry();
+		data.notifyHistoryChangeDelayed(history);
+	}
+}
 
 void Instance::requestDeletion(
 		not_null<SecretChatData*> peer,
@@ -37,6 +107,7 @@ bool Chat::requestDeletion(
 		}
 		const auto result = co_await weak->deleteMessages(ids);
 		weak->hide(ids, false);
+		weak->refreshSentFiles();
 		done(result.accepted());
 	};
 	if (!_owner->enqueue(submit, ids.size() * sizeof(int64))) {
@@ -71,8 +142,15 @@ void Chat::hide(const std::vector<int64> &ids, bool add) {
 }
 
 bool Chat::hidden(int64 msgId) const {
-	return _deleting.contains(msgId)
-		|| _scrubbingIds.contains(msgId)
+	return deletionRequested(msgId) || deletionCommitted(msgId);
+}
+
+bool Chat::deletionRequested(int64 msgId) const {
+	return _pendingHistoryDeletions || _deleting.contains(msgId);
+}
+
+bool Chat::deletionCommitted(int64 msgId) const {
+	return _scrubbingIds.contains(msgId)
 		|| session().local().secretChatRecordDenied(id(), msgId);
 }
 
@@ -89,6 +167,7 @@ bool Chat::revoked(Storage::details::DeletionTarget target) const {
 Fn<bool()> Chat::viewGuard() const {
 	return [weak = base::make_weak(this), revision = _viewRevision] {
 		return weak
+			&& !weak->_pendingHistoryDeletions
 			&& weak->_viewRevision == revision
 			&& !Core::App().passcodeLocked();
 	};

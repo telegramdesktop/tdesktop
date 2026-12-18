@@ -2478,14 +2478,16 @@ void ApiWrap::deleteHistory(
 		bool revoke,
 		int retries) {
 	if (const auto secretChat = peer->asSecretChat()) {
-		_session->secretChats().post([=]() -> SecretChats::Task<> {
-			auto &chats = secretChat->session().secretChats();
-			if (justClear) {
-				co_await chats.clearHistory(secretChat, revoke);
-			} else {
-				co_await chats.deleteChat(secretChat, revoke);
-			}
-		});
+		_session->secretChats().requestHistoryDeletion(
+			secretChat,
+			justClear,
+			revoke,
+			[](bool saved) {
+				if (!saved) {
+					Ui::Toast::Show(
+						tr::lng_secret_history_deletion_failed(tr::now));
+				}
+			});
 		return;
 	}
 	auto deleteTillId = MsgId(0);

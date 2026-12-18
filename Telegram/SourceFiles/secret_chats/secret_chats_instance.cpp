@@ -269,7 +269,7 @@ Task<> Instance::discard(
 	}
 }
 
-Task<> Instance::deleteChat(
+Task<bool> Instance::deleteChat(
 		not_null<SecretChatData*> peer,
 		bool revokeHistory) {
 	const auto id = peer->secretChatId();
@@ -282,7 +282,7 @@ Task<> Instance::deleteChat(
 	if (!co_await _session->local().removeSecretChat(id, revoke)) {
 		LOG(("SecretChats Error: failed to delete chat %1.").arg(
 			peer->rawId()));
-		co_return;
+		co_return false;
 	}
 	if (revoke) {
 		sendTombstonedDiscard(peer->rawId(), *revoke);
@@ -298,6 +298,7 @@ Task<> Instance::deleteChat(
 	peer->setState(SecretChatState::Closed);
 	wipeChatMedia(id, mediaCachePath);
 	_session->data().deleteConversationLocally(peer);
+	co_return true;
 }
 
 Task<Storage::DeletionResult> Instance::deleteMessages(

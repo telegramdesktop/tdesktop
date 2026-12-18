@@ -110,7 +110,14 @@ public:
 		Fn<void(not_null<SecretChatData*>)> done,
 		Fn<void(const QString &)> fail);
 	Task<> discard(not_null<SecretChatData*> peer, bool deleteHistory);
-	Task<> deleteChat(not_null<SecretChatData*> peer, bool revokeHistory);
+	Task<bool> deleteChat(
+		not_null<SecretChatData*> peer,
+		bool revokeHistory);
+	void requestHistoryDeletion(
+		not_null<SecretChatData*> peer,
+		bool justClear,
+		bool revoke,
+		Fn<void(bool)> done);
 
 	[[nodiscard]] StickerSets &stickerSets() const {
 		return *_stickerSets;
@@ -277,7 +284,7 @@ private:
 	void failDhConfig(const QString &error);
 	Task<> processDhConfig(const MTPmessages_DhConfig &result);
 	Task<> acceptRequested(const MTPDencryptedChatRequested &data);
-	Task<> discardWithTombstone(int32 rawId, bool deleteHistory);
+	Task<bool> discardWithTombstone(int32 rawId, bool deleteHistory);
 	void sendTombstonedDiscard(int32 rawId, bool deleteHistory);
 	void confirmTombstone(int32 rawId, mtpRequestId request);
 	Task<> retireTombstone(int32 rawId, mtpRequestId request);

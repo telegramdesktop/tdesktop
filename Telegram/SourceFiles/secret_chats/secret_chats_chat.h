@@ -176,6 +176,7 @@ public:
 	[[nodiscard]] bool hidden(int64 msgId) const;
 	[[nodiscard]] bool revoked(Storage::details::DeletionTarget target) const;
 	[[nodiscard]] Fn<bool()> viewGuard() const;
+	void hideHistory(bool hide, bool revoke);
 	[[nodiscard]] bool requestDeletion(
 		const std::vector<int64> &ids,
 		Fn<void(bool)> done);
@@ -324,6 +325,8 @@ private:
 	void scheduleResend(int32 first, int delay);
 	Task<> applySent(uint64 randomId, TimeId date);
 	Task<> finishSent(uint64 randomId, std::optional<EnvelopeFile> file);
+	void publishSent(int64 msgId, uint64 randomId, bool file);
+	void refreshSentFiles();
 	Task<> applySentFile(
 		uint64 randomId,
 		TimeId date,
@@ -542,6 +545,10 @@ private:
 	bool _scrubScheduled = false;
 	std::deque<PendingScrub> _pendingScrub;
 	std::unordered_set<int64> _scrubbingIds;
+	[[nodiscard]] bool deletionRequested(int64 msgId) const;
+	[[nodiscard]] bool deletionCommitted(int64 msgId) const;
+	int _pendingHistoryDeletions = 0;
+	int _pendingRevokes = 0;
 	base::flat_map<int64, int> _deleting;
 	uint64 _viewRevision = 0;
 	void hide(const std::vector<int64> &ids, bool add);
@@ -560,6 +567,7 @@ private:
 
 
 	base::flat_map<int64, PendingUpload> _pendingUploads;
+	base::flat_map<int64, uint64> _hiddenSentFiles;
 
 	TimeId _readTillDate = 0;
 

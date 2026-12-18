@@ -1037,6 +1037,10 @@ void Chat::sendOpWithWrapper(const OutboxOp &op, const QByteArray &wrapper) {
 	Expects(_state.state == State::Ready);
 	Expects(_state.key.size() == kKeySize);
 
+	if (!op.service && deletionRequested(op.msgId)) {
+		deferResend(op.seq, op.seq, 1);
+		return;
+	}
 	const auto randomId = op.randomId;
 	const auto done = [=](
 			const MTPmessages_SentEncryptedMessage &result,

@@ -152,6 +152,9 @@ Task<bool> Chat::enqueueUploadedFile(int64 msgId) {
 	const auto i = _pendingUploads.find(msgId);
 	if (i == end(_pendingUploads)) {
 		co_return false;
+	} else if (deletionRequested(msgId)) {
+		_owner->scheduleChatStorageRetry(id());
+		co_return false;
 	} else if (_state.state != State::Ready
 		|| !recordAccessible(MsgId(msgId))) {
 		forgetPendingUpload(msgId);
@@ -212,7 +215,7 @@ Task<bool> Chat::enqueueUploadedFile(int64 msgId) {
 	if (co_await commitProtocolState(enqueue, &retryable)) {
 		forgetPendingUpload(msgId);
 		co_return true;
-	} else if (retryable) {
+	} else if (retryable || deletionRequested(msgId)) {
 		_owner->scheduleChatStorageRetry(id());
 	} else {
 		co_await failUploadedFile(msgId);

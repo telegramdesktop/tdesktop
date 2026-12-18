@@ -23,6 +23,7 @@
 #include "secret_chats/secret_chats_encryption.h"
 #include "secret_chats/secret_chats_entities.h"
 #include "secret_chats/secret_chats_instance.h"
+#include "secret_chats/secret_chats_lifetime.h"
 #include "secret_chats/secret_chats_media.h"
 #include "storage/details/storage_secret_chat_records.h"
 #include "storage/storage_account.h"
@@ -212,12 +213,19 @@ Task<> Chat::finishSent(uint64 randomId, std::optional<EnvelopeFile> file) {
 	}
 	const auto retire = !*staged;
 	const auto found = file ? co_await ensureHead(msgId) : -1;
+	if (file
+		&& found < 0
+		&& co_await session().local().retryableSecretChatReadError()) {
+		retry();
+		co_return;
+	}
 	const auto index = (found >= 0 && _history[found].randomId == randomId)
 		? found : -1;
 	const auto rewrite = file
 		&& !rejectedFile
 		&& index >= 0
-		&& recordAccessible(MsgId(msgId));
+		&& !deletionCommitted(msgId)
+		&& !ExpiredAt(_history[index].destroyAt, base::unixtime::now());
 	if (rewrite) {
 		co_await ensurePayloadAt(index);
 		if (_history[index].payloadLoaded
@@ -254,14 +262,32 @@ Task<> Chat::finishSent(uint64 randomId, std::optional<EnvelopeFile> file) {
 		co_await dropSendingMedia(msgId, true);
 		co_return;
 	}
-	auto materialized = std::optional<MaterializedMedia>();
 	if (record) {
 		std::swap(_history[index], *record);
-		if (recordAccessible(MsgId(msgId))) {
-			materialized = MaterializeMedia(
-				&session(),
-				_history[index],
-				id());
+	}
+	publishSent(msgId, randomId, file.has_value());
+}
+
+void Chat::refreshSentFiles() {
+	for (const auto &[msgId, randomId] : base::take(_hiddenSentFiles)) {
+		publishSent(msgId, randomId, true);
+	}
+}
+
+void Chat::publishSent(int64 msgId, uint64 randomId, bool file) {
+	auto materialized = std::optional<MaterializedMedia>();
+	if (file) {
+		const auto record = cachedHead(msgId);
+		if (!record || record->randomId != randomId) {
+			return;
+		} else if (deletionRequested(msgId)) {
+			_hiddenSentFiles[msgId] = randomId;
+			return;
+		} else if (!recordAccessible(MsgId(msgId))) {
+			return;
+		}
+		if (record->payloadLoaded && record->file.valid()) {
+			materialized = MaterializeMedia(&session(), *record, id());
 		}
 	}
 	auto &data = session().data();
