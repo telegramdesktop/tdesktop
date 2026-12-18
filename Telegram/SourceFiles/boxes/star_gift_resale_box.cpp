@@ -229,6 +229,7 @@ struct GiftMarketState {
 	std::vector<uint64> giftIds;
 	std::optional<uint64> hash;
 	std::array<rpl::variable<MarketRows>, kAttributeTypesCount> rows;
+	base::flat_map<uint64, GiftMarketFilterRow> backdrops;
 	rpl::variable<std::vector<GiftMarketFilterRow>> *collections = nullptr;
 	std::array<KnownName, kAttributeTypesCount> names;
 	KnownName collection;
@@ -331,7 +332,9 @@ void UpdateMarketCatalogue(
 	auto backdrops = std::vector<GiftMarketFilterRow>();
 	backdrops.reserve(slice.backdrops.size());
 	for (const auto &entry : slice.backdrops) {
-		backdrops.push_back(BackdropRow(entry.backdrop));
+		auto row = BackdropRow(entry.backdrop);
+		market->backdrops[row.id] = row;
+		backdrops.push_back(std::move(row));
 	}
 	auto patterns = std::vector<GiftMarketFilterRow>();
 	patterns.reserve(slice.patterns.size());
@@ -349,23 +352,29 @@ void UpdateMarketCatalogue(
 		const ResaleGiftsFilter &filter,
 		GiftAttributeIdType type)
 -> rpl::producer<std::vector<GiftMarketFilterRow>> {
-	const auto chosen = ChosenAttributes(filter, type);
-	auto searched = market->searched[int(type)];
-	if (searched && !ranges::contains(chosen, searched->id)) {
-		searched = std::nullopt;
-	} else if (searched
-		&& !SameGiftIds(filter.giftIds, { market->collection.id })) {
-		searched->rarity = 0; // it belongs to the collection of that gift
+	const auto &searched = market->searched[int(type)];
+	auto chosen = std::vector<GiftMarketFilterRow>();
+	for (const auto id : ChosenAttributes(filter, type)) {
+		if (searched && searched->id == id) {
+			chosen.push_back(*searched);
+			if (!SameGiftIds(filter.giftIds, { market->collection.id })) {
+				chosen.back().rarity = 0; // it belongs to the collection of that gift
+			}
+		} else if (type == GiftAttributeIdType::Backdrop) {
+			const auto i = market->backdrops.find(id);
+			if (i != end(market->backdrops)) {
+				chosen.push_back(i->second);
+				chosen.back().rarity = 0; // it differs between collections
+			}
+		}
 	}
 	return market->rows[int(type)].value(
 	) | rpl::filter_optional(
 	) | rpl::map([=](std::vector<GiftMarketFilterRow> rows) {
-		if (searched
-			&& !ranges::contains(
-				rows,
-				searched->id,
-				&GiftMarketFilterRow::id)) {
-			rows.push_back(*searched);
+		for (const auto &row : chosen) {
+			if (!ranges::contains(rows, row.id, &GiftMarketFilterRow::id)) {
+				rows.push_back(row);
+			}
 		}
 		return rows;
 	});
@@ -1812,7 +1821,11 @@ rpl::producer<> AddGiftMarketList(
 		market->collection = { .id = giftId, .name = gift.title };
 		market->names[int(id.type)] = { .id = id.value, .name = name };
 		market->searched = {};
-		market->searched[int(id.type)] = AttributeRow(gift, id.type);
+		const auto row = AttributeRow(gift, id.type);
+		market->searched[int(id.type)] = row;
+		if (id.type == GiftAttributeIdType::Backdrop) {
+			market->backdrops[id.value] = row;
+		}
 		auto now = filter->current();
 		now.giftIds = { giftId };
 		now.attributes = { id };
