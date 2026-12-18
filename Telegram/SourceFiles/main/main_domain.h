@@ -63,6 +63,7 @@ public:
 		Fn<void(bool correct)> done);
 
 	void resetWithForgottenPasscode();
+	[[nodiscard]] bool postponeForLogout(Fn<void()> callback);
 	[[nodiscard]] bool resetting() const {
 		return _resetting;
 	}
@@ -98,7 +99,6 @@ public:
 	[[nodiscard]] rpl::producer<> unreadBadgeChanges() const;
 	void notifyUnreadBadgeChanged();
 
-	[[nodiscard]] not_null<Main::Account*> add(MTP::Environment environment);
 	void maybeActivate(not_null<Main::Account*> account);
 	void activate(not_null<Main::Account*> account);
 	void addActivated(MTP::Environment environment, bool newWindow = false);
@@ -115,28 +115,16 @@ private:
 	[[nodiscard]] Storage::StartResult startWith(
 		Storage::PasscodeDerivation derived);
 	void activateAfterStarting();
+	[[nodiscard]] not_null<Main::Account*> add(MTP::Environment environment);
 	void closeAccountWindows(not_null<Main::Account*> account);
 
-	// Answers whether a removal ran whose checked write already persisted
-	// the current accounts info - not whether a passcode is gone, which
-	// would make the no-passcode case skip the caller's accounts write.
+	friend class Account;
+	void beginLogoutFlush();
+	void finishLogoutFlush();
 	bool removePasscodeIfEmpty();
-
-	// True when a completed last logout has left the passcode guarding
-	// nothing that can still be asked for: one account, its session gone,
-	// and a passcode still installed. The one definition both the logout
-	// call site and the retry read.
 	[[nodiscard]] bool passcodeRemovalAuthorized() const;
-	bool clearPasscodeAfterLastLogout();
+	void clearPasscodeAfterLastLogout(Fn<void()> close = nullptr);
 	void reportFailedPasscodeClear();
-
-	// Retries the removal a completed last logout authorized, after its
-	// checked write did not reach the disk. The authorization is re-read
-	// here and never carried over from the failed attempt, so a passcode
-	// already gone, an account signed in again or a second account all
-	// make this do nothing at all. Answers whether this call removed the
-	// passcode, so the caller can say so.
-	[[nodiscard]] bool finishPasscodeClearAfterReset();
 
 	void watchSession(not_null<Account*> account);
 	void scheduleWriteAccounts();
@@ -163,6 +151,8 @@ private:
 	bool _unreadBadgeMuted = true;
 	bool _unreadBadgeUpdateScheduled = false;
 	void resumeReset();
+	int _logoutFlushes = 0;
+	rpl::event_stream<> _profileReady;
 	bool _resetting = false;
 	bool _passcodeDeriving = false;
 

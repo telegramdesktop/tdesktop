@@ -81,7 +81,7 @@ public:
 
 	void showLogoutOptions();
 	void showLogoutConfirmation();
-	void showPasscodeClearFailed(Fn<bool()> retry);
+	void showPasscodeClearFailed(Fn<void(Fn<void()>)> retry);
 
 	void showSettings();
 

@@ -173,7 +173,7 @@ public:
 		bool enabled,
 		PasscodeVerification verification);
 	void clearPasscodeAfterReset();
-	void clearPasscodeWithNewLocalKey();
+	void clearPasscodeWithNewLocalKey(Fn<void(bool)> done);
 
 	[[nodiscard]] int oldVersion() const;
 	void clearOldVersion();
@@ -210,12 +210,15 @@ private:
 		const QByteArray &passcode) const;
 	[[nodiscard]] static MTP::AuthKeyPtr NewLocalKey();
 	[[nodiscard]] QString walletKeyringPath() const;
+	void deriveResetKey(Fn<void(MTP::AuthKeyPtr)> ready);
 	void commitResetKey(MTP::AuthKeyPtr key, Fn<void(bool)> done);
+	void commitLogoutKey(MTP::AuthKeyPtr key, Fn<void(bool)> done);
 	void finishResetFromScratch(Fn<void(bool)> done);
 	void eraseSecretChatStores(Fn<void(bool)> done);
 	[[nodiscard]] QByteArray prepareAccountsInfo() const;
 	[[nodiscard]] QByteArray prepareAccountsInfo(
-		const std::vector<qint32> &indices) const;
+		const std::vector<qint32> &indices,
+		const MTP::AuthKeyPtr &key) const;
 	bool writeKeyData(
 		const KeyData &data,
 		const QByteArray &accountsInfo,
@@ -244,6 +247,7 @@ private:
 	quint64 _verificationNonce = 0;
 	int _oldVersion = 0;
 	bool _keyDataDirty = false;
+	bool _rotatingLocalKey = false;
 
 	rpl::event_stream<> _passcodeKeyChanged;
 

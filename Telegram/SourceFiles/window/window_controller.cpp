@@ -439,9 +439,10 @@ void Controller::clearSetupEmailLock() {
 void Controller::setupIntro(
 		Main::Account *accountBeforeIntro,
 		QPixmap oldContentCache) {
-	const auto point = Core::App().domain().maybeLastOrSomeAuthedAccount()
-		? Intro::EnterPoint::Qr
-		: Intro::EnterPoint::Start;
+	const auto point = !account().loggingOut()
+		&& Core::App().domain().maybeLastOrSomeAuthedAccount()
+			? Intro::EnterPoint::Qr
+			: Intro::EnterPoint::Start;
 	_widget.setupIntro(point, accountBeforeIntro, std::move(oldContentCache));
 }
 
@@ -653,17 +654,13 @@ void Controller::showLogoutConfirmation() {
 	ShowLogoutConfirmation(this, account);
 }
 
-void Controller::showPasscodeClearFailed(Fn<bool()> retry) {
+void Controller::showPasscodeClearFailed(Fn<void(Fn<void()>)> retry) {
 	if (_passcodeClearFailedBox) {
 		return;
 	}
 	_passcodeClearFailedBox = show(Ui::MakeConfirmBox({
 		.text = Lang::Hard::SecureSaveError(),
-		.confirmed = [=](Fn<void()> close) {
-			if (retry && retry()) {
-				close();
-			}
-		},
+		.confirmed = std::move(retry),
 		.confirmText = tr::lng_bot_download_retry(),
 		.cancelText = tr::lng_close(),
 		.title = tr::lng_passcode_remove(),

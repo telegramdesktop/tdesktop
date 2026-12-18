@@ -201,13 +201,6 @@ void Domain::resetWithForgottenPasscode() {
 	}
 }
 
-bool Domain::finishPasscodeClearAfterReset() {
-	if (!passcodeRemovalAuthorized()) {
-		return false;
-	}
-	return clearPasscodeAfterLastLogout();
-}
-
 void Domain::activateAfterStarting() {
 	Expects(started());
 
@@ -415,6 +408,11 @@ not_null<Main::Account*> Domain::add(MTP::Environment environment) {
 }
 
 void Domain::addActivated(MTP::Environment environment, bool newWindow) {
+	if (postponeForLogout(crl::guard(this, [=] {
+			addActivated(environment, newWindow);
+		}))) {
+		return;
+	}
 	const auto added = [&](not_null<Main::Account*> account) {
 		if (newWindow) {
 			Core::App().ensureSeparateWindowFor(account);
@@ -464,7 +462,7 @@ void Domain::watchSession(not_null<Account*> account) {
 		}
 		scheduleUpdateUnreadBadge();
 		closeAccountWindows(account);
-		if (!Core::Quitting()) {
+		if (!Core::Quitting() && !_logoutFlushes) {
 			crl::on_main(&Core::App(), [=] {
 				removeRedundantAccounts();
 			});
@@ -495,58 +493,11 @@ void Domain::closeAccountWindows(not_null<Main::Account*> account) {
 	}
 }
 
-bool Domain::removePasscodeIfEmpty() {
-	if (_accounts.size() != 1 || _active.current()->sessionExists()) {
-		return false;
-	}
-	Local::reset();
-
-	// We completely logged out, remove the passcode if it was there.
-	if (Core::App().passcodeLocked()) {
-		Core::App().unlockPasscode();
-	}
-	if (!_local->hasPasscode()) {
-		return false;
-	} else if (!clearPasscodeAfterLastLogout()) {
-		reportFailedPasscodeClear();
-		return false;
-	}
-	return true;
-}
-
-bool Domain::passcodeRemovalAuthorized() const {
-	return (_accounts.size() == 1)
-		&& !_active.current()->sessionExists()
-		&& _local->hasPasscode();
-}
-
-bool Domain::clearPasscodeAfterLastLogout() {
-	Expects(passcodeRemovalAuthorized());
-
-	_local->clearPasscodeWithNewLocalKey();
-	if (_local->hasPasscode()) {
-		return false;
-	}
-	Core::App().settings().setSystemUnlockEnabled(false);
-	Core::App().saveSettingsDelayed();
-	return true;
-}
-
-void Domain::reportFailedPasscodeClear() {
-	crl::on_main(this, [=] {
-		if (!passcodeRemovalAuthorized()) {
-			return;
-		}
-		if (const auto window = Core::App().activePrimaryWindow()) {
-			window->showPasscodeClearFailed(crl::guard(this, [=] {
-				return finishPasscodeClearAfterReset();
-			}));
-		}
-	});
-}
-
 void Domain::removeRedundantAccounts() {
 	Expects(started());
+	if (_logoutFlushes || _resetting) {
+		return;
+	}
 
 	for (const auto &one : _accounts) {
 		if (one.account->destroyingSession()) {
@@ -563,7 +514,8 @@ void Domain::removeRedundantAccounts() {
 
 	const auto was = _accounts.size();
 	for (auto i = _accounts.begin(); i != _accounts.end();) {
-		if (Core::App().separateWindowFor(not_null(i->account.get()))
+		if (i->account.get() == _active.current()
+			|| Core::App().separateWindowFor(not_null(i->account.get()))
 			|| i->account->sessionExists()) {
 			++i;
 			continue;
@@ -572,6 +524,12 @@ void Domain::removeRedundantAccounts() {
 		i = _accounts.erase(i);
 	}
 
+	if (Core::Quitting()) {
+		if (passcodeRemovalAuthorized()) {
+			clearPasscodeAfterLastLogout();
+		}
+		return;
+	}
 	if (!removePasscodeIfEmpty() && _accounts.size() != was) {
 		scheduleWriteAccounts();
 		_accountsChanges.fire({});
@@ -669,6 +627,98 @@ int Domain::maxAccounts() const {
 
 rpl::producer<int> Domain::maxAccountsChanges() const {
 	return _lastMaxAccounts.changes();
+}
+
+bool Domain::postponeForLogout(Fn<void()> callback) {
+	if (!_logoutFlushes && (!_resetting || !started())) {
+		return false;
+	}
+	_profileReady.events(
+	) | rpl::take(1) | rpl::on_next([=] {
+		crl::on_main([=] {
+			if (!Core::Quitting()) {
+				callback();
+			}
+		});
+	}, _lifetime);
+	return true;
+}
+
+void Domain::beginLogoutFlush() {
+	++_logoutFlushes;
+}
+
+void Domain::finishLogoutFlush() {
+	Expects(_logoutFlushes > 0);
+	if (--_logoutFlushes) {
+		return;
+	}
+	removeRedundantAccounts();
+	if (!Core::Quitting() && !_resetting) {
+		_profileReady.fire({});
+	}
+}
+
+bool Domain::removePasscodeIfEmpty() {
+	if (_accounts.size() != 1 || _active.current()->sessionExists()) {
+		return false;
+	}
+	Local::reset();
+	if (_local->hasPasscode()) {
+		clearPasscodeAfterLastLogout();
+		return true;
+	}
+	if (Core::App().passcodeLocked()) {
+		Core::App().unlockPasscode();
+	}
+	return false;
+}
+
+bool Domain::passcodeRemovalAuthorized() const {
+	return (_accounts.size() == 1)
+		&& !_active.current()->sessionExists()
+		&& _local->hasPasscode();
+}
+
+void Domain::clearPasscodeAfterLastLogout(Fn<void()> close) {
+	if (_resetting || _logoutFlushes || !passcodeRemovalAuthorized()) {
+		return;
+	}
+	_resetting = true;
+	_local->clearPasscodeWithNewLocalKey(crl::guard(this, [=](bool written) {
+		_resetting = false;
+		if (written) {
+			Core::App().settings().setSystemUnlockEnabled(false);
+			Core::App().saveSettingsDelayed();
+		}
+		if (Core::App().passcodeLocked() && !Core::Quitting()) {
+			Core::App().unlockPasscode();
+		}
+		if (Core::Quitting()) {
+			return;
+		} else if (!written) {
+			scheduleWriteAccounts();
+			_accountsChanges.fire({});
+			reportFailedPasscodeClear();
+		} else if (close) {
+			close();
+		}
+		_profileReady.fire({});
+	}));
+}
+
+void Domain::reportFailedPasscodeClear() {
+	crl::on_main(this, [=] {
+		if (!passcodeRemovalAuthorized()) {
+			return;
+		}
+		if (const auto window = Core::App().activePrimaryWindow()) {
+			const auto retry = [=](Fn<void()> close) {
+				clearPasscodeAfterLastLogout(std::move(close));
+			};
+			window->showPasscodeClearFailed(crl::guard(this, retry));
+		}
+	});
 }
 
 } // namespace Main

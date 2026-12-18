@@ -575,14 +575,18 @@ void Account::loggedOut() {
 }
 
 void Account::finishLoggedOut() {
-	_retiringSecretChats = _loggingOut = false;
+	_retiringSecretChats = _loggingOut = true;
+	_domain->beginLogoutFlush();
 	destroySession(DestroyReason::LoggedOut);
 	Tgw::EraseStorage(this);
-	local().reset();
 	cSetOtherOnline(0);
 	if (std::exchange(_resetKeysOnLogout, false)) {
 		resetAuthorizationKeys();
 	}
+	local().reset(crl::guard(this, [=] {
+		_retiringSecretChats = _loggingOut = false;
+		_domain->finishLogoutFlush();
+	}));
 }
 
 void Account::destroyMtpKeys(MTP::AuthKeysList &&keys) {

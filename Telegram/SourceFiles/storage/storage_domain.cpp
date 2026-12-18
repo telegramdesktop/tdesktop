@@ -809,6 +809,12 @@ Domain::StartModernResult Domain::startModern(
 
 void Domain::writeAccounts() {
 	Expects(!_owner->accounts().empty());
+	if (_rotatingLocalKey) {
+		Assert(_owner->accounts().size() == 1);
+		Assert(_owner->accounts().front().index
+			== _owner->activeForStorage());
+		return;
+	}
 	Expects(!_keyData->openKeyEncrypted.isEmpty()
 		|| !_keyData->passcodeWraps.empty());
 	Expects(_keyData->passcodeWraps.size() <= 1);
@@ -822,12 +828,13 @@ QByteArray Domain::prepareAccountsInfo() const {
 	for (const auto &[index, account] : _owner->accounts()) {
 		indices.push_back(index);
 	}
-	return prepareAccountsInfo(indices);
+	return prepareAccountsInfo(indices, _localKey);
 }
 
 QByteArray Domain::prepareAccountsInfo(
-		const std::vector<qint32> &indices) const {
-	Expects(_localKey != nullptr);
+		const std::vector<qint32> &indices,
+		const MTP::AuthKeyPtr &key) const {
+	Expects(key != nullptr);
 
 	auto keySize = sizeof(qint32) + sizeof(qint32) * indices.size();
 
@@ -837,7 +844,7 @@ QByteArray Domain::prepareAccountsInfo(
 		info.stream << index;
 	}
 	info.stream << qint32(_owner->activeForStorage());
-	return PrepareEncrypted(info, _localKey);
+	return PrepareEncrypted(info, key);
 }
 
 bool Domain::writeKeyData(
@@ -875,6 +882,9 @@ bool Domain::writeKeyDataChecked(
 	Expects(!data.openKeyEncrypted.isEmpty() || !data.passcodeWraps.empty());
 	Expects(data.passcodeWraps.size() <= kMaxWrapCount);
 
+	if (_rotatingLocalKey) {
+		return false;
+	}
 	const auto written = writeKeyData(data, accountsInfo, true);
 	if (!written) {
 		LOG(("App Error: could not write the accounts key file."));
@@ -997,7 +1007,7 @@ void Domain::finishResetFromScratch(Fn<void(bool)> done) {
 	WriteResetKey(
 		_dataName,
 		*_keyData,
-		prepareAccountsInfo({ 0 }),
+		prepareAccountsInfo({ 0 }, _localKey),
 		crl::guard(_owner, [=](bool written) {
 			if (written) {
 				_keyDataDirty = false;
@@ -1305,30 +1315,38 @@ void Domain::clearPasscodeAfterReset() {
 	_passcodeKeyChanged.fire({});
 }
 
-void Domain::clearPasscodeWithNewLocalKey() {
-	Expects(_localKey != nullptr);
-	Expects(_owner->accounts().size() == 1);
-	Expects(!_owner->accounts().front().account->sessionExists());
+void Domain::commitLogoutKey(MTP::AuthKeyPtr key, Fn<void(bool)> done) {
+	Expects(_rotatingLocalKey);
 
-	auto previousLocalKey = std::exchange(_localKey, NewLocalKey());
-	auto updated = *_keyData;
-	updated.legacy = false;
-	updated.legacyPasscode = false;
-	updated.passcodeWraps.clear();
-	updated.committed = _keyData->committed + 1;
-	installOpenWrap(updated);
-
-	Assert(!updated.openKeyEncrypted.isEmpty());
-	if (!writeKeyDataChecked(updated)) {
-		_localKey = std::move(previousLocalKey);
-		return;
-	}
-	*_keyData = std::move(updated);
-	_keyDataDirty = false;
-	_verificationNonce = 0;
-
-	_owner->accounts().front().account->local().replaceLocalKey(_localKey);
-	_passcodeKeyChanged.fire({});
+	auto data = *_keyData;
+	data.legacy = false;
+	data.legacyPasscode = false;
+	data.passcodeWraps.clear();
+	++data.committed;
+	InstallOpenWrap(data, key);
+	const auto index = _owner->accounts().front().index;
+	WriteResetKey(
+		_dataName,
+		data,
+		prepareAccountsInfo({ index }, key),
+		crl::guard(_owner, [=](bool written) {
+			if (!written) {
+				done(false);
+				return;
+			}
+			_localKey = key;
+			*_keyData = data;
+			_keyDataDirty = false;
+			_verificationNonce = 0;
+			_owner->active().local().replaceLocalKey(key);
+			details::SyncAsync([
+				done,
+				release = SecretChatContext::HoldExit()
+			]() mutable {
+				done(true);
+				release();
+			});
+		}));
 }
 
 int Domain::oldVersion() const {

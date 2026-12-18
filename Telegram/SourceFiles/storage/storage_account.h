@@ -483,7 +483,7 @@ public:
 		uint32 len,
 		const void *key128) const;
 
-	void reset();
+	void reset(FnMut<void()> done);
 
 private:
 	static constexpr auto kStickersVersionTag = quint32(-1);

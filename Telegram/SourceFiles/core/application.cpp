@@ -1533,6 +1533,9 @@ bool Application::askToStopRecording(
 }
 
 void Application::unlockPasscode() {
+	if (_domain->resetting()) {
+		return;
+	}
 	clearPasscodeLock();
 	enumerateWindows([&](not_null<Window::Controller*> w) {
 		w->clearPasscodeLock();

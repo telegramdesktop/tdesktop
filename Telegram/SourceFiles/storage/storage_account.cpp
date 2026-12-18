@@ -881,7 +881,7 @@ void Account::writeMap() {
 	_mapChanged = false;
 }
 
-void Account::reset() {
+void Account::reset(FnMut<void()> done) {
 	_readingFeatured = 0;
 	_preloadedStickerSets.clear();
 	_writeSearchSuggestionsTimer.cancel();
@@ -988,7 +988,13 @@ void Account::reset() {
 		QDir(temp).removeRecursively();
 	});
 
-	Local::sync();
+	details::SyncAsync([
+		done = std::move(done),
+		release = SecretChatContext::HoldExit()
+	]() mutable {
+		done();
+		release();
+	});
 }
 
 void Account::writeLocations() {

@@ -222,6 +222,11 @@ void Step::createSession(
 		QImage photo,
 		const QVector<MTPDialogFilter> &filters,
 		bool tagsEnabled) {
+	if (Core::App().domain().postponeForLogout(crl::guard(this, [=] {
+			createSession(user, photo, filters, tagsEnabled);
+		}))) {
+		return;
+	}
 	// Save the default language if we've suggested some other and user ignored it.
 	const auto currentId = Lang::Id();
 	const auto defaultId = Lang::DefaultLanguageId();
