@@ -3636,7 +3636,7 @@ bool HistoryItem::canDelete() const {
 		return false;
 	} else if (isService() && !isRegular()) {
 		return false;
-	} else if (topicRootId() == id) {
+	} else if (!_history->peer->isSecretChat() && topicRootId() == id) {
 		return false;
 	} else if (!isHistoryEntry()
 		&& !isScheduled()
