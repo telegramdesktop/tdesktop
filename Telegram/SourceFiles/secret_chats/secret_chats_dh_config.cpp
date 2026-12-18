@@ -67,8 +67,17 @@ void Instance::requestDhConfig() {
 		}, [](const MTPDmessages_dhConfigNotModified &data) {
 			return size_t(data.vrandom().v.size());
 		});
-		if (!postControl([=] { return processDhConfig(result); }, size)) {
-			failDhConfig(u"Storage busy."_q);
+		const auto submit = [=] { return processDhConfig(result); };
+		if (!_closing
+			&& !postControl(submit, size)
+			&& !enqueue(submit, size)) {
+			if (size > Storage::SecretChatQueue::kMaxBytes) {
+				failDhConfig(u"Bad DH config received."_q);
+			} else {
+				_pendingDhConfig = std::make_unique<MTPmessages_DhConfig>(
+					result);
+				scheduleDeletionRetry();
+			}
 		}
 	}).fail([=](const MTP::Error &error) {
 		failDhConfig(error.type());

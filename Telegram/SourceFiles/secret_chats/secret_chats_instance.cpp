@@ -39,12 +39,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_account.h"
 
 namespace SecretChats {
-namespace {
-
-constexpr auto kAssumedPeerLayer = 73;
-
-} // namespace
-
 struct Instance::ExistingDocumentSend {
 	not_null<SecretChatData*> peer;
 	not_null<DocumentData*> document;
@@ -226,9 +220,11 @@ Task<> Instance::startChat(
 			random);
 
 		auto state = ChatState();
+		const auto wipe = gsl::finally([&] { WipeState(state); });
 		do {
 			state.rawId = base::RandomValue<int32>();
-		} while (!chatIdAvailable(state.rawId));
+		} while (_acceptances.contains(state.rawId)
+			|| !chatIdAvailable(state.rawId));
 		state.userId = peerToUser(user->id).bare;
 		state.userAccessHash = user->accessHash();
 		state.state = State::Requesting;
@@ -250,7 +246,6 @@ Task<> Instance::startChat(
 		bytes::set_with_const(modexp.randomPower, gsl::byte());
 
 		if (!co_await saveState(state)) {
-			WipeState(state);
 			fail(u"could not save the secret chat"_q);
 			co_return;
 		}
@@ -602,6 +597,7 @@ Task<> Instance::handleUpdate(const MTPDupdateEncryption &data) {
 	co_return; },
 		[&](const MTPDencryptedChatDiscarded &data) -> Task<> {
 		const auto rawId = data.vid().v;
+		cancelAcceptance(rawId);
 		if (rawId
 			&& (_started
 				|| _session->local().hasStoredSecretChat(
@@ -829,100 +825,6 @@ Task<not_null<Chat*>> Instance::emplaceChat(ChatState &&state) {
 	const auto chat = i->second.get();
 	co_await chat->initialize();
 	co_return chat;
-}
-
-Task<> Instance::acceptRequested(const MTPDencryptedChatRequested &data) {
-	if (!updatesAllowed()) {
-		co_return;
-	}
-	const auto rawId = data.vid().v;
-	const auto adminId = UserId(data.vadmin_id());
-	if (!adminId
-		|| adminId.bare > PeerId::kChatTypeMask
-		|| !chatIdAvailable(rawId)) {
-		co_return;
-	} else if (UserId(data.vparticipant_id()) != _session->userId()) {
-		LOG(
-			("SecretChats Error: "
-			"encryptedChatRequested %1 for another "
-			"participant.").arg(
-			rawId));
-		co_return;
-	} else if (adminId == _session->userId()) {
-		LOG(("SecretChats Error: "
-			"encryptedChatRequested %1 from self.").arg(rawId));
-		co_return;
-	}
-	co_await start();
-	if (!updatesAllowed()) {
-		co_return;
-	}
-	if (_session->api().authorizations().secretChatsDisabledHere()) {
-		LOG(("SecretChats Info: declined request %1, accepting is "
-			"disabled."
-			).arg(rawId));
-		co_await discardWithTombstone(rawId, false);
-		co_return;
-	}
-	const auto accessHash = data.vaccess_hash().v;
-	const auto date = data.vdate().v;
-	const auto folderId = data.vfolder_id().value_or_empty();
-	const auto ga = data.vg_a().v;
-	withDhConfig(
-		[=](const DhConfig &config, bytes::const_span random) -> Task<> {
-		if (!chatIdAvailable(rawId)) {
-			co_return;
-		}
-		if (_session->api().authorizations().secretChatsDisabledHere()) {
-			co_await discardWithTombstone(rawId, false);
-			co_return;
-		}
-		auto modexp = MTP::CreateModExp(config.g, config.p, random);
-		const auto wipe = gsl::finally([&] {
-			bytes::set_with_const(modexp.randomPower, gsl::byte());
-		});
-
-		auto computed = MTP::CreateAuthKey(
-			bytes::make_span(ga),
-			modexp.randomPower,
-			config.p);
-		if (computed.empty()) {
-			LOG(
-				("SecretChats Error: "
-					"bad g_a in request %1.").arg(
-				rawId));
-			co_return;
-		}
-
-		auto state = ChatState();
-		state.rawId = rawId;
-		state.accessHash = accessHash;
-		state.userId = adminId.bare;
-		state.state = State::Accepting;
-		state.out = false;
-		state.date = date;
-		state.folderId = folderId;
-		state.hisLayer = kAssumedPeerLayer;
-		state.dhPrime = QByteArray(
-			reinterpret_cast<const char*>(config.p.data()),
-			config.p.size());
-		state.dhG = config.g;
-		state.dhVersion = config.version;
-		state.key = LeftPaddedKey(std::move(computed));
-		state.keyFingerprint = KeyFingerprint(
-			bytes::make_span(
-			state.key));
-		state.gaOrB = QByteArray(
-			reinterpret_cast<const char*>(modexp.modexp.data()),
-			modexp.modexp.size());
-
-		const auto chat = co_await emplaceChat(std::move(state));
-		co_await chat->sendAccept();
-	},
-		[=](const QString &error) {
-		LOG(("SecretChats Error: dhConfig for request %1 failed: %2"
-			).arg(rawId).arg(error));
-	});
 }
 
 } // namespace SecretChats

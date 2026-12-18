@@ -69,6 +69,7 @@ void Instance::scheduleDeletionRetry() {
 		|| _inboundStorageRefused
 		|| !_pendingMessages.empty()
 		|| _peerDeletionRetry
+		|| _pendingDhConfig
 		|| !_confirmedTombstones.empty()
 		|| !_deferredInboundRetry.empty()
 		|| !_unknownKeyRetry.empty()
@@ -101,7 +102,13 @@ Task<> Instance::retryDeletions() {
 	for (const auto id : base::take(_chatStorageRetries)) {
 		if (const auto chat = chatByRawId(rawIdFromSecretChatId(id))) {
 			advanced |= co_await chat->retryStorageOperations();
+		} else if (_acceptances.contains(rawIdFromSecretChatId(id))) {
+			advanced |= co_await saveAcceptance(rawIdFromSecretChatId(id));
 		}
+	}
+	if (const auto config = base::take(_pendingDhConfig)) {
+		co_await processDhConfig(*config);
+		advanced = true;
 	}
 	advanced |= co_await deliverDeletionActions();
 	if (!_differenceDiscards.empty()) {

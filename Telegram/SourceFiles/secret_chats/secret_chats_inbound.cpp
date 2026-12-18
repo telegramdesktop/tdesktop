@@ -189,6 +189,7 @@ Task<> Instance::applyDifference(
 		int32 stateQts,
 		const base::flat_map<int32, bool> &discards) {
 	for (const auto &[rawId, revoke] : discards) {
+		cancelAcceptance(rawId);
 		if (!_differenceDiscards.contains(rawId)) {
 			_deferredReplayCursor.remove(secretChatIdFromRawId(rawId));
 		}
@@ -294,6 +295,10 @@ Task<> Instance::applyDifference(
 }
 
 Task<bool> Instance::applyDifferenceDiscard(SecretChatId id, bool revoke) {
+	const auto raw = rawIdFromSecretChatId(id);
+	if (_acceptances.contains(raw)) {
+		co_return co_await saveAcceptance(raw);
+	}
 	auto &local = _session->local();
 	const auto chat = co_await loadStoredChat(id);
 	if (!chat) {
@@ -402,6 +407,8 @@ Task<Chat*> Instance::loadStoredChat(SecretChatId id) {
 	const auto rawId = rawIdFromSecretChatId(id);
 	if (const auto existing = chatByRawId(rawId)) {
 		co_return existing;
+	} else if (_acceptances.contains(rawId)) {
+		co_return nullptr;
 	}
 	auto &local = _session->local();
 	if (!local.hasStoredSecretChat(id)) {
@@ -459,6 +466,9 @@ Task<InboundAdmission> Instance::processMessage(
 	}
 	const auto id = secretChatIdFromRawId(chatId);
 	auto chat = chatByRawId(chatId);
+	if (!chat && _acceptances.contains(chatId)) {
+		co_return InboundAdmission::RetryStorage;
+	}
 	if (!chat) {
 		chat = co_await loadStoredChat(id);
 		if (chat) {

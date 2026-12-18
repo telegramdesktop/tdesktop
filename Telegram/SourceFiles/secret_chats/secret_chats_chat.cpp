@@ -436,60 +436,6 @@ void Chat::sendRequest() {
 	}).send();
 }
 
-Task<> Chat::sendAccept() {
-	Expects(_state.state == State::Accepting);
-	Expects(_state.key.size() == kKeySize);
-
-	if (!co_await persist()) {
-		base::call_delayed(
-			1000,
-			[weak = base::make_weak(this)] {
-			if (weak && weak->_state.state == State::Accepting) {
-				weak->post([=]() -> Task<> {
-					if (weak->_state.state == State::Accepting) {
-						co_await weak->sendAccept();
-					}
-				});
-			}
-		});
-		co_return;
-	}
-
-	_api.request(
-		MTPmessages_AcceptEncryption(
-			MTP_inputEncryptedChat(
-				MTP_int(_state.rawId),
-				MTP_long(_state.accessHash)),
-			MTP_bytes(_state.gaOrB),
-			MTP_long(_state.keyFingerprint)
-		)).done(
-			[weak = base::make_weak(this)](const MTPEncryptedChat &result) {
-				if (!weak) {
-					return;
-				}
-				weak->post([=] { return weak->apply(result); });
-			}).fail([weak = base::make_weak(this)](const MTP::Error &error) {
-		if (!weak) {
-			return;
-		}
-		const auto accepted
-			= error.type() == u"ENCRYPTION_ALREADY_ACCEPTED"_q;
-		weak->post([=]() -> Task<> {
-			if (weak->_state.state != State::Accepting) {
-				co_return;
-			}
-			if (accepted) {
-				if (!co_await weak->becomeReady(weak->_state)) {
-					weak->_retryResume = true;
-					weak->_owner->scheduleChatStorageRetry(weak->id());
-				}
-			} else {
-				co_await weak->applyDiscarded(false);
-			}
-		});
-	}).send();
-}
-
 Task<> Chat::apply(const MTPEncryptedChat &chat) {
 	auto saved = true;
 	co_await chat.match([&](const MTPDencryptedChatWaiting &data) -> Task<> {

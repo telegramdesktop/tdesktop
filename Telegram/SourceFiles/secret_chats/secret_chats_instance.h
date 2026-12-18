@@ -70,6 +70,8 @@ struct DhConfig {
 	bytes::vector p;
 };
 
+struct Acceptance;
+
 struct LiveBatch;
 
 class Instance final {
@@ -287,6 +289,10 @@ private:
 	void requestDhConfig();
 	void failDhConfig(const QString &error);
 	Task<> processDhConfig(const MTPmessages_DhConfig &result);
+	static constexpr auto kAssumedPeerLayer = 73;
+	base::flat_map<int32, std::shared_ptr<Acceptance>> _acceptances;
+	void cancelAcceptance(int32 rawId);
+	[[nodiscard]] Task<bool> saveAcceptance(int32 rawId);
 	Task<> acceptRequested(const MTPDencryptedChatRequested &data);
 	Task<bool> discardWithTombstone(int32 rawId, bool deleteHistory);
 	void sendTombstonedDiscard(int32 rawId, bool deleteHistory);
@@ -349,6 +355,7 @@ private:
 	std::vector<std::pair<DhConfigUser, Fn<void(
 		const QString &)>>> _dhWaiters;
 	mtpRequestId _dhRequestId = 0;
+	std::unique_ptr<MTPmessages_DhConfig> _pendingDhConfig;
 
 	struct RegisteredFile {
 		bytes::vector secretHash;

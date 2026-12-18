@@ -31,6 +31,9 @@ void Instance::shutdown() {
 		_resyncTimer.cancel();
 		_deletionTimer.cancel();
 		_session->local().cancelSecretChatJobs();
+		_acceptances.clear();
+		_pendingDhConfig.reset();
+		_dhWaiters.clear();
 	}
 }
 
@@ -116,6 +119,9 @@ void Instance::postUpdate(const MTPUpdate &update) {
 	case mtpc_updateEncryption: {
 		const auto &chat = update.c_updateEncryption().vchat();
 		const auto discard = (chat.type() == mtpc_encryptedChatDiscarded);
+		if (discard) {
+			cancelAcceptance(chat.c_encryptedChatDiscarded().vid().v);
+		}
 		if ((!discard || !_resyncNeeded)
 			&& (postControl(submit, 1024) || enqueue(submit, 1024))) {
 			return;
@@ -124,6 +130,7 @@ void Instance::postUpdate(const MTPUpdate &update) {
 			const auto &data = chat.c_encryptedChatDiscarded();
 			const auto raw = data.vid().v;
 			if (chatByRawId(raw)
+				|| _acceptances.contains(raw)
 				|| _session->local().hasStoredSecretChat(
 					secretChatIdFromRawId(raw))) {
 				_recoveryDiscards[raw] |= data.is_history_deleted();
