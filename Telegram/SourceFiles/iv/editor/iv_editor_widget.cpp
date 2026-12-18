@@ -7124,7 +7124,9 @@ void Widget::activateTextOrdinal(
 		revealActiveInlineField();
 	}
 	_field->raise();
-	_field->setFocusFast();
+	if (!_restoringHistory || !isLayerShown()) {
+		_field->setFocusFast();
+	}
 	notifyToolbarStateChanged();
 }
 
