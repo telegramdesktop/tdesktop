@@ -6423,7 +6423,7 @@ void HistoryWidget::sendTextWithTags(
 	auto message = Api::MessageToSend(prepareSendAction(options));
 	message.textWithTags = textWithTags;
 	if (useWebPageDraft && _preview) {
-		message.webPage = _preview->draft();
+		message.webPage = _preview->draftForSend();
 	}
 	const auto ephemeral = session().ephemeralMessages().wouldSend(message);
 	if (options.scheduled && ephemeral) {

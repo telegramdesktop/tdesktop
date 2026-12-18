@@ -152,12 +152,22 @@ void ApplyPeerCloudDraft(
 		.removed = draft.is_no_webpage(),
 	};
 	const auto media = draft.vmedia();
-	if (!richMessage && media && webpage.invert && !webpage.removed) {
+	if (!richMessage && media && !webpage.removed) {
 		media->match([&](const MTPDinputMediaWebPage &data) {
-			webpage.url = qs(data.vurl());
-			webpage.manual = !webpage.url.isEmpty();
+			const auto url = qs(data.vurl());
+			if (url.isEmpty() && !webpage.invert) {
+				return;
+			}
+			webpage.url = url;
 			webpage.forceLargeMedia = data.is_force_large_media();
 			webpage.forceSmallMedia = data.is_force_small_media();
+			webpage.manual = !url.isEmpty()
+				&& (webpage.invert
+					|| webpage.forceLargeMedia
+					|| webpage.forceSmallMedia);
+			if (!url.isEmpty() && !webpage.manual) {
+				webpage.cloudLink = WebPageDraft::CloudLink::Pending;
+			}
 		}, [](const auto &) {});
 	}
 	auto suggest = SuggestOptions();

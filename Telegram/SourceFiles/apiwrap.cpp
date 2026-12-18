@@ -5131,7 +5131,9 @@ void ApiWrap::sendMessage(
 		: tr::marked();
 	auto position = 0;
 
-	const auto exactWebPage = !message.webPage.url.isEmpty();
+	using CloudLink = Data::WebPageDraft::CloudLink;
+	const auto exactWebPage = !message.webPage.url.isEmpty()
+		&& (message.webPage.cloudLink != CloudLink::Pending);
 	const auto webPageDraft = message.webPage;
 	auto isFirst = true;
 	while (TextUtilities::CutPart(sending, left, messageLengthLimit)
@@ -5177,7 +5179,9 @@ void ApiWrap::sendMessage(
 			|| (exactWebPage && !isLast);
 		const auto manualWebPage = exactWebPage
 			&& !ignoreWebPage
-			&& (message.webPage.manual || (isLast && !isFirst));
+			&& (message.webPage.manual
+				|| (message.webPage.cloudLink == CloudLink::Selected)
+				|| (isLast && !isFirst));
 		MTPMessageMedia media = MTP_messageMediaEmpty();
 		if (ignoreWebPage) {
 			sendFlags |= MTPmessages_SendMessage::Flag::f_no_webpage;
