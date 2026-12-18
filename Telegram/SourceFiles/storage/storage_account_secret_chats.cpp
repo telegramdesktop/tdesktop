@@ -109,9 +109,22 @@ void Account::applySecretChatOpening(SecretChatOpening result) {
 	for (const auto &[id, entry] : _secretChatsMap) {
 		_draftsNotReadMap.emplace(peerFromSecretChat(id), true);
 	}
-	const auto update = [&](auto &map) {
+	const auto update = [&](
+			auto &map,
+			DraftPart part) {
 		for (auto i = map.begin(); i != map.end();) {
 			if (peerIsSecretChat(i->first)) {
+				const auto id = peerToSecretChat(i->first);
+				const auto chat = _secretChatsMap.find(id);
+				if (!i->second
+					&& chat != _secretChatsMap.end()
+					&& !(part == DraftPart::Text
+						? chat->second.draft
+						: chat->second.cursor).isEmpty()) {
+					(void)queueSecretDraft(id, part, {});
+					++i;
+					continue;
+				}
 				i = map.erase(i);
 				writeMapDelayed();
 			} else {
@@ -119,8 +132,8 @@ void Account::applySecretChatOpening(SecretChatOpening result) {
 			}
 		}
 	};
-	update(_draftsMap);
-	update(_draftCursorsMap);
+	update(_draftsMap, DraftPart::Text);
+	update(_draftCursorsMap, DraftPart::Cursor);
 	if (result.generation != readPrefGeneric("secret-chats-database")) {
 		if (result.generation) {
 			writePrefGeneric("secret-chats-database", *result.generation);

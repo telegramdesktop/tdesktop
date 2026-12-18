@@ -29,7 +29,7 @@ bool Account::queueSecretDraft(
 	const auto cursor = (part == DraftPart::Cursor);
 	auto &map = cursor ? _draftCursorsMap : _draftsMap;
 	const auto clearing = data.isEmpty();
-	if (clearing && (!map.contains(peer) || !map[peer])) {
+	if (clearing && (!map.contains(peer) || map[peer])) {
 		map[peer] = 0;
 		writeMapQueued();
 	}
@@ -57,6 +57,12 @@ bool Account::queueSecretDraft(
 			id,
 			cursor,
 			bytes->value);
+		if (written && hasStoredSecretChat(id)) {
+			auto &entry = _secretChatsMap[id];
+			auto &value = cursor ? entry.cursor : entry.draft;
+			SecretChats::WipeAndClear(value);
+			value = std::move(bytes->value);
+		}
 		if (!latest()) {
 			co_return;
 		}
@@ -66,10 +72,6 @@ bool Account::queueSecretDraft(
 			LOG(("SecretChats Error: local draft update failed."));
 			co_return;
 		}
-		auto &entry = _secretChatsMap[id];
-		auto &value = cursor ? entry.cursor : entry.draft;
-		SecretChats::WipeAndClear(value);
-		value = std::move(bytes->value);
 		auto &map = cursor ? _draftCursorsMap : _draftsMap;
 		if (const auto i = map.find(peer); i != map.end() && !i->second) {
 			map.erase(i);
