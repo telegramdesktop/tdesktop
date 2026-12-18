@@ -104,7 +104,6 @@ Instance::Instance(not_null<Main::Session*> session)
 	Core::App().passcodeLockChanges(
 	) | rpl::on_next([=](bool locked) {
 		if (locked) {
-			_deletionTimer.cancel();
 			wipeSearchCaches();
 		} else {
 			_deletionRetryDelay = Deletion::kInitialRetryDelay;

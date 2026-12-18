@@ -25,9 +25,7 @@ void Instance::finishDeletion(
 }
 
 bool Instance::deliverDeletionActions() {
-	if (_deliveringDeletionActions
-		|| _locked
-		|| Core::App().passcodeLocked()) {
+	if (_deliveringDeletionActions || _locked) {
 		_peerDeletionRetry = true;
 		return false;
 	}
@@ -62,8 +60,7 @@ void Instance::scheduleChatStorageRetry(SecretChatId id) {
 }
 
 void Instance::scheduleDeletionRetry() {
-	if (!_started || _locked || Core::App().passcodeLocked()
-		|| _retryingDeletions) {
+	if (!_started || _locked || _retryingDeletions) {
 		return;
 	}
 	if (_session->local().secretChatDeletionPending()
@@ -84,7 +81,7 @@ void Instance::scheduleDeletionRetry() {
 }
 
 void Instance::retryDeletions() {
-	if (Core::App().passcodeLocked() || !updatesAllowed()) {
+	if (!updatesAllowed()) {
 		return;
 	}
 	_retryingDeletions = true;
