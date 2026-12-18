@@ -81,6 +81,8 @@ public:
 	[[nodiscard]] bool postControl(FnMut<Task<>()> action, size_t bytes = 0);
 	[[nodiscard]] bool postDifference(FnMut<Task<>()> action, size_t bytes);
 	void postUpdate(const MTPUpdate &update);
+	[[nodiscard]] uint64 recoveryRevision() const;
+	Task<> finishRecovery(uint64 revision);
 	Task<> processUpdate(const MTPUpdate &update, TimeId observed);
 	void uploadFinished(
 		FullMsgId id,
@@ -347,7 +349,10 @@ private:
 	bool _loading = true;
 	bool _closing = false;
 	bool _resyncNeeded = false;
-	void requestResync();
+	uint64 _recoveryRevision = 0;
+	int32 _recoveryQts = -1;
+	base::flat_map<int32, bool> _recoveryDiscards;
+	void requestResync(int32 qts = -1);
 	void recoverUpdates();
 	void retainUpdate(const MTPDupdateNewEncryptedMessage &data);
 	base::Timer _resyncTimer;

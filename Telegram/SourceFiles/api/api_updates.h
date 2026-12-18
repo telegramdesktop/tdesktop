@@ -121,12 +121,14 @@ private:
 	SecretChats::Task<> differenceDone(const MTPupdates_Difference &result);
 	SecretChats::Task<> processDifference(
 		const MTPupdates_Difference &result,
-		TimeId observed);
+		TimeId observed,
+		uint64 recovery);
 	SecretChats::Task<> finishDifference(
 		QVector<MTPEncryptedMessage> messages,
 		base::flat_map<int32, bool> discards,
 		MTPupdates_State state,
-		std::optional<int32> slicePts);
+		std::optional<int32> slicePts,
+		uint64 recovery);
 	SecretChats::Task<> emptyDifference(int32 date, int32 seq);
 	void differenceFail(const MTP::Error &error);
 	base::flat_map<int32, bool> feedDifference(
@@ -203,6 +205,8 @@ private:
 
 	int32 _updatesDate = 0;
 	int32 _updatesQts = -1;
+	bool _applyingSnapshot = false;
+	bool _updatesAfterSnapshot = false;
 	int32 _updatesSeq = 0;
 	base::Timer _noUpdatesTimer;
 	base::Timer _onlineTimer;

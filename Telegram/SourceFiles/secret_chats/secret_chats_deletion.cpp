@@ -152,6 +152,7 @@ void Instance::retainRefusedDifference(
 				_refusedDifference = QVector<MTPEncryptedMessage>();
 				_refusedDifferenceQts = -1;
 				_refusedDifferenceDropped = true;
+				requestResync(stateQts);
 				return;
 			}
 			_refusedDifference.push_back(message);
@@ -174,7 +175,7 @@ Task<bool> Instance::retryRefusedInbound() {
 	if (_refusedDifferenceDropped) {
 		_refusedDifferenceDropped = false;
 		dropped = true;
-		_session->updates().getDifference();
+		requestResync();
 	} else if (_refusedDifferenceQts >= 0) {
 		auto messages = base::take(_refusedDifference);
 		const auto qts = std::exchange(_refusedDifferenceQts, -1);

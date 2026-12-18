@@ -885,14 +885,20 @@ void Instance::sendTyping(not_null<SecretChatData*> peer, bool typing) {
 }
 
 Task<> Instance::seedQts(int32 qts) {
-	if (!updatesAllowed() || _inboundStorageRefused) {
+	if (!updatesAllowed()
+		|| _inboundStorageRefused
+		|| _resyncNeeded
+		|| _qts >= 0
+		|| qts <= 0) {
 		co_return;
-	} else if (_qts < 0
-		&& qts > 0
-		&& (!_started
-			|| co_await _session->local().writeSecretChatsQts(qts))) {
-		_qts = qts;
 	}
+	if (_started && !co_await _session->local().writeSecretChatsQts(qts)) {
+		_inboundStorageRefused = true;
+		requestResync(qts);
+		scheduleDeletionRetry();
+		co_return;
+	}
+	_qts = qts;
 }
 
 void Instance::wipeSearchCaches() {

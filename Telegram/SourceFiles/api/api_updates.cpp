@@ -548,11 +548,13 @@ SecretChats::Task<> Updates::stateDone(MTPupdates_State state) {
 
 	_lastUpdateTime = crl::now();
 	_noUpdatesTimer.callOnce(kNoUpdatesTimeout);
+	_applyingSnapshot = false;
 	_ptsWaiter.setRequesting(false);
 
-	if (wasQts >= 0
-		&& wasQts < d.vqts().v
-		&& session().secretChats().updatesAllowed()) {
+	if (std::exchange(_updatesAfterSnapshot, false)
+		|| (wasQts >= 0
+			&& wasQts < d.vqts().v
+			&& session().secretChats().updatesAllowed())) {
 		if (session().secretChats().inboundStorageRefused()) {
 			failDifferenceStartTimerFor(nullptr);
 		} else {
@@ -592,7 +594,11 @@ SecretChats::Task<> Updates::emptyDifference(int32 date, int32 seq) {
 	setState(_ptsWaiter.current(), date, _updatesQts, seq);
 	_lastUpdateTime = crl::now();
 	_noUpdatesTimer.callOnce(kNoUpdatesTimeout);
+	_applyingSnapshot = false;
 	_ptsWaiter.setRequesting(false);
+	if (std::exchange(_updatesAfterSnapshot, false)) {
+		getDifference();
+	}
 	co_await session().secretChats().finishInitialDifference(_updatesQts);
 	if (_repeatStartPending && !simRestricted()) {
 		repeatStart();
@@ -603,15 +609,18 @@ SecretChats::Task<> Updates::finishDifference(
 		QVector<MTPEncryptedMessage> messages,
 		base::flat_map<int32, bool> discards,
 		MTPupdates_State state,
-		std::optional<int32> slicePts) {
+		std::optional<int32> slicePts,
+		uint64 recovery) {
 	const auto &s = state.c_updates_state();
 	auto &chats = session().secretChats();
 	co_await chats.applyDifference(messages, s.vqts().v, discards);
 	if (!slicePts) {
+		co_await chats.finishRecovery(recovery);
 		co_await stateDone(std::move(state));
 		co_return;
 	}
 	setState(s.vpts().v, s.vdate().v, s.vqts().v, s.vseq().v);
+	_applyingSnapshot = false;
 	_ptsWaiter.setRequesting(false);
 	if (s.vpts().v <= *slicePts && chats.inboundStorageRefused()) {
 		failDifferenceStartTimerFor(nullptr);
@@ -625,13 +634,18 @@ SecretChats::Task<> Updates::finishDifference(
 
 SecretChats::Task<> Updates::differenceDone(
 		const MTPupdates_Difference &result) {
-	return processDifference(result, base::unixtime::now());
+	return processDifference(
+		result,
+		base::unixtime::now(),
+		session().secretChats().recoveryRevision());
 }
 
 SecretChats::Task<> Updates::processDifference(
 		const MTPupdates_Difference &result,
-		TimeId observed) {
+		TimeId observed,
+		uint64 recovery) {
 	if (result.type() == mtpc_updates_differenceTooLong) {
+		_applyingSnapshot = false;
 		failDifferenceStartTimerFor(nullptr);
 		co_return;
 	}
@@ -640,6 +654,7 @@ SecretChats::Task<> Updates::processDifference(
 	}
 	if (result.type() == mtpc_updates_differenceEmpty) {
 		const auto &d = result.c_updates_differenceEmpty();
+		co_await session().secretChats().finishRecovery(recovery);
 		co_await emptyDifference(d.vdate().v, d.vseq().v);
 		co_return;
 	}
@@ -661,7 +676,8 @@ SecretChats::Task<> Updates::processDifference(
 			d.vnew_encrypted_messages().v,
 			std::move(discards),
 			state,
-			slicePts);
+			slicePts,
+			recovery);
 	};
 	if (result.type() == mtpc_updates_differenceSlice) {
 		const auto &d = result.c_updates_differenceSlice();
@@ -882,6 +898,8 @@ void Updates::getDifference() {
 
 	_ptsWaiter.setRequesting(true);
 
+	_updatesAfterSnapshot = false;
+	const auto recovery = session().secretChats().recoveryRevision();
 	const auto secretChatsQts = session().secretChats().qts();
 	api().request(MTPupdates_GetDifference(
 		MTP_flags(0),
@@ -907,9 +925,11 @@ void Updates::getDifference() {
 		}
 		const auto observed = base::unixtime::now();
 		if (!session().secretChats().postDifference(
-				[=] { return processDifference(result, observed); },
+				[=] { return processDifference(result, observed, recovery); },
 				bytes)) {
 			failDifferenceStartTimerFor(nullptr);
+		} else {
+			_applyingSnapshot = true;
 		}
 	}).fail([=](const MTP::Error &error) {
 		differenceFail(error);
@@ -1101,6 +1121,8 @@ void Updates::requestState() {
 				[=] { return stateDone(result); },
 				sizeof(result))) {
 			failDifferenceStartTimerFor(nullptr);
+		} else {
+			_applyingSnapshot = true;
 		}
 	}).fail([=] {
 		_stateRefused = true;
@@ -1164,6 +1186,7 @@ void Updates::mtpUpdateReceived(const MTPUpdates &updates) {
 		|| HasForceLogoutNotification(updates)) {
 		applyUpdates(updates);
 	} else {
+		_updatesAfterSnapshot |= _applyingSnapshot;
 		applyGroupCallParticipantUpdates(updates);
 		if (_droppedBeforeState) {
 			rememberDroppedMessages(updates);

@@ -143,7 +143,7 @@ Task<> Instance::drainPendingMessages() {
 }
 
 Task<> Instance::applyClosedRpcError(not_null<Chat*> chat) {
-	if (_initialDifferenceComplete) {
+	if (_initialDifferenceComplete && !_resyncNeeded) {
 		co_await chat->applyDiscarded(false);
 	} else {
 		_earlyClosedChats.emplace(chat->rawId());
@@ -157,7 +157,10 @@ Task<> Instance::finishInitialDifference(int32 serverQts) {
 			serverQts);
 		co_return;
 	}
-	if ((_initialDifferenceComplete && _differenceDiscards.empty())
+	if ((_initialDifferenceComplete
+			&& _differenceDiscards.empty()
+			&& _earlyClosedChats.empty())
+		|| _resyncNeeded
 		|| !updatesAllowed()
 		|| (serverQts > 0 && qts() < serverQts)) {
 		co_return;
@@ -226,6 +229,7 @@ Task<> Instance::applyDifference(
 		}
 	}
 	if (!_differenceDiscards.empty() && refused.empty()
+		&& (!_resyncNeeded || stateQts >= _recoveryQts)
 		&& !_inboundStorageRefused) {
 		if (!co_await saveDeferredInbound(
 			deferred,

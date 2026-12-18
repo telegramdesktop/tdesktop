@@ -128,11 +128,28 @@ void Instance::postUpdate(const MTPUpdate &update) {
 		}
 		break;
 	case mtpc_updateNewEncryptedMessage: {
-		const auto &message = update.c_updateNewEncryptedMessage().vmessage();
-		if (!_resyncNeeded
-			&& !enqueue(submit, EncryptedMessageBytes(message))) {
-			requestResync();
+		const auto &data = update.c_updateNewEncryptedMessage();
+		const auto bytes = EncryptedMessageBytes(data.vmessage());
+		if (_resyncNeeded || !enqueue(submit, bytes)) {
+			requestResync(data.vqts().v);
 		}
+	} break;
+	case mtpc_updateEncryption: {
+		const auto &chat = update.c_updateEncryption().vchat();
+		const auto discard = (chat.type() == mtpc_encryptedChatDiscarded);
+		if ((!discard || !_resyncNeeded) && postControl(submit, 1024)) {
+			return;
+		}
+		if (discard) {
+			const auto &data = chat.c_encryptedChatDiscarded();
+			const auto raw = data.vid().v;
+			if (chatByRawId(raw)
+				|| _session->local().hasStoredSecretChat(
+					secretChatIdFromRawId(raw))) {
+				_recoveryDiscards[raw] |= data.is_history_deleted();
+			}
+		}
+		requestResync();
 	} break;
 	default:
 		if (!postControl(submit, 1024)) {
@@ -168,12 +185,21 @@ void Instance::retainUpdate(const MTPDupdateNewEncryptedMessage &data) {
 		&& bytes <= Queue::kMaxBytes) {
 		_pendingMessages.emplace(data.vqts().v, data.vmessage());
 	} else {
-		requestResync();
+		requestResync(data.vqts().v);
 	}
 }
 
-void Instance::requestResync() {
-	if (_closing || std::exchange(_resyncNeeded, true)) {
+uint64 Instance::recoveryRevision() const {
+	return _resyncNeeded ? _recoveryRevision : 0;
+}
+
+void Instance::requestResync(int32 qts) {
+	if (_closing) {
+		return;
+	}
+	_recoveryQts = std::max(_recoveryQts, qts);
+	++_recoveryRevision;
+	if (std::exchange(_resyncNeeded, true)) {
 		return;
 	}
 	const auto accepted = _session->local().secretChatQueue().post(
@@ -196,7 +222,28 @@ void Instance::recoverUpdates() {
 		return;
 	}
 	_session->updates().getDifference();
-	_resyncNeeded = false;
+	_resyncTimer.callOnce(kQtsGapWait);
+}
+
+Task<> Instance::finishRecovery(uint64 revision) {
+	if (!_resyncNeeded
+		|| _closing
+		|| !revision
+		|| revision != _recoveryRevision
+		|| _qts < _recoveryQts
+		|| _inboundStorageRefused
+		|| !updatesAllowed()) {
+		co_return;
+	}
+	if (!_recoveryDiscards.empty()) {
+		const auto delayed = base::take(_recoveryDiscards);
+		co_await applyDifference({}, std::max(_qts, 0), delayed);
+	}
+	if (revision == _recoveryRevision && !_inboundStorageRefused) {
+		_resyncTimer.cancel();
+		_recoveryQts = -1;
+		_resyncNeeded = false;
+	}
 }
 
 } // namespace SecretChats
